@@ -215,22 +215,32 @@ bool shrink_mogg(const char * folder)
         out[g] = out_open(name, INSTRUMENT);
         ok &= out[g] != NULL;
     }
-    static int16_t buf[8192];
-    static int mixed[MAX_GROUPS][8192 / 2 * 2];
-    static Resamp rs[MAX_GROUPS];
+    // (its own, on the heap: two downloads' songs are shrunk at once, and shared buffers mixed their audio)
+    struct Work {
+        int16_t buf[8192];
+        int mixed[MAX_GROUPS][8192 / 2 * 2];
+        Resamp rs[MAX_GROUPS];
+    } * w = calloc(1, sizeof(struct Work));
+    if (!w)
+        ok = false;                     // (the streams below are closed and their files removed as on any failure)
+    static Resamp none[MAX_GROUPS];     // (never used: only so rs points somewhere when there's no work area)
+    int16_t * buf = w ? w->buf : NULL;
+    int (*mixed)[8192 / 2 * 2] = w ? w->mixed : NULL;
+    Resamp * rs = w ? w->rs : none;
+    const long bufsz = (long)sizeof(w->buf);
     Limit lim[MAX_GROUPS];
     int cur[MAX_GROUPS][2] = {{0}};
     int64_t power[MAX_GROUPS] = {0}, heard_frames = 0;
     for (int g = 0; g < groups; g++) {
         lim[g].env = 1;
         lim[g].rel = 1 - expf(-1.0f / (0.25f * rate));
-        if (out[g] && !rs_open(&rs[g], rate))
+        if (w && out[g] && !rs_open(&rs[g], rate))
             ok = false;
     }
     int bitstream;
     while (ok) {
         wait_for_game();
-        long n = ov_read(&vf, (char *)buf, sizeof(buf) - sizeof(buf) % (channels * 2), 0, 2, 1, &bitstream);
+        long n = ov_read(&vf, (char *)buf, (int)(bufsz - bufsz % (channels * 2)), 0, 2, 1, &bitstream);
         if (n == OV_HOLE)
             continue;
         if (n < 0)
@@ -263,10 +273,13 @@ bool shrink_mogg(const char * folder)
     ov_clear(&vf);
     for (int g = 0; g < groups; g++)
         if (out[g]) {
-            rs_finish(&rs[g], emit_out, out[g]);
-            rs_close(&rs[g]);
+            if (w) {
+                rs_finish(&rs[g], emit_out, out[g]);
+                rs_close(&rs[g]);
+            }
             ok &= out_close(out[g]);
         }
+    free(w);
     if (ok)
         remove(path);
     // a custom often has all its audio in one track: an empty stem would cost a decoder all song long
@@ -326,7 +339,7 @@ static void shrink_stem(const char * path, int bitrate)
     int64_t length = dec_length(d);
     Out * o = out_open(tmp, bitrate);
     bool ok = o != NULL;
-    static int16_t pcm[FRAME * 2];
+    int16_t pcm[FRAME * 2];
     while (ok) {
         wait_for_game();
         int n = dec_read(d, pcm, FRAME);
@@ -404,7 +417,7 @@ bool shrink_done(const char * folder)
     return all;
 }
 
-void shrink_song(const char * folder)
+static void shrink_some(const char * folder, bool wav_only)
 {
     char names[16][256];
     int n = 0;
@@ -418,7 +431,20 @@ void shrink_song(const char * folder)
     for (int i = 0; i < n; i++) {
         char path[700];
         snprintf(path, sizeof(path), "%s/%s", folder, names[i]);
+        size_t l = strlen(names[i]);
+        if (wav_only && !(l > 4 && !strcasecmp(names[i] + l - 4, ".wav")))
+            continue;
         if (!is_opus(path))
             shrink_stem(path, n == 1 ? ONE_STEM : STEM);
     }
+}
+
+void shrink_song(const char * folder)
+{
+    shrink_some(folder, false);
+}
+
+void shrink_song_wav(const char * folder)
+{
+    shrink_some(folder, true);
 }

@@ -1413,6 +1413,11 @@ void plat_set_perf(int level)
     (void)level;
 }
 
+void plat_busy(bool on)
+{
+    (void)on;
+}
+
 void plat_log(const char * fmt, ...)
 {
     va_list ap;

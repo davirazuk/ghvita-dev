@@ -446,6 +446,19 @@ bool plat_poll(Pad * pad)
 }
 
 static int perf_level = -1;
+static bool menu_busy;
+static void clocks(int arm, int bus, int gpu, int xbar);
+
+// downloads unpacking and installing in a menu: the CPU at full speed for them (at the menus' 333 MHz TLS, unpacking
+// and the card's writes all ran a third slower), back down when they're done
+void plat_busy(bool on)
+{
+    if (on == menu_busy)
+        return;
+    menu_busy = on;
+    if (perf_level == 0)
+        clocks(on ? 444 : 333, on ? 222 : 166, 166, 111);
+}
 
 // Battery: a song loads onto eco clocks (333/166 MHz) and stays there, because changing them holds a frame or two up:
 // mid-song that was a stutter, and read as a late frame it sent the clocks straight back, so no song ever stayed on eco.
@@ -690,7 +703,7 @@ void plat_set_perf(int level)
     last_swap = 0;                      // the first frame after a change carries the loading
     memset(&st, 0, sizeof(st));
     if (!level)
-        clocks(333, 166, 166, 111);     // menus
+        clocks(menu_busy ? 444 : 333, menu_busy ? 222 : 166, 166, 111);     // menus (downloading: full speed)
     else if (eco_skip > 0) {
         eco_skip--;
         clocks(444, 222, 222, 166);
@@ -729,7 +742,7 @@ bool plat_net_up(char * err, int err_size)
     pthread_mutex_lock(&lock);
     if (!started) {
         sceSysmoduleLoadModule(SCE_SYSMODULE_NET);
-        static char pool[1024 * 1024];
+        static char pool[4 * 1024 * 1024];      // (room for three downloads' big receive buffers, and the rest)
         SceNetInitParam p = {pool, sizeof(pool), 0};
         int r = sceNetInit(&p);
         if (r < 0 && r != (int)SCE_NET_ERROR_EBUSY)

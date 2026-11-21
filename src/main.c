@@ -5422,7 +5422,7 @@ enum { O_SPEED, O_HIGHWAY, O_VENUE, O_BAND, O_SING, O_SINGDIFF, O_OFFSET, O_LAYO
        O_CAMERA, O_HWALPHA, O_VLIGHT, O_FLASH, O_POPUPS, O_TIMING, O_LIVE, O_VANISH, O_MISSSND, O_REAR, O_BEND, O_COUNTDOWN,
        O_RESET, O_FIVEPADS, O_DOUBLEKICK, O_EASYSUS, O_COUNTIN, O_SCREENS, O_PROGRESS, O_CUPS, O_AUTOREPRESS, O_FLATNOTES, O_NOTESIZE, O_WOBBLE, O_FIRE, O_CROWDHANDS, O_VIGNETTE, O_LYRICS, O_MENUMUSIC, O_SINGSP, O_SHRINKCHECK, O_GHOST, O_RIVAL, O_WINDOW, O_LIGHTFX, O_SONGSPEED,
        O_FRAMERATE, O_STILLCAM, O_PRESET,
-       O_BACKDROP, O_RATINGS, O_HWLEN, O_SUDDEN, O_HARDROCK, O_ENGINE, O_STEPS, O_PICK0, O_PICK1, O_PICK2, O_PICK3, O_BAND3D, O_BANDCAM, O_KEEPSING, O_VOICESTYLE, O_TOUCHFRETS, O_STRUM, O_VOFFSET, O_HAPTICS, O_CONTROLLERS, O_COUNT };
+       O_BACKDROP, O_RATINGS, O_HWLEN, O_SUDDEN, O_HARDROCK, O_ENGINE, O_STEPS, O_PICK0, O_PICK1, O_PICK2, O_PICK3, O_BAND3D, O_BANDCAM, O_KEEPSING, O_VOICESTYLE, O_TOUCHFRETS, O_STRUM, O_VOFFSET, O_HAPTICS, O_CONTROLLERS, O_SHRINKNEW, O_COUNT };
 
 // the options by subject, L and R between them
 enum { OPT_TABS = 8, OPT_TAB_MAX = 20 };
@@ -5435,7 +5435,7 @@ static const int opt_tabs[OPT_TABS][OPT_TAB_MAX + 1] = {
     {O_LYRICS, O_POPUPS, O_PROGRESS, O_TIMING, O_LIVE, O_GHOST, O_LIGHTFX, O_FPS, -1},
     {O_PRESET, O_FRAMERATE, O_FPS, O_BACKDROP, O_RATINGS, O_HWLEN, O_STILLCAM, O_LIGHTFX, O_BAND, O_FIRE, O_FLASH, O_CROWDHANDS, O_VIGNETTE, -1},
     {O_MUSIC, O_SFX, O_CROWD, O_MENUMUSIC, O_COUNTIN, O_DRUMHITS, O_MISSSND, O_BEND, O_VOICESTYLE, -1},
-    {O_SHRINKCHECK, -1},
+    {O_SHRINKNEW, O_SHRINKCHECK, -1},
 };
 static int opt_tab, opt_top;
 // the tabs as shown: on a phone without the Vita's buttons, tilt, the rear pad and the button layouts aren't there
@@ -5573,6 +5573,10 @@ static void option_text(int i, char * name, char * value, size_t n)
         snprintf(value, n, "%d connected, %d set up", c, b);
         break;
     }
+    case O_SHRINKNEW:
+        strcpy(name, "Shrink new downloads");
+        snprintf(value, n, "%s", cfg.shrink_new ? "On (saves space, slow)" : "Off (they play at once)");
+        break;
     case O_HAPTICS:
         strcpy(name, "Vibration");
         snprintf(value, n, "%s", cfg.haptics == 2 ? "Strong" : cfg.haptics ? "Light" : "Off");
@@ -5765,6 +5769,7 @@ static void change_option(int i, int d)
     case O_SINGSP: cfg.sing_sp = !cfg.sing_sp; break;
     case O_OFFSET: cfg.offset_ms = clampi(cfg.offset_ms + d * 5, -300, 300); break;
     case O_VOFFSET: cfg.video_ms = clampi(cfg.video_ms + d * 5, -300, 300); break;
+    case O_SHRINKNEW: cfg.shrink_new = !cfg.shrink_new; break;
     case O_HAPTICS:
         cfg.haptics = (cfg.haptics + d + 3) % 3;
         if (cfg.haptics)
@@ -6114,6 +6119,8 @@ static void options_screen(void)
         text = "Any guitar or controller: press each fret, the strum, Star Power and the whammy once, and it plays as a guitar.";
     if (opt == O_HAPTICS)
         text = "A tick under your finger for every fret pressed on the screen.";
+    if (opt == O_SHRINKNEW)
+        text = "Off: a download plays as soon as it's in. On: its audio is shrunk to Opus first (a third of the space; minutes a song on a Vita).";
     if (opt == O_TOUCHFRETS)
         text = cfg.touch_frets == 2 ? "Holding it: green, red, yellow on the left edge for the left thumb, blue and orange on the right edge."
              : cfg.touch_frets == 1 ? "Two hands, as A S and J K L: green and red on the left, yellow, blue, orange on the right."
@@ -7166,6 +7173,8 @@ static void rockers_screen(void)
 static void news_screen(void)
 {
     static const char * const lines[] = {
+        "Downloads are faster, the Vita's most: each connection keeps far more in flight (a site an ocean away was held to a couple of hundred KB a second), writes reach the card in long runs, and the Vita runs at full speed while it downloads. A new song plays as soon as it's in: its audio isn't re-encoded first any more (that took a Vita minutes a song and made the menus lag; Options, Library turns it back on).",
+        "Songs downloaded several at once can't mix their files any more (the unpacking shared one buffer between downloads).",
         "Any guitar or controller, on PC, phone and Vita (Options, Controls, Controllers): plug it in, press each fret, the strum, Star Power (or tilt) and the whammy once, and it plays as a guitar, strummed. PS3, Wii, Rock Band, Xbox and no-name guitars, adapters, pads; on a Vita the PS TV's controllers and the ones plugins add. An Xbox 360 guitar works as it comes, its tilt now Star Power.",
         "Guitarists and bassists: the fret hand stays in its place on the neck and the fingers do the playing (a finger a colour, a fret up for orange); it moves only when the part goes somewhere else on the neck, quickly, and glides only where a held note runs into the next. Before, it slid along the neck after every note (Come As You Are). Fingers that are up now lift clear of the strings, so you can see them press.",
         "Fast runs (Through the Fire and Flames): a pull-off lifted in the same instant the next note's fret comes down plays (the Vita reads its buttons 60 times a second, and both landed in one reading: the pull-off was lost however well you timed it), and played on the buttons or the screen, a note's late window reaches half way to the next note on its own fret, as Guitar Hero 3 gives hammer-ons and pull-offs. Strumming is judged as before.",
@@ -8361,6 +8370,7 @@ int main(void)
             }
         }
         take_downloads();
+        plat_busy(dl_jobs_active() > 0 || shrink_running);
         {
             // a controller just plugged in that nothing knows: say where it's set up
             int nd = plat_ctrl_new();

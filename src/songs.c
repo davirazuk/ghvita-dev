@@ -1190,6 +1190,8 @@ void config_load(void)
             cfg.video_ms = n < -300 ? -300 : n > 300 ? 300 : n;
         else if (strcmp(k, "haptics") == 0)
             cfg.haptics = n < 0 ? 0 : n > 2 ? 2 : n;
+        else if (strcmp(k, "shrink_new") == 0)
+            cfg.shrink_new = n != 0;
         else if (strcmp(k, "layout") == 0)
             cfg.layout = n;
         else if (strcmp(k, "drum_layout") == 0)
@@ -1277,7 +1279,7 @@ void config_save(void)
     fprintf(f, "backdrop = %d\nhit_ratings = %d\nhw_length = %d\nsudden_death = %d\nhard_rock = %d\n",
             cfg.backdrop, cfg.hit_ratings, cfg.hw_length, cfg.sudden_death, cfg.hard_rock);
     fprintf(f, "engine = %d\nnote_steps = %d\nkeep_singing = %d\nvoice_mix = %d\nvoice_level = %d\n", cfg.engine, cfg.note_steps, cfg.keep_singing, cfg.voice_style, cfg.voice_level);
-    fprintf(f, "video_ms = %d\nhaptics = %d\n", cfg.video_ms, cfg.haptics);
+    fprintf(f, "video_ms = %d\nhaptics = %d\nshrink_new = %d\n", cfg.video_ms, cfg.haptics, cfg.shrink_new);
     fclose(f);
     remove(path);
     rename(tmp, path);

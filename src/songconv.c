@@ -436,10 +436,12 @@ static bool src_extract(const Source * s, const SrcFile * sf, const char * dest)
     if (!in)
         return false;
     FILE * out = fopen(dest, "wb");
-    bool ok = out && fseek(in, (long)sf->off, SEEK_SET) == 0;
-    static uint8_t buf[64 * 1024];
+    // (a buffer of its own: three downloads install at once, and one buffer for all of them mixed their files)
+    uint8_t * buf = malloc(64 * 1024);
+    const size_t bufsz = 64 * 1024;
+    bool ok = out && buf && fseek(in, (long)sf->off, SEEK_SET) == 0;
     for (uint64_t done = 0; ok && done < sf->size;) {
-        size_t n = sf->size - done < sizeof(buf) ? (size_t)(sf->size - done) : sizeof(buf);
+        size_t n = sf->size - done < bufsz ? (size_t)(sf->size - done) : bufsz;
         ok = read_exact(in, buf, n);
         if (ok) {
             unmask(s, buf, n, done);
@@ -447,6 +449,7 @@ static bool src_extract(const Source * s, const SrcFile * sf, const char * dest)
         }
         done += n;
     }
+    free(buf);
     fclose(in);
     if (out && fclose(out) != 0)
         ok = false;
@@ -461,11 +464,12 @@ static bool copy_file(const char * from, const char * to)
     if (!in)
         return false;
     FILE * out = fopen(to, "wb");
-    bool ok = out != NULL;
-    static uint8_t buf[64 * 1024];
+    uint8_t * buf = malloc(256 * 1024);         // its own (three installs at once), and big: a card likes long writes
+    bool ok = out != NULL && buf != NULL;
     size_t n;
-    while (ok && (n = fread(buf, 1, sizeof(buf), in)) > 0)
+    while (ok && (n = fread(buf, 1, 256 * 1024, in)) > 0)
         ok = fwrite(buf, 1, n, out) == n;
+    free(buf);
     fclose(in);
     if (out && fclose(out) != 0)
         ok = false;

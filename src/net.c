@@ -2,6 +2,11 @@
 #include <stdlib.h>
 #include <string.h>
 #include <curl/curl.h>
+#ifdef _WIN32
+#include <winsock2.h>
+#else
+#include <sys/socket.h>
+#endif
 #include "net.h"
 #include "audio.h"
 #include "plat.h"
@@ -43,6 +48,18 @@ static size_t on_data(char * data, size_t size, size_t n, void * user)
         s->mem[s->len] = 0;
     }
     return bytes;
+}
+
+// a big receive buffer on every connection: the sites are an ocean away, and the window a small one leaves (32 KB in
+// flight over a 150 ms round trip) caps a download at a couple of hundred KB a second however fast the Wi-Fi is
+static int on_socket(void * user, curl_socket_t fd, curlsocktype purpose)
+{
+    (void)user;
+    if (purpose == CURLSOCKTYPE_IPCXN) {
+        int sz = 512 * 1024;
+        setsockopt(fd, SOL_SOCKET, SO_RCVBUF, (const char *)&sz, sizeof(sz));
+    }
+    return CURL_SOCKOPT_OK;
 }
 
 static int on_progress(void * user, curl_off_t total, curl_off_t done, curl_off_t ut, curl_off_t ud)
@@ -91,6 +108,8 @@ static int fetch_once(const HttpReq * r, char ** body, size_t * len, char * err,
         curl_easy_cleanup(c);
         return 0;
     }
+    if (sink.file)
+        setvbuf(sink.file, NULL, _IOFBF, 256 * 1024);      // long writes: a Vita's card is slow at short ones
     char ca[300];
     snprintf(ca, sizeof(ca), "%scacert.pem", plat_asset_dir());
     char curl_err[CURL_ERROR_SIZE] = "";
@@ -121,6 +140,8 @@ static int fetch_once(const HttpReq * r, char ** body, size_t * len, char * err,
     curl_easy_setopt(c, CURLOPT_XFERINFODATA, &sink);
     curl_easy_setopt(c, CURLOPT_NOPROGRESS, 0L);
     curl_easy_setopt(c, CURLOPT_NOSIGNAL, 1L);
+    curl_easy_setopt(c, CURLOPT_BUFFERSIZE, 256L * 1024);     // fewer, bigger reads and writes
+    curl_easy_setopt(c, CURLOPT_SOCKOPTFUNCTION, on_socket);
     if (hl)
         curl_easy_setopt(c, CURLOPT_HTTPHEADER, hl);
     if (r->post)

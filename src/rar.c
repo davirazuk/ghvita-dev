@@ -1,3 +1,4 @@
+#include <pthread.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -827,6 +828,21 @@ static bool end_of_block(Rar * r, bool * more)
 
 static uint32_t ddecode[DC];
 static uint8_t dbits[DC];
+static pthread_once_t dtables_once = PTHREAD_ONCE_INIT;
+
+// the distance tables, filled once before anything reads them (filled on a first unpack, a second unpacking at the
+// same moment could read them half filled)
+static void dtables(void)
+{
+    static const uint8_t counts[] = {4, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 14, 0, 12};
+    uint32_t dist = 0;
+    int slot = 0;
+    for (int len = 0; len < (int)sizeof(counts); len++)
+        for (int j = 0; j < counts[len]; j++, slot++, dist += 1u << len) {
+            ddecode[slot] = dist;
+            dbits[slot] = (uint8_t)len;
+        }
+}
 
 static void unpack_file(Rar * r, bool solid)
 {
@@ -836,15 +852,8 @@ static void unpack_file(Rar * r, bool solid)
     static const uint8_t counts[] = {4, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 14, 0, 12};
     static const uint8_t sddecode[] = {0, 4, 8, 16, 32, 64, 128, 192};
     static const uint8_t sdbits[] = {2, 2, 3, 4, 5, 6, 6, 6};
-    if (!ddecode[1]) {
-        uint32_t dist = 0;
-        int slot = 0;
-        for (int len = 0; len < (int)sizeof(counts); len++)
-            for (int j = 0; j < counts[len]; j++, slot++, dist += 1u << len) {
-                ddecode[slot] = dist;
-                dbits[slot] = (uint8_t)len;
-            }
-    }
+    (void)counts;
+    pthread_once(&dtables_once, dtables);
     r->in_pos = r->in_len = r->in_bit = 0;
     r->written = 0;
     r->crc = 0xFFFFFFFFu;
@@ -1108,7 +1117,7 @@ static void read_name(const uint8_t * raw, uint32_t n, bool unicode, char * out,
 
 static bool store_file(Rar * r, uint64_t size)
 {
-    static uint8_t buf[0x8000];
+    uint8_t buf[0x8000];                // (its own: two downloads unpack at once)
     r->crc = 0xFFFFFFFFu;
     r->written = 0;
     r->file_size = size;

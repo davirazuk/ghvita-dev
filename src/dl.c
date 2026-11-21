@@ -18,6 +18,7 @@
 #include "net.h"
 #include "rar.h"
 #include "songconv.h"
+#include "songs.h"
 #include "plat.h"
 #include "audio.h"
 #include "rbcon.h"
@@ -1786,7 +1787,13 @@ bool dl_extract_archive(const char * file, const char * dir, char * err, size_t 
     struct archive_entry * e;
     bool ok = true;
     int files = 0;
-    static char buf[64 * 1024];
+    // (its own buffer: three downloads unpack at once, and one shared buffer mixed their files)
+    enum { BUFSZ = 256 * 1024 };
+    char * buf = malloc(BUFSZ);
+    if (!buf) {
+        snprintf(err, err_size, "out of memory");
+        ok = false;
+    }
     while (ok) {
         int r = archive_read_next_header(a, &e);
         if (r == ARCHIVE_EOF)
@@ -1796,6 +1803,7 @@ bool dl_extract_archive(const char * file, const char * dir, char * err, size_t 
             if (why && strstr(why, "solid")) {
                 SolidOut o = {dir, err, err_size, false};
                 archive_read_free(a);
+                free(buf);
                 return rar_extract(file, solid_open, solid_close, &o, err, err_size) && !o.failed;
             }
             snprintf(err, err_size, "the archive is damaged: %s", why);
@@ -1827,7 +1835,7 @@ bool dl_extract_archive(const char * file, const char * dir, char * err, size_t 
             break;
         }
         la_ssize_t n;
-        while ((n = archive_read_data(a, buf, sizeof(buf))) > 0)
+        while ((n = archive_read_data(a, buf, BUFSZ)) > 0)
             if (fwrite(buf, 1, n, out) != (size_t)n) {
                 snprintf(err, err_size, "the memory card is full");
                 ok = false;
@@ -1844,6 +1852,7 @@ bool dl_extract_archive(const char * file, const char * dir, char * err, size_t 
         files++;
     }
     archive_read_free(a);
+    free(buf);
     if (ok && !files) {
         snprintf(err, err_size, "the archive is empty");
         ok = false;
@@ -1919,7 +1928,12 @@ static void install_one(Install * in, const char * src, bool move)
         in->added++;
         plat_log("dl: added %s", out);
         fetch_cover(in->job->hit.art, out);
-        shrink_song(out);
+        // its audio as it came: playable now. Shrinking every stem to Opus took a Vita minutes a song (Options, Library
+        // has it, now or for every download); only WAV, ten times the size, is always shrunk
+        if (cfg.shrink_new)
+            shrink_song(out);
+        else
+            shrink_song_wav(out);
     } else {
         snprintf(in->last_err, sizeof(in->last_err), "%s", err);
         plat_log("dl: %s: %s", src, err);

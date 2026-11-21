@@ -68,7 +68,7 @@ static bool read_table(Con * c, uint32_t start, int blocks)
 {
     uint32_t b = start;
     for (int i = 0; i < blocks; i++, b++) {
-        static uint8_t t[BLOCK];
+        uint8_t t[BLOCK];               // (its own: two packages unpack at once)
         if (fseek(c->f, block_at(c, b), SEEK_SET) || fread(t, 1, BLOCK, c->f) != BLOCK)
             return false;
         for (int k = 0; k < BLOCK / 0x40; k++) {
@@ -98,7 +98,7 @@ typedef void (*XorFn)(void *, uint8_t *, size_t, uint32_t);
 static bool extract_ex(const Con * c, const Entry * e, FILE * out, uint8_t * mem, uint32_t skip, uint32_t limit,
                        XorFn fn, void * ctx)
 {
-    static uint8_t buf[BLOCK];
+    uint8_t buf[BLOCK];
     uint32_t b = e->first, left = e->size, pos = 0;
     while (left) {
         uint32_t want = left < BLOCK ? left : BLOCK;
