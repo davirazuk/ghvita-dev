@@ -346,7 +346,8 @@ def finger_pose(anims, male, mask):
 # string at its fret, not curled in the air beside the neck. Index to little finger on the strings from the low side up,
 # as a power chord or a run across the strings looks
 PRESS_STRING = [2, 3, 3, 4]         # bone_guitar_string_<n + 1>
-LIFT = 0.018                        # a finger that's up hovers this far over the strings, ready
+LIFT = 0.034                        # a finger that's up is lifted this far off the strings: at 1.8 cm a finger up and
+                                    # one down looked the same, and the fingers seemed never to move
 
 
 def press_fingers(rig, mask):
@@ -368,7 +369,7 @@ def press_fingers(rig, mask):
         # the tip: on its string just behind where it is now along the neck (the hand's own spread of the fingers)
         tip = np.array([st[0], top_y + (0.004 if down else LIFT), tip_now[2]])
         if not down:
-            tip[0] = st[0] + 0.006                          # an idle finger hovers over its string, ready
+            tip[0] = st[0] + 0.012                          # an idle finger lifted over its string, drawn back a little
         # each joint in turn turned to bring the tip toward its place (from the hand's own curl, so the finger keeps a
         # finger's shape), a few times round
         target = world(tip)

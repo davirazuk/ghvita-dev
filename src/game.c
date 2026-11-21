@@ -77,6 +77,8 @@ typedef struct {
     int fret_now;
     float hand_fret, chord_w, hand_lane;
     int chord_a, chord_b;
+    float hand_place;           // the place along the neck the hand's settled at (it shifts between them, not glides)
+    double up_until;            // orange: the hand a fret up till then
     float walk, front;          // metres along the stage they've wandered, 1 out front for a solo
     float turn;                 // walking, a standee shows its edge a little
     // the 3D band's strum hand: 0 above the strings, 2 through them; where it's going; the stroke it last began
@@ -624,6 +626,19 @@ static void member_spot(int r, float m[3])
         fprintf(stderr, "spot r%d mark %.0f %.0f %.0f -> %.0f %.0f %.0f\n", r, G.marks[r][0], G.marks[r][1], G.marks[r][2],
                 m[0], m[1], m[2]);
 #endif
+}
+
+// the place along the neck the fret hand settles at: one of three (by the nut, a few frets up, the middle of the neck)
+// by where the notes have been lately, with a margin past each edge so the hand doesn't go back and forth over one
+static float hand_place_for(float lane, float cur)
+{
+    static const float place[3] = {0.35f, 0.85f, 1.35f}, edge[2] = {1.3f, 2.5f};
+    int now = cur < 0.6f ? 0 : cur < 1.1f ? 1 : 2, want = now;
+    if (now < 2 && lane > edge[now] + 0.3f)
+        want = now + 1;
+    if (now > 0 && lane < edge[now - 1] - 0.3f)
+        want = now - 1;
+    return place[want];
 }
 
 // a guitarist out in a solo of their own part
@@ -2613,11 +2628,43 @@ static void draw_band(double beat)
                     shape = G.t < bp->held ? bp->chord_b : 0;       // ringing: held; resting: the hand open
                 (void)count;
                 if (low >= 0) {
-                    bp->hand_lane += ((float)low - bp->hand_lane) * ease(0.18f);    // the hand goes where the notes are
-                    float aim = 0.35f + bp->hand_lane * 0.42f + (frets & 16 ? 0.4f : 0);
+                    // Where the hand sits along the neck: a place that covers the notes (green to blue under its four
+                    // fingers, orange the little finger a fret up), held while they stay there. It moves when the part
+                    // has gone somewhere else for a while (a solo up the neck), and then quickly, as a hand shifts:
+                    // before, it slid after every note, green by the nut and orange up by the body
+                    // where the notes are going: the next two seconds' (a player's hand gets there for them, it
+                    // doesn't trail after them)
+                    float ahead = (float)low;
+                    if (bp->part) {
+                        float sum = 0;
+                        int cnt = 0;
+                        const Part * pp = bp->part;
+                        for (int k = bp->next; k < pp->note_count && pp->notes[k].time / 1e6 < G.t + 2.0; k++) {
+                            int nf = pp->notes[k].frets & 31;
+                            if (!nf)
+                                continue;
+                            sum += (float)__builtin_ctz((unsigned)nf);
+                            cnt++;
+                        }
+                        if (cnt)
+                            ahead = sum / cnt;
+                    }
+                    bp->hand_lane += (ahead - bp->hand_lane) * ease(0.04f);
+                    bp->hand_place = band_soloing(r) ? 1.75f : hand_place_for(bp->hand_lane, bp->hand_place);
+                    if (frets & 16)
+                        bp->up_until = G.t + 0.45;                  // orange: a fret up while orange keeps coming
+                    float aim = bp->hand_place + (G.t < bp->up_until ? 0.25f : 0);
                     if (r == me && G.whammy > 0.15f && G.t < bp->held)
                         aim += sinf((float)G.t * 30) * 0.05f * G.whammy;
-                    bp->hand_fret += (aim - bp->hand_fret) * ease(0.32f);
+                    // a slide only where the music slides: a held note running straight into the next one elsewhere
+                    // on the neck; everything else is a shift, over in about 60 ms
+                    bool sliding = G.t < bp->held + 0.03 && bp->part && bp->next < bp->part->note_count &&
+                                   bp->part->notes[bp->next].time / 1e6 - G.t < 0.15;
+                    float rate = (sliding ? 2.2f : 9.0f) * G.fstep / 60, gap = aim - bp->hand_fret;
+                    if (fabsf(gap) < 0.04f)
+                        bp->hand_fret += gap * ease(0.5f);
+                    else
+                        bp->hand_fret += gap > rate ? rate : gap < -rate ? -rate : gap;
                 }
                 if (shape != bp->chord_b) {
                     if (bp->chord_w > 0.5f)

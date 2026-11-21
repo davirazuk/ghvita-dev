@@ -7150,6 +7150,7 @@ static void rockers_screen(void)
 static void news_screen(void)
 {
     static const char * const lines[] = {
+        "Guitarists and bassists: the fret hand stays in its place on the neck and the fingers do the playing (a finger a colour, a fret up for orange); it moves only when the part goes somewhere else on the neck, quickly, and glides only where a held note runs into the next. Before, it slid along the neck after every note (Come As You Are). Fingers that are up now lift clear of the strings, so you can see them press.",
         "Fast runs (Through the Fire and Flames): a pull-off lifted in the same instant the next note's fret comes down plays (the Vita reads its buttons 60 times a second, and both landed in one reading: the pull-off was lost however well you timed it), and played on the buttons or the screen, a note's late window reaches half way to the next note on its own fret, as Guitar Hero 3 gives hammer-ons and pull-offs. Strumming is judged as before.",
         "Phones held upright: the options' rows are twice as tall (they stood three millimetres apart, so a tap often landed on the row above or below), and a tap on a row only chooses it; its value changes with the arrows. Before, a stray tap could switch the scoring engine or turn on Sudden death without you seeing it.",
         "Asked whether to delete a song or a replay, a tap on the list no longer counts as yes (it deleted it), and the buttons say Delete and Keep. Jump goes on to the next letter; leaving Options or Downloads puts you back on them.",
