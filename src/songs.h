@@ -83,6 +83,8 @@ typedef struct {
     char highway[32];
     char venue[16];         // "song" (each song its own), "random", "classic" (no venue) or a venue's zone
     int offset_ms;          // audio offset: notes are judged and drawn this much later
+    int video_ms;           // video offset: the highway drawn this much ahead of the judging (a screen's own lag)
+    int haptics;            // a phone's vibration on each fret pressed on the screen: 0 off, 1 light, 2 strong
     int layout;             // 0 default, 1 alternate
     int drum_layout;        // 0 thumbs on the pads, 1 the shoulders, 2 the guitar's own buttons per colour
     bool drum_hits;         // every pad hit sounds, not just those in the gaps

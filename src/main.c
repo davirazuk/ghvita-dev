@@ -63,7 +63,7 @@ static bool touch_only;         // GHV_TOUCH=1 on the desktop, to look at a phon
 // What can be tapped on the screen, as it was last drawn: a list's row (a tap goes to it, so many steps from the choice,
 // and picks it), an on-screen button (presses that button), a key of the search keyboard. A tap that lands on none of
 // them does nothing, as on any touch screen; only a screen with nothing at all to tap takes it as Cross (the title)
-enum { TAP_ROW, TAP_BTN, TAP_KEY };
+enum { TAP_ROW, TAP_BTN, TAP_KEY, TAP_PICK };   // TAP_PICK: a row a tap only moves to (a setting: a stray tap changed it)
 static struct { float x, y, w, h; int kind, val; } tap_items[96];
 static int tap_item_count;
 static int tapped_key = -1;     // this frame's tapped key (the keyboard's), -1 none
@@ -91,6 +91,13 @@ static void tap_add(float x, float y, float w, float h, int kind, int val)
 static void tap_item(float x, float y, float w, float h, int delta)
 {
     tap_add(x, y, w, h, TAP_ROW, delta);
+}
+
+// a row whose value a tap would change (a setting): a tap on it when it isn't the chosen one only chooses it; on the chosen
+// one it's Cross. (A tap meant for the row above changed the scoring engine, or turned Sudden death on)
+static void tap_pick(float x, float y, float w, float h, int delta)
+{
+    tap_add(x, y, w, h, TAP_PICK, delta);
 }
 
 static void tap_btn(float x, float y, float w, float h, uint32_t btn)
@@ -270,6 +277,15 @@ static void help_bar(const char * const * items, int n)
 static struct { float x, y, w, h; uint32_t btn; } nav[20];
 static int nav_n;
 
+// a finger on one of the pad's buttons under a menu held upright (game pixels, as pad.touch_x/y)
+static bool on_pad_button(float x, float y)
+{
+    for (int i = 0; i < nav_n; i++)
+        if (x >= nav[i].x && x <= nav[i].x + nav[i].w && y - SCREEN_H >= nav[i].y && y - SCREEN_H <= nav[i].y + nav[i].h)
+            return true;
+    return false;
+}
+
 static void nav_arrow(float cx, float cy, float r, int dir, uint32_t c)
 {
     // a triangle pointing dir (0 up, 1 down, 2 left, 3 right), as a quad with two corners together
@@ -378,7 +394,7 @@ static void menu_focus(bool snap)
     for (int i = 0; i < tap_item_count; i++) {
         if (tap_items[i].kind == TAP_KEY)
             keys = true;
-        if (tap_items[i].kind != TAP_ROW)
+        if (tap_items[i].kind != TAP_ROW && tap_items[i].kind != TAP_PICK)
             continue;
         x0 = fminf(x0, tap_items[i].x);
         x1 = fmaxf(x1, tap_items[i].x + tap_items[i].w);
@@ -484,6 +500,8 @@ static void menu_touch(void)
                 nav_held = nav[i].btn;
                 pressed |= nav_held;
                 repeat |= nav_held;
+                if (cfg.haptics)
+                    plat_haptic(0.25f, 10);     // a button felt as it's pressed
                 nav_next = now_s + 0.38;
                 touch_used = true;
                 break;
@@ -527,7 +545,7 @@ static void menu_touch(void)
             taps[i].h = tap_items[i].h;
             taps[i].kind = tap_items[i].kind;
             taps[i].val = tap_items[i].val;
-            rows |= taps[i].kind == TAP_ROW;
+            rows |= taps[i].kind == TAP_ROW || taps[i].kind == TAP_PICK;
         }
         touch_used = true;
     }
@@ -535,7 +553,7 @@ static void menu_touch(void)
     // a step of the choice for as far as a row is tall: the choice keeps up with the finger
     float step = 46;
     for (int i = 0; i < ntaps; i++)
-        if (taps[i].kind == TAP_ROW && taps[i].h > 20) {
+        if ((taps[i].kind == TAP_ROW || taps[i].kind == TAP_PICK) && taps[i].h > 20) {
             step = taps[i].h + 2;
             break;
         }
@@ -643,6 +661,8 @@ static void menu_touch(void)
                     b = (uint32_t)taps[i].val;
                 else if (taps[i].kind == TAP_KEY)
                     tapped_key = taps[i].val;
+                else if (taps[i].kind == TAP_PICK && taps[i].val)
+                    q_moves = taps[i].val;      // only chosen: its value stays as it was
                 else if (taps[i].val) {
                     q_moves = taps[i].val;
                     q_cross = true;
@@ -650,6 +670,8 @@ static void menu_touch(void)
                     b = BTN_CROSS;
                 break;
             }
+    if ((b || q_cross || tapped_key >= 0) && cfg.haptics && !playing)
+        plat_haptic(0.25f, 10);
     pressed |= b;
     repeat |= b;
 }
@@ -2425,7 +2447,7 @@ static void download_screen(void)
         dl_panel = false;
         pick_open = false;
         go(S_MAIN);
-        menu_index = 3;             // back on DOWNLOAD SONGS
+        menu_index = 4;             // back on DOWNLOAD SONGS (3 was PLAY TOGETHER)
         return;
     }
     if ((pressed & BTN_CROSS) && has) {
@@ -3082,6 +3104,30 @@ static void jump_group(int dir)
     char from[64], g[64];
     songs_group(songs_get(view[pos]), cfg.sort, from, sizeof(from));
     int p = pos;
+    // past the last heading: round to the first (and back from the first to the last)
+    {
+        bool more = false;
+        for (int q = pos + dir; q >= 0 && q < view_n && !more; q += dir) {
+            songs_group(songs_get(view[q]), cfg.sort, g, sizeof(g));
+            more = strcmp(g, from) != 0;
+        }
+        if (!more && view_n > 0) {
+            p = dir > 0 ? 0 : view_n - 1;
+            if (dir < 0) {
+                // the top of the last heading
+                songs_group(songs_get(view[p]), cfg.sort, from, sizeof(from));
+                while (p > 0) {
+                    songs_group(songs_get(view[p - 1]), cfg.sort, g, sizeof(g));
+                    if (strcmp(g, from) != 0)
+                        break;
+                    p--;
+                }
+            }
+            pos = p;
+            group_t = now_s;
+            return;
+        }
+    }
     while (p + dir >= 0 && p + dir < view_n) {
         p += dir;
         songs_group(songs_get(view[p]), cfg.sort, g, sizeof(g));
@@ -3426,7 +3472,8 @@ static void song_list(void)
         Song * x = songs_get(i);
         float y = 104 + r * 56 - frac;
         bool on = base + r == pos;
-        if (y > 90 && y + 54 < 104 + rows * 56 + 14)
+        // (not while it asks about deleting one: a tap on a row came as Cross, the yes, and deleted the song)
+        if (y > 90 && y + 54 < 104 + rows * 56 + 14 && !del_ask)
             tap_item(14, y, 580, 54, base + r - pos);
         if (on)
             select_bar(14, y, 580, 54, WHITE);
@@ -3506,9 +3553,16 @@ static void song_list(void)
             font_draw(res.ui, t, 630, 456, 20, RGBA(255, 230, 160, 255), ALIGN_LEFT);
         }
     }
+    // (a phone's one Jump button goes on to the next heading: as L it went back, and did nothing at the top)
     static const char * help[] = {"btn_cross", "Play", "btn_circle", "Back", "btn_triangle", "Search", "btn_square",
                                   "Random", "btn_l", "Jump", "btn_select", "Menu", "btn_start", "Options"};
-    help_bar(help, 14);
+    static const char * help_touch[] = {"btn_cross", "Play", "btn_circle", "Back", "btn_triangle", "Search", "btn_square",
+                                        "Random", "btn_r", "Jump", "btn_select", "Menu", "btn_start", "Options"};
+    static const char * help_del[] = {"btn_cross", "Delete", "btn_circle", "Keep"};
+    if (del_ask)
+        help_bar(help_del, 4);          // (it said tap Delete or Keep below, and the buttons said Play and Back)
+    else
+        help_bar(touch_only ? help_touch : help, 14);
     if (list_menu)
         list_menu_draw(s);
     if (del_ask && s) {
@@ -3516,6 +3570,7 @@ static void song_list(void)
         font_draw(res.ui, "Delete this song from the card?", SCREEN_W / 2, 200, 34, WHITE, ALIGN_CENTER);
         font_draw_fit(res.ui, s->name, SCREEN_W / 2, 250, 30, 800, RGBA(255, 220, 140, 255), ALIGN_CENTER);
         font_draw(res.ui, touch_only ? "Tap Delete or Keep below" : "Cross delete   Circle keep", SCREEN_W / 2, 310, 26, RGBA(220, 220, 230, 255), ALIGN_CENTER);
+        tap_btn(0, 0, SCREEN_W, SCREEN_H - 50, BTN_CIRCLE);    // a tap anywhere else keeps it
     }
     if (dl_typing)
         kb_draw();
@@ -4411,7 +4466,8 @@ static void replays_screen(void)
     for (int i = top; i < rl_n && i < top + 7; i++) {
         const ReplayInfo * in = &rl_info[i];
         float y = 148 + (i - top) * 44;
-        tap_item(84, y - 4, 792, 40, i - rl_row);
+        if (!rl_del)                    // (a tap on a row while it asks came as the yes, and deleted the chosen one)
+            tap_item(84, y - 4, 792, 40, i - rl_row);
         if (i == rl_row)
             select_bar(84, y - 4, 792, 40, WHITE);
         const char * file = strrchr(rl_paths[i], '_');
@@ -4434,7 +4490,11 @@ static void replays_screen(void)
         font_draw_shadow(res.ui, touch_only ? "Delete this replay? Tap yes or no below" : "Delete this replay?  X yes   O no", SCREEN_W / 2, 446, 24, RGBA(255, 140, 120, 255),
                          ALIGN_CENTER);
     static const char * const help[] = {"btn_cross", "Watch", "btn_square", "Delete", "btn_circle", "Back"};
-    help_bar(help, rl_n ? 6 : 0);
+    static const char * const help_del[] = {"btn_cross", "Yes, delete", "btn_circle", "No"};
+    if (rl_del)
+        help_bar(help_del, 4);
+    else
+        help_bar(help, rl_n ? 6 : 0);
     if (!rl_n) {
         static const char * const back[] = {"btn_circle", "Back"};
         help_bar(back, 2);
@@ -5362,14 +5422,14 @@ enum { O_SPEED, O_HIGHWAY, O_VENUE, O_BAND, O_SING, O_SINGDIFF, O_OFFSET, O_LAYO
        O_CAMERA, O_HWALPHA, O_VLIGHT, O_FLASH, O_POPUPS, O_TIMING, O_LIVE, O_VANISH, O_MISSSND, O_REAR, O_BEND, O_COUNTDOWN,
        O_RESET, O_FIVEPADS, O_DOUBLEKICK, O_EASYSUS, O_COUNTIN, O_SCREENS, O_PROGRESS, O_CUPS, O_AUTOREPRESS, O_FLATNOTES, O_NOTESIZE, O_WOBBLE, O_FIRE, O_CROWDHANDS, O_VIGNETTE, O_LYRICS, O_MENUMUSIC, O_SINGSP, O_SHRINKCHECK, O_GHOST, O_RIVAL, O_WINDOW, O_LIGHTFX, O_SONGSPEED,
        O_FRAMERATE, O_STILLCAM, O_PRESET,
-       O_BACKDROP, O_RATINGS, O_HWLEN, O_SUDDEN, O_HARDROCK, O_ENGINE, O_STEPS, O_PICK0, O_PICK1, O_PICK2, O_PICK3, O_BAND3D, O_BANDCAM, O_KEEPSING, O_VOICESTYLE, O_TOUCHFRETS, O_STRUM, O_COUNT };
+       O_BACKDROP, O_RATINGS, O_HWLEN, O_SUDDEN, O_HARDROCK, O_ENGINE, O_STEPS, O_PICK0, O_PICK1, O_PICK2, O_PICK3, O_BAND3D, O_BANDCAM, O_KEEPSING, O_VOICESTYLE, O_TOUCHFRETS, O_STRUM, O_VOFFSET, O_HAPTICS, O_COUNT };
 
 // the options by subject, L and R between them
-enum { OPT_TABS = 8, OPT_TAB_MAX = 18 };
+enum { OPT_TABS = 8, OPT_TAB_MAX = 20 };
 static const char * opt_tab_names[OPT_TABS] = {"GAME", "CONTROLS", "HIGHWAY", "STAGE", "SCREEN", "GRAPHICS", "SOUND", "LIBRARY"};
 static const int opt_tabs[OPT_TABS][OPT_TAB_MAX + 1] = {
-    {O_SPEED, O_SONGSPEED, O_OFFSET, O_WINDOW, O_ENGINE, O_STEPS, O_SUDDEN, O_HARDROCK, O_NOFAIL, O_EASYSUS, O_AUTOREPRESS, O_VANISH, O_COUNTDOWN, O_SING, O_SINGDIFF, O_KEEPSING, O_RIVAL, O_RESET, -1},
-    {O_STRUM, O_TOUCHFRETS, O_LAYOUT, O_DRUMKEYS, O_FIVEPADS, O_DOUBLEKICK, O_LEFTY, O_TILT, O_REAR, O_SINGSP, -1},
+    {O_SPEED, O_SONGSPEED, O_OFFSET, O_VOFFSET, O_WINDOW, O_ENGINE, O_STEPS, O_SUDDEN, O_HARDROCK, O_NOFAIL, O_EASYSUS, O_AUTOREPRESS, O_VANISH, O_COUNTDOWN, O_SING, O_SINGDIFF, O_KEEPSING, O_RIVAL, O_RESET, -1},
+    {O_STRUM, O_TOUCHFRETS, O_HAPTICS, O_LAYOUT, O_DRUMKEYS, O_FIVEPADS, O_DOUBLEKICK, O_LEFTY, O_TILT, O_REAR, O_SINGSP, -1},
     {O_HIGHWAY, O_HWALPHA, O_CAMERA, O_CUPS, O_FLATNOTES, O_NOTESIZE, O_WOBBLE, O_FIRE, -1},
     {O_VENUE, O_VLIGHT, O_BAND, O_BAND3D, O_BANDCAM, O_PICK1, O_PICK2, O_PICK3, O_PICK0, O_CROWDHANDS, O_VIGNETTE, O_SCREENS, O_FLASH, -1},
     {O_LYRICS, O_POPUPS, O_PROGRESS, O_TIMING, O_LIVE, O_GHOST, O_LIGHTFX, O_FPS, -1},
@@ -5391,6 +5451,8 @@ static void opt_list_make(bool phone)
                 continue;
             if (!phone && !game_pc_keys && o == O_TOUCHFRETS)
                 continue;               // the touch layout is a phone's (a PC's keyboard has one of its own)
+            if (!phone && o == O_HAPTICS)
+                continue;               // a phone's vibration: a Vita and a PC have none to give
             if (game_pc_keys && (o == O_TILT || o == O_REAR || o == O_LAYOUT || o == O_DRUMKEYS))
                 continue;               // a PC has no tilt, no rear pad, no Vita buttons to lay out
 
@@ -5502,6 +5564,11 @@ static void option_text(int i, char * name, char * value, size_t n)
         break;
     case O_SINGSP: strcpy(name, "Singing starts Star Power"); snprintf(value, n, "%s", cfg.sing_sp ? "On" : "Off"); break;
     case O_OFFSET: strcpy(name, "Audio offset"); snprintf(value, n, "%+d ms", cfg.offset_ms); break;
+    case O_VOFFSET: strcpy(name, "Video offset"); snprintf(value, n, "%+d ms", cfg.video_ms); break;
+    case O_HAPTICS:
+        strcpy(name, "Vibration");
+        snprintf(value, n, "%s", cfg.haptics == 2 ? "Strong" : cfg.haptics ? "Light" : "Off");
+        break;
     case O_LAYOUT: strcpy(name, "Buttons"); snprintf(value, n, "%s", cfg.layout ? "Layout B" : "Layout A"); break;
     case O_TILT: strcpy(name, "Tilt for Star Power"); snprintf(value, n, "%s", cfg.tilt ? "On" : "Off"); break;
     case O_VOICESTYLE: strcpy(name, "My singing in replays"); snprintf(value, n, "%s", voicefx_name(cfg.voice_style)); break;
@@ -5689,6 +5756,12 @@ static void change_option(int i, int d)
     case O_SINGDIFF: cfg.sing_diff = (cfg.sing_diff + d + DIFF_COUNT) % DIFF_COUNT; break;
     case O_SINGSP: cfg.sing_sp = !cfg.sing_sp; break;
     case O_OFFSET: cfg.offset_ms = clampi(cfg.offset_ms + d * 5, -300, 300); break;
+    case O_VOFFSET: cfg.video_ms = clampi(cfg.video_ms + d * 5, -300, 300); break;
+    case O_HAPTICS:
+        cfg.haptics = (cfg.haptics + d + 3) % 3;
+        if (cfg.haptics)
+            plat_haptic(cfg.haptics == 2 ? 0.8f : 0.4f, cfg.haptics == 2 ? 22 : 14);    // how it feels
+        break;
     case O_LAYOUT: cfg.layout = !cfg.layout; break;
     case O_DRUMKEYS: cfg.drum_layout = (cfg.drum_layout + d + 3) % 3; break;
     case O_DRUMHITS: cfg.drum_hits = !cfg.drum_hits; break;
@@ -5799,6 +5872,7 @@ static void options_screen(void)
                 Config keep = cfg;
                 config_defaults();
                 cfg.offset_ms = keep.offset_ms;
+                cfg.video_ms = keep.video_ms;
                 cfg.last_part = keep.last_part;
                 cfg.last_diff = keep.last_diff;
                 cfg.sort = keep.sort;
@@ -5818,7 +5892,7 @@ static void options_screen(void)
         int back = options_from;
         go(back);
         if (back == S_PAUSE || back == S_MAIN)
-            menu_index = back == S_MAIN ? 4 : pause_options_at;    // back on OPTIONS
+            menu_index = back == S_MAIN ? 5 : pause_options_at;    // back on OPTIONS (4 was DOWNLOAD SONGS)
         return;
     }
     gfx_begin(0, 0, 0);
@@ -5826,8 +5900,21 @@ static void options_screen(void)
     draw_background(res.bg_menu, RGBA(170, 170, 170, 255));
     banner("OPTIONS");
     panel(110, 96, 740, 356);
-    // the tabs spaced by their widths across the panel, the current one in a lit box
-    {
+    // held upright on a phone the rows are twice as tall and half as wide, so the list is shown as big again: they
+    // stood three millimetres apart, and a finger landed on the row above or below
+    const bool up = portrait_menu;
+    const float rx = 130, rw = up ? 520 : 700, pitch = up ? 46 : 32, vx = rx + rw - 30;
+    if (up) {
+        // the tabs one at a time: the current one's name between arrows that change it
+        const char * tn = opt_tab_names[opt_tab];
+        float cx = rx + rw / 2;
+        font_draw(res.ui, "<", rx + 30, 104, 30, RGBA(255, 225, 140, 255), ALIGN_CENTER);
+        font_draw(res.ui, ">", rx + rw - 30, 104, 30, RGBA(255, 225, 140, 255), ALIGN_CENTER);
+        font_draw(res.ui, tn, cx, 106, 26, RGBA(255, 225, 140, 255), ALIGN_CENTER);
+        tap_btn(rx, 98, rw * 0.35f, 38, BTN_L);
+        tap_btn(rx + rw * 0.65f, 98, rw * 0.35f, 38, BTN_R);
+    } else {
+        // the tabs spaced by their widths across the panel, the current one in a lit box
         const float size = 19, left = 128, room = 704;
         float widths[OPT_TABS], total = 0;
         for (int i = 0; i < OPT_TABS; i++)
@@ -5844,7 +5931,7 @@ static void options_screen(void)
             x += widths[i] + gap;
         }
     }
-    enum { ROWS = 9 };
+    const int ROWS = up ? 6 : 9;
     if (menu_index < opt_top)
         opt_top = menu_index;
     if (menu_index >= opt_top + ROWS)
@@ -5853,31 +5940,37 @@ static void options_screen(void)
         int i = opt_list[opt_tab][opt_top + r];
         char name[48], value[48];
         option_text(i, name, value, sizeof(value));
-        float y = 140 + r * 32;
+        float y = 140 + r * pitch, ty = y + (pitch - 32) / 2;      // (the text in the middle of a tall row)
         bool on = opt_top + r == menu_index;
         if (on) {
             // the chosen row: its value's left half takes it down, its right half up
-            tap_btn(130 + 700 * 0.5f, y - 3, 700 * 0.25f, 32, BTN_LEFT);
-            tap_btn(130 + 700 * 0.75f, y - 3, 700 * 0.25f, 32, BTN_RIGHT);
+            tap_btn(rx + rw * 0.5f, y - 3, rw * 0.25f, pitch, BTN_LEFT);
+            tap_btn(rx + rw * 0.75f, y - 3, rw * 0.25f, pitch, BTN_RIGHT);
             if (touch_only || touch_used) {
-                font_draw(res.ui, "<", 130 + 700 * 0.53f, y + 1, 24, RGBA(255, 240, 200, 220), ALIGN_CENTER);
-                font_draw(res.ui, ">", 130 + 700 * 0.98f, y + 1, 24, RGBA(255, 240, 200, 220), ALIGN_CENTER);
+                font_draw(res.ui, "<", rx + rw * 0.53f, ty + 1, 24, RGBA(255, 240, 200, 220), ALIGN_CENTER);
+                font_draw(res.ui, ">", rx + rw * 0.98f, ty + 1, 24, RGBA(255, 240, 200, 220), ALIGN_CENTER);
             }
         }
-        tap_item(130, y - 3, 700, 32, opt_top + r - menu_index);
+        // a tap on another row only chooses it: its value changes by the arrows (or a tap on it once chosen)
+        tap_pick(rx, y - 3, rw, pitch, opt_top + r - menu_index);
         if (on)
-            select_bar(130, y - 3, 700, 34, WHITE);
+            select_bar(rx, y - 3, rw, pitch + 2, WHITE);
         uint32_t c = on ? RGBA(255, 230, 150, 255) : RGBA(220, 215, 205, 255);
-        font_draw(res.ui, name, 160, y + 1, 26, c, ALIGN_LEFT);
+        // (upright: the name kept to the row's left part, the value to its right)
+        font_draw_fit(res.ui, name, rx + 30, ty + 1, 26, up ? rw * 0.5f - 34 : 380, c, ALIGN_LEFT);
         // the volumes and percentages show as a bar as well
         int bar = i == O_MUSIC ? cfg.music_vol : i == O_SFX ? cfg.sfx_vol : i == O_CROWD ? cfg.crowd_vol
                   : i == O_HWALPHA ? cfg.highway_alpha : i == O_VLIGHT ? cfg.venue_light : i == O_SPEED ? cfg.speed : -1;
         if (bar >= 0) {
-            gfx_rect(548, y + 13, 170, 8, RGBA(0, 0, 0, 170));
-            gfx_rect(549, y + 14, 168 * bar / 10.0f, 6, on ? RGBA(255, 215, 110, 255) : RGBA(170, 150, 110, 255));
+            float bx = up ? rx + rw * 0.56f : 548, bw = up ? rw * 0.26f : 170;
+            gfx_rect(bx, ty + 13, bw, 8, RGBA(0, 0, 0, 170));
+            gfx_rect(bx + 1, ty + 14, (bw - 2) * bar / 10.0f, 6, on ? RGBA(255, 215, 110, 255) : RGBA(170, 150, 110, 255));
         }
-        font_draw_fit(res.ui, value, 800, y + 1, 26, bar >= 0 ? 66 : 380, c, ALIGN_RIGHT);
+        font_draw_fit(res.ui, value, up ? vx : 800, ty + 1, 26, bar >= 0 ? 66 : up ? rw * 0.42f : 380, c, ALIGN_RIGHT);
     }
+    // upright: the panel's right part under the rows only when it shows something (a venue, a highway, a member)
+    if (up && !(opt == O_VENUE || opt == O_HIGHWAY || (opt >= O_PICK0 && opt <= O_PICK3)))
+        menu_alone = true;
     if (opt == O_VENUE && strcmp(cfg.venue, "song") && strcmp(cfg.venue, "random") && strcmp(cfg.venue, "classic")) {
         // the chosen venue, small, in the panel's corner under the rows
         Tex * v = res_venue_preview(cfg.venue);
@@ -5928,9 +6021,10 @@ static void options_screen(void)
     }
     // there's more above or below
     if (opt_top > 0)
-        font_draw(res.ui, "...", SCREEN_W / 2, 116, 22, RGBA(220, 215, 205, 255), ALIGN_CENTER);
+        font_draw(res.ui, "...", up ? rx + rw / 2 : SCREEN_W / 2, up ? 128 : 116, 22, RGBA(220, 215, 205, 255), ALIGN_CENTER);
     if (opt_top + ROWS < count)
-        font_draw(res.ui, "...", SCREEN_W / 2, 432, 22, RGBA(220, 215, 205, 255), ALIGN_CENTER);
+        font_draw(res.ui, "...", up ? rx + rw / 2 : SCREEN_W / 2, up ? 140 + ROWS * pitch - 6 : 432, 22,
+                  RGBA(220, 215, 205, 255), ALIGN_CENTER);
     static const char * about[O_COUNT] = {
         "How fast the notes come down the highway.",
         "The highway's look, from Guitar Hero 2, 3, World Tour and Metallica.",
@@ -6000,6 +6094,10 @@ static void options_screen(void)
     const char * text = opt >= 0 && opt < O_COUNT && about[opt] ? about[opt] : "";   // a gap in the table: no help, no crash
     if (!text)                  // an option without a description must never crash the draw
         text = "";
+    if (opt == O_VOFFSET)
+        text = "Draws the highway earlier (+) for a screen that shows it late (a TV, a slow display). Calibrate measures it.";
+    if (opt == O_HAPTICS)
+        text = "A tick under your finger for every fret pressed on the screen.";
     if (opt == O_TOUCHFRETS)
         text = cfg.touch_frets == 2 ? "Holding it: green, red, yellow on the left edge for the left thumb, blue and orange on the right edge."
              : cfg.touch_frets == 1 ? "Two hands, as A S and J K L: green and red on the left, yellow, blue, orange on the right."
@@ -6021,9 +6119,11 @@ static void options_screen(void)
                                 " Kick R or X"
                                                : "Red Left or Down, Yellow Up or Triangle, Blue Square or Circle, Green L,"
                                 " Kick R or X";
-    // what the option does, on up to two lines
+    // what the option does, on up to two lines (upright: in the rows' own width, under them)
     float tw = font_width(res.ui, text, 20);
-    if (tw <= 840)
+    if (up)
+        draw_wrapped(text, rx, 140 + ROWS * pitch + 14, 18, rw, 3, RGBA(200, 200, 200, 255));
+    else if (tw <= 840)
         font_draw(res.ui, text, SCREEN_W / 2, 460, 20, RGBA(200, 200, 200, 255), ALIGN_CENTER);
     else
         draw_wrapped(text, 60, 452, 18, 840, 2, RGBA(200, 200, 200, 255));
@@ -6876,7 +6976,7 @@ static void career_screen(void)
     if (pressed & (BTN_CIRCLE | BTN_CROSS)) {
         ui_sound(SND_UI_BACK);
         go(S_MAIN);
-        menu_index = 6;             // back on CAREER
+        menu_index = 7;             // back on CAREER (6 was CALIBRATE)
         career_page = 0;
         return;
     }
@@ -7050,6 +7150,10 @@ static void rockers_screen(void)
 static void news_screen(void)
 {
     static const char * const lines[] = {
+        "Phones held upright: the options' rows are twice as tall (they stood three millimetres apart, so a tap often landed on the row above or below), and a tap on a row only chooses it; its value changes with the arrows. Before, a stray tap could switch the scoring engine or turn on Sudden death without you seeing it.",
+        "Asked whether to delete a song or a replay, a tap on the list no longer counts as yes (it deleted it), and the buttons say Delete and Keep. Jump goes on to the next letter; leaving Options or Downloads puts you back on them.",
+        "Vibration on phones: a tick under your finger for each fret you press on the screen, and for buttons (Options, Controls: Light, Strong or Off).",
+        "CALIBRATE has Clone Hero's two: audio (tap on the clicks) and video (tap as the gem crosses the line, for a TV or a slow screen), each with APPLY. On a phone a tap counts as your finger lands (it counted as it lifted, so the offset came out late), anywhere on the screen. Video offset is in Options too.",
         "The band stays on the stage: in some venues' other camera angles the guitarist or bassist stood in the air beyond the stage's edge (an angle that can't show them where they stand is left out now). Close-ups of the singer and the drummer frame them beside the highway, not behind it.",
         "Venues fixed: Will Heilm's Keep had a black hole in the stage, a white tiled floor and frozen orange flames; the Ice Cave a black horn in front of the riser; the Large Hadron Collider white shards round the stage; Carhenge see-through sheets over the band; Paris a ghost of a riser; the Sci-Fi stage a black bolt where the singer stands; Nashville blank grey slabs for its screens.",
         "PLAY TOGETHER (main menu): two devices play the same song at the same moment, each one's score racing the other's across the top. Any mix: Vita, phone, PC. On the same Wi-Fi (or one on the other's phone hotspot) they find each other; far apart, each types the other's code. No server, no port forwarding.",
@@ -7134,73 +7238,141 @@ static int by_double(const void * a, const void * b)
 
 static void calibrate_screen(void)
 {
+    // Clone Hero's two: the audio (tap on the clicks you hear: what the sound and your taps lag, the audio offset) and
+    // the video (tap as the gem crosses the line, in silence: what the screen and your taps lag, the video offset)
+    static bool video;
+    static int64_t t0_us;
+    static int ids[MAX_TOUCH], idn;
     if (!calib_playing) {
-        char dir[512];
-        snprintf(dir, sizeof(dir), "%s", plat_asset_dir());
-        size_t l = strlen(dir);
-        if (l && dir[l - 1] == '/')
-            dir[l - 1] = 0;
-        const char * stem = "calib";
-        if (audio_song_load(dir, &stem, 1)) {
-            audio_song_fade(1, 0);
-            audio_song_play(0, 0);
+        if (!video) {
+            char dir[512];
+            snprintf(dir, sizeof(dir), "%s", plat_asset_dir());
+            size_t l = strlen(dir);
+            if (l && dir[l - 1] == '/')
+                dir[l - 1] = 0;
+            const char * stem = "calib";
+            if (audio_song_load(dir, &stem, 1)) {
+                audio_song_fade(1, 0);
+                audio_song_play(0, 0);
+            }
         }
+        t0_us = plat_now_us();
         calib_playing = true;
         calib_count = 0;
+        idn = 0;
+        for (int i = 0; i < pad.ntouch && idn < MAX_TOUCH; i++)
+            ids[idn++] = pad.touch_id[i];       // a finger already down isn't a tap
     }
-    double t = audio_song_time();
-    // the clicks are at 1.0 s and every half second after
-    if ((pressed & BTN_CROSS) && t > 0.6 && calib_count < 32) {
+    double t = video ? (plat_now_us() - t0_us) / 1e6 : audio_song_time();
+    // a tap: the button, or a finger landing anywhere on the picture, as it lands (as the frets are judged: on its lift
+    // it came late by however long the finger stayed down, and the offset with it)
+    bool tap = (pressed & BTN_CROSS) != 0;
+    {
+        int now_ids[MAX_TOUCH], n = 0;
+        for (int i = 0; i < pad.ntouch && n < MAX_TOUCH; i++) {
+            bool seen = false;
+            for (int k = 0; k < idn; k++)
+                seen |= ids[k] == pad.touch_id[i];
+            // (anywhere but a button: on its side the help bar's strip, upright the pad's buttons)
+            float tx = pad.touch_x[i], ty = pad.touch_y[i];
+            bool button = portrait_menu ? on_pad_button(tx, ty) : ty >= SCREEN_H - 56;
+            if (!seen && !button)
+                tap = true;
+            now_ids[n++] = pad.touch_id[i];
+        }
+        memcpy(ids, now_ids, sizeof(ids));
+        idn = n;
+    }
+    // the beats are at 1.0 s and every half second after
+    static double tapped_at = -9;
+    if (tap && t > 0.6 && calib_count < 32) {
         double k = floor((t - 1.0) / 0.5 + 0.5);
         double off = t - (1.0 + k * 0.5);
         calib_hits[calib_count++] = off;
+        tapped_at = now_s;
+        if (cfg.haptics)
+            plat_haptic(0.4f, 12);
     }
-    bool done = calib_count >= 16;
+    // the middle half's average: a stray tap either side doesn't move it
+    int measured = 0;
+    if (calib_count) {
+        double sorted[32];
+        memcpy(sorted, calib_hits, sizeof(double) * calib_count);
+        qsort(sorted, calib_count, sizeof(double), by_double);
+        double sum = 0;
+        int n = 0;
+        for (int i = calib_count / 4; i < (calib_count * 3 + 3) / 4 && i < calib_count; i++) {
+            sum += sorted[i];
+            n++;
+        }
+        measured = n ? (int)floor(sum / n * 1000 + 0.5) : 0;
+    }
+    bool done = calib_count >= 8;
+    if (pressed & BTN_SQUARE) {
+        // the other one, from the start
+        if (!video)
+            audio_song_unload();
+        video = !video;
+        calib_playing = false;
+        ui_sound(SND_UI_MOVE);
+        pressed = repeat = 0;
+        return;
+    }
     if (pressed & BTN_CIRCLE || (done && (pressed & BTN_TRIANGLE)) || t > 58) {
         if (done && (pressed & BTN_TRIANGLE)) {
-            double sorted[32];
-            memcpy(sorted, calib_hits, sizeof(double) * calib_count);
-            qsort(sorted, calib_count, sizeof(double), by_double);
-            // the middle half's average
-            double sum = 0;
-            int n = 0;
-            for (int i = calib_count / 4; i < calib_count * 3 / 4; i++) {
-                sum += sorted[i];
-                n++;
-            }
-            cfg.offset_ms = (int)floor(sum / n * 1000 + 0.5);
+            if (video)
+                cfg.video_ms = clampi(measured, -300, 300);
+            else
+                cfg.offset_ms = clampi(measured, -300, 300);
             config_save();
             ui_sound(SND_UI_SELECT);
         } else
             ui_sound(SND_UI_BACK);
-        audio_song_unload();
+        if (!video)
+            audio_song_unload();
         calib_playing = false;
+        video = false;
         go(S_MAIN);
-        menu_index = 5;             // back on CALIBRATE
+        menu_index = 6;             // back on CALIBRATE
         return;
     }
     gfx_begin(0, 0, 0);
     gfx_2d();
     draw_background(res.bg_menu, RGBA(140, 140, 140, 255));
-    banner("CALIBRATE");
+    banner(video ? "CALIBRATE VIDEO" : "CALIBRATE AUDIO");
     panel(110, 100, 740, 380);
-    font_draw(res.ui, touch_only ? "Tap the screen on every click you hear." : game_pc_keys ? "Press Z on every click you hear."
-              : "Press X on every click you hear.", SCREEN_W / 2, 130, 30, RGBA(240, 235, 225, 255),
-              ALIGN_CENTER);
-    // the beat as the game hears it: a lamp that flashes on each click and fades
-    double ph = t < 1.0 ? 1 : fmod(t - 1.0, 0.5) / 0.5;
-    float pulse = (float)(1 - ph);
-    pulse = pulse * pulse * pulse;
-    const float cx = SCREEN_W / 2, cy = 214;
-    gfx_rect(cx - 42, cy - 42, 84, 84, RGBA(0, 0, 0, 170));
-    gfx_rect(cx - 36, cy - 36, 72, 72, RGBA((int)(70 + 185 * pulse), (int)(50 + 150 * pulse), (int)(20 + 60 * pulse), 255));
-    gfx_blend(BLEND_ADD);
-    gfx_sprite(atlas_get(res.game, "glow"), cx - 90, cy - 90, 180, 180, fade_alpha(RGBA(255, 200, 90, 255), pulse));
-    gfx_blend(BLEND_ALPHA);
+    const char * how = video ? (touch_only ? "Tap the screen as each gem crosses the line." : game_pc_keys
+                                ? "Press Z as each gem crosses the line." : "Press X as each gem crosses the line.")
+                             : (touch_only ? "Tap the screen on every click you hear." : game_pc_keys
+                                ? "Press Z on every click you hear." : "Press X on every click you hear.");
+    font_draw(res.ui, how, SCREEN_W / 2, 122, 28, RGBA(240, 235, 225, 255), ALIGN_CENTER);
+    const float cx = SCREEN_W / 2, cy = 204;
+    if (video) {
+        // a strip of highway, a gem down it every half second onto the line, the line lighting as it's crossed
+        const float top = 150, line = 236, speed = 150;
+        gfx_rect(cx - 70, top, 140, line - top + 26, RGBA(0, 0, 0, 190));
+        double ph = t < 1.0 ? 0.5 - (1.0 - t) : fmod(t - 1.0, 0.5);    // since the last crossing
+        float flash = t < 1.0 ? 0 : (float)(1 - ph / 0.5);
+        flash = flash * flash * flash;
+        gfx_rect(cx - 70, line - 2, 140, 4, RGBA((int)(160 + 95 * flash), (int)(160 + 95 * flash), (int)(170 + 85 * flash), 255));
+        for (int g = 0; g < 2; g++) {
+            double until = (g == 0 ? 0.5 - ph : -ph);   // the next crossing, and the one just gone
+            float y = line - (float)until * speed;
+            if (y < top - 10 || y > line + 24)
+                continue;
+            gfx_sprite(atlas_get(res.game, "gem_normal_2"), cx - 26, y - 13, 52, 26, g == 1 ? RGBA(255, 255, 255, 120) : WHITE);
+        }
+    } else {
+        // the clicks are heard, not seen: a light only when you tap (a lamp on the beat had people tap to it, and
+        // measured the screen's lag, not the sound's)
+        float lit = (float)(1 - (now_s - tapped_at) / 0.25);
+        lit = lit < 0 ? 0 : lit;
+        gfx_rect(cx - 42, cy - 42, 84, 84, RGBA(0, 0, 0, 170));
+        gfx_rect(cx - 36, cy - 36, 72, 72, RGBA((int)(70 + 185 * lit), (int)(50 + 150 * lit), (int)(20 + 60 * lit), 255));
+    }
     // every tap on a line: left of centre was early, right was late, the newest brightest
     const float lx = 230, lw = 500, ly = 286, range = 0.15f;    // +-150 ms across
     gfx_rect(lx, ly, lw, 4, RGBA(0, 0, 0, 200));
-    // within 30 ms either way: green
     float green = lw / 2 * 0.03f / range;
     gfx_rect(lx + lw / 2 - green, ly, green * 2, 4, RGBA(70, 200, 90, 220));
     gfx_rect(lx + lw / 2 - 1, ly - 10, 2, 24, WHITE);
@@ -7212,23 +7384,35 @@ static void calibrate_screen(void)
         float a = i == calib_count - 1 ? 1 : 0.35f + 0.5f * i / (calib_count ? calib_count : 1);
         gfx_rect(lx + lw / 2 + off / range * lw / 2 - 2, ly - 8, 4, 20, fade_alpha(RGBA(255, 230, 150, 255), a));
     }
-    // how many of the sixteen
-    gfx_rect(lx, 252, lw, 6, RGBA(0, 0, 0, 180));
-    gfx_rect(lx, 252, lw * (calib_count > 16 ? 16 : calib_count) / 16.0f, 6, RGBA(255, 200, 90, 255));
+    // how many of the eight needed
+    gfx_rect(lx, 256, lw, 6, RGBA(0, 0, 0, 180));
+    gfx_rect(lx, 256, lw * (calib_count > 8 ? 8 : calib_count) / 8.0f, 6, RGBA(255, 200, 90, 255));
     char s[96];
-    double sum = 0;
-    for (int i = 0; i < calib_count; i++)
-        sum += calib_hits[i];
-    snprintf(s, sizeof(s), "%d of 16 clicks   (so far %+d ms)", calib_count,
-             calib_count ? (int)(sum / calib_count * 1000) : 0);
-    font_draw(res.ui, s, SCREEN_W / 2, 330, 26, RGBA(255, 230, 160, 255), ALIGN_CENTER);
-    snprintf(s, sizeof(s), "Current offset %+d ms", cfg.offset_ms);
-    font_draw(res.ui, s, SCREEN_W / 2, 370, 22, RGBA(200, 200, 200, 255), ALIGN_CENTER);
-    if (done)
-        font_draw(res.ui, "Press Triangle to keep the new offset", SCREEN_W / 2, 420, 26, RGBA(120, 220, 255, 255),
-                  ALIGN_CENTER);
-    static const char * help[] = {"btn_cross", "Tap", "btn_triangle", "Save", "btn_circle", "Cancel"};
-    help_bar(help, 6);
+    if (calib_count)
+        snprintf(s, sizeof(s), "%d taps   measured %+d ms", calib_count, measured);
+    else
+        snprintf(s, sizeof(s), "%s", "Waiting for your taps");
+    font_draw(res.ui, s, SCREEN_W / 2, 326, 28, RGBA(255, 230, 160, 255), ALIGN_CENTER);
+    snprintf(s, sizeof(s), "Now: audio offset %+d ms   video offset %+d ms", cfg.offset_ms, cfg.video_ms);
+    font_draw(res.ui, s, SCREEN_W / 2, 366, 22, RGBA(200, 200, 200, 255), ALIGN_CENTER);
+    if (done) {
+        snprintf(s, sizeof(s), touch_only ? "APPLY sets the %s offset to %+d ms" : "Triangle applies it: the %s offset becomes %+d ms",
+                 video ? "video" : "audio", measured);
+        font_draw(res.ui, s, SCREEN_W / 2, 408, 26, RGBA(120, 220, 255, 255), ALIGN_CENTER);
+    }
+    font_draw(res.ui, video ? "Square: calibrate the sound instead" : "Square: calibrate the screen instead (a TV, a slow display)",
+              SCREEN_W / 2, 446, 18, RGBA(180, 180, 180, 255), ALIGN_CENTER);
+    static const char * help[] = {"btn_cross", "Tap", "btn_square", "Audio / Video", "btn_triangle", "Apply", "btn_circle", "Cancel"};
+    // (on a phone the screen itself is the tap: its own button would only count as the finger came off)
+    static const char * help_touch_a[] = {"btn_square", "Video", "btn_triangle", "Apply", "btn_circle", "Cancel", "btn_cross", "Tap"};
+    static const char * help_touch_v[] = {"btn_square", "Audio", "btn_triangle", "Apply", "btn_circle", "Cancel", "btn_cross", "Tap"};
+    // the screen's taps are counted as the finger lands (above): one that lifts is no press as well (a tap on a screen
+    // with nothing to tap comes as Cross as it lifts, and counted every tap twice, the second late)
+    tap_btn(0, 0, SCREEN_W, SCREEN_H - 56, 0);
+    if (touch_only)                     // (upright the pad's big button says Tap, and counts as it's pressed)
+        help_bar(video ? help_touch_v : help_touch_a, portrait_menu ? 8 : 6);
+    else
+        help_bar(help, 8);
     gfx_end();
 }
 

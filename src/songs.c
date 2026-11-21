@@ -1005,6 +1005,7 @@ void config_defaults(void)
 {
     memset(&cfg, 0, sizeof(cfg));
     cfg.speed = 5;
+    cfg.haptics = 1;            // (a phone's light tick on each fret: there's nothing under the finger to feel otherwise)
     cfg.song_speed = 100;
     cfg.frame_rate = 60;
     cfg.hit_ratings = 1;
@@ -1185,6 +1186,10 @@ void config_load(void)
         }
         else if (strcmp(k, "offset_ms") == 0)
             cfg.offset_ms = n;
+        else if (strcmp(k, "video_ms") == 0)
+            cfg.video_ms = n < -300 ? -300 : n > 300 ? 300 : n;
+        else if (strcmp(k, "haptics") == 0)
+            cfg.haptics = n < 0 ? 0 : n > 2 ? 2 : n;
         else if (strcmp(k, "layout") == 0)
             cfg.layout = n;
         else if (strcmp(k, "drum_layout") == 0)
@@ -1272,6 +1277,7 @@ void config_save(void)
     fprintf(f, "backdrop = %d\nhit_ratings = %d\nhw_length = %d\nsudden_death = %d\nhard_rock = %d\n",
             cfg.backdrop, cfg.hit_ratings, cfg.hw_length, cfg.sudden_death, cfg.hard_rock);
     fprintf(f, "engine = %d\nnote_steps = %d\nkeep_singing = %d\nvoice_mix = %d\nvoice_level = %d\n", cfg.engine, cfg.note_steps, cfg.keep_singing, cfg.voice_style, cfg.voice_level);
+    fprintf(f, "video_ms = %d\nhaptics = %d\n", cfg.video_ms, cfg.haptics);
     fclose(f);
     remove(path);
     rename(tmp, path);

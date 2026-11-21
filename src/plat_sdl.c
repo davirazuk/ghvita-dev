@@ -54,6 +54,7 @@ static char shot_dir[512] = ".";
 // The picture is 960x544 whatever the window is: as big as fits, in the middle (plat_view), and a finger's place is
 // brought back into those 960x544
 static int win_w = SCREEN_W, win_h = SCREEN_H;
+static void haptic_open(void);
 static bool portrait_song;      // plat_portrait_song
 static bool portrait_full;      // plat_portrait_full: no side cut, the picture at the top (a vocal song)
 static bool song_keys;          // plat_song_keys
@@ -373,6 +374,7 @@ void plat_init(void)
     SDL_SetMainReady();             // main() is the game's own, not SDL2main's
 #endif
     SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_TIMER | SDL_INIT_GAMECONTROLLER);
+    haptic_open();
 #ifdef __ANDROID__
     // the art is unpacked into the app's own storage by GHVitaActivity before this runs; songs and saves go where a
     // file manager can reach them (Android/data/<package>/files)
@@ -1009,6 +1011,44 @@ void plat_log(const char * fmt, ...)
     va_end(ap);
     printf("\n");
     fflush(stdout);
+#endif
+}
+
+// a phone's vibrator (SDL lists it as a haptic device of its own, "VIBRATOR_SERVICE"): a short tick for each fret
+// pressed on the glass, which has nothing under the finger to feel. Opened at start, so a song never waits on it
+static SDL_Haptic * phone_haptic;
+
+static void haptic_open(void)
+{
+#ifdef __ANDROID__
+    if (SDL_InitSubSystem(SDL_INIT_HAPTIC) != 0)
+        return;
+    int n = SDL_NumHaptics();
+    for (int i = 0; i < n && !phone_haptic; i++) {
+        const char * name = SDL_HapticName(i);
+        if (name && strstr(name, "VIBRATOR"))           // the phone's own, not a controller's rumble
+            phone_haptic = SDL_HapticOpen(i);
+    }
+    if (phone_haptic && SDL_HapticRumbleInit(phone_haptic) != 0) {
+        SDL_HapticClose(phone_haptic);
+        phone_haptic = NULL;
+    }
+    plat_log("haptic: %s (%d devices)", phone_haptic ? "the phone's vibrator" : "none", n);
+#endif
+}
+
+void plat_haptic(float strength, int ms)
+{
+    if (strength <= 0 || ms <= 0)
+        return;
+    if (phone_haptic)
+        SDL_HapticRumblePlay(phone_haptic, strength > 1 ? 1 : strength, (Uint32)ms);
+#ifndef __ANDROID__
+    static int logit = -1;
+    if (logit < 0)
+        logit = getenv("GHV_HAPTICLOG") != NULL;
+    if (logit)                          // tests: what a phone would feel
+        plat_log("haptic %.2f %d", strength, ms);
 #endif
 }
 

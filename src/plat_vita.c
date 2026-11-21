@@ -416,6 +416,12 @@ void plat_log(const char * fmt, ...)
     printf("\n");
 }
 
+void plat_haptic(float strength, int ms)
+{
+    (void)strength;             // the Vita has no vibration motor
+    (void)ms;
+}
+
 void plat_screenshot(const char * name)
 {
     (void)name;

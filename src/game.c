@@ -3951,7 +3951,9 @@ static float gf_y(double n)
 // Flash's clock, in 24ths of a second, whatever the frame rate
 static double draw_now(void)
 {
-    return GF.step ? floor(G.t * 24 + 0.5) / 24 : G.t;
+    // (the video offset: a screen that shows each frame late has the highway drawn that much ahead of the judging)
+    double t = G.t + cfg.video_ms / 1000.0;
+    return GF.step ? floor(t * 24 + 0.5) / 24 : t;
 }
 
 static float time_z(double when)
@@ -5275,8 +5277,11 @@ static int game_tick(const Pad * pad, uint32_t pressed, const RFrame * rf)
         for (int k = 0; k < G.touch_count; k++)
             if (G.touch_ids[k] == pad->touch_id[i] && G.touch_lane[k] == lane)
                 known = true;
-        if (!known)
+        if (!known) {
             lanes_pressed |= 1 << lane;
+            if (cfg.haptics && !G.autoplay)
+                plat_haptic(cfg.haptics == 2 ? 0.8f : 0.4f, cfg.haptics == 2 ? 22 : 14);  // something to feel
+        }
         G.touch_lane[new_count] = lane;
         new_ids[new_count++] = pad->touch_id[i];
     }
@@ -7305,7 +7310,7 @@ void game_draw(void)
                          ALIGN_CENTER);
     }
     if (G.sing && !G.view_mode)
-        vox_draw(G.t);
+        vox_draw(G.t + cfg.video_ms / 1000.0);
     else if ((!cfg.no_lyrics || G.sing) && G.view_mode < 2)
         vox_lyrics(G.t);
     gfx_end();
