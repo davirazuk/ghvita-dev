@@ -4285,11 +4285,21 @@ static double win_late(int i)
     double w = WINDOW, nt = p->notes[i].time;
     if (G.drums || (G.roll && G.roll[i]))
         return w;
-    for (int k = i + 1; k < p->note_count; k++)
-        if (p->notes[k].time > nt) {
+    // Strummed, a late strum could be meant for the next note whatever its frets, so the window ends half way to it.
+    // Played on the frets (no strum: a Vita's buttons, a phone's pads), a press or a lift is only ever its own fret's:
+    // the window ends half way to the next note on one of the same frets. A run's notes 50 ms apart left each 35 ms
+    // late, and the hand still leaving orange as blue came (a pull-off) missed blue: GH3 gives a hammer-on its 83 ms
+    // however close the next note on another fret is
+    bool by_fret = !cfg.strum && !GF.on;
+    uint8_t mine = p->notes[i].frets;
+    for (int k = i + 1; k < p->note_count; k++) {
+        if (p->notes[k].time - nt > 2e6 * w)
+            break;                          // past twice the window: the whole window's this note's
+        if (p->notes[k].time > nt && (!by_fret || (p->notes[k].frets & mine))) {
             double half = (p->notes[k].time - nt) / 2e6;
             return half < 0.035 ? (w < 0.035 ? w : 0.035) : half < w ? half : w;
         }
+    }
     return w;
 }
 
@@ -4737,6 +4747,15 @@ static void judge(uint32_t pressed_lanes, uint32_t let_go)
     const Part * p = G.part;
     if (pressed_lanes || let_go)
         G.act_t = G.t;
+    // a fret let go in the same frame as another comes down: the lift first, judged on what was held before the new
+    // press, as a hand on a fast run makes them (red lifted onto green as yellow lands for the note after). Taken the
+    // other way round, yellow was the top fret held, green's pull-off never came, and it was a miss at any timing
+    if (let_go && pressed_lanes && !G.drums && !G.autoplay) {
+        uint32_t keep = G.held;
+        G.held &= ~pressed_lanes;
+        pull_off();
+        G.held = keep;
+    }
     for (int lane = 0; lane < 6; lane++)
         if (pressed_lanes & (1 << lane)) {
             G.press_t[lane] = G.t;
