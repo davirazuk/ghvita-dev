@@ -270,8 +270,380 @@ static struct { SDL_FingerID id; float x, y; bool down; } fingers[MAX_TOUCH];
 static bool back_key;
 static bool esc_key;
 static int wheel;               // mouse wheel notches not yet turned into steps            // Esc: back in a menu, pause in a song
-static SDL_GameController * pads[4];
-static int pads_n;
+// every joystick plugged in: a pad SDL knows (gc), a guitar, or a device it has no name for; each may have a set-up of
+// its own (Controllers), kept per kind of device (SDL's GUID: maker, model, version) in controllers.txt
+typedef struct { uint8_t kind, idx, dir; int16_t rest; } Bind;   // kind 0 none, 1 button, 2 hat (dir: SDL_HAT bits),
+                                                                // 3 axis (dir 1 up, 2 down; rest: where it sat)
+typedef struct {
+    SDL_Joystick * js;
+    SDL_GameController * gc;
+    SDL_JoystickID id;
+    char guid[40], name[64];
+    int kind;
+    bool bound;
+    Bind map[CB_COUNT];
+    uint8_t cb[64], ch[8];          // capture: the buttons and hats as they were, the axes where they rest
+    int16_t ca[16];
+    bool ca_held[16];
+    int16_t rest_ry;                // a 360 guitar's tilt as it rests
+} Dev;
+#define MAX_DEV 8
+static Dev devs[MAX_DEV];
+static SDL_Joystick * vjoy;         // tests (GHV_VJOY): a virtual joystick the script plays
+static int ndev;
+static bool ctrl_quiet;
+static int ctrl_new = -1;
+static struct { char guid[40], name[64]; Bind map[CB_COUNT]; } saved[32];
+static int nsaved;
+static const char * const cb_names[CB_COUNT] = {"green", "red", "yellow", "blue", "orange", "down", "up", "star", "whammy", "start"};
+
+// a bind as text: "b3" a button, "h0u" a hat's direction (u d l r), "a2+@-32768" an axis moved up (or down) from rest
+static bool bind_parse(const char * t, Bind * b)
+{
+    memset(b, 0, sizeof(*b));
+    int i, r = 0, n = 0;
+    char c;
+    if (sscanf(t, "b%d%n", &i, &n) == 1 && i >= 0 && i < 255) {
+        b->kind = 1;
+        b->idx = (uint8_t)i;
+        return true;
+    }
+    if (sscanf(t, "h%d%c", &i, &c) == 2 && i >= 0 && i < 8) {
+        b->kind = 2;
+        b->idx = (uint8_t)i;
+        b->dir = c == 'u' ? SDL_HAT_UP : c == 'd' ? SDL_HAT_DOWN : c == 'l' ? SDL_HAT_LEFT : SDL_HAT_RIGHT;
+        return true;
+    }
+    if (sscanf(t, "a%d%c@%d", &i, &c, &r) >= 2 && i >= 0 && i < 64 && (c == '+' || c == '-')) {
+        b->kind = 3;
+        b->idx = (uint8_t)i;
+        b->dir = c == '+' ? 1 : 2;
+        b->rest = (int16_t)(r < -32768 ? -32768 : r > 32767 ? 32767 : r);
+        return true;
+    }
+    return false;
+}
+
+static void bind_text(const Bind * b, char * out, int size)
+{
+    if (b->kind == 1)
+        snprintf(out, size, "b%d", b->idx);
+    else if (b->kind == 2)
+        snprintf(out, size, "h%d%c", b->idx, b->dir & SDL_HAT_UP ? 'u' : b->dir & SDL_HAT_DOWN ? 'd' : b->dir & SDL_HAT_LEFT ? 'l' : 'r');
+    else if (b->kind == 3)
+        snprintf(out, size, "a%d%c@%d", b->idx, b->dir == 1 ? '+' : '-', b->rest);
+    else
+        snprintf(out, size, "-");
+}
+
+// how far a bound input is on: 0..1 (an axis by how far it's gone from rest toward its bound side)
+static float bind_amount(const Dev * d, const Bind * b)
+{
+    switch (b->kind) {
+    case 1:
+        return SDL_JoystickGetButton(d->js, b->idx) ? 1 : 0;
+    case 2:
+        return (SDL_JoystickGetHat(d->js, b->idx) & b->dir) ? 1 : 0;
+    case 3: {
+        int v = SDL_JoystickGetAxis(d->js, b->idx) - b->rest;
+        int room = b->dir == 1 ? 32767 - b->rest : b->rest + 32768;
+        float f = (b->dir == 1 ? v : -v) / (float)(room > 4000 ? room : 4000);
+        return f < 0 ? 0 : f > 1 ? 1 : f;
+    }
+    }
+    return 0;
+}
+
+static void ctrl_load(void)
+{
+    static bool loaded;
+    if (loaded)
+        return;
+    loaded = true;
+    char path[600], line[512];
+    snprintf(path, sizeof(path), "%scontrollers.txt", data_dir);
+    FILE * f = fopen(path, "r");
+    while (f && nsaved < 32 && fgets(line, sizeof(line), f)) {
+        // guid, tab, name, tab, the binds
+        char * t1 = strchr(line, '\t'), * t2 = t1 ? strchr(t1 + 1, '\t') : NULL;
+        if (!t1 || !t2)
+            continue;
+        *t1 = *t2 = 0;
+        memset(&saved[nsaved], 0, sizeof(saved[0]));
+        snprintf(saved[nsaved].guid, sizeof(saved[0].guid), "%s", line);
+        snprintf(saved[nsaved].name, sizeof(saved[0].name), "%s", t1 + 1);
+        char * tok = strtok(t2 + 1, " \r\n");
+        while (tok) {
+            char * eq = strchr(tok, '=');
+            if (eq) {
+                *eq = 0;
+                for (int k = 0; k < CB_COUNT; k++)
+                    if (!strcmp(tok, cb_names[k]))
+                        bind_parse(eq + 1, &saved[nsaved].map[k]);
+            }
+            tok = strtok(NULL, " \r\n");
+        }
+        nsaved++;
+    }
+    if (f)
+        fclose(f);
+}
+
+void plat_ctrl_save(void)
+{
+    // the devices here into the kept ones, then the lot to the card
+    for (int i = 0; i < ndev; i++) {
+        int k = 0;
+        while (k < nsaved && strcmp(saved[k].guid, devs[i].guid))
+            k++;
+        if (!devs[i].bound) {
+            if (k < nsaved)
+                saved[k] = saved[--nsaved];         // its set-up forgotten
+            continue;
+        }
+        if (k == nsaved) {
+            if (nsaved >= 32)
+                continue;
+            nsaved++;
+        }
+        snprintf(saved[k].guid, sizeof(saved[k].guid), "%s", devs[i].guid);
+        snprintf(saved[k].name, sizeof(saved[k].name), "%s", devs[i].name);
+        memcpy(saved[k].map, devs[i].map, sizeof(saved[k].map));
+    }
+    char path[600], tmp[610];
+    snprintf(path, sizeof(path), "%scontrollers.txt", data_dir);
+    snprintf(tmp, sizeof(tmp), "%s.tmp", path);
+    FILE * f = fopen(tmp, "w");
+    if (!f)
+        return;
+    for (int k = 0; k < nsaved; k++) {
+        fprintf(f, "%s\t%s\t", saved[k].guid, saved[k].name);
+        for (int b = 0; b < CB_COUNT; b++) {
+            char t[32];
+            if (!saved[k].map[b].kind)
+                continue;
+            bind_text(&saved[k].map[b], t, sizeof(t));
+            fprintf(f, "%s=%s ", cb_names[b], t);
+        }
+        fprintf(f, "\n");
+    }
+    fclose(f);
+    remove(path);
+    rename(tmp, path);
+}
+
+static void dev_add(int index)
+{
+    ctrl_load();
+    if (ndev >= MAX_DEV)
+        return;
+    SDL_Joystick * js = SDL_JoystickOpen(index);
+    if (!js)
+        return;
+    SDL_JoystickID id = SDL_JoystickInstanceID(js);
+    for (int i = 0; i < ndev; i++)
+        if (devs[i].id == id) {
+            SDL_JoystickClose(js);              // (already ours: that open only counted it twice)
+            return;
+        }
+    Dev * d = &devs[ndev];
+    memset(d, 0, sizeof(*d));
+    d->js = js;
+    d->id = id;
+    if (SDL_IsGameController(index))
+        d->gc = SDL_GameControllerOpen(index);
+    SDL_JoystickGetGUIDString(SDL_JoystickGetGUID(js), d->guid, sizeof(d->guid));
+    snprintf(d->name, sizeof(d->name), "%s", SDL_JoystickName(js) ? SDL_JoystickName(js) : "Controller");
+    for (char * c = d->name; *c; c++)
+        if (*c == '\t' || *c == '\n')
+            *c = ' ';
+    SDL_JoystickType t = SDL_JoystickGetType(js);
+    d->kind = t == SDL_JOYSTICK_TYPE_GUITAR ? 1 : t == SDL_JOYSTICK_TYPE_DRUM_KIT ? 2 : 0;
+    if (!d->kind) {
+        // a guitar SDL doesn't call one, by its name
+        static const char * const words[] = {"guitar", "Guitar", "GUITAR", "Les Paul", "Stratocaster", "Riffmaster", "Gibson",
+                                             "Rock Band", "Guitar Hero", "Kramer", "X-plorer", "Xplorer", "Fender"};
+        for (size_t w = 0; w < sizeof(words) / sizeof(words[0]); w++)
+            if (strstr(d->name, words[w]))
+                d->kind = 1;
+    }
+    d->rest_ry = d->gc ? SDL_GameControllerGetAxis(d->gc, SDL_CONTROLLER_AXIS_RIGHTY) : 0;
+    for (int k = 0; k < nsaved; k++)
+        if (!strcmp(saved[k].guid, d->guid)) {
+            memcpy(d->map, saved[k].map, sizeof(d->map));
+            d->bound = true;
+        }
+    ndev++;
+    if (!d->bound && !d->gc)
+        ctrl_new = ndev - 1;            // nothing knows it: the game offers to set it up
+    plat_log("controller: %s (%s, %s%s)", d->name, d->guid, d->kind == 1 ? "guitar" : d->kind == 2 ? "drums" : d->gc ? "pad" : "unknown",
+             d->bound ? ", set up" : "");
+}
+
+static void dev_remove(SDL_JoystickID id)
+{
+    for (int i = 0; i < ndev; i++)
+        if (devs[i].id == id) {
+            if (devs[i].gc)
+                SDL_GameControllerClose(devs[i].gc);
+            SDL_JoystickClose(devs[i].js);
+            devs[i] = devs[--ndev];
+            if (ctrl_new == ndev)
+                ctrl_new = -1;
+            return;
+        }
+}
+
+// a set-up device: a guitar's frets, strum, Star Power, whammy and Start; in menus the strum moves, green picks, red backs
+static void bound_poll(Dev * d, Pad * pad)
+{
+    float on[CB_COUNT];
+    for (int b = 0; b < CB_COUNT; b++)
+        on[b] = bind_amount(d, &d->map[b]);
+    if (song_keys) {
+        for (int f = 0; f < 5; f++)
+            if (on[f] > 0.5f)
+                pad->key_frets |= (uint8_t)(1u << f);
+        if (on[CB_UP] > 0.5f)
+            pad->key_strum |= 8;
+        if (on[CB_DOWN] > 0.5f)
+            pad->key_strum |= 16;
+        if (on[CB_STAR] > 0.5f)
+            pad->buttons |= BTN_SELECT;
+        if (d->map[CB_WHAMMY].kind && on[CB_WHAMMY] > fabsf(pad->rx))
+            pad->rx = on[CB_WHAMMY];
+        if (d->map[CB_DOWN].kind || d->map[CB_UP].kind)
+            pad->guitar = true;             // frets and a strum: played as a guitar is
+    } else {
+        static const uint32_t menu[CB_COUNT] = {BTN_CROSS, BTN_CIRCLE, BTN_TRIANGLE, BTN_SQUARE, BTN_R, BTN_DOWN, BTN_UP,
+                                                BTN_SELECT, 0, 0};
+        for (int b = 0; b < CB_COUNT; b++)
+            if (on[b] > 0.5f)
+                pad->buttons |= menu[b];
+    }
+    if (on[CB_START] > 0.5f)
+        pad->buttons |= BTN_START;
+}
+
+int plat_ctrl_count(void)
+{
+    return ndev;
+}
+
+const char * plat_ctrl_name(int dev)
+{
+    return dev >= 0 && dev < ndev ? devs[dev].name : "";
+}
+
+int plat_ctrl_kind(int dev)
+{
+    return dev >= 0 && dev < ndev ? devs[dev].kind : 0;
+}
+
+bool plat_ctrl_bound(int dev)
+{
+    return dev >= 0 && dev < ndev && devs[dev].bound;
+}
+
+void plat_ctrl_quiet(bool on)
+{
+    ctrl_quiet = on;
+}
+
+int plat_ctrl_new(void)
+{
+    int n = ctrl_new;
+    ctrl_new = -1;
+    return n;
+}
+
+void plat_ctrl_capture_reset(int dev)
+{
+    if (dev < 0 || dev >= ndev)
+        return;
+    Dev * d = &devs[dev];
+    SDL_JoystickUpdate();
+    int nb = SDL_JoystickNumButtons(d->js), nh = SDL_JoystickNumHats(d->js), na = SDL_JoystickNumAxes(d->js);
+    for (int i = 0; i < nb && i < 64; i++)
+        d->cb[i] = SDL_JoystickGetButton(d->js, i);
+    for (int i = 0; i < nh && i < 8; i++)
+        d->ch[i] = SDL_JoystickGetHat(d->js, i);
+    for (int i = 0; i < na && i < 16; i++)
+        if (!d->ca_held[i])
+            d->ca[i] = SDL_JoystickGetAxis(d->js, i);
+}
+
+bool plat_ctrl_capture(int dev, char * what, int size)
+{
+    if (dev < 0 || dev >= ndev)
+        return false;
+    Dev * d = &devs[dev];
+    int nb = SDL_JoystickNumButtons(d->js), nh = SDL_JoystickNumHats(d->js), na = SDL_JoystickNumAxes(d->js);
+    for (int i = 0; i < nb && i < 64; i++) {
+        uint8_t now = SDL_JoystickGetButton(d->js, i);
+        if (now && !d->cb[i]) {
+            d->cb[i] = 1;
+            snprintf(what, size, "b%d", i);
+            return true;
+        }
+        if (!now)
+            d->cb[i] = 0;                       // let go: it can be the next one
+    }
+    for (int i = 0; i < nh && i < 8; i++) {
+        uint8_t now = SDL_JoystickGetHat(d->js, i), fresh = now & ~d->ch[i];
+        d->ch[i] = now;
+        if (fresh) {
+            snprintf(what, size, "h%d%c", i, fresh & SDL_HAT_UP ? 'u' : fresh & SDL_HAT_DOWN ? 'd' : fresh & SDL_HAT_LEFT ? 'l' : 'r');
+            return true;
+        }
+    }
+    for (int i = 0; i < na && i < 16; i++) {
+        int now = SDL_JoystickGetAxis(d->js, i), off = now - d->ca[i];
+        if (d->ca_held[i]) {
+            if (abs(off) < 6000)
+                d->ca_held[i] = false;          // back where it rests: it can be the next one
+            continue;
+        }
+        if (abs(off) > 16000) {
+            d->ca_held[i] = true;
+            snprintf(what, size, "a%d%c@%d", i, off > 0 ? '+' : '-', d->ca[i]);
+            return true;
+        }
+    }
+    return false;
+}
+
+void plat_ctrl_set(int dev, int bind, const char * what)
+{
+    if (dev < 0 || dev >= ndev || bind < 0 || bind >= CB_COUNT)
+        return;
+    Dev * d = &devs[dev];
+    if (!what || !bind_parse(what, &d->map[bind]))
+        memset(&d->map[bind], 0, sizeof(d->map[bind]));
+    d->bound = false;
+    for (int b = 0; b < CB_COUNT; b++)
+        d->bound |= d->map[b].kind != 0;
+}
+
+void plat_ctrl_forget(int dev)
+{
+    if (dev < 0 || dev >= ndev)
+        return;
+    memset(devs[dev].map, 0, sizeof(devs[dev].map));
+    devs[dev].bound = false;
+}
+
+void plat_ctrl_restore(int dev)
+{
+    plat_ctrl_forget(dev);
+    if (dev < 0 || dev >= ndev)
+        return;
+    for (int k = 0; k < nsaved; k++)
+        if (!strcmp(saved[k].guid, devs[dev].guid)) {
+            memcpy(devs[dev].map, saved[k].map, sizeof(devs[dev].map));
+            devs[dev].bound = true;
+        }
+}
 static bool alt_enter;          // Alt+Enter switched the screen: not a press of Start as well           // a phone's back button: Circle for a frame
 
 typedef struct {
@@ -343,6 +715,11 @@ static void load_script(const char * path)
                 l.x = atof(tok);
                 tok = strtok(NULL, " \t\r\n");
                 l.y = tok ? atof(tok) : 0;
+            } else if (strcmp(l.what, "vjoy") == 0) {
+                // tests: the virtual joystick's input ("b3 1", "h0 1", "a2 32767")
+                snprintf(l.name, sizeof(l.name), "%s", tok);
+                tok = strtok(NULL, " \t\r\n");
+                l.x = tok ? (float)atof(tok) : 0;
             } else
                 l.buttons |= button_named(tok);
         }
@@ -375,6 +752,13 @@ void plat_init(void)
 #endif
     SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_TIMER | SDL_INIT_GAMECONTROLLER);
     haptic_open();
+#if !defined(__ANDROID__)
+    if (getenv("GHV_VJOY")) {
+        // tests: a joystick nothing knows (12 buttons, 4 axes, a hat), its input from the script's "vjoy" lines
+        int vi = SDL_JoystickAttachVirtual(SDL_JOYSTICK_TYPE_UNKNOWN, 4, 12, 1);
+        vjoy = vi >= 0 ? SDL_JoystickOpen(vi) : NULL;
+    }
+#endif
 #ifdef __ANDROID__
     // the art is unpacked into the app's own storage by GHVitaActivity before this runs; songs and saves go where a
     // file manager can reach them (Android/data/<package>/files)
@@ -479,19 +863,10 @@ bool plat_poll(Pad * pad)
             wheel += ev.wheel.y;        // the wheel scrolls a list, a step a notch
         if (ev.type == SDL_KEYDOWN && ev.key.keysym.sym == SDLK_ESCAPE && !typing && !ev.key.repeat)
             esc_key = true;
-        if (ev.type == SDL_CONTROLLERDEVICEADDED && pads_n < 4) {
-            SDL_GameController * gc = SDL_GameControllerOpen(ev.cdevice.which);
-            if (gc) {
-                pads[pads_n++] = gc;
-                plat_log("controller: %s", SDL_GameControllerName(gc));
-            }
-        }
-        if (ev.type == SDL_CONTROLLERDEVICEREMOVED)
-            for (int i = 0; i < pads_n; i++)
-                if (SDL_GameControllerGetAttached(pads[i]) == SDL_FALSE) {
-                    SDL_GameControllerClose(pads[i]);
-                    pads[i--] = pads[--pads_n];
-                }
+        if (ev.type == SDL_JOYDEVICEADDED)
+            dev_add(ev.jdevice.which);
+        if (ev.type == SDL_JOYDEVICEREMOVED)
+            dev_remove(ev.jdevice.which);
 #ifndef __ANDROID__
         if (ev.type == SDL_KEYDOWN && !ev.key.repeat && (ev.key.keysym.sym == SDLK_F11 ||
             ((ev.key.keysym.sym == SDLK_RETURN || ev.key.keysym.sym == SDLK_KP_ENTER) && (ev.key.keysym.mod & KMOD_ALT)))) {
@@ -576,10 +951,29 @@ bool plat_poll(Pad * pad)
         pad->buttons |= song_keys ? BTN_START : BTN_CIRCLE;
         esc_key = false;
     }
-    // game controllers: an Xbox-style pad, or a USB guitar (they map the same: frets A B Y X and the left shoulder,
-    // the strum on the D-pad, Back Star Power, the whammy on the right stick). In a menu, the pad as a pad
-    for (int i = 0; i < pads_n && !typing; i++) {
-        SDL_GameController * gc = pads[i];
+    // game controllers: a device set up here plays as it was set up; else an Xbox-style pad, or a guitar SDL knows (they
+    // map the same: frets A B Y X and the left shoulder, the strum on the D-pad, Back Star Power, the whammy on the right
+    // stick, a guitar's tilt Star Power too). In a menu, the pad as a pad
+    for (int i = 0; i < ndev && !typing && !ctrl_quiet; i++) {
+        Dev * dv = &devs[i];
+        if (dv->bound) {
+            bound_poll(dv, pad);
+            continue;
+        }
+        if (!dv->gc) {
+            // a device nothing knows and not yet set up: enough to get round the menus to set it up
+            if (!song_keys) {
+                uint8_t h = SDL_JoystickNumHats(dv->js) ? SDL_JoystickGetHat(dv->js, 0) : 0;
+                if (h & SDL_HAT_UP) pad->buttons |= BTN_UP;
+                if (h & SDL_HAT_DOWN) pad->buttons |= BTN_DOWN;
+                if (h & SDL_HAT_LEFT) pad->buttons |= BTN_LEFT;
+                if (h & SDL_HAT_RIGHT) pad->buttons |= BTN_RIGHT;
+                if (SDL_JoystickGetButton(dv->js, 0)) pad->buttons |= BTN_CROSS;
+                if (SDL_JoystickGetButton(dv->js, 1)) pad->buttons |= BTN_CIRCLE;
+            }
+            continue;
+        }
+        SDL_GameController * gc = dv->gc;
 #define GB(b) SDL_GameControllerGetButton(gc, SDL_CONTROLLER_BUTTON_##b)
         int16_t lx = SDL_GameControllerGetAxis(gc, SDL_CONTROLLER_AXIS_LEFTX), ly = SDL_GameControllerGetAxis(gc, SDL_CONTROLLER_AXIS_LEFTY);
         int16_t rx = SDL_GameControllerGetAxis(gc, SDL_CONTROLLER_AXIS_RIGHTX), ry = SDL_GameControllerGetAxis(gc, SDL_CONTROLLER_AXIS_RIGHTY);
@@ -600,9 +994,20 @@ bool plat_poll(Pad * pad)
                 pad->key_strum |= 16;
             if (GB(RIGHTSHOULDER))
                 pad->buttons |= BTN_SELECT;         // Star Power on a pad, too
-            float w = fabsf(rx / 32767.0f) > fabsf(ry / 32767.0f) ? rx / 32767.0f : ry / 32767.0f;
-            if (fabsf(w) > fabsf(pad->rx))
-                pad->rx = w;
+            if (dv->kind == 1) {
+                // a guitar: the whammy on the right stick's X, the tilt on its Y (Star Power, held up). As the stick
+                // whichever moved more, tilting the neck bent the notes
+                pad->guitar = true;
+                if (abs(ry - dv->rest_ry) > 16000)
+                    pad->buttons |= BTN_SELECT;
+                float w = rx / 32767.0f;
+                if (fabsf(w) > fabsf(pad->rx))
+                    pad->rx = w;
+            } else {
+                float w = fabsf(rx / 32767.0f) > fabsf(ry / 32767.0f) ? rx / 32767.0f : ry / 32767.0f;
+                if (fabsf(w) > fabsf(pad->rx))
+                    pad->rx = w;
+            }
         } else {
             if (GB(A)) pad->buttons |= BTN_CROSS;
             if (GB(B)) pad->buttons |= BTN_CIRCLE;
@@ -653,6 +1058,15 @@ bool plat_poll(Pad * pad)
         }
         else if (strcmp(l->what, "bar") == 0)
             script_bar = (float)l->x;
+        else if (strcmp(l->what, "vjoy") == 0 && vjoy) {
+            int i = atoi(l->name + 1);
+            if (l->name[0] == 'b')
+                SDL_JoystickSetVirtualButton(vjoy, i, (Uint8)l->x);
+            else if (l->name[0] == 'h')
+                SDL_JoystickSetVirtualHat(vjoy, i, (Uint8)l->x);
+            else if (l->name[0] == 'a')
+                SDL_JoystickSetVirtualAxis(vjoy, i, (Sint16)l->x);
+        }
         else if (strcmp(l->what, "shot") == 0)
             snprintf(pending_shot, sizeof(pending_shot), "%s", l->name);
         else if (strcmp(l->what, "suspend") == 0)

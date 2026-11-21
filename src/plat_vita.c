@@ -91,25 +91,320 @@ static float stick(unsigned char v)
     return f;
 }
 
+// The controllers: the Vita's own buttons (port 0), and ports 1-4: a PS TV's DualShocks, or whatever a plugin puts there
+// (a pad over Bluetooth, a guitar through an adapter). Any of them can be set up as a guitar (Controllers), kept in
+// controllers.txt: a button by its bit ("b4"), a stick's axis by its number and side ("a2+@128": rx up from 128)
+typedef struct { uint8_t kind, idx, dir; int16_t rest; } VBind;
+static const char * const vcb_names[CB_COUNT] = {"green", "red", "yellow", "blue", "orange", "down", "up", "star", "whammy", "start"};
+static struct {
+    bool on, bound;
+    VBind map[CB_COUNT];
+    SceCtrlData now;
+    uint32_t cap_b;
+    uint8_t cap_a[4];
+    bool cap_held[4];
+} vp[5];
+static bool vquiet;
+static bool vsong;              // in a song (plat_song_keys): a set-up guitar plays its frets, not menus
+static int vnew = -1;
+static const struct { unsigned int sce; uint32_t bit; } vmap[] = {
+    {SCE_CTRL_UP, BTN_UP}, {SCE_CTRL_DOWN, BTN_DOWN}, {SCE_CTRL_LEFT, BTN_LEFT}, {SCE_CTRL_RIGHT, BTN_RIGHT},
+    {SCE_CTRL_CROSS, BTN_CROSS}, {SCE_CTRL_CIRCLE, BTN_CIRCLE}, {SCE_CTRL_SQUARE, BTN_SQUARE},
+    {SCE_CTRL_TRIANGLE, BTN_TRIANGLE}, {SCE_CTRL_LTRIGGER, BTN_L}, {SCE_CTRL_RTRIGGER, BTN_R},
+    {SCE_CTRL_L1, BTN_L}, {SCE_CTRL_R1, BTN_R},             // (a DualShock's L1 and R1 as the Vita's L and R)
+    {SCE_CTRL_START, BTN_START}, {SCE_CTRL_SELECT, BTN_SELECT},
+};
+
+static uint8_t vaxis(const SceCtrlData * c, int a)
+{
+    return a == 0 ? c->lx : a == 1 ? c->ly : a == 2 ? c->rx : c->ry;
+}
+
+static float vbind_amount(int port, const VBind * b)
+{
+    if (b->kind == 1)
+        return vp[port].now.buttons & (1u << b->idx) ? 1 : 0;
+    if (b->kind == 3) {
+        int v = vaxis(&vp[port].now, b->idx) - b->rest, room = b->dir == 1 ? 255 - b->rest : b->rest;
+        float f = (b->dir == 1 ? v : -v) / (float)(room > 20 ? room : 20);
+        return f < 0 ? 0 : f > 1 ? 1 : f;
+    }
+    return 0;
+}
+
+static bool vbind_parse(const char * t, VBind * b)
+{
+    memset(b, 0, sizeof(*b));
+    int i, r = 128;
+    char c;
+    if (sscanf(t, "b%d", &i) == 1 && i >= 0 && i < 32) {
+        b->kind = 1;
+        b->idx = (uint8_t)i;
+        return true;
+    }
+    if (sscanf(t, "a%d%c@%d", &i, &c, &r) >= 2 && i >= 0 && i < 4 && (c == '+' || c == '-')) {
+        b->kind = 3;
+        b->idx = (uint8_t)i;
+        b->dir = c == '+' ? 1 : 2;
+        b->rest = (int16_t)(r < 0 ? 0 : r > 255 ? 255 : r);
+        return true;
+    }
+    return false;
+}
+
+static bool vloaded;
+
+static void vctrl_load(void)
+{
+    if (vloaded)
+        return;
+    vloaded = true;
+    char path[256], line[512];
+    snprintf(path, sizeof(path), "%scontrollers.txt", DATA_DIR);
+    FILE * f = fopen(path, "r");
+    while (f && fgets(line, sizeof(line), f)) {
+        int port;
+        char * t1 = strchr(line, '\t'), * t2 = t1 ? strchr(t1 + 1, '\t') : NULL;
+        if (!t1 || !t2 || sscanf(line, "vita_port%d", &port) != 1 || port < 0 || port > 4)
+            continue;
+        char * tok = strtok(t2 + 1, " \r\n");
+        while (tok) {
+            char * eq = strchr(tok, '=');
+            if (eq) {
+                *eq = 0;
+                for (int k = 0; k < CB_COUNT; k++)
+                    if (!strcmp(tok, vcb_names[k]) && vbind_parse(eq + 1, &vp[port].map[k]))
+                        vp[port].bound = true;
+            }
+            tok = strtok(NULL, " \r\n");
+        }
+    }
+    if (f)
+        fclose(f);
+}
+
+void plat_ctrl_save(void)
+{
+    char path[256];
+    snprintf(path, sizeof(path), "%scontrollers.txt", DATA_DIR);
+    FILE * f = fopen(path, "w");
+    if (!f)
+        return;
+    for (int p = 0; p < 5; p++) {
+        if (!vp[p].bound)
+            continue;
+        fprintf(f, "vita_port%d\t%s\t", p, p ? "External controller" : "Vita buttons");
+        for (int b = 0; b < CB_COUNT; b++) {
+            const VBind * m = &vp[p].map[b];
+            if (m->kind == 1)
+                fprintf(f, "%s=b%d ", vcb_names[b], m->idx);
+            else if (m->kind == 3)
+                fprintf(f, "%s=a%d%c@%d ", vcb_names[b], m->idx, m->dir == 1 ? '+' : '-', m->rest);
+        }
+        fprintf(f, "\n");
+    }
+    fclose(f);
+}
+
+// the API's devices are the connected ports in order, the Vita's own first
+static int vport_of(int dev)
+{
+    for (int p = 0; p < 5; p++)
+        if (vp[p].on && dev-- == 0)
+            return p;
+    return -1;
+}
+
+int plat_ctrl_count(void)
+{
+    int n = 0;
+    for (int p = 0; p < 5; p++)
+        n += vp[p].on;
+    return n;
+}
+
+const char * plat_ctrl_name(int dev)
+{
+    static char names[5][40];
+    int p = vport_of(dev);
+    if (p < 0)
+        return "";
+    if (!p)
+        return "Vita buttons";
+    snprintf(names[p], sizeof(names[p]), "Controller on port %d", p);
+    return names[p];
+}
+
+int plat_ctrl_kind(int dev)
+{
+    return vport_of(dev) == 0 ? 3 : 0;
+}
+
+bool plat_ctrl_bound(int dev)
+{
+    int p = vport_of(dev);
+    return p >= 0 && vp[p].bound;
+}
+
+void plat_ctrl_quiet(bool on)
+{
+    vquiet = on;
+}
+
+int plat_ctrl_new(void)
+{
+    int n = vnew;
+    vnew = -1;
+    return n;
+}
+
+void plat_ctrl_capture_reset(int dev)
+{
+    int p = vport_of(dev);
+    if (p < 0)
+        return;
+    vp[p].cap_b = vp[p].now.buttons;
+    for (int a = 0; a < 4; a++)
+        if (!vp[p].cap_held[a])
+            vp[p].cap_a[a] = vaxis(&vp[p].now, a);
+}
+
+bool plat_ctrl_capture(int dev, char * what, int size)
+{
+    int p = vport_of(dev);
+    if (p < 0)
+        return false;
+    uint32_t fresh = vp[p].now.buttons & ~vp[p].cap_b;
+    vp[p].cap_b = vp[p].now.buttons;
+    if (fresh) {
+        snprintf(what, size, "b%d", __builtin_ctz(fresh));
+        return true;
+    }
+    for (int a = 0; a < 4; a++) {
+        int off = vaxis(&vp[p].now, a) - vp[p].cap_a[a];
+        if (vp[p].cap_held[a]) {
+            if (abs(off) < 24)
+                vp[p].cap_held[a] = false;
+            continue;
+        }
+        if (abs(off) > 64) {
+            vp[p].cap_held[a] = true;
+            snprintf(what, size, "a%d%c@%d", a, off > 0 ? '+' : '-', vp[p].cap_a[a]);
+            return true;
+        }
+    }
+    return false;
+}
+
+void plat_ctrl_set(int dev, int bind, const char * what)
+{
+    int p = vport_of(dev);
+    if (p < 0 || bind < 0 || bind >= CB_COUNT)
+        return;
+    if (!what || !vbind_parse(what, &vp[p].map[bind]))
+        memset(&vp[p].map[bind], 0, sizeof(vp[p].map[bind]));
+    vp[p].bound = false;
+    for (int b = 0; b < CB_COUNT; b++)
+        vp[p].bound |= vp[p].map[b].kind != 0;
+}
+
+void plat_ctrl_forget(int dev)
+{
+    int p = vport_of(dev);
+    if (p < 0)
+        return;
+    memset(vp[p].map, 0, sizeof(vp[p].map));
+    vp[p].bound = false;
+}
+
+void plat_ctrl_restore(int dev)
+{
+    // every port's set-up read again from the card (only this one has changed since)
+    (void)dev;
+    for (int p = 0; p < 5; p++) {
+        memset(vp[p].map, 0, sizeof(vp[p].map));
+        vp[p].bound = false;
+    }
+    vloaded = false;
+    vctrl_load();
+}
+
 bool plat_poll(Pad * pad)
 {
     memset(pad, 0, sizeof(*pad));
-    SceCtrlData ctrl;
-    memset(&ctrl, 0, sizeof(ctrl));
-    sceCtrlPeekBufferPositive(0, &ctrl, 1);
-    static const struct { unsigned int sce; uint32_t bit; } map[] = {
-        {SCE_CTRL_UP, BTN_UP}, {SCE_CTRL_DOWN, BTN_DOWN}, {SCE_CTRL_LEFT, BTN_LEFT}, {SCE_CTRL_RIGHT, BTN_RIGHT},
-        {SCE_CTRL_CROSS, BTN_CROSS}, {SCE_CTRL_CIRCLE, BTN_CIRCLE}, {SCE_CTRL_SQUARE, BTN_SQUARE},
-        {SCE_CTRL_TRIANGLE, BTN_TRIANGLE}, {SCE_CTRL_LTRIGGER, BTN_L}, {SCE_CTRL_RTRIGGER, BTN_R},
-        {SCE_CTRL_START, BTN_START}, {SCE_CTRL_SELECT, BTN_SELECT},
-    };
-    for (size_t i = 0; i < sizeof(map) / sizeof(map[0]); i++)
-        if (ctrl.buttons & map[i].sce)
-            pad->buttons |= map[i].bit;
-    pad->lx = stick(ctrl.lx);
-    pad->ly = stick(ctrl.ly);
-    pad->rx = stick(ctrl.rx);
-    pad->ry = stick(ctrl.ry);
+    vctrl_load();
+    // which ports have something on them (asked now and then: it's a call into the system)
+    static int ask;
+    if (ask-- <= 0) {
+        ask = 60;
+        SceCtrlPortInfo pi;
+        memset(&pi, 0, sizeof(pi));
+        bool any = sceCtrlGetControllerPortInfo(&pi) >= 0;
+        for (int p = 1; p < 5; p++) {
+            bool on = any && pi.port[p] != SCE_CTRL_TYPE_UNPAIRED;
+            if (on && !vp[p].on && !vp[p].bound) {
+                int n = 0;
+                for (int q = 0; q < p; q++)
+                    n += vp[q].on || !q;
+                vnew = n;               // a new one: the game offers to set it up
+            }
+            vp[p].on = on;
+        }
+    }
+    vp[0].on = true;
+    for (int p = 0; p < 5; p++) {
+        if (!vp[p].on)
+            continue;
+        memset(&vp[p].now, 0, sizeof(vp[p].now));
+        if (p == 0)
+            sceCtrlPeekBufferPositive(0, &vp[0].now, 1);
+        else
+            sceCtrlPeekBufferPositiveExt2(p, &vp[p].now, 1);
+        if (vquiet && p != 0)
+            continue;                   // being set up: nothing to the game (the Vita's own still navigate)
+        const SceCtrlData * c = &vp[p].now;
+        if (vp[p].bound && !(vquiet && p == 0)) {
+            // set up as a guitar: in a song its frets, strum, Star Power and whammy; in a menu the strum moves, green
+            // picks, red backs. The Vita's own buttons so set up play only as set up in a song
+            float on[CB_COUNT];
+            for (int b = 0; b < CB_COUNT; b++)
+                on[b] = vbind_amount(p, &vp[p].map[b]);
+            if (vsong) {
+                for (int f = 0; f < 5; f++)
+                    if (on[f] > 0.5f)
+                        pad->key_frets |= (uint8_t)(1u << f);
+                if (on[CB_UP] > 0.5f)
+                    pad->key_strum |= 8;
+                if (on[CB_DOWN] > 0.5f)
+                    pad->key_strum |= 16;
+                if (on[CB_STAR] > 0.5f)
+                    pad->buttons |= BTN_SELECT;
+                if (vp[p].map[CB_WHAMMY].kind && on[CB_WHAMMY] > fabsf(pad->rx))
+                    pad->rx = on[CB_WHAMMY];
+                if (vp[p].map[CB_DOWN].kind || vp[p].map[CB_UP].kind)
+                    pad->guitar = true;
+                if (on[CB_START] > 0.5f || (c->buttons & SCE_CTRL_START))
+                    pad->buttons |= BTN_START;
+                continue;
+            }
+            if (p != 0) {
+                static const uint32_t menu[CB_COUNT] = {BTN_CROSS, BTN_CIRCLE, BTN_TRIANGLE, BTN_SQUARE, BTN_R, BTN_DOWN,
+                                                        BTN_UP, BTN_SELECT, 0, BTN_START};
+                for (int b = 0; b < CB_COUNT; b++)
+                    if (on[b] > 0.5f)
+                        pad->buttons |= menu[b];
+                continue;
+            }
+        }
+        for (size_t i = 0; i < sizeof(vmap) / sizeof(vmap[0]); i++)
+            if (c->buttons & vmap[i].sce)
+                pad->buttons |= vmap[i].bit;
+        float sx[4] = {stick(c->lx), stick(c->ly), stick(c->rx), stick(c->ry)};
+        if (fabsf(sx[0]) > fabsf(pad->lx)) pad->lx = sx[0];
+        if (fabsf(sx[1]) > fabsf(pad->ly)) pad->ly = sx[1];
+        if (fabsf(sx[2]) > fabsf(pad->rx)) pad->rx = sx[2];
+        if (fabsf(sx[3]) > fabsf(pad->ry)) pad->ry = sx[3];
+    }
 
     SceTouchData touch;
     memset(&touch, 0, sizeof(touch));
@@ -580,7 +875,7 @@ void plat_key_frets(int layout)
 
 void plat_song_keys(bool on)
 {
-    (void)on;
+    vsong = on;
 }
 
 float plat_below(void)

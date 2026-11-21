@@ -23,6 +23,8 @@
 // a finger on glass is less exact than a button, and the screen reports it a little late: a third wider for touch
 #define WINDOW ((cfg.hit_window == 1 ? 0.070 : cfg.hit_window == 2 ? 0.110 : cfg.hit_window == 3 ? 0.055 : cfg.hit_window == 4 ? 0.100 : 0.085) * (game_touch_pads ? 1.35 : 1.0))
 extern bool game_touch_pads;
+// strummed this frame: the Strum option, or a guitar controller in the player's hands (its frets want the strum)
+static bool strum_now;
 // Guitar Hero 3's own (read from GH3.exe): 116 ms early, 100 late, hammer-ons and pull-offs 83 either way. Every window
 // ends late at half the way to the next note, as in GH: a late press on a fast run is that run's next note, not this one
 #define WIN_EARLY (cfg.hit_window == 4 ? 0.116 : WINDOW)
@@ -4337,7 +4339,7 @@ static double win_late(int i)
     // the window ends half way to the next note on one of the same frets. A run's notes 50 ms apart left each 35 ms
     // late, and the hand still leaving orange as blue came (a pull-off) missed blue: GH3 gives a hammer-on its 83 ms
     // however close the next note on another fret is
-    bool by_fret = !cfg.strum && !GF.on;
+    bool by_fret = !strum_now && !GF.on;
     uint8_t mine = p->notes[i].frets;
     for (int k = i + 1; k < p->note_count; k++) {
         if (p->notes[k].time - nt > 2e6 * w)
@@ -4575,7 +4577,7 @@ static void pull_off(void)
             continue;
         if (n->frets & FRET_OPEN)
             return;
-        if (cfg.strum && !((n->flags & NOTE_TAP) || ((n->flags & NOTE_HOPO) && i > 0 && G.state[i - 1] == HIT)))
+        if (strum_now && !((n->flags & NOTE_TAP) || ((n->flags & NOTE_HOPO) && i > 0 && G.state[i - 1] == HIT)))
             return;                     // strumming: a pull-off only onto a hammer-on (after a hit) or a tap
         // Pressing a fret is the strum here, so a note on a fret already down has nothing to press: holding green and
         // tapping red, lifting red plays the next green, hammer-on or not. Frets below the note's may stay down, none
@@ -4664,7 +4666,7 @@ static void anchored_note(void)
     double nt = n->time / 1e6;
     if (G.t < nt || G.t > nt + fmin(HOPO_WIN, win_late(i)) || (n->frets & FRET_OPEN) || G.state[i - 1] != HIT)
         return;
-    if (cfg.strum && !(n->flags & (NOTE_HOPO | NOTE_TAP)))
+    if (strum_now && !(n->flags & (NOTE_HOPO | NOTE_TAP)))
         return;                         // strumming: only a hammer-on or a tap plays on the frets held
     // a finger must have moved since the note before (pressed for it, or lifted after it): frets held through
     // the song never chain a run on their own, however early the hand let go of the last chord
@@ -5286,6 +5288,7 @@ static int game_tick(const Pad * pad, uint32_t pressed, const RFrame * rf)
         return GAME_PAUSE;
     count_in();
     metronome();
+    strum_now = cfg.strum || pad->guitar;
 
     // lanes held and newly pressed: buttons, then the touch screen
     uint32_t held = 0, lanes_pressed = 0;
@@ -5381,7 +5384,7 @@ static int game_tick(const Pad * pad, uint32_t pressed, const RFrame * rf)
             lanes_pressed &= ~bit;
         }
     }
-    if (cfg.strum && !G.drums && !G.vocal && !G.autoplay && !rf && !GF.on)
+    if (strum_now && !G.drums && !G.vocal && !G.autoplay && !rf && !GF.on)
         lanes_pressed = strum_presses(pad, pressed, lanes_pressed, &held, sp_tap);
     if (rf) {
         held = rf->held;
@@ -5416,7 +5419,7 @@ static int game_tick(const Pad * pad, uint32_t pressed, const RFrame * rf)
         audio_stem_bend(G.my_stem, G.bend > 0.003f && !cfg.no_bend && !stem_is_the_song() ? G.bend : 0);
 
     // Star Power: Select, a quick tilt, or on drums both cymbals at once, as in World Tour
-    bool sp_req = (pressed & BTN_SELECT) || (G.drums && both_cymbals(lanes_pressed)) || (sp_tap && !G.autoplay && !(cfg.strum && !G.drums));
+    bool sp_req = (pressed & BTN_SELECT) || (G.drums && both_cymbals(lanes_pressed)) || (sp_tap && !G.autoplay && !(strum_now && !G.drums));
     if (cfg.tilt && pad->has_motion && !rf)
         sp_req |= tilt(pad->accel);
     if (rf)

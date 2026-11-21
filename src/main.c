@@ -40,7 +40,7 @@ static int mp_row;
 static void mp_round_over(void);
 enum { S_TITLE, S_MAIN, S_TOUR, S_SONGS, S_SELECT, S_PRACTICE, S_PLAY, S_PAUSE, S_RESUME, S_RESULTS, S_OPTIONS, S_CALIBRATE, S_EMPTY,
        S_DOWNLOAD, S_UPDATE, S_CAREER, S_NEWS, S_PLAYERS, S_PLAYER_EDIT, S_FACEOFF, S_GIGDONE, S_REPLAYS, S_ROCKERS, S_MULTI,
-       S_MLOBBY, S_MSHARE };
+       S_MLOBBY, S_MSHARE, S_CONTROLLERS };
 
 static int screen = S_TITLE;
 static double now_s, screen_t;
@@ -5422,14 +5422,14 @@ enum { O_SPEED, O_HIGHWAY, O_VENUE, O_BAND, O_SING, O_SINGDIFF, O_OFFSET, O_LAYO
        O_CAMERA, O_HWALPHA, O_VLIGHT, O_FLASH, O_POPUPS, O_TIMING, O_LIVE, O_VANISH, O_MISSSND, O_REAR, O_BEND, O_COUNTDOWN,
        O_RESET, O_FIVEPADS, O_DOUBLEKICK, O_EASYSUS, O_COUNTIN, O_SCREENS, O_PROGRESS, O_CUPS, O_AUTOREPRESS, O_FLATNOTES, O_NOTESIZE, O_WOBBLE, O_FIRE, O_CROWDHANDS, O_VIGNETTE, O_LYRICS, O_MENUMUSIC, O_SINGSP, O_SHRINKCHECK, O_GHOST, O_RIVAL, O_WINDOW, O_LIGHTFX, O_SONGSPEED,
        O_FRAMERATE, O_STILLCAM, O_PRESET,
-       O_BACKDROP, O_RATINGS, O_HWLEN, O_SUDDEN, O_HARDROCK, O_ENGINE, O_STEPS, O_PICK0, O_PICK1, O_PICK2, O_PICK3, O_BAND3D, O_BANDCAM, O_KEEPSING, O_VOICESTYLE, O_TOUCHFRETS, O_STRUM, O_VOFFSET, O_HAPTICS, O_COUNT };
+       O_BACKDROP, O_RATINGS, O_HWLEN, O_SUDDEN, O_HARDROCK, O_ENGINE, O_STEPS, O_PICK0, O_PICK1, O_PICK2, O_PICK3, O_BAND3D, O_BANDCAM, O_KEEPSING, O_VOICESTYLE, O_TOUCHFRETS, O_STRUM, O_VOFFSET, O_HAPTICS, O_CONTROLLERS, O_COUNT };
 
 // the options by subject, L and R between them
 enum { OPT_TABS = 8, OPT_TAB_MAX = 20 };
 static const char * opt_tab_names[OPT_TABS] = {"GAME", "CONTROLS", "HIGHWAY", "STAGE", "SCREEN", "GRAPHICS", "SOUND", "LIBRARY"};
 static const int opt_tabs[OPT_TABS][OPT_TAB_MAX + 1] = {
     {O_SPEED, O_SONGSPEED, O_OFFSET, O_VOFFSET, O_WINDOW, O_ENGINE, O_STEPS, O_SUDDEN, O_HARDROCK, O_NOFAIL, O_EASYSUS, O_AUTOREPRESS, O_VANISH, O_COUNTDOWN, O_SING, O_SINGDIFF, O_KEEPSING, O_RIVAL, O_RESET, -1},
-    {O_STRUM, O_TOUCHFRETS, O_HAPTICS, O_LAYOUT, O_DRUMKEYS, O_FIVEPADS, O_DOUBLEKICK, O_LEFTY, O_TILT, O_REAR, O_SINGSP, -1},
+    {O_CONTROLLERS, O_STRUM, O_TOUCHFRETS, O_HAPTICS, O_LAYOUT, O_DRUMKEYS, O_FIVEPADS, O_DOUBLEKICK, O_LEFTY, O_TILT, O_REAR, O_SINGSP, -1},
     {O_HIGHWAY, O_HWALPHA, O_CAMERA, O_CUPS, O_FLATNOTES, O_NOTESIZE, O_WOBBLE, O_FIRE, -1},
     {O_VENUE, O_VLIGHT, O_BAND, O_BAND3D, O_BANDCAM, O_PICK1, O_PICK2, O_PICK3, O_PICK0, O_CROWDHANDS, O_VIGNETTE, O_SCREENS, O_FLASH, -1},
     {O_LYRICS, O_POPUPS, O_PROGRESS, O_TIMING, O_LIVE, O_GHOST, O_LIGHTFX, O_FPS, -1},
@@ -5565,6 +5565,14 @@ static void option_text(int i, char * name, char * value, size_t n)
     case O_SINGSP: strcpy(name, "Singing starts Star Power"); snprintf(value, n, "%s", cfg.sing_sp ? "On" : "Off"); break;
     case O_OFFSET: strcpy(name, "Audio offset"); snprintf(value, n, "%+d ms", cfg.offset_ms); break;
     case O_VOFFSET: strcpy(name, "Video offset"); snprintf(value, n, "%+d ms", cfg.video_ms); break;
+    case O_CONTROLLERS: {
+        int c = plat_ctrl_count(), b = 0;
+        for (int i = 0; i < c; i++)
+            b += plat_ctrl_bound(i);
+        strcpy(name, "Controllers and guitars");
+        snprintf(value, n, "%d connected, %d set up", c, b);
+        break;
+    }
     case O_HAPTICS:
         strcpy(name, "Vibration");
         snprintf(value, n, "%s", cfg.haptics == 2 ? "Strong" : cfg.haptics ? "Light" : "Off");
@@ -5882,6 +5890,12 @@ static void options_screen(void)
             opt_reset_armed = !opt_reset_armed;
             ui_sound(SND_UI_SELECT);
         }
+    } else if (opt == O_CONTROLLERS) {
+        if (pressed & BTN_CROSS) {
+            ui_sound(SND_UI_SELECT);
+            go(S_CONTROLLERS);
+            return;
+        }
     } else if (repeat & (BTN_LEFT | BTN_RIGHT | BTN_CROSS)) {
         change_option(opt, repeat & BTN_LEFT ? -1 : 1);
         ui_sound(SND_UI_MOVE);
@@ -6096,6 +6110,8 @@ static void options_screen(void)
         text = "";
     if (opt == O_VOFFSET)
         text = "Draws the highway earlier (+) for a screen that shows it late (a TV, a slow display). Calibrate measures it.";
+    if (opt == O_CONTROLLERS)
+        text = "Any guitar or controller: press each fret, the strum, Star Power and the whammy once, and it plays as a guitar.";
     if (opt == O_HAPTICS)
         text = "A tick under your finger for every fret pressed on the screen.";
     if (opt == O_TOUCHFRETS)
@@ -7150,6 +7166,7 @@ static void rockers_screen(void)
 static void news_screen(void)
 {
     static const char * const lines[] = {
+        "Any guitar or controller, on PC, phone and Vita (Options, Controls, Controllers): plug it in, press each fret, the strum, Star Power (or tilt) and the whammy once, and it plays as a guitar, strummed. PS3, Wii, Rock Band, Xbox and no-name guitars, adapters, pads; on a Vita the PS TV's controllers and the ones plugins add. An Xbox 360 guitar works as it comes, its tilt now Star Power.",
         "Guitarists and bassists: the fret hand stays in its place on the neck and the fingers do the playing (a finger a colour, a fret up for orange); it moves only when the part goes somewhere else on the neck, quickly, and glides only where a held note runs into the next. Before, it slid along the neck after every note (Come As You Are). Fingers that are up now lift clear of the strings, so you can see them press.",
         "Fast runs (Through the Fire and Flames): a pull-off lifted in the same instant the next note's fret comes down plays (the Vita reads its buttons 60 times a second, and both landed in one reading: the pull-off was lost however well you timed it), and played on the buttons or the screen, a note's late window reaches half way to the next note on its own fret, as Guitar Hero 3 gives hammer-ons and pull-offs. Strumming is judged as before.",
         "Phones held upright: the options' rows are twice as tall (they stood three millimetres apart, so a tap often landed on the row above or below), and a tap on a row only chooses it; its value changes with the arrows. Before, a stray tap could switch the scoring engine or turn on Sudden death without you seeing it.",
@@ -7984,6 +8001,145 @@ static void mp_frame(void)
     }
 }
 
+// ------------------------------------------------------------------------------------------------------ controllers
+// Every controller plugged in, and any of them set up as a guitar the way Clone Hero does it: each fret, the strum, Star
+// Power, the whammy and Start pressed once, kept for that kind of device. A guitar that's a joystick to the system (a
+// PS3's, a Wii's through an adapter, a Rock Band one, one nobody's heard of) plays as well as one the system knows
+enum { CT_SKIP = 1 << 20, CT_STOP = 1 << 21 };      // the on-screen buttons (not the device's own, which are being set)
+static int ct_row, ct_dev = -1, ct_step;
+static double ct_step_t;
+
+static void controllers_screen(void)
+{
+    static const char * const what[CB_COUNT] = {"Press GREEN", "Press RED", "Press YELLOW", "Press BLUE", "Press ORANGE",
+                                                "Strum DOWN", "Strum UP", "Star Power: its button, or tilt the neck up",
+                                                "Push the whammy bar down", "Press START"};
+    static const uint32_t colour[CB_COUNT] = {RGBA(60, 220, 70, 255), RGBA(240, 60, 50, 255), RGBA(255, 220, 40, 255),
+                                              RGBA(60, 120, 255, 255), RGBA(255, 150, 40, 255), RGBA(230, 230, 230, 255),
+                                              RGBA(230, 230, 230, 255), RGBA(110, 200, 255, 255), RGBA(230, 230, 230, 255),
+                                              RGBA(230, 230, 230, 255)};
+    int n = plat_ctrl_count();
+    if (ct_dev >= n)
+        ct_dev = -1;                    // unplugged while being set up
+    if (ct_dev >= 0) {
+        // setting one up: the device gives the game nothing meanwhile, so its buttons can be any of them. The screen's
+        // own buttons (and the keyboard's Esc, a Vita's touch screen) skip a step or stop
+        bool own = plat_ctrl_kind(ct_dev) == 3;     // (the Vita's own buttons: only the touch screen skips and stops)
+        bool skip = (pressed & CT_SKIP) || (!own && (pressed & BTN_TRIANGLE)), stop = (pressed & CT_STOP) || (!own && (pressed & BTN_CIRCLE));
+        char got[32];
+        if (now_s - ct_step_t > 0.25 && plat_ctrl_capture(ct_dev, got, sizeof(got))) {
+            plat_ctrl_set(ct_dev, ct_step, got);
+            ui_sound(SND_UI_SELECT);
+            if (cfg.haptics)
+                plat_haptic(0.3f, 12);
+            ct_step++;
+            ct_step_t = now_s;
+        } else if (skip) {
+            plat_ctrl_set(ct_dev, ct_step, NULL);
+            ui_sound(SND_UI_MOVE);
+            ct_step++;
+            ct_step_t = now_s;
+        }
+        if (stop || ct_step >= CB_COUNT) {
+            if (ct_step >= CB_COUNT) {
+                plat_ctrl_save();
+                char t[120];
+                snprintf(t, sizeof(t), "%s is set up: it plays as a guitar", plat_ctrl_name(ct_dev));
+                say(t);
+            } else {
+                plat_ctrl_restore(ct_dev);      // stopped half way: as it was
+                ui_sound(SND_UI_BACK);
+            }
+            plat_ctrl_quiet(false);
+            ct_dev = -1;
+            pressed = repeat = 0;
+        }
+    } else {
+        if (repeat & BTN_UP)
+            ct_row = (ct_row + n) % (n + 1);
+        if (repeat & BTN_DOWN)
+            ct_row = (ct_row + 1) % (n + 1);
+        if (ct_row > n)
+            ct_row = n;
+        if ((pressed & BTN_CROSS) && ct_row < n) {
+            // start: everything it shows now is where it rests
+            ct_dev = ct_row;
+            ct_step = 0;
+            ct_step_t = now_s;
+            plat_ctrl_forget(ct_dev);
+            plat_ctrl_quiet(true);
+            plat_ctrl_capture_reset(ct_dev);
+            ui_sound(SND_UI_SELECT);
+            pressed = repeat = 0;
+        } else if ((pressed & BTN_SQUARE) && ct_row < n && plat_ctrl_bound(ct_row)) {
+            plat_ctrl_forget(ct_row);
+            plat_ctrl_save();
+            say("Its set-up is gone: it's what the system says it is again");
+            ui_sound(SND_UI_BACK);
+        } else if ((pressed & BTN_CIRCLE) || ((pressed & BTN_CROSS) && ct_row == n)) {
+            ui_sound(SND_UI_BACK);
+            go(S_OPTIONS);
+            return;
+        }
+    }
+    gfx_begin(0, 0, 0);
+    gfx_2d();
+    draw_background(res.bg_menu, RGBA(150, 150, 150, 255));
+    banner("CONTROLLERS");
+    panel(60, 100, 840, 360);
+    if (ct_dev >= 0) {
+        font_draw_fit(res.ui, plat_ctrl_name(ct_dev), SCREEN_W / 2, 118, 26, 780, RGBA(255, 220, 140, 255), ALIGN_CENTER);
+        int st = ct_step < CB_COUNT ? ct_step : CB_COUNT - 1;
+        float pulse = 0.75f + 0.25f * sinf((float)now_s * 6);
+        font_draw_fit(res.title, what[st], SCREEN_W / 2, 170, 54, 800, fade_alpha(colour[st], pulse), ALIGN_CENTER);
+        char t[64];
+        snprintf(t, sizeof(t), "%d of %d", st + 1, CB_COUNT);
+        font_draw(res.ui, t, SCREEN_W / 2, 238, 22, RGBA(200, 200, 200, 255), ALIGN_CENTER);
+        // what's been set so far, a dot each
+        for (int b = 0; b < CB_COUNT; b++) {
+            float x = SCREEN_W / 2 - (CB_COUNT - 1) * 22 + b * 44;
+            gfx_rect(x - 12, 276, 24, 24, b < ct_step ? colour[b] : RGBA(60, 60, 60, 255));
+        }
+        font_draw(res.ui, touch_only || plat_ctrl_kind(ct_dev) == 3 ? "Not on this one? Tap SKIP." : "Not on this one? Triangle (S) skips it, Circle (Esc) stops.",
+                  SCREEN_W / 2, 320, 20, RGBA(190, 190, 190, 255), ALIGN_CENTER);
+        // the screen's own buttons, to be tapped
+        gfx_rect(250, 380, 200, 56, RGBA(70, 70, 80, 230));
+        font_draw(res.ui, "SKIP", 350, 394, 28, WHITE, ALIGN_CENTER);
+        tap_btn(250, 380, 200, 56, CT_SKIP);
+        gfx_rect(510, 380, 200, 56, RGBA(110, 50, 40, 230));
+        font_draw(res.ui, "STOP", 610, 394, 28, WHITE, ALIGN_CENTER);
+        tap_btn(510, 380, 200, 56, CT_STOP);
+    } else {
+        if (!n)
+            font_draw_fit(res.ui, "No controller plugged in. Plug in a guitar or a pad (USB, Bluetooth, an adapter) and it shows here.",
+                          SCREEN_W / 2, 200, 22, 780, RGBA(210, 205, 195, 255), ALIGN_CENTER);
+        for (int i = 0; i <= n && i < 7; i++) {
+            float y = 120 + i * 44;
+            bool on = i == ct_row;
+            tap_item(80, y - 4, 800, 40, i - ct_row);
+            if (on)
+                select_bar(80, y - 4, 800, 40, WHITE);
+            uint32_t c = on ? RGBA(255, 230, 150, 255) : RGBA(220, 215, 205, 255);
+            if (i == n) {
+                font_draw(res.ui, "Done", 110, y + 2, 26, c, ALIGN_LEFT);
+                continue;
+            }
+            int k = plat_ctrl_kind(i);
+            font_draw_fit(res.ui, plat_ctrl_name(i), 110, y + 2, 24, 480, c, ALIGN_LEFT);
+            const char * st = plat_ctrl_bound(i) ? "set up as a guitar" : k == 1 ? "a guitar: works, or set it up" : k == 2 ? "drums"
+                            : k == 3 ? "its own buttons" : "set it up to play";
+            font_draw_fit(res.ui, st, 860, y + 4, 20, 260, plat_ctrl_bound(i) ? RGBA(130, 230, 140, 255) : RGBA(190, 190, 190, 255), ALIGN_RIGHT);
+        }
+        font_draw_fit(res.ui, "Cross: set it up as a guitar   Square: forget its set-up   A strum bar plays in strum mode by itself",
+                      SCREEN_W / 2, 432, 18, 800, RGBA(180, 180, 180, 255), ALIGN_CENTER);
+    }
+    static const char * help[] = {"btn_cross", "Set up", "btn_square", "Forget", "btn_circle", "Back"};
+    if (ct_dev < 0)
+        help_bar(help, 6);
+    draw_toast();
+    gfx_end();
+}
+
 static void run_screen(void)
 {
     switch (screen) {
@@ -8003,6 +8159,7 @@ static void run_screen(void)
     case S_MULTI: multi_screen(); break;
     case S_MLOBBY: lobby_screen(); break;
     case S_MSHARE: share_screen(); break;
+    case S_CONTROLLERS: controllers_screen(); break;
     case S_PLAY: play_screen(); break;
     case S_PAUSE: pause_screen(); break;
     case S_RESUME: resume_screen(); break;
@@ -8204,6 +8361,15 @@ int main(void)
             }
         }
         take_downloads();
+        {
+            // a controller just plugged in that nothing knows: say where it's set up
+            int nd = plat_ctrl_new();
+            if (nd >= 0 && screen != S_CONTROLLERS) {
+                char t[160];
+                snprintf(t, sizeof(t), "%s: set it up in Options, Controls, Controllers", plat_ctrl_name(nd));
+                say(t);
+            }
+        }
         // downloads keep the Vita from sleeping (a second at a time)
         static double awake_t;
         if (now_s - awake_t > 1) {

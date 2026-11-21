@@ -29,7 +29,26 @@ typedef struct {
     float accel[3];                 // the accelerometer (g): which way is down, in the Vita's own frame
     bool has_motion;
     bool overlay;                   // the system's quick menu is over the app (Vita)
+    bool guitar;                    // a guitar controller played this frame: its frets want the strum, whatever Strum says
 } Pad;
+
+// Controllers and guitars (Options > Controls > Controllers): every device plugged in, and each one's inputs bound to a
+// guitar's (frets, strum, Star Power, whammy, Start), as Clone Hero sets one up; kept per kind of device, so any guitar
+// there's ever been works. Without a set-up of its own a device does what the system says it is (an Xbox pad, a 360
+// guitar) and nothing if it says nothing
+enum { CB_GREEN, CB_RED, CB_YELLOW, CB_BLUE, CB_ORANGE, CB_DOWN, CB_UP, CB_STAR, CB_WHAMMY, CB_START, CB_COUNT };
+int plat_ctrl_count(void);
+const char * plat_ctrl_name(int dev);
+int plat_ctrl_kind(int dev);                 // 0 a pad, 1 a guitar (as the system knows it), 2 a drum kit, 3 the device's own buttons (a Vita)
+bool plat_ctrl_bound(int dev);               // set up as a guitar here
+void plat_ctrl_capture_reset(int dev);       // what it shows now is its rest
+bool plat_ctrl_capture(int dev, char * what, int size);  // an input gone from its rest ("b3", "h0u", "a2+"), once
+void plat_ctrl_set(int dev, int bind, const char * what); // NULL: that one unset
+void plat_ctrl_forget(int dev);              // its set-up gone
+void plat_ctrl_restore(int dev);             // its set-up as it was saved (a set-up stopped half way)
+void plat_ctrl_save(void);
+void plat_ctrl_quiet(bool on);               // controllers give the game nothing (being set up)
+int plat_ctrl_new(void);                     // a device just plugged in with no set-up and nothing the system knows it as: its number, once (-1 none)
 
 void plat_init(void);
 void plat_quit(void);
