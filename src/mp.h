@@ -42,6 +42,16 @@ bool mp_they_have(void);
 // > 0: seconds (this device's plat_now_us clock) when the song starts on both; 0 none set
 double mp_start_at(void);
 void mp_started(void);                  // the song's begun here (the start time is used up)
+// the song's own time on both is one schedule: song time 0 this long after the start moment (both load first)
+#define MP_LEAD 3.0
+// a pause on either pauses both; a resume on either resumes both at one moment (this device's clock), from one place
+void mp_send_pause(double song_t);
+void mp_send_resume(double song_t, double at);
+bool mp_pause_in(double * song_t);
+bool mp_resume_in(double * song_t, double * at);
+// co-op's Star Power, one between them: 0 a phrase's worth gained (amount), 1 turned on
+void mp_send_sp(int kind, float amount);
+bool mp_sp_in(int * kind, float * amount);
 // the song
 void mp_send_state(const MpState * s);
 const MpState * mp_their_state(void);   // NULL nothing heard this song

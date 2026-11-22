@@ -30,6 +30,7 @@ typedef struct {
     int attacks_thrown, attacks_taken, rival_pct, rival_level;
     char rival_name[24];
     int versus;                 // with another device: 0 no, 1 won, 2 lost, 3 level, 4 co-op (a band)
+    bool knockout;              // a battle decided by one going out of the song (not by the scores)
     int perfects, greats, goods;    // the hits by timing: within 25 ms, 50 ms, the rest of the window
     int accuracy_x10;               // Perfect 100%, Great 70%, Good 40%, a miss 0, over every note: in tenths of a percent
     char rank[3];                   // S+ S A B C D, F when failed
@@ -50,6 +51,13 @@ void game_versus_failed(bool failed);   // the other one's out of the song
 int game_battle_fired(void);            // an attack thrown at the other device's player, to send (-1 none)
 void game_battle_attack(int a);         // an attack from them: it lands here a second after its warning
 bool game_failed_now(void);
+// playing together: song time 0 at this moment (this device's clock, plat_now_us's seconds): the song's put there now,
+// and kept there (a device that loaded slower, or stalled, catches up). 0: off
+void game_sync(double zero);
+// co-op's one Star Power between two devices: what the other gained (kind 0, a bar's share) or turned on (kind 1), and
+// what this one did, to send
+void game_coop_sp_in(int kind, float amount);
+bool game_coop_sp_out(int * kind, float * amount);
 // how it's going now: for the other device
 void game_live(int * score, int * streak, int * mult, float * rock, int * pct, bool * sp);
 // the venue the next songs play in (the tour's), NULL to leave it to the options

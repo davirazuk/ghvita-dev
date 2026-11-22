@@ -36,6 +36,10 @@
 
 static bool mp_picking;             // the song list picks the lobby's song (PLAY TOGETHER)
 static bool mp_round;               // a song played together is on (its results go back to the lobby)
+static bool mp_final_in;            // the round's last word from the other has come (their final score)
+static bool mp_they_paused;         // the pause is theirs
+static double mp_resume_at;         // a resume on both: the moment (this clock), and from where in the song
+static double mp_resume_t;
 static int mp_row;
 static void mp_round_over(void);
 enum { S_TITLE, S_MAIN, S_TOUR, S_SONGS, S_SELECT, S_PRACTICE, S_PLAY, S_PAUSE, S_RESUME, S_RESULTS, S_OPTIONS, S_CALIBRATE, S_EMPTY,
@@ -4619,6 +4623,10 @@ static void play_screen(void)
     int r = game_update(&pad, pressed);
     if (r == GAME_PAUSE) {
         game_pause(true);
+        if (mp_round) {
+            mp_send_pause(game_time());     // played together: it pauses there too
+            mp_they_paused = false;
+        }
         go(S_PAUSE);
     } else if (r == GAME_DONE && outro_t < 0) {
         // the last note's rung out: a moment for the crowd before the results
@@ -4671,8 +4679,9 @@ static void pause_screen(void)
     section_title(part);
     int ids[5], n = 0;
     ids[n++] = P_RESUME;
-    ids[n++] = P_RESTART;
-    if (part[0] && !practicing && !tour_on)
+    if (!mp_round)                      // (played together: the round goes on, or it's left)
+        ids[n++] = P_RESTART;
+    if (part[0] && !practicing && !tour_on && !mp_round)
         ids[n++] = P_PART;
     ids[n++] = P_OPTIONS;
     ids[n++] = P_QUIT;
@@ -4738,6 +4747,14 @@ static void pause_screen(void)
             return;
         }
     }
+    if (resume && mp_round) {
+        // played together: both count down to one moment and go on from here
+        mp_resume_at = plat_now_us() / 1e6 + 1.5;
+        mp_resume_t = game_time();
+        mp_send_resume(mp_resume_t, mp_resume_at);
+        go(S_RESUME);
+        return;
+    }
     if (resume) {
         if (cfg.no_countdown) {
             game_pause(false);
@@ -4752,6 +4769,9 @@ static void pause_screen(void)
     // GHWT's stitched patch with its emblem
     gfx_sprite(atlas_get(res.hud, "dialog_bg"), SCREEN_W / 2 - 210, 40, 420, 420, WHITE);
     font_draw_shadow(res.title, "PAUSED", SCREEN_W / 2, 138, 46, RGBA(255, 225, 160, 255), ALIGN_CENTER);
+    if (mp_round)
+        font_draw_fit(res.ui, mp_they_paused ? "by the other player: either can resume" : "on both: either can resume",
+                      SCREEN_W / 2, 92, 18, 380, RGBA(230, 220, 200, 255), ALIGN_CENTER);
     // the rows close up a little when there are five
     float step = n > 4 ? 44 : 54, size = n > 4 ? 34 : 40;
     for (int i = 0; i < n; i++) {
@@ -4798,13 +4818,25 @@ static void resume_screen(void)
     const double step = 0.5;
     int left = 3 - (int)((now_s - screen_t) / step);
     static int said;
-    if (pressed & BTN_START) {
+    bool together = mp_round && mp_resume_at > 0;
+    if (together) {
+        // to the moment agreed with the other device, then on from the same place in the song on both
+        double to = mp_resume_at - plat_now_us() / 1e6;
+        left = to > 0 ? (int)ceil(to / step) : 0;
+        if (left > 3)
+            left = 3;
+    }
+    if ((pressed & BTN_START) && !together) {
         ui_sound(SND_UI_BACK);
         go(S_PAUSE);
         return;
     }
     if (left <= 0) {
         game_pause(false);
+        if (together) {
+            game_sync(mp_resume_at - mp_resume_t / game_song_speed());
+            mp_resume_at = 0;
+        }
         go(S_PLAY);
         return;
     }
@@ -4929,6 +4961,8 @@ static void results_screen(void)
             snprintf(vt, sizeof(vt), "BAND SCORE  %d", result.score + result.rival_score);
         if (result.versus == 2)
             snprintf(vt, sizeof(vt), "%s WINS", result.rival_name);
+        if (mp_round && !mp_final_in && result.versus != 4)
+            snprintf(vt, sizeof(vt), "WAITING FOR %.20s...", result.rival_name);    // (their last word decides it)
         font_draw_fit(res.title, vt, SCREEN_W / 2, 48, 52, 820,
                       result.versus == 2 ? RGBA(255, 90, 70, 255) : RGBA(120, 230, 120, 255), ALIGN_CENTER);
     } else if (result.battle)
@@ -7440,6 +7474,7 @@ static void rockers_screen(void)
 static void news_screen(void)
 {
     static const char * const lines[] = {
+        "PLAY TOGETHER, fixed: the song started on each device once it had loaded it (a Vita takes seconds), so the two played seconds apart all through, and each showed the other's score from that far back; now both load first and the song starts at one moment on both, and a device that stalls catches up by itself (tested with one loading 2.5 s slower: 10 ms apart). The results wait for the other's final score (each decided the winner on a score from before the last notes, or none, so the two could both say YOU WIN). A pause on either pauses both, and Resume counts down on both and goes on from the same place. Co-op is one band: one Rock meter between you (fail together), one Star Power bar (either one's phrases fill it, either one sets it off for both). Battle's attacks and knockouts cross as before.",
         "The band moves smoothly: the singer went from pose to pose six to thirteen times a second and stood still between (now every frame is in between her loops' poses), and so did everyone's Star Power jump and the drummer's count-in and last chord. With no drums charted (most downloaded songs) the drummer jolted every beat: he went straight to each stroke's landing; now he winds up and lands on the beat. A new stroke on another drum starts from where the last one left him. Out of a jump they no longer lurch half a metre across the stage (the jump travelled, and the loop they landed in was somewhere else).",
         "ROCKERS, redone: a tab for each member; their faces to pick from (or \"?\", a different one every song); a colour swatch each for their clothes, their hair and now their instrument too (the guitar, the bass, the drum kit, the mic stand: changing the clothes' colour no longer changes the guitar's); SURPRISE ME for a look made up at random, THEIR OWN LOOK to go back. Everything is a thing to tap, they turn when you drag them (or with the right stick), and held upright the choices are big with the rocker playing under them.",
         "The singer's hair: half of it was taken for clothes (her hair is laid out twice in the band's pictures, and only one was marked as hair), so its strands' ends were hard and a hair dye coloured only half her head. The same for the fifth bassist. Both are hair everywhere now.",
@@ -7799,7 +7834,14 @@ static void mp_round_over(void)
     mp_round = false;
     MpState st = {0};
     bool sp;
-    game_live(&st.score, &st.streak, &st.mult, &st.rock, &st.pct, &sp);
+    if (screen == S_RESULTS) {
+        st.score = result.score;
+        st.pct = result.notes_total ? result.notes_hit * 100 / result.notes_total : 0;
+        st.failed = result.failed;
+    } else {
+        game_live(&st.score, &st.streak, &st.mult, &st.rock, &st.pct, &sp);
+        st.failed = true;               // (left the song before its end: out of it)
+    }
     st.done = true;
     mp_send_state(&st);
     mp_song_over();
@@ -8045,8 +8087,9 @@ static void lobby_screen(void)
         }
         mp_pick(part, diff);
     }
-    // the moment comes: the song starts here as it starts there
-    if (start > 0 && plat_now_us() / 1e6 >= start && s) {
+    // the start's agreed: the song's loaded now (a Vita takes seconds; the song started when each had loaded it, so they
+    // played apart by that), and its time put on the shared schedule: song time 0 a moment after the start, on both
+    if (start > 0 && s) {
         int idx = songs_find(s->folder);
         game_versus(p2p_other());
         game_versus_mode(mp_mode());
@@ -8055,7 +8098,10 @@ static void lobby_screen(void)
         if (idx >= 0 && game_start(s, part, diff)) {
             sel = idx;
             mp_started();
+            game_sync(start + MP_LEAD);
             mp_round = true;
+            mp_final_in = mp_they_paused = false;
+            mp_resume_at = 0;
             practicing = false;
             game_set_autoplay(autoplay);
             menu_music_stop();
@@ -8266,18 +8312,58 @@ static void mp_frame(void)
         mp_got_at_ask = mp_got();
     }
     if (mp_round) {
-        if (screen == S_PLAY && now_s - mp_sent_t > 0.1) {
+        bool in_song = screen == S_PLAY || screen == S_PAUSE || screen == S_RESUME;
+        if (in_song && now_s - mp_sent_t > 0.1) {
             mp_sent_t = now_s;
             MpState st = {0};
             game_live(&st.score, &st.streak, &st.mult, &st.rock, &st.pct, &st.sp);
             st.failed = game_failed_now();
+            mp_send_state(&st);
+        } else if (screen == S_RESULTS && now_s - mp_sent_t > 1.0) {
+            // the song's over here: the final score, as soon as the results come up and each second after (it went
+            // only when the results were left: the other's results were decided on a score a moment old, or none)
+            mp_sent_t = now_s;
+            MpState st = {0};
+            st.score = result.score;
+            st.pct = result.notes_total ? result.notes_hit * 100 / result.notes_total : 0;
+            st.failed = result.failed;
+            st.done = true;
             mp_send_state(&st);
         }
         const MpState * th = mp_their_state();
         if (th) {
             game_versus_update(th->score, th->streak, th->rock, th->pct, th->done);
             game_versus_failed(th->failed);
+            if (screen == S_RESULTS) {
+                // the results as the other's last word has them: who won decided on both by the same two scores
+                result.rival_score = th->score;
+                result.rival_pct = th->pct;
+                if (result.versus && result.versus != 4 && !result.knockout)
+                    result.versus = result.score > th->score ? 1 : result.score < th->score ? 2 : 3;
+                if (result.battle && !result.knockout)
+                    result.battle = result.score >= th->score ? 1 : 2;
+                mp_final_in = th->done;
+            }
         }
+        // a pause on either pauses both; the resume on either resumes both, at one moment, from one place
+        double pt, at;
+        if (mp_pause_in(&pt) && screen == S_PLAY) {
+            game_pause(true);
+            mp_they_paused = true;
+            go(S_PAUSE);
+        }
+        if (mp_resume_in(&pt, &at) && (screen == S_PAUSE || screen == S_RESUME)) {
+            mp_resume_at = at;
+            mp_resume_t = pt;
+            go(S_RESUME);
+        }
+        // co-op's one Star Power bar, both ways
+        int kind;
+        float amt;
+        while (game_coop_sp_out(&kind, &amt))
+            mp_send_sp(kind, amt);
+        while (mp_sp_in(&kind, &amt))
+            game_coop_sp_in(kind, amt);
         // a battle's attacks: thrown from here, and from there
         int a;
         while ((a = game_battle_fired()) >= 0)

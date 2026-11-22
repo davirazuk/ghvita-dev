@@ -12,7 +12,8 @@
 
 void p2p_set_songs(int n);
 
-enum { MT_LOBBY = 10, MT_PICK, MT_READY, MT_START, MT_STATE, MT_OVER, MT_MODE, MT_ATTACK,
+enum { MT_LOBBY = 10, MT_PICK, MT_READY, MT_START, MT_STATE, MT_OVER, MT_MODE, MT_ATTACK, MT_PAUSE, MT_RESUME,
+       MT_SP = 30,
        MT_LIST_REQ = 20, MT_LIST, MT_LIST_END, MT_GET, MT_SONG_BEGIN, MT_FILE_BEGIN, MT_FILE_DATA, MT_FILE_END, MT_SONG_END,
        MT_SONG_FAIL };
 #define CHUNK 1180              // a file's bytes a message
@@ -30,6 +31,12 @@ static struct {
     bool theirs_in;
     int mode;                   // the host's choice: 0 versus, 1 battle, 2 co-op
     int atk_in[8], atk_n;       // attacks from them, to land here
+    // their pause and resume (the song's time there; the resume's moment on this clock), and co-op's Star Power
+    bool pause_in, resume_in;
+    double pause_t, resume_t, resume_at;
+    int sp_kind[16];
+    float sp_amt[16];
+    int sp_n;
     // the other's list
     MpSong * list;
     int list_n, list_cap;
@@ -415,6 +422,10 @@ static void got(int type, const uint8_t * b, int n)
             M.theirs.failed = b[11] & 4;
             M.theirs.at = plat_now_us() / 1e6;
             M.theirs_in = true;
+#ifndef __vita__
+            if (getenv("GHV_MPLOG"))        // tests: each score as it comes
+                plat_log("mp: got score %d at %.3f", sc, M.theirs.at);
+#endif
         }
         break;
     case MT_OVER:
@@ -428,6 +439,31 @@ static void got(int type, const uint8_t * b, int n)
     case MT_ATTACK:
         if (n >= 1 && M.atk_n < 8)
             M.atk_in[M.atk_n++] = b[0];
+        break;
+    case MT_PAUSE:
+        if (n >= 8) {
+            memcpy(&M.pause_t, b, 8);
+            M.pause_in = true;
+            M.resume_in = false;
+        }
+        break;
+    case MT_RESUME:
+        if (n >= 16) {
+            double at;
+            memcpy(&M.resume_t, b, 8);
+            memcpy(&at, b + 8, 8);
+            // the host's clock is the one both go by: a guest turns its time into its own (p2p_clock is the other's)
+            M.resume_at = p2p_hosting() ? at : at - (p2p_clock() - plat_now_us() / 1e6);
+            M.resume_in = true;
+            M.pause_in = false;
+        }
+        break;
+    case MT_SP:
+        if (n >= 5 && M.sp_n < 16) {
+            M.sp_kind[M.sp_n] = b[0];
+            memcpy(&M.sp_amt[M.sp_n], b + 1, 4);
+            M.sp_n++;
+        }
         break;
     case MT_LIST_REQ:
         M.list_out = 0;
@@ -597,6 +633,60 @@ void mp_started(void)
     M.start_at = -1;                // used: no start again till the next round
     M.theirs_in = false;
     M.atk_n = 0;
+    M.pause_in = M.resume_in = false;
+    M.sp_n = 0;
+}
+
+void mp_send_pause(double song_t)
+{
+    p2p_send(MT_PAUSE, &song_t, 8);
+}
+
+void mp_send_resume(double song_t, double at)
+{
+    uint8_t b[16];
+    double host = p2p_hosting() ? at : at + (p2p_clock() - plat_now_us() / 1e6);  // the moment on the host's clock
+    memcpy(b, &song_t, 8);
+    memcpy(b + 8, &host, 8);
+    p2p_send(MT_RESUME, b, 16);
+}
+
+bool mp_pause_in(double * song_t)
+{
+    if (!M.pause_in)
+        return false;
+    M.pause_in = false;
+    *song_t = M.pause_t;
+    return true;
+}
+
+bool mp_resume_in(double * song_t, double * at)
+{
+    if (!M.resume_in)
+        return false;
+    M.resume_in = false;
+    *song_t = M.resume_t;
+    *at = M.resume_at;
+    return true;
+}
+
+void mp_send_sp(int kind, float amount)
+{
+    uint8_t b[5] = {(uint8_t)kind};
+    memcpy(b + 1, &amount, 4);
+    p2p_send(MT_SP, b, 5);
+}
+
+bool mp_sp_in(int * kind, float * amount)
+{
+    if (!M.sp_n)
+        return false;
+    *kind = M.sp_kind[0];
+    *amount = M.sp_amt[0];
+    M.sp_n--;
+    memmove(M.sp_kind, M.sp_kind + 1, sizeof(int) * (size_t)M.sp_n);
+    memmove(M.sp_amt, M.sp_amt + 1, sizeof(float) * (size_t)M.sp_n);
+    return true;
 }
 
 void mp_send_state(const MpState * s)
@@ -609,6 +699,10 @@ void mp_send_state(const MpState * s)
     b[9] = (uint8_t)(s->pct < 0 ? 0 : s->pct > 100 ? 100 : s->pct);
     b[10] = (uint8_t)(s->rock < 0 ? 0 : s->rock > 1 ? 255 : s->rock * 255);
     b[11] = (uint8_t)(s->sp | s->done << 1 | s->failed << 2);
+#ifndef __vita__
+    if (getenv("GHV_MPLOG"))
+        plat_log("mp: sent score %d at %.3f", s->score, plat_now_us() / 1e6);
+#endif
     if (s->done)
         p2p_send(MT_STATE, b, 12);      // the last word: it mustn't be lost
     else

@@ -5,6 +5,7 @@
 #include <string.h>
 #include <strings.h>
 #include <sys/stat.h>
+#include <time.h>
 #include "game.h"
 #include "player.h"
 #include "achieve.h"
@@ -3528,8 +3529,20 @@ bool game_vocal_part(void)
     return G.vocal;
 }
 
+// playing together (game_sync, co-op's Star Power): reset by each song
+static double sync_zero;                // song time 0 on this device's clock (0: not playing to a schedule)
+static float sync_k = 1;                // the audio's speed as nudged to catch up (1: as it is)
+static struct { int kind[16]; float amt[16]; int n; } coop_in, coop_out;
+
 bool game_start(Song * song, int part, int diff)
 {
+#ifndef __vita__
+    if (getenv("GHV_SLOWLOAD"))         // tests: a device that takes this long to load a song (ms), as a Vita does
+        plat_sleep_us(atoi(getenv("GHV_SLOWLOAD")) * 1000);
+#endif
+    sync_zero = 0;
+    sync_k = 1;
+    coop_in.n = coop_out.n = 0;
     free_song();               // (the last song's doubled notes go back as charted in there)
     char path[400];
     res_wait_sounds();
@@ -3918,6 +3931,112 @@ void game_versus_update(int score, int streak, float rock, int pct, bool done)
     versus.done = done;
 }
 
+// ------------------------------------------------------------------------------------------- playing together
+
+// the song at `want` (song time) now: the audio there, the notes before it out of the reckoning (a late start skips
+// them unjudged, as the other one heard the song begin)
+static void sync_seek(double want)
+{
+    if (want < 0)
+        audio_song_play(0, -want);
+    else
+        audio_song_play(want, 0);
+    if (want > G.t + 0.05 && G.part && !G.vocal) {
+        const Part * p = G.part;
+        for (int i = G.first; i < p->note_count && p->notes[i].time / 1e6 < want - 0.05; i++)
+            if (G.state[i] == PENDING)
+                G.state[i] = HIT;           // (not a hit: never counted, nor missed)
+    }
+    G.t = want;
+}
+
+void game_sync(double zero)
+{
+    sync_zero = zero;
+    sync_k = 1;
+    if (zero <= 0 || !G.part)
+        return;
+    double want = (plat_now_us() / 1e6 - zero) * G.song_speed;
+    if (want < G.t) {
+        // early: a longer run-up than the song's own (the count-in and the camera's show keep to the song's)
+        G.lead_in = -want;
+        G.start_t = want;
+    }
+    sync_seek(want);
+    plat_log("sync: song time %.3f now (the schedule's)", want);
+}
+
+// each frame of a song played to a schedule: drifting (a stall, the two devices' sound clocks a little apart), nudged
+// back by running a touch fast or slow; far off (over 0.15 s), straight there
+static void sync_keep(void)
+{
+    if (sync_zero <= 0 || G.paused || G.replaying || practice.on)
+        return;
+    double want = (plat_now_us() / 1e6 - sync_zero) * G.song_speed, at = audio_song_time(), off = at - want;
+#ifndef __vita__
+    static double logged;
+    if (getenv("GHV_SYNCLOG") && fabs(at - logged) >= 1) {
+        struct timespec rt;
+        clock_gettime(CLOCK_REALTIME, &rt);     // (the real time: a test's fixed clocks run apart)
+        plat_log("sync: song %.3f schedule %.3f off %.1f ms speed %.3f wall %.3f real %.3f", at, want, off * 1000, sync_k,
+                 plat_now_us() / 1e6, (double)(rt.tv_sec % 100000) + rt.tv_nsec / 1e9);
+        logged = at;
+    }
+#endif
+    if (fabs(off) > 0.15) {
+        plat_log("sync: %.0f ms off at %.2f: back on time", off * 1000, at);
+        sync_seek(want);
+        G.t = want - game_audio_offset_ms() / 1000.0;
+        off = 0;
+    }
+    float k = fabsf((float)off) < 0.012f ? 1 : 1 - fmaxf(-0.06f, fminf(0.06f, (float)off * 0.5f));
+    k = roundf(k * 200) / 200;          // (in half-percent steps: each change resets the speed's resampling)
+    if (k != sync_k) {
+        sync_k = k;
+        audio_song_speed(G.song_speed * k);
+    }
+}
+
+void game_coop_sp_in(int kind, float amount)
+{
+#ifndef __vita__
+    if (getenv("GHV_MPLOG"))
+        plat_log("co-op: their Star Power %s %.3f at %.2f", kind ? "on" : "gained", amount, G.t);
+#endif
+    if (coop_in.n < 16) {
+        coop_in.kind[coop_in.n] = kind;
+        coop_in.amt[coop_in.n++] = amount;
+    }
+}
+
+bool game_coop_sp_out(int * kind, float * amount)
+{
+    if (!coop_out.n)
+        return false;
+    *kind = coop_out.kind[0];
+    *amount = coop_out.amt[0];
+    coop_out.n--;
+    memmove(coop_out.kind, coop_out.kind + 1, sizeof(int) * (size_t)coop_out.n);
+    memmove(coop_out.amt, coop_out.amt + 1, sizeof(float) * (size_t)coop_out.n);
+    return true;
+}
+
+static void coop_send(int kind, float amount)
+{
+    if (coop_out.n < 16) {
+        coop_out.kind[coop_out.n] = kind;
+        coop_out.amt[coop_out.n++] = amount;
+    }
+}
+
+// co-op's meter: the band's, between the two
+static float band_rock(void)
+{
+    if (versus.on && versus.mode == 2)
+        return (G.rock + (versus.failed ? 0 : versus.rock)) / 2;
+    return G.rock;
+}
+
 void game_live(int * score, int * streak, int * mult, float * rock, int * pct, bool * sp)
 {
     *score = (int)G.score;
@@ -3964,6 +4083,7 @@ Result game_result(void)
     if (versus.on) {
         // (a battle's knockout decides it: one out of the song lost; to the end, the scores do, a tie a draw)
         bool knockout = versus.mode == 1 && battle.result && (G.failed || battle.rock <= 0);
+        r.knockout = knockout;
         r.versus = versus.mode == 2 ? 4 : knockout ? battle.result
                    : (long)G.score > versus.score ? 1 : (long)G.score < versus.score ? 2 : 3;
         r.rival_score = (int)versus.score;
@@ -4149,8 +4269,14 @@ static void rock_change(float d)
     G.rock += d;
     if (G.rock > 1)
         G.rock = 1;
-    // co-op: one out of the meter plays on while the other still has some (the band fails when both are out)
-    bool carried = versus.on && versus.mode == 2 && !versus.failed && versus.rock > 0.02f;
+    // co-op: one meter for the band, the two players' between them: one out of it plays on while the band has some,
+    // and the band fails together (the other's failing fails this one too)
+    bool coop = versus.on && versus.mode == 2;
+    bool carried = coop && !versus.failed && band_rock() > 0.01f;
+    if (coop && versus.failed && !G.failed && (!cfg.nofail) && !G.autoplay && !practice.on) {
+        G.failed = true;
+        plat_log("co-op: the band's out (failed there)");
+    }
     if (G.rock <= 0) {
         G.rock = 0;
         if ((!cfg.nofail || battle.on) && !G.autoplay && !practice.on && !carried) {
@@ -5408,6 +5534,36 @@ static void metronome(void)
 }
 
 static int game_tick(const Pad * pad, uint32_t pressed, const RFrame * rf);
+static void activate_sp(void);
+
+// co-op's Star Power each frame: what this one gained or turned on since last frame goes to the other, what the other
+// did comes here (one bar between them, as Guitar Hero's band has)
+static void coop_sp_tick(void)
+{
+    static float seen;
+    static bool seen_on;
+    if (G.t < G.start_t + 0.05) {
+        seen = G.sp;
+        seen_on = G.sp_active;
+    }
+    float gained = G.sp - seen;
+    if (gained > 0.001f && !(G.sp_active && seen_on && gained < 0.01f))
+        coop_send(0, gained);
+    if (G.sp_active && !seen_on)
+        coop_send(1, 0);
+    for (int i = 0; i < coop_in.n; i++) {
+        if (coop_in.kind[i] == 0)
+            G.sp = fminf(1, G.sp + coop_in.amt[i]);
+        else if (!G.sp_active) {
+            if (G.sp < 0.5f)
+                G.sp = 0.5f;            // (theirs was enough: the bar's one between them)
+            activate_sp();
+        }
+    }
+    coop_in.n = 0;
+    seen = G.sp;
+    seen_on = G.sp_active;
+}
 
 int game_update(const Pad * pad, uint32_t pressed)
 {
@@ -5451,6 +5607,9 @@ static int game_tick(const Pad * pad, uint32_t pressed, const RFrame * rf)
     }
 #endif
     ghost_track();
+    sync_keep();
+    if (versus.on && versus.mode == 2 && !rf)
+        coop_sp_tick();
 #ifndef __vita__
     {
         // tests: GHV_ATTACK=n lands attack n on the player four seconds in (a battle; GHV_BATTLE=1)
@@ -6946,7 +7105,7 @@ static void draw_versus(void)
     if (!versus.on || battle.on || G.view_mode)
         return;
     if (versus.mode == 2) {
-        // a band: one score, and each one's meter (one out of it plays on while the other has some)
+        // a band: one score, the dome the band's meter, and under the score each one's share of it
         char t[64];
         snprintf(t, sizeof(t), "BAND  %ld", (long)G.score + versus.score);
         font_draw_shadow(res.ui, t, SCREEN_W / 2, 6, 22, RGBA(255, 230, 150, 255), ALIGN_CENTER);
@@ -7377,7 +7536,7 @@ vocal_strip_done:
         // (no stars and no Star Power bar under the plates: World Tour has neither, and the user didn't want them)
         // the dome: the metal first, its bright window set inside it with ROCK in black, the three sectors pale, the one
         // the needle's in lit up. The art's plinth under the rim is cropped: the dome sits on the score plate
-        float h = G.rock;
+        float h = band_rock();              // (co-op: the band's, the two players' between them)
         float w0 = clamp01((0.40f - h) / 0.1f), w2 = clamp01((h - 0.60f) / 0.1f), w1 = clamp01(1 - w0 - w2);
         if (h < 0.25f)
             w0 *= 0.65f + 0.35f * fabsf(sinf(t * 6));        // failing: the red throbs
@@ -7406,7 +7565,7 @@ vocal_strip_done:
         const Sprite * needle = atlas_get(res.hud, "hud_rock_needle");
         // shorter than the sprite's own length and a narrower swing, so it stays inside the dome, and weighted: it eases to the
         // value instead of snapping with every note
-        G.needle += (G.rock - G.needle) * ease(0.1f);
+        G.needle += (h - G.needle) * ease(0.1f);
         float swing = (G.needle - 0.5f) * 2 * 0.85f;
         if (h < 0.25f && !G.failed)
             swing += sinf(t * 47) * 0.04f * (0.25f - h) / 0.25f;   // in the red, the needle trembles

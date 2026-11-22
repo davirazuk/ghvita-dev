@@ -1166,6 +1166,17 @@ void plat_swap(void)
         wait_until(1000.0 / 30);
         half_t = now_ms();
     }
+    static int real_pace = -1;
+    if (real_pace < 0)
+        real_pace = !fixed_clock && getenv("GHV_REALPACE") != NULL;
+    if (real_pace) {
+        // tests: 60 frames a second on the real clock (two copies playing together, each on real time as devices are)
+        static double next;
+        double now = now_ms();
+        next = next == 0 || now - next > 100 ? now : next + 1000.0 / 60;
+        if (next > now)
+            SDL_Delay((Uint32)(next - now));
+    }
     SDL_GL_SwapWindow(window);
     frame_passed();
 }
