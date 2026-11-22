@@ -677,11 +677,16 @@ def find_tex(tex_dir, name):
     return None
 
 
+SUBST = {}      # a texture read as another picture instead (venue3d.py: a test card's screen as an off one)
+
+
 def open_tex(src):
     # a texture as the band wears it. World Tour's dyed hair (name_<id>t<dye>.png, its undyed grey name_<id>.png beside
     # it) came out of the dye nearly one flat colour: black hair a black slab with no strand in it, drawn unlit as the
     # game draws the band it read as a flat jagged sheet. Dark dyed cut-out textures get the strands back from the grey
     # one: its light and dark streaks laid over the dye, a sheen as the game's own lighting gave them
+    if src in SUBST:
+        return SUBST[src].copy()
     im = Image.open(src).convert('RGBA')
     m = re.match(r'(.*_[0-9a-f]{8})t[0-9a-f]{5}\.png$', src)
     if not m or not os.path.exists(m.group(1) + '.png'):

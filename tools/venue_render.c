@@ -44,6 +44,7 @@ typedef struct {
     bool glare;                     // a lens-glare sprite (grey, all soft edges): GHWT fades these with the view
     bool solid;                     // its texture is mostly opaque (a see-through part that's really scenery)
     bool screen;                    // its texture is one flat grey: a video screen's stand-in, drawn as one that's off
+    bool neutral;                   // its texture's a normal map (the export's mistake): drawn plain grey
     float gain;                     // strength cap from its share of the picture (see probe)
     bool hidden;
     float tint[3];                  // its colour multiplied (VR_TINT: a floor GHWT tints with a material colour)
@@ -215,6 +216,11 @@ static void load_json(const char * zone)
             meshes[k].hidden = true;
         extra = *e ? e + 1 : e;
     }
+    // World Tour's crowd cards: exported, each is the whole crowd atlas on a slab (a wall of blue figures). The game
+    // draws its own crowd
+    for (int k = 0; k < mesh_count; k++)
+        if (strstr(meshes[k].tex, "crowd_atlas"))
+            meshes[k].hidden = true;
     // VR_HIDE_TEX="a b": parts whose texture name contains any of these
     const char * ht = getenv("VR_HIDE_TEX");
     char word[64];
@@ -316,6 +322,43 @@ static void classify(Mesh * m, const unsigned char * px, int w, int h)
         double mean = k ? s1 / k : 0, sd = k ? sqrt(fmax(0, s2 / k - mean * mean)) : 0;
         m->screen = k && sd < 4 && all_sat / n < 4 && mean > 50 && mean < 210 && low < n * 0.05;
     }
+    // a test card's colour bars (a TV or a jumbotron's picture: GHWT plays video on it): an off screen too. Columns the
+    // same all down the upper part, five or more bright colours across
+    if (w >= 16 && h >= 16) {
+        int kinds = 0, seen_k[8] = {0};
+        bool steady = true;
+        for (int i = 0; i < 16 && steady; i++) {
+            int x = (int)((i + 0.5) * w / 16);
+            const unsigned char * c0 = px + ((size_t)(h / 10) * w + x) * 4;
+            for (int y = h / 10; y < h * 6 / 10; y += h / 20 + 1) {
+                const unsigned char * c = px + ((size_t)y * w + x) * 4;
+                steady &= abs(c[0] - c0[0]) + abs(c[1] - c0[1]) + abs(c[2] - c0[2]) < 60;
+            }
+            int mx = c0[0] > c0[1] ? (c0[0] > c0[2] ? c0[0] : c0[2]) : (c0[1] > c0[2] ? c0[1] : c0[2]);
+            int mn = c0[0] < c0[1] ? (c0[0] < c0[2] ? c0[0] : c0[2]) : (c0[1] < c0[2] ? c0[1] : c0[2]);
+            int kind = (c0[0] > 128) | (c0[1] > 128) << 1 | (c0[2] > 128) << 2;
+            if (mx - mn > 80 && !seen_k[kind]) {
+                seen_k[kind] = 1;
+                kinds++;
+            }
+        }
+        if (steady && kinds >= 5)
+            m->screen = true;
+    }
+    // a normal map where the colour should be (flat 128, 128, 255: the export took the wrong one): plain grey
+    {
+        double r = 0, g = 0, b = 0;
+        int k = 0;
+        for (int y = 0; y < h; y += 4)
+            for (int x = 0; x < w; x += 4, k++) {
+                const unsigned char * c = px + (y * w + x) * 4;
+                r += c[0];
+                g += c[1];
+                b += c[2];
+            }
+        if (k && fabs(r / k - 128) < 22 && fabs(g / k - 128) < 22 && b / k > 215)
+            m->neutral = true;
+    }
     // (a plain white card isn't scenery: it's a light panel GHWT tints, Nashville's windows and riser)
     m->solid = n && low < n * 0.2 && !(seen && lum / seen > 235 && all_sat / n < 10);
     if (n && mid > n * 0.3 && low > n * 0.4)
@@ -350,6 +393,7 @@ static void load_textures(void)
                 m->glare = meshes[i].glare;
                 m->solid = meshes[i].solid;
                 m->screen = meshes[i].screen;
+                m->neutral = meshes[i].neutral;
                 break;
             }
         if (m->has_tex || !m->tex[0])
@@ -410,12 +454,15 @@ static void load_textures(void)
 
 static void draw_mesh(const Mesh * m, float r, float g, float b, float a, bool light)
 {
-    if (m->has_tex && !m->screen) {
+    if (m->has_tex && !m->screen && !m->neutral) {
         glEnable(GL_TEXTURE_2D);
         glBindTexture(GL_TEXTURE_2D, light ? m->light : m->gl);
     } else {
         glDisable(GL_TEXTURE_2D);
-        r = g = b = 0.17f;              // an untextured part: an off screen, not a white card
+        float v = m->neutral ? 0.42f : 0.17f;   // an untextured part: an off screen (not a white card), or plain grey
+        r *= v;
+        g *= v;
+        b *= v;
     }
     r *= m->tint[0];
     g *= m->tint[1];

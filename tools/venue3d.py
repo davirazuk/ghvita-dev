@@ -68,6 +68,34 @@ def flat_grey(path, cache={}):
     return cache[path]
 
 
+def colour_bars(path, cache={}):
+    # a test card's colour bars (a TV or a jumbotron: GHWT plays video on it): columns the same all down the upper part,
+    # five or more bright colours across
+    if path not in cache:
+        a = np.asarray(Image.open(path).convert('RGB').resize((64, 64))).astype(np.float32)
+        top = a[6:38]
+        cols = top.mean(0)
+        kinds = {tuple((c > 128).astype(int)) for c in cols if c.max() - c.min() > 80}
+        cache[path] = bool(top.std(0).mean() < 12 and len(kinds) >= 5)
+    return cache[path]
+
+
+def normal_map(path, cache={}):
+    # a normal map where the colour should be (about 128, 128, 255 all over: the export took the wrong texture)
+    if path not in cache:
+        m = np.asarray(Image.open(path).convert('RGB').resize((32, 32))).astype(np.float32).reshape(-1, 3).mean(0)
+        cache[path] = bool(abs(m[0] - 128) < 22 and abs(m[1] - 128) < 22 and m[2] > 215)
+    return cache[path]
+
+
+def off_screen_image():
+    # a screen that's off: dark glass, a little lighter at the top, faint lines across
+    y = np.linspace(0, 1, 64)[:, None, None]
+    a = np.concatenate([np.broadcast_to(np.array([24, 27, 36]) * (1.15 - 0.45 * y), (64, 64, 3)), np.full((64, 64, 1), 255)], 2)
+    a[::4, :, :3] *= 0.85
+    return Image.fromarray(a.astype(np.uint8), 'RGBA')
+
+
 def bake(zone, tex_dir, work):
     name = 'venue_ghwt_' + zone
     bones, meshes, clips = wc.read(os.path.join(tex_dir, name + '.wtch'))
@@ -93,11 +121,17 @@ def bake(zone, tex_dir, work):
     for i, (tex, V, T) in enumerate(meshes):
         if i in hide or (i not in solid and i < len(blends) and blends[i] != 'opaque') or not tex or len(T) == 0:
             continue
-        if any(w in tex for w in hide_words):
-            continue
+        if any(w in tex for w in hide_words) or 'crowd_atlas' in tex.lower():
+            continue                    # (World Tour's crowd cards come out as the whole atlas on a slab: the game has its own)
         src = band.find_tex(tex_dir, tex)
         if not src or (i not in solid and texture_kind(src) == 'soft'):
             continue
+        # the export's stand-ins: a test card on a screen drawn as a screen that's off, a normal map as plain grey
+        if src not in band.SUBST:
+            if colour_bars(src):
+                band.SUBST[src] = off_screen_image()
+            elif normal_map(src):
+                band.SUBST[src] = Image.new('RGBA', (16, 16), (112, 112, 116, 255))
         # the brightness it's lit at, carried through the thinning in the vertex alpha (the model doesn't keep that):
         # a tinted part's, a flat grey screen's as one that's off
         shade = tint.get(i, 0.3 if flat_grey(src) else 1.0)
