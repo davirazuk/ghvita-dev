@@ -36,6 +36,9 @@ void gfx_load_hue(int degrees);
 // the next picture's hair: its places (x y w h in pixels, n of them, or all of it) and a dye (0 none, 1..9 blonde, red,
 // ginger, blue, pink, green, purple, platinum, black); the clothes' hue leaves hair alone
 void gfx_load_hair(int dye, const int * rects, int n, bool all);     // pictures loaded next: their colours turned this far round the wheel (0: not)
+// the next picture's instrument (a guitar, the kit, the mic and its stand): its places, as the hair's, turned this many
+// degrees round the wheel (0: its own colour); the clothes' hue leaves it alone
+void gfx_load_inst(int degrees, const int * rects, int n, bool all);
 void gfx_mesh_begin(bool clear_depth);
 void gfx_mesh(Tex * t, const float * xyz, const float * uv, int uv_stride, const uint32_t * col, const uint16_t * idx,
               int n);

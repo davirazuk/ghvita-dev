@@ -101,6 +101,7 @@ typedef struct {
     int band_hue[4];        // each one's clothes: 0 as they are, 1..8 turned round the colour wheel in steps of 40 degrees
     int band_hair[4];       // each one's hair dye: 0 their own, 1..9 (gfx_load_hair)
     char band_pick[4][16];  // drummer, singer, guitarist, bassist chosen in the options ("": a different one each song)
+    int band_inst[4];       // each one's instrument (guitar, bass, kit, mic): 0 its own colour, 1..8 turned as the clothes
     int camera;             // 0 World Tour, 1 lower and nearer, 2 high and long
     int highway_alpha;      // 0-10, how solid the highway is
     int venue_light;        // 0-10, how bright the stage behind it is
@@ -158,6 +159,12 @@ typedef struct {
 } Config;
 
 extern Config cfg;
+// how a member looks, as res_band3d and band3d_load take it: the clothes' turn in degrees, 1000 times the hair's dye,
+// 10000 times the instrument's colour
+static inline int band_look(int r)
+{
+    return cfg.band_hue[r] * 40 + cfg.band_hair[r] * 1000 + cfg.band_inst[r] * 10000;
+}
 void config_load(void);
 void config_save(void);
 extern bool cfg_borrowed;   // a replay's settings are in cfg for now: config_save leaves the file alone

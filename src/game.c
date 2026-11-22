@@ -422,7 +422,7 @@ static void pick_band(const Song * song, uint32_t h)
         for (int j = 0; j < n; j++)
             if (cfg.band_pick[r][0] && strcmp(res.band_names[found[j]], cfg.band_pick[r]) == 0)
                 pick = found[j];            // chosen in the options
-        G.band3d[r] = cfg.band_pictures ? NULL : res_band3d(r, res.band_names[pick], cfg.band_hue[r] * 40 + cfg.band_hair[r] * 1000);
+        G.band3d[r] = cfg.band_pictures ? NULL : res_band3d(r, res.band_names[pick], band_look(r));
 #ifndef __vita__
         plat_log("band: %s plays %s", roles[r], res.band_names[pick]);
 #endif
@@ -1516,6 +1516,12 @@ static void cine_direct(double beat, bool solo)
         if (tries >= 10)
             shot = -1;
     }
+    if (shot < 0 && plat_below() > 0 && !G.vocal) {
+        // held upright the stage's picture shows only its middle: the guitars stood off its sides. The band's own
+        // shots instead, the whole band when it would have been the stage
+        shot = CS_LINE;
+        who = 1;
+    }
     if (shot != G.cine_shot || who != G.cine_who) {
         G.cine_shot = shot;
         G.cine_who = who;
@@ -1563,6 +1569,13 @@ static CineCam cine_cam(double beat)
         sx = side > 0 ? 0.62f : 0.38f;  // (aimed at the hand and the chest together: near the middle)
     if (G.cine_shot == CS_FACE)
         sx = side > 0 ? 0.74f : 0.26f;  // beside the board: over its top they were a head behind it, the body hidden
+    if (plat_below() > 0 && !G.vocal) {
+        // held upright only the picture's middle is on the screen: everyone framed in it, the whole band pulled back
+        // till it fits across
+        sx = 0.5f;
+        if (G.cine_shot == CS_LINE)
+            c.ppm /= 1.35f;
+    }
     float kick = cfg.flashes < 2 ? G.kick : 0;
     c.cx = SCREEN_W * sx + sinf(t * 0.83f) * 3 + sinf(t * 61) * 7 * kick;
     float sy = G.cine_who == 1 && cs->anchor == 1 ? 0.36f : G.cine_who == 1 && G.cine_shot == CS_FACE ? 0.36f : cs->sy;      // (the singer's: the head a third down)

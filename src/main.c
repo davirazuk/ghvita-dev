@@ -399,13 +399,14 @@ static void menu_focus(bool snap)
         x0 = fminf(x0, tap_items[i].x);
         x1 = fmaxf(x1, tap_items[i].x + tap_items[i].w);
     }
-    if (menu_want1 > menu_want0) {
+    bool wanted = menu_want1 > menu_want0;
+    if (wanted) {
         x0 = menu_want0;
         x1 = menu_want1;
         menu_want0 = menu_want1 = 0;
     }
     float want_x = 0, want_w = SCREEN_W, sec_x = 0, sec_w = 0;
-    if (keys) {
+    if (keys && !wanted) {      // (a screen that says what to show big, with keys of its own to tap, has it shown)
         // a keyboard up: its keys as big as they'll go (the whole picture had them 30 pixels wide), the line typed
         // over them in the same stretch
         float k0 = 1e9f, k1 = -1e9f;
@@ -1205,9 +1206,9 @@ static bool daily_finished(const Song * s)
 // one of the band on a menu screen as they'll be on the stage: playing World Tour's loop, turning a little, a pool of
 // light and their shadow under them. cx, cy: where a point 1.02 m up them lands; ppm: pixels a metre (the drummer and
 // kit a little smaller); turn: how far they swing round (radians)
-static void menu_rocker(int r, const char * name, float cx, float cy, float ppm, float turn)
+static void menu_rocker(int r, const char * name, int look, float cx, float cy, float ppm, float turn, float yaw0)
 {
-    Band3D * model = name ? res_band3d(r, name, cfg.band_hue[r] * 40 + cfg.band_hair[r] * 1000) : NULL;
+    Band3D * model = name ? res_band3d(r, name, look) : NULL;
     if (!model)
         return;
     {
@@ -1239,7 +1240,7 @@ static void menu_rocker(int r, const char * name, float cx, float cy, float ppm,
             d.wb = p - (float)(int)p;
         }
         d.pos[1] = r ? -1.02f : -0.75f;
-        d.yaw = sinf(t * 0.45f) * turn;
+        d.yaw = yaw0 + sinf(t * 0.45f) * turn;
         d.cam_pitch = 0.07f;
         d.cam_dist = 6;
         d.cx = cx;
@@ -1372,7 +1373,7 @@ static void main_menu(void)
         for (int i = 0; i < res.band_count && !who; i++)
             if (strncmp(res.band_names[i], "guitarist", 9) == 0)
                 who = res.band_names[i];
-        menu_rocker(2, who, 575, 276, 204, 0.5f);
+        menu_rocker(2, who, band_look(2), 575, 276, 204, 0.5f, 0);
     }
     if (res.logo)
         gfx_sprite(&(Sprite){res.logo, 0, 0, 1, 1, 512, 370}, 34, 8, 196, 142, WHITE);
@@ -7142,15 +7143,80 @@ static void career_screen(void)
 }
 
 // what changed in this build, shown once the first time it starts (or after an update)
-// ROCKERS: who's in the band and what they wear. Each of the four: one of World Tour's own, or a different one every
-// song; and their clothes turned round the colour wheel. Whoever the cursor's on stands on the right, playing
+// ROCKERS: who's in the band and how they look. A tab each (the singer, the guitarist, the bassist, the drummer), and on
+// each: which of World Tour's it is (their faces to tap, or a different one every song), their clothes' colour, their
+// hair's dye, their instrument's colour (the guitar, the bass, the kit, the mic stand: on their own now, the clothes'
+// colour no longer turns them), a look made up at random, and back to their own. The one being dressed stands on the
+// right playing, turned with a finger or the right stick. Every choice is a thing to tap; on buttons, up and down choose
+// the row, left and right change it, L and R the member
 static void rockers_screen(void)
 {
     static const char * roles[4] = {"drummer", "vocalist", "guitarist", "bassist"};
-    static const char * titles[4] = {"DRUMMER", "SINGER", "GUITARIST", "BASSIST"};
-    static const int rows[4] = {1, 2, 3, 0};            // the order they're listed in: singer, guitarist, bassist, drummer
-    static int row;
-    int r = rows[row & 3], found[24], cnt = 0, cur = 0;
+    static const char * tabs[4] = {"SINGER", "GUITARIST", "BASSIST", "DRUMMER"};
+    static const char * inst_names[4] = {"Drum kit", "Mic stand", "Guitar", "Bass"};
+    static const char * dye_names[10] = {"their own", "blonde", "red", "ginger", "blue", "pink", "green", "purple",
+                                         "platinum", "jet black"};
+    static const uint8_t dye_rgb[10][3] = {{0, 0, 0}, {236, 196, 112}, {196, 34, 28}, {212, 104, 40}, {40, 96, 236},
+                                           {244, 88, 184}, {56, 204, 84}, {136, 60, 212}, {236, 236, 242}, {26, 26, 32}};
+    static const int order[4] = {1, 2, 3, 0};           // the tabs' members: singer, guitarist, bassist, drummer
+    enum { RK_WHO, RK_CLOTHES, RK_HAIR, RK_INST, RK_RANDOM, RK_RESET, RK_ROWS };
+    enum { K_TAB = 100, K_WHO = 200, K_CLOTHES = 300, K_HAIR = 400, K_INST = 500, K_RANDOM = 600, K_RESET = 601 };
+    static int tab, row;
+    static float spin, spin_v, drag_x;
+    static int drag_id = -1;
+    static bool dragging;
+    static double last_t, changed_t;
+    // what the preview shows: the look as it was a moment ago (a model's made again for each change, which takes a Vita a
+    // moment: stepping through colours made one for each)
+    static int shown_look[4] = {-1, -1, -1, -1};
+    static char shown_name[4][16];
+    float dt = (float)fmin(fmax(now_s - last_t, 0), 0.1);
+    last_t = now_s;
+    int key = tapped_key;
+    tapped_key = -1;
+
+    // a finger that lands on the one being dressed turns them round (it isn't a step through the rows meanwhile).
+    // Once a frame (held upright, the screen's drawn a second time, under its rows)
+    if (tap_frozen)
+        ;
+    else if (pad.ntouch > 0) {
+        float tx = pad.touch_x[0], ty = pad.touch_y[0];
+        if (pad.touch_id[0] != drag_id) {
+            drag_id = pad.touch_id[0];
+            dragging = tx > 540 && ty > 96 && ty < SCREEN_H - 46;
+            drag_x = tx;
+            spin_v = 0;
+        } else if (dragging) {
+            float d = (tx - drag_x) * 0.012f;
+            spin += d;
+            spin_v = dt > 0 ? d / dt : 0;
+            drag_x = tx;
+        }
+    } else {
+        drag_id = -1;
+        dragging = false;
+    }
+    if (dragging) {
+        pressed &= ~(BTN_LEFT | BTN_RIGHT | BTN_UP | BTN_DOWN);
+        repeat &= ~(BTN_LEFT | BTN_RIGHT | BTN_UP | BTN_DOWN);
+    } else if (!tap_frozen) {
+        spin += spin_v * dt;            // let go: it carries on round, slowing
+        spin_v *= expf(-2.5f * dt);
+    }
+    if (fabsf(pad.rx) > 0.25f && !tap_frozen)
+        spin += pad.rx * 2.6f * dt;     // the right stick turns them too
+
+    // the member
+    int was_tab = tab;
+    if (pressed & BTN_L)
+        tab = (tab + 3) % 4;
+    if (pressed & BTN_R)
+        tab = (tab + 1) % 4;
+    if (key >= K_TAB && key < K_TAB + 4)
+        tab = key - K_TAB;
+    if (tab != was_tab)
+        ui_sound(SND_UI_MOVE);
+    int r = order[tab & 3], found[24], cnt = 0, cur = 0;
     size_t len = strlen(roles[r]);
     for (int i = 0; i < res.band_count && cnt < 24; i++)
         if (strncmp(res.band_names[i], roles[r], len) == 0 && (!res.band_names[i][len] || res.band_names[i][len] == '_')) {
@@ -7158,83 +7224,215 @@ static void rockers_screen(void)
             if (strcmp(res.band_names[i], cfg.band_pick[r]) == 0)
                 cur = cnt;
         }
+    if (cnt > 6)
+        cnt = 6;                        // (World Tour has four or five of each)
+
+    // the row, and its value
     if (repeat & BTN_UP) {
-        row = (row + 3) % 4;
+        row = (row + RK_ROWS - 1) % RK_ROWS;
         ui_sound(SND_UI_MOVE);
     }
     if (repeat & BTN_DOWN) {
-        row = (row + 1) % 4;
+        row = (row + 1) % RK_ROWS;
         ui_sound(SND_UI_MOVE);
     }
     int step = (repeat & BTN_RIGHT ? 1 : 0) - (repeat & BTN_LEFT ? 1 : 0);
-    if (step && cnt) {
-        cur = (cur + step + cnt + 1) % (cnt + 1);
+    bool act = (pressed & BTN_CROSS) != 0;
+    if (step && (row == RK_RANDOM || row == RK_RESET)) {
+        row = row == RK_RANDOM ? RK_RESET : RK_RANDOM;      // the two buttons side by side
+        step = 0;
+        ui_sound(SND_UI_MOVE);
+    }
+    if (act && row < RK_RANDOM)
+        step = 1;                       // Cross on a row: its next
+    bool random = (pressed & BTN_SQUARE) || key == K_RANDOM || (act && row == RK_RANDOM);
+    bool reset = (pressed & BTN_TRIANGLE) || key == K_RESET || (act && row == RK_RESET);
+    int pick_who = -1, pick_hue = -1, pick_hair = -1, pick_inst = -1;
+    if (key >= K_WHO && key <= K_WHO + cnt) {
+        pick_who = key - K_WHO;
+        row = RK_WHO;
+    } else if (key >= K_CLOTHES && key < K_CLOTHES + 9) {
+        pick_hue = key - K_CLOTHES;
+        row = RK_CLOTHES;
+    } else if (key >= K_HAIR && key < K_HAIR + 10) {
+        pick_hair = key - K_HAIR;
+        row = RK_HAIR;
+    } else if (key >= K_INST && key < K_INST + 9) {
+        pick_inst = key - K_INST;
+        row = RK_INST;
+    } else if (key == K_RANDOM || key == K_RESET)
+        row = key == K_RANDOM ? RK_RANDOM : RK_RESET;
+    if (step && row == RK_WHO)
+        pick_who = (cur + step + cnt + 1) % (cnt + 1);
+    if (step && row == RK_CLOTHES)
+        pick_hue = (cfg.band_hue[r] + step + 9) % 9;
+    if (step && row == RK_HAIR)
+        pick_hair = (cfg.band_hair[r] + step + 10) % 10;
+    if (step && row == RK_INST)
+        pick_inst = (cfg.band_inst[r] + step + 9) % 9;
+    if (random) {
+        // a look made up: one of them (not "a different one each song": that's a look of its own), any colours, their
+        // own hair as often as not
+        pick_who = cnt ? 1 + rand() % cnt : 0;
+        pick_hue = rand() % 9;
+        pick_hair = rand() % 2 ? 0 : 1 + rand() % 9;
+        pick_inst = rand() % 9;
+    }
+    if (reset)
+        pick_hue = pick_hair = pick_inst = 0;
+    bool changed = false;
+    if (pick_who >= 0 && pick_who != cur) {
+        cur = pick_who;
         snprintf(cfg.band_pick[r], sizeof(cfg.band_pick[r]), "%s", cur ? res.band_names[found[cur - 1]] : "");
+        changed = true;
+    }
+    if (pick_hue >= 0 && pick_hue != cfg.band_hue[r]) {
+        cfg.band_hue[r] = pick_hue;
+        changed = true;
+    }
+    if (pick_hair >= 0 && pick_hair != cfg.band_hair[r]) {
+        cfg.band_hair[r] = pick_hair;
+        changed = true;
+    }
+    if (pick_inst >= 0 && pick_inst != cfg.band_inst[r]) {
+        cfg.band_inst[r] = pick_inst;
+        changed = true;
+    }
+    if (changed) {
+        changed_t = now_s;
+        ui_sound(random || reset ? SND_UI_SELECT : SND_UI_MOVE);
+    } else if (random || reset || step || pick_who >= 0 || pick_hue >= 0 || pick_hair >= 0 || pick_inst >= 0)
         ui_sound(SND_UI_MOVE);
-    }
-    int turn = (pressed & BTN_R ? 1 : 0) - (pressed & BTN_L ? 1 : 0);
-    if (turn) {
-        cfg.band_hue[r] = (cfg.band_hue[r] + turn + 9) % 9;
-        ui_sound(SND_UI_MOVE);
-    }
-    if (pressed & BTN_SQUARE) {
-        cfg.band_hair[r] = (cfg.band_hair[r] + 1) % 10;      // the next dye, and back to their own
-        ui_sound(SND_UI_MOVE);
-    }
-    if (pressed & BTN_TRIANGLE) {
-        cfg.band_hair[r] = 0;
-        cfg.band_hue[r] = 0;
-        cfg.band_pick[r][0] = 0;
-        ui_sound(SND_UI_SELECT);
-    }
     if (pressed & BTN_CIRCLE) {
         ui_sound(SND_UI_BACK);
         config_save();
         go(S_MAIN);
         return;
     }
+
+    // who's shown: the look once it's settled; "a different one each song" shows the first of them
+    const char * want = cur ? res.band_names[found[cur - 1]] : cnt ? res.band_names[found[0]] : NULL;
+    if (want && (shown_look[r] < 0 || now_s - changed_t > 0.3 || !shown_name[r][0])) {
+        shown_look[r] = band_look(r);
+        snprintf(shown_name[r], sizeof(shown_name[r]), "%s", want);
+    }
+
     menu_music();
     gfx_begin(0, 0, 0);
     gfx_2d();
     draw_background(res.bg_menu, WHITE);
     banner("ROCKERS");
-    panel(40, 104, 470, 356);
+    // the members' tabs
     for (int i = 0; i < 4; i++) {
-        int rr = rows[i];
-        float y = 118 + i * 84;
-        tap_item(50, y - 6, 450, 82, i - row);
+        float x = 40 + i * 121, y = 98, w = 116, h = 40;
+        bool on = i == tab;
+        gfx_rect(x, y, w, h, on ? RGBA(70, 40, 18, 235) : RGBA(0, 0, 0, 150));
+        gfx_rect(x, y + h - 3, w, 3, on ? RGBA(255, 190, 70, 255) : RGBA(255, 255, 255, 40));
+        font_draw_shadow(res.ui, tabs[i], x + w / 2, y + 8, 22, on ? RGBA(255, 232, 160, 255) : RGBA(190, 185, 180, 255), ALIGN_CENTER);
+        tap_key(x, y - 4, w, h + 6, K_TAB + i);
+    }
+    panel(40, 144, 480, 354);
+    const float row_y[RK_ROWS] = {150, 250, 304, 358, 418, 418}, row_h[RK_ROWS] = {96, 52, 52, 52, 50, 50};
+    uint32_t label = RGBA(225, 215, 200, 255), live = RGBA(255, 230, 150, 255);
+    for (int i = 0; i < RK_RANDOM; i++)
         if (i == row)
-            select_bar(50, y - 6, 450, 78, WHITE);
-        font_draw_shadow(res.title, titles[rr], 76, y, 34, i == row ? RGBA(255, 230, 150, 255) : RGBA(200, 190, 180, 255), ALIGN_LEFT);
-        char who[48] = "A different one each song";
-        if (cfg.band_pick[rr][0]) {
-            const char * us = strchr(cfg.band_pick[rr], '_');
-            snprintf(who, sizeof(who), "World Tour's %s %d", rr == 0 ? "drummer" : rr == 1 ? "singer" : rr == 2 ? "guitarist" : "bassist",
-                     us ? atoi(us + 1) : 1);
+            select_bar(48, row_y[i], 464, row_h[i] - 4, WHITE);
+    // who: a face each (a crop of their picture), and "?" for a different one every song
+    font_draw(res.ui, "Who", 60, row_y[RK_WHO] + 4, 22, row == RK_WHO ? live : label, ALIGN_LEFT);
+    font_draw(res.ui, cur ? "" : "a different one every song", 506, row_y[RK_WHO] + 6, 18, RGBA(200, 200, 205, 255), ALIGN_RIGHT);
+    for (int i = 0; i <= cnt; i++) {
+        float x = 60 + i * 72, y = row_y[RK_WHO] + 30, w = 64, h = 58;
+        bool on = i == cur;
+        gfx_rect(x - 3, y - 3, w + 6, h + 6, on ? RGBA(255, 200, 80, 255) : RGBA(0, 0, 0, 120));
+        gfx_rect(x, y, w, h, RGBA(30, 26, 34, 255));
+        if (i == 0)
+            font_draw_shadow(res.title, "?", x + w / 2, y + 8, 40, on ? RGBA(255, 230, 150, 255) : RGBA(200, 195, 190, 255), ALIGN_CENTER);
+        else {
+            Tex * th = res_band_thumb(res.band_names[found[i - 1]]);
+            if (th) {
+                // their head and shoulders (the drummer's picture is wider, the kit in it: his are further right)
+                float u0 = r == 0 ? 0.40f : 0.12f, u1 = r == 0 ? 0.80f : 0.88f, v1 = r == 0 ? 0.30f : 0.46f;
+                gfx_sprite(&(Sprite){th, u0, 0, u1, v1, th->w, th->h}, x, y, w, h, WHITE);
+            }
         }
-        font_draw(res.ui, who, 78, y + 38, 20, RGBA(225, 225, 230, 255), ALIGN_LEFT);
-        {
-            static const char * dye_names[10] = {"own hair", "blonde", "red", "ginger", "blue", "pink", "green", "purple",
-                                                 "platinum", "jet black"};
-            char hl[40];
-            snprintf(hl, sizeof(hl), "Hair: %s", dye_names[cfg.band_hair[rr] % 10]);
-            font_draw(res.ui, hl, 330, y + 6, 18, RGBA(225, 225, 230, 255), ALIGN_LEFT);
-        }
-        // their clothes' colour: the wheel in nine steps, the one worn ringed
-        for (int k = 0; k < 9; k++) {
-            float a = (float)k * 40 * 3.14159265f / 180, x = 330 + k * 18.0f, sy = y + 44;
-            int cr = (int)(150 + 105 * cosf(a)), cg = (int)(150 + 105 * cosf(a - 2.094f)), cb = (int)(150 + 105 * cosf(a + 2.094f));
-            if (k == cfg.band_hue[rr])
-                gfx_rect(x - 2, sy - 2, 18, 18, WHITE);
-            gfx_rect(x, sy, 14, 14, k ? RGBA(cr, cg, cb, 255) : RGBA(90, 90, 96, 255));
+        tap_key(x - 4, y - 4, w + 8, h + 8, K_WHO + i);
+    }
+    // the clothes, the hair and the instrument: a swatch each colour, the one worn ringed. The clothes' and the
+    // instrument's are their own colours turned round the wheel: the swatch is the turn's colour
+    const char * names[3] = {"Clothes", "Hair", inst_names[r]};
+    for (int k = 0; k < 3; k++) {
+        int ri = RK_CLOTHES + k, n = ri == RK_HAIR ? 10 : 9;
+        int val = ri == RK_CLOTHES ? cfg.band_hue[r] : ri == RK_HAIR ? cfg.band_hair[r] : cfg.band_inst[r];
+        float y0 = row_y[ri];
+        font_draw(res.ui, names[k], 60, y0 + 13, 22, row == ri ? live : label, ALIGN_LEFT);
+        float pitch = n == 10 ? 31 : 34, sw = n == 10 ? 26 : 29;
+        for (int c = 0; c < n; c++) {
+            float x = 196 + c * pitch, y = y0 + (row_h[ri] - 4 - sw) / 2;
+            uint32_t col;
+            if (ri == RK_HAIR)
+                col = c ? RGBA(dye_rgb[c][0], dye_rgb[c][1], dye_rgb[c][2], 255) : RGBA(90, 90, 96, 255);
+            else {
+                float a = (float)c * 40 * 3.14159265f / 180;
+                col = c ? RGBA((int)(150 + 105 * cosf(a)), (int)(150 + 105 * cosf(a - 2.094f)), (int)(150 + 105 * cosf(a + 2.094f)), 255)
+                        : RGBA(90, 90, 96, 255);
+            }
+            gfx_rect(x - 3, y - 3, sw + 6, sw + 6, c == val ? WHITE : RGBA(255, 255, 255, 46));    // (jet black shows)
+            gfx_rect(x, y, sw, sw, col);
+            if (c == 0)
+                font_draw(res.ui, "-", x + sw / 2, y + sw / 2 - 11, 22, RGBA(230, 230, 235, 255), ALIGN_CENTER);     // their own
+            tap_key(x - pitch / 2 + sw / 2, y0, pitch, row_h[ri] - 4, (ri == RK_CLOTHES ? K_CLOTHES : ri == RK_HAIR ? K_HAIR : K_INST) + c);
         }
     }
-    // whoever the cursor's on, as they'll be on the stage: turning slowly, playing World Tour's loop
-    const char * name = cur ? res.band_names[found[cur - 1]] : cnt ? res.band_names[found[(int)(now_s / 4) % cnt]] : NULL;
-    menu_rocker(r, name, 730, 268, 196, 0.9f);
-    static const char * help[] = {"btn_up", "Member", "btn_left", "Who", "btn_l", "", "btn_r", "Clothes",
-                                  "btn_square", "Hair", "btn_triangle", "Reset", "btn_circle", "Back"};
-    help_bar(help, 14);
+    // the two buttons
+    for (int k = 0; k < 2; k++) {
+        int ri = RK_RANDOM + k;
+        float x = k ? 292 : 56, w = k ? 212 : 224, y = row_y[ri], h = row_h[ri] - 6;
+        bool on = row == ri;
+        gfx_rect(x, y, w, h, on ? RGBA(200, 90, 20, 235) : RGBA(0, 0, 0, 150));
+        gfx_rect(x, y + h - 3, w, 3, on ? RGBA(255, 220, 140, 255) : RGBA(255, 200, 90, 120));
+        font_draw_shadow(res.ui, k ? "THEIR OWN LOOK" : "SURPRISE ME", x + w / 2, y + 10, 22, on ? WHITE : RGBA(225, 215, 200, 255), ALIGN_CENTER);
+        tap_key(x, y, w, h, k ? K_RESET : K_RANDOM);
+    }
+    // the rows themselves: a tap on one (not on a choice in it) moves to it
+    for (int i = 0; i < RK_RANDOM; i++)
+        tap_pick(48, row_y[i], 464, row_h[i] - 4, i - row);
+    // the one being dressed, playing, and what the row's on
+    if (shown_name[r][0])
+        menu_rocker(r, shown_name[r], shown_look[r], 735, 262, 190, dragging ? 0 : 0.35f, spin);
+    char cap[80];
+    switch (row) {
+    case RK_WHO:
+        if (cur) {
+            const char * us = strchr(res.band_names[found[cur - 1]], '_');
+            snprintf(cap, sizeof(cap), "World Tour's %s %d", r == 0 ? "drummer" : r == 1 ? "singer" : r == 2 ? "guitarist" : "bassist",
+                     us ? atoi(us + 1) : 1);
+        } else
+            snprintf(cap, sizeof(cap), "A different one every song");
+        break;
+    case RK_CLOTHES:
+        snprintf(cap, sizeof(cap), cfg.band_hue[r] ? "Clothes: colour %d of 8" : "Clothes: their own colours", cfg.band_hue[r]);
+        break;
+    case RK_HAIR: snprintf(cap, sizeof(cap), "Hair: %s", dye_names[cfg.band_hair[r] % 10]); break;
+    case RK_INST:
+        snprintf(cap, sizeof(cap), cfg.band_inst[r] ? "%s: colour %d of 8" : "%s: its own colours", inst_names[r], cfg.band_inst[r]);
+        break;
+    case RK_RANDOM: snprintf(cap, sizeof(cap), "A look made up for them"); break;
+    default: snprintf(cap, sizeof(cap), "Clothes, hair and %s as they came", r == 0 ? "kit" : r == 1 ? "mic" : r == 2 ? "guitar" : "bass"); break;
+    }
+    font_draw_shadow(res.ui, cap, 735, 448, 22, RGBA(255, 236, 200, 255), ALIGN_CENTER);
+    if (touch_only || touch_used)
+        font_draw(res.ui, "drag them round", 735, 474, 17, RGBA(200, 200, 205, 200), ALIGN_CENTER);
+    // held upright: the rows big, the one being dressed under them
+    menu_want0 = 40;
+    menu_want1 = 520;
+    if (touch_only) {
+        static const char * help[] = {"btn_r", "Next member", "btn_square", "Surprise me", "btn_circle", "Back"};
+        help_bar(help, 6);
+    } else {
+        static const char * help[] = {"btn_l", "", "btn_r", "Member", "btn_up", "Choose", "btn_left", "Change",
+                                      "btn_square", "Surprise me", "btn_triangle", "Own look", "btn_circle", "Back"};
+        help_bar(help, 14);
+    }
     draw_toast();
     gfx_end();
 }
@@ -7242,6 +7440,9 @@ static void rockers_screen(void)
 static void news_screen(void)
 {
     static const char * const lines[] = {
+        "ROCKERS, redone: a tab for each member; their faces to pick from (or \"?\", a different one every song); a colour swatch each for their clothes, their hair and now their instrument too (the guitar, the bass, the drum kit, the mic stand: changing the clothes' colour no longer changes the guitar's); SURPRISE ME for a look made up at random, THEIR OWN LOOK to go back. Everything is a thing to tap, they turn when you drag them (or with the right stick), and held upright the choices are big with the rocker playing under them.",
+        "The singer's hair: half of it was taken for clothes (her hair is laid out twice in the band's pictures, and only one was marked as hair), so its strands' ends were hard and a hair dye coloured only half her head. The same for the fifth bassist. Both are hair everywhere now.",
+        "Held upright, the camera shows the band's own shots, everyone in the middle of the screen (the stage's picture had the guitarists off its sides), and the whole band pulled back until they fit across.",
         "Fingers that move like fingers: each joint of a guitarist's or bassist's fret hand only bends the way a finger bends, within its reach (the old way turned the joints any way at all, the \"broken fingers\"), the fingertip's pad on the string. The close-up from the neck now looks at the fret hand, so you see it play.",
         "Held upright, STAR POWER is a button that's always there (lit when it's ready) and works with your other fingers on the frets; it and PAUSE answer where they're drawn on every phone (on 16:9 phones the taps were tested over the picture). On its side, the corners reach into the black bars.",
         "Whammy on phones: rub the finger that holds a long note up and down. On a PC keyboard: hold H, ; or ' (Space is the open note, Shift Star Power: shown at the start of a song).",

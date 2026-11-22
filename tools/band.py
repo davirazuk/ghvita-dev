@@ -817,8 +817,12 @@ def pack_atlas(parts, tex_dir, name, out, ATLAS=ATLAS, dens=1.0, tag='_atlas', P
         place[k] = (x, y, tw * nu, th * nv)
     aname = name + tag
     atlas.save(os.path.join(out, 'tex', aname + '.png'), optimize=True)
-    # where each texture went (the hair's places, for a dye: export3d)
-    pack_atlas.last = {'atlas': aname, 'h': AH, 'place': {k[0]: v for k, v in place.items()}, 'alone': {}}
+    # where each texture went (the hair's places, for a dye: export3d): every place, a texture laid out twice (once
+    # tiled for a mirrored mesh, once not) has two, and the hair's ends on the other went hard and undyed
+    places = {}
+    for k, v in place.items():
+        places.setdefault(k[0], []).append(v)
+    pack_atlas.last = {'atlas': aname, 'h': AH, 'place': places, 'alone': {}}
     # the atlas's meshes as one part, the rest as they were
     merged = {k: [] for k in ('p', 'n', 'uv', 'j', 'w', 'a')}
     tris, base = [], 0
@@ -954,16 +958,42 @@ def hair_textures(meshes, bones, tex_dir):
     return set(c for c in cand if c not in face)
 
 
-def write_hair(out, hair):
-    # tex/<atlas>.hair: the hair's places in that atlas (x y w h in its pixels), or "all <texture>" for one of its own
+def inst_textures(meshes, bones, tex_dir):
+    # what's the instrument's (a guitar or bass, the kit, the mic and its stand): textures whose every mesh hangs on the
+    # instrument's own bones (the guitar's, the mic's and the kit's root), so the rocker's instrument can be another
+    # colour from their clothes
+    words = ('guitar', 'string', 'mic_', 'control_root')
+    inst, body = set(), set()
+    for tex, V, T in meshes:
+        src = find_tex(tex_dir, tex) if tex else None
+        if not src or len(T) == 0:
+            continue
+        w = np.zeros(len(bones))
+        np.add.at(w, np.asarray(V['j']).ravel(), np.asarray(V['w']).ravel())
+        tot = max(w.sum(), 1e-9)
+        if sum(w[i] for i, b in enumerate(bones) if any(k in b[0].lower() for k in words)) > 0.9 * tot:
+            inst.add(src)
+        else:
+            body.add(src)
+    return inst - body
+
+
+def write_places(out, srcs, ext):
+    # tex/<atlas><ext>: those textures' places in the atlas just packed (x y w h in its pixels), or "all <texture>" for
+    # one that's a part of its own
     info = pack_atlas.last
-    lines = ['%d %d %d %d' % info['place'][src] for src in hair if src in info['place']]
-    lines += ['all %s' % info['alone'][src] for src in hair if src in info['alone']]
-    path = os.path.join(out, 'tex', info['atlas'] + '.hair')
+    lines = ['%d %d %d %d' % r for src in srcs for r in info['place'].get(src, [])]
+    lines += ['all %s' % info['alone'][src] for src in srcs if src in info['alone']]
+    path = os.path.join(out, 'tex', info['atlas'] + ext)
     if lines:
         open(path, 'w').write('\n'.join(lines) + '\n')
     elif os.path.exists(path):
         os.remove(path)
+
+
+def write_hair(out, hair):
+    # tex/<atlas>.hair: the hair's places in that atlas, or "all <texture>" for one of its own
+    write_places(out, hair, '.hair')
 
 
 FINGER_TABLE = {}       # member -> (the palm's bone, the fingers' bones, 16 x bones x 3 x 4)
@@ -999,8 +1029,10 @@ def export3d(name, meshes, skins, c, alt, tex_dir, layers, bones, work):
     print(name, cut, 'soft shadow triangles left out')
     parts = thin(meshes, bones, DRUM_BUDGET if name.startswith('drummer') else TRI_BUDGET, work, name)
     hair = hair_textures(meshes, bones, tex_dir)
+    inst = inst_textures(meshes, bones, tex_dir)
     parts = pack_atlas(parts, tex_dir, name, out)
     write_hair(out, hair)
+    write_places(out, inst, '.inst')
     recs = part_records(parts, name)
     # the far body: a quarter of the triangles and a small atlas with no mipmaps (an atlas's mipmaps run its pictures
     # into each other, which is what a small figure would be drawn with)
@@ -1008,6 +1040,7 @@ def export3d(name, meshes, skins, c, alt, tex_dir, layers, bones, work):
     far = thin(meshes, bones, FAR_DRUM if drum else FAR_BUDGET, work, name + '_far', 60, 0.3, 1.3, 0.07)
     far = pack_atlas(far, tex_dir, name, out, FAR_ATLAS, 0.25, '_far', 2)
     write_hair(out, hair)
+    write_places(out, inst, '.inst')
     far = part_records(far, name)
     os.makedirs(os.path.join(out, 'far'), exist_ok=True)
     with open(os.path.join(out, 'far', name + '.b3d'), 'wb') as o:

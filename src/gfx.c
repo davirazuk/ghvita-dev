@@ -357,7 +357,8 @@ void gfx_load_hue(int degrees)
 }
 
 // the hair's places in the next picture (its pixels; all of it for a hair texture of its own), and its dye (0: none)
-static struct { int x, y, w, h; } hair_rect[32];
+typedef struct { int x, y, w, h; } PlaceRect;
+static PlaceRect hair_rect[32];
 static int hair_n, hair_dye;
 static bool hair_all;
 
@@ -378,20 +379,47 @@ void gfx_load_hair(int dye, const int * rects, int n, bool all)
 static const uint8_t dyes[10][3] = {{0, 0, 0}, {236, 196, 112}, {196, 34, 28}, {212, 104, 40}, {40, 96, 236},
                                     {244, 88, 184}, {56, 204, 84}, {136, 60, 212}, {236, 236, 242}, {26, 26, 32}};
 
-static uint8_t * hair_mask(int w, int h)
+// the instrument's places in the next picture, and its turn round the wheel (0: its own colour)
+static PlaceRect inst_rect[32];
+static int inst_n, inst_hue;
+static bool inst_all;
+
+void gfx_load_inst(int degrees, const int * rects, int n, bool all)
 {
-    if (!hair_n && !hair_all)
+    inst_hue = ((degrees % 360) + 360) % 360;
+    inst_all = all;
+    inst_n = n > 32 ? 32 : n;
+    for (int i = 0; i < inst_n; i++) {
+        inst_rect[i].x = rects[i * 4];
+        inst_rect[i].y = rects[i * 4 + 1];
+        inst_rect[i].w = rects[i * 4 + 2];
+        inst_rect[i].h = rects[i * 4 + 3];
+    }
+}
+
+// what each pixel of the next picture is: 0 clothes and the rest, 1 hair, 2 the instrument (NULL: all of it the rest)
+enum { PART_REST, PART_HAIR, PART_INST };
+static void mask_rects(uint8_t * m, int w, int h, const PlaceRect * r, int n, uint8_t v)
+{
+    for (int i = 0; i < n; i++)
+        for (int y = r[i].y > 0 ? r[i].y : 0; y < r[i].y + r[i].h && y < h; y++)
+            for (int x = r[i].x > 0 ? r[i].x : 0; x < r[i].x + r[i].w && x < w; x++)
+                m[(size_t)y * w + x] = v;
+}
+
+static uint8_t * part_mask(int w, int h)
+{
+    if (!hair_n && !hair_all && !inst_n && !inst_all)
         return NULL;
     uint8_t * m = calloc((size_t)w * h, 1);
     if (!m)
         return NULL;
+    if (inst_all)
+        memset(m, PART_INST, (size_t)w * h);
+    mask_rects(m, w, h, inst_rect, inst_n, PART_INST);
     if (hair_all)
-        memset(m, 1, (size_t)w * h);
-    for (int i = 0; i < hair_n; i++)
-        for (int y = hair_rect[i].y; y < hair_rect[i].y + hair_rect[i].h && y < h; y++)
-            for (int x = hair_rect[i].x; x < hair_rect[i].x + hair_rect[i].w && x < w; x++)
-                if (x >= 0 && y >= 0)
-                    m[(size_t)y * w + x] = 1;
+        memset(m, PART_HAIR, (size_t)w * h);
+    mask_rects(m, w, h, hair_rect, hair_n, PART_HAIR);
     return m;
 }
 
@@ -401,7 +429,7 @@ static void dye_hair(uint8_t * px, const uint8_t * mask, int w, int h)
         return;
     const uint8_t * d = dyes[hair_dye];
     for (size_t i = 0, n = (size_t)w * h; i < n; i++) {
-        if (!mask[i])
+        if (mask[i] != PART_HAIR)
             continue;
         uint8_t * p = px + i * 4;
         float lum = (0.3f * p[0] + 0.59f * p[1] + 0.11f * p[2]) / 255, k = 0.16f + 1.15f * lum;
@@ -412,10 +440,11 @@ static void dye_hair(uint8_t * px, const uint8_t * mask, int w, int h)
     }
 }
 
-static void turn_hue(uint8_t * px, int w, int h, const uint8_t * skip)
+// the pixels of one kind (mask: what each is; NULL, all of them the rest) turned this many degrees round the wheel
+static void turn_hue(uint8_t * px, int w, int h, const uint8_t * mask, int kind, int degrees)
 {
     // a rotation about the grey axis (YIQ), as a 3 x 3 in 8.8 fixed point
-    float a = (float)load_hue * 3.14159265f / 180, c = cosf(a), s = sinf(a);
+    float a = (float)degrees * 3.14159265f / 180, c = cosf(a), s = sinf(a);
     const float M[9] = {0.299f + 0.701f * c + 0.168f * s, 0.587f - 0.587f * c + 0.330f * s, 0.114f - 0.114f * c - 0.497f * s,
                         0.299f - 0.299f * c - 0.328f * s, 0.587f + 0.413f * c + 0.035f * s, 0.114f - 0.114f * c + 0.292f * s,
                         0.299f - 0.300f * c + 1.250f * s, 0.587f - 0.588f * c - 1.050f * s, 0.114f + 0.886f * c - 0.203f * s};
@@ -423,8 +452,8 @@ static void turn_hue(uint8_t * px, int w, int h, const uint8_t * skip)
     for (int i = 0; i < 9; i++)
         m[i] = (int)(M[i] * 256);
     for (size_t i = 0, n = (size_t)w * h; i < n; i++, px += 4) {
-        if (skip && skip[i])
-            continue;                   // hair: its own colour, or its dye
+        if (mask ? mask[i] != kind : kind != PART_REST)
+            continue;                   // another kind's (hair: its own colour, or its dye)
         int r = px[0], g = px[1], b = px[2];
         int hi = r > g ? (r > b ? r : b) : (g > b ? g : b), lo = r < g ? (r < b ? r : b) : (g < b ? g : b), sat = hi - lo;
         if (sat < 24)
@@ -447,7 +476,8 @@ static void turn_hue(uint8_t * px, int w, int h, const uint8_t * skip)
 Tex * tex_load(const char * path, int flags)
 {
     int w, h, n;
-    uint8_t * px = load_hue || hair_dye ? NULL : load_raw(path, &w, &h);
+    bool change = load_hue || hair_dye || inst_hue;
+    uint8_t * px = change ? NULL : load_raw(path, &w, &h);
     if (px) {
         Tex * t = tex_rgba(px, w, h, flags);
         free(px);
@@ -458,10 +488,12 @@ Tex * tex_load(const char * path, int flags)
         plat_log("tex: can't load %s", path);
         return NULL;
     }
-    if (load_hue || hair_dye) {
-        uint8_t * mask = hair_mask(w, h);
+    if (change) {
+        uint8_t * mask = part_mask(w, h);
         if (load_hue)
-            turn_hue(px, w, h, mask);
+            turn_hue(px, w, h, mask, PART_REST, load_hue);
+        if (inst_hue && mask)
+            turn_hue(px, w, h, mask, PART_INST, inst_hue);
         dye_hair(px, mask, w, h);
         free(mask);
     }
