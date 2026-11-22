@@ -555,7 +555,7 @@ static const CineShot cine_shots[CS_COUNT] = {
     [CS_MEDIUM] = {1, 0.02f, 1.50f, 1.34f, 26, 12, -7, -5, 4.0f, 0.25f, 0.42f},     // chest up, beside the board
     [CS_HERO] = {2, 0.0f, 2.30f, 2.05f, 38, 24, -20, -16, 2.6f, 0.21f, 0.50f},       // from the floor, legs long
     [CS_FACE] = {0, 0.07f, 1.02f, 0.92f, 34, 18, -8, -5, 3.4f, 0.50f, 0.30f},       // the face over the top of the board
-    [CS_NECK] = {1, -0.06f, 1.50f, 1.32f, -30, -18, -2, 2, 2.8f, 0.23f, 0.46f},     // from the neck's side, the fret hand near
+    [CS_NECK] = {1, -0.06f, 1.20f, 1.02f, -30, -18, -2, 2, 2.8f, 0.23f, 0.46f},     // from the neck's side, the fret hand near (aimed between it and the chest)
     [CS_DRUMS] = {0, -0.12f, 1.9f, 1.7f, 22, 10, 22, 16, 4.2f, 0.21f, 0.29f},         // the drummer's face over his kit, up beside the far end of the highway (nearer its middle, the board hid all of him but his head)
     [CS_LINE] = {2, 0.25f, 5.0f, 4.5f, 10, -6, -8, -6, 8.0f, 0.50f, 0.27f},          // the whole band strung across
     [CS_WAIST] = {1, -0.10f, 1.95f, 1.75f, -22, -8, -10, -8, 3.6f, 0.25f, 0.46f},    // waist up, the guitar in the picture
@@ -1559,6 +1559,8 @@ static CineCam cine_cam(double beat)
 #endif
     float sx = G.cine_shot == CS_LINE || G.cine_shot == CS_FACE ? cs->sx
                : side > 0 ? 1 - cs->sx : cs->sx;
+    if (G.cine_shot == CS_NECK)
+        sx = side > 0 ? 0.62f : 0.38f;  // (aimed at the hand and the chest together: near the middle)
     if (G.cine_shot == CS_FACE)
         sx = side > 0 ? 0.74f : 0.26f;  // beside the board: over its top they were a head behind it, the body hidden
     float kick = cfg.flashes < 2 ? G.kick : 0;
@@ -2729,6 +2731,19 @@ static void draw_band(double beat)
                     bool head = r == 1 && cs->anchor == 1;
                     band3d_anchor(m3, &d3, head ? 0 : cs->anchor, at);
                     at[1] += head ? -0.12f : cs->up;
+                    if (G.cine_shot == CS_NECK && r >= 2) {
+                        // the neck shot: between the chest and the fret hand, so the fingers at work are in it (aimed
+                        // at the chest, the hand was off the edge of the picture)
+                        float palm[3];
+                        band3d_anchor(m3, &d3, 3, palm);
+                        if (palm[0] != 0 || palm[1] != 0 || palm[2] != 0)
+                            for (int c = 0; c < 3; c++)
+                                at[c] += (palm[c] - at[c]) * 0.68f;
+                    }
+#ifndef __vita__
+                    if (getenv("GHV_HANDCAM") && r >= 2)
+                        band3d_anchor(m3, &d3, 3, at);      // tests: the camera on the fret hand
+#endif
 #ifndef __vita__
                     float off[3];
                     if (getenv("GHV_AIM") && sscanf(getenv("GHV_AIM"), "%f %f %f", &off[0], &off[1], &off[2]) == 3)

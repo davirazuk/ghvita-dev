@@ -350,7 +350,19 @@ LIFT = 0.034                        # a finger that's up is lifted this far off 
                                     # one down looked the same, and the fingers seemed never to move
 
 
+def axis_rot(a, t):
+    # rotation by t (radians) about unit axis a
+    a = a / max(np.linalg.norm(a), 1e-9)
+    K = np.array([[0, -a[2], a[1]], [a[2], 0, -a[0]], [-a[1], a[0], 0]])
+    return np.eye(3) + math.sin(t) * K + (1 - math.cos(t)) * K @ K
+
+
 def press_fingers(rig, mask):
+    # Each finger as a finger moves: its knuckle flexes and spreads a little, its middle joint only flexes (never
+    # backwards), the last joint follows the middle one (three quarters of it, as tendons tie them). The tip is brought
+    # onto its string (a finger down) or just over it (up) by the bounded angles that reach nearest, kept near the
+    # hand's own shape. The old way turned each joint any way at all toward the target, twelve times over: fingers bent
+    # sideways and backwards, the "broken fingers"
     gi = rig.ix('bone_guitar_body')
     G = rig.W[gi]
     Gi = np.linalg.inv(G)
@@ -358,40 +370,56 @@ def press_fingers(rig, mask):
     world = lambda q: (G @ np.r_[q, 1])[:3]
     sx = [loc(rig.p('bone_guitar_string_%d' % (k + 1))) for k in range(6)]
     top_y = max(v[1] for v in sx)
+    nm = lambda fg, part: 'Bone_Hand_%s_%s_L' % ({'pinkey': 'Pinkey'}.get(fg, fg.capitalize()), part)
+    # the knuckles' line (index to little finger): the fingers' common bend axis where a finger's own curl can't say
+    k0, k3 = rig.p(nm(FINGERS[0], 'Base')), rig.p(nm(FINGERS[3], 'Base'))
+    knuck = (k3 - k0) / max(np.linalg.norm(k3 - k0), 1e-9)
+    chains = []
     for k, fg in enumerate(FINGERS):
-        nm = lambda part: 'Bone_Hand_%s_%s_L' % ({'pinkey': 'Pinkey'}.get(fg, fg.capitalize()), part)
-        base, mid, top = rig.ix(nm('Base')), rig.ix(nm('Mid')), rig.ix(nm('Top'))
-        B, Mj, T = rig.W[base][:3, 3], rig.W[mid][:3, 3], rig.W[top][:3, 3]
-        lt = 0.8 * np.linalg.norm(T - Mj)                   # the last joint to the tip
-        tip_now = loc(T + (T - Mj) / max(np.linalg.norm(T - Mj), 1e-6) * lt)
+        base, mid, top = rig.ix(nm(fg, 'Base')), rig.ix(nm(fg, 'Mid')), rig.ix(nm(fg, 'Top'))
+        J0, J1, J2 = rig.W[base][:3, 3].copy(), rig.W[mid][:3, 3].copy(), rig.W[top][:3, 3].copy()
+        lt = 0.8 * np.linalg.norm(J2 - J1)
+        T = J2 + (J2 - J1) / max(np.linalg.norm(J2 - J1), 1e-6) * lt
+        n = np.cross(J1 - J0, T - J1)
+        chains.append((base, mid, top, J0, J1, J2, T, n))
+    # which way the knuckle axis curls the fingers: as the fingers already curl
+    sgn = np.sign(sum(float(c[7] @ knuck) for c in chains)) or 1.0
+    knuck = knuck * sgn
+    for k, (base, mid, top, J0, J1, J2, T, n) in enumerate(chains):
+        a = n / np.linalg.norm(n) if np.linalg.norm(n) > 1e-7 and float(n @ knuck) > 0 else knuck
+        a = a / np.linalg.norm(a)
+        fdir = (J1 - J0) / max(np.linalg.norm(J1 - J0), 1e-9)
+        spread_ax = np.cross(a, fdir)
+        spread_ax /= max(np.linalg.norm(spread_ax), 1e-9)
         st = sx[PRESS_STRING[k]]
         down = mask & (1 << k)
-        # the tip: on its string just behind where it is now along the neck (the hand's own spread of the fingers)
-        tip = np.array([st[0], top_y + (0.004 if down else LIFT), tip_now[2]])
-        if not down:
-            tip[0] = st[0] + 0.012                          # an idle finger lifted over its string, drawn back a little
-        # each joint in turn turned to bring the tip toward its place (from the hand's own curl, so the finger keeps a
-        # finger's shape), a few times round
-        target = world(tip)
-        chain = [top, mid, base]
-        for _ in range(12):
-            for j in chain:
-                T, Mj = rig.W[top][:3, 3], rig.W[mid][:3, 3]
-                end = T + (T - Mj) / max(np.linalg.norm(T - Mj), 1e-6) * lt
-                J = rig.W[j][:3, 3]
-                u, v = end - J, target - J
-                if np.linalg.norm(u) < 1e-5 or np.linalg.norm(v) < 1e-5:
-                    continue
-                R = rotation_between(u, v)
-                # a joint turns at most 25 degrees a pass: no snapping backwards through the knuckle
-                ang = np.arccos(np.clip((np.trace(R) - 1) / 2, -1, 1))
-                if ang > np.radians(25):
-                    axis = np.cross(u, v)
-                    axis /= max(np.linalg.norm(axis), 1e-9)
-                    t = np.radians(25)
-                    K = np.array([[0, -axis[2], axis[1]], [axis[2], 0, -axis[0]], [-axis[1], axis[0], 0]])
-                    R = np.eye(3) + np.sin(t) * K + (1 - np.cos(t)) * K @ K
-                rig.rotate_world(j, R)
+        tip_now = loc(T)
+        # (the tip's middle half a finger's thickness over the string it presses: at 4 mm the pad sank into the neck and
+        # the fingers looked cut short)
+        tip = np.array([st[0] + (0 if down else 0.012), top_y + (0.008 if down else LIFT), tip_now[2]])
+        P = world(tip)
+        best, best_e = (0.0, 0.0, 0.0), None
+        for phi in np.radians(np.arange(-12, 13, 4)):
+            Rs = axis_rot(spread_ax, phi)
+            a1 = Rs @ a
+            q1, q2, qT = J0 + Rs @ (J1 - J0), J0 + Rs @ (J2 - J0), J0 + Rs @ (T - J0)
+            for t0 in np.radians(np.arange(-20, 91, 3)):
+                R0 = axis_rot(a1, t0)
+                m1, m2, mT = J0 + R0 @ (q1 - J0), J0 + R0 @ (q2 - J0), J0 + R0 @ (qT - J0)
+                for t1 in np.radians(np.arange(0, 101, 4)):
+                    R1 = axis_rot(a1, t1)
+                    n2, nT = m1 + R1 @ (m2 - m1), m1 + R1 @ (mT - m1)
+                    R2 = axis_rot(a1, 0.75 * t1)
+                    fT = n2 + R2 @ (nT - n2)
+                    e = float(np.sum((fT - P) ** 2)) + 1.5e-5 * (t0 * t0 + 0.5 * t1 * t1 + 2 * phi * phi)
+                    if best_e is None or e < best_e:
+                        best, best_e = (phi, t0, t1), e
+        phi, t0, t1 = best
+        Rs = axis_rot(spread_ax, phi)
+        a1 = Rs @ a
+        rig.rotate_world(base, axis_rot(a1, t0) @ Rs)
+        rig.rotate_world(mid, axis_rot(a1, t1))
+        rig.rotate_world(top, axis_rot(a1, 0.75 * t1))
 
 
 def rotation_between(a, b):

@@ -84,6 +84,7 @@ struct Band3D {
     int palm, nfing;
     int32_t * fing;
     float * fing_pose;          // 16 x nfing x 12
+    float palm_now[3];          // where the fret hand's palm was last posed (its skin's middle): the neck shot's aim
 };
 
 void band3d_release(Band3D * m);
@@ -510,6 +511,10 @@ static const float * frame_mats(const Band3D * m, bool alt, int f)
 // from the feet, x to the audience's right when it faces them, z toward the audience)
 void band3d_anchor(const Band3D * m, const Band3DDraw * d, int which, float out[3])
 {
+    if (which == 3) {                   // the fret hand's palm, as last posed (0, 0, 0: not yet, or no guitar)
+        memcpy(out, m->palm_now, sizeof(m->palm_now));
+        return;
+    }
     which = which < 0 ? 0 : which > 2 ? 2 : which;
     int b = m->anchor_bone[which];
     const float * A = frame_mats(m, d->alt_a, d->fa) + b * 12, * B = frame_mats(m, d->alt_b, d->fb) + b * 12;
@@ -800,6 +805,29 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
         }
     }
     m->posed_lod[buf] = lod;
+    {
+        // the fret hand's palm, as posed (the middle of what its bone carries): the neck shot looks at it
+        if (m->nfing && lod == 0) {
+            double sum[3] = {0, 0, 0};
+            int n = 0;
+            const float * po = m->pose[buf];
+            for (int pi = 0; pi < mesh->nparts; pi++) {
+                const B3Part * p = &mesh->parts[pi];
+                for (int i = 0; i < p->vc; i++, po += 3)
+                    if (p->v[i].j[0] == m->palm) {
+                        sum[0] += po[0];
+                        sum[1] += po[1];
+                        sum[2] += po[2];
+                        n++;
+                    }
+            }
+            if (n) {
+                m->palm_now[0] = (float)(sum[0] / n);
+                m->palm_now[1] = (float)(sum[1] / n);
+                m->palm_now[2] = (float)(-sum[2] / n);
+            }
+        }
+    }
 }
 
 // The worker: four slots (one a member). The main thread puts a model and how it's to be posed in a free slot (1),

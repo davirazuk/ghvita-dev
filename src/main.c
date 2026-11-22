@@ -7242,6 +7242,7 @@ static void rockers_screen(void)
 static void news_screen(void)
 {
     static const char * const lines[] = {
+        "Fingers that move like fingers: each joint of a guitarist's or bassist's fret hand only bends the way a finger bends, within its reach (the old way turned the joints any way at all, the \"broken fingers\"), the fingertip's pad on the string. The close-up from the neck now looks at the fret hand, so you see it play.",
         "Held upright, STAR POWER is a button that's always there (lit when it's ready) and works with your other fingers on the frets; it and PAUSE answer where they're drawn on every phone (on 16:9 phones the taps were tested over the picture). On its side, the corners reach into the black bars.",
         "Whammy on phones: rub the finger that holds a long note up and down. On a PC keyboard: hold H, ; or ' (Space is the open note, Shift Star Power: shown at the start of a song).",
         "Apply hardware latency (Options, Game), as Clone Hero has it: the delay your device reports for its sound (its speaker, Bluetooth headphones) is added to the audio offset by itself, and follows when you switch outputs.",
