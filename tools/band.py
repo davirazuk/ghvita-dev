@@ -1428,8 +1428,10 @@ def bake(path, work, tex_dir, alt=False):
                 stand_y = float(pel[1])     # from where the jump starts: the same curve for every singer
             rise = max(0.0, float(pel[1] - stand_y))
             rises.append(rise)
-            if i == JUMP:
-                jump_xz = pel[[0, 2]] - np.mean(centre, axis=0)[[0, 2]]  # the clip jumps from elsewhere on its stage
+            # the clip jumps from elsewhere on its stage, and travels as it leaps (a metre on, for some): every frame
+            # of it over the loop's own spot, straight up and down. (Placed only from where it started, it landed a
+            # metre off, and the loop after it threw them back across the stage)
+            jump_xz = pel[[0, 2]] - np.mean(centre, axis=0)[[0, 2]]
             for k in range(len(skin)):
                 D = np.eye(4)
                 D[1, 3] = -rise

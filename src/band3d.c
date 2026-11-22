@@ -45,6 +45,7 @@ typedef struct {
 } B3Mesh;
 
 struct Band3D {
+    char name[16];              // (tests' logs)
     int nbones, nframes, alt_frames;
     B3Mesh lod[2];              // the whole body, and the far one (none: the whole one always)
     // two posings (pose_model): positions (3 floats a vertex) and colours, of the mesh in posed_lod. The worker
@@ -304,6 +305,7 @@ Band3D * band3d_load(const char * name, int hue)
     }
     Band3D * m = calloc(1, sizeof(Band3D));
     m->job = -1;
+    snprintf(m->name, sizeof(m->name), "%s", name);
     int32_t head[7] = {0};
     bool ok = size >= 32 && memcmp(d, "B3D2", 4) == 0;
     long at = 32;
@@ -725,24 +727,10 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
         int pb = m->anchor_bone[2];
         float pt[3] = {M[pb][3], M[pb][7], M[pb][11]};
         if (m->have_prev && gap >= 0 && gap < 0.2) {
-            // only a jump is eased: a loop changing, the mic coming up from another loop's pose. Ordinary motion is
-            // followed exactly (eased every frame it went soft and late: the singer worse than before)
-            float jump = 0;
-            for (int bn = 0; bn < m->nbones; bn++) {
-                float dx = M[bn][3] - m->prev[bn][3], dy = M[bn][7] - m->prev[bn][7], dz = M[bn][11] - m->prev[bn][11];
-                float dd = dx * dx + dy * dy + dz * dz;
-                jump = dd > jump ? dd : jump;
-            }
             float steps = (float)(gap * 60);
             steps = steps < 0.5f ? 0.5f : steps > 4 ? 4 : steps;
-            float allow = 0.06f * steps;                // a bone moves up to 6 cm a frame on its own
-            if (jump > allow * allow) {
-                float k = 1 - powf(0.55f, steps);
-                for (int bn = 0; bn < m->nbones; bn++)
-                    for (int q = 0; q < 12; q++)
-                        M[bn][q] = m->prev[bn][q] + (M[bn][q] - m->prev[bn][q]) * k;
-            }
-            // where they stand: a step across the floor (over 12 cm, under a cut's 1.5 m) is walked, not jumped
+            // where they stand, first: a step across the floor (over 12 cm, under a cut's 1.5 m) is walked, not
+            // jumped: the whole pose carried to where they've got to
             float fx = pt[0] - m->root_s[0], fz = pt[2] - m->root_s[2], fd = fx * fx + fz * fz;
             if (fd > 1.5f * 1.5f)
                 m->walking = false;                     // a cut: straight there
@@ -760,11 +748,43 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
                 }
             } else
                 memcpy(m->root_s, pt, sizeof(pt));
+            // then only a jump in the pose itself is eased: a loop changing, the mic coming up from another loop's pose.
+            // Ordinary motion is followed exactly (eased every frame it went soft and late: the singer worse than
+            // before). (Eased before the walk, as it was, the two fought: a loop that started a metre away threw them
+            // half a metre the wrong way, then slid them back)
+            float jump = 0;
+            for (int bn = 0; bn < m->nbones; bn++) {
+                float dx = M[bn][3] - m->prev[bn][3], dy = M[bn][7] - m->prev[bn][7], dz = M[bn][11] - m->prev[bn][11];
+                float dd = dx * dx + dy * dy + dz * dz;
+                jump = dd > jump ? dd : jump;
+            }
+            float allow = 0.06f * steps;                // a bone moves up to 6 cm a frame on its own
+            if (jump > allow * allow) {
+                float k = 1 - powf(0.55f, steps);
+                for (int bn = 0; bn < m->nbones; bn++)
+                    for (int q = 0; q < 12; q++)
+                        M[bn][q] = m->prev[bn][q] + (M[bn][q] - m->prev[bn][q]) * k;
+            }
         } else
             memcpy(m->root_s, pt, sizeof(pt));
         memcpy(m->prev, M, sizeof(float) * 12 * (size_t)m->nbones);
         m->prev_t = d->stamp;
         m->have_prev = true;
+#ifndef __vita__
+        static int poselog = -1;
+        if (poselog < 0)
+            poselog = getenv("GHV_POSELOG") != NULL;
+        if (poselog) {          // tests: where the head and the right hand are as posed (to find a pose that steps)
+            float o[2][3];
+            for (int w = 0; w < 2; w++) {
+                const float * B = M[m->anchor_bone[w]], * a = m->anchor_at[w];
+                for (int r = 0; r < 3; r++)
+                    o[w][r] = B[r * 4] * a[0] + B[r * 4 + 1] * a[1] + B[r * 4 + 2] * a[2] + B[r * 4 + 3];
+            }
+            fprintf(stderr, "pose %s %.4f head %.4f %.4f %.4f chest %.4f %.4f %.4f\n", m->name, d->stamp, o[0][0], o[0][1],
+                    o[0][2], o[1][0], o[1][1], o[1][2]);
+        }
+#endif
     }
     // the light and the camera's line of sight, brought into the model's space (the light's a frame late with the
     // rest of the pose: nothing anyone sees)

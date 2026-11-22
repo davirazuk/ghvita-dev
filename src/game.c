@@ -86,6 +86,12 @@ typedef struct {
     // the 3D band's strum hand: 0 above the strings, 2 through them; where it's going; the stroke it last began
     float strum_pos, strum_goal;
     double strum_for, strum_last;
+    // the 3D drummer: the frame a stroke began from (another drum's stroke ended somewhere else: he snapped there), and
+    // the frame shown last
+    int drum_from, drum_last;
+    // the frame they were last in out of a jump (and whether the wilder loop's): a jump's begun from it
+    int rest_f;
+    bool rest_alt;
 } BandPart;
 
 typedef struct {
@@ -2154,9 +2160,19 @@ static int band_cell(int r, const BandPart * b, double beat)
     int cols = drums ? 8 : 6, land = drums ? 3 : 2;
     double hit = beat - floor(beat);
     if (!b->part) {
-        // no chart for them: on the beat
-        int row = drums ? (beat > 0 && ((int)beat & 1) ? 5 : 1) : (int)fabs(beat) % 4;
-        return row * cols + land + (int)((cols - 1 - land) * fmin(hit * 2.5, 1));
+        // no chart for them: a stroke on every beat (snare and kick in turn), wound up a moment before it, landing on
+        // it, back up after, between its frames as far as it's got. (It went straight to each stroke's landing frame
+        // and stepped through the rest: a jolt every beat in every song with no drums charted)
+        const double up = 0.2;                  // the wind-up: a fifth of a beat before the stroke
+        double b0 = floor(beat), at;
+        long bi = hit > 1 - up ? (long)b0 + 1 : (long)b0;
+        int row = drums ? (bi > 0 && (bi & 1) ? 5 : 1) : (int)(labs(bi) % 4);
+        if (hit > 1 - up)
+            at = land * (hit - (1 - up)) / up;
+        else
+            at = land + (cols - 1 - land) * fmin(hit * 2.5, 1);
+        band_cell_frac = (float)(at - floor(at));
+        return row * cols + (int)at;
     }
     // seen a frame or two late (the 3D pose is made on a worker thread and eased): the stick lands that much early so
     // it's on the drum when the note's heard
@@ -2454,12 +2470,16 @@ static void draw_band(double beat)
         bool rows8 = t->h >= (int)ch * 8;
         const float * rise = G.band_rise[r] ? G.band_rise[r] : r == 1 ? singer_rise : NULL;
         bool jumps = r && rows8 && rise && G.sp_on_t > 0;
-        int jump_f = -1;
+        int jump_f = -1, next_f = -1;      // next_f: the frame after f, f_frac of the way to it (the 3D band's in-between)
+        float f_frac = 0;
         float leapt = (float)(G.t - G.leap_t) - (r == 1 ? 0.12f : r == 3 ? 0.24f : 0);
         if (r && rows8 && rise && G.leap_t > 0 && leapt > 0 && leapt < SINGER_JUMP_S) {
-            int k = (int)(leapt / SINGER_JUMP_S * 16);
+            float kf = leapt / SINGER_JUMP_S * 16;
+            int k = (int)kf;
             k = k > 15 ? 15 : k;
             jump_f = 48 + k;
+            next_f = 48 + (k < 15 ? k + 1 : 15);
+            f_frac = k < 15 ? kf - (float)k : 0;
             // as high as the shot has room for above their heads (a third of it always shows)
             float lift = rise[k] * m[2], room = bottom - 2.0f * m[2] - 6;
             bottom -= fminf(lift, fmaxf(room, 0) + lift * 0.33f);
@@ -2469,10 +2489,14 @@ static void draw_band(double beat)
         if (r == 0 && rows8) {
             // the drummer: clicking the sticks over the kit through the count-in and once the last chord rings (GHWT's
             // armsup), its idle while their part rests
-            if (G.t < 0 || (G.t > G.last_note_end && G.last_note_end > 0))
-                f = 56 + (int)(fmod(fmod(beat, 2) + 2, 2) / 2 * 8) % 8;
-            else if (!playing)
-                f = 48 + (int)(fmod(beat * speed, 2) / 2 * 8) % 8;
+            bool ends = G.t < 0 || (G.t > G.last_note_end && G.last_note_end > 0);
+            if (ends || !playing) {
+                double fi = fmod(fmod(ends ? beat : beat * speed, 2) + 2, 2) / 2 * 8;
+                int base = ends ? 56 : 48, i = (int)fi % 8;
+                f = base + i;
+                next_f = base + (i + 1) % 8;    // (a loop: its last frame runs into its first)
+                f_frac = (float)(fi - floor(fi));
+            }
         }
         // the big sections (choruses, solos, the outro, the chart's chorus and frenzy looks, Star Power) in each one's
         // wilder GHWT loop: the same cells on its other sheet
@@ -2577,9 +2601,36 @@ static void draw_band(double beat)
             }
             bool alt3 = wild_now && band3d_frames(m3, true) > 0;
             d3.fa = d3.fb = f;
-            if (r == 0 && f < 48 && f == bp->cell && f % 8 < 7) {
-                d3.fb = f + 1;                  // the stroke between its frames
-                d3.wb = bp->cell_frac;
+            if (r == 0 && f < 48 && f == bp->cell) {
+                // a stroke: between its frames as far as it's got. A new one (another drum's, or the same again) comes
+                // from where the last left him, mixed into its own frames as the stick winds up, all its own by the time
+                // it lands: each began at its own first frame, and he snapped from one drum's pose to the next's (a
+                // tenth of a metre at the head, every beat)
+                int last = bp->drum_last;
+                if (last >= 0 && last < 48 && (f / 8 != last / 8 || f % 8 < last % 8))
+                    bp->drum_from = last;
+                int nf = f % 8 < 7 ? f + 1 : f;
+                float pos = (float)(f % 8) + bp->cell_frac, w = pos >= 3 ? 1 : pos / 3;
+                w = w * w * (3 - 2 * w);
+                if (w < 1 && bp->drum_from != f && bp->drum_from >= 0 && bp->drum_from < 48) {
+                    d3.fa = d3.fa2 = bp->drum_from;
+                    d3.fb = f;
+                    d3.fb2 = nf;
+                    d3.wb = w;
+                    d3.w2 = bp->cell_frac > 0.001f ? bp->cell_frac : 0.001f;
+                } else {
+                    d3.fb = nf;                 // the stroke between its frames
+                    d3.wb = bp->cell_frac;
+                }
+            }
+            if (r == 0)
+                bp->drum_last = f;
+            if (next_f >= 0 && (jump_f >= 0 || (r == 0 && f >= 48))) {
+                // between the sheet's frames, as far as the time is: a jump, the drummer's idle and his last chord ran
+                // at the sheet's 8 or 16 frames (a step every few frames: it moved, stopped, moved)
+                d3.fa = jump_f >= 0 ? jump_f : f;
+                d3.fb = next_f;
+                d3.wb = f_frac;
             }
             if (r >= 2 && jump_f < 0 && f < 48) {
                 // the strum hand: a stroke for every note, begun a moment early so it crosses the strings on it. Notes
@@ -2615,13 +2666,22 @@ static void draw_band(double beat)
                 d3.fb2 = d3.fb + 1;
                 d3.w2 = bp->strum_pos - (float)s0;
             } else if (r == 1) {
-                if (jump_f >= 0)
-                    d3.fa = d3.fb = jump_f;
-                else {
-                    d3.fa = 32 + (int)(phase * 16) % 16;          // mic down
-                    d3.fb = (int)(phase * 32) % 32;               // singing
+                if (jump_f < 0) {
+                    // the two loops (the mic down, 16 frames a bar; singing, 32) mixed by where the mic is, each between
+                    // its frames as far as the time is: frame by frame, she moved six to thirteen times a second and
+                    // stood still between
+                    double p16 = phase * 16, p32 = phase * 32;
+                    int i16 = (int)p16 % 16, i32 = (int)p32 % 32;
+                    d3.fa = 32 + i16;                             // mic down
+                    d3.fb = i32;                                  // singing
+                    d3.fa2 = 32 + (i16 + 1) % 16;
+                    d3.fb2 = (i32 + 1) % 32;
                     d3.alt_b = alt3;
                     d3.wb = bp->mic * bp->mic * (3 - 2 * bp->mic);     // eased in and out
+                    // (one share for both pairs: each loop's own, mixed as the loops are)
+                    d3.w2 = (float)(p16 - floor(p16)) * (1 - d3.wb) + (float)(p32 - floor(p32)) * d3.wb;
+                    if (d3.w2 < 0.001f)
+                        d3.w2 = 0.001f;         // (0 is "no second pair")
                 }
             }
             if (r >= 2 && jump_f < 0 && f < 48 && band3d_has_hands(m3)) {
@@ -2701,6 +2761,43 @@ static void draw_band(double beat)
                 d3.hands.cb = bp->chord_b;
                 d3.hands.wc = bp->chord_w;
             }
+            {
+                // into a jump from the pose they were in, and out of it into the loop where it's got to, each over a
+                // fraction of a second: both were cuts, and by the jump's end the loop's step could have them half a
+                // metre on (they lurched there)
+                bool can = r && rows8 && rise && G.leap_t > 0;
+                float into = can && jump_f >= 0 ? leapt / 0.16f : 2, outof = can && jump_f < 0 ? (leapt - SINGER_JUMP_S) / 0.3f : 2;
+                if (into >= 0 && into < 1) {
+                    d3.fa = bp->rest_f;
+                    d3.alt_a = bp->rest_alt;
+                    d3.alt_b = false;
+                    d3.wb = into * into * (3 - 2 * into);
+                    d3.fb = jump_f;
+                    d3.w2 = 0;
+                } else if (outof >= 0 && outof < 1) {
+                    bool second = d3.wb >= 0.5f;
+                    int keep = second ? d3.fb : d3.fa;
+                    bool keep_alt = second ? d3.alt_b : d3.alt_a;
+                    d3.fa = 48 + 15;            // the jump's last frame
+                    d3.alt_a = false;
+                    d3.fb = keep;
+                    d3.alt_b = keep_alt;
+                    d3.wb = outof * outof * (3 - 2 * outof);
+                    d3.w2 = 0;
+                    d3.hands.ga = -1;           // (the fret hand back on the chart once they're in the loop)
+                } else if (jump_f < 0) {
+                    bool second = d3.wb >= 0.5f;
+                    bp->rest_f = second ? d3.fb : d3.fa;
+                    bp->rest_alt = second ? d3.alt_b : d3.alt_a;
+                }
+            }
+#ifndef __vita__
+            static int frames_log = -1;
+            if (frames_log < 0)
+                frames_log = getenv("GHV_FRAMELOG") != NULL;
+            if (frames_log)                 // tests: each one's frames, as drawn
+                fprintf(stderr, "frames r%d t%.3f f%d fa%d fb%d wb%.2f fa2%d fb2%d w2%.2f alt%d%d jump%d mic%.2f\n", r, G.t, f, d3.fa, d3.fb, d3.wb, d3.fa2, d3.fb2, d3.w2, d3.alt_a, d3.alt_b, jump_f, bp->mic);
+#endif
             if (r && !jumps && spun > 0 && spun < 0.6f) {
                 // the Star Power spin, really round this time
                 float k = spun / 0.6f;
