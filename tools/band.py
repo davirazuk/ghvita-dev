@@ -56,6 +56,10 @@ def loop_start(bones, clip, nb_ids, span, role):
         if pel is not None:
             seg = P[s:s + span + 1, pel, :2]
             d += 2.0 * float(np.linalg.norm(seg[0] - seg[-1])) + 0.6 * float(np.ptp(seg, axis=0).max())
+            if role == 'vocalist':
+                # the singer: four beats where she sings where she stands (World Tour's walk the stage, two metres
+                # and more: looped and pulled back to her mark, her feet skated)
+                d += 4.0 * float(np.ptp(seg, axis=0).max()) + 1.5 * float(np.linalg.norm(np.diff(seg, axis=0), axis=1).sum())
         if d < score:
             best, score = s, d
     return best
@@ -183,7 +187,24 @@ def level_head(rig, N, rest):
 SING_TURN_KEPT = 0.25
 
 
-def face_front(rig, rest, N):
+CENTRE = 0.5        # band3d.c brings each frame of a singer's (and drummer's) loop this far back over the loops' middle
+
+
+def steady_point(mats):
+    # band3d.c's steady_point: the point of bone 1 that keeps stillest through the frames (its matrix's own translation
+    # swings with every turn of the hips), held near a metre up the middle where the frames don't settle it. The game
+    # centres each frame by this point; mats are the frames' bone-1 matrices (4x4)
+    R = np.array([m[:3, :3] for m in mats], float)
+    t = np.array([m[:3, 3] for m in mats], float)
+    Rb, tb = R.mean(0), t.mean(0)
+    lam = 0.01 * len(mats)
+    A = lam * np.eye(3) + sum((Rf - Rb).T @ (Rf - Rb) for Rf in R)
+    b = np.array([0, lam, 0.0]) - sum((Rf - Rb).T @ (tf - tb) for Rf, tf in zip(R, t))
+    p = np.linalg.solve(A, b)
+    return p, np.einsum('fij,j->fi', R, p) + t        # and where it is in each frame
+
+
+def face_front(rig, rest, N, legs=True):
     ch = N['bone_chest']
     f = rest[ch][:3, :3].T @ np.array([0, 0, -1.0])      # the chest's own forward, from the rest pose
     w = rig.W[ch][:3, :3] @ f
@@ -201,7 +222,16 @@ def face_front(rig, rest, N):
     T = np.eye(4)
     T[:3, :3] = R
     T[:3, 3] = piv - R @ piv
-    for k in range(len(rig.W)):             # every bone (the mic and the IK targets with them)
+    if legs:
+        moved = range(len(rig.W))           # every bone (the mic and the IK targets with them)
+    else:
+        # the body from the waist up, turned at the waist: the legs stay where they stand (turned with the rest, a
+        # planted foot swung round the hips: the singer's feet skated, 7 cm a frame)
+        moved = set(rig.subtree(N['bone_stomach_lower']))
+        for name, i in N.items():
+            if name.lower().startswith(('bone_acc_head', 'bone_acc_torso', 'bone_mic_microphone')):
+                moved.update(rig.subtree(i))
+    for k in moved:
         rig.W[k] = T @ rig.W[k]
 
 
@@ -1466,7 +1496,7 @@ def bake(path, work, tex_dir, alt=False):
         if role == 'vocalist':
             straighten(rig, N)
             level_head(rig, N, rest)
-            face_front(rig, rest, N)
+            face_front(rig, rest, N, legs=False)
             level_gaze(rig, N)              # (the head where it'll be before the mic goes to its mouth)
             hold_mic(rig, i < REST)
         if g0 is not None:
@@ -1523,19 +1553,29 @@ def bake(path, work, tex_dir, alt=False):
         if i < JUMP:
             centre.append(rig.W[N['bone_pelvis']][:3, 3])
 
+    if role == 'vocalist' and skins and len(skins) >= JUMP:
+        # the mic-down loop stood somewhere else (its own clip, its own spot): moved over the singing loop's, so the mic
+        # coming up or down doesn't carry her across the stage
+        pj = np.r_[rest[N['bone_pelvis']][:3, 3], 1.0]
+        a = np.mean([(sk[N['bone_pelvis']] @ pj)[:3] for sk in skins[:REST]], axis=0)
+        b = np.mean([(sk[N['bone_pelvis']] @ pj)[:3] for sk in skins[REST:JUMP]], axis=0)
+        T = np.eye(4)
+        T[0, 3], T[2, 3] = a[0] - b[0], a[2] - b[2]
+        for f in range(REST, JUMP):
+            skins[f] = [T @ m for m in skins[f]]
     if role == 'vocalist' and 'Bone_Mic_Stand' in N and skins:
         # the mic stand where the singer stands: the loops each leave it somewhere of their own (up to a metre off), and
         # the game brings every frame's singer back over the frames' middle (band3d.c, by bone 1's place) while the stand
         # stays in the loop's spot. So it's put a step in front of that middle in every frame, the same each time
         # (band3d.c then leaves bones that never move out of its re-centring, and gives the wilder loop this stand)
-        mid = np.mean([sk[1][:3, 3] for sk in skins], axis=0)
+        _, steady = steady_point([sk[1] for sk in skins])
+        mid = steady.mean(axis=0)
         sb = [N[b] for b in ('Bone_Mic_Stand', 'Bone_Mic_Adjust_Height', 'Bone_Mic_Adjust_Angle') if b in N]
         joint = np.r_[rest[N['Bone_Mic_Stand']][:3, 3], 1.0]
-        # in front of where the hips end up in the game, not the root's place: band3d.c pulls each frame 80% of the
-        # way back over the root's average, and some singers' roots are a third of a metre behind their hips (the
-        # stand stood inside one of them). Averaged over the frames she sings at it
+        # in front of where the hips end up in the game: band3d.c pulls each frame CENTRE of the way back over the
+        # hips' steady point's average. Averaged over the frames she sings at it
         pj = np.r_[rest[N['bone_pelvis']][:3, 3], 1.0]
-        hips = [(sk[N['bone_pelvis']] @ pj)[:3] - 0.8 * (sk[1][:3, 3] - mid) for sk in skins[:REST]]
+        hips = [(sk[N['bone_pelvis']] @ pj)[:3] - CENTRE * (steady[f] - mid) for f, sk in enumerate(skins[:REST])]
         mid = mid.copy()
         mid[0], mid[2] = np.mean([h[0] for h in hips]), np.mean([h[2] for h in hips])
         for f, sk in enumerate(skins):
@@ -1552,8 +1592,8 @@ def bake(path, work, tex_dir, alt=False):
             if os.environ.get('STANDLOG') and f % 4 == 0 and f < len(skins):
                 st = (sk[N['Bone_Mic_Stand']] @ joint)[:3]
                 pel = (sk[N['bone_pelvis']] @ np.r_[rest[N['bone_pelvis']][:3, 3], 1.0])[:3]
-                b1 = sk[1][:3, 3] - np.mean([q[1][:3, 3] for q in skins], axis=0)
-                print('stand', f, 'in game pelvis-stand xz %.2f %.2f' % (pel[0] - 0.8 * b1[0] - st[0], pel[2] - 0.8 * b1[2] - st[2]))
+                b1 = steady[f] - steady.mean(axis=0)
+                print('stand', f, 'in game pelvis-stand xz %.2f %.2f' % (pel[0] - CENTRE * b1[0] - st[0], pel[2] - CENTRE * b1[2] - st[2]))
         # one and the same stand in every frame (each frame had turned it a little with the singer, so the game didn't
         # see it as never moving and carried it about with her: it jumped from one side of a singer to the other as
         # the mic came up)

@@ -70,6 +70,7 @@ struct Band3D {
     float prev[256][12], root_s[3];
     bool have_prev, walking;
     float centre[2];            // where the loops' hips stand on average (x, z), each frame brought back over it
+    float steady[3];            // the hips' stillest point in the model's space (steady_point): what's centred
     bool centred;
     bool still[256];            // bones that never move in the main loop's frames (the mic stand): kept out of that
     double prev_t;
@@ -284,6 +285,62 @@ static bool read_layers(Band3D * m, const uint8_t * d, long size, long at, const
     return true;
 }
 
+// how far each frame of a loop that wanders (the singer's, the drummer's) is brought back over the loops' middle: as
+// tools/band.py's CENTRE (its stand placement counts on it). At 0.8 a singer's planted feet slid along the floor
+#define CENTRE 0.5f
+
+// The point of the hips that keeps stillest through the loops, in the model's own space: what each frame is brought
+// back by. Bone 1's matrix's own translation isn't where the hips are: the hips turning about their joint, a metre up,
+// swing it 24 cm in a frame while the joint moves 3, and the whole singer was thrown side to side with every sway of
+// her hips, her feet skating. Least squares for the point p with R_f p + t_f the same in every frame, held near a
+// metre up the middle where the frames don't settle it (tools/band.py steady_point: the same sum)
+static void steady_point(const float * mats, int nframes, int nbones, int hb, float out[3])
+{
+    double Rb[9] = {0}, tb[3] = {0};
+    for (int f = 0; f < nframes; f++) {
+        const float * F = mats + ((size_t)f * nbones + hb) * 12;
+        for (int r = 0; r < 3; r++) {
+            for (int c = 0; c < 3; c++)
+                Rb[r * 3 + c] += F[r * 4 + c] / nframes;
+            tb[r] += F[r * 4 + 3] / nframes;
+        }
+    }
+    double lam = 0.01 * nframes, A[9] = {lam, 0, 0, 0, lam, 0, 0, 0, lam}, b[3] = {0, lam * 1.0, 0};
+    for (int f = 0; f < nframes; f++) {
+        const float * F = mats + ((size_t)f * nbones + hb) * 12;
+        double D[9], e[3];
+        for (int r = 0; r < 3; r++) {
+            for (int c = 0; c < 3; c++)
+                D[r * 3 + c] = F[r * 4 + c] - Rb[r * 3 + c];
+            e[r] = F[r * 4 + 3] - tb[r];
+        }
+        for (int i = 0; i < 3; i++) {
+            for (int j = 0; j < 3; j++)
+                for (int r = 0; r < 3; r++)
+                    A[i * 3 + j] += D[r * 3 + i] * D[r * 3 + j];
+            for (int r = 0; r < 3; r++)
+                b[i] -= D[r * 3 + i] * e[r];
+        }
+    }
+    // Cramer's rule (A is symmetric, positive definite: lam on its diagonal)
+    double det = A[0] * (A[4] * A[8] - A[5] * A[7]) - A[1] * (A[3] * A[8] - A[5] * A[6]) + A[2] * (A[3] * A[7] - A[4] * A[6]);
+    for (int k = 0; k < 3; k++) {
+        double M[9];
+        memcpy(M, A, sizeof(M));
+        for (int r = 0; r < 3; r++)
+            M[r * 3 + k] = b[r];
+        double dk = M[0] * (M[4] * M[8] - M[5] * M[7]) - M[1] * (M[3] * M[8] - M[5] * M[6]) + M[2] * (M[3] * M[7] - M[4] * M[6]);
+        out[k] = fabs(det) > 1e-12 ? (float)(dk / det) : (k == 1 ? 1.0f : 0.0f);
+    }
+}
+
+// where a frame's hips are: bone hb's matrix applied to the steady point (x and z)
+static void hips_at(const float * F, const float p[3], float * x, float * z)
+{
+    *x = F[0] * p[0] + F[1] * p[1] + F[2] * p[2] + F[3];
+    *z = F[8] * p[0] + F[9] * p[1] + F[10] * p[2] + F[11];
+}
+
 Band3D * band3d_load(const char * name, int hue)
 {
     // hue: the clothes' turn in degrees, plus 1000 times the hair's dye, plus 10000 times the instrument's colour (40
@@ -414,14 +471,17 @@ Band3D * band3d_load(const char * name, int hue)
     }
     // On their mark: some of World Tour's singing loops wander 85 cm across the stage and back, 26 cm in a single frame,
     // and the mic-down loop stands somewhere else again: the singer flicked left and right. Every frame is brought back
-    // over the loops' middle, keeping a fifth of the sway (the guitars' fret-hand layers are made from their frames, so
+    // over the loops' middle, keeping half the sway (the guitars' fret-hand layers are made from their frames, so
     // a model with them is left as it is)
     if (!m->lbones && m->nframes > 1) {
         int hb = 1 < m->nbones ? 1 : 0;
+        steady_point(m->mats, m->nframes, m->nbones, hb, m->steady);
         double mx = 0, mz = 0;
         for (int f = 0; f < m->nframes; f++) {
-            mx += m->mats[((size_t)f * m->nbones + hb) * 12 + 3];
-            mz += m->mats[((size_t)f * m->nbones + hb) * 12 + 11];
+            float x, z;
+            hips_at(m->mats + ((size_t)f * m->nbones + hb) * 12, m->steady, &x, &z);
+            mx += x;
+            mz += z;
         }
         mx /= m->nframes;
         mz /= m->nframes;
@@ -436,7 +496,9 @@ Band3D * band3d_load(const char * name, int hue)
         }
         for (int f = 0; f < m->nframes; f++) {
             float * F = m->mats + (size_t)f * m->nbones * 12;
-            float ox = (float)(F[hb * 12 + 3] - mx) * 0.8f, oz = (float)(F[hb * 12 + 11] - mz) * 0.8f;
+            float x, z;
+            hips_at(F + hb * 12, m->steady, &x, &z);
+            float ox = (float)(x - mx) * CENTRE, oz = (float)(z - mz) * CENTRE;
             for (int bn = 0; bn < m->nbones; bn++) {
                 if (m->still[bn] && f < still_n)
                     continue;
@@ -474,7 +536,9 @@ Band3D * band3d_load(const char * name, int hue)
                 int hb = 1 < m->nbones ? 1 : 0;
                 for (int f = 0; f < m->alt_frames; f++) {
                     float * F = m->alt + (size_t)f * m->nbones * 12;
-                    float ox = (F[hb * 12 + 3] - m->centre[0]) * 0.8f, oz = (F[hb * 12 + 11] - m->centre[1]) * 0.8f;
+                    float x, z;
+                    hips_at(F + hb * 12, m->steady, &x, &z);
+                    float ox = (x - m->centre[0]) * CENTRE, oz = (z - m->centre[1]) * CENTRE;
                     for (int bn = 0; bn < m->nbones; bn++) {
                         if (m->still[bn]) {
                             memcpy(F + bn * 12, m->mats + (size_t)bn * 12, 12 * sizeof(float));    // the main loop's stand
