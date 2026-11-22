@@ -39,6 +39,9 @@
 #include <stdarg.h>
 #include "audio.h"
 #include "plat.h"
+#ifdef __ANDROID__
+#include <jni.h>
+#endif
 #include "update_apply.h"
 
 static SDL_Window * window;
@@ -715,6 +718,10 @@ static void load_script(const char * path)
                 l.x = atof(tok);
                 tok = strtok(NULL, " \t\r\n");
                 l.y = tok ? atof(tok) : 0;
+                tok = strtok(NULL, " \t\r\n");
+                l.buttons = tok ? (uint32_t)atoi(tok) : 0;      // which finger (0 the first)
+            } else if (strcmp(l.what, "unfinger") == 0) {
+                l.buttons = (uint32_t)atoi(tok);
             } else if (strcmp(l.what, "vjoy") == 0) {
                 // tests: the virtual joystick's input ("b3 1", "h0 1", "a2 32767")
                 snprintf(l.name, sizeof(l.name), "%s", tok);
@@ -934,6 +941,13 @@ bool plat_poll(Pad * pad)
         pad->key_strum = (k[SDL_SCANCODE_UP] ? 1 : 0) | (k[SDL_SCANCODE_DOWN] ? 2 : 0) | (k[SDL_SCANCODE_SPACE] ? 4 : 0);
         if (k[SDL_SCANCODE_RSHIFT] || k[SDL_SCANCODE_LSHIFT])
             pad->buttons |= BTN_SELECT;     // Star Power
+        // the whammy, held: H (by the frets), ; or ' (the right hand's little finger), or Right Ctrl. A key can't move
+        // as a bar does, so held it works the bar up and down five times a second
+        if (k[SDL_SCANCODE_H] || k[SDL_SCANCODE_SEMICOLON] || k[SDL_SCANCODE_APOSTROPHE] || k[SDL_SCANCODE_RCTRL]) {
+            float w = 0.55f + 0.45f * sinf((float)(SDL_GetTicks() % 100000) / 1000.0f * 6.2832f * 5);
+            if (w > fabsf(pad->rx))
+                pad->rx = w;
+        }
     }
     if (back_key) {
         pad->buttons |= BTN_CIRCLE;
@@ -1051,10 +1065,11 @@ bool plat_poll(Pad * pad)
         else if (strcmp(l->what, "finger") == 0 || strcmp(l->what, "unfinger") == 0) {
             // a finger as the screen gives one: a place in the window (0..1 across and down), turned into the game's
             // pixels as a real touch is, by the picture's place now
-            fingers[0].id = 777;
-            fingers[0].down = strcmp(l->what, "finger") == 0;
-            if (fingers[0].down)
-                to_screen((float)l->x, (float)l->y, &fingers[0].x, &fingers[0].y);
+            int fi = l->buttons < MAX_TOUCH ? (int)l->buttons : 0;
+            fingers[fi].id = 777 + fi;
+            fingers[fi].down = strcmp(l->what, "finger") == 0;
+            if (fingers[fi].down)
+                to_screen((float)l->x, (float)l->y, &fingers[fi].x, &fingers[fi].y);
         }
         else if (strcmp(l->what, "bar") == 0)
             script_bar = (float)l->x;
@@ -1232,6 +1247,65 @@ static void audio_callback(void * user, Uint8 * stream, int len)
     audio_frames += frames;
 }
 
+static int audio_have_samples = 512;    // the buffer SDL gave (the clock counts one of them)
+
+#ifdef __ANDROID__
+static int android_latency_ms(void)
+{
+    JNIEnv * env = (JNIEnv *)SDL_AndroidGetJNIEnv();
+    jobject act = (jobject)SDL_AndroidGetActivity();
+    if (!env || !act)
+        return -1;
+    jclass cls = (*env)->GetObjectClass(env, act);
+    jmethodID m = cls ? (*env)->GetStaticMethodID(env, cls, "audioLatencyMs", "()I") : NULL;
+    int v = -1;
+    if (m)
+        v = (*env)->CallStaticIntMethod(env, cls, m);
+    if ((*env)->ExceptionCheck(env)) {
+        (*env)->ExceptionClear(env);
+        v = -1;
+    }
+    if (cls)
+        (*env)->DeleteLocalRef(env, cls);
+    (*env)->DeleteLocalRef(env, act);
+    return v;
+}
+#endif
+
+int plat_audio_latency_ms(bool * estimated)
+{
+    // asked every frame of a song: the phone's answer kept for two seconds (headphones plugged in show up then)
+    static int64_t asked_us = -10000000;
+    static int ms = -1;
+    static bool est;
+    int64_t now = plat_now_us();
+    if (now - asked_us > 2000000) {
+        asked_us = now;
+        int buf = audio_have_samples * 1000 / AUDIO_RATE;
+#ifdef __ANDROID__
+        int total = android_latency_ms();
+        est = total < 0;
+        ms = total >= 0 ? total - buf : -1;         // (the clock already counts the one buffer it mixes)
+        if (ms < 0 && total >= 0)
+            ms = 0;
+#else
+        // the system says nothing: the buffer queued behind the one being mixed, and the system's mixer's own
+#ifdef _WIN32
+        const int mixer = 10;
+#elif defined(__APPLE__)
+        const int mixer = 10;
+#else
+        const int mixer = 20;
+#endif
+        ms = buf + mixer;
+        est = true;
+#endif
+    }
+    if (estimated)
+        *estimated = est;
+    return ms;
+}
+
 void plat_audio_start(void (*mix)(int16_t * out, int frames), void (*started)(int64_t frame, int64_t when_us))
 {
     audio_mix = mix;
@@ -1248,6 +1322,7 @@ void plat_audio_start(void (*mix)(int16_t * out, int frames), void (*started)(in
         fprintf(stderr, "no audio: %s\n", SDL_GetError());
         return;
     }
+    audio_have_samples = have.samples > 0 ? have.samples : 512;
     SDL_PauseAudioDevice(dev, 0);
 }
 
@@ -1456,10 +1531,50 @@ static void haptic_open(void)
 #endif
 }
 
+#ifdef __ANDROID__
+// the activity's haptic(kind): the phone's own tuned tick, click and heavy click (see GHVitaActivity.haptic)
+static void android_haptic(int kind)
+{
+    static jclass cls;
+    static jmethodID m;
+    static bool tried;
+    JNIEnv * env = (JNIEnv *)SDL_AndroidGetJNIEnv();
+    if (!env)
+        return;
+    if (!tried) {
+        tried = true;
+        jobject act = (jobject)SDL_AndroidGetActivity();
+        if (act) {
+            jclass c = (*env)->GetObjectClass(env, act);
+            if (c) {
+                cls = (jclass)(*env)->NewGlobalRef(env, c);
+                m = (*env)->GetStaticMethodID(env, cls, "haptic", "(I)V");
+                (*env)->DeleteLocalRef(env, c);
+            }
+            (*env)->DeleteLocalRef(env, act);
+        }
+        if ((*env)->ExceptionCheck(env)) {
+            (*env)->ExceptionClear(env);
+            m = NULL;
+        }
+    }
+    if (!cls || !m)
+        return;
+    (*env)->CallStaticVoidMethod(env, cls, m, (jint)kind);
+    if ((*env)->ExceptionCheck(env))
+        (*env)->ExceptionClear(env);
+}
+#endif
+
 void plat_haptic(float strength, int ms)
 {
     if (strength <= 0 || ms <= 0)
         return;
+#ifdef __ANDROID__
+    // a tick (light), a click (strong) or a heavy click (Star Power, a long one)
+    android_haptic(ms >= 35 ? 2 : strength >= 0.6f || ms >= 20 ? 1 : 0);
+    return;
+#endif
     if (phone_haptic)
         SDL_HapticRumblePlay(phone_haptic, strength > 1 ? 1 : strength, (Uint32)ms);
 #ifndef __ANDROID__

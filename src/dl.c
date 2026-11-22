@@ -1928,6 +1928,11 @@ static void install_one(Install * in, const char * src, bool move)
         in->added++;
         plat_log("dl: added %s", out);
         fetch_cover(in->job->hit.art, out);
+        {
+            char mark[480];             // (a song come again into its folder: its new audio not looked at yet)
+            snprintf(mark, sizeof(mark), "%s/.shrunk", out);
+            remove(mark);
+        }
         // its audio as it came: playable now. Shrinking every stem to Opus took a Vita minutes a song (Options, Library
         // has it, now or for every download); only WAV, ten times the size, is always shrunk
         if (cfg.shrink_new)

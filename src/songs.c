@@ -626,7 +626,7 @@ static void starter_install(void)
     }
     if (h)
         fclose(h);
-    int copied = 0, updated = 0;
+    int copied = 0, updated = 0, failed = 0;
     bool changed = false;
     while (fgets(row, sizeof(row), l)) {
         // each: its folder in assets/starter (no spaces: the Vita's packager), its folder's name in songs/, its version
@@ -664,6 +664,7 @@ static void starter_install(void)
         }
         if (!ok) {
             plat_log("starter: couldn't copy %s", name);
+            failed++;
             continue;                   // (tried again next time)
         }
         if (k == nh && nh < MOST) {
@@ -684,6 +685,17 @@ static void starter_install(void)
     }
     if (copied || updated)
         plat_log("starter: %d songs added, %d updated", copied, updated);
+#ifdef __ANDROID__
+    // a phone keeps its own copy of the art out of the APK: the starter songs' (42 MB) isn't needed once they're in
+    // (the next update unpacks it again for whatever's new)
+    if (!failed) {
+        char dir[400];
+        snprintf(dir, sizeof(dir), "%sstarter", plat_asset_dir());
+        dl_remove_tree(dir);
+    }
+#else
+    (void)failed;
+#endif
 }
 
 int songs_scan(void (*progress)(int found, const char * converting))
@@ -1005,6 +1017,7 @@ void config_defaults(void)
 {
     memset(&cfg, 0, sizeof(cfg));
     cfg.speed = 5;
+    cfg.hw_latency = true;      // (a settings file from before it was: on only where no offset was calibrated)
     cfg.haptics = 1;            // (a phone's light tick on each fret: there's nothing under the finger to feel otherwise)
     cfg.song_speed = 100;
     cfg.frame_rate = 60;
@@ -1035,6 +1048,7 @@ void config_load(void)
     config_defaults();
     int look = 0, notes_look = 0, old_flash = 0, defaults2 = 0;
     bool flat = false;   // notes_look: settings saved since notes face you by default
+    bool hw_latency_said = false;
     char path[400];
     snprintf(path, sizeof(path), "%ssettings.txt", player_dir());
     FILE * f = fopen(path, "r");
@@ -1192,6 +1206,10 @@ void config_load(void)
             cfg.haptics = n < 0 ? 0 : n > 2 ? 2 : n;
         else if (strcmp(k, "shrink_new") == 0)
             cfg.shrink_new = n != 0;
+        else if (strcmp(k, "hw_latency") == 0) {
+            cfg.hw_latency = n != 0;
+            hw_latency_said = true;
+        }
         else if (strcmp(k, "layout") == 0)
             cfg.layout = n;
         else if (strcmp(k, "drum_layout") == 0)
@@ -1223,6 +1241,10 @@ void config_load(void)
     }
     if (old_flash == 3)
         cfg.engine = 1;
+    // settings from before "Apply hardware latency": on only where no offset was calibrated (a calibrated one already
+    // has the hardware's latency in it, and would count it twice)
+    if (!hw_latency_said)
+        cfg.hw_latency = cfg.offset_ms == 0;
     fclose(f);
     // notes lying on the neck were the default before: a file from then gets them facing you, once; after that it's
     // whatever the player picked
@@ -1279,7 +1301,8 @@ void config_save(void)
     fprintf(f, "backdrop = %d\nhit_ratings = %d\nhw_length = %d\nsudden_death = %d\nhard_rock = %d\n",
             cfg.backdrop, cfg.hit_ratings, cfg.hw_length, cfg.sudden_death, cfg.hard_rock);
     fprintf(f, "engine = %d\nnote_steps = %d\nkeep_singing = %d\nvoice_mix = %d\nvoice_level = %d\n", cfg.engine, cfg.note_steps, cfg.keep_singing, cfg.voice_style, cfg.voice_level);
-    fprintf(f, "video_ms = %d\nhaptics = %d\nshrink_new = %d\n", cfg.video_ms, cfg.haptics, cfg.shrink_new);
+    fprintf(f, "video_ms = %d\nhaptics = %d\nshrink_new = %d\nhw_latency = %d\n", cfg.video_ms, cfg.haptics, cfg.shrink_new,
+            cfg.hw_latency);
     fclose(f);
     remove(path);
     rename(tmp, path);

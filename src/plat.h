@@ -111,6 +111,9 @@ void plat_sleep_us(int us);
 // 0: light (menus), 1: full speed (a song)
 void plat_set_perf(int level);
 void plat_busy(bool on);            // downloads or installs working in a menu: a Vita's full clocks meanwhile
+// the sound's delay the device reports beyond what the song's clock counts (its mixer, speaker, Bluetooth headphones):
+// Clone Hero's hardware latency. *estimated: the system doesn't say, it's the buffers' size. -1: unknown
+int plat_audio_latency_ms(bool * estimated);
 struct tm;
 void plat_local_time(struct tm * out);  // the date and time as the console's clock is set (its own time zone)
 int plat_battery(bool * charging);      // % of charge left, -1 where there's no battery to tell

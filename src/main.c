@@ -462,6 +462,7 @@ static void menu_touch(void)
     static float sx, sy, lx, ly, last_y, vel, fling, fling_acc;
     static double t0, last_t;
     static bool moved, two;
+    static int land_screen = -1;    // the screen the finger landed on: lifted on another, it isn't a tap there
     static struct { float x, y, w, h; int kind, val; } taps[96];
     static int ntaps, q_moves;
     static bool q_cross, rows;
@@ -528,6 +529,7 @@ static void menu_touch(void)
     if (id < 0 && pad.ntouch > 0) {
         // a finger lands: what could be tapped, as it was drawn when it did
         id = pad.touch_id[0];
+        land_screen = screen;
         at = 0;
         sx = lx = pad.touch_x[0];
         sy = ly = last_y = pad.touch_y[0];
@@ -627,6 +629,8 @@ static void menu_touch(void)
     }
     // lifted
     id = -1;
+    if (screen != land_screen)
+        return;         // (a pause chip pressed in a song as it landed: its lift came as a tap on the pause menu, RESUME)
     if (moved) {
         if (rows && !playing && fabsf(vel) > (list_scrolls_last ? 250 : 700)) {
             fling = vel;                        // flicked: it carries on
@@ -637,7 +641,10 @@ static void menu_touch(void)
     if (now_s - t0 > 0.6)
         return;
     uint32_t b = 0;
-    if (playing) {
+    if (playing && game_touch_pads && !game_vocal_part()) {
+        // the song's own buttons are the game's, each finger as it lands (game_touch_button_at): one lifting here
+        // would press them a second time
+    } else if (playing) {
         if ((sy < 84 || (game_vocal_part() && sy < 126)) && sx > SCREEN_W - 150)
             b = BTN_START;
         else if (plat_below() > 0 && game_vocal_part() && sy > SCREEN_H + 20 && sy < SCREEN_H + 170 && sx > SCREEN_W - 270)
@@ -5422,13 +5429,13 @@ enum { O_SPEED, O_HIGHWAY, O_VENUE, O_BAND, O_SING, O_SINGDIFF, O_OFFSET, O_LAYO
        O_CAMERA, O_HWALPHA, O_VLIGHT, O_FLASH, O_POPUPS, O_TIMING, O_LIVE, O_VANISH, O_MISSSND, O_REAR, O_BEND, O_COUNTDOWN,
        O_RESET, O_FIVEPADS, O_DOUBLEKICK, O_EASYSUS, O_COUNTIN, O_SCREENS, O_PROGRESS, O_CUPS, O_AUTOREPRESS, O_FLATNOTES, O_NOTESIZE, O_WOBBLE, O_FIRE, O_CROWDHANDS, O_VIGNETTE, O_LYRICS, O_MENUMUSIC, O_SINGSP, O_SHRINKCHECK, O_GHOST, O_RIVAL, O_WINDOW, O_LIGHTFX, O_SONGSPEED,
        O_FRAMERATE, O_STILLCAM, O_PRESET,
-       O_BACKDROP, O_RATINGS, O_HWLEN, O_SUDDEN, O_HARDROCK, O_ENGINE, O_STEPS, O_PICK0, O_PICK1, O_PICK2, O_PICK3, O_BAND3D, O_BANDCAM, O_KEEPSING, O_VOICESTYLE, O_TOUCHFRETS, O_STRUM, O_VOFFSET, O_HAPTICS, O_CONTROLLERS, O_SHRINKNEW, O_COUNT };
+       O_BACKDROP, O_RATINGS, O_HWLEN, O_SUDDEN, O_HARDROCK, O_ENGINE, O_STEPS, O_PICK0, O_PICK1, O_PICK2, O_PICK3, O_BAND3D, O_BANDCAM, O_KEEPSING, O_VOICESTYLE, O_TOUCHFRETS, O_STRUM, O_VOFFSET, O_HAPTICS, O_CONTROLLERS, O_SHRINKNEW, O_HWLAT, O_COUNT };
 
 // the options by subject, L and R between them
 enum { OPT_TABS = 8, OPT_TAB_MAX = 20 };
 static const char * opt_tab_names[OPT_TABS] = {"GAME", "CONTROLS", "HIGHWAY", "STAGE", "SCREEN", "GRAPHICS", "SOUND", "LIBRARY"};
 static const int opt_tabs[OPT_TABS][OPT_TAB_MAX + 1] = {
-    {O_SPEED, O_SONGSPEED, O_OFFSET, O_VOFFSET, O_WINDOW, O_ENGINE, O_STEPS, O_SUDDEN, O_HARDROCK, O_NOFAIL, O_EASYSUS, O_AUTOREPRESS, O_VANISH, O_COUNTDOWN, O_SING, O_SINGDIFF, O_KEEPSING, O_RIVAL, O_RESET, -1},
+    {O_SPEED, O_SONGSPEED, O_OFFSET, O_HWLAT, O_VOFFSET, O_WINDOW, O_ENGINE, O_STEPS, O_SUDDEN, O_HARDROCK, O_NOFAIL, O_EASYSUS, O_AUTOREPRESS, O_VANISH, O_COUNTDOWN, O_SING, O_SINGDIFF, O_KEEPSING, O_RIVAL, O_RESET, -1},
     {O_CONTROLLERS, O_STRUM, O_TOUCHFRETS, O_HAPTICS, O_LAYOUT, O_DRUMKEYS, O_FIVEPADS, O_DOUBLEKICK, O_LEFTY, O_TILT, O_REAR, O_SINGSP, -1},
     {O_HIGHWAY, O_HWALPHA, O_CAMERA, O_CUPS, O_FLATNOTES, O_NOTESIZE, O_WOBBLE, O_FIRE, -1},
     {O_VENUE, O_VLIGHT, O_BAND, O_BAND3D, O_BANDCAM, O_PICK1, O_PICK2, O_PICK3, O_PICK0, O_CROWDHANDS, O_VIGNETTE, O_SCREENS, O_FLASH, -1},
@@ -5508,6 +5515,55 @@ static int shrink_worker(void * arg)
     return 0;
 }
 
+// The space the downloads' audio takes, got back while the game's left alone: after half a minute with no button or
+// finger in a menu (no song, no download), each song not yet in Opus is shrunk, a song at a time, sleeping the moment
+// anything's pressed. The songs' folders are copied first: the list can change under the worker meanwhile
+static char (*idle_list)[400];
+static int idle_n;
+static double idle_next_try;
+
+static int idle_shrink_worker(void * arg)
+{
+    (void)arg;
+    shrink_idle_job(true);
+    int done = 0;
+    for (int i = 0; i < idle_n && shrink_running; i++) {
+        if (shrink_done(idle_list[i]))
+            continue;
+        const char * base = strrchr(idle_list[i], '/');
+        snprintf(shrink_cur, sizeof(shrink_cur), "%s", base ? base + 1 : idle_list[i]);
+        shrink_song(idle_list[i]);
+        shrink_done_n++;
+        done++;
+    }
+    shrink_idle_job(false);
+    if (done)
+        plat_log("shrink: %d songs shrunk while the game was left alone", done);
+    free(idle_list);
+    idle_list = NULL;
+    shrink_cur[0] = 0;
+    shrink_running = false;
+    return 0;
+}
+
+static void idle_shrink(bool idle)
+{
+    shrink_hold(!idle);
+    if (!idle || shrink_running || now_s < idle_next_try || !songs_count())
+        return;
+    idle_next_try = now_s + 600;            // walked again in ten minutes (what's downloaded meanwhile)
+    idle_n = songs_count();
+    idle_list = malloc((size_t)idle_n * sizeof(*idle_list));
+    if (!idle_list)
+        return;
+    for (int i = 0; i < idle_n; i++)
+        snprintf(idle_list[i], sizeof(idle_list[i]), "%s", songs_get(i)->folder);
+    shrink_done_n = 0;
+    shrink_all_n = 0;
+    shrink_running = true;
+    plat_thread("shrink_idle", idle_shrink_worker, NULL, PLAT_BACKGROUND);
+}
+
 static int opt_tab_count(void)
 {
     int n = 0;
@@ -5571,6 +5627,16 @@ static void option_text(int i, char * name, char * value, size_t n)
             b += plat_ctrl_bound(i);
         strcpy(name, "Controllers and guitars");
         snprintf(value, n, "%d connected, %d set up", c, b);
+        break;
+    }
+    case O_HWLAT: {
+        bool est = false;
+        int hw = plat_audio_latency_ms(&est);
+        strcpy(name, "Apply hardware latency");
+        if (hw < 0)
+            snprintf(value, n, "%s (unknown)", cfg.hw_latency ? "On" : "Off");
+        else
+            snprintf(value, n, "%s (%s%d ms)", cfg.hw_latency ? "On" : "Off", est ? "~" : "", hw);
         break;
     }
     case O_SHRINKNEW:
@@ -5770,6 +5836,7 @@ static void change_option(int i, int d)
     case O_OFFSET: cfg.offset_ms = clampi(cfg.offset_ms + d * 5, -300, 300); break;
     case O_VOFFSET: cfg.video_ms = clampi(cfg.video_ms + d * 5, -300, 300); break;
     case O_SHRINKNEW: cfg.shrink_new = !cfg.shrink_new; break;
+    case O_HWLAT: cfg.hw_latency = !cfg.hw_latency; break;
     case O_HAPTICS:
         cfg.haptics = (cfg.haptics + d + 3) % 3;
         if (cfg.haptics)
@@ -6119,8 +6186,10 @@ static void options_screen(void)
         text = "Any guitar or controller: press each fret, the strum, Star Power and the whammy once, and it plays as a guitar.";
     if (opt == O_HAPTICS)
         text = "A tick under your finger for every fret pressed on the screen.";
+    if (opt == O_HWLAT)
+        text = "Adds the delay your device reports for its sound (its speaker, Bluetooth headphones) to the audio offset, and follows it when you change outputs.";
     if (opt == O_SHRINKNEW)
-        text = "Off: a download plays as soon as it's in. On: its audio is shrunk to Opus first (a third of the space; minutes a song on a Vita).";
+        text = "Off: a download plays at once, and the game shrinks its audio itself when it's left alone in a menu. On: shrunk first (slow on a Vita).";
     if (opt == O_TOUCHFRETS)
         text = cfg.touch_frets == 2 ? "Holding it: green, red, yellow on the left edge for the left thumb, blue and orange on the right edge."
              : cfg.touch_frets == 1 ? "Two hands, as A S and J K L: green and red on the left, yellow, blue, orange on the right."
@@ -7173,6 +7242,11 @@ static void rockers_screen(void)
 static void news_screen(void)
 {
     static const char * const lines[] = {
+        "Held upright, STAR POWER is a button that's always there (lit when it's ready) and works with your other fingers on the frets; it and PAUSE answer where they're drawn on every phone (on 16:9 phones the taps were tested over the picture). On its side, the corners reach into the black bars.",
+        "Whammy on phones: rub the finger that holds a long note up and down. On a PC keyboard: hold H, ; or ' (Space is the open note, Shift Star Power: shown at the start of a song).",
+        "Apply hardware latency (Options, Game), as Clone Hero has it: the delay your device reports for its sound (its speaker, Bluetooth headphones) is added to the audio offset by itself, and follows when you switch outputs.",
+        "Vibration on phones uses the phone's own crisp click effects, a heavy click when Star Power goes on.",
+        "Storage: phones deleted none of the updates they downloaded (each is the whole game, 140 MB); now they do, and old art from earlier builds is cleared. The Vita clears the files an update replaced once the new build starts, replays are capped, and songs' audio is shrunk in the background while the game is left alone in a menu (every song still downloads and plays either way).",
         "Downloads are faster, the Vita's most: each connection keeps far more in flight (a site an ocean away was held to a couple of hundred KB a second), writes reach the card in long runs, and the Vita runs at full speed while it downloads. A new song plays as soon as it's in: its audio isn't re-encoded first any more (that took a Vita minutes a song and made the menus lag; Options, Library turns it back on).",
         "Songs downloaded several at once can't mix their files any more (the unpacking shared one buffer between downloads).",
         "Any guitar or controller, on PC, phone and Vita (Options, Controls, Controllers): plug it in, press each fret, the strum, Star Power (or tilt) and the whammy once, and it plays as a guitar, strummed. PS3, Wii, Rock Band, Xbox and no-name guitars, adapters, pads; on a Vita the PS TV's controllers and the ones plugins add. An Xbox 360 guitar works as it comes, its tilt now Star Power.",
@@ -7350,8 +7424,11 @@ static void calibrate_screen(void)
         if (done && (pressed & BTN_TRIANGLE)) {
             if (video)
                 cfg.video_ms = clampi(measured, -300, 300);
-            else
-                cfg.offset_ms = clampi(measured, -300, 300);
+            else {
+                // with the hardware's latency applied, the offset is what's left of the measured delay after it
+                int hw = cfg.hw_latency ? plat_audio_latency_ms(NULL) : 0;
+                cfg.offset_ms = clampi(measured - (hw > 0 ? hw : 0), -300, 300);
+            }
             config_save();
             ui_sound(SND_UI_SELECT);
         } else
@@ -7421,11 +7498,18 @@ static void calibrate_screen(void)
     else
         snprintf(s, sizeof(s), "%s", "Waiting for your taps");
     font_draw(res.ui, s, SCREEN_W / 2, 326, 28, RGBA(255, 230, 160, 255), ALIGN_CENTER);
-    snprintf(s, sizeof(s), "Now: audio offset %+d ms   video offset %+d ms", cfg.offset_ms, cfg.video_ms);
+    {
+        int hw = cfg.hw_latency ? plat_audio_latency_ms(NULL) : -1;
+        if (hw >= 0)
+            snprintf(s, sizeof(s), "Now: audio %+d ms + hardware %d ms   video %+d ms", cfg.offset_ms, hw, cfg.video_ms);
+        else
+            snprintf(s, sizeof(s), "Now: audio offset %+d ms   video offset %+d ms", cfg.offset_ms, cfg.video_ms);
+    }
     font_draw(res.ui, s, SCREEN_W / 2, 366, 22, RGBA(200, 200, 200, 255), ALIGN_CENTER);
     if (done) {
+        int hw = !video && cfg.hw_latency ? plat_audio_latency_ms(NULL) : 0;
         snprintf(s, sizeof(s), touch_only ? "APPLY sets the %s offset to %+d ms" : "Triangle applies it: the %s offset becomes %+d ms",
-                 video ? "video" : "audio", measured);
+                 video ? "video" : "audio", measured - (hw > 0 ? hw : 0));
         font_draw(res.ui, s, SCREEN_W / 2, 408, 26, RGBA(120, 220, 255, 255), ALIGN_CENTER);
     }
     font_draw(res.ui, video ? "Square: calibrate the sound instead" : "Square: calibrate the screen instead (a TV, a slow display)",
@@ -8370,7 +8454,16 @@ int main(void)
             }
         }
         take_downloads();
-        plat_busy(dl_jobs_active() > 0 || shrink_running);
+        plat_busy(dl_jobs_active() > 0 || (shrink_running && !idle_list));
+        {
+            // left alone in a menu: the idle shrink may work (see idle_shrink)
+            static double last_input;
+            if (pressed || pad.buttons || pad.ntouch)
+                last_input = now_s;
+            bool song = screen == S_PLAY || screen == S_PAUSE || screen == S_RESUME;
+            idle_shrink(!song && now_s - last_input > 30 && dl_jobs_active() == 0 && screen != S_MULTI &&
+                        screen != S_MLOBBY && screen != S_MSHARE);
+        }
         {
             // a controller just plugged in that nothing knows: say where it's set up
             int nd = plat_ctrl_new();

@@ -242,6 +242,68 @@ void replay_wait(void)
         plat_sleep_us(20000);
 }
 
+// the replays kept in bounds: two a chart (the last run, the best) mounted up with every chart played, a megabyte or
+// more each with singing. Past REPLAYS_KEPT files the oldest last runs go, then the oldest bests
+#define REPLAYS_KEPT 400
+static volatile bool pruning;
+
+static int prune_thread(void * arg)
+{
+    (void)arg;
+    char dir[400];
+    replay_dir(dir, sizeof(dir));
+    DIR * d = opendir(dir);
+    typedef struct { char name[64]; long mtime; bool best; } Old;
+    Old * v = NULL;
+    int n = 0, cap = 0;
+    struct dirent * e;
+    while (d && (e = readdir(d))) {
+        size_t len = strlen(e->d_name);
+        if (len < 5 || len >= sizeof(v->name) || strcmp(e->d_name + len - 4, ".ghr"))
+            continue;
+        char p[480];
+        struct stat st;
+        snprintf(p, sizeof(p), "%s/%s", dir, e->d_name);
+        if (stat(p, &st) != 0)
+            continue;
+        if (n == cap) {
+            cap = cap ? cap * 2 : 256;
+            Old * w = realloc(v, (size_t)cap * sizeof(Old));
+            if (!w)
+                break;
+            v = w;
+        }
+        snprintf(v[n].name, sizeof(v[n].name), "%s", e->d_name);
+        v[n].mtime = (long)st.st_mtime;
+        v[n].best = strstr(e->d_name, "_best") != NULL;
+        n++;
+    }
+    if (d)
+        closedir(d);
+    int gone = 0;
+    for (int pass = 0; pass < 2 && n - gone > REPLAYS_KEPT; pass++) {
+        // the oldest of the kind first: last runs, then bests
+        for (;;) {
+            int oldest = -1;
+            for (int i = 0; i < n; i++)
+                if (v[i].name[0] && v[i].best == (pass == 1) && (oldest < 0 || v[i].mtime < v[oldest].mtime))
+                    oldest = i;
+            if (oldest < 0 || n - gone <= REPLAYS_KEPT)
+                break;
+            char p[480];
+            snprintf(p, sizeof(p), "%s/%s", dir, v[oldest].name);
+            remove(p);
+            v[oldest].name[0] = 0;
+            gone++;
+        }
+    }
+    free(v);
+    if (gone)
+        plat_log("replay: %d old replays let go (%d kept)", gone, REPLAYS_KEPT);
+    pruning = false;
+    return 0;
+}
+
 bool replay_save(const Song * song, const ReplayInfo * in)
 {
     if (!replay_rec_ok() || !song)
@@ -274,6 +336,10 @@ bool replay_save(const Song * song, const ReplayInfo * in)
     if (to_best)
         write_file(best, &info, &cfg, rec.f, voice);
     plat_log("replay: %s %d frames, %d s of singing", ok ? "kept" : "couldn't keep", rec.n, info.voice_n / VOICE_RATE);
+    if (ok && !pruning) {
+        pruning = true;
+        plat_thread("replay_prune", prune_thread, NULL, PLAT_BACKGROUND);
+    }
     // with the speakers kept, the song comes out of the singing on a thread (and the files are written again)
     RFrame * f = ok && voice && ref ? malloc((size_t)rec.n * sizeof(RFrame)) : NULL;
     if (f) {

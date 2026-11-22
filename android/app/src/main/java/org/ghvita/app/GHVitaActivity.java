@@ -24,7 +24,36 @@ public class GHVitaActivity extends SDLActivity {
             android.util.Log.e("GHVita", "unpacking the art", e);
         }
         super.onCreate(savedInstanceState);
+        dropOldUpdates(null);
         startUpdateCheck(true);
+    }
+
+    // the downloaded updates, once they're in (or another's coming): each is the whole game, 140 MB, and none was ever
+    // deleted, so every update the phone took stayed in its storage
+    private void dropOldUpdates(java.io.File keep) {
+        try {
+            int mine = getPackageManager().getPackageInfo(getPackageName(), 0).versionCode;
+            java.io.File[] fs = new java.io.File(getExternalCacheDir(), "update").listFiles();
+            if (fs == null)
+                return;
+            for (java.io.File f : fs) {
+                if (keep != null && f.equals(keep))
+                    continue;
+                String n = f.getName();
+                int b = -1;
+                if (n.startsWith("GHVita-") && n.endsWith(".apk"))
+                    try {
+                        b = Integer.parseInt(n.substring(7, n.length() - 4));
+                    } catch (NumberFormatException e) {
+                        b = -1;
+                    }
+                boolean stale = n.equals("download.part") && f.lastModified() < System.currentTimeMillis() - 3600 * 1000L;
+                if (keep != null || b <= mine || stale)
+                    f.delete();
+            }
+        } catch (Exception e) {
+            android.util.Log.w("GHVita", "old updates", e);
+        }
     }
 
     // the phone's own updates: the "android" release on GitHub, checked in the background at each start and again when
@@ -296,6 +325,7 @@ public class GHVitaActivity extends SDLActivity {
         java.io.File dir = new java.io.File(getExternalCacheDir(), "update");
         dir.mkdirs();
         java.io.File out = new java.io.File(dir, "GHVita-" + latest + ".apk");
+        dropOldUpdates(out);                // (any other build's download: only this one's kept)
         if (!out.exists() || out.length() < 1000000) {
             java.io.File part = new java.io.File(dir, "download.part");
             OutputStream o = new FileOutputStream(part);
@@ -335,6 +365,92 @@ public class GHVitaActivity extends SDLActivity {
         install(out);
     }
 
+    // A tick under the finger: kind 0 a light tick (a fret, a button), 1 a click (a fret on Strong), 2 a heavy click (Star
+    // Power). The phone's own tuned effects where it has them (crisp, the same feel on every phone); else a short pulse
+    // at a set strength. On a thread of its own: a vibration is a call into the system, never the game's frame's time
+    private static android.os.Vibrator vib;
+    private static final java.util.concurrent.ExecutorService buzz = java.util.concurrent.Executors.newSingleThreadExecutor();
+    private static int effectsOk = -1;  // the phone does the predefined effects: -1 not asked yet
+
+    public static void haptic(final int kind) {
+        buzz.execute(new Runnable() {
+            public void run() {
+                try {
+                    if (vib == null) {
+                        android.content.Context ctx = SDLActivity.getContext();
+                        if (ctx == null)
+                            return;
+                        if (android.os.Build.VERSION.SDK_INT >= 31) {
+                            android.os.VibratorManager vm = (android.os.VibratorManager) ctx.getSystemService(android.content.Context.VIBRATOR_MANAGER_SERVICE);
+                            vib = vm != null ? vm.getDefaultVibrator() : null;
+                        } else
+                            vib = (android.os.Vibrator) ctx.getSystemService(android.content.Context.VIBRATOR_SERVICE);
+                    }
+                    if (vib == null || !vib.hasVibrator())
+                        return;
+                    int effect = kind == 2 ? android.os.VibrationEffect.EFFECT_HEAVY_CLICK
+                               : kind == 1 ? android.os.VibrationEffect.EFFECT_CLICK : android.os.VibrationEffect.EFFECT_TICK;
+                    if (effectsOk < 0) {
+                        effectsOk = 0;
+                        if (android.os.Build.VERSION.SDK_INT >= 30) {
+                            int[] s = vib.areEffectsSupported(android.os.VibrationEffect.EFFECT_TICK, android.os.VibrationEffect.EFFECT_CLICK,
+                                                              android.os.VibrationEffect.EFFECT_HEAVY_CLICK);
+                            effectsOk = s[0] == android.os.Vibrator.VIBRATION_EFFECT_SUPPORT_YES && s[1] == android.os.Vibrator.VIBRATION_EFFECT_SUPPORT_YES ? 1 : 0;
+                        } else if (android.os.Build.VERSION.SDK_INT == 29)
+                            effectsOk = 1;      // (Android 10 has them, and can't say whether they're tuned)
+                    }
+                    if (effectsOk == 1 && android.os.Build.VERSION.SDK_INT >= 29) {
+                        vib.vibrate(android.os.VibrationEffect.createPredefined(effect));
+                        return;
+                    }
+                    // a pulse: long enough for the motor to be felt, strong where the phone can set the strength
+                    long ms = kind == 2 ? 45 : kind == 1 ? 25 : 18;
+                    int amp = kind == 2 ? 255 : kind == 1 ? 210 : 150;
+                    vib.vibrate(android.os.VibrationEffect.createOneShot(ms, vib.hasAmplitudeControl() ? amp : android.os.VibrationEffect.DEFAULT_AMPLITUDE));
+                } catch (Throwable e) {
+                    android.util.Log.w("GHVita", "haptic", e);
+                }
+            }
+        });
+    }
+
+    // The sound's own delay as the phone reports it: its mixer, its speaker, the Bluetooth headphones on it (Clone
+    // Hero's "hardware latency"). The game adds it to the audio offset when "Apply hardware latency" is on. -1: the
+    // phone won't say
+    public static int audioLatencyMs() {
+        try {
+            Class<?> c = Class.forName("org.libsdl.app.SDLAudioManager");
+            java.lang.reflect.Field f = c.getDeclaredField("mAudioTrack");
+            f.setAccessible(true);
+            android.media.AudioTrack t = (android.media.AudioTrack) f.get(null);
+            if (t == null)
+                return -1;
+            try {
+                // the track's whole latency (its buffer, the mixer, the output): what media players use
+                java.lang.reflect.Method g = android.media.AudioTrack.class.getMethod("getLatency");
+                int v = (Integer) g.invoke(t);
+                if (v > 0 && v < 2000)
+                    return v;
+            } catch (Throwable e) {
+                // not on this phone: the public way below
+            }
+            // the track's buffer, and how far behind the frames the mixer has taken the speaker is
+            android.media.AudioTimestamp ts = new android.media.AudioTimestamp();
+            if (t.getTimestamp(ts)) {
+                int rate = t.getSampleRate();
+                long head = t.getPlaybackHeadPosition() & 0xffffffffL;
+                double heard = ts.framePosition + (System.nanoTime() - ts.nanoTime) * (double) rate / 1e9;
+                double pipe = (head - heard) * 1000.0 / rate, buf = t.getBufferSizeInFrames() * 1000.0 / rate;
+                int v = (int) Math.round(pipe + buf);
+                if (v > 0 && v < 2000)
+                    return v;
+            }
+        } catch (Throwable e) {
+            android.util.Log.w("GHVita", "audio latency", e);
+        }
+        return -1;
+    }
+
     private void unpack() throws Exception {
         File root = new File(getFilesDir(), "assets");
         File stamp = new File(root, ".build");
@@ -347,6 +463,9 @@ public class GHVitaActivity extends SDLActivity {
             if (n > 0 && new String(b, 0, n).equals(want))
                 return;
         }
+        // the last build's art out first: what this one no longer has stayed behind for good (renamed and dropped
+        // files from every build there's been)
+        wipe(root);
         copy(getAssets(), "ghv", root);
         OutputStream out = new FileOutputStream(stamp);
         out.write(want.getBytes());
@@ -355,6 +474,14 @@ public class GHVitaActivity extends SDLActivity {
         File ext = getExternalFilesDir(null);
         if (ext != null)
             new File(ext, "songs").mkdirs();
+    }
+
+    private static void wipe(File f) {
+        File[] in = f.listFiles();
+        if (in != null)
+            for (File c : in)
+                wipe(c);
+        f.delete();
     }
 
     private void copy(AssetManager am, String from, File to) throws Exception {

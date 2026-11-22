@@ -137,11 +137,23 @@ void shrink_defer(bool defer)
     defer_during_play = defer;
 }
 
+static volatile bool idle_job, hold_now;
+
+void shrink_idle_job(bool on)
+{
+    idle_job = on;
+}
+
+void shrink_hold(bool hold)
+{
+    hold_now = hold;
+}
+
 static void wait_for_game(void)
 {
     if (defer_during_play)
         return;
-    while (audio_song_active())
+    while (audio_song_active() || (idle_job && hold_now))
         plat_sleep_us(200000);
 }
 
@@ -401,8 +413,19 @@ bool shrink_old(const char * folder)
     return old;
 }
 
+// a song looked at already: shrunk, or its audio kept because Opus came out no smaller (a small Vorbis already). Without
+// this every look encoded those again only to throw it away
+#define SHRUNK_MARK ".shrunk"
+
 bool shrink_done(const char * folder)
 {
+    char mark[720];
+    snprintf(mark, sizeof(mark), "%s/" SHRUNK_MARK, folder);
+    FILE * m = fopen(mark, "rb");
+    if (m) {
+        fclose(m);
+        return true;
+    }
     DIR * d = opendir(folder);
     if (!d)
         return false;
@@ -436,6 +459,14 @@ static void shrink_some(const char * folder, bool wav_only)
             continue;
         if (!is_opus(path))
             shrink_stem(path, n == 1 ? ONE_STEM : STEM);
+    }
+    if (!wav_only) {
+        // looked at: not again (a new download into the folder is a new folder, or replaces this mark with its files)
+        char mark[720];
+        snprintf(mark, sizeof(mark), "%s/" SHRUNK_MARK, folder);
+        FILE * m = fopen(mark, "wb");
+        if (m)
+            fclose(m);
     }
 }
 

@@ -3998,6 +3998,13 @@ static float gf_y(double n)
 
 // where on the highway something due at time `when` is drawn now. With 24 fps notes the highway moves on Guitar
 // Flash's clock, in 24ths of a second, whatever the frame rate
+// the audio offset as the song's clock uses it: the player's, and the device's own latency when that's applied
+int game_audio_offset_ms(void)
+{
+    int hw = cfg.hw_latency ? plat_audio_latency_ms(NULL) : 0;
+    return cfg.offset_ms + (hw > 0 ? hw : 0);
+}
+
 static double draw_now(void)
 {
     // (the video offset: a screen that shows each frame late has the highway drawn that much ahead of the judging)
@@ -4643,6 +4650,8 @@ static void activate_sp(void)
     G.pyro_t = G.t;
     party();
     popup("STAR POWER!");
+    if (cfg.haptics && game_touch_pads)
+        plat_haptic(1.0f, 45);              // a heavy click: it's on
     sound_play(res.snd[SND_SP_DEPLOY], 0.9f, false);
     sound_play(res.snd[SND_SP_CROWD], cfg.crowd_vol * 0.06f, false);
 #ifndef __vita__
@@ -4930,7 +4939,11 @@ static int pad_lane(int k)
 
 // the k-th pad from the left, by the Touch frets setting: where it's drawn (x0..x1, from top to the screen's bottom)
 // and how high up the screen a finger still counts for it (reach)
-#define PORTRAIT_BAND (plat_below() - 84)   // the strip under the picture but the song's name and pause   // a phone held upright: the pads' band at the bottom, in game units (what the strip under the picture leaves)
+// held upright, the strip under the picture: a row of chips at its top (pause, Star Power), the song's name under them
+// when there's room for it, then the pads' band to the bottom
+#define PORTRAIT_CHIPS 84
+#define PORTRAIT_NAME (plat_below() > 330 ? 52.0f : 0.0f)
+#define PORTRAIT_BAND (plat_below() - PORTRAIT_CHIPS - PORTRAIT_NAME)   // a phone held upright: the pads' band at the bottom, in game units (what the strip under the picture leaves)
 #define PAD_H 52.0f            // the pads drawn: a strip under the cups (the columns over them take taps too)
 #define OPEN_H 22.0f            // the open bar: the top of the pads' strip, the pads under it
 static void pad_rect(int k, float * x0, float * x1, float * top, float * reach)
@@ -4990,6 +5003,70 @@ static bool open_bar(void)
             has = G.part->notes[i].frets & FRET_OPEN;
     }
     return has;
+}
+
+// The song's own touch buttons (the frets aside): pause and Star Power. One place says where they are, for the drawing
+// and for the fingers both (held upright the fingers were tested where the chips used to be: on a 16:9 phone over the
+// picture, nowhere near the chips). Game pixels, y past SCREEN_H in the strip under the picture. false: no such button
+enum { TB_PAUSE, TB_STAR };
+static bool touch_button(int which, float * x0, float * y0, float * x1, float * y1)
+{
+    if (!game_touch_pads || G.vocal || G.lanes <= 0)
+        return false;
+    float below = plat_below();
+    if (below > 0) {
+        // held upright: chips at the top of the strip, the pause on the right, Star Power on the left
+        float h = 56, y = SCREEN_H + (PORTRAIT_CHIPS - h) / 2;
+        if (which == TB_PAUSE) {
+            *x0 = SCREEN_W - PORTRAIT_CROP - 160;
+            *x1 = SCREEN_W - PORTRAIT_CROP - 4;
+        } else {
+            *x0 = PORTRAIT_CROP + 4;
+            *x1 = PORTRAIT_CROP + 230;
+        }
+        *y0 = y;
+        *y1 = y + h;
+        return true;
+    }
+    // on its side: the pause in the top right corner; Star Power in the top left when strumming (a tap above the
+    // pads is the strum then)
+    if (which == TB_PAUSE) {
+        *x0 = SCREEN_W - 150;
+        *x1 = SCREEN_W;
+        *y0 = 0;
+        *y1 = 84;
+        return true;
+    }
+    if (!strum_now || G.drums)
+        return false;
+    *x0 = 0;
+    *x1 = 170;
+    *y0 = 0;
+    *y1 = 96;
+    return true;
+}
+
+static bool on_touch_button(int which, float x, float y)
+{
+    float x0, y0, x1, y1;
+    if (!touch_button(which, &x0, &y0, &x1, &y1))
+        return false;
+    if (plat_below() <= 0) {
+        // on its side the corners reach into the bars beside the picture (a phone wider than it: a thumb going for the
+        // corner lands there) and over its top edge
+        if (x0 <= 0)
+            x0 = -1e9f;
+        if (x1 >= SCREEN_W)
+            x1 = 1e9f;
+        if (y0 <= 0)
+            y0 = -1e9f;
+    }
+    return x >= x0 && x <= x1 && y >= y0 && y <= y1;
+}
+
+bool game_touch_button_at(float x, float y)
+{
+    return on_touch_button(TB_PAUSE, x, y) || on_touch_button(TB_STAR, x, y);
 }
 
 static int touch_lane_at(float x, float y)
@@ -5218,7 +5295,7 @@ int game_update(const Pad * pad, uint32_t pressed)
         return GAME_PAUSE;
     if (G.failed)
         return game_tick(pad, 0, NULL);         // the run failed there: the song winds down as it did
-    double now = audio_song_time() - cfg.offset_ms / 1000.0;
+    double now = audio_song_time() - game_audio_offset_ms() / 1000.0;
     const RFrame * f;
     int steps = 0, r = G.replay_last;
     static const Pad none;
@@ -5237,7 +5314,7 @@ int game_update(const Pad * pad, uint32_t pressed)
 // one frame of the song: the pad's, or a replay's frame (rf: its time and what was held, struck, whammied and sung)
 static int game_tick(const Pad * pad, uint32_t pressed, const RFrame * rf)
 {
-    G.t = rf ? rf->t : audio_song_time() - cfg.offset_ms / 1000.0;
+    G.t = rf ? rf->t : audio_song_time() - game_audio_offset_ms() / 1000.0;
 #ifndef __vita__
     if (getenv("GHV_CLOCKLOG")) {
         static double lt, lw;
@@ -5320,19 +5397,31 @@ static int game_tick(const Pad * pad, uint32_t pressed, const RFrame * rf)
     // a finger landing on the screen above the pads (the highway, the stage; not the pause corner) sets Star Power off:
     // a big place a hand reaches without leaving the frets for a corner
     static int seen_ids[MAX_TOUCH], seen_n;
-    bool sp_tap = false;
+    bool sp_tap = false, sp_button = false, pause_button = false;
     for (int i = 0; i < pad->ntouch; i++) {
         bool seen = false;
         for (int k = 0; k < seen_n; k++)
             seen |= seen_ids[k] == pad->touch_id[i];
         float tx = pad->touch_x[i], ty = pad->touch_y[i];
-        if (!seen && game_touch_pads && touch_lane_at(tx, ty) < 0 && !(ty < 84 && tx > SCREEN_W - 170) &&
-            (plat_below() > 0 ? ty < SCREEN_H : ty < SCREEN_H * 0.4f - 40))
+        if (seen || !game_touch_pads)
+            continue;
+        // the buttons as a finger lands on them, whatever the other fingers are holding
+        if (on_touch_button(TB_STAR, tx, ty))
+            sp_button = true;
+        else if (on_touch_button(TB_PAUSE, tx, ty))
+            pause_button = true;
+#ifndef __vita__
+        if (getenv("GHV_TOUCHLOG") && (sp_button || pause_button))
+            fprintf(stderr, "touch button %s at %.0f %.0f\n", sp_button ? "star" : "pause", tx, ty);
+#endif
+        else if (touch_lane_at(tx, ty) < 0 && (plat_below() > 0 ? ty < SCREEN_H : ty < SCREEN_H * 0.4f - 40))
             sp_tap = true;
     }
     seen_n = pad->ntouch;
     for (int i = 0; i < pad->ntouch; i++)
         seen_ids[i] = pad->touch_id[i];
+    if (pause_button)
+        return GAME_PAUSE;
     for (int i = 0; i < pad->ntouch; i++) {
         int lane = touch_lane_at(pad->touch_x[i], pad->touch_y[i]);
 #ifndef __vita__
@@ -5399,9 +5488,46 @@ static int game_tick(const Pad * pad, uint32_t pressed, const RFrame * rf)
     bool ringing = false;
     for (int k = 0; k < MAX_SUS; k++)
         ringing |= G.sus[k].note >= 0;
-    // whammy: the right stick, or a finger rubbing the rear touchpad (a thumb on the frets can't reach the stick)
+    // whammy: the right stick, or a finger rubbing the rear touchpad (a thumb on the frets can't reach the stick). On a
+    // phone, the finger holding a ringing note rubbed up and down its pad: there's no bar to push, and no other finger
+    // free for one
     float dw;
-    float bar = bar_read(&G.bar, pad->rx, pad->ry, cfg.no_rear_whammy ? 0 : pad->back_n, pad->back_id, pad->back_xs, pad->back_ys, ringing, &dw);
+    int wn = 0, wid[4];
+    float wx[4], wy[4];
+    if (game_touch_pads && ringing && pad->back_n == 0) {
+        uint32_t ring_lanes = 0;
+        for (int k = 0; k < MAX_SUS; k++)
+            if (G.sus[k].note >= 0)
+                ring_lanes |= (G.sus[k].frets & 0x1fu) | (G.sus[k].frets & FRET_OPEN ? 1u << LANE_OPEN : 0);
+        for (int i = 0; i < pad->ntouch && wn < 4; i++) {
+            int lane = touch_lane_at(pad->touch_x[i], pad->touch_y[i]);
+            if (lane >= 0 && (ring_lanes & (1u << lane))) {
+                wid[wn] = 1000 + pad->touch_id[i];
+                wx[wn] = pad->touch_x[i] / 300.0f;          // (a third of the rear pad's scale: a finger's wiggle
+                wy[wn] = pad->touch_y[i] / 300.0f;          // on a pad, half a centimetre, is a rub)
+                wn++;
+            }
+        }
+    }
+    float bar = wn ? bar_read(&G.bar, pad->rx, pad->ry, wn, wid, wx, wy, ringing, &dw)
+                   : bar_read(&G.bar, pad->rx, pad->ry, cfg.no_rear_whammy ? 0 : pad->back_n, pad->back_id, pad->back_xs, pad->back_ys, ringing, &dw);
+    {
+        // the first long note held on a phone: say how the whammy's done (once a run of the game)
+        static bool told;
+        if (wn && !told && !G.autoplay && G.t > 2) {
+            told = true;
+            popup("RUB A HELD NOTE TO WHAMMY");
+        }
+    }
+#ifndef __vita__
+    {
+        static int wlog = -1;
+        if (wlog < 0)
+            wlog = getenv("GHV_WHAMMYLOG") != NULL;
+        if (wlog && ringing)                // tests: the bar as it's read
+            fprintf(stderr, "whammy t%.2f bar %.2f moved %.3f fingers %d\n", G.t, bar, dw, wn);
+    }
+#endif
     if (G.autoplay) {
         bar = 0.5f + 0.5f * sinf((float)G.t * 30);
         dw = 1;
@@ -5419,7 +5545,8 @@ static int game_tick(const Pad * pad, uint32_t pressed, const RFrame * rf)
         audio_stem_bend(G.my_stem, G.bend > 0.003f && !cfg.no_bend && !stem_is_the_song() ? G.bend : 0);
 
     // Star Power: Select, a quick tilt, or on drums both cymbals at once, as in World Tour
-    bool sp_req = (pressed & BTN_SELECT) || (G.drums && both_cymbals(lanes_pressed)) || (sp_tap && !G.autoplay && !(strum_now && !G.drums));
+    bool sp_req = (pressed & BTN_SELECT) || sp_button || (G.drums && both_cymbals(lanes_pressed)) ||
+                  (sp_tap && !G.autoplay && !(strum_now && !G.drums));
     if (cfg.tilt && pad->has_motion && !rf)
         sp_req |= tilt(pad->accel);
     if (rf)
@@ -6272,6 +6399,25 @@ static void draw_keys(void)
             project(lane_x(lane), 0, 0, &x, &y);
             ui_keycap(fk[src], x - 17, y + 28, 34, a);
         }
+        if (a > 0 && !G.drums) {
+            // the rest of the keys: the open note, the whammy, Star Power (nobody found the open note on Space), across
+            // the middle of the highway while it's still empty
+            const float rowh = 26;
+            const char * k3[3] = {"Space", "H", "Shift"}, * l3[3] = {cfg.strum ? "open / strum" : "open", "whammy", "Star Power"};
+            float wsum = 0;
+            for (int q = 0; q < 3; q++)
+                wsum += fmaxf(rowh, font_width(res.ui, k3[q], rowh * 0.62f) + rowh * 0.5f) + 6 + font_width(res.ui, l3[q], 18) + (q < 2 ? 18 : 0);
+            float kx = SCREEN_W / 2 - wsum / 2, ky = SCREEN_H * 0.52f;
+            gfx_rect(kx - 12, ky - 8, wsum + 24, rowh + 16, with_alpha(RGBA(0, 0, 0, 170), a));
+            kx += ui_keycap("Space", kx, ky, 26, a) + 6;
+            font_draw_shadow(res.ui, cfg.strum ? "open / strum" : "open", kx, ky + 3, 18, with_alpha(WHITE, a), ALIGN_LEFT);
+            kx += font_width(res.ui, cfg.strum ? "open / strum" : "open", 18) + 18;
+            kx += ui_keycap("H", kx, ky, 26, a) + 6;
+            font_draw_shadow(res.ui, "whammy", kx, ky + 3, 18, with_alpha(WHITE, a), ALIGN_LEFT);
+            kx += font_width(res.ui, "whammy", 18) + 18;
+            kx += ui_keycap("Shift", kx, ky, 26, a) + 6;
+            font_draw_shadow(res.ui, "Star Power", kx, ky + 3, 18, with_alpha(WHITE, a), ALIGN_LEFT);
+        }
         return;
     }
     static const struct {
@@ -6798,19 +6944,33 @@ static void draw_portrait_pads(float below)
     // are; the screen between is the song's name and the score
     gfx_below_begin(below);             // (its background went down before the HUD: draw_hud)
     float band = PORTRAIT_BAND, top = below - band;
-    // pause and Star Power: chips at the top of the strip, in reach (the picture's corners are small up there)
-    gfx_rect(SCREEN_W - PORTRAIT_CROP - 150, top - 64, 140, 50, RGBA(255, 255, 255, 30));
-    font_draw(res.ui, "PAUSE", SCREEN_W - PORTRAIT_CROP - 80, top - 54, 26, RGBA(240, 240, 240, 230), ALIGN_CENTER);
-    if (G.sp >= 0.5f && !G.sp_active) {
-        float b = 0.7f + 0.3f * sinf((float)G.t * 8);
-        gfx_rect(PORTRAIT_CROP + 10, top - 64, 200, 50, RGBA(40, 150, 255, (int)(200 * b)));
-        font_draw(res.ui, "STAR POWER", PORTRAIT_CROP + 110, top - 54, 26, WHITE, ALIGN_CENTER);
+    // pause and Star Power: chips at the top of the strip, in reach (the picture's corners are small up there), drawn
+    // where touch_button says the fingers find them. Star Power's always there, lit when it's ready
+    float bx0, by0, bx1, by1;
+    if (touch_button(TB_PAUSE, &bx0, &by0, &bx1, &by1)) {
+        by0 -= SCREEN_H;
+        by1 -= SCREEN_H;
+        gfx_rect(bx0, by0, bx1 - bx0, by1 - by0, RGBA(255, 255, 255, 34));
+        font_draw(res.ui, "PAUSE", (bx0 + bx1) / 2, by0 + (by1 - by0) / 2 - 13, 26, RGBA(240, 240, 240, 230), ALIGN_CENTER);
     }
-    if (G.song) {
-        // the song's name left of the pause chip, in what's between the picture and the pads
-        float ny = fmaxf(4, top - 64 - 6);
-        font_draw_fit(res.title, G.song->name, PORTRAIT_CROP + 12, ny, 34, SCREEN_W - 2 * PORTRAIT_CROP - 190, RGBA(255, 210, 90, 255), ALIGN_LEFT);
-        font_draw_fit(res.ui, G.song->artist, PORTRAIT_CROP + 14, ny + 38, 20, SCREEN_W - 2 * PORTRAIT_CROP - 190, RGBA(220, 220, 220, 255), ALIGN_LEFT);
+    if (touch_button(TB_STAR, &bx0, &by0, &bx1, &by1)) {
+        by0 -= SCREEN_H;
+        by1 -= SCREEN_H;
+        bool ready = G.sp >= 0.5f && !G.sp_active;
+        float b = ready ? 0.7f + 0.3f * sinf((float)G.t * 8) : 0;
+        uint32_t fill = G.sp_active ? RGBA(60, 170, 255, 150) : ready ? RGBA(40, 150, 255, (int)(210 * b)) : RGBA(40, 90, 150, 70);
+        gfx_rect(bx0, by0, bx1 - bx0, by1 - by0, fill);
+        // the meter along its foot: how much is banked
+        float m = G.sp < 0 ? 0 : G.sp > 1 ? 1 : G.sp;
+        gfx_rect(bx0, by1 - 6, (bx1 - bx0) * m, 6, RGBA(150, 220, 255, 230));
+        font_draw(res.ui, "STAR POWER", (bx0 + bx1) / 2, by0 + (by1 - by0) / 2 - 15, 26,
+                  ready || G.sp_active ? WHITE : RGBA(170, 190, 215, 200), ALIGN_CENTER);
+    }
+    if (G.song && PORTRAIT_NAME > 0) {
+        // the song's name under the chips, when the strip has room for it
+        float ny = PORTRAIT_CHIPS - 4, w = SCREEN_W - 2 * PORTRAIT_CROP - 24;
+        font_draw_fit(res.title, G.song->name, PORTRAIT_CROP + 12, ny, 30, w * 0.62f, RGBA(255, 210, 90, 255), ALIGN_LEFT);
+        font_draw_fit(res.ui, G.song->artist, SCREEN_W - PORTRAIT_CROP - 12, ny + 8, 20, w * 0.36f, RGBA(220, 220, 220, 255), ALIGN_RIGHT);
     }
     for (int k = 0; k < G.lanes; k++) {
         int l = pad_lane(k);
@@ -6890,16 +7050,29 @@ static void draw_touch_pads(void)
             gfx_rect(SCREEN_W - 300, SCREEN_H * 0.4f - 34, 300, 30, ALPHA(lane_colour[6], down ? 200 : 70));
             font_draw(res.ui, G.drums ? "KICK" : "OPEN", SCREEN_W - 150, SCREEN_H * 0.4f - 31, 18, WHITE, ALIGN_CENTER);
         }
-        float cm = plat_below() > 0 ? PORTRAIT_CROP : 0;
-        gfx_rect(SCREEN_W - 96 - cm, 8, 88, 44, RGBA(0, 0, 0, 120));
-        font_draw(res.ui, "PAUSE", SCREEN_W - 52 - cm, 18, 20, RGBA(240, 240, 240, 230), ALIGN_CENTER);
-        if (G.sp >= 0.5f && !G.sp_active) {
-            // ready: the upper screen says where to tap
-            float b = 0.6f + 0.4f * sinf(t * 7);
-            float cx = SCREEN_W / 2;
-            gfx_rect_grad(cx - 230, 96, 460, 46, RGBA(40, 150, 255, (int)(150 * b)), RGBA(40, 150, 255, (int)(60 * b)));
-            font_draw_shadow(res.ui, cfg.strum && !G.drums ? "STAR POWER: TAP THE TOP LEFT CORNER" : "TAP UP HERE: STAR POWER", cx, 106, 24,
-                             RGBA(235, 248, 255, (int)(255 * (0.7f + 0.3f * b))), ALIGN_CENTER);
+        if (plat_below() <= 0) {
+            // on its side: the pause chip in its corner, Star Power's in the other when strumming (both where the
+            // fingers find them: touch_button)
+            float bx0, by0, bx1, by1;
+            if (touch_button(TB_PAUSE, &bx0, &by0, &bx1, &by1)) {
+                gfx_rect(bx1 - 96, 8, 88, 44, RGBA(0, 0, 0, 120));
+                font_draw(res.ui, "PAUSE", bx1 - 52, 18, 20, RGBA(240, 240, 240, 230), ALIGN_CENTER);
+            }
+            bool ready = G.sp >= 0.5f && !G.sp_active;
+            if (touch_button(TB_STAR, &bx0, &by0, &bx1, &by1)) {
+                float b = ready ? 0.6f + 0.4f * sinf(t * 7) : 0;
+                gfx_rect(bx0 + 8, by0 + 8, bx1 - bx0 - 16, by1 - by0 - 16,
+                         ready ? RGBA(40, 150, 255, (int)(200 * b)) : RGBA(40, 90, 150, 90));
+                font_draw(res.ui, "STAR", (bx0 + bx1) / 2, by0 + 16, 22, WHITE, ALIGN_CENTER);
+                font_draw(res.ui, "POWER", (bx0 + bx1) / 2, by0 + 44, 22, WHITE, ALIGN_CENTER);
+            } else if (ready) {
+                // ready: the upper screen says where to tap
+                float b = 0.6f + 0.4f * sinf(t * 7);
+                float cx = SCREEN_W / 2;
+                gfx_rect_grad(cx - 230, 96, 460, 46, RGBA(40, 150, 255, (int)(150 * b)), RGBA(40, 150, 255, (int)(60 * b)));
+                font_draw_shadow(res.ui, "TAP UP HERE: STAR POWER", cx, 106, 24,
+                                 RGBA(235, 248, 255, (int)(255 * (0.7f + 0.3f * b))), ALIGN_CENTER);
+            }
         }
     }
 }

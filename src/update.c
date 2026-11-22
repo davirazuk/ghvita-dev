@@ -748,9 +748,16 @@ void update_boot(void)
         fclose(f);
         remove(path);
         line[strcspn(line, "\r\n")] = 0;
-        if (!strncmp(line, "ok", 2))
+        if (!strncmp(line, "ok", 2)) {
             snprintf(news, sizeof(news), "Updated to build %d", GHV_BUILD);
-        else
+            // in and started: the files it replaced and the staging folder go (an update of the art left a hundred
+            // MB of the old ones on the card till the next update)
+            char dir[300], old[300];
+            path_of(dir, sizeof(dir), "new");
+            path_of(old, sizeof(old), "old");
+            wipe(dir);
+            wipe(old);
+        } else
             snprintf(news, sizeof(news), "The update didn't go in: %s", line);
         plat_log("update: %s", news);
     }

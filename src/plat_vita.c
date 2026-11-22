@@ -724,6 +724,14 @@ void plat_log(const char * fmt, ...)
     printf("\n");
 }
 
+int plat_audio_latency_ms(bool * estimated)
+{
+    // the grain queued behind the one the clock counts: the Vita's own outputs have no more than that
+    if (estimated)
+        *estimated = false;
+    return AUDIO_GRAIN * 1000 / AUDIO_RATE;
+}
+
 void plat_haptic(float strength, int ms)
 {
     (void)strength;             // the Vita has no vibration motor
