@@ -704,7 +704,77 @@ def open_tex(src):
     return Image.fromarray(a.astype(np.uint8), 'RGBA')
 
 
-def thin(meshes, bones, budget, work, name, SMALL=400, PROP=0.85, HEAD=1.9, FLOOR=0.2):
+# the kinds of part a rocker's made of (Create-a-Rocker swaps and colours them one at a time): assets/band3d/<name>.b3k
+KIND_HEAD, KIND_HAIR, KIND_TOP, KIND_HANDS, KIND_LEGS, KIND_FEET, KIND_INST = range(7)
+# a bone's kind, by its name (the first of these whose words it has: "forearm" is the top's, not the head's "ear")
+KIND_WORDS = [(KIND_HANDS, ('palm', 'hand', 'finger', 'thumb', 'wrist')),
+              (KIND_FEET, ('ankle', 'toe', 'foot')),
+              (KIND_LEGS, ('pelvis', 'thigh', 'knee', 'ass', 'acc_legs', 'calf', 'hip')),
+              (KIND_TOP, ('chest', 'stomach', 'collar', 'spine', 'shoulder', 'bicep', 'forearm', 'arm', 'acc_torso', 'clav')),
+              (KIND_HEAD, ('head', 'neck', 'jaw', 'eye', 'brow', 'lip', 'cheek', 'nose', 'nostril', 'tongue', 'teeth', 'mouth', 'ear'))]
+INST_WORDS = ('guitar', 'string', 'mic_', 'control_root')
+
+
+def bone_kinds(bones):
+    out = []
+    for b in bones:
+        n = b[0].lower()
+        out.append(next((k for k, words in KIND_WORDS if any(w in n for w in words)), KIND_TOP))
+    return np.array(out, np.uint8)
+
+
+def mesh_kinds(meshes, bones, tex_dir, hair):
+    # a mesh that's all one kind: hair as hair_textures has it, and hung on the head (a hair texture can be the body's
+    # too), or an instrument (on the guitar's, the mic's or the kit's bones); None: each vertex its own bones' kind
+    names = [b[0].lower() for b in bones]
+    heady = [i for i, n in enumerate(names) if any(k in n for k in ('head', 'hair', 'jaw', 'neck'))]
+    inst = [i for i, n in enumerate(names) if any(k in n for k in INST_WORDS)]
+    out = []
+    for tex, V, T in meshes:
+        src = find_tex(tex_dir, tex) if tex else None
+        w = np.zeros(len(bones))
+        np.add.at(w, np.asarray(V['j']).ravel(), np.asarray(V['w']).ravel())
+        tot = max(w.sum(), 1e-9)
+        if src in hair and sum(w[i] for i in heady) > 0.5 * tot:
+            out.append(KIND_HAIR)
+        elif sum(w[i] for i in inst) > 0.9 * tot:
+            out.append(KIND_INST)
+        else:
+            out.append(None)
+    return out
+
+
+def vertex_kinds(V, bk, kind):
+    # each vertex's kind: the mesh's, or that of the bone it hangs on most
+    if kind is not None:
+        return np.full(len(V['p']), kind, np.uint8)
+    j, w = np.asarray(V['j']), np.asarray(V['w'])
+    first = w[:, 0] >= w[:, 1] if w.shape[1] > 1 else np.ones(len(j), bool)
+    return np.where(first, bk[j[:, 0]], bk[j[:, 1] if j.shape[1] > 1 else j[:, 0]]).astype(np.uint8)
+
+
+def write_kinds(out, name, bones, lod0, far):
+    # assets/band3d/<name>.b3k: the bones' names and inverse binds (a part's put on another's body by them), then each
+    # part's triangles' kinds, the whole body's parts then the far one's
+    with open(os.path.join(out, name + '.b3k'), 'wb') as o:
+        o.write(b'B3K1' + struct.pack('<i', len(bones)))
+        for b in bones:
+            o.write(b[0].encode()[:31].ljust(32, b'\0'))
+            o.write(np.asarray(b[4], '<f4')[:3, :].tobytes())
+        for recs in (lod0, far):
+            o.write(struct.pack('<i', len(recs)))
+            for tname, V, T, wraps in recs:
+                if 'k' in V:
+                    # a triangle's kind: what two of its corners are (the first's when all three differ)
+                    vk = np.asarray(V['k'], np.uint8)[np.asarray(T)]
+                    k = np.where(vk[:, 1] == vk[:, 2], vk[:, 1], vk[:, 0])
+                else:
+                    k = np.full(len(T), KIND_TOP, np.uint8)
+                o.write(struct.pack('<i', len(T)))
+                o.write(k.astype(np.uint8).tobytes())
+
+
+def thin(meshes, bones, budget, work, name, SMALL=400, PROP=0.85, HEAD=1.9, FLOOR=0.2, kinds=None):
     # Blender's Decimate on every mesh big enough to matter (it keeps texture places and bone weights through the
     # collapse); the small ones (sticks, the mic, cymbals, eyes) whole. A face keeps most of its triangles
     total = sum(len(T) for _, _, T in meshes)
@@ -743,7 +813,10 @@ def thin(meshes, bones, budget, work, name, SMALL=400, PROP=0.85, HEAD=1.9, FLOO
     out = []
     for i, (tex, V, T) in enumerate(meshes):
         if len(d['t%d' % i]):
-            out.append((tex, {k: d['%s%d' % (k, i)] for k in ('p', 'n', 'uv', 'j', 'w', 'a')}, d['t%d' % i], head[i]))
+            Vo = {k: d['%s%d' % (k, i)] for k in ('p', 'n', 'uv', 'j', 'w', 'a')}
+            if kinds is not None:
+                Vo['k'] = vertex_kinds(Vo, bone_kinds(bones), kinds[i])
+            out.append((tex, Vo, d['t%d' % i], head[i]))
     os.remove(src)
     os.remove(dst)
     return out
@@ -824,7 +897,7 @@ def pack_atlas(parts, tex_dir, name, out, ATLAS=ATLAS, dens=1.0, tag='_atlas', P
         places.setdefault(k[0], []).append(v)
     pack_atlas.last = {'atlas': aname, 'h': AH, 'place': places, 'alone': {}}
     # the atlas's meshes as one part, the rest as they were
-    merged = {k: [] for k in ('p', 'n', 'uv', 'j', 'w', 'a')}
+    merged = {k: [] for k in ('p', 'n', 'uv', 'j', 'w', 'a') + (('k',) if parts and 'k' in parts[0][1] else ())}
     tris, base = [], 0
     for pi, src, box, w, h, key in rects:
         tex, V, T, head = parts[pi]
@@ -1027,8 +1100,9 @@ def export3d(name, meshes, skins, c, alt, tex_dir, layers, bones, work):
     meshes, cut = no_soft(meshes, tex_dir, bones)
     total = sum(len(T) for _, _, T in meshes)
     print(name, cut, 'soft shadow triangles left out')
-    parts = thin(meshes, bones, DRUM_BUDGET if name.startswith('drummer') else TRI_BUDGET, work, name)
     hair = hair_textures(meshes, bones, tex_dir)
+    kinds = mesh_kinds(meshes, bones, tex_dir, hair)
+    parts = thin(meshes, bones, DRUM_BUDGET if name.startswith('drummer') else TRI_BUDGET, work, name, kinds=kinds)
     inst = inst_textures(meshes, bones, tex_dir)
     parts = pack_atlas(parts, tex_dir, name, out)
     write_hair(out, hair)
@@ -1037,10 +1111,11 @@ def export3d(name, meshes, skins, c, alt, tex_dir, layers, bones, work):
     # the far body: a quarter of the triangles and a small atlas with no mipmaps (an atlas's mipmaps run its pictures
     # into each other, which is what a small figure would be drawn with)
     drum = name.startswith('drummer')
-    far = thin(meshes, bones, FAR_DRUM if drum else FAR_BUDGET, work, name + '_far', 60, 0.3, 1.3, 0.07)
+    far = thin(meshes, bones, FAR_DRUM if drum else FAR_BUDGET, work, name + '_far', 60, 0.3, 1.3, 0.07, kinds=kinds)
     far = pack_atlas(far, tex_dir, name, out, FAR_ATLAS, 0.25, '_far', 2)
     write_hair(out, hair)
     write_places(out, inst, '.inst')
+    write_kinds(out, name, bones, parts, far)
     far = part_records(far, name)
     os.makedirs(os.path.join(out, 'far'), exist_ok=True)
     with open(os.path.join(out, 'far', name + '.b3d'), 'wb') as o:

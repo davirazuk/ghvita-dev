@@ -19,6 +19,13 @@ Band3D * band3d_load(const char * name, int hue);      // assets/band3d/<name>.b
 void band3d_free(Band3D * m);
 int band3d_frames(const Band3D * m, bool alt);  // 0: no such frames
 bool band3d_has_hands(const Band3D * m);        // the fret hand can be driven (a guitar, a bass)
+// Create-a-Rocker: a rocker of parts. moves: the model whose body, loops and hands they have; part: each kind's model
+// ("" the moves' own); col: each kind's colour (head: skin tone 0..5, for all their skin; hair: a dye 0..9; the rest
+// clothes, 0 own, 1..8 turned round the wheel, 9 black, 10 white). Parts come from any model of either body: a part
+// from the other is fitted to this one's bones
+enum { ROCK_HEAD, ROCK_HAIR, ROCK_TOP, ROCK_HANDS, ROCK_LEGS, ROCK_FEET, ROCK_INST, ROCK_KINDS };
+Band3D * band3d_load_look(const char * moves, const char part[ROCK_KINDS][16], const int col[ROCK_KINDS]);
+bool band3d_has_kinds(const char * name);       // the bake knows its parts (assets/band3d/<name>.b3k)
 
 typedef struct {
     bool alt_a, alt_b;          // which frames: the main loop's or the wilder one's

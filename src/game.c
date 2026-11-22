@@ -426,10 +426,12 @@ static void pick_band(const Song * song, uint32_t h)
         for (const char * c = roles[r]; *c; c++)
             k = (k ^ (uint8_t)*c) * 16777619u;
         int pick = found[k % n];
+        bool own = !strcmp(cfg.band_pick[r], "custom") && cfg.rocker_moves[r][0];
         for (int j = 0; j < n; j++)
-            if (cfg.band_pick[r][0] && strcmp(res.band_names[found[j]], cfg.band_pick[r]) == 0)
-                pick = found[j];            // chosen in the options
-        G.band3d[r] = cfg.band_pictures ? NULL : res_band3d(r, res.band_names[pick], band_look(r));
+            if ((cfg.band_pick[r][0] && strcmp(res.band_names[found[j]], cfg.band_pick[r]) == 0) ||
+                (own && strcmp(res.band_names[found[j]], cfg.rocker_moves[r]) == 0))
+                pick = found[j];            // chosen in the options (their own rocker: whose moves they have)
+        G.band3d[r] = cfg.band_pictures ? NULL : res_band3d(r, own ? "custom" : res.band_names[pick], band_look(r));
 #ifndef __vita__
         plat_log("band: %s plays %s", roles[r], res.band_names[pick]);
 #endif

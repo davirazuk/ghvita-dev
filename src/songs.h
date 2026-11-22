@@ -1,6 +1,7 @@
 // The song library (ux0:data/ghvita/songs/*/: ghvita.ini from the Vita's own converter, or song.ini from
 // tools/pack.py), best scores and the settings
 #pragma once
+#include <string.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include "chart.h"
@@ -102,6 +103,13 @@ typedef struct {
     int band_hair[4];       // each one's hair dye: 0 their own, 1..9 (gfx_load_hair)
     char band_pick[4][16];  // drummer, singer, guitarist, bassist chosen in the options ("": a different one each song)
     int band_inst[4];       // each one's instrument (guitar, bass, kit, mic): 0 its own colour, 1..8 turned as the clothes
+    // Create-a-Rocker: each role's own rocker (band_pick "custom"): their name, whose moves (the model whose body and
+    // loops), each part's model ("" the moves' own: head, hair, top, arms and hands, legs, shoes, instrument), and each
+    // part's colour (band3d_load_look's)
+    char rocker_name[4][24];
+    char rocker_moves[4][16];
+    char rocker_part[4][7][16];
+    int rocker_col[4][7];
     int camera;             // 0 World Tour, 1 lower and nearer, 2 high and long
     int highway_alpha;      // 0-10, how solid the highway is
     int venue_light;        // 0-10, how bright the stage behind it is
@@ -159,10 +167,14 @@ typedef struct {
 } Config;
 
 extern Config cfg;
+// a role's own rocker as one number (each change a different one): res_band3d's "hue" for "custom"
+int rocker_hash(int r);
 // how a member looks, as res_band3d and band3d_load take it: the clothes' turn in degrees, 1000 times the hair's dye,
-// 10000 times the instrument's colour
+// 10000 times the instrument's colour; for their own rocker, rocker_hash
 static inline int band_look(int r)
 {
+    if (!strcmp(cfg.band_pick[r], "custom"))
+        return rocker_hash(r);
     return cfg.band_hue[r] * 40 + cfg.band_hair[r] * 1000 + cfg.band_inst[r] * 10000;
 }
 void config_load(void);

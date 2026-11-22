@@ -7178,11 +7178,38 @@ static void career_screen(void)
 
 // what changed in this build, shown once the first time it starts (or after an update)
 // ROCKERS: who's in the band and how they look. A tab each (the singer, the guitarist, the bassist, the drummer), and on
-// each: which of World Tour's it is (their faces to tap, or a different one every song), their clothes' colour, their
-// hair's dye, their instrument's colour (the guitar, the bass, the kit, the mic stand: on their own now, the clothes'
-// colour no longer turns them), a look made up at random, and back to their own. The one being dressed stands on the
-// right playing, turned with a finger or the right stick. Every choice is a thing to tap; on buttons, up and down choose
-// the row, left and right change it, L and R the member
+// each: which of World Tour's it is (their faces to tap, "?" a different one every song, or MY ROCKER, your own), their
+// clothes' colour, their hair's dye, their instrument's colour (the guitar, the bass, the kit, the mic stand), a look
+// made up at random, and back to their own. Your own rocker (Create-a-Rocker) is made of anyone's parts: their name,
+// whose moves they have, a head, hair, a top, arms and hands, legs, shoes and an instrument from any of them, and a
+// colour each (and a skin tone). The one being dressed stands on the right playing, turned with a finger or the right
+// stick. Every choice is a thing to tap; on buttons, up and down choose the row, left and right change it, L and R the
+// member
+static int own_role;                    // whose own rocker the keyboard's naming
+
+static void own_named(const char * text)
+{
+    if (text && text[0])
+        snprintf(cfg.rocker_name[own_role], sizeof(cfg.rocker_name[own_role]), "%.23s", text);
+}
+
+// a model's name as a person reads it: "Guitarist 3", "Singer 1"
+static void model_label(const char * name, char * out, size_t size)
+{
+    static const char * roles[4] = {"drummer", "vocalist", "guitarist", "bassist"}, * say[4] = {"Drummer", "Singer", "Guitarist", "Bassist"};
+    if (!name || !name[0]) {
+        snprintf(out, size, "Their own");
+        return;
+    }
+    const char * us = strchr(name, '_');
+    for (int i = 0; i < 4; i++)
+        if (!strncmp(name, roles[i], strlen(roles[i]))) {
+            snprintf(out, size, "%s %d", say[i], us ? atoi(us + 1) : 1);
+            return;
+        }
+    snprintf(out, size, "%s", name);
+}
+
 static void rockers_screen(void)
 {
     static const char * roles[4] = {"drummer", "vocalist", "guitarist", "bassist"};
@@ -7192,11 +7219,19 @@ static void rockers_screen(void)
                                          "platinum", "jet black"};
     static const uint8_t dye_rgb[10][3] = {{0, 0, 0}, {236, 196, 112}, {196, 34, 28}, {212, 104, 40}, {40, 96, 236},
                                            {244, 88, 184}, {56, 204, 84}, {136, 60, 212}, {236, 236, 242}, {26, 26, 32}};
+    static const uint8_t skin_rgb[6][3] = {{0, 0, 0}, {255, 226, 210}, {238, 192, 158}, {200, 146, 104}, {146, 96, 62}, {92, 60, 40}};
     static const int order[4] = {1, 2, 3, 0};           // the tabs' members: singer, guitarist, bassist, drummer
     enum { RK_WHO, RK_CLOTHES, RK_HAIR, RK_INST, RK_RANDOM, RK_RESET, RK_ROWS };
-    enum { K_TAB = 100, K_WHO = 200, K_CLOTHES = 300, K_HAIR = 400, K_INST = 500, K_RANDOM = 600, K_RESET = 601 };
-    static int tab, row;
-    static float spin, spin_v, drag_x;
+    // your own rocker's rows, under the faces (scrolling): its name, whose moves, the parts, the colours, two buttons
+    enum { OW_NAME, OW_MOVES, OW_PART0, OW_COL0 = OW_PART0 + ROCK_KINDS, OW_BUTTONS = OW_COL0 + ROCK_KINDS, OW_ROWS };
+    static const char * part_names[ROCK_KINDS] = {"Head", "Hair", "Top", "Arms & hands", "Legs", "Shoes", NULL};
+    static const char * col_names[ROCK_KINDS] = {"Skin tone", "Hair colour", "Top colour", "Gloves colour", "Legs colour",
+                                                  "Shoes colour", NULL};
+    enum { K_TAB = 100, K_WHO = 200, K_CLOTHES = 300, K_HAIR = 400, K_INST = 500, K_RANDOM = 600, K_RESET = 601,
+           K_OWN = 700, K_LEFT = 800, K_RIGHT = 900, K_SWATCH = 1000 };
+    static int tab, row, orow;          // row: World Tour's rows (0 the faces); orow: your own rocker's (-1 the faces)
+    static int obutton;                 // your own rocker's buttons: 0 SURPRISE ME, 1 START AGAIN
+    static float spin, spin_v, drag_x, oscroll;
     static int drag_id = -1;
     static bool dragging;
     static double last_t, changed_t;
@@ -7204,10 +7239,23 @@ static void rockers_screen(void)
     // moment: stepping through colours made one for each)
     static int shown_look[4] = {-1, -1, -1, -1};
     static char shown_name[4][16];
+    // the models whose parts are known (the bake's .b3k): what your own rocker's parts come from
+    static int parts_of[32], parts_n = -1;
+    if (parts_n < 0) {
+        parts_n = 0;
+        for (int i = 0; i < res.band_count && parts_n < 32; i++)
+            if (band3d_has_kinds(res.band_names[i]))
+                parts_of[parts_n++] = i;
+    }
     float dt = (float)fmin(fmax(now_s - last_t, 0), 0.1);
     last_t = now_s;
     int key = tapped_key;
     tapped_key = -1;
+    if (dl_typing) {
+        kb_update();                    // (naming your rocker)
+        pressed = repeat = 0;
+        key = -1;
+    }
 
     // a finger that lands on the one being dressed turns them round (it isn't a step through the rows meanwhile).
     // Once a frame (held upright, the screen's drawn a second time, under its rows)
@@ -7258,85 +7306,230 @@ static void rockers_screen(void)
             if (strcmp(res.band_names[i], cfg.band_pick[r]) == 0)
                 cur = cnt;
         }
-    if (cnt > 6)
-        cnt = 6;                        // (World Tour has four or five of each)
+    if (cnt > 5)
+        cnt = 5;                        // (World Tour has four or five of each)
+    bool own = !strcmp(cfg.band_pick[r], "custom");
+    if (own)
+        cur = cnt + 1;                  // the faces: "?", World Tour's, MY ROCKER
+    bool changed = false;
 
-    // the row, and its value
-    if (repeat & BTN_UP) {
-        row = (row + RK_ROWS - 1) % RK_ROWS;
-        ui_sound(SND_UI_MOVE);
-    }
-    if (repeat & BTN_DOWN) {
-        row = (row + 1) % RK_ROWS;
-        ui_sound(SND_UI_MOVE);
-    }
+    // the faces' row: on both pages
+    int pick_who = -1;
+    if (key >= K_WHO && key <= K_WHO + cnt + 1)
+        pick_who = key - K_WHO;
+    bool on_faces = own ? orow < 0 : row == RK_WHO;
     int step = (repeat & BTN_RIGHT ? 1 : 0) - (repeat & BTN_LEFT ? 1 : 0);
     bool act = (pressed & BTN_CROSS) != 0;
-    if (step && (row == RK_RANDOM || row == RK_RESET)) {
-        row = row == RK_RANDOM ? RK_RESET : RK_RANDOM;      // the two buttons side by side
+    if (on_faces && (step || act))
+        pick_who = (cur + (step ? step : 1) + cnt + 2) % (cnt + 2);
+    if (pick_who >= 0) {
+        if (pick_who == cnt + 1) {
+            if (!own) {
+                // your own rocker: started from whoever's picked (or the first), their own parts and colours
+                if (!cfg.rocker_moves[r][0]) {
+                    const char * from = cur >= 1 && cur <= cnt ? res.band_names[found[cur - 1]] : cnt ? res.band_names[found[0]] : "";
+                    snprintf(cfg.rocker_moves[r], sizeof(cfg.rocker_moves[r]), "%s", from);
+                    memset(cfg.rocker_part[r], 0, sizeof(cfg.rocker_part[r]));
+                    memset(cfg.rocker_col[r], 0, sizeof(cfg.rocker_col[r]));
+                    static const char * mine[4] = {"My drummer", "My singer", "My guitarist", "My bassist"};
+                    snprintf(cfg.rocker_name[r], sizeof(cfg.rocker_name[r]), "%s", mine[r]);
+                }
+                snprintf(cfg.band_pick[r], sizeof(cfg.band_pick[r]), "custom");
+                changed = true;
+            }
+        } else if (pick_who != cur || own) {
+            snprintf(cfg.band_pick[r], sizeof(cfg.band_pick[r]), "%s", pick_who ? res.band_names[found[pick_who - 1]] : "");
+            changed = true;
+        }
+        own = !strcmp(cfg.band_pick[r], "custom");
+        cur = own ? cnt + 1 : pick_who;
+        if (own)
+            orow = -1;
+        else
+            row = RK_WHO;
         step = 0;
-        ui_sound(SND_UI_MOVE);
+        act = false;
     }
-    if (act && row < RK_RANDOM)
-        step = 1;                       // Cross on a row: its next
-    bool random = (pressed & BTN_SQUARE) || key == K_RANDOM || (act && row == RK_RANDOM);
-    bool reset = (pressed & BTN_TRIANGLE) || key == K_RESET || (act && row == RK_RESET);
-    int pick_who = -1, pick_hue = -1, pick_hair = -1, pick_inst = -1;
-    if (key >= K_WHO && key <= K_WHO + cnt) {
-        pick_who = key - K_WHO;
-        row = RK_WHO;
-    } else if (key >= K_CLOTHES && key < K_CLOTHES + 9) {
-        pick_hue = key - K_CLOTHES;
-        row = RK_CLOTHES;
-    } else if (key >= K_HAIR && key < K_HAIR + 10) {
-        pick_hair = key - K_HAIR;
-        row = RK_HAIR;
-    } else if (key >= K_INST && key < K_INST + 9) {
-        pick_inst = key - K_INST;
-        row = RK_INST;
-    } else if (key == K_RANDOM || key == K_RESET)
-        row = key == K_RANDOM ? RK_RANDOM : RK_RESET;
-    if (step && row == RK_WHO)
-        pick_who = (cur + step + cnt + 1) % (cnt + 1);
-    if (step && row == RK_CLOTHES)
-        pick_hue = (cfg.band_hue[r] + step + 9) % 9;
-    if (step && row == RK_HAIR)
-        pick_hair = (cfg.band_hair[r] + step + 10) % 10;
-    if (step && row == RK_INST)
-        pick_inst = (cfg.band_inst[r] + step + 9) % 9;
-    if (random) {
-        // a look made up: one of them (not "a different one each song": that's a look of its own), any colours, their
-        // own hair as often as not
-        pick_who = cnt ? 1 + rand() % cnt : 0;
-        pick_hue = rand() % 9;
-        pick_hair = rand() % 2 ? 0 : 1 + rand() % 9;
-        pick_inst = rand() % 9;
+
+    if (own) {
+        // ---- your own rocker's rows
+        int nrows = OW_ROWS;
+        if (repeat & BTN_UP) {
+            orow = orow <= -1 ? nrows - 1 : orow - 1;
+            ui_sound(SND_UI_MOVE);
+        }
+        if (repeat & BTN_DOWN) {
+            orow = orow >= nrows - 1 ? -1 : orow + 1;
+            ui_sound(SND_UI_MOVE);
+        }
+        if (key >= K_OWN && key < K_OWN + nrows)
+            orow = key - K_OWN, act = key - K_OWN == OW_NAME;
+        if (key >= K_LEFT && key < K_LEFT + nrows)
+            orow = key - K_LEFT, step = -1;
+        if (key >= K_RIGHT && key < K_RIGHT + nrows)
+            orow = key - K_RIGHT, step = 1;
+        int swatch = -1;
+        if (key >= K_SWATCH && key < K_SWATCH + nrows * 16)
+            orow = (key - K_SWATCH) / 16, swatch = (key - K_SWATCH) % 16;
+        if (key == K_RANDOM || key == K_RESET) {
+            orow = OW_BUTTONS;
+            obutton = key == K_RESET;
+            act = true;
+        }
+        if (orow == OW_BUTTONS && step) {
+            obutton ^= 1;
+            step = 0;
+            ui_sound(SND_UI_MOVE);
+        }
+        if (act && orow >= OW_MOVES && orow < OW_BUTTONS)
+            step = 1;
+        if (act && orow == OW_NAME && !dl_typing) {
+            own_role = r;
+            snprintf(dl_typed, sizeof(dl_typed), "%s", cfg.rocker_name[r]);
+            kb_apply = own_named;
+            kb_title = "Your rocker's name";
+            kb_library = false;
+            dl_typing = true;
+            ui_sound(SND_UI_SELECT);
+        }
+        if (orow == OW_MOVES && step) {
+            int at = 0;
+            for (int i = 0; i < cnt; i++)
+                if (!strcmp(res.band_names[found[i]], cfg.rocker_moves[r]))
+                    at = i;
+            at = (at + step + cnt) % (cnt ? cnt : 1);
+            if (cnt)
+                snprintf(cfg.rocker_moves[r], sizeof(cfg.rocker_moves[r]), "%s", res.band_names[found[at]]);
+            changed = true;
+        }
+        if (orow >= OW_PART0 && orow < OW_COL0 && step) {
+            // a part from anyone (the instrument: from their own kind of player), or their own (the moves' own)
+            int k = orow - OW_PART0, list[33], n = 0, at = 0;
+            list[n++] = -1;
+            for (int i = 0; i < parts_n; i++)
+                if (k != ROCK_INST || !strncmp(res.band_names[parts_of[i]], roles[r], len))
+                    list[n++] = parts_of[i];
+            for (int i = 1; i < n; i++)
+                if (!strcmp(res.band_names[list[i]], cfg.rocker_part[r][k]))
+                    at = i;
+            at = (at + step + n) % n;
+            snprintf(cfg.rocker_part[r][k], 16, "%s", list[at] < 0 ? "" : res.band_names[list[at]]);
+            changed = true;
+        }
+        if (orow >= OW_COL0 && orow < OW_BUTTONS && (step || swatch >= 0)) {
+            int k = orow - OW_COL0, n = k == ROCK_HEAD ? 6 : k == ROCK_HAIR ? 10 : 11;
+            int v = swatch >= 0 ? swatch : (cfg.rocker_col[r][k] + step + n) % n;
+            if (v < n && v != cfg.rocker_col[r][k]) {
+                cfg.rocker_col[r][k] = v;
+                changed = true;
+            }
+        }
+        bool random = (pressed & BTN_SQUARE) || (act && orow == OW_BUTTONS && obutton == 0);
+        bool again = (pressed & BTN_TRIANGLE) || (act && orow == OW_BUTTONS && obutton == 1);
+        if (random) {
+            // a rocker made up: anyone's moves, anyone's parts (their own about a third of the time), any colours,
+            // their own skin and hair colour as often as not
+            if (cnt)
+                snprintf(cfg.rocker_moves[r], sizeof(cfg.rocker_moves[r]), "%s", res.band_names[found[rand() % cnt]]);
+            for (int k = 0; k < ROCK_KINDS; k++) {
+                int i = parts_n ? parts_of[rand() % parts_n] : -1;
+                if (k == ROCK_INST) {
+                    i = cnt ? found[rand() % cnt] : -1;
+                    if (i >= 0 && !band3d_has_kinds(res.band_names[i]))
+                        i = -1;
+                }
+                snprintf(cfg.rocker_part[r][k], 16, "%s", i < 0 || rand() % 3 == 0 ? "" : res.band_names[i]);
+                int n = k == ROCK_HEAD ? 6 : k == ROCK_HAIR ? 10 : 11;
+                cfg.rocker_col[r][k] = (k == ROCK_HEAD || k == ROCK_HAIR) && rand() % 2 ? 0 : rand() % n;
+            }
+            changed = true;
+        }
+        if (again) {
+            memset(cfg.rocker_part[r], 0, sizeof(cfg.rocker_part[r]));
+            memset(cfg.rocker_col[r], 0, sizeof(cfg.rocker_col[r]));
+            changed = true;
+        }
+        if (changed || step)
+            ui_sound(random || again ? SND_UI_SELECT : SND_UI_MOVE);
+        // the list follows the row chosen
+        float want = orow < 2 ? 0 : (float)(orow - 2) * 44;
+        float most = (float)OW_ROWS * 44 - 236;
+        want = want > most ? most : want;
+        oscroll += (want - oscroll) * 0.3f;
+        if (changed)
+            changed_t = now_s;
+    } else {
+        // ---- World Tour's rocker: the row, and its value
+        if (repeat & BTN_UP) {
+            row = (row + RK_ROWS - 1) % RK_ROWS;
+            ui_sound(SND_UI_MOVE);
+        }
+        if (repeat & BTN_DOWN) {
+            row = (row + 1) % RK_ROWS;
+            ui_sound(SND_UI_MOVE);
+        }
+        if (step && (row == RK_RANDOM || row == RK_RESET)) {
+            row = row == RK_RANDOM ? RK_RESET : RK_RANDOM;      // the two buttons side by side
+            step = 0;
+            ui_sound(SND_UI_MOVE);
+        }
+        if (act && row < RK_RANDOM && row != RK_WHO)
+            step = 1;                   // Cross on a row: its next
+        bool random = (pressed & BTN_SQUARE) || key == K_RANDOM || (act && row == RK_RANDOM);
+        bool reset = (pressed & BTN_TRIANGLE) || key == K_RESET || (act && row == RK_RESET);
+        int pick_hue = -1, pick_hair = -1, pick_inst = -1, pick_w = -1;
+        if (key >= K_CLOTHES && key < K_CLOTHES + 9) {
+            pick_hue = key - K_CLOTHES;
+            row = RK_CLOTHES;
+        } else if (key >= K_HAIR && key < K_HAIR + 10) {
+            pick_hair = key - K_HAIR;
+            row = RK_HAIR;
+        } else if (key >= K_INST && key < K_INST + 9) {
+            pick_inst = key - K_INST;
+            row = RK_INST;
+        } else if (key == K_RANDOM || key == K_RESET)
+            row = key == K_RANDOM ? RK_RANDOM : RK_RESET;
+        if (step && row == RK_CLOTHES)
+            pick_hue = (cfg.band_hue[r] + step + 9) % 9;
+        if (step && row == RK_HAIR)
+            pick_hair = (cfg.band_hair[r] + step + 10) % 10;
+        if (step && row == RK_INST)
+            pick_inst = (cfg.band_inst[r] + step + 9) % 9;
+        if (random) {
+            // a look made up: one of them (not "a different one each song": that's a look of its own), any colours,
+            // their own hair as often as not
+            pick_w = cnt ? 1 + rand() % cnt : 0;
+            pick_hue = rand() % 9;
+            pick_hair = rand() % 2 ? 0 : 1 + rand() % 9;
+            pick_inst = rand() % 9;
+        }
+        if (reset)
+            pick_hue = pick_hair = pick_inst = 0;
+        if (pick_w >= 0 && pick_w != cur) {
+            cur = pick_w;
+            snprintf(cfg.band_pick[r], sizeof(cfg.band_pick[r]), "%s", cur ? res.band_names[found[cur - 1]] : "");
+            changed = true;
+        }
+        if (pick_hue >= 0 && pick_hue != cfg.band_hue[r]) {
+            cfg.band_hue[r] = pick_hue;
+            changed = true;
+        }
+        if (pick_hair >= 0 && pick_hair != cfg.band_hair[r]) {
+            cfg.band_hair[r] = pick_hair;
+            changed = true;
+        }
+        if (pick_inst >= 0 && pick_inst != cfg.band_inst[r]) {
+            cfg.band_inst[r] = pick_inst;
+            changed = true;
+        }
+        if (changed) {
+            changed_t = now_s;
+            ui_sound(random || reset ? SND_UI_SELECT : SND_UI_MOVE);
+        } else if (random || reset || step || pick_hue >= 0 || pick_hair >= 0 || pick_inst >= 0)
+            ui_sound(SND_UI_MOVE);
     }
-    if (reset)
-        pick_hue = pick_hair = pick_inst = 0;
-    bool changed = false;
-    if (pick_who >= 0 && pick_who != cur) {
-        cur = pick_who;
-        snprintf(cfg.band_pick[r], sizeof(cfg.band_pick[r]), "%s", cur ? res.band_names[found[cur - 1]] : "");
-        changed = true;
-    }
-    if (pick_hue >= 0 && pick_hue != cfg.band_hue[r]) {
-        cfg.band_hue[r] = pick_hue;
-        changed = true;
-    }
-    if (pick_hair >= 0 && pick_hair != cfg.band_hair[r]) {
-        cfg.band_hair[r] = pick_hair;
-        changed = true;
-    }
-    if (pick_inst >= 0 && pick_inst != cfg.band_inst[r]) {
-        cfg.band_inst[r] = pick_inst;
-        changed = true;
-    }
-    if (changed) {
+    if (changed)
         changed_t = now_s;
-        ui_sound(random || reset ? SND_UI_SELECT : SND_UI_MOVE);
-    } else if (random || reset || step || pick_who >= 0 || pick_hue >= 0 || pick_hair >= 0 || pick_inst >= 0)
-        ui_sound(SND_UI_MOVE);
     if (pressed & BTN_CIRCLE) {
         ui_sound(SND_UI_BACK);
         config_save();
@@ -7345,8 +7538,9 @@ static void rockers_screen(void)
     }
 
     // who's shown: the look once it's settled; "a different one each song" shows the first of them
-    const char * want = cur ? res.band_names[found[cur - 1]] : cnt ? res.band_names[found[0]] : NULL;
-    if (want && (shown_look[r] < 0 || now_s - changed_t > 0.3 || !shown_name[r][0])) {
+    const char * want = own ? "custom" : cur ? res.band_names[found[cur - 1]] : cnt ? res.band_names[found[0]] : NULL;
+    if (want && (shown_look[r] < 0 || now_s - changed_t > (own ? 0.5 : 0.3) || !shown_name[r][0] ||
+                 (strcmp(shown_name[r], want) && now_s - changed_t > 0.3))) {
         shown_look[r] = band_look(r);
         snprintf(shown_name[r], sizeof(shown_name[r]), "%s", want);
     }
@@ -7366,22 +7560,25 @@ static void rockers_screen(void)
         tap_key(x, y - 4, w, h + 6, K_TAB + i);
     }
     panel(40, 144, 480, 354);
-    const float row_y[RK_ROWS] = {150, 250, 304, 358, 418, 418}, row_h[RK_ROWS] = {96, 52, 52, 52, 50, 50};
     uint32_t label = RGBA(225, 215, 200, 255), live = RGBA(255, 230, 150, 255);
-    for (int i = 0; i < RK_RANDOM; i++)
-        if (i == row)
-            select_bar(48, row_y[i], 464, row_h[i] - 4, WHITE);
-    // who: a face each (a crop of their picture), and "?" for a different one every song
-    font_draw(res.ui, "Who", 60, row_y[RK_WHO] + 4, 22, row == RK_WHO ? live : label, ALIGN_LEFT);
-    font_draw(res.ui, cur ? "" : "a different one every song", 506, row_y[RK_WHO] + 6, 18, RGBA(200, 200, 205, 255), ALIGN_RIGHT);
-    for (int i = 0; i <= cnt; i++) {
-        float x = 60 + i * 72, y = row_y[RK_WHO] + 30, w = 64, h = 58;
+    // who: a face each (a crop of their picture), "?" for a different one every song, and MY ROCKER
+    const float wy = 150;
+    if (on_faces || (!own && row == RK_WHO))
+        select_bar(48, wy, 464, 92, WHITE);
+    font_draw(res.ui, "Who", 60, wy + 4, 22, (own ? orow < 0 : row == RK_WHO) ? live : label, ALIGN_LEFT);
+    font_draw(res.ui, own ? cfg.rocker_name[r] : cur ? "" : "a different one every song", 506, wy + 6, 18,
+              RGBA(200, 200, 205, 255), ALIGN_RIGHT);
+    for (int i = 0; i <= cnt + 1; i++) {
+        float x = 58 + i * 64, y = wy + 30, w = 58, h = 56;
         bool on = i == cur;
         gfx_rect(x - 3, y - 3, w + 6, h + 6, on ? RGBA(255, 200, 80, 255) : RGBA(0, 0, 0, 120));
-        gfx_rect(x, y, w, h, RGBA(30, 26, 34, 255));
+        gfx_rect(x, y, w, h, i == cnt + 1 ? RGBA(60, 34, 20, 255) : RGBA(30, 26, 34, 255));
         if (i == 0)
             font_draw_shadow(res.title, "?", x + w / 2, y + 8, 40, on ? RGBA(255, 230, 150, 255) : RGBA(200, 195, 190, 255), ALIGN_CENTER);
-        else {
+        else if (i == cnt + 1) {
+            font_draw_shadow(res.ui, "MY", x + w / 2, y + 8, 18, on ? WHITE : RGBA(230, 210, 180, 255), ALIGN_CENTER);
+            font_draw_shadow(res.ui, "ROCKER", x + w / 2, y + 28, 14, on ? WHITE : RGBA(230, 210, 180, 255), ALIGN_CENTER);
+        } else {
             Tex * th = res_band_thumb(res.band_names[found[i - 1]]);
             if (th) {
                 // their head and shoulders (the drummer's picture is wider, the kit in it: his are further right)
@@ -7389,71 +7586,151 @@ static void rockers_screen(void)
                 gfx_sprite(&(Sprite){th, u0, 0, u1, v1, th->w, th->h}, x, y, w, h, WHITE);
             }
         }
-        tap_key(x - 4, y - 4, w + 8, h + 8, K_WHO + i);
+        tap_key(x - 3, y - 4, w + 6, h + 8, K_WHO + i);
     }
-    // the clothes, the hair and the instrument: a swatch each colour, the one worn ringed. The clothes' and the
-    // instrument's are their own colours turned round the wheel: the swatch is the turn's colour
-    const char * names[3] = {"Clothes", "Hair", inst_names[r]};
-    for (int k = 0; k < 3; k++) {
-        int ri = RK_CLOTHES + k, n = ri == RK_HAIR ? 10 : 9;
-        int val = ri == RK_CLOTHES ? cfg.band_hue[r] : ri == RK_HAIR ? cfg.band_hair[r] : cfg.band_inst[r];
-        float y0 = row_y[ri];
-        font_draw(res.ui, names[k], 60, y0 + 13, 22, row == ri ? live : label, ALIGN_LEFT);
-        float pitch = n == 10 ? 31 : 34, sw = n == 10 ? 26 : 29;
-        for (int c = 0; c < n; c++) {
-            float x = 196 + c * pitch, y = y0 + (row_h[ri] - 4 - sw) / 2;
-            uint32_t col;
-            if (ri == RK_HAIR)
-                col = c ? RGBA(dye_rgb[c][0], dye_rgb[c][1], dye_rgb[c][2], 255) : RGBA(90, 90, 96, 255);
-            else {
-                float a = (float)c * 40 * 3.14159265f / 180;
-                col = c ? RGBA((int)(150 + 105 * cosf(a)), (int)(150 + 105 * cosf(a - 2.094f)), (int)(150 + 105 * cosf(a + 2.094f)), 255)
-                        : RGBA(90, 90, 96, 255);
+    tap_pick(48, wy, 464, 92, own ? (orow < 0 ? 0 : -1 - orow) : -row);
+    if (own) {
+        // your own rocker's rows, a list under the faces that scrolls with the choice
+        const float top = 250, bottom = 494, rh = 44;
+        gfx_clip(48, top, 464, bottom - top);
+        for (int i = 0; i < OW_ROWS; i++) {
+            float y = top + i * rh - oscroll;
+            if (y + rh < top || y > bottom)
+                continue;
+            bool sel = i == orow;
+            if (sel && i != OW_BUTTONS)
+                select_bar(48, y, 464, rh - 4, WHITE);
+            char v[48];
+            if (i == OW_BUTTONS) {
+                for (int k = 0; k < 2; k++) {
+                    float x = k ? 292 : 56, w = k ? 212 : 224, h = rh - 6;
+                    bool on = sel && k == obutton;
+                    gfx_rect(x, y, w, h, on ? RGBA(200, 90, 20, 235) : RGBA(0, 0, 0, 150));
+                    gfx_rect(x, y + h - 3, w, 3, RGBA(255, 200, 90, 160));
+                    font_draw_shadow(res.ui, k ? "START AGAIN" : "SURPRISE ME", x + w / 2, y + 8, 22, WHITE, ALIGN_CENTER);
+                    tap_key(x, y, w, h, k ? K_RESET : K_RANDOM);
+                }
+                continue;
             }
-            gfx_rect(x - 3, y - 3, sw + 6, sw + 6, c == val ? WHITE : RGBA(255, 255, 255, 46));    // (jet black shows)
-            gfx_rect(x, y, sw, sw, col);
-            if (c == 0)
-                font_draw(res.ui, "-", x + sw / 2, y + sw / 2 - 11, 22, RGBA(230, 230, 235, 255), ALIGN_CENTER);     // their own
-            tap_key(x - pitch / 2 + sw / 2, y0, pitch, row_h[ri] - 4, (ri == RK_CLOTHES ? K_CLOTHES : ri == RK_HAIR ? K_HAIR : K_INST) + c);
+            const char * lab = i == OW_NAME ? "Name" : i == OW_MOVES ? "Moves like" : i < OW_COL0 ? (part_names[i - OW_PART0] ? part_names[i - OW_PART0] : inst_names[r])
+                                                                                       : (col_names[i - OW_COL0] ? col_names[i - OW_COL0] : "Instrument colour");
+            font_draw(res.ui, lab, 60, y + 10, 21, sel ? live : label, ALIGN_LEFT);
+            if (i == OW_NAME) {
+                font_draw_fit(res.ui, cfg.rocker_name[r], 496, y + 10, 21, 260, WHITE, ALIGN_RIGHT);
+                tap_key(220, y, 290, rh - 4, K_OWN + i);
+            } else if (i < OW_COL0) {
+                // < whose part >
+                model_label(i == OW_MOVES ? cfg.rocker_moves[r] : cfg.rocker_part[r][i - OW_PART0], v, sizeof(v));
+                font_draw_fit(res.ui, "<", 236, y + 8, 24, 30, WHITE, ALIGN_CENTER);
+                font_draw_fit(res.ui, v, 370, y + 10, 20, 220, WHITE, ALIGN_CENTER);
+                font_draw_fit(res.ui, ">", 496, y + 8, 24, 30, WHITE, ALIGN_CENTER);
+                tap_key(216, y, 60, rh - 4, K_LEFT + i);
+                tap_key(456, y, 60, rh - 4, K_RIGHT + i);
+            } else {
+                // a swatch each colour, the one worn ringed
+                int k = i - OW_COL0, n = k == ROCK_HEAD ? 6 : k == ROCK_HAIR ? 10 : 11;
+                float pitch = 25, sw = 20, x0 = 504 - n * pitch;
+                for (int c = 0; c < n; c++) {
+                    float x = x0 + c * pitch, yy = y + (rh - 4 - sw) / 2;
+                    uint32_t col;
+                    if (c == 0)
+                        col = RGBA(90, 90, 96, 255);
+                    else if (k == ROCK_HEAD)
+                        col = RGBA(skin_rgb[c][0], skin_rgb[c][1], skin_rgb[c][2], 255);
+                    else if (k == ROCK_HAIR)
+                        col = RGBA(dye_rgb[c][0], dye_rgb[c][1], dye_rgb[c][2], 255);
+                    else if (c == 9)
+                        col = RGBA(20, 20, 24, 255);
+                    else if (c == 10)
+                        col = RGBA(240, 240, 244, 255);
+                    else {
+                        float a = (float)c * 40 * 3.14159265f / 180;
+                        col = RGBA((int)(150 + 105 * cosf(a)), (int)(150 + 105 * cosf(a - 2.094f)), (int)(150 + 105 * cosf(a + 2.094f)), 255);
+                    }
+                    gfx_rect(x - 2, yy - 2, sw + 4, sw + 4, c == cfg.rocker_col[r][k] ? WHITE : RGBA(255, 255, 255, 46));
+                    gfx_rect(x, yy, sw, sw, col);
+                    if (c == 0)
+                        font_draw(res.ui, "-", x + sw / 2, yy, 18, RGBA(230, 230, 235, 255), ALIGN_CENTER);
+                    tap_key(x - pitch / 2 + sw / 2, y, pitch, rh - 4, K_SWATCH + i * 16 + c);
+                }
+            }
+            tap_pick(48, y, 464, rh - 4, i - orow);
         }
+        gfx_clip_off();
+    } else {
+        const float row_y[RK_ROWS] = {150, 250, 304, 358, 418, 418}, row_h[RK_ROWS] = {96, 52, 52, 52, 50, 50};
+        for (int i = 1; i < RK_RANDOM; i++)
+            if (i == row)
+                select_bar(48, row_y[i], 464, row_h[i] - 4, WHITE);
+        // the clothes, the hair and the instrument: a swatch each colour, the one worn ringed. The clothes' and the
+        // instrument's are their own colours turned round the wheel: the swatch is the turn's colour
+        const char * names[3] = {"Clothes", "Hair", inst_names[r]};
+        for (int k = 0; k < 3; k++) {
+            int ri = RK_CLOTHES + k, n = ri == RK_HAIR ? 10 : 9;
+            int val = ri == RK_CLOTHES ? cfg.band_hue[r] : ri == RK_HAIR ? cfg.band_hair[r] : cfg.band_inst[r];
+            float y0 = row_y[ri];
+            font_draw(res.ui, names[k], 60, y0 + 13, 22, row == ri ? live : label, ALIGN_LEFT);
+            float pitch = n == 10 ? 31 : 34, sw = n == 10 ? 26 : 29;
+            for (int c = 0; c < n; c++) {
+                float x = 196 + c * pitch, y = y0 + (row_h[ri] - 4 - sw) / 2;
+                uint32_t col;
+                if (ri == RK_HAIR)
+                    col = c ? RGBA(dye_rgb[c][0], dye_rgb[c][1], dye_rgb[c][2], 255) : RGBA(90, 90, 96, 255);
+                else {
+                    float a = (float)c * 40 * 3.14159265f / 180;
+                    col = c ? RGBA((int)(150 + 105 * cosf(a)), (int)(150 + 105 * cosf(a - 2.094f)), (int)(150 + 105 * cosf(a + 2.094f)), 255)
+                            : RGBA(90, 90, 96, 255);
+                }
+                gfx_rect(x - 3, y - 3, sw + 6, sw + 6, c == val ? WHITE : RGBA(255, 255, 255, 46));    // (jet black shows)
+                gfx_rect(x, y, sw, sw, col);
+                if (c == 0)
+                    font_draw(res.ui, "-", x + sw / 2, y + sw / 2 - 11, 22, RGBA(230, 230, 235, 255), ALIGN_CENTER);     // their own
+                tap_key(x - pitch / 2 + sw / 2, y0, pitch, row_h[ri] - 4, (ri == RK_CLOTHES ? K_CLOTHES : ri == RK_HAIR ? K_HAIR : K_INST) + c);
+            }
+        }
+        // the two buttons
+        for (int k = 0; k < 2; k++) {
+            int ri = RK_RANDOM + k;
+            float x = k ? 292 : 56, w = k ? 212 : 224, y = row_y[ri], h = row_h[ri] - 6;
+            bool on = row == ri;
+            gfx_rect(x, y, w, h, on ? RGBA(200, 90, 20, 235) : RGBA(0, 0, 0, 150));
+            gfx_rect(x, y + h - 3, w, 3, on ? RGBA(255, 220, 140, 255) : RGBA(255, 200, 90, 120));
+            font_draw_shadow(res.ui, k ? "THEIR OWN LOOK" : "SURPRISE ME", x + w / 2, y + 10, 22, on ? WHITE : RGBA(225, 215, 200, 255), ALIGN_CENTER);
+            tap_key(x, y, w, h, k ? K_RESET : K_RANDOM);
+        }
+        // the rows themselves: a tap on one (not on a choice in it) moves to it
+        for (int i = 1; i < RK_RANDOM; i++)
+            tap_pick(48, row_y[i], 464, row_h[i] - 4, i - row);
     }
-    // the two buttons
-    for (int k = 0; k < 2; k++) {
-        int ri = RK_RANDOM + k;
-        float x = k ? 292 : 56, w = k ? 212 : 224, y = row_y[ri], h = row_h[ri] - 6;
-        bool on = row == ri;
-        gfx_rect(x, y, w, h, on ? RGBA(200, 90, 20, 235) : RGBA(0, 0, 0, 150));
-        gfx_rect(x, y + h - 3, w, 3, on ? RGBA(255, 220, 140, 255) : RGBA(255, 200, 90, 120));
-        font_draw_shadow(res.ui, k ? "THEIR OWN LOOK" : "SURPRISE ME", x + w / 2, y + 10, 22, on ? WHITE : RGBA(225, 215, 200, 255), ALIGN_CENTER);
-        tap_key(x, y, w, h, k ? K_RESET : K_RANDOM);
-    }
-    // the rows themselves: a tap on one (not on a choice in it) moves to it
-    for (int i = 0; i < RK_RANDOM; i++)
-        tap_pick(48, row_y[i], 464, row_h[i] - 4, i - row);
     // the one being dressed, playing, and what the row's on
     if (shown_name[r][0])
         menu_rocker(r, shown_name[r], shown_look[r], 735, 262, 190, dragging ? 0 : 0.35f, spin);
-    char cap[80];
-    switch (row) {
-    case RK_WHO:
-        if (cur) {
-            const char * us = strchr(res.band_names[found[cur - 1]], '_');
-            snprintf(cap, sizeof(cap), "World Tour's %s %d", r == 0 ? "drummer" : r == 1 ? "singer" : r == 2 ? "guitarist" : "bassist",
-                     us ? atoi(us + 1) : 1);
-        } else
-            snprintf(cap, sizeof(cap), "A different one every song");
-        break;
-    case RK_CLOTHES:
-        snprintf(cap, sizeof(cap), cfg.band_hue[r] ? "Clothes: colour %d of 8" : "Clothes: their own colours", cfg.band_hue[r]);
-        break;
-    case RK_HAIR: snprintf(cap, sizeof(cap), "Hair: %s", dye_names[cfg.band_hair[r] % 10]); break;
-    case RK_INST:
-        snprintf(cap, sizeof(cap), cfg.band_inst[r] ? "%s: colour %d of 8" : "%s: its own colours", inst_names[r], cfg.band_inst[r]);
-        break;
-    case RK_RANDOM: snprintf(cap, sizeof(cap), "A look made up for them"); break;
-    default: snprintf(cap, sizeof(cap), "Clothes, hair and %s as they came", r == 0 ? "kit" : r == 1 ? "mic" : r == 2 ? "guitar" : "bass"); break;
-    }
-    font_draw_shadow(res.ui, cap, 735, 448, 22, RGBA(255, 236, 200, 255), ALIGN_CENTER);
+    char cap[96];
+    if (own) {
+        char mv[32];
+        model_label(cfg.rocker_moves[r], mv, sizeof(mv));
+        snprintf(cap, sizeof(cap), "%s, moves like %s", cfg.rocker_name[r], mv);
+    } else
+        switch (row) {
+        case RK_WHO:
+            if (cur) {
+                const char * us = strchr(res.band_names[found[cur - 1]], '_');
+                snprintf(cap, sizeof(cap), "World Tour's %s %d", r == 0 ? "drummer" : r == 1 ? "singer" : r == 2 ? "guitarist" : "bassist",
+                         us ? atoi(us + 1) : 1);
+            } else
+                snprintf(cap, sizeof(cap), "A different one every song");
+            break;
+        case RK_CLOTHES:
+            snprintf(cap, sizeof(cap), cfg.band_hue[r] ? "Clothes: colour %d of 8" : "Clothes: their own colours", cfg.band_hue[r]);
+            break;
+        case RK_HAIR: snprintf(cap, sizeof(cap), "Hair: %s", dye_names[cfg.band_hair[r] % 10]); break;
+        case RK_INST:
+            snprintf(cap, sizeof(cap), cfg.band_inst[r] ? "%s: colour %d of 8" : "%s: its own colours", inst_names[r], cfg.band_inst[r]);
+            break;
+        case RK_RANDOM: snprintf(cap, sizeof(cap), "A look made up for them"); break;
+        default: snprintf(cap, sizeof(cap), "Clothes, hair and %s as they came", r == 0 ? "kit" : r == 1 ? "mic" : r == 2 ? "guitar" : "bass"); break;
+        }
+    font_draw_fit(res.ui, cap, 735, 448, 22, 400, RGBA(255, 236, 200, 255), ALIGN_CENTER);
     if (touch_only || touch_used)
         font_draw(res.ui, "drag them round", 735, 474, 17, RGBA(200, 200, 205, 200), ALIGN_CENTER);
     // held upright: the rows big, the one being dressed under them
@@ -7467,6 +7744,8 @@ static void rockers_screen(void)
                                       "btn_square", "Surprise me", "btn_triangle", "Own look", "btn_circle", "Back"};
         help_bar(help, 14);
     }
+    if (dl_typing)
+        kb_draw();
     draw_toast();
     gfx_end();
 }
@@ -7474,6 +7753,7 @@ static void rockers_screen(void)
 static void news_screen(void)
 {
     static const char * const lines[] = {
+        "CREATE-A-ROCKER (Rockers, then MY ROCKER after the faces): your own singer, guitarist, bassist and drummer, made of anyone's parts. Name them, pick whose moves they have, then a head, hair, a top, arms and hands, legs and shoes from any of World Tour's eighteen (a part from a woman fits a man's body and the other way round) and an instrument from any of their kind; a skin tone, a hair colour and a colour each for the top, gloves, legs, shoes and instrument (their own, eight colours, black or white). SURPRISE ME makes one up. They play in every song once picked.",
         "PLAY TOGETHER, fixed: the song started on each device once it had loaded it (a Vita takes seconds), so the two played seconds apart all through, and each showed the other's score from that far back; now both load first and the song starts at one moment on both, and a device that stalls catches up by itself (tested with one loading 2.5 s slower: 10 ms apart). The results wait for the other's final score (each decided the winner on a score from before the last notes, or none, so the two could both say YOU WIN). A pause on either pauses both, and Resume counts down on both and goes on from the same place. Co-op is one band: one Rock meter between you (fail together), one Star Power bar (either one's phrases fill it, either one sets it off for both). Battle's attacks and knockouts cross as before.",
         "The band moves smoothly: the singer went from pose to pose six to thirteen times a second and stood still between (now every frame is in between her loops' poses), and so did everyone's Star Power jump and the drummer's count-in and last chord. With no drums charted (most downloaded songs) the drummer jolted every beat: he went straight to each stroke's landing; now he winds up and lands on the beat. A new stroke on another drum starts from where the last one left him. Out of a jump they no longer lurch half a metre across the stage (the jump travelled, and the loop they landed in was somewhere else).",
         "ROCKERS, redone: a tab for each member; their faces to pick from (or \"?\", a different one every song); a colour swatch each for their clothes, their hair and now their instrument too (the guitar, the bass, the drum kit, the mic stand: changing the clothes' colour no longer changes the guitar's); SURPRISE ME for a look made up at random, THEIR OWN LOOK to go back. Everything is a thing to tap, they turn when you drag them (or with the right stick), and held upright the choices are big with the rocker playing under them.",

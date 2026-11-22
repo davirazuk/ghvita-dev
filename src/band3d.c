@@ -493,6 +493,390 @@ Band3D * band3d_load(const char * name, int hue)
     return m;
 }
 
+// ------------------------------------------------------------------------------------------- Create-a-Rocker
+// a model's .b3k (tools/band.py write_kinds): its bones' names and inverse binds, each part's triangles' kinds
+typedef struct {
+    int nbones;
+    char (*names)[32];
+    float (*ib)[12];
+    int nparts[2];
+    int tc[2][16];
+    uint8_t * kinds[2][16];
+} Kinds;
+
+static void free_kinds(Kinds * k)
+{
+    free(k->names);
+    free(k->ib);
+    for (int l = 0; l < 2; l++)
+        for (int i = 0; i < 16; i++)
+            free(k->kinds[l][i]);
+    memset(k, 0, sizeof(*k));
+}
+
+static bool read_kinds(const char * name, Kinds * k)
+{
+    memset(k, 0, sizeof(*k));
+    char path[512];
+    long size = 0;
+    snprintf(path, sizeof(path), "%sband3d/%s.b3k", plat_asset_dir(), name);
+    uint8_t * d = read_all(path, &size);
+    if (!d)
+        return false;
+    bool ok = size >= 8 && memcmp(d, "B3K1", 4) == 0;
+    long at = 8;
+    if (ok) {
+        memcpy(&k->nbones, d + 4, 4);
+        ok = k->nbones > 0 && k->nbones <= 256 && at + (long)k->nbones * 80 <= size;
+    }
+    if (ok) {
+        k->names = malloc((size_t)k->nbones * 32);
+        k->ib = malloc((size_t)k->nbones * 48);
+        ok = k->names && k->ib;
+        for (int b = 0; ok && b < k->nbones; b++) {
+            memcpy(k->names[b], d + at, 32);
+            k->names[b][31] = 0;
+            memcpy(k->ib[b], d + at + 32, 48);
+            at += 80;
+        }
+    }
+    for (int l = 0; l < 2 && ok; l++) {
+        int32_t n = 0;
+        ok = at + 4 <= size;
+        if (ok)
+            memcpy(&n, d + at, 4);
+        at += 4;
+        ok = ok && n >= 0 && n <= 16;
+        k->nparts[l] = ok ? n : 0;
+        for (int i = 0; ok && i < n; i++) {
+            int32_t tc = 0;
+            ok = at + 4 <= size;
+            if (ok)
+                memcpy(&tc, d + at, 4);
+            at += 4;
+            ok = ok && tc >= 0 && at + tc <= size;
+            if (ok) {
+                k->tc[l][i] = tc;
+                k->kinds[l][i] = malloc((size_t)tc + 1);
+                memcpy(k->kinds[l][i], d + at, (size_t)tc);
+                at += tc;
+            }
+        }
+    }
+    free(d);
+    if (!ok)
+        free_kinds(k);
+    return ok;
+}
+
+bool band3d_has_kinds(const char * name)
+{
+    char path[512];
+    snprintf(path, sizeof(path), "%sband3d/%s.b3k", plat_asset_dir(), name);
+    FILE * f = fopen(path, "rb");
+    if (f)
+        fclose(f);
+    return f != NULL;
+}
+
+// a model's parts as they're stored (no textures): the whole body's (lod 0) or the far one's
+typedef struct {
+    char tex[33];
+    int vc, tc;
+    bool wraps;
+    B3Vert * v;
+    uint16_t * idx;
+} RawPart;
+
+static int read_raw(const char * name, int lod, RawPart * out, int max)
+{
+    char path[512];
+    long size = 0;
+    snprintf(path, sizeof(path), lod ? "%sband3d/far/%s.b3d" : "%sband3d/%s.b3d", plat_asset_dir(), name);
+    uint8_t * d = read_all(path, &size);
+    if (!d)
+        return 0;
+    int32_t np = 0;
+    long at;
+    if (!lod && size >= 32 && memcmp(d, "B3D2", 4) == 0) {
+        memcpy(&np, d + 4, 4);
+        at = 32;
+    } else if (lod && size >= 8 && memcmp(d, "B3F1", 4) == 0) {
+        memcpy(&np, d + 4, 4);
+        at = 8;
+    } else
+        np = 0, at = 0;
+    int n = 0;
+    for (int i = 0; i < np && n < max; i++) {
+        if (at + 44 > size)
+            break;
+        RawPart * p = &out[n];
+        memset(p, 0, sizeof(*p));
+        memcpy(p->tex, d + at, 32);
+        int32_t c[3];
+        memcpy(c, d + at + 32, 12);
+        at += 44;
+        size_t vb = (size_t)c[0] * sizeof(B3Vert), ib = (size_t)c[1] * 6;
+        if (c[0] <= 0 || c[0] > 65535 || c[1] <= 0 || at + (long)(vb + ib) > size)
+            break;
+        p->vc = c[0];
+        p->tc = c[1];
+        p->wraps = c[2] != 0;
+        p->v = malloc(vb);
+        p->idx = malloc(ib);
+        if (!p->v || !p->idx) {
+            free(p->v);
+            free(p->idx);
+            break;
+        }
+        memcpy(p->v, d + at, vb);
+        memcpy(p->idx, d + at + vb, ib);
+        at += (long)(vb + ib);
+        for (int k = 0; k < p->tc * 3; k++)
+            if (p->idx[k] >= p->vc)
+                p->idx[k] = 0;
+        n++;
+    }
+    free(d);
+    return n;
+}
+
+// 3 x 4 affine matrices (rows): a's inverse, a times b
+static void aff_inv(const float a[12], float o[12])
+{
+    float d = a[0] * (a[5] * a[10] - a[6] * a[9]) - a[1] * (a[4] * a[10] - a[6] * a[8]) + a[2] * (a[4] * a[9] - a[5] * a[8]);
+    float id = fabsf(d) > 1e-12f ? 1 / d : 0;
+    o[0] = (a[5] * a[10] - a[6] * a[9]) * id;
+    o[1] = (a[2] * a[9] - a[1] * a[10]) * id;
+    o[2] = (a[1] * a[6] - a[2] * a[5]) * id;
+    o[4] = (a[6] * a[8] - a[4] * a[10]) * id;
+    o[5] = (a[0] * a[10] - a[2] * a[8]) * id;
+    o[6] = (a[2] * a[4] - a[0] * a[6]) * id;
+    o[8] = (a[4] * a[9] - a[5] * a[8]) * id;
+    o[9] = (a[1] * a[8] - a[0] * a[9]) * id;
+    o[10] = (a[0] * a[5] - a[1] * a[4]) * id;
+    for (int r = 0; r < 3; r++)
+        o[r * 4 + 3] = -(o[r * 4] * a[3] + o[r * 4 + 1] * a[7] + o[r * 4 + 2] * a[11]);
+}
+
+static void aff_mul(const float a[12], const float b[12], float o[12])
+{
+    for (int r = 0; r < 3; r++)
+        for (int c = 0; c < 4; c++)
+            o[r * 4 + c] = a[r * 4] * b[c] + a[r * 4 + 1] * b[4 + c] + a[r * 4 + 2] * b[8 + c] + (c == 3 ? a[r * 4 + 3] : 0);
+}
+
+// a part's picture: the stretch of its texture its triangles use, on a canvas a power of two each way (for mipmaps),
+// in the kind's colours; its texture places moved onto it. Its texture whole when it wraps
+static Tex * look_texture(const RawPart * rp, B3Vert * v, int vc, int kind, const int col[ROCK_KINDS], bool mip,
+                          uint8_t ** px_cache, int * cw, int * ch)
+{
+    char path[512];
+    if (!*px_cache) {
+        snprintf(path, sizeof(path), "%sband3d/tex/%s.png", plat_asset_dir(), rp->tex);
+        *px_cache = gfx_load_pixels(path, cw, ch);
+        if (!*px_cache)
+            return NULL;
+    }
+    int W = *cw, H = *ch, x0 = 0, y0 = 0, x1 = W, y1 = H;
+    if (!rp->wraps) {
+        float u0 = 1e9f, v0 = 1e9f, u1 = -1e9f, v1 = -1e9f;
+        for (int k = 0; k < vc; k++) {
+            u0 = fminf(u0, v[k].uv[0]);
+            u1 = fmaxf(u1, v[k].uv[0]);
+            v0 = fminf(v0, v[k].uv[1]);
+            v1 = fmaxf(v1, v[k].uv[1]);
+        }
+        x0 = (int)floorf(u0 * W) - 4;
+        y0 = (int)floorf(v0 * H) - 4;
+        x1 = (int)ceilf(u1 * W) + 4;
+        y1 = (int)ceilf(v1 * H) + 4;
+        x0 = x0 < 0 ? 0 : x0;
+        y0 = y0 < 0 ? 0 : y0;
+        x1 = x1 > W ? W : x1;
+        y1 = y1 > H ? H : y1;
+        if (x1 <= x0 || y1 <= y0)
+            x0 = y0 = 0, x1 = W, y1 = H;
+    }
+    int w = x1 - x0, h = y1 - y0, pw = 4, ph = 4;
+    while (pw < w)
+        pw *= 2;
+    while (ph < h)
+        ph *= 2;
+    if (rp->wraps)
+        pw = w, ph = h;
+    uint8_t * out = calloc((size_t)pw * ph, 4);
+    if (!out)
+        return NULL;
+    for (int y = 0; y < h; y++)
+        memcpy(out + ((size_t)y * pw) * 4, *px_cache + ((size_t)(y0 + y) * W + x0) * 4, (size_t)w * 4);
+    if (!rp->wraps)
+        for (int y = 0; y < ph; y++)        // the canvas past the stretch: its edge carried on (a mipmap blends into it)
+            for (int x = 0; x < pw; x++)
+                if (x >= w || y >= h)
+                    memcpy(out + ((size_t)y * pw + x) * 4, out + ((size_t)(y < h ? y : h - 1) * pw + (x < w ? x : w - 1)) * 4, 4);
+    // the colours: the clothes' (or the gloves', the instrument's), the hair's dye, and the skin's tone (everyone's
+    // skin, the bare arms in a top's texture too: not the hair's nor the instrument's)
+    if (kind == ROCK_HAIR)
+        gfx_recolour(out, pw, ph, RECOLOUR_HAIR, col[ROCK_HAIR]);
+    else if (kind != ROCK_HEAD)
+        gfx_recolour(out, pw, ph, RECOLOUR_CLOTHES, col[kind]);
+    if (kind != ROCK_HAIR && kind != ROCK_INST)
+        gfx_recolour(out, pw, ph, RECOLOUR_SKIN, col[ROCK_HEAD]);
+    Tex * t = tex_rgba(out, pw, ph, (mip ? TEX_MIPMAP : 0) | (rp->wraps ? TEX_REPEAT : 0));
+    free(out);
+    if (!rp->wraps)
+        for (int k = 0; k < vc; k++) {
+            v[k].uv[0] = (v[k].uv[0] * W - x0) / pw;
+            v[k].uv[1] = (v[k].uv[1] * H - y0) / ph;
+        }
+    return t;
+}
+
+Band3D * band3d_load_look(const char * moves, const char part[ROCK_KINDS][16], const int col[ROCK_KINDS])
+{
+    Band3D * m = band3d_load(moves, 0);
+    Kinds base;
+    if (!m || !read_kinds(moves, &base))
+        return m;                       // (art from before the parts were known: their own look)
+    for (int lod = 0; lod < 2; lod++) {
+        B3Mesh out = {0};
+        out.parts = calloc(ROCK_KINDS * 16, sizeof(B3Part));
+        bool any = false;
+        // each source once, for all the kinds it gives
+        for (int k0 = 0; k0 < ROCK_KINDS && out.parts; k0++) {
+            const char * src = part[k0][0] && band3d_has_kinds(part[k0]) ? part[k0] : moves;
+            bool done_before = false;
+            for (int j = 0; j < k0 && !done_before; j++)
+                done_before = !strcmp(part[j][0] && band3d_has_kinds(part[j]) ? part[j] : moves, src);
+            if (done_before)
+                continue;
+            Kinds sk;
+            if (!read_kinds(src, &sk))
+                continue;
+            RawPart rp[16];
+            int n = read_raw(src, lod, rp, 16);
+            // its bones as this body's (by name), and what moves a part of its onto this body's bones (the identity
+            // between two of the same build)
+            int map[256];
+            static float R[256][12];
+            bool fit[256];
+            for (int b = 0; b < sk.nbones; b++) {
+                map[b] = b < base.nbones && !strcmp(sk.names[b], base.names[b]) ? b : -1;
+                for (int c = 0; c < base.nbones && map[b] < 0; c++)
+                    if (!strcmp(sk.names[b], base.names[c]))
+                        map[b] = c;
+                if (map[b] < 0 || map[b] >= m->nbones)
+                    map[b] = 0;
+                float bind[12];
+                aff_inv(base.ib[map[b]], bind);
+                aff_mul(bind, sk.ib[b], R[b]);
+                fit[b] = false;
+                for (int q = 0; q < 12; q++)
+                    fit[b] |= fabsf(R[b][q] - (q == 0 || q == 5 || q == 10 ? 1.0f : 0.0f)) > 1e-4f;
+            }
+            for (int pi = 0; pi < n && pi < sk.nparts[lod]; pi++) {
+                RawPart * p = &rp[pi];
+                uint8_t * px = NULL;
+                int pw = 0, ph = 0;
+                if (sk.tc[lod][pi] != p->tc)
+                    continue;           // (a part file and its kinds from different bakes)
+                for (int kind = k0; kind < ROCK_KINDS; kind++) {
+                    const char * ks = part[kind][0] && band3d_has_kinds(part[kind]) ? part[kind] : moves;
+                    if (strcmp(ks, src))
+                        continue;
+                    // this kind's triangles, their vertices gathered
+                    int tc = 0;
+                    for (int t = 0; t < p->tc; t++)
+                        tc += sk.kinds[lod][pi][t] == kind;
+                    if (!tc)
+                        continue;
+                    int * remap = malloc(sizeof(int) * (size_t)p->vc);
+                    B3Part * q = &out.parts[out.nparts];
+                    q->idx = malloc((size_t)tc * 6);
+                    q->v = malloc(sizeof(B3Vert) * (size_t)p->vc);
+                    if (!remap || !q->idx || !q->v) {
+                        free(remap);
+                        free(q->idx);
+                        free(q->v);
+                        memset(q, 0, sizeof(*q));
+                        continue;
+                    }
+                    for (int i = 0; i < p->vc; i++)
+                        remap[i] = -1;
+                    int vc = 0, ti = 0;
+                    for (int t = 0; t < p->tc; t++) {
+                        if (sk.kinds[lod][pi][t] != kind)
+                            continue;
+                        for (int c = 0; c < 3; c++) {
+                            int i = p->idx[t * 3 + c];
+                            if (remap[i] < 0) {
+                                B3Vert vv = p->v[i];
+                                float pos[3] = {0, 0, 0}, nrm[3] = {0, 0, 0}, wt = 0;
+                                bool moved = false;
+                                for (int jj = 0; jj < 2; jj++) {
+                                    int b = vv.j[jj] < sk.nbones ? vv.j[jj] : 0;
+                                    float w = vv.w[jj] / 255.0f;
+                                    moved |= fit[b] && w > 0;
+                                    const float * A = R[b];
+                                    for (int r = 0; r < 3; r++) {
+                                        pos[r] += w * (A[r * 4] * vv.p[0] + A[r * 4 + 1] * vv.p[1] + A[r * 4 + 2] * vv.p[2] + A[r * 4 + 3]);
+                                        nrm[r] += w * (A[r * 4] * vv.n[0] + A[r * 4 + 1] * vv.n[1] + A[r * 4 + 2] * vv.n[2]);
+                                    }
+                                    wt += w;
+                                    vv.j[jj] = (uint8_t)map[b];
+                                }
+                                if (moved && wt > 0.01f) {
+                                    float nl = sqrtf(nrm[0] * nrm[0] + nrm[1] * nrm[1] + nrm[2] * nrm[2]);
+                                    for (int r = 0; r < 3; r++) {
+                                        vv.p[r] = pos[r] / wt;
+                                        vv.n[r] = nl > 1e-6f ? nrm[r] / nl : vv.n[r];
+                                    }
+                                }
+                                if (kind != ROCK_HAIR)
+                                    vv.w[3] = 255;      // (a vertex's own alpha: the hair cards' ends only)
+                                remap[i] = vc;
+                                q->v[vc++] = vv;
+                            }
+                            q->idx[ti++] = (uint16_t)remap[i];
+                        }
+                    }
+                    free(remap);
+                    q->vc = vc;
+                    q->tc = tc;
+                    q->tex = p->tex[0] ? look_texture(p, q->v, vc, kind, col, lod == 0, &px, &pw, &ph) : NULL;
+                    q->uv = malloc((size_t)vc * 8);
+                    if (q->uv)
+                        for (int i = 0; i < vc; i++) {
+                            q->uv[i * 2] = q->v[i].uv[0];
+                            q->uv[i * 2 + 1] = q->v[i].uv[1];
+                        }
+                    out.total_v += vc;
+                    out.nparts++;
+                    any = true;
+                }
+                free(px);
+            }
+            for (int pi = 0; pi < n; pi++) {
+                free(rp[pi].v);
+                free(rp[pi].idx);
+            }
+            free_kinds(&sk);
+        }
+        if (any) {
+            free_mesh(&m->lod[lod]);
+            m->lod[lod] = out;
+        } else {
+            free(out.parts);
+            if (lod == 1)
+                free_mesh(&m->lod[1]);  // (no far body of these parts: the whole one always)
+        }
+    }
+    free_kinds(&base);
+    snprintf(m->name, sizeof(m->name), "rocker");
+    return m;
+}
+
 bool band3d_has_hands(const Band3D * m)
 {
     return m && m->lbones > 0 && m->layer[0];

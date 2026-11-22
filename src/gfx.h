@@ -49,6 +49,12 @@ void gfx_mesh_depth(bool test);
 void gfx_mesh_end(void);
 Tex * tex_load_paletted(const char * path, int flags);   // a 256-colour PNG kept paletted on the Vita (else as tex_load)
 Tex * tex_rgba(const uint8_t * px, int w, int h, int flags);
+// a picture's pixels (RGBA, free with free()), NULL when it can't be read
+uint8_t * gfx_load_pixels(const char * path, int * w, int * h);
+// Create-a-Rocker's colours, on pixels: 0 clothes (0 their own, 1..8 turned round the wheel, 9 black, 10 white; skin
+// left alone), 1 hair (a dye, 0..9 as gfx_load_hair's), 2 skin (0 their own, 1..5 pale to dark: only what's skin)
+enum { RECOLOUR_CLOTHES, RECOLOUR_HAIR, RECOLOUR_SKIN };
+void gfx_recolour(uint8_t * px, int w, int h, int how, int value);
 void tex_free(Tex * t);
 Sprite sprite_whole(Tex * t);
 

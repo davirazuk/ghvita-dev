@@ -1190,7 +1190,19 @@ void config_load(void)
             cfg.band_hue[k[8] - '0'] = atoi(v) < 0 ? 0 : atoi(v) > 8 ? 8 : atoi(v);
         else if (strncmp(k, "band_hair", 9) == 0 && k[9] >= '0' && k[9] <= '3' && !k[10])
             cfg.band_hair[k[9] - '0'] = atoi(v) < 0 ? 0 : atoi(v) > 9 ? 9 : atoi(v);
-        else if (strncmp(k, "band_inst", 9) == 0 && k[9] >= '0' && k[9] <= '3' && !k[10])
+        else if (strncmp(k, "rocker", 6) == 0 && k[6] >= '0' && k[6] <= '3' && k[7] == '_') {
+            // rockerN_name, rockerN_moves, rockerN_partK, rockerN_colK
+            int r = k[6] - '0';
+            const char * f = k + 8;
+            if (!strcmp(f, "name"))
+                snprintf(cfg.rocker_name[r], sizeof(cfg.rocker_name[r]), "%s", v);
+            else if (!strcmp(f, "moves"))
+                snprintf(cfg.rocker_moves[r], sizeof(cfg.rocker_moves[r]), "%s", v);
+            else if (!strncmp(f, "part", 4) && f[4] >= '0' && f[4] <= '6' && !f[5])
+                snprintf(cfg.rocker_part[r][f[4] - '0'], 16, "%s", strcmp(v, "-") ? v : "");
+            else if (!strncmp(f, "col", 3) && f[3] >= '0' && f[3] <= '6' && !f[4])
+                cfg.rocker_col[r][f[3] - '0'] = atoi(v) < 0 ? 0 : atoi(v) > 10 ? 10 : atoi(v);
+        } else if (strncmp(k, "band_inst", 9) == 0 && k[9] >= '0' && k[9] <= '3' && !k[10])
             cfg.band_inst[k[9] - '0'] = atoi(v) < 0 ? 0 : atoi(v) > 8 ? 8 : atoi(v);
         else if (strncmp(k, "band_pick", 9) == 0 && k[9] >= '0' && k[9] <= '3' && !k[10])
             snprintf(cfg.band_pick[k[9] - '0'], sizeof(cfg.band_pick[0]), "%s", strcmp(v, "song") ? v : "");
@@ -1289,6 +1301,14 @@ void config_save(void)
         fprintf(f, "band_hue%d = %d\n", r, cfg.band_hue[r]);
         fprintf(f, "band_hair%d = %d\n", r, cfg.band_hair[r]);
         fprintf(f, "band_inst%d = %d\n", r, cfg.band_inst[r]);
+        if (cfg.rocker_moves[r][0]) {
+            fprintf(f, "rocker%d_name = %s\n", r, cfg.rocker_name[r]);
+            fprintf(f, "rocker%d_moves = %s\n", r, cfg.rocker_moves[r]);
+            for (int k = 0; k < 7; k++)
+                fprintf(f, "rocker%d_part%d = %s\n", r, k, cfg.rocker_part[r][k][0] ? cfg.rocker_part[r][k] : "-");
+            for (int k = 0; k < 7; k++)
+                fprintf(f, "rocker%d_col%d = %d\n", r, k, cfg.rocker_col[r][k]);
+        }
     }
     fprintf(f, "camera = %d\nhighway_alpha = %d\nvenue_light = %d\nflashes = %d\n",
             cfg.camera, cfg.highway_alpha, cfg.venue_light, cfg.flashes);
@@ -1323,4 +1343,21 @@ uint32_t lane_buttons(int lane)
     if (lane < 0 || lane > 5)
         return 0;
     return layouts[l][lane];
+}
+
+int rocker_hash(int r)
+{
+    // FNV-1a over everything that makes the look
+    uint32_t h = 2166136261u;
+    const char * strs[8] = {cfg.rocker_moves[r]};
+    for (int k = 0; k < 7; k++)
+        strs[k + 1] = cfg.rocker_part[r][k];
+    for (int i = 0; i < 8; i++) {
+        for (const char * c = strs[i]; *c; c++)
+            h = (h ^ (uint8_t)*c) * 16777619u;
+        h = (h ^ 0xff) * 16777619u;
+    }
+    for (int k = 0; k < 7; k++)
+        h = (h ^ (uint32_t)cfg.rocker_col[r][k]) * 16777619u;
+    return (int)(h & 0x7fffffff);
 }

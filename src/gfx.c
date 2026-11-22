@@ -473,6 +473,84 @@ static void turn_hue(uint8_t * px, int w, int h, const uint8_t * mask, int kind,
     }
 }
 
+uint8_t * gfx_load_pixels(const char * path, int * w, int * h)
+{
+    uint8_t * px = load_raw(path, w, h);
+    if (px)
+        return px;
+    int n;
+    uint8_t * s = stbi_load(path, w, h, &n, 4);
+    if (!s)
+        return NULL;
+    px = malloc((size_t)*w * *h * 4);
+    if (px)
+        memcpy(px, s, (size_t)*w * *h * 4);
+    stbi_image_free(s);
+    return px;
+}
+
+// what's skin (and wood): a hue from rose round to orange-yellow and not a vivid colour (as turn_hue leaves alone)
+static bool skin_like(const uint8_t * p)
+{
+    int r = p[0], g = p[1], b = p[2];
+    int hi = r > g ? (r > b ? r : b) : (g > b ? g : b), lo = r < g ? (r < b ? r : b) : (g < b ? g : b), sat = hi - lo;
+    if (sat < 24 || r != hi || sat * 100 >= hi * 66)
+        return false;
+    int hue6 = g >= b ? (g - b) * 60 / (sat ? sat : 1) : -((b - g) * 60 / (sat ? sat : 1));
+    return hue6 >= -25 && hue6 <= 50;
+}
+
+void gfx_recolour(uint8_t * px, int w, int h, int how, int value)
+{
+    size_t n = (size_t)w * h;
+    if (value <= 0)
+        return;
+    if (how == RECOLOUR_HAIR) {
+        int keep = hair_dye;
+        uint8_t * all = malloc(n);
+        if (!all)
+            return;
+        memset(all, PART_HAIR, n);
+        hair_dye = value % 10;
+        dye_hair(px, all, w, h);
+        hair_dye = keep;
+        free(all);
+        return;
+    }
+    if (how == RECOLOUR_SKIN) {
+        // the skin's own light and shade, in the tone's colour
+        static const uint8_t tones[6][3] = {{0, 0, 0}, {255, 226, 210}, {238, 192, 158}, {200, 146, 104}, {146, 96, 62}, {92, 60, 40}};
+        const uint8_t * t = tones[value % 6];
+        for (size_t i = 0; i < n; i++) {
+            uint8_t * p = px + i * 4;
+            if (!skin_like(p))
+                continue;
+            float lum = (0.3f * p[0] + 0.59f * p[1] + 0.11f * p[2]) / 255, k = 0.25f + 1.05f * lum;
+            for (int c = 0; c < 3; c++) {
+                float v = t[c] * k;
+                p[c] = (uint8_t)(v > 255 ? 255 : v);
+            }
+        }
+        return;
+    }
+    if (value <= 8) {
+        turn_hue(px, w, h, NULL, PART_REST, value * 40);
+        return;
+    }
+    // black or white: the cloth's own shading kept, its colour mostly gone
+    for (size_t i = 0; i < n; i++) {
+        uint8_t * p = px + i * 4;
+        if (skin_like(p))
+            continue;
+        float lum = (0.3f * p[0] + 0.59f * p[1] + 0.11f * p[2]) / 255;
+        for (int c = 0; c < 3; c++) {
+            float v = p[c] / 255.0f * 0.15f + lum * 0.85f;
+            v = value == 9 ? v * 0.32f : 1 - (1 - v) * 0.28f;
+            p[c] = (uint8_t)(v * 255 + 0.5f);
+        }
+    }
+}
+
 Tex * tex_load(const char * path, int flags)
 {
     int w, h, n;

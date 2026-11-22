@@ -4,6 +4,8 @@
 #include <string.h>
 #include "res.h"
 #include "plat.h"
+#include "songs.h"
+#include "band3d.h"
 
 Res res;
 
@@ -515,7 +517,12 @@ Band3D * res_band3d(int role, const char * name, int hue)
     }
     if (strcmp(names[role], name) != 0 || hues[role] != hue) {
         band3d_free(model[role]);
-        model[role] = band3d_load(name, hue);
+        // "custom": the role's own rocker (Create-a-Rocker), as the settings have it now (hue: its rocker_hash)
+        if (!strcmp(name, "custom"))
+            model[role] = cfg.rocker_moves[role][0] ? band3d_load_look(cfg.rocker_moves[role], cfg.rocker_part[role], cfg.rocker_col[role])
+                                                    : NULL;
+        else
+            model[role] = band3d_load(name, hue);
         snprintf(names[role], sizeof(names[role]), "%s", name);
         hues[role] = hue;
     }
