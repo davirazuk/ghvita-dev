@@ -36,6 +36,11 @@
 
 static bool mp_picking;             // the song list picks the lobby's song (PLAY TOGETHER)
 static bool mp_round;               // a song played together is on (its results go back to the lobby)
+// TWO ON THIS DEVICE: the next song picked has a second player on a controller (their mode, part and difficulty)
+static bool duo_armed;
+static int duo_mode, duo_part = PART_BASS, duo_diff = 3;
+static bool result_duo;             // the results are two on this device's
+static void duo_begin(void);
 static bool mp_final_in;            // the round's last word from the other has come (their final score)
 static bool mp_they_paused;         // the pause is theirs
 static double mp_resume_at;         // a resume on both: the moment (this clock), and from where in the song
@@ -44,7 +49,7 @@ static int mp_row;
 static void mp_round_over(void);
 enum { S_TITLE, S_MAIN, S_TOUR, S_SONGS, S_SELECT, S_PRACTICE, S_PLAY, S_PAUSE, S_RESUME, S_RESULTS, S_OPTIONS, S_CALIBRATE, S_EMPTY,
        S_DOWNLOAD, S_UPDATE, S_CAREER, S_NEWS, S_PLAYERS, S_PLAYER_EDIT, S_FACEOFF, S_GIGDONE, S_REPLAYS, S_ROCKERS, S_MULTI,
-       S_MLOBBY, S_MSHARE, S_CONTROLLERS };
+       S_MLOBBY, S_MSHARE, S_CONTROLLERS, S_DUO };
 
 static int screen = S_TITLE;
 static double now_s, screen_t;
@@ -1285,6 +1290,7 @@ static void menu_rocker(int r, const char * name, int look, float cx, float cy, 
 
 static void main_menu(void)
 {
+    duo_armed = false;                  // (two on this device lasts till the main menu)
     static int offered;                 // the build last put up: a newer one found later is offered too
     menu_music();
     update_check(gap_s > 60);           // back from sleep: the Wi-Fi's up again, and builds may have come out
@@ -4068,6 +4074,8 @@ static void select_screen(void)
         if (game_start(s, sel_part, sel_diff)) {
             practicing = false;
             game_set_autoplay(autoplay);
+            if (duo_armed && !tour_on)
+                duo_begin();
             go(S_PLAY);
             draw_select(s, true);
             return;
@@ -4518,6 +4526,16 @@ static void replays_screen(void)
 static void finish_song(int how)
 {
     result = game_result();
+    result_duo = game_duo_on();
+    if (result_duo) {
+        // two on this device: the second player's beside the first's
+        Result r2 = game_duo_result();
+        snprintf(result.rival_name, sizeof(result.rival_name), "Player 2");
+        result.rival_score = r2.score;
+        result.rival_pct = r2.notes_total ? r2.notes_hit * 100 / r2.notes_total : 0;
+        result.versus = duo_mode == 2 ? 4 : result.score > r2.score ? 1 : result.score < r2.score ? 2 : 3;
+        result.knockout = true;         // (decided here: no word to wait for)
+    }
     section_title(result.worst);
     {
         // the run, kept to watch again
@@ -4619,6 +4637,11 @@ static void play_screen(void)
         go(S_PAUSE);
         game_draw();
         return;
+    }
+    if (game_duo_on()) {
+        Pad p2;
+        plat_poll_player(1, &p2);
+        game_duo_pad(&p2);
     }
     int r = game_update(&pad, pressed);
     if (r == GAME_PAUSE) {
@@ -4945,6 +4968,8 @@ static void results_screen(void)
             game_battle(result.rival_level);    // a battle's retry is a battle again, at the same rival level
         if (game_start(s, result.part, result.diff)) {
             game_set_autoplay(autoplay);
+            if (result_duo && duo_armed)
+                duo_begin();                // (two on this device: both again)
             go(S_PLAY);
         }
         return;
@@ -4956,7 +4981,7 @@ static void results_screen(void)
     panel(40, 30, 880, 470);
     if (result.versus) {
         char vt[80];
-        snprintf(vt, sizeof(vt), "%s", result.versus == 1 ? "YOU WIN!" : result.versus == 3 ? "A DRAW!" : "");
+        snprintf(vt, sizeof(vt), "%s", result.versus == 1 ? (result_duo ? "PLAYER 1 WINS!" : "YOU WIN!") : result.versus == 3 ? "A DRAW!" : "");
         if (result.versus == 4)
             snprintf(vt, sizeof(vt), "BAND SCORE  %d", result.score + result.rival_score);
         if (result.versus == 2)
@@ -4986,7 +5011,7 @@ static void results_screen(void)
                 int sc = me ? result.score : result.rival_score;
                 bool won = result.versus ? result.versus >= 3 || me == (result.versus == 1) : me == (result.battle == 1);
                 float y = 96 + k * 17;
-                font_draw_fit(res.ui, me ? "You" : result.rival_name, bx - 12, y - 3, 16, 160,
+                font_draw_fit(res.ui, me ? (result_duo ? "Player 1" : "You") : result.rival_name, bx - 12, y - 3, 16, 160,
                               me ? RGBA(150, 215, 255, 255) : RGBA(255, 160, 140, 255), ALIGN_RIGHT);
                 gfx_rect(bx, y, bw, 12, RGBA(0, 0, 0, 170));
                 gfx_rect(bx, y, bw * sc / top, 12, me ? RGBA(70, 190, 255, won ? 255 : 150)
@@ -7753,6 +7778,7 @@ static void rockers_screen(void)
 static void news_screen(void)
 {
     static const char * const lines[] = {
+        "TWO ON THIS DEVICE (Play Together, then Two on this device): a second player on a controller or a guitar plugged into the same Vita, phone or PC, their own highway beside yours. Versus (the higher score wins, nobody fails out) or Co-op (one band: one Rock meter between you, one Star Power bar, the scores added up). Player 1 plays on the device itself (its buttons, keyboard or screen), Player 2 on the controller; with two plugged in, one each. Pick Player 2's part and difficulty, then the song and your own part as usual; Retry keeps you both.",
         "CREATE-A-ROCKER (Rockers, then MY ROCKER after the faces): your own singer, guitarist, bassist and drummer, made of anyone's parts. Name them, pick whose moves they have, then a head, hair, a top, arms and hands, legs and shoes from any of World Tour's eighteen (a part from a woman fits a man's body and the other way round) and an instrument from any of their kind; a skin tone, a hair colour and a colour each for the top, gloves, legs, shoes and instrument (their own, eight colours, black or white). SURPRISE ME makes one up. They play in every song once picked.",
         "PLAY TOGETHER, fixed: the song started on each device once it had loaded it (a Vita takes seconds), so the two played seconds apart all through, and each showed the other's score from that far back; now both load first and the song starts at one moment on both, and a device that stalls catches up by itself (tested with one loading 2.5 s slower: 10 ms apart). The results wait for the other's final score (each decided the winner on a score from before the last notes, or none, so the two could both say YOU WIN). A pause on either pauses both, and Resume counts down on both and goes on from the same place. Co-op is one band: one Rock meter between you (fail together), one Star Power bar (either one's phrases fill it, either one sets it off for both). Battle's attacks and knockouts cross as before.",
         "The band moves smoothly: the singer went from pose to pose six to thirteen times a second and stood still between (now every frame is in between her loops' poses), and so did everyone's Star Power jump and the drummer's count-in and last chord. With no drums charted (most downloaded songs) the drummer jolted every beat: he went straight to each stroke's landing; now he winds up and lands on the beat. A new stroke on another drum starts from where the last one left him. Out of a jump they no longer lurch half a metre across the stage (the jump travelled, and the loop they landed in was somewhere else).",
@@ -8128,6 +8154,112 @@ static void mp_round_over(void)
     game_versus(NULL);
 }
 
+// TWO ON THIS DEVICE: how the two play (versus or co-op), the second player's part and difficulty; then the song and the
+// first player's part as for one. The first plays on the device's own buttons (its keyboard, its screen), the second on a
+// controller or guitar plugged in (with two plugged in, one each)
+// the second player in the song just started: their part (or the nearest the song has) at their difficulty (or the
+// nearest)
+static void duo_begin(void)
+{
+    static const int order[] = {PART_GUITAR, PART_BASS, PART_DRUMS, PART_RHYTHM, PART_KEYS, PART_COOP};
+    bool ok = false;
+    for (int k = -1; k < 6 && !ok; k++) {
+        int part = k < 0 ? duo_part : order[k];
+        for (int d = 0; d < 4 && !ok; d++)
+            ok = (duo_diff - d >= 0 && game_duo_start(part, duo_diff - d, duo_mode)) ||
+                 (duo_diff + d <= 3 && game_duo_start(part, duo_diff + d, duo_mode));
+    }
+    if (!ok)
+        say("Player 2 has nothing to play in this song: Player 1 plays alone");
+}
+
+static void duo_screen(void)
+{
+    enum { D_MODE, D_PART, D_DIFF, D_GO, D_ROWS };
+    static const int parts[] = {PART_GUITAR, PART_BASS, PART_DRUMS, PART_RHYTHM, PART_KEYS, PART_COOP};
+    static int row;
+    int ctrls = plat_player_devices();
+    if (repeat & BTN_UP) {
+        row = (row + D_ROWS - 1) % D_ROWS;
+        ui_sound(SND_UI_MOVE);
+    }
+    if (repeat & BTN_DOWN) {
+        row = (row + 1) % D_ROWS;
+        ui_sound(SND_UI_MOVE);
+    }
+    int lr = (repeat & BTN_RIGHT ? 1 : 0) - (repeat & BTN_LEFT ? 1 : 0);
+    if ((pressed & BTN_CROSS) && row < D_GO)
+        lr = 1;
+    if (lr) {
+        ui_sound(SND_UI_MOVE);
+        if (row == D_MODE)
+            duo_mode = duo_mode == 2 ? 0 : 2;
+        else if (row == D_PART) {
+            int at = 0;
+            for (int i = 0; i < 6; i++)
+                if (parts[i] == duo_part)
+                    at = i;
+            duo_part = parts[(at + lr + 6) % 6];
+        } else if (row == D_DIFF)
+            duo_diff = (duo_diff + lr + 4) % 4;
+    }
+    if ((pressed & BTN_CROSS) && row == D_GO) {
+        if (ctrls < 1) {
+            ui_sound(SND_UI_BACK);
+            say("Plug in a controller or a guitar for Player 2 first");
+        } else {
+            ui_sound(SND_UI_SELECT);
+            duo_armed = true;
+            go(songs_count() ? S_SONGS : S_EMPTY);
+            return;
+        }
+    }
+    if (pressed & BTN_CIRCLE) {
+        ui_sound(SND_UI_BACK);
+        duo_armed = false;
+        go(S_MULTI);
+        return;
+    }
+    menu_music();
+    gfx_begin(0, 0, 0);
+    gfx_2d();
+    draw_background(res.bg_menu, WHITE);
+    banner("TWO ON THIS DEVICE");
+    panel(40, 104, 500, 300);
+    const char * labels[D_ROWS] = {"How", "Player 2 plays", "Player 2's difficulty", "PICK THE SONG"};
+    for (int i = 0; i < D_ROWS; i++) {
+        float y = 122 + i * 62;
+        bool on = i == row;
+        if (on)
+            select_bar(48, y - 4, 484, 54, WHITE);
+        tap_pick(48, y - 4, 484, 54, i - row);
+        font_draw(res.ui, labels[i], 66, y + 8, 24, on ? RGBA(255, 230, 150, 255) : RGBA(225, 215, 200, 255), ALIGN_LEFT);
+        char v[48] = "";
+        if (i == D_MODE)
+            snprintf(v, sizeof(v), "< %s >", duo_mode == 2 ? "Co-op (a band)" : "Versus");
+        else if (i == D_PART)
+            snprintf(v, sizeof(v), "< %s >", part_name(duo_part));
+        else if (i == D_DIFF)
+            snprintf(v, sizeof(v), "< %s >", diff_name(duo_diff));
+        font_draw_fit(res.ui, v, 516, y + 8, 24, 250, WHITE, ALIGN_RIGHT);
+    }
+    panel(560, 104, 360, 300);
+    char t[200];
+    float y = 120;
+    y += draw_wrapped(duo_mode == 2 ? "Co-op: one band, one Rock meter between you (you fail together), one Star Power bar (either one's phrases fill it, either one sets it off for both), the scores added up."
+                                    : "Versus: two highways side by side, the higher score wins; nobody fails out.",
+                      578, y, 18, 324, 6, RGBA(225, 225, 230, 255)) + 12;
+    snprintf(t, sizeof(t), "Player 1: this device's own buttons, keyboard or screen%s. Player 2: %s.",
+             ctrls >= 2 ? " (or the first controller)" : "",
+             ctrls >= 1 ? plat_ctrl_name(ctrls >= 2 ? 1 : 0) : "plug in a controller or a guitar");
+    draw_wrapped(t, 578, y, 18, 324, 6, ctrls >= 1 ? RGBA(255, 236, 190, 255) : RGBA(255, 160, 140, 255));
+    draw_wrapped("Next: the song, and Player 1's part and difficulty, as for one player.", 60, 420, 18, 840, 2, RGBA(200, 200, 210, 255));
+    static const char * help[] = {"btn_up", "Choose", "btn_left", "Change", "btn_cross", "OK", "btn_circle", "Back"};
+    help_bar(help, 8);
+    draw_toast();
+    gfx_end();
+}
+
 static void multi_screen(void)
 {
     static double opened = -1;
@@ -8144,7 +8276,7 @@ static void multi_screen(void)
         return;
     }
     P2PPeer peers[12];
-    int n = p2p_is_open() ? p2p_peers(peers, 12) : 0, rows = n + 2;
+    int n = p2p_is_open() ? p2p_peers(peers, 12) : 0, rows = n + 3;
     int room = p2p_room(NULL, 0);
     if (dl_typing) {
         kb_update();
@@ -8163,6 +8295,11 @@ static void multi_screen(void)
             ui_sound(SND_UI_BACK);
             p2p_close();
             go(S_MAIN);
+            return;
+        }
+        if ((pressed & BTN_CROSS) && mp_row == n + 2) {
+            ui_sound(SND_UI_SELECT);
+            go(S_DUO);                  // two on this device
             return;
         }
         if ((pressed & BTN_CROSS) && p2p_is_open()) {
@@ -8211,7 +8348,7 @@ static void multi_screen(void)
             font_draw_fit(res.ui, t, 512, y + 8, 17, 170, RGBA(180, 180, 190, 255), ALIGN_RIGHT);
         } else
             font_draw(res.ui, i == n ? (room == 1 ? "Hosting a game online (Circle: close it)" : "Host a game online...")
-                                     : "Type a room code (or an address)...",
+                                     : i == n + 1 ? "Type a room code (or an address)..." : "Two on this device (a controller each)...",
                       70, y + 8, 20, on ? WHITE : RGBA(200, 200, 210, 255), ALIGN_LEFT);
     }
     if (!n && p2p_is_open()) {
@@ -8821,6 +8958,7 @@ static void run_screen(void)
     case S_MULTI: multi_screen(); break;
     case S_MLOBBY: lobby_screen(); break;
     case S_MSHARE: share_screen(); break;
+    case S_DUO: duo_screen(); break;
     case S_CONTROLLERS: controllers_screen(); break;
     case S_PLAY: play_screen(); break;
     case S_PAUSE: pause_screen(); break;
@@ -8899,6 +9037,14 @@ int main(void)
             go(S_PRACTICE);
         } else if (s && game_start(s, part, diff)) {
             game_set_autoplay(autoplay);
+            int dp, dd, dm;
+            if (getenv("GHV_DUO") && sscanf(getenv("GHV_DUO"), "%d %d %d", &dp, &dd, &dm) == 3) {
+                plat_players(2);            // tests: a second player on this device (part, difficulty, mode)
+                duo_mode = dm == 2 ? 2 : 0;
+                duo_armed = game_duo_start(dp, dd, dm);
+                if (getenv("GHV_DUO_HUMAN"))
+                    game_duo_autoplay(false);   // tests: the second player's played by the script (a virtual guitar)
+            }
             go(S_PLAY);
         } else {
             // a test asking for a part the song hasn't got would wait at the title until its timeout
@@ -8939,6 +9085,7 @@ int main(void)
         plat_song_keys(screen == S_PLAY);
         plat_key_frets(cfg.strum || cfg.touch_frets != 1 ? 0 : 1);
         game_touch_pads = touch_only;
+        plat_players(game_duo_on() && screen == S_PLAY ? 2 : 1);   // (in menus every controller drives them)
         {
             float pbx, pbw;
             hb_n = 0;

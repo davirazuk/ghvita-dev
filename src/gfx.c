@@ -874,6 +874,8 @@ void gfx_below_end(void)
 #endif
 }
 
+static float xf_s = 1, xf_ox, xf_oy;
+
 void gfx_2d(void)
 {
     gfx_flush();
@@ -886,9 +888,18 @@ void gfx_2d(void)
 #endif
     glMatrixMode(GL_PROJECTION);
     glLoadIdentity();
-    glOrtho(0, SCREEN_W, SCREEN_H, 0, -1, 1);
+    // (gfx_2d_xform: what's drawn at x, y lands at ox + s x, oy + s y: two players' scores each in their half)
+    glOrtho(-xf_ox / xf_s, (SCREEN_W - xf_ox) / xf_s, (SCREEN_H - xf_oy) / xf_s, -xf_oy / xf_s, -1, 1);
     glMatrixMode(GL_MODELVIEW);
     glLoadIdentity();
+}
+
+void gfx_2d_xform(float s, float ox, float oy)
+{
+    gfx_flush();
+    xf_s = s > 0.05f ? s : 1;
+    xf_ox = ox;
+    xf_oy = oy;
 }
 
 // only this part of the picture drawn to (x, y, w, h in its 960 x 544); gfx_clip_off ends it

@@ -329,9 +329,38 @@ void plat_ctrl_restore(int dev)
     vctrl_load();
 }
 
+// two or more players on the Vita (plat_players): the controllers on the other ports are the other players'
+static int players = 1;
+static Pad extra_pad[3];
+
+void plat_players(int n)
+{
+    players = n < 1 ? 1 : n > 4 ? 4 : n;
+}
+
+int plat_player_devices(void)
+{
+    int n = 0;
+    for (int p = 1; p < 5; p++)
+        n += vp[p].on;
+    return n;
+}
+
+bool plat_poll_player(int p, Pad * out)
+{
+    if (p < 1 || p >= players) {
+        memset(out, 0, sizeof(*out));
+        return false;
+    }
+    *out = extra_pad[p - 1];
+    return true;
+}
+
 bool plat_poll(Pad * pad)
 {
+    Pad * const own_pad = pad;
     memset(pad, 0, sizeof(*pad));
+    memset(extra_pad, 0, sizeof(extra_pad));
     vctrl_load();
     // which ports have something on them (asked now and then: it's a call into the system)
     static int ask;
@@ -352,9 +381,19 @@ bool plat_poll(Pad * pad)
         }
     }
     vp[0].on = true;
+    int ext = plat_player_devices(), nth = 0;
     for (int p = 0; p < 5; p++) {
         if (!vp[p].on)
             continue;
+        // with others playing: each controller (the external ports in order) the last players', the Vita's own the first's
+        pad = own_pad;
+        if (p > 0 && players > 1) {
+            int who = players - ext + nth;
+            who = who < 0 ? 0 : who >= players ? players - 1 : who;
+            if (who)
+                pad = &extra_pad[who - 1];
+        }
+        nth += p > 0;
         memset(&vp[p].now, 0, sizeof(vp[p].now));
         if (p == 0)
             sceCtrlPeekBufferPositive(0, &vp[0].now, 1);
@@ -406,6 +445,7 @@ bool plat_poll(Pad * pad)
         if (fabsf(sx[3]) > fabsf(pad->ry)) pad->ry = sx[3];
     }
 
+    pad = own_pad;
     SceTouchData touch;
     memset(&touch, 0, sizeof(touch));
     sceTouchPeek(SCE_TOUCH_PORT_FRONT, &touch, 1);

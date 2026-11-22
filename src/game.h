@@ -54,6 +54,15 @@ bool game_failed_now(void);
 // playing together: song time 0 at this moment (this device's clock, plat_now_us's seconds): the song's put there now,
 // and kept there (a device that loaded slower, or stalled, catches up). 0: off
 void game_sync(double zero);
+// Two playing on this device, a controller each: after game_start (the first player's), the second's part and
+// difficulty; mode 0 versus (a race of scores), 2 co-op (a band: one Rock meter, one Star Power bar). false: it can't
+// (vocals are the first player's: the mic's one). Their highway's beside the first's; game_duo_pad each frame
+bool game_duo_start(int part, int diff, int mode);
+void game_duo_stop(void);
+bool game_duo_on(void);
+void game_duo_pad(const Pad * pad);
+Result game_duo_result(void);
+void game_duo_autoplay(bool on);        // the bot plays the second player's part (or not)
 // co-op's one Star Power between two devices: what the other gained (kind 0, a bar's share) or turned on (kind 1), and
 // what this one did, to send
 void game_coop_sp_in(int kind, float amount);

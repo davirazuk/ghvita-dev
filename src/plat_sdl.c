@@ -503,6 +503,12 @@ static void bound_poll(Dev * d, Pad * pad)
     float on[CB_COUNT];
     for (int b = 0; b < CB_COUNT; b++)
         on[b] = bind_amount(d, &d->map[b]);
+    static int bindlog = -1;
+    if (bindlog < 0)
+        bindlog = getenv("GHV_BINDLOG") != NULL;    // tests: what a set-up controller gives
+    if (bindlog && (on[CB_DOWN] > 0 || on[CB_UP] > 0 || on[0] > 0))
+        fprintf(stderr, "bind frame %d green %.0f down %.0f up %.0f hat %d song %d\n", (int)frame_number, on[0], on[CB_DOWN], on[CB_UP],
+                SDL_JoystickNumHats(d->js) ? SDL_JoystickGetHat(d->js, 0) : -1, song_keys);
     if (song_keys) {
         for (int f = 0; f < 5; f++)
             if (on[f] > 0.5f)
@@ -839,9 +845,34 @@ int64_t plat_now_us(void)
     return (int64_t)(SDL_GetPerformanceCounter() * 1000000.0 / SDL_GetPerformanceFrequency()) - start_us + skew;
 }
 
+// two or more players on this device (plat_players): the other players' pads, as this frame's plat_poll left them
+static int players = 1;
+static Pad extra_pad[3];
+
+void plat_players(int n)
+{
+    players = n < 1 ? 1 : n > 4 ? 4 : n;
+}
+
+int plat_player_devices(void)
+{
+    return ndev;
+}
+
+bool plat_poll_player(int p, Pad * out)
+{
+    if (p < 1 || p >= players) {
+        memset(out, 0, sizeof(*out));
+        return false;
+    }
+    *out = extra_pad[p - 1];
+    return true;
+}
+
 bool plat_poll(Pad * pad)
 {
     memset(pad, 0, sizeof(*pad));
+    memset(extra_pad, 0, sizeof(extra_pad));
     SDL_Event ev;
     while (SDL_PollEvent(&ev)) {
         if (ev.type == SDL_QUIT)
@@ -970,20 +1001,25 @@ bool plat_poll(Pad * pad)
     // stick, a guitar's tilt Star Power too). In a menu, the pad as a pad
     for (int i = 0; i < ndev && !typing && !ctrl_quiet; i++) {
         Dev * dv = &devs[i];
+        // two or more playing on this device: the controllers are the other players' (the last ones the last players;
+        // with as many controllers as players, the first is the first player's, beside the keyboard and the screen)
+        int who = players > 1 ? players - ndev + i : 0;
+        who = who < 0 ? 0 : who >= players ? players - 1 : who;
+        Pad * tgt = who ? &extra_pad[who - 1] : pad;
         if (dv->bound) {
-            bound_poll(dv, pad);
+            bound_poll(dv, tgt);
             continue;
         }
         if (!dv->gc) {
             // a device nothing knows and not yet set up: enough to get round the menus to set it up
             if (!song_keys) {
                 uint8_t h = SDL_JoystickNumHats(dv->js) ? SDL_JoystickGetHat(dv->js, 0) : 0;
-                if (h & SDL_HAT_UP) pad->buttons |= BTN_UP;
-                if (h & SDL_HAT_DOWN) pad->buttons |= BTN_DOWN;
-                if (h & SDL_HAT_LEFT) pad->buttons |= BTN_LEFT;
-                if (h & SDL_HAT_RIGHT) pad->buttons |= BTN_RIGHT;
-                if (SDL_JoystickGetButton(dv->js, 0)) pad->buttons |= BTN_CROSS;
-                if (SDL_JoystickGetButton(dv->js, 1)) pad->buttons |= BTN_CIRCLE;
+                if (h & SDL_HAT_UP) tgt->buttons |= BTN_UP;
+                if (h & SDL_HAT_DOWN) tgt->buttons |= BTN_DOWN;
+                if (h & SDL_HAT_LEFT) tgt->buttons |= BTN_LEFT;
+                if (h & SDL_HAT_RIGHT) tgt->buttons |= BTN_RIGHT;
+                if (SDL_JoystickGetButton(dv->js, 0)) tgt->buttons |= BTN_CROSS;
+                if (SDL_JoystickGetButton(dv->js, 1)) tgt->buttons |= BTN_CIRCLE;
             }
             continue;
         }
@@ -992,47 +1028,47 @@ bool plat_poll(Pad * pad)
         int16_t lx = SDL_GameControllerGetAxis(gc, SDL_CONTROLLER_AXIS_LEFTX), ly = SDL_GameControllerGetAxis(gc, SDL_CONTROLLER_AXIS_LEFTY);
         int16_t rx = SDL_GameControllerGetAxis(gc, SDL_CONTROLLER_AXIS_RIGHTX), ry = SDL_GameControllerGetAxis(gc, SDL_CONTROLLER_AXIS_RIGHTY);
         if (GB(START))
-            pad->buttons |= BTN_START;
+            tgt->buttons |= BTN_START;
         if (GB(BACK))
-            pad->buttons |= BTN_SELECT;
+            tgt->buttons |= BTN_SELECT;
         if (song_keys) {
             static const struct { SDL_GameControllerButton b; int lane; } gf[] = {
                 {SDL_CONTROLLER_BUTTON_A, 0}, {SDL_CONTROLLER_BUTTON_B, 1}, {SDL_CONTROLLER_BUTTON_Y, 2},
                 {SDL_CONTROLLER_BUTTON_X, 3}, {SDL_CONTROLLER_BUTTON_LEFTSHOULDER, 4}};
             for (size_t f = 0; f < sizeof(gf) / sizeof(gf[0]); f++)
                 if (SDL_GameControllerGetButton(gc, gf[f].b))
-                    pad->key_frets |= (uint8_t)(1u << gf[f].lane);
+                    tgt->key_frets |= (uint8_t)(1u << gf[f].lane);
             if (GB(DPAD_UP) || ly < -20000)
-                pad->key_strum |= 8;
+                tgt->key_strum |= 8;
             if (GB(DPAD_DOWN) || ly > 20000)
-                pad->key_strum |= 16;
+                tgt->key_strum |= 16;
             if (GB(RIGHTSHOULDER))
-                pad->buttons |= BTN_SELECT;         // Star Power on a pad, too
+                tgt->buttons |= BTN_SELECT;         // Star Power on a pad, too
             if (dv->kind == 1) {
                 // a guitar: the whammy on the right stick's X, the tilt on its Y (Star Power, held up). As the stick
                 // whichever moved more, tilting the neck bent the notes
-                pad->guitar = true;
+                tgt->guitar = true;
                 if (abs(ry - dv->rest_ry) > 16000)
-                    pad->buttons |= BTN_SELECT;
+                    tgt->buttons |= BTN_SELECT;
                 float w = rx / 32767.0f;
-                if (fabsf(w) > fabsf(pad->rx))
-                    pad->rx = w;
+                if (fabsf(w) > fabsf(tgt->rx))
+                    tgt->rx = w;
             } else {
                 float w = fabsf(rx / 32767.0f) > fabsf(ry / 32767.0f) ? rx / 32767.0f : ry / 32767.0f;
-                if (fabsf(w) > fabsf(pad->rx))
-                    pad->rx = w;
+                if (fabsf(w) > fabsf(tgt->rx))
+                    tgt->rx = w;
             }
         } else {
-            if (GB(A)) pad->buttons |= BTN_CROSS;
-            if (GB(B)) pad->buttons |= BTN_CIRCLE;
-            if (GB(X)) pad->buttons |= BTN_SQUARE;
-            if (GB(Y)) pad->buttons |= BTN_TRIANGLE;
-            if (GB(LEFTSHOULDER)) pad->buttons |= BTN_L;
-            if (GB(RIGHTSHOULDER)) pad->buttons |= BTN_R;
-            if (GB(DPAD_UP) || ly < -20000) pad->buttons |= BTN_UP;
-            if (GB(DPAD_DOWN) || ly > 20000) pad->buttons |= BTN_DOWN;
-            if (GB(DPAD_LEFT) || lx < -20000) pad->buttons |= BTN_LEFT;
-            if (GB(DPAD_RIGHT) || lx > 20000) pad->buttons |= BTN_RIGHT;
+            if (GB(A)) tgt->buttons |= BTN_CROSS;
+            if (GB(B)) tgt->buttons |= BTN_CIRCLE;
+            if (GB(X)) tgt->buttons |= BTN_SQUARE;
+            if (GB(Y)) tgt->buttons |= BTN_TRIANGLE;
+            if (GB(LEFTSHOULDER)) tgt->buttons |= BTN_L;
+            if (GB(RIGHTSHOULDER)) tgt->buttons |= BTN_R;
+            if (GB(DPAD_UP) || ly < -20000) tgt->buttons |= BTN_UP;
+            if (GB(DPAD_DOWN) || ly > 20000) tgt->buttons |= BTN_DOWN;
+            if (GB(DPAD_LEFT) || lx < -20000) tgt->buttons |= BTN_LEFT;
+            if (GB(DPAD_RIGHT) || lx > 20000) tgt->buttons |= BTN_RIGHT;
         }
 #undef GB
     }

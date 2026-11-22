@@ -259,7 +259,32 @@ static struct {
     double start_t;                     // the song time the run began at (a practice run starts partway in)
     int metro_next;                     // practice's metronome: the chart's next beat line
     float song_speed;                   // the music's speed: practice's, or the Options' Song speed
+    // two playing on this device: this is the second player's (their notes and judging only: the show is the first's)
+    bool second;
+    uint8_t keys_was;                   // a keyboard's frets last frame
+    uint8_t strum_was;                  // the strum last frame (a strum's its going down)
+    double fret_play_t;                  // the last note played on its fret alone (strum mode's leniency)
 } G;
+
+// Two playing on this device, a controller each (game_duo_start): the second player's state in G_two, swapped into G
+// for their frame and their highway (the stage, the band, the sound are the first player's); their pad as main.c reads it
+static __typeof__(G) G_two;
+static struct {
+    bool on;
+    int mode;                           // 0 versus (a race of scores, nobody fails), 2 co-op (a band: one meter, one bar)
+    Pad pad;
+    uint32_t pressed, was;
+    float sp_seen[2];
+    bool on_seen[2];
+} duo;
+
+static void duo_swap(void)
+{
+    static __typeof__(G) t;
+    memcpy(&t, &G, sizeof(G));
+    memcpy(&G, &G_two, sizeof(G));
+    memcpy(&G_two, &t, sizeof(G));
+}
 
 // Guitar Flash's own rules, as its HTML5 engine has them (guitarflash.com's mainGame.js, read 2026-11-13). Its clock
 // runs in 24ths of a second. A note comes on screen Y seconds early at the top and falls faster every tick: its speed
@@ -3360,7 +3385,9 @@ static void free_song(void)
 static void set_my_stem(float volume);
 static bool stem_is_the_song(void);
 
-static void reset_play(void)
+// a player's own run from the top: their notes, score, meters (reset_play's first half; the second player on this
+// device has only this)
+static void reset_judging(void)
 {
     const Part * p = G.part;
     memset(G.state, PENDING, p->note_count + 1);
@@ -3403,6 +3430,13 @@ static void reset_play(void)
     G.hit_pulse = G.miss_pulse = G.cheer = 0;
     G.solo_index = -1;
     G.section = -1;
+    G.fret_play_t = -100;
+}
+
+static void reset_play(void)
+{
+    reset_judging();
+    const Part * p = G.part;
     // back to the wide shot
     if (G.shots > 0) {
         G.shot = 0;
@@ -3536,8 +3570,64 @@ static double sync_zero;                // song time 0 on this device's clock (0
 static float sync_k = 1;                // the audio's speed as nudged to catch up (1: as it is)
 static struct { int kind[16]; float amt[16]; int n; } coop_in, coop_out;
 
+// a player's part's tables: each note's state, the phrases and solos each note is in, the score with no multiplier (for
+// the stars), the song's end
+static void part_tables(int part)
+{
+    const Part * p = G.part;
+    G.state = malloc(p->note_count + 1);
+    G.got = malloc(p->note_count + 1);
+    G.got_t = calloc(p->note_count + 1, sizeof(float));
+    G.phrase = malloc((p->note_count + 1) * sizeof(int16_t));
+    G.phrase_ok = calloc(p->sp_count + 1, sizeof(bool));
+    G.solo = malloc((p->note_count + 1) * sizeof(int16_t));
+    G.solo_hit = calloc(p->solo_count + 1, sizeof(int));
+    G.base_score = 0;
+    G.last_note_end = 0;
+    for (int i = 0; i < p->note_count; i++) {
+        const Note * n = &p->notes[i];
+        G.phrase[i] = -1;
+        G.solo[i] = -1;
+        for (int k = 0; k < p->sp_count; k++)
+            if (n->time >= p->sp[k].start && n->time < p->sp[k].end)
+                G.phrase[i] = k;
+        for (int k = 0; k < p->solo_count; k++)
+            if (n->time >= p->solos[k].start && n->time < p->solos[k].end)
+                G.solo[i] = k;
+        // what a perfect run scores without Star Power, the multiplier building up as it goes (YARG's base score)
+        int mult = 1 + i / 10, max = part == PART_BASS ? 6 : 4;
+        if (mult > max)
+            mult = max;
+        G.base_score += (50 * frets_count(n->frets) + 25 * n->sustain_beats / 100.0) * mult;
+        double end = (n->time + (double)n->len) / 1e6;
+        if (end > G.last_note_end)
+            G.last_note_end = end;
+    }
+}
+
+void game_duo_stop(void)
+{
+    if (!duo.on)
+        return;
+    duo_swap();
+    free(G.roll);
+    free(G.roll_mate);
+    free(G.drum_notes);
+    free(G.state);
+    free(G.got);
+    free(G.got_t);
+    free(G.phrase);
+    free(G.phrase_ok);
+    free(G.solo);
+    free(G.solo_hit);
+    duo_swap();
+    memset(&G_two, 0, sizeof(G_two));
+    duo.on = false;
+}
+
 bool game_start(Song * song, int part, int diff)
 {
+    game_duo_stop();
 #ifndef __vita__
     if (getenv("GHV_SLOWLOAD"))         // tests: a device that takes this long to load a song (ms), as a Vita does
         plat_sleep_us(atoi(getenv("GHV_SLOWLOAD")) * 1000);
@@ -3590,35 +3680,7 @@ bool game_start(Song * song, int part, int diff)
     battle.base_speed = 0;      // the highway speed is read afresh
     ghost_start(song, part, diff);
     const Part * p = G.part;
-    G.state = malloc(p->note_count + 1);
-    G.got = malloc(p->note_count + 1);
-    G.got_t = calloc(p->note_count + 1, sizeof(float));
-    G.phrase = malloc((p->note_count + 1) * sizeof(int16_t));
-    G.phrase_ok = calloc(p->sp_count + 1, sizeof(bool));
-    G.solo = malloc((p->note_count + 1) * sizeof(int16_t));
-    G.solo_hit = calloc(p->solo_count + 1, sizeof(int));
-    // the phrases and solos each note is in, the score with no multiplier (for the stars), the song's end
-    G.base_score = 0;
-    G.last_note_end = 0;
-    for (int i = 0; i < p->note_count; i++) {
-        const Note * n = &p->notes[i];
-        G.phrase[i] = -1;
-        G.solo[i] = -1;
-        for (int k = 0; k < p->sp_count; k++)
-            if (n->time >= p->sp[k].start && n->time < p->sp[k].end)
-                G.phrase[i] = k;
-        for (int k = 0; k < p->solo_count; k++)
-            if (n->time >= p->solos[k].start && n->time < p->solos[k].end)
-                G.solo[i] = k;
-        // what a perfect run scores without Star Power, the multiplier building up as it goes (YARG's base score)
-        int mult = 1 + i / 10, max = part == PART_BASS ? 6 : 4;
-        if (mult > max)
-            mult = max;
-        G.base_score += (50 * frets_count(n->frets) + 25 * n->sustain_beats / 100.0) * mult;
-        double end = (n->time + (double)n->len) / 1e6;
-        if (end > G.last_note_end)
-            G.last_note_end = end;
-    }
+    part_tables(part);
     if (G.sing) {
         G.base_score += vox_base_score();
         G.last_note_end = fmax(G.last_note_end, vox_end());
@@ -3709,10 +3771,23 @@ bool game_practice_info(int * speed_pct, int * runs, int * best_pct)
 void game_restart(void)
 {
     reset_play();
+    if (duo.on) {
+        // the second player from the top too, on the first's new start
+        double t = G.t, lead = G.lead_in;
+        duo_swap();
+        reset_judging();
+        G.t = t;
+        G.lead_in = lead;
+        G.paused = false;
+        duo_swap();
+        duo.sp_seen[0] = duo.sp_seen[1] = 0;
+        duo.on_seen[0] = duo.on_seen[1] = false;
+    }
 }
 
 void game_stop(void)
 {
+    game_duo_stop();
     if (battle.on && battle.base_speed > 0)
         G.speed = battle.base_speed;
     battle.on = false;
@@ -4036,6 +4111,8 @@ static float band_rock(void)
 {
     if (versus.on && versus.mode == 2)
         return (G.rock + (versus.failed ? 0 : versus.rock)) / 2;
+    if (duo.on && duo.mode == 2)
+        return (G.rock + (G_two.failed ? 0 : G_two.rock)) / 2;
     return G.rock;
 }
 
@@ -4059,6 +4136,117 @@ double game_time(void)
 float game_song_speed(void)
 {
     return G.song_speed > 0 ? G.song_speed : 1;
+}
+
+static void activate_sp(void);
+
+// the second player on this device: their part and difficulty, after game_start (the first's). A copy of the first's
+// state with their own notes in it, never drawn but for their highway and score
+bool game_duo_start(int part, int diff, int mode)
+{
+    game_duo_stop();
+    if (!G.part || !G.chart || G.vocal || part == PART_VOCALS || G.replaying || practice.on)
+        return false;
+    const Part * p = chart_part(G.chart, part, diff);
+    if (!p || !p->note_count)
+        return false;
+    memcpy(&G_two, &G, sizeof(G));
+    duo_swap();
+    G.second = true;
+    G.keys_was = 0;
+    G.part = p;
+    G.part_id = part;
+    G.diff = diff;
+    G.lanes = LANES;
+    G.drums = false;
+    G.drum_notes = NULL;
+    G.roll = NULL;
+    G.roll_mate = NULL;
+    G.roll_count = G.gap_count = 0;
+    G.vocal = G.sing = false;
+    G.crowd_voice = -1;
+    if (part == PART_DRUMS)
+        split_drums();
+    else
+        find_tremolos();
+    G.beat_best = G.song ? G.song->best[part][diff].score : 0;
+    part_tables(part);
+    G.my_stem = G.song && G.song->stem_count > 1 ? G.song->part_stem[part] : -1;
+    G.drum_stem_count = 0;
+    for (int i = 0; G.drums && G.song && i < G.song->stem_count; i++)
+        if (!strncmp(G.song->stems[i], "drums", 5))
+            G.drum_stems[G.drum_stem_count++] = i;
+    if (G.song && G.drum_stem_count == G.song->stem_count)
+        G.drum_stem_count = 0;
+    reset_judging();
+    duo_swap();
+    duo.on = true;
+    duo.mode = mode == 2 ? 2 : 0;
+    duo.was = 0;
+    duo.sp_seen[0] = duo.sp_seen[1] = 0;
+    duo.on_seen[0] = duo.on_seen[1] = false;
+    plat_log("duo: second player on %s %s, %s", part_name(part), diff_name(diff), duo.mode == 2 ? "co-op" : "versus");
+    return true;
+}
+
+bool game_duo_on(void)
+{
+    return duo.on;
+}
+
+void game_duo_autoplay(bool on)
+{
+    if (duo.on)
+        G_two.autoplay = on;
+}
+
+void game_duo_pad(const Pad * pad)
+{
+#ifndef __vita__
+    if (getenv("GHV_DUOLOG") && (pad->key_frets || pad->key_strum || pad->buttons))
+        fprintf(stderr, "duo pad t%.3f frets %02x strum %02x buttons %x guitar %d\n", G.t, pad->key_frets, pad->key_strum, pad->buttons, pad->guitar);
+#endif
+    duo.pad = *pad;
+    duo.pressed = pad->buttons & ~duo.was;
+    duo.was = pad->buttons;
+}
+
+// co-op on one device: one Star Power bar (what either gains, both have; either sets it off for both)
+static void duo_share(void)
+{
+    if (!duo.on || duo.mode != 2)
+        return;
+    float g1 = G.sp - duo.sp_seen[0], g2 = G_two.sp - duo.sp_seen[1];
+    if (g1 > 0.001f)
+        G_two.sp = fminf(1, G_two.sp + g1);
+    if (g2 > 0.001f)
+        G.sp = fminf(1, G.sp + g2);
+    bool on1 = G.sp_active && !duo.on_seen[0], on2 = G_two.sp_active && !duo.on_seen[1];
+    if (on1 && !G_two.sp_active) {
+        duo_swap();
+        G.sp = fmaxf(G.sp, 0.5f);
+        activate_sp();
+        duo_swap();
+    } else if (on2 && !G.sp_active) {
+        G.sp = fmaxf(G.sp, 0.5f);
+        activate_sp();
+    }
+    duo.sp_seen[0] = G.sp;
+    duo.sp_seen[1] = G_two.sp;
+    duo.on_seen[0] = G.sp_active;
+    duo.on_seen[1] = G_two.sp_active;
+}
+
+Result game_duo_result(void)
+{
+    Result r;
+    memset(&r, 0, sizeof(r));
+    if (!duo.on)
+        return r;
+    duo_swap();
+    r = game_result();
+    duo_swap();
+    return r;
 }
 
 Result game_result(void)
@@ -4273,15 +4461,17 @@ static void rock_change(float d)
         G.rock = 1;
     // co-op: one meter for the band, the two players' between them: one out of it plays on while the band has some,
     // and the band fails together (the other's failing fails this one too)
-    bool coop = versus.on && versus.mode == 2;
-    bool carried = coop && !versus.failed && band_rock() > 0.01f;
-    if (coop && versus.failed && !G.failed && (!cfg.nofail) && !G.autoplay && !practice.on) {
+    bool coop = (versus.on && versus.mode == 2) || (duo.on && duo.mode == 2);
+    bool other_out = versus.on ? versus.failed : duo.on && G_two.failed;
+    bool carried = coop && !other_out && band_rock() > 0.01f;
+    if (coop && other_out && !G.failed && (!cfg.nofail) && !G.autoplay && !practice.on) {
         G.failed = true;
-        plat_log("co-op: the band's out (failed there)");
+        plat_log("co-op: the band's out (the other failed)");
     }
     if (G.rock <= 0) {
         G.rock = 0;
-        if ((!cfg.nofail || battle.on) && !G.autoplay && !practice.on && !carried) {
+        // (two on one device racing: nobody fails, as Guitar Hero's face-off)
+        if ((!cfg.nofail || battle.on) && !G.autoplay && !practice.on && !carried && !(duo.on && duo.mode != 2)) {
             G.failed = true;
             if (battle.on)
                 battle.result = 2;
@@ -4751,13 +4941,11 @@ static void press_lane(int lane)
 // stray strum; between strums a fret pressed plays only a hammer-on (the streak alive) or a tapped note. Strums: a
 // keyboard's arrow up and down, Down or Cross (the open note's buttons, so it's a strum with nothing held), a finger
 // landing above the touch pads
-static double fret_play_t = -100;   // the last note played on its fret alone (strum mode's leniency)
 
 static uint32_t strum_presses(const Pad * pad, uint32_t pressed, uint32_t lanes, uint32_t * held, bool tap)
 {
-    static uint8_t strum_was;
-    bool strum = (pad->key_strum & ~strum_was) != 0 || tap || (pressed & (BTN_DOWN | BTN_CROSS));
-    strum_was = pad->key_strum;
+    bool strum = (pad->key_strum & ~G.strum_was) != 0 || tap || (pressed & (BTN_DOWN | BTN_CROSS));
+    G.strum_was = pad->key_strum;
     uint32_t frets = *held & 0x1f, want_pressed = 0;
     *held &= ~(1u << LANE_OPEN);            // the open lane's buttons are the strum here
     const Part * p = G.part;
@@ -4795,12 +4983,12 @@ static uint32_t strum_presses(const Pad * pad, uint32_t pressed, uint32_t lanes,
         break;
     }
     if (want_pressed)
-        fret_play_t = G.t;
+        G.fret_play_t = G.t;
     if (strum) {
         // an overstrum, as Clone Hero has it: the streak's gone and the meter drops, every time. Except a strum just
         // after a note played on its fret (a hammer-on, a pull-off, a tap: the hand strums along anyway), which CH
         // forgives too
-        if (G.t - fret_play_t < STRUM_LENIENCY)
+        if (G.t - G.fret_play_t < STRUM_LENIENCY)
             return 0;
         if (!cfg.no_miss_sound)
             sound_play(res.snd[SND_OVERSTRUM1 + rand() % 4], 0.5f, false);
@@ -4845,7 +5033,7 @@ static void pull_off(void)
         uint32_t free = down & ~(ringing & ~(uint32_t)n->frets);
         if ((free & n->frets) != n->frets || __builtin_clz(free) != __builtin_clz((uint32_t)n->frets))
             return;
-        fret_play_t = G.t;
+        G.fret_play_t = G.t;
     hit_note(i);
         double off = G.t - nt;
         G.hit_log[G.hit_log_n++ % HIT_LOG] = (float)off;
@@ -4947,7 +5135,7 @@ static void anchored_note(void)
     for (int l = 0; l < 5; l++)
         if ((n->frets & (1 << l)) && prev->frets == n->frets && G.press_t[l] <= prev->time / 1e6 + WINDOW * 0.5)
             return;
-    fret_play_t = G.t;
+    G.fret_play_t = G.t;
     hit_note(i);
 }
 
@@ -5571,6 +5759,20 @@ int game_update(const Pad * pad, uint32_t pressed)
 {
     if (G.paused || !G.part)
         return GAME_PAUSE;
+    if (!G.replaying && duo.on) {
+        // two on this device: the first's frame (the song, the show), then the second's (their notes only)
+        int r = game_tick(pad, pressed, NULL);
+        if (r == GAME_PAUSE)
+            return r;
+        duo_swap();
+        int r2 = game_tick(&duo.pad, duo.pressed, NULL);
+        duo_swap();
+        duo.pressed = 0;
+        duo_share();
+        if (r2 == GAME_PAUSE)
+            return GAME_PAUSE;          // (either one's Start pauses the song)
+        return r;
+    }
     if (!G.replaying)
         return game_tick(pad, pressed, NULL);
     // a replay: every frame it has up to where the song is now, through the same judging (a few at most at once)
@@ -5665,7 +5867,7 @@ static int game_tick(const Pad * pad, uint32_t pressed, const RFrame * rf)
     }
     {
         // a PC keyboard's frets (lefty turns them as it does the lanes); the open note on Space, the kick on drums
-        static uint8_t keys_was;
+        uint8_t keys_was = G.keys_was;
         uint8_t kf = pad->key_frets;
         for (int k = 0; k < 6; k++) {
             if (!(kf & (1u << k)))
@@ -5677,7 +5879,7 @@ static int game_tick(const Pad * pad, uint32_t pressed, const RFrame * rf)
             if (!(keys_was & (1u << k)))
                 lanes_pressed |= 1u << lane;
         }
-        keys_was = kf;
+        G.keys_was = kf;
     }
     int new_ids[MAX_TOUCH], new_count = 0;
     // a finger landing on the screen above the pads (the highway, the stage; not the pause corner) sets Star Power off:
@@ -5703,9 +5905,11 @@ static int game_tick(const Pad * pad, uint32_t pressed, const RFrame * rf)
         else if (touch_lane_at(tx, ty) < 0 && (plat_below() > 0 ? ty < SCREEN_H : ty < SCREEN_H * 0.4f - 40))
             sp_tap = true;
     }
-    seen_n = pad->ntouch;
-    for (int i = 0; i < pad->ntouch; i++)
-        seen_ids[i] = pad->touch_id[i];
+    if (!G.second) {                    // (the screen's the first player's)
+        seen_n = pad->ntouch;
+        for (int i = 0; i < pad->ntouch; i++)
+            seen_ids[i] = pad->touch_id[i];
+    }
     if (pause_button)
         return GAME_PAUSE;
     for (int i = 0; i < pad->ntouch; i++) {
@@ -5851,8 +6055,8 @@ static int game_tick(const Pad * pad, uint32_t pressed, const RFrame * rf)
     }
     if (!rf) {
         // the replay's frame: everything the judging below goes on
-        if (practice.on || battle.on || G.autoplay)
-            replay_rec_void();
+        if (practice.on || battle.on || G.autoplay || duo.on)
+            replay_rec_void();          // (two on one device: no replay of one of them)
         RFrame fr = {G.t, (uint8_t)held, (uint8_t)lanes_pressed, (uint8_t)((sp_req ? RF_SP : 0) | (G.sing ? RF_SING : 0)), 0,
                      bar, dw, heard, loud};
         replay_rec_frame(&fr);
@@ -6760,6 +6964,8 @@ static void ghost_start(const Song * song, int part, int diff)
 
 static void ghost_track(void)
 {
+    if (G.second)
+        return;                         // (the best run's ghost is the first player's chart's)
     if (!ghost.path[0] || G.t < 0)
         return;
     int k = (int)(G.t * 2);
@@ -7753,6 +7959,22 @@ vocal_strip_done:
     draw_touch_pads();          // last: over the HUD, so a thumb's buttons are never under it
 }
 
+// two on one device: a highway's projection made smaller and put in its player's half of the screen (its strikeline
+// still at the bottom)
+#define DUO_SCALE 0.62f
+static const float * duo_proj(const float * P, int who)
+{
+    static float out[2][16];
+    float s = DUO_SCALE, ox = who ? 0.47f : -0.47f, oy = -(1 - DUO_SCALE);
+    for (int c = 0; c < 4; c++) {
+        out[who][c * 4 + 0] = s * P[c * 4 + 0] + ox * P[c * 4 + 3];
+        out[who][c * 4 + 1] = s * P[c * 4 + 1] + oy * P[c * 4 + 3];
+        out[who][c * 4 + 2] = P[c * 4 + 2];
+        out[who][c * 4 + 3] = P[c * 4 + 3];
+    }
+    return out[who];
+}
+
 void game_draw(void)
 {
 #ifndef __vita__
@@ -7812,24 +8034,42 @@ void game_draw(void)
     }
     if (G.sp_flash > 0.02f && cfg.flashes < 2)
         gfx_rect(0, 0, SCREEN_W, SCREEN_H, RGBA(80, 160, 255, (int)(G.sp_flash * (cfg.flashes ? 25 : 70))));
-    if (!G.vocal && !G.view_mode) {
-        static float shook[16];
-        proj_now = battle_proj(shook) ? shook : G.proj;
-        gfx_3d(proj_now, G.view);
-        gf_flags();
-        draw_highway();
-        if (G.roll_count || G.gap_count)
-            draw_zones();
-        draw_held_lanes();
-        draw_sustains();
-        draw_cups(false);
-        draw_gems();
-        draw_cups(true);
-        draw_flames();
-        draw_rail_meter();
+    // two on this device: each one's highway in their half of the screen, a little smaller, and their score under it
+    for (int who = 0; who < (duo.on ? 2 : 1); who++) {
+        if (who)
+            duo_swap();
+        if (!G.vocal && !G.view_mode) {
+            static float shook[16];
+            proj_now = battle_proj(shook) ? shook : G.proj;
+            if (duo.on)
+                proj_now = duo_proj(proj_now, who);
+            gfx_3d(proj_now, G.view);
+            gf_flags();
+            draw_highway();
+            if (G.roll_count || G.gap_count)
+                draw_zones();
+            draw_held_lanes();
+            draw_sustains();
+            draw_cups(false);
+            draw_gems();
+            draw_cups(true);
+            draw_flames();
+            draw_rail_meter();
+        }
+        if (!G.view_mode) {
+            if (duo.on) {
+                gfx_2d_xform(DUO_SCALE, who ? SCREEN_W * (1 - DUO_SCALE) : 0, SCREEN_H * (1 - DUO_SCALE));
+                gfx_2d();
+            }
+            draw_hud();
+            if (duo.on) {
+                gfx_2d_xform(1, 0, 0);
+                gfx_2d();
+            }
+        }
+        if (who)
+            duo_swap();
     }
-    if (!G.view_mode)
-        draw_hud();
     if (G.fail_frames) {
         float f = (float)G.fail_frames / FAIL_FRAMES;
         gfx_2d();

@@ -62,6 +62,7 @@ void gfx_begin(float r, float g, float b);
 void gfx_end(void);
 // 960x544 pixels, y down
 void gfx_2d(void);
+void gfx_2d_xform(float s, float ox, float oy);    // gfx_2d's from now on scaled by s and moved (1, 0, 0: as it is)
 void gfx_clip(float x, float y, float w, float h);   // drawing kept to this part of the picture
 void gfx_clip_off(void);
 void gfx_2d_scale(float x, float y, float s);   // what's drawn next scaled about (x, y)

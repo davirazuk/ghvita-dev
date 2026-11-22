@@ -57,6 +57,12 @@ void plat_quit(void);
 void plat_song_keys(bool on);
 void plat_key_frets(int layout);    // 0: A S D F G, 1: A S + J K L
 bool plat_poll(Pad * pad);
+// two or more playing on one device: the controllers go to the other players instead of joining the first's pad (the
+// device's own buttons, its keyboard and screen stay the first's; with as many controllers as players, the first is the
+// first player's too). 1: off, all of them one pad
+void plat_players(int n);
+int plat_player_devices(void);          // controllers there are (each other player needs one)
+bool plat_poll_player(int p, Pad * pad);    // player p's pad this frame (p >= 1; false: none)
 void plat_swap(void);
 // where the 960x544 picture sits in the window (pixels, from the bottom left), and the window's size (not the Vita's)
 void plat_view(int * x, int * y, int * w, int * h, int * full_w, int * full_h);
