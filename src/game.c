@@ -2937,7 +2937,13 @@ static void draw_band(double beat)
                         d3.rim[c] = G.sp_active ? 0.35f + 0.65f * G.key_col[c] * 0.3f : G.key_col[c];
                     d3.rim_k = (strong ? 0.6f : 0.3f) * (0.6f + 0.6f * on_beat * G.band_loud);
                 }
-                d3.far = true;
+                // the far body (a quarter of the triangles) only where it's small: a member a good part of the screen tall
+                // showed its corners (the Vita's CPU poses every vertex: there it takes a bigger figure)
+#ifdef __vita__
+                d3.far = m[2] * 1.8f < 230;
+#else
+                d3.far = m[2] * 1.8f < 120;
+#endif
                 if (r != 1) {
                     const Sprite * pool = atlas_get(res.stage, "dot");
                     float pw = cw * (m[2] / ppm) * 1.5f, ph = pw * 0.26f;
