@@ -117,7 +117,7 @@ jobs:
       # art. Once: the release after carries them, with VENUE_FIX in assets/venues/fix.txt
       - name: The venues' pictures and models, made again where the export drew them wrong
         env:
-          VENUE_FIX: venues 2 (every venue: the screens' test cards drawn as screens that are off, normal maps taken for colour drawn plain grey, the crowd cards' whole atlas on a slab gone; and castle, icecave, lhc, carhenge, paris, scifi, nashville, dublin, tushino as before)
+          VENUE_FIX: "venues 2 (every venue: the screens' test cards drawn as screens that are off, normal maps taken for colour drawn plain grey, the crowd cards' whole atlas on a slab gone; and castle, icecave, lhc, carhenge, paris, scifi, nashville, dublin, tushino as before)"
           ZONES: ballpark bayou cairo carhenge castle cathedral donnington dragrace dublin fairgrounds forum frathouse freakshow goth harbor hob hotel icecave justice lhc london meadowlands metalfest military mop nashville neworleans newyork norway paris recordstore s_stage scifi space starwood stone studio studio2 subway tushino
         run: |
           if [ "$(cat assets/venues/fix.txt 2>/dev/null)" != "$VENUE_FIX" ]; then
