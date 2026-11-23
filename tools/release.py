@@ -42,6 +42,15 @@ def vita_build(jobs):
                        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     if r.returncode:
         print('the Vita build failed (ninja -j %d):\n%s' % (jobs, r.stdout[-12000:]))
+        try:
+            print('link command:\n' + open('build-release/CMakeFiles/ghvita.dir/link.txt').read())
+        except OSError:
+            pass
+        try:
+            print('ELF segments:\n' + subprocess.run([sdk + '/bin/arm-vita-eabi-readelf', '-l', 'build-release/ghvita'],
+                                                      capture_output=True, text=True).stdout)
+        except OSError:
+            pass
     return r.returncode == 0
 if not vita_build(2) and not vita_build(1):
     sys.exit('the Vita build failed twice: no release is published')

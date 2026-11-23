@@ -30,6 +30,11 @@ endif()
 set_source_files_properties(src/update.c src/main.c src/replay.c PROPERTIES COMPILE_DEFINITIONS GHV_BUILD=${GHV_BUILD})
 
 if (VITA)
+    # Give vida-elf-create a wide, guaranteed gap between the first and second LOAD segments. The newer toolchain
+    # (vitasdk-core 2026.08 / gcc 15) otherwise puts them close enough that its 5.5 KB of SCE data doesn't fit and
+    # vita-elf-create dies with "Cannot allocate ... for SCE data at end of segment 0; segment 1 overlaps".
+    # Set both the global flags (the toolchain file caches its own value) and the target's, so it can't be missed.
+    set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} -Wl,-z,max-page-size=0x100000")
     set(VITA_APP_NAME "GH Vita")
     set(VITA_TITLEID "GHVT00001")
     set(VITA_VERSION "01.00")
@@ -38,7 +43,7 @@ if (VITA)
     # Newer VitaSDK tools put SCE data at the end of the first LOAD segment. Without a 64 KiB page size the next
     # segment can start too close for it ("Cannot allocate ... for SCE data at end of segment 0; segment 1 overlaps",
     # then vita-elf-create segfaults). This linker flag is the known workaround; it only changes the Vita build.
-    set_target_properties(ghvita PROPERTIES LINK_FLAGS "-Wl,-z,max-page-size=0x10000")
+    set_target_properties(ghvita PROPERTIES LINK_FLAGS "-Wl,-z,max-page-size=0x100000")
     target_include_directories(ghvita PRIVATE $ENV{VITASDK}/arm-vita-eabi/include/opus)
     # curl on mbedTLS (vdpm's curl-mbedtls): the plain curl package is built on OpenSSL, and the builds made with it
     # (62 to 72) look not to reach GitHub from a Vita, where the mbedTLS ones always have
@@ -57,7 +62,7 @@ if (VITA)
     # game may not write there (the Vita mounts its own ux0:app read-only), but another title can. Install it once
     # alongside the game; every later update hands over to it.
     add_executable(updater src/updater_main.c src/update_apply.c)
-    set_target_properties(updater PROPERTIES LINK_FLAGS "-Wl,-z,max-page-size=0x10000")
+    set_target_properties(updater PROPERTIES LINK_FLAGS "-Wl,-z,max-page-size=0x100000")
     target_link_libraries(updater SceAppMgr_stub SceLibKernel_stub SceKernelThreadMgr_stub SceIofilemgr_stub SceProcessmgr_stub SceSysmem_stub pthread c)
     vita_create_self(updater.bin updater UNSAFE)
     # vita_create_vpk can't be used twice (it appends to a shared cache string), so pack the updater by hand
