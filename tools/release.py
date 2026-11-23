@@ -35,7 +35,16 @@ if not ninja:
     sys.exit('ninja not found on the path: install it (apt install ninja-build, or pip install ninja)')
 # the release builds in its own tree, so a test build's settings never leak into it
 subprocess.run(['cmake', '-S', '.', '-B', 'build-release', '-G', 'Ninja', f'-DCMAKE_TOOLCHAIN_FILE={sdk}/share/vita.toolchain.cmake', f'-DCMAKE_MAKE_PROGRAM={ninja}', f'-DGHV_BUILD={n}'], check=True, env=env, stdout=subprocess.DEVNULL)
-subprocess.run([ninja, '-C', 'build-release'], check=True, env=env, stdout=subprocess.DEVNULL)
+# The Vita toolchain's gcc can fall over when several of the very large sources are compiled at once (a runner
+# died with exit 139 here). Keep the parallelism low, show what happened, and try once more one file at a time.
+def vita_build(jobs):
+    r = subprocess.run([ninja, '-C', 'build-release', '-j', str(jobs)], env=env,
+                       stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    if r.returncode:
+        print('the Vita build failed (ninja -j %d):\n%s' % (jobs, r.stdout[-12000:]))
+    return r.returncode == 0
+if not vita_build(2) and not vita_build(1):
+    sys.exit('the Vita build failed twice: no release is published')
 vpk = 'build-release/GHVita.vpk'
 updater_vpk = 'build-release/GHVitaUpdater.vpk'
 tmp = tempfile.mkdtemp()
