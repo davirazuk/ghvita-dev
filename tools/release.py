@@ -43,7 +43,10 @@ def vita_build(jobs):
     if r.returncode:
         print('the Vita build failed (ninja -j %d):\n%s' % (jobs, r.stdout[-12000:]))
         try:
-            print('link command:\n' + open('build-release/CMakeFiles/ghvita.dir/link.txt').read())
+            ninja_file = open('build-release/build.ninja').read().splitlines()
+            for i, line in enumerate(ninja_file):
+                if 'build ghvita: ' in line or 'LINK_LIBRARIES = ' in line or 'LINK_FLAGS = ' in line:
+                    print('\n'.join(ninja_file[i:i + 4]))
         except OSError:
             pass
         try:
