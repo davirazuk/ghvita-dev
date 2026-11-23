@@ -47,3 +47,9 @@ cd test && GHV_DATA=data GHV_ASSETS=../assets ../build-pc/ghvita
 `tools/rawtex.py` writes the start-up pictures to `assets/raw/` as plain pixels, which the Vita reads several times faster than it decodes them. It's optional: without them the game decodes the originals.
 
 `PLAN.md` has the file formats, the test harness and how each part works.
+
+## Publishing a build for every device
+With the GitHub CLI logged in (`gh auth login`), `tools/release_all.sh` starts the Release workflow, which builds and
+publishes the Vita VPK and then starts the Android, Windows and Linux workflows itself; the script waits for all four
+and checks the release carries the APK, the zip and the AppImage too. It can be run by hand in Actions as well: Release,
+Android, Windows and Linux each have a "Run workflow" button. The Vita's updater reads only the `latest` release.

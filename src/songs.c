@@ -21,6 +21,34 @@ static const char * part_names[PART_COUNT] = {"Guitar", "Bass", "Rhythm", "Co-op
 static const char * part_keys[PART_COUNT] = {"guitar", "bass", "rhythm", "coop", "keys", "drums", "vocals"};
 static const char * diff_names[DIFF_COUNT] = {"Easy", "Medium", "Hard", "Expert"};
 
+static const char * const keymap_actions[KM_COUNT] = {
+    "Menu: up", "Menu: down", "Menu: left", "Menu: right",
+    "Confirm (Cross)", "Back (Circle)", "Square", "Triangle", "L", "R", "Start", "Select",
+    "Green", "Red", "Yellow", "Blue", "Orange",
+    "Yellow (two hands)", "Blue (two hands)", "Orange (two hands)",
+    "Open note", "Strum down / open", "Strum up", "Star Power", "Whammy"
+};
+
+const char * keymap_action(int i)
+{
+    return i >= 0 && i < KM_COUNT ? keymap_actions[i] : "";
+}
+
+const char * keymap_key_name(int i)
+{
+    if (i < 0 || i >= KM_COUNT)
+        return "?";
+    const char * n = plat_key_name(cfg.key_sc[i]);
+    // the short names the game's keycaps have room for
+    if (!strcmp(n, "Left Shift") || !strcmp(n, "Right Shift")) return "Shift";
+    if (!strcmp(n, "Left Ctrl") || !strcmp(n, "Right Ctrl")) return "Ctrl";
+    if (!strcmp(n, "Left Alt") || !strcmp(n, "Right Alt")) return "Alt";
+    if (!strcmp(n, "Return") || !strcmp(n, "KP Enter")) return "Enter";
+    if (!strcmp(n, "Backspace")) return "Bksp";
+    if (!strcmp(n, "Escape")) return "Esc";
+    return n;
+}
+
 const char * part_name(int part)
 {
     return part >= 0 && part < PART_COUNT ? part_names[part] : "?";
@@ -1041,6 +1069,7 @@ void config_defaults(void)
     cfg.touch_frets = 1;        // two hands, as the keyboard's A S | J K L
     cfg.last_diff = DIFF_MEDIUM;
     cfg.sing_diff = DIFF_MEDIUM;    // singing along judges the voice at Medium, not at the instrument's own
+    plat_keys_default(cfg.key_sc, KM_COUNT);      // the keyboard's own defaults on this device
 }
 
 void config_load(void)
@@ -1064,7 +1093,12 @@ void config_load(void)
         trim(k);
         trim(v);
         int n = atoi(v);
-        if (strcmp(k, "speed") == 0)
+        if (strncmp(k, "key_", 4) == 0) {
+            // a remapped keyboard key: key_0 .. key_(KM_COUNT-1), as a scancode
+            int a = -1;
+            if (sscanf(k, "key_%d", &a) == 1 && a >= 0 && a < KM_COUNT)
+                cfg.key_sc[a] = n >= 0 && n < 1024 ? n : 0;
+        } else if (strcmp(k, "speed") == 0)
             cfg.speed = n < 1 ? 1 : n > 10 ? 10 : n;
         else if (strcmp(k, "board_look") == 0)
             look = n;
@@ -1326,6 +1360,8 @@ void config_save(void)
     fprintf(f, "engine = %d\nnote_steps = %d\nkeep_singing = %d\nvoice_mix = %d\nvoice_level = %d\n", cfg.engine, cfg.note_steps, cfg.keep_singing, cfg.voice_style, cfg.voice_level);
     fprintf(f, "video_ms = %d\nhaptics = %d\nshrink_new = %d\nhw_latency = %d\n", cfg.video_ms, cfg.haptics, cfg.shrink_new,
             cfg.hw_latency);
+    for (int a = 0; a < KM_COUNT; a++)
+        fprintf(f, "key_%d = %d\n", a, cfg.key_sc[a]);
     fclose(f);
     remove(path);
     rename(tmp, path);

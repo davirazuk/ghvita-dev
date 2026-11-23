@@ -42,17 +42,33 @@ jobs:
 
       - name: VitaSDK
         run: |
+          set -e
           git clone -q --depth 1 https://github.com/vitasdk/vdpm /tmp/vdpm
-          sudo /tmp/vdpm/bootstrap-vitasdk.sh --install-dir $VITASDK
+          # GitHub's runners and vdpm's package host sometimes time out. Retry before giving up on every device's
+          # release: a failure here skips the VPK and all four builds (22 Nov 2026 died at this step).
+          ok=0
+          for try in 1 2 3; do
+            if sudo /tmp/vdpm/bootstrap-vitasdk.sh --install-dir $VITASDK; then ok=1; break; fi
+            echo "::warning::VitaSDK bootstrap failed (try $try of 3)"
+            sleep 15
+          done
+          [ "$ok" = 1 ] || { echo "::error::VitaSDK could not be installed: no release can be built"; exit 1; }
           sudo chown -R "$USER" $VITASDK
           echo "$VITASDK/bin" >> "$GITHUB_PATH"
           export PATH=$VITASDK/bin:$PATH
           libs="curl-mbedtls mbedtls libarchive un7zip opusfile opus mpg123 bzip2 zstd zlib libvorbis libogg vitaGL vitaShaRK libmathneon SceShaccCgExt taihen"
           # the supported series hasn't every library yet (2026-11: "target not found" for most of these): nightly has
           if ! (yes | vdpm install $libs); then
-            yes | vdpm refresh nightly
-            yes | vdpm install $libs
+            echo "::warning::some packages are missing from the supported series; trying nightly"
+            (yes | vdpm refresh nightly) || echo "::warning::nightly refresh failed"
+            if ! (yes | vdpm install $libs); then
+              echo "::warning::installing what's left one at a time"
+              for lib in $libs; do
+                (yes | vdpm install "$lib") || echo "::warning::$lib not available"
+              done
+            fi
           fi
+          arm-vita-eabi-gcc --version | head -1   # the compiler itself is needed for any Vita build
 
       - name: The art, from the latest release
         run: |

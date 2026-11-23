@@ -6,6 +6,7 @@
 #include <stdint.h>
 #include "chart.h"
 #include "audio.h"
+#include "keymap.h"
 
 typedef struct {
     int score;
@@ -164,7 +165,12 @@ typedef struct {
     bool keep_singing;      // the mic's kept with the replay (sing along, the vocals) to hear back
     int voice_style;        // how it's mixed into the song: voicefx's Natural, Studio, Big hall, Hard tune
     int voice_level;        // how loud it is in replays: VOICE_LEVELS (0 off .. 5 twice)
+    int key_sc[KM_COUNT];   // the PC keyboard's keys, as scancodes; 0: unbound
 } Config;
+
+// Options > Controls > Keyboard keys: what each binding plays, and what key it is now
+const char * keymap_action(int i);
+const char * keymap_key_name(int i);
 
 extern Config cfg;
 // a role's own rocker as one number (each change a different one): res_band3d's "hue" for "custom"

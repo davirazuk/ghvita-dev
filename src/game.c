@@ -3788,6 +3788,8 @@ void game_restart(void)
         duo_swap();
         duo.sp_seen[0] = duo.sp_seen[1] = 0;
         duo.on_seen[0] = duo.on_seen[1] = false;
+        duo.was = 0;                // a button held over Retry isn't a fresh press for player 2
+        duo.pressed = 0;
     }
 }
 
@@ -6886,33 +6888,32 @@ static void draw_keys(void)
         return;                         // a phone: no buttons to name, the pads are the keys
     if (game_pc_keys) {
         // a PC: the keyboard's fret keys under the lanes
-        static const char * const fk1[5] = {"A", "S", "D", "F", "G"}, * const fk2[5] = {"A", "S", "J", "K", "L"};
-        const char * const * fk = !cfg.strum && cfg.touch_frets == 1 ? fk2 : fk1;
+        static const int fk1[5] = {KM_GREEN, KM_RED, KM_YELLOW, KM_BLUE, KM_ORANGE};
+        static const int fk2[5] = {KM_GREEN, KM_RED, KM_YELLOW2, KM_BLUE2, KM_ORANGE2};
+        const int * fk = !cfg.strum && cfg.touch_frets == 1 ? fk2 : fk1;
         float a = G.t < 3.5 ? 1 : (float)(4.5 - G.t);
         for (int lane = 0; lane < G.lanes && lane < 5 && a > 0; lane++) {
             int src = lefty_now() ? G.lanes - 1 - lane : lane;
             float x, y;
             project(lane_x(lane), 0, 0, &x, &y);
-            ui_keycap(fk[src], x - 17, y + 28, 34, a);
+            ui_keycap(keymap_key_name(fk[src]), x - 17, y + 28, 34, a);
         }
         if (a > 0 && !G.drums) {
             // the rest of the keys: the open note, the whammy, Star Power (nobody found the open note on Space), across
             // the middle of the highway while it's still empty
             const float rowh = 26;
-            const char * k3[3] = {"Space", "H", "Shift"}, * l3[3] = {cfg.strum ? "open / strum" : "open", "whammy", "Star Power"};
+            const char * k3[3] = {keymap_key_name(KM_OPEN), keymap_key_name(KM_WHAMMY), keymap_key_name(KM_STAR)};
+            const char * l3[3] = {cfg.strum ? "open / strum" : "open", "whammy", "Star Power"};
             float wsum = 0;
             for (int q = 0; q < 3; q++)
                 wsum += fmaxf(rowh, font_width(res.ui, k3[q], rowh * 0.62f) + rowh * 0.5f) + 6 + font_width(res.ui, l3[q], 18) + (q < 2 ? 18 : 0);
             float kx = SCREEN_W / 2 - wsum / 2, ky = SCREEN_H * 0.52f;
             gfx_rect(kx - 12, ky - 8, wsum + 24, rowh + 16, with_alpha(RGBA(0, 0, 0, 170), a));
-            kx += ui_keycap("Space", kx, ky, 26, a) + 6;
-            font_draw_shadow(res.ui, cfg.strum ? "open / strum" : "open", kx, ky + 3, 18, with_alpha(WHITE, a), ALIGN_LEFT);
-            kx += font_width(res.ui, cfg.strum ? "open / strum" : "open", 18) + 18;
-            kx += ui_keycap("H", kx, ky, 26, a) + 6;
-            font_draw_shadow(res.ui, "whammy", kx, ky + 3, 18, with_alpha(WHITE, a), ALIGN_LEFT);
-            kx += font_width(res.ui, "whammy", 18) + 18;
-            kx += ui_keycap("Shift", kx, ky, 26, a) + 6;
-            font_draw_shadow(res.ui, "Star Power", kx, ky + 3, 18, with_alpha(WHITE, a), ALIGN_LEFT);
+            for (int q = 0; q < 3; q++) {
+                kx += ui_keycap(k3[q], kx, ky, rowh, a) + 6;
+                font_draw_shadow(res.ui, l3[q], kx, ky + 3, 18, with_alpha(WHITE, a), ALIGN_LEFT);
+                kx += font_width(res.ui, l3[q], 18) + (q < 2 ? 18 : 0);
+            }
         }
         return;
     }
@@ -7789,8 +7790,8 @@ vocal_strip_done:
             float gw = 230 * k, ga = (0.25f - h) / 0.25f * (0.4f + 0.3f * fabsf(sinf(t * 6)));
             gfx_sprite(atlas_get(res.game, "glow"), cx - gw / 2, cy - gw / 2, gw, gw, with_alpha(RGBA(255, 40, 20, 255), ga));
             gfx_blend(BLEND_ALPHA);
-        } else if (G.rock > 0.95f) {
-            // full: a soft green glow
+        } else if (h > 0.95f) {
+            // full: a soft green glow (co-op: the band's meter, not just this player's)
             gfx_blend(BLEND_ADD);
             float gw = 210 * k;
             gfx_sprite(atlas_get(res.game, "glow"), cx - gw / 2, cy - gw / 2, gw, gw,

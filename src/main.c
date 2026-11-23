@@ -49,7 +49,7 @@ static int mp_row;
 static void mp_round_over(void);
 enum { S_TITLE, S_MAIN, S_TOUR, S_SONGS, S_SELECT, S_PRACTICE, S_PLAY, S_PAUSE, S_RESUME, S_RESULTS, S_OPTIONS, S_CALIBRATE, S_EMPTY,
        S_DOWNLOAD, S_UPDATE, S_CAREER, S_NEWS, S_PLAYERS, S_PLAYER_EDIT, S_FACEOFF, S_GIGDONE, S_REPLAYS, S_ROCKERS, S_MULTI,
-       S_MLOBBY, S_MSHARE, S_CONTROLLERS, S_DUO };
+       S_MLOBBY, S_MSHARE, S_CONTROLLERS, S_KEYMAP, S_DUO };
 
 static int screen = S_TITLE;
 static double now_s, screen_t;
@@ -241,14 +241,15 @@ static void help_bar(const char * const * items, int n)
             if (!items[i + 1][0])
                 continue;               // (an action with no name: not shown)
             // a PC: the key that does it, on a keycap
-            static const struct { const char * name, * key; } kk[] = {
-                {"btn_cross", "Z"}, {"btn_circle", "X"}, {"btn_square", "A"}, {"btn_triangle", "S"}, {"btn_l", "Q"},
-                {"btn_r", "W"}, {"btn_start", "Enter"}, {"btn_select", "Bksp"}, {"btn_left", "<>"}, {"btn_up", "^v"},
-                {"btn_right", ">"}, {"btn_down", "v"}};
+            static const struct { const char * name; int action; } kk[] = {
+                {"btn_cross", KM_CROSS}, {"btn_circle", KM_CIRCLE}, {"btn_square", KM_SQUARE},
+                {"btn_triangle", KM_TRIANGLE}, {"btn_l", KM_L}, {"btn_r", KM_R},
+                {"btn_start", KM_START}, {"btn_select", KM_SELECT}, {"btn_left", KM_LEFT},
+                {"btn_up", KM_UP}, {"btn_right", KM_RIGHT}, {"btn_down", KM_DOWN}};
             const char * key = "?";
             for (size_t m = 0; m < sizeof(kk) / sizeof(kk[0]); m++)
                 if (strcmp(items[i], kk[m].name) == 0)
-                    key = kk[m].key;
+                    key = keymap_key_name(kk[m].action);
             x += ui_keycap(key, x, SCREEN_H - 36 * k, 30 * k, 1) + 7 * k;
         } else {
             gfx_sprite(b, x, SCREEN_H - 21 - 14 * k, w, 28 * k, WHITE);
@@ -699,12 +700,12 @@ static float btn_glyph(const char * name, float x, float y, float h)
     if (touch_only)
         return 0;
     if (game_pc_keys) {
-        static const struct { const char * name, * key; } kk[] = {
-            {"btn_cross", "Z"}, {"btn_circle", "X"}, {"btn_square", "A"}, {"btn_triangle", "S"}, {"btn_l", "Q"},
-            {"btn_r", "W"}, {"btn_start", "Enter"}, {"btn_select", "Bksp"}};
+        static const struct { const char * name; int action; } kk[] = {
+            {"btn_cross", KM_CROSS}, {"btn_circle", KM_CIRCLE}, {"btn_square", KM_SQUARE}, {"btn_triangle", KM_TRIANGLE},
+            {"btn_l", KM_L}, {"btn_r", KM_R}, {"btn_start", KM_START}, {"btn_select", KM_SELECT}};
         for (size_t m = 0; m < sizeof(kk) / sizeof(kk[0]); m++)
             if (!strcmp(name, kk[m].name))
-                return ui_keycap(kk[m].key, x, y, h, 1);
+                return ui_keycap(keymap_key_name(kk[m].action), x, y, h, 1);
     }
     const Sprite * b = atlas_get(res.hud, name);
     float w = b->w * h / b->h;
@@ -5489,14 +5490,14 @@ enum { O_SPEED, O_HIGHWAY, O_VENUE, O_BAND, O_SING, O_SINGDIFF, O_OFFSET, O_LAYO
        O_CAMERA, O_HWALPHA, O_VLIGHT, O_FLASH, O_POPUPS, O_TIMING, O_LIVE, O_VANISH, O_MISSSND, O_REAR, O_BEND, O_COUNTDOWN,
        O_RESET, O_FIVEPADS, O_DOUBLEKICK, O_EASYSUS, O_COUNTIN, O_SCREENS, O_PROGRESS, O_CUPS, O_AUTOREPRESS, O_FLATNOTES, O_NOTESIZE, O_WOBBLE, O_FIRE, O_CROWDHANDS, O_VIGNETTE, O_LYRICS, O_MENUMUSIC, O_SINGSP, O_SHRINKCHECK, O_GHOST, O_RIVAL, O_WINDOW, O_LIGHTFX, O_SONGSPEED,
        O_FRAMERATE, O_STILLCAM, O_PRESET,
-       O_BACKDROP, O_RATINGS, O_HWLEN, O_SUDDEN, O_HARDROCK, O_ENGINE, O_STEPS, O_PICK0, O_PICK1, O_PICK2, O_PICK3, O_BAND3D, O_BANDCAM, O_KEEPSING, O_VOICESTYLE, O_TOUCHFRETS, O_STRUM, O_VOFFSET, O_HAPTICS, O_CONTROLLERS, O_SHRINKNEW, O_HWLAT, O_COUNT };
+       O_BACKDROP, O_RATINGS, O_HWLEN, O_SUDDEN, O_HARDROCK, O_ENGINE, O_STEPS, O_PICK0, O_PICK1, O_PICK2, O_PICK3, O_BAND3D, O_BANDCAM, O_KEEPSING, O_VOICESTYLE, O_TOUCHFRETS, O_STRUM, O_VOFFSET, O_HAPTICS, O_CONTROLLERS, O_SHRINKNEW, O_HWLAT, O_KEYMAP, O_COUNT };
 
 // the options by subject, L and R between them
 enum { OPT_TABS = 8, OPT_TAB_MAX = 20 };
 static const char * opt_tab_names[OPT_TABS] = {"GAME", "CONTROLS", "HIGHWAY", "STAGE", "SCREEN", "GRAPHICS", "SOUND", "LIBRARY"};
 static const int opt_tabs[OPT_TABS][OPT_TAB_MAX + 1] = {
     {O_SPEED, O_SONGSPEED, O_OFFSET, O_HWLAT, O_VOFFSET, O_WINDOW, O_ENGINE, O_STEPS, O_SUDDEN, O_HARDROCK, O_NOFAIL, O_EASYSUS, O_AUTOREPRESS, O_VANISH, O_COUNTDOWN, O_SING, O_SINGDIFF, O_KEEPSING, O_RIVAL, O_RESET, -1},
-    {O_CONTROLLERS, O_STRUM, O_TOUCHFRETS, O_HAPTICS, O_LAYOUT, O_DRUMKEYS, O_FIVEPADS, O_DOUBLEKICK, O_LEFTY, O_TILT, O_REAR, O_SINGSP, -1},
+    {O_CONTROLLERS, O_KEYMAP, O_STRUM, O_TOUCHFRETS, O_HAPTICS, O_LAYOUT, O_DRUMKEYS, O_FIVEPADS, O_DOUBLEKICK, O_LEFTY, O_TILT, O_REAR, O_SINGSP, -1},
     {O_HIGHWAY, O_HWALPHA, O_CAMERA, O_CUPS, O_FLATNOTES, O_NOTESIZE, O_WOBBLE, O_FIRE, -1},
     {O_VENUE, O_VLIGHT, O_BAND, O_BAND3D, O_BANDCAM, O_PICK1, O_PICK2, O_PICK3, O_PICK0, O_CROWDHANDS, O_VIGNETTE, O_SCREENS, O_FLASH, -1},
     {O_LYRICS, O_POPUPS, O_PROGRESS, O_TIMING, O_LIVE, O_GHOST, O_LIGHTFX, O_FPS, -1},
@@ -5522,6 +5523,8 @@ static void opt_list_make(bool phone)
                 continue;               // a phone's vibration: a Vita and a PC have none to give
             if (game_pc_keys && (o == O_TILT || o == O_REAR || o == O_LAYOUT || o == O_DRUMKEYS))
                 continue;               // a PC has no tilt, no rear pad, no Vita buttons to lay out
+            if (o == O_KEYMAP && !game_pc_keys)
+                continue;               // only a PC plays on its keyboard
 
             opt_list[t][k++] = o;
         }
@@ -5689,6 +5692,10 @@ static void option_text(int i, char * name, char * value, size_t n)
         snprintf(value, n, "%d connected, %d set up", c, b);
         break;
     }
+    case O_KEYMAP:
+        strcpy(name, "Keyboard keys");
+        strcpy(value, "Press X to change");
+        break;
     case O_HWLAT: {
         bool est = false;
         int hw = plat_audio_latency_ms(&est);
@@ -5796,9 +5803,17 @@ static void option_text(int i, char * name, char * value, size_t n)
         break;
     case O_TOUCHFRETS:
         if (game_pc_keys) {
-            // a PC's keyboard: one hand on A S D F G, or two on A S and J K L; strumming keeps one hand on the frets
+            // a PC's keyboard: the keys now bound to the frets (which can all be changed under Keyboard keys)
             strcpy(name, "Keyboard frets");
-            snprintf(value, n, "%s", cfg.strum ? "A S D F G (strum is on)" : cfg.touch_frets == 1 ? "Two hands (A S + J K L)" : "One hand (A S D F G)");
+            if (cfg.strum)
+                snprintf(value, n, "%s %s %s %s %s (strum on)", keymap_key_name(KM_GREEN), keymap_key_name(KM_RED),
+                         keymap_key_name(KM_YELLOW), keymap_key_name(KM_BLUE), keymap_key_name(KM_ORANGE));
+            else if (cfg.touch_frets == 1)
+                snprintf(value, n, "%s %s | %s %s %s", keymap_key_name(KM_GREEN), keymap_key_name(KM_RED),
+                         keymap_key_name(KM_YELLOW2), keymap_key_name(KM_BLUE2), keymap_key_name(KM_ORANGE2));
+            else
+                snprintf(value, n, "%s %s %s %s %s", keymap_key_name(KM_GREEN), keymap_key_name(KM_RED),
+                         keymap_key_name(KM_YELLOW), keymap_key_name(KM_BLUE), keymap_key_name(KM_ORANGE));
             break;
         }
         strcpy(name, "Touch frets");
@@ -6028,6 +6043,12 @@ static void options_screen(void)
             go(S_CONTROLLERS);
             return;
         }
+    } else if (opt == O_KEYMAP) {
+        if (pressed & BTN_CROSS) {
+            ui_sound(SND_UI_SELECT);
+            go(S_KEYMAP);
+            return;
+        }
     } else if (repeat & (BTN_LEFT | BTN_RIGHT | BTN_CROSS)) {
         change_option(opt, repeat & BTN_LEFT ? -1 : 1);
         ui_sound(SND_UI_MOVE);
@@ -6244,6 +6265,8 @@ static void options_screen(void)
         text = "Draws the highway earlier (+) for a screen that shows it late (a TV, a slow display). Calibrate measures it.";
     if (opt == O_CONTROLLERS)
         text = "Any guitar or controller: press each fret, the strum, Star Power and the whammy once, and it plays as a guitar.";
+    if (opt == O_KEYMAP)
+        text = "The keys you play on: pick an action, press X, then press the key you want. Square clears one, Start puts every key back as it was.";
     if (opt == O_HAPTICS)
         text = "A tick under your finger for every fret pressed on the screen.";
     if (opt == O_HWLAT)
@@ -6254,6 +6277,9 @@ static void options_screen(void)
         text = cfg.touch_frets == 2 ? "Holding it: green, red, yellow on the left edge for the left thumb, blue and orange on the right edge."
              : cfg.touch_frets == 1 ? "Two hands, as A S and J K L: green and red on the left, yellow, blue, orange on the right."
                                     : "One hand, as A S D F G: five side by side; anywhere in a pad's column counts.";
+    if (opt == O_TOUCHFRETS && game_pc_keys)
+        text = cfg.touch_frets == 1 ? "Two hands: green and red on the left, yellow, blue and orange on the right, on whatever keys you've chosen."
+                                    : "One hand: the five fret keys in a row, as chosen under Keyboard keys.";
     if (opt == O_LAYOUT) {
         snprintf(line, sizeof(line), "%s   Whammy: right stick, or rub the back", cfg.layout
                  ? "Green L, Red Left, Yellow Up, Blue Triangle, Orange R, open X"
@@ -7993,10 +8019,13 @@ static void calibrate_screen(void)
     draw_background(res.bg_menu, RGBA(140, 140, 140, 255));
     banner(video ? "CALIBRATE VIDEO" : "CALIBRATE AUDIO");
     panel(110, 100, 740, 380);
-    const char * how = video ? (touch_only ? "Tap the screen as each gem crosses the line." : game_pc_keys
-                                ? "Press Z as each gem crosses the line." : "Press X as each gem crosses the line.")
-                             : (touch_only ? "Tap the screen on every click you hear." : game_pc_keys
-                                ? "Press Z on every click you hear." : "Press X on every click you hear.");
+    char how[160];
+    if (game_pc_keys && !touch_only)
+        snprintf(how, sizeof(how), "Press %s %s", keymap_key_name(KM_CROSS),
+                 video ? "as each gem crosses the line." : "on every click you hear.");
+    else
+        snprintf(how, sizeof(how), "%s %s", touch_only ? "Tap the screen" : "Press X",
+                 video ? "as each gem crosses the line." : "on every click you hear.");
     font_draw(res.ui, how, SCREEN_W / 2, 122, 28, RGBA(240, 235, 225, 255), ALIGN_CENTER);
     const float cx = SCREEN_W / 2, cy = 204;
     if (video) {
@@ -8942,6 +8971,105 @@ static void controllers_screen(void)
     gfx_end();
 }
 
+// --------------------------------------------------------------------------------------------------- keyboard keys
+// Which key does what, on a PC. Every binding is kept in the settings; X takes the next key pressed, Square clears one
+// and Start puts them all back. A key can only play one thing: taking one that's already used swaps the two.
+static int km_row, km_top;
+static bool km_capture;
+
+static void keymap_reset_one(int a)
+{
+    int def[KM_COUNT];
+    plat_keys_default(def, KM_COUNT);
+    cfg.key_sc[a] = a < KM_COUNT ? def[a] : 0;
+}
+
+static void keymap_bind(int a, int sc)
+{
+    int old = cfg.key_sc[a];
+    for (int i = 0; i < KM_COUNT; i++)
+        if (i != a && cfg.key_sc[i] == sc) {
+            cfg.key_sc[i] = old;        // the other action takes this one's old key, so no two share a key
+            break;
+        }
+    cfg.key_sc[a] = sc;
+    config_save();
+}
+
+static void keymap_screen(void)
+{
+    if (km_row < 0 || km_row >= KM_COUNT)
+        km_row = 0;
+    if (km_row < km_top)
+        km_top = km_row;
+    if (km_row >= km_top + 12)
+        km_top = km_row - 11;
+    if (km_capture) {
+        int sc = plat_key_last();
+        if (sc == KM_ESCAPE_SC) {
+            km_capture = false;
+            ui_sound(SND_UI_BACK);
+        } else if (sc > 0) {
+            keymap_bind(km_row, sc);
+            km_capture = false;
+            ui_sound(SND_UI_SELECT);
+            say("Key changed");
+        }
+        pressed = repeat = 0;
+    } else {
+        if (repeat & BTN_UP)
+            km_row = (km_row + KM_COUNT - 1) % KM_COUNT;
+        if (repeat & BTN_DOWN)
+            km_row = (km_row + 1) % KM_COUNT;
+        if (pressed & BTN_CROSS) {
+            km_capture = true;
+            plat_key_last();            // forget anything pressed before the prompt
+            ui_sound(SND_UI_SELECT);
+            pressed = repeat = 0;
+        } else if (pressed & BTN_SQUARE) {
+            keymap_reset_one(km_row);
+            config_save();
+            ui_sound(SND_UI_BACK);
+            pressed = 0;
+        } else if (pressed & BTN_START) {
+            plat_keys_default(cfg.key_sc, KM_COUNT);
+            config_save();
+            ui_sound(SND_UI_SELECT);
+            say("All keys back to normal");
+            pressed = 0;
+        } else if (pressed & BTN_CIRCLE) {
+            config_save();
+            ui_sound(SND_UI_BACK);
+            go(S_OPTIONS);
+            return;
+        }
+    }
+    gfx_begin(0, 0, 0);
+    gfx_2d();
+    draw_background(res.bg_menu, RGBA(150, 150, 150, 255));
+    banner("KEYBOARD KEYS");
+    panel(60, 96, 840, 380);
+    for (int r = 0; r < 12 && km_top + r < KM_COUNT; r++) {
+        int i = km_top + r;
+        float y = 130 + r * 28;
+        bool on = i == km_row;
+        tap_item(80, y - 4, 800, 26, i - km_row);
+        if (on)
+            select_bar(80, y - 4, 800, 26, WHITE);
+        uint32_t c = on ? RGBA(255, 230, 150, 255) : RGBA(220, 215, 205, 255);
+        font_draw(res.ui, keymap_action(i), 100, y, 22, c, ALIGN_LEFT);
+        const char * key = km_capture && on ? "Press a key..." : keymap_key_name(i);
+        font_draw(res.ui, key, 860, y, 22, on ? RGBA(255, 235, 160, 255) : RGBA(190, 190, 190, 255), ALIGN_RIGHT);
+    }
+    font_draw_fit(res.ui, km_capture ? "Press the key you want, or Esc to cancel"
+                  : "X: change the chosen key    Square: put it back    Start: put every key back",
+                  SCREEN_W / 2, 490, 19, 820, RGBA(190, 185, 180, 255), ALIGN_CENTER);
+    const char * help[] = {"btn_cross", km_capture ? "Cancel" : "Change", "btn_square", "Reset", "btn_circle", "Back"};
+    help_bar(help, 6);
+    draw_toast();
+    gfx_end();
+}
+
 static void run_screen(void)
 {
     switch (screen) {
@@ -8963,6 +9091,7 @@ static void run_screen(void)
     case S_MSHARE: share_screen(); break;
     case S_DUO: duo_screen(); break;
     case S_CONTROLLERS: controllers_screen(); break;
+    case S_KEYMAP: keymap_screen(); break;
     case S_PLAY: play_screen(); break;
     case S_PAUSE: pause_screen(); break;
     case S_RESUME: resume_screen(); break;

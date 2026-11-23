@@ -924,3 +924,17 @@ Clocks: a song loads onto eco clocks and a real late frame sends it to full. Cha
 - Band 18-20: guitars held right in every frame (hold_guitar: neck at most 28 degrees, strings to the audience, the hand
   targets riding along); drum hits a frame a cell round the landing (no wind-up past the face); hair meshes (on the
   head's accessory bones) never thinned.
+
+## Keyboard keys you can change (PC, 2026-11-23)
+- Options > Controls > Keyboard keys: every key the PC keyboard uses (menus' arrows and buttons, the five frets in both
+  layouts, open, the two strums, Star Power and whammy) is now a binding, not a scancode in the source. X takes the next
+  key pressed (Esc cancels), Square puts one key back, Start puts them all back. Taking a key another action uses swaps
+  the two, so no two actions ever share a key. Bindings are kept per player in settings.txt as key_0 .. key_(KM_COUNT-1).
+- src/keymap.h names the actions; plat_sdl.c owns the scancodes, their names and the defaults; main.c draws the screen;
+  songs.c keeps them in Config. The on-screen keycaps (menus, help bar, the start of a song, calibration) now name the
+  bound keys, and the bar across the highway measures its keycaps from the names it draws (they used to be measured from
+  "Space H Shift" but drawn with those words, so a longer name overflowed).
+- Releases for every device: the Release workflow's VitaSDK install now retries three times, falls back from the
+  supported package series to nightly and then one package at a time, and checks the compiler answers before going on.
+  It failed there on 22 Nov 2026 and skipped the VPK and all four builds. tools/release_all.sh runs Release, waits for
+  the Android / Windows / Linux jobs it starts and checks the release has all four files.

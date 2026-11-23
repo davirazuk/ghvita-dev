@@ -56,6 +56,11 @@ void plat_quit(void);
 // in a song a PC keyboard's letters are frets (A S D F G, J K L, Space): not the Vita buttons they stand for in menus
 void plat_song_keys(bool on);
 void plat_key_frets(int layout);    // 0: A S D F G, 1: A S + J K L
+// Keyboard keys the player can change (Options > Controls > Keyboard keys). The bindings are kept in cfg.key_sc;
+// these only ask the device what a scancode looks like and what its own defaults are.
+int plat_key_last(void);                  // a key pressed since the last call, as a scancode (0: none)
+const char * plat_key_name(int sc);       // what it's called on this device ("A", "Left Shift", "Space")
+void plat_keys_default(int * dst, int n); // this device's own binding for each action
 bool plat_poll(Pad * pad);
 // two or more playing on one device: the controllers go to the other players instead of joining the first's pad (the
 // device's own buttons, its keyboard and screen stay the first's; with as many controllers as players, the first is the

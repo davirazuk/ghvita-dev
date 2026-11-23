@@ -1000,3 +1000,21 @@ float plat_menu_band(float * x0, float * w)
     *w = SCREEN_W;
     return 0;
 }
+
+// A Vita has no keyboard to remap: the option isn't shown there, but the settings code still asks for these.
+int plat_key_last(void)
+{
+    return 0;
+}
+
+const char * plat_key_name(int sc)
+{
+    (void)sc;
+    return "Unbound";
+}
+
+void plat_keys_default(int * dst, int n)
+{
+    for (int i = 0; i < n; i++)
+        dst[i] = 0;
+}

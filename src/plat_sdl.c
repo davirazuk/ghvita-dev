@@ -39,6 +39,7 @@
 #include <stdarg.h>
 #include "audio.h"
 #include "plat.h"
+#include "songs.h"          // cfg: the keyboard's remappable keys
 #ifdef __ANDROID__
 #include <jni.h>
 #endif
@@ -62,10 +63,41 @@ static bool portrait_song;      // plat_portrait_song
 static bool portrait_full;      // plat_portrait_full: no side cut, the picture at the top (a vocal song)
 static bool song_keys;          // plat_song_keys
 static int key_layout;          // plat_key_frets
+static int last_key_sc;         // a key pressed since the last plat_key_last() (the remap screen reads it)
 
 void plat_key_frets(int layout)
 {
     key_layout = layout;
+}
+
+int plat_key_last(void)
+{
+    int sc = last_key_sc;
+    last_key_sc = 0;
+    return sc;
+}
+
+const char * plat_key_name(int sc)
+{
+    if (sc <= 0 || sc >= SDL_NUM_SCANCODES)
+        return "Unbound";
+    const char * n = SDL_GetScancodeName((SDL_Scancode)sc);
+    return n && *n ? n : "?";
+}
+
+void plat_keys_default(int * dst, int n)
+{
+    // the keys the game has always used; only the first n are written
+    static const int def[KM_COUNT] = {
+        SDL_SCANCODE_UP, SDL_SCANCODE_DOWN, SDL_SCANCODE_LEFT, SDL_SCANCODE_RIGHT,
+        SDL_SCANCODE_Z, SDL_SCANCODE_X, SDL_SCANCODE_A, SDL_SCANCODE_S,
+        SDL_SCANCODE_Q, SDL_SCANCODE_W, SDL_SCANCODE_RETURN, SDL_SCANCODE_BACKSPACE,
+        SDL_SCANCODE_A, SDL_SCANCODE_S, SDL_SCANCODE_D, SDL_SCANCODE_F, SDL_SCANCODE_G,
+        SDL_SCANCODE_J, SDL_SCANCODE_K, SDL_SCANCODE_L,
+        SDL_SCANCODE_SPACE, SDL_SCANCODE_DOWN, SDL_SCANCODE_UP, SDL_SCANCODE_LSHIFT, SDL_SCANCODE_H,
+    };
+    for (int i = 0; i < n && i < KM_COUNT; i++)
+        dst[i] = def[i];
 }
 
 void plat_song_keys(bool on)
@@ -869,6 +901,12 @@ bool plat_poll_player(int p, Pad * out)
     return true;
 }
 
+// a key from the settings can be unbound or stale: never index the state with a bad scancode
+static bool key_down(const Uint8 * k, int sc)
+{
+    return sc > 0 && sc < SDL_NUM_SCANCODES && k[sc] != 0;
+}
+
 bool plat_poll(Pad * pad)
 {
     memset(pad, 0, sizeof(*pad));
@@ -895,6 +933,8 @@ bool plat_poll(Pad * pad)
                 to_screen(ev.tfinger.x, ev.tfinger.y, &fingers[at].x, &fingers[at].y);
             }
         }
+        if (ev.type == SDL_KEYDOWN && ev.key.keysym.scancode > 0)
+            last_key_sc = ev.key.keysym.scancode;    // the remap screen takes the next key pressed
         if (ev.type == SDL_KEYDOWN && ev.key.keysym.sym == SDLK_AC_BACK)
             back_key = true;
         if (ev.type == SDL_MOUSEWHEEL && !song_keys)
@@ -944,37 +984,37 @@ bool plat_poll(Pad * pad)
         }
     }
     const Uint8 * k = SDL_GetKeyboardState(NULL);
-    static const struct { int sc; uint32_t bit; } keys[] = {
-        {SDL_SCANCODE_UP, BTN_UP}, {SDL_SCANCODE_DOWN, BTN_DOWN}, {SDL_SCANCODE_LEFT, BTN_LEFT},
-        {SDL_SCANCODE_RIGHT, BTN_RIGHT}, {SDL_SCANCODE_Z, BTN_CROSS}, {SDL_SCANCODE_X, BTN_CIRCLE},
-        {SDL_SCANCODE_A, BTN_SQUARE}, {SDL_SCANCODE_S, BTN_TRIANGLE}, {SDL_SCANCODE_Q, BTN_L},
-        {SDL_SCANCODE_W, BTN_R}, {SDL_SCANCODE_RETURN, BTN_START}, {SDL_SCANCODE_BACKSPACE, BTN_SELECT},
+    static const struct { int action; uint32_t bit; } keys[] = {
+        {KM_UP, BTN_UP}, {KM_DOWN, BTN_DOWN}, {KM_LEFT, BTN_LEFT},
+        {KM_RIGHT, BTN_RIGHT}, {KM_CROSS, BTN_CROSS}, {KM_CIRCLE, BTN_CIRCLE},
+        {KM_SQUARE, BTN_SQUARE}, {KM_TRIANGLE, BTN_TRIANGLE}, {KM_L, BTN_L},
+        {KM_R, BTN_R}, {KM_START, BTN_START}, {KM_SELECT, BTN_SELECT},
     };
-    if (alt_enter && !k[SDL_SCANCODE_RETURN])
-        alt_enter = false;              // Enter's let go: it's Start again
+    if (alt_enter && !key_down(k, cfg.key_sc[KM_START]))
+        alt_enter = false;              // Start's let go: it's Start again
     for (size_t i = 0; i < sizeof(keys) / sizeof(keys[0]) && !typing; i++) {
-        if (keys[i].sc == SDL_SCANCODE_RETURN && alt_enter)
+        if (keys[i].action == KM_START && alt_enter)
             continue;
-        if (song_keys && keys[i].sc != SDL_SCANCODE_RETURN && keys[i].sc != SDL_SCANCODE_BACKSPACE)
-            continue;                   // in a song the keyboard is frets and the strum (Enter pauses, Backspace Star Power)
-        if (k[keys[i].sc])
+        if (song_keys && keys[i].action != KM_START && keys[i].action != KM_SELECT)
+            continue;                   // in a song the keyboard is frets and the strum (Start pauses, Select Star Power)
+        if (key_down(k, cfg.key_sc[keys[i].action]))
             pad->buttons |= keys[i].bit;
     }
     if (song_keys && !typing) {
-        // the frets as the keyboard plays them: one hand on A S D F G, or two on A S and J K L; Space the open note
-        static const struct { int sc, lane, layout; } fk[] = {
-            {SDL_SCANCODE_A, 0, -1}, {SDL_SCANCODE_S, 1, -1}, {SDL_SCANCODE_D, 2, 0}, {SDL_SCANCODE_F, 3, 0},
-            {SDL_SCANCODE_G, 4, 0}, {SDL_SCANCODE_J, 2, 1}, {SDL_SCANCODE_K, 3, 1}, {SDL_SCANCODE_L, 4, 1},
-            {SDL_SCANCODE_SPACE, 5, -1}};
+        // the frets as the keyboard plays them: one hand on A S D F G, or two on A S and J K L; the open note's own key
+        static const struct { int action, lane, layout; } fk[] = {
+            {KM_GREEN, 0, -1}, {KM_RED, 1, -1}, {KM_YELLOW, 2, 0}, {KM_BLUE, 3, 0}, {KM_ORANGE, 4, 0},
+            {KM_YELLOW2, 2, 1}, {KM_BLUE2, 3, 1}, {KM_ORANGE2, 4, 1}, {KM_OPEN, 5, -1}};
         for (size_t i = 0; i < sizeof(fk) / sizeof(fk[0]); i++)
-            if (k[fk[i].sc] && (fk[i].layout < 0 || fk[i].layout == key_layout))
+            if ((fk[i].layout < 0 || fk[i].layout == key_layout) && key_down(k, cfg.key_sc[fk[i].action]))
                 pad->key_frets |= (uint8_t)(1u << fk[i].lane);
-        pad->key_strum = (k[SDL_SCANCODE_UP] ? 1 : 0) | (k[SDL_SCANCODE_DOWN] ? 2 : 0) | (k[SDL_SCANCODE_SPACE] ? 4 : 0);
-        if (k[SDL_SCANCODE_RSHIFT] || k[SDL_SCANCODE_LSHIFT])
+        pad->key_strum = (key_down(k, cfg.key_sc[KM_STRUM_UP]) ? 1 : 0) |
+                         (key_down(k, cfg.key_sc[KM_STRUM_DOWN]) ? 2 : 0) |
+                         (key_down(k, cfg.key_sc[KM_OPEN]) ? 4 : 0);
+        if (key_down(k, cfg.key_sc[KM_STAR]))
             pad->buttons |= BTN_SELECT;     // Star Power
-        // the whammy, held: H (by the frets), ; or ' (the right hand's little finger), or Right Ctrl. A key can't move
-        // as a bar does, so held it works the bar up and down five times a second
-        if (k[SDL_SCANCODE_H] || k[SDL_SCANCODE_SEMICOLON] || k[SDL_SCANCODE_APOSTROPHE] || k[SDL_SCANCODE_RCTRL]) {
+        // the whammy, held. A key can't move as a bar does, so held it works the bar up and down five times a second
+        if (key_down(k, cfg.key_sc[KM_WHAMMY])) {
             float w = 0.55f + 0.45f * sinf((float)(SDL_GetTicks() % 100000) / 1000.0f * 6.2832f * 5);
             if (w > fabsf(pad->rx))
                 pad->rx = w;
