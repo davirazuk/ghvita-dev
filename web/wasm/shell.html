@@ -68,7 +68,7 @@ window.setInterval(function(){
   var d=document.getElementById('diag');
   if(d){
     d.style.display='block';
-    d.textContent='step: '+(window.__ghStep||'?')+' | frames: '+(window.__ghFrames||0)+' | '+String((window.__ghLog||[]).slice(-3).join(' | '));
+    d.textContent='step:'+(window.__ghStep||'?')+' frames:'+(window.__ghFrames||0)+' run:'+!!Module.calledRun+' dep:'+(Module.expectedDataFileDownloads||0)+'/'+(Module.dataFileDownloads||0)+' err:'+String((window.__ghLog||[]).slice(-2).join(' | '));
   }
 },1000);
 document.getElementById('canvas').addEventListener('webglcontextcreationerror',function(e){
