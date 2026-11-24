@@ -1,4 +1,10 @@
 #include <ctype.h>
+#ifdef __EMSCRIPTEN__
+#include <emscripten.h>
+#define STEP(x) EM_ASM({ window.__ghStep = UTF8ToString($0); }, x)
+#else
+#define STEP(x) ((void)0)
+#endif
 // GH Vita: the screens (title, song list, part and difficulty, the song, pause, results, options, calibration, the
 // song downloader)
 #include <math.h>
@@ -3229,7 +3235,9 @@ static void list_menu_update(void)
             art_for = preview_for = -1;
             sel = pos = top = 0;
             songs_forget();
-            songs_scan(scan_progress);
+            STEP("songs_scan");
+    songs_scan(scan_progress);
+    STEP("after songs_scan");
             view_stale = true;
             setlist_n = 0;
             list_menu = false;
@@ -6334,7 +6342,9 @@ static void player_reload(void)
     config_load();
     career_load();
     achieve_load();
+    STEP("tour_load");
     tour_load();
+    STEP("after tour_load");
     songs_reload_player();
     songs_sort(cfg.sort);
     daily.loaded = false;
@@ -9135,7 +9145,9 @@ int main(int argc, char * argv[])
 int main(void)
 {
 #endif
+    STEP("plat_init");
     plat_init();
+    STEP("after plat_init");
 #ifndef __ANDROID__
 #ifndef __vita__
     touch_only = getenv("GHV_TOUCH") != NULL;
@@ -9149,14 +9161,20 @@ int main(void)
     plat_log("GH Vita starting");
     // QUICKPLAY's song and a random venue differ from boot to boot (test runs on the fixed clock stay repeatable)
     srand((unsigned)(getenv("GHV_FIXED") ? 1 : time(NULL)) ^ (unsigned)plat_now_us());
+    STEP("gfx_init");
     gfx_init();
+    STEP("after gfx_init");
     player_init();
     config_load();
     career_load();
     achieve_load();
+    STEP("audio_init");
     audio_init();
+    STEP("after audio_init");
     audio_set_volumes(cfg.music_vol / 10.0f, cfg.sfx_vol / 10.0f);
+    STEP("res_load");
     res_load();
+    STEP("after res_load");
     songs_scan(scan_progress);
     tour_load();
     for (int i = 0; i < songs_count(); i++)
