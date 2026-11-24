@@ -847,7 +847,7 @@ static long long walk_bytes(const char * dir)
         char path[600];
         snprintf(path, sizeof(path), "%s/%s", dir, e->d_name);
         struct stat st;
-        if (lstat(path, &st))
+        if (stat(path, &st))            // stat, not lstat: MinGW has no lstat and song folders have no symlinks
             continue;
         if (S_ISDIR(st.st_mode))
             total += walk_bytes(path);
