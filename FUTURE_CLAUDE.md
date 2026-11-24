@@ -78,6 +78,11 @@ Headless Chromium in this sandbox cannot create *any* GL context (SwiftShader fa
 be verified here — on a normal GPU browser it should work. If the user still reports a failure, ask for the F12
 console error; do not keep guessing at GL flags.
 
+**Important**: the WebAssembly build needs WebGL. The user's browser reports "WebGL incompatible", so it can never
+run there — this is not fixable in C. The reliable browser edition is `web/classic.html` (canvas 2D, verified in
+headless Chromium: five songs render, no JS errors), and it is the default at `web/index.html`. Do not point users at
+`wasm/ghvita.html` unless they confirm WebGL works. Any future browser work should use canvas/WebGPU, not WebGL 1.
+
 ### To finish the WebAssembly build properly
 1. Host the 17 MB `.data` somewhere with CORS, or enable GitHub Pages/LFS, then restore the full `band3d/` + `venue3d/`
    assets (another ~95 MB) so the 3D band and venues match the native build.
