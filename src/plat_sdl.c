@@ -812,10 +812,8 @@ void plat_init(void)
     snprintf(data_dir, sizeof(data_dir), "%s/", ext ? ext : SDL_AndroidGetInternalStoragePath());
 #endif
 #ifdef __EMSCRIPTEN__
-    // the browser gives WebGL 1 (OpenGL ES 2.0); asking for desktop GL 2.1 makes EGL reject the context
-    SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
-    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 2);
-    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
+    // Let the browser pick the context. Forcing a version/profile made eglCreateContext fail with BAD_MATCH
+    // on some mobile drivers, leaving the game stuck just after "Running" with no visible error.
 #elif defined(GHV_ES)
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 1);
