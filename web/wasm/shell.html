@@ -30,6 +30,9 @@
 // so an update of this page never loses anything. No account, no server, no file picker.
 var Module = {
   canvas: document.getElementById('canvas'),
+  // The build was made inside web/wasm, so Emscripten recorded that prefix for the data file. On GitHub Pages the
+  // files live at the site root; strip the directory so the loader finds ghvita.data / .wasm / .js.
+  locateFile: function(path){ return path.split('/').pop(); },
   setStatus: function(text){
     var msg=document.getElementById('msg'), fill=document.getElementById('fill');
     if(!text){ msg.textContent=''; return; }
