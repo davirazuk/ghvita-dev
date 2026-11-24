@@ -57,10 +57,6 @@ var Module = {
   var gl=null;
   try{ gl=probe.getContext('webgl')||probe.getContext('experimental-webgl'); }catch(e){}
   if(!gl){ window.location.replace('../index.html'); return; }
-  window.setTimeout(function(){
-    var l=document.getElementById('load');
-    if(l && !l.classList.contains('hidden')) window.location.replace('../index.html');
-  },12000);
 })();
 </script>
 <script src="band3d_models.js"></script>
