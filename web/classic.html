@@ -73,6 +73,7 @@
       <h2>Stage</h2>
       <div class="row"><label><input type="checkbox" id="showband" checked> Show the band and crowd</label><label><input type="checkbox" id="lights" checked> Stage lights</label><label><input type="checkbox" id="glow" checked> Glow</label></div>
       <div class="row"><label>Highway detail</label><select id="detail"><option value="0">Low</option><option value="1" selected>High</option></select></div>
+      <div class="row"><label>Venue</label><select id="venue"><option value="0">World Tour</option><option value="1">Stadium</option><option value="2">Club</option></select></div>
       <div class="row"><button class="primary" id="doneSettings">Done</button><button id="resetSettings">Reset to defaults</button></div>
     </div>
   </div>
@@ -463,6 +464,24 @@ function drawStage(){
     ctx.fillRect(x,HORIZON-140-w,w,180+w);
   }
   ctx.restore();
+  // World Tour's stage dressing: the guitarist's and bassist's amp stacks, with a row of glowing tubes
+  for(const ax of [250, W-360]){
+    ctx.fillStyle="#121016"; ctx.fillRect(ax,HORIZON-18,110,86);
+    ctx.strokeStyle="#2c2730"; ctx.lineWidth=3; ctx.strokeRect(ax,HORIZON-18,110,86);
+    for(let r=0;r<3;r++){
+      ctx.fillStyle="#0a090c"; ctx.fillRect(ax+8,HORIZON-10+r*26,94,22);
+      for(let k=0;k<7;k++){
+        const on=0.35+0.65*Math.abs(Math.sin(t*5+k*0.6+r));
+        ctx.fillStyle=`rgba(255,${120+80*on},40,${on})`;
+        ctx.beginPath(); ctx.arc(ax+16+k*13,HORIZON+1+r*26,3.5,0,7); ctx.fill();
+      }
+    }
+  }
+  // a banner above the video wall, named for the venue
+  ctx.fillStyle="#0e0b12"; ctx.fillRect(440,12,400,26);
+  ctx.strokeStyle="#5a4422"; ctx.lineWidth=2; ctx.strokeRect(440,12,400,26);
+  ctx.fillStyle="#ffcc55"; ctx.font="bold 16px system-ui"; ctx.textAlign="center";
+  ctx.fillText(v.name.toUpperCase(),W/2,31);
   // fog on the stage floor, lit by the beams
   if(cfg.lights){
     for(let i=0;i<6;i++){
@@ -716,6 +735,7 @@ function syncSettings(){
   $("#showband").checked=cfg.showband; $("#lights").checked=cfg.lights; $("#glow").checked=cfg.glow;
   $("#gh3").checked=cfg.gh3; $("#gh3look").checked=cfg.gh3look;
   $("#detail").value=String(cfg.detail);
+  $("#venue").value=String(cfg.venue||0);
 }
 $("#settings").onclick=()=>{ syncSettings(); renderBinds(); $("#settingsPanel").classList.remove("hidden"); };
 $("#doneSettings").onclick=()=>{ saveCfg(); paintHints(); $("#settingsPanel").classList.add("hidden"); };
@@ -727,6 +747,7 @@ $("#resetSettings").onclick=()=>{ cfg=JSON.parse(JSON.stringify(DEF)); saveCfg()
   $("#"+id).addEventListener("change",e=>{ cfg[key]=e.target.checked; saveCfg(); });
 });
 $("#detail").addEventListener("change",e=>{ cfg.detail=+e.target.value; saveCfg(); });
+$("#venue").addEventListener("change",e=>{ cfg.venue=+e.target.value; saveCfg(); });
 $("#play").onclick=()=>startGame(false);
 $("#practiceBtn").onclick=()=>startGame(true);
 
