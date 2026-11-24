@@ -151,12 +151,12 @@ function parseChart(text){
       else if(k.toLowerCase()==="offset") c.offset=parseFloat(v)||0;
     } else if(section.startsWith("bpm")){
       const tick=parseInt(k,10), bpm=parseFloat(v);
-      if(!isNaN(tick)&amp;&amp;bpm>0) c.sections.push({tick,bpm});
-    } else if(/expert|hard|medium|easy/.test(section) &amp;&amp; /single|guitar|bass|rhythm|drum|vocals/.test(section)){
+      if(!isNaN(tick)&&bpm>0) c.sections.push({tick,bpm});
+    } else if(/expert|hard|medium|easy/.test(section) && /single|guitar|bass|rhythm|drum|vocals/.test(section)){
       const isDrum=/drum/.test(section);
       if(!cur) cur=c.parts[section]={section,notes:[],isDrum};
       const tick=parseInt(k,10), type=parseInt(v,10);
-      if(!isNaN(tick)&amp;&amp;!isNaN(type)) cur.notes.push({tick,type});
+      if(!isNaN(tick)&&!isNaN(type)) cur.notes.push({tick,type});
     }
   }
   return c;
@@ -165,7 +165,7 @@ function partFor(c,part,diff){
   const want=(part==0?"single":part==1?"bass":part==2?"rhythm":"single");
   const names=Object.keys(c.parts);
   const dn=["easy","medium","hard","expert"][diff];
-  for(const n of names) if(n.startsWith(dn) &amp;&amp; n.includes(want)) return c.parts[n];
+  for(const n of names) if(n.startsWith(dn) && n.includes(want)) return c.parts[n];
   for(const n of names) if(n.includes(want)) return c.parts[n];
   return names.length?c.parts[names[0]]:null;
 }
@@ -188,7 +188,7 @@ function buildNotes(p,c){
     if(n.type===0||n.type===1){ out.push({t,lane:n.type===1?5:undefined,end:0,hit:false,missed:false}); }
     else if(n.type===2){
       if(n.lane<5){ const q={t,lane:n.lane,end:t,hit:false,missed:false}; out.push(q); openSustain=q; }
-    } else if(n.type===3 &amp;&amp; openSustain){ openSustain.end=t; openSustain=null; }
+    } else if(n.type===3 && openSustain){ openSustain.end=t; openSustain=null; }
   }
   return out.filter(n=>n.lane!==undefined).sort((a,b)=>a.t-b);
 }
@@ -215,7 +215,7 @@ function renderSongs(){
     d.onclick=()=>{sel=i;renderSongs();}; box.appendChild(d);
   });
 }
-const escape=s=>String(s).replace(/[&amp;<>"]/g,c=>({"&amp;":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const escape=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 let sel=0;
 
 // -------------------------------------------------------------------------------------- built-in setlist
@@ -234,11 +234,11 @@ function makeBuiltin(spec){
     for(let s=0;s<16;s++){
       const step=bar*16+s;
       // eighths on the beat, with an extra off-beat in later bars
-      if(s%2===0 || (bar>6 &amp;&amp; s%4===3)){
+      if(s%2===0 || (bar>6 && s%4===3)){
         const lane=spec.pat[(step/2|0)%spec.pat.length];
         const tick=res*bar+res/4*s;
         notes.push({tick,type:lane===5?1:0});
-        if(lane!==5 &amp;&amp; s===12 &amp;&amp; bar%4===3){ notes.push({tick,type:2}); notes.push({tick:tick+res/8,type:3}); }
+        if(lane!==5 && s===12 && bar%4===3){ notes.push({tick,type:2}); notes.push({tick:tick+res/8,type:3}); }
       }
     }
   }
@@ -302,7 +302,7 @@ function startSynth(spec){
   },30);
 }
 function stopAudio(){
-  try{mediaSrc&amp;&amp;mediaSrc.stop();}catch(e){}
+  try{mediaSrc&&mediaSrc.stop();}catch(e){}
   mediaSrc=null;
   if(synthTimer){ clearInterval(synthTimer); synthTimer=null; }
 }
@@ -337,12 +337,12 @@ window.addEventListener("keydown",e=>{
   }
   if(down.has(e.code)) return;
   down.add(e.code);
-  if(game &amp;&amp; !game.done){
+  if(game && !game.done){
     if(e.code===cfg.keys.strumUp) strum(1);
     if(e.code===cfg.keys.strumDown) strum(-1);
-    if(e.code===cfg.keys.star &amp;&amp; game.sp>=.5 &amp;&amp; !game.spActive){ game.spActive=1; game.spFlash=1; toast("STAR POWER!"); }
+    if(e.code===cfg.keys.star && game.sp>=.5 && !game.spActive){ game.spActive=1; game.spFlash=1; toast("STAR POWER!"); }
   }
-  if(e.code==="Escape" &amp;&amp; game &amp;&amp; !game.done){ quitToMenu(); }
+  if(e.code==="Escape" && game && !game.done){ quitToMenu(); }
 });
 window.addEventListener("keyup",e=>down.delete(e.code));
 const heldLanes=()=>[0,1,2,3,4].filter(i=>down.has(cfg.keys[NAMES[i].toLowerCase()]));
@@ -355,13 +355,13 @@ function strum(dir){
     if(n.hit||n.missed) continue;
     const d=Math.abs(n.t-game.t);
     const want=hs.length?hs.includes(n.lane):n.lane===5;
-    if(want &amp;&amp; d<bd){ bd=d; best=n; }
+    if(want && d<bd){ bd=d; best=n; }
   }
-  if(best &amp;&amp; bd<0.13) judge(best,bd);
+  if(best && bd<0.13) judge(best,bd);
   else if(hs.length||dir) overstrum();
 }
 function overstrum(){ if(game.spActive) return; game.streak=0; game.mult=1; changeRock(-0.035); }
-function changeRock(d){ game.rock=Math.max(0,Math.min(1,game.rock+d)); if(game.rock<=0&amp;&amp;!cfg.nofail) endGame(false); }
+function changeRock(d){ game.rock=Math.max(0,Math.min(1,game.rock+d)); if(game.rock<=0&&!cfg.nofail) endGame(false); }
 function judge(n,d){
   n.hit=true; game.idx=Math.max(game.idx,game.notes.indexOf(n)+1);
   game.hits++; game.streak++; game.best=Math.max(game.best,game.streak);
@@ -378,7 +378,7 @@ function judge(n,d){
 // -------------------------------------------------------------------------------------- loop
 function loop(){
   const now=performance.now()/1000, dt=Math.min(.05,now-lastFrame); lastFrame=now;
-  if(game&amp;&amp;!game.done){
+  if(game&&!game.done){
     // the Web Audio clock keeps the chart and the generated band in step; fall back to wall time if blocked
     game.t = audioCtx ? (audioCtx.currentTime-startedAtAudio) : (game.t+dt);
     update();
@@ -392,17 +392,17 @@ function update(){
   // autoplay
   if(cfg.autoplay){
     const hs=heldLanes();
-    while(g.idx<g.notes.length &amp;&amp; g.notes[g.idx].t<=g.t){
-      const n=g.notes[g.idx]; if(!n.hit&amp;&amp;!n.missed) judge(n,0); else g.idx++;
+    while(g.idx<g.notes.length && g.notes[g.idx].t<=g.t){
+      const n=g.notes[g.idx]; if(!n.hit&&!n.missed) judge(n,0); else g.idx++;
     }
   }
   // hammer-ons: a held fret plays a note whose predecessor was hit
   if(!cfg.autoplay){
     const hs=heldLanes();
-    for(let i=Math.max(0,g.idx-4);i<g.notes.length&amp;&amp;i<g.idx+6;i++){
+    for(let i=Math.max(0,g.idx-4);i<g.notes.length&&i<g.idx+6;i++){
       const n=g.notes[i]; if(n.hit||n.missed) continue;
       if(n.t-g.t<=-0.13){ n.missed=true; g.misses++; g.streak=0; g.mult=1; changeRock(-0.045); }
-      else if(n.t-g.t<=0.02 &amp;&amp; hs.includes(n.lane) &amp;&amp; i>0 &amp;&amp; g.notes[i-1].hit) judge(n,0);
+      else if(n.t-g.t<=0.02 && hs.includes(n.lane) && i>0 && g.notes[i-1].hit) judge(n,0);
     }
   }
   if(g.spActive){ g.spFlash=1; }
@@ -441,7 +441,7 @@ const VENUES=[
   {name:"Club",       sky:["#0a0410","#1c0a2a","#2c1040"], screen:"#251038", beam:[210,100,255], floor:"#170b22", fog:"rgba(170,90,230,"}
 ];
 function drawStage(){
-  if(game &amp;&amp; !cfg.showband){ ctx.fillStyle="#05050a"; ctx.fillRect(0,0,W,H); return; }
+  if(game && !cfg.showband){ ctx.fillStyle="#05050a"; ctx.fillRect(0,0,W,H); return; }
   const v=VENUES[cfg.venue||0]||VENUES[0];
   const t=game?game.t:performance.now()/1000;
   const energy=game?(game.spActive?1.6:1+Math.min(.5,game.streak/60)):1;
@@ -661,7 +661,7 @@ function drawHighway(){
     if(cfg.glow){ ctx.shadowColor=col; ctx.shadowBlur=14*c.k; }
     ctx.fillStyle=col; ctx.beginPath(); ctx.ellipse(0,0,size,size*(cfg.gh3look?.62:.52),0,0,7); ctx.fill();
     // GH3 marks hammer-ons with a white top
-    if(cfg.gh3look || (i>0 &amp;&amp; g.notes[i-1].hit)){
+    if(cfg.gh3look || (i>0 && g.notes[i-1].hit)){
       ctx.fillStyle="rgba(255,255,255,.7)"; ctx.beginPath();
       ctx.ellipse(0,-size*.2,size*.82,size*.2,0,0,7); ctx.fill();
     }
@@ -753,7 +753,7 @@ $("#venue").addEventListener("change",e=>{ cfg.venue=+e.target.value; saveCfg();
 $("#play").onclick=()=>startGame(false);
 $("#practiceBtn").onclick=()=>startGame(true);
 
-$("#retry").onclick=()=>startGame(game&amp;&amp;game.practice);
+$("#retry").onclick=()=>startGame(game&&game.practice);
 $("#backMenu").onclick=quitToMenu;
 // resize canvas to the window while keeping a 16:9 picture
 function resize(){
