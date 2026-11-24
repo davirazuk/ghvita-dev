@@ -66,9 +66,9 @@ var Module = {
 
 window.setInterval(function(){
   var d=document.getElementById('diag');
-  if(d && (window.__ghFrames||0) > 0){
+  if(d){
     d.style.display='block';
-    d.textContent='frames: '+window.__ghFrames+' | '+String((window.__ghLog||[]).slice(-3).join(' | '));
+    d.textContent='step: '+(window.__ghStep||'?')+' | frames: '+(window.__ghFrames||0)+' | '+String((window.__ghLog||[]).slice(-3).join(' | '));
   }
 },1000);
 document.getElementById('canvas').addEventListener('webglcontextcreationerror',function(e){
