@@ -50,7 +50,16 @@ var Module = {
     document.getElementById('load').classList.add('hidden');
   }]
 };
+// If WebGL is unavailable (old GPU, blocked hardware acceleration), don't leave the player staring at a spinner.
+window.setTimeout(function(){
+  var l=document.getElementById('load');
+  if(l && !l.classList.contains('hidden'))
+    l.innerHTML='<h1>Could not start the 3D game</h1><p>WebGL seems unavailable in this browser.</p>'+
+      '<p><a style="color:#ffcc55" href="../classic.html">Play the lightweight edition instead</a></p>';
+},20000);
 </script>
+<script src="band3d_models.js"></script>
+<script src="band3d_tex.js"></script>
 {{{ SCRIPT }}}
 </body>
 </html>
