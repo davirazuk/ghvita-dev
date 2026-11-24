@@ -9238,6 +9238,9 @@ int main(void)
     uint32_t last_buttons = 0;
     bool last_overlay = false;
     for (;;) {
+#ifdef __EMSCRIPTEN__
+        emscripten_sleep(1);   // give the browser back its main thread every frame
+#endif
         if (!plat_poll(&pad))
             break;
         double t = plat_now_us() / 1e6;
