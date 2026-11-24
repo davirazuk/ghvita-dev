@@ -51,6 +51,8 @@ var Module = {
     if(!FS.analyzePath('/data').exists) FS.mkdir('/data');
     FS.mount(IDBFS,{},'/data');
     FS.syncfs(true,function(err){ if(err) console.warn('save load:',err); });
+    // The game runs an endless main loop, so postRun never fires. Hide the loader here, once the data is ready.
+    document.getElementById('load').classList.add('hidden');
   }],
   postRun: [function(){
     var save=function(){ FS.syncfs(false,function(err){ if(err) console.warn('save write:',err); }); };
