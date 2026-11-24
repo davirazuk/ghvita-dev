@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
-<title>GH Vita Browser Edition</title>
+<title>GH · Browser Edition</title>
 <style>
   :root{--gold:#ffcc55;--orange:#ff8c1a;--red:#e84030;--green:#64d050;--blue:#4a86ff;--yellow:#ffe040;--bg:#08070c;}
   *{box-sizing:border-box}
@@ -44,13 +44,8 @@
 
   <div class="panel" id="menu">
     <div class="card">
-      <h1>GH VITA · BROWSER EDITION</h1>
-      <p class="sub">A rhythm game in the World Tour style. Your songs stay on your computer — nothing is uploaded.</p>
-      <div class="filedrop" id="drop">Drop a folder with <b>notes.chart</b> and an audio file here, or choose one below.</div>
-      <div class="row">
-        <input type="file" id="folder" webkitdirectory directory multiple>
-        <button id="demo">Play the built-in soundcheck riff</button>
-      </div>
+      <h1>GH · BROWSER EDITION</h1>
+      <p class="sub">Pick a song and press PLAY. Everything runs right here — no download, no install, no account.</p>
       <h2>Song</h2>
       <div class="songs" id="songs"><div class="note">No songs loaded yet.</div></div>
       <div class="row">
@@ -59,6 +54,7 @@
       </div>
       <div class="row"><button class="primary" id="play">PLAY</button><button id="settings">Controls &amp; settings</button><button id="practiceBtn">Practice</button></div>
       <p class="note">Keys: <b id="keyhint">A S D F G</b> frets, <b id="strumhint">Up/Down</b> strum, <b id="sphint">Shift</b> Star Power. You can rebind every key.</p>
+      <p class="note">Built-in songs and sound are included — just pick one and play.</p>
     </div>
   </div>
 
@@ -124,7 +120,7 @@ paintHints();
 
 // -------------------------------------------------------------------------------------- song loading
 let library=[];   // {name,artist,chart,audio:File[],folder}
-let song=null, chart=null, audio=null, audioCtx=null, gain=null, mediaSrc=null, startedAt=0, paused=false;
+let song=null, chart=null, audioCtx=null, gain=null, mediaSrc=null;
 
 function iniGet(text,key){
   const m=text.match(new RegExp("^\\s*"+key+"\\s*=\\s*(.*)$","im"));
@@ -212,70 +208,95 @@ function renderSongs(){
 }
 const escape=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 let sel=0;
-$("#folder").addEventListener("change",async e=>{
-  // group the picked files by their folder so a chart and its audio end up in the same song
-  const groups={};
-  for(const f of e.target.files){
-    const p=f.webkitRelativePath||f.name;
-    const dir=p.includes("/")?p.slice(0,p.lastIndexOf("/")):"";
-    (groups[dir]=groups[dir]||[]).push(f);
-  }
-  for(const files of Object.values(groups)) await loadFiles(files);
-  renderSongs();
-});
-// drag and drop a folder's files
-$("#drop").addEventListener("dragover",e=>e.preventDefault());
-$("#drop").addEventListener("drop",async e=>{
-  e.preventDefault();
-  const items=[...e.dataTransfer.items].map(i=>i.webkitGetAsEntry&&i.webkitGetAsEntry()).filter(Boolean);
-  const files=[];
-  async function walk(entry){
-    if(entry.isFile){ const f=await new Promise(r=>entry.file(r)); files.push(f); }
-    else if(entry.isDirectory){
-      const r=entry.createReader(); let batch;
-      do{ batch=await new Promise(r=>r.readEntries(r)); for(const e2 of batch) await walk(e2); }while(batch.length);
+
+// -------------------------------------------------------------------------------------- built-in setlist
+// Every song is generated here: chart, riff and sound. Nothing is loaded from disk.
+const BUILTIN=[
+  {name:"SOUNDCHECK",      artist:"GH", bpm:120, bars:24, root:55,  pat:[0,1,2,3,4,3,2,1]},
+  {name:"THROUGH THE FIRE", artist:"GH", bpm:150, bars:32, root:62,  pat:[0,2,4,2,1,3,4,3]},
+  {name:"NEON HIGHWAY",    artist:"GH", bpm:175, bars:36, root:57,  pat:[0,4,2,4,1,3,1,4]},
+  {name:"LAST ENCORE",     artist:"GH", bpm:200, bars:40, root:59,  pat:[0,1,3,4,2,4,3,1]},
+  {name:"SLASH Riff",      artist:"GH", bpm:135, bars:28, root:64,  pat:[4,2,0,2,3,1,3,4]}
+];
+function makeBuiltin(spec){
+  const res=192, c={name:spec.name,artist:spec.artist,bpm:spec.bpm,res,offset:0,parts:{},sections:[]};
+  const notes=[];
+  for(let bar=0;bar<spec.bars;bar++){
+    for(let s=0;s<16;s++){
+      const step=bar*16+s;
+      // eighths on the beat, with an extra off-beat in later bars
+      if(s%2===0 || (bar>6 && s%4===3)){
+        const lane=spec.pat[(step/2|0)%spec.pat.length];
+        const tick=res*bar+res/4*s;
+        notes.push({tick,type:lane===5?1:0});
+        if(lane!==5 && s===12 && bar%4===3){ notes.push({tick,type:2}); notes.push({tick:tick+res/8,type:3}); }
+      }
     }
   }
-  for(const it of items) await walk(it);
-  // group by folder path
-  const groups={};
-  for(const f of files){ const p=f.webkitRelativePath||f.name; const dir=p.includes("/")?p.slice(0,p.lastIndexOf("/")):""; (groups[dir]=groups[dir]||[]).push(f); }
-  for(const g of Object.values(groups)) await loadFiles(g);
-  renderSongs();
-});
-
-// -------------------------------------------------------------------------------------- built-in riff
-function demoSong(){
-  const c={name:"SOUNDCHECK",artist:"GH Vita",bpm:120,res:192,offset:0,parts:{},sections:[]};
-  const notes=[];
-  const pat=[0,1,2,3,4,3,2,1,0,2,4,1,3,0,4,2];
-  for(let i=0;i<64;i++){
-    const lane=pat[i%pat.length];
-    notes.push({tick:192+i*96,type:i%8===7?2:0});
-    if(i%8===7) notes.push({tick:192+i*96+72,type:3});
-  }
   c.parts.expertsingle={section:"expertsingle",notes,isDrum:false};
-  library.push({name:c.name,artist:c.artist,chart:c,audio:[],key:library.length});
-  sel=library.length-1; renderSongs();
+  // easier difficulties use the same chart thinned out
+  for(const [d,every] of [["easy",4],["medium",3],["hard",2]]){
+    c.parts[d+"single"]={section:d+"single",notes:notes.filter((_,i)=>i%every===0).map(n=>({...n})),isDrum:false};
+  }
+  return {name:c.name,artist:c.artist,chart:c,audio:[],synth:spec,key:library.length};
 }
+BUILTIN.forEach(s=>library.push(makeBuiltin(s)));
 
-// -------------------------------------------------------------------------------------- audio
-async function startAudio(file){
-  stopAudio();
-  if(!file) return;
-  try{
-    audioCtx=audioCtx||new (window.AudioContext||window.webkitAudioContext)();
-    if(audioCtx.state==="suspended") await audioCtx.resume();
-    const buf=await file.arrayBuffer();
-    const dec=await audioCtx.decodeAudioData(buf);
-    mediaSrc=audioCtx.createBufferSource(); mediaSrc.buffer=dec;
-    gain=audioCtx.createGain(); gain.gain.value=cfg.vol/100;
-    mediaSrc.connect(gain).connect(audioCtx.destination);
-    mediaSrc.start(0, Math.max(0,(cfg.offset||0)/1000));
-    startedAt=performance.now()/1000;
-  }catch(e){ console.warn("audio:",e); startedAt=performance.now()/1000; }
+// -------------------------------------------------------------------------------------- built-in sound
+// A tiny Web Audio band: kick, snare, hats, bass and power-chord stabs, generated from the song's BPM.
+let startedAtAudio=0, synthTimer=null, master=null, noiseBuf=null;
+function tone(freq,at,dur,type,vol){
+  const o=audioCtx.createOscillator(),g=audioCtx.createGain();
+  o.type=type; o.frequency.value=freq;
+  g.gain.setValueAtTime(0.0001,at); g.gain.linearRampToValueAtTime(vol,at+.006);
+  g.gain.exponentialRampToValueAtTime(0.0001,at+dur);
+  o.connect(g).connect(master); o.start(at); o.stop(at+dur+.02);
 }
-function stopAudio(){ try{mediaSrc&&mediaSrc.stop();}catch(e){} mediaSrc=null; }
+function noise(at,dur,vol){
+  if(!noiseBuf){
+    noiseBuf=audioCtx.createBuffer(1,audioCtx.sampleRate,audioCtx.sampleRate);
+    const d=noiseBuf.getChannelData(0); for(let i=0;i<d.length;i++) d[i]=Math.random()*2-1;
+  }
+  const s=audioCtx.createBufferSource(),g=audioCtx.createGain(),f=audioCtx.createBiquadFilter();
+  s.buffer=noiseBuf; f.type="highpass"; f.frequency.value=1200;
+  g.gain.setValueAtTime(vol,at); g.gain.exponentialRampToValueAtTime(0.0001,at+dur);
+  s.connect(f).connect(g).connect(master); s.start(at); s.stop(at+dur);
+}
+function startSynth(spec){
+  stopAudio();
+  audioCtx=audioCtx||new (window.AudioContext||window.webkitAudioContext)();
+  if(audioCtx.state==="suspended") audioCtx.resume();
+  master=audioCtx.createGain(); master.gain.value=cfg.vol/100; master.connect(audioCtx.destination);
+  startedAtAudio=audioCtx.currentTime+2.5;   // the two-and-a-half-second lead-in
+  const spb=60/spec.bpm, step=spb/4;
+  let next=0;
+  synthTimer=setInterval(()=>{
+    if(!game||game.done){ clearInterval(synthTimer); synthTimer=null; return; }
+    const ahead=audioCtx.currentTime+0.2;
+    while(startedAtAudio+next*step<ahead){
+      const at=startedAtAudio+next*step, q=next%16;
+      if(q%8===0){ // kick
+        const o=audioCtx.createOscillator(),g=audioCtx.createGain();
+        o.frequency.setValueAtTime(150,at); o.frequency.exponentialRampToValueAtTime(45,at+.12);
+        g.gain.setValueAtTime(.42,at); g.gain.exponentialRampToValueAtTime(.0001,at+.17);
+        o.connect(g).connect(master); o.start(at); o.stop(at+.18);
+      }
+      if(q===4||q===12) noise(at,.11,.20);       // snare
+      if(q%2===0) noise(at,.03,.055);            // hat
+      if(q%2===0){                               // bass / riff
+        const iv=[0,0,3,5,7,5,3,0][(q/2)|0];
+        tone(440*Math.pow(2,(spec.root+iv-69)/12),at,step*1.7,"sawtooth",.10);
+      }
+      if(q%4===0) [0,3,7].forEach(i=>tone(440*Math.pow(2,(spec.root+12+i-69)/12),at,spb*.75,"square",.025));
+      next++;
+    }
+  },30);
+}
+function stopAudio(){
+  try{mediaSrc&&mediaSrc.stop();}catch(e){}
+  mediaSrc=null;
+  if(synthTimer){ clearInterval(synthTimer); synthTimer=null; }
+}
 
 // -------------------------------------------------------------------------------------- game state
 let game=null, lastFrame=0, raf=0;
@@ -290,7 +311,7 @@ function startGame(practice){
   game={notes,idx:0,score:0,streak:0,best:0,mult:1,rock:.5,sp:0,spActive:0,hits:0,misses:0,perfect:0,great:0,good:0,
         t:-2.5,failed:false,fx:[],comboFlash:0,spFlash:0,practice:!!practice,done:false};
   $("#menu").classList.add("hidden"); $("#resultsPanel").classList.add("hidden");
-  startAudio(s.audio[0]);
+  startSynth(s.synth);
   lastFrame=performance.now()/1000;
   cancelAnimationFrame(raf); raf=requestAnimationFrame(loop);
 }
@@ -349,18 +370,13 @@ function judge(n,d){
 function loop(){
   const now=performance.now()/1000, dt=Math.min(.05,now-lastFrame); lastFrame=now;
   if(game&&!game.done){
-    game.t += dt;
-    if(audioCtx && mediaSrc) game.t = (audioCtx.currentTime - (startedAtAudio||0)) + 0;
-    if(!audioCtx || !mediaSrc) { /* clock from dt */ }
+    // the Web Audio clock keeps the chart and the generated band in step; fall back to wall time if blocked
+    game.t = audioCtx ? (audioCtx.currentTime-startedAtAudio) : (game.t+dt);
     update();
   }
   draw();
   raf=requestAnimationFrame(loop);
 }
-let startedAtAudio=0;
-// capture the audio context clock when playback begins
-const _startAudio=startAudio;
-startAudio=async function(f){ startedAtAudio=audioCtx?audioCtx.currentTime:0; return _startAudio(f); };
 
 function update(){
   const g=game;
@@ -702,7 +718,7 @@ $("#resetSettings").onclick=()=>{ cfg=JSON.parse(JSON.stringify(DEF)); saveCfg()
 $("#detail").addEventListener("change",e=>{ cfg.detail=+e.target.value; saveCfg(); });
 $("#play").onclick=()=>startGame(false);
 $("#practiceBtn").onclick=()=>startGame(true);
-$("#demo").onclick=()=>{ if(!library.length) demoSong(); else { sel=library.length-1; renderSongs(); } };
+
 $("#retry").onclick=()=>startGame(game&&game.practice);
 $("#backMenu").onclick=quitToMenu;
 // resize canvas to the window while keeping a 16:9 picture
@@ -712,6 +728,7 @@ function resize(){
   cv.style.width=w+"px"; cv.style.height=h+"px";
 }
 window.addEventListener("resize",resize); resize();
+renderSongs();
 draw();
 </script>
 </body>

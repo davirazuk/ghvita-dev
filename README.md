@@ -35,11 +35,14 @@ build time (`plat_vita.c` or `plat_sdl.c`).
 
 ## Browser edition
 
-Open `web/index.html` in a browser, or use the hosted copy at **<https://davirazuk.github.io/ghvita/>**. It is a
-single self-contained page: no install, no account, no upload. Pick a folder with `notes.chart` and an audio file
-(or drop the files on the page) and it reads them locally. It has the Highway, Star Power, a World Tour-style stage
-with a four-piece band and moving crowd, rebindable keys, hyperspeed, and a toggle for GH3-style note motion
-(notes stepping at 24 fps) and the GH3 dark-highway look. Settings and scores stay in the browser.
+Open the hosted copy at **<https://raw.githack.com/davirazuk/ghvita/main/web/index.html>** or the local
+`web/index.html`. It is a single self-contained page: no install, no account, no downloads, no file picking. Five
+songs and their sound are built in — pick one and press PLAY. It has the Highway, Star Power, a World Tour-style
+stage with a four-piece band and moving crowd, rebindable keys, hyperspeed, and toggles for GH3-style note motion
+(notes stepping at 24 fps) and the GH3 dark-highway look with a streak rail. Settings stay in the browser.
+
+GitHub Pages isn't enabled on this repository yet; the githack URL serves the same file with the right content type.
+If Pages is enabled later, set its source to `/web` on `main` and use `https://davirazuk.github.io/ghvita/`.
 
 ## Updates
 
@@ -52,12 +55,12 @@ fine-grained token at github.com/settings/tokens with Contents read-only, and pu
 Swapping files in is done by a tiny second Vita app, `GHVitaUpdater.vpk`: the Vita won't let a running game write
 its own app directory, but another title can. Install it once alongside the game and keep it.
 
-## What isn't here
+## Art and assets
 
-This repository holds the code only. The art and sound in `assets/` and the LiveArea images in `vita/sce_sys/` are
-made from your own copies of the games, and songs are yours to bring. `tools/mkassets.py`, `tools/venues.py`,
-`tools/band.py` and `tools/band_ink.py` build them, `tools/mkstage.py` draws the stage's rig and crowd, and
-`tools/mkdrums.py` cuts the drum kit from a YARG install.
+The game's stage, band and crowd are built by the tools in `tools/`: `mkassets.py`, `venues.py`, `band.py`,
+`band_ink.py`, `mkstage.py` and `mkdrums.py`. The baked output lives in `assets/` and is carried in each release
+VPK. See [`FUTURE_CLAUDE.md`](FUTURE_CLAUDE.md) for the plan to move the stage closer to the real Guitar Hero
+engine, and for the techniques learned from other ports.
 
 ## Building
 
