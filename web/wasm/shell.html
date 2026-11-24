@@ -78,8 +78,12 @@ document.getElementById('canvas').addEventListener('webglcontextcreationerror',f
 window.addEventListener('unhandledrejection',function(e){var r=e.reason;var m=(r&&r.message)?r.message:String(r);window.__ghLog.push('rej:'+m);console.error(r);var d=document.getElementById('diag');if(d){d.style.display='block';d.textContent='rej: '+m}});
 window.addEventListener('error',function(e){
   var l=document.getElementById('load');
+  var d=document.getElementById('diag');
+  var msg=String(e.message||e);
+  window.__ghLog.push('JS ERROR: '+msg);
+  if(d){d.style.display='block';d.textContent='JS ERROR: '+msg;}
   if(l && !l.classList.contains('hidden'))
-    l.innerHTML='<h1>Erro ao iniciar</h1><p>'+String(e.message||e)+'</p><pre style="max-width:90vw;white-space:pre-wrap;font-size:11px;color:#c99">'+String((window.__ghLog||[]).slice(-8).join('\n'))+'</pre>';
+    l.innerHTML='<h1>Erro ao iniciar</h1><p>'+msg+'</p><pre style="max-width:90vw;white-space:pre-wrap;font-size:11px;color:#c99">'+String((window.__ghLog||[]).slice(-8).join('\n'))+'</pre>';
 });
 // If the runtime says it is "Running" but the game never takes over, show the last engine messages.
 window.setTimeout(function(){
