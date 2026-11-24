@@ -69,6 +69,15 @@ The user chose "compile the C game to WebAssembly" over the other options. It wo
   push can take a while to appear.)
 - In Node, `node ghvita.js` fails with `screen is not defined`; that is a Node-only artifact, not a browser bug.
 
+### Persistence (done 2026-11-25)
+`web/wasm/shell.html` mounts `/data` on `IDBFS` in `preRun`, syncs on load, then every 3 s and on `beforeunload`.
+Settings, scores, progress and any songs the game writes under `data/` therefore survive page reloads and updates.
+The shell is custom (no Emscripten logo/debug console). `plat_sdl.c` now asks for an ES 2.0 / WebGL 1 context under
+`__EMSCRIPTEN__` (desktop GL 2.1 was rejected with EGL_BAD_MATCH).
+Headless Chromium in this sandbox cannot create *any* GL context (SwiftShader fails), so the browser build could not
+be verified here — on a normal GPU browser it should work. If the user still reports a failure, ask for the F12
+console error; do not keep guessing at GL flags.
+
 ### To finish the WebAssembly build properly
 1. Host the 17 MB `.data` somewhere with CORS, or enable GitHub Pages/LFS, then restore the full `band3d/` + `venue3d/`
    assets (another ~95 MB) so the 3D band and venues match the native build.
