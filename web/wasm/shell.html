@@ -50,19 +50,12 @@ var Module = {
     document.getElementById('load').classList.add('hidden');
   }]
 };
-// This build is pure OpenGL, so it needs WebGL. When the browser can't provide it, hand the player straight to the
-// canvas edition instead of leaving an error on screen. No choice, no warning, just a game that starts.
-(function(){
-  var probe=document.createElement('canvas');
-  var gl=null;
-  try{ gl=probe.getContext('webgl')||probe.getContext('experimental-webgl'); }catch(e){}
-  if(!gl){
-    var l=document.getElementById('load');
-    l.innerHTML='<h1>WebGL indisponível</h1><p>Este navegador/aparelho não oferece WebGL. '+
-      'O jogo 3D precisa dele. Ative a aceleração de hardware do navegador ou use outro aparelho.</p>';
-    return;
-  }
-})();
+// Let the game try WebGL itself. A probe canvas gives false negatives on some mobile browsers.
+window.addEventListener('error',function(e){
+  var l=document.getElementById('load');
+  if(l && !l.classList.contains('hidden'))
+    l.innerHTML='<h1>Erro ao iniciar</h1><p>'+String(e.message||e)+'</p>';
+});
 </script>
 {{{ SCRIPT }}}
 </body>
