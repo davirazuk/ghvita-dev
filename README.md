@@ -11,10 +11,10 @@ The same game is built for several platforms from one C codebase:
 | **Android** | `GHVita-android.apk` — a sideloadable APK for phones and tablets |
 | **Windows** | `GHVita-windows.zip` — unzip and run `GHVita.exe` |
 | **Linux** | `GHVita-x86_64.AppImage` — one file, no install |
-| **Browser** | `web/index.html` → `web/wasm/ghvita.html` — the same C game compiled to WebAssembly; `web/classic.html` is the lightweight edition |
+| **Browser** | `web/index.html` — one self-contained page, five songs built in, no install or WebGL needed |
 
-Everything except the browser build is compiled from the same sources (`src/`) with the platform layer chosen at
-build time (`plat_vita.c` or `plat_sdl.c`).
+The four device builds are compiled from the same C sources (`src/`) with the platform layer chosen at build time
+(`plat_vita.c` or `plat_sdl.c`).
 
 ## What it does
 
@@ -35,14 +35,25 @@ build time (`plat_vita.c` or `plat_sdl.c`).
 
 ## Browser edition
 
-Open the hosted copy at **<https://raw.githack.com/davirazuk/ghvita/main/web/index.html>** or the local
-`web/index.html`. It is a single self-contained page: no install, no account, no downloads, no file picking. Five
-songs and their sound are built in — pick one and press PLAY. It has the Highway, Star Power, a World Tour-style
-stage with a four-piece band and moving crowd, rebindable keys, hyperspeed, and toggles for GH3-style note motion
-(notes stepping at 24 fps) and the GH3 dark-highway look with a streak rail. Settings stay in the browser.
+**Play now:** <https://cdn.jsdelivr.net/gh/davirazuk/ghvita@main/web/index.html>
 
-GitHub Pages isn't enabled on this repository yet; the githack URL serves the same file with the right content type.
-If Pages is enabled later, set its source to `/web` on `main` and use `https://davirazuk.github.io/ghvita/`.
+One page, no install, no account, no download, no file picking, and **no WebGL required** — it runs on any PC or
+phone with a modern browser. Five songs and their sound are generated in the page: pick one and press PLAY.
+
+- **Controls**: A S D F G frets, ↑/↓ strum, Space open note, Shift Star Power. Every key can be rebound in
+  *Controls & settings*.
+- ** highways**: toggle GH3-style note motion (notes step at 24 fps), the dark GH3 highway with the streak rail,
+  hyperspeed, lefty flip, practice, no-fail and autoplay.
+- **Stage**: World Tour / Stadium / Club venues, a four-piece band (drums on a riser, singer with a mic stand,
+  guitarist and bassist with glowing amps), moving lights, fog and a crowd that reacts to your streak and Star Power.
+- **Saving**: settings, best scores, best streaks and play counts are kept in the browser, so updating the page
+  never loses them.
+
+The file also exists locally as `web/index.html`. `web/wasm/ghvita.html` is an **experimental** build of the native
+C game via Emscripten; it needs WebGL and falls back to the page above automatically when WebGL is unavailable.
+`build_wasm.sh` (run in an Emscripten environment) rebuilds it. GitHub Pages is not enabled; the jsDelivr URL above
+is the hosted copy — if its cache ever looks stale, purge it with
+`https://purge.jsdelivr.net/gh/davirazuk/ghvita@main/web/index.html`.
 
 ## Updates
 

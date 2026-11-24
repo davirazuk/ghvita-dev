@@ -35,8 +35,10 @@ assets.** Reading its patches to learn techniques is fine. Keep attribution if a
 - Browser edition in `web/index.html`: single self-contained file, **no file import at all** — five built-in songs
   with charts generated in JS and a Web Audio backing band (kick/snare/hats/bass/chords from each song's BPM), so
   it plays immediately. GH3-style note motion toggle (24 steps/s), GH3 dark highway + streak rail, World Tour-ish
-  stage with four-piece band and crowd, rebindable keys. Working URL:
-  <https://raw.githack.com/davirazuk/ghvita/main/web/index.html>
+  stage with four-piece band and crowd, rebindable keys. Working URLs:
+  - Playable (no WebGL): <https://cdn.jsdelivr.net/gh/davirazuk/ghvita@main/web/index.html>
+  - Experimental 3D (needs WebGL): <https://cdn.jsdelivr.net/gh/davirazuk/ghvita@main/web/wasm/ghvita.html>
+  - jsDelivr caches `@main` aggressively. After a push, purge with `https://purge.jsdelivr.net/gh/davirazuk/ghvita@main/web/index.html` (and the same for other changed web files). This was the cause of a "nothing changed"/"doesn't open" report.
   The user rejected the folder/file picker entirely: *"Remova importação inteiramente tudo deveria estar pronto
   direto"*. Do not bring it back.
 - The user also asked that **every version stay equal** (same features across Vita/Android/Windows/Linux/browser).

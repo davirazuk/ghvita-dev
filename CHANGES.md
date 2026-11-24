@@ -4,6 +4,10 @@ Every change to the standalone game and to the port workspace is listed here, ne
 
 ## 2026-11-25
 
+- README: documented the working browser URL, the no-WebGL requirement and how to purge the jsDelivr cache.
+- Browser: the default page is the canvas edition, which runs on every PC/phone; the WebAssembly build auto-redirects
+  to it when WebGL is missing.
+
 - WebAssembly edition: the real C game compiled with Emscripten, clean loading screen, IDBFS persistence for
   settings/scores/progress/songs, a graceful fallback to `classic.html` when WebGL is unavailable, and the full 3D
   band shipped as two small asset bundles (`band3d_models.data`, `band3d_tex.data`) so each file stays under GitHub's
