@@ -1420,9 +1420,15 @@ void plat_audio_start(void (*mix)(int16_t * out, int frames), void (*started)(in
 
 void plat_thread(const char * name, int (*fn)(void * arg), void * arg, int core)
 {
+#ifdef __EMSCRIPTEN__
+    // WebAssembly here has no pthreads (GitHub Pages cannot send the COOP/COEP headers SharedArrayBuffer needs).
+    // Starting a background thread would fail or hang; the game checks for the missing workers and carries on.
+    (void)name; (void)fn; (void)arg; (void)core;
+#else
     SDL_Thread * t = SDL_CreateThread(fn, name, arg);
     (void)core;
     SDL_DetachThread(t);
+#endif
 }
 
 // the tests sing through vocals.c's autoplay voice; GHV_MIC=1: a test microphone, a tone gliding up and down an
