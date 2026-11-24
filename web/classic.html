@@ -100,6 +100,11 @@ let cfg;
 try{ cfg = Object.assign({}, DEF, JSON.parse(localStorage.getItem("ghvita-web")||"{}")); cfg.keys = Object.assign({},DEF.keys,cfg.keys||{}); }
 catch(e){ cfg = JSON.parse(JSON.stringify(DEF)); }
 const saveCfg = ()=>{ try{ localStorage.setItem("ghvita-web",JSON.stringify(cfg)); }catch(e){} };
+// Scores, best streaks and play counts survive reloads and updates of this page.
+let scores={};
+try{ scores=JSON.parse(localStorage.getItem("ghvita-web-scores")||"{}")||{}; }catch(e){ scores={}; }
+const scoreKey=(s)=>s.name+"|"+s.artist+"|"+$("#diff").value;
+const saveScores=()=>{ try{ localStorage.setItem("ghvita-web-scores",JSON.stringify(scores)); }catch(e){} };
 const $ = s=>document.querySelector(s);
 const cv=$("#cv"), ctx=cv.getContext("2d");
 const W=cv.width,H=cv.height;
@@ -202,7 +207,8 @@ function renderSongs(){
   box.innerHTML="";
   library.forEach((s,i)=>{
     const d=document.createElement("div"); d.className="song"+(i===sel?" sel":"");
-    d.innerHTML=`<b>${escape(s.name)}</b><small>${escape(s.artist)}</small>`;
+    const rec=scores[s.name+"|"+s.artist+"|"+$("#diff").value];
+    d.innerHTML=`<b>${escape(s.name)}</b><small>${rec?("best "+rec.score.toLocaleString()):escape(s.artist)}</small>`;
     d.onclick=()=>{sel=i;renderSongs();}; box.appendChild(d);
   });
 }
@@ -405,7 +411,12 @@ function endGame(clear){
   $("#rTitle").textContent=clear?"SONG CLEARED":"FAILED OUT";
   $("#rScore").textContent=game.score.toLocaleString();
   const total=game.hits+game.misses;
-  $("#rStats").textContent=`${game.hits}/${game.notes.length} notes · best streak ${game.best} · ${game.perfect} perfect · ${game.great} great · ${game.good} good · ${game.misses} missed`;
+  const s=library[sel], key=scoreKey(s), old=scores[key]||{score:0,streak:0,plays:0};
+  const best=Math.max(old.score,game.score);
+  scores[key]={score:best,streak:Math.max(old.streak,game.best),plays:(old.plays||0)+1,perfect:game.perfect};
+  saveScores();
+  $("#rStats").textContent=`${game.hits}/${game.notes.length} notes · best streak ${game.best} · ${game.perfect} perfect · ${game.great} great · ${game.good} good · ${game.misses} missed`+
+    (game.score>=old.score?"  ·  NEW BEST!":`  ·  best: ${best.toLocaleString()}`);
   $("#resultsPanel").classList.remove("hidden");
 }
 function quitToMenu(){ stopAudio(); game=null; $("#resultsPanel").classList.add("hidden"); $("#menu").classList.remove("hidden"); renderSongs(); }
