@@ -35,10 +35,11 @@ if (VITA)
     set(VITA_VERSION "01.00")
     add_definitions(-D__vita__)
     add_executable(ghvita ${SRCS} src/plat_vita.c)
-    # vita-elf-create appends about 5.5 KB of module data at the end of the first LOAD segment. Newer tools put
-    # .bss immediately after .data, leaving no room, and the tool segfaults. Put .bss higher so there's a wide gap
-    # after the file-backed part; the Vita zero-fills it, and the linker still makes one loadable image.
-    set_target_properties(ghvita PROPERTIES LINK_FLAGS "-Wl,--section-start=.bss=0x81500000")
+    # vita-elf-create needs ~5.5 KB between the end of the first LOAD segment (0x8137fc00) and the next one. The
+    # linker puts .init_array/.fini_array at 0x81380000 by default, right in that gap, so move them (and .data,
+    # which follows) past it. .bss goes higher still, leaving the first segment free to grow.
+    set_target_properties(ghvita PROPERTIES LINK_FLAGS
+        "-Wl,--section-start=.init_array=0x81382000 -Wl,--section-start=.bss=0x81500000")
     target_include_directories(ghvita PRIVATE $ENV{VITASDK}/arm-vita-eabi/include/opus)
     # curl on mbedTLS (vdpm's curl-mbedtls): the plain curl package is built on OpenSSL, and the builds made with it
     # (62 to 72) look not to reach GitHub from a Vita, where the mbedTLS ones always have
