@@ -63,6 +63,10 @@ var Module = {
   }]
 };
 // Let the game try WebGL itself. A probe canvas gives false negatives on some mobile browsers.
+document.getElementById('canvas').addEventListener('webglcontextcreationerror',function(e){
+  var d=document.getElementById('diag');
+  if(d){ d.style.display='block'; d.textContent='WEBGL: '+e.statusMessage; }
+});
 window.addEventListener('error',function(e){
   var l=document.getElementById('load');
   if(l && !l.classList.contains('hidden'))
