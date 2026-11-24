@@ -38,6 +38,12 @@ var Module = {
     if(m) fill.style.width=(100*m[1]/m[2])+'%';
   },
   monitorRunDependencies: function(n){ this.totalDependencies=Math.max(this.totalDependencies||0,n); },
+  printErr: function(x){ window.__ghLog=(window.__ghLog||[]); window.__ghLog.push(String(x)); console.error(x); },
+  onAbort: function(what){
+    var l=document.getElementById('load');
+    if(l && !l.classList.contains('hidden'))
+      l.innerHTML='<h1>Erro ao iniciar</h1><p>'+String(what)+'</p><pre style="max-width:90vw;white-space:pre-wrap;font-size:11px;color:#c99">'+String((window.__ghLog||[]).slice(-8).join('\n'))+'</pre>';
+  },
   preRun: [function(){
     if(!FS.analyzePath('/data').exists) FS.mkdir('/data');
     FS.mount(IDBFS,{},'/data');
@@ -54,8 +60,17 @@ var Module = {
 window.addEventListener('error',function(e){
   var l=document.getElementById('load');
   if(l && !l.classList.contains('hidden'))
-    l.innerHTML='<h1>Erro ao iniciar</h1><p>'+String(e.message||e)+'</p>';
+    l.innerHTML='<h1>Erro ao iniciar</h1><p>'+String(e.message||e)+'</p><pre style="max-width:90vw;white-space:pre-wrap;font-size:11px;color:#c99">'+String((window.__ghLog||[]).slice(-8).join('\n'))+'</pre>';
 });
+// If the runtime says it is "Running" but the game never takes over, show the last engine messages.
+window.setTimeout(function(){
+  var l=document.getElementById('load');
+  if(l && !l.classList.contains('hidden')){
+    var log=String((window.__ghLog||[]).slice(-12).join('\n'));
+    l.innerHTML='<h1>Ainda carregando</h1><p>Se isso durar muito, o jogo pode ter falhado ao criar o contexto 3D.</p>'+
+      '<pre style="max-width:90vw;white-space:pre-wrap;font-size:11px;color:#c99">'+log+'</pre>';
+  }
+},25000);
 </script>
 {{{ SCRIPT }}}
 </body>
