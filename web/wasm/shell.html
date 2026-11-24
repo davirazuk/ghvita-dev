@@ -56,7 +56,12 @@ var Module = {
   var probe=document.createElement('canvas');
   var gl=null;
   try{ gl=probe.getContext('webgl')||probe.getContext('experimental-webgl'); }catch(e){}
-  if(!gl){ window.location.replace('../index.html'); return; }
+  if(!gl){
+    var l=document.getElementById('load');
+    l.innerHTML='<h1>WebGL indisponível</h1><p>Este navegador/aparelho não oferece WebGL. '+
+      'O jogo 3D precisa dele. Ative a aceleração de hardware do navegador ou use outro aparelho.</p>';
+    return;
+  }
 })();
 </script>
 {{{ SCRIPT }}}
