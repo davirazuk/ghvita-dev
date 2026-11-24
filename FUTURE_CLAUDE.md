@@ -86,6 +86,10 @@ console error; do not keep guessing at GL flags.
 3. Build Opus/opusfile with emcc (needs autotools installed) to restore Opus song playback.
 4. Add a CI job so `web/wasm/` is rebuilt on every release instead of by hand.
 
+**Do not switch to GDE for World Tour**: upstream `gd-game-07` (World Tour) is only 30% complete, while GH1 PS2
+(`gd-game-01`, what irxd ported) is 98% and needs the player's disc. The user's instinct that the PS2 version is
+"simpler" is correct. Keep improving the standalone game's GHWT presentation instead.
+
 ## The "real GH" request (user's words, 2026-11-24)
 
 *"Faz funcionar direto com os negócios do World Tour e dos outros tbm ... de um jeito que eu não precise fazer nada e

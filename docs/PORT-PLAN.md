@@ -12,6 +12,25 @@ Upstream: https://github.com/mbracali/prj-gd-engine — pinned commit: **[TO PIN
 Reference port: https://github.com/irxd/guitar-hero-vita — read `docs/port-plan.md` and its `patches/` for proven
 techniques. Its licence is PolyForm Noncommercial 1.0.0 + extra terms; keep the attribution line.
 
+## Finding 2026-11-25: GDE is not a shortcut to World Tour
+
+The upstream repo contains 26 clean-room games with a `completeness` score in each `game-info.yaml`:
+
+| Game | Completeness |
+|---|---|
+| Guitar Hero (PS2) — what irxd ported | **0.98** |
+| Guitar Hero II | 0.92 |
+| Guitar Hero III | 0.87 |
+| Rock Band | 0.78 |
+| **Guitar Hero World Tour** | **0.30** |
+| Guitar Hero 5 / Warriors of Rock / Rock Band 2/3 | 0 |
+
+So the reference Vita port looks "simpler" because it reimplements **GH1 PS2**, the most complete engine — not World
+Tour. World Tour is only 30% done upstream and still needs the player's disc. Switching this project to GDE would
+therefore *lose* the World Tour accuracy the user wants. Recommendation: keep the standalone game (which already
+ships baked GHWT assets) and improve its stage/band presentation instead; revisit GDE only if the user accepts the
+GH1-style look and the disc requirement.
+
 ## Non-negotiable constraints from the user
 
 - Users just update: no new setup, no file picking, no tokens, no accounts.
