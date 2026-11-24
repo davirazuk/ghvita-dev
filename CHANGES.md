@@ -4,6 +4,9 @@ Every change to the standalone game and to the port workspace is listed here, ne
 
 ## 2026-11-25
 
+- Browser editions removed from the repository at the user's request. The project is the native game only.
+- README rewritten around the four device builds and the Releases page.
+
 - README: documented the working browser URL, the no-WebGL requirement and how to purge the jsDelivr cache.
 - Browser: the default page is the canvas edition, which runs on every PC/phone; the WebAssembly build auto-redirects
   to it when WebGL is missing.
