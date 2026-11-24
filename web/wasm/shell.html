@@ -19,6 +19,7 @@
 </head>
 <body>
 <canvas id="canvas" tabindex="-1" oncontextmenu="event.preventDefault()"></canvas>
+<div id="diag" style="display:none;position:fixed;left:0;top:0;right:0;z-index:20;background:#900c;color:#ffd;font:11px monospace;padding:6px;pointer-events:none"></div>
 <div id="load">
   <h1>GH · BROWSER EDITION</h1>
   <p>Loading the band, the stage and your saves...</p>
@@ -41,7 +42,11 @@ var Module = {
     if(m) fill.style.width=(100*m[1]/m[2])+'%';
   },
   monitorRunDependencies: function(n){ this.totalDependencies=Math.max(this.totalDependencies||0,n); },
-  printErr: function(x){ window.__ghLog=(window.__ghLog||[]); window.__ghLog.push(String(x)); console.error(x); },
+  printErr: function(x){
+    window.__ghLog=(window.__ghLog||[]); window.__ghLog.push(String(x)); console.error(x);
+    var d=document.getElementById('diag');
+    if(d){ d.style.display='block'; d.textContent=(window.__ghLog||[]).slice(-6).join(' | '); }
+  },
   onAbort: function(what){
     var l=document.getElementById('load');
     if(l && !l.classList.contains('hidden'))
