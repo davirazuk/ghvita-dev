@@ -1,20 +1,21 @@
 # GH Vita
 
-A native Guitar Hero–style rhythm game for handhelds, desktops and the browser. It plays Clone Hero and YARG
-songs, and can find and download them on the device itself.
+A native Guitar Hero–style rhythm game, built from one C codebase for handhelds, phones and desktops. It plays
+Clone Hero and YARG songs and can find and download them on the device itself.
 
-The same game is built for several platforms from one C codebase:
+## Downloads
 
-| Platform | What you get |
-| --- | --- |
-| **PS Vita** | `GHVita.vpk` — the native handheld build |
-| **Android** | `GHVita-android.apk` — a sideloadable APK for phones and tablets |
-| **Windows** | `GHVita-windows.zip` — unzip and run `GHVita.exe` |
-| **Linux** | `GHVita-x86_64.AppImage` — one file, no install |
-| **Browser** | `web/index.html` — one self-contained page, five songs built in, no install or WebGL needed |
+Every build is published on the [Releases page](https://github.com/davirazuk/ghvita/releases) — the `latest` release
+always has the current one:
 
-The four device builds are compiled from the same C sources (`src/`) with the platform layer chosen at build time
-(`plat_vita.c` or `plat_sdl.c`).
+| Platform | File | How to run |
+| --- | --- | --- |
+| **PS Vita** | `GHVita.vpk` | Install with VitaShell. Install `GHVitaUpdater.vpk` once alongside it for updates. |
+| **Android** | `GHVita-android.apk` | Sideload the APK. Songs and saves live in `Android/data/org.ghvita.app/files`. |
+| **Windows** | `GHVita-windows.zip` | Unzip and run `GHVita.exe`. It updates itself after that. |
+| **Linux** | `GHVita-x86_64.AppImage` | `chmod +x` and run it. Songs and saves live in `~/GHVita`. |
+
+Everything is built from `src/` with the platform layer chosen at build time: `plat_vita.c` or `plat_sdl.c`.
 
 ## What it does
 
@@ -32,28 +33,7 @@ The four device builds are compiled from the same C sources (`src/`) with the pl
   doing, screens with the cover, a camera that closes in on the band, and a band that plays its own parts of the chart
 - Play Together: two devices anywhere (room code, direct or relayed) or two players on one device, in versus,
   battle or co-op, sharing songs and a single band meter
-
-## Browser edition
-
-**Play now:** <https://cdn.jsdelivr.net/gh/davirazuk/ghvita@main/web/index.html>
-
-One page, no install, no account, no download, no file picking, and **no WebGL required** — it runs on any PC or
-phone with a modern browser. Five songs and their sound are generated in the page: pick one and press PLAY.
-
-- **Controls**: A S D F G frets, ↑/↓ strum, Space open note, Shift Star Power. Every key can be rebound in
-  *Controls & settings*.
-- ** highways**: toggle GH3-style note motion (notes step at 24 fps), the dark GH3 highway with the streak rail,
-  hyperspeed, lefty flip, practice, no-fail and autoplay.
-- **Stage**: World Tour / Stadium / Club venues, a four-piece band (drums on a riser, singer with a mic stand,
-  guitarist and bassist with glowing amps), moving lights, fog and a crowd that reacts to your streak and Star Power.
-- **Saving**: settings, best scores, best streaks and play counts are kept in the browser, so updating the page
-  never loses them.
-
-The file also exists locally as `web/index.html`. `web/wasm/ghvita.html` is an **experimental** build of the native
-C game via Emscripten; it needs WebGL and falls back to the page above automatically when WebGL is unavailable.
-`build_wasm.sh` (run in an Emscripten environment) rebuilds it. GitHub Pages is not enabled; the jsDelivr URL above
-is the hosted copy — if its cache ever looks stale, purge it with
-`https://purge.jsdelivr.net/gh/davirazuk/ghvita@main/web/index.html`.
+- PC keyboard keys can be remapped in Options → Controls → Keyboard keys
 
 ## Updates
 
@@ -68,10 +48,10 @@ its own app directory, but another title can. Install it once alongside the game
 
 ## Art and assets
 
-The game's stage, band and crowd are built by the tools in `tools/`: `mkassets.py`, `venues.py`, `band.py`,
+The stage, band and crowd are built by the tools in `tools/`: `mkassets.py`, `venues.py`, `band.py`,
 `band_ink.py`, `mkstage.py` and `mkdrums.py`. The baked output lives in `assets/` and is carried in each release
-VPK. See [`FUTURE_CLAUDE.md`](FUTURE_CLAUDE.md) for the plan to move the stage closer to the real Guitar Hero
-engine, and for the techniques learned from other ports.
+VPK. See [`FUTURE_CLAUDE.md`](FUTURE_CLAUDE.md) and [`docs/PORT-PLAN.md`](docs/PORT-PLAN.md) for the development
+notes and the engine port plan.
 
 ## Building
 
