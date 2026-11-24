@@ -37,6 +37,9 @@
 #include <sys/statvfs.h>
 #endif
 #include <stdarg.h>
+#ifdef __EMSCRIPTEN__
+#include <emscripten.h>
+#endif
 #include "audio.h"
 #include "plat.h"
 #include "songs.h"          // cfg: the keyboard's remappable keys
@@ -1235,6 +1238,9 @@ void plat_skip_frame(void)
 
 void plat_swap(void)
 {
+#ifdef __EMSCRIPTEN__
+    EM_ASM({ window.__ghFrames = (window.__ghFrames||0) + 1; });
+#endif
     if (pending_shot[0]) {
         if (getenv("GHV_HANDLOG"))
             fprintf(stderr, "shot %s\n", pending_shot);
