@@ -17,7 +17,14 @@ enum { MT_LOBBY = 10, MT_PICK, MT_READY, MT_START, MT_STATE, MT_OVER, MT_MODE, M
        MT_LIST_REQ = 20, MT_LIST, MT_LIST_END, MT_GET, MT_SONG_BEGIN, MT_FILE_BEGIN, MT_FILE_DATA, MT_FILE_END, MT_SONG_END,
        MT_SONG_FAIL };
 #define CHUNK 1180              // a file's bytes a message
+// A Vita's file reads and network sends are far slower than a PC's: making 300 chunks a frame (350 KB of disk and
+// socket work) drops it to a few frames a second while songs are being shared. A smaller queue keeps the link full
+// without starving the game.
+#ifdef __vita__
+#define OUT_AHEAD 48
+#else
 #define OUT_AHEAD 300           // messages queued ahead before more are made (the rest wait for room)
+#endif
 
 static struct {
     int was;                    // p2p's state last frame

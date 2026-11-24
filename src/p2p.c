@@ -1131,7 +1131,12 @@ void p2p_poll(void)
     double t = now_s();
     room_poll(t);
     uint8_t pkt[HEAD + 3 + P2P_MAX_MSG + 16];
-    for (int budget = 0; budget < 600; budget++) {
+#ifdef __vita__
+    const int budget_max = 96;  // a Vita's socket calls are costly; 600 a frame starved the game on busy links
+#else
+    const int budget_max = 600;
+#endif
+    for (int budget = 0; budget < budget_max; budget++) {
         struct sockaddr_in from;
         socklen_t fl = sizeof(from);
         int n = (int)recvfrom(P.s, (char *)pkt, sizeof(pkt), 0, (struct sockaddr *)&from, &fl);
