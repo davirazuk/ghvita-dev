@@ -814,19 +814,18 @@ void plat_init(void)
     const char * ext = SDL_AndroidGetExternalStoragePath();
     snprintf(data_dir, sizeof(data_dir), "%s/", ext ? ext : SDL_AndroidGetInternalStoragePath());
 #endif
-#ifdef __EMSCRIPTEN__
-    // Let the browser pick the context. Forcing a version/profile made eglCreateContext fail with BAD_MATCH
-    // on some mobile drivers, leaving the game stuck just after "Running" with no visible error.
-#elif defined(GHV_ES)
+#if defined(GHV_ES)
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 1);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 1);
-#else
+#elif !defined(__EMSCRIPTEN__)
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 2);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 1);
 #endif
     SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
+#ifndef __EMSCRIPTEN__
     SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 24);     // the 3D band
+#endif
     Uint32 wflags = SDL_WINDOW_OPENGL;
 #ifdef __ANDROID__
     wflags |= SDL_WINDOW_FULLSCREEN | SDL_WINDOW_RESIZABLE;
@@ -854,9 +853,35 @@ void plat_init(void)
         exit(1);
     }
     context = SDL_GL_CreateContext(window);
+#ifdef __EMSCRIPTEN__
     if (!context) {
-        plat_log("SDL_GL_CreateContext: %s", SDL_GetError());
+        /* Some mobile browsers reject depth/stencil combos; retry with minimal attributes. */
+        SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 0);
+        SDL_GL_SetAttribute(SDL_GL_STENCIL_SIZE, 0);
+        SDL_GL_SetAttribute(SDL_GL_ALPHA_SIZE, 0);
+        context = SDL_GL_CreateContext(window);
+    }
+    if (!context) {
+        SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 16);
+        context = SDL_GL_CreateContext(window);
+    }
+#endif
+    if (!context) {
+        const char *err = SDL_GetError();
+        plat_log("SDL_GL_CreateContext: %s", err);
+#ifdef __EMSCRIPTEN__
+        EM_ASM({
+            var msg = UTF8ToString($0);
+            var d = document.getElementById('diag');
+            if (d) { d.style.display='block'; d.style.background='rgba(80,0,0,.92)'; d.textContent = 'WebGL falhou: ' + msg; }
+            var l = document.getElementById('load');
+            if (l) { l.classList.remove('hidden'); l.innerHTML = '<h1>WebGL não funcionou</h1><p style="max-width:90vw;text-align:center">'+msg+'</p><p style="opacity:.7">Tente outro navegador (Chrome/Firefox) ou ative aceleração de hardware.</p>'; }
+        }, err);
+        emscripten_exit_with_live_runtime();
+        return;
+#else
         exit(1);
+#endif
     }
     SDL_GL_GetDrawableSize(window, &win_w, &win_h);
     SDL_GL_SetSwapInterval(fixed_clock ? 0 : 1);
