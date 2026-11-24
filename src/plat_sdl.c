@@ -872,10 +872,10 @@ void plat_init(void)
 #ifdef __EMSCRIPTEN__
         EM_ASM({
             var msg = UTF8ToString($0);
-            var d = document.getElementById('diag');
-            if (d) { d.style.display='block'; d.style.background='rgba(80,0,0,.92)'; d.textContent = 'WebGL falhou: ' + msg; }
+            if (window.ghFatal) { window.ghFatal('WebGL: ' + msg); }
+            else { console.error('WebGL falhou: ' + msg); }
             var l = document.getElementById('load');
-            if (l) { l.classList.remove('hidden'); l.innerHTML = '<h1>WebGL não funcionou</h1><p style="max-width:90vw;text-align:center">'+msg+'</p><p style="opacity:.7">Tente outro navegador (Chrome/Firefox) ou ative aceleração de hardware.</p>'; }
+            if (l) { l.classList.add('hidden'); }
         }, err);
         emscripten_exit_with_live_runtime();
         return;
