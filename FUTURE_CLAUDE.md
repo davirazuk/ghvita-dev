@@ -1,10 +1,5 @@
 # FUTURE_CLAUDE.md — read this before working on this repo
 
-**The user rejected the browser editions.** They were removed from the repo on 2026-11-25. Do not add them back,
-and do not spend time on web/WASM/CDN work. The project is the native C game and its four device builds.
-
-# FUTURE_CLAUDE.md — read this before working on this repo
-
 ## The user's actual goal (as of 2026-11-24)
 
 The user found **irxd/guitar-hero-vita** and says it is "better on every aspect". They want this project moved

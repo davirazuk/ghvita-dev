@@ -18,6 +18,7 @@ Read `FUTURE_CLAUDE.md` first. It is the running log of what was done, what the 
 ## Layout
 
 - `src/`, `tools/`, `assets/` — the standalone game (C, SDL2/Vita).
+- `web/` — browser editions. `web/classic.html` (canvas, always works), `web/wasm/` (the C game via Emscripten).
 - `.github/workflows/` — release + the four device builds. Release takes ~20 min (Blender bake + smoke tests).
 - `upstream/` (git-ignored) — clean-room engine, cloned from Guitar Dream Engine; see `docs/PORT-PLAN.md`.
 - `patches/` — small, reviewable diffs against upstream, applied by a script; never edit upstream in place.
@@ -26,4 +27,6 @@ Read `FUTURE_CLAUDE.md` first. It is the running log of what was done, what the 
 
 - Syntax check native sources: `gcc -fsyntax-only -Isrc src/<file>.c` (stubs for SDL/GL in `/tmp/opencode/stubs`
   when not present).
+- Browser classic edition: extract the `<script>` from `web/classic.html` and run `node --check`.
+- WebAssembly rebuild: `/tmp/opencode/build_wasm.sh` (ephemeral emsdk at `/tmp/opencode/emsdk-main`).
 - GitHub: REST API with the user's PAT stored temporarily in `/tmp/opencode/.gh_token` (delete after use).
