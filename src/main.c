@@ -5692,10 +5692,13 @@ static void option_text(int i, char * name, char * value, size_t n)
         snprintf(value, n, "%d connected, %d set up", c, b);
         break;
     }
-    case O_KEYMAP:
+    case O_KEYMAP: {
+        char k[32];
+        snprintf(k, sizeof(k), "Press %s", keymap_key_name(KM_CROSS));   // PC's confirm is Z; X is Back
         strcpy(name, "Keyboard keys");
-        strcpy(value, "Press X to change");
+        snprintf(value, n, "%s to change", k);
         break;
+    }
     case O_HWLAT: {
         bool est = false;
         int hw = plat_audio_latency_ms(&est);
@@ -9061,9 +9064,13 @@ static void keymap_screen(void)
         const char * key = km_capture && on ? "Press a key..." : keymap_key_name(i);
         font_draw(res.ui, key, 860, y, 22, on ? RGBA(255, 235, 160, 255) : RGBA(190, 190, 190, 255), ALIGN_RIGHT);
     }
-    font_draw_fit(res.ui, km_capture ? "Press the key you want, or Esc to cancel"
-                  : "X: change the chosen key    Square: put it back    Start: put every key back",
-                  SCREEN_W / 2, 490, 19, 820, RGBA(190, 185, 180, 255), ALIGN_CENTER);
+    char hint[160];
+    if (km_capture)
+        snprintf(hint, sizeof(hint), "Press the key you want, or Esc to cancel");
+    else
+        snprintf(hint, sizeof(hint), "Change: %s    Reset one: %s    Reset all: Start",
+                 keymap_key_name(KM_CROSS), keymap_key_name(KM_SQUARE));
+    font_draw_fit(res.ui, hint, SCREEN_W / 2, 490, 19, 820, RGBA(190, 185, 180, 255), ALIGN_CENTER);
     const char * help[] = {"btn_cross", km_capture ? "Cancel" : "Change", "btn_square", "Reset", "btn_circle", "Back"};
     help_bar(help, 6);
     draw_toast();
