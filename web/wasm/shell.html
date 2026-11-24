@@ -46,7 +46,7 @@ var Module = {
   },
   printErr: function(x){ console.error(x); },
   onAbort: function(what){ ghFatal(what); },
-  postRun: [function(){ document.getElementById('load').classList.add('hidden'); }]
+  onRuntimeInitialized: function(){ document.getElementById('load').classList.add('hidden'); }
 };
 window.addEventListener('error',function(e){ ghFatal(e.message||e); });
 window.addEventListener('unhandledrejection',function(e){ ghFatal(e.reason&&e.reason.message?e.reason.message:e.reason); });
