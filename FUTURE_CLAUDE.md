@@ -49,6 +49,50 @@ assets.** Reading its patches to learn techniques is fine. Keep attribution if a
 - Free-space display on Android reads the real data folder; total songs size is shown.
 - PC keyboard remapping (Options > Controls > Keyboard keys) — confirm is **Z**, X is Back.
 
+## WebAssembly build (done 2026-11-24)
+
+The user chose "compile the C game to WebAssembly" over the other options. It works:
+
+- Emscripten 7.0.1 installed ephemerally at `/tmp/opencode/emsdk-main` (reinstall with the emsdk zip if gone).
+- Build script: `/tmp/opencode/build_wasm.sh`. It compiles the same `SRCS` as CMake plus `plat_sdl.c` with
+  `-sUSE_SDL=2 -sUSE_VORBIS -sUSE_OGG -sUSE_MPG123 -sUSE_ZLIB -sLEGACY_GL_EMULATION`.
+- Stubs in `/tmp/opencode/wasmstub/`: `SDL2/SDL.h` shim, `opusfile.h`, `opus.h`, `curl/curl.h`, `archive.h`.
+  **Network downloads, archive unpacking, Opus encoding and Opus song decode are stubbed out in the web build.**
+  Vorbis/Ogg/MP3 decode works through Emscripten ports.
+- `web/wasm/`: `ghvita.html/.js/.wasm/.data` (17 MB data: HUD, fonts, sfx, 2D band art, one starter song "desert").
+  The 3D `band3d/` assets were dropped to keep the preload under GitHub's 25 MB blob limit — the native 3D band
+  therefore does not appear in the browser build; the 2D stage band does.
+- `web/index.html` is now a launcher → `wasm/ghvita.html`; the previous canvas game is preserved at
+  `web/classic.html` (do not delete it — the user may still want it).
+- Live URL: <https://raw.githack.com/davirazuk/ghvita/main/web/wasm/ghvita.html>
+  (GitHub Pages still not enabled; raw.githack serves the files with the right MIME types. It caches, so a fresh
+  push can take a while to appear.)
+- In Node, `node ghvita.js` fails with `screen is not defined`; that is a Node-only artifact, not a browser bug.
+
+### To finish the WebAssembly build properly
+1. Host the 17 MB `.data` somewhere with CORS, or enable GitHub Pages/LFS, then restore the full `band3d/` + `venue3d/`
+   assets (another ~95 MB) so the 3D band and venues match the native build.
+2. Replace the curl/archive stubs with real Emscripten builds (or use `XMLHttpRequest`-based fetch) so the downloader
+   works in the browser.
+3. Build Opus/opusfile with emcc (needs autotools installed) to restore Opus song playback.
+4. Add a CI job so `web/wasm/` is rebuilt on every release instead of by hand.
+
+## The "real GH" request (user's words, 2026-11-24)
+
+*"Faz funcionar direto com os negócios do World Tour e dos outros tbm ... de um jeito que eu não precise fazer nada e
+nem os usuários, eu quero que eles possam simplesmente dar update e só ... e eu não quero que nada que já foi feito
+quebre."*
+
+They want the Guitar Dream Engine port (irxd/guitar-hero-vita) to support World Tour and the other GH games, with
+**zero setup for them or the users** — users just take an update. Constraints:
+- Do not break anything already working (releases v424+, all four platforms, browser builds).
+- No user-supplied disc/ISO setup if at all possible. GDE currently loads the player's own PS2 disc; supporting WT
+  would need a separate data path. Verify what GDE actually supports before promising anything.
+- PolyForm NC + upstream attribution obligations apply if GDE code is adopted; keep `FUTURE_CLAUDE.md` and README
+  honest about what the project is at any point in time.
+- This is still a **plan**, not started. Ask before replacing the standalone game with the engine — the user must
+  confirm the licence and the "no user setup" requirement, which may be impossible with copyrighted game data.
+
 ## Techniques worth porting from irxd/guitar-hero-vita (highest value first)
 
 These are the ideas that made the other port fast and accurate. Read the actual patches before implementing;

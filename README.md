@@ -11,7 +11,7 @@ The same game is built for several platforms from one C codebase:
 | **Android** | `GHVita-android.apk` — a sideloadable APK for phones and tablets |
 | **Windows** | `GHVita-windows.zip` — unzip and run `GHVita.exe` |
 | **Linux** | `GHVita-x86_64.AppImage` — one file, no install |
-| **Browser** | `web/index.html` — a standalone page, no install or download |
+| **Browser** | `web/index.html` → `web/wasm/ghvita.html` — the same C game compiled to WebAssembly; `web/classic.html` is the lightweight edition |
 
 Everything except the browser build is compiled from the same sources (`src/`) with the platform layer chosen at
 build time (`plat_vita.c` or `plat_sdl.c`).
