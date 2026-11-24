@@ -2588,8 +2588,18 @@ static void download_screen(void)
         room_wait = 180;
     }
     if (room >= 0) {
-        snprintf(t, sizeof(t), room >= (1LL << 30) ? "%.1f GB free" : "%.0f MB free",
+        char free_t[40], used_t[40];
+        snprintf(free_t, sizeof(free_t), room >= (1LL << 30) ? "%.1f GB free" : "%.0f MB free",
                  room >= (1LL << 30) ? room / 1073741824.0 : room / 1048576.0);
+        long long used = songs_total_bytes();
+        if (used >= 0) {
+            if (used >= (1LL << 30))
+                snprintf(used_t, sizeof(used_t), "songs: %.1f GB", used / 1073741824.0);
+            else
+                snprintf(used_t, sizeof(used_t), "songs: %d MB", (int)(used / 1048576));
+            snprintf(t, sizeof(t), "%s   %s", free_t, used_t);
+        } else
+            snprintf(t, sizeof(t), "%s", free_t);
         font_draw_shadow(res.ui, t, 936, 68, 20, room < (200LL << 20) ? RGBA(255, 120, 100, 255) : RGBA(190, 230, 190, 255),
                          ALIGN_RIGHT);
     }
@@ -8719,7 +8729,10 @@ static void share_screen(void)
         gfx_rect(56, y, 848, 34, on ? RGBA(70, 58, 30, 255) : RGBA(0, 0, 0, 70));
         tap_item(56, y, 848, 34, i - mp_list_sel);
         uint32_t c = list[i].have ? RGBA(140, 140, 150, 255) : on ? WHITE : RGBA(225, 225, 230, 255);
-        snprintf(t, sizeof(t), "%s - %s", list[i].name, list[i].artist);
+        if (list[i].charter[0])
+            snprintf(t, sizeof(t), "%s - %s  (%s)", list[i].name, list[i].artist, list[i].charter);
+        else
+            snprintf(t, sizeof(t), "%s - %s", list[i].name, list[i].artist);
         font_draw_fit(res.ui, t, 70, y + 6, 20, 640, c, ALIGN_LEFT);
         const char * tag = list[i].have ? "HERE" : ASKED(list[i].key) ? "QUEUED" : "";
         font_draw(res.ui, tag, 888, y + 8, 17, list[i].have ? RGBA(140, 140, 150, 255) : RGBA(150, 210, 255, 255), ALIGN_RIGHT);

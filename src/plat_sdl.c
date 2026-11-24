@@ -1775,7 +1775,8 @@ long long plat_free_bytes(void)
     return GetDiskFreeSpaceExA(".", &avail, NULL, NULL) ? (long long)avail.QuadPart : -1;
 #else
     struct statvfs v;
-    return statvfs(".", &v) ? -1 : (long long)v.f_bavail * (long long)v.f_frsize;
+    // on a phone the process's current directory isn't the card the songs are on: ask about the data folder
+    return statvfs(data_dir, &v) ? -1 : (long long)v.f_bavail * (long long)v.f_frsize;
 #endif
 }
 

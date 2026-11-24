@@ -29,7 +29,7 @@ enum { MT_LOBBY = 10, MT_PICK, MT_READY, MT_START, MT_STATE, MT_OVER, MT_MODE, M
 static struct {
     int was;                    // p2p's state last frame
     // the lobby
-    char key[96], name[96], artist[96];
+    char key[96], name[96], artist[96], charter[96];
     char my_folder[256];        // this device's copy of the pick ("" none)
     int my_part, my_diff, their_part, their_diff;
     bool me_ready, they_ready, they_have, asked;
@@ -94,19 +94,28 @@ static void match_key(char * out, size_t size, const char * in)
     out[k] = 0;
 }
 
-static int find_local(const char * artist, const char * name)
+// the same song can be charted by several people: name and artist alone are not the same song. An empty charter
+// (an older peer that doesn't send one) matches any, so old and new builds can still share.
+static int find_local(const char * artist, const char * name, const char * charter)
 {
-    char a[96], n[96], x[96];
+    char a[96], n[96], c[96], x[96];
     match_key(a, sizeof(a), artist);
     match_key(n, sizeof(n), name);
+    match_key(c, sizeof(c), charter ? charter : "");
     for (int i = 0; i < songs_count(); i++) {
         Song * s = songs_get(i);
         match_key(x, sizeof(x), s->name);
         if (strcmp(x, n))
             continue;
         match_key(x, sizeof(x), s->artist);
-        if (!strcmp(x, a))
-            return i;
+        if (strcmp(x, a))
+            continue;
+        if (c[0]) {
+            match_key(x, sizeof(x), s->charter);
+            if (strcmp(x, c))
+                continue;
+        }
+        return i;
     }
     return -1;
 }
@@ -142,7 +151,7 @@ static void send_pick(void)
 
 static void lobby_reset(void)
 {
-    M.key[0] = M.name[0] = M.artist[0] = M.my_folder[0] = 0;
+    M.key[0] = M.name[0] = M.artist[0] = M.charter[0] = M.my_folder[0] = 0;
     M.me_ready = M.they_ready = M.they_have = M.asked = false;
     M.start_at = 0;
     M.theirs_in = false;
@@ -178,7 +187,7 @@ bool mp_active(void)
 static void look_for_pick(void)
 {
     M.my_folder[0] = 0;
-    int i = find_local(M.artist, M.name);
+    int i = find_local(M.artist, M.name, M.charter);
     if (i >= 0)
         snprintf(M.my_folder, sizeof(M.my_folder), "%s", songs_get(i)->folder);
 }
@@ -223,6 +232,7 @@ static void feed_out(void)
         int n = snprintf((char *)b, 300, "%s", key) + 1;
         n += snprintf((char *)b + n, 100, "%s", s->name) + 1;
         n += snprintf((char *)b + n, 100, "%s", s->artist) + 1;
+        n += snprintf((char *)b + n, 96, "%s", s->charter) + 1;
         p2p_send(MT_LIST, b, n);
     }
     // songs asked for, a file's bytes at a time, as far as there's room in the queue
@@ -381,10 +391,15 @@ static void got(int type, const uint8_t * b, int n)
         const char * artist = name + nl + 1;
         if (artist >= (const char *)b + n)
             break;
+        const char * charter = "";
+        size_t al = strnlen(artist, (size_t)n - (size_t)(artist - (const char *)b));
+        if (artist + al + 1 <= (const char *)b + n)
+            charter = artist + al + 1;  // older peers send only three strings
         lobby_reset();
         snprintf(M.key, sizeof(M.key), "%.95s", key);
         snprintf(M.name, sizeof(M.name), "%.95s", name);
         snprintf(M.artist, sizeof(M.artist), "%.95s", artist);
+        snprintf(M.charter, sizeof(M.charter), "%.95s", charter);
         look_for_pick();
         if (!M.my_folder[0] && safe_name(M.key)) {
             mp_get(M.key);              // not here: the host sends it
@@ -493,12 +508,17 @@ static void got(int type, const uint8_t * b, int n)
         const char * artist = name + nl + 1;
         if (artist >= (const char *)b + n)
             break;
+        const char * charter = "";
+        size_t al = strnlen(artist, (size_t)n - (size_t)(artist - (const char *)b));
+        if (artist + al + 1 <= (const char *)b + n)
+            charter = artist + al + 1;
         MpSong * e = &M.list[M.list_n++];
         snprintf(e->key, sizeof(e->key), "%.95s", key);
         snprintf(e->name, sizeof(e->name), "%.95s", name);
         snprintf(e->artist, sizeof(e->artist), "%.95s", artist);
+        snprintf(e->charter, sizeof(e->charter), "%.95s", charter);
         e->size_kb = 0;
-        e->have = find_local(e->artist, e->name) >= 0;
+        e->have = find_local(e->artist, e->name, e->charter) >= 0;
         break;
     }
     case MT_LIST_END:
@@ -565,11 +585,13 @@ void mp_choose(Song * s)
     base_name(s->folder, M.key, sizeof(M.key));
     snprintf(M.name, sizeof(M.name), "%s", s->name);
     snprintf(M.artist, sizeof(M.artist), "%s", s->artist);
+    snprintf(M.charter, sizeof(M.charter), "%s", s->charter);
     snprintf(M.my_folder, sizeof(M.my_folder), "%s", s->folder);
-    uint8_t b[400];
+    uint8_t b[500];
     int n = snprintf((char *)b, 100, "%s", M.key) + 1;
     n += snprintf((char *)b + n, 100, "%s", M.name) + 1;
     n += snprintf((char *)b + n, 100, "%s", M.artist) + 1;
+    n += snprintf((char *)b + n, 96, "%s", M.charter) + 1;
     p2p_send(MT_LOBBY, b, n);
     send_ready();
 }

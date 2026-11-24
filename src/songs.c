@@ -829,6 +829,46 @@ int songs_count(void)
     return count;
 }
 
+// how much the songs on this device take. Walking the tree is slow on a memory card, so keep it until the library
+// changes (an install or a delete moves count, and songs_scan rebuilds it).
+static long long songs_bytes = -1;
+static int songs_bytes_at = -1;
+
+static long long walk_bytes(const char * dir)
+{
+    long long total = 0;
+    DIR * d = opendir(dir);
+    if (!d)
+        return 0;
+    struct dirent * e;
+    while ((e = readdir(d))) {
+        if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, ".."))
+            continue;
+        char path[600];
+        snprintf(path, sizeof(path), "%s/%s", dir, e->d_name);
+        struct stat st;
+        if (lstat(path, &st))
+            continue;
+        if (S_ISDIR(st.st_mode))
+            total += walk_bytes(path);
+        else if (S_ISREG(st.st_mode))
+            total += st.st_size;
+    }
+    closedir(d);
+    return total;
+}
+
+long long songs_total_bytes(void)
+{
+    if (songs_bytes < 0 || songs_bytes_at != count) {
+        char dir[400];
+        snprintf(dir, sizeof(dir), "%ssongs", plat_data_dir());
+        songs_bytes = walk_bytes(dir);
+        songs_bytes_at = count;
+    }
+    return songs_bytes;
+}
+
 Song * songs_get(int index)
 {
     return index >= 0 && index < count ? &songs[index] : NULL;

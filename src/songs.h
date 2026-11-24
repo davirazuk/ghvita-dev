@@ -52,6 +52,8 @@ int songs_find(const char * folder);
 // 2: a song from this source ("chorus:<md5>"), 1: one by the same artist and name (any case and punctuation), 0: no
 int songs_have(const char * source, const char * artist, const char * name);
 int songs_count(void);
+// the bytes the whole songs folder takes on this device (cached until the library changes); -1 if it can't be read
+long long songs_total_bytes(void);
 // off the card and out of the list
 void songs_delete(int index);
 Song * songs_get(int index);

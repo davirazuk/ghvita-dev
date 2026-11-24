@@ -15,9 +15,9 @@ typedef struct {
 
 typedef struct {
     char key[96];                       // the song's folder's own name on the device that has it
-    char name[96], artist[96];
+    char name[96], artist[96], charter[96];
     int size_kb;
-    bool have;                          // this device has one by the same artist and name
+    bool have;                          // this device has the same song, artist and charter
 } MpSong;
 
 void mp_poll(void);                     // every frame, whatever screen: the network, what came in, songs going out
