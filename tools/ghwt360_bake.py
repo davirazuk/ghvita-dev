@@ -129,8 +129,9 @@ def bake(obj, texmap_path, pngdir, oldv3d, outv3d):
         if not wraps and len(tiles) < NTILES:
             tile = len(tiles)
             tiles[tile] = src
-            uv = np.stack([(tile % 8 + np.clip(uv[:, 0], 0, 1)) * TILE / ATLAS,
-                           (tile // 8 + np.clip(uv[:, 1], 0, 1)) * TILE / ATLAS], 1)
+            e = (TILE - 1) / TILE
+            uv = np.stack([(tile % 8 + np.clip(uv[:, 0], 1/TILE, e)) * TILE / ATLAS,
+                           (tile // 8 + np.clip(uv[:, 1], 1/TILE, e)) * TILE / ATLAS], 1)
             name = 'atlas'
         else:
             standalone[name] = src
@@ -160,8 +161,8 @@ def bake(obj, texmap_path, pngdir, oldv3d, outv3d):
     os.makedirs(texdir, exist_ok=True)
     atl = Image.new('RGBA', (ATLAS, ATLAS), (0, 0, 0, 0))
     for i, src in tiles.items():
-        im = Image.open(src).convert('RGBA').resize((TILE - 2, TILE - 2), Image.LANCZOS)
-        atl.paste(im, ((i % 8) * TILE + 1, (i // 8) * TILE + 1))
+        im = Image.open(src).convert('RGBA').resize((TILE, TILE), Image.LANCZOS)
+        atl.paste(im, ((i % 8) * TILE, (i // 8) * TILE))
     if tiles:
         atl.save(os.path.join(texdir, 'atlas.png'), optimize=True)
         quant(os.path.join(texdir, 'atlas.png'))
