@@ -588,13 +588,13 @@ enum { CS_MEDIUM, CS_HERO, CS_FACE, CS_NECK, CS_DRUMS, CS_LINE, CS_WAIST, CS_COU
 static const CineShot cine_shots[CS_COUNT] = {
     // Framings from the real World Tour camera QBs (z_studio_cameras.txt): FOV and stand-off turned into metres of
     // height at the subject. Only the band's close shots change; the highway keeps its own camera.
-    [CS_MEDIUM] = {1, 0.02f, 1.48f, 1.30f, 26, 12, -7, -5, 4.0f, 0.25f, 0.42f},     // guitarist_closeup: 21 deg, 4.3 m
+    [CS_MEDIUM] = {1, 0.0f, 0.79f, 0.69f, 30, 20, -2, -2, 2.12f, 0.25f, 0.42f},     // guitarist_closeup: real QB Pos/FOV 21 deg, 2.12 m
     [CS_HERO] = {2, 0.0f, 2.30f, 2.05f, 38, 24, -20, -16, 2.6f, 0.21f, 0.50f},       // from the floor, legs long
-    [CS_FACE] = {0, 0.07f, 1.25f, 1.12f, 34, 18, -8, -5, 3.4f, 0.50f, 0.30f},       // vocalist_closeup: 27 deg, 2.7 m
+    [CS_FACE] = {1, 0.0f, 0.49f, 0.43f, 77, 50, -16, -13, 2.15f, 0.50f, 0.30f},     // singer_closeup: real QB Pos/FOV 13 deg, 2.15 m
     [CS_NECK] = {1, -0.06f, 1.20f, 1.02f, -30, -18, -2, 2, 2.8f, 0.23f, 0.46f},     // from the neck's side, the fret hand near (aimed between it and the chest)
-    [CS_DRUMS] = {0, -0.12f, 1.35f, 1.22f, 22, 10, 22, 16, 4.2f, 0.21f, 0.29f},     // drummer_closeup: 55 deg, 1.1 m
+    [CS_DRUMS] = {0, 0.0f, 1.38f, 1.22f, 40, 26, -35, -28, 1.33f, 0.21f, 0.29f},     // drummer_closeup: real QB Pos/FOV 55 deg, 1.33 m
     [CS_LINE] = {2, 0.25f, 5.0f, 4.5f, 10, -6, -8, -6, 8.0f, 0.50f, 0.27f},          // the whole band strung across
-    [CS_WAIST] = {1, -0.10f, 1.68f, 1.52f, -22, -8, -10, -8, 3.6f, 0.25f, 0.46f},   // bassist_closeup: 30 deg, 3.1 m
+    [CS_WAIST] = {1, 0.0f, 0.69f, 0.61f, 61, 40, -14, -11, 1.29f, 0.25f, 0.46f},     // bassist_closeup: real QB Pos/FOV 30 deg, 1.29 m
 };
 
 // where each stands in the band-line shot (metres: x across the stage, y up, z toward the audience)
