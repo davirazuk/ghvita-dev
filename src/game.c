@@ -869,6 +869,9 @@ static void draw_pyro(void)
 // models drawn over them. Wider and fainter than the pool on the floor, and it breathes with the kick.
 static void draw_band_backlight(float pulse)
 {
+#ifdef __vita__
+    return;                     // keep the Vita at 60 fps: the wide-shot glow is a desktop/browser luxury
+#endif
     if (!G.marks || cfg.light_fx || G.cam_z <= 1.25f)
         return;
     const Sprite * dot = atlas_get(res.stage, "dot");
@@ -888,6 +891,9 @@ static void draw_band_backlight(float pulse)
 
 static void draw_band_spots(float pulse)
 {
+#ifdef __vita__
+    return;                     // no extra additive sprites on the Vita: 60 fps first
+#endif
     if (!G.marks || cfg.light_fx || G.cam_z <= 1.25f)
         return;
     const Sprite * dot = atlas_get(res.stage, "dot");
