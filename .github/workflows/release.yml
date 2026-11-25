@@ -79,6 +79,15 @@ jobs:
           cd /tmp/last/x/sce_sys && find . -name '*.png' -exec cp --parents {} "$GITHUB_WORKSPACE/vita/sce_sys/" \;
           echo "$(find "$GITHUB_WORKSPACE/assets" -type f | wc -l) asset files"
 
+      - name: The real X360 venues from this commit win over the carried art
+        run: |
+          # The last release's VPK still has the old stand-in stages. When this commit carries the real X360 bake,
+          # put that bake back after the copy above so the device builds actually ship it.
+          if [ -f assets/venue3d/x360.txt ]; then
+            git checkout -- assets/venue3d
+            echo "$(find assets/venue3d -type f | wc -l) real X360 venue files restored from this commit"
+          fi
+
       - name: Guitar Hero pictures, made afresh from the source art (so a change to the set reaches the next build)
         run: |
           rm -rf assets/avatars
