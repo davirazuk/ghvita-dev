@@ -780,6 +780,31 @@ static void load_script(const char * path)
     fclose(f);
 }
 
+void plat_wait_asset(const char * path)
+{
+#ifdef __EMSCRIPTEN__
+    if (!path)
+        return;
+    FILE * f = fopen(path, "rb");
+    if (f) {
+        fclose(f);
+        return;
+    }
+    EM_ASM({ if (window.__ghNeedAsset) window.__ghNeedAsset(UTF8ToString($0)); }, path);
+    // Asyncify is on: sleeping yields to the browser so the fetch can finish.
+    for (int i = 0; i < 6000; i++) {
+        emscripten_sleep(10);
+        f = fopen(path, "rb");
+        if (f) {
+            fclose(f);
+            return;
+        }
+    }
+#else
+    (void)path;
+#endif
+}
+
 void plat_init(void)
 {
     const char * e;
@@ -847,7 +872,7 @@ void plat_init(void)
     int ww = SCREEN_W, wh = SCREEN_H;
     if ((e = getenv("GHV_WINDOW")))                 // tests: a window of another shape ("1280x600")
         sscanf(e, "%dx%d", &ww, &wh);
-    window = SDL_CreateWindow("GH Vita", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, ww, wh, wflags);
+    window = SDL_CreateWindow("Guitar Hero: Stage Dive", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, ww, wh, wflags);
     if (!window) {
         fprintf(stderr, "SDL_CreateWindow: %s\n", SDL_GetError());
         exit(1);

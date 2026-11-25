@@ -130,7 +130,7 @@ public class GHVitaActivity extends SDLActivity {
                 w.close();
                 // the game's main menu shows the last of them
                 java.io.FileWriter st = new java.io.FileWriter(new java.io.File(ext, "update_state.txt"), false);
-                st.write("Update: " + what + "\n");
+                st.write("Stage Dive update: " + what + "\n");
                 st.close();
             }
         } catch (Exception e) {
@@ -151,7 +151,7 @@ public class GHVitaActivity extends SDLActivity {
                 if (android.os.Build.VERSION.SDK_INT >= 26 && !getPackageManager().canRequestPackageInstalls()) {
                     pending = apk;
                     android.widget.Toast.makeText(GHVitaActivity.this,
-                        "GH Vita update ready: allow \"Install unknown apps\" for GH Vita, then come back", android.widget.Toast.LENGTH_LONG).show();
+                        "Stage Dive update ready: allow \"Install unknown apps\" for Stage Dive, then come back", android.widget.Toast.LENGTH_LONG).show();
                     try {
                         startActivity(new android.content.Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
                             android.net.Uri.parse("package:" + getPackageName())));
@@ -165,7 +165,7 @@ public class GHVitaActivity extends SDLActivity {
                 android.content.Intent i = new android.content.Intent(android.content.Intent.ACTION_VIEW);
                 i.setDataAndType(uri, "application/vnd.android.package-archive");
                 i.addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION | android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
-                android.widget.Toast.makeText(GHVitaActivity.this, "A new GH Vita is ready: install it", android.widget.Toast.LENGTH_LONG).show();
+                android.widget.Toast.makeText(GHVitaActivity.this, "Guitar Hero: Stage Dive is ready: install it", android.widget.Toast.LENGTH_LONG).show();
                 startActivity(i);
             }
         });
@@ -318,10 +318,10 @@ public class GHVitaActivity extends SDLActivity {
         if (fromBranch)
             latest = branch;
         if (latest <= mine) {
-            note("GH Vita is up to date (build " + mine + ")", true);
+            note("Stage Dive is up to date (build " + mine + ")", true);
             return;
         }
-        note("downloading GH Vita build " + latest + " (this is " + mine + ")", true);
+        note("downloading Stage Dive build " + latest + " (this is " + mine + ")", true);
         java.io.File dir = new java.io.File(getExternalCacheDir(), "update");
         dir.mkdirs();
         java.io.File out = new java.io.File(dir, "GHVita-" + latest + ".apk");
@@ -361,7 +361,7 @@ public class GHVitaActivity extends SDLActivity {
             out.delete();
             return;
         }
-        note("build " + latest + " downloaded, installing", true);
+        note("Stage Dive build " + latest + " downloaded, installing", true);
         install(out);
     }
 

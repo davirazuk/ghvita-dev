@@ -688,7 +688,7 @@ void update_install(void)
     plat_log("update: handing over for build %d", offered);
     plat_run_updater(dir, app, old);
     remove(flag);
-    fail("the GH Vita Updater app isn't installed");
+    fail("the Stage Dive Updater app isn't installed");
 }
 
 void update_boot(void)
@@ -713,9 +713,9 @@ void update_boot(void)
             remove(res);
             line[strcspn(line, "\r\n")] = 0;
             if (!strncmp(line, "ok", 2))
-                snprintf(news, sizeof(news), "Updated to build %d", GHV_BUILD);
+                snprintf(news, sizeof(news), "Guitar Hero: Stage Dive updated to build %d", GHV_BUILD);
             else
-                snprintf(news, sizeof(news), "The update didn't go in: %s", line);
+                snprintf(news, sizeof(news), "Stage Dive update didn't go in: %s", line);
         }
         return;
     }
@@ -728,7 +728,7 @@ void update_boot(void)
         fclose(f);
         if (tried) {
             remove(flag);
-            snprintf(news, sizeof(news), "The update didn't finish");
+            snprintf(news, sizeof(news), "Stage Dive update didn't finish");
             plat_log("update: %s", news);
         } else if ((f = fopen(flag, "w"))) {
             fputs("r\n", f);
@@ -749,7 +749,7 @@ void update_boot(void)
         remove(path);
         line[strcspn(line, "\r\n")] = 0;
         if (!strncmp(line, "ok", 2)) {
-            snprintf(news, sizeof(news), "Updated to build %d", GHV_BUILD);
+            snprintf(news, sizeof(news), "Guitar Hero: Stage Dive updated to build %d", GHV_BUILD);
             // in and started: the files it replaced and the staging folder go (an update of the art left a hundred
             // MB of the old ones on the card till the next update)
             char dir[300], old[300];
@@ -758,7 +758,7 @@ void update_boot(void)
             wipe(dir);
             wipe(old);
         } else
-            snprintf(news, sizeof(news), "The update didn't go in: %s", line);
+            snprintf(news, sizeof(news), "Stage Dive update didn't go in: %s", line);
         plat_log("update: %s", news);
     }
 }

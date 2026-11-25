@@ -62,7 +62,7 @@ if (VITA)
     # vita_create_vpk can't be used twice (it appends to a shared cache string), so pack the updater by hand
     set(UPDATER_SFO ${CMAKE_CURRENT_BINARY_DIR}/updater_param.sfo)
     add_custom_command(OUTPUT ${UPDATER_SFO}
-        COMMAND ${VITA_MKSFOEX} -s APP_VER=${VITA_VERSION} -s TITLE_ID=GHVUPD001 "GH Vita Updater" ${UPDATER_SFO}
+        COMMAND ${VITA_MKSFOEX} -s APP_VER=${VITA_VERSION} -s TITLE_ID=GHVUPD001 "Stage Dive Updater" ${UPDATER_SFO}
         DEPENDS updater.bin
         COMMENT "Generating param.sfo for the updater"
         VERBATIM)

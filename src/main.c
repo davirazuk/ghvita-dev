@@ -261,7 +261,7 @@ static void help_bar(const char * const * items, int n)
             gfx_sprite(b, x, SCREEN_H - 21 - 14 * k, w, 28 * k, WHITE);
             x += w + 6 * k;
         }
-        x += font_draw(res.ui, items[i + 1], x, SCREEN_H - 21 - 13 * k, 26 * k, RGBA(230, 230, 230, 255), ALIGN_LEFT) +
+        x += font_draw(res.ui, items[i + 1], x, SCREEN_H - 21 - 13 * k, 26 * k, RGBA(245, 225, 190, 255), ALIGN_LEFT) +
              22 * k;
         // each is a thing to tap: the button it shows (menu_touch)
         static const struct { const char * name; uint32_t btn; } map[] = {
@@ -724,7 +724,8 @@ static void banner(const char * text)
     // (held upright, at the left of what's on the screen: an options page's title was cut to "NS")
     float x = portrait_menu ? menu_seen_x : 0;
     gfx_sprite(atlas_get(res.hud, "generic_title_bg"), x - 40, 4, 540, 90, WHITE);
-    font_draw_shadow(res.title, text, x + 30, 16, 52, RGBA(255, 236, 200, 255), ALIGN_LEFT);
+    gfx_rect(x - 40, 92, 540, 3, RGBA(210, 40, 25, 255));       // World Tour's red rule under the banner
+    font_draw_shadow(res.title, text, x + 30, 16, 52, RGBA(255, 224, 145, 255), ALIGN_LEFT);
 }
 
 // a song's best rank from its best accuracy (S+ needs the full combo as well), coloured like the results'
@@ -789,23 +790,23 @@ static void select_bar(float x, float y, float w, float h, uint32_t col)
     float b = (0.85f + 0.15f * sinf((float)now_s * 5)) * grey / 255.0f, cut = h * 0.7f;
     const float uvq[4][2] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
     const float pq[4][3] = {{x, y, 0}, {x + w, y, 0}, {x + w - cut, y + h, 0}, {x, y + h, 0}};
-    uint32_t c0 = RGBA(255, 150, 20, (int)(225 * b)), c1 = RGBA(200, 40, 10, (int)(90 * b));
+    uint32_t c0 = RGBA(255, 200, 60, (int)(225 * b)), c1 = RGBA(190, 25, 20, (int)(110 * b));
     const uint32_t cq[4] = {c0, c1, c1, c0};
     gfx_tex(NULL);
     gfx_quad(pq, uvq, cq);
-    gfx_rect(x, y + h - 3, w - cut, 3, RGBA(255, 240, 200, (int)(220 * b)));
-    gfx_rect(x, y, 4, h, RGBA(255, 250, 235, (int)(240 * b)));
+    gfx_rect(x, y + h - 3, w - cut, 3, RGBA(255, 235, 175, (int)(230 * b)));
+    gfx_rect(x, y, 4, h, RGBA(255, 248, 220, (int)(245 * b)));
     float sweep = (float)fmod(now_s * 0.6, 1.6) - 0.3f;
     if (sweep > 0 && sweep < 1) {
         gfx_blend(BLEND_ADD);
-        gfx_sprite(atlas_get(res.game, "glow"), x + w * sweep - h, y - h * 0.2f, h * 2, h * 1.4f, RGBA(255, 220, 140, 60));
+        gfx_sprite(atlas_get(res.game, "glow"), x + w * sweep - h, y - h * 0.2f, h * 2, h * 1.4f, RGBA(255, 195, 90, 70));
         gfx_blend(BLEND_ALPHA);
     }
 }
 
 static void panel(float x, float y, float w, float h)
 {
-    gfx_nine(atlas_get(res.hud, "list_bg"), x, y, w, h, 40, 0.8f, WHITE);
+    gfx_nine(atlas_get(res.hud, "list_bg"), x, y, w, h, 40, 0.8f, RGBA(255, 238, 212, 255));
 }
 
 // capitals, accented and Greek and Cyrillic letters too (the list's titles)
@@ -907,8 +908,9 @@ static void draw_toast(void)
         return;
     float a = age < 3.5 ? 1 : (float)((4 - age) / 0.5);
     float w = font_width(res.ui, toast, 24) + 40;
-    gfx_rect(SCREEN_W - w - 16, 58, w, 38, fade_alpha(RGBA(0, 0, 0, 200), a));
-    font_draw(res.ui, toast, SCREEN_W - 36, 64, 24, fade_alpha(RGBA(140, 235, 140, 255), a), ALIGN_RIGHT);
+    gfx_rect(SCREEN_W - w - 16, 58, w, 38, fade_alpha(RGBA(0, 0, 0, 210), a));
+    gfx_rect(SCREEN_W - w - 16, 58, 4, 38, fade_alpha(RGBA(215, 40, 25, 235), a));
+    font_draw(res.ui, toast, SCREEN_W - 36, 64, 24, fade_alpha(RGBA(255, 218, 135, 255), a), ALIGN_RIGHT);
 }
 
 // ------------------------------------------------------------------------------------------------------ the title
@@ -988,11 +990,12 @@ static void update_screen(void)
     plat_keep_awake();
     gfx_begin(0, 0, 0);
     gfx_2d();
-    draw_background(res.bg_menu, WHITE);
+    draw_background(res.bg_menu, RGBA(255, 235, 215, 255));
     panel(180, 150, 600, 230);
-    font_draw_shadow(res.title, "UPDATE", SCREEN_W / 2, 170, 44, RGBA(255, 225, 160, 255), ALIGN_CENTER);
-    snprintf(t, sizeof(t), "A new build is here: %d", update_version());
-    font_draw_shadow(res.ui, t, SCREEN_W / 2, 232, 26, RGBA(230, 230, 230, 255), ALIGN_CENTER);
+    gfx_rect(180, 150, 600, 4, RGBA(215, 40, 25, 255));
+    font_draw_shadow(res.title, "NEW BUILD AVAILABLE", SCREEN_W / 2, 170, 40, RGBA(255, 224, 145, 255), ALIGN_CENTER);
+    snprintf(t, sizeof(t), "Guitar Hero: Stage Dive build %d", update_version());
+    font_draw_shadow(res.ui, t, SCREEN_W / 2, 232, 24, RGBA(245, 225, 190, 255), ALIGN_CENTER);
     int64_t done, total;
     update_progress(&done, &total);
     t[0] = 0;
@@ -1006,13 +1009,15 @@ static void update_screen(void)
         snprintf(t, sizeof(t), "Ready: it restarts to finish");
     else if (st == UP_FAILED)
         snprintf(t, sizeof(t), "%s", update_error());
-    font_draw_fit(res.ui, t, SCREEN_W / 2, 270, 24, 560, RGBA(140, 220, 255, 255), ALIGN_CENTER);
+    font_draw_fit(res.ui, t, SCREEN_W / 2, 270, 24, 560, st == UP_FAILED ? RGBA(255, 130, 110, 255) : RGBA(255, 218, 135, 255),
+                  ALIGN_CENTER);
     if (st == UP_DOWNLOADING && total > 0) {
-        gfx_rect(220, 316, 520, 18, RGBA(0, 0, 0, 180));
-        gfx_rect(222, 318, 516.0f * (float)done / (float)total, 14, RGBA(140, 220, 255, 255));
+        gfx_rect(220, 316, 520, 18, RGBA(0, 0, 0, 190));
+        gfx_rect(220, 316, 520, 2, RGBA(215, 40, 25, 255));
+        gfx_rect(222, 318, 516.0f * (float)done / (float)total, 14, RGBA(255, 200, 60, 255));
     }
-    static const char * help[] = {"btn_cross", "Update", "btn_circle", "Later"};
-    static const char * help_wait[] = {"btn_circle", "Stop"};
+    static const char * help[] = {"btn_cross", "Download now", "btn_circle", "Not now"};
+    static const char * help_wait[] = {"btn_circle", "Stop update"};
     if (st == UP_DOWNLOADING)
         help_bar(help_wait, 2);
     else if (st != UP_UNPACKING)
@@ -1381,14 +1386,14 @@ static void main_menu(void)
     gfx_2d();
     draw_background(res.bg_menu, WHITE);
     {
-        // two stage lights drifting over the wall, in World Tour's amber and blue
+        // two stage lights drifting over the wall, in World Tour's gold and red
         const Sprite * glow = atlas_get(res.game, "glow");
         float t = (float)now_s;
         gfx_blend(BLEND_ADD);
         for (int k = 0; k < 2; k++) {
             float x = SCREEN_W / 2 + sinf(t * (0.23f + k * 0.11f) + k * 2.4f) * 380;
             float y = 220 + sinf(t * (0.31f + k * 0.07f) + k) * 120, r = 260 + 40 * sinf(t * 0.5f + k);
-            gfx_sprite(glow, x - r, y - r, r * 2, r * 2, k ? RGBA(70, 120, 255, 140) : RGBA(255, 160, 60, 140));
+            gfx_sprite(glow, x - r, y - r, r * 2, r * 2, k ? RGBA(220, 45, 30, 150) : RGBA(255, 175, 55, 150));
         }
         gfx_blend(BLEND_ALPHA);
     }
@@ -1400,8 +1405,10 @@ static void main_menu(void)
                 who = res.band_names[i];
         menu_rocker(2, who, band_look(2), 575, 276, 204, 0.5f, 0);
     }
-    if (res.logo)
+    if (res.logo) {
         gfx_sprite(&(Sprite){res.logo, 0, 0, 1, 1, 512, 370}, 34, 8, 196, 142, WHITE);
+        gfx_rect(34, 152, 196, 2, RGBA(215, 40, 25, 255));
+    }
     // the list down the left, no box: the choice big, on a wedge of light cut on the slant; the rest smaller, waiting
     for (int i = 0; i < n; i++) {
         float y = 156 + i * 34.0f;
@@ -1411,14 +1418,14 @@ static void main_menu(void)
             float w = font_width(res.title, items[i], 44) + 120, b = 0.85f + 0.15f * sinf((float)now_s * 5);
             const float uvq[4][2] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
             const float pq[4][3] = {{0, y - 6, 0}, {w, y - 6, 0}, {w - 34, y + 40, 0}, {0, y + 40, 0}};
-            uint32_t c0 = RGBA(255, 150, 20, (int)(235 * b)), c1 = RGBA(200, 40, 10, (int)(120 * b));
+            uint32_t c0 = RGBA(255, 200, 60, (int)(235 * b)), c1 = RGBA(190, 25, 20, (int)(130 * b));
             const uint32_t cq[4] = {c0, c1, c1, c0};
             gfx_tex(NULL);
             gfx_quad(pq, uvq, cq);
-            gfx_rect(0, y + 38, w - 34, 3, RGBA(255, 240, 200, 230));
+            gfx_rect(0, y + 38, w - 34, 3, RGBA(255, 235, 175, 240));
         }
         font_draw_shadow(res.title, items[i], on ? 58 : 46, on ? y - 7 : y + 2, on ? 44 : 30,
-                         on ? RGBA(255, 250, 235, 255) : RGBA(215, 200, 180, 255), ALIGN_LEFT);
+                         on ? RGBA(255, 250, 235, 255) : RGBA(230, 205, 165, 255), ALIGN_LEFT);
         if (i == M_DAILY && songs_count()) {
             // a tick once it's done today, else the streak waiting on it
             char d[32] = "";
@@ -1472,8 +1479,8 @@ static void main_menu(void)
     // which build this is: a card can quietly keep an old one
     {
         char b[200];
-        snprintf(b, sizeof(b), "build %d  (%s)", GHV_BUILD, __DATE__);
-        font_draw(res.ui, b, SCREEN_W - 20, 490, 16, RGBA(200, 200, 210, 200), ALIGN_RIGHT);
+        snprintf(b, sizeof(b), "Stage Dive build %d  (%s)", GHV_BUILD, __DATE__);
+        font_draw(res.ui, b, SCREEN_W - 20, 490, 16, RGBA(220, 200, 170, 210), ALIGN_RIGHT);
 #ifdef __ANDROID__
         // what the phone's updater last found (GHVitaActivity writes it): said where it can't be missed
         static double read_t = -10;
@@ -1492,14 +1499,14 @@ static void main_menu(void)
             }
         }
         if (state[0])
-            font_draw_fit(res.ui, state, SCREEN_W - 20, 468, 18, 560, RGBA(255, 214, 120, 235), ALIGN_RIGHT);
+            font_draw_fit(res.ui, state, SCREEN_W - 20, 468, 18, 560, RGBA(255, 224, 145, 245), ALIGN_RIGHT);
 #endif
     }
     status_corner();
     dl_now(now, sizeof(now));
     if (now[0]) {
         snprintf(t, sizeof(t), "Downloading %s", now);
-        font_draw_fit(res.ui, t, 190, 472, 20, 740, RGBA(140, 220, 255, 255), ALIGN_LEFT);
+        font_draw_fit(res.ui, t, 190, 472, 20, 740, RGBA(255, 218, 135, 255), ALIGN_LEFT);
     }
     draw_toast();
     char who[64];
@@ -6093,7 +6100,7 @@ static void options_screen(void)
     }
     gfx_begin(0, 0, 0);
     gfx_2d();
-    draw_background(res.bg_menu, RGBA(170, 170, 170, 255));
+    draw_background(res.bg_menu, RGBA(255, 235, 215, 255));
     banner("OPTIONS");
     panel(110, 96, 740, 356);
     // held upright on a phone the rows are twice as tall and half as wide, so the list is shown as big again: they
@@ -6119,10 +6126,10 @@ static void options_screen(void)
         for (int i = 0; i < OPT_TABS; i++) {
             bool cur = i == opt_tab;
             if (cur) {
-                gfx_rect(x - 8, 104, widths[i] + 16, 26, RGBA(255, 215, 110, 60));
-                gfx_rect(x - 8, 128, widths[i] + 16, 2, RGBA(255, 215, 110, 255));
+                gfx_rect(x - 8, 104, widths[i] + 16, 26, RGBA(255, 200, 60, 60));
+                gfx_rect(x - 8, 128, widths[i] + 16, 2, RGBA(215, 40, 25, 255));
             }
-            font_draw(res.ui, opt_tab_names[i], x, 107, size, cur ? RGBA(255, 225, 140, 255) : RGBA(160, 155, 150, 255),
+            font_draw(res.ui, opt_tab_names[i], x, 107, size, cur ? RGBA(255, 224, 145, 255) : RGBA(200, 175, 145, 255),
                       ALIGN_LEFT);
             x += widths[i] + gap;
         }
@@ -6151,7 +6158,7 @@ static void options_screen(void)
         tap_pick(rx, y - 3, rw, pitch, opt_top + r - menu_index);
         if (on)
             select_bar(rx, y - 3, rw, pitch + 2, WHITE);
-        uint32_t c = on ? RGBA(255, 230, 150, 255) : RGBA(220, 215, 205, 255);
+        uint32_t c = on ? RGBA(255, 235, 175, 255) : RGBA(230, 210, 185, 255);
         // (upright: the name kept to the row's left part, the value to its right)
         font_draw_fit(res.ui, name, rx + 30, ty + 1, 26, up ? rw * 0.5f - 34 : 380, c, ALIGN_LEFT);
         // the volumes and percentages show as a bar as well
@@ -6159,8 +6166,9 @@ static void options_screen(void)
                   : i == O_HWALPHA ? cfg.highway_alpha : i == O_VLIGHT ? cfg.venue_light : i == O_SPEED ? cfg.speed : -1;
         if (bar >= 0) {
             float bx = up ? rx + rw * 0.56f : 548, bw = up ? rw * 0.26f : 170;
-            gfx_rect(bx, ty + 13, bw, 8, RGBA(0, 0, 0, 170));
-            gfx_rect(bx + 1, ty + 14, (bw - 2) * bar / 10.0f, 6, on ? RGBA(255, 215, 110, 255) : RGBA(170, 150, 110, 255));
+            gfx_rect(bx, ty + 13, bw, 8, RGBA(0, 0, 0, 180));
+            gfx_rect(bx, ty + 13, bw, 2, RGBA(190, 30, 20, 255));
+            gfx_rect(bx + 1, ty + 14, (bw - 2) * bar / 10.0f, 6, on ? RGBA(255, 200, 60, 255) : RGBA(180, 150, 105, 255));
         }
         font_draw_fit(res.ui, value, up ? vx : 800, ty + 1, 26, bar >= 0 ? 66 : up ? rw * 0.42f : 380, c, ALIGN_RIGHT);
     }
@@ -6172,7 +6180,7 @@ static void options_screen(void)
         Tex * v = res_venue_preview(cfg.venue);
         if (v) {
             const float w = 128, h = 73, x = 820 - w, y = 372;
-            gfx_rect(x - 3, y - 3, w + 6, h + 6, RGBA(255, 210, 90, 255));
+            gfx_rect(x - 3, y - 3, w + 6, h + 6, RGBA(215, 40, 25, 255));
             gfx_sprite(&(Sprite){v, 0, 0, 1, 1, 960, 544}, x, y, w, h, WHITE);
         }
     }
@@ -7840,6 +7848,9 @@ static void news_screen(void)
         go(S_TITLE);
 #endif
     static const char * const lines[] = {
+        "Guitar Hero: Stage Dive now updates every device from one release: the Vita, the phone, Windows and Linux all pick up the same build, and the update screen says what's coming before it downloads.",
+        "The menus have World Tour's black, red and gold again: the selected row's wedge is a stage light, the panels are stitched leather, and the logo has a red rule under it. The highway itself is untouched.",
+        "The band's close shots now use the real World Tour camera framing from the game's own camera QBs (the guitarist, singer, bassist and drummer), instead of an approximation.",
         "The singer stands at her mic: the game pulled her back to her mark every frame by a point that swung 24 cm with each sway of her hips, so her whole body jerked side to side and her feet skated (7 to 8 cm a frame). Now it's her hips' stillest point (her sway: 10 to 20 cm, not 70), only her upper body turns to the crowd (her feet stay planted), her loop is four beats where she sings where she stands, and the mic-down loop is on the same spot: her planted feet move half a centimetre to a centimetre and a half a frame. The drummer is steadier on his stool for the same reason.",
         "The band in the stage view: on a PC or a phone (and on the Vita when they're big on the screen) each member is the whole model, not the small one with a quarter of the triangles and a blurred texture: sharper faces, hair, kit and guitars.",
         "Venues: the TVs and jumbotrons showed a test card's colour bars (World Tour plays video on them): now they're screens that are off. Walls the export painted with a bumpy surface's blue map are plain grey, and the slabs covered in a whole sheet of crowd figures (Starwood's blue and red panels, the Forum's banner) are gone (the game draws its own crowd). Every venue is made again with these.",
@@ -7869,7 +7880,7 @@ static void news_screen(void)
         "Venues fixed: Will Heilm's Keep had a black hole in the stage, a white tiled floor and frozen orange flames; the Ice Cave a black horn in front of the riser; the Large Hadron Collider white shards round the stage; Carhenge see-through sheets over the band; Paris a ghost of a riser; the Sci-Fi stage a black bolt where the singer stands; Nashville blank grey slabs for its screens.",
         "PLAY TOGETHER (main menu): two devices play the same song at the same moment, each one's score racing the other's across the top. Any mix: Vita, phone, PC. On the same Wi-Fi (or one on the other's phone hotspot) they find each other; far apart, each types the other's code. No server, no port forwarding.",
         "Share songs between them: the song the host picks comes over by itself, and Share songs copies any of the other one's songs here (or all the ones you're missing).",
-        "Sixteen songs come with the game now, made for GH Vita: six new ones (glam rock, grunge, doom, hard rock, drop-D metal and pop punk) join the ten.",
+        "Sixteen songs come with the game now, made for Guitar Hero: Stage Dive: six new ones (glam rock, grunge, doom, hard rock, drop-D metal and pop punk) join the ten.",
         "The built-in songs sound like a band now, not a machine: real-sounding drums and cymbals, an organ instead of a synth pad, guitars through a valve amp and a speaker cabinet, leads played with hammer-ons and slides. The guitar you play is the one you hear most (a miss silences just it), and a note keeps its fret through a section.",
         "PLAY TOGETHER far away: one picks Host a game online and gets a room code, the other types it. Any Wi-Fi or phone data, any distance, no port forwarding: the two meet through free public meeting points, talk directly when their networks allow it, and through the meeting point when they don't. What goes through is encrypted with the room code.",
         "PLAY TOGETHER modes (the host picks): Versus, a race of scores; Battle, Star Power phrases become attacks thrown at the other player (empty their meter to win); Co-op, one band and one score, and one out of meter is carried by the other.",

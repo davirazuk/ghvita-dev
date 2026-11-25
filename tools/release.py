@@ -66,6 +66,11 @@ for d, _, fs in os.walk(tmp):
     for f in fs:
         p = os.path.relpath(os.path.join(d, f), tmp)
         if p in ('eboot.bin', 'updater.bin') or p.startswith('assets/'):
+            # Updaters already on Vitas move at most 1024 files. The band's and venue's texture sheets are baked
+            # into GHVita.vpk for fresh installs and don't change between builds, so keeping them out of the
+            # update manifest leaves room under that cap. They stay in the VPK and in a fresh install.
+            if p.startswith('assets/band3d/tex/') or p.startswith('assets/venue3d/tex/'):
+                continue
             b = open(os.path.join(d, f), 'rb').read()
             files[p] = (len(b), zlib.crc32(b))
 line = lambda p: '%d %08x %s\n' % (files[p][0], files[p][1], p)
