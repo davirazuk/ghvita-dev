@@ -9272,7 +9272,9 @@ int main(void)
     bool last_overlay = false;
     for (;;) {
 #ifdef __EMSCRIPTEN__
+        STEP("loop_top");
         emscripten_sleep(1);   // give the browser back its main thread every frame
+        STEP("loop_woke");
 #endif
         if (!plat_poll(&pad))
             break;
@@ -9311,7 +9313,13 @@ int main(void)
         clock_gettime(CLOCK_MONOTONIC, &prof_ts);
         double prof_t0 = prof_ts.tv_sec * 1e6 + prof_ts.tv_nsec / 1e3;
 #endif
+#ifdef __EMSCRIPTEN__
+        STEP("run_screen");
+#endif
         run_screen();
+#ifdef __EMSCRIPTEN__
+        STEP("after_run_screen");
+#endif
 #ifndef __vita__
         if (getenv("GHV_PROFILE") && screen == S_PLAY) {
             // tests: the CPU a song's frame takes (its GL calls included), and the band's posing on the worker
