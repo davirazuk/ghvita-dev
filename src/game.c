@@ -865,6 +865,27 @@ static void draw_pyro(void)
 
 // pools of light on the stage floor under each player. World Tour picks the band out of a dark venue with a lamp on
 // every mark; the one the camera's on gets a little more. Drawn before the band so the glow sits behind their feet.
+// a soft backlight behind each player, the way World Tour picks the band out of the venue: silhouettes first, the
+// models drawn over them. Wider and fainter than the pool on the floor, and it breathes with the kick.
+static void draw_band_backlight(float pulse)
+{
+    if (!G.marks || cfg.light_fx || G.cam_z <= 1.25f)
+        return;
+    const Sprite * dot = atlas_get(res.stage, "dot");
+    gfx_blend(BLEND_ADD);
+    for (int r = 0; r < 4; r++) {
+        if (!G.band[r])
+            continue;
+        float m[3];
+        member_spot(r, m);
+        float x = m[0], y = m[1] - 58 * m[2] / 110;
+        stage_point(&x, &y);
+        float w = (250 + 85 * pulse) * G.cam_z * m[2] / 110;
+        gfx_sprite(dot, x - w / 2, y - w / 2, w, w, col3(r == 1 ? G.light_col : G.key_col, 0.12f + 0.07f * pulse));
+    }
+    gfx_blend(BLEND_ALPHA);
+}
+
 static void draw_band_spots(float pulse)
 {
     if (!G.marks || cfg.light_fx || G.cam_z <= 1.25f)
@@ -2122,6 +2143,7 @@ static void draw_stage(void)
         float k = fminf((G.cam_z - 1.25f) / 0.25f, 1);
         gfx_rect(0, 0, SCREEN_W, SCREEN_H, RGBA(4, 2, 10, (int)(110 * k)));
     }
+    draw_band_backlight(pulse);
     draw_band_spots(pulse);
     draw_band(beat);
     draw_rig(beat, pulse);
