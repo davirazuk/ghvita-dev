@@ -9195,8 +9195,9 @@ int main(void)
     player_init();
     config_load();
 #ifdef __EMSCRIPTEN__
-    // The browser build ships the full World Tour band and venues: show them by default.
-    cfg.band_pictures = 0;
+    // The browser starts in the sprite-picture band view, which works on every WebGL driver. The 3D World
+    // Tour band and venues are still shipped, and OPTIONS > BAND LOOK switches to them when the GPU can do it.
+    cfg.band_pictures = 1;
     cfg.stage_only = 0;
 #endif
     career_load();
