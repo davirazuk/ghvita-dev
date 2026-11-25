@@ -30,6 +30,7 @@
   <div id="msg"></div>
 </div>
 <script>
+window.__ghStep = 'boot';
 window.ghFatal = function(m){
   m=String(m);
   var o=document.getElementById('fatal');
@@ -45,6 +46,7 @@ function ghDirs(path){
   for (var i = 0; i < parts.length; i++) { d += '/' + parts[i]; try { window.__ghFS.mkdir(d); } catch (e) {} }
 }
 function ghLoadGroup(group){
+  window.__ghStep = 'load ' + group;
   if (window.__ghLoading[group] || window.__ghLazyDone[group]) return;
   window.__ghLoading[group] = true;
   var list = window.__ghLazy[group] || [], i = 0, box = document.getElementById('lazy');
@@ -54,7 +56,7 @@ function ghLoadGroup(group){
     if (i >= list.length) { box.style.display = 'none'; window.__ghLazyDone[group] = true; return; }
     var pkg = list[i++];
     box.textContent = (group === 'band3d' ? '3D band' : group === 'venue3d' ? '3D venues' : 'Songs') + ' ' + i + '/' + list.length;
-    fetch(pkg.u + '?v=39').then(function(r){
+    fetch(pkg.u + '?v=40').then(function(r){
       if (!r.ok) throw new Error(r.status);
       return r.arrayBuffer();
     }).then(function(buf){
@@ -81,7 +83,7 @@ window.__ghNeedAsset = function(path){
 };
 var Module = {
   canvas: document.getElementById('canvas'),
-  locateFile: function(path){ var f=path.split('/').pop(); return f+'?v=39'; },
+  locateFile: function(path){ window.__ghStep = 'wasm'; var f=path.split('/').pop(); return f+'?v=40'; },
   setStatus: function(text){
     var msg=document.getElementById('msg'), fill=document.getElementById('fill');
     if(!msg) return;
@@ -92,7 +94,7 @@ var Module = {
   },
   printErr: function(x){ console.error(x); },
   onAbort: function(what){ ghFatal(what); },
-  onRuntimeInitialized: function(){ document.getElementById('load').classList.add('hidden'); }
+  onRuntimeInitialized: function(){ window.__ghStep = 'ready'; document.getElementById('load').classList.add('hidden'); }
 };
 var ghCanvas = document.getElementById('canvas');
 ghCanvas.focus();
