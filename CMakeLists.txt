@@ -31,7 +31,7 @@ set_source_files_properties(src/update.c src/main.c src/replay.c PROPERTIES COMP
 
 if (VITA)
     set(VITA_APP_NAME "Guitar Hero: Stage Dive")
-    set(VITA_TITLEID "GHVX00001")   # unique: another GH Vita build shares GHVT00001 and overwrites it on install
+    set(VITA_TITLEID "GHVX00001")   # GHSD's Vita ID stays GHVX00001 so installed copies auto-update; another build uses GHVT00001 and would overwrite them
     set(VITA_VERSION "01.00")
     add_definitions(-D__vita__)
     add_executable(ghvita ${SRCS} src/plat_vita.c)

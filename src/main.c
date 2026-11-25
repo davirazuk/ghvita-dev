@@ -7848,6 +7848,7 @@ static void news_screen(void)
         go(S_TITLE);
 #endif
     static const char * const lines[] = {
+        "GHSD: the band's close shots and the stages behind them now use the real World Tour geometry, textures and marks lifted from the game's own disc; the old stand-in venues are gone. The highway camera is unchanged.",
         "Guitar Hero: Stage Dive now updates every device from one release: the Vita, the phone, Windows and Linux all pick up the same build, and the update screen says what's coming before it downloads.",
         "The menus have World Tour's black, red and gold again: the selected row's wedge is a stage light, the panels are stitched leather, and the logo has a red rule under it. The highway itself is untouched.",
         "The band's close shots now use the real World Tour camera framing from the game's own camera QBs (the guitarist, singer, bassist and drummer), instead of an approximation.",

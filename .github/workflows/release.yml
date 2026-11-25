@@ -98,11 +98,14 @@ jobs:
       - name: The 3D band and the venues, baked from the source art
         env:
           BAKE: band 36 (the singer centred by her hips' stillest point, not bone 1's swinging translation, her upper body alone turned to the crowd, a loop where she stands, the mic-down loop on her mark, each part's kind and the bones' binds for Create-a-Rocker, the Star Power jump over the loop's own spot all through, each instrument's places for a colour of its own, every place a texture's laid out in kept so both copies of a singer's hair are hair, fingers as hinges within their joints' reach, the pad on the string, fingers lifted clear of the strings when up, mic stands stood upright, mic stand in front of the singer and still, dark dyed clothes keep their folds, hands kept whole, 17 of 18 blink, eyelids blink, the game nods the heads live, heads nod on the beat, the jump holds the guitar too, guitars at the hips in front of each player's own belly, dark dyed hair keeps its strands, hair never thinned, drum hits short lifts onto the kit, guitars held right every frame, singer mouth, mic at the mouth, players to the audience, no left-handed loop, faces level, fret hand on the neck, mic stand fixed, steady loops, mended bones, textures)
+        env:
+          X360_VENUES: "x360 1 (real World Tour X360 scene geometry and textures, stage marks and camera shots kept)"
         run: |
           said=$(git log -1 --format=%B | grep -c '\[bake\]' || true)
           band=0; venues=0
           [ "$(cat assets/band3d/bake.txt 2>/dev/null)" = "$BAKE" ] || band=1
           [ -f assets/venue3d/norway.v3d ] || venues=1
+          [ "$(cat assets/venue3d/x360.txt 2>/dev/null)" = "$X360_VENUES" ] && venues=0
           if [ "$said" != 0 ]; then band=1; venues=1; fi
           if [ $band = 1 ] || [ $venues = 1 ]; then
             sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq blender python3-pil >/dev/null
@@ -134,9 +137,10 @@ jobs:
       - name: The venues' pictures and models, made again where the export drew them wrong
         env:
           VENUE_FIX: "venues 2 (every venue: the screens' test cards drawn as screens that are off, normal maps taken for colour drawn plain grey, the crowd cards' whole atlas on a slab gone; and castle, icecave, lhc, carhenge, paris, scifi, nashville, dublin, tushino as before)"
+          X360_VENUES: "x360 1 (real World Tour X360 scene geometry and textures, stage marks and camera shots kept)"
           ZONES: ballpark bayou cairo carhenge castle cathedral donnington dragrace dublin fairgrounds forum frathouse freakshow goth harbor hob hotel icecave justice lhc london meadowlands metalfest military mop nashville neworleans newyork norway paris recordstore s_stage scifi space starwood stone studio studio2 subway tushino
         run: |
-          if [ "$(cat assets/venues/fix.txt 2>/dev/null)" != "$VENUE_FIX" ]; then
+          if [ "$(cat assets/venue3d/x360.txt 2>/dev/null)" != "$X360_VENUES" ] && [ "$(cat assets/venues/fix.txt 2>/dev/null)" != "$VENUE_FIX" ]; then
             # (in a shell of its own that stops at the first failure: a failure keeps the last release's art, and the
             # release goes on)
             if bash -e -s <<'SH'

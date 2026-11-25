@@ -2,7 +2,7 @@
 
 Native C (VitaSDK + vitaGL fixed-function GL, SceAudioOut), plus a desktop SDL2/OpenGL 2.1 test build of the same code.
 Plays Clone Hero/YARG songs: downloaded on the Vita itself (DOWNLOAD SONGS), copied raw to songs/ (folders or .sng,
-converted at the next start), or converted on the PC by tools/pack.py. Title ID GHVX00001 (unique: another GH Vita build uses GHVT00001), data ux0:data/ghvita/.
+converted at the next start), or converted on the PC by tools/pack.py. GHSD = Guitar Hero: Stage Dive; Vita title ID stays GHVX00001 so installed copies auto-update (another build uses GHVT00001), data ux0:data/ghvita/.
 
 ## Build and test
 - Vita: `cmake -S . -B build-vita -G Ninja -DCMAKE_TOOLCHAIN_FILE=$VITASDK/share/vita.toolchain.cmake && ninja -C build-vita`

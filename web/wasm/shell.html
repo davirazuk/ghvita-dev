@@ -54,7 +54,7 @@ function ghLoadGroup(group){
     if (i >= list.length) { box.style.display = 'none'; window.__ghLazyDone[group] = true; return; }
     var pkg = list[i++];
     box.textContent = (group === 'band3d' ? '3D band' : group === 'venue3d' ? '3D venues' : 'Songs') + ' ' + i + '/' + list.length;
-    fetch(pkg.u + '?v=37').then(function(r){
+    fetch(pkg.u + '?v=38').then(function(r){
       if (!r.ok) throw new Error(r.status);
       return r.arrayBuffer();
     }).then(function(buf){
@@ -81,7 +81,7 @@ window.__ghNeedAsset = function(path){
 };
 var Module = {
   canvas: document.getElementById('canvas'),
-  locateFile: function(path){ var f=path.split('/').pop(); return f+'?v=37'; },
+  locateFile: function(path){ var f=path.split('/').pop(); return f+'?v=38'; },
   setStatus: function(text){
     var msg=document.getElementById('msg'), fill=document.getElementById('fill');
     if(!msg) return;
