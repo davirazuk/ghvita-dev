@@ -1,4 +1,4 @@
-# GH Vita
+# Guitar Hero: Stage Dive
 
 A native Guitar Hero–style rhythm game, built from one C codebase for handhelds, phones and desktops. It plays
 Clone Hero and YARG songs and can find and download them on the device itself.

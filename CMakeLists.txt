@@ -30,7 +30,7 @@ endif()
 set_source_files_properties(src/update.c src/main.c src/replay.c PROPERTIES COMPILE_DEFINITIONS GHV_BUILD=${GHV_BUILD})
 
 if (VITA)
-    set(VITA_APP_NAME "GH Vita")
+    set(VITA_APP_NAME "Guitar Hero: Stage Dive")
     set(VITA_TITLEID "GHVX00001")   # unique: another GH Vita build shares GHVT00001 and overwrites it on install
     set(VITA_VERSION "01.00")
     add_definitions(-D__vita__)

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
-<title>GH · Browser Edition</title>
+<title>Guitar Hero: Stage Dive</title>
 <style>
   html,body{margin:0;width:100%;height:100%;background:#050409;overflow:hidden;font:14px system-ui,Segoe UI,Roboto,sans-serif;color:#eee}
   #canvas{display:block;width:100vw;height:100vh;outline:none;background:#000}
@@ -24,7 +24,7 @@
 <div id="lazy"></div>
 <canvas id="canvas" tabindex="-1" oncontextmenu="event.preventDefault()"></canvas>
 <div id="load">
-  <h1>GH · BROWSER EDITION</h1>
+  <h1>GUITAR HERO: STAGE DIVE</h1>
   <p>Loading the band, the stage and your music...</p>
   <div id="bar"><div id="fill"></div></div>
   <div id="msg"></div>
@@ -33,7 +33,7 @@
 window.ghFatal = function(m){
   m=String(m);
   var o=document.getElementById('fatal');
-  if(o){o.style.display='block';o.textContent='GH could not start.\n\n'+m+'\n\nTry Chrome or Firefox, with hardware acceleration on.';}
+  if(o){o.style.display='block';o.textContent='Guitar Hero: Stage Dive could not start.\n\n'+m+'\n\nTry Chrome or Firefox, with hardware acceleration on.';}
 };
 // The big 3D packages are downloaded in the background after the title screen is up.
 // __ghLazy is filled in by the build with each package's file list and byte offsets.
@@ -54,7 +54,7 @@ function ghLoadGroup(group){
     if (i >= list.length) { box.style.display = 'none'; window.__ghLazyDone[group] = true; return; }
     var pkg = list[i++];
     box.textContent = (group === 'band3d' ? '3D band' : group === 'venue3d' ? '3D venues' : 'Songs') + ' ' + i + '/' + list.length;
-    fetch(pkg.u + '?v=31').then(function(r){
+    fetch(pkg.u + '?v=32').then(function(r){
       if (!r.ok) throw new Error(r.status);
       return r.arrayBuffer();
     }).then(function(buf){
@@ -81,7 +81,7 @@ window.__ghNeedAsset = function(path){
 };
 var Module = {
   canvas: document.getElementById('canvas'),
-  locateFile: function(path){ var f=path.split('/').pop(); return f+'?v=31'; },
+  locateFile: function(path){ var f=path.split('/').pop(); return f+'?v=32'; },
   setStatus: function(text){
     var msg=document.getElementById('msg'), fill=document.getElementById('fill');
     if(!msg) return;
