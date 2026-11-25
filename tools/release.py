@@ -7,7 +7,7 @@ Builds the VPK from a clean tree, tags v<commit count>, and uploads:
   update-from-<last>.zip   only what changed since the last release
   manifest.txt             what the next release compares itself with
 The VPK holds art made from your own games: the repository has to stay private."""
-import argparse, json, os, shutil, subprocess, sys, tempfile, zipfile, zlib
+import argparse, json, os, re, shutil, subprocess, sys, tempfile, zipfile, zlib
 
 ap = argparse.ArgumentParser(); ap.add_argument('--notes', default=''); ap.add_argument('--dry', action='store_true')
 ap.add_argument('--no-smoke', action='store_true', help='skip test/smoke.sh')
@@ -89,10 +89,18 @@ if not os.path.exists(updater_vpk):
     sys.exit('the build made no updater VPK')
 up = [vpk, updater_vpk, out + '/update-full.zip', out + '/manifest.txt']
 open(out + '/manifest.txt', 'w').write(''.join(line(p) for p in sorted(files)))
-last = subprocess.run(['gh', 'release', 'view', '--json', 'tagName', '-q', '.tagName'], capture_output=True, text=True).stdout.strip()
-if last:
+# A Vita can be several releases behind: it asks for update-from-<its own build>.zip, so ship a delta for each of
+# the last few versions, not just the newest one. Otherwise a device that skipped a release never finds its delta.
+tags = subprocess.run(['gh', 'release', 'list', '--json', 'tagName', '-q', '.tagName'],
+                      capture_output=True, text=True).stdout.split()
+tags = [x for x in tags if re.fullmatch(r'v\d+', x)][:8]
+for last in tags:
     d = tempfile.mkdtemp()
-    subprocess.run(['gh', 'release', 'download', last, '-p', 'manifest.txt', '-D', d], check=True)
+    if subprocess.run(['gh', 'release', 'download', last, '-p', 'manifest.txt', '-D', d],
+                      capture_output=True, text=True).returncode:
+        continue
+    if not os.path.exists(d + '/manifest.txt'):
+        continue
     had = {}
     for l in open(d + '/manifest.txt'):
         s, c, p = l.rstrip('\n').split(' ', 2); had[p] = (int(s), int(c, 16))
