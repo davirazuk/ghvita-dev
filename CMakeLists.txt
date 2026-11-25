@@ -31,7 +31,7 @@ set_source_files_properties(src/update.c src/main.c src/replay.c PROPERTIES COMP
 
 if (VITA)
     set(VITA_APP_NAME "GH Vita")
-    set(VITA_TITLEID "GHVT00001")
+    set(VITA_TITLEID "GHVX00001")   # unique: another GH Vita build shares GHVT00001 and overwrites it on install
     set(VITA_VERSION "01.00")
     add_definitions(-D__vita__)
     add_executable(ghvita ${SRCS} src/plat_vita.c)

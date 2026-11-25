@@ -44,6 +44,8 @@ unsigned int _newlib_heap_size_user = 96 * 1024 * 1024;
 
 static int64_t start_us;
 
+void plat_wait_asset(const char * path) { (void)path; }
+
 void plat_init(void)
 {
     sceIoMkdir("ux0:data", 0777);
@@ -619,7 +621,7 @@ const char * plat_asset_dir(void)
 
 const char * plat_app_dir(void)
 {
-    return "ux0:app/" "GHVT00001";
+    return "ux0:app/" "GHVX00001";
 }
 
 void plat_run_updater(const char * staged, const char * app, const char * old)

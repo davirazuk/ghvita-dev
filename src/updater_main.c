@@ -11,7 +11,7 @@
 #include "update_apply.h"
 
 #define DIR_UP "ux0:data/ghvita/update"
-#define GAME "GHVT00001"
+#define GAME "GHVX00001"
 
 static void logf(const char * fmt, ...)
 {
