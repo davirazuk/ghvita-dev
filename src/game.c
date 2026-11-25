@@ -586,13 +586,15 @@ typedef struct {
 } CineShot;
 enum { CS_MEDIUM, CS_HERO, CS_FACE, CS_NECK, CS_DRUMS, CS_LINE, CS_WAIST, CS_COUNT };
 static const CineShot cine_shots[CS_COUNT] = {
-    [CS_MEDIUM] = {1, 0.02f, 1.50f, 1.34f, 26, 12, -7, -5, 4.0f, 0.25f, 0.42f},     // chest up, beside the board
+    // Framings from the real World Tour camera QBs (z_studio_cameras.txt): FOV and stand-off turned into metres of
+    // height at the subject. Only the band's close shots change; the highway keeps its own camera.
+    [CS_MEDIUM] = {1, 0.02f, 1.48f, 1.30f, 26, 12, -7, -5, 4.0f, 0.25f, 0.42f},     // guitarist_closeup: 21 deg, 4.3 m
     [CS_HERO] = {2, 0.0f, 2.30f, 2.05f, 38, 24, -20, -16, 2.6f, 0.21f, 0.50f},       // from the floor, legs long
-    [CS_FACE] = {0, 0.07f, 1.02f, 0.92f, 34, 18, -8, -5, 3.4f, 0.50f, 0.30f},       // the face over the top of the board
+    [CS_FACE] = {0, 0.07f, 1.25f, 1.12f, 34, 18, -8, -5, 3.4f, 0.50f, 0.30f},       // vocalist_closeup: 27 deg, 2.7 m
     [CS_NECK] = {1, -0.06f, 1.20f, 1.02f, -30, -18, -2, 2, 2.8f, 0.23f, 0.46f},     // from the neck's side, the fret hand near (aimed between it and the chest)
-    [CS_DRUMS] = {0, -0.12f, 1.9f, 1.7f, 22, 10, 22, 16, 4.2f, 0.21f, 0.29f},         // the drummer's face over his kit, up beside the far end of the highway (nearer its middle, the board hid all of him but his head)
+    [CS_DRUMS] = {0, -0.12f, 1.35f, 1.22f, 22, 10, 22, 16, 4.2f, 0.21f, 0.29f},     // drummer_closeup: 55 deg, 1.1 m
     [CS_LINE] = {2, 0.25f, 5.0f, 4.5f, 10, -6, -8, -6, 8.0f, 0.50f, 0.27f},          // the whole band strung across
-    [CS_WAIST] = {1, -0.10f, 1.95f, 1.75f, -22, -8, -10, -8, 3.6f, 0.25f, 0.46f},    // waist up, the guitar in the picture
+    [CS_WAIST] = {1, -0.10f, 1.68f, 1.52f, -22, -8, -10, -8, 3.6f, 0.25f, 0.46f},   // bassist_closeup: 30 deg, 3.1 m
 };
 
 // where each stands in the band-line shot (metres: x across the stage, y up, z toward the audience)
