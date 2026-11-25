@@ -89,6 +89,7 @@ bool game_practice_info(int * speed_pct, int * runs, int * best_pct);
 // one frame; pressed = buttons that went down this frame
 int game_update(const Pad * pad, uint32_t pressed);
 void game_draw(void);
+void game_draw_title_band(void);
 void game_pause(bool pause);
 void game_log_whammy(void);
 // how far through the song, and the percent hit so far (-1: nothing yet), for the pause screen

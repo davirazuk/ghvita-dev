@@ -885,6 +885,13 @@ static void draw_band_spots(float pulse)
     gfx_blend(BLEND_ALPHA);
 }
 
+// on the title screen (web only): the four members of the World Tour line-up, drawn by the game's own renderer.
+void game_draw_title_band(void)
+{
+    if (G.marks && (G.band[0] || G.band3d[0]))
+        draw_band(0);
+}
+
 // the rig over the stage: a truss of moving lamps, whose beams dance through the song's patterns, one always on whoever
 // the camera's on
 static void draw_rig(double beat, float pulse)

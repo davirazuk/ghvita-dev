@@ -940,6 +940,9 @@ static void title_screen(void)
 #endif
     gfx_begin(0, 0, 0);
     gfx_2d();
+#ifdef __EMSCRIPTEN__
+    game_draw_title_band();         // the World Tour band standing on the title screen
+#endif
     res_title_art();
     float a = 0.8f + 0.2f * sinf((float)now_s * 4);   // breathes, never fades out
     gfx_rect_grad(0, 420, SCREEN_W, 90, RGBA(0, 0, 0, 0), RGBA(0, 0, 0, 210));
