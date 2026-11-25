@@ -865,13 +865,16 @@ static void draw_pyro(void)
 
 // pools of light on the stage floor under each player. World Tour picks the band out of a dark venue with a lamp on
 // every mark; the one the camera's on gets a little more. Drawn before the band so the glow sits behind their feet.
+// Vita keeps the same World Tour lighting, but the glow quads are smaller so the extra fill rate never costs frames.
+#ifdef __vita__
+#define BAND_FX_SCALE 0.68f
+#else
+#define BAND_FX_SCALE 1.0f
+#endif
 // a soft backlight behind each player, the way World Tour picks the band out of the venue: silhouettes first, the
 // models drawn over them. Wider and fainter than the pool on the floor, and it breathes with the kick.
 static void draw_band_backlight(float pulse)
 {
-#ifdef __vita__
-    return;                     // keep the Vita at 60 fps: the wide-shot glow is a desktop/browser luxury
-#endif
     if (!G.marks || cfg.light_fx || G.cam_z <= 1.25f)
         return;
     const Sprite * dot = atlas_get(res.stage, "dot");
@@ -883,7 +886,7 @@ static void draw_band_backlight(float pulse)
         member_spot(r, m);
         float x = m[0], y = m[1] - 58 * m[2] / 110;
         stage_point(&x, &y);
-        float w = (250 + 85 * pulse) * G.cam_z * m[2] / 110;
+        float w = (250 + 85 * pulse) * G.cam_z * m[2] / 110 * BAND_FX_SCALE;
         gfx_sprite(dot, x - w / 2, y - w / 2, w, w, col3(r == 1 ? G.light_col : G.key_col, 0.12f + 0.07f * pulse));
     }
     gfx_blend(BLEND_ALPHA);
@@ -891,9 +894,6 @@ static void draw_band_backlight(float pulse)
 
 static void draw_band_spots(float pulse)
 {
-#ifdef __vita__
-    return;                     // no extra additive sprites on the Vita: 60 fps first
-#endif
     if (!G.marks || cfg.light_fx || G.cam_z <= 1.25f)
         return;
     const Sprite * dot = atlas_get(res.stage, "dot");
@@ -905,7 +905,7 @@ static void draw_band_spots(float pulse)
         member_spot(r, m);
         float x = m[0], y = m[1];
         stage_point(&x, &y);
-        float w = (120 + 55 * pulse) * G.cam_z * m[2] / 110;
+        float w = (120 + 55 * pulse) * G.cam_z * m[2] / 110 * BAND_FX_SCALE;
         float a = (0.12f + 0.10f * pulse + (G.cine_who == r ? 0.08f : 0)) * (0.5f + 0.5f * G.band_loud);
         gfx_sprite(dot, x - w / 2, y - w * 0.16f, w, w * 0.32f, col3(r == 1 ? G.light_col : G.key_col, a));
     }
