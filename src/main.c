@@ -933,6 +933,11 @@ static void title_screen(void)
         } else
             go(S_MAIN);
     }
+#ifdef __EMSCRIPTEN__
+    // The browser doesn't always hand the canvas the first key press: don't leave anybody staring at the title art.
+    if (now_s - screen_t > 2.5)
+        go(S_MAIN);
+#endif
     gfx_begin(0, 0, 0);
     gfx_2d();
     res_title_art();
@@ -7826,6 +7831,11 @@ static void rockers_screen(void)
 
 static void news_screen(void)
 {
+#ifdef __EMSCRIPTEN__
+    // never hold the web player on a "press X" page
+    if (now_s - screen_t > 2.0)
+        go(S_TITLE);
+#endif
     static const char * const lines[] = {
         "The singer stands at her mic: the game pulled her back to her mark every frame by a point that swung 24 cm with each sway of her hips, so her whole body jerked side to side and her feet skated (7 to 8 cm a frame). Now it's her hips' stillest point (her sway: 10 to 20 cm, not 70), only her upper body turns to the crowd (her feet stay planted), her loop is four beats where she sings where she stands, and the mic-down loop is on the same spot: her planted feet move half a centimetre to a centimetre and a half a frame. The drummer is steadier on his stool for the same reason.",
         "The band in the stage view: on a PC or a phone (and on the Vita when they're big on the screen) each member is the whole model, not the small one with a quarter of the triangles and a blurred texture: sharper faces, hair, kit and guitars.",
@@ -9147,6 +9157,9 @@ int main(void)
 #endif
     STEP("plat_init");
     plat_init();
+#ifdef __EMSCRIPTEN__
+    EM_ASM({ window.__ghFS = FS; });   // give the page's background downloader access to MEMFS
+#endif
     STEP("after plat_init");
 #ifndef __ANDROID__
 #ifndef __vita__
@@ -9166,6 +9179,11 @@ int main(void)
     STEP("after gfx_init");
     player_init();
     config_load();
+#ifdef __EMSCRIPTEN__
+    // The browser build ships the full World Tour band and venues: show them by default.
+    cfg.band_pictures = 0;
+    cfg.stage_only = 0;
+#endif
     career_load();
     achieve_load();
     STEP("audio_init");
@@ -9175,6 +9193,14 @@ int main(void)
     STEP("res_load");
     res_load();
     STEP("after res_load");
+#ifdef __EMSCRIPTEN__
+    // Start the 3D downloads while the player is still on the title screen; nothing waits for them here.
+    EM_ASM({ if (window.__ghNeedAsset) {
+        window.__ghNeedAsset('assets/band3d/guitarist.b3d');
+        window.__ghNeedAsset('assets/venue3d/studio.v3d');
+        window.__ghNeedAsset('data/songs/ignition/song.ogg');
+    } });
+#endif
     songs_scan(scan_progress);
     tour_load();
     for (int i = 0; i < songs_count(); i++)
@@ -9222,7 +9248,10 @@ int main(void)
             return 1;
         }
     } else {
-        // the first time this build starts, say what's new; one press and it never shows again
+#ifndef __EMSCRIPTEN__
+        // the first time this build starts, say what's new; one press and it never shows again.
+        // The web edition goes straight to the title: the "press X to continue" gate on the news page reads as a
+        // stuck menu when the browser hasn't taken the first key press yet.
         char seen_path[400], line[32] = "";
         int seen = 0;
         snprintf(seen_path, sizeof(seen_path), "%sseen.txt", plat_data_dir());
@@ -9234,6 +9263,7 @@ int main(void)
         }
         if (seen != GHV_BUILD)
             go(S_NEWS);
+#endif
     }
     uint32_t last_buttons = 0;
     bool last_overlay = false;

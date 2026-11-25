@@ -242,8 +242,8 @@ static void upload_mipmaps(const uint8_t * px, int w, int h)
     const uint8_t * cur = px;
     uint8_t * owned = NULL;
     int level = 0;
-#ifdef GHV_ES
-    // ES wants the whole chain, down to one pixel (it has no "last level"): a side that's reached 1 stays there
+#if defined(GHV_ES) || defined(__EMSCRIPTEN__)
+    // ES and WebGL 1 want the whole chain, down to one pixel (there's no "last level"): a side that's reached 1 stays there
     while (w > 1 || h > 1) {
         uint8_t * next;
         if (w > 1 && h > 1)
@@ -282,7 +282,7 @@ static void upload_mipmaps(const uint8_t * px, int w, int h)
         cur = next;
     }
     free(owned);
-#if !defined(__vita__) && !defined(GHV_ES)
+#if !defined(__vita__) && !defined(GHV_ES) && !defined(__EMSCRIPTEN__)
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, level);
 #endif
 }

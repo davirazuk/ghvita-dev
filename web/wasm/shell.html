@@ -16,10 +16,12 @@
   #msg{color:#8a8078;font-size:12px;margin-top:12px;min-height:16px}
   .hidden{opacity:0;pointer-events:none}
   #fatal{display:none;position:fixed;inset:0;z-index:30;background:#2a0000f2;color:#ffd;font:15px/1.5 monospace;padding:24px;white-space:pre-wrap;overflow:auto}
+  #lazy{display:none;position:fixed;right:10px;bottom:8px;z-index:20;color:#ffcc55;background:#000b;padding:4px 9px;border-radius:5px;font:12px monospace;pointer-events:none}
 </style>
 </head>
 <body>
 <div id="fatal"></div>
+<div id="lazy"></div>
 <canvas id="canvas" tabindex="-1" oncontextmenu="event.preventDefault()"></canvas>
 <div id="load">
   <h1>GH · BROWSER EDITION</h1>
@@ -33,9 +35,53 @@ window.ghFatal = function(m){
   var o=document.getElementById('fatal');
   if(o){o.style.display='block';o.textContent='GH could not start.\n\n'+m+'\n\nTry Chrome or Firefox, with hardware acceleration on.';}
 };
+// The big 3D packages are downloaded in the background after the title screen is up.
+// __ghLazy is filled in by the build with each package's file list and byte offsets.
+window.__ghLazy = {};
+window.__ghLoading = {};
+window.__ghLazyDone = {};
+function ghDirs(path){
+  var parts = path.split('/').slice(1, -1), d = '';
+  for (var i = 0; i < parts.length; i++) { d += '/' + parts[i]; try { window.__ghFS.mkdir(d); } catch (e) {} }
+}
+function ghLoadGroup(group){
+  if (window.__ghLoading[group] || window.__ghLazyDone[group]) return;
+  window.__ghLoading[group] = true;
+  var list = window.__ghLazy[group] || [], i = 0, box = document.getElementById('lazy');
+  if (!list.length) { window.__ghLazyDone[group] = true; return; }
+  box.style.display = 'block';
+  function next(){
+    if (i >= list.length) { box.style.display = 'none'; window.__ghLazyDone[group] = true; return; }
+    var pkg = list[i++];
+    box.textContent = (group === 'band3d' ? '3D band' : group === 'venue3d' ? '3D venues' : 'Songs') + ' ' + i + '/' + list.length;
+    fetch(pkg.u + '?v=29').then(function(r){
+      if (!r.ok) throw new Error(r.status);
+      return r.arrayBuffer();
+    }).then(function(buf){
+      var bytes = new Uint8Array(buf);
+      for (var j = 0; j < pkg.f.length; j++) {
+        var it = pkg.f[j], at = it[0].lastIndexOf('/');
+        try {
+          ghDirs(it[0]);
+          window.__ghFS.createDataFile(it[0].substring(0, at), it[0].substring(at + 1), bytes.subarray(it[1], it[2]), true, true);
+        } catch (e) {}
+      }
+      next();
+    }).catch(function(e){
+      box.textContent = '3D load failed: ' + e.message;
+      window.__ghLoading[group] = false;
+    });
+  }
+  next();
+}
+window.__ghNeedAsset = function(path){
+  var g = path.indexOf('/band3d/') >= 0 ? 'band3d' : path.indexOf('/venue3d/') >= 0 ? 'venue3d'
+        : path.indexOf('/songs/') >= 0 ? 'songs' : null;
+  if (g) ghLoadGroup(g);
+};
 var Module = {
   canvas: document.getElementById('canvas'),
-  locateFile: function(path){ return path.split('/').pop(); },
+  locateFile: function(path){ var f=path.split('/').pop(); return f+'?v=29'; },
   setStatus: function(text){
     var msg=document.getElementById('msg'), fill=document.getElementById('fill');
     if(!msg) return;
@@ -48,6 +94,9 @@ var Module = {
   onAbort: function(what){ ghFatal(what); },
   onRuntimeInitialized: function(){ document.getElementById('load').classList.add('hidden'); }
 };
+var ghCanvas = document.getElementById('canvas');
+ghCanvas.focus();
+window.addEventListener('pointerdown',function(){ ghCanvas.focus(); });
 window.addEventListener('error',function(e){ ghFatal(e.message||e); });
 window.addEventListener('unhandledrejection',function(e){ ghFatal(e.reason&&e.reason.message?e.reason.message:e.reason); });
 document.getElementById('canvas').addEventListener('webglcontextcreationerror',function(e){ ghFatal('WebGL: '+e.statusMessage); });

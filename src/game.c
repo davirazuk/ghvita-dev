@@ -596,7 +596,9 @@ static const CineShot cine_shots[CS_COUNT] = {
 };
 
 // where each stands in the band-line shot (metres: x across the stage, y up, z toward the audience)
-static const float cine_line[4][3] = {{0.75f, 0.35f, -2.4f}, {-0.95f, 0, 0.6f}, {2.6f, 0, 0}, {-2.7f, 0, 0}};
+// the same World Tour line-up the real venue files mark: kit back centre, singer front centre on the mic, guitar and
+// bass either side. cine_mark() adds the camera's stand-off to z, so those marks are stored 2.4 m nearer.
+static const float cine_line[4][3] = {{0, 0.3f, -2.4f}, {0, 0, 0.6f}, {2.5f, 0, 0.1f}, {-2.5f, 0, 0.1f}};
 
 // whether a venue angle's marks leave the guitarists where they stand. member_spot keeps them clear of the board and
 // the rock meter; an angle with one of them close to the camera, in front of the highway, had them shoved up and over
@@ -858,6 +860,28 @@ static void draw_pyro(void)
             stage_point(&x, &y);
             gfx_sprite_uv(flame, x - w / 2, y - w * 2.6f, w, w * 2.6f, u0, v0, u0 + 0.25f, v0 + 0.25f, WHITE);
         }
+    gfx_blend(BLEND_ALPHA);
+}
+
+// pools of light on the stage floor under each player. World Tour picks the band out of a dark venue with a lamp on
+// every mark; the one the camera's on gets a little more. Drawn before the band so the glow sits behind their feet.
+static void draw_band_spots(float pulse)
+{
+    if (!G.marks || cfg.light_fx || G.cam_z <= 1.25f)
+        return;
+    const Sprite * dot = atlas_get(res.stage, "dot");
+    gfx_blend(BLEND_ADD);
+    for (int r = 0; r < 4; r++) {
+        if (!G.band[r])
+            continue;
+        float m[3];
+        member_spot(r, m);
+        float x = m[0], y = m[1];
+        stage_point(&x, &y);
+        float w = (120 + 55 * pulse) * G.cam_z * m[2] / 110;
+        float a = (0.12f + 0.10f * pulse + (G.cine_who == r ? 0.08f : 0)) * (0.5f + 0.5f * G.band_loud);
+        gfx_sprite(dot, x - w / 2, y - w * 0.16f, w, w * 0.32f, col3(r == 1 ? G.light_col : G.key_col, a));
+    }
     gfx_blend(BLEND_ALPHA);
 }
 
@@ -2091,6 +2115,7 @@ static void draw_stage(void)
         float k = fminf((G.cam_z - 1.25f) / 0.25f, 1);
         gfx_rect(0, 0, SCREEN_W, SCREEN_H, RGBA(4, 2, 10, (int)(110 * k)));
     }
+    draw_band_spots(pulse);
     draw_band(beat);
     draw_rig(beat, pulse);
     draw_pyro();
