@@ -5660,11 +5660,31 @@ static void idle_shrink(bool idle)
     plat_thread("shrink_idle", idle_shrink_worker, NULL, PLAT_BACKGROUND);
 }
 
+#if defined(__vita__) || defined(__ANDROID__)
+#define MIC_OPTIONS 1
+#else
+#define MIC_OPTIONS 0
+#endif
+static bool opt_visible(int o)
+{
+    return MIC_OPTIONS || (o != O_SING && o != O_SINGDIFF && o != O_SINGSP);
+}
+
 static int opt_tab_count(void)
 {
     int n = 0;
     while (opt_list[opt_tab][n] >= 0)
-        n++;
+        if (opt_visible(opt_list[opt_tab][n]))
+            n++;
+    return n;
+}
+
+static int opt_tab_items(int * out)
+{
+    int n = 0;
+    for (int i = 0; opt_list[opt_tab][i] >= 0; i++)
+        if (opt_visible(opt_list[opt_tab][i]))
+            out[n++] = opt_list[opt_tab][i];
     return n;
 }
 
@@ -6035,7 +6055,7 @@ static void options_screen(void)
         opt_reset_armed = false;
         ui_sound(SND_UI_MOVE);
     }
-    int count = opt_tab_count();
+    int items[O_COUNT], count = opt_tab_items(items);
     if (menu_index >= count)
         menu_index = 0;
     if (repeat & (BTN_UP | BTN_DOWN)) {
@@ -6044,7 +6064,7 @@ static void options_screen(void)
         ui_sound(SND_UI_MOVE);
     }
     shrink_check_step();
-    int opt = opt_list[opt_tab][menu_index];
+    int opt = items[menu_index];
     if (opt == O_SHRINKCHECK && (pressed & BTN_CROSS) && !shrink_running) {
         if (shrink_seen && shrink_left) {
             shrink_done_n = 0;
@@ -6140,7 +6160,7 @@ static void options_screen(void)
     if (menu_index >= opt_top + ROWS)
         opt_top = menu_index - ROWS + 1;
     for (int r = 0; r < ROWS && opt_top + r < count; r++) {
-        int i = opt_list[opt_tab][opt_top + r];
+        int i = items[opt_top + r];
         char name[48], value[48];
         option_text(i, name, value, sizeof(value));
         float y = 140 + r * pitch, ty = y + (pitch - 32) / 2;      // (the text in the middle of a tall row)
