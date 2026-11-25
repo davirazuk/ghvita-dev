@@ -91,9 +91,12 @@ up = [vpk, updater_vpk, out + '/update-full.zip', out + '/manifest.txt']
 open(out + '/manifest.txt', 'w').write(''.join(line(p) for p in sorted(files)))
 # A Vita can be several releases behind: it asks for update-from-<its own build>.zip, so ship a delta for each of
 # the last few versions, not just the newest one. Otherwise a device that skipped a release never finds its delta.
-tags = subprocess.run(['gh', 'release', 'list', '--json', 'tagName', '-q', '.tagName'],
-                      capture_output=True, text=True).stdout.split()
-tags = [x for x in tags if re.fullmatch(r'v\d+', x)][:8]
+tags = []
+for k in range(n - 1, max(0, n - 9), -1):
+    t = f'v{k}'
+    if subprocess.run(['gh', 'release', 'view', t, '--json', 'tagName'],
+                      capture_output=True, text=True).returncode == 0:
+        tags.append(t)
 for last in tags:
     d = tempfile.mkdtemp()
     if subprocess.run(['gh', 'release', 'download', last, '-p', 'manifest.txt', '-D', d],

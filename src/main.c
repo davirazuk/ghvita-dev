@@ -1322,7 +1322,7 @@ static void main_menu(void)
         go(S_UPDATE);
         return;
     }
-    static const char * items[] = {"QUICKPLAY", "DAILY SONG", "WORLD TOUR", "PLAY TOGETHER", "DOWNLOAD SONGS", "OPTIONS",
+    static const char * items[] = {"QUICKPLAY", "DAILY SONG", "STAGE DIVE", "PLAY TOGETHER", "DOWNLOAD SONGS", "OPTIONS",
                                    "CALIBRATE", "CAREER", "ROCKERS", "EXIT"};
     enum { M_QUICK, M_DAILY, M_TOUR, M_TOGETHER, M_DOWNLOAD, M_OPTIONS, M_CALIBRATE, M_CAREER, M_ROCKERS, M_EXIT };
     const int n = 10;
@@ -5432,7 +5432,7 @@ static void tour_screen(void)
                    RGBA(140, 140, 140, 255));
     else
         draw_background(res.bg_menu, RGBA(120, 120, 120, 255));
-    banner("WORLD TOUR");
+    banner("STAGE DIVE");
     char t[120];
     snprintf(t, sizeof(t), "%d", tour_stars());
     font_draw_shadow(res.title, t, 886, 14, 44, RGBA(255, 236, 190, 255), ALIGN_RIGHT);
@@ -5763,7 +5763,7 @@ static void option_text(int i, char * name, char * value, size_t n)
     case O_CROWD: strcpy(name, "Crowd volume"); snprintf(value, n, "%d", cfg.crowd_vol); break;
     case O_FPS: strcpy(name, "Show frame rate"); snprintf(value, n, "%s", cfg.show_fps ? "On" : "Off"); break;
     case O_CAMERA: {
-        static const char * views[3] = {"World Tour", "Close", "High"};
+        static const char * views[3] = {"Stage Dive", "Close", "High"};
         strcpy(name, "Highway camera");
         snprintf(value, n, "%s", views[cfg.camera]);
         break;
