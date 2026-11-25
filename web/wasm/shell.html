@@ -31,6 +31,8 @@
 </div>
 <script>
 window.__ghStep = 'boot';
+window.__ghReady = false;
+setTimeout(function(){ if (!window.__ghReady) ghFatal('still loading after 45 seconds'); }, 45000);
 window.ghFatal = function(m){
   m=String(m);
   var o=document.getElementById('fatal');
@@ -56,7 +58,7 @@ function ghLoadGroup(group){
     if (i >= list.length) { box.style.display = 'none'; window.__ghLazyDone[group] = true; return; }
     var pkg = list[i++];
     box.textContent = (group === 'band3d' ? '3D band' : group === 'venue3d' ? '3D venues' : 'Songs') + ' ' + i + '/' + list.length;
-    fetch(pkg.u + '?v=42').then(function(r){
+    fetch(pkg.u + '?v=43').then(function(r){
       if (!r.ok) throw new Error(r.status);
       return r.arrayBuffer();
     }).then(function(buf){
@@ -83,7 +85,7 @@ window.__ghNeedAsset = function(path){
 };
 var Module = {
   canvas: document.getElementById('canvas'),
-  locateFile: function(path){ window.__ghStep = 'wasm'; var f=path.split('/').pop(); return f+'?v=42'; },
+  locateFile: function(path){ window.__ghStep = 'wasm'; var f=path.split('/').pop(); return f+'?v=43'; },
   setStatus: function(text){
     var msg=document.getElementById('msg'), fill=document.getElementById('fill');
     if(!msg) return;
@@ -94,7 +96,7 @@ var Module = {
   },
   printErr: function(x){ console.error(x); },
   onAbort: function(what){ ghFatal(what); },
-  onRuntimeInitialized: function(){ window.__ghStep = 'ready'; document.getElementById('load').classList.add('hidden'); }
+  onRuntimeInitialized: function(){ window.__ghStep = 'ready'; window.__ghReady = true; document.getElementById('load').classList.add('hidden'); }
 };
 var ghCanvas = document.getElementById('canvas');
 ghCanvas.focus();
