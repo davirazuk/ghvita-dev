@@ -161,6 +161,30 @@ The user asked about a recent Clone Hero mod with real GH/Rock Band venues. Find
 - Clone Hero itself still has no true venues; it uses chart backgrounds/video. Any "Rock Band mod for Clone Hero" is normally answered with "use YARG".
 - Takeaway for this repo: our standalone C game cannot be pixel-identical to GHWT by swapping baked meshes. Per `FUTURE_CLAUDE.md` option 2, the achievable path is to imitate the composition: drums back-centre on a riser, singer front-centre at the mic, guitarist left, bassist right, real QB camera angles, real venue art, crowd LOD, and 4 local players. Do not copy GHWT:DE/YARG code or assets; their licences (PolyForm NC for GDE/YARG, and the game's own EULA for rips) forbid shipping them.
 
+## Pivot approved 2026-11-26 (user: "do it idc the time")
+
+Both reference trees are now on disk, git-ignored, for the next session:
+- `upstream/guitar-hero-vita/` — irxd's Vita platform layer and 54 patches.
+- `upstream/prj-gd-engine/` — GDE `gd-game-01` (GH1 PS2, 98% complete) including `gd-game-01/engine/src/game/venue_camera.cpp`.
+
+Next steps, in order:
+1. Read `upstream/guitar-hero-vita/patches/` in full; port only the Vita platform layer and performance patches onto GDE, not its code wholesale (PolyForm NC + extra terms: keep attribution, do not ship their assets).
+2. Compare `gd-game-01/engine/src/game/venue_camera.cpp` with our `src/game.c` camera code. GDE reads the original `.dta` `camedit` shots with `offset_in`/`offset_out`, FOV and `walk_ok` flags; that is the source of the accurate camera/band movement the user keeps asking for. Port the data and the shot picker, not a hand-tuned approximation.
+3. Replace `tools/band.py`/`tools/venue3d.py` bake pipeline with GDE's scene renderer reading the player's disc, keeping this repo's auto-update/release flow and unique Vita ID.
+4. Re-run all four device builds and the smoke tests before retiring the standalone renderer.
+
+Evidence gathered 2026-11-26: the upstream GDE Universal Launcher AppImage (gdul v1.1.17) was downloaded with the API
+and run under qemu-x86_64-static + Xvfb with `/tmp/opencode/GHWT360.iso` passed via `--iso`. It recognised the disc
+(133 songs) and rendered the real `atvi.bik`, `ro_logo.bik`, `ns_logo.bik` and `band_intro.bik` movies from the disc —
+the pixel-identical source the user wants. It is extremely slow under qemu (about 1 FPS, ten-plus minutes to reach
+the menu), but this proves the GDE path works with the ISO. Command:
+`qemu-x86_64-static 'Guitar Dream Universal Launcher' --play gd07 --iso <iso> --exit-after`, with
+`LD_LIBRARY_PATH` pointing at the extracted AppImage root and Mesa llvmpipe. `--walktest quickplay` timed out at its
+30 s boot state because qemu is slower than native; patch the walk timeout in `engine/src/tests/walk.cpp` before using
+it for automated screenshots.
+
+Do not delete the standalone build until the GDE path is shipping on all four devices.
+
 ## Known rough edges in this repo
 
 - `web/index.html` has no automated test yet; run `node --check` on the extracted `<script>` after edits
