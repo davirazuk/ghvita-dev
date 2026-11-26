@@ -282,7 +282,7 @@ void p2p_set_songs(int n)
 
 // this device's networks: each one's address and broadcast address (network order), the Wi-Fi's first. The Vita has
 // one (its Wi-Fi); a phone or PC may have several (Wi-Fi, a hotspot it's giving, cable, a VPN)
-static int my_networks(uint32_t * ip, uint32_t * bcast, int max)
+static int my_networks(uint32_t * ip, uint32_t * bcast, int max, bool * hot)
 {
     int n = 0;
 #if defined(__vita__)
@@ -293,6 +293,7 @@ static int my_networks(uint32_t * ip, uint32_t * bcast, int max)
         if (i && i != INADDR_NONE) {
             ip[0] = i;
             bcast[0] = i | ~k;
+            hot[0] = false;
             n = 1;
         }
     }
@@ -310,7 +311,8 @@ static int my_networks(uint32_t * ip, uint32_t * bcast, int max)
             if (!a)
                 continue;
             ip[n] = a;
-            bcast[n++] = a | ~k;
+            bcast[n] = a | ~k;
+            hot[n++] = false;
         }
     }
     closesocket(s);
@@ -330,7 +332,8 @@ static int my_networks(uint32_t * ip, uint32_t * bcast, int max)
             uint32_t a = ((struct sockaddr_in *)f->ifa_addr)->sin_addr.s_addr;
             uint32_t k = f->ifa_netmask ? ((struct sockaddr_in *)f->ifa_netmask)->sin_addr.s_addr : htonl(0xffffff00);
             ip[n] = a;
-            bcast[n++] = a | ~k;
+            bcast[n] = a | ~k;
+            hot[n++] = f->ifa_name && (!strncmp(f->ifa_name, "ap", 2) || !strncmp(f->ifa_name, "swlan", 5));
         }
     freeifaddrs(all);
 #endif
@@ -351,11 +354,20 @@ static void say_hello(void)
     // the whole network's broadcast and each of this device's networks' own (Windows with two adapters sends the
     // first only out of one; a phone giving a hotspot has the hotspot's network as well as its own)
     uint32_t ip[8], bc[8];
-    int nets = my_networks(ip, bc, 8);
+    bool hot[8];
+    int nets = my_networks(ip, bc, 8, hot);
     for (int k = 0; k < 4; k++) {
         send_to(INADDR_BROADCAST, (uint16_t)(P2P_PORT + k), pkt, HEAD + 58);
-        for (int i = 0; i < nets; i++)
+        for (int i = 0; i < nets; i++) {
             send_to(bc[i], (uint16_t)(P2P_PORT + k), pkt, HEAD + 58);
+            // A phone's own hotspot (ap0/swlan0) often won't carry a subnet broadcast to the device tethered to it.
+            // Sweep the usual /24 so a tethered Vita or console still gets the hello.
+            if (hot[i] && (bc[i] & htonl(0xff)) == htonl(0xff)) {
+                uint32_t base = bc[i] & htonl(0xffffff00);
+                for (uint32_t h = htonl(1); h <= htonl(254); h = htonl(ntohl(h) + 1))
+                    send_to(base | h, (uint16_t)(P2P_PORT + k), pkt, HEAD + 58);
+            }
+        }
 #ifndef __vita__
         if (getenv("GHV_P2P_LOOPBACK"))     // tests: two copies on one machine
             send_to(htonl(0x7f000001), (uint16_t)(P2P_PORT + k), pkt, HEAD + 58);
@@ -963,7 +975,7 @@ static int my_addresses(uint8_t * out)
         out[4] = (uint8_t)(P.pub_port >> 8), out[5] = (uint8_t)P.pub_port;
         n++;
     }
-    int k = my_networks(ip, bc, 4);
+    int k = my_networks(ip, bc, 4, (bool[4]){0});
     for (int i = 0; i < k && n < 6; i++, n++) {
         memcpy(out + n * 6, &ip[i], 4);
         out[n * 6 + 4] = (uint8_t)(P.port >> 8), out[n * 6 + 5] = (uint8_t)P.port;
@@ -1258,7 +1270,7 @@ const char * p2p_my_address(char * buf, int size)
     if (buf[0] == '?') {
         // no way out to the internet (a hotspot with no data, a Wi-Fi with no internet): the network's own address
         uint32_t ip[1], bc[1];
-        if (my_networks(ip, bc, 1)) {
+        if (my_networks(ip, bc, 1, (bool[1]){0})) {
             uint32_t h = ntohl(ip[0]);
             snprintf(buf, (size_t)size, "%u.%u.%u.%u", h >> 24, h >> 16 & 255, h >> 8 & 255, h & 255);
         }
