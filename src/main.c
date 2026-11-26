@@ -724,7 +724,7 @@ static void banner(const char * text)
     // (held upright, at the left of what's on the screen: an options page's title was cut to "NS")
     float x = portrait_menu ? menu_seen_x : 0;
     gfx_sprite(atlas_get(res.hud, "generic_title_bg"), x - 40, 4, 540, 90, WHITE);
-    gfx_rect(x - 40, 92, 540, 3, RGBA(210, 40, 25, 255));       // World Tour's red rule under the banner
+    gfx_rect(x - 40, 92, 540, 3, RGBA(210, 40, 25, 255));       // Stage Dive's red rule under the banner
     font_draw_shadow(res.title, text, x + 30, 16, 52, RGBA(255, 224, 145, 255), ALIGN_LEFT);
 }
 
@@ -781,7 +781,7 @@ static void draw_cover(Tex * t, float x, float y, float size)
 }
 
 // a panel of GHWT's stitched leather
-// the menus' highlight on the chosen row: World Tour's bar, breathing, a soft glow sweeping along it
+// the menus' highlight on the chosen row: Stage Dive's bar, breathing, a soft glow sweeping along it
 static void select_bar(float x, float y, float w, float h, uint32_t col)
 {
     // the main menu's mark for the choice, wherever there's a list: a wedge of stage light cut on the slant, hot at its
@@ -943,7 +943,7 @@ static void title_screen(void)
     gfx_begin(0, 0, 0);
     gfx_2d();
 #ifdef __EMSCRIPTEN__
-    game_draw_title_band();         // the World Tour band standing on the title screen
+    game_draw_title_band();         // the Stage Dive band standing on the title screen
 #endif
     res_title_art();
     float a = 0.8f + 0.2f * sinf((float)now_s * 4);   // breathes, never fades out
@@ -1232,7 +1232,7 @@ static bool daily_finished(const Song * s)
     return true;
 }
 
-// one of the band on a menu screen as they'll be on the stage: playing World Tour's loop, turning a little, a pool of
+// one of the band on a menu screen as they'll be on the stage: playing Stage Dive's loop, turning a little, a pool of
 // light and their shadow under them. cx, cy: where a point 1.02 m up them lands; ppm: pixels a metre (the drummer and
 // kit a little smaller); turn: how far they swing round (radians)
 static void menu_rocker(int r, const char * name, int look, float cx, float cy, float ppm, float turn, float yaw0)
@@ -1397,7 +1397,7 @@ static void main_menu(void)
     gfx_2d();
     draw_background(res.bg_menu, WHITE);
     {
-        // two stage lights drifting over the wall, in World Tour's gold and red
+        // two stage lights drifting over the wall, in Stage Dive's gold and red
         const Sprite * glow = atlas_get(res.game, "glow");
         float t = (float)now_s;
         gfx_blend(BLEND_ADD);
@@ -1408,7 +1408,7 @@ static void main_menu(void)
         }
         gfx_blend(BLEND_ALPHA);
     }
-    // the guitarist the player picked (or World Tour's first), playing in the middle of the screen
+    // the guitarist the player picked (or Stage Dive's first), playing in the middle of the screen
     {
         const char * who = cfg.band_pick[2][0] ? cfg.band_pick[2] : NULL;
         for (int i = 0; i < res.band_count && !who; i++)
@@ -5308,7 +5308,7 @@ static void results_screen(void)
     gfx_end();
 }
 
-// ---------------------------------------------------------------------------------------------------- World Tour
+// ---------------------------------------------------------------------------------------------------- Stage Dive
 
 static int tour_ids[TOUR_SET];
 static bool tour_in_set;            // the cursor's in the setlist, not on the gigs
@@ -5835,7 +5835,7 @@ static void option_text(int i, char * name, char * value, size_t n)
     }
     case O_SUDDEN: strcpy(name, "Sudden death"); snprintf(value, n, "%s", cfg.sudden_death ? "On" : "Off"); break;
     case O_HARDROCK: strcpy(name, "Hard rock meter"); snprintf(value, n, "%s", cfg.hard_rock ? "On" : "Off"); break;
-    case O_ENGINE: strcpy(name, "Engine"); snprintf(value, n, "%s", cfg.engine ? "Guitar Flash" : "World Tour"); break;
+    case O_ENGINE: strcpy(name, "Engine"); snprintf(value, n, "%s", cfg.engine ? "Guitar Flash" : "Stage Dive"); break;
     case O_STEPS: strcpy(name, "Note motion"); snprintf(value, n, "%s", cfg.note_steps ? "24 fps (Flash)" : "Smooth"); break;
     case O_PRESET: {
         static const char * const pn[] = {"Full", "Balanced", "Battery", "Custom"};
@@ -5888,7 +5888,7 @@ static void option_text(int i, char * name, char * value, size_t n)
         strcpy(name, "Touch frets");
         snprintf(value, n, "%s", cfg.touch_frets == 1 ? "Two hands (A S | J K L)" : "One hand (A S D F G)");
         break;
-    case O_FIVEPADS: strcpy(name, "Drum pads"); snprintf(value, n, "%s", cfg.five_pads ? "Five, as World Tour" : "As charted"); break;
+    case O_FIVEPADS: strcpy(name, "Drum pads"); snprintf(value, n, "%s", cfg.five_pads ? "Five, as Stage Dive" : "As charted"); break;
     case O_SCREENS: strcpy(name, "Stage screens"); snprintf(value, n, "%s", cfg.stage_screens ? "On" : "Off"); break;
     case O_AUTOREPRESS: strcpy(name, "Auto re-press"); snprintf(value, n, "%s", cfg.auto_repress ? "On" : "Off"); break;
     case O_FLATNOTES: strcpy(name, "Notes"); snprintf(value, n, "%s", cfg.flat_notes ? "On the neck" : "Facing you"); break;
@@ -5899,7 +5899,7 @@ static void option_text(int i, char * name, char * value, size_t n)
     case O_VIGNETTE: strcpy(name, "Dark edges"); snprintf(value, n, "%s", cfg.no_vignette ? "Off" : "On"); break;
     case O_LYRICS: strcpy(name, "Lyrics"); snprintf(value, n, "%s", cfg.no_lyrics ? "Off" : "On"); break;
     case O_MENUMUSIC: strcpy(name, "Menu music"); snprintf(value, n, "%s", cfg.no_menu_music ? "Off" : "On"); break;
-    case O_CUPS: strcpy(name, "Cup skin"); snprintf(value, n, "%s", cfg.cup_skin ? "Deep" : "World Tour"); break;
+    case O_CUPS: strcpy(name, "Cup skin"); snprintf(value, n, "%s", cfg.cup_skin ? "Deep" : "Stage Dive"); break;
     case O_PROGRESS: strcpy(name, "Progress line"); snprintf(value, n, "%s", cfg.no_progress ? "Off" : "On"); break;
     case O_COUNTIN: strcpy(name, "Count-in"); snprintf(value, n, "%s", cfg.no_count_in ? "Off" : "On"); break;
     case O_EASYSUS: strcpy(name, "Easy chord sustains"); snprintf(value, n, "%s", cfg.easy_sustains ? "On" : "Off"); break;
@@ -6264,9 +6264,9 @@ static void options_screen(void)
                   RGBA(220, 215, 205, 255), ALIGN_CENTER);
     static const char * about[O_COUNT] = {
         "How fast the notes come down the highway.",
-        "The highway's look, from Guitar Hero 2, 3, World Tour and Metallica.",
-        "The stage behind the highway: Guitar Hero World Tour's venues, lit up with the music.",
-        "World Tour's band on the venue's stage. Turn it off if a song runs slow.",
+        "The highway's look, from Guitar Hero 2, 3, Stage Dive and Metallica.",
+        "The stage behind the highway: Guitar Hero Stage Dive's venues, lit up with the music.",
+        "Stage Dive's band on the venue's stage. Turn it off if a song runs slow.",
         "Sing into the mic over any instrument, when the song has vocals. Headphones help.",
         "What difficulty the vocals you sing along to are judged at. Your instrument keeps its own.",
         "Move the notes earlier (-) or later (+) to match the sound. Calibrate sets it for you.",
@@ -6280,7 +6280,7 @@ static void options_screen(void)
         "The volume of misses, Star Power and menu sounds.",
         "The volume of the crowd.",
         "Shows the frame rate during a song.",
-        "World Tour's view, closer with bigger gems, or higher to read further ahead.",
+        "Stage Dive's view, closer with bigger gems, or higher to read further ahead.",
         "Lower it to see more of the stage through the highway.",
         "Darken the stage if the lights make the notes hard to read.",
         "The screen flash of Star Power, and the highway's rails on a mistake.",
@@ -6293,7 +6293,7 @@ static void options_screen(void)
         "Off: the whammy still earns Star Power, without changing the sound.",
         "Three, two, one before the song goes on after a pause.",
         "Back to how the game came. Your audio offset stays.",
-        "Lay 4-pad charts on World Tour's five pads: cymbals yellow and orange, toms blue and green.",
+        "Lay 4-pad charts on Stage Dive's five pads: cymbals yellow and orange, toms blue and green.",
         "Expert+: play the extra kicks charted for a second foot, in new downloads that have them.",
         "One finger on a held chord keeps it ringing, so your thumbs are free for the next note.",
         "Four clicks of the sticks before the first note, when there's room for them.",
@@ -6305,7 +6305,7 @@ static void options_screen(void)
         "How big the notes are.",
         "Held notes shake on the highway.",
         "The flames when you hit a note.",
-        "World Tour's hands at the foot of the picture.",
+        "Stage Dive's hands at the foot of the picture.",
         "Darkens the edges of the picture to keep your eye on the highway.",
         "The song's words along the top while a line is sung. Sing along is the mic, separately.",
         "One of your songs plays quietly in the menus.",
@@ -7301,7 +7301,7 @@ static void career_screen(void)
 
 // what changed in this build, shown once the first time it starts (or after an update)
 // ROCKERS: who's in the band and how they look. A tab each (the singer, the guitarist, the bassist, the drummer), and on
-// each: which of World Tour's it is (their faces to tap, "?" a different one every song, or MY ROCKER, your own), their
+// each: which of Stage Dive's it is (their faces to tap, "?" a different one every song, or MY ROCKER, your own), their
 // clothes' colour, their hair's dye, their instrument's colour (the guitar, the bass, the kit, the mic stand), a look
 // made up at random, and back to their own. Your own rocker (Create-a-Rocker) is made of anyone's parts: their name,
 // whose moves they have, a head, hair, a top, arms and hands, legs, shoes and an instrument from any of them, and a
@@ -7352,7 +7352,7 @@ static void rockers_screen(void)
                                                   "Shoes colour", NULL};
     enum { K_TAB = 100, K_WHO = 200, K_CLOTHES = 300, K_HAIR = 400, K_INST = 500, K_RANDOM = 600, K_RESET = 601,
            K_OWN = 700, K_LEFT = 800, K_RIGHT = 900, K_SWATCH = 1000 };
-    static int tab, row, orow;          // row: World Tour's rows (0 the faces); orow: your own rocker's (-1 the faces)
+    static int tab, row, orow;          // row: Stage Dive's rows (0 the faces); orow: your own rocker's (-1 the faces)
     static int obutton;                 // your own rocker's buttons: 0 SURPRISE ME, 1 START AGAIN
     static float spin, spin_v, drag_x, oscroll;
     static int drag_id = -1;
@@ -7430,10 +7430,10 @@ static void rockers_screen(void)
                 cur = cnt;
         }
     if (cnt > 5)
-        cnt = 5;                        // (World Tour has four or five of each)
+        cnt = 5;                        // (Stage Dive has four or five of each)
     bool own = !strcmp(cfg.band_pick[r], "custom");
     if (own)
-        cur = cnt + 1;                  // the faces: "?", World Tour's, MY ROCKER
+        cur = cnt + 1;                  // the faces: "?", Stage Dive's, MY ROCKER
     bool changed = false;
 
     // the faces' row: on both pages
@@ -7582,7 +7582,7 @@ static void rockers_screen(void)
         if (changed)
             changed_t = now_s;
     } else {
-        // ---- World Tour's rocker: the row, and its value
+        // ---- Stage Dive's rocker: the row, and its value
         if (repeat & BTN_UP) {
             row = (row + RK_ROWS - 1) % RK_ROWS;
             ui_sound(SND_UI_MOVE);
@@ -7838,7 +7838,7 @@ static void rockers_screen(void)
         case RK_WHO:
             if (cur) {
                 const char * us = strchr(res.band_names[found[cur - 1]], '_');
-                snprintf(cap, sizeof(cap), "World Tour's %s %d", r == 0 ? "drummer" : r == 1 ? "singer" : r == 2 ? "guitarist" : "bassist",
+                snprintf(cap, sizeof(cap), "Stage Dive's %s %d", r == 0 ? "drummer" : r == 1 ? "singer" : r == 2 ? "guitarist" : "bassist",
                          us ? atoi(us + 1) : 1);
             } else
                 snprintf(cap, sizeof(cap), "A different one every song");
@@ -7882,16 +7882,16 @@ static void news_screen(void)
 #endif
     static const char * const lines[] = {
         "FOUR ON THIS DEVICE: up to four local players, each with their own smaller highway and score; plug in three controllers or guitars, pick the song, then Versus or Co-op.",
-        "GHSD: the band's close shots and the stages behind them now use the real World Tour geometry, textures and marks lifted from the game's own disc; the old stand-in venues are gone. The highway camera is unchanged.",
+        "GHSD: the band's close shots and the stages behind them now use the real Stage Dive geometry, textures and marks lifted from the game's own disc; the old stand-in venues are gone. The highway camera is unchanged.",
         "Guitar Hero: Stage Dive now updates every device from one release: the Vita, the phone, Windows and Linux all pick up the same build, and the update screen says what's coming before it downloads.",
-        "The menus have World Tour's black, red and gold again: the selected row's wedge is a stage light, the panels are stitched leather, and the logo has a red rule under it. The highway itself is untouched.",
-        "The band's close shots now use the real World Tour camera framing from the game's own camera QBs (the guitarist, singer, bassist and drummer), instead of an approximation.",
+        "The menus have Stage Dive's black, red and gold again: the selected row's wedge is a stage light, the panels are stitched leather, and the logo has a red rule under it. The highway itself is untouched.",
+        "The band's close shots now use the real Stage Dive camera framing from the game's own camera QBs (the guitarist, singer, bassist and drummer), instead of an approximation.",
         "The singer stands at her mic: the game pulled her back to her mark every frame by a point that swung 24 cm with each sway of her hips, so her whole body jerked side to side and her feet skated (7 to 8 cm a frame). Now it's her hips' stillest point (her sway: 10 to 20 cm, not 70), only her upper body turns to the crowd (her feet stay planted), her loop is four beats where she sings where she stands, and the mic-down loop is on the same spot: her planted feet move half a centimetre to a centimetre and a half a frame. The drummer is steadier on his stool for the same reason.",
         "The band in the stage view: on a PC or a phone (and on the Vita when they're big on the screen) each member is the whole model, not the small one with a quarter of the triangles and a blurred texture: sharper faces, hair, kit and guitars.",
-        "Venues: the TVs and jumbotrons showed a test card's colour bars (World Tour plays video on them): now they're screens that are off. Walls the export painted with a bumpy surface's blue map are plain grey, and the slabs covered in a whole sheet of crowd figures (Starwood's blue and red panels, the Forum's banner) are gone (the game draws its own crowd). Every venue is made again with these.",
+        "Venues: the TVs and jumbotrons showed a test card's colour bars (Stage Dive plays video on them): now they're screens that are off. Walls the export painted with a bumpy surface's blue map are plain grey, and the slabs covered in a whole sheet of crowd figures (Starwood's blue and red panels, the Forum's banner) are gone (the game draws its own crowd). Every venue is made again with these.",
         "FOUR ON THIS DEVICE: pick it on the main menu with three controllers or guitars plugged in. All four play the same song at once, each with a smaller highway and their own score; Versus is a race, Co-op one band meter and Star Power bar shared between everyone.",
         "TWO ON THIS DEVICE (Play Together, then Two on this device): a second player on a controller or a guitar plugged into the same Vita, phone or PC, their own highway beside yours. Versus (the higher score wins, nobody fails out) or Co-op (one band: one Rock meter between you, one Star Power bar, the scores added up). Player 1 plays on the device itself (its buttons, keyboard or screen), Player 2 on the controller; with two plugged in, one each. Pick Player 2's part and difficulty, then the song and your own part as usual; Retry keeps you both.",
-        "CREATE-A-ROCKER (Rockers, then MY ROCKER after the faces): your own singer, guitarist, bassist and drummer, made of anyone's parts. Name them, pick whose moves they have, then a head, hair, a top, arms and hands, legs and shoes from any of World Tour's eighteen (a part from a woman fits a man's body and the other way round) and an instrument from any of their kind; a skin tone, a hair colour and a colour each for the top, gloves, legs, shoes and instrument (their own, eight colours, black or white). SURPRISE ME makes one up. They play in every song once picked.",
+        "CREATE-A-ROCKER (Rockers, then MY ROCKER after the faces): your own singer, guitarist, bassist and drummer, made of anyone's parts. Name them, pick whose moves they have, then a head, hair, a top, arms and hands, legs and shoes from any of Stage Dive's eighteen (a part from a woman fits a man's body and the other way round) and an instrument from any of their kind; a skin tone, a hair colour and a colour each for the top, gloves, legs, shoes and instrument (their own, eight colours, black or white). SURPRISE ME makes one up. They play in every song once picked.",
         "PLAY TOGETHER, fixed: the song started on each device once it had loaded it (a Vita takes seconds), so the two played seconds apart all through, and each showed the other's score from that far back; now both load first and the song starts at one moment on both, and a device that stalls catches up by itself (tested with one loading 2.5 s slower: 10 ms apart). The results wait for the other's final score (each decided the winner on a score from before the last notes, or none, so the two could both say YOU WIN). A pause on either pauses both, and Resume counts down on both and goes on from the same place. Co-op is one band: one Rock meter between you (fail together), one Star Power bar (either one's phrases fill it, either one sets it off for both). Battle's attacks and knockouts cross as before.",
         "The band moves smoothly: the singer went from pose to pose six to thirteen times a second and stood still between (now every frame is in between her loops' poses), and so did everyone's Star Power jump and the drummer's count-in and last chord. With no drums charted (most downloaded songs) the drummer jolted every beat: he went straight to each stroke's landing; now he winds up and lands on the beat. A new stroke on another drum starts from where the last one left him. Out of a jump they no longer lurch half a metre across the stage (the jump travelled, and the loop they landed in was somewhere else).",
         "ROCKERS, redone: a tab for each member; their faces to pick from (or \"?\", a different one every song); a colour swatch each for their clothes, their hair and now their instrument too (the guitar, the bass, the drum kit, the mic stand: changing the clothes' colour no longer changes the guitar's); SURPRISE ME for a look made up at random, THEIR OWN LOOK to go back. Everything is a thing to tap, they turn when you drag them (or with the right stick), and held upright the choices are big with the rocker playing under them.",

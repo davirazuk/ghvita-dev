@@ -95,10 +95,9 @@ static int by_string(const void * a, const void * b)
     return strcmp((const char *)a, (const char *)b);
 }
 
-// the title: World Tour's own logo on its menu wall (not the picture with a made-up edition's name on it)
+// the title: Stage Dive's own logo on its menu wall (not the picture with a made-up edition's name on it)
 void res_title_art(void)
 {
-    // the Definitive Edition picture, logo and all
     draw_background(res.bg_title, WHITE);
 }
 
@@ -115,7 +114,7 @@ static const char * const tips[] = {
     "Calibrate from the main menu if the notes feel early or late.",
     "The Daily Song changes at midnight. Finish it every day to keep your streak.",
     "Check for newer charts from the song list's Select menu.",
-    "Each leg of the World Tour ends on a boss battle.",
+    "Each leg of the Stage Dive ends on a boss battle.",
     "Pick a title for your player card from any achievement you've unlocked.",
     "Race your best: GHOST shows how far ahead of your best run you are.",
 };
