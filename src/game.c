@@ -598,13 +598,15 @@ enum { CS_MEDIUM, CS_HERO, CS_FACE, CS_NECK, CS_DRUMS, CS_LINE, CS_WAIST, CS_COU
 static const CineShot cine_shots[CS_COUNT] = {
     // Framings from the real World Tour camera QBs (z_studio_cameras.txt): FOV and stand-off turned into metres of
     // height at the subject. Only the band's close shots change; the highway keeps its own camera.
-    [CS_MEDIUM] = {1, 0.02f, 1.48f, 1.30f, 26, 12, -7, -5, 4.0f, 0.25f, 0.42f},     // guitarist close-up: the framing that reads best in-game
-    [CS_HERO] = {2, 0.0f, 2.30f, 2.05f, 38, 24, -20, -16, 2.6f, 0.21f, 0.50f},       // from the floor, legs long
-    [CS_FACE] = {0, 0.07f, 1.25f, 1.12f, 34, 18, -8, -5, 3.4f, 0.50f, 0.30f},       // singer close-up: keep their head in shot
-    [CS_NECK] = {1, -0.06f, 1.20f, 1.02f, -30, -18, -2, 2, 2.8f, 0.23f, 0.46f},     // from the neck's side, the fret hand near
-    [CS_DRUMS] = {0, -0.12f, 1.35f, 1.22f, 22, 10, 22, 16, 4.2f, 0.21f, 0.29f},     // drummer close-up: over the kit
-    [CS_LINE] = {2, 0.25f, 5.0f, 4.5f, 10, -6, -8, -6, 8.0f, 0.50f, 0.27f},          // the whole band strung across
-    [CS_WAIST] = {1, -0.10f, 1.68f, 1.52f, -22, -8, -10, -8, 3.6f, 0.25f, 0.46f},   // bassist close-up
+    // Angles and stand-off from z_studio_cameras.txt, corrected for the engine's per-player side mirroring; height of
+    // frame kept readable (the raw 17-21 degree FOVs were far too tight at these distances).
+    [CS_MEDIUM] = {1, 0.02f, 1.48f, 1.30f, 30, 20, -3, -2, 2.12f, 0.25f, 0.42f},    // guitarist_closeup
+    [CS_HERO] = {2, 0.0f, 2.30f, 2.05f, 38, 24, -20, -16, 2.6f, 0.21f, 0.50f},      // from the floor, legs long
+    [CS_FACE] = {0, 0.07f, 1.25f, 1.12f, -28, -18, -20, -16, 1.40f, 0.50f, 0.30f},  // singer_closeup (mirrored side)
+    [CS_NECK] = {1, -0.06f, 1.20f, 1.02f, -30, -18, -2, 2, 2.8f, 0.23f, 0.46f},    // from the neck's side
+    [CS_DRUMS] = {0, -0.12f, 1.35f, 1.22f, 40, 26, -35, -28, 2.00f, 0.21f, 0.29f},  // drummer_closeup
+    [CS_LINE] = {2, 0.25f, 5.0f, 4.5f, 10, -6, -8, -6, 8.0f, 0.50f, 0.27f},         // the whole band strung across
+    [CS_WAIST] = {1, -0.10f, 1.68f, 1.52f, 61, 40, -15, -11, 1.90f, 0.25f, 0.46f},  // bassist_closeup
 };
 
 // where each stands in the band-line shot (metres: x across the stage, y up, z toward the audience)
