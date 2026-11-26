@@ -1,5 +1,10 @@
 # FUTURE_CLAUDE.md — read this before working on this repo
 
+**The user rejected the browser editions.** They were removed from the repo on 2026-11-25. Do not add them back,
+and do not spend time on web/WASM/CDN work. The project is the native C game and its four device builds.
+
+# FUTURE_CLAUDE.md — read this before working on this repo
+
 ## The user's actual goal (as of 2026-11-24)
 
 The user found **irxd/guitar-hero-vita** and says it is "better on every aspect". They want this project moved
@@ -146,6 +151,15 @@ The user says the plan was always a port. There are two honest paths:
    canvas; port that composition back into the native renderer.
 
 Ask the user which one they want before doing a large rewrite.
+
+## Research 2026-11-26: where the "real venues/4 players" look actually comes from
+
+The user asked about a recent Clone Hero mod with real GH/Rock Band venues. Findings, for the next AI:
+
+- The thing they are thinking of is mostly **YARG (Yet Another Rhythm Game)**: it has real venue support, full 4-player local band (guitar/bass/drums/vocals), Rock Band-style staging and lighting events; venues are community rips from GH/RB and are described as "pretty basic" but real. YARG has a strict anti-piracy stance, so do not pull charts/songs from there.
+- **Guitar Hero World Tour: Definitive Edition (GHWT:DE)** is the active PC mod of the actual game. It imports real venues, characters, animations and stage-specific scripted moments (e.g. the Three Heads/Aqueduct? style events) straight from the original games. Nexus Mods has many newer venue/character mods for it (Aerosmith venue, Sonic venue, added band members, physics on characters, 2026 dates). This is why it looks identical: it runs the real engine and real assets, not approximations.
+- Clone Hero itself still has no true venues; it uses chart backgrounds/video. Any "Rock Band mod for Clone Hero" is normally answered with "use YARG".
+- Takeaway for this repo: our standalone C game cannot be pixel-identical to GHWT by swapping baked meshes. Per `FUTURE_CLAUDE.md` option 2, the achievable path is to imitate the composition: drums back-centre on a riser, singer front-centre at the mic, guitarist left, bassist right, real QB camera angles, real venue art, crowd LOD, and 4 local players. Do not copy GHWT:DE/YARG code or assets; their licences (PolyForm NC for GDE/YARG, and the game's own EULA for rips) forbid shipping them.
 
 ## Known rough edges in this repo
 
