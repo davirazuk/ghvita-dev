@@ -44,6 +44,7 @@ static bool mp_picking;             // the song list picks the lobby's song (PLA
 static bool mp_round;               // a song played together is on (its results go back to the lobby)
 // TWO ON THIS DEVICE: the next song picked has a second player on a controller (their mode, part and difficulty)
 static bool duo_armed, quad_armed;
+static int duo_count = 2;
 static int duo_mode, duo_part = PART_BASS, duo_diff = 3;
 static bool result_duo;             // the results are two on this device's
 static void duo_begin(void);
@@ -1322,10 +1323,9 @@ static void main_menu(void)
         go(S_UPDATE);
         return;
     }
-    static const char * items[] = {"QUICKPLAY", "DAILY SONG", "STAGE DIVE", "PLAY TOGETHER", "FOUR ON THIS DEVICE",
-                                   "DOWNLOAD SONGS", "OPTIONS", "CALIBRATE", "CAREER", "ROCKERS", "EXIT"};
-    enum { M_QUICK, M_DAILY, M_TOUR, M_TOGETHER, M_FOUR, M_DOWNLOAD, M_OPTIONS, M_CALIBRATE, M_CAREER, M_ROCKERS, M_EXIT };
-    const int n = 11;
+    static const char * items[] = {"QUICKPLAY", "DAILY SONG", "STAGE DIVE", "PLAY TOGETHER", "DOWNLOAD SONGS", "OPTIONS", "CALIBRATE", "CAREER", "ROCKERS", "EXIT"};
+    enum { M_QUICK, M_DAILY, M_TOUR, M_TOGETHER, M_DOWNLOAD, M_OPTIONS, M_CALIBRATE, M_CAREER, M_ROCKERS, M_EXIT };
+    const int n = 10;
     if (repeat & BTN_UP) {
         menu_index = (menu_index + n - 1) % n;
         ui_sound(SND_UI_MOVE);
@@ -1363,17 +1363,6 @@ static void main_menu(void)
         else if (which == M_TOGETHER) {
             mp_row = 0;
             go(S_MULTI);
-        }
-        else if (which == M_FOUR) {
-            if (plat_player_devices() < 3) {
-                ui_sound(SND_UI_BACK);
-                say("Plug in three controllers or guitars for Players 2, 3 and 4 first");
-            } else {
-                ui_sound(SND_UI_SELECT);
-                quad_armed = true;
-                duo_armed = false;
-                go(songs_count() ? S_SONGS : S_EMPTY);
-            }
         }
         else if (which == M_DOWNLOAD)
             go(S_DOWNLOAD);
@@ -8304,7 +8293,7 @@ static void duo_begin(void)
 
 static void duo_screen(void)
 {
-    enum { D_MODE, D_PART, D_DIFF, D_GO, D_ROWS };
+    enum { D_COUNT, D_MODE, D_PART, D_DIFF, D_GO, D_ROWS };
     static const int parts[] = {PART_GUITAR, PART_BASS, PART_DRUMS, PART_RHYTHM, PART_KEYS, PART_COOP};
     static int row;
     int ctrls = plat_player_devices();
@@ -8321,7 +8310,9 @@ static void duo_screen(void)
         lr = 1;
     if (lr) {
         ui_sound(SND_UI_MOVE);
-        if (row == D_MODE)
+        if (row == D_COUNT)
+            duo_count = duo_count == 2 ? 3 : duo_count == 3 ? 4 : 2;
+        else if (row == D_MODE)
             duo_mode = duo_mode == 2 ? 0 : 2;
         else if (row == D_PART) {
             int at = 0;
@@ -8333,12 +8324,12 @@ static void duo_screen(void)
             duo_diff = (duo_diff + lr + 4) % 4;
     }
     if ((pressed & BTN_CROSS) && row == D_GO) {
-        if (ctrls < 1) {
+        if (ctrls < duo_count - 1) {
             ui_sound(SND_UI_BACK);
-            say("Plug in a controller or a guitar for Player 2 first");
+            say(duo_count == 2 ? "Plug in a controller or a guitar for Player 2 first" : "Plug in a controller or guitar for each extra player first");
         } else {
             ui_sound(SND_UI_SELECT);
-            duo_armed = true; quad_armed = false;
+            duo_armed = true; quad_armed = duo_count >= 3;
             go(songs_count() ? S_SONGS : S_EMPTY);
             return;
         }
@@ -8353,9 +8344,9 @@ static void duo_screen(void)
     gfx_begin(0, 0, 0);
     gfx_2d();
     draw_background(res.bg_menu, WHITE);
-    banner("TWO ON THIS DEVICE");
+    banner("PLAY TOGETHER ON THIS DEVICE");
     panel(40, 104, 500, 300);
-    const char * labels[D_ROWS] = {"How", "Player 2 plays", "Player 2's difficulty", "PICK THE SONG"};
+    const char * labels[D_ROWS] = {"Players", "How", "Player 2 plays", "Player 2's difficulty", "PICK THE SONG"};
     for (int i = 0; i < D_ROWS; i++) {
         float y = 122 + i * 62;
         bool on = i == row;
@@ -8364,7 +8355,9 @@ static void duo_screen(void)
         tap_pick(48, y - 4, 484, 54, i - row);
         font_draw(res.ui, labels[i], 66, y + 8, 24, on ? RGBA(255, 230, 150, 255) : RGBA(225, 215, 200, 255), ALIGN_LEFT);
         char v[48] = "";
-        if (i == D_MODE)
+        if (i == D_COUNT)
+            snprintf(v, sizeof(v), "< %d players >", duo_count);
+        else if (i == D_MODE)
             snprintf(v, sizeof(v), "< %s >", duo_mode == 2 ? "Co-op (a band)" : "Versus");
         else if (i == D_PART)
             snprintf(v, sizeof(v), "< %s >", part_name(duo_part));
