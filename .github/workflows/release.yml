@@ -84,7 +84,7 @@ jobs:
           # The last release's VPK still has the old stand-in stages. When this commit carries the real X360 bake,
           # put that bake back after the copy above so the device builds actually ship it.
           if [ -f assets/venue3d/x360.txt ]; then
-            git checkout -- assets/venue3d assets/band3d assets/bg_title.jpg
+            git checkout -- assets/venue3d assets/band3d assets/bg_title.jpg assets/raw
             echo "$(find assets/venue3d assets/band3d -type f | wc -l) real X360 models and Stage Dive title restored from this commit"
           fi
 
