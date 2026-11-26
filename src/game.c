@@ -598,13 +598,13 @@ enum { CS_MEDIUM, CS_HERO, CS_FACE, CS_NECK, CS_DRUMS, CS_LINE, CS_WAIST, CS_COU
 static const CineShot cine_shots[CS_COUNT] = {
     // Framings from the real World Tour camera QBs (z_studio_cameras.txt): FOV and stand-off turned into metres of
     // height at the subject. Only the band's close shots change; the highway keeps its own camera.
-    [CS_MEDIUM] = {1, 0.0f, 1.48f, 1.30f, 30, 20, -2, -2, 2.12f, 0.25f, 0.42f},     // guitarist_closeup: QB angle, readable framing
+    [CS_MEDIUM] = {1, 0.02f, 1.48f, 1.30f, 26, 12, -7, -5, 4.0f, 0.25f, 0.42f},     // guitarist close-up: the framing that reads best in-game
     [CS_HERO] = {2, 0.0f, 2.30f, 2.05f, 38, 24, -20, -16, 2.6f, 0.21f, 0.50f},       // from the floor, legs long
-    [CS_FACE] = {1, 0.0f, 1.25f, 1.12f, 40, 26, -16, -13, 2.15f, 0.50f, 0.30f},     // singer_closeup: QB angle, readable framing
-    [CS_NECK] = {1, -0.06f, 1.20f, 1.02f, -30, -18, -2, 2, 2.8f, 0.23f, 0.46f},     // from the neck's side, the fret hand near (aimed between it and the chest)
-    [CS_DRUMS] = {0, 0.0f, 1.35f, 1.22f, 40, 26, -35, -28, 2.0f, 0.21f, 0.29f},     // drummer_closeup: QB angle, readable framing
+    [CS_FACE] = {0, 0.07f, 1.25f, 1.12f, 34, 18, -8, -5, 3.4f, 0.50f, 0.30f},       // singer close-up: keep their head in shot
+    [CS_NECK] = {1, -0.06f, 1.20f, 1.02f, -30, -18, -2, 2, 2.8f, 0.23f, 0.46f},     // from the neck's side, the fret hand near
+    [CS_DRUMS] = {0, -0.12f, 1.35f, 1.22f, 22, 10, 22, 16, 4.2f, 0.21f, 0.29f},     // drummer close-up: over the kit
     [CS_LINE] = {2, 0.25f, 5.0f, 4.5f, 10, -6, -8, -6, 8.0f, 0.50f, 0.27f},          // the whole band strung across
-    [CS_WAIST] = {1, 0.0f, 1.68f, 1.52f, 50, 32, -14, -11, 1.9f, 0.25f, 0.46f},     // bassist_closeup: QB angle, readable framing
+    [CS_WAIST] = {1, -0.10f, 1.68f, 1.52f, -22, -8, -10, -8, 3.6f, 0.25f, 0.46f},   // bassist close-up
 };
 
 // where each stands in the band-line shot (metres: x across the stage, y up, z toward the audience)
@@ -2431,7 +2431,7 @@ static void band_frame(Tex * t, int f, float cw, float ch, float x, float bottom
 }
 
 // the Star Power jump's height off the floor in metres, frame by frame (tools/band.py prints it as SINGER_RISE)
-#define SINGER_JUMP_S 1.07f
+#define SINGER_JUMP_S 0.86f   // a shorter lift: the old 1.07 s held the jump past its last frame and snapped back
 static const float singer_rise[16] = {0.000f, 0.005f, 0.000f, 0.000f, 0.000f, 0.000f, 0.092f, 0.197f,
                                       0.231f, 0.196f, 0.180f, 0.145f, 0.063f, 0.000f, 0.000f, 0.000f};
 
@@ -2971,6 +2971,22 @@ static void draw_band(double beat)
                     d3.pos[1] = up * 0.3f - G.cine_aim[1];       // the camera goes up with a leap: they stay in the picture
                     d3.pos[2] = -(syw * G.cine_aim[0] + cyw * G.cine_aim[2]);
                     G.cine_fade = 0;
+                }
+                if (!cine && G.venue3d) {
+                    // Wide stage view: work their own patch of floor. Only sideways/depth drift is added here; the
+                    // jump's up is already in the pose's anchor, so never add it twice.
+                    float t = (float)G.t;
+                    if (r == 1) {
+                        d3.pos[0] = 0.85f * sinf(t * 0.21f);
+                        d3.pos[2] = 0.35f * sinf(t * 0.13f + 0.8f);
+                    } else if (r >= 2) {
+                        float side = r == 2 ? 1.0f : -1.0f;
+                        d3.pos[0] = side * (0.45f + 0.28f * sinf(t * 0.29f + side));
+                        d3.pos[2] = 0.22f * sinf(t * 0.17f + side * 1.7f);
+                        d3.yaw += 0.18f * sinf(t * 0.23f + side);
+                    } else {
+                        d3.pos[0] = 0.07f * sinf(t * 0.35f);
+                    }
                 }
                 // lit as a stage is: a hard key from the side the camera isn't on, the show's colour on the edges
                 d3.key[0] = cc.yaw > 0 ? 0.75f : -0.75f;
