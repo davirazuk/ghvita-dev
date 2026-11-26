@@ -261,29 +261,39 @@ static struct {
     float song_speed;                   // the music's speed: practice's, or the Options' Song speed
     // two playing on this device: this is the second player's (their notes and judging only: the show is the first's)
     bool second;
+    int player_index;                   // which local player this state belongs to (0 the first)
     uint8_t keys_was;                   // a keyboard's frets last frame
     uint8_t strum_was;                  // the strum last frame (a strum's its going down)
     double fret_play_t;                  // the last note played on its fret alone (strum mode's leniency)
 } G;
 
-// Two playing on this device, a controller each (game_duo_start): the second player's state in G_two, swapped into G
-// for their frame and their highway (the stage, the band, the sound are the first player's); their pad as main.c reads it
-static __typeof__(G) G_two;
+// Up to four playing on this device, a controller each: players 2..4 keep their own state in G_extra, swapped into G
+// for their frame and their highway (the stage, the band, the sound are the first player's)
+static __typeof__(G) G_extra[3];
+#define DUO_MAX 4
 static struct {
     bool on;
-    int mode;                           // 0 versus (a race of scores, nobody fails), 2 co-op (a band: one meter, one bar)
-    Pad pad;
-    uint32_t pressed, was;
-    float sp_seen[2];
-    bool on_seen[2];
+    int players;                        // total local players, 2..4
+    int mode;                           // 0 versus (a race of scores, nobody fails), 2 co-op (one meter, one bar)
+    Pad pad[DUO_MAX - 1];
+    uint32_t pressed[DUO_MAX - 1], was[DUO_MAX - 1];
+    float sp_seen[DUO_MAX];
+    bool on_seen[DUO_MAX];
 } duo;
 
-static void duo_swap(void)
+static __typeof__(G) * duo_state(int who)
 {
+    return who <= 0 ? &G : &G_extra[who - 1];
+}
+
+static void duo_swap(int who)
+{
+    if (who <= 0)
+        return;
     static __typeof__(G) t;
     memcpy(&t, &G, sizeof(G));
-    memcpy(&G, &G_two, sizeof(G));
-    memcpy(&G_two, &t, sizeof(G));
+    memcpy(&G, &G_extra[who - 1], sizeof(G));
+    memcpy(&G_extra[who - 1], &t, sizeof(G));
 }
 
 // Guitar Flash's own rules, as its HTML5 engine has them (guitarflash.com's mainGame.js, read 2026-11-13). Its clock
@@ -3677,20 +3687,23 @@ void game_duo_stop(void)
 {
     if (!duo.on)
         return;
-    duo_swap();
-    free(G.roll);
-    free(G.roll_mate);
-    free(G.drum_notes);
-    free(G.state);
-    free(G.got);
-    free(G.got_t);
-    free(G.phrase);
-    free(G.phrase_ok);
-    free(G.solo);
-    free(G.solo_hit);
-    duo_swap();
-    memset(&G_two, 0, sizeof(G_two));
+    for (int w = 1; w < duo.players; w++) {
+        duo_swap(w);
+        free(G.roll);
+        free(G.roll_mate);
+        free(G.drum_notes);
+        free(G.state);
+        free(G.got);
+        free(G.got_t);
+        free(G.phrase);
+        free(G.phrase_ok);
+        free(G.solo);
+        free(G.solo_hit);
+        duo_swap(w);
+        memset(&G_extra[w - 1], 0, sizeof(G_extra[w - 1]));
+    }
     duo.on = false;
+    duo.players = 0;
 }
 
 bool game_start(Song * song, int part, int diff)
@@ -3840,18 +3853,20 @@ void game_restart(void)
 {
     reset_play();
     if (duo.on) {
-        // the second player from the top too, on the first's new start
+        // every local player from the top too, on the first's new start
         double t = G.t, lead = G.lead_in;
-        duo_swap();
-        reset_judging();
-        G.t = t;
-        G.lead_in = lead;
-        G.paused = false;
-        duo_swap();
-        duo.sp_seen[0] = duo.sp_seen[1] = 0;
-        duo.on_seen[0] = duo.on_seen[1] = false;
-        duo.was = 0;                // a button held over Retry isn't a fresh press for player 2
-        duo.pressed = 0;
+        for (int w = 1; w < duo.players; w++) {
+            duo_swap(w);
+            reset_judging();
+            G.t = t;
+            G.lead_in = lead;
+            G.paused = false;
+            duo_swap(w);
+        }
+        memset(duo.sp_seen, 0, sizeof(duo.sp_seen));
+        memset(duo.on_seen, 0, sizeof(duo.on_seen));
+        memset(duo.was, 0, sizeof(duo.was));      // a button held over Retry isn't a fresh press
+        memset(duo.pressed, 0, sizeof(duo.pressed));
     }
 }
 
@@ -4181,8 +4196,12 @@ static float band_rock(void)
 {
     if (versus.on && versus.mode == 2)
         return (G.rock + (versus.failed ? 0 : versus.rock)) / 2;
-    if (duo.on && duo.mode == 2)
-        return (G.rock + (G_two.failed ? 0 : G_two.rock)) / 2;
+    if (duo.on && duo.mode == 2) {
+        float sum = G.rock;
+        for (int w = 1; w < duo.players; w++)
+            sum += duo_state(w)->failed ? 0 : duo_state(w)->rock;
+        return sum / duo.players;
+    }
     return G.rock;
 }
 
@@ -4212,17 +4231,18 @@ static void activate_sp(void);
 
 // the second player on this device: their part and difficulty, after game_start (the first's). A copy of the first's
 // state with their own notes in it, never drawn but for their highway and score
-bool game_duo_start(int part, int diff, int mode)
+static bool duo_add_player(int who, int part, int diff)
 {
-    game_duo_stop();
-    if (!G.part || !G.chart || G.vocal || part == PART_VOCALS || G.replaying || practice.on)
+    if (who < 1 || who >= DUO_MAX || !G.part || !G.chart || G.vocal || part == PART_VOCALS ||
+        G.replaying || practice.on)
         return false;
     const Part * p = chart_part(G.chart, part, diff);
     if (!p || !p->note_count)
         return false;
-    memcpy(&G_two, &G, sizeof(G));
-    duo_swap();
+    memcpy(&G_extra[who - 1], &G, sizeof(G));
+    duo_swap(who);
     G.second = true;
+    G.player_index = who;
     G.keys_was = 0;
     G.part = p;
     G.part_id = part;
@@ -4249,13 +4269,34 @@ bool game_duo_start(int part, int diff, int mode)
     if (G.song && G.drum_stem_count == G.song->stem_count)
         G.drum_stem_count = 0;
     reset_judging();
-    duo_swap();
+    duo_swap(who);
+    return true;
+}
+
+bool game_duo_start(int part, int diff, int mode)
+{
+    game_duo_stop();
+    if (!duo_add_player(1, part, diff))
+        return false;
     duo.on = true;
+    duo.players = 2;
     duo.mode = mode == 2 ? 2 : 0;
-    duo.was = 0;
-    duo.sp_seen[0] = duo.sp_seen[1] = 0;
-    duo.on_seen[0] = duo.on_seen[1] = false;
-    plat_log("duo: second player on %s %s, %s", part_name(part), diff_name(diff), duo.mode == 2 ? "co-op" : "versus");
+    memset(duo.was, 0, sizeof(duo.was));
+    memset(duo.pressed, 0, sizeof(duo.pressed));
+    memset(duo.sp_seen, 0, sizeof(duo.sp_seen));
+    memset(duo.on_seen, 0, sizeof(duo.on_seen));
+    plat_log("duo: player 2 on %s %s, %s", part_name(part), diff_name(diff), duo.mode == 2 ? "co-op" : "versus");
+    return true;
+}
+
+bool game_duo_add(int part, int diff)
+{
+    if (!duo.on || duo.players >= DUO_MAX)
+        return false;
+    if (!duo_add_player(duo.players, part, diff))
+        return false;
+    int w = duo.players++;
+    plat_log("duo: player %d on %s %s", w + 1, part_name(part), diff_name(diff));
     return true;
 }
 
@@ -4267,18 +4308,27 @@ bool game_duo_on(void)
 void game_duo_autoplay(bool on)
 {
     if (duo.on)
-        G_two.autoplay = on;
+        for (int w = 1; w < duo.players; w++)
+            duo_state(w)->autoplay = on;
 }
 
 void game_duo_pad(const Pad * pad)
 {
+    game_duo_set_pad(1, pad);
+}
+
+void game_duo_set_pad(int who, const Pad * pad)
+{
+    if (!duo.on || who < 1 || who >= duo.players)
+        return;
 #ifndef __vita__
     if (getenv("GHV_DUOLOG") && (pad->key_frets || pad->key_strum || pad->buttons))
-        fprintf(stderr, "duo pad t%.3f frets %02x strum %02x buttons %x guitar %d\n", G.t, pad->key_frets, pad->key_strum, pad->buttons, pad->guitar);
+        fprintf(stderr, "duo pad %d t%.3f frets %02x strum %02x buttons %x guitar %d\n",
+                who + 1, G.t, pad->key_frets, pad->key_strum, pad->buttons, pad->guitar);
 #endif
-    duo.pad = *pad;
-    duo.pressed = pad->buttons & ~duo.was;
-    duo.was = pad->buttons;
+    duo.pad[who - 1] = *pad;
+    duo.pressed[who - 1] = pad->buttons & ~duo.was[who - 1];
+    duo.was[who - 1] = pad->buttons;
 }
 
 // co-op on one device: one Star Power bar (what either gains, both have; either sets it off for both)
@@ -4286,25 +4336,30 @@ static void duo_share(void)
 {
     if (!duo.on || duo.mode != 2)
         return;
-    float g1 = G.sp - duo.sp_seen[0], g2 = G_two.sp - duo.sp_seen[1];
-    if (g1 > 0.001f)
-        G_two.sp = fminf(1, G_two.sp + g1);
-    if (g2 > 0.001f)
-        G.sp = fminf(1, G.sp + g2);
-    bool on1 = G.sp_active && !duo.on_seen[0], on2 = G_two.sp_active && !duo.on_seen[1];
-    if (on1 && !G_two.sp_active) {
-        duo_swap();
-        G.sp = fmaxf(G.sp, 0.5f);
-        activate_sp();
-        duo_swap();
-    } else if (on2 && !G.sp_active) {
-        G.sp = fmaxf(G.sp, 0.5f);
-        activate_sp();
+    for (int w = 0; w < duo.players; w++) {
+        __typeof__(G) * s = duo_state(w);
+        float gain = s->sp - duo.sp_seen[w];
+        if (gain > 0.001f)
+            for (int k = 0; k < duo.players; k++)
+                if (k != w)
+                    duo_state(k)->sp = fminf(1, duo_state(k)->sp + gain);
+        bool just_on = s->sp_active && !duo.on_seen[w];
+        if (just_on) {
+            bool any = false;
+            for (int k = 0; k < duo.players; k++)
+                if (duo_state(k)->sp_active)
+                    any = true;
+            if (!any) {
+                // the show is the first player's: put the shared bar on them and light it
+                G.sp = fmaxf(G.sp, 0.5f);
+                activate_sp();
+            }
+        }
     }
-    duo.sp_seen[0] = G.sp;
-    duo.sp_seen[1] = G_two.sp;
-    duo.on_seen[0] = G.sp_active;
-    duo.on_seen[1] = G_two.sp_active;
+    for (int w = 0; w < duo.players; w++) {
+        duo.sp_seen[w] = duo_state(w)->sp;
+        duo.on_seen[w] = duo_state(w)->sp_active;
+    }
 }
 
 Result game_duo_result(void)
@@ -4313,9 +4368,9 @@ Result game_duo_result(void)
     memset(&r, 0, sizeof(r));
     if (!duo.on)
         return r;
-    duo_swap();
+    duo_swap(1);
     r = game_result();
-    duo_swap();
+    duo_swap(1);
     return r;
 }
 
@@ -4532,7 +4587,11 @@ static void rock_change(float d)
     // co-op: one meter for the band, the two players' between them: one out of it plays on while the band has some,
     // and the band fails together (the other's failing fails this one too)
     bool coop = (versus.on && versus.mode == 2) || (duo.on && duo.mode == 2);
-    bool other_out = versus.on ? versus.failed : duo.on && G_two.failed;
+    bool other_out = versus.on ? versus.failed : false;
+    if (duo.on)
+        for (int w = 0; w < duo.players; w++)
+            if (w != G.player_index && duo_state(w)->failed)
+                other_out = true;
     bool carried = coop && !other_out && band_rock() > 0.01f;
     if (coop && other_out && !G.failed && (!cfg.nofail) && !G.autoplay && !practice.on) {
         G.failed = true;
@@ -5830,17 +5889,19 @@ int game_update(const Pad * pad, uint32_t pressed)
     if (G.paused || !G.part)
         return GAME_PAUSE;
     if (!G.replaying && duo.on) {
-        // two on this device: the first's frame (the song, the show), then the second's (their notes only)
+        // the first player's frame (the song, the show), then each other player's notes only
         int r = game_tick(pad, pressed, NULL);
         if (r == GAME_PAUSE)
             return r;
-        duo_swap();
-        int r2 = game_tick(&duo.pad, duo.pressed, NULL);
-        duo_swap();
-        duo.pressed = 0;
+        for (int w = 1; w < duo.players; w++) {
+            duo_swap(w);
+            int rw = game_tick(&duo.pad[w - 1], duo.pressed[w - 1], NULL);
+            duo_swap(w);
+            duo.pressed[w - 1] = 0;
+            if (rw == GAME_PAUSE)
+                return GAME_PAUSE;      // anybody's Start pauses the song
+        }
         duo_share();
-        if (r2 == GAME_PAUSE)
-            return GAME_PAUSE;          // (either one's Start pauses the song)
         return r;
     }
     if (!G.replaying)
@@ -8033,8 +8094,17 @@ vocal_strip_done:
 #define DUO_SCALE 0.62f
 static const float * duo_proj(const float * P, int who)
 {
-    static float out[2][16];
-    float s = DUO_SCALE, ox = who ? 0.47f : -0.47f, oy = -(1 - DUO_SCALE);
+    static float out[DUO_MAX][16];
+    float s = duo.players > 2 ? 0.46f : DUO_SCALE;
+    float ox, oy;
+    if (duo.players <= 2) {
+        ox = who ? 0.47f : -0.47f;
+        oy = -(1 - s);
+    } else {
+        // two by two: 1 top-left, 2 top-right, 3 bottom-left, 4 bottom-right
+        ox = (who & 1) ? 0.52f : -0.52f;
+        oy = (who & 2) ? -(1 - s) * 0.52f : -(1 - s);
+    }
     for (int c = 0; c < 4; c++) {
         out[who][c * 4 + 0] = s * P[c * 4 + 0] + ox * P[c * 4 + 3];
         out[who][c * 4 + 1] = s * P[c * 4 + 1] + oy * P[c * 4 + 3];
@@ -8103,10 +8173,10 @@ void game_draw(void)
     }
     if (G.sp_flash > 0.02f && cfg.flashes < 2)
         gfx_rect(0, 0, SCREEN_W, SCREEN_H, RGBA(80, 160, 255, (int)(G.sp_flash * (cfg.flashes ? 25 : 70))));
-    // two on this device: each one's highway in their half of the screen, a little smaller, and their score under it
-    for (int who = 0; who < (duo.on ? 2 : 1); who++) {
+    // every local player gets their own smaller highway and score
+    for (int who = 0; who < (duo.on ? duo.players : 1); who++) {
         if (who)
-            duo_swap();
+            duo_swap(who);
         if (!G.vocal && !G.view_mode) {
             static float shook[16];
             proj_now = battle_proj(shook) ? shook : G.proj;
@@ -8127,7 +8197,18 @@ void game_draw(void)
         }
         if (!G.view_mode) {
             if (duo.on) {
-                gfx_2d_xform(DUO_SCALE, who ? SCREEN_W * (1 - DUO_SCALE) : 0, SCREEN_H * (1 - DUO_SCALE));
+                float s = duo.players > 2 ? 0.46f : DUO_SCALE;
+                float x = 0, y = SCREEN_H * (1 - s);
+                if (duo.players <= 2) {
+                    if (who)
+                        x = SCREEN_W * (1 - s);
+                } else {
+                    if (who & 1)
+                        x = SCREEN_W * (1 - s);
+                    if (!(who & 2))
+                        y = SCREEN_H * (1 - s) * 0.52f;
+                }
+                gfx_2d_xform(s, x, y);
                 gfx_2d();
             }
             draw_hud();
@@ -8137,7 +8218,7 @@ void game_draw(void)
             }
         }
         if (who)
-            duo_swap();
+            duo_swap(who);
     }
     if (G.fail_frames) {
         float f = (float)G.fail_frames / FAIL_FRAMES;

@@ -43,7 +43,7 @@
 static bool mp_picking;             // the song list picks the lobby's song (PLAY TOGETHER)
 static bool mp_round;               // a song played together is on (its results go back to the lobby)
 // TWO ON THIS DEVICE: the next song picked has a second player on a controller (their mode, part and difficulty)
-static bool duo_armed;
+static bool duo_armed, quad_armed;
 static int duo_mode, duo_part = PART_BASS, duo_diff = 3;
 static bool result_duo;             // the results are two on this device's
 static void duo_begin(void);
@@ -1310,7 +1310,7 @@ static void menu_rocker(int r, const char * name, int look, float cx, float cy, 
 
 static void main_menu(void)
 {
-    duo_armed = false;                  // (two on this device lasts till the main menu)
+    duo_armed = quad_armed = false;     // (local players last till the main menu)
     static int offered;                 // the build last put up: a newer one found later is offered too
     menu_music();
     update_check(gap_s > 60);           // back from sleep: the Wi-Fi's up again, and builds may have come out
@@ -1322,10 +1322,10 @@ static void main_menu(void)
         go(S_UPDATE);
         return;
     }
-    static const char * items[] = {"QUICKPLAY", "DAILY SONG", "STAGE DIVE", "PLAY TOGETHER", "DOWNLOAD SONGS", "OPTIONS",
-                                   "CALIBRATE", "CAREER", "ROCKERS", "EXIT"};
-    enum { M_QUICK, M_DAILY, M_TOUR, M_TOGETHER, M_DOWNLOAD, M_OPTIONS, M_CALIBRATE, M_CAREER, M_ROCKERS, M_EXIT };
-    const int n = 10;
+    static const char * items[] = {"QUICKPLAY", "DAILY SONG", "STAGE DIVE", "PLAY TOGETHER", "FOUR ON THIS DEVICE",
+                                   "DOWNLOAD SONGS", "OPTIONS", "CALIBRATE", "CAREER", "ROCKERS", "EXIT"};
+    enum { M_QUICK, M_DAILY, M_TOUR, M_TOGETHER, M_FOUR, M_DOWNLOAD, M_OPTIONS, M_CALIBRATE, M_CAREER, M_ROCKERS, M_EXIT };
+    const int n = 11;
     if (repeat & BTN_UP) {
         menu_index = (menu_index + n - 1) % n;
         ui_sound(SND_UI_MOVE);
@@ -1363,6 +1363,17 @@ static void main_menu(void)
         else if (which == M_TOGETHER) {
             mp_row = 0;
             go(S_MULTI);
+        }
+        else if (which == M_FOUR) {
+            if (plat_player_devices() < 3) {
+                ui_sound(SND_UI_BACK);
+                say("Plug in three controllers or guitars for Players 2, 3 and 4 first");
+            } else {
+                ui_sound(SND_UI_SELECT);
+                quad_armed = true;
+                duo_armed = false;
+                go(songs_count() ? S_SONGS : S_EMPTY);
+            }
         }
         else if (which == M_DOWNLOAD)
             go(S_DOWNLOAD);
@@ -4108,7 +4119,7 @@ static void select_screen(void)
         if (game_start(s, sel_part, sel_diff)) {
             practicing = false;
             game_set_autoplay(autoplay);
-            if (duo_armed && !tour_on)
+            if ((duo_armed || quad_armed) && !tour_on)
                 duo_begin();
             go(S_PLAY);
             draw_select(s, true);
@@ -4673,9 +4684,11 @@ static void play_screen(void)
         return;
     }
     if (game_duo_on()) {
-        Pad p2;
-        plat_poll_player(1, &p2);
-        game_duo_pad(&p2);
+        for (int w = 1; w < 4; w++) {
+            Pad p;
+            if (plat_poll_player(w, &p))
+                game_duo_set_pad(w, &p);
+        }
     }
     int r = game_update(&pad, pressed);
     if (r == GAME_PAUSE) {
@@ -5002,7 +5015,7 @@ static void results_screen(void)
             game_battle(result.rival_level);    // a battle's retry is a battle again, at the same rival level
         if (game_start(s, result.part, result.diff)) {
             game_set_autoplay(autoplay);
-            if (result_duo && duo_armed)
+            if (result_duo && (duo_armed || quad_armed))
                 duo_begin();                // (two on this device: both again)
             go(S_PLAY);
         }
@@ -7868,6 +7881,7 @@ static void news_screen(void)
         go(S_TITLE);
 #endif
     static const char * const lines[] = {
+        "FOUR ON THIS DEVICE: up to four local players, each with their own smaller highway and score; plug in three controllers or guitars, pick the song, then Versus or Co-op.",
         "GHSD: the band's close shots and the stages behind them now use the real World Tour geometry, textures and marks lifted from the game's own disc; the old stand-in venues are gone. The highway camera is unchanged.",
         "Guitar Hero: Stage Dive now updates every device from one release: the Vita, the phone, Windows and Linux all pick up the same build, and the update screen says what's coming before it downloads.",
         "The menus have World Tour's black, red and gold again: the selected row's wedge is a stage light, the panels are stitched leather, and the logo has a red rule under it. The highway itself is untouched.",
@@ -7875,6 +7889,7 @@ static void news_screen(void)
         "The singer stands at her mic: the game pulled her back to her mark every frame by a point that swung 24 cm with each sway of her hips, so her whole body jerked side to side and her feet skated (7 to 8 cm a frame). Now it's her hips' stillest point (her sway: 10 to 20 cm, not 70), only her upper body turns to the crowd (her feet stay planted), her loop is four beats where she sings where she stands, and the mic-down loop is on the same spot: her planted feet move half a centimetre to a centimetre and a half a frame. The drummer is steadier on his stool for the same reason.",
         "The band in the stage view: on a PC or a phone (and on the Vita when they're big on the screen) each member is the whole model, not the small one with a quarter of the triangles and a blurred texture: sharper faces, hair, kit and guitars.",
         "Venues: the TVs and jumbotrons showed a test card's colour bars (World Tour plays video on them): now they're screens that are off. Walls the export painted with a bumpy surface's blue map are plain grey, and the slabs covered in a whole sheet of crowd figures (Starwood's blue and red panels, the Forum's banner) are gone (the game draws its own crowd). Every venue is made again with these.",
+        "FOUR ON THIS DEVICE: pick it on the main menu with three controllers or guitars plugged in. All four play the same song at once, each with a smaller highway and their own score; Versus is a race, Co-op one band meter and Star Power bar shared between everyone.",
         "TWO ON THIS DEVICE (Play Together, then Two on this device): a second player on a controller or a guitar plugged into the same Vita, phone or PC, their own highway beside yours. Versus (the higher score wins, nobody fails out) or Co-op (one band: one Rock meter between you, one Star Power bar, the scores added up). Player 1 plays on the device itself (its buttons, keyboard or screen), Player 2 on the controller; with two plugged in, one each. Pick Player 2's part and difficulty, then the song and your own part as usual; Retry keeps you both.",
         "CREATE-A-ROCKER (Rockers, then MY ROCKER after the faces): your own singer, guitarist, bassist and drummer, made of anyone's parts. Name them, pick whose moves they have, then a head, hair, a top, arms and hands, legs and shoes from any of World Tour's eighteen (a part from a woman fits a man's body and the other way round) and an instrument from any of their kind; a skin tone, a hair colour and a colour each for the top, gloves, legs, shoes and instrument (their own, eight colours, black or white). SURPRISE ME makes one up. They play in every song once picked.",
         "PLAY TOGETHER, fixed: the song started on each device once it had loaded it (a Vita takes seconds), so the two played seconds apart all through, and each showed the other's score from that far back; now both load first and the song starts at one moment on both, and a device that stalls catches up by itself (tested with one loading 2.5 s slower: 10 ms apart). The results wait for the other's final score (each decided the winner on a score from before the last notes, or none, so the two could both say YOU WIN). A pause on either pauses both, and Resume counts down on both and goes on from the same place. Co-op is one band: one Rock meter between you (fail together), one Star Power bar (either one's phrases fill it, either one sets it off for both). Battle's attacks and knockouts cross as before.",
@@ -8269,8 +8284,22 @@ static void duo_begin(void)
             ok = (duo_diff - d >= 0 && game_duo_start(part, duo_diff - d, duo_mode)) ||
                  (duo_diff + d <= 3 && game_duo_start(part, duo_diff + d, duo_mode));
     }
-    if (!ok)
+    if (!ok) {
         say("Player 2 has nothing to play in this song: Player 1 plays alone");
+        return;
+    }
+    if (quad_armed) {
+        plat_players(4);
+        static const int more[] = {PART_BASS, PART_DRUMS};
+        for (int k = 0; k < 2; k++) {
+            bool added = false;
+            for (int d = 0; d < 4 && !added; d++)
+                added = (duo_diff - d >= 0 && game_duo_add(more[k], duo_diff - d)) ||
+                        (duo_diff + d <= 3 && game_duo_add(more[k], duo_diff + d));
+            if (!added)
+                say(k ? "Player 4 has nothing to play in this song" : "Player 3 has nothing to play in this song");
+        }
+    }
 }
 
 static void duo_screen(void)
@@ -8309,14 +8338,14 @@ static void duo_screen(void)
             say("Plug in a controller or a guitar for Player 2 first");
         } else {
             ui_sound(SND_UI_SELECT);
-            duo_armed = true;
+            duo_armed = true; quad_armed = false;
             go(songs_count() ? S_SONGS : S_EMPTY);
             return;
         }
     }
     if (pressed & BTN_CIRCLE) {
         ui_sound(SND_UI_BACK);
-        duo_armed = false;
+        duo_armed = quad_armed = false;
         go(S_MULTI);
         return;
     }
@@ -9273,7 +9302,7 @@ int main(void)
             if (getenv("GHV_DUO") && sscanf(getenv("GHV_DUO"), "%d %d %d", &dp, &dd, &dm) == 3) {
                 plat_players(2);            // tests: a second player on this device (part, difficulty, mode)
                 duo_mode = dm == 2 ? 2 : 0;
-                duo_armed = game_duo_start(dp, dd, dm);
+                duo_armed = game_duo_start(dp, dd, dm); quad_armed = false;
                 if (getenv("GHV_DUO_HUMAN"))
                     game_duo_autoplay(false);   // tests: the second player's played by the script (a virtual guitar)
             }
