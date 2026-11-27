@@ -485,13 +485,15 @@ static bool band_sheet_there(int i)
 static void pick_band(const Song * song, uint32_t h)
 {
     static const char * roles[4] = {"drummer", "vocalist", "guitarist", "bassist"};
+    const char * taken[4] = {NULL, NULL, NULL, NULL};   // World Tour's rockers already in the band (one each)
     for (int r = 0; r < 4; r++) {
         int found[24];
         int n = 0;
         size_t len = strlen(roles[r]);
         for (int pass = 0; pass < 2 && !n; pass++)
             for (int i = 0; i < res.band_count && n < 24; i++)
-                if (strncmp(res.band_names[i], roles[r], len) == 0 && (pass || !cfg.band_pictures || band_sheet_there(i)))
+                if (strncmp(res.band_names[i], roles[r], len) == 0 &&
+                    (pass || !cfg.band_pictures || res.band_disc[i] || band_sheet_there(i)))
                     found[n++] = i;
         G.band[r] = NULL;
         G.band_alt[r] = NULL;
@@ -503,12 +505,26 @@ static void pick_band(const Song * song, uint32_t h)
         for (const char * c = roles[r]; *c; c++)
             k = (k ^ (uint8_t)*c) * 16777619u;
         int pick = found[k % n];
+        // a World Tour rocker plays one part: not the guitar and the mic at once
+        for (int j = 0; j < n && res.band_disc[pick]; j++) {
+            const char * who = strchr(res.band_names[pick], '_');
+            bool dup = false;
+            for (int q = 0; q < r && who; q++)
+                dup = dup || (taken[q] && !strcmp(taken[q], who));
+            if (!dup)
+                break;
+            pick = found[(k + j + 1) % n];
+        }
+        if (res.band_disc[pick])
+            taken[r] = strchr(res.band_names[pick], '_');
         bool own = !strcmp(cfg.band_pick[r], "custom") && cfg.rocker_moves[r][0];
         for (int j = 0; j < n; j++)
             if ((cfg.band_pick[r][0] && strcmp(res.band_names[found[j]], cfg.band_pick[r]) == 0) ||
                 (own && strcmp(res.band_names[found[j]], cfg.rocker_moves[r]) == 0))
                 pick = found[j];            // chosen in the options (their own rocker: whose moves they have)
-        G.band3d[r] = cfg.band_pictures ? NULL : res_band3d(r, own ? "custom" : res.band_names[pick], band_look(r));
+        // (World Tour's own rockers from the disc: always as World Tour has them, in 3D and in their own colours)
+        bool wt = res.band_disc[pick] && !own;
+        G.band3d[r] = cfg.band_pictures && !wt ? NULL : res_band3d(r, own ? "custom" : res.band_names[pick], wt ? 0 : band_look(r));
 #ifndef __vita__
         plat_log("band: %s plays %s", roles[r], res.band_names[pick]);
 #endif

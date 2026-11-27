@@ -127,6 +127,16 @@ def decode_image(d,pos,rel):
                 im=Image.frombytes('RGBA',(wb*4,hb*4),bytes(lin),'bcn',{'DXT1':1,'DXT3':2,'DXT5':3}[name]).crop((0,0,w,h))
             elif name=='8888': im=Image.frombytes('RGBA',(w,h),bytes(lin),'raw','ARGB')
             elif name=='8': im=Image.frombytes('L',(w,h),bytes(lin)).convert('RGBA')
+            elif name in ('1555','565'):
+                import numpy as np
+                v=np.frombuffer(bytes(lin),dtype='<u2' if endian==1 else '>u2').reshape(hb,wb)[:h,:w].astype(np.uint32)
+                if name=='1555':
+                    r=(v>>10)&31; g=(v>>5)&31; b=v&31; a=np.where(v>>15,255,0)
+                    rgb=[(x*255+15)//31 for x in (r,g,b)]
+                else:
+                    r=(v>>11)&31; g=(v>>5)&63; b=v&31; a=np.full(v.shape,255)
+                    rgb=[(r*255+15)//31,(g*255+31)//63,(b*255+15)//31]
+                im=Image.fromarray(np.dstack(rgb+[a]).astype('uint8'),'RGBA')
             else: return None
         except Exception as e:
             return None

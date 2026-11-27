@@ -124,8 +124,37 @@ so that comes first, then the band.
   (`<data>disc/venue3d/<zone>.v3d` present); the venue's picture is behind close shots as before the models.
   `GHV_SHIPPED3D=1` loads the shipped one for tests. The game's own drummer close-up (CS_DRUMS) now looks down over
   the cymbals (from below, the lens sat in the kick drum).
-- Band: `assets/band3d` already holds World Tour's own characters (X360, an earlier session); importing them from the
-  disc (CAS .skin/.ske/.ska) for the no-disc split is NOT done.
+- **The band from the disc (done, 2026-11-27 late)**. The user, after seeing the band: "wrong place or size, wrong
+  people/instruments, flat not 3D, moves don't match" (all four). `src/disc_band.inc` (included at the end of
+  disc.c: its readers) builds World Tour's own preset rockers on the device during the same import, into
+  `<data>disc/band3d/<role>_<nick>.b3d` + PNGs + `band.txt`: guitar Axel/Judy/Johnny("jonny")/Izzy/Casey, bass
+  Pandora/Midori/Clive/Eddie/Lars, vocals Casey/Izzy/Judy/Axel, drums Lars/Eddie/Clive/Pandora (names <= 15 chars:
+  res/cfg arrays are [16]). `res_band_list()` puts them in place of the game's own for the roles they cover;
+  `band3d_load` reads them from the disc folder (`model_dirs`); `pick_band` draws them always in 3D, undyed, one
+  character per band. 3D is now the default band look everywhere (`pics3` migration in songs.c).
+  - Presets: qb `Preset_Musician_Profiles_Modifiable` -> `appearance` -> each `CAS_<part>` {desc_id, CAP,
+    chosen_materials}; the part's desc is in the array named as the part; a struct's `(flag)` items name other
+    structs whose members it inherits (qv_get_d); `cas_create_a_rocker_male/female` hold the body mesh. Body descs
+    swap head textures (`replace`/`with`), the swapped file is loose under DATA/COMPRESSED/TEX.
+  - Meshes: DATA/PAK/CAS's 24 raw paks (records only read up front; entries "GZ" deflate), cas_globalpak, loose
+    DATA/COMPRESSED/MODELS (drum kits, mics). Skin: 0x70 mesh records, CPU-skin block (1-3 bone groups), UVs in
+    stream 1; 3 weights -> the 2 heaviest.
+  - Skeletons: ZONES/global.pak+pab `GH_Rocker_{Male,Female}_original`, `..._Drummer`; quaternions stored
+    CONJUGATED (with conj the computed bind equals the meshes' inverse binds exactly).
+  - Clips (100 bpm, World Tour's own generic band): guitar Guit_Dan_Joker_100 / Guit_Judita_Joker_100, bass
+    ChrisVance / Ginger, vocals Sing_RockG_Joker_100_01, drums Drum_Andy_StandardLP_{SS,HS,T1S,C2S,T3S,RS}_100_01
+    + NoTempo + SS_arms_up_120; strum GH_Rocker_{Male,Fmale}_Strum_{Norm,Bass}_Shrt_01, chord
+    GH3_Hnd_Guit_Chord_{male,fmale}_Bar1 (perm_anims; difference clips: delta x pose). Body clips drive the spine,
+    head, guitar and IK targets; arms and legs are two-bone IK onto bone_ik_hand_guitar_* / bone_ik_hand_slave_* and
+    bone_ik_foot_slave_*. Frames laid out as game.c reads them (see build_rocker's comment).
+  - Paint: CAP layers (base_tex, then each pre_layer's alpha in `color_lookup_table`'s colour at `a`%), part colours
+    by the desc's `materials`, hair by its material constant c2[1] x 2.2. The drum kit stands on an extra still bone.
+  - Prototype in Python (scratch only): skin/ske/ska/pose/cap readers mirroring the C.
+  - Not done: face shape bones (CAS_Body `bones`), physique scaling, hair physics bones, eye colour, fret-hand
+    layers (no B3D layers: the fret hand stays put), singer lip sync, WT's song-specific mocap. A rocker has 25-45
+    parts (one per mesh; textures shared when the same): more draw calls than the game's own on the Vita - check FPS.
+- Fixed on the way: `unchnk` overflowed on a last chunk whose `next` points past the file (32-bit wrap), and
+  img_decode had no 1_5_5_5 / 5_6_5 (instrument woods).
 
 ### State of the branches (end of 2026-11-27)
 - ghvita: everything on `ccr-08b1df06-ujabmv`, PR #42 open (its title carries `[release] [apk] [pc] [linux]`).

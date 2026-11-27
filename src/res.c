@@ -6,6 +6,7 @@
 #include "plat.h"
 #include "songs.h"
 #include "band3d.h"
+#include "disc.h"
 
 Res res;
 
@@ -288,6 +289,19 @@ void res_load(void)
     }
     if (f)
         fclose(f);
+    res_band_list();
+}
+
+// the band on offer (assets/band/band.txt, World Tour's own rockers from the player's disc in the roles they play),
+// again after an import
+void res_band_list(void)
+{
+    const char * dir = plat_asset_dir();
+    char path[512], line[640];
+    FILE * f;
+    res.band_count = 0;
+    memset(res.band_disc, 0, sizeof(res.band_disc));
+    memset(res.band_has_rise, 0, sizeof(res.band_has_rise));
     snprintf(path, sizeof(path), "%sband/band.txt", dir);
     f = fopen(path, "r");
     while (f && fgets(line, sizeof(line), f) && res.band_count < 24) {
@@ -297,6 +311,38 @@ void res_load(void)
     }
     if (f)
         fclose(f);
+    // World Tour's own rockers from the player's disc take the roles they play: the game's own for those go
+    const char * bd = disc_band_dir();
+    if (bd) {
+        char disc[24][16];
+        int nd = 0;
+        snprintf(path, sizeof(path), "%sband.txt", bd);
+        f = fopen(path, "r");
+        while (f && fgets(line, sizeof(line), f) && nd < 24) {
+            line[strcspn(line, "\r\n")] = 0;
+            if (line[0] && strlen(line) < 16)
+                snprintf(disc[nd++], 16, "%s", line);
+        }
+        if (f)
+            fclose(f);
+        static const char * const roles[4] = {"drummer", "vocalist", "guitarist", "bassist"};
+        for (int r = 0; r < 4; r++) {
+            size_t len = strlen(roles[r]);
+            bool has = false;
+            for (int i = 0; i < nd; i++)
+                has = has || !strncmp(disc[i], roles[r], len);
+            for (int i = 0; has && i < res.band_count;)
+                if (!strncmp(res.band_names[i], roles[r], len)) {
+                    memmove(res.band_names[i], res.band_names[i + 1], (size_t)(res.band_count - i - 1) * sizeof(res.band_names[0]));
+                    res.band_count--;
+                } else
+                    i++;
+        }
+        for (int i = 0; i < nd && res.band_count < 24; i++) {
+            res.band_disc[res.band_count] = true;
+            snprintf(res.band_names[res.band_count++], 16, "%s", disc[i]);
+        }
+    }
     snprintf(path, sizeof(path), "%sband/rise.txt", dir);
     f = fopen(path, "r");
     while (f && fgets(line, sizeof(line), f)) {

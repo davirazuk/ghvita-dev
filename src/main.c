@@ -3213,6 +3213,7 @@ static bool disc_run(const char * iso)
     plat_busy(true);
     bool all = disc_import(iso, disc_progress);
     plat_busy(false);
+    res_band_list();            // World Tour's rockers, if they came in
     if (all && plat_disc_remove(iso))
         plat_log("disc: imported, %s deleted", iso);
     return all;
@@ -6138,7 +6139,7 @@ static void options_screen(void)
         if (plat_disc_pick(iso, sizeof(iso)) || disc_find(iso, sizeof(iso))) {
             menu_music_stop();
             bool all = disc_run(iso);
-            say(all ? "World Tour's venues are in. The disc image was deleted."
+            say(all ? "World Tour's venues and band are in. The disc image was deleted."
                     : disc_venues() ? "Some venues came in; the disc image was kept." : "That isn't a World Tour Xbox 360 disc image.");
         } else
 #if defined(__vita__)
@@ -6402,7 +6403,7 @@ static void options_screen(void)
     if (opt == O_HWLAT)
         text = "Adds the delay your device reports for its sound (its speaker, Bluetooth headphones) to the audio offset, and follows it when you change outputs.";
     if (opt == O_DISC)
-        text = "Your own Guitar Hero World Tour (Xbox 360) disc image (.iso): its real venues come into the game, then the 8 GB image is deleted.";
+        text = "Your own Guitar Hero World Tour (Xbox 360) disc image (.iso): its real venues and its band come into the game, then the 8 GB image is deleted.";
     if (opt == O_SHRINKNEW)
         text = "Off: a download plays at once, and the game shrinks its audio itself when it's left alone in a menu. On: shrunk first (slow on a Vita).";
     if (opt == O_TOUCHFRETS)
@@ -7944,6 +7945,7 @@ static void news_screen(void)
 #endif
     static const char * const lines[] = {
         "YOUR OWN WORLD TOUR DISC: leave your Guitar Hero World Tour (Xbox 360) disc image (.iso) in Downloads (on the Vita, the memory card's root; on a phone, pick it in Options > Library) and the game brings its 18 real venues in by itself, with their own camera shots, then deletes the 8 GB image. Nothing to do on a PC.",
+        "World Tour's own band from your disc: Axel, Judy, Johnny, Izzy and Casey on guitar, Pandora, Midori, Clive, Eddie and Lars on bass, Casey, Izzy, Judy and Axel singing, Lars, Eddie, Clive and Pandora on drums, in their own clothes with their own painted instruments and World Tour's drum kit, moving with World Tour's own playing loops. The band is in 3D by default (Options > Band look still has the pictures).",
         "World Tour's gameplay screen: the Rock meter's dome right of the highway, the score, multiplier and streak counter on the left, the highway at World Tour's angle. On your disc's venues the stage is World Tour's night: the lit band, the dark around it, coloured smoke, and the whole stage shown through the venue's own cameras.",
         "Three or four on one device now play side by side in one row, as World Tour's band does, each with their own meter and score by their highway. Singing works on every version (the computer's or the phone's own microphone), and the Vita stays at a steady 60 in songs and menus.",
         "FOUR ON THIS DEVICE: up to four local players, each with their own smaller highway and score; plug in three controllers or guitars, pick the song, then Versus or Co-op.",

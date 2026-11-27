@@ -106,6 +106,29 @@ static FILE * open_asset(const char * path, const char * mode)
     return fopen(path, mode);
 }
 
+// where the model being loaded keeps its files: the game's (assets/band3d/, its pictures in tex/), or World Tour's own
+// rocker converted from the player's disc (data/disc/band3d/, its pictures beside it)
+static char model_dir[600] = "", model_tex[600] = "";
+
+static void model_dirs(const char * name)
+{
+    const char * dd = disc_band_dir();
+    char p[700];
+    FILE * f = NULL;
+    if (dd) {
+        snprintf(p, sizeof(p), "%s%s.b3d", dd, name);
+        f = fopen(p, "rb");
+    }
+    if (f) {
+        fclose(f);
+        snprintf(model_dir, sizeof(model_dir), "%s", dd);
+        snprintf(model_tex, sizeof(model_tex), "%s", dd);
+    } else {
+        snprintf(model_dir, sizeof(model_dir), "%sband3d/", plat_asset_dir());
+        snprintf(model_tex, sizeof(model_tex), "%sband3d/tex/", plat_asset_dir());
+    }
+}
+
 static void * read_all(const char * path, long * size)
 {
     FILE * f = open_asset(path, "rb");
@@ -302,7 +325,7 @@ static long read_parts(B3Mesh * mesh, int nparts, int nbones, const uint8_t * d,
             bool all = hair_alone(tex);
             gfx_load_hair(load_dye, rects, nr, all);
             gfx_load_inst(load_inst, irects, ni, inst_alone(tex));
-            snprintf(path, sizeof(path), "%sband3d/tex/%s.png", plat_asset_dir(), tex);
+            snprintf(path, sizeof(path), "%s%s.png", model_tex, tex);
             uint8_t * amask = NULL;
             int amw = 0, amh = 0, aw = 0, ah = 0;
             gfx_load_alpha_mask(&amask, &amw, &amh, &aw, &ah);
@@ -445,7 +468,8 @@ Band3D * band3d_load(const char * name, int hue)
     gfx_load_hue(hue);
     char path[512];
     long size = 0;
-    snprintf(path, sizeof(path), "%sband3d/%s.b3d", plat_asset_dir(), name);
+    model_dirs(name);
+    snprintf(path, sizeof(path), "%s%s.b3d", model_dir, name);
     uint8_t * d = read_all(path, &size);
     if (!d) {
         gfx_load_hue(0);

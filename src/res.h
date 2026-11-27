@@ -48,11 +48,13 @@ typedef struct {
     char band_names[24][16];
     float band_rise[24][16];            // a sheet's Star Power jump: height off the floor per frame (band/rise.txt)
     bool band_has_rise[24];
+    bool band_disc[24];                 // World Tour's own rocker, from the player's disc (always 3D)
 } Res;
 
 extern Res res;
 
 void res_load(void);
+void res_band_list(void);            // the band on offer again (after a disc import)
 // the loading screen (the title picture, text and a bar 0..1); res_load draws it as it goes
 void res_title_art(void);
 // a hint to show while something loads; next: move on to another

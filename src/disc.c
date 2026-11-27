@@ -202,9 +202,9 @@ static uint8_t * unchnk(const uint8_t * d, uint32_t size, uint32_t * out_size)
     size_t cap = 0, n = 0;
     uint8_t * out = NULL;
     uint32_t p = 0;
-    while (p + 24 <= size && memcmp(d + p, "CHNK", 4) == 0) {
+    while ((uint64_t)p + 24 <= size && memcmp(d + p, "CHNK", 4) == 0) {
         uint32_t hs = be32(d + p + 4), cs = be32(d + p + 8), next = be32(d + p + 12), us = be32(d + p + 20);
-        if (p + hs + cs > size || us > (4u << 20))
+        if ((uint64_t)p + hs + cs > size || us > (4u << 20))
             break;
         if (n + us > cap) {
             cap = (n + us) * 2;
@@ -226,8 +226,8 @@ static uint8_t * unchnk(const uint8_t * d, uint32_t size, uint32_t * out_size)
         inflateEnd(&z);
         if (r != Z_STREAM_END && r != Z_OK && r != Z_BUF_ERROR)
             break;
-        if (!next)
-            break;
+        if (!next || (uint64_t)p + next >= size)
+            break;          // (the last chunk: a next past the end of the file)
         p += next;
     }
     *out_size = (uint32_t)n;
@@ -279,6 +279,7 @@ typedef struct {
     uint8_t * rgba;         // decoded on first use
     const uint8_t * dict;   // where it is
     uint32_t dict_size, pos;
+    uint32_t rel;           // added to its pixels' offset (a lone .img: its pixels from 0x1000)
     bool tried;
 } DImg;
 
@@ -339,7 +340,7 @@ static bool img_decode(DImg * im)
 {
     im->tried = true;
     const uint8_t * d = im->dict, * h = d + im->pos;
-    uint32_t hdr = be32(h + 0x1C), base = be32(h + 0x24);
+    uint32_t hdr = be32(h + 0x1C), base = be32(h + 0x24) + im->rel;
     if (hdr + 52 > im->dict_size)
         return false;
     const uint8_t * f = d + hdr + 28;      // the fetch constant: the D3D header's last six words
@@ -356,11 +357,13 @@ static bool img_decode(DImg * im)
         bw = 1, bpb = 4;
     else if (fmt == 0x02)
         bw = 1, bpb = 1;
+    else if (fmt == 0x03 || fmt == 0x04)
+        bw = 1, bpb = 2;            // 1_5_5_5, 5_6_5: 16-bit words (the instruments' woods)
     else
         return false;
     if (dim != 1 || w > 4096 || hh > 4096)
         return false;
-    int wb = (w + bw - 1) / bw, hb = (hh + bw - 1) / bw, lb = bpb == 1 ? 0 : bpb == 4 ? 2 : bpb == 8 ? 3 : 4;
+    int wb = (w + bw - 1) / bw, hb = (hh + bw - 1) / bw, lb = bpb == 1 ? 0 : bpb == 2 ? 1 : bpb == 4 ? 2 : bpb == 8 ? 3 : 4;
     uint32_t pb = tiled ? (uint32_t)((wb + 31) / 32 * 32) : pitch / (uint32_t)bw;
     uint8_t * rgba = calloc((size_t)wb * bw * hb * bw, 4);
     if (!rgba)
@@ -388,6 +391,19 @@ static bool img_decode(DImg * im)
                 // 8: one grey (a mask or a light map)
                 uint8_t * o = rgba + ((size_t)y * W + x) * 4;
                 o[0] = o[1] = o[2] = blk[0], o[3] = 255;
+                continue;
+            }
+            if (fmt == 0x03 || fmt == 0x04) {
+                // a 16-bit word, big-endian on the disc (after an 8in16 swap, the bytes are the other way round)
+                uint16_t v = endian == 1 ? (uint16_t)(blk[0] | blk[1] << 8) : (uint16_t)(blk[0] << 8 | blk[1]);
+                uint8_t * o = rgba + ((size_t)y * W + x) * 4;
+                if (fmt == 0x03) {
+                    o[0] = (uint8_t)(((v >> 10) & 31) * 255 / 31), o[1] = (uint8_t)(((v >> 5) & 31) * 255 / 31);
+                    o[2] = (uint8_t)((v & 31) * 255 / 31), o[3] = v & 0x8000 ? 255 : 0;
+                } else {
+                    o[0] = (uint8_t)(((v >> 11) & 31) * 255 / 31), o[1] = (uint8_t)(((v >> 5) & 63) * 255 / 63);
+                    o[2] = (uint8_t)((v & 31) * 255 / 31), o[3] = 255;
+                }
                 continue;
             }
             if (fmt == 0x06) {
@@ -988,6 +1004,8 @@ const char * disc_venue_dir(void)
     return venue_dir;
 }
 
+static bool disc_band_import(Disc * d, void (*progress)(float done, const char * what));
+
 bool disc_import(const char * iso, void (*progress)(float done, const char * what))
 {
     Disc d;
@@ -1048,6 +1066,8 @@ bool disc_import(const char * iso, void (*progress)(float done, const char * wha
         plat_log("disc: %s %s (%d parts, %d triangles)", zones[z], ok ? "imported" : "not imported", ps.n, tris);
         made += ok;
     }
+    // and the band (World Tour's rockers, their instruments, their loops)
+    bool band = disc_band_import(&d, progress);
     disc_close(&d);
     if (made) {
         char done[600];
@@ -1059,8 +1079,8 @@ bool disc_import(const char * iso, void (*progress)(float done, const char * wha
         }
     }
     if (progress)
-        progress(1, "WORLD TOUR VENUES IMPORTED");
-    return made == nz;
+        progress(1, "WORLD TOUR IMPORTED");
+    return made == nz && band;      // (the image is kept till both are in)
 }
 
 // ------------------------------------------------------------------------------------------------- finding
@@ -1147,3 +1167,5 @@ int disc_cameras(const char * zone, DiscCam * out, int max)
     fclose(f);
     return n;
 }
+
+#include "disc_band.inc"
