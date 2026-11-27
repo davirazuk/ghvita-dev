@@ -169,7 +169,36 @@ static int release_check(void)
         return 0;
     }
     char tag[32], want[48], name[64], link[300];
-    const char * t = json_str(json_get(j, "tag_name"), "", tag, sizeof(tag));
+    const Json * rel = j;       // the release offered: GitHub's "latest", or the newest build's (below)
+#ifndef PC_TAG
+    if (!(json_str(json_get(j, "tag_name"), "", tag, sizeof(tag))[0] == 'v' && tag[1] >= '0' && tag[1] <= '9')) {
+        // "latest" is another kind of release (one made after the newest build): the newest vN of the last few instead
+        snprintf(url, sizeof(url), "%s/releases?per_page=20", api_base());
+        char * lb = NULL;
+        size_t ll = 0;
+        HttpReq lr = {.url = url, .headers = json_headers, .stall_s = 15};
+        Json * list = http_fetch(&lr, &lb, &ll, err, sizeof(err)) == 200 && lb ? json_parse(lb, ll) : NULL;
+        free(lb);
+        const Json * best = NULL;
+        int best_v = 0;
+        for (const Json * e = list && list->type == J_ARR ? list->child : NULL; e; e = e->next) {
+            const char * et = json_str(json_get(e, "tag_name"), "", tag, sizeof(tag));
+            const Json * pre = json_get(e, "prerelease"), * draft = json_get(e, "draft");
+            int ev = et[0] == 'v' ? atoi(et + 1) : 0;
+            if (ev > best_v && !(pre && pre->b) && !(draft && draft->b)) {
+                best_v = ev;
+                best = e;
+            }
+        }
+        if (best) {
+            json_free(j);
+            j = list;
+            rel = best;
+        } else
+            json_free(list);
+    }
+#endif
+    const char * t = json_str(json_get(rel, "tag_name"), "", tag, sizeof(tag));
     int version = t[0] == 'v' ? atoi(t + 1) : 0;
 #ifdef PC_TAG
     {
@@ -208,7 +237,7 @@ static int release_check(void)
     asset_url[0] = 0;
     if (version > GHV_BUILD) {
         snprintf(want, sizeof(want), "update-from-%d.zip", GHV_BUILD);
-        const Json * assets = json_get(j, "assets");
+        const Json * assets = json_get(rel, "assets");
         for (const Json * a = assets ? assets->child : NULL; a; a = a->next) {
             const char * n = json_str(json_get(a, "name"), "", name, sizeof(name));
             bool exact = !strcmp(n, want);
