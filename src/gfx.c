@@ -551,12 +551,49 @@ void gfx_recolour(uint8_t * px, int w, int h, int how, int value)
     }
 }
 
+static uint8_t ** amask_out;
+static int * amask_dims[4];
+
+void gfx_load_alpha_mask(uint8_t ** mask, int * mw, int * mh, int * w, int * h)
+{
+    amask_out = mask;
+    amask_dims[0] = mw;
+    amask_dims[1] = mh;
+    amask_dims[2] = w;
+    amask_dims[3] = h;
+    if (mask)
+        *mask = NULL;
+}
+
+static void alpha_mask_take(const uint8_t * px, int w, int h)
+{
+    if (!amask_out)
+        return;
+    int mw = (w + 7) / 8, mh = (h + 7) / 8;
+    uint8_t * m = calloc((size_t)mw * mh, 1);
+    if (m)
+        for (int y = 0; y < h; y++) {
+            const uint8_t * row = px + (size_t)y * w * 4;
+            uint8_t * mrow = m + (size_t)(y / 8) * mw;
+            for (int x = 0; x < w; x++)
+                if (row[x * 4 + 3] < 250)
+                    mrow[x / 8] = 1;
+        }
+    *amask_out = m;
+    *amask_dims[0] = mw;
+    *amask_dims[1] = mh;
+    *amask_dims[2] = w;
+    *amask_dims[3] = h;
+    amask_out = NULL;
+}
+
 Tex * tex_load(const char * path, int flags)
 {
     int w, h, n;
     bool change = load_hue || hair_dye || inst_hue;
     uint8_t * px = change ? NULL : load_raw(path, &w, &h);
     if (px) {
+        alpha_mask_take(px, w, h);
         Tex * t = tex_rgba(px, w, h, flags);
         free(px);
         return t;
@@ -564,8 +601,10 @@ Tex * tex_load(const char * path, int flags)
     px = stbi_load(path, &w, &h, &n, 4);
     if (!px) {
         plat_log("tex: can't load %s", path);
+        amask_out = NULL;
         return NULL;
     }
+    alpha_mask_take(px, w, h);
     if (change) {
         uint8_t * mask = part_mask(w, h);
         if (load_hue)

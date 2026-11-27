@@ -16,8 +16,14 @@ want things done instead of following it. Their answers, asked directly:
 - Game data stays out of the repo, releases and updates (CLAUDE.md rule 4). Earlier sessions added X360 textures/
   venues to `assets/` and to `davirazuk.github.io`; the user knows. They intend to make the repo private. Do not
   add more; plan their replacement in the no-disc version.
-- Vita FPS: waiting on the user's short answer (menus or in a song, 3D or picture band, which venue, roughly what
-  FPS) before changing anything.
+- Vita FPS (user: "in songs, 3D band, every venue, unstable 60"). Done 2026-11-27, not yet in a release:
+  songs always on full clocks (the eco 333/166 start only went back to full on a CPU-late frame, GPU misses weren't
+  seen); the band's soft second pass now draws only triangles under non-opaque texels or vertex alpha
+  (`soft_triangles` in band3d.c, alpha mask from `gfx_load_alpha_mask`). Linux before/after screenshots of a close-up
+  matched (58 edge pixels). Needs a Vita check by the user.
+- **Disc import must be plug and play** (user: "I hate the whole plug in pc put the stuff in right place thing"):
+  the game finds the World Tour disc image on the device itself (Downloads, the card's root, a picker on Android)
+  and reads it there. No PC step, nothing from the disc in updates.
 
 ## Browser bug found 2026-11-27
 

@@ -37,6 +37,11 @@ typedef struct {
     uint16_t * idx;
     unsigned vb_uv, vb_idx;     // the two in buffers the GPU keeps (0: not yet, or none to be had)
     bool vb_tried;
+    uint16_t * sidx;            // the triangles the soft second pass needs (hair, lashes: not opaque everywhere)
+    int stc;
+    uint8_t soft;               // SOFT_ALL (as before, and parts made elsewhere), SOFT_SOME (sidx), SOFT_NONE
+    bool svb_tried;
+    unsigned vb_sidx;
 } B3Part;
 
 typedef struct {
@@ -166,6 +171,74 @@ static int read_places(const char * tex, const char * ext, int * rects)
 }
 
 // a file's parts from `at` on into a mesh; where they end, or -1: damaged
+// The soft second pass (band3d_draw) only changes what's cut out by the alpha: the triangles whose texture has
+// some texel that isn't opaque under them, or whose own vertex alpha isn't (hair cards' ends). The rest drew the same
+// pixels twice, the whole band over again in each close shot: on the Vita, a frame's GPU time near its limit.
+enum { SOFT_ALL, SOFT_SOME, SOFT_NONE };
+
+static void soft_triangles(B3Part * p, const uint8_t * mask, int mw, int mh, int w, int h)
+{
+    p->soft = SOFT_ALL;
+    if (!mask || mw <= 0 || mh <= 0 || w <= 0 || h <= 0)
+        return;
+    // summed area of the mask: any non-opaque block under a triangle's box in O(1)
+    int sw = mw + 1;
+    uint32_t * sat = calloc((size_t)sw * (mh + 1), 4);
+    uint16_t * out = malloc((size_t)p->tc * 6);
+    if (!sat || !out) {
+        free(sat);
+        free(out);
+        return;
+    }
+    for (int y = 0; y < mh; y++)
+        for (int x = 0; x < mw; x++)
+            sat[(y + 1) * sw + x + 1] = mask[y * mw + x] + sat[y * sw + x + 1] + sat[(y + 1) * sw + x] - sat[y * sw + x];
+    int n = 0;
+    for (int t = 0; t < p->tc; t++) {
+        const uint16_t * tri = p->idx + t * 3;
+        bool soft = false;
+        float u0 = 1e9f, v0 = 1e9f, u1 = -1e9f, v1 = -1e9f;
+        for (int k = 0; k < 3; k++) {
+            const B3Vert * v = &p->v[tri[k]];
+            soft |= v->w[3] != 255;
+            u0 = fminf(u0, v->uv[0]);
+            u1 = fmaxf(u1, v->uv[0]);
+            v0 = fminf(v0, v->uv[1]);
+            v1 = fmaxf(v1, v->uv[1]);
+        }
+        if (!soft) {
+            // a box that wraps (a repeating texture) or leaves the picture: kept, to be safe
+            float fu = floorf(u0), fv = floorf(v0);
+            if (u1 - fu > 1 || v1 - fv > 1)
+                soft = true;
+            else {
+                // a texel's worth wider each way: the filter reads its neighbours
+                int x0 = (int)((u0 - fu) * w) - 1, x1 = (int)((u1 - fu) * w) + 1;
+                int y0 = (int)((v0 - fv) * h) - 1, y1 = (int)((v1 - fv) * h) + 1;
+                x0 = x0 < 0 ? 0 : x0 / 8;
+                y0 = y0 < 0 ? 0 : y0 / 8;
+                x1 = x1 >= w ? mw - 1 : x1 / 8;
+                y1 = y1 >= h ? mh - 1 : y1 / 8;
+                uint32_t sum = sat[(y1 + 1) * sw + x1 + 1] - sat[y0 * sw + x1 + 1] - sat[(y1 + 1) * sw + x0] + sat[y0 * sw + x0];
+                soft = sum > 0;
+            }
+        }
+        if (soft) {
+            memcpy(out + n * 3, tri, 6);
+            n++;
+        }
+    }
+    free(sat);
+    if (n == p->tc || n == 0) {
+        free(out);
+        p->soft = n ? SOFT_ALL : SOFT_NONE;     // all of it (the part's own list does), or none
+        return;
+    }
+    p->sidx = out;
+    p->stc = n;
+    p->soft = SOFT_SOME;
+}
+
 static long read_parts(B3Mesh * mesh, int nparts, int nbones, const uint8_t * d, long size, long at, bool mipmaps)
 {
     char path[512];
@@ -220,7 +293,13 @@ static long read_parts(B3Mesh * mesh, int nparts, int nbones, const uint8_t * d,
             gfx_load_hair(load_dye, rects, nr, all);
             gfx_load_inst(load_inst, irects, ni, inst_alone(tex));
             snprintf(path, sizeof(path), "%sband3d/tex/%s.png", plat_asset_dir(), tex);
+            uint8_t * amask = NULL;
+            int amw = 0, amh = 0, aw = 0, ah = 0;
+            gfx_load_alpha_mask(&amask, &amw, &amh, &aw, &ah);
             p->tex = tex_load(path, (mipmaps ? TEX_MIPMAP : 0) | (c[2] ? TEX_REPEAT : 0));
+            gfx_load_alpha_mask(NULL, NULL, NULL, NULL, NULL);
+            soft_triangles(p, amask, amw, amh, aw, ah);
+            free(amask);
             gfx_load_hair(0, NULL, 0, false);
             gfx_load_inst(0, NULL, 0, false);
             // a vertex's own alpha is World Tour's for its hair cards' ends; on clothes and skin it means something else
@@ -250,6 +329,8 @@ static void free_mesh(B3Mesh * mesh)
         tex_free(mesh->parts[i].tex);
         gfx_vbo_free(mesh->parts[i].vb_uv);
         gfx_vbo_free(mesh->parts[i].vb_idx);
+        gfx_vbo_free(mesh->parts[i].vb_sidx);
+        free(mesh->parts[i].sidx);
         free(mesh->parts[i].v);
         free(mesh->parts[i].uv);
         free(mesh->parts[i].idx);
@@ -1449,11 +1530,21 @@ void band3d_draw(Band3D * m, const Band3DDraw * d)
         // close up, the cut-out's edges again, soft: what the alpha test threw away of hair and lashes is blended in
         // over what's already there, so a strand's edge fades instead of stepping (it writes no depth: nothing behind it
         // is hidden by it)
+        // (a model fading as a whole is cut out everywhere: then all of it, as the first pass)
+        bool whole = (d->tint >> 24) != 255;
         gfx_mesh_state(false, 0.06f);
         at = 0;
         for (int pi = 0; pi < mesh->nparts; pi++) {
-            const B3Part * p = &mesh->parts[pi];
-            gfx_mesh_vbo(mv, p->tex, 0, m->pose[m->front] + at * 3, p->vb_uv, p->uv, 8, 0, m->col[m->front] + at, p->vb_idx, p->idx, p->tc * 3);
+            B3Part * p = &mesh->parts[pi];
+            if (whole || p->soft == SOFT_ALL)
+                gfx_mesh_vbo(mv, p->tex, 0, m->pose[m->front] + at * 3, p->vb_uv, p->uv, 8, 0, m->col[m->front] + at, p->vb_idx, p->idx, p->tc * 3);
+            else if (p->soft == SOFT_SOME) {
+                if (!p->svb_tried) {
+                    p->svb_tried = true;
+                    p->vb_sidx = gfx_vbo(p->sidx, (size_t)p->stc * 6, true);
+                }
+                gfx_mesh_vbo(mv, p->tex, 0, m->pose[m->front] + at * 3, p->vb_uv, p->uv, 8, 0, m->col[m->front] + at, p->vb_sidx, p->sidx, p->stc * 3);
+            }
             at += (size_t)p->vc;
         }
         gfx_mesh_state(true, 0.45f);

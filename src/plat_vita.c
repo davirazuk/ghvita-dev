@@ -746,14 +746,11 @@ void plat_set_perf(int level)
     memset(&st, 0, sizeof(st));
     if (!level)
         clocks(menu_busy ? 444 : 333, menu_busy ? 222 : 166, 166, 111);     // menus (downloading: full speed)
-    else if (eco_skip > 0) {
-        eco_skip--;
+    else {
+        // Songs run at full clocks, always. Eco clocks (333 MHz CPU, 166 MHz GPU) only came back to full on a frame the
+        // CPU saw late (over 20 ms), and the GPU missing its vblank under the 3D band and venue mostly isn't seen there:
+        // a song could stay on eco all the way through at an unsteady 60. The 30 fps setting is the battery saver.
         clocks(444, 222, 222, 166);
-    } else {
-        eco = true;
-        eco_grace = ECO_GRACE;
-        st.eco_tries = 1;
-        clocks(333, 222, 166, 111);
     }
 }
 

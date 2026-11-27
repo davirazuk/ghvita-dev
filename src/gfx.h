@@ -35,6 +35,9 @@ Tex * tex_load_mem(const uint8_t * data, int size, int flags);     // a PNG or J
 void gfx_load_hue(int degrees);
 // the next picture's hair: its places (x y w h in pixels, n of them, or all of it) and a dye (0 none, 1..9 blonde, red,
 // ginger, blue, pink, green, purple, platinum, black); the clothes' hue leaves hair alone
+// the next tex_load also makes a mask of where its picture isn't opaque, in 8x8 blocks (1: some texel there has
+// alpha under 250), for the caller to free; *mask NULL when it couldn't
+void gfx_load_alpha_mask(uint8_t ** mask, int * mw, int * mh, int * w, int * h);
 void gfx_load_hair(int dye, const int * rects, int n, bool all);     // pictures loaded next: their colours turned this far round the wheel (0: not)
 // the next picture's instrument (a guitar, the kit, the mic and its stand): its places, as the hair's, turned this many
 // degrees round the wheel (0: its own colour); the clothes' hue leaves it alone
