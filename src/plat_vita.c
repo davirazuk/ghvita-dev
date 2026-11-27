@@ -491,8 +491,7 @@ static int perf_level = -1;
 static bool menu_busy;
 static void clocks(int arm, int bus, int gpu, int xbar);
 
-// downloads unpacking and installing in a menu (kept for the record: menus now run at full clocks anyway, plat_set_perf).
-// and the card's writes all ran a third slower), back down when they're done
+// downloads unpacking and installing in a menu: noted (menus now run at full clocks anyway, plat_set_perf)
 void plat_busy(bool on)
 {
     if (on == menu_busy)
