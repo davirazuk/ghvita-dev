@@ -15,7 +15,7 @@ typedef struct {
     float pitch, level;         // what the microphone heard (MIDI, -1 nothing; loudness), when singing
 } RFrame;
 
-enum { RF_SP = 1, RF_SING = 2 };
+enum { RF_SP = 1, RF_SING = 2, RF_SPON = 4 };        // RF_SPON: Star Power on (played together: their frames)
 
 typedef struct {
     char song[256];             // the song's folder

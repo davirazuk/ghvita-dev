@@ -51,7 +51,14 @@ void game_versus_failed(bool failed);   // the other one's out of the song
 int game_battle_fired(void);            // an attack thrown at the other device's player, to send (-1 none)
 void game_battle_attack(int a);         // an attack from them: it lands here a second after its warning
 bool game_failed_now(void);
-bool game_out_now(void);                // co-op: out, waiting for another's Star Power
+bool game_out_now(void);
+// played together with another device: their highway beside this one's (after game_start; not in a battle, not
+// singing). Their frames come in (game_net_frame_in), this one's go out (game_net_frame_out), as replay.h's RFrame
+#include "replay.h"
+bool game_net_highway(int part, int diff, int mode);
+bool game_net_on(void);
+void game_net_frame_in(const RFrame * f);
+bool game_net_frame_out(RFrame * f);                // co-op: out, waiting for another's Star Power
 void game_versus_out(bool out);         // co-op with another device: the other one's out
 // playing together: song time 0 at this moment (this device's clock, plat_now_us's seconds): the song's put there now,
 // and kept there (a device that loaded slower, or stalled, catches up). 0: off

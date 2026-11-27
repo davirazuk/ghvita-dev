@@ -50,6 +50,8 @@ static bool result_duo;             // the results are two on this device's
 static void duo_begin(void);
 static bool mp_final_in;            // the round's last word from the other has come (their final score)
 static bool mp_they_paused;         // the pause is theirs
+static bool mp_resume_mine;         // this one's resume is counting down (the host's wins when both resumed at once)
+static double mp_their_pause_t = -1;    // where in the song the other one paused (-1: not heard)
 static double mp_resume_at;         // a resume on both: the moment (this clock), and from where in the song
 static double mp_resume_t;
 static int mp_row;
@@ -4685,6 +4687,8 @@ static void play_screen(void)
         if (mp_round) {
             mp_send_pause(game_time());     // played together: it pauses there too
             mp_they_paused = false;
+            mp_their_pause_t = -1;
+            mp_resume_mine = false;
         }
         go(S_PAUSE);
     } else if (r == GAME_DONE && outro_t < 0) {
@@ -4807,9 +4811,13 @@ static void pause_screen(void)
         }
     }
     if (resume && mp_round) {
-        // played together: both count down to one moment and go on from here
+        // played together: both count down to one moment and go on from one place, the earlier of where each paused
+        // (the second to pause had played on a little, the network's delay: from there the other skipped notes)
         mp_resume_at = plat_now_us() / 1e6 + 1.5;
         mp_resume_t = game_time();
+        if (mp_their_pause_t >= 0 && mp_their_pause_t < mp_resume_t)
+            mp_resume_t = mp_their_pause_t;
+        mp_resume_mine = true;
         mp_send_resume(mp_resume_t, mp_resume_at);
         go(S_RESUME);
         return;
@@ -7875,6 +7883,7 @@ static void news_screen(void)
         "Guitar Hero: Stage Dive now updates every device from one release: the Vita, the phone, Windows and Linux all pick up the same build, and the update screen says what's coming before it downloads.",
         "The menus have Stage Dive's black, red and gold again: the selected row's wedge is a stage light, the panels are stitched leather, and the logo has a red rule under it. The highway itself is untouched.",
         "The band's close shots now use the real Stage Dive camera framing from the game's own camera QBs (the guitarist, singer, bassist and drummer), instead of an approximation.",
+        "PLAY TOGETHER, their highway beside yours: in Versus and Co-op you now see the other player's highway next to your own, their notes hit and missed as they play them (their frets, whammy and Star Power come over the network and go through the same judging as a replay, a fifth of a second behind: their score on it matched their own to the point in tests), their name and part over it, the band's score or who's ahead at the top. And synced better: a song starts late enough for the slower device to have loaded it (each says how long its last song took; a big song on a Vita came in with its first notes gone), the song resumes from the earlier of where the two paused (the second to pause had played on a moment), and if you both press Resume at once you no longer go on apart (the host's countdown wins). In tests the two stayed within 16 ms all song, through a pause.",
         "CO-OP RESCUE: in co-op (two to four on one device, or two devices playing together) a player whose meter empties is OUT, not the band: their highway goes dark red, nothing they play counts, and the others see who's out. Set off Star Power and everyone out is SAVED, back in with a little under half a meter. The band fails only when its meter is empty: everyone out at once. And the screen with several playing is cleaner: the song's bar and card once at the top, in co-op the band's one score there (in a race, who's ahead and by how much), each player's meter and score in their own corner on the outside of their highway with their part over it, and the ratings, Star Power words, solos and popups over each one's own highway (they landed off to one side before).",
         "The band's hair fixed: since the last few versions the files that say which parts of each rocker's textures are hair (and which are the instrument) were missing, and so were the textures of the parts drawn on their own: hair was drawn as clothes (no hair dye, its locks' soft ends gone solid) and some guitar and clothing pieces had no texture. They're back, from a fresh bake of the band, and the singer's planted feet and her steadier mark from before are in it now too. On a PC or a phone the picture is anti-aliased (4x): the edges of hair, guitar necks and the highway's far lines no longer step and crawl. Every build is 39 MB smaller (a second copy of the band nothing read).",
         "The singer stands at her mic: the game pulled her back to her mark every frame by a point that swung 24 cm with each sway of her hips, so her whole body jerked side to side and her feet skated (7 to 8 cm a frame). Now it's her hips' stillest point (her sway: 10 to 20 cm, not 70), only her upper body turns to the crowd (her feet stay planted), her loop is four beats where she sings where she stands, and the mic-down loop is on the same spot: her planted feet move half a centimetre to a centimetre and a half a frame. The drummer is steadier on his stool for the same reason.",
@@ -8636,13 +8645,24 @@ static void lobby_screen(void)
         game_versus_mode(mp_mode());
         if (mp_mode() == 1)
             game_battle(-1);            // (its rival is the other device's player: game_versus_mode)
+        double load0 = plat_now_us() / 1e6;
         if (idx >= 0 && game_start(s, part, diff)) {
             sel = idx;
+            mp_load_took(plat_now_us() / 1e6 - load0);
             mp_started();
+            {
+                // their highway beside this one's (not in a battle, nor when either of you sings)
+                int tp, td;
+                mp_their_pick(&tp, &td);
+                if (tp >= 0 && tp != PART_VOCALS && td >= 0)
+                    game_net_highway(tp, td, mp_mode());
+            }
             game_sync(start + MP_LEAD);
             mp_round = true;
             mp_final_in = mp_they_paused = false;
             mp_resume_at = 0;
+            mp_resume_mine = false;
+            mp_their_pause_t = -1;
             practicing = false;
             game_set_autoplay(autoplay);
             menu_music_stop();
@@ -8893,15 +8913,32 @@ static void mp_frame(void)
         }
         // a pause on either pauses both; the resume on either resumes both, at one moment, from one place
         double pt, at;
-        if (mp_pause_in(&pt) && screen == S_PLAY) {
-            game_pause(true);
-            mp_they_paused = true;
-            go(S_PAUSE);
+        if (mp_pause_in(&pt)) {
+            mp_their_pause_t = pt;
+            if (screen == S_PLAY) {
+                game_pause(true);
+                mp_they_paused = true;
+                mp_resume_mine = false;
+                go(S_PAUSE);
+            }
         }
-        if (mp_resume_in(&pt, &at) && (screen == S_PAUSE || screen == S_RESUME)) {
+        // (both resumed at once: their resumes crossed, and each took the other's, so they went on apart. The host's
+        // stands: it lets the guest's go, and the guest takes the host's)
+        if (mp_resume_in(&pt, &at) && (screen == S_PAUSE || screen == S_RESUME) &&
+            !(p2p_hosting() && mp_resume_mine && screen == S_RESUME)) {
             mp_resume_at = at;
             mp_resume_t = pt;
+            mp_resume_mine = false;
             go(S_RESUME);
+        }
+        // each one's playing, for each one's highway on the other's screen
+        {
+            RFrame f;
+            while (game_net_frame_out(&f))
+                if (in_song)
+                    mp_send_frame(&f);
+            while (mp_frame_in(&f))
+                game_net_frame_in(&f);
         }
         // co-op's one Star Power bar, both ways
         int kind;

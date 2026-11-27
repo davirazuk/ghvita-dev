@@ -286,6 +286,20 @@ static struct {
     bool on_seen[DUO_MAX];
 } duo;
 
+// Played together with another device: the other one's highway beside yours, as player 2 here. Their frames (the
+// song's time, the frets held and pressed, the whammy, their Star Power) come over the network, and each goes through
+// the same judging a replay's does, a moment behind (as far behind as they arrive, and a little more): what they hit
+// and missed shows on their highway as they played it, their score with it
+#define NET_Q 4096
+static struct {
+    bool on;                            // player 2 is the other device's
+    RFrame q[NET_Q];                    // theirs, come in and not yet played
+    int head, n;
+    RFrame out[256];                    // this one's, going to them
+    int out_n;
+    double lag;                         // how far behind this one's song time theirs come (seconds)
+} net;
+
 static __typeof__(G) * duo_state(int who)
 {
     return who <= 0 ? &G : &G_extra[who - 1];
@@ -3730,6 +3744,8 @@ static void part_tables(int part)
 
 void game_duo_stop(void)
 {
+    net.on = false;
+    net.n = net.out_n = 0;
     if (!duo.on)
         return;
     for (int w = 1; w < duo.players; w++) {
@@ -4358,7 +4374,94 @@ bool game_duo_add(int part, int diff)
 
 bool game_duo_on(void)
 {
-    return duo.on;
+    return duo.on && !net.on;           // (players on this device: the other device's isn't one)
+}
+
+static void activate_sp(void);
+
+// the other device's player as player 2 here, on their part and difficulty (game_start's done for this one). Not
+// with a battle (its attacks change what each one plays) nor with this one singing
+bool game_net_highway(int part, int diff, int mode)
+{
+    net.on = false;
+    if (!versus.on || mode == 1 || part == PART_VOCALS || !game_duo_start(part, diff, mode)) {
+        plat_log("net: no highway of theirs here (part %d %d, mode %d, %s)", part, diff, mode,
+                 !versus.on ? "not together" : mode == 1 ? "a battle" : part == PART_VOCALS ? "they sing" : "this one can't have a second");
+        return false;
+    }
+    net.on = true;
+    net.head = net.n = net.out_n = 0;
+    net.lag = 0.1;
+    __typeof__(G) * t = duo_state(1);
+    t->autoplay = false;
+    // their part's sound is theirs to mute with their misses, unless it's the same as this one's
+    if (t->my_stem == G.my_stem)
+        t->my_stem = -1;
+    if (G.drums || G.drum_stem_count)
+        t->drum_stem_count = 0;
+    plat_log("net: their highway beside this one's (%s %s)", part_name(part), diff_name(diff));
+    return true;
+}
+
+bool game_net_on(void)
+{
+    return net.on;
+}
+
+void game_net_frame_in(const RFrame * f)
+{
+    if (!net.on || net.n >= NET_Q)
+        return;
+    net.q[(net.head + net.n++) % NET_Q] = *f;
+    // how late theirs are: the newest sets it, and it eases back down a little with each one after
+    double lag = G.t - f->t;
+    net.lag = lag > net.lag ? lag : net.lag - 0.0003;
+}
+
+bool game_net_frame_out(RFrame * f)
+{
+    if (!net.out_n)
+        return false;
+    *f = net.out[0];
+    memmove(net.out, net.out + 1, sizeof(RFrame) * (size_t)--net.out_n);
+    return true;
+}
+
+static int game_tick(const Pad * pad, uint32_t pressed, const RFrame * rf);
+
+// their frames up to a moment behind this one's song time, through their judging (in player 2's state)
+static void net_tick(void)
+{
+    double delay = net.lag + 0.05;
+    delay = delay < 0.08 ? 0.08 : delay > 0.8 ? 0.8 : delay;
+    double until = G.t - delay;
+    bool out = versus.out;
+    duo_swap(1);
+    G.out = out;                        // (out or saved as their device has it)
+    static const Pad none;
+    for (int steps = 0; net.n && net.q[net.head].t <= until && steps < 240; steps++) {
+        RFrame f = net.q[net.head];
+        net.head = (net.head + 1) % NET_Q;
+        net.n--;
+        // their Star Power as it is there (in co-op the bar's one between the two, and either sets it off)
+        G.sp = f.level;
+        if ((f.flags & RF_SPON) && !G.sp_active) {
+            G.sp = fmaxf(G.sp, 0.5f);
+            activate_sp();
+        }
+        f.flags &= ~(RF_SP | RF_SPON);
+        f.level = 0;
+        game_tick(&none, 0, &f);
+    }
+    if (net.n && until > G.t)
+        G.t = until;                    // (drawn moving smoothly between their frames)
+    static double told_t;
+    if (G.t - told_t > 10 || G.t < told_t) {
+        told_t = G.t;
+        plat_log("net: their highway %.0f ms behind (theirs come %.0f ms late), %d waiting, score here %ld, theirs %ld",
+                 delay * 1000, net.lag * 1000, net.n, (long)G.score, versus.score);
+    }
+    duo_swap(1);
 }
 
 void game_duo_autoplay(bool on)
@@ -4390,7 +4493,7 @@ void game_duo_set_pad(int who, const Pad * pad)
 // co-op on one device: one Star Power bar (what either gains, both have; either sets it off for both)
 static void duo_share(void)
 {
-    if (!duo.on || duo.mode != 2)
+    if (!duo.on || duo.mode != 2 || net.on)
         return;
     for (int w = 0; w < duo.players; w++) {
         __typeof__(G) * s = duo_state(w);
@@ -4685,7 +4788,7 @@ static void coop_save(void)
 // would bring it here
 static void coop_check(void)
 {
-    if (!coop_on() || G.failed || !can_fail())
+    if (!coop_on() || G.failed || !can_fail() || (G.second && net.on))
         return;
     bool band_out = versus.on && versus.failed;
     if (duo.on)
@@ -4707,6 +4810,10 @@ static void rock_change(float d)
     G.rock += d;
     if (G.rock > 1)
         G.rock = 1;
+    if (coop_on() && G.second && net.on) {
+        G.rock = G.rock < 0 ? 0 : G.rock;
+        return;                         // (the other device's: out or failed as theirs says)
+    }
     if (coop_on()) {
         // co-op: one meter for the band, the players' between them. One whose own empties is out (coop_drop_out)
         // and can be saved; the band fails when its meter does (coop_check)
@@ -5949,7 +6056,7 @@ static void update_vocals(void)
 static void count_in(void)
 {
     const Part * p = G.part;
-    if (cfg.no_count_in || G.first >= p->note_count || G.count_done >= 4)
+    if (cfg.no_count_in || G.first >= p->note_count || G.count_done >= 4 || G.second)
         return;
     // the first note of the run: a practice run starts at its stretch, not the song's first note
     double first = p->notes[G.first].time / 1e6;
@@ -6027,6 +6134,10 @@ int game_update(const Pad * pad, uint32_t pressed)
         if (r == GAME_PAUSE)
             return r;
         for (int w = 1; w < duo.players; w++) {
+            if (net.on && w == 1) {
+                net_tick();             // (the other device's player: their frames, not a pad here)
+                continue;
+            }
             duo_swap(w);
             int rw = game_tick(&duo.pad[w - 1], duo.pressed[w - 1], NULL);
             duo_swap(w);
@@ -6075,7 +6186,8 @@ static int game_tick(const Pad * pad, uint32_t pressed, const RFrame * rf)
     }
 #endif
     ghost_track();
-    sync_keep();
+    if (!G.second)
+        sync_keep();                    // (the song's own clock: the first player's)
     if (versus.on && versus.mode == 2 && !rf)
         coop_sp_tick();
 #ifndef __vita__
@@ -6321,11 +6433,19 @@ static int game_tick(const Pad * pad, uint32_t pressed, const RFrame * rf)
     }
     if (!rf) {
         // the replay's frame: everything the judging below goes on
-        if (practice.on || battle.on || G.autoplay || duo.on)
+        if (practice.on || battle.on || G.autoplay || (duo.on && !net.on))
             replay_rec_void();          // (two on one device: no replay of one of them)
         RFrame fr = {G.t, (uint8_t)held, (uint8_t)lanes_pressed, (uint8_t)((sp_req ? RF_SP : 0) | (G.sing ? RF_SING : 0)), 0,
                      bar, dw, heard, loud};
         replay_rec_frame(&fr);
+        if (versus.on && versus.mode != 1 && !G.second && net.out_n < 256) {
+            // played together: this frame to the other device, for this one's highway there
+            RFrame o = fr;
+            o.flags = (uint8_t)((sp_req ? RF_SP : 0) | (G.sp_active ? RF_SPON : 0));
+            o.pitch = -1;
+            o.level = G.sp;
+            net.out[net.out_n++] = o;
+        }
     }
 
     if (G.sing)
@@ -8144,8 +8264,8 @@ vocal_strip_done:
                                       : cfg.drum_layout == 2 ? (G.lanes == 4 ? "R, X or Down" : "X or Down") : "R or X");
         font_draw_shadow(res.ui, hint, SCREEN_W / 2, 164, 22, RGBA(210, 170, 255, 255), ALIGN_CENTER);
     }
-    if (G.t < 4.5 && !G.vocal)
-        draw_keys();
+    if (G.t < 4.5 && !G.vocal && !(G.second && net.on))
+        draw_keys();                    // (not under the other device's highway: they're this keyboard's)
     if (G.drums && G.t >= 4.5) {
         double left = gap_left();
         if (left > 0.4 && left < 1e6)
@@ -8178,7 +8298,7 @@ vocal_strip_done:
             char who[48] = "";
             if (versus.on && versus.out)
                 snprintf(who, sizeof(who), "%.23s", versus.name);
-            for (int w = 0; duo.on && w < duo.players && !who[0]; w++)
+            for (int w = 0; duo.on && !net.on && w < duo.players && !who[0]; w++)
                 if (w != G.player_index && duo_state(w)->out)
                     snprintf(who, sizeof(who), "PLAYER %d", w + 1);
             if (who[0]) {
@@ -8315,6 +8435,12 @@ static void duo_hud_xf(int who, float * s, float * x, float * y)
 
 // several playing on one device: what's the screen's, not one player's. The song's progress and card once; in co-op
 // the band's one score, in a race who's ahead; over each one's plates who they are and what they play
+// a player's score as the screen tells it: the other device's own word for theirs (its live score), the rest as here
+static double player_score(int w)
+{
+    return net.on && w == 1 ? (double)versus.score : duo_state(w)->score;
+}
+
 static void draw_band_top(void)
 {
     gfx_2d();
@@ -8324,7 +8450,7 @@ static void draw_band_top(void)
     if (duo.mode == 2) {
         double band = 0;
         for (int w = 0; w < duo.players; w++)
-            band += duo_state(w)->score;
+            band += player_score(w);
         gfx_rect(SCREEN_W / 2 - 120, 9, 240, 46, RGBA(0, 0, 0, 150));
         font_draw_shadow(res.ui, "BAND", SCREEN_W / 2, 11, 16, RGBA(255, 215, 120, 255), ALIGN_CENTER);
         snprintf(t, sizeof(t), "%ld", (long)band);
@@ -8332,14 +8458,20 @@ static void draw_band_top(void)
     } else {
         int lead = 0;
         for (int w = 1; w < duo.players; w++)
-            if (duo_state(w)->score > duo_state(lead)->score)
+            if (player_score(w) > player_score(lead))
                 lead = w;
         double next = -1;
         for (int w = 0; w < duo.players; w++)
-            if (w != lead && duo_state(w)->score > next)
-                next = duo_state(w)->score;
-        if (duo_state(lead)->score > 0 && duo_state(lead)->score > next) {
-            snprintf(t, sizeof(t), "PLAYER %d LEADS BY %ld", lead + 1, (long)(duo_state(lead)->score - next));
+            if (w != lead && player_score(w) > next)
+                next = player_score(w);
+        if (player_score(lead) > 0 && player_score(lead) > next) {
+            long by = (long)(player_score(lead) - next);
+            if (net.on && lead)
+                snprintf(t, sizeof(t), "%.23s LEADS BY %ld", versus.name, by);
+            else if (net.on)
+                snprintf(t, sizeof(t), "YOU LEAD BY %ld", by);
+            else
+                snprintf(t, sizeof(t), "PLAYER %d LEADS BY %ld", lead + 1, by);
             font_draw_shadow(res.ui, t, SCREEN_W / 2, 12, 22, RGBA(255, 225, 150, 255), ALIGN_CENTER);
         }
     }
@@ -8357,7 +8489,10 @@ static void draw_band_top(void)
         bool right = duo.players <= 2 ? w == 1 : (w & 1);
         // (the plates' outer edge, as draw_hud puts them; the tag runs inward from it)
         float ex = right ? ox + sc * (SCREEN_W - 12) : ox + sc * 12, ty = oy + sc * (413 - 158);
-        snprintf(t, sizeof(t), "P%d  %s %s%s", w + 1, part_name(st->part_id), diff_name(st->diff), st->autoplay ? "  BOT" : "");
+        if (net.on)
+            snprintf(t, sizeof(t), "%.23s  %s %s", w ? versus.name : "YOU", part_name(st->part_id), diff_name(st->diff));
+        else
+            snprintf(t, sizeof(t), "P%d  %s %s%s", w + 1, part_name(st->part_id), diff_name(st->diff), st->autoplay ? "  BOT" : "");
         font_draw_fit(res.ui, t, ex, ty, 18 * (sc / DUO_SCALE), 300 * sc / DUO_SCALE, tag_col[w], right ? ALIGN_RIGHT : ALIGN_LEFT);
     }
 }

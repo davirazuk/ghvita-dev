@@ -5,6 +5,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include "songs.h"
+#include "replay.h"
 
 typedef struct {
     int score, streak, mult, pct;       // pct: of the notes so far
@@ -31,6 +32,12 @@ Song * mp_song(void);                   // this device's copy of it, NULL while 
 void mp_pick(int part, int diff);       // this one's part and difficulty
 void mp_their_pick(int * part, int * diff);
 void mp_ready(bool on);
+void mp_load_took(double s);            // how long this device took to load the last song (the next start waits for it)
+#ifdef __vita__
+#define PLAT_LOAD_GUESS 4.0             // (before a song's been loaded here: a Vita's slow)
+#else
+#define PLAT_LOAD_GUESS 1.5
+#endif
 // how the two play: 0 versus (a race of scores), 1 battle (Star Power phrases thrown as attacks), 2 co-op (a band, one
 // score; out of the meter plays on while the other has some). The host chooses
 void mp_set_mode(int mode);
@@ -53,6 +60,10 @@ bool mp_resume_in(double * song_t, double * at);
 // co-op's Star Power, one between them: 0 a phrase's worth gained (amount), 1 turned on
 void mp_send_sp(int kind, float amount);
 bool mp_sp_in(int * kind, float * amount);
+// each frame of this one's playing, for this one's highway on the other device; and theirs as they come (in order,
+// none lost: a few at a time, every 50 ms)
+void mp_send_frame(const RFrame * f);
+bool mp_frame_in(RFrame * f);
 // the song
 void mp_send_state(const MpState * s);
 const MpState * mp_their_state(void);   // NULL nothing heard this song

@@ -13,7 +13,7 @@
 void p2p_set_songs(int n);
 
 enum { MT_LOBBY = 10, MT_PICK, MT_READY, MT_START, MT_STATE, MT_OVER, MT_MODE, MT_ATTACK, MT_PAUSE, MT_RESUME,
-       MT_SP = 30,
+       MT_SP = 30, MT_FRAMES = 31,
        MT_LIST_REQ = 20, MT_LIST, MT_LIST_END, MT_GET, MT_SONG_BEGIN, MT_FILE_BEGIN, MT_FILE_DATA, MT_FILE_END, MT_SONG_END,
        MT_SONG_FAIL };
 #define CHUNK 1180              // a file's bytes a message
@@ -25,6 +25,19 @@ enum { MT_LOBBY = 10, MT_PICK, MT_READY, MT_START, MT_STATE, MT_OVER, MT_MODE, M
 #else
 #define OUT_AHEAD 300           // messages queued ahead before more are made (the rest wait for room)
 #endif
+
+// the frames of each one's playing (game.c's RFrame, 16 bytes each over the network): this one's waiting to go,
+// theirs come in and not yet read
+#define FR_BYTES 16
+#define FR_OUT 600
+#define FR_IN 4096
+static struct {
+    RFrame out[FR_OUT];
+    int out_n;
+    double sent_t;
+    RFrame in[FR_IN];
+    int in_head, in_n;
+} F;
 
 static struct {
     int was;                    // p2p's state last frame
@@ -137,10 +150,19 @@ static bool safe_name(const char * s)
     return s[0] && s[0] != '.' && !strchr(s, '/') && !strchr(s, '\\') && !strstr(s, "..") && strlen(s) < 120;
 }
 
+// how long a song takes to load on each (seconds): the host gives the slower that long before the song starts
+static double my_load = -1, their_load = -1;
+
 static void send_ready(void)
 {
-    uint8_t b[2] = {M.me_ready, M.my_folder[0] != 0};
-    p2p_send(MT_READY, b, 2);
+    double l = my_load >= 0 ? my_load : PLAT_LOAD_GUESS;
+    uint8_t b[3] = {M.me_ready, M.my_folder[0] != 0, (uint8_t)(l * 10 > 255 ? 255 : l * 10 + 0.5)};
+    p2p_send(MT_READY, b, 3);         // (a build before the third byte reads the first two)
+}
+
+void mp_load_took(double s)
+{
+    my_load = s;
 }
 
 static void send_pick(void)
@@ -419,6 +441,7 @@ static void got(int type, const uint8_t * b, int n)
         if (n >= 2) {
             M.they_ready = b[0] != 0;
             M.they_have = b[1] != 0;
+            their_load = n >= 3 ? b[2] / 10.0 : -1;
         }
         break;
     case MT_START:
@@ -479,6 +502,21 @@ static void got(int type, const uint8_t * b, int n)
             M.resume_at = p2p_hosting() ? at : at - (p2p_clock() - plat_now_us() / 1e6);
             M.resume_in = true;
             M.pause_in = false;
+        }
+        break;
+    case MT_FRAMES:
+        for (int i = 0; i + FR_BYTES <= n && F.in_n < FR_IN; i += FR_BYTES) {
+            RFrame f;
+            memset(&f, 0, sizeof(f));
+            memcpy(&f.t, b + i, 8);
+            f.held = b[i + 8];
+            f.pressed = b[i + 9];
+            f.flags = b[i + 10];
+            f.bar = b[i + 11] / 100.0f;
+            f.dw = b[i + 12] / 255.0f;
+            f.level = b[i + 13] / 255.0f;
+            f.pitch = -1;
+            F.in[(F.in_head + F.in_n++) % FR_IN] = f;
         }
         break;
     case MT_SP:
@@ -543,6 +581,52 @@ static void got(int type, const uint8_t * b, int n)
     }
 }
 
+static void frames_flush(void)
+{
+    double now = plat_now_us() / 1e6;
+    if (!F.out_n || (now - F.sent_t < 0.05 && F.out_n < 60) || p2p_state() != P2P_CONNECTED)
+        return;
+    while (F.out_n) {
+        int n = F.out_n < 70 ? F.out_n : 70;
+        uint8_t b[70 * FR_BYTES];
+        for (int i = 0; i < n; i++) {
+            const RFrame * f = &F.out[i];
+            uint8_t * o = b + i * FR_BYTES;
+            float bar = f->bar < 0 ? 0 : f->bar > 2.55f ? 2.55f : f->bar, dw = f->dw < 0 ? 0 : f->dw > 1 ? 1 : f->dw;
+            float sp = f->level < 0 ? 0 : f->level > 1 ? 1 : f->level;
+            memcpy(o, &f->t, 8);
+            o[8] = f->held;
+            o[9] = f->pressed;
+            o[10] = f->flags;
+            o[11] = (uint8_t)(bar * 100 + 0.5f);
+            o[12] = (uint8_t)(dw * 255 + 0.5f);
+            o[13] = (uint8_t)(sp * 255 + 0.5f);
+            o[14] = o[15] = 0;
+        }
+        if (!p2p_send(MT_FRAMES, b, n * FR_BYTES))
+            break;                      // (the queue's full: the rest go next frame)
+        F.out_n -= n;
+        memmove(F.out, F.out + n, sizeof(RFrame) * (size_t)F.out_n);
+    }
+    F.sent_t = now;
+}
+
+void mp_send_frame(const RFrame * f)
+{
+    if (F.out_n < FR_OUT)
+        F.out[F.out_n++] = *f;
+}
+
+bool mp_frame_in(RFrame * f)
+{
+    if (!F.in_n)
+        return false;
+    *f = F.in[F.in_head];
+    F.in_head = (F.in_head + 1) % FR_IN;
+    F.in_n--;
+    return true;
+}
+
 void mp_poll(void)
 {
     if (!p2p_is_open())
@@ -569,10 +653,18 @@ void mp_poll(void)
     int type, n;
     for (int k = 0; k < 800 && (n = p2p_recv(&type, b, sizeof(b))) >= 0; k++)
         got(type, b, n);
+    frames_flush();
     feed_out();
     // the host starts the song when both are ready and both have it: three and a half seconds on, on its clock
     if (p2p_hosting() && M.me_ready && M.they_ready && M.they_have && M.my_folder[0] && M.start_at == 0) {
-        double at = plat_now_us() / 1e6 + 3.5;    // on this clock: the other one turns it into its own
+        // on this clock (the other one turns it into its own): each loads the song as it hears, and the song's
+        // time 0 is MP_LEAD after this. Long enough for the slower of the two to have loaded it, and a second over
+        // (a big song on a Vita took longer than that, and that one came in with the first notes gone)
+        double load = my_load >= 0 ? my_load : PLAT_LOAD_GUESS;
+        if (their_load > load)
+            load = their_load;
+        double lead = load + 1.5 - MP_LEAD;
+        double at = plat_now_us() / 1e6 + (lead > 3.5 ? lead : 3.5);
         if (p2p_send(MT_START, &at, 8))
             M.start_at = at;
     }
@@ -595,6 +687,7 @@ void mp_choose(Song * s)
     n += snprintf((char *)b + n, 96, "%s", M.charter) + 1;
     p2p_send(MT_LOBBY, b, n);
     send_ready();
+    send_pick();                        // (the guest forgets the host's part with each new pick: told it again)
 }
 
 const char * mp_song_name(void)
@@ -665,6 +758,7 @@ void mp_started(void)
     M.atk_n = 0;
     M.pause_in = M.resume_in = false;
     M.sp_n = 0;
+    F.out_n = F.in_n = F.in_head = 0;
 }
 
 void mp_send_pause(double song_t)
