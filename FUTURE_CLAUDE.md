@@ -25,6 +25,15 @@ want things done instead of following it. Their answers, asked directly:
   the game finds the World Tour disc image on the device itself (Downloads, the card's root, a picker on Android)
   and reads it there. No PC step, nothing from the disc in updates.
 
+## Singing on every version (2026-11-27)
+
+The user: "vocals only work on the Vita". Causes: Windows/Linux opened the mic only for tests (GHV_MIC=sdl) and
+`MIC_OPTIONS` hid the singing options off Vita/Android (an older handoff's idea the user rejected); the browser has
+no threads, so the mic thread never ran (and `mic_stop` would have waited forever). Now: the computer's own mic by
+default (tests still pass GHV_MIC a file or 1), options everywhere, the browser steps the mic loop from
+`vox_update` (`mic_pump`, `plat_mic_available`). Android asks for RECORD_AUDIO through SDL at the first open.
+Not sung-tested here (no vocal chart among the starter songs; no microphone in the container).
+
 ## The disc importer (2026-11-27): venues work, on the device
 
 User's words: "You're supposed to do the Xbox 360 stuff too ... the full pixel perfect ... top priority".
