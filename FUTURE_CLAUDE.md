@@ -25,21 +25,20 @@ want things done instead of following it. Their answers, asked directly:
   the game finds the World Tour disc image on the device itself (Downloads, the card's root, a picker on Android)
   and reads it there. No PC step, nothing from the disc in updates.
 
-## Browser bug found 2026-11-27
+## Browser fixed 2026-11-27 (branch `ccr-08b1df06-ujabmv` in both repos, not live until merged to main)
 
-The live site lists **0 songs**: `songs_scan` runs before the background download of the song audio, so every
-song is rejected ("no audio it can play"). Fix pushed on branch `ccr-08b1df06-ujabmv` (`song_load` waits through
-`plat_wait_asset`). Still to do: ship each starter song's pre-converted `ghvita.ini`/`notes.vhc`/`album.jpg` in a
-small pack loaded before start (so the scan needs no audio), a page loader that fetches the requested song's pack
-first, then rebuild and test in headless Chromium (WebGL works there with `--use-angle=swiftshader`).
-emsdk notes: github.com `/archive/` downloads and mpg123.de are blocked by the proxy; release downloads work.
-Put ports in `emsdk/upstream/emscripten/cache/ports/<name>/` with a `.emscripten_url` marker holding the port's URL.
-
-
-**The user rejected the browser editions.** They were removed from the repo on 2026-11-25. Do not add them back,
-and do not spend time on web/WASM/CDN work. The project is the native C game and its four device builds.
-
-# FUTURE_CLAUDE.md — read this before working on this repo
+- 0 songs: the scan ran before the song audio downloaded. `davirazuk.github.io` now ships `pk_songconv.data`
+  (each starter song's `ghvita.ini`, `notes.vhc`, `album.jpg`, made by the native build) loaded in preRun, and the
+  page's loader fetches the pack holding the file the game asks for first (`__ghNeedAsset`); `song_load` waits for
+  its stems (`plat_wait_asset`).
+- Songs never started: the browser has no threads. One-shot jobs run in place (`plat_thread`), `audio_pump` runs the
+  decoders from `plat_swap`, `band3d_draw` poses on the main thread.
+- Build: `GHV_BUILD=<release> OUT=... tools/web/build_wasm.sh` (emsdk active). Proxy blocks github.com `/archive/`
+  and mpg123.de: put ports' sources in `emsdk/upstream/emscripten/cache/ports/<name>/` with `.emscripten_url`
+  holding the port's URL (mpg123 from downloads.sourceforge.net, zlib/SDL2 from their GitHub release tarballs; SDL's
+  folder renamed `SDL-release-<ver>`).
+- Test: serve the site folder, Playwright Chromium with `--use-angle=swiftshader`; Z/arrows drive the menus.
+- Still to do: a CI job so the browser is rebuilt with every release (the user wants every version identical).
 
 ## The user's actual goal (as of 2026-11-24)
 
