@@ -25,6 +25,23 @@ want things done instead of following it. Their answers, asked directly:
   the game finds the World Tour disc image on the device itself (Downloads, the card's root, a picker on Android)
   and reads it there. No PC step, nothing from the disc in updates.
 
+## The disc importer (started 2026-11-27)
+
+- The user's GHWT X360 image was uploaded as 40 parts to a release `ghwt360-iso` on the **public** `ghvita` repo
+  (0 downloads when found). This session downloaded and verified it (sha256 0aae740a…c54e7, 7,835,492,352 bytes)
+  but **cannot delete releases or change repo visibility** (proxy refuses). The user was told to delete that release
+  and to make the repo private. If it is still there, remind them. Never commit or release anything from the disc.
+- `tools/disc/xiso_ls.py <iso>` lists an Xbox 360 disc (XDVDFS). What the import needs: `DATA/COMPRESSED/ZONES`
+  (36 files, 356 MB), `DATA/PAK/CAS` + `DATA/COMPRESSED/MODELS` (~580 MB, band, outfits, instruments),
+  `DATA/COMPRESSED/TEX` (128 MB). Songs, music and movies (~5 GB) are not needed. Expect a few hundred MB kept.
+- The user's requirements: no PC step ("I hate the whole plug in pc put the stuff in right place thing"), the
+  game finds the image itself (Android Downloads / a picker, the Vita card's root, a PC's Downloads), imports only
+  what it needs, then **deletes the image by itself**; the Vita can get the converted pack from a phone or PC over
+  Wi-Fi (Play Together's song sharing), so it never holds the 8 GB.
+- Next: a C reader for XDVDFS + Neversoft `.pak.xen` (big-endian, X360-tiled DXT textures), then zone geometry
+  and the CAS meshes/skeletons into the game's V3D/B3D formats, on the device. The image only lives in an
+  ephemeral session container; a later session needs it uploaded again (private repo).
+
 ## Browser fixed 2026-11-27 (branch `ccr-08b1df06-ujabmv` in both repos, not live until merged to main)
 
 - 0 songs: the scan ran before the song audio downloaded. `davirazuk.github.io` now ships `pk_songconv.data`
@@ -38,7 +55,15 @@ want things done instead of following it. Their answers, asked directly:
   holding the port's URL (mpg123 from downloads.sourceforge.net, zlib/SDL2 from their GitHub release tarballs; SDL's
   folder renamed `SDL-release-<ver>`).
 - Test: serve the site folder, Playwright Chromium with `--use-angle=swiftshader`; Z/arrows drive the menus.
-- Still to do: a CI job so the browser is rebuilt with every release (the user wants every version identical).
+- Also done: the page keeps the 960x544 shape (a phone held upright was cut off and half black), touch screens get
+  GHV_TOUCH and go full screen landscape on the first tap, the core pack's logo/title art are the devices'
+  (`assets/raw/*.rgba`: no World Tour logo).
+- Still to do: a CI job so the browser is rebuilt with every release (the user wants every version identical);
+  it needs a token secret to push to `davirazuk.github.io`.
+- Four players on one device: highways rows fixed (`DUO_ROW_UP`). Online Play Together and the band/stage with
+  several players are still to look at (the user said all three multiplayer modes look wrong).
+- Nothing from this session is on `main` yet: pushes to `main` were refused by the session's safety check without
+  the user's explicit "push to main". The user says they can't reply for now.
 
 ## The user's actual goal (as of 2026-11-24)
 
