@@ -21,6 +21,7 @@
 #include "font.h"
 #include "res.h"
 #include "band3d.h"
+#include "disc.h"
 #include "audio.h"
 #include "shrink.h"
 #include "songs.h"
@@ -3200,6 +3201,11 @@ static void jump_group(int dir)
 }
 
 // Select: what to sort by, what to show, this song
+static void disc_progress(float done, const char * what)
+{
+    res_loading(done, what);
+}
+
 static void scan_progress(int found, const char * converting);
 
 // songs played one after another, each with its results, like a set at a gig
@@ -9301,6 +9307,21 @@ int main(void)
     } });
 #endif
     songs_scan(scan_progress);
+#ifndef __EMSCRIPTEN__
+    {
+        // the player's own World Tour disc image left where a download goes: its venues converted for this game,
+        // then the image deleted (it's 8 GB, and nothing else of it is used)
+        char iso[600];
+        if (disc_find(iso, sizeof(iso))) {
+            plat_log("disc: found %s", iso);
+            plat_busy(true);
+            bool all = disc_import(iso, disc_progress);
+            plat_busy(false);
+            if (all && remove(iso) == 0)
+                plat_log("disc: imported, %s deleted", iso);
+        }
+    }
+#endif
     tour_load();
     for (int i = 0; i < songs_count(); i++)
         if (strcmp(songs_get(i)->folder, cfg.last_song) == 0)

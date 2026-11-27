@@ -19,6 +19,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "band3d.h"
+#include "disc.h"
 #include "gfx.h"
 #include "plat.h"
 
@@ -1623,17 +1624,28 @@ void venue3d_free(Venue3D * v)
 
 Venue3D * venue3d_load(const char * zone)
 {
-    char path[512];
+    char path[512], vdir[512];
     long size = 0;
-    snprintf(path, sizeof(path), "%svenue3d/%s.v3d", plat_asset_dir(), zone);
-    uint8_t * d = read_all(path, &size);
+    // the player's own World Tour venue, converted from their disc (disc.c), before the game's own
+    const char * own = disc_venue_dir();
+    uint8_t * d = NULL;
+    if (own) {
+        snprintf(vdir, sizeof(vdir), "%s", own);
+        snprintf(path, sizeof(path), "%s%s.v3d", vdir, zone);
+        d = read_all(path, &size);
+    }
+    if (!d) {
+        snprintf(vdir, sizeof(vdir), "%svenue3d/", plat_asset_dir());
+        snprintf(path, sizeof(path), "%s%s.v3d", vdir, zone);
+        d = read_all(path, &size);
+    }
     if (!d)
         return NULL;
     Venue3D * v = calloc(1, sizeof(Venue3D));
     bool ok = size >= 56 && memcmp(d, "V3D1", 4) == 0;
     // its textures, packed beside it (<zone>.v3t); without the pack, loose in venue3d/tex as they first were
     long tsize = 0;
-    snprintf(path, sizeof(path), "%svenue3d/%s.v3t", plat_asset_dir(), zone);
+    snprintf(path, sizeof(path), "%s%s.v3t", vdir, zone);
     uint8_t * td = read_all(path, &tsize);
     int32_t tn = 0;
     if (td && tsize >= 8 && memcmp(td, "V3T1", 4) == 0)

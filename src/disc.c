@@ -1,0 +1,904 @@
+// The player's own Guitar Hero World Tour (Xbox 360) disc image, read here on the device (see disc.h).
+// Formats as tools/disc reads them (and its README): XDVDFS, DATA/COMPRESSED's "CHNK" deflate chunks, paks of
+// 32-byte big-endian records, scenes (.scn), texture dictionaries (.tex, Xenos-tiled DXT), the zones' node QB
+// (.nqb: the band's start waypoints). The game's stage space is World Tour's own, so geometry goes in as it is.
+#define _FILE_OFFSET_BITS 64
+#include "disc.h"
+#include <dirent.h>
+#include <math.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <strings.h>
+#include <sys/stat.h>
+#include <zlib.h>
+#include "dl.h"
+#include "plat.h"
+#include "ext/stb_image_write.h"
+#ifdef __vita__
+#include <psp2/io/fcntl.h>
+#endif
+#if !defined(__vita__) && !defined(_WIN32)
+#include <fcntl.h>
+#include <unistd.h>
+#endif
+
+#ifdef __vita__
+#define TEX_MAX 256         // the Vita's memory: a venue's textures at most 256 px a side
+#else
+#define TEX_MAX 512
+#endif
+
+// ------------------------------------------------------------------------------------------------- the image
+typedef struct {
+#ifdef __vita__
+    SceUID fd;
+#elif defined(_WIN32)
+    FILE * f;
+#else
+    int fd;
+#endif
+    int64_t base;           // where the XDVDFS volume starts
+    uint32_t root, root_size;
+} Disc;
+
+static bool rd(Disc * d, int64_t off, void * buf, size_t n)
+{
+#ifdef __vita__
+    return sceIoPread(d->fd, buf, n, off) == (int)n;
+#elif defined(_WIN32)
+    return _fseeki64(d->f, off, SEEK_SET) == 0 && fread(buf, 1, n, d->f) == n;
+#else
+    size_t got = 0;
+    while (got < n) {
+        ssize_t r = pread(d->fd, (char *)buf + got, n - got, (off_t)(off + (int64_t)got));
+        if (r <= 0)
+            return false;
+        got += (size_t)r;
+    }
+    return true;
+#endif
+}
+
+static uint32_t le32(const uint8_t * p) { return p[0] | p[1] << 8 | p[2] << 16 | (uint32_t)p[3] << 24; }
+static uint32_t be32(const uint8_t * p) { return (uint32_t)p[0] << 24 | p[1] << 16 | p[2] << 8 | p[3]; }
+static uint16_t be16(const uint8_t * p) { return (uint16_t)(p[0] << 8 | p[1]); }
+static float bef(const uint8_t * p)
+{
+    uint32_t u = be32(p);
+    float f;
+    memcpy(&f, &u, 4);
+    return f;
+}
+
+static bool disc_open(Disc * d, const char * path)
+{
+    memset(d, 0, sizeof(*d));
+#ifdef __vita__
+    d->fd = sceIoOpen(path, SCE_O_RDONLY, 0);
+    if (d->fd < 0)
+        return false;
+#elif defined(_WIN32)
+    d->f = fopen(path, "rb");
+    if (!d->f)
+        return false;
+#else
+    d->fd = open(path, O_RDONLY);
+    if (d->fd < 0)
+        return false;
+#endif
+    static const int64_t bases[] = {0, 0xFD90000, 0x2080000, 0x18300000};
+    for (int i = 0; i < 4; i++) {
+        uint8_t h[28];
+        if (rd(d, bases[i] + 32 * 2048, h, 28) && memcmp(h, "MICROSOFT*XBOX*MEDIA", 20) == 0) {
+            d->base = bases[i];
+            d->root = le32(h + 20);
+            d->root_size = le32(h + 24);
+            return d->root_size > 0 && d->root_size < (1 << 24);
+        }
+    }
+    return false;
+}
+
+static void disc_close(Disc * d)
+{
+#ifdef __vita__
+    if (d->fd >= 0)
+        sceIoClose(d->fd);
+#elif defined(_WIN32)
+    if (d->f)
+        fclose(d->f);
+#else
+    if (d->fd >= 0)
+        close(d->fd);
+#endif
+}
+
+// a file in a directory (its sector and size): the entries are a binary tree, walked whole (names compared
+// ignoring case)
+static bool dir_find(Disc * d, uint32_t sec, uint32_t size, const char * name, uint32_t * fsec, uint32_t * fsize,
+                     bool * is_dir)
+{
+    uint8_t * b = malloc(size);
+    if (!b || !rd(d, d->base + (int64_t)sec * 2048, b, size)) {
+        free(b);
+        return false;
+    }
+    bool found = false;
+    uint32_t stack[512];
+    int n = 0;
+    stack[n++] = 0;
+    size_t nl = strlen(name);
+    while (n && !found) {
+        uint32_t o = stack[--n] * 4;
+        if (o + 14 > size)
+            continue;
+        uint16_t l = (uint16_t)(b[o] | b[o + 1] << 8), r = (uint16_t)(b[o + 2] | b[o + 3] << 8);
+        if (l == 0xFFFF)
+            continue;
+        uint8_t len = b[o + 13];
+        if (o + 14 + len <= size && len == nl) {
+            bool same = true;
+            for (size_t k = 0; k < nl && same; k++) {
+                char a = (char)b[o + 14 + k], c = name[k];
+                same = (a >= 'A' && a <= 'Z' ? a + 32 : a) == (c >= 'A' && c <= 'Z' ? c + 32 : c);
+            }
+            if (same) {
+                *fsec = le32(b + o + 4);
+                *fsize = le32(b + o + 8);
+                *is_dir = (b[o + 12] & 0x10) != 0;
+                found = true;
+            }
+        }
+        if (l && n < 512)
+            stack[n++] = l;
+        if (r && n < 512)
+            stack[n++] = r;
+    }
+    free(b);
+    return found;
+}
+
+// a whole file by its path ("DATA/COMPRESSED/ZONES/z_studio.pak.xen"); NULL: not there
+static uint8_t * disc_file(Disc * d, const char * path, uint32_t * size)
+{
+    uint32_t sec = d->root, sz = d->root_size;
+    bool is_dir = true;
+    char part[128];
+    const char * p = path;
+    while (*p) {
+        const char * s = strchr(p, '/');
+        size_t n = s ? (size_t)(s - p) : strlen(p);
+        if (n >= sizeof(part) || !is_dir)
+            return NULL;
+        memcpy(part, p, n);
+        part[n] = 0;
+        if (!dir_find(d, sec, sz, part, &sec, &sz, &is_dir))
+            return NULL;
+        p += n + (s ? 1 : 0);
+    }
+    if (is_dir || sz > (200u << 20))
+        return NULL;
+    uint8_t * b = malloc(sz ? sz : 1);
+    if (b && !rd(d, d->base + (int64_t)sec * 2048, b, sz)) {
+        free(b);
+        b = NULL;
+    }
+    *size = sz;
+    return b;
+}
+
+// DATA/COMPRESSED's wrapping: "CHNK" headers, each a raw deflate stream of up to 512 KB
+static uint8_t * unchnk(const uint8_t * d, uint32_t size, uint32_t * out_size)
+{
+    if (size < 24 || memcmp(d, "CHNK", 4) != 0) {
+        uint8_t * c = malloc(size);
+        if (c)
+            memcpy(c, d, size);
+        *out_size = size;
+        return c;
+    }
+    size_t cap = 0, n = 0;
+    uint8_t * out = NULL;
+    uint32_t p = 0;
+    while (p + 24 <= size && memcmp(d + p, "CHNK", 4) == 0) {
+        uint32_t hs = be32(d + p + 4), cs = be32(d + p + 8), next = be32(d + p + 12), us = be32(d + p + 20);
+        if (p + hs + cs > size || us > (4u << 20))
+            break;
+        if (n + us > cap) {
+            cap = (n + us) * 2;
+            uint8_t * g = realloc(out, cap);
+            if (!g)
+                break;
+            out = g;
+        }
+        z_stream z;
+        memset(&z, 0, sizeof(z));
+        if (inflateInit2(&z, -15) != Z_OK)
+            break;
+        z.next_in = (Bytef *)(d + p + hs);
+        z.avail_in = cs;
+        z.next_out = out + n;
+        z.avail_out = (uInt)(cap - n);
+        int r = inflate(&z, Z_FINISH);
+        n += z.total_out;
+        inflateEnd(&z);
+        if (r != Z_STREAM_END && r != Z_OK && r != Z_BUF_ERROR)
+            break;
+        if (!next)
+            break;
+        p += next;
+    }
+    *out_size = (uint32_t)n;
+    return out;
+}
+
+// ----------------------------------------------------------------------------------------------------- paks
+static uint32_t qb(const char * s)
+{
+    uint32_t c = 0xFFFFFFFFu;
+    for (; *s; s++) {
+        char ch = *s >= 'A' && *s <= 'Z' ? *s + 32 : *s;
+        c ^= (uint8_t)ch;
+        for (int k = 0; k < 8; k++)
+            c = c & 1 ? (c >> 1) ^ 0xEDB88320u : c >> 1;
+    }
+    return c;
+}
+
+typedef struct {
+    uint32_t type;
+    const uint8_t * data;
+    uint32_t size;
+} DEntry;
+
+static int pak_entries(const uint8_t * d, uint32_t size, DEntry * out, int max)
+{
+    uint32_t last = qb(".last");
+    int n = 0;
+    for (uint32_t o = 0; o + 32 <= size && n < max; o += 32) {
+        uint32_t t = be32(d + o), off = be32(d + o + 4), sz = be32(d + o + 8);
+        if (t == last)
+            break;
+        if ((uint64_t)o + off + sz > size)
+            continue;
+        out[n].type = t;
+        out[n].data = d + o + off;
+        out[n].size = sz;
+        n++;
+    }
+    return n;
+}
+
+// ------------------------------------------------------------------------------------------------- textures
+typedef struct {
+    uint32_t key;
+    int w, h;
+    uint8_t * rgba;         // decoded on first use
+    const uint8_t * dict;   // where it is
+    uint32_t dict_size, pos;
+    bool tried;
+} DImg;
+
+static uint32_t tiled_off(uint32_t x, uint32_t y, uint32_t pitch, uint32_t lb)
+{
+    uint32_t macro = ((x >> 5) + (y >> 5) * (pitch >> 5)) << (lb + 7);
+    uint32_t micro = ((x & 7) + ((y & 6) << 2)) << lb;
+    uint32_t off = macro + ((micro & ~15u) << 1) + (micro & 15) + ((y & 8) << (3 + lb)) + ((y & 1) << 4);
+    return ((off & ~511u) << 3) + ((off & 448) << 2) + (off & 63) + ((y & 16) << 7) + (((((y & 8) >> 2) + (x >> 3)) & 3) << 6);
+}
+
+static void rgb565(uint16_t c, uint8_t * o)
+{
+    o[0] = (uint8_t)(((c >> 11) & 31) * 255 / 31);
+    o[1] = (uint8_t)(((c >> 5) & 63) * 255 / 63);
+    o[2] = (uint8_t)((c & 31) * 255 / 31);
+}
+
+// one 4x4 block (little-endian after the 8in16 swap) into 16 RGBA texels
+static void dxt_colour(const uint8_t * b, uint8_t out[16][4], bool one_bit)
+{
+    uint16_t c0 = (uint16_t)(b[0] | b[1] << 8), c1 = (uint16_t)(b[2] | b[3] << 8);
+    uint8_t p[4][4];
+    rgb565(c0, p[0]);
+    rgb565(c1, p[1]);
+    p[0][3] = p[1][3] = p[2][3] = 255;
+    p[3][3] = 255;
+    for (int k = 0; k < 3; k++) {
+        if (c0 > c1 || !one_bit) {
+            p[2][k] = (uint8_t)((2 * p[0][k] + p[1][k]) / 3);
+            p[3][k] = (uint8_t)((p[0][k] + 2 * p[1][k]) / 3);
+        } else {
+            p[2][k] = (uint8_t)((p[0][k] + p[1][k]) / 2);
+            p[3][k] = 0;
+        }
+    }
+    if (one_bit && c0 <= c1)
+        p[3][3] = 0;
+    uint32_t bits = b[4] | b[5] << 8 | b[6] << 16 | (uint32_t)b[7] << 24;
+    for (int i = 0; i < 16; i++)
+        memcpy(out[i], p[(bits >> (2 * i)) & 3], 4);
+}
+
+static void dxt5_alpha(const uint8_t * b, uint8_t out[16][4])
+{
+    uint8_t a[8] = {b[0], b[1]};
+    for (int k = 2; k < 8; k++)
+        a[k] = b[0] > b[1] ? (uint8_t)(((8 - k) * b[0] + (k - 1) * b[1]) / 7)
+             : k < 6 ? (uint8_t)(((6 - k) * b[0] + (k - 1) * b[1]) / 5) : (k == 6 ? 0 : 255);
+    uint64_t bits = 0;
+    for (int k = 0; k < 6; k++)
+        bits |= (uint64_t)b[2 + k] << (8 * k);
+    for (int i = 0; i < 16; i++)
+        out[i][3] = a[(bits >> (3 * i)) & 7];
+}
+
+static bool img_decode(DImg * im)
+{
+    im->tried = true;
+    const uint8_t * d = im->dict, * h = d + im->pos;
+    uint32_t hdr = be32(h + 0x1C), base = be32(h + 0x24);
+    if (hdr + 52 > im->dict_size)
+        return false;
+    const uint8_t * f = d + hdr + 28;      // the fetch constant: the D3D header's last six words
+    uint32_t w0 = be32(f), w1 = be32(f + 4), w2 = be32(f + 8), w5 = be32(f + 20);
+    bool tiled = (w0 >> 31) != 0;
+    uint32_t pitch = ((w0 >> 22) & 0x1FF) * 32, fmt = w1 & 0x3F, endian = (w1 >> 6) & 3, dim = (w5 >> 9) & 3;
+    int w = (int)(w2 & 0x1FFF) + 1, hh = (int)((w2 >> 13) & 0x1FFF) + 1;
+    int bw, bpb;
+    if (fmt == 0x12)
+        bw = 4, bpb = 8;
+    else if (fmt == 0x13 || fmt == 0x14)
+        bw = 4, bpb = 16;
+    else if (fmt == 0x06)
+        bw = 1, bpb = 4;
+    else
+        return false;
+    if (dim != 1 || w > 4096 || hh > 4096)
+        return false;
+    int wb = (w + bw - 1) / bw, hb = (hh + bw - 1) / bw, lb = bpb == 4 ? 2 : bpb == 8 ? 3 : 4;
+    uint32_t pb = tiled ? (uint32_t)((wb + 31) / 32 * 32) : pitch / (uint32_t)bw;
+    uint8_t * rgba = calloc((size_t)wb * bw * hb * bw, 4);
+    if (!rgba)
+        return false;
+    int W = wb * bw;
+    for (int y = 0; y < hb; y++)
+        for (int x = 0; x < wb; x++) {
+            uint32_t so = base + (tiled ? tiled_off((uint32_t)x, (uint32_t)y, pb, (uint32_t)lb) : ((uint32_t)y * pb + (uint32_t)x) * (uint32_t)bpb);
+            if (so + (uint32_t)bpb > im->dict_size)
+                continue;
+            uint8_t blk[16];
+            memcpy(blk, d + so, (size_t)bpb);
+            if (endian == 1)
+                for (int k = 0; k < bpb; k += 2) {
+                    uint8_t t = blk[k];
+                    blk[k] = blk[k + 1];
+                    blk[k + 1] = t;
+                }
+            else if (endian == 2)
+                for (int k = 0; k < bpb; k += 4) {
+                    uint8_t t0 = blk[k], t1 = blk[k + 1];
+                    blk[k] = blk[k + 3], blk[k + 1] = blk[k + 2], blk[k + 2] = t1, blk[k + 3] = t0;
+                }
+            if (fmt == 0x06) {
+                // 8_8_8_8 as A R G B
+                uint8_t * o = rgba + ((size_t)y * W + x) * 4;
+                o[0] = blk[1], o[1] = blk[2], o[2] = blk[3], o[3] = blk[0];
+                continue;
+            }
+            uint8_t t[16][4];
+            if (fmt == 0x12)
+                dxt_colour(blk, t, true);
+            else {
+                dxt_colour(blk + 8, t, false);
+                if (fmt == 0x14)
+                    dxt5_alpha(blk, t);
+                else
+                    for (int i = 0; i < 16; i++)
+                        t[i][3] = (uint8_t)(((blk[i / 2] >> (4 * (i & 1))) & 15) * 17);
+            }
+            for (int i = 0; i < 16; i++)
+                memcpy(rgba + ((size_t)(y * 4 + i / 4) * W + x * 4 + i % 4) * 4, t[i], 4);
+        }
+    // to the size kept: its own, or halved till it fits (each step a 2x2 average)
+    int cw = W, ch = hb * bw;
+    while (cw > TEX_MAX || ch > TEX_MAX) {
+        int nw = cw > 1 ? cw / 2 : 1, nh = ch > 1 ? ch / 2 : 1;
+        uint8_t * s = malloc((size_t)nw * nh * 4);
+        if (!s)
+            break;
+        for (int y = 0; y < nh; y++)
+            for (int x = 0; x < nw; x++)
+                for (int c = 0; c < 4; c++) {
+                    int x0 = x * cw / nw, y0 = y * ch / nh, x1 = cw > 1 ? x0 + 1 : x0, y1 = ch > 1 ? y0 + 1 : y0;
+                    s[((size_t)y * nw + x) * 4 + c] = (uint8_t)((rgba[((size_t)y0 * cw + x0) * 4 + c] + rgba[((size_t)y0 * cw + x1) * 4 + c] +
+                                                                 rgba[((size_t)y1 * cw + x0) * 4 + c] + rgba[((size_t)y1 * cw + x1) * 4 + c] + 2) / 4);
+                }
+        free(rgba);
+        rgba = s;
+        // (the padding to whole blocks goes with the first halving: the picture's own size, halved)
+        cw = nw, ch = nh;
+    }
+    im->rgba = rgba;
+    im->w = cw, im->h = ch;
+    (void)w;
+    (void)hh;
+    return true;
+}
+
+static int tex_dict(const uint8_t * d, uint32_t size, DImg * out, int max)
+{
+    if (size < 0x1C || be32(d) != 0xFACECAA7u)
+        return 0;
+    int count = be16(d + 6), n = 0;
+    uint32_t table = be32(d + 8);
+    for (int i = 0; i < count && n < max; i++) {
+        uint32_t pos = table + (uint32_t)i * 0x28;
+        if (pos + 0x28 > size)
+            break;
+        memset(&out[n], 0, sizeof(DImg));
+        out[n].key = be32(d + pos + 4);
+        out[n].dict = d;
+        out[n].dict_size = size;
+        out[n].pos = pos;
+        n++;
+    }
+    return n;
+}
+
+// --------------------------------------------------------------------------------------------------- scenes
+typedef struct {
+    float p[3], uv[2];
+    uint8_t l[4];
+} DVert;
+
+typedef struct {
+    uint32_t tex;
+    int vc, tc;
+    bool wraps;
+    DVert * v;
+    uint16_t * idx;
+} DPart;
+
+typedef struct {
+    DPart * parts;
+    int n, cap;
+} DParts;
+
+static float half(uint16_t h)
+{
+    int e = (h >> 10) & 31, m = h & 1023;
+    float v = e == 0 ? ldexpf((float)m, -24) : e == 31 ? INFINITY : ldexpf((float)(m + 1024), e - 25);
+    return (h & 0x8000) ? -v : v;
+}
+
+// the scene's static meshes, each with its material's first texture found in the zone's dictionaries
+static void scene_parts(const uint8_t * d, uint32_t size, const DImg * tex, int ntex, DParts * out)
+{
+    if (size < 0x40)
+        return;
+    int nmat = be16(d + 0x22);
+    uint32_t p = 0x30;
+    enum { MAXMAT = 1024 };
+    static uint32_t mkey[MAXMAT], mtex[MAXMAT];
+    int nm = 0;
+    for (int i = 0; i < nmat && nm < MAXMAT; i++) {
+        if (p + 0xD0 > size)
+            return;
+        uint32_t nT = be32(d + p + 0x88), oT = be32(d + p + 0x8C), msize = be32(d + p + 0x94);
+        mkey[nm] = be32(d + p);
+        mtex[nm] = 0;
+        for (uint32_t k = 0; k < nT && p + oT + 4 * k + 4 <= size && !mtex[nm]; k++) {
+            uint32_t key = be32(d + p + oT + 4 * k);
+            for (int t = 0; t < ntex; t++)
+                if (tex[t].key == key)
+                    mtex[nm] = key;
+        }
+        nm++;
+        if (!msize)
+            return;
+        p += msize;
+    }
+    uint32_t s = 0x20 + be32(d + 0x24);
+    if (s + 8 > size || be32(d + s) != 0xBABEFACEu)
+        return;
+    uint32_t B = s + 8 + be32(d + s + 4);
+    if (B + 0x90 > size)
+        return;
+    uint32_t nmesh = be32(d + B + 0x4C), oM = be32(d + B + 0x80);
+    uint32_t rec = nmesh && be32(d + B + 0x8C) - oM == 0x70 * nmesh ? 0x70 : 0x90;
+    for (uint32_t k = 0; k < nmesh; k++) {
+        uint32_t mo = B + oM + rec * k;
+        if (mo + rec > size)
+            break;
+#define M(o) be32(d + mo + (rec == 0x70 ? ((o) == 0x2C ? 0x58 : (o) >= 0x78 ? (o) - 0x20 : (o) >= 0x44 ? (o) - 0x18 : (o)) : (o)))
+        uint32_t fl = M(0x24), counts = M(0x5C), mat = M(0x4C), prim = M(0x84);
+        if (fl & 0x80)
+            continue;               // skinned (moving parts): not yet
+        uint32_t ni = counts >> 16, nv = counts & 0xFFFF;
+        uint32_t vo = B + M(0x10) + 0x20, io = B + M(0x2C) + 0x20;
+#undef M
+        // the vertex layout from its flags (tools/disc/wt.py decl)
+        int off = 0, opos = -1, ouv = -1, ocol = -1, uvkind = 0;
+        for (uint32_t i = 0; i < ((fl >> 12) & 3) + 1; i++) {
+            if (i == 0)
+                opos = off;
+            off += fl & 1 ? 16 : 12;
+        }
+        if (fl & 8)
+            off += (fl & 0x28) == 0x28 ? 4 : 12;
+        off += 4 * (int)((fl >> 10) & 3) + 4 * (int)((fl >> 8) & 3);
+        if (fl & 2)
+            off += 4;
+        if (fl & 4)
+            off += 4;
+        if (fl & 0x10)
+            ocol = off, off += 4;
+        if (fl & 0x4000)
+            off += 4;
+        for (uint32_t t = fl >> 16, i = 0; t; t >>= 2, i++) {
+            uint32_t c = t & 3;
+            if (!c)
+                continue;
+            if (i == 0 || ouv < 0) {
+                if (ouv < 0)
+                    ouv = off, uvkind = fl & 0x40 ? 1 : 2;
+            }
+            off += fl & 0x40 ? (c < 3 ? 4 : 8) : (int)(4 * c);
+        }
+        int stride = off;
+        uint32_t tk = 0;
+        for (int i = 0; i < nm; i++)
+            if (mkey[i] == mat)
+                tk = mtex[i];
+        if (!tk || !nv || ni < 3 || opos < 0 || ouv < 0 || vo + (uint32_t)stride * nv > size || io + 2 * ni > size)
+            continue;
+        if (out->n == out->cap) {
+            out->cap = out->cap ? out->cap * 2 : 64;
+            DPart * g = realloc(out->parts, (size_t)out->cap * sizeof(DPart));
+            if (!g)
+                return;
+            out->parts = g;
+        }
+        DPart * pt = &out->parts[out->n];
+        memset(pt, 0, sizeof(*pt));
+        pt->tex = tk;
+        pt->vc = (int)nv;
+        pt->v = malloc(nv * sizeof(DVert));
+        pt->idx = malloc((size_t)ni * 3 + 12);    // (a quad list's 4 indices become 6)
+        if (!pt->v || !pt->idx) {
+            free(pt->v);
+            free(pt->idx);
+            continue;
+        }
+        float u0 = 1e9f, u1 = -1e9f, v0 = 1e9f, v1 = -1e9f;
+        for (uint32_t i = 0; i < nv; i++) {
+            const uint8_t * b = d + vo + i * (uint32_t)stride;
+            DVert * v = &pt->v[i];
+            for (int a = 0; a < 3; a++)
+                v->p[a] = bef(b + opos + 4 * a);
+            if (uvkind == 1)
+                v->uv[0] = half(be16(b + ouv)), v->uv[1] = half(be16(b + ouv + 2));
+            else
+                v->uv[0] = bef(b + ouv), v->uv[1] = bef(b + ouv + 4);
+            u0 = fminf(u0, v->uv[0]), u1 = fmaxf(u1, v->uv[0]), v0 = fminf(v0, v->uv[1]), v1 = fmaxf(v1, v->uv[1]);
+            // the vertex colour is the zone's baked light (0x80 full on the 360)
+            int l = 255;
+            if (ocol >= 0) {
+                int g = (b[ocol + 1] + b[ocol + 2] + b[ocol + 3]) * 2 / 3;
+                l = g > 255 ? 255 : g;
+            }
+            v->l[0] = (uint8_t)l, v->l[1] = v->l[2] = v->l[3] = 0;
+        }
+        pt->wraps = u0 < -0.01f || u1 > 1.01f || v0 < -0.01f || v1 > 1.01f;
+        int tc = 0;
+        const uint8_t * ix = d + io;
+        if (prim == 0xD) {
+            for (uint32_t q = 0; q + 3 < ni; q += 4) {
+                uint16_t a = be16(ix + 2 * q), bb = be16(ix + 2 * q + 2), c = be16(ix + 2 * q + 4), e = be16(ix + 2 * q + 6);
+                if (a >= nv || bb >= nv || c >= nv || e >= nv)
+                    continue;
+                uint16_t t2[6] = {a, bb, c, a, c, e};
+                memcpy(pt->idx + tc * 3, t2, 12);
+                tc += 2;
+            }
+        } else {
+            for (uint32_t q = 0; q + 2 < ni; q += 3) {
+                uint16_t a = be16(ix + 2 * q), bb = be16(ix + 2 * q + 2), c = be16(ix + 2 * q + 4);
+                if (a >= nv || bb >= nv || c >= nv)
+                    continue;
+                pt->idx[tc * 3] = a, pt->idx[tc * 3 + 1] = bb, pt->idx[tc * 3 + 2] = c;
+                tc++;
+            }
+        }
+        pt->tc = tc;
+        if (tc)
+            out->n++;
+        else {
+            free(pt->v);
+            free(pt->idx);
+        }
+    }
+}
+
+// the band's start waypoints in a zone's node QB: {name = z_<zone>_TRG_Waypoint_<member>_Start, pos, angles}
+static bool waypoints(const DEntry * e, int n, const char * zone, float marks[4][3])
+{
+    static const char * const roles[4] = {"drummer", "vocalist", "guitarist", "bassist"};
+    uint32_t NAME = qb("name"), POS = qb("pos"), nqb = qb(".nqb"), qbt = qb(".qb");
+    int found = 0;
+    for (int r = 0; r < 4; r++) {
+        char nm[96];
+        snprintf(nm, sizeof(nm), "z_%s_TRG_Waypoint_%s_Start", zone, roles[r]);
+        uint32_t key = qb(nm);
+        bool got = false;
+        for (int i = 0; i < n && !got; i++) {
+            if (e[i].type != nqb && e[i].type != qbt)
+                continue;
+            const uint8_t * D = e[i].data;
+            for (uint32_t o = 8; o + 4 <= e[i].size && !got; o += 4) {
+                if (be32(D + o) != key || be32(D + o - 4) != NAME)
+                    continue;
+                uint32_t it = o - 8, q = be32(D + it + 12);
+                for (int k = 0; q && q + 16 <= e[i].size && k < 64; k++) {
+                    if (be32(D + q + 4) == POS) {
+                        uint32_t v = be32(D + q + 8);
+                        if (v + 16 <= e[i].size) {
+                            for (int a = 0; a < 3; a++)
+                                marks[r][a] = bef(D + v + 4 + 4 * a);
+                            got = true;
+                        }
+                        break;
+                    }
+                    q = be32(D + q + 12);
+                }
+            }
+        }
+        found += got;
+    }
+    return found == 4;
+}
+
+// ------------------------------------------------------------------------------------------------- writing
+typedef struct {
+    uint8_t * b;
+    size_t n, cap;
+} DBuf;
+
+static void buf_put(void * ctx, void * data, int size)
+{
+    DBuf * b = ctx;
+    if (b->n + (size_t)size > b->cap) {
+        size_t c = (b->n + (size_t)size) * 2;
+        uint8_t * g = realloc(b->b, c);
+        if (!g)
+            return;
+        b->b = g, b->cap = c;
+    }
+    memcpy(b->b + b->n, data, (size_t)size);
+    b->n += (size_t)size;
+}
+
+static bool write_zone(const char * dir, const char * zone, DParts * ps, DImg * tex, int ntex, float marks[4][3])
+{
+    char path[600];
+    snprintf(path, sizeof(path), "%s%s.v3d.tmp", dir, zone);
+    FILE * f = fopen(path, "wb");
+    if (!f)
+        return false;
+    int32_t np = ps->n > 1023 ? 1023 : ps->n;
+    bool ok = fwrite("V3D1", 4, 1, f) == 1 && fwrite(&np, 4, 1, f) == 1 && fwrite(marks, 48, 1, f) == 1;
+    for (int i = 0; ok && i < np; i++) {
+        DPart * p = &ps->parts[i];
+        char name[32] = {0};
+        snprintf(name, sizeof(name), "%08x", (unsigned)p->tex);
+        int32_t c[3] = {p->vc, p->tc, p->wraps};
+        ok = fwrite(name, 32, 1, f) == 1 && fwrite(c, 12, 1, f) == 1 && fwrite(p->v, sizeof(DVert), (size_t)p->vc, f) == (size_t)p->vc &&
+             fwrite(p->idx, 6, (size_t)p->tc, f) == (size_t)p->tc;
+    }
+    ok = fclose(f) == 0 && ok;
+    // the textures the parts use, as PNGs in one pack
+    DBuf blobs = {0};
+    char (*names)[32] = calloc((size_t)ntex, 32);
+    uint32_t * lens = calloc((size_t)ntex, 4);
+    int32_t nt = 0;
+    for (int t = 0; ok && names && lens && t < ntex; t++) {
+        bool used = false;
+        for (int i = 0; i < np && !used; i++)
+            used = ps->parts[i].tex == tex[t].key;
+        bool dup = false;
+        for (int k = 0; k < t && !dup; k++)
+            dup = tex[k].key == tex[t].key;
+        if (!used || dup)
+            continue;
+        if (!tex[t].tried)
+            img_decode(&tex[t]);
+        if (!tex[t].rgba)
+            continue;
+        size_t before = blobs.n;
+        stbi_write_png_to_func(buf_put, &blobs, tex[t].w, tex[t].h, 4, tex[t].rgba, tex[t].w * 4);
+        free(tex[t].rgba);
+        tex[t].rgba = NULL;
+        snprintf(names[nt], 32, "%08x", (unsigned)tex[t].key);
+        lens[nt++] = (uint32_t)(blobs.n - before);
+    }
+    char tpath[600];
+    snprintf(tpath, sizeof(tpath), "%s%s.v3t.tmp", dir, zone);
+    FILE * g = ok ? fopen(tpath, "wb") : NULL;
+    ok = g && fwrite("V3T1", 4, 1, g) == 1 && fwrite(&nt, 4, 1, g) == 1;
+    for (int i = 0; ok && i < nt; i++)
+        ok = fwrite(names[i], 32, 1, g) == 1 && fwrite(&lens[i], 4, 1, g) == 1;
+    if (ok && blobs.n)
+        ok = fwrite(blobs.b, 1, blobs.n, g) == blobs.n;
+    if (g)
+        ok = fclose(g) == 0 && ok;
+    free(blobs.b);
+    free(names);
+    free(lens);
+    if (ok) {
+        char fin[600];
+        snprintf(fin, sizeof(fin), "%s%s.v3d", dir, zone);
+        remove(fin);
+        ok = rename(path, fin) == 0;
+        snprintf(fin, sizeof(fin), "%s%s.v3t", dir, zone);
+        remove(fin);
+        ok = ok && rename(tpath, fin) == 0;
+    }
+    if (!ok) {
+        remove(path);
+        remove(tpath);
+    }
+    return ok;
+}
+
+// -------------------------------------------------------------------------------------------------- import
+// World Tour's zones with a band on stage (z_<name>.pak.xen), under the game's own venue names
+static const char * const zones[] = {"ballpark", "bayou", "castle", "cathedral", "fairgrounds", "frathouse", "goth",
+                                     "harbor", "hob", "hotel", "metalfest", "military", "newyork", "recordstore",
+                                     "scifi", "studio", "studio2", "tool"};
+
+static char venue_dir[512];
+
+const char * disc_venue_dir(void)
+{
+    snprintf(venue_dir, sizeof(venue_dir), "%sdisc/venue3d/", plat_data_dir());
+    char done[600];
+    snprintf(done, sizeof(done), "%sdone.txt", venue_dir);
+    FILE * f = fopen(done, "r");
+    if (!f)
+        return NULL;
+    fclose(f);
+    return venue_dir;
+}
+
+bool disc_import(const char * iso, void (*progress)(float done, const char * what))
+{
+    Disc d;
+    if (!disc_open(&d, iso)) {
+        plat_log("disc: %s isn't an Xbox 360 disc image", iso);
+        disc_close(&d);
+        return false;
+    }
+    char dir[512];
+    snprintf(dir, sizeof(dir), "%sdisc/venue3d/", plat_data_dir());
+    dl_mkdirs(dir);
+    int nz = (int)(sizeof(zones) / sizeof(zones[0])), made = 0;
+    for (int z = 0; z < nz; z++) {
+        char what[96], path[160];
+        snprintf(what, sizeof(what), "IMPORTING WORLD TOUR VENUES  %d / %d", z + 1, nz);
+        if (progress)
+            progress((float)z / (float)nz, what);
+        snprintf(path, sizeof(path), "DATA/COMPRESSED/ZONES/z_%s.pak.xen", zones[z]);
+        uint32_t csize = 0, size = 0;
+        uint8_t * c = disc_file(&d, path, &csize);
+        uint8_t * pak = c ? unchnk(c, csize, &size) : NULL;
+        free(c);
+        if (!pak) {
+            plat_log("disc: no %s", path);
+            continue;
+        }
+        enum { MAXE = 4096, MAXT = 2048 };
+        DEntry * e = malloc(MAXE * sizeof(DEntry));
+        DImg * tex = malloc(MAXT * sizeof(DImg));
+        int ne = e ? pak_entries(pak, size, e, MAXE) : 0, nt = 0;
+        uint32_t ttex = qb(".tex"), tscn = qb(".scn");
+        for (int i = 0; tex && i < ne; i++)
+            if (e[i].type == ttex)
+                nt += tex_dict(e[i].data, e[i].size, tex + nt, MAXT - nt);
+        DParts ps = {0};
+        for (int i = 0; tex && i < ne; i++)
+            if (e[i].type == tscn)
+                scene_parts(e[i].data, e[i].size, tex, nt, &ps);
+        float marks[4][3];
+        bool ok = ps.n > 0 && waypoints(e, ne, zones[z], marks) && write_zone(dir, zones[z], &ps, tex, nt, marks);
+        int tris = 0;
+        for (int i = 0; i < ps.n; i++) {
+            tris += ps.parts[i].tc;
+            free(ps.parts[i].v);
+            free(ps.parts[i].idx);
+        }
+        free(ps.parts);
+        for (int i = 0; tex && i < nt; i++)
+            free(tex[i].rgba);
+        free(tex);
+        free(e);
+        free(pak);
+        plat_log("disc: %s %s (%d parts, %d triangles)", zones[z], ok ? "imported" : "not imported", ps.n, tris);
+        made += ok;
+    }
+    disc_close(&d);
+    if (made) {
+        char done[600];
+        snprintf(done, sizeof(done), "%sdone.txt", dir);
+        FILE * f = fopen(done, "w");
+        if (f) {
+            fprintf(f, "%d\n", made);
+            fclose(f);
+        }
+    }
+    if (progress)
+        progress(1, "WORLD TOUR VENUES IMPORTED");
+    return made == nz;
+}
+
+// ------------------------------------------------------------------------------------------------- finding
+// an Xbox 360 image with World Tour's zones on it (its studio's)
+static bool looks_like(const char * path)
+{
+    Disc d;
+    bool ok = disc_open(&d, path);
+    uint32_t sec = d.root, sz = d.root_size;
+    bool is_dir = true;
+    static const char * const steps[] = {"DATA", "COMPRESSED", "ZONES", "z_studio.pak.xen"};
+    for (int i = 0; ok && i < 4; i++)
+        ok = is_dir && dir_find(&d, sec, sz, steps[i], &sec, &sz, &is_dir);
+    ok = ok && !is_dir && sz > 0;
+    disc_close(&d);
+    return ok;
+}
+
+bool disc_find(char * path, int size)
+{
+#ifdef __EMSCRIPTEN__
+    (void)path;
+    (void)size;
+    return false;
+#else
+    char dirs[6][400];
+    int nd = 0;
+#ifdef __vita__
+    snprintf(dirs[nd++], 400, "ux0:");
+    snprintf(dirs[nd++], 400, "ux0:data");
+#elif defined(__ANDROID__)
+    snprintf(dirs[nd++], 400, "/sdcard/Download");
+    snprintf(dirs[nd++], 400, "/storage/emulated/0/Download");
+#else
+    const char * home = getenv("USERPROFILE") ? getenv("USERPROFILE") : getenv("HOME");
+    if (home)
+        snprintf(dirs[nd++], 400, "%s/Downloads", home);
+    if (getenv("GHV_DISC_DIR"))
+        snprintf(dirs[nd++], 400, "%s", getenv("GHV_DISC_DIR"));
+#endif
+    snprintf(dirs[nd++], 400, "%s", plat_data_dir());
+    for (int i = 0; i < nd; i++) {
+        DIR * dd = opendir(dirs[i]);
+        if (!dd)
+            continue;
+        struct dirent * e;
+        while ((e = readdir(dd))) {
+            size_t n = strlen(e->d_name);
+            if (n < 5 || (strcasecmp(e->d_name + n - 4, ".iso") != 0))
+                continue;
+            const char * sep = dirs[i][strlen(dirs[i]) - 1] == '/' || dirs[i][strlen(dirs[i]) - 1] == ':' ? "" : "/";
+            snprintf(path, (size_t)size, "%s%s%s", dirs[i], sep, e->d_name);
+            if (looks_like(path)) {
+                closedir(dd);
+                return true;
+            }
+        }
+        closedir(dd);
+    }
+    return false;
+#endif
+}
