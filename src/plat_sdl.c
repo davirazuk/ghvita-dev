@@ -1435,6 +1435,83 @@ static void audio_callback(void * user, Uint8 * stream, int len)
 static int audio_have_samples = 512;    // the buffer SDL gave (the clock counts one of them)
 
 #ifdef __ANDROID__
+// GHVitaActivity's static methods (pickDisc, discPicked, discDelete)
+static jobject jcall(const char * name, const char * sig, bool * ok, int kind)
+{
+    JNIEnv * env = (JNIEnv *)SDL_AndroidGetJNIEnv();
+    jobject act = (jobject)SDL_AndroidGetActivity();
+    jobject r = NULL;
+    *ok = false;
+    if (!env || !act)
+        return NULL;
+    jclass cls = (*env)->GetObjectClass(env, act);
+    jmethodID m = cls ? (*env)->GetStaticMethodID(env, cls, name, sig) : NULL;
+    if (m) {
+        if (kind == 0)
+            (*env)->CallStaticVoidMethod(env, cls, m), *ok = true;
+        else if (kind == 1)
+            *ok = (*env)->CallStaticBooleanMethod(env, cls, m) != 0;
+        else
+            r = (*env)->CallStaticObjectMethod(env, cls, m), *ok = true;
+    }
+    if ((*env)->ExceptionCheck(env)) {
+        (*env)->ExceptionClear(env);
+        *ok = false;
+    }
+    if (cls)
+        (*env)->DeleteLocalRef(env, cls);
+    (*env)->DeleteLocalRef(env, act);
+    return r;
+}
+#endif
+
+bool plat_disc_pick(char * path, int size)
+{
+#ifdef __ANDROID__
+    bool ok;
+    jcall("pickDisc", "()V", &ok, 0);
+    if (!ok)
+        return false;
+    // the picker covers the game; SDL holds this thread while it's away, and the answer is there when it's back
+    for (int i = 0; i < 20 * 60 * 10; i++) {
+        SDL_PumpEvents();
+        SDL_Delay(50);
+        jstring js = (jstring)jcall("discPicked", "()Ljava/lang/String;", &ok, 2);
+        if (!ok || !js)
+            return false;
+        JNIEnv * env = (JNIEnv *)SDL_AndroidGetJNIEnv();
+        const char * c = (*env)->GetStringUTFChars(env, js, NULL);
+        bool done = c && c[0];
+        bool got = done && strcmp(c, "-") != 0;
+        if (got)
+            snprintf(path, (size_t)size, "%s", c);
+        if (c)
+            (*env)->ReleaseStringUTFChars(env, js, c);
+        (*env)->DeleteLocalRef(env, js);
+        if (done)
+            return got;
+    }
+    return false;
+#else
+    (void)path;
+    (void)size;
+    return false;
+#endif
+}
+
+bool plat_disc_remove(const char * path)
+{
+#ifdef __ANDROID__
+    if (strncmp(path, "/proc/self/fd/", 14) == 0) {
+        bool ok;
+        jcall("discDelete", "()Z", &ok, 1);
+        return ok;
+    }
+#endif
+    return remove(path) == 0;
+}
+
+#ifdef __ANDROID__
 static int android_latency_ms(void)
 {
     JNIEnv * env = (JNIEnv *)SDL_AndroidGetJNIEnv();

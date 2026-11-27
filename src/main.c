@@ -3206,6 +3206,35 @@ static void disc_progress(float done, const char * what)
     res_loading(done, what);
 }
 
+// the image's venues in, then the image gone (true: all of them)
+static bool disc_run(const char * iso)
+{
+    plat_log("disc: importing %s", iso);
+    plat_busy(true);
+    bool all = disc_import(iso, disc_progress);
+    plat_busy(false);
+    if (all && plat_disc_remove(iso))
+        plat_log("disc: imported, %s deleted", iso);
+    return all;
+}
+
+static int disc_venues(void)
+{
+    const char * d = disc_venue_dir();
+    int n = 0;
+    if (d) {
+        char p[600];
+        snprintf(p, sizeof(p), "%sdone.txt", d);
+        FILE * f = fopen(p, "r");
+        if (f) {
+            if (fscanf(f, "%d", &n) != 1)
+                n = 0;
+            fclose(f);
+        }
+    }
+    return n;
+}
+
 static void scan_progress(int found, const char * converting);
 
 // songs played one after another, each with its results, like a set at a gig
@@ -5539,7 +5568,7 @@ enum { O_SPEED, O_HIGHWAY, O_VENUE, O_BAND, O_SING, O_SINGDIFF, O_OFFSET, O_LAYO
        O_CAMERA, O_HWALPHA, O_VLIGHT, O_FLASH, O_POPUPS, O_TIMING, O_LIVE, O_VANISH, O_MISSSND, O_REAR, O_BEND, O_COUNTDOWN,
        O_RESET, O_FIVEPADS, O_DOUBLEKICK, O_EASYSUS, O_COUNTIN, O_SCREENS, O_PROGRESS, O_CUPS, O_AUTOREPRESS, O_FLATNOTES, O_NOTESIZE, O_WOBBLE, O_FIRE, O_CROWDHANDS, O_VIGNETTE, O_LYRICS, O_MENUMUSIC, O_SINGSP, O_SHRINKCHECK, O_GHOST, O_RIVAL, O_WINDOW, O_LIGHTFX, O_SONGSPEED,
        O_FRAMERATE, O_STILLCAM, O_PRESET,
-       O_BACKDROP, O_RATINGS, O_HWLEN, O_SUDDEN, O_HARDROCK, O_ENGINE, O_STEPS, O_PICK0, O_PICK1, O_PICK2, O_PICK3, O_BAND3D, O_BANDCAM, O_KEEPSING, O_VOICESTYLE, O_TOUCHFRETS, O_STRUM, O_VOFFSET, O_HAPTICS, O_CONTROLLERS, O_SHRINKNEW, O_HWLAT, O_KEYMAP, O_COUNT };
+       O_BACKDROP, O_RATINGS, O_HWLEN, O_SUDDEN, O_HARDROCK, O_ENGINE, O_STEPS, O_PICK0, O_PICK1, O_PICK2, O_PICK3, O_BAND3D, O_BANDCAM, O_KEEPSING, O_VOICESTYLE, O_TOUCHFRETS, O_STRUM, O_VOFFSET, O_HAPTICS, O_CONTROLLERS, O_SHRINKNEW, O_HWLAT, O_KEYMAP, O_DISC, O_COUNT };
 
 // the options by subject, L and R between them
 enum { OPT_TABS = 8, OPT_TAB_MAX = 20 };
@@ -5552,7 +5581,7 @@ static const int opt_tabs[OPT_TABS][OPT_TAB_MAX + 1] = {
     {O_LYRICS, O_POPUPS, O_PROGRESS, O_TIMING, O_LIVE, O_GHOST, O_LIGHTFX, O_FPS, -1},
     {O_PRESET, O_FRAMERATE, O_FPS, O_BACKDROP, O_RATINGS, O_HWLEN, O_STILLCAM, O_LIGHTFX, O_BAND, O_FIRE, O_FLASH, O_CROWDHANDS, O_VIGNETTE, -1},
     {O_MUSIC, O_SFX, O_CROWD, O_MENUMUSIC, O_COUNTIN, O_DRUMHITS, O_MISSSND, O_BEND, O_VOICESTYLE, -1},
-    {O_SHRINKNEW, O_SHRINKCHECK, -1},
+    {O_DISC, O_SHRINKNEW, O_SHRINKCHECK, -1},
 };
 static int opt_tab, opt_top;
 // the tabs as shown: on a phone without the Vita's buttons, tilt, the rear pad and the button layouts aren't there
@@ -5680,6 +5709,10 @@ static void idle_shrink(bool idle)
 #define MIC_OPTIONS 1
 static bool opt_visible(int o)
 {
+#ifdef __EMSCRIPTEN__
+    if (o == O_DISC)
+        return false;           // (a browser can't read an 8 GB file it wasn't handed)
+#endif
     return MIC_OPTIONS || (o != O_SING && o != O_SINGDIFF && o != O_SINGSP);
 }
 
@@ -5918,6 +5951,15 @@ static void option_text(int i, char * name, char * value, size_t n)
         else
             snprintf(value, n, "All %d", shrink_seen);
         break;
+    case O_DISC: {
+        int nv = disc_venues();
+        strcpy(name, "World Tour disc");
+        if (nv)
+            snprintf(value, n, "%d venues in", nv);
+        else
+            snprintf(value, n, "%s", touch_only ? "Tap to import" : "Press X to import");
+        break;
+    }
     case O_RESET: strcpy(name, "Reset settings"); snprintf(value, n, "%s", opt_reset_armed ? (touch_only ? "Tap again" : "Press X again") : ""); break;
     }
 }
@@ -6088,6 +6130,24 @@ static void options_screen(void)
         } else
             shrink_next = shrink_left = shrink_seen = 0;
         ui_sound(SND_UI_SELECT);
+    }
+    if (opt == O_DISC && (pressed & BTN_CROSS)) {
+        // the picker where there's one (a phone), else where a download lands (the start-up looks there too)
+        ui_sound(SND_UI_SELECT);
+        char iso[600];
+        if (plat_disc_pick(iso, sizeof(iso)) || disc_find(iso, sizeof(iso))) {
+            menu_music_stop();
+            bool all = disc_run(iso);
+            say(all ? "World Tour's venues are in. The disc image was deleted."
+                    : disc_venues() ? "Some venues came in; the disc image was kept." : "That isn't a World Tour Xbox 360 disc image.");
+        } else
+#if defined(__vita__)
+            say("Copy the World Tour disc image (.iso) to the memory card's root (ux0:), then press X again.");
+#elif defined(__ANDROID__)
+            say("Pick the World Tour disc image (.iso) you downloaded.");
+#else
+            say("Put the World Tour disc image (.iso) in your Downloads folder, then press X again.");
+#endif
     }
     if (opt == O_RESET) {
         if (pressed & BTN_CROSS) {
@@ -6341,6 +6401,8 @@ static void options_screen(void)
         text = "A tick under your finger for every fret pressed on the screen.";
     if (opt == O_HWLAT)
         text = "Adds the delay your device reports for its sound (its speaker, Bluetooth headphones) to the audio offset, and follows it when you change outputs.";
+    if (opt == O_DISC)
+        text = "Your own Guitar Hero World Tour (Xbox 360) disc image (.iso): its real venues come into the game, then the 8 GB image is deleted.";
     if (opt == O_SHRINKNEW)
         text = "Off: a download plays at once, and the game shrinks its audio itself when it's left alone in a menu. On: shrunk first (slow on a Vita).";
     if (opt == O_TOUCHFRETS)
@@ -9309,14 +9371,8 @@ int main(void)
         // the player's own World Tour disc image left where a download goes: its venues converted for this game,
         // then the image deleted (it's 8 GB, and nothing else of it is used)
         char iso[600];
-        if (disc_find(iso, sizeof(iso))) {
-            plat_log("disc: found %s", iso);
-            plat_busy(true);
-            bool all = disc_import(iso, disc_progress);
-            plat_busy(false);
-            if (all && remove(iso) == 0)
-                plat_log("disc: imported, %s deleted", iso);
-        }
+        if (disc_find(iso, sizeof(iso)))
+            disc_run(iso);
     }
 #endif
     tour_load();

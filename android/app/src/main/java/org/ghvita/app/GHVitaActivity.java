@@ -417,6 +417,78 @@ public class GHVitaActivity extends SDLActivity {
     // The sound's own delay as the phone reports it: its mixer, its speaker, the Bluetooth headphones on it (Clone
     // Hero's "hardware latency"). The game adds it to the audio offset when "Apply hardware latency" is on. -1: the
     // phone won't say
+    // The player's World Tour disc image, picked once in the system's file picker (Android 11+ lets an app read a
+    // download only that way). The game reads it where it is, through its file descriptor (/proc/self/fd/N): nothing
+    // is copied. When the import is done, it's deleted through the same grant (disc.c, plat_disc_remove).
+    private static final int PICK_DISC = 4711;
+    private static volatile String discPath = "";   // "": still picking, "-": none picked, else the path to read
+    private static android.os.ParcelFileDescriptor discFd;
+    private static android.net.Uri discUri;
+
+    public static void pickDisc() {
+        discPath = "";
+        final android.content.Context ctx = SDLActivity.getContext();
+        if (!(ctx instanceof android.app.Activity)) {
+            discPath = "-";
+            return;
+        }
+        final android.app.Activity a = (android.app.Activity) ctx;
+        a.runOnUiThread(new Runnable() {
+            public void run() {
+                try {
+                    android.content.Intent i = new android.content.Intent(android.content.Intent.ACTION_OPEN_DOCUMENT);
+                    i.addCategory(android.content.Intent.CATEGORY_OPENABLE);
+                    i.setType("*/*");
+                    i.addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION | android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+                    a.startActivityForResult(i, PICK_DISC);
+                } catch (Throwable e) {
+                    android.util.Log.w("GHVita", "disc picker", e);
+                    discPath = "-";
+                }
+            }
+        });
+    }
+
+    public static String discPicked() {
+        return discPath;
+    }
+
+    public static boolean discDelete() {
+        try {
+            if (discFd != null) {
+                discFd.close();
+                discFd = null;
+            }
+            android.content.Context ctx = SDLActivity.getContext();
+            return discUri != null && ctx != null &&
+                   android.provider.DocumentsContract.deleteDocument(ctx.getContentResolver(), discUri);
+        } catch (Throwable e) {
+            android.util.Log.w("GHVita", "disc delete", e);
+            return false;
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, android.content.Intent data) {
+        if (requestCode == PICK_DISC) {
+            try {
+                if (resultCode == RESULT_OK && data != null && data.getData() != null) {
+                    if (discFd != null)
+                        discFd.close();
+                    discUri = data.getData();
+                    discFd = getContentResolver().openFileDescriptor(discUri, "r");
+                    discPath = discFd != null ? "/proc/self/fd/" + discFd.getFd() : "-";
+                } else
+                    discPath = "-";
+            } catch (Throwable e) {
+                android.util.Log.w("GHVita", "disc picked", e);
+                discPath = "-";
+            }
+            return;
+        }
+        super.onActivityResult(requestCode, resultCode, data);
+    }
+
     public static int audioLatencyMs() {
         try {
             Class<?> c = Class.forName("org.libsdl.app.SDLAudioManager");

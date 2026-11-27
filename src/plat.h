@@ -104,6 +104,10 @@ int64_t plat_now_us(void);
 const char * plat_data_dir(void);       // saves, settings, songs/ (ends in '/')
 void plat_wait_asset(const char * path);   // browser: fetch a file that downloads in the background (no-op elsewhere)
 const char * plat_asset_dir(void);      // the app's own files (ends in '/')
+// the player picks their World Tour disc image in the system's file picker (a phone: Android lets an app read a
+// download only so); path: one this game can open. false: no picker here, or none picked
+bool plat_disc_pick(char * path, int size);
+bool plat_disc_remove(const char * path);   // the image gone (a picked one through the picker's own grant)
 const char * plat_app_dir(void);        // where the app's installed, to write to
 void plat_run_updater(const char * staged, const char * app, const char * old);     // returns only if it couldn't start
 // starts the audio output: mix() fills frames of 48 kHz interleaved stereo and is called from the audio thread;
