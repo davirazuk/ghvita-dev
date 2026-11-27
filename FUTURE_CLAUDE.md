@@ -1,5 +1,35 @@
 # FUTURE_CLAUDE.md — read this before working on this repo
 
+## The user's current answers (2026-11-27) — these override older notes and any handoff file
+
+The user said an uploaded handoff ("HANDOFF_FOR_CLAUDE.md") "has TONS OF STUFF I DONT WANT": ask them how they
+want things done instead of following it. Their answers, asked directly:
+
+- **Every version identical**, and the **browser is one of them**: rebuilt from the same C code each release
+  (`tools/web/build_wasm.sh`). The older "user rejected the browser" notes below are out of date.
+- **Order of work**: Vita FPS → venues/models (the "pixel perfect" look) → browser → multiplayer visuals
+  (band/stage with several players, online Play Together, local 2–4 players: all three).
+- **Two versions of the look**:
+  1. **With the player's own World Tour disc** (Guitar Dream Engine route): the game reads the disc on the device
+     at runtime. Nothing from the disc goes into the repo, releases or updates.
+  2. **Without the disc**: the standalone game with our own art, for people who don't have it.
+- Game data stays out of the repo, releases and updates (CLAUDE.md rule 4). Earlier sessions added X360 textures/
+  venues to `assets/` and to `davirazuk.github.io`; the user knows. They intend to make the repo private. Do not
+  add more; plan their replacement in the no-disc version.
+- Vita FPS: waiting on the user's short answer (menus or in a song, 3D or picture band, which venue, roughly what
+  FPS) before changing anything.
+
+## Browser bug found 2026-11-27
+
+The live site lists **0 songs**: `songs_scan` runs before the background download of the song audio, so every
+song is rejected ("no audio it can play"). Fix pushed on branch `ccr-08b1df06-ujabmv` (`song_load` waits through
+`plat_wait_asset`). Still to do: ship each starter song's pre-converted `ghvita.ini`/`notes.vhc`/`album.jpg` in a
+small pack loaded before start (so the scan needs no audio), a page loader that fetches the requested song's pack
+first, then rebuild and test in headless Chromium (WebGL works there with `--use-angle=swiftshader`).
+emsdk notes: github.com `/archive/` downloads and mpg123.de are blocked by the proxy; release downloads work.
+Put ports in `emsdk/upstream/emscripten/cache/ports/<name>/` with a `.emscripten_url` marker holding the port's URL.
+
+
 **The user rejected the browser editions.** They were removed from the repo on 2026-11-25. Do not add them back,
 and do not spend time on web/WASM/CDN work. The project is the native C game and its four device builds.
 
