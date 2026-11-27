@@ -194,3 +194,34 @@ Do not delete the standalone build until the GDE path is shipping on all four de
 - Windows build needs `stat`, not `lstat`, in `songs.c` (MinGW has no `lstat`). Already fixed.
 - The SmartScreen dialog on the user's Windows machine has no "More info" button (managed/school PC). The browser
   edition is the reliable workaround there; alternatively `Unblock-File` or disable SmartScreen temporarily.
+
+## 2026-11-27: hair, co-op rescue, the other player's highway online (v606 and on)
+
+- **Hair was broken by missing files, not textures.** The X360-texture commits left `assets/band3d/tex/` without
+  its `*.hair` / `*.inst` place files, the wilder loops (`alt/`) and the 84 textures of parts drawn alone; they were
+  only in a stray copy one folder too deep (`assets/band3d/band3d/`, 39 MB, read by nothing). Without `.hair` the
+  game forces hair cards' vertex alpha opaque and treats hair as clothes (no dye). The source hair textures have no
+  alpha of their own (`_m.png` is a material map, not a mask): GHWT's hair is solid geometry. Fixed by a fresh bake
+  with the current `tools/band.py` (its atlases were pixel-identical to the committed ones), committed with
+  `git add -f` (assets/* is ignored), the stray folder deleted in git and in CI after the carried art is copied.
+  `tools/release.py` now keeps only the big `_atlas.png`/`_far.png` sheets out of Vita updates (manifest 884 files,
+  cap 1000). Check `manifest.txt` of a release for `assets/band3d/tex/*.hair` if hair looks wrong again.
+- 4x MSAA on PC/Android (`plat_sdl.c`), falling back to a plain window/context when refused (Xvfb refuses).
+- **Co-op rescue** (`game.c`: `coop_drop_out`, `coop_save`, `coop_check`): a player whose meter empties is OUT
+  (highway dark red, nothing counts); anyone's Star Power saves them at 0.45; the band fails when `band_rock()` is
+  empty. Online the out flag rides on MpState bit 3. Test: `GHV_DUO="1 3 2" GHV_DUO_HUMAN=1` (P2 idle drops out, the
+  bot's Star Power saves them). `GHV_DUO_MORE="5 3 0 2"` adds players 3 and 4.
+- **Several players on one device**: `draw_band_top()` draws the song bar/card once, co-op's band score or the
+  race's leader, and each player's tag; `draw_hud` puts each player's plates on the outside of their highway and
+  centres ratings/popups on it (`hud_local`, `hud_mid_x`).
+- **Online: the other player's highway** (`net` in game.c, `MT_FRAMES` in mp.c): every frame's RFrame (time, held,
+  pressed, whammy, Star Power on and meter) goes over in batches every 50 ms and is replayed as player 2 through the
+  replay judging, `net.lag + 50 ms` behind. Scores matched exactly in loopback tests. `game_duo_on()` is false for
+  it (results, pads and `plat_players` stay single-player). Not in battle, not when either sings.
+- Sync: the host re-sends its pick with each song (the guest's lobby reset forgot the host's part), the start
+  waits for the slower device's reported load time (MT_READY byte 3), resume goes from the earlier pause point and
+  the host's resume wins when both press at once. Loopback test on real clocks: within 16 ms all song.
+- Test harness note: `mptest/run.sh` uses GHV_FIXED clocks, which drift apart when two copies run slowly; use
+  GHV_REALPACE=1 without GHV_FIXED to measure sync between the two.
+- Not done on purpose: the GDE `gd-game-07` Android build from the 2026-11-26 handoff. That route runs World Tour
+  itself from the disc; this session kept to improving the standalone game.
