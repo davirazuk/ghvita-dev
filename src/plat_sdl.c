@@ -872,12 +872,50 @@ void plat_init(void)
     int ww = SCREEN_W, wh = SCREEN_H;
     if ((e = getenv("GHV_WINDOW")))                 // tests: a window of another shape ("1280x600")
         sscanf(e, "%dx%d", &ww, &wh);
+#ifndef __EMSCRIPTEN__
+    // 4x anti-aliasing (the Vita has its 2x: plat_vita.c): the band's hair is solid cut shapes, as World Tour made it,
+    // and without it each lock's edge was a staircase, the guitars' necks and the highway's far lines crawled. A phone
+    // or a PC that can't do it gets the window without it
+    bool msaa = !getenv("GHV_NOMSAA");
+    if (msaa) {
+        SDL_GL_SetAttribute(SDL_GL_MULTISAMPLEBUFFERS, 1);
+        SDL_GL_SetAttribute(SDL_GL_MULTISAMPLESAMPLES, 4);
+    }
+#endif
     window = SDL_CreateWindow("Guitar Hero: Stage Dive", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, ww, wh, wflags);
+#ifndef __EMSCRIPTEN__
+    if (!window && msaa) {
+        plat_log("no anti-aliased window (%s): a plain one", SDL_GetError());
+        SDL_GL_SetAttribute(SDL_GL_MULTISAMPLEBUFFERS, 0);
+        SDL_GL_SetAttribute(SDL_GL_MULTISAMPLESAMPLES, 0);
+        msaa = false;
+        window = SDL_CreateWindow("Guitar Hero: Stage Dive", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, ww, wh, wflags);
+    }
+#endif
     if (!window) {
         fprintf(stderr, "SDL_CreateWindow: %s\n", SDL_GetError());
         exit(1);
     }
     context = SDL_GL_CreateContext(window);
+#ifndef __EMSCRIPTEN__
+    if (!context && msaa) {
+        plat_log("no anti-aliased context (%s): a plain one", SDL_GetError());
+        SDL_DestroyWindow(window);
+        SDL_GL_SetAttribute(SDL_GL_MULTISAMPLEBUFFERS, 0);
+        SDL_GL_SetAttribute(SDL_GL_MULTISAMPLESAMPLES, 0);
+        window = SDL_CreateWindow("Guitar Hero: Stage Dive", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, ww, wh, wflags);
+        if (!window) {
+            fprintf(stderr, "SDL_CreateWindow: %s\n", SDL_GetError());
+            exit(1);
+        }
+        context = SDL_GL_CreateContext(window);
+    }
+    if (context) {
+        int got = 0;
+        SDL_GL_GetAttribute(SDL_GL_MULTISAMPLESAMPLES, &got);
+        plat_log("anti-aliasing: %dx", got);
+    }
+#endif
 #ifdef __EMSCRIPTEN__
     if (!context) {
         /* Some mobile browsers reject depth/stencil combos; retry with minimal attributes. */

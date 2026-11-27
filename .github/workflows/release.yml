@@ -85,6 +85,9 @@ jobs:
           # put that bake back after the copy above so the device builds actually ship it.
           if [ -f assets/venue3d/x360.txt ]; then
             git checkout -- assets/venue3d assets/band3d assets/bg_title.jpg assets/raw
+            # (a copy of the band one folder too deep that nothing reads: 39 MB in every build, and the hair's and
+            # the instruments' places, the wilder loops and the textures of the parts drawn alone were only in it)
+            rm -rf assets/band3d/band3d
             echo "$(find assets/venue3d assets/band3d -type f | wc -l) real X360 models and Stage Dive title restored from this commit"
           fi
 
