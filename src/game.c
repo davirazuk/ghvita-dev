@@ -558,7 +558,23 @@ static void pick_venue(const Song * song)
                 kept_zone[0] = 0;
             } else if (!kept || strcmp(kept_zone, zone) != 0) {
                 venue3d_free(kept);
-                kept = venue3d_load(zone);
+                kept = NULL;
+                // only the player's own disc's model: the shipped ones (an old bake, turned and thinned to holes)
+                // broke up into shards behind a close shot. Without the disc the venue's picture is behind the band
+                char have[600];
+                FILE * f = NULL;
+                if (disc_venue_dir()) {
+                    snprintf(have, sizeof(have), "%s%s.v3d", disc_venue_dir(), zone);
+                    f = fopen(have, "rb");
+                }
+#ifndef __vita__
+                if (getenv("GHV_SHIPPED3D"))
+                    kept = venue3d_load(zone);  // tests: the shipped model as it was
+#endif
+                if (f) {
+                    fclose(f);
+                    kept = venue3d_load(zone);
+                }
                 snprintf(kept_zone, sizeof(kept_zone), "%s", zone);
             }
             G.venue3d = kept;
@@ -635,7 +651,7 @@ static const CineShot cine_shots[CS_COUNT] = {
     [CS_HERO] = {2, 0.0f, 2.30f, 2.05f, 38, 24, -20, -16, 2.6f, 0.21f, 0.50f},      // from the floor, legs long
     [CS_FACE] = {0, 0.07f, 1.25f, 1.12f, -28, -18, -20, -16, 1.40f, 0.50f, 0.30f},  // singer_closeup (mirrored side)
     [CS_NECK] = {1, -0.06f, 1.20f, 1.02f, -30, -18, -2, 2, 2.8f, 0.23f, 0.46f},    // from the neck's side
-    [CS_DRUMS] = {0, -0.12f, 1.35f, 1.22f, 40, 26, -35, -28, 2.00f, 0.21f, 0.29f},  // drummer_closeup
+    [CS_DRUMS] = {0, -0.12f, 1.35f, 1.22f, 52, 38, 16, 11, 2.30f, 0.21f, 0.29f},    // drummer_closeup: from above the cymbals (from below, the lens sat in the kick drum)
     [CS_LINE] = {2, 0.25f, 5.0f, 4.5f, 10, -6, -8, -6, 8.0f, 0.50f, 0.27f},         // the whole band strung across
     [CS_WAIST] = {1, -0.10f, 1.68f, 1.52f, 61, 40, -15, -11, 1.90f, 0.25f, 0.46f},  // bassist_closeup
 };

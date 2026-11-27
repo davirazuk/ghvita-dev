@@ -119,6 +119,11 @@ so that comes first, then the band.
 - **Local 3–4 players side by side** (`duo_slot`): one row along the bottom as World Tour's band (0.58 scale for three,
   0.47 for four), each player's World Tour HUD centred on their own highway at 0.8 of it, the tag over the score
   panel. Two players (and online Play Together) keep the two halves, now with the World Tour HUD each.
+- **Without the disc no venue model is used**: the shipped `assets/venue3d` (an old bake: turned, thinned to holes)
+  broke into shards behind close shots (New York, studio, House of Blues), so `G.venue3d` is only the disc's
+  (`<data>disc/venue3d/<zone>.v3d` present); the venue's picture is behind close shots as before the models.
+  `GHV_SHIPPED3D=1` loads the shipped one for tests. The game's own drummer close-up (CS_DRUMS) now looks down over
+  the cymbals (from below, the lens sat in the kick drum).
 - Band: `assets/band3d` already holds World Tour's own characters (X360, an earlier session); importing them from the
   disc (CAS .skin/.ske/.ska) for the no-disc split is NOT done.
 
