@@ -5676,11 +5676,8 @@ static void idle_shrink(bool idle)
     plat_thread("shrink_idle", idle_shrink_worker, NULL, PLAT_BACKGROUND);
 }
 
-#if defined(__vita__) || defined(__ANDROID__)
+// singing everywhere: the Vita's and a phone's microphone, a computer's, the browser's (every version the same)
 #define MIC_OPTIONS 1
-#else
-#define MIC_OPTIONS 0
-#endif
 static bool opt_visible(int o)
 {
     return MIC_OPTIONS || (o != O_SING && o != O_SINGDIFF && o != O_SINGSP);

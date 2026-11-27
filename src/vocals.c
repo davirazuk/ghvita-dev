@@ -111,19 +111,30 @@ float vox_pitch(const short * in, int n)
     return 69 + 12 * log2f((float)PITCH_RATE / best / 440);
 }
 
-static int mic_thread(void * arg)
+// the mic's state between steps (one run of the loop below: a grain heard and its pitch found)
+static struct {
+    short win[WINDOW];
+    float phase;
+    int port, runs, worst_us;
+    int64_t total_us;
+    bool tried;
+} M = {.port = -1};
+
+static void mic_reset(void)
 {
-    (void)arg;
-    static short win[WINDOW];
+    memset(&M, 0, sizeof(M));
+    M.port = -1;
+}
+
+// one grain: false when there was none to take (the thread waits a little; the browser's frame goes on)
+static bool mic_step(void)
+{
     short grain[GRAIN];
-    float phase = 0;
-    int port = -1, runs = 0, worst_us = 0;
-    int64_t total_us = 0;
-    bool tried = false;
-    while (V.run) {
-        if (!V.autoplay && !feeding && !tried) {
-            tried = true;
-            port = plat_mic_open(GRAIN, RATE);
+    int port = M.port;
+    {
+        if (!V.autoplay && !feeding && !M.tried) {
+            M.tried = true;
+            port = M.port = plat_mic_open(GRAIN, RATE);
             V.mic_ok = port >= 0;
             if (port < 0)
                 plat_log("vocals: no microphone");
@@ -132,12 +143,14 @@ static int mic_thread(void * arg)
             // a voice: the note with its overtones
             float hz = V.target > 0 ? 440 * powf(2, (V.target - 69) / 12.0f) : 0;
             for (int i = 0; i < GRAIN; i++) {
-                phase += hz / RATE;
-                phase -= floorf(phase);
-                float p = phase * 6.2831853f;
+                M.phase += hz / RATE;
+                M.phase -= floorf(M.phase);
+                float p = M.phase * 6.2831853f;
                 grain[i] = hz > 0 ? (short)(9000 * sinf(p) + 3500 * sinf(2 * p) + 1500 * sinf(3 * p)) : 0;
             }
+#ifndef __EMSCRIPTEN__
             plat_sleep_us(GRAIN * 1000000 / RATE);
+#endif
         } else if (port >= 0 && !feeding) {
             plat_mic_read(port, grain);
             if (rec.on && rec.pcm) {
@@ -155,34 +168,75 @@ static int mic_thread(void * arg)
                     }
                 }
             }
-        } else {
-            plat_sleep_us(50000);
-            continue;
-        }
-        memmove(win, win + GRAIN, (WINDOW - GRAIN) * sizeof(short));
-        memcpy(win + WINDOW - GRAIN, grain, sizeof(grain));
+        } else
+            return false;
+        memmove(M.win, M.win + GRAIN, (WINDOW - GRAIN) * sizeof(short));
+        memcpy(M.win + WINDOW - GRAIN, grain, sizeof(grain));
         int64_t t0 = plat_now_us();
-        V.mic_pitch = vox_pitch(win, WINDOW);
+        V.mic_pitch = vox_pitch(M.win, WINDOW);
         int us = (int)(plat_now_us() - t0);
-        total_us += us;
-        worst_us = us > worst_us ? us : worst_us;
-        runs++;
+        M.total_us += us;
+        M.worst_us = us > M.worst_us ? us : M.worst_us;
+        M.runs++;
     }
-    if (runs)
-        plat_log("vocals: pitch avg %.2f ms, slowest %.2f ms of 32 ms, %d runs", total_us / 1000.0 / runs,
-                 worst_us / 1000.0, runs);
-    if (port >= 0)
-        plat_mic_close(port);
+    return true;
+}
+
+static void mic_end(void)
+{
+    if (M.runs)
+        plat_log("vocals: pitch avg %.2f ms, slowest %.2f ms of 32 ms, %d runs", M.total_us / 1000.0 / M.runs,
+                 M.worst_us / 1000.0, M.runs);
+    if (M.port >= 0)
+        plat_mic_close(M.port);
+    M.port = -1;
     V.mic_pitch = -1;
     V.running = false;
+}
+
+static int mic_thread(void * arg)
+{
+    (void)arg;
+    while (V.run)
+        if (!mic_step())
+            plat_sleep_us(50000);
+    mic_end();
     return 0;
 }
+
+#ifdef __EMSCRIPTEN__
+// the browser has no threads: each frame takes the grains that have come in (or, for the bot's voice, those due)
+static void mic_pump(void)
+{
+    if (!V.run || !V.running)
+        return;
+    static int64_t due;
+    int64_t now = plat_now_us(), grain_us = (int64_t)GRAIN * 1000000 / RATE;
+    if (!due || now - due > 500000)
+        due = now;
+    for (int k = 0; k < 8; k++) {
+        if (V.autoplay || feeding || M.port < 0) {
+            if (now < due)
+                break;
+            due += grain_us;
+        } else if (plat_mic_available(M.port) < GRAIN)
+            break;
+        if (!mic_step())
+            break;
+    }
+}
+#endif
 
 static void mic_stop(void)
 {
     V.run = false;
+#ifdef __EMSCRIPTEN__
+    if (V.running)
+        mic_end();
+#else
     while (V.running)
         plat_sleep_us(2000);
+#endif
 }
 
 bool vox_exists(const char * folder)
@@ -323,7 +377,10 @@ void vox_start(int diff, bool autoplay)
     V.target = 0;
     memset(V.marks, 0, V.note_count * sizeof(float));
     V.run = V.running = true;
+    mic_reset();
+#ifndef __EMSCRIPTEN__
     plat_thread("mic", mic_thread, NULL, 2);       // never in the way of the game or the audio
+#endif
 }
 
 void vox_seek(double t)
@@ -530,6 +587,9 @@ static float off_pitch(float sung, int pitch)
 
 bool vox_update(double t, float * grade, float * points)
 {
+#ifdef __EMSCRIPTEN__
+    mic_pump();
+#endif
     double dt = V.last_t < -50 ? 0 : t - V.last_t;
     V.last_t = t;
     if (dt < 0 || dt > 0.25)

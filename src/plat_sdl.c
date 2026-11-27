@@ -1562,7 +1562,8 @@ int plat_mic_open(int grain, int rate)
 #ifdef __ANDROID__
     bool real = true;
 #else
-    bool real = getenv("GHV_MIC") && strcmp(getenv("GHV_MIC"), "sdl") == 0;
+    // the computer's own microphone; tests give GHV_MIC a recording (or "1": silence) instead
+    bool real = !getenv("GHV_MIC") || strcmp(getenv("GHV_MIC"), "sdl") == 0;
 #endif
     if (real) {
         SDL_AudioSpec want = {0}, have;
@@ -1602,6 +1603,14 @@ int plat_mic_open(int grain, int rate)
     }
     return 0;
 }
+
+#ifdef __EMSCRIPTEN__
+int plat_mic_available(int port)
+{
+    int cap = (int)(sizeof(cap_ring) / sizeof(cap_ring[0]));
+    return port == 1 && cap_dev ? (cap_w - cap_r + cap) % cap : 0;
+}
+#endif
 
 void plat_mic_read(int port, short * out)
 {

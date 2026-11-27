@@ -112,6 +112,9 @@ void plat_audio_start(void (*mix)(int16_t * out, int frames), void (*started)(in
 // the microphone: a port (<0: none), read blocks until a grain of mono samples is in
 int plat_mic_open(int grain, int rate);
 void plat_mic_read(int port, short * out);
+#ifdef __EMSCRIPTEN__
+int plat_mic_available(int port);         // the browser: samples waiting to be read (it can't wait for them)
+#endif
 void plat_mic_close(int port);
 // a worker thread (on the Vita: on core 1 or 2, below the audio thread's priority; core 0 runs the game), or with
 // PLAT_BACKGROUND a thread below all of those (the downloader)
