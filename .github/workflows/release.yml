@@ -229,3 +229,5 @@ jobs:
               gh workflow run "${w%%:*}.yml" --ref "${{ github.ref_name }}" && echo "started ${w%%:*}"
             fi
           done
+          # and the browser's, every release: the web page is the same build as the devices (web.yml)
+          gh workflow run web.yml --ref "${{ github.ref_name }}" && echo "started web" || echo "::warning::the browser build didn't start"

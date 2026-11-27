@@ -1,0 +1,68 @@
+# Builds the browser edition (the same C code as every other device, through Emscripten) and puts it on the web
+# page, davirazuk/davirazuk.github.io: its ghvita.js / ghvita.wasm, and the cache version in its index.html moved on
+# so browsers fetch the new ones. The release starts it (release.yml) so the browser is the same build as the Vita, the
+# phone, Windows and Linux; it also runs by hand (Actions > Web > Run workflow).
+# Writing to the page's repository needs a token that can push to it, in this repository's PAGES_TOKEN secret. Without
+# one the build is kept as this run's artifact (download it and copy the two files over), nothing fails.
+name: Web
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  web:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0          # the build number is the commit count
+
+      - name: Headers of the libraries the browser stubs out
+        run: |
+          sudo apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq libcurl4-openssl-dev libarchive-dev libopus-dev
+
+      - name: Emscripten
+        run: |
+          git clone -q --depth 1 https://github.com/emscripten-core/emsdk.git /tmp/emsdk
+          /tmp/emsdk/emsdk install latest
+          /tmp/emsdk/emsdk activate latest
+
+      - name: Build
+        run: |
+          source /tmp/emsdk/emsdk_env.sh
+          OUT=$PWD/build-web GHV_BUILD=$(git rev-list --count HEAD) bash tools/web/build_wasm.sh
+          ls -l build-web/ghvita.js build-web/ghvita.wasm
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: browser-edition
+          path: |
+            build-web/ghvita.js
+            build-web/ghvita.wasm
+
+      - name: Onto the web page
+        env:
+          PAGES_TOKEN: ${{ secrets.PAGES_TOKEN }}
+        run: |
+          if [ -z "$PAGES_TOKEN" ]; then
+            echo "::notice::No PAGES_TOKEN secret: the browser build is this run's artifact, the page is unchanged"
+            exit 0
+          fi
+          build=$(git rev-list --count HEAD)
+          git clone -q --depth 1 "https://x-access-token:${PAGES_TOKEN}@github.com/davirazuk/davirazuk.github.io.git" /tmp/site
+          cp build-web/ghvita.js build-web/ghvita.wasm /tmp/site/
+          cd /tmp/site
+          # the cache version every file of the page is fetched with (?v=N), one on
+          v=$(grep -o '?v=[0-9]*' index.html | head -1 | tr -dc 0-9)
+          if [ -n "$v" ]; then
+            sed -i "s/?v=$v\([^0-9]\)/?v=$((v + 1))\1/g" index.html
+          fi
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git add ghvita.js ghvita.wasm index.html
+          git commit -q -m "Browser: build $build" && git push -q || echo "nothing changed"

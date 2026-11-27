@@ -590,6 +590,9 @@ static void alpha_mask_take(const uint8_t * px, int w, int h)
 Tex * tex_load(const char * path, int flags)
 {
     int w, h, n;
+#ifdef __EMSCRIPTEN__
+    plat_wait_asset(path);              // the browser: the band's textures come down with their models, on demand
+#endif
     bool change = load_hue || hair_dye || inst_hue;
     uint8_t * px = change ? NULL : load_raw(path, &w, &h);
     if (px) {

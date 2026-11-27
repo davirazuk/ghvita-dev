@@ -97,9 +97,18 @@ struct Band3D {
 
 void band3d_release(Band3D * m);
 
+// a file of the band's or the venue's: in the browser they come down on demand (the page's packs), first asked for here
+static FILE * open_asset(const char * path, const char * mode)
+{
+#ifdef __EMSCRIPTEN__
+    plat_wait_asset(path);
+#endif
+    return fopen(path, mode);
+}
+
 static void * read_all(const char * path, long * size)
 {
-    FILE * f = fopen(path, "rb");
+    FILE * f = open_asset(path, "rb");
     if (!f)
         return NULL;
     fseek(f, 0, SEEK_END);
@@ -140,7 +149,7 @@ static void read_alone_ext(const char * name, const char * tag, const char * ext
 {
     char path[512], line[96];
     snprintf(path, sizeof(path), "%sband3d/tex/%s%s%s", plat_asset_dir(), name, tag, ext);
-    FILE * f = fopen(path, "r");
+    FILE * f = open_asset(path, "r");
     while (f && fgets(line, sizeof(line), f))
         if (strncmp(line, "all ", 4) == 0 && *n < 8) {
             line[strcspn(line, "\r\n")] = 0;
@@ -162,7 +171,7 @@ static int read_places(const char * tex, const char * ext, int * rects)
     char path[512], line[96];
     int n = 0;
     snprintf(path, sizeof(path), "%sband3d/tex/%s%s", plat_asset_dir(), tex, ext);
-    FILE * f = fopen(path, "r");
+    FILE * f = open_asset(path, "r");
     while (f && fgets(line, sizeof(line), f))
         if (n < 32 && sscanf(line, "%d %d %d %d", &rects[n * 4], &rects[n * 4 + 1], &rects[n * 4 + 2], &rects[n * 4 + 3]) == 4)
             n++;
@@ -719,7 +728,7 @@ bool band3d_has_kinds(const char * name)
 {
     char path[512];
     snprintf(path, sizeof(path), "%sband3d/%s.b3k", plat_asset_dir(), name);
-    FILE * f = fopen(path, "rb");
+    FILE * f = open_asset(path, "rb");
     if (f)
         fclose(f);
     return f != NULL;

@@ -465,6 +465,23 @@ static float ease(float k)
     return G.fstep <= 1 ? k : 1 - powf(1 - k, G.fstep);
 }
 
+// whether a member's picture sheet is there (the browser's packs carry only each role's first): picked from those
+static bool band_sheet_there(int i)
+{
+    static signed char there[64];
+    if (i < 0 || i >= 64)
+        return true;
+    if (!there[i]) {
+        char path[400];
+        snprintf(path, sizeof(path), "%sband/%s.png", plat_asset_dir(), res.band_names[i]);
+        FILE * f = fopen(path, "rb");
+        there[i] = f ? 1 : -1;
+        if (f)
+            fclose(f);
+    }
+    return there[i] > 0;
+}
+
 static void pick_band(const Song * song, uint32_t h)
 {
     static const char * roles[4] = {"drummer", "vocalist", "guitarist", "bassist"};
@@ -472,9 +489,10 @@ static void pick_band(const Song * song, uint32_t h)
         int found[24];
         int n = 0;
         size_t len = strlen(roles[r]);
-        for (int i = 0; i < res.band_count; i++)
-            if (strncmp(res.band_names[i], roles[r], len) == 0)
-                found[n++] = i;
+        for (int pass = 0; pass < 2 && !n; pass++)
+            for (int i = 0; i < res.band_count && n < 24; i++)
+                if (strncmp(res.band_names[i], roles[r], len) == 0 && (pass || !cfg.band_pictures || band_sheet_there(i)))
+                    found[n++] = i;
         G.band[r] = NULL;
         G.band_alt[r] = NULL;
         G.band3d[r] = NULL;

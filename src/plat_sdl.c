@@ -790,7 +790,15 @@ void plat_wait_asset(const char * path)
         fclose(f);
         return;
     }
-    EM_ASM({ if (window.__ghNeedAsset) window.__ghNeedAsset(UTF8ToString($0)); }, path);
+    // the page fetches the pack that has it; false: none has it (a file that's optional: no wait). An older page
+    // answers nothing: wait as before
+    int listed = EM_ASM_INT({
+        if (!window.__ghNeedAsset)
+            return 0;
+        return window.__ghNeedAsset(UTF8ToString($0)) === false ? 0 : 1;
+    }, path);
+    if (!listed)
+        return;
     // Asyncify is on: sleeping yields to the browser so the fetch can finish.
     for (int i = 0; i < 6000; i++) {
         emscripten_sleep(10);

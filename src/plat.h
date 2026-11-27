@@ -102,7 +102,7 @@ void plat_perf_trouble(void);
 void plat_present(void);
 int64_t plat_now_us(void);
 const char * plat_data_dir(void);       // saves, settings, songs/ (ends in '/')
-void plat_wait_asset(const char * path);   // browser: fetch a file that downloads in the background (no-op elsewhere)
+void plat_wait_asset(const char * path);   // browser: fetch a file that downloads in the background, if the page has it (no-op elsewhere)
 const char * plat_asset_dir(void);      // the app's own files (ends in '/')
 // the player picks their World Tour disc image in the system's file picker (a phone: Android lets an app read a
 // download only so); path: one this game can open. false: no picker here, or none picked

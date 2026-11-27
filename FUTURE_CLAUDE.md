@@ -127,6 +127,18 @@ so that comes first, then the band.
 - Band: `assets/band3d` already holds World Tour's own characters (X360, an earlier session); importing them from the
   disc (CAS .skin/.ske/.ska) for the no-disc split is NOT done.
 
+### Browser, same day (site v48)
+- **No band in the browser, ever**: the browser always starts with the picture band (main.c forces
+  `band_pictures`), and its packs carry only each role's first sheet (`assets/band/<role>.png`), so a song's pick
+  (`drummer_3`...) found nothing. `pick_band` now picks among members whose sheet is there (`band_sheet_there`);
+  natively all are, so nothing changes. (The other sheets were not added to the public site: rule 4.)
+- `plat_wait_asset` asks the page first: `__ghNeedAsset` returns false when no lazy pack lists the file, so optional
+  files (`.hair`, `.inst`) don't wait 60 s. band3d.c (`open_asset`) and `tex_load` call it: the menu's 3D guitarist
+  and the 3D band (Options) now arrive in the browser. The `venue3d` group is never fetched any more.
+- Rebuild: `tools/web/build_wasm.sh` with `GHV_BUILD=<commit count of the branch>` (the clone is shallow: ask the
+  API's commits `Link: ...page=N` for the count), copy `ghvita.js/.wasm` to davirazuk.github.io, bump `?v=` in its
+  index.html (4 places). `.github/workflows/web.yml` does it on each release when the `PAGES_TOKEN` secret exists.
+
 ## Browser fixed 2026-11-27 (branch `ccr-08b1df06-ujabmv` in both repos, not live until merged to main)
 
 - 0 songs: the scan ran before the song audio downloaded. `davirazuk.github.io` now ships `pk_songconv.data`
