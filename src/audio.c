@@ -683,6 +683,14 @@ static void song_unload(void)
 
 static bool song_load(const char * dir, const char * const * stems, int count)
 {
+#ifdef __EMSCRIPTEN__
+    // the browser fetches each song's audio when it's first wanted: waited for here, before the decoders lock
+    for (int i = 0; i < count && i < MAX_STEMS; i++) {
+        char path[600];
+        snprintf(path, sizeof(path), "%s/%s%s", dir, stems[i], strchr(stems[i], '.') ? "" : ".ogg");
+        plat_wait_asset(path);
+    }
+#endif
     song_unload();
     lock_decoders();
     int opened = 0;
