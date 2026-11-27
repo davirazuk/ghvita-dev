@@ -695,12 +695,17 @@ static void scene_parts(const uint8_t * d, uint32_t size, const DImg * tex, int 
                 v->uv[0] = bef(b + ouv), v->uv[1] = bef(b + ouv + 4);
             u0 = fminf(u0, v->uv[0]), u1 = fmaxf(u1, v->uv[0]), v0 = fminf(v0, v->uv[1]), v1 = fmaxf(v1, v->uv[1]);
             // the vertex colour is the zone's baked light (0x80 full on the 360)
-            int l = 255;
+            // (one level first, for a game that reads only that; then its own red, green and blue)
+            int l = 255, rgb[3] = {255, 255, 255};
             if (ocol >= 0) {
+                for (int c = 0; c < 3; c++)
+                    rgb[c] = b[ocol + 1 + c] * 2 > 255 ? 255 : b[ocol + 1 + c] * 2;
                 int g = (b[ocol + 1] + b[ocol + 2] + b[ocol + 3]) * 2 / 3;
                 l = g > 255 ? 255 : g;
             }
-            v->l[0] = (uint8_t)l, v->l[1] = v->l[2] = v->l[3] = 0;
+            v->l[0] = (uint8_t)l;
+            for (int c = 0; c < 3; c++)
+                v->l[1 + c] = (uint8_t)(rgb[c] ? rgb[c] : 1);     // (never all three nought: that's "one level")
         }
         pt->wraps = u0 < -0.01f || u1 > 1.01f || v0 < -0.01f || v1 > 1.01f;
         int tc = 0;

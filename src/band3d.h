@@ -65,4 +65,5 @@ Venue3D * venue3d_load(const char * zone);      // NULL: none
 void venue3d_free(Venue3D * v);
 const float * venue3d_mark(const Venue3D * v, int role);        // where a member stands: 0 drummer, 1 singer, 2 guitarist, 3 bassist
 void venue3d_draw(Venue3D * v, const Band3DDraw * cam, const float tint[3]);    // cam->pos: the stage's origin from the camera's target
+bool venue3d_disc(const Venue3D * v);           // from the player's own World Tour disc (graded as World Tour's night)
 bool venue3d_blocked(const Venue3D * v, const float from[3], const float to[3]);   // the venue's in the way between two places

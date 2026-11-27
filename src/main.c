@@ -7943,6 +7943,9 @@ static void news_screen(void)
         go(S_TITLE);
 #endif
     static const char * const lines[] = {
+        "YOUR OWN WORLD TOUR DISC: leave your Guitar Hero World Tour (Xbox 360) disc image (.iso) in Downloads (on the Vita, the memory card's root; on a phone, pick it in Options > Library) and the game brings its 18 real venues in by itself, with their own camera shots, then deletes the 8 GB image. Nothing to do on a PC.",
+        "World Tour's gameplay screen: the Rock meter's dome right of the highway, the score, multiplier and streak counter on the left, the highway at World Tour's angle. On your disc's venues the stage is World Tour's night: the lit band, the dark around it, coloured smoke, and the whole stage shown through the venue's own cameras.",
+        "Three or four on one device now play side by side in one row, as World Tour's band does, each with their own meter and score by their highway. Singing works on every version (the computer's or the phone's own microphone), and the Vita stays at a steady 60 in songs and menus.",
         "FOUR ON THIS DEVICE: up to four local players, each with their own smaller highway and score; plug in three controllers or guitars, pick the song, then Versus or Co-op.",
         "GHSD: the band's close shots and the stages behind them now use the real Stage Dive geometry, textures and marks lifted from the game's own disc; the old stand-in venues are gone. The highway camera is unchanged.",
         "Guitar Hero: Stage Dive now updates every device from one release: the Vita, the phone, Windows and Linux all pick up the same build, and the update screen says what's coming before it downloads.",

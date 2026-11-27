@@ -1552,14 +1552,18 @@ static void cine_direct(double beat, bool solo)
     static bool was_sp, was_solo;
     static int was_star = -1;
     int star = -1;
+    // on a disc venue's own wide shot: that already is the whole stage (the band in a line or the stage's picture
+    // asked for again would cut to another one every frame)
+    bool on_wide = G.cine_real >= 0 && G.cine_real < G.nreal && G.real[G.cine_real].hfov > 45;
     if (G.t < G.intro_end || G.t <= 0) {
         shot = CS_LINE;
         who = 1;
-        cut = G.cine_shot != CS_LINE;
+        cut = G.cine_shot != CS_LINE && !on_wide;
         slot = G.cine_slot;
     } else if (over) {
         shot = -1;
-        cut = G.cine_shot != -1;
+        // (a disc venue's own wide shot already is the whole stage)
+        cut = G.cine_shot != -1 && !on_wide;
         slot = G.cine_slot;
     } else if (G.sp_active && !was_sp) {
         shot = CS_HERO;
@@ -1643,17 +1647,18 @@ static void cine_direct(double beat, bool solo)
     // (the singer on the screen's right: on the left the rock meter and the highway's edge covered her from the chest
     // down)
     float side = who == 2 ? 1 : who == 3 ? -1 : who == 0 ? -1 : 1;
+    int real = -1;
     // the venue's own shots of them, when it has them (imported from the disc): a close one for the close shots, a
     // wider one for the low and the waist shots, in turn
-    int real = -1;
-    if (shot >= 0 && shot != CS_LINE && G.nreal) {
+    if (real < 0 && shot >= 0 && shot != CS_LINE && G.nreal) {
         static int turn[4];
         bool wide = shot == CS_HERO || shot == CS_WAIST;
         for (int pass = 0; pass < 2 && real < 0; pass++) {
             int n = 0, pick[64];
             for (int i = 0; i < G.nreal; i++)
                 if (G.real[i].who == who && G.real[i].lookat >= 0 &&     // (a shot that frames nobody: World Tour's own moments)
-                    (pass || (wide ? G.real[i].hfov > 28 && G.real[i].hfov <= 60 : G.real[i].hfov <= 28)))
+                    (pass || ((wide ? G.real[i].hfov > 28 && G.real[i].hfov <= 60 : G.real[i].hfov <= 28) &&
+                              G.real[i].fwd[2] < 0.35f)))   // (from behind them, out at the crowd World Tour has there)
                     pick[n++] = i;
             if (n)
                 real = pick[turn[who & 3]++ % n];
@@ -1680,6 +1685,22 @@ static void cine_direct(double beat, bool solo)
         }
         if (tries >= 10)
             shot = -1;
+    }
+    // a venue from the disc has no picture of itself worth the name: the whole stage is its own wide shots instead
+    // (World Tour never shows a still), round them in turn
+    if (shot < 0 && G.nreal && G.venue3d) {
+        static int wide_turn;
+        int n = 0, pick[64];
+        for (int i = 0; i < G.nreal; i++) {
+            int l = G.real[i].lookat;
+            if (l >= 0 && l < 4 && G.real[i].hfov > 45 && G.real[i].fwd[2] < 0.35f && G.band[l] && G.band3d[l])
+                pick[n++] = i;
+        }
+        if (n) {
+            real = pick[wide_turn++ % n];
+            who = G.real[real].lookat;
+            shot = CS_MEDIUM;
+        }
     }
     if (shot < 0 && plat_below() > 0 && !G.vocal) {
         // held upright the stage's picture shows only its middle: the guitars stood off its sides. The band's own
@@ -1854,8 +1875,9 @@ static void draw_cine_back(double beat, float pulse)
         cine_target(at);
         Band3DDraw cam = {.cx = c.cx, .cy = c.cy, .ppm = c.ppm, .cam_yaw = c.yaw, .cam_pitch = c.pitch, .cam_dist = c.dist,
                           .pos = {-at[0], -at[1], -at[2]}};
+        bool night = venue3d_disc(G.venue3d);      // the disc's own venue: World Tour's dark, the show's colour on it
         for (int i = 0; i < 3; i++)
-            lit[i] = fminf(1.25f, 0.55f + 0.6f * G.stage_col[i]);
+            lit[i] = night ? 0.22f + 0.42f * G.stage_col[i] : fminf(1.25f, 0.55f + 0.6f * G.stage_col[i]);
         // the night behind everything
         gfx_rect_grad(0, 0, SCREEN_W, SCREEN_H, RGBA((int)(14 * lit[0]), (int)(12 * lit[1]), (int)(26 * lit[2]), 255), RGBA(4, 3, 8, 255));
         band3d_begin(true);
@@ -1895,6 +1917,16 @@ static void draw_cine_back(double beat, float pulse)
             }
             gfx_rect_grad(0, SCREEN_H * 0.55f, SCREEN_W, SCREEN_H * 0.45f, col3(G.key_col, 0),
                           col3(G.key_col, 0.05f + 0.07f * G.band_loud));
+            if (night) {
+                // World Tour's smoke: the stage's haze lit by the rig behind them, in the show's colours, drifting
+                for (int i = 0; i < 3; i++) {
+                    float w = SCREEN_W * (1.1f + 0.25f * i), h = SCREEN_H * (0.8f + 0.2f * i);
+                    float x = SCREEN_W * (0.5f + 0.28f * sinf((float)G.t * (0.07f + 0.03f * i) + i * 2.1f)) - c.yaw * 400;
+                    float y = SCREEN_H * (0.42f + 0.1f * i) - c.pitch * 300;
+                    float a = 0.15f + 0.08f * G.band_loud + (G.sp_active ? 0.05f : 0);
+                    gfx_sprite(dot, x - w / 2, y - h / 2, w, h, col3(i == 1 ? G.light_col : G.key_col, a));
+                }
+            }
             gfx_blend(BLEND_ALPHA);
         }
         return;
@@ -3142,12 +3174,15 @@ static void draw_band(double beat)
                     spot[c] = lum * (0.80f + 0.20f * G.stage_col[c] / fmaxf(wash, 0.05f));
                 if (G.miss_pulse <= 0.15f || r != me)
                     tint = col3(spot, 1);
+                bool night = venue3d_disc(G.venue3d);      // World Tour's: half in the dark, the backlight on the edges
                 for (int c = 0; c < 3; c++) {
-                    d3.top[c] = 1.12f + G.key_col[c] * 0.16f * show;
-                    d3.bot[c] = 0.92f;
+                    d3.top[c] = (night ? 0.64f : 1.12f) + G.key_col[c] * 0.16f * show;
+                    d3.bot[c] = night ? 0.4f : 0.92f;
                     d3.rim[c] = G.sp_active ? 0.35f + 0.65f * G.key_col[c] * 0.3f : G.key_col[c];
                 }
-                d3.rim_k = cfg.light_fx ? 0 : 0.75f * (0.6f + 0.6f * on_beat * G.band_loud);
+                if (night)
+                    d3.fill = 0.22f;
+                d3.rim_k = cfg.light_fx ? 0 : (night ? 1.3f : 0.75f) * (0.6f + 0.6f * on_beat * G.band_loud);
             } else {
                 // on their mark in the venue's picture, seen as the picture was taken: from far off, 15 degrees down
                 d3.cx = m[0];
@@ -8172,7 +8207,7 @@ static void draw_song_top(void)
 // the player's own disc). The sprites are the game's hud atlas (World Tour's own art)
 static bool wt_hud_layout(void)
 {
-    return !duo.on && plat_below() <= 0 && !G.vocal && !(game_touch_pads && cfg.touch_frets == 2);
+    return plat_below() <= 0 && !G.vocal && !(game_touch_pads && cfg.touch_frets == 2);
 }
 
 static void wt_sprite(const char * name, float x, float y, float w, float h, float px, float py, float rot, uint32_t c)
@@ -8679,21 +8714,27 @@ vocal_strip_done:
 // two on one device: a highway's projection made smaller and put in its player's half of the screen (its strikeline
 // still at the bottom)
 #define DUO_SCALE 0.62f
-#define DUO_ROW_UP 0.44f        // four on one device: how far up the top row is (in the projection's -1..1)
+// several on one device, as World Tour's band has them: the highways side by side in one row along the bottom, each
+// one's own meter and score round its own (two by two, the top row's highway ran into the bottom one's and the meters
+// sat over the band)
+static void duo_slot(int who, float * s, float * ox)
+{
+    int n = duo.players < 2 ? 2 : duo.players;
+    if (n <= 2) {
+        *s = DUO_SCALE;
+        *ox = who ? 0.47f : -0.47f;
+    } else {
+        *s = n == 3 ? 0.58f : 0.47f;
+        *ox = -1 + (2 * who + 1) / (float)n;
+    }
+}
+
 static const float * duo_proj(const float * P, int who)
 {
     static float out[DUO_MAX][16];
-    float s = duo.players > 2 ? 0.46f : DUO_SCALE;
-    float ox, oy;
-    if (duo.players <= 2) {
-        ox = who ? 0.47f : -0.47f;
-        oy = -(1 - s);
-    } else {
-        // two by two: 1 top-left, 2 top-right, 3 bottom-left, 4 bottom-right. The top row sits a whole highway's
-        // height above the bottom one (DUO_ROW_UP): closer, the bottom row was drawn over the top one's near end
-        ox = (who & 1) ? 0.52f : -0.52f;
-        oy = -(1 - s) + ((who & 2) ? 0 : DUO_ROW_UP);
-    }
+    float s, ox;
+    duo_slot(who, &s, &ox);
+    float oy = -(1 - s);
     for (int c = 0; c < 4; c++) {
         out[who][c * 4 + 0] = s * P[c * 4 + 0] + ox * P[c * 4 + 3];
         out[who][c * 4 + 1] = s * P[c * 4 + 1] + oy * P[c * 4 + 3];
@@ -8703,21 +8744,24 @@ static const float * duo_proj(const float * P, int who)
     return out[who];
 }
 
-// where a player's HUD goes with several on one device: its scale and its top left corner on the screen
+// where a player's HUD goes with several on one device: its scale and its top left corner on the screen. World Tour's
+// is centred on their highway (a little smaller than it with three or four: the meter and the score stay over their
+// own); the old one stands at the outer edge
 static void duo_hud_xf(int who, float * s, float * x, float * y)
 {
-    *s = duo.players > 2 ? 0.46f : DUO_SCALE;
-    *x = 0;
-    *y = SCREEN_H * (1 - *s);
-    if (duo.players <= 2) {
-        if (who)
-            *x = SCREEN_W * (1 - *s);
-    } else {
-        if (who & 1)
-            *x = SCREEN_W * (1 - *s);
-        if (!(who & 2))
-            *y -= SCREEN_H * DUO_ROW_UP / 2;     // the top row's highway is that far up (duo_proj)
+    float hs, ox;
+    duo_slot(who, &hs, &ox);
+    if (wt_hud_layout()) {
+        *s = duo.players > 2 ? hs * 0.8f : hs;
+        *x = SCREEN_W * (ox + 1) / 2 - SCREEN_W * *s / 2;
+        *y = SCREEN_H * (1 - *s);
+        return;
     }
+    *s = hs;
+    *y = SCREEN_H * (1 - *s);
+    *x = SCREEN_W * (ox + 1) / 2 - SCREEN_W * *s / 2;
+    if (duo.players <= 2)
+        *x = who ? SCREEN_W * (1 - *s) : 0;
 }
 
 // several playing on one device: what's the screen's, not one player's. The song's progress and card once; in co-op
@@ -8776,6 +8820,12 @@ static void draw_band_top(void)
         bool right = duo.players <= 2 ? w == 1 : (w & 1);
         // (the plates' outer edge, as draw_hud puts them; the tag runs inward from it)
         float ex = right ? ox + sc * (SCREEN_W - 12) : ox + sc * 12, ty = oy + sc * (413 - 158);
+        if (wt_hud_layout()) {
+            // over World Tour's score panel, from its left edge
+            right = false;
+            ex = ox + sc * 300 * 0.525f;
+            ty = oy + sc * (650 * 0.525f - 4) - 18 * (sc / DUO_SCALE);
+        }
         if (net.on)
             snprintf(t, sizeof(t), "%.23s  %s %s", w ? versus.name : "YOU", part_name(st->part_id), diff_name(st->diff));
         else

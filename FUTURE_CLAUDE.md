@@ -95,6 +95,33 @@ so that comes first, then the band.
   /archive/ is blocked), FAudio / openal-soft via -DFETCHCONTENT_SOURCE_DIR_GDCORE_{FAUDIO,OPENAL}_SRC, -DGD07_VIDEO=OFF
   -DGD07_RUNTIME_SPIRV=OFF. `gd07 --song <id> --autoplay <iso>` with GD07_SCREENSHOT / GD07_SCREENSHOT_AT saves frames.
 
+## World Tour's gameplay screen and its venues' look (2026-11-27, later)
+
+- **HUD and highway**: `wt_hud_layout()` / `draw_hud_wt()` in game.c draw `career_hud_2d_elements` as World Tour
+  places them (rock dome right of the highway, score panel + nixie multiplier + streak counter left); the highway
+  camera in `setup_camera` matches a gd07 frame of the same song (eye {0, 4.299, -3.132}, 75.38 degrees). Lamps along
+  the highway and the hit-rating text are off in this layout. Several players on one device use it too (below).
+- **Disc venues are never a still picture**: `cine_direct` turns every "whole stage" cut into one of the venue's own
+  wide camera shots (hfov > 45, framing someone), round them in turn; the intro's band-in-a-line and the end of the
+  song stay on it (`on_wide`, or the cut repeated every frame). Shots from behind the band (`fwd[2] >= 0.35`, out at
+  World Tour's crowd, which we don't draw) are skipped while there are others.
+- **The disc's own vertex colours**: `disc.c` writes V3Vert `l[0]` grey (old readers) and `l[1..3]` the 360's
+  colour x2; `venue3d_load` takes RGB when any of `l[1..3]` is set and marks the venue `disc`. The shipped venues
+  have `l[1..3] == 0` and look as before.
+- **World Tour's night** (`venue3d_disc()`): at load the venue's light falls off with distance from the band's
+  centre (`0.28 + 0.72 / (1 + (d/13)^4)`), the show tint is `0.22 + 0.42 x stage_col`, coloured smoke drifts behind
+  the band, and the band is lit darker with a stronger backlight. Tuned against gd07's `--venuetest` shots of every
+  zone (scratch only, never committed): ours mean luminance 0.25 -> ~0.13; gd07 0.06..0.14 (its own docs say it
+  renders darker than the game). A real light model (the zone's LevelLight nodes, SH + key light + vertex lights as
+  gd-game-10/docs/render.md describes) is the next step if the user wants closer.
+- Reference renders: `GD07_VENUETEST_FRAMES=1 GD07_VENUETEST_SHOTS=<dir> gd07 --venuetest <iso>` (FRAMES=1 makes it
+  about a minute a venue instead of six), `GD07_VENUE=z_castle` for one.
+- **Local 3–4 players side by side** (`duo_slot`): one row along the bottom as World Tour's band (0.58 scale for three,
+  0.47 for four), each player's World Tour HUD centred on their own highway at 0.8 of it, the tag over the score
+  panel. Two players (and online Play Together) keep the two halves, now with the World Tour HUD each.
+- Band: `assets/band3d` already holds World Tour's own characters (X360, an earlier session); importing them from the
+  disc (CAS .skin/.ske/.ska) for the no-disc split is NOT done.
+
 ## Browser fixed 2026-11-27 (branch `ccr-08b1df06-ujabmv` in both repos, not live until merged to main)
 
 - 0 songs: the scan ran before the song audio downloaded. `davirazuk.github.io` now ships `pk_songconv.data`

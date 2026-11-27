@@ -1587,7 +1587,7 @@ typedef struct {
     Tex * tex;
     int vc, tc;
     float * xyz, * uv;
-    uint8_t * light;
+    uint8_t * light;            // its own light, red green blue (grey where the file has one level)
     uint32_t * col;
     uint16_t * idx;
     float lo[3], hi[3];         // its box: a line that misses it misses its triangles
@@ -1600,6 +1600,7 @@ struct Venue3D {
     V3Part * parts;
     float marks[4][3];
     float tint[3];              // what col was last made for
+    bool disc;                  // the player's own disc's (its own colours a vertex): World Tour's night grade
 };
 
 void venue3d_free(Venue3D * v)
@@ -1683,7 +1684,7 @@ Venue3D * venue3d_load(const char * zone)
         }
         p->xyz = malloc((size_t)p->vc * 12);
         p->uv = malloc((size_t)p->vc * 8);
-        p->light = malloc((size_t)p->vc);
+        p->light = malloc((size_t)p->vc * 3);
         p->col = malloc((size_t)p->vc * 4);
         p->idx = malloc(ib);
         if (!p->xyz || !p->uv || !p->light || !p->col || !p->idx) {
@@ -1702,7 +1703,11 @@ Venue3D * venue3d_load(const char * zone)
                     p->hi[a] = one.p[a];
             }
             memcpy(p->uv + k * 2, one.uv, 8);
-            p->light[k] = one.l[0];
+            // one level (the game's own venues), or the disc's own colour after it (World Tour's baked light)
+            bool rgb = one.l[1] | one.l[2] | one.l[3];
+            v->disc = v->disc || rgb;
+            for (int c = 0; c < 3; c++)
+                p->light[k * 3 + c] = rgb ? one.l[1 + c] : one.l[0];
         }
         memcpy(p->idx, d + at + vb, ib);
         for (int k = 0; k < p->tc * 3; k++)
@@ -1741,7 +1746,30 @@ Venue3D * venue3d_load(const char * zone)
         return NULL;
     }
     v->tint[0] = -1;
+    if (v->disc) {
+        // World Tour's stages are lit and the rest of the place is night: what's further from the band takes less of the
+        // rig (the disc's baked light is the place as if every lamp were on)
+        float mid[3] = {0, 1.4f, 0};
+        for (int r = 0; r < 4; r++)
+            for (int c = 0; c < 3; c += 2)
+                mid[c] += v->marks[r][c] / 4;
+        for (int i = 0; i < v->nparts; i++) {
+            V3Part * p = &v->parts[i];
+            for (int k = 0; k < p->vc; k++) {
+                const float * q = p->xyz + k * 3;
+                float dx = q[0] - mid[0], dy = q[1] - mid[1], dz = q[2] - mid[2], d2 = (dx * dx + dy * dy + dz * dz) / (13.0f * 13.0f);
+                float f = 0.28f + 0.72f / (1 + d2 * d2);
+                for (int c = 0; c < 3; c++)
+                    p->light[k * 3 + c] = (uint8_t)(p->light[k * 3 + c] * f + 0.5f);
+            }
+        }
+    }
     return v;
+}
+
+bool venue3d_disc(const Venue3D * v)
+{
+    return v && v->disc;
 }
 
 const float * venue3d_mark(const Venue3D * v, int role)
@@ -1787,7 +1815,8 @@ void venue3d_draw(Venue3D * v, const Band3DDraw * cam, const float tint[3])
         for (int i = 0; i < v->nparts; i++) {
             V3Part * p = &v->parts[i];
             for (int k = 0; k < p->vc; k++) {
-                int l = p->light[k], r = l * t[0] >> 8, g = l * t[1] >> 8, b = l * t[2] >> 8;
+                const uint8_t * l = p->light + k * 3;
+                int r = l[0] * t[0] >> 8, g = l[1] * t[1] >> 8, b = l[2] * t[2] >> 8;
                 p->col[k] = (uint32_t)(r > 255 ? 255 : r) | (uint32_t)(g > 255 ? 255 : g) << 8 | (uint32_t)(b > 255 ? 255 : b) << 16 | 0xff000000u;
             }
             p->vb_col_old = true;
