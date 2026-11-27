@@ -91,13 +91,27 @@ def tex_dict(d):
     out={}
     for i in range(count):
         pos=table+i*0x28
+        key=u32(d,pos+4)
+        im=decode_image(d,pos,0)
+        if im is not None: out[key]=im
+    return out
+
+def img_file(d):
+    """a lone .img: its header at 0, its pixels from 0x1000"""
+    return decode_image(d,0,0x1000)
+
+def decode_image(d,pos,rel):
+    from PIL import Image
+    if True:
         key=u32(d,pos+4); w0,h0=struct.unpack_from('>HH',d,pos+8)
         mipoff,hdr,dsize,baseoff=struct.unpack_from('>IIII',d,pos+0x18)
+        baseoff+=rel
         words=struct.unpack_from('>13I',d,hdr); f=words[7:]
         tiled=f[0]>>31; pitch=((f[0]>>22)&0x1FF)*32; fmt=f[1]&0x3F; endian=(f[1]>>6)&3
         w=(f[2]&0x1FFF)+1; h=((f[2]>>13)&0x1FFF)+1; dim=(f[5]>>9)&3
-        if fmt not in FMT or dim!=1: continue
+        if fmt not in FMT or dim!=1: return None
         name,bw,bpb=FMT[fmt]; wb=(w+bw-1)//bw; hb=(h+bw-1)//bw; lb=bpb.bit_length()-1
+        if bpb==1: lb=0
         pb=((wb+31)//32)*32 if tiled else pitch//bw
         lin=bytearray(wb*hb*bpb)
         for y in range(hb):
@@ -112,11 +126,11 @@ def tex_dict(d):
             if name in('DXT1','DXT3','DXT5'):
                 im=Image.frombytes('RGBA',(wb*4,hb*4),bytes(lin),'bcn',{'DXT1':1,'DXT3':2,'DXT5':3}[name]).crop((0,0,w,h))
             elif name=='8888': im=Image.frombytes('RGBA',(w,h),bytes(lin),'raw','ARGB')
-            else: continue
+            elif name=='8': im=Image.frombytes('L',(w,h),bytes(lin)).convert('RGBA')
+            else: return None
         except Exception as e:
-            continue
-        out[key]=im
-    return out
+            return None
+        return im
 
 # ---- band start waypoints in a zone's node QB (.nqb): {name = <zone>_TRG_Waypoint_<member>_Start, pos, angles}
 ROLES=['drummer','vocalist','guitarist','bassist']
@@ -140,4 +154,37 @@ def waypoints(d, zone):
                         p=u32(D,p+12); n+=1
                     if pos: out[m]=(pos,ang or (0,0,0))
                 o=D.find(k,o+4)
+    return out
+
+# ---- camera shots in a zone's QBs: {name, ..., params {LockTo = <member>, Pos, Quat, FOV, ...}}
+MEMBERS=['drummer','vocalist','guitarist','bassist']
+def cameras(d):
+    K={qb(n):n for n in ['name','params','LockTo','Pos','Quat','FOV','lookatbone','screenoffset']}
+    mem={qb(m):m for m in MEMBERS}
+    out=[]
+    for e in pak_entries(d):
+        if e['type']!=qb('.qb'): continue
+        D=e['data']; n=len(D)
+        def chain(p,lim=48):
+            items={}
+            k=0
+            while p and p+16<=n and k<lim:
+                t,nk,val,nx=struct.unpack_from('>IIII',D,p)
+                items.setdefault(nk,(t,val,p))
+                p=nx;k+=1
+            return items
+        for p in range(0,n-16,4):
+            t,nk,val,nx=struct.unpack_from('>IIII',D,p)
+            if nk!=qb('params') or ((t>>8)&0xFF)!=0x0a or val+8>n: continue
+            inner=chain(u32(D,val+4))
+            lk=inner.get(qb('LockTo')); pos=inner.get(qb('Pos')); qt=inner.get(qb('Quat')); fv=inner.get(qb('FOV'))
+            if not (lk and pos and qt and fv) or lk[1] not in mem: continue
+            # the shot's own name: an item before, whose chain reaches this one
+            name=None
+            for b in range(p-4,max(0,p-160),-4):
+                if u32(D,b+4)==qb('name') and p in [x[2] for x in chain(b,12).values()]:
+                    name=u32(D,b+8); break
+            P=struct.unpack_from('>3f',D,pos[1]+4); Q=struct.unpack_from('>3f',D,qt[1]+4)
+            fov=struct.unpack('>f',struct.pack('>I',fv[1]))[0]
+            out.append(dict(name=name,member=mem[lk[1]],pos=P,quat=Q,fov=fov))
     return out

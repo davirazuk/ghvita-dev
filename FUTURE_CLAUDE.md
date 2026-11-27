@@ -71,6 +71,30 @@ Not done / next, in order:
 - The user's image was on a **public** release `ghwt360-iso` of `ghvita`; this session couldn't delete it
   (proxy refuses release deletes). Remind the user to delete it and to make the repo private.
 
+## Where World Tour's gameplay look lives on the disc (2026-11-27)
+
+The user, seeing the converted venues: "it doesn't look a tiny bit like gh". Most of the screen is the highway and HUD,
+so that comes first, then the band.
+- **Names**: `DATA/COMPRESSED/PAK/dbg.pak.xen` has text tables `0x%08x name` for 111k keys (file paths, globals):
+  the way to find anything (tools/disc work dir kept them in dbg_names.txt).
+- **In-game HUD art**: `ZONES/z_in_game.pak.xen` (173 .img + 3 .tex): hud_rock_* (dome, BG green/yellow/red, lights,
+  needle, tubes), hud_score_nixie_*, hud_counter_*, band HUD, battle, vocals HUD, highway effects. A lone .img is the
+  texture dictionary's image header at 0 with the pixels from 0x1000 (tools/disc/wt.py img_file). The game's
+  hud.png atlas already has many of these (an earlier session's source-art).
+- **Layouts** (in `PAK/qb.pak.xen` + `qb.pab.xen`, one buffer: the pak's first 36 KiB then the pab; tools/qbdump.py
+  dumps a section): `career_hud_2d_elements` (rock_pos (1260,692), score_pos (300,650), Scale 0.7, every element's
+  texture / pos_off / just / rot / zoff; positions are in 1280x720 / 0.7) and `highway_guitar1` (highway_playline
+  655, height 350, top_width 160, widthOffsetFactor 2.2: bottom width 160 x 3.2; gem_start/end_scale 0.325/1.04).
+  Whether World Tour's solo HUD really uses career_hud_2d_elements (rock meter right of the highway, score left) or
+  the hud_rm_solo_* look the current game copied from footage is NOT settled: no gameplay frame on the disc
+  (In-GameMontage.bik is interviews, GHMetallica.bik a logo trailer, tutorials are drawings).
+- **Gems**: `PAK/Gem_Set_01.pak.xen` (star / HOPO gem sheets per colour, the five fret buttons, sustain, fret bar)
+  and `PAK/highway_<character>.pak.xen` (each guitarist's 512x1024 highway skin).
+- **A real reference**: GDE gd07 builds here (x86-64): SDL3 3.2.26 from its release tarball installed to a prefix;
+  gd-engine-core's deps cloned by git into gd-engine-core/build/deps with their `.gdcore-<sha>` stamps (github's
+  /archive/ is blocked), FAudio / openal-soft via -DFETCHCONTENT_SOURCE_DIR_GDCORE_{FAUDIO,OPENAL}_SRC, -DGD07_VIDEO=OFF
+  -DGD07_RUNTIME_SPIRV=OFF. `gd07 --song <id> --autoplay <iso>` with GD07_SCREENSHOT / GD07_SCREENSHOT_AT saves frames.
+
 ## Browser fixed 2026-11-27 (branch `ccr-08b1df06-ujabmv` in both repos, not live until merged to main)
 
 - 0 songs: the scan ran before the song audio downloaded. `davirazuk.github.io` now ships `pk_songconv.data`
