@@ -491,15 +491,13 @@ static int perf_level = -1;
 static bool menu_busy;
 static void clocks(int arm, int bus, int gpu, int xbar);
 
-// downloads unpacking and installing in a menu: the CPU at full speed for them (at the menus' 333 MHz TLS, unpacking
+// downloads unpacking and installing in a menu (kept for the record: menus now run at full clocks anyway, plat_set_perf).
 // and the card's writes all ran a third slower), back down when they're done
 void plat_busy(bool on)
 {
     if (on == menu_busy)
         return;
     menu_busy = on;
-    if (perf_level == 0)
-        clocks(on ? 444 : 333, on ? 222 : 166, 166, 111);
 }
 
 // Battery: a song loads onto eco clocks (333/166 MHz) and stays there, because changing them holds a frame or two up:
@@ -745,7 +743,7 @@ void plat_set_perf(int level)
     last_swap = 0;                      // the first frame after a change carries the loading
     memset(&st, 0, sizeof(st));
     if (!level)
-        clocks(menu_busy ? 444 : 333, menu_busy ? 222 : 166, 166, 111);     // menus (downloading: full speed)
+        clocks(444, 222, 222, 166);     // menus too: their 3D rocker and lights lagged at 333/166 MHz
     else {
         // Songs run at full clocks, always. Eco clocks (333 MHz CPU, 166 MHz GPU) only came back to full on a frame the
         // CPU saw late (over 20 ms), and the GPU missing its vblank under the 3D band and venue mostly isn't seen there:
