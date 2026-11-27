@@ -29,6 +29,6 @@ for p in "${pids[@]}"; do wait "$p"; done
 emcc "$OBJ"/*.o -o "$OUT/ghvita.js" $PORTS -O2 \
     -sLEGACY_GL_EMULATION=1 -sGL_UNSAFE_OPTS=0 -sASYNCIFY=1 -sASYNCIFY_STACK_SIZE=262144 \
     -sALLOW_MEMORY_GROWTH=1 -sINITIAL_MEMORY=268435456 -sSTACK_SIZE=4194304 \
-    -sFORCE_FILESYSTEM=1 -lidbfs.js -sEXPORTED_RUNTIME_METHODS=FS,UTF8ToString,addRunDependency,removeRunDependency,FS_createPath,FS_createDataFile,FS_createPreloadedFile,FS_unlink \
+    -sFORCE_FILESYSTEM=1 -lidbfs.js -sEXPORTED_RUNTIME_METHODS=FS,ENV,UTF8ToString,addRunDependency,removeRunDependency,FS_createPath,FS_createDataFile,FS_createPreloadedFile,FS_unlink \
     -sENVIRONMENT=web -sEXIT_RUNTIME=0
 echo "built $OUT/ghvita.js + ghvita.wasm (build $BUILD)"
