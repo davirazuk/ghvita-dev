@@ -77,6 +77,14 @@ jobs:
           cp -r /tmp/last/x/assets/. "$GITHUB_WORKSPACE/assets/"
           mkdir -p "$GITHUB_WORKSPACE/vita/sce_sys"
           cd /tmp/last/x/sce_sys && find . -name '*.png' -exec cp --parents {} "$GITHUB_WORKSPACE/vita/sce_sys/" \;
+          # Stage Dive's own icon and LiveArea (tools/mkicons.py) over the carried ones
+          cd "$GITHUB_WORKSPACE"
+          if [ -f vita/icons/icon0.png ]; then
+            mkdir -p vita/sce_sys/livearea/contents
+            cp vita/icons/icon0.png vita/sce_sys/icon0.png
+            cp vita/icons/livearea/bg.png vita/icons/livearea/startup.png vita/sce_sys/livearea/contents/
+            echo "Stage Dive icon and LiveArea in"
+          fi
           echo "$(find "$GITHUB_WORKSPACE/assets" -type f | wc -l) asset files"
 
       - name: The real X360 venues from this commit win over the carried art

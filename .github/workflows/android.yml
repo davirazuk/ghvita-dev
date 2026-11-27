@@ -42,7 +42,7 @@ jobs:
           python3 - <<'PY'
           import os
           from PIL import Image
-          src = '/tmp/last/x/sce_sys/icon0.png'
+          src = 'vita/icons/icon_512.png' if os.path.exists('vita/icons/icon_512.png') else '/tmp/last/x/sce_sys/icon0.png'
           im = Image.open(src).convert('RGBA')
           for d, px in (('mdpi', 48), ('hdpi', 72), ('xhdpi', 96), ('xxhdpi', 144), ('xxxhdpi', 192)):
               out = 'android/app/src/main/res/mipmap-%s' % d
