@@ -8394,6 +8394,7 @@ vocal_strip_done:
 // two on one device: a highway's projection made smaller and put in its player's half of the screen (its strikeline
 // still at the bottom)
 #define DUO_SCALE 0.62f
+#define DUO_ROW_UP 0.44f        // four on one device: how far up the top row is (in the projection's -1..1)
 static const float * duo_proj(const float * P, int who)
 {
     static float out[DUO_MAX][16];
@@ -8403,9 +8404,10 @@ static const float * duo_proj(const float * P, int who)
         ox = who ? 0.47f : -0.47f;
         oy = -(1 - s);
     } else {
-        // two by two: 1 top-left, 2 top-right, 3 bottom-left, 4 bottom-right
+        // two by two: 1 top-left, 2 top-right, 3 bottom-left, 4 bottom-right. The top row sits a whole highway's
+        // height above the bottom one (DUO_ROW_UP): closer, the bottom row was drawn over the top one's near end
         ox = (who & 1) ? 0.52f : -0.52f;
-        oy = (who & 2) ? -(1 - s) * 0.52f : -(1 - s);
+        oy = -(1 - s) + ((who & 2) ? 0 : DUO_ROW_UP);
     }
     for (int c = 0; c < 4; c++) {
         out[who][c * 4 + 0] = s * P[c * 4 + 0] + ox * P[c * 4 + 3];
@@ -8429,7 +8431,7 @@ static void duo_hud_xf(int who, float * s, float * x, float * y)
         if (who & 1)
             *x = SCREEN_W * (1 - *s);
         if (!(who & 2))
-            *y = SCREEN_H * (1 - *s) * 0.52f;
+            *y -= SCREEN_H * DUO_ROW_UP / 2;     // the top row's highway is that far up (duo_proj)
     }
 }
 
