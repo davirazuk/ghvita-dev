@@ -442,6 +442,7 @@ static void got(int type, const uint8_t * b, int n)
             M.theirs.sp = b[11] & 1;
             M.theirs.done = b[11] & 2;
             M.theirs.failed = b[11] & 4;
+            M.theirs.out = b[11] & 8;
             M.theirs.at = plat_now_us() / 1e6;
             M.theirs_in = true;
 #ifndef __vita__
@@ -727,7 +728,7 @@ void mp_send_state(const MpState * s)
     b[8] = (uint8_t)s->mult;
     b[9] = (uint8_t)(s->pct < 0 ? 0 : s->pct > 100 ? 100 : s->pct);
     b[10] = (uint8_t)(s->rock < 0 ? 0 : s->rock > 1 ? 255 : s->rock * 255);
-    b[11] = (uint8_t)(s->sp | s->done << 1 | s->failed << 2);
+    b[11] = (uint8_t)(s->sp | s->done << 1 | s->failed << 2 | s->out << 3);
 #ifndef __vita__
     if (getenv("GHV_MPLOG"))
         plat_log("mp: sent score %d at %.3f", s->score, plat_now_us() / 1e6);

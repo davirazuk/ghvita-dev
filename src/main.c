@@ -7875,6 +7875,7 @@ static void news_screen(void)
         "Guitar Hero: Stage Dive now updates every device from one release: the Vita, the phone, Windows and Linux all pick up the same build, and the update screen says what's coming before it downloads.",
         "The menus have Stage Dive's black, red and gold again: the selected row's wedge is a stage light, the panels are stitched leather, and the logo has a red rule under it. The highway itself is untouched.",
         "The band's close shots now use the real Stage Dive camera framing from the game's own camera QBs (the guitarist, singer, bassist and drummer), instead of an approximation.",
+        "CO-OP RESCUE: in co-op (two to four on one device, or two devices playing together) a player whose meter empties is OUT, not the band: their highway goes dark red, nothing they play counts, and the others see who's out. Set off Star Power and everyone out is SAVED, back in with a little under half a meter. The band fails only when its meter is empty: everyone out at once. And the screen with several playing is cleaner: the song's bar and card once at the top, in co-op the band's one score there (in a race, who's ahead and by how much), each player's meter and score in their own corner on the outside of their highway with their part over it, and the ratings, Star Power words, solos and popups over each one's own highway (they landed off to one side before).",
         "The band's hair fixed: since the last few versions the files that say which parts of each rocker's textures are hair (and which are the instrument) were missing, and so were the textures of the parts drawn on their own: hair was drawn as clothes (no hair dye, its locks' soft ends gone solid) and some guitar and clothing pieces had no texture. They're back, from a fresh bake of the band, and the singer's planted feet and her steadier mark from before are in it now too. On a PC or a phone the picture is anti-aliased (4x): the edges of hair, guitar necks and the highway's far lines no longer step and crawl. Every build is 39 MB smaller (a second copy of the band nothing read).",
         "The singer stands at her mic: the game pulled her back to her mark every frame by a point that swung 24 cm with each sway of her hips, so her whole body jerked side to side and her feet skated (7 to 8 cm a frame). Now it's her hips' stillest point (her sway: 10 to 20 cm, not 70), only her upper body turns to the crowd (her feet stay planted), her loop is four beats where she sings where she stands, and the mic-down loop is on the same spot: her planted feet move half a centimetre to a centimetre and a half a frame. The drummer is steadier on his stool for the same reason.",
         "The band in the stage view: on a PC or a phone (and on the Vita when they're big on the screen) each member is the whole model, not the small one with a quarter of the triangles and a blurred texture: sharper faces, hair, kit and guitars.",
@@ -8861,6 +8862,7 @@ static void mp_frame(void)
             MpState st = {0};
             game_live(&st.score, &st.streak, &st.mult, &st.rock, &st.pct, &st.sp);
             st.failed = game_failed_now();
+            st.out = game_out_now();
             mp_send_state(&st);
         } else if (screen == S_RESULTS && now_s - mp_sent_t > 1.0) {
             // the song's over here: the final score, as soon as the results come up and each second after (it went
@@ -8877,6 +8879,7 @@ static void mp_frame(void)
         if (th) {
             game_versus_update(th->score, th->streak, th->rock, th->pct, th->done);
             game_versus_failed(th->failed);
+            game_versus_out(th->out && !th->done);
             if (screen == S_RESULTS) {
                 // the results as the other's last word has them: who won decided on both by the same two scores
                 result.rival_score = th->score;
@@ -9299,6 +9302,15 @@ int main(void)
                 duo_armed = game_duo_start(dp, dd, dm); quad_armed = false;
                 if (getenv("GHV_DUO_HUMAN"))
                     game_duo_autoplay(false);   // tests: the second player's played by the script (a virtual guitar)
+                if (duo_armed && getenv("GHV_DUO_MORE")) {
+                    // tests: a third and fourth player too ("part diff part diff"), the bot on them
+                    int mp[2] = {-1, -1}, md[2] = {3, 3};
+                    int got = sscanf(getenv("GHV_DUO_MORE"), "%d %d %d %d", &mp[0], &md[0], &mp[1], &md[1]);
+                    for (int k = 0; k < got / 2; k++)
+                        if (mp[k] >= 0 && game_duo_add(mp[k], md[k]))
+                            plat_players(3 + k);
+                    game_duo_autoplay(!getenv("GHV_DUO_HUMAN"));
+                }
             }
             go(S_PLAY);
         } else {

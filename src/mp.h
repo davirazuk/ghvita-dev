@@ -10,6 +10,7 @@ typedef struct {
     int score, streak, mult, pct;       // pct: of the notes so far
     float rock;                         // 0..1
     bool sp, done, failed;
+    bool out;                           // co-op: out, waiting for Star Power to save them
     double at;                          // when it came (seconds, plat_now_us's)
 } MpState;
 

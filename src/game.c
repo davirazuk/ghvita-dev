@@ -265,6 +265,11 @@ static struct {
     uint8_t keys_was;                   // a keyboard's frets last frame
     uint8_t strum_was;                  // the strum last frame (a strum's its going down)
     double fret_play_t;                  // the last note played on its fret alone (strum mode's leniency)
+    // co-op: out of the song (their meter emptied), their highway dark and nothing they play counting, till another
+    // player's Star Power brings them back (coop_save)
+    bool out;
+    double out_t;
+    int saved;                          // times they were brought back
 } G;
 
 // Up to four playing on this device, a controller each: players 2..4 keep their own state in G_extra, swapped into G
@@ -380,6 +385,7 @@ static void battle_update(void);
 static void draw_battle(void);
 static struct {
     bool on, done, failed;
+    bool out;                           // co-op: the other's out, waiting for Star Power to save them
     int mode;                           // 0 versus (the race), 1 battle (attacks), 2 co-op (a band: one score)
     char name[32];
     long score;
@@ -3186,6 +3192,25 @@ static void project(float x, float y, float z, float * sx, float * sy)
     *sy = (0.5f - cy / cw * 0.5f) * SCREEN_H;
 }
 
+// where the HUD being drawn sits on the screen: several playing on one device each have theirs scaled into their own
+// corner (gfx_2d_xform). What's found on the screen (a projected point) is put back into the HUD's own coordinates
+static float hud_s = 1, hud_ox, hud_oy;
+
+static void hud_local(float * x, float * y)
+{
+    *x = (*x - hud_ox) / hud_s;
+    *y = (*y - hud_oy) / hud_s;
+}
+
+// the middle of this player's highway across, in the HUD's coordinates
+static float hud_mid_x(void)
+{
+    float x, y;
+    project(0, 0, 3.0f, &x, &y);
+    hud_local(&x, &y);
+    return x;
+}
+
 static float cam_eye[3];     // where the camera stands, for the HUD's lit 3D pieces
 
 static void setup_camera(void)
@@ -3486,6 +3511,8 @@ static bool stem_is_the_song(void);
 static void reset_judging(void)
 {
     const Part * p = G.part;
+    G.out = false;
+    G.saved = 0;
     memset(G.state, PENDING, p->note_count + 1);
     memset(G.got, 0, p->note_count + 1);
     if (G.got_t)
@@ -4092,6 +4119,16 @@ void game_battle_attack(int a)
         battle.theirs[battle.theirs_n++] = a;
 }
 
+bool game_out_now(void)
+{
+    return G.out;
+}
+
+void game_versus_out(bool out)
+{
+    versus.out = out;
+}
+
 bool game_failed_now(void)
 {
     return G.failed;
@@ -4246,6 +4283,7 @@ float game_song_speed(void)
 }
 
 static void activate_sp(void);
+static void coop_save(void);
 
 // the second player on this device: their part and difficulty, after game_start (the first's). A copy of the first's
 // state with their own notes in it, never drawn but for their highway and score
@@ -4363,6 +4401,13 @@ static void duo_share(void)
                     duo_state(k)->sp = fminf(1, duo_state(k)->sp + gain);
         bool just_on = s->sp_active && !duo.on_seen[w];
         if (just_on) {
+            // Star Power set off by one still in: everybody out is saved
+            for (int k = 0; k < duo.players; k++)
+                if (k != w && duo_state(k)->out) {
+                    duo_swap(k);
+                    coop_save();
+                    duo_swap(k);
+                }
             bool any = false;
             for (int k = 0; k < duo.players; k++)
                 if (duo_state(k)->sp_active)
@@ -4595,30 +4640,89 @@ static float time_z(double when)
     return (float)((when - draw_now()) * G.speed);
 }
 
+static bool coop_on(void)
+{
+    return (versus.on && versus.mode == 2) || (duo.on && duo.mode == 2);
+}
+
+// a player who can be put out of a song (not the bot, not practice, not No Fail)
+static bool can_fail(void)
+{
+    return !cfg.nofail && !G.autoplay && !practice.on;
+}
+
+// co-op: this player's meter has emptied. They're out, not the band: their highway goes dark and nothing they play
+// counts, and the band's meter has a hole in it where theirs was, till someone else's Star Power saves them
+static void coop_drop_out(void)
+{
+    if (G.out)
+        return;
+    G.out = true;
+    G.out_t = G.t;
+    G.streak = 0;
+    set_my_stem(0);
+    G.miss_flash = 1;
+    popup_always("YOU'RE OUT! STAR POWER SAVES YOU");
+    sound_play(res.snd[SND_BOO1 + rand() % 3], cfg.crowd_vol * 0.06f, false);
+    plat_log("co-op: player %d is out at %.1f s", G.player_index + 1, G.t);
+}
+
+// co-op: back in, on another player's Star Power (the state in G)
+static void coop_save(void)
+{
+    if (!G.out || G.failed)
+        return;
+    G.out = false;
+    G.saved++;
+    G.rock = 0.45f;
+    popup_always("SAVED!");
+    sound_play(res.snd[SND_CHEER1 + rand() % 3], cfg.crowd_vol * 0.08f, false);
+    plat_log("co-op: player %d saved at %.1f s", G.player_index + 1, G.t);
+}
+
+// co-op: the band fails together, when the band's meter (the players' between them, an out one's at nothing) has
+// emptied, or the band failed on another player's frame or device. Each frame: an out player plays nothing that
+// would bring it here
+static void coop_check(void)
+{
+    if (!coop_on() || G.failed || !can_fail())
+        return;
+    bool band_out = versus.on && versus.failed;
+    if (duo.on)
+        for (int w = 0; w < duo.players; w++)
+            if (w != G.player_index && duo_state(w)->failed)
+                band_out = true;
+    if (band_out || band_rock() <= 0.01f) {
+        G.failed = true;
+        plat_log("co-op: the band's out%s", band_out ? " (failed with the others)" : "");
+    }
+}
+
 static void rock_change(float d)
 {
+    if (G.out)
+        return;                         // out of a co-op: nothing counts till they're saved
     if (d < 0 && cfg.hard_rock)
         d *= 2;                         // Hard Rock: the crowd turns twice as fast
     G.rock += d;
     if (G.rock > 1)
         G.rock = 1;
-    // co-op: one meter for the band, the two players' between them: one out of it plays on while the band has some,
-    // and the band fails together (the other's failing fails this one too)
-    bool coop = (versus.on && versus.mode == 2) || (duo.on && duo.mode == 2);
-    bool other_out = versus.on ? versus.failed : false;
-    if (duo.on)
-        for (int w = 0; w < duo.players; w++)
-            if (w != G.player_index && duo_state(w)->failed)
-                other_out = true;
-    bool carried = coop && !other_out && band_rock() > 0.01f;
-    if (coop && other_out && !G.failed && (!cfg.nofail) && !G.autoplay && !practice.on) {
-        G.failed = true;
-        plat_log("co-op: the band's out (the other failed)");
+    if (coop_on()) {
+        // co-op: one meter for the band, the players' between them. One whose own empties is out (coop_drop_out)
+        // and can be saved; the band fails when its meter does (coop_check)
+        if (G.rock <= 0) {
+            G.rock = 0;
+            if (can_fail())
+                coop_drop_out();
+        }
+        coop_check();
+        set_crowd();
+        return;
     }
     if (G.rock <= 0) {
         G.rock = 0;
         // (two on one device racing: nobody fails, as Guitar Hero's face-off)
-        if ((!cfg.nofail || battle.on) && !G.autoplay && !practice.on && !carried && !(duo.on && duo.mode != 2)) {
+        if ((!cfg.nofail || battle.on) && !G.autoplay && !practice.on && !(duo.on && duo.mode != 2)) {
             G.failed = true;
             if (battle.on)
                 battle.result = 2;
@@ -4665,6 +4769,8 @@ static void mark_judged(uint8_t frets)
 static void miss_note(int i)
 {
     G.state[i] = MISSED;
+    if (G.out)
+        return;                         // (out of a co-op: their notes go by, nothing counts)
     G.rate_kind = 3;
     G.rate_t = G.t;
     G.perfect_run = 0;
@@ -4702,6 +4808,10 @@ static void hit_note(int i)
 {
     const Note * n = &G.part->notes[i];
     G.state[i] = HIT;
+    if (G.out) {
+        mark_judged(n->frets);
+        return;
+    }
     {
         // how close it was: Perfect, Great or Good (a run's gems going by on their own are on time)
         // buttons are read once a frame: a press was made half a frame, on average, before it's seen
@@ -5221,7 +5331,7 @@ static void activate_sp(void)
         battle_fire();
         return;
     }
-    if (G.sp_active || G.sp < 0.5f)
+    if (G.sp_active || G.sp < 0.5f || G.out)
         return;
     G.sp_active = true;
     if (GF.on) {
@@ -5296,7 +5406,7 @@ static void solo_ends(void)
             int total = 0;
             for (int i = 0; i < p->note_count; i++)
                 total += G.solo[i] == k;
-            if (total > 0) {
+            if (total > 0 && !G.out) {
                 int pct = G.solo_hit[k] * 100 / total;
                 char t[48];
                 if (pct >= 90)
@@ -5437,6 +5547,8 @@ static void judge(uint32_t pressed_lanes, uint32_t let_go)
         G.first++;
     }
     // a gap's over
+    if (G.free_hits && G.out)
+        G.free_hits = 0;
     if (G.free_hits && gap_left() <= 0) {
         int bonus = G.free_hits * 20 * multiplier();
         char t[32];
@@ -5471,7 +5583,7 @@ static void update_sustains(void)
             held = true;
         double until = G.t < s->end ? q : chart_quarters(G.chart, s->end);
         double dq = until - s->last_q;
-        if (dq > 0 && held) {
+        if (dq > 0 && held && !G.out) {
             G.score += 25 * dq * multiplier();
             if (s->sp && G.whammy > 0.2f) {
                 bool was_ready = G.sp >= 0.5f;
@@ -5794,7 +5906,7 @@ static void update_vocals(void)
     // YARG's voice-activated Star Power: with the meter half full, a note sung in tune is enough
     if (cfg.sing_sp && !G.sp_active && G.sp >= 0.5f && vox_sung_now())
         activate_sp();
-    if (!phrase)
+    if (!phrase || G.out)
         return;
     static const char * const words[5] = {"AWFUL", "MESSY", "OK", "STRONG", "AWESOME!"};
     int w = grade >= 1 ? 4 : grade >= 0.8f ? 3 : grade >= 0.6f ? 2 : grade >= 0.1f ? 1 : 0;
@@ -5891,10 +6003,13 @@ static void coop_sp_tick(void)
     for (int i = 0; i < coop_in.n; i++) {
         if (coop_in.kind[i] == 0)
             G.sp = fminf(1, G.sp + coop_in.amt[i]);
-        else if (!G.sp_active) {
-            if (G.sp < 0.5f)
-                G.sp = 0.5f;            // (theirs was enough: the bar's one between them)
-            activate_sp();
+        else {
+            coop_save();                // out: their Star Power brings this one back
+            if (!G.sp_active) {
+                if (G.sp < 0.5f)
+                    G.sp = 0.5f;        // (theirs was enough: the bar's one between them)
+                activate_sp();
+            }
         }
     }
     coop_in.n = 0;
@@ -5987,6 +6102,8 @@ static int game_tick(const Pad * pad, uint32_t pressed, const RFrame * rf)
             return GAME_DONE;
         }
     }
+    if (!rf)
+        coop_check();                   // (co-op: the band's meter empty, or the band failed elsewhere)
     // failed: the song winds down like a tape, the board goes red, then the results
     if (G.failed) {
         if (G.fail_frames == 0) {
@@ -7740,6 +7857,72 @@ static float hud_rail_x(float y)
     return px;
 }
 
+// the song across the top (how far in) and its card at the start: one for the screen, even with several playing
+static void draw_song_top(void)
+{
+    const bool upright_view = plat_below() > 0;
+    (void)upright_view;
+    // song progress
+    double len = G.song->length_ms / 1000.0;
+    if (len > 0) {
+        float f = (float)(G.t / len);
+        f = f < 0 ? 0 : f > 1 ? 1 : f;
+        if (!cfg.no_progress && !G.sing) {
+            // across the top: how far in, the chart's sections as ticks, a bright head; the section you're in named
+            // under its start for a moment as it begins
+            gfx_rect(0, 0, SCREEN_W, 5, RGBA(0, 0, 0, 120));
+            gfx_rect_grad(0, 0, SCREEN_W * f, 5, RGBA(255, 200, 80, 210), RGBA(220, 120, 30, 210));
+            const Chart * ch = G.chart;
+            int ns = ch ? (ch->own_sections ? ch->section_count : ch->section_count) : 0;
+            const Section * secs = ch ? (ch->own_sections ? ch->own_sections : ch->sections) : NULL;
+            for (int i = 0; secs && i < ns; i++) {
+                float sx = (float)(secs[i].time / 1e6 / len) * SCREEN_W;
+                if (sx > 2 && sx < SCREEN_W - 2)
+                    gfx_rect(sx, 0, 1, 7, RGBA(255, 255, 255, 110));
+            }
+            gfx_rect(SCREEN_W * f - 2, 0, 4, 7, RGBA(255, 250, 230, 240));
+        }
+    }
+    // held upright only the picture's middle shows: what goes by its sides goes by the screen's
+    // the song's card at the start
+    if (G.t < 4.5 && !G.sing && upright_view) {
+        // held upright the song's name is under the picture already: the card is the part and the venue, small
+        float a = G.t < 3.5 ? 1 : (float)(4.5 - G.t);
+        a = a > 1 ? 1 : a;
+        char t[96];
+        if (G.venue_title)
+            snprintf(t, sizeof(t), "%s  %s   at %s", part_name(G.part_id), diff_name(G.diff), G.venue_title);
+        else
+            snprintf(t, sizeof(t), "%s  %s", part_name(G.part_id), diff_name(G.diff));
+        float w = SCREEN_W - 2 * PORTRAIT_CROP;
+        gfx_rect(PORTRAIT_CROP, 232, w, 34, RGBA(0, 0, 0, (int)(170 * a)));
+        font_draw_fit(res.ui, t, SCREEN_W / 2, 238, 20, w - 16, with_alpha(RGBA(230, 230, 230, 255), a), ALIGN_CENTER);
+    } else if (G.t < 4.5 && !G.sing) {
+        // the song's card slides in from the left, the cover beside the name, and fades out as the notes arrive
+        float a = G.t < 3.5 ? 1 : (float)(4.5 - G.t);
+        if (a > 1)
+            a = 1;
+        float in = (float)(G.t + G.lead_in) / 0.45f;
+        in = in < 0 ? 0 : in > 1 ? 1 : in;
+        float dx = -560 * (1 - in) * (1 - in) * (1 - in);
+        float tx = G.art ? 128 : 24;
+        gfx_rect_grad(dx, 40, 560, 110, RGBA(0, 0, 0, (int)(200 * a)), RGBA(0, 0, 0, (int)(120 * a)));
+        gfx_rect(dx, 148, 560 * in, 3, with_alpha(RGBA(255, 200, 90, 255), a));
+        if (G.art) {
+            const Sprite art = sprite_whole(G.art);
+            gfx_sprite(&art, dx + 16, 48, 96, 96, with_alpha(WHITE, a));
+        }
+        font_draw_fit(res.title, G.song->name, dx + tx, 44, 52, 540 - tx, with_alpha(RGBA(255, 210, 90, 255), a), ALIGN_LEFT);
+        font_draw_fit(res.ui, G.song->artist, dx + tx + 2, 100, 28, 540 - tx, with_alpha(WHITE, a), ALIGN_LEFT);
+        char t[96];
+        if (G.venue_title)
+            snprintf(t, sizeof(t), "%s  %s   at %s", part_name(G.part_id), diff_name(G.diff), G.venue_title);
+        else
+            snprintf(t, sizeof(t), "%s  %s", part_name(G.part_id), diff_name(G.diff));
+        font_draw_fit(res.ui, t, dx + tx + 2, 126, 20, 540 - tx, with_alpha(RGBA(200, 200, 200, 255), a), ALIGN_LEFT);
+    }
+}
+
 static void draw_hud(void)
 {
     if (plat_below() > 0 && game_touch_pads && !G.vocal && !G.view_mode && G.lanes > 0) {
@@ -7780,6 +7963,8 @@ vocal_strip_done:
     gfx_2d();
     gfx_blend(BLEND_ALPHA);
     float t = (float)G.t;
+    // where this player's words go across: the screen's middle, or with several on one device their highway's
+    const float mid_x = duo.on && !G.vocal ? hud_mid_x() : SCREEN_W / 2.0f;
     if (cfg.hit_ratings && !G.vocal && !G.paused && G.t - G.rate_t < 0.5 && G.t - G.rate_t >= 0) {
         // the last hit's rating just below the strikeline, where it never covers a note on its way in
         static const char * const rn[4] = {"PERFECT", "GREAT", "GOOD", "MISS"};
@@ -7787,6 +7972,7 @@ vocal_strip_done:
                                        RGBA(255, 80, 60, 255)};
         float age = (float)(G.t - G.rate_t), sx, sy;
         project(0, 0, -0.75f, &sx, &sy);
+        hud_local(&sx, &sy);
         float pop = age < 0.06f ? 1.2f - age * 3.3f : 1;
         char t2[32];
         if (cfg.hit_ratings == 2 && G.rate_kind < 3)
@@ -7829,6 +8015,13 @@ vocal_strip_done:
                 hud_x = 4;
             while (hud_y > 170 && hud_rail_x(hud_y + 70) < hud_x + need)
                 hud_y -= 10;
+        }
+        if (duo.on && !upright) {
+            // several on one device: each one's plates in their own corner, on the outside of their highway (the
+            // second's had landed in the middle of the screen, between the two)
+            bool right = duo.players <= 2 ? G.player_index == 1 : (G.player_index & 1);
+            hud_x = right ? SCREEN_W - 12 - 188 : 12;
+            hud_y = 413;
         }
         // (held upright: in the picture's top left corner, over the stage behind the highway)
         const float bar_x = upright ? PORTRAIT_CROP + 6 : hud_x, bar_w = 188,
@@ -7959,67 +8152,11 @@ vocal_strip_done:
             font_draw_shadow(res.ui, "FREESTYLE", SCREEN_W / 2, 124, 30,
                              with_alpha(RGBA(120, 255, 170, 255), left < 0.8 ? (float)(left - 0.4) / 0.4f : 1), ALIGN_CENTER);
     }
-    // song progress
-    double len = G.song->length_ms / 1000.0;
-    if (len > 0) {
-        float f = (float)(G.t / len);
-        f = f < 0 ? 0 : f > 1 ? 1 : f;
-        if (!cfg.no_progress && !G.sing) {
-            // across the top: how far in, the chart's sections as ticks, a bright head; the section you're in named
-            // under its start for a moment as it begins
-            gfx_rect(0, 0, SCREEN_W, 5, RGBA(0, 0, 0, 120));
-            gfx_rect_grad(0, 0, SCREEN_W * f, 5, RGBA(255, 200, 80, 210), RGBA(220, 120, 30, 210));
-            const Chart * ch = G.chart;
-            int ns = ch ? (ch->own_sections ? ch->section_count : ch->section_count) : 0;
-            const Section * secs = ch ? (ch->own_sections ? ch->own_sections : ch->sections) : NULL;
-            for (int i = 0; secs && i < ns; i++) {
-                float sx = (float)(secs[i].time / 1e6 / len) * SCREEN_W;
-                if (sx > 2 && sx < SCREEN_W - 2)
-                    gfx_rect(sx, 0, 1, 7, RGBA(255, 255, 255, 110));
-            }
-            gfx_rect(SCREEN_W * f - 2, 0, 4, 7, RGBA(255, 250, 230, 240));
-        }
-    }
+    if (!duo.on)
+        draw_song_top();       // (several on one device: drawn once, over them all: draw_band_top)
     // held upright only the picture's middle shows: what goes by its sides goes by the screen's
     const bool upright_view = plat_below() > 0;
     const float right_edge = upright_view ? SCREEN_W - PORTRAIT_CROP : SCREEN_W;
-    // the song's card at the start
-    if (G.t < 4.5 && !G.sing && upright_view) {
-        // held upright the song's name is under the picture already: the card is the part and the venue, small
-        float a = G.t < 3.5 ? 1 : (float)(4.5 - G.t);
-        a = a > 1 ? 1 : a;
-        char t[96];
-        if (G.venue_title)
-            snprintf(t, sizeof(t), "%s  %s   at %s", part_name(G.part_id), diff_name(G.diff), G.venue_title);
-        else
-            snprintf(t, sizeof(t), "%s  %s", part_name(G.part_id), diff_name(G.diff));
-        float w = SCREEN_W - 2 * PORTRAIT_CROP;
-        gfx_rect(PORTRAIT_CROP, 232, w, 34, RGBA(0, 0, 0, (int)(170 * a)));
-        font_draw_fit(res.ui, t, SCREEN_W / 2, 238, 20, w - 16, with_alpha(RGBA(230, 230, 230, 255), a), ALIGN_CENTER);
-    } else if (G.t < 4.5 && !G.sing) {
-        // the song's card slides in from the left, the cover beside the name, and fades out as the notes arrive
-        float a = G.t < 3.5 ? 1 : (float)(4.5 - G.t);
-        if (a > 1)
-            a = 1;
-        float in = (float)(G.t + G.lead_in) / 0.45f;
-        in = in < 0 ? 0 : in > 1 ? 1 : in;
-        float dx = -560 * (1 - in) * (1 - in) * (1 - in);
-        float tx = G.art ? 128 : 24;
-        gfx_rect_grad(dx, 40, 560, 110, RGBA(0, 0, 0, (int)(200 * a)), RGBA(0, 0, 0, (int)(120 * a)));
-        gfx_rect(dx, 148, 560 * in, 3, with_alpha(RGBA(255, 200, 90, 255), a));
-        if (G.art) {
-            const Sprite art = sprite_whole(G.art);
-            gfx_sprite(&art, dx + 16, 48, 96, 96, with_alpha(WHITE, a));
-        }
-        font_draw_fit(res.title, G.song->name, dx + tx, 44, 52, 540 - tx, with_alpha(RGBA(255, 210, 90, 255), a), ALIGN_LEFT);
-        font_draw_fit(res.ui, G.song->artist, dx + tx + 2, 100, 28, 540 - tx, with_alpha(WHITE, a), ALIGN_LEFT);
-        char t[96];
-        if (G.venue_title)
-            snprintf(t, sizeof(t), "%s  %s   at %s", part_name(G.part_id), diff_name(G.diff), G.venue_title);
-        else
-            snprintf(t, sizeof(t), "%s  %s", part_name(G.part_id), diff_name(G.diff));
-        font_draw_fit(res.ui, t, dx + tx + 2, 126, 20, 540 - tx, with_alpha(RGBA(200, 200, 200, 255), a), ALIGN_LEFT);
-    }
     if (G.t - G.ach_t < 3) {
         // a gold banner rising from the bottom
         float k = (float)(G.t - G.ach_t), in = k < 0.3f ? k / 0.3f : k > 2.6f ? (3 - k) / 0.4f : 1;
@@ -8029,12 +8166,37 @@ vocal_strip_done:
         gfx_rect(SCREEN_W / 2 - w / 2, y, w, 2, RGBA(255, 210, 90, (int)(255 * in)));
         font_draw_shadow(res.ui, G.ach_text, SCREEN_W / 2, y + 6, 22, with_alpha(RGBA(255, 220, 120, 255), in), ALIGN_CENTER);
     }
+    if (coop_on() && !G.failed && !G.view_mode) {
+        if (G.out) {
+            // out: what brings them back
+            float k = 0.7f + 0.3f * fabsf(sinf((float)(G.t - G.out_t) * 4));
+            font_draw_shadow(res.title, "OUT", mid_x, 236, 70, with_alpha(RGBA(255, 80, 60, 255), k), ALIGN_CENTER);
+            font_draw_fit(res.ui, "A bandmate's Star Power saves you", mid_x, 312, 24, duo.on ? 520 : 700,
+                          RGBA(235, 225, 215, 255), ALIGN_CENTER);
+        } else {
+            // somebody else is out: Star Power saves them
+            char who[48] = "";
+            if (versus.on && versus.out)
+                snprintf(who, sizeof(who), "%.23s", versus.name);
+            for (int w = 0; duo.on && w < duo.players && !who[0]; w++)
+                if (w != G.player_index && duo_state(w)->out)
+                    snprintf(who, sizeof(who), "PLAYER %d", w + 1);
+            if (who[0]) {
+                char t[96];
+                bool ready = G.sp >= 0.5f;
+                snprintf(t, sizeof(t), ready ? "STAR POWER NOW: SAVE %s!" : "%s IS OUT: FILL STAR POWER TO SAVE THEM", who);
+                float k = ready ? 0.75f + 0.25f * fabsf(sinf((float)G.t * 6)) : 1;
+                font_draw_fit(res.ui, t, mid_x, duo.on ? 170 : 120, ready ? 30 : 24, duo.on ? 560 : 900,
+                              with_alpha(ready ? RGBA(120, 210, 255, 255) : RGBA(255, 160, 140, 255), k), ALIGN_CENTER);
+            }
+        }
+    }
     // messages
     if (G.popup[0] && G.t - G.popup_t < 2.0) {
         float a = (float)(G.t - G.popup_t);
         float alpha = a < 1.5f ? 1 : (2.0f - a) / 0.5f;
         float sz = (44 + (a < 0.15f ? (0.15f - a) * 80 : 0)) * (upright_view ? 0.72f : 1);
-        font_draw_shadow(res.title, G.popup, SCREEN_W / 2, upright_view ? 200 : 150, sz, with_alpha(RGBA(255, 225, 120, 255), alpha),
+        font_draw_shadow(res.title, G.popup, mid_x, upright_view ? 200 : 150, sz, with_alpha(RGBA(255, 225, 120, 255), alpha),
                          ALIGN_CENTER);
     }
     // a solo in progress
@@ -8054,11 +8216,11 @@ vocal_strip_done:
             int pct = judged ? G.solo_hit[k] * 100 / judged : 100;
             char t[32];
             snprintf(t, sizeof(t), "SOLO! %d%%", pct > 100 ? 100 : pct);
-            font_draw_shadow(res.title, t, upright_view ? SCREEN_W / 2 : SCREEN_W / 2 + 230, upright_view ? 250 : 210,
+            font_draw_shadow(res.title, t, upright_view ? SCREEN_W / 2 : duo.on ? mid_x : SCREEN_W / 2 + 230, upright_view ? 250 : 210,
                              upright_view ? 30 : 40, RGBA(255, 120, 60, 255), ALIGN_CENTER);
         }
     }
-    if (G.autoplay)
+    if (G.autoplay && !duo.on)
         font_draw_shadow(res.ui, "BOT", right_edge - 70, 12, 24, RGBA(255, 255, 255, 200), ALIGN_LEFT);
     if (G.replaying && !G.autoplay)
         font_draw_shadow(res.ui, "REPLAY", right_edge - 16, G.sing ? 76 : 12, 24, RGBA(255, 120, 110, 230), ALIGN_RIGHT);
@@ -8080,14 +8242,16 @@ vocal_strip_done:
                 sec[0] -= 32;
             font_draw_shadow(res.ui, sec, SCREEN_W - 16, 70, 18, RGBA(220, 215, 205, 230), ALIGN_RIGHT);
         }
-    } else if (G.song_speed < 0.995f || G.song_speed > 1.005f) {
+    } else if ((G.song_speed < 0.995f || G.song_speed > 1.005f) && !duo.on) {
         char t[32];
         snprintf(t, sizeof(t), "SPEED  %d%%", (int)(G.song_speed * 100 + 0.5f));
         font_draw_shadow(res.ui, t, SCREEN_W - 16, 44, 22, RGBA(255, 225, 150, 255), ALIGN_RIGHT);
     }
-    draw_ghost();
-    draw_battle();
-    draw_versus();
+    if (!duo.on) {
+        draw_ghost();
+        draw_battle();
+        draw_versus();
+    }
     if (G.sing && !G.vocal && G.vox_graded) {
         // the singer's own tally, over the lyrics' side
         char t[48];
@@ -8130,6 +8294,72 @@ static const float * duo_proj(const float * P, int who)
         out[who][c * 4 + 3] = P[c * 4 + 3];
     }
     return out[who];
+}
+
+// where a player's HUD goes with several on one device: its scale and its top left corner on the screen
+static void duo_hud_xf(int who, float * s, float * x, float * y)
+{
+    *s = duo.players > 2 ? 0.46f : DUO_SCALE;
+    *x = 0;
+    *y = SCREEN_H * (1 - *s);
+    if (duo.players <= 2) {
+        if (who)
+            *x = SCREEN_W * (1 - *s);
+    } else {
+        if (who & 1)
+            *x = SCREEN_W * (1 - *s);
+        if (!(who & 2))
+            *y = SCREEN_H * (1 - *s) * 0.52f;
+    }
+}
+
+// several playing on one device: what's the screen's, not one player's. The song's progress and card once; in co-op
+// the band's one score, in a race who's ahead; over each one's plates who they are and what they play
+static void draw_band_top(void)
+{
+    gfx_2d();
+    gfx_blend(BLEND_ALPHA);
+    draw_song_top();
+    char t[96];
+    if (duo.mode == 2) {
+        double band = 0;
+        for (int w = 0; w < duo.players; w++)
+            band += duo_state(w)->score;
+        gfx_rect(SCREEN_W / 2 - 120, 9, 240, 46, RGBA(0, 0, 0, 150));
+        font_draw_shadow(res.ui, "BAND", SCREEN_W / 2, 11, 16, RGBA(255, 215, 120, 255), ALIGN_CENTER);
+        snprintf(t, sizeof(t), "%ld", (long)band);
+        font_draw_shadow(res.title, t, SCREEN_W / 2, 25, 30, RGBA(255, 236, 190, 255), ALIGN_CENTER);
+    } else {
+        int lead = 0;
+        for (int w = 1; w < duo.players; w++)
+            if (duo_state(w)->score > duo_state(lead)->score)
+                lead = w;
+        double next = -1;
+        for (int w = 0; w < duo.players; w++)
+            if (w != lead && duo_state(w)->score > next)
+                next = duo_state(w)->score;
+        if (duo_state(lead)->score > 0 && duo_state(lead)->score > next) {
+            snprintf(t, sizeof(t), "PLAYER %d LEADS BY %ld", lead + 1, (long)(duo_state(lead)->score - next));
+            font_draw_shadow(res.ui, t, SCREEN_W / 2, 12, 22, RGBA(255, 225, 150, 255), ALIGN_CENTER);
+        }
+    }
+    if (G.song_speed < 0.995f || G.song_speed > 1.005f) {
+        snprintf(t, sizeof(t), "SPEED  %d%%", (int)(G.song_speed * 100 + 0.5f));
+        font_draw_shadow(res.ui, t, SCREEN_W - 16, 12, 20, RGBA(255, 225, 150, 255), ALIGN_RIGHT);
+    }
+    // each player's name tag over their own plates: who, what part, and the bot when it's playing it
+    static const uint32_t tag_col[4] = {RGBA(150, 215, 255, 255), RGBA(255, 170, 150, 255), RGBA(170, 255, 160, 255),
+                                        RGBA(255, 225, 130, 255)};
+    for (int w = 0; w < duo.players; w++) {
+        const __typeof__(G) * st = duo_state(w);
+        float sc, ox, oy;
+        duo_hud_xf(w, &sc, &ox, &oy);
+        bool right = duo.players <= 2 ? w == 1 : (w & 1);
+        // (the plates' outer edge, as draw_hud puts them; the tag runs inward from it)
+        float ex = right ? ox + sc * (SCREEN_W - 12) : ox + sc * 12, ty = oy + sc * (413 - 158);
+        snprintf(t, sizeof(t), "P%d  %s %s%s", w + 1, part_name(st->part_id), diff_name(st->diff), st->autoplay ? "  BOT" : "");
+        font_draw_fit(res.ui, t, ex, ty, 18 * (sc / DUO_SCALE), 300 * sc / DUO_SCALE, tag_col[w], right ? ALIGN_RIGHT : ALIGN_LEFT);
+    }
 }
 
 void game_draw(void)
@@ -8212,25 +8442,22 @@ void game_draw(void)
             draw_cups(true);
             draw_flames();
             draw_rail_meter();
+            if (G.out && !G.failed) {
+                // out of a co-op: the board dark red over everything on it, till they're saved
+                uint32_t c0 = RGBA(40, 0, 0, 170), c1 = RGBA(40, 0, 0, 110);
+                flat(-HALF_W - 0.1f, HALF_W + 0.1f, Z_NEAR, Z_FAR, 0.3f, NULL, 0, 1, c0, c1);
+            }
         }
         if (!G.view_mode) {
             if (duo.on) {
-                float s = duo.players > 2 ? 0.46f : DUO_SCALE;
-                float x = 0, y = SCREEN_H * (1 - s);
-                if (duo.players <= 2) {
-                    if (who)
-                        x = SCREEN_W * (1 - s);
-                } else {
-                    if (who & 1)
-                        x = SCREEN_W * (1 - s);
-                    if (!(who & 2))
-                        y = SCREEN_H * (1 - s) * 0.52f;
-                }
-                gfx_2d_xform(s, x, y);
+                duo_hud_xf(who, &hud_s, &hud_ox, &hud_oy);
+                gfx_2d_xform(hud_s, hud_ox, hud_oy);
                 gfx_2d();
             }
             draw_hud();
             if (duo.on) {
+                hud_s = 1;
+                hud_ox = hud_oy = 0;
                 gfx_2d_xform(1, 0, 0);
                 gfx_2d();
             }
@@ -8238,6 +8465,8 @@ void game_draw(void)
         if (who)
             duo_swap(who);
     }
+    if (duo.on && !G.view_mode)
+        draw_band_top();
     if (G.fail_frames) {
         float f = (float)G.fail_frames / FAIL_FRAMES;
         gfx_2d();
