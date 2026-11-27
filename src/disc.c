@@ -274,6 +274,7 @@ static int pak_entries(const uint8_t * d, uint32_t size, DEntry * out, int max)
 // ------------------------------------------------------------------------------------------------- textures
 typedef struct {
     uint32_t key;
+    uint8_t fmt;            // the fetch constant's format (0x12 DXT1, 0x13 DXT3, 0x14 DXT5, 0x06 8888, 0x02 8, 0x31 DXN)
     int w, h;
     uint8_t * rgba;         // decoded on first use
     const uint8_t * dict;   // where it is
@@ -353,11 +354,13 @@ static bool img_decode(DImg * im)
         bw = 4, bpb = 16;
     else if (fmt == 0x06)
         bw = 1, bpb = 4;
+    else if (fmt == 0x02)
+        bw = 1, bpb = 1;
     else
         return false;
     if (dim != 1 || w > 4096 || hh > 4096)
         return false;
-    int wb = (w + bw - 1) / bw, hb = (hh + bw - 1) / bw, lb = bpb == 4 ? 2 : bpb == 8 ? 3 : 4;
+    int wb = (w + bw - 1) / bw, hb = (hh + bw - 1) / bw, lb = bpb == 1 ? 0 : bpb == 4 ? 2 : bpb == 8 ? 3 : 4;
     uint32_t pb = tiled ? (uint32_t)((wb + 31) / 32 * 32) : pitch / (uint32_t)bw;
     uint8_t * rgba = calloc((size_t)wb * bw * hb * bw, 4);
     if (!rgba)
@@ -381,6 +384,12 @@ static bool img_decode(DImg * im)
                     uint8_t t0 = blk[k], t1 = blk[k + 1];
                     blk[k] = blk[k + 3], blk[k + 1] = blk[k + 2], blk[k + 2] = t1, blk[k + 3] = t0;
                 }
+            if (fmt == 0x02) {
+                // 8: one grey (a mask or a light map)
+                uint8_t * o = rgba + ((size_t)y * W + x) * 4;
+                o[0] = o[1] = o[2] = blk[0], o[3] = 255;
+                continue;
+            }
             if (fmt == 0x06) {
                 // 8_8_8_8 as A R G B
                 uint8_t * o = rgba + ((size_t)y * W + x) * 4;
@@ -439,6 +448,8 @@ static int tex_dict(const uint8_t * d, uint32_t size, DImg * out, int max)
             break;
         memset(&out[n], 0, sizeof(DImg));
         out[n].key = be32(d + pos + 4);
+        uint32_t hdr = be32(d + pos + 0x1C);
+        out[n].fmt = hdr + 36 <= size ? (uint8_t)(be32(d + hdr + 32) & 0x3F) : 0;
         out[n].dict = d;
         out[n].dict_size = size;
         out[n].pos = pos;
@@ -491,8 +502,9 @@ static void scene_parts(const uint8_t * d, uint32_t size, const DImg * tex, int 
         mtex[nm] = 0;
         for (uint32_t k = 0; k < nT && p + oT + 4 * k + 4 <= size && !mtex[nm]; k++) {
             uint32_t key = be32(d + p + oT + 4 * k);
+            // the colour picture: a material may list its normal map (DXN) first
             for (int t = 0; t < ntex; t++)
-                if (tex[t].key == key)
+                if (tex[t].key == key && tex[t].fmt != 0x31 && tex[t].fmt != 0)
                     mtex[nm] = key;
         }
         nm++;
