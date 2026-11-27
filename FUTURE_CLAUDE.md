@@ -25,22 +25,42 @@ want things done instead of following it. Their answers, asked directly:
   the game finds the World Tour disc image on the device itself (Downloads, the card's root, a picker on Android)
   and reads it there. No PC step, nothing from the disc in updates.
 
-## The disc importer (started 2026-11-27)
+## The disc importer (2026-11-27): venues work, on the device
 
-- The user's GHWT X360 image was uploaded as 40 parts to a release `ghwt360-iso` on the **public** `ghvita` repo
-  (0 downloads when found). This session downloaded and verified it (sha256 0aae740a…c54e7, 7,835,492,352 bytes)
-  but **cannot delete releases or change repo visibility** (proxy refuses). The user was told to delete that release
-  and to make the repo private. If it is still there, remind them. Never commit or release anything from the disc.
-- `tools/disc/xiso_ls.py <iso>` lists an Xbox 360 disc (XDVDFS). What the import needs: `DATA/COMPRESSED/ZONES`
-  (36 files, 356 MB), `DATA/PAK/CAS` + `DATA/COMPRESSED/MODELS` (~580 MB, band, outfits, instruments),
-  `DATA/COMPRESSED/TEX` (128 MB). Songs, music and movies (~5 GB) are not needed. Expect a few hundred MB kept.
-- The user's requirements: no PC step ("I hate the whole plug in pc put the stuff in right place thing"), the
-  game finds the image itself (Android Downloads / a picker, the Vita card's root, a PC's Downloads), imports only
-  what it needs, then **deletes the image by itself**; the Vita can get the converted pack from a phone or PC over
-  Wi-Fi (Play Together's song sharing), so it never holds the 8 GB.
-- Next: a C reader for XDVDFS + Neversoft `.pak.xen` (big-endian, X360-tiled DXT textures), then zone geometry
-  and the CAS meshes/skeletons into the game's V3D/B3D formats, on the device. The image only lives in an
-  ephemeral session container; a later session needs it uploaded again (private repo).
+User's words: "You're supposed to do the Xbox 360 stuff too ... the full pixel perfect ... top priority".
+Requirements: no PC step, the game finds the image itself, keeps only what it needs, **deletes the image itself**.
+
+Done (branch `ccr-08b1df06-ujabmv`, not yet on main):
+- `src/disc.c` (+ `disc.h`): `disc_find` looks for an Xbox 360 World Tour `.iso` in a PC's `~/Downloads`
+  (`GHV_DISC_DIR` for tests), a phone's `/sdcard/Download`, the Vita's `ux0:` / `ux0:data`, and the data folder;
+  `disc_import` (called at start-up in main.c, after songs_scan, with a LOADING bar) reads only
+  `DATA/COMPRESSED/ZONES/z_<zone>.pak.xen` for 18 zones and writes `data/disc/venue3d/<zone>.v3d/.v3t`
+  (+ `done.txt`); when all 18 are in, the image is deleted. `venue3d_load` prefers those files.
+- Formats (own code; layouts learnt from data + GDE's docs, **no GDE code copied**, so no licence change):
+  XDVDFS; CHNK = raw deflate 512 KB chunks; pak = 32-byte BE records (type = QB key of the extension);
+  .scn = 0xD0 materials + 0x70 World Tour mesh records (see tools/disc/README.md); .tex = 0xFACECAA7
+  dictionaries, Xenos-tiled DXT1/3/5/8888 with 8in16/8in32 swaps; band marks = `.nqb` structs
+  `{name = z_<zone>_TRG_Waypoint_<member>_Start, pos, angles}`.
+- **The game's stage space is World Tour's own** (marks match the waypoints exactly). The old
+  `tools/ghwt360_bake.py` fitted a rotation/scale to point clouds and thinned triangles to 12,000 at random: that
+  is why the shipped X360 venues were turned, too big and full of holes.
+- Tested on Linux with the user's image: 18 zones in 30 s, 211 MB (512 px textures; Vita 256 px), castle,
+  cathedral, newyork, hob, studio rendered in songs with the right textures. Python prototypes in `tools/disc/`.
+
+Not done / next, in order:
+1. **Cameras**: the zones' real camera shots (`<zone>_cameras*` arrays in the zone QBs, `LockTo`, `FOV`, `Quat`,
+   `screenoffset`; gd-game-04/docs/venues.md section 3 describes them) instead of game.c's `cine_shots` table
+   (a House of Blues close-up sits inside the bass drum).
+2. Skinned venue parts (vertex flag 0x80, skipped now), texture formats 8 / 1555 / 565 / 88 (a few parts
+   untextured), lights / lightshow, the pre-rendered wide-shot backdrops (assets/venues/*.jpg) re-made from the
+   imported geometry.
+3. **Band**: characters and instruments from `DATA/PAK/CAS` + `DATA/COMPRESSED/MODELS` (.skin + .ske + .ska),
+   same importer route.
+4. Android 11+ cannot list `/sdcard/Download` without a storage permission or the system file picker (SAF):
+   add the picker (one tap) on Android. Vita and PCs need nothing.
+5. Not built here: Vita (no VitaSDK in this container; uses `sceIoPread`), Windows (`_fseeki64`). Check CI.
+- The user's image was on a **public** release `ghwt360-iso` of `ghvita`; this session couldn't delete it
+  (proxy refuses release deletes). Remind the user to delete it and to make the repo private.
 
 ## Browser fixed 2026-11-27 (branch `ccr-08b1df06-ujabmv` in both repos, not live until merged to main)
 

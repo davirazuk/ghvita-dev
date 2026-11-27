@@ -4,10 +4,10 @@ import numpy as np
 from PIL import Image
 sys.path.insert(0,os.path.dirname(os.path.abspath(__file__)))
 from wt import *
-sys.path.insert(0,os.path.join(os.path.dirname(os.path.abspath(__file__)),'..'))
-from ghwt360_bake import read_v3d, fit
-pak,oldv3d,out,maxtex=sys.argv[1],sys.argv[2],sys.argv[3],int(sys.argv[4])
-d=open(pak,'rb').read(); ents=pak_entries(d)
+sys.path.insert(0,'/home/user/ghvita/tools')
+pak,zone,out,maxtex=sys.argv[1],sys.argv[2],sys.argv[3],int(sys.argv[4])
+from chnk import unchnk
+d=unchnk(open(pak,'rb').read()); ents=pak_entries(d)
 tex={}
 for e in ents:
     if e['type']==qb('.tex'): tex.update(tex_dict(e['data']))
@@ -25,9 +25,12 @@ for e in ents:
         UV=np.array([u if u else (0,0) for u in m['uv']],np.float32)
         L=np.array([ (c[1]+c[2]+c[3])/3 if c else 128 for c in m['col']],np.float32) if m['col'] and m['col'][0] else np.full(len(P),128,np.float32)
         parts.append((tk,P,UV,L,np.array(m['tris'],np.uint16))); allp.append(P)
-marks,oldpts=read_v3d(oldv3d)
-allp=np.concatenate(allp)
-R,scale,trans,err=fit(oldpts,allp); print('fit err',err,'scale',scale)
+# the game's stage space is World Tour's own (metres, y up, the crowd at +z): no transform; the band's marks are
+# the zone's own start waypoints
+wp=waypoints(d,zone)
+if len(wp)<4: sys.exit('no band waypoints for '+zone)
+marks=np.array([wp[m][0] for m in ROLES],np.float32)
+R,scale,trans=np.eye(3),1.0,np.zeros(3)
 recs=[];names={}
 for tk,P,UV,L,T in parts:
     S=P@R.T*scale+trans

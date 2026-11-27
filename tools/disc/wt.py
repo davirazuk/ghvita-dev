@@ -117,3 +117,27 @@ def tex_dict(d):
             continue
         out[key]=im
     return out
+
+# ---- band start waypoints in a zone's node QB (.nqb): {name = <zone>_TRG_Waypoint_<member>_Start, pos, angles}
+ROLES=['drummer','vocalist','guitarist','bassist']
+def waypoints(d, zone):
+    out={}
+    NAME,POS,ANG=qb('name'),qb('pos'),qb('angles')
+    for e in pak_entries(d):
+        if e['type'] not in (qb('.nqb'),qb('.qb')): continue
+        D=e['data']
+        for m in ROLES:
+            k=struct.pack('>I',qb('z_%s_TRG_Waypoint_%s_Start'%(zone,m)))
+            o=D.find(k)
+            while o>=8 and m not in out:
+                it=o-8
+                if u32(D,it+4)==NAME and o%4==0:
+                    p=u32(D,it+12); pos=ang=None; n=0
+                    while p and p+16<=len(D) and n<64:
+                        nk=u32(D,p+4); val=u32(D,p+8)
+                        if nk==POS and val+16<=len(D): pos=struct.unpack_from('>3f',D,val+4)
+                        if nk==ANG and val+16<=len(D): ang=struct.unpack_from('>3f',D,val+4)
+                        p=u32(D,p+12); n+=1
+                    if pos: out[m]=(pos,ang or (0,0,0))
+                o=D.find(k,o+4)
+    return out
