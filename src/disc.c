@@ -491,13 +491,15 @@ static void angles_quat(const float a[3], float q[4]);
 // a scene sector's node in the zone's node QB (its name is the sector's key): where it stands, how it's turned, and
 // whether it's there when a song plays (created at start, or on the progress flags a normal song has: LS_ALWAYS,
 // LS_3_5_PRE, LS_ENCORE_PRE [gd-game-04/docs/venues.md]). 1 there, 0 not, -1 no node found
-static int node_info(const DEntry * e, int ne, uint32_t key, float pos[3], float ang[3])
+static int node_info(const DEntry * e, int ne, uint32_t key, float pos[3], float ang[3], bool * object)
 {
-    uint32_t NAME = qb("name"), POS = qb("pos"), ANG = qb("angles"), START = qb("createdatstart"),
+    uint32_t NAME = qb("name"), POS = qb("pos"), ANG = qb("angles"), START = qb("createdatstart"), CLASS = qb("class"),
+             OBJECT = qb("LevelObject"),
              PROG = qb("createdonprogress"), FROMVAR = qb("createdfromvariable"), nqb = qb(".nqb");
     uint32_t ok_prog[3] = {qb("LS_ALWAYS"), qb("LS_3_5_PRE"), qb("LS_ENCORE_PRE")};
     memset(pos, 0, 12);
     memset(ang, 0, 12);
+    *object = false;
     for (int i = 0; i < ne; i++) {
         if (e[i].type != nqb)
             continue;
@@ -519,6 +521,8 @@ static int node_info(const DEntry * e, int ne, uint32_t key, float pos[3], float
                     for (int f = 0; f < 3; f++)
                         there |= v == ok_prog[f];
                 variable |= nk == FROMVAR;
+                if (nk == CLASS)
+                    *object = v == OBJECT;
                 q = be32(D + q + 12);
             }
             (void)variable;     // (made from a script's variable: off, as most of them start)
@@ -577,8 +581,8 @@ static void scene_parts(const uint8_t * d, uint32_t size, const DImg * tex, int 
         return;
     uint32_t nmesh = be32(d + B + 0x4C), oM = be32(d + B + 0x80);
     uint32_t rec = nmesh && be32(d + B + 0x8C) - oM == 0x70 * nmesh ? 0x70 : 0x90;
-    // the sectors: which meshes are each one's, and its node. A level object's sector (flag 0x20) is in its node's
-    // own space, placed by the node; level geometry is in the stage's already
+    // the sectors: which meshes are each one's, and its node. A level object's sector is in its node's own space,
+    // placed by the node; level geometry is in the stage's already
     uint32_t ns = be32(d + B + 0x6C), oG = be32(d + B + 0x74);
     if (ns > 8192 || B + oG + 0x60 * (uint64_t)ns > size || B + 0x90 + 0x60 * (uint64_t)ns > size)
         ns = 0;
@@ -596,8 +600,11 @@ static void scene_parts(const uint8_t * d, uint32_t size, const DImg * tex, int 
         float ang[3];
         sec[k].first = be32(d + go + 0x48);
         sec[k].count = be32(d + go + 0x4C);
-        sec[k].local = (be32(d + so + 8) & 0x20) != 0;
-        sec[k].there = node_info(e, ne, be32(d + so + 4), sec[k].pos, ang);
+        // a level object's meshes are in its node's own space (on World Tour's disc every one is, and the sector's
+        // 0x20 flag is never set), the level geometry's in the stage's
+        bool object = false;
+        sec[k].there = node_info(e, ne, be32(d + so + 4), sec[k].pos, ang, &object);
+        sec[k].local = object || (be32(d + so + 8) & 0x20) != 0;
         angles_quat(ang, sec[k].q);
     }
     for (uint32_t k = 0; k < nmesh; k++) {
