@@ -127,6 +127,17 @@ so that comes first, then the band.
 - Band: `assets/band3d` already holds World Tour's own characters (X360, an earlier session); importing them from the
   disc (CAS .skin/.ske/.ska) for the no-disc split is NOT done.
 
+### State of the branches (end of 2026-11-27)
+- ghvita: everything on `ccr-08b1df06-ujabmv`, PR #42 open (its title carries `[release] [apk] [pc] [linux]`).
+  The release smoke test passes on Linux with these changes. Vita / Windows / Android not built here (CI).
+- davirazuk.github.io: PR #1 (v47) was merged by the user; PR #2 (v48, this build) open.
+- **The public `ghwt360-iso` release is marked "latest"**: the Vita's and the phone's updater read
+  `releases/latest`, get a tag that isn't `vN`, and see no update until the next real release (a new release is
+  marked latest by default). The user should delete that release and make the repo private.
+- Not done: the band imported from the disc (task: CAS .skin/.ske/.ska into B3D). Today's band is already World
+  Tour's characters (assets/band3d, an earlier X360 bake); the disc route would only matter for a no-disc build
+  that ships none of them.
+
 ### Browser, same day (site v48)
 - **No band in the browser, ever**: the browser always starts with the picture band (main.c forces
   `band_pictures`), and its packs carry only each role's first sheet (`assets/band/<role>.png`), so a song's pick
