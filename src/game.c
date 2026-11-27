@@ -12,6 +12,7 @@
 #include "vocals.h"
 #include "replay.h"
 #include "res.h"
+#include "disc.h"
 #ifndef __vita__
 #include <SDL2/SDL.h>
 #endif
@@ -210,6 +211,9 @@ static struct {
     int cine_shot, cine_who, cine_slot;
     double cine_t0, cine_len;
     float cine_side, cine_fade, cine_aim[3];
+    // the venue's own camera shots (a venue imported from the player's disc), and the one a close shot is on (-1 none)
+    DiscCam real[64];
+    int nreal, cine_real;
     Tex * venue_blur;                   // the venue out of focus, behind a close shot (when it has no model)
     Venue3D * venue3d;                  // the venue as a model: what's behind a close shot
     float cine_at[3];                   // what the camera's on, in the stage's axes (from the floor under the drummer)
@@ -518,6 +522,7 @@ static void pick_venue(const Song * song)
     G.venue = G.venue_lights = G.venue_blur = NULL;
     G.venue3d = NULL;
     G.cine_shot = -1;
+    G.cine_real = -1;
     G.cine_slot = -1000;
     G.venue_title = NULL;
     G.marks = NULL;
@@ -557,6 +562,12 @@ static void pick_venue(const Song * song)
                 snprintf(kept_zone, sizeof(kept_zone), "%s", zone);
             }
             G.venue3d = kept;
+            G.nreal = G.venue3d ? disc_cameras(zone, G.real, 64) : 0;
+#ifndef __vita__
+            if (getenv("GHV_NOREAL"))
+                G.nreal = 0;            // tests: the game's own close shots on a disc venue
+#endif
+            G.cine_real = -1;
         }
         G.marks = res_venue_marks(zone);
         G.shot_tex[0] = G.venue;
@@ -1397,6 +1408,7 @@ static void run_cues(void)
 // now and then the whole stage (the venue's own picture); a solo stays on you; Star Power cuts to you from the floor;
 // the last chord goes back to the stage for the fireworks
 static void cine_mark(int r, float m[3]);
+static void cine_target(float at[3]);
 
 // whether a shot's camera, at both ends of its move, sees who it's on past the venue
 static bool cine_clear_now(int shot, int who, float side);
@@ -1466,6 +1478,14 @@ static bool cine_in_the_way(int r)
 {
     if (G.cine_shot < 0 || G.cine_shot == CS_LINE)
         return false;
+    if (G.cine_real >= 0 && G.cine_real < G.nreal) {
+        // the venue's own shot: whoever stands right by its lens (a shot past the drummer, from beside his kit)
+        const float * e = G.real[G.cine_real].eye;
+        float mk[3];
+        cine_mark(r, mk);
+        float dx = mk[0] - e[0], dz = mk[2] - e[2];
+        return dx * dx + dz * dz < 1.5f * 1.5f;
+    }
     const CineShot * cs = &cine_shots[G.cine_shot];
     float at[3], mk[3], rad = 3.14159265f / 180;
     cine_mark(G.cine_who, at);
@@ -1519,6 +1539,7 @@ static void cine_direct(double beat, bool solo)
         any = any || (G.band[r] && G.band3d[r]);
     if (!any || cfg.stage_only || cfg.still_camera || !G.marks || cfg.backdrop) {
         G.cine_shot = -1;               // the whole stage (Venue camera "Wide shot only" too: no cuts at all)
+        G.cine_real = -1;
         return;
     }
     // a shot holds two bars, or one where two would be longer than about four and a half seconds
@@ -1622,7 +1643,25 @@ static void cine_direct(double beat, bool solo)
     // (the singer on the screen's right: on the left the rock meter and the highway's edge covered her from the chest
     // down)
     float side = who == 2 ? 1 : who == 3 ? -1 : who == 0 ? -1 : 1;
-    if (shot >= 0 && G.venue3d) {
+    // the venue's own shots of them, when it has them (imported from the disc): a close one for the close shots, a
+    // wider one for the low and the waist shots, in turn
+    int real = -1;
+    if (shot >= 0 && shot != CS_LINE && G.nreal) {
+        static int turn[4];
+        bool wide = shot == CS_HERO || shot == CS_WAIST;
+        for (int pass = 0; pass < 2 && real < 0; pass++) {
+            int n = 0, pick[64];
+            for (int i = 0; i < G.nreal; i++)
+                if (G.real[i].who == who && G.real[i].lookat >= 0 &&     // (a shot that frames nobody: World Tour's own moments)
+                    (pass || (wide ? G.real[i].hfov > 28 && G.real[i].hfov <= 60 : G.real[i].hfov <= 28)))
+                    pick[n++] = i;
+            if (n)
+                real = pick[turn[who & 3]++ % n];
+        }
+        if (real >= 0 && G.real[real].lookat >= 0 && G.band[G.real[real].lookat] && G.band3d[G.real[real].lookat])
+            who = G.real[real].lookat;
+    }
+    if (shot >= 0 && G.venue3d && real < 0) {
         // the venue's really there: a camera with an amp or a wall between it and them tries the other side, then a
         // plainer shot, then gives the cut to the whole stage
         static const int8_t plainer[4] = {CS_MEDIUM, CS_WAIST, CS_FACE, CS_HERO};
@@ -1648,7 +1687,10 @@ static void cine_direct(double beat, bool solo)
         shot = CS_LINE;
         who = 1;
     }
-    if (shot != G.cine_shot || who != G.cine_who) {
+    if (shot < 0 || shot == CS_LINE)
+        real = -1;
+    if (shot != G.cine_shot || who != G.cine_who || real != G.cine_real) {
+        G.cine_real = real;
         G.cine_shot = shot;
         G.cine_who = who;
         G.cine_t0 = beat;
@@ -1656,7 +1698,12 @@ static void cine_direct(double beat, bool solo)
         G.cine_side = side;
         G.cine_fade = 1;
 #ifndef __vita__
-        plat_log("cine: shot %d on %d at %.2f (%.1f ms choosing)", shot, who, G.t, (plat_now_us() - chose0) / 1000.0);
+        plat_log("cine: shot %d on %d at %.2f (%.1f ms choosing)%s", shot, who, G.t, (plat_now_us() - chose0) / 1000.0,
+                 real >= 0 ? " (the venue's own)" : "");
+        if (real >= 0 && getenv("GHV_CAMLOG"))
+            plat_log("cine: real %d: locked to %d, looks at %d (%s) at %.2f %.2f, eye %.2f %.2f %.2f, %.0f degrees", real,
+                     G.real[real].who, G.real[real].lookat, G.real[real].anchor ? "chest" : "head", G.real[real].sox,
+                     G.real[real].soy, G.real[real].eye[0], G.real[real].eye[1], G.real[real].eye[2], G.real[real].hfov);
 #endif
     }
 }
@@ -1666,8 +1713,59 @@ typedef struct {
     float ppm, yaw, pitch, dist, cx, cy;
 } CineCam;
 
+// the point a real shot looks through at the one it's on: along its own line of sight, as deep as their chest
+static void real_target(float at[3], float * depth)
+{
+    const DiscCam * rc = &G.real[G.cine_real];
+    float m[3];
+    cine_mark(G.cine_who, m);
+    m[1] += G.cine_who == 0 ? 1.0f : 1.3f;
+    float d = 0;
+    for (int c = 0; c < 3; c++)
+        d += (m[c] - rc->eye[c]) * rc->fwd[c];
+    d = d < 0.6f ? 0.6f : d;
+    for (int c = 0; c < 3; c++)
+        at[c] = rc->eye[c] + rc->fwd[c] * d;
+    if (depth)
+        *depth = d;
+}
+
 static CineCam cine_cam(double beat)
 {
+    if (G.cine_real >= 0 && G.cine_real < G.nreal) {
+        // the venue's own camera, exactly: its eye, its line of sight and its lens (the picture centred on that line)
+        const DiscCam * rc = &G.real[G.cine_real];
+        float at[3], d, t = (float)G.t, rad = 3.14159265f / 180, f[3], sx = 0, sy = 0;
+        if (rc->lookat >= 0) {
+            // as World Tour does it: from the shot's own eye, turned so their live head or chest lands where the
+            // shot puts it on the screen
+            cine_target(at);
+            d = 0;
+            for (int k = 0; k < 3; k++) {
+                f[k] = at[k] - rc->eye[k];
+                d += f[k] * f[k];
+            }
+            d = sqrtf(d);
+            d = d < 0.3f ? 0.3f : d;
+            for (int k = 0; k < 3; k++)
+                f[k] /= d;
+            sx = rc->sox, sy = rc->soy;
+        } else {
+            real_target(at, &d);
+            memcpy(f, rc->fwd, sizeof(f));
+        }
+        CineCam c;
+        float fl = f[1] < -1 ? -1 : f[1] > 1 ? 1 : f[1];
+        c.yaw = atan2f(-f[0], -f[2]) + sinf(t * 0.61f) * 0.006f;
+        c.pitch = asinf(-fl) + sinf(t * 0.47f + 1) * 0.004f;
+        c.dist = d;
+        c.ppm = SCREEN_W / (2 * d * tanf(rc->hfov * 0.5f * rad));
+        float kick = cfg.flashes < 2 ? G.kick : 0;
+        c.cx = SCREEN_W * 0.5f * (1 + sx) + sinf(t * 61) * 4 * kick;
+        c.cy = SCREEN_H * 0.5f * (1 + sy) + sinf(t * 47 + 2) * 3 * kick;
+        (void)beat;
+        return c;
+    }
     const CineShot * cs = &cine_shots[G.cine_shot];
     float u = (float)((beat - G.cine_t0) / G.cine_len);
     u = u < 0 ? 0 : u > 1 ? 1 : u;
@@ -1726,6 +1824,10 @@ static void cine_mark(int r, float m[3])
 // middle of the band for the shot of them all
 static void cine_target(float at[3])
 {
+    if (G.cine_real >= 0 && G.cine_real < G.nreal && G.cine_shot != CS_LINE && G.real[G.cine_real].lookat < 0) {
+        real_target(at, NULL);
+        return;
+    }
     if (G.cine_shot == CS_LINE) {
         float g[3], b[3], d[3];
         cine_mark(2, g);
@@ -2984,7 +3086,25 @@ static void draw_band(double beat)
                     if (getenv("GHV_AIMLOG"))
                         fprintf(stderr, "aim r%d shot %d head %d at %.2f %.2f %.2f cy %.0f\n", r, G.cine_shot, head, at[0], at[1], at[2], cc.cy);
 #endif
-                    if (G.cine_fade >= 1)
+                    bool real_shot = G.cine_real >= 0 && G.cine_real < G.nreal && G.real[G.cine_real].lookat < 0;
+                    if (G.cine_real >= 0 && G.cine_real < G.nreal && G.real[G.cine_real].lookat >= 0) {
+                        // the venue's shot keeps their head or chest framed
+                        band3d_anchor(m3, &d3, G.real[G.cine_real].anchor, at);
+                        at[1] += G.real[G.cine_real].anchor == 0 ? -0.05f : 0;
+                    }
+                    if (real_shot) {
+                        // the venue's own shot: the camera's fixed point, from their spot, in their own axes
+                        float rt[3], mk[3], w[3];
+                        real_target(rt, NULL);
+                        cine_mark(r, mk);
+                        for (int c = 0; c < 3; c++)
+                            w[c] = rt[c] - mk[c];
+                        float cyw0 = cosf(d3.yaw), syw0 = sinf(d3.yaw);
+                        at[0] = cyw0 * w[0] + syw0 * w[2];
+                        at[1] = w[1];
+                        at[2] = -syw0 * w[0] + cyw0 * w[2];
+                    }
+                    if (G.cine_fade >= 1 || real_shot)
                         memcpy(G.cine_aim, at, sizeof(at));     // a cut: straight onto them
                     for (int c = 0; c < 3; c++)
                         G.cine_aim[c] += (at[c] - G.cine_aim[c]) * ease(0.06f);

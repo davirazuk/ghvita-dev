@@ -485,7 +485,51 @@ static float half(uint16_t h)
 }
 
 // the scene's static meshes, each with its material's first texture found in the zone's dictionaries
-static void scene_parts(const uint8_t * d, uint32_t size, const DImg * tex, int ntex, DParts * out)
+static void qrot(const float q[4], const float v[3], float o[3]);
+static void angles_quat(const float a[3], float q[4]);
+
+// a scene sector's node in the zone's node QB (its name is the sector's key): where it stands, how it's turned, and
+// whether it's there when a song plays (created at start, or on the progress flags a normal song has: LS_ALWAYS,
+// LS_3_5_PRE, LS_ENCORE_PRE [gd-game-04/docs/venues.md]). 1 there, 0 not, -1 no node found
+static int node_info(const DEntry * e, int ne, uint32_t key, float pos[3], float ang[3])
+{
+    uint32_t NAME = qb("name"), POS = qb("pos"), ANG = qb("angles"), START = qb("createdatstart"),
+             PROG = qb("createdonprogress"), FROMVAR = qb("createdfromvariable"), nqb = qb(".nqb");
+    uint32_t ok_prog[3] = {qb("LS_ALWAYS"), qb("LS_3_5_PRE"), qb("LS_ENCORE_PRE")};
+    memset(pos, 0, 12);
+    memset(ang, 0, 12);
+    for (int i = 0; i < ne; i++) {
+        if (e[i].type != nqb)
+            continue;
+        const uint8_t * D = e[i].data;
+        for (uint32_t o = 8; o + 4 <= e[i].size; o += 4) {
+            if (be32(D + o) != key || be32(D + o - 4) != NAME)
+                continue;
+            int there = 0;
+            bool variable = false;
+            uint32_t q = be32(D + o - 8 + 12);
+            for (int k = 0; q && q + 16 <= e[i].size && k < 64; k++) {
+                uint32_t nk = be32(D + q + 4), v = be32(D + q + 8);
+                if ((nk == POS || nk == ANG) && v + 16 <= e[i].size)
+                    for (int a = 0; a < 3; a++)
+                        (nk == POS ? pos : ang)[a] = bef(D + v + 4 + 4 * a);
+                if (nk == 0 && v == START)
+                    there = 1;
+                if (nk == PROG)
+                    for (int f = 0; f < 3; f++)
+                        there |= v == ok_prog[f];
+                variable |= nk == FROMVAR;
+                q = be32(D + q + 12);
+            }
+            (void)variable;     // (made from a script's variable: off, as most of them start)
+            return there;
+        }
+    }
+    return -1;
+}
+
+static void scene_parts(const uint8_t * d, uint32_t size, const DImg * tex, int ntex, DParts * out, const DEntry * e,
+                        int ne)
 {
     if (size < 0x40)
         return;
@@ -494,12 +538,25 @@ static void scene_parts(const uint8_t * d, uint32_t size, const DImg * tex, int 
     enum { MAXMAT = 1024 };
     static uint32_t mkey[MAXMAT], mtex[MAXMAT];
     int nm = 0;
+    // effects drawn by World Tour's own shaders (camera-facing crowd and flare cards, flipbook atlases, fire): as a
+    // plain textured surface they're rainbow panels and mosaics, so they're left out
+    static const char * const fx[] = {"Billboard", "Billboard_Fast", "Billboard_FastLit", "AnimatedTexture",
+                                      "AnimatedTexture_Lit", "AnimatedTexture_Billboard", "Fire2D_Noise2", "Flare"};
+    uint32_t fxk[sizeof(fx) / sizeof(fx[0])];
+    for (size_t k = 0; k < sizeof(fx) / sizeof(fx[0]); k++)
+        fxk[k] = qb(fx[k]);
     for (int i = 0; i < nmat && nm < MAXMAT; i++) {
         if (p + 0xD0 > size)
             return;
         uint32_t nT = be32(d + p + 0x88), oT = be32(d + p + 0x8C), msize = be32(d + p + 0x94);
         mkey[nm] = be32(d + p);
         mtex[nm] = 0;
+        uint32_t shader = be32(d + p + 0x70);
+        bool effect = false;
+        for (size_t k = 0; k < sizeof(fxk) / sizeof(fxk[0]); k++)
+            effect |= shader == fxk[k];
+        if (effect)
+            nT = 0;                     // (no picture: its meshes are skipped)
         for (uint32_t k = 0; k < nT && p + oT + 4 * k + 4 <= size && !mtex[nm]; k++) {
             uint32_t key = be32(d + p + oT + 4 * k);
             // the colour picture: a material may list its normal map (DXN) first
@@ -520,10 +577,39 @@ static void scene_parts(const uint8_t * d, uint32_t size, const DImg * tex, int 
         return;
     uint32_t nmesh = be32(d + B + 0x4C), oM = be32(d + B + 0x80);
     uint32_t rec = nmesh && be32(d + B + 0x8C) - oM == 0x70 * nmesh ? 0x70 : 0x90;
+    // the sectors: which meshes are each one's, and its node. A level object's sector (flag 0x20) is in its node's
+    // own space, placed by the node; level geometry is in the stage's already
+    uint32_t ns = be32(d + B + 0x6C), oG = be32(d + B + 0x74);
+    if (ns > 8192 || B + oG + 0x60 * (uint64_t)ns > size || B + 0x90 + 0x60 * (uint64_t)ns > size)
+        ns = 0;
+    typedef struct {
+        uint32_t first, count;
+        int there;
+        bool local;
+        float pos[3], q[4];
+    } Sec;
+    Sec * sec = ns ? calloc(ns, sizeof(Sec)) : NULL;
+    if (!sec)
+        ns = 0;
+    for (uint32_t k = 0; k < ns; k++) {
+        uint32_t so = B + 0x90 + 0x60 * k, go = B + oG + 0x60 * k;
+        float ang[3];
+        sec[k].first = be32(d + go + 0x48);
+        sec[k].count = be32(d + go + 0x4C);
+        sec[k].local = (be32(d + so + 8) & 0x20) != 0;
+        sec[k].there = node_info(e, ne, be32(d + so + 4), sec[k].pos, ang);
+        angles_quat(ang, sec[k].q);
+    }
     for (uint32_t k = 0; k < nmesh; k++) {
         uint32_t mo = B + oM + rec * k;
         if (mo + rec > size)
             break;
+        const Sec * in = NULL;
+        for (uint32_t z = 0; z < ns && !in; z++)
+            if (k >= sec[z].first && k < sec[z].first + sec[z].count)
+                in = &sec[z];
+        if (in && in->there == 0)
+            continue;                   // not on the stage while a song plays (the encore's, a script's)
 #define M(o) be32(d + mo + (rec == 0x70 ? ((o) == 0x2C ? 0x58 : (o) >= 0x78 ? (o) - 0x20 : (o) >= 0x44 ? (o) - 0x18 : (o)) : (o)))
         uint32_t fl = M(0x24), counts = M(0x5C), mat = M(0x4C), prim = M(0x84);
         if (fl & 0x80)
@@ -570,7 +656,7 @@ static void scene_parts(const uint8_t * d, uint32_t size, const DImg * tex, int 
             out->cap = out->cap ? out->cap * 2 : 64;
             DPart * g = realloc(out->parts, (size_t)out->cap * sizeof(DPart));
             if (!g)
-                return;
+                break;
             out->parts = g;
         }
         DPart * pt = &out->parts[out->n];
@@ -590,6 +676,12 @@ static void scene_parts(const uint8_t * d, uint32_t size, const DImg * tex, int 
             DVert * v = &pt->v[i];
             for (int a = 0; a < 3; a++)
                 v->p[a] = bef(b + opos + 4 * a);
+            if (in && in->local && in->there > 0) {
+                float w[3];
+                qrot(in->q, v->p, w);
+                for (int a = 0; a < 3; a++)
+                    v->p[a] = w[a] + in->pos[a];
+            }
             if (uvkind == 1)
                 v->uv[0] = half(be16(b + ouv)), v->uv[1] = half(be16(b + ouv + 2));
             else
@@ -632,14 +724,16 @@ static void scene_parts(const uint8_t * d, uint32_t size, const DImg * tex, int 
             free(pt->idx);
         }
     }
+    free(sec);
 }
 
 // the band's start waypoints in a zone's node QB: {name = z_<zone>_TRG_Waypoint_<member>_Start, pos, angles}
-static bool waypoints(const DEntry * e, int n, const char * zone, float marks[4][3])
+static bool waypoints(const DEntry * e, int n, const char * zone, float marks[4][3], float angles[4][3])
 {
     static const char * const roles[4] = {"drummer", "vocalist", "guitarist", "bassist"};
-    uint32_t NAME = qb("name"), POS = qb("pos"), nqb = qb(".nqb"), qbt = qb(".qb");
+    uint32_t NAME = qb("name"), POS = qb("pos"), ANG = qb("angles"), nqb = qb(".nqb"), qbt = qb(".qb");
     int found = 0;
+    memset(angles, 0, 48);
     for (int r = 0; r < 4; r++) {
         char nm[96];
         snprintf(nm, sizeof(nm), "z_%s_TRG_Waypoint_%s_Start", zone, roles[r]);
@@ -654,15 +748,11 @@ static bool waypoints(const DEntry * e, int n, const char * zone, float marks[4]
                     continue;
                 uint32_t it = o - 8, q = be32(D + it + 12);
                 for (int k = 0; q && q + 16 <= e[i].size && k < 64; k++) {
-                    if (be32(D + q + 4) == POS) {
-                        uint32_t v = be32(D + q + 8);
-                        if (v + 16 <= e[i].size) {
-                            for (int a = 0; a < 3; a++)
-                                marks[r][a] = bef(D + v + 4 + 4 * a);
-                            got = true;
-                        }
-                        break;
-                    }
+                    uint32_t nk = be32(D + q + 4), v = be32(D + q + 8);
+                    if ((nk == POS || nk == ANG) && v + 16 <= e[i].size)
+                        for (int a = 0; a < 3; a++)
+                            (nk == POS ? marks : angles)[r][a] = bef(D + v + 4 + 4 * a);
+                    got |= nk == POS;
                     q = be32(D + q + 12);
                 }
             }
@@ -670,6 +760,108 @@ static bool waypoints(const DEntry * e, int n, const char * zone, float marks[4]
         found += got;
     }
     return found == 4;
+}
+
+// a rotation as a quaternion (x, y, z, w) applied to a vector
+static void qrot(const float q[4], const float v[3], float o[3])
+{
+    float tx = 2 * (q[1] * v[2] - q[2] * v[1]), ty = 2 * (q[2] * v[0] - q[0] * v[2]), tz = 2 * (q[0] * v[1] - q[1] * v[0]);
+    o[0] = v[0] + q[3] * tx + q[1] * tz - q[2] * ty;
+    o[1] = v[1] + q[3] * ty + q[2] * tx - q[0] * tz;
+    o[2] = v[2] + q[3] * tz + q[0] * ty - q[1] * tx;
+}
+
+static void qmul(const float a[4], const float b[4], float o[4])
+{
+    o[0] = a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1];
+    o[1] = a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0];
+    o[2] = a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3];
+    o[3] = a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2];
+}
+
+// World Tour's node angles (radians) as a rotation: qy(a.y) * qz(a.z) * qx(a.x)
+static void angles_quat(const float a[3], float q[4])
+{
+    float qy[4] = {0, sinf(a[1] / 2), 0, cosf(a[1] / 2)}, qz[4] = {0, 0, sinf(a[2] / 2), cosf(a[2] / 2)};
+    float qx[4] = {sinf(a[0] / 2), 0, 0, cosf(a[0] / 2)}, t[4];
+    qmul(qy, qz, t);
+    qmul(t, qx, q);
+}
+
+// The zone's camera shots locked to a band member ({..., params {LockTo = <member>, Pos, Quat, FOV, ...}} in its
+// QBs), in the stage's axes: "<member> eye.x eye.y eye.z fwd.x fwd.y fwd.z up.x up.y up.z hfov" a line (a camera
+// looks down its +z, +y up), then who it keeps framed (-1 none), their head (0) or chest (1), and where on the
+// screen that lands (x right, y down, -1..1) [gd-game-04/docs/venues.md, section 3]
+static int write_cameras(const char * path, const DEntry * e, int n, float marks[4][3], float angles[4][3])
+{
+    static const char * const roles[4] = {"drummer", "vocalist", "guitarist", "bassist"};
+    uint32_t mem[4], PARAMS = qb("params"), LOCK = qb("LockTo"), POS = qb("Pos"), QUAT = qb("Quat"), FOV = qb("FOV"), qbt = qb(".qb");
+    uint32_t LOOK = qb("lookat"), BONE = qb("lookatbone"), SOFF = qb("screenoffset"), HEAD = qb("Bone_Head"), NECK = qb("Bone_Neck");
+    for (int r = 0; r < 4; r++)
+        mem[r] = qb(roles[r]);
+    FILE * f = fopen(path, "w");
+    if (!f)
+        return 0;
+    int count = 0;
+    for (int i = 0; i < n; i++) {
+        if (e[i].type != qbt)
+            continue;
+        const uint8_t * D = e[i].data;
+        uint32_t size = e[i].size;
+        for (uint32_t p = 0; p + 16 <= size; p += 4) {
+            if (be32(D + p + 4) != PARAMS || ((be32(D + p) >> 8) & 0xFF) != 0x0A)
+                continue;
+            uint32_t v = be32(D + p + 8);
+            if (v + 8 > size)
+                continue;
+            int who = -1, look = -1, anchor = 1;
+            float P[3] = {0}, Q[3] = {0}, fov = 0, so[2] = {0, 0};
+            bool has_p = false, has_q = false;
+            uint32_t q = be32(D + v + 4);
+            for (int k = 0; q && q + 16 <= size && k < 48; k++) {
+                uint32_t nk = be32(D + q + 4), val = be32(D + q + 8);
+                if (nk == LOCK)
+                    for (int r = 0; r < 4; r++)
+                        if (val == mem[r])
+                            who = r;
+                if ((nk == POS || nk == QUAT) && val + 16 <= size) {
+                    for (int a = 0; a < 3; a++)
+                        (nk == POS ? P : Q)[a] = bef(D + val + 4 + 4 * a);
+                    has_p |= nk == POS;
+                    has_q |= nk == QUAT;
+                }
+                if (nk == FOV)
+                    fov = bef(D + q + 8);
+                if (nk == LOOK)
+                    for (int r = 0; r < 4; r++)
+                        if (val == mem[r])
+                            look = r;
+                if (nk == BONE)
+                    anchor = val == HEAD || val == NECK ? 0 : 1;      // (the chest otherwise: most of them)
+                if (nk == SOFF && val + 12 <= size)
+                    so[0] = bef(D + val + 4), so[1] = bef(D + val + 8);
+                q = be32(D + q + 12);
+            }
+            if (who < 0 || !has_p || !has_q || fov < 2 || fov > 150)
+                continue;
+            float frame[4], cam[4], both[4], eye[3], fwd[3], up[3];
+            angles_quat(angles[who], frame);
+            float w2 = 1 - Q[0] * Q[0] - Q[1] * Q[1] - Q[2] * Q[2];
+            cam[0] = Q[0], cam[1] = Q[1], cam[2] = Q[2], cam[3] = w2 > 0 ? sqrtf(w2) : 0;
+            qrot(frame, P, eye);
+            for (int a = 0; a < 3; a++)
+                eye[a] += marks[who][a];
+            qmul(frame, cam, both);
+            static const float z[3] = {0, 0, 1}, y[3] = {0, 1, 0};
+            qrot(both, z, fwd);
+            qrot(both, y, up);
+            fprintf(f, "%d %.4f %.4f %.4f %.5f %.5f %.5f %.5f %.5f %.5f %.2f %d %d %.4f %.4f\n", who, eye[0], eye[1], eye[2],
+                    fwd[0], fwd[1], fwd[2], up[0], up[1], up[2], fov, look, anchor, so[0], so[1]);
+            count++;
+        }
+    }
+    fclose(f);
+    return count;
 }
 
 // ------------------------------------------------------------------------------------------------- writing
@@ -821,9 +1013,14 @@ bool disc_import(const char * iso, void (*progress)(float done, const char * wha
         DParts ps = {0};
         for (int i = 0; tex && i < ne; i++)
             if (e[i].type == tscn)
-                scene_parts(e[i].data, e[i].size, tex, nt, &ps);
-        float marks[4][3];
-        bool ok = ps.n > 0 && waypoints(e, ne, zones[z], marks) && write_zone(dir, zones[z], &ps, tex, nt, marks);
+                scene_parts(e[i].data, e[i].size, tex, nt, &ps, e, ne);
+        float marks[4][3], angles[4][3];
+        bool ok = ps.n > 0 && waypoints(e, ne, zones[z], marks, angles) && write_zone(dir, zones[z], &ps, tex, nt, marks);
+        if (ok) {
+            char cpath[600];
+            snprintf(cpath, sizeof(cpath), "%s%s.cam", dir, zones[z]);
+            plat_log("disc: %s: %d camera shots", zones[z], write_cameras(cpath, e, ne, marks, angles));
+        }
         int tris = 0;
         for (int i = 0; i < ps.n; i++) {
             tris += ps.parts[i].tc;
@@ -913,4 +1110,28 @@ bool disc_find(char * path, int size)
     }
     return false;
 #endif
+}
+
+int disc_cameras(const char * zone, DiscCam * out, int max)
+{
+    const char * dir = disc_venue_dir();
+    if (!dir)
+        return 0;
+    char path[600];
+    snprintf(path, sizeof(path), "%s%s.cam", dir, zone);
+    FILE * f = fopen(path, "r");
+    if (!f)
+        return 0;
+    int n = 0;
+    DiscCam c;
+    char line[256];
+    while (n < max && fgets(line, sizeof(line), f)) {
+        c.lookat = -1, c.anchor = 1, c.sox = c.soy = 0;
+        int got = sscanf(line, "%d %f %f %f %f %f %f %f %f %f %f %d %d %f %f", &c.who, &c.eye[0], &c.eye[1], &c.eye[2],
+                         &c.fwd[0], &c.fwd[1], &c.fwd[2], &c.up[0], &c.up[1], &c.up[2], &c.hfov, &c.lookat, &c.anchor, &c.sox, &c.soy);
+        if (got >= 11 && c.who >= 0 && c.who < 4 && c.lookat < 4)
+            out[n++] = c;
+    }
+    fclose(f);
+    return n;
 }

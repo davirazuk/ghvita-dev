@@ -10,3 +10,13 @@ bool disc_find(char * path, int size);
 bool disc_import(const char * iso, void (*progress)(float done, const char * what));
 // the folder the converted venues are in ("<data>disc/venue3d/"), or NULL when there are none
 const char * disc_venue_dir(void);
+
+// a zone's own camera shot on a band member (0 drummer, 1 singer, 2 guitarist, 3 bassist), in the stage's axes
+typedef struct {
+    int who;
+    float eye[3], fwd[3], up[3];
+    float hfov;                 // degrees, across the screen
+    int lookat, anchor;         // who it keeps framed (-1: none) and their head (0) or chest (1)
+    float sox, soy;             // where on the screen that lands (x right, y down, -1..1)
+} DiscCam;
+int disc_cameras(const char * zone, DiscCam * out, int max);    // 0: none (the venue isn't the disc's)
