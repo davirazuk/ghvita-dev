@@ -1328,6 +1328,7 @@ void plat_swap(void)
 {
 #ifdef __EMSCRIPTEN__
     EM_ASM({ window.__ghFrames = (window.__ghFrames||0) + 1; });
+    audio_pump();
 #endif
     if (pending_shot[0]) {
         if (getenv("GHV_HANDLOG"))
@@ -1514,8 +1515,16 @@ void plat_thread(const char * name, int (*fn)(void * arg), void * arg, int core)
 {
 #ifdef __EMSCRIPTEN__
     // WebAssembly here has no pthreads (GitHub Pages cannot send the COOP/COEP headers SharedArrayBuffer needs).
-    // Starting a background thread would fail or hang; the game checks for the missing workers and carries on.
-    (void)name; (void)fn; (void)arg; (void)core;
+    // The jobs that end are done now, in place (the game waited for the sounds' forever); the decoders are run by
+    // the main loop (audio_pump), the band's posing by band3d_draw itself, and the rest (downloads, the mic, the
+    // network) aren't in the browser
+    (void)core;
+    static const char * const now[] = {"sounds", "replay_prune", "replay_clean"};
+    for (size_t i = 0; i < sizeof(now) / sizeof(now[0]); i++)
+        if (strcmp(name, now[i]) == 0) {
+            fn(arg);
+            return;
+        }
 #else
     SDL_Thread * t = SDL_CreateThread(fn, name, arg);
     (void)core;

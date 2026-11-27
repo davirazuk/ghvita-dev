@@ -1496,10 +1496,16 @@ void band3d_draw(Band3D * m, const Band3DDraw * d)
         __atomic_store_n(&jobs[m->job].state, 0, __ATOMIC_RELEASE);
     }
     ((Band3DDraw *)d)->stamp = plat_now_us() / 1e6;
+#ifdef __EMSCRIPTEN__
+    // the browser has no worker threads: posed here, each frame
+    pose_model(m, d, m->front, &scratch_main);
+    m->posed = true;
+#endif
     if (!m->posed) {
         pose_model(m, d, m->front, &scratch_main);      // the first time: now, here
         m->posed = true;
     }
+#ifndef __EMSCRIPTEN__
     if (m->job < 0)
         for (int i = 0; i < 4; i++)
             if (!jobs[i].m) {
@@ -1511,6 +1517,7 @@ void band3d_draw(Band3D * m, const Band3DDraw * d)
         jobs[m->job].d = *d;
         __atomic_store_n(&jobs[m->job].state, 1, __ATOMIC_RELEASE);
     }
+#endif
     // the pose as the worker last left it, through this frame's camera
     float mv[16], CW[3][3];
     camera(d, true, mv, CW);

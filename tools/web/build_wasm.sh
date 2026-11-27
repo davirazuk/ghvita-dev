@@ -13,7 +13,8 @@ CURLH=$(dirname "$(find /usr/include -path '*curl/curl.h' | head -1)")
 cp -r "$CURLH" "$INC/"
 cp /usr/include/archive.h /usr/include/archive_entry.h "$INC/"
 cp /usr/include/opus/*.h "$INC/opus/"; cp /usr/include/opus/*.h "$INC/"
-BUILD=$(git -C "$ROOT" rev-list --count HEAD)
+# GHV_BUILD: the release number (a shallow clone counts too few commits)
+BUILD=${GHV_BUILD:-$(git -C "$ROOT" rev-list --count HEAD)}
 SRCS=$(sed -n '/^set(SRCS/,/)$/p' "$ROOT/CMakeLists.txt" | tr -d '()' | sed 's/set\|SRCS//g' | tr -s ' \n' ' ')
 PORTS="-sUSE_SDL=2 -sUSE_VORBIS=1 -sUSE_OGG=1 -sUSE_MPG123=1 -sUSE_ZLIB=1"
 CF="-O2 -I$ROOT/src -I$ROOT/src/ext/include -I$INC $PORTS -DGHV_BUILD=$BUILD -Wno-everything"
