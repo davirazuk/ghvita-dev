@@ -2011,6 +2011,148 @@ static void draw_cine_back(double beat, float pulse)
     gfx_blend(BLEND_ALPHA);
 }
 
+// World Tour's audience in a venue of the disc's: GHWT's own people (draw_crowd's) stood on the venue's own floor in
+// front of the stage, each facing the band (the camera sees their backs and raised hands), in the song's mood. Where
+// they stand is found once a venue: a grid before the band, each spot's floor by a line dropped onto the venue's
+// geometry, kept where it's below the stage or past its front. One draw a picture (six), cut out and depth-tested
+#define CROWD3D_MAX 96
+#define CROWD3D_SPOTS 400
+static struct {
+    const void * venue;
+    int n;
+    float at[CROWD3D_SPOTS][3];
+} crowd_spots;
+
+static float floor_under(float x, float z, float top, float bottom)
+{
+    float from[3] = {x, top, z}, to[3] = {x, bottom, z};
+    if (!venue3d_blocked(G.venue3d, from, to))
+        return -1e9f;
+    float lo = bottom, hi = top;
+    for (int i = 0; i < 9; i++) {
+        float mid = (lo + hi) / 2, end[3] = {x, mid, z};
+        if (venue3d_blocked(G.venue3d, from, end))
+            lo = mid;               // (it's hit above mid: the floor's higher)
+        else
+            hi = mid;
+    }
+    return lo;
+}
+
+static void crowd_find(const float lo[3], const float hi[3])
+{
+    crowd_spots.venue = G.venue3d;
+    crowd_spots.n = 0;
+    float mid = (lo[0] + hi[0]) / 2, stage_y = lo[1];
+    for (int row = 0; row < 16 && crowd_spots.n < CROWD3D_SPOTS; row++)
+        for (int col = -12; col <= 12 && crowd_spots.n < CROWD3D_SPOTS; col++) {
+            uint32_t h = (uint32_t)(row * 131 + col + 977) * 2654435761u;
+            float x = mid + col * 0.8f + ((h >> 8 & 255) / 255.0f - 0.5f) * 0.45f;
+            float z = hi[2] + 1.2f + row * 0.85f + ((h >> 16 & 255) / 255.0f - 0.5f) * 0.4f;
+            float fy = floor_under(x, z, stage_y + 2.2f, stage_y - 7);
+            if (fy < stage_y - 6.5f)
+                continue;                               // no floor (or a pit)
+            bool below = fy < stage_y - 0.4f, past = z > hi[2] + 2.2f && fy < stage_y + 0.3f;
+            if (!below && !past)
+                continue;                               // the stage itself
+            crowd_spots.at[crowd_spots.n][0] = x;
+            crowd_spots.at[crowd_spots.n][1] = fy;
+            crowd_spots.at[crowd_spots.n][2] = z;
+            crowd_spots.n++;
+        }
+    plat_log("crowd: %d places in the venue", crowd_spots.n);
+}
+
+static void draw_crowd3d(double beat)
+{
+    if (cfg.no_crowd || !G.venue3d || !res.crowd[0])
+        return;
+    float lo[3] = {1e9f, 1e9f, 1e9f}, hi[3] = {-1e9f, -1e9f, -1e9f};
+    for (int r = 0; r < 4; r++) {
+        float m[3];
+        cine_mark(r, m);
+        for (int c = 0; c < 3; c++)
+            lo[c] = fminf(lo[c], m[c]), hi[c] = fmaxf(hi[c], m[c]);
+    }
+    if (crowd_spots.venue != G.venue3d)
+        crowd_find(lo, hi);
+    if (!crowd_spots.n)
+        return;
+    CineCam c = cine_cam(beat);
+    float at[3];
+    cine_target(at);
+    Band3DDraw cam = {.cx = c.cx, .cy = c.cy, .ppm = c.ppm, .cam_yaw = c.yaw, .cam_pitch = c.pitch, .cam_dist = c.dist,
+                      .pos = {-at[0], -at[1], -at[2]}};
+    float right[3], up[3], back[3];
+    band3d_cam_axes(&cam, right, up, back);
+    if (-back[2] > 0.35f)
+        return;                 // (looking out over them from the stage: their backs are all there's a picture of)
+    float rl = sqrtf(right[0] * right[0] + right[2] * right[2]) + 1e-6f;
+    float rx = right[0] / rl, rz = right[2] / rl;
+    float eye[3] = {at[0] + back[0] * c.dist, at[1] + back[1] * c.dist, at[2] + back[2] * c.dist};
+    float mood = G.rock < 0.33f ? 0.2f : 0.5f + G.rock * 0.5f;
+    if (G.sp_active)
+        mood = 1;
+    int base = G.sp_active ? 3 : G.rock < 0.33f ? 0 : G.rock > 0.66f || G.cheer > 0.25f ? 2 : 1;
+    double bpm = G.t > 0 ? (chart_quarters(G.chart, G.t + 0.5) - chart_quarters(G.chart, G.t)) * 120 : 120, speed = 1;
+    while (bpm > 1 && bpm * speed > 160)
+        speed *= 0.5;
+    while (bpm > 1 && bpm * speed < 80)
+        speed *= 2;
+    float lit[3];
+    for (int i = 0; i < 3; i++)
+        lit[i] = fminf(1, 0.10f + G.stage_col[i] * 0.35f + G.key_col[i] * 0.25f * (0.6f + 0.4f * G.band_loud));
+    static float P[6][CROWD3D_MAX * 4][3], UV[6][CROWD3D_MAX * 4][2];
+    static uint32_t CO[6][CROWD3D_MAX * 4];
+    int n[6] = {0};
+    const float pw = 0.92f, ph = 1.78f;
+    for (int j = 0; j < crowd_spots.n; j++) {
+        const float * sp = crowd_spots.at[j];
+        float ex = sp[0] - eye[0], ez = sp[2] - eye[2];
+        float ahead = ex * -back[0] + ez * -back[2];
+        if (ahead < 3.5f)
+            continue;                   // (behind the lens, or close enough to fill it)
+        // nobody stood between the lens and who it's on (a head in the way blacked shots out)
+        float tx = at[0] - eye[0], tz = at[2] - eye[2], tl = sqrtf(tx * tx + tz * tz) + 1e-6f;
+        float along = (ex * tx + ez * tz) / tl, side = fabsf(ex * tz - ez * tx) / tl;
+        if (along < tl && side < 1.0f + along * 0.15f)
+            continue;
+        uint32_t hsh = (uint32_t)(j + 7) * 2654435761u;
+        int ped = (int)(hsh >> 20) % 6;
+        Tex * t = res.crowd[ped];
+        if (!t || n[ped] >= CROWD3D_MAX)
+            continue;
+        float hgt = ph * (0.92f + 0.16f * ((hsh >> 3 & 255) / 255.0f));
+        int m = base - ((hsh >> 4 & 3) == 0 && base > 0 && base < 3 ? 1 : 0);
+        double loop = m == 0 ? 0.5 : 1;
+        float off = (hsh >> 12 & 255) / 255.0f;
+        int f = (int)floor((beat * speed * loop + off) * CROWD_FRAMES);
+        f = ((f % CROWD_FRAMES) + CROWD_FRAMES) % CROWD_FRAMES;
+        float on = fabsf(sinf((float)(beat * speed + off * 0.3f) * 3.14159265f));
+        float y = sp[1] + (m >= 2 ? on * 0.09f : m == 1 ? on * 0.03f : 0) * (0.6f + 0.6f * G.band_loud) * mood;
+        float u0 = (float)(f * CROWD_CW) / t->w, v0 = (float)(m * CROWD_CH) / t->h;
+        float u1 = u0 + (float)CROWD_CW / t->w, v1 = v0 + (float)CROWD_CH / t->h;
+        float hw = pw * hgt / ph / 2;
+        float dark = 0.8f - fminf(0.4f, (sp[2] - hi[2]) * 0.03f);
+        uint32_t col = col3((float[3]){lit[0] * dark, lit[1] * dark, lit[2] * dark}, 1);
+        int k = n[ped]++ * 4;
+        const float q[4][3] = {{sp[0] - rx * hw, y + hgt, sp[2] - rz * hw}, {sp[0] + rx * hw, y + hgt, sp[2] + rz * hw},
+                               {sp[0] + rx * hw, y, sp[2] + rz * hw}, {sp[0] - rx * hw, y, sp[2] - rz * hw}};
+        const float uq[4][2] = {{u0, v0}, {u1, v0}, {u1, v1}, {u0, v1}};
+        for (int v = 0; v < 4; v++) {
+            memcpy(P[ped][k + v], q[v], 12);
+            memcpy(UV[ped][k + v], uq[v], 8);
+            CO[ped][k + v] = col;
+        }
+    }
+    band3d_begin(false);
+    for (int i = 0; i < 6; i++)
+        if (n[i] && res.crowd[i])
+            band3d_quads(&cam, res.crowd[i], (const float (*)[3])P[i], (const float (*)[2])UV[i], CO[i], n[i]);
+    band3d_end();
+    gfx_2d();
+}
+
 static void draw_stage(void)
 {
     if (!G.venue && cfg.backdrop == 1 && G.art) {
@@ -2344,6 +2486,7 @@ static void draw_stage(void)
         // a cut to the band: only them, over the venue out of focus
         draw_cine_back(beat, pulse);
         draw_band(beat);
+        draw_crowd3d(beat);
         if (!cfg.no_vignette)
             vignette();
         if (!cfg.no_crowd && !cfg.light_fx)

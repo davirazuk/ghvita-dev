@@ -1607,6 +1607,36 @@ void band3d_quad(const Band3DDraw * cam, const float p[4][3], Tex * tex, const f
     gfx_mesh_state(true, 0.45f);
 }
 
+// many quads on one texture in one draw, depth-tested and cut out where the picture's clear (the crowd: one draw a
+// person was too many for a Vita); n at most 128
+void band3d_quads(const Band3DDraw * cam, Tex * tex, const float (*p)[3], const float (*uv)[2], const uint32_t * col, int n)
+{
+    static uint16_t idx[128 * 12];
+    if (n <= 0)
+        return;
+    n = n > 128 ? 128 : n;
+    for (int q = 0; q < n; q++) {
+        static const uint16_t k[12] = {0, 1, 2, 0, 2, 3, 0, 2, 1, 0, 3, 2};     // (both sides: cut-outs have no back)
+        for (int i = 0; i < 12; i++)
+            idx[q * 12 + i] = (uint16_t)(q * 4 + k[i]);
+    }
+    float mv[16], CW[3][3];
+    camera(cam, false, mv, CW);
+    gfx_mesh_state(true, 0.45f);
+    gfx_mesh_depth(true);
+    gfx_mesh_xf(mv, tex, &p[0][0], &uv[0][0], 8, col, idx, n * 12);
+    gfx_mesh_depth(true);
+}
+
+// the camera's right and up in the world (a sprite stood in the scene faces it)
+void band3d_cam_axes(const Band3DDraw * cam, float right[3], float up[3], float back[3])
+{
+    float mv[16], CW[3][3];
+    camera(cam, false, mv, CW);
+    for (int i = 0; i < 3; i++)
+        right[i] = CW[0][i], up[i] = CW[1][i], back[i] = CW[2][i];
+}
+
 // ---------------------------------------------------------------------------------------------------- the venue
 // World Tour's venue as a model (tools/venue3d.py, assets/venue3d/<zone>.v3d): in the stage's own axes, drawn through
 // the same camera as the band, behind it. Unlit as the game has it (its light is in its textures); the show's colour and
