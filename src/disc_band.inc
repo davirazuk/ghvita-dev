@@ -49,10 +49,8 @@ static int bsec_cmp(const void * a, const void * b)
 static bool qbank_load(Disc * d)
 {
     uint32_t ks = 0, bs = 0, kn = 0, bn = 0;
-    uint8_t * kc = disc_file(d, "DATA/COMPRESSED/PAK/qb.pak.xen", &ks), * bc = disc_file(d, "DATA/COMPRESSED/PAK/qb.pab.xen", &bs);
-    uint8_t * k = kc ? unchnk(kc, ks, &kn) : NULL, * b = bc ? unchnk(bc, bs, &bn) : NULL;
-    free(kc);
-    free(bc);
+    uint8_t * k = disc_unpacked(d, "DATA/COMPRESSED/PAK/qb.pak.xen", &kn), * b = disc_unpacked(d, "DATA/COMPRESSED/PAK/qb.pab.xen", &bn);
+    (void)ks, (void)bs;
     if (!k || !b || kn < 32) {
         free(k);
         free(b);
@@ -299,9 +297,8 @@ static void bidx_raw(Disc * d, const char * path)
 static void bidx_mem(Disc * d, const char * path)
 {
     uint32_t cs = 0, n = 0;
-    uint8_t * c = disc_file(d, path, &cs);
-    uint8_t * m = c ? unchnk(c, cs, &n) : NULL;
-    free(c);
+    uint8_t * m = disc_unpacked(d, path, &n);
+    (void)cs;
     if (!m || bidx.nsrc >= 32) {
         free(m);
         return;
@@ -419,9 +416,8 @@ static void btex_clear(void)
 static void btex_globals(Disc * d)
 {
     uint32_t cs = 0, n = 0;
-    uint8_t * c = disc_file(d, "DATA/COMPRESSED/PAK/global_model_tex.pak.xen", &cs);
-    btex.glob_buf = c ? unchnk(c, cs, &n) : NULL;
-    free(c);
+    btex.glob_buf = disc_unpacked(d, "DATA/COMPRESSED/PAK/global_model_tex.pak.xen", &n);
+    (void)cs;
     if (!btex.glob_buf)
         return;
     DEntry * e = malloc(512 * sizeof(DEntry));
@@ -463,8 +459,8 @@ static BTex * btex_loose(Disc * d, uint32_t key, const char * path)
         *dot = 0;
     strncat(p, ".img.xen", sizeof(p) - strlen(p) - 1);
     uint32_t cs = 0, n = 0;
-    uint8_t * c = disc_file(d, p, &cs), * u = c ? unchnk(c, cs, &n) : NULL;
-    free(c);
+    uint8_t * u = disc_unpacked(d, p, &n);
+    (void)cs;
     BTex * t = NULL;
     if (u && n > 0x1000) {
         DImg im = {0};
@@ -1233,15 +1229,10 @@ static void rocker_part(Disc * d, const char * mesh, QV app, QV desc, const char
         char * dot = strrchr(rest, '.');
         if (dot)
             *dot = 0;
-        uint32_t cs = 0;
         snprintf(p, sizeof(p), "DATA/COMPRESSED/MODELS/%s.skin.xen", rest);
-        uint8_t * c = disc_file(d, p, &cs);
-        sk = c ? unchnk(c, cs, &skn) : NULL;
-        free(c);
+        sk = disc_unpacked(d, p, &skn);
         snprintf(p, sizeof(p), "DATA/COMPRESSED/MODELS/%s.tex.xen", rest);
-        c = disc_file(d, p, &cs);
-        tx = c ? unchnk(c, cs, &txn) : NULL;
-        free(c);
+        tx = disc_unpacked(d, p, &txn);
     }
     if (!sk) {
         plat_log("disc band: no %s", mesh);
@@ -1430,9 +1421,8 @@ static uint8_t * pak_load(Disc * d, const char * name, uint32_t * size)
     char path[200];
     snprintf(path, sizeof(path), "DATA/COMPRESSED/PAK/%s.pak.xen", name);
     uint32_t cs = 0;
-    uint8_t * c = disc_file(d, path, &cs), * u = c ? unchnk(c, cs, size) : NULL;
-    free(c);
-    return u;
+    (void)cs;
+    return disc_unpacked(d, path, size);
 }
 
 // a bar of the loop that closes on itself: the start whose pose a bar on is nearest
@@ -1795,11 +1785,9 @@ static bool disc_band_import(Disc * d, void (*progress)(float done, const char *
     bool ready = qbank_load(d);
     static BSke ske[4];         // male, female, and their drummers'
     uint32_t gk = 0, gb = 0, gkn = 0, gbn = 0, pn = 0;
-    uint8_t * gkc = ready ? disc_file(d, "DATA/COMPRESSED/ZONES/global.pak.xen", &gk) : NULL;
-    uint8_t * gbc = ready ? disc_file(d, "DATA/COMPRESSED/ZONES/global.pab.xen", &gb) : NULL;
-    uint8_t * gku = gkc ? unchnk(gkc, gk, &gkn) : NULL, * gbu = gbc ? unchnk(gbc, gb, &gbn) : NULL;
-    free(gkc);
-    free(gbc);
+    uint8_t * gku = ready ? disc_unpacked(d, "DATA/COMPRESSED/ZONES/global.pak.xen", &gkn) : NULL;
+    uint8_t * gbu = ready ? disc_unpacked(d, "DATA/COMPRESSED/ZONES/global.pab.xen", &gbn) : NULL;
+    (void)gk, (void)gb;
     // the skeletons: ZONES/global's pak header, then its pab
     bool skel = false;
     if (gku && gbu && gkn >= 32) {

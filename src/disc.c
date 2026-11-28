@@ -24,7 +24,8 @@
 #include <unistd.h>
 #endif
 
-#ifdef __vita__
+#if defined(TEX_MAX)
+#elif defined(__vita__)
 #define TEX_MAX 256         // the Vita's memory: a venue's textures at most 256 px a side
 #else
 #define TEX_MAX 512
@@ -160,8 +161,8 @@ static bool dir_find(Disc * d, uint32_t sec, uint32_t size, const char * name, u
     return found;
 }
 
-// a whole file by its path ("DATA/COMPRESSED/ZONES/z_studio.pak.xen"); NULL: not there
-static uint8_t * disc_file(Disc * d, const char * path, uint32_t * size)
+// a file's place on the disc by its path ("DATA/COMPRESSED/ZONES/z_studio.pak.xen"): its first sector and size
+static bool disc_locate(Disc * d, const char * path, uint32_t * fsec, uint32_t * fsize)
 {
     uint32_t sec = d->root, sz = d->root_size;
     bool is_dir = true;
@@ -171,65 +172,86 @@ static uint8_t * disc_file(Disc * d, const char * path, uint32_t * size)
         const char * s = strchr(p, '/');
         size_t n = s ? (size_t)(s - p) : strlen(p);
         if (n >= sizeof(part) || !is_dir)
-            return NULL;
+            return false;
         memcpy(part, p, n);
         part[n] = 0;
         if (!dir_find(d, sec, sz, part, &sec, &sz, &is_dir))
-            return NULL;
+            return false;
         p += n + (s ? 1 : 0);
     }
-    if (is_dir || sz > (200u << 20))
-        return NULL;
-    uint8_t * b = malloc(sz ? sz : 1);
-    if (b && !rd(d, d->base + (int64_t)sec * 2048, b, sz)) {
-        free(b);
-        b = NULL;
-    }
-    *size = sz;
-    return b;
+    if (is_dir)
+        return false;
+    *fsec = sec;
+    *fsize = sz;
+    return true;
 }
 
-// DATA/COMPRESSED's wrapping: "CHNK" headers, each a raw deflate stream of up to 512 KB
-static uint8_t * unchnk(const uint8_t * d, uint32_t size, uint32_t * out_size)
+// a DATA/COMPRESSED file unpacked straight from the disc, a chunk at a time: only the unpacked file (sized exactly
+// from the chunks' headers first) and one packed chunk are in memory, never the whole packed file beside it. The
+// Vita's heap is 96 MB and a venue's pak unpacks to as much as 63 MB. Same result as disc_file + unchnk
+static uint8_t * disc_unpacked(Disc * d, const char * path, uint32_t * out_size)
 {
-    if (size < 24 || memcmp(d, "CHNK", 4) != 0) {
-        uint8_t * c = malloc(size);
-        if (c)
-            memcpy(c, d, size);
+    uint32_t sec, size;
+    *out_size = 0;
+    if (!disc_locate(d, path, &sec, &size) || size > (200u << 20))
+        return NULL;
+    int64_t base = d->base + (int64_t)sec * 2048;
+    uint8_t h[24];
+    if (size < 24 || !rd(d, base, h, 24) || memcmp(h, "CHNK", 4) != 0) {
+        uint8_t * b = malloc(size ? size : 1);
+        if (b && !rd(d, base, b, size)) {
+            free(b);
+            return NULL;
+        }
         *out_size = size;
-        return c;
+        return b;
     }
-    size_t cap = 0, n = 0;
-    uint8_t * out = NULL;
-    uint32_t p = 0;
-    while ((uint64_t)p + 24 <= size && memcmp(d + p, "CHNK", 4) == 0) {
-        uint32_t hs = be32(d + p + 4), cs = be32(d + p + 8), next = be32(d + p + 12), us = be32(d + p + 20);
+    // pass 1: the headers, for the unpacked size and the biggest packed chunk
+    size_t total = 0, maxc = 0;
+    for (uint32_t p = 0; (uint64_t)p + 24 <= size;) {
+        if (!rd(d, base + p, h, 24) || memcmp(h, "CHNK", 4) != 0)
+            break;
+        uint32_t hs = be32(h + 4), cs = be32(h + 8), next = be32(h + 12), us = be32(h + 20);
         if ((uint64_t)p + hs + cs > size || us > (4u << 20))
             break;
-        if (n + us > cap) {
-            cap = (n + us) * 2;
-            uint8_t * g = realloc(out, cap);
-            if (!g)
-                break;
-            out = g;
-        }
+        total += us;
+        maxc = cs > maxc ? cs : maxc;
+        if (!next || (uint64_t)p + next >= size)
+            break;
+        p += next;
+    }
+    uint8_t * out = malloc(total ? total : 1), * c = malloc(maxc ? maxc : 1);
+    if (!out || !c) {
+        free(out);
+        free(c);
+        return NULL;
+    }
+    // pass 2: each chunk read and inflated into its place
+    size_t n = 0;
+    for (uint32_t p = 0; (uint64_t)p + 24 <= size;) {
+        if (!rd(d, base + p, h, 24) || memcmp(h, "CHNK", 4) != 0)
+            break;
+        uint32_t hs = be32(h + 4), cs = be32(h + 8), next = be32(h + 12), us = be32(h + 20);
+        if ((uint64_t)p + hs + cs > size || us > (4u << 20) || n + us > total || !rd(d, base + p + hs, c, cs))
+            break;
         z_stream z;
         memset(&z, 0, sizeof(z));
         if (inflateInit2(&z, -15) != Z_OK)
             break;
-        z.next_in = (Bytef *)(d + p + hs);
+        z.next_in = c;
         z.avail_in = cs;
         z.next_out = out + n;
-        z.avail_out = (uInt)(cap - n);
+        z.avail_out = (uInt)(total - n);
         int r = inflate(&z, Z_FINISH);
         n += z.total_out;
         inflateEnd(&z);
         if (r != Z_STREAM_END && r != Z_OK && r != Z_BUF_ERROR)
             break;
         if (!next || (uint64_t)p + next >= size)
-            break;          // (the last chunk: a next past the end of the file)
+            break;
         p += next;
     }
+    free(c);
     *out_size = (uint32_t)n;
     return out;
 }
@@ -1025,9 +1047,8 @@ bool disc_import(const char * iso, void (*progress)(float done, const char * wha
             progress((float)z / (float)nz, what);
         snprintf(path, sizeof(path), "DATA/COMPRESSED/ZONES/z_%s.pak.xen", zones[z]);
         uint32_t csize = 0, size = 0;
-        uint8_t * c = disc_file(&d, path, &csize);
-        uint8_t * pak = c ? unchnk(c, csize, &size) : NULL;
-        free(c);
+        uint8_t * pak = disc_unpacked(&d, path, &size);
+        (void)csize;
         if (!pak) {
             plat_log("disc: no %s", path);
             continue;
