@@ -4,6 +4,7 @@
 // (.nqb: the band's start waypoints). The game's stage space is World Tour's own, so geometry goes in as it is.
 #define _FILE_OFFSET_BITS 64
 #include "disc.h"
+#include <ctype.h>
 #include <dirent.h>
 #include <math.h>
 #include <stdint.h>

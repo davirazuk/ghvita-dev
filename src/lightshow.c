@@ -330,3 +330,134 @@ bool ls_light(int i, float pos[3], float col[3], float * a0, float * a1, int * t
     *a0 = ls.lnow[i].a0, *a1 = ls.lnow[i].a1, *type = ls.light[i].type;
     return true;
 }
+
+// ------------------------------------------------------------------------------- the song's own lightshow notes
+// A World Tour song's own show (disc/songshow/<name>.lsn, written by the import): its mood changes, its snapshot steps,
+// strobes and blend times, played as lightshow_iterator does.
+static struct {
+    int n, at;
+    uint32_t * t;
+    uint8_t * note;
+    int mood, step, blend_ms;
+    bool strobe;
+    bool loaded;
+} sn;
+
+static void norm(const char * s, char * o, int n)
+{
+    int k = 0;
+    // the title squashed: letters and digits, lower case, "(live)" and the like dropped
+    int depth = 0;
+    for (; *s && k + 1 < n; s++) {
+        unsigned char c = (unsigned char)*s;
+        if (c == '(' || c == '[')
+            depth++;
+        else if ((c == ')' || c == ']') && depth)
+            depth--;
+        else if (!depth && ((c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')))
+            o[k++] = (char)(c | 0x20);
+    }
+    o[k] = 0;
+}
+
+static bool sn_try(const char * dir, const char * want_title, const char * want_artist)
+{
+    char ip[700];
+    // every song the import wrote: the one whose title (and artist, when both have one) is this chart's
+    snprintf(ip, sizeof(ip), "%sindex.txt", dir);
+    FILE * idx = fopen(ip, "r");
+    if (!idx)
+        return false;
+    char line[400], best[64] = "";
+    while (fgets(line, sizeof(line), idx)) {
+        char file[64], title[160], artist[160];
+        char * a = strchr(line, '\t'), * b = a ? strchr(a + 1, '\t') : NULL;
+        if (!a || !b)
+            continue;
+        *a = 0, *b = 0;
+        b[strcspn(b + 1, "\r\n") + 1] = 0;
+        snprintf(file, sizeof(file), "%s", line);
+        norm(a + 1, title, sizeof(title));
+        norm(b + 1, artist, sizeof(artist));
+        if (title[0] && !strcmp(title, want_title) && (!artist[0] || !want_artist[0] || !strcmp(artist, want_artist) ||
+                                                      strstr(artist, want_artist) || strstr(want_artist, artist))) {
+            snprintf(best, sizeof(best), "%s", file);
+            break;
+        }
+    }
+    fclose(idx);
+    if (!best[0])
+        return false;
+    snprintf(ip, sizeof(ip), "%s%s", dir, best);
+    FILE * f = fopen(ip, "r");
+    if (!f)
+        return false;
+    int cap = 0;
+    while (fgets(line, sizeof(line), f)) {
+        unsigned t, note, len;
+        if (line[0] != 'l' || sscanf(line + 2, "%u %u %u", &t, &note, &len) != 3)
+            continue;
+        if (sn.n == cap) {
+            cap = cap ? cap * 2 : 512;
+            sn.t = realloc(sn.t, (size_t)cap * 4);
+            sn.note = realloc(sn.note, (size_t)cap);
+        }
+        sn.t[sn.n] = t, sn.note[sn.n++] = (uint8_t)note;
+    }
+    fclose(f);
+    plat_log("lightshow: the song's own (%s, %d notes)", best, sn.n);
+    return sn.n > 0;
+}
+
+bool ls_song(const char * title, const char * artist)
+{
+    free(sn.t);
+    free(sn.note);
+    memset(&sn, 0, sizeof(sn));
+    sn.mood = -1, sn.blend_ms = -1;
+    if (!title)
+        return false;
+    char t[160], a[160];
+#ifndef __vita__
+    if (getenv("GHV_LSSONG"))
+        title = getenv("GHV_LSSONG"), artist = "";      // (a test: this disc song's show on whatever chart)
+#endif
+    norm(title, t, sizeof(t));
+    norm(artist ? artist : "", a, sizeof(a));
+    const char * vd = disc_venue_dir();
+    if (!vd || !t[0])
+        return false;
+    char dir[700];
+    snprintf(dir, sizeof(dir), "%s../songshow/", vd);
+    sn.loaded = sn_try(dir, t, a);
+    return sn.loaded;
+}
+
+bool ls_song_at(double t, int * mood, int * step, bool * strobe)
+{
+    if (!sn.loaded)
+        return false;
+    uint32_t ms = t < 0 ? 0 : (uint32_t)(t * 1000);
+    if (sn.at > 0 && sn.at <= sn.n && sn.t[sn.at - 1] > ms) {
+        // (back in time: a restart) from the top
+        sn.at = 0, sn.mood = -1, sn.step = 0, sn.strobe = false;
+    }
+    static const int moods[] = {LS_SILHOUETTE, LS_PYRO, LS_RESOLUTION, LS_FALLING, LS_CLIMAX, LS_TENSION, LS_RISING,
+                                LS_EXPOSITION, LS_PRELUDE, LS_WASH, LS_STROBE, LS_FLARE, LS_BLACKOUT, LS_INTRO};   // 71..84
+    static const float times[] = {0, 0.05f, 0.1f, 0.15f, 0.2f, 0.25f, 0.3f, 0.4f, 0.5f, 0.6f, 0.7f, 0.8f, 0.9f, 1};  // 40..53
+    while (sn.at < sn.n && sn.t[sn.at] <= ms) {
+        int n = sn.note[sn.at++];
+        if (n >= 71 && n <= 84)
+            sn.mood = moods[n - 71], sn.step++;
+        else if (n == 57 || n == 58)
+            sn.step++;
+        else if (n == 60)
+            sn.strobe = !sn.strobe, sn.step++;
+        else if (n >= 40 && n <= 53)
+            ls.blend_len = times[n - 40];
+    }
+    if (sn.mood < 0)
+        return false;
+    *mood = sn.mood, *step = sn.step, *strobe = sn.strobe;
+    return true;
+}

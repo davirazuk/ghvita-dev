@@ -2111,14 +2111,27 @@ static void draw_cine_back(double beat, float pulse)
                                        [CUE_SEARCH] = LS_RISING, [CUE_STROBE_SLOW] = LS_STROBE, [CUE_STROBE_FAST] = LS_STROBE,
                                        [CUE_BLACK_SLOW] = LS_BLACKOUT, [CUE_BLACK_FAST] = LS_BLACKOUT,
                                        [CUE_BLACK_SPOT] = LS_BLACKOUT, [CUE_BRE] = LS_CLIMAX, [CUE_INTRO] = LS_INTRO};
+            static const Song * shown;
+            if (G.song != shown) {
+                shown = G.song;
+                ls_song(G.song ? G.song->name : NULL, G.song ? G.song->artist : NULL);
+            }
             int sm = G.show_mode, m = sm >= 0 && sm < (int)(sizeof(mood) / sizeof(mood[0])) ? mood[sm] : LS_WASH;
             if (sm == CUE_NONE)
                 m = G.t < G.intro_end ? LS_INTRO : G.t > G.last_note_end ? LS_RESOLUTION : LS_WASH;
             int q = G.rock < 0.33f ? 0 : G.rock < 0.66f ? 1 : 2;
-            ls_update(G.t, m, G.show_step, q);
-            // a strobe: its snapshot flashing on the sixteenths (eighths for a slow one), dark between
-            double div = sm == CUE_STROBE_SLOW ? 2 : 4;
-            ls_strobe(m != LS_STROBE || fmod(beat * div, 1) < 0.5);
+            int own_m, own_step;
+            bool own_strobe;
+            if (ls_song_at(G.t, &own_m, &own_step, &own_strobe)) {
+                // the song is one of World Tour's: its own show, note for note
+                ls_update(G.t, own_m, own_step, q);
+                ls_strobe(own_m != LS_STROBE || own_strobe);
+            } else {
+                ls_update(G.t, m, G.show_step, q);
+                // a strobe: its snapshot flashing on the sixteenths (eighths for a slow one), dark between
+                double div = sm == CUE_STROBE_SLOW ? 2 : 4;
+                ls_strobe(m != LS_STROBE || fmod(beat * div, 1) < 0.5);
+            }
             // its ambient light added to the venue's own, which stays as the disc lit it (World Tour's night)
             float amb[3] = {0, 0, 0};
             if (night)

@@ -26,3 +26,7 @@ void ls_ambient(float out[3]);
 // a light's colour x intensity and falloff now (index as the file lists them); false: off or none
 int ls_light_count(void);
 bool ls_light(int i, float pos[3], float col[3], float * a0, float * a1, int * type);
+// a World Tour song's own lightshow, when the import found the chart's song on the disc
+bool ls_song(const char * title, const char * artist);
+// its mood and step at t (false: none, or before its first mood); strobe: its strobe's flash toggled on
+bool ls_song_at(double t, int * mood, int * step, bool * strobe);

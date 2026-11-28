@@ -95,6 +95,7 @@ static bool qbank_load(Disc * d)
     return qbank.nsec > 0;
 }
 
+static void write_songshows(Disc * d);
 static void qbank_free(void)
 {
     free(qbank.buf);
@@ -2858,6 +2859,7 @@ static bool disc_band_import(Disc * d, void (*progress)(float done, const char *
     free(btex.glob);
     free(btex.glob_buf);
     btex.glob = NULL, btex.glob_buf = NULL, btex.nglob = 0;
+    write_songshows(d);
     qbank_free();
     plat_log("disc band: %d of %d rockers", made, want);
     // (most of them is the band: the image isn't kept, and imported again every start, for one that won't come)
@@ -3161,4 +3163,151 @@ static int write_lightshow(const char * path, const char * zone, const DEntry * 
     }
     fclose(f);
     return count;
+}
+
+// ------------------------------------------------------------------------------------------ the songs' own shows
+// World Tour's songs carry their own lightshow and camera cuts (<song>_lightshow_notes, <song>_cameras_notes in their
+// song paks: time ms, then a note packed as velocity << 24 | note << 16 | length ms). Written per song as
+// disc/songshow/<name>.lsn, with its title and artist from the disc's strings, for a chart of the same song to play:
+//   T <title>  /  A <artist>  /  l <ms> <note> <len>  /  c <ms> <note> <len>
+static int songshow_strings(Disc * d, const uint32_t * want, int nwant, char (*out)[96])
+{
+    uint32_t n = 0;
+    uint8_t * q = disc_unpacked(d, "DATA/COMPRESSED/PAK/qs.pak.xen", &n);
+    if (!q)
+        return 0;
+    int got = 0;
+    // its strings are UTF-16 lines: <key hex> "\L<text>"
+    for (uint32_t o = 0; o + 24 < n; o += 2) {
+        if (!(o == 0 || (q[o - 2] == '\n' && q[o - 1] == 0)))
+            continue;
+        uint32_t key = 0;
+        int k = 0;
+        for (; k < 8; k++) {
+            int c = q[o + 2 * k];
+            if (q[o + 2 * k + 1])
+                break;
+            int v = c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : -1;
+            if (v < 0)
+                break;
+            key = key << 4 | (uint32_t)v;
+        }
+        if (k != 8)
+            continue;
+        int w = -1;
+        for (int i = 0; i < nwant && w < 0; i++)
+            if (want[i] == key && !out[i][0])
+                w = i;
+        if (w < 0)
+            continue;
+        uint32_t p = o + 16;
+        while (p + 1 < n && !(q[p] == '"' && !q[p + 1]))
+            p += 2;
+        p += 2;
+        if (p + 3 < n && q[p] == '\\' && q[p + 2] == 'L')
+            p += 4;
+        int len = 0;
+        while (p + 1 < n && !(q[p] == '"' && !q[p + 1]) && !(q[p] == '\n' && !q[p + 1]) && len < 94) {
+            unsigned c = q[p] | q[p + 1] << 8;
+            if (c < 0x80)
+                out[w][len++] = (char)c;
+            else if (c < 0x800 && len < 93)
+                out[w][len++] = (char)(0xC0 | c >> 6), out[w][len++] = (char)(0x80 | (c & 63));
+            p += 2;
+        }
+        out[w][len] = 0;
+        got++;
+    }
+    free(q);
+    return got;
+}
+
+static int songshow_notes(const DEntry * e, int ne, const char * key, FILE * f, char kind)
+{
+    QV a = zone_section(e, ne, qb(key));
+    if (a.t != 0x0C || a.v + 12 > a.n)
+        return 0;
+    uint32_t at = be32(a.d + a.v), cnt = be32(a.d + a.v + 4), first = be32(a.d + a.v + 8);
+    if (((at >> 8) & 0xFF) != 0x01 || cnt < 2 || first + 4 * cnt > a.n)
+        return 0;
+    for (uint32_t i = 0; i + 1 < cnt; i += 2) {
+        uint32_t t = be32(a.d + first + 4 * i), v = be32(a.d + first + 4 * i + 4);
+        fprintf(f, "%c %u %u %u\n", kind, t, (v >> 16) & 0xFF, v & 0xFFFF);
+    }
+    return (int)cnt / 2;
+}
+
+static void write_songshows(Disc * d)
+{
+    QV list = qv_section(qb("gh_songlist")), props = qv_section(qb("permanent_songlist_props"));
+    int n = qv_count(list);
+    if (n <= 0 || props.t != 0x0A)
+        return;
+    if (n > 256)
+        n = 256;
+    static uint32_t want[512];
+    static char text[512][96];
+    static char names[256][48];
+    memset(text, 0, sizeof(text));
+    for (int i = 0; i < n; i++) {
+        uint32_t k = qv_key(qv_at(list, i));
+        QV s = {0}, v;
+        uint32_t it = 0, mk;
+        while (qv_member(props, &it, &mk, &v))
+            if (mk == k) {
+                s = v;
+                break;
+            }
+        const char * nm = qv_str(qv_get(s, "name"));
+        snprintf(names[i], sizeof(names[i]), "%s", nm ? nm : "");
+        want[2 * i] = qv_key(qv_get(s, "title"));
+        want[2 * i + 1] = qv_key(qv_get(s, "artist"));
+    }
+    songshow_strings(d, want, 2 * n, text);
+    char dir[600];
+    snprintf(dir, sizeof(dir), "%sdisc/songshow/", plat_data_dir());
+    dl_mkdirs(dir);
+    int made = 0;
+    char ipath[700];
+    snprintf(ipath, sizeof(ipath), "%sindex.txt", dir);
+    FILE * index = fopen(ipath, "w");
+    for (int i = 0; i < n; i++) {
+        if (!names[i][0])
+            continue;
+        char low[48], path[700];
+        int k = 0;
+        for (; names[i][k] && k < 47; k++)
+            low[k] = (char)tolower((unsigned char)names[i][k]);
+        low[k] = 0;
+        snprintf(path, sizeof(path), "DATA/COMPRESSED/SONGS/%s_song.pak.xen", low);
+        uint32_t size = 0;
+        uint8_t * pak = disc_unpacked(d, path, &size);
+        if (!pak)
+            continue;
+        enum { MAXE = 512 };
+        DEntry * e = malloc(MAXE * sizeof(DEntry));
+        int ne = e ? pak_entries(pak, size, e, MAXE) : 0;
+        snprintf(path, sizeof(path), "%s%s.lsn", dir, low);
+        FILE * f = fopen(path, "w");
+        if (f) {
+            fprintf(f, "T %s\nA %s\n", text[2 * i], text[2 * i + 1]);
+            char key[96];
+            snprintf(key, sizeof(key), "%s_lightshow_notes", low);
+            int nl = songshow_notes(e, ne, key, f, 'l');
+            snprintf(key, sizeof(key), "%s_cameras_notes", low);
+            int nc = songshow_notes(e, ne, key, f, 'c');
+            fclose(f);
+            if (nl + nc) {
+                made++;
+                if (index)
+                    fprintf(index, "%s.lsn\t%s\t%s\n", low, text[2 * i][0] ? text[2 * i] : names[i], text[2 * i + 1]);
+            } else
+                remove(path);
+        }
+        free(e);
+        free(pak);
+    }
+    if (index)
+        fclose(index);
+    plat_log("disc: %d songs' own lightshows and camera cuts", made);
 }
