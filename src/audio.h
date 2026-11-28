@@ -7,6 +7,9 @@
 #define MAX_STEMS 16
 
 void audio_init(void);
+#ifdef __EMSCRIPTEN__
+void audio_pump(void);         // the browser (no threads): decode what the songs need, each frame
+#endif
 
 // backing first, then the parts' stems: "<dir>/<name>" (pack.py's names have no extension: .ogg), any format
 // decoder.c reads

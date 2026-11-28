@@ -102,7 +102,12 @@ void plat_perf_trouble(void);
 void plat_present(void);
 int64_t plat_now_us(void);
 const char * plat_data_dir(void);       // saves, settings, songs/ (ends in '/')
+void plat_wait_asset(const char * path);   // browser: fetch a file that downloads in the background, if the page has it (no-op elsewhere)
 const char * plat_asset_dir(void);      // the app's own files (ends in '/')
+// the player picks their World Tour disc image in the system's file picker (a phone: Android lets an app read a
+// download only so); path: one this game can open. false: no picker here, or none picked
+bool plat_disc_pick(char * path, int size);
+bool plat_disc_remove(const char * path);   // the image gone (a picked one through the picker's own grant)
 const char * plat_app_dir(void);        // where the app's installed, to write to
 void plat_run_updater(const char * staged, const char * app, const char * old);     // returns only if it couldn't start
 // starts the audio output: mix() fills frames of 48 kHz interleaved stereo and is called from the audio thread;
@@ -111,6 +116,9 @@ void plat_audio_start(void (*mix)(int16_t * out, int frames), void (*started)(in
 // the microphone: a port (<0: none), read blocks until a grain of mono samples is in
 int plat_mic_open(int grain, int rate);
 void plat_mic_read(int port, short * out);
+#ifdef __EMSCRIPTEN__
+int plat_mic_available(int port);         // the browser: samples waiting to be read (it can't wait for them)
+#endif
 void plat_mic_close(int port);
 // a worker thread (on the Vita: on core 1 or 2, below the audio thread's priority; core 0 runs the game), or with
 // PLAT_BACKGROUND a thread below all of those (the downloader)

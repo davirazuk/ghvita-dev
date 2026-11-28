@@ -21,7 +21,7 @@ enum { MT_LOBBY = 10, MT_PICK, MT_READY, MT_START, MT_STATE, MT_OVER, MT_MODE, M
 // socket work) drops it to a few frames a second while songs are being shared. A smaller queue keeps the link full
 // without starving the game.
 #ifdef __vita__
-#define OUT_AHEAD 48
+#define OUT_AHEAD (M.start_at != 0 ? 48 : 192)     // (in the menus, sharing songs, the Vita can spare far more)
 #else
 #define OUT_AHEAD 300           // messages queued ahead before more are made (the rest wait for room)
 #endif
@@ -295,6 +295,9 @@ static void feed_out(void)
             char p[512];
             snprintf(p, sizeof(p), "%s/%s", M.out_dir, M.files[M.file_at]);
             M.out_f = fopen(p, "rb");
+            static char out_buf[65536];         // (the card read in long runs, not 1180 bytes at a time)
+            if (M.out_f)
+                setvbuf(M.out_f, out_buf, _IOFBF, sizeof(out_buf));
             uint8_t b[200];
             uint32_t sz = (uint32_t)M.sizes[M.file_at];
             memcpy(b, &sz, 4);
@@ -360,6 +363,9 @@ static void song_in(int type, const uint8_t * b, int n)
             char p[512];
             snprintf(p, sizeof(p), "%s/%s", M.in_tmp, fname);
             M.in_f = fopen(p, "wb");
+            static char in_buf[65536];          // (written to the card in long runs)
+            if (M.in_f)
+                setvbuf(M.in_f, in_buf, _IOFBF, sizeof(in_buf));
         }
     } else if (type == MT_FILE_DATA && M.receiving) {
         if (M.in_f)
@@ -655,6 +661,15 @@ void mp_poll(void)
         got(type, b, n);
     frames_flush();
     feed_out();
+    if (M.sending || M.in_f) {
+        // sharing songs: what was just queued out now, not a frame later, and the other's acknowledgements and
+        // pieces taken in again (the link turned over twice a frame: about twice as fast)
+        p2p_poll();
+        for (int k = 0; k < 800 && p2p_state() == P2P_CONNECTED && (n = p2p_recv(&type, b, sizeof(b))) >= 0; k++)
+            got(type, b, n);
+        feed_out();
+        p2p_poll();
+    }
     // the host starts the song when both are ready and both have it: three and a half seconds on, on its clock
     if (p2p_hosting() && M.me_ready && M.they_ready && M.they_have && M.my_folder[0] && M.start_at == 0) {
         // on this clock (the other one turns it into its own): each loads the song as it hears, and the song's

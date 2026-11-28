@@ -1091,7 +1091,7 @@ void config_defaults(void)
     cfg.frame_rate = 60;
     cfg.hit_ratings = 1;
     cfg.hw_length = 1;
-    snprintf(cfg.highway, sizeof(cfg.highway), "judy");
+    snprintf(cfg.highway, sizeof(cfg.highway), "axel");     // World Tour's default guitarist's (its own screen has it)
     snprintf(cfg.venue, sizeof(cfg.venue), "song");
     cfg.tilt = true;
     cfg.keep_singing = true;
@@ -1107,7 +1107,7 @@ void config_defaults(void)
     cfg.rival = 1;     // notes facing you: they read better than lying on the neck
     cfg.note_size = 2;          // big: a phone's and a Vita's screen are small
     cfg.touch_frets = 1;        // two hands, as the keyboard's A S | J K L
-    cfg.band_pictures = true;   // the picture band is what everyone likes; the 3D models are an option
+    cfg.band_pictures = false;  // the band in 3D, as World Tour's (the user, 2026-11-27: the flat pictures aren't it)
     cfg.last_diff = DIFF_MEDIUM;
     cfg.sing_diff = DIFF_MEDIUM;    // singing along judges the voice at Medium, not at the instrument's own
     plat_keys_default(cfg.key_sc, KM_COUNT);      // the keyboard's own defaults on this device
@@ -1118,7 +1118,7 @@ void config_load(void)
     config_defaults();
     int look = 0, notes_look = 0, old_flash = 0, defaults2 = 0;
     bool flat = false;   // notes_look: settings saved since notes face you by default
-    bool hw_latency_said = false, pics2 = false;
+    bool hw_latency_said = false, pics2 = false, pics3 = false, hw_axel = false;
     char path[400];
     snprintf(path, sizeof(path), "%ssettings.txt", player_dir());
     FILE * f = fopen(path, "r");
@@ -1261,6 +1261,10 @@ void config_load(void)
             cfg.band_pictures = atoi(v) != 0;
         else if (strcmp(k, "pics2") == 0)
             pics2 = true;
+        else if (strcmp(k, "pics3") == 0)
+            pics3 = true;
+        else if (strcmp(k, "hw_axel") == 0)
+            hw_axel = true;
         else if (strcmp(k, "stage_only") == 0)
             cfg.stage_only = atoi(v) != 0;
         else if (strncmp(k, "band_hue", 8) == 0 && k[8] >= '0' && k[8] <= '3' && !k[9])
@@ -1330,9 +1334,10 @@ void config_load(void)
         else if (strcmp(k, "last_song") == 0)
             snprintf(cfg.last_song, sizeof(cfg.last_song), "%s", v);
     }
-    // one-time move to the picture band: an older settings file kept the 3D models everyone hated
-    if (!pics2)
-        cfg.band_pictures = true;
+    // one-time move to the 3D band (World Tour's look; Options > Band look still offers the pictures)
+    (void)pics2;
+    if (!pics3)
+        cfg.band_pictures = false;
     if (old_flash == 3)
         cfg.engine = 1;
     // settings from before "Apply hardware latency": on only where no offset was calibrated (a calibrated one already
@@ -1346,6 +1351,9 @@ void config_load(void)
     // a settings file from before the board matched World Tour still names the old default: move it on, once
     if (!look && strcmp(cfg.highway, "classic") == 0)
         snprintf(cfg.highway, sizeof(cfg.highway), "judy");
+    // and judy's, the default till World Tour's own screen showed axel's: moved on, once (a pick made after stays)
+    if (!hw_axel && strcmp(cfg.highway, "judy") == 0)
+        snprintf(cfg.highway, sizeof(cfg.highway), "axel");
     if (!look)
         cfg.sing_along = false;     // lyrics over the top of the picture when you aren't singing: only if asked for
     if (!defaults2) {
@@ -1374,7 +1382,7 @@ void config_save(void)
             cfg.crowd_vol, cfg.lefty, cfg.show_fps, cfg.last_part, cfg.last_diff, cfg.sort, cfg.last_song, cfg.venue, cfg.no_band, cfg.sing_along, cfg.drum_layout, cfg.drum_hits);
     fprintf(f, "board_look = 1\nno_lyrics = %d\nauto_repress = %d\nflat_notes = %d\nno_wobble = %d\nfire = %d\nnote_size = %d\nno_crowd = %d\nno_vignette = %d\nno_menu_music = %d\nsing_diff = %d\n",
             cfg.no_lyrics, cfg.auto_repress, cfg.flat_notes, cfg.no_wobble, cfg.fire, cfg.note_size, cfg.no_crowd, cfg.no_vignette, cfg.no_menu_music, cfg.sing_diff);
-    fprintf(f, "band_pictures = %d\npics2 = 1\n", cfg.band_pictures);
+    fprintf(f, "band_pictures = %d\npics2 = 1\npics3 = 1\nhw_axel = 1\n", cfg.band_pictures);
     fprintf(f, "stage_only = %d\n", cfg.stage_only);
     for (int r = 0; r < 4; r++) {
         fprintf(f, "band_pick%d = %s\n", r, cfg.band_pick[r][0] ? cfg.band_pick[r] : "song");

@@ -604,11 +604,11 @@ static void unlock_decoders(void)
         pthread_mutex_unlock(&decode_lock[i]);
 }
 
-static int decode_thread(void * arg)
+// one pass of a decode worker over its stems: a chunk each where the ring has room; true if any was decoded
+static bool decode_pass(int worker)
 {
-    int worker = (int)(intptr_t)arg;
     static int16_t tmp[WORKERS][CHUNK_FRAMES * 2];
-    for (;;) {
+    {
         if (worker == 0 && preview_pending)
             start_preview();
         bool busy = false;
@@ -645,11 +645,33 @@ static int decode_thread(void * arg)
             busy = true;
         }
         pthread_mutex_unlock(&decode_lock[worker]);
-        if (!busy)
-            plat_sleep_us(4000);
+        return busy;
     }
+}
+
+static int decode_thread(void * arg)
+{
+    int worker = (int)(intptr_t)arg;
+    for (;;)
+        if (!decode_pass(worker))
+            plat_sleep_us(4000);
     return 0;
 }
+
+#ifdef __EMSCRIPTEN__
+// The browser has no threads: the main loop decodes each frame, until every ring is full (a ring holds 1.4 s, so
+// a slow frame doesn't starve the mixer)
+void audio_pump(void)
+{
+    for (int round = 0; round < 64; round++) {
+        bool busy = false;
+        for (int w = 0; w < WORKERS; w++)
+            busy |= decode_pass(w);
+        if (!busy)
+            break;
+    }
+}
+#endif
 
 void audio_init(void)
 {
@@ -683,6 +705,14 @@ static void song_unload(void)
 
 static bool song_load(const char * dir, const char * const * stems, int count)
 {
+#ifdef __EMSCRIPTEN__
+    // the browser fetches each song's audio when it's first wanted: waited for here, before the decoders lock
+    for (int i = 0; i < count && i < MAX_STEMS; i++) {
+        char path[600];
+        snprintf(path, sizeof(path), "%s/%s%s", dir, stems[i], strchr(stems[i], '.') ? "" : ".ogg");
+        plat_wait_asset(path);
+    }
+#endif
     song_unload();
     lock_decoders();
     int opened = 0;

@@ -12,6 +12,7 @@
 #include "vocals.h"
 #include "replay.h"
 #include "res.h"
+#include "disc.h"
 #ifndef __vita__
 #include <SDL2/SDL.h>
 #endif
@@ -210,6 +211,9 @@ static struct {
     int cine_shot, cine_who, cine_slot;
     double cine_t0, cine_len;
     float cine_side, cine_fade, cine_aim[3];
+    // the venue's own camera shots (a venue imported from the player's disc), and the one a close shot is on (-1 none)
+    DiscCam real[64];
+    int nreal, cine_real;
     Tex * venue_blur;                   // the venue out of focus, behind a close shot (when it has no model)
     Venue3D * venue3d;                  // the venue as a model: what's behind a close shot
     float cine_at[3];                   // what the camera's on, in the stage's axes (from the floor under the drummer)
@@ -461,16 +465,36 @@ static float ease(float k)
     return G.fstep <= 1 ? k : 1 - powf(1 - k, G.fstep);
 }
 
+// whether a member's picture sheet is there (the browser's packs carry only each role's first): picked from those
+static bool band_sheet_there(int i)
+{
+    static signed char there[64];
+    if (i < 0 || i >= 64)
+        return true;
+    if (!there[i]) {
+        char path[400];
+        snprintf(path, sizeof(path), "%sband/%s.png", plat_asset_dir(), res.band_names[i]);
+        FILE * f = fopen(path, "rb");
+        there[i] = f ? 1 : -1;
+        if (f)
+            fclose(f);
+    }
+    return there[i] > 0;
+}
+
 static void pick_band(const Song * song, uint32_t h)
 {
     static const char * roles[4] = {"drummer", "vocalist", "guitarist", "bassist"};
+    const char * taken[4] = {NULL, NULL, NULL, NULL};   // World Tour's rockers already in the band (one each)
     for (int r = 0; r < 4; r++) {
         int found[24];
         int n = 0;
         size_t len = strlen(roles[r]);
-        for (int i = 0; i < res.band_count; i++)
-            if (strncmp(res.band_names[i], roles[r], len) == 0)
-                found[n++] = i;
+        for (int pass = 0; pass < 2 && !n; pass++)
+            for (int i = 0; i < res.band_count && n < 24; i++)
+                if (strncmp(res.band_names[i], roles[r], len) == 0 &&
+                    (pass || !cfg.band_pictures || res.band_disc[i] || band_sheet_there(i)))
+                    found[n++] = i;
         G.band[r] = NULL;
         G.band_alt[r] = NULL;
         G.band3d[r] = NULL;
@@ -481,12 +505,26 @@ static void pick_band(const Song * song, uint32_t h)
         for (const char * c = roles[r]; *c; c++)
             k = (k ^ (uint8_t)*c) * 16777619u;
         int pick = found[k % n];
+        // a World Tour rocker plays one part: not the guitar and the mic at once
+        for (int j = 0; j < n && res.band_disc[pick]; j++) {
+            const char * who = strchr(res.band_names[pick], '_');
+            bool dup = false;
+            for (int q = 0; q < r && who; q++)
+                dup = dup || (taken[q] && !strcmp(taken[q], who));
+            if (!dup)
+                break;
+            pick = found[(k + j + 1) % n];
+        }
+        if (res.band_disc[pick])
+            taken[r] = strchr(res.band_names[pick], '_');
         bool own = !strcmp(cfg.band_pick[r], "custom") && cfg.rocker_moves[r][0];
         for (int j = 0; j < n; j++)
             if ((cfg.band_pick[r][0] && strcmp(res.band_names[found[j]], cfg.band_pick[r]) == 0) ||
                 (own && strcmp(res.band_names[found[j]], cfg.rocker_moves[r]) == 0))
                 pick = found[j];            // chosen in the options (their own rocker: whose moves they have)
-        G.band3d[r] = cfg.band_pictures ? NULL : res_band3d(r, own ? "custom" : res.band_names[pick], band_look(r));
+        // (World Tour's own rockers from the disc: always as World Tour has them, in 3D and in their own colours)
+        bool wt = res.band_disc[pick] && !own;
+        G.band3d[r] = cfg.band_pictures && !wt ? NULL : res_band3d(r, own ? "custom" : res.band_names[pick], wt ? 0 : band_look(r));
 #ifndef __vita__
         plat_log("band: %s plays %s", roles[r], res.band_names[pick]);
 #endif
@@ -518,6 +556,7 @@ static void pick_venue(const Song * song)
     G.venue = G.venue_lights = G.venue_blur = NULL;
     G.venue3d = NULL;
     G.cine_shot = -1;
+    G.cine_real = -1;
     G.cine_slot = -1000;
     G.venue_title = NULL;
     G.marks = NULL;
@@ -553,10 +592,32 @@ static void pick_venue(const Song * song)
                 kept_zone[0] = 0;
             } else if (!kept || strcmp(kept_zone, zone) != 0) {
                 venue3d_free(kept);
-                kept = venue3d_load(zone);
+                kept = NULL;
+                // only the player's own disc's model: the shipped ones (an old bake, turned and thinned to holes)
+                // broke up into shards behind a close shot. Without the disc the venue's picture is behind the band
+                char have[600];
+                FILE * f = NULL;
+                if (disc_venue_dir()) {
+                    snprintf(have, sizeof(have), "%s%s.v3d", disc_venue_dir(), zone);
+                    f = fopen(have, "rb");
+                }
+#ifndef __vita__
+                if (getenv("GHV_SHIPPED3D"))
+                    kept = venue3d_load(zone);  // tests: the shipped model as it was
+#endif
+                if (f) {
+                    fclose(f);
+                    kept = venue3d_load(zone);
+                }
                 snprintf(kept_zone, sizeof(kept_zone), "%s", zone);
             }
             G.venue3d = kept;
+            G.nreal = G.venue3d ? disc_cameras(zone, G.real, 64) : 0;
+#ifndef __vita__
+            if (getenv("GHV_NOREAL"))
+                G.nreal = 0;            // tests: the game's own close shots on a disc venue
+#endif
+            G.cine_real = -1;
         }
         G.marks = res_venue_marks(zone);
         G.shot_tex[0] = G.venue;
@@ -624,7 +685,7 @@ static const CineShot cine_shots[CS_COUNT] = {
     [CS_HERO] = {2, 0.0f, 2.30f, 2.05f, 38, 24, -20, -16, 2.6f, 0.21f, 0.50f},      // from the floor, legs long
     [CS_FACE] = {0, 0.07f, 1.25f, 1.12f, -28, -18, -20, -16, 1.40f, 0.50f, 0.30f},  // singer_closeup (mirrored side)
     [CS_NECK] = {1, -0.06f, 1.20f, 1.02f, -30, -18, -2, 2, 2.8f, 0.23f, 0.46f},    // from the neck's side
-    [CS_DRUMS] = {0, -0.12f, 1.35f, 1.22f, 40, 26, -35, -28, 2.00f, 0.21f, 0.29f},  // drummer_closeup
+    [CS_DRUMS] = {0, -0.12f, 1.35f, 1.22f, 52, 38, 16, 11, 2.30f, 0.21f, 0.29f},    // drummer_closeup: from above the cymbals (from below, the lens sat in the kick drum)
     [CS_LINE] = {2, 0.25f, 5.0f, 4.5f, 10, -6, -8, -6, 8.0f, 0.50f, 0.27f},         // the whole band strung across
     [CS_WAIST] = {1, -0.10f, 1.68f, 1.52f, 61, 40, -15, -11, 1.90f, 0.25f, 0.46f},  // bassist_closeup
 };
@@ -1397,6 +1458,7 @@ static void run_cues(void)
 // now and then the whole stage (the venue's own picture); a solo stays on you; Star Power cuts to you from the floor;
 // the last chord goes back to the stage for the fireworks
 static void cine_mark(int r, float m[3]);
+static void cine_target(float at[3]);
 
 // whether a shot's camera, at both ends of its move, sees who it's on past the venue
 static bool cine_clear_now(int shot, int who, float side);
@@ -1466,6 +1528,14 @@ static bool cine_in_the_way(int r)
 {
     if (G.cine_shot < 0 || G.cine_shot == CS_LINE)
         return false;
+    if (G.cine_real >= 0 && G.cine_real < G.nreal) {
+        // the venue's own shot: whoever stands right by its lens (a shot past the drummer, from beside his kit)
+        const float * e = G.real[G.cine_real].eye;
+        float mk[3];
+        cine_mark(r, mk);
+        float dx = mk[0] - e[0], dz = mk[2] - e[2];
+        return dx * dx + dz * dz < 1.5f * 1.5f;
+    }
     const CineShot * cs = &cine_shots[G.cine_shot];
     float at[3], mk[3], rad = 3.14159265f / 180;
     cine_mark(G.cine_who, at);
@@ -1519,6 +1589,7 @@ static void cine_direct(double beat, bool solo)
         any = any || (G.band[r] && G.band3d[r]);
     if (!any || cfg.stage_only || cfg.still_camera || !G.marks || cfg.backdrop) {
         G.cine_shot = -1;               // the whole stage (Venue camera "Wide shot only" too: no cuts at all)
+        G.cine_real = -1;
         return;
     }
     // a shot holds two bars, or one where two would be longer than about four and a half seconds
@@ -1531,14 +1602,18 @@ static void cine_direct(double beat, bool solo)
     static bool was_sp, was_solo;
     static int was_star = -1;
     int star = -1;
+    // on a disc venue's own wide shot: that already is the whole stage (the band in a line or the stage's picture
+    // asked for again would cut to another one every frame)
+    bool on_wide = G.cine_real >= 0 && G.cine_real < G.nreal && G.real[G.cine_real].hfov > 45;
     if (G.t < G.intro_end || G.t <= 0) {
         shot = CS_LINE;
         who = 1;
-        cut = G.cine_shot != CS_LINE;
+        cut = G.cine_shot != CS_LINE && !on_wide;
         slot = G.cine_slot;
     } else if (over) {
         shot = -1;
-        cut = G.cine_shot != -1;
+        // (a disc venue's own wide shot already is the whole stage)
+        cut = G.cine_shot != -1 && !on_wide;
         slot = G.cine_slot;
     } else if (G.sp_active && !was_sp) {
         shot = CS_HERO;
@@ -1622,7 +1697,26 @@ static void cine_direct(double beat, bool solo)
     // (the singer on the screen's right: on the left the rock meter and the highway's edge covered her from the chest
     // down)
     float side = who == 2 ? 1 : who == 3 ? -1 : who == 0 ? -1 : 1;
-    if (shot >= 0 && G.venue3d) {
+    int real = -1;
+    // the venue's own shots of them, when it has them (imported from the disc): a close one for the close shots, a
+    // wider one for the low and the waist shots, in turn
+    if (real < 0 && shot >= 0 && shot != CS_LINE && G.nreal) {
+        static int turn[4];
+        bool wide = shot == CS_HERO || shot == CS_WAIST;
+        for (int pass = 0; pass < 2 && real < 0; pass++) {
+            int n = 0, pick[64];
+            for (int i = 0; i < G.nreal; i++)
+                if (G.real[i].who == who && G.real[i].lookat >= 0 &&     // (a shot that frames nobody: World Tour's own moments)
+                    (pass || ((wide ? G.real[i].hfov > 28 && G.real[i].hfov <= 60 : G.real[i].hfov <= 28) &&
+                              G.real[i].fwd[2] < 0.35f)))   // (from behind them, out at the crowd World Tour has there)
+                    pick[n++] = i;
+            if (n)
+                real = pick[turn[who & 3]++ % n];
+        }
+        if (real >= 0 && G.real[real].lookat >= 0 && G.band[G.real[real].lookat] && G.band3d[G.real[real].lookat])
+            who = G.real[real].lookat;
+    }
+    if (shot >= 0 && G.venue3d && real < 0) {
         // the venue's really there: a camera with an amp or a wall between it and them tries the other side, then a
         // plainer shot, then gives the cut to the whole stage
         static const int8_t plainer[4] = {CS_MEDIUM, CS_WAIST, CS_FACE, CS_HERO};
@@ -1642,13 +1736,32 @@ static void cine_direct(double beat, bool solo)
         if (tries >= 10)
             shot = -1;
     }
+    // a venue from the disc has no picture of itself worth the name: the whole stage is its own wide shots instead
+    // (World Tour never shows a still), round them in turn
+    if (shot < 0 && G.nreal && G.venue3d) {
+        static int wide_turn;
+        int n = 0, pick[64];
+        for (int i = 0; i < G.nreal; i++) {
+            int l = G.real[i].lookat;
+            if (l >= 0 && l < 4 && G.real[i].hfov > 45 && G.real[i].fwd[2] < 0.35f && G.band[l] && G.band3d[l])
+                pick[n++] = i;
+        }
+        if (n) {
+            real = pick[wide_turn++ % n];
+            who = G.real[real].lookat;
+            shot = CS_MEDIUM;
+        }
+    }
     if (shot < 0 && plat_below() > 0 && !G.vocal) {
         // held upright the stage's picture shows only its middle: the guitars stood off its sides. The band's own
         // shots instead, the whole band when it would have been the stage
         shot = CS_LINE;
         who = 1;
     }
-    if (shot != G.cine_shot || who != G.cine_who) {
+    if (shot < 0 || shot == CS_LINE)
+        real = -1;
+    if (shot != G.cine_shot || who != G.cine_who || real != G.cine_real) {
+        G.cine_real = real;
         G.cine_shot = shot;
         G.cine_who = who;
         G.cine_t0 = beat;
@@ -1656,7 +1769,12 @@ static void cine_direct(double beat, bool solo)
         G.cine_side = side;
         G.cine_fade = 1;
 #ifndef __vita__
-        plat_log("cine: shot %d on %d at %.2f (%.1f ms choosing)", shot, who, G.t, (plat_now_us() - chose0) / 1000.0);
+        plat_log("cine: shot %d on %d at %.2f (%.1f ms choosing)%s", shot, who, G.t, (plat_now_us() - chose0) / 1000.0,
+                 real >= 0 ? " (the venue's own)" : "");
+        if (real >= 0 && getenv("GHV_CAMLOG"))
+            plat_log("cine: real %d: locked to %d, looks at %d (%s) at %.2f %.2f, eye %.2f %.2f %.2f, %.0f degrees", real,
+                     G.real[real].who, G.real[real].lookat, G.real[real].anchor ? "chest" : "head", G.real[real].sox,
+                     G.real[real].soy, G.real[real].eye[0], G.real[real].eye[1], G.real[real].eye[2], G.real[real].hfov);
 #endif
     }
 }
@@ -1666,8 +1784,59 @@ typedef struct {
     float ppm, yaw, pitch, dist, cx, cy;
 } CineCam;
 
+// the point a real shot looks through at the one it's on: along its own line of sight, as deep as their chest
+static void real_target(float at[3], float * depth)
+{
+    const DiscCam * rc = &G.real[G.cine_real];
+    float m[3];
+    cine_mark(G.cine_who, m);
+    m[1] += G.cine_who == 0 ? 1.0f : 1.3f;
+    float d = 0;
+    for (int c = 0; c < 3; c++)
+        d += (m[c] - rc->eye[c]) * rc->fwd[c];
+    d = d < 0.6f ? 0.6f : d;
+    for (int c = 0; c < 3; c++)
+        at[c] = rc->eye[c] + rc->fwd[c] * d;
+    if (depth)
+        *depth = d;
+}
+
 static CineCam cine_cam(double beat)
 {
+    if (G.cine_real >= 0 && G.cine_real < G.nreal) {
+        // the venue's own camera, exactly: its eye, its line of sight and its lens (the picture centred on that line)
+        const DiscCam * rc = &G.real[G.cine_real];
+        float at[3], d, t = (float)G.t, rad = 3.14159265f / 180, f[3], sx = 0, sy = 0;
+        if (rc->lookat >= 0) {
+            // as World Tour does it: from the shot's own eye, turned so their live head or chest lands where the
+            // shot puts it on the screen
+            cine_target(at);
+            d = 0;
+            for (int k = 0; k < 3; k++) {
+                f[k] = at[k] - rc->eye[k];
+                d += f[k] * f[k];
+            }
+            d = sqrtf(d);
+            d = d < 0.3f ? 0.3f : d;
+            for (int k = 0; k < 3; k++)
+                f[k] /= d;
+            sx = rc->sox, sy = rc->soy;
+        } else {
+            real_target(at, &d);
+            memcpy(f, rc->fwd, sizeof(f));
+        }
+        CineCam c;
+        float fl = f[1] < -1 ? -1 : f[1] > 1 ? 1 : f[1];
+        c.yaw = atan2f(-f[0], -f[2]) + sinf(t * 0.61f) * 0.006f;
+        c.pitch = asinf(-fl) + sinf(t * 0.47f + 1) * 0.004f;
+        c.dist = d;
+        c.ppm = SCREEN_W / (2 * d * tanf(rc->hfov * 0.5f * rad));
+        float kick = cfg.flashes < 2 ? G.kick : 0;
+        c.cx = SCREEN_W * 0.5f * (1 + sx) + sinf(t * 61) * 4 * kick;
+        c.cy = SCREEN_H * 0.5f * (1 + sy) + sinf(t * 47 + 2) * 3 * kick;
+        (void)beat;
+        return c;
+    }
     const CineShot * cs = &cine_shots[G.cine_shot];
     float u = (float)((beat - G.cine_t0) / G.cine_len);
     u = u < 0 ? 0 : u > 1 ? 1 : u;
@@ -1726,6 +1895,10 @@ static void cine_mark(int r, float m[3])
 // middle of the band for the shot of them all
 static void cine_target(float at[3])
 {
+    if (G.cine_real >= 0 && G.cine_real < G.nreal && G.cine_shot != CS_LINE && G.real[G.cine_real].lookat < 0) {
+        real_target(at, NULL);
+        return;
+    }
     if (G.cine_shot == CS_LINE) {
         float g[3], b[3], d[3];
         cine_mark(2, g);
@@ -1752,8 +1925,9 @@ static void draw_cine_back(double beat, float pulse)
         cine_target(at);
         Band3DDraw cam = {.cx = c.cx, .cy = c.cy, .ppm = c.ppm, .cam_yaw = c.yaw, .cam_pitch = c.pitch, .cam_dist = c.dist,
                           .pos = {-at[0], -at[1], -at[2]}};
+        bool night = venue3d_disc(G.venue3d);      // the disc's own venue: World Tour's dark, the show's colour on it
         for (int i = 0; i < 3; i++)
-            lit[i] = fminf(1.25f, 0.55f + 0.6f * G.stage_col[i]);
+            lit[i] = night ? 0.22f + 0.42f * G.stage_col[i] : fminf(1.25f, 0.55f + 0.6f * G.stage_col[i]);
         // the night behind everything
         gfx_rect_grad(0, 0, SCREEN_W, SCREEN_H, RGBA((int)(14 * lit[0]), (int)(12 * lit[1]), (int)(26 * lit[2]), 255), RGBA(4, 3, 8, 255));
         band3d_begin(true);
@@ -1793,6 +1967,16 @@ static void draw_cine_back(double beat, float pulse)
             }
             gfx_rect_grad(0, SCREEN_H * 0.55f, SCREEN_W, SCREEN_H * 0.45f, col3(G.key_col, 0),
                           col3(G.key_col, 0.05f + 0.07f * G.band_loud));
+            if (night) {
+                // World Tour's smoke: the stage's haze lit by the rig behind them, in the show's colours, drifting
+                for (int i = 0; i < 3; i++) {
+                    float w = SCREEN_W * (1.1f + 0.25f * i), h = SCREEN_H * (0.8f + 0.2f * i);
+                    float x = SCREEN_W * (0.5f + 0.28f * sinf((float)G.t * (0.07f + 0.03f * i) + i * 2.1f)) - c.yaw * 400;
+                    float y = SCREEN_H * (0.42f + 0.1f * i) - c.pitch * 300;
+                    float a = 0.15f + 0.08f * G.band_loud + (G.sp_active ? 0.05f : 0);
+                    gfx_sprite(dot, x - w / 2, y - h / 2, w, h, col3(i == 1 ? G.light_col : G.key_col, a));
+                }
+            }
             gfx_blend(BLEND_ALPHA);
         }
         return;
@@ -2984,7 +3168,25 @@ static void draw_band(double beat)
                     if (getenv("GHV_AIMLOG"))
                         fprintf(stderr, "aim r%d shot %d head %d at %.2f %.2f %.2f cy %.0f\n", r, G.cine_shot, head, at[0], at[1], at[2], cc.cy);
 #endif
-                    if (G.cine_fade >= 1)
+                    bool real_shot = G.cine_real >= 0 && G.cine_real < G.nreal && G.real[G.cine_real].lookat < 0;
+                    if (G.cine_real >= 0 && G.cine_real < G.nreal && G.real[G.cine_real].lookat >= 0) {
+                        // the venue's shot keeps their head or chest framed
+                        band3d_anchor(m3, &d3, G.real[G.cine_real].anchor, at);
+                        at[1] += G.real[G.cine_real].anchor == 0 ? -0.05f : 0;
+                    }
+                    if (real_shot) {
+                        // the venue's own shot: the camera's fixed point, from their spot, in their own axes
+                        float rt[3], mk[3], w[3];
+                        real_target(rt, NULL);
+                        cine_mark(r, mk);
+                        for (int c = 0; c < 3; c++)
+                            w[c] = rt[c] - mk[c];
+                        float cyw0 = cosf(d3.yaw), syw0 = sinf(d3.yaw);
+                        at[0] = cyw0 * w[0] + syw0 * w[2];
+                        at[1] = w[1];
+                        at[2] = -syw0 * w[0] + cyw0 * w[2];
+                    }
+                    if (G.cine_fade >= 1 || real_shot)
                         memcpy(G.cine_aim, at, sizeof(at));     // a cut: straight onto them
                     for (int c = 0; c < 3; c++)
                         G.cine_aim[c] += (at[c] - G.cine_aim[c]) * ease(0.06f);
@@ -3022,12 +3224,15 @@ static void draw_band(double beat)
                     spot[c] = lum * (0.80f + 0.20f * G.stage_col[c] / fmaxf(wash, 0.05f));
                 if (G.miss_pulse <= 0.15f || r != me)
                     tint = col3(spot, 1);
+                bool night = venue3d_disc(G.venue3d);      // World Tour's: half in the dark, the backlight on the edges
                 for (int c = 0; c < 3; c++) {
-                    d3.top[c] = 1.12f + G.key_col[c] * 0.16f * show;
-                    d3.bot[c] = 0.92f;
+                    d3.top[c] = (night ? 0.64f : 1.12f) + G.key_col[c] * 0.16f * show;
+                    d3.bot[c] = night ? 0.4f : 0.92f;
                     d3.rim[c] = G.sp_active ? 0.35f + 0.65f * G.key_col[c] * 0.3f : G.key_col[c];
                 }
-                d3.rim_k = cfg.light_fx ? 0 : 0.75f * (0.6f + 0.6f * on_beat * G.band_loud);
+                if (night)
+                    d3.fill = 0.22f;
+                d3.rim_k = cfg.light_fx ? 0 : (night ? 1.3f : 0.75f) * (0.6f + 0.6f * on_beat * G.band_loud);
             } else {
                 // on their mark in the venue's picture, seen as the picture was taken: from far off, 15 degrees down
                 d3.cx = m[0];
@@ -3230,10 +3435,12 @@ static float cam_eye[3];     // where the camera stands, for the HUD's lit 3D pi
 static void setup_camera(void)
 {
     // World Tour's, then lower and nearer for bigger gems, then high up to read further ahead
-    // World Tour's fitted to its own footage (the strikeline 88% down the screen, the outer lanes 35% of its width
-    // apart, the far end 45% down): a longer lens from further back and higher up
-    static const float eyes[3][3] = {{0, 5.4f, -9.5f}, {0, 4.0f, -5.5f}, {0, 5.7f, -6.9f}};
-    static const float ats[3] = {8.75f, 3.9f, 5.4f}, fovs[3] = {34, 40, 40};
+    // World Tour's fitted to World Tour itself (rendered from the player's disc: the fret buttons 87.8% down the
+    // screen, the highway 40% of its width across there; its far end 42.4% down and 12.5% across, as its
+    // highway_guitar1 has it, 160 wide and 3.2 times that at the play line): a wide lens close behind, so the
+    // highway narrows hard toward its far end
+    static const float eyes[3][3] = {{0, 4.299f, -3.132f}, {0, 4.0f, -5.5f}, {0, 5.7f, -6.9f}};
+    static const float ats[3] = {6.684f, 3.9f, 5.4f}, fovs[3] = {75.38f, 40, 40};
     G.camera = cfg.camera;
     float eye_v[3], at[3] = {0, 0, ats[cfg.camera]}, up[3] = {0, 1, 0};
     memcpy(eye_v, eyes[cfg.camera], sizeof(eye_v));
@@ -8043,6 +8250,167 @@ static void draw_song_top(void)
     }
 }
 
+// World Tour's own HUD, as its career_hud_2d_elements lay it out (DATA/COMPRESSED/PAK/qb: positions in 1280x720 / 0.7,
+// every element's texture, offset, anchor and order; the meter's and the lights' rules from its scripts): the score
+// panel (the multiplier's nixie tube, the five streak lights, the score) left of the highway, the note-streak counter
+// under it, the ROCK dome with its six Star Power tubes right of it. Checked against World Tour itself (rendered from
+// the player's own disc). The sprites are the game's hud atlas (World Tour's own art)
+static bool wt_hud_layout(void)
+{
+    return plat_below() <= 0 && !G.vocal && !(game_touch_pads && cfg.touch_frets == 2);
+}
+
+static void wt_sprite(const char * name, float x, float y, float w, float h, float px, float py, float rot, uint32_t c)
+{
+    // (px, py): the pivot as a fraction of the sprite (World Tour's just: 0 left / top .. 1 right / bottom)
+    const Sprite * sp = atlas_get(res.hud, name);
+    if (!sp)
+        return;
+    if (rot == 0)
+        gfx_sprite(sp, x - px * w, y - py * h, w, h, c);
+    else
+        sprite_rot(sp, x, y, w, h, px * sp->w, py * sp->h, rot, c);
+}
+
+static void draw_hud_wt(void)
+{
+    const float K = 0.75f * 0.7f, oy = (SCREEN_H - 720 * 0.75f) / 2, pi = 3.14159265f, t = (float)G.t;
+    // ---- the rock meter: container rock_pos (1260, 692)
+    const float rx = 1260 * K, ry = 692 * K + oy;
+    float h = band_rock();
+    G.needle += (h - G.needle) * ease(0.1f);
+    float ang = G.needle * 84 - 42;                     // degrees: +42 full, -42 empty [the meter's script]
+    const float T1 = 14, T2 = 31.5f;
+    float green = 0, yellow = 0;
+    int light;
+    if (ang > 0)
+        green = fminf(ang / T1, 1), yellow = 1, light = ang < T1 ? 1 : 2;
+    else
+        yellow = ang > -T1 ? (T1 + ang) / T1 : 0, light = ang > -T1 ? 1 : 0;
+    uint32_t red = WHITE;
+    if (ang <= -T2 && !G.failed) {
+        // in danger the red face pulses dark and back
+        float p = fmodf(t * 1000, 1300), v = 225;
+        if (p < 800) {
+            float q = fmodf(p, 400);
+            v = q < 200 ? 225 * (1 - q / 200) : 225 * (q - 200) / 200;
+        }
+        red = RGBA((int)v, (int)v, (int)v, 255);
+    }
+    bool sp_on = G.sp_active, ready = !G.sp_active && G.sp >= 0.5f;
+    if (ready) {
+        // Star Power ready: the big blue glow behind the dome pulses
+        float p = fmodf(t, 2), u = p < 1 ? p : p - 1;
+        float g = p < 1 ? 1 - u * u : u * (2 - u);
+        gfx_blend(BLEND_ADD);
+        wt_sprite("hud_star_power_ready_glow", rx - 50 * K, ry - 100 * K, 350 * K, 350 * K, 0, 0, 0,
+                  fade_alpha(RGBA(95, 205, 255, 255), g));
+        gfx_blend(BLEND_ALPHA);
+    }
+    // the six tubes round the dome, filled a sixth of the meter each: three small, three big
+    static const float bulb_rot[6] = {-47.5f, -33, -18.5f, 0, 21, 42};
+    for (int k = 0; k < 6; k++) {
+        float bs = k >= 3 ? 1.0f : 0.7f, a = bulb_rot[k] * pi / 180, c = cosf(a), sn = sinf(a);
+        float bx = rx + 128 * K, by = ry + 128 * K;
+        float tx = bx - (-160 * K) * sn, ty = by + (-160 * K) * c;        // (0, -160) turned with the bulb
+        wt_sprite("hud_rock_tube", tx, ty, 64 * bs * K, 128 * bs * K, 0.5f, 0.5f, a, WHITE);
+        float fill = clamp01(G.sp * 6 - k);
+        if (fill > 0) {
+            float off = (k >= 3 ? 32 : 40) * K;
+            float fx = tx - off * sn, fy = ty + off * c;
+            gfx_blend(BLEND_ADD);
+            wt_sprite(sp_on ? "hud_rock_tube_glow_fill_b" : "hud_rock_tube_glow_fill", fx, fy, 64 * bs * K * 0.56f,
+                      16 * bs * 3 * fill * K, 0.5f, 1, a, WHITE);
+            wt_sprite(sp_on ? "hud_rock_tube_glow_full_b" : "hud_rock_tube_glow_full", tx, ty, 64 * bs * K, 128 * bs * K, 0.5f,
+                      0.5f, a, fade_alpha(WHITE, fill * (sp_on ? 0.85f + 0.15f * sinf(t * 6) : 1)));
+            gfx_blend(BLEND_ALPHA);
+        }
+    }
+    const float B = 256 * K;
+    wt_sprite("hud_rock_bg_red", rx, ry, B, B, 0, 0, 0, red);
+    if (yellow > 0)
+        wt_sprite("hud_rock_bg_yellow", rx, ry, B, B, 0, 0, 0, fade_alpha(WHITE, yellow));
+    if (green > 0)
+        wt_sprite("hud_rock_bg_green", rx, ry, B, B, 0, 0, 0, fade_alpha(WHITE, green));
+    wt_sprite("hud_rock_lights_all", rx, ry, B, 128 * K, 0, 0, 0, WHITE);
+    if (light == 2)
+        wt_sprite("hud_rock_lights_green", rx + 128 * K, ry, 128 * K, 128 * K, 0, 0, 0, WHITE);
+    else if (light == 1)
+        wt_sprite("hud_rock_lights_yellow", rx + 128 * K, ry, 128 * K, 128 * K, 0.5f, 0, 0, WHITE);
+    else
+        wt_sprite("hud_rock_lights_red", rx, ry, 128 * K, 128 * K, 0, 0, 0, WHITE);
+    float shake = ang <= -T2 && !G.failed ? sinf(t * 47) * 1.5f : 0;
+    wt_sprite("hud_rock_needle", rx + 132 * K, ry + 165 * K, 16 * K, 128 * K, 0.75f, 0.875f, (ang + shake) * pi / 180, WHITE);
+    wt_sprite("hud_rock_body", rx, ry, B, B, 0, 0, 0, WHITE);
+
+    // ---- the score panel: container score_pos (300, 650)
+    const float sx = 300 * K, sy = 650 * K + oy;
+    int m = multiplier();
+    {
+        int base = G.sp_active ? m / 2 : m;
+        char nix[32];
+        snprintf(nix, sizeof(nix), "hud_score_nixie_%d%c", m, G.sp_active ? 'b' : 'a');
+        if (!atlas_get(res.hud, nix))
+            snprintf(nix, sizeof(nix), "hud_score_nixie_%da", base);
+        wt_sprite(nix, sx + 70 * K, sy + 90 * K, 128 * K, 128 * K, 0, 0, 0, WHITE);
+    }
+    wt_sprite("hud_score_body", sx, sy, B, B, 0, 0, 0, WHITE);
+    {
+        // the five lights: two notes of the streak each toward the next multiplier, all lit at the top one
+        int max = G.part_id == PART_BASS && !GF.on ? 6 : 4, run = G.streak;
+        int base = G.sp_active ? m / 2 : m;
+        int lights = base >= max ? 10 : run % 10;
+        const char * suf = G.sp_active ? "_blue" : base == 3 ? "_green" : base >= 4 ? "_purple" : "";
+        int full = lights / 2;
+        for (int i = 0; i < 5; i++) {
+            char n[40];
+            float ly = sy + (200 - 30 * i) * K;
+            int lit = lights > 1 && i < full ? 2 : lights > 1 && (lights & 1) && i == full ? 1 : 0;
+            snprintf(n, sizeof(n), "hud_score_light_%d%s", lit, lit ? suf : "");
+            wt_sprite(n, sx, ly, 32 * K, 32 * K, 0, 0, 0, WHITE);
+        }
+    }
+    {
+        // the score, right and bottom at (222, 70), with its shadow; it rolls up rather than jumping
+        double gap = G.score - G.shown_score;
+        G.shown_score = gap < 1 ? G.score : G.shown_score + gap * 0.25 + 1;
+        char sc[24];
+        snprintf(sc, sizeof(sc), "%ld", (long)G.shown_score);
+        float size = 30 * K / 0.7f * 0.95f, w = font_width(res.title, sc, size), lim = 175 * K;
+        if (w > lim)
+            size *= lim / w;
+        float tx = sx + 222 * K, ty = sy + 70 * K - size;
+        font_draw(res.title, sc, tx + 2, ty + 2, size, RGBA(0, 0, 0, 255), ALIGN_RIGHT);
+        font_draw(res.title, sc, tx, ty, size, WHITE, ALIGN_RIGHT);
+    }
+    if (G.mult_pop > 0.02f && G.sp_active) {
+        // the flash as Star Power comes on
+        gfx_blend(BLEND_ADD);
+        float k = 1 + 4 * (1 - G.mult_pop);
+        wt_sprite("hud_score_flash", sx + 128 * K, sy + 128 * K, 128 * K * k, 128 * K * k, 0.5f, 0.5f, 0,
+                  fade_alpha(WHITE, G.mult_pop));
+        gfx_blend(BLEND_ALPHA);
+    }
+    // ---- the note-streak counter: container counter_pos (330, 810); four dials, the ones dark on light
+    const float cx = 330 * K, cy = 810 * K + oy;
+    gfx_rect(cx + 20 * K, cy + 44 * K, 200 * K, 52 * K, RGBA(10, 10, 14, 235));
+    wt_sprite("hud_counter_body", cx - 2 * K, cy, B, 128 * K, 0, 0, 0, WHITE);
+    {
+        int st = G.streak > 9999 ? 9999 : G.streak;
+        for (int i = 1; i <= 4; i++) {
+            int dgt = st % 10;
+            st /= 10;
+            float dx = cx + (222 - 37 * i) * K, size = 24 * K / 0.7f;
+            if (i == 1)
+                gfx_rect(dx - 15 * K, cy + 46 * K, 30 * K, 48 * K, RGBA(230, 230, 230, 255));
+            char d[4];
+            snprintf(d, sizeof(d), "%d", dgt);
+            font_draw(res.title, d, dx, cy + 78 * K - size / 2, size, i == 1 ? RGBA(15, 15, 70, 255) : RGBA(230, 230, 230, 230),
+                      ALIGN_CENTER);
+        }
+    }
+}
+
 static void draw_hud(void)
 {
     if (plat_below() > 0 && game_touch_pads && !G.vocal && !G.view_mode && G.lanes > 0) {
@@ -8085,7 +8453,7 @@ vocal_strip_done:
     float t = (float)G.t;
     // where this player's words go across: the screen's middle, or with several on one device their highway's
     const float mid_x = duo.on && !G.vocal ? hud_mid_x() : SCREEN_W / 2.0f;
-    if (cfg.hit_ratings && !G.vocal && !G.paused && G.t - G.rate_t < 0.5 && G.t - G.rate_t >= 0) {
+    if (cfg.hit_ratings && !wt_hud_layout() && !G.vocal && !G.paused && G.t - G.rate_t < 0.5 && G.t - G.rate_t >= 0) {
         // the last hit's rating just below the strikeline, where it never covers a note on its way in
         static const char * const rn[4] = {"PERFECT", "GREAT", "GOOD", "MISS"};
         static const uint32_t rc[4] = {RGBA(255, 214, 70, 255), RGBA(110, 235, 130, 255), RGBA(225, 225, 235, 255),
@@ -8108,7 +8476,9 @@ vocal_strip_done:
         font_draw_shadow(res.title, t2, sx, ry, 25 * pop, with_alpha(rc[G.rate_kind], clamp01((0.5f - age) / 0.2f)),
                          ALIGN_CENTER);
     }
-    {
+    if (wt_hud_layout())
+        draw_hud_wt();
+    else {
         // laid out as World Tour's solo HUD (footage in ~/.cache/ghv-work/lampref): the score bar, the streak counter
         // under it, both a little wider than the dome, which sits on the bar
         // (placed as World Tour's footage has it: against the highway's left rail, the plates tucked just under it)
@@ -8394,19 +8764,27 @@ vocal_strip_done:
 // two on one device: a highway's projection made smaller and put in its player's half of the screen (its strikeline
 // still at the bottom)
 #define DUO_SCALE 0.62f
+// several on one device, as World Tour's band has them: the highways side by side in one row along the bottom, each
+// one's own meter and score round its own (two by two, the top row's highway ran into the bottom one's and the meters
+// sat over the band)
+static void duo_slot(int who, float * s, float * ox)
+{
+    int n = duo.players < 2 ? 2 : duo.players;
+    if (n <= 2) {
+        *s = DUO_SCALE;
+        *ox = who ? 0.47f : -0.47f;
+    } else {
+        *s = n == 3 ? 0.58f : 0.47f;
+        *ox = -1 + (2 * who + 1) / (float)n;
+    }
+}
+
 static const float * duo_proj(const float * P, int who)
 {
     static float out[DUO_MAX][16];
-    float s = duo.players > 2 ? 0.46f : DUO_SCALE;
-    float ox, oy;
-    if (duo.players <= 2) {
-        ox = who ? 0.47f : -0.47f;
-        oy = -(1 - s);
-    } else {
-        // two by two: 1 top-left, 2 top-right, 3 bottom-left, 4 bottom-right
-        ox = (who & 1) ? 0.52f : -0.52f;
-        oy = (who & 2) ? -(1 - s) * 0.52f : -(1 - s);
-    }
+    float s, ox;
+    duo_slot(who, &s, &ox);
+    float oy = -(1 - s);
     for (int c = 0; c < 4; c++) {
         out[who][c * 4 + 0] = s * P[c * 4 + 0] + ox * P[c * 4 + 3];
         out[who][c * 4 + 1] = s * P[c * 4 + 1] + oy * P[c * 4 + 3];
@@ -8416,21 +8794,24 @@ static const float * duo_proj(const float * P, int who)
     return out[who];
 }
 
-// where a player's HUD goes with several on one device: its scale and its top left corner on the screen
+// where a player's HUD goes with several on one device: its scale and its top left corner on the screen. World Tour's
+// is centred on their highway (a little smaller than it with three or four: the meter and the score stay over their
+// own); the old one stands at the outer edge
 static void duo_hud_xf(int who, float * s, float * x, float * y)
 {
-    *s = duo.players > 2 ? 0.46f : DUO_SCALE;
-    *x = 0;
-    *y = SCREEN_H * (1 - *s);
-    if (duo.players <= 2) {
-        if (who)
-            *x = SCREEN_W * (1 - *s);
-    } else {
-        if (who & 1)
-            *x = SCREEN_W * (1 - *s);
-        if (!(who & 2))
-            *y = SCREEN_H * (1 - *s) * 0.52f;
+    float hs, ox;
+    duo_slot(who, &hs, &ox);
+    if (wt_hud_layout()) {
+        *s = duo.players > 2 ? hs * 0.8f : hs;
+        *x = SCREEN_W * (ox + 1) / 2 - SCREEN_W * *s / 2;
+        *y = SCREEN_H * (1 - *s);
+        return;
     }
+    *s = hs;
+    *y = SCREEN_H * (1 - *s);
+    *x = SCREEN_W * (ox + 1) / 2 - SCREEN_W * *s / 2;
+    if (duo.players <= 2)
+        *x = who ? SCREEN_W * (1 - *s) : 0;
 }
 
 // several playing on one device: what's the screen's, not one player's. The song's progress and card once; in co-op
@@ -8489,6 +8870,12 @@ static void draw_band_top(void)
         bool right = duo.players <= 2 ? w == 1 : (w & 1);
         // (the plates' outer edge, as draw_hud puts them; the tag runs inward from it)
         float ex = right ? ox + sc * (SCREEN_W - 12) : ox + sc * 12, ty = oy + sc * (413 - 158);
+        if (wt_hud_layout()) {
+            // over World Tour's score panel, from its left edge
+            right = false;
+            ex = ox + sc * 300 * 0.525f;
+            ty = oy + sc * (650 * 0.525f - 4) - 18 * (sc / DUO_SCALE);
+        }
         if (net.on)
             snprintf(t, sizeof(t), "%.23s  %s %s", w ? versus.name : "YOU", part_name(st->part_id), diff_name(st->diff));
         else
@@ -8576,7 +8963,8 @@ void game_draw(void)
             draw_gems();
             draw_cups(true);
             draw_flames();
-            draw_rail_meter();
+            if (!wt_hud_layout())
+                draw_rail_meter();      // (World Tour's screen has no lamps along the highway: its streak is the score panel's)
             if (G.out && !G.failed) {
                 // out of a co-op: the board dark red over everything on it, till they're saved
                 uint32_t c0 = RGBA(40, 0, 0, 170), c1 = RGBA(40, 0, 0, 110);

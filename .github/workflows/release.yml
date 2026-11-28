@@ -70,13 +70,22 @@ jobs:
           fi
           arm-vita-eabi-gcc --version | head -1   # the compiler itself is needed for any Vita build
 
-      - name: The art, from the latest release
+      - name: The art, from the newest game release
         run: |
-          gh release download --pattern GHVita.vpk --dir /tmp/last
+          # the newest game release (vN), not GitHub's "latest": another kind of release can be that
+          gh release download "$(gh release list --limit 60 --exclude-drafts --json tagName -q '[.[].tagName | select(test("^v[0-9]+$"))] | sort_by(.[1:] | tonumber) | last')" --pattern GHVita.vpk --dir /tmp/last
           mkdir -p /tmp/last/x && cd /tmp/last/x && unzip -q ../GHVita.vpk
           cp -r /tmp/last/x/assets/. "$GITHUB_WORKSPACE/assets/"
           mkdir -p "$GITHUB_WORKSPACE/vita/sce_sys"
           cd /tmp/last/x/sce_sys && find . -name '*.png' -exec cp --parents {} "$GITHUB_WORKSPACE/vita/sce_sys/" \;
+          # Stage Dive's own icon and LiveArea (tools/mkicons.py) over the carried ones
+          cd "$GITHUB_WORKSPACE"
+          if [ -f vita/icons/icon0.png ]; then
+            mkdir -p vita/sce_sys/livearea/contents
+            cp vita/icons/icon0.png vita/sce_sys/icon0.png
+            cp vita/icons/livearea/bg.png vita/icons/livearea/startup.png vita/sce_sys/livearea/contents/
+            echo "Stage Dive icon and LiveArea in"
+          fi
           echo "$(find "$GITHUB_WORKSPACE/assets" -type f | wc -l) asset files"
 
       - name: The real X360 venues from this commit win over the carried art
@@ -197,7 +206,7 @@ jobs:
           notes="${{ github.event.inputs.notes }}"
           if [ -z "$notes" ]; then
             # every change since the last release, a line each
-            last=$(gh release view --json tagName -q .tagName 2>/dev/null || true)
+            last=$(gh release list --limit 60 --exclude-drafts --json tagName -q '[.[].tagName | select(test("^v[0-9]+$"))] | sort_by(.[1:] | tonumber) | last' 2>/dev/null || true)
             range=$([ -n "$last" ] && git rev-parse -q --verify "$last" >/dev/null && echo "$last..HEAD" || echo "-1")
             notes="$(git log $range --no-merges --format='- %s' | sed 's/ *\[release\]//')"
           fi
@@ -205,7 +214,7 @@ jobs:
 
       - name: The other devices' builds on this release too (the phone's APK, Windows' zip, Linux's AppImage)
         run: |
-          tag=$(gh release view --json tagName -q .tagName)
+          tag=$(gh release list --limit 60 --exclude-drafts --json tagName -q '[.[].tagName | select(test("^v[0-9]+$"))] | sort_by(.[1:] | tonumber) | last')
           mkdir -p /tmp/others
           for r in android:GHVita-android.apk windows:GHVita-windows.zip linux:GHVita-x86_64.AppImage; do
             gh release download "${r%%:*}" --pattern "${r#*:}" --dir /tmp/others --clobber 2>/dev/null || echo "no ${r#*:} yet"
@@ -221,3 +230,5 @@ jobs:
               gh workflow run "${w%%:*}.yml" --ref "${{ github.ref_name }}" && echo "started ${w%%:*}"
             fi
           done
+          # and the browser's, every release: the web page is the same build as the devices (web.yml)
+          gh workflow run web.yml --ref "${{ github.ref_name }}" && echo "started web" || echo "::warning::the browser build didn't start"

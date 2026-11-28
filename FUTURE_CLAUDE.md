@@ -1,9 +1,251 @@
 # FUTURE_CLAUDE.md — read this before working on this repo
 
-**The user rejected the browser editions.** They were removed from the repo on 2026-11-25. Do not add them back,
-and do not spend time on web/WASM/CDN work. The project is the native C game and its four device builds.
+## The user's current answers (2026-11-27) — these override older notes and any handoff file
 
-# FUTURE_CLAUDE.md — read this before working on this repo
+The user said an uploaded handoff ("HANDOFF_FOR_CLAUDE.md") "has TONS OF STUFF I DONT WANT": ask them how they
+want things done instead of following it. Their answers, asked directly:
+
+- **Every version identical**, and the **browser is one of them**: rebuilt from the same C code each release
+  (`tools/web/build_wasm.sh`). The older "user rejected the browser" notes below are out of date.
+- **Order of work**: Vita FPS → venues/models (the "pixel perfect" look) → browser → multiplayer visuals
+  (band/stage with several players, online Play Together, local 2–4 players: all three).
+- **Two versions of the look**:
+  1. **With the player's own World Tour disc** (Guitar Dream Engine route): the game reads the disc on the device
+     at runtime. Nothing from the disc goes into the repo, releases or updates.
+  2. **Without the disc**: the standalone game with our own art, for people who don't have it.
+- Game data stays out of the repo, releases and updates (CLAUDE.md rule 4). Earlier sessions added X360 textures/
+  venues to `assets/` and to `davirazuk.github.io`; the user knows. They intend to make the repo private. Do not
+  add more; plan their replacement in the no-disc version.
+- Vita FPS (user: "in songs, 3D band, every venue, unstable 60"). Done 2026-11-27, not yet in a release:
+  songs always on full clocks (the eco 333/166 start only went back to full on a CPU-late frame, GPU misses weren't
+  seen); the band's soft second pass now draws only triangles under non-opaque texels or vertex alpha
+  (`soft_triangles` in band3d.c, alpha mask from `gfx_load_alpha_mask`). Linux before/after screenshots of a close-up
+  matched (58 edge pixels). Needs a Vita check by the user.
+- **Disc import must be plug and play** (user: "I hate the whole plug in pc put the stuff in right place thing"):
+  the game finds the World Tour disc image on the device itself (Downloads, the card's root, a picker on Android)
+  and reads it there. No PC step, nothing from the disc in updates.
+
+## Disc import, later 2026-11-27 (PR #42 branch): the image is KEPT now, imports are versioned
+- **The importer no longer deletes the ISO.** `DISC_IMPORT_VER` (src/disc.c, now 3) is written to
+  `<data>disc/import.txt` when all zones and the band are in; at start-up `disc_import_current()` false + an image found
+  means convert again. Bump the version whenever importer output improves so updates reach users. Older notes below
+  that say "the image is deleted" are out of date.
+- Venues: `.v3d` is now `V3D2`: WT's own vertex lights (LevelLight nodes: point/spot, attenuation, cones, lightgroups)
+  baked per vertex in `write_zone`; band3d.c skips its fake falloff for V3D2. Cube-map textures use face 0.
+- Band (src/disc_band.inc): CAS face sliders + physique (`shape_build`), accessory skeletons from cas_acc_bones.pak
+  (hair rides the head), texture swaps (eyes/age, `.d` paths), hair shades + `modify_all_materials`, CAP decals over the
+  real skin, normal maps never picked as a picture. `write_b3d` now writes fret-hand layers (WT's
+  `GH_Rocker_Male_Fret[_Bass]_NN_D` at frets 1/6/11/16 moving BONE_GUITAR_FRET_POS, 16 groove steps), an empty FNG1,
+  JAW1 (lip sync), HED1 (nod, incl. hair ACC bones) and LID1 (blink, lid gap measured off the lid skin).
+- Offline checker: scratchpad `b3dview.py` (env BODY, LAYER=g,p, MOUTH, BLINK, NOD) renders a .b3d without the game.
+- Still open: per-finger poses (FNG1 is empty: needs WT's gh3_hnd_guit_chord_* clips found in the paks), hair sway,
+  crowd and skinned venue parts, Vita FPS check with the disc band (25-45 parts per rocker).
+
+## Late 2026-11-27: hands, updates, sharing (PR #42 branch, NOT merged: the merge needs the user)
+- Disc band hands (DISC_IMPORT_VER 4): `reach` now also turns the palm to World Tour's IK target (the fret hand faced
+  away from the neck); WT's fret clips are difference clips (0x200) added to the bind of BONE_GUITAR_FRET_POS (read as
+  absolute they put the hand on the bridge); frames hold the 6th fret; FNG1 has 16 finger sets from WT's roll3_1..4 /
+  empty clips. Verified offline with b3dview (FING=mask, HAND=1, HS=zoom) and in game.
+- Updates: the baked token (android/update_token, committed) was revoked: "Bad credentials". The repo is PUBLIC, so
+  update.c and GHVitaActivity.java now use github.com/.../releases/latest (redirect names the tag),
+  releases/download/<tag>/<file> and raw.githubusercontent.com/.../builds first: no token, no API quota (the house's
+  devices shared 60 anonymous API calls an hour -> 403). The phone no longer says "up to date" when it couldn't check.
+- Song sharing: mp_poll turns the link over twice a frame while sharing, 64 KB stdio buffers, Vita OUT_AHEAD 192 out of
+  a song. Not measured on hardware (no loopback harness found).
+- Still public: release `ghwt360-iso` (the user's ISO) - deleting it was refused to this session: the user must.
+- Open: crowd (none drawn), Vita stutter with the disc band, user says HUD/highway "messed up" (shots at 960x544 look
+  like the WT layout - need their specifics), browser search broken, hair colour on devices unverified.
+
+## Singing on every version (2026-11-27)
+
+The user: "vocals only work on the Vita". Causes: Windows/Linux opened the mic only for tests (GHV_MIC=sdl) and
+`MIC_OPTIONS` hid the singing options off Vita/Android (an older handoff's idea the user rejected); the browser has
+no threads, so the mic thread never ran (and `mic_stop` would have waited forever). Now: the computer's own mic by
+default (tests still pass GHV_MIC a file or 1), options everywhere, the browser steps the mic loop from
+`vox_update` (`mic_pump`, `plat_mic_available`). Android asks for RECORD_AUDIO through SDL at the first open.
+Not sung-tested here (no vocal chart among the starter songs; no microphone in the container).
+
+## The disc importer (2026-11-27): venues work, on the device
+
+User's words: "You're supposed to do the Xbox 360 stuff too ... the full pixel perfect ... top priority".
+Requirements: no PC step, the game finds the image itself, keeps only what it needs, **deletes the image itself**.
+
+Done (branch `ccr-08b1df06-ujabmv`, not yet on main):
+- `src/disc.c` (+ `disc.h`): `disc_find` looks for an Xbox 360 World Tour `.iso` in a PC's `~/Downloads`
+  (`GHV_DISC_DIR` for tests), a phone's `/sdcard/Download`, the Vita's `ux0:` / `ux0:data`, and the data folder;
+  `disc_import` (called at start-up in main.c, after songs_scan, with a LOADING bar) reads only
+  `DATA/COMPRESSED/ZONES/z_<zone>.pak.xen` for 18 zones and writes `data/disc/venue3d/<zone>.v3d/.v3t`
+  (+ `done.txt`); when all 18 are in, the image is deleted. `venue3d_load` prefers those files.
+- Formats (own code; layouts learnt from data + GDE's docs, **no GDE code copied**, so no licence change):
+  XDVDFS; CHNK = raw deflate 512 KB chunks; pak = 32-byte BE records (type = QB key of the extension);
+  .scn = 0xD0 materials + 0x70 World Tour mesh records (see tools/disc/README.md); .tex = 0xFACECAA7
+  dictionaries, Xenos-tiled DXT1/3/5/8888 with 8in16/8in32 swaps; band marks = `.nqb` structs
+  `{name = z_<zone>_TRG_Waypoint_<member>_Start, pos, angles}`.
+- **The game's stage space is World Tour's own** (marks match the waypoints exactly). The old
+  `tools/ghwt360_bake.py` fitted a rotation/scale to point clouds and thinned triangles to 12,000 at random: that
+  is why the shipped X360 venues were turned, too big and full of holes.
+- Tested on Linux with the user's image: 18 zones in 30 s, 211 MB (512 px textures; Vita 256 px), castle,
+  cathedral, newyork, hob, studio rendered in songs with the right textures. Python prototypes in `tools/disc/`.
+
+Not done / next, in order:
+1. **Cameras**: the zones' real camera shots (`<zone>_cameras*` arrays in the zone QBs, `LockTo`, `FOV`, `Quat`,
+   `screenoffset`; gd-game-04/docs/venues.md section 3 describes them) instead of game.c's `cine_shots` table
+   (a House of Blues close-up sits inside the bass drum).
+2. Skinned venue parts (vertex flag 0x80, skipped now), texture formats 8 / 1555 / 565 / 88 (a few parts
+   untextured), lights / lightshow, the pre-rendered wide-shot backdrops (assets/venues/*.jpg) re-made from the
+   imported geometry.
+3. **Band**: characters and instruments from `DATA/PAK/CAS` + `DATA/COMPRESSED/MODELS` (.skin + .ske + .ska),
+   same importer route.
+4. Android 11+ cannot list `/sdcard/Download` without a storage permission or the system file picker (SAF):
+   add the picker (one tap) on Android. Vita and PCs need nothing.
+5. Not built here: Vita (no VitaSDK in this container; uses `sceIoPread`), Windows (`_fseeki64`). Check CI.
+- The user's image was on a **public** release `ghwt360-iso` of `ghvita`; this session couldn't delete it
+  (proxy refuses release deletes). Remind the user to delete it and to make the repo private.
+
+## Where World Tour's gameplay look lives on the disc (2026-11-27)
+
+The user, seeing the converted venues: "it doesn't look a tiny bit like gh". Most of the screen is the highway and HUD,
+so that comes first, then the band.
+- **Names**: `DATA/COMPRESSED/PAK/dbg.pak.xen` has text tables `0x%08x name` for 111k keys (file paths, globals):
+  the way to find anything (tools/disc work dir kept them in dbg_names.txt).
+- **In-game HUD art**: `ZONES/z_in_game.pak.xen` (173 .img + 3 .tex): hud_rock_* (dome, BG green/yellow/red, lights,
+  needle, tubes), hud_score_nixie_*, hud_counter_*, band HUD, battle, vocals HUD, highway effects. A lone .img is the
+  texture dictionary's image header at 0 with the pixels from 0x1000 (tools/disc/wt.py img_file). The game's
+  hud.png atlas already has many of these (an earlier session's source-art).
+- **Layouts** (in `PAK/qb.pak.xen` + `qb.pab.xen`, one buffer: the pak's first 36 KiB then the pab; tools/qbdump.py
+  dumps a section): `career_hud_2d_elements` (rock_pos (1260,692), score_pos (300,650), Scale 0.7, every element's
+  texture / pos_off / just / rot / zoff; positions are in 1280x720 / 0.7) and `highway_guitar1` (highway_playline
+  655, height 350, top_width 160, widthOffsetFactor 2.2: bottom width 160 x 3.2; gem_start/end_scale 0.325/1.04).
+  Whether World Tour's solo HUD really uses career_hud_2d_elements (rock meter right of the highway, score left) or
+  the hud_rm_solo_* look the current game copied from footage is NOT settled: no gameplay frame on the disc
+  (In-GameMontage.bik is interviews, GHMetallica.bik a logo trailer, tutorials are drawings).
+- **Gems**: `PAK/Gem_Set_01.pak.xen` (star / HOPO gem sheets per colour, the five fret buttons, sustain, fret bar)
+  and `PAK/highway_<character>.pak.xen` (each guitarist's 512x1024 highway skin).
+- **A real reference**: GDE gd07 builds here (x86-64): SDL3 3.2.26 from its release tarball installed to a prefix;
+  gd-engine-core's deps cloned by git into gd-engine-core/build/deps with their `.gdcore-<sha>` stamps (github's
+  /archive/ is blocked), FAudio / openal-soft via -DFETCHCONTENT_SOURCE_DIR_GDCORE_{FAUDIO,OPENAL}_SRC, -DGD07_VIDEO=OFF
+  -DGD07_RUNTIME_SPIRV=OFF. `gd07 --song <id> --autoplay <iso>` with GD07_SCREENSHOT / GD07_SCREENSHOT_AT saves frames.
+
+## World Tour's gameplay screen and its venues' look (2026-11-27, later)
+
+- **HUD and highway**: `wt_hud_layout()` / `draw_hud_wt()` in game.c draw `career_hud_2d_elements` as World Tour
+  places them (rock dome right of the highway, score panel + nixie multiplier + streak counter left); the highway
+  camera in `setup_camera` matches a gd07 frame of the same song (eye {0, 4.299, -3.132}, 75.38 degrees). Lamps along
+  the highway and the hit-rating text are off in this layout. Several players on one device use it too (below).
+- **Disc venues are never a still picture**: `cine_direct` turns every "whole stage" cut into one of the venue's own
+  wide camera shots (hfov > 45, framing someone), round them in turn; the intro's band-in-a-line and the end of the
+  song stay on it (`on_wide`, or the cut repeated every frame). Shots from behind the band (`fwd[2] >= 0.35`, out at
+  World Tour's crowd, which we don't draw) are skipped while there are others.
+- **The disc's own vertex colours**: `disc.c` writes V3Vert `l[0]` grey (old readers) and `l[1..3]` the 360's
+  colour x2; `venue3d_load` takes RGB when any of `l[1..3]` is set and marks the venue `disc`. The shipped venues
+  have `l[1..3] == 0` and look as before.
+- **World Tour's night** (`venue3d_disc()`): at load the venue's light falls off with distance from the band's
+  centre (`0.28 + 0.72 / (1 + (d/13)^4)`), the show tint is `0.22 + 0.42 x stage_col`, coloured smoke drifts behind
+  the band, and the band is lit darker with a stronger backlight. Tuned against gd07's `--venuetest` shots of every
+  zone (scratch only, never committed): ours mean luminance 0.25 -> ~0.13; gd07 0.06..0.14 (its own docs say it
+  renders darker than the game). A real light model (the zone's LevelLight nodes, SH + key light + vertex lights as
+  gd-game-10/docs/render.md describes) is the next step if the user wants closer.
+- Reference renders: `GD07_VENUETEST_FRAMES=1 GD07_VENUETEST_SHOTS=<dir> gd07 --venuetest <iso>` (FRAMES=1 makes it
+  about a minute a venue instead of six), `GD07_VENUE=z_castle` for one.
+- **Local 3–4 players side by side** (`duo_slot`): one row along the bottom as World Tour's band (0.58 scale for three,
+  0.47 for four), each player's World Tour HUD centred on their own highway at 0.8 of it, the tag over the score
+  panel. Two players (and online Play Together) keep the two halves, now with the World Tour HUD each.
+- **Without the disc no venue model is used**: the shipped `assets/venue3d` (an old bake: turned, thinned to holes)
+  broke into shards behind close shots (New York, studio, House of Blues), so `G.venue3d` is only the disc's
+  (`<data>disc/venue3d/<zone>.v3d` present); the venue's picture is behind close shots as before the models.
+  `GHV_SHIPPED3D=1` loads the shipped one for tests. The game's own drummer close-up (CS_DRUMS) now looks down over
+  the cymbals (from below, the lens sat in the kick drum).
+- **The band from the disc (done, 2026-11-27 late)**. The user, after seeing the band: "wrong place or size, wrong
+  people/instruments, flat not 3D, moves don't match" (all four). `src/disc_band.inc` (included at the end of
+  disc.c: its readers) builds World Tour's own preset rockers on the device during the same import, into
+  `<data>disc/band3d/<role>_<nick>.b3d` + PNGs + `band.txt`: guitar Axel/Judy/Johnny("jonny")/Izzy/Casey, bass
+  Pandora/Midori/Clive/Eddie/Lars, vocals Casey/Izzy/Judy/Axel, drums Lars/Eddie/Clive/Pandora (names <= 15 chars:
+  res/cfg arrays are [16]). `res_band_list()` puts them in place of the game's own for the roles they cover;
+  `band3d_load` reads them from the disc folder (`model_dirs`); `pick_band` draws them always in 3D, undyed, one
+  character per band. 3D is now the default band look everywhere (`pics3` migration in songs.c).
+  - Presets: qb `Preset_Musician_Profiles_Modifiable` -> `appearance` -> each `CAS_<part>` {desc_id, CAP,
+    chosen_materials}; the part's desc is in the array named as the part; a struct's `(flag)` items name other
+    structs whose members it inherits (qv_get_d); `cas_create_a_rocker_male/female` hold the body mesh. Body descs
+    swap head textures (`replace`/`with`), the swapped file is loose under DATA/COMPRESSED/TEX.
+  - Meshes: DATA/PAK/CAS's 24 raw paks (records only read up front; entries "GZ" deflate), cas_globalpak, loose
+    DATA/COMPRESSED/MODELS (drum kits, mics). Skin: 0x70 mesh records, CPU-skin block (1-3 bone groups), UVs in
+    stream 1; 3 weights -> the 2 heaviest.
+  - Skeletons: ZONES/global.pak+pab `GH_Rocker_{Male,Female}_original`, `..._Drummer`; quaternions stored
+    CONJUGATED (with conj the computed bind equals the meshes' inverse binds exactly).
+  - Clips (100 bpm, World Tour's own generic band): guitar Guit_Dan_Joker_100 / Guit_Judita_Joker_100, bass
+    ChrisVance / Ginger, vocals Sing_RockG_Joker_100_01, drums Drum_Andy_StandardLP_{SS,HS,T1S,C2S,T3S,RS}_100_01
+    + NoTempo + SS_arms_up_120; strum GH_Rocker_{Male,Fmale}_Strum_{Norm,Bass}_Shrt_01, chord
+    GH3_Hnd_Guit_Chord_{male,fmale}_Bar1 (perm_anims; difference clips: delta x pose). Body clips drive the spine,
+    head, guitar and IK targets; arms and legs are two-bone IK onto bone_ik_hand_guitar_* / bone_ik_hand_slave_* and
+    bone_ik_foot_slave_*. Frames laid out as game.c reads them (see build_rocker's comment).
+  - Paint: CAP layers (base_tex, then each pre_layer's alpha in `color_lookup_table`'s colour at `a`%), part colours
+    by the desc's `materials`, hair by its material constant c2[1] x 2.2. The drum kit stands on an extra still bone.
+  - Prototype in Python (scratch only): skin/ske/ska/pose/cap readers mirroring the C.
+  - Not done: face shape bones (CAS_Body `bones`), physique scaling, hair physics bones, eye colour, fret-hand
+    layers (no B3D layers: the fret hand stays put), singer lip sync, WT's song-specific mocap. A rocker has 25-45
+    parts (one per mesh; textures shared when the same): more draw calls than the game's own on the Vita - check FPS.
+- Fixed on the way: `unchnk` overflowed on a last chunk whose `next` points past the file (32-bit wrap), and
+  img_decode had no 1_5_5_5 / 5_6_5 (instrument woods).
+
+### Checked on the user's PC (2026-11-28, local session)
+- The ISO is now on the PC: `~/Games/GHWT360/GHWT360.iso` (7,835,492,352 bytes, sha256 0aae740a…54e7, matches the
+  release manifest; the 40 parts are beside it). **Never point `GHV_DISC_DIR` or `~/Downloads` at that file**: the
+  import deletes the image. Test with a hard link in a scratch folder (`ln ~/Games/GHWT360/GHWT360.iso <dir>/`).
+- `releases/latest` was moved back to `v608` (`gh release edit v608 --latest`); main's builds had been failing at
+  "The art, from the latest release" since the ISO upload.
+- This branch at 69b1a2f built here for Linux (`-DPCDEPS=~/opt/pcdeps/root/usr/include`) and Vita
+  (`~/opt/vitasdk`; the VPK step needs `vita/sce_sys/*` copied from `vita/icons/` as CI does). `test/smoke.sh`: all
+  8 parts full-combo + vocals finish.
+- Import from the real ISO on Linux: 18 zones (19–28 camera shots each, `tool` 0), 18/18 rockers, ~256 MB, image
+  deleted at the end. Every zone loaded in a song (`venue = <zone>` in the data folder's settings.txt): only 4 parts
+  untextured in all of them (frathouse 2 with `c926b77e`, harbor 1, hotel 1). Local runs need the release art:
+  unzip `assets/` from the newest `vN` release's GHVita.vpk and overlay this repo's `assets/` (as linux.yml does).
+
+### State of the branches (end of 2026-11-27)
+- ghvita: everything on `ccr-08b1df06-ujabmv`, PR #42 open (its title carries `[release] [apk] [pc] [linux]`).
+  The release smoke test passes on Linux with these changes. Vita / Windows / Android not built here (CI).
+- davirazuk.github.io: PR #1 (v47) was merged by the user; PR #2 (v48, this build) open.
+- **The public `ghwt360-iso` release is marked "latest"**: the Vita's and the phone's updater read
+  `releases/latest`, get a tag that isn't `vN`, and see no update until the next real release (a new release is
+  marked latest by default). The user should delete that release and make the repo private.
+- Not done: the band imported from the disc (task: CAS .skin/.ske/.ska into B3D). Today's band is already World
+  Tour's characters (assets/band3d, an earlier X360 bake); the disc route would only matter for a no-disc build
+  that ships none of them.
+
+### Browser, same day (site v48)
+- **No band in the browser, ever**: the browser always starts with the picture band (main.c forces
+  `band_pictures`), and its packs carry only each role's first sheet (`assets/band/<role>.png`), so a song's pick
+  (`drummer_3`...) found nothing. `pick_band` now picks among members whose sheet is there (`band_sheet_there`);
+  natively all are, so nothing changes. (The other sheets were not added to the public site: rule 4.)
+- `plat_wait_asset` asks the page first: `__ghNeedAsset` returns false when no lazy pack lists the file, so optional
+  files (`.hair`, `.inst`) don't wait 60 s. band3d.c (`open_asset`) and `tex_load` call it: the menu's 3D guitarist
+  and the 3D band (Options) now arrive in the browser. The `venue3d` group is never fetched any more.
+- Rebuild: `tools/web/build_wasm.sh` with `GHV_BUILD=<commit count of the branch>` (the clone is shallow: ask the
+  API's commits `Link: ...page=N` for the count), copy `ghvita.js/.wasm` to davirazuk.github.io, bump `?v=` in its
+  index.html (4 places). `.github/workflows/web.yml` does it on each release when the `PAGES_TOKEN` secret exists.
+
+## Browser fixed 2026-11-27 (branch `ccr-08b1df06-ujabmv` in both repos, not live until merged to main)
+
+- 0 songs: the scan ran before the song audio downloaded. `davirazuk.github.io` now ships `pk_songconv.data`
+  (each starter song's `ghvita.ini`, `notes.vhc`, `album.jpg`, made by the native build) loaded in preRun, and the
+  page's loader fetches the pack holding the file the game asks for first (`__ghNeedAsset`); `song_load` waits for
+  its stems (`plat_wait_asset`).
+- Songs never started: the browser has no threads. One-shot jobs run in place (`plat_thread`), `audio_pump` runs the
+  decoders from `plat_swap`, `band3d_draw` poses on the main thread.
+- Build: `GHV_BUILD=<release> OUT=... tools/web/build_wasm.sh` (emsdk active). Proxy blocks github.com `/archive/`
+  and mpg123.de: put ports' sources in `emsdk/upstream/emscripten/cache/ports/<name>/` with `.emscripten_url`
+  holding the port's URL (mpg123 from downloads.sourceforge.net, zlib/SDL2 from their GitHub release tarballs; SDL's
+  folder renamed `SDL-release-<ver>`).
+- Test: serve the site folder, Playwright Chromium with `--use-angle=swiftshader`; Z/arrows drive the menus.
+- Also done: the page keeps the 960x544 shape (a phone held upright was cut off and half black), touch screens get
+  GHV_TOUCH and go full screen landscape on the first tap, the core pack's logo/title art are the devices'
+  (`assets/raw/*.rgba`: no World Tour logo).
+- Still to do: a CI job so the browser is rebuilt with every release (the user wants every version identical);
+  it needs a token secret to push to `davirazuk.github.io`.
+- Four players on one device: highways rows fixed (`DUO_ROW_UP`). Online Play Together and the band/stage with
+  several players are still to look at (the user said all three multiplayer modes look wrong).
+- Nothing from this session is on `main` yet: pushes to `main` were refused by the session's safety check without
+  the user's explicit "push to main". The user says they can't reply for now.
 
 ## The user's actual goal (as of 2026-11-24)
 

@@ -1,0 +1,2598 @@
+// The band from the player's own World Tour disc: its rockers (Axel, Judy, Johnny, ...) as World Tour dresses them,
+// with their instruments painted as World Tour paints them, posed by World Tour's own loops, written as the game's
+// 3D band models (band3d.c's "B3D2") into data/disc/band3d/. Part of disc.c (included at its end: its readers).
+//
+// Formats (learnt from the data and Guitar Dream Engine's format notes; no code copied):
+// - the presets: qb.pak + qb.pab's `Preset_Musician_Profiles_Modifiable`, each `{Name, appearance = {CAS_<part> =
+//   {desc_id, CAP, chosen_materials}}}`; a part's desc is in the array named as the part (`CAS_Male_Torso`), its
+//   `mesh` a path whose base name finds it in DATA/PAK/CAS's paks (32-byte records: +16 the path's key, +20 the base
+//   name's, +24 the parent .tex's), or DATA/COMPRESSED/MODELS
+// - entries may be "GZ\0\0", u32 size, 8 bytes, then raw deflate
+// - .skin: a scene (0xD0-byte materials, 0x70-byte mesh records); a skinned mesh's positions, weights and normals in
+//   its CPU block (0xCAFEBAB4 x 4, the counts of 0..3-bone groups, each group's vertex count, 4 bone bytes, the
+//   count again, 0xFACEF00x, then 32-byte vertices), its UVs in stream 1
+// - .ske: u16 bone count at 6, table offsets at 16: names, parents, ..., inverse binds, translations, rotations.
+//   The rotations are stored conjugated (as the game's row vectors have them)
+// - .ska: World Tour's compressed rotation keys (flags 0x100: a u16 frame first; w & 0x4000: short forms), byte-coded
+//   translation keys (offsets from the bind), a bone mask; difference clips (flags 0x200) compose before the pose
+// - CAP: a base texture, then layers (a texture's alpha as the mask, in a colour of `color_lookup_table`)
+
+// ------------------------------------------------------------------------------------------------ the scripts
+typedef struct {
+    const uint8_t * d;
+    uint32_t n;
+    uint8_t t;              // the value's type (0: none; 0x0A struct, 0x0C array, 0x0D key, 0x03 string, ...)
+    uint32_t v;
+} QV;
+
+typedef struct {
+    uint8_t * buf;
+    uint32_t size;
+    DEntry * e;
+    int ne;
+    struct BSec {
+        uint32_t key;
+        int entry;
+        uint32_t at;
+    } * sec;
+    int nsec;
+} QBank;
+
+static QBank qbank;
+
+static int bsec_cmp(const void * a, const void * b)
+{
+    uint32_t x = ((const struct BSec *)a)->key, y = ((const struct BSec *)b)->key;
+    return x < y ? -1 : x > y;
+}
+
+static bool qbank_load(Disc * d)
+{
+    uint32_t ks = 0, bs = 0, kn = 0, bn = 0;
+    uint8_t * k = disc_unpacked(d, "DATA/COMPRESSED/PAK/qb.pak.xen", &kn), * b = disc_unpacked(d, "DATA/COMPRESSED/PAK/qb.pab.xen", &bn);
+    (void)ks, (void)bs;
+    if (!k || !b || kn < 32) {
+        free(k);
+        free(b);
+        return false;
+    }
+    // the pak's header (its records, up to the lowest data offset) followed by the pab
+    uint32_t lo = kn;
+    for (uint32_t o = 0; o + 32 <= kn; o += 32) {
+        if (be32(k + o) == qb(".last"))
+            break;
+        uint32_t at = o + be32(k + o + 4);
+        lo = at < lo ? at : lo;
+    }
+    qbank.size = lo + bn;
+    qbank.buf = malloc(qbank.size);
+    if (!qbank.buf) {
+        free(k);
+        free(b);
+        return false;
+    }
+    memcpy(qbank.buf, k, lo);
+    memcpy(qbank.buf + lo, b, bn);
+    free(k);
+    free(b);
+    qbank.e = malloc(4096 * sizeof(DEntry));
+    qbank.ne = qbank.e ? pak_entries(qbank.buf, qbank.size, qbank.e, 4096) : 0;
+    // every section of every script, sorted by its name's key
+    int cap = 65536;
+    qbank.sec = malloc((size_t)cap * sizeof(struct BSec));
+    uint32_t tqb = qb(".qb");
+    for (int i = 0; qbank.sec && i < qbank.ne; i++) {
+        if (qbank.e[i].type != tqb)
+            continue;
+        const uint8_t * D = qbank.e[i].data;
+        uint32_t N = qbank.e[i].size;
+        for (uint32_t o = 28; o + 20 <= N && qbank.nsec < cap; o += 4)
+            if ((be32(D + o) & 0xFFFF00FFu) == 0x00200000u)
+                qbank.sec[qbank.nsec++] = (struct BSec){be32(D + o + 4), i, o};
+    }
+    if (qbank.sec)
+        qsort(qbank.sec, (size_t)qbank.nsec, sizeof(struct BSec), bsec_cmp);
+    return qbank.nsec > 0;
+}
+
+static void qbank_free(void)
+{
+    free(qbank.buf);
+    free(qbank.e);
+    free(qbank.sec);
+    memset(&qbank, 0, sizeof(qbank));
+}
+
+static QV qv_section(uint32_t key)
+{
+    QV r = {0};
+    int lo = 0, hi = qbank.nsec - 1;
+    while (lo <= hi) {
+        int m = (lo + hi) / 2;
+        if (qbank.sec[m].key < key)
+            lo = m + 1;
+        else if (qbank.sec[m].key > key)
+            hi = m - 1;
+        else {
+            const DEntry * e = &qbank.e[qbank.sec[m].entry];
+            uint32_t o = qbank.sec[m].at;
+            r.d = e->data, r.n = e->size, r.t = (uint8_t)(be32(e->data + o) >> 8), r.v = be32(e->data + o + 12);
+            return r;
+        }
+    }
+    return r;
+}
+
+// a struct's member by its name's key: its own, else one of the structs its flags name (as World Tour's own lookups)
+static QV qv_get_d(QV s, uint32_t key, int depth)
+{
+    QV r = {0};
+    if (s.t != 0x0A || s.v + 8 > s.n)
+        return r;
+    uint32_t first = be32(s.d + s.v + 4), p = first;
+    for (int n = 0; p && p + 16 <= s.n && n < 1000; n++) {
+        if (be32(s.d + p + 4) == key) {
+            r.d = s.d, r.n = s.n, r.t = (uint8_t)(be32(s.d + p) >> 8), r.v = be32(s.d + p + 8);
+            return r;
+        }
+        p = be32(s.d + p + 12);
+    }
+    p = first;
+    for (int n = 0; depth < 3 && p && p + 16 <= s.n && n < 1000; n++) {
+        uint8_t t = (uint8_t)(be32(s.d + p) >> 8);
+        if (be32(s.d + p + 4) == 0 && (t == 0x0D || t == 0x1A)) {
+            QV sub = qv_section(be32(s.d + p + 8));
+            r = qv_get_d(sub, key, depth + 1);
+            if (r.t)
+                return r;
+        }
+        p = be32(s.d + p + 12);
+    }
+    return r;
+}
+
+static QV qv_get(QV s, const char * name)
+{
+    return qv_get_d(s, qb(name), 0);
+}
+
+static int qv_count(QV a)
+{
+    return a.t == 0x0C && a.v + 12 <= a.n ? (int)be32(a.d + a.v + 4) : 0;
+}
+
+static QV qv_at(QV a, int i)
+{
+    QV r = {0};
+    int n = qv_count(a);
+    if (i < 0 || i >= n)
+        return r;
+    uint32_t first = be32(a.d + a.v + 8), o = n == 1 ? first : (first + 4u * (uint32_t)i + 4 <= a.n ? be32(a.d + first + 4u * (uint32_t)i) : 0);
+    r.d = a.d, r.n = a.n, r.t = (uint8_t)(be32(a.d + a.v) >> 8), r.v = o;
+    return r;
+}
+
+static uint32_t qv_key(QV v)
+{
+    return v.t ? v.v : 0;
+}
+
+static const char * qv_str(QV v)
+{
+    return (v.t == 0x03 || v.t == 0x04) && v.v < v.n ? (const char *)v.d + v.v : NULL;
+}
+
+static float qv_num(QV v, float def)
+{
+    if (v.t == 0x01)
+        return (float)(int32_t)v.v;
+    if (v.t == 0x02) {
+        float f;
+        memcpy(&f, &v.v, 4);
+        return f;
+    }
+    return def;
+}
+
+// a struct's members in turn (key, value); false at the end
+static bool qv_member(QV s, uint32_t * p, uint32_t * key, QV * val)
+{
+    if (s.t != 0x0A)
+        return false;
+    if (*p == 0xFFFFFFFFu)
+        return false;
+    uint32_t q = *p ? *p : be32(s.d + s.v + 4);
+    if (!q || q + 16 > s.n)
+        return false;
+    *key = be32(s.d + q + 4);
+    val->d = s.d, val->n = s.n, val->t = (uint8_t)(be32(s.d + q) >> 8), val->v = be32(s.d + q + 8);
+    uint32_t nx = be32(s.d + q + 12);
+    *p = nx ? nx : 0xFFFFFFFFu;
+    return true;
+}
+
+// a part's desc: the element of the array named as the part whose desc_id is this
+static QV cas_desc(uint32_t category, uint32_t desc_id)
+{
+    QV a = qv_section(category), none = {0};
+    for (int i = 0; i < qv_count(a); i++) {
+        QV e = qv_at(a, i);
+        if (qv_key(qv_get(e, "desc_id")) == desc_id)
+            return e;
+    }
+    return none;
+}
+
+// --------------------------------------------------------------------------------------------- the part index
+typedef struct {
+    uint32_t type, full, shrt, parent;
+    int src;
+    uint32_t off, size;
+} BEnt;
+
+typedef struct {
+    int64_t at;             // a raw pak on the disc: its first byte
+    uint8_t * mem;          // or a pak in memory (unwrapped)
+    uint32_t size;
+} BSrc;
+
+static struct {
+    BEnt * e;
+    int n, cap;
+    BSrc src[32];
+    int nsrc;
+} bidx;
+
+static void bidx_add_table(const uint8_t * tbl, uint32_t tn, int src)
+{
+    uint32_t last = qb(".last");
+    for (uint32_t o = 0; o + 32 <= tn; o += 32) {
+        uint32_t t = be32(tbl + o);
+        if (t == last)
+            break;
+        if (bidx.n >= bidx.cap) {
+            int c = bidx.cap ? bidx.cap * 2 : 4096;
+            BEnt * g = realloc(bidx.e, (size_t)c * sizeof(BEnt));
+            if (!g)
+                return;
+            bidx.e = g, bidx.cap = c;
+        }
+        bidx.e[bidx.n++] = (BEnt){t, be32(tbl + o + 16), be32(tbl + o + 20), be32(tbl + o + 24), src, o + be32(tbl + o + 4), be32(tbl + o + 8)};
+    }
+}
+
+// a raw pak on the disc: only its records are read now, its entries when they're wanted
+static void bidx_raw(Disc * d, const char * path)
+{
+    uint32_t sec = d->root, sz = d->root_size;
+    bool is_dir = true;
+    char part[128];
+    const char * p = path;
+    while (*p) {
+        const char * s = strchr(p, '/');
+        size_t n = s ? (size_t)(s - p) : strlen(p);
+        if (n >= sizeof(part) || !is_dir)
+            return;
+        memcpy(part, p, n);
+        part[n] = 0;
+        if (!dir_find(d, sec, sz, part, &sec, &sz, &is_dir))
+            return;
+        p += n + (s ? 1 : 0);
+    }
+    if (is_dir || sz < 64 || bidx.nsrc >= 32)
+        return;
+    int64_t at = d->base + (int64_t)sec * 2048;
+    uint32_t tn = 65536 < sz ? 65536 : sz;
+    uint8_t * tbl = malloc(tn);
+    if (!tbl || !rd(d, at, tbl, tn)) {
+        free(tbl);
+        return;
+    }
+    int src = bidx.nsrc++;
+    bidx.src[src] = (BSrc){at, NULL, sz};
+    bidx_add_table(tbl, tn, src);
+    free(tbl);
+}
+
+static void bidx_mem(Disc * d, const char * path)
+{
+    uint32_t cs = 0, n = 0;
+    uint8_t * m = disc_unpacked(d, path, &n);
+    (void)cs;
+    if (!m || bidx.nsrc >= 32) {
+        free(m);
+        return;
+    }
+    int src = bidx.nsrc++;
+    bidx.src[src] = (BSrc){0, m, n};
+    bidx_add_table(m, n, src);
+}
+
+static void bidx_free(void)
+{
+    for (int i = 0; i < bidx.nsrc; i++)
+        free(bidx.src[i].mem);
+    free(bidx.e);
+    memset(&bidx, 0, sizeof(bidx));
+}
+
+// an entry's bytes, unwrapped ("GZ"); the caller frees them
+static uint8_t * bent_read(Disc * d, const BEnt * e, uint32_t * size)
+{
+    const BSrc * s = &bidx.src[e->src];
+    if ((uint64_t)e->off + e->size > s->size)
+        return NULL;
+    uint8_t * raw = malloc(e->size ? e->size : 1);
+    if (!raw)
+        return NULL;
+    if (s->mem)
+        memcpy(raw, s->mem + e->off, e->size);
+    else if (!rd(d, s->at + e->off, raw, e->size)) {
+        free(raw);
+        return NULL;
+    }
+    if (e->size >= 16 && memcmp(raw, "GZ\0\0", 4) == 0) {
+        uint32_t n = be32(raw + 4);
+        uint8_t * out = n < (64u << 20) ? malloc(n ? n : 1) : NULL;
+        z_stream z;
+        memset(&z, 0, sizeof(z));
+        if (out && inflateInit2(&z, -15) == Z_OK) {
+            z.next_in = raw + 16;
+            z.avail_in = e->size - 16;
+            z.next_out = out;
+            z.avail_out = n;
+            int r = inflate(&z, Z_FINISH);
+            inflateEnd(&z);
+            if (r == Z_STREAM_END || r == Z_OK || r == Z_BUF_ERROR) {
+                free(raw);
+                *size = (uint32_t)z.total_out;
+                return out;
+            }
+        }
+        free(out);
+        free(raw);
+        return NULL;
+    }
+    *size = e->size;
+    return raw;
+}
+
+static const BEnt * bidx_find(uint32_t shrt, uint32_t type)
+{
+    for (int i = 0; i < bidx.n; i++)
+        if (bidx.e[i].shrt == shrt && bidx.e[i].type == type)
+            return &bidx.e[i];
+    return NULL;
+}
+
+static const BEnt * bidx_full(uint32_t full, uint32_t type)
+{
+    for (int i = 0; i < bidx.n; i++)
+        if (bidx.e[i].full == full && bidx.e[i].type == type)
+            return &bidx.e[i];
+    return NULL;
+}
+
+// a mesh path's base name ("models/CAR/Male/M_Metl_Torso_Axel2.skin" -> "M_Metl_Torso_Axel2")
+static void base_name(const char * path, char * out, size_t n)
+{
+    const char * b = path;
+    for (const char * p = path; *p; p++)
+        if (*p == '/' || *p == '\\')
+            b = p + 1;
+    snprintf(out, n, "%s", b);
+    char * dot = strrchr(out, '.');
+    if (dot)
+        *dot = 0;
+}
+
+// ------------------------------------------------------------------------------------------------ textures
+typedef struct {
+    uint32_t key;
+    uint8_t * rgba;
+    int w, h;
+} BTex;
+
+#define BSWAPS 16
+
+// a swap's texture name as its key is made: with ".dds" (some are cut short at ".d", some have none)
+static void swap_name(const char * in, char * out, size_t n)
+{
+    snprintf(out, n, "%s", in);
+    size_t l = strlen(out);
+    if (l > 2 && strcmp(out + l - 2, ".d") == 0)
+        out[l - 2] = 0;
+    if (!strstr(out, ".dds"))
+        strncat(out, ".dds", n - strlen(out) - 1);
+}
+
+static struct {
+    BTex t[256];
+    int n;
+    DImg * glob;            // global_model_tex's dictionaries (eyes, the skin's details)
+    int nglob;
+    uint8_t * glob_buf;
+    uint32_t swap_from[BSWAPS], swap_to[BSWAPS];     // a rocker's own texture swaps (a body's other head)
+    char swap_path[BSWAPS][200];                  // and where the one swapped in is: DATA/COMPRESSED/TEX's own file
+    int nswap;
+    Disc * disc;
+} btex;
+
+static void btex_clear(void)
+{
+    for (int i = 0; i < btex.n; i++)
+        free(btex.t[i].rgba);
+    btex.n = 0;
+    btex.nswap = 0;
+}
+
+static void btex_globals(Disc * d)
+{
+    uint32_t cs = 0, n = 0;
+    btex.glob_buf = disc_unpacked(d, "DATA/COMPRESSED/PAK/global_model_tex.pak.xen", &n);
+    (void)cs;
+    if (!btex.glob_buf)
+        return;
+    DEntry * e = malloc(512 * sizeof(DEntry));
+    int ne = e ? pak_entries(btex.glob_buf, n, e, 512) : 0;
+    btex.glob = malloc(512 * sizeof(DImg));
+    for (int i = 0; btex.glob && i < ne; i++)
+        if (e[i].type == qb(".tex"))
+            btex.nglob += tex_dict(e[i].data, e[i].size, btex.glob + btex.nglob, 512 - btex.nglob);
+    free(e);
+}
+
+static BTex * btex_keep(uint32_t key, DImg * im)
+{
+    if (!im->tried)
+        img_decode(im);
+    if (!im->rgba || btex.n >= 256)
+        return NULL;
+    BTex * t = &btex.t[btex.n++];
+    t->key = key, t->w = im->w, t->h = im->h;
+    t->rgba = im->rgba;
+    im->rgba = NULL;
+    im->tried = false;
+    return t;
+}
+
+// a texture's own file on the disc ("tex/models/.../x.dds" -> DATA/COMPRESSED/TEX/models/.../x.img.xen)
+static BTex * btex_loose(Disc * d, uint32_t key, const char * path)
+{
+    char p[300];
+    const char * r = path;
+    if (!strncasecmp(r, "tex/", 4) || !strncasecmp(r, "tex\\", 4))
+        r += 4;
+    snprintf(p, sizeof(p), "DATA/COMPRESSED/TEX/%s", r);
+    for (char * q = p; *q; q++)
+        if (*q == '\\')
+            *q = '/';
+    char * dot = strrchr(p, '.');
+    if (dot && dot > strrchr(p, '/'))
+        *dot = 0;
+    strncat(p, ".img.xen", sizeof(p) - strlen(p) - 1);
+    uint32_t cs = 0, n = 0;
+    uint8_t * u = disc_unpacked(d, p, &n);
+    (void)cs;
+    BTex * t = NULL;
+    if (u && n > 0x1000) {
+        DImg im = {0};
+        im.key = key, im.dict = u, im.dict_size = n, im.pos = 0, im.rel = 0x1000;
+        t = btex_keep(key, &im);
+        free(im.rgba);
+    }
+    free(u);
+    return t;
+}
+
+// a texture by its key: decoded once a rocker; from the part's own dictionary, a lone .img among the paks, the global
+// ones, or (a rocker's own swap) its own file
+static BTex * btex_get(Disc * d, uint32_t key, DImg * dict, int ndict)
+{
+    const char * swap = NULL;
+    for (int i = 0; i < btex.nswap; i++)
+        if (btex.swap_from[i] == key)
+            key = btex.swap_to[i], swap = btex.swap_path[i];
+    for (int i = 0; i < btex.n; i++)
+        if (btex.t[i].key == key)
+            return &btex.t[i];
+    for (int i = 0; i < ndict; i++)
+        if (dict[i].key == key)
+            return btex_keep(key, &dict[i]);
+    const BEnt * e = bidx_full(key, qb(".img"));
+    if (e) {
+        uint32_t n = 0;
+        uint8_t * b = bent_read(d, e, &n);
+        BTex * t = NULL;
+        if (b && n > 0x1000) {
+            DImg im = {0};
+            im.key = key, im.dict = b, im.dict_size = n, im.pos = 0, im.rel = 0x1000;
+            t = btex_keep(key, &im);
+            free(im.rgba);
+        }
+        free(b);
+        if (t)
+            return t;
+    }
+    for (int i = 0; i < btex.nglob; i++)
+        if (btex.glob[i].key == key) {
+            DImg im = btex.glob[i];
+            return btex_keep(key, &im);
+        }
+    return swap ? btex_loose(d, key, swap) : NULL;
+}
+
+// a normal map, not a picture: red and green about the middle, blue all but gone (two-channel) or high (three)
+static bool btex_normal(const BTex * t)
+{
+    if (!t || t->w * t->h < 64)
+        return false;
+    double m[3] = {0};
+    long n = (long)t->w * t->h;
+    for (long i = 0; i < n; i++)
+        for (int c = 0; c < 3; c++)
+            m[c] += t->rgba[i * 4 + c];
+    for (int c = 0; c < 3; c++)
+        m[c] /= n;
+    return fabs(m[0] - 128) < 24 && fabs(m[1] - 128) < 24 && (m[2] < 16 || m[2] > 180);
+}
+
+// --------------------------------------------------------------------------------------------- skins
+typedef struct {
+    uint32_t key, shader, tex[8];
+    int ntex;
+    float c2[8][4];
+    int nc2;
+} BMat;
+
+// a material's picture: its colour slot (after the normal map), else the first there is; never a normal map
+static BTex * mat_picture(Disc * d, const BMat * mat, DImg * dict, int nd, uint32_t * src)
+{
+    for (int pass = 0; mat && pass < 2; pass++)
+        for (int k = pass ? 0 : 1; k < mat->ntex; k++) {
+            BTex * t = btex_get(d, mat->tex[k], dict, nd);
+            if (t && t->w >= 16 && !btex_normal(t)) {
+                if (src)
+                    *src = mat->tex[k];
+                return t;
+            }
+        }
+    return NULL;
+}
+
+typedef struct {
+    uint32_t mat;
+    int nv, nt;
+    float * pos, * nrm, * uv;
+    uint8_t (*bones)[3];
+    float (*w)[3];
+    uint16_t * idx;
+} BMesh;
+
+typedef struct {
+    BMat mats[64];
+    int nmat;
+    BMesh m[64];
+    int nm;
+} BSkin;
+
+static void skin_free(BSkin * s)
+{
+    for (int i = 0; i < s->nm; i++) {
+        free(s->m[i].pos);
+        free(s->m[i].nrm);
+        free(s->m[i].uv);
+        free(s->m[i].bones);
+        free(s->m[i].w);
+        free(s->m[i].idx);
+    }
+    s->nm = 0;
+}
+
+static void hend3n(uint32_t v, float * n)
+{
+    int x = (int)(v & 0x7FF), y = (int)((v >> 11) & 0x7FF), z = (int)((v >> 22) & 0x3FF);
+    x = x & 0x400 ? x - 0x800 : x, y = y & 0x400 ? y - 0x800 : y, z = z & 0x200 ? z - 0x400 : z;
+    n[0] = x / 1023.0f, n[1] = y / 1023.0f, n[2] = z / 511.0f;
+}
+
+static bool skin_parse(const uint8_t * d, uint32_t size, BSkin * s)
+{
+    memset(s, 0, sizeof(*s));
+    if (size < 0x40)
+        return false;
+    int nmat = be16(d + 0x22);
+    uint32_t p = 0x30;
+    for (int i = 0; i < nmat && i < 64; i++) {
+        if (p + 0xD0 > size)
+            return false;
+        BMat * m = &s->mats[s->nmat++];
+        m->key = be32(d + p), m->shader = be32(d + p + 0x70);
+        uint32_t nt = be32(d + p + 0x88), ot = be32(d + p + 0x8C), n2 = be32(d + p + 0x80), o2 = be32(d + p + 0x84);
+        for (uint32_t k = 0; k < nt && k < 8 && p + ot + 4 * k + 4 <= size; k++)
+            m->tex[m->ntex++] = be32(d + p + ot + 4 * k);
+        for (uint32_t k = 0; k < n2 && k < 8 && p + o2 + 16 * k + 16 <= size; k++, m->nc2++)
+            for (int c = 0; c < 4; c++)
+                m->c2[k][c] = bef(d + p + o2 + 16 * k + 4 * c);
+        uint32_t step = be32(d + p + 0x94);
+        if (step < 0xD0 || p + step > size)
+            return false;
+        p += step;
+    }
+    uint32_t sc = 0x20 + be32(d + 0x24);
+    if (sc + 16 > size || be32(d + sc) != 0xBABEFACEu)
+        return false;
+    uint32_t B = sc + 8 + be32(d + sc + 4);
+    if (B + 0x90 > size)
+        return false;
+    uint32_t nmesh = be32(d + B + 0x4C), om = be32(d + B + 0x80);
+    for (uint32_t k = 0; k < nmesh && s->nm < 64; k++) {
+        uint32_t mo = B + om + 0x70 * k;
+        if (mo + 0x70 > size)
+            break;
+        uint32_t fl = be32(d + mo + 0x24), stride = be32(d + mo + 0x28) & 0xFF, cnt = be32(d + mo + 0x44);
+        uint32_t ni = cnt >> 16, nv = cnt & 0xFFFF, prim = be32(d + mo + 0x64);
+        if (!(fl & 0x80) || prim != 4 || !nv || ni < 3)
+            continue;           // (only the skinned triangle lists: every character part is)
+        uint32_t vo = B + be32(d + mo + 0x10) + 0x20, io = B + be32(d + mo + 0x58) + 0x20, sb = B + be32(d + mo + 0x5C);
+        if (vo + nv * stride > size || io + ni * 2 > size || sb + 32 > size || be32(d + sb) != 0xCAFEBAB4u)
+            continue;
+        // the first UV set's place in stream 1
+        uint32_t uvo = 0;
+        bool uvh = (fl & 0x40) != 0, have_uv = false;
+        {
+            uint32_t off = 0;
+            if (fl & 0x10)
+                off += 4;
+            if (fl & 0x4000)
+                off += 4;
+            for (uint32_t t = fl >> 16; t && !have_uv; t >>= 2)
+                if (t & 3)
+                    uvo = off, have_uv = true;
+        }
+        BMesh * m = &s->m[s->nm];
+        memset(m, 0, sizeof(*m));
+        m->mat = be32(d + mo + 0x34);
+        m->nv = (int)nv, m->nt = (int)(ni / 3);
+        m->pos = malloc(nv * 12), m->nrm = malloc(nv * 12), m->uv = calloc(nv, 8);
+        m->bones = calloc(nv, 3), m->w = calloc(nv, 12), m->idx = malloc((size_t)m->nt * 6);
+        if (!m->pos || !m->nrm || !m->uv || !m->bones || !m->w || !m->idx) {
+            s->nm++;
+            skin_free(s);
+            return false;
+        }
+        for (uint32_t i = 0; i < (uint32_t)m->nt * 3; i++) {
+            m->idx[i] = be16(d + io + 2 * i);
+            if (m->idx[i] >= nv)
+                m->idx[i] = 0;
+        }
+        for (uint32_t i = 0; have_uv && i < nv; i++) {
+            const uint8_t * u = d + vo + i * stride + uvo;
+            m->uv[i * 2] = uvh ? half(be16(u)) : bef(u);
+            m->uv[i * 2 + 1] = uvh ? half(be16(u + 2)) : bef(u + 4);
+        }
+        uint32_t q = sb + 32, vi = 0;
+        for (int nb = 0; nb < 4; nb++) {
+            uint32_t groups = be32(d + sb + 16 + 4 * nb);
+            for (uint32_t g = 0; g < groups; g++) {
+                if (q + 16 > size)
+                    break;
+                uint32_t gv = be32(d + q);
+                uint8_t bb[4];
+                memcpy(bb, d + q + 4, 4);
+                q += 12;
+                if ((be32(d + q) & 0xFFFFFFF0u) != 0xFACEF000u)
+                    break;
+                q += 4;
+                for (uint32_t j = 0; j < gv && vi < nv && q + 32 <= size; j++, vi++, q += 32) {
+                    for (int c = 0; c < 3; c++)
+                        m->pos[vi * 3 + c] = bef(d + q + 4 * c);
+                    uint32_t ww = be32(d + q + 12);
+                    float w0 = (ww & 0xFFFF) / 65535.0f, w1 = (ww >> 16) / 65535.0f;
+                    hend3n(be32(d + q + 16), m->nrm + vi * 3);
+                    int nbones = nb < 1 ? 1 : nb;
+                    for (int c = 0; c < nbones; c++)
+                        m->bones[vi][c] = bb[c];
+                    m->w[vi][0] = nbones == 1 ? 1 : w0;
+                    m->w[vi][1] = nbones == 1 ? 0 : nbones == 2 ? 1 - w0 : w1;
+                    m->w[vi][2] = nbones == 3 ? fmaxf(0, 1 - w0 - w1) : 0;
+                }
+            }
+        }
+        if (vi != nv) {
+            s->nm++;
+            skin_free(s);
+            return false;
+        }
+        s->nm++;
+    }
+    return s->nm > 0;
+}
+
+// ------------------------------------------------------------------------------------------- skeletons
+#define BBONES 128
+typedef struct {
+    int n;
+    uint32_t name[BBONES];
+    int parent[BBONES];
+    float t[BBONES][3], q[BBONES][4];      // the bind, as column vectors have it (the file's rotations conjugated)
+    float ib[BBONES][12];                   // the inverse bind (3 x 4, columns)
+} BSke;
+
+// the bones a part's own accessory skeleton placed (hair, chains...): World Tour moves them by its physics, never
+// the clips (which have them on the pelvis): they ride the bone they hang from, as they were made
+static bool bacc[BBONES];
+
+static bool ske_parse(const uint8_t * d, uint32_t size, BSke * s)
+{
+    memset(s, 0, sizeof(*s));
+    if (size < 48)
+        return false;
+    int n = be16(d + 6);
+    if (n <= 0 || n > BBONES)
+        return false;
+    uint32_t o[8];
+    for (int i = 0; i < 8; i++)
+        o[i] = be32(d + 16 + 4 * i);
+    if (o[0] + 4 * n > size || o[1] + 4 * n > size || o[5] + 64 * n > size || o[6] + 16 * n > size || o[7] + 16 * n > size)
+        return false;
+    s->n = n;
+    for (int i = 0; i < n; i++)
+        s->name[i] = be32(d + o[0] + 4 * i);
+    for (int i = 0; i < n; i++) {
+        uint32_t pk = be32(d + o[1] + 4 * i);
+        s->parent[i] = -1;
+        for (int j = 0; j < n && pk; j++)
+            if (s->name[j] == pk)
+                s->parent[i] = j;
+        for (int c = 0; c < 3; c++)
+            s->t[i][c] = bef(d + o[6] + 16 * i + 4 * c);
+        for (int c = 0; c < 4; c++)
+            s->q[i][c] = bef(d + o[7] + 16 * i + 4 * c);
+        s->q[i][0] = -s->q[i][0], s->q[i][1] = -s->q[i][1], s->q[i][2] = -s->q[i][2];
+        // the file's row-vector inverse bind, transposed: a column matrix
+        float M[16];
+        for (int k = 0; k < 16; k++)
+            M[k] = bef(d + o[5] + 64 * i + 4 * k);
+        for (int r = 0; r < 3; r++)
+            for (int c = 0; c < 4; c++)
+                s->ib[i][r * 4 + c] = M[c * 4 + r];
+    }
+    return true;
+}
+
+static int ske_bone(const BSke * s, const char * name)
+{
+    uint32_t k = qb(name);
+    for (int i = 0; i < s->n; i++)
+        if (s->name[i] == k)
+            return i;
+    return -1;
+}
+
+// a part's accessory skeleton (desc's acc_skeleton, a "GZ" packed .ske of the whole body in cas_acc_bones) laid on
+// the rocker's own: the bones the desc lists (acc_bones) as that skeleton has them, hung from its bones
+static void acc_overlay(Disc * d, BSke * rs, QV desc)
+{
+    QV sk = qv_get(desc, "acc_skeleton"), list = qv_get(desc, "acc_bones");
+    const BEnt * e = sk.t && qv_count(list) ? bidx_full(qv_key(sk), qb(".ske")) : NULL;
+    uint32_t n = 0;
+    uint8_t * raw = e ? bent_read(d, e, &n) : NULL;
+    if (!raw)
+        return;
+    uint8_t * un = NULL;
+    uint32_t un_n = 0;
+    if (n > 16 && raw[0] == 'G' && raw[1] == 'Z') {
+        un_n = be32(raw + 4);
+        un = un_n && un_n < (1u << 20) ? malloc(un_n) : NULL;
+        z_stream z;
+        memset(&z, 0, sizeof(z));
+        if (un && inflateInit2(&z, -15) == Z_OK) {
+            z.next_in = raw + 16, z.avail_in = n - 16, z.next_out = un, z.avail_out = un_n;
+            int r = inflate(&z, Z_FINISH);
+            inflateEnd(&z);
+            if (r != Z_STREAM_END || z.total_out != un_n) {
+                free(un);
+                un = NULL;
+            }
+        }
+    }
+    static BSke a;
+    bool ok = ske_parse(un ? un : raw, un ? un_n : n, &a);
+    free(un);
+    free(raw);
+    int got = 0;
+    for (int i = 0; ok && i < qv_count(list); i++) {
+        uint32_t k = qv_key(qv_at(list, i));
+        int ia = -1, ir = -1, pr = -1;
+        for (int j = 0; j < a.n; j++)
+            ia = a.name[j] == k ? j : ia;
+        for (int j = 0; j < rs->n; j++)
+            ir = rs->name[j] == k ? j : ir;
+        if (ia < 0 || ir < 0)
+            continue;
+        uint32_t pk = a.parent[ia] >= 0 ? a.name[a.parent[ia]] : 0;
+        for (int j = 0; j < rs->n && pk; j++)
+            pr = rs->name[j] == pk ? j : pr;
+        if (pr < 0 || pr >= ir)
+            continue;
+        rs->parent[ir] = pr;
+        memcpy(rs->t[ir], a.t[ia], 12);
+        memcpy(rs->q[ir], a.q[ia], 16);
+        memcpy(rs->ib[ir], a.ib[ia], 48);
+        bacc[ir] = true;
+        got++;
+    }
+    if (got)
+        plat_log("disc band: %d accessory bones", got);
+}
+
+// ----------------------------------------------------------------------------------------------- clips
+typedef struct {
+    float f;
+    float v[4];
+} BKey;
+
+typedef struct {
+    uint32_t flags;
+    float dur;
+    int nb;
+    BKey * rk[BBONES], * tk[BBONES];
+    int nr[BBONES], nt[BBONES];
+} BClip;
+
+static void clip_free(BClip * c)
+{
+    for (int b = 0; b < BBONES; b++) {
+        free(c->rk[b]);
+        free(c->tk[b]);
+    }
+    memset(c, 0, sizeof(*c));
+}
+
+static bool clip_parse(const uint8_t * d, uint32_t size, BClip * c)
+{
+    memset(c, 0, sizeof(*c));
+    const uint32_t a = 0x20;
+    if (size < 0x100 || be32(d + a) != 0x68)
+        return false;
+    c->flags = be32(d + a + 4);
+    c->dur = bef(d + a + 8);
+    int nb = be16(d + a + 0xC);
+    c->nb = nb > BBONES ? BBONES : nb;
+    uint32_t oq = be32(d + a + 0x58), ot = be32(d + a + 0x5C), oqs = be32(d + a + 0x60), ots = be32(d + a + 0x64);
+    if (oqs + 2 * nb > size || ots + 2 * nb > size || oq > size || ot > size)
+        return false;
+    bool single = (c->flags & 0x40) != 0, sep = (c->flags & 0x100) != 0;
+    uint32_t o = oq;
+    for (int b = 0; b < nb; b++) {
+        uint32_t end = o + be16(d + oqs + 2 * b);
+        if (end > size)
+            return false;
+        int cap = single ? (int)((end - o) / 16) + 1 : (int)((end - o) / 3) + 1;
+        BKey * k = b < BBONES && end > o ? malloc((size_t)cap * sizeof(BKey)) : NULL;
+        int n = 0;
+        for (uint32_t p = o; p < end && k && n < cap;) {
+            if (single) {
+                for (int i = 0; i < 4; i++)
+                    k[n].v[i] = bef(d + p + 4 * i);
+                k[n].f = 0;
+                k[n].v[0] = -k[n].v[0], k[n].v[1] = -k[n].v[1], k[n].v[2] = -k[n].v[2];
+                n++, p += 16;
+                continue;
+            }
+            uint32_t st = p, fr = 0;
+            if (sep)
+                fr = be16(d + p), p += 2;
+            uint16_t w = be16(d + p);
+            p += 2;
+            if (!sep)
+                fr = w & 0x7FF;
+            int cc[3] = {0, 0, 0};
+            if (!(w & 0x4000)) {
+                for (int i = 0; i < 3; i++)
+                    cc[i] = (int16_t)be16(d + p + 2 * i);
+                p += 6;
+            } else if (!(w & 0x3800))
+                p += 1;
+            else {
+                static const uint16_t bits[3] = {0x2000, 0x1000, 0x0800};
+                for (int i = 0; i < 3; i++)
+                    if (w & bits[i])
+                        cc[i] = d[p++];
+                    else {
+                        p += (p - st) & 1;
+                        cc[i] = (int16_t)be16(d + p);
+                        p += 2;
+                    }
+            }
+            p += (p - st) & 1;
+            float x = cc[0] / 32768.0f, y = cc[1] / 32768.0f, z = cc[2] / 32768.0f, n2 = x * x + y * y + z * z;
+            k[n].f = (float)fr;
+            // conjugated, as the skeleton's (column vectors)
+            k[n].v[0] = -x, k[n].v[1] = -y, k[n].v[2] = -z, k[n].v[3] = sqrtf(fmaxf(0, 1 - n2));
+            n++;
+        }
+        if (b < BBONES)
+            c->rk[b] = k, c->nr[b] = n;
+        else
+            free(k);
+        o = end;
+    }
+    o = ot;
+    for (int b = 0; b < nb; b++) {
+        uint32_t end = o + be16(d + ots + 2 * b);
+        if (end > size)
+            return false;
+        int cap = (int)((end - o) / 2) + 2;
+        BKey * k = b < BBONES && end > o ? malloc((size_t)cap * sizeof(BKey)) : NULL;
+        int n = 0;
+        for (uint32_t p = o; p < end && k && n < cap;) {
+            if (single) {
+                for (int i = 0; i < 3; i++)
+                    k[n].v[i] = bef(d + p + 4 * i);
+                k[n].f = 0;
+                n++, p += 16;
+                continue;
+            }
+            uint8_t bb = d[p++];
+            float fr;
+            if (bb & 0x40)
+                fr = (float)(bb & 0x3F);
+            else
+                fr = (float)(int16_t)be16(d + p), p += 2;
+            if (bb & 0x80) {
+                if (n)
+                    memcpy(k[n].v, k[n - 1].v, 12);
+                p += p & 1;
+            } else {
+                uint32_t al = (p + 15) & ~15u;
+                if (al + 12 > size)
+                    break;
+                for (int i = 0; i < 3; i++)
+                    k[n].v[i] = bef(d + al + 4 * i);
+                p = al + 12;
+            }
+            k[n].f = fr;
+            n++;
+        }
+        if (b < BBONES)
+            c->tk[b] = k, c->nt[b] = n;
+        else
+            free(k);
+        o = end;
+    }
+    return true;
+}
+
+static int clip_frames(const BClip * c)
+{
+    return (int)(c->dur * 60 + 0.5f);
+}
+
+// a bone's rotation (true) and translation (true) at a frame (60 a second), where the clip has them
+static bool clip_rot(const BClip * c, int b, float f, float q[4])
+{
+    if (b >= c->nb || !c->nr[b])
+        return false;
+    const BKey * k = c->rk[b];
+    int n = c->nr[b], i = 1;
+    if (f <= k[0].f || n == 1) {
+        memcpy(q, k[0].v, 16);
+        return true;
+    }
+    while (i < n && k[i].f < f)
+        i++;
+    if (i >= n) {
+        memcpy(q, k[n - 1].v, 16);
+        return true;
+    }
+    float t = (f - k[i - 1].f) / fmaxf(1e-6f, k[i].f - k[i - 1].f), s = 1;
+    if (k[i - 1].v[0] * k[i].v[0] + k[i - 1].v[1] * k[i].v[1] + k[i - 1].v[2] * k[i].v[2] + k[i - 1].v[3] * k[i].v[3] < 0)
+        s = -1;
+    float l = 0;
+    for (int c2 = 0; c2 < 4; c2++) {
+        q[c2] = k[i - 1].v[c2] * (1 - t) + s * k[i].v[c2] * t;
+        l += q[c2] * q[c2];
+    }
+    l = 1 / sqrtf(fmaxf(l, 1e-12f));
+    for (int c2 = 0; c2 < 4; c2++)
+        q[c2] *= l;
+    return true;
+}
+
+static bool clip_pos(const BClip * c, int b, float f, float v[3])
+{
+    if (b >= c->nb || !c->nt[b])
+        return false;
+    const BKey * k = c->tk[b];
+    int n = c->nt[b], i = 1;
+    if (f <= k[0].f || n == 1) {
+        memcpy(v, k[0].v, 12);
+        return true;
+    }
+    while (i < n && k[i].f < f)
+        i++;
+    if (i >= n) {
+        memcpy(v, k[n - 1].v, 12);
+        return true;
+    }
+    float t = (f - k[i - 1].f) / fmaxf(1e-6f, k[i].f - k[i - 1].f);
+    for (int c2 = 0; c2 < 3; c2++)
+        v[c2] = k[i - 1].v[c2] * (1 - t) + k[i].v[c2] * t;
+    return true;
+}
+
+// ------------------------------------------------------------------------------------------------- posing
+typedef struct {
+    const BSke * s;
+    float lq[BBONES][4], lt[BBONES][3];
+    float wq[BBONES][4], wt[BBONES][3];
+} BPose;
+
+static void qnorm(float q[4])
+{
+    float l = 1 / sqrtf(fmaxf(q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3], 1e-12f));
+    for (int i = 0; i < 4; i++)
+        q[i] *= l;
+}
+
+static void pose_bind(BPose * p, const BSke * s)
+{
+    p->s = s;
+    memcpy(p->lq, s->q, sizeof(p->lq));
+    memcpy(p->lt, s->t, sizeof(p->lt));
+}
+
+static void pose_clip(BPose * p, const BClip * c, float f, bool diff)
+{
+    for (int b = 0; b < p->s->n; b++) {
+        float q[4], t[3];
+        if (bacc[b])
+            continue;
+        if (clip_rot(c, b, f, q)) {
+            if (diff) {
+                float o[4];
+                qmul(q, p->lq[b], o);
+                memcpy(p->lq[b], o, 16);
+            } else
+                memcpy(p->lq[b], q, 16);
+            qnorm(p->lq[b]);
+        }
+        if (clip_pos(c, b, f, t))
+            for (int k = 0; k < 3; k++)
+                p->lt[b][k] = diff ? p->lt[b][k] + t[k] : (c->flags & 0x40) ? t[k] : p->s->t[b][k] + t[k];
+    }
+}
+
+// the rocker's own build (Create-a-Rocker's face sliders and physique): on each bone an extra move, turn and scale
+// in its own axes (x along the bone), the scale passed on to the bones under it or not (no_propagate). Applied to
+// every pose, so the IK and every baked frame see the same body; all zero / one: World Tour's plain skeleton
+static struct {
+    bool on;
+    float dt[BBONES][3], dq[BBONES][4], sc[BBONES][3];
+    bool keep[BBONES];                  // the scale stays on this bone alone
+    float ws[BBONES][3];                // (each pose: the scale each bone hands down)
+} bshape;
+
+static void shape_clear(void)
+{
+    memset(&bshape, 0, sizeof(bshape));
+    for (int b = 0; b < BBONES; b++) {
+        bshape.dq[b][3] = 1;
+        for (int k = 0; k < 3; k++)
+            bshape.sc[b][k] = bshape.ws[b][k] = 1;
+    }
+}
+
+static void pose_world(BPose * p)
+{
+    for (int i = 0; i < p->s->n; i++) {
+        int pa = p->s->parent[i];
+        float lq[4], lt[3];
+        memcpy(lq, p->lq[i], 16);
+        memcpy(lt, p->lt[i], 12);
+        if (bshape.on) {
+            qmul(p->lq[i], bshape.dq[i], lq);
+            qnorm(lq);
+            for (int k = 0; k < 3; k++) {
+                lt[k] += bshape.dt[i][k];
+                // the parent's handed-down scale stretches the way to this joint
+                lt[k] *= pa >= 0 && pa < i ? bshape.ws[pa][k] : 1;
+                bshape.ws[i][k] = (pa >= 0 && pa < i ? bshape.ws[pa][k] : 1) * (bshape.keep[i] ? 1 : bshape.sc[i][k]);
+            }
+        }
+        if (pa < 0 || pa >= i) {
+            memcpy(p->wq[i], lq, 16);
+            memcpy(p->wt[i], lt, 12);
+            continue;
+        }
+        qmul(p->wq[pa], lq, p->wq[i]);
+        qnorm(p->wq[i]);
+        float r[3];
+        qrot(p->wq[pa], lt, r);
+        for (int k = 0; k < 3; k++)
+            p->wt[i][k] = p->wt[pa][k] + r[k];
+    }
+}
+
+static void qconj(const float q[4], float o[4])
+{
+    o[0] = -q[0], o[1] = -q[1], o[2] = -q[2], o[3] = q[3];
+}
+
+static void set_world_rot(BPose * p, int i, const float q[4])
+{
+    int pa = p->s->parent[i];
+    if (pa < 0) {
+        memcpy(p->lq[i], q, 16);
+        return;
+    }
+    float c[4];
+    qconj(p->wq[pa], c);
+    qmul(c, q, p->lq[i]);
+    qnorm(p->lq[i]);
+}
+
+static void qfrom_dirs(const float a0[3], const float b0[3], float q[4])
+{
+    float a[3], b[3], la = sqrtf(a0[0] * a0[0] + a0[1] * a0[1] + a0[2] * a0[2]), lb = sqrtf(b0[0] * b0[0] + b0[1] * b0[1] + b0[2] * b0[2]);
+    if (la < 1e-6f || lb < 1e-6f) {
+        q[0] = q[1] = q[2] = 0, q[3] = 1;
+        return;
+    }
+    for (int k = 0; k < 3; k++)
+        a[k] = a0[k] / la, b[k] = b0[k] / lb;
+    float c[3] = {a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]};
+    float dd = a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    if (dd < -0.9999f) {
+        q[0] = 0, q[1] = 1, q[2] = 0, q[3] = 0;
+        return;
+    }
+    q[0] = c[0], q[1] = c[1], q[2] = c[2], q[3] = 1 + dd;
+    qnorm(q);
+}
+
+// b0 and b1 turned so b2's joint reaches the target, the bend kept in its own plane
+static void two_bone(BPose * p, int b0, int b1, int b2, const float target[3])
+{
+    if (b0 < 0 || b1 < 0 || b2 < 0)
+        return;
+    pose_world(p);
+    float S[3], E[3], X[3], es[3], ex[3], st[3];
+    memcpy(S, p->wt[b0], 12), memcpy(E, p->wt[b1], 12), memcpy(X, p->wt[b2], 12);
+    for (int k = 0; k < 3; k++)
+        es[k] = S[k] - E[k], ex[k] = X[k] - E[k], st[k] = target[k] - S[k];
+    float a = sqrtf(es[0] * es[0] + es[1] * es[1] + es[2] * es[2]), b = sqrtf(ex[0] * ex[0] + ex[1] * ex[1] + ex[2] * ex[2]);
+    float dist = sqrtf(st[0] * st[0] + st[1] * st[1] + st[2] * st[2]);
+    if (a < 1e-5f || b < 1e-5f)
+        return;
+    dist = fminf(fmaxf(dist, fabsf(a - b) + 1e-4f), a + b - 1e-4f);
+    float n[3] = {-es[1] * ex[2] + es[2] * ex[1], -es[2] * ex[0] + es[0] * ex[2], -es[0] * ex[1] + es[1] * ex[0]};
+    float ln = sqrtf(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
+    if (ln < 1e-6f)
+        n[0] = 0, n[1] = 0, n[2] = 1, ln = 1;
+    for (int k = 0; k < 3; k++)
+        n[k] /= ln;
+    float cur = acosf(fmaxf(-1, fminf(1, (es[0] * ex[0] + es[1] * ex[1] + es[2] * ex[2]) / (a * b))));
+    float want = acosf(fmaxf(-1, fminf(1, (a * a + b * b - dist * dist) / (2 * a * b))));
+    float ang = want - cur, s2 = sinf(-ang / 2), qa[4] = {n[0] * s2, n[1] * s2, n[2] * s2, cosf(-ang / 2)}, nq[4];
+    qmul(qa, p->wq[b1], nq);
+    set_world_rot(p, b1, nq);
+    pose_world(p);
+    float sx[3];
+    for (int k = 0; k < 3; k++)
+        sx[k] = p->wt[b2][k] - S[k];
+    float qs[4];
+    qfrom_dirs(sx, st, qs);
+    qmul(qs, p->wq[b0], nq);
+    set_world_rot(p, b0, nq);
+}
+
+// a vector (x, y, z) or one number for all three
+static bool qv_vec3(QV v, float o[3])
+{
+    if (v.t == 0x06 && v.v + 16 <= v.n) {
+        for (int k = 0; k < 3; k++) {
+            uint32_t u = be32(v.d + v.v + 4 + 4 * k);
+            memcpy(&o[k], &u, 4);
+        }
+        return true;
+    }
+    if (v.t == 0x01 || v.t == 0x02) {
+        o[0] = o[1] = o[2] = qv_num(v, 0);
+        return true;
+    }
+    return false;
+}
+
+// a struct's "(flag) = name"
+static bool qv_flag(QV st, const char * name)
+{
+    uint32_t it = 0, key, want = qb(name);
+    QV val;
+    while (qv_member(st, &it, &key, &val))
+        if (key == 0 && (val.t == 0x0D || val.t == 0x1A) && val.v == want)
+            return true;
+    return false;
+}
+
+// a flag on the struct or on one of the structs its flags name (as qv_get_d looks members up)
+static bool qv_flag_deep(QV st, const char * name, int depth)
+{
+    if (qv_flag(st, name))
+        return true;
+    uint32_t it = 0, key;
+    QV val;
+    while (depth < 3 && qv_member(st, &it, &key, &val))
+        if (key == 0 && (val.t == 0x0D || val.t == 0x1A) && qv_flag_deep(qv_section(val.v), name, depth + 1))
+            return true;
+    return false;
+}
+
+// degrees about x, y, z (each in the bone's own axes, x first) as a turn
+static void euler_q(const float e[3], float q[4])
+{
+    float o[4] = {0, 0, 0, 1};
+    for (int a = 0; a < 3; a++) {
+        float h = e[a] * 3.14159265f / 360, r[4] = {0, 0, 0, cosf(h)}, t[4];
+        r[a] = sinf(h);
+        qmul(o, r, t);
+        memcpy(o, t, 16);
+    }
+    memcpy(q, o, 16);
+}
+
+// one bone's change: scaling (added to 1), translation (metres), rotation (degrees), each at fraction f of the way
+// from "from" to "to" (direct: a physique's own "value")
+static void shape_bone(const BSke * s, QV entry, float f, bool direct)
+{
+    int b = -1;
+    uint32_t bk = qv_key(qv_get(entry, "Bone"));
+    for (int i = 0; i < s->n && b < 0; i++)
+        if (s->name[i] == bk)
+            b = i;
+    if (b < 0)
+        return;
+    static const char * const kinds[3] = {"scaling", "translation", "rotation"};
+    for (int k = 0; k < 3; k++) {
+        QV c = qv_get(entry, kinds[k]);
+        if (c.t != 0x0A)
+            continue;
+        float v[3], a[3], z[3];
+        if (direct) {
+            if (!qv_vec3(qv_get(c, "value"), v))
+                continue;
+        } else {
+            if (!qv_vec3(qv_get(c, "from"), a) || !qv_vec3(qv_get(c, "to"), z))
+                continue;
+            for (int i = 0; i < 3; i++)
+                v[i] = a[i] + (z[i] - a[i]) * f;
+        }
+        if (k == 0) {
+            for (int i = 0; i < 3; i++)
+                bshape.sc[b][i] += v[i];
+            if (qv_flag(c, "no_propagate"))
+                bshape.keep[b] = true;
+        } else if (k == 1) {
+            for (int i = 0; i < 3; i++)
+                bshape.dt[b][i] += v[i];
+        } else {
+            float q[4], o[4];
+            euler_q(v, q);
+            qmul(bshape.dq[b], q, o);
+            qnorm(o);
+            memcpy(bshape.dq[b], o, 16);
+        }
+        bshape.on = true;
+    }
+}
+
+// the preset's build on its skeleton: CAS_Body's face sliders through CAR_Bones_<sex>_Face (a slider's value is the
+// fraction of the way from each bone's "from" to its "to" over the group's min..MAX, 0..1 when not given, beyond
+// both ends as the presets set some), then CAS_Physique's own bone transforms
+static void shape_build(const BSke * s, QV body, QV physique, bool female)
+{
+    shape_clear();
+    QV sliders = qv_get(body, "bones"), table = qv_section(qb(female ? "CAR_Bones_Female_Face" : "CAR_Bones_Male_Face"));
+    int ng = qv_count(table), used = 0;
+    for (int g = 0; g < ng && sliders.t == 0x0A; g++) {
+        QV grp = qv_at(table, g);
+        QV val = qv_get_d(sliders, qv_key(qv_get(grp, "group_name")), 3);
+        if (!val.t)
+            continue;
+        float lo = qv_num(qv_get(grp, "min"), 0), hi = qv_num(qv_get(grp, "MAX"), 1);
+        float f = (qv_num(val, 0) - lo) / (hi - lo != 0 ? hi - lo : 1);
+        QV bl = qv_get(grp, "bones");
+        for (int i = 0; i < qv_count(bl); i++)
+            shape_bone(s, qv_at(bl, i), f, false);
+        used++;
+    }
+    QV extra = qv_get(physique, "additional_bone_transforms");
+    for (int i = 0; i < qv_count(extra); i++)
+        shape_bone(s, qv_at(extra, i), 0, true);
+    plat_log("disc band: build: %d face sliders, %d body transforms", used, qv_count(extra));
+}
+
+// each bone's skin matrix (3 x 4 rows): its posed world times its inverse bind
+static void pose_skin(BPose * p, float (*out)[12])
+{
+    pose_world(p);
+    for (int i = 0; i < p->s->n; i++) {
+        const float * q = p->wq[i];
+        float x = q[0], y = q[1], z = q[2], w = q[3];
+        float R[9] = {1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w),
+                      2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w),
+                      2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)};
+        const float * IB = p->s->ib[i];
+        if (bshape.on)          // the bone's own scale (handed down and kept), in its own axes: R S
+            for (int r = 0; r < 3; r++)
+                for (int k = 0; k < 3; k++)
+                    R[r * 3 + k] *= bshape.ws[i][k] * (bshape.keep[i] ? bshape.sc[i][k] : 1);
+        for (int r = 0; r < 3; r++) {
+            for (int c = 0; c < 4; c++) {
+                float v = 0;
+                for (int k = 0; k < 3; k++)
+                    v += R[r * 3 + k] * IB[k * 4 + c];
+                out[i][r * 4 + c] = v + (c == 3 ? p->wt[i][r] : 0);
+            }
+        }
+    }
+}
+
+// ------------------------------------------------------------------------------------------------ a rocker
+typedef struct {
+    uint8_t * rgba;
+    int w, h;
+} BImg;
+
+static uint32_t path_key(const char * path)
+{
+    char b[256];
+    snprintf(b, sizeof(b), "%s", path);
+    for (char * p = b; *p; p++)
+        if (*p == '/')
+            *p = '\\';
+    return qb(b);
+}
+
+// the colour table's hair shade of a colour: only the reds and oranges have one (hairred_3 for red_3...)
+static uint32_t hair_shade(uint32_t key)
+{
+    static const char * const fam[3] = {"red_orange", "red", "orange"};
+    char n[32], h[40];
+    for (int f = 0; f < 3; f++)
+        for (int i = 1; i <= 5; i++) {
+            snprintf(n, sizeof(n), "%s_%d", fam[f], i);
+            if (qb(n) == key) {
+                snprintf(h, sizeof(h), "hair%s", n);
+                return qb(h);
+            }
+        }
+    return 0;
+}
+
+static const float * color_of(uint32_t name)
+{
+    QV t = qv_section(qb("color_lookup_table")), c = qv_get_d(qv_get_d(t, name, 0), qb("diffuse"), 0);
+    static float out[3];
+    if (qv_count(c) < 3)
+        return NULL;
+    for (int i = 0; i < 3; i++)
+        out[i] = qv_key(qv_at(c, i)) / 255.0f;
+    return out;
+}
+
+// a value of a CAP entry that names a texture: a key, or a path
+static uint32_t tex_ref(QV v)
+{
+    const char * s = qv_str(v);
+    return s ? path_key(s) : qv_key(v);
+}
+
+// a CAP entry's picture: its base, then each layer's mask (its alpha, else its brightness) in its colour
+static bool cap_paint(Disc * d, QV e, DImg * dict, int ndict, BImg * out, BTex * under)
+{
+    uint32_t base_key = tex_ref(qv_get(e, "base_tex"));
+    BTex * base = btex_get(d, base_key, dict, ndict);
+    if (!base)
+        return false;
+    // a blank base (Global_Blank_Head: flat grey) is World Tour's canvas for makeup: the layers go on the material's
+    // own picture (the face) instead
+    if (under && under->w >= 16) {
+        // (by its name, else by look: nearly every texel within a little of the mean)
+        long n = (long)base->w * base->h, near = 0;
+        double m[3] = {0};
+        for (long i = 0; i < n; i++)
+            for (int c = 0; c < 3; c++)
+                m[c] += base->rgba[i * 4 + c] / (double)n;
+        for (long i = 0; i < n; i++) {
+            const uint8_t * px = base->rgba + i * 4;
+            near += fabs(px[0] - m[0]) < 16 && fabs(px[1] - m[1]) < 16 && fabs(px[2] - m[2]) < 16;
+        }
+        if (base_key == path_key("tex\\models\\characters\\global\\global_blank_head_dnc.dds") ||
+            base_key == path_key("tex\\models\\Characters\\Global\\Global_Blank_Head_dnc.dds") || near > n * 95 / 100)
+            base = under;
+    }
+    int W = base->w, H = base->h;
+    float * f = malloc((size_t)W * H * 4 * sizeof(float));
+    if (!f)
+        return false;
+    for (int i = 0; i < W * H * 4; i++)
+        f[i] = base->rgba[i] / 255.0f;
+    // the layers under the paint, then over it (makeup, the lips): each its texture's alpha (else brightness) as the
+    // mask, in its colour or its own
+    QV lists[3] = {qv_get(e, "pre_layer"), qv_get(e, "layers"), qv_get(e, "post_layer")};
+    int n0 = qv_count(lists[0]), n1 = qv_count(lists[1]);
+    for (int li = 0; li < n0 + n1 + qv_count(lists[2]); li++) {
+        QV L = li < n0 ? qv_at(lists[0], li) : li < n0 + n1 ? qv_at(lists[1], li - n0) : qv_at(lists[2], li - n0 - n1);
+        BTex * t = btex_get(d, tex_ref(qv_get(L, "texture")), dict, ndict);
+        if (!t)
+            continue;
+        QV cv = qv_get(L, "Color");
+        const float * col = cv.t ? color_of(qv_key(cv)) : NULL;
+        float op = qv_num(qv_get(L, "a"), 100) / 100.0f;
+        bool has_alpha = false;
+        for (int i = 0; i < t->w * t->h && !has_alpha; i++)
+            has_alpha = t->rgba[i * 4 + 3] < 250;
+        for (int y = 0; y < H; y++)
+            for (int x = 0; x < W; x++) {
+                const uint8_t * s = t->rgba + ((size_t)(y * t->h / H) * t->w + x * t->w / W) * 4;
+                float m = (has_alpha ? s[3] : (s[0] + s[1] + s[2]) / 3.0f) / 255.0f * op;
+                float * o = f + ((size_t)y * W + x) * 4;
+                for (int c = 0; c < 3; c++) {
+                    float v = s[c] / 255.0f * (col ? col[c] : 1);
+                    o[c] = o[c] * (1 - m) + v * m;
+                }
+            }
+    }
+    out->w = W, out->h = H;
+    out->rgba = malloc((size_t)W * H * 4);
+    if (out->rgba)
+        for (int i = 0; i < W * H * 4; i++)
+            out->rgba[i] = (uint8_t)(fminf(1, fmaxf(0, f[i])) * 255 + 0.5f);
+    free(f);
+    return out->rgba != NULL;
+}
+
+// the game's vertex (band3d.c's B3Vert)
+typedef struct {
+    float p[3], n[3], uv[2];
+    uint8_t j[4], w[4];
+} BVert;
+
+typedef struct {
+    char tex[32];
+    int vc, tc;
+    BVert * v;
+    uint16_t * idx;
+} BOut;
+
+typedef struct {
+    BOut p[96];
+    int n;
+} BOuts;
+
+// World Tour faces +z, the game's models -z: turned half round
+static void flip(float * v)
+{
+    v[0] = -v[0], v[2] = -v[2];
+}
+
+static void png_out(const char * dir, const char * name, const uint8_t * rgba, int w, int h, const float * tint)
+{
+    uint8_t * c = NULL;
+    if (tint) {
+        c = malloc((size_t)w * h * 4);
+        if (!c)
+            return;
+        for (int i = 0; i < w * h; i++) {
+            // (past white the whole colour comes down together: its hue kept, not the reds clipped to orange)
+            float v[3], top = 255;
+            for (int k = 0; k < 3; k++)
+                v[k] = rgba[i * 4 + k] * tint[k], top = v[k] > top ? v[k] : top;
+            for (int k = 0; k < 3; k++)
+                c[i * 4 + k] = (uint8_t)(v[k] * 255 / top);
+            c[i * 4 + 3] = rgba[i * 4 + 3];
+        }
+    }
+    char path[700];
+    snprintf(path, sizeof(path), "%s%s.png", dir, name);
+    stbi_write_png(path, w, h, 4, c ? c : rgba, w * 4);
+    free(c);
+}
+
+// the pictures a rocker's parts have written, so two parts on the same picture share one file (the Vita's memory)
+static struct {
+    uint32_t src;
+    float tint[3];
+    char name[32];
+} written[96];
+static int nwritten;
+
+// one part of the rocker (a .skin) into the game's parts, its pictures written beside them
+static void rocker_part(Disc * d, const char * mesh, QV app, QV desc, const char * dir, const char * tag, BOuts * outs,
+                        const float * skin_tone, float head_tone[3], int fixed_bone)
+{
+    char bn[128];
+    base_name(mesh, bn, sizeof(bn));
+    const BEnt * e = bidx_find(qb(bn), qb(".skin"));
+    uint8_t * sk = NULL, * tx = NULL;
+    uint32_t skn = 0, txn = 0;
+    if (e) {
+        sk = bent_read(d, e, &skn);
+        const BEnt * te = bidx_full(e->parent, qb(".tex"));
+        if (!te)
+            te = bidx_find(qb(bn), qb(".tex"));
+        tx = te ? bent_read(d, te, &txn) : NULL;
+    } else {
+        // a loose one: DATA/COMPRESSED/MODELS/<path after models/>.skin.xen (and its .tex)
+        char p[300], rest[256];
+        const char * r = mesh;
+        if (!strncasecmp(r, "models/", 7) || !strncasecmp(r, "models\\", 7))
+            r += 7;
+        snprintf(rest, sizeof(rest), "%s", r);
+        for (char * q = rest; *q; q++)
+            if (*q == '\\')
+                *q = '/';
+        char * dot = strrchr(rest, '.');
+        if (dot)
+            *dot = 0;
+        snprintf(p, sizeof(p), "DATA/COMPRESSED/MODELS/%s.skin.xen", rest);
+        sk = disc_unpacked(d, p, &skn);
+        snprintf(p, sizeof(p), "DATA/COMPRESSED/MODELS/%s.tex.xen", rest);
+        tx = disc_unpacked(d, p, &txn);
+    }
+    if (!sk) {
+        plat_log("disc band: no %s", mesh);
+        free(tx);
+        return;
+    }
+    static DImg dict[256];
+    int nd = tx ? tex_dict(tx, txn, dict, 256) : 0;
+    static BSkin s;
+    if (!skin_parse(sk, skn, &s)) {
+        plat_log("disc band: %s isn't a skin", bn);
+        free(sk);
+        free(tx);
+        return;
+    }
+    // the rocker's own paint (CAP, by material) and colours (chosen_materials, by the desc's own material list)
+    uint32_t cap_mat[8];
+    BImg cap_img[8];
+    int ncap = 0;
+    QV caps = qv_get(app, "CAP");
+    for (int i = 0; i < qv_count(caps) && ncap < 8; i++) {
+        QV c = qv_at(caps, i);
+        QV mn = qv_get(c, "Material");
+        BTex * under = NULL;
+        for (int k = 0; mn.t && k < s.nmat && !under; k++)
+            if (s.mats[k].key == qv_key(mn))
+                under = mat_picture(d, &s.mats[k], dict, nd, NULL);
+        if (mn.t && cap_paint(d, c, dict, nd, &cap_img[ncap], under))
+            cap_mat[ncap++] = qv_key(mn);
+    }
+    uint32_t tint_mat[4];
+    float tint_col[4][3];
+    int ntint = 0;
+    QV chosen = qv_get(app, "chosen_materials"), named = qv_get(desc, "materials");
+    // modify_all_materials (hair, the common settings say): material1's colour on every material of the part, from
+    // the table's hair shade of it ("hair" + name) when there is one
+    bool all_mats = qv_flag_deep(desc, "modify_all_materials", 0);
+    float all_col[3];
+    bool all_on = false;
+    for (int i = 0; i < 4; i++) {
+        char k[16];
+        snprintf(k, sizeof(k), "material%d", i + 1);
+        QV cv = qv_get(chosen, k);
+        const float * col = NULL;
+        if (cv.t && all_mats && i == 0 && hair_shade(qv_key(cv)))
+            col = color_of(hair_shade(qv_key(cv)));
+        if (!col)
+            col = cv.t ? color_of(qv_key(cv)) : NULL;
+        if (col && all_mats && i == 0) {
+            memcpy(all_col, col, 12);
+            all_on = true;
+        } else if (col && i < qv_count(named)) {
+            tint_mat[ntint] = qv_key(qv_at(named, i));
+            memcpy(tint_col[ntint++], col, 12);
+        }
+    }
+    // the head's own skin colour, for the parts of the body World Tour paints at run time
+    for (int k = 0; k < s.nmat; k++)
+        if (s.mats[k].key == qb("CAR_Male_Head") || s.mats[k].key == qb("CAR_Female_Head")) {
+            BTex * t = mat_picture(d, &s.mats[k], dict, nd, NULL);
+            if (t) {
+                double sum[3] = {0};
+                int n = 0;
+                for (int y = t->h / 3; y < t->h * 2 / 3; y++)
+                    for (int x = t->w / 3; x < t->w * 2 / 3; x++, n++)
+                        for (int c = 0; c < 3; c++)
+                            sum[c] += t->rgba[((size_t)y * t->w + x) * 4 + c];
+                for (int c = 0; n && c < 3; c++)
+                    head_tone[c] = (float)(sum[c] / n / 255);
+            }
+        }
+    for (int mi = 0; mi < s.nm && outs->n < 96; mi++) {
+        BMesh * m = &s.m[mi];
+        const BMat * mat = NULL;
+        for (int k = 0; k < s.nmat; k++)
+            if (s.mats[k].key == m->mat)
+                mat = &s.mats[k];
+        BOut * o = &outs->p[outs->n];
+        snprintf(o->tex, sizeof(o->tex), "%s_%02d", tag, outs->n);
+        // its picture: the paint, else the material's colour slot (after the normal map), else the first there is
+        const uint8_t * px = NULL;
+        int pw = 0, ph = 0;
+        float tint[3] = {1, 1, 1};
+        bool tinted = false;
+        uint32_t src = 0;
+        for (int k = 0; mat && k < ncap && !px; k++)
+            if (cap_mat[k] == mat->key)
+                px = cap_img[k].rgba, pw = cap_img[k].w, ph = cap_img[k].h, src = mat->key ^ 0xCA9CA9u;
+        if (mat && !px) {
+            BTex * t = mat_picture(d, mat, dict, nd, &src);
+            if (t)
+                px = t->rgba, pw = t->w, ph = t->h;
+        }
+        if (mat && mat->shader == 0x6F3F03F3u && mat->nc2 > 1) {
+            for (int c = 0; c < 3; c++)
+                tint[c] = fminf(2, mat->c2[1][c] * 2.2f);       // hair: its colour
+            tinted = true;
+        }
+        bool hair = mat && all_on;
+        if (mat && all_on) {
+            memcpy(tint, all_col, 12);
+            tinted = true;
+        }
+        for (int k = 0; mat && k < ntint; k++)
+            if (tint_mat[k] == mat->key) {
+                memcpy(tint, tint_col[k], 12);
+                tinted = true;
+            }
+        uint8_t flat[8 * 8 * 4];
+        bool skin_slot = mat && mat->shader == 0x4EC03414u;    // the body's skin: World Tour paints it at run time
+        if (!px || (skin_slot && mat->ntex > 1 && !btex_get(d, mat->tex[1], dict, nd))) {
+            const float * c = skin_tone ? skin_tone : head_tone;
+            for (int i = 0; i < 64; i++)
+                flat[i * 4] = (uint8_t)(c[0] * 255), flat[i * 4 + 1] = (uint8_t)(c[1] * 255), flat[i * 4 + 2] = (uint8_t)(c[2] * 255), flat[i * 4 + 3] = 255;
+            if (!px || skin_slot)
+                px = flat, pw = 8, ph = 8, src = 0x5C1E70E5u;
+        }
+        if (!tinted)
+            tint[0] = tint[1] = tint[2] = 1;
+        // hair: World Tour's hair shader brings the strands' grey to the colour on average (the portraits' hair is the
+        // table's diffuse), so the tint is over the texture's own mean brightness where it's opaque
+        if (tinted && hair && px && pw * ph > 64) {
+            double sum = 0;
+            long n = 0;
+            for (long i = 0; i < (long)pw * ph; i++)
+                if (px[i * 4 + 3] > 128)
+                    sum += (px[i * 4] + px[i * 4 + 1] + px[i * 4 + 2]) / (3.0 * 255), n++;
+            float mean = n > 16 ? (float)(sum / n) : 0;
+            if (mean > 0.05f)
+                for (int c = 0; c < 3; c++)
+                    tint[c] = fminf(4, tint[c] / mean);
+        }
+        int same = -1;
+        for (int k = 0; k < nwritten && same < 0; k++)
+            if (written[k].src == src && src && !memcmp(written[k].tint, tint, sizeof(tint)))
+                same = k;
+        if (same >= 0)
+            snprintf(o->tex, sizeof(o->tex), "%s", written[same].name);
+        else {
+            png_out(dir, o->tex, px, pw, ph, tinted ? tint : NULL);
+            if (nwritten < 96) {
+                written[nwritten].src = src;
+                memcpy(written[nwritten].tint, tint, sizeof(tint));
+                snprintf(written[nwritten++].name, sizeof(written[0].name), "%s", o->tex);
+            }
+        }
+        o->vc = m->nv, o->tc = m->nt;
+        o->v = malloc((size_t)m->nv * sizeof(BVert));
+        o->idx = malloc((size_t)m->nt * 6);
+        if (!o->v || !o->idx) {
+            free(o->v);
+            free(o->idx);
+            continue;
+        }
+        memcpy(o->idx, m->idx, (size_t)m->nt * 6);
+        for (int i = 0; i < m->nv; i++) {
+            BVert * v = &o->v[i];
+            memcpy(v->p, m->pos + i * 3, 12);
+            memcpy(v->n, m->nrm + i * 3, 12);
+            flip(v->p);
+            flip(v->n);
+            v->uv[0] = m->uv[i * 2], v->uv[1] = m->uv[i * 2 + 1];
+            // the two heaviest bones, shared out again
+            int a = 0, b = 1;
+            for (int k = 0; k < 3; k++)
+                if (m->w[i][k] > m->w[i][a])
+                    a = k;
+            b = a == 0 ? 1 : 0;
+            for (int k = 0; k < 3; k++)
+                if (k != a && m->w[i][k] > m->w[i][b])
+                    b = k;
+            float wa = m->w[i][a], wb = m->w[i][b], sum = wa + wb > 1e-6f ? wa + wb : 1;
+            v->j[0] = m->bones[i][a], v->j[1] = m->bones[i][b], v->j[2] = v->j[3] = 0;
+            v->w[1] = wb > 0 ? (uint8_t)(wb / sum * 255 + 0.5f) : 0;
+            v->w[0] = (uint8_t)(255 - v->w[1]), v->w[2] = 0, v->w[3] = 255;
+            if (fixed_bone >= 0)
+                v->j[0] = v->j[1] = (uint8_t)fixed_bone, v->w[0] = 255, v->w[1] = 0;     // (the kit: where it stands)
+        }
+        outs->n++;
+    }
+    for (int k = 0; k < ncap; k++)
+        free(cap_img[k].rgba);
+    for (int i = 0; i < nd; i++)
+        free(dict[i].rgba);
+    skin_free(&s);
+    free(sk);
+    free(tx);
+}
+
+// --------------------------------------------------------------------------------------------- the frames
+// the clips a rocker plays: the body's loop (World Tour's own for the instrument, 100 bpm), its strum and its chord
+typedef struct {
+    BClip body, strum, chord;
+    bool ok;
+} BClips;
+
+static bool clip_from(const uint8_t * pak, uint32_t size, const char * name, BClip * c)
+{
+    DEntry * e = malloc(2048 * sizeof(DEntry));
+    int ne = e ? pak_entries(pak, size, e, 2048) : 0;
+    bool ok = false;
+    // (pak_entries keeps no names: the record's path key is read from the table again)
+    uint32_t want = qb(name);
+    for (uint32_t o = 0, i = 0; o + 32 <= size && (int)i < ne && !ok; o += 32) {
+        if (be32(pak + o) == qb(".last"))
+            break;
+        if (be32(pak + o + 16) == want || be32(pak + o + 20) == want) {
+            uint32_t at = o + be32(pak + o + 4), n = be32(pak + o + 8);
+            ok = at + n <= size && clip_parse(pak + at, n, c);
+        }
+        i++;
+    }
+    free(e);
+    return ok;
+}
+
+static uint8_t * pak_load(Disc * d, const char * name, uint32_t * size)
+{
+    char path[200];
+    snprintf(path, sizeof(path), "DATA/COMPRESSED/PAK/%s.pak.xen", name);
+    uint32_t cs = 0;
+    (void)cs;
+    return disc_unpacked(d, path, size);
+}
+
+// a bar of the loop that closes on itself: the start whose pose a bar on is nearest
+static int loop_start(const BClip * c, const BSke * s, int span)
+{
+    static const char * const names[] = {"bone_pelvis", "bone_chest", "bone_head", "bone_guitar_body", "bone_neck"};
+    int best = 0;
+    float score = 1e30f;
+    for (int st = 60; st + span + 60 < clip_frames(c); st += 6) {
+        float dsum = 0;
+        for (int k = 0; k < 5; k++) {
+            int b = ske_bone(s, names[k]);
+            float q0[4], q1[4], t0[3], t1[3];
+            if (b >= 0 && clip_rot(c, b, (float)st, q0) && clip_rot(c, b, (float)(st + span), q1))
+                dsum += 1 - fabsf(q0[0] * q1[0] + q0[1] * q1[1] + q0[2] * q1[2] + q0[3] * q1[3]);
+            if (b >= 0 && clip_pos(c, b, (float)st, t0) && clip_pos(c, b, (float)(st + span), t1))
+                dsum += 2 * sqrtf((t0[0] - t1[0]) * (t0[0] - t1[0]) + (t0[1] - t1[1]) * (t0[1] - t1[1]) + (t0[2] - t1[2]) * (t0[2] - t1[2]));
+        }
+        if (dsum < score)
+            score = dsum, best = st;
+    }
+    return best;
+}
+
+// a joint's place at the bind, in the model's space (facing -z)
+static void joint_at(const BSke * s, int b, float at[3])
+{
+    const float * IB = s->ib[b];
+    for (int k = 0; k < 3; k++)
+        at[k] = -(IB[0 * 4 + k] * IB[3] + IB[1 * 4 + k] * IB[7] + IB[2 * 4 + k] * IB[11]);
+    flip(at);
+}
+
+static bool bone_under(const BSke * s, int i, int top)
+{
+    for (int n = 0; i >= 0 && n < BBONES; n++, i = s->parent[i])
+        if (i == top)
+            return true;
+    return false;
+}
+
+// a clip on the bones under `top` alone (one finger's chain from the clip that brings it down)
+static void pose_clip_under(BPose * p, const BClip * c, float f, bool diff, int top, int skip1, int skip2)
+{
+    for (int b = 0; b < p->s->n; b++) {
+        if (bacc[b] || !bone_under(p->s, b, top) || (skip1 >= 0 && bone_under(p->s, b, skip1)) || (skip2 >= 0 && bone_under(p->s, b, skip2)))
+            continue;
+        float q[4], t[3];
+        if (clip_rot(c, b, f, q)) {
+            if (diff) {
+                float o[4];
+                qmul(q, p->lq[b], o);
+                memcpy(p->lq[b], o, 16);
+            } else
+                memcpy(p->lq[b], q, 16);
+            qnorm(p->lq[b]);
+        }
+        if (clip_pos(c, b, f, t))
+            for (int k = 0; k < 3; k++)
+                p->lt[b][k] = diff ? p->lt[b][k] + t[k] : (c->flags & 0x40) ? t[k] : p->s->t[b][k] + t[k];
+    }
+}
+
+static void mat_inv34(const float * A, float * o)
+{
+    // rotation-scale part inverted in full (the build may scale bones), then the translation
+    float a = A[0], b = A[1], c = A[2], d = A[4], e = A[5], f = A[6], g = A[8], h = A[9], i = A[10];
+    float det = a * (e * i - f * h) - b * (d * i - f * g) + c * (d * h - e * g);
+    det = fabsf(det) < 1e-12f ? 1e-12f : det;
+    float r[9] = {(e * i - f * h) / det, (c * h - b * i) / det, (b * f - c * e) / det, (f * g - d * i) / det, (a * i - c * g) / det,
+                  (c * d - a * f) / det, (d * h - e * g) / det, (b * g - a * h) / det, (a * e - b * d) / det};
+    for (int row = 0; row < 3; row++) {
+        for (int col = 0; col < 3; col++)
+            o[row * 4 + col] = r[row * 3 + col];
+        o[row * 4 + 3] = -(r[row * 3] * A[3] + r[row * 3 + 1] * A[7] + r[row * 3 + 2] * A[11]);
+    }
+}
+
+static void mat_mul34(const float * A, const float * B, float * o)
+{
+    for (int r = 0; r < 3; r++)
+        for (int c = 0; c < 4; c++)
+            o[r * 4 + c] = A[r * 4] * B[c] + A[r * 4 + 1] * B[4 + c] + A[r * 4 + 2] * B[8 + c] + (c == 3 ? A[r * 4 + 3] : 0);
+}
+
+// v turned by angle a about the unit axis k (Rodrigues)
+static void turn_vec(const float v[3], const float k[3], float a, float o[3])
+{
+    float c = cosf(a), sn = sinf(a), d = k[0] * v[0] + k[1] * v[1] + k[2] * v[2];
+    float x[3] = {k[1] * v[2] - k[2] * v[1], k[2] * v[0] - k[0] * v[2], k[0] * v[1] - k[1] * v[0]};
+    for (int i = 0; i < 3; i++)
+        o[i] = v[i] * c + x[i] * sn + k[i] * d * (1 - c);
+}
+
+// the mean bind place of the vertices that hang mostly on bone b (a lid's skin)
+static bool verts_on(const BOuts * o, int b, float out[3])
+{
+    double sum[3] = {0};
+    long n = 0;
+    for (int i = 0; i < o->n; i++)
+        for (int k = 0; k < o->p[i].vc; k++) {
+            const BVert * v = &o->p[i].v[k];
+            if (v->j[0] == b && v->w[0] > 200) {
+                for (int c = 0; c < 3; c++)
+                    sum[c] += v->p[c];
+                n++;
+            }
+        }
+    for (int c = 0; n && c < 3; c++)
+        out[c] = (float)(sum[c] / n);
+    return n >= 3;
+}
+
+static bool write_face(FILE * f, const BOuts * o, const BSke * s)
+{
+    int jaw = ske_bone(s, "Bone_Jaw"), head = ske_bone(s, "Bone_Head"), el = ske_bone(s, "Bone_Eye_L"), er = ske_bone(s, "Bone_Eye_R");
+    if (jaw < 0 || head < 0 || el < 0 || er < 0)
+        return true;                    // (no face to move: nothing more written)
+    float J[3], L[3], R[3], axis[3], chin[3];
+    joint_at(s, jaw, J);
+    joint_at(s, el, L);
+    joint_at(s, er, R);
+    float len = 0;
+    for (int k = 0; k < 3; k++)
+        axis[k] = L[k] - R[k], len += axis[k] * axis[k];
+    len = sqrtf(len) + 1e-9f;
+    for (int k = 0; k < 3; k++)
+        axis[k] /= len;
+    int lm = ske_bone(s, "Bone_Lip_Lower_Mid");
+    if (lm >= 0)
+        joint_at(s, lm, chin);
+    else
+        chin[0] = J[0], chin[1] = J[1] - 0.05f, chin[2] = J[2] - 0.05f;
+    float rel[3] = {chin[0] - J[0], chin[1] - J[1], chin[2] - J[2]}, t[3];
+    turn_vec(rel, axis, 0.2f, t);
+    if (t[1] > rel[1])
+        for (int k = 0; k < 3; k++)
+            axis[k] = -axis[k];         // (turned the other way, the chin went up)
+    // the jaw: its bone, what goes with it (the lower lips, the tongue), its joint and axis
+    static const char * const lower[] = {"Bone_Lip_Lower_Mid", "Bone_Lip_Lower_L", "Bone_Lip_Lower_R", "Bone_Lip_Lower_Corner_L",
+                                         "Bone_Lip_Lower_Corner_R", "Bone_Tongue"};
+    int32_t moved[BBONES];
+    int nm = 0;
+    for (int i = 0; i < s->n && nm < 64; i++) {
+        bool m = bone_under(s, i, jaw);
+        for (size_t k = 0; k < sizeof(lower) / sizeof(lower[0]) && !m; k++)
+            m = s->name[i] == qb(lower[k]);
+        if (m)
+            moved[nm++] = i;
+    }
+    int32_t hd[2] = {jaw, nm};
+    float ja[6] = {J[0], J[1], J[2], axis[0], axis[1], axis[2]};
+    bool ok = fwrite("JAW1", 4, 1, f) == 1 && fwrite(hd, 8, 1, f) == 1 && fwrite(moved, 4, (size_t)nm, f) == (size_t)nm &&
+              fwrite(ja, 24, 1, f) == 1;
+    // the head: everything it carries (the face, the jaw, the hair on its accessory bones), its joint, the same axis
+    float H[3];
+    joint_at(s, head, H);
+    nm = 0;
+    for (int i = 0; i < s->n && nm < 160; i++)
+        if (bone_under(s, i, head))
+            moved[nm++] = i;
+    float hrel[3] = {chin[0] - H[0], chin[1] - H[1], chin[2] - H[2]}, hax[3] = {axis[0], axis[1], axis[2]};
+    turn_vec(hrel, hax, 0.2f, t);
+    if (t[1] > hrel[1])
+        for (int k = 0; k < 3; k++)
+            hax[k] = -hax[k];
+    int32_t hh[2] = {head, nm};
+    float ha[6] = {H[0], H[1], H[2], hax[0], hax[1], hax[2]};
+    ok = ok && fwrite("HED1", 4, 1, f) == 1 && fwrite(hh, 8, 1, f) == 1 && fwrite(moved, 4, (size_t)nm, f) == (size_t)nm &&
+         fwrite(ha, 24, 1, f) == 1;
+    // the upper lids: how far each turns down to shut (85% of the opening between the lids' skins, seen from the eye's
+    // centre about the axis), the eye's centre and the axis that brings the lid down
+    uint8_t lids[2][32];
+    int32_t nl = 0;
+    static const char * const sd[2][3] = {{"Bone_Eyelid_Upper_L", "Bone_Eyelid_Lower_L", "Bone_Eye_L"},
+                                          {"Bone_Eyelid_Upper_R", "Bone_Eyelid_Lower_R", "Bone_Eye_R"}};
+    for (int k = 0; k < 2; k++) {
+        int up = ske_bone(s, sd[k][0]), lo = ske_bone(s, sd[k][1]), eye = ske_bone(s, sd[k][2]);
+        float E[3], U[3], D[3];
+        if (up < 0 || lo < 0 || eye < 0 || !verts_on(o, up, U) || !verts_on(o, lo, D))
+            continue;
+        joint_at(s, eye, E);
+        float u[3], l[3], du = 0, dl = 0, uu = 0, ll = 0, ul = 0;
+        for (int c = 0; c < 3; c++)
+            u[c] = U[c] - E[c], l[c] = D[c] - E[c], du += u[c] * axis[c], dl += l[c] * axis[c];
+        for (int c = 0; c < 3; c++) {
+            u[c] -= du * axis[c], l[c] -= dl * axis[c];
+            uu += u[c] * u[c], ll += l[c] * l[c], ul += u[c] * l[c];
+        }
+        if (uu < 1e-10f || ll < 1e-10f)
+            continue;
+        float gap = acosf(fmaxf(-1, fminf(1, ul / sqrtf(uu * ll)))) * 180 / 3.14159265f;
+        if (gap < 15)
+            continue;
+        gap = gap > 80 ? 80 : gap;
+        float lax[3] = {axis[0], axis[1], axis[2]};
+        turn_vec(u, lax, 0.2f, t);
+        if (t[1] > u[1])
+            for (int c = 0; c < 3; c++)
+                lax[c] = -lax[c];       // (the lid went up)
+        int32_t bi = up;
+        float shut = 0.85f * gap * 3.14159265f / 180, at6[6] = {E[0], E[1], E[2], lax[0], lax[1], lax[2]};
+        memcpy(lids[nl], &bi, 4);
+        memcpy(lids[nl] + 4, &shut, 4);
+        memcpy(lids[nl] + 8, at6, 24);
+        nl++;
+    }
+    ok = ok && fwrite("LID1", 4, 1, f) == 1 && fwrite(&nl, 4, 1, f) == 1 && fwrite(lids, 32, (size_t)nl, f) == (size_t)nl;
+    plat_log("disc band: face: jaw %d bones, head %d, %d lids", hd[1], hh[1], nl);
+    return ok;
+}
+
+// the fret hand's layers (band3d.c's pose_model): each groove step with the hand at each of a few places along the neck
+// (one hand shape: the frames' own), the bones that differ between the places (the fret arm and hand)
+enum { LGROOVE = 16, LFRETS = 4 };
+typedef struct {
+    int n;                                  // (0: none)
+    int32_t bone[BBONES];
+    float (*m)[LFRETS][BBONES][12];          // [groove][fret][bone (of the skeleton)]
+    int palm, nf;                           // the fret hand's fingers: the palm, its bones under it
+    int32_t fb[32];
+    float fing[16][32][12];                 // [fingers down][bone]: its skin matrix as the palm's times this
+} BLayers;
+
+static bool write_b3d(const char * path, const BOuts * o, float (*mats)[BBONES][12], int nframes, const BSke * s, bool kit,
+                      const BLayers * lay)
+{
+    FILE * f = fopen(path, "wb");
+    if (!f)
+        return false;
+    // (a drummer's kit: one bone more, still in every frame, that it stands on)
+    bool layered = lay && lay->n > 0 && lay->m;
+    int32_t head[7] = {o->n, s->n + (kit ? 1 : 0), nframes, layered ? lay->n : 0, layered ? LGROOVE : 0, layered ? LFRETS : 0, layered ? 1 : 0};
+    bool ok = fwrite("B3D2", 4, 1, f) == 1 && fwrite(head, 28, 1, f) == 1;
+    for (int i = 0; ok && i < o->n; i++) {
+        int32_t c[3] = {o->p[i].vc, o->p[i].tc, 1};
+        ok = fwrite(o->p[i].tex, 32, 1, f) == 1 && fwrite(c, 12, 1, f) == 1 &&
+             fwrite(o->p[i].v, sizeof(BVert), (size_t)o->p[i].vc, f) == (size_t)o->p[i].vc &&
+             fwrite(o->p[i].idx, 6, (size_t)o->p[i].tc, f) == (size_t)o->p[i].tc;
+    }
+    // each frame's skin matrices, turned to face -z: R M R with R = diag(-1, 1, -1)
+    for (int fr = 0; ok && fr < nframes; fr++)
+        for (int b = 0; ok && b < s->n; b++) {
+            float m[12];
+            static const float sg[3] = {-1, 1, -1};
+            for (int r = 0; r < 3; r++) {
+                for (int c = 0; c < 3; c++)
+                    m[r * 4 + c] = sg[r] * mats[fr][b][r * 4 + c] * sg[c];
+                m[r * 4 + 3] = sg[r] * mats[fr][b][r * 4 + 3];
+            }
+            ok = fwrite(m, 48, 1, f) == 1;
+            if (ok && kit && b == s->n - 1) {
+                static const float id[12] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0};
+                ok = fwrite(id, 48, 1, f) == 1;
+            }
+        }
+    // the layers: their bones, then [groove][fret][chord (one)][bone] matrices, turned as the frames are
+    if (ok && layered) {
+        ok = fwrite(lay->bone, 4, (size_t)lay->n, f) == (size_t)lay->n;
+        for (int g = 0; ok && g < LGROOVE; g++)
+            for (int fr = 0; ok && fr < LFRETS; fr++)
+                for (int i = 0; ok && i < lay->n; i++) {
+                    const float * M = lay->m[g][fr][lay->bone[i]];
+                    float m[12];
+                    static const float sg[3] = {-1, 1, -1};
+                    for (int r = 0; r < 3; r++) {
+                        for (int c = 0; c < 3; c++)
+                            m[r * 4 + c] = sg[r] * M[r * 4 + c] * sg[c];
+                        m[r * 4 + 3] = sg[r] * M[r * 4 + 3];
+                    }
+                    ok = fwrite(m, 48, 1, f) == 1;
+                }
+    }
+    // the camera's anchors: the head, the chest and the pelvis, each its joint's place at the bind
+    static const char * const an[3] = {"bone_head", "bone_chest", "bone_pelvis"};
+    int32_t na = 3;
+    ok = ok && fwrite(&na, 4, 1, f) == 1;
+    for (int i = 0; ok && i < 3; i++) {
+        int32_t b = ske_bone(s, an[i]);
+        if (b < 0)
+            b = 0;
+        const float * IB = s->ib[b];
+        // the joint: -R^T t of the inverse bind
+        float at[3];
+        for (int k = 0; k < 3; k++)
+            at[k] = -(IB[0 * 4 + k] * IB[3] + IB[1 * 4 + k] * IB[7] + IB[2 * 4 + k] * IB[11]);
+        flip(at);
+        ok = fwrite(&b, 4, 1, f) == 1 && fwrite(at, 12, 1, f) == 1;
+    }
+    // no fingers of their own (their block first, empty: the jaw's follows), then the jaw, the head and the eyelids, as
+    // tools/band.py writes them, for the game to open the mouth as they sing, nod the head and blink
+    bool fingered = layered && lay->nf > 0;
+    int32_t fng[2] = {fingered ? lay->palm : -1, fingered ? lay->nf : 0};
+    ok = ok && fwrite("FNG1", 4, 1, f) == 1 && fwrite(fng, 8, 1, f) == 1;
+    if (ok && fingered) {
+        ok = fwrite(lay->fb, 4, (size_t)lay->nf, f) == (size_t)lay->nf;
+        for (int m = 0; ok && m < 16; m++)
+            for (int i = 0; ok && i < lay->nf; i++) {
+                const float * M = lay->fing[m][i];
+                float o2[12];
+                static const float sg[3] = {-1, 1, -1};
+                for (int r = 0; r < 3; r++) {
+                    for (int c = 0; c < 3; c++)
+                        o2[r * 4 + c] = sg[r] * M[r * 4 + c] * sg[c];
+                    o2[r * 4 + 3] = sg[r] * M[r * 4 + 3];
+                }
+                ok = fwrite(o2, 48, 1, f) == 1;
+            }
+    }
+    if (ok)
+        ok = write_face(f, o, s);
+    ok = fclose(f) == 0 && ok;
+    return ok;
+}
+
+// ------------------------------------------------------------------------------------------------ the band
+typedef struct {
+    const char * who;       // a preset's Name
+    int role;               // 2 guitarist, 3 bassist
+    const char * nick;      // the game's name for them after the role's ("guitarist_axel": 15 characters at most)
+} BWho;
+
+static const BWho band_who[] = {
+    {"Axel", 2, "axel"}, {"Judy", 2, "judy"}, {"Johnny", 2, "jonny"}, {"Izzy", 2, "izzy"}, {"Casey", 2, "casey"},
+    {"Pandora", 3, "pandora"}, {"Midori", 3, "midori"}, {"Clive", 3, "clive"}, {"Eddie", 3, "eddie"}, {"Lars", 3, "lars"},
+    {"Casey", 1, "casey"}, {"Izzy", 1, "izzy"}, {"Judy", 1, "judy"}, {"Axel", 1, "axel"},
+    {"Lars", 0, "lars"}, {"Eddie", 0, "eddie"}, {"Clive", 0, "clive"}, {"Pandora", 0, "pandora"},
+};
+
+static int is_instrument(uint32_t k, int role)
+{
+    static const char * const g[] = {"CAS_Guitar_Body", "CAS_Guitar_Neck", "CAS_Guitar_Head", "CAS_Guitar_Pickguards", "CAS_Guitar_Bridges",
+                                      "CAS_Guitar_Knobs", "CAS_Guitar_Pickups", "CAS_Guitar_Strings"};
+    static const char * const b[] = {"CAS_Bass_Body", "CAS_Bass_Neck", "CAS_Bass_Head", "CAS_Bass_Pickguards", "CAS_Bass_Bridges",
+                                      "CAS_Bass_Knobs", "CAS_Bass_Pickups", "CAS_Bass_Strings"};
+    for (int i = 0; i < 8; i++)
+        if (k == qb(g[i]))
+            return role == 2 ? 1 : -1;
+    for (int i = 0; i < 8; i++)
+        if (k == qb(b[i]))
+            return role == 3 ? 1 : -1;
+    if (k == qb("CAS_Drums"))
+        return role == 0 ? 2 : -1;          // (2: the kit itself)
+    if (k == qb("CAS_Drums_Sticks"))
+        return role == 0 ? 1 : -1;
+    if (k == qb("CAS_Mic") || k == qb("CAS_Mic_Stand"))
+        return role == 1 ? 1 : -1;
+    return 0;
+}
+
+static QV preset_of(const char * who)
+{
+    QV a = qv_section(qb("Preset_Musician_Profiles_Modifiable")), none = {0};
+    for (int i = 0; i < qv_count(a); i++) {
+        QV e = qv_at(a, i);
+        if (qv_key(qv_get(e, "Name")) == qb(who))
+            return e;
+    }
+    return none;
+}
+
+// hands (and feet) onto their targets: a guitar's, or the singer's and drummer's own (the clip moves them)
+static void reach(BPose * p, const BSke * s, const char * hand_target)
+{
+    static const char * const side[2] = {"l", "r"};
+    for (int leg = 0; leg < 2; leg++)
+        for (int i = 0; i < 2; i++) {
+            char b0[32], b1[32], b2[32], tg[48];
+            snprintf(b0, sizeof(b0), leg ? "bone_thigh_%s" : "bone_bicep_%s", side[i]);
+            snprintf(b1, sizeof(b1), leg ? "bone_knee_%s" : "bone_forearm_%s", side[i]);
+            snprintf(b2, sizeof(b2), leg ? "bone_ankle_%s" : "bone_palm_%s", side[i]);
+            snprintf(tg, sizeof(tg), leg ? "bone_ik_foot_slave_%s" : "%s%s", leg ? side[i] : hand_target, side[i]);
+            int t = ske_bone(s, tg);
+            if (t < 0)
+                continue;
+            float at[3];
+            pose_world(p);
+            memcpy(at, p->wt[t], 12);
+            two_bone(p, ske_bone(s, b0), ske_bone(s, b1), ske_bone(s, b2), at);
+            if (!leg && strstr(hand_target, "guitar")) {
+                // and the hand turned as its target is (World Tour's IK carries the hand's turn: the fret hand, left as
+                // the clip had it, faced away from the neck once the arm had moved, its fingers curling off the board)
+                pose_world(p);
+                set_world_rot(p, ske_bone(s, b2), p->wq[t]);
+            }
+        }
+}
+
+// the frame where a hand comes lowest in the clip's first bar (a drum's stroke landing)
+static int lowest_hand(const BSke * s, const BClip * c, const char * side, int from, int span)
+{
+    char tg[48];
+    snprintf(tg, sizeof(tg), "bone_ik_hand_slave_%s", side);
+    int t = ske_bone(s, tg), best = from;
+    float y = 1e9f;
+    static BPose p;
+    for (int f = from; f < from + span && f < clip_frames(c) && t >= 0; f++) {
+        pose_bind(&p, s);
+        pose_clip(&p, c, (float)f, false);
+        pose_world(&p);
+        if (p.wt[t][1] < y)
+            y = p.wt[t][1], best = f;
+    }
+    return best;
+}
+
+// one rocker in one role: their parts, their pictures, 64 frames of World Tour's own clips; false: not made
+// The frames, as game.c takes them: guitars 16 steps of a bar x 3 strum places then 16 of the jump; the singer 32 of
+// a bar singing, 16 of another, 16 more; the drummer 6 strokes x 8 (snare, hi-hat, tom, crash, floor tom, hi-hat and
+// snare: the stick lands on the 4th), 8 of World Tour's idle, 8 of its arms up
+static bool build_rocker(Disc * d, const BWho * w, const char * dir, BSke ske[4], uint8_t * perm, uint32_t perm_n)
+{
+    static const char * const roles[4] = {"drummer", "vocalist", "guitarist", "bassist"};
+    char name[40], tag[40];
+    snprintf(name, sizeof(name), "%s_%s", roles[w->role], w->nick);
+    snprintf(tag, sizeof(tag), "wt_%c%s", roles[w->role][0], w->nick);
+    QV pre = preset_of(w->who), app = qv_get(pre, "appearance");
+    if (!app.t) {
+        plat_log("disc band: no %s", w->who);
+        return false;
+    }
+    // the body first: whose skeleton, whose clips, its texture swaps
+    btex_clear();
+    shape_clear();          // (nothing of the last rocker's build)
+    nwritten = 0;
+    QV body = qv_get(app, "CAS_Body"), bdesc = cas_desc(qb("CAS_Body"), qv_key(qv_get(body, "desc_id")));
+    const char * bmesh = qv_str(qv_get(bdesc, "mesh"));
+    bool female = bmesh && strstr(bmesh, "emale");
+    // every part's texture swaps (the body's other head, CAS_Eyes' colour, CAS_*_Age's older face...): replace / with
+    // and replace2 / with2, whatever part they're in
+    {
+        static const char * const sw[2][2] = {{"replace", "with"}, {"replace2", "with2"}};
+        uint32_t si = 0, sk;
+        QV sv;
+        bool body_done = false;
+        for (;;) {
+            QV from;
+            if (!body_done)
+                from = bdesc, body_done = true;
+            else if (qv_member(app, &si, &sk, &sv)) {
+                if (sv.t != 0x0A || sk == qb("CAS_Body"))
+                    continue;
+                from = cas_desc(sk, qv_key(qv_get(sv, "desc_id")));
+            } else
+                break;
+            for (int i = 0; i < 2; i++) {
+                const char * a = qv_str(qv_get(from, sw[i][0])), * b = qv_str(qv_get(from, sw[i][1]));
+                if (a && b && btex.nswap < BSWAPS) {
+                    char x[256], y[256];
+                    swap_name(a, x, sizeof(x));
+                    swap_name(b, y, sizeof(y));
+                    snprintf(btex.swap_path[btex.nswap], sizeof(btex.swap_path[0]), "%s", y);
+                    btex.swap_from[btex.nswap] = path_key(x), btex.swap_to[btex.nswap++] = path_key(y);
+                }
+            }
+        }
+    }
+    const BSke * s = &ske[(w->role == 0 ? 2 : 0) + (female ? 1 : 0)];
+    if (!s->n) {
+        plat_log("disc band: %s: no skeleton", name);
+        return false;
+    }
+    // the rocker's own skeleton: World Tour's, with each part's accessory bones (its hair's...) as that part has them
+    static BSke rs;
+    rs = *s;
+    memset(bacc, 0, sizeof(bacc));
+    {
+        uint32_t ai = 0, ak;
+        QV av;
+        while (qv_member(app, &ai, &ak, &av))
+            if (av.t == 0x0A && ak != qb("CAS_Body"))
+                acc_overlay(d, &rs, cas_desc(ak, qv_key(qv_get(av, "desc_id"))));
+    }
+    s = &rs;
+    shape_build(s, body, qv_get(app, "CAS_Physique"), female);
+    // the clips
+    enum { NCLIP = 8 };
+    static BClip cl[NCLIP];
+    memset(cl, 0, sizeof(cl));
+    bool ok = true;
+    const char * pk = NULL;
+    if (w->role >= 2)
+        pk = w->role == 2 ? (female ? "L_GUIT_Judita_Joker_anims" : "L_GUIT_Dan_Joker_anims")
+                          : (female ? "L_GUIT_Ginger_Joker_anims" : "L_GUIT_ChrisVance_Joker_anims");
+    else
+        pk = w->role == 1 ? "L_SING_RockG_Joker_anims" : "L_DRUM_Loops_Standard_anims";
+    uint32_t ln = 0;
+    uint8_t * loops = pak_load(d, pk, &ln);
+    ok = loops != NULL;
+    if (ok && w->role >= 2) {
+        const char * lc = w->role == 2 ? (female ? "Guit_Judita_Joker_100" : "Guit_Dan_Joker_100")
+                                       : (female ? "Guit_Ginger_Joker_100_01" : "Guit_ChrisVance_Joker_100_01");
+        char sn[64], cn[64];
+        snprintf(sn, sizeof(sn), "GH_Rocker_%s_Strum_%s_Shrt_01", female ? "Fmale" : "Male", w->role == 2 ? "Norm" : "Bass");
+        snprintf(cn, sizeof(cn), "GH3_Hnd_Guit_Chord_%s_Bar1", female ? "fmale" : "male");
+        ok = clip_from(loops, ln, lc, &cl[0]) && clip_from(perm, perm_n, sn, &cl[1]) && clip_from(perm, perm_n, cn, &cl[2]);
+    } else if (ok && w->role == 1)
+        ok = clip_from(loops, ln, "Sing_RockG_Joker_100_01", &cl[0]);
+    else if (ok) {
+        static const char * const dc[NCLIP] = {"Drum_Andy_StandardLP_SS_100_01", "Drum_Andy_StandardLP_HS_100_01", "Drum_Andy_StandardLP_T1S_100_01",
+                                               "Drum_Andy_StandardLP_C2S_100_01", "Drum_Andy_StandardLP_T3S_100_01", "Drum_Andy_StandardLP_RS_100_01",
+                                               "Drum_Andy_StandardLP_NoTempo", "Drum_Andy_SS_arms_up_120"};
+        for (int i = 0; i < NCLIP && ok; i++)
+            ok = clip_from(loops, ln, dc[i], &cl[i]);
+    }
+    free(loops);
+    if (!ok) {
+        plat_log("disc band: %s: its clips aren't there", name);
+        for (int i = 0; i < NCLIP; i++)
+            clip_free(&cl[i]);
+        return false;
+    }
+    // the parts: the body, the clothes, the role's instrument (a drummer's kit stands on its own still bone)
+    static BOuts outs;
+    memset(&outs, 0, sizeof(outs));
+    float head_tone[3] = {0.78f, 0.62f, 0.52f};
+    uint32_t it = 0, key;
+    QV val;
+    bool kit = false;
+    if (bmesh)
+        rocker_part(d, bmesh, body, bdesc, dir, tag, &outs, NULL, head_tone, -1);
+    while (qv_member(app, &it, &key, &val)) {
+        int inst = is_instrument(key, w->role);
+        if (key == qb("CAS_Body") || val.t != 0x0A || inst < 0)
+            continue;
+        QV desc = cas_desc(key, qv_key(qv_get(val, "desc_id")));
+        const char * mesh = qv_str(qv_get(desc, "mesh"));
+        if (!mesh)
+            continue;
+        rocker_part(d, mesh, val, desc, dir, tag, &outs, NULL, head_tone, inst == 2 ? s->n : -1);
+        kit = kit || inst == 2;
+    }
+    enum { NF = 64 };
+    float (*mats)[BBONES][12] = malloc(NF * sizeof(*mats));
+    ok = mats != NULL && outs.n > 0;
+    static BPose p;
+    static BLayers lay;
+    lay.n = 0, lay.m = NULL, lay.nf = 0;
+    const int span = 144;           // a bar at 100 bpm, at 60 frames a second
+    if (ok && w->role >= 2) {
+        int st = loop_start(&cl[0], s, span), ir = ske_bone(s, "bone_ik_hand_guitar_r"), fup = 0, fdown = 0;
+        float yup = -1e9f, ydown = 1e9f;
+        // the strum's two ends: where its hand is highest and lowest
+        for (int f = 0; f <= clip_frames(&cl[1]) && ir >= 0; f++) {
+            pose_bind(&p, s);
+            pose_clip(&p, &cl[0], (float)st, false);
+            pose_clip(&p, &cl[1], (float)f, true);
+            pose_world(&p);
+            if (p.wt[ir][1] > yup)
+                yup = p.wt[ir][1], fup = f;
+            if (p.wt[ir][1] < ydown)
+                ydown = p.wt[ir][1], fdown = f;
+        }
+        float sf[3] = {(float)fup, (float)(fup + fdown) / 2, (float)fdown};
+        // the fret hand along the neck: World Tour's own fret poses (frets 1, 6, 11 and 16, difference clips on the
+        // neck's fret place); the frames hold it at the 6th, the layers move it, the arm reaching it again
+        int fpb = ske_bone(s, "BONE_GUITAR_FRET_POS");
+        lay.m = fpb >= 0 ? malloc(sizeof(*lay.m) * LGROOVE) : NULL;
+        static const int frets[LFRETS] = {1, 6, 11, 16};
+        float fz[LFRETS][3];
+        bool have = lay.m != NULL;
+        for (int i = 0; i < LFRETS && have; i++) {
+            char fn[64];
+            snprintf(fn, sizeof(fn), w->role == 3 ? "GH_Rocker_Male_Fret_Bass_%02d_D" : "GH_Rocker_Male_Fret_%02d_D", frets[i]);
+            BClip fc;
+            memset(&fc, 0, sizeof(fc));
+            have = clip_from(perm, perm_n, fn, &fc) && clip_pos(&fc, fpb, 0, fz[i]);
+            if (have)                   // (difference clips, as every hand clip: from the bind)
+                for (int k = 0; k < 3; k++)
+                    fz[i][k] += s->t[fpb][k];
+            clip_free(&fc);
+        }
+        for (int k = 0; k < 16; k++)
+            for (int j = 0; j < 3; j++) {
+                pose_bind(&p, s);
+                pose_clip(&p, &cl[0], (float)(st + k * span / 16), false);
+                pose_clip(&p, &cl[2], 0, true);
+                pose_clip(&p, &cl[1], sf[j], true);
+                if (have)
+                    memcpy(p.lt[fpb], fz[1], 12);
+                reach(&p, s, "bone_ik_hand_guitar_");
+                pose_skin(&p, mats[k * 3 + j]);
+            }
+        for (int k = 0; k < 16; k++)
+            memcpy(mats[48 + k], mats[k * 3 + 1], sizeof(mats[0]));
+        for (int k = 0; k < LGROOVE && have; k++)
+            for (int i = 0; i < LFRETS; i++) {
+                pose_bind(&p, s);
+                pose_clip(&p, &cl[0], (float)(st + k * span / 16), false);
+                pose_clip(&p, &cl[2], 0, true);
+                pose_clip(&p, &cl[1], sf[1], true);
+                memcpy(p.lt[fpb], fz[i], 12);
+                reach(&p, s, "bone_ik_hand_guitar_");
+                pose_skin(&p, lay.m[k][i]);
+            }
+        // the layer's bones: those that move between the places
+        for (int b = 0; have && b < s->n; b++) {
+            float spread = 0;
+            for (int k = 0; k < LGROOVE; k++)
+                for (int i = 1; i < LFRETS; i++)
+                    for (int q = 0; q < 12; q++)
+                        spread = fmaxf(spread, fabsf(lay.m[k][i][b][q] - lay.m[k][0][b][q]));
+            if (spread > 1e-4f)
+                lay.bone[lay.n++] = b;
+        }
+        if (!have || !lay.n) {
+            free(lay.m);
+            lay.m = NULL;
+            lay.n = 0;
+        }
+        // the fingers, as GH has them (green the index, red the middle, yellow the ring, blue the little one): for
+        // each of the 16 sets, the fingers down from the clip that brings each down (World Tour's roll3_1..4), the rest
+        // lifted (its empty hand), the thumb as the furthest finger down has it
+        int palm = ske_bone(s, "Bone_Palm_L");
+        static const char * const fbase[5] = {"Bone_Hand_Index_Base_L", "Bone_Hand_Middle_Base_L", "Bone_Hand_Ring_Base_L",
+                                              "Bone_Hand_Pinkey_Base_L", "Bone_Hand_Thumb_Base_L"};
+        int fbi[5];
+        bool fok = lay.n > 0 && palm >= 0;
+        for (int k = 0; k < 5; k++)
+            fok = fok && (fbi[k] = ske_bone(s, fbase[k])) >= 0;
+        BClip fcl[5];
+        memset(fcl, 0, sizeof(fcl));
+        for (int k = 0; k < 5 && fok; k++) {
+            char fn[64];
+            if (k < 4)
+                snprintf(fn, sizeof(fn), "GH3_Hnd_Guit_Chord_%s_Roll3_%d", female ? "fmale" : "male", k + 1);
+            else
+                snprintf(fn, sizeof(fn), "%s_Chord_%s_Empty", female ? "GH3_Hnd_Guit" : "Gh3_hnd_guit", female ? "fmale" : "male");
+            fok = clip_from(perm, perm_n, fn, &fcl[k]);
+            if (!fok && k == 4)
+                fok = clip_from(perm, perm_n, female ? "Gh3_hnd_guit_chord_fmale_Empty" : "GH3_Hnd_Guit_Chord_male_Empty", &fcl[k]);
+        }
+        for (int b = 0; fok && b < s->n && lay.nf < 32; b++)
+            if (b != palm && bone_under(s, b, palm))
+                lay.fb[lay.nf++] = b;
+        static float fm[BBONES][12];
+        for (int mask = 0; fok && mask < 16; mask++) {
+            pose_bind(&p, s);
+            pose_clip(&p, &cl[0], (float)st, false);
+            float keepq[32][4], keept[32][3];
+            for (int i = 0; i < lay.nf; i++)
+                memcpy(keepq[i], p.lq[lay.fb[i]], 16), memcpy(keept[i], p.lt[lay.fb[i]], 12);
+            pose_clip(&p, &cl[2], 0, true);         // (the chord's wrist and arm; its fingers taken back off)
+            for (int i = 0; i < lay.nf; i++)
+                memcpy(p.lq[lay.fb[i]], keepq[i], 16), memcpy(p.lt[lay.fb[i]], keept[i], 12);
+            // the empty hand on every finger not down, then each finger down from its own clip
+            int top = -1;
+            for (int k = 0; k < 4; k++)
+                if (mask & (1 << k))
+                    top = k;
+            for (int k = 0; k < 4; k++)
+                pose_clip_under(&p, (mask & (1 << k)) ? &fcl[k] : &fcl[4], 0, true, fbi[k], -1, -1);
+            pose_clip_under(&p, top >= 0 ? &fcl[top] : &fcl[4], 0, true, fbi[4], -1, -1);
+            pose_clip(&p, &cl[1], sf[1], true);
+            memcpy(p.lt[fpb], fz[1], 12);
+            reach(&p, s, "bone_ik_hand_guitar_");
+            pose_skin(&p, fm);
+            float ip[12];
+            mat_inv34(fm[palm], ip);
+            for (int i = 0; i < lay.nf; i++)
+                mat_mul34(ip, fm[lay.fb[i]], lay.fing[mask][i]);
+        }
+        for (int k = 0; k < 5; k++)
+            clip_free(&fcl[k]);
+        if (!fok)
+            lay.nf = 0;
+        lay.palm = palm;
+        plat_log("disc band: %s: fret hand %s (%d bones), %d fingers", name, lay.n ? "along the neck" : "fixed", lay.n, lay.nf);
+    } else if (ok && w->role == 1) {
+        int st = loop_start(&cl[0], s, span), st2 = loop_start(&cl[0], s, span * 2) + span / 2;
+        for (int i = 0; i < NF; i++) {
+            float f = i < 32 ? (float)(st + i * span / 32) : i < 48 ? (float)(st2 + (i - 32) * span / 16) : (float)(st + span + (i - 48) * span / 16);
+            pose_bind(&p, s);
+            pose_clip(&p, &cl[0], f, false);
+            reach(&p, s, "bone_ik_hand_slave_");
+            pose_skin(&p, mats[i]);
+        }
+    } else if (ok) {
+        static const char * const hand[6] = {"r", "l", "r", "r", "r", "r"};
+        for (int row = 0; row < 6; row++) {
+            int land = lowest_hand(s, &cl[row], hand[row], 60, span / 2);
+            for (int k = 0; k < 8; k++) {
+                pose_bind(&p, s);
+                pose_clip(&p, &cl[row], (float)(land + (k - 3) * 2), false);
+                reach(&p, s, "bone_ik_hand_slave_");
+                pose_skin(&p, mats[row * 8 + k]);
+            }
+        }
+        for (int k = 0; k < 8; k++) {
+            int n6 = clip_frames(&cl[6]), n7 = clip_frames(&cl[7]);
+            pose_bind(&p, s);
+            pose_clip(&p, &cl[6], (float)(n6 > 16 ? 8 + k * (n6 - 16) / 8 : 0), false);
+            reach(&p, s, "bone_ik_hand_slave_");
+            pose_skin(&p, mats[48 + k]);
+            pose_bind(&p, s);
+            pose_clip(&p, &cl[7], (float)(k * (n7 > 1 ? n7 - 1 : 0) / 7), false);
+            reach(&p, s, "bone_ik_hand_slave_");
+            pose_skin(&p, mats[56 + k]);
+        }
+    }
+    char path[700];
+    snprintf(path, sizeof(path), "%s%s.b3d", dir, name);
+    ok = ok && write_b3d(path, &outs, mats, NF, s, kit, &lay);
+    free(lay.m);
+    int verts = 0;
+    for (int i = 0; i < outs.n; i++) {
+        verts += outs.p[i].vc;
+        free(outs.p[i].v);
+        free(outs.p[i].idx);
+    }
+    free(mats);
+    for (int i = 0; i < NCLIP; i++)
+        clip_free(&cl[i]);
+    btex_clear();
+    plat_log("disc band: %s %s (%d parts, %d vertices)", name, ok ? "made" : "not made", outs.n, verts);
+    return ok;
+}
+
+const char * disc_band_dir(void)
+{
+    static char dir[600];
+    snprintf(dir, sizeof(dir), "%sdisc/band3d/", plat_data_dir());
+    char done[700];
+    snprintf(done, sizeof(done), "%sband.txt", dir);
+    FILE * f = fopen(done, "r");
+    if (!f)
+        return NULL;
+    fclose(f);
+    return dir;
+}
+
+// World Tour's rockers from the disc: true when every one was made
+static bool disc_band_import(Disc * d, void (*progress)(float done, const char * what))
+{
+    char dir[600];
+    snprintf(dir, sizeof(dir), "%sdisc/band3d/", plat_data_dir());
+    dl_mkdirs(dir);
+    if (progress)
+        progress(0, "IMPORTING WORLD TOUR'S BAND");
+    bool ready = qbank_load(d);
+    static BSke ske[4];         // male, female, and their drummers'
+    uint32_t gk = 0, gb = 0, gkn = 0, gbn = 0, pn = 0;
+    uint8_t * gku = ready ? disc_unpacked(d, "DATA/COMPRESSED/ZONES/global.pak.xen", &gkn) : NULL;
+    uint8_t * gbu = ready ? disc_unpacked(d, "DATA/COMPRESSED/ZONES/global.pab.xen", &gbn) : NULL;
+    (void)gk, (void)gb;
+    // the skeletons: ZONES/global's pak header, then its pab
+    bool skel = false;
+    if (gku && gbu && gkn >= 32) {
+        uint32_t lo = gkn;
+        for (uint32_t o = 0; o + 32 <= gkn && be32(gku + o) != qb(".last"); o += 32) {
+            uint32_t at = o + be32(gku + o + 4);
+            lo = at < lo ? at : lo;
+        }
+        uint8_t * g = malloc(lo + gbn);
+        if (g) {
+            memcpy(g, gku, lo);
+            memcpy(g + lo, gbu, gbn);
+            uint32_t gn = lo + gbn, tske = qb(".ske");
+            static const char * const sk[4] = {"GH_Rocker_Male_original", "GH_Rocker_Female_original", "GH_Rocker_Male_Drummer",
+                                               "GH_Rocker_Female_Drummer"};
+            bool got[4] = {false, false, false, false};
+            for (uint32_t o = 0; o + 32 <= gn && be32(g + o) != qb(".last"); o += 32) {
+                uint32_t full = be32(g + o + 16), at = o + be32(g + o + 4), n = be32(g + o + 8);
+                if (be32(g + o) != tske || at + n > gn)
+                    continue;
+                for (int k = 0; k < 4; k++)
+                    if (full == qb(sk[k]))
+                        got[k] = ske_parse(g + at, n, &ske[k]);
+            }
+            skel = got[0] && got[1];
+            free(g);
+        }
+    }
+    free(gku);
+    free(gbu);
+    uint8_t * perm = ready && skel ? pak_load(d, "perm_anims", &pn) : NULL;
+    static const char * const raw[] = {"cas_basspak", "cas_basspak_finishes_0", "cas_basspak_finishes_1", "cas_basspak_finishes_2",
+                                       "cas_basspak_nh", "cas_drumspak", "cas_female_accpak", "cas_female_bodypak", "cas_female_legspak",
+                                       "cas_female_shoespak", "cas_female_torsopak", "cas_full_parts", "cas_guitarpak",
+                                       "cas_guitarpak_finishes_0", "cas_guitarpak_finishes_1", "cas_guitarpak_finishes_2", "cas_guitarpak_nh",
+                                       "cas_male_accpak", "cas_male_bodypak", "cas_male_legspak", "cas_male_shoespak", "cas_male_torsopak",
+                                       "cas_preset_texswaps", "cas_vocalspak"};
+    int made = 0, want = (int)(sizeof(band_who) / sizeof(band_who[0]));
+    if (perm) {
+        for (size_t i = 0; i < sizeof(raw) / sizeof(raw[0]); i++) {
+            char path[200];
+            snprintf(path, sizeof(path), "DATA/PAK/CAS/%s.pak.xen", raw[i]);
+            bidx_raw(d, path);
+        }
+        bidx_mem(d, "DATA/COMPRESSED/PAK/cas_globalpak.pak.xen");
+        bidx_mem(d, "DATA/COMPRESSED/PAK/cas_acc_bones.pak.xen");     // (each hair's and accessory's own bones)
+        btex_globals(d);
+        FILE * list = NULL;
+        char lp[700];
+        snprintf(lp, sizeof(lp), "%sband.txt.tmp", dir);
+        list = fopen(lp, "w");
+        for (int i = 0; i < want; i++) {
+            char what[96];
+            snprintf(what, sizeof(what), "IMPORTING WORLD TOUR'S BAND  %d / %d", i + 1, want);
+            if (progress)
+                progress((float)i / (float)want, what);
+            if (build_rocker(d, &band_who[i], dir, ske, perm, pn)) {
+                static const char * const roles[4] = {"drummer", "vocalist", "guitarist", "bassist"};
+                if (list)
+                    fprintf(list, "%s_%s\n", roles[band_who[i].role], band_who[i].nick);
+                made++;
+            }
+        }
+        if (list) {
+            fclose(list);
+            char fin[700];
+            snprintf(fin, sizeof(fin), "%sband.txt", dir);
+            if (made) {
+                remove(fin);            // (Windows won't rename over a file)
+                rename(lp, fin);
+            }
+            else
+                remove(lp);
+        }
+    }
+    free(perm);
+    bidx_free();
+    btex_clear();
+    free(btex.glob);
+    free(btex.glob_buf);
+    btex.glob = NULL, btex.glob_buf = NULL, btex.nglob = 0;
+    qbank_free();
+    plat_log("disc band: %d of %d rockers", made, want);
+    // (most of them is the band: the image isn't kept, and imported again every start, for one that won't come)
+    return made >= want - 2;
+}

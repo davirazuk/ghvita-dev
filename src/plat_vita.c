@@ -15,6 +15,7 @@
 #include <psp2/apputil.h>
 #include <psp2/appmgr.h>
 #include <psp2/io/stat.h>
+#include <psp2/io/fcntl.h>
 #include <psp2/sysmodule.h>
 #include <psp2/net/net.h>
 #include <psp2/net/netctl.h>
@@ -45,6 +46,8 @@ unsigned int _newlib_heap_size_user = 96 * 1024 * 1024;
 static int64_t start_us;
 
 void plat_wait_asset(const char * path) { (void)path; }
+bool plat_disc_pick(char * path, int size) { (void)path; (void)size; return false; }   // (the card's root is looked at)
+bool plat_disc_remove(const char * path) { return sceIoRemove(path) >= 0; }
 
 void plat_init(void)
 {
@@ -491,15 +494,12 @@ static int perf_level = -1;
 static bool menu_busy;
 static void clocks(int arm, int bus, int gpu, int xbar);
 
-// downloads unpacking and installing in a menu: the CPU at full speed for them (at the menus' 333 MHz TLS, unpacking
-// and the card's writes all ran a third slower), back down when they're done
+// downloads unpacking and installing in a menu: noted (menus now run at full clocks anyway, plat_set_perf)
 void plat_busy(bool on)
 {
     if (on == menu_busy)
         return;
     menu_busy = on;
-    if (perf_level == 0)
-        clocks(on ? 444 : 333, on ? 222 : 166, 166, 111);
 }
 
 // Battery: a song loads onto eco clocks (333/166 MHz) and stays there, because changing them holds a frame or two up:
@@ -745,15 +745,12 @@ void plat_set_perf(int level)
     last_swap = 0;                      // the first frame after a change carries the loading
     memset(&st, 0, sizeof(st));
     if (!level)
-        clocks(menu_busy ? 444 : 333, menu_busy ? 222 : 166, 166, 111);     // menus (downloading: full speed)
-    else if (eco_skip > 0) {
-        eco_skip--;
+        clocks(444, 222, 222, 166);     // menus too: their 3D rocker and lights lagged at 333/166 MHz
+    else {
+        // Songs run at full clocks, always. Eco clocks (333 MHz CPU, 166 MHz GPU) only came back to full on a frame the
+        // CPU saw late (over 20 ms), and the GPU missing its vblank under the 3D band and venue mostly isn't seen there:
+        // a song could stay on eco all the way through at an unsteady 60. The 30 fps setting is the battery saver.
         clocks(444, 222, 222, 166);
-    } else {
-        eco = true;
-        eco_grace = ECO_GRACE;
-        st.eco_tries = 1;
-        clocks(333, 222, 166, 111);
     }
 }
 

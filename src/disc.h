@@ -1,0 +1,25 @@
+// The player's own Guitar Hero World Tour (Xbox 360) disc image, read on the device itself: its venues are
+// converted into the game's own venue files (data/disc/venue3d), then the image is deleted. Nothing from it is
+// ever shipped with the game.
+#pragma once
+#include <stdbool.h>
+
+// a World Tour disc image where a player would leave one (Downloads, the card's root, the data folder); false: none
+bool disc_find(char * path, int size);
+// convert its venues; progress(0..1, what) as it goes. true: done (the image can go)
+bool disc_import(const char * iso, void (*progress)(float done, const char * what));
+// the folder the converted venues are in ("<data>disc/venue3d/"), or NULL when there are none
+const char * disc_venue_dir(void);
+bool disc_import_current(void);         // this build's importer has made what's there (an older one's: import again)
+// the folder the converted band is in ("<data>disc/band3d/": band.txt names them), or NULL when there's none
+const char * disc_band_dir(void);
+
+// a zone's own camera shot on a band member (0 drummer, 1 singer, 2 guitarist, 3 bassist), in the stage's axes
+typedef struct {
+    int who;
+    float eye[3], fwd[3], up[3];
+    float hfov;                 // degrees, across the screen
+    int lookat, anchor;         // who it keeps framed (-1: none) and their head (0) or chest (1)
+    float sox, soy;             // where on the screen that lands (x right, y down, -1..1)
+} DiscCam;
+int disc_cameras(const char * zone, DiscCam * out, int max);    // 0: none (the venue isn't the disc's)

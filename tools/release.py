@@ -23,7 +23,10 @@ if not a.no_smoke and subprocess.run(['bash', 'test/smoke.sh']).returncode != 0:
     sys.exit('the smoke test failed (test/smoke.sh): fix it, or --no-smoke to release anyway')
 # the build number also has to pass the newest release (a squash or a merge can leave the count behind it), or the
 # Vita's updater would never offer it
-newest = subprocess.run(['gh', 'release', 'view', '--json', 'tagName', '-q', '.tagName'], capture_output=True, text=True).stdout.strip()
+# (the newest vN, not GitHub's "latest": another kind of release, made after one, can be that)
+newest = subprocess.run(['gh', 'release', 'list', '--limit', '60', '--exclude-drafts', '--json', 'tagName', '-q',
+                         '[.[].tagName | select(test("^v[0-9]+$"))] | sort_by(.[1:] | tonumber) | last'],
+                        capture_output=True, text=True).stdout.strip()
 if newest[1:].isdigit() and int(newest[1:]) >= n:
     n = int(newest[1:]) + 1; tag = f'v{n}'
 if subprocess.run(['gh', 'release', 'view', tag], capture_output=True).returncode == 0:

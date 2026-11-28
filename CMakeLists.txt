@@ -20,7 +20,7 @@ set_source_files_properties(src/ppmd7.c PROPERTIES COMPILE_FLAGS -fno-strict-ali
 set_source_files_properties(src/band3d.c PROPERTIES COMPILE_OPTIONS "-O3;-ffast-math")   # the band's CPU skinning
 set(SRCS src/main.c src/player.c src/achieve.c src/game.c src/gfx.c src/font.c src/audio.c src/decoder.c src/resamp.c src/cues.c src/chart.c src/songs.c src/career.c src/songconv.c
          src/res.c src/json.c src/net.c src/dl.c src/mega.c src/aes128.c src/moggdec.c src/rar.c src/ppmd7.c src/tour.c src/vocals.c src/rbcon.c src/shrink.c src/band3d.c src/replay.c src/voicefx.c src/aec.c
-         src/update.c src/update_apply.c src/p2p.c src/mp.c src/relay.c)
+         src/update.c src/update_apply.c src/p2p.c src/mp.c src/relay.c src/disc.c)
 
 # the build's number is how many commits it has: a release is tagged with the same one (tools/release.py)
 execute_process(COMMAND git rev-list --count HEAD WORKING_DIRECTORY ${CMAKE_SOURCE_DIR} OUTPUT_VARIABLE GHV_COMMITS OUTPUT_STRIP_TRAILING_WHITESPACE)
@@ -98,7 +98,14 @@ elseif(WIN32)
     find_package(SDL2 REQUIRED)
     find_package(PkgConfig REQUIRED)
     pkg_check_modules(DEPS REQUIRED libcurl libarchive opusfile opus vorbisfile vorbis ogg libmpg123 zlib)
-    add_executable(ghvita WIN32 ${SRCS} src/plat_sdl.c)
+    # the .exe's icon (tools/mkicons.py)
+    set(GHV_RC)
+    if(EXISTS ${CMAKE_SOURCE_DIR}/vita/icons/ghvita.ico)
+        enable_language(RC)
+        file(WRITE ${CMAKE_BINARY_DIR}/ghvita.rc "1 ICON \"${CMAKE_SOURCE_DIR}/vita/icons/ghvita.ico\"\n")
+        set(GHV_RC ${CMAKE_BINARY_DIR}/ghvita.rc)
+    endif()
+    add_executable(ghvita WIN32 ${SRCS} src/plat_sdl.c ${GHV_RC})
     target_compile_options(ghvita PRIVATE -include ${CMAKE_SOURCE_DIR}/src/wincompat.h)
     target_include_directories(ghvita PRIVATE ${DEPS_INCLUDE_DIRS} src/ext/include)
     target_compile_definitions(ghvita PRIVATE SDL_MAIN_HANDLED)

@@ -243,7 +243,23 @@ public class GHVitaActivity extends SDLActivity {
     private static final String CONTENTS = "https://api.github.com/repos/davirazuk/ghvita/contents/android/";
     private String rawToken;            // the token the release check got through with (the repository is private)
 
+    // GitHub's plain web addresses: no token and none of the API's 60 requests an hour a network (every device in one
+    // house shared those, and a dead token spent three a check: the phone then said it was up to date when it hadn't
+    // been able to look)
+    private static final String WEB = "https://github.com/davirazuk/ghvita/releases/download/android/";
+    private static final String RAW = "https://raw.githubusercontent.com/davirazuk/ghvita/builds/android/";
+    private boolean webRaw;             // the builds branch read the web's way
+
+    private InputStream web(String url) throws Exception {
+        java.net.HttpURLConnection c = open(url, null, "application/octet-stream");
+        if (c.getResponseCode() != 200)
+            throw new java.io.IOException(url + ": HTTP " + c.getResponseCode());
+        return c.getInputStream();
+    }
+
     private InputStream raw(String name) throws Exception {
+        if (webRaw)
+            return web(RAW + name);
         java.net.HttpURLConnection c = open(CONTENTS + name + "?ref=builds", rawToken, "application/vnd.github.raw");
         if (c.getResponseCode() != 200)
             throw new java.io.IOException(name + ": HTTP " + c.getResponseCode());
@@ -254,7 +270,18 @@ public class GHVitaActivity extends SDLActivity {
         int mine = getPackageManager().getPackageInfo(getPackageName(), 0).versionCode;
         String token = readToken(), apk = null;
         int latest = 0;
+        boolean looked = false;         // a check got an answer (else "up to date" would be a guess)
+        boolean viaWeb = false;
         try {
+            latest = Integer.parseInt(readAll(web(WEB + "version.txt")).trim());
+            apk = WEB + "GHVita-android.apk";
+            viaWeb = looked = true;
+        } catch (Exception e) {
+            android.util.Log.w("GHVita", "release check (web)", e);
+            latest = 0;
+            apk = null;
+        }
+        if (!viaWeb) try {
             // (no token: asked as anyone, which a public repository answers)
             java.net.HttpURLConnection rc = open(API, token, "application/vnd.github+json");
             int code = rc.getResponseCode();
@@ -288,8 +315,10 @@ public class GHVitaActivity extends SDLActivity {
                     if (a.getString("name").equals("version.txt"))
                         ver = a.getString("url");
                 }
-                if (apk != null && ver != null)
+                if (apk != null && ver != null) {
                     latest = Integer.parseInt(readAll(asset(ver, token)).trim());
+                    looked = true;
+                }
             } else
                 note("GitHub answered " + code + " to the update check", false);
         } catch (Exception e) {
@@ -297,11 +326,18 @@ public class GHVitaActivity extends SDLActivity {
         }
         // the builds branch
         rawToken = token;
+        webRaw = true;
         java.util.List<String> parts = new java.util.ArrayList<>();
         java.util.List<Long> sizes = new java.util.ArrayList<>();
         int branch = 0;
         try {
-            branch = Integer.parseInt(readAll(raw("version.txt")).trim());
+            try {
+                branch = Integer.parseInt(readAll(raw("version.txt")).trim());
+            } catch (Exception e) {
+                webRaw = false;         // (a private repository: through the API with the token)
+                branch = Integer.parseInt(readAll(raw("version.txt")).trim());
+            }
+            looked = true;
             if (branch > Math.max(latest, mine)) {
                 for (String line : readAll(raw("parts.txt")).split("\\r?\\n")) {
                     String[] f = line.trim().split("\\s+");
@@ -317,6 +353,10 @@ public class GHVitaActivity extends SDLActivity {
         boolean fromBranch = !parts.isEmpty() && branch > Math.max(latest, mine);
         if (fromBranch)
             latest = branch;
+        if (!looked) {
+            note("couldn't check for updates (GitHub didn't answer): trying again later", false);
+            return;
+        }
         if (latest <= mine) {
             note("Stage Dive is up to date (build " + mine + ")", true);
             return;
@@ -348,7 +388,7 @@ public class GHVitaActivity extends SDLActivity {
                     }
                 }
             } else {
-                InputStream in = asset(apk, token);
+                InputStream in = viaWeb ? web(apk) : asset(apk, token);
                 while ((n = in.read(buf)) > 0)
                     o.write(buf, 0, n);
                 in.close();
@@ -417,6 +457,78 @@ public class GHVitaActivity extends SDLActivity {
     // The sound's own delay as the phone reports it: its mixer, its speaker, the Bluetooth headphones on it (Clone
     // Hero's "hardware latency"). The game adds it to the audio offset when "Apply hardware latency" is on. -1: the
     // phone won't say
+    // The player's World Tour disc image, picked once in the system's file picker (Android 11+ lets an app read a
+    // download only that way). The game reads it where it is, through its file descriptor (/proc/self/fd/N): nothing
+    // is copied. When the import is done, it's deleted through the same grant (disc.c, plat_disc_remove).
+    private static final int PICK_DISC = 4711;
+    private static volatile String discPath = "";   // "": still picking, "-": none picked, else the path to read
+    private static android.os.ParcelFileDescriptor discFd;
+    private static android.net.Uri discUri;
+
+    public static void pickDisc() {
+        discPath = "";
+        final android.content.Context ctx = SDLActivity.getContext();
+        if (!(ctx instanceof android.app.Activity)) {
+            discPath = "-";
+            return;
+        }
+        final android.app.Activity a = (android.app.Activity) ctx;
+        a.runOnUiThread(new Runnable() {
+            public void run() {
+                try {
+                    android.content.Intent i = new android.content.Intent(android.content.Intent.ACTION_OPEN_DOCUMENT);
+                    i.addCategory(android.content.Intent.CATEGORY_OPENABLE);
+                    i.setType("*/*");
+                    i.addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION | android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+                    a.startActivityForResult(i, PICK_DISC);
+                } catch (Throwable e) {
+                    android.util.Log.w("GHVita", "disc picker", e);
+                    discPath = "-";
+                }
+            }
+        });
+    }
+
+    public static String discPicked() {
+        return discPath;
+    }
+
+    public static boolean discDelete() {
+        try {
+            if (discFd != null) {
+                discFd.close();
+                discFd = null;
+            }
+            android.content.Context ctx = SDLActivity.getContext();
+            return discUri != null && ctx != null &&
+                   android.provider.DocumentsContract.deleteDocument(ctx.getContentResolver(), discUri);
+        } catch (Throwable e) {
+            android.util.Log.w("GHVita", "disc delete", e);
+            return false;
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, android.content.Intent data) {
+        if (requestCode == PICK_DISC) {
+            try {
+                if (resultCode == RESULT_OK && data != null && data.getData() != null) {
+                    if (discFd != null)
+                        discFd.close();
+                    discUri = data.getData();
+                    discFd = getContentResolver().openFileDescriptor(discUri, "r");
+                    discPath = discFd != null ? "/proc/self/fd/" + discFd.getFd() : "-";
+                } else
+                    discPath = "-";
+            } catch (Throwable e) {
+                android.util.Log.w("GHVita", "disc picked", e);
+                discPath = "-";
+            }
+            return;
+        }
+        super.onActivityResult(requestCode, resultCode, data);
+    }
+
     public static int audioLatencyMs() {
         try {
             Class<?> c = Class.forName("org.libsdl.app.SDLAudioManager");

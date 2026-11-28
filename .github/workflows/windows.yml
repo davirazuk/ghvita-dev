@@ -52,7 +52,8 @@ jobs:
           # every DLL it loads that isn't Windows' own
           ntldd -R build/ghvita.exe | grep -i mingw64 | sed 's/.*=> *//; s/ (0x.*//' | tr '\\' '/' | while read -r d; do cp "$(cygpath -u "$d")" out/GHVita/; done
           ls out/GHVita
-          gh release download --pattern GHVita.vpk --dir /tmp/last
+          # the newest game release (vN), not GitHub's "latest": another kind of release can be that
+          gh release download "$(gh release list --limit 60 --exclude-drafts --json tagName -q '[.[].tagName | select(test("^v[0-9]+$"))] | sort_by(.[1:] | tonumber) | last')" --pattern GHVita.vpk --dir /tmp/last
           mkdir -p /tmp/last/x && (cd /tmp/last/x && unzip -q ../GHVita.vpk)
           cp -r /tmp/last/x/assets/. out/GHVita/assets/
           cp -r assets/. out/GHVita/assets/
@@ -74,4 +75,4 @@ jobs:
           gh release upload windows GHVita-windows.zip version.txt --clobber
           gh release edit windows --prerelease --notes "GH Vita for Windows, build $(git rev-list --count HEAD) ($(git rev-parse --short HEAD)). Download GHVita-windows.zip, unzip it anywhere and run GHVita.exe. It updates itself after that."
           # and on the newest release, beside the Vita's (whichever of the two builds finishes last, both end up there)
-          gh release upload "$(gh release view --json tagName -q .tagName)" GHVita-windows.zip --clobber || true
+          gh release upload "$(gh release list --limit 60 --exclude-drafts --json tagName -q '[.[].tagName | select(test("^v[0-9]+$"))] | sort_by(.[1:] | tonumber) | last')" GHVita-windows.zip --clobber || true
