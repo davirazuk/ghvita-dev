@@ -1479,7 +1479,23 @@ static void flip(float * v)
     v[0] = -v[0], v[2] = -v[2];
 }
 
-static void png_out(const char * dir, const char * name, const uint8_t * rgba, int w, int h, const float * tint)
+// every picture written by this import, by what's in it: the same picture (a rocker's body in each of their roles,
+// a shared instrument finish) is one file, the models naming it
+static struct {
+    uint64_t * hash;
+    char (*name)[32];
+    int n, cap;
+} pngs;
+
+static void pngs_clear(void)
+{
+    free(pngs.hash);
+    free(pngs.name);
+    memset(&pngs, 0, sizeof(pngs));
+}
+
+// name: the file's name (in), or the one already holding the same picture (out)
+static void png_out(const char * dir, char name[32], const uint8_t * rgba, int w, int h, const float * tint)
 {
     uint8_t * c = NULL;
     if (tint) {
@@ -1496,10 +1512,34 @@ static void png_out(const char * dir, const char * name, const uint8_t * rgba, i
             c[i * 4 + 3] = rgba[i * 4 + 3];
         }
     }
+    const uint8_t * px = c ? c : rgba;
+    uint64_t hsh = 1469598103934665603ull ^ (uint64_t)w * 31 ^ (uint64_t)h << 20;
+    for (size_t i = 0; i < (size_t)w * h * 4; i++)
+        hsh = (hsh ^ px[i]) * 1099511628211ull;
+    for (int i = 0; i < pngs.n; i++)
+        if (pngs.hash[i] == hsh) {
+            snprintf(name, 32, "%s", pngs.name[i]);
+            free(c);
+            return;
+        }
     char path[700];
     snprintf(path, sizeof(path), "%s%s.png", dir, name);
-    stbi_write_png(path, w, h, 4, c ? c : rgba, w * 4);
+    stbi_write_png(path, w, h, 4, px, w * 4);
     free(c);
+    if (pngs.n == pngs.cap) {
+        int cap = pngs.cap ? pngs.cap * 2 : 256;
+        uint64_t * nh = realloc(pngs.hash, (size_t)cap * sizeof(uint64_t));
+        if (nh)
+            pngs.hash = nh;
+        char (*nn)[32] = realloc(pngs.name, (size_t)cap * 32);
+        if (nn)
+            pngs.name = nn;
+        if (!nh || !nn)
+            return;
+        pngs.cap = cap;
+    }
+    pngs.hash[pngs.n] = hsh;
+    snprintf(pngs.name[pngs.n++], 32, "%s", name);
 }
 
 // the pictures a rocker's parts have written, so two parts on the same picture share one file (the Vita's memory)
@@ -2753,6 +2793,7 @@ static bool disc_band_import(Disc * d, void (*progress)(float done, const char *
                                        "cas_preset_texswaps", "cas_vocalspak"};
     if (perm)
         roster_build();
+    pngs_clear();
     int made = 0, want = nband_who;
     if (perm) {
         for (size_t i = 0; i < sizeof(raw) / sizeof(raw[0]); i++) {
@@ -2786,6 +2827,24 @@ static bool disc_band_import(Disc * d, void (*progress)(float done, const char *
             if (made) {
                 remove(fin);            // (Windows won't rename over a file)
                 rename(lp, fin);
+                // the pictures an older import wrote that no model names now (each picture is one file now)
+                DIR * dd = opendir(dir);
+                struct dirent * de;
+                while (dd && (de = readdir(dd))) {
+                    size_t ln = strlen(de->d_name);
+                    if (ln < 5 || ln > 36 || strcmp(de->d_name + ln - 4, ".png") || strncmp(de->d_name, "wt_", 3))
+                        continue;
+                    bool used = false;
+                    for (int k = 0; k < pngs.n && !used; k++)
+                        used = strlen(pngs.name[k]) == ln - 4 && !strncmp(pngs.name[k], de->d_name, ln - 4);
+                    if (!used) {
+                        char old[800];
+                        snprintf(old, sizeof(old), "%s%s", dir, de->d_name);
+                        remove(old);
+                    }
+                }
+                if (dd)
+                    closedir(dd);
             }
             else
                 remove(lp);
@@ -2793,6 +2852,7 @@ static bool disc_band_import(Disc * d, void (*progress)(float done, const char *
     }
     free(perm);
     own_ske_free();
+    pngs_clear();
     bidx_free();
     btex_clear();
     free(btex.glob);
