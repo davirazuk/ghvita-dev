@@ -21,5 +21,7 @@ typedef struct {
 int http_fetch(const HttpReq * r, char ** body, size_t * len, char * err, size_t err_size);
 // where a short link leads, without going there: true with the next address in out
 bool http_location(const char * url, char * out, size_t size, volatile bool * cancel);
+// a file's size where the address (after its redirects) leads: -1 when it isn't there (not a 200), 0 when unsaid
+int64_t http_head_size(const char * url, volatile bool * cancel);
 // "a b&c" -> "a%20b%26c"
 void url_escape(char * out, size_t size, const char * in);

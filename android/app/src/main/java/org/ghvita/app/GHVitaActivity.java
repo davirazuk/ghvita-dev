@@ -243,7 +243,23 @@ public class GHVitaActivity extends SDLActivity {
     private static final String CONTENTS = "https://api.github.com/repos/davirazuk/ghvita/contents/android/";
     private String rawToken;            // the token the release check got through with (the repository is private)
 
+    // GitHub's plain web addresses: no token and none of the API's 60 requests an hour a network (every device in one
+    // house shared those, and a dead token spent three a check: the phone then said it was up to date when it hadn't
+    // been able to look)
+    private static final String WEB = "https://github.com/davirazuk/ghvita/releases/download/android/";
+    private static final String RAW = "https://raw.githubusercontent.com/davirazuk/ghvita/builds/android/";
+    private boolean webRaw;             // the builds branch read the web's way
+
+    private InputStream web(String url) throws Exception {
+        java.net.HttpURLConnection c = open(url, null, "application/octet-stream");
+        if (c.getResponseCode() != 200)
+            throw new java.io.IOException(url + ": HTTP " + c.getResponseCode());
+        return c.getInputStream();
+    }
+
     private InputStream raw(String name) throws Exception {
+        if (webRaw)
+            return web(RAW + name);
         java.net.HttpURLConnection c = open(CONTENTS + name + "?ref=builds", rawToken, "application/vnd.github.raw");
         if (c.getResponseCode() != 200)
             throw new java.io.IOException(name + ": HTTP " + c.getResponseCode());
@@ -254,7 +270,18 @@ public class GHVitaActivity extends SDLActivity {
         int mine = getPackageManager().getPackageInfo(getPackageName(), 0).versionCode;
         String token = readToken(), apk = null;
         int latest = 0;
+        boolean looked = false;         // a check got an answer (else "up to date" would be a guess)
+        boolean viaWeb = false;
         try {
+            latest = Integer.parseInt(readAll(web(WEB + "version.txt")).trim());
+            apk = WEB + "GHVita-android.apk";
+            viaWeb = looked = true;
+        } catch (Exception e) {
+            android.util.Log.w("GHVita", "release check (web)", e);
+            latest = 0;
+            apk = null;
+        }
+        if (!viaWeb) try {
             // (no token: asked as anyone, which a public repository answers)
             java.net.HttpURLConnection rc = open(API, token, "application/vnd.github+json");
             int code = rc.getResponseCode();
@@ -288,8 +315,10 @@ public class GHVitaActivity extends SDLActivity {
                     if (a.getString("name").equals("version.txt"))
                         ver = a.getString("url");
                 }
-                if (apk != null && ver != null)
+                if (apk != null && ver != null) {
                     latest = Integer.parseInt(readAll(asset(ver, token)).trim());
+                    looked = true;
+                }
             } else
                 note("GitHub answered " + code + " to the update check", false);
         } catch (Exception e) {
@@ -297,11 +326,18 @@ public class GHVitaActivity extends SDLActivity {
         }
         // the builds branch
         rawToken = token;
+        webRaw = true;
         java.util.List<String> parts = new java.util.ArrayList<>();
         java.util.List<Long> sizes = new java.util.ArrayList<>();
         int branch = 0;
         try {
-            branch = Integer.parseInt(readAll(raw("version.txt")).trim());
+            try {
+                branch = Integer.parseInt(readAll(raw("version.txt")).trim());
+            } catch (Exception e) {
+                webRaw = false;         // (a private repository: through the API with the token)
+                branch = Integer.parseInt(readAll(raw("version.txt")).trim());
+            }
+            looked = true;
             if (branch > Math.max(latest, mine)) {
                 for (String line : readAll(raw("parts.txt")).split("\\r?\\n")) {
                     String[] f = line.trim().split("\\s+");
@@ -317,6 +353,10 @@ public class GHVitaActivity extends SDLActivity {
         boolean fromBranch = !parts.isEmpty() && branch > Math.max(latest, mine);
         if (fromBranch)
             latest = branch;
+        if (!looked) {
+            note("couldn't check for updates (GitHub didn't answer): trying again later", false);
+            return;
+        }
         if (latest <= mine) {
             note("Stage Dive is up to date (build " + mine + ")", true);
             return;
@@ -348,7 +388,7 @@ public class GHVitaActivity extends SDLActivity {
                     }
                 }
             } else {
-                InputStream in = asset(apk, token);
+                InputStream in = viaWeb ? web(apk) : asset(apk, token);
                 while ((n = in.read(buf)) > 0)
                     o.write(buf, 0, n);
                 in.close();

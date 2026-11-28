@@ -32,6 +32,13 @@ static volatile bool told_token;        // the token's trouble is said once a ru
 static char auth[260];
 static const char * const json_headers[] = {auth, "Accept: application/vnd.github+json", "X-GitHub-Api-Version: 2022-11-28", NULL};
 static const char * const file_headers[] = {auth, "Accept: application/octet-stream", NULL};
+// GitHub's plain web addresses (github.com's releases, raw.githubusercontent.com): no token and none of the API's 60
+// requests an hour a network. Every device in one house shared those 60, and a dead token cost each check three of
+// them: "the update token can't read the repository [403]" all day
+#define WEB "https://github.com/davirazuk/ghvita"
+#define RAW "https://raw.githubusercontent.com/davirazuk/ghvita/builds"
+static const char * const web_headers[] = {"Accept: application/octet-stream", NULL};
+static bool web_mode;           // the offer came the web's way: fetched without the token too
 
 // a PC's own release and what's in it: Windows a zip of the game, Linux the AppImage (only when run as one)
 #if defined(_WIN32)
@@ -98,6 +105,47 @@ static bool read_token(void)
     return true;
 }
 
+#ifndef PC_TAG
+// the newest build by the web: "latest" names its tag by where it redirects; the update for this build is its asset
+// update-from-<build>.zip, or update-full.zip. True when this answered (an offer or none); false: ask the API
+static bool web_release_check(void)
+{
+    char loc[400];
+    if (!http_location(WEB "/releases/latest", loc, sizeof(loc), NULL))
+        return false;
+    const char * t = strstr(loc, "/releases/tag/");
+    if (!t || t[14] != 'v' || t[15] < '0' || t[15] > '9')
+        return false;               // (a private repository, or "latest" isn't a build: the API sorts it out)
+    char tag[32];
+    snprintf(tag, sizeof(tag), "%s", t + 14);
+    tag[strcspn(tag, "/?#")] = 0;
+    int version = atoi(tag + 1);
+    plat_log("update: this is build %d, the latest release is %s (web)", GHV_BUILD, tag);
+    asset_url[0] = 0;
+    web_mode = true;
+    if (version <= GHV_BUILD) {
+        state = UP_NONE;
+        return true;
+    }
+    char url[300];
+    snprintf(url, sizeof(url), WEB "/releases/download/%s/update-from-%d.zip", tag, GHV_BUILD);
+    int64_t sz = http_head_size(url, NULL);
+    if (sz < 0) {
+        snprintf(url, sizeof(url), WEB "/releases/download/%s/update-full.zip", tag);
+        sz = http_head_size(url, NULL);
+    }
+    if (sz < 0) {
+        state = UP_NONE;
+        return true;
+    }
+    snprintf(asset_url, sizeof(asset_url), "%s", url);
+    offered_size = sz;
+    offered = version;
+    state = UP_AVAILABLE;
+    return true;
+}
+#endif
+
 static int release_check(void)
 {
     char err[160] = "", url[300];
@@ -112,8 +160,38 @@ static int release_check(void)
         return 0;
     }
 #endif
+    {
+        // the web's way first (no token, no API quota): the release's version.txt, and its whole game beside it
+        char * vb = NULL;
+        size_t vl = 0;
+        HttpReq vr = {.url = WEB "/releases/download/" PC_TAG "/version.txt", .headers = web_headers, .stall_s = 15};
+        int vs = http_fetch(&vr, &vb, &vl, err, sizeof(err));
+        int version = vs == 200 && vb ? atoi(vb) : 0;
+        free(vb);
+        int64_t sz = version > 0 ? http_head_size(WEB "/releases/download/" PC_TAG "/" PC_ASSET, NULL) : -1;
+        if (version > 0 && sz >= 0) {
+            web_mode = true;
+            snprintf(asset_url, sizeof(asset_url), "%s", WEB "/releases/download/" PC_TAG "/" PC_ASSET);
+            offered_size = sz;
+            plat_log("update: this is build %d, the PC's latest is %d (web)", GHV_BUILD, version);
+            if (version > GHV_BUILD) {
+                offered = version;
+                state = UP_AVAILABLE;
+            } else
+                state = UP_NONE;
+            return 0;
+        }
+        web_mode = false;
+    }
     snprintf(url, sizeof(url), "%s/releases/tags/" PC_TAG, api_base());     // the PC's own release
 #else
+    web_mode = false;
+#ifndef __vita__
+    if (!getenv("GHV_UPDATE_API"))
+#endif
+        if (web_release_check())
+            return 0;
+    web_mode = false;
     snprintf(url, sizeof(url), "%s/releases/latest", api_base());
 #endif
     char * body = NULL;
@@ -283,8 +361,12 @@ static void branch_check(void)
     char err[160] = "", url[300];
     char * body = NULL;
     size_t len = 0;
-    snprintf(url, sizeof(url), "%s/contents/" BRANCH_PLAT "/version.txt?ref=builds", api_base());
-    HttpReq r = {.url = url, .headers = raw_headers, .stall_s = 15};
+    bool web = web_mode;
+    if (web)
+        snprintf(url, sizeof(url), RAW "/" BRANCH_PLAT "/version.txt");
+    else
+        snprintf(url, sizeof(url), "%s/contents/" BRANCH_PLAT "/version.txt?ref=builds", api_base());
+    HttpReq r = {.url = url, .headers = web ? web_headers : raw_headers, .stall_s = 15};
     int status = http_fetch(&r, &body, &len, err, sizeof(err));
     int version = status == 200 && body ? atoi(body) : 0;
     free(body);
@@ -294,8 +376,11 @@ static void branch_check(void)
         return;
     body = NULL;
     len = 0;
-    snprintf(url, sizeof(url), "%s/contents/" BRANCH_PLAT "/parts.txt?ref=builds", api_base());
-    HttpReq pr = {.url = url, .headers = raw_headers, .stall_s = 15};
+    if (web)
+        snprintf(url, sizeof(url), RAW "/" BRANCH_PLAT "/parts.txt");
+    else
+        snprintf(url, sizeof(url), "%s/contents/" BRANCH_PLAT "/parts.txt?ref=builds", api_base());
+    HttpReq pr = {.url = url, .headers = web ? web_headers : raw_headers, .stall_s = 15};
     if (http_fetch(&pr, &body, &len, err, sizeof(err)) != 200 || !body) {
         free(body);
         return;
@@ -306,7 +391,10 @@ static void branch_check(void)
         char name[100];
         long long size = 0;
         if (sscanf(line, "%99s %lld", name, &size) == 2 && size > 0 && !strchr(name, '/') && !strstr(name, "..")) {
-            snprintf(part_url[n], sizeof(part_url[n]), "%s/contents/" BRANCH_PLAT "/%s?ref=builds", api_base(), name);
+            if (web)
+                snprintf(part_url[n], sizeof(part_url[n]), RAW "/" BRANCH_PLAT "/%s", name);
+            else
+                snprintf(part_url[n], sizeof(part_url[n]), "%s/contents/" BRANCH_PLAT "/%s?ref=builds", api_base(), name);
             part_size[n++] = size;
             all += size;
         }
@@ -442,7 +530,7 @@ static int get_thread(void * arg)
         FILE * whole = fopen(zip, "wb");
         status = whole ? 200 : 0;
         for (int i = 0; whole && i < parts && status == 200 && !cancelling; i++) {
-            HttpReq r = {.url = part_url[i], .headers = raw_headers, .to_file = piece, .cancel = &cancelling, .done = &got, .total = &total, .stall_s = 30};
+            HttpReq r = {.url = part_url[i], .headers = web_mode ? web_headers : raw_headers, .to_file = piece, .cancel = &cancelling, .done = &got, .total = &total, .stall_s = 30};
             status = http_fetch(&r, NULL, NULL, err, sizeof(err));
             FILE * in = status == 200 ? fopen(piece, "rb") : NULL;
             int64_t have = 0;
@@ -470,7 +558,7 @@ static int get_thread(void * arg)
         if (whole && fclose(whole) != 0 && status == 200)
             status = 0;
     } else {
-        HttpReq r = {.url = asset_url, .headers = file_headers, .to_file = zip, .cancel = &cancelling, .done = &got, .total = &total, .stall_s = 30};
+        HttpReq r = {.url = asset_url, .headers = web_mode ? web_headers : file_headers, .to_file = zip, .cancel = &cancelling, .done = &got, .total = &total, .stall_s = 30};
         status = http_fetch(&r, NULL, NULL, err, sizeof(err));
     }
     if (cancelling) {

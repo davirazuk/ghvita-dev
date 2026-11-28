@@ -223,6 +223,39 @@ bool http_location(const char * url, char * out, size_t size, volatile bool * ca
     return ok;
 }
 
+int64_t http_head_size(const char * url, volatile bool * cancel)
+{
+    char err[160], ca[300];
+    if (!plat_net_up(err, sizeof(err)) || (cancel && *cancel))
+        return -1;
+    CURL * c = curl_easy_init();
+    if (!c)
+        return -1;
+    snprintf(ca, sizeof(ca), "%scacert.pem", plat_asset_dir());
+    curl_easy_setopt(c, CURLOPT_URL, url);
+    curl_easy_setopt(c, CURLOPT_NOBODY, 1L);
+    curl_easy_setopt(c, CURLOPT_FOLLOWLOCATION, 1L);
+    curl_easy_setopt(c, CURLOPT_MAXREDIRS, 5L);
+    web_only(c);
+#if LIBCURL_VERSION_NUM >= 0x075500
+    curl_easy_setopt(c, CURLOPT_REDIR_PROTOCOLS_STR, "http,https");
+#endif
+    curl_easy_setopt(c, CURLOPT_USERAGENT, "GHVita/1.0 (PS Vita)");
+    curl_easy_setopt(c, CURLOPT_CAINFO, ca);
+    curl_easy_setopt(c, CURLOPT_CONNECTTIMEOUT, 20L);
+    curl_easy_setopt(c, CURLOPT_TIMEOUT, 30L);
+    curl_easy_setopt(c, CURLOPT_NOSIGNAL, 1L);
+    long code = 0;
+    curl_off_t len = -1;
+    int64_t out = -1;
+    if (curl_easy_perform(c) == CURLE_OK && curl_easy_getinfo(c, CURLINFO_RESPONSE_CODE, &code) == CURLE_OK && code == 200) {
+        curl_easy_getinfo(c, CURLINFO_CONTENT_LENGTH_DOWNLOAD_T, &len);
+        out = len > 0 ? (int64_t)len : 0;
+    }
+    curl_easy_cleanup(c);
+    return out;
+}
+
 void url_escape(char * out, size_t size, const char * in)
 {
     static const char hex[] = "0123456789ABCDEF";
