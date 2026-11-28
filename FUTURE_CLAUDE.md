@@ -540,3 +540,41 @@ in the zone pak, anims `anims/crowd/<performer>/gh3xp1_crowd_*`) into `crowd_atl
 dev placeholder with solid backgrounds, unusable as is) -> effect materials (Fire2D torches, AnimatedTexture) -> skinned
 venue parts (flag 0x80, encore props) -> band anim accuracy (celebrity intros/wins) -> HUD -> menus -> Vita 60 fps ->
 loading speed.
+
+## World Tour's own songs replace the starter songs (2026-11-28)
+
+The user: "replace the songs you made cause they are shit with the actual discs song". Done:
+- `src/xma.c` / `xma_tables.h`: FFmpeg's WMA Pro / XMA2 decoder ported to plain C (LGPL header kept), streaming,
+  matches FFmpeg to 1 LSB on Dammit_1 (8 ch, 173 s decoded in 1.4 s on the PC). Test: `build-tools/xmatest`
+  (test/tools/xma_main.c).
+- Audio files `DATA/MUSIC/<Song>_1/_2/_3.fsb.xen`: FSB4, each byte bit-reversed then XORed with a per-file key of
+  10 or 31 bytes, solved from the header's known plaintext (FSB4, 1 sample, version 4.0, zeros, sample name
+  "multichannel sound"). _1 = kit (kick, snare, toms, cymbals: stereo pairs), _2 = guitar, bass, vocals, _3 = crowd,
+  the rest of the band. Checked with vocals-vs-lyric energy and spectral centroids on 20 songs. Python twin:
+  `tools/disc/fsbxen.py`.
+- Charts: `<song>.mid.qb` in the song pak. Notes (ms, packed): low 16 bits length; bits 16-20 lanes green..orange,
+  bit 21 open (bass) / kick (drums), bit 22 hammer-on (absolute, not a flip); bits 23-27 are always set (ignored).
+  Drums: bit0 green floor tom, 1 red, 2 yellow, 3 blue, 4 orange, 5 kick (checked against the kit's stems). Star
+  power [ms len count]; vocals triples (ms, len, pitch; 2 = a slide's join, 26 = spoken); lyrics structs with qs
+  keys ("=x" joins the syllable before); sections: marker name ends in qb(lowercase text) of the section name (texts
+  from qs.pak). Song list titles are capitals; the mixed-case form is found elsewhere in qs ("''Dammit''"), else
+  title-cased.
+- `src/disc_songs.inc` (in disc.c): background worker `disc_songs_start(iso)` makes each gh_songlist song (not tut_,
+  debug, test) into `<data>/disc/songsrc/<name>/` (notes.mid + song.ini + 6 Opus stems via shrink_out_*), then
+  songconv_install(move) into songs/ with source `ghwt:<name>`; done list `<data>/disc/songs.txt` (bump
+  DISC_SONGS_VER to remake). Paused while a song plays (shrink_wait). main.c: started at boot when the image is found
+  and the venue import is current, and after every disc_run; `take_disc_songs` adds them to the list; Options'
+  "World Tour disc" row shows progress. ~5.5 s a song on the PC (single thread); 92 songs, ~650 MB.
+- Starter songs: assets/starter and tools/mkstarter.py deleted; `songs_drop_starters()` removes the installed ones
+  (starter.txt) once any disc song exists.
+- Vita: `.init_array` moved to 0x813c0000 (the decoder grew the first segment). Vita, Linux PC builds checked here.
+- PC test: `build-tools/ghvdisc DATA ISO songs` (GHV_SONGS_ONLY=dammit for one); build line in test/tools/disc_main.c
+  needs xma.c shrink.c songconv.c cues.c resamp.c decoder.c + opus/ogg/vorbis/opusfile/mpg123.
+- Dammit autoplayed: 710/710 Expert guitar notes, 8/8 SP phrases, lyrics and HOPOs right.
+- User's PC: `~/Desktop/GHVita-x86_64.AppImage` rebuilt from this tree (old one in ~/vita-backup/
+  GHVita-x86_64.prev.AppImage); the ISO hard-linked into ~/GHVita/ (the game keeps the image) and the songs
+  pre-imported there.
+
+Open, in order (user, 2026-11-28): pixel-accurate venues, band, animations, cameras (incl. per-song mocap); an
+improved highway; menus; the HUD the user calls "completely broken" (with their settings.txt the PC HUD renders as
+the WT layout - get their specifics or Vita shots); releases; keep the PC copy updated.
