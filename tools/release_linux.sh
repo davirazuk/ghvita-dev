@@ -18,6 +18,7 @@ A="$APPDIR/usr/share/ghvita/assets"
 rsync -a assets/ "$A/"
 # nothing of Guitar Hero's in a public build (see release_public.py): a PC imports World Tour from its own disc
 rm -rf "$A/disc" "$A/disc_bake.bin" "$A/update_token" "$A/venue3d" "$A/band3d" "$A/band" "$A/venues" "$A/avatars"
+find "$A" -maxdepth 1 -name "hw_*" ! -name "hw_classic*" -delete
 chmod -R a+rX "$APPDIR"
 (cd "$OUT" && ARCH=x86_64 OUTPUT=GHVita-x86_64.AppImage ~/opt/linuxdeploy/linuxdeploy --appdir "$APPDIR" --custom-apprun "$APPRUN" --output appimage > ld.log 2>&1)
 echo $N > "$OUT/version.txt"
