@@ -150,9 +150,18 @@ static const char * qs_cased(const QStrs * t, const char * caps)
             caps_word |= (*c >= '0' && *c <= '9') || *c == '.' || *c == '/';
         for (size_t k = 0; k < sizeof(keep) / sizeof(keep[0]) && !caps_word; k++)
             caps_word = (int)strlen(keep[k]) == len && !strncmp(w, keep[k], (size_t)len);
-        if (!caps_word && len) {
-            for (char * c = w + 1; c < e; c++)
+        if (caps_word) {
+            // MC5'S: MC5's
+            if (len > 2 && e[-2] == '\'' && e[-1] == 'S')
+                e[-1] = 's';
+        } else if (len) {
+            for (char * c = w + 1; c < e; c++) {
                 *c = (char)tolower((unsigned char)*c);
+                // a Latin-1 capital in UTF-8 (MOTÖRHEAD: Motörhead)
+                if ((unsigned char)c[0] == 0xC3 && c + 1 < e && (unsigned char)c[1] >= 0x80 && (unsigned char)c[1] <= 0x9E &&
+                    (unsigned char)c[1] != 0x97)
+                    c[1] = (char)((unsigned char)c[1] + 0x20), c++;
+            }
             bool sm = false;
             for (size_t k = 0; k < sizeof(small) / sizeof(small[0]) && w != tc; k++)
                 sm |= (int)strlen(small[k]) == len && !strncasecmp(w, small[k], (size_t)len) && w[-1] == ' ';
