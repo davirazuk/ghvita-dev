@@ -15,12 +15,13 @@ APPDIR=$OUT/AppDir
 cp -a "$SRC" "$APPDIR"
 cp build-rel/ghvita "$APPDIR/usr/bin/ghvita"
 A="$APPDIR/usr/share/ghvita/assets"
-rsync -a --exclude disc --exclude disc_bake.bin --exclude update_token assets/ "$A/"
-rm -rf "$A/disc" "$A/disc_bake.bin" "$A/update_token"
+rsync -a assets/ "$A/"
+# nothing of Guitar Hero's in a public build (see release_public.py): a PC imports World Tour from its own disc
+rm -rf "$A/disc" "$A/disc_bake.bin" "$A/update_token" "$A/venue3d" "$A/band3d" "$A/band" "$A/venues" "$A/avatars"
 chmod -R a+rX "$APPDIR"
 (cd "$OUT" && ARCH=x86_64 OUTPUT=GHVita-x86_64.AppImage ~/opt/linuxdeploy/linuxdeploy --appdir "$APPDIR" --custom-apprun "$APPRUN" --output appimage > ld.log 2>&1)
 echo $N > "$OUT/version.txt"
-R=davirazuk/ghvita-updates
+R=davirazuk/ghvita
 gh release view linux -R $R > /dev/null 2>&1 || gh release create linux -R $R --title "Linux" --notes "The Linux game (AppImage). It updates itself." > /dev/null
 gh release upload linux -R $R "$OUT/GHVita-x86_64.AppImage" "$OUT/version.txt" --clobber
 echo "linux release: build $N"

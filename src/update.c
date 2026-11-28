@@ -35,10 +35,10 @@ static const char * const file_headers[] = {auth, "Accept: application/octet-str
 // GitHub's plain web addresses (github.com's releases, raw.githubusercontent.com): no token and none of the API's 60
 // requests an hour a network. Every device in one house shared those 60, and a dead token cost each check three of
 // them: "the update token can't read the repository [403]" all day
-#define WEB_PRIVATE "https://github.com/davirazuk/ghvita"
-// the builds themselves, public (no token: a dead token stopped every device updating): the game's code and art only,
-// never World Tour's (a device imports that from the player's own disc)
-#define WEB "https://github.com/davirazuk/ghvita-updates"
+// the builds, public (no token: a dead built-in token stopped every device updating). The code lives elsewhere
+// (ghvita-dev); this name was given to the public updates so devices out there find them where they always looked.
+// Only the game and its own art: nothing of Guitar Hero's (a device imports World Tour from the player's own disc)
+#define WEB "https://github.com/davirazuk/ghvita"
 #define RAW "https://raw.githubusercontent.com/davirazuk/ghvita/builds"
 static const char * const web_headers[] = {"Accept: application/octet-stream", NULL};
 static bool web_mode;           // the offer came the web's way: fetched without the token too
