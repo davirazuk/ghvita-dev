@@ -34,7 +34,7 @@ jobs:
           mkdir -p /tmp/last/x && cd /tmp/last/x && unzip -q ../GHVita.vpk
           mkdir -p "$GITHUB_WORKSPACE/android/app/src/main/assets/ghv"
           cp -r /tmp/last/x/assets/. "$GITHUB_WORKSPACE/android/app/src/main/assets/ghv/"
-          cp -r "$GITHUB_WORKSPACE/assets/." "$GITHUB_WORKSPACE/android/app/src/main/assets/ghv/"
+          # keep the Vita VPK art authoritative; the repo copy has empty raw files
           find "$GITHUB_WORKSPACE/android/app/src/main/assets/ghv" -type f | wc -l
 
       - name: The app's icon, from the Vita's LiveArea icon, at every screen density
