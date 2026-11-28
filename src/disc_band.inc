@@ -1789,6 +1789,150 @@ static int loop_start(const BClip * c, const BSke * s, int span)
     return best;
 }
 
+// a joint's place at the bind, in the model's space (facing -z)
+static void joint_at(const BSke * s, int b, float at[3])
+{
+    const float * IB = s->ib[b];
+    for (int k = 0; k < 3; k++)
+        at[k] = -(IB[0 * 4 + k] * IB[3] + IB[1 * 4 + k] * IB[7] + IB[2 * 4 + k] * IB[11]);
+    flip(at);
+}
+
+static bool bone_under(const BSke * s, int i, int top)
+{
+    for (int n = 0; i >= 0 && n < BBONES; n++, i = s->parent[i])
+        if (i == top)
+            return true;
+    return false;
+}
+
+// v turned by angle a about the unit axis k (Rodrigues)
+static void turn_vec(const float v[3], const float k[3], float a, float o[3])
+{
+    float c = cosf(a), sn = sinf(a), d = k[0] * v[0] + k[1] * v[1] + k[2] * v[2];
+    float x[3] = {k[1] * v[2] - k[2] * v[1], k[2] * v[0] - k[0] * v[2], k[0] * v[1] - k[1] * v[0]};
+    for (int i = 0; i < 3; i++)
+        o[i] = v[i] * c + x[i] * sn + k[i] * d * (1 - c);
+}
+
+// the mean bind place of the vertices that hang mostly on bone b (a lid's skin)
+static bool verts_on(const BOuts * o, int b, float out[3])
+{
+    double sum[3] = {0};
+    long n = 0;
+    for (int i = 0; i < o->n; i++)
+        for (int k = 0; k < o->p[i].vc; k++) {
+            const BVert * v = &o->p[i].v[k];
+            if (v->j[0] == b && v->w[0] > 200) {
+                for (int c = 0; c < 3; c++)
+                    sum[c] += v->p[c];
+                n++;
+            }
+        }
+    for (int c = 0; n && c < 3; c++)
+        out[c] = (float)(sum[c] / n);
+    return n >= 3;
+}
+
+static bool write_face(FILE * f, const BOuts * o, const BSke * s)
+{
+    int jaw = ske_bone(s, "Bone_Jaw"), head = ske_bone(s, "Bone_Head"), el = ske_bone(s, "Bone_Eye_L"), er = ske_bone(s, "Bone_Eye_R");
+    if (jaw < 0 || head < 0 || el < 0 || er < 0)
+        return true;                    // (no face to move: nothing more written)
+    float J[3], L[3], R[3], axis[3], chin[3];
+    joint_at(s, jaw, J);
+    joint_at(s, el, L);
+    joint_at(s, er, R);
+    float len = 0;
+    for (int k = 0; k < 3; k++)
+        axis[k] = L[k] - R[k], len += axis[k] * axis[k];
+    len = sqrtf(len) + 1e-9f;
+    for (int k = 0; k < 3; k++)
+        axis[k] /= len;
+    int lm = ske_bone(s, "Bone_Lip_Lower_Mid");
+    if (lm >= 0)
+        joint_at(s, lm, chin);
+    else
+        chin[0] = J[0], chin[1] = J[1] - 0.05f, chin[2] = J[2] - 0.05f;
+    float rel[3] = {chin[0] - J[0], chin[1] - J[1], chin[2] - J[2]}, t[3];
+    turn_vec(rel, axis, 0.2f, t);
+    if (t[1] > rel[1])
+        for (int k = 0; k < 3; k++)
+            axis[k] = -axis[k];         // (turned the other way, the chin went up)
+    // the jaw: its bone, what goes with it (the lower lips, the tongue), its joint and axis
+    static const char * const lower[] = {"Bone_Lip_Lower_Mid", "Bone_Lip_Lower_L", "Bone_Lip_Lower_R", "Bone_Lip_Lower_Corner_L",
+                                         "Bone_Lip_Lower_Corner_R", "Bone_Tongue"};
+    int32_t moved[BBONES];
+    int nm = 0;
+    for (int i = 0; i < s->n && nm < 64; i++) {
+        bool m = bone_under(s, i, jaw);
+        for (size_t k = 0; k < sizeof(lower) / sizeof(lower[0]) && !m; k++)
+            m = s->name[i] == qb(lower[k]);
+        if (m)
+            moved[nm++] = i;
+    }
+    int32_t hd[2] = {jaw, nm};
+    float ja[6] = {J[0], J[1], J[2], axis[0], axis[1], axis[2]};
+    bool ok = fwrite("JAW1", 4, 1, f) == 1 && fwrite(hd, 8, 1, f) == 1 && fwrite(moved, 4, (size_t)nm, f) == (size_t)nm &&
+              fwrite(ja, 24, 1, f) == 1;
+    // the head: everything it carries (the face, the jaw, the hair on its accessory bones), its joint, the same axis
+    float H[3];
+    joint_at(s, head, H);
+    nm = 0;
+    for (int i = 0; i < s->n && nm < 160; i++)
+        if (bone_under(s, i, head))
+            moved[nm++] = i;
+    float hrel[3] = {chin[0] - H[0], chin[1] - H[1], chin[2] - H[2]}, hax[3] = {axis[0], axis[1], axis[2]};
+    turn_vec(hrel, hax, 0.2f, t);
+    if (t[1] > hrel[1])
+        for (int k = 0; k < 3; k++)
+            hax[k] = -hax[k];
+    int32_t hh[2] = {head, nm};
+    float ha[6] = {H[0], H[1], H[2], hax[0], hax[1], hax[2]};
+    ok = ok && fwrite("HED1", 4, 1, f) == 1 && fwrite(hh, 8, 1, f) == 1 && fwrite(moved, 4, (size_t)nm, f) == (size_t)nm &&
+         fwrite(ha, 24, 1, f) == 1;
+    // the upper lids: how far each turns down to shut (85% of the opening between the lids' skins, seen from the eye's
+    // centre about the axis), the eye's centre and the axis that brings the lid down
+    uint8_t lids[2][32];
+    int32_t nl = 0;
+    static const char * const sd[2][3] = {{"Bone_Eyelid_Upper_L", "Bone_Eyelid_Lower_L", "Bone_Eye_L"},
+                                          {"Bone_Eyelid_Upper_R", "Bone_Eyelid_Lower_R", "Bone_Eye_R"}};
+    for (int k = 0; k < 2; k++) {
+        int up = ske_bone(s, sd[k][0]), lo = ske_bone(s, sd[k][1]), eye = ske_bone(s, sd[k][2]);
+        float E[3], U[3], D[3];
+        if (up < 0 || lo < 0 || eye < 0 || !verts_on(o, up, U) || !verts_on(o, lo, D))
+            continue;
+        joint_at(s, eye, E);
+        float u[3], l[3], du = 0, dl = 0, uu = 0, ll = 0, ul = 0;
+        for (int c = 0; c < 3; c++)
+            u[c] = U[c] - E[c], l[c] = D[c] - E[c], du += u[c] * axis[c], dl += l[c] * axis[c];
+        for (int c = 0; c < 3; c++) {
+            u[c] -= du * axis[c], l[c] -= dl * axis[c];
+            uu += u[c] * u[c], ll += l[c] * l[c], ul += u[c] * l[c];
+        }
+        if (uu < 1e-10f || ll < 1e-10f)
+            continue;
+        float gap = acosf(fmaxf(-1, fminf(1, ul / sqrtf(uu * ll)))) * 180 / 3.14159265f;
+        if (gap < 15)
+            continue;
+        gap = gap > 80 ? 80 : gap;
+        float lax[3] = {axis[0], axis[1], axis[2]};
+        turn_vec(u, lax, 0.2f, t);
+        if (t[1] > u[1])
+            for (int c = 0; c < 3; c++)
+                lax[c] = -lax[c];       // (the lid went up)
+        int32_t bi = up;
+        float shut = 0.85f * gap * 3.14159265f / 180, at6[6] = {E[0], E[1], E[2], lax[0], lax[1], lax[2]};
+        memcpy(lids[nl], &bi, 4);
+        memcpy(lids[nl] + 4, &shut, 4);
+        memcpy(lids[nl] + 8, at6, 24);
+        nl++;
+    }
+    ok = ok && fwrite("LID1", 4, 1, f) == 1 && fwrite(&nl, 4, 1, f) == 1 && fwrite(lids, 32, (size_t)nl, f) == (size_t)nl;
+    plat_log("disc band: face: jaw %d bones, head %d, %d lids", hd[1], hh[1], nl);
+    return ok;
+}
+
 static bool write_b3d(const char * path, const BOuts * o, float (*mats)[BBONES][12], int nframes, const BSke * s, bool kit)
 {
     FILE * f = fopen(path, "wb");
@@ -1835,6 +1979,12 @@ static bool write_b3d(const char * path, const BOuts * o, float (*mats)[BBONES][
         flip(at);
         ok = fwrite(&b, 4, 1, f) == 1 && fwrite(at, 12, 1, f) == 1;
     }
+    // no fingers of their own (their block first, empty: the jaw's follows), then the jaw, the head and the eyelids, as
+    // tools/band.py writes them, for the game to open the mouth as they sing, nod the head and blink
+    int32_t fng[2] = {-1, 0};
+    ok = ok && fwrite("FNG1", 4, 1, f) == 1 && fwrite(fng, 8, 1, f) == 1;
+    if (ok)
+        ok = write_face(f, o, s);
     ok = fclose(f) == 0 && ok;
     return ok;
 }
