@@ -70,7 +70,7 @@ jobs:
           chmod +x linuxdeploy
           ./linuxdeploy --appdir $D --executable $D/usr/bin/ghvita --desktop-file $D/usr/share/applications/ghvita.desktop \
             --icon-file $D/usr/share/icons/hicolor/256x256/apps/ghvita.png --custom-apprun AppRun --output appimage
-          find . -maxdepth 1 -name '*.AppImage' ! -name 'GHVita-x86_64.AppImage' -exec mv -f {} GHVita-x86_64.AppImage \
+          find . -maxdepth 1 -name '*.AppImage' ! -name 'GHVita-x86_64.AppImage' -exec mv -f {} GHVita-x86_64.AppImage \;
           ls -la GHVita-x86_64.AppImage
 
       - name: Check it starts (on a virtual screen, its songs folder made in ~/GHVita)
