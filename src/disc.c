@@ -1229,6 +1229,93 @@ static void import_stamp_path(char * out, size_t n)
     snprintf(out, n, "%sdisc/import.txt", plat_data_dir());
 }
 
+
+// The shipped World Tour bake is one archive in a Vita update (the installed Updater moves at most 1024 files).
+// Unpack it into data/disc on first start; a fresh install already has assets/disc and skips this.
+static bool disc_file_same(const char * path, uint32_t size, uint32_t crc)
+{
+    FILE * f = fopen(path, "rb");
+    if (!f)
+        return false;
+    uint32_t got = 0, c = crc32(0L, Z_NULL, 0);
+    unsigned char buf[64 * 1024];
+    size_t r;
+    while ((r = fread(buf, 1, sizeof(buf), f)) > 0) {
+        got += (uint32_t)r;
+        c = crc32(c, buf, (uInt)r);
+    }
+    fclose(f);
+    return got == size && c == crc;
+}
+
+static bool disc_write_file(const char * path, const uint8_t * b, uint32_t n)
+{
+    char p[700];
+    snprintf(p, sizeof(p), "%s", path);
+    for (char * c = p + 1; *c; c++)
+        if (*c == '/') {
+            *c = 0;
+            mkdir(p, 0777);
+            *c = '/';
+        }
+    FILE * f = fopen(path, "wb");
+    if (!f)
+        return false;
+    bool ok = fwrite(b, 1, n, f) == n;
+    fclose(f);
+    return ok;
+}
+
+bool disc_unpack_bake(void)
+{
+    char path[600];
+    snprintf(path, sizeof(path), "%sdisc_bake.bin", plat_asset_dir());
+    FILE * f = fopen(path, "rb");
+    if (!f)
+        return false;
+    uint8_t h[12];
+    bool ok = fread(h, 1, sizeof(h), f) == sizeof(h) && !memcmp(h, "GHVDISC1", 8);
+    uint32_t count = ok ? le32(h + 8) : 0;
+    if (ok && count > 4096)
+        ok = false;
+    int done = 0;
+    for (uint32_t i = 0; ok && i < count; i++) {
+        uint8_t e[14];
+        if (fread(e, 1, sizeof(e), f) != sizeof(e)) { ok = false; break; }
+        uint16_t nl = e[0] | e[1] << 8;
+        uint32_t size = le32(e + 2), crc = le32(e + 6), clen = le32(e + 10);
+        if (!nl || nl > 400 || size > (64u << 20) || clen > (64u << 20)) { ok = false; break; }
+        char rel[401];
+        if (fread(rel, 1, nl, f) != nl) { ok = false; break; }
+        rel[nl] = 0;
+        if (rel[0] == '/' || strstr(rel, "..") || strchr(rel, ':')) { ok = false; break; }
+        uint8_t * comp = malloc(clen), * raw = malloc(size ? size : 1);
+        if (!comp || !raw || fread(comp, 1, clen, f) != clen) { ok = false; free(comp); free(raw); break; }
+        unsigned long outn = size;
+        int zr = uncompress(raw, &outn, comp, clen);
+        free(comp);
+        if (zr != Z_OK || outn != size) {
+            free(raw);
+            ok = false;
+            break;
+        }
+        uint32_t got_crc = crc32(crc32(0L, Z_NULL, 0), raw, (uInt)size);
+        char dest[700];
+        snprintf(dest, sizeof(dest), "%sdisc/%s", plat_data_dir(), rel);
+        if (!disc_file_same(dest, size, got_crc) && (!disc_write_file(dest, raw, size) || got_crc != crc)) {
+            free(raw);
+            ok = false;
+            break;
+        }
+        free(raw);
+        done++;
+    }
+    fclose(f);
+    if (ok)
+        plat_log("disc: %d baked World Tour files unpacked from the update", done);
+    return ok;
+}
+
 bool disc_import_current(void)
 {
     // The shipped bake counts as current: no ISO is needed on a device that got the baked release.
