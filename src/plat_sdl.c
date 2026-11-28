@@ -18,6 +18,9 @@
 #include <SDL.h>
 #else
 #include <SDL2/SDL.h>
+#include <dirent.h>
+#include <sys/stat.h>
+#include <unistd.h>
 #endif
 #if defined(__ANDROID__) || defined(GHV_GLES)
 // a phone (or GHV_GLES on the desktop, to test the same path): OpenGL ES 1.1, the screen whatever shape it is, fingers
@@ -865,6 +868,52 @@ void plat_init(void)
         snprintf(asset_dir, sizeof(asset_dir), "%s/", e);
     if ((e = getenv("GHV_SHOTS")))
         snprintf(shot_dir, sizeof(shot_dir), "%s", e);
+#if defined(__linux__) && !defined(__ANDROID__)
+    {
+        // the player's own art beside the game's (<data>/assets/: what a public build can't carry, kept by the player):
+        // both seen as one folder of links, theirs first
+        char mine[600], merged[600], a[1200], b[1200];
+        snprintf(mine, sizeof(mine), "%sassets", data_dir);
+        DIR * dm = opendir(mine);
+        if (dm) {
+            snprintf(merged, sizeof(merged), "%stmp/assets_seen", data_dir);
+            char cmd[1300];
+            snprintf(a, sizeof(a), "%stmp", data_dir);
+            mkdir(a, 0777);
+            snprintf(cmd, sizeof(cmd), "%s", merged);
+            DIR * old = opendir(merged);
+            if (old) {
+                struct dirent * de;
+                while ((de = readdir(old)))
+                    if (de->d_name[0] != '.') {
+                        snprintf(a, sizeof(a), "%s/%s", merged, de->d_name);
+                        unlink(a);
+                    }
+                closedir(old);
+            }
+            mkdir(merged, 0777);
+            struct dirent * de;
+            while ((de = readdir(dm)))
+                if (de->d_name[0] != '.') {
+                    snprintf(a, sizeof(a), "%s/%s", mine, de->d_name);
+                    snprintf(b, sizeof(b), "%s/%s", merged, de->d_name);
+                    if (symlink(a, b) != 0) {}
+                }
+            closedir(dm);
+            DIR * dg = opendir(asset_dir);
+            while (dg && (de = readdir(dg)))
+                if (de->d_name[0] != '.') {
+                    snprintf(a, sizeof(a), "%s%s", asset_dir, de->d_name);
+                    snprintf(b, sizeof(b), "%s/%s", merged, de->d_name);
+                    if (symlink(a, b) != 0) {}      // (already there: the player's own wins)
+                }
+            if (dg) {
+                closedir(dg);
+                snprintf(asset_dir, sizeof(asset_dir), "%s/", merged);
+            }
+        }
+    }
+#endif
     fixed_clock = getenv("GHV_FIXED") && atoi(getenv("GHV_FIXED"));
     if ((e = getenv("GHV_SCRIPT")))
         load_script(e);
