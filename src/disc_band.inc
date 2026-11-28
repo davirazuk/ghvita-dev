@@ -96,6 +96,7 @@ static bool qbank_load(Disc * d)
 }
 
 static void write_songshows(Disc * d);
+static void write_crowds(Disc * d, const char * dir);
 static void qbank_free(void)
 {
     free(qbank.buf);
@@ -719,6 +720,7 @@ typedef struct {
     float t[BBONES][3], q[BBONES][4];      // the bind, as column vectors have it (the file's rotations conjugated)
     float ib[BBONES][12];                   // the inverse bind (3 x 4, columns)
 } BSke;
+static BSke cr_ske;           // the crowd's skeleton (global.pak's gh3_ped)
 
 // the bones a part's own accessory skeleton placed (hair, chains...): World Tour moves them by its physics, never
 // the clips (which have them on the pelvis): they ride the bone they hang from, as they were made
@@ -2770,6 +2772,8 @@ static bool disc_band_import(Disc * d, void (*progress)(float done, const char *
                 for (int k = 0; k < 4; k++)
                     if (full == qb(sk[k]))
                         got[k] = ske_parse(g + at, n, &ske[k]);
+                if (full == qb("gh3_ped"))
+                    ske_parse(g + at, n, &cr_ske);      // (the crowd's)
                 if (own_ske.n < OWN_SKE) {
                     BSke * x = malloc(sizeof(BSke));
                     if (x && ske_parse(g + at, n, x) && x->n >= 100) {
@@ -2860,6 +2864,11 @@ static bool disc_band_import(Disc * d, void (*progress)(float done, const char *
     free(btex.glob_buf);
     btex.glob = NULL, btex.glob_buf = NULL, btex.nglob = 0;
     write_songshows(d);
+    {
+        char vdir[600];
+        snprintf(vdir, sizeof(vdir), "%sdisc/venue3d/", plat_data_dir());
+        write_crowds(d, vdir);
+    }
     qbank_free();
     plat_log("disc band: %d of %d rockers", made, want);
     // (most of them is the band: the image isn't kept, and imported again every start, for one that won't come)

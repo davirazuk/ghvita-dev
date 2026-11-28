@@ -15,6 +15,7 @@
 #include "disc.h"
 #include "wtcam.h"
 #include "lightshow.h"
+#include "wtcrowd.h"
 #ifndef __vita__
 #include <SDL2/SDL.h>
 #endif
@@ -632,6 +633,8 @@ static void pick_venue(const Song * song)
             G.wt = G.venue3d && wtcam_load(zone);
             if (!(G.venue3d && ls_load(zone)))
                 ls_load(NULL);          // (none: the game's own lighting)
+            if (!(G.venue3d && wtcrowd_load(zone)))
+                wtcrowd_free();         // (none: the game's own crowd)
 #ifndef __vita__
             if (getenv("GHV_OLDCAM"))
                 G.wt = false;           // tests: the game's own director on a disc venue
@@ -2327,6 +2330,27 @@ static void draw_crowd3d(double beat)
         for (int c = 0; c < 3; c++)
             lo[c] = fminf(lo[c], m[c]), hi[c] = fmaxf(hi[c], m[c]);
     }
+    if (wtcrowd_ready()) {
+        // World Tour's own crowd: its billboards, its crowd models in the crowd's mood
+        CineCam c = cine_cam(beat);
+        float at[3];
+        cine_target(at);
+        Band3DDraw cam = {.cx = c.cx, .cy = c.cy, .ppm = c.ppm, .cam_yaw = c.yaw, .cam_pitch = c.pitch, .cam_dist = c.dist, .cam_roll = c.roll,
+                          .pos = {-at[0], -at[1], -at[2]}};
+        int mood = G.sp_active ? 3 : G.rock < 0.33f ? 0 : G.rock > 0.66f ? 2 : 1;
+        float tint[3], amb[3] = {0, 0, 0}, mid[3] = {(lo[0] + hi[0]) / 2, lo[1], (lo[2] + hi[2]) / 2};
+        if (ls_ready())
+            ls_ambient(amb);
+        for (int i = 0; i < 3; i++)
+            tint[i] = fminf(1.3f, 0.75f + 0.35f * G.stage_col[i] + 0.6f * amb[i]);
+        band3d_begin(false);
+        wtcrowd_draw(&cam, G.t, beat, mood, tint, mid);
+        band3d_end();
+        gfx_2d();
+        return;
+    }
+    if (venue3d_disc(G.venue3d))
+        return;                 // (World Tour's own venue without a crowd: the studio's, Tool's)
     if (crowd_spots.venue != G.venue3d)
         crowd_find(lo, hi);
     if (!crowd_spots.n)

@@ -520,6 +520,18 @@ typedef struct {
     int n, cap;
 } DParts;
 
+// World Tour's crowd: its impostor billboards (the zone's Crowd_Billboard mesh, a Billboard_Fast material on
+// crowd_atlas0): per member its pivot, half width, bottom and top, which of the atlas' 4 x 2 crowd models it shows (and
+// the part of that model's picture), and its baked colour at the top and bottom
+typedef struct {
+    float p[3], hw, y0, y1, uv[4], top[3], bot[3];
+    int slot;
+} DCrowdQuad;
+static struct {
+    DCrowdQuad * q;
+    int n, cap;
+} crowdq;
+
 static float half(uint16_t h)
 {
     int e = (h >> 10) & 31, m = h & 1023;
@@ -717,7 +729,7 @@ static void scene_parts(const uint8_t * d, uint32_t size, const DImg * tex, int 
     int nmat = be16(d + 0x22);
     uint32_t p = 0x30;
     enum { MAXMAT = 1024 };
-    static uint32_t mkey[MAXMAT], mtex[MAXMAT], mflag[MAXMAT], mblend[MAXMAT];
+    static uint32_t mkey[MAXMAT], mtex[MAXMAT], mflag[MAXMAT], mblend[MAXMAT], mshader[MAXMAT], mfx[MAXMAT];
     int nm = 0;
     // effects drawn by World Tour's own shaders (camera-facing crowd and flare cards, flipbook atlases, fire): as a
     // plain textured surface they're rainbow panels and mosaics, so they're left out
@@ -746,8 +758,13 @@ static void scene_parts(const uint8_t * d, uint32_t size, const DImg * tex, int 
         bool effect = false;
         for (size_t k = 0; k < sizeof(fxk) / sizeof(fxk[0]); k++)
             effect |= shader == fxk[k];
-        if (effect)
+        mshader[nm] = shader;
+        mfx[nm] = 0;
+        if (effect) {
+            if (nT && p + oT + 4 <= size)
+                mfx[nm] = be32(d + p + oT);     // (its first picture: the crowd's atlas, for one)
             nT = 0;                     // (no picture: its meshes are skipped)
+        }
         for (uint32_t k = 0; k < nT && p + oT + 4 * k + 4 <= size && !mtex[nm]; k++) {
             uint32_t key = be32(d + p + oT + 4 * k);
             // the colour picture: a material may list its normal map (DXN) first
@@ -848,8 +865,72 @@ static void scene_parts(const uint8_t * d, uint32_t size, const DImg * tex, int 
         int stride = off;
         uint32_t tk = 0, mf = 0, mb = 0;
         for (int i = 0; i < nm; i++)
-            if (mkey[i] == mat)
+            if (mkey[i] == mat) {
                 tk = mtex[i], mf = mflag[i], mb = mblend[i];
+                if (mfx[i] == qb("tex\\models\\real_crowd\\crowd_atlas0.dds") && stride == 36 && opos == 0 && vo + 36u * nv <= size &&
+                    io + 2 * ni <= size) {
+                    // the crowd: 4 corners a member, each with the member's pivot (its middle), colour and atlas place
+                    const uint8_t * ix = d + io;
+                    for (uint32_t q = 0; q + 3 < ni; q += 4) {
+                        if (crowdq.n == crowdq.cap) {
+                            crowdq.cap = crowdq.cap ? crowdq.cap * 2 : 1024;
+                            DCrowdQuad * g = realloc(crowdq.q, (size_t)crowdq.cap * sizeof(DCrowdQuad));
+                            if (!g)
+                                break;
+                            crowdq.q = g;
+                        }
+                        DCrowdQuad * c = &crowdq.q[crowdq.n];
+                        float piv[3], u0 = 1e9f, u1 = -1e9f, v0 = 1e9f, v1 = -1e9f, y0 = 1e9f, y1 = -1e9f, hw = 0;
+                        bool ok = true;
+                        for (int k = 0; k < 4 && ok; k++) {
+                            uint16_t vi = be16(ix + 2 * (q + k));
+                            if (vi >= nv) {
+                                ok = false;
+                                break;
+                            }
+                            const uint8_t * b = d + vo + 36u * vi;
+                            float cp[3];
+                            for (int a = 0; a < 3; a++)
+                                cp[a] = bef(b + 4 * a), piv[a] = bef(b + 12 + 4 * a);
+                            float u = half(be16(b + 32)), v = half(be16(b + 34));
+                            u0 = fminf(u0, u), u1 = fmaxf(u1, u), v0 = fminf(v0, v), v1 = fmaxf(v1, v);
+                            hw = fmaxf(hw, fabsf(cp[0] - piv[0]) + fabsf(cp[2] - piv[2]));
+                            float * col = cp[1] > piv[1] ? c->top : c->bot;
+                            for (int a = 0; a < 3; a++)
+                                col[a] = fminf(1, b[29 + a] * 2 / 255.0f);
+                            y0 = fminf(y0, cp[1] - piv[1]), y1 = fmaxf(y1, cp[1] - piv[1]);
+                        }
+                        if (!ok || hw <= 0 || y1 <= y0)
+                            continue;
+                        if (in && in->local && in->there > 0) {
+                            float w[3];
+                            qrot(in->q, piv, w);
+                            for (int a = 0; a < 3; a++)
+                                piv[a] = w[a] + in->pos[a];
+                        }
+                        memcpy(c->p, piv, 12);
+                        c->hw = hw, c->y0 = piv[1] + y0, c->y1 = piv[1] + y1;
+                        float um = (u0 + u1) / 2, vm = (v0 + v1) / 2;
+                        int col = (int)(um * 4), row = (int)(vm * 2);
+                        col = col < 0 ? 0 : col > 3 ? 3 : col, row = row < 0 ? 0 : row > 1 ? 1 : row;
+                        c->slot = row * 4 + col;
+                        c->uv[0] = u0 * 4 - col, c->uv[1] = v0 * 2 - row, c->uv[2] = u1 * 4 - col, c->uv[3] = v1 * 2 - row;
+                        crowdq.n++;
+                    }
+                }
+#ifndef __vita__
+                if (getenv("GHV_FXDUMP") && mfx[i] && vo + (uint32_t)stride * nv <= size) {
+                    fprintf(stderr, "fx sh %08x tex %08x fl %08x stride %d nv %u ni %u prim %u local %d\n", mshader[i], mfx[i], fl,
+                            stride, nv, ni, prim, in && in->local);
+                    for (uint32_t q = 0; q < nv && q < 8; q++) {
+                        fprintf(stderr, "  v%u:", q);
+                        for (int a = 0; a < stride; a += 4)
+                            fprintf(stderr, " %08x", be32(d + vo + q * (uint32_t)stride + a));
+                        fprintf(stderr, "\n");
+                    }
+                }
+#endif
+            }
         if (!tk || !nv || ni < 3 || opos < 0 || ouv < 0 || vo + (uint32_t)stride * nv > size || io + 2 * ni > size)
             continue;
         if (out->n == out->cap) {
@@ -1399,6 +1480,7 @@ bool disc_import(const char * iso, void (*progress)(float done, const char * wha
             if (e[i].type == ttex)
                 nt += tex_dict(e[i].data, e[i].size, tex + nt, MAXT - nt);
         DParts ps = {0};
+        crowdq.n = 0;
         for (int i = 0; tex && i < ne; i++)
             if (e[i].type == tscn)
                 scene_parts(e[i].data, e[i].size, tex, nt, &ps, e, ne);
@@ -1410,6 +1492,19 @@ bool disc_import(const char * iso, void (*progress)(float done, const char * wha
             plat_log("disc: %s: %d camera shots", zones[z], write_cameras(cpath, e, ne, marks, angles));
             snprintf(cpath, sizeof(cpath), "%s%s.cam2", dir, zones[z]);
             plat_log("disc: %s: %d World Tour shots", zones[z], write_cameras2(cpath, zones[z], e, ne, marks, angles));
+            snprintf(cpath, sizeof(cpath), "%s%s.crq", dir, zones[z]);
+            FILE * cf = crowdq.n ? fopen(cpath, "w") : NULL;
+            for (int i = 0; cf && i < crowdq.n; i++) {
+                const DCrowdQuad * c = &crowdq.q[i];
+                fprintf(cf, "%.3f %.3f %.3f %.3f %.3f %.3f %d %.3f %.3f %.3f %.3f %.2f %.2f %.2f %.2f %.2f %.2f\n", c->p[0], c->p[1],
+                        c->p[2], c->hw, c->y0, c->y1, c->slot, c->uv[0], c->uv[1], c->uv[2], c->uv[3], c->top[0], c->top[1], c->top[2],
+                        c->bot[0], c->bot[1], c->bot[2]);
+            }
+            if (cf)
+                fclose(cf);
+            else
+                remove(cpath);
+            plat_log("disc: %s: %d in the crowd", zones[z], crowdq.n);
             snprintf(cpath, sizeof(cpath), "%s%s.lsh", dir, zones[z]);
             plat_log("disc: %s: %d lightshow snapshots", zones[z], write_lightshow(cpath, zones[z], e, ne));
         }
@@ -1541,3 +1636,4 @@ int disc_cameras(const char * zone, DiscCam * out, int max)
 }
 
 #include "disc_band.inc"
+#include "disc_crowd.inc"

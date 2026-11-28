@@ -1,0 +1,157 @@
+// World Tour's crowd on its own venues: the zone's impostor billboards (<zone>.crq), each showing one of the zone's
+// crowd models (<zone>_crowd.png, <zone>.crp: rendered by the import from the zone's crowd peds and their clips) in the
+// crowd's mood, facing the lens about the upright as Billboard_Fast does, seen from the front or behind.
+#include <math.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "disc.h"
+#include "plat.h"
+#include "wtcrowd.h"
+
+enum { MAXQ = 1200, MAXM = 8, MOODS = 4 };
+
+typedef struct {
+    float p[3], hw, y0, y1, uv[4];
+    uint32_t top, bot;          // baked colour (rgb, 0..255 each)
+    uint8_t model;
+    float phase;
+} Q;
+
+static struct {
+    bool ok;
+    int n;
+    Q q[MAXQ];
+    int cols, rows, cw, ch, frames, views, moods;
+    float per[MAXM][MOODS];
+    Tex * tex;
+    char zone[32];
+} C;
+
+void wtcrowd_free(void)
+{
+    if (C.tex)
+        tex_free(C.tex);
+    memset(&C, 0, sizeof(C));
+}
+
+bool wtcrowd_load(const char * zone)
+{
+    if (zone && C.ok && !strcmp(zone, C.zone))
+        return true;
+    wtcrowd_free();
+    const char * vd = disc_venue_dir();
+    if (!zone || !vd)
+        return false;
+    snprintf(C.zone, sizeof(C.zone), "%s", zone);
+    char path[700], line[300];
+    snprintf(path, sizeof(path), "%s%s.crp", vd, zone);
+    FILE * f = fopen(path, "r");
+    if (!f)
+        return false;
+    while (fgets(line, sizeof(line), f)) {
+        int m, md;
+        float per;
+        if (line[0] == 'G')
+            sscanf(line + 2, "%d %d %d %d %d %d %d", &C.cols, &C.rows, &C.cw, &C.ch, &C.frames, &C.views, &C.moods);
+        else if (line[0] == 'M' && sscanf(line + 2, "%d %d %f", &m, &md, &per) == 3 && m >= 0 && m < MAXM && md >= 0 && md < MOODS)
+            C.per[m][md] = per > 0.1f ? per : 1;
+    }
+    fclose(f);
+    snprintf(path, sizeof(path), "%s%s.crq", vd, zone);
+    f = fopen(path, "r");
+    if (!f)
+        return false;
+    while (C.n < MAXQ && fgets(line, sizeof(line), f)) {
+        Q * q = &C.q[C.n];
+        float t[3], b[3];
+        int slot;
+        if (sscanf(line, "%f %f %f %f %f %f %d %f %f %f %f %f %f %f %f %f %f", &q->p[0], &q->p[1], &q->p[2], &q->hw, &q->y0, &q->y1,
+                   &slot, &q->uv[0], &q->uv[1], &q->uv[2], &q->uv[3], &t[0], &t[1], &t[2], &b[0], &b[1], &b[2]) != 17)
+            continue;
+        // the atlas' slots: three across, two down (crowd1..3 above, 4..6 below)
+        int m = (slot / 4) * 3 + slot % 4;
+        q->model = (uint8_t)(m < MAXM ? m : 0);
+        q->top = q->bot = 0;
+        for (int c = 0; c < 3; c++) {
+            q->top |= (uint32_t)(t[c] * 255) << (8 * c);
+            q->bot |= (uint32_t)(b[c] * 255) << (8 * c);
+        }
+        uint32_t h = (uint32_t)(C.n + 13) * 2654435761u;
+        q->phase = (h >> 8 & 1023) / 1024.0f;
+        C.n++;
+    }
+    fclose(f);
+    snprintf(path, sizeof(path), "%s%s_crowd.png", vd, zone);
+    C.tex = C.n && C.cols > 0 && C.frames > 0 ? tex_load(path, 0) : NULL;
+    C.ok = C.tex != NULL;
+    plat_log("wtcrowd: %s: %d in the crowd%s", zone, C.n, C.ok ? "" : " (no pictures)");
+    return C.ok;
+}
+
+bool wtcrowd_ready(void)
+{
+    return C.ok;
+}
+
+static uint32_t shade(uint32_t base, const float tint[3], float lift)
+{
+    uint32_t o = 0xFF000000u;
+    for (int c = 0; c < 3; c++) {
+        float v = ((base >> (8 * c)) & 255) / 255.0f * tint[c] + lift * tint[c];
+        int x = (int)(v * 255);
+        o |= (uint32_t)(x > 255 ? 255 : x < 0 ? 0 : x) << (8 * c);
+    }
+    return o;
+}
+
+void wtcrowd_draw(const Band3DDraw * cam, double t, double beat, int mood, const float tint[3], const float stage[3])
+{
+    if (!C.ok)
+        return;
+    float right[3], up[3], back[3];
+    band3d_cam_axes(cam, right, up, back);
+    float rl = sqrtf(right[0] * right[0] + right[2] * right[2]) + 1e-6f, rx = right[0] / rl, rz = right[2] / rl;
+    float eye[3];
+    for (int c = 0; c < 3; c++)
+        eye[c] = -cam->pos[c] + back[c] * cam->cam_dist;
+    static float P[MAXQ * 4][3], UV[MAXQ * 4][2];
+    static uint32_t CO[MAXQ * 4];
+    int n = 0;
+    mood = mood < 0 ? 0 : mood >= C.moods ? C.moods - 1 : mood;
+    float aw = (float)(C.cols * C.cw), ah = 64;
+    while (ah < C.rows * C.ch)
+        ah *= 2;
+    for (int i = 0; i < C.n; i++) {
+        const Q * q = &C.q[i];
+        // ahead of the lens only
+        float dx = q->p[0] - eye[0], dz = q->p[2] - eye[2];
+        if (dx * -back[0] + dz * -back[2] < 0.5f)
+            continue;
+        // seen from the front (they face the stage) or from behind
+        float sx = stage[0] - q->p[0], sz = stage[2] - q->p[2];
+        int view = C.views > 1 && (-dx * sx + -dz * sz) < 0 ? 1 : 0;
+        // its clip's bounce, each member its own way into it
+        float per = C.per[q->model][mood] > 0 ? C.per[q->model][mood] : 1;
+        float u = (float)fmod(t / per + q->phase, 1.0);
+        int fr = (int)(u * C.frames) % C.frames;
+        int cell = ((q->model * C.views + view) * C.moods + mood) * C.frames + fr;
+        float cu = (float)((cell % C.cols) * C.cw), cv = (float)((cell / C.cols) * C.ch);
+        float u0 = (cu + q->uv[0] * C.cw) / aw, u1 = (cu + q->uv[2] * C.cw) / aw;
+        float v0 = (cv + q->uv[1] * C.ch) / ah, v1 = (cv + q->uv[3] * C.ch) / ah;
+        uint32_t ct = shade(q->top, tint, 0.25f), cb = shade(q->bot, tint, 0.2f);
+        const float c4[4][3] = {{q->p[0] - rx * q->hw, q->y1, q->p[2] - rz * q->hw}, {q->p[0] + rx * q->hw, q->y1, q->p[2] + rz * q->hw},
+                                {q->p[0] + rx * q->hw, q->y0, q->p[2] + rz * q->hw}, {q->p[0] - rx * q->hw, q->y0, q->p[2] - rz * q->hw}};
+        const float uq[4][2] = {{u0, v0}, {u1, v0}, {u1, v1}, {u0, v1}};
+        for (int v = 0; v < 4; v++) {
+            memcpy(P[n * 4 + v], c4[v], 12);
+            memcpy(UV[n * 4 + v], uq[v], 8);
+            CO[n * 4 + v] = v < 2 ? ct : cb;
+        }
+        n++;
+    }
+    (void)beat;
+    if (n)
+        band3d_quads(cam, C.tex, (const float (*)[3])P, (const float (*)[2])UV, CO, n);
+}
