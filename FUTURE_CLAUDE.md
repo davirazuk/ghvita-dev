@@ -467,3 +467,21 @@ Do not delete the standalone build until the GDE path is shipping on all four de
   GHV_REALPACE=1 without GHV_FIXED to measure sync between the two.
 - Not done on purpose: the GDE `gd-game-07` Android build from the 2026-11-26 handoff. That route runs World Tour
   itself from the disc; this session kept to improving the standalone game.
+
+
+## Claude's own conclusion: bake the disc, do not ask for an ISO (authoritative)
+
+Claude reached the following conclusion while reviewing the post-640 work; it is the direction to keep:
+
+- The post-640 disc importer makes the band and venues genuinely World Tour, but only after a player supplies an ISO.
+  That violates the no-setup requirement, and published builds that lack the import still show the old stand-in band
+  and old venues. The user is correct that the fixes were not actually applied to the devices.
+- Therefore the importer's output must be baked into `assets/disc/` in the repository and shipped in the VPK, APK,
+  Windows ZIP and AppImage. The game uses a player's imported `data/disc/` copy when present, otherwise the shipped
+  `assets/disc/` copy. `disc_import_current()` treats the shipped `import.txt` as current so no ISO is needed.
+- `bake-disc-assets.yml` reassembles the ISO from the `ghwt360-iso` release, builds the game, runs the importer
+  headlessly, and uploads `assets/disc` as an artifact. Commit that artifact, then rebuild every device.
+- The release workflow restores `assets/disc` from the commit after copying the previous VPK's art, exactly as it
+  does for `assets/venue3d` and `assets/band3d`. Do not remove this.
+- Do not revert the post-640 disc work. Do not make ISO handling part of setup. Do not ship stand-in band/venues when
+  the baked World Tour assets exist.
