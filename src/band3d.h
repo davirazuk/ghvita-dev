@@ -74,3 +74,4 @@ void venue3d_draw_beams(const Band3DDraw * cam, const float (*pos)[3], const flo
                         const float (*col)[3], int n);
 void venue3d_ambient(const float amb[3]);     // an ambient light added to the venue's own (0: none)
 void venue3d_time(double t);                 // the song's time (the venue's flipbooks and fires)
+void band3d_near(float metres);                // the lens' near clip (0.6 m)

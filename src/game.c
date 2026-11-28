@@ -2162,6 +2162,10 @@ static void draw_cine_back(double beat, float pulse)
         }
         // the night behind everything
         gfx_rect_grad(0, 0, SCREEN_W, SCREEN_H, RGBA((int)(14 * lit[0]), (int)(12 * lit[1]), (int)(26 * lit[2]), 255), RGBA(4, 3, 8, 255));
+#ifndef __vita__
+        if (getenv("GHV_NEAR"))
+            band3d_near((float)atof(getenv("GHV_NEAR")));       // (a test: the lens' near clip)
+#endif
         band3d_begin(true);
         venue3d_time(G.t);
         venue3d_draw(G.venue3d, &cam, lit);

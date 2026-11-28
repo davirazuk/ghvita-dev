@@ -1138,6 +1138,13 @@ void band3d_anchor(const Band3D * m, const Band3DDraw * d, int which, float out[
 // nearer is bigger, the target landing on (cx, cy) at ppm pixels a metre; the depth as gfx_2d's ortho has it (the
 // nearer, the smaller). CW: model to the camera's axes (x right, y up, z toward it); model: false for things given in
 // the stage's own axes (the floor)
+static float near_clip = 0.6f;     // (a lens inside the drum kit sees past the shells, as World Tour's does)
+
+void band3d_near(float m)
+{
+    near_clip = m > 0.05f ? m : 0.05f;
+}
+
 static void camera(const Band3DDraw * d, bool model, float mv[16], float CW[3][3])
 {
     float cy = model ? cosf(d->yaw) : 1, sy = model ? sinf(d->yaw) : 0, cp = cosf(d->cam_pitch), sp = sinf(d->cam_pitch);
@@ -1163,7 +1170,7 @@ static void camera(const Band3DDraw * d, bool model, float mv[16], float CW[3][3
     // the depth: what's between 0.25 m and 400 m from the lens, as a perspective projection lays it out (the venue's far
     // walls and a guitar's head by the lens in the same buffer); gfx_2d's ortho turns the sign
     float k = d->ppm, D = d->cam_dist > 0.5f ? d->cam_dist : 0.5f, w0 = 1 - T[2] / D;
-    const float zn = 0.25f, zf = 400, za = (zf + zn) / (zf - zn), zb = 2 * zf * zn / (zf - zn);
+    const float zn = near_clip, zf = 400, za = (zf + zn) / (zf - zn), zb = 2 * zf * zn / (zf - zn);
     for (int c = 0; c < 3; c++) {
         mv[c * 4 + 0] = k * CW[0][c] - d->cx / D * CW[2][c];
         mv[c * 4 + 1] = -k * CW[1][c] - d->cy / D * CW[2][c];
