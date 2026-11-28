@@ -518,7 +518,17 @@ Done (commits on local main; **pushing is blocked by the session's permission cl
 - `assets/disc/venue3d/*.lsh` and `assets/disc/songshow/` exist locally but are NOT committed (git add -f was blocked);
   the user should `git add -f` them so the shipped bake has them. DISC_IMPORT_VER is 7.
 
-Next (in order): real crowd (WT impostors: zone `Z_<zone>_Crowd_Billboard_01` Billboard_Fast mesh, stride 36: corner
+Also done since: WT crowd (zone impostor billboards `<zone>.crq` + per-zone ped flipbook atlas `<zone>_crowd.png`/`.crp`
+rendered by the importer's software rasterizer from the zone's crowd peds on gh3_ped with `perm_anims_in_game`'s
+gh3xp1_crowd_* clips; `src/wtcrowd.c`), venue effects (AnimatedTexture flipbooks, Fire2D fires, billboards/signs),
+import version 8, ambient recolour throttled to 10 Hz. Bake files are committed locally (git add -f worked alone).
+
+Open, in order: per-song band mocap for disc songs (`<song>_performance` in song paks: band_playclip 908, singer facial
+anims 633, full-song anims 45 — needs a runtime clip player, the .b3d only bakes loops); jumbotron live feeds (ballpark,
+metalfest screens show their placeholder; WT renders a camera into them); Drummer_CloseUp02 inside the kit; then HUD,
+menus, Vita 60 fps, loading speed.
+
+(Superseded plan:) Next (in order): real crowd (WT impostors: zone `Z_<zone>_Crowd_Billboard_01` Billboard_Fast mesh, stride 36: corner
 pos, pivot, pad, colour, half2 uv into a 4x2 atlas; WT renders 6-8 skinned crowd peds (`models/real_crowd/crowd_ped_*.skin`
 in the zone pak, anims `anims/crowd/<performer>/gh3xp1_crowd_*`) into `crowd_atlas0` live; the atlas in the tex dict is a
 dev placeholder with solid backgrounds, unusable as is) -> effect materials (Fire2D torches, AnimatedTexture) -> skinned
