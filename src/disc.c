@@ -770,7 +770,7 @@ static void scene_parts(const uint8_t * d, uint32_t size, const DImg * tex, int 
             effect |= shader == fxk[k];
         // the ones drawn here after all: a flipbook (its frames' grid and pace in its first constants), and fire
         manim[nm] = 0;
-        if (shader == qb("AnimatedTexture") || shader == qb("AnimatedTexture_Lit")) {
+        if (shader == qb("AnimatedTexture") || shader == qb("AnimatedTexture_Lit") || shader == qb("AnimatedTexture_Billboard")) {
             uint32_t oc = be32(d + p + 0x7C);
             if (be32(d + p + 0x78) >= 3 && p + oc + 48 <= size) {
                 float c = bef(d + p + oc), r = bef(d + p + oc + 16), f = bef(d + p + oc + 32);
@@ -782,7 +782,9 @@ static void scene_parts(const uint8_t * d, uint32_t size, const DImg * tex, int 
         } else if (shader == qb("Fire2D_Noise2")) {
             manim[nm] = 2u << 24;
             effect = false;
-        }
+        } else if ((shader == qb("Billboard") || shader == qb("Billboard_Fast") || shader == qb("Billboard_FastLit")) && nT &&
+                   p + oT + 4 <= size && be32(d + p + oT) != qb("tex\\models\\real_crowd\\crowd_atlas0.dds"))
+            effect = false;             // (a sign, a flare card: drawn as it stands; the crowd's are wtcrowd's)
         mshader[nm] = shader;
         mfx[nm] = 0;
         if (effect) {
@@ -853,8 +855,13 @@ static void scene_parts(const uint8_t * d, uint32_t size, const DImg * tex, int 
             continue;                   // not on the stage while a song plays (the encore's, a script's)
 #define M(o) be32(d + mo + (rec == 0x70 ? ((o) == 0x2C ? 0x58 : (o) >= 0x78 ? (o) - 0x20 : (o) >= 0x44 ? (o) - 0x18 : (o)) : (o)))
         uint32_t fl = M(0x24), counts = M(0x5C), mat = M(0x4C), prim = M(0x84);
-        if (fl & 0x80)
+        if (fl & 0x80) {
+#ifndef __vita__
+            if (getenv("GHV_FXDUMP"))
+                fprintf(stderr, "skinned mesh nv %u mat %08x\n", counts & 0xFFFF, mat);
+#endif
             continue;               // skinned (moving parts): not yet
+        }
         uint32_t ni = counts >> 16, nv = counts & 0xFFFF;
         uint32_t vo = B + M(0x10) + 0x20, io = B + M(0x2C) + 0x20;
 #undef M
