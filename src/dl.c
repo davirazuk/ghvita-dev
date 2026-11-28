@@ -2550,3 +2550,71 @@ int dl_cover_search(const char * text, char (*urls)[160], char (*labels)[120], i
     free(hits);
     return k;
 }
+
+// ------------------------------------------------------------------------------------------- covers found for songs
+// A song with no cover (World Tour's from the disc, a chart that came without one): the chart site's picture for the
+// same artist and title, as album.jpg. One search a song; tried ones are remembered in <data>/covers_tried.txt
+static void cover_key(char * out, size_t size, const char * in)
+{
+    size_t k = 0;
+    if (!strncasecmp(in, "the ", 4))
+        in += 4;
+    for (; *in && k + 1 < size; in++) {
+        if (*in == '(' || *in == '[')
+            break;                      // "(Live)", "[Unplugged]": the same record's cover
+        if (isalnum((unsigned char)*in) || (unsigned char)*in >= 0x80)
+            out[k++] = (char)tolower((unsigned char)*in);
+    }
+    out[k] = 0;
+}
+
+bool dl_auto_cover(const char * folder, const char * artist, const char * name)
+{
+    char path[440];
+    snprintf(path, sizeof(path), "%s/album.jpg", folder);
+    struct stat st;
+    if (stat(path, &st) == 0)
+        return true;
+    char text[260], q[300], post[500], err[160];
+    snprintf(text, sizeof(text), "%s %s", artist, name);
+    char * paren = strchr(text, '(');
+    if (paren)
+        *paren = 0;
+    json_escape(q, sizeof(q), text);
+    snprintf(post, sizeof(post), "{\"search\":\"%s\",\"page\":1,\"per_page\":25}", q);
+    const char * headers[] = {"Content-Type: application/json", NULL};
+    HttpReq r = {.url = "https://api.enchor.us/search", .post = post, .headers = headers, .stall_s = 20};
+    char * body = NULL;
+    size_t len = 0;
+    int status = http_fetch(&r, &body, &len, err, sizeof(err));
+    DlHit * hits = NULL;
+    int total = 0, n = status >= 200 && status < 300 ? parse_chorus(body, len, &hits, &total) : 0;
+    free(body);
+    char wa[128], wn[128];
+    cover_key(wa, sizeof(wa), artist);
+    cover_key(wn, sizeof(wn), name);
+    // the same song by the same artist; else the artist's (a cover of theirs beats none... but only the same record)
+    int best = -1;
+    for (int i = 0; i < n && best < 0; i++) {
+        char ha[128], hn[128];
+        cover_key(ha, sizeof(ha), hits[i].artist);
+        cover_key(hn, sizeof(hn), hits[i].name);
+        if (hits[i].art[0] && !strcmp(ha, wa) && !strcmp(hn, wn))
+            best = i;
+    }
+    bool ok = false;
+    if (best >= 0) {
+        HttpReq g = {.url = hits[best].art, .stall_s = 20};
+        body = NULL;
+        len = 0;
+        char tmp[460];
+        snprintf(tmp, sizeof(tmp), "%s/album.tmp.jpg", folder);
+        if (http_fetch(&g, &body, &len, err, sizeof(err)) == 200 && body && songconv_cover((const unsigned char *)body, len, tmp))
+            ok = rename(tmp, path) == 0;
+        else
+            remove(tmp);
+        free(body);
+    }
+    free(hits);
+    return ok;
+}

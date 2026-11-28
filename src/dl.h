@@ -115,6 +115,8 @@ bool dl_updates_progress(int * done, int * total, int * found);   // true while 
 // what it found, once it's done: the new charts and the folders they replace
 // a Chorus search's album covers (one each): their URLs and "Artist - Album", how many (blocking: call from a worker)
 int dl_cover_search(const char * text, char (*urls)[160], char (*labels)[120], int max);
+// a song folder without a cover: the chart site's picture for the same artist and title as its album.jpg (blocks)
+bool dl_auto_cover(const char * folder, const char * artist, const char * name);
 int dl_updates_take(DlHit * out, char (*old)[256], int max);
 // what the outdated check found: songs missing parts the site has, old charts, old audio
 void dl_updates_reasons(int * parts, int * chart, int * audio);

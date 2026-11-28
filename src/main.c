@@ -2756,6 +2756,106 @@ static Tex * thumb_get(const Song * s)
     return thumbs[free_at].tex;
 }
 
+// Songs with no cover get one from the chart site (dl_auto_cover), a song at a time on a background thread; each one
+// tried is remembered (covers_tried.txt) so it's asked once. A cover that lands drops the song's thumbnail, to reload
+static char (*cover_list)[3][256];
+static int cover_n;
+static volatile bool cover_running;
+static char cover_landed[8][256];
+static volatile int cover_lh, cover_lt;
+
+static int cover_worker(void * arg)
+{
+    (void)arg;
+    char tried[600];
+    snprintf(tried, sizeof(tried), "%scovers_tried.txt", plat_data_dir());
+    int found = 0;
+    for (int i = 0; i < cover_n; i++) {
+        shrink_wait();                  // (a song being played comes first)
+        bool ok = dl_auto_cover(cover_list[i][0], cover_list[i][1], cover_list[i][2]);
+        FILE * f = fopen(tried, "a");
+        if (f) {
+            fprintf(f, "%s\n", cover_list[i][0]);
+            fclose(f);
+        }
+        if (ok) {
+            found++;
+            int nx = (cover_lt + 1) % 8;
+            if (nx != cover_lh) {
+                snprintf(cover_landed[cover_lt], sizeof(cover_landed[0]), "%s", cover_list[i][0]);
+                cover_lt = nx;
+            }
+        }
+        plat_sleep_us(300000);          // (kind to the site)
+    }
+    plat_log("covers: %d of %d coverless songs found one", found, cover_n);
+    free(cover_list);
+    cover_list = NULL;
+    cover_running = false;
+    return 0;
+}
+
+static void covers_poll(void)
+{
+    while (cover_lh != cover_lt) {
+        for (int t = 0; t < THUMBS; t++)
+            if (!strcmp(thumbs[t].folder, cover_landed[cover_lh])) {
+                tex_free(thumbs[t].tex);
+                memset(&thumbs[t], 0, sizeof(thumbs[t]));
+            }
+        art_for = -1;
+        cover_lh = (cover_lh + 1) % 8;
+    }
+    static double next;
+    if (cover_running || now_s < next || !songs_count() || dl_jobs_active())
+        return;
+    next = now_s + 300;                 // (songs added meanwhile: looked at again in five minutes)
+    char tried_path[600];
+    snprintf(tried_path, sizeof(tried_path), "%scovers_tried.txt", plat_data_dir());
+    // what's been tried
+    size_t tn = 0;
+    char * tried = NULL;
+    FILE * f = fopen(tried_path, "rb");
+    if (f) {
+        fseek(f, 0, SEEK_END);
+        long sz = ftell(f);
+        fseek(f, 0, SEEK_SET);
+        tried = malloc((size_t)sz + 2);
+        if (tried) {
+            tn = fread(tried + 1, 1, (size_t)sz, f);
+            tried[0] = '\n';
+            tried[tn + 1] = 0;
+        }
+        fclose(f);
+    }
+    int n = songs_count();
+    cover_list = malloc((size_t)n * sizeof(*cover_list));
+    cover_n = 0;
+    for (int i = 0; cover_list && i < n; i++) {
+        const Song * so = songs_get(i);
+        char p[400], key[300];
+        snprintf(p, sizeof(p), "%s/album.jpg", so->folder);
+        struct stat st;
+        if (stat(p, &st) == 0 || !so->artist[0] || !so->name[0])
+            continue;
+        snprintf(key, sizeof(key), "\n%s\n", so->folder);
+        if (tried && strstr(tried, key))
+            continue;
+        snprintf(cover_list[cover_n][0], 256, "%s", so->folder);
+        snprintf(cover_list[cover_n][1], 256, "%s", so->artist);
+        snprintf(cover_list[cover_n][2], 256, "%s", so->name);
+        cover_n++;
+    }
+    free(tried);
+    if (!cover_n) {
+        free(cover_list);
+        cover_list = NULL;
+        return;
+    }
+    cover_running = true;
+    plat_thread("covers", cover_worker, NULL, PLAT_BACKGROUND);
+}
+
 // chart updates under way: the new chart's id and the folder it takes the place of
 #define SWAP_MAX 64
 static struct {
@@ -2955,6 +3055,9 @@ static void take_disc_songs(void)
 static void take_downloads(void)
 {
     take_disc_songs();
+#ifndef __EMSCRIPTEN__
+    covers_poll();
+#endif
     updates_poll();
     if (screen == S_SONGS || screen == S_SELECT || screen == S_PRACTICE || screen == S_PLAY || screen == S_PAUSE ||
         screen == S_RESUME || screen == S_RESULTS)
