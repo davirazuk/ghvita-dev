@@ -5773,6 +5773,10 @@ static void option_text(int i, char * name, char * value, size_t n)
         const char * p = cfg.band_pick[r], * u = strchr(p, '_');
         if (!p[0])
             snprintf(value, n, "A different one each song");
+        else if (!strcmp(p, "custom"))
+            snprintf(value, n, "%s", cfg.rocker_name[r]);
+        else if (res_band_title(p))
+            snprintf(value, n, "%s", res_band_title(p));
         else
             snprintf(value, n, "%s %s", roles[r], u ? u + 1 : "1");
         break;
@@ -6006,9 +6010,9 @@ static void change_option(int i, int d)
     case O_PICK0: case O_PICK1: case O_PICK2: case O_PICK3: {
         // each song's own, then every one of that role
         static const char * roles[4] = {"drummer", "vocalist", "guitarist", "bassist"};
-        int r = i - O_PICK0, found[24], cnt = 0, cur = 0;
+        int r = i - O_PICK0, found[BAND_MAX], cnt = 0, cur = 0;
         size_t len = strlen(roles[r]);
-        for (int i = 0; i < res.band_count && cnt < 24; i++)
+        for (int i = 0; i < res.band_count && cnt < BAND_MAX; i++)
             if (strncmp(res.band_names[i], roles[r], len) == 0 && (!res.band_names[i][len] || res.band_names[i][len] == '_')) {
                 found[cnt++] = i;
                 if (strcmp(res.band_names[i], cfg.band_pick[r]) == 0)
@@ -7388,7 +7392,11 @@ static void model_label(const char * name, char * out, size_t size)
         snprintf(out, size, "Their own");
         return;
     }
-    const char * us = strchr(name, '_');
+    const char * us = strchr(name, '_'), * wt = res_band_title(name);
+    if (wt) {
+        snprintf(out, size, "%s", wt);      // World Tour's own rocker: their name
+        return;
+    }
     for (int i = 0; i < 4; i++)
         if (!strncmp(name, roles[i], strlen(roles[i]))) {
             snprintf(out, size, "%s %d", say[i], us ? atoi(us + 1) : 1);
@@ -7425,7 +7433,7 @@ static void rockers_screen(void)
     // what the preview shows: the look as it was a moment ago (a model's made again for each change, which takes a Vita a
     // moment: stepping through colours made one for each)
     static int shown_look[4] = {-1, -1, -1, -1};
-    static char shown_name[4][16];
+    static char shown_name[4][BAND_NAME];
     // the models whose parts are known (the bake's .b3k): what your own rocker's parts come from
     static int parts_of[32], parts_n = -1;
     if (parts_n < 0) {
@@ -7485,16 +7493,15 @@ static void rockers_screen(void)
         tab = key - K_TAB;
     if (tab != was_tab)
         ui_sound(SND_UI_MOVE);
-    int r = order[tab & 3], found[24], cnt = 0, cur = 0;
+    int r = order[tab & 3], found[BAND_MAX], cnt = 0, cur = 0;
     size_t len = strlen(roles[r]);
-    for (int i = 0; i < res.band_count && cnt < 24; i++)
+    for (int i = 0; i < res.band_count && cnt < BAND_MAX; i++)
         if (strncmp(res.band_names[i], roles[r], len) == 0 && (!res.band_names[i][len] || res.band_names[i][len] == '_')) {
             found[cnt++] = i;
             if (strcmp(res.band_names[i], cfg.band_pick[r]) == 0)
                 cur = cnt;
         }
-    if (cnt > 5)
-        cnt = 5;                        // (Stage Dive has four or five of each)
+    // (every one of them: World Tour's whole cast plays each role it may, a row that scrolls)
     bool own = !strcmp(cfg.band_pick[r], "custom");
     if (own)
         cur = cnt + 1;                  // the faces: "?", Stage Dive's, MY ROCKER
@@ -7753,10 +7760,20 @@ static void rockers_screen(void)
     if (on_faces || (!own && row == RK_WHO))
         select_bar(48, wy, 464, 92, WHITE);
     font_draw(res.ui, "Who", 60, wy + 4, 22, (own ? orow < 0 : row == RK_WHO) ? live : label, ALIGN_LEFT);
-    font_draw(res.ui, own ? cfg.rocker_name[r] : cur ? "" : "a different one every song", 506, wy + 6, 18,
+    const char * who_title = !own && cur >= 1 && cur <= cnt ? res_band_title(res.band_names[found[cur - 1]]) : NULL;
+    font_draw(res.ui, own ? cfg.rocker_name[r] : cur ? (who_title ? who_title : "") : "a different one every song", 506, wy + 6, 18,
               RGBA(200, 200, 205, 255), ALIGN_RIGHT);
-    for (int i = 0; i <= cnt + 1; i++) {
-        float x = 58 + i * 64, y = wy + 30, w = 58, h = 56;
+    // seven at a time, the chosen one kept in view
+    enum { FACES_SHOWN = 7 };
+    int nfaces = cnt + 2, first = cur - FACES_SHOWN / 2;
+    first = first > nfaces - FACES_SHOWN ? nfaces - FACES_SHOWN : first;
+    first = first < 0 ? 0 : first;
+    if (first > 0)
+        font_draw_shadow(res.ui, "<", 50, wy + 46, 22, RGBA(255, 220, 140, 255), ALIGN_CENTER);
+    if (first + FACES_SHOWN < nfaces)
+        font_draw_shadow(res.ui, ">", 510, wy + 46, 22, RGBA(255, 220, 140, 255), ALIGN_CENTER);
+    for (int i = first; i <= cnt + 1 && i < first + FACES_SHOWN; i++) {
+        float x = 58 + (i - first) * 64, y = wy + 30, w = 58, h = 56;
         bool on = i == cur;
         gfx_rect(x - 3, y - 3, w + 6, h + 6, on ? RGBA(255, 200, 80, 255) : RGBA(0, 0, 0, 120));
         gfx_rect(x, y, w, h, i == cnt + 1 ? RGBA(60, 34, 20, 255) : RGBA(30, 26, 34, 255));
@@ -7771,6 +7788,22 @@ static void rockers_screen(void)
                 // their head and shoulders (the drummer's picture is wider, the kit in it: his are further right)
                 float u0 = r == 0 ? 0.40f : 0.12f, u1 = r == 0 ? 0.80f : 0.88f, v1 = r == 0 ? 0.30f : 0.46f;
                 gfx_sprite(&(Sprite){th, u0, 0, u1, v1, th->w, th->h}, x, y, w, h, WHITE);
+            } else {
+                // a World Tour rocker from the disc (no picture of them): their name, the way the select screen's
+                // cards have it (first name large, the rest under)
+                const char * t = res_band_title(res.band_names[found[i - 1]]);
+                const char * u = strchr(res.band_names[found[i - 1]], '_');
+                char a[16] = {0}, b[24] = {0};
+                snprintf(a, sizeof(a), "%s", t ? t : u ? u + 1 : "");
+                char * sp = strchr(a, ' ');
+                if (sp) {
+                    *sp = 0;
+                    snprintf(b, sizeof(b), "%s", strchr(t, ' ') + 1);
+                }
+                uint32_t c = on ? WHITE : RGBA(230, 210, 180, 255);
+                font_draw_shadow(res.ui, a, x + w / 2, y + (b[0] ? 12 : 20), strlen(a) > 6 ? 12 : 15, c, ALIGN_CENTER);
+                if (b[0])
+                    font_draw_shadow(res.ui, b, x + w / 2, y + 30, strlen(b) > 7 ? 10 : 12, c, ALIGN_CENTER);
             }
         }
         tap_key(x - 3, y - 4, w + 6, h + 8, K_WHO + i);
@@ -7901,9 +7934,12 @@ static void rockers_screen(void)
         switch (row) {
         case RK_WHO:
             if (cur) {
-                const char * us = strchr(res.band_names[found[cur - 1]], '_');
-                snprintf(cap, sizeof(cap), "Stage Dive's %s %d", r == 0 ? "drummer" : r == 1 ? "singer" : r == 2 ? "guitarist" : "bassist",
-                         us ? atoi(us + 1) : 1);
+                const char * us = strchr(res.band_names[found[cur - 1]], '_'), * wt = res_band_title(res.band_names[found[cur - 1]]);
+                if (wt)
+                    snprintf(cap, sizeof(cap), "%s", wt);
+                else
+                    snprintf(cap, sizeof(cap), "Stage Dive's %s %d", r == 0 ? "drummer" : r == 1 ? "singer" : r == 2 ? "guitarist" : "bassist",
+                             us ? atoi(us + 1) : 1);
             } else
                 snprintf(cap, sizeof(cap), "A different one every song");
             break;

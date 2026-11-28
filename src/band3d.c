@@ -51,7 +51,7 @@ typedef struct {
 } B3Mesh;
 
 struct Band3D {
-    char name[16];              // (tests' logs)
+    char name[24];              // (tests' logs)
     int nbones, nframes, alt_frames;
     B3Mesh lod[2];              // the whole body, and the far one (none: the whole one always)
     // two posings (pose_model): positions (3 floats a vertex) and colours, of the mesh in posed_lod. The worker

@@ -333,24 +333,24 @@ void res_band_list(void)
     memset(res.band_has_rise, 0, sizeof(res.band_has_rise));
     snprintf(path, sizeof(path), "%sband/band.txt", dir);
     f = fopen(path, "r");
-    while (f && fgets(line, sizeof(line), f) && res.band_count < 24) {
+    while (f && fgets(line, sizeof(line), f) && res.band_count < BAND_MAX) {
         line[strcspn(line, "\r\n")] = 0;
         if (line[0])
-            snprintf(res.band_names[res.band_count++], 16, "%s", line);
+            snprintf(res.band_names[res.band_count++], BAND_NAME, "%s", line);
     }
     if (f)
         fclose(f);
     // World Tour's own rockers from the player's disc take the roles they play: the game's own for those go
     const char * bd = disc_band_dir();
     if (bd) {
-        char disc[24][16];
+        static char disc[BAND_MAX][BAND_NAME];
         int nd = 0;
         snprintf(path, sizeof(path), "%sband.txt", bd);
         f = fopen(path, "r");
-        while (f && fgets(line, sizeof(line), f) && nd < 24) {
+        while (f && fgets(line, sizeof(line), f) && nd < BAND_MAX) {
             line[strcspn(line, "\r\n")] = 0;
-            if (line[0] && strlen(line) < 16)
-                snprintf(disc[nd++], 16, "%s", line);
+            if (line[0] && strlen(line) < BAND_NAME)
+                snprintf(disc[nd++], BAND_NAME, "%s", line);
         }
         if (f)
             fclose(f);
@@ -367,9 +367,9 @@ void res_band_list(void)
                 } else
                     i++;
         }
-        for (int i = 0; i < nd && res.band_count < 24; i++) {
+        for (int i = 0; i < nd && res.band_count < BAND_MAX; i++) {
             res.band_disc[res.band_count] = true;
-            snprintf(res.band_names[res.band_count++], 16, "%s", disc[i]);
+            snprintf(res.band_names[res.band_count++], BAND_NAME, "%s", disc[i]);
         }
     }
     snprintf(path, sizeof(path), "%sband/rise.txt", dir);
@@ -552,7 +552,7 @@ const float (*res_venue_marks(const char * zone))[3]
 }
 
 static Tex * sheet[4], * alt_sheet[4];
-static char loaded[4][16];
+static char loaded[4][BAND_NAME];
 
 // about 17 MB of pictures, wanted only during a song
 void res_band_free(void)
@@ -565,11 +565,30 @@ void res_band_free(void)
     }
 }
 
+// a rocker's name as World Tour has it ("guitarist_ted": Ted Nugent); NULL for the game's own
+const char * res_band_title(const char * name)
+{
+    static const char * const t[][2] = {
+        {"axel", "Axel Steel"}, {"casey", "Casey Lynch"}, {"izzy", "Izzy Sparks"}, {"judy", "Judy Nails"},
+        {"jonny", "Johnny Napalm"}, {"lars", "Lars Umlaut"}, {"midori", "Midori"}, {"clive", "Clive Winston"},
+        {"pandora", "Pandora"}, {"eddie", "Eddie Knox"}, {"matty", "Matty Cannz"}, {"riki", "Riki Lee"},
+        {"marcus", "Marcus Fretshreder"}, {"shirley", "Shirley Crowley"}, {"nick", "Nick"}, {"aaron", "Aaron Steele"},
+        {"rina", "Rina"}, {"winner", "Johnny Viper Thorne"}, {"jimi", "Jimi Hendrix"}, {"hayley", "Hayley Williams"},
+        {"ted", "Ted Nugent"}, {"skeleton", "Skeleton"}, {"travis", "Travis Barker"}, {"sting", "Sting"},
+        {"zakk", "Zakk Wylde"}, {"ozzy", "Ozzy Osbourne"}, {"billy", "Billy Corgan"}, {"rockbot", "Rockubot"},
+    };
+    const char * u = name ? strchr(name, '_') : NULL;
+    for (size_t i = 0; u && i < sizeof(t) / sizeof(t[0]); i++)
+        if (strcmp(u + 1, t[i][0]) == 0)
+            return t[i][1];
+    return NULL;
+}
+
 // a member's picture for the options (assets/band/thumb/<name>.png), the last few kept
 Tex * res_band_thumb(const char * name)
 {
     static Tex * cache[4];
-    static char names[4][16];
+    static char names[4][BAND_NAME];
     static int next;
     for (int i = 0; i < 4; i++)
         if (cache[i] && strcmp(names[i], name) == 0)
@@ -590,7 +609,7 @@ Tex * res_band_thumb(const char * name)
 Band3D * res_band3d(int role, const char * name, int hue)
 {
     static Band3D * model[4];
-    static char names[4][16];
+    static char names[4][BAND_NAME];
     static int hues[4];
     if (role < 0 || role > 3)
         return NULL;

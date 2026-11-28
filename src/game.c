@@ -496,11 +496,11 @@ static void pick_band(const Song * song, uint32_t h)
     static const char * roles[4] = {"drummer", "vocalist", "guitarist", "bassist"};
     const char * taken[4] = {NULL, NULL, NULL, NULL};   // World Tour's rockers already in the band (one each)
     for (int r = 0; r < 4; r++) {
-        int found[24];
+        int found[BAND_MAX];
         int n = 0;
         size_t len = strlen(roles[r]);
         for (int pass = 0; pass < 2 && !n; pass++)
-            for (int i = 0; i < res.band_count && n < 24; i++)
+            for (int i = 0; i < res.band_count && n < BAND_MAX; i++)
                 if (strncmp(res.band_names[i], roles[r], len) == 0 &&
                     (pass || !cfg.band_pictures || res.band_disc[i] || band_sheet_there(i)))
                     found[n++] = i;
@@ -2017,6 +2017,10 @@ static void wt_frame(void)
         eye[i] += right[i] * v->drift[0] + (i == 1 ? v->drift[1] : 0);
     float yaw, pitch, d;
     int look = v->a.look;
+#ifndef __vita__
+    if (getenv("GHV_WTNOLOOK"))
+        look = -1;                      // tests: the shot's own stored aim
+#endif
     if (look >= 0 && G.wt_aimed) {
         float t[3];
         d = 0;
@@ -3490,6 +3494,10 @@ static void draw_band(double beat)
                             G.wt_aim[c] = G.wt_aimed ? G.wt_aim[c] + (want - G.wt_aim[c]) * 0.25f : want;
                         }
                         G.wt_aimed = true;
+#ifndef __vita__
+                        if (getenv("GHV_AIMLOG"))
+                            fprintf(stderr, "aim r%d bone%d anchor %.2f %.2f %.2f mark %.2f %.2f %.2f aim %.2f %.2f %.2f\n", r, b, bt[0], bt[1], bt[2], mk2[0], mk2[1], mk2[2], G.wt_aim[0], G.wt_aim[1], G.wt_aim[2]);
+#endif
                     }
                     bool real_shot = (G.cine_real >= 0 && G.cine_real < G.nreal && G.real[G.cine_real].lookat < 0) || (G.wt && G.wtv_ok);
                     if (G.cine_real >= 0 && G.cine_real < G.nreal && G.real[G.cine_real].lookat >= 0) {

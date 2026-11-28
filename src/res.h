@@ -24,6 +24,9 @@ enum {
     SND_DRUM_RIDE = SND_DRUM_TOM_LO + 2, SND_DRUM_CRASH = SND_DRUM_RIDE + 2, SND_COUNT = SND_DRUM_CRASH + 2
 };
 
+// the band on offer: World Tour's rockers in every role they may play (82 pairs) and the game's own
+enum { BAND_MAX = 128, BAND_NAME = 24 };
+
 typedef struct {
     Atlas * game;
     Atlas * hud;
@@ -45,16 +48,17 @@ typedef struct {
     float venue_shot_marks[48][VENUE_SHOTS - 1][4][3];
     // the band's sprite sheets (assets/band, made by tools/band.py)
     int band_count;
-    char band_names[24][16];
-    float band_rise[24][16];            // a sheet's Star Power jump: height off the floor per frame (band/rise.txt)
-    bool band_has_rise[24];
-    bool band_disc[24];                 // World Tour's own rocker, from the player's disc (always 3D)
+    char band_names[BAND_MAX][BAND_NAME];
+    float band_rise[BAND_MAX][16];            // a sheet's Star Power jump: height off the floor per frame (band/rise.txt)
+    bool band_has_rise[BAND_MAX];
+    bool band_disc[BAND_MAX];                 // World Tour's own rocker, from the player's disc (always 3D)
 } Res;
 
 extern Res res;
 
 void res_load(void);
-void res_band_list(void);            // the band on offer again (after a disc import)
+void res_band_list(void);
+const char * res_band_title(const char * name);   // World Tour's name for a disc rocker (NULL: none)            // the band on offer again (after a disc import)
 // the loading screen (the title picture, text and a bar 0..1); res_load draws it as it goes
 void res_title_art(void);
 // a hint to show while something loads; next: move on to another

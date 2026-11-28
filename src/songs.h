@@ -104,13 +104,13 @@ typedef struct {
     bool stage_only;        // the 3D band always seen from the whole stage: none of the camera's cuts to its members
     int band_hue[4];        // each one's clothes: 0 as they are, 1..8 turned round the colour wheel in steps of 40 degrees
     int band_hair[4];       // each one's hair dye: 0 their own, 1..9 (gfx_load_hair)
-    char band_pick[4][16];  // drummer, singer, guitarist, bassist chosen in the options ("": a different one each song)
+    char band_pick[4][24];  // drummer, singer, guitarist, bassist chosen in the options ("": a different one each song)
     int band_inst[4];       // each one's instrument (guitar, bass, kit, mic): 0 its own colour, 1..8 turned as the clothes
     // Create-a-Rocker: each role's own rocker (band_pick "custom"): their name, whose moves (the model whose body and
     // loops), each part's model ("" the moves' own: head, hair, top, arms and hands, legs, shoes, instrument), and each
     // part's colour (band3d_load_look's)
     char rocker_name[4][24];
-    char rocker_moves[4][16];
+    char rocker_moves[4][24];
     char rocker_part[4][7][16];
     int rocker_col[4][7];
     int camera;             // 0 World Tour, 1 lower and nearer, 2 high and long

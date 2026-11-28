@@ -2154,17 +2154,110 @@ static bool write_b3d(const char * path, const BOuts * o, float (*mats)[BBONES][
 
 // ------------------------------------------------------------------------------------------------ the band
 typedef struct {
-    const char * who;       // a preset's Name
-    int role;               // 2 guitarist, 3 bassist
-    const char * nick;      // the game's name for them after the role's ("guitarist_axel": 15 characters at most)
+    char who[32];           // a preset's Name
+    int role;               // 0 drummer, 1 vocalist, 2 guitarist, 3 bassist
+    char nick[12];          // the game's name for them after the role's ("guitarist_axel")
 } BWho;
 
-static const BWho band_who[] = {
-    {"Axel", 2, "axel"}, {"Judy", 2, "judy"}, {"Johnny", 2, "jonny"}, {"Izzy", 2, "izzy"}, {"Casey", 2, "casey"},
-    {"Pandora", 3, "pandora"}, {"Midori", 3, "midori"}, {"Clive", 3, "clive"}, {"Eddie", 3, "eddie"}, {"Lars", 3, "lars"},
-    {"Casey", 1, "casey"}, {"Izzy", 1, "izzy"}, {"Judy", 1, "judy"}, {"Axel", 1, "axel"},
-    {"Lars", 0, "lars"}, {"Eddie", 0, "eddie"}, {"Clive", 0, "clive"}, {"Pandora", 0, "pandora"},
-};
+// World Tour's rockers as its character select has them: every preset, the ten of the box and the ones unlocked
+// (the talent, the skeleton, Rockbot...) and the four the band starts with (Matty Cannz, Riki Lee, Marcus Fretshreder,
+// Shirley Crowley, named for their roles), each in every role its allowed_parts lets it play. Not the game's
+// fallbacks (RandomAppearance, the Worst* and EmptyGuy)
+enum { BWHO_MAX = 112 };
+static BWho band_who[BWHO_MAX];
+static int nband_who;
+
+// the talent's own skeletons (global.pak's skeletons/gh_rocker_*.ske, keyed by path), read with the four
+enum { OWN_SKE = 16 };
+static struct {
+    int n;
+    uint32_t key[OWN_SKE];
+    BSke * s[OWN_SKE];
+} own_ske;
+
+static void own_ske_free(void)
+{
+    for (int i = 0; i < own_ske.n; i++)
+        free(own_ske.s[i]);
+    own_ske.n = 0;
+}
+
+// a whole body's skeleton by its desc's skeleton_path ("skeletons/GH_Rocker_Male_Ted.ske")
+static bool ske_own(const char * path, BSke * out)
+{
+    if (!path)
+        return false;
+    char full[160];
+    snprintf(full, sizeof(full), "c:/gh4/data/%s.xen", path);
+    uint32_t k = qb(full);
+    for (int i = 0; i < own_ske.n; i++)
+        if (own_ske.key[i] == k) {
+            *out = *own_ske.s[i];
+            return true;
+        }
+    return false;
+}
+
+static void roster_build(void)
+{
+    static const char * const lists[2] = {"Preset_Musician_Profiles_Modifiable", "Preset_Musician_Profiles_Locked"};
+    static const char * const skip[] = {"EmptyGuy"};
+    // their names here: the ones the game has always used, then the talent's short ones
+    static const char * const nicks[][2] = {{"Johnny", "jonny"}, {"NickArnold", "nick"}, {"Aaron Steele", "aaron"},
+                                           {"GH4_CAR_Winner", "winner"}, {"TedNugent", "ted"}, {"ZakkWylde", "zakk"},
+                                           {"travis", "travis"}, {"Hayley", "hayley"}, {"drummer", "matty"},
+                                           {"singer", "riki"}, {"guitarist", "marcus"}, {"bassist", "shirley"}};
+    static const char * const known[] = {"Axel", "Casey", "Izzy", "Judy", "Johnny", "Lars", "Midori", "Clive", "Pandora", "Eddie",
+                                         "NickArnold", "Aaron Steele", "rina", "GH4_CAR_Winner", "jimi", "Hayley", "TedNugent",
+                                         "skeleton", "travis", "Sting", "ZakkWylde", "Ozzy", "Billy", "Rockbot", "drummer",
+                                         "singer", "guitarist", "bassist"};
+    static const char * const parts[4] = {"drum", "vocals", "guitar", "bass"};
+    nband_who = 0;
+    // in the order they come: the box's ten first (the roles the game has had first among them), the rest after
+    for (int pass = 0; pass < 2; pass++)
+        for (size_t k = 0; k < sizeof(known) / sizeof(known[0]); k++) {
+            const char * who = known[k];
+            bool box = k < 10;
+            if (box != (pass == 0))
+                continue;
+            QV pre = {0};
+            for (int l = 0; l < 2 && !pre.t; l++) {
+                QV a = qv_section(qb(lists[l]));
+                for (int i = 0; i < qv_count(a) && !pre.t; i++)
+                    if (qv_key(qv_get(qv_at(a, i), "Name")) == qb(who))
+                        pre = qv_at(a, i);
+            }
+            if (!pre.t)
+                continue;
+            bool stand_in = false;
+            for (size_t i = 0; i < sizeof(skip) / sizeof(skip[0]); i++)
+                stand_in |= qb(skip[i]) == qb(who);
+            if (stand_in)
+                continue;
+            char nick[12];
+            snprintf(nick, sizeof(nick), "%s", who);
+            for (size_t i = 0; i < sizeof(nicks) / sizeof(nicks[0]); i++)
+                if (qb(nicks[i][0]) == qb(who))
+                    snprintf(nick, sizeof(nick), "%s", nicks[i][1]);
+            for (char * c = nick; *c; c++)
+                *c = (char)(*c >= 'A' && *c <= 'Z' ? *c - 'A' + 'a' : *c);
+            QV allowed = qv_get(pre, "allowed_parts");
+            // the box's own order: guitar, bass, vocals, drums (as the game's list had them)
+            static const int order[4] = {2, 3, 1, 0};
+            for (int o = 0; o < 4 && nband_who < BWHO_MAX; o++) {
+                int r = order[o];
+                bool ok = qv_count(allowed) == 0;
+                for (int i = 0; i < qv_count(allowed); i++)
+                    ok |= qv_key(qv_at(allowed, i)) == qb(parts[r]);
+                if (!ok)
+                    continue;
+                BWho * w = &band_who[nband_who++];
+                snprintf(w->who, sizeof(w->who), "%s", who);
+                w->role = r;
+                snprintf(w->nick, sizeof(w->nick), "%s", nick);
+            }
+        }
+}
 
 static int is_instrument(uint32_t k, int role)
 {
@@ -2189,11 +2282,15 @@ static int is_instrument(uint32_t k, int role)
 
 static QV preset_of(const char * who)
 {
-    QV a = qv_section(qb("Preset_Musician_Profiles_Modifiable")), none = {0};
-    for (int i = 0; i < qv_count(a); i++) {
-        QV e = qv_at(a, i);
-        if (qv_key(qv_get(e, "Name")) == qb(who))
-            return e;
+    static const char * const lists[2] = {"Preset_Musician_Profiles_Modifiable", "Preset_Musician_Profiles_Locked"};
+    QV none = {0};
+    for (int l = 0; l < 2; l++) {
+        QV a = qv_section(qb(lists[l]));
+        for (int i = 0; i < qv_count(a); i++) {
+            QV e = qv_at(a, i);
+            if (qv_key(qv_get(e, "Name")) == qb(who))
+                return e;
+        }
     }
     return none;
 }
@@ -2263,8 +2360,15 @@ static bool build_rocker(Disc * d, const BWho * w, const char * dir, BSke ske[4]
     shape_clear();          // (nothing of the last rocker's build)
     nwritten = 0;
     QV body = qv_get(app, "CAS_Body"), bdesc = cas_desc(qb("CAS_Body"), qv_key(qv_get(body, "desc_id")));
+    // the talent (and the skeleton, Rockbot...): one whole body of their own on their own skeleton, no parts
+    QV full = qv_get(app, "CAS_Full_Body");
+    bool whole = full.t == 0x0A;
+    if (whole) {
+        body = full;
+        bdesc = cas_desc(qb("CAS_Full_Body"), qv_key(qv_get(full, "desc_id")));
+    }
     const char * bmesh = qv_str(qv_get(bdesc, "mesh"));
-    bool female = bmesh && strstr(bmesh, "emale");
+    bool female = whole ? qv_num(qv_get(bdesc, "is_female"), 0) != 0 : bmesh && strstr(bmesh, "emale");
     // every part's texture swaps (the body's other head, CAS_Eyes' colour, CAS_*_Age's older face...): replace / with
     // and replace2 / with2, whatever part they're in
     {
@@ -2277,7 +2381,7 @@ static bool build_rocker(Disc * d, const BWho * w, const char * dir, BSke ske[4]
             if (!body_done)
                 from = bdesc, body_done = true;
             else if (qv_member(app, &si, &sk, &sv)) {
-                if (sv.t != 0x0A || sk == qb("CAS_Body"))
+                if (sv.t != 0x0A || sk == qb("CAS_Body") || sk == qb("CAS_Full_Body"))
                     continue;
                 from = cas_desc(sk, qv_key(qv_get(sv, "desc_id")));
             } else
@@ -2295,6 +2399,10 @@ static bool build_rocker(Disc * d, const BWho * w, const char * dir, BSke ske[4]
         }
     }
     const BSke * s = &ske[(w->role == 0 ? 2 : 0) + (female ? 1 : 0)];
+    // a whole body's own skeleton (the standard 128 bones in the standard order, their own build)
+    static BSke own;
+    if (whole && ske_own(qv_str(qv_get(bdesc, "skeleton_path")), &own))
+        s = &own;
     if (!s->n) {
         plat_log("disc band: %s: no skeleton", name);
         return false;
@@ -2307,7 +2415,7 @@ static bool build_rocker(Disc * d, const BWho * w, const char * dir, BSke ske[4]
         uint32_t ai = 0, ak;
         QV av;
         while (qv_member(app, &ai, &ak, &av))
-            if (av.t == 0x0A && ak != qb("CAS_Body"))
+            if (av.t == 0x0A && ak != qb("CAS_Body") && ak != qb("CAS_Full_Body"))
                 acc_overlay(d, &rs, cas_desc(ak, qv_key(qv_get(av, "desc_id"))));
     }
     s = &rs;
@@ -2360,8 +2468,10 @@ static bool build_rocker(Disc * d, const BWho * w, const char * dir, BSke ske[4]
         rocker_part(d, bmesh, body, bdesc, dir, tag, &outs, NULL, head_tone, -1);
     while (qv_member(app, &it, &key, &val)) {
         int inst = is_instrument(key, w->role);
-        if (key == qb("CAS_Body") || val.t != 0x0A || inst < 0)
+        if (key == qb("CAS_Body") || key == qb("CAS_Full_Body") || val.t != 0x0A || inst < 0)
             continue;
+        if (whole && !inst)
+            continue;               // (a whole body: only its instrument besides)
         QV desc = cas_desc(key, qv_key(qv_get(val, "desc_id")));
         const char * mesh = qv_str(qv_get(desc, "mesh"));
         if (!mesh)
@@ -2619,6 +2729,14 @@ static bool disc_band_import(Disc * d, void (*progress)(float done, const char *
                 for (int k = 0; k < 4; k++)
                     if (full == qb(sk[k]))
                         got[k] = ske_parse(g + at, n, &ske[k]);
+                if (own_ske.n < OWN_SKE) {
+                    BSke * x = malloc(sizeof(BSke));
+                    if (x && ske_parse(g + at, n, x) && x->n >= 100) {
+                        own_ske.key[own_ske.n] = full;
+                        own_ske.s[own_ske.n++] = x;
+                    } else
+                        free(x);
+                }
             }
             skel = got[0] && got[1];
             free(g);
@@ -2633,7 +2751,9 @@ static bool disc_band_import(Disc * d, void (*progress)(float done, const char *
                                        "cas_guitarpak_finishes_0", "cas_guitarpak_finishes_1", "cas_guitarpak_finishes_2", "cas_guitarpak_nh",
                                        "cas_male_accpak", "cas_male_bodypak", "cas_male_legspak", "cas_male_shoespak", "cas_male_torsopak",
                                        "cas_preset_texswaps", "cas_vocalspak"};
-    int made = 0, want = (int)(sizeof(band_who) / sizeof(band_who[0]));
+    if (perm)
+        roster_build();
+    int made = 0, want = nband_who;
     if (perm) {
         for (size_t i = 0; i < sizeof(raw) / sizeof(raw[0]); i++) {
             char path[200];
@@ -2672,6 +2792,7 @@ static bool disc_band_import(Disc * d, void (*progress)(float done, const char *
         }
     }
     free(perm);
+    own_ske_free();
     bidx_free();
     btex_clear();
     free(btex.glob);
