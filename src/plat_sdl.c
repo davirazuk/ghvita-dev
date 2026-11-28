@@ -324,6 +324,7 @@ typedef struct {
     int16_t ca[16];
     bool ca_held[16];
     int16_t rest_ry;                // a 360 guitar's tilt as it rests
+    int tilt_btn;                   // a known guitar's tilt switch (Star Power when it's up); -1 none
 } Dev;
 #define MAX_DEV 8
 static Dev devs[MAX_DEV];
@@ -352,10 +353,10 @@ static bool bind_parse(const char * t, Bind * b)
         b->dir = c == 'u' ? SDL_HAT_UP : c == 'd' ? SDL_HAT_DOWN : c == 'l' ? SDL_HAT_LEFT : SDL_HAT_RIGHT;
         return true;
     }
-    if (sscanf(t, "a%d%c@%d", &i, &c, &r) >= 2 && i >= 0 && i < 64 && (c == '+' || c == '-')) {
+    if (sscanf(t, "a%d%c@%d", &i, &c, &r) >= 2 && i >= 0 && i < 64 && (c == '+' || c == '-' || c == '~')) {
         b->kind = 3;
         b->idx = (uint8_t)i;
-        b->dir = c == '+' ? 1 : 2;
+        b->dir = c == '+' ? 1 : c == '-' ? 2 : 3;       // (3: either way from rest)
         b->rest = (int16_t)(r < -32768 ? -32768 : r > 32767 ? 32767 : r);
         return true;
     }
@@ -369,7 +370,7 @@ static void bind_text(const Bind * b, char * out, int size)
     else if (b->kind == 2)
         snprintf(out, size, "h%d%c", b->idx, b->dir & SDL_HAT_UP ? 'u' : b->dir & SDL_HAT_DOWN ? 'd' : b->dir & SDL_HAT_LEFT ? 'l' : 'r');
     else if (b->kind == 3)
-        snprintf(out, size, "a%d%c@%d", b->idx, b->dir == 1 ? '+' : '-', b->rest);
+        snprintf(out, size, "a%d%c@%d", b->idx, b->dir == 1 ? '+' : b->dir == 2 ? '-' : '~', b->rest);
     else
         snprintf(out, size, "-");
 }
@@ -384,6 +385,13 @@ static float bind_amount(const Dev * d, const Bind * b)
         return (SDL_JoystickGetHat(d->js, b->idx) & b->dir) ? 1 : 0;
     case 3: {
         int v = SDL_JoystickGetAxis(d->js, b->idx) - b->rest;
+        if (b->dir == 3) {
+            // either way from rest (a Rock Band whammy's lever swings the value both sides of it)
+            int room = v >= 0 ? 32767 - b->rest : b->rest + 32768;
+            float f = abs(v) / (float)(room > 4000 ? room : 4000);
+            f = (f - 0.08f) / 0.92f;                // (a little dead zone: the lever at rest wobbles)
+            return f < 0 ? 0 : f > 1 ? 1 : f;
+        }
         int room = b->dir == 1 ? 32767 - b->rest : b->rest + 32768;
         float f = (b->dir == 1 ? v : -v) / (float)(room > 4000 ? room : 4000);
         return f < 0 ? 0 : f > 1 ? 1 : f;
@@ -505,12 +513,35 @@ static void dev_add(int index)
             if (strstr(d->name, words[w]))
                 d->kind = 1;
     }
+    d->tilt_btn = -1;
     d->rest_ry = d->gc ? SDL_GameControllerGetAxis(d->gc, SDL_CONTROLLER_AXIS_RIGHTY) : 0;
     for (int k = 0; k < nsaved; k++)
         if (!strcmp(saved[k].guid, d->guid)) {
             memcpy(d->map, saved[k].map, sizeof(d->map));
             d->bound = true;
         }
+    if (!d->bound) {
+        // guitars whose layout is known by their USB ids, played as guitars (SDL's own mappings for some of these read
+        // them as pads: the Wii Rock Band guitar's frets on the wrong lanes). The PS3 / Wii Rock Band report: Square
+        // blue, Cross green, Circle red, Triangle yellow, L1 orange, Select Star Power (R1 too: the tilt), Start, the
+        // strum on the hat, the whammy on the third axis (up from rest)
+        static const struct { uint16_t vid, pid; const char * binds[CB_COUNT]; } known[] = {
+            {0x1bad, 0x0004, {"b1", "b2", "b3", "b0", "b4", "h0d", "h0u", "b8", "a2~@-129", "b9"}},   // Wii Rock Band guitar
+            {0x1bad, 0x3010, {"b1", "b2", "b3", "b0", "b4", "h0d", "h0u", "b8", "a2~@-129", "b9"}},   // Wii Rock Band 2 guitar
+            {0x1bad, 0x3110, {"b1", "b2", "b3", "b0", "b4", "h0d", "h0u", "b8", "a2~@-129", "b9"}},   // Wii Rock Band 3 Mustang
+            {0x12ba, 0x0200, {"b1", "b2", "b3", "b0", "b4", "h0d", "h0u", "b8", "a2~@-129", "b9"}},   // PS3 Rock Band guitar
+        };
+        uint16_t vid = SDL_JoystickGetVendor(js), pid = SDL_JoystickGetProduct(js);
+        for (size_t k = 0; k < sizeof(known) / sizeof(known[0]); k++)
+            if (known[k].vid == vid && known[k].pid == pid) {
+                for (int b = 0; b < CB_COUNT; b++)
+                    bind_parse(known[k].binds[b], &d->map[b]);
+                d->bound = true;
+                d->kind = 1;
+                d->tilt_btn = 5;            // (R1: the tilt switch)
+                plat_log("controller: %04x:%04x played with its known guitar layout", vid, pid);
+            }
+    }
     ndev++;
     if (!d->bound && !d->gc)
         ctrl_new = ndev - 1;            // nothing knows it: the game offers to set it up
@@ -554,6 +585,18 @@ static void bound_poll(Dev * d, Pad * pad)
             pad->key_strum |= 16;
         if (on[CB_STAR] > 0.5f)
             pad->buttons |= BTN_SELECT;
+        if (d->tilt_btn >= 0) {
+            // the tilt switch rattles as the neck moves about level: up for a sixth of a second before it counts
+            static uint32_t up_since[MAX_DEV];
+            int k = (int)(d - devs);
+            if (SDL_JoystickGetButton(d->js, d->tilt_btn)) {
+                if (!up_since[k])
+                    up_since[k] = SDL_GetTicks() | 1;
+                else if (SDL_GetTicks() - up_since[k] > 160)
+                    pad->buttons |= BTN_SELECT;
+            } else
+                up_since[k] = 0;
+        }
         if (d->map[CB_WHAMMY].kind && on[CB_WHAMMY] > fabsf(pad->rx))
             pad->rx = on[CB_WHAMMY];
         if (d->map[CB_DOWN].kind || d->map[CB_UP].kind)
