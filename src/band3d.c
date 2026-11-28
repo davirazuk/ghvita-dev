@@ -626,7 +626,7 @@ Band3D * band3d_load(const char * name, int hue)
         m->centred = true;
     }
     // the far body, when there is one
-    snprintf(path, sizeof(path), "%sband3d/far/%s.b3d", plat_asset_dir(), name);
+    snprintf(path, sizeof(path), "%sfar/%s.b3d", model_dir, name);     // (beside the model: the art's, or the disc's)
     d = read_all(path, &size);
     if (d && size >= 8 && memcmp(d, "B3F1", 4) == 0) {
         int32_t np = 0;

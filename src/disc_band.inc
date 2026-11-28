@@ -1989,6 +1989,78 @@ typedef struct {
     float fing[16][32][12];                 // [fingers down][bone]: its skin matrix as the palm's times this
 } BLayers;
 
+// the far body (band3d.c's lod[1], "B3F1": the parts again, fewer vertices), for wide and side shots: a Vita skins
+// every vertex every frame, and four disc rockers were ~65k. Vertices close together (a grid of `cell` metres) on the
+// same main bone and near the same spot of the picture become one; triangles left with no area go
+static bool write_far(const char * path, const BOuts * o, float cell, int * kept_v)
+{
+    FILE * f = fopen(path, "wb");
+    if (!f)
+        return false;
+    int32_t np = 0;
+    for (int i = 0; i < o->n; i++)
+        np += o->p[i].tc > 0;
+    bool ok = fwrite("B3F1", 4, 1, f) == 1 && fwrite(&np, 4, 1, f) == 1;
+    int total = 0;
+    for (int i = 0; ok && i < o->n; i++) {
+        const BOuts * oo = o;
+        const int vc = oo->p[i].vc, tc = oo->p[i].tc;
+        if (tc <= 0)
+            continue;
+        int cap = 1;
+        while (cap < vc * 2)
+            cap <<= 1;
+        int32_t * slot = malloc((size_t)cap * 4), * rep = malloc((size_t)vc * 4), * newi = malloc((size_t)vc * 4);
+        uint64_t * key = malloc((size_t)cap * 8);
+        BVert * nv = malloc((size_t)vc * sizeof(BVert));
+        uint16_t * ni = malloc((size_t)tc * 6);
+        if (!slot || !rep || !newi || !key || !nv || !ni) {
+            free(slot), free(rep), free(newi), free(key), free(nv), free(ni);
+            ok = false;
+            break;
+        }
+        memset(slot, -1, (size_t)cap * 4);
+        int nvc = 0;
+        for (int k = 0; k < vc; k++) {
+            const BVert * v = &oo->p[i].v[k];
+            int32_t gx = (int32_t)floorf(v->p[0] / cell), gy = (int32_t)floorf(v->p[1] / cell), gz = (int32_t)floorf(v->p[2] / cell);
+            int32_t gu = (int32_t)floorf(v->uv[0] * 8), gv = (int32_t)floorf(v->uv[1] * 8);
+            uint64_t kk = ((uint64_t)(gx & 0x3ff)) | ((uint64_t)(gy & 0x3ff) << 10) | ((uint64_t)(gz & 0x3ff) << 20) |
+                          ((uint64_t)(gu & 0x3ff) << 30) | ((uint64_t)(gv & 0x3ff) << 40) | ((uint64_t)v->j[0] << 50);
+            uint32_t hsh = (uint32_t)((kk * 0x9E3779B97F4A7C15ull) >> 32) & (uint32_t)(cap - 1);
+            while (slot[hsh] >= 0 && key[hsh] != kk)
+                hsh = (hsh + 1) & (uint32_t)(cap - 1);
+            if (slot[hsh] < 0) {
+                slot[hsh] = nvc;
+                key[hsh] = kk;
+                nv[nvc++] = *v;
+            }
+            newi[k] = slot[hsh];
+        }
+        int ntc = 0;
+        for (int t = 0; t < tc; t++) {
+            int a = newi[oo->p[i].idx[t * 3]], b = newi[oo->p[i].idx[t * 3 + 1]], c = newi[oo->p[i].idx[t * 3 + 2]];
+            if (a == b || b == c || a == c)
+                continue;
+            ni[ntc * 3] = (uint16_t)a, ni[ntc * 3 + 1] = (uint16_t)b, ni[ntc * 3 + 2] = (uint16_t)c;
+            ntc++;
+        }
+        if (!ntc) {                     // (a part gone to nothing: one triangle of it kept, the count already said)
+            ni[0] = 0, ni[1] = (uint16_t)(nvc > 1), ni[2] = (uint16_t)(nvc > 2 ? 2 : nvc > 1);
+            ntc = 1;
+        }
+        int32_t c3[3] = {nvc, ntc, 1};
+        ok = fwrite(oo->p[i].tex, 32, 1, f) == 1 && fwrite(c3, 12, 1, f) == 1 && fwrite(nv, sizeof(BVert), (size_t)nvc, f) == (size_t)nvc &&
+             fwrite(ni, 6, (size_t)ntc, f) == (size_t)ntc;
+        total += nvc;
+        free(slot), free(rep), free(newi), free(key), free(nv), free(ni);
+    }
+    ok = fclose(f) == 0 && ok;
+    if (kept_v)
+        *kept_v = total;
+    return ok;
+}
+
 static bool write_b3d(const char * path, const BOuts * o, float (*mats)[BBONES][12], int nframes, const BSke * s, bool kit,
                       const BLayers * lay)
 {
@@ -2468,6 +2540,15 @@ static bool build_rocker(Disc * d, const BWho * w, const char * dir, BSke ske[4]
     char path[700];
     snprintf(path, sizeof(path), "%s%s.b3d", dir, name);
     ok = ok && write_b3d(path, &outs, mats, NF, s, kit, &lay);
+    if (ok) {
+        char fdir[700], fpath[760];
+        snprintf(fdir, sizeof(fdir), "%sfar/", dir);
+        dl_mkdirs(fdir);
+        snprintf(fpath, sizeof(fpath), "%s%s.b3d", fdir, name);
+        int kept = 0;
+        if (write_far(fpath, &outs, 0.05f, &kept))
+            plat_log("disc band: %s far body %d vertices", name, kept);
+    }
     free(lay.m);
     int verts = 0;
     for (int i = 0; i < outs.n; i++) {
