@@ -627,7 +627,7 @@ static void pick_venue(const Song * song)
                 G.nreal = 0;            // tests: the game's own close shots on a disc venue
 #endif
             G.cine_real = -1;
-            G.wt = G.venue3d && G.nreal && wtcam_load(zone);
+            G.wt = G.venue3d && wtcam_load(zone);
 #ifndef __vita__
             if (getenv("GHV_OLDCAM"))
                 G.wt = false;           // tests: the game's own director on a disc venue

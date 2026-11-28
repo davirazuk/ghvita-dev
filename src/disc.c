@@ -507,6 +507,8 @@ typedef struct {
     uint32_t tex;
     int vc, tc;
     bool wraps;
+    bool one_sided;         // its material draws only its front (World Tour's 0x40 in the material's flags at 0x9C)
+    uint8_t blend;          // the material's blend (0x78): 0x0b the light volumes (the spots' beams), added on
     DVert * v;
     uint16_t * idx;
     float * vl;             // World Tour's vertex lights on each vertex (r, g, b), added when the zone is written
@@ -714,7 +716,7 @@ static void scene_parts(const uint8_t * d, uint32_t size, const DImg * tex, int 
     int nmat = be16(d + 0x22);
     uint32_t p = 0x30;
     enum { MAXMAT = 1024 };
-    static uint32_t mkey[MAXMAT], mtex[MAXMAT];
+    static uint32_t mkey[MAXMAT], mtex[MAXMAT], mflag[MAXMAT], mblend[MAXMAT];
     int nm = 0;
     // effects drawn by World Tour's own shaders (camera-facing crowd and flare cards, flipbook atlases, fire): as a
     // plain textured surface they're rainbow panels and mosaics, so they're left out
@@ -729,7 +731,17 @@ static void scene_parts(const uint8_t * d, uint32_t size, const DImg * tex, int 
         uint32_t nT = be32(d + p + 0x88), oT = be32(d + p + 0x8C), msize = be32(d + p + 0x94);
         mkey[nm] = be32(d + p);
         mtex[nm] = 0;
+        mflag[nm] = be32(d + p + 0x9C);
+        mblend[nm] = be32(d + p + 0x78);
         uint32_t shader = be32(d + p + 0x70);
+#ifndef __vita__
+        if (getenv("GHV_MATDUMP")) {
+            fprintf(stderr, "mat %08x sh %08x:", be32(d + p), shader);
+            for (int q = 0x40; q < 0xD0; q += 4)
+                fprintf(stderr, " %08x", be32(d + p + q));
+            fprintf(stderr, "\n");
+        }
+#endif
         bool effect = false;
         for (size_t k = 0; k < sizeof(fxk) / sizeof(fxk[0]); k++)
             effect |= shader == fxk[k];
@@ -833,10 +845,10 @@ static void scene_parts(const uint8_t * d, uint32_t size, const DImg * tex, int 
             off += fl & 0x40 ? (c < 3 ? 4 : 8) : (int)(4 * c);
         }
         int stride = off;
-        uint32_t tk = 0;
+        uint32_t tk = 0, mf = 0, mb = 0;
         for (int i = 0; i < nm; i++)
             if (mkey[i] == mat)
-                tk = mtex[i];
+                tk = mtex[i], mf = mflag[i], mb = mblend[i];
         if (!tk || !nv || ni < 3 || opos < 0 || ouv < 0 || vo + (uint32_t)stride * nv > size || io + 2 * ni > size)
             continue;
         if (out->n == out->cap) {
@@ -849,6 +861,12 @@ static void scene_parts(const uint8_t * d, uint32_t size, const DImg * tex, int 
         DPart * pt = &out->parts[out->n];
         memset(pt, 0, sizeof(*pt));
         pt->tex = tk;
+        pt->one_sided = (mf & 0x40) != 0;
+        pt->blend = (uint8_t)mb;
+#ifndef __vita__
+        if (getenv("GHV_MATDUMP"))
+            fprintf(stderr, "part tex %08x mat %08x flags %08x\n", tk, mat, mf);
+#endif
         pt->vc = (int)nv;
         pt->v = malloc(nv * sizeof(DVert));
         pt->idx = malloc((size_t)ni * 3 + 12);    // (a quad list's 4 indices become 6)
@@ -1136,6 +1154,8 @@ static bool write_zone(const char * dir, const char * zone, DParts * ps, DImg * 
         DPart * p = &ps->parts[i];
         char name[32] = {0};
         snprintf(name, sizeof(name), "%08x", (unsigned)p->tex);
+        name[16] = p->one_sided ? 1 : 0;   // (after the name's end: a build that doesn't know it draws both sides)
+        name[17] = (char)p->blend;
         int32_t c[3] = {p->vc, p->tc, p->wraps};
         ok = fwrite(name, 32, 1, f) == 1 && fwrite(c, 12, 1, f) == 1 && fwrite(p->v, sizeof(DVert), (size_t)p->vc, f) == (size_t)p->vc &&
              fwrite(p->idx, 6, (size_t)p->tc, f) == (size_t)p->tc;

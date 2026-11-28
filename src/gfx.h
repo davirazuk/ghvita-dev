@@ -49,6 +49,7 @@ void gfx_mesh_xf(const float mv[16], Tex * t, const float * xyz, const float * u
                  const uint16_t * idx, int n);
 void gfx_mesh_state(bool depth_write, float alpha_ref);
 void gfx_mesh_depth(bool test);
+void gfx_mesh_cull(int which);    // 0 both sides, 1 leave out clockwise faces, 2 anticlockwise
 void gfx_mesh_end(void);
 Tex * tex_load_paletted(const char * path, int flags);   // a 256-colour PNG kept paletted on the Vita (else as tex_load)
 Tex * tex_rgba(const uint8_t * px, int w, int h, int flags);

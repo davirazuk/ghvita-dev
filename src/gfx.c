@@ -1076,6 +1076,18 @@ void gfx_mesh_depth(bool test)
         glDisable(GL_DEPTH_TEST);
 }
 
+// which faces the meshes drawn next leave out: 0 none (both sides drawn), 1 the clockwise ones, 2 the anticlockwise
+void gfx_mesh_cull(int which)
+{
+    if (!which) {
+        glDisable(GL_CULL_FACE);
+        return;
+    }
+    glEnable(GL_CULL_FACE);
+    glFrontFace(which == 1 ? GL_CCW : GL_CW);
+    glCullFace(GL_BACK);
+}
+
 // the same with a modelview matrix (column-major) taking xyz onto the screen
 // a mesh whose arrays are in buffers where it has them (an id, 0: the pointer instead)
 void gfx_mesh_vbo(const float mv[16], Tex * t, unsigned xyz_b, const float * xyz, unsigned uv_b, const float * uv,

@@ -289,6 +289,35 @@ void res_load(void)
     }
     if (f)
         fclose(f);
+    // World Tour's venues the list hasn't (no picture was ever made of them) but the disc's model is there for: on
+    // offer by the disc's own title (venuelist.qb's text), the band standing where the Keep's picture has them
+    static const char * const wt_only[][2] = {{"tool", "Tool"}};
+    const char * vd = disc_venue_dir();
+    for (size_t k = 0; vd && k < sizeof(wt_only) / sizeof(wt_only[0]) && res.venue_count < 48; k++) {
+        bool listed = false;
+        int like = 0;
+        for (int i = 0; i < res.venue_count; i++) {
+            listed |= strcmp(res.venue_zones[i], wt_only[k][0]) == 0;
+            if (strcmp(res.venue_zones[i], "castle") == 0)
+                like = i;
+        }
+        char have[600];
+        snprintf(have, sizeof(have), "%s%s.v3d", vd, wt_only[k][0]);
+        FILE * m = listed ? NULL : fopen(have, "rb");
+        if (!m)
+            continue;
+        fclose(m);
+        int n = res.venue_count++;
+        snprintf(res.venue_zones[n], 16, "%s", wt_only[k][0]);
+        snprintf(res.venue_titles[n], 32, "%s", wt_only[k][1]);
+        res.venue_shots[n] = 1;
+        if (n != like && res.venue_count > 1)
+            memcpy(res.venue_marks[n], res.venue_marks[like], sizeof(res.venue_marks[n]));
+        else {
+            static const float def[4][3] = {{480, 191, 80.8f}, {480, 411, 122}, {880, 380, 114.4f}, {80, 380, 114.4f}};
+            memcpy(res.venue_marks[n], def, sizeof(def));
+        }
+    }
     res_band_list();
 }
 
@@ -440,6 +469,17 @@ bool res_venue(const char * zone, Tex ** stage, Tex ** lights)
         char path[64];
         snprintf(path, sizeof(path), "venues/%s.jpg", zone);
         base = load_tex(path, 0);
+        if (!base && disc_venue_dir()) {
+            // a World Tour venue only the disc's model shows (no picture was made of it): the night behind it
+            char have[600];
+            snprintf(have, sizeof(have), "%s%s.v3d", disc_venue_dir(), zone);
+            FILE * m = fopen(have, "rb");
+            if (m) {
+                fclose(m);
+                static const uint8_t night[4] = {8, 6, 14, 255};
+                base = tex_rgba(night, 1, 1, 0);
+            }
+        }
         snprintf(path, sizeof(path), "venues/%s_glow.jpg", zone);
         glow = base ? load_tex(path, 0) : NULL;
         if (base)

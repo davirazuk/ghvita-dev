@@ -1679,6 +1679,8 @@ typedef struct {
     float lo[3], hi[3];         // its box: a line that misses it misses its triangles
     unsigned vb_xyz, vb_uv, vb_col, vb_idx;     // in buffers the GPU keeps (its colours renewed with the show's)
     bool vb_tried, vb_col_old;
+    bool one_sided;             // World Tour draws only its front (its walls: a shot from behind one sees through it)
+    bool glow;                  // a light volume (a spot's beam): added onto what's behind, never in front of it
 } V3Part;
 
 struct Venue3D {
@@ -1760,6 +1762,9 @@ Venue3D * venue3d_load(const char * zone)
         }
         char tex[33] = {0};
         memcpy(tex, d + at, 32);
+        p->one_sided = tex[16] == 1;
+        p->glow = tex[17] == 0x0b;
+        tex[16] = tex[17] = 0;
         int32_t c[3];
         memcpy(c, d + at + 32, 12);
         at += 44;
@@ -1919,10 +1924,18 @@ void venue3d_draw(Venue3D * v, const Band3DDraw * cam, const float tint[3])
     if (getenv("GHV_V3ONLY"))           // tests: only these parts ("a b"), to find one
         sscanf(getenv("GHV_V3ONLY"), "%d %d", &lo, &hi);
 #endif
+    bool culling = false, glowing = false;
+    // the solid venue, then the beams of light over it (added on, drawn last, leaving the depth alone)
+    for (int pass = 0; pass < 2; pass++)
     for (int i = 0; i < v->nparts; i++) {
         const V3Part * p = &v->parts[i];
-        if (i < lo || i > hi)
+        if (i < lo || i > hi || p->glow != (pass == 1))
             continue;
+        if (pass && !glowing) {
+            glowing = true;
+            gfx_blend(BLEND_ADD);
+            gfx_mesh_state(false, 0.004f);
+        }
         V3Part * w = &v->parts[i];
         if (off_screen(mv, w->lo, w->hi))
             continue;                   // nothing of it in the picture (a close shot sees a corner of the venue)
@@ -1937,8 +1950,14 @@ void venue3d_draw(Venue3D * v, const Band3DDraw * cam, const float tint[3])
             gfx_vbo_update(w->vb_col, w->col, (size_t)w->vc * 4);
             w->vb_col_old = false;
         }
+        // the disc's front faces wind anticlockwise on the screen here
+        if (p->one_sided != culling)
+            gfx_mesh_cull((culling = p->one_sided) ? 1 : 0);
         gfx_mesh_vbo(mv, p->tex, w->vb_xyz, p->xyz, w->vb_uv, p->uv, 8, w->vb_col, p->col, w->vb_idx, p->idx, p->tc * 3);
     }
+    gfx_mesh_cull(0);
+    gfx_blend(BLEND_ALPHA);
+    gfx_mesh_state(true, 0.45f);
 }
 
 // whether the venue stands between two places on the stage (its axes): a camera there wouldn't see who it's on
