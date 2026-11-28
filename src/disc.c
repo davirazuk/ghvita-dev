@@ -1004,6 +1004,9 @@ static void angles_quat(const float a[3], float q[4])
 // QBs), in the stage's axes: "<member> eye.x eye.y eye.z fwd.x fwd.y fwd.z up.x up.y up.z hfov" a line (a camera
 // looks down its +z, +y up), then who it keeps framed (-1 none), their head (0) or chest (1), and where on the
 // screen that lands (x right, y down, -1..1) [gd-game-04/docs/venues.md, section 3]
+static int write_cameras2(const char * path, const char * zone, const DEntry * e, int ne, float marks[4][3],
+                          float angles[4][3]);
+
 static int write_cameras(const char * path, const DEntry * e, int n, float marks[4][3], float angles[4][3])
 {
     static const char * const roles[4] = {"drummer", "vocalist", "guitarist", "bassist"};
@@ -1353,6 +1356,10 @@ bool disc_import(const char * iso, void (*progress)(float done, const char * wha
         snprintf(what, sizeof(what), "IMPORTING WORLD TOUR VENUES  %d / %d", z + 1, nz);
         if (progress)
             progress((float)z / (float)nz, what);
+#ifndef __vita__
+        if (getenv("GHV_DISC_ZONES") && !strstr(getenv("GHV_DISC_ZONES"), zones[z]))
+            continue;                   // tests (test/tools/disc_main.c): only these zones
+#endif
         snprintf(path, sizeof(path), "DATA/COMPRESSED/ZONES/z_%s.pak.xen", zones[z]);
         uint32_t csize = 0, size = 0;
         uint8_t * pak = disc_unpacked(&d, path, &size);
@@ -1379,6 +1386,8 @@ bool disc_import(const char * iso, void (*progress)(float done, const char * wha
             char cpath[600];
             snprintf(cpath, sizeof(cpath), "%s%s.cam", dir, zones[z]);
             plat_log("disc: %s: %d camera shots", zones[z], write_cameras(cpath, e, ne, marks, angles));
+            snprintf(cpath, sizeof(cpath), "%s%s.cam2", dir, zones[z]);
+            plat_log("disc: %s: %d World Tour shots", zones[z], write_cameras2(cpath, zones[z], e, ne, marks, angles));
         }
         int tris = 0;
         for (int i = 0; i < ps.n; i++) {
@@ -1397,7 +1406,7 @@ bool disc_import(const char * iso, void (*progress)(float done, const char * wha
         made += ok;
     }
     // and the band (World Tour's rockers, their instruments, their loops)
-    bool band = disc_band_import(&d, progress);
+    bool band = getenv("GHV_DISC_NOBAND") ? false : disc_band_import(&d, progress);
     disc_close(&d);
     if (made) {
         char done[600];

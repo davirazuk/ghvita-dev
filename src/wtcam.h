@@ -1,0 +1,33 @@
+// World Tour's camera director, as its scripts (guitar_cameras.qb) run it, over a disc venue's own shots
+// (<zone>.cam2, disc.c write_cameras2). See wtcam.c.
+#pragma once
+#include <stdbool.h>
+#include <stdint.h>
+#include "chart.h"
+
+typedef struct {
+    int who;                    // -1 placed in the world, else the member it's locked to (already carried into the stage)
+    float eye[3], fwd[3], up[3];
+    float hfov;
+    int look, bone;             // who it keeps framed (-1 none) and where on them: 0 head, 1 chest, 2 neck, 3 pelvis
+    float sox, soy;             // where on the screen that lands
+} WtCam;
+
+// the camera now: one place, or two eased between (u: how far from a to b), plus World Tour's hand-held drift
+typedef struct {
+    WtCam a, b;
+    float u;
+    float fov_scale;            // a scripted zoom's (1: the shot's own)
+    float shake[3];             // the hand-held camera's turn now: yaw, pitch, roll (radians)
+    float drift[3];             // and its eye's wander (metres, in the camera's axes)
+    bool crowdoff;
+    int note;                   // the camera note the shot came from (tests' logs)
+} WtView;
+
+bool wtcam_load(const char * zone);     // false: no World Tour shots for it (not a disc venue)
+bool wtcam_ready(void);
+// the song's camera track, made the way World Tour's songs are cut, from the chart's beats; seed: the song's hash
+// (the same song is always filmed the same: replays too). solo: the player's solos (may be NULL)
+void wtcam_song(const Chart * c, uint32_t seed, const Range * solos, int nsolos, double intro_end, double last_note,
+                int player);   // player: the member the player is (0 drums, 1 vocals, 2 guitar, 3 bass)
+bool wtcam_view(double t, WtView * out);

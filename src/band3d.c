@@ -149,6 +149,7 @@ static void * read_all(const char * path, long * size)
 // the hair dye and the instrument's colour (degrees) for the model being loaded, and the textures of its own that are
 // all hair, or all instrument (from the atlas's .hair and .inst "all" lines, read by band3d_load)
 static int load_dye, load_inst;
+static char load_name[24];      // tests (GHV_BAND_HIDE): the model being read
 static char alone_hair[8][40], alone_inst[8][40];
 static int alone_n, alone_in;
 
@@ -351,6 +352,17 @@ static long read_parts(B3Mesh * mesh, int nparts, int nbones, const uint8_t * d,
                         p->v[k].w[3] = 255;
                 }
         }
+#ifndef __vita__
+        // tests: GHV_BAND_HIDE="<model>:<part> ..." leaves those parts out (which piece is which on the screen)
+        const char * hide = getenv("GHV_BAND_HIDE");
+        if (hide && load_name[0]) {
+            char key[48];
+            snprintf(key, sizeof(key), "%s:%d", load_name, i);
+            for (const char * s = strstr(hide, key); s; s = strstr(s + 1, key))
+                if ((s == hide || s[-1] == ' ') && (s[strlen(key)] == 0 || s[strlen(key)] == ' '))
+                    p->tc = 0;
+        }
+#endif
         mesh->total_v += p->vc;
     }
     return at;
@@ -488,7 +500,9 @@ Band3D * band3d_load(const char * name, int hue)
         ok = m->nbones > 0 && m->nbones <= 256 && m->nframes > 0;
     }
     if (ok) {
+        snprintf(load_name, sizeof(load_name), "%s", name);
         at = read_parts(&m->lod[0], head[0], m->nbones, d, size, at, true);
+        load_name[0] = 0;
         ok = at > 0;
     }
     size_t mb = (size_t)m->nframes * m->nbones * 12 * sizeof(float);
@@ -1129,7 +1143,16 @@ static void camera(const Band3DDraw * d, bool model, float mv[16], float CW[3][3
     float cy = model ? cosf(d->yaw) : 1, sy = model ? sinf(d->yaw) : 0, cp = cosf(d->cam_pitch), sp = sinf(d->cam_pitch);
     float cc = cosf(d->cam_yaw), sc = sinf(d->cam_yaw);
     const float W[3][3] = {{cy, 0, sy}, {0, 1, 0}, {sy, 0, -cy}}, I[3][3] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}};
-    const float C[3][3] = {{cc, 0, -sc}, {-sp * sc, cp, -sp * cc}, {cp * sc, sp, cp * cc}};
+    float C[3][3] = {{cc, 0, -sc}, {-sp * sc, cp, -sp * cc}, {cp * sc, sp, cp * cc}};
+    if (d->cam_roll != 0) {
+        // the picture's across and up turned about the line of sight
+        float cr = cosf(d->cam_roll), sr = sinf(d->cam_roll);
+        for (int c = 0; c < 3; c++) {
+            float x = C[0][c], y = C[1][c];
+            C[0][c] = cr * x + sr * y;
+            C[1][c] = -sr * x + cr * y;
+        }
+    }
     const float (*M)[3] = model ? W : I;
     float T[3];
     for (int r = 0; r < 3; r++) {

@@ -13,6 +13,7 @@
 #include "replay.h"
 #include "res.h"
 #include "disc.h"
+#include "wtcam.h"
 #ifndef __vita__
 #include <SDL2/SDL.h>
 #endif
@@ -214,6 +215,14 @@ static struct {
     // the venue's own camera shots (a venue imported from the player's disc), and the one a close shot is on (-1 none)
     DiscCam real[64];
     int nreal, cine_real;
+    // World Tour's own director over the disc venue's own shots (wtcam.c): on, its cut track made for this run, the
+    // shot now
+    bool wt, wt_built, wtv_ok;
+    WtView wtv;
+    float wt_aim[3];                    // the framed member's bone now (the stage's axes; 0 0 0: not yet seen)
+    bool wt_aimed;
+    float wt_pivot[3];                  // a point on the lens's axis at their depth: what the drawing turns round
+    float wt_eye[3];
     Tex * venue_blur;                   // the venue out of focus, behind a close shot (when it has no model)
     Venue3D * venue3d;                  // the venue as a model: what's behind a close shot
     float cine_at[3];                   // what the camera's on, in the stage's axes (from the floor under the drummer)
@@ -618,6 +627,12 @@ static void pick_venue(const Song * song)
                 G.nreal = 0;            // tests: the game's own close shots on a disc venue
 #endif
             G.cine_real = -1;
+            G.wt = G.venue3d && G.nreal && wtcam_load(zone);
+#ifndef __vita__
+            if (getenv("GHV_OLDCAM"))
+                G.wt = false;           // tests: the game's own director on a disc venue
+#endif
+            G.wt_built = false;
         }
         G.marks = res_venue_marks(zone);
         G.shot_tex[0] = G.venue;
@@ -1528,6 +1543,13 @@ static bool cine_in_the_way(int r)
 {
     if (G.cine_shot < 0 || G.cine_shot == CS_LINE)
         return false;
+    if (G.wt && G.wtv_ok) {
+        // World Tour's shot: whoever stands right by its lens (inside them the picture is their insides)
+        float mk[3];
+        cine_mark(r, mk);
+        float dx = mk[0] - G.wt_eye[0], dz = mk[2] - G.wt_eye[2];
+        return r != G.cine_who && dx * dx + dz * dz < 0.9f * 0.9f && G.wt_eye[1] < mk[1] + 2.2f;
+    }
     if (G.cine_real >= 0 && G.cine_real < G.nreal) {
         // the venue's own shot: whoever stands right by its lens (a shot past the drummer, from beside his kit)
         const float * e = G.real[G.cine_real].eye;
@@ -1582,8 +1604,48 @@ static int cine_star(void)
     return -1;
 }
 
+static void wt_frame(void);
+
 static void cine_direct(double beat, bool solo)
 {
+    if (G.wt) {
+        // World Tour's own director over the venue's own shots (wtcam.c)
+        if (!G.wt_built) {
+            G.wt_built = true;
+            uint32_t seed = 2166136261u;
+            const char * k = G.song ? G.song->name : "";
+            for (; *k; k++)
+                seed = (seed ^ (uint8_t)*k) * 16777619u;
+            const Part * mp = G.part;
+            wtcam_song(G.chart, seed, mp ? mp->solos : NULL, mp ? mp->solo_count : 0, G.intro_end, G.last_note_end,
+                       member_me());
+        }
+        int was = G.wtv_ok ? G.wtv.note * 1000 + (int)(G.wtv.a.eye[0] * 10) : -1;
+        G.wtv_ok = wtcam_view(G.t, &G.wtv);
+        if (G.wtv_ok) {
+            int look = G.wtv.a.look, lock = G.wtv.a.who;
+            int who = look >= 0 ? look : lock >= 0 ? lock : 1;
+            if (!G.band[who] || !G.band3d[who])
+                who = member_me();
+            int now = G.wtv.note * 1000 + (int)(G.wtv.a.eye[0] * 10);
+            if (now != was || G.cine_shot < 0) {
+                G.cine_fade = 1;
+                G.wt_aimed = false;
+                G.cine_t0 = beat;
+#ifndef __vita__
+                plat_log("cine: World Tour shot (note %d) on %d at %.2f, %.0f degrees%s", G.wtv.note, who, G.t, G.wtv.a.hfov,
+                         look >= 0 ? "" : " (placed)");
+#endif
+            }
+            G.cine_shot = CS_MEDIUM;
+            G.cine_who = who;
+            G.cine_real = -1;
+            G.cine_side = 1;
+            wt_frame();
+            (void)solo;
+            return;
+        }
+    }
     bool any = false;
     for (int r = 0; r < 4; r++)
         any = any || (G.band[r] && G.band3d[r]);
@@ -1781,7 +1843,7 @@ static void cine_direct(double beat, bool solo)
 
 // a close shot's camera now: the shot's two ends eased between, a hand-held drift on top
 typedef struct {
-    float ppm, yaw, pitch, dist, cx, cy;
+    float ppm, yaw, pitch, dist, cx, cy, roll;
 } CineCam;
 
 // the point a real shot looks through at the one it's on: along its own line of sight, as deep as their chest
@@ -1801,8 +1863,12 @@ static void real_target(float at[3], float * depth)
         *depth = d;
 }
 
+static CineCam wt_cam;                 // World Tour's shot this frame (wt_frame)
+
 static CineCam cine_cam(double beat)
 {
+    if (G.wt && G.wtv_ok)
+        return wt_cam;
     if (G.cine_real >= 0 && G.cine_real < G.nreal) {
         // the venue's own camera, exactly: its eye, its line of sight and its lens (the picture centred on that line)
         const DiscCam * rc = &G.real[G.cine_real];
@@ -1895,6 +1961,10 @@ static void cine_mark(int r, float m[3])
 // middle of the band for the shot of them all
 static void cine_target(float at[3])
 {
+    if (G.wt && G.wtv_ok) {
+        memcpy(at, G.wt_pivot, sizeof(G.wt_pivot));
+        return;
+    }
     if (G.cine_real >= 0 && G.cine_real < G.nreal && G.cine_shot != CS_LINE && G.real[G.cine_real].lookat < 0) {
         real_target(at, NULL);
         return;
@@ -1915,6 +1985,101 @@ static void cine_target(float at[3])
     }
 }
 
+static void v3norm(float v[3])
+{
+    float l = sqrtf(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+    for (int i = 0; l > 1e-6f && i < 3; i++)
+        v[i] /= l;
+}
+
+// World Tour's shot now as the drawing's camera: the shot's two cameras eased between (ccam_domorph), the framed
+// member's bone put where the shot's screenoffset says (lookat: the lens turned, not the picture shifted; +y down), the
+// lens's own roll, the hand-held wander and shake (ccam_sethandcamparams)
+static void wt_frame(void)
+{
+    const WtView * v = &G.wtv;
+    float u = v->u < 0 ? 0 : v->u > 1 ? 1 : v->u, eye[3], f[3], up[3];
+    for (int i = 0; i < 3; i++) {
+        eye[i] = v->a.eye[i] + (v->b.eye[i] - v->a.eye[i]) * u;
+        f[i] = v->a.fwd[i] + (v->b.fwd[i] - v->a.fwd[i]) * u;
+        up[i] = v->a.up[i] + (v->b.up[i] - v->a.up[i]) * u;
+    }
+    v3norm(f);
+    v3norm(up);
+    float hfov = (v->a.hfov + (v->b.hfov - v->a.hfov) * u) * v->fov_scale;
+    float sx = v->a.sox + (v->b.sox - v->a.sox) * u, sy = v->a.soy + (v->b.soy - v->a.soy) * u;
+    hfov = hfov < 5 ? 5 : hfov > 140 ? 140 : hfov;
+    float rad = 3.14159265f / 180, th = tanf(hfov * 0.5f * rad), tv = th * SCREEN_H / SCREEN_W;
+    // the eye's wander, in the camera's own axes
+    float right[3] = {-f[2], 0, f[0]};
+    v3norm(right);
+    for (int i = 0; i < 3; i++)
+        eye[i] += right[i] * v->drift[0] + (i == 1 ? v->drift[1] : 0);
+    float yaw, pitch, d;
+    int look = v->a.look;
+    if (look >= 0 && G.wt_aimed) {
+        float t[3];
+        d = 0;
+        for (int i = 0; i < 3; i++) {
+            t[i] = G.wt_aim[i] - eye[i];
+            d += t[i] * t[i];
+        }
+        d = sqrtf(d);
+        d = d < 0.3f ? 0.3f : d;
+        for (int i = 0; i < 3; i++)
+            t[i] /= d;
+        float yt = atan2f(-t[0], -t[2]), pt = asinf(t[1] < -1 ? 1 : t[1] > 1 ? -1 : -t[1]);
+        // the lens turned off them so they land at (sx, sy) (x right, y down): right of the middle means the lens looks
+        // left of them, below it means the lens looks above them
+        yaw = yt + atanf(sx * th);
+        pitch = pt - atanf(sy * tv);
+        d *= cosf(atanf(sx * th)) * cosf(atanf(sy * tv));
+    } else {
+        yaw = atan2f(-f[0], -f[2]);
+        pitch = asinf(f[1] < -1 ? 1 : f[1] > 1 ? -1 : -f[1]);
+        // their depth along the line of sight: whoever it's locked to, else the band's middle
+        float m[3] = {0, 0, 0};
+        int who = v->a.who >= 0 ? v->a.who : -1;
+        if (who >= 0)
+            cine_mark(who, m);
+        else {
+            for (int r = 0; r < 4; r++) {
+                float k[3];
+                cine_mark(r, k);
+                for (int i = 0; i < 3; i++)
+                    m[i] += k[i] / 4;
+            }
+        }
+        m[1] += 1.2f;
+        d = 0;
+        for (int i = 0; i < 3; i++)
+            d += (m[i] - eye[i]) * f[i];
+        d = d < 1 ? 1 : d;
+    }
+    yaw += v->shake[0];
+    pitch += v->shake[1];
+    // the shot's roll: its up against the level up for its line of sight
+    float cyw = cosf(yaw), syw = sinf(yaw), cp = cosf(pitch), sp = sinf(pitch);
+    float lv_up[3] = {-sp * syw, cp, -sp * cyw}, lv_r[3] = {cyw, 0, -syw};
+    float roll = atan2f(up[0] * lv_r[0] + up[1] * lv_r[1] + up[2] * lv_r[2], up[0] * lv_up[0] + up[1] * lv_up[1] + up[2] * lv_up[2]);
+    roll = roll + v->shake[2];
+    CineCam c;
+    c.yaw = yaw;
+    c.pitch = pitch;
+    c.roll = -roll;
+    c.dist = d;
+    c.ppm = SCREEN_W / (2 * d * th);
+    c.cx = SCREEN_W * 0.5f;
+    c.cy = SCREEN_H * 0.5f;
+    wt_cam = c;
+    // the point the drawing turns round: on the lens's axis, d out
+    float fa[3] = {-syw * cp, -sp, -cyw * cp};
+    for (int i = 0; i < 3; i++) {
+        G.wt_pivot[i] = eye[i] + fa[i] * d;
+        G.wt_eye[i] = eye[i];
+    }
+}
+
 // behind a close shot: the venue itself round the band through the same camera (or, where there's no model of it, its
 // picture out of focus), and the rig's lights as soft discs
 static void draw_cine_back(double beat, float pulse)
@@ -1923,7 +2088,7 @@ static void draw_cine_back(double beat, float pulse)
     if (G.venue3d) {
         float at[3], lit[3];
         cine_target(at);
-        Band3DDraw cam = {.cx = c.cx, .cy = c.cy, .ppm = c.ppm, .cam_yaw = c.yaw, .cam_pitch = c.pitch, .cam_dist = c.dist,
+        Band3DDraw cam = {.cx = c.cx, .cy = c.cy, .ppm = c.ppm, .cam_yaw = c.yaw, .cam_pitch = c.pitch, .cam_dist = c.dist, .cam_roll = c.roll,
                           .pos = {-at[0], -at[1], -at[2]}};
         bool night = venue3d_disc(G.venue3d);      // the disc's own venue: World Tour's dark, the show's colour on it
         for (int i = 0; i < 3; i++)
@@ -2081,7 +2246,7 @@ static void draw_crowd3d(double beat)
     CineCam c = cine_cam(beat);
     float at[3];
     cine_target(at);
-    Band3DDraw cam = {.cx = c.cx, .cy = c.cy, .ppm = c.ppm, .cam_yaw = c.yaw, .cam_pitch = c.pitch, .cam_dist = c.dist,
+    Band3DDraw cam = {.cx = c.cx, .cy = c.cy, .ppm = c.ppm, .cam_yaw = c.yaw, .cam_pitch = c.pitch, .cam_dist = c.dist, .cam_roll = c.roll,
                       .pos = {-at[0], -at[1], -at[2]}};
     float right[3], up[3], back[3];
     band3d_cam_axes(&cam, right, up, back);
@@ -2838,7 +3003,7 @@ static void draw_band(double beat)
     }
     if (cine) {
         // the stage under them: the venue's own floor out of focus, running off into the dark, and each one's shadow
-        Band3DDraw cam = {.cx = cc.cx, .cy = cc.cy, .ppm = cc.ppm, .cam_yaw = cc.yaw, .cam_pitch = cc.pitch, .cam_dist = cc.dist};
+        Band3DDraw cam = {.cx = cc.cx, .cy = cc.cy, .ppm = cc.ppm, .cam_yaw = cc.yaw, .cam_pitch = cc.pitch, .cam_dist = cc.dist, .cam_roll = cc.roll};
         bool line = G.cine_shot == CS_LINE;
         float at[3];
         cine_target(at);
@@ -3263,6 +3428,7 @@ static void draw_band(double beat)
                 d3.cam_yaw = cc.yaw;
                 d3.cam_pitch = cc.pitch;
                 d3.cam_dist = cc.dist;
+                d3.cam_roll = cc.roll;
                 d3.far = G.cine_shot == CS_LINE || behind;
                 if (behind) {
                     // where they stand from the one the camera's on (whose aim is the camera's target)
@@ -3311,7 +3477,21 @@ static void draw_band(double beat)
                     if (getenv("GHV_AIMLOG"))
                         fprintf(stderr, "aim r%d shot %d head %d at %.2f %.2f %.2f cy %.0f\n", r, G.cine_shot, head, at[0], at[1], at[2], cc.cy);
 #endif
-                    bool real_shot = G.cine_real >= 0 && G.cine_real < G.nreal && G.real[G.cine_real].lookat < 0;
+                    if (G.wt && G.wtv_ok && G.wtv.a.look == r) {
+                        // World Tour's lookat: the shot's bone of them, live, in the stage's axes
+                        int b = G.wtv.a.bone;
+                        float bt[3], mk2[3];
+                        band3d_anchor(m3, &d3, b == 3 ? 2 : b == 1 ? 1 : 0, bt);
+                        bt[1] -= b == 2 ? 0.14f : 0;
+                        cine_mark(r, mk2);
+                        float c0 = cosf(d3.yaw), s0 = sinf(d3.yaw), w[3] = {c0 * bt[0] - s0 * bt[2], bt[1], s0 * bt[0] + c0 * bt[2]};
+                        for (int c = 0; c < 3; c++) {
+                            float want = mk2[c] + w[c];
+                            G.wt_aim[c] = G.wt_aimed ? G.wt_aim[c] + (want - G.wt_aim[c]) * 0.25f : want;
+                        }
+                        G.wt_aimed = true;
+                    }
+                    bool real_shot = (G.cine_real >= 0 && G.cine_real < G.nreal && G.real[G.cine_real].lookat < 0) || (G.wt && G.wtv_ok);
                     if (G.cine_real >= 0 && G.cine_real < G.nreal && G.real[G.cine_real].lookat >= 0) {
                         // the venue's shot keeps their head or chest framed
                         band3d_anchor(m3, &d3, G.real[G.cine_real].anchor, at);
@@ -3320,7 +3500,10 @@ static void draw_band(double beat)
                     if (real_shot) {
                         // the venue's own shot: the camera's fixed point, from their spot, in their own axes
                         float rt[3], mk[3], w[3];
-                        real_target(rt, NULL);
+                        if (G.wt && G.wtv_ok)
+                            cine_target(rt);
+                        else
+                            real_target(rt, NULL);
                         cine_mark(r, mk);
                         for (int c = 0; c < 3; c++)
                             w[c] = rt[c] - mk[c];
@@ -3414,6 +3597,10 @@ static void draw_band(double beat)
             (void)lean;
             (void)dip;
             band3d_begin(!(cine && G.venue3d));        // in the venue's model they share its depth
+#ifndef __vita__
+            if (getenv("GHV_POSLOG"))
+                fprintf(stderr, "pos r%d who%d t%.2f pos %.2f %.2f %.2f yaw %.2f far %d tint %08x\n", r, G.cine_who, G.t, d3.pos[0], d3.pos[1], d3.pos[2], d3.yaw, d3.far, d3.tint);
+#endif
             band3d_draw(m3, &d3);
             band3d_end();
             continue;
@@ -3947,6 +4134,7 @@ static void reset_play(void)
     G.cam_z = G.cam_tz = 1.04f;
     G.cam_tx = G.cam_ty = 0;
     G.focus = -1;
+    G.wt_built = false;
     G.sp_on_t = -100;
     G.leap_t = -100;
     G.cam_snap = true;

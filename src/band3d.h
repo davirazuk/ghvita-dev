@@ -39,6 +39,7 @@ typedef struct {
     // the camera: round the target by cam_yaw (to the audience's right), above it by cam_pitch (radians), cam_dist
     // metres away; the target lands on the screen at (cx, cy), a metre there ppm pixels
     float cam_yaw, cam_pitch, cam_dist, cx, cy, ppm;
+    float cam_roll;             // the picture turned about the line of sight (radians: World Tour's tilted shots)
     float top[3], bot[3];       // the light from head to toe, per channel
     float key[3];               // where the key light comes from, as the camera sees it (x right, y up, z to the camera)
     float fill;                 // how much of the light reaches the unlit side (0 hard .. 1 flat)

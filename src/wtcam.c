@@ -1,0 +1,439 @@
+// World Tour's camera director. Its scripts (DATA/COMPRESSED/PAK/qb: guitar_cameras.qb, read off the player's own
+// disc by tools/disc/qbscript.py) cut on a song's camera track: each note names a shot array of the venue
+// (z_<zone>_cameras_guitarist ...) and a shot in it by name or by type (CameraCuts_NoteMapping); a shot runs its motion
+// script (CameraCuts_TwoCam: the first camera eased to the second over the shot, CameraCuts_HandCam: one camera with
+// hand-held drift, CameraCuts_Pan, CameraCuts_QuickZoom, CameraCuts_HandCamZoom2 ...) and holds until the next note.
+// A song with no track of its own (every song here) gets one cut World Tour's way: which shot follows which and how
+// long each holds as counted over the 60 camera tracks of its disc (wtcam_table.inc), each cut on a beat; the venue's
+// intro shots over the count-in, its win shots after the last note.
+#include "wtcam.h"
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <zlib.h>
+#include "disc.h"
+#include "plat.h"
+#include "wtcam_table.inc"
+
+enum { CT_STATIC, CT_TWO, CT_HAND, CT_ORBIT, CT_PAN, CT_ZOOM2, CT_QUICK };
+
+typedef struct {
+    uint32_t name, type, dof;
+    int ctl, flags, ncam;
+    float orbit;
+    WtCam cam[2];
+} Shot;
+
+#define MAXARR 24
+#define MAXSHOT 400
+static struct {
+    char sfx[MAXARR][16];
+    int first[MAXARR], count[MAXARR], narr;
+    Shot shot[MAXSHOT];
+    int nshot;
+    char zone[32];
+} W;
+
+typedef struct {
+    int32_t start_ms, len_ms;
+    int16_t shot;
+    uint8_t note;
+} Cut;
+
+static Cut * cuts;
+static int ncuts;
+
+static uint32_t qbk(const char * s)
+{
+    char low[96];
+    size_t n = 0;
+    for (; s[n] && n < sizeof(low) - 1; n++)
+        low[n] = (char)(s[n] >= 'A' && s[n] <= 'Z' ? s[n] + 32 : s[n]);
+    return (uint32_t)crc32(0L, (const Bytef *)low, (uInt)n) ^ 0xFFFFFFFFu;
+}
+
+bool wtcam_ready(void)
+{
+    return W.nshot > 0;
+}
+
+bool wtcam_load(const char * zone)
+{
+    memset(&W, 0, sizeof(W));
+    free(cuts);
+    cuts = NULL;
+    ncuts = 0;
+    if (!zone || !zone[0])
+        return false;
+    char path[600];
+    snprintf(path, sizeof(path), "%s%s.cam2", disc_venue_dir(), zone);
+    FILE * f = fopen(path, "r");
+    if (!f)
+        return false;
+    snprintf(W.zone, sizeof(W.zone), "%s", zone);
+    static const char * const ctls[] = {"CameraCuts_StaticCamControl", "CameraCuts_TwoCam", "CameraCuts_HandCam",
+                                        "CameraCuts_Orbit", "CameraCuts_Pan", "CameraCuts_HandCamZoom2",
+                                        "CameraCuts_QuickZoom"};
+    char line[512];
+    Shot * s = NULL;
+    while (fgets(line, sizeof(line), f)) {
+        if (line[0] == 'A' && W.narr < MAXARR) {
+            sscanf(line + 2, "%15s", W.sfx[W.narr]);
+            W.first[W.narr] = W.nshot;
+            W.narr++;
+        } else if (line[0] == 'S' && W.narr && W.nshot < MAXSHOT) {
+            char ctl[64] = "-";
+            s = &W.shot[W.nshot];
+            memset(s, 0, sizeof(*s));
+            if (sscanf(line + 2, "%x %x %63s %x %d %f %d", &s->name, &s->type, ctl, &s->dof, &s->flags, &s->orbit,
+                       &s->ncam) != 7) {
+                s = NULL;
+                continue;
+            }
+            s->ctl = CT_TWO;                // (the others move as it does: two ends)
+            for (int i = 0; i < (int)(sizeof(ctls) / sizeof(ctls[0])); i++)
+                if (!strcmp(ctl, ctls[i]))
+                    s->ctl = i;
+            s->ncam = 0;
+            W.nshot++;
+            W.count[W.narr - 1]++;
+        } else if (line[0] == 'C' && s && s->ncam < 2) {
+            WtCam * c = &s->cam[s->ncam];
+            if (sscanf(line + 2, "%d %f %f %f %f %f %f %f %f %f %f %d %d %f %f", &c->who, &c->eye[0], &c->eye[1], &c->eye[2],
+                       &c->fwd[0], &c->fwd[1], &c->fwd[2], &c->up[0], &c->up[1], &c->up[2], &c->hfov, &c->look, &c->bone,
+                       &c->sox, &c->soy) == 15)
+                s->ncam++;
+        }
+    }
+    fclose(f);
+    // a shot whose cameras didn't all read: left out
+    for (int i = 0; i < W.nshot; i++)
+        if (!W.shot[i].ncam)
+            W.shot[i].ctl = -1;
+    plat_log("wtcam: %s: %d shots in %d arrays", zone, W.nshot, W.narr);
+    return W.nshot > 0;
+}
+
+static int find_arr(const char * sfx)
+{
+    for (int i = 0; i < W.narr; i++)
+        if (!strcmp(W.sfx[i], sfx))
+            return i;
+    return -1;
+}
+
+// CameraCuts_NoteMapping: the array a camera note names, and the shot by name or by type
+static void note_target(int note, const char ** sfx, uint32_t * name, uint32_t * type)
+{
+    *name = *type = 0;
+    *sfx = "-";
+    switch (note) {
+    case 3: case 4: case 5: case 6: {
+        static const char * const m[4] = {"moment01", "moment02", "moment03", "moment04"};
+        *sfx = "moments", *name = qbk(m[note - 3]);
+        break;
+    }
+    case 8: *sfx = "guitarist", *type = qbk("guitarist_closeup"); break;
+    case 9: *sfx = "guitarist", *name = qbk("guitarist_stage"); break;
+    case 13: *sfx = "singer", *type = qbk("singer_closeup"); break;
+    case 14: *sfx = "singer", *name = qbk("singer_stage"); break;
+    case 18: *sfx = "bassist", *name = qbk("bassist_closeup"); break;
+    case 19: *sfx = "bassist", *name = qbk("bassist_stage"); break;
+    case 23: *sfx = "drummer", *type = qbk("drummer_closeup"); break;
+    case 24: *sfx = "drummer", *name = qbk("drummer_stage"); break;
+    case 28: *type = qbk("longshot"); break;
+    case 29: *type = qbk("midshot"); break;
+    case 30: *type = qbk("venue_midshot"); break;
+    case 31: *type = qbk("generic_stage_shot"); break;
+    case 33: *sfx = "solo", *type = qbk("solo_guitar"); break;
+    case 34: *sfx = "solo", *name = qbk("solo_vocal"); break;
+    case 35: *sfx = "solo", *type = qbk("solo_drum"); break;
+    case 36: *sfx = "solo", *name = qbk("solo_bass"); break;
+    case 38: *sfx = "single", *type = qbk("single"); break;
+    case 40: *sfx = "special", *name = qbk("special01"); break;
+    case 41: *sfx = "special", *name = qbk("special02"); break;
+    case 43: *sfx = "audience", *type = qbk("audience"); break;
+    case 45: *sfx = "zoom", *name = qbk("zoom_in"); break;
+    case 46: *sfx = "zoom", *name = qbk("zoom_out"); break;
+    case 48: *sfx = "spotlight", *name = qbk("spotlight"); break;
+    }
+}
+
+static uint32_t rng;
+static uint32_t rnd(void)
+{
+    rng = rng * 1664525u + 1013904223u;
+    return rng >> 8;
+}
+static float rndf(void)
+{
+    return (rnd() & 0xFFFF) / 65536.0f;
+}
+
+// CameraCuts_StartCallback's pick: the shots of the array by that name or type (else, not the type last shown), one at
+// random; an array the venue lacks, or one with none of them: the main array
+static int me;                   // the player's member (a "single" shot is of them)
+
+static int pick_shot(int note, uint32_t last_type, uint32_t last_name)
+{
+    const char * sfx;
+    uint32_t name, type;
+    note_target(note, &sfx, &name, &type);
+    for (int pass = 0; pass < 3; pass++) {
+        int a = find_arr(pass ? "-" : sfx);
+        if (a < 0)
+            continue;
+        int pick[MAXSHOT], n = 0;
+        for (int i = W.first[a]; i < W.first[a] + W.count[a]; i++) {
+            const Shot * s = &W.shot[i];
+            if (s->ctl < 0)
+                continue;
+            int single = (s->flags >> 4) & 15;
+            if (single && pass < 2 && !(single & (1 << me)))
+                continue;               // (a single shot of another instrument's player)
+            bool ok = pass == 2 ? s->name != last_name
+                      : name && !pass ? s->name == name
+                      : type && !pass ? s->type == type
+                      : s->type != last_type;
+            if (ok)
+                pick[n++] = i;
+        }
+        if (n)
+            return pick[rnd() % (unsigned)n];
+    }
+    return W.nshot ? 0 : -1;
+}
+
+static int pick_from(const char * sfx)
+{
+    int a = find_arr(sfx);
+    if (a < 0 || !W.count[a])
+        return -1;
+    return W.first[a] + (int)(rnd() % (unsigned)W.count[a]);
+}
+
+static int note_index(int note)
+{
+    for (int i = 0; i < WT_NOTES; i++)
+        if (wt_note[i] == note)
+            return i;
+    return -1;
+}
+
+// the next note after this one, as often as World Tour's own songs follow it so
+static int next_note(int prev, bool in_solo)
+{
+#ifndef __vita__
+    if (getenv("GHV_WTNOTE"))           // tests: every cut this camera note
+        return atoi(getenv("GHV_WTNOTE"));
+#endif
+    int pi = prev >= 0 ? note_index(prev) : -1;
+    if (in_solo && rndf() < 0.45f)
+        return 33;                      // (the player's solo: World Tour's tracks lean on the solo shot through one)
+    uint32_t sum = 0;
+    for (int j = 0; j < WT_NOTES; j++)
+        sum += pi >= 0 ? wt_next[pi][j] : 1;
+    uint32_t r = sum ? rnd() % sum : 0;
+    for (int j = 0; j < WT_NOTES; j++) {
+        uint32_t w = pi >= 0 ? wt_next[pi][j] : 1;
+        if (r < w)
+            return wt_note[j];
+        r -= w;
+    }
+    return 28;
+}
+
+static int32_t len_for(int note)
+{
+    int i = note_index(note);
+    if (i < 0)
+        return 2000;
+    // between the 10th and 90th centiles, most often near the middle (two uniforms: a triangle)
+    float u = (rndf() + rndf()) * 0.5f;
+    float lo = wt_len[i][0], mid = wt_len[i][1], hi = wt_len[i][2];
+    return (int32_t)(u < 0.5f ? lo + (mid - lo) * u * 2 : mid + (hi - mid) * (u - 0.5f) * 2);
+}
+
+// the beat nearest a time (ms), from the chart's beat lines
+static int32_t on_beat(const Chart * c, int32_t ms)
+{
+    if (!c || !c->beat_count)
+        return ms;
+    int lo = 0, hi = c->beat_count - 1;
+    int64_t us = (int64_t)ms * 1000;
+    while (lo < hi) {
+        int m = (lo + hi) / 2;
+        if (c->beats[m].time < us)
+            lo = m + 1;
+        else
+            hi = m;
+    }
+    int best = lo;
+    if (lo > 0 && llabs(c->beats[lo - 1].time - us) < llabs(c->beats[lo].time - us))
+        best = lo - 1;
+    return (int32_t)(c->beats[best].time / 1000);
+}
+
+static bool in_ranges(const Range * r, int n, int32_t ms)
+{
+    for (int i = 0; r && i < n; i++)
+        if ((int64_t)ms * 1000 >= r[i].start && (int64_t)ms * 1000 < r[i].end)
+            return true;
+    return false;
+}
+
+void wtcam_song(const Chart * c, uint32_t seed, const Range * solos, int nsolos, double intro_end, double last_note,
+                int player)
+{
+    me = player & 3;
+    free(cuts);
+    cuts = NULL;
+    ncuts = 0;
+    if (!W.nshot || !c)
+        return;
+    rng = seed ? seed : 1;
+    int32_t end = c->length_ms > 0 ? c->length_ms : (int32_t)(last_note * 1000) + 10000;
+    int cap = end / 700 + 16;
+    cuts = calloc((size_t)cap, sizeof(Cut));
+    if (!cuts)
+        return;
+    int32_t t = -10000;
+    int32_t intro = (int32_t)(intro_end * 1000), last = (int32_t)(last_note * 1000);
+    // the count-in: the venue's intro shots (World Tour's band walking on: the fast one when there's no time)
+    int s0 = pick_from(intro > 4000 ? "intro" : "fastintro");
+    if (s0 < 0)
+        s0 = pick_from("intro");
+    if (s0 >= 0 && intro > 0) {
+        cuts[ncuts++] = (Cut){t, intro - t, (int16_t)s0, 0};
+        t = intro;
+    }
+    int note = -1;
+    uint32_t last_type = 0, last_name = 0;
+    while (t < end && ncuts < cap) {
+        if (last > 0 && t >= last + 500) {
+            // the song's over: the venue's win shots, held to the end
+            int sw = pick_from("win");
+            if (sw < 0)
+                sw = pick_shot(28, last_type, last_name);
+            cuts[ncuts++] = (Cut){t, end + 60000 - t, (int16_t)sw, 0};
+            break;
+        }
+        note = next_note(note, in_ranges(solos, nsolos, t));
+        int32_t len = len_for(note), stop = on_beat(c, t + len);
+        if (stop - t < 700)
+            stop = on_beat(c, t + len + 500);
+        if (stop - t < 700)
+            stop = t + len;
+        if (last > 0 && t < last + 500 && stop > last + 500)
+            stop = last + 500;
+        int s = pick_shot(note, last_type, last_name);
+        if (s < 0)
+            break;
+        last_type = W.shot[s].type, last_name = W.shot[s].name;
+        cuts[ncuts++] = (Cut){t, stop - t, (int16_t)s, (uint8_t)note};
+        t = stop;
+    }
+    plat_log("wtcam: %d cuts for the song", ncuts);
+}
+
+static float smooth(float u)
+{
+    u = u < 0 ? 0 : u > 1 ? 1 : u;
+    return u * u * (3 - 2 * u);
+}
+
+// ccam_sethandcamparams' noise: a few sines of World Tour's periods (per frame at 60: x 60 a second)
+static float wave(double t, float base, const float * mult, int n, float phase)
+{
+    float s = 0;
+    for (int i = 0; i < n; i++)
+        s += sinf((float)(t * base * mult[i] * 60 * 6.2831853) + phase * (i + 1));
+    return s / (float)n;
+}
+
+bool wtcam_view(double t, WtView * out)
+{
+    if (!ncuts)
+        return false;
+    int32_t ms = (int32_t)(t * 1000);
+    int lo = 0, hi = ncuts - 1;
+    while (lo < hi) {
+        int m = (lo + hi + 1) / 2;
+        if (cuts[m].start_ms <= ms)
+            lo = m;
+        else
+            hi = m - 1;
+    }
+    const Cut * c = &cuts[lo];
+    const Shot * s = &W.shot[c->shot];
+    float secs = (float)(ms - c->start_ms) / 1000.0f, len = c->len_ms / 1000.0f;
+    memset(out, 0, sizeof(*out));
+    out->a = s->cam[0];
+    out->b = s->ncam > 1 ? s->cam[1] : s->cam[0];
+    out->fov_scale = 1;
+    out->crowdoff = s->flags & 1;
+    out->note = c->note;
+    bool hand = false;
+    float apos = 0.05f, arot = -0.08f;
+    switch (s->ctl) {
+    case CT_TWO:
+        out->u = len > 0 ? secs / len : 0;          // (ccam_domorph's own pace: even)
+        hand = (s->flags & (2 | 8)) != 0;
+        break;
+    case CT_PAN:
+        out->u = smooth(secs - 2);                   // two seconds on the first, a second's smooth pan to the second
+        hand = true;
+        break;
+    case CT_QUICK:
+        out->u = smooth((secs - 2) / 0.75f);
+        hand = true;
+        break;
+    case CT_ZOOM2: {
+        // two seconds, then the lens to 50 degrees, back to 53, settling on 51
+        float f0 = s->cam[0].hfov, f = f0, z = secs - 2;
+        if (z > 0)
+            f = z < 0.6f ? f0 + (50 - f0) * smooth(z / 0.6f)
+                : z < 0.7f ? 50
+                : z < 0.95f ? 50 + 3 * smooth((z - 0.7f) / 0.25f)
+                : z < 0.98f ? 53 : 53 - 2 * smooth((z - 0.98f) / 0.3f);
+        out->fov_scale = f / (f0 > 1 ? f0 : 1);
+        hand = true;
+        break;
+    }
+    case CT_ORBIT:
+        out->u = 0;
+        hand = true;
+        apos = 0.01f, arot = -0.01f;                 // (SetHandCamDriftOnly: the drift without the shake)
+        break;
+    default:                                         // CT_HAND, CT_STATIC
+        out->u = 0;
+        hand = s->ctl == CT_HAND;
+        break;
+    }
+    if (s->ctl == CT_ORBIT && len > 0) {
+        // ccam_orbit about the up axis through what it's on: orbit degrees over the shot
+        float ang = s->orbit * 3.14159265f / 180 * secs / len, ca = cosf(ang), sa = sinf(ang);
+        WtCam * w = &out->b;
+        *w = out->a;
+        float px = w->eye[0], pz = w->eye[2], fx = w->fwd[0], fz = w->fwd[2];
+        // round the point 6 m ahead (the stage)
+        float cx = px + fx * 6, cz = pz + fz * 6;
+        w->eye[0] = cx + (px - cx) * ca - (pz - cz) * sa;
+        w->eye[2] = cz + (px - cx) * sa + (pz - cz) * ca;
+        w->fwd[0] = fx * ca - fz * sa;
+        w->fwd[2] = fx * sa + fz * ca;
+        out->u = 1;
+    }
+    if (hand) {
+        // CameraCuts_SetHandCamParams: motionx/y the lens's shake, amplitudeposition/rotation its slow wander
+        static const float m134[3] = {1, 3, 4}, m116[2] = {1, 16}, m1[1] = {1};
+        float close = (s->flags & 4) ? 0.6f : 1;
+        out->shake[0] = 0.034f * 0.1f * close * wave(t, 0.013f, m134, 3, 0.7f);
+        out->shake[1] = 0.04f * 0.1f * close * wave(t, 0.017f, m134, 3, 1.9f);
+        out->shake[2] = arot * 0.1f * wave(t, 0.0023f, m1, 1, 0.3f);
+        out->drift[0] = apos * wave(t, 0.0023f, m116, 2, 2.3f);
+        out->drift[1] = apos * 0.6f * wave(t, 0.0023f, m116, 2, 4.1f);
+    }
+    return true;
+}

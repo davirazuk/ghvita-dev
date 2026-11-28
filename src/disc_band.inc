@@ -2682,3 +2682,150 @@ static bool disc_band_import(Disc * d, void (*progress)(float done, const char *
     // (most of them is the band: the image isn't kept, and imported again every start, for one that won't come)
     return made >= want - 2;
 }
+
+// ------------------------------------------------------------------------------------------ the venue's cameras
+// World Tour's camera director's shots, as its zone scripts list them (`z_<zone>_cameras<suffix>` arrays): every
+// shot, world-placed ones included, each with its name, type, motion script (CameraCuts_TwoCam's two ends,
+// CameraCuts_HandCam's one), depth of field and flags. Written as <zone>.cam2 (text):
+//   A <suffix>                                    an array ("-" the main one)
+//   S <name> <type> <control> <dof> <flags> <orbit degrees> <cameras>     flags: 1 crowdoff, 2 UseHandCam,
+//                                         4 handcamcloseup, 8 UseHandCamSmooth, 16 << member: a single shot's player
+//   C <who> ex ey ez fx fy fz ux uy uz hfov look bone sox soy             who: -1 the world, else the member it's
+//      locked to (its eye/axes already carried into the stage's); look: the member it keeps framed (-1 none); bone:
+//      0 head, 1 chest, 2 neck, 3 pelvis
+static QV zone_section(const DEntry * e, int ne, uint32_t key)
+{
+    QV r = {0};
+    uint32_t tqb = qb(".qb");
+    for (int i = 0; i < ne; i++) {
+        if (e[i].type != tqb)
+            continue;
+        const uint8_t * D = e[i].data;
+        for (uint32_t o = 28; o + 20 <= e[i].size; o += 4)
+            if ((be32(D + o) & 0xFFFF00FFu) == 0x00200000u && be32(D + o + 4) == key) {
+                r.d = D, r.n = e[i].size, r.t = (uint8_t)(be32(D + o) >> 8), r.v = be32(D + o + 12);
+                return r;
+            }
+    }
+    return r;
+}
+
+static const char * key_name(uint32_t k, const char * const * names, int n)
+{
+    for (int i = 0; i < n; i++)
+        if (qb(names[i]) == k)
+            return names[i];
+    return NULL;
+}
+
+static bool cam2_vec(QV v, float * out, int n)
+{
+    if ((v.t != 0x06 && v.t != 0x05) || v.v + 4 + 4 * (uint32_t)n > v.n)
+        return false;
+    for (int a = 0; a < n; a++)
+        out[a] = bef(v.d + v.v + 4 + 4 * a);
+    return true;
+}
+
+static bool cam2_one(char * out, size_t cap, QV c, float marks[4][3], float angles[4][3])
+{
+    static const char * const roles[4] = {"drummer", "vocalist", "guitarist", "bassist"};
+    uint32_t lock = qv_key(qv_get(c, "lockto")), look = qv_key(qv_get(c, "lookat")), bone = qv_key(qv_get(c, "lookatbone"));
+    float P[3], Q[3], so[2] = {0, 0};
+    if (!cam2_vec(qv_get(c, "pos"), P, 3) || !cam2_vec(qv_get(c, "quat"), Q, 3))
+        return false;
+    if (qv_get(c, "locktobone").t)
+        return false;                   // (a bone of the song's own mocap: World Tour's songs only)
+    float fov = qv_num(qv_get(c, "fov"), 72);
+    cam2_vec(qv_get(c, "screenoffset"), so, 2);
+    int who = lock == qb("world") ? -1 : -2, lk = -1;
+    for (int r = 0; r < 4; r++) {
+        who = lock == qb(roles[r]) ? r : who;
+        lk = look == qb(roles[r]) ? r : lk;
+    }
+    if (who == -2 || fov < 2 || fov > 150)
+        return false;
+    int bn = bone == qb("bone_head") ? 0 : bone == qb("bone_neck") ? 2 : bone == qb("bone_pelvis") ? 3 : 1;
+    float frame[4] = {0, 0, 0, 1}, cam[4], both[4], eye[3], fwd[3], up[3];
+    float w2 = 1 - Q[0] * Q[0] - Q[1] * Q[1] - Q[2] * Q[2];
+    cam[0] = Q[0], cam[1] = Q[1], cam[2] = Q[2], cam[3] = w2 > 0 ? sqrtf(w2) : 0;
+    if (who >= 0) {
+        angles_quat(angles[who], frame);
+        qrot(frame, P, eye);
+        for (int a = 0; a < 3; a++)
+            eye[a] += marks[who][a];
+    } else
+        memcpy(eye, P, sizeof(eye));
+    qmul(frame, cam, both);
+    static const float z[3] = {0, 0, 1}, y[3] = {0, 1, 0};
+    qrot(both, z, fwd);
+    qrot(both, y, up);
+    size_t at = strlen(out);
+    snprintf(out + at, cap - at, "C %d %.4f %.4f %.4f %.5f %.5f %.5f %.5f %.5f %.5f %.2f %d %d %.4f %.4f\n", who, eye[0], eye[1], eye[2],
+            fwd[0], fwd[1], fwd[2], up[0], up[1], up[2], fov, lk, bn, so[0], so[1]);
+    return true;
+}
+
+static int write_cameras2(const char * path, const char * zone, const DEntry * e, int ne, float marks[4][3],
+                          float angles[4][3])
+{
+    static const char * const suffix[] = {"", "_moments", "_guitarist", "_singer", "_bassist", "_drummer", "_solo",
+                                          "_single", "_special", "_audience", "_zoom", "_spotlight", "_intro",
+                                          "_fastintro", "_win", "_lose", "_encore", "_preencore", "_headtohead",
+                                          "_no_band", "_good", "_normal", "_poor", "_2p"};
+    static const char * const controls[] = {"CameraCuts_StaticCamControl", "CameraCuts_TwoCam", "CameraCuts_HandCam",
+                                            "CameraCuts_Orbit", "CameraCuts_OrbitAndMorphTwoCam", "CameraCuts_Pan",
+                                            "CameraCuts_HandCamZoom2", "CameraCuts_QuickZoom", "CameraCuts_ThreePos",
+                                            "CameraCuts_FourPos", "CameraCuts_SpecialStepMove", "CameraCuts_SplineMorph",
+                                            "CameraCuts_Encore"};
+    FILE * f = fopen(path, "w");
+    if (!f)
+        return 0;
+    int count = 0;
+    char name[96];
+    for (size_t s = 0; s < sizeof(suffix) / sizeof(suffix[0]); s++) {
+        snprintf(name, sizeof(name), "z_%s_cameras%s", zone, suffix[s]);
+        QV a = zone_section(e, ne, qb(name));
+        int n = qv_count(a);
+        if (!n)
+            continue;
+        fprintf(f, "A %s\n", suffix[s][0] ? suffix[s] + 1 : "-");
+        for (int i = 0; i < n; i++) {
+            QV sh = qv_at(a, i), pr = qv_get(sh, "params");
+            QV c1 = qv_get(pr, "cam1"), c2 = qv_get(pr, "cam2");
+            const char * ctl = key_name(qv_key(qv_get(sh, "controlscript")), controls, (int)(sizeof(controls) / sizeof(controls[0])));
+            int flags = (qv_flag(sh, "crowdoff") || qv_flag(pr, "crowdoff") ? 1 : 0) | (qv_flag(pr, "UseHandCam") ? 2 : 0) |
+                        (qv_flag(pr, "handcamcloseup") ? 4 : 0) | (qv_flag(pr, "UseHandCamSmooth") ? 8 : 0);
+            // the shot's name and type as text from the debug names would need dbg.pak: their keys do
+            uint32_t nk = qv_key(qv_get(sh, "name")), tk = qv_key(qv_get(sh, "type")), dk = qv_key(qv_get(sh, "dof"));
+            if (!dk)
+                dk = qv_key(qv_get(pr, "dof"));
+            // a "single" shot's player (World Tour shows the one of the player's instrument)
+            static const char * const roles[4] = {"drummer", "vocalist", "guitarist", "bassist"};
+            uint32_t sp = qv_key(qv_get(sh, "singleplayer"));
+            for (int r = 0; sp && r < 4; r++)
+                if (sp == qb(roles[r]))
+                    flags |= 16 << r;
+            QV cams[2];
+            int nc = 0;
+            if (c1.t == 0x0A) {
+                cams[nc++] = c1;
+                if (c2.t == 0x0A)
+                    cams[nc++] = c2;
+            } else
+                cams[nc++] = pr.t == 0x0A ? pr : sh;
+            // the camera lines first, kept only if all are good
+            char buf[512] = {0};
+            int good = 0;
+            for (int k = 0; k < nc; k++)
+                good += cam2_one(buf, sizeof(buf), cams[k], marks, angles);
+            if (good == nc && nc) {
+                fprintf(f, "S %08x %08x %s %08x %d %.2f %d\n%s", nk, tk, ctl ? ctl : "-", dk, flags,
+                        qv_num(qv_get(pr, "orbitangle"), qv_num(qv_get(sh, "orbitangle"), 0)), nc, buf);
+                count++;
+            }
+        }
+    }
+    fclose(f);
+    return count;
+}
