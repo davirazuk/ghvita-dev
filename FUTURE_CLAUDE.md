@@ -578,3 +578,17 @@ The user: "replace the songs you made cause they are shit with the actual discs 
 Open, in order (user, 2026-11-28): pixel-accurate venues, band, animations, cameras (incl. per-song mocap); an
 improved highway; menus; the HUD the user calls "completely broken" (with their settings.txt the PC HUD renders as
 the WT layout - get their specifics or Vita shots); releases; keep the PC copy updated.
+
+## Band blotches, boot re-import, video offset (2026-11-28, v699)
+- Pink/colour blotches on clothes (Sci-Fi and any venue with a jumbotron): draw_jumbotron drew the band a second time
+  and band3d_draw queued a pose lit from the jumbotron's camera, which the main view then showed. band3d_reuse(true)
+  around that draw keeps the main view's pose and light. Backlight term is now edge^5 (outline only).
+- "Imports every boot": a PC AppImage rebuilt by swapping only the binary kept an old assets/disc_bake.bin (import 5);
+  disc_unpack_bake overwrote data/disc each start. It now skips when data's import.txt >= the bake's own. When
+  rebuilding an AppImage locally: rsync repo assets/ in and delete disc_bake.bin.
+- Timing: user's video_ms was -100 (highway drawn 100 ms late). Negative video offsets are clamped to 0 (load,
+  options, calibration). Disc charts verified exact vs qb ms times; stems in sync (drum xcorr 5-12 ms, no drift).
+- Coverless songs: covers_poll/cover_worker in main.c + dl_auto_cover (enchor.us same artist+title), once a song
+  (data/covers_tried.txt).
+- Open: band animations (missing/wrong), crowd, cameras, HUD, highway, menus; user mentioned nexusmods GHWT mods
+  (site 403s automated fetches).
