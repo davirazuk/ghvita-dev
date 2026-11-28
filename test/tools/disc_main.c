@@ -1,3 +1,5 @@
+#define _XOPEN_SOURCE 700
+#define _DEFAULT_SOURCE
 // PC test tool: the on-device World Tour disc import, alone (src/disc.c). usage: ghvdisc DATA_DIR IMAGE.iso
 // GHV_DISC_ZONES="castle hob" imports only those zones; GHV_DISC_NOBAND=1 skips the band
 #include <stdarg.h>
@@ -7,10 +9,44 @@
 #include <sys/stat.h>
 #include "disc.h"
 #include "plat.h"
-#define STB_IMAGE_WRITE_IMPLEMENTATION
 #include "ext/stb_image_write.h"
 
+#define STB_IMAGE_IMPLEMENTATION
+#include "ext/stb_image.h"
+#include <ftw.h>
+#include <pthread.h>
+#include <unistd.h>
+#include <stdbool.h>
+#include "decoder.h"
+
 static char data_dir[512];
+
+// what the songs import needs of the game, for the test alone
+bool audio_song_active(void) { return false; }
+void plat_sleep_us(int us) { usleep((useconds_t)us); }
+static int rm_one(const char * p, const struct stat * st, int fl, struct FTW * f)
+{
+    (void)st, (void)fl, (void)f;
+    return remove(p);
+}
+void dl_remove_tree(const char * path) { nftw(path, rm_one, 16, FTW_DEPTH | FTW_PHYS); }
+typedef struct { int (*fn)(void *); void * arg; } Th;
+static void * th_run(void * a)
+{
+    Th t = *(Th *)a;
+    free(a);
+    t.fn(t.arg);
+    return NULL;
+}
+void plat_thread(const char * name, int (*fn)(void * arg), void * arg, int core)
+{
+    (void)name, (void)core;
+    Th * t = malloc(sizeof(Th));
+    t->fn = fn, t->arg = arg;
+    pthread_t id;
+    pthread_create(&id, NULL, th_run, t);
+    pthread_detach(id);
+}
 
 void dl_mkdirs(const char * path)
 {
@@ -49,5 +85,23 @@ int main(int argc, char ** argv)
         return 2;
     }
     snprintf(data_dir, sizeof(data_dir), "%s/", argv[1]);
+    if (argc > 3 && !strcmp(argv[3], "songs")) {
+        // World Tour's songs (GHV_SONGS_ONLY="dammit" makes only those)
+        disc_songs_start(argv[2]);
+        char folder[400], st[200];
+        for (;;) {
+            while (disc_songs_take(folder, sizeof(folder)))
+                fprintf(stderr, "song: %s\n", folder);
+            if (!disc_songs_status(st, sizeof(st)) && !disc_songs_take(folder, sizeof(folder))) {
+                plat_sleep_us(300000);
+                if (!disc_songs_status(st, sizeof(st)))
+                    break;
+            }
+            plat_sleep_us(200000);
+        }
+        while (disc_songs_take(folder, sizeof(folder)))
+            fprintf(stderr, "song: %s\n", folder);
+        return 0;
+    }
     return disc_import(argv[2], progress) ? 0 : 1;
 }

@@ -1686,3 +1686,4 @@ int disc_cameras(const char * zone, DiscCam * out, int max)
 
 #include "disc_band.inc"
 #include "disc_crowd.inc"
+#include "disc_songs.inc"

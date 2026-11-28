@@ -56,6 +56,8 @@ int songs_count(void);
 long long songs_total_bytes(void);
 // off the card and out of the list
 void songs_delete(int index);
+// the made-up songs older builds put in, taken out (World Tour's own songs have come in)
+void songs_drop_starters(void);
 Song * songs_get(int index);
 // tiers the song's ini didn't give, estimated from its Expert chart's busyness (once; kept in the library file)
 void songs_guess_tiers(Song * s);

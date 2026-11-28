@@ -586,153 +586,40 @@ void songs_set_fav(Song * s, bool fav)
     fclose(f);
 }
 
-// The songs the game comes with (assets/starter, made by tools/mkstarter.py): copied into the songs folder the first
-// time a build that has them starts, so a new player has something to play, and they're songs like any other (shared,
-// deleted). starter.txt beside the saves lists the ones copied and their versions: one deleted stays deleted, a new one
-// in a later build still comes in, and a newer version of one still there replaces it (and is read afresh).
-static const char * const starter_files[] = {"song.ini", "notes.chart", "guitar.ogg", "song.ogg", "album.png"};
-
-static bool starter_copy(const char * key, const char * dir)
+// The made-up songs earlier builds shipped (assets/starter, listed in <data>/starter.txt as they came in): gone once
+// World Tour's own songs come in from the player's disc
+void songs_drop_starters(void)
 {
-    bool ok = true;
-    dl_mkdirs(dir);
-    for (int i = 0; i < 5 && ok; i++) {
-        char from[700], to[700];
-        snprintf(from, sizeof(from), "%sstarter/%s/%s", plat_asset_dir(), key, starter_files[i]);
-        snprintf(to, sizeof(to), "%s/%s", dir, starter_files[i]);
-        FILE * in = fopen(from, "rb");
-        FILE * out = in ? fopen(to, "wb") : NULL;
-        static uint8_t buf[64 * 1024];
-        size_t n;
-        ok = in && out;
-        while (ok && (n = fread(buf, 1, sizeof(buf), in)) > 0)
-            ok = fwrite(buf, 1, n, out) == n;
-        if (in)
-            fclose(in);
-        if (out && fclose(out) != 0)
-            ok = false;
-    }
-    if (!ok)
-        for (int i = 0; i < 5; i++) {
-            char to[700];
-            snprintf(to, sizeof(to), "%s/%s", dir, starter_files[i]);
-            remove(to);
-        }
-    // what the game made from the last copy goes: this one's converted afresh
-    static const char * const made[] = {"notes.vhc", "ghvita.ini", "album.jpg"};
-    for (int i = 0; i < 3; i++) {
-        char m[700];
-        snprintf(m, sizeof(m), "%s/%s", dir, made[i]);
-        remove(m);
-    }
-    return ok;
-}
-
-static void starter_install(void)
-{
-    char list[400], have_path[400];
-    snprintf(list, sizeof(list), "%sstarter/list.txt", plat_asset_dir());
+    char have_path[400], row[320];
     snprintf(have_path, sizeof(have_path), "%sstarter.txt", plat_data_dir());
-    FILE * l = fopen(list, "r");
-    if (!l)
-        return;
-    // what's come in before: "name" (the first version) or "name<tab>version", a line each
-    enum { MOST = 64 };
-    static char had[MOST][256];
-    static int had_ver[MOST];
-    int nh = 0;
     FILE * h = fopen(have_path, "r");
-    char row[320];
-    while (h && nh < MOST && fgets(row, sizeof(row), h)) {
+    if (!h)
+        return;
+    int gone = 0;
+    while (fgets(row, sizeof(row), h)) {
         row[strcspn(row, "\r\n")] = 0;
         char * v = strchr(row, '\t');
-        had_ver[nh] = v ? atoi(v + 1) : 1;
         if (v)
             *v = 0;
-        if (row[0])
-            snprintf(had[nh++], sizeof(had[0]), "%s", row);
-    }
-    if (h)
-        fclose(h);
-    int copied = 0, updated = 0, failed = 0;
-    bool changed = false;
-    while (fgets(row, sizeof(row), l)) {
-        // each: its folder in assets/starter (no spaces: the Vita's packager), its folder's name in songs/, its version
-        row[strcspn(row, "\r\n")] = 0;
-        char * name = strchr(row, '\t');
-        if (!name)
+        if (!row[0] || strstr(row, "..") || strchr(row, '/'))
             continue;
-        *name++ = 0;
-        char * vs = strchr(name, '\t');
-        int ver = vs ? atoi(vs + 1) : 1;
-        if (vs)
-            *vs = 0;
-        const char * key = row;
-        if (!name[0] || !key[0] || strstr(name, "..") || strchr(name, '/') || strstr(key, "..") || strchr(key, '/'))
-            continue;
-        int k = 0;
-        while (k < nh && strcmp(had[k], name))
-            k++;
-        if (k < nh && had_ver[k] >= ver)
-            continue;                   // this version's been, and stayed or was deleted
-        char dir[600], ini[700];
-        snprintf(dir, sizeof(dir), "%ssongs/%s", plat_data_dir(), name);
-        snprintf(ini, sizeof(ini), "%s/song.ini", dir);
-        struct stat st;
-        bool there = stat(ini, &st) == 0;
-        bool ok = true;
-        if (k == nh) {
-            // a new one: copied (unless a song by the name is already there)
-            if (!there && (ok = starter_copy(key, dir)))
-                copied++;
-        } else if (there) {
-            // an older version, still kept: the new one over it
-            if ((ok = starter_copy(key, dir)))
-                updated++;
-        }
-        if (!ok) {
-            plat_log("starter: couldn't copy %s", name);
-            failed++;
-            continue;                   // (tried again next time)
-        }
-        if (k == nh && nh < MOST) {
-            snprintf(had[nh], sizeof(had[0]), "%s", name);
-            nh++;
-        }
-        if (k < MOST)
-            had_ver[k] = ver;
-        changed = true;
+        char dir[600];
+        snprintf(dir, sizeof(dir), "%ssongs/%s", plat_data_dir(), row);
+        int i = songs_find(dir);
+        if (i >= 0)
+            songs_delete(i);
+        else
+            dl_remove_tree(dir);
+        gone++;
     }
-    fclose(l);
-    if (changed) {
-        FILE * w = fopen(have_path, "w");
-        for (int i = 0; w && i < nh; i++)
-            fprintf(w, "%s\t%d\n", had[i], had_ver[i]);
-        if (w)
-            fclose(w);
-    }
-    if (copied || updated)
-        plat_log("starter: %d songs added, %d updated", copied, updated);
-#ifdef __ANDROID__
-    // a phone keeps its own copy of the art out of the APK: the starter songs' (42 MB) isn't needed once they're in
-    // (the next update unpacks it again for whatever's new)
-    if (!failed) {
-        char dir[400];
-        snprintf(dir, sizeof(dir), "%sstarter", plat_asset_dir());
-        dl_remove_tree(dir);
-    }
-#else
-    (void)failed;
-#endif
+    fclose(h);
+    remove(have_path);
+    if (gone)
+        plat_log("starter: %d made-up songs taken out (World Tour's are in)", gone);
 }
 
 int songs_scan(void (*progress)(int found, const char * converting))
 {
-    static bool starter_done;
-    if (!starter_done) {
-        starter_done = true;
-        starter_install();
-    }
     scan_progress = progress;
     count = 0;
     char dir[400];

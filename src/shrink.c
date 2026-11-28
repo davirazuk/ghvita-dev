@@ -479,3 +479,25 @@ void shrink_song_wav(const char * folder)
 {
     shrink_some(folder, true);
 }
+
+// ------------------------------------------------------------------------------------- stems made elsewhere
+// (disc.c's World Tour songs: their XMA decoded there, coded to Opus here)
+void * shrink_out_open(const char * path, int bitrate)
+{
+    return out_open(path, bitrate);
+}
+
+void shrink_out_push(void * o, int l, int r)
+{
+    out_push((Out *)o, l, r);
+}
+
+bool shrink_out_close(void * o)
+{
+    return out_close((Out *)o);
+}
+
+void shrink_wait(void)
+{
+    wait_for_game();
+}

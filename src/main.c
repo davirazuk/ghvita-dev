@@ -2912,8 +2912,49 @@ static void repair_check(void)
     }
 }
 
+static int setlist_n;           // (the setlist, below: songs by number)
+
+// World Tour's songs as the background import finishes them (the made-up starter songs go once they come)
+static void take_disc_songs(void)
+{
+    if (screen == S_PLAY || screen == S_PAUSE || screen == S_RESUME || screen == S_RESULTS)
+        return;
+    char folder[400], name[120] = "";
+    int added = 0;
+    while (disc_songs_take(folder, sizeof(folder))) {
+        int i = songs_add(folder);
+        if (i >= 0) {
+            added++;
+            snprintf(name, sizeof(name), "%s", songs_get(i)->name);
+        }
+    }
+    if (!added)
+        return;
+    Song * cur = songs_get(sel);
+    char keep[400];
+    snprintf(keep, sizeof(keep), "%s", cur ? cur->folder : "");
+    songs_drop_starters();
+    int k = songs_find(keep);
+    sel = k >= 0 ? k : 0;
+    pos = top = 0;
+    art_for = preview_for = -1;
+    view_stale = true;
+    setlist_n = 0;
+    for (int t = 0; t < THUMBS; t++) {
+        tex_free(thumbs[t].tex);
+        memset(&thumbs[t], 0, sizeof(thumbs[t]));
+    }
+    char t[160];
+    if (added == 1)
+        snprintf(t, sizeof(t), "Added %s from World Tour", name);
+    else
+        snprintf(t, sizeof(t), "Added %d World Tour songs", added);
+    say(t);
+}
+
 static void take_downloads(void)
 {
+    take_disc_songs();
     updates_poll();
     if (screen == S_SONGS || screen == S_SELECT || screen == S_PRACTICE || screen == S_PLAY || screen == S_PAUSE ||
         screen == S_RESUME || screen == S_RESULTS)
@@ -3213,10 +3254,12 @@ static void disc_progress(float done, const char * what)
 static bool disc_run(const char * iso)
 {
     plat_log("disc: importing %s", iso);
+    disc_songs_stop();          // (its songs read the same tables)
     plat_busy(true);
     bool all = disc_import(iso, disc_progress);
     plat_busy(false);
     res_band_list();            // World Tour's rockers, if they came in
+    disc_songs_start(iso);      // and its songs, in the background
     return all;
 }
 
@@ -5960,7 +6003,10 @@ static void option_text(int i, char * name, char * value, size_t n)
     case O_DISC: {
         int nv = disc_venues();
         strcpy(name, "World Tour disc");
-        if (nv)
+        char st[160];
+        if (disc_songs_status(st, sizeof(st)))
+            snprintf(value, n, "%s", st);
+        else if (nv)
             snprintf(value, n, "%d venues in", nv);
         else
             snprintf(value, n, "%s", touch_only ? "Tap to import" : "Press X to import");
@@ -9414,9 +9460,15 @@ int main(void)
         // game, once a version of the importer (an update with a better one converts them again)
         disc_unpack_bake();
         char iso[600];
-        if (!disc_import_current() && disc_find(iso, sizeof(iso)))
-            disc_run(iso);
+        if (disc_find(iso, sizeof(iso))) {
+            if (!disc_import_current())
+                disc_run(iso);
+            else
+                disc_songs_start(iso);  // the disc's songs not made yet (or made by an older build)
+        }
     }
+    if (disc_songs_any())
+        songs_drop_starters();
 #endif
     tour_load();
     for (int i = 0; i < songs_count(); i++)

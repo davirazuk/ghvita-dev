@@ -15,3 +15,9 @@ void shrink_hold(bool hold);         // someone's using the game (the idle job s
 bool shrink_old(const char * folder);
 // every stem of a song folder is Opus already
 bool shrink_done(const char * folder);
+// an Opus stem (48 kHz stereo) written a sample at a time; close: false when it went wrong (the file stays)
+void * shrink_out_open(const char * path, int bitrate);
+void shrink_out_push(void * out, int l, int r);
+bool shrink_out_close(void * out);
+// back when no song is playing (and, in an idle job, nothing's pressed)
+void shrink_wait(void);

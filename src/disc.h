@@ -24,3 +24,11 @@ typedef struct {
     float sox, soy;             // where on the screen that lands (x right, y down, -1..1)
 } DiscCam;
 int disc_cameras(const char * zone, DiscCam * out, int max);    // 0: none (the venue isn't the disc's)
+
+// World Tour's own songs (charts, and audio from the image's XMA) into songs/, a song at a time on a background
+// thread; each finished one comes out of disc_songs_take for the song list
+void disc_songs_start(const char * iso);
+void disc_songs_stop(void);             // (back when the worker has stopped)
+bool disc_songs_take(char * folder, int size);
+bool disc_songs_status(char * out, int size);   // what it's doing, while it is
+bool disc_songs_any(void);              // songs have come in from the image
