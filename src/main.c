@@ -9376,6 +9376,7 @@ int main(void)
     {
         // the player's own World Tour disc image left where a download goes: its venues and band converted for this
         // game, once a version of the importer (an update with a better one converts them again)
+        disc_unpack_bake();
         char iso[600];
         if (!disc_import_current() && disc_find(iso, sizeof(iso)))
             disc_run(iso);
