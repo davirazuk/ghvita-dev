@@ -6175,7 +6175,7 @@ static void change_option(int i, int d)
     case O_SINGDIFF: cfg.sing_diff = (cfg.sing_diff + d + DIFF_COUNT) % DIFF_COUNT; break;
     case O_SINGSP: cfg.sing_sp = !cfg.sing_sp; break;
     case O_OFFSET: cfg.offset_ms = clampi(cfg.offset_ms + d * 5, -300, 300); break;
-    case O_VOFFSET: cfg.video_ms = clampi(cfg.video_ms + d * 5, -300, 300); break;
+    case O_VOFFSET: cfg.video_ms = clampi(cfg.video_ms + d * 5, 0, 300); break;
     case O_SHRINKNEW: cfg.shrink_new = !cfg.shrink_new; break;
     case O_HWLAT: cfg.hw_latency = !cfg.hw_latency; break;
     case O_HAPTICS:
@@ -8335,7 +8335,7 @@ static void calibrate_screen(void)
     if (pressed & BTN_CIRCLE || (done && (pressed & BTN_TRIANGLE)) || t > 58) {
         if (done && (pressed & BTN_TRIANGLE)) {
             if (video)
-                cfg.video_ms = clampi(measured, -300, 300);
+                cfg.video_ms = clampi(measured, 0, 300);    // (taps ahead of the flash: none, not a late highway)
             else {
                 // with the hardware's latency applied, the offset is what's left of the measured delay after it
                 int hw = cfg.hw_latency ? plat_audio_latency_ms(NULL) : 0;

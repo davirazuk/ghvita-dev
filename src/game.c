@@ -9390,7 +9390,9 @@ static void draw_jumbotron(void)
     float pulse = expf(-(float)(beat - floor(beat)) * 5);
     gfx_2d();
     draw_cine_back(beat, pulse);
+    band3d_reuse(true);
     draw_band(beat);
+    band3d_reuse(false);
     draw_crowd3d(beat);
     gfx_flush();
     if (G.wt_aimed) {

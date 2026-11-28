@@ -1183,7 +1183,7 @@ void config_load(void)
         else if (strcmp(k, "offset_ms") == 0)
             cfg.offset_ms = n;
         else if (strcmp(k, "video_ms") == 0)
-            cfg.video_ms = n < -300 ? -300 : n > 300 ? 300 : n;
+            cfg.video_ms = n < 0 ? 0 : n > 300 ? 300 : n;      // (no screen shows a frame early: a negative one only drew the highway late)
         else if (strcmp(k, "haptics") == 0)
             cfg.haptics = n < 0 ? 0 : n > 2 ? 2 : n;
         else if (strcmp(k, "shrink_new") == 0)

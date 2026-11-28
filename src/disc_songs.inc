@@ -965,6 +965,19 @@ static bool make_song(Disc * d, const char * low, const char * name, const char 
     fclose(f);
     char src_id[96], err[200];
     snprintf(src_id, sizeof(src_id), "ghwt:%s", low);
+#ifndef __vita__
+    if (getenv("GHV_KEEPMID")) {
+        char keep[700];
+        snprintf(keep, sizeof(keep), "%s/notes.mid", stage);
+        snprintf(path, sizeof(path), "%s.%s.mid", getenv("GHV_KEEPMID"), low);
+        FILE * a = fopen(keep, "rb"), * b = fopen(path, "wb");
+        int ch;
+        while (a && b && (ch = fgetc(a)) != EOF)
+            fputc(ch, b);
+        if (a) fclose(a);
+        if (b) fclose(b);
+    }
+#endif
     ConvOptions opt = {src_id, false, true};
     snprintf(path, sizeof(path), "%ssongs", plat_data_dir());
     dl_mkdirs(path);

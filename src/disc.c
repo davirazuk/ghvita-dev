@@ -1421,6 +1421,52 @@ static bool disc_write_file(const char * path, const uint8_t * b, uint32_t n)
     return ok;
 }
 
+// the import version a stamp file holds (0: none)
+static int stamp_read(const char * path)
+{
+    FILE * f = fopen(path, "r");
+    int v = 0;
+    if (f) {
+        if (fscanf(f, "%d", &v) != 1)
+            v = 0;
+        fclose(f);
+    }
+    return v;
+}
+
+// the import version the bake's own import.txt says (0: it has none)
+static int bake_version(FILE * f)
+{
+    uint8_t h[12];
+    int v = 0;
+    if (fread(h, 1, sizeof(h), f) != sizeof(h) || memcmp(h, "GHVDISC1", 8))
+        return 0;
+    uint32_t count = le32(h + 8);
+    for (uint32_t i = 0; i < count && i < 4096; i++) {
+        uint8_t e[14];
+        char rel[401];
+        if (fread(e, 1, sizeof(e), f) != sizeof(e))
+            break;
+        uint16_t nl = e[0] | e[1] << 8;
+        uint32_t size = le32(e + 2), clen = le32(e + 10);
+        if (!nl || nl > 400 || fread(rel, 1, nl, f) != nl)
+            break;
+        rel[nl] = 0;
+        if (!strcmp(rel, "import.txt") && size < 64 && clen < 4096) {
+            uint8_t comp[4096], raw[65];
+            unsigned long outn = size;
+            if (fread(comp, 1, clen, f) == clen && uncompress(raw, &outn, comp, clen) == Z_OK) {
+                raw[outn] = 0;
+                v = atoi((const char *)raw);
+            }
+            break;
+        }
+        if (fseek(f, (long)clen, SEEK_CUR))
+            break;
+    }
+    return v;
+}
+
 bool disc_unpack_bake(void)
 {
     char path[600];
@@ -1428,6 +1474,17 @@ bool disc_unpack_bake(void)
     FILE * f = fopen(path, "rb");
     if (!f)
         return false;
+    // a device's own import (or a bake unpacked before) as new as this bake, or newer: kept, not written over
+    {
+        char sp[600];
+        import_stamp_path(sp, sizeof(sp));
+        int have = stamp_read(sp), bake = bake_version(f);
+        if (have && have >= bake) {
+            fclose(f);
+            return true;
+        }
+        fseek(f, 0, SEEK_SET);
+    }
     uint8_t h[12];
     bool ok = fread(h, 1, sizeof(h), f) == sizeof(h) && !memcmp(h, "GHVDISC1", 8);
     uint32_t count = ok ? le32(h + 8) : 0;

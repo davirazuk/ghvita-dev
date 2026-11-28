@@ -1704,6 +1704,12 @@ static void rocker_part(Disc * d, const char * mesh, QV app, QV desc, const char
         }
         if (!tinted)
             tint[0] = tint[1] = tint[2] = 1;
+#ifndef __vita__
+        if (getenv("GHV_BANDDUMP"))
+            plat_log("banddump %s %s mesh %d mat %08x shader %08x ntex %d tex1 %08x flat %d src %08x verts %d", tag, bn, mi,
+                     mat ? mat->key : 0, mat ? mat->shader : 0, mat ? mat->ntex : 0, mat && mat->ntex > 1 ? mat->tex[1] : 0,
+                     px == flat, src, m->nv);
+#endif
         // hair: World Tour's hair shader brings the strands' grey to the colour on average (the portraits' hair is the
         // table's diffuse), so the tint is over the texture's own mean brightness where it's opaque
         if (tinted && hair && px && pw * ph > 64) {

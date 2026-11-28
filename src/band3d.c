@@ -45,6 +45,7 @@ typedef struct {
     unsigned vb_sidx;
 } B3Part;
 
+
 typedef struct {
     B3Part * parts;
     int nparts, total_v;
@@ -1427,6 +1428,14 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
             float nx = R[0] * v->n[0] + R[1] * v->n[1] + R[2] * v->n[2];
             float ny = R[4] * v->n[0] + R[5] * v->n[1] + R[6] * v->n[2];
             float nz = R[8] * v->n[0] + R[9] * v->n[1] + R[10] * v->n[2];
+            {
+                // (a scaled member - the venue's bigger band - scales its normals too: the light wants them unit long)
+                float nn = nx * nx + ny * ny + nz * nz;
+                if (nn > 1e-12f && (nn < 0.98f || nn > 1.02f)) {
+                    float il = 1 / sqrtf(nn);
+                    nx *= il, ny *= il, nz *= il;
+                }
+            }
             o[0] = x;
             o[1] = y;
             o[2] = z;
@@ -1434,7 +1443,9 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
             float nl = 0.5f + nx * L[0] + ny * L[1] + nz * L[2];
             float lit = fill + lift * nl * nl;
             float g = y < 0 ? 0 : y > CELL_H ? CELL_H : y;
-            float edge = 1 - fabsf(nx * E[0] + ny * E[1] + nz * E[2]), rim = edge * edge;
+            float edge = 1 - fabsf(nx * E[0] + ny * E[1] + nz * E[2]), e2 = edge * edge, rim = e2 * e2 * edge;
+            // (a backlight only rims the outline, as World Tour's does: broader, it lit wrinkled cloth facing the
+            // lens in blotches of the show's colour)
             float r0 = lit * (bot[0] + span[0] * g) + rim * rimc[0];
             float g0 = lit * (bot[1] + span[1] * g) + rim * rimc[1];
             float b0 = lit * (bot[2] + span[2] * g) + rim * rimc[2];
@@ -1534,6 +1545,13 @@ void band3d_end(void)
     gfx_mesh_end();
 }
 
+static bool reuse_pose;
+
+void band3d_reuse(bool on)
+{
+    reuse_pose = on;
+}
+
 void band3d_draw(Band3D * m, const Band3DDraw * d)
 {
     if (!m)
@@ -1554,7 +1572,7 @@ void band3d_draw(Band3D * m, const Band3DDraw * d)
         plat_thread("band3d2", worker, (void *)(intptr_t)1, PLAT_SIDE);
     }
     // the worker's last posing to the front, and this frame's asked for (drawn next frame: a frame late, unseen)
-    if (m->job >= 0 && __atomic_load_n(&jobs[m->job].state, __ATOMIC_ACQUIRE) == 2) {
+    if (!reuse_pose && m->job >= 0 && __atomic_load_n(&jobs[m->job].state, __ATOMIC_ACQUIRE) == 2) {
         m->front ^= 1;
         m->posed = true;
         __atomic_store_n(&jobs[m->job].state, 0, __ATOMIC_RELEASE);
@@ -1577,7 +1595,7 @@ void band3d_draw(Band3D * m, const Band3DDraw * d)
                 m->job = i;
                 break;
             }
-    if (m->job >= 0 && __atomic_load_n(&jobs[m->job].state, __ATOMIC_ACQUIRE) == 0) {
+    if (!reuse_pose && m->job >= 0 && __atomic_load_n(&jobs[m->job].state, __ATOMIC_ACQUIRE) == 0) {
         jobs[m->job].d = *d;
         __atomic_store_n(&jobs[m->job].state, 1, __ATOMIC_RELEASE);
     }
