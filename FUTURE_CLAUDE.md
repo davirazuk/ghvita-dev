@@ -41,6 +41,21 @@ want things done instead of following it. Their answers, asked directly:
 - Still open: per-finger poses (FNG1 is empty: needs WT's gh3_hnd_guit_chord_* clips found in the paks), hair sway,
   crowd and skinned venue parts, Vita FPS check with the disc band (25-45 parts per rocker).
 
+## Late 2026-11-27: hands, updates, sharing (PR #42 branch, NOT merged: the merge needs the user)
+- Disc band hands (DISC_IMPORT_VER 4): `reach` now also turns the palm to World Tour's IK target (the fret hand faced
+  away from the neck); WT's fret clips are difference clips (0x200) added to the bind of BONE_GUITAR_FRET_POS (read as
+  absolute they put the hand on the bridge); frames hold the 6th fret; FNG1 has 16 finger sets from WT's roll3_1..4 /
+  empty clips. Verified offline with b3dview (FING=mask, HAND=1, HS=zoom) and in game.
+- Updates: the baked token (android/update_token, committed) was revoked: "Bad credentials". The repo is PUBLIC, so
+  update.c and GHVitaActivity.java now use github.com/.../releases/latest (redirect names the tag),
+  releases/download/<tag>/<file> and raw.githubusercontent.com/.../builds first: no token, no API quota (the house's
+  devices shared 60 anonymous API calls an hour -> 403). The phone no longer says "up to date" when it couldn't check.
+- Song sharing: mp_poll turns the link over twice a frame while sharing, 64 KB stdio buffers, Vita OUT_AHEAD 192 out of
+  a song. Not measured on hardware (no loopback harness found).
+- Still public: release `ghwt360-iso` (the user's ISO) - deleting it was refused to this session: the user must.
+- Open: crowd (none drawn), Vita stutter with the disc band, user says HUD/highway "messed up" (shots at 960x544 look
+  like the WT layout - need their specifics), browser search broken, hair colour on devices unverified.
+
 ## Singing on every version (2026-11-27)
 
 The user: "vocals only work on the Vita". Causes: Windows/Linux opened the mic only for tests (GHV_MIC=sdl) and
