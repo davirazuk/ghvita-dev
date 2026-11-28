@@ -485,3 +485,13 @@ Claude reached the following conclusion while reviewing the post-640 work; it is
   does for `assets/venue3d` and `assets/band3d`. Do not remove this.
 - Do not revert the post-640 disc work. Do not make ISO handling part of setup. Do not ship stand-in band/venues when
   the baked World Tour assets exist.
+
+
+### The fixed hands: built but never deployed
+
+Claude's post-640 hand fix is part of `disc_band.inc` / the disc band bake: World Tour's own IK target orientation,
+fret-hand layers for frets 1-16, fingers as hinges inside their joints, the pad on the string, fingers lifted clear
+when up, hands kept whole. It was implemented in source but never shipped: the published builds keep falling back to
+the old stand-in `assets/band3d`. The baked `assets/disc/band3d` output MUST carry those fixed hand layers, and the
+game must select the disc band by default (data import first, shipped bake second). Do not call the hands fixed until
+a published APK/AppImage/VPK shows the disc band with the fixed hands. Do not replace that bake with the old band.
