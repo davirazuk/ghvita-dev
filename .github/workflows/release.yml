@@ -101,6 +101,9 @@ jobs:
             echo "$(find assets/venue3d assets/band3d -type f | wc -l) real X360 models and Stage Dive title restored from this commit"
           fi
 
+      - name: Pack the baked World Tour disc for Vita updates
+        run: python3 tools/disc_bake.py
+
       - name: Guitar Hero pictures, made afresh from the source art (so a change to the set reaches the next build)
         run: |
           rm -rf assets/avatars
