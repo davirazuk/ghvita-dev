@@ -1,0 +1,67 @@
+name: Bake World Tour disc assets
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  bake:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 300
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Build dependencies
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q cmake ninja-build pkg-config libsdl2-dev libgl1-mesa-dev zlib1g-dev \
+            libcurl4-openssl-dev libarchive-dev libopusfile-dev libopus-dev libvorbis-dev libogg-dev libmpg123-dev file xvfb libgl1-mesa-dri
+
+      - name: Reassemble the World Tour image
+        run: |
+          mkdir -p /tmp/iso
+          gh release download ghwt360-iso --pattern 'GHWT360.iso.part*' --dir /tmp/iso
+          gh release download ghwt360-iso --pattern 'GHWT360.manifest.txt' --dir /tmp/iso
+          cat /tmp/iso/GHWT360.iso.part* > /tmp/GHWT360.iso
+          grep -q 'sha256=0aae740a847d2c0990bd7271225f93eb80aba54b1c1d2c557caef430d93c54e7' /tmp/iso/GHWT360.manifest.txt
+          echo "$(sha256sum /tmp/GHWT360.iso | cut -d' ' -f1)  /tmp/GHWT360.iso" | sha256sum -c -
+          ls -lh /tmp/GHWT360.iso
+
+      - name: Build the game with the disc importer
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DGHV_BUILD=$(git rev-list --count HEAD)
+          cmake --build build
+          test -x build/ghvita
+
+      - name: Import the disc into baked assets
+        run: |
+          mkdir -p /tmp/ghvdata
+          cp /tmp/GHWT360.iso /tmp/iso/GHWT360.iso
+          (GHV_DATA=/tmp/ghvdata GHV_DISC_DIR=/tmp/iso GHV_ASSETS="$GITHUB_WORKSPACE/assets" \
+            xvfb-run -a ./build/ghvita > /tmp/import.log 2>&1 || true) &
+          pid=$!
+          ok=0
+          for i in $(seq 1 900); do
+            if [ -s /tmp/ghvdata/disc/import.txt ]; then ok=1; break; fi
+            if ! kill -0 $pid 2>/dev/null; then break; fi
+            sleep 10
+          done
+          kill $pid 2>/dev/null || true
+          wait $pid 2>/dev/null || true
+          tail -40 /tmp/import.log
+          test "$ok" = 1
+          find /tmp/ghvdata/disc -type f | wc -l
+          cp -a /tmp/ghvdata/disc "$GITHUB_WORKSPACE/assets/disc"
+          find assets/disc -type f | wc -l
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: disc-assets
+          path: assets/disc
+          retention-days: 30
