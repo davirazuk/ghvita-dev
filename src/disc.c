@@ -508,6 +508,7 @@ typedef struct {
     bool wraps;
     DVert * v;
     uint16_t * idx;
+    float * vl;             // World Tour's vertex lights on each vertex (r, g, b), added when the zone is written
 } DPart;
 
 typedef struct {
@@ -529,8 +530,9 @@ static void angles_quat(const float a[3], float q[4]);
 // a scene sector's node in the zone's node QB (its name is the sector's key): where it stands, how it's turned, and
 // whether it's there when a song plays (created at start, or on the progress flags a normal song has: LS_ALWAYS,
 // LS_3_5_PRE, LS_ENCORE_PRE [gd-game-04/docs/venues.md]). 1 there, 0 not, -1 no node found
-static int node_info(const DEntry * e, int ne, uint32_t key, float pos[3], float ang[3], bool * object)
+static int node_info(const DEntry * e, int ne, uint32_t key, float pos[3], float ang[3], bool * object, uint32_t * group)
 {
+    *group = 0;
     uint32_t NAME = qb("name"), POS = qb("pos"), ANG = qb("angles"), START = qb("createdatstart"), CLASS = qb("class"),
              OBJECT = qb("LevelObject"),
              PROG = qb("createdonprogress"), FROMVAR = qb("createdfromvariable"), nqb = qb(".nqb");
@@ -561,6 +563,8 @@ static int node_info(const DEntry * e, int ne, uint32_t key, float pos[3], float
                 variable |= nk == FROMVAR;
                 if (nk == CLASS)
                     *object = v == OBJECT;
+                if (nk == qb("lightgroup"))
+                    *group = v;
                 q = be32(D + q + 12);
             }
             (void)variable;     // (made from a script's variable: off, as most of them start)
@@ -570,9 +574,140 @@ static int node_info(const DEntry * e, int ne, uint32_t key, float pos[3], float
     return -1;
 }
 
+// ------------------------------------------------------------------------------------------------- lights
+// a zone's LevelLight nodes as World Tour's light manager has them [gd-game-04/docs/venues.md, "Lights"]: the ones baked
+// here are its vertex lights (flag vertexlight: the neon, the stage's spots), point or spot, lit when a song starts
+typedef struct {
+    float pos[3], col[3], dir[3];   // colour x intensity; a spot shines along its rotationquat x (0, -1, 0)
+    float a0, a1;                   // attenstart, attenend
+    float cos_in, cos_out;          // a spot's hotspot and field (full angles)
+    bool spot;
+    uint32_t group;                 // lightgroup (None: everywhere)
+} DLight;
+
+static float qv_float(uint32_t u)
+{
+    float f;
+    memcpy(&f, &u, 4);
+    return f;
+}
+
+static int zone_lights(const DEntry * e, int ne, DLight * out, int max)
+{
+    uint32_t NAME = qb("name"), CLASS = qb("class"), LL = qb("LevelLight"), TYPE = qb("type"), nqb = qb(".nqb");
+    int n = 0;
+    for (int i = 0; i < ne && n < max; i++) {
+        if (e[i].type != nqb)
+            continue;
+        const uint8_t * D = e[i].data;
+        uint32_t S = e[i].size;
+        for (uint32_t it = 0; it + 16 <= S && n < max; it += 4) {
+            uint8_t t0 = (uint8_t)(be32(D + it) >> 8);
+            if (be32(D + it + 4) != NAME || (t0 != 0x0D && t0 != 0x1A))
+                continue;
+            DLight L;
+            memset(&L, 0, sizeof(L));
+            float inten = 1, hot = 45, field = 45, q[4] = {0, 0, 0, 1};
+            L.a0 = 7.5f, L.a1 = 15;
+            L.col[0] = L.col[1] = L.col[2] = 1;
+            bool light = false, vl = false, exclude = false, point = false;
+            uint32_t p = it;
+            for (int k = 0; p && p + 16 <= S && k < 64; k++) {
+                uint8_t t = (uint8_t)(be32(D + p) >> 8);
+                uint32_t key = be32(D + p + 4), v = be32(D + p + 8);
+                if (key == CLASS)
+                    light = v == LL;
+                else if (key == TYPE)
+                    L.spot = v == qb("spot"), point = v == qb("point");
+                else if (key == qb("pos") && t == 0x06 && v + 16 <= S)
+                    for (int a = 0; a < 3; a++)
+                        L.pos[a] = bef(D + v + 4 + 4 * a);
+                else if (key == qb("lightcolor") && t == 0x06 && v + 16 <= S)
+                    for (int a = 0; a < 3; a++)
+                        L.col[a] = bef(D + v + 4 + 4 * a);
+                else if (key == qb("intensity") && t == 0x02)
+                    inten = qv_float(v);
+                else if (key == qb("attenstart") && t == 0x02)
+                    L.a0 = qv_float(v);
+                else if (key == qb("attenend") && t == 0x02)
+                    L.a1 = qv_float(v);
+                else if (key == qb("hotspot") && t == 0x02)
+                    hot = qv_float(v);
+                else if (key == qb("field") && t == 0x02)
+                    field = qv_float(v);
+                else if (key == qb("lightgroup"))
+                    L.group = v;
+                else if (key == qb("rotationquat") && t == 0x0C && v + 12 <= S) {
+                    uint32_t c = be32(D + v + 4), first = be32(D + v + 8);
+                    if (c == 4 && first + 16 <= S)
+                        for (int a = 0; a < 4; a++)
+                            q[a] = bef(D + first + 4 * a);
+                } else if (key == 0 && (t == 0x0D || t == 0x1A)) {
+                    vl |= v == qb("vertexlight");
+                    exclude |= v == qb("ExcludeLevel");
+                }
+                p = be32(D + p + 12);
+            }
+            if (!light || !vl || exclude || !(point || L.spot) || inten <= 0 || L.a1 <= 0)
+                continue;
+            for (int a = 0; a < 3; a++)
+                L.col[a] *= inten;
+            static const float down[3] = {0, -1, 0};
+            qrot(q, down, L.dir);
+            L.cos_in = cosf(hot * 3.14159265f / 360), L.cos_out = cosf(field * 3.14159265f / 360);
+            if (L.group == qb("None"))
+                L.group = 0;
+            out[n++] = L;
+        }
+    }
+    return n;
+}
+
+// the vertex lights' sum at P with normal N (World Tour's vertex shader: attenuation from attenstart / end, N.L, a spot's
+// cone between its field and its hotspot)
+static void vertex_lights(const DLight * L, int nl, uint32_t group, const float P[3], const float N[3], float out[3])
+{
+    out[0] = out[1] = out[2] = 0;
+    for (int i = 0; i < nl; i++) {
+        if (L[i].group && L[i].group != group)
+            continue;
+        float d[3] = {L[i].pos[0] - P[0], L[i].pos[1] - P[1], L[i].pos[2] - P[2]};
+        float d2 = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
+        float e2 = L[i].a1 * L[i].a1, s2 = L[i].a0 * L[i].a0;
+        float att = (e2 - d2) / (e2 - s2 + 0.0001f);
+        if (att <= 0)
+            continue;
+        att = att > 1 ? 1 : att;
+        float len = sqrtf(d2) + 1e-6f, l[3] = {d[0] / len, d[1] / len, d[2] / len};
+        float nl_ = N[0] * l[0] + N[1] * l[1] + N[2] * l[2];
+        if (nl_ <= 0)
+            continue;
+        float cone = 1;
+        if (L[i].spot) {
+            float c = -(l[0] * L[i].dir[0] + l[1] * L[i].dir[1] + l[2] * L[i].dir[2]);
+            cone = (c - L[i].cos_out) / (L[i].cos_in - L[i].cos_out + 0.0001f);
+            cone = cone < 0 ? 0 : cone > 1 ? 1 : cone;
+        }
+        for (int c = 0; c < 3; c++)
+            out[c] += L[i].col[c] * att * nl_ * cone;
+    }
+}
+
+// a packed normal (11, 11, 10 bits, signed)
+static void unpack_n(uint32_t v, float * n)
+{
+    int x = (int)(v & 0x7FF), y = (int)((v >> 11) & 0x7FF), z = (int)((v >> 22) & 0x3FF);
+    x = x & 0x400 ? x - 0x800 : x, y = y & 0x400 ? y - 0x800 : y, z = z & 0x200 ? z - 0x400 : z;
+    n[0] = x / 1023.0f, n[1] = y / 1023.0f, n[2] = z / 511.0f;
+}
+
 static void scene_parts(const uint8_t * d, uint32_t size, const DImg * tex, int ntex, DParts * out, const DEntry * e,
                         int ne)
 {
+    enum { MAXL = 128 };
+    static DLight lights[MAXL];
+    int nl = zone_lights(e, ne, lights, MAXL);
+    plat_log("disc: %d vertex lights", nl);
     if (size < 0x40)
         return;
     int nmat = be16(d + 0x22);
@@ -629,6 +764,7 @@ static void scene_parts(const uint8_t * d, uint32_t size, const DImg * tex, int 
         int there;
         bool local;
         float pos[3], q[4];
+        uint32_t group;
     } Sec;
     Sec * sec = ns ? calloc(ns, sizeof(Sec)) : NULL;
     if (!sec)
@@ -641,7 +777,9 @@ static void scene_parts(const uint8_t * d, uint32_t size, const DImg * tex, int 
         // a level object's meshes are in its node's own space (on World Tour's disc every one is, and the sector's
         // 0x20 flag is never set), the level geometry's in the stage's
         bool object = false;
-        sec[k].there = node_info(e, ne, be32(d + so + 4), sec[k].pos, ang, &object);
+        sec[k].there = node_info(e, ne, be32(d + so + 4), sec[k].pos, ang, &object, &sec[k].group);
+        if (sec[k].group == qb("None"))
+            sec[k].group = 0;
         sec[k].local = object || (be32(d + so + 8) & 0x20) != 0;
         angles_quat(ang, sec[k].q);
     }
@@ -663,14 +801,17 @@ static void scene_parts(const uint8_t * d, uint32_t size, const DImg * tex, int 
         uint32_t vo = B + M(0x10) + 0x20, io = B + M(0x2C) + 0x20;
 #undef M
         // the vertex layout from its flags (tools/disc/wt.py decl)
-        int off = 0, opos = -1, ouv = -1, ocol = -1, uvkind = 0;
+        int off = 0, opos = -1, ouv = -1, ocol = -1, uvkind = 0, onrm = -1;
+        bool npacked = false;
         for (uint32_t i = 0; i < ((fl >> 12) & 3) + 1; i++) {
             if (i == 0)
                 opos = off;
             off += fl & 1 ? 16 : 12;
         }
-        if (fl & 8)
-            off += (fl & 0x28) == 0x28 ? 4 : 12;
+        if (fl & 8) {
+            onrm = off, npacked = (fl & 0x28) == 0x28;
+            off += npacked ? 4 : 12;
+        }
         off += 4 * (int)((fl >> 10) & 3) + 4 * (int)((fl >> 8) & 3);
         if (fl & 2)
             off += 4;
@@ -710,9 +851,11 @@ static void scene_parts(const uint8_t * d, uint32_t size, const DImg * tex, int 
         pt->vc = (int)nv;
         pt->v = malloc(nv * sizeof(DVert));
         pt->idx = malloc((size_t)ni * 3 + 12);    // (a quad list's 4 indices become 6)
+        pt->vl = nl && onrm >= 0 ? calloc(nv * 3, sizeof(float)) : NULL;
         if (!pt->v || !pt->idx) {
             free(pt->v);
             free(pt->idx);
+            free(pt->vl);
             continue;
         }
         float u0 = 1e9f, u1 = -1e9f, v0 = 1e9f, v1 = -1e9f;
@@ -732,6 +875,23 @@ static void scene_parts(const uint8_t * d, uint32_t size, const DImg * tex, int 
             else
                 v->uv[0] = bef(b + ouv), v->uv[1] = bef(b + ouv + 4);
             u0 = fminf(u0, v->uv[0]), u1 = fmaxf(u1, v->uv[0]), v0 = fminf(v0, v->uv[1]), v1 = fmaxf(v1, v->uv[1]);
+            if (pt->vl) {
+                float n[3];
+                if (npacked)
+                    unpack_n(be32(b + onrm), n);
+                else
+                    for (int a = 0; a < 3; a++)
+                        n[a] = bef(b + onrm + 4 * a);
+                if (in && in->local && in->there > 0) {
+                    float w[3];
+                    qrot(in->q, n, w);
+                    memcpy(n, w, 12);
+                }
+                float len = sqrtf(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
+                for (int a = 0; len > 1e-6f && a < 3; a++)
+                    n[a] /= len;
+                vertex_lights(lights, nl, in ? in->group : 0, v->p, n, pt->vl + i * 3);
+            }
             // the vertex colour is the zone's baked light (0x80 full on the 360)
             // (one level first, for a game that reads only that; then its own red, green and blue)
             int l = 255, rgb[3] = {255, 255, 255};
@@ -772,6 +932,7 @@ static void scene_parts(const uint8_t * d, uint32_t size, const DImg * tex, int 
         else {
             free(pt->v);
             free(pt->idx);
+            free(pt->vl);
         }
     }
     free(sec);
@@ -942,7 +1103,31 @@ static bool write_zone(const char * dir, const char * zone, DParts * ps, DImg * 
     if (!f)
         return false;
     int32_t np = ps->n > 1023 ? 1023 : ps->n;
-    bool ok = fwrite("V3D1", 4, 1, f) == 1 && fwrite(&np, 4, 1, f) == 1 && fwrite(marks, 48, 1, f) == 1;
+    // "V3D2": the light is final. World Tour's stage is lit and the rest of the place is night (what's further from the
+    // band takes less of the disc's baked light, which is the place as if every lamp were on), then its vertex lights
+    // (the neon, the spots) on top at full strength
+    bool ok = fwrite("V3D2", 4, 1, f) == 1 && fwrite(&np, 4, 1, f) == 1 && fwrite(marks, 48, 1, f) == 1;
+    float mid[3] = {0, 1.4f, 0};
+    for (int r = 0; r < 4; r++)
+        for (int c = 0; c < 3; c += 2)
+            mid[c] += marks[r][c] / 4;
+    for (int i = 0; i < np; i++) {
+        DPart * p = &ps->parts[i];
+        for (int k = 0; k < p->vc; k++) {
+            DVert * v = &p->v[k];
+            float dx = v->p[0] - mid[0], dy = v->p[1] - mid[1], dz = v->p[2] - mid[2];
+            float d2 = (dx * dx + dy * dy + dz * dz) / (13.0f * 13.0f), fall = 0.28f + 0.72f / (1 + d2 * d2);
+            bool rgb = v->l[1] | v->l[2] | v->l[3];
+            int sum = 0;
+            for (int c = 0; c < 3; c++) {
+                float x = (rgb ? v->l[1 + c] : v->l[0]) * fall + (p->vl ? p->vl[k * 3 + c] * 255 : 0);
+                int q = x > 255 ? 255 : x < 1 ? 1 : (int)(x + 0.5f);
+                v->l[1 + c] = (uint8_t)q;
+                sum += q;
+            }
+            v->l[0] = (uint8_t)(sum / 3);
+        }
+    }
     for (int i = 0; ok && i < np; i++) {
         DPart * p = &ps->parts[i];
         char name[32] = {0};
@@ -1028,6 +1213,29 @@ const char * disc_venue_dir(void)
 
 static bool disc_band_import(Disc * d, void (*progress)(float done, const char * what));
 
+// the importer's version: raised whenever it makes the venues or the band better, so a device that imported with an
+// older build imports again from the image (kept for that) after the update
+#define DISC_IMPORT_VER 2
+
+static void import_stamp_path(char * out, size_t n)
+{
+    snprintf(out, n, "%sdisc/import.txt", plat_data_dir());
+}
+
+bool disc_import_current(void)
+{
+    char p[600];
+    import_stamp_path(p, sizeof(p));
+    FILE * f = fopen(p, "r");
+    int v = 0;
+    if (f) {
+        if (fscanf(f, "%d", &v) != 1)
+            v = 0;
+        fclose(f);
+    }
+    return v >= DISC_IMPORT_VER;
+}
+
 bool disc_import(const char * iso, void (*progress)(float done, const char * what))
 {
     Disc d;
@@ -1077,6 +1285,7 @@ bool disc_import(const char * iso, void (*progress)(float done, const char * wha
             tris += ps.parts[i].tc;
             free(ps.parts[i].v);
             free(ps.parts[i].idx);
+            free(ps.parts[i].vl);
         }
         free(ps.parts);
         for (int i = 0; tex && i < nt; i++)
@@ -1099,9 +1308,18 @@ bool disc_import(const char * iso, void (*progress)(float done, const char * wha
             fclose(f);
         }
     }
+    if (made == nz && band) {
+        char p[600];
+        import_stamp_path(p, sizeof(p));
+        FILE * f = fopen(p, "w");
+        if (f) {
+            fprintf(f, "%d\n", DISC_IMPORT_VER);
+            fclose(f);
+        }
+    }
     if (progress)
         progress(1, "WORLD TOUR IMPORTED");
-    return made == nz && band;      // (the image is kept till both are in)
+    return made == nz && band;
 }
 
 // ------------------------------------------------------------------------------------------------- finding

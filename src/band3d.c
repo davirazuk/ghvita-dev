@@ -1676,7 +1676,9 @@ Venue3D * venue3d_load(const char * zone)
     if (!d)
         return NULL;
     Venue3D * v = calloc(1, sizeof(Venue3D));
-    bool ok = size >= 56 && memcmp(d, "V3D1", 4) == 0;
+    // V3D1, or V3D2 (the disc's import with World Tour's own light in it: nothing more done to it here)
+    bool ok = size >= 56 && (memcmp(d, "V3D1", 4) == 0 || memcmp(d, "V3D2", 4) == 0);
+    bool final_light = size >= 4 && memcmp(d, "V3D2", 4) == 0;
     // its textures, packed beside it (<zone>.v3t); without the pack, loose in venue3d/tex as they first were
     long tsize = 0;
     snprintf(path, sizeof(path), "%s%s.v3t", vdir, zone);
@@ -1779,7 +1781,9 @@ Venue3D * venue3d_load(const char * zone)
         return NULL;
     }
     v->tint[0] = -1;
-    if (v->disc) {
+    if (final_light)
+        v->disc = true;
+    else if (v->disc) {
         // World Tour's stages are lit and the rest of the place is night: what's further from the band takes less of the
         // rig (the disc's baked light is the place as if every lamp were on)
         float mid[3] = {0, 1.4f, 0};

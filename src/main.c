@@ -3208,7 +3208,8 @@ static void disc_progress(float done, const char * what)
     res_loading(done, what);
 }
 
-// the image's venues in, then the image gone (true: all of them)
+// the image's venues and band in (true: all of them). The image stays: an update with a better importer makes them
+// again from it
 static bool disc_run(const char * iso)
 {
     plat_log("disc: importing %s", iso);
@@ -3216,8 +3217,6 @@ static bool disc_run(const char * iso)
     bool all = disc_import(iso, disc_progress);
     plat_busy(false);
     res_band_list();            // World Tour's rockers, if they came in
-    if (all && plat_disc_remove(iso))
-        plat_log("disc: imported, %s deleted", iso);
     return all;
 }
 
@@ -6141,7 +6140,7 @@ static void options_screen(void)
         if (plat_disc_pick(iso, sizeof(iso)) || disc_find(iso, sizeof(iso))) {
             menu_music_stop();
             bool all = disc_run(iso);
-            say(all ? "World Tour's venues and band are in. The disc image was deleted."
+            say(all ? "World Tour's venues and band are in."
                     : disc_venues() ? "Some venues came in; the disc image was kept." : "That isn't a World Tour Xbox 360 disc image.");
         } else
 #if defined(__vita__)
@@ -6405,7 +6404,7 @@ static void options_screen(void)
     if (opt == O_HWLAT)
         text = "Adds the delay your device reports for its sound (its speaker, Bluetooth headphones) to the audio offset, and follows it when you change outputs.";
     if (opt == O_DISC)
-        text = "Your own Guitar Hero World Tour (Xbox 360) disc image (.iso): its real venues and its band come into the game, then the 8 GB image is deleted.";
+        text = "Your own Guitar Hero World Tour (Xbox 360) disc image (.iso): its real venues and its band come into the game. Keep the image: updates that improve them convert them again from it.";
     if (opt == O_SHRINKNEW)
         text = "Off: a download plays at once, and the game shrinks its audio itself when it's left alone in a menu. On: shrunk first (slow on a Vita).";
     if (opt == O_TOUCHFRETS)
@@ -9375,10 +9374,10 @@ int main(void)
     songs_scan(scan_progress);
 #ifndef __EMSCRIPTEN__
     {
-        // the player's own World Tour disc image left where a download goes: its venues converted for this game,
-        // then the image deleted (it's 8 GB, and nothing else of it is used)
+        // the player's own World Tour disc image left where a download goes: its venues and band converted for this
+        // game, once a version of the importer (an update with a better one converts them again)
         char iso[600];
-        if (disc_find(iso, sizeof(iso)))
+        if (!disc_import_current() && disc_find(iso, sizeof(iso)))
             disc_run(iso);
     }
 #endif
