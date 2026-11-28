@@ -1933,13 +1933,24 @@ static bool write_face(FILE * f, const BOuts * o, const BSke * s)
     return ok;
 }
 
-static bool write_b3d(const char * path, const BOuts * o, float (*mats)[BBONES][12], int nframes, const BSke * s, bool kit)
+// the fret hand's layers (band3d.c's pose_model): each groove step with the hand at each of a few places along the neck
+// (one hand shape: the frames' own), the bones that differ between the places (the fret arm and hand)
+enum { LGROOVE = 16, LFRETS = 4 };
+typedef struct {
+    int n;                                  // (0: none)
+    int32_t bone[BBONES];
+    float (*m)[LFRETS][BBONES][12];          // [groove][fret][bone (of the skeleton)]
+} BLayers;
+
+static bool write_b3d(const char * path, const BOuts * o, float (*mats)[BBONES][12], int nframes, const BSke * s, bool kit,
+                      const BLayers * lay)
 {
     FILE * f = fopen(path, "wb");
     if (!f)
         return false;
     // (a drummer's kit: one bone more, still in every frame, that it stands on)
-    int32_t head[7] = {o->n, s->n + (kit ? 1 : 0), nframes, 0, 0, 0, 0};
+    bool layered = lay && lay->n > 0 && lay->m;
+    int32_t head[7] = {o->n, s->n + (kit ? 1 : 0), nframes, layered ? lay->n : 0, layered ? LGROOVE : 0, layered ? LFRETS : 0, layered ? 1 : 0};
     bool ok = fwrite("B3D2", 4, 1, f) == 1 && fwrite(head, 28, 1, f) == 1;
     for (int i = 0; ok && i < o->n; i++) {
         int32_t c[3] = {o->p[i].vc, o->p[i].tc, 1};
@@ -1963,6 +1974,23 @@ static bool write_b3d(const char * path, const BOuts * o, float (*mats)[BBONES][
                 ok = fwrite(id, 48, 1, f) == 1;
             }
         }
+    // the layers: their bones, then [groove][fret][chord (one)][bone] matrices, turned as the frames are
+    if (ok && layered) {
+        ok = fwrite(lay->bone, 4, (size_t)lay->n, f) == (size_t)lay->n;
+        for (int g = 0; ok && g < LGROOVE; g++)
+            for (int fr = 0; ok && fr < LFRETS; fr++)
+                for (int i = 0; ok && i < lay->n; i++) {
+                    const float * M = lay->m[g][fr][lay->bone[i]];
+                    float m[12];
+                    static const float sg[3] = {-1, 1, -1};
+                    for (int r = 0; r < 3; r++) {
+                        for (int c = 0; c < 3; c++)
+                            m[r * 4 + c] = sg[r] * M[r * 4 + c] * sg[c];
+                        m[r * 4 + 3] = sg[r] * M[r * 4 + 3];
+                    }
+                    ok = fwrite(m, 48, 1, f) == 1;
+                }
+    }
     // the camera's anchors: the head, the chest and the pelvis, each its joint's place at the bind
     static const char * const an[3] = {"bone_head", "bone_chest", "bone_pelvis"};
     int32_t na = 3;
@@ -2204,6 +2232,8 @@ static bool build_rocker(Disc * d, const BWho * w, const char * dir, BSke ske[4]
     float (*mats)[BBONES][12] = malloc(NF * sizeof(*mats));
     ok = mats != NULL && outs.n > 0;
     static BPose p;
+    BLayers lay;
+    lay.n = 0, lay.m = NULL;
     const int span = 144;           // a bar at 100 bpm, at 60 frames a second
     if (ok && w->role >= 2) {
         int st = loop_start(&cl[0], s, span), ir = ske_bone(s, "bone_ik_hand_guitar_r"), fup = 0, fdown = 0;
@@ -2231,6 +2261,50 @@ static bool build_rocker(Disc * d, const BWho * w, const char * dir, BSke ske[4]
             }
         for (int k = 0; k < 16; k++)
             memcpy(mats[48 + k], mats[k * 3 + 1], sizeof(mats[0]));
+        // the fret hand along the neck: World Tour's own fret poses (frets 1, 6, 11 and 16) moving the neck's fret
+        // place, the arm reaching it again, at every groove step
+        int fpb = ske_bone(s, "BONE_GUITAR_FRET_POS");
+        lay.m = fpb >= 0 ? malloc(sizeof(*lay.m) * LGROOVE) : NULL;
+        static const int frets[LFRETS] = {1, 6, 11, 16};
+        float fz[LFRETS][3];
+        bool have = lay.m != NULL;
+        for (int i = 0; i < LFRETS && have; i++) {
+            char fn[64];
+            snprintf(fn, sizeof(fn), w->role == 3 ? "GH_Rocker_Male_Fret_Bass_%02d_D" : "GH_Rocker_Male_Fret_%02d_D", frets[i]);
+            BClip fc;
+            memset(&fc, 0, sizeof(fc));
+            have = clip_from(perm, perm_n, fn, &fc) && clip_pos(&fc, fpb, 0, fz[i]);
+            if (have && !(fc.flags & 0x40))
+                for (int k = 0; k < 3; k++)
+                    fz[i][k] += s->t[fpb][k];
+            clip_free(&fc);
+        }
+        for (int k = 0; k < LGROOVE && have; k++)
+            for (int i = 0; i < LFRETS; i++) {
+                pose_bind(&p, s);
+                pose_clip(&p, &cl[0], (float)(st + k * span / 16), false);
+                pose_clip(&p, &cl[2], 0, true);
+                pose_clip(&p, &cl[1], sf[1], true);
+                memcpy(p.lt[fpb], fz[i], 12);
+                reach(&p, s, "bone_ik_hand_guitar_");
+                pose_skin(&p, lay.m[k][i]);
+            }
+        // the layer's bones: those that move between the places
+        for (int b = 0; have && b < s->n; b++) {
+            float spread = 0;
+            for (int k = 0; k < LGROOVE; k++)
+                for (int i = 1; i < LFRETS; i++)
+                    for (int q = 0; q < 12; q++)
+                        spread = fmaxf(spread, fabsf(lay.m[k][i][b][q] - lay.m[k][0][b][q]));
+            if (spread > 1e-4f)
+                lay.bone[lay.n++] = b;
+        }
+        if (!have || !lay.n) {
+            free(lay.m);
+            lay.m = NULL;
+            lay.n = 0;
+        }
+        plat_log("disc band: %s: fret hand %s (%d bones)", name, lay.n ? "along the neck" : "fixed", lay.n);
     } else if (ok && w->role == 1) {
         int st = loop_start(&cl[0], s, span), st2 = loop_start(&cl[0], s, span * 2) + span / 2;
         for (int i = 0; i < NF; i++) {
@@ -2265,7 +2339,8 @@ static bool build_rocker(Disc * d, const BWho * w, const char * dir, BSke ske[4]
     }
     char path[700];
     snprintf(path, sizeof(path), "%s%s.b3d", dir, name);
-    ok = ok && write_b3d(path, &outs, mats, NF, s, kit);
+    ok = ok && write_b3d(path, &outs, mats, NF, s, kit, &lay);
+    free(lay.m);
     int verts = 0;
     for (int i = 0; i < outs.n; i++) {
         verts += outs.p[i].vc;
