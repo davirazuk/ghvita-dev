@@ -504,3 +504,23 @@ they contain `assets/disc/import.txt`, `assets/disc/venue3d/done.txt`, `assets/d
 29 differing hand layers, 16 groove steps, 4 fret positions (1/6/11/16) and the finger-layer flag set. Drummers and
 vocalists correctly have no fret-hand layers. The game unpacks the one-file bake into `data/disc` on first start, so
 old updaters (1024-file move cap) can deliver it and no ISO is needed.
+
+## 2026-11-28: the "100% World Tour" pass (user asleep, said: never stop, accuracy first, Vita 60 fps + faster loading last)
+
+Done (commits on local main; **pushing is blocked by the session's permission classifier**, the user must push):
+- WT camera director (`src/wtcam.c`, `.cam2` per zone), culling + light volumes, Tool venue, all 98 rockers, ROCKERS UI.
+- WT lightshow (`src/lightshow.c`): importer writes `<zone>.lsh` (lights, beam housings, all snapshots, mood mapping by
+  poor/medium/good, colour overrides). The game plays moods from the chart's cues/sections, steps snapshots on keyframes,
+  blends, strobes, draws the housings' beams as soft cones (`venue3d_draw_beams`) and adds the ambient light to the venue.
+- Disc songs' own shows: importer writes `disc/songshow/<name>.lsn` + `index.txt` (title/artist from qs.pak strings).
+  A chart whose title (squashed, "(live)" dropped) matches plays WT's own lightshow notes (moods 71-84, steps 57/58,
+  strobe 60, blend 40-53) and its own camera notes (`wtcam_song_own`). Test with GHV_LSSONG=byob.
+- `assets/disc/venue3d/*.lsh` and `assets/disc/songshow/` exist locally but are NOT committed (git add -f was blocked);
+  the user should `git add -f` them so the shipped bake has them. DISC_IMPORT_VER is 7.
+
+Next (in order): real crowd (WT impostors: zone `Z_<zone>_Crowd_Billboard_01` Billboard_Fast mesh, stride 36: corner
+pos, pivot, pad, colour, half2 uv into a 4x2 atlas; WT renders 6-8 skinned crowd peds (`models/real_crowd/crowd_ped_*.skin`
+in the zone pak, anims `anims/crowd/<performer>/gh3xp1_crowd_*`) into `crowd_atlas0` live; the atlas in the tex dict is a
+dev placeholder with solid backgrounds, unusable as is) -> effect materials (Fire2D torches, AnimatedTexture) -> skinned
+venue parts (flag 0x80, encore props) -> band anim accuracy (celebrity intros/wins) -> HUD -> menus -> Vita 60 fps ->
+loading speed.
