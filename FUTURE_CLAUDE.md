@@ -495,3 +495,12 @@ when up, hands kept whole. It was implemented in source but never shipped: the p
 the old stand-in `assets/band3d`. The baked `assets/disc/band3d` output MUST carry those fixed hand layers, and the
 game must select the disc band by default (data import first, shipped bake second). Do not call the hands fixed until
 a published APK/AppImage/VPK shows the disc band with the fixed hands. Do not replace that bake with the old band.
+
+### Verified deployment (v673)
+
+Release v673 and tags android/windows/linux are all 673. The published VPK and APK were downloaded and checked:
+they contain `assets/disc/import.txt`, `assets/disc/venue3d/done.txt`, `assets/disc/band3d/band.txt`, and
+`assets/disc_bake.bin`. The bake has 489 files. The guitarist/bassist B3D headers carry Claude's fixed fret hands:
+29 differing hand layers, 16 groove steps, 4 fret positions (1/6/11/16) and the finger-layer flag set. Drummers and
+vocalists correctly have no fret-hand layers. The game unpacks the one-file bake into `data/disc` on first start, so
+old updaters (1024-file move cap) can deliver it and no ISO is needed.
