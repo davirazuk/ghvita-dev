@@ -3203,6 +3203,8 @@ static void jump_group(int dir)
 // Select: what to sort by, what to show, this song
 static void disc_progress(float done, const char * what)
 {
+    // the import takes minutes on a Vita: it mustn't sleep in the middle (nothing is pressed meanwhile)
+    plat_keep_awake();
     res_loading(done, what);
 }
 
