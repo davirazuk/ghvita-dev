@@ -1,0 +1,76 @@
+H 1b24552c 1 -2.1975 2.6837 1.5130
+H ea9cc001 1 0.1030 2.6837 1.9510
+H ab3b693c 1 2.5567 2.6837 1.1077
+L 0447f715 2 0 -0.0397 4.2257 14.5543 0.0000 -1.0000 0.0000
+L 8c7f18d7 2 0 0.9201 8.4521 -16.2031 0.0000 -1.0000 0.0000
+L cf823026 3 0 2.6834 4.0375 -3.3458 -0.2281 -0.3675 0.9016
+L 08a1851f 3 0 -2.7208 -0.6934 7.4915 0.7715 0.1846 -0.6089
+L d581874b 3 0 3.3735 2.3924 5.6067 -0.5923 -0.4886 -0.6407
+L 919071ce 3 0 -4.1281 2.6660 -0.1939 0.6730 -0.4167 0.6110
+L f29972bd 3 0 4.1257 -2.1685 5.5411 -0.8123 0.4461 -0.3757
+L eb03b0b7 3 0 0.1845 5.9199 9.0155 -0.0011 -0.9153 -0.4027
+C red 255 0 0
+C orange 248 142 56
+C yellow 252 227 61
+C green 66 228 97
+C blue 20 132 247
+C purple 162 80 232
+C magenta 240 79 255
+C white 255 255 255
+P red f7608aaa
+P orange 574aeda0
+P yellow 9a8bb047
+P green 8f090763
+P blue 073df0ab
+P purple a00a2e3e
+P magenta faa0b3e9
+P white 1d5c24e6
+P off 26bd8866
+M intro 0 poor e4d5dea3
+M intro 1 - 2dff7ec7
+M intro 2 - 2dff7ec7
+M blackout 0 poor e4d5dea3
+M blackout 1 blackout 2dff7ec7
+M blackout 2 blackout 2dff7ec7
+M flare 0 poor e4d5dea3
+M flare 1 flare 2dff7ec7
+M flare 2 flare 2dff7ec7
+M strobe 0 poor e4d5dea3
+M strobe 1 strobe 2dff7ec7
+M strobe 2 strobe 2dff7ec7
+M wash 0 poor e4d5dea3
+M wash 1 - 2dff7ec7
+M wash 2 - 2dff7ec7
+M prelude 0 poor e4d5dea3
+M prelude 1 - 2dff7ec7
+M prelude 2 - 2dff7ec7
+M exposition 0 poor e4d5dea3
+M exposition 1 - 2dff7ec7
+M exposition 2 - 2dff7ec7
+M risingAction 0 poor e4d5dea3
+M risingAction 1 - 2dff7ec7
+M risingAction 2 - 2dff7ec7
+M tension 0 poor e4d5dea3
+M tension 1 - 2dff7ec7
+M tension 2 - 2dff7ec7
+M climax 0 poor e4d5dea3
+M climax 1 - 2dff7ec7
+M climax 2 - 2dff7ec7
+M fallingAction 0 poor e4d5dea3
+M fallingAction 1 - 2dff7ec7
+M fallingAction 2 - 2dff7ec7
+M resolution 0 poor e4d5dea3
+M resolution 1 - 2dff7ec7
+M resolution 2 - 2dff7ec7
+S 2dff7ec7 Blackout01
+l 0 255 255 255 0.8589 49.100 208.600 45.00 45.00
+l 1 255 251 225 0.6319 110.450 174.850 45.00 45.00
+l 2 192 182 166 0.0000 0.000 0.000 0.00 2.00
+l 3 255 245 133 0.2270 276.050 404.900 29.82 38.10
+l 4 255 255 255 0.0000 0.000 0.000 0.00 0.00
+l 5 255 251 221 0.3865 248.450 377.300 14.36 22.09
+l 6 252 255 183 0.2699 174.850 279.150 28.16 41.41
+l 7 255 249 182 0.5092 134.950 190.200 21.54 25.95
+h 0 -2.1975 2.6837 1.5130 -0.00000 -0.85621 -0.51662 0.000 0.491 0.615 255 255 255 0.0000
+h 2 2.5567 2.6837 1.1077 -0.00000 -0.85621 -0.51662 0.000 0.491 0.615 255 255 255 0.0000
+h 1 0.1030 2.6837 1.9510 -0.00000 -0.85621 -0.51662 0.000 0.491 0.615 255 255 255 0.0000

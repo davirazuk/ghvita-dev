@@ -1,0 +1,89 @@
+aboutagirl.lsn	AboutAGirl	NIRVANA
+aggro.lsn	AGGRO	THE ENEMY
+americanwoman.lsn	AMERICAN WOMAN	THE GUESS WHO
+antisocial.lsn	ANTISOCIAL	TRUST
+areyougonnagomyway.lsn	ARE YOU GONNA GO MY WAY	LENNY KRAVITZ
+assassin.lsn	ASSASSIN	MUSE
+bandontherun.lsn	BAND ON THE RUN	WINGS
+beatit.lsn	BEAT IT	MICHAEL JACKSON
+beautifuldisaster.lsn	BEAUTIFUL DISASTER	311
+bossted.lsn	TED NUGENT GUITAR DUEL	TED NUGENT
+bosszakk.lsn	ZAKK WYLDE GUITAR DUEL	ZAKK WYLDE
+byob.lsn	B.Y.O.B.	SYSTEM OF A DOWN
+crazytrain.lsn	CRAZY TRAIN	OZZY OSBOURNE
+dammit.lsn	DAMMIT	BLINK-182
+demolitionman.lsn	DEMOLITION MAN (LIVE)	STING
+demolitionman.lsn	DEMOLITION MAN (LIVE) (PERF_2)	
+doitagain.lsn	DO IT AGAIN	STEELY DAN
+escueladecalor.lsn	ESCUELA DE CALOR	RADIO FUTURA
+everlong.lsn	EVERLONG	FOO FIGHTERS
+eyeofthetiger.lsn	EYE OF THE TIGER	SURVIVOR
+feelthepain.lsn	FEEL THE PAIN	DINOSAUR JR.
+floaton.lsn	FLOAT ON	MODEST MOUSE
+freakonaleash.lsn	FREAK ON A LEASH	KORN
+goodgod.lsn	GOOD GOD	ANOUK
+goyourownway.lsn	GO YOUR OWN WAY	FLEETWOOD MAC
+hailtothefreaks.lsn	HAIL TO THE FREAKS	BEATSTEAKS
+heartbreaker.lsn	HEARTBREAKER	PAT BENATAR
+heymanniceshot.lsn	HEY MAN, NICE SHOT	FILTER
+hollywoodnights.lsn	HOLLYWOOD NIGHTS	BOB SEGER & THE SILVER BULLET BAND
+hotelcalifornia.lsn	HOTEL CALIFORNIA	THE EAGLES
+hotforteacher.lsn	HOT FOR TEACHER	VAN HALEN
+kickoutthejams.lsn	KICK OUT THE JAMS	MC5'S WAYNE KRAMER
+thekill.lsn	THE KILL	30 SECONDS TO MARS
+lvialviaquez.lsn	L'VIA L'VIAQUEZ	THE MARS VOLTA
+labamba.lsn	LA BAMBA	LOS LOBOS
+lazyeye.lsn	LAZY EYE	SILVERSUN PICKUPS
+livingonaprayer.lsn	LIVIN' ON A PRAYER	BON JOVI
+lovemetwotimes.lsn	LOVE ME TWO TIMES	THE DOORS
+loveremovalmachine.lsn	LOVE REMOVAL MACHINE	THE CULT
+lovespreads.lsn	LOVE SPREADS	THE STONE ROSES
+themiddle.lsn	THE MIDDLE	JIMMY EAT WORLD
+miserybusiness.lsn	MISERY BUSINESS	PARAMORE
+monsoon.lsn	MONSOON	TOKIO HOTEL
+mountainsong.lsn	MOUNTAIN SONG	JANE'S ADDICTION
+mrcrowley.lsn	MR. CROWLEY	
+nevertoolate.lsn	NEVER TOO LATE	THE ANSWER
+nosleeptillbrooklyn.lsn	NO SLEEP TILL BROOKLYN	BEASTIE BOYS
+nuvole.lsn	NUVOLE E LENZUOLA	NEGRAMARO
+obstacle1.lsn	OBSTACLE 1	INTERPOL
+ontheroadagain.lsn	ON THE ROAD AGAIN (LIVE)	WILLIE NELSON
+onearmedscissor.lsn	ONE ARMED SCISSOR	AT THE DRIVE-IN
+onewayoranother.lsn	ONE WAY OR ANOTHER	BLONDIE
+ourtruth.lsn	OUR TRUTH	LACUNA COIL
+overkill.lsn	OVERKILL	MOTÖRHEAD
+parabola.lsn	PARABOLA	TOOL
+prettyvacant.lsn	PRETTY VACANT	SEX PISTOLS
+prisonerofsociety.lsn	PRISONER OF SOCIETY	THE LIVING END
+pullmeunder.lsn	PULL ME UNDER	DREAM THEATER
+purplehaze.lsn	PURPLE HAZE (LIVE)	THE JIMI HENDRIX EXPERIENCE
+ramblinman.lsn	RAMBLIN' MAN	THE ALLMAN BROTHERS BAND
+rebelyell.lsn	REBEL YELL	BILLY IDOL
+reedthroughlabor.lsn	RE-EDUCATION THROUGH LABOR	RISE AGAINST
+rooftops.lsn	ROOFTOPS (A LIBERATION BROADCAST)	LOSTPROPHETS
+santeria.lsn	SANTERIA	SUBLIME
+satchboogie.lsn	SATCH BOOGIE	JOE SATRIANI
+schism.lsn	SCHISM	
+screamaimfire.lsn	SCREAM AIM FIRE	BULLET FOR MY VALENTINE
+shiver.lsn	SHIVER	COLDPLAY
+somemightsay.lsn	SOME MIGHT SAY	OASIS
+souldoubt.lsn	SOUL DOUBT	NOFX
+spiderwebs.lsn	SPIDERWEBS	NO DOUBT
+stillborn.lsn	STILLBORN	BLACK LABEL SOCIETY
+stillborn.lsn	STILLBORN (PERF_2)	
+stranglehold.lsn	STRANGLEHOLD	
+sweethomealabama.lsn	SWEET HOME ALABAMA (LIVE)	LYNYRD SKYNYRD
+thejoker.lsn	THE JOKER	THE STEVE MILLER BAND
+theoneilove.lsn	THE ONE I LOVE	R.E.M.
+today.lsn	TODAY	THE SMASHING PUMPKINS
+today.lsn	TODAY (PERF_2)	
+toyboy.lsn	TOY BOY	STUCK IN THE SOUND
+toomuchtooyoung.lsn	TOO MUCH, TOO YOUNG, TOO FAST	AIRBOURNE
+trappedunderice.lsn	TRAPPED UNDER ICE	METALLICA
+uparoundthebend.lsn	UP AROUND THE BEND	CREEDENCE CLEARWATER REVIVAL
+vicarious.lsn	VICARIOUS	
+vinternoll2.lsn	VINTERNOLL2	KENT
+weaponofchoice.lsn	WEAPON OF CHOICE	BLACK REBEL MOTORCYCLE CLUB
+whativedone.lsn	WHAT I'VE DONE	LINKIN PARK
+windcriesmary.lsn	THE WIND CRIES MARY	JIMI HENDRIX
+youregonnasayyeah.lsn	YOU'RE GONNA SAY YEAH!	HUSHPUPPIES
