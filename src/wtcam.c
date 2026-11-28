@@ -337,6 +337,57 @@ void wtcam_song(const Chart * c, uint32_t seed, const Range * solos, int nsolos,
     plat_log("wtcam: %d cuts for the song", ncuts);
 }
 
+void wtcam_song_own(const uint32_t * at, const uint8_t * notes, int n, double last_note)
+{
+    // a World Tour song's own cuts (its <song>_cameras_notes): each camera note picks its kind of shot from the
+    // venue's, held till the next; the venue's intro before the first, its win shots once the song's over
+    if (!W.nshot || n <= 0 || !cuts)
+        return;
+    int32_t last = (int32_t)(last_note * 1000), intro_len = ncuts && cuts[0].start_ms < 0 ? cuts[0].len_ms : 0;
+    Cut first = cuts[0];
+    Cut * own = calloc((size_t)n + 4, sizeof(Cut));
+    if (!own)
+        return;
+    int k = 0;
+    uint32_t last_type = 0, last_name = 0;
+    if (intro_len)
+        own[k++] = first;
+    for (int i = 0; i < n; i++) {
+        int note = notes[i];
+        if (note < 3)
+            continue;               // (CameraCuts_EnableChangeCam: not a shot)
+        int32_t t = (int32_t)at[i];
+        if (last > 0 && t >= last + 500)
+            break;
+        int s = pick_shot(note, last_type, last_name);
+        if (s < 0)
+            continue;
+        if (k && own[k - 1].start_ms + own[k - 1].len_ms > t)
+            own[k - 1].len_ms = t - own[k - 1].start_ms;
+        if (k && own[k - 1].len_ms <= 0)
+            k--;
+        last_type = W.shot[s].type, last_name = W.shot[s].name;
+        own[k++] = (Cut){t, 1 << 30, (int16_t)s, (uint8_t)note};
+    }
+    if (last > 0 && k) {
+        int sw = pick_from("win");
+        if (sw >= 0) {
+            int32_t t = last + 500;
+            if (own[k - 1].start_ms < t)
+                own[k - 1].len_ms = t - own[k - 1].start_ms;
+            own[k++] = (Cut){t, 1 << 30, (int16_t)sw, 0};
+        }
+    }
+    if (k < 2) {
+        free(own);
+        return;
+    }
+    free(cuts);
+    cuts = own;
+    ncuts = k;
+    plat_log("wtcam: the song's own %d cuts", ncuts);
+}
+
 static float smooth(float u)
 {
     u = u < 0 ? 0 : u > 1 ? 1 : u;

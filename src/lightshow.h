@@ -3,6 +3,7 @@
 // (lightshow.qb: a mood enters on its first snapshot, its events step it on, blending over the lightshow's time)
 #pragma once
 #include <stdbool.h>
+#include <stdint.h>
 
 enum { LS_INTRO, LS_BLACKOUT, LS_FLARE, LS_STROBE, LS_WASH, LS_PRELUDE, LS_EXPOSITION, LS_RISING, LS_TENSION, LS_CLIMAX,
        LS_FALLING, LS_RESOLUTION, LS_PYRO, LS_SILHOUETTE, LS_MOODS };
@@ -30,3 +31,4 @@ bool ls_light(int i, float pos[3], float col[3], float * a0, float * a1, int * t
 bool ls_song(const char * title, const char * artist);
 // its mood and step at t (false: none, or before its first mood); strobe: its strobe's flash toggled on
 bool ls_song_at(double t, int * mood, int * step, bool * strobe);
+int ls_song_cams(const uint32_t ** at, const uint8_t ** notes);     // its own camera notes (0: none)

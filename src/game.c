@@ -1608,6 +1608,17 @@ static int cine_star(void)
     return -1;
 }
 
+// the song's own World Tour lightshow and cuts, found once per song
+static void ls_song_for(const Song * song)
+{
+    static const Song * was;
+    static bool any;
+    if (song == was && any)
+        return;
+    was = song, any = true;
+    ls_song(song ? song->name : NULL, song ? song->artist : NULL);
+}
+
 static void wt_frame(void);
 
 static void cine_direct(double beat, bool solo)
@@ -1623,6 +1634,13 @@ static void cine_direct(double beat, bool solo)
             const Part * mp = G.part;
             wtcam_song(G.chart, seed, mp ? mp->solos : NULL, mp ? mp->solo_count : 0, G.intro_end, G.last_note_end,
                        member_me());
+            // a World Tour song: its own cuts
+            ls_song_for(G.song);
+            const uint32_t * ct;
+            const uint8_t * cn;
+            int nc = ls_song_cams(&ct, &cn);
+            if (nc)
+                wtcam_song_own(ct, cn, nc, G.last_note_end);
         }
         int was = G.wtv_ok ? G.wtv.note * 1000 + (int)(G.wtv.a.eye[0] * 10) : -1;
         G.wtv_ok = wtcam_view(G.t, &G.wtv);
@@ -2111,11 +2129,7 @@ static void draw_cine_back(double beat, float pulse)
                                        [CUE_SEARCH] = LS_RISING, [CUE_STROBE_SLOW] = LS_STROBE, [CUE_STROBE_FAST] = LS_STROBE,
                                        [CUE_BLACK_SLOW] = LS_BLACKOUT, [CUE_BLACK_FAST] = LS_BLACKOUT,
                                        [CUE_BLACK_SPOT] = LS_BLACKOUT, [CUE_BRE] = LS_CLIMAX, [CUE_INTRO] = LS_INTRO};
-            static const Song * shown;
-            if (G.song != shown) {
-                shown = G.song;
-                ls_song(G.song ? G.song->name : NULL, G.song ? G.song->artist : NULL);
-            }
+            ls_song_for(G.song);
             int sm = G.show_mode, m = sm >= 0 && sm < (int)(sizeof(mood) / sizeof(mood[0])) ? mood[sm] : LS_WASH;
             if (sm == CUE_NONE)
                 m = G.t < G.intro_end ? LS_INTRO : G.t > G.last_note_end ? LS_RESOLUTION : LS_WASH;

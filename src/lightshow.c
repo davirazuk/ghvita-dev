@@ -338,6 +338,10 @@ static struct {
     int n, at;
     uint32_t * t;
     uint8_t * note;
+    int nc;
+    uint32_t * ct;
+    uint8_t * cnote;
+    char file[64];
     int mood, step, blend_ms;
     bool strobe;
     bool loaded;
@@ -392,9 +396,19 @@ static bool sn_try(const char * dir, const char * want_title, const char * want_
     FILE * f = fopen(ip, "r");
     if (!f)
         return false;
-    int cap = 0;
+    int cap = 0, ccap = 0;
+    snprintf(sn.file, sizeof(sn.file), "%s", best);
     while (fgets(line, sizeof(line), f)) {
         unsigned t, note, len;
+        if (line[0] == 'c' && sscanf(line + 2, "%u %u %u", &t, &note, &len) == 3) {
+            if (sn.nc == ccap) {
+                ccap = ccap ? ccap * 2 : 256;
+                sn.ct = realloc(sn.ct, (size_t)ccap * 4);
+                sn.cnote = realloc(sn.cnote, (size_t)ccap);
+            }
+            sn.ct[sn.nc] = t, sn.cnote[sn.nc++] = (uint8_t)note;
+            continue;
+        }
         if (line[0] != 'l' || sscanf(line + 2, "%u %u %u", &t, &note, &len) != 3)
             continue;
         if (sn.n == cap) {
@@ -405,14 +419,16 @@ static bool sn_try(const char * dir, const char * want_title, const char * want_
         sn.t[sn.n] = t, sn.note[sn.n++] = (uint8_t)note;
     }
     fclose(f);
-    plat_log("lightshow: the song's own (%s, %d notes)", best, sn.n);
-    return sn.n > 0;
+    plat_log("lightshow: the song's own (%s, %d notes, %d camera notes)", best, sn.n, sn.nc);
+    return sn.n > 0 || sn.nc > 0;
 }
 
 bool ls_song(const char * title, const char * artist)
 {
     free(sn.t);
     free(sn.note);
+    free(sn.ct);
+    free(sn.cnote);
     memset(&sn, 0, sizeof(sn));
     sn.mood = -1, sn.blend_ms = -1;
     if (!title)
@@ -435,7 +451,7 @@ bool ls_song(const char * title, const char * artist)
 
 bool ls_song_at(double t, int * mood, int * step, bool * strobe)
 {
-    if (!sn.loaded)
+    if (!sn.loaded || !sn.n)
         return false;
     uint32_t ms = t < 0 ? 0 : (uint32_t)(t * 1000);
     if (sn.at > 0 && sn.at <= sn.n && sn.t[sn.at - 1] > ms) {
@@ -460,4 +476,10 @@ bool ls_song_at(double t, int * mood, int * step, bool * strobe)
         return false;
     *mood = sn.mood, *step = sn.step, *strobe = sn.strobe;
     return true;
+}
+
+int ls_song_cams(const uint32_t ** at, const uint8_t ** notes)
+{
+    *at = sn.ct, *notes = sn.cnote;
+    return sn.loaded ? sn.nc : 0;
 }

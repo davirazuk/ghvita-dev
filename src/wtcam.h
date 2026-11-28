@@ -30,4 +30,6 @@ bool wtcam_ready(void);
 // (the same song is always filmed the same: replays too). solo: the player's solos (may be NULL)
 void wtcam_song(const Chart * c, uint32_t seed, const Range * solos, int nsolos, double intro_end, double last_note,
                 int player);   // player: the member the player is (0 drums, 1 vocals, 2 guitar, 3 bass)
+// a World Tour song's own camera notes over the cuts wtcam_song made (its intro kept)
+void wtcam_song_own(const uint32_t * at, const uint8_t * notes, int n, double last_note);
 bool wtcam_view(double t, WtView * out);
