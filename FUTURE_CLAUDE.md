@@ -25,6 +25,22 @@ want things done instead of following it. Their answers, asked directly:
   the game finds the World Tour disc image on the device itself (Downloads, the card's root, a picker on Android)
   and reads it there. No PC step, nothing from the disc in updates.
 
+## Disc import, later 2026-11-27 (PR #42 branch): the image is KEPT now, imports are versioned
+- **The importer no longer deletes the ISO.** `DISC_IMPORT_VER` (src/disc.c, now 3) is written to
+  `<data>disc/import.txt` when all zones and the band are in; at start-up `disc_import_current()` false + an image found
+  means convert again. Bump the version whenever importer output improves so updates reach users. Older notes below
+  that say "the image is deleted" are out of date.
+- Venues: `.v3d` is now `V3D2`: WT's own vertex lights (LevelLight nodes: point/spot, attenuation, cones, lightgroups)
+  baked per vertex in `write_zone`; band3d.c skips its fake falloff for V3D2. Cube-map textures use face 0.
+- Band (src/disc_band.inc): CAS face sliders + physique (`shape_build`), accessory skeletons from cas_acc_bones.pak
+  (hair rides the head), texture swaps (eyes/age, `.d` paths), hair shades + `modify_all_materials`, CAP decals over the
+  real skin, normal maps never picked as a picture. `write_b3d` now writes fret-hand layers (WT's
+  `GH_Rocker_Male_Fret[_Bass]_NN_D` at frets 1/6/11/16 moving BONE_GUITAR_FRET_POS, 16 groove steps), an empty FNG1,
+  JAW1 (lip sync), HED1 (nod, incl. hair ACC bones) and LID1 (blink, lid gap measured off the lid skin).
+- Offline checker: scratchpad `b3dview.py` (env BODY, LAYER=g,p, MOUTH, BLINK, NOD) renders a .b3d without the game.
+- Still open: per-finger poses (FNG1 is empty: needs WT's gh3_hnd_guit_chord_* clips found in the paks), hair sway,
+  crowd and skinned venue parts, Vita FPS check with the disc band (25-45 parts per rocker).
+
 ## Singing on every version (2026-11-27)
 
 The user: "vocals only work on the Vita". Causes: Windows/Linux opened the mic only for tests (GHV_MIC=sdl) and
