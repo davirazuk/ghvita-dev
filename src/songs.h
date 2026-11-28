@@ -161,6 +161,7 @@ typedef struct {
     int hw_length;          // the highway's far end: 0 short, 1 normal, 2 long
     bool sudden_death;      // one missed note fails the song
     bool hard_rock;         // the rock meter falls twice as fast
+    int taps;               // modifier: 0 as charted, 1 HOPOs to taps, 2 all taps (every note played by its fret alone)
     int engine;             // 0 World Tour's rules, 1 Guitar Flash's (its timing window, misses, meter, Star Power)
     int note_steps;         // 1: the notes move in 24ths of a second (Guitar Flash's clock), 0 smooth
     int last_part, last_diff;

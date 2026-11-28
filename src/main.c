@@ -5716,13 +5716,13 @@ enum { O_SPEED, O_HIGHWAY, O_VENUE, O_BAND, O_SING, O_SINGDIFF, O_OFFSET, O_LAYO
        O_CAMERA, O_HWALPHA, O_VLIGHT, O_FLASH, O_POPUPS, O_TIMING, O_LIVE, O_VANISH, O_MISSSND, O_REAR, O_BEND, O_COUNTDOWN,
        O_RESET, O_FIVEPADS, O_DOUBLEKICK, O_EASYSUS, O_COUNTIN, O_SCREENS, O_PROGRESS, O_CUPS, O_AUTOREPRESS, O_FLATNOTES, O_NOTESIZE, O_WOBBLE, O_FIRE, O_CROWDHANDS, O_VIGNETTE, O_LYRICS, O_MENUMUSIC, O_SINGSP, O_SHRINKCHECK, O_GHOST, O_RIVAL, O_WINDOW, O_LIGHTFX, O_SONGSPEED,
        O_FRAMERATE, O_STILLCAM, O_PRESET,
-       O_BACKDROP, O_RATINGS, O_HWLEN, O_SUDDEN, O_HARDROCK, O_ENGINE, O_STEPS, O_PICK0, O_PICK1, O_PICK2, O_PICK3, O_BAND3D, O_BANDCAM, O_KEEPSING, O_VOICESTYLE, O_TOUCHFRETS, O_STRUM, O_VOFFSET, O_HAPTICS, O_CONTROLLERS, O_SHRINKNEW, O_HWLAT, O_KEYMAP, O_DISC, O_COUNT };
+       O_BACKDROP, O_RATINGS, O_HWLEN, O_SUDDEN, O_HARDROCK, O_TAPS, O_ENGINE, O_STEPS, O_PICK0, O_PICK1, O_PICK2, O_PICK3, O_BAND3D, O_BANDCAM, O_KEEPSING, O_VOICESTYLE, O_TOUCHFRETS, O_STRUM, O_VOFFSET, O_HAPTICS, O_CONTROLLERS, O_SHRINKNEW, O_HWLAT, O_KEYMAP, O_DISC, O_COUNT };
 
 // the options by subject, L and R between them
 enum { OPT_TABS = 8, OPT_TAB_MAX = 20 };
 static const char * opt_tab_names[OPT_TABS] = {"GAME", "CONTROLS", "HIGHWAY", "STAGE", "SCREEN", "GRAPHICS", "SOUND", "LIBRARY"};
 static const int opt_tabs[OPT_TABS][OPT_TAB_MAX + 1] = {
-    {O_SPEED, O_SONGSPEED, O_OFFSET, O_HWLAT, O_VOFFSET, O_WINDOW, O_ENGINE, O_STEPS, O_SUDDEN, O_HARDROCK, O_NOFAIL, O_EASYSUS, O_AUTOREPRESS, O_VANISH, O_COUNTDOWN, O_SING, O_SINGDIFF, O_KEEPSING, O_RIVAL, O_RESET, -1},
+    {O_SPEED, O_SONGSPEED, O_OFFSET, O_HWLAT, O_VOFFSET, O_WINDOW, O_ENGINE, O_STEPS, O_SUDDEN, O_HARDROCK, O_TAPS, O_NOFAIL, O_EASYSUS, O_AUTOREPRESS, O_VANISH, O_COUNTDOWN, O_SING, O_SINGDIFF, O_KEEPSING, O_RIVAL, O_RESET, -1},
     {O_CONTROLLERS, O_KEYMAP, O_STRUM, O_TOUCHFRETS, O_HAPTICS, O_LAYOUT, O_DRUMKEYS, O_FIVEPADS, O_DOUBLEKICK, O_LEFTY, O_TILT, O_REAR, O_SINGSP, -1},
     {O_HIGHWAY, O_HWALPHA, O_CAMERA, O_CUPS, O_FLATNOTES, O_NOTESIZE, O_WOBBLE, O_FIRE, -1},
     {O_VENUE, O_VLIGHT, O_BAND, O_BAND3D, O_BANDCAM, O_PICK1, O_PICK2, O_PICK3, O_PICK0, O_CROWDHANDS, O_VIGNETTE, O_SCREENS, O_FLASH, -1},
@@ -6020,6 +6020,7 @@ static void option_text(int i, char * name, char * value, size_t n)
     }
     case O_SUDDEN: strcpy(name, "Sudden death"); snprintf(value, n, "%s", cfg.sudden_death ? "On" : "Off"); break;
     case O_HARDROCK: strcpy(name, "Hard rock meter"); snprintf(value, n, "%s", cfg.hard_rock ? "On" : "Off"); break;
+    case O_TAPS: strcpy(name, "Taps"); snprintf(value, n, "%s", cfg.taps == 2 ? "All taps" : cfg.taps == 1 ? "HOPOs to taps" : "Off"); break;
     case O_ENGINE: strcpy(name, "Engine"); snprintf(value, n, "%s", cfg.engine ? "Guitar Flash" : "Stage Dive"); break;
     case O_STEPS: strcpy(name, "Note motion"); snprintf(value, n, "%s", cfg.note_steps ? "24 fps (Flash)" : "Smooth"); break;
     case O_PRESET: {
@@ -6213,6 +6214,7 @@ static void change_option(int i, int d)
     case O_HWLEN: cfg.hw_length = (cfg.hw_length + d + 3) % 3; break;
     case O_SUDDEN: cfg.sudden_death = !cfg.sudden_death; break;
     case O_HARDROCK: cfg.hard_rock = !cfg.hard_rock; break;
+    case O_TAPS: cfg.taps = (cfg.taps + (d < 0 ? 2 : 1)) % 3; break;
     case O_ENGINE: cfg.engine = !cfg.engine; break;
     case O_STEPS: cfg.note_steps = !cfg.note_steps; break;
     case O_PRESET: {

@@ -4469,6 +4469,13 @@ bool game_start(Song * song, int part, int diff)
         return false;
     }
     G.lanes = LANES;
+    if (part != PART_DRUMS && !G.vocal && cfg.taps) {
+        // the modifiers: HOPOs to taps, or every note a tap
+        Note * nn = (Note *)G.part->notes;
+        for (int i = 0; i < G.part->note_count; i++)
+            if (cfg.taps == 2 || (nn[i].flags & NOTE_HOPO))
+                nn[i].flags = (uint8_t)((nn[i].flags & ~NOTE_HOPO) | NOTE_TAP);
+    }
     if (part == PART_DRUMS)
         split_drums();
     else if (!G.vocal)

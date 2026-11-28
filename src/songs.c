@@ -1072,6 +1072,8 @@ void config_load(void)
             cfg.sudden_death = n != 0;
         else if (strcmp(k, "hard_rock") == 0)
             cfg.hard_rock = n != 0;
+        else if (strcmp(k, "taps") == 0)
+            cfg.taps = n < 0 ? 0 : n > 2 ? 2 : n;
         else if (strcmp(k, "engine") == 0) {
             cfg.engine = n == 1;
             old_flash = -1;
@@ -1296,6 +1298,7 @@ void config_save(void)
     fprintf(f, "no_ghost = %d\nnotes_look = 1\nrival = %d\nhit_window = %d\nlight_fx = %d\nmetronome = %d\nsong_speed = %d\n", cfg.no_ghost, cfg.rival, cfg.hit_window,
             cfg.light_fx, cfg.metronome, cfg.song_speed);
     fprintf(f, "still_camera = %d\nframe_rate = %d\n", cfg.still_camera, cfg.frame_rate);
+    fprintf(f, "taps = %d\n", cfg.taps);
     fprintf(f, "backdrop = %d\nhit_ratings = %d\nhw_length = %d\nsudden_death = %d\nhard_rock = %d\n",
             cfg.backdrop, cfg.hit_ratings, cfg.hw_length, cfg.sudden_death, cfg.hard_rock);
     fprintf(f, "engine = %d\nnote_steps = %d\nkeep_singing = %d\nvoice_mix = %d\nvoice_level = %d\n", cfg.engine, cfg.note_steps, cfg.keep_singing, cfg.voice_style, cfg.voice_level);
