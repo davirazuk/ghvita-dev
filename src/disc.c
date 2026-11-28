@@ -1202,14 +1202,20 @@ static char venue_dir[512];
 
 const char * disc_venue_dir(void)
 {
-    snprintf(venue_dir, sizeof(venue_dir), "%sdisc/venue3d/", plat_data_dir());
-    char done[600];
-    snprintf(done, sizeof(done), "%sdone.txt", venue_dir);
-    FILE * f = fopen(done, "r");
-    if (!f)
-        return NULL;
-    fclose(f);
-    return venue_dir;
+    // A player's own import stays in data; the same World Tour bake shipped with the game lives in assets. Either
+    // one is the real thing, so a device without an ISO still gets the disc's venues and camera shots.
+    const char * dirs[2] = { plat_data_dir(), plat_asset_dir() };
+    for (int i = 0; i < 2; i++) {
+        snprintf(venue_dir, sizeof(venue_dir), "%sdisc/venue3d/", dirs[i]);
+        char done[600];
+        snprintf(done, sizeof(done), "%sdone.txt", venue_dir);
+        FILE * f = fopen(done, "r");
+        if (f) {
+            fclose(f);
+            return venue_dir;
+        }
+    }
+    return NULL;
 }
 
 static bool disc_band_import(Disc * d, void (*progress)(float done, const char * what));
