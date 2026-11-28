@@ -1964,8 +1964,12 @@ void venue3d_draw(Venue3D * v, const Band3DDraw * cam, const float tint[3])
     if (!v)
         return;
     static float amb_was[3] = {-1, -1, -1};
+    static double amb_t = -1e9;
     float da = fabsf(venue_amb[0] - amb_was[0]) + fabsf(venue_amb[1] - amb_was[1]) + fabsf(venue_amb[2] - amb_was[2]);
-    if (fabsf(tint[0] - v->tint[0]) + fabsf(tint[1] - v->tint[1]) + fabsf(tint[2] - v->tint[2]) > 0.05f || da > 0.03f) {
+    // (the ambient light: at most ten times a second, every vertex's colour being renewed for it)
+    bool amb_due = da > 0.03f && (fabs(venue_t - amb_t) > 0.1 || da > 0.3f);
+    if (fabsf(tint[0] - v->tint[0]) + fabsf(tint[1] - v->tint[1]) + fabsf(tint[2] - v->tint[2]) > 0.05f || amb_due) {
+        amb_t = venue_t;
         // the show's colour moved: every vertex's colour again (its own light times it, the ambient added)
         memcpy(v->tint, tint, sizeof(v->tint));
         memcpy(amb_was, venue_amb, sizeof(amb_was));
