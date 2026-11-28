@@ -383,7 +383,8 @@ static bool img_decode(DImg * im)
         bw = 1, bpb = 2;            // 1_5_5_5, 5_6_5: 16-bit words (the instruments' woods)
     else
         return false;
-    if (dim != 1 || w > 4096 || hh > 4096)
+    // (a cube map, dim 3: a shiny thing's reflection; its first face is laid out as a flat picture, and stands in)
+    if ((dim != 1 && dim != 3) || w > 4096 || hh > 4096)
         return false;
     int wb = (w + bw - 1) / bw, hb = (hh + bw - 1) / bw, lb = bpb == 1 ? 0 : bpb == 2 ? 1 : bpb == 4 ? 2 : bpb == 8 ? 3 : 4;
     uint32_t pb = tiled ? (uint32_t)((wb + 31) / 32 * 32) : pitch / (uint32_t)bw;
