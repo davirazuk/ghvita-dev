@@ -3010,3 +3010,155 @@ static int write_cameras2(const char * path, const char * zone, const DEntry * e
     fclose(f);
     return count;
 }
+
+// ------------------------------------------------------------------------------------------- the venue's lightshow
+// World Tour's light rig, as its zone files have it: the lights (z_<zone>_lfx's LevelLight nodes), the housings that
+// throw the beams (its gameobjects with a lightvolumetype), the snapshots (z_<zone>_snp: per light a colour, intensity
+// and falloff; per housing where it stands, where it points, its cone and the beam's colour and density), the moods'
+// snapshots by how well the band plays (z_<zone>_lightshow_mapping) and its colour overrides. Written as <zone>.lsh:
+//   L <key> <type: 0 point, 1 spot, 2 ambient, 3 dir> <vertexlight> px py pz dx dy dz
+//   H <key> <volume: 0 none, 1 2d, 2 2d soft edge, 3 3d> px py pz
+//   C <colour> r g b                      (LightShow_OverrideColor's colours)
+//   P <colour|off> <snapshot>             (the spotlights' snapshots)
+//   M <mood> <0 poor, 1 medium, 2 good> <processor|-> <snapshot>...
+//   S <snapshot>, then its lines: l <light> r g b intensity attenstart attenend hotspot field
+//                                 h <housing> px py pz qx qy qz startradius endradius range vr vg vb density
+// (a beam shines along its quat's -z)
+static QV zone_section_t(const DEntry * e, int ne, uint32_t key, uint32_t type)
+{
+    QV r = {0};
+    for (int i = 0; i < ne; i++) {
+        if (e[i].type != type)
+            continue;
+        const uint8_t * D = e[i].data;
+        for (uint32_t o = 28; o + 20 <= e[i].size; o += 4)
+            if ((be32(D + o) & 0xFFFF00FFu) == 0x00200000u && be32(D + o + 4) == key) {
+                r.d = D, r.n = e[i].size, r.t = (uint8_t)(be32(D + o) >> 8), r.v = be32(D + o + 12);
+                return r;
+            }
+    }
+    return r;
+}
+
+static int write_lightshow(const char * path, const char * zone, const DEntry * e, int ne)
+{
+    char nm[96];
+    snprintf(nm, sizeof(nm), "z_%s_lfx_NodeArray", zone);
+    QV nodes = zone_section_t(e, ne, qb(nm), qb(".nqb"));
+    snprintf(nm, sizeof(nm), "z_%s_snapshots", zone);
+    QV snaps = zone_section(e, ne, qb(nm));
+    snprintf(nm, sizeof(nm), "z_%s_snapshot_names", zone);
+    QV names = zone_section(e, ne, qb(nm));
+    snprintf(nm, sizeof(nm), "z_%s_lightshow_mapping", zone);
+    QV map = zone_section(e, ne, qb(nm));
+    if (!qv_count(nodes) || snaps.t != 0x0A || !qv_count(names))
+        return 0;
+    FILE * f = fopen(path, "w");
+    if (!f)
+        return 0;
+    enum { NL = 256, NH = 256 };
+    static uint32_t lk[NL], hk[NH];
+    int nl = 0, nh = 0;
+    static const char * const vtypes[] = {"none", "volume2d", "volume2dsoftedge", "volume3d"};
+    for (int i = 0; i < qv_count(nodes); i++) {
+        QV n = qv_at(nodes, i);
+        uint32_t key = qv_key(qv_get(n, "name")), cls = qv_key(qv_get(n, "class")), type = qv_key(qv_get(n, "type"));
+        float pos[3] = {0, 0, 0}, q[4] = {0, 0, 0, 1};
+        cam2_vec(qv_get(n, "pos"), pos, 3);
+        if (cls == qb("levellight") && nl < NL) {
+            int t = type == qb("spot") ? 1 : type == qb("ambient") ? 2 : type == qb("dir") ? 3 : 0;
+            QV rq = qv_get(n, "rotationquat");
+            for (int a = 0; a < 4 && qv_count(rq) == 4; a++)
+                q[a] = qv_num(qv_at(rq, a), a == 3);
+            float d[3];
+            static const float down[3] = {0, -1, 0};
+            qrot(q, down, d);
+            fprintf(f, "L %08x %d %d %.4f %.4f %.4f %.4f %.4f %.4f\n", key, t, qv_flag(n, "vertexlight") ? 1 : 0, pos[0], pos[1],
+                    pos[2], d[0], d[1], d[2]);
+            lk[nl++] = key;
+        } else if (cls == qb("gameobject") && nh < NH) {
+            uint32_t vt = qv_key(qv_get(n, "lightvolumetype"));
+            int v = 0;
+            for (int k = 0; k < 4; k++)
+                if (vt == qb(vtypes[k]))
+                    v = k;
+            if (!vt)
+                continue;           // (not a light's housing)
+            fprintf(f, "H %08x %d %.4f %.4f %.4f\n", key, v, pos[0], pos[1], pos[2]);
+            hk[nh++] = key;
+        }
+    }
+    QV co = qv_get(map, "color_overrides");
+    static const char * const cols[] = {"red", "orange", "yellow", "green", "blue", "purple", "magenta", "white", "off"};
+    for (int c = 0; c < 8; c++) {
+        float v[3];
+        if (cam2_vec(qv_get(co, cols[c]), v, 3))
+            fprintf(f, "C %s %.0f %.0f %.0f\n", cols[c], v[0], v[1], v[2]);
+    }
+    QV sp = qv_get(map, "spotlight_snapshots");
+    for (int c = 0; c < 9; c++)
+        if (qv_key(qv_get(sp, cols[c])))
+            fprintf(f, "P %s %08x\n", cols[c], qv_key(qv_get(sp, cols[c])));
+    static const char * const moods[] = {"intro", "blackout", "flare", "strobe", "wash", "prelude", "exposition", "risingAction",
+                                         "tension", "climax", "fallingAction", "resolution", "pyro", "silhouette"};
+    static const char * const qual[3] = {"poor", "medium", "good"};
+    for (size_t m = 0; m < sizeof(moods) / sizeof(moods[0]); m++) {
+        QV mv = qv_get(map, moods[m]);
+        for (int k = 0; k < 3 && mv.t == 0x0A; k++) {
+            QV qv = qv_get(mv, qual[k]);
+            if (qv.t != 0x0A)
+                continue;
+            uint32_t proc = qv_key(qv_get(qv, "processor"));
+            QV list = qv_get(qv, "snapshots");
+            if (list.t != 0x0C)
+                list = zone_section(e, ne, qv_key(list));      // (a global array of them, by name)
+            fprintf(f, "M %s %d %s", moods[m], k, proc == qb("Poor_Generic") ? "poor" : proc == qb("Blackout_Generic") ? "blackout"
+                                                   : proc == qb("Flare_Generic") ? "flare" : proc == qb("Strobe_Generic") ? "strobe" : "-");
+            for (int i = 0; i < qv_count(list); i++)
+                fprintf(f, " %08x", qv_key(qv_at(list, i)));
+            fprintf(f, "\n");
+        }
+    }
+    int count = 0;
+    uint32_t it = 0, skey;
+    QV sv;
+    while (qv_member(snaps, &it, &skey, &sv)) {
+        if (sv.t != 0x0C)
+            continue;
+        // its name as the zone lists it (the moods name them by key)
+        const char * sname = NULL;
+        for (int i = 0; i < qv_count(names) && !sname; i++) {
+            const char * c = qv_str(qv_at(names, i));
+            if (c && qb(c) == skey)
+                sname = c;
+        }
+        fprintf(f, "S %08x %s\n", skey, sname ? sname : "-");
+        for (int i = 0; i < qv_count(sv); i++) {
+            QV x = qv_at(sv, i);
+            uint32_t l = qv_key(qv_get(x, "lightchecksum")), h = qv_key(qv_get(x, "housingchecksum"));
+            int li = -1, hi = -1;
+            for (int k = 0; l && k < nl && li < 0; k++)
+                if (lk[k] == l)
+                    li = k;
+            for (int k = 0; h && k < nh && hi < 0; k++)
+                if (hk[k] == h)
+                    hi = k;
+            if (li >= 0)
+                fprintf(f, "l %d %.0f %.0f %.0f %.4f %.3f %.3f %.2f %.2f\n", li, qv_num(qv_get(x, "r"), 255), qv_num(qv_get(x, "g"), 255),
+                        qv_num(qv_get(x, "b"), 255), qv_num(qv_get(x, "intensity"), 1), qv_num(qv_get(x, "attenstart"), 5),
+                        qv_num(qv_get(x, "attenend"), 10), qv_num(qv_get(x, "hotspot"), 45), qv_num(qv_get(x, "field"), 45));
+            else if (hi >= 0) {
+                float pos[3] = {0, 0, 0}, q[3] = {0, 0, 0};
+                cam2_vec(qv_get(x, "pos"), pos, 3);
+                cam2_vec(qv_get(x, "quat"), q, 3);
+                fprintf(f, "h %d %.4f %.4f %.4f %.5f %.5f %.5f %.3f %.3f %.3f %.0f %.0f %.0f %.4f\n", hi, pos[0], pos[1], pos[2], q[0], q[1],
+                        q[2], qv_num(qv_get(x, "startradius"), 0), qv_num(qv_get(x, "endradius"), 1), qv_num(qv_get(x, "range"), 8),
+                        qv_num(qv_get(x, "volumecolorred"), 255), qv_num(qv_get(x, "volumecolorgreen"), 255),
+                        qv_num(qv_get(x, "volumecolorblue"), 255), qv_num(qv_get(x, "volumedensity"), 0.5f));
+            }
+        }
+        count++;
+    }
+    fclose(f);
+    return count;
+}

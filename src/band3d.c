@@ -1897,21 +1897,32 @@ static bool off_screen(const float mv[16], const float lo[3], const float hi[3])
     return behind == 8 || (behind == 0 && (left == 8 || right == 8 || up == 8 || down == 8));
 }
 
+// World Tour's ambient light on the venue (its lightshow's), added to every vertex's own light
+static float venue_amb[3];
+
+void venue3d_ambient(const float amb[3])
+{
+    memcpy(venue_amb, amb, sizeof(venue_amb));
+}
+
 void venue3d_draw(Venue3D * v, const Band3DDraw * cam, const float tint[3])
 {
     if (!v)
         return;
-    if (fabsf(tint[0] - v->tint[0]) + fabsf(tint[1] - v->tint[1]) + fabsf(tint[2] - v->tint[2]) > 0.05f) {
-        // the show's colour moved: every vertex's colour again (its own light times it)
+    static float amb_was[3] = {-1, -1, -1};
+    float da = fabsf(venue_amb[0] - amb_was[0]) + fabsf(venue_amb[1] - amb_was[1]) + fabsf(venue_amb[2] - amb_was[2]);
+    if (fabsf(tint[0] - v->tint[0]) + fabsf(tint[1] - v->tint[1]) + fabsf(tint[2] - v->tint[2]) > 0.05f || da > 0.03f) {
+        // the show's colour moved: every vertex's colour again (its own light times it, the ambient added)
         memcpy(v->tint, tint, sizeof(v->tint));
-        int t[3];
+        memcpy(amb_was, venue_amb, sizeof(amb_was));
+        int t[3], am[3];
         for (int c = 0; c < 3; c++)
-            t[c] = (int)(tint[c] * 256);
+            t[c] = (int)(tint[c] * 256), am[c] = (int)(venue_amb[c] * 255);
         for (int i = 0; i < v->nparts; i++) {
             V3Part * p = &v->parts[i];
             for (int k = 0; k < p->vc; k++) {
                 const uint8_t * l = p->light + k * 3;
-                int r = l[0] * t[0] >> 8, g = l[1] * t[1] >> 8, b = l[2] * t[2] >> 8;
+                int r = (l[0] * t[0] >> 8) + am[0], g = (l[1] * t[1] >> 8) + am[1], b = (l[2] * t[2] >> 8) + am[2];
                 p->col[k] = (uint32_t)(r > 255 ? 255 : r) | (uint32_t)(g > 255 ? 255 : g) << 8 | (uint32_t)(b > 255 ? 255 : b) << 16 | 0xff000000u;
             }
             p->vb_col_old = true;
@@ -1956,6 +1967,75 @@ void venue3d_draw(Venue3D * v, const Band3DDraw * cam, const float tint[3])
         gfx_mesh_vbo(mv, p->tex, w->vb_xyz, p->xyz, w->vb_uv, p->uv, 8, w->vb_col, p->col, w->vb_idx, p->idx, p->tc * 3);
     }
     gfx_mesh_cull(0);
+    gfx_blend(BLEND_ALPHA);
+    gfx_mesh_state(true, 0.45f);
+}
+
+// World Tour's beams (its lightshow's housings, lightshow.c): a cone each from the lamp along its beam, added on, its
+// edges soft (brighter where it faces the lens, as the volume's 2D soft edge does) and fading at both ends (the
+// falloff_topandbottom texture); the depth tested, not written
+void venue3d_draw_beams(const Band3DDraw * cam, const float (*pos)[3], const float (*dir)[3], const float (*rad)[3],
+                        const float (*col)[3], int n)
+{
+    enum { SEG = 14, RINGS = 4 };
+    static const float along[RINGS] = {0, 0.1f, 0.55f, 1}, fade[RINGS] = {0.25f, 1, 0.5f, 0};
+    static float xyz[SEG * RINGS * 3];
+    static float uv[SEG * RINGS * 2];
+    static uint32_t c4[SEG * RINGS];
+    static uint16_t idx[SEG * (RINGS - 1) * 6];
+    float mv[16], CW[3][3];
+    camera(cam, false, mv, CW);
+    // the lens in the stage's axes
+    float cp = cosf(cam->cam_pitch), sp = sinf(cam->cam_pitch), cy = cosf(cam->cam_yaw), sy = sinf(cam->cam_yaw);
+    float f[3] = {-sy * cp, -sp, -cy * cp}, eye[3];
+    for (int c = 0; c < 3; c++)
+        eye[c] = -cam->pos[c] - f[c] * cam->cam_dist;
+    int ni = 0;
+    for (int r = 0; r + 1 < RINGS; r++)
+        for (int k = 0; k < SEG; k++) {
+            uint16_t a = (uint16_t)(r * SEG + k), b = (uint16_t)(r * SEG + (k + 1) % SEG);
+            uint16_t t6[6] = {a, b, (uint16_t)(b + SEG), a, (uint16_t)(b + SEG), (uint16_t)(a + SEG)};
+            memcpy(idx + ni, t6, sizeof(t6));
+            ni += 6;
+        }
+    gfx_blend(BLEND_ADD);
+    gfx_mesh_state(false, 0.0f);
+    for (int b = 0; b < n; b++) {
+        const float * P = pos[b], * D = dir[b];
+        // two axes across the beam
+        float u[3] = {D[1], -D[0], 0};
+        if (fabsf(D[2]) > 0.9f)
+            u[0] = 0, u[1] = D[2], u[2] = -D[1];
+        float ul = sqrtf(u[0] * u[0] + u[1] * u[1] + u[2] * u[2]);
+        for (int c = 0; c < 3; c++)
+            u[c] /= ul;
+        float w[3] = {D[1] * u[2] - D[2] * u[1], D[2] * u[0] - D[0] * u[2], D[0] * u[1] - D[1] * u[0]};
+        float r0 = fmaxf(rad[b][0], 0.04f), r1 = fmaxf(rad[b][1], r0), len = rad[b][2];
+        for (int r = 0; r < RINGS; r++) {
+            float t = along[r], radius = r0 + (r1 - r0) * t;
+            for (int k = 0; k < SEG; k++) {
+                float an = (float)k / SEG * 6.2831853f, ca = cosf(an), sa = sinf(an);
+                float nrm[3], * v = xyz + (r * SEG + k) * 3;
+                for (int c = 0; c < 3; c++) {
+                    nrm[c] = u[c] * ca + w[c] * sa;
+                    v[c] = P[c] + D[c] * len * t + nrm[c] * radius;
+                }
+                float e[3] = {eye[0] - v[0], eye[1] - v[1], eye[2] - v[2]};
+                float el = sqrtf(e[0] * e[0] + e[1] * e[1] + e[2] * e[2]) + 1e-5f;
+                float face = fabsf(nrm[0] * e[0] + nrm[1] * e[1] + nrm[2] * e[2]) / el;
+                float a = fade[r] * face * face * 0.55f;
+                int A = (int)(a * 255);
+                uint32_t rgb = 0;
+                for (int c = 0; c < 3; c++) {
+                    int x = (int)(col[b][c] * 255);
+                    rgb |= (uint32_t)(x > 255 ? 255 : x) << (8 * c);
+                }
+                c4[r * SEG + k] = rgb | (uint32_t)(A > 255 ? 255 : A) << 24;
+                uv[(r * SEG + k) * 2] = 0.5f, uv[(r * SEG + k) * 2 + 1] = 0.5f;
+            }
+        }
+        gfx_mesh_xf(mv, NULL, xyz, uv, 8, c4, idx, ni);
+    }
     gfx_blend(BLEND_ALPHA);
     gfx_mesh_state(true, 0.45f);
 }

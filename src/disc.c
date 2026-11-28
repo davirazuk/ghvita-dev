@@ -1022,6 +1022,7 @@ static void angles_quat(const float a[3], float q[4])
 // QBs), in the stage's axes: "<member> eye.x eye.y eye.z fwd.x fwd.y fwd.z up.x up.y up.z hfov" a line (a camera
 // looks down its +z, +y up), then who it keeps framed (-1 none), their head (0) or chest (1), and where on the
 // screen that lands (x right, y down, -1..1) [gd-game-04/docs/venues.md, section 3]
+static int write_lightshow(const char * path, const char * zone, const DEntry * e, int ne);
 static int write_cameras2(const char * path, const char * zone, const DEntry * e, int ne, float marks[4][3],
                           float angles[4][3]);
 
@@ -1245,7 +1246,7 @@ static bool disc_band_import(Disc * d, void (*progress)(float done, const char *
 
 // the importer's version: raised whenever it makes the venues or the band better, so a device that imported with an
 // older build imports again from the image (kept for that) after the update
-#define DISC_IMPORT_VER 6
+#define DISC_IMPORT_VER 7
 
 static void import_stamp_path(char * out, size_t n)
 {
@@ -1408,6 +1409,8 @@ bool disc_import(const char * iso, void (*progress)(float done, const char * wha
             plat_log("disc: %s: %d camera shots", zones[z], write_cameras(cpath, e, ne, marks, angles));
             snprintf(cpath, sizeof(cpath), "%s%s.cam2", dir, zones[z]);
             plat_log("disc: %s: %d World Tour shots", zones[z], write_cameras2(cpath, zones[z], e, ne, marks, angles));
+            snprintf(cpath, sizeof(cpath), "%s%s.lsh", dir, zones[z]);
+            plat_log("disc: %s: %d lightshow snapshots", zones[z], write_lightshow(cpath, zones[z], e, ne));
         }
         int tris = 0;
         for (int i = 0; i < ps.n; i++) {

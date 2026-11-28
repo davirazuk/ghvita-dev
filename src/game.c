@@ -14,6 +14,7 @@
 #include "res.h"
 #include "disc.h"
 #include "wtcam.h"
+#include "lightshow.h"
 #ifndef __vita__
 #include <SDL2/SDL.h>
 #endif
@@ -166,6 +167,7 @@ static struct {
     double wave_t;
     double strobe_t;                    // a chorus came in: the stage strobes
     int cue_i, cue_mode, cue_step;      // the chart's light show: the next cue, the look it's in, its keyframe
+    int show_step;                      // the look's keyframe (World Tour's lightshow steps its snapshots on it)
     int auto_mode, show_mode;           // the look the section's name calls for (no light show in the chart); this frame's
     double auto_t;
     double cue_t, flare_t, flare_len;   // when the look began; a flare's flash
@@ -628,6 +630,8 @@ static void pick_venue(const Song * song)
 #endif
             G.cine_real = -1;
             G.wt = G.venue3d && wtcam_load(zone);
+            if (!(G.venue3d && ls_load(zone)))
+                ls_load(NULL);          // (none: the game's own lighting)
 #ifndef __vita__
             if (getenv("GHV_OLDCAM"))
                 G.wt = false;           // tests: the game's own director on a disc venue
@@ -2097,17 +2101,70 @@ static void draw_cine_back(double beat, float pulse)
         bool night = venue3d_disc(G.venue3d);      // the disc's own venue: World Tour's dark, the show's colour on it
         for (int i = 0; i < 3; i++)
             lit[i] = night ? 0.22f + 0.42f * G.stage_col[i] : fminf(1.25f, 0.55f + 0.6f * G.stage_col[i]);
+        if (ls_ready()) {
+            // World Tour's own lightshow: the mood the song's look is, its snapshots stepped on its keyframes, the
+            // snapshots of how well the band's playing
+            static const int mood[] = {[CUE_NONE] = LS_WASH, [CUE_VERSE] = LS_EXPOSITION, [CUE_CHORUS] = LS_CLIMAX,
+                                       [CUE_COOL] = LS_PRELUDE, [CUE_WARM] = LS_WASH, [CUE_DISCHORD] = LS_TENSION,
+                                       [CUE_STOMP] = LS_FLARE, [CUE_HARMONY] = LS_RESOLUTION, [CUE_FRENZY] = LS_CLIMAX,
+                                       [CUE_SILHOUETTE] = LS_SILHOUETTE, [CUE_SILHOUETTE_SPOT] = LS_SILHOUETTE,
+                                       [CUE_SEARCH] = LS_RISING, [CUE_STROBE_SLOW] = LS_STROBE, [CUE_STROBE_FAST] = LS_STROBE,
+                                       [CUE_BLACK_SLOW] = LS_BLACKOUT, [CUE_BLACK_FAST] = LS_BLACKOUT,
+                                       [CUE_BLACK_SPOT] = LS_BLACKOUT, [CUE_BRE] = LS_CLIMAX, [CUE_INTRO] = LS_INTRO};
+            int sm = G.show_mode, m = sm >= 0 && sm < (int)(sizeof(mood) / sizeof(mood[0])) ? mood[sm] : LS_WASH;
+            if (sm == CUE_NONE)
+                m = G.t < G.intro_end ? LS_INTRO : G.t > G.last_note_end ? LS_RESOLUTION : LS_WASH;
+            int q = G.rock < 0.33f ? 0 : G.rock < 0.66f ? 1 : 2;
+            ls_update(G.t, m, G.show_step, q);
+            // a strobe: its snapshot flashing on the sixteenths (eighths for a slow one), dark between
+            double div = sm == CUE_STROBE_SLOW ? 2 : 4;
+            ls_strobe(m != LS_STROBE || fmod(beat * div, 1) < 0.5);
+            // its ambient light added to the venue's own, which stays as the disc lit it (World Tour's night)
+            float amb[3] = {0, 0, 0};
+            if (night)
+                ls_ambient(amb);
+            for (int i = 0; night && i < 3; i++)
+                amb[i] *= 0.5f, lit[i] = 0.62f;
+            venue3d_ambient(amb);
+        } else {
+            static const float none[3] = {0, 0, 0};
+            venue3d_ambient(none);
+        }
         // the night behind everything
         gfx_rect_grad(0, 0, SCREEN_W, SCREEN_H, RGBA((int)(14 * lit[0]), (int)(12 * lit[1]), (int)(26 * lit[2]), 255), RGBA(4, 3, 8, 255));
         band3d_begin(true);
         venue3d_draw(G.venue3d, &cam, lit);
+        const LsBeam * bm;
+        int nb = ls_ready() ? ls_beams(&bm) : 0;
+#ifndef __vita__
+        if (getenv("GHV_NOBEAMS"))
+            nb = 0;             // (a test: the venue without them)
+#endif
+        if (nb) {
+            static float bp[256][3], bd[256][3], br[256][3], bc[256][3];
+            for (int i = 0; i < nb && i < 256; i++) {
+                memcpy(bp[i], bm[i].pos, 12);
+                memcpy(bd[i], bm[i].dir, 12);
+                br[i][0] = bm[i].r0, br[i][1] = bm[i].r1, br[i][2] = bm[i].range;
+                memcpy(bc[i], bm[i].col, 12);
+            }
+#ifndef __vita__
+            if (getenv("GHV_BEAMLOG") && ((int)(G.t * 60)) % 120 == 0)
+                plat_log("beams %d: %.2f %.2f %.2f dir %.2f %.2f %.2f r %.2f %.2f %.2f col %.2f %.2f %.2f", nb, bp[0][0], bp[0][1],
+                         bp[0][2], bd[0][0], bd[0][1], bd[0][2], br[0][0], br[0][1], br[0][2], bc[0][0], bc[0][1], bc[0][2]);
+#endif
+            venue3d_draw_beams(&cam, (const float (*)[3])bp, (const float (*)[3])bd, (const float (*)[3])br,
+                               (const float (*)[3])bc, nb < 256 ? nb : 256);
+        }
         band3d_end();
         gfx_2d();
         if (!cfg.light_fx) {
             // the rig's lamps as a lens sees them: a few soft discs high up, in the show's colours
             const Sprite * dot = atlas_get(res.stage, "dot");
             gfx_blend(BLEND_ADD);
-            for (int i = 0; i < 5; i++) {
+            // (World Tour's own shots on its own venue: its rig's beams are the venue's light volumes, drawn with
+            // it; the soft lamps and the swept beams here stood in for them)
+            for (int i = 0; i < (G.wt ? 0 : 5); i++) {
                 uint32_t k = (uint32_t)(i * 2654435761u + G.cine_slot * 40503u);
                 float bx = (float)(k >> 8 & 1023) / 1023 * (SCREEN_W + 300) - 150 - c.yaw * 700;
                 float by = 10 + (float)(k >> 18 & 255) / 255 * 120 - c.pitch * 300;
@@ -2118,7 +2175,7 @@ static void draw_cine_back(double beat, float pulse)
             // the rig's beams through the haze, sweeping on the beat (a fan of them in Star Power and when it's loud),
             // and a low wash of haze lit by them: the stage behind a close shot was standing still
             const float uvq[4][2] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
-            int beams = G.sp_active ? 7 : 3 + (int)(3 * G.band_loud);
+            int beams = G.wt ? 0 : G.sp_active ? 7 : 3 + (int)(3 * G.band_loud);
             float sweep = (float)beat * 3.14159265f / 2;
             for (int i = 0; i < beams; i++) {
                 float ox = (i + 0.5f) / beams * (SCREEN_W + 240) - 120 - c.yaw * 520, oy = -30 - c.pitch * 260;
@@ -2375,6 +2432,7 @@ static void draw_stage(void)
             mode = CUE_VERSE;
     }
     G.show_mode = mode;
+    G.show_step = mstep;
     if (mode != CUE_NONE) {
         // the chart's own show: the look its lighting cue asks for, stepped on by its keyframes
         int st = ((mstep % 3) + 3) % 3;

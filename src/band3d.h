@@ -70,3 +70,6 @@ const float * venue3d_mark(const Venue3D * v, int role);        // where a membe
 void venue3d_draw(Venue3D * v, const Band3DDraw * cam, const float tint[3]);    // cam->pos: the stage's origin from the camera's target
 bool venue3d_disc(const Venue3D * v);           // from the player's own World Tour disc (graded as World Tour's night)
 bool venue3d_blocked(const Venue3D * v, const float from[3], const float to[3]);   // the venue's in the way between two places
+void venue3d_draw_beams(const Band3DDraw * cam, const float (*pos)[3], const float (*dir)[3], const float (*rad)[3],
+                        const float (*col)[3], int n);
+void venue3d_ambient(const float amb[3]);     // an ambient light added to the venue's own (0: none)

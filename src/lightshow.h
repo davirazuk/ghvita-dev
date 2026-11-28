@@ -1,0 +1,28 @@
+// World Tour's lightshow on its own venues: the zone's lights and beam housings, its snapshots (what every light and
+// beam does), the moods' snapshots by how well the band plays, played as World Tour's lightshow plays them
+// (lightshow.qb: a mood enters on its first snapshot, its events step it on, blending over the lightshow's time)
+#pragma once
+#include <stdbool.h>
+
+enum { LS_INTRO, LS_BLACKOUT, LS_FLARE, LS_STROBE, LS_WASH, LS_PRELUDE, LS_EXPOSITION, LS_RISING, LS_TENSION, LS_CLIMAX,
+       LS_FALLING, LS_RESOLUTION, LS_PYRO, LS_SILHOUETTE, LS_MOODS };
+
+typedef struct {
+    float pos[3], dir[3];       // where it hangs and where its beam goes
+    float r0, r1, range;        // the cone's radius at the lamp and at its end, and how far
+    float col[3];               // the beam's colour x density (0..1)
+    int kind;                   // 1 a flat beam, 2 soft edged, 3 a solid one
+} LsBeam;
+
+bool ls_load(const char * zone);            // <venue dir>/<zone>.lsh; false: the venue has none
+bool ls_ready(void);
+// the song's look now: mood (LS_*), step (each new one moves to the mood's next snapshot), quality (0 poor, 1 medium,
+// 2 good); t in seconds
+void ls_update(double t, int mood, int step, int quality);
+void ls_strobe(bool on);                    // a strobe's flash (the snapshot's own), off between
+int ls_beams(const LsBeam ** out);
+// the ambient light's colour x intensity (World Tour's light on everything that isn't near a lamp)
+void ls_ambient(float out[3]);
+// a light's colour x intensity and falloff now (index as the file lists them); false: off or none
+int ls_light_count(void);
+bool ls_light(int i, float pos[3], float col[3], float * a0, float * a1, int * type);
