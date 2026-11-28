@@ -1231,16 +1231,22 @@ static void import_stamp_path(char * out, size_t n)
 
 bool disc_import_current(void)
 {
-    char p[600];
-    import_stamp_path(p, sizeof(p));
-    FILE * f = fopen(p, "r");
-    int v = 0;
-    if (f) {
-        if (fscanf(f, "%d", &v) != 1)
-            v = 0;
-        fclose(f);
+    // The shipped bake counts as current: no ISO is needed on a device that got the baked release.
+    const char * dirs[2] = { plat_data_dir(), plat_asset_dir() };
+    for (int i = 0; i < 2; i++) {
+        char p[600];
+        snprintf(p, sizeof(p), "%sdisc/import.txt", dirs[i]);
+        FILE * f = fopen(p, "r");
+        int v = 0;
+        if (f) {
+            if (fscanf(f, "%d", &v) != 1)
+                v = 0;
+            fclose(f);
+        }
+        if (v >= DISC_IMPORT_VER)
+            return true;
     }
-    return v >= DISC_IMPORT_VER;
+    return false;
 }
 
 bool disc_import(const char * iso, void (*progress)(float done, const char * what))
