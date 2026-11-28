@@ -2567,14 +2567,19 @@ static bool build_rocker(Disc * d, const BWho * w, const char * dir, BSke ske[4]
 const char * disc_band_dir(void)
 {
     static char dir[600];
-    snprintf(dir, sizeof(dir), "%sdisc/band3d/", plat_data_dir());
-    char done[700];
-    snprintf(done, sizeof(done), "%sband.txt", dir);
-    FILE * f = fopen(done, "r");
-    if (!f)
-        return NULL;
-    fclose(f);
-    return dir;
+    // data is a player's own import; assets is the World Tour bake shipped in the release. Both are real.
+    const char * dirs[2] = { plat_data_dir(), plat_asset_dir() };
+    for (int i = 0; i < 2; i++) {
+        snprintf(dir, sizeof(dir), "%sdisc/band3d/", dirs[i]);
+        char done[700];
+        snprintf(done, sizeof(done), "%sband.txt", dir);
+        FILE * f = fopen(done, "r");
+        if (f) {
+            fclose(f);
+            return dir;
+        }
+    }
+    return NULL;
 }
 
 // World Tour's rockers from the disc: true when every one was made
