@@ -813,6 +813,94 @@ Sprite sprite_whole(Tex * t)
     return s;
 }
 
+// ------------------------------------------------------------------------------------ drawing into a picture
+// A second camera's view drawn into a texture (World Tour's jumbotron). The Vita draws it into the texture itself
+// (vitaGL's framebuffer objects; its copy from the screen reads the pixels back and stalls the GPU); a PC and a phone
+// draw it in the screen's corner first and copy it in (OpenGL 1.1 and ES 1.1 both have the copy), the frame drawn over
+static bool tgt_on;
+static int tgt_w, tgt_h;
+#ifdef __vita__
+static GLuint tgt_fbo, tgt_fbo_tex;
+#endif
+
+static void pic_view(int * vx, int * vy, int * vw, int * vh, int * fw, int * fh)
+{
+    if (tgt_on) {
+        *vx = *vy = 0, *vw = *fw = tgt_w, *vh = *fh = tgt_h;
+        return;
+    }
+#ifndef __vita__
+    plat_view(vx, vy, vw, vh, fw, fh);
+#else
+    *vx = *vy = 0, *vw = *fw = SCREEN_W, *vh = *fh = SCREEN_H;
+#endif
+}
+
+Tex * gfx_target_new(int w, int h)
+{
+    uint8_t * px = calloc((size_t)w * h, 4);
+    if (!px)
+        return NULL;
+    for (int i = 0; i < w * h; i++)
+        px[i * 4 + 3] = 255;
+    Tex * t = tex_rgba(px, w, h, 0);
+    free(px);
+    return t;
+}
+
+bool gfx_target_begin(Tex * t)
+{
+    if (!t || tgt_on)
+        return false;
+    gfx_flush();
+#ifdef __vita__
+    if (!tgt_fbo)
+        glGenFramebuffers(1, &tgt_fbo);
+    glBindFramebuffer(GL_FRAMEBUFFER, tgt_fbo);
+    if (tgt_fbo_tex != t->id) {
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, t->id, 0);
+        tgt_fbo_tex = t->id;
+    }
+#endif
+    tgt_on = true;
+    tgt_w = t->w, tgt_h = t->h;
+    glDisable(GL_SCISSOR_TEST);
+    glViewport(0, 0, tgt_w, tgt_h);
+    glClearColor(0, 0, 0, 1);
+    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+    return true;
+}
+
+void gfx_target_end(Tex * t)
+{
+    if (!tgt_on)
+        return;
+    gfx_flush();
+    glDisable(GL_SCISSOR_TEST);
+#ifdef __vita__
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    glViewport(0, 0, SCREEN_W, SCREEN_H);
+#else
+    glBindTexture(GL_TEXTURE_2D, t->id);
+    glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, 0, t->w, t->h);
+#endif
+    current_tex = NULL;
+    tgt_on = false;
+}
+
+// a target's picture as the screen's picture is read (its first row the bottom): turned the right way up
+void gfx_tex_flip(bool on)
+{
+    gfx_flush();
+    glMatrixMode(GL_TEXTURE);
+    glLoadIdentity();
+    if (on) {
+        glTranslatef(0, 1, 0);
+        glScalef(1, -1, 1);
+    }
+    glMatrixMode(GL_MODELVIEW);
+}
+
 void gfx_begin(float r, float g, float b)
 {
     draw_calls = 0;
@@ -824,7 +912,7 @@ void gfx_begin(float r, float g, float b)
 #else
     // a window or a phone's screen of any shape: black all over, then the picture as big as fits, in the middle
     int vx, vy, vw, vh, fw, fh, ps[4];
-    plat_view(&vx, &vy, &vw, &vh, &fw, &fh);
+    pic_view(&vx, &vy, &vw, &vh, &fw, &fh);
     bool pass = plat_pass_scissor(ps);      // a second view of a menu: only its own stretch of the screen
     if (pass) {
         glEnable(GL_SCISSOR_TEST);
@@ -876,7 +964,7 @@ void gfx_below_begin(float below)
 #ifndef __vita__
     gfx_flush();
     int vx, vy, vw, vh, fw, fh;
-    plat_view(&vx, &vy, &vw, &vh, &fw, &fh);
+    pic_view(&vx, &vy, &vw, &vh, &fw, &fh);
     glViewport(vx, 0, vw, vy);         // as wide as the picture (its sides are off the screen too)
     glMatrixMode(GL_PROJECTION);
     glLoadIdentity();
@@ -894,7 +982,7 @@ void gfx_2d_tall(float below)
 #ifndef __vita__
     gfx_flush();
     int vx, vy, vw, vh, fw, fh;
-    plat_view(&vx, &vy, &vw, &vh, &fw, &fh);
+    pic_view(&vx, &vy, &vw, &vh, &fw, &fh);
     glViewport(vx, 0, vw, vy + vh);
     glMatrixMode(GL_PROJECTION);
     glLoadIdentity();
@@ -911,7 +999,7 @@ void gfx_below_end(void)
 #ifndef __vita__
     gfx_flush();
     int vx, vy, vw, vh, fw, fh;
-    plat_view(&vx, &vy, &vw, &vh, &fw, &fh);
+    pic_view(&vx, &vy, &vw, &vh, &fw, &fh);
     glViewport(vx, vy, vw, vh);
 #endif
 }
@@ -924,7 +1012,7 @@ void gfx_2d(void)
 #ifndef __vita__
     {
         int vx, vy, vw, vh, fw, fh;
-        plat_view(&vx, &vy, &vw, &vh, &fw, &fh);
+        pic_view(&vx, &vy, &vw, &vh, &fw, &fh);
         glViewport(vx, vy, vw, vh);         // (gfx_2d_tall widens it)
     }
 #endif
@@ -948,11 +1036,8 @@ void gfx_2d_xform(float s, float ox, float oy)
 void gfx_clip(float x, float y, float w, float h)
 {
     gfx_flush();
-    int vx = 0, vy = 0, vw = SCREEN_W, vh = SCREEN_H;
-#ifndef __vita__
-    int fw, fh;
-    plat_view(&vx, &vy, &vw, &vh, &fw, &fh);
-#endif
+    int vx = 0, vy = 0, vw = SCREEN_W, vh = SCREEN_H, fw, fh;
+    pic_view(&vx, &vy, &vw, &vh, &fw, &fh);
     glEnable(GL_SCISSOR_TEST);
     int sx = vx + (int)(x * vw / SCREEN_W), sy = vy + (int)((SCREEN_H - y - h) * vh / SCREEN_H);
     int sw = (int)(w * vw / SCREEN_W + 1), sh = (int)(h * vh / SCREEN_H + 1);

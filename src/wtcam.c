@@ -488,3 +488,26 @@ bool wtcam_view(double t, WtView * out)
     }
     return true;
 }
+
+// World Tour's jumbotron camera (guitar_movies.qb: the zone's closeups, else its singer shots, each its first
+// camera, still, five seconds before the next)
+bool wtcam_feed(double t, WtView * out)
+{
+    int a = find_arr("closeups");
+    if (a < 0)
+        a = find_arr("singer");
+    if (a < 0 || !W.count[a])
+        return false;
+    int n = W.count[a], k = (int)(t > 0 ? t / 5 : 0) % n;
+    for (int tries = 0; tries < n; tries++, k = (k + 1) % n) {
+        const Shot * s = &W.shot[W.first[a] + k];
+        if (s->ctl < 0 || !s->ncam)
+            continue;
+        memset(out, 0, sizeof(*out));
+        out->a = out->b = s->cam[0];
+        out->fov_scale = 1;
+        out->note = -1;
+        return true;
+    }
+    return false;
+}

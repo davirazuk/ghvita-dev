@@ -2964,7 +2964,7 @@ static int write_cameras2(const char * path, const char * zone, const DEntry * e
     static const char * const suffix[] = {"", "_moments", "_guitarist", "_singer", "_bassist", "_drummer", "_solo",
                                           "_single", "_special", "_audience", "_zoom", "_spotlight", "_intro",
                                           "_fastintro", "_win", "_lose", "_encore", "_preencore", "_headtohead",
-                                          "_no_band", "_good", "_normal", "_poor", "_2p"};
+                                          "_no_band", "_good", "_normal", "_poor", "_2p", "_closeups"};
     static const char * const controls[] = {"CameraCuts_StaticCamControl", "CameraCuts_TwoCam", "CameraCuts_HandCam",
                                             "CameraCuts_Orbit", "CameraCuts_OrbitAndMorphTwoCam", "CameraCuts_Pan",
                                             "CameraCuts_HandCamZoom2", "CameraCuts_QuickZoom", "CameraCuts_ThreePos",

@@ -1688,7 +1688,8 @@ typedef struct {
     bool vb_tried, vb_col_old;
     bool one_sided;             // World Tour draws only its front (its walls: a shot from behind one sees through it)
     bool glow;                  // a light volume (a spot's beam): added onto what's behind, never in front of it
-    uint8_t acols, arows, afps, fx;     // a flipbook (fx 1: cols x rows frames at fps) or fire (fx 2)
+    uint8_t acols, arows, afps, fx;
+    uint8_t alpha;                      // see-through (a screen's overlay): its opacity x 255, 0 solid     // a flipbook (fx 1: cols x rows frames at fps) or fire (fx 2)
     float * uv0;                // (a flipbook's or fire's own UVs, which its frame or flicker moves)
     int frame;
 } V3Part;
@@ -1776,11 +1777,14 @@ Venue3D * venue3d_load(const char * zone)
         p->one_sided = tex[16] == 1;
         p->glow = tex[17] == 0x0b;
         p->acols = (uint8_t)tex[18], p->arows = (uint8_t)tex[19], p->afps = (uint8_t)tex[20], p->fx = (uint8_t)tex[21];
-        if (p->fx > 2 || (p->fx == 1 && (!p->acols || !p->arows || !p->afps)))
+        p->alpha = (uint8_t)tex[22];
+        if (p->fx > 3 || (p->fx == 1 && (!p->acols || !p->arows || !p->afps)))
             p->fx = 0;
         p->glow |= p->fx == 2;          // (fire: added on, like the beams)
+        if (p->fx == 3)
+            plat_log("venue3d: part %d is the jumbotron (%d triangles)", i, p->tc);
         p->frame = -1;
-        tex[16] = tex[17] = tex[18] = tex[19] = tex[20] = tex[21] = 0;
+        tex[16] = tex[17] = tex[18] = tex[19] = tex[20] = tex[21] = tex[22] = 0;
         int32_t c[3];
         memcpy(c, d + at + 32, 12);
         at += 44;
@@ -1922,10 +1926,26 @@ void venue3d_time(double t)
     venue_t = t;
 }
 
+// the jumbotron's live picture (NULL: the screen's own)
+static Tex * venue_feed;
+
+void venue3d_feed(Tex * t)
+{
+    venue_feed = t;
+}
+
+bool venue3d_has_feed(const Venue3D * v)
+{
+    for (int i = 0; v && i < v->nparts; i++)
+        if (v->parts[i].fx == 3)
+            return true;
+    return false;
+}
+
 // a flipbook's frame, or a fire's flicker: its UVs moved (on the CPU: these are a few small meshes)
 static bool venue_fx_uv(V3Part * p)
 {
-    if (!p->fx)
+    if (!p->fx || p->fx == 3)
         return false;
     if (!p->uv0) {
         p->uv0 = malloc((size_t)p->vc * 8);
@@ -1988,7 +2008,8 @@ void venue3d_draw(Venue3D * v, const Band3DDraw * cam, const float tint[3])
             for (int k = 0; k < p->vc; k++) {
                 const uint8_t * l = p->light + k * 3;
                 int r = (l[0] * t[0] >> 8) + am[0], g = (l[1] * t[1] >> 8) + am[1], b = (l[2] * t[2] >> 8) + am[2];
-                p->col[k] = (uint32_t)(r > 255 ? 255 : r) | (uint32_t)(g > 255 ? 255 : g) << 8 | (uint32_t)(b > 255 ? 255 : b) << 16 | 0xff000000u;
+                p->col[k] = (uint32_t)(r > 255 ? 255 : r) | (uint32_t)(g > 255 ? 255 : g) << 8 | (uint32_t)(b > 255 ? 255 : b) << 16 |
+                           (uint32_t)(p->alpha ? p->alpha : 255) << 24;
             }
             p->vb_col_old = true;
         }
@@ -2000,16 +2021,19 @@ void venue3d_draw(Venue3D * v, const Band3DDraw * cam, const float tint[3])
     if (getenv("GHV_V3ONLY"))           // tests: only these parts ("a b"), to find one
         sscanf(getenv("GHV_V3ONLY"), "%d %d", &lo, &hi);
 #endif
-    bool culling = false, glowing = false;
-    // the solid venue, then the beams of light over it (added on, drawn last, leaving the depth alone)
-    for (int pass = 0; pass < 2; pass++)
+    bool culling = false;
+    int in_pass = 0;
+    // the solid venue, then what's seen through (a screen's overlay), then the beams of light over it (added on, drawn
+    // last); the last two leave the depth alone
+    for (int pass = 0; pass < 3; pass++)
     for (int i = 0; i < v->nparts; i++) {
         const V3Part * p = &v->parts[i];
-        if (i < lo || i > hi || p->glow != (pass == 1))
+        int its = p->glow ? 2 : p->alpha ? 1 : 0;
+        if (i < lo || i > hi || its != pass)
             continue;
-        if (pass && !glowing) {
-            glowing = true;
-            gfx_blend(BLEND_ADD);
+        if (pass != in_pass) {
+            in_pass = pass;
+            gfx_blend(pass == 2 ? BLEND_ADD : BLEND_ALPHA);
             gfx_mesh_state(false, 0.004f);
         }
         V3Part * w = &v->parts[i];
@@ -2031,7 +2055,13 @@ void venue3d_draw(Venue3D * v, const Band3DDraw * cam, const float tint[3])
         // the disc's front faces wind anticlockwise on the screen here
         if (p->one_sided != culling)
             gfx_mesh_cull((culling = p->one_sided) ? 1 : 0);
-        gfx_mesh_vbo(mv, p->tex, w->vb_xyz, p->xyz, w->vb_uv, p->uv, 8, w->vb_col, p->col, w->vb_idx, p->idx, p->tc * 3);
+        bool feed = p->fx == 3 && venue_feed;
+        if (feed)
+            gfx_tex_flip(true);
+        gfx_mesh_vbo(mv, feed ? venue_feed : p->tex, w->vb_xyz, p->xyz, w->vb_uv, p->uv, 8, w->vb_col, p->col, w->vb_idx, p->idx,
+                     p->tc * 3);
+        if (feed)
+            gfx_tex_flip(false);
     }
     gfx_mesh_cull(0);
     gfx_blend(BLEND_ALPHA);

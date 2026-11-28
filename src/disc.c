@@ -513,6 +513,7 @@ typedef struct {
     DVert * v;
     uint16_t * idx;
     float * vl;             // World Tour's vertex lights on each vertex (r, g, b), added when the zone is written
+    uint8_t alpha;                  // a see-through overlay (a screen's LED grid): its opacity x 255 (0: solid)
     uint8_t acols, arows, afps;     // AnimatedTexture: its picture a flipbook of cols x rows frames, played at fps
     uint8_t fx;                     // 1 a flipbook, 2 fire (Fire2D: its flame sheet, added on, flickering)
 } DPart;
@@ -731,7 +732,7 @@ static void scene_parts(const uint8_t * d, uint32_t size, const DImg * tex, int 
     int nmat = be16(d + 0x22);
     uint32_t p = 0x30;
     enum { MAXMAT = 1024 };
-    static uint32_t mkey[MAXMAT], mtex[MAXMAT], mflag[MAXMAT], mblend[MAXMAT], mshader[MAXMAT], mfx[MAXMAT], manim[MAXMAT];
+    static uint32_t mkey[MAXMAT], mtex[MAXMAT], mflag[MAXMAT], mblend[MAXMAT], mshader[MAXMAT], mfx[MAXMAT], manim[MAXMAT], malpha[MAXMAT];
     int nm = 0;
     // effects drawn by World Tour's own shaders (camera-facing crowd and flare cards, flipbook atlases, fire): as a
     // plain textured surface they're rainbow panels and mosaics, so they're left out
@@ -787,6 +788,13 @@ static void scene_parts(const uint8_t * d, uint32_t size, const DImg * tex, int 
             effect = false;             // (a sign, a flare card: drawn as it stands; the crowd's are wtcrowd's)
         mshader[nm] = shader;
         mfx[nm] = 0;
+        // the screens' overlay (shader 97aca7e4: its pattern twice and the screen's mask), laid over the jumbotron and
+        // the stage's screens at its colour's opacity
+        malpha[nm] = 0;
+        if (shader == 0x97aca7e4u && be32(d + p + 0x80) >= 1 && p + be32(d + p + 0x84) + 16 <= size) {
+            float a = bef(d + p + be32(d + p + 0x84) + 12);
+            malpha[nm] = a > 0.02f && a < 0.98f ? (uint32_t)(a * 255 + 0.5f) : 0;
+        }
         if (effect) {
             if (nT && p + oT + 4 <= size)
                 mfx[nm] = be32(d + p + oT);     // (its first picture: the crowd's atlas, for one)
@@ -897,10 +905,10 @@ static void scene_parts(const uint8_t * d, uint32_t size, const DImg * tex, int 
             off += fl & 0x40 ? (c < 3 ? 4 : 8) : (int)(4 * c);
         }
         int stride = off;
-        uint32_t tk = 0, mf = 0, mb = 0, ma = 0;
+        uint32_t tk = 0, mf = 0, mb = 0, ma = 0, mal = 0;
         for (int i = 0; i < nm; i++)
             if (mkey[i] == mat) {
-                tk = mtex[i], mf = mflag[i], mb = mblend[i], ma = manim[i];
+                tk = mtex[i], mf = mflag[i], mb = mblend[i], ma = manim[i], mal = malpha[i];
                 if (mfx[i] == qb("tex\\models\\real_crowd\\crowd_atlas0.dds") && stride == 36 && opos == 0 && vo + 36u * nv <= size &&
                     io + 2 * ni <= size) {
                     // the crowd: 4 corners a member, each with the member's pivot (its middle), colour and atlas place
@@ -980,6 +988,10 @@ static void scene_parts(const uint8_t * d, uint32_t size, const DImg * tex, int 
         pt->one_sided = (mf & 0x40) != 0;
         pt->blend = (uint8_t)mb;
         pt->fx = (uint8_t)(ma >> 24), pt->acols = (uint8_t)(ma >> 16), pt->arows = (uint8_t)(ma >> 8), pt->afps = (uint8_t)ma;
+        pt->alpha = (uint8_t)mal;
+        // the jumbotron (guitar_movies.qb's create_jumbotron: this texture, where the zone has it, shows a live camera)
+        if (tk == qb("tex\\zones\\metalfest\\jg_mf_tvscreen_d.dds"))
+            pt->fx = 3;
 #ifndef __vita__
         if (getenv("GHV_MATDUMP"))
             fprintf(stderr, "part tex %08x mat %08x flags %08x\n", tk, mat, mf);
@@ -1275,6 +1287,7 @@ static bool write_zone(const char * dir, const char * zone, DParts * ps, DImg * 
         name[16] = p->one_sided ? 1 : 0;   // (after the name's end: a build that doesn't know it draws both sides)
         name[17] = (char)p->blend;
         name[18] = (char)p->acols, name[19] = (char)p->arows, name[20] = (char)p->afps, name[21] = (char)p->fx;
+        name[22] = (char)p->alpha;
         int32_t c[3] = {p->vc, p->tc, p->wraps};
         ok = fwrite(name, 32, 1, f) == 1 && fwrite(c, 12, 1, f) == 1 && fwrite(p->v, sizeof(DVert), (size_t)p->vc, f) == (size_t)p->vc &&
              fwrite(p->idx, 6, (size_t)p->tc, f) == (size_t)p->tc;
@@ -1364,7 +1377,7 @@ static bool disc_band_import(Disc * d, void (*progress)(float done, const char *
 
 // the importer's version: raised whenever it makes the venues or the band better, so a device that imported with an
 // older build imports again from the image (kept for that) after the update
-#define DISC_IMPORT_VER 8
+#define DISC_IMPORT_VER 10
 
 static void import_stamp_path(char * out, size_t n)
 {

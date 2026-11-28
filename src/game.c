@@ -9337,6 +9337,71 @@ static void draw_band_top(void)
     }
 }
 
+// World Tour's jumbotron (guitar_movies.qb's create_jumbotron): the zone's closeups, a still camera each for five
+// seconds, filmed live into the venue's screen. The same cut to the band drawn again from it, the game's own state put
+// back after. The Vita films it every fourth frame (its CPU poses the band: a second pose each frame cost too much)
+static Tex * jumbo_tex;
+
+static void draw_jumbotron(void)
+{
+    bool has = G.wt && G.venue3d && G.cine_shot >= 0 && venue3d_has_feed(G.venue3d) && !cfg.light_fx;
+#ifndef __vita__
+    if (getenv("GHV_JTLOG") && ((int)(G.t * 60)) % 120 == 0)
+        plat_log("jumbotron: wt %d venue %d shot %d feed %d (state %u bytes)", G.wt, G.venue3d != NULL, G.cine_shot,
+                 G.venue3d ? venue3d_has_feed(G.venue3d) : 0, (unsigned)sizeof(G));
+#endif
+    WtView v;
+    if (!has || !wtcam_feed(G.t, &v)) {
+        venue3d_feed(NULL);
+        return;
+    }
+#ifdef __vita__
+    static unsigned every;
+    if (jumbo_tex && (++every & 3)) {
+        venue3d_feed(jumbo_tex);
+        return;
+    }
+#endif
+    if (!jumbo_tex)
+        jumbo_tex = gfx_target_new(512, 256);
+    venue3d_feed(NULL);                 // (the screen in its own picture: its own texture, not itself)
+    if (!jumbo_tex || !gfx_target_begin(jumbo_tex))
+        return;
+    static __typeof__(G) keep;
+    memcpy(&keep, &G, sizeof(G));
+    int look = v.a.look, lock = v.a.who, who = look >= 0 ? look : lock >= 0 ? lock : 1;
+    if (who < 0 || who > 3 || !G.band[who] || !G.band3d[who])
+        who = member_me();
+    // its lookat as the main camera's: the bone found while they're drawn, the frame after (kept for the next frame
+    // of the same shot)
+    static float jt_aim[3];
+    static int jt_shot = -1;
+    int shot = (int)(G.t > 0 ? G.t / 5 : 0);
+    G.wtv = v;
+    G.wtv_ok = true;
+    G.wt_aimed = shot == jt_shot;
+    memcpy(G.wt_aim, jt_aim, sizeof(jt_aim));
+    G.cine_shot = CS_MEDIUM;
+    G.cine_who = who;
+    G.cine_real = -1;
+    G.cine_fade = 1;
+    wt_frame();
+    double beat = G.t > 0 ? chart_quarters(G.chart, G.t) : G.t * 2;
+    float pulse = expf(-(float)(beat - floor(beat)) * 5);
+    gfx_2d();
+    draw_cine_back(beat, pulse);
+    draw_band(beat);
+    draw_crowd3d(beat);
+    gfx_flush();
+    if (G.wt_aimed) {
+        memcpy(jt_aim, G.wt_aim, sizeof(jt_aim));
+        jt_shot = shot;
+    }
+    memcpy(&G, &keep, sizeof(G));
+    gfx_target_end(jumbo_tex);
+    venue3d_feed(jumbo_tex);
+}
+
 void game_draw(void)
 {
 #ifndef __vita__
@@ -9357,6 +9422,7 @@ void game_draw(void)
     unsigned du = G.updates - G.updates_drawn;
     G.updates_drawn = G.updates;
     G.fstep = du < 1 ? 1 : du > 4 ? 4 : (float)du;
+    draw_jumbotron();
     gfx_begin(0, 0, 0);
     gfx_2d();
     draw_stage();
@@ -9454,5 +9520,12 @@ void game_draw(void)
         vox_draw(G.t + cfg.video_ms / 1000.0);
     else if ((!cfg.no_lyrics || G.sing) && G.view_mode < 2)
         vox_lyrics(G.t);
+#ifndef __vita__
+    if (getenv("GHV_JTSHOW") && jumbo_tex) {
+        const Sprite js = sprite_whole(jumbo_tex);    // tests: the jumbotron's picture in the corner
+        gfx_2d();
+        gfx_sprite_uv(&js, 0, 0, 480, 272, 0, 1, 1, 0, WHITE);
+    }
+#endif
     gfx_end();
 }
