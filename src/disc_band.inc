@@ -1806,6 +1806,50 @@ static bool bone_under(const BSke * s, int i, int top)
     return false;
 }
 
+// a clip on the bones under `top` alone (one finger's chain from the clip that brings it down)
+static void pose_clip_under(BPose * p, const BClip * c, float f, bool diff, int top, int skip1, int skip2)
+{
+    for (int b = 0; b < p->s->n; b++) {
+        if (bacc[b] || !bone_under(p->s, b, top) || (skip1 >= 0 && bone_under(p->s, b, skip1)) || (skip2 >= 0 && bone_under(p->s, b, skip2)))
+            continue;
+        float q[4], t[3];
+        if (clip_rot(c, b, f, q)) {
+            if (diff) {
+                float o[4];
+                qmul(q, p->lq[b], o);
+                memcpy(p->lq[b], o, 16);
+            } else
+                memcpy(p->lq[b], q, 16);
+            qnorm(p->lq[b]);
+        }
+        if (clip_pos(c, b, f, t))
+            for (int k = 0; k < 3; k++)
+                p->lt[b][k] = diff ? p->lt[b][k] + t[k] : (c->flags & 0x40) ? t[k] : p->s->t[b][k] + t[k];
+    }
+}
+
+static void mat_inv34(const float * A, float * o)
+{
+    // rotation-scale part inverted in full (the build may scale bones), then the translation
+    float a = A[0], b = A[1], c = A[2], d = A[4], e = A[5], f = A[6], g = A[8], h = A[9], i = A[10];
+    float det = a * (e * i - f * h) - b * (d * i - f * g) + c * (d * h - e * g);
+    det = fabsf(det) < 1e-12f ? 1e-12f : det;
+    float r[9] = {(e * i - f * h) / det, (c * h - b * i) / det, (b * f - c * e) / det, (f * g - d * i) / det, (a * i - c * g) / det,
+                  (c * d - a * f) / det, (d * h - e * g) / det, (b * g - a * h) / det, (a * e - b * d) / det};
+    for (int row = 0; row < 3; row++) {
+        for (int col = 0; col < 3; col++)
+            o[row * 4 + col] = r[row * 3 + col];
+        o[row * 4 + 3] = -(r[row * 3] * A[3] + r[row * 3 + 1] * A[7] + r[row * 3 + 2] * A[11]);
+    }
+}
+
+static void mat_mul34(const float * A, const float * B, float * o)
+{
+    for (int r = 0; r < 3; r++)
+        for (int c = 0; c < 4; c++)
+            o[r * 4 + c] = A[r * 4] * B[c] + A[r * 4 + 1] * B[4 + c] + A[r * 4 + 2] * B[8 + c] + (c == 3 ? A[r * 4 + 3] : 0);
+}
+
 // v turned by angle a about the unit axis k (Rodrigues)
 static void turn_vec(const float v[3], const float k[3], float a, float o[3])
 {
@@ -1940,6 +1984,9 @@ typedef struct {
     int n;                                  // (0: none)
     int32_t bone[BBONES];
     float (*m)[LFRETS][BBONES][12];          // [groove][fret][bone (of the skeleton)]
+    int palm, nf;                           // the fret hand's fingers: the palm, its bones under it
+    int32_t fb[32];
+    float fing[16][32][12];                 // [fingers down][bone]: its skin matrix as the palm's times this
 } BLayers;
 
 static bool write_b3d(const char * path, const BOuts * o, float (*mats)[BBONES][12], int nframes, const BSke * s, bool kit,
@@ -2009,8 +2056,24 @@ static bool write_b3d(const char * path, const BOuts * o, float (*mats)[BBONES][
     }
     // no fingers of their own (their block first, empty: the jaw's follows), then the jaw, the head and the eyelids, as
     // tools/band.py writes them, for the game to open the mouth as they sing, nod the head and blink
-    int32_t fng[2] = {-1, 0};
+    bool fingered = layered && lay->nf > 0;
+    int32_t fng[2] = {fingered ? lay->palm : -1, fingered ? lay->nf : 0};
     ok = ok && fwrite("FNG1", 4, 1, f) == 1 && fwrite(fng, 8, 1, f) == 1;
+    if (ok && fingered) {
+        ok = fwrite(lay->fb, 4, (size_t)lay->nf, f) == (size_t)lay->nf;
+        for (int m = 0; ok && m < 16; m++)
+            for (int i = 0; ok && i < lay->nf; i++) {
+                const float * M = lay->fing[m][i];
+                float o2[12];
+                static const float sg[3] = {-1, 1, -1};
+                for (int r = 0; r < 3; r++) {
+                    for (int c = 0; c < 3; c++)
+                        o2[r * 4 + c] = sg[r] * M[r * 4 + c] * sg[c];
+                    o2[r * 4 + 3] = sg[r] * M[r * 4 + 3];
+                }
+                ok = fwrite(o2, 48, 1, f) == 1;
+            }
+    }
     if (ok)
         ok = write_face(f, o, s);
     ok = fclose(f) == 0 && ok;
@@ -2081,6 +2144,12 @@ static void reach(BPose * p, const BSke * s, const char * hand_target)
             pose_world(p);
             memcpy(at, p->wt[t], 12);
             two_bone(p, ske_bone(s, b0), ske_bone(s, b1), ske_bone(s, b2), at);
+            if (!leg && strstr(hand_target, "guitar")) {
+                // and the hand turned as its target is (World Tour's IK carries the hand's turn: the fret hand, left as
+                // the clip had it, faced away from the neck once the arm had moved, its fingers curling off the board)
+                pose_world(p);
+                set_world_rot(p, ske_bone(s, b2), p->wq[t]);
+            }
         }
 }
 
@@ -2232,8 +2301,8 @@ static bool build_rocker(Disc * d, const BWho * w, const char * dir, BSke ske[4]
     float (*mats)[BBONES][12] = malloc(NF * sizeof(*mats));
     ok = mats != NULL && outs.n > 0;
     static BPose p;
-    BLayers lay;
-    lay.n = 0, lay.m = NULL;
+    static BLayers lay;
+    lay.n = 0, lay.m = NULL, lay.nf = 0;
     const int span = 144;           // a bar at 100 bpm, at 60 frames a second
     if (ok && w->role >= 2) {
         int st = loop_start(&cl[0], s, span), ir = ske_bone(s, "bone_ik_hand_guitar_r"), fup = 0, fdown = 0;
@@ -2250,19 +2319,8 @@ static bool build_rocker(Disc * d, const BWho * w, const char * dir, BSke ske[4]
                 ydown = p.wt[ir][1], fdown = f;
         }
         float sf[3] = {(float)fup, (float)(fup + fdown) / 2, (float)fdown};
-        for (int k = 0; k < 16; k++)
-            for (int j = 0; j < 3; j++) {
-                pose_bind(&p, s);
-                pose_clip(&p, &cl[0], (float)(st + k * span / 16), false);
-                pose_clip(&p, &cl[2], 0, true);
-                pose_clip(&p, &cl[1], sf[j], true);
-                reach(&p, s, "bone_ik_hand_guitar_");
-                pose_skin(&p, mats[k * 3 + j]);
-            }
-        for (int k = 0; k < 16; k++)
-            memcpy(mats[48 + k], mats[k * 3 + 1], sizeof(mats[0]));
-        // the fret hand along the neck: World Tour's own fret poses (frets 1, 6, 11 and 16) moving the neck's fret
-        // place, the arm reaching it again, at every groove step
+        // the fret hand along the neck: World Tour's own fret poses (frets 1, 6, 11 and 16, difference clips on the
+        // neck's fret place); the frames hold it at the 6th, the layers move it, the arm reaching it again
         int fpb = ske_bone(s, "BONE_GUITAR_FRET_POS");
         lay.m = fpb >= 0 ? malloc(sizeof(*lay.m) * LGROOVE) : NULL;
         static const int frets[LFRETS] = {1, 6, 11, 16};
@@ -2274,11 +2332,24 @@ static bool build_rocker(Disc * d, const BWho * w, const char * dir, BSke ske[4]
             BClip fc;
             memset(&fc, 0, sizeof(fc));
             have = clip_from(perm, perm_n, fn, &fc) && clip_pos(&fc, fpb, 0, fz[i]);
-            if (have && !(fc.flags & 0x40))
+            if (have)                   // (difference clips, as every hand clip: from the bind)
                 for (int k = 0; k < 3; k++)
                     fz[i][k] += s->t[fpb][k];
             clip_free(&fc);
         }
+        for (int k = 0; k < 16; k++)
+            for (int j = 0; j < 3; j++) {
+                pose_bind(&p, s);
+                pose_clip(&p, &cl[0], (float)(st + k * span / 16), false);
+                pose_clip(&p, &cl[2], 0, true);
+                pose_clip(&p, &cl[1], sf[j], true);
+                if (have)
+                    memcpy(p.lt[fpb], fz[1], 12);
+                reach(&p, s, "bone_ik_hand_guitar_");
+                pose_skin(&p, mats[k * 3 + j]);
+            }
+        for (int k = 0; k < 16; k++)
+            memcpy(mats[48 + k], mats[k * 3 + 1], sizeof(mats[0]));
         for (int k = 0; k < LGROOVE && have; k++)
             for (int i = 0; i < LFRETS; i++) {
                 pose_bind(&p, s);
@@ -2304,7 +2375,64 @@ static bool build_rocker(Disc * d, const BWho * w, const char * dir, BSke ske[4]
             lay.m = NULL;
             lay.n = 0;
         }
-        plat_log("disc band: %s: fret hand %s (%d bones)", name, lay.n ? "along the neck" : "fixed", lay.n);
+        // the fingers, as GH has them (green the index, red the middle, yellow the ring, blue the little one): for
+        // each of the 16 sets, the fingers down from the clip that brings each down (World Tour's roll3_1..4), the rest
+        // lifted (its empty hand), the thumb as the furthest finger down has it
+        int palm = ske_bone(s, "Bone_Palm_L");
+        static const char * const fbase[5] = {"Bone_Hand_Index_Base_L", "Bone_Hand_Middle_Base_L", "Bone_Hand_Ring_Base_L",
+                                              "Bone_Hand_Pinkey_Base_L", "Bone_Hand_Thumb_Base_L"};
+        int fbi[5];
+        bool fok = lay.n > 0 && palm >= 0;
+        for (int k = 0; k < 5; k++)
+            fok = fok && (fbi[k] = ske_bone(s, fbase[k])) >= 0;
+        BClip fcl[5];
+        memset(fcl, 0, sizeof(fcl));
+        for (int k = 0; k < 5 && fok; k++) {
+            char fn[64];
+            if (k < 4)
+                snprintf(fn, sizeof(fn), "GH3_Hnd_Guit_Chord_%s_Roll3_%d", female ? "fmale" : "male", k + 1);
+            else
+                snprintf(fn, sizeof(fn), "%s_Chord_%s_Empty", female ? "GH3_Hnd_Guit" : "Gh3_hnd_guit", female ? "fmale" : "male");
+            fok = clip_from(perm, perm_n, fn, &fcl[k]);
+            if (!fok && k == 4)
+                fok = clip_from(perm, perm_n, female ? "Gh3_hnd_guit_chord_fmale_Empty" : "GH3_Hnd_Guit_Chord_male_Empty", &fcl[k]);
+        }
+        for (int b = 0; fok && b < s->n && lay.nf < 32; b++)
+            if (b != palm && bone_under(s, b, palm))
+                lay.fb[lay.nf++] = b;
+        static float fm[BBONES][12];
+        for (int mask = 0; fok && mask < 16; mask++) {
+            pose_bind(&p, s);
+            pose_clip(&p, &cl[0], (float)st, false);
+            float keepq[32][4], keept[32][3];
+            for (int i = 0; i < lay.nf; i++)
+                memcpy(keepq[i], p.lq[lay.fb[i]], 16), memcpy(keept[i], p.lt[lay.fb[i]], 12);
+            pose_clip(&p, &cl[2], 0, true);         // (the chord's wrist and arm; its fingers taken back off)
+            for (int i = 0; i < lay.nf; i++)
+                memcpy(p.lq[lay.fb[i]], keepq[i], 16), memcpy(p.lt[lay.fb[i]], keept[i], 12);
+            // the empty hand on every finger not down, then each finger down from its own clip
+            int top = -1;
+            for (int k = 0; k < 4; k++)
+                if (mask & (1 << k))
+                    top = k;
+            for (int k = 0; k < 4; k++)
+                pose_clip_under(&p, (mask & (1 << k)) ? &fcl[k] : &fcl[4], 0, true, fbi[k], -1, -1);
+            pose_clip_under(&p, top >= 0 ? &fcl[top] : &fcl[4], 0, true, fbi[4], -1, -1);
+            pose_clip(&p, &cl[1], sf[1], true);
+            memcpy(p.lt[fpb], fz[1], 12);
+            reach(&p, s, "bone_ik_hand_guitar_");
+            pose_skin(&p, fm);
+            float ip[12];
+            mat_inv34(fm[palm], ip);
+            for (int i = 0; i < lay.nf; i++)
+                mat_mul34(ip, fm[lay.fb[i]], lay.fing[mask][i]);
+        }
+        for (int k = 0; k < 5; k++)
+            clip_free(&fcl[k]);
+        if (!fok)
+            lay.nf = 0;
+        lay.palm = palm;
+        plat_log("disc band: %s: fret hand %s (%d bones), %d fingers", name, lay.n ? "along the neck" : "fixed", lay.n, lay.nf);
     } else if (ok && w->role == 1) {
         int st = loop_start(&cl[0], s, span), st2 = loop_start(&cl[0], s, span * 2) + span / 2;
         for (int i = 0; i < NF; i++) {
