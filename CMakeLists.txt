@@ -37,8 +37,8 @@ if (VITA)
     add_executable(ghvita ${SRCS} src/plat_vita.c)
     # vita-elf-create needs ~5.5 KB between the end of the first LOAD segment (0x8137fc00) and the next one. The
     # linker puts .init_array/.fini_array at 0x81380000 by default, right in that gap, so move them (and .data,
-    # which follows) past it. 0x81399000 leaves room for the extra four-player game states in the first segment.
-    set_target_properties(ghvita PROPERTIES LINK_FLAGS "-Wl,--section-start=.init_array=0x81399000")
+    # which follows) past it. 0x8139a000 leaves room for the extra four-player game states in the first segment.
+    set_target_properties(ghvita PROPERTIES LINK_FLAGS "-Wl,--section-start=.init_array=0x8139a000")
     target_include_directories(ghvita PRIVATE $ENV{VITASDK}/arm-vita-eabi/include/opus)
     # curl on mbedTLS (vdpm's curl-mbedtls): the plain curl package is built on OpenSSL, and the builds made with it
     # (62 to 72) look not to reach GitHub from a Vita, where the mbedTLS ones always have
