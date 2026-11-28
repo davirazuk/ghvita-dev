@@ -523,9 +523,15 @@ rendered by the importer's software rasterizer from the zone's crowd peds on gh3
 gh3xp1_crowd_* clips; `src/wtcrowd.c`), venue effects (AnimatedTexture flipbooks, Fire2D fires, billboards/signs),
 import version 8, ambient recolour throttled to 10 Hz. Bake files are committed locally (git add -f worked alone).
 
+Also done (later the same day): 0.6 m band near clip (drummer close-up inside the kit); WT jumbotron on Metalfest
+(guitar_movies.qb create_jumbotron: parts using tex\zones\Metalfest\JG_MF_TVScreen_D.dds get fx 3 and show
+z_<zone>_cameras_closeups, a still camera each 5 s, rendered via gfx_target_* (Vita FBO, PC/phone glCopyTexSubImage2D)
+with G saved/restored in game.c draw_jumbotron; Vita refreshes every 4th frame); screen overlay shader 97aca7e4 drawn
+see-through at its colour constant's alpha (name[22]); import version 10, shipped bake committed. Test envs: GHV_JTSHOW,
+GHV_JTLOG, GHV_NEAR, GHV_V3ONLY.
+
 Open, in order: per-song band mocap for disc songs (`<song>_performance` in song paks: band_playclip 908, singer facial
-anims 633, full-song anims 45 — needs a runtime clip player, the .b3d only bakes loops); jumbotron live feeds (ballpark,
-metalfest screens show their placeholder; WT renders a camera into them); Drummer_CloseUp02 inside the kit; then HUD,
+anims 633, full-song anims 45 — needs a runtime clip player, the .b3d only bakes loops); then HUD,
 menus, Vita 60 fps, loading speed.
 
 (Superseded plan:) Next (in order): real crowd (WT impostors: zone `Z_<zone>_Crowd_Billboard_01` Billboard_Fast mesh, stride 36: corner
