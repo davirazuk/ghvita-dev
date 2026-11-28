@@ -1681,6 +1681,9 @@ typedef struct {
     bool vb_tried, vb_col_old;
     bool one_sided;             // World Tour draws only its front (its walls: a shot from behind one sees through it)
     bool glow;                  // a light volume (a spot's beam): added onto what's behind, never in front of it
+    uint8_t acols, arows, afps, fx;     // a flipbook (fx 1: cols x rows frames at fps) or fire (fx 2)
+    float * uv0;                // (a flipbook's or fire's own UVs, which its frame or flicker moves)
+    int frame;
 } V3Part;
 
 struct Venue3D {
@@ -1703,6 +1706,7 @@ void venue3d_free(Venue3D * v)
         gfx_vbo_free(v->parts[i].vb_idx);
         free(v->parts[i].xyz);
         free(v->parts[i].uv);
+        free(v->parts[i].uv0);
         free(v->parts[i].light);
         free(v->parts[i].col);
         free(v->parts[i].idx);
@@ -1764,7 +1768,12 @@ Venue3D * venue3d_load(const char * zone)
         memcpy(tex, d + at, 32);
         p->one_sided = tex[16] == 1;
         p->glow = tex[17] == 0x0b;
-        tex[16] = tex[17] = 0;
+        p->acols = (uint8_t)tex[18], p->arows = (uint8_t)tex[19], p->afps = (uint8_t)tex[20], p->fx = (uint8_t)tex[21];
+        if (p->fx > 2 || (p->fx == 1 && (!p->acols || !p->arows || !p->afps)))
+            p->fx = 0;
+        p->glow |= p->fx == 2;          // (fire: added on, like the beams)
+        p->frame = -1;
+        tex[16] = tex[17] = tex[18] = tex[19] = tex[20] = tex[21] = 0;
         int32_t c[3];
         memcpy(c, d + at + 32, 12);
         at += 44;
@@ -1899,6 +1908,51 @@ static bool off_screen(const float mv[16], const float lo[3], const float hi[3])
 
 // World Tour's ambient light on the venue (its lightshow's), added to every vertex's own light
 static float venue_amb[3];
+static double venue_t;          // the song's time, for the venue's flipbooks and fires
+
+void venue3d_time(double t)
+{
+    venue_t = t;
+}
+
+// a flipbook's frame, or a fire's flicker: its UVs moved (on the CPU: these are a few small meshes)
+static bool venue_fx_uv(V3Part * p)
+{
+    if (!p->fx)
+        return false;
+    if (!p->uv0) {
+        p->uv0 = malloc((size_t)p->vc * 8);
+        if (!p->uv0)
+            return false;
+        memcpy(p->uv0, p->uv, (size_t)p->vc * 8);
+    }
+    if (p->fx == 1) {
+        int n = p->acols * p->arows, f = (int)(venue_t * p->afps) % n;
+        f = f < 0 ? f + n : f;
+        if (f == p->frame)
+            return false;
+        p->frame = f;
+        float su = 1.0f / p->acols, sv = 1.0f / p->arows, ou = (f % p->acols) * su, ov = (f / p->acols) * sv;
+        for (int k = 0; k < p->vc; k++)
+            p->uv[k * 2] = ou + p->uv0[k * 2] * su, p->uv[k * 2 + 1] = ov + p->uv0[k * 2 + 1] * sv;
+        return true;
+    }
+    // fire: the flame sheet licking upward, wavering (Fire2D_Noise2's noise, as a few sines), 30 times a second
+    int f = (int)(venue_t * 30);
+    if (f == p->frame)
+        return false;
+    p->frame = f;
+    float t = (float)venue_t;
+    for (int k = 0; k < p->vc; k++) {
+        float u = p->uv0[k * 2], v = p->uv0[k * 2 + 1];
+        float w = sinf(t * 7.1f + v * 9 + u * 3) * 0.035f + sinf(t * 12.7f + u * 17) * 0.02f;
+        // (across it wraps; up and down it stays on the sheet, whose white root would wrap onto the tips)
+        float nv = v + sinf(t * 5.3f + u * 11) * 0.03f;
+        p->uv[k * 2] = u + w;
+        p->uv[k * 2 + 1] = nv < 0.01f ? 0.01f : nv > 0.99f ? 0.99f : nv;
+    }
+    return true;
+}
 
 void venue3d_ambient(const float amb[3])
 {
@@ -1961,6 +2015,8 @@ void venue3d_draw(Venue3D * v, const Band3DDraw * cam, const float tint[3])
             gfx_vbo_update(w->vb_col, w->col, (size_t)w->vc * 4);
             w->vb_col_old = false;
         }
+        if (venue_fx_uv(w) && w->vb_uv)
+            gfx_vbo_update(w->vb_uv, w->uv, (size_t)w->vc * 8);
         // the disc's front faces wind anticlockwise on the screen here
         if (p->one_sided != culling)
             gfx_mesh_cull((culling = p->one_sided) ? 1 : 0);

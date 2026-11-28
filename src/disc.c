@@ -513,6 +513,8 @@ typedef struct {
     DVert * v;
     uint16_t * idx;
     float * vl;             // World Tour's vertex lights on each vertex (r, g, b), added when the zone is written
+    uint8_t acols, arows, afps;     // AnimatedTexture: its picture a flipbook of cols x rows frames, played at fps
+    uint8_t fx;                     // 1 a flipbook, 2 fire (Fire2D: its flame sheet, added on, flickering)
 } DPart;
 
 typedef struct {
@@ -729,7 +731,7 @@ static void scene_parts(const uint8_t * d, uint32_t size, const DImg * tex, int 
     int nmat = be16(d + 0x22);
     uint32_t p = 0x30;
     enum { MAXMAT = 1024 };
-    static uint32_t mkey[MAXMAT], mtex[MAXMAT], mflag[MAXMAT], mblend[MAXMAT], mshader[MAXMAT], mfx[MAXMAT];
+    static uint32_t mkey[MAXMAT], mtex[MAXMAT], mflag[MAXMAT], mblend[MAXMAT], mshader[MAXMAT], mfx[MAXMAT], manim[MAXMAT];
     int nm = 0;
     // effects drawn by World Tour's own shaders (camera-facing crowd and flare cards, flipbook atlases, fire): as a
     // plain textured surface they're rainbow panels and mosaics, so they're left out
@@ -752,12 +754,35 @@ static void scene_parts(const uint8_t * d, uint32_t size, const DImg * tex, int 
             fprintf(stderr, "mat %08x sh %08x:", be32(d + p), shader);
             for (int q = 0x40; q < 0xD0; q += 4)
                 fprintf(stderr, " %08x", be32(d + p + q));
+            fprintf(stderr, " | tex");
+            for (uint32_t k = 0; k < nT && p + oT + 4 * k + 4 <= size; k++)
+                fprintf(stderr, " %08x", be32(d + p + oT + 4 * k));
+            fprintf(stderr, " |");
+            for (uint32_t q = 0xD0; q < msize && p + q + 4 <= size; q += 4) {
+                float fv = bef(d + p + q);
+                fprintf(stderr, " %g", fv);
+            }
             fprintf(stderr, "\n");
         }
 #endif
         bool effect = false;
         for (size_t k = 0; k < sizeof(fxk) / sizeof(fxk[0]); k++)
             effect |= shader == fxk[k];
+        // the ones drawn here after all: a flipbook (its frames' grid and pace in its first constants), and fire
+        manim[nm] = 0;
+        if (shader == qb("AnimatedTexture") || shader == qb("AnimatedTexture_Lit")) {
+            uint32_t oc = be32(d + p + 0x7C);
+            if (be32(d + p + 0x78) >= 3 && p + oc + 48 <= size) {
+                float c = bef(d + p + oc), r = bef(d + p + oc + 16), f = bef(d + p + oc + 32);
+                if (c >= 1 && c <= 16 && r >= 1 && r <= 16 && f > 0 && f < 120) {
+                    manim[nm] = 1u << 24 | (uint32_t)c << 16 | (uint32_t)r << 8 | (uint32_t)(f + 0.5f);
+                    effect = false;
+                }
+            }
+        } else if (shader == qb("Fire2D_Noise2")) {
+            manim[nm] = 2u << 24;
+            effect = false;
+        }
         mshader[nm] = shader;
         mfx[nm] = 0;
         if (effect) {
@@ -765,6 +790,8 @@ static void scene_parts(const uint8_t * d, uint32_t size, const DImg * tex, int 
                 mfx[nm] = be32(d + p + oT);     // (its first picture: the crowd's atlas, for one)
             nT = 0;                     // (no picture: its meshes are skipped)
         }
+        if (manim[nm] >> 24 == 2)
+            nT = nT > 1 ? 1 : nT;           // (fire: its flame sheet; the noise and the mask are its shader's)
         for (uint32_t k = 0; k < nT && p + oT + 4 * k + 4 <= size && !mtex[nm]; k++) {
             uint32_t key = be32(d + p + oT + 4 * k);
             // the colour picture: a material may list its normal map (DXN) first
@@ -863,10 +890,10 @@ static void scene_parts(const uint8_t * d, uint32_t size, const DImg * tex, int 
             off += fl & 0x40 ? (c < 3 ? 4 : 8) : (int)(4 * c);
         }
         int stride = off;
-        uint32_t tk = 0, mf = 0, mb = 0;
+        uint32_t tk = 0, mf = 0, mb = 0, ma = 0;
         for (int i = 0; i < nm; i++)
             if (mkey[i] == mat) {
-                tk = mtex[i], mf = mflag[i], mb = mblend[i];
+                tk = mtex[i], mf = mflag[i], mb = mblend[i], ma = manim[i];
                 if (mfx[i] == qb("tex\\models\\real_crowd\\crowd_atlas0.dds") && stride == 36 && opos == 0 && vo + 36u * nv <= size &&
                     io + 2 * ni <= size) {
                     // the crowd: 4 corners a member, each with the member's pivot (its middle), colour and atlas place
@@ -945,6 +972,7 @@ static void scene_parts(const uint8_t * d, uint32_t size, const DImg * tex, int 
         pt->tex = tk;
         pt->one_sided = (mf & 0x40) != 0;
         pt->blend = (uint8_t)mb;
+        pt->fx = (uint8_t)(ma >> 24), pt->acols = (uint8_t)(ma >> 16), pt->arows = (uint8_t)(ma >> 8), pt->afps = (uint8_t)ma;
 #ifndef __vita__
         if (getenv("GHV_MATDUMP"))
             fprintf(stderr, "part tex %08x mat %08x flags %08x\n", tk, mat, mf);
@@ -1239,6 +1267,7 @@ static bool write_zone(const char * dir, const char * zone, DParts * ps, DImg * 
         snprintf(name, sizeof(name), "%08x", (unsigned)p->tex);
         name[16] = p->one_sided ? 1 : 0;   // (after the name's end: a build that doesn't know it draws both sides)
         name[17] = (char)p->blend;
+        name[18] = (char)p->acols, name[19] = (char)p->arows, name[20] = (char)p->afps, name[21] = (char)p->fx;
         int32_t c[3] = {p->vc, p->tc, p->wraps};
         ok = fwrite(name, 32, 1, f) == 1 && fwrite(c, 12, 1, f) == 1 && fwrite(p->v, sizeof(DVert), (size_t)p->vc, f) == (size_t)p->vc &&
              fwrite(p->idx, 6, (size_t)p->tc, f) == (size_t)p->tc;
@@ -1328,7 +1357,7 @@ static bool disc_band_import(Disc * d, void (*progress)(float done, const char *
 
 // the importer's version: raised whenever it makes the venues or the band better, so a device that imported with an
 // older build imports again from the image (kept for that) after the update
-#define DISC_IMPORT_VER 7
+#define DISC_IMPORT_VER 8
 
 static void import_stamp_path(char * out, size_t n)
 {

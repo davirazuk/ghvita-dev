@@ -73,3 +73,4 @@ bool venue3d_blocked(const Venue3D * v, const float from[3], const float to[3]);
 void venue3d_draw_beams(const Band3DDraw * cam, const float (*pos)[3], const float (*dir)[3], const float (*rad)[3],
                         const float (*col)[3], int n);
 void venue3d_ambient(const float amb[3]);     // an ambient light added to the venue's own (0: none)
+void venue3d_time(double t);                 // the song's time (the venue's flipbooks and fires)
