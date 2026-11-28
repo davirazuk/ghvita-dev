@@ -1,0 +1,27 @@
+#!/bin/bash
+# The Linux AppImage released from this machine: the game built with the commit count as its build number, the repo's
+# assets WITHOUT World Tour's (assets/disc, disc_bake.bin: each PC imports those from its own disc) and without the
+# private repo's token, packed by linuxdeploy over an AppDir taken from an earlier AppImage, then put on the public
+# updates repo's "linux" release with its version.txt (what a PC's updater reads).
+# usage: tools/release_linux.sh <appdir (squashfs-root of an earlier AppImage)> <AppRun to keep>
+set -e
+cd "$(dirname "$0")/.."
+SRC=$1 APPRUN=$2
+N=$(git rev-list --count HEAD)
+cmake -S . -B build-rel -G Ninja -DCMAKE_BUILD_TYPE=Release -DGHV_BUILD=$N > /dev/null
+ninja -C build-rel > /dev/null
+OUT=$(mktemp -d)
+APPDIR=$OUT/AppDir
+cp -a "$SRC" "$APPDIR"
+cp build-rel/ghvita "$APPDIR/usr/bin/ghvita"
+A="$APPDIR/usr/share/ghvita/assets"
+rsync -a --exclude disc --exclude disc_bake.bin --exclude update_token assets/ "$A/"
+rm -rf "$A/disc" "$A/disc_bake.bin" "$A/update_token"
+chmod -R a+rX "$APPDIR"
+(cd "$OUT" && ARCH=x86_64 OUTPUT=GHVita-x86_64.AppImage ~/opt/linuxdeploy/linuxdeploy --appdir "$APPDIR" --custom-apprun "$APPRUN" --output appimage > ld.log 2>&1)
+echo $N > "$OUT/version.txt"
+R=davirazuk/ghvita-updates
+gh release view linux -R $R > /dev/null 2>&1 || gh release create linux -R $R --title "Linux" --notes "The Linux game (AppImage). It updates itself." > /dev/null
+gh release upload linux -R $R "$OUT/GHVita-x86_64.AppImage" "$OUT/version.txt" --clobber
+echo "linux release: build $N"
+echo "$OUT/GHVita-x86_64.AppImage"
