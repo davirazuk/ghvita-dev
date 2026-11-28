@@ -156,6 +156,20 @@ so that comes first, then the band.
 - Fixed on the way: `unchnk` overflowed on a last chunk whose `next` points past the file (32-bit wrap), and
   img_decode had no 1_5_5_5 / 5_6_5 (instrument woods).
 
+### Checked on the user's PC (2026-11-28, local session)
+- The ISO is now on the PC: `~/Games/GHWT360/GHWT360.iso` (7,835,492,352 bytes, sha256 0aae740a…54e7, matches the
+  release manifest; the 40 parts are beside it). **Never point `GHV_DISC_DIR` or `~/Downloads` at that file**: the
+  import deletes the image. Test with a hard link in a scratch folder (`ln ~/Games/GHWT360/GHWT360.iso <dir>/`).
+- `releases/latest` was moved back to `v608` (`gh release edit v608 --latest`); main's builds had been failing at
+  "The art, from the latest release" since the ISO upload.
+- This branch at 69b1a2f built here for Linux (`-DPCDEPS=~/opt/pcdeps/root/usr/include`) and Vita
+  (`~/opt/vitasdk`; the VPK step needs `vita/sce_sys/*` copied from `vita/icons/` as CI does). `test/smoke.sh`: all
+  8 parts full-combo + vocals finish.
+- Import from the real ISO on Linux: 18 zones (19–28 camera shots each, `tool` 0), 18/18 rockers, ~256 MB, image
+  deleted at the end. Every zone loaded in a song (`venue = <zone>` in the data folder's settings.txt): only 4 parts
+  untextured in all of them (frathouse 2 with `c926b77e`, harbor 1, hotel 1). Local runs need the release art:
+  unzip `assets/` from the newest `vN` release's GHVita.vpk and overlay this repo's `assets/` (as linux.yml does).
+
 ### State of the branches (end of 2026-11-27)
 - ghvita: everything on `ccr-08b1df06-ujabmv`, PR #42 open (its title carries `[release] [apk] [pc] [linux]`).
   The release smoke test passes on Linux with these changes. Vita / Windows / Android not built here (CI).
