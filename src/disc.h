@@ -11,6 +11,7 @@ bool disc_import(const char * iso, void (*progress)(float done, const char * wha
 // the folder the converted venues are in ("<data>disc/venue3d/"), or NULL when there are none
 const char * disc_venue_dir(void);
 bool disc_import_current(void);         // this build's importer has made what's there (an older one's: import again)
+bool disc_unpack_bake(void);            // unpack the World Tour bake shipped in an update (no ISO needed)
 // the folder the converted band is in ("<data>disc/band3d/": band.txt names them), or NULL when there's none
 const char * disc_band_dir(void);
 
