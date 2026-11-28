@@ -76,8 +76,14 @@ for d, _, fs in os.walk(tmp):
             # parts drawn alone are small and do change (they were missing for a while, the hair drawn as clothes)
             if (p.startswith('assets/band3d/tex/') and p.endswith(('_atlas.png', '_far.png'))) or p.startswith('assets/venue3d/tex/'):
                 continue
+            # the World Tour bake is hundreds of files; one updatable archive carries it, and the game unpacks it
+            if p.startswith('assets/disc/'):
+                continue
             b = open(os.path.join(d, f), 'rb').read()
             files[p] = (len(b), zlib.crc32(b))
+        if f == 'disc_bake.bin' and d.endswith('assets'):
+            b = open(os.path.join(d, f), 'rb').read()
+            files['assets/disc_bake.bin'] = (len(b), zlib.crc32(b))
 line = lambda p: '%d %08x %s\n' % (files[p][0], files[p][1], p)
 def pack(path, names):
     with zipfile.ZipFile(path, 'w', zipfile.ZIP_DEFLATED) as o:
