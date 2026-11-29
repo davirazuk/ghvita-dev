@@ -647,3 +647,18 @@ the WT layout - get their specifics or Vita shots); releases; keep the PC copy u
   strum hand on the pickups, in both the song loops and the fallback. Axel's raised fist on the neck is WT's own pose.
   Male/female skeletons: bone_ik_hand_guitar_l 114 (parent fret_pos 113), _r 115 (parent guitar_body 112).
 - Open: frathouse crowd (footage shows none in the living room), drummer per-song moves, Vita 60 fps log, menus, loading.
+
+## Classic camera, beat lines, 3D effects, close-ups, import collision (2026-11-29, v721-725)
+- Options > Highway camera: "Classic (old)" (cfg.camera 3): pre-WT camera {0,5.4,-9.5} at 8.75 fov 34, silver beat lines,
+  the silver bar before the cups. A friend said the WT camera's notes are small / highway thin.
+- Beat lines: thin pale grey. The footage's purple bars are KICK notes (Gb7 is a drums run: R-Y-B-O-G cups), not beat lines.
+- 3D venue effects (draw_fx3d, band3d_screen projects stage points): SP sparkler fountains, chorus flame jets + smoke,
+  SP blue screen edges. GHV_FXTEST forces them.
+- Cameras: WT notes 10/11,15/16,20/21,25/26 = member mocap shots; a member shot the venue lacks by name falls back to
+  that member's array (was the main long-shot array: no close-ups). GHV_WTNOTE forces a note, also in a disc song's own
+  cuts; GHV_CAMLOG prints each cut. Table: work/qbtxt/guitar_cameras.txt CameraCuts_NoteMapping.
+- Band on disc venues lit brighter (top 1.0, bot 0.6, fill 0.36); crowd tint follows the room (ambient x0.12).
+- User's venues vanished: my test data dir symlinked ~/GHVita/disc, a VER bump made the test re-import at the same time
+  as the user's game; each import removed the other's .v3d. Fixed test dirs; main.c disc_run takes disc/importing.lock.
+- Ozzy (talent) holds the mic away between lines: that's his own clip, not reach (GHV_NOREACH showed no change).
+- Open: Vita 60 fps (needs the card's log), menus, loading speed.
