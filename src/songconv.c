@@ -19,6 +19,22 @@
 #define STB_IMAGE_WRITE_IMPLEMENTATION
 #include "ext/stb_image_write.h"
 
+#ifdef _WIN32
+// (an older MinGW's C library has no strndup)
+static char * ghv_strndup(const char * s, size_t n)
+{
+    size_t l = strnlen(s, n);
+    char * d = malloc(l + 1);
+    if (d) {
+        memcpy(d, s, l);
+        d[l] = 0;
+    }
+    return d;
+}
+#define strndup ghv_strndup
+#endif
+
+
 #define F_HOPO NOTE_HOPO
 #define F_TAP NOTE_TAP
 #define F_SP NOTE_SP

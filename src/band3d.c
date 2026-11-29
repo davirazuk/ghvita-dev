@@ -1409,6 +1409,14 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
     const B3Mesh * mesh = &m->lod[lod];
     float * o = m->pose[buf];
     uint32_t * col = m->col[buf];
+    // a scaled member (the venue's bigger band) scales its normals too, the same for every bone: undone once here, not
+    // with a square root per vertex (the Vita's CPU poses every vertex)
+    float nscale = 1;
+    {
+        float s2 = M[0][0] * M[0][0] + M[0][4] * M[0][4] + M[0][8] * M[0][8];
+        if (s2 > 1e-12f && (s2 < 0.98f || s2 > 1.02f))
+            nscale = 1 / sqrtf(s2);
+    }
     for (int pi = 0; pi < mesh->nparts; pi++) {
         const B3Part * p = &mesh->parts[pi];
         const B3Vert * v = p->v;
@@ -1428,14 +1436,8 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
             float nx = R[0] * v->n[0] + R[1] * v->n[1] + R[2] * v->n[2];
             float ny = R[4] * v->n[0] + R[5] * v->n[1] + R[6] * v->n[2];
             float nz = R[8] * v->n[0] + R[9] * v->n[1] + R[10] * v->n[2];
-            {
-                // (a scaled member - the venue's bigger band - scales its normals too: the light wants them unit long)
-                float nn = nx * nx + ny * ny + nz * nz;
-                if (nn > 1e-12f && (nn < 0.98f || nn > 1.02f)) {
-                    float il = 1 / sqrtf(nn);
-                    nx *= il, ny *= il, nz *= il;
-                }
-            }
+            if (nscale != 1)
+                nx *= nscale, ny *= nscale, nz *= nscale;   // (a scaled member's normals, unit long again)
             o[0] = x;
             o[1] = y;
             o[2] = z;

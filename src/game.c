@@ -30,6 +30,9 @@
 extern bool game_touch_pads;
 // strummed this frame: the Strum option, or a guitar controller in the player's hands (its frets want the strum)
 static bool strum_now;
+// Vita: the extras let go one by one when frames run long (2 s over 17.5 ms on average): 1 the jumbotron's live
+// picture, 2 World Tour's crowd every other frame, 3 no crowd. Back to 0 each song
+static int vita_lite;
 static bool strum_judged;           // this frame's strum (or hammer-on) played its note already: the judge mustn't again
 // Guitar Hero 3's own (read from GH3.exe): 116 ms early, 100 late, hammer-ons and pull-offs 83 either way. Every window
 // ends late at half the way to the next note, as in GH: a late press on a fast run is that run's next note, not this one
@@ -2352,9 +2355,12 @@ static void draw_crowd3d(double beat)
             ls_ambient(amb);
         for (int i = 0; i < 3; i++)
             tint[i] = fminf(1.3f, 0.75f + 0.35f * G.stage_col[i] + 0.6f * amb[i]);
-        band3d_begin(false);
-        wtcrowd_draw(&cam, G.t, beat, mood, tint, mid);
-        band3d_end();
+        static unsigned crowd_n;
+        if (vita_lite < 3 && (vita_lite < 2 || (++crowd_n & 1))) {
+            band3d_begin(false);
+            wtcrowd_draw(&cam, G.t, beat, mood, tint, mid);
+            band3d_end();
+        }
         gfx_2d();
         return;
     }
@@ -9523,7 +9529,7 @@ static Tex * jumbo_tex;
 
 static void draw_jumbotron(void)
 {
-    bool has = G.wt && G.venue3d && G.cine_shot >= 0 && venue3d_has_feed(G.venue3d) && !cfg.light_fx;
+    bool has = G.wt && G.venue3d && G.cine_shot >= 0 && venue3d_has_feed(G.venue3d) && !cfg.light_fx && vita_lite < 1;
 #ifndef __vita__
     if (getenv("GHV_JTLOG") && ((int)(G.t * 60)) % 120 == 0)
         plat_log("jumbotron: wt %d venue %d shot %d feed %d (state %u bytes)", G.wt, G.venue3d != NULL, G.cine_shot,
@@ -9585,6 +9591,27 @@ static void draw_jumbotron(void)
 
 void game_draw(void)
 {
+#ifdef __vita__
+    {
+        static int64_t last_us, sum_us;
+        static int n;
+        int64_t now = plat_now_us();
+        if (G.t < 0.5)
+            vita_lite = 0, sum_us = 0, n = 0;
+        else if (last_us && now - last_us < 200000 && !G.paused) {
+            sum_us += now - last_us;
+            if (++n >= 120) {
+                if (sum_us / n > 17500 && vita_lite < 3) {
+                    vita_lite++;
+                    plat_log("perf: frames %lld us on average, extras down to level %d", (long long)(sum_us / n), vita_lite);
+                }
+                sum_us = 0;
+                n = 0;
+            }
+        }
+        last_us = now;
+    }
+#endif
 #ifndef __vita__
     if (getenv("GHV_SPFX"))
         G.sp_active = true;             // to look at Star Power without playing up to it
