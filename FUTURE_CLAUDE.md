@@ -614,3 +614,13 @@ the WT layout - get their specifics or Vita shots); releases; keep the PC copy u
   songs: fixed via udisks Filesystem.Repair (gdbus) and moving songs into a fresh folder.
 - Next: per-song WT band anim sets (car_*_anim_struct_<song>; GHV_ANIMDUMP in disc_songs.inc dumps them via
   build-tools/ghvdisc), models/crowd/cameras pixel accuracy, 2D stages, HUD, Vita log check (ux0:data/ghvita/log.txt).
+- 2026-11-29 per-song band loops (import v11): disc_band.inc song_anims_read reads every song pak's
+  car_male/female_anim_struct_<song> (guitar/bass: pak key + anim_set key; set > stance_a > idle > normal >
+  slow|med|fast by the song's fretbars tempo, <87.5 / <110 / else), song_clips_write saves each clip's raw .ska to
+  disc/band3d/song/clips/<key>.ska + song/songs.txt ("<song> <role> <female> <clip>"); rig_write saves each
+  guitarist's/bassist's skeleton + fret places + strum/chord clip keys (song/<rocker>.rig, RIG1). At song start
+  band3d_song() -> disc_song_frames() poses 64 frames + fret layers from the song's own loop (guitar_frames, same
+  code as the bake). 29 MB total (an earlier bank-per-loop version was 717 MB). Paks are named by key: disc_name_by_key
+  scans DATA/COMPRESSED/PAK. GHV_ANIMDUMP / GHV_ANIMSET dump the structs (build-tools/ghvdisc; build line: see git log).
+  Next: singer (SING sets) and drummer (2 sets), good/bad by the rock meter, intro/win/lose anims.
+- Options GAME tab had 21 entries for a 20 slot row (Taps pushed Reset off): OPT_TAB_MAX 24.

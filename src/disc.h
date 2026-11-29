@@ -1,3 +1,5 @@
+#include <stdint.h>
+#include <stdbool.h>
 // The player's own Guitar Hero World Tour (Xbox 360) disc image, read on the device itself: its venues are
 // converted into the game's own venue files (data/disc/venue3d), then the image is deleted. Nothing from it is
 // ever shipped with the game.
@@ -32,3 +34,7 @@ void disc_songs_stop(void);             // (back when the worker has stopped)
 bool disc_songs_take(char * folder, int size);
 bool disc_songs_status(char * out, int size);   // what it's doing, while it is
 bool disc_songs_any(void);              // songs have come in from the image
+
+// a guitarist's or bassist's frames and fret-hand layers from a song's own loop (World Tour's), posed now
+bool disc_song_frames(const char * rocker, const char * song, int role, bool female, int nbones, int nframes,
+                      const int32_t * lbone, int nl, float * mats, float * lay);

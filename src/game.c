@@ -544,6 +544,9 @@ static void pick_band(const Song * song, uint32_t h)
         // (World Tour's own rockers from the disc: always as World Tour has them, in 3D and in their own colours)
         bool wt = res.band_disc[pick] && !own;
         G.band3d[r] = cfg.band_pictures && !wt ? NULL : res_band3d(r, own ? "custom" : res.band_names[pick], wt ? 0 : band_look(r));
+        if (G.band3d[r] && wt && r >= 2)
+            // a World Tour song: the guitarist and the bassist play its own loop, as World Tour has them
+            band3d_song(G.band3d[r], res.band_names[pick], song && !strncmp(song->source, "ghwt:", 5) ? song->source + 5 : "");
 #ifndef __vita__
         plat_log("band: %s plays %s", roles[r], res.band_names[pick]);
 #endif

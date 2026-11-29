@@ -1193,6 +1193,41 @@ static void two_bone(BPose * p, int b0, int b1, int b2, const float target[3])
 }
 
 // a vector (x, y, z) or one number for all three
+#ifndef __vita__
+// tests: a value printed, structs and arrays all the way down (keys in hex, strings as they are)
+static void qv_dump(QV v, int depth)
+{
+    if (depth > 10)
+        return;
+    if (v.t == 0x0A) {
+        uint32_t it = 0, k;
+        QV m;
+        while (qv_member(v, &it, &k, &m)) {
+            fprintf(stderr, "%*s%08x:", depth * 2, "", k);
+            if (m.t == 0x0A || m.t == 0x0C) {
+                fprintf(stderr, "\n");
+                qv_dump(m, depth + 1);
+            } else
+                qv_dump(m, -1);
+        }
+    } else if (v.t == 0x0C) {
+        int n = qv_count(v);
+        for (int i = 0; i < n; i++) {
+            QV x = qv_at(v, i);
+            fprintf(stderr, "%*s[%d]", (depth < 0 ? 0 : depth) * 2, "", i);
+            if (x.t == 0x0A || x.t == 0x0C) {
+                fprintf(stderr, "\n");
+                qv_dump(x, depth + 1);
+            } else
+                qv_dump(x, -1);
+        }
+    } else {
+        const char * str = qv_str(v);
+        fprintf(stderr, " t%02x %08x %s\n", v.t, v.v, str ? str : "");
+    }
+}
+#endif
+
 static bool qv_vec3(QV v, float o[3])
 {
     if (v.t == 0x06 && v.v + 16 <= v.n) {
@@ -2393,6 +2428,404 @@ static int lowest_hand(const BSke * s, const BClip * c, const char * side, int f
 // The frames, as game.c takes them: guitars 16 steps of a bar x 3 strum places then 16 of the jump; the singer 32 of
 // a bar singing, 16 of another, 16 more; the drummer 6 strokes x 8 (snare, hi-hat, tom, crash, floor tom, hi-hat and
 // snare: the stick lands on the 4th), 8 of World Tour's idle, 8 of its arms up
+
+// ------------------------------------------------------------------------------- each song's own playing loop
+// World Tour gives every song its own loops (the song pak's car_male_anim_struct_<song> / car_female_...: for each
+// role a pak and an anim set; the set's stance_a > idle > normal > slow / med / fast, a clip each). The guitarist's
+// and the bassist's frames are baked again from the song's clip, at the song's tempo (its fretbars), as a bank beside
+// the model (song/<rocker>/<clip>.b3a, B3A2 as an alt loop; song/<rocker>/map.txt: "<song> <clip>"), which the game
+// plays in that song instead of the one loop every song had
+static QV zone_section(const DEntry * e, int ne, uint32_t key);
+static int32_t * song_ints(const DEntry * e, int ne, const char * low, const char * what, int * n);
+enum { SA_MAX = 200 };
+typedef struct {
+    char low[48];
+    uint32_t pak[2][2], clip[2][2];         // [guitar, bass][male, female]
+} SongAnim;
+static SongAnim song_anims[SA_MAX];
+static int nsong_anims;
+
+// a directory's file whose name (less suffix, any case) has this key: World Tour names paks by key
+static bool disc_name_by_key(Disc * d, const char * dirpath, uint32_t key, const char * suffix, char * out, size_t n)
+{
+    uint32_t sec = d->root, sz = d->root_size;
+    bool is_dir = true;
+    char part[128];
+    const char * p = dirpath;
+    while (*p) {
+        const char * sl = strchr(p, '/');
+        size_t l = sl ? (size_t)(sl - p) : strlen(p);
+        if (l >= sizeof(part))
+            return false;
+        memcpy(part, p, l);
+        part[l] = 0;
+        if (!dir_find(d, sec, sz, part, &sec, &sz, &is_dir) || !is_dir)
+            return false;
+        p += l + (sl ? 1 : 0);
+    }
+    uint8_t * b = malloc(sz);
+    if (!b || !rd(d, d->base + (int64_t)sec * 2048, b, sz)) {
+        free(b);
+        return false;
+    }
+    bool found = false;
+    size_t sl = strlen(suffix);
+    for (uint32_t o = 0; o + 14 <= sz && !found; ) {
+        uint16_t l = (uint16_t)(b[o] | b[o + 1] << 8);
+        uint8_t len = b[o + 13];
+        if (l == 0xFFFF || o + 14 + len > sz) {
+            o = (o / 2048 + 1) * 2048;          // (the rest of this sector's padding)
+            continue;
+        }
+        if (len > sl && len < 120) {
+            char nm[128];
+            memcpy(nm, b + o + 14, len);
+            nm[len] = 0;
+            if (strcasecmp(nm + len - sl, suffix) == 0) {
+                nm[len - sl] = 0;
+                if (qb(nm) == key) {
+                    snprintf(out, n, "%s", nm);
+                    found = true;
+                }
+            }
+        }
+        o = (o + 14 + len + 3) & ~3u;
+    }
+    free(b);
+    return found;
+}
+
+static void song_anims_read(Disc * d)
+{
+    nsong_anims = 0;
+    QV list = qv_section(qb("gh_songlist")), props = qv_section(qb("permanent_songlist_props"));
+    int ns = qv_count(list);
+    for (int i = 0; i < ns && nsong_anims < SA_MAX; i++) {
+        uint32_t k = qv_key(qv_at(list, i));
+        QV s = {0}, v;
+        uint32_t it = 0, mk;
+        while (qv_member(props, &it, &mk, &v))
+            if (mk == k) {
+                s = v;
+                break;
+            }
+        const char * nm = qv_str(qv_get(s, "name"));
+        if (!nm)
+            continue;
+        SongAnim * a = &song_anims[nsong_anims];
+        memset(a, 0, sizeof(*a));
+        int j = 0;
+        for (; nm[j] && j < 47; j++)
+            a->low[j] = (char)tolower((unsigned char)nm[j]);
+        a->low[j] = 0;
+        char path[200];
+        snprintf(path, sizeof(path), "DATA/COMPRESSED/SONGS/%s_song.pak.xen", a->low);
+        uint32_t size = 0;
+        uint8_t * pak = disc_unpacked(d, path, &size);
+        if (!pak)
+            continue;
+        enum { MAXE = 512 };
+        DEntry * e = malloc(MAXE * sizeof(DEntry));
+        int ne = e ? pak_entries(pak, size, e, MAXE) : 0;
+        // the tempo: the beats' middle spacing
+        int nfb = 0;
+        int32_t * fb = song_ints(e, ne, a->low, "fretbars", &nfb);
+        double bpm = 100;
+        if (fb && nfb > 8) {
+            int nd = nfb - 1;
+            int32_t * dd = malloc(sizeof(int32_t) * (size_t)nd);
+            for (int q = 0; q < nd; q++)
+                dd[q] = fb[q + 1] - fb[q];
+            for (int x = 1; x < nd; x++)         // (insertion sort: a few hundred beats)
+                for (int y = x; y > 0 && dd[y - 1] > dd[y]; y--) {
+                    int32_t t = dd[y];
+                    dd[y] = dd[y - 1];
+                    dd[y - 1] = t;
+                }
+            if (dd[nd / 2] > 0)
+                bpm = 60000.0 / dd[nd / 2];
+            free(dd);
+        }
+        free(fb);
+        const char * bucket = bpm < 87.5 ? "slow" : bpm < 110 ? "med" : "fast";
+        static const char * const sx[2] = {"car_male_anim_struct_%s", "car_female_anim_struct_%s"};
+        static const char * const rn[2] = {"guitar", "bass"};
+        for (int g = 0; g < 2; g++) {
+            char key[128];
+            snprintf(key, sizeof(key), sx[g], a->low);
+            QV st = zone_section(e, ne, qb(key));
+            for (int r = 0; r < 2; r++) {
+                QV ro = qv_get(st, rn[r]);
+                uint32_t set = qv_key(qv_get(ro, "anim_set")), pk = qv_key(qv_get(ro, "pak"));
+                QV arr = qv_get(qv_get(qv_get(qv_get(qv_section(set), "stance_a"), "idle"), "normal"), bucket);
+                if (qv_count(arr) > 0 && pk) {
+                    a->clip[r][g] = qv_key(qv_at(arr, 0));
+                    a->pak[r][g] = pk;
+                }
+            }
+        }
+        free(e);
+        free(pak);
+        if (a->clip[0][0] || a->clip[1][0])
+            nsong_anims++;
+    }
+    plat_log("disc band: %d songs with their own loops", nsong_anims);
+}
+
+
+// a guitarist's frames and fret-hand layers from another loop, as build_rocker makes them from its own: the same
+// strum, chord and fret places, the layers on the model's own layer bones. Out as the model holds them (turned to face
+// -z): mats [64][s->n][12], layers [LGROOVE][LFRETS][1][nl][12]
+static bool guitar_frames(const BSke * s, const BClip * loop, const BClip * strum, const BClip * chord, const float fz[4][3],
+                          int fpb, const int32_t * lbone, int nl, float * out_mats, float * out_lay)
+{
+    enum { NF = 64, SPAN = 144 };
+    static BPose p;
+    static float fm[BBONES][12];
+    static const float sg[3] = {-1, 1, -1};
+    int st = loop_start(loop, s, SPAN), ir = ske_bone(s, "bone_ik_hand_guitar_r"), fup = 0, fdown = 0;
+    float yup = -1e9f, ydown = 1e9f;
+    for (int f = 0; f <= clip_frames(strum) && ir >= 0; f++) {
+        pose_bind(&p, s);
+        pose_clip(&p, loop, (float)st, false);
+        pose_clip(&p, strum, (float)f, true);
+        pose_world(&p);
+        if (p.wt[ir][1] > yup)
+            yup = p.wt[ir][1], fup = f;
+        if (p.wt[ir][1] < ydown)
+            ydown = p.wt[ir][1], fdown = f;
+    }
+    float sf[3] = {(float)fup, (float)(fup + fdown) / 2, (float)fdown};
+#define TURN(dst, M) do { for (int r_ = 0; r_ < 3; r_++) { for (int c_ = 0; c_ < 3; c_++) (dst)[r_ * 4 + c_] = sg[r_] * (M)[r_ * 4 + c_] * sg[c_]; (dst)[r_ * 4 + 3] = sg[r_] * (M)[r_ * 4 + 3]; } } while (0)
+    for (int k = 0; k < 16; k++)
+        for (int j = 0; j < 3; j++) {
+            pose_bind(&p, s);
+            pose_clip(&p, loop, (float)(st + k * SPAN / 16), false);
+            pose_clip(&p, chord, 0, true);
+            pose_clip(&p, strum, sf[j], true);
+            if (fpb >= 0)
+                memcpy(p.lt[fpb], fz[1], 12);
+            reach(&p, s, "bone_ik_hand_guitar_");
+            pose_skin(&p, fm);
+            for (int b = 0; b < s->n; b++)
+                TURN(out_mats + ((size_t)(k * 3 + j) * s->n + b) * 12, fm[b]);
+        }
+    for (int k = 0; k < 16; k++)
+        memcpy(out_mats + (size_t)(48 + k) * s->n * 12, out_mats + (size_t)(k * 3 + 1) * s->n * 12, sizeof(float) * 12 * (size_t)s->n);
+    for (int k = 0; out_lay && k < LGROOVE; k++)
+        for (int i = 0; i < LFRETS; i++) {
+            pose_bind(&p, s);
+            pose_clip(&p, loop, (float)(st + k * SPAN / 16), false);
+            pose_clip(&p, chord, 0, true);
+            pose_clip(&p, strum, sf[1], true);
+            if (fpb >= 0)
+                memcpy(p.lt[fpb], fz[i], 12);
+            reach(&p, s, "bone_ik_hand_guitar_");
+            pose_skin(&p, fm);
+            for (int q = 0; q < nl; q++)
+                TURN(out_lay + ((size_t)(k * LFRETS + i) * nl + q) * 12, fm[lbone[q]]);
+        }
+#undef TURN
+    return true;
+}
+
+// a clip's file bytes by its key, from a pak named by its key (the last pak kept: songs share them)
+static uint8_t * song_clip_raw(Disc * d, uint32_t pak, uint32_t clip, uint32_t * n_out)
+{
+    static uint32_t have_key;
+    static uint8_t * have;
+    static uint32_t have_n;
+    if (!d) {
+        free(have);
+        have = NULL;
+        have_key = 0;
+        return NULL;
+    }
+    if (pak != have_key) {
+        free(have);
+        have = NULL;
+        have_key = pak;
+        char nm[128];
+        if (disc_name_by_key(d, "DATA/COMPRESSED/PAK", pak, ".pak.xen", nm, sizeof(nm)))
+            have = pak_load(d, nm, &have_n);
+    }
+    if (!have)
+        return NULL;
+    for (uint32_t o = 0; o + 32 <= have_n; o += 32) {
+        if (be32(have + o) == qb(".last"))
+            break;
+        if (be32(have + o + 16) == clip || be32(have + o + 20) == clip) {
+            uint32_t at = o + be32(have + o + 4), n = be32(have + o + 8);
+            if (at + n > have_n)
+                return NULL;
+            uint8_t * b = malloc(n);
+            if (b)
+                memcpy(b, have + at, n);
+            *n_out = n;
+            return b;
+        }
+    }
+    return NULL;
+}
+
+// a clip from a pak in memory, its bytes as they are (the game reads them again at a song's start)
+static bool clip_save(const uint8_t * pak, uint32_t size, uint32_t want, const char * path)
+{
+    for (uint32_t o = 0; o + 32 <= size; o += 32) {
+        if (be32(pak + o) == qb(".last"))
+            break;
+        if (be32(pak + o + 16) == want || be32(pak + o + 20) == want) {
+            uint32_t at = o + be32(pak + o + 4), n = be32(pak + o + 8);
+            return at + n <= size && disc_write_file(path, pak + at, n);
+        }
+    }
+    return false;
+}
+
+// The songs' clips, once each (song/clips/<key>.ska), and which song plays which (song/songs.txt: "<song> <role>
+// <female> <clip>"): what the game needs, with each rocker's rig, to pose a song's own loop at its start
+static void song_clips_write(Disc * d, const char * dir)
+{
+    char cd[700], path[800];
+    snprintf(cd, sizeof(cd), "%ssong/clips/", dir);
+    dl_mkdirs(cd);
+    snprintf(path, sizeof(path), "%ssong/songs.txt", dir);
+    FILE * f = fopen(path, "w");
+    int saved = 0;
+    for (int i = 0; i < nsong_anims && f; i++)
+        for (int r = 0; r < 2; r++)
+            for (int g = 0; g < 2; g++) {
+                uint32_t ck = song_anims[i].clip[r][g];
+                if (!ck)
+                    continue;
+                snprintf(path, sizeof(path), "%s%08x.ska", cd, ck);
+                FILE * t = fopen(path, "rb");
+                bool there = t != NULL;
+                if (t)
+                    fclose(t);
+                uint32_t n = 0;
+                uint8_t * b = there ? NULL : song_clip_raw(d, song_anims[i].pak[r][g], ck, &n);
+                if (b) {
+                    there = disc_write_file(path, b, n);
+                    saved += there;
+                    free(b);
+                }
+                if (there)
+                    fprintf(f, "%s %d %d %08x\n", song_anims[i].low, r + 2, g, ck);
+            }
+    if (f)
+        fclose(f);
+    song_clip_raw(NULL, 0, 0, NULL);
+    plat_log("disc band: %d of the songs' own clips", saved);
+}
+
+// a guitarist's or bassist's rig (song/<rocker>.rig): the skeleton as built, the fret places, the strum's and chord's
+// clips (saved beside the songs'), for the game to pose a song's loop on
+static void rig_write(const char * dir, const char * name, const BSke * s, const float fz[4][3], int fpb, bool female,
+                      const uint8_t * perm, uint32_t perm_n, const char * strum, const char * chord)
+{
+    char path[800];
+    uint32_t sk = qb(strum), ck = qb(chord);
+    snprintf(path, sizeof(path), "%ssong/clips/%08x.ska", dir, sk);
+    clip_save(perm, perm_n, sk, path);
+    snprintf(path, sizeof(path), "%ssong/clips/%08x.ska", dir, ck);
+    clip_save(perm, perm_n, ck, path);
+    snprintf(path, sizeof(path), "%ssong/%s.rig", dir, name);
+    FILE * f = fopen(path, "wb");
+    if (!f)
+        return;
+    int32_t h[3] = {(int32_t)sizeof(BSke), fpb, female ? 1 : 0};
+    bool ok = fwrite("RIG1", 4, 1, f) == 1 && fwrite(h, 12, 1, f) == 1 && fwrite(s, sizeof(BSke), 1, f) == 1 &&
+              fwrite(fz, 48, 1, f) == 1 && fwrite(&sk, 4, 1, f) == 1 && fwrite(&ck, 4, 1, f) == 1;
+    if (fclose(f) != 0 || !ok)
+        remove(path);
+}
+
+// what the game asks at a song's start: this rocker's frames and layers from the song's own loop (disc/band3d/song)
+bool disc_song_frames(const char * rocker, const char * song, int role, bool female, int nbones, int nframes,
+                      const int32_t * lbone, int nl, float * mats, float * lay)
+{
+    const char * dir = disc_band_dir();
+    if (!dir || !song || !song[0] || nframes != 64)
+        return false;
+    char path[800], line[200];
+    snprintf(path, sizeof(path), "%ssong/%s.rig", dir, rocker);
+    long n = 0;
+    uint8_t * rig = NULL;
+    {
+        FILE * rf = fopen(path, "rb");
+        if (rf) {
+            fseek(rf, 0, SEEK_END);
+            n = ftell(rf);
+            fseek(rf, 0, SEEK_SET);
+            rig = malloc((size_t)n);
+            if (rig && fread(rig, 1, (size_t)n, rf) != (size_t)n) {
+                free(rig);
+                rig = NULL;
+            }
+            fclose(rf);
+        }
+    }
+    int32_t h[3];
+    static BSke s;
+    float fz[4][3];
+    uint32_t keys[2];
+    bool ok = rig && n == 16 + (long)sizeof(BSke) + 48 + 8 && !memcmp(rig, "RIG1", 4);
+    if (ok) {
+        memcpy(h, rig + 4, 12);
+        ok = h[0] == (int32_t)sizeof(BSke);
+    }
+    if (ok) {
+        memcpy(&s, rig + 16, sizeof(BSke));
+        memcpy(fz, rig + 16 + sizeof(BSke), 48);
+        memcpy(keys, rig + 16 + sizeof(BSke) + 48, 8);
+        ok = s.n == nbones;
+    }
+    free(rig);
+    if (!ok)
+        return false;
+    snprintf(path, sizeof(path), "%ssong/songs.txt", dir);
+    FILE * f = fopen(path, "r");
+    if (!f)
+        return false;
+    uint32_t clip = 0;
+    size_t sl = strlen(song);
+    while (fgets(line, sizeof(line), f)) {
+        int r = 0, g = 0;
+        unsigned k = 0;
+        if (!strncmp(line, song, sl) && line[sl] == ' ' && sscanf(line + sl + 1, "%d %d %x", &r, &g, &k) == 3 && r == role &&
+            g == h[2]) {
+            clip = k;
+            break;
+        }
+    }
+    fclose(f);
+    if (!clip)
+        return false;
+    (void)female;
+    BClip c[3];
+    memset(c, 0, sizeof(c));
+    uint32_t want[3] = {clip, keys[0], keys[1]};
+    for (int i = 0; i < 3 && ok; i++) {
+        snprintf(path, sizeof(path), "%ssong/clips/%08x.ska", dir, want[i]);
+        FILE * cf = fopen(path, "rb");
+        ok = cf != NULL;
+        if (ok) {
+            fseek(cf, 0, SEEK_END);
+            long cn = ftell(cf);
+            fseek(cf, 0, SEEK_SET);
+            uint8_t * b = malloc((size_t)cn);
+            ok = b && fread(b, 1, (size_t)cn, cf) == (size_t)cn && clip_parse(b, (uint32_t)cn, &c[i]);
+            free(b);
+            fclose(cf);
+        }
+    }
+    ok = ok && guitar_frames(&s, &c[0], &c[1], &c[2], (const float (*)[3])fz, h[1], lbone, nl, mats, lay);
+    for (int i = 0; i < 3; i++)
+        clip_free(&c[i]);
+    return ok;
+}
+
 static bool build_rocker(Disc * d, const BWho * w, const char * dir, BSke ske[4], uint8_t * perm, uint32_t perm_n)
 {
     static const char * const roles[4] = {"drummer", "vocalist", "guitarist", "bassist"};
@@ -2481,12 +2914,12 @@ static bool build_rocker(Disc * d, const BWho * w, const char * dir, BSke ske[4]
     else
         pk = w->role == 1 ? "L_SING_RockG_Joker_anims" : "L_DRUM_Loops_Standard_anims";
     uint32_t ln = 0;
+    char sn[64] = "", cn[64] = "";      // (a guitarist's strum and chord clips, by name)
     uint8_t * loops = pak_load(d, pk, &ln);
     ok = loops != NULL;
     if (ok && w->role >= 2) {
         const char * lc = w->role == 2 ? (female ? "Guit_Judita_Joker_100" : "Guit_Dan_Joker_100")
                                        : (female ? "Guit_Ginger_Joker_100_01" : "Guit_ChrisVance_Joker_100_01");
-        char sn[64], cn[64];
         snprintf(sn, sizeof(sn), "GH_Rocker_%s_Strum_%s_Shrt_01", female ? "Fmale" : "Male", w->role == 2 ? "Norm" : "Bass");
         snprintf(cn, sizeof(cn), "GH3_Hnd_Guit_Chord_%s_Bar1", female ? "fmale" : "male");
         ok = clip_from(loops, ln, lc, &cl[0]) && clip_from(perm, perm_n, sn, &cl[1]) && clip_from(perm, perm_n, cn, &cl[2]);
@@ -2664,6 +3097,8 @@ static bool build_rocker(Disc * d, const BWho * w, const char * dir, BSke ske[4]
             lay.nf = 0;
         lay.palm = palm;
         plat_log("disc band: %s: fret hand %s (%d bones), %d fingers", name, lay.n ? "along the neck" : "fixed", lay.n, lay.nf);
+        if (have && fpb >= 0 && nsong_anims)
+            rig_write(dir, name, s, (const float (*)[3])fz, fpb, female, perm, perm_n, sn, cn);
     } else if (ok && w->role == 1) {
         int st = loop_start(&cl[0], s, span), st2 = loop_start(&cl[0], s, span * 2) + span / 2;
         for (int i = 0; i < NF; i++) {
@@ -2750,6 +3185,20 @@ static bool disc_band_import(Disc * d, void (*progress)(float done, const char *
     if (progress)
         progress(0, "IMPORTING WORLD TOUR'S BAND");
     bool ready = qbank_load(d);
+#ifndef __vita__
+    if (getenv("GHV_ANIMSET") && ready) {
+        // tests: a qb section (an anim set's struct) printed, by its key in hex, and paks named by their keys
+        char * keys = strdup(getenv("GHV_ANIMSET"));
+        for (char * t = strtok(keys, " ,"); t; t = strtok(NULL, " ,")) {
+            uint32_t k = (uint32_t)strtoul(t, NULL, 16);
+            fprintf(stderr, "== section %08x\n", k);
+            qv_dump(qv_section(k), 1);
+        }
+        free(keys);
+        qbank_free();
+        return false;
+    }
+#endif
     static BSke ske[4];         // male, female, and their drummers'
     uint32_t gk = 0, gb = 0, gkn = 0, gbn = 0, pn = 0;
     uint8_t * gku = ready ? disc_unpacked(d, "DATA/COMPRESSED/ZONES/global.pak.xen", &gkn) : NULL;
@@ -2819,6 +3268,13 @@ static bool disc_band_import(Disc * d, void (*progress)(float done, const char *
         char lp[700];
         snprintf(lp, sizeof(lp), "%sband.txt.tmp", dir);
         list = fopen(lp, "w");
+        song_anims_read(d);                 // (each song's own guitar and bass loops: their clips, and a rig per rocker)
+        {
+            char sd[700];
+            snprintf(sd, sizeof(sd), "%ssong/", dir);
+            dl_remove_tree(sd);
+            song_clips_write(d, dir);
+        }
         for (int i = 0; i < want; i++) {
             char what[96];
             snprintf(what, sizeof(what), "IMPORTING WORLD TOUR'S BAND  %d / %d", i + 1, want);

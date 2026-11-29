@@ -64,6 +64,9 @@ struct Band3D {
     bool posed;                 // the front one has something in it
     int job;                    // the worker's slot posing it, -1 none
     float * mats, * alt;        // frames x bones x 12
+    float * mats_own, * layer_own;  // the model's own loop while a song's own plays (band3d_song), else NULL
+    char song[48];              // the song whose loop is in (empty: the model's own)
+    bool female;                // a woman's (her songs' loops are World Tour's female ones)
     // the fret hand's layers: [0] the main loop's, [1] the wilder one's
     int lbones, lg, lp, lc;
     int32_t * lbone;
@@ -1083,6 +1086,14 @@ void band3d_free(Band3D * m)
     band3d_release(m);
     free_mesh(&m->lod[0]);
     free_mesh(&m->lod[1]);
+    if (m->mats_own) {
+        free(m->mats);
+        m->mats = m->mats_own;
+    }
+    if (m->layer_own) {
+        free(m->layer[0]);
+        m->layer[0] = m->layer_own;
+    }
     free(m->mats);
     free(m->alt);
     free(m->lbone);
@@ -2205,4 +2216,52 @@ bool venue3d_blocked(const Venue3D * v, const float from[3], const float to[3])
         }
     }
     return false;
+}
+
+// World Tour's own loop for this song (the import keeps each rocker's rig and the songs' clips, disc/band3d/song): the
+// guitarist and the bassist posed again from it at the song's start, at its tempo, as World Tour has each song. No
+// loop for it, or another song: the model's own loop back
+void band3d_song(Band3D * m, const char * rocker, const char * song)
+{
+    if (!m || !rocker)
+        return;
+    if (!song)
+        song = "";
+    if (!strcmp(m->song, song))
+        return;
+    band3d_release(m);                  // (the worker done with its frames first)
+    if (m->mats_own) {
+        free(m->mats);
+        m->mats = m->mats_own;
+        m->mats_own = NULL;
+    }
+    if (m->layer_own) {
+        free(m->layer[0]);
+        m->layer[0] = m->layer_own;
+        m->layer_own = NULL;
+    }
+    snprintf(m->song, sizeof(m->song), "%s", song);
+    int role = !strncmp(rocker, "guitarist_", 10) ? 2 : !strncmp(rocker, "bassist_", 8) ? 3 : -1;
+    if (!song[0] || role < 0)
+        return;
+    size_t ab = (size_t)m->nframes * m->nbones * 12 * sizeof(float);
+    size_t lb = m->lbones ? (size_t)m->lbones * m->lg * m->lp * m->lc * 12 * sizeof(float) : 0;
+    float * mats = malloc(ab), * lay = lb ? malloc(lb) : NULL;
+    bool ok = mats && (!lb || lay);
+    int64_t t0 = plat_now_us();
+    // (a woman's loops are the female struct's: the rig knows its own skeleton, the model whether it's a woman's)
+    ok = ok && (disc_song_frames(rocker, song, role, m->female, m->nbones, m->nframes, m->lbone, m->lbones, mats, lay));
+    if (!ok) {
+        free(mats);
+        free(lay);
+        return;
+    }
+    m->mats_own = m->mats;
+    m->mats = mats;
+    if (lay) {
+        m->layer_own = m->layer[0];
+        m->layer[0] = lay;
+    }
+    m->have_prev = false;
+    plat_log("band3d: %s plays %s's own loop (%d ms)", rocker, song, (int)((plat_now_us() - t0) / 1000));
 }
