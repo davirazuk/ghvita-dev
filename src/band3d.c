@@ -2277,16 +2277,21 @@ void band3d_song(Band3D * m, const char * rocker, const char * song)
         // loops' middle, what never moves (the mic stand) where the own loop has it
         int hb = 1 < m->nbones ? 1 : 0;
         int still_n = m->nframes > 48 ? 48 : m->nframes;
+        // the whole loop moved together, by one amount (its hips' middle over the own loop's): the body, the hands and
+        // the mic and its stand as World Tour's clip has them. Pulling each frame's body back while the stand stayed
+        // put took the singer away from the mic their hands held, and the mic out of their hands
+        double sx = 0, sz = 0;
+        for (int f = 0; f < m->nframes; f++) {
+            float x, z;
+            hips_at(mats + ((size_t)f * m->nbones + hb) * 12, m->steady, &x, &z);
+            sx += x;
+            sz += z;
+        }
+        float ox = (float)(sx / m->nframes) - m->centre[0], oz = (float)(sz / m->nframes) - m->centre[1];
+        (void)still_n;
         for (int f = 0; f < m->nframes; f++) {
             float * F = mats + (size_t)f * m->nbones * 12;
-            float x, z;
-            hips_at(F + hb * 12, m->steady, &x, &z);
-            float ox = (x - m->centre[0]) * CENTRE, oz = (z - m->centre[1]) * CENTRE;
             for (int bn = 0; bn < m->nbones; bn++) {
-                if (m->still[bn] && f < still_n) {
-                    memcpy(F + bn * 12, m->mats + ((size_t)f * m->nbones + bn) * 12, 12 * sizeof(float));
-                    continue;
-                }
                 F[bn * 12 + 3] -= ox;
                 F[bn * 12 + 11] -= oz;
             }

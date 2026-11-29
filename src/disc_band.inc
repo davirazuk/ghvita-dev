@@ -2380,6 +2380,8 @@ static QV preset_of(const char * who)
 }
 
 // hands (and feet) onto their targets: a guitar's, or the singer's and drummer's own (the clip moves them)
+static bool grip_turn;          // the singer's hands turned as the mic's grips are (the drummer's stay as the clip has them)
+
 static void reach(BPose * p, const BSke * s, const char * hand_target)
 {
     static const char * const side[2] = {"l", "r"};
@@ -2397,7 +2399,7 @@ static void reach(BPose * p, const BSke * s, const char * hand_target)
             pose_world(p);
             memcpy(at, p->wt[t], 12);
             two_bone(p, ske_bone(s, b0), ske_bone(s, b1), ske_bone(s, b2), at);
-            if (!leg && strstr(hand_target, "guitar")) {
+            if (!leg && (strstr(hand_target, "guitar") || (strstr(hand_target, "slave") && grip_turn))) {
                 // and the hand turned as its target is (World Tour's IK carries the hand's turn: the fret hand, left as
                 // the clip had it, faced away from the neck once the arm had moved, its fingers curling off the board)
                 pose_world(p);
@@ -2715,10 +2717,27 @@ static bool singer_frames(const BSke * s, const BClip * loop, float * out_mats)
         float f = i < 32 ? (float)(st + i * SPAN / 32) : i < 48 ? (float)(st2 + (i - 32) * SPAN / 16) : (float)(st + SPAN + (i - 48) * SPAN / 16);
         pose_bind(&p, s);
         pose_clip(&p, loop, f, false);
+        grip_turn = true;
 #ifndef __vita__
         if (!getenv("GHV_NOREACH"))
 #endif
         reach(&p, s, "bone_ik_hand_slave_");
+        grip_turn = false;
+#ifndef __vita__
+        if (getenv("GHV_MICLOG") && (i % 8) == 0) {
+            pose_world(&p);
+            static const char * const nm[] = {"bone_head", "bone_palm_l", "bone_palm_r", "bone_mic_microphone", "bone_ik_hand_slave_l",
+                                              "bone_ik_hand_slave_r", "bone_mic_stand"};
+            char line[600];
+            int o = snprintf(line, sizeof(line), "mic f%d:", i);
+            for (int k = 0; k < 7; k++) {
+                int b = ske_bone(s, nm[k]);
+                if (b >= 0)
+                    o += snprintf(line + o, sizeof(line) - (size_t)o, " %s(%.2f %.2f %.2f)", nm[k] + 5, p.wt[b][0], p.wt[b][1], p.wt[b][2]);
+            }
+            plat_log("%s", line);
+        }
+#endif
         pose_skin(&p, fm);
         for (int b = 0; b < s->n; b++) {
             float * d = out_mats + ((size_t)i * s->n + b) * 12;
@@ -3216,7 +3235,9 @@ static bool build_rocker(Disc * d, const BWho * w, const char * dir, BSke ske[4]
             float f = i < 32 ? (float)(st + i * span / 32) : i < 48 ? (float)(st2 + (i - 32) * span / 16) : (float)(st + span + (i - 48) * span / 16);
             pose_bind(&p, s);
             pose_clip(&p, &cl[0], f, false);
+            grip_turn = true;
             reach(&p, s, "bone_ik_hand_slave_");
+            grip_turn = false;
             pose_skin(&p, mats[i]);
         }
         if (nsong_anims) {

@@ -1398,7 +1398,7 @@ static bool disc_band_import(Disc * d, void (*progress)(float done, const char *
 
 // the importer's version: raised whenever it makes the venues or the band better, so a device that imported with an
 // older build imports again from the image (kept for that) after the update
-#define DISC_IMPORT_VER 13
+#define DISC_IMPORT_VER 14
 
 static void import_stamp_path(char * out, size_t n)
 {
@@ -1563,8 +1563,23 @@ bool disc_import_current(void)
                 v = 0;
             fclose(f);
         }
-        if (v >= DISC_IMPORT_VER)
-            return true;
+        if (v >= DISC_IMPORT_VER) {
+            // and what it made is all there (an import cut short, or two at once, left the stamp without the band's
+            // list or the venues' models: the old band and flat stages came back with nothing said)
+            static const char * const need[] = {"disc/band3d/band.txt", "disc/venue3d/done.txt", "disc/venue3d/frathouse.v3d",
+                                                "disc/venue3d/scifi.v3d"};
+            bool whole = true;
+            for (size_t k = 0; whole && k < sizeof(need) / sizeof(need[0]); k++) {
+                snprintf(p, sizeof(p), "%s%s", dirs[i], need[k]);
+                FILE * g = fopen(p, "rb");
+                whole = g != NULL;
+                if (g)
+                    fclose(g);
+            }
+            if (whole)
+                return true;
+            plat_log("disc: the import in %s isn't whole (%s missing): importing again", dirs[i], p);
+        }
     }
     return false;
 }
