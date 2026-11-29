@@ -1392,6 +1392,18 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
         // eased: every bone half way to its new place each frame (about 30 ms behind: a strike still lands), and where
         // they stand on the floor much more slowly, so a loop that starts somewhere else is walked to, not jumped to
         double gap = d->stamp - m->prev_t;
+        static int headsnap = -1;
+        static float HEAD_KEEP = 0.75f;
+#ifndef __vita__
+        if (getenv("GHV_HEADKEEP"))
+            HEAD_KEEP = (float)atof(getenv("GHV_HEADKEEP"));
+#endif
+#ifndef __vita__
+        if (headsnap < 0)
+            headsnap = getenv("GHV_HEADSNAP") != NULL;      // tests: the head as the frames have it
+#else
+        headsnap = 0;
+#endif
         int pb = m->anchor_bone[2];
         float pt[3] = {M[pb][3], M[pb][7], M[pb][11]};
         if (m->have_prev && gap >= 0 && gap < 0.2) {
@@ -1432,6 +1444,39 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
                 for (int bn = 0; bn < m->nbones; bn++)
                     for (int q = 0; q < 12; q++)
                         M[bn][q] = m->prev[bn][q] + (M[bn][q] - m->prev[bn][q]) * k;
+            }
+            if (m->nbones == 128 && !headsnap) {
+                // the head eased on its own (World Tour's skeleton: the head 6, its face 63-92, the hair and hats
+                // 95-103): each drum's stroke, each strum's frames hold the head their own way, and a fast part
+                // threw it up and down from one note to the next (the drummer's flicked back and forth every tenth of
+                // a second). The arms and sticks stay exact: the strikes land
+                float k = 1 - powf(HEAD_KEEP, steps), E[12], D[12];
+                const float * N = M[6];
+                for (int q = 0; q < 12; q++)
+                    E[q] = m->prev[6][q] + (N[q] - m->prev[6][q]) * k;
+                float a0 = N[0], a1 = N[1], a2 = N[2], b0 = N[4], b1 = N[5], b2 = N[6], c0 = N[8], c1 = N[9], c2 = N[10];
+                float det = a0 * (b1 * c2 - b2 * c1) - a1 * (b0 * c2 - b2 * c0) + a2 * (b0 * c1 - b1 * c0);
+                if (fabsf(det) > 1e-6f) {
+                    float id = 1 / det, I[9] = {(b1 * c2 - b2 * c1) * id, (a2 * c1 - a1 * c2) * id, (a1 * b2 - a2 * b1) * id,
+                                                 (b2 * c0 - b0 * c2) * id, (a0 * c2 - a2 * c0) * id, (a2 * b0 - a0 * b2) * id,
+                                                 (b0 * c1 - b1 * c0) * id, (a1 * c0 - a0 * c1) * id, (a0 * b1 - a1 * b0) * id};
+                    for (int r = 0; r < 3; r++) {
+                        for (int c = 0; c < 3; c++)
+                            D[r * 4 + c] = E[r * 4] * I[c] + E[r * 4 + 1] * I[3 + c] + E[r * 4 + 2] * I[6 + c];
+                        D[r * 4 + 3] = E[r * 4 + 3] - (D[r * 4] * N[3] + D[r * 4 + 1] * N[7] + D[r * 4 + 2] * N[11]);
+                    }
+                    for (int bn = 0; bn < 128; bn++) {
+                        if (!(bn == 6 || (bn >= 63 && bn <= 92) || (bn >= 95 && bn <= 103)))
+                            continue;
+                        float t[12];
+                        memcpy(t, M[bn], sizeof(t));
+                        for (int r = 0; r < 3; r++) {
+                            for (int c = 0; c < 4; c++)
+                                M[bn][r * 4 + c] = D[r * 4] * t[c] + D[r * 4 + 1] * t[4 + c] + D[r * 4 + 2] * t[8 + c];
+                            M[bn][r * 4 + 3] += D[r * 4 + 3];
+                        }
+                    }
+                }
             }
         } else
             memcpy(m->root_s, pt, sizeof(pt));
