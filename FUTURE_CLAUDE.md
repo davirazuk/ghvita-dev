@@ -677,3 +677,21 @@ the WT layout - get their specifics or Vita shots); releases; keep the PC copy u
   -0.57/-1.11 (loops' mean offsets kept by the centring); in the bassist close-up the singer shows behind her.
   Unverified against footage whether WT has them that close.
 - Open: compare band spacing and the bassist close-up with WT footage; Vita 60 fps needs ux0:data/ghvita/log.txt.
+
+## Band fixes, second pass 2026-11-29 (v732-733, import 15)
+- Shards on the bassist (any member behind whoever the camera is on) = the far LOD drawn near the lens: band3d.c
+  now uses the far body only when ppm at their chest < FAR_PPM (160). GHV_FARLOG.
+- Import keeps all three WT bone weights (j[2]/w[2]); runtime blends the third. Didn't cause the shards but is right.
+- Head easing keeps the head's position (only its turn eased): the neck had stretched.
+- mark_loop: guitar/bass loops (uncentred, layered) shifted so their mean hips are on the mark (bassist was 1.06 m
+  in, into the singer). GHV_NOMARK.
+- No old picture-band hop / Star Power spin when cine && G.venue3d (wt_band).
+- Guitar/bass groove steps on Catmull-Rom (d3.spline, fp/fn): GHV_NOSPLINE.
+- Singer: mouth_start picks the singing frames' stretch of Sing_RockG_Joker (and song loops) where the mic is
+  nearest the head, with a seam penalty (564 vs loop_start 438). mic_in_hand (mic hung on the hand) is wrong for WT
+  clips (hands hang, the clip carries the mic) - GHV_HANDMIC only.
+- Scratch band import for tests: build-tools/ghvdisc (build line: gcc ... disc_main.c disc.c xma.c shrink.c decoder.c
+  resamp.c songconv.c cues.c + /usr/lib/x86_64-linux-gnu .so.N files), GHV_DISC_ZONES=none, ISO hard-linked in
+  $S/bi/iso; copy data/disc/band3d into the test dir (test band3d is a real dir now, not a link).
+- Open: body motion is 16 groove steps per loop (sparse); real fix = play WT clips at full rate. Black blocks in
+  the singer's hair by the ear. HUD beyond the rock meter.

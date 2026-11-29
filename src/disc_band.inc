@@ -2484,6 +2484,54 @@ static void mic_in_hand(BPose * p, const BSke * s)
     grip_turn = false;
 }
 
+// where in a singing clip its stretch of singing frames starts: the stretch where the mic stays nearest the mouth
+// (from loop_start's, the mic dropped to the chest for a while in the middle of the sung lines)
+static int mouth_start(const BClip * c, const BSke * s, int span, int dflt)
+{
+    int mic = ske_bone(s, "bone_mic_microphone"), hd = ske_bone(s, "bone_head"), n = clip_frames(c), best = dflt;
+    if (mic < 0 || hd < 0 || n < span + 2)
+        return dflt;
+    static BPose p;
+    float bestd = 1e9f;
+    for (int st = 0; st + span < n; st += 6) {
+        float sum = 0;
+        for (int i = 0; i < 12; i++) {
+            pose_bind(&p, s);
+            pose_clip(&p, c, (float)(st + i * span / 12), false);
+            pose_world(&p);
+            float d = 0;
+            for (int k = 0; k < 3; k++)
+                d += (p.wt[mic][k] - p.wt[hd][k]) * (p.wt[mic][k] - p.wt[hd][k]);
+            sum += sqrtf(d);
+        }
+        // and it must loop: the pose at its end near its start (head, hands, mic), or it jumps each time round
+        float seam = 0, a[4][3];
+        int sb[4] = {hd, mic, ske_bone(s, "bone_palm_l"), ske_bone(s, "bone_palm_r")};
+        for (int e = 0; e < 2; e++) {
+            pose_bind(&p, s);
+            pose_clip(&p, c, (float)(st + e * span), false);
+            pose_world(&p);
+            for (int b = 0; b < 4; b++) {
+                if (sb[b] < 0)
+                    continue;
+                if (!e)
+                    memcpy(a[b], p.wt[sb[b]], 12);
+                else
+                    seam += sqrtf((a[b][0] - p.wt[sb[b]][0]) * (a[b][0] - p.wt[sb[b]][0]) + (a[b][1] - p.wt[sb[b]][1]) * (a[b][1] - p.wt[sb[b]][1]) +
+                                  (a[b][2] - p.wt[sb[b]][2]) * (a[b][2] - p.wt[sb[b]][2]));
+            }
+        }
+        sum += seam * 6;
+        if (sum < bestd - 1e-4f)
+            bestd = sum, best = st;
+    }
+#ifndef __vita__
+    if (getenv("GHV_MICLOG"))
+        plat_log("mouth_start: %d (loop_start %d) of %d", best, dflt, n);
+#endif
+    return best;
+}
+
 // the frame where a hand comes lowest in the clip's first bar (a drum's stroke landing)
 static int lowest_hand(const BSke * s, const BClip * c, const char * side, int from, int span)
 {
@@ -2788,9 +2836,9 @@ static bool singer_frames(const BSke * s, const BClip * loop, float * out_mats)
     static BPose p;
     static float fm[BBONES][12];
     static const float sg[3] = {-1, 1, -1};
-    int st = loop_start(loop, s, SPAN), st2 = loop_start(loop, s, SPAN * 2) + SPAN / 2;
+    int st = loop_start(loop, s, SPAN), st2 = loop_start(loop, s, SPAN * 2) + SPAN / 2, sm = mouth_start(loop, s, SPAN, st);
     for (int i = 0; i < NF; i++) {
-        float f = i < 32 ? (float)(st + i * SPAN / 32) : i < 48 ? (float)(st2 + (i - 32) * SPAN / 16) : (float)(st + SPAN + (i - 48) * SPAN / 16);
+        float f = i < 32 ? (float)(sm + i * SPAN / 32) : i < 48 ? (float)(st2 + (i - 32) * SPAN / 16) : (float)(st + SPAN + (i - 48) * SPAN / 16);
         pose_bind(&p, s);
         pose_clip(&p, loop, f, false);
 #ifndef __vita__
@@ -3304,9 +3352,9 @@ static bool build_rocker(Disc * d, const BWho * w, const char * dir, BSke ske[4]
         if (have && fpb >= 0 && nsong_anims)
             rig_write(dir, name, s, (const float (*)[3])fz, fpb, female, perm, perm_n, sn, cn);
     } else if (ok && w->role == 1) {
-        int st = loop_start(&cl[0], s, span), st2 = loop_start(&cl[0], s, span * 2) + span / 2;
+        int st = loop_start(&cl[0], s, span), st2 = loop_start(&cl[0], s, span * 2) + span / 2, sm = mouth_start(&cl[0], s, span, st);
         for (int i = 0; i < NF; i++) {
-            float f = i < 32 ? (float)(st + i * span / 32) : i < 48 ? (float)(st2 + (i - 32) * span / 16) : (float)(st + span + (i - 48) * span / 16);
+            float f = i < 32 ? (float)(sm + i * span / 32) : i < 48 ? (float)(st2 + (i - 32) * span / 16) : (float)(st + span + (i - 48) * span / 16);
             pose_bind(&p, s);
             pose_clip(&p, &cl[0], f, false);
             mic_in_hand(&p, s);
