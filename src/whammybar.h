@@ -40,6 +40,7 @@ static inline float bar_read(Bar * b, float rx, float ry, int n, const int * ids
             b->rest[0] = b->rest[1] = 0;
     }
     float step = fabsf(rx - b->stick[0]) + fabsf(ry - b->stick[1]);
+    float was_off = hypotf(b->stick[0] - b->rest[0], b->stick[1] - b->rest[1]);
     b->stick[0] = rx;
     b->stick[1] = ry;
     float off = hypotf(rx - b->rest[0], ry - b->rest[1]);
@@ -49,7 +50,8 @@ static inline float bar_read(Bar * b, float rx, float ry, int n, const int * ids
     }
     float bar = (off - BAR_DEAD) / 0.7f;
     bar = bar < 0 ? 0 : bar;
-    float work = bar > 0 ? step : 0;
+    // the stroke back to rest counts as well as the one down (only the push had counted: half of every pump lost)
+    float work = bar > 0 || was_off > BAR_DEAD ? step : 0;
 
     bool seen[BAR_FINGERS] = {false};
     for (int i = 0; i < n; i++) {

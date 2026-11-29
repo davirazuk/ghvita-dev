@@ -571,7 +571,36 @@ static void bound_poll(Dev * d, Pad * pad)
 {
     float on[CB_COUNT];
     for (int b = 0; b < CB_COUNT; b++)
-        on[b] = bind_amount(d, &d->map[b]);
+    {
+        Bind wb = d->map[b];
+        // the whammy, either way from rest: a Rock Band lever swings the axis both sides of it, and a set-up that caught
+        // it going one way (a2-@-129) read nothing when it went the other
+        if (b == CB_WHAMMY && wb.kind == 3) {
+            wb.dir = 3;
+            // and its rest learnt as it's played: where the lever sits still a second is where it rests (a lever whose
+            // rest wasn't the set-up's read as held down the whole song)
+            static const Dev * who[8];
+            static int last[8], still[8], rest[8];
+            int slot = 0;
+            while (slot < 8 && who[slot] && who[slot] != d)
+                slot++;
+            if (slot == 8)
+                slot = 0;
+            int v = SDL_JoystickGetAxis(d->js, wb.idx);
+            if (who[slot] != d) {
+                who[slot] = d;
+                rest[slot] = wb.rest;
+                last[slot] = v;
+                still[slot] = 0;
+            }
+            still[slot] = abs(v - last[slot]) < 600 ? still[slot] + 1 : 0;
+            last[slot] = v;
+            if (still[slot] > 60)
+                rest[slot] = v;
+            wb.rest = (int16_t)rest[slot];
+        }
+        on[b] = bind_amount(d, &wb);
+    }
     static int bindlog = -1;
     if (bindlog < 0)
         bindlog = getenv("GHV_BINDLOG") != NULL;    // tests: what a set-up controller gives
