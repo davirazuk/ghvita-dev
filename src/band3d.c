@@ -1315,6 +1315,27 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
     float wb = d->wb < 0 ? 0 : d->wb > 1 ? 1 : d->wb, wa = 1 - wb;
     float w2 = d->w2 < 0 ? 0 : d->w2 > 1 ? 1 : d->w2;
     const float * A2 = frame_mats(m, d->alt_a, d->fa2), * B2 = frame_mats(m, d->alt_b, d->fb2);
+    // Catmull-Rom through the frames either side (weights summing to 1): wa, wb as the pair's own, P0 and P3's beside
+    const float * P0 = A, * P3 = B, * P02 = A2, * P32 = B2;
+    float c0 = 0, c3 = 0, ca = wa, cb = wb;
+    static int nospline = -1;
+#ifndef __vita__
+    if (nospline < 0)
+        nospline = getenv("GHV_NOSPLINE") != NULL;
+#else
+    nospline = 0;
+#endif
+    if (d->spline && !nospline) {
+        float t = wb, t2 = t * t, t3 = t2 * t;
+        c0 = (-t3 + 2 * t2 - t) * 0.5f;
+        ca = (3 * t3 - 5 * t2 + 2) * 0.5f;
+        cb = (-3 * t3 + 4 * t2 + t) * 0.5f;
+        c3 = (t3 - t2) * 0.5f;
+        P0 = frame_mats(m, d->alt_a, d->fp), P3 = frame_mats(m, d->alt_b, d->fn);
+        P02 = frame_mats(m, d->alt_a, d->fp2), P32 = frame_mats(m, d->alt_b, d->fn2);
+    }
+#define BODY(b_, k_) (P0[(b_) * 12 + (k_)] * c0 + A[(b_) * 12 + (k_)] * ca + B[(b_) * 12 + (k_)] * cb + P3[(b_) * 12 + (k_)] * c3)
+#define BODY2(b_, k_) (P02[(b_) * 12 + (k_)] * c0 + A2[(b_) * 12 + (k_)] * ca + B2[(b_) * 12 + (k_)] * cb + P32[(b_) * 12 + (k_)] * c3)
     memset(layered, 0, (size_t)m->nbones);
     const Band3DHands * hd = &d->hands;
     static int nolayer = -1;
@@ -1360,12 +1381,11 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
             float R[12], C[12];
             for (int k = 0; k < 12; k++) {
                 R[k] = RA[k] * wa + RB[k] * wb;
-                C[k] = A[gbn * 12 + k] * wa + B[gbn * 12 + k] * wb;
+                C[k] = BODY(gbn, k);
             }
             if (w2 > 0) {
-                const float * a2 = A2 + gbn * 12, * b2 = B2 + gbn * 12;
                 for (int k = 0; k < 12; k++)
-                    C[k] = C[k] * (1 - w2) + (a2[k] * wa + b2[k] * wb) * w2;
+                    C[k] = C[k] * (1 - w2) + BODY2(gbn, k) * w2;
             }
             // D = C R^-1 (R's 3x3 inverted in full: a blend isn't quite a rotation)
             float a0 = R[0], a1 = R[1], a2 = R[2], b0 = R[4], b1 = R[5], b2 = R[6], c0 = R[8], c1 = R[9], c2 = R[10];
@@ -1397,11 +1417,22 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
             memcpy(M[b], LS[b], sizeof(M[b]));
         else if (w2 > 0)
             for (int k = 0; k < 12; k++)
-                M[b][k] = (A[b * 12 + k] * wa + B[b * 12 + k] * wb) * (1 - w2) + (A2[b * 12 + k] * wa + B2[b * 12 + k] * wb) * w2;
+                M[b][k] = BODY(b, k) * (1 - w2) + BODY2(b, k) * w2;
         else
             for (int k = 0; k < 12; k++)
-                M[b][k] = A[b * 12 + k] * wa + B[b * 12 + k] * wb;
+                M[b][k] = BODY(b, k);
     }
+#undef BODY
+#undef BODY2
+#ifndef __vita__
+    if (getenv("GHV_TRACK") && m->lbones && m->nbones == 128)
+    {
+        int hb_ = m->anchor_bone[0];
+        const float * q = m->anchor_at[0], * R = M[hb_];
+        fprintf(stderr, "track %s %.4f %.4f %.4f\n", m->name, R[0] * q[0] + R[1] * q[1] + R[2] * q[2] + R[3],
+                R[4] * q[0] + R[5] * q[1] + R[6] * q[2] + R[7], R[8] * q[0] + R[9] * q[1] + R[10] * q[2] + R[11]);
+    }
+#endif
     if (m->nfing && m->lbones > 0 && hd->ga >= 0 && !nolayer) {
         // the fingers the notes ask for, hung on the palm where the layers put it: two sets of them, blended
         const float * P = M[m->palm];

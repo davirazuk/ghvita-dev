@@ -3480,6 +3480,7 @@ static void draw_band(double beat)
         if (m3) {
             // World Tour's model, posed by the same frames the sheet has, two of them blended so it moves smoothly
             Band3DDraw d3 = {0};
+            int spline_fa = -1, spline_fb = -1;     // (the curve only for the pair it was set for)
             d3.hands.ga = -1;
             {
                 // a blink every 2 to 6 seconds, each member on their own clock, shut and open in a sixth of a second
@@ -3589,6 +3590,13 @@ static void draw_band(double beat)
                 d3.fa2 = d3.fa + 1;
                 d3.fb2 = d3.fb + 1;
                 d3.w2 = bp->strum_pos - (float)s0;
+                // the groove's 16 steps on a curve (straight from step to step, it moved like a robot)
+                d3.spline = true;
+                d3.fp = ((f / 3 + 15) % 16) * 3 + s0;
+                d3.fn = ((f / 3 + 2) % 16) * 3 + s0;
+                d3.fp2 = d3.fp + 1;
+                d3.fn2 = d3.fn + 1;
+                spline_fa = d3.fa, spline_fb = d3.fb;
             } else if (r == 1) {
                 if (jump_f < 0) {
                     // the two loops (the mic down, 16 frames a bar; singing, 32) mixed by where the mic is, each between
@@ -3914,6 +3922,8 @@ static void draw_band(double beat)
             d3.tint = tint;
             (void)lean;
             (void)dip;
+            if (d3.spline && (d3.fa != spline_fa || d3.fb != spline_fb))
+                d3.spline = false;                     // a jump, a rest: other frames, straight between
             band3d_begin(!(cine && G.venue3d));        // in the venue's model they share its depth
 #ifndef __vita__
             if (getenv("GHV_POSLOG"))

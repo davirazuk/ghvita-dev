@@ -34,6 +34,8 @@ typedef struct {
     float wb;
     int fa2, fb2;               // and the same pair in another state (a guitar's strum further through), by w2 (0: none)
     float w2;
+    bool spline;                // fa and fb on a curve through fp (before fa) and fn (after fb), and fp2/fn2 for fa2/fb2:
+    int fp, fn, fp2, fn2;       // a loop sampled sparsely moves in arcs, not straight from pose to pose
     // where they stand: metres from what the camera looks at (x to the right of the stage as the audience sees it, y up,
     // z toward the audience), turned about their own up (0 facing the audience)
     float pos[3], yaw;
