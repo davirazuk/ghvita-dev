@@ -1245,6 +1245,7 @@ void config_load(void)
         snprintf(cfg.highway, sizeof(cfg.highway), "axel");
     if (!look)
         cfg.sing_along = false;     // lyrics over the top of the picture when you aren't singing: only if asked for
+    plat_log("settings: %s (strum %d)", path, cfg.strum);
     if (!defaults2) {
         // big notes and the two-handed touch layout became the defaults: a file from before gets them, once
         cfg.note_size = 2;

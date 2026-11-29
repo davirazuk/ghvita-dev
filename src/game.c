@@ -30,6 +30,7 @@
 extern bool game_touch_pads;
 // strummed this frame: the Strum option, or a guitar controller in the player's hands (its frets want the strum)
 static bool strum_now;
+static bool strum_judged;           // this frame's strum (or hammer-on) played its note already: the judge mustn't again
 // Guitar Hero 3's own (read from GH3.exe): 116 ms early, 100 late, hammer-ons and pull-offs 83 either way. Every window
 // ends late at half the way to the next note, as in GH: a late press on a fast run is that run's next note, not this one
 #define WIN_EARLY (cfg.hit_window == 4 ? 0.116 : WINDOW)
@@ -281,6 +282,9 @@ static struct {
     uint8_t keys_was;                   // a keyboard's frets last frame
     uint8_t strum_was;                  // the strum last frame (a strum's its going down)
     double fret_play_t;                  // the last note played on its fret alone (strum mode's leniency)
+    double last_hit_t;                   // the last note hit, any way (a strum waiting then isn't a stray one)
+    int strum_pend_note;                 // the note that strum was for (the first in the window then): only it
+    double strum_pend_t;                 // a strum that played nothing yet, waiting for its frets (Clone Hero's leniency)
     // co-op: out of the song (their meter emptied), their highway dark and nothing they play counting, till another
     // player's Star Power brings them back (coop_save)
     bool out;
@@ -3952,6 +3956,7 @@ static void setup_camera(void)
 #define SPAM_AFTER 0.3                  // hits this soon after a tremolo are still the tremolo
 #define EARLY_GRACE 0.18                // a press this soon before its lane's note is that note, mistimed
 #define SLIP_RUN 1.0
+#define STRUM_EARLY 0.05                   // a strum this far ahead of the frets landing still plays the note (Clone Hero's)
 #define STRUM_LENIENCY 0.08                // strum mode: a strum this soon after a note played on its fret isn't an overstrum                    // one stray press is a finger slipping, a second this soon is mashing
 
 // songs converted before the kick had the open bit keep it in bit 7, and their charts are gone
@@ -4227,6 +4232,7 @@ static void reset_judging(void)
     G.solo_index = -1;
     G.section = -1;
     G.fret_play_t = -100;
+    G.strum_pend_t = -100;
 }
 
 static void reset_play(void)
@@ -5580,6 +5586,7 @@ static void miss_note(int i)
 
 static void hit_note(int i)
 {
+    G.last_hit_t = G.t;
     const Note * n = &G.part->notes[i];
     G.state[i] = HIT;
     if (G.out) {
@@ -5973,11 +5980,64 @@ static void press_lane(int lane)
 // keyboard's arrow up and down, Down or Cross (the open note's buttons, so it's a strum with nothing held), a finger
 // landing above the touch pads
 
+static void overstrum(void);
+
+// in a tremolo or a trill (a lane's notes played by keeping going): strumming along there is never a stray strum
+static bool in_tremolo(void)
+{
+    if (!G.roll)
+        return false;
+    const Part * p = G.part;
+    for (int i = G.first - 1; i >= 0 && i >= G.first - 3; i--)
+        if (G.roll[i] && G.t - p->notes[i].time / 1e6 < 0.25)
+            return true;
+    return G.first < p->note_count && G.roll[G.first] && p->notes[G.first].time / 1e6 - G.t < 0.25;
+}
+
+// a strum (or a hammer-on's fret) played note i: that note and no other, as a guitar game has it. The lanes still go
+// to the judge for the flames and the replay, where they find the note judged already (no stray press)
+static void strum_hit(int i)
+{
+    const Note * n = &G.part->notes[i];
+    double nt = n->time / 1e6;
+    G.got[i] = n->frets;
+    hit_note(i);
+    strum_judged = true;
+    double off = G.t - nt;
+    G.hit_log[G.hit_log_n++ % HIT_LOG] = (float)off;
+    G.off_sum += off;
+    G.off_sq += off * off;
+    if (off < -0.03) G.early++; else if (off > 0.03) G.late++; else G.on_time++;
+    G.off_n++;
+}
+
 static uint32_t strum_presses(const Pad * pad, uint32_t pressed, uint32_t lanes, uint32_t * held, bool tap)
 {
-    bool strum = (pad->key_strum & ~G.strum_was) != 0 || tap || (pressed & (BTN_DOWN | BTN_CROSS));
+    bool fresh = (pad->key_strum & ~G.strum_was) != 0 || tap || (pressed & (BTN_DOWN | BTN_CROSS));
     G.strum_was = pad->key_strum;
+    // a strum ahead of its frets: it waits STRUM_EARLY for them before it counts as an overstrum (a hand strums a
+    // hair before the fingers land; Clone Hero plays the note). A fresh strum settles the old one first
+    bool pending = G.t - G.strum_pend_t < STRUM_EARLY;
+    if (G.strum_pend_t > -50 && (fresh || !pending)) {
+        G.strum_pend_t = -100;
+        if (G.t - G.fret_play_t >= STRUM_LENIENCY && !in_tremolo() && G.last_hit_t < G.strum_pend_t - STRUM_LENIENCY)
+            overstrum();
+        pending = false;
+    }
+    bool strum = fresh || pending;
+    if (fresh)
+        G.strum_pend_note = -1;
     uint32_t frets = *held & 0x1f, want_pressed = 0;
+#ifndef __vita__
+    static int jl = -1;
+    if (jl < 0)
+        jl = getenv("GHV_JUDGELOG") != NULL;
+    if (jl && (fresh || lanes)) {
+        const Note * nx = G.first < G.part->note_count ? &G.part->notes[G.first] : NULL;
+        plat_log("judge t %.3f strum %d frets %02x pressed %02x | first %d at %.3f frets %02x flags %02x state %d\n", G.t,
+                fresh, frets, lanes, G.first, nx ? nx->time / 1e6 : 0, nx ? nx->frets : 0, nx ? nx->flags : 0, nx ? G.state[G.first] : -1);
+    }
+#endif
     *held &= ~(1u << LANE_OPEN);            // the open lane's buttons are the strum here
     const Part * p = G.part;
     for (int i = G.first; i < p->note_count; i++) {
@@ -5993,6 +6053,9 @@ static uint32_t strum_presses(const Pad * pad, uint32_t pressed, uint32_t lanes,
         // its strum like any other)
         bool fret_only = (n->flags & NOTE_TAP) != 0 || ((n->flags & NOTE_HOPO) && i > 0 && G.state[i - 1] == HIT && G.streak > 0);
         if (strum) {
+            // a strum waiting for its frets plays only the note it came for, never the next one along
+            if (!fresh && i != G.strum_pend_note)
+                break;
             bool plays;
             if (open)
                 plays = frets == 0;
@@ -6001,37 +6064,54 @@ static uint32_t strum_presses(const Pad * pad, uint32_t pressed, uint32_t lanes,
             else
                 plays = (frets & nf) && (frets >> (__builtin_ctz(nf) + 1)) == 0;   // lower ones may be held
             if (plays) {
+                G.strum_pend_t = -100;
+                strum_hit(i);           // this note, played: the frets below are only the flames and the replay
                 if (open) {
                     *held |= 1u << LANE_OPEN;
                     return 1u << LANE_OPEN;
                 }
                 return nf;
             }
-            break;                  // the strum doesn't play the next note: a stray one
+            if (fresh)
+                G.strum_pend_note = i;
+            break;                  // the strum doesn't play the next note: a stray one (or ahead of its frets)
         }
-        if (fret_only && !open && (frets & nf) == nf && (lanes & nf))
+        // a hammer-on or a tap: the note's frets held (lower ones may be), one of them just pressed
+        if (fret_only && !open && (lanes & 0x1f) && (frets & nf) == nf &&
+            (__builtin_popcount(nf) > 1 ? frets == nf : (frets >> (__builtin_ctz(nf) + 1)) == 0)) {
+            strum_hit(i);
             want_pressed = nf;
+        }
         break;
     }
     if (want_pressed)
         G.fret_play_t = G.t;
     if (strum) {
-        // an overstrum, as Clone Hero has it: the streak's gone and the meter drops, every time. Except a strum just
-        // after a note played on its fret (a hammer-on, a pull-off, a tap: the hand strums along anyway), which CH
-        // forgives too
-        if (G.t - G.fret_play_t < STRUM_LENIENCY)
-            return 0;
-        if (!cfg.no_miss_sound)
-            sound_play(res.snd[SND_OVERSTRUM1 + rand() % 4], 0.5f, false);
-        G.overhits++;
-        G.streak = 0;
-        rock_change(-0.02f);
-        G.miss_flash = 0.7f;
-        G.rate_kind = 3;                // shown as a miss
-        G.rate_t = G.t;
+        // nothing played: a fresh strum waits for its frets (STRUM_EARLY); one already waiting keeps waiting. An
+        // overstrum (overstrum()) only when the wait's over
+        if (fresh)
+            G.strum_pend_t = G.t;
         return 0;
     }
     return want_pressed;
+}
+
+// an overstrum, as Clone Hero has it: the streak's gone and the meter drops, every time. Except a strum just after a
+// note played on its fret (a hammer-on, a pull-off, a tap: the hand strums along anyway), which CH forgives too
+static void overstrum(void)
+{
+#ifndef __vita__
+    if (getenv("GHV_JUDGELOG"))
+        plat_log("OVERSTRUM at %.3f (first %d at %.3f)", G.t, G.first, G.first < G.part->note_count ? G.part->notes[G.first].time / 1e6 : 0);
+#endif
+    if (!cfg.no_miss_sound)
+        sound_play(res.snd[SND_OVERSTRUM1 + rand() % 4], 0.5f, false);
+    G.overhits++;
+    G.streak = 0;
+    rock_change(-0.02f);
+    G.miss_flash = 0.7f;
+    G.rate_kind = 3;                    // shown as a miss
+    G.rate_t = G.t;
 }
 
 // Letting go onto a lower fret plays a pull-off, as on a guitar: hold green, tap red, and the greens play themselves.
@@ -6299,8 +6379,10 @@ static void judge(uint32_t pressed_lanes, uint32_t let_go)
     for (int i = G.first; G.roll && i < p->note_count && p->notes[i].time / 1e6 <= G.t; i++) {
         if (G.state[i] != PENDING || !G.roll[i] || (!G.drums && G.state[i - 1] == PENDING))
             continue;
-        if (run_going(i))
+        if (run_going(i)) {
             hit_note(i);
+            G.fret_play_t = G.t;        // (played by keeping going: a strum along with it is no stray one)
+        }
         if (!G.drums && !G.run_told) {
             G.run_told = true;
             popup("KEEP HITTING IT!");
@@ -6791,8 +6873,90 @@ static void coop_sp_tick(void)
     seen_on = G.sp_active;
 }
 
-int game_update(const Pad * pad, uint32_t pressed)
+#ifndef __vita__
+// tests (GHV_HUMAN=offset_ms,jitter_ms[,seed]): a player on a keyboard, not the bot: the frets go down ahead of each
+// note, the strum lands at the note's time plus the offset and a random spread (hammer-ons and taps on the fret
+// alone), through the same judging as hands. What a real player's timing does to the engine, measured
+static Pad human_pad(const Pad * pad)
 {
+    Pad h = *pad;
+    static int on = -1, off_ms, jit_ms;
+    static float * jit;
+    static const Part * jp;
+    if (on < 0) {
+        const char * e = getenv("GHV_HUMAN");
+        on = e != NULL;
+        unsigned seed = 1;
+        if (e)
+            sscanf(e, "%d,%d,%u", &off_ms, &jit_ms, &seed);
+        srand(seed);
+    }
+    if (!on || G.drums || G.vocal || !G.part)
+        return h;
+    const Part * p = G.part;
+    if (jp != p) {
+        free(jit);
+        jit = malloc(sizeof(float) * (size_t)(p->note_count + 1));
+        for (int i = 0; i < p->note_count; i++) {
+            // a normal-ish spread: the sum of three uniforms
+            float r = ((rand() % 1000) + (rand() % 1000) + (rand() % 1000)) / 1500.0f - 1;
+            jit[i] = (off_ms + r * jit_ms) / 1000.0f;
+        }
+        jp = p;
+    }
+    h.key_frets = 0;
+    h.key_strum = 0;
+    double now = audio_song_time() - game_audio_offset_ms() / 1000.0;     // (this frame's time, as the judge will have it)
+    // the note the hand's on: the last one whose frets have gone down (40 ms ahead, or half way from the one before)
+    int cur = -1;
+    for (int i = 0; i < p->note_count; i++) {
+        double nt = p->notes[i].time / 1e6 + jit[i];
+        bool fret_only = p->notes[i].flags & (NOTE_HOPO | NOTE_TAP);
+        double prev = i > 0 ? p->notes[i - 1].time / 1e6 + jit[i - 1] : -10;
+        double down = fret_only || !cfg.strum ? nt : fmax(nt - 0.04, (prev + nt) / 2);
+        if (i > 0 && p->notes[i].time == p->notes[i - 1].time)
+            continue;
+        if (down > now)
+            break;
+        cur = i;
+        static int strummed = -1;
+        if (!fret_only && now >= nt && i > strummed) {
+            strummed = i;
+            static int alt;
+            h.key_strum = (alt++ & 1) ? 1 : 2;
+            if (getenv("GHV_JUDGELOG"))
+                plat_log("human strum at %.3f for note %d at %.3f", now, i, nt);
+        }
+    }
+    if (!cfg.strum && cur >= 0) {
+        // frets alone play: each note pressed at its time (plus the spread), let go before the next
+        double nt = p->notes[cur].time / 1e6 + jit[cur];
+        int nx = cur + 1;
+        while (nx < p->note_count && p->notes[nx].time == p->notes[cur].time)
+            nx++;
+        double gap = nx < p->note_count ? p->notes[nx].time / 1e6 + jit[nx] - nt : 1;
+        double sus = p->notes[cur].len / 1e6;
+        if (now < nt || now > nt + fmax(fmin(0.06, gap * 0.5), fmin(sus, gap - 0.02)))
+            cur = -1;
+    }
+    if (cur >= 0) {
+        uint32_t fr = 0;
+        for (int i = cur; i < p->note_count && p->notes[i].time == p->notes[cur].time; i++)
+            fr |= p->notes[i].frets;
+        h.key_frets = fr & FRET_OPEN ? 0 : (uint8_t)(fr & 0x1f);
+    }
+    return h;
+}
+#endif
+
+int game_update(const Pad * pad_in, uint32_t pressed)
+{
+#ifndef __vita__
+    Pad hp = human_pad(pad_in);
+    const Pad * pad = &hp;
+#else
+    const Pad * pad = pad_in;
+#endif
     if (G.paused || !G.part)
         return GAME_PAUSE;
     if (!G.replaying && duo.on) {
@@ -7008,6 +7172,13 @@ static int game_tick(const Pad * pad, uint32_t pressed, const RFrame * rf)
             lanes_pressed &= ~bit;
         }
     }
+#ifndef __vita__
+    if (getenv("GHV_JUDGELOG") && (pad->key_strum || pad->key_frets)) {
+        static int said;
+        if (said++ < 5)
+            plat_log("tick: strum_now %d drums %d vocal %d auto %d rf %d gf %d keys %02x/%02x", strum_now, G.drums, G.vocal, G.autoplay, rf != NULL, GF.on, pad->key_strum, pad->key_frets);
+    }
+#endif
     if (strum_now && !G.drums && !G.vocal && !G.autoplay && !rf && !GF.on)
         lanes_pressed = strum_presses(pad, pressed, lanes_pressed, &held, sp_tap);
     if (rf) {
@@ -7122,7 +7293,8 @@ static int game_tick(const Pad * pad, uint32_t pressed, const RFrame * rf)
         if (GF.on)
             gf_judge(lanes_pressed);
         else
-            judge(lanes_pressed, let_go);
+            judge(strum_judged ? 0 : lanes_pressed, let_go);    // (strummed: the note's played, the frets are only flames)
+        strum_judged = false;
         update_sustains();
     }
 
