@@ -8915,7 +8915,14 @@ static void draw_song_top(void)
 // the player's own disc). The sprites are the game's hud atlas (World Tour's own art)
 static bool wt_hud_layout(void)
 {
-    return plat_below() <= 0 && !G.vocal && !(game_touch_pads && cfg.touch_frets == 2);
+    // World Tour's own gameplay footage (ghwt-ref: the rock dome over the score and streak plates against the
+    // highway's left rail, the multiplier and its lamps down the right rail) over the disc's career_hud_2d_elements
+    // table, which no gameplay frame shows (it put the dome right of the highway, the score far left)
+#ifndef __vita__
+    if (getenv("GHV_HUDCAREER"))
+        return plat_below() <= 0 && !G.vocal && !(game_touch_pads && cfg.touch_frets == 2);  // tests: that table
+#endif
+    return false;
 }
 
 static void wt_sprite(const char * name, float x, float y, float w, float h, float px, float py, float rot, uint32_t c)
@@ -9153,10 +9160,24 @@ vocal_strip_done:
         // on its side the group keeps clear of the highway whatever the camera: where it sits by World Tour's if the
         // highway's left rail leaves room there, else against the screen's edge, else up the screen where the rail has
         // narrowed away from it
-        float hud_x = 72, hud_y = 413 - lift;
+        float hud_x = 72, hud_y = 413 - lift, gs = 1;
         if (!upright && game_touch_pads && cfg.touch_frets == 2) {
             hud_x = 4;                          // thumbs: the bottom corners are theirs, the group goes to the top
             hud_y = 122;
+        } else if (!upright && !G.vocal && !duo.on) {
+            // World Tour's footage: the group at 0.83 of the art's size, the plates' right end a few pixels off the
+            // highway's left rail (bars 126..280 of 960, rail 287), the score plate's top at 415
+            gs = 0.83f;
+            hud_y = 415;
+            float rail = hud_rail_x(hud_y + 40 * gs);
+            hud_x = rail - 7 - 188 * gs;
+            if (hud_x < 4) {
+                hud_x = 4;
+                while (hud_y > 170 && hud_rail_x(hud_y + 40 * gs) < hud_x + 188 * gs + 7)
+                    hud_y -= 10;
+            }
+            // drawn at full size about (hud_x, hud_y), scaled down onto the spot
+            gfx_2d_scale(hud_x, hud_y, gs);
         } else if (!upright && !G.vocal) {      // (singing: no highway to keep clear of)
             const float need = 188 + 8;         // the plates' width and a gap
             if (hud_rail_x(hud_y + 70) < hud_x + need)
@@ -9281,7 +9302,7 @@ vocal_strip_done:
             gfx_blend(BLEND_ALPHA);
         }
         sprite_rot(needle, dx + 128 * k, dy + 172 * k, 13 * k, 84 * k, needle->w / 2.0f, (float)needle->h, swing, WHITE);
-        if (upright)
+        if (upright || gs != 1)
             gfx_2d();
     }
     if (G.drums && G.t < 4.5) {

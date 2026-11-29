@@ -976,7 +976,7 @@ void config_defaults(void)
     cfg.haptics = 1;            // (a phone's light tick on each fret: there's nothing under the finger to feel otherwise)
     cfg.song_speed = 100;
     cfg.frame_rate = 60;
-    cfg.hit_ratings = 1;
+    cfg.hit_ratings = 0;                // (World Tour shows no rating under the strikeline)
     cfg.hw_length = 1;
     snprintf(cfg.highway, sizeof(cfg.highway), "axel");     // World Tour's default guitarist's (its own screen has it)
     snprintf(cfg.venue, sizeof(cfg.venue), "song");
