@@ -6,8 +6,9 @@
 set -u
 cd "$(dirname "$0")"
 root=..
-# the -dev packages' headers are where the system keeps them (CMakeLists' PCDEPS is for a PC without them)
-[ -f $root/build-pc/build.ninja ] || cmake -S $root -B $root/build-pc -G Ninja -DPCDEPS=/usr/include >/dev/null
+# CMakeLists' PCDEPS has the -dev packages' headers a machine without them lacks; let it pick (overriding it with
+# /usr/include made a fresh build fail where the system has the libraries but not all their headers)
+[ -f $root/build-pc/build.ninja ] || cmake -S $root -B $root/build-pc -G Ninja >/dev/null
 out=$(ninja -C $root/build-pc 2>&1) || { echo "$out" | grep -E "error|FAILED" | head -20; echo "smoke: desktop build failed"; exit 1; }
 [ -d songs ] && ls songs | grep -q "Test Song Vocals" || python3 $root/tools/mktestsong.py songs --count 2 >/dev/null
 mkdir -p data shots && ln -sfn ../songs data/songs
