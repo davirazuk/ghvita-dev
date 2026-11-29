@@ -7470,17 +7470,13 @@ static void draw_highway(void)
         if (z > Z_FAR)
             break;
         bool measure = c->beats[i].kind == 0;
-        // World Tour's footage: glowing purple bars stopping short of the rails, a thin white edge on their near side,
-        // the measure's the stronger
-        bool classic = cfg.camera == 3;     // the look before World Tour's: thin silver lines, no edge
-        float d = classic ? (measure ? 0.26f : 0.13f) : measure ? 0.30f : 0.16f;
+        // World Tour's footage: thin pale grey lines rail to rail, the measure's the brighter (the purple bars in the
+        // footage are the bass's open notes, not beat lines); the classic look's are wider silver ones
+        bool classic = cfg.camera == 3;
+        float d = classic ? (measure ? 0.26f : 0.13f) : measure ? 0.07f : 0.045f;
         uint32_t col = with_alpha(classic ? (measure ? RGBA(235, 235, 245, 255) : RGBA(190, 185, 200, 170))
-                                          : measure ? RGBA(165, 70, 235, 255) : RGBA(135, 60, 200, 200), fade(z));
-        flat(-HALF_W + 0.13f, HALF_W - 0.13f, z - d / 2, z + d / 2, 0.005f, measure ? bar_l : bar_m, 0, 1, col, col);
-        if (classic)
-            continue;
-        uint32_t edge = with_alpha(RGBA(240, 235, 250, measure ? 235 : 150), fade(z));
-        flat(-HALF_W + 0.13f, HALF_W - 0.13f, z - d / 2 - 0.035f, z - d / 2 + 0.01f, 0.006f, bar_m, 0, 1, edge, edge);
+                                          : measure ? RGBA(215, 210, 225, 230) : RGBA(170, 165, 185, 140), fade(z));
+        flat(-HALF_W + 0.05f, HALF_W - 0.05f, z - d / 2, z + d / 2, 0.005f, measure ? bar_l : bar_m, 0, 1, col, col);
     }
     // the strings: coiled wire hooked on the back of each cup, fading off up the neck; a struck one rings in its colour
     const Sprite * wire = atlas_get(res.game, "string");
