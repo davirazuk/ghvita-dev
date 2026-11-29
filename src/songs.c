@@ -1037,7 +1037,7 @@ void config_load(void)
         else if (strcmp(k, "venue") == 0)
             snprintf(cfg.venue, sizeof(cfg.venue), "%s", v);
         else if (strcmp(k, "camera") == 0)
-            cfg.camera = n < 0 ? 0 : n > 2 ? 2 : n;
+            cfg.camera = n < 0 ? 0 : n > 3 ? 3 : n;
         else if (strcmp(k, "highway_alpha") == 0)
             cfg.highway_alpha = n < 0 ? 0 : n > 10 ? 10 : n;
         else if (strcmp(k, "venue_light") == 0)

@@ -5985,7 +5985,7 @@ static void option_text(int i, char * name, char * value, size_t n)
     case O_CROWD: strcpy(name, "Crowd volume"); snprintf(value, n, "%d", cfg.crowd_vol); break;
     case O_FPS: strcpy(name, "Show frame rate"); snprintf(value, n, "%s", cfg.show_fps ? "On" : "Off"); break;
     case O_CAMERA: {
-        static const char * views[3] = {"Stage Dive", "Close", "High"};
+        static const char * views[4] = {"World Tour", "Close", "High", "Classic (old)"};
         strcpy(name, "Highway camera");
         snprintf(value, n, "%s", views[cfg.camera]);
         break;
@@ -6200,7 +6200,7 @@ static void change_option(int i, int d)
     case O_SFX: cfg.sfx_vol = clampi(cfg.sfx_vol + d, 0, 10); break;
     case O_CROWD: cfg.crowd_vol = clampi(cfg.crowd_vol + d, 0, 10); break;
     case O_FPS: cfg.show_fps = !cfg.show_fps; break;
-    case O_CAMERA: cfg.camera = (cfg.camera + d + 3) % 3; break;
+    case O_CAMERA: cfg.camera = (cfg.camera + d + 4) % 4; break;
     case O_HWALPHA: cfg.highway_alpha = clampi(cfg.highway_alpha + d, 0, 10); break;
     case O_VLIGHT: cfg.venue_light = clampi(cfg.venue_light + d, 0, 10); break;
     case O_FLASH: cfg.flashes = (cfg.flashes + d + 3) % 3; break;

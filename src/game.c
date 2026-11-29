@@ -3938,8 +3938,8 @@ static void setup_camera(void)
     // screen, the highway 40% of its width across there; its far end 42.4% down and 12.5% across, as its
     // highway_guitar1 has it, 160 wide and 3.2 times that at the play line): a wide lens close behind, so the
     // highway narrows hard toward its far end
-    static const float eyes[3][3] = {{0, 4.299f, -3.132f}, {0, 4.0f, -5.5f}, {0, 5.7f, -6.9f}};
-    static const float ats[3] = {6.684f, 3.9f, 5.4f}, fovs[3] = {75.38f, 40, 40};
+    static const float eyes[4][3] = {{0, 4.299f, -3.132f}, {0, 4.0f, -5.5f}, {0, 5.7f, -6.9f}, {0, 5.4f, -9.5f}};
+    static const float ats[4] = {6.684f, 3.9f, 5.4f, 8.75f}, fovs[4] = {75.38f, 40, 40, 34};
     G.camera = cfg.camera;
     float eye_v[3], at[3] = {0, 0, ats[cfg.camera]}, up[3] = {0, 1, 0};
     memcpy(eye_v, eyes[cfg.camera], sizeof(eye_v));
@@ -7472,9 +7472,13 @@ static void draw_highway(void)
         bool measure = c->beats[i].kind == 0;
         // World Tour's footage: glowing purple bars stopping short of the rails, a thin white edge on their near side,
         // the measure's the stronger
-        float d = measure ? 0.30f : 0.16f;
-        uint32_t col = with_alpha(measure ? RGBA(165, 70, 235, 255) : RGBA(135, 60, 200, 200), fade(z));
+        bool classic = cfg.camera == 3;     // the look before World Tour's: thin silver lines, no edge
+        float d = classic ? (measure ? 0.26f : 0.13f) : measure ? 0.30f : 0.16f;
+        uint32_t col = with_alpha(classic ? (measure ? RGBA(235, 235, 245, 255) : RGBA(190, 185, 200, 170))
+                                          : measure ? RGBA(165, 70, 235, 255) : RGBA(135, 60, 200, 200), fade(z));
         flat(-HALF_W + 0.13f, HALF_W - 0.13f, z - d / 2, z + d / 2, 0.005f, measure ? bar_l : bar_m, 0, 1, col, col);
+        if (classic)
+            continue;
         uint32_t edge = with_alpha(RGBA(240, 235, 250, measure ? 235 : 150), fade(z));
         flat(-HALF_W + 0.13f, HALF_W - 0.13f, z - d / 2 - 0.035f, z - d / 2 + 0.01f, 0.006f, bar_m, 0, 1, edge, edge);
     }
@@ -7507,7 +7511,11 @@ static void draw_highway(void)
         float x = side * HALF_W;
         strip(x - 0.07f, x + 0.07f, 0.01f, rail, rc);
     }
-    // (no bar in front of the cups: World Tour's highway ends at them)
+    // (no bar in front of the cups: World Tour's highway ends at them; the classic look keeps its silver bar)
+    if (cfg.camera == 3) {
+        uint32_t bar_c = G.sp_active ? RGBA(150, 220, 255, 255) : RGBA(235, 235, 245, 255);
+        flat(-HALF_W + 0.1f, HALF_W - 0.1f, -0.5f, -0.34f, 0.012f, bar_l, 0, 1, bar_c, bar_c);
+    }
 }
 
 static void draw_sustains(void)

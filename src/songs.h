@@ -115,7 +115,7 @@ typedef struct {
     char rocker_moves[4][24];
     char rocker_part[4][7][16];
     int rocker_col[4][7];
-    int camera;             // 0 World Tour, 1 lower and nearer, 2 high and long
+    int camera;             // 0 World Tour, 1 lower and nearer, 2 high and long, 3 classic (the camera, beat lines and bar before World Tour's look)
     int highway_alpha;      // 0-10, how solid the highway is
     int venue_light;        // 0-10, how bright the stage behind it is
     int flashes;            // 0 full, 1 soft, 2 none
