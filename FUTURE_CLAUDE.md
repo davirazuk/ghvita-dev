@@ -592,3 +592,25 @@ the WT layout - get their specifics or Vita shots); releases; keep the PC copy u
   (data/covers_tried.txt).
 - Open: band animations (missing/wrong), crowd, cameras, HUD, highway, menus; user mentioned nexusmods GHWT mods
   (site 403s automated fetches).
+
+## Updates for every device, guitar engine, Vita lag (2026-11-29, v709)
+- Repos swapped: code is private **davirazuk/ghvita-dev** (origin); **davirazuk/ghvita** is now PUBLIC and holds only
+  releases, so every build since 2026-11-27 (web update path, no token) finds updates where it always looked. Public
+  builds carry NOTHING of Guitar Hero's (no assets/disc, disc_bake.bin, venue3d, band3d, band, venues, avatars, hw_*
+  except hw_classic, update_token). Vita updates only add files, so devices keep their old WT art.
+- Release from this machine (Actions is billing-blocked): `DISPLAY=:79 python3 tools/release.py --notes ...` then
+  `tools/release_public.py` (Vita mirror), `tools/release_linux.sh <appdir> <AppRun>` (AppDir: extract
+  ~/Desktop/GHVita-x86_64.AppImage), `tools/release_windows.sh` (MinGW + MSYS2 libs in ~/opt/mingw/root, toolchain
+  ~/opt/mingw/toolchain.cmake), `tools/release_android.sh` (toolchain ~/opt/android/setup.sh; signed with
+  android/ghvita.keystore so it installs over old copies). Verified: build 706 AppImage found 708 by itself.
+- PC (Linux) overlay: <data>/assets/ (the player's own art, e.g. venue3d/band3d) is merged over the build's assets.
+- Guitar engine: strum hits were judged twice (2nd time a stray press => overstrums, lost streaks). Now strum_hit()
+  hits exactly the matched note; 50 ms early-strum leniency for that note only; no overstrum in tremolos / just after
+  any hit. GHV_HUMAN=off_ms,jitter_ms[,seed] is a simulated human (keyboard pad) through the real judge; GHV_JUDGELOG
+  logs. Results: full combos on Dammit/Crazy Train/Psychosocial/Tornado at +-25 ms (was 32/710). Note the user's
+  settings had strum = 0 (fret-only mode) at one point.
+- Vita: adaptive extras (vita_lite in game.c): >17.5 ms frames for 2 s drop jumbotron, then crowd. The Vita card had
+  import v5; copied the PC's v10 import (disc/ + WT song folders) to it. Card exFAT got a bad dentry in data/ghvita/
+  songs: fixed via udisks Filesystem.Repair (gdbus) and moving songs into a fresh folder.
+- Next: per-song WT band anim sets (car_*_anim_struct_<song>; GHV_ANIMDUMP in disc_songs.inc dumps them via
+  build-tools/ghvdisc), models/crowd/cameras pixel accuracy, 2D stages, HUD, Vita log check (ux0:data/ghvita/log.txt).

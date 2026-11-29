@@ -883,6 +883,57 @@ static const char * genre_name(uint32_t k)
     return "Rock";
 }
 
+#ifndef __vita__
+// tests (GHV_ANIMDUMP): a song's band animation structs, as World Tour has them, printed
+static const char * anim_name(uint32_t k)
+{
+    static const char * const w[] = {"guitar", "bass", "drum", "vocals", "pak", "anim_set", "finger_anims", "fret_anims",
+        "strum_anims", "facial_anims", "stance_a", "stance_b", "idle", "good", "normal", "bad", "slow", "med", "fast",
+        "drum_anims", "anims", "car_male_anim_struct", "car_female_anim_struct", "singer", "vocalist", "guitarist",
+        "bassist", "drummer", "intro", "win", "lose", "loops", "tempo", NULL};
+    for (int i = 0; w[i]; i++)
+        if (qb(w[i]) == k)
+            return w[i];
+    return NULL;
+}
+static void anim_dump(QV v, int depth, const QStrs * qs1, const QStrs * qs2)
+{
+    if (depth > 8)
+        return;
+    if (v.t == 0x0A) {
+        uint32_t it = 0, k;
+        QV m;
+        while (qv_member(v, &it, &k, &m)) {
+            const char * n = anim_name(k);
+            fprintf(stderr, "%*s%s%s%08x:", depth * 2, "", n ? n : "", n ? "/" : "", k);
+            if (m.t == 0x0A || m.t == 0x0C) {
+                fprintf(stderr, "\n");
+                anim_dump(m, depth + 1, qs1, qs2);
+            } else
+                anim_dump(m, -100, qs1, qs2);
+        }
+    } else if (v.t == 0x0C) {
+        int n = qv_count(v);
+        for (int i = 0; i < n; i++) {
+            fprintf(stderr, "%*s[%d]", (depth < 0 ? 0 : depth) * 2, "", i);
+            QV x = qv_at(v, i);
+            if (x.t == 0x0A || x.t == 0x0C) {
+                fprintf(stderr, "\n");
+                anim_dump(x, depth + 1, qs1, qs2);
+            } else
+                anim_dump(x, -100, qs1, qs2);
+        }
+    } else {
+        const char * str = qv_str(v);
+        const char * nm = anim_name(v.v);
+        const char * q = qs_by_key(qs1, v.v);
+        if (!q)
+            q = qs_by_key(qs2, v.v);
+        fprintf(stderr, " t%02x %08x %s%s\n", v.t, v.v, str ? str : nm ? nm : "", q ? q : "");
+    }
+}
+#endif
+
 static bool make_song(Disc * d, const char * low, const char * name, const char * title, const char * artist,
                       const char * year, const char * genre, float vol, const QStrs * all, char * out, size_t out_size)
 {
@@ -905,6 +956,23 @@ static bool make_song(Disc * d, const char * low, const char * name, const char 
             qs_read(&songqs, e[i].data, e[i].size);
     int parts = 0;
     int32_t preview = -1, last_ms = 0;
+#ifndef __vita__
+    if (getenv("GHV_ANIMDUMP")) {
+        static const char * const sx[] = {"car_male_anim_struct_%s", "car_female_anim_struct_%s"};
+        for (int k = 0; k < 2; k++) {
+            char key[128];
+            snprintf(key, sizeof(key), sx[k], low);
+            QV st = zone_section(e, ne, qb(key));
+            fprintf(stderr, "== %s (t%02x)\n", key, st.t);
+            anim_dump(st, 1, &songqs, all);
+        }
+        free(songqs.s);
+        free(e);
+        free(pak);
+        dl_remove_tree(stage);
+        return false;
+    }
+#endif
     snprintf(path, sizeof(path), "%s/notes.mid", stage);
     bool ok = write_song_mid(path, e, ne, low, all, &songqs, &parts, &preview, &last_ms);
     free(songqs.s);
