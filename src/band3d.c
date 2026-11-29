@@ -1467,9 +1467,10 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
 #endif
 #ifndef __vita__
         if (headsnap < 0)
-            headsnap = getenv("GHV_HEADSNAP") != NULL;      // tests: the head as the frames have it
+            headsnap = getenv("GHV_HEADEASE") == NULL;      // off: the head turned apart from the neck twisted it
+                                                            // (the user: "the neck is fucked"); GHV_HEADEASE tests it
 #else
-        headsnap = 0;
+        headsnap = 1;
 #endif
         int pb = m->anchor_bone[2];
         float pt[3] = {M[pb][3], M[pb][7], M[pb][11]};
@@ -2449,6 +2450,10 @@ void band3d_song(Band3D * m, const char * rocker, const char * song)
         return;
     if (!song)
         song = "";
+#ifndef __vita__
+    if (getenv("GHV_NOSONGLOOP"))
+        song = "";                      // tests: the model's own loop in every song
+#endif
     if (!strcmp(m->song, song))
         return;
     band3d_release(m);                  // (the worker done with its frames first)
