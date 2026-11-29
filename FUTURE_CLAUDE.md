@@ -40,6 +40,9 @@ want things done instead of following it. Their answers, asked directly:
 - Offline checker: scratchpad `b3dview.py` (env BODY, LAYER=g,p, MOUTH, BLINK, NOD) renders a .b3d without the game.
 - Still open: per-finger poses (FNG1 is empty: needs WT's gh3_hnd_guit_chord_* clips found in the paks), hair sway,
   crowd and skinned venue parts, Vita FPS check with the disc band (25-45 parts per rocker).
+- 2026-11-29: a woman's own fret places when the disc has them (`GH_Rocker_Fmale_Fret[_Bass]_NN_D`, the men's as the
+  fallback: theirs put her fret hand 30 cm from her shoulder, short of the neck by up to 11 cm). `GHV_GUITLOG` prints
+  the fret and strum hand distances, for checking another rocker.
 
 ## Late 2026-11-27: hands, updates, sharing (PR #42 branch, NOT merged: the merge needs the user)
 - Disc band hands (DISC_IMPORT_VER 4): `reach` now also turns the palm to World Tour's IK target (the fret hand faced
