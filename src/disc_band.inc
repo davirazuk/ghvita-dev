@@ -1788,8 +1788,9 @@ static void rocker_part(Disc * d, const char * mesh, QV app, QV desc, const char
             flip(v->p);
             flip(v->n);
             v->uv[0] = m->uv[i * 2], v->uv[1] = m->uv[i * 2 + 1];
-            // the two heaviest bones, shared out again
-            int a = 0, b = 1;
+            // all three of World Tour's bones, heaviest first (with only the two heaviest, the skin under a shirt
+            // and the shirt bent apart: the skin showed through in shards at the shoulders and the waist)
+            int a = 0, b = 1, c = 2;
             for (int k = 0; k < 3; k++)
                 if (m->w[i][k] > m->w[i][a])
                     a = k;
@@ -1797,10 +1798,14 @@ static void rocker_part(Disc * d, const char * mesh, QV app, QV desc, const char
             for (int k = 0; k < 3; k++)
                 if (k != a && m->w[i][k] > m->w[i][b])
                     b = k;
-            float wa = m->w[i][a], wb = m->w[i][b], sum = wa + wb > 1e-6f ? wa + wb : 1;
-            v->j[0] = m->bones[i][a], v->j[1] = m->bones[i][b], v->j[2] = v->j[3] = 0;
+            c = 3 - a - b;
+            float wa = m->w[i][a], wb = m->w[i][b], wc = m->w[i][c], sum = wa + wb + wc > 1e-6f ? wa + wb + wc : 1;
+            if (wc < 0.02f * sum)
+                wc = 0, sum = wa + wb > 1e-6f ? wa + wb : 1;
+            v->j[0] = m->bones[i][a], v->j[1] = m->bones[i][b], v->j[2] = wc > 0 ? m->bones[i][c] : 0, v->j[3] = 0;
             v->w[1] = wb > 0 ? (uint8_t)(wb / sum * 255 + 0.5f) : 0;
-            v->w[0] = (uint8_t)(255 - v->w[1]), v->w[2] = 0, v->w[3] = 255;
+            v->w[2] = wc > 0 ? (uint8_t)(wc / sum * 255 + 0.5f) : 0;
+            v->w[0] = (uint8_t)(255 - v->w[1] - v->w[2]), v->w[3] = 255;
             if (fixed_bone >= 0)
                 v->j[0] = v->j[1] = (uint8_t)fixed_bone, v->w[0] = 255, v->w[1] = 0;     // (the kit: where it stands)
         }

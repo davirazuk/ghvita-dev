@@ -471,6 +471,39 @@ static void hips_at(const float * F, const float p[3], float * x, float * z)
     *z = F[8] * p[0] + F[9] * p[1] + F[10] * p[2] + F[11];
 }
 
+// a guitar's or a bass's loops (left uncentred: the fret-hand layers are posed from their frames) moved together, by
+// one amount, so their hips' middle is on the mark: World Tour's bass loops stand a metre in from it, toward the
+// singer, and the singer walked through the bassist
+static void mark_loop(Band3D * m, float * mats, int nframes, float * lay, float * lay2, float * alt, int alt_frames)
+{
+    int hb = 1 < m->nbones ? 1 : 0;
+    if (nframes < 1)
+        return;
+    float st[3];
+    steady_point(mats, nframes, m->nbones, hb, st);
+    double sx = 0, sz = 0;
+    for (int f = 0; f < nframes; f++) {
+        float x, z;
+        hips_at(mats + ((size_t)f * m->nbones + hb) * 12, st, &x, &z);
+        sx += x;
+        sz += z;
+    }
+    float ox = (float)(sx / nframes), oz = (float)(sz / nframes);
+#ifndef __vita__
+    if (getenv("GHV_NOMARK"))
+        return;
+#endif
+    size_t nl = (size_t)m->lbones * m->lg * m->lp * m->lc;
+    for (size_t i = 0; i < (size_t)nframes * m->nbones; i++)
+        mats[i * 12 + 3] -= ox, mats[i * 12 + 11] -= oz;
+    for (size_t i = 0; alt && i < (size_t)alt_frames * m->nbones; i++)
+        alt[i * 12 + 3] -= ox, alt[i * 12 + 11] -= oz;
+    for (size_t i = 0; lay && i < nl; i++)
+        lay[i * 12 + 3] -= ox, lay[i * 12 + 11] -= oz;
+    for (size_t i = 0; lay2 && i < nl; i++)
+        lay2[i * 12 + 3] -= ox, lay2[i * 12 + 11] -= oz;
+}
+
 Band3D * band3d_load(const char * name, int hue)
 {
     // hue: the clothes' turn in degrees, plus 1000 times the hair's dye, plus 10000 times the instrument's colour (40
@@ -687,6 +720,8 @@ Band3D * band3d_load(const char * name, int hue)
         }
     }
     free(d);
+    if (m->lbones && m->nframes > 1)
+        mark_loop(m, m->mats, m->nframes, m->layer[0], m->layer[1], m->alt, m->alt_frames);
     return m;
 }
 
@@ -1150,6 +1185,7 @@ void band3d_anchor(const Band3D * m, const Band3DDraw * d, int which, float out[
 // nearer is bigger, the target landing on (cx, cy) at ppm pixels a metre; the depth as gfx_2d's ortho has it (the
 // nearer, the smaller). CW: model to the camera's axes (x right, y up, z toward it); model: false for things given in
 // the stage's own axes (the floor)
+#define FAR_PPM 160.0f     // pixels a metre (960-wide screen) past which the near body is drawn
 static float near_clip = 0.6f;     // (a lens inside the drum kit sees past the shells, as World Tour's does)
 
 void band3d_near(float m)
@@ -1454,6 +1490,15 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
                 const float * N = M[6];
                 for (int q = 0; q < 12; q++)
                     E[q] = m->prev[6][q] + (N[q] - m->prev[6][q]) * k;
+                // only its turn eased: it stays on the neck (eased in place too, it came off it, the neck stretched)
+                E[3] = N[3], E[7] = N[7], E[11] = N[11];
+                for (int r = 0; r < 3; r++) {          // and a rotation still (a blend of two shrinks it)
+                    float l = sqrtf(E[r * 4] * E[r * 4] + E[r * 4 + 1] * E[r * 4 + 1] + E[r * 4 + 2] * E[r * 4 + 2]),
+                          ln = sqrtf(N[r * 4] * N[r * 4] + N[r * 4 + 1] * N[r * 4 + 1] + N[r * 4 + 2] * N[r * 4 + 2]);
+                    if (l > 1e-6f)
+                        for (int c = 0; c < 3; c++)
+                            E[r * 4 + c] *= ln / l;
+                }
                 float a0 = N[0], a1 = N[1], a2 = N[2], b0 = N[4], b1 = N[5], b2 = N[6], c0 = N[8], c1 = N[9], c2 = N[10];
                 float det = a0 * (b1 * c2 - b2 * c1) - a1 * (b0 * c2 - b2 * c0) + a2 * (b0 * c1 - b1 * c0);
                 if (fabsf(det) > 1e-6f) {
@@ -1522,9 +1567,31 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
         bot[ch] = d->bot[ch] * tint[ch] * 255;
         span[ch] = (d->top[ch] - d->bot[ch]) * tint[ch] * 255 / CELL_H;
         rimc[ch] = d->rim[ch] * d->rim_k * 255;
+#ifndef __vita__
+    if (getenv("GHV_NORIM"))
+        rimc[0] = rimc[1] = rimc[2] = 0;
+#endif
     }
     uint32_t ta = d->tint >> 24;
     int lod = d->far && m->lod[1].nparts ? 1 : 0;
+    if (lod) {
+        // the far body only where it's small on the screen: one behind whoever the camera's on can be a metre from
+        // the lens, and the far body there showed its cut corners (the bassist's shirt in shards, the skin through it)
+        float mv[16], C3[3][3];
+        camera(d, true, mv, C3);
+        float w = mv[15] + mv[7] * 1.0f;            // (their chest: a metre up)
+        static int nofar = -1;
+#ifndef __vita__
+        if (nofar < 0)
+            nofar = getenv("GHV_FARLOG") ? 2 : 0;
+#else
+        nofar = 0;
+#endif
+        if (w < 0.05f || d->ppm / w > FAR_PPM)
+            lod = 0;
+        if (nofar == 2)
+            fprintf(stderr, "far? ppm %.0f w %.2f -> lod %d\n", d->ppm, w, lod);
+    }
     const B3Mesh * mesh = &m->lod[lod];
     float * o = m->pose[buf];
     uint32_t * col = m->col[buf];
@@ -1547,10 +1614,16 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
             float z = R[8] * px + R[9] * py + R[10] * pz + R[11];
             if (v->w[1]) {
                 const float * Q = M[v->j[1]];
-                float w1 = v->w[1] * (1 / 255.0f), w0 = 1 - w1;
+                float w1 = v->w[1] * (1 / 255.0f), w2 = v->w[2] * (1 / 255.0f), w0 = 1 - w1 - w2;
                 x = x * w0 + w1 * (Q[0] * px + Q[1] * py + Q[2] * pz + Q[3]);
                 y = y * w0 + w1 * (Q[4] * px + Q[5] * py + Q[6] * pz + Q[7]);
                 z = z * w0 + w1 * (Q[8] * px + Q[9] * py + Q[10] * pz + Q[11]);
+                if (v->w[2]) {          // (World Tour's third bone: the disc's import from 15 on)
+                    const float * U = M[v->j[2]];
+                    x += w2 * (U[0] * px + U[1] * py + U[2] * pz + U[3]);
+                    y += w2 * (U[4] * px + U[5] * py + U[6] * pz + U[7]);
+                    z += w2 * (U[8] * px + U[9] * py + U[10] * pz + U[11]);
+                }
             }
             float nx = R[0] * v->n[0] + R[1] * v->n[1] + R[2] * v->n[2];
             float ny = R[4] * v->n[0] + R[5] * v->n[1] + R[6] * v->n[2];
@@ -1575,6 +1648,16 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
         }
     }
     m->posed_lod[buf] = lod;
+#ifndef __vita__
+    if (getenv("GHV_FEETLOG")) {
+        float lo = 1e9f;
+        const float * po = m->pose[buf];
+        for (int pi = 0; pi < mesh->nparts; pi++)
+            for (int i = 0; i < mesh->parts[pi].vc; i++, po += 3)
+                lo = po[1] < lo ? po[1] : lo;
+        fprintf(stderr, "feet %p lowest %.3f nb %d\n", (void *)m, lo, m->nbones);
+    }
+#endif
     {
         // the fret hand's palm, as posed (the middle of what its bone carries): the neck shot looks at it
         if (m->nfing && lod == 0) {
@@ -2389,6 +2472,8 @@ void band3d_song(Band3D * m, const char * rocker, const char * song)
             }
         }
     }
+    if (!m->centred && m->lbones)
+        mark_loop(m, mats, m->nframes, lay, NULL, NULL, 0);
     m->mats_own = m->mats;
     m->mats = mats;
     if (lay) {

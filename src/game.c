@@ -3722,14 +3722,18 @@ static void draw_band(double beat)
             if (frames_log)                 // tests: each one's frames, as drawn
                 fprintf(stderr, "frames r%d t%.3f f%d fa%d fb%d wb%.2f fa2%d fb2%d w2%.2f alt%d%d jump%d mic%.2f\n", r, G.t, f, d3.fa, d3.fb, d3.wb, d3.fa2, d3.fb2, d3.w2, d3.alt_a, d3.alt_b, jump_f, bp->mic);
 #endif
-            if (r && !jumps && spun > 0 && spun < 0.6f) {
+            // (World Tour's band neither spins round for Star Power nor hops on the beat: their own loops move them,
+            // and the spin and the hop of the old picture band lifted them off the floor and turned the guitars through
+            // their own bodies)
+            const bool wt_band = cine && G.venue3d;
+            if (r && !jumps && spun > 0 && spun < 0.6f && !wt_band) {
                 // the Star Power spin, really round this time
                 float k = spun / 0.6f;
                 d3.yaw = k * k * (3 - 2 * k) * 2 * pi;
             } else if (r >= 2 && !cine)
                 d3.yaw = bp->turn * 0.5f * (i & 1 ? 1 : -1);
             // off the floor: the hop on the beat, a jump (pixels of the stage's picture, here in metres)
-            float up = ((m[1] - y0 * m[2]) - bottom) / (m[2] > 1 ? m[2] : 1);
+            float up = wt_band && jump_f < 0 ? 0 : ((m[1] - y0 * m[2]) - bottom) / (m[2] > 1 ? m[2] : 1);
             float show = 0.6f + 0.4f * G.band_loud;
             if (cine) {
                 d3.cx = cc.cx;
