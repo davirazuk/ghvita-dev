@@ -68,11 +68,14 @@ jobs:
           name: GHVita-windows
           path: GHVita-windows.zip
 
-      - name: Publish as the "windows" pre-release
+      - name: Publish as the "windows" pre-release (and to the public repo for updates)
         run: |
+          # Pre-release in this repo (private) for workflow tracking
           gh release view windows >/dev/null 2>&1 || gh release create windows --prerelease --title "GH Vita for Windows" --notes "The Windows build of GH Vita."
           echo $(git rev-list --count HEAD) > version.txt
           gh release upload windows GHVita-windows.zip version.txt --clobber
           gh release edit windows --prerelease --notes "GH Vita for Windows, build $(git rev-list --count HEAD) ($(git rev-parse --short HEAD)). Download GHVita-windows.zip, unzip it anywhere and run GHVita.exe. It updates itself after that."
-          # and on the newest release, beside the Vita's (whichever of the two builds finishes last, both end up there)
+          # Also upload to the public repo (devices update from davirazuk/ghvita)
+          tag=$(gh release list --limit 60 --exclude-drafts --json tagName -q '[.[].tagName | select(test("^v[0-9]+$"))] | sort_by(.[1:] | tonumber) | last' -R davirazuk/ghvita)
+          [ -n "$tag" ] && gh release upload "$tag" -R davirazuk/ghvita --clobber GHVita-windows.zip version.txt || echo "no public release yet to attach Windows build"
           gh release upload "$(gh release list --limit 60 --exclude-drafts --json tagName -q '[.[].tagName | select(test("^v[0-9]+$"))] | sort_by(.[1:] | tonumber) | last')" GHVita-windows.zip --clobber || true

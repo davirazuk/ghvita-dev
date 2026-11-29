@@ -201,7 +201,7 @@ jobs:
         run: |
           [ -s android/update_token ] && cp android/update_token assets/update_token && echo "token in" || true
 
-      - name: Build, smoke test and publish
+      - name: Build, smoke test and publish (private repo, for art extraction)
         run: |
           git config user.name "github-actions"
           git config user.email "github-actions@users.noreply.github.com"
@@ -209,24 +209,29 @@ jobs:
           export DISPLAY=:77
           notes="${{ github.event.inputs.notes }}"
           if [ -z "$notes" ]; then
-            # every change since the last release, a line each
             last=$(gh release list --limit 60 --exclude-drafts --json tagName -q '[.[].tagName | select(test("^v[0-9]+$"))] | sort_by(.[1:] | tonumber) | last' 2>/dev/null || true)
             range=$([ -n "$last" ] && git rev-parse -q --verify "$last" >/dev/null && echo "$last..HEAD" || echo "-1")
             notes="$(git log $range --no-merges --format='- %s' | sed 's/ *\[release\]//')"
           fi
           python3 tools/release.py --notes "$notes"
 
-      - name: The other devices' builds on this release too (the phone's APK, Windows' zip, the Linux AppImage, the updater VPK)
+      - name: Mirror the Vita build to the public repo (devices update from there)
         run: |
-          tag=$(gh release list --limit 60 --exclude-drafts --json tagName -q '[.[].tagName | select(test("^v[0-9]+$"))] | sort_by(.[1:] | tonumber) | last')
+          # release_public.py downloads the private release, strips World Tour disc data, and uploads to ghvita
+          python3 tools/release_public.py
+          tag=$(gh release list --limit 60 --exclude-drafts --json tagName -q '[.[].tagName | select(test("^v[0-9]+$"))] | sort_by(.[1:] | tonumber) | last' -R davirazuk/ghvita)
+          echo "Public release: $tag"
+
+      - name: The other devices' builds (phone APK, Windows zip, Linux AppImage) from the Vita's art
+        run: |
+          tag=$(gh release list --limit 60 --exclude-drafts --json tagName -q '[.[].tagName | select(test("^v[0-9]+$"))] | sort_by(.[1:] | tonumber) | last' -R davirazuk/ghvita)
           mkdir -p /tmp/others
-          # the Vita updater VPK (built by release.py but not uploaded)
-          [ -f build-release/GHVitaUpdater.vpk ] && cp build-release/GHVitaUpdater.vpk /tmp/others/ || echo "no GHVitaUpdater.vpk yet"
+          # Download the non-Vita platform builds (they're in pre-releases in this repo)
           for r in android:GHVita-android.apk windows:GHVita-windows.zip linux:GHVita-x86_64.AppImage; do
             gh release download "${r%%:*}" --pattern "${r#*:}" --dir /tmp/others --clobber 2>/dev/null || echo "no ${r#*:} yet"
           done
           ls /tmp/others
-          [ -n "$(ls /tmp/others)" ] && gh release upload "$tag" /tmp/others/* --clobber || true
+          [ -n "$(ls /tmp/others)" ] && gh release upload "$tag" -R davirazuk/ghvita /tmp/others/* --clobber || true
 
       - name: Now the phone's, Windows' and Linux's builds, from this release's art (the band as just baked)
         run: |
