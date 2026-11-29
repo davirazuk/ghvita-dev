@@ -7453,10 +7453,13 @@ static void draw_highway(void)
         if (z > Z_FAR)
             break;
         bool measure = c->beats[i].kind == 0;
-        // silver bars stopping short of the rails, the measure's the stronger
-        float d = measure ? 0.26f : 0.13f;
-        uint32_t col = with_alpha(measure ? RGBA(235, 235, 245, 255) : RGBA(190, 185, 200, 170), fade(z));
+        // World Tour's footage: glowing purple bars stopping short of the rails, a thin white edge on their near side,
+        // the measure's the stronger
+        float d = measure ? 0.30f : 0.16f;
+        uint32_t col = with_alpha(measure ? RGBA(165, 70, 235, 255) : RGBA(135, 60, 200, 200), fade(z));
         flat(-HALF_W + 0.13f, HALF_W - 0.13f, z - d / 2, z + d / 2, 0.005f, measure ? bar_l : bar_m, 0, 1, col, col);
+        uint32_t edge = with_alpha(RGBA(240, 235, 250, measure ? 235 : 150), fade(z));
+        flat(-HALF_W + 0.13f, HALF_W - 0.13f, z - d / 2 - 0.035f, z - d / 2 + 0.01f, 0.006f, bar_m, 0, 1, edge, edge);
     }
     // the strings: coiled wire hooked on the back of each cup, fading off up the neck; a struck one rings in its colour
     const Sprite * wire = atlas_get(res.game, "string");
@@ -7487,9 +7490,7 @@ static void draw_highway(void)
         float x = side * HALF_W;
         strip(x - 0.07f, x + 0.07f, 0.01f, rail, rc);
     }
-    // the silver bar just in front of the cups, rail to rail, whatever the board is doing
-    uint32_t bar_c = G.sp_active ? RGBA(150, 220, 255, 255) : RGBA(235, 235, 245, 255);
-    flat(-HALF_W + 0.1f, HALF_W - 0.1f, -0.5f, -0.34f, 0.012f, bar_l, 0, 1, bar_c, bar_c);
+    // (no bar in front of the cups: World Tour's highway ends at them)
 }
 
 static void draw_sustains(void)
@@ -7810,7 +7811,8 @@ static void draw_rail_meter(void)
                   atlas_get(res.game, "glow"), 0, 0, 1, 1, with_alpha(bc, G.mult_pop));
             gfx_blend(BLEND_ALPHA);
         }
-        board(-HALF_W - 0.22f, 0.02f, z1 + 0.32f, 0.95f * pop, 0.475f * pop, atlas_get(res.game, name), 0, 0, 1, 1,
+        // (World Tour's footage: the x4 half again as big as it was, against the rail above its lamps)
+        board(-HALF_W - 0.30f, 0.02f, z1 + 0.40f, 1.40f * pop, 0.70f * pop, atlas_get(res.game, name), 0, 0, 1, 1,
               G.sp_active ? RGBA(170, 225, 255, 255) : WHITE);
     }
 }
@@ -9198,8 +9200,10 @@ vocal_strip_done:
         if (upright)
             gfx_2d_scale(PORTRAIT_CROP + 2, 0, 0.62f);    // (the picture's corner is small held upright)
         const float cnt_w = 174, cnt_h = 32, cnt_y = bar_y + bar_h + 2;
-        const float k = 0.73f, ks = k / 0.6f;                                // the dome's 256x256 texture
-        const float dx = bar_x + bar_w / 2 - 128 * k, dy = bar_y + 6 - 172 * k;
+        const float k = 0.89f, ks = k / 0.6f;                                // the dome's 256x256 texture
+        // World Tour's plate covers the dome's lower part, the cut through its ROCK: art rows 0..150 of 256 show
+        const float CUT = 150;
+        const float dx = bar_x + bar_w / 2 - 128 * k, dy = bar_y + 6 - CUT * k;
         const float cx = dx + 129 * k, cy = dy + 124 * k;   // the centre of the dome's arc
         const float pi = 3.14159265f;
         // six tubes stand round the dome, lit as the meter fills: orange, blue once Star Power can be used
@@ -9217,11 +9221,12 @@ vocal_strip_done:
         for (int i = 0; i < 6; i++) {
             float th = (146 - i * 22.4f) * pi / 180, r = 52 * ks;
             float x = cx + r * cosf(th), y = cy - r * sinf(th), rot = pi / 2 - th;
-            sprite_rot(tube, x, y, 19 * ks, 36 * ks, tube->w / 2.0f, (float)tube->h, rot, WHITE);
+            const float tw = 14 / 0.83f, tl = 28 / 0.83f;    // World Tour's footage: 14 x 28 on screen
+            sprite_rot(tube, x, y, tw, tl, tube->w / 2.0f, (float)tube->h, rot, WHITE);
             float fill = clamp01(G.sp * 6 - i) * pulse;
             if (fill > 0) {
                 gfx_blend(BLEND_ADD);
-                sprite_rot(glow, x, y, 19 * ks, 36 * ks, glow->w / 2.0f, (float)glow->h, rot, fade_alpha(WHITE, fill));
+                sprite_rot(glow, x, y, tw, tl, glow->w / 2.0f, (float)glow->h, rot, fade_alpha(WHITE, fill));
                 gfx_blend(BLEND_ALPHA);
             }
         }
@@ -9258,19 +9263,28 @@ vocal_strip_done:
         float w0 = clamp01((0.40f - h) / 0.1f), w2 = clamp01((h - 0.60f) / 0.1f), w1 = clamp01(1 - w0 - w2);
         if (h < 0.25f)
             w0 *= 0.65f + 0.35f * fabsf(sinf(t * 6));        // failing: the red throbs
-        gfx_sprite_uv(atlas_get(res.hud, "hud_rock_body"), dx, dy, 256 * k, 172 * k, 0, 0, 1, 172.0f / 256, RGBA(245, 230, 195, 255));
+        gfx_sprite_uv(atlas_get(res.hud, "hud_rock_body"), dx, dy, 256 * k, CUT * k, 0, 0, 1, CUT / 256, RGBA(245, 230, 195, 255));
         // World Tour's rim reads as bright chrome; the art's is dark gunmetal: lifted with a warm silver pass
         gfx_blend(BLEND_ADD);
-        gfx_sprite_uv(atlas_get(res.hud, "hud_rock_body"), dx, dy, 256 * k, 172 * k, 0, 0, 1, 172.0f / 256, RGBA(150, 140, 115, 255));
+        gfx_sprite_uv(atlas_get(res.hud, "hud_rock_body"), dx, dy, 256 * k, CUT * k, 0, 0, 1, CUT / 256, RGBA(150, 140, 115, 255));
         gfx_blend(BLEND_ALPHA);
         (void)m;
         const float wk = k * 0.9f, wx = cx - 129 * wk, wy = cy - 124 * wk;
+        float fh = (dy + CUT * k - wy) / wk;    // the window's rows down to the plate
+        fh = fh < 0 ? 0 : fh > 256 ? 256 : fh;
         if (w0 > 0)
-            hud_at("hud_rock_bg_red", wx, wy, wk, wk, 0, 0, 256, 256, fade_alpha(WHITE, w0));
+            gfx_sprite_uv(atlas_get(res.hud, "hud_rock_bg_red"), wx, wy, 256 * wk, fh * wk, 0, 0, 1, fh / 256, fade_alpha(WHITE, w0));
         if (w1 > 0)
-            hud_at("hud_rock_bg_yellow", wx, wy, wk, wk, 0, 0, 256, 256, fade_alpha(WHITE, w1));
+            gfx_sprite_uv(atlas_get(res.hud, "hud_rock_bg_yellow"), wx, wy, 256 * wk, fh * wk, 0, 0, 1, fh / 256, fade_alpha(WHITE, w1));
         if (w2 > 0)
-            hud_at("hud_rock_bg_green", wx, wy, wk, wk, 0, 0, 256, 256, fade_alpha(WHITE, w2));
+            gfx_sprite_uv(atlas_get(res.hud, "hud_rock_bg_green"), wx, wy, 256 * wk, fh * wk, 0, 0, 1, fh / 256, fade_alpha(WHITE, w2));
+        {
+            // World Tour's window reads pale (a cream face, the colour a tint over it), the art's is saturated: washed
+            gfx_blend(BLEND_ADD);
+            gfx_sprite_uv(atlas_get(res.hud, "hud_rock_bg_yellow"), wx, wy, 256 * wk, fh * wk, 0, 0, 1, fh / 256,
+                          RGBA(70, 66, 52, 255));
+            gfx_blend(BLEND_ALPHA);
+        }
         hud_at("hud_rock_lights_all", wx, wy, wk, wk, 0, 0, 256, 128, RGBA(235, 225, 210, 235));
         gfx_blend(BLEND_ADD);
         if (w0 > 0)
