@@ -363,6 +363,10 @@ void wtcam_song_own(const uint32_t * at, const uint8_t * notes, int n, double la
         int note = notes[i];
         if (note < 3)
             continue;               // (CameraCuts_EnableChangeCam: not a shot)
+#ifndef __vita__
+        if (getenv("GHV_WTNOTE"))
+            note = atoi(getenv("GHV_WTNOTE"));
+#endif
         int32_t t = (int32_t)at[i];
         if (last > 0 && t >= last + 500)
             break;

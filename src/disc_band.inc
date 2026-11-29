@@ -2715,6 +2715,9 @@ static bool singer_frames(const BSke * s, const BClip * loop, float * out_mats)
         float f = i < 32 ? (float)(st + i * SPAN / 32) : i < 48 ? (float)(st2 + (i - 32) * SPAN / 16) : (float)(st + SPAN + (i - 48) * SPAN / 16);
         pose_bind(&p, s);
         pose_clip(&p, loop, f, false);
+#ifndef __vita__
+        if (!getenv("GHV_NOREACH"))
+#endif
         reach(&p, s, "bone_ik_hand_slave_");
         pose_skin(&p, fm);
         for (int b = 0; b < s->n; b++) {

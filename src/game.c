@@ -3866,12 +3866,12 @@ static void draw_band(double beat)
                     tint = col3(spot, 1);
                 bool night = venue3d_disc(G.venue3d);      // World Tour's: half in the dark, the backlight on the edges
                 for (int c = 0; c < 3; c++) {
-                    d3.top[c] = (night ? 0.64f : 1.12f) + G.key_col[c] * 0.16f * show;
-                    d3.bot[c] = night ? 0.4f : 0.92f;
+                    d3.top[c] = (night ? 1.0f : 1.12f) + G.key_col[c] * 0.16f * show;     // (World Tour: the band bright against its dark room)
+                    d3.bot[c] = night ? 0.6f : 0.92f;
                     d3.rim[c] = G.sp_active ? 0.35f + 0.65f * G.key_col[c] * 0.3f : G.key_col[c];
                 }
                 if (night)
-                    d3.fill = 0.22f;
+                    d3.fill = 0.36f;
                 d3.rim_k = cfg.light_fx ? 0 : (night ? 1.3f : 0.75f) * (0.6f + 0.6f * on_beat * G.band_loud);
             } else {
                 // on their mark in the venue's picture, seen as the picture was taken: from far off, 15 degrees down
