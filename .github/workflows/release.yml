@@ -216,8 +216,16 @@ jobs:
           python3 tools/release.py --notes "$notes"
 
       - name: Mirror the Vita build to the public repo (devices update from there)
+        env:
+          PUB_TOKEN: ${{ secrets.PUB_TOKEN }}
         run: |
-          # release_public.py downloads the private release, strips World Tour disc data, and uploads to ghvita
+          # release_public.py needs a PAT (not github.token which only works in the current repo)
+          if [ -z "$PUB_TOKEN" ]; then
+            echo "::error::PUB_TOKEN secret missing: cannot upload to davirazuk/ghvita"
+            exit 1
+          fi
+          # download the private release, strip World Tour disc data, and upload to public ghvita
+          gh auth login --with-token <<< "$PUB_TOKEN" 2>/dev/null || true
           python3 tools/release_public.py
           tag=$(gh release list --limit 60 --exclude-drafts --json tagName -q '[.[].tagName | select(test("^v[0-9]+$"))] | sort_by(.[1:] | tonumber) | last' -R davirazuk/ghvita)
           echo "Public release: $tag"

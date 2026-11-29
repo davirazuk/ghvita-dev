@@ -114,13 +114,17 @@ jobs:
           path: GHVita-android.apk
 
       - name: Publish as the "android" pre-release (and to the public repo for updates)
+        env:
+          PUB_TOKEN: ${{ secrets.PUB_TOKEN }}
         run: |
           # Pre-release in this repo (private) for workflow tracking
           gh release view android >/dev/null 2>&1 || gh release create android --prerelease --title "GH Vita for Android" --notes "The Android build of GH Vita (sideload the APK). Rebuilt by the Android workflow; not the Vita's update."
           echo $(git rev-list --count HEAD) > version.txt
           gh release upload android GHVita-android.apk version.txt --clobber
           gh release edit android --prerelease --notes "The Android build of GH Vita, build $(git rev-list --count HEAD) ($(git rev-parse --short HEAD)). Sideload GHVita-android.apk. Songs and saves live in Android/data/org.ghvita.app/files."
-          # Also upload to the public repo (devices update from davirazuk/ghvita)
-          tag=$(gh release list --limit 60 --exclude-drafts --json tagName -q '[.[].tagName | select(test("^v[0-9]+$"))] | sort_by(.[1:] | tonumber) | last' -R davirazuk/ghvita)
-          [ -n "$tag" ] && gh release upload "$tag" -R davirazuk/ghvita --clobber GHVita-android.apk version.txt || echo "no public release yet to attach Android build"
-          gh release upload "$(gh release list --limit 60 --exclude-drafts --json tagName -q '[.[].tagName | select(test("^v[0-9]+$"))] | sort_by(.[1:] | tonumber) | last')" GHVita-android.apk --clobber || true
+          # Also upload to the public repo (devices update from davirazuk/ghvita) - needs PUB_TOKEN secret
+          if [ -n "$PUB_TOKEN" ]; then
+            gh auth login --with-token <<< "$PUB_TOKEN" 2>/dev/null || true
+            tag=$(gh release list --limit 60 --exclude-drafts --json tagName -q '[.[].tagName | select(test("^v[0-9]+$"))] | sort_by(.[1:] | tonumber) | last' -R davirazuk/ghvita)
+            [ -n "$tag" ] && gh release upload "$tag" -R davirazuk/ghvita --clobber GHVita-android.apk version.txt || echo "no public release yet to attach Android build"
+          fi

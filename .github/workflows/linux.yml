@@ -86,13 +86,17 @@ jobs:
           path: GHVita-x86_64.AppImage
 
       - name: Publish as the "linux" pre-release (and to the public repo for updates)
+        env:
+          PUB_TOKEN: ${{ secrets.PUB_TOKEN }}
         run: |
           # Pre-release in this repo (private) for workflow tracking
           gh release view linux >/dev/null 2>&1 || gh release create linux --prerelease --title "GH Vita for Linux" --notes "The Linux build of GH Vita."
           echo $(git rev-list --count HEAD) > version.txt
           gh release upload linux GHVita-x86_64.AppImage version.txt --clobber
           gh release edit linux --prerelease --notes "GH Vita for Linux, build $(git rev-list --count HEAD) ($(git rev-parse --short HEAD)). Download GHVita-x86_64.AppImage, make it executable (chmod +x, or Properties > Allow executing) and run it. Songs and saves go in ~/GHVita/songs. It updates itself after that."
-          # Also upload to the public repo (devices update from davirazuk/ghvita)
-          tag=$(gh release list --limit 60 --exclude-drafts --json tagName -q '[.[].tagName | select(test("^v[0-9]+$"))] | sort_by(.[1:] | tonumber) | last' -R davirazuk/ghvita)
-          [ -n "$tag" ] && gh release upload "$tag" -R davirazuk/ghvita --clobber GHVita-x86_64.AppImage version.txt || echo "no public release yet to attach Linux build"
-          gh release upload "$(gh release list --limit 60 --exclude-drafts --json tagName -q '[.[].tagName | select(test("^v[0-9]+$"))] | sort_by(.[1:] | tonumber) | last')" GHVita-x86_64.AppImage --clobber || true
+          # Also upload to the public repo (devices update from davirazuk/ghvita) - needs PUB_TOKEN secret
+          if [ -n "$PUB_TOKEN" ]; then
+            gh auth login --with-token <<< "$PUB_TOKEN" 2>/dev/null || true
+            tag=$(gh release list --limit 60 --exclude-drafts --json tagName -q '[.[].tagName | select(test("^v[0-9]+$"))] | sort_by(.[1:] | tonumber) | last' -R davirazuk/ghvita)
+            [ -n "$tag" ] && gh release upload "$tag" -R davirazuk/ghvita --clobber GHVita-x86_64.AppImage version.txt || echo "no public release yet to attach Linux build"
+          fi
