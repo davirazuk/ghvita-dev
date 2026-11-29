@@ -1281,7 +1281,14 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
     const float * A2 = frame_mats(m, d->alt_a, d->fa2), * B2 = frame_mats(m, d->alt_b, d->fb2);
     memset(layered, 0, (size_t)m->nbones);
     const Band3DHands * hd = &d->hands;
-    if (m->lbones > 0 && hd->ga >= 0) {
+    static int nolayer = -1;
+#ifndef __vita__
+    if (nolayer < 0)
+        nolayer = getenv("GHV_NOLAYER") != NULL;
+#else
+    nolayer = 0;
+#endif
+    if (m->lbones > 0 && hd->ga >= 0 && !nolayer) {
         // the fret hand where the chart has it: two places along the neck and two chord shapes, at the frame's two
         // groove steps
         const float * LA = m->layer[d->alt_a && m->layer[1] ? 1 : 0], * LB = m->layer[d->alt_b && m->layer[1] ? 1 : 0];
@@ -1308,6 +1315,46 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
             }
             layered[m->lbone[l]] = 1;
         }
+        // the layers were posed with the guitar where the groove step's middle strum has it; the frame shown (another
+        // strum, a blend, the song's own loop) has it elsewhere: the arm carried with the guitar, so the hand stays on
+        // the neck (it hung beside it, the fingers off the board)
+        int gbn = m->nbones == 128 ? 112 : -1;      // (World Tour's skeleton: bone_guitar_body)
+        if (gbn >= 0 && !layered[gbn]) {
+            const float * RA = frame_mats(m, d->alt_a, ga * 3 + 1) + gbn * 12, * RB = frame_mats(m, d->alt_b, gb * 3 + 1) + gbn * 12;
+            float R[12], C[12];
+            for (int k = 0; k < 12; k++) {
+                R[k] = RA[k] * wa + RB[k] * wb;
+                C[k] = A[gbn * 12 + k] * wa + B[gbn * 12 + k] * wb;
+            }
+            if (w2 > 0) {
+                const float * a2 = A2 + gbn * 12, * b2 = B2 + gbn * 12;
+                for (int k = 0; k < 12; k++)
+                    C[k] = C[k] * (1 - w2) + (a2[k] * wa + b2[k] * wb) * w2;
+            }
+            // D = C R^-1 (R's 3x3 inverted in full: a blend isn't quite a rotation)
+            float a0 = R[0], a1 = R[1], a2 = R[2], b0 = R[4], b1 = R[5], b2 = R[6], c0 = R[8], c1 = R[9], c2 = R[10];
+            float det = a0 * (b1 * c2 - b2 * c1) - a1 * (b0 * c2 - b2 * c0) + a2 * (b0 * c1 - b1 * c0);
+            if (fabsf(det) > 1e-6f) {
+                float id = 1 / det, I[9] = {(b1 * c2 - b2 * c1) * id, (a2 * c1 - a1 * c2) * id, (a1 * b2 - a2 * b1) * id,
+                                             (b2 * c0 - b0 * c2) * id, (a0 * c2 - a2 * c0) * id, (a2 * b0 - a0 * b2) * id,
+                                             (b0 * c1 - b1 * c0) * id, (a1 * c0 - a0 * c1) * id, (a0 * b1 - a1 * b0) * id};
+                float D[12];
+                for (int r = 0; r < 3; r++) {
+                    for (int c = 0; c < 3; c++)
+                        D[r * 4 + c] = C[r * 4] * I[c] + C[r * 4 + 1] * I[3 + c] + C[r * 4 + 2] * I[6 + c];
+                    D[r * 4 + 3] = C[r * 4 + 3] - (D[r * 4] * R[3] + D[r * 4 + 1] * R[7] + D[r * 4 + 2] * R[11]);
+                }
+                for (int l = 0; l < m->lbones; l++) {
+                    float * o = LS[m->lbone[l]], t[12];
+                    memcpy(t, o, sizeof(t));
+                    for (int r = 0; r < 3; r++) {
+                        for (int c = 0; c < 4; c++)
+                            o[r * 4 + c] = D[r * 4] * t[c] + D[r * 4 + 1] * t[4 + c] + D[r * 4 + 2] * t[8 + c];
+                        o[r * 4 + 3] += D[r * 4 + 3];
+                    }
+                }
+            }
+        }
     }
     for (int b = 0; b < m->nbones; b++) {
         if (layered[b])
@@ -1319,7 +1366,7 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
             for (int k = 0; k < 12; k++)
                 M[b][k] = A[b * 12 + k] * wa + B[b * 12 + k] * wb;
     }
-    if (m->nfing && m->lbones > 0 && hd->ga >= 0) {
+    if (m->nfing && m->lbones > 0 && hd->ga >= 0 && !nolayer) {
         // the fingers the notes ask for, hung on the palm where the layers put it: two sets of them, blended
         const float * P = M[m->palm];
         const float * Ca = m->fing_pose + (size_t)(hd->ca & 15) * m->nfing * 12, * Cb = m->fing_pose + (size_t)(hd->cb & 15) * m->nfing * 12;
