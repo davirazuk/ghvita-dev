@@ -2241,7 +2241,7 @@ void band3d_song(Band3D * m, const char * rocker, const char * song)
         m->layer_own = NULL;
     }
     snprintf(m->song, sizeof(m->song), "%s", song);
-    int role = !strncmp(rocker, "guitarist_", 10) ? 2 : !strncmp(rocker, "bassist_", 8) ? 3 : -1;
+    int role = !strncmp(rocker, "guitarist_", 10) ? 2 : !strncmp(rocker, "bassist_", 8) ? 3 : !strncmp(rocker, "vocalist_", 9) ? 1 : -1;
     if (!song[0] || role < 0)
         return;
     size_t ab = (size_t)m->nframes * m->nbones * 12 * sizeof(float);
@@ -2255,6 +2255,26 @@ void band3d_song(Band3D * m, const char * rocker, const char * song)
         free(mats);
         free(lay);
         return;
+    }
+    if (m->centred) {
+        // on the singer's mark as the model's own loop is (the alt loop's way): the hips brought back over the
+        // loops' middle, what never moves (the mic stand) where the own loop has it
+        int hb = 1 < m->nbones ? 1 : 0;
+        int still_n = m->nframes > 48 ? 48 : m->nframes;
+        for (int f = 0; f < m->nframes; f++) {
+            float * F = mats + (size_t)f * m->nbones * 12;
+            float x, z;
+            hips_at(F + hb * 12, m->steady, &x, &z);
+            float ox = (x - m->centre[0]) * CENTRE, oz = (z - m->centre[1]) * CENTRE;
+            for (int bn = 0; bn < m->nbones; bn++) {
+                if (m->still[bn] && f < still_n) {
+                    memcpy(F + bn * 12, m->mats + ((size_t)f * m->nbones + bn) * 12, 12 * sizeof(float));
+                    continue;
+                }
+                F[bn * 12 + 3] -= ox;
+                F[bn * 12 + 11] -= oz;
+            }
+        }
     }
     m->mats_own = m->mats;
     m->mats = mats;

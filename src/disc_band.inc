@@ -2440,7 +2440,7 @@ static int32_t * song_ints(const DEntry * e, int ne, const char * low, const cha
 enum { SA_MAX = 200 };
 typedef struct {
     char low[48];
-    uint32_t pak[2][2], clip[2][2];         // [guitar, bass][male, female]
+    uint32_t pak[3][2], clip[3][2];         // [guitar, bass, vocals][male, female]
 } SongAnim;
 static SongAnim song_anims[SA_MAX];
 static int nsong_anims;
@@ -2549,12 +2549,12 @@ static void song_anims_read(Disc * d)
         free(fb);
         const char * bucket = bpm < 87.5 ? "slow" : bpm < 110 ? "med" : "fast";
         static const char * const sx[2] = {"car_male_anim_struct_%s", "car_female_anim_struct_%s"};
-        static const char * const rn[2] = {"guitar", "bass"};
+        static const char * const rn[3] = {"guitar", "bass", "vocals"};
         for (int g = 0; g < 2; g++) {
             char key[128];
             snprintf(key, sizeof(key), sx[g], a->low);
             QV st = zone_section(e, ne, qb(key));
-            for (int r = 0; r < 2; r++) {
+            for (int r = 0; r < 3; r++) {
                 QV ro = qv_get(st, rn[r]);
                 uint32_t set = qv_key(qv_get(ro, "anim_set")), pk = qv_key(qv_get(ro, "pak"));
                 QV arr = qv_get(qv_get(qv_get(qv_get(qv_section(set), "stance_a"), "idle"), "normal"), bucket);
@@ -2566,7 +2566,7 @@ static void song_anims_read(Disc * d)
         }
         free(e);
         free(pak);
-        if (a->clip[0][0] || a->clip[1][0])
+        if (a->clip[0][0] || a->clip[1][0] || a->clip[2][0])
             nsong_anims++;
     }
     plat_log("disc band: %d songs with their own loops", nsong_anims);
@@ -2626,6 +2626,33 @@ static bool guitar_frames(const BSke * s, const BClip * loop, const BClip * stru
                 TURN(out_lay + ((size_t)(k * LFRETS + i) * nl + q) * 12, fm[lbone[q]]);
         }
 #undef TURN
+    return true;
+}
+
+// a singer's frames from another loop, as build_rocker makes them from its own (two bars, a stretch further on, the bar
+// after), out as the model holds them
+static bool singer_frames(const BSke * s, const BClip * loop, float * out_mats)
+{
+    enum { NF = 64, SPAN = 144 };
+    static BPose p;
+    static float fm[BBONES][12];
+    static const float sg[3] = {-1, 1, -1};
+    int st = loop_start(loop, s, SPAN), st2 = loop_start(loop, s, SPAN * 2) + SPAN / 2;
+    for (int i = 0; i < NF; i++) {
+        float f = i < 32 ? (float)(st + i * SPAN / 32) : i < 48 ? (float)(st2 + (i - 32) * SPAN / 16) : (float)(st + SPAN + (i - 48) * SPAN / 16);
+        pose_bind(&p, s);
+        pose_clip(&p, loop, f, false);
+        reach(&p, s, "bone_ik_hand_slave_");
+        pose_skin(&p, fm);
+        for (int b = 0; b < s->n; b++) {
+            float * d = out_mats + ((size_t)i * s->n + b) * 12;
+            for (int r = 0; r < 3; r++) {
+                for (int c = 0; c < 3; c++)
+                    d[r * 4 + c] = sg[r] * fm[b][r * 4 + c] * sg[c];
+                d[r * 4 + 3] = sg[r] * fm[b][r * 4 + 3];
+            }
+        }
+    }
     return true;
 }
 
@@ -2693,7 +2720,7 @@ static void song_clips_write(Disc * d, const char * dir)
     FILE * f = fopen(path, "w");
     int saved = 0;
     for (int i = 0; i < nsong_anims && f; i++)
-        for (int r = 0; r < 2; r++)
+        for (int r = 0; r < 3; r++)
             for (int g = 0; g < 2; g++) {
                 uint32_t ck = song_anims[i].clip[r][g];
                 if (!ck)
@@ -2711,7 +2738,7 @@ static void song_clips_write(Disc * d, const char * dir)
                     free(b);
                 }
                 if (there)
-                    fprintf(f, "%s %d %d %08x\n", song_anims[i].low, r + 2, g, ck);
+                    fprintf(f, "%s %d %d %08x\n", song_anims[i].low, r < 2 ? r + 2 : 1, g, ck);
             }
     if (f)
         fclose(f);
@@ -2725,11 +2752,15 @@ static void rig_write(const char * dir, const char * name, const BSke * s, const
                       const uint8_t * perm, uint32_t perm_n, const char * strum, const char * chord)
 {
     char path[800];
-    uint32_t sk = qb(strum), ck = qb(chord);
-    snprintf(path, sizeof(path), "%ssong/clips/%08x.ska", dir, sk);
-    clip_save(perm, perm_n, sk, path);
-    snprintf(path, sizeof(path), "%ssong/clips/%08x.ska", dir, ck);
-    clip_save(perm, perm_n, ck, path);
+    uint32_t sk = strum[0] ? qb(strum) : 0, ck = chord[0] ? qb(chord) : 0;
+    if (sk) {
+        snprintf(path, sizeof(path), "%ssong/clips/%08x.ska", dir, sk);
+        clip_save(perm, perm_n, sk, path);
+    }
+    if (ck) {
+        snprintf(path, sizeof(path), "%ssong/clips/%08x.ska", dir, ck);
+        clip_save(perm, perm_n, ck, path);
+    }
     snprintf(path, sizeof(path), "%ssong/%s.rig", dir, name);
     FILE * f = fopen(path, "wb");
     if (!f)
@@ -2806,7 +2837,8 @@ bool disc_song_frames(const char * rocker, const char * song, int role, bool fem
     BClip c[3];
     memset(c, 0, sizeof(c));
     uint32_t want[3] = {clip, keys[0], keys[1]};
-    for (int i = 0; i < 3 && ok; i++) {
+    int nc = role == 1 ? 1 : 3;
+    for (int i = 0; i < nc && ok; i++) {
         snprintf(path, sizeof(path), "%ssong/clips/%08x.ska", dir, want[i]);
         FILE * cf = fopen(path, "rb");
         ok = cf != NULL;
@@ -2820,7 +2852,10 @@ bool disc_song_frames(const char * rocker, const char * song, int role, bool fem
             fclose(cf);
         }
     }
-    ok = ok && guitar_frames(&s, &c[0], &c[1], &c[2], (const float (*)[3])fz, h[1], lbone, nl, mats, lay);
+    if (role == 1)
+        ok = ok && singer_frames(&s, &c[0], mats);
+    else
+        ok = ok && guitar_frames(&s, &c[0], &c[1], &c[2], (const float (*)[3])fz, h[1], lbone, nl, mats, lay);
     for (int i = 0; i < 3; i++)
         clip_free(&c[i]);
     return ok;
@@ -3107,6 +3142,10 @@ static bool build_rocker(Disc * d, const BWho * w, const char * dir, BSke ske[4]
             pose_clip(&p, &cl[0], f, false);
             reach(&p, s, "bone_ik_hand_slave_");
             pose_skin(&p, mats[i]);
+        }
+        if (nsong_anims) {
+            static const float nofz[4][3];
+            rig_write(dir, name, s, nofz, -1, female, perm, perm_n, "", "");
         }
     } else if (ok) {
         static const char * const hand[6] = {"r", "l", "r", "r", "r", "r"};

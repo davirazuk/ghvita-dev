@@ -544,7 +544,7 @@ static void pick_band(const Song * song, uint32_t h)
         // (World Tour's own rockers from the disc: always as World Tour has them, in 3D and in their own colours)
         bool wt = res.band_disc[pick] && !own;
         G.band3d[r] = cfg.band_pictures && !wt ? NULL : res_band3d(r, own ? "custom" : res.band_names[pick], wt ? 0 : band_look(r));
-        if (G.band3d[r] && wt && r >= 2)
+        if (G.band3d[r] && wt && r >= 1)
             // a World Tour song: the guitarist and the bassist play its own loop, as World Tour has them
             band3d_song(G.band3d[r], res.band_names[pick], song && !strncmp(song->source, "ghwt:", 5) ? song->source + 5 : "");
 #ifndef __vita__
@@ -591,12 +591,25 @@ static void pick_venue(const Song * song)
     h = (h ^ '|') * 16777619u;
     for (const char * c = song->name; *c; c++)
         h = (h ^ (uint8_t)*c) * 16777619u;
+    // With World Tour's own venues imported, a song's venue is one of them (in 3D): the other games' stages are only
+    // pictures, and World Tour never played on them
+    const char * wtz[64];
+    int nwt = 0;
+    for (int i = 0; i < res.venue_count && nwt < 64 && disc_venue_dir() && !cfg.band_pictures; i++) {
+        char have[600];
+        snprintf(have, sizeof(have), "%s%s.v3d", disc_venue_dir(), res.venue_zones[i]);
+        FILE * f = fopen(have, "rb");
+        if (f) {
+            fclose(f);
+            wtz[nwt++] = res.venue_zones[i];
+        }
+    }
     if (forced_venue)
         zone = forced_venue;
     else if (strcmp(cfg.venue, "song") == 0) {
-        zone = res.venue_zones[h % res.venue_count];
+        zone = nwt ? wtz[h % nwt] : res.venue_zones[h % res.venue_count];
     } else if (strcmp(cfg.venue, "random") == 0)
-        zone = res.venue_zones[rand() % res.venue_count];
+        zone = nwt ? wtz[rand() % nwt] : res.venue_zones[rand() % res.venue_count];
     else
         zone = cfg.venue;
     G.shots = 0;
