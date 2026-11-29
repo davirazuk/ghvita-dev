@@ -2056,6 +2056,10 @@ static void wt_frame(void)
     v3norm(up);
     float hfov = (v->a.hfov + (v->b.hfov - v->a.hfov) * u) * v->fov_scale;
     float sx = v->a.sox + (v->b.sox - v->a.sox) * u, sy = v->a.soy + (v->b.soy - v->a.soy) * u;
+    // where they land in the picture, kept in it: a few of World Tour's shots carry offsets of whole screens (scifi's
+    // drum shot 19: 2.9 down), the lens then looking at the roof with the drummer under the picture
+    sx = sx < -0.75f ? -0.75f : sx > 0.75f ? 0.75f : sx;
+    sy = sy < -0.6f ? -0.6f : sy > 0.6f ? 0.6f : sy;
     hfov = hfov < 5 ? 5 : hfov > 140 ? 140 : hfov;
     float rad = 3.14159265f / 180, th = tanf(hfov * 0.5f * rad), tv = th * SCREEN_H / SCREEN_W;
     // the eye's wander, in the camera's own axes
