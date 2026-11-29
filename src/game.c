@@ -3915,6 +3915,14 @@ static void draw_band(double beat)
             if (getenv("GHV_POSLOG"))
                 fprintf(stderr, "pos r%d who%d t%.2f pos %.2f %.2f %.2f yaw %.2f far %d tint %08x\n", r, G.cine_who, G.t, d3.pos[0], d3.pos[1], d3.pos[2], d3.yaw, d3.far, d3.tint);
 #endif
+#ifndef __vita__
+            if (getenv("GHV_POSLOG")) {
+                float hp[3], mk[3];
+                band3d_anchor(m3, &d3, 2, hp);
+                cine_mark(r, mk);
+                fprintf(stderr, "pos r%d mark %.2f %.2f %.2f hips %.2f %.2f %.2f yaw %.2f\n", r, mk[0], mk[1], mk[2], hp[0], hp[1], hp[2], d3.yaw);
+            }
+#endif
             band3d_draw(m3, &d3);
             band3d_end();
             continue;

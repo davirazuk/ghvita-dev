@@ -662,3 +662,18 @@ the WT layout - get their specifics or Vita shots); releases; keep the PC copy u
   as the user's game; each import removed the other's .v3d. Fixed test dirs; main.c disc_run takes disc/importing.lock.
 - Ozzy (talent) holds the mic away between lines: that's his own clip, not reach (GHV_NOREACH showed no change).
 - Open: Vita 60 fps (needs the card's log), menus, loading speed.
+
+
+## Band fixes 2026-11-29 (v727-731)
+- Singer's mic grip: reach() turns the hand to the mic slave bone's rotation for singers (grip_turn), import v14.
+  disc_import_current re-imports when band.txt/venue3d files are missing; disc_run takes disc/importing.lock.
+- Guitarists' fret hand: the fret-hand layers were posed with the guitar where the groove step's middle strum has
+  it (frame ga*3+1); pose_model_inner now carries the layered bones by D = C * R^-1 of bone_guitar_body (112) so the
+  hand rides the neck in the frame shown. GHV_NOLAYER skips layers (tests).
+- Heads eased on their own (bone 6 + face 63-92 + hair 95-103, 25%/frame, GHV_HEADKEEP / GHV_HEADSNAP) after the
+  jump easing: the drummer's head flicked every stroke.
+- Rock meter: dome k = 0.78, plates drawn after the needle (over its pivot).
+- GHV_POSLOG prints each member's mark and hips. Observed: bassist loop hips +1.06 m toward centre, singer
+  -0.57/-1.11 (loops' mean offsets kept by the centring); in the bassist close-up the singer shows behind her.
+  Unverified against footage whether WT has them that close.
+- Open: compare band spacing and the bassist close-up with WT footage; Vita 60 fps needs ux0:data/ghvita/log.txt.
