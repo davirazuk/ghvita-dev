@@ -634,3 +634,16 @@ the WT layout - get their specifics or Vita shots); releases; keep the PC copy u
 - Checked and NOT bugs: guitar neck raised steeply (all rockers' own Joker loops do it), Dammit's bent-over bass loop
   (same on male Axel). Per-song loops are male mocap; female rockers get the same clips in World Tour's own structs.
 - Scifi's big screen shows colour bars: unknown whether WT's own (no reference footage of Sunna's Chariot).
+
+## Venue lighting, highways, lamps (2026-11-29, v719+)
+- Venues were flat and washed out. Two causes: the disc's V3D2 vertex colour is mostly paint (90% of frathouse verts 224-255), and
+  the lightshow's ambient (ls_ambient, a white type-2 light at intensity 1) was added at 0.5 to every surface.
+  Now disc.c write_zone: base = vc * (0.12 + 0.22 * falloff) + zone lamps vl * 255 * 0.55; game.c: ambient x0.12, lit 0.85.
+  Test overrides: GHV_DIM "base band lamps" (import tool), GHV_AMBK "ambient lit", GHV_AMBLOG. DISC_IMPORT_VER 13.
+  Checked all 18 venues old vs new: darker rooms, coloured stage light, nothing black.
+- Every guitarist's own WT highway (highways_import, data/disc/hw/hw_<who>.png); Highway option "own" is the default.
+- Star-power tubes 21x40 in an upright arc (129 - i*15.6 deg); rail lamps rb 0.13. User: "why the lamps tiny".
+- Hands checked at full-res, highway hidden (GHV_VIEW=1 GHV_OLDCAM=1 GHV_NOREAL=1 GHV_CINE="3 2"): fret hand on the neck,
+  strum hand on the pickups, in both the song loops and the fallback. Axel's raised fist on the neck is WT's own pose.
+  Male/female skeletons: bone_ik_hand_guitar_l 114 (parent fret_pos 113), _r 115 (parent guitar_body 112).
+- Open: frathouse crowd (footage shows none in the living room), drummer per-song moves, Vita 60 fps log, menus, loading.
