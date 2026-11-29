@@ -547,6 +547,11 @@ static void pick_band(const Song * song, uint32_t h)
         if (G.band3d[r] && wt && r >= 1)
             // a World Tour song: the guitarist and the bassist play its own loop, as World Tour has them
             band3d_song(G.band3d[r], res.band_names[pick], song && !strncmp(song->source, "ghwt:", 5) ? song->source + 5 : "");
+        if (r == 2 && !strcmp(cfg.highway, "own")) {
+            // World Tour: the guitarist's own highway (guitarist_casey: casey's), else the classic one
+            const char * nm = res.band_names[pick], * us = strchr(nm, '_');
+            G.highway = res_highway(us ? us + 1 : nm);
+        }
 #ifndef __vita__
         plat_log("band: %s plays %s", roles[r], res.band_names[pick]);
 #endif
@@ -4550,7 +4555,7 @@ bool game_start(Song * song, int part, int diff)
     ear.peak = 0;                       // the singer listens afresh
     ear.heard = -100;
     G.speed = 4.0 + cfg.speed * 0.8;
-    G.highway = res_highway(cfg.highway);
+    G.highway = res_highway(strcmp(cfg.highway, "own") ? cfg.highway : "judy");   // ("own": the guitarist's, once picked)
     pick_venue(song);
     tex_free(G.art);
     G.art = NULL;

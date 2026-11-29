@@ -2495,6 +2495,79 @@ static bool disc_name_by_key(Disc * d, const char * dirpath, uint32_t key, const
     return found;
 }
 
+// The guitarists' own highways (PAK/highway_<who>.pak.xen: a 512x1024 skin each), out as disc/hw/hw_<who>.png for the
+// game's Highway list: World Tour plays each guitarist's own
+static int highways_import(Disc * d)
+{
+    uint32_t sec = d->root, sz = d->root_size;
+    bool is_dir = true;
+    static const char * const path[3] = {"DATA", "COMPRESSED", "PAK"};
+    for (int i = 0; i < 3; i++)
+        if (!dir_find(d, sec, sz, path[i], &sec, &sz, &is_dir) || !is_dir)
+            return 0;
+    uint8_t * b = malloc(sz);
+    if (!b || !rd(d, d->base + (int64_t)sec * 2048, b, sz)) {
+        free(b);
+        return 0;
+    }
+    char dir[600];
+    snprintf(dir, sizeof(dir), "%sdisc/hw/", plat_data_dir());
+    dl_mkdirs(dir);
+    int made = 0;
+    for (uint32_t o = 0; o + 14 <= sz;) {
+        uint16_t l = (uint16_t)(b[o] | b[o + 1] << 8);
+        uint8_t len = b[o + 13];
+        if (l == 0xFFFF || o + 14 + len > sz) {
+            o = (o / 2048 + 1) * 2048;
+            continue;
+        }
+        char nm[128] = "";
+        if (len < 120) {
+            memcpy(nm, b + o + 14, len);
+            nm[len] = 0;
+        }
+        o = (o + 14 + len + 3) & ~3u;
+        size_t nl = strlen(nm);
+        if (strncasecmp(nm, "highway_", 8) != 0 || nl < 17 || strcasecmp(nm + nl - 8, ".pak.xen") != 0)
+            continue;
+        char who[64], full[200];
+        snprintf(who, sizeof(who), "%.*s", (int)(nl - 16), nm + 8);
+        for (char * c = who; *c; c++)
+            *c = (char)tolower((unsigned char)*c);
+        snprintf(full, sizeof(full), "DATA/COMPRESSED/PAK/%s", nm);
+        uint32_t n = 0;
+        uint8_t * pak = disc_unpacked(d, full, &n);
+        if (!pak)
+            continue;
+        DEntry * e = malloc(256 * sizeof(DEntry));
+        static DImg im[64];
+        int ne = e ? pak_entries(pak, n, e, 256) : 0, ni = 0;
+        for (int i = 0; i < ne; i++)
+            if (e[i].type == qb(".tex"))
+                ni += tex_dict(e[i].data, e[i].size, im + ni, 64 - ni);
+        // the skin: the dictionary's biggest picture, taller than wide
+        int best = -1;
+        for (int i = 0; i < ni; i++)
+            if (im[i].h >= im[i].w && (best < 0 || im[i].w * im[i].h > im[best].w * im[best].h))
+                best = i;
+        if (best >= 0 && img_decode(&im[best]) && im[best].rgba) {
+            char out[700];
+            snprintf(out, sizeof(out), "%shw_%s.png", dir, who);
+            if (stbi_write_png(out, im[best].w, im[best].h, 4, im[best].rgba, im[best].w * 4))
+                made++;
+        }
+        for (int i = 0; i < ni; i++) {
+            free(im[i].rgba);
+            im[i].rgba = NULL;
+        }
+        free(e);
+        free(pak);
+    }
+    free(b);
+    plat_log("disc band: %d guitarists' highways", made);
+    return made;
+}
+
 static void song_anims_read(Disc * d)
 {
     nsong_anims = 0;
@@ -3307,6 +3380,7 @@ static bool disc_band_import(Disc * d, void (*progress)(float done, const char *
         char lp[700];
         snprintf(lp, sizeof(lp), "%sband.txt.tmp", dir);
         list = fopen(lp, "w");
+        highways_import(d);
         song_anims_read(d);                 // (each song's own guitar and bass loops: their clips, and a rig per rocker)
         {
             char sd[700];

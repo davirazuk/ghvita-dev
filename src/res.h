@@ -37,7 +37,7 @@ typedef struct {
     Tex * crowd[6];                     // GHWT's crowd from behind, a row per mood (tools/crowd.py)
     Sound * snd[SND_COUNT];
     int highway_count;
-    char highway_names[24][32];
+    char highway_names[48][32];
     // the GHWT venues (assets/venues: <zone>.jpg, <zone>_glow.jpg and venues.txt, made by tools/venues.py)
     int venue_count;
     char venue_zones[48][16];

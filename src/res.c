@@ -225,21 +225,33 @@ void res_load(void)
     for (int i = SND_UI_MOVE; i <= SND_UI_BACK; i++)
         res.snd[i] = load_sound(sound_names[i]);
     plat_thread("sounds", load_sounds, NULL, 2);
-    // the highways on offer: assets/hw_<name>.png
-    DIR * d = opendir(dir);
-    if (d) {
+    // the highways on offer: "own" (the guitarist's, as World Tour has it), assets/hw_<name>.png and the ones the
+    // disc import made (data/disc/hw/hw_<who>.png)
+    snprintf(res.highway_names[res.highway_count++], 32, "own");
+    char hwd[2][512];
+    snprintf(hwd[0], sizeof(hwd[0]), "%s", dir);
+    snprintf(hwd[1], sizeof(hwd[1]), "%sdisc/hw/", plat_data_dir());
+    for (int w = 0; w < 2; w++) {
+        DIR * d = opendir(hwd[w]);
+        if (!d)
+            continue;
         struct dirent * e;
-        while ((e = readdir(d)) && res.highway_count < 24) {
+        while ((e = readdir(d)) && res.highway_count < 48) {
             size_t n = strlen(e->d_name);
             if (n > 7 && strncmp(e->d_name, "hw_", 3) == 0 && strcmp(e->d_name + n - 4, ".png") == 0 && n - 7 < 32) {
-                memcpy(res.highway_names[res.highway_count], e->d_name + 3, n - 7);
-                res.highway_names[res.highway_count][n - 7] = 0;
-                res.highway_count++;
+                char nm[32];
+                memcpy(nm, e->d_name + 3, n - 7);
+                nm[n - 7] = 0;
+                bool have = false;
+                for (int k = 0; k < res.highway_count && !have; k++)
+                    have = !strcmp(res.highway_names[k], nm);
+                if (!have)
+                    snprintf(res.highway_names[res.highway_count++], 32, "%s", nm);
             }
         }
         closedir(d);
     }
-    qsort(res.highway_names, res.highway_count, sizeof(res.highway_names[0]), by_string);
+    qsort(res.highway_names + 1, res.highway_count - 1, sizeof(res.highway_names[0]), by_string);
     // the venues on offer: "<zone>|<title>|<where the band stands>" lines
     char path[512];
     snprintf(path, sizeof(path), "%svenues/venues.txt", dir);
@@ -397,9 +409,12 @@ Tex * res_highway(const char * name)
     if (tex && strcmp(loaded, name) == 0)
         return tex;
     tex_free(tex);
-    char path[96];
+    char path[96], full[600];
+    snprintf(full, sizeof(full), "%sdisc/hw/hw_%s.png", plat_data_dir(), name);
+    tex = tex_load(full, TEX_MIPMAP | TEX_REPEAT);       // the disc's own first
     snprintf(path, sizeof(path), "hw_%s.png", name);
-    tex = load_tex(path, TEX_MIPMAP | TEX_REPEAT);
+    if (!tex)
+        tex = load_tex(path, TEX_MIPMAP | TEX_REPEAT);
     if (!tex && strcmp(name, "classic") != 0)
         tex = load_tex("hw_classic.png", TEX_MIPMAP | TEX_REPEAT);
     snprintf(loaded, sizeof(loaded), "%s", name);
@@ -414,10 +429,20 @@ Tex * res_highway_preview(const char * name)
     if (tex && strcmp(loaded, name) == 0)
         return tex;
     tex_free(tex);
-    char path[96];
-    snprintf(path, sizeof(path), "hw_%s.png", name);
-    tex = load_tex(path, TEX_MIPMAP);
     snprintf(loaded, sizeof(loaded), "%s", name);
+    if (!strcmp(name, "own")) {
+        // the guitarist picked in Options (guitarist_casey: casey's), else Judy's
+        const char * p = cfg.band_pick[2], * us = strchr(p, '_');
+        name = p[0] && us ? us + 1 : "judy";
+    }
+    char path[96], full[600];
+    snprintf(full, sizeof(full), "%sdisc/hw/hw_%s.png", plat_data_dir(), name);
+    tex = tex_load(full, TEX_MIPMAP);
+    snprintf(path, sizeof(path), "hw_%s.png", name);
+    if (!tex)
+        tex = load_tex(path, TEX_MIPMAP);
+    if (!tex)
+        tex = load_tex("hw_classic.png", TEX_MIPMAP);
     return tex;
 }
 

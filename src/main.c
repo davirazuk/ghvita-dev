@@ -5888,6 +5888,10 @@ static void option_text(int i, char * name, char * value, size_t n)
     case O_SPEED: strcpy(name, "Note speed"); snprintf(value, n, "%d", cfg.speed); break;
     case O_HIGHWAY: {
         strcpy(name, "Highway");
+        if (!strcmp(cfg.highway, "own")) {
+            snprintf(value, n, "The guitarist's own");
+            break;
+        }
         // gh3_judy reads Judy, GH3
         char pretty[32];
         const char * h = cfg.highway, * u = strchr(h, '_');
