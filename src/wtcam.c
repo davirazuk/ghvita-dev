@@ -134,6 +134,10 @@ static void note_target(int note, const char ** sfx, uint32_t * name, uint32_t *
         *sfx = "moments", *name = qbk(m[note - 3]);
         break;
     }
+    case 10: case 11: *sfx = "guitarist", *name = qbk(note == 10 ? "guitarist_mocap01" : "guitarist_mocap02"); break;
+    case 15: case 16: *sfx = "singer", *name = qbk(note == 15 ? "singer_mocap01" : "singer_mocap02"); break;
+    case 20: case 21: *sfx = "bassist", *name = qbk(note == 20 ? "bassist_mocap01" : "bassist_mocap02"); break;
+    case 25: case 26: *sfx = "drummer", *name = qbk(note == 25 ? "drummer_mocap01" : "drummer_mocap02"); break;
     case 8: *sfx = "guitarist", *type = qbk("guitarist_closeup"); break;
     case 9: *sfx = "guitarist", *name = qbk("guitarist_stage"); break;
     case 13: *sfx = "singer", *type = qbk("singer_closeup"); break;
@@ -180,8 +184,9 @@ static int pick_shot(int note, uint32_t last_type, uint32_t last_name)
     const char * sfx;
     uint32_t name, type;
     note_target(note, &sfx, &name, &type);
+    // (a member's shot the venue hasn't by that name: another of that member's shots before the main array's)
     for (int pass = 0; pass < 3; pass++) {
-        int a = find_arr(pass ? "-" : sfx);
+        int a = find_arr(pass == 1 && strcmp(sfx, "-") ? sfx : pass ? "-" : sfx);
         if (a < 0)
             continue;
         int pick[MAXSHOT], n = 0;
@@ -192,7 +197,9 @@ static int pick_shot(int note, uint32_t last_type, uint32_t last_name)
             int single = (s->flags >> 4) & 15;
             if (single && pass < 2 && !(single & (1 << me)))
                 continue;               // (a single shot of another instrument's player)
+            bool own_arr = pass == 1 && strcmp(sfx, "-");
             bool ok = pass == 2 ? s->name != last_name
+                      : own_arr ? s->name != last_name
                       : name && !pass ? s->name == name
                       : type && !pass ? s->type == type
                       : s->type != last_type;
@@ -367,6 +374,15 @@ void wtcam_song_own(const uint32_t * at, const uint8_t * notes, int n, double la
         if (k && own[k - 1].len_ms <= 0)
             k--;
         last_type = W.shot[s].type, last_name = W.shot[s].name;
+#ifndef __vita__
+        if (getenv("GHV_CAMLOG")) {
+            int arr = -1;
+            for (int q = 0; q < W.narr; q++)
+                if (s >= W.first[q] && s < W.first[q] + W.count[q])
+                    arr = q;
+            plat_log("wtcut %6d note %2d shot %2d in %s", t, note, s, arr >= 0 ? W.sfx[arr] : "?");
+        }
+#endif
         own[k++] = (Cut){t, 1 << 30, (int16_t)s, (uint8_t)note};
     }
     if (last > 0 && k) {

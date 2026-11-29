@@ -2534,7 +2534,7 @@ static void draw_crowd3d(double beat)
         if (ls_ready())
             ls_ambient(amb);
         for (int i = 0; i < 3; i++)
-            tint[i] = fminf(1.3f, 0.75f + 0.35f * G.stage_col[i] + 0.6f * amb[i]);
+            tint[i] = fminf(1.1f, 0.42f + 0.35f * G.stage_col[i] + 0.12f * amb[i]);     // (lit as the room round them is)
         static unsigned crowd_n;
         if (vita_lite < 3 && (vita_lite < 2 || (++crowd_n & 1))) {
             band3d_begin(false);
