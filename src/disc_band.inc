@@ -2413,6 +2413,77 @@ static void reach(BPose * p, const BSke * s, const char * hand_target)
         }
 }
 
+// the singer's mic in their hand, as World Tour carries it: its clips leave the mic on its stand (a metre and more
+// away) and move the hand to the mouth; the game hangs the mic on the hand. Pulling the hand to the mic instead (as
+// for a hand at the stand) dragged it down to the stand, the mic at the chest while they sang. A hand already at the
+// mic (singing at the stand) grips it there
+static void set_world_pos(BPose * p, int i, const float t[3])
+{
+    int pa = p->s->parent[i];
+    float d[3] = {t[0], t[1], t[2]}, c[4], l[3];
+    if (pa < 0) {
+        memcpy(p->lt[i], t, 12);
+        return;
+    }
+    for (int k = 0; k < 3; k++)
+        d[k] -= p->wt[pa][k];
+    qconj(p->wq[pa], c);
+    qrot(c, d, l);
+    for (int k = 0; k < 3; k++)
+        p->lt[i][k] = bshape.on ? l[k] / (bshape.ws[pa][k] != 0 ? bshape.ws[pa][k] : 1) - bshape.dt[i][k] : l[k];
+}
+
+static void mic_in_hand(BPose * p, const BSke * s)
+{
+    int mic = ske_bone(s, "bone_mic_microphone"), hd = ske_bone(s, "bone_head");
+    int sl[2] = {ske_bone(s, "bone_ik_hand_slave_l"), ske_bone(s, "bone_ik_hand_slave_r")};
+    int pm[2] = {ske_bone(s, "bone_palm_l"), ske_bone(s, "bone_palm_r")};
+    bool old = mic < 0 || hd < 0 || sl[0] < 0 || sl[1] < 0 || pm[0] < 0 || pm[1] < 0;
+    // (tried 2026-11-29: World Tour's singing clips hang the hands at the sides and carry the mic themselves, so the
+    // mic hung on a hand fell to the hip. Kept for tests: GHV_HANDMIC)
+#ifndef __vita__
+    old = old || !getenv("GHV_HANDMIC");
+#else
+    old = true;
+#endif
+    if (!old) {
+        pose_world(p);
+        float dm[2], dh[2];
+        for (int i = 0; i < 2; i++) {
+            float a = 0, b = 0;
+            for (int k = 0; k < 3; k++) {
+                a += (p->wt[pm[i]][k] - p->wt[sl[i]][k]) * (p->wt[pm[i]][k] - p->wt[sl[i]][k]);
+                b += (p->wt[pm[i]][k] - p->wt[hd][k]) * (p->wt[pm[i]][k] - p->wt[hd][k]);
+            }
+            dm[i] = sqrtf(a), dh[i] = sqrtf(b);
+        }
+        old = (dm[0] < dm[1] ? dm[0] : dm[1]) < 0.3f;
+        if (!old) {
+            int h = dh[0] < dh[1] ? 0 : 1;
+            // the grip as posed (the slave's turn and place on the mic), then the mic where that grip on this hand puts it
+            float cm[4], gq[4], gt[3], d[3], q[4], c[4], r[3], t[3];
+            qconj(p->wq[mic], cm);
+            qmul(cm, p->wq[sl[h]], gq);
+            for (int k = 0; k < 3; k++)
+                d[k] = p->wt[sl[h]][k] - p->wt[mic][k];
+            qrot(cm, d, gt);
+            qconj(gq, c);
+            qmul(p->wq[pm[h]], c, q);
+            qnorm(q);
+            qrot(q, gt, r);
+            for (int k = 0; k < 3; k++)
+                t[k] = p->wt[pm[h]][k] - r[k];
+            set_world_rot(p, mic, q);
+            pose_world(p);
+            set_world_pos(p, mic, t);
+            return;
+        }
+    }
+    grip_turn = true;
+    reach(p, s, "bone_ik_hand_slave_");
+    grip_turn = false;
+}
+
 // the frame where a hand comes lowest in the clip's first bar (a drum's stroke landing)
 static int lowest_hand(const BSke * s, const BClip * c, const char * side, int from, int span)
 {
@@ -2722,12 +2793,10 @@ static bool singer_frames(const BSke * s, const BClip * loop, float * out_mats)
         float f = i < 32 ? (float)(st + i * SPAN / 32) : i < 48 ? (float)(st2 + (i - 32) * SPAN / 16) : (float)(st + SPAN + (i - 48) * SPAN / 16);
         pose_bind(&p, s);
         pose_clip(&p, loop, f, false);
-        grip_turn = true;
 #ifndef __vita__
         if (!getenv("GHV_NOREACH"))
 #endif
-        reach(&p, s, "bone_ik_hand_slave_");
-        grip_turn = false;
+        mic_in_hand(&p, s);
 #ifndef __vita__
         if (getenv("GHV_MICLOG") && (i % 8) == 0) {
             pose_world(&p);
@@ -3240,9 +3309,7 @@ static bool build_rocker(Disc * d, const BWho * w, const char * dir, BSke ske[4]
             float f = i < 32 ? (float)(st + i * span / 32) : i < 48 ? (float)(st2 + (i - 32) * span / 16) : (float)(st + span + (i - 48) * span / 16);
             pose_bind(&p, s);
             pose_clip(&p, &cl[0], f, false);
-            grip_turn = true;
-            reach(&p, s, "bone_ik_hand_slave_");
-            grip_turn = false;
+            mic_in_hand(&p, s);
             pose_skin(&p, mats[i]);
         }
         if (nsong_anims) {
