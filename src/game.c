@@ -2141,6 +2141,147 @@ static void wt_frame(void)
     }
 }
 
+// ------------------------------------------------------------------------------- the show's effects in the 3D venue
+// World Tour's stage effects on its own venues, placed in the venue and seen through the shot's camera: Star Power's
+// sparkler fountains either side of the guitarists, flame jets along the stage front when a chorus hits (World Tour's
+// pyro), smoke rolling off after them, and the Star Power screen (a flash as it goes on, the picture's edges blue
+// while it burns)
+static Band3DDraw fx_cam;
+static bool fx_cam_ok;
+
+static bool fx_at(const float p[3], float * x, float * y, float * ppm)
+{
+    return fx_cam_ok && band3d_screen(&fx_cam, p, x, y, ppm) && *ppm > 1 && *ppm < 4000;
+}
+
+static void draw_fx3d(void)
+{
+    if (!G.venue3d || !fx_cam_ok || cfg.light_fx)
+        return;
+    const float * mk[4];
+    for (int r = 0; r < 4; r++)
+        mk[r] = venue3d_mark(G.venue3d, r);
+    if (!mk[0] || !mk[2] || !mk[3])
+        return;
+    // the stage's front: from the drummer towards the guitarists
+    float fw[3] = {(mk[2][0] + mk[3][0]) / 2 - mk[0][0], 0, (mk[2][2] + mk[3][2]) / 2 - mk[0][2]};
+    float fl = sqrtf(fw[0] * fw[0] + fw[2] * fw[2]);
+    if (fl < 0.3f)
+        fw[0] = 0, fw[2] = -1;
+    else
+        fw[0] /= fl, fw[2] /= fl;
+    const float rt[3] = {fw[2], 0, -fw[0]};
+    const Sprite * dot = atlas_get(res.stage, "dot");
+    bool sp = G.sp_active;
+#ifndef __vita__
+    if (getenv("GHV_FXTEST")) {     // tests: Star Power on, the jets every 4 s
+        sp = true;
+        if (G.t - G.pyro_t > 2)
+            G.pyro_t = G.t;
+    }
+#endif
+    // Star Power: the fountains
+    G.fountain += ((sp ? 1 : 0) - G.fountain) * ease(0.08f);
+    if (G.fountain > 0.02f) {
+#ifdef __vita__
+        enum { EACH = 22 };
+#else
+        enum { EACH = 44 };
+#endif
+        const float life = 1.0f, g = 9.8f;
+        gfx_blend(BLEND_ADD);
+        for (int r = 2; r <= 3; r++)
+            for (int side = -1; side <= 1; side += 2) {
+                float base[3];
+                for (int c = 0; c < 3; c++)
+                    base[c] = mk[r][c] + rt[c] * side * 0.95f + fw[c] * 0.35f;
+                for (int i = 0; i < EACH; i++) {
+                    uint32_t h = (uint32_t)(i * 2 + 1) * 2654435761u ^ (uint32_t)(r * 4 + side + 7) * 40503u;
+                    double cyc = G.t / life + (h >> 8 & 1023) / 1023.0;
+                    float phase = (float)fmod(cyc, 1.0), age = phase * life;
+                    uint32_t k = h ^ (uint32_t)floor(cyc) * 2246822519u;
+                    float vy = 4.6f + (k >> 4 & 255) / 255.0f * 1.6f, va = (k >> 12 & 255) / 255.0f * 6.2832f;
+                    float vh = 0.25f + (k >> 24 & 255) / 255.0f * 0.45f;
+                    float p[3] = {base[0] + cosf(va) * vh * age, base[1] + vy * age - 0.5f * g * age * age,
+                                  base[2] + sinf(va) * vh * age};
+                    if (p[1] < base[1])
+                        continue;
+                    float x, y, ppm;
+                    if (!fx_at(p, &x, &y, &ppm))
+                        continue;
+                    float a = (1 - phase * phase) * G.fountain, sz = fminf(fmaxf(1.2f, 0.018f * ppm), 7);
+                    uint32_t col = k & 1 ? RGBA(255, 226, 160, 255) : RGBA(190, 220, 255, 255);
+                    gfx_sprite(dot, x - sz * 2, y - sz * 2, sz * 4, sz * 4, with_alpha(col, a * 0.6f));
+                    gfx_sprite(dot, x - sz, y - sz, sz * 2, sz * 2, with_alpha(WHITE, a));
+                }
+                float x, y, ppm;
+                if (fx_at(base, &x, &y, &ppm)) {
+                    float w = fminf(0.3f * ppm, 90), f = (0.85f + 0.15f * sinf((float)G.t * 37 + r + side)) * G.fountain;
+                    gfx_sprite(dot, x - w, y - w * 0.8f, w * 2, w * 1.3f, with_alpha(RGBA(200, 225, 255, 255), f));
+                    gfx_sprite(dot, x - w * 0.4f, y - w * 0.4f, w * 0.8f, w * 0.6f, with_alpha(WHITE, f));
+                }
+            }
+        gfx_blend(BLEND_ALPHA);
+    }
+    // a chorus: the jets along the stage front, then their smoke
+    double since = G.t - G.pyro_t;
+    if (since >= 0 && since < 4.0) {
+        float jet[4][3];
+        for (int j = 0; j < 4; j++) {
+            int r = j < 2 ? 2 : 3;
+            float s = j & 1 ? 1.4f : -1.4f;
+            for (int c = 0; c < 3; c++)
+                jet[j][c] = mk[r][c] + fw[c] * 1.3f + rt[c] * s;
+        }
+        const Sprite * haze = atlas_get(res.stage, "haze");
+        float k = (float)since / 4.0f;
+        for (int j = 0; j < 4 && since > 0.25; j++) {
+            float p[3] = {jet[j][0], jet[j][1] + 0.6f + k * 1.4f, jet[j][2]}, x, y, ppm;
+            if (!fx_at(p, &x, &y, &ppm))
+                continue;
+            float w = (2.2f + k * 2.5f) * ppm, h = w * 0.55f;
+            float a = 0.45f * (1 - k) * fminf(1, (float)(since - 0.25) / 0.4f);
+            gfx_sprite(haze, x - w / 2, y - h / 2, w, h, with_alpha(col3(G.stage_col, 1), a));
+        }
+        const float length = 0.9f;
+        if (since < length) {
+            const Sprite * flame = atlas_get(res.game, "flame");
+            int frame = (int)(since / length * 16);
+            float u0 = (frame % 4) * 0.25f, v0 = (frame / 4) * 0.25f;
+            gfx_blend(BLEND_ADD);
+            for (int j = 0; j < 4; j++) {
+                float x, y, ppm;
+                bool seen = fx_at(jet[j], &x, &y, &ppm);
+                if (!seen)
+                    continue;
+                float w = 1.1f * ppm, h = 3.2f * ppm;
+                gfx_sprite_uv(flame, x - w / 2, y - h, w, h, u0, v0, u0 + 0.25f, v0 + 0.25f, RGBA(255, 170, 80, 255));
+                gfx_sprite_uv(flame, x - w * 0.35f, y - h * 0.8f, w * 0.7f, h * 0.8f, u0, v0, u0 + 0.25f, v0 + 0.25f, RGBA(255, 230, 170, 255));
+                // the heat lights the floor round the jet
+                gfx_sprite(dot, x - w * 1.5f, y - w * 0.4f, w * 3, w * 0.8f, with_alpha(RGBA(255, 150, 60, 255), 0.5f * (1 - (float)since / length)));
+            }
+            gfx_blend(BLEND_ALPHA);
+        }
+    }
+    // the Star Power screen: a flash as it goes on, the edges glowing blue while it lasts
+    // (the flash as it goes on: sp_flash, over everything)
+    if (G.fountain > 0.02f) {
+        float a = G.fountain * (0.30f + 0.10f * sinf((float)G.t * 6));
+        uint32_t e = with_alpha(RGBA(60, 150, 255, 255), a), n = with_alpha(RGBA(60, 150, 255, 255), 0);
+        const float w = SCREEN_W, h = SCREEN_H, in = w * 0.14f;
+        const float uv[4][2] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
+        gfx_tex(NULL);
+        gfx_blend(BLEND_ADD);
+        const float l[4][3] = {{0, 0, 0}, {in, 0, 0}, {in, h, 0}, {0, h, 0}}, rq[4][3] = {{w - in, 0, 0}, {w, 0, 0}, {w, h, 0}, {w - in, h, 0}};
+        const float tq[4][3] = {{0, 0, 0}, {w, 0, 0}, {w, in * 0.6f, 0}, {0, in * 0.6f, 0}};
+        const uint32_t lc[4] = {e, n, n, e}, rc[4] = {n, e, e, n}, tc[4] = {e, e, n, n};
+        gfx_quad(l, uv, lc);
+        gfx_quad(rq, uv, rc);
+        gfx_quad(tq, uv, tc);
+        gfx_blend(BLEND_ALPHA);
+    }
+}
+
 // behind a close shot: the venue itself round the band through the same camera (or, where there's no model of it, its
 // picture out of focus), and the rig's lights as soft discs
 static void draw_cine_back(double beat, float pulse)
@@ -2151,6 +2292,8 @@ static void draw_cine_back(double beat, float pulse)
         cine_target(at);
         Band3DDraw cam = {.cx = c.cx, .cy = c.cy, .ppm = c.ppm, .cam_yaw = c.yaw, .cam_pitch = c.pitch, .cam_dist = c.dist, .cam_roll = c.roll,
                           .pos = {-at[0], -at[1], -at[2]}};
+        fx_cam = cam;
+        fx_cam_ok = true;
         bool night = venue3d_disc(G.venue3d);      // the disc's own venue: World Tour's dark, the show's colour on it
         for (int i = 0; i < 3; i++)
             lit[i] = night ? 0.22f + 0.42f * G.stage_col[i] : fminf(1.25f, 0.55f + 0.6f * G.stage_col[i]);
@@ -2814,9 +2957,11 @@ static void draw_stage(void)
     }
     if (G.cine_shot >= 0) {
         // a cut to the band: only them, over the venue out of focus
+        fx_cam_ok = false;
         draw_cine_back(beat, pulse);
         draw_band(beat);
         draw_crowd3d(beat);
+        draw_fx3d();
         if (!cfg.no_vignette)
             vignette();
         if (!cfg.no_crowd && !cfg.light_fx)

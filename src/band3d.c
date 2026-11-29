@@ -1195,6 +1195,22 @@ static void camera(const Band3DDraw * d, bool model, float mv[16], float CW[3][3
     mv[15] = w0;
 }
 
+// where a point of the stage lands on screen through the camera (cam->pos: the stage's origin from the target), and
+// how many pixels a metre is there; false: behind the lens
+bool band3d_screen(const Band3DDraw * cam, const float p[3], float * x, float * y, float * ppm)
+{
+    float mv[16], CW[3][3], o[4];
+    camera(cam, false, mv, CW);
+    for (int r = 0; r < 4; r++)
+        o[r] = mv[12 + r] + mv[r] * p[0] + mv[4 + r] * p[1] + mv[8 + r] * p[2];
+    if (o[3] < 0.02f)
+        return false;
+    *x = o[0] / o[3];
+    *y = o[1] / o[3];
+    *ppm = cam->ppm / o[3];
+    return true;
+}
+
 // bones turned by ang about a joint and axis given at rest, carried to where the frame has the bone they're on (the
 // jaw opening, the head nodding)
 static void turn_bones(float (*M)[12], int on, const float at[6], const int32_t * bones, int n, float ang)

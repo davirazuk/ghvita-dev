@@ -3356,11 +3356,24 @@ static void disc_progress(float done, const char * what)
 // again from it
 static bool disc_run(const char * iso)
 {
+    // one import at a time in a data folder: two game windows importing at once each deleted the other's venues
+    // (each removes the old model before moving its new one in, and the other had already moved the shared temp file)
+    char lock[600];
+    snprintf(lock, sizeof(lock), "%sdisc/importing.lock", plat_data_dir());
+    struct stat ls;
+    if (stat(lock, &ls) == 0 && time(NULL) - ls.st_mtime < 3 * 3600) {
+        plat_log("disc: another import is running here (%s)", lock);
+        return false;
+    }
+    FILE * lf = fopen(lock, "w");
+    if (lf)
+        fclose(lf);
     plat_log("disc: importing %s", iso);
     disc_songs_stop();          // (its songs read the same tables)
     plat_busy(true);
     bool all = disc_import(iso, disc_progress);
     plat_busy(false);
+    remove(lock);
     res_band_list();            // World Tour's rockers, if they came in
     disc_songs_start(iso);      // and its songs, in the background
     return all;
