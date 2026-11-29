@@ -1044,6 +1044,18 @@ static void scene_parts(const uint8_t * d, uint32_t size, const DImg * tex, int 
             // (one level first, for a game that reads only that; then its own red, green and blue)
             int l = 255, rgb[3] = {255, 255, 255};
             if (ocol >= 0) {
+#ifndef __vita__
+                {
+                    static long hist[8], tot;
+                    if (getenv("GHV_LIGHTHIST")) {
+                        int g0 = (b[ocol + 1] + b[ocol + 2] + b[ocol + 3]) / 3;
+                        hist[g0 >> 5]++;
+                        if (++tot % 5000 == 0)
+                            fprintf(stderr, "lighthist %ld: %ld %ld %ld %ld %ld %ld %ld %ld\n", tot, hist[0], hist[1], hist[2], hist[3],
+                                    hist[4], hist[5], hist[6], hist[7]);
+                    }
+                }
+#endif
                 for (int c = 0; c < 3; c++)
                     rgb[c] = b[ocol + 1 + c] * 2 > 255 ? 255 : b[ocol + 1 + c] * 2;
                 int g = (b[ocol + 1] + b[ocol + 2] + b[ocol + 3]) * 2 / 3;
@@ -1258,6 +1270,11 @@ static bool write_zone(const char * dir, const char * zone, DParts * ps, DImg * 
     // "V3D2": the light is final. World Tour's stage is lit and the rest of the place is night (what's further from the
     // band takes less of the disc's baked light, which is the place as if every lamp were on), then its vertex lights
     // (the neon, the spots) on top at full strength
+    float DIM_BASE = 0.12f, DIM_BAND = 0.22f, LAMPS = 0.55f;
+#ifndef __vita__
+    if (getenv("GHV_DIM"))              // tests: "base band lamps"
+        sscanf(getenv("GHV_DIM"), "%f %f %f", &DIM_BASE, &DIM_BAND, &LAMPS);
+#endif
     bool ok = fwrite("V3D2", 4, 1, f) == 1 && fwrite(&np, 4, 1, f) == 1 && fwrite(marks, 48, 1, f) == 1;
     float mid[3] = {0, 1.4f, 0};
     for (int r = 0; r < 4; r++)
@@ -1272,7 +1289,11 @@ static bool write_zone(const char * dir, const char * zone, DParts * ps, DImg * 
             bool rgb = v->l[1] | v->l[2] | v->l[3];
             int sum = 0;
             for (int c = 0; c < 3; c++) {
-                float x = (rgb ? v->l[1 + c] : v->l[0]) * fall + (p->vl ? p->vl[k * 3 + c] * 255 : 0);
+                // the disc's vertex colour is the place's paint (nine in ten of the frathouse's at 224..255), not its
+                // light: World Tour's room is dim, lit by its own lamps and spots. So the colour is a dim base, a little
+                // more of it on the band, and the zone's lights do the lighting
+                float base = (rgb ? v->l[1 + c] : v->l[0]) * (DIM_BASE + DIM_BAND * (fall - 0.28f) / 0.72f);
+                float x = base + (p->vl ? p->vl[k * 3 + c] * 255 * LAMPS : 0);
                 int q = x > 255 ? 255 : x < 1 ? 1 : (int)(x + 0.5f);
                 v->l[1 + c] = (uint8_t)q;
                 sum += q;
@@ -1377,7 +1398,7 @@ static bool disc_band_import(Disc * d, void (*progress)(float done, const char *
 
 // the importer's version: raised whenever it makes the venues or the band better, so a device that imported with an
 // older build imports again from the image (kept for that) after the update
-#define DISC_IMPORT_VER 12
+#define DISC_IMPORT_VER 13
 
 static void import_stamp_path(char * out, size_t n)
 {

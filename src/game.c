@@ -2185,8 +2185,20 @@ static void draw_cine_back(double beat, float pulse)
             float amb[3] = {0, 0, 0};
             if (night)
                 ls_ambient(amb);
+            float ak = 0.12f, lk = 0.85f;
+#ifndef __vita__
+            if (getenv("GHV_AMBK"))     // tests: "ambient light" weights
+                sscanf(getenv("GHV_AMBK"), "%f %f", &ak, &lk);
+            {
+                static double said;
+                if (getenv("GHV_AMBLOG") && G.t - said > 2) {
+                    said = G.t;
+                    plat_log("amb %.2f %.2f %.2f at %.1f", amb[0], amb[1], amb[2], G.t);
+                }
+            }
+#endif
             for (int i = 0; night && i < 3; i++)
-                amb[i] *= 0.5f, lit[i] = 0.62f;
+                amb[i] *= ak, lit[i] = lk;
             venue3d_ambient(amb);
         } else {
             static const float none[3] = {0, 0, 0};
@@ -7765,7 +7777,7 @@ static void draw_rail_meter(void)
     // rail just under the multiplier, five glass bulbs on it pointing out, end to end; unlit they're dark red glass,
     // lit yellow up to x2, green to x3, purple on to the top, blue in Star Power
     // as World Tour's footage has them: from just above the strikeline a long way up the rail, the multiplier over them
-    const float z0 = 0.6f, z1 = 3.3f, rb = 0.092f, seat_x = -HALF_W - 0.045f, seat_r = 0.05f;
+    const float z0 = 0.6f, z1 = 3.3f, rb = 0.13f, seat_x = -HALF_W - 0.045f, seat_r = 0.05f;
     int m = multiplier(), base_m = 1 + G.streak / 10, max_m = G.part_id == PART_BASS ? 6 : 4;
     int lit = base_m >= max_m ? 5 : (G.streak % 10) / 2;
     bool half = base_m < max_m && G.streak % 2;
@@ -9224,9 +9236,9 @@ vocal_strip_done:
         const Sprite * tube = atlas_get(res.hud, "hud_rock_tube");
         const Sprite * glow = atlas_get(res.hud, blue ? "hud_rock_tube_glow_full_b" : "hud_rock_tube_glow_full");
         for (int i = 0; i < 6; i++) {
-            float th = (146 - i * 22.4f) * pi / 180, r = 52 * ks;
+            float th = (129 - i * 15.6f) * pi / 180, r = 52 * ks;
             float x = cx + r * cosf(th), y = cy - r * sinf(th), rot = pi / 2 - th;
-            const float tw = 14 / 0.83f, tl = 28 / 0.83f;    // World Tour's footage: 14 x 28 on screen
+            const float tw = 21 / 0.83f, tl = 40 / 0.83f;    // World Tour's footage: tall glass tubes standing off the rim
             sprite_rot(tube, x, y, tw, tl, tube->w / 2.0f, (float)tube->h, rot, WHITE);
             float fill = clamp01(G.sp * 6 - i) * pulse;
             if (fill > 0) {
