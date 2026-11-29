@@ -2805,6 +2805,20 @@ static bool guitar_frames(const BSke * s, const BClip * loop, const BClip * stru
             if (fpb >= 0)
                 memcpy(p.lt[fpb], fz[1], 12);
             reach(&p, s, "bone_ik_hand_guitar_");
+#ifndef __vita__
+            if (getenv("GHV_GUITLOG") && j == 1) {
+                pose_world(&p);
+                int pl = ske_bone(s, "bone_palm_l"), tl = ske_bone(s, "bone_ik_hand_guitar_l"), sh = ske_bone(s, "bone_bicep_l");
+                if (pl >= 0 && tl >= 0 && sh >= 0) {
+                    float d = 0, r = 0;
+                    for (int c = 0; c < 3; c++) {
+                        d += (p.wt[pl][c] - p.wt[tl][c]) * (p.wt[pl][c] - p.wt[tl][c]);
+                        r += (p.wt[sh][c] - p.wt[tl][c]) * (p.wt[sh][c] - p.wt[tl][c]);
+                    }
+                    plat_log("guitlog k%d palm-target %.3f shoulder-target %.3f", k, sqrtf(d), sqrtf(r));
+                }
+            }
+#endif
             pose_skin(&p, fm);
             for (int b = 0; b < s->n; b++)
                 TURN(out_mats + ((size_t)(k * 3 + j) * s->n + b) * 12, fm[b]);
@@ -3244,10 +3258,25 @@ static bool build_rocker(Disc * d, const BWho * w, const char * dir, BSke ske[4]
         bool have = lay.m != NULL;
         for (int i = 0; i < LFRETS && have; i++) {
             char fn[64];
-            snprintf(fn, sizeof(fn), w->role == 3 ? "GH_Rocker_Male_Fret_Bass_%02d_D" : "GH_Rocker_Male_Fret_%02d_D", frets[i]);
+            // a woman's own fret places when the disc has them (the men's put her fret hand 30 cm from her shoulder,
+            // short of the neck by up to 11 cm)
             BClip fc;
             memset(&fc, 0, sizeof(fc));
-            have = clip_from(perm, perm_n, fn, &fc) && clip_pos(&fc, fpb, 0, fz[i]);
+            have = false;
+            if (female) {
+                snprintf(fn, sizeof(fn), w->role == 3 ? "GH_Rocker_Fmale_Fret_Bass_%02d_D" : "GH_Rocker_Fmale_Fret_%02d_D", frets[i]);
+                have = clip_from(perm, perm_n, fn, &fc) && clip_pos(&fc, fpb, 0, fz[i]);
+                if (!have)
+                    clip_free(&fc), memset(&fc, 0, sizeof(fc));
+#ifndef __vita__
+                if (getenv("GHV_GUITLOG"))
+                    plat_log("guitlog fret clip %s: %s", fn, have ? "found" : "none");
+#endif
+            }
+            if (!have) {
+                snprintf(fn, sizeof(fn), w->role == 3 ? "GH_Rocker_Male_Fret_Bass_%02d_D" : "GH_Rocker_Male_Fret_%02d_D", frets[i]);
+                have = clip_from(perm, perm_n, fn, &fc) && clip_pos(&fc, fpb, 0, fz[i]);
+            }
             if (have)                   // (difference clips, as every hand clip: from the bind)
                 for (int k = 0; k < 3; k++)
                     fz[i][k] += s->t[fpb][k];
@@ -3262,6 +3291,20 @@ static bool build_rocker(Disc * d, const BWho * w, const char * dir, BSke ske[4]
                 if (have)
                     memcpy(p.lt[fpb], fz[1], 12);
                 reach(&p, s, "bone_ik_hand_guitar_");
+#ifndef __vita__
+                if (getenv("GHV_GUITLOG") && j == 1) {
+                    pose_world(&p);
+                    int pl = ske_bone(s, "bone_palm_l"), tl = ske_bone(s, "bone_ik_hand_guitar_l"), sh = ske_bone(s, "bone_bicep_l");
+                    int pr = ske_bone(s, "bone_palm_r"), tr = ske_bone(s, "bone_ik_hand_guitar_r");
+                    float d = 0, r = 0, d2 = 0;
+                    for (int c = 0; c < 3 && pl >= 0 && tl >= 0 && sh >= 0 && pr >= 0 && tr >= 0; c++) {
+                        d += (p.wt[pl][c] - p.wt[tl][c]) * (p.wt[pl][c] - p.wt[tl][c]);
+                        r += (p.wt[sh][c] - p.wt[tl][c]) * (p.wt[sh][c] - p.wt[tl][c]);
+                        d2 += (p.wt[pr][c] - p.wt[tr][c]) * (p.wt[pr][c] - p.wt[tr][c]);
+                    }
+                    plat_log("guitlog %d_%s k%d fret palm-target %.3f shoulder-target %.3f strum palm-target %.3f", w->role, w->nick, k, sqrtf(d), sqrtf(r), sqrtf(d2));
+                }
+#endif
                 pose_skin(&p, mats[k * 3 + j]);
             }
         for (int k = 0; k < 16; k++)
