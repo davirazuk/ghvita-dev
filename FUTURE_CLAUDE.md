@@ -624,3 +624,13 @@ the WT layout - get their specifics or Vita shots); releases; keep the PC copy u
   scans DATA/COMPRESSED/PAK. GHV_ANIMDUMP / GHV_ANIMSET dump the structs (build-tools/ghvdisc; build line: see git log).
   Next: singer (SING sets) and drummer (2 sets), good/bad by the rock meter, intro/win/lose anims.
 - Options GAME tab had 21 entries for a 20 slot row (Taps pushed Reset off): OPT_TAB_MAX 24.
+- 2026-11-29 later (v714): HUD = the footage layout (ghwt-ref HFIdYTvxImk / Gb7EtSt65xI: dome over score + streak
+  plates against the highway's left rail, x4 + lamps down the right rail; note those players use lefty). Group drawn at
+  0.83 scale via gfx_2d_scale, right end 7 px off hud_rail_x. wt_hud_layout() now false (GHV_HUDCAREER=1 tests the
+  disc's career_hud_2d_elements layout). Hit ratings default off.
+- Whammy: bound_poll reads a whammy axis either way from rest (dir 3) and re-learns rest after 60 still polls; bar_read
+  counts the stroke back to rest (was_off). User's guitar: Rock Band Wii "Harmonix Guitar Controller", whammy=a2-@-129.
+- Cameras: World Tour shot screen offsets clamped (|sox|<=0.75, |soy|<=0.6): scifi drum shot 19 had soy 2.9.
+- Checked and NOT bugs: guitar neck raised steeply (all rockers' own Joker loops do it), Dammit's bent-over bass loop
+  (same on male Axel). Per-song loops are male mocap; female rockers get the same clips in World Tour's own structs.
+- Scifi's big screen shows colour bars: unknown whether WT's own (no reference footage of Sunna's Chariot).
