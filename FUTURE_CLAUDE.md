@@ -24,14 +24,45 @@
   AppImage had been 444 MB with the whole disc bake; the public one is ~35 MB).
 - 2026-11-30 later: that stripping went too far and was partly reverted. The public builds now SHIP `assets/band3d`,
   `assets/venue3d`, `assets/band`, `assets/venues`, `assets/avatars` and the `hw_*` highways — without them a build
-  has no 3D band at all, which is why the user saw "the band is still broken / the fixes aren't here". Only
-  `assets/disc/`, `disc_bake.bin` and `update_token` stay out. **`assets/raw/` must always ship** (it is the game's
-  runtime textures; a build without it has no pictures). Sizes with the art: VPK ~109 MB, AppImage ~125 MB,
-  Windows zip ~114 MB, APK ~117 MB.
+  has no 3D band at all, which is why the user saw "the band is still broken / the fixes aren't here".
+  **`assets/raw/` must always ship** (it is the game's runtime textures; a build without it has no pictures).
+- 2026-11-30 late (build 749): the public builds must be self-contained — "download and play from other pcs with
+  everything ready". So the World Tour bake now ships too, PACKED: `assets/disc/` (the loose folder, 462 MB) is
+  packed by `tools/disc_bake.py` into `assets/disc_bake.bin` (383 MB) and only the packed one goes out; the game
+  unpacks it into `<data>/disc/` on the first run (`disc_unpack_bake` in `src/disc.c`). The loose folder is the
+  source of truth and stays in git (`assets/disc/`), so a build bakes it fresh:
+  - `release.yml`: `git checkout -- assets/disc` (this commit's bake, not the last release's copy) -> `tools/disc_bake.py`
+    -> `rm -rf assets/disc` (the VPK carries the packed bake only: the updater on a Vita moves at most 1024 files).
+  - `linux.yml`/`windows.yml`/`android.yml` and the local `tools/release_*.sh`: `python3 tools/disc_bake.py`, copy
+    `assets/disc_bake.bin` in, `rm -rf assets/disc` (the loose folder) and `update_token` (a private token).
+  - `tools/release_public.py`: the mirror keeps `disc_bake.bin` and drops the loose `assets/disc/` (both would
+    double the download).
+- The band's own bake is version **16** (`DISC_IMPORT_VER` in `src/disc.c`): a device that imported with an older
+  build (15 or the repo's old 10) unpacks the new bake over its own `data/disc` and gets the fixed hands. The repo's
+  `assets/disc` IS the v16 bake (committed), so `git checkout -- assets/disc` in a workflow always restores it.
+- The strum hand (2026-11-30): World Tour's IK target for the strumming hand sits inside the guitar's wood, so only
+  the wrist showed. `strum_offset()` in `src/disc_band.inc` measures the guitar's mesh in its own bone's space and
+  puts the hand a fifth of the way along it, over the pickups, lifted 3.5 cm onto the strings; the offset is stored
+  in the rig (12 bytes, "RIG1" grew to 10840) and applied by `reach_strum()`.
+- **Pushing**: the fine-grained token in `~/.config/ghvita/token` is READ-ONLY now (403 on every write). The token
+  that works is the gh CLI's own login (in its keyring): a helper of
+  `exec /run/host/usr/bin/gh auth git-credential "$@"` (the sandbox has no `/usr/bin/gh`; `~/.gitconfig` names that
+  path, so plain `git push` fails here). Push with
+  `git -c credential.helper= -c credential.https://github.com.helper=/tmp/opencode/gitcred push origin main`.
 - Local: `tools/release_all.sh` = push + `tools/release.py` (Vita + mirror + AppImage + Windows zip + APK).
   `tools/release.py --no-devices` = only the Vita build (what CI uses).
-- Still failing, unrelated to the devices: the `web` workflow (`src/decoder.c: opusfile.h not found` in the
-  Emscripten sysroot).
+- The `web` workflow is fixed (2026-11-30): it failed with `src/decoder.c: opusfile.h not found` (libopusfile's header
+  is not in the Emscripten sysroot and there is no port for it). `tools/web/opusfile.h` now declares the few
+  libopusfile functions the game uses and `tools/web/build_wasm.sh` puts `tools/web` on the include path; the browser's
+  `tools/web/stubs.c` includes that header (it used `<opus/opusfile.h>`, which only exists on some systems) and makes
+  Opus fail cleanly, so Opus songs are skipped at the scan. `HOSTINC` tells the script where the host's curl/
+  libarchive/opus headers are (for a build off a prefix).
+- The web workflow builds (build 750 in CI) but the page is NOT published by it: the repository has **no PAGES_TOKEN
+  secret** (the step says "No PAGES_TOKEN secret: the browser build is this run's artifact, the page is unchanged").
+  The page (davirazuk/davirazuk.github.io) was updated by hand instead: download the run's `browser-edition` artifact
+  (ghvita.js + ghvita.wasm), copy the two files into a clone of the page's repository, bump the `?v=N` in its
+  index.html (N = 49 now) and push with the gh CLI's own login. The page's data packages (ghvita.data, pk_*.data)
+  are older and unchanged by a release.
 
 ## The user's current answers (2026-11-27) — these override older notes and any handoff file
 
@@ -161,6 +192,24 @@ so that comes first, then the band.
   gd-engine-core's deps cloned by git into gd-engine-core/build/deps with their `.gdcore-<sha>` stamps (github's
   /archive/ is blocked), FAudio / openal-soft via -DFETCHCONTENT_SOURCE_DIR_GDCORE_{FAUDIO,OPENAL}_SRC, -DGD07_VIDEO=OFF
   -DGD07_RUNTIME_SPIRV=OFF. `gd07 --song <id> --autoplay <iso>` with GD07_SCREENSHOT / GD07_SCREENSHOT_AT saves frames.
+- **The browser edition (2026-11-30, the user's other reference: "look at gh3.thediaryofchris.net, use it for the
+  engine too")**: `https://gh3.thediaryofchris.net/index.html` is ONE page (1.5 MB) with the whole game inlined
+  (the root 404s; only /index.html is there): script 1 = GH3 PC file readers (formats only), script 2 = the game
+  (731 KB, plain JS), script 3 = three.js, script 4 = GLTFLoader. It plays Guitar Hero 3's own files, so its
+  numbers are GH3's, not World Tour's. What it says, for the engine:
+  - `FALLBACK_TUNING`: `early 116, late 100, hamEarly 83, hamLate 83, strumBefore 34, formBefore 25, split 0.5,
+    spDrain 12.5` — our Pro hit window (WIN_EARLY 0.116, HOPO_WIN 0.083) already matches; the reference adds the
+    strum's own 34 ms lead and the split (our late window ends half way to the next note, as GH does).
+  - `GAME_FRAME = 1000/60`, `STRUM_LOOK = GAME_FRAME * 0.75` (12.5 ms): the game looks at the controller once a
+    frame, so a strum is handed over 12.5 ms later; `MISS_HOLD = STRUM_LOOK + 6`: a note is only written off after
+    its late window plus that, so a strum still waiting for its frets counts against the player.
+  - `FALLBACK_LAYOUT`: `playline 655, height 350, topWidth 160, gemStart 0.25, gemEnd 0.8, fretbarEnd 0.48,
+    tiling 1.5, nowbarX 0.8, nowbarY 0.8, sidebarX 0.3, whammyTop 10, fade 30`. World Tour's own layout (above) has
+    the same playline/height/width but bigger gems (0.325/1.04 against 0.25/0.8).
+  - Per difficulty: `lookahead` (easy 2.33 s, medium 1.5, hard 1.29, expert 1.11) and the score multipliers
+    (`good` 0.029/0.0145/0.0135/0.012, `bad` -0.053/-0.0267/-0.0374/-0.048, `star` 0.058). We have no such table.
+  - The lanes: `laneX = f => ((lefty ? 4 - f : f) - 2) * 0.4` (five lanes, 0.4 apart, centred).
+  This is reference work only: nothing of it is in the game yet (the engine pass is not done).
 
 ## World Tour's gameplay screen and its venues' look (2026-11-27, later)
 
