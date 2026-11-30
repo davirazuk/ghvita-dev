@@ -1,5 +1,32 @@
 # FUTURE_CLAUDE.md — read this before working on this repo
 
+## Releases / auto-update (2026-11-30, verified working end to end: every channel on build 746)
+
+- Devices read the PUBLIC `davirazuk/ghvita` repo. Vita: the newest `vN` (latest). PC: the `linux`/`windows`
+  pre-releases' `version.txt` + asset. Phone: `android`. The code: `src/update.c`,
+  `android/app/src/main/java/org/ghvita/app/GHVitaActivity.java`.
+- Actions run in `davirazuk/ghvita-dev`. `Release` (a push whose message has `[release]`, or Actions > Release)
+  builds the VPK, makes the dev `vN`, mirrors it to the public repo with `tools/release_public.py`, then starts
+  Linux/Windows/Android, which publish to the public `linux`/`windows`/`android` pre-releases. One Release moves
+  every device; no `[apk]`/`[pc]`/`[linux]` tag is needed for that any more.
+- Two things were silently stopping it, both fixed:
+  1. Settings > Actions > Workflow permissions was read-only, so `gh release create` got
+     "403 Resource not accessible by integration" even with `permissions: contents: write`. Set to read/write
+     (`gh api -X PUT repos/davirazuk/ghvita-dev/actions/permissions/workflow -f default_workflow_permissions=write`).
+  2. nothing published the public `linux`/`windows`/`android` channels: they sat at 736 while the Vita moved on.
+- `PUB_TOKEN` (repo secret on ghvita-dev) is a token with `repo` write on `davirazuk/ghvita`; the device builds and
+  release_public.py use it for cross-repo uploads as `GH_TOKEN="$PUB_TOKEN"`, NOT `gh auth login` (a job's own
+  GH_TOKEN wins over a login, which is why the mirror used to 403). It is the account's own gh token today; a
+  dedicated PAT would be the better long-term secret. If it is missing the mirror step fails loudly.
+- Build numbers: the newest `vN`, or the commit count when that is higher (`GHV_BUILD`), so a same-commit re-release
+  still moves every channel. `release.py` passes the tag's number to the device scripts.
+- The CI platform builds strip World Tour's art and `update_token` like the local `release_*` scripts do (the CI
+  AppImage had been 444 MB with the whole disc bake; the public one is ~35 MB).
+- Local: `tools/release_all.sh` = push + `tools/release.py` (Vita + mirror + AppImage + Windows zip + APK).
+  `tools/release.py --no-devices` = only the Vita build (what CI uses).
+- Still failing, unrelated to the devices: the `web` workflow (`src/decoder.c: opusfile.h not found` in the
+  Emscripten sysroot).
+
 ## The user's current answers (2026-11-27) — these override older notes and any handoff file
 
 The user said an uploaded handoff ("HANDOFF_FOR_CLAUDE.md") "has TONS OF STUFF I DONT WANT": ask them how they
