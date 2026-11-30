@@ -109,11 +109,14 @@ jobs:
             echo "no ANDROID_UPDATE_TOKEN secret: the app updates only with update.txt"
           fi
 
-      - name: Only the raw disc rip and the token stay out of the APK (the band and the venues ship)
+      - name: Only the loose disc folder and the token stay out of the APK (the band and the venues ship, packed)
         run: |
-          # as tools/release_android.sh does; the token is only for a private repository
+          # as tools/release_android.sh does; the token is only for a private repository. The bake (the band, the
+          # venues, the highways) is unpacked by the game on the first run: nothing to import from a disc
           G=android/app/src/main/assets/ghv
-          rm -rf $G/disc $G/disc_bake.bin $G/update_token
+          python3 tools/disc_bake.py
+          cp assets/disc_bake.bin $G/disc_bake.bin
+          rm -rf $G/disc $G/update_token
 
       - name: Build the APK
         run: |

@@ -8,16 +8,18 @@ OUT=${OUT:-$ROOT/build-web}
 OBJ=$OUT/obj
 INC=$OUT/inc
 mkdir -p "$OBJ" "$INC/opus"
-# host headers for the stubbed libraries
-CURLH=$(dirname "$(find /usr/include -path '*curl/curl.h' | head -1)")
+# host headers for the stubbed libraries (HOSTINC: where they are, for a build off a prefix)
+HOSTINC=${HOSTINC:-/usr/include}
+CURLH=$(dirname "$(find "$HOSTINC" -path '*curl/curl.h' | head -1)")
 cp -r "$CURLH" "$INC/"
-cp /usr/include/archive.h /usr/include/archive_entry.h "$INC/"
-cp /usr/include/opus/*.h "$INC/opus/"; cp /usr/include/opus/*.h "$INC/"
+cp "$HOSTINC/archive.h" "$HOSTINC/archive_entry.h" "$INC/"
+cp "$HOSTINC"/opus/*.h "$INC/opus/"; cp "$HOSTINC"/opus/*.h "$INC/"
 # GHV_BUILD: the release number (a shallow clone counts too few commits)
 BUILD=${GHV_BUILD:-$(git -C "$ROOT" rev-list --count HEAD)}
 SRCS=$(sed -n '/^set(SRCS/,/)$/p' "$ROOT/CMakeLists.txt" | tr -d '()' | sed 's/set\|SRCS//g' | tr -s ' \n' ' ')
 PORTS="-sUSE_SDL=2 -sUSE_VORBIS=1 -sUSE_OGG=1 -sUSE_MPG123=1 -sUSE_ZLIB=1"
-CF="-O2 -I$ROOT/src -I$ROOT/src/ext/include -I$INC $PORTS -DGHV_BUILD=$BUILD -Wno-everything"
+# tools/web/opusfile.h stands in for libopusfile's own header (the browser build has no libopusfile)
+CF="-O2 -I$ROOT/src -I$ROOT/src/ext/include -I$ROOT/tools/web -I$INC $PORTS -DGHV_BUILD=$BUILD -Wno-everything"
 # the ports build once, on their own, before the parallel compile
 emcc $CF -c "$ROOT/src/plat_sdl.c" -o "$OBJ/plat_sdl.o"
 pids=()

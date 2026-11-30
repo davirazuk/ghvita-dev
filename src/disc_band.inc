@@ -2413,6 +2413,67 @@ static void reach(BPose * p, const BSke * s, const char * hand_target)
         }
 }
 
+// the strum hand's own place on the guitar: World Tour's IK target sits in the middle of the body's wood, so the hand
+// strummed inside the guitar and only its wrist showed. The body is the end of the mesh nearest the bone; the hand
+// goes a fifth of the way along it, over the pickups, lifted onto the strings.
+static bool strum_offset(const BSke * s, const BOuts * o, float off[3])
+{
+    int gb = ske_bone(s, "bone_guitar_body"), t = ske_bone(s, "bone_ik_hand_guitar_r");
+    if (gb < 0 || t < 0)
+        return false;
+    float mn = 1e30f, mx = -1e30f;
+    int n = 0;
+    for (int p = 0; p < o->n; p++)
+        for (int v = 0; v < o->p[p].vc; v++) {
+            const BVert * bv = &o->p[p].v[v];
+            int dom = bv->j[0], best = bv->w[0];
+            for (int k = 1; k < 4; k++)
+                if (bv->w[k] > best)
+                    best = bv->w[k], dom = bv->j[k];
+            if (dom != gb || best < 128)
+                continue;
+            // the part is turned to face -z (the skin matrices are turned with it): back to the skeleton's own axes
+            float raw[3] = {-bv->p[0], bv->p[1], -bv->p[2]};
+            const float * IB = s->ib[gb];
+            float x = IB[0] * raw[0] + IB[1] * raw[1] + IB[2] * raw[2] + IB[3];
+            if (x < mn)
+                mn = x;
+            if (x > mx)
+                mx = x;
+            n++;
+        }
+    if (n < 8 || mx - mn < 0.2f)
+        return false;
+    float tx = s->t[t][0];
+    float nx = fabsf(mn - tx) < fabsf(mx - tx) ? mn : mx;
+    float fx = nx == mn ? mx : mn;
+    // a fifth of the way along the guitar from its body's bottom: over the pickups, where the strings are strummed
+    off[0] = nx + 0.2f * (fx - nx) - tx;
+    off[1] = 0.035f;       // and lifted onto the strings (the pickups are under the hand otherwise)
+    off[2] = 0;
+#ifndef __vita__
+    if (getenv("GHV_GUITLOG"))
+        plat_log("guitlog strum bbox n %d x %.3f..%.3f tx %.3f off %.3f", n, mn, mx, tx, off[0]);
+#endif
+    return true;
+}
+
+// the strum hand on that place (the fret hand is the IK target's own, the target bone moving along the neck)
+static void reach_strum(BPose * p, const BSke * s, const float off[3])
+{
+    int t = ske_bone(s, "bone_ik_hand_guitar_r"), gb = ske_bone(s, "bone_guitar_body");
+    int b0 = ske_bone(s, "bone_bicep_r"), b1 = ske_bone(s, "bone_forearm_r"), b2 = ske_bone(s, "bone_palm_r");
+    if (t < 0 || gb < 0 || b0 < 0 || b1 < 0 || b2 < 0)
+        return;
+    pose_world(p);
+    float o[3];
+    qrot(p->wq[gb], off, o);
+    float at[3] = {p->wt[t][0] + o[0], p->wt[t][1] + o[1], p->wt[t][2] + o[2]};
+    two_bone(p, b0, b1, b2, at);
+    pose_world(p);
+    set_world_rot(p, b2, p->wq[t]);
+}
+
 // the singer's mic in their hand, as World Tour carries it: its clips leave the mic on its stand (a metre and more
 // away) and move the hand to the mouth; the game hangs the mic on the hand. Pulling the hand to the mic instead (as
 // for a hand at the stand) dragged it down to the stand, the mic at the chest while they sang. A hand already at the
@@ -2776,7 +2837,7 @@ static void song_anims_read(Disc * d)
 // strum, chord and fret places, the layers on the model's own layer bones. Out as the model holds them (turned to face
 // -z): mats [64][s->n][12], layers [LGROOVE][LFRETS][1][nl][12]
 static bool guitar_frames(const BSke * s, const BClip * loop, const BClip * strum, const BClip * chord, const float fz[4][3],
-                          int fpb, const int32_t * lbone, int nl, float * out_mats, float * out_lay)
+                          const float soff[3], int fpb, const int32_t * lbone, int nl, float * out_mats, float * out_lay)
 {
     enum { NF = 64, SPAN = 144 };
     static BPose p;
@@ -2805,6 +2866,7 @@ static bool guitar_frames(const BSke * s, const BClip * loop, const BClip * stru
             if (fpb >= 0)
                 memcpy(p.lt[fpb], fz[1], 12);
             reach(&p, s, "bone_ik_hand_guitar_");
+            reach_strum(&p, s, soff);
 #ifndef __vita__
             if (getenv("GHV_GUITLOG") && j == 1) {
                 pose_world(&p);
@@ -2834,6 +2896,7 @@ static bool guitar_frames(const BSke * s, const BClip * loop, const BClip * stru
             if (fpb >= 0)
                 memcpy(p.lt[fpb], fz[i], 12);
             reach(&p, s, "bone_ik_hand_guitar_");
+            reach_strum(&p, s, soff);
             pose_skin(&p, fm);
             for (int q = 0; q < nl; q++)
                 TURN(out_lay + ((size_t)(k * LFRETS + i) * nl + q) * 12, fm[lbone[q]]);
@@ -2979,8 +3042,8 @@ static void song_clips_write(Disc * d, const char * dir)
 
 // a guitarist's or bassist's rig (song/<rocker>.rig): the skeleton as built, the fret places, the strum's and chord's
 // clips (saved beside the songs'), for the game to pose a song's loop on
-static void rig_write(const char * dir, const char * name, const BSke * s, const float fz[4][3], int fpb, bool female,
-                      const uint8_t * perm, uint32_t perm_n, const char * strum, const char * chord)
+static void rig_write(const char * dir, const char * name, const BSke * s, const float fz[4][3], const float soff[3], int fpb,
+                      bool female, const uint8_t * perm, uint32_t perm_n, const char * strum, const char * chord)
 {
     char path[800];
     uint32_t sk = strum[0] ? qb(strum) : 0, ck = chord[0] ? qb(chord) : 0;
@@ -2998,7 +3061,8 @@ static void rig_write(const char * dir, const char * name, const BSke * s, const
         return;
     int32_t h[3] = {(int32_t)sizeof(BSke), fpb, female ? 1 : 0};
     bool ok = fwrite("RIG1", 4, 1, f) == 1 && fwrite(h, 12, 1, f) == 1 && fwrite(s, sizeof(BSke), 1, f) == 1 &&
-              fwrite(fz, 48, 1, f) == 1 && fwrite(&sk, 4, 1, f) == 1 && fwrite(&ck, 4, 1, f) == 1;
+              fwrite(fz, 48, 1, f) == 1 && fwrite(&sk, 4, 1, f) == 1 && fwrite(&ck, 4, 1, f) == 1 &&
+              fwrite(soff, 12, 1, f) == 1;
     if (fclose(f) != 0 || !ok)
         remove(path);
 }
@@ -3030,9 +3094,9 @@ bool disc_song_frames(const char * rocker, const char * song, int role, bool fem
     }
     int32_t h[3];
     static BSke s;
-    float fz[4][3];
+    float fz[4][3], soff[3] = {0, 0, 0};
     uint32_t keys[2];
-    bool ok = rig && n == 16 + (long)sizeof(BSke) + 48 + 8 && !memcmp(rig, "RIG1", 4);
+    bool ok = rig && n == 16 + (long)sizeof(BSke) + 48 + 8 + 12 && !memcmp(rig, "RIG1", 4);
     if (ok) {
         memcpy(h, rig + 4, 12);
         ok = h[0] == (int32_t)sizeof(BSke);
@@ -3041,6 +3105,7 @@ bool disc_song_frames(const char * rocker, const char * song, int role, bool fem
         memcpy(&s, rig + 16, sizeof(BSke));
         memcpy(fz, rig + 16 + sizeof(BSke), 48);
         memcpy(keys, rig + 16 + sizeof(BSke) + 48, 8);
+        memcpy(soff, rig + 16 + sizeof(BSke) + 48 + 8, 12);
         ok = s.n == nbones;
     }
     free(rig);
@@ -3086,7 +3151,7 @@ bool disc_song_frames(const char * rocker, const char * song, int role, bool fem
     if (role == 1)
         ok = ok && singer_frames(&s, &c[0], mats);
     else
-        ok = ok && guitar_frames(&s, &c[0], &c[1], &c[2], (const float (*)[3])fz, h[1], lbone, nl, mats, lay);
+        ok = ok && guitar_frames(&s, &c[0], &c[1], &c[2], (const float (*)[3])fz, soff, h[1], lbone, nl, mats, lay);
     for (int i = 0; i < 3; i++)
         clip_free(&c[i]);
     return ok;
@@ -3228,6 +3293,9 @@ static bool build_rocker(Disc * d, const BWho * w, const char * dir, BSke ske[4]
         kit = kit || inst == 2;
     }
     enum { NF = 64 };
+    float soff[3] = {0, 0, 0};
+    if (w->role >= 2 && !strum_offset(s, &outs, soff))
+        soff[0] = soff[1] = soff[2] = 0;
     float (*mats)[BBONES][12] = malloc(NF * sizeof(*mats));
     ok = mats != NULL && outs.n > 0;
     static BPose p;
@@ -3291,6 +3359,7 @@ static bool build_rocker(Disc * d, const BWho * w, const char * dir, BSke ske[4]
                 if (have)
                     memcpy(p.lt[fpb], fz[1], 12);
                 reach(&p, s, "bone_ik_hand_guitar_");
+                reach_strum(&p, s, soff);
 #ifndef __vita__
                 if (getenv("GHV_GUITLOG") && j == 1) {
                     pose_world(&p);
@@ -3317,6 +3386,7 @@ static bool build_rocker(Disc * d, const BWho * w, const char * dir, BSke ske[4]
                 pose_clip(&p, &cl[1], sf[1], true);
                 memcpy(p.lt[fpb], fz[i], 12);
                 reach(&p, s, "bone_ik_hand_guitar_");
+                reach_strum(&p, s, soff);
                 pose_skin(&p, lay.m[k][i]);
             }
         // the layer's bones: those that move between the places
@@ -3393,7 +3463,7 @@ static bool build_rocker(Disc * d, const BWho * w, const char * dir, BSke ske[4]
         lay.palm = palm;
         plat_log("disc band: %s: fret hand %s (%d bones), %d fingers", name, lay.n ? "along the neck" : "fixed", lay.n, lay.nf);
         if (have && fpb >= 0 && nsong_anims)
-            rig_write(dir, name, s, (const float (*)[3])fz, fpb, female, perm, perm_n, sn, cn);
+            rig_write(dir, name, s, (const float (*)[3])fz, soff, fpb, female, perm, perm_n, sn, cn);
     } else if (ok && w->role == 1) {
         int st = loop_start(&cl[0], s, span), st2 = loop_start(&cl[0], s, span * 2) + span / 2, sm = mouth_start(&cl[0], s, span, st);
         for (int i = 0; i < NF; i++) {
@@ -3405,7 +3475,8 @@ static bool build_rocker(Disc * d, const BWho * w, const char * dir, BSke ske[4]
         }
         if (nsong_anims) {
             static const float nofz[4][3];
-            rig_write(dir, name, s, nofz, -1, female, perm, perm_n, "", "");
+            static const float noff[3];
+            rig_write(dir, name, s, nofz, noff, -1, female, perm, perm_n, "", "");
         }
     } else if (ok) {
         static const char * const hand[6] = {"r", "l", "r", "r", "r", "r"};

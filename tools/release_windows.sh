@@ -1,7 +1,8 @@
 #!/bin/bash
 # The Windows build released from this machine (GitHub Actions is off): cross-built with MinGW against MSYS2's
 # mingw64 libraries unpacked in ~/opt/mingw/root (see FUTURE_CLAUDE.md), packed as the zip a PC's updater takes, with
-# only the raw disc rip and the repository's token left out (the band and the venues ship), on the public "windows" release
+# World Tour's band and venues packed into disc_bake.bin (unpacked on the first run: nothing to import from a disc)
+# and without the repository's token, on the public "windows" release
 set -e
 cd "$(dirname "$0")/.."
 R=$HOME/opt/mingw/root/mingw64
@@ -26,8 +27,9 @@ while [ -n "$todo" ]; do
   todo=$next
 done
 for d in /usr/lib/gcc/x86_64-w64-mingw32/*-posix/libwinpthread-1.dll /usr/x86_64-w64-mingw32/lib/libwinpthread-1.dll; do [ -f $d ] && [ ! -f $O/libwinpthread-1.dll ] && cp $d $O/; done
+python3 tools/disc_bake.py            # the band's and the venues' bake: the game unpacks it on the first run
 rsync -a assets/ $O/assets/
-rm -rf $O/assets/disc $O/assets/disc_bake.bin $O/assets/update_token
+rm -rf $O/assets/disc $O/assets/update_token
 printf 'GH Vita for Windows, build %s\r\n\r\nRun GHVita.exe. Put songs (Clone Hero / YARG folders) in data\\songs, or download them in the game.\r\nIt updates itself.\r\n' $N > $O/README.txt
 (cd $W && zip -qr GHVita-windows.zip GHVita)
 echo $N > $W/version.txt

@@ -1,8 +1,8 @@
 #!/bin/bash
 # The Linux AppImage released from this machine: the game built with the commit count as its build number, the repo's
-# assets WITHOUT World Tour's (assets/disc, disc_bake.bin: each PC imports those from its own disc) and without the
-# private repo's token, packed by linuxdeploy over an AppDir taken from an earlier AppImage, then put on the public
-# updates repo's "linux" release with its version.txt (what a PC's updater reads).
+# assets with World Tour's band and venues packed into disc_bake.bin (unpacked on the first run: nothing to import
+# from a disc) and without the private repo's token, packed by linuxdeploy over an AppDir taken from an earlier
+# AppImage, then put on the public updates repo's "linux" release with its version.txt (what a PC's updater reads).
 # usage: tools/release_linux.sh [appdir (squashfs-root of an earlier AppImage)] [AppRun to keep]
 #   GHV_BUILD=<the release's number> overrides the commit count (release.py passes the tag's number)
 set -e
@@ -16,10 +16,11 @@ APPDIR=$OUT/AppDir
 cp -a "$SRC" "$APPDIR"
 cp build-rel/ghvita "$APPDIR/usr/bin/ghvita"
 A="$APPDIR/usr/share/ghvita/assets"
+python3 tools/disc_bake.py            # the band's and the venues' bake: the game unpacks it on the first run
 rsync -a assets/ "$A/"
-# only the raw disc rip and the repository's token stay out of a public build: the band, the venues and the highways
-# ship, or the game has no 3D band at all (see release_public.py)
-rm -rf "$A/disc" "$A/disc_bake.bin" "$A/update_token"
+# only the loose disc folder and the repository's token stay out of a public build: the band, the venues and the
+# highways ship (packed in disc_bake.bin), or the game has no 3D band at all (see release_public.py)
+rm -rf "$A/disc" "$A/update_token"
 chmod -R a+rX "$APPDIR"
 (cd "$OUT" && ARCH=x86_64 OUTPUT=GHVita-x86_64.AppImage ~/opt/linuxdeploy/linuxdeploy --appdir "$APPDIR" --custom-apprun "$APPRUN" --output appimage > ld.log 2>&1)
 echo $N > "$OUT/version.txt"

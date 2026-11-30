@@ -1,8 +1,9 @@
 #!/bin/bash
 # The Android APK released from this machine (GitHub Actions is off): the toolchain from ~/opt/android/setup.sh (JDK
-# 17, SDK 34, NDK 27, Gradle 8.7, vcpkg's libraries for the three ABIs), the art without anything of Guitar Hero's (a
-# phone imports World Tour from its own disc), signed with android/ghvita.keystore (the key every installed copy has,
-# so it installs over them), put on the public "android" release with version.txt (what the phone's updater reads)
+# 17, SDK 34, NDK 27, Gradle 8.7, vcpkg's libraries for the three ABIs), the art with World Tour's band and venues
+# packed into disc_bake.bin (unpacked on the first run: nothing to import from a disc), signed with
+# android/ghvita.keystore (the key every installed copy has, so it installs over them), put on the public "android"
+# release with version.txt (what the phone's updater reads)
 set -e
 cd "$(dirname "$0")/.."
 A=$HOME/opt/android
@@ -25,8 +26,9 @@ export GHV_DEPS=$D
 # the art
 G=android/app/src/main/assets/ghv
 rm -rf $G; mkdir -p $G
+python3 tools/disc_bake.py            # the band's and the venues' bake: the game unpacks it on the first run
 rsync -a assets/ $G/
-rm -rf $G/disc $G/disc_bake.bin $G/update_token
+rm -rf $G/disc $G/update_token
 # the icon
 python3 - <<'PY'
 import os

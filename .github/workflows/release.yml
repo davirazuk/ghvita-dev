@@ -102,7 +102,13 @@ jobs:
           fi
 
       - name: Pack the baked World Tour disc for Vita updates
-        run: python3 tools/disc_bake.py
+        run: |
+          # this commit's own bake of the disc (the band, the venues, the highways), not the last release's copy
+          if git ls-files --error-unmatch assets/disc >/dev/null 2>&1; then git checkout -- assets/disc; fi
+          python3 tools/disc_bake.py
+          # the build carries the packed bake only: the game unpacks it on the first run, and an update moves one
+          # file (the updater on a Vita moves at most 1024)
+          rm -rf assets/disc
 
       - name: Guitar Hero pictures, made afresh from the source art (so a change to the set reaches the next build)
         run: |

@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 # A release on the private davirazuk/ghvita-dev mirrored on the public davirazuk/ghvita, where devices update
-# from without a token: every zip and VPK rewritten without World Tour's data (disc_bake.bin, assets/disc/: a device
-# imports those from the player's own disc) or the private repository's token.
+# from without a token: every zip and VPK rewritten without the loose assets/disc/ (disc_bake.bin carries the same
+# band, venues and art packed, unpacked on the first run) or the private repository's token. A download then plays
+# on a fresh machine with nothing imported from a disc.
 # Usage: tools/release_public.py [vN]   (default: the dev repo's latest)
 # PUB_TOKEN (a token that can write to davirazuk/ghvita) is used when set; otherwise gh's own login is.
 import os, subprocess, sys, tempfile, zipfile
@@ -13,13 +14,13 @@ def gh(*a, **k): return subprocess.run(['gh', *a], env=env, check=True, capture_
 tag = sys.argv[1] if len(sys.argv) > 1 else gh('release', 'view', '-R', PRIV, '--json', 'tagName', '-q', '.tagName').strip()
 src, dst = tempfile.mkdtemp(), tempfile.mkdtemp()
 gh('release', 'download', tag, '-R', PRIV, '-D', src)
-# what never goes public: the raw disc rip (a device bakes that on its own from the player's disc) and the
-# repository's token. The band, the venues and the highways DO ship: a build without them has no 3D band at all,
-# which is what made a release look like it had none of the band fixes in it.
+# what never goes public: the loose assets/disc/ folder (disc_bake.bin packs it and is unpacked on the first run,
+# so shipping both would double the download) and the repository's token. disc_bake.bin itself MUST ship: without
+# it a fresh machine has no band, venues or highways until the player imports their own disc.
 NOT_PUBLIC = ('assets/disc/',)   # (assets/raw/ is the game's textures: it ships)
 def keep(name):
     n = name.replace('\\', '/')
-    return not (n.endswith('disc_bake.bin') or n.endswith('update_token') or any(n.startswith(d) or ('/' + d) in n for d in NOT_PUBLIC))
+    return not (n.endswith('update_token') or any(n.startswith(d) or ('/' + d) in n for d in NOT_PUBLIC))
 out = []
 for f in sorted(os.listdir(src)):
     p, q = os.path.join(src, f), os.path.join(dst, f)

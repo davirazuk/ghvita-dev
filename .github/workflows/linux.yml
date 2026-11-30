@@ -59,10 +59,13 @@ jobs:
           # keep the Vita VPK art authoritative; the repo copy has empty raw files
           # the owner's read-only token (as the phone's and the PC's builds have it): the game updates itself
           cp android/update_token $D/usr/share/ghvita/assets/update_token
-          # only the raw disc rip and the repository's token stay out (as tools/release_linux.sh does): the band,
-          # the venues and the highways ship, or the build has no 3D band at all
+          # only the loose disc folder and the repository's token stay out (as tools/release_linux.sh does): the band,
+          # the venues and the highways ship, or the build has no 3D band at all. The bake comes from this commit's
+          # own assets/disc, so the AppImage plays on a fresh PC with nothing imported from a disc
           A=$D/usr/share/ghvita/assets
-          rm -rf $A/disc $A/disc_bake.bin $A/update_token
+          python3 tools/disc_bake.py
+          cp assets/disc_bake.bin $A/disc_bake.bin
+          rm -rf $A/disc $A/update_token
           ICON=/tmp/last/x/sce_sys/icon0.png; [ -f vita/icons/icon_512.png ] && ICON=vita/icons/icon_512.png
           python3 -c "from PIL import Image; Image.open('$ICON').convert('RGBA').resize((256,256)).save('$D/usr/share/icons/hicolor/256x256/apps/ghvita.png')" 2>/dev/null \
             || cp $ICON $D/usr/share/icons/hicolor/256x256/apps/ghvita.png

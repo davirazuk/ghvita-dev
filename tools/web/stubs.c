@@ -7,7 +7,7 @@
 #include <archive.h>
 #include <archive_entry.h>
 #include <opus/opus.h>
-#include <opus/opusfile.h>
+#include <opusfile.h>          /* the browser edition's own (tools/web/opusfile.h): no libopusfile here */
 
 CURLcode curl_global_init(long flags) { (void)flags; return CURLE_OK; }
 CURL * curl_easy_init(void) { return NULL; }
