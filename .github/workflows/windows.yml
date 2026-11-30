@@ -40,9 +40,18 @@ jobs:
             mingw-w64-x86_64-opus mingw-w64-x86_64-libvorbis mingw-w64-x86_64-libogg mingw-w64-x86_64-mpg123
             mingw-w64-x86_64-zlib mingw-w64-x86_64-ntldd
 
+      - name: The build number (the newest release's, so every device's channel moves with it)
+        run: |
+          C=$(git rev-list --count HEAD)
+          N=$(gh release list --limit 60 --exclude-drafts --json tagName -q '[.[].tagName | select(test("^v[0-9]+$"))] | sort_by(.[1:] | tonumber) | last' | sed 's/^v//')
+          case "$N" in ''|null) N=$C;; esac
+          [ "$C" -gt "$N" ] 2>/dev/null && N=$C      # commits since the release: build the newer number too
+          echo "GHV_BUILD=$N" >> "$GITHUB_ENV"
+          echo "build $N"
+
       - name: Build
         run: |
-          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DGHV_BUILD=$(git rev-list --count HEAD)
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DGHV_BUILD=$GHV_BUILD
           cmake --build build
 
       - name: Package (the exe, its DLLs, the art, a songs folder)
@@ -59,7 +68,12 @@ jobs:
           cp -r assets/. out/GHVita/assets/
           # the owner's read-only token (as the phone's build has it): the game updates itself from the windows release
           cp android/update_token out/GHVita/assets/update_token
-          printf 'GH Vita for Windows, build %s\r\n\r\nRun GHVita.exe. Put songs (Clone Hero / YARG folders) in data\\songs, or download them in the game.\r\nMenus: arrow keys move, Z picks, X goes back, Enter opens options.\r\nPlaying: frets on A S D F G with one hand, or A S + J K L with two (pressing a fret plays the note).\r\nSpace: open notes / the kick. Shift: Star Power. Enter or Esc: pause. F11: full screen or a window.\r\nA controller or a USB guitar works too: frets A B Y X and LB, strum on the D-pad, Back for Star Power.\r\n' "$(git rev-list --count HEAD)" > out/GHVita/README.txt
+          # nothing of Guitar Hero's in a public build (see tools/release_windows.sh): a PC imports World Tour from
+          # its own disc, and the token is only for a private repository
+          A=out/GHVita/assets
+          rm -rf $A/disc $A/disc_bake.bin $A/update_token $A/venue3d $A/band3d $A/band $A/venues $A/avatars
+          find $A -maxdepth 1 -name "hw_*" ! -name "hw_classic*" -delete
+          printf 'GH Vita for Windows, build %s\r\n\r\nRun GHVita.exe. Put songs (Clone Hero / YARG folders) in data\\songs, or download them in the game.\r\nMenus: arrow keys move, Z picks, X goes back, Enter opens options.\r\nPlaying: frets on A S D F G with one hand, or A S + J K L with two (pressing a fret plays the note).\r\nSpace: open notes / the kick. Shift: Star Power. Enter or Esc: pause. F11: full screen or a window.\r\nA controller or a USB guitar works too: frets A B Y X and LB, strum on the D-pad, Back for Star Power.\r\n' "$GHV_BUILD" > out/GHVita/README.txt
           (cd out && zip -qr ../GHVita-windows.zip GHVita)
           ls -la GHVita-windows.zip
 
@@ -68,18 +82,20 @@ jobs:
           name: GHVita-windows
           path: GHVita-windows.zip
 
-      - name: Publish as the "windows" pre-release (and to the public repo for updates)
+      - name: Publish as the "windows" pre-release (in the public repo, where the PC's updater reads it)
         env:
           PUB_TOKEN: ${{ secrets.PUB_TOKEN }}
         run: |
-          # Pre-release in this repo (private) for workflow tracking
-          gh release view windows >/dev/null 2>&1 || gh release create windows --prerelease --title "GH Vita for Windows" --notes "The Windows build of GH Vita."
-          echo $(git rev-list --count HEAD) > version.txt
-          gh release upload windows GHVita-windows.zip version.txt --clobber
-          gh release edit windows --prerelease --notes "GH Vita for Windows, build $(git rev-list --count HEAD) ($(git rev-parse --short HEAD)). Download GHVita-windows.zip, unzip it anywhere and run GHVita.exe. It updates itself after that."
-          # Also upload to the public repo (devices update from davirazuk/ghvita) - needs PUB_TOKEN secret
-          if [ -n "$PUB_TOKEN" ]; then
-            gh auth login --with-token <<< "$PUB_TOKEN" 2>/dev/null || true
-            tag=$(gh release list --limit 60 --exclude-drafts --json tagName -q '[.[].tagName | select(test("^v[0-9]+$"))] | sort_by(.[1:] | tonumber) | last' -R davirazuk/ghvita)
-            [ -n "$tag" ] && gh release upload "$tag" -R davirazuk/ghvita --clobber GHVita-windows.zip version.txt || echo "no public release yet to attach Windows build"
+          if [ -z "$PUB_TOKEN" ]; then
+            echo "::error::PUB_TOKEN is not set: the public windows release (davirazuk/ghvita) can't be updated"; exit 1
           fi
+          # in this repo too, for the Actions page's record
+          gh release view windows >/dev/null 2>&1 || gh release create windows --prerelease --title "GH Vita for Windows" --notes "The Windows build of GH Vita."
+          echo $GHV_BUILD > version.txt
+          gh release upload windows GHVita-windows.zip version.txt --clobber
+          gh release edit windows --prerelease --notes "GH Vita for Windows, build $GHV_BUILD ($(git rev-parse --short HEAD)). Download GHVita-windows.zip, unzip it anywhere and run GHVita.exe. It updates itself after that."
+          # the release the PC's updater reads: the public repo's "windows" (pre-release, never "latest")
+          GH_TOKEN="$PUB_TOKEN" gh release view windows -R davirazuk/ghvita >/dev/null 2>&1 \
+            || GH_TOKEN="$PUB_TOKEN" gh release create windows -R davirazuk/ghvita --prerelease --title "GH Vita for Windows" --notes "The Windows game (zip). It updates itself."
+          GH_TOKEN="$PUB_TOKEN" gh release upload windows -R davirazuk/ghvita GHVita-windows.zip version.txt --clobber
+          GH_TOKEN="$PUB_TOKEN" gh release edit windows -R davirazuk/ghvita --prerelease --notes "GH Vita for Windows, build $GHV_BUILD ($(git rev-parse --short HEAD)). Download GHVita-windows.zip, unzip it anywhere and run GHVita.exe. It updates itself after that."

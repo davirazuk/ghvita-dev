@@ -27,6 +27,15 @@ jobs:
         with:
           fetch-depth: 0
 
+      - name: The build number (the newest release's, so every device's channel moves with it)
+        run: |
+          C=$(git rev-list --count HEAD)
+          N=$(gh release list --limit 60 --exclude-drafts --json tagName -q '[.[].tagName | select(test("^v[0-9]+$"))] | sort_by(.[1:] | tonumber) | last' | sed 's/^v//')
+          case "$N" in ''|null) N=$C;; esac
+          [ "$C" -gt "$N" ] 2>/dev/null && N=$C      # commits since the release: build the newer number too
+          echo "GHV_BUILD=$N" >> "$GITHUB_ENV"
+          echo "build $N"
+
       - name: Libraries
         run: |
           sudo apt-get update -q
@@ -35,7 +44,7 @@ jobs:
 
       - name: Build
         run: |
-          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DGHV_BUILD=$(git rev-list --count HEAD)
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DGHV_BUILD=$GHV_BUILD
           cmake --build build
 
       - name: AppImage (the game, its libraries, the art)
@@ -50,6 +59,11 @@ jobs:
           # keep the Vita VPK art authoritative; the repo copy has empty raw files
           # the owner's read-only token (as the phone's and the PC's builds have it): the game updates itself
           cp android/update_token $D/usr/share/ghvita/assets/update_token
+          # nothing of Guitar Hero's goes into a public build: a PC imports World Tour from its own disc (as
+          # tools/release_linux.sh does), and the token is only for a private repository
+          A=$D/usr/share/ghvita/assets
+          rm -rf $A/disc $A/disc_bake.bin $A/update_token $A/venue3d $A/band3d $A/band $A/venues $A/avatars
+          find $A -maxdepth 1 -name "hw_*" ! -name "hw_classic*" -delete
           ICON=/tmp/last/x/sce_sys/icon0.png; [ -f vita/icons/icon_512.png ] && ICON=vita/icons/icon_512.png
           python3 -c "from PIL import Image; Image.open('$ICON').convert('RGBA').resize((256,256)).save('$D/usr/share/icons/hicolor/256x256/apps/ghvita.png')" 2>/dev/null \
             || cp $ICON $D/usr/share/icons/hicolor/256x256/apps/ghvita.png
@@ -85,18 +99,20 @@ jobs:
           name: GHVita-linux
           path: GHVita-x86_64.AppImage
 
-      - name: Publish as the "linux" pre-release (and to the public repo for updates)
+      - name: Publish as the "linux" pre-release (in the public repo, where the PC's updater reads it)
         env:
           PUB_TOKEN: ${{ secrets.PUB_TOKEN }}
         run: |
-          # Pre-release in this repo (private) for workflow tracking
-          gh release view linux >/dev/null 2>&1 || gh release create linux --prerelease --title "GH Vita for Linux" --notes "The Linux build of GH Vita."
-          echo $(git rev-list --count HEAD) > version.txt
-          gh release upload linux GHVita-x86_64.AppImage version.txt --clobber
-          gh release edit linux --prerelease --notes "GH Vita for Linux, build $(git rev-list --count HEAD) ($(git rev-parse --short HEAD)). Download GHVita-x86_64.AppImage, make it executable (chmod +x, or Properties > Allow executing) and run it. Songs and saves go in ~/GHVita/songs. It updates itself after that."
-          # Also upload to the public repo (devices update from davirazuk/ghvita) - needs PUB_TOKEN secret
-          if [ -n "$PUB_TOKEN" ]; then
-            gh auth login --with-token <<< "$PUB_TOKEN" 2>/dev/null || true
-            tag=$(gh release list --limit 60 --exclude-drafts --json tagName -q '[.[].tagName | select(test("^v[0-9]+$"))] | sort_by(.[1:] | tonumber) | last' -R davirazuk/ghvita)
-            [ -n "$tag" ] && gh release upload "$tag" -R davirazuk/ghvita --clobber GHVita-x86_64.AppImage version.txt || echo "no public release yet to attach Linux build"
+          if [ -z "$PUB_TOKEN" ]; then
+            echo "::error::PUB_TOKEN is not set: the public linux release (davirazuk/ghvita) can't be updated"; exit 1
           fi
+          # in this repo too, for the Actions page's record
+          gh release view linux >/dev/null 2>&1 || gh release create linux --prerelease --title "GH Vita for Linux" --notes "The Linux build of GH Vita."
+          echo $GHV_BUILD > version.txt
+          gh release upload linux GHVita-x86_64.AppImage version.txt --clobber
+          gh release edit linux --prerelease --notes "GH Vita for Linux, build $GHV_BUILD ($(git rev-parse --short HEAD)). Download GHVita-x86_64.AppImage, make it executable (chmod +x, or Properties > Allow executing) and run it. Songs and saves go in ~/GHVita/songs. It updates itself after that."
+          # the release the PC's updater reads: the public repo's "linux" (pre-release, never "latest")
+          GH_TOKEN="$PUB_TOKEN" gh release view linux -R davirazuk/ghvita >/dev/null 2>&1 \
+            || GH_TOKEN="$PUB_TOKEN" gh release create linux -R davirazuk/ghvita --prerelease --title "GH Vita for Linux" --notes "The Linux game (AppImage). It updates itself."
+          GH_TOKEN="$PUB_TOKEN" gh release upload linux -R davirazuk/ghvita GHVita-x86_64.AppImage version.txt --clobber
+          GH_TOKEN="$PUB_TOKEN" gh release edit linux -R davirazuk/ghvita --prerelease --notes "GH Vita for Linux, build $GHV_BUILD ($(git rev-parse --short HEAD)). Download GHVita-x86_64.AppImage, make it executable (chmod +x, or Properties > Allow executing) and run it. Songs and saves go in ~/GHVita/songs. It updates itself after that."

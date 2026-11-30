@@ -201,7 +201,7 @@ jobs:
         run: |
           [ -s android/update_token ] && cp android/update_token assets/update_token && echo "token in" || true
 
-      - name: Build, smoke test and publish (private repo, for art extraction)
+      - name: Build, smoke test and publish
         run: |
           git config user.name "github-actions"
           git config user.email "github-actions@users.noreply.github.com"
@@ -209,37 +209,38 @@ jobs:
           export DISPLAY=:77
           notes="${{ github.event.inputs.notes }}"
           if [ -z "$notes" ]; then
+            # every change since the last release, a line each
             last=$(gh release list --limit 60 --exclude-drafts --json tagName -q '[.[].tagName | select(test("^v[0-9]+$"))] | sort_by(.[1:] | tonumber) | last' 2>/dev/null || true)
             range=$([ -n "$last" ] && git rev-parse -q --verify "$last" >/dev/null && echo "$last..HEAD" || echo "-1")
             notes="$(git log $range --no-merges --format='- %s' | sed 's/ *\[release\]//')"
           fi
-          python3 tools/release.py --notes "$notes"
+          # --no-devices: the phone, Windows and Linux builds are made by their own workflows (below), not on this
+          # runner; a host with the toolchains runs them all from the one release.py call (see tools/release_all.sh)
+          python3 tools/release.py --no-devices --notes "$notes"
 
-      - name: Mirror the Vita build to the public repo (devices update from there)
+      - name: Mirror the release to the public repo (every device updates from davirazuk/ghvita)
         env:
           PUB_TOKEN: ${{ secrets.PUB_TOKEN }}
         run: |
-          # release_public.py needs a PAT (not github.token which only works in the current repo)
           if [ -z "$PUB_TOKEN" ]; then
-            echo "::error::PUB_TOKEN secret missing: cannot upload to davirazuk/ghvita"
-            exit 1
+            echo "::error::PUB_TOKEN is not set: the public release (davirazuk/ghvita) can't be made"; exit 1
           fi
-          # download the private release, strip World Tour disc data, and upload to public ghvita
-          gh auth login --with-token <<< "$PUB_TOKEN" 2>/dev/null || true
+          # the private release, stripped of World Tour's art and the token, made the public one (release_public.py)
           python3 tools/release_public.py
-          tag=$(gh release list --limit 60 --exclude-drafts --json tagName -q '[.[].tagName | select(test("^v[0-9]+$"))] | sort_by(.[1:] | tonumber) | last' -R davirazuk/ghvita)
-          echo "Public release: $tag"
+          tag=$(gh release list --limit 60 --exclude-drafts --json tagName -q '[.[].tagName | select(test("^v[0-9]+$"))] | sort_by(.[1:] | tonumber) | last')
+          echo "public $tag is out"
 
-      - name: The other devices' builds (phone APK, Windows zip, Linux AppImage) from the Vita's art
+      - name: The other devices' builds on this release too (the phone's APK, Windows' zip, the Linux AppImage, the updater VPK)
         run: |
-          tag=$(gh release list --limit 60 --exclude-drafts --json tagName -q '[.[].tagName | select(test("^v[0-9]+$"))] | sort_by(.[1:] | tonumber) | last' -R davirazuk/ghvita)
+          tag=$(gh release list --limit 60 --exclude-drafts --json tagName -q '[.[].tagName | select(test("^v[0-9]+$"))] | sort_by(.[1:] | tonumber) | last')
           mkdir -p /tmp/others
-          # Download the non-Vita platform builds (they're in pre-releases in this repo)
+          # the Vita updater VPK (built by release.py but not uploaded)
+          [ -f build-release/GHVitaUpdater.vpk ] && cp build-release/GHVitaUpdater.vpk /tmp/others/ || echo "no GHVitaUpdater.vpk yet"
           for r in android:GHVita-android.apk windows:GHVita-windows.zip linux:GHVita-x86_64.AppImage; do
             gh release download "${r%%:*}" --pattern "${r#*:}" --dir /tmp/others --clobber 2>/dev/null || echo "no ${r#*:} yet"
           done
           ls /tmp/others
-          [ -n "$(ls /tmp/others)" ] && gh release upload "$tag" -R davirazuk/ghvita /tmp/others/* --clobber || true
+          [ -n "$(ls /tmp/others)" ] && gh release upload "$tag" /tmp/others/* --clobber || true
 
       - name: Now the phone's, Windows' and Linux's builds, from this release's art (the band as just baked)
         run: |

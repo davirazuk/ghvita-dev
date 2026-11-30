@@ -11,6 +11,7 @@ import argparse, json, os, re, shutil, subprocess, sys, tempfile, zipfile, zlib
 
 ap = argparse.ArgumentParser(); ap.add_argument('--notes', default=''); ap.add_argument('--dry', action='store_true')
 ap.add_argument('--no-smoke', action='store_true', help='skip test/smoke.sh')
+ap.add_argument('--no-devices', action='store_true', help='only the Vita build (the phone, Windows and Linux builds are separate)')
 a = ap.parse_args()
 root = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); os.chdir(root)
 run = lambda *c, **k: subprocess.run(c, check=True, text=True, capture_output=True, **k).stdout.strip()
@@ -146,3 +147,26 @@ for attempt in range(4):
 else:
     sys.exit('the release could not be made')
 print('released', tag)
+
+# Every device updates from its own channel on the public repo: the Vita from this release (mirrored), the PC from
+# the "linux"/"windows" pre-releases, the phone from "android". A host with the toolchains makes them all here, so a
+# release is one command; GitHub Actions runs them in their own workflows instead (release.yml passes --no-devices).
+if not a.no_devices and not os.environ.get('GITHUB_ACTIONS'):
+    steps = [
+        ('the public Vita release (all devices update from davirazuk/ghvita)', [sys.executable, 'tools/release_public.py', tag]),
+        ('the Linux AppImage', ['bash', 'tools/release_linux.sh']),
+        ('the Windows zip', ['bash', 'tools/release_windows.sh']),
+        ('the phone APK', ['bash', 'tools/release_android.sh']),
+    ]
+    denv = dict(os.environ, GHV_BUILD=str(n))
+    failed = []
+    for what, cmd in steps:
+        if not os.path.exists(cmd[1]):
+            print('skip', what + ':', cmd[1], 'is missing')
+            continue
+        print('\n===', what, '===', flush=True)
+        if subprocess.run(cmd, env=denv).returncode:
+            failed.append(what)
+    if failed:
+        sys.exit('released ' + tag + ', but these did not publish: ' + ', '.join(failed))
+    print('released', tag, 'for every device')

@@ -8,7 +8,7 @@ cd "$(dirname "$0")/.."
 A=$HOME/opt/android
 export JAVA_HOME=$A/jdk17 ANDROID_HOME=$A/sdk ANDROID_SDK_ROOT=$A/sdk ANDROID_NDK_HOME=$A/sdk/ndk/27.2.12479018
 export PATH=$JAVA_HOME/bin:$A/gradle-8.7/bin:$PATH
-N=$(git rev-list --count HEAD)
+N=${GHV_BUILD:-$(git rev-list --count HEAD)}
 export GHV_BUILD=$N
 # SDL2's source and its Java side
 SDLV=2.30.9

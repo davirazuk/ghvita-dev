@@ -5,7 +5,7 @@
 set -e
 cd "$(dirname "$0")/.."
 R=$HOME/opt/mingw/root/mingw64
-N=$(git rev-list --count HEAD)
+N=${GHV_BUILD:-$(git rev-list --count HEAD)}
 mkdir -p build-win
 (cd build-win && PKG_CONFIG_LIBDIR=$R/lib/pkgconfig cmake .. -G Ninja -DCMAKE_TOOLCHAIN_FILE=$HOME/opt/mingw/toolchain.cmake \
   -DCMAKE_BUILD_TYPE=Release -DSDL2_DIR=$R/lib/cmake/SDL2 -DGHV_BUILD=$N -DCMAKE_C_FLAGS="-I$R/include" \

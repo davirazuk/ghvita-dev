@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
-# A private release (vN on davirazuk/ghvita) mirrored on the public davirazuk/ghvita, where devices update
+# A release on the private davirazuk/ghvita-dev mirrored on the public davirazuk/ghvita, where devices update
 # from without a token: every zip and VPK rewritten without World Tour's data (disc_bake.bin, assets/disc/: a device
 # imports those from the player's own disc) or the private repository's token.
-# Usage: tools/release_public.py [vN]   (default: the private repo's latest)
-# Set PUB_TOKEN env var with a PAT that has write access to davirazuk/ghvita
+# Usage: tools/release_public.py [vN]   (default: the dev repo's latest)
+# PUB_TOKEN (a token that can write to davirazuk/ghvita) is used when set; otherwise gh's own login is.
 import os, subprocess, sys, tempfile, zipfile
 PRIV, PUB = 'davirazuk/ghvita-dev', 'davirazuk/ghvita'
-def gh(*a, **k): return subprocess.run(['gh', *a], check=True, capture_output=True, text=True, **k).stdout
-# Use PUB_TOKEN if available, else gh uses the default token from the environment
+env = dict(os.environ)
 if os.environ.get('PUB_TOKEN'):
-    subprocess.run(['gh', 'auth', 'login', '--with-token'], input=os.environ['PUB_TOKEN'], text=True, capture_output=True)
+    env['GH_TOKEN'] = os.environ['PUB_TOKEN']      # (a job's own GH_TOKEN wins over a gh auth login)
+def gh(*a, **k): return subprocess.run(['gh', *a], env=env, check=True, capture_output=True, text=True, **k).stdout
 tag = sys.argv[1] if len(sys.argv) > 1 else gh('release', 'view', '-R', PRIV, '--json', 'tagName', '-q', '.tagName').strip()
 src, dst = tempfile.mkdtemp(), tempfile.mkdtemp()
 gh('release', 'download', tag, '-R', PRIV, '-D', src)

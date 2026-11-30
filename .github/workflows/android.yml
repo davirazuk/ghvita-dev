@@ -27,6 +27,15 @@ jobs:
         with:
           fetch-depth: 0
 
+      - name: The build number (the newest release's, so every device's channel moves with it)
+        run: |
+          C=$(git rev-list --count HEAD)
+          N=$(gh release list --limit 60 --exclude-drafts --json tagName -q '[.[].tagName | select(test("^v[0-9]+$"))] | sort_by(.[1:] | tonumber) | last' | sed 's/^v//')
+          case "$N" in ''|null) N=$C;; esac
+          [ "$C" -gt "$N" ] 2>/dev/null && N=$C      # commits since the release: build the newer number too
+          echo "GHV_BUILD=$N" >> "$GITHUB_ENV"
+          echo "build $N"
+
       - name: The art, from the newest game release
         run: |
           # the newest game release (vN), not GitHub's "latest": another kind of release can be that
@@ -100,9 +109,16 @@ jobs:
             echo "no ANDROID_UPDATE_TOKEN secret: the app updates only with update.txt"
           fi
 
+      - name: Nothing of Guitar Hero's in the APK (a phone imports World Tour from its own disc)
+        run: |
+          # as tools/release_android.sh does; the token is only for a private repository
+          G=android/app/src/main/assets/ghv
+          rm -rf $G/disc $G/disc_bake.bin $G/update_token $G/venue3d $G/band3d $G/band $G/venues $G/avatars
+          find $G -maxdepth 1 -name "hw_*" ! -name "hw_classic*" -delete
+
       - name: Build the APK
         run: |
-          export GHV_BUILD=$(git rev-list --count HEAD)
+          # GHV_BUILD (the release's number) comes from the build-number step
           cd android
           gradle --no-daemon assembleRelease
           cp app/build/outputs/apk/release/app-release.apk "$GITHUB_WORKSPACE/GHVita-android.apk"
@@ -113,18 +129,20 @@ jobs:
           name: GHVita-android
           path: GHVita-android.apk
 
-      - name: Publish as the "android" pre-release (and to the public repo for updates)
+      - name: Publish as the "android" pre-release (in the public repo, where the phone's updater reads it)
         env:
           PUB_TOKEN: ${{ secrets.PUB_TOKEN }}
         run: |
-          # Pre-release in this repo (private) for workflow tracking
-          gh release view android >/dev/null 2>&1 || gh release create android --prerelease --title "GH Vita for Android" --notes "The Android build of GH Vita (sideload the APK). Rebuilt by the Android workflow; not the Vita's update."
-          echo $(git rev-list --count HEAD) > version.txt
-          gh release upload android GHVita-android.apk version.txt --clobber
-          gh release edit android --prerelease --notes "The Android build of GH Vita, build $(git rev-list --count HEAD) ($(git rev-parse --short HEAD)). Sideload GHVita-android.apk. Songs and saves live in Android/data/org.ghvita.app/files."
-          # Also upload to the public repo (devices update from davirazuk/ghvita) - needs PUB_TOKEN secret
-          if [ -n "$PUB_TOKEN" ]; then
-            gh auth login --with-token <<< "$PUB_TOKEN" 2>/dev/null || true
-            tag=$(gh release list --limit 60 --exclude-drafts --json tagName -q '[.[].tagName | select(test("^v[0-9]+$"))] | sort_by(.[1:] | tonumber) | last' -R davirazuk/ghvita)
-            [ -n "$tag" ] && gh release upload "$tag" -R davirazuk/ghvita --clobber GHVita-android.apk version.txt || echo "no public release yet to attach Android build"
+          if [ -z "$PUB_TOKEN" ]; then
+            echo "::error::PUB_TOKEN is not set: the public android release (davirazuk/ghvita) can't be updated"; exit 1
           fi
+          # in this repo too, for the Actions page's record
+          gh release view android >/dev/null 2>&1 || gh release create android --prerelease --title "GH Vita for Android" --notes "The Android build of GH Vita (sideload the APK). Rebuilt by the Android workflow; not the Vita's update."
+          echo $GHV_BUILD > version.txt
+          gh release upload android GHVita-android.apk version.txt --clobber
+          gh release edit android --prerelease --notes "GH Vita for Android, build $GHV_BUILD ($(git rev-parse --short HEAD)). Sideload GHVita-android.apk. Songs and saves live in Android/data/org.ghvita.app/files."
+          # the release the phone's updater reads: the public repo's "android" (pre-release, never "latest")
+          GH_TOKEN="$PUB_TOKEN" gh release view android -R davirazuk/ghvita >/dev/null 2>&1 \
+            || GH_TOKEN="$PUB_TOKEN" gh release create android -R davirazuk/ghvita --prerelease --title "GH Vita for Android" --notes "Sideload GHVita-android.apk. It updates itself after that."
+          GH_TOKEN="$PUB_TOKEN" gh release upload android -R davirazuk/ghvita GHVita-android.apk version.txt --clobber
+          GH_TOKEN="$PUB_TOKEN" gh release edit android -R davirazuk/ghvita --prerelease --notes "GH Vita for Android, build $GHV_BUILD ($(git rev-parse --short HEAD)). Sideload GHVita-android.apk. Songs and saves live in Android/data/org.ghvita.app/files."
