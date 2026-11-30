@@ -244,11 +244,10 @@ jobs:
 
       - name: Now the phone's, Windows' and Linux's builds, from this release's art (the band as just baked)
         run: |
-          msg=$(git log -1 --format=%B)
-          for w in android:apk windows:pc linux:linux; do
-            if [ "${{ github.event_name }}" = workflow_dispatch ] || echo "$msg" | grep -qF "[${w#*:}]"; then
-              gh workflow run "${w%%:*}.yml" --ref "${{ github.ref_name }}" && echo "started ${w%%:*}"
-            fi
+          # a release moves every device, not only the Vita: the phone's, Windows' and Linux' builds publish to the
+          # public linux/windows/android releases the updaters read (no [apk]/[pc]/[linux] tag needed for that)
+          for w in android windows linux; do
+            gh workflow run "$w.yml" --ref "${{ github.ref_name }}" && echo "started $w"
           done
           # and the browser's, every release: the web page is the same build as the devices (web.yml)
           gh workflow run web.yml --ref "${{ github.ref_name }}" && echo "started web" || echo "::warning::the browser build didn't start"
