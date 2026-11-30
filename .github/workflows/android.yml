@@ -109,12 +109,11 @@ jobs:
             echo "no ANDROID_UPDATE_TOKEN secret: the app updates only with update.txt"
           fi
 
-      - name: Nothing of Guitar Hero's in the APK (a phone imports World Tour from its own disc)
+      - name: Only the raw disc rip and the token stay out of the APK (the band and the venues ship)
         run: |
           # as tools/release_android.sh does; the token is only for a private repository
           G=android/app/src/main/assets/ghv
-          rm -rf $G/disc $G/disc_bake.bin $G/update_token $G/venue3d $G/band3d $G/band $G/venues $G/avatars
-          find $G -maxdepth 1 -name "hw_*" ! -name "hw_classic*" -delete
+          rm -rf $G/disc $G/disc_bake.bin $G/update_token $G/raw
 
       - name: Build the APK
         run: |

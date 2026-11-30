@@ -13,13 +13,12 @@ def gh(*a, **k): return subprocess.run(['gh', *a], env=env, check=True, capture_
 tag = sys.argv[1] if len(sys.argv) > 1 else gh('release', 'view', '-R', PRIV, '--json', 'tagName', '-q', '.tagName').strip()
 src, dst = tempfile.mkdtemp(), tempfile.mkdtemp()
 gh('release', 'download', tag, '-R', PRIV, '-D', src)
-# what never goes public: anything taken from Guitar Hero (World Tour's bake, the venues and band rendered from the
-# disc, the magazine covers) and the private repository's token
-NOT_PUBLIC = ('assets/disc/', 'assets/venue3d/', 'assets/band3d/', 'assets/band/', 'assets/venues/', 'assets/avatars/')
+# what never goes public: the raw disc rip (a device bakes that on its own from the player's disc) and the
+# repository's token. The band, the venues and the highways DO ship: a build without them has no 3D band at all,
+# which is what made a release look like it had none of the band fixes in it.
+NOT_PUBLIC = ('assets/disc/', 'assets/raw/')
 def keep(name):
     n = name.replace('\\', '/')
-    if n.startswith('assets/hw_') and not n.startswith('assets/hw_classic'):
-        return False            # (highways taken from the games)
     return not (n.endswith('disc_bake.bin') or n.endswith('update_token') or any(n.startswith(d) or ('/' + d) in n for d in NOT_PUBLIC))
 out = []
 for f in sorted(os.listdir(src)):

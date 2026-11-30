@@ -1048,6 +1048,8 @@ void config_load(void)
             cfg.no_popups = n != 0;
         else if (strcmp(k, "timing_bar") == 0)
             cfg.timing_bar = n != 0;
+        else if (strcmp(k, "hit_windows") == 0)
+            cfg.hit_windows = n != 0;
         else if (strcmp(k, "live_stats") == 0)
             cfg.live_stats = n != 0;
         else if (strcmp(k, "no_ghost") == 0)
@@ -1296,6 +1298,7 @@ void config_save(void)
     }
     fprintf(f, "camera = %d\nhighway_alpha = %d\nvenue_light = %d\nflashes = %d\n",
             cfg.camera, cfg.highway_alpha, cfg.venue_light, cfg.flashes);
+    fprintf(f, "hit_windows = %d\n", cfg.hit_windows);
     fprintf(f, "no_popups = %d\ntiming_bar = %d\nlive_stats = %d\nvanish = %d\n"
                "no_miss_sound = %d\nno_rear_whammy = %d\nno_bend = %d\nno_countdown = %d\n",
             cfg.no_popups, cfg.timing_bar, cfg.live_stats, cfg.vanish, cfg.no_miss_sound, cfg.no_rear_whammy, cfg.no_bend, cfg.no_countdown);

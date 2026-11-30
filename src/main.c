@@ -174,6 +174,33 @@ static bool controller_plugged(void)
             return true;
     return false;
 }
+// a guitar is plugged in (or a controller set up as one): a pad's A/B/X/Y glyphs mean nothing on it, so the menus
+// name its own frets and strum
+static bool guitar_plugged(void)
+{
+    int n = plat_ctrl_count();
+    for (int i = 0; i < n; i++) {
+        int kind = plat_ctrl_kind(i);
+        if (kind == 3)
+            continue;                   // the device's own buttons (a Vita's): not a guitar
+        if (kind == 1 || plat_ctrl_bound(i))
+            return true;
+    }
+    return false;
+}
+static const char * guitar_hint(const char * sprite, uint32_t * col)
+{
+    if (!strcmp(sprite, "btn_cross")) { *col = RGBA(60, 220, 70, 255); return "Green"; }
+    if (!strcmp(sprite, "btn_circle")) { *col = RGBA(250, 70, 50, 255); return "Red"; }
+    if (!strcmp(sprite, "btn_square")) { *col = RGBA(255, 220, 40, 255); return "Yellow"; }
+    if (!strcmp(sprite, "btn_triangle")) { *col = RGBA(70, 140, 255, 255); return "Blue"; }
+    if (!strcmp(sprite, "btn_l") || !strcmp(sprite, "btn_r")) { *col = RGBA(255, 150, 40, 255); return "Orange"; }
+    if (!strcmp(sprite, "btn_up") || !strcmp(sprite, "btn_down")) { *col = WHITE; return "Strum"; }
+    if (!strcmp(sprite, "btn_start")) { *col = WHITE; return "Start"; }
+    if (!strcmp(sprite, "btn_select")) { *col = WHITE; return "Select"; }
+    *col = WHITE;
+    return NULL;                        // left/right: no guitar button for them, the words alone
+}
 // a line in the corner for a few seconds ("Added Reptilia")
 static char toast[160];
 static double toast_t = -10;
@@ -236,6 +263,28 @@ static void help_bar(const char * const * items, int n)
                     snprintf(hb[hb_n].label, sizeof(hb[0].label), "%s", items[i + 1]);
                     hb[hb_n++].btn = pm[m].btn;
                 }
+        return;
+    }
+    if (guitar_plugged()) {
+        // a guitar: its own frets in their colours, the strum, Start and Select (not a pad's glyphs, not the keyboard)
+        gfx_rect_grad(0, SCREEN_H - 42, SCREEN_W, 42, RGBA(0, 0, 0, 140), RGBA(0, 0, 0, 230));
+        float total = 0;
+        for (int i = 0; i + 1 < n; i += 2) {
+            uint32_t c;
+            const char * g = guitar_hint(items[i], &c);
+            total += (g ? font_width(res.ui, g, 22) + 8 : 0) + font_width(res.ui, items[i + 1], 26) + 22;
+        }
+        float k = total - 22 > SCREEN_W - 36 ? (SCREEN_W - 36) / (total - 22) : 1, x = 18;
+        for (int i = 0; i + 1 < n; i += 2) {
+            uint32_t c;
+            const char * g = guitar_hint(items[i], &c);
+            if (g) {
+                font_draw(res.ui, g, x, SCREEN_H - 33, 22 * k, c, ALIGN_LEFT);
+                x += font_width(res.ui, g, 22 * k) + 8;
+            }
+            font_draw(res.ui, items[i + 1], x, SCREEN_H - 34, 26 * k, WHITE, ALIGN_LEFT);
+            x += font_width(res.ui, items[i + 1], 26 * k) + 22;
+        }
         return;
     }
     gfx_rect_grad(0, SCREEN_H - 42, SCREEN_W, 42, RGBA(0, 0, 0, 140), RGBA(0, 0, 0, 230));
@@ -5743,7 +5792,7 @@ enum { O_SPEED, O_HIGHWAY, O_VENUE, O_BAND, O_SING, O_SINGDIFF, O_OFFSET, O_LAYO
        O_CAMERA, O_HWALPHA, O_VLIGHT, O_FLASH, O_POPUPS, O_TIMING, O_LIVE, O_VANISH, O_MISSSND, O_REAR, O_BEND, O_COUNTDOWN,
        O_RESET, O_FIVEPADS, O_DOUBLEKICK, O_EASYSUS, O_COUNTIN, O_SCREENS, O_PROGRESS, O_CUPS, O_AUTOREPRESS, O_FLATNOTES, O_NOTESIZE, O_WOBBLE, O_FIRE, O_CROWDHANDS, O_VIGNETTE, O_LYRICS, O_MENUMUSIC, O_SINGSP, O_SHRINKCHECK, O_GHOST, O_RIVAL, O_WINDOW, O_LIGHTFX, O_SONGSPEED,
        O_FRAMERATE, O_STILLCAM, O_PRESET,
-       O_BACKDROP, O_RATINGS, O_HWLEN, O_SUDDEN, O_HARDROCK, O_TAPS, O_ENGINE, O_STEPS, O_PICK0, O_PICK1, O_PICK2, O_PICK3, O_BAND3D, O_BANDCAM, O_KEEPSING, O_VOICESTYLE, O_TOUCHFRETS, O_STRUM, O_VOFFSET, O_CALA, O_CALV, O_HAPTICS, O_CONTROLLERS, O_SHRINKNEW, O_HWLAT, O_KEYMAP, O_DISC, O_COUNT };
+       O_BACKDROP, O_RATINGS, O_HWLEN, O_SUDDEN, O_HARDROCK, O_TAPS, O_ENGINE, O_STEPS, O_PICK0, O_PICK1, O_PICK2, O_PICK3, O_BAND3D, O_BANDCAM, O_KEEPSING, O_VOICESTYLE, O_TOUCHFRETS, O_STRUM, O_VOFFSET, O_CALA, O_CALV, O_HITWIN, O_HAPTICS, O_CONTROLLERS, O_SHRINKNEW, O_HWLAT, O_KEYMAP, O_DISC, O_COUNT };
 
 // the options by subject, L and R between them
 enum { OPT_TABS = 8, OPT_TAB_MAX = 24 };
@@ -5753,7 +5802,7 @@ static const int opt_tabs[OPT_TABS][OPT_TAB_MAX + 1] = {
     {O_CONTROLLERS, O_KEYMAP, O_STRUM, O_TOUCHFRETS, O_HAPTICS, O_LAYOUT, O_DRUMKEYS, O_FIVEPADS, O_DOUBLEKICK, O_LEFTY, O_TILT, O_REAR, O_SINGSP, -1},
     {O_HIGHWAY, O_HWALPHA, O_CAMERA, O_CUPS, O_FLATNOTES, O_NOTESIZE, O_WOBBLE, O_FIRE, -1},
     {O_VENUE, O_VLIGHT, O_BAND, O_BAND3D, O_BANDCAM, O_PICK1, O_PICK2, O_PICK3, O_PICK0, O_CROWDHANDS, O_VIGNETTE, O_SCREENS, O_FLASH, -1},
-    {O_LYRICS, O_POPUPS, O_PROGRESS, O_TIMING, O_LIVE, O_GHOST, O_LIGHTFX, O_FPS, -1},
+    {O_LYRICS, O_POPUPS, O_PROGRESS, O_TIMING, O_HITWIN, O_LIVE, O_GHOST, O_LIGHTFX, O_FPS, -1},
     {O_PRESET, O_FRAMERATE, O_FPS, O_BACKDROP, O_RATINGS, O_HWLEN, O_STILLCAM, O_LIGHTFX, O_BAND, O_FIRE, O_FLASH, O_CROWDHANDS, O_VIGNETTE, -1},
     {O_MUSIC, O_SFX, O_CROWD, O_MENUMUSIC, O_COUNTIN, O_DRUMHITS, O_MISSSND, O_BEND, O_VOICESTYLE, -1},
     {O_DISC, O_SHRINKNEW, O_SHRINKCHECK, -1},
@@ -6029,6 +6078,7 @@ static void option_text(int i, char * name, char * value, size_t n)
     }
     case O_POPUPS: strcpy(name, "Streak messages"); snprintf(value, n, "%s", cfg.no_popups ? "Off" : "On"); break;
     case O_TIMING: strcpy(name, "Timing bar"); snprintf(value, n, "%s", cfg.timing_bar ? "On" : "Off"); break;
+    case O_HITWIN: strcpy(name, "Show hit windows"); snprintf(value, n, "%s", cfg.hit_windows ? "On" : "Off"); break;
     case O_LIVE: strcpy(name, "Live percent"); snprintf(value, n, "%s", cfg.live_stats ? "On" : "Off"); break;
     case O_LIGHTFX: strcpy(name, "Effects"); snprintf(value, n, "%s", cfg.light_fx ? "Light" : "Full"); break;
     case O_FRAMERATE: strcpy(name, "Frame rate"); snprintf(value, n, "%d fps", cfg.frame_rate == 30 ? 30 : 60); break;
@@ -6234,6 +6284,7 @@ static void change_option(int i, int d)
     case O_VLIGHT: cfg.venue_light = clampi(cfg.venue_light + d, 0, 10); break;
     case O_FLASH: cfg.flashes = (cfg.flashes + d + 3) % 3; break;
     case O_POPUPS: cfg.no_popups = !cfg.no_popups; break;
+    case O_HITWIN: cfg.hit_windows = !cfg.hit_windows; break;
     case O_TIMING: cfg.timing_bar = !cfg.timing_bar; break;
     case O_LIVE: cfg.live_stats = !cfg.live_stats; break;
     case O_GHOST: cfg.no_ghost = !cfg.no_ghost; break;

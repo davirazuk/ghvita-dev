@@ -121,6 +121,7 @@ typedef struct {
     int flashes;            // 0 full, 1 soft, 2 none
     bool no_popups;         // no "50 NOTE STREAK!" and the like
     bool timing_bar;        // where the last hits fell in the window
+    bool hit_windows;       // the hittable band drawn on the highway, where the notes really are with the video offset
     bool live_stats;        // percent hit and a full-combo mark in the song
     bool no_ghost;          // no racing the chart's best run
     bool metronome;         // practice ticks along with the beat

@@ -5650,6 +5650,28 @@ static float time_z(double when)
     return (float)((when - draw_now()) * G.speed);
 }
 
+// Options > SCREEN > Show hit windows: the notes that can be played right now, as a band on the highway, with the
+// milliseconds at the side. It's placed by the notes' own clock (draw_now, so the video offset is in it): on a slow
+// screen the band sits where the hittable notes actually are, not on the line the gems happen to cross
+static void draw_hit_window(void)
+{
+    if (!cfg.hit_windows || G.vocal)
+        return;
+    float z0 = time_z(G.t - WINDOW), z1 = time_z(G.t + WIN_EARLY), zc = time_z(G.t);
+    const Sprite * bar = atlas_get(res.game, "bar_med");
+    const uint32_t fill = RGBA(80, 190, 255, 40), edge = RGBA(120, 215, 255, 190);
+    flat(-HALF_W + 0.05f, HALF_W - 0.05f, z0, z1, 0.004f, bar, 0, 1, fill, fill);
+    flat(-HALF_W + 0.05f, HALF_W - 0.05f, z1 - 0.012f, z1 + 0.012f, 0.006f, bar, 0, 1, edge, edge);
+    flat(-HALF_W + 0.05f, HALF_W - 0.05f, z0 - 0.012f, z0 + 0.012f, 0.006f, bar, 0, 1, edge, edge);
+    flat(-HALF_W + 0.05f, HALF_W - 0.05f, zc - 0.008f, zc + 0.008f, 0.007f, bar, 0, 1,
+         RGBA(255, 255, 255, 220), RGBA(255, 255, 255, 220));
+    char s[64];
+    snprintf(s, sizeof(s), "%d early / %d late ms", (int)(WIN_EARLY * 1000), (int)(WINDOW * 1000));
+    float x, y;
+    project(HALF_W + 0.25f, 0, zc, &x, &y);
+    font_draw_shadow(res.ui, s, x + 6, y - 8, 16, RGBA(150, 215, 255, 220), ALIGN_LEFT);
+}
+
 static bool coop_on(void)
 {
     return (versus.on && versus.mode == 2) || (duo.on && duo.mode == 2);
@@ -7414,6 +7436,14 @@ static int game_tick(const Pad * pad, uint32_t pressed, const RFrame * rf)
             plat_log("tick: strum_now %d drums %d vocal %d auto %d rf %d gf %d keys %02x/%02x", strum_now, G.drums, G.vocal, G.autoplay, rf != NULL, GF.on, pad->key_strum, pad->key_frets);
     }
 #endif
+    if (GF.on && strum_now && !G.drums && !G.vocal && !G.autoplay && !rf) {
+        // Guitar Flash arms frets as they're pressed, and strum_presses doesn't run in this engine: a guitar's strum
+        // re-arms the frets held at that moment (nothing held: the open note), or a strum plays nothing at all
+        bool fresh = (pad->key_strum & ~G.strum_was) != 0 || (pressed & (BTN_DOWN | BTN_CROSS)) != 0;
+        G.strum_was = pad->key_strum;
+        if (fresh)
+            lanes_pressed |= (held & 0x1f) ? (held & 0x1f) : (1u << LANE_OPEN);
+    }
     if (strum_now && !G.drums && !G.vocal && !G.autoplay && !rf && !GF.on)
         lanes_pressed = strum_presses(pad, pressed, lanes_pressed, &held, sp_tap);
     if (rf) {
@@ -7670,6 +7700,7 @@ static void draw_highway(void)
                                           : measure ? RGBA(215, 210, 225, 230) : RGBA(170, 165, 185, 140), fade(z));
         flat(-HALF_W + 0.05f, HALF_W - 0.05f, z - d / 2, z + d / 2, 0.005f, measure ? bar_l : bar_m, 0, 1, col, col);
     }
+    draw_hit_window();
     // the strings: coiled wire hooked on the back of each cup, fading off up the neck; a struck one rings in its colour
     const Sprite * wire = atlas_get(res.game, "string");
     for (int l = 0; l < G.lanes; l++) {
@@ -8344,6 +8375,17 @@ static void draw_keys(void)
 {
     if (game_touch_pads)
         return;                         // a phone: no buttons to name, the pads are the keys
+    if (guitar_plugged()) {
+        // a guitar: the lanes are its frets, so no buttons to name under them (and no pad's glyphs, no keyboard)
+        float a = G.t < 3.5 ? 1 : (float)(4.5 - G.t);
+        if (a > 0 && !G.drums) {
+            float x, y;
+            project(0, 0, 0, &x, &y);
+            font_draw_shadow(res.ui, "Frets + strum   Select: Star Power", SCREEN_W / 2, y + 30, 22,
+                             with_alpha(WHITE, a), ALIGN_CENTER);
+        }
+        return;
+    }
     if (game_pc_keys && !controller_plugged()) {
         // a PC: the keyboard's fret keys under the lanes (a plugged-in controller: the buttons, below)
         static const int fk1[5] = {KM_GREEN, KM_RED, KM_YELLOW, KM_BLUE, KM_ORANGE};

@@ -26,8 +26,7 @@ export GHV_DEPS=$D
 G=android/app/src/main/assets/ghv
 rm -rf $G; mkdir -p $G
 rsync -a assets/ $G/
-rm -rf $G/disc $G/disc_bake.bin $G/update_token $G/venue3d $G/band3d $G/band $G/venues $G/avatars
-find $G -maxdepth 1 -name "hw_*" ! -name "hw_classic*" -delete
+rm -rf $G/disc $G/disc_bake.bin $G/update_token $G/raw
 # the icon
 python3 - <<'PY'
 import os
