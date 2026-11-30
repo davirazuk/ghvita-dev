@@ -26,7 +26,7 @@ export GHV_DEPS=$D
 G=android/app/src/main/assets/ghv
 rm -rf $G; mkdir -p $G
 rsync -a assets/ $G/
-rm -rf $G/disc $G/disc_bake.bin $G/update_token $G/raw
+rm -rf $G/disc $G/disc_bake.bin $G/update_token
 # the icon
 python3 - <<'PY'
 import os

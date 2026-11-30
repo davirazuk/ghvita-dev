@@ -117,17 +117,20 @@ static inline int16_t clip(float v)
 
 // -------------------------------------------------------------------------------------------------- the mix
 
-// natural, studio, big hall, hard tune
+// natural, studio, big hall, hard tune, as recorded, light tune
+// tune: how much of the measured error is pulled out. range: how many semitones off it will still follow. speed: how
+// fast the read heads move to a new ratio, per sample (0.05 was a 0.4 ms swing: that's the "too sudden" robot)
 static const struct {
     float tune, range, speed, wet, fb, damp;
     int predelay;
     const char * name;
 } styles[VOICE_STYLES] = {
-    {0.5f, 1.0f, 0.004f, 0.08f, 0.78f, 0.40f, 400, "Natural"},
+    {0.55f, 1.5f, 0.0025f, 0.08f, 0.78f, 0.40f, 400, "Natural"},
     {0.8f, 1.5f, 0.004f, 0.16f, 0.80f, 0.35f, 400, "Studio"},
     {0.8f, 1.5f, 0.004f, 0.30f, 0.87f, 0.25f, 640, "Big hall"},
-    {1.0f, 3.0f, 0.05f, 0.14f, 0.80f, 0.35f, 400, "Hard tune"},
+    {1.0f, 3.0f, 0.010f, 0.14f, 0.80f, 0.35f, 400, "Hard tune"},
     {0, 0, 0, 0, 0, 0, 400, "As recorded"},      // VOICE_RAW: none of the above is used
+    {0.6f, 2.0f, 0.006f, 0.12f, 0.80f, 0.35f, 400, "Light tune"},
 };
 
 const char * voicefx_name(int style)
@@ -250,6 +253,8 @@ int16_t * voicefx_mix(int16_t * x, int n, float t0, const RFrame * fr, int nf, i
         float sn = sinf((float)M_PI * k / W);
         win[k] = sn * sn;
     }
+    int tgt = -2, tgt_held = 0;         // the note being tuned to, and how long the chart's sat on it
+    float p_prev = -1;                  // the reading before this one (a jumpy one is a guess, not a note)
     for (int i = 0; i < n; i++) {
         if (!(i & 63)) {
             // every 4 ms: the note meant then, the pitch heard, how far to pull it in
@@ -257,12 +262,31 @@ int16_t * voicefx_mix(int16_t * x, int n, float t0, const RFrame * fr, int nf, i
             int note = vox_target_at(meant, 0);
             float p = heard_at(fr, nf, heard_t);
             float corr = 0;
-            if (note > 0 && p > 0) {
+            if (note == tgt)
+                tgt_held++;
+            else {
+                tgt = note;
+                tgt_held = 0;
+            }
+            // only once the chart's been on that note ~50 ms: at a boundary the target used to flip mid-sung-note and
+            // drag the voice onto the next note (the "tunes to the wrong note" and the yellow, off-pitch stretches)
+            if (note > 0 && p > 0 && tgt_held >= 12) {
                 float diff = note - p;
                 diff -= 12 * floorf(diff / 12 + 0.5f);      // an octave off is still the note
-                if (fabsf(diff) <= styles[style].range)
-                    corr = diff * styles[style].tune;
+                float range = styles[style].range, ad = fabsf(diff);
+                if (ad <= range) {
+                    // full pull only when it's close; out towards the edge of the range it fades to nothing, so a
+                    // note that isn't the chart's (a harmony, a slide) isn't yanked onto it
+                    float w = ad <= range * 0.5f ? 1.0f : (range - ad) / (range * 0.5f);
+                    if (p_prev > 0) {
+                        float jump = fabsf(p - p_prev);     // an unsteady reading: trust it less, don't chase it
+                        if (jump > 1.0f)
+                            w *= jump > 2.0f ? 0.25f : 0.6f;
+                    }
+                    corr = diff * styles[style].tune * w;
+                }
             }
+            p_prev = p;
             r_target = powf(2, corr / 12);
             mask = 1;       // was 0.3 away from a charted note: a line sung off the chart (a miss) dropped away
         }

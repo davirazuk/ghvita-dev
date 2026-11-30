@@ -16,7 +16,7 @@ gh('release', 'download', tag, '-R', PRIV, '-D', src)
 # what never goes public: the raw disc rip (a device bakes that on its own from the player's disc) and the
 # repository's token. The band, the venues and the highways DO ship: a build without them has no 3D band at all,
 # which is what made a release look like it had none of the band fixes in it.
-NOT_PUBLIC = ('assets/disc/', 'assets/raw/')
+NOT_PUBLIC = ('assets/disc/',)   # (assets/raw/ is the game's textures: it ships)
 def keep(name):
     n = name.replace('\\', '/')
     return not (n.endswith('disc_bake.bin') or n.endswith('update_token') or any(n.startswith(d) or ('/' + d) in n for d in NOT_PUBLIC))

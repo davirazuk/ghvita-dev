@@ -62,7 +62,7 @@ jobs:
           # only the raw disc rip and the repository's token stay out (as tools/release_linux.sh does): the band,
           # the venues and the highways ship, or the build has no 3D band at all
           A=$D/usr/share/ghvita/assets
-          rm -rf $A/disc $A/disc_bake.bin $A/update_token $A/raw
+          rm -rf $A/disc $A/disc_bake.bin $A/update_token
           ICON=/tmp/last/x/sce_sys/icon0.png; [ -f vita/icons/icon_512.png ] && ICON=vita/icons/icon_512.png
           python3 -c "from PIL import Image; Image.open('$ICON').convert('RGBA').resize((256,256)).save('$D/usr/share/icons/hicolor/256x256/apps/ghvita.png')" 2>/dev/null \
             || cp $ICON $D/usr/share/icons/hicolor/256x256/apps/ghvita.png

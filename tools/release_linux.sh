@@ -19,7 +19,7 @@ A="$APPDIR/usr/share/ghvita/assets"
 rsync -a assets/ "$A/"
 # only the raw disc rip and the repository's token stay out of a public build: the band, the venues and the highways
 # ship, or the game has no 3D band at all (see release_public.py)
-rm -rf "$A/disc" "$A/disc_bake.bin" "$A/update_token" "$A/raw"
+rm -rf "$A/disc" "$A/disc_bake.bin" "$A/update_token"
 chmod -R a+rX "$APPDIR"
 (cd "$OUT" && ARCH=x86_64 OUTPUT=GHVita-x86_64.AppImage ~/opt/linuxdeploy/linuxdeploy --appdir "$APPDIR" --custom-apprun "$APPRUN" --output appimage > ld.log 2>&1)
 echo $N > "$OUT/version.txt"
