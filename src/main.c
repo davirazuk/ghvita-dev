@@ -163,6 +163,17 @@ static int options_from;
 static double calib_hits[32];
 static int calib_count;
 static bool calib_playing;
+static bool calib_fresh, calib_start_video;   // the menu asked for the audio or the video test
+static int calib_from = S_MAIN;               // and which screen to hand back to when it's done
+// a controller or guitar is plugged in (the Vita's own buttons don't count): the menus name its buttons, not a keyboard
+static bool controller_plugged(void)
+{
+    int n = plat_ctrl_count();
+    for (int i = 0; i < n; i++)
+        if (plat_ctrl_kind(i) != 3)
+            return true;
+    return false;
+}
 // a line in the corner for a few seconds ("Added Reptilia")
 static char toast[160];
 static double toast_t = -10;
@@ -247,7 +258,7 @@ static void help_bar(const char * const * items, int n)
             gfx_rect(x - 6, SCREEN_H - 38, tw + 22, 34, RGBA(255, 255, 255, 34));
             gfx_rect(x - 6, SCREEN_H - 38, tw + 22, 2, RGBA(255, 200, 90, 200));
             x += 5;
-        } else if (game_pc_keys) {
+        } else if (game_pc_keys && !controller_plugged()) {
             if (!items[i + 1][0])
                 continue;               // (an action with no name: not shown)
             // a PC: the key that does it, on a keycap
@@ -1375,6 +1386,9 @@ static void main_menu(void)
         } else if (which == M_CALIBRATE) {
             calib_count = 0;
             calib_playing = false;
+            calib_start_video = false;      // the sound first; Square (or the pad's button) turns to the screen
+            calib_fresh = true;
+            calib_from = S_MAIN;
             go(S_CALIBRATE);
         } else if (which == M_CAREER)
             go(S_CAREER);
@@ -5729,13 +5743,13 @@ enum { O_SPEED, O_HIGHWAY, O_VENUE, O_BAND, O_SING, O_SINGDIFF, O_OFFSET, O_LAYO
        O_CAMERA, O_HWALPHA, O_VLIGHT, O_FLASH, O_POPUPS, O_TIMING, O_LIVE, O_VANISH, O_MISSSND, O_REAR, O_BEND, O_COUNTDOWN,
        O_RESET, O_FIVEPADS, O_DOUBLEKICK, O_EASYSUS, O_COUNTIN, O_SCREENS, O_PROGRESS, O_CUPS, O_AUTOREPRESS, O_FLATNOTES, O_NOTESIZE, O_WOBBLE, O_FIRE, O_CROWDHANDS, O_VIGNETTE, O_LYRICS, O_MENUMUSIC, O_SINGSP, O_SHRINKCHECK, O_GHOST, O_RIVAL, O_WINDOW, O_LIGHTFX, O_SONGSPEED,
        O_FRAMERATE, O_STILLCAM, O_PRESET,
-       O_BACKDROP, O_RATINGS, O_HWLEN, O_SUDDEN, O_HARDROCK, O_TAPS, O_ENGINE, O_STEPS, O_PICK0, O_PICK1, O_PICK2, O_PICK3, O_BAND3D, O_BANDCAM, O_KEEPSING, O_VOICESTYLE, O_TOUCHFRETS, O_STRUM, O_VOFFSET, O_HAPTICS, O_CONTROLLERS, O_SHRINKNEW, O_HWLAT, O_KEYMAP, O_DISC, O_COUNT };
+       O_BACKDROP, O_RATINGS, O_HWLEN, O_SUDDEN, O_HARDROCK, O_TAPS, O_ENGINE, O_STEPS, O_PICK0, O_PICK1, O_PICK2, O_PICK3, O_BAND3D, O_BANDCAM, O_KEEPSING, O_VOICESTYLE, O_TOUCHFRETS, O_STRUM, O_VOFFSET, O_CALA, O_CALV, O_HAPTICS, O_CONTROLLERS, O_SHRINKNEW, O_HWLAT, O_KEYMAP, O_DISC, O_COUNT };
 
 // the options by subject, L and R between them
 enum { OPT_TABS = 8, OPT_TAB_MAX = 24 };
 static const char * opt_tab_names[OPT_TABS] = {"GAME", "CONTROLS", "HIGHWAY", "STAGE", "SCREEN", "GRAPHICS", "SOUND", "LIBRARY"};
 static const int opt_tabs[OPT_TABS][OPT_TAB_MAX + 1] = {
-    {O_SPEED, O_SONGSPEED, O_OFFSET, O_HWLAT, O_VOFFSET, O_WINDOW, O_ENGINE, O_STEPS, O_SUDDEN, O_HARDROCK, O_TAPS, O_NOFAIL, O_EASYSUS, O_AUTOREPRESS, O_VANISH, O_COUNTDOWN, O_SING, O_SINGDIFF, O_KEEPSING, O_RIVAL, O_RESET, -1},
+    {O_SPEED, O_SONGSPEED, O_OFFSET, O_HWLAT, O_VOFFSET, O_CALA, O_CALV, O_WINDOW, O_ENGINE, O_STEPS, O_SUDDEN, O_HARDROCK, O_TAPS, O_NOFAIL, O_EASYSUS, O_AUTOREPRESS, O_VANISH, O_COUNTDOWN, O_SING, O_SINGDIFF, O_KEEPSING, O_RIVAL, O_RESET, -1},
     {O_CONTROLLERS, O_KEYMAP, O_STRUM, O_TOUCHFRETS, O_HAPTICS, O_LAYOUT, O_DRUMKEYS, O_FIVEPADS, O_DOUBLEKICK, O_LEFTY, O_TILT, O_REAR, O_SINGSP, -1},
     {O_HIGHWAY, O_HWALPHA, O_CAMERA, O_CUPS, O_FLATNOTES, O_NOTESIZE, O_WOBBLE, O_FIRE, -1},
     {O_VENUE, O_VLIGHT, O_BAND, O_BAND3D, O_BANDCAM, O_PICK1, O_PICK2, O_PICK3, O_PICK0, O_CROWDHANDS, O_VIGNETTE, O_SCREENS, O_FLASH, -1},
@@ -5952,6 +5966,8 @@ static void option_text(int i, char * name, char * value, size_t n)
     case O_SINGSP: strcpy(name, "Singing starts Star Power"); snprintf(value, n, "%s", cfg.sing_sp ? "On" : "Off"); break;
     case O_OFFSET: strcpy(name, "Audio offset"); snprintf(value, n, "%+d ms", cfg.offset_ms); break;
     case O_VOFFSET: strcpy(name, "Video offset"); snprintf(value, n, "%+d ms", cfg.video_ms); break;
+    case O_CALA: strcpy(name, "Calibrate audio"); snprintf(value, n, "Press X"); break;
+    case O_CALV: strcpy(name, "Calibrate video"); snprintf(value, n, "Press X"); break;
     case O_CONTROLLERS: {
         int c = plat_ctrl_count(), b = 0;
         for (int i = 0; i < c; i++)
@@ -6193,7 +6209,7 @@ static void change_option(int i, int d)
     case O_SINGDIFF: cfg.sing_diff = (cfg.sing_diff + d + DIFF_COUNT) % DIFF_COUNT; break;
     case O_SINGSP: cfg.sing_sp = !cfg.sing_sp; break;
     case O_OFFSET: cfg.offset_ms = clampi(cfg.offset_ms + d * 5, -300, 300); break;
-    case O_VOFFSET: cfg.video_ms = clampi(cfg.video_ms + d * 5, 0, 300); break;
+    case O_VOFFSET: cfg.video_ms = clampi(cfg.video_ms + d * 5, -300, 300); break;
     case O_SHRINKNEW: cfg.shrink_new = !cfg.shrink_new; break;
     case O_HWLAT: cfg.hw_latency = !cfg.hw_latency; break;
     case O_HAPTICS:
@@ -6350,6 +6366,17 @@ static void options_screen(void)
         if (pressed & BTN_CROSS) {
             ui_sound(SND_UI_SELECT);
             go(S_KEYMAP);
+            return;
+        }
+    } else if (opt == O_CALA || opt == O_CALV) {
+        if (pressed & BTN_CROSS) {
+            calib_start_video = opt == O_CALV;
+            calib_fresh = true;
+            calib_count = 0;
+            calib_playing = false;
+            calib_from = S_OPTIONS;
+            ui_sound(SND_UI_SELECT);
+            go(S_CALIBRATE);
             return;
         }
     } else if (repeat & (BTN_LEFT | BTN_RIGHT | BTN_CROSS)) {
@@ -8276,6 +8303,10 @@ static void calibrate_screen(void)
     static bool video;
     static int64_t t0_us;
     static int ids[MAX_TOUCH], idn;
+    if (calib_fresh) {                  // the options' "Calibrate audio/video" asked for one of them
+        video = calib_start_video;
+        calib_fresh = false;
+    }
     if (!calib_playing) {
         if (!video) {
             char dir[512];
@@ -8354,7 +8385,9 @@ static void calibrate_screen(void)
     if (pressed & BTN_CIRCLE || (done && (pressed & BTN_TRIANGLE)) || t > 58) {
         if (done && (pressed & BTN_TRIANGLE)) {
             if (video)
-                cfg.video_ms = clampi(measured, 0, 300);    // (taps ahead of the flash: none, not a late highway)
+                // late taps (a slow screen): the highway is drawn this far ahead. Early taps (the sound behind the
+                // picture, a Bluetooth headset): it's drawn behind, and that's a negative offset, not a broken one
+                cfg.video_ms = clampi(measured, -300, 300);
             else {
                 // with the hardware's latency applied, the offset is what's left of the measured delay after it
                 int hw = cfg.hw_latency ? plat_audio_latency_ms(NULL) : 0;
@@ -8368,8 +8401,9 @@ static void calibrate_screen(void)
             audio_song_unload();
         calib_playing = false;
         video = false;
-        go(S_MAIN);
-        menu_index = 6;             // back on CALIBRATE
+        go(calib_from);
+        if (calib_from == S_MAIN)
+            menu_index = 6;         // back on CALIBRATE
         return;
     }
     gfx_begin(0, 0, 0);
@@ -8378,7 +8412,7 @@ static void calibrate_screen(void)
     banner(video ? "CALIBRATE VIDEO" : "CALIBRATE AUDIO");
     panel(110, 100, 740, 380);
     char how[160];
-    if (game_pc_keys && !touch_only)
+    if (game_pc_keys && !touch_only && !controller_plugged())
         snprintf(how, sizeof(how), "Press %s %s", keymap_key_name(KM_CROSS),
                  video ? "as each gem crosses the line." : "on every click you hear.");
     else

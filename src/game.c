@@ -30,6 +30,30 @@
 extern bool game_touch_pads;
 // strummed this frame: the Strum option, or a guitar controller in the player's hands (its frets want the strum)
 static bool strum_now;
+// a guitar, or a controller set up as one, is plugged in (not merely played this frame): the keyboard's one-fret
+// helpers (a fret playing its own note, a held fret re-pressing) stay off then, as on a real guitar
+static bool guitar_plugged(void)
+{
+    int n = plat_ctrl_count();
+    for (int i = 0; i < n; i++) {
+        int kind = plat_ctrl_kind(i);
+        if (kind == 3)
+            continue;                   // the device's own buttons (a Vita's): not a guitar
+        if (kind == 1 || plat_ctrl_bound(i))
+            return true;
+    }
+    return false;
+}
+
+// a controller or guitar is plugged in: the lanes and prompts name its buttons, not the keyboard's keys
+static bool controller_plugged(void)
+{
+    int n = plat_ctrl_count();
+    for (int i = 0; i < n; i++)
+        if (plat_ctrl_kind(i) != 3)
+            return true;
+    return false;
+}
 // Vita: the extras let go one by one when frames run long (2 s over 17.5 ms on average): 1 the jumbotron's live
 // picture, 2 World Tour's crowd every other frame, 3 no crowd. Back to 0 each song
 static int vita_lite;
@@ -6450,8 +6474,9 @@ static void anchored_note(void)
     uint32_t free = G.held & 0x1f & ~(ringing & ~(uint32_t)n->frets);
     if ((free & n->frets) != n->frets)
         return;
-    // Auto re-press: the green plays even with the red still down on its way up
-    if (__builtin_clz(free) != __builtin_clz((uint32_t)n->frets) && !cfg.auto_repress)
+    // Auto re-press: the green plays even with the red still down on its way up. A keyboard's one-fret help: with a
+    // guitar plugged in, or Strum on, the frets and the strum play it as on the real thing
+    if (__builtin_clz(free) != __builtin_clz((uint32_t)n->frets) && !(cfg.auto_repress && !strum_now))
         return;
     for (int l = 0; l < 5; l++)
         if ((n->frets & (1 << l)) && prev->frets == n->frets && G.press_t[l] <= prev->time / 1e6 + WINDOW * 0.5)
@@ -7272,7 +7297,7 @@ static int game_tick(const Pad * pad, uint32_t pressed, const RFrame * rf)
         return GAME_PAUSE;
     count_in();
     metronome();
-    strum_now = cfg.strum || pad->guitar;
+    strum_now = cfg.strum || pad->guitar || guitar_plugged();
 
     // lanes held and newly pressed: buttons, then the touch screen
     uint32_t held = 0, lanes_pressed = 0;
@@ -8319,8 +8344,8 @@ static void draw_keys(void)
 {
     if (game_touch_pads)
         return;                         // a phone: no buttons to name, the pads are the keys
-    if (game_pc_keys) {
-        // a PC: the keyboard's fret keys under the lanes
+    if (game_pc_keys && !controller_plugged()) {
+        // a PC: the keyboard's fret keys under the lanes (a plugged-in controller: the buttons, below)
         static const int fk1[5] = {KM_GREEN, KM_RED, KM_YELLOW, KM_BLUE, KM_ORANGE};
         static const int fk2[5] = {KM_GREEN, KM_RED, KM_YELLOW2, KM_BLUE2, KM_ORANGE2};
         const int * fk = !cfg.strum && cfg.touch_frets == 1 ? fk2 : fk1;
