@@ -22,6 +22,12 @@
   still moves every channel. `release.py` passes the tag's number to the device scripts.
 - The CI platform builds strip World Tour's art and `update_token` like the local `release_*` scripts do (the CI
   AppImage had been 444 MB with the whole disc bake; the public one is ~35 MB).
+- 2026-11-30 later: that stripping went too far and was partly reverted. The public builds now SHIP `assets/band3d`,
+  `assets/venue3d`, `assets/band`, `assets/venues`, `assets/avatars` and the `hw_*` highways — without them a build
+  has no 3D band at all, which is why the user saw "the band is still broken / the fixes aren't here". Only
+  `assets/disc/`, `disc_bake.bin` and `update_token` stay out. **`assets/raw/` must always ship** (it is the game's
+  runtime textures; a build without it has no pictures). Sizes with the art: VPK ~109 MB, AppImage ~125 MB,
+  Windows zip ~114 MB, APK ~117 MB.
 - Local: `tools/release_all.sh` = push + `tools/release.py` (Vita + mirror + AppImage + Windows zip + APK).
   `tools/release.py --no-devices` = only the Vita build (what CI uses).
 - Still failing, unrelated to the devices: the `web` workflow (`src/decoder.c: opusfile.h not found` in the
