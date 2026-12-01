@@ -29,7 +29,7 @@ done
 for d in /usr/lib/gcc/x86_64-w64-mingw32/*-posix/libwinpthread-1.dll /usr/x86_64-w64-mingw32/lib/libwinpthread-1.dll; do [ -f $d ] && [ ! -f $O/libwinpthread-1.dll ] && cp $d $O/; done
 python3 tools/disc_bake.py            # the band's and the venues' bake: the game unpacks it on the first run
 rsync -a assets/ $O/assets/
-rm -rf $O/assets/disc $O/assets/update_token
+rm -rf $O/assets/update_token
 printf 'GH Vita for Windows, build %s\r\n\r\nRun GHVita.exe. Put songs (Clone Hero / YARG folders) in data\\songs, or download them in the game.\r\nIt updates itself.\r\n' $N > $O/README.txt
 (cd $W && zip -qr GHVita-windows.zip GHVita)
 echo $N > $W/version.txt

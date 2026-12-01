@@ -976,7 +976,7 @@ void config_defaults(void)
     cfg.haptics = 1;            // (a phone's light tick on each fret: there's nothing under the finger to feel otherwise)
     cfg.song_speed = 100;
     cfg.frame_rate = 60;
-    cfg.hit_ratings = 0;                // (World Tour shows no rating under the strikeline)
+    cfg.hit_ratings = 1;                // PERFECT / GREAT / GOOD / MISS over the strikeline (World Tour's own HUD hides them)
     cfg.hw_length = 1;
     snprintf(cfg.highway, sizeof(cfg.highway), "own");      // World Tour: the guitarist's own highway
     snprintf(cfg.venue, sizeof(cfg.venue), "song");
@@ -1003,7 +1003,7 @@ void config_defaults(void)
 void config_load(void)
 {
     config_defaults();
-    int look = 0, notes_look = 0, old_flash = 0, defaults2 = 0;
+    int look = 0, notes_look = 0, old_flash = 0, defaults2 = 0, ratings3 = 0;
     bool flat = false;   // notes_look: settings saved since notes face you by default
     bool hw_latency_said = false, pics2 = false, pics3 = false, hw_axel = false, hw_own = false;
     char path[400];
@@ -1144,6 +1144,8 @@ void config_load(void)
             cfg.strum = n != 0;
         else if (strcmp(k, "defaults2") == 0)
             defaults2 = n;
+        else if (strcmp(k, "ratings3") == 0)
+            ratings3 = n;
         else if (strcmp(k, "touch_hands") == 0)
             cfg.touch_frets = n == 0 ? 0 : 1;           // (thumbs, 2, became two hands)
         else if (strcmp(k, "no_band") == 0)
@@ -1259,6 +1261,8 @@ void config_load(void)
         cfg.note_size = 2;
         cfg.touch_frets = 1;
     }
+    if (!ratings3)
+        cfg.hit_ratings = 1;        // 757 hid PERFECT / GREAT / MISS: bring the ratings back, once, for old settings too
 }
 
 bool cfg_borrowed;
@@ -1302,7 +1306,7 @@ void config_save(void)
     fprintf(f, "no_popups = %d\ntiming_bar = %d\nlive_stats = %d\nvanish = %d\n"
                "no_miss_sound = %d\nno_rear_whammy = %d\nno_bend = %d\nno_countdown = %d\n",
             cfg.no_popups, cfg.timing_bar, cfg.live_stats, cfg.vanish, cfg.no_miss_sound, cfg.no_rear_whammy, cfg.no_bend, cfg.no_countdown);
-    fprintf(f, "touch_hands = %d\ndefaults2 = 1\nstrum = %d\n", cfg.touch_frets, cfg.strum);
+    fprintf(f, "touch_hands = %d\ndefaults2 = 1\nratings3 = 1\nstrum = %d\n", cfg.touch_frets, cfg.strum);
     fprintf(f, "double_kick = %d\nfive_pads = %d\neasy_sustains = %d\nno_count_in = %d\nstage_screens = %d\nno_progress = %d\ncup_skin = %d\n", cfg.double_kick, cfg.five_pads, cfg.easy_sustains,
             cfg.no_count_in, cfg.stage_screens, cfg.no_progress, cfg.cup_skin);
     fprintf(f, "no_ghost = %d\nnotes_look = 1\nrival = %d\nhit_window = %d\nlight_fx = %d\nmetronome = %d\nsong_speed = %d\n", cfg.no_ghost, cfg.rival, cfg.hit_window,
