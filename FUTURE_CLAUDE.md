@@ -18,10 +18,15 @@
   fires when over a third of the bones jump (a cut or a loop change), and per-note arm motion is left exact.
 - Windows wouldn't start: "failed loading sdl3 library". MSYS2's mingw-w64-x86_64-SDL2 is now sdl2-compat
   (2.32.74), which loads SDL3.dll itself at runtime, so ntldd never lists it and the zip had SDL2.dll but no SDL3.dll.
-  windows.yml copies /mingw64/bin/SDL3.dll beside the exe, and a smoke-test step runs the packed exe (dummy video and
-  audio, GHV_FIXED, GHV_SCRIPT "90 quit") and requires "GH Vita starting" in its log - a missing DLL stops the process
-  before that line, so the build fails instead of shipping a zip that can't start. Linux (ubuntu-22.04) and Android
-  use real SDL2 and are unaffected.
+  windows.yml copies /mingw64/bin/SDL3.dll beside the exe, and a smoke-test step runs the packed exe (GHV_FIXED,
+  GHV_SCRIPT "90 quit", dummy audio) and requires its log to show it got as far as its window or the game itself. A
+  missing DLL stops it before that (empty log, or the video subsystem never initialised), so the build fails instead
+  of shipping a zip that can't start. Don't demand "GH Vita starting": a headless runner can't open an OpenGL window,
+  and SDL_VIDEODRIVER=dummy never can, so the exe exits at SDL_CreateWindow - that still proves the DLLs loaded.
+  YAML gotcha, cost a run: a step `name:` with ": " inside it ("Smoke test (it starts: ...)") makes the whole
+  workflow unparseable - the run fails with "likely failed because of a workflow file issue", the workflow's name
+  shows as its file path, and dispatching it answers 422 "does not have 'workflow_dispatch' trigger". Linux
+  (ubuntu-22.04) and Android use real SDL2 and are unaffected.
 - Pre-existing, not from these changes: an intermittent SIGSEGV at exit in the headless test (1 in 3-4 runs, old and
   new code alike, after the last log line). Worth a look one day; the desktop judging run is otherwise clean
   (0 misses on Dammit, 710 notes, with these changes).
