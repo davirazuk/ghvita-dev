@@ -1378,9 +1378,17 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
         int gbn = m->nbones == 128 ? 112 : -1;      // (World Tour's skeleton: bone_guitar_body)
         if (gbn >= 0 && !layered[gbn]) {
             const float * RA = frame_mats(m, d->alt_a, ga * 3 + 1) + gbn * 12, * RB = frame_mats(m, d->alt_b, gb * 3 + 1) + gbn * 12;
+            // R must be interpolated exactly as C is: with the groove on a Catmull-Rom curve but R left linear, D was
+            // the difference between two interpolations of the same bone, not the strum's own offset. It swung the
+            // fret hand about at every groove step (the "hands masturbating the neck"), and it was never the chart
+            const float * RP = RA, * RN = RB;
+            if (d->fa == ga * 3 + 1 && d->fb == gb * 3 + 1) {
+                RP = frame_mats(m, d->alt_a, d->fp) + gbn * 12;
+                RN = frame_mats(m, d->alt_b, d->fn) + gbn * 12;
+            }
             float R[12], C[12];
             for (int k = 0; k < 12; k++) {
-                R[k] = RA[k] * wa + RB[k] * wb;
+                R[k] = RP[k] * c0 + RA[k] * ca + RB[k] * cb + RN[k] * c3;
                 C[k] = BODY(gbn, k);
             }
             if (w2 > 0) {
@@ -1566,6 +1574,15 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
         m->prev_t = d->stamp;
         m->have_prev = true;
 #ifndef __vita__
+        static int handpos = -1;
+        if (handpos < 0)
+            handpos = getenv("GHV_HANDPOS") != NULL;
+        if (handpos) {          // tests: the fret hand's and the strum hand's world place, to find what oscillates
+            const float * L = M[m->palm];
+            const float * R = m->nbones > 62 ? M[62] : L;
+            fprintf(stderr, "hpos %s %.4f fret%.2f w%.2f L %.4f %.4f %.4f R %.4f %.4f %.4f\n", m->name, d->stamp,
+                    d->hands.fret, d->hands.wc, L[3], L[7], L[11], R[3], R[7], R[11]);
+        }
         static int poselog = -1;
         if (poselog < 0)
             poselog = getenv("GHV_POSELOG") != NULL;

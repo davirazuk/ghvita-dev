@@ -1,5 +1,28 @@
 # FUTURE_CLAUDE.md — read this before working on this repo
 
+## The neck-hand vibration, root cause 2026-12-01 (after 753 the user still saw it)
+
+- MEASURE the rendered hand, not the chart values. New test switch GHV_HANDPOS (band3d.c, after posing) prints each
+  model's fret-palm and strum-palm skin translations with the frame's stamp. Over 40 s of Dammit the fret hand
+  travelled 2.30 m/s - a hand never still, which is what "masturbating the neck" looks like. The earlier chart-side
+  fixes (753) were real but were never the cause of this.
+- A/B, one variable at a time: baseline 2.302, GHV_NOSPLINE 0.638, GHV_NOLAYER 0.679 m/s. Both switches kill it, so
+  it lived where they meet: the fret-arm carry D = C * R^-1 in pose_model_inner. C (the guitar body as drawn) used
+  the Catmull-Rom blend, R (the guitar body the layers were posed against) used a plain linear blend of the same
+  bone, so D was the difference between two interpolations - a rotation that swings at every groove step - instead of
+  the strum offset it was meant to be. The spline went in at bb208f4 and R was never updated.
+- Fix: R is now blended with exactly C's coefficients (P0/A/B/P3, same weights), guarded to when fa/fb really are the
+  mid-strum pair, so D = identity when the shown frame is the mid-strum one and only the genuine strum offset
+  otherwise. Fret-hand travel 2.302 -> 0.637 m/s, identical to NOSPLINE, with the body's curve kept.
+- Dead ends, don't re-try: it is not the song's own loop (same numbers with GHV_NOSONGLOOP), and it is not the strum
+  clip moving the body - the torso, head and guitar-body matrices are identical across a step's three strum poses, so
+  "every note snaps the whole figure" was wrong. Bones' skin translations are NOT joint positions (they include the
+  bind offset), so a 0.8 m delta between poses is a rotation, not a limb flying 0.8 m.
+- Handy: python /tmp/opencode/b3d.py parses a .b3d (header, parts, mats, layers); as3/band3d/*.b3k holds the bone
+  names by index for the 128-bone World Tour skeleton (layer bones are listed in the .b3d after the frames).
+- Left alone on purpose: the body loop is still 16 groove steps a bar. If anything still reads as steppy after this,
+  that is the remaining item, not another knob.
+
 ## Band hands and Windows launch 2026-12-01 (user: "hands still masturbating the guitar", "animations still snappy")
 
 - Measured, not guessed: GHV_HANDLOG over Dammit (guitar expert, bot, 40 s, member 2). The fret hand ran 18.0 units of
