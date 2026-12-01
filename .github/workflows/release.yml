@@ -26,7 +26,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
-      GH_TOKEN: ${{ github.token }}
+      # a PAT: the repository's own token has had release creation refused (HTTP 403)
+      GH_TOKEN: ${{ secrets.RELEASE_TOKEN || github.token }}
       VITASDK: /usr/local/vitasdk
     steps:
       - uses: actions/checkout@v4
