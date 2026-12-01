@@ -27,6 +27,9 @@ while [ -n "$todo" ]; do
   todo=$next
 done
 for d in /usr/lib/gcc/x86_64-w64-mingw32/*-posix/libwinpthread-1.dll /usr/x86_64-w64-mingw32/lib/libwinpthread-1.dll; do [ -f $d ] && [ ! -f $O/libwinpthread-1.dll ] && cp $d $O/; done
+# Git for Windows can check text assets out with CRLF; the readers expect LF (CRLF in band.txt hides players)
+git config core.autocrlf false 2>/dev/null || true
+find assets -type f \( -name '*.txt' -o -name '*.inst' -o -name '*.hair' -o -name '*.rig' -o -name '*.cam' -o -name '*.cam2' -o -name '*.lsh' -o -name '*.crq' \) -exec sed -i 's/\r$//' {} +
 python3 tools/disc_bake.py            # the band's and the venues' bake: the game unpacks it on the first run
 rsync -a assets/ $O/assets/
 rm -rf $O/assets/update_token
