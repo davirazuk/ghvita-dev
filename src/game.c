@@ -2875,6 +2875,8 @@ static void draw_stage(void)
         G.cine_shot = cs >= CS_COUNT ? -1 : cs;
         G.cine_who = cw & 3;
         G.cine_side = cw == 2 || cw == 1 ? 1 : -1;
+        G.wt = false;                   // the venue's own cameras would take over: the shot asked for, not theirs
+        G.cine_real = -1;
         if (getenv("GHV_SIDE"))         // tests: the camera on this side of them (1 or -1)
             G.cine_side = (float)atof(getenv("GHV_SIDE"));
     }
@@ -6267,6 +6269,14 @@ static void strum_hit(int i)
     G.off_n++;
 }
 
+// the frets that play a note, as Guitar Hero has it: all of its own held and none above its highest (a finger below
+// them may rest where it is, anchoring green under a red-yellow chord). The keyboard path's no-mashing rule, in one
+static bool frets_play(uint32_t frets, uint32_t nf)
+{
+    int top = 31 - __builtin_clz(nf);
+    return (frets & nf) == nf && !(frets >> (top + 1));
+}
+
 static uint32_t strum_presses(const Pad * pad, uint32_t pressed, uint32_t lanes, uint32_t * held, bool tap)
 {
     bool fresh = (pad->key_strum & ~G.strum_was) != 0 || tap || (pressed & (BTN_DOWN | BTN_CROSS));
@@ -6315,10 +6325,8 @@ static uint32_t strum_presses(const Pad * pad, uint32_t pressed, uint32_t lanes,
             bool plays;
             if (open)
                 plays = frets == 0;
-            else if (__builtin_popcount(nf) > 1)
-                plays = frets == nf;
             else
-                plays = (frets & nf) && (frets >> (__builtin_ctz(nf) + 1)) == 0;   // lower ones may be held
+                plays = frets_play(frets, nf);
             if (plays) {
                 G.strum_pend_t = -100;
                 strum_hit(i);           // this note, played: the frets below are only the flames and the replay
@@ -6333,8 +6341,7 @@ static uint32_t strum_presses(const Pad * pad, uint32_t pressed, uint32_t lanes,
             break;                  // the strum doesn't play the next note: a stray one (or ahead of its frets)
         }
         // a hammer-on or a tap: the note's frets held (lower ones may be), one of them just pressed
-        if (fret_only && !open && (lanes & 0x1f) && (frets & nf) == nf &&
-            (__builtin_popcount(nf) > 1 ? frets == nf : (frets >> (__builtin_ctz(nf) + 1)) == 0)) {
+        if (fret_only && !open && (lanes & 0x1f) && frets_play(frets, nf)) {
             strum_hit(i);
             want_pressed = nf;
         }

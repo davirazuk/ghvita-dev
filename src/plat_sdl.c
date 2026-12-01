@@ -323,6 +323,10 @@ typedef struct {
     int kind;
     bool bound;
     Bind map[CB_COUNT];
+    // a press that came and went between two frames (a guitar's strum is quicker than a frame, and the poll below only
+    // sees what's still held): the events kept it, and the poll counts it once
+    uint32_t press_btn, press_gc;
+    uint8_t press_hat[8];
     uint8_t cb[64], ch[8];          // capture: the buttons and hats as they were, the axes where they rest
     int16_t ca[16];
     bool ca_held[16];
@@ -566,6 +570,36 @@ static void dev_remove(SDL_JoystickID id)
         }
 }
 
+// a button or a hat direction that went down since the last poll: a strum quicker than a frame (a guitar's bar flicks
+// back in a few milliseconds) never shows in the polled state, so the events are the only place it's still seen
+static void joy_press(SDL_JoystickID id, int button, int hat, bool gc)
+{
+    for (int i = 0; i < ndev; i++) {
+        Dev * d = &devs[i];
+        if (d->id != id)
+            continue;
+        if (gc) {
+            // a device set up here keeps its own binds (joystick buttons and hats): take the controller's button to
+            // the one it is on the joystick, so a quick strum still lands where the poll looks
+            if (d->bound && d->gc) {
+                SDL_GameControllerButtonBind b = SDL_GameControllerGetBindForButton(d->gc, (SDL_GameControllerButton)button);
+                if (b.bindType == SDL_CONTROLLER_BINDTYPE_BUTTON && b.value.button < 32)
+                    d->press_btn |= 1u << b.value.button;
+                else if (b.bindType == SDL_CONTROLLER_BINDTYPE_HAT && b.value.hat.hat < 8)
+                    d->press_hat[b.value.hat.hat] |= (uint8_t)b.value.hat.hat_mask;
+            } else if (button >= 0 && button < 32) {
+                d->press_gc |= 1u << button;
+            }
+        } else if (hat >= 0) {
+            if (button >= 0 && button < 8)
+                d->press_hat[button] |= (uint8_t)hat;
+        } else if (button >= 0 && button < 32) {
+            d->press_btn |= 1u << button;
+        }
+        return;
+    }
+}
+
 // a set-up device: a guitar's frets, strum, Star Power, whammy and Start; in menus the strum moves, green picks, red backs
 static void bound_poll(Dev * d, Pad * pad)
 {
@@ -599,8 +633,13 @@ static void bound_poll(Dev * d, Pad * pad)
                 rest[slot] = v;
             wb.rest = (int16_t)rest[slot];
         }
-        on[b] = bind_amount(d, &wb);
+        // (one that went down and up again since the last frame counts as down this one: the events kept it)
+        bool tapped = wb.kind == 1 ? (wb.idx < 32 && (d->press_btn >> wb.idx & 1))
+                    : wb.kind == 2 ? (wb.idx < 8 && (d->press_hat[wb.idx] & wb.dir) != 0) : false;
+        on[b] = tapped ? 1.0f : bind_amount(d, &wb);
     }
+    d->press_btn = 0;
+    memset(d->press_hat, 0, sizeof(d->press_hat));
     static int bindlog = -1;
     if (bindlog < 0)
         bindlog = getenv("GHV_BINDLOG") != NULL;    // tests: what a set-up controller gives
@@ -1168,6 +1207,13 @@ bool plat_poll(Pad * pad)
             dev_add(ev.jdevice.which);
         if (ev.type == SDL_JOYDEVICEREMOVED)
             dev_remove(ev.jdevice.which);
+        // a press quicker than a frame: kept for this frame's poll (a guitar's strum goes and comes back in a few ms)
+        if (ev.type == SDL_JOYBUTTONDOWN)
+            joy_press(ev.jbutton.which, ev.jbutton.button, -1, false);
+        if (ev.type == SDL_JOYHATMOTION)
+            joy_press(ev.jhat.which, ev.jhat.hat, ev.jhat.value, false);
+        if (ev.type == SDL_CONTROLLERBUTTONDOWN)
+            joy_press(ev.cbutton.which, ev.cbutton.button, -1, true);
 #ifndef __ANDROID__
         if (ev.type == SDL_KEYDOWN && !ev.key.repeat && (ev.key.keysym.sym == SDLK_F11 ||
             ((ev.key.keysym.sym == SDLK_RETURN || ev.key.keysym.sym == SDLK_KP_ENTER) && (ev.key.keysym.mod & KMOD_ALT)))) {
@@ -1299,11 +1345,11 @@ bool plat_poll(Pad * pad)
                 {SDL_CONTROLLER_BUTTON_A, 0}, {SDL_CONTROLLER_BUTTON_B, 1}, {SDL_CONTROLLER_BUTTON_Y, 2},
                 {SDL_CONTROLLER_BUTTON_X, 3}, {SDL_CONTROLLER_BUTTON_LEFTSHOULDER, 4}};
             for (size_t f = 0; f < sizeof(gf) / sizeof(gf[0]); f++)
-                if (SDL_GameControllerGetButton(gc, gf[f].b))
+                if (SDL_GameControllerGetButton(gc, gf[f].b) || (dv->press_gc >> gf[f].b & 1))
                     tgt->key_frets |= (uint8_t)(1u << gf[f].lane);
-            if (GB(DPAD_UP) || ly < -20000)
+            if (GB(DPAD_UP) || ly < -20000 || (dv->press_gc >> SDL_CONTROLLER_BUTTON_DPAD_UP & 1))
                 tgt->key_strum |= 8;
-            if (GB(DPAD_DOWN) || ly > 20000)
+            if (GB(DPAD_DOWN) || ly > 20000 || (dv->press_gc >> SDL_CONTROLLER_BUTTON_DPAD_DOWN & 1))
                 tgt->key_strum |= 16;
             if (GB(RIGHTSHOULDER))
                 tgt->buttons |= BTN_SELECT;         // Star Power on a pad, too
@@ -1333,6 +1379,7 @@ bool plat_poll(Pad * pad)
             if (GB(DPAD_LEFT) || lx < -20000) tgt->buttons |= BTN_LEFT;
             if (GB(DPAD_RIGHT) || lx > 20000) tgt->buttons |= BTN_RIGHT;
         }
+        dv->press_gc = 0;
 #undef GB
     }
     for (int i = 0; i < MAX_TOUCH; i++)

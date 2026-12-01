@@ -1124,6 +1124,24 @@ static void qconj(const float q[4], float o[4])
     o[0] = -q[0], o[1] = -q[1], o[2] = -q[2], o[3] = q[3];
 }
 
+// a joint put exactly at a world point (its local translation moved, its parent left alone): World Tour's hand targets
+// sit on the instrument, and the arm's own reach is short of them, so the two-bone solve left the hand short of the
+// strings, waving beside the guitar. Aiming the arm first keeps its direction natural; this takes the wrist the rest
+// of the way, so the hand is ON the guitar. (The singer's mic is hung on a hand with this too.)
+static void set_world_pos(BPose * p, int i, const float at[3])
+{
+    int pa = p->s->parent[i];
+    if (pa < 0) {
+        memcpy(p->lt[i], at, 12);
+        return;
+    }
+    float d[3] = {at[0] - p->wt[pa][0], at[1] - p->wt[pa][1], at[2] - p->wt[pa][2]}, c[4], l[3];
+    qconj(p->wq[pa], c);
+    qrot(c, d, l);
+    for (int k = 0; k < 3; k++)
+        p->lt[i][k] = bshape.on ? l[k] / (bshape.ws[pa][k] != 0 ? bshape.ws[pa][k] : 1) - bshape.dt[i][k] : l[k];
+}
+
 static void set_world_rot(BPose * p, int i, const float q[4])
 {
     int pa = p->s->parent[i];
@@ -2404,6 +2422,13 @@ static void reach(BPose * p, const BSke * s, const char * hand_target)
             pose_world(p);
             memcpy(at, p->wt[t], 12);
             two_bone(p, ske_bone(s, b0), ske_bone(s, b1), ske_bone(s, b2), at);
+            if (!leg && strstr(hand_target, "guitar")) {
+                // the hand on its target, not merely as near as the arm reaches (see set_world_pos); the singer's
+                // hands are left to the clip's own reach (the slave targets are at the stand, not at the mic)
+                int hand = ske_bone(s, b2);
+                pose_world(p);
+                set_world_pos(p, hand, at);
+            }
             if (!leg && (strstr(hand_target, "guitar") || (strstr(hand_target, "slave") && grip_turn))) {
                 // and the hand turned as its target is (World Tour's IK carries the hand's turn: the fret hand, left as
                 // the clip had it, faced away from the neck once the arm had moved, its fingers curling off the board)
@@ -2451,10 +2476,6 @@ static bool strum_offset(const BSke * s, const BOuts * o, float off[3])
     off[0] = nx + 0.2f * (fx - nx) - tx;
     off[1] = 0.035f;       // and lifted onto the strings (the pickups are under the hand otherwise)
     off[2] = 0;
-#ifndef __vita__
-    if (getenv("GHV_GUITLOG"))
-        plat_log("guitlog strum bbox n %d x %.3f..%.3f tx %.3f off %.3f", n, mn, mx, tx, off[0]);
-#endif
     return true;
 }
 
@@ -2471,6 +2492,8 @@ static void reach_strum(BPose * p, const BSke * s, const float off[3])
     float at[3] = {p->wt[t][0] + o[0], p->wt[t][1] + o[1], p->wt[t][2] + o[2]};
     two_bone(p, b0, b1, b2, at);
     pose_world(p);
+    set_world_pos(p, b2, at);
+    pose_world(p);
     set_world_rot(p, b2, p->wq[t]);
 }
 
@@ -2478,22 +2501,6 @@ static void reach_strum(BPose * p, const BSke * s, const float off[3])
 // away) and move the hand to the mouth; the game hangs the mic on the hand. Pulling the hand to the mic instead (as
 // for a hand at the stand) dragged it down to the stand, the mic at the chest while they sang. A hand already at the
 // mic (singing at the stand) grips it there
-static void set_world_pos(BPose * p, int i, const float t[3])
-{
-    int pa = p->s->parent[i];
-    float d[3] = {t[0], t[1], t[2]}, c[4], l[3];
-    if (pa < 0) {
-        memcpy(p->lt[i], t, 12);
-        return;
-    }
-    for (int k = 0; k < 3; k++)
-        d[k] -= p->wt[pa][k];
-    qconj(p->wq[pa], c);
-    qrot(c, d, l);
-    for (int k = 0; k < 3; k++)
-        p->lt[i][k] = bshape.on ? l[k] / (bshape.ws[pa][k] != 0 ? bshape.ws[pa][k] : 1) - bshape.dt[i][k] : l[k];
-}
-
 static void mic_in_hand(BPose * p, const BSke * s)
 {
     int mic = ske_bone(s, "bone_mic_microphone"), hd = ske_bone(s, "bone_head");
@@ -2867,20 +2874,6 @@ static bool guitar_frames(const BSke * s, const BClip * loop, const BClip * stru
                 memcpy(p.lt[fpb], fz[1], 12);
             reach(&p, s, "bone_ik_hand_guitar_");
             reach_strum(&p, s, soff);
-#ifndef __vita__
-            if (getenv("GHV_GUITLOG") && j == 1) {
-                pose_world(&p);
-                int pl = ske_bone(s, "bone_palm_l"), tl = ske_bone(s, "bone_ik_hand_guitar_l"), sh = ske_bone(s, "bone_bicep_l");
-                if (pl >= 0 && tl >= 0 && sh >= 0) {
-                    float d = 0, r = 0;
-                    for (int c = 0; c < 3; c++) {
-                        d += (p.wt[pl][c] - p.wt[tl][c]) * (p.wt[pl][c] - p.wt[tl][c]);
-                        r += (p.wt[sh][c] - p.wt[tl][c]) * (p.wt[sh][c] - p.wt[tl][c]);
-                    }
-                    plat_log("guitlog k%d palm-target %.3f shoulder-target %.3f", k, sqrtf(d), sqrtf(r));
-                }
-            }
-#endif
             pose_skin(&p, fm);
             for (int b = 0; b < s->n; b++)
                 TURN(out_mats + ((size_t)(k * 3 + j) * s->n + b) * 12, fm[b]);
@@ -3336,10 +3329,6 @@ static bool build_rocker(Disc * d, const BWho * w, const char * dir, BSke ske[4]
                 have = clip_from(perm, perm_n, fn, &fc) && clip_pos(&fc, fpb, 0, fz[i]);
                 if (!have)
                     clip_free(&fc), memset(&fc, 0, sizeof(fc));
-#ifndef __vita__
-                if (getenv("GHV_GUITLOG"))
-                    plat_log("guitlog fret clip %s: %s", fn, have ? "found" : "none");
-#endif
             }
             if (!have) {
                 snprintf(fn, sizeof(fn), w->role == 3 ? "GH_Rocker_Male_Fret_Bass_%02d_D" : "GH_Rocker_Male_Fret_%02d_D", frets[i]);
@@ -3360,20 +3349,6 @@ static bool build_rocker(Disc * d, const BWho * w, const char * dir, BSke ske[4]
                     memcpy(p.lt[fpb], fz[1], 12);
                 reach(&p, s, "bone_ik_hand_guitar_");
                 reach_strum(&p, s, soff);
-#ifndef __vita__
-                if (getenv("GHV_GUITLOG") && j == 1) {
-                    pose_world(&p);
-                    int pl = ske_bone(s, "bone_palm_l"), tl = ske_bone(s, "bone_ik_hand_guitar_l"), sh = ske_bone(s, "bone_bicep_l");
-                    int pr = ske_bone(s, "bone_palm_r"), tr = ske_bone(s, "bone_ik_hand_guitar_r");
-                    float d = 0, r = 0, d2 = 0;
-                    for (int c = 0; c < 3 && pl >= 0 && tl >= 0 && sh >= 0 && pr >= 0 && tr >= 0; c++) {
-                        d += (p.wt[pl][c] - p.wt[tl][c]) * (p.wt[pl][c] - p.wt[tl][c]);
-                        r += (p.wt[sh][c] - p.wt[tl][c]) * (p.wt[sh][c] - p.wt[tl][c]);
-                        d2 += (p.wt[pr][c] - p.wt[tr][c]) * (p.wt[pr][c] - p.wt[tr][c]);
-                    }
-                    plat_log("guitlog %d_%s k%d fret palm-target %.3f shoulder-target %.3f strum palm-target %.3f", w->role, w->nick, k, sqrtf(d), sqrtf(r), sqrtf(d2));
-                }
-#endif
                 pose_skin(&p, mats[k * 3 + j]);
             }
         for (int k = 0; k < 16; k++)

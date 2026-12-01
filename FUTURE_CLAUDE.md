@@ -1,5 +1,24 @@
 # FUTURE_CLAUDE.md — read this before working on this repo
 
+## Guitar timing 2026-11-30: a strum lost between frames, chords with a finger below
+
+- A strum (or a fret) pressed and released between two frames was never read: the guitar came only from the polled
+  state, once a frame, so a quick stroke vanished (a strum bar flicks back in a few ms). plat_sdl now keeps every
+  press from SDL's own events (SDL_JOYBUTTONDOWN, SDL_JOYHATMOTION, SDL_CONTROLLERBUTTONDOWN, mapped back to the
+  bound joystick button for a set-up device) and bound_poll counts it for that frame. Nothing else changes: it only
+  adds presses that were being dropped. A workout - the poll still runs, the latch is cleared after it.
+- Chords wanted exactly their own frets held (`frets == nf` in strum_presses), so a finger resting on green under a
+  red-yellow chord made the chord not play, while a single note allowed it and so did the keyboard path. frets_play()
+  in game.c is now the one rule for both: the chord's frets held and none above its highest.
+- Measured with GHV_HUMAN=offset,jitter (Dammit, guitar expert, strum=1, GHV_MISSLOG): 0 misses at -100, -50, 0 and
+  +50 ms, so the judge itself isn't biased. A real guitar's misses are input (lost strokes) or calibration, not the
+  hit window - widening the window can't fix a lost strum. RESULTS SCREEN's "Your timing" (mean ms, early/on/late)
+  is the way to tell the two apart: a mean well off 0 = calibration, a clean mean with misses = dropped input.
+- The bake: a fresh import with this code gives byte-identical `song/*.rig` to assets/disc, so DISC_IMPORT_VER stays
+  16 and no device re-imports. `set_world_pos` for the guitar hands (in reach/reach_strum) is kept as the authority
+  even where two_bone already reaches.
+- GHV_CINE also clears G.wt / G.cine_real (tests): the venue's own cameras were taking the shot asked for.
+
 ## Releases / auto-update (2026-11-30, verified working end to end: every channel on build 746)
 
 - Devices read the PUBLIC `davirazuk/ghvita` repo. Vita: the newest `vN` (latest). PC: the `linux`/`windows`
