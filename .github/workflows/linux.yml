@@ -61,6 +61,9 @@ jobs:
           cp android/update_token $D/usr/share/ghvita/assets/update_token
           # the whole World Tour asset folder ships beside the bake, so a PC update that missed it gets it (as the local release script does); only the token stays out
           A=$D/usr/share/ghvita/assets
+          rm -rf $A/disc
+          cp -a assets/disc $A/disc
+          test -f $A/disc/import.txt
           python3 tools/disc_bake.py
           cp assets/disc_bake.bin $A/disc_bake.bin
           rm -rf $A/update_token

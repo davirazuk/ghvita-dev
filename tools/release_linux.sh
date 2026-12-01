@@ -18,8 +18,8 @@ cp build-rel/ghvita "$APPDIR/usr/bin/ghvita"
 A="$APPDIR/usr/share/ghvita/assets"
 python3 tools/disc_bake.py            # the band's and the venues' bake: the game unpacks it on the first run
 rsync -a assets/ "$A/"
-# only the loose disc folder and the repository's token stay out of a public build: the band, the venues and the
-# highways ship (packed in disc_bake.bin), or the game has no 3D band at all (see release_public.py)
+# the loose disc folder ships too (as the PC workflow does), so an update that missed it gets it; only the
+# repository's token stays out of a public build
 rm -rf "$A/update_token"
 chmod -R a+rX "$APPDIR"
 (cd "$OUT" && ARCH=x86_64 OUTPUT=GHVita-x86_64.AppImage ~/opt/linuxdeploy/linuxdeploy --appdir "$APPDIR" --custom-apprun "$APPRUN" --output appimage > ld.log 2>&1)
