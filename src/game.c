@@ -114,6 +114,7 @@ typedef struct {
     int chord_a, chord_b;
     float hand_place;           // the place along the neck the hand's settled at (it shifts between them, not glides)
     double up_until;            // orange: the hand a fret up till then
+    float lift;                 // and how far up it is for orange, eased (a run of orange notes pumped it up and down)
     float walk, front;          // metres along the stage they've wandered, 1 out front for a solo
     float turn;                 // walking, a standee shows its edge a little
     // the 3D band's strum hand: 0 above the strings, 2 through them; where it's going; the stroke it last began
@@ -841,9 +842,9 @@ static float hand_place_for(float lane, float cur)
 {
     static const float place[3] = {0.35f, 0.85f, 1.35f}, edge[2] = {1.3f, 2.5f};
     int now = cur < 0.6f ? 0 : cur < 1.1f ? 1 : 2, want = now;
-    if (now < 2 && lane > edge[now] + 0.3f)
+    if (now < 2 && lane > edge[now] + 0.45f)
         want = now + 1;
-    if (now > 0 && lane < edge[now - 1] - 0.3f)
+    if (now > 0 && lane < edge[now - 1] - 0.45f)
         want = now - 1;
     return place[want];
 }
@@ -3585,30 +3586,34 @@ static void draw_band(double beat)
             }
             if (r >= 2 && jump_f < 0 && f < 48) {
                 // the strum hand: a stroke for every note, begun a moment early so it crosses the strings on it. Notes
-                // close together are picked down, up, down; a lone one is a down stroke that rings there and comes back
+                // close together are picked down, up, down; a lone one is a down stroke that rings there and comes back.
+                // The hand stays over the strings (the strum clip's middle to its bottom pose): the clip's whole
+                // wind-up swung the arm from the neck joint down to the body at every note, and a fast part threw the
+                // whole figure about
+                const float STRUM_UP = 1.2f, STRUM_DOWN = 2.0f, STRUM_REST = 1.5f;
                 bool missed = r == me && G.miss_pulse > 0.5f;
-                float goal = bp->strum_goal, fast = 2 / 0.055f, slow = 2 / 0.2f, rate = fast;
+                float goal = bp->strum_goal, fast = 2 / 0.055f, slow = 2 / 0.25f, rate = fast;
                 if (bp->part && playing) {
                     if (bp->hit_t < 1e8 && G.t > bp->hit_t - 0.03 - BAND_LEAD && bp->strum_for != bp->hit_t && !missed) {
                         bool quick = bp->hit_t - bp->strum_last < 0.28;
-                        goal = quick && goal > 1 ? 0 : 2;
-                        if (goal > 1 && bp->strum_pos > 0.5f)
-                            bp->strum_pos = 0.5f;           // a down stroke starts above the strings
+                        goal = quick && goal > STRUM_UP ? STRUM_UP : STRUM_DOWN;
                         bp->strum_for = bp->strum_last = bp->hit_t;
                     } else if (G.t - bp->strum_last > 0.24 && !(G.t < bp->held - 0.05 && bp->hit_t - G.t > 0.3)) {
-                        goal = 0;                           // back up, ready for the next
+                        goal = STRUM_REST;                  // back over the strings, ready for the next
                         rate = slow;
                     }
                 } else if (!bp->part && playing) {
-                    goal = fmod(phase * 8, 1) < 0.5 ? 2 : 0;        // no chart for them: eighths, down and up
+                    goal = fmod(phase * 8, 1) < 0.5 ? STRUM_DOWN : STRUM_UP;   // no chart for them: eighths, down and up
                 } else {
-                    goal = 0;
+                    goal = STRUM_REST;
                     rate = slow;
                 }
                 bp->strum_goal = goal;
                 float step = rate * G.fstep / 60, gap = goal - bp->strum_pos;
                 bp->strum_pos += gap > step ? step : gap < -step ? -step : gap;
-                int s0 = bp->strum_pos >= 1 ? 1 : 0;
+                if (bp->strum_pos < STRUM_UP)
+                    bp->strum_pos = STRUM_UP;               // (never the wind-up pose, nor below the strings)
+                int s0 = 1;
                 d3.alt_a = d3.alt_b = alt3;
                 d3.fa = (f / 3) * 3 + s0;
                 d3.fb = ((f / 3 + 1) % 16) * 3 + s0;             // the groove's next step
@@ -3687,10 +3692,12 @@ static void draw_band(double beat)
                     bp->hand_lane += (ahead - bp->hand_lane) * ease(0.04f);
                     bp->hand_place = band_soloing(r) ? 1.75f : hand_place_for(bp->hand_lane, bp->hand_place);
                     if (frets & 16)
-                        bp->up_until = G.t + 0.45;                  // orange: a fret up while orange keeps coming
-                    float aim = bp->hand_place + (G.t < bp->up_until ? 0.25f : 0);
-                    if (r == me && G.whammy > 0.15f && G.t < bp->held)
-                        aim += sinf((float)G.t * 30) * 0.05f * G.whammy;
+                        bp->up_until = G.t + 1.4;                   // orange: a fret up while orange keeps coming
+                    // the lift eased in and out: a run of orange notes every second or so had the hand stepping up
+                    // the neck and back down twice a second, the whole figure swaying with it
+                    float lift = bp->lift + ((G.t < bp->up_until ? 1 : 0) - bp->lift) * ease(0.05f);
+                    bp->lift = lift;
+                    float aim = bp->hand_place + 0.25f * lift;
                     // a slide only where the music slides: a held note running straight into the next one elsewhere
                     // on the neck; everything else is a shift, over in about 60 ms
                     bool sliding = G.t < bp->held + 0.03 && bp->part && bp->next < bp->part->note_count &&

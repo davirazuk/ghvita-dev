@@ -1,5 +1,35 @@
 # FUTURE_CLAUDE.md — read this before working on this repo
 
+## Band hands and Windows launch 2026-12-01 (user: "hands still masturbating the guitar", "animations still snappy")
+
+- Measured, not guessed: GHV_HANDLOG over Dammit (guitar expert, bot, 40 s, member 2). The fret hand ran 18.0 units of
+  travel and 32 big direction reversals, most of them the same 0.85 <-> 1.10 twice a second: the orange lift
+  (`up_until = t + 0.45`) switched on and off as orange notes came and went, so the hand stepped up and down the neck
+  for whole stretches. Now the lift is held 1.4 s and eased (`bp->lift`, 0.05/frame), and hand_place_for's hysteresis
+  margin is 0.45 (was 0.3). Same run: travel 3.34, 8 big reversals, and the up/down pumping is gone.
+- The whammy wobble was on the FRET hand (sin(t*30)*0.05*whammy, ~5 Hz while a sustain rings) - the fret hand doesn't
+  move when you whammy, and it looked like the hand vibrating. Removed.
+- The strum hand used the strum clip's whole wind-up (frames 0..2 of each groove step) for every note, swinging the
+  arm from the neck joint to the body and back; the baked frames put that clip on the whole body too, so every note
+  snapped the figure. It now stays between the middle and the bottom pose (1.2..2.0, rest 1.5), so s0 is always 1 and
+  the wind-up frame is never used: small picking strokes, the hand over the strings. Strum travel 297 -> 116.
+- band3d's jump easing fired whenever ANY bone moved > 6 cm in a frame - i.e. on every fast strum or drum stroke - and
+  eased the WHOLE pose towards the last frame, which dragged the body about at every note ("snappy"). It now only
+  fires when over a third of the bones jump (a cut or a loop change), and per-note arm motion is left exact.
+- Windows wouldn't start: "failed loading sdl3 library". MSYS2's mingw-w64-x86_64-SDL2 is now sdl2-compat
+  (2.32.74), which loads SDL3.dll itself at runtime, so ntldd never lists it and the zip had SDL2.dll but no SDL3.dll.
+  windows.yml copies /mingw64/bin/SDL3.dll beside the exe, and a smoke-test step runs the packed exe (dummy video and
+  audio, GHV_FIXED, GHV_SCRIPT "90 quit") and requires "GH Vita starting" in its log - a missing DLL stops the process
+  before that line, so the build fails instead of shipping a zip that can't start. Linux (ubuntu-22.04) and Android
+  use real SDL2 and are unaffected.
+- Pre-existing, not from these changes: an intermittent SIGSEGV at exit in the headless test (1 in 3-4 runs, old and
+  new code alike, after the last log line). Worth a look one day; the desktop judging run is otherwise clean
+  (0 misses on Dammit, 710 notes, with these changes).
+- Band drawing tests need `backdrop = 0` in the test settings: backdrop = 2 returns before draw_band, so none of the
+  GHV_HANDLOG/GHV_FRAMELOG/GHV_SPOTLOG lines appear and it looks as if the band code never runs.
+- Still open, the deeper fix for "snappy": the body loop is baked at 16 groove steps a bar (and the strum clip on the
+  whole body), not World Tour's clips at full rate. That is an import + band3d change, not done here.
+
 ## Guitar timing 2026-11-30: a strum lost between frames, chords with a finger below
 
 - A strum (or a fret) pressed and released between two frames was never read: the guitar came only from the polled

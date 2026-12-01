@@ -1501,13 +1501,18 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
             // before). (Eased before the walk, as it was, the two fought: a loop that started a metre away threw them
             // half a metre the wrong way, then slid them back)
             float jump = 0;
+            int jumped = 0;
+            float allow = 0.06f * steps;                // a bone moves up to 6 cm a frame on its own
             for (int bn = 0; bn < m->nbones; bn++) {
                 float dx = M[bn][3] - m->prev[bn][3], dy = M[bn][7] - m->prev[bn][7], dz = M[bn][11] - m->prev[bn][11];
                 float dd = dx * dx + dy * dy + dz * dz;
                 jump = dd > jump ? dd : jump;
+                if (dd > allow * allow)
+                    jumped++;
             }
-            float allow = 0.06f * steps;                // a bone moves up to 6 cm a frame on its own
-            if (jump > allow * allow) {
+            // a cut or a change of loop moves the whole figure; a fast strum or a drum stroke only its arm's dozen
+            // bones. Easing everything for those dragged the body about at every note
+            if (jump > allow * allow && jumped * 3 > m->nbones) {
                 float k = 1 - powf(0.55f, steps);
                 for (int bn = 0; bn < m->nbones; bn++)
                     for (int q = 0; q < 12; q++)
