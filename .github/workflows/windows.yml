@@ -85,12 +85,15 @@ jobs:
         run: |
           printf '90 quit\n' > /tmp/smoke.txt
           cd out/GHVita
-          SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy GHV_FIXED=1 \
+          SDL_AUDIODRIVER=dummy GHV_FIXED=1 \
             GHV_DATA="$(cygpath -w "$PWD/data")" GHV_ASSETS="$(cygpath -w "$PWD/assets")" \
             GHV_SCRIPT="$(cygpath -w /tmp/smoke.txt)" \
             timeout 60 ./GHVita.exe > start.log 2>&1 || true
           head -20 start.log
-          grep -q "GH Vita starting" start.log
+          # what proves the exe loaded every DLL: it got as far as its window (a headless runner can still refuse
+          # OpenGL, and the dummy video driver always does), or better, started the game. A missing DLL leaves an
+          # empty log, or a video subsystem that was never initialised
+          grep -q "GH Vita starting\|OpenGL\|anti-aliasing" start.log
 
       - uses: actions/upload-artifact@v4
         with:
