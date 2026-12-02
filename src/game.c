@@ -750,19 +750,22 @@ typedef struct {
     float up;                   // and this far above it (metres)
     float vis0, vis1, yaw0, yaw1, pitch0, pitch1, dist, sx, sy;
 } CineShot;
-enum { CS_MEDIUM, CS_HERO, CS_FACE, CS_NECK, CS_DRUMS, CS_LINE, CS_WAIST, CS_COUNT };
+enum { CS_MEDIUM, CS_HERO, CS_FACE, CS_NECK, CS_DRUMS, CS_LINE, CS_WAIST, CS_FRET, CS_COUNT };
 static const CineShot cine_shots[CS_COUNT] = {
     // Framings from the real World Tour camera QBs (z_studio_cameras.txt): FOV and stand-off turned into metres of
     // height at the subject. Only the band's close shots change; the highway keeps its own camera.
     // Angles and stand-off from z_studio_cameras.txt, corrected for the engine's per-player side mirroring; height of
     // frame kept readable (the raw 17-21 degree FOVs were far too tight at these distances).
-    [CS_MEDIUM] = {1, 0.02f, 1.48f, 1.30f, 30, 20, -3, -2, 2.12f, 0.25f, 0.42f},    // guitarist_closeup
-    [CS_HERO] = {2, 0.0f, 2.30f, 2.05f, 38, 24, -20, -16, 2.6f, 0.21f, 0.50f},      // from the floor, legs long
+    // (the close shots keep the head and hands above the highway: the board's far end is at about 42% down, so a
+    // chest at 42% or lower is already behind it)
+    [CS_MEDIUM] = {1, 0.02f, 1.48f, 1.30f, 30, 20, -3, -2, 2.12f, 0.25f, 0.40f},    // guitarist_closeup
+    [CS_HERO] = {2, 0.0f, 2.30f, 2.05f, 38, 24, -20, -16, 2.6f, 0.21f, 0.46f},      // from the floor, legs long
     [CS_FACE] = {0, 0.07f, 1.25f, 1.12f, -28, -18, -20, -16, 1.40f, 0.50f, 0.30f},  // singer_closeup (mirrored side)
-    [CS_NECK] = {1, -0.06f, 1.20f, 1.02f, -30, -18, -2, 2, 2.8f, 0.23f, 0.46f},    // from the neck's side
-    [CS_DRUMS] = {0, -0.12f, 1.35f, 1.22f, 52, 38, 16, 11, 2.30f, 0.21f, 0.29f},    // drummer_closeup: from above the cymbals (from below, the lens sat in the kick drum)
+    [CS_NECK] = {1, -0.06f, 1.20f, 1.02f, -30, -18, -2, 2, 2.8f, 0.23f, 0.40f},    // from the neck's side
+    [CS_DRUMS] = {0, -0.02f, 1.62f, 1.44f, 40, 28, 10, 7, 3.35f, 0.21f, 0.30f},     // drummer_closeup: from above the cymbals (from below, the lens sat in the kick drum)
     [CS_LINE] = {2, 0.25f, 5.0f, 4.5f, 10, -6, -8, -6, 8.0f, 0.50f, 0.27f},         // the whole band strung across
-    [CS_WAIST] = {1, -0.10f, 1.68f, 1.52f, 61, 40, -15, -11, 1.90f, 0.25f, 0.46f},  // bassist_closeup
+    [CS_WAIST] = {1, -0.10f, 1.68f, 1.52f, 61, 40, -15, -11, 1.90f, 0.25f, 0.40f},  // bassist_closeup
+    [CS_FRET] = {3, 0.0f, 0.52f, 0.44f, -48, -34, -10, -6, 1.45f, 0.74f, 0.34f},      // the fret hand at work (beside the board's gems)
 };
 
 // where each stands in the band-line shot (metres: x across the stage, y up, z toward the audience)
@@ -1715,7 +1718,16 @@ static void cine_direct(double beat, bool solo)
                          look >= 0 ? "" : " (placed)");
 #endif
             }
-            G.cine_shot = CS_MEDIUM;
+            // the track's drummer close-ups can stand inside the kit, and its guitarist close-ups frame the body:
+            // our own shots for those, the track's own for everything else
+            int shot = CS_MEDIUM;
+            if (G.wtv.a.look == 0 && G.wtv.a.bone <= 1 && G.wtv.a.hfov >= 5 && G.wtv.a.hfov <= 32)
+                shot = CS_DRUMS;
+            else if (G.wtv.a.look >= 2 && G.wtv.a.bone >= 1 && G.wtv.a.hfov >= 5 && G.wtv.a.hfov <= 24)
+                shot = CS_FRET;
+            G.cine_shot = shot;
+            if (shot != CS_MEDIUM)
+                G.cine_len = 4;          // (the procedural close-ups ease over their own few beats)
             G.cine_who = who;
             G.cine_real = -1;
             G.cine_side = 1;
@@ -1760,30 +1772,30 @@ static void cine_direct(double beat, bool solo)
         who = me;
         cut = true;
     } else if (solo && !was_solo) {
-        shot = me == 0 ? CS_DRUMS : me == 1 ? CS_FACE : CS_NECK;
+        shot = me == 0 ? CS_DRUMS : me == 1 ? CS_FACE : (slot & 1) ? CS_FRET : CS_NECK;
         who = me;
         cut = true;
     } else if (!solo && (star = cine_star()) >= 0 && star != was_star && beat - G.cine_t0 >= 2) {
         // someone else's moment: straight to them, the shot that shows what they're doing
         who = star;
-        shot = star == 0 ? CS_DRUMS : star == 1 ? CS_FACE : (slot & 1) ? CS_NECK : CS_WAIST;
+        shot = star == 0 ? CS_DRUMS : star == 1 ? CS_FACE : (slot & 1) ? CS_NECK : CS_FRET;
         cut = true;
     } else if (slot != G.cine_slot && beat - G.cine_t0 >= per * 0.5) {     // not straight after a cut Star Power made
         cut = true;
         int other = me == 2 ? 3 : 2;            // the other guitar
         if (solo) {
-            static const int mine[4] = {CS_WAIST, CS_HERO, CS_NECK, CS_MEDIUM};
+            static const int mine[4] = {CS_WAIST, CS_HERO, CS_FRET, CS_MEDIUM};
             shot = mine[slot & 3];
             who = me;
         } else if ((star = cine_star()) >= 0) {
             // their moment goes on: they keep the camera, the shots changing
-            static const int theirs[4] = {CS_NECK, CS_HERO, CS_WAIST, CS_MEDIUM};
+            static const int theirs[4] = {CS_NECK, CS_HERO, CS_FRET, CS_MEDIUM};
             who = star;
             shot = star == 0 ? ((slot & 1) ? CS_DRUMS : -1) : star == 1 ? ((slot & 1) ? CS_FACE : CS_MEDIUM) : theirs[slot & 3];
         } else {
             // a round of twelve shots; the big sections lean on the low and the wide ones
             static const int8_t round_shot[12] = {-1, CS_MEDIUM, CS_FACE, CS_HERO, CS_DRUMS, CS_WAIST, CS_LINE, CS_FACE,
-                                                  -1, CS_MEDIUM, CS_NECK, CS_HERO};
+                                                  -1, CS_FRET, CS_NECK, CS_HERO};
             static const int8_t round_who[12] = {0, 4, 1, 5, 0, 4, 1, 1, 0, 5, 4, 4};   // 4: you, 5: the other guitar
             static int turn;
             int k = turn++ % 12;                // the round in order: everybody gets their shot
@@ -1827,7 +1839,7 @@ static void cine_direct(double beat, bool solo)
             shot = shot < 0 ? -1 : CS_DRUMS;
         else if (shot == CS_DRUMS)
             shot = CS_MEDIUM;
-        if (who == 1 && (shot == CS_NECK || shot == CS_WAIST))
+        if (who == 1 && (shot == CS_NECK || shot == CS_WAIST || shot == CS_FRET))
             shot = CS_MEDIUM;
     }
     if (shot == G.cine_shot && who == G.cine_who && shot >= 0 && slot != G.cine_slot && !solo)
@@ -1839,8 +1851,9 @@ static void cine_direct(double beat, bool solo)
     float side = who == 2 ? 1 : who == 3 ? -1 : who == 0 ? -1 : 1;
     int real = -1;
     // the venue's own shots of them, when it has them (imported from the disc): a close one for the close shots, a
-    // wider one for the low and the waist shots, in turn
-    if (real < 0 && shot >= 0 && shot != CS_LINE && G.nreal) {
+    // wider one for the low and the waist shots, in turn. The fret hand and the drummer's face are our own shots:
+    // the venue's close cameras frame the body, and some of the drum cameras stand inside the kit
+    if (real < 0 && shot >= 0 && shot != CS_LINE && shot != CS_FRET && shot != CS_DRUMS && G.nreal) {
         static int turn[4];
         bool wide = shot == CS_HERO || shot == CS_WAIST;
         for (int pass = 0; pass < 2 && real < 0; pass++) {
@@ -1945,7 +1958,9 @@ static CineCam wt_cam;                 // World Tour's shot this frame (wt_frame
 
 static CineCam cine_cam(double beat)
 {
-    if (G.wt && G.wtv_ok)
+    // the venue's own camera track is the show, but the drummer and the fret hand are framed by our own shots: the
+    // track's drum close-ups can stand inside the kit, and its guitarist shots frame the body, not the hand
+    if (G.wt && G.wtv_ok && G.cine_shot != CS_DRUMS && G.cine_shot != CS_FRET)
         return wt_cam;
     if (G.cine_real >= 0 && G.cine_real < G.nreal) {
         // the venue's own camera, exactly: its eye, its line of sight and its lens (the picture centred on that line)
@@ -1965,6 +1980,10 @@ static CineCam cine_cam(double beat)
             for (int k = 0; k < 3; k++)
                 f[k] /= d;
             sx = rc->sox, sy = rc->soy;
+            // the highway's far end is about 42% down: the venue's camera sometimes puts a chest or waist lower, and
+            // the gems cover it. The low full-body and the whole-stage shots are the exceptions (the board is expected)
+            if (G.cine_shot >= 0 && G.cine_shot != CS_LINE && G.cine_shot != CS_HERO && sy > -0.25f)
+                sy = -0.25f;
         } else {
             real_target(at, &d);
             memcpy(f, rc->fwd, sizeof(f));
@@ -2008,6 +2027,9 @@ static CineCam cine_cam(double beat)
         sx = side > 0 ? 0.62f : 0.38f;  // (aimed at the hand and the chest together: near the middle)
     if (G.cine_shot == CS_FACE)
         sx = side > 0 ? 0.74f : 0.26f;  // beside the board: over its top they were a head behind it, the body hidden
+    if (G.cine_shot == CS_FRET)
+        sx = side > 0 ? 0.78f : 0.22f;  // the hand off the gems' lane: over the board's middle the notes ran across it
+
     if (plat_below() > 0 && !G.vocal) {
         // held upright only the picture's middle is on the screen: everyone framed in it, the whole band pulled back
         // till it fits across
@@ -2090,6 +2112,11 @@ static void wt_frame(void)
     // drum shot 19: 2.9 down), the lens then looking at the roof with the drummer under the picture
     sx = sx < -0.75f ? -0.75f : sx > 0.75f ? 0.75f : sx;
     sy = sy < -0.6f ? -0.6f : sy > 0.6f ? 0.6f : sy;
+    // the highway's far end is about 42% down: some of World Tour's close shots put the member lower, behind the
+    // gems (its drum shots especially). Keep the close-ups above it; the low full-body and the whole-stage shots
+    // are the exceptions, where the board is meant to be there
+    if (G.cine_shot >= 0 && G.cine_shot != CS_LINE && G.cine_shot != CS_HERO && sy > -0.25f)
+        sy = -0.25f;
     hfov = hfov < 5 ? 5 : hfov > 140 ? 140 : hfov;
     float rad = 3.14159265f / 180, th = tanf(hfov * 0.5f * rad), tv = th * SCREEN_H / SCREEN_W;
     // the eye's wander, in the camera's own axes
@@ -3819,6 +3846,19 @@ static void draw_band(double beat)
                         if (palm[0] != 0 || palm[1] != 0 || palm[2] != 0)
                             for (int c = 0; c < 3; c++)
                                 at[c] += (palm[c] - at[c]) * 0.68f;
+                    }
+                    if (G.cine_shot == CS_FRET && r >= 2) {
+                        // the fretboard shot: right on the fretting hand, the way World Tour cuts in on the board
+                        float palm[3];
+                        band3d_anchor(m3, &d3, 3, palm);
+                        if (palm[0] != 0 || palm[1] != 0 || palm[2] != 0) {
+                            for (int c = 0; c < 3; c++)
+                                at[c] = palm[c];
+                            at[1] += 0.03f;
+                        } else {
+                            band3d_anchor(m3, &d3, 1, at);
+                            at[1] += cs->up;
+                        }
                     }
 #ifndef __vita__
                     if (getenv("GHV_HANDCAM") && r >= 2)
@@ -9865,8 +9905,10 @@ static void draw_jumbotron(void)
         return;
     }
 #ifdef __vita__
+    // the screen holds each live picture for a few frames: the venue's screen is far away and the band's pose is
+    // the same on all of them (the CPU posing it is what the second pass costs)
     static unsigned every;
-    if (jumbo_tex && (++every & 3)) {
+    if (jumbo_tex && ++every % 6) {
         venue3d_feed(jumbo_tex);
         return;
     }
@@ -9924,10 +9966,19 @@ void game_draw(void)
             vita_lite = 0, sum_us = 0, n = 0;
         else if (last_us && now - last_us < 200000 && !G.paused) {
             sum_us += now - last_us;
-            if (++n >= 120) {
-                if (sum_us / n > 17500 && vita_lite < 3) {
-                    vita_lite++;
-                    plat_log("perf: frames %lld us on average, extras down to level %d", (long long)(sum_us / n), vita_lite);
+            if (++n >= 60) {
+                long long avg = sum_us / n;
+                // (one second to judge: the jumbotron out first, then the crowd, rather than two seconds a step
+                // while the song is already stuttering)
+                if (avg > 17500 && vita_lite < 3) {
+                    int next = avg > 23000 ? 3 : avg > 19500 ? 2 : 1;
+                    if (next > vita_lite) {
+                        vita_lite = next;
+                        plat_log("perf: frames %lld us on average, extras down to level %d", avg, vita_lite);
+                    }
+                } else if (avg < 15500 && vita_lite > 0) {
+                    vita_lite--;
+                    plat_log("perf: frames %lld us on average, extras back up to level %d", avg, vita_lite);
                 }
                 sum_us = 0;
                 n = 0;

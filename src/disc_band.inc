@@ -56,7 +56,8 @@ static bool qbank_load(Disc * d)
         free(b);
         return false;
     }
-    // the pak's header (its records, up to the lowest data offset) followed by the pab
+    // the pak's header (its records, up to the lowest data offset) followed by the pab. Some mods keep records past
+    // that split, so scan the full pak for headers and read their data from the combined buffer.
     uint32_t lo = kn;
     for (uint32_t o = 0; o + 32 <= kn; o += 32) {
         if (be32(k + o) == qb(".last"))
@@ -73,14 +74,26 @@ static bool qbank_load(Disc * d)
     }
     memcpy(qbank.buf, k, lo);
     memcpy(qbank.buf + lo, b, bn);
+    qbank.e = malloc(4096 * sizeof(DEntry));
+    qbank.ne = 0;
+    uint32_t tqb = qb(".qb"), last = qb(".last");
+    for (uint32_t o = 0; qbank.e && o + 32 <= kn && qbank.ne < 4096; o += 32) {
+        uint32_t t = be32(k + o), off = be32(k + o + 4), sz = be32(k + o + 8);
+        if (t == last)
+            break;
+        uint64_t at = (uint64_t)o + off;
+        if (at + sz > qbank.size)
+            continue;
+        qbank.e[qbank.ne].type = t;
+        qbank.e[qbank.ne].data = qbank.buf + at;
+        qbank.e[qbank.ne].size = sz;
+        qbank.ne++;
+    }
     free(k);
     free(b);
-    qbank.e = malloc(4096 * sizeof(DEntry));
-    qbank.ne = qbank.e ? pak_entries(qbank.buf, qbank.size, qbank.e, 4096) : 0;
     // every section of every script, sorted by its name's key
     int cap = 65536;
     qbank.sec = malloc((size_t)cap * sizeof(struct BSec));
-    uint32_t tqb = qb(".qb");
     for (int i = 0; qbank.sec && i < qbank.ne; i++) {
         if (qbank.e[i].type != tqb)
             continue;

@@ -753,6 +753,21 @@ static void song_play(double from, double lead_in)
         st->wpos = st->rpos = st->skip = 0;
     }
     unlock_decoders();
+    // A song starts a little early: give the decoders that lead-in to put some audio in the rings, so the first
+    // buffers aren't silence the mixer has to skip (the opening notes vanished and everything after ran a few
+    // frames out). A seek (lead_in 0) doesn't wait, so practice and a resync stay as responsive as they were.
+    if (lead_in > 0.5 && !previewing) {
+        int64_t until = plat_now_us() + 350000;
+        for (;;) {
+            bool ready = true;
+            for (int i = 0; i < stream_count; i++)
+                if (streams[i].open && !streams[i].eof && streams[i].wpos - streams[i].rpos < 8192)
+                    ready = false;
+            if (ready || plat_now_us() >= until)
+                break;
+            plat_sleep_us(2000);
+        }
+    }
     pthread_mutex_lock(&mix_lock);
     anchor_jumps++;
     bender.st = NULL;                   // a seek's a new start, even if it lands where the last frame would have gone on
@@ -957,9 +972,13 @@ bool audio_song_active(void)
 
 void audio_log_cost(void)
 {
-    if (bend_frames)
-        plat_log("whammy: %d frames, avg %.0f us, slowest %d us; buffer %d us, underruns %d this song", bend_frames,
-                 (double)bend_us / bend_frames, bend_worst, 512 * 1000000 / AUDIO_RATE, underruns - underruns_logged);
+    int ur = underruns - underruns_logged;
+    // (the underruns line is the one that tells a stalled decoder from a heavy mixer; log it even in a song without
+    // a whammy, which used to hide it)
+    if (bend_frames || ur)
+        plat_log("audio: %d underruns this song (%.1f ms skipped); whammy %d frames, avg %.0f us, slowest %d us; buffer %d us",
+                 ur, ur * 512 * 1000.0 / AUDIO_RATE, bend_frames, bend_frames ? (double)bend_us / bend_frames : 0,
+                 bend_worst, 512 * 1000000 / AUDIO_RATE);
     underruns_logged = underruns;
     bend_us = bend_frames = bend_worst = 0;
 }

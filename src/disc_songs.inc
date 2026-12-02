@@ -1091,6 +1091,37 @@ static void song_mark(const char * low)
     }
 }
 
+// An unpacked PC install's extra song paks: mods put the downloaded songs in DATA/ as a<Name>_song.pak.xen, with
+// their audio in DATA/MUSIC. The songlist does not mention them, so find them by name and keep the ones with a full
+// three-file stem set. (Chart-only paks are left alone: there is nothing to play.)
+static bool disc_dir_has(const Disc * d, const char * sub, const char * want)
+{
+    char dir[1200];
+    snprintf(dir, sizeof(dir), "%s/%s", d->dir, sub);
+    DIR * dp = opendir(dir);
+    if (!dp)
+        return false;
+    bool found = false;
+    struct dirent * de;
+    while (!found && (de = readdir(dp))) {
+        if (strcasecmp(de->d_name, want) == 0)
+            found = true;
+    }
+    closedir(dp);
+    return found;
+}
+
+static bool disc_dlc_audio(const Disc * d, const char * name)
+{
+    char f[300];
+    for (int i = 1; i <= 3; i++) {
+        snprintf(f, sizeof(f), "%s_%d.fsb.xen", name, i);
+        if (!disc_dir_has(d, "DATA/MUSIC", f))
+            return false;
+    }
+    return true;
+}
+
 static int songs_worker(void * arg)
 {
     (void)arg;
@@ -1107,19 +1138,40 @@ static int songs_worker(void * arg)
     if (q)
         qs_read(&all, q, n);
     free(q);
-    QV list = qv_section(qb("gh_songlist")), props = qv_section(qb("permanent_songlist_props"));
-    int ns = qv_count(list);
+    // The disc's songs and the downloaded ones (the PC all-in-one's DLC paks): one key each, the second list's
+    // duplicates skipped. The props live under permanent_songlist_props on a plain disc, and under the download
+    // list's own on a mod, so every table is tried
+    static const char * const list_names[2] = {"gh_songlist", "download_songlist"};
+    static const char * const prop_names[4] = {"permanent_songlist_props", "download_songlist_props",
+                                               "gh_songlist_props", "songlist_props"};
+    uint32_t keys[1024];
+    int ns = 0;
+    for (int l = 0; l < 2; l++) {
+        QV list = qv_section(qb(list_names[l]));
+        int n = qv_count(list);
+        for (int i = 0; i < n && ns < (int)(sizeof(keys) / sizeof(keys[0])); i++) {
+            uint32_t k = qv_key(qv_at(list, i));
+            bool dup = false;
+            for (int j = 0; j < ns && !dup; j++)
+                dup = keys[j] == k;
+            if (!dup)
+                keys[ns++] = k;
+        }
+    }
+    #define SONG_PROPS(k, s) do { \
+        (s) = (QV){0}; \
+        for (int pn_ = 0; pn_ < 4 && !(s).t; pn_++) { \
+            QV props_ = qv_section(qb(prop_names[pn_])); \
+            uint32_t it_ = 0, mk_; QV v_; \
+            while (qv_member(props_, &it_, &mk_, &v_)) \
+                if (mk_ == (k)) { (s) = v_; break; } \
+        } \
+    } while (0)
     int left = 0;
     for (int i = 0; i < ns; i++) {
         char low[64];
-        uint32_t k = qv_key(qv_at(list, i));
-        QV s = {0}, v;
-        uint32_t it = 0, mk;
-        while (qv_member(props, &it, &mk, &v))
-            if (mk == k) {
-                s = v;
-                break;
-            }
+        QV s;
+        SONG_PROPS(keys[i], s);
         const char * nm = qv_str(qv_get(s, "name"));
         if (!nm)
             continue;
@@ -1133,14 +1185,9 @@ static int songs_worker(void * arg)
     songs_done_n = 0;
     int made = 0;
     for (int i = 0; i < ns && !songs_stop; i++) {
-        uint32_t k = qv_key(qv_at(list, i));
-        QV s = {0}, v;
-        uint32_t it = 0, mk;
-        while (qv_member(props, &it, &mk, &v))
-            if (mk == k) {
-                s = v;
-                break;
-            }
+        uint32_t k = keys[i];
+        QV s;
+        SONG_PROPS(k, s);
         const char * nm = qv_str(qv_get(s, "name"));
         if (!nm)
             continue;
@@ -1187,6 +1234,73 @@ static int songs_worker(void * arg)
         } else if (!songs_stop)
             song_mark(low);                         // (one that can't be made isn't tried at every start)
         songs_done_n++;
+    }
+    // the downloaded paks an unpacked PC mod brought (not in any songlist)
+    if (d.dir[0] && !songs_stop) {
+        static const char * const sub[2] = {"DATA", "DATA/COMPRESSED/SONGS"};
+        static const struct { const char * low, * title, * artist; } known[] = {
+            {"dlc1123", "Gives You Hell", "The All-American Rejects"},
+            {"dlc1212", "Afterlife", "Avenged Sevenfold"},
+            {"lettereberockl", "Letterbomb", "Green Day"},
+            {"llama", "Llama", "Phish"},
+            {"oyemiamor", "Oye Mi Amor", "Mana"},
+            {"rehab", "Rehab", "Amy Winehouse"},
+            {"roundabout", "Roundabout", "Yes"},
+        };
+        for (int s = 0; s < 2 && !songs_stop; s++) {
+            char dd[1200];
+            snprintf(dd, sizeof(dd), "%s/%s", d.dir, sub[s]);
+            DIR * dp = opendir(dd);
+            if (!dp)
+                continue;
+            struct dirent * de;
+            while (!songs_stop && (de = readdir(dp))) {
+                size_t ln = strlen(de->d_name);
+                if (ln < 15 || strcasecmp(de->d_name + ln - 13, "_song.pak.xen"))
+                    continue;
+                char name[128];
+                size_t nn = ln - 13;
+                if (nn >= sizeof(name))
+                    nn = sizeof(name) - 1;
+                memcpy(name, de->d_name, nn);
+                name[nn] = 0;
+                // the mod's a<Name>_song.pak.xen prefix
+                if (s == 0 && name[0] == 'a' && name[1] >= 'A' && name[1] <= 'Z')
+                    memmove(name, name + 1, strlen(name));
+                char low[128];
+                size_t j = 0;
+                for (; name[j] && j < sizeof(low) - 1; j++)
+                    low[j] = (char)tolower((unsigned char)name[j]);
+                low[j] = 0;
+                if (!strncmp(low, "tut_", 4) || strstr(low, "debug") || strstr(low, "test") || song_done(low))
+                    continue;
+                if (!disc_dlc_audio(&d, name))
+                    continue;
+                const char * title = name, * artist = "Unknown Artist";
+                for (int k = 0; k < (int)(sizeof(known) / sizeof(known[0])); k++)
+                    if (!strcmp(low, known[k].low)) {
+                        title = known[k].title;
+                        artist = known[k].artist;
+                        break;
+                    }
+                songs_all_n++;
+                snprintf(songs_status, sizeof(songs_status), "%s", title);
+                shrink_wait();
+                char out[400];
+                if (make_song(&d, low, name, title, artist, "", "Downloaded", 0, &all, out, sizeof(out))) {
+                    song_mark(low);
+                    made++;
+                    int nx = (songs_qtail + 1) % 16;
+                    while (nx == songs_qhead && !songs_stop)
+                        plat_sleep_us(200000);
+                    snprintf(songs_queue[songs_qtail], sizeof(songs_queue[0]), "%s", out);
+                    songs_qtail = nx;
+                } else if (!songs_stop)
+                    song_mark(low);
+                songs_done_n++;
+            }
+            closedir(dp);
+        }
     }
     plat_log("disc songs: %d made", made);
     free(all.s);

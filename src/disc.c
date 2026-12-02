@@ -43,6 +43,7 @@ typedef struct {
 #endif
     int64_t base;           // where the XDVDFS volume starts
     uint32_t root, root_size;
+    char dir[1024];         // an unpacked disc/mod folder (DATA/... files inside), or ""
 } Disc;
 
 static bool rd(Disc * d, int64_t off, void * buf, size_t n)
@@ -74,9 +75,24 @@ static float bef(const uint8_t * p)
     return f;
 }
 
+static void disc_close(Disc * d);
+
 static bool disc_open(Disc * d, const char * path)
 {
     memset(d, 0, sizeof(*d));
+#ifdef __vita__
+    d->fd = -1;
+#elif !defined(_WIN32)
+    d->fd = -1;
+#endif
+    struct stat st;
+    if (stat(path, &st) == 0 && S_ISDIR(st.st_mode)) {
+        snprintf(d->dir, sizeof(d->dir), "%s", path);
+        size_t n = strlen(d->dir);
+        while (n > 1 && d->dir[n - 1] == '/')
+            d->dir[--n] = 0;
+        return true;
+    }
 #ifdef __vita__
     d->fd = sceIoOpen(path, SCE_O_RDONLY, 0);
     if (d->fd < 0)
@@ -100,11 +116,14 @@ static bool disc_open(Disc * d, const char * path)
             return d->root_size > 0 && d->root_size < (1 << 24);
         }
     }
+    disc_close(d);
     return false;
 }
 
 static void disc_close(Disc * d)
 {
+    if (d->dir[0])
+        return;
 #ifdef __vita__
     if (d->fd >= 0)
         sceIoClose(d->fd);
@@ -187,11 +206,193 @@ static bool disc_locate(Disc * d, const char * path, uint32_t * fsec, uint32_t *
     return true;
 }
 
+static uint8_t * disc_read_file(const char * path, uint32_t * out_size)
+{
+    *out_size = 0;
+    FILE * f = fopen(path, "rb");
+    if (!f)
+        return NULL;
+    fseek(f, 0, SEEK_END);
+    long sz = ftell(f);
+    fseek(f, 0, SEEK_SET);
+    if (sz < 0 || sz > (200u << 20)) {
+        fclose(f);
+        return NULL;
+    }
+    uint8_t * b = malloc((size_t)sz ? (size_t)sz : 1);
+    if (!b || fread(b, 1, (size_t)sz, f) != (size_t)sz) {
+        free(b);
+        fclose(f);
+        return NULL;
+    }
+    fclose(f);
+    *out_size = (uint32_t)sz;
+    return b;
+}
+
+static uint8_t * chnk_decode_buf(const uint8_t * in, uint32_t size, uint32_t * out_size)
+{
+    if (size < 24 || memcmp(in, "CHNK", 4) != 0) {
+        uint8_t * b = malloc(size ? size : 1);
+        if (b && size)
+            memcpy(b, in, size);
+        *out_size = size;
+        return b;
+    }
+    size_t total = 0, maxc = 0;
+    for (uint32_t p = 0; (uint64_t)p + 24 <= size;) {
+        if (memcmp(in + p, "CHNK", 4) != 0)
+            break;
+        uint32_t hs = be32(in + p + 4), cs = be32(in + p + 8), next = be32(in + p + 12), us = be32(in + p + 20);
+        if ((uint64_t)p + hs + cs > size || us > (4u << 20))
+            break;
+        total += us;
+        maxc = cs > maxc ? cs : maxc;
+        if (!next || (uint64_t)p + next >= size)
+            break;
+        p += next;
+    }
+    uint8_t * out = malloc(total ? total : 1), * c = malloc(maxc ? maxc : 1);
+    if (!out || !c) {
+        free(out);
+        free(c);
+        *out_size = 0;
+        return NULL;
+    }
+    size_t n = 0;
+    for (uint32_t p = 0; (uint64_t)p + 24 <= size;) {
+        if (memcmp(in + p, "CHNK", 4) != 0)
+            break;
+        uint32_t hs = be32(in + p + 4), cs = be32(in + p + 8), next = be32(in + p + 12), us = be32(in + p + 20);
+        if ((uint64_t)p + hs + cs > size || us > (4u << 20) || n + us > total)
+            break;
+        memcpy(c, in + p + hs, cs);
+        z_stream z;
+        memset(&z, 0, sizeof(z));
+        if (inflateInit2(&z, -15) != Z_OK)
+            break;
+        z.next_in = c;
+        z.avail_in = cs;
+        z.next_out = out + n;
+        z.avail_out = (uInt)(total - n);
+        int r = inflate(&z, Z_FINISH);
+        n += z.total_out;
+        inflateEnd(&z);
+        if (r != Z_STREAM_END && r != Z_OK && r != Z_BUF_ERROR)
+            break;
+        if (!next || (uint64_t)p + next >= size)
+            break;
+        p += next;
+    }
+    free(c);
+    *out_size = (uint32_t)n;
+    return out;
+}
+
+static uint8_t * disc_unpacked_dir(Disc * d, const char * path, uint32_t * out_size)
+{
+    char p[1200];
+    const char * alts[8] = {path, NULL, NULL, NULL, NULL, NULL, NULL, NULL};
+    char a1[900], a2[900], a3[900], a4[900], a5[900], a6[900], a7[900];
+    const char * comp = strstr(path, "DATA/COMPRESSED/");
+    if (comp) {
+        snprintf(a1, sizeof(a1), "DATA/%s", comp + strlen("DATA/COMPRESSED/"));
+        alts[1] = a1;
+        const char * songs = strstr(path, "DATA/COMPRESSED/SONGS/");
+        if (songs) {
+            const char * base = songs + strlen("DATA/COMPRESSED/SONGS/");
+            snprintf(a2, sizeof(a2), "DATA/%s", base);
+            alts[2] = a2;
+            // DLC/mod packs are often named a<name>_song.pak.xen in DATA/
+            snprintf(a3, sizeof(a3), "DATA/a%s", base);
+            alts[3] = a3;
+            // also try case-preserving name from the "a" prefixed file on disk by scanning common pattern
+            char low[256];
+            snprintf(low, sizeof(low), "%s", base);
+            for (int i = 0; low[i]; i++)
+                if (low[i] >= 'A' && low[i] <= 'Z') low[i] += 32;
+            snprintf(a4, sizeof(a4), "DATA/%s", low);
+            alts[4] = a4;
+            snprintf(a5, sizeof(a5), "DATA/a%s", low);
+            alts[5] = a5;
+        }
+    }
+    if (strstr(path, "DATA/COMPRESSED/PAK/qb.pab.xen")) {
+        snprintf(a6, sizeof(a6), "DATA/PAK/qb.pab.xen");
+        alts[6] = a6;
+    }
+    // mod music may be under MUSIC/ with same name; path is usually already DATA/MUSIC/...
+    if (strstr(path, "DATA/MUSIC/")) {
+        snprintf(a7, sizeof(a7), "%s", path);
+        alts[7] = a7;
+    }
+    for (int i = 0; i < 8; i++) {
+        if (!alts[i])
+            continue;
+        snprintf(p, sizeof(p), "%s/%s", d->dir, alts[i]);
+        uint32_t sz = 0;
+        uint8_t * raw = disc_read_file(p, &sz);
+        if (!raw)
+            continue;
+        uint8_t * out = chnk_decode_buf(raw, sz, out_size);
+        free(raw);
+        if (out)
+            return out;
+    }
+    // The PC mods put DLC paks in DATA/ with their original capitals (aDLC1123_song.pak.xen) while the importer
+    // builds the name from the props' lower-case key. Linux and the Vita's card are case-sensitive, so match the
+    // basename without case (and with the mod's "a" prefix)
+    {
+        const char * base = strrchr(path, '/');
+        base = base ? base + 1 : path;
+        char want[300], want_a[320];
+        size_t wn = 0;
+        for (; base[wn] && wn < sizeof(want) - 1; wn++)
+            want[wn] = (char)tolower((unsigned char)base[wn]);
+        want[wn] = 0;
+        snprintf(want_a, sizeof(want_a), "a%s", want);
+        static const char * const sub[2] = {"DATA", "DATA/MUSIC"};
+        for (int s = 0; s < 2; s++) {
+            char dd[1200];
+            snprintf(dd, sizeof(dd), "%s/%s", d->dir, sub[s]);
+            DIR * dp = opendir(dd);
+            if (!dp)
+                continue;
+            struct dirent * de;
+            while ((de = readdir(dp))) {
+                char have[300];
+                size_t hn = 0;
+                for (; de->d_name[hn] && hn < sizeof(have) - 1; hn++)
+                    have[hn] = (char)tolower((unsigned char)de->d_name[hn]);
+                have[hn] = 0;
+                if (strcmp(have, want) && strcmp(have, want_a))
+                    continue;
+                snprintf(p, sizeof(p), "%s/%s", dd, de->d_name);
+                uint32_t sz = 0;
+                uint8_t * raw = disc_read_file(p, &sz);
+                if (!raw)
+                    continue;
+                uint8_t * out = chnk_decode_buf(raw, sz, out_size);
+                free(raw);
+                if (out) {
+                    closedir(dp);
+                    return out;
+                }
+            }
+            closedir(dp);
+        }
+    }
+    *out_size = 0;
+    return NULL;
+}
+
 // a DATA/COMPRESSED file unpacked straight from the disc, a chunk at a time: only the unpacked file (sized exactly
 // from the chunks' headers first) and one packed chunk are in memory, never the whole packed file beside it. The
 // Vita's heap is 96 MB and a venue's pak unpacks to as much as 63 MB. Same result as disc_file + unchnk
 static uint8_t * disc_unpacked(Disc * d, const char * path, uint32_t * out_size)
 {
+    if (d->dir[0])
+        return disc_unpacked_dir(d, path, out_size);
     uint32_t sec, size;
     *out_size = 0;
     if (!disc_locate(d, path, &sec, &size) || size > (200u << 20))

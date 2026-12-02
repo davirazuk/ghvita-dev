@@ -16,7 +16,8 @@
 #include "plat.h"
 #include "wtcam_table.inc"
 
-enum { CT_STATIC, CT_TWO, CT_HAND, CT_ORBIT, CT_PAN, CT_ZOOM2, CT_QUICK };
+enum { CT_STATIC, CT_TWO, CT_HAND, CT_ORBIT, CT_PAN, CT_ZOOM2, CT_QUICK, CT_ORBITMORPH, CT_THREEPOS,
+       CT_FOURPOS, CT_STEP, CT_SPLINE, CT_ENCORE };
 
 typedef struct {
     uint32_t name, type, dof;
@@ -74,7 +75,9 @@ bool wtcam_load(const char * zone)
     snprintf(W.zone, sizeof(W.zone), "%s", zone);
     static const char * const ctls[] = {"CameraCuts_StaticCamControl", "CameraCuts_TwoCam", "CameraCuts_HandCam",
                                         "CameraCuts_Orbit", "CameraCuts_Pan", "CameraCuts_HandCamZoom2",
-                                        "CameraCuts_QuickZoom"};
+                                        "CameraCuts_QuickZoom", "CameraCuts_OrbitAndMorphTwoCam",
+                                        "CameraCuts_ThreePos", "CameraCuts_FourPos", "CameraCuts_SpecialStepMove",
+                                        "CameraCuts_SplineMorph", "CameraCuts_Encore"};
     char line[512];
     Shot * s = NULL;
     while (fgets(line, sizeof(line), f)) {
@@ -477,12 +480,36 @@ bool wtcam_view(double t, WtView * out)
         hand = true;
         apos = 0.01f, arot = -0.01f;                 // (SetHandCamDriftOnly: the drift without the shake)
         break;
+    case CT_ORBITMORPH:
+        out->u = len > 0 ? secs / len : 0;
+        hand = true;
+        apos = 0.01f, arot = -0.01f;
+        break;
+    case CT_THREEPOS:
+    case CT_FOURPOS:
+        // (the extra positions aren't in the shot: the stored pair is eased as a step move)
+        out->u = smooth(secs - 1.0f);
+        hand = true;
+        break;
+    case CT_STEP:
+        out->u = smooth(secs - 1.0f);
+        hand = true;
+        break;
+    case CT_SPLINE:
+        out->u = len > 0 ? smooth(secs / len) : 0;
+        hand = true;
+        break;
+    case CT_ENCORE:
+        out->u = 0;
+        hand = true;
+        apos = 0.01f, arot = -0.01f;
+        break;
     default:                                         // CT_HAND, CT_STATIC
         out->u = 0;
         hand = s->ctl == CT_HAND;
         break;
     }
-    if (s->ctl == CT_ORBIT && len > 0) {
+    if ((s->ctl == CT_ORBIT || s->ctl == CT_ORBITMORPH) && len > 0) {
         // ccam_orbit about the up axis through what it's on: orbit degrees over the shot
         float ang = s->orbit * 3.14159265f / 180 * secs / len, ca = cosf(ang), sa = sinf(ang);
         WtCam * w = &out->b;

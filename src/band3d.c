@@ -79,6 +79,7 @@ struct Band3D {
     // is a jump, which showed as snapping arms and a singer skipping across the stage
     float prev[256][12], root_s[3];
     bool have_prev, walking;
+    int blend_left;             // frames still blending from the previous loop's pose (a song change), 0 when done
     float centre[2];            // where the loops' hips stand on average (x, z), each frame brought back over it
     float steady[3];            // the hips' stillest point in the model's space (steady_point): what's centred
     bool centred;
@@ -1482,6 +1483,16 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
 #endif
         int pb = m->anchor_bone[2];
         float pt[3] = {M[pb][3], M[pb][7], M[pb][11]};
+        if (m->blend_left > 0 && gap >= 0 && gap < 0.2) {
+            // a song's loop changing: ease out of the old loop's last pose over a few frames, so the new clip's first
+            // frame (which can be anywhere) doesn't teleport the whole figure
+            float u = 1 - (float)m->blend_left / 10, k = u * u * (3 - 2 * u);
+            for (int bn = 0; bn < m->nbones; bn++)
+                for (int q = 0; q < 12; q++)
+                    M[bn][q] = m->prev[bn][q] + (M[bn][q] - m->prev[bn][q]) * k;
+            m->blend_left--;
+        } else if (m->blend_left > 0)
+            m->blend_left = 0;
         if (m->have_prev && gap >= 0 && gap < 0.2) {
             float steps = (float)(gap * 60);
             steps = steps < 0.5f ? 0.5f : steps > 4 ? 4 : steps;
@@ -2478,6 +2489,7 @@ void band3d_song(Band3D * m, const char * rocker, const char * song)
 #endif
     if (!strcmp(m->song, song))
         return;
+    bool had_pose = m->have_prev;       // (the last frame of the loop it was playing)
     band3d_release(m);                  // (the worker done with its frames first)
     if (m->mats_own) {
         free(m->mats);
@@ -2538,6 +2550,8 @@ void band3d_song(Band3D * m, const char * rocker, const char * song)
         m->layer_own = m->layer[0];
         m->layer[0] = lay;
     }
-    m->have_prev = false;
+    // (the pose from before the swap stays as the ease's start: the new loop is blended into it over the first
+    // frames instead of the whole figure teleporting to the new clip's first pose)
+    m->blend_left = had_pose ? 10 : 0;
     plat_log("band3d: %s plays %s's own loop (%d ms)", rocker, song, (int)((plat_now_us() - t0) / 1000));
 }
