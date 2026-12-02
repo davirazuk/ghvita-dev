@@ -122,6 +122,9 @@ static void model_dirs(const char * name)
     FILE * f = NULL;
     if (dd) {
         snprintf(p, sizeof(p), "%s%s.b3d", dd, name);
+#ifdef __EMSCRIPTEN__
+        plat_wait_asset(p);     // the model's pack: it comes down before the file is looked for
+#endif
         f = fopen(p, "rb");
     }
     if (f) {

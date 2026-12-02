@@ -1586,6 +1586,9 @@ const char * disc_venue_dir(void)
         snprintf(venue_dir, sizeof(venue_dir), "%sdisc/venue3d/", dirs[i]);
         char done[600];
         snprintf(done, sizeof(done), "%sdone.txt", venue_dir);
+#ifdef __EMSCRIPTEN__
+        plat_wait_asset(done);  // the page's World Tour venue pack: fetch it before looking
+#endif
         FILE * f = fopen(done, "r");
         if (f) {
             fclose(f);
@@ -1961,6 +1964,9 @@ int disc_cameras(const char * zone, DiscCam * out, int max)
         return 0;
     char path[600];
     snprintf(path, sizeof(path), "%s%s.cam", dir, zone);
+#ifdef __EMSCRIPTEN__
+    plat_wait_asset(path);      // its camera track is in the venue's pack
+#endif
     FILE * f = fopen(path, "r");
     if (!f)
         return 0;

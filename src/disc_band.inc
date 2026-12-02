@@ -3082,6 +3082,9 @@ bool disc_song_frames(const char * rocker, const char * song, int role, bool fem
         return false;
     char path[800], line[200];
     snprintf(path, sizeof(path), "%ssong/%s.rig", dir, rocker);
+#ifdef __EMSCRIPTEN__
+    plat_wait_asset(path);      // the per-song rig comes down on demand
+#endif
     long n = 0;
     uint8_t * rig = NULL;
     {
@@ -3118,6 +3121,9 @@ bool disc_song_frames(const char * rocker, const char * song, int role, bool fem
     if (!ok)
         return false;
     snprintf(path, sizeof(path), "%ssong/songs.txt", dir);
+#ifdef __EMSCRIPTEN__
+    plat_wait_asset(path);
+#endif
     FILE * f = fopen(path, "r");
     if (!f)
         return false;
@@ -3142,6 +3148,9 @@ bool disc_song_frames(const char * rocker, const char * song, int role, bool fem
     int nc = role == 1 ? 1 : 3;
     for (int i = 0; i < nc && ok; i++) {
         snprintf(path, sizeof(path), "%ssong/clips/%08x.ska", dir, want[i]);
+#ifdef __EMSCRIPTEN__
+        plat_wait_asset(path);
+#endif
         FILE * cf = fopen(path, "rb");
         ok = cf != NULL;
         if (ok) {
@@ -3525,6 +3534,9 @@ const char * disc_band_dir(void)
         snprintf(dir, sizeof(dir), "%sdisc/band3d/", dirs[i]);
         char done[700];
         snprintf(done, sizeof(done), "%sband.txt", dir);
+#ifdef __EMSCRIPTEN__
+        plat_wait_asset(done);  // the page's World Tour band pack: fetch it before looking
+#endif
         FILE * f = fopen(done, "r");
         if (f) {
             fclose(f);

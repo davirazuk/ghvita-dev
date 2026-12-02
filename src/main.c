@@ -9638,9 +9638,9 @@ int main(void)
     player_init();
     config_load();
 #ifdef __EMSCRIPTEN__
-    // The browser starts in the sprite-picture band view, which works on every WebGL driver. The 3D World
-    // Tour band and venues are still shipped, and OPTIONS > BAND LOOK switches to them when the GPU can do it.
-    cfg.band_pictures = 1;
+    // The browser now ships World Tour's own band and venues (assets/disc), so start on the real 3D stage.
+    // OPTIONS > BAND LOOK still switches back to the sprite-picture view on a weak WebGL driver.
+    cfg.band_pictures = 0;
     cfg.stage_only = 0;
 #endif
     career_load();
@@ -9653,10 +9653,11 @@ int main(void)
     res_load();
     STEP("after res_load");
 #ifdef __EMSCRIPTEN__
-    // Start the 3D downloads while the player is still on the title screen; nothing waits for them here.
+    // Start the 3D downloads while the player is still on the title screen; nothing waits for them here. The
+    // markers are fetched by disc_band_dir/disc_venue_dir before this; these warm the first model and venue packs.
     EM_ASM({ if (window.__ghNeedAsset) {
-        window.__ghNeedAsset('assets/band3d/guitarist.b3d');
-        window.__ghNeedAsset('assets/venue3d/studio.v3d');
+        window.__ghNeedAsset('assets/disc/band3d/guitarist_axel.b3d');
+        window.__ghNeedAsset('assets/disc/venue3d/ballpark.v3d');
         window.__ghNeedAsset('data/songs/ignition/song.ogg');
     } });
 #endif
