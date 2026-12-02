@@ -765,7 +765,15 @@ static void song_play(double from, double lead_in)
                     ready = false;
             if (ready || plat_now_us() >= until)
                 break;
+#ifdef __EMSCRIPTEN__
+            // The browser has no decoder threads: pump the rings here instead of sleeping on silence.
+            audio_pump();
+            if (plat_now_us() >= until)
+                break;
+            plat_sleep_us(1000);
+#else
             plat_sleep_us(2000);
+#endif
         }
     }
     pthread_mutex_lock(&mix_lock);
