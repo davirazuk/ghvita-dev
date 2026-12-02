@@ -89,6 +89,7 @@ bool ls_load(const char * zone)
         return false;
     char path[700];
     snprintf(path, sizeof(path), "%s%s.lsh", vd, zone);
+    plat_wait_asset(path);      // the page's venue pack
     FILE * f = fopen(path, "r");
     if (!f)
         return false;

@@ -42,6 +42,7 @@ static const char * const file_headers[] = {auth, "Accept: application/octet-str
 #define RAW "https://raw.githubusercontent.com/davirazuk/ghvita/builds"
 static const char * const web_headers[] = {"Accept: application/octet-stream", NULL};
 static bool web_mode;           // the offer came the web's way: fetched without the token too
+static bool pc_delta;           // a PC's update-from-<build>.zip: only the changed files, not the whole package
 
 // a PC's own release and what's in it: Windows a zip of the game, Linux the AppImage (only when run as one)
 #if defined(_WIN32)
@@ -171,10 +172,28 @@ static int release_check(void)
         int vs = http_fetch(&vr, &vb, &vl, err, sizeof(err));
         int version = vs == 200 && vb ? atoi(vb) : 0;
         free(vb);
-        int64_t sz = version > 0 ? http_head_size(WEB "/releases/download/" PC_TAG "/" PC_ASSET, NULL) : -1;
+        const char * asset = PC_ASSET;
+        int64_t sz = -1;
+        // Only what changed since this build: the whole package is hundreds of MB of art that hasn't moved. Windows
+        // merges a partial GHVita/ folder over the install; Linux's AppRun runs the updated binary from the data
+        // folder with the changed files over the AppImage's art. A build with no delta gets the whole package.
+        char delta[64];
+        snprintf(delta, sizeof(delta), "update-from-%d.zip", GHV_BUILD);
+        pc_delta = false;
+        if (version > GHV_BUILD) {
+            snprintf(url, sizeof(url), WEB "/releases/download/" PC_TAG "/%s", delta);
+            sz = http_head_size(url, NULL);
+            if (sz >= 0) {
+                asset = delta;
+                pc_delta = true;
+                plat_log("update: the %d MB delta, not the whole game", (int)(sz / 1048576));
+            }
+        }
+        if (sz < 0 && version > 0)
+            sz = http_head_size(WEB "/releases/download/" PC_TAG "/" PC_ASSET, NULL);
         if (version > 0 && sz >= 0) {
             web_mode = true;
-            snprintf(asset_url, sizeof(asset_url), "%s", WEB "/releases/download/" PC_TAG "/" PC_ASSET);
+            snprintf(asset_url, sizeof(asset_url), WEB "/releases/download/" PC_TAG "/%s", asset);
             offered_size = sz;
             plat_log("update: this is build %d, the PC's latest is %d (web)", GHV_BUILD, version);
             if (version > GHV_BUILD) {
@@ -283,19 +302,34 @@ static int release_check(void)
     int version = t[0] == 'v' ? atoi(t + 1) : 0;
 #ifdef PC_TAG
     {
-        // the PC's release: its version.txt says the build, PC_ASSET is the whole game
-        char vurl[300] = "";
+        // the PC's release: its version.txt says the build. The small delta for this build when the release has one
+        // (update-from-<build>.zip), the whole package otherwise: Windows merges it over the install, Linux runs
+        // its binary from the data folder with its changed files over the AppImage's art.
+        char vurl[300] = "", full_url[300] = "";
+        int64_t full_size = 0;
+        char want[64];
+        snprintf(want, sizeof(want), "update-from-%d.zip", GHV_BUILD);
+        pc_delta = false;
         const Json * assets = json_get(j, "assets");
         for (const Json * a = assets ? assets->child : NULL; a; a = a->next) {
             const char * n = json_str(json_get(a, "name"), "", name, sizeof(name));
             if (!strcmp(n, "version.txt"))
                 snprintf(vurl, sizeof(vurl), "%s", json_str(json_get(a, "url"), "", link, sizeof(link)));
             if (!strcmp(n, PC_ASSET)) {
+                snprintf(full_url, sizeof(full_url), "%s", json_str(json_get(a, "url"), "", link, sizeof(link)));
+                full_size = (int64_t)json_num(json_get(a, "size"), 0);
+            }
+            if (want[0] && !strcmp(n, want)) {
                 snprintf(asset_url, sizeof(asset_url), "%s", json_str(json_get(a, "url"), "", link, sizeof(link)));
                 offered_size = (int64_t)json_num(json_get(a, "size"), 0);
+                pc_delta = true;
             }
         }
         json_free(j);
+        if (!asset_url[0] && full_url[0]) {
+            snprintf(asset_url, sizeof(asset_url), "%s", full_url);
+            offered_size = full_size;
+        }
         version = 0;
         if (vurl[0] && asset_url[0]) {
             char * vb = NULL;
@@ -582,6 +616,32 @@ static int get_thread(void * arg)
     state = UP_UNPACKING;
     char why[160] = "";
 #if defined(PC_TAG) && !defined(_WIN32)
+    if (pc_delta) {
+        // only the changed files: kept in the data folder (the AppImage can't be written to). AppRun runs this
+        // binary with those files over the AppImage's art, so the next start is the new build.
+        char ldir[300], exe[400];
+        path_of(ldir, sizeof(ldir), "linux");
+        wipe(ldir);
+        snprintf(exe, sizeof(exe), "%s/GHVita/GHVita", ldir);
+        bool ok = dl_extract_archive(zip, ldir, why, sizeof(why));
+        FILE * ef = ok ? fopen(exe, "rb") : NULL;
+        if (ef)
+            fclose(ef);
+        else {
+            ok = false;
+            if (!why[0])
+                snprintf(why, sizeof(why), "the update has no game in it");
+        }
+        remove(zip);
+        if (!ok) {
+            wipe(ldir);
+            fail(why[0] ? why : "the update wouldn't unpack");
+            return 0;
+        }
+        chmod(exe, 0755);
+        state = UP_READY;
+        return 0;
+    }
     // the AppImage is the whole game: kept as it came, made runnable
     struct stat lst;
     bool kept = stat(zip, &lst) == 0 && lst.st_size > 1000000;
@@ -725,9 +785,31 @@ void update_install(void)
 {
 #if defined(PC_TAG) && !defined(_WIN32)
     {
-        // the new AppImage in the old one's place (a running file can be replaced on Linux), then started instead
         const char * me = getenv("APPIMAGE");
-        char img[320], res[320], tmp[600];
+        char res[320];
+        if (pc_delta) {
+            // the changed files are already beside the songs: start again, and AppRun picks the new binary up
+            path_of(res, sizeof(res), "result.txt");
+            FILE * rf = fopen(res, "w");
+            if (rf) {
+                fprintf(rf, "ok 1\n");
+                fclose(rf);
+            }
+            plat_log("update: starting build %d from the data folder", offered);
+            if (me)
+                execl(me, me, (char *)NULL);
+            char exe[400];
+            path_of(exe, sizeof(exe), "linux/GHVita/GHVita");
+            execl(exe, exe, (char *)NULL);
+            fail("couldn't start the updated game");
+            return;
+        }
+        // the new AppImage in the old one's place (a running file can be replaced on Linux), then started instead
+        char img[320], tmp[600];
+        // a full AppImage is newer than any data-folder delta it replaces: don't let AppRun keep running that one
+        char stale[300];
+        path_of(stale, sizeof(stale), "linux");
+        wipe(stale);
         path_of(img, sizeof(img), "GHVita.AppImage");
         path_of(res, sizeof(res), "result.txt");
         bool ok = me && me[0];

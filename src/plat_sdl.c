@@ -44,6 +44,7 @@
 #include <emscripten.h>
 #endif
 #include "audio.h"
+#include "dl.h"
 #include "plat.h"
 #include "songs.h"          // cfg: the keyboard's remappable keys
 #ifdef __ANDROID__
@@ -1505,6 +1506,7 @@ void plat_swap(void)
 #ifdef __EMSCRIPTEN__
     EM_ASM({ window.__ghFrames = (window.__ghFrames||0) + 1; });
     audio_pump();
+    dl_pump();                  // the song search and its downloads, where there are no worker threads
 #endif
     if (pending_shot[0]) {
         if (getenv("GHV_HANDLOG"))
@@ -1769,10 +1771,9 @@ void plat_thread(const char * name, int (*fn)(void * arg), void * arg, int core)
 #ifdef __EMSCRIPTEN__
     // WebAssembly here has no pthreads (GitHub Pages cannot send the COOP/COEP headers SharedArrayBuffer needs).
     // The jobs that end are done now, in place (the game waited for the sounds' forever); the decoders are run by
-    // the main loop (audio_pump), the band's posing by band3d_draw itself, and the rest (downloads, the mic, the
-    // network) aren't in the browser
+    // the main loop (audio_pump), the band's posing by band3d_draw itself, and the downloader by dl_pump
     (void)core;
-    static const char * const now[] = {"sounds", "replay_prune", "replay_clean"};
+    static const char * const now[] = {"sounds", "replay_prune", "replay_clean", "dl_tidy"};
     for (size_t i = 0; i < sizeof(now) / sizeof(now[0]); i++)
         if (strcmp(name, now[i]) == 0) {
             fn(arg);

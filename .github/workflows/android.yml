@@ -117,6 +117,8 @@ jobs:
           python3 tools/disc_bake.py
           cp assets/disc_bake.bin $G/disc_bake.bin
           rm -rf $G/disc $G/update_token
+          # the full APK: its unpack replaces the art wholesale. The update APK below has no such marker, and merges
+          touch $G/full_pack
 
       - name: Build the APK
         run: |
@@ -125,6 +127,40 @@ jobs:
           gradle --no-daemon assembleRelease
           cp app/build/outputs/apk/release/app-release.apk "$GITHUB_WORKSPACE/GHVita-android.apk"
           ls -la "$GITHUB_WORKSPACE/GHVita-android.apk"
+
+      - name: The small update APK (the code and only the art that changed)
+        env:
+          PUB_TOKEN: ${{ secrets.PUB_TOKEN }}
+        run: |
+          # A phone that already has the art doesn't download it again: this APK has no full_pack marker, so the
+          # app's unpack merges its few files over the art on the phone. The whole APK stays for fresh installs,
+          # and for a release whose World Tour content moved (apk_update.py then says no, and this is skipped).
+          G=android/app/src/main/assets/ghv
+          mkdir -p /tmp/oldman deltas /tmp/ghv-full
+          cp -a "$G/." /tmp/ghv-full/
+          for b in $(seq $((GHV_BUILD > 8 ? GHV_BUILD - 8 : 1)) $((GHV_BUILD - 1))); do
+            gh release download android -p "manifest-$b.txt" -D /tmp/oldman --clobber 2>/dev/null \
+              || GH_TOKEN="$PUB_TOKEN" gh release download android -R davirazuk/ghvita -p "manifest-$b.txt" -D /tmp/oldman --clobber 2>/dev/null \
+              || echo "no manifest for build $b"
+          done
+          if python3 tools/apk_update.py "$G" "$GHV_BUILD" /tmp/oldman deltas; then
+            rm -rf "$G"
+            mkdir -p "$G"
+            while IFS= read -r f; do
+              [ -n "$f" ] || continue
+              mkdir -p "$G/$(dirname "$f")"
+              cp "/tmp/ghv-full/$f" "$G/$f"
+            done < deltas/update-files.txt
+            cp deltas/update-removed.txt "$G/removed.txt"
+            rm -f "$G/full_pack" "$G/update_token"
+            (cd android && gradle --no-daemon assembleRelease)
+            cp android/app/build/outputs/apk/release/app-release.apk "$GITHUB_WORKSPACE/GHVita-android-update.apk"
+            ls -la "$GITHUB_WORKSPACE/GHVita-android-update.apk"
+          else
+            echo "no small update APK this build: phones take the whole one"
+          fi
+          # the full art back for anything later in the job
+          rm -rf "$G" && mkdir -p "$G" && cp -a /tmp/ghv-full/. "$G/"
 
       - uses: actions/upload-artifact@v4
         with:
@@ -141,10 +177,12 @@ jobs:
           # in this repo too, for the Actions page's record
           gh release view android >/dev/null 2>&1 || gh release create android --prerelease --title "GH Vita for Android" --notes "The Android build of GH Vita (sideload the APK). Rebuilt by the Android workflow; not the Vita's update."
           echo $GHV_BUILD > version.txt
-          gh release upload android GHVita-android.apk version.txt --clobber
+          gh release upload android GHVita-android.apk version.txt deltas/* --clobber
+          [ ! -f GHVita-android-update.apk ] || gh release upload android GHVita-android-update.apk --clobber
           gh release edit android --prerelease --notes "GH Vita for Android, build $GHV_BUILD ($(git rev-parse --short HEAD)). Sideload GHVita-android.apk. Songs and saves live in Android/data/org.ghvita.app/files."
           # the release the phone's updater reads: the public repo's "android" (pre-release, never "latest")
           GH_TOKEN="$PUB_TOKEN" gh release view android -R davirazuk/ghvita >/dev/null 2>&1 \
             || GH_TOKEN="$PUB_TOKEN" gh release create android -R davirazuk/ghvita --prerelease --title "GH Vita for Android" --notes "Sideload GHVita-android.apk. It updates itself after that."
-          GH_TOKEN="$PUB_TOKEN" gh release upload android -R davirazuk/ghvita GHVita-android.apk version.txt --clobber
+          GH_TOKEN="$PUB_TOKEN" gh release upload android -R davirazuk/ghvita GHVita-android.apk version.txt deltas/* --clobber
+          [ ! -f GHVita-android-update.apk ] || GH_TOKEN="$PUB_TOKEN" gh release upload android -R davirazuk/ghvita GHVita-android-update.apk --clobber
           GH_TOKEN="$PUB_TOKEN" gh release edit android -R davirazuk/ghvita --prerelease --notes "GH Vita for Android, build $GHV_BUILD ($(git rev-parse --short HEAD)). Sideload GHVita-android.apk. Songs and saves live in Android/data/org.ghvita.app/files."

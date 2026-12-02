@@ -1601,12 +1601,21 @@ static bool cine_clear_now(int shot, int who, float side)
     return true;
 }
 
+// true while the World Tour track's own camera is the show. Its drummer and guitar close-ups are re-framed by our
+// own shots (cine_shots) instead: those are the shots where the track's camera stood inside the kit, or framed the
+// guitarist's body rather than the hand. Everything about the drawing has to agree on this, or the band is drawn
+// round the track's pivot while the lens is ours.
+static bool wt_track_cam(void)
+{
+    return G.wt && G.wtv_ok && G.cine_shot != CS_DRUMS && G.cine_shot != CS_FRET && G.cine_shot != CS_NECK;
+}
+
 // a member standing in the close shot's line of sight, nearer the camera than the one it's on: left out of the shot
 static bool cine_in_the_way(int r)
 {
     if (G.cine_shot < 0 || G.cine_shot == CS_LINE)
         return false;
-    if (G.wt && G.wtv_ok) {
+    if (wt_track_cam()) {
         // World Tour's shot: whoever stands right by its lens (inside them the picture is their insides)
         float mk[3];
         cine_mark(r, mk);
@@ -1718,13 +1727,18 @@ static void cine_direct(double beat, bool solo)
                          look >= 0 ? "" : " (placed)");
 #endif
             }
-            // the track's drummer close-ups can stand inside the kit, and its guitarist close-ups frame the body:
-            // our own shots for those, the track's own for everything else
+            // The track's drummer and guitar shots are re-framed by our own close shots; everything else keeps the
+            // track's own camera. The cutoffs come from the shipped .cam2 files, not from guesswork: its drummer
+            // close-ups are 44-59 degrees (the old <=32 rule never matched one, so the drummer's new framing never
+            // ran), its guitarist/bassist ones 16-39 (goth's are 27 and 39, so <=24 matched none there either).
+            // The 70-80 degree shots are the whole stage from behind the kit: those stay as World Tour filmed them.
+            float fov = G.wtv.a.hfov;
+            int on = look >= 0 ? look : lock;    // who the shot frames (-1: placed in the world)
             int shot = CS_MEDIUM;
-            if (G.wtv.a.look == 0 && G.wtv.a.bone <= 1 && G.wtv.a.hfov >= 5 && G.wtv.a.hfov <= 32)
+            if (on == 0 && fov >= 5 && fov <= 60)
                 shot = CS_DRUMS;
-            else if (G.wtv.a.look >= 2 && G.wtv.a.bone >= 1 && G.wtv.a.hfov >= 5 && G.wtv.a.hfov <= 24)
-                shot = CS_FRET;
+            else if (on >= 2 && fov >= 5 && fov <= 47)
+                shot = fov <= 30 ? CS_FRET : CS_NECK;   // the wider ones: the hand and the chest together
             G.cine_shot = shot;
             if (shot != CS_MEDIUM)
                 G.cine_len = 4;          // (the procedural close-ups ease over their own few beats)
@@ -1960,7 +1974,7 @@ static CineCam cine_cam(double beat)
 {
     // the venue's own camera track is the show, but the drummer and the fret hand are framed by our own shots: the
     // track's drum close-ups can stand inside the kit, and its guitarist shots frame the body, not the hand
-    if (G.wt && G.wtv_ok && G.cine_shot != CS_DRUMS && G.cine_shot != CS_FRET)
+    if (wt_track_cam())
         return wt_cam;
     if (G.cine_real >= 0 && G.cine_real < G.nreal) {
         // the venue's own camera, exactly: its eye, its line of sight and its lens (the picture centred on that line)
@@ -2061,7 +2075,7 @@ static void cine_mark(int r, float m[3])
 // middle of the band for the shot of them all
 static void cine_target(float at[3])
 {
-    if (G.wt && G.wtv_ok) {
+    if (wt_track_cam()) {
         memcpy(at, G.wt_pivot, sizeof(G.wt_pivot));
         return;
     }
@@ -3872,7 +3886,7 @@ static void draw_band(double beat)
                     if (getenv("GHV_AIMLOG"))
                         fprintf(stderr, "aim r%d shot %d head %d at %.2f %.2f %.2f cy %.0f\n", r, G.cine_shot, head, at[0], at[1], at[2], cc.cy);
 #endif
-                    if (G.wt && G.wtv_ok && G.wtv.a.look == r) {
+                    if (wt_track_cam() && G.wtv.a.look == r) {
                         // World Tour's lookat: the shot's bone of them, live, in the stage's axes
                         int b = G.wtv.a.bone;
                         float bt[3], mk2[3];
@@ -3890,7 +3904,7 @@ static void draw_band(double beat)
                             fprintf(stderr, "aim r%d bone%d anchor %.2f %.2f %.2f mark %.2f %.2f %.2f aim %.2f %.2f %.2f\n", r, b, bt[0], bt[1], bt[2], mk2[0], mk2[1], mk2[2], G.wt_aim[0], G.wt_aim[1], G.wt_aim[2]);
 #endif
                     }
-                    bool real_shot = (G.cine_real >= 0 && G.cine_real < G.nreal && G.real[G.cine_real].lookat < 0) || (G.wt && G.wtv_ok);
+                    bool real_shot = (G.cine_real >= 0 && G.cine_real < G.nreal && G.real[G.cine_real].lookat < 0) || wt_track_cam();
                     if (G.cine_real >= 0 && G.cine_real < G.nreal && G.real[G.cine_real].lookat >= 0) {
                         // the venue's shot keeps their head or chest framed
                         band3d_anchor(m3, &d3, G.real[G.cine_real].anchor, at);
@@ -3899,7 +3913,7 @@ static void draw_band(double beat)
                     if (real_shot) {
                         // the venue's own shot: the camera's fixed point, from their spot, in their own axes
                         float rt[3], mk[3], w[3];
-                        if (G.wt && G.wtv_ok)
+                        if (wt_track_cam())
                             cine_target(rt);
                         else
                             real_target(rt, NULL);

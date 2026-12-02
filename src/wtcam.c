@@ -69,6 +69,7 @@ bool wtcam_load(const char * zone)
         return false;
     char path[600];
     snprintf(path, sizeof(path), "%s%s.cam2", disc_venue_dir(), zone);
+    plat_wait_asset(path);      // the page's venue pack: the director's own shots come down on demand
     FILE * f = fopen(path, "r");
     if (!f)
         return false;

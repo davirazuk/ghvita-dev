@@ -68,6 +68,7 @@ bool dl_extract_archive(const char * file, const char * dir, char * err, size_t 
 void dl_mkdirs(const char * path);
 void dl_safe_part(char * s);                        // a name off the web as one the memory card takes
 void dl_more(void);                                 // the next page of the last search
+void dl_pump(void);                                 // browser: the downloader's workers, one step from the main loop
 bool dl_searching(void);
 bool dl_can_more(void);
 // the results: lock while reading them (a search replaces them)

@@ -257,6 +257,22 @@ public class GHVitaActivity extends SDLActivity {
         return c.getInputStream();
     }
 
+    // the art is already unpacked on this phone, so an update APK (code and only the art that changed) is enough
+    private boolean haveContent() {
+        return new java.io.File(getFilesDir(), "assets/.build").exists();
+    }
+
+    // a release has this file (a HEAD: no download, no token on GitHub's plain web addresses)
+    private boolean webExists(String url) {
+        try {
+            java.net.HttpURLConnection c = open(url, null, "application/octet-stream");
+            c.setRequestMethod("HEAD");
+            return c.getResponseCode() == 200;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
     private InputStream raw(String name) throws Exception {
         if (webRaw)
             return web(RAW + name);
@@ -275,6 +291,9 @@ public class GHVitaActivity extends SDLActivity {
         try {
             latest = Integer.parseInt(readAll(web(WEB + "version.txt")).trim());
             apk = WEB + "GHVita-android.apk";
+            // the small one first: the whole APK is hundreds of MB of art this phone already has
+            if (haveContent() && webExists(WEB + "GHVita-android-update.apk"))
+                apk = WEB + "GHVita-android-update.apk";
             viaWeb = looked = true;
         } catch (Exception e) {
             android.util.Log.w("GHVita", "release check (web)", e);
@@ -307,14 +326,18 @@ public class GHVitaActivity extends SDLActivity {
             if (code == 200) {
                 org.json.JSONObject rel = new org.json.JSONObject(readAll(rc.getInputStream()));
                 org.json.JSONArray assets = rel.getJSONArray("assets");
-                String ver = null;
+                String ver = null, small = null;
                 for (int i = 0; i < assets.length(); i++) {
                     org.json.JSONObject a = assets.getJSONObject(i);
                     if (a.getString("name").equals("GHVita-android.apk"))
                         apk = a.getString("url");
+                    if (a.getString("name").equals("GHVita-android-update.apk"))
+                        small = a.getString("url");
                     if (a.getString("name").equals("version.txt"))
                         ver = a.getString("url");
                 }
+                if (small != null && haveContent())
+                    apk = small;
                 if (apk != null && ver != null) {
                     latest = Integer.parseInt(readAll(asset(ver, token)).trim());
                     looked = true;
@@ -575,10 +598,15 @@ public class GHVitaActivity extends SDLActivity {
             if (n > 0 && new String(b, 0, n).equals(want))
                 return;
         }
-        // the last build's art out first: what this one no longer has stayed behind for good (renamed and dropped
-        // files from every build there's been)
-        wipe(root);
+        // A full APK has every file: the last build's art out first, so what it no longer has doesn't stay behind.
+        // An update APK carries only the files that changed (no full_pack marker): those go over what's already
+        // here, and the phone's art doesn't get wiped and re-copied every update.
+        boolean full = assetExists("ghv/full_pack");
+        if (full)
+            wipe(root);
         copy(getAssets(), "ghv", root);
+        if (!full)
+            removeStale(root);
         OutputStream out = new FileOutputStream(stamp);
         out.write(want.getBytes());
         out.close();
@@ -586,6 +614,30 @@ public class GHVitaActivity extends SDLActivity {
         File ext = getExternalFilesDir(null);
         if (ext != null)
             new File(ext, "songs").mkdirs();
+    }
+
+    private boolean assetExists(String name) {
+        try {
+            InputStream in = getAssets().open(name);
+            in.close();
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    // an update APK's list of files this build no longer has (paths inside the art folder)
+    private void removeStale(File root) {
+        try {
+            for (String rel : readAll(getAssets().open("ghv/removed.txt")).split("\n")) {
+                rel = rel.trim();
+                if (rel.isEmpty() || rel.startsWith("/") || rel.contains(".."))
+                    continue;
+                wipe(new File(root, rel));
+            }
+        } catch (Exception e) {
+            // no list: nothing to remove
+        }
     }
 
     private static void wipe(File f) {

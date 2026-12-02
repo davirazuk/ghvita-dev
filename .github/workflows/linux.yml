@@ -21,6 +21,7 @@ jobs:
     timeout-minutes: 60
     env:
       GH_TOKEN: ${{ github.token }}
+      PUB_TOKEN: ${{ secrets.PUB_TOKEN }}
       APPIMAGE_EXTRACT_AND_RUN: 1
     steps:
       - uses: actions/checkout@v4
@@ -52,6 +53,7 @@ jobs:
           D=AppDir
           mkdir -p $D/usr/bin $D/usr/share/ghvita/assets $D/usr/share/applications $D/usr/share/icons/hicolor/256x256/apps
           cp build/ghvita $D/usr/bin/ghvita
+          echo "$GHV_BUILD" > $D/usr/share/ghvita/build.txt   # AppRun only runs a newer data-folder update
           # the newest game release (vN), not GitHub's "latest": another kind of release can be that
           gh release download "$(gh release list --limit 60 --exclude-drafts --json tagName -q '[.[].tagName | select(test("^v[0-9]+$"))] | sort_by(.[1:] | tonumber) | last')" --pattern GHVita.vpk --dir /tmp/last
           mkdir -p /tmp/last/x && (cd /tmp/last/x && unzip -q ../GHVita.vpk)
@@ -75,10 +77,24 @@ jobs:
           #!/bin/sh
           # the art inside the AppImage; songs and saves in ~/GHVita (the AppImage itself can't be written to)
           HERE="$(dirname "$(readlink -f "$0")")"
-          export GHV_ASSETS="$HERE/usr/share/ghvita/assets"
           export GHV_DATA="${GHV_DATA:-$HOME/GHVita}"
           mkdir -p "$GHV_DATA/songs"
           cd "$GHV_DATA" || exit 1
+          # a small update (update-from-<build>.zip) leaves only a new binary and the files that changed here:
+          # run it, with the rest of the art still the AppImage's (links made fresh: the mount point moves)
+          UP="$GHV_DATA/update/linux/GHVita"
+          UP_BUILD="$(cat "$UP/build.txt" 2>/dev/null || echo 0)"
+          HERE_BUILD="$(cat "$HERE/usr/share/ghvita/build.txt" 2>/dev/null || echo 0)"
+          if [ -x "$UP/GHVita" ] && [ "$UP_BUILD" -gt "$HERE_BUILD" ] 2>/dev/null; then
+            MERGE="$GHV_DATA/update/linux/assets"
+            mkdir -p "$MERGE"
+            [ ! -d "$UP/assets" ] || cp -a "$UP/assets/." "$MERGE/"
+            cp -rsn "$HERE/usr/share/ghvita/assets/." "$MERGE/" 2>/dev/null
+            export GHV_ASSETS="$MERGE"
+            export LD_LIBRARY_PATH="$UP/lib:$HERE/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+            exec "$UP/GHVita" "$@"
+          fi
+          export GHV_ASSETS="$HERE/usr/share/ghvita/assets"
           exec "$HERE/usr/bin/ghvita" "$@"
           SH
           sed -i 's/^          //' AppRun
@@ -89,6 +105,22 @@ jobs:
             --icon-file $D/usr/share/icons/hicolor/256x256/apps/ghvita.png --custom-apprun AppRun --output appimage
           find . -maxdepth 1 -name '*.AppImage' ! -name 'GHVita-x86_64.AppImage' -exec mv -f {} GHVita-x86_64.AppImage \;
           ls -la GHVita-x86_64.AppImage
+
+      - name: Small updates for the PCs already out there (only the files that changed)
+        run: |
+          # The AppImage stays the fresh install. An update is update-from-<build>.zip: a new binary and just the
+          # files that changed, which AppRun runs from ~/GHVita/update/linux with the AppImage's art behind them.
+          mkdir -p out/GHVita /tmp/oldman deltas
+          cp build/ghvita out/GHVita/GHVita
+          echo "$GHV_BUILD" > out/GHVita/build.txt
+          cp -a AppDir/usr/share/ghvita/assets out/GHVita/assets
+          for b in $(seq $((GHV_BUILD > 8 ? GHV_BUILD - 8 : 1)) $((GHV_BUILD - 1))); do
+            gh release download linux -p "manifest-$b.txt" -D /tmp/oldman --clobber 2>/dev/null \
+              || GH_TOKEN="$PUB_TOKEN" gh release download linux -R davirazuk/ghvita -p "manifest-$b.txt" -D /tmp/oldman --clobber 2>/dev/null \
+              || echo "no manifest for build $b: its PCs get the whole AppImage"
+          done
+          python3 tools/pc_updates.py out/GHVita "$GHV_BUILD" /tmp/oldman deltas
+          ls -lh deltas
 
       - name: Check it starts (on a virtual screen, its songs folder made in ~/GHVita)
         run: |
@@ -112,10 +144,10 @@ jobs:
           # in this repo too, for the Actions page's record
           gh release view linux >/dev/null 2>&1 || gh release create linux --prerelease --title "GH Vita for Linux" --notes "The Linux build of GH Vita."
           echo $GHV_BUILD > version.txt
-          gh release upload linux GHVita-x86_64.AppImage version.txt --clobber
+          gh release upload linux GHVita-x86_64.AppImage version.txt deltas/* --clobber
           gh release edit linux --prerelease --notes "GH Vita for Linux, build $GHV_BUILD ($(git rev-parse --short HEAD)). Download GHVita-x86_64.AppImage, make it executable (chmod +x, or Properties > Allow executing) and run it. Songs and saves go in ~/GHVita/songs. It updates itself after that."
           # the release the PC's updater reads: the public repo's "linux" (pre-release, never "latest")
           GH_TOKEN="$PUB_TOKEN" gh release view linux -R davirazuk/ghvita >/dev/null 2>&1 \
             || GH_TOKEN="$PUB_TOKEN" gh release create linux -R davirazuk/ghvita --prerelease --title "GH Vita for Linux" --notes "The Linux game (AppImage). It updates itself."
-          GH_TOKEN="$PUB_TOKEN" gh release upload linux -R davirazuk/ghvita GHVita-x86_64.AppImage version.txt --clobber
+          GH_TOKEN="$PUB_TOKEN" gh release upload linux -R davirazuk/ghvita GHVita-x86_64.AppImage version.txt deltas/* --clobber
           GH_TOKEN="$PUB_TOKEN" gh release edit linux -R davirazuk/ghvita --prerelease --notes "GH Vita for Linux, build $GHV_BUILD ($(git rev-parse --short HEAD)). Download GHVita-x86_64.AppImage, make it executable (chmod +x, or Properties > Allow executing) and run it. Songs and saves go in ~/GHVita/songs. It updates itself after that."

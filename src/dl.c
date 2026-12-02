@@ -11,6 +11,9 @@
 #include <archive_entry.h>
 #ifdef __vita__
 #include <un7zip.h>
+#ifdef __EMSCRIPTEN__
+#include "web_zip.h"
+#endif
 #endif
 #include "dl.h"
 #include "json.h"
@@ -1756,6 +1759,21 @@ static void solid_close(void * user, FILE * f)
 bool dl_extract_archive(const char * file, const char * dir, char * err, size_t err_size)
 {
     dl_mkdirs(dir);
+#ifdef __EMSCRIPTEN__
+    // no libarchive here: ZIPs (the usual Clone Hero package) go through zlib; .sng and Rock Band's CON/LIVE
+    // packages never reach this function, they have their own native readers
+    FILE * probe = fopen(file, "rb");
+    unsigned char magic[4] = {0};
+    if (probe) {
+        size_t got = fread(magic, 1, sizeof(magic), probe);
+        (void)got;
+        fclose(probe);
+    }
+    if (!memcmp(magic, "PK\03\04", 4))
+        return web_zip_extract(file, dir, err, err_size);
+    snprintf(err, err_size, "the browser can unpack ZIP and .sng songs, not RAR or 7-Zip yet");
+    return false;
+#endif
 #ifdef __vita__
     // the Vita's libarchive has no LZMA: 7-Zip packages go through un7zip
     FILE * f = fopen(file, "rb");
@@ -2296,6 +2314,39 @@ static int job_thread(void * arg)
     }
     return 0;
 }
+
+#ifdef __EMSCRIPTEN__
+// The browser has no worker threads (GitHub Pages can't send the headers SharedArrayBuffer needs). The main loop
+// calls this once a frame instead: a pending search, a cover, or the next queued song. The network waits inside
+// these are Asyncify sleeps, so the page stays alive while one runs; jobs go one at a time rather than three.
+void dl_pump(void)
+{
+    if (!started)
+        return;
+    if (want.pending) {
+        do_search();
+        return;
+    }
+    if (cover_pending) {
+        do_cover();
+        return;
+    }
+    Job * next = NULL;
+    pthread_mutex_lock(&lock);
+    for (int i = 0; i < job_count; i++)
+        if (jobs[i].state == JOB_QUEUED && (!next || jobs[i].bumps < next->bumps))
+            next = &jobs[i];
+    if (next)
+        next->state = JOB_DOWNLOADING;
+    pthread_mutex_unlock(&lock);
+    if (!next)
+        return;
+    run_job(next);
+    pthread_mutex_lock(&lock);
+    dl_save_locked();
+    pthread_mutex_unlock(&lock);
+}
+#endif
 
 // ------------------------------------------------------------------------------------------------- chart updates
 // Songs from Chorus remember the chart's md5 ("chorus:<md5>"). A chart its charter has updated has a new md5 under the

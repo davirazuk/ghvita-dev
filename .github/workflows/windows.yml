@@ -23,6 +23,7 @@ jobs:
         shell: msys2 {0}
     env:
       GH_TOKEN: ${{ github.token }}
+      PUB_TOKEN: ${{ secrets.PUB_TOKEN }}
     steps:
       - name: Keep Git from rewriting text assets
         shell: pwsh
@@ -88,6 +89,22 @@ jobs:
           (cd out && zip -qr ../GHVita-windows.zip GHVita)
           ls -la GHVita-windows.zip
 
+      - name: Small updates for the PCs already out there (only the files that changed)
+        run: |
+          # A PC's updater used to fetch the whole zip for every build: hundreds of MB of art that hadn't moved.
+          # It now takes update-from-<its build>.zip when the release has one, so make one for each of the last few
+          # builds. Their manifests come with the release (a small text file each); the full zip is still there for
+          # a fresh install and for a build too far back.
+          mkdir -p /tmp/oldman deltas
+          for b in $(seq $((GHV_BUILD > 8 ? GHV_BUILD - 8 : 1)) $((GHV_BUILD - 1))); do
+            [ "$b" -ge 1 ] 2>/dev/null || continue
+            gh release download windows -p "manifest-$b.txt" -D /tmp/oldman --clobber 2>/dev/null \
+              || GH_TOKEN="$PUB_TOKEN" gh release download windows -R davirazuk/ghvita -p "manifest-$b.txt" -D /tmp/oldman --clobber 2>/dev/null \
+              || echo "no manifest for build $b: its PCs get the full zip"
+          done
+          python3 tools/pc_updates.py out/GHVita "$GHV_BUILD" /tmp/oldman deltas
+          ls -lh deltas
+
       - name: Smoke test (a missing DLL stops it before the first log line, as SDL3.dll did)
         run: |
           printf '90 quit\n' > /tmp/smoke.txt
@@ -117,10 +134,10 @@ jobs:
           # in this repo too, for the Actions page's record
           gh release view windows >/dev/null 2>&1 || gh release create windows --prerelease --title "GH Vita for Windows" --notes "The Windows build of GH Vita."
           echo $GHV_BUILD > version.txt
-          gh release upload windows GHVita-windows.zip version.txt --clobber
+          gh release upload windows GHVita-windows.zip version.txt deltas/* --clobber
           gh release edit windows --prerelease --notes "GH Vita for Windows, build $GHV_BUILD ($(git rev-parse --short HEAD)). Download GHVita-windows.zip, unzip it anywhere and run GHVita.exe. It updates itself after that."
           # the release the PC's updater reads: the public repo's "windows" (pre-release, never "latest")
           GH_TOKEN="$PUB_TOKEN" gh release view windows -R davirazuk/ghvita >/dev/null 2>&1 \
             || GH_TOKEN="$PUB_TOKEN" gh release create windows -R davirazuk/ghvita --prerelease --title "GH Vita for Windows" --notes "The Windows game (zip). It updates itself."
-          GH_TOKEN="$PUB_TOKEN" gh release upload windows -R davirazuk/ghvita GHVita-windows.zip version.txt --clobber
+          GH_TOKEN="$PUB_TOKEN" gh release upload windows -R davirazuk/ghvita GHVita-windows.zip version.txt deltas/* --clobber
           GH_TOKEN="$PUB_TOKEN" gh release edit windows -R davirazuk/ghvita --prerelease --notes "GH Vita for Windows, build $GHV_BUILD ($(git rev-parse --short HEAD)). Download GHVita-windows.zip, unzip it anywhere and run GHVita.exe. It updates itself after that."

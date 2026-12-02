@@ -47,6 +47,7 @@ bool wtcrowd_load(const char * zone)
     snprintf(C.zone, sizeof(C.zone), "%s", zone);
     char path[700], line[300];
     snprintf(path, sizeof(path), "%s%s.crp", vd, zone);
+    plat_wait_asset(path);      // the page's venue pack
     FILE * f = fopen(path, "r");
     if (!f)
         return false;
@@ -60,6 +61,7 @@ bool wtcrowd_load(const char * zone)
     }
     fclose(f);
     snprintf(path, sizeof(path), "%s%s.crq", vd, zone);
+    plat_wait_asset(path);
     f = fopen(path, "r");
     if (!f)
         return false;
