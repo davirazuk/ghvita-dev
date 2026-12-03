@@ -10,6 +10,12 @@
 - Verification: native syntax check and `git diff --check` pass; the browser C build completes as build 766 in
   `/tmp/opencode/build-web-animfix`. This environment's Chromium has no WebGL context, so visual playback still needs a device
   or browser run.
+- Windows: the user also requires the SmartScreen/unsigned-app block fixed. `windows.yml` now signs `GHVita.exe` with
+  Authenticode (SHA-256 plus an RFC 3161 timestamp), verifies the signature before packaging, and fails instead of silently
+  publishing an unsigned build. It needs `WINDOWS_PFX_BASE64` (the trusted certificate's `.pfx` encoded in base64) and
+  `WINDOWS_PFX_PASSWORD` in the dev repo's Actions secrets. No certificate or signing credentials were present locally or in
+  the workflow. A self-signed certificate does not remove the warning; use a trusted Authenticode certificate, EV if immediate
+  SmartScreen trust on a managed PC is required (ordinary OV signatures build reputation over time).
 
 ## The neck-hand vibration, root cause 2026-12-01 (after 753 the user still saw it)
 
