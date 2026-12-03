@@ -1,5 +1,16 @@
 # FUTURE_CLAUDE.md — read this before working on this repo
 
+## Band playing-animation regression 2026-12-03
+
+- The user reported that guitarists no longer strummed and the drummer no longer played after the loop-transition change.
+- Reverted the `8d9bbe4` carry-over of the previous song loop's pose (`blend_left`) in `src/band3d.c`. A song-loop swap once
+  again resets `have_prev`, so the old pose cannot hold down the newly selected playing loop. Camera, DLC, audio and held-stick
+  changes are untouched; the drummer animation matrices in the new held-stick `.b3d` files were checked byte-for-byte against
+  the previous assets and are unchanged.
+- Verification: native syntax check and `git diff --check` pass; the browser C build completes as build 766 in
+  `/tmp/opencode/build-web-animfix`. This environment's Chromium has no WebGL context, so visual playback still needs a device
+  or browser run.
+
 ## The neck-hand vibration, root cause 2026-12-01 (after 753 the user still saw it)
 
 - MEASURE the rendered hand, not the chart values. New test switch GHV_HANDPOS (band3d.c, after posing) prints each
