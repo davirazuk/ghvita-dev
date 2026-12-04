@@ -27,8 +27,15 @@
   the song and a photo.
 - Committed assets/disc/ui + soundcheck venue (game-derived; this follows the existing shipped-bake practice but
   conflicts with hard rule 4. The user has not been asked about it yet).
-- Still open: browser pack for disc/ui + soundcheck (site index.html __ghLazy venue3d group; __ghNeedAsset must route
-  "/disc/ui/"); full-rate band animations (new bake format); Vita 60 fps tuning needs log.txt from the card.
+- Full-rate band loops (f3875ef): band3d_song poses a song's own guitar/bass loop at 48 steps a bar (nframes
+  3*48+16 = 160, nframes_own keeps the model's 64); guitar_frames(..., steps); band3d_steps(m) = (nframes-16)/3;
+  game.c groove uses it, jump frames offset jo = 3*steps-48, fret-hand layers (16) scaled in band3d.c; the wild alt
+  loop is off while a 48-step loop is in (band3d_frames(m,true) = 0). GHV_STEPS16=1 = old behaviour for tests.
+  +6 ms posing per guitarist on PC. Songs without their own loop still use the bake's 16 steps (the default clips
+  aren't shipped as .ska).
+- Browser: site gets pk_wtui_000 + pk_wtsoundcheck_00{0,1,2} in the venue3d group, and __ghNeedAsset routes
+  "/disc/ui/" to venue3d (site commit 03fb3d5). Not run in a browser here (no Chromium installed).
+- Vita 60 fps: ~/vita-backup/data/ghvita/log.txt is from Oct 30 (pre-3D band), no use; needs a fresh log.txt.
 
 ## Vita graphics memory halved, DXT, band shine 2026-12-03 (late)
 
