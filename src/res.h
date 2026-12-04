@@ -33,6 +33,7 @@ typedef struct {
     Atlas * stage;                      // what the venue adds to its picture (tools/mkstage.py)
     Font * ui;
     Font * title;
+    Font * fire;                        // World Tour's chosen-item face (its fire), NULL without the player's disc
     Tex * bg_title, * bg_menu, * bg_results, * bg_stage, * logo, * vignette, * hands;
     Tex * crowd[6];                     // GHWT's crowd from behind, a row per mood (tools/crowd.py)
     Sound * snd[SND_COUNT];
@@ -90,3 +91,6 @@ void res_band_free(void);
 void ui_sound(int which);
 // a background picture that fills the screen (they sit in the top-left 960x544 of a 1024x1024 texture)
 void draw_background(Tex * t, uint32_t color);
+
+// World Tour's own fonts in place of the game's, where the player's disc gave them (disc_ui_import: disc/ui/wt_*)
+void res_wt_fonts(void);

@@ -8,6 +8,7 @@ enum { ALIGN_LEFT, ALIGN_CENTER, ALIGN_RIGHT };
 typedef struct Font Font;
 
 Font * font_load(const char * png, const char * fnt);
+void font_fallback(Font * f, Font * fb);        // letters f hasn't come from fb (same line height)
 // y is the top of the line; size is the line's height in pixels on screen. Returns the width drawn.
 float font_draw(Font * f, const char * text, float x, float y, float size, uint32_t color, int align);
 float font_width(Font * f, const char * text, float size);

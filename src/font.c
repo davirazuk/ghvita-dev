@@ -15,8 +15,10 @@ typedef struct {
 struct Font {
     Tex * tex;
     int size, line, ascent;
+    float squeeze;              // drawn this much narrower (World Tour's wide menu face; 1 for the game's own)
     int count;
     Glyph * glyphs;
+    Font * fb;                  // where a letter this face hasn't comes from (World Tour's: the game's own), or NULL
     const Glyph * latin[256];   // the first 256 code points looked up once (fallbacks included): text is drawn every
                                 // frame, and a search per letter, twice a string, was most of the main thread's time
 };
@@ -42,6 +44,7 @@ Font * font_load(const char * png, const char * fnt)
     font->size = h[0];
     font->line = h[1];
     font->ascent = h[2];
+    font->squeeze = h[3] ? h[3] / 1000.0f : 1;
     font->count = count;
     font->glyphs = calloc(count, sizeof(Glyph));
     if (fread(font->glyphs, sizeof(Glyph), count, f) != count)
@@ -85,12 +88,18 @@ static const Glyph * find(const Font * f, uint32_t cp)
     return NULL;
 }
 
-static const Glyph * glyph_slow(const Font * f, uint32_t cp)
+static const Glyph * glyph_own(const Font * f, uint32_t cp)
 {
     const Glyph * g = find(f, cp);
     if (!g && cp >= 'a' && cp <= 'z')
         g = find(f, cp - 32);           // a capitals-only face
-    if (!g)
+    return g;
+}
+
+static const Glyph * glyph_slow(const Font * f, uint32_t cp)
+{
+    const Glyph * g = glyph_own(f, cp);
+    if (!g && !f->fb)
         g = find(f, '?');
     return g;
 }
@@ -101,16 +110,37 @@ static void font_index(Font * f)
         f->latin[c] = glyph_slow(f, c);
 }
 
-static const Glyph * glyph(const Font * f, uint32_t cp)
+// the letter, and the face it's drawn from: this one's, else the fallback's, else this one's '?'
+static const Glyph * glyph_in(Font * f, uint32_t cp, Font ** from)
 {
-    if (cp < 256)
-        return f->latin[cp];
-    const Glyph * g = find(f, cp);
-    if (!g && cp >= 'a' && cp <= 'z')
-        g = find(f, cp - 32);           // a capitals-only face
-    if (!g)
-        g = find(f, '?');
-    return g;
+    *from = f;
+    const Glyph * g = cp < 256 ? f->latin[cp] : glyph_own(f, cp);
+    if (g)
+        return g;
+    if (f->fb) {
+        g = cp < 256 ? f->fb->latin[cp] : glyph_own(f->fb, cp);
+        if (g) {
+            *from = f->fb;
+            return g;
+        }
+    }
+    return find(f, '?');
+}
+
+void font_fallback(Font * f, Font * fb)
+{
+    if (!f || fb == f)
+        return;
+    f->fb = fb;
+    font_index(f);
+}
+
+// a letter's advance in this face's units (a fallback's scaled to its line)
+static float adv_of(const Font * f, const Font * from, const Glyph * g)
+{
+    if (from == f)
+        return g->adv4 * 0.25f * f->squeeze;
+    return g->adv4 * 0.25f * from->squeeze * f->line / from->line;
 }
 
 float font_width(Font * f, const char * text, float size)
@@ -121,9 +151,10 @@ float font_width(Font * f, const char * text, float size)
         return 0;
     float scale = size / f->line, w = 0;
     while (*text) {
-        const Glyph * g = glyph(f, next_cp(&text));
+        Font * from;
+        const Glyph * g = glyph_in(f, next_cp(&text), &from);
         if (g)
-            w += g->adv4 * 0.25f * scale;
+            w += adv_of(f, from, g) * scale;
     }
     return w;
 }
@@ -137,22 +168,35 @@ float font_draw(Font * f, const char * text, float x, float y, float size, uint3
         x -= w / 2;
     else if (align == ALIGN_RIGHT)
         x -= w;
-    float scale = size / f->line;
+    Font * cur = f;
+    float scale = size / f->line, sx = scale * f->squeeze;
     float iw = 1.0f / f->tex->w, ih = 1.0f / f->tex->h;
     gfx_tex(f->tex);
     while (*text) {
-        const Glyph * g = glyph(f, next_cp(&text));
+        Font * from;
+        const Glyph * g = glyph_in(f, next_cp(&text), &from);
         if (!g)
             continue;
+        if (from != cur) {
+            // a letter of the fallback face: its own picture and scale (the same line height on the screen)
+            cur = from;
+            if (!cur->tex)
+                continue;
+            gfx_tex(cur->tex);
+            scale = size / cur->line;
+            sx = scale * cur->squeeze;
+            iw = 1.0f / cur->tex->w;
+            ih = 1.0f / cur->tex->h;
+        }
         if (g->w && g->h) {
-            float gx = x + g->ox * scale, gy = y + g->oy * scale, gw = g->w * scale, gh = g->h * scale;
+            float gx = x + g->ox * sx, gy = y + g->oy * scale, gw = g->w * sx, gh = g->h * scale;
             const float p[4][3] = {{gx, gy, 0}, {gx + gw, gy, 0}, {gx + gw, gy + gh, 0}, {gx, gy + gh, 0}};
             float u0 = g->x * iw, v0 = g->y * ih, u1 = (g->x + g->w) * iw, v1 = (g->y + g->h) * ih;
             const float uv[4][2] = {{u0, v0}, {u1, v0}, {u1, v1}, {u0, v1}};
             const uint32_t c[4] = {color, color, color, color};
             gfx_quad(p, uv, c);
         }
-        x += g->adv4 * 0.25f * scale;
+        x += g->adv4 * 0.25f * sx;
     }
     return w;
 }

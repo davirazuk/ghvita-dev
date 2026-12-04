@@ -39,6 +39,7 @@ typedef struct {
 enum { GAME_PLAYING, GAME_DONE, GAME_FAILED, GAME_PAUSE };
 
 bool game_start(Song * song, int part, int diff);
+extern void (*game_before_load)(void);         // called first by game_start (main.c lets the menus' stage go)
 bool game_vocal_part(void);                     // the part being played is the vocals
 bool game_touch_button_at(float x, float y);    // a song's own touch button (pause, Star Power) is there
 int game_audio_offset_ms(void);                 // the audio offset as the clock uses it (with the hardware's latency)

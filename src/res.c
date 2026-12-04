@@ -204,6 +204,50 @@ static void highway_offer(const char * file, void * user)
 }
 
 
+void res_wt_fonts(void)
+{
+    static bool done;
+    if (done)
+        return;
+    const char * dirs[2] = {plat_data_dir(), plat_asset_dir()};
+    for (int i = 0; i < 2 && !done; i++) {
+        char a[600], b[600];
+        snprintf(b, sizeof(b), "%sdisc/ui/wt_text.fnt", dirs[i]);
+#ifdef __EMSCRIPTEN__
+        if (i == 1) {
+            // the page's menu pack (an older page has none: no wait)
+            static const char * const all[] = {"wt_text.fnt", "wt_text.png", "wt_body.fnt", "wt_body.png", "wt_fire.fnt", "wt_fire.png"};
+            for (int k = 0; k < 6; k++) {
+                snprintf(a, sizeof(a), "%sdisc/ui/%s", dirs[i], all[k]);
+                plat_wait_asset(a);
+            }
+        }
+#endif
+        FILE * f = fopen(b, "rb");
+        if (!f)
+            continue;
+        fclose(f);
+        static const char * const names[3] = {"wt_text", "wt_body", "wt_fire"};
+        Font * got[3] = {NULL, NULL, NULL};
+        for (int k = 0; k < 3; k++) {
+            snprintf(a, sizeof(a), "%sdisc/ui/%s.png", dirs[i], names[k]);
+            snprintf(b, sizeof(b), "%sdisc/ui/%s.fnt", dirs[i], names[k]);
+            got[k] = font_load(a, b);
+        }
+        // (the game's own kept where one didn't load)
+        font_fallback(got[0], res.title);
+        font_fallback(got[1], res.ui);
+        font_fallback(got[2], res.title);
+        if (got[0])
+            res.title = got[0];
+        if (got[1])
+            res.ui = got[1];
+        res.fire = got[2];
+        done = got[0] != NULL;
+        plat_log("res: World Tour's fonts %s", done ? "in use" : "didn't load");
+    }
+}
+
 void res_load(void)
 {
     char a[512], b[512];

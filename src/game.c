@@ -612,6 +612,10 @@ static void pick_venue(const Song * song)
     G.cine_slot = -1000;
     G.venue_title = NULL;
     G.marks = NULL;
+#ifndef __vita__
+    if (!forced_venue && getenv("GHV_VENUE"))      // tests: this venue
+        forced_venue = getenv("GHV_VENUE");
+#endif
     if (!res.venue_count || (!forced_venue && strcmp(cfg.venue, "classic") == 0))
         return;
     const char * zone = NULL;
@@ -4741,8 +4745,12 @@ void game_duo_stop(void)
     duo.players = 0;
 }
 
+void (*game_before_load)(void);         // main.c: the menus' own 3D let go before a song's venue and band load
+
 bool game_start(Song * song, int part, int diff)
 {
+    if (game_before_load)
+        game_before_load();
     game_duo_stop();
 #ifndef __vita__
     if (getenv("GHV_SLOWLOAD"))         // tests: a device that takes this long to load a song (ms), as a Vita does

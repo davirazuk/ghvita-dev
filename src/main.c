@@ -253,6 +253,7 @@ static int hb_n;
 enum { WTUI_PANEL, WTUI_BANNER, WTUI_CARD, WTUI_BAR, WTUI_BOX, WTUI_N };
 static Tex * wt_ui(int which);
 static void wt_ui_draw(int which, float x, float y, float w, float h, uint32_t col);
+static void menu_back(uint32_t col);
 
 // the buttons' bar's back: World Tour's riveted leather strip (from the player's disc), else a dark fade
 static void help_bar_back(void)
@@ -434,6 +435,10 @@ static Tex * wt_ui(int which)
         for (int i = 0; i < 2 && !t[which]; i++) {
             char p[600];
             snprintf(p, sizeof(p), "%sdisc/ui/%s.png", dirs[i], names[which]);
+#ifdef __EMSCRIPTEN__
+            if (i == 1)
+                plat_wait_asset(p);     // (the page's menu pack)
+#endif
             FILE * f = fopen(p, "rb");
             if (f) {
                 fclose(f);
@@ -1107,7 +1112,7 @@ static void update_screen(void)
     plat_keep_awake();
     gfx_begin(0, 0, 0);
     gfx_2d();
-    draw_background(res.bg_menu, RGBA(255, 235, 215, 255));
+    menu_back(RGBA(255, 235, 215, 255));
     panel(180, 150, 600, 230);
     gfx_rect(180, 150, 600, 4, RGBA(215, 40, 25, 255));
     font_draw_shadow(res.title, "NEW BUILD AVAILABLE", SCREEN_W / 2, 170, 40, RGBA(255, 224, 145, 255), ALIGN_CENTER);
@@ -1426,6 +1431,100 @@ static void menu_rocker(int r, const char * name, int look, float cx, float cy, 
     }
 }
 
+// World Tour's main menu is its soundcheck stage seen through ui_mainmenu_camera (menu_cameras.qb), the list over it.
+// From the player's disc (disc/venue3d/soundcheck.*, imported with the venues); NULL: none there, the old backdrop.
+// Kept while the menus are up; let go when a song starts (the song's venue needs the memory).
+static Venue3D * wt_stage;
+static bool wt_stage_tried;
+static float wt_stage_eye[3], wt_stage_fwd[3], wt_stage_up[3], wt_stage_fov = 72;
+
+static bool wt_stage_load(void)
+{
+    if (wt_stage_tried)
+        return wt_stage != NULL;
+    wt_stage_tried = true;
+    char p[600], line[256];
+    FILE * f = NULL;
+    const char * dirs[2] = {plat_data_dir(), plat_asset_dir()};
+    for (int i = 0; i < 2 && !f; i++) {
+        snprintf(p, sizeof(p), "%sdisc/venue3d/soundcheck.cam2", dirs[i]);
+#ifdef __EMSCRIPTEN__
+        if (i == 1)
+            plat_wait_asset(p);
+#endif
+        f = fopen(p, "r");
+    }
+    bool cam = false;
+    while (f && !cam && fgets(line, sizeof(line), f)) {
+        int who;
+        cam = line[0] == 'C' && sscanf(line + 1, "%d %f %f %f %f %f %f %f %f %f %f", &who, &wt_stage_eye[0], &wt_stage_eye[1],
+                                       &wt_stage_eye[2], &wt_stage_fwd[0], &wt_stage_fwd[1], &wt_stage_fwd[2], &wt_stage_up[0],
+                                       &wt_stage_up[1], &wt_stage_up[2], &wt_stage_fov) == 11;
+    }
+    if (f)
+        fclose(f);
+    if (!cam)
+        return false;
+    int64_t t0 = plat_now_us();
+    wt_stage = venue3d_load("soundcheck");
+    plat_log("menu: World Tour's stage %s (%d ms)", wt_stage ? "loaded" : "not loaded", (int)((plat_now_us() - t0) / 1000));
+    return wt_stage != NULL;
+}
+
+static void wt_stage_free(void)
+{
+    venue3d_free(wt_stage);
+    wt_stage = NULL;
+    wt_stage_tried = false;
+}
+
+// the stage through World Tour's menu camera, a slow hand-held sway as its menus have. deeper: the other menus' camera
+// (ui_game_mode_camera: further in and lower, the set behind the boxes)
+static bool wt_stage_draw_at(bool deeper)
+{
+    if (!wt_stage_load())
+        return false;
+    float t = (float)now_s, f[3] = {wt_stage_fwd[0], wt_stage_fwd[1], wt_stage_fwd[2]};
+    static const float to_game_mode[3] = {-29.75f + 28.3445f, -0.05f - 0.476313f, 5.2f - 7.19577f};
+    float eye[3];
+    for (int i = 0; i < 3; i++)
+        eye[i] = wt_stage_eye[i] + (deeper ? to_game_mode[i] : 0);
+    float yaw = atan2f(-f[0], -f[2]) + 0.012f * sinf(t * 0.21f), pitch = asinf(f[1] < -1 ? 1 : f[1] > 1 ? -1 : -f[1]) + 0.008f * sinf(t * 0.17f);
+    float d = 4, rad = 3.14159265f / 180, th = tanf(wt_stage_fov * 0.5f * rad);
+    float cyw = cosf(yaw), syw = sinf(yaw), cp = cosf(pitch), sp = sinf(pitch);
+    float fa[3] = {-syw * cp, -sp, -cyw * cp}, at[3];
+    for (int i = 0; i < 3; i++)
+        at[i] = eye[i] + fa[i] * d;
+    Band3DDraw cam = {.cx = SCREEN_W * 0.5f, .cy = SCREEN_H * 0.5f, .ppm = SCREEN_W / (2 * d * th), .cam_yaw = yaw, .cam_pitch = pitch,
+                      .cam_dist = d, .pos = {-at[0], -at[1], -at[2]}};
+    static const float lit[3] = {1.45f, 1.4f, 1.35f}, none[3] = {0, 0, 0};
+    venue3d_ambient(none);
+    band3d_begin(true);
+    venue3d_time(now_s);
+    venue3d_draw(wt_stage, &cam, lit);
+    band3d_end();
+    gfx_2d();
+    return true;
+}
+
+static bool wt_stage_draw(void)
+{
+    return wt_stage_draw_at(false);
+}
+
+// a menu's back: World Tour's set behind it (dimmed by col's red, as the picture was), else the game's own picture.
+// Not round a song (its venue and band have the memory then)
+static void menu_back(uint32_t col)
+{
+    bool song = screen == S_PLAY || screen == S_PAUSE || screen == S_RESUME || screen == S_RESULTS || screen == S_GIGDONE;
+    if (!song && wt_stage_draw_at(true)) {
+        int k = (int)(col & 255);       // (RGBA: red in the low byte)
+        gfx_rect(0, 0, SCREEN_W, SCREEN_H, RGBA(0, 0, 0, 255 - k * 200 / 255));
+        return;
+    }
+    draw_background(res.bg_menu, col);
+}
+
 static void main_menu(void)
 {
     duo_armed = quad_armed = false;     // (local players last till the main menu)
@@ -1504,8 +1603,10 @@ static void main_menu(void)
     }
     gfx_begin(0, 0, 0);
     gfx_2d();
-    draw_background(res.bg_menu, WHITE);
-    {
+    bool stage = wt_stage_draw();       // World Tour's own main menu set, from the player's disc
+    if (!stage)
+        draw_background(res.bg_menu, WHITE);
+    if (!stage) {
         // two stage lights drifting over the wall, in Stage Dive's gold and red
         const Sprite * glow = atlas_get(res.game, "glow");
         float t = (float)now_s;
@@ -1531,14 +1632,44 @@ static void main_menu(void)
     }
     // the list down the left: on World Tour's leather (from the player's disc) where there is it, the choice on its red
     // banner; else no box, the choice big on a wedge of light cut on the slant. The rest smaller, waiting
-    bool wt_look = wt_ui(WTUI_BOX) && wt_ui(WTUI_BANNER);
+    bool wt_look = !stage && wt_ui(WTUI_BOX) && wt_ui(WTUI_BANNER);
+    // World Tour's own list (guitar_main_menu.qb): no box, each word on its own step out from a middle line (its
+    // container_pos offsets), 200 grey till chosen, the chosen one in its fire face
+    static const float stagger[10] = {-120, 0, 15, -45, 0, -30, 0, -30, 10, -15};
+    const float mid = 300, top = 150, step = 35;
+    if (stage) {
+        Font * fire = res.fire ? res.fire : res.title;
+        for (int i = 0; i < n; i++) {
+            float y = top + i * step, x = mid + stagger[i] * 0.6f;
+            bool on = i == menu_index;
+            tap_item(0, y - 4, 520, step, i - menu_index);
+            if (on) {
+                // a dark breath behind it, as World Tour's lit words sit on its dim set
+                const Sprite * glow = atlas_get(res.game, "glow");
+                float w = font_width(fire, items[i], 46);
+                gfx_sprite(glow, x - w * 0.75f, y - 30, w * 1.5f, 104, RGBA(0, 0, 0, 170));
+                font_draw_shadow(fire, items[i], x, y - 8, 46, WHITE, ALIGN_CENTER);
+            } else
+                font_draw_shadow(res.title, items[i], x, y, 32, RGBA(200, 200, 200, 250), ALIGN_CENTER);
+            if (i == M_DAILY && songs_count()) {
+                char d[32] = "";
+                int st = daily_streak();
+                if (daily_done_today())
+                    snprintf(d, sizeof(d), "done  %d day%s", st, st == 1 ? "" : "s");
+                else if (st)
+                    snprintf(d, sizeof(d), "%d day streak", st);
+                font_draw_shadow(res.ui, d, x + font_width(on ? fire : res.title, items[i], on ? 46 : 32) / 2 + 14, y + 10, 18,
+                                 daily_done_today() ? RGBA(130, 230, 130, 255) : RGBA(255, 220, 150, 255), ALIGN_LEFT);
+            }
+        }
+    }
     if (wt_look) {
         wt_ui_draw(WTUI_BOX, -40, 138, 520, 380, RGBA(255, 255, 255, 235));
         // the ribbon is the middle 60% of its picture's height: 54 px of it round the big word (under every word)
         float y = 156 + menu_index * 34.0f, w = font_width(res.title, items[menu_index], 44) + 150, h = 90;
         wt_ui_draw(WTUI_BANNER, -14, y + 17 - h / 2 + sinf((float)now_s * 3), w, h, WHITE);
     }
-    for (int i = 0; i < n; i++) {
+    for (int i = 0; i < n && !stage; i++) {
         float y = 156 + i * 34.0f;
         bool on = i == menu_index;
         tap_item(0, y - 4, 470, 37, i - menu_index);
@@ -1656,7 +1787,7 @@ static void empty_screen(void)
     }
     gfx_begin(0, 0, 0);
     gfx_2d();
-    draw_background(res.bg_menu, WHITE);
+    menu_back(WHITE);
     banner("NO SONGS");
     panel(60, 120, 840, 330);
     static const char * lines[] = {
@@ -2423,7 +2554,7 @@ static void dl_queue_screen(void)
     char t[200];
     gfx_begin(0, 0, 0);
     gfx_2d();
-    draw_background(res.bg_menu, WHITE);
+    menu_back(WHITE);
     banner("DOWNLOAD QUEUE");
     // the running one's speed, from the byte counts a third of a second apart
     static struct {
@@ -2662,7 +2793,7 @@ static void download_screen(void)
 
     gfx_begin(0, 0, 0);
     gfx_2d();
-    draw_background(res.bg_menu, WHITE);
+    menu_back(WHITE);
     banner("DOWNLOAD SONGS");
     // the two sites, L and R between them
     {
@@ -3814,7 +3945,7 @@ static void song_list(void)
 
     gfx_begin(0, 0, 0);
     gfx_2d();
-    draw_background(res.bg_menu, WHITE);
+    menu_back(WHITE);
     if (art && art_for == sel) {
         // the chosen song's cover, huge and soft behind the list, fading in as it changes
         static int cover_for = -1;
@@ -3982,7 +4113,7 @@ static void draw_select(const Song * s, bool loading)
 {
     gfx_begin(0, 0, 0);
     gfx_2d();
-    draw_background(res.bg_menu, RGBA(150, 150, 150, 255));
+    menu_back(RGBA(150, 150, 150, 255));
     banner("GET READY");
     // left: the song, the part and its difficulties
     panel(30, 100, 560, 380);
@@ -4319,7 +4450,7 @@ static void practice_screen(void)
         pr_top = pr_focus - PR_ROWS + 1;
     gfx_begin(0, 0, 0);
     gfx_2d();
-    draw_background(res.bg_menu, RGBA(150, 150, 150, 255));
+    menu_back(RGBA(150, 150, 150, 255));
     banner("PRACTICE");
     char t[120];
     static const char * step_name[] = {"Pick where to start", "Pick where to end", "Set the speed"};
@@ -4565,7 +4696,7 @@ static void replay_note(const char * text)
 {
     gfx_begin(0, 0, 0);
     gfx_2d();
-    draw_background(res.bg_menu, WHITE);
+    menu_back(WHITE);
     gfx_rect(0, 0, SCREEN_W, SCREEN_H, RGBA(0, 0, 0, 150));
     font_draw_shadow(res.title, text, SCREEN_W / 2, SCREEN_H / 2 - 24, 40, RGBA(255, 225, 160, 255), ALIGN_CENTER);
     gfx_end();
@@ -4835,7 +4966,7 @@ static void replays_screen(void)
     }
     gfx_begin(0, 0, 0);
     gfx_2d();
-    draw_background(res.bg_menu, WHITE);
+    menu_back(WHITE);
     gfx_rect(0, 0, SCREEN_W, SCREEN_H, RGBA(0, 0, 0, 110));
     banner("REPLAYS");
     panel(60, 96, 840, 380);
@@ -5766,7 +5897,7 @@ static void tour_screen(void)
         gfx_sprite(&(Sprite){tour_stage, 0, 0, 1, 1, tour_stage->w, tour_stage->h}, 0, 0, SCREEN_W, SCREEN_H,
                    RGBA(140, 140, 140, 255));
     else
-        draw_background(res.bg_menu, RGBA(120, 120, 120, 255));
+        menu_back(RGBA(120, 120, 120, 255));
     banner("STAGE DIVE");
     char t[120];
     snprintf(t, sizeof(t), "%d", tour_stars());
@@ -6511,7 +6642,7 @@ static void options_screen(void)
     }
     gfx_begin(0, 0, 0);
     gfx_2d();
-    draw_background(res.bg_menu, RGBA(255, 235, 215, 255));
+    menu_back(RGBA(255, 235, 215, 255));
     banner("OPTIONS");
     panel(110, 96, 740, 356);
     // held upright on a phone the rows are twice as tall and half as wide, so the list is shown as big again: they
@@ -6983,7 +7114,7 @@ static void players_screen(void)
     scroll += (players_row - scroll) * 0.25f;
     gfx_begin(0, 0, 0);
     gfx_2d();
-    draw_background(res.bg_menu, RGBA(110, 110, 110, 255));
+    menu_back(RGBA(110, 110, 110, 255));
     gfx_rect_grad(0, 0, SCREEN_W, 160, RGBA(0, 0, 0, 200), RGBA(0, 0, 0, 0));
     font_draw_shadow(res.title, "WHO'S PLAYING?", SCREEN_W / 2, 50, 52, RGBA(255, 225, 150, 255), ALIGN_CENTER);
     // the cards in a row, the chosen one in the middle and bigger
@@ -7372,7 +7503,7 @@ static void player_edit_screen(void)
     }
     gfx_begin(0, 0, 0);
     gfx_2d();
-    draw_background(res.bg_menu, RGBA(110, 110, 110, 255));
+    menu_back(RGBA(110, 110, 110, 255));
     banner("EDIT PLAYER");
     panel(30, 84, 560, 400);
     char vals[PE_ROWS][96];
@@ -7533,7 +7664,7 @@ static void faceoff_screen(void)
     }
     gfx_begin(0, 0, 0);
     gfx_2d();
-    draw_background(res.bg_menu, RGBA(150, 150, 150, 255));
+    menu_back(RGBA(150, 150, 150, 255));
     banner("FACE-OFF");
     char t[120];
     if (faceoff == 2) {
@@ -7624,7 +7755,7 @@ static void career_screen(void)
     if (career_page > 0) {
         gfx_begin(0, 0, 0);
         gfx_2d();
-        draw_background(res.bg_menu, RGBA(170, 170, 170, 255));
+        menu_back(RGBA(170, 170, 170, 255));
         achievements_draw(career_page - 1);
         static const char * help[] = {"btn_l", "Back a page", "btn_r", "Next page", "btn_circle", "Back"};
         help_bar(help, 6);
@@ -7633,7 +7764,7 @@ static void career_screen(void)
     }
     gfx_begin(0, 0, 0);
     gfx_2d();
-    draw_background(res.bg_menu, RGBA(170, 170, 170, 255));
+    menu_back(RGBA(170, 170, 170, 255));
     banner("CAREER");
     panel(110, 96, 740, 356);
     int next;
@@ -8065,7 +8196,7 @@ static void rockers_screen(void)
     menu_music();
     gfx_begin(0, 0, 0);
     gfx_2d();
-    draw_background(res.bg_menu, WHITE);
+    menu_back(WHITE);
     banner("ROCKERS");
     // the members' tabs
     for (int i = 0; i < 4; i++) {
@@ -8365,7 +8496,7 @@ static void news_screen(void)
     int n = (int)(sizeof(lines) / sizeof(lines[0]));
     gfx_begin(0, 0, 0);
     gfx_2d();
-    draw_background(res.bg_menu, WHITE);
+    menu_back(WHITE);
     // a phone held upright shows the middle of the picture big: the panel narrow enough to be that middle, the title
     // over it, nothing under it
     float band_x, band_w;
@@ -8536,7 +8667,7 @@ static void calibrate_screen(void)
     }
     gfx_begin(0, 0, 0);
     gfx_2d();
-    draw_background(res.bg_menu, RGBA(140, 140, 140, 255));
+    menu_back(RGBA(140, 140, 140, 255));
     banner(video ? "CALIBRATE VIDEO" : "CALIBRATE AUDIO");
     panel(110, 100, 740, 380);
     char how[160];
@@ -8791,7 +8922,7 @@ static void duo_screen(void)
     menu_music();
     gfx_begin(0, 0, 0);
     gfx_2d();
-    draw_background(res.bg_menu, WHITE);
+    menu_back(WHITE);
     banner("PLAY TOGETHER ON THIS DEVICE");
     panel(40, 104, 500, 300);
     const char * labels[D_ROWS] = {"Players", "How", "Player 2 plays", "Player 2's difficulty", "PICK THE SONG"};
@@ -8901,7 +9032,7 @@ static void multi_screen(void)
     }
     gfx_begin(0, 0, 0);
     gfx_2d();
-    draw_background(res.bg_menu, WHITE);
+    menu_back(WHITE);
     banner("PLAY TOGETHER");
     panel(40, 96, 500, 380);
     font_draw_shadow(res.ui, "Nearby", 60, 108, 22, RGBA(255, 230, 150, 255), ALIGN_LEFT);
@@ -9112,7 +9243,7 @@ static void lobby_screen(void)
     }
     gfx_begin(0, 0, 0);
     gfx_2d();
-    draw_background(res.bg_menu, WHITE);
+    menu_back(WHITE);
     banner("PLAY TOGETHER");
     char t[200];
     if (!mp_active()) {
@@ -9244,7 +9375,7 @@ static void share_screen(void)
     }
     gfx_begin(0, 0, 0);
     gfx_2d();
-    draw_background(res.bg_menu, WHITE);
+    menu_back(WHITE);
     banner("SHARE SONGS");
     char t[200];
     int have = 0;
@@ -9486,7 +9617,7 @@ static void controllers_screen(void)
     }
     gfx_begin(0, 0, 0);
     gfx_2d();
-    draw_background(res.bg_menu, RGBA(150, 150, 150, 255));
+    menu_back(RGBA(150, 150, 150, 255));
     banner("CONTROLLERS");
     panel(60, 100, 840, 360);
     if (ct_dev >= 0) {
@@ -9617,7 +9748,7 @@ static void keymap_screen(void)
     }
     gfx_begin(0, 0, 0);
     gfx_2d();
-    draw_background(res.bg_menu, RGBA(150, 150, 150, 255));
+    menu_back(RGBA(150, 150, 150, 255));
     banner("KEYBOARD KEYS");
     panel(60, 96, 840, 380);
     for (int r = 0; r < 12 && km_top + r < KM_COUNT; r++) {
@@ -9729,6 +9860,8 @@ int main(void)
     disc_drop_unpacked();       // (the Vita: before the band list and the venues look in data/disc)
     STEP("res_load");
     res_load();
+    res_wt_fonts();
+    game_before_load = wt_stage_free;
     STEP("after res_load");
 #ifdef __EMSCRIPTEN__
     // Start the 3D downloads while the player is still on the title screen; nothing waits for them here. The
@@ -9747,7 +9880,8 @@ int main(void)
         disc_unpack_bake();
         char iso[600];
         if (disc_find(iso, sizeof(iso))) {
-            disc_ui_import(iso);        // (World Tour's menu pieces: five pictures, once)
+            disc_ui_import(iso);        // (World Tour's menu pieces and fonts, once)
+            res_wt_fonts();
             if (!disc_import_current())
                 disc_run(iso);
             else

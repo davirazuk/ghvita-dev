@@ -2172,6 +2172,12 @@ Venue3D * venue3d_load(const char * zone)
         d = read_all(path, &size);
     }
     if (!d) {
+        // the bake shipped with the game (a device that unpacked an older one has its venues in data without this)
+        snprintf(vdir, sizeof(vdir), "%sdisc/venue3d/", plat_asset_dir());
+        snprintf(path, sizeof(path), "%s%s.v3d", vdir, zone);
+        d = read_all(path, &size);
+    }
+    if (!d) {
         snprintf(vdir, sizeof(vdir), "%svenue3d/", plat_asset_dir());
         snprintf(path, sizeof(path), "%s%s.v3d", vdir, zone);
         d = read_all(path, &size);

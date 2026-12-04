@@ -564,11 +564,20 @@ static void dxt5_alpha(const uint8_t * b, uint8_t out[16][4])
         out[i][3] = a[(bits >> (3 * i)) & 7];
 }
 
+static bool img_decode_at(DImg * im, uint32_t hdr, uint32_t base);
+
 static bool img_decode(DImg * im)
 {
     im->tried = true;
-    const uint8_t * d = im->dict, * h = d + im->pos;
-    uint32_t hdr = be32(h + 0x1C), base = be32(h + 0x24) + im->rel;
+    const uint8_t * h = im->dict + im->pos;
+    return img_decode_at(im, be32(h + 0x1C), be32(h + 0x24) + im->rel);
+}
+
+// hdr: the D3D header (its fetch constant 28 bytes in), base: the pixels
+static bool img_decode_at(DImg * im, uint32_t hdr, uint32_t base)
+{
+    im->tried = true;
+    const uint8_t * d = im->dict;
     if (hdr + 52 > im->dict_size)
         return false;
     const uint8_t * f = d + hdr + 28;      // the fetch constant: the D3D header's last six words
@@ -1827,6 +1836,72 @@ bool disc_import_current(void)
     return false;
 }
 
+// one of World Tour's zones (z_<zone>.pak): its model, cameras, crowd and lightshow into dir
+static bool import_zone(Disc * dp, const char * dir, const char * zone)
+{
+    char path[160];
+    snprintf(path, sizeof(path), "DATA/COMPRESSED/ZONES/z_%s.pak.xen", zone);
+    uint32_t csize = 0, size = 0;
+    uint8_t * pak = disc_unpacked(dp, path, &size);
+    (void)csize;
+    if (!pak) {
+        plat_log("disc: no %s", path);
+        return false;
+    }
+    enum { MAXE = 4096, MAXT = 2048 };
+    DEntry * e = malloc(MAXE * sizeof(DEntry));
+    DImg * tex = malloc(MAXT * sizeof(DImg));
+    int ne = e ? pak_entries(pak, size, e, MAXE) : 0, nt = 0;
+    uint32_t ttex = qb(".tex"), tscn = qb(".scn");
+    for (int i = 0; tex && i < ne; i++)
+        if (e[i].type == ttex)
+            nt += tex_dict(e[i].data, e[i].size, tex + nt, MAXT - nt);
+    DParts ps = {0};
+    crowdq.n = 0;
+    for (int i = 0; tex && i < ne; i++)
+        if (e[i].type == tscn)
+            scene_parts(e[i].data, e[i].size, tex, nt, &ps, e, ne);
+    float marks[4][3], angles[4][3];
+    bool ok = ps.n > 0 && waypoints(e, ne, zone, marks, angles) && write_zone(dir, zone, &ps, tex, nt, marks);
+    if (ok) {
+        char cpath[600];
+        snprintf(cpath, sizeof(cpath), "%s%s.cam", dir, zone);
+        plat_log("disc: %s: %d camera shots", zone, write_cameras(cpath, e, ne, marks, angles));
+        snprintf(cpath, sizeof(cpath), "%s%s.cam2", dir, zone);
+        plat_log("disc: %s: %d World Tour shots", zone, write_cameras2(cpath, zone, e, ne, marks, angles));
+        snprintf(cpath, sizeof(cpath), "%s%s.crq", dir, zone);
+        FILE * cf = crowdq.n ? fopen(cpath, "w") : NULL;
+        for (int i = 0; cf && i < crowdq.n; i++) {
+            const DCrowdQuad * c = &crowdq.q[i];
+            fprintf(cf, "%.3f %.3f %.3f %.3f %.3f %.3f %d %.3f %.3f %.3f %.3f %.2f %.2f %.2f %.2f %.2f %.2f\n", c->p[0], c->p[1],
+                    c->p[2], c->hw, c->y0, c->y1, c->slot, c->uv[0], c->uv[1], c->uv[2], c->uv[3], c->top[0], c->top[1], c->top[2],
+                    c->bot[0], c->bot[1], c->bot[2]);
+        }
+        if (cf)
+            fclose(cf);
+        else
+            remove(cpath);
+        plat_log("disc: %s: %d in the crowd", zone, crowdq.n);
+        snprintf(cpath, sizeof(cpath), "%s%s.lsh", dir, zone);
+        plat_log("disc: %s: %d lightshow snapshots", zone, write_lightshow(cpath, zone, e, ne));
+    }
+    int tris = 0;
+    for (int i = 0; i < ps.n; i++) {
+        tris += ps.parts[i].tc;
+        free(ps.parts[i].v);
+        free(ps.parts[i].idx);
+        free(ps.parts[i].vl);
+    }
+    free(ps.parts);
+    for (int i = 0; tex && i < nt; i++)
+        free(tex[i].rgba);
+    free(tex);
+    free(e);
+    free(pak);
+    plat_log("disc: %s %s (%d parts, %d triangles)", zone, ok ? "imported" : "not imported", ps.n, tris);
+    return ok;
+}
+
 bool disc_import(const char * iso, void (*progress)(float done, const char * what))
 {
     Disc d;
@@ -1840,7 +1915,7 @@ bool disc_import(const char * iso, void (*progress)(float done, const char * wha
     dl_mkdirs(dir);
     int nz = (int)(sizeof(zones) / sizeof(zones[0])), made = 0;
     for (int z = 0; z < nz; z++) {
-        char what[96], path[160];
+        char what[96];
         snprintf(what, sizeof(what), "IMPORTING WORLD TOUR VENUES  %d / %d", z + 1, nz);
         if (progress)
             progress((float)z / (float)nz, what);
@@ -1848,66 +1923,7 @@ bool disc_import(const char * iso, void (*progress)(float done, const char * wha
         if (getenv("GHV_DISC_ZONES") && !strstr(getenv("GHV_DISC_ZONES"), zones[z]))
             continue;                   // tests (test/tools/disc_main.c): only these zones
 #endif
-        snprintf(path, sizeof(path), "DATA/COMPRESSED/ZONES/z_%s.pak.xen", zones[z]);
-        uint32_t csize = 0, size = 0;
-        uint8_t * pak = disc_unpacked(&d, path, &size);
-        (void)csize;
-        if (!pak) {
-            plat_log("disc: no %s", path);
-            continue;
-        }
-        enum { MAXE = 4096, MAXT = 2048 };
-        DEntry * e = malloc(MAXE * sizeof(DEntry));
-        DImg * tex = malloc(MAXT * sizeof(DImg));
-        int ne = e ? pak_entries(pak, size, e, MAXE) : 0, nt = 0;
-        uint32_t ttex = qb(".tex"), tscn = qb(".scn");
-        for (int i = 0; tex && i < ne; i++)
-            if (e[i].type == ttex)
-                nt += tex_dict(e[i].data, e[i].size, tex + nt, MAXT - nt);
-        DParts ps = {0};
-        crowdq.n = 0;
-        for (int i = 0; tex && i < ne; i++)
-            if (e[i].type == tscn)
-                scene_parts(e[i].data, e[i].size, tex, nt, &ps, e, ne);
-        float marks[4][3], angles[4][3];
-        bool ok = ps.n > 0 && waypoints(e, ne, zones[z], marks, angles) && write_zone(dir, zones[z], &ps, tex, nt, marks);
-        if (ok) {
-            char cpath[600];
-            snprintf(cpath, sizeof(cpath), "%s%s.cam", dir, zones[z]);
-            plat_log("disc: %s: %d camera shots", zones[z], write_cameras(cpath, e, ne, marks, angles));
-            snprintf(cpath, sizeof(cpath), "%s%s.cam2", dir, zones[z]);
-            plat_log("disc: %s: %d World Tour shots", zones[z], write_cameras2(cpath, zones[z], e, ne, marks, angles));
-            snprintf(cpath, sizeof(cpath), "%s%s.crq", dir, zones[z]);
-            FILE * cf = crowdq.n ? fopen(cpath, "w") : NULL;
-            for (int i = 0; cf && i < crowdq.n; i++) {
-                const DCrowdQuad * c = &crowdq.q[i];
-                fprintf(cf, "%.3f %.3f %.3f %.3f %.3f %.3f %d %.3f %.3f %.3f %.3f %.2f %.2f %.2f %.2f %.2f %.2f\n", c->p[0], c->p[1],
-                        c->p[2], c->hw, c->y0, c->y1, c->slot, c->uv[0], c->uv[1], c->uv[2], c->uv[3], c->top[0], c->top[1], c->top[2],
-                        c->bot[0], c->bot[1], c->bot[2]);
-            }
-            if (cf)
-                fclose(cf);
-            else
-                remove(cpath);
-            plat_log("disc: %s: %d in the crowd", zones[z], crowdq.n);
-            snprintf(cpath, sizeof(cpath), "%s%s.lsh", dir, zones[z]);
-            plat_log("disc: %s: %d lightshow snapshots", zones[z], write_lightshow(cpath, zones[z], e, ne));
-        }
-        int tris = 0;
-        for (int i = 0; i < ps.n; i++) {
-            tris += ps.parts[i].tc;
-            free(ps.parts[i].v);
-            free(ps.parts[i].idx);
-            free(ps.parts[i].vl);
-        }
-        free(ps.parts);
-        for (int i = 0; tex && i < nt; i++)
-            free(tex[i].rgba);
-        free(tex);
-        free(e);
-        free(pak);
-        plat_log("disc: %s %s (%d parts, %d triangles)", zones[z], ok ? "imported" : "not imported", ps.n, tris);
-        made += ok;
+        made += import_zone(&d, dir, zones[z]);
     }
     // and the band (World Tour's rockers, their instruments, their loops)
     bool band = getenv("GHV_DISC_NOBAND") ? false : disc_band_import(&d, progress);
@@ -1940,7 +1956,7 @@ bool disc_import(const char * iso, void (*progress)(float done, const char * wha
 // .img in the pack, found by its name's key, written as disc/ui/<name>.png for the menus (res.c draws them when they're
 // there, the game's own look when not). Quick: one pack, five pictures. Its own stamp, so it doesn't ask for the whole
 // import again.
-#define DISC_UI_VER 1
+#define DISC_UI_VER 2
 static const struct { const char * pak; uint32_t key; const char * name; } ui_art[] = {
     {"ui_shared", 0xdb44b36cu, "panel"},        // the leather panel with the emblem: behind a menu's list
     {"ui_shared", 0x99146b8au, "banner"},       // the red leather banner: the chosen item
@@ -1948,6 +1964,103 @@ static const struct { const char * pak; uint32_t key; const char * name; } ui_ar
     {"ui_shared", 0x0fc0bbdfu, "bar"},          // the riveted strip: the buttons' bar
     {"ui_shared", 0xb8ac6105u, "box"},          // the glowing leather patch: a box of text
 };
+
+// World Tour's fonts (ui_shared's .fnt): its menu words (text_a6), the chosen one's fire (text_a6_fire), its body text
+// (text_a8), written as the game's own font files (font.c's VFN1) beside the pictures. A .fnt: at 0x10 the line's height
+// (float), at 0x16 the glyphs' count, from 0x18 a glyph number for every code point (u16), at 0x200a4 where its sheet's
+// D3D header is (the pixels 0x1000 on), from 0x200a8 each glyph's u0 v0 u1 v1, width, height, how far its foot is under
+// the line, -, its extra advance (floats, big-endian)
+static const struct { uint32_t key; const char * name; float squeeze; } ui_fonts[] = {
+    {0xb18b3a27u, "wt_text", 0.8f},             // (World Tour's menu face is wide: squeezed to the width the screens
+    {0x3f100e80u, "wt_fire", 0.8f},             // were laid out for, as its own fit_text_in_rectangle does)
+    {0x56331720u, "wt_body", 1.0f},
+};
+
+static bool wt_font_write(const uint8_t * d, uint32_t size, const char * dir, const char * name, float squeeze)
+{
+    if (size < 0x200a8 + 36)
+        return false;
+    int ng = (int)(d[0x16] << 8 | d[0x17]);
+    uint32_t toff = be32(d + 0x200a4);
+    float line = bef(d + 0x10);
+    if (ng <= 0 || ng > 4096 || 0x200a8 + (uint32_t)ng * 36 > size || toff + 0x1000 > size || line < 8 || line > 400)
+        return false;
+    DImg im;
+    memset(&im, 0, sizeof(im));
+    im.dict = d;
+    im.dict_size = size;
+    im.max = 1024;
+    if (!img_decode_at(&im, toff + 0x28, toff + 0x1000) || !im.rgba)
+        return false;
+    // the sheet on a power-of-two canvas (the Vita's textures), the glyphs where they were
+    int pw = 1, ph = 1;
+    while (pw < im.w)
+        pw <<= 1;
+    while (ph < im.h)
+        ph <<= 1;
+    uint8_t * pot = calloc((size_t)pw * ph, 4);
+    if (!pot) {
+        free(im.rgba);
+        return false;
+    }
+    for (int y = 0; y < im.h; y++)
+        memcpy(pot + (size_t)y * pw * 4, im.rgba + (size_t)y * im.w * 4, (size_t)im.w * 4);
+    // the glyphs' own white is kept (the fire face its colours): the game tints it as it does its own
+    char p[600];
+    snprintf(p, sizeof(p), "%s%s.png", dir, name);
+    bool ok = stbi_write_png(p, pw, ph, 4, pot, pw * 4) != 0;
+    free(pot);
+    int sw = im.w, sh = im.h;
+    free(im.rgba);
+    if (!ok)
+        return false;
+    // the glyphs, by code point (font.c looks them up in order); 0 is World Tour's "none" but for the space
+    typedef struct {
+        uint32_t cp;
+        uint16_t x, y, w, h;
+        int16_t ox, oy;
+        uint16_t adv4, pad;
+    } VGlyph;
+    VGlyph * g = malloc(65536 * sizeof(VGlyph));
+    if (!g)
+        return false;
+    int n = 0, base = (int)(line * 0.8f + 0.5f);
+    for (uint32_t cp = 32; cp < 65536; cp++) {
+        int k = (int)(d[0x18 + cp * 2] << 8 | d[0x18 + cp * 2 + 1]);
+        if ((k == 0 && cp != ' ') || k >= ng)
+            continue;
+        const uint8_t * r = d + 0x200a8 + (uint32_t)k * 36;
+        float u0 = bef(r), v0 = bef(r + 4), w = bef(r + 16), h = bef(r + 20), foot = bef(r + 24), extra = bef(r + 32);
+        VGlyph * o = &g[n++];
+        memset(o, 0, sizeof(*o));
+        o->cp = cp;
+        if (cp == ' ') {
+            o->adv4 = (uint16_t)(line * 0.28f * 4);     // (its space: a little over a quarter of the line)
+            continue;
+        }
+        o->x = (uint16_t)(u0 * sw + 0.5f);
+        o->y = (uint16_t)(v0 * sh + 0.5f);
+        o->w = (uint16_t)(w + 0.5f);
+        o->h = (uint16_t)(h + 0.5f);
+        o->ox = 0;
+        o->oy = (int16_t)(base + foot - h);
+        float adv = w + extra;
+        o->adv4 = (uint16_t)(adv > 0 ? adv * 4 : 0);
+    }
+    snprintf(p, sizeof(p), "%s%s.fnt", dir, name);
+    FILE * f = fopen(p, "wb");
+    ok = f != NULL;
+    if (f) {
+        // VFN1: size, line, ascent, the squeeze (thousandths; 0 none), the count, the glyphs
+        uint16_t hd[4] = {(uint16_t)line, (uint16_t)line, (uint16_t)base, (uint16_t)(squeeze * 1000)};
+        uint32_t cnt = (uint32_t)n;
+        ok = fwrite("VFN1", 1, 4, f) == 4 && fwrite(hd, 2, 4, f) == 4 && fwrite(&cnt, 4, 1, f) == 1 &&
+             fwrite(g, sizeof(VGlyph), (size_t)n, f) == (size_t)n;
+        ok = fclose(f) == 0 && ok;
+    }
+    free(g);
+    return ok && n > 0;
+}
 
 bool disc_ui_import(const char * iso)
 {
@@ -2003,11 +2116,30 @@ bool disc_ui_import(const char * iso)
             break;
         }
     }
+    // the main menu's stage: World Tour's soundcheck set (its giant logo, speakers and sneaker), seen through its
+    // ui_mainmenu_camera, which the zone's own camera list carries (menu_cameras.qb)
+    char vdir[512];
+    snprintf(vdir, sizeof(vdir), "%sdisc/venue3d/", plat_data_dir());
+    dl_mkdirs(vdir);
+    bool stage = import_zone(&d, vdir, "soundcheck");
+    // and its fonts (ui_shared, the last pack opened above)
+    int fonts = 0, nf = (int)(sizeof(ui_fonts) / sizeof(ui_fonts[0]));
+    if (!open_pak || strcmp(open_pak, "ui_shared")) {
+        free(pak);
+        pak = disc_unpacked(&d, "DATA/COMPRESSED/PAK/ui_shared.pak.xen", &size);
+        ne = pak && e ? pak_entries(pak, size, e, MAXE) : 0;
+    }
+    for (int i = 0; i < nf; i++)
+        for (int k = 0; k < ne; k++)
+            if (e[k].type == qb(".fnt") && e[k].full == ui_fonts[i].key) {
+                fonts += wt_font_write(e[k].data, e[k].size, dir, ui_fonts[i].name, ui_fonts[i].squeeze);
+                break;
+            }
     free(pak);
     free(e);
     disc_close(&d);
-    plat_log("disc: %d of %d menu pictures", made, n);
-    if (made == n) {
+    plat_log("disc: %d of %d menu pictures, %d of %d fonts, the menu's stage %s", made, n, fonts, nf, stage ? "made" : "not made");
+    if (made == n && fonts == nf && stage) {
         snprintf(p, sizeof(p), "%sdone.txt", dir);
         f = fopen(p, "w");
         if (f) {
@@ -2015,7 +2147,7 @@ bool disc_ui_import(const char * iso)
             fclose(f);
         }
     }
-    return made == n;
+    return made == n && fonts == nf && stage;
 }
 
 // ------------------------------------------------------------------------------------------------- finding
