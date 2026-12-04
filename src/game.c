@@ -2061,7 +2061,8 @@ static CineCam cine_cam(double beat)
             real_target(at, &d);
             memcpy(f, rc->fwd, sizeof(f));
         }
-        CineCam c;
+        CineCam c = {0};                // (roll 0: left unset it was whatever the stack held - level on the PC, the
+                                        // picture turned on its side or upside down in the browser)
         float fl = f[1] < -1 ? -1 : f[1] > 1 ? 1 : f[1];
         c.yaw = atan2f(-f[0], -f[2]) + sinf(t * 0.61f) * 0.006f;
         c.pitch = asinf(-fl) + sinf(t * 0.47f + 1) * 0.004f;
@@ -2079,7 +2080,7 @@ static CineCam cine_cam(double beat)
     u = u * (2 - u);                    // the move slows into its end
     float side = G.cine_side;
     float t = (float)G.t, rad = 3.14159265f / 180;
-    CineCam c;
+    CineCam c = {0};                    // (roll 0, as above)
     // the singer's face shot a little wider: arms up and the head thrown about, the tight one lost the head
     float widen = G.cine_who == 1 && G.cine_shot == CS_FACE ? 1.3f : 1;
     c.ppm = SCREEN_H / ((cs->vis0 + (cs->vis1 - cs->vis0) * u) * widen) * (1 + 0.012f * G.band_loud);
@@ -2249,7 +2250,12 @@ static void wt_frame(void)
     float lv_up[3] = {-sp * syw, cp, -sp * cyw}, lv_r[3] = {cyw, 0, -syw};
     float roll = atan2f(up[0] * lv_r[0] + up[1] * lv_r[1] + up[2] * lv_r[2], up[0] * lv_up[0] + up[1] * lv_up[1] + up[2] * lv_up[2]);
     roll = roll + v->shake[2];
-    CineCam c;
+#ifndef __vita__
+    if (getenv("GHV_ROLLLOG") && fabsf(roll) > 0.35f)
+        plat_log("wt roll %.2f at %.2f: note %d u %.2f up a %.2f %.2f %.2f b %.2f %.2f %.2f look %d", roll, G.t, v->note, u,
+                 v->a.up[0], v->a.up[1], v->a.up[2], v->b.up[0], v->b.up[1], v->b.up[2], v->a.look);
+#endif
+    CineCam c = {0};
     c.yaw = yaw;
     c.pitch = pitch;
     c.roll = -roll;
@@ -10061,6 +10067,9 @@ static void draw_jumbotron(void)
         return;
     static __typeof__(G) keep;
     memcpy(&keep, &G, sizeof(G));
+    // (the main shot's camera lives outside G: kept too, or the main picture was drawn through the screen's camera,
+    // turned and rolled for another member - in the browser, members upside down or lying on their side)
+    CineCam keep_cam = wt_cam;
     int look = v.a.look, lock = v.a.who, who = look >= 0 ? look : lock >= 0 ? lock : 1;
     if (who < 0 || who > 3 || !G.band[who] || !G.band3d[who])
         who = member_me();
@@ -10092,6 +10101,7 @@ static void draw_jumbotron(void)
         jt_shot = shot;
     }
     memcpy(&G, &keep, sizeof(G));
+    wt_cam = keep_cam;
     gfx_target_end(jumbo_tex);
     venue3d_feed(jumbo_tex);
 }

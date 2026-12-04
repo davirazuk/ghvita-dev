@@ -2872,7 +2872,7 @@ static void song_anims_read(Disc * d)
 
 // a guitarist's frames and fret-hand layers from another loop, as build_rocker makes them from its own: the same
 // strum, chord and fret places, the layers on the model's own layer bones. Out as the model holds them (turned to face
-// -z): mats [64][s->n][12], layers [LGROOVE][LFRETS][1][nl][12]
+// -z): mats [steps*3+16][s->n][12], layers [steps][LFRETS][1][nl][12]
 // steps: the groove's steps a bar (16 in a bake; a song's own loop posed at the song's start takes 48, every third of
 // World Tour's frames: at 16 it moved in nine-frame strides the curve between couldn't hide). Mats [steps x 3 strum
 // poses, then 16 more]
@@ -2915,10 +2915,14 @@ static bool guitar_frames(const BSke * s, const BClip * loop, const BClip * stru
     for (int k = 0; k < 16; k++)
         memcpy(out_mats + (size_t)(steps * 3 + k) * s->n * 12, out_mats + (size_t)(k * steps / 16 * 3 + 1) * s->n * 12,
                sizeof(float) * 12 * (size_t)s->n);
-    for (int k = 0; out_lay && k < LGROOVE; k++)
+    // the fret hand's layers at the groove's own steps (16 in a bake; 48 for a song's own loop): each posed with the
+    // body exactly where the frame of that step has it, so the runtime's guitar-body correction (band3d.c) carries
+    // the hand from the very pose it was made on (at 16 layers under a 48-step loop it read another step's guitar,
+    // and the fret hand came off the neck)
+    for (int k = 0; out_lay && k < steps; k++)
         for (int i = 0; i < LFRETS; i++) {
             pose_bind(&p, s);
-            pose_clip(&p, loop, (float)(st + k * SPAN / 16), false);
+            pose_clip(&p, loop, (float)st + (float)k * SPAN / steps, false);
             pose_clip(&p, chord, 0, true);
             pose_clip(&p, strum, sf[1], true);
             if (fpb >= 0)

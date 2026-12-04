@@ -1,6 +1,27 @@
 # FUTURE_CLAUDE.md — read this before working on this repo
 
 
+## Hands, browser cameras, browser close-ups 2026-12-04 (night)
+
+Found by running things here: the Linux build (cmake) on the website's own packs (index.html's pack lists cut back into
+files + the repo's assets/disc; songs from pk_song_*, silent .ogg for audio), and the browser build in Playwright's
+Chromium (--use-angle=swiftshader) against a local copy of the site (test.html = index.html with a preRun setting
+ENV.GHV_AUTOPLAY/GHV_SONG). Song "desert", venue ballpark: same band and cuts on both.
+- Hands (every device): since f3875ef (48-step song loops) the fret-hand layers stayed 16 steps, and band3d.c's guitar-body
+  correction read R from frame ga*3+1 with ga already scaled to 16 - another step's guitar entirely, so the fret hand
+  floated off the neck (thumbs-up, open hand; a whole-screen arm blob when it passed the lens). Now guitar_frames poses
+  the layers at the loop's own steps (k*SPAN/steps), band3d_song allocates lg = steps (m->lg_own restores it), and
+  the 16->steps scaling never runs. Compared frame by frame with GHV_STEPS16=1: the hand grips the neck as at 16.
+  The alt loop's layers (16) are only used while lg == lg_own.
+- Browser rolled cameras (members upside down / on their side): cine_cam's two non-World-Tour paths (the venue's own
+  camera, our procedural close-ups) left CineCam.roll unset: 0 on the stack natively, garbage in wasm. Now = {0}.
+  Also draw_jumbotron now keeps wt_cam (outside G, wasn't restored after the screen's own wt_frame).
+- Browser close-ups black behind the member: gfx_target_end's glCopyTexSubImage2D failed every frame (248 "Invalid
+  format": the canvas has no alpha, the target was RGBA). gfx_target_new makes it GL_RGB under __EMSCRIPTEN__.
+  0 WebGL errors after.
+- Test helpers: GHV_FIXED_FPS=n (fixed clock at n fps), GHV_ROLLLOG (World Tour shots rolled over 0.35 rad).
+- Not yet seen on the user's devices: needs a release.
+
 ## Browser plays Opus songs 2026-12-04 (evening)
 
 - User photo (browser, Chorus download of Through The Fire & Flames): "Failed: its audio files can't be read". Cause:

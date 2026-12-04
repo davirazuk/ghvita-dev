@@ -11,7 +11,8 @@
 //                     waits that long in real time (a cover coming in)
 //                     "<frame> bar <0..1>" holds the whammy (the right stick) that far down
 //   GHV_PACE=1        with GHV_FIXED, frames take their real 1/60 s, so what SDL's disk driver writes is the game's mix
-//   GHV_FIXED=1       the clock runs at exactly 1/60 s per frame (and so does the song)
+//   GHV_FIXED=1       the clock runs at exactly 1/60 s per frame (and so does the song); GHV_FIXED_FPS=n: 1/n s
+//                     (a slow device's frames, e.g. 12 for a browser on software GL)
 //   GHV_SHOTS=dir     where shots go (PPM files)
 //   GHV_DATA=dir      the data folder (default ./data/), GHV_ASSETS=dir the assets (default ./assets/)
 #ifdef __ANDROID__
@@ -1185,8 +1186,11 @@ int64_t plat_now_us(void)
         skew_read = true;
         skew = getenv("GHV_CLOCK_SKEW") ? (int64_t)(atof(getenv("GHV_CLOCK_SKEW")) * 1e6) : 0;
     }
+    static int64_t fixed_fps;
+    if (!fixed_fps)
+        fixed_fps = getenv("GHV_FIXED_FPS") && atoi(getenv("GHV_FIXED_FPS")) > 0 ? atoi(getenv("GHV_FIXED_FPS")) : 60;
     if (fixed_clock)
-        return frame_number * 1000000 / 60 + skip_us + skew;
+        return frame_number * 1000000 / fixed_fps + skip_us + skew;
     return (int64_t)(SDL_GetPerformanceCounter() * 1000000.0 / SDL_GetPerformanceFrequency()) - start_us + skew;
 }
 

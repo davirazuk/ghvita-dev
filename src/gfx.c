@@ -1353,6 +1353,15 @@ Tex * gfx_target_new(int w, int h)
         px[i * 4 + 3] = 255;
     Tex * t = tex_rgba(px, w, h, 0);
     free(px);
+#ifdef __EMSCRIPTEN__
+    // the browser's screen has no alpha (SDL_GL_ALPHA_SIZE 0) and WebGL won't copy it into an RGBA texture
+    // (glCopyTexSubImage2D: "Invalid format", every frame: the soft close-ups came out black): an RGB one
+    if (t) {
+        glBindTexture(GL_TEXTURE_2D, t->id);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB, w, h, 0, GL_RGB, GL_UNSIGNED_BYTE, NULL);
+        current_tex = NULL;
+    }
+#endif
     return t;
 }
 
