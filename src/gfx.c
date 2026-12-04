@@ -807,10 +807,33 @@ static Tex * dxt_upload(int w, int h, bool alpha, int levels, uint8_t ** lv, con
 #endif
     GLenum fmt = alpha ? GL_COMPRESSED_RGBA_S3TC_DXT5_EXT : GL_COMPRESSED_RGB_S3TC_DXT1_EXT;
     long long bytes = 0;
+    int first = 0;
+#ifdef __vita__
+    // Short of GPU memory (a big venue and the band on one song): the largest level(s) left out rather than an
+    // allocation past the end of it, which is what brought the Vita down loading 3D songs.
+    {
+        long long need = 0;
+        for (int l = 0; l < levels; l++)
+            need += ls[l];
+        long long have = (long long)vglMemFree(VGL_MEM_ALL);
+        while (first < levels - 1 && need + (6ll << 20) > have) {
+            need -= ls[first];
+            first++;
+        }
+        if (need + (6ll << 20) > have) {
+            plat_log("gfx: no GPU memory left for a %dx%d texture", w, h);
+            glDeleteTextures(1, &t->id);
+            free(t);
+            return NULL;
+        }
+        if (first)
+            plat_log("gfx: low GPU memory, %dx%d texture at 1/%d size", w, h, 1 << first);
+    }
+#endif
     glGetError();
-    for (int l = 0; l < levels; l++) {
+    for (int l = first; l < levels; l++) {
         int lw = w >> l, lh = h >> l;
-        glCompressedTexImage2D(GL_TEXTURE_2D, l, fmt, lw > 0 ? lw : 1, lh > 0 ? lh : 1, 0, (GLsizei)ls[l], lv[l]);
+        glCompressedTexImage2D(GL_TEXTURE_2D, l - first, fmt, lw > 0 ? lw : 1, lh > 0 ? lh : 1, 0, (GLsizei)ls[l], lv[l]);
         bytes += ls[l];
     }
     current_tex = NULL;
