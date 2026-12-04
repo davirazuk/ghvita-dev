@@ -101,14 +101,24 @@ static bool vbo_ready(void)
 }
 #endif
 static pthread_mutex_t vbo_lock = PTHREAD_MUTEX_INITIALIZER;
-static unsigned vbo_dead[512];          // let go of off the drawing thread (a model freed elsewhere): deleted at the next frame
-static int vbo_dead_n;
+// let go of off the drawing thread (a model freed elsewhere): deleted at the next frame. As many as there are: it held
+// 512, and a World Tour rocker has up to 45 parts of two or three buffers each - a band, a venue or the menu stage let
+// go at once lost the rest, never deleted, and every song took more of the Vita's graphics memory for good (until its
+// models came out exploded, their pictures missing, and it crashed)
+static unsigned * vbo_dead;
+static int vbo_dead_n, vbo_dead_cap;
 
 unsigned gfx_vbo(const void * data, size_t bytes, bool index)
 {
     if (!data || !bytes || !vbo_ready())
         return 0;
+#ifdef __vita__
+    // no buffer without room for it and the frame's own: the part is drawn from main memory instead
+    if (vglMemFree(VGL_MEM_ALL) < bytes + (12u << 20))
+        return 0;
+#endif
     GLuint id = 0;
+    glGetError();
     vbo_gen(1, &id);
     if (!id)
         return 0;
@@ -116,6 +126,12 @@ unsigned gfx_vbo(const void * data, size_t bytes, bool index)
     vbo_bind(target, id);
     vbo_data(target, (ptrdiff_t)bytes, data, GL_STATIC_DRAW);
     vbo_bind(target, 0);
+    if (glGetError() != GL_NO_ERROR) {
+        // (refused - out of memory: a buffer that isn't there drew its triangles out of whatever was, the model
+        // exploded into spikes) the part from main memory instead
+        vbo_del(1, &id);
+        return 0;
+    }
     return id;
 }
 
@@ -133,7 +149,13 @@ void gfx_vbo_free(unsigned id)
     if (!id)
         return;
     pthread_mutex_lock(&vbo_lock);
-    if (vbo_dead_n < 512)
+    if (vbo_dead_n == vbo_dead_cap) {
+        int cap = vbo_dead_cap ? vbo_dead_cap * 2 : 1024;
+        unsigned * n = realloc(vbo_dead, (size_t)cap * sizeof(*n));
+        if (n)
+            vbo_dead = n, vbo_dead_cap = cap;
+    }
+    if (vbo_dead_n < vbo_dead_cap)
         vbo_dead[vbo_dead_n++] = id;
     pthread_mutex_unlock(&vbo_lock);
 }
@@ -142,10 +164,14 @@ static void vbo_reap(void)
 {
     pthread_mutex_lock(&vbo_lock);
     if (vbo_dead_n && vbo_ready()) {
-        GLuint ids[512];
-        for (int i = 0; i < vbo_dead_n; i++)
-            ids[i] = vbo_dead[i];
-        vbo_del(vbo_dead_n, ids);
+        GLuint ids[256];
+        for (int at = 0; at < vbo_dead_n;) {
+            int n = vbo_dead_n - at > 256 ? 256 : vbo_dead_n - at;
+            for (int i = 0; i < n; i++)
+                ids[i] = vbo_dead[at + i];
+            vbo_del(n, ids);
+            at += n;
+        }
     }
     vbo_dead_n = 0;
     pthread_mutex_unlock(&vbo_lock);
