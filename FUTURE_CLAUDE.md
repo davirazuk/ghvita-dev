@@ -1,6 +1,34 @@
 # FUTURE_CLAUDE.md — read this before working on this repo
 
 
+## 2026-12-04 night: Vita memory, customization, Android updates, title/logo (cloud session, releases 815+)
+
+Test rig here (no user machine): Linux build + the website's packs cut back into files (scratchpad "merged" assets =
+site pk_* files + repo assets/disc), silent .ogg for songs; GHV_BAND (force band), GHV_LOOKLOG (custom rocker parts),
+GHV_MENURELEASE (Vita's stage release on PC), GHV_FIXED_FPS, GHV_BAKEFS test build (-DGHV_BAKEFS_TEST=ON) reading a
+disc_bake.bin in place. GitHub archive downloads are blocked here: emsdk ports via EMCC_LOCAL_PORTS + git clones.
+- Vita exploded models / naked / crashes, the likeliest cause: gfx.c's dead-VBO list held 512 and silently dropped the
+  rest - a WT band/venue/menu stage frees far more, so every song leaked GPU memory; glBufferData failures were never
+  checked (garbage indices = spikes). Now unbounded, error-checked, and the Vita refuses a VBO with <12 MB free.
+- Vita song list crash: game_release_stage() (game.c) frees the kept venue + band models before the menu stage
+  (soundcheck) loads, Vita only (GHV_MENURELEASE on PC).
+- Naked: Create-a-Rocker read 16 parts of up to 45 (RAW_MAX 64 now); a part whose texture failed kept WT's low vertex
+  alpha and was alpha-tested away (now always opaque, texture retried without mipmaps).
+- Unstamped data/disc copies on the Vita (copied by hand) are dropped in favour of the bake read in place.
+- Customization: WT rockers got hue 0 always (game.c pick_band) - band_look now. WT has no .b3k/.hair/.inst: kinds come
+  from bone weights (wt_bone_kind: hair 95-103, head 5/6/63-92, hands 10/14/33-62, feet 17/20/25/26/93/94, legs
+  1/15/16/18/19/29-32/106-111, inst 112+, else top; a part with any hair-bone vertex is all hair), binds from
+  song/<role>_<char>.rig; borrowed hair/tails pinned to head/parents; 3 bone weights transferred.
+- Android: small update APK covers last 60 builds, update-min.txt; app takes the whole APK when older.
+- Title/logo: tools/mklogo.py (WT fire font "STAGE DIVE"), assets/logo.png + bg_title.jpg + raw/*.rgba tracked;
+  release.yml restores logo.png. Site pk_core rebuilt with them (repack script in the session's scratchpad).
+- Axel's highway import was a 32x32 white swatch: res_highway rejects <64 px. Crowd/bandmates at the lens or across
+  the line to the subject aren't drawn. Song posed loops cached in tmp/songpose (per build, newest 30).
+- Checked by render: all 24 characters, 10 of 18 venues (ballpark bayou castle cathedral fairgrounds frathouse goth
+  harbor + hob/hotel partly). Left: metalfest military newyork recordstore scifi studio studio2 tool.
+- Still blind: Vita frame times (no log.txt from the user), drummer per-song moves (needs the disc).
+
+
 ## Hands, browser cameras, browser close-ups 2026-12-04 (night)
 
 Found by running things here: the Linux build (cmake) on the website's own packs (index.html's pack lists cut back into
