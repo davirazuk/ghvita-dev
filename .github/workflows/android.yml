@@ -138,7 +138,9 @@ jobs:
           G=android/app/src/main/assets/ghv
           mkdir -p /tmp/oldman deltas /tmp/ghv-full
           cp -a "$G/." /tmp/ghv-full/
-          for b in $(seq $((GHV_BUILD > 8 ? GHV_BUILD - 8 : 1)) $((GHV_BUILD - 1))); do
+          # the last 60 builds: a build's number is its commit count, a release moves it on by several, and with only 8 a
+          # phone a release or two behind wasn't covered - its art never changed (update-min.txt tells phones which are)
+          for b in $(seq $((GHV_BUILD > 60 ? GHV_BUILD - 60 : 1)) $((GHV_BUILD - 1))); do
             gh release download android -p "manifest-$b.txt" -D /tmp/oldman --clobber 2>/dev/null \
               || GH_TOKEN="$PUB_TOKEN" gh release download android -R davirazuk/ghvita -p "manifest-$b.txt" -D /tmp/oldman --clobber 2>/dev/null \
               || echo "no manifest for build $b"

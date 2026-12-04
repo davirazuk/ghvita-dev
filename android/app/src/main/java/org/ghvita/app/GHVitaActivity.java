@@ -285,6 +285,17 @@ public class GHVitaActivity extends SDLActivity {
     // The small update APK was installed for this version once already and the phone still isn't on it (an old
     // small APK left on the release: it installed an older build, and the phone updated again, round and round):
     // the whole APK this time. Remembers the version it's trying the small one for
+    // The small update APK has only what changed since the builds it was compared with (update-min.txt: the oldest).
+    // A phone older than that would get an update missing some of what changed, and its art stay old: the whole APK
+    private boolean smallCovers(int mine) {
+        try {
+            int min = Integer.parseInt(readAll(web(WEB + "update-min.txt")).trim());
+            return mine >= min;
+        } catch (Exception e) {
+            return true;                // (a release from before the list: as before)
+        }
+    }
+
     private boolean smallTriedFor(int latest, int mine) {
         android.content.SharedPreferences p = getSharedPreferences("ghv_update", MODE_PRIVATE);
         if (latest <= 0 || mine >= latest)
@@ -305,7 +316,7 @@ public class GHVitaActivity extends SDLActivity {
             latest = Integer.parseInt(readAll(web(WEB + "version.txt")).trim());
             apk = WEB + "GHVita-android.apk";
             // the small one first: the whole APK is hundreds of MB of art this phone already has
-            if (haveContent() && webExists(WEB + "GHVita-android-update.apk") && !smallTriedFor(latest, mine))
+            if (haveContent() && webExists(WEB + "GHVita-android-update.apk") && smallCovers(mine) && !smallTriedFor(latest, mine))
                 apk = WEB + "GHVita-android-update.apk";
             viaWeb = looked = true;
         } catch (Exception e) {
@@ -355,7 +366,7 @@ public class GHVitaActivity extends SDLActivity {
                     latest = Integer.parseInt(readAll(asset(ver, token)).trim());
                     looked = true;
                 }
-                if (small != null && apk == small && smallTriedFor(latest, mine)) {
+                if (small != null && apk == small && (!smallCovers(mine) || smallTriedFor(latest, mine))) {
                     for (int i = 0; i < assets.length(); i++)
                         if (assets.getJSONObject(i).getString("name").equals("GHVita-android.apk"))
                             apk = assets.getJSONObject(i).getString("url");

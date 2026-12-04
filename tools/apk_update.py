@@ -11,7 +11,8 @@ and phones take the whole one, whose new bake re-imports.
 
   apk_update.py <assets dir (the ghv folder)> <build> <old manifest dir> <out dir>
 
-Writes manifest-<build>.txt always; update-files.txt and update-removed.txt when an update APK is worth building.
+Writes manifest-<build>.txt always; update-files.txt, update-removed.txt and update-min.txt (the oldest build it
+covers) when an update APK is worth building.
 Exit 2: no update APK (nothing to compare with, or World Tour's content changed).
 """
 import os
@@ -58,6 +59,7 @@ def main():
     print('%d asset files' % len(files))
     changed, removed = set(), set()
     compared = 0
+    oldest = build
     if os.path.isdir(old_dir):
         for name in sorted(os.listdir(old_dir)):
             if not name.startswith('manifest-') or not name.endswith('.txt'):
@@ -77,10 +79,15 @@ def main():
             changed |= diff
             removed |= gone
             compared += 1
+            oldest = min(oldest, old)
     if not compared:
         print('no earlier build to compare with: no update APK')
         return 2
     removed -= set(files)
+    # the oldest build this update has every changed file for: a phone older than that takes the whole APK (it was
+    # given an update missing what changed before the builds compared, and its art stayed old)
+    with open(os.path.join(out, 'update-min.txt'), 'w') as f:
+        f.write('%d\n' % oldest)
     with open(os.path.join(out, 'update-files.txt'), 'w') as f:
         f.write(''.join(p + '\n' for p in sorted(changed)))
     with open(os.path.join(out, 'update-removed.txt'), 'w') as f:

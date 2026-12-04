@@ -493,6 +493,15 @@ static long read_parts(B3Mesh * mesh, int nparts, int nbones, const uint8_t * d,
             gfx_load_inst(load_inst, irects, ni, inst_all);
             snprintf(path, sizeof(path), "%s%s.png", model_tex, tex);
             SharedTex * st = shared_tex(path, (mipmaps ? TEX_MIPMAP : 0) | (c[2] ? TEX_REPEAT : 0) | TEX_COMPRESS);
+            if (!st) {
+                // short of graphics memory (the Vita), or a picture the cache got wrong: once more, plainly
+                plat_log("band3d: %s's picture %s didn't load: again without mipmaps", load_name, tex);
+                gfx_load_hair(load_dye, rects, nr, all);
+                gfx_load_inst(load_inst, irects, ni, inst_all);
+                st = shared_tex(path, (c[2] ? TEX_REPEAT : 0) | TEX_COMPRESS);
+                if (!st)
+                    plat_log("band3d: %s's picture %s didn't load", load_name, tex);
+            }
             p->tex = st ? st->t : NULL;
             if (st)
                 soft_triangles(p, st->amask, st->amw, st->amh, st->aw, st->ah);
@@ -500,12 +509,18 @@ static long read_parts(B3Mesh * mesh, int nparts, int nbones, const uint8_t * d,
             gfx_load_inst(0, NULL, 0, false);
             // a vertex's own alpha is World Tour's for its hair cards' ends; on clothes and skin it means something else
             // there, and here it made them vanish (a singer's trousers, so her legs were gone): opaque off the hair
-            if (p->tex && !all)
+            // (with or without its picture: the alpha test drops what's under 0.45, and a part whose picture didn't
+            // load kept World Tour's low vertex alpha - the Vita's rockers lost their clothes when its graphics memory
+            // ran short. Drawn plain now, but there)
+            int tw = p->tex ? p->tex->w : 0, th = p->tex ? p->tex->h : 0;
+            if (!p->tex && nr && !png_size(path, &tw, &th))
+                tw = th = 0;
+            if (!all)
                 for (int k = 0; k < p->vc; k++) {
                     if (p->v[k].w[3] == 255)
                         continue;
                     float u = p->v[k].uv[0] - floorf(p->v[k].uv[0]), v = p->v[k].uv[1] - floorf(p->v[k].uv[1]);
-                    float x = u * p->tex->w, y = v * p->tex->h;
+                    float x = u * tw, y = v * th;
                     bool hair = false;
                     for (int r = 0; r < nr && !hair; r++)
                         hair = x >= rects[r * 4] && x < rects[r * 4] + rects[r * 4 + 2] && y >= rects[r * 4 + 1] &&
