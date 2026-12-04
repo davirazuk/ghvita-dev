@@ -915,6 +915,14 @@ static void select_bar(float x, float y, float w, float h, uint32_t col)
 
 static void panel(float x, float y, float w, float h)
 {
+    Tex * wt = wt_ui(WTUI_BOX);
+    if (wt) {
+        // World Tour's leather patch (from the player's disc): its glow reaching a little past the box, its stitched
+        // edge kept whole at any size
+        Sprite s = {wt, 0, 0, 1, 1, (float)wt->w, (float)wt->h};
+        gfx_nine(&s, x - 14, y - 12, w + 28, h + 24, 70, 0.75f, WHITE);
+        return;
+    }
     gfx_nine(atlas_get(res.hud, "list_bg"), x, y, w, h, 40, 0.8f, RGBA(255, 238, 212, 255));
 }
 
