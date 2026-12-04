@@ -992,3 +992,10 @@ the WT layout - get their specifics or Vita shots); releases; keep the PC copy u
   File names (GHVita*.zip/apk/vpk, org.ghvita.app) unchanged so updaters keep working.
 - Still open: World Tour menu redo (disc packs ui_shared/setlist/band_mode/... hold .img UI art: tools/disc wt.img_file
   decodes one; ui_shared.pak has 194 .img), browser neck (part 23), full-rate band clips, Vita frame-time numbers from its log.
+- World Tour menu look (77c0076): disc_ui_import (src/disc.c, own stamp disc/ui/done.txt, DISC_UI_VER 1) writes five
+  ui_shared.pak .img pictures by name key as disc/ui/{panel,banner,card,bar,box}.png (512 max; DImg.max). main.c
+  wt_ui()/wt_ui_draw(): main menu list on "box", chosen item on "banner" (drawn under all words), player card on
+  "card", help_bar_back() puts "bar" under every screen's buttons. No disc art: the old look. Test harness:
+  ghvdisc DATA ISO ui. Python dump of all 361 menu images: wt.img_file on .img entries of ui_shared/setlist/band_mode/
+  options_audio/characterselect/select_controller (keys only; names unknown). Next for menus: song list on setlist.pak's
+  panels, options on "panel", WT fonts (.fnt in ui_shared), z_frontend as the 3D backdrop.
