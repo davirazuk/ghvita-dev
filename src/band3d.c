@@ -218,6 +218,78 @@ static int read_places(const char * tex, const char * ext, int * rects)
 // pixels twice, the whole band over again in each close shot: on the Vita, a frame's GPU time near its limit.
 enum { SOFT_ALL, SOFT_SOME, SOFT_NONE };
 
+// One texture for every part that uses the same picture with the same colours: each part loaded its own copy, and the
+// far bodies all of them again (wt_gaxel_01 eight times): 96 MB of the band's textures for a song, the Vita's graphics
+// memory ran out (2026-12-03). Counted, freed with the last part that uses it.
+typedef struct {
+    char path[300];
+    int flags, state, refs;
+    Tex * t;
+    uint8_t * amask;
+    int amw, amh, aw, ah;
+} SharedTex;
+static SharedTex * shared;
+static int nshared, capshared;
+
+static SharedTex * shared_tex(const char * path, int flags)
+{
+    int state = gfx_load_state();
+    for (int i = 0; i < nshared; i++)
+        // (a far body's no-mipmap ask takes the near one's mipmapped copy: far away is what the chain is for)
+        if (shared[i].t && (shared[i].flags == flags || shared[i].flags == (flags | TEX_MIPMAP)) &&
+            shared[i].state == state && !strcmp(shared[i].path, path)) {
+            shared[i].refs++;
+            gfx_load_hair(0, NULL, 0, false);       // (the load these were set for doesn't happen)
+            return &shared[i];
+        }
+    int slot = -1;
+    for (int i = 0; i < nshared && slot < 0; i++)
+        if (!shared[i].t)
+            slot = i;
+    if (slot < 0) {
+        if (nshared == capshared) {
+            int cap = capshared ? capshared * 2 : 64;
+            SharedTex * n = realloc(shared, (size_t)cap * sizeof(*n));
+            if (!n)
+                return NULL;
+            shared = n;
+            capshared = cap;
+        }
+        slot = nshared++;
+    }
+    SharedTex * e = &shared[slot];
+    memset(e, 0, sizeof(*e));
+    snprintf(e->path, sizeof(e->path), "%s", path);
+    e->flags = flags;
+    e->state = state;
+    gfx_load_alpha_mask(&e->amask, &e->amw, &e->amh, &e->aw, &e->ah);
+    e->t = tex_load(path, flags);
+    gfx_load_alpha_mask(NULL, NULL, NULL, NULL, NULL);
+    if (!e->t) {
+        free(e->amask);
+        e->amask = NULL;
+        return NULL;
+    }
+    e->refs = 1;
+    return e;
+}
+
+static void shared_tex_drop(Tex * t)
+{
+    if (!t)
+        return;
+    for (int i = 0; i < nshared; i++)
+        if (shared[i].t == t) {
+            if (--shared[i].refs <= 0) {
+                tex_free(t);
+                free(shared[i].amask);
+                memset(&shared[i], 0, sizeof(shared[i]));
+            }
+            return;
+        }
+    tex_free(t);                // (not one of the shared ones)
+}
+
 static void soft_triangles(B3Part * p, const uint8_t * mask, int mw, int mh, int w, int h)
 {
     p->soft = SOFT_ALL;
@@ -335,13 +407,10 @@ static long read_parts(B3Mesh * mesh, int nparts, int nbones, const uint8_t * d,
             gfx_load_hair(load_dye, rects, nr, all);
             gfx_load_inst(load_inst, irects, ni, inst_alone(tex));
             snprintf(path, sizeof(path), "%s%s.png", model_tex, tex);
-            uint8_t * amask = NULL;
-            int amw = 0, amh = 0, aw = 0, ah = 0;
-            gfx_load_alpha_mask(&amask, &amw, &amh, &aw, &ah);
-            p->tex = tex_load(path, (mipmaps ? TEX_MIPMAP : 0) | (c[2] ? TEX_REPEAT : 0));
-            gfx_load_alpha_mask(NULL, NULL, NULL, NULL, NULL);
-            soft_triangles(p, amask, amw, amh, aw, ah);
-            free(amask);
+            SharedTex * st = shared_tex(path, (mipmaps ? TEX_MIPMAP : 0) | (c[2] ? TEX_REPEAT : 0));
+            p->tex = st ? st->t : NULL;
+            if (st)
+                soft_triangles(p, st->amask, st->amw, st->amh, st->aw, st->ah);
             gfx_load_hair(0, NULL, 0, false);
             gfx_load_inst(0, NULL, 0, false);
             // a vertex's own alpha is World Tour's for its hair cards' ends; on clothes and skin it means something else
@@ -376,10 +445,12 @@ static long read_parts(B3Mesh * mesh, int nparts, int nbones, const uint8_t * d,
     return at;
 }
 
+static void shared_tex_drop(Tex * t);
+
 static void free_mesh(B3Mesh * mesh)
 {
     for (int i = 0; mesh->parts && i < mesh->nparts; i++) {
-        tex_free(mesh->parts[i].tex);
+        shared_tex_drop(mesh->parts[i].tex);
         gfx_vbo_free(mesh->parts[i].vb_uv);
         gfx_vbo_free(mesh->parts[i].vb_idx);
         gfx_vbo_free(mesh->parts[i].vb_sidx);
@@ -2047,7 +2118,11 @@ void venue3d_free(Venue3D * v)
     if (!v)
         return;
     for (int i = 0; v->parts && i < v->nparts; i++) {
-        tex_free(v->parts[i].tex);
+        bool again = false;         // (parts share their pack's pictures: each freed once)
+        for (int j = 0; j < i && !again; j++)
+            again = v->parts[j].tex == v->parts[i].tex;
+        if (!again)
+            tex_free(v->parts[i].tex);
         gfx_vbo_free(v->parts[i].vb_xyz);
         gfx_vbo_free(v->parts[i].vb_uv);
         gfx_vbo_free(v->parts[i].vb_col);
@@ -2095,6 +2170,10 @@ Venue3D * venue3d_load(const char * zone)
         memcpy(&tn, td + 4, 4);
     if (tn < 0 || tn > 4096 || 8 + (long)tn * 36 > tsize)
         tn = 0;
+    // a picture of the pack loaded once, whatever number of parts use it (each loaded its own: 104 MB of a venue's
+    // textures for a song, and the Vita's graphics memory ran out, 2026-12-03); venue3d_free frees each once
+    Tex ** packed = tn ? calloc((size_t)tn, sizeof(Tex *)) : NULL;
+    int * packed_flags = tn ? calloc((size_t)tn, sizeof(int)) : NULL;
     long at = 56;
     int32_t np = 0;
     if (ok) {
@@ -2175,8 +2254,17 @@ Venue3D * venue3d_load(const char * zone)
                 memcpy(&len, td + 8 + k * 36 + 32, 4);
                 if (blob + (long)len > tsize)
                     break;
-                if (strncmp((const char *)td + 8 + k * 36, tex, 32) == 0)
-                    p->tex = tex_load_mem(td + blob, (int)len, flags);
+                if (strncmp((const char *)td + 8 + k * 36, tex, 32) == 0) {
+                    if (packed && packed[k] && packed_flags[k] == flags)
+                        p->tex = packed[k];
+                    else {
+                        p->tex = tex_load_mem(td + blob, (int)len, flags);
+                        if (packed && !packed[k]) {
+                            packed[k] = p->tex;
+                            packed_flags[k] = flags;
+                        }
+                    }
+                }
                 blob += (long)len;
             }
             if (!p->tex && !tn) {
@@ -2193,6 +2281,8 @@ Venue3D * venue3d_load(const char * zone)
     }
     free(d);
     free(td);
+    free(packed);
+    free(packed_flags);
     if (!ok) {
         plat_log("venue3d: %s is damaged", zone);
         venue3d_free(v);

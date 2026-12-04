@@ -292,6 +292,11 @@ static bool power_of_two(int v)
     return v > 0 && (v & (v - 1)) == 0;
 }
 
+// live texture bytes (a mip chain counted as a third more): GHV_TEXLOG logs it, the Vita's crash came from running out
+static long long tex_bytes;
+static const char * tex_from;           // (GHV_TEXLOG: which file the next picture came from)
+long long gfx_tex_bytes(void) { return tex_bytes; }
+
 Tex * tex_rgba(const uint8_t * px, int w, int h, int flags)
 {
     Tex * t = calloc(1, sizeof(Tex));
@@ -329,6 +334,12 @@ Tex * tex_rgba(const uint8_t * px, int w, int h, int flags)
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, px);
     if (mip)
         upload_mipmaps(px, w, h);
+    t->bytes = (long long)w * h * 4 * (mip ? 4 : 3) / 3;
+    tex_bytes += t->bytes;
+#ifndef __vita__
+    if (getenv("GHV_TEXLOG"))
+        fprintf(stderr, "tex %dx%d %s %lld KB %s\n", w, h, mip ? "mip" : "-", t->bytes >> 10, tex_from ? tex_from : "(mem)");
+#endif
     current_tex = NULL;
     return t;
 }
@@ -372,10 +383,16 @@ void gfx_load_hue(int degrees)
     load_hue = ((degrees % 360) + 360) % 360;
 }
 
+static int hair_dye, inst_hue;
+int gfx_load_state(void)
+{
+    return load_hue | hair_dye << 9 | inst_hue << 13;
+}
+
 // the hair's places in the next picture (its pixels; all of it for a hair texture of its own), and its dye (0: none)
 typedef struct { int x, y, w, h; } PlaceRect;
 static PlaceRect hair_rect[32];
-static int hair_n, hair_dye;
+static int hair_n;
 static bool hair_all;
 
 void gfx_load_hair(int dye, const int * rects, int n, bool all)
@@ -397,7 +414,7 @@ static const uint8_t dyes[10][3] = {{0, 0, 0}, {236, 196, 112}, {196, 34, 28}, {
 
 // the instrument's places in the next picture, and its turn round the wheel (0: its own colour)
 static PlaceRect inst_rect[32];
-static int inst_n, inst_hue;
+static int inst_n;
 static bool inst_all;
 
 void gfx_load_inst(int degrees, const int * rects, int n, bool all)
@@ -610,6 +627,7 @@ Tex * tex_load(const char * path, int flags)
     plat_wait_asset(path);              // the browser: the band's textures come down with their models, on demand
 #endif
     bool change = load_hue || hair_dye || inst_hue;
+    tex_from = path;
     uint8_t * px = change ? NULL : load_raw(path, &w, &h);
     if (px) {
         alpha_mask_take(px, w, h);
@@ -635,6 +653,7 @@ Tex * tex_load(const char * path, int flags)
     }
     Tex * t = tex_rgba(px, w, h, flags);
     stbi_image_free(px);
+    tex_from = NULL;
     return t;
 }
 
@@ -782,6 +801,8 @@ Tex * tex_load_paletted(const char * path, int flags)
     GLenum err = glGetError();
     free(buf);
     current_tex = NULL;
+    t->bytes = (long long)n + (long long)sizeof(pal);
+    tex_bytes += t->bytes;
     if (err != GL_NO_ERROR) {
         plat_log("tex: paletted %s refused (0x%x), as RGBA", path, err);
         tex_free(t);
@@ -820,6 +841,7 @@ void tex_free(Tex * t)
     if (current_tex == t)
         current_tex = NULL;
     glDeleteTextures(1, &t->id);
+    tex_bytes -= t->bytes;
     free(t);
 }
 

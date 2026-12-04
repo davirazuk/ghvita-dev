@@ -20,6 +20,7 @@ enum { BLEND_ALPHA, BLEND_ADD };
 typedef struct {
     unsigned int id;
     int w, h;
+    long long bytes;            // its share of graphics memory (gfx_tex_bytes)
 } Tex;
 
 // a region of a texture (an atlas entry); w and h in pixels
@@ -33,6 +34,7 @@ void gfx_init(void);
 Tex * tex_load(const char * path, int flags);
 Tex * tex_load_mem(const uint8_t * data, int size, int flags);     // a PNG or JPEG's bytes
 void gfx_load_hue(int degrees);
+int gfx_load_state(void);       // the colour changes the next load makes (hue, hair dye, instrument hue) as one key
 // the next picture's hair: its places (x y w h in pixels, n of them, or all of it) and a dye (0 none, 1..9 blonde, red,
 // ginger, blue, pink, green, purple, platinum, black); the clothes' hue leaves hair alone
 // the next tex_load also makes a mask of where its picture isn't opaque, in 8x8 blocks (1: some texel there has
@@ -60,6 +62,7 @@ uint8_t * gfx_load_pixels(const char * path, int * w, int * h);
 enum { RECOLOUR_CLOTHES, RECOLOUR_HAIR, RECOLOUR_SKIN };
 void gfx_recolour(uint8_t * px, int w, int h, int how, int value);
 void tex_free(Tex * t);
+long long gfx_tex_bytes(void);
 Sprite sprite_whole(Tex * t);
 
 // a second camera's view drawn into a texture (before the frame: gfx_begin's frame is drawn over the PC's corner)

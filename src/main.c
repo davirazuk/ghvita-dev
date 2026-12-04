@@ -9789,6 +9789,15 @@ int main(void)
         game_pc_keys = !touch_only;     // a PC played on its keyboard
 #endif   // the drawn pads are a phone's: a Vita's screen plays its cups as it always did
         mp_frame();
+        {
+            // the textures' share of graphics memory, logged as it moves by a few MB (on the Vita a full one crashed)
+            static long long told = -1;
+            long long tb = gfx_tex_bytes();
+            if (told < 0 || llabs(tb - told) > (4 << 20)) {
+                plat_log("textures: %lld MB (screen %d)", tb >> 20, screen);
+                told = tb;
+            }
+        }
         int drawn = screen;
         plat_menu_pass(0);
 #ifndef __vita__
