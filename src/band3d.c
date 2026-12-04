@@ -22,6 +22,9 @@
 #include "disc.h"
 #include "gfx.h"
 #include "plat.h"
+#include "dl.h"
+#include <dirent.h>
+#include <sys/stat.h>
 
 #define CELL_H 2.13f            // the light's fall from head to toe is over this many metres
 
@@ -3088,6 +3091,76 @@ bool venue3d_blocked(const Venue3D * v, const float from[3], const float to[3])
     return false;
 }
 
+// ------------------------------------------------------------------------------- a song's posed loop, kept
+// Posing a song's own loop takes a Vita seconds at the song's start (the singer's search for the mouth's stretch, 48
+// steps x 3 strums and the fret hand at each): kept on the card once posed (<data>/tmp/songpose/), for this build only,
+// the newest 30
+#ifndef GHV_BUILD
+#define GHV_BUILD 0
+#endif
+static void songpose_path(char * out, size_t n, const char * rocker, const char * song, int nf, int nbones, size_t lb)
+{
+    uint32_t h = 2166136261u;
+    for (const char * k = song; *k; k++)
+        h = (h ^ (uint8_t)*k) * 16777619u;
+    snprintf(out, n, "%stmp/songpose/%s_%08x_%d_%d_%u.pose", plat_data_dir(), rocker, (unsigned)h, nf, nbones, (unsigned)lb);
+}
+
+static bool songpose_read(const char * path, float * mats, size_t ab, float * lay, size_t lb)
+{
+    FILE * f = fopen(path, "rb");
+    if (!f)
+        return false;
+    uint32_t h[2] = {0, 0};
+    bool ok = fread(h, 4, 2, f) == 2 && h[0] == 0x31504753u && h[1] == (uint32_t)GHV_BUILD && fread(mats, 1, ab, f) == ab &&
+              (!lb || fread(lay, 1, lb, f) == lb);
+    fclose(f);
+    return ok;
+}
+
+static void songpose_write(const char * path, const float * mats, size_t ab, const float * lay, size_t lb)
+{
+    char dir[600];
+    snprintf(dir, sizeof(dir), "%stmp/songpose/", plat_data_dir());
+    dl_mkdirs(dir);
+    // the newest 30: the oldest out (and any from another build)
+    DIR * d = opendir(dir);
+    if (d) {
+        char oldest[700] = "";
+        time_t ot = 0;
+        int n = 0;
+        struct dirent * e;
+        while ((e = readdir(d))) {
+            if (!strstr(e->d_name, ".pose"))
+                continue;
+            char p[700];
+            snprintf(p, sizeof(p), "%s%s", dir, e->d_name);
+            struct stat st;
+            if (stat(p, &st) != 0)
+                continue;
+            n++;
+            if (!oldest[0] || st.st_mtime < ot)
+                snprintf(oldest, sizeof(oldest), "%s", p), ot = st.st_mtime;
+        }
+        closedir(d);
+        if (n >= 30 && oldest[0])
+            remove(oldest);
+    }
+    char tmp[700];
+    snprintf(tmp, sizeof(tmp), "%s.part", path);
+    FILE * f = fopen(tmp, "wb");
+    if (!f)
+        return;
+    uint32_t h[2] = {0x31504753u, (uint32_t)GHV_BUILD};
+    bool ok = fwrite(h, 4, 2, f) == 2 && fwrite(mats, 1, ab, f) == ab && (!lb || fwrite(lay, 1, lb, f) == lb);
+    if (fclose(f) != 0 || !ok)
+        remove(tmp);
+    else {
+        remove(path);
+        rename(tmp, path);
+    }
+}
+
 // World Tour's own loop for this song (the import keeps each rocker's rig and the songs' clips, disc/band3d/song): the
 // guitarist and the bassist posed again from it at the song's start, at its tempo, as World Tour has each song. No
 // loop for it, or another song: the model's own loop back
@@ -3136,7 +3209,12 @@ void band3d_song(Band3D * m, const char * rocker, const char * song)
     bool ok = mats && (!lb || lay);
     int64_t t0 = plat_now_us();
     // (a woman's loops are the female struct's: the rig knows its own skeleton, the model whether it's a woman's)
-    ok = ok && (disc_song_frames(rocker, song, role, m->female, m->nbones, nf, m->lbone, m->lbones, mats, lay));
+    char cache[800];
+    songpose_path(cache, sizeof(cache), rocker, song, nf, m->nbones, lb);
+    bool cached = ok && GHV_BUILD > 0 && songpose_read(cache, mats, ab, lay, lb);
+    ok = ok && (cached || disc_song_frames(rocker, song, role, m->female, m->nbones, nf, m->lbone, m->lbones, mats, lay));
+    if (ok && !cached && GHV_BUILD > 0)
+        songpose_write(cache, mats, ab, lay, lb);
     if (!ok) {
         free(mats);
         free(lay);

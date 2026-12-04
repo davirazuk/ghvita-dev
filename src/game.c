@@ -10100,7 +10100,7 @@ static void draw_jumbotron(void)
     // the screen holds each live picture for a few frames: the venue's screen is far away and the band's pose is
     // the same on all of them (the CPU posing it is what the second pass costs)
     static unsigned every;
-    if (jumbo_tex && ++every % 6) {
+    if (jumbo_tex && ++every % 12) {        // (5 a second: it's far away and small; every 6th was a spike a tenth of a second)
         venue3d_feed(jumbo_tex);
         return;
     }
