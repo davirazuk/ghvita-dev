@@ -1,6 +1,20 @@
 # FUTURE_CLAUDE.md — read this before working on this repo
 
 
+## Browser plays Opus songs 2026-12-04 (evening)
+
+- User photo (browser, Chorus download of Through The Fire & Flames): "Failed: its audio files can't be read". Cause:
+  the browser build had no Opus (tools/web/stubs.c failed op_open_file), and most downloaded charts are .opus.
+- tools/web/build_wasm.sh now clones xiph/opus v1.5.2 + xiph/opusfile v0.12 into $OUT/third (OPUS_SRC/OPUSFILE_SRC
+  override), builds libopus with emcmake and opusfile's 4 sources with emcc (OP_DISABLE_HTTP, OP_FIXED_POINT), into
+  $OUT/third/libopus_web.a; compiles with -DGHV_WEB_OPUS and the real headers, which drops the op_*/opus_encoder stubs.
+  Any failure: the old stand-in, nothing else changes. Verified: decoder.c + the lib under node decodes a 7 s .opus
+  as 7.000 s; full ghvita.wasm links. Live site still needs a Web run (release or Actions > Web) to get it.
+- Cloud sandbox notes: github archive downloads and mpg123.de are blocked, so emsdk ports need EMCC_LOCAL_PORTS with
+  git clones (and a SUBDIR line added to the scratch emsdk's zlib.py/vorbis.py); no mpg123 1.26.2 mirror exists, so a
+  sandbox build has to stub MP3 (test only, never ship that). Actions works again (Web/Linux/Windows/Android ran 12-04).
+- Menus: asked the user for photos of the screens to change; can't render the World Tour UI here (no disc data).
+
 ## Cloud session 2026-12-04 (evening): singer loops for every song
 
 - Ran in a cloud container: no disc/ISO, no imported data, no Vita/phone, user's computer not connected. Only code
