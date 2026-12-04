@@ -294,6 +294,7 @@ static bool power_of_two(int v)
 
 // live texture bytes (a mip chain counted as a third more): GHV_TEXLOG logs it, the Vita's crash came from running out
 static long long tex_bytes;
+double gfx_load_us;                     // time spent making textures (decode + upload), for GHV_SLOWLOG
 static const char * tex_from;           // (GHV_TEXLOG: which file the next picture came from)
 long long gfx_tex_bytes(void) { return tex_bytes; }
 
@@ -669,9 +670,393 @@ static void alpha_mask_take(const uint8_t * px, int w, int h)
     amask_out = NULL;
 }
 
+
+// ------------------------------------------------------------------------------------------- the texture cache
+// The band's and the venues' pictures (TEX_COMPRESS) kept on the card ready for the GPU: DXT1 (opaque) / DXT5 (alpha),
+// every mip level, and the alpha mask the band asks for. The first load decodes the PNG and compresses it; every load
+// after reads the GPU's own bytes and uploads them - no PNG decode, no compression. On the Vita those were most of a
+// menu's or a song's wait (a menu "takes ages to load", 2026-12-03). Keyed by a CRC of the file's bytes, the colour
+// changes and the flags: a new import or another dye is another entry. Kept under 160 MB, oldest out first.
+// (PC: GHV_TEXCACHE=1, to test it here)
+#if defined(__vita__) || (defined(__linux__) && !defined(__ANDROID__) && !defined(GHV_GLES) && !defined(__EMSCRIPTEN__))
+#define TEXCACHE 1
+#define STB_DXT_IMPLEMENTATION
+#define STB_DXT_STATIC
+#include "ext/stb_dxt.h"
+#include <zlib.h>
+#include <dirent.h>
+#include <sys/stat.h>
+#ifndef GL_COMPRESSED_RGB_S3TC_DXT1_EXT
+#define GL_COMPRESSED_RGB_S3TC_DXT1_EXT 0x83F0
+#define GL_COMPRESSED_RGBA_S3TC_DXT5_EXT 0x83F3
+#endif
+
+static bool texcache_on(void)
+{
+#ifdef __vita__
+    return true;
+#else
+    static int on = -1;
+    if (on < 0)
+        on = getenv("GHV_TEXCACHE") != NULL;
+    return on;
+#endif
+}
+
+static void texcache_dir(char * out, size_t size)
+{
+    snprintf(out, size, "%stmp/texcache/", plat_data_dir());
+}
+
+// once a run: the folder made, and trimmed to 120 MB when it's past 160 (oldest first)
+static void texcache_prune(void)
+{
+    static bool done;
+    if (done)
+        return;
+    done = true;
+    char dir[480], p[600];
+    snprintf(dir, sizeof(dir), "%stmp/", plat_data_dir());
+    mkdir(dir, 0777);
+    texcache_dir(dir, sizeof(dir));
+    mkdir(dir, 0777);
+    DIR * d = opendir(dir);
+    if (!d)
+        return;
+    typedef struct { char name[64]; long size; long long t; } Ent;
+    Ent * e = NULL;
+    int n = 0, cap = 0;
+    long long total = 0;
+    struct dirent * de;
+    while ((de = readdir(d))) {
+        if (!strstr(de->d_name, ".gtc") || strlen(de->d_name) >= 64)
+            continue;
+        snprintf(p, sizeof(p), "%s%s", dir, de->d_name);
+        struct stat st;
+        if (stat(p, &st) != 0)
+            continue;
+        if (n == cap) {
+            cap = cap ? cap * 2 : 256;
+            Ent * ne = realloc(e, (size_t)cap * sizeof(*e));
+            if (!ne)
+                break;
+            e = ne;
+        }
+        snprintf(e[n].name, sizeof(e[n].name), "%s", de->d_name);
+        e[n].size = (long)st.st_size;
+        e[n].t = (long long)st.st_mtime;
+        total += st.st_size;
+        n++;
+    }
+    closedir(d);
+    if (total > 160ll << 20) {
+        while (total > 120ll << 20) {
+            int old = -1;
+            for (int i = 0; i < n; i++)
+                if (e[i].size >= 0 && (old < 0 || e[i].t < e[old].t))
+                    old = i;
+            if (old < 0)
+                break;
+            snprintf(p, sizeof(p), "%s%s", dir, e[old].name);
+            remove(p);
+            total -= e[old].size;
+            e[old].size = -1;
+        }
+    }
+    free(e);
+}
+
+// a level's blocks, row by row (edges repeated where a side isn't a multiple of 4)
+static uint8_t * dxt_level(const uint8_t * px, int w, int h, bool alpha, uint32_t * out_size)
+{
+    int bw = (w + 3) / 4, bh = (h + 3) / 4, bs = alpha ? 16 : 8;
+    uint8_t * out = malloc((size_t)bw * bh * bs);
+    if (!out)
+        return NULL;
+    uint8_t blk[64];
+    for (int by = 0; by < bh; by++)
+        for (int bx = 0; bx < bw; bx++) {
+            for (int y = 0; y < 4; y++)
+                for (int x = 0; x < 4; x++) {
+                    int sx = bx * 4 + x < w ? bx * 4 + x : w - 1, sy = by * 4 + y < h ? by * 4 + y : h - 1;
+                    memcpy(blk + (y * 4 + x) * 4, px + ((size_t)sy * w + sx) * 4, 4);
+                }
+            stb_compress_dxt_block(out + ((size_t)by * bw + bx) * bs, blk, alpha, STB_DXT_NORMAL);
+        }
+    *out_size = (uint32_t)((size_t)bw * bh * bs);
+    return out;
+}
+
+static Tex * dxt_upload(int w, int h, bool alpha, int levels, uint8_t ** lv, const uint32_t * ls, int flags)
+{
+    Tex * t = calloc(1, sizeof(Tex));
+    if (!t)
+        return NULL;
+    t->w = w;
+    t->h = h;
+    glGenTextures(1, &t->id);
+    glBindTexture(GL_TEXTURE_2D, t->id);
+    GLint mag = flags & TEX_NEAREST ? GL_NEAREST : GL_LINEAR;
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, levels > 1 ? GL_LINEAR_MIPMAP_LINEAR : mag);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, mag);
+    GLint wrap = flags & TEX_REPEAT ? GL_REPEAT : GL_CLAMP_TO_EDGE;
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, wrap);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, wrap);
+#ifndef __vita__
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, levels - 1);
+#endif
+    GLenum fmt = alpha ? GL_COMPRESSED_RGBA_S3TC_DXT5_EXT : GL_COMPRESSED_RGB_S3TC_DXT1_EXT;
+    long long bytes = 0;
+    glGetError();
+    for (int l = 0; l < levels; l++) {
+        int lw = w >> l, lh = h >> l;
+        glCompressedTexImage2D(GL_TEXTURE_2D, l, fmt, lw > 0 ? lw : 1, lh > 0 ? lh : 1, 0, (GLsizei)ls[l], lv[l]);
+        bytes += ls[l];
+    }
+    current_tex = NULL;
+    if (glGetError() != GL_NO_ERROR) {
+        glDeleteTextures(1, &t->id);
+        free(t);
+        return NULL;
+    }
+    t->bytes = bytes;
+    tex_bytes += bytes;
+    return t;
+}
+
+// the cache's name for a picture's bytes, as they'll be coloured and used
+static void texcache_name(char * out, size_t size, const uint8_t * data, size_t len, int flags)
+{
+    char dir[480];
+    texcache_dir(dir, sizeof(dir));
+    uint32_t crc = (uint32_t)crc32(0L, data, (uInt)len);
+    snprintf(out, size, "%s%08x_%x_%x_%x.gtc", dir, (unsigned)crc, (unsigned)len, (unsigned)(flags & (TEX_MIPMAP | TEX_REPEAT | TEX_NEAREST)),
+             (unsigned)gfx_load_state());
+}
+
+static uint32_t rd32(const uint8_t * p) { return p[0] | p[1] << 8 | p[2] << 16 | (uint32_t)p[3] << 24; }
+
+// a hit: the texture straight from the card, and the alpha mask when it's asked for
+static Tex * texcache_read(const char * name, int flags)
+{
+    FILE * f = fopen(name, "rb");
+    if (!f)
+        return NULL;
+    fseek(f, 0, SEEK_END);
+    long len = ftell(f);
+    fseek(f, 0, SEEK_SET);
+    uint8_t * b = len > 16 ? malloc((size_t)len) : NULL;
+    bool ok = b && fread(b, 1, (size_t)len, f) == (size_t)len;
+    fclose(f);
+    Tex * t = NULL;
+    if (ok && !memcmp(b, "GTC1", 4)) {
+        int w = b[4] | b[5] << 8, h = b[6] | b[7] << 8, alpha = b[8], levels = b[9], mw = b[10] | b[11] << 8,
+            mh = b[12] | b[13] << 8;
+        long at = 16 + (long)mw * mh;
+        uint8_t * lv[16];
+        uint32_t ls[16];
+        ok = levels > 0 && levels <= 16 && at <= len;
+        for (int l = 0; ok && l < levels; l++) {
+            ok = at + 4 <= len;
+            if (ok) {
+                ls[l] = rd32(b + at);
+                lv[l] = b + at + 4;
+                at += 4 + (long)ls[l];
+                ok = at <= len;
+            }
+        }
+        if (ok)
+            t = dxt_upload(w, h, alpha, levels, lv, ls, flags);
+        if (t && amask_out) {
+            uint8_t * m = mw && mh ? malloc((size_t)mw * mh) : NULL;
+            if (m)
+                memcpy(m, b + 16, (size_t)mw * mh);
+            *amask_out = m;
+            *amask_dims[0] = mw;
+            *amask_dims[1] = mh;
+            *amask_dims[2] = w;
+            *amask_dims[3] = h;
+            amask_out = NULL;
+        }
+    }
+    free(b);
+    return t;
+}
+
+// a miss: the decoded (and coloured) pixels compressed, uploaded, and written for next time
+static Tex * texcache_make(const char * name, const uint8_t * px, int w, int h, int flags, const uint8_t * mask, int mw,
+                          int mh)
+{
+    bool alpha = false;
+    for (int i = 0, n = w * h; i < n && !alpha; i++)
+        alpha = px[i * 4 + 3] < 250;
+    bool mip = (flags & TEX_MIPMAP) && power_of_two(w) && power_of_two(h);
+    uint8_t * lv[16] = {0};
+    uint32_t ls[16];
+    int levels = 0;
+    float cover = alpha && mip ? coverage(px, w * h, 1, 115) : 0;
+    const uint8_t * cur = px;
+    uint8_t * owned = NULL;
+    int lw = w, lh = h;
+    for (;;) {
+        lv[levels] = dxt_level(cur, lw, lh, alpha, &ls[levels]);
+        if (!lv[levels])
+            break;
+        levels++;
+        if (!mip || lw <= 4 || lh <= 4 || levels == 16)
+            break;
+        uint8_t * next = half_size(cur, lw, lh);
+        if (!next)
+            break;
+        lw /= 2;
+        lh /= 2;
+        if (alpha)
+            keep_coverage(next, lw, lh, cover);
+        free(owned);
+        owned = cur = next;
+    }
+    free(owned);
+    Tex * t = levels ? dxt_upload(w, h, alpha, levels, lv, ls, flags) : NULL;
+    if (t) {
+        char tmp[640];
+        snprintf(tmp, sizeof(tmp), "%s.part", name);
+        FILE * f = fopen(tmp, "wb");
+        if (f) {
+            uint8_t hd[16] = {'G', 'T', 'C', '1', (uint8_t)w, (uint8_t)(w >> 8), (uint8_t)h, (uint8_t)(h >> 8),
+                              (uint8_t)alpha, (uint8_t)levels, (uint8_t)(mask ? mw : 0), (uint8_t)((mask ? mw : 0) >> 8),
+                              (uint8_t)(mask ? mh : 0), (uint8_t)((mask ? mh : 0) >> 8), 0, 0};
+            bool ok = fwrite(hd, 1, 16, f) == 16 && (!mask || fwrite(mask, 1, (size_t)mw * mh, f) == (size_t)mw * mh);
+            for (int l = 0; ok && l < levels; l++) {
+                uint8_t le[4] = {(uint8_t)ls[l], (uint8_t)(ls[l] >> 8), (uint8_t)(ls[l] >> 16), (uint8_t)(ls[l] >> 24)};
+                ok = fwrite(le, 1, 4, f) == 4 && fwrite(lv[l], 1, ls[l], f) == ls[l];
+            }
+            ok = fclose(f) == 0 && ok;
+            if (ok)
+                rename(tmp, name);
+            else
+                remove(tmp);
+        }
+    }
+    for (int l = 0; l < levels; l++)
+        free(lv[l]);
+    return t;
+}
+
+// the cached way for TEX_COMPRESS pictures: NULL when it can't (the usual way then)
+static Tex * texcache_load(const uint8_t * data, size_t len, int flags, bool colour)
+{
+    if (!texcache_on() || !(flags & TEX_COMPRESS))
+        return NULL;
+    texcache_prune();
+    char name[600];
+    texcache_name(name, sizeof(name), data, len, flags);
+    Tex * t = texcache_read(name, flags);
+    if (t)
+        return t;
+    int w, h, n;
+    uint8_t * px = stbi_load_from_memory(data, (int)len, &w, &h, &n, 4);
+    if (!px)
+        return NULL;
+    if (!power_of_two(w) || !power_of_two(h) || w < 4 || h < 4 || w > 4096 || h > 4096) {
+        stbi_image_free(px);
+        return NULL;
+    }
+    uint8_t ** want = amask_out;        // (the mask: made here, for the caller and the cache)
+    uint8_t * mask = NULL;
+    int mdims[4] = {0, 0, 0, 0};
+    int * keep_dims[4] = {amask_dims[0], amask_dims[1], amask_dims[2], amask_dims[3]};
+    if (want) {
+        gfx_load_alpha_mask(&mask, &mdims[0], &mdims[1], &mdims[2], &mdims[3]);
+        alpha_mask_take(px, w, h);
+    }
+    if (colour && (load_hue || hair_dye || inst_hue)) {
+        uint8_t * pm = part_mask(w, h);
+        if (load_hue)
+            turn_hue(px, w, h, pm, PART_REST, load_hue);
+        if (inst_hue && pm)
+            turn_hue(px, w, h, pm, PART_INST, inst_hue);
+        dye_hair(px, pm, w, h);
+        free(pm);
+    }
+    t = texcache_make(name, px, w, h, flags, mask, mdims[0], mdims[1]);
+    stbi_image_free(px);
+    if (want) {
+        *want = mask;               // (the caller frees it)
+        *keep_dims[0] = mdims[0];
+        *keep_dims[1] = mdims[1];
+        *keep_dims[2] = mdims[2];
+        *keep_dims[3] = mdims[3];
+        if (!t) {
+            free(mask);
+            *want = NULL;
+        }
+    }
+    amask_out = NULL;
+    return t;
+}
+
+static uint8_t * read_file_all(const char * path, size_t * len)
+{
+    FILE * f = fopen(path, "rb");
+    if (!f)
+        return NULL;
+    fseek(f, 0, SEEK_END);
+    long n = ftell(f);
+    fseek(f, 0, SEEK_SET);
+    uint8_t * b = n > 0 ? malloc((size_t)n) : NULL;
+    if (b && fread(b, 1, (size_t)n, f) != (size_t)n) {
+        free(b);
+        b = NULL;
+    }
+    fclose(f);
+    *len = b ? (size_t)n : 0;
+    return b;
+}
+#endif
+
+static Tex * tex_load_inner(const char * path, int flags);
+#ifndef __vita__
+#include <time.h>
+#endif
+double gfx_real_us(void)                // the wall clock (plat_now_us is the test clock under GHV_FIXED)
+{
+#ifdef __vita__
+    return (double)plat_now_us();
+#else
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return ts.tv_sec * 1e6 + ts.tv_nsec / 1e3;
+#endif
+}
 Tex * tex_load(const char * path, int flags)
 {
+    double t0 = gfx_real_us();
+    Tex * t = tex_load_inner(path, flags);
+    double dt = gfx_real_us() - t0;
+    gfx_load_us += dt;
+#ifndef __vita__
+    if (getenv("GHV_SLOWLOG") && dt > 1000)
+        fprintf(stderr, "slow tex %.1f ms %s\n", dt / 1000, path);
+#endif
+    return t;
+}
+
+static Tex * tex_load_inner(const char * path, int flags)
+{
     int w, h, n;
+#ifdef TEXCACHE
+    if ((flags & TEX_COMPRESS) && texcache_on()) {
+#ifdef __EMSCRIPTEN__
+        plat_wait_asset(path);
+#endif
+        size_t len;
+        uint8_t * data = read_file_all(path, &len);
+        Tex * t = data ? texcache_load(data, len, flags, true) : NULL;
+        free(data);
+        if (t)
+            return t;
+    }
+#endif
 #ifdef __EMSCRIPTEN__
     plat_wait_asset(path);              // the browser: the band's textures come down with their models, on demand
 #endif
@@ -710,6 +1095,13 @@ Tex * tex_load(const char * path, int flags)
 Tex * tex_load_mem(const uint8_t * data, int size, int flags)
 {
     int w, h, n;
+#ifdef TEXCACHE
+    {
+        Tex * t = texcache_load(data, (size_t)size, flags, false);
+        if (t)
+            return t;
+    }
+#endif
     uint8_t * px = stbi_load_from_memory(data, size, &w, &h, &n, 4);
     if (!px)
         return NULL;

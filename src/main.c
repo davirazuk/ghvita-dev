@@ -6717,11 +6717,18 @@ static void player_reload(void)
 }
 
 // a player's title: an achievement of theirs they show on their card, by its id in title.txt ("" for their rank)
+// (kept once read: the player card asked every frame, a file opened each time - on the Vita's card a slow one)
+static char title_cache[460], title_cache_val[40];
+
 static void player_title_get(int i, char * out, int size)
 {
     char d[400], p[460];
     player_dir_of(i, d, sizeof(d));
     snprintf(p, sizeof(p), "%stitle.txt", d);
+    if (!strcmp(p, title_cache)) {
+        snprintf(out, (size_t)size, "%s", title_cache_val);
+        return;
+    }
     out[0] = 0;
     FILE * f = fopen(p, "r");
     if (f) {
@@ -6729,6 +6736,8 @@ static void player_title_get(int i, char * out, int size)
             out[strcspn(out, "\r\n")] = 0;
         fclose(f);
     }
+    snprintf(title_cache, sizeof(title_cache), "%s", p);
+    snprintf(title_cache_val, sizeof(title_cache_val), "%s", out);
 }
 
 static void player_title_set(int i, const char * id)
@@ -6741,6 +6750,8 @@ static void player_title_set(int i, const char * id)
         fprintf(f, "%s\n", id);
         fclose(f);
     }
+    snprintf(title_cache, sizeof(title_cache), "%s", p);
+    snprintf(title_cache_val, sizeof(title_cache_val), "%s", id);
 }
 
 // the title's words: the achievement's name, or the career rank when none is chosen (or it isn't theirs any more)
@@ -9809,7 +9820,24 @@ int main(void)
 #ifdef __EMSCRIPTEN__
         STEP("run_screen");
 #endif
-        run_screen();
+        {
+            // GHV_SLOWLOG (tests): every frame over 25 ms, on which screen, and how much of it was making pictures
+            extern double gfx_load_us;
+            double gfx_real_us(void);
+            double f0 = gfx_real_us(), l0 = gfx_load_us;
+            run_screen();
+            double ft = gfx_real_us() - f0;
+#ifndef __vita__
+            static int slowlog = -1;
+            if (slowlog < 0)
+                slowlog = getenv("GHV_SLOWLOG") ? (atoi(getenv("GHV_SLOWLOG")) > 1 ? atoi(getenv("GHV_SLOWLOG")) : 25) : 0;
+            if (slowlog && ft > slowlog * 1000.0)
+                fprintf(stderr, "slow frame %.1f ms screen %d (pictures %.1f ms)\n", ft / 1000, drawn, (gfx_load_us - l0) / 1000);
+#else
+            if (ft > 250000)            // the Vita's log: what made a menu hang
+                plat_log("slow frame %.0f ms screen %d (pictures %.0f ms)", ft / 1000, drawn, (gfx_load_us - l0) / 1000);
+#endif
+        }
 #ifdef __EMSCRIPTEN__
         STEP("after_run_screen");
 #endif
