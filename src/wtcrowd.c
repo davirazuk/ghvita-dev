@@ -129,8 +129,21 @@ void wtcrowd_draw(const Band3DDraw * cam, double t, double beat, int mood, const
         const Q * q = &C.q[i];
         // ahead of the lens only
         float dx = q->p[0] - eye[0], dz = q->p[2] - eye[2];
-        if (dx * -back[0] + dz * -back[2] < 0.5f)
-            continue;
+        if (dx * -back[0] + dz * -back[2] < 1.2f)
+            continue;                   // (at the lens: one billboard filled the picture)
+        {
+            // nobody stood across the line to who the shot is on: the band's own shots from the floor (the whole band
+            // in a line, House of Blues) looked at the backs of the front rows. Measured in 3D, so World Tour's shots
+            // over the crowd, heads low in the picture, keep their heads
+            float tx = -cam->pos[0] - eye[0], ty = -cam->pos[1] - eye[1], tz = -cam->pos[2] - eye[2];
+            float tl = sqrtf(tx * tx + ty * ty + tz * tz) + 1e-6f;
+            float cy = (q->y0 + q->y1) * 0.5f - eye[1];
+            float along = (dx * tx + cy * ty + dz * tz) / tl;
+            float px = dx - tx / tl * along, py = cy - ty / tl * along, pz = dz - tz / tl * along;
+            float off = sqrtf(px * px + py * py + pz * pz), half = (q->y1 - q->y0) * 0.5f;
+            if (along > 0 && along < tl - 0.5f && off < half + 0.25f)
+                continue;
+        }
         // seen from the front (they face the stage) or from behind
         float sx = stage[0] - q->p[0], sz = stage[2] - q->p[2];
         int view = C.views > 1 && (-dx * sx + -dz * sz) < 0 ? 1 : 0;
