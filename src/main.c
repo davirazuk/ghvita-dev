@@ -1488,10 +1488,62 @@ static void wt_stage_free(void)
 
 // the stage through World Tour's menu camera, a slow hand-held sway as its menus have. deeper: the other menus' camera
 // (ui_game_mode_camera: further in and lower, the set behind the boxes)
+static void wt_stage_render(bool deeper);
+
+// The Vita: the set drawn twice into pictures once (the main menu's camera and the other menus'), the 3D set let go,
+// and the pictures behind every menu. Drawn live, the whole venue every frame, it made the menus crawl, and loading it
+// again after each song (its memory freed for the song) made coming back slow
 static bool wt_stage_draw_at(bool deeper)
 {
+#ifdef __vita__
+    const bool snapping = true;
+    const int snap_w = 1024, snap_h = 512;
+#else
+    static int snapping = -1;
+    if (snapping < 0)
+        snapping = getenv("GHV_MENUSNAP") != NULL;      // tests: the Vita's way (at half size: here it's copied off the screen)
+    const int snap_w = 512, snap_h = 256;
+#endif
+    static Tex * snap[2];
+    static bool snap_failed;
+    if (snapping && snap[deeper]) {
+        Sprite sp = {snap[deeper], 0, 1, 1, 0, snap[deeper]->w, snap[deeper]->h};     // (a target's first row is its bottom)
+        gfx_sprite(&sp, 0, 0, SCREEN_W, SCREEN_H, WHITE);
+        return true;
+    }
+    if (snapping && !snap_failed && wt_stage_load()) {
+        for (int k = 0; k < 2; k++) {
+            if (snap[k])
+                continue;
+            Tex * t = gfx_target_new(snap_w, snap_h);
+            if (t && gfx_target_begin(t)) {
+                gfx_2d();
+                gfx_rect(0, 0, SCREEN_W, SCREEN_H, RGBA(0, 0, 0, 255));
+                wt_stage_render(k != 0);
+                gfx_target_end(t);
+                gfx_2d();
+                snap[k] = t;
+            } else {
+                tex_free(t);
+                snap_failed = true;
+                plat_log("menu: the set's picture couldn't be made: drawn live");
+                break;
+            }
+        }
+        if (snap[0] && snap[1]) {
+            wt_stage_free();
+            plat_log("menu: World Tour's set kept as two pictures, the 3D set let go");
+            return wt_stage_draw_at(deeper);
+        }
+    }
     if (!wt_stage_load())
         return false;
+    wt_stage_render(deeper);
+    return true;
+}
+
+static void wt_stage_render(bool deeper)
+{
     float t = (float)now_s, f[3] = {wt_stage_fwd[0], wt_stage_fwd[1], wt_stage_fwd[2]};
     static const float to_game_mode[3] = {-29.75f + 28.3445f, -0.05f - 0.476313f, 5.2f - 7.19577f};
     float eye[3];
@@ -1512,7 +1564,6 @@ static bool wt_stage_draw_at(bool deeper)
     venue3d_draw(wt_stage, &cam, lit);
     band3d_end();
     gfx_2d();
-    return true;
 }
 
 static bool wt_stage_draw(void)

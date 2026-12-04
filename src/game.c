@@ -2580,12 +2580,21 @@ static void draw_cine_back(double beat, float pulse)
             // softened: the half-size picture again a few pixels off each way, then its light spread wider
             static const float off[4][2] = {{-3.5f, -2}, {3.5f, 2}, {-2, 3.5f}, {2, -3.5f}};
             // (a Vita behind on its frames: the picture as it is, already soft at half size)
-            for (int i = 0; i < (vita_lite >= 2 ? 0 : 4); i++)
+#ifdef __vita__
+            // (the Vita: the half-size picture once - it's soft already - without the five more screen-wide blends: its
+            // fill rate was the close-ups' whole cost)
+            const bool more = false;
+#else
+            const bool more = vita_lite < 2;
+#endif
+            for (int i = 0; more && i < 4; i++)
                 gfx_sprite(&sp, off[i][0], off[i][1], SCREEN_W, SCREEN_H, RGBA(255, 255, 255, 255 / (i + 2)));
-            gfx_blend(BLEND_ADD);
-            float g = 0.22f + 0.1f * G.band_loud, gw = SCREEN_W * 1.04f, gh = SCREEN_H * 1.04f;
-            gfx_sprite(&sp, (SCREEN_W - gw) / 2, (SCREEN_H - gh) / 2, gw, gh, RGBA(255, 255, 255, (int)(255 * g)));
-            gfx_blend(BLEND_ALPHA);
+            if (more) {
+                gfx_blend(BLEND_ADD);
+                float g = 0.22f + 0.1f * G.band_loud, gw = SCREEN_W * 1.04f, gh = SCREEN_H * 1.04f;
+                gfx_sprite(&sp, (SCREEN_W - gw) / 2, (SCREEN_H - gh) / 2, gw, gh, RGBA(255, 255, 255, (int)(255 * g)));
+                gfx_blend(BLEND_ALPHA);
+            }
         }
         if (!cfg.light_fx) {
             // the rig's lamps as a lens sees them: a few soft discs high up, in the show's colours
