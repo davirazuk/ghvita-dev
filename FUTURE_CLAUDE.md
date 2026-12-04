@@ -999,3 +999,18 @@ the WT layout - get their specifics or Vita shots); releases; keep the PC copy u
   ghvdisc DATA ISO ui. Python dump of all 361 menu images: wt.img_file on .img entries of ui_shared/setlist/band_mode/
   options_audio/characterselect/select_controller (keys only; names unknown). Next for menus: song list on setlist.pak's
   panels, options on "panel", WT fonts (.fnt in ui_shared), z_frontend as the 3D backdrop.
+- 2026-12-04: every screen's panel() is World Tour's leather "box" (nine-sliced, 70 px corners) when disc/ui is there
+  (8391bf9). Script taps: GHV_SCRIPT "press" HOLDS until "release" - use press/release pairs ($S/tap.sh pattern).
+- BROWSER FIXED (f696d54): reproduced in Firefox on Xvfb :79 (local clone of davirazuk.github.io served on 127.0.0.1,
+  test.html = index.html with Module.preRun setting ENV.GHV_AUTOPLAY/GHV_SONG; user.js
+  devtools.console.stdout.content=true sends console to stdout). WebGL refused every gfx_mesh_vbo draw ("Indexed
+  vertex fetch requires N vertices, but attribs only supply 1"): legacy GL emulation mishandles VBO + client-array
+  mixes. vbo_ready() is false under __EMSCRIPTEN__: venue, instruments, Axel's neck all draw now, 0 WebGL warnings.
+  Local wasm build: source ~/opt/emsdk/emsdk_env.sh; OUT=$S/build-web HOSTINC=$HOME/opt/pcdeps/root/usr/include
+  bash tools/web/build_wasm.sh. Careful: `pkill -f 'http.server 8765'` matches its own shell; kill by PID.
+- Full-rate band animation, the plan (not started; touches everything at once): frames are 16 groove steps x 3 strum
+  poses + 16 (48+k) idle/jump, from SPAN=144 source frames (one sample per 9). Hard-wired 16 in: disc_band.inc
+  guitar_frames/singer_frames (NF=64), disc_song_frames (nframes != 64), tools/band.py GROOVE, band3d.c fing_pose (16 x
+  nfing), LGROOVE layers, game.c 3121-3141 (step*3+strum), 3472-3473, 3659-3681 (% 16, 32+, 48+), 3787, 4045. Do it as a
+  per-model `steps` count (b3d header field, default 16) with game.c reading band3d_steps(m) instead of 16, then
+  raise the import to 48 steps (every 3rd source frame) and check memory on the Vita (nbones*nframes*48 bytes).
