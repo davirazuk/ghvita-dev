@@ -985,9 +985,10 @@ the WT layout - get their specifics or Vita shots); releases; keep the PC copy u
   player_title_get is cached (title.txt was opened every frame).
 - Draw calls: beams one draw for all (venue3d_draw_beams), venue solid parts sharing texture+sides merged at load within a
   12-unit box (venue_merge; GHV_NOMERGE=1 to compare): Kill's venue 224 -> 125 draws. Frames compared: noise only.
-- gprof (cmake -DCMAKE_C_FLAGS=-pg in the scratchpad) on a PC: our own code is ~0.4 ms a song frame; the band is posed
-  (skinned + lit) per vertex on the CPU, the biggest Vita CPU cost left. Next for 60 fps: pose the band on a second core.
+- gprof (cmake -DCMAKE_C_FLAGS=-pg in the scratchpad) on a PC: our own code is ~0.4 ms a song frame. The band is already
+  posed on two worker threads (band3d, band3d2). What keeps the Vita under 60 is unmeasured: read log.txt's "song frames"
+  line (avg/slowest ms, late frames) from the card before guessing.
 - Name: "Guitar Hero: Stage Dive" on release pages, installer, shortcuts, public README; tips/help say the device's way.
   File names (GHVita*.zip/apk/vpk, org.ghvita.app) unchanged so updaters keep working.
 - Still open: World Tour menu redo (disc packs ui_shared/setlist/band_mode/... hold .img UI art: tools/disc wt.img_file
-  decodes one; ui_shared.pak has 194 .img), browser neck (part 23), full-rate band clips, band posing thread.
+  decodes one; ui_shared.pak has 194 .img), browser neck (part 23), full-rate band clips, Vita frame-time numbers from its log.
