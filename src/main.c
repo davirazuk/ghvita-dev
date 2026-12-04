@@ -1342,7 +1342,8 @@ static void menu_rocker(int r, const char * name, int look, float cx, float cy, 
         d.key[0] = -0.5f;
         d.key[1] = 0.6f;
         d.key[2] = 0.65f;
-        d.fill = 0.45f;
+        d.fill = 0.36f;
+        d.spec = 0.35f;         // (the menu's rocker: a shine, a shadow side, as World Tour's menus show them)
         for (int c = 0; c < 3; c++) {
             d.top[c] = 1.12f;
             d.bot[c] = 0.88f;

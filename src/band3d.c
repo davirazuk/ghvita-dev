@@ -1710,6 +1710,14 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
         E[j] = CW[2][j];
     }
     float fill = d->fill < 0 ? 0 : d->fill > 1 ? 1 : d->fill, lift = 1 - fill;
+    // the shine: half way between the light and the eye (Blinn), the light's colour at the vertex's height
+    float H[3] = {L[0] * 2 + E[0], L[1] * 2 + E[1], L[2] * 2 + E[2]};
+    {
+        float hl = sqrtf(H[0] * H[0] + H[1] * H[1] + H[2] * H[2]);
+        for (int j = 0; j < 3; j++)
+            H[j] = hl > 1e-4f ? H[j] / hl : 0;
+    }
+    float spec = d->spec < 0 ? 0 : d->spec;
     float tint[3] = {(d->tint & 255) / 255.0f, ((d->tint >> 8) & 255) / 255.0f, ((d->tint >> 16) & 255) / 255.0f};
     float bot[3], span[3], rimc[3];
     for (int ch = 0; ch < 3; ch++) {
@@ -1789,9 +1797,20 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
             float edge = 1 - fabsf(nx * E[0] + ny * E[1] + nz * E[2]), e2 = edge * edge, rim = e2 * e2 * edge;
             // (a backlight only rims the outline, as World Tour's does: broader, it lit wrinkled cloth facing the
             // lens in blotches of the show's colour)
-            float r0 = lit * (bot[0] + span[0] * g) + rim * rimc[0];
-            float g0 = lit * (bot[1] + span[1] * g) + rim * rimc[1];
-            float b0 = lit * (bot[2] + span[2] * g) + rim * rimc[2];
+            float sh = 0;
+            if (spec > 0) {
+                float nh = nx * H[0] + ny * H[1] + nz * H[2];
+                if (nh > 0) {
+                    nh *= nh;   // (n.h to the 16th: four squarings, no pow on the Vita's CPU)
+                    nh *= nh;
+                    nh *= nh;
+                    nh *= nh;
+                    sh = spec * nh;
+                }
+            }
+            float r0 = (lit + sh) * (bot[0] + span[0] * g) + rim * rimc[0];
+            float g0 = (lit + sh) * (bot[1] + span[1] * g) + rim * rimc[1];
+            float b0 = (lit + sh) * (bot[2] + span[2] * g) + rim * rimc[2];
             uint32_t ri = r0 > 255 ? 255u : (uint32_t)r0, gi = g0 > 255 ? 255u : (uint32_t)g0, bi = b0 > 255 ? 255u : (uint32_t)b0;
             *col = ri | gi << 8 | bi << 16 | (v->w[3] == 255 ? ta : ta * v->w[3] / 255) << 24;
         }

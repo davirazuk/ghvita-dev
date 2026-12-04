@@ -3972,8 +3972,10 @@ static void draw_band(double beat)
                     d3.bot[c] = night ? 0.6f : 0.92f;
                     d3.rim[c] = G.sp_active ? 0.35f + 0.65f * G.key_col[c] * 0.3f : G.key_col[c];
                 }
-                if (night)
-                    d3.fill = 0.36f;
+                // World Tour's stage: the side away from the key well down (a face half in shadow) and a shine on
+                // the lit side; at 0.36 and no shine they were evenly lit cut-outs against the room
+                d3.fill = night ? 0.2f : 0.34f;
+                d3.spec = night ? 0.55f : 0.35f;
                 d3.rim_k = cfg.light_fx ? 0 : (night ? 1.3f : 0.75f) * (0.6f + 0.6f * on_beat * G.band_loud);
             } else {
                 // on their mark in the venue's picture, seen as the picture was taken: from far off, 15 degrees down
@@ -3985,7 +3987,8 @@ static void draw_band(double beat)
                 d3.key[0] = r == 2 ? -0.35f : 0.35f;
                 d3.key[1] = 0.6f;
                 d3.key[2] = 0.72f;
-                d3.fill = 0.42f;
+                d3.fill = 0.34f;
+                d3.spec = 0.3f;
                 memcpy(d3.top, strip_top, sizeof(d3.top));
                 memcpy(d3.bot, strip_bot, sizeof(d3.bot));
                 bool strong = G.focus == r || G.sp_active;
