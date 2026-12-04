@@ -1,0 +1,325 @@
+// The World Tour bake read in place: <assets>/disc/<file> served straight out of <assets>/disc_bake.bin, with nothing
+// unpacked. On the Vita the bake was unpacked into ux0:data/ghvita/disc and the packed copy stayed in the app (which a
+// running game can't delete): the same art twice, ~815 MB of the card. Read in place it's the bake alone (~380 MB).
+//
+// The bake (tools/disc_bake.py): "GHVDISC1", u32 count, then per file u16 name length, u32 size, u32 crc, u32 stored
+// length, the name, the bytes. Stored length == size: the bytes as they are (read through a window on the bake); less:
+// zlib (small files only, inflated into memory when opened).
+//
+// The Vita links with --wrap=fopen, so every fopen in the game (stb_image's, opusfile's) comes here first. Tests on a
+// PC: GHV_BAKEFS=1 in a build linked the same way (see CMakeLists.txt, GHV_BAKEFS_TEST).
+#define _GNU_SOURCE             // (fopencookie, for the PC test build)
+#include "bakefs.h"
+#include "plat.h"
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <zlib.h>
+#if defined(__vita__) || defined(GHV_BAKEFS_TEST)
+#define BAKEFS_ON 1
+#endif
+
+typedef struct {
+    char * name;                // relative to disc/, e.g. "band3d/band.txt"
+    uint32_t size, clen;
+    long off;
+} BakeEntry;
+
+static BakeEntry * ents;
+static int nents = -1;          // -1: not looked yet
+static char bake_path[600];
+
+static uint32_t le32(const uint8_t * p) { return p[0] | p[1] << 8 | p[2] << 16 | (uint32_t)p[3] << 24; }
+
+#ifdef BAKEFS_ON
+FILE * __real_fopen(const char * path, const char * mode);
+#else
+#define __real_fopen fopen
+#endif
+
+static int by_name(const void * a, const void * b)
+{
+    return strcmp(((const BakeEntry *)a)->name, ((const BakeEntry *)b)->name);
+}
+
+static void load_index_now(void);
+
+// once, whichever thread asks first (the game's loader threads start at once): the others wait for it, never seeing a
+// half-made index (an early "none there" made the band list come out without World Tour's rockers)
+static void load_index(void)
+{
+    static int state;           // 0 not yet, 1 being read, 2 done
+    int expect = 0;
+    if (__atomic_load_n(&state, __ATOMIC_ACQUIRE) == 2)
+        return;
+    if (__atomic_compare_exchange_n(&state, &expect, 1, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
+        load_index_now();
+        __atomic_store_n(&state, 2, __ATOMIC_RELEASE);
+        return;
+    }
+    while (__atomic_load_n(&state, __ATOMIC_ACQUIRE) != 2)
+        plat_sleep_us(500);
+}
+
+static void load_index_now(void)
+{
+    nents = 0;
+    snprintf(bake_path, sizeof(bake_path), "%sdisc_bake.bin", plat_asset_dir());
+    FILE * f = __real_fopen(bake_path, "rb");
+    if (!f)
+        return;
+    uint8_t h[12];
+    if (fread(h, 1, 12, f) != 12 || memcmp(h, "GHVDISC1", 8) || le32(h + 8) > 8192) {
+        fclose(f);
+        return;
+    }
+    uint32_t n = le32(h + 8);
+    BakeEntry * e = calloc(n ? n : 1, sizeof(*e));
+    long at = 12;
+    uint32_t got = 0;
+    for (; e && got < n; got++) {
+        uint8_t r[14];
+        if (fread(r, 1, 14, f) != 14)
+            break;
+        uint16_t nl = r[0] | r[1] << 8;
+        uint32_t size = le32(r + 2), clen = le32(r + 10);
+        char * nm = malloc((size_t)nl + 1);
+        if (!nm || !nl || clen > size || fread(nm, 1, nl, f) != nl) {
+            free(nm);
+            break;
+        }
+        nm[nl] = 0;
+        at += 14 + nl;
+        e[got] = (BakeEntry){nm, size, clen, at};
+        at += clen;
+        if (fseek(f, at, SEEK_SET) != 0)
+            break;
+    }
+    fclose(f);
+    if (got != n) {             // a bake cut short: none of it (the files' own places are looked in as before)
+        for (uint32_t i = 0; i < got; i++)
+            free(e[i].name);
+        free(e);
+        plat_log("bakefs: %s is damaged (%u of %u files)", bake_path, got, n);
+        return;
+    }
+    qsort(e, n, sizeof(*e), by_name);
+    ents = e;
+    nents = (int)n;
+    plat_log("bakefs: %d World Tour files read from %s in place", nents, bake_path);
+}
+
+static const BakeEntry * find(const char * rel)
+{
+    load_index();
+    if (nents <= 0)
+        return NULL;
+    BakeEntry key = {(char *)rel, 0, 0, 0};
+    return bsearch(&key, ents, (size_t)nents, sizeof(*ents), by_name);
+}
+
+bool bakefs_active(void)
+{
+#ifdef BAKEFS_ON
+#ifdef GHV_BAKEFS_TEST
+    static int on = -1;
+    if (on < 0)
+        on = getenv("GHV_BAKEFS") != NULL;
+    if (!on)
+        return false;
+#endif
+    load_index();
+    return nents > 0;
+#else
+    return false;
+#endif
+}
+
+int bakefs_version(void)
+{
+    const BakeEntry * e = bakefs_active() ? find("import.txt") : NULL;
+    if (!e)
+        return 0;
+    FILE * f = bakefs_open(e->name);
+    int v = 0;
+    if (f) {
+        if (fscanf(f, "%d", &v) != 1)
+            v = 0;
+        fclose(f);
+    }
+    return v;
+}
+
+int bakefs_list(const char * dir, void (*fn)(const char * name, void * user), void * user)
+{
+    if (!bakefs_active())
+        return 0;
+    size_t dl = strlen(dir);
+    int n = 0;
+    for (int i = 0; i < nents; i++)
+        if (!strncmp(ents[i].name, dir, dl) && !strchr(ents[i].name + dl, '/')) {
+            fn(ents[i].name + dl, user);
+            n++;
+        }
+    return n;
+}
+
+// ------------------------------------------------------------------------------------------------- the streams
+#ifdef BAKEFS_ON
+typedef struct {
+    FILE * f;                   // the bake (a stored file), or NULL
+    uint8_t * mem;              // the inflated bytes (a zlib one)
+    long base, size, pos;
+} Stream;
+
+static int s_read(void * c, char * buf, int n)
+{
+    Stream * s = c;
+    long left = s->size - s->pos;
+    if (n > left)
+        n = (int)left;
+    if (n <= 0)
+        return 0;
+    if (s->mem)
+        memcpy(buf, s->mem + s->pos, (size_t)n);
+    else {
+        if (fseek(s->f, s->base + s->pos, SEEK_SET) != 0)
+            return -1;
+        n = (int)fread(buf, 1, (size_t)n, s->f);
+    }
+    s->pos += n;
+    return n;
+}
+
+static long s_seek_to(Stream * s, long off, int whence)
+{
+    long to = whence == SEEK_SET ? off : whence == SEEK_CUR ? s->pos + off : s->size + off;
+    if (to < 0 || to > s->size)
+        return -1;
+    s->pos = to;
+    return to;
+}
+
+static int s_close(void * c)
+{
+    Stream * s = c;
+    if (s->f)
+        fclose(s->f);
+    free(s->mem);
+    free(s);
+    return 0;
+}
+
+#ifdef __vita__
+static fpos_t s_seek(void * c, fpos_t off, int whence) { return (fpos_t)s_seek_to(c, (long)off, whence); }
+static int s_read_n(void * c, char * buf, _READ_WRITE_BUFSIZE_TYPE n) { return s_read(c, buf, (int)n); }
+#else
+static ssize_t c_read(void * c, char * buf, size_t n) { return s_read(c, buf, n > 1 << 30 ? 1 << 30 : (int)n); }
+static int c_seek(void * c, off64_t * off, int whence)
+{
+    long r = s_seek_to(c, (long)*off, whence);
+    if (r < 0)
+        return -1;
+    *off = r;
+    return 0;
+}
+#endif
+
+FILE * bakefs_open(const char * rel)
+{
+    const BakeEntry * e = find(rel);
+    if (!e)
+        return NULL;
+    Stream * s = calloc(1, sizeof(*s));
+    if (!s)
+        return NULL;
+    s->size = e->size;
+    s->base = e->off;
+    if (e->clen == e->size) {
+        s->f = __real_fopen(bake_path, "rb");
+        if (!s->f) {
+            free(s);
+            return NULL;
+        }
+    } else {
+        FILE * f = __real_fopen(bake_path, "rb");
+        uint8_t * comp = malloc(e->clen ? e->clen : 1);
+        s->mem = malloc(e->size ? e->size : 1);
+        unsigned long out = e->size;
+        bool ok = f && comp && s->mem && fseek(f, e->off, SEEK_SET) == 0 && fread(comp, 1, e->clen, f) == e->clen &&
+                  uncompress(s->mem, &out, comp, e->clen) == Z_OK && out == e->size;
+        if (f)
+            fclose(f);
+        free(comp);
+        if (!ok) {
+            plat_log("bakefs: %s won't inflate", rel);
+            free(s->mem);
+            free(s);
+            return NULL;
+        }
+    }
+#ifdef __vita__
+    FILE * f = funopen(s, s_read_n, NULL, s_seek, s_close);
+#else
+    cookie_io_functions_t io = {c_read, NULL, c_seek, s_close};
+    FILE * f = fopencookie(s, "rb", io);
+#endif
+    if (!f)
+        s_close(s);
+    return f;
+}
+
+#else
+FILE * bakefs_open(const char * rel)
+{
+    (void)rel;
+    return NULL;
+}
+#endif
+
+#ifdef BAKEFS_ON
+// every fopen: a read of <assets>/disc/<file> comes out of the bake when the bake has it
+FILE * __wrap_fopen(const char * path, const char * mode)
+{
+    static char pre[600];
+    static size_t pl;
+    if (!pl) {
+        snprintf(pre, sizeof(pre), "%sdisc/", plat_asset_dir());
+        pl = strlen(pre);
+    }
+    if (mode[0] == 'r' && !strchr(mode, '+') && !strncmp(path, pre, pl) && bakefs_active()) {
+        // "venue3d/../songshow/index.txt" (the light show finds its folder from the venues'): as the bake names it
+        char rel[600];
+        snprintf(rel, sizeof(rel), "%s", path + pl);
+        for (char * up; (up = strstr(rel, "/../"));) {
+            char * seg = up;
+            while (seg > rel && seg[-1] != '/')
+                seg--;
+            memmove(seg, up + 4, strlen(up + 4) + 1);
+        }
+        FILE * f = bakefs_open(rel);
+#ifdef GHV_BAKEFS_TEST
+        if (f && getenv("GHV_BAKELOG"))
+            fprintf(stderr, "bakefs: read %s\n", rel);
+#endif
+        if (f)
+            return f;
+#ifdef GHV_BAKEFS_TEST
+        if (getenv("GHV_BAKELOG"))
+            fprintf(stderr, "bakefs: no %s\n", rel);
+#endif
+    }
+    return __real_fopen(path, mode);
+}
+#endif
+
+#ifdef GHV_BAKEFS_TEST
+// (glibc: a file built with _FILE_OFFSET_BITS 64, disc.c, calls fopen64 - the Vita's newlib has only fopen)
+FILE * __real_fopen64(const char * path, const char * mode);
+FILE * __wrap_fopen64(const char * path, const char * mode)
+{
+    FILE * f = __wrap_fopen(path, mode);
+    return f ? f : __real_fopen64(path, mode);
+}
+#endif

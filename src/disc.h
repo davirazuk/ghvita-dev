@@ -16,6 +16,8 @@ bool disc_import_current(void);         // this build's importer has made what's
 bool disc_unpack_bake(void);            // unpack the World Tour bake shipped in an update (no ISO needed)
 // the folder the converted band is in ("<data>disc/band3d/": band.txt names them), or NULL when there's none
 const char * disc_band_dir(void);
+// where the bake is read in place (the Vita): an older unpacked copy in data/disc removed. Before anything reads disc/
+void disc_drop_unpacked(void);
 
 // a zone's own camera shot on a band member (0 drummer, 1 singer, 2 guitarist, 3 bassist), in the stage's axes
 typedef struct {

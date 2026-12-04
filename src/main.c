@@ -9649,6 +9649,7 @@ int main(void)
     audio_init();
     STEP("after audio_init");
     audio_set_volumes(cfg.music_vol / 10.0f, cfg.sfx_vol / 10.0f);
+    disc_drop_unpacked();       // (the Vita: before the band list and the venues look in data/disc)
     STEP("res_load");
     res_load();
     STEP("after res_load");

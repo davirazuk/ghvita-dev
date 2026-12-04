@@ -4,6 +4,7 @@
 // (.nqb: the band's start waypoints). The game's stage space is World Tour's own, so geometry goes in as it is.
 #define _FILE_OFFSET_BITS 64
 #include "disc.h"
+#include "bakefs.h"
 #include <ctype.h>
 #include <dirent.h>
 #include <math.h>
@@ -1680,7 +1681,7 @@ static int bake_version(FILE * f)
         if (!strcmp(rel, "import.txt") && size < 64 && clen < 4096) {
             uint8_t comp[4096], raw[65];
             unsigned long outn = size;
-            if (fread(comp, 1, clen, f) == clen && uncompress(raw, &outn, comp, clen) == Z_OK) {
+            if (fread(comp, 1, clen, f) == clen && (clen == size ? (memcpy(raw, comp, size), 1) : uncompress(raw, &outn, comp, clen) == Z_OK)) {
                 raw[outn] = 0;
                 v = atoi((const char *)raw);
             }
@@ -1692,8 +1693,38 @@ static int bake_version(FILE * f)
     return v;
 }
 
+// the Vita reads the bake in place (bakefs.c): an earlier build's unpacked copy in data/disc is the same art a second
+// time (and, being looked in first, would hide a newer bake) - gone once the bake is as new. What a player's own
+// import made later than the bake stays. The disc songs' list (songs.txt, songsrc/) is kept either way
+static void drop_unpacked_copy(void)
+{
+    char sp[600];
+    import_stamp_path(sp, sizeof(sp));
+    int have = stamp_read(sp), bake = bakefs_version();
+    if (!have || !bake || have > bake)
+        return;
+    static const char * const sub[] = {"band3d", "venue3d", "hw", "songshow"};
+    for (size_t i = 0; i < sizeof(sub) / sizeof(sub[0]); i++) {
+        char d[700];
+        snprintf(d, sizeof(d), "%sdisc/%s", plat_data_dir(), sub[i]);
+        dl_remove_tree(d);
+    }
+    remove(sp);
+    plat_log("disc: the unpacked copy (import %d) removed: the bake (import %d) is read in place", have, bake);
+}
+
+void disc_drop_unpacked(void)
+{
+    if (bakefs_active())
+        drop_unpacked_copy();
+}
+
 bool disc_unpack_bake(void)
 {
+    if (bakefs_active()) {
+        drop_unpacked_copy();
+        return true;
+    }
     char path[600];
     snprintf(path, sizeof(path), "%sdisc_bake.bin", plat_asset_dir());
     FILE * f = fopen(path, "rb");
@@ -1729,7 +1760,11 @@ bool disc_unpack_bake(void)
         uint8_t * comp = malloc(clen), * raw = malloc(size ? size : 1);
         if (!comp || !raw || fread(comp, 1, clen, f) != clen) { ok = false; free(comp); free(raw); break; }
         unsigned long outn = size;
-        int zr = uncompress(raw, &outn, comp, clen);
+        int zr = Z_OK;
+        if (clen == size)
+            memcpy(raw, comp, size);    // stored as it is (big files that don't shrink: read in place on a Vita)
+        else
+            zr = uncompress(raw, &outn, comp, clen);
         free(comp);
         if (zr != Z_OK || outn != size) {
             free(raw);

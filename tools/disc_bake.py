@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""Pack assets/disc into one file an old Vita updater can move (then the game unpacks it)."""
+"""Pack assets/disc into one file an old Vita updater can move. PC/phone builds unpack it on the first run; the Vita
+reads it in place (src/bakefs.c), so big files that don't shrink are STORED (stored length == size) and only small
+ones that zlib takes at least 10% off are compressed (inflated into memory when opened)."""
 import os, struct, sys, zlib
 
 src = 'assets/disc'
@@ -20,6 +22,8 @@ with open(out, 'wb') as o:
     for rel, b, crc in files:
         rb = rel.encode()
         c = zlib.compress(b, 6)
+        if len(b) > (3 << 20) or len(c) > len(b) * 0.9 or len(c) >= len(b):
+            c = b                   # stored
         o.write(struct.pack('<HIII', len(rb), len(b), crc, len(c)))
         o.write(rb)
         o.write(c)

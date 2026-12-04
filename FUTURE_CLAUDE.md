@@ -1,5 +1,25 @@
 # FUTURE_CLAUDE.md — read this before working on this repo
 
+## Vita reads the World Tour bake in place; PC blank-menu fix 2026-12-03
+
+- src/bakefs.c: on the Vita (linked -Wl,--wrap=fopen) every read of <assets>/disc/<file> is served from
+  assets/disc_bake.bin (stored entries through a funopen window, small zlib ones inflated to memory); nothing unpacked.
+  disc_drop_unpacked() (main.c, before res_load) deletes an older unpacked data/disc/{band3d,venue3d,hw,songshow} +
+  import.txt when the bake's import >= it. Card: ~815 MB -> ~386 MB. "/../" in paths is resolved (the light show asks
+  for venue3d/../songshow/...). The index loads once across threads (atomic state).
+- tools/disc_bake.py stores files > 3 MB or that zlib saves < 10% on (clen == size = stored); unpack (PC/phone) and
+  bake_version handle stored entries. Bake 386 MB (was 383). PC unpack verified byte-identical to assets/disc.
+- PC test of the Vita path: cmake -DGHV_BAKEFS_TEST=ON (also wraps fopen64: disc.c has _FILE_OFFSET_BITS 64, glibc
+  turns its fopen into fopen64; newlib doesn't), run with GHV_BAKEFS=1, GHV_BAKELOG=1 logs reads/misses. Verified on
+  Dammit: band, per-song loops, venue, light show identical to the loose run.
+- Why not loose files in the VPK: Updater apps before 5a94c2d move at most 1024 files; assets/disc has 1124.
+- PC "blank menus" (build 768, user's screen): AppRun made art links into /tmp/.mount_GHVitaXXXX with `cp -rsn`; the
+  mount is renamed every launch and -n kept the dead links, so from the 2nd launch after any update there was no art.
+  plat_sdl.c relink_appimage() re-points dead links at $APPDIR (binary fix reaches every install); linux.yml AppRun
+  deletes old links first. User's ~/Desktop AppImage was repacked with the fixed AppRun (old in ~/vita-backup).
+- The user's sdlc-workflow plugin hook runs `node`, which isn't installed (errors on every tool call). Installing node
+  was refused by the permission classifier: the user has to install it or disable the plugin.
+
 ## Band shadows + show colour 2026-12-03 (user: band "feels edited in", shading/lighting)
 
 - Every member in a World Tour venue now stands in a soft shadow: band3d_shadow() (band3d.c) draws a 2-ring vertex

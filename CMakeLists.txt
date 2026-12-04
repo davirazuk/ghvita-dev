@@ -20,7 +20,7 @@ set_source_files_properties(src/ppmd7.c PROPERTIES COMPILE_FLAGS -fno-strict-ali
 set_source_files_properties(src/band3d.c PROPERTIES COMPILE_OPTIONS "-O3;-ffast-math")   # the band's CPU skinning
 set(SRCS src/main.c src/player.c src/achieve.c src/game.c src/gfx.c src/font.c src/audio.c src/decoder.c src/resamp.c src/cues.c src/chart.c src/songs.c src/career.c src/songconv.c
          src/res.c src/json.c src/net.c src/dl.c src/mega.c src/aes128.c src/moggdec.c src/rar.c src/ppmd7.c src/tour.c src/vocals.c src/rbcon.c src/shrink.c src/band3d.c src/replay.c src/voicefx.c src/aec.c
-         src/update.c src/update_apply.c src/p2p.c src/mp.c src/relay.c src/disc.c src/xma.c src/wtcam.c src/lightshow.c src/wtcrowd.c)
+         src/update.c src/update_apply.c src/p2p.c src/mp.c src/relay.c src/disc.c src/xma.c src/wtcam.c src/lightshow.c src/wtcrowd.c src/bakefs.c)
 
 # the build's number is how many commits it has: a release is tagged with the same one (tools/release.py)
 execute_process(COMMAND git rev-list --count HEAD WORKING_DIRECTORY ${CMAKE_SOURCE_DIR} OUTPUT_VARIABLE GHV_COMMITS OUTPUT_STRIP_TRAILING_WHITESPACE)
@@ -38,7 +38,8 @@ if (VITA)
     # vita-elf-create needs ~5.5 KB between the end of the first LOAD segment (0x8137fc00) and the next one. The
     # linker puts .init_array/.fini_array at 0x81380000 by default, right in that gap, so move them (and .data,
     # which follows) past it. 0x813c0000 leaves room for the extra four-player game states and the XMA decoder in the first segment.
-    set_target_properties(ghvita PROPERTIES LINK_FLAGS "-Wl,--section-start=.init_array=0x813c0000")
+    # --wrap=fopen: the World Tour bake read in place (src/bakefs.c)
+    set_target_properties(ghvita PROPERTIES LINK_FLAGS "-Wl,--section-start=.init_array=0x813c0000 -Wl,--wrap=fopen")
     target_include_directories(ghvita PRIVATE $ENV{VITASDK}/arm-vita-eabi/include/opus)
     # curl on mbedTLS (vdpm's curl-mbedtls): the plain curl package is built on OpenSSL, and the builds made with it
     # (62 to 72) look not to reach GitHub from a Vita, where the mbedTLS ones always have
@@ -121,6 +122,12 @@ else()
     set(L /usr/lib/x86_64-linux-gnu)
     # -DGHV_GLES=ON: the desktop build on OpenGL ES 1.1, as the Android build draws (to test that path here)
     option(GHV_GLES "draw with OpenGL ES 1.1" OFF)
+    # -DGHV_BAKEFS_TEST=ON: the Vita's way with the World Tour bake (read in place, src/bakefs.c), here, with GHV_BAKEFS=1
+    option(GHV_BAKEFS_TEST "read the disc bake in place (as the Vita does)" OFF)
+    if(GHV_BAKEFS_TEST)
+        target_compile_definitions(ghvita PRIVATE GHV_BAKEFS_TEST=1)
+        target_link_options(ghvita PRIVATE -Wl,--wrap=fopen -Wl,--wrap=fopen64)
+    endif()
     if(GHV_GLES)
         target_compile_definitions(ghvita PRIVATE GHV_GLES=1)
         set(GHV_GL_LIB GLESv1_CM)

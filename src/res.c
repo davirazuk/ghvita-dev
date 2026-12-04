@@ -3,6 +3,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "res.h"
+#include "bakefs.h"
 #include "plat.h"
 #include "songs.h"
 #include "band3d.h"
@@ -177,6 +178,22 @@ void res_wait_sounds(void)
     while (!sounds_ready)
         plat_sleep_us(2000);
 }
+// a file of a highways folder ("hw_<name>.png") offered in Options, once
+static void highway_offer(const char * file, void * user)
+{
+    (void)user;
+    size_t n = strlen(file);
+    if (res.highway_count >= 48 || n <= 7 || strncmp(file, "hw_", 3) != 0 || strcmp(file + n - 4, ".png") != 0 || n - 7 >= 32)
+        return;
+    char nm[32];
+    memcpy(nm, file + 3, n - 7);
+    nm[n - 7] = 0;
+    for (int k = 0; k < res.highway_count; k++)
+        if (!strcmp(res.highway_names[k], nm))
+            return;
+    snprintf(res.highway_names[res.highway_count++], 32, "%s", nm);
+}
+
 
 void res_load(void)
 {
@@ -231,24 +248,27 @@ void res_load(void)
     char hwd[2][512];
     snprintf(hwd[0], sizeof(hwd[0]), "%s", dir);
     snprintf(hwd[1], sizeof(hwd[1]), "%sdisc/hw/", plat_data_dir());
-    for (int w = 0; w < 2; w++) {
+    for (int w = 0; w < 3; w++) {
+        if (w == 2) {
+            // the shipped bake's (assets/disc/hw: a folder on a PC, read out of disc_bake.bin on a Vita)
+            char ad[512];
+            snprintf(ad, sizeof(ad), "%sdisc/hw/", plat_asset_dir());
+            DIR * d = opendir(ad);
+            if (d) {
+                struct dirent * e;
+                while ((e = readdir(d)))
+                    highway_offer(e->d_name, NULL);
+                closedir(d);
+            } else
+                bakefs_list("hw/", highway_offer, NULL);
+            continue;
+        }
         DIR * d = opendir(hwd[w]);
         if (!d)
             continue;
         struct dirent * e;
-        while ((e = readdir(d)) && res.highway_count < 48) {
-            size_t n = strlen(e->d_name);
-            if (n > 7 && strncmp(e->d_name, "hw_", 3) == 0 && strcmp(e->d_name + n - 4, ".png") == 0 && n - 7 < 32) {
-                char nm[32];
-                memcpy(nm, e->d_name + 3, n - 7);
-                nm[n - 7] = 0;
-                bool have = false;
-                for (int k = 0; k < res.highway_count && !have; k++)
-                    have = !strcmp(res.highway_names[k], nm);
-                if (!have)
-                    snprintf(res.highway_names[res.highway_count++], 32, "%s", nm);
-            }
-        }
+        while ((e = readdir(d)))
+            highway_offer(e->d_name, NULL);
         closedir(d);
     }
     qsort(res.highway_names + 1, res.highway_count - 1, sizeof(res.highway_names[0]), by_string);
@@ -411,7 +431,11 @@ Tex * res_highway(const char * name)
     tex_free(tex);
     char path[96], full[600];
     snprintf(full, sizeof(full), "%sdisc/hw/hw_%s.png", plat_data_dir(), name);
-    tex = tex_load(full, TEX_MIPMAP | TEX_REPEAT);       // the disc's own first
+    tex = tex_load(full, TEX_MIPMAP | TEX_REPEAT);       // the disc's own first (a player's import, then the shipped bake's)
+    if (!tex) {
+        snprintf(full, sizeof(full), "%sdisc/hw/hw_%s.png", plat_asset_dir(), name);
+        tex = tex_load(full, TEX_MIPMAP | TEX_REPEAT);
+    }
     snprintf(path, sizeof(path), "hw_%s.png", name);
     if (!tex)
         tex = load_tex(path, TEX_MIPMAP | TEX_REPEAT);
@@ -438,6 +462,10 @@ Tex * res_highway_preview(const char * name)
     char path[96], full[600];
     snprintf(full, sizeof(full), "%sdisc/hw/hw_%s.png", plat_data_dir(), name);
     tex = tex_load(full, TEX_MIPMAP);
+    if (!tex) {
+        snprintf(full, sizeof(full), "%sdisc/hw/hw_%s.png", plat_asset_dir(), name);
+        tex = tex_load(full, TEX_MIPMAP);
+    }
     snprintf(path, sizeof(path), "hw_%s.png", name);
     if (!tex)
         tex = load_tex(path, TEX_MIPMAP);
