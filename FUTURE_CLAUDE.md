@@ -16,8 +16,11 @@
   0.35). Before: evenly lit, "edited in"; after: shadow side and sheen (drummer close-ups compared).
 - Browser: Axel's guitar NECK isn't drawn (body at hip, headstock floating). Not threads (GHV_POSE_MAIN PC test build
   poses on the main thread: fine), not missing files (page index has every wt_gaxel_*), not NPOT. Emscripten's legacy
-  GL emulation is the suspect; Xvfb can't make a GLES context to reproduce (GHV_GLES build: EGL_BAD_ALLOC). Next: a
-  real browser with devtools, or GHV_BAND_HIDE bisection in the web build to find the neck part and its draw state.
+  GL emulation is the suspect; Xvfb can't make a GLES context to reproduce (GHV_GLES build: EGL_BAD_ALLOC).
+  The neck is guitarist_axel part 23 (GHV_BAND_HIDE="guitarist_axel:23" on the PC removes exactly it): wt_gaxel_23.png
+  512x128, fully opaque, wraps=1, the only guitar part with V past 1 (0.5..1.5, so it relies on GL_REPEAT). Same bytes
+  on the page (pk_wtband_138). Per-vertex alpha all 255; soft_triangles handles the wrap. Next: in a real browser with
+  devtools, check part 23's draw (texture wrap state, GL errors) - Emscripten's legacy GL emulation with REPEAT.
 - Animation: body moves are the bake's 16 steps a bar x 3 strum poses, Catmull-Rom between; full-rate WT clips need a
   new bake format (tools/band.py) - not started.
 
