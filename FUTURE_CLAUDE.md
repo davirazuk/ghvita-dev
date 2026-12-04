@@ -1,5 +1,26 @@
 # FUTURE_CLAUDE.md — read this before working on this repo
 
+
+## Vita graphics memory halved, DXT, band shine 2026-12-03 (late)
+
+- Measured (PC, GHV_TEXLOG=1 lists every texture; the log's "textures: N MB" line tracks the total): one song held
+  289 MB of textures. Band 96 MB in 230 textures: every part loaded its own copy of a shared picture (wt_gaxel_01 eight
+  times) and the far body (LOD 1, no mipmaps) all again. Venue 104 MB in 232: same, per part. Fixed: band3d.c
+  shared_tex() (refcounted, keyed by path + flags + gfx_load_state() colour changes; a no-mip ask takes the mip copy),
+  venue loader keeps one Tex per pack entry (venue3d_free frees each once). Now 150 MB, frames identical within
+  rounding (22 px > 2%). Quit-to-menu-and-replay tested, flat at 150 MB.
+- Vita only: TEX_COMPRESS (band + venue) uploads as DXT1 (opaque) / DXT5 (alpha) via vitaGL's own runtime
+  compression, mip levels by glTexImage2D per level down to 4x4; RGBA fallback on a GL error. NOT run on hardware:
+  watch log.txt for "compressed textures refused" and load times.
+- Band lighting: Band3DDraw.spec (Blinn n.h^16, the key's colour), fill down (night 0.2, else 0.34; menu 0.36 + spec
+  0.35). Before: evenly lit, "edited in"; after: shadow side and sheen (drummer close-ups compared).
+- Browser: Axel's guitar NECK isn't drawn (body at hip, headstock floating). Not threads (GHV_POSE_MAIN PC test build
+  poses on the main thread: fine), not missing files (page index has every wt_gaxel_*), not NPOT. Emscripten's legacy
+  GL emulation is the suspect; Xvfb can't make a GLES context to reproduce (GHV_GLES build: EGL_BAD_ALLOC). Next: a
+  real browser with devtools, or GHV_BAND_HIDE bisection in the web build to find the neck part and its draw state.
+- Animation: body moves are the bake's 16 steps a bar x 3 strum poses, Catmull-Rom between; full-rate WT clips need a
+  new bake format (tools/band.py) - not started.
+
 ## Vita crash found from the card's dump; Android/PC publish fixed 2026-12-03
 
 - ux0:data/psp2core-1796321108-...psp2dmp (14:05, build installed 2026-12-01 21:51): data abort in SceLibKernel, r0=0.
