@@ -718,6 +718,7 @@ static void alpha_mask_take(const uint8_t * px, int w, int h)
 #include <zlib.h>
 #include <dirent.h>
 #include <sys/stat.h>
+#include <unistd.h>
 #ifndef GL_COMPRESSED_RGB_S3TC_DXT1_EXT
 #define GL_COMPRESSED_RGB_S3TC_DXT1_EXT 0x83F0
 #define GL_COMPRESSED_RGBA_S3TC_DXT5_EXT 0x83F3
@@ -737,7 +738,7 @@ static bool texcache_on(void)
 
 static void texcache_dir(char * out, size_t size)
 {
-    snprintf(out, size, "%stmp/texcache/", plat_data_dir());
+    snprintf(out, size, "%stmp/texcache2/", plat_data_dir());
 }
 
 // once a run: the folder made, and trimmed to 120 MB when it's past 160 (oldest first)
@@ -750,6 +751,24 @@ static void texcache_prune(void)
     char dir[480], p[600];
     snprintf(dir, sizeof(dir), "%stmp/", plat_data_dir());
     mkdir(dir, 0777);
+    {
+        // the cache before 2026-12-04's fixes (written while the Vita's graphics memory leaked, and before the colours
+        // a rocker's parts take went into it): emptied once, everything made again
+        snprintf(p, sizeof(p), "%stmp/texcache/", plat_data_dir());
+        DIR * od = opendir(p);
+        struct dirent * oe;
+        while (od && (oe = readdir(od))) {
+            char f[700];
+            if (oe->d_name[0] == '.')
+                continue;
+            snprintf(f, sizeof(f), "%s%s", p, oe->d_name);
+            remove(f);
+        }
+        if (od) {
+            closedir(od);
+            rmdir(p);
+        }
+    }
     texcache_dir(dir, sizeof(dir));
     mkdir(dir, 0777);
     DIR * d = opendir(dir);
