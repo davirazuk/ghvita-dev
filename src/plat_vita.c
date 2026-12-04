@@ -761,6 +761,7 @@ void plat_log(const char * fmt, ...)
     vprintf(fmt, ap);
     va_end(ap);
     printf("\n");
+    fflush(stdout);             // (buffered, a crash lost it all: log.txt came back empty after the 2026-12-03 crash)
 }
 
 int plat_audio_latency_ms(bool * estimated)

@@ -304,6 +304,22 @@ Tex * tex_rgba(const uint8_t * px, int w, int h, int flags)
 #else
     bool mip = (flags & TEX_MIPMAP) && power_of_two(w) && power_of_two(h);
 #endif
+#ifdef __vita__
+    // A full graphics memory made vitaGL's mipmap chain come back empty and glGenerateMipmap wrote through it: the
+    // Vita crash of 2026-12-03 (tex_load > tex_rgba > glGenerateMipmap > gpu_alloc_mipmaps, data abort at 0). The
+    // chain costs a third more; without room for it (and a margin for the frame's own buffers) the picture goes
+    // without, a touch softer far away, instead of taking the game down.
+    if (mip) {
+        size_t need = (size_t)w * h * 4 * 2 + 4u * 1024 * 1024;
+        size_t have = vglMemFree(VGL_MEM_ALL);
+        if (have < need) {
+            static int told;
+            if (told++ < 8)
+                plat_log("gfx: %dx%d texture without mipmaps (%u KB graphics memory free)", w, h, (unsigned)(have >> 10));
+            mip = false;
+        }
+    }
+#endif
     GLint mag = flags & TEX_NEAREST ? GL_NEAREST : GL_LINEAR;
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, mip ? GL_LINEAR_MIPMAP_LINEAR : mag);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, mag);

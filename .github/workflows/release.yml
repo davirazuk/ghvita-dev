@@ -225,6 +225,14 @@ jobs:
           # runner; a host with the toolchains runs them all from the one release.py call (see tools/release_all.sh)
           python3 tools/release.py --no-devices --notes "$notes"
 
+      # the Vita program with its symbols, to read a crash dump (ux0:data/psp2core-*.psp2dmp) against the build that made it
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ghvita-vita-elf
+          path: build-release/ghvita
+          retention-days: 90
+
       - name: Mirror the release to the public repo (every device updates from davirazuk/ghvita)
         env:
           PUB_TOKEN: ${{ secrets.PUB_TOKEN }}
