@@ -890,7 +890,7 @@ static void draw_cover(Tex * t, float x, float y, float size)
     }
     gfx_rect(x, y, size, size, RGBA(20, 20, 24, 255));
     if (res.logo)
-        gfx_sprite(&(Sprite){res.logo, 0, 0, 1, 1, 512, 370}, x + size * 0.1f, y + size * 0.21f, size * 0.8f, size * 0.58f,
+        gfx_sprite(&(Sprite){res.logo, 0, 0, 1, 1, 512, 330}, x + size * 0.1f, y + size * 0.21f, size * 0.8f, size * 0.516f,
                    RGBA(255, 255, 255, 70));
 }
 
@@ -1627,7 +1627,7 @@ static void main_menu(void)
         menu_rocker(2, who, band_look(2), 575, 276, 204, 0.5f, 0);
     }
     if (res.logo) {
-        gfx_sprite(&(Sprite){res.logo, 0, 0, 1, 1, 512, 370}, 34, 8, 196, 142, WHITE);
+        gfx_sprite(&(Sprite){res.logo, 0, 0, 1, 1, 512, 330}, 34, 12, 196, 126, WHITE);
         gfx_rect(34, 152, 196, 2, RGBA(215, 40, 25, 255));
     }
     // the list down the left: on World Tour's leather (from the player's disc) where there is it, the choice on its red
@@ -3994,7 +3994,7 @@ static void song_list(void)
         if (th)
             gfx_sprite(&(Sprite){th, 0, 0, 1, 1, 44, 44}, 26, y + 5, 44, 44, WHITE);
         else if (res.logo)
-            gfx_sprite(&(Sprite){res.logo, 0, 0, 1, 1, 512, 370}, 29, y + 13, 38, 27, RGBA(150, 150, 150, 200));
+            gfx_sprite(&(Sprite){res.logo, 0, 0, 1, 1, 512, 330}, 29, y + 15, 38, 24, RGBA(150, 150, 150, 200));
         char up[128];
         upper(up, sizeof(up), x->name);
         font_draw_fit(res.ui, up, 82, y + 4, 26, 480, on ? RGBA(255, 236, 170, 255) : RGBA(235, 235, 235, 255),

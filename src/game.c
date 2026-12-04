@@ -530,6 +530,16 @@ static void pick_band(const Song * song, uint32_t h)
 {
     static const char * roles[4] = {"drummer", "vocalist", "guitarist", "bassist"};
     const char * taken[4] = {NULL, NULL, NULL, NULL};   // World Tour's rockers already in the band (one each)
+#ifndef __vita__
+    if (getenv("GHV_BAND")) {
+        // tests: this band, "drummer_x vocalist_y guitarist_z bassist_w" (any left out or "-": as picked)
+        char b[4][64] = {{0}};
+        if (sscanf(getenv("GHV_BAND"), "%63s %63s %63s %63s", b[0], b[1], b[2], b[3]) >= 1)
+            for (int r = 0; r < 4; r++)
+                if (b[r][0] && strcmp(b[r], "-"))
+                    snprintf(cfg.band_pick[r], sizeof(cfg.band_pick[r]), "%s", b[r]);
+    }
+#endif
     for (int r = 0; r < 4; r++) {
         int found[BAND_MAX];
         int n = 0;

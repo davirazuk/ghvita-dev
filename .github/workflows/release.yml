@@ -94,7 +94,7 @@ jobs:
           # The last release's VPK still has the old stand-in stages. When this commit carries the real X360 bake,
           # put that bake back after the copy above so the device builds actually ship it.
           if [ -f assets/venue3d/x360.txt ]; then
-            git checkout -- assets/venue3d assets/band3d assets/bg_title.jpg assets/raw
+            git checkout -- assets/venue3d assets/band3d assets/bg_title.jpg assets/logo.png assets/raw
             if git ls-files --error-unmatch assets/disc >/dev/null 2>&1; then git checkout -- assets/disc; fi
             # (a copy of the band one folder too deep that nothing reads: 39 MB in every build, and the hair's and
             # the instruments' places, the wilder loops and the textures of the parts drawn alone were only in it)
