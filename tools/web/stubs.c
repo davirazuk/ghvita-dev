@@ -1,5 +1,5 @@
 // Browser edition only (tools/web/build_wasm.sh): the libraries the browser can't have.
-// Network (curl), archive unpacking (libarchive) and Opus encode/decode fail cleanly, so the game carries on:
+// Network (curl), archive unpacking (libarchive) and (when libopus couldn't be built) Opus encode/decode fail cleanly, so the game carries on:
 // downloads report an error, .zip/.rar/.7z songs aren't offered, Opus songs are skipped at the scan.
 #include <stddef.h>
 #include <stdarg.h>
@@ -7,7 +7,7 @@
 #include <archive.h>
 #include <archive_entry.h>
 #include <opus/opus.h>
-#include <opusfile.h>          /* the browser edition's own (tools/web/opusfile.h): no libopusfile here */
+#include <opusfile.h>          /* libopusfile's own (GHV_WEB_OPUS), else the stand-in tools/web/opusfile.h */
 
 CURLcode curl_global_init(long flags) { (void)flags; return CURLE_OK; }
 CURL * curl_easy_init(void) { return NULL; }
@@ -33,6 +33,7 @@ const char * archive_entry_pathname(struct archive_entry * e) { (void)e; return 
 const char * archive_entry_pathname_utf8(struct archive_entry * e) { (void)e; return ""; }
 __LA_MODE_T archive_entry_filetype(struct archive_entry * e) { (void)e; return 0; }
 
+#ifndef GHV_WEB_OPUS            /* (built with real libopus + libopusfile: theirs are linked instead) */
 OggOpusFile * op_open_file(const char * p, int * err) { (void)p; if (err) *err = OP_ENOTFORMAT; return NULL; }
 void op_free(OggOpusFile * f) { (void)f; }
 int op_pcm_seek(OggOpusFile * f, ogg_int64_t o) { (void)f; (void)o; return OP_EINVAL; }
@@ -43,3 +44,4 @@ OpusEncoder * opus_encoder_create(opus_int32 fs, int ch, int app, int * err) { (
 int opus_encoder_ctl(OpusEncoder * e, int req, ...) { (void)e; (void)req; return OPUS_UNIMPLEMENTED; }
 opus_int32 opus_encode(OpusEncoder * e, const opus_int16 * pcm, int n, unsigned char * d, opus_int32 m) { (void)e; (void)pcm; (void)n; (void)d; (void)m; return OPUS_UNIMPLEMENTED; }
 void opus_encoder_destroy(OpusEncoder * e) { (void)e; }
+#endif
