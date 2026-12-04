@@ -3570,7 +3570,9 @@ static void draw_band(double beat)
         float y0 = r == 0 ? -0.62f : -0.08f;
         // each plays when their part does (no music, no playing), and between parts holds still
         BandPart * bp = &G.band_part[r & 3];
-        bool playing = band_playing(r, beat_len) && G.band_loud > 0.03f;
+        // (a member with a chart plays it whatever the music's level: with the music turned down, or a quiet part, the
+        // drummer sat idle through the notes)
+        bool playing = band_playing(r, beat_len) && (G.band_loud > 0.03f || (r != 1 && G.band_part[r].part));
         bp->on = playing;
 #ifndef __vita__
         if (playing != bp->was)
@@ -3825,10 +3827,13 @@ static void draw_band(double beat)
                     // stood still between
                     double p16 = phase * 16, p32 = phase * 32;
                     int i16 = (int)p16 % 16, i32 = (int)p32 % 32;
+                    // the bar she's on, of the song's own few (else the one bar over and over)
+                    int nb = alt3 ? 1 : band3d_sing_bars(m3), bar = beat > 0 ? (int)fmod(floor(beat * speed / 4), nb) : 0;
+                    int base = bar ? 64 + (bar - 1) * 32 : 0, nbar = (bar + 1) % nb, nbase = nbar ? 64 + (nbar - 1) * 32 : 0;
                     d3.fa = 32 + i16;                             // mic down
-                    d3.fb = i32;                                  // singing
+                    d3.fb = base + i32;                           // singing
                     d3.fa2 = 32 + (i16 + 1) % 16;
-                    d3.fb2 = (i32 + 1) % 32;
+                    d3.fb2 = i32 < 31 ? base + i32 + 1 : nbase;
                     d3.alt_b = alt3;
                     d3.wb = bp->mic * bp->mic * (3 - 2 * bp->mic);     // eased in and out
                     // (one share for both pairs: each loop's own, mixed as the loops are)

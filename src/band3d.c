@@ -1533,6 +1533,11 @@ int band3d_frames(const Band3D * m, bool alt)
     return !m ? 0 : alt ? (m->mats_own && m->nframes != m->nframes_own ? 0 : m->alt_frames) : m->nframes;
 }
 
+int band3d_sing_bars(const Band3D * m)
+{
+    return m && m->nframes > 64 && (m->nframes - 64) % 32 == 0 ? 1 + (m->nframes - 64) / 32 : 1;
+}
+
 int band3d_steps(const Band3D * m)
 {
     return m && m->nframes >= 64 && (m->nframes - 16) % 3 == 0 ? (m->nframes - 16) / 3 : 16;
@@ -2002,6 +2007,10 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
             fprintf(stderr, "hpos %s %.4f fret%.2f w%.2f L %.4f %.4f %.4f R %.4f %.4f %.4f\n", m->name, d->stamp,
                     d->hands.fret, d->hands.wc, L[3], L[7], L[11], R[3], R[7], R[11]);
         }
+        if (getenv("GHV_BONELOG") && strstr(m->name, getenv("GHV_BONELOG")) && m->nbones > 14)
+            // tests: a model's two hands (bones 10, 14: World Tour's) and the frames it's between
+            fprintf(stderr, "bones %s %.3f fa%d fb%d wb%.2f L %.3f %.3f %.3f R %.3f %.3f %.3f\n", m->name, d->stamp, d->fa, d->fb,
+                    d->wb, M[10][3], M[10][7], M[10][11], M[14][3], M[14][7], M[14][11]);
         static int poselog = -1;
         if (poselog < 0)
             poselog = getenv("GHV_POSELOG") != NULL;
@@ -3197,7 +3206,8 @@ void band3d_song(Band3D * m, const char * rocker, const char * song)
     // the usual 16-step one; a singer's as the model has it
     // (its fret-hand layers as many as its steps: the import's layout, 4 places along the neck x one hand shape)
     int nf = role >= 2 && m->nframes == 64 && (!m->lbones || (m->lg == 16 && m->lp == 4 && m->lc == 1)) ? 48 * 3 + 16
-                                                                                                        : m->nframes;
+             : role == 1 && m->nframes == 64 ? 64 + 3 * 32      // the singer: four bars of the song's singing, not one
+                                             : m->nframes;
 #ifndef __vita__
     if (getenv("GHV_STEPS16"))
         nf = m->nframes;                // tests: the old 16 steps

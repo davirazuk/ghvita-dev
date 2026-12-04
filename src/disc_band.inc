@@ -2939,15 +2939,21 @@ static bool guitar_frames(const BSke * s, const BClip * loop, const BClip * stru
 
 // a singer's frames from another loop, as build_rocker makes them from its own (two bars, a stretch further on, the bar
 // after), out as the model holds them
-static bool singer_frames(const BSke * s, const BClip * loop, float * out_mats)
+static bool singer_frames(const BSke * s, const BClip * loop, float * out_mats, int nframes)
 {
-    enum { NF = 64, SPAN = 144 };
+    enum { SPAN = 144 };
+    // 64 as a bake has them (a bar singing, a bar's mic down, 16 more), then the song's next bars singing, 32 frames each:
+    // the same bar over and over was the singer's whole song
+    int NF = nframes >= 64 && (nframes - 64) % 32 == 0 ? nframes : 64, len = clip_frames(loop);
     static BPose p;
     static float fm[BBONES][12];
     static const float sg[3] = {-1, 1, -1};
     int st = loop_start(loop, s, SPAN), st2 = loop_start(loop, s, SPAN * 2) + SPAN / 2, sm = mouth_start(loop, s, SPAN, st);
     for (int i = 0; i < NF; i++) {
-        float f = i < 32 ? (float)(sm + i * SPAN / 32) : i < 48 ? (float)(st2 + (i - 32) * SPAN / 16) : (float)(st + SPAN + (i - 48) * SPAN / 16);
+        float f = i < 32 ? (float)(sm + i * SPAN / 32) : i < 48 ? (float)(st2 + (i - 32) * SPAN / 16) : i < 64 ? (float)(st + SPAN + (i - 48) * SPAN / 16)
+                         : (float)(sm + (32 + (i - 64)) * SPAN / 32);
+        if (len > 1)
+            f = fmodf(f, (float)len);       // (past the clip's end it held its last frame: round to its start)
         pose_bind(&p, s);
         pose_clip(&p, loop, f, false);
 #ifndef __vita__
@@ -3104,8 +3110,8 @@ bool disc_song_frames(const char * rocker, const char * song, int role, bool fem
                       const int32_t * lbone, int nl, float * mats, float * lay)
 {
     const char * dir = disc_band_dir();
-    // a singer's loop: 64 frames; a guitarist's or bassist's: steps x 3 + 16
-    if (!dir || !song || !song[0] || (role == 1 ? nframes != 64 : nframes < 64 || (nframes - 16) % 3))
+    // a singer's loop: 64 frames and bars of 32 more; a guitarist's or bassist's: steps x 3 + 16
+    if (!dir || !song || !song[0] || (role == 1 ? nframes < 64 || (nframes - 64) % 32 : nframes < 64 || (nframes - 16) % 3))
         return false;
     char path[800], line[200];
     snprintf(path, sizeof(path), "%ssong/%s.rig", dir, rocker);
@@ -3220,7 +3226,7 @@ bool disc_song_frames(const char * rocker, const char * song, int role, bool fem
         }
     }
     if (role == 1)
-        ok = ok && singer_frames(&s, &c[0], mats);
+        ok = ok && singer_frames(&s, &c[0], mats, nframes);
     else
         ok = ok && guitar_frames(&s, &c[0], &c[1], &c[2], (const float (*)[3])fz, soff, h[1], lbone, nl, mats, lay, (nframes - 16) / 3);
     for (int i = 0; i < 3; i++)
