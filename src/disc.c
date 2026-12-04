@@ -1631,6 +1631,11 @@ static bool disc_file_same(const char * path, uint32_t size, uint32_t crc)
     FILE * f = fopen(path, "rb");
     if (!f)
         return false;
+    if (fseek(f, 0, SEEK_END) != 0 || ftell(f) != (long)size) {
+        fclose(f);
+        return false;
+    }
+    fseek(f, 0, SEEK_SET);
     uint32_t got = 0, c = crc32(0L, Z_NULL, 0);
     unsigned char buf[64 * 1024];
     size_t r;
@@ -1753,11 +1758,18 @@ bool disc_unpack_bake(int build)
         char sp[600];
         import_stamp_path(sp, sizeof(sp));
         int have = stamp_read(sp), bake = bake_version(f);
-        if (have && have >= bake) {
+        if (have && have > bake) {
+            fclose(f);          // the player's own import, newer than the bake: theirs
+            return true;
+        }
+        if (have && have == bake) {
             if (stamp_read(fill) == build) {
                 fclose(f);
                 return true;
             }
+            // the bake's art changed without a new import version (2026-12-02: the band's files; phones kept the
+            // old ones and the new code posed them: members upside down, guitars held wrong): every file not the
+            // bake's is written again, once a build
             only_missing = true;
         }
         fseek(f, 0, SEEK_SET);
@@ -1781,9 +1793,7 @@ bool disc_unpack_bake(int build)
         if (only_missing) {
             char dest[700];
             snprintf(dest, sizeof(dest), "%sdisc/%s", plat_data_dir(), rel);
-            FILE * g = fopen(dest, "rb");
-            if (g) {
-                fclose(g);
+            if (disc_file_same(dest, size, crc)) {
                 if (fseek(f, (long)clen, SEEK_CUR) != 0) { ok = false; break; }
                 continue;
             }
@@ -1815,7 +1825,7 @@ bool disc_unpack_bake(int build)
     }
     fclose(f);
     if (ok)
-        plat_log("disc: %d baked World Tour files unpacked from the update%s", done, only_missing ? " (the missing ones)" : "");
+        plat_log("disc: %d baked World Tour files unpacked from the update%s", done, only_missing ? " (the ones missing or out of date)" : "");
     if (ok && only_missing) {
         FILE * g = fopen(fill, "w");
         if (g) {
