@@ -1,6 +1,26 @@
 # FUTURE_CLAUDE.md — read this before working on this repo
 
 
+## Android update loop, cameras, soft close-ups, loops for every song 2026-12-04 (afternoon)
+
+- Android "loopdating" (user): android.yml skips the small GHVita-android-update.apk when World Tour content moved
+  (apk_update.py says no), but the OLD small APK (build 793) stayed on the public "android" release. Phones prefer
+  the small one -> installed 793 -> version.txt 800 -> again. Deleted the stale asset by hand; the workflow now deletes
+  it whenever a build has none, uploads APKs before version.txt; GHVitaActivity.smallTriedFor() makes a phone take
+  the whole APK if it already tried the small one for that version.
+- Cameras: wt_placed_sees_band() (game.c): a WT shot placed in the world (look and who -1) with no member well inside
+  its picture (|x| < 0.75 tan(hfov/2), marks + 0.9/1.6 m) cuts to a close-up of the player (CS_NECK / CS_DRUMS).
+  Found on scifi's solo_guitar cam (note 33) looking across the back of the stage. GHV_SEELOG logs the test.
+- Soft close-ups: cine_is_close() -> draw_cine_back draws the venue into a 512x256 target, blits it full-screen
+  plus 4 offset taps (none at vita_lite >= 2) plus a 4%-larger additive glow. Off with cfg.light_fx, GHV_NOSOFT.
+  The venue has no depth there (the band always draws over it in close-ups).
+- Every song gets a WT loop: non-ghwt songs pass "~<name>" to band3d_song; disc_song_frames picks a songs.txt line
+  of the same role and sex by FNV hash of the name (guitar/bass only). So all songs use 48 steps.
+- Venue sweep (GHV_VENUE): only ballpark, bayou, castle, cathedral, fairgrounds were checked (stopped when the session
+  moved to the cloud); none broken (castle's camera has the set's own tower in the foreground). The other 13 are still
+  to check.
+- Next (user, 2026-12-04): the band itself (models and animations), plus more polish where possible.
+
 ## World Tour menus, fonts, left-handed loops 2026-12-04
 
 - Menus: World Tour's z_soundcheck set (imported as data/disc/venue3d/soundcheck.*, shipped in assets/disc/venue3d)
