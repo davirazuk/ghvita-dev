@@ -80,6 +80,12 @@ static VboSub vbo_sub;
 static VboDel vbo_del;
 static bool vbo_ready(void)
 {
+#ifdef __EMSCRIPTEN__
+    // The browser: Emscripten's legacy GL emulation mixes a buffer's attributes and a plain array's wrongly - WebGL
+    // turned those draws down ("Indexed vertex fetch requires 32 vertices, but attribs only supply 1") and the venue,
+    // the instruments and Axel's neck never showed. Plain arrays only, as everything else draws there.
+    return false;
+#endif
     static int tried;
     if (!tried) {
         tried = 1;
