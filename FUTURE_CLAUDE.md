@@ -15,7 +15,12 @@
 - disc_unpack_bake(build): when the device's import is already as new as the bake, it fills in only the files it is
   missing, once per build (disc/bake_fill.txt). Before this, files added to the bake without a version bump never
   reached phones.
-- "Upside down" / band regressions the user reported: the songs' own loops (songs.txt) include World Tour's
+- Android band "members upside down, guitars held wrong, old moves" (user, phone): 8d9bbe4 (12-02) changed
+  assets/disc/band3d without bumping assets/disc/import.txt (17), so phones that had unpacked 17 kept the old band
+  files and newer code posed them. disc_unpack_bake now rewrites every file whose size or crc differs from the bake,
+  once per build, when the device's stamp equals the bake's (a newer import made on the device is kept). Not yet
+  confirmed on the user's phone. ALWAYS bump import.txt when the bake's files change anyway.
+- Left-handed loops (also reported as band regressions): the songs' own loops (songs.txt) include World Tour's
   Guit_Jimi_Joker_075/120 (Purple Haze, Wind Cries Mary), which are played LEFT-HANDED. The old bake dropped jimi in
   66d4729; the disc song-loop importer brought them back. left_handed_clip() now skips them at import and at runtime.
   PC menu/band screenshots vs 93d5f43 show no other differences. If the user still sees something, ask for the device,
