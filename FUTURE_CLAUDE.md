@@ -1,5 +1,23 @@
 # FUTURE_CLAUDE.md — read this before working on this repo
 
+## Vita crash found from the card's dump; Android/PC publish fixed 2026-12-03
+
+- ux0:data/psp2core-1796321108-...psp2dmp (14:05, build installed 2026-12-01 21:51): data abort in SceLibKernel, r0=0.
+  Stack (matched by code bytes against a fresh build; CI kept no ELF): tex_load > tex_rgba > glGenerateMipmap >
+  gpu_alloc_texture/gpu_alloc_mipmaps: graphics memory full, vitaGL's mip chain NULL, written through. Fix 660c9a3:
+  tex_rgba skips mipmaps when vglMemFree(VGL_MEM_ALL) < 2x the picture + 4 MB (logged "gfx: ... without mipmaps").
+  Still to do: find WHAT fills graphics memory (watch the log's "without mipmaps" lines on hardware; candidates are
+  band/venue textures never freed between songs).
+- Vita log.txt was always empty: stdout went there but was buffered and a crash lost it. plat_log now fflushes.
+- release.yml uploads build-release/ghvita as artifact "ghvita-vita-elf" (90 days) for the next dump.
+- Reading a dump without the downloaded vita-parse-core (running it was refused): scratchpad readcore.py (pyelftools,
+  THREAD_INFO/THREAD_REG_INFO/MODULE_INFO notes) + unself.py (SELF: elf off at 0x40, phdr 0x48, section info 0x58,
+  zlib segments) + byte-window matching vs build-vita/ghvita's symtab.
+- Android phones were stuck on 762: publish died on "HTTP 400: Bad Content-Length" uploading an empty delta file
+  (update-files.txt). android/windows/linux.yml now upload only non-empty deltas ($DELTAS).
+- Release runs share a concurrency group: pending ones get cancelled by newer pushes (f07d272/b7cd35d were), fine as
+  long as the newest [release] push runs, since it builds HEAD.
+
 ## Windows "opens right away" 2026-12-03
 
 - User wants no Windows 11 block, no paid certificate. tools/windows/install.ps1 (uploaded to both `windows` releases by
