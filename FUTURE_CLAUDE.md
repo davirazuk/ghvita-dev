@@ -1,6 +1,19 @@
 # FUTURE_CLAUDE.md — read this before working on this repo
 
 
+## Cloud session 2026-12-04 (evening): singer loops for every song
+
+- Ran in a cloud container: no disc/ISO, no imported data, no Vita/phone, user's computer not connected. Only code
+  changes that fail safe; Linux build checked (apt: libsdl2-dev libcurl4-openssl-dev libarchive-dev libopusfile-dev
+  libvorbis-dev libmpg123-dev zlib1g-dev; cmake builds clean).
+- Singer: disc_song_frames' "~<name>" pick (songs World Tour hasn't) now covers role 1 too, so the singer also plays one
+  of World Tour's songs' singing loops (same FNV pick by name, same sex). If no singer rig/clip is there it returns
+  false and the model's own loop stays. NOT seen on screen: check a non-ghwt song's singer (GHV_MICLOG, mic in hand).
+- Not done here (needs the disc data or a screen): drummer per-song moves (the drummer is driven by notes, 6 strokes
+  x 8; WT's song structs' drum entry not yet looked at: dump car_male_anim_struct_<song> with GHV_ANIMDUMP first),
+  good/bad by rock meter, intro/win/lose, black blocks in the singer's hair, the 13 venues left in the GHV_VENUE sweep,
+  Vita log.txt, user confirming the Android band fix. Rule-4 question (shipped assets/disc/ui + soundcheck) asked again.
+
 ## Android update loop, cameras, soft close-ups, loops for every song 2026-12-04 (afternoon)
 
 - Android "loopdating" (user): android.yml skips the small GHVita-android-update.apk when World Tour content moved

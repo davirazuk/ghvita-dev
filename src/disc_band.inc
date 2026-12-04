@@ -3161,9 +3161,9 @@ bool disc_song_frames(const char * rocker, const char * song, int role, bool fem
             break;
         }
     }
-    if (!clip && song[0] == '~' && role >= 2) {
+    if (!clip && song[0] == '~' && role >= 1) {
         // a song World Tour hasn't: one of its songs' loops for this role (and a man's or a woman's), picked by the
-        // song's name, so the same song always moves the same
+        // song's name, so the same song always moves the same (the singer too: World Tour's songs' singing loops)
         uint32_t hsh = 2166136261u, n = 0, pickn;
         for (const char * k = song + 1; *k; k++)
             hsh = (hsh ^ (uint8_t)*k) * 16777619u;
