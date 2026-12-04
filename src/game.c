@@ -1693,6 +1693,40 @@ static void ls_song_for(const Song * song)
 
 static void wt_frame(void);
 
+static void v3norm(float v[3]);
+
+// whether a World Tour shot placed in the world (on nobody) has any of the band in its picture
+static bool wt_placed_sees_band(void)
+{
+    const WtCam * c = &G.wtv.a;
+    float f[3] = {c->fwd[0], c->fwd[1], c->fwd[2]}, up[3] = {c->up[0], c->up[1], c->up[2]};
+    v3norm(f);
+    v3norm(up);
+    float rt[3] = {f[1] * up[2] - f[2] * up[1], f[2] * up[0] - f[0] * up[2], f[0] * up[1] - f[1] * up[0]};
+    float th = tanf(c->hfov * (float)M_PI / 360), tv = th * 9 / 16;
+    for (int r = 0; r < 4; r++) {
+        if (!G.band[r] || !G.band3d[r])
+            continue;
+        float mk[3];
+        cine_mark(r, mk);
+        for (int k = 0; k < 2; k++) {               // their middle and their head
+            float v[3] = {mk[0] - c->eye[0], mk[1] + (k ? 1.6f : 0.9f) - c->eye[1], mk[2] - c->eye[2]};
+            float z = v[0] * f[0] + v[1] * f[1] + v[2] * f[2];
+            if (z < 0.3f || z > 60)
+                continue;
+            float x = (v[0] * rt[0] + v[1] * rt[1] + v[2] * rt[2]) / z, y = (v[0] * up[0] + v[1] * up[1] + v[2] * up[2]) / z;
+#ifndef __vita__
+            if (getenv("GHV_SEELOG"))
+                plat_log("sees r%d k%d mark %.2f %.2f %.2f eye %.2f %.2f %.2f z %.2f x %.2f/%.2f y %.2f/%.2f", r, k, mk[0], mk[1],
+                         mk[2], c->eye[0], c->eye[1], c->eye[2], z, x, th, y, tv);
+#endif
+            if (fabsf(x) < th * 0.75f && fabsf(y) < tv * 0.9f)      // (well in: at the edge is a sliver, or behind the set)
+                return true;
+        }
+    }
+    return false;
+}
+
 static void cine_direct(double beat, bool solo)
 {
     if (G.wt) {
@@ -1743,6 +1777,20 @@ static void cine_direct(double beat, bool solo)
                 shot = CS_DRUMS;
             else if (on >= 2 && fov >= 5 && fov <= 47)
                 shot = fov <= 30 ? CS_FRET : CS_NECK;   // the wider ones: the hand and the chest together
+            else if (on < 0 && !wt_placed_sees_band()) {
+                // a shot placed in the world with none of the band in it (scifi's guitar-solo camera looks across the
+                // back of the stage, where World Tour's soloist walks and ours doesn't): a close-up of the player
+                // instead of an empty room
+                int p = member_me();
+                if (p == 1 || !G.band[p] || !G.band3d[p])
+                    p = G.band[2] && G.band3d[2] ? 2 : G.band[3] && G.band3d[3] ? 3 : 0;
+                who = p;
+                shot = p == 0 ? CS_DRUMS : CS_NECK;
+#ifndef __vita__
+                if (G.cine_shot != shot || G.cine_who != who)
+                    plat_log("cine: nobody in World Tour's shot (note %d): a close-up of %d", G.wtv.note, who);
+#endif
+            }
             G.cine_shot = shot;
             if (shot != CS_MEDIUM)
                 G.cine_len = 4;          // (the procedural close-ups ease over their own few beats)
@@ -2352,6 +2400,19 @@ static void draw_fx3d(void)
     }
 }
 
+// a shot close on someone (the room behind them then out of focus)
+static bool cine_is_close(void)
+{
+    if (G.cine_shot == CS_DRUMS || G.cine_shot == CS_FRET || G.cine_shot == CS_NECK || G.cine_shot == CS_FACE)
+        return true;
+    if (G.wt && G.wtv_ok && wt_track_cam()) {
+        float u = G.wtv.u < 0 ? 0 : G.wtv.u > 1 ? 1 : G.wtv.u;
+        float hfov = (G.wtv.a.hfov + (G.wtv.b.hfov - G.wtv.a.hfov) * u) * G.wtv.fov_scale;
+        return (G.wtv.a.look >= 0 || G.wtv.a.who >= 0) && hfov <= 40;
+    }
+    return false;
+}
+
 // behind a close shot: the venue itself round the band through the same camera (or, where there's no model of it, its
 // picture out of focus), and the rig's lights as soft discs
 static void draw_cine_back(double beat, float pulse)
@@ -2417,6 +2478,22 @@ static void draw_cine_back(double beat, float pulse)
             static const float none[3] = {0, 0, 0};
             venue3d_ambient(none);
         }
+        // a close shot: the room behind them out of focus and its lights glowing, as World Tour's lens has it. The
+        // venue is drawn at half the screen's size into a picture (fewer pixels than drawing it sharp: cheaper, the
+        // Vita too), laid over the screen softened, its bright parts spread a little further
+        static Tex * soft_tex;
+        static bool soft_failed;
+        bool soft = cine_is_close() && !cfg.light_fx && !soft_failed;
+#ifndef __vita__
+        if (getenv("GHV_NOSOFT"))
+            soft = false;
+#endif
+        if (soft && !soft_tex && !(soft_tex = gfx_target_new(512, 256)))
+            soft_failed = true, soft = false;
+        if (soft && !gfx_target_begin(soft_tex))
+            soft = false;
+        if (soft)
+            gfx_2d();
         // the night behind everything
         gfx_rect_grad(0, 0, SCREEN_W, SCREEN_H, RGBA((int)(14 * lit[0]), (int)(12 * lit[1]), (int)(26 * lit[2]), 255), RGBA(4, 3, 8, 255));
 #ifndef __vita__
@@ -2450,6 +2527,22 @@ static void draw_cine_back(double beat, float pulse)
         }
         band3d_end();
         gfx_2d();
+        if (soft) {
+            gfx_target_end(soft_tex);
+            gfx_2d();
+            Sprite sp = {soft_tex, 0, 1, 1, 0, soft_tex->w, soft_tex->h};  // (a target's first row is its bottom)
+            gfx_blend(BLEND_ALPHA);
+            gfx_sprite(&sp, 0, 0, SCREEN_W, SCREEN_H, RGBA(255, 255, 255, 255));
+            // softened: the half-size picture again a few pixels off each way, then its light spread wider
+            static const float off[4][2] = {{-3.5f, -2}, {3.5f, 2}, {-2, 3.5f}, {2, -3.5f}};
+            // (a Vita behind on its frames: the picture as it is, already soft at half size)
+            for (int i = 0; i < (vita_lite >= 2 ? 0 : 4); i++)
+                gfx_sprite(&sp, off[i][0], off[i][1], SCREEN_W, SCREEN_H, RGBA(255, 255, 255, 255 / (i + 2)));
+            gfx_blend(BLEND_ADD);
+            float g = 0.22f + 0.1f * G.band_loud, gw = SCREEN_W * 1.04f, gh = SCREEN_H * 1.04f;
+            gfx_sprite(&sp, (SCREEN_W - gw) / 2, (SCREEN_H - gh) / 2, gw, gh, RGBA(255, 255, 255, (int)(255 * g)));
+            gfx_blend(BLEND_ALPHA);
+        }
         if (!cfg.light_fx) {
             // the rig's lamps as a lens sees them: a few soft discs high up, in the show's colours
             const Sprite * dot = atlas_get(res.stage, "dot");
