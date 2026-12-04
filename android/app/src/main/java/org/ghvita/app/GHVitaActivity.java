@@ -282,6 +282,19 @@ public class GHVitaActivity extends SDLActivity {
         return c.getInputStream();
     }
 
+    // The small update APK was installed for this version once already and the phone still isn't on it (an old
+    // small APK left on the release: it installed an older build, and the phone updated again, round and round):
+    // the whole APK this time. Remembers the version it's trying the small one for
+    private boolean smallTriedFor(int latest, int mine) {
+        android.content.SharedPreferences p = getSharedPreferences("ghv_update", MODE_PRIVATE);
+        if (latest <= 0 || mine >= latest)
+            return false;
+        if (p.getInt("small_for", 0) == latest)
+            return true;
+        p.edit().putInt("small_for", latest).apply();
+        return false;
+    }
+
     private void checkUpdate() throws Exception {
         int mine = getPackageManager().getPackageInfo(getPackageName(), 0).versionCode;
         String token = readToken(), apk = null;
@@ -292,7 +305,7 @@ public class GHVitaActivity extends SDLActivity {
             latest = Integer.parseInt(readAll(web(WEB + "version.txt")).trim());
             apk = WEB + "GHVita-android.apk";
             // the small one first: the whole APK is hundreds of MB of art this phone already has
-            if (haveContent() && webExists(WEB + "GHVita-android-update.apk"))
+            if (haveContent() && webExists(WEB + "GHVita-android-update.apk") && !smallTriedFor(latest, mine))
                 apk = WEB + "GHVita-android-update.apk";
             viaWeb = looked = true;
         } catch (Exception e) {
@@ -341,6 +354,11 @@ public class GHVitaActivity extends SDLActivity {
                 if (apk != null && ver != null) {
                     latest = Integer.parseInt(readAll(asset(ver, token)).trim());
                     looked = true;
+                }
+                if (small != null && apk == small && smallTriedFor(latest, mine)) {
+                    for (int i = 0; i < assets.length(); i++)
+                        if (assets.getJSONObject(i).getString("name").equals("GHVita-android.apk"))
+                            apk = assets.getJSONObject(i).getString("url");
                 }
             } else
                 note("GitHub answered " + code + " to the update check", false);
