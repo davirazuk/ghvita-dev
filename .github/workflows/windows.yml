@@ -161,10 +161,11 @@ jobs:
           # in this repo too, for the Actions page's record
           gh release view windows >/dev/null 2>&1 || gh release create windows --prerelease --title "GH Vita for Windows" --notes "The Windows build of GH Vita."
           echo $GHV_BUILD > version.txt
-          gh release upload windows GHVita-windows.zip version.txt deltas/* --clobber
-          gh release edit windows --prerelease --notes "GH Vita for Windows, build $GHV_BUILD ($(git rev-parse --short HEAD)). Download GHVita-windows.zip, unzip it anywhere and run GHVita.exe. It updates itself after that."
+          cp tools/windows/install.ps1 install.ps1
+          gh release upload windows GHVita-windows.zip version.txt install.ps1 deltas/* --clobber
+          gh release edit windows --prerelease --notes "$(printf "GH Vita for Windows, build $GHV_BUILD ($(git rev-parse --short HEAD)). Install and start it with no Windows warning: open PowerShell (Start, type powershell, Enter) and paste\n\n    irm https://github.com/davirazuk/ghvita/releases/download/windows/install.ps1 | iex\n\nOr download GHVita-windows.zip; before unzipping it, right-click it > Properties > tick Unblock > OK (otherwise Windows asks: More info > Run anyway). It updates itself after that.")"
           # the release the PC's updater reads: the public repo's "windows" (pre-release, never "latest")
           GH_TOKEN="$PUB_TOKEN" gh release view windows -R davirazuk/ghvita >/dev/null 2>&1 \
             || GH_TOKEN="$PUB_TOKEN" gh release create windows -R davirazuk/ghvita --prerelease --title "GH Vita for Windows" --notes "The Windows game (zip). It updates itself."
-          GH_TOKEN="$PUB_TOKEN" gh release upload windows -R davirazuk/ghvita GHVita-windows.zip version.txt deltas/* --clobber
-          GH_TOKEN="$PUB_TOKEN" gh release edit windows -R davirazuk/ghvita --prerelease --notes "GH Vita for Windows, build $GHV_BUILD ($(git rev-parse --short HEAD)). Download GHVita-windows.zip, unzip it anywhere and run GHVita.exe. It updates itself after that."
+          GH_TOKEN="$PUB_TOKEN" gh release upload windows -R davirazuk/ghvita GHVita-windows.zip version.txt install.ps1 deltas/* --clobber
+          GH_TOKEN="$PUB_TOKEN" gh release edit windows -R davirazuk/ghvita --prerelease --notes "$(printf "GH Vita for Windows, build $GHV_BUILD ($(git rev-parse --short HEAD)). Install and start it with no Windows warning: open PowerShell (Start, type powershell, Enter) and paste\n\n    irm https://github.com/davirazuk/ghvita/releases/download/windows/install.ps1 | iex\n\nOr download GHVita-windows.zip; before unzipping it, right-click it > Properties > tick Unblock > OK (otherwise Windows asks: More info > Run anyway). It updates itself after that.")"
