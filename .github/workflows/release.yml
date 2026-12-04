@@ -24,7 +24,7 @@ jobs:
       group: release
       cancel-in-progress: false
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 120         # (60: a slow Ubuntu mirror spent 38 of them on apt, and the release was cut off)
     env:
       # a PAT: the repository's own token has had release creation refused (HTTP 403)
       GH_TOKEN: ${{ secrets.RELEASE_TOKEN || github.token }}
@@ -36,8 +36,8 @@ jobs:
 
       - name: Desktop build tools (for the smoke test)
         run: |
-          sudo apt-get update -qq
-          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq libsdl2-dev libopusfile-dev libopus-dev \
+          sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 install -y -qq libsdl2-dev libopusfile-dev libopus-dev \
             libmpg123-dev libvorbis-dev libogg-dev libcurl4-openssl-dev libarchive-dev libgl-dev zlib1g-dev \
             cmake ninja-build xvfb ffmpeg python3-numpy
 
