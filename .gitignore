@@ -15,6 +15,8 @@ test/bot_*.txt
 # art and sound made from your own copies of the games: tools/ builds them
 assets/*
 !assets/cacert.pem
+!assets/logo.png
+!assets/bg_title.jpg
 # the songs the game comes with: original, made by tools/mkstarter.py
 !assets/starter/
 vita/sce_sys/**/*.png
