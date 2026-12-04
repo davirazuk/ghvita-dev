@@ -331,6 +331,55 @@ Tex * tex_rgba(const uint8_t * px, int w, int h, int flags)
     GLint wrap = flags & TEX_REPEAT ? GL_REPEAT : GL_CLAMP_TO_EDGE;
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, wrap);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, wrap);
+#ifdef __vita__
+    // TEX_COMPRESS: the GPU's own block compression (DXT1 opaque, half a byte a pixel; DXT5 with alpha, one byte),
+    // vitaGL compressing as it uploads - World Tour's pictures were DXT on its disc, so it's what they were made as.
+    // The band and the venues: their 150 MB of RGBA was more than the Vita's graphics memory holds
+    if ((flags & TEX_COMPRESS) && power_of_two(w) && power_of_two(h) && w >= 4 && h >= 4) {
+        bool alpha = false;
+        for (int i = 0, n = w * h; i < n && !alpha; i++)
+            alpha = px[i * 4 + 3] < 250;
+        GLenum fmt = alpha ? GL_COMPRESSED_RGBA_S3TC_DXT5_EXT : GL_COMPRESSED_RGB_S3TC_DXT1_EXT;
+        glGetError();
+        glTexImage2D(GL_TEXTURE_2D, 0, fmt, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, px);
+        if (glGetError() != GL_NO_ERROR) {
+            static int told;
+            if (!told++)
+                plat_log("gfx: compressed textures refused, as RGBA");
+            goto rgba;
+        }
+        long long bytes = (long long)w * h / (alpha ? 1 : 2);
+        if (mip) {
+            float cover = 0;
+            if (alpha)
+                cover = coverage(px, w * h, 1, 115);
+            const uint8_t * cur = px;
+            uint8_t * owned = NULL;
+            int lw = w, lh = h, level = 0;
+            while (lw > 4 && lh > 4) {          // (a block is 4x4: the chain stops there)
+                uint8_t * next = half_size(cur, lw, lh);
+                if (!next)
+                    break;
+                lw /= 2;
+                lh /= 2;
+                level++;
+                if (alpha)
+                    keep_coverage(next, lw, lh, cover);
+                glTexImage2D(GL_TEXTURE_2D, level, fmt, lw, lh, 0, GL_RGBA, GL_UNSIGNED_BYTE, next);
+                free(owned);
+                owned = next;
+                cur = next;
+            }
+            free(owned);
+            bytes = bytes * 4 / 3;
+        }
+        t->bytes = bytes;
+        tex_bytes += bytes;
+        current_tex = NULL;
+        return t;
+    }
+rgba:
+#endif
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, px);
     if (mip)
         upload_mipmaps(px, w, h);

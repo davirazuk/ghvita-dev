@@ -407,7 +407,7 @@ static long read_parts(B3Mesh * mesh, int nparts, int nbones, const uint8_t * d,
             gfx_load_hair(load_dye, rects, nr, all);
             gfx_load_inst(load_inst, irects, ni, inst_alone(tex));
             snprintf(path, sizeof(path), "%s%s.png", model_tex, tex);
-            SharedTex * st = shared_tex(path, (mipmaps ? TEX_MIPMAP : 0) | (c[2] ? TEX_REPEAT : 0));
+            SharedTex * st = shared_tex(path, (mipmaps ? TEX_MIPMAP : 0) | (c[2] ? TEX_REPEAT : 0) | TEX_COMPRESS);
             p->tex = st ? st->t : NULL;
             if (st)
                 soft_triangles(p, st->amask, st->amw, st->amh, st->aw, st->ah);
@@ -1931,8 +1931,8 @@ void band3d_draw(Band3D * m, const Band3DDraw * d)
         __atomic_store_n(&jobs[m->job].state, 0, __ATOMIC_RELEASE);
     }
     ((Band3DDraw *)d)->stamp = plat_now_us() / 1e6;
-#ifdef __EMSCRIPTEN__
-    // the browser has no worker threads: posed here, each frame
+#if defined(__EMSCRIPTEN__) || defined(GHV_POSE_MAIN)
+    // the browser has no worker threads: posed here, each frame (GHV_POSE_MAIN: a PC test build posing the same way)
     pose_model(m, d, m->front, &scratch_main);
     m->posed = true;
 #endif
@@ -1940,7 +1940,7 @@ void band3d_draw(Band3D * m, const Band3DDraw * d)
         pose_model(m, d, m->front, &scratch_main);      // the first time: now, here
         m->posed = true;
     }
-#ifndef __EMSCRIPTEN__
+#if !defined(__EMSCRIPTEN__) && !defined(GHV_POSE_MAIN)
     if (m->job < 0)
         for (int i = 0; i < 4; i++)
             if (!jobs[i].m) {
@@ -2247,7 +2247,7 @@ Venue3D * venue3d_load(const char * zone)
                 p->idx[k] = 0;
         at += (long)(vb + ib);
         if (tex[0]) {
-            int flags = TEX_MIPMAP | (c[2] ? TEX_REPEAT : 0);
+            int flags = TEX_MIPMAP | (c[2] ? TEX_REPEAT : 0) | TEX_COMPRESS;
             long blob = 8 + (long)tn * 36;
             for (int k = 0; k < tn && !p->tex; k++) {
                 uint32_t len;
