@@ -85,6 +85,8 @@ int main(int argc, char ** argv)
         return 2;
     }
     snprintf(data_dir, sizeof(data_dir), "%s/", argv[1]);
+    if (argc > 3 && !strcmp(argv[3], "ui"))
+        return disc_ui_import(argv[2]) ? 0 : 1;      // the menus' pictures alone
     if (argc > 3 && !strcmp(argv[3], "songs")) {
         // World Tour's songs (GHV_SONGS_ONLY="dammit" makes only those)
         disc_songs_start(argv[2]);

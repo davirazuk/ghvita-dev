@@ -476,6 +476,7 @@ typedef struct {
     uint32_t type;
     const uint8_t * data;
     uint32_t size;
+    uint32_t full;          // its name's key (a menu picture is found by it)
 } DEntry;
 
 static int pak_entries(const uint8_t * d, uint32_t size, DEntry * out, int max)
@@ -491,6 +492,7 @@ static int pak_entries(const uint8_t * d, uint32_t size, DEntry * out, int max)
         out[n].type = t;
         out[n].data = d + o + off;
         out[n].size = sz;
+        out[n].full = be32(d + o + 16);
         n++;
     }
     return n;
@@ -506,6 +508,7 @@ typedef struct {
     uint32_t dict_size, pos;
     uint32_t rel;           // added to its pixels' offset (a lone .img: its pixels from 0x1000)
     bool tried;
+    int max;                // the largest side kept (0: TEX_MAX)
 } DImg;
 
 static uint32_t tiled_off(uint32_t x, uint32_t y, uint32_t pitch, uint32_t lb)
@@ -654,7 +657,8 @@ static bool img_decode(DImg * im)
         }
     // to the size kept: its own, or halved till it fits (each step a 2x2 average)
     int cw = W, ch = hb * bw;
-    while (cw > TEX_MAX || ch > TEX_MAX) {
+    int keep = im->max ? im->max : TEX_MAX;
+    while (cw > keep || ch > keep) {
         int nw = cw > 1 ? cw / 2 : 1, nh = ch > 1 ? ch / 2 : 1;
         uint8_t * s = malloc((size_t)nw * nh * 4);
         if (!s)
@@ -1929,6 +1933,89 @@ bool disc_import(const char * iso, void (*progress)(float done, const char * wha
     if (progress)
         progress(1, "WORLD TOUR IMPORTED");
     return made == nz && band;
+}
+
+// ------------------------------------------------------------------------------------------------- the menus' art
+// World Tour's own menu pieces (its ui_shared pack: leather panels, the red banner, the stitched card), each a lone
+// .img in the pack, found by its name's key, written as disc/ui/<name>.png for the menus (res.c draws them when they're
+// there, the game's own look when not). Quick: one pack, five pictures. Its own stamp, so it doesn't ask for the whole
+// import again.
+#define DISC_UI_VER 1
+static const struct { const char * pak; uint32_t key; const char * name; } ui_art[] = {
+    {"ui_shared", 0xdb44b36cu, "panel"},        // the leather panel with the emblem: behind a menu's list
+    {"ui_shared", 0x99146b8au, "banner"},       // the red leather banner: the chosen item
+    {"ui_shared", 0x52e415d2u, "card"},         // the stitched card with the flames: the player's
+    {"ui_shared", 0x0fc0bbdfu, "bar"},          // the riveted strip: the buttons' bar
+    {"ui_shared", 0xb8ac6105u, "box"},          // the glowing leather patch: a box of text
+};
+
+bool disc_ui_import(const char * iso)
+{
+    char dir[512], p[600];
+    snprintf(dir, sizeof(dir), "%sdisc/ui/", plat_data_dir());
+    snprintf(p, sizeof(p), "%sdone.txt", dir);
+    FILE * f = fopen(p, "r");
+    int v = 0;
+    if (f) {
+        if (fscanf(f, "%d", &v) != 1)
+            v = 0;
+        fclose(f);
+    }
+    if (v >= DISC_UI_VER)
+        return true;
+    Disc d;
+    if (!disc_open(&d, iso)) {
+        disc_close(&d);
+        return false;
+    }
+    dl_mkdirs(dir);
+    int n = (int)(sizeof(ui_art) / sizeof(ui_art[0])), made = 0;
+    const char * open_pak = NULL;
+    uint8_t * pak = NULL;
+    uint32_t size = 0;
+    enum { MAXE = 1024 };
+    DEntry * e = malloc(MAXE * sizeof(DEntry));
+    int ne = 0;
+    for (int i = 0; e && i < n; i++) {
+        if (!open_pak || strcmp(open_pak, ui_art[i].pak)) {
+            free(pak);
+            snprintf(p, sizeof(p), "DATA/COMPRESSED/PAK/%s.pak.xen", ui_art[i].pak);
+            pak = disc_unpacked(&d, p, &size);
+            open_pak = ui_art[i].pak;
+            ne = pak ? pak_entries(pak, size, e, MAXE) : 0;
+        }
+        uint32_t timg = qb(".img");
+        for (int k = 0; k < ne; k++) {
+            if (e[k].type != timg || e[k].full != ui_art[i].key || e[k].size < 0x1000)
+                continue;
+            DImg im;
+            memset(&im, 0, sizeof(im));
+            im.dict = e[k].data;
+            im.dict_size = e[k].size;
+            im.pos = 0;
+            im.rel = 0x1000;
+            im.max = 512;
+            if (img_decode(&im)) {
+                snprintf(p, sizeof(p), "%s%s.png", dir, ui_art[i].name);
+                made += stbi_write_png(p, im.w, im.h, 4, im.rgba, im.w * 4) != 0;
+            }
+            free(im.rgba);
+            break;
+        }
+    }
+    free(pak);
+    free(e);
+    disc_close(&d);
+    plat_log("disc: %d of %d menu pictures", made, n);
+    if (made == n) {
+        snprintf(p, sizeof(p), "%sdone.txt", dir);
+        f = fopen(p, "w");
+        if (f) {
+            fprintf(f, "%d\n", DISC_UI_VER);
+            fclose(f);
+        }
+    }
+    return made == n;
 }
 
 // ------------------------------------------------------------------------------------------------- finding

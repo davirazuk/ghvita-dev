@@ -250,6 +250,19 @@ static float menu_seen_x, menu_seen_w = SCREEN_W;    // held upright: the part o
 static struct { char label[32]; uint32_t btn; } hb[12];
 static int hb_n;
 
+enum { WTUI_PANEL, WTUI_BANNER, WTUI_CARD, WTUI_BAR, WTUI_BOX, WTUI_N };
+static Tex * wt_ui(int which);
+static void wt_ui_draw(int which, float x, float y, float w, float h, uint32_t col);
+
+// the buttons' bar's back: World Tour's riveted leather strip (from the player's disc), else a dark fade
+static void help_bar_back(void)
+{
+    if (wt_ui(WTUI_BAR))
+        wt_ui_draw(WTUI_BAR, -14, SCREEN_H - 49, SCREEN_W + 28, 58, WHITE);
+    else
+        gfx_rect_grad(0, SCREEN_H - 42, SCREEN_W, 42, RGBA(0, 0, 0, 140), RGBA(0, 0, 0, 230));
+}
+
 static void help_bar(const char * const * items, int n)
 {
     if (portrait_menu) {
@@ -267,7 +280,7 @@ static void help_bar(const char * const * items, int n)
     }
     if (guitar_plugged()) {
         // a guitar: its own frets in their colours, the strum, Start and Select (not a pad's glyphs, not the keyboard)
-        gfx_rect_grad(0, SCREEN_H - 42, SCREEN_W, 42, RGBA(0, 0, 0, 140), RGBA(0, 0, 0, 230));
+        help_bar_back();
         float total = 0;
         for (int i = 0; i + 1 < n; i += 2) {
             uint32_t c;
@@ -287,7 +300,7 @@ static void help_bar(const char * const * items, int n)
         }
         return;
     }
-    gfx_rect_grad(0, SCREEN_H - 42, SCREEN_W, 42, RGBA(0, 0, 0, 140), RGBA(0, 0, 0, 230));
+    help_bar_back();
     // a long row is made smaller to fit, rather than running off the right edge
     float total = 0;
     for (int i = 0; i + 1 < n; i += 2) {
@@ -404,6 +417,38 @@ static void pad_button(float x, float y, float w, float h, const char * label, u
     if (nav_n < 20) {
         nav[nav_n].x = x; nav[nav_n].y = y; nav[nav_n].w = w; nav[nav_n].h = h; nav[nav_n++].btn = btn;
     }
+}
+
+// World Tour's own menu pieces, from the player's disc (disc_ui_import: disc/ui/<name>.png), loaded once when first
+// drawn. NULL where the device has no disc art: the game's own look then.
+static Tex * wt_ui(int which)
+{
+    static Tex * t[WTUI_N];
+    static bool tried[WTUI_N];
+    static const char * const names[WTUI_N] = {"panel", "banner", "card", "bar", "box"};
+    if (which < 0 || which >= WTUI_N)
+        return NULL;
+    if (!tried[which]) {
+        tried[which] = true;
+        const char * dirs[2] = {plat_data_dir(), plat_asset_dir()};
+        for (int i = 0; i < 2 && !t[which]; i++) {
+            char p[600];
+            snprintf(p, sizeof(p), "%sdisc/ui/%s.png", dirs[i], names[which]);
+            FILE * f = fopen(p, "rb");
+            if (f) {
+                fclose(f);
+                t[which] = tex_load(p, TEX_MIPMAP);
+            }
+        }
+    }
+    return t[which];
+}
+
+static void wt_ui_draw(int which, float x, float y, float w, float h, uint32_t col)
+{
+    Tex * t = wt_ui(which);
+    if (t)
+        gfx_sprite(&(Sprite){t, 0, 0, 1, 1, (float)t->w, (float)t->h}, x, y, w, h, col);
 }
 
 static void draw_menu_pad(bool show)
@@ -1476,12 +1521,20 @@ static void main_menu(void)
         gfx_sprite(&(Sprite){res.logo, 0, 0, 1, 1, 512, 370}, 34, 8, 196, 142, WHITE);
         gfx_rect(34, 152, 196, 2, RGBA(215, 40, 25, 255));
     }
-    // the list down the left, no box: the choice big, on a wedge of light cut on the slant; the rest smaller, waiting
+    // the list down the left: on World Tour's leather (from the player's disc) where there is it, the choice on its red
+    // banner; else no box, the choice big on a wedge of light cut on the slant. The rest smaller, waiting
+    bool wt_look = wt_ui(WTUI_BOX) && wt_ui(WTUI_BANNER);
+    if (wt_look) {
+        wt_ui_draw(WTUI_BOX, -40, 138, 520, 380, RGBA(255, 255, 255, 235));
+        // the ribbon is the middle 60% of its picture's height: 54 px of it round the big word (under every word)
+        float y = 156 + menu_index * 34.0f, w = font_width(res.title, items[menu_index], 44) + 150, h = 90;
+        wt_ui_draw(WTUI_BANNER, -14, y + 17 - h / 2 + sinf((float)now_s * 3), w, h, WHITE);
+    }
     for (int i = 0; i < n; i++) {
         float y = 156 + i * 34.0f;
         bool on = i == menu_index;
         tap_item(0, y - 4, 470, 37, i - menu_index);
-        if (on) {
+        if (on && !wt_look) {
             float w = font_width(res.title, items[i], 44) + 120, b = 0.85f + 0.15f * sinf((float)now_s * 5);
             const float uvq[4][2] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
             const float pq[4][3] = {{0, y - 6, 0}, {w, y - 6, 0}, {w - 34, y + 40, 0}, {0, y + 40, 0}};
@@ -1521,8 +1574,12 @@ static void main_menu(void)
     // who's playing: their card, their rank, their stars and medals
     {
         const float x = 650, y = 392, w = 298, h = 96;
-        gfx_rect(x, y, w, h, RGBA(0, 0, 0, 150));
-        gfx_rect(x, y, w, 2, RGBA(255, 215, 110, 200));
+        if (wt_ui(WTUI_CARD))
+            wt_ui_draw(WTUI_CARD, x - 16, y - 26, w + 32, h + 44, WHITE);     // World Tour's stitched card
+        else {
+            gfx_rect(x, y, w, h, RGBA(0, 0, 0, 150));
+            gfx_rect(x, y, w, 2, RGBA(255, 215, 110, 200));
+        }
         int me = player_current();
         draw_player_face(me, x + 48, y + 8, 80, true);
         font_draw_fit(res.title, player_name(me), x + 100, y + 10, 30, 190, RGBA(255, 225, 150, 255), ALIGN_LEFT);
@@ -9682,6 +9739,7 @@ int main(void)
         disc_unpack_bake();
         char iso[600];
         if (disc_find(iso, sizeof(iso))) {
+            disc_ui_import(iso);        // (World Tour's menu pieces: five pictures, once)
             if (!disc_import_current())
                 disc_run(iso);
             else
