@@ -971,3 +971,23 @@ the WT layout - get their specifics or Vita shots); releases; keep the PC copy u
   $S/bi/iso; copy data/disc/band3d into the test dir (test band3d is a real dir now, not a link).
 - Open: body motion is 16 groove steps per loop (sparse); real fix = play WT clips at full rate. Black blocks in
   the singer's hair by the ear. HUD beyond the rock meter.
+
+## 2026-12-03 (late): Vita load times, crash guard, draw calls, name
+
+- Texture cache (src/gfx.c, "the texture cache"): TEX_COMPRESS pictures (band, venue) are stored after their first load as
+  ready DXT1/DXT5 with every mip level and the alpha mask, in DATA/tmp/texcache/<crc>_<len>_<flags>_<colour>.gtc ("GTC1").
+  Vita always; PC only with GHV_TEXCACHE=1. Pruned to 120 MB once over 160 MB. src/ext/stb_dxt.h is vitaGL's copy with its
+  mem_utils calls put back to memset/memcpy (STB_DXT_STATIC: vitaGL links its own).
+- dxt_upload on the Vita leaves out the largest level(s) when vglMemFree is short (logs "low GPU memory"), or the texture,
+  instead of crashing. User reported a crash loading a 3D song on build 774 (no dump); 774 had neither this nor 660c9a3's
+  mipmap guard nor the DXT textures. All are in 3e78287+.
+- GHV_SLOWLOG=N (PC): frames over N ms and picture loads over 1 ms. Vita logs frames over 250 ms to log.txt.
+  player_title_get is cached (title.txt was opened every frame).
+- Draw calls: beams one draw for all (venue3d_draw_beams), venue solid parts sharing texture+sides merged at load within a
+  12-unit box (venue_merge; GHV_NOMERGE=1 to compare): Kill's venue 224 -> 125 draws. Frames compared: noise only.
+- gprof (cmake -DCMAKE_C_FLAGS=-pg in the scratchpad) on a PC: our own code is ~0.4 ms a song frame; the band is posed
+  (skinned + lit) per vertex on the CPU, the biggest Vita CPU cost left. Next for 60 fps: pose the band on a second core.
+- Name: "Guitar Hero: Stage Dive" on release pages, installer, shortcuts, public README; tips/help say the device's way.
+  File names (GHVita*.zip/apk/vpk, org.ghvita.app) unchanged so updaters keep working.
+- Still open: World Tour menu redo (disc packs ui_shared/setlist/band_mode/... hold .img UI art: tools/disc wt.img_file
+  decodes one; ui_shared.pak has 194 .img), browser neck (part 23), full-rate band clips, band posing thread.
