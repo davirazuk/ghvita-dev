@@ -1,5 +1,15 @@
 # FUTURE_CLAUDE.md — read this before working on this repo
 
+## Windows signing made optional, band animation verified 2026-12-03
+
+- d92a323 made windows.yml THROW when WINDOWS_PFX_BASE64 / WINDOWS_PFX_PASSWORD are missing, and no such secrets exist
+  (nor any certificate): every Windows build would have failed and Windows players stopped getting updates (hard rule 1).
+  The sign step now signs when the secrets are there and otherwise prints a ::warning:: and ships unsigned (SmartScreen:
+  "More info > Run anyway"). Real fix needs the user to buy a trusted cert (OV/EV, or Azure Trusted Signing) - their call.
+- 93d5f43 (blend_left revert) verified natively on Xvfb :79 (copied disc data, Dammit guitar expert bot, GHV_HANDPOS +
+  GHV_POSELOG): guitarist strum hand 1.6-2.5 m/s, drummer stick arm 1.4-6 m/s, bassist 0.7 m/s in every 5 s window
+  from 5 s to 40 s - the band plays all song.
+
 ## Band playing-animation regression 2026-12-03
 
 - The user reported that guitarists no longer strummed and the drummer no longer played after the loop-transition change.
