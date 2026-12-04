@@ -2765,10 +2765,10 @@ static int highways_import(Disc * d)
         for (int i = 0; i < ne; i++)
             if (e[i].type == qb(".tex"))
                 ni += tex_dict(e[i].data, e[i].size, im + ni, 64 - ni);
-        // the skin: the dictionary's biggest picture, taller than wide
+        // the skin: the dictionary's biggest picture, taller than wide (not a 32 x 32 swatch: Axel's pack has one)
         int best = -1;
         for (int i = 0; i < ni; i++)
-            if (im[i].h >= im[i].w && (best < 0 || im[i].w * im[i].h > im[best].w * im[best].h))
+            if (im[i].h >= im[i].w && im[i].h >= 64 && (best < 0 || im[i].w * im[i].h > im[best].w * im[best].h))
                 best = i;
         if (best >= 0 && img_decode(&im[best]) && im[best].rgba) {
             char out[700];

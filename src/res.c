@@ -475,6 +475,18 @@ void res_band_list(void)
         fclose(f);
 }
 
+// a highway's picture; one under 64 px isn't one (the disc's import took a 32 x 32 white square for Axel's: his highway
+// came out a white sheet)
+static Tex * hw_load(const char * path, int flags)
+{
+    Tex * t = tex_load(path, flags);
+    if (t && (t->w < 64 || t->h < 64)) {
+        tex_free(t);
+        t = NULL;
+    }
+    return t;
+}
+
 Tex * res_highway(const char * name)
 {
     static Tex * tex;
@@ -484,16 +496,25 @@ Tex * res_highway(const char * name)
     tex_free(tex);
     char path[96], full[600];
     snprintf(full, sizeof(full), "%sdisc/hw/hw_%s.png", plat_data_dir(), name);
-    tex = tex_load(full, TEX_MIPMAP | TEX_REPEAT);       // the disc's own first (a player's import, then the shipped bake's)
+    tex = hw_load(full, TEX_MIPMAP | TEX_REPEAT);        // the disc's own first (a player's import, then the shipped bake's)
     if (!tex) {
         snprintf(full, sizeof(full), "%sdisc/hw/hw_%s.png", plat_asset_dir(), name);
-        tex = tex_load(full, TEX_MIPMAP | TEX_REPEAT);
+        tex = hw_load(full, TEX_MIPMAP | TEX_REPEAT);
     }
     snprintf(path, sizeof(path), "hw_%s.png", name);
     if (!tex)
         tex = load_tex(path, TEX_MIPMAP | TEX_REPEAT);
-    if (!tex && strcmp(name, "classic") != 0)
-        tex = load_tex("hw_classic.png", TEX_MIPMAP | TEX_REPEAT);
+    if (!tex && strcmp(name, "classic") != 0) {
+        // World Tour's own classic highway, then the game's
+        snprintf(full, sizeof(full), "%sdisc/hw/hw_classic.png", plat_data_dir());
+        tex = hw_load(full, TEX_MIPMAP | TEX_REPEAT);
+        if (!tex) {
+            snprintf(full, sizeof(full), "%sdisc/hw/hw_classic.png", plat_asset_dir());
+            tex = hw_load(full, TEX_MIPMAP | TEX_REPEAT);
+        }
+        if (!tex)
+            tex = load_tex("hw_classic.png", TEX_MIPMAP | TEX_REPEAT);
+    }
     snprintf(loaded, sizeof(loaded), "%s", name);
     return tex;
 }
@@ -514,10 +535,10 @@ Tex * res_highway_preview(const char * name)
     }
     char path[96], full[600];
     snprintf(full, sizeof(full), "%sdisc/hw/hw_%s.png", plat_data_dir(), name);
-    tex = tex_load(full, TEX_MIPMAP);
+    tex = hw_load(full, TEX_MIPMAP);
     if (!tex) {
         snprintf(full, sizeof(full), "%sdisc/hw/hw_%s.png", plat_asset_dir(), name);
-        tex = tex_load(full, TEX_MIPMAP);
+        tex = hw_load(full, TEX_MIPMAP);
     }
     snprintf(path, sizeof(path), "hw_%s.png", name);
     if (!tex)
