@@ -3597,6 +3597,8 @@ static void draw_band(double beat)
                 d3.mouth = open * bp->mic;
             }
             bool alt3 = wild_now && band3d_frames(m3, true) > 0;
+            // where the jump's frames are: after the groove's steps x 3 (48 in a 16-step loop)
+            int jo = r >= 2 && !alt3 ? 3 * band3d_steps(m3) - 48 : 0;
             d3.fa = d3.fb = f;
             if (r == 0 && f < 48 && f == bp->cell) {
                 // a stroke: between its frames as far as it's got. A new one (another drum's, or the same again) comes
@@ -3625,8 +3627,8 @@ static void draw_band(double beat)
             if (next_f >= 0 && (jump_f >= 0 || (r == 0 && f >= 48))) {
                 // between the sheet's frames, as far as the time is: a jump, the drummer's idle and his last chord ran
                 // at the sheet's 8 or 16 frames (a step every few frames: it moved, stopped, moved)
-                d3.fa = jump_f >= 0 ? jump_f : f;
-                d3.fb = next_f;
+                d3.fa = jump_f >= 0 ? jump_f + jo : f;
+                d3.fb = next_f + (jump_f >= 0 ? jo : 0);
                 d3.wb = f_frac;
             }
             if (r >= 2 && jump_f < 0 && f < 48) {
@@ -3660,16 +3662,22 @@ static void draw_band(double beat)
                     bp->strum_pos = STRUM_UP;               // (never the wind-up pose, nor below the strings)
                 int s0 = 1;
                 d3.alt_a = d3.alt_b = alt3;
-                d3.fa = (f / 3) * 3 + s0;
-                d3.fb = ((f / 3 + 1) % 16) * 3 + s0;             // the groove's next step
-                d3.wb = (float)fmod(phase * 16, 1);
+                // the groove's steps (16 a bar; a song's own loop 48, every third of World Tour's frames)
+                int ns = alt3 ? 16 : band3d_steps(m3), st = (int)(phase * ns) % ns;
+                if (st < 0)
+                    st += ns;
+                d3.fa = st * 3 + s0;
+                d3.fb = ((st + 1) % ns) * 3 + s0;             // the groove's next step
+                d3.wb = (float)fmod(phase * ns, 1);
+                if (d3.wb < 0)
+                    d3.wb += 1;
                 d3.fa2 = d3.fa + 1;
                 d3.fb2 = d3.fb + 1;
                 d3.w2 = bp->strum_pos - (float)s0;
-                // the groove's 16 steps on a curve (straight from step to step, it moved like a robot)
+                // the groove's steps on a curve (straight from step to step, it moved like a robot)
                 d3.spline = true;
-                d3.fp = ((f / 3 + 15) % 16) * 3 + s0;
-                d3.fn = ((f / 3 + 2) % 16) * 3 + s0;
+                d3.fp = ((st + ns - 1) % ns) * 3 + s0;
+                d3.fn = ((st + 2) % ns) * 3 + s0;
                 d3.fp2 = d3.fp + 1;
                 d3.fn2 = d3.fn + 1;
                 spline_fa = d3.fa, spline_fb = d3.fb;
@@ -3782,13 +3790,13 @@ static void draw_band(double beat)
                     d3.alt_a = bp->rest_alt;
                     d3.alt_b = false;
                     d3.wb = into * into * (3 - 2 * into);
-                    d3.fb = jump_f;
+                    d3.fb = jump_f + jo;
                     d3.w2 = 0;
                 } else if (outof >= 0 && outof < 1) {
                     bool second = d3.wb >= 0.5f;
                     int keep = second ? d3.fb : d3.fa;
                     bool keep_alt = second ? d3.alt_b : d3.alt_a;
-                    d3.fa = 48 + 15;            // the jump's last frame
+                    d3.fa = 48 + 15 + jo;       // the jump's last frame
                     d3.alt_a = false;
                     d3.fb = keep;
                     d3.alt_b = keep_alt;

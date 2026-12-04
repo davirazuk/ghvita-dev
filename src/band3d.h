@@ -19,6 +19,7 @@ Band3D * band3d_load(const char * name, int hue);
 void band3d_song(Band3D * m, const char * rocker, const char * song);     // that song's own loop (World Tour's), "" the model's      // assets/band3d/<name>.b3d (+ far/, alt/); hue: their clothes' colour turned (degrees); NULL: none
 void band3d_free(Band3D * m);
 int band3d_frames(const Band3D * m, bool alt);  // 0: no such frames
+int band3d_steps(const Band3D * m);             // a guitar loop's groove steps a bar (16; a song's own: 48)
 bool band3d_has_hands(const Band3D * m);        // the fret hand can be driven (a guitar, a bass)
 // Create-a-Rocker: a rocker of parts. moves: the model whose body, loops and hands they have; part: each kind's model
 // ("" the moves' own); col: each kind's colour (head: skin tone 0..5, for all their skin; hair: a dye 0..9; the rest

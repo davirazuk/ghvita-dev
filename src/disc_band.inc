@@ -2873,10 +2873,14 @@ static void song_anims_read(Disc * d)
 // a guitarist's frames and fret-hand layers from another loop, as build_rocker makes them from its own: the same
 // strum, chord and fret places, the layers on the model's own layer bones. Out as the model holds them (turned to face
 // -z): mats [64][s->n][12], layers [LGROOVE][LFRETS][1][nl][12]
+// steps: the groove's steps a bar (16 in a bake; a song's own loop posed at the song's start takes 48, every third of
+// World Tour's frames: at 16 it moved in nine-frame strides the curve between couldn't hide). Mats [steps x 3 strum
+// poses, then 16 more]
 static bool guitar_frames(const BSke * s, const BClip * loop, const BClip * strum, const BClip * chord, const float fz[4][3],
-                          const float soff[3], int fpb, const int32_t * lbone, int nl, float * out_mats, float * out_lay)
+                          const float soff[3], int fpb, const int32_t * lbone, int nl, float * out_mats, float * out_lay,
+                          int steps)
 {
-    enum { NF = 64, SPAN = 144 };
+    enum { SPAN = 144 };
     static BPose p;
     static float fm[BBONES][12];
     static const float sg[3] = {-1, 1, -1};
@@ -2894,10 +2898,10 @@ static bool guitar_frames(const BSke * s, const BClip * loop, const BClip * stru
     }
     float sf[3] = {(float)fup, (float)(fup + fdown) / 2, (float)fdown};
 #define TURN(dst, M) do { for (int r_ = 0; r_ < 3; r_++) { for (int c_ = 0; c_ < 3; c_++) (dst)[r_ * 4 + c_] = sg[r_] * (M)[r_ * 4 + c_] * sg[c_]; (dst)[r_ * 4 + 3] = sg[r_] * (M)[r_ * 4 + 3]; } } while (0)
-    for (int k = 0; k < 16; k++)
+    for (int k = 0; k < steps; k++)
         for (int j = 0; j < 3; j++) {
             pose_bind(&p, s);
-            pose_clip(&p, loop, (float)(st + k * SPAN / 16), false);
+            pose_clip(&p, loop, (float)st + (float)k * SPAN / steps, false);
             pose_clip(&p, chord, 0, true);
             pose_clip(&p, strum, sf[j], true);
             if (fpb >= 0)
@@ -2909,7 +2913,8 @@ static bool guitar_frames(const BSke * s, const BClip * loop, const BClip * stru
                 TURN(out_mats + ((size_t)(k * 3 + j) * s->n + b) * 12, fm[b]);
         }
     for (int k = 0; k < 16; k++)
-        memcpy(out_mats + (size_t)(48 + k) * s->n * 12, out_mats + (size_t)(k * 3 + 1) * s->n * 12, sizeof(float) * 12 * (size_t)s->n);
+        memcpy(out_mats + (size_t)(steps * 3 + k) * s->n * 12, out_mats + (size_t)(k * steps / 16 * 3 + 1) * s->n * 12,
+               sizeof(float) * 12 * (size_t)s->n);
     for (int k = 0; out_lay && k < LGROOVE; k++)
         for (int i = 0; i < LFRETS; i++) {
             pose_bind(&p, s);
@@ -3095,7 +3100,8 @@ bool disc_song_frames(const char * rocker, const char * song, int role, bool fem
                       const int32_t * lbone, int nl, float * mats, float * lay)
 {
     const char * dir = disc_band_dir();
-    if (!dir || !song || !song[0] || nframes != 64)
+    // a singer's loop: 64 frames; a guitarist's or bassist's: steps x 3 + 16
+    if (!dir || !song || !song[0] || (role == 1 ? nframes != 64 : nframes < 64 || (nframes - 16) % 3))
         return false;
     char path[800], line[200];
     snprintf(path, sizeof(path), "%ssong/%s.rig", dir, rocker);
@@ -3185,7 +3191,7 @@ bool disc_song_frames(const char * rocker, const char * song, int role, bool fem
     if (role == 1)
         ok = ok && singer_frames(&s, &c[0], mats);
     else
-        ok = ok && guitar_frames(&s, &c[0], &c[1], &c[2], (const float (*)[3])fz, soff, h[1], lbone, nl, mats, lay);
+        ok = ok && guitar_frames(&s, &c[0], &c[1], &c[2], (const float (*)[3])fz, soff, h[1], lbone, nl, mats, lay, (nframes - 16) / 3);
     for (int i = 0; i < 3; i++)
         clip_free(&c[i]);
     return ok;

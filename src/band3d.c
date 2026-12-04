@@ -66,6 +66,7 @@ struct Band3D {
     int job;                    // the worker's slot posing it, -1 none
     float * mats, * alt;        // frames x bones x 12
     float * mats_own, * layer_own;  // the model's own loop while a song's own plays (band3d_song), else NULL
+    int nframes_own;            // its frame count (a song's own guitar loop has more: 48 steps a bar)
     char song[48];              // the song whose loop is in (empty: the model's own)
     bool female;                // a woman's (her songs' loops are World Tour's female ones)
     // the fret hand's layers: [0] the main loop's, [1] the wilder one's
@@ -1220,7 +1221,13 @@ void band3d_free(Band3D * m)
 
 int band3d_frames(const Band3D * m, bool alt)
 {
-    return !m ? 0 : alt ? m->alt_frames : m->nframes;
+    // (the wilder loop is in 16 steps: not with a song's own full-rate loop, whose steps it doesn't share)
+    return !m ? 0 : alt ? (m->mats_own && m->nframes != m->nframes_own ? 0 : m->alt_frames) : m->nframes;
+}
+
+int band3d_steps(const Band3D * m)
+{
+    return m && m->nframes >= 64 && (m->nframes - 16) % 3 == 0 ? (m->nframes - 16) / 3 : 16;
 }
 
 static const float * frame_mats(const Band3D * m, bool alt, int f)
@@ -1449,6 +1456,13 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
         float wp = fp - (float)p0, wc = hd->wc < 0 ? 0 : hd->wc > 1 ? 1 : hd->wc;
         // with the fingers' own poses the layers carry the arm only: their one hand shape
         int c0 = m->nfing ? 0 : hd->ca % m->lc, c1 = m->nfing ? 0 : hd->cb % m->lc, ga = hd->ga % m->lg, gb = hd->gb % m->lg;
+        {
+            int steps = band3d_steps(m);
+            if (steps != m->lg && hd->ga >= 0) {      // the layers' 16 steps under a loop of more
+                ga = hd->ga * m->lg / steps % m->lg;
+                gb = hd->gb * m->lg / steps % m->lg;
+            }
+        }
         size_t stride = (size_t)m->lbones * 12;
         const float * src[8];
         float w8[8];
@@ -2787,6 +2801,7 @@ void band3d_song(Band3D * m, const char * rocker, const char * song)
         free(m->mats);
         m->mats = m->mats_own;
         m->mats_own = NULL;
+        m->nframes = m->nframes_own;
     }
     if (m->layer_own) {
         free(m->layer[0]);
@@ -2797,18 +2812,27 @@ void band3d_song(Band3D * m, const char * rocker, const char * song)
     int role = !strncmp(rocker, "guitarist_", 10) ? 2 : !strncmp(rocker, "bassist_", 8) ? 3 : !strncmp(rocker, "vocalist_", 9) ? 1 : -1;
     if (!song[0] || role < 0)
         return;
-    size_t ab = (size_t)m->nframes * m->nbones * 12 * sizeof(float);
+    // a guitarist's or bassist's loop at 48 steps a bar (every third of World Tour's frames), when the model's own is
+    // the usual 16-step one; a singer's as the model has it
+    int nf = role >= 2 && m->nframes == 64 ? 48 * 3 + 16 : m->nframes;
+#ifndef __vita__
+    if (getenv("GHV_STEPS16"))
+        nf = m->nframes;                // tests: the old 16 steps
+#endif
+    size_t ab = (size_t)nf * m->nbones * 12 * sizeof(float);
     size_t lb = m->lbones ? (size_t)m->lbones * m->lg * m->lp * m->lc * 12 * sizeof(float) : 0;
     float * mats = malloc(ab), * lay = lb ? malloc(lb) : NULL;
     bool ok = mats && (!lb || lay);
     int64_t t0 = plat_now_us();
     // (a woman's loops are the female struct's: the rig knows its own skeleton, the model whether it's a woman's)
-    ok = ok && (disc_song_frames(rocker, song, role, m->female, m->nbones, m->nframes, m->lbone, m->lbones, mats, lay));
+    ok = ok && (disc_song_frames(rocker, song, role, m->female, m->nbones, nf, m->lbone, m->lbones, mats, lay));
     if (!ok) {
         free(mats);
         free(lay);
         return;
     }
+    m->nframes_own = m->nframes;
+    m->nframes = nf;
     if (m->centred) {
         // on the singer's mark as the model's own loop is (the alt loop's way): the hips brought back over the
         // loops' middle, what never moves (the mic stand) where the own loop has it
