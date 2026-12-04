@@ -4166,6 +4166,20 @@ static void draw_band(double beat)
             (void)dip;
             if (d3.spline && (d3.fa != spline_fa || d3.fb != spline_fb))
                 d3.spline = false;                     // a jump, a rest: other frames, straight between
+            if (cine && r != G.cine_who && G.cine_who >= 0 && G.cine_shot != CS_LINE) {
+                // someone else between the lens and who the shot's on, near the lens: not drawn. Our marks aren't World
+                // Tour's to the centimetre, and its drum shots from behind the front line looked into the back of the
+                // guitarist's head, the whole picture his hair
+                float rt[3], upv[3], bk[3];
+                band3d_cam_axes(&d3, rt, upv, bk);
+                float eye[3] = {bk[0] * d3.cam_dist, bk[1] * d3.cam_dist, bk[2] * d3.cam_dist};
+                float v[3] = {d3.pos[0] - eye[0], d3.pos[1] + 1.2f - eye[1], d3.pos[2] - eye[2]};
+                float along = -(v[0] * bk[0] + v[1] * bk[1] + v[2] * bk[2]);
+                float px = v[0] + bk[0] * along, py = v[1] + bk[1] * along, pz = v[2] + bk[2] * along;
+                float off = sqrtf(px * px + py * py + pz * pz);
+                if (along > -0.3f && (along < 1.0f || (along < d3.cam_dist * 0.85f && off < 0.6f + along * 0.08f)))
+                    continue;
+            }
             band3d_begin(!(cine && G.venue3d));        // in the venue's model they share its depth
 #ifndef __vita__
             if (getenv("GHV_POSLOG"))
