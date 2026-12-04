@@ -45,7 +45,7 @@ W=$(mktemp -d)
 cp android/app/build/outputs/apk/release/app-release.apk $W/GHVita-android.apk
 echo $N > $W/version.txt
 P=davirazuk/ghvita
-gh release view android -R $P >/dev/null 2>&1 || gh release create android -R $P --prerelease --title "GH Vita for Android" --notes "Sideload GHVita-android.apk. It updates itself after that."
+gh release view android -R $P >/dev/null 2>&1 || gh release create android -R $P --prerelease --title "Guitar Hero: Stage Dive for Android" --notes "Sideload GHVita-android.apk. It updates itself after that."
 gh release upload android -R $P $W/GHVita-android.apk $W/version.txt --clobber
 ls -la $W/GHVita-android.apk
 echo "android release: build $N"

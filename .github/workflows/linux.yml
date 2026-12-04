@@ -1,4 +1,4 @@
-# Builds GH Vita for Linux as an AppImage (one file, runs on most 64-bit distributions; built on an older Ubuntu so
+# Builds Guitar Hero: Stage Dive for Linux as an AppImage (one file, runs on most 64-bit distributions; built on an older Ubuntu so
 # its libraries are old enough for them). Songs and saves live in ~/GHVita. Runs by hand (Actions > Linux > Run
 # workflow) or when a pushed commit's message has [linux] in it. Published as the "linux" pre-release (never
 # "latest": the Vita's updater reads that); the game updates itself from it.
@@ -129,7 +129,7 @@ jobs:
           xvfb-run -a -s "-screen 0 1280x720x24" timeout 20 ./GHVita-x86_64.AppImage > start.log 2>&1 || true
           ls ~/GHVita
           cat start.log | head -20
-          grep -q "GH Vita starting" start.log
+          grep -q -E "GH Vita starting|Stage Dive starting" start.log
 
       - uses: actions/upload-artifact@v4
         with:
@@ -144,15 +144,15 @@ jobs:
             echo "::error::PUB_TOKEN is not set: the public linux release (davirazuk/ghvita) can't be updated"; exit 1
           fi
           # in this repo too, for the Actions page's record
-          gh release view linux >/dev/null 2>&1 || gh release create linux --prerelease --title "GH Vita for Linux" --notes "The Linux build of GH Vita."
+          gh release view linux >/dev/null 2>&1 || gh release create linux --prerelease --title "Guitar Hero: Stage Dive for Linux" --notes "The Linux build of Guitar Hero: Stage Dive."
           echo $GHV_BUILD > version.txt
           # (GitHub refuses an empty file - "HTTP 400: Bad Content-Length" - and the whole publish failed with it)
           mkdir -p deltas
           DELTAS=$(find deltas -type f -size +0 | sort | tr '\n' ' ')
           gh release upload linux GHVita-x86_64.AppImage version.txt $DELTAS --clobber
-          gh release edit linux --prerelease --notes "GH Vita for Linux, build $GHV_BUILD ($(git rev-parse --short HEAD)). Download GHVita-x86_64.AppImage, make it executable (chmod +x, or Properties > Allow executing) and run it. Songs and saves go in ~/GHVita/songs. It updates itself after that."
+          gh release edit linux --prerelease --notes "Guitar Hero: Stage Dive for Linux, build $GHV_BUILD ($(git rev-parse --short HEAD)). Download GHVita-x86_64.AppImage, make it executable (chmod +x, or Properties > Allow executing) and run it. Songs and saves go in ~/GHVita/songs. It updates itself after that."
           # the release the PC's updater reads: the public repo's "linux" (pre-release, never "latest")
           GH_TOKEN="$PUB_TOKEN" gh release view linux -R davirazuk/ghvita >/dev/null 2>&1 \
-            || GH_TOKEN="$PUB_TOKEN" gh release create linux -R davirazuk/ghvita --prerelease --title "GH Vita for Linux" --notes "The Linux game (AppImage). It updates itself."
+            || GH_TOKEN="$PUB_TOKEN" gh release create linux -R davirazuk/ghvita --prerelease --title "Guitar Hero: Stage Dive for Linux" --notes "The Linux game (AppImage). It updates itself."
           GH_TOKEN="$PUB_TOKEN" gh release upload linux -R davirazuk/ghvita GHVita-x86_64.AppImage version.txt $DELTAS --clobber
-          GH_TOKEN="$PUB_TOKEN" gh release edit linux -R davirazuk/ghvita --prerelease --notes "GH Vita for Linux, build $GHV_BUILD ($(git rev-parse --short HEAD)). Download GHVita-x86_64.AppImage, make it executable (chmod +x, or Properties > Allow executing) and run it. Songs and saves go in ~/GHVita/songs. It updates itself after that."
+          GH_TOKEN="$PUB_TOKEN" gh release edit linux -R davirazuk/ghvita --prerelease --notes "Guitar Hero: Stage Dive for Linux, build $GHV_BUILD ($(git rev-parse --short HEAD)). Download GHVita-x86_64.AppImage, make it executable (chmod +x, or Properties > Allow executing) and run it. Songs and saves go in ~/GHVita/songs. It updates itself after that."

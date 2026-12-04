@@ -133,7 +133,7 @@ notes = a.notes or run('git', 'log', '-1', '--format=%s')
 import time
 head = run('git', 'rev-parse', 'HEAD')
 for attempt in range(4):
-    made = subprocess.run(['gh', 'release', 'create', tag, '--target', head, '--title', f'GH Vita build {n}', '--notes', notes, '--latest'],
+    made = subprocess.run(['gh', 'release', 'create', tag, '--target', head, '--title', f'Stage Dive build {n}', '--notes', notes, '--latest'],
                           capture_output=True, text=True)
     if made.returncode == 0:
         up_ok = subprocess.run(['gh', 'release', 'upload', tag, '--clobber', *up], capture_output=True, text=True)

@@ -33,11 +33,11 @@ find assets -type f \( -name '*.txt' -o -name '*.inst' -o -name '*.hair' -o -nam
 python3 tools/disc_bake.py            # the band's and the venues' bake: the game unpacks it on the first run
 rsync -a assets/ $O/assets/
 rm -rf $O/assets/update_token
-printf 'GH Vita for Windows, build %s\r\n\r\nRun GHVita.exe. Put songs (Clone Hero / YARG folders) in data\\songs, or download them in the game.\r\nIt updates itself.\r\n' $N > $O/README.txt
+printf 'Guitar Hero: Stage Dive for Windows, build %s\r\n\r\nRun GHVita.exe. Put songs (Clone Hero / YARG folders) in data\\songs, or download them in the game.\r\nIt updates itself.\r\n' $N > $O/README.txt
 (cd $W && zip -qr GHVita-windows.zip GHVita)
 echo $N > $W/version.txt
 P=davirazuk/ghvita
-gh release view windows -R $P >/dev/null 2>&1 || gh release create windows -R $P --prerelease --title "GH Vita for Windows" --notes "Download GHVita-windows.zip, unzip it anywhere and run GHVita.exe. It updates itself."
+gh release view windows -R $P >/dev/null 2>&1 || gh release create windows -R $P --prerelease --title "Guitar Hero: Stage Dive for Windows" --notes "Download GHVita-windows.zip, unzip it anywhere and run GHVita.exe. It updates itself."
 gh release upload windows -R $P $W/GHVita-windows.zip $W/version.txt --clobber
 ls $O; du -sh $W/GHVita-windows.zip
 echo "windows release: build $N"

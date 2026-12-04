@@ -40,7 +40,7 @@ for f in sorted(os.listdir(src)):
     out.append(q)
 notes = gh('release', 'view', tag, '-R', PRIV, '--json', 'body', '-q', '.body')
 subprocess.run(['gh', 'release', 'delete', tag, '-R', PUB, '--yes'], capture_output=True)
-gh('release', 'create', tag, '-R', PUB, '--title', f'GH Vita build {tag[1:]}', '--notes', notes or tag, '--latest', *out)
+gh('release', 'create', tag, '-R', PUB, '--title', f'Stage Dive build {tag[1:]}', '--notes', notes or tag, '--latest', *out)
 for q in out:
     print('%8.1f MB %s' % (os.path.getsize(q) / 1048576, os.path.basename(q)))
 print('public', tag)

@@ -6586,7 +6586,7 @@ static void options_screen(void)
         NULL,
         NULL,
         "On top of the song: the kit answers every pad you hit, not just in the gaps.",
-        "Tilt the Vita quickly to use Star Power (Select always works too).",
+        "Tilt quickly to use Star Power: the Vita, a phone, or a guitar that senses tilt (Select always works too).",
         "The song keeps going however badly it goes.",
         "Green on the right, for left-handed players.",
         "The song's volume.",
@@ -6602,7 +6602,7 @@ static void options_screen(void)
         "The percent of notes hit so far, with FC while there's been no mistake.",
         "Notes vanish before the strikeline. Play them from memory.",
         "The clank when you press a wrong fret.",
-        "Rubbing the back of the Vita works the whammy. The right stick always does.",
+        "On a Vita, rubbing its back works the whammy. A controller's right stick always does.",
         "Off: the whammy still earns Star Power, without changing the sound.",
         "Three, two, one before the song goes on after a pause.",
         "Back to how the game came. Your audio offset stays.",
@@ -6623,7 +6623,7 @@ static void options_screen(void)
         "The song's words along the top while a line is sung. Sing along is the mic, separately.",
         "One of your songs plays quietly in the menus.",
         "While Star Power is banked, singing a note in tune starts it, like YARG's voice-activated option.",
-        "X counts the songs whose audio isn't shrunk to Opus yet, then X shrinks them, right on the Vita.",
+        "X counts the songs whose audio isn't shrunk to Opus yet, then X shrinks them, right on this device.",
         "GHOST +1200: how far ahead (or behind) your best run on the chart you were at this point.",
         "How good the computer rival is in a battle (Triangle on GET READY).",
         "How early or late a note can be hit: Normal 85 ms, Strict 70, Lenient 110, Pro 55, or GH3's own 116 early / 100 late.",
@@ -9641,7 +9641,7 @@ int main(void)
 #endif
     opt_list_make(touch_only);
     update_boot();
-    plat_log("GH Vita starting");
+    plat_log("Stage Dive starting");
     // QUICKPLAY's song and a random venue differ from boot to boot (test runs on the fixed clock stay repeatable)
     srand((unsigned)(getenv("GHV_FIXED") ? 1 : time(NULL)) ^ (unsigned)plat_now_us());
     STEP("gfx_init");

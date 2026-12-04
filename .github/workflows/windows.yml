@@ -1,4 +1,4 @@
-# Builds GH Vita for Windows (64-bit) with MSYS2's MinGW-w64: the game, the DLLs it needs, the art from the latest Vita
+# Builds Guitar Hero: Stage Dive for Windows (64-bit) with MSYS2's MinGW-w64: the game, the DLLs it needs, the art from the latest Vita
 # release, and an empty songs folder, zipped. Runs by hand (Actions > Windows > Run workflow) or when a pushed commit's
 # message has [pc] in it. Published as the "windows" pre-release (never "latest": the Vita's updater reads that).
 name: Windows
@@ -112,7 +112,7 @@ jobs:
           python3 tools/disc_bake.py
           cp assets/disc_bake.bin $A/disc_bake.bin
           rm -rf $A/update_token
-          printf 'GH Vita for Windows, build %s\r\n\r\nRun GHVita.exe. Put songs (Clone Hero / YARG folders) in data\\songs, or download them in the game.\r\nMenus: arrow keys move, Z picks, X goes back, Enter opens options.\r\nPlaying: frets on A S D F G with one hand, or A S + J K L with two (pressing a fret plays the note).\r\nSpace: open notes / the kick. Shift: Star Power. Enter or Esc: pause. F11: full screen or a window.\r\nA controller or a USB guitar works too: frets A B Y X and LB, strum on the D-pad, Back for Star Power.\r\n' "$GHV_BUILD" > out/GHVita/README.txt
+          printf 'Guitar Hero: Stage Dive for Windows, build %s\r\n\r\nRun GHVita.exe. Put songs (Clone Hero / YARG folders) in data\\songs, or download them in the game.\r\nMenus: arrow keys move, Z picks, X goes back, Enter opens options.\r\nPlaying: frets on A S D F G with one hand, or A S + J K L with two (pressing a fret plays the note).\r\nSpace: open notes / the kick. Shift: Star Power. Enter or Esc: pause. F11: full screen or a window.\r\nA controller or a USB guitar works too: frets A B Y X and LB, strum on the D-pad, Back for Star Power.\r\n' "$GHV_BUILD" > out/GHVita/README.txt
           (cd out && zip -qr ../GHVita-windows.zip GHVita)
           ls -la GHVita-windows.zip
 
@@ -144,7 +144,7 @@ jobs:
           # what proves the exe loaded every DLL: it got as far as its window (a headless runner can still refuse
           # OpenGL, and the dummy video driver always does), or better, started the game. A missing DLL leaves an
           # empty log, or a video subsystem that was never initialised
-          grep -q "GH Vita starting\|OpenGL\|anti-aliasing" start.log
+          grep -q "GH Vita starting\|Stage Dive starting\|OpenGL\|anti-aliasing" start.log
 
       - uses: actions/upload-artifact@v4
         with:
@@ -159,16 +159,16 @@ jobs:
             echo "::error::PUB_TOKEN is not set: the public windows release (davirazuk/ghvita) can't be updated"; exit 1
           fi
           # in this repo too, for the Actions page's record
-          gh release view windows >/dev/null 2>&1 || gh release create windows --prerelease --title "GH Vita for Windows" --notes "The Windows build of GH Vita."
+          gh release view windows >/dev/null 2>&1 || gh release create windows --prerelease --title "Guitar Hero: Stage Dive for Windows" --notes "The Windows build of Guitar Hero: Stage Dive."
           echo $GHV_BUILD > version.txt
           # (GitHub refuses an empty file - "HTTP 400: Bad Content-Length" - and the whole publish failed with it)
           mkdir -p deltas
           DELTAS=$(find deltas -type f -size +0 | sort | tr '\n' ' ')
           cp tools/windows/install.ps1 install.ps1
           gh release upload windows GHVita-windows.zip version.txt install.ps1 $DELTAS --clobber
-          gh release edit windows --prerelease --notes "$(printf "GH Vita for Windows, build $GHV_BUILD ($(git rev-parse --short HEAD)). Install and start it with no Windows warning: open PowerShell (Start, type powershell, Enter) and paste\n\n    irm https://github.com/davirazuk/ghvita/releases/download/windows/install.ps1 | iex\n\nOr download GHVita-windows.zip; before unzipping it, right-click it > Properties > tick Unblock > OK (otherwise Windows asks: More info > Run anyway). It updates itself after that.")"
+          gh release edit windows --prerelease --notes "$(printf "Guitar Hero: Stage Dive for Windows, build $GHV_BUILD ($(git rev-parse --short HEAD)). Install and start it with no Windows warning: open PowerShell (Start, type powershell, Enter) and paste\n\n    irm https://github.com/davirazuk/ghvita/releases/download/windows/install.ps1 | iex\n\nOr download GHVita-windows.zip; before unzipping it, right-click it > Properties > tick Unblock > OK (otherwise Windows asks: More info > Run anyway). It updates itself after that.")"
           # the release the PC's updater reads: the public repo's "windows" (pre-release, never "latest")
           GH_TOKEN="$PUB_TOKEN" gh release view windows -R davirazuk/ghvita >/dev/null 2>&1 \
-            || GH_TOKEN="$PUB_TOKEN" gh release create windows -R davirazuk/ghvita --prerelease --title "GH Vita for Windows" --notes "The Windows game (zip). It updates itself."
+            || GH_TOKEN="$PUB_TOKEN" gh release create windows -R davirazuk/ghvita --prerelease --title "Guitar Hero: Stage Dive for Windows" --notes "The Windows game (zip). It updates itself."
           GH_TOKEN="$PUB_TOKEN" gh release upload windows -R davirazuk/ghvita GHVita-windows.zip version.txt install.ps1 $DELTAS --clobber
-          GH_TOKEN="$PUB_TOKEN" gh release edit windows -R davirazuk/ghvita --prerelease --notes "$(printf "GH Vita for Windows, build $GHV_BUILD ($(git rev-parse --short HEAD)). Install and start it with no Windows warning: open PowerShell (Start, type powershell, Enter) and paste\n\n    irm https://github.com/davirazuk/ghvita/releases/download/windows/install.ps1 | iex\n\nOr download GHVita-windows.zip; before unzipping it, right-click it > Properties > tick Unblock > OK (otherwise Windows asks: More info > Run anyway). It updates itself after that.")"
+          GH_TOKEN="$PUB_TOKEN" gh release edit windows -R davirazuk/ghvita --prerelease --notes "$(printf "Guitar Hero: Stage Dive for Windows, build $GHV_BUILD ($(git rev-parse --short HEAD)). Install and start it with no Windows warning: open PowerShell (Start, type powershell, Enter) and paste\n\n    irm https://github.com/davirazuk/ghvita/releases/download/windows/install.ps1 | iex\n\nOr download GHVita-windows.zip; before unzipping it, right-click it > Properties > tick Unblock > OK (otherwise Windows asks: More info > Run anyway). It updates itself after that.")"

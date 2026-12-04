@@ -105,12 +105,21 @@ void res_title_art(void)
 
 // a hint for while something loads: a different one each time it's asked for a new one
 static const char * const tips[] = {
+#ifdef __vita__
     "Tilt the Vita up quickly to use Star Power. Select works too.",
     "Rub the rear touchpad to whammy a sustain and fill Star Power faster.",
+#else
+    "Tilt your guitar up quickly to use Star Power, or press its Star Power button.",
+    "Whammy a sustain to fill Star Power faster.",
+#endif
     "Pause a song and pick PRACTICE THIS PART to loop the section you're stuck on.",
     "Practice can speed up by itself each time you clear the section: Speed up, +5% a clear.",
     "Triangle on GET READY starts a battle. Star Power phrases become attacks.",
+#ifdef __vita__
     "Select on GET READY starts a FACE-OFF: pass the Vita to a friend for the same song.",
+#else
+    "Select on GET READY starts a FACE-OFF: hand the guitar to a friend for the same song.",
+#endif
     "Gold medal: a full combo. Silver: 95% of the notes. Bronze: four stars.",
     "R on the results screen shows your last ten plays of that chart.",
     "Calibrate from the main menu if the notes feel early or late.",
