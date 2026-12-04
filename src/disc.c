@@ -1732,7 +1732,7 @@ void disc_drop_unpacked(void)
         drop_unpacked_copy();
 }
 
-bool disc_unpack_bake(void)
+bool disc_unpack_bake(int build)
 {
     if (bakefs_active()) {
         drop_unpacked_copy();
@@ -1743,14 +1743,22 @@ bool disc_unpack_bake(void)
     FILE * f = fopen(path, "rb");
     if (!f)
         return false;
-    // a device's own import (or a bake unpacked before) as new as this bake, or newer: kept, not written over
+    // a device's own import (or a bake unpacked before) as new as this bake, or newer: kept, not written over; only
+    // what it hasn't is filled in from the bake (files added to the bake without a new importer: the menus' art),
+    // looked for once a build
+    bool only_missing = false;
+    char fill[600];
+    snprintf(fill, sizeof(fill), "%sdisc/bake_fill.txt", plat_data_dir());
     {
         char sp[600];
         import_stamp_path(sp, sizeof(sp));
         int have = stamp_read(sp), bake = bake_version(f);
         if (have && have >= bake) {
-            fclose(f);
-            return true;
+            if (stamp_read(fill) == build) {
+                fclose(f);
+                return true;
+            }
+            only_missing = true;
         }
         fseek(f, 0, SEEK_SET);
     }
@@ -1770,6 +1778,16 @@ bool disc_unpack_bake(void)
         if (fread(rel, 1, nl, f) != nl) { ok = false; break; }
         rel[nl] = 0;
         if (rel[0] == '/' || strstr(rel, "..") || strchr(rel, ':')) { ok = false; break; }
+        if (only_missing) {
+            char dest[700];
+            snprintf(dest, sizeof(dest), "%sdisc/%s", plat_data_dir(), rel);
+            FILE * g = fopen(dest, "rb");
+            if (g) {
+                fclose(g);
+                if (fseek(f, (long)clen, SEEK_CUR) != 0) { ok = false; break; }
+                continue;
+            }
+        }
         uint8_t * comp = malloc(clen), * raw = malloc(size ? size : 1);
         if (!comp || !raw || fread(comp, 1, clen, f) != clen) { ok = false; free(comp); free(raw); break; }
         unsigned long outn = size;
@@ -1797,7 +1815,14 @@ bool disc_unpack_bake(void)
     }
     fclose(f);
     if (ok)
-        plat_log("disc: %d baked World Tour files unpacked from the update", done);
+        plat_log("disc: %d baked World Tour files unpacked from the update%s", done, only_missing ? " (the missing ones)" : "");
+    if (ok && only_missing) {
+        FILE * g = fopen(fill, "w");
+        if (g) {
+            fprintf(g, "%d\n", build);
+            fclose(g);
+        }
+    }
     return ok;
 }
 

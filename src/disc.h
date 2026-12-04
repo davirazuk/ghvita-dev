@@ -14,7 +14,7 @@ bool disc_import(const char * iso, void (*progress)(float done, const char * wha
 const char * disc_venue_dir(void);
 bool disc_ui_import(const char * iso);       // World Tour's menu pieces as disc/ui/*.png (quick; once)
 bool disc_import_current(void);         // this build's importer has made what's there (an older one's: import again)
-bool disc_unpack_bake(void);            // unpack the World Tour bake shipped in an update (no ISO needed)
+bool disc_unpack_bake(int build);       // unpack the World Tour bake shipped in an update (no ISO needed); build: this one's number
 // the folder the converted band is in ("<data>disc/band3d/": band.txt names them), or NULL when there's none
 const char * disc_band_dir(void);
 // where the bake is read in place (the Vita): an older unpacked copy in data/disc removed. Before anything reads disc/

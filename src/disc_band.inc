@@ -2637,6 +2637,19 @@ static int lowest_hand(const BSke * s, const BClip * c, const char * side, int f
 // snare: the stick lands on the 4th), 8 of World Tour's idle, 8 of its arms up
 
 // ------------------------------------------------------------------------------- each song's own playing loop
+// World Tour's "Jimi" loops are played left-handed (the guitar the wrong way round, the neck upside down next to the
+// rest of the band): never used, as the bake never used them (66d4729)
+static bool left_handed_clip(uint32_t k)
+{
+    static const char * const names[] = {"Guit_Jimi_Joker_075", "Guit_Jimi_Joker_100", "Guit_Jimi_Joker_120",
+                                         "Guit_Jimi_Joker_150", "Guit_Jimi_Joker_075_01", "Guit_Jimi_Joker_100_01",
+                                         "Guit_Jimi_Joker_120_01"};
+    for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++)
+        if (qb(names[i]) == k)
+            return true;
+    return false;
+}
+
 // World Tour gives every song its own loops (the song pak's car_male_anim_struct_<song> / car_female_...: for each
 // role a pak and an anim set; the set's stance_a > idle > normal > slow / med / fast, a clip each). The guitarist's
 // and the bassist's frames are baked again from the song's clip, at the song's tempo (its fretbars), as a bank beside
@@ -2838,9 +2851,13 @@ static void song_anims_read(Disc * d)
                 QV ro = qv_get(st, rn[r]);
                 uint32_t set = qv_key(qv_get(ro, "anim_set")), pk = qv_key(qv_get(ro, "pak"));
                 QV arr = qv_get(qv_get(qv_get(qv_get(qv_section(set), "stance_a"), "idle"), "normal"), bucket);
-                if (qv_count(arr) > 0 && pk) {
-                    a->clip[r][g] = qv_key(qv_at(arr, 0));
+                for (int i = 0; i < qv_count(arr) && pk; i++) {
+                    uint32_t ck = qv_key(qv_at(arr, i));
+                    if (left_handed_clip(ck))
+                        continue;
+                    a->clip[r][g] = ck;
                     a->pak[r][g] = pk;
+                    break;
                 }
             }
         }
@@ -3139,6 +3156,8 @@ bool disc_song_frames(const char * rocker, const char * song, int role, bool fem
         }
     }
     fclose(f);
+    if (clip && left_handed_clip(clip))
+        clip = 0;           // (an import or bake made before they were left out: the rocker's own loop instead)
     if (!clip)
         return false;
     (void)female;
