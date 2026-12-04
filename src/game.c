@@ -571,7 +571,14 @@ static void pick_band(const Song * song, uint32_t h)
         G.band3d[r] = cfg.band_pictures && !wt ? NULL : res_band3d(r, own ? "custom" : res.band_names[pick], wt ? 0 : band_look(r));
         if (G.band3d[r] && wt && r >= 1)
             // a World Tour song: the guitarist and the bassist play its own loop, as World Tour has them
-            band3d_song(G.band3d[r], res.band_names[pick], song && !strncmp(song->source, "ghwt:", 5) ? song->source + 5 : "");
+        {
+            // a World Tour song: its own loop; any other: one of World Tour's songs' loops, the same one every time
+            // for the same song ("~" + its name: disc_song_frames picks by it), so it moves at the full 48 steps too
+            static char anyk[200];
+            if (song && strncmp(song->source, "ghwt:", 5))
+                snprintf(anyk, sizeof(anyk), "~%s", song->name);
+            band3d_song(G.band3d[r], res.band_names[pick], !song ? "" : !strncmp(song->source, "ghwt:", 5) ? song->source + 5 : anyk);
+        }
         if (r == 2 && !strcmp(cfg.highway, "own")) {
             // World Tour: the guitarist's own highway (guitarist_casey: casey's), else the classic one
             const char * nm = res.band_names[pick], * us = strchr(nm, '_');

@@ -3161,6 +3161,33 @@ bool disc_song_frames(const char * rocker, const char * song, int role, bool fem
             break;
         }
     }
+    if (!clip && song[0] == '~' && role >= 2) {
+        // a song World Tour hasn't: one of its songs' loops for this role (and a man's or a woman's), picked by the
+        // song's name, so the same song always moves the same
+        uint32_t hsh = 2166136261u, n = 0, pickn;
+        for (const char * k = song + 1; *k; k++)
+            hsh = (hsh ^ (uint8_t)*k) * 16777619u;
+        for (int pass = 0; pass < 2; pass++) {
+            rewind(f);
+            uint32_t i = 0;
+            pickn = n ? hsh % n : 0;
+            while (fgets(line, sizeof(line), f)) {
+                char nm[100];
+                int r = 0, g = 0;
+                unsigned k = 0;
+                if (sscanf(line, "%99s %d %d %x", nm, &r, &g, &k) != 4 || r != role || g != h[2] || left_handed_clip(k))
+                    continue;
+                if (pass == 1 && i == pickn) {
+                    clip = k;
+                    break;
+                }
+                i++;
+            }
+            n = i;
+            if (!n)
+                break;
+        }
+    }
     fclose(f);
     if (clip && left_handed_clip(clip))
         clip = 0;           // (an import or bake made before they were left out: the rocker's own loop instead)
