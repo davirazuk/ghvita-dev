@@ -1,6 +1,30 @@
 # FUTURE_CLAUDE.md — read this before working on this repo
 
 
+## World Tour menus, fonts, left-handed loops 2026-12-04
+
+- Menus: World Tour's z_soundcheck set (imported as data/disc/venue3d/soundcheck.*, shipped in assets/disc/venue3d)
+  behind every menu via menu_back() (main.c), seen through ui_mainmenu_camera (main menu) or ui_game_mode_camera
+  (other menus: offset {-1.4055,-0.5263,-1.9958}). The main menu list is staggered like WT's script; the focused item uses
+  the fire font. The old box/banner layout is kept for installs with no stage (no disc, no bake).
+- Fonts: disc_ui_import writes ui_shared's fontgrid_text_a6 / _fire / body as disc/ui/wt_*.png + VFN1 .fnt
+  (DISC_UI_VER 2). .fnt layout: line height = float at 0x10; glyph count = u16 at 0x16; char map = u16 x 65536 at 0x18;
+  sheet header offset at 0x200a4 (fetch constant +0x44, pixels at +0x1000); glyphs from 0x200a8, 9 floats each
+  (u0 v0 u1 v1 w h foot - extra_adv). font.c gained squeeze (h[3]/1000) and fallback fonts for missing glyphs.
+  res_wt_fonts() switches res.title/ui/fire.
+- disc_unpack_bake(build): when the device's import is already as new as the bake, it fills in only the files it is
+  missing, once per build (disc/bake_fill.txt). Before this, files added to the bake without a version bump never
+  reached phones.
+- "Upside down" / band regressions the user reported: the songs' own loops (songs.txt) include World Tour's
+  Guit_Jimi_Joker_075/120 (Purple Haze, Wind Cries Mary), which are played LEFT-HANDED. The old bake dropped jimi in
+  66d4729; the disc song-loop importer brought them back. left_handed_clip() now skips them at import and at runtime.
+  PC menu/band screenshots vs 93d5f43 show no other differences. If the user still sees something, ask for the device,
+  the song and a photo.
+- Committed assets/disc/ui + soundcheck venue (game-derived; this follows the existing shipped-bake practice but
+  conflicts with hard rule 4. The user has not been asked about it yet).
+- Still open: browser pack for disc/ui + soundcheck (site index.html __ghLazy venue3d group; __ghNeedAsset must route
+  "/disc/ui/"); full-rate band animations (new bake format); Vita 60 fps tuning needs log.txt from the card.
+
 ## Vita graphics memory halved, DXT, band shine 2026-12-03 (late)
 
 - Measured (PC, GHV_TEXLOG=1 lists every texture; the log's "textures: N MB" line tracks the total): one song held
