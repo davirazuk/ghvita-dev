@@ -1,5 +1,14 @@
 # FUTURE_CLAUDE.md — read this before working on this repo
 
+## Windows "opens right away" 2026-12-03
+
+- User wants no Windows 11 block, no paid certificate. tools/windows/install.ps1 (uploaded to both `windows` releases by
+  windows.yml, and by hand once): `irm https://github.com/davirazuk/ghvita/releases/download/windows/install.ps1 | iex`
+  downloads the zip with Invoke-WebRequest (no Mark of the Web -> no SmartScreen), unpacks to %LOCALAPPDATA%\GHVita,
+  Unblock-File on everything, desktop + Start menu shortcuts, starts the game. Release notes lead with it, plus the
+  zip "Properties > Unblock" tip. Smart App Control still blocks unsigned exes whatever the source (only a trusted
+  cert or turning SAC off). Not run on a real Windows machine yet.
+
 ## Vita reads the World Tour bake in place; PC blank-menu fix 2026-12-03
 
 - src/bakefs.c: on the Vita (linked -Wl,--wrap=fopen) every read of <assets>/disc/<file> is served from
