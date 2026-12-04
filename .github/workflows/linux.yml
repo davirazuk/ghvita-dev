@@ -89,6 +89,8 @@ jobs:
             MERGE="$GHV_DATA/update/linux/assets"
             mkdir -p "$MERGE"
             [ ! -d "$UP/assets" ] || cp -a "$UP/assets/." "$MERGE/"
+            # (the links from the last launch lead to its mount, gone now: away first, or -n keeps them dead)
+            find "$MERGE" -type l -delete 2>/dev/null
             cp -rsn "$HERE/usr/share/ghvita/assets/." "$MERGE/" 2>/dev/null
             export GHV_ASSETS="$MERGE"
             export LD_LIBRARY_PATH="$UP/lib:$HERE/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"

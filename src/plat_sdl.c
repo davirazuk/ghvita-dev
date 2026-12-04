@@ -928,6 +928,55 @@ void plat_wait_asset(const char * path)
 #endif
 }
 
+#if defined(__linux__) && !defined(__ANDROID__)
+// An updated AppImage runs its new binary from <data>/update/linux with the art as links into the AppImage's mount
+// (/tmp/.mount_GHVitaXXXXXX/usr/share/ghvita/assets/...). That mount gets a new name every launch, and the AppRun of
+// builds up to 768 never re-made links that were already there ("cp -rsn"): from the second launch after an update
+// every link was dead and the game had no pictures at all. Any link into an AppImage's assets that leads nowhere is
+// pointed at this launch's mount ($APPDIR) again.
+static void relink_appimage(const char * dir, int depth)
+{
+    const char * appdir = getenv("APPDIR");
+    static const char key[] = "/usr/share/ghvita/assets/";
+    if (!appdir || !appdir[0] || depth > 8)
+        return;
+    DIR * d = opendir(dir);
+    if (!d)
+        return;
+    static int fixed;
+    struct dirent * de;
+    while ((de = readdir(d))) {
+        if (de->d_name[0] == '.')
+            continue;
+        char p[1200], to[1200], now[1400];
+        size_t dl = strlen(dir);
+        snprintf(p, sizeof(p), "%s%s%s", dir, dl && dir[dl - 1] == '/' ? "" : "/", de->d_name);
+        struct stat st;
+        if (lstat(p, &st) != 0)
+            continue;
+        if (S_ISDIR(st.st_mode)) {
+            relink_appimage(p, depth + 1);
+            continue;
+        }
+        if (!S_ISLNK(st.st_mode) || stat(p, &st) == 0)
+            continue;                   // a real file, or a link that still leads somewhere
+        ssize_t n = readlink(p, to, sizeof(to) - 1);
+        if (n <= 0)
+            continue;
+        to[n] = 0;
+        const char * k = strstr(to, key);
+        if (!k)
+            continue;
+        snprintf(now, sizeof(now), "%s%s", appdir, k);
+        if (unlink(p) == 0 && symlink(now, p) == 0)
+            fixed++;
+    }
+    closedir(d);
+    if (depth == 0 && fixed)
+        fprintf(stderr, "assets: %d links to an old AppImage mount pointed at %s again\n", fixed, appdir);
+}
+#endif
+
 void plat_init(void)
 {
     const char * e;
@@ -938,6 +987,7 @@ void plat_init(void)
     if ((e = getenv("GHV_SHOTS")))
         snprintf(shot_dir, sizeof(shot_dir), "%s", e);
 #if defined(__linux__) && !defined(__ANDROID__)
+    relink_appimage(asset_dir, 0);
     {
         // the player's own art beside the game's (<data>/assets/: what a public build can't carry, kept by the player):
         // both seen as one folder of links, theirs first
