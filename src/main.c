@@ -1466,6 +1466,11 @@ static bool wt_stage_load(void)
     if (!cam)
         return false;
     int64_t t0 = plat_now_us();
+#ifdef __vita__
+    // the last song's venue and band out first: kept for the next song, they and this stage together ran the Vita out
+    // of memory on the song list a song comes back to
+    game_release_stage();
+#endif
     wt_stage = venue3d_load("soundcheck");
     plat_log("menu: World Tour's stage %s (%d ms)", wt_stage ? "loaded" : "not loaded", (int)((plat_now_us() - t0) / 1000));
     return wt_stage != NULL;
@@ -7889,10 +7894,10 @@ static void rockers_screen(void)
     static int shown_look[4] = {-1, -1, -1, -1};
     static char shown_name[4][BAND_NAME];
     // the models whose parts are known (the bake's .b3k): what your own rocker's parts come from
-    static int parts_of[32], parts_n = -1;
+    static int parts_of[BAND_MAX], parts_n = -1;
     if (parts_n < 0) {
         parts_n = 0;
-        for (int i = 0; i < res.band_count && parts_n < 32; i++)
+        for (int i = 0; i < res.band_count && parts_n < BAND_MAX; i++)
             if (band3d_has_kinds(res.band_names[i]))
                 parts_of[parts_n++] = i;
     }
@@ -8052,7 +8057,7 @@ static void rockers_screen(void)
         }
         if (orow >= OW_PART0 && orow < OW_COL0 && step) {
             // a part from anyone (the instrument: from their own kind of player), or their own (the moves' own)
-            int k = orow - OW_PART0, list[33], n = 0, at = 0;
+            int k = orow - OW_PART0, list[BAND_MAX + 1], n = 0, at = 0;
             list[n++] = -1;
             for (int i = 0; i < parts_n; i++)
                 if (k != ROCK_INST || !strncmp(res.band_names[parts_of[i]], roles[r], len))

@@ -526,6 +526,25 @@ static bool band_sheet_there(int i)
     return there[i] > 0;
 }
 
+// the last song's venue, kept for the next song in the same place
+static Venue3D * kept_venue;
+static char kept_venue_zone[16];
+
+// the last song's venue and band let go (the menus' own 3D needs the memory: on the Vita, coming back from a song to
+// the song list with World Tour's menu stage loading on top of the song's venue and band ran it out of memory)
+void game_release_stage(void)
+{
+    if (G.venue3d == kept_venue)
+        G.venue3d = NULL;
+    venue3d_free(kept_venue);
+    kept_venue = NULL;
+    kept_venue_zone[0] = 0;
+    for (int r = 0; r < 4; r++) {
+        G.band3d[r] = NULL;
+        res_band3d(r, NULL, 0);
+    }
+}
+
 static void pick_band(const Song * song, uint32_t h)
 {
     static const char * roles[4] = {"drummer", "vocalist", "guitarist", "bassist"};
@@ -576,9 +595,10 @@ static void pick_band(const Song * song, uint32_t h)
             if ((cfg.band_pick[r][0] && strcmp(res.band_names[found[j]], cfg.band_pick[r]) == 0) ||
                 (own && strcmp(res.band_names[found[j]], cfg.rocker_moves[r]) == 0))
                 pick = found[j];            // chosen in the options (their own rocker: whose moves they have)
-        // (World Tour's own rockers from the disc: always as World Tour has them, in 3D and in their own colours)
+        // (World Tour's own rockers from the disc: in 3D, in the colours the player chose for them on ROCKERS - their
+        // own when nothing's chosen; they were always World Tour's own, so ROCKERS' colours never reached a song)
         bool wt = res.band_disc[pick] && !own;
-        G.band3d[r] = cfg.band_pictures && !wt ? NULL : res_band3d(r, own ? "custom" : res.band_names[pick], wt ? 0 : band_look(r));
+        G.band3d[r] = cfg.band_pictures && !wt ? NULL : res_band3d(r, own ? "custom" : res.band_names[pick], band_look(r));
         if (G.band3d[r] && wt && r >= 1)
             // a World Tour song: the guitarist and the bassist play its own loop, as World Tour has them
         {
@@ -669,9 +689,9 @@ static void pick_venue(const Song * song)
         G.venue_title = res_venue_title(zone);
         G.venue_blur = NULL;            // never the picture out of focus: the venue's model, or its picture as it is
         {
-            // the venue's model, kept while the songs are in the same place
-            static Venue3D * kept;
-            static char kept_zone[16];
+            // the venue's model, kept while the songs are in the same place (game_release_stage lets it go)
+            Venue3D * kept = kept_venue;
+            char * kept_zone = kept_venue_zone;
             if (cfg.band_pictures || cfg.stage_only) {
                 venue3d_free(kept);
                 kept = NULL;
@@ -695,8 +715,9 @@ static void pick_venue(const Song * song)
                     fclose(f);
                     kept = venue3d_load(zone);
                 }
-                snprintf(kept_zone, sizeof(kept_zone), "%s", zone);
+                snprintf(kept_zone, sizeof(kept_venue_zone), "%s", zone);
             }
+            kept_venue = kept;
             G.venue3d = kept;
             G.nreal = G.venue3d ? disc_cameras(zone, G.real, 64) : 0;
 #ifndef __vita__

@@ -355,6 +355,83 @@ static void soft_triangles(B3Part * p, const uint8_t * mask, int mw, int mh, int
     p->soft = SOFT_SOME;
 }
 
+static int wt_bone_kind(int b);
+static int wt_tri_kind(const B3Vert * v, const uint16_t * t);
+static void wt_part_kinds(const B3Vert * v, int vc, const uint16_t * idx, int tc, uint8_t * out);
+
+// a PNG's size from its header
+static bool png_size(const char * path, int * w, int * h)
+{
+    FILE * f = open_asset(path, "rb");
+    uint8_t b[24];
+    bool ok = f && fread(b, 1, 24, f) == 24 && !memcmp(b + 1, "PNG", 3);
+    if (f)
+        fclose(f);
+    if (ok) {
+        *w = b[16] << 24 | b[17] << 16 | b[18] << 8 | b[19];
+        *h = b[20] << 24 | b[21] << 16 | b[22] << 8 | b[23];
+    }
+    return ok && *w > 0 && *h > 0;
+}
+
+// a World Tour part's hair (or instrument) in its texture (the disc's import writes no .hair or .inst): the boxes round
+// its triangles that follow those bones, run together where they touch, up to 32 (x y w h in pixels); all: the part is
+// nothing but that
+static int wt_places(const B3Part * p, const char * tex, int kind, int * rects, bool * all)
+{
+    char path[700];
+    int W = 0, H = 0, n = 0, hair = 0;
+    snprintf(path, sizeof(path), "%s%s.png", model_tex, tex);
+    uint8_t * kinds = malloc((size_t)p->tc + 1);
+    if (!kinds || !png_size(path, &W, &H)) {
+        free(kinds);
+        return 0;
+    }
+    wt_part_kinds(p->v, p->vc, p->idx, p->tc, kinds);
+    for (int t = 0; t < p->tc; t++) {
+        const uint16_t * tri = p->idx + t * 3;
+        if (kinds[t] != kind)
+            continue;
+        hair++;
+        float u0 = 1e9f, v0 = 1e9f, u1 = -1e9f, v1 = -1e9f;
+        for (int k = 0; k < 3; k++) {
+            float u = p->v[tri[k]].uv[0], v = p->v[tri[k]].uv[1];
+            u -= floorf(u);
+            v -= floorf(v);
+            u0 = fminf(u0, u), u1 = fmaxf(u1, u), v0 = fminf(v0, v), v1 = fmaxf(v1, v);
+        }
+        int x0 = (int)(u0 * W) - 2, y0 = (int)(v0 * H) - 2, x1 = (int)(u1 * W) + 3, y1 = (int)(v1 * H) + 3;
+        x0 = x0 < 0 ? 0 : x0, y0 = y0 < 0 ? 0 : y0, x1 = x1 > W ? W : x1, y1 = y1 > H ? H : y1;
+        // into a box it touches (8 px), else a new one; at 32, into the nearest
+        int best = -1;
+        long bestd = -1;
+        for (int r = 0; r < n; r++) {
+            int *q = rects + r * 4, gx = 0, gy = 0;
+            if (x0 > q[0] + q[2]) gx = x0 - (q[0] + q[2]);
+            else if (q[0] > x1) gx = q[0] - x1;
+            if (y0 > q[1] + q[3]) gy = y0 - (q[1] + q[3]);
+            else if (q[1] > y1) gy = q[1] - y1;
+            long d = (long)gx * gx + (long)gy * gy;
+            if (best < 0 || d < bestd)
+                best = r, bestd = d;
+        }
+        if (best < 0 || (bestd > 64 && n < 32)) {
+            int * q = rects + n * 4;
+            q[0] = x0, q[1] = y0, q[2] = x1 - x0, q[3] = y1 - y0;
+            n++;
+        } else {
+            int * q = rects + best * 4, ex = q[0] + q[2], ey = q[1] + q[3];
+            q[0] = q[0] < x0 ? q[0] : x0;
+            q[1] = q[1] < y0 ? q[1] : y0;
+            q[2] = (ex > x1 ? ex : x1) - q[0];
+            q[3] = (ey > y1 ? ey : y1) - q[1];
+        }
+    }
+    free(kinds);
+    *all = hair > 0 && hair == p->tc;
+    return n;
+}
+
 static long read_parts(B3Mesh * mesh, int nparts, int nbones, const uint8_t * d, long size, long at, bool mipmaps)
 {
     char path[512];
@@ -406,8 +483,14 @@ static long read_parts(B3Mesh * mesh, int nparts, int nbones, const uint8_t * d,
             int rects[32 * 4], irects[32 * 4];
             int nr = read_places(tex, ".hair", rects), ni = read_places(tex, ".inst", irects);
             bool all = hair_alone(tex);
+            bool wt_tex = disc_band_dir() && !strncmp(model_tex, disc_band_dir(), strlen(disc_band_dir()));
+            bool inst_all = inst_alone(tex);
+            if (!nr && load_dye && wt_tex)
+                nr = wt_places(p, tex, ROCK_HAIR, rects, &all);
+            if (!ni && wt_tex && (load_inst || gfx_load_state()))
+                ni = wt_places(p, tex, ROCK_INST, irects, &inst_all);
             gfx_load_hair(load_dye, rects, nr, all);
-            gfx_load_inst(load_inst, irects, ni, inst_alone(tex));
+            gfx_load_inst(load_inst, irects, ni, inst_all);
             snprintf(path, sizeof(path), "%s%s.png", model_tex, tex);
             SharedTex * st = shared_tex(path, (mipmaps ? TEX_MIPMAP : 0) | (c[2] ? TEX_REPEAT : 0) | TEX_COMPRESS);
             p->tex = st ? st->t : NULL;
@@ -803,24 +886,179 @@ Band3D * band3d_load(const char * name, int hue)
 }
 
 // ------------------------------------------------------------------------------------------- Create-a-Rocker
+// World Tour's rockers have up to 45 parts (the game's own band 16): read up to this many. At 16 the rest were
+// dropped - a rocker of your own lost its instrument, and could lose its clothes
+enum { RAW_MAX = 64 };
+
+// a model's parts as they're stored (no textures): the whole body's (lod 0) or the far one's
+typedef struct {
+    char tex[33];
+    char dir[600];              // the folder its texture is in
+    int vc, tc;
+    bool wraps;
+    B3Vert * v;
+    uint16_t * idx;
+} RawPart;
+
 // a model's .b3k (tools/band.py write_kinds): its bones' names and inverse binds, each part's triangles' kinds
 typedef struct {
     int nbones;
     char (*names)[32];
     float (*ib)[12];
     int nparts[2];
-    int tc[2][16];
-    uint8_t * kinds[2][16];
+    int tc[2][RAW_MAX];
+    uint8_t * kinds[2][RAW_MAX];
+    bool binds;                 // ib is the model's own (a .b3k's, or its rig's); false: not known, taken as the same
 } Kinds;
+
+// World Tour's skeleton (128 bones; a drummer's kit stands on a 129th): which kind each bone's skin is, read off its
+// tree - the pelvis and spine to the head (5 neck, 6 head; 63-92 the face), the arms (7-9, 11-13 and their twists) to the
+// hands (10, 14) and fingers (33-62), the legs (15-16, 18-19 and helpers) to the feet (17, 20; toes 25-26; their IK
+// 93-94), the hair's chains on the head (95-103), the skirt and coat tails on the pelvis and thighs (106-111), the
+// instrument and the mic (112-127)
+static int wt_bone_kind(int b)
+{
+    if (b >= 95 && b <= 103)
+        return ROCK_HAIR;
+    if (b == 5 || b == 6 || (b >= 63 && b <= 92))
+        return ROCK_HEAD;
+    if (b == 10 || b == 14 || (b >= 33 && b <= 62))
+        return ROCK_HANDS;
+    if (b == 17 || b == 20 || b == 25 || b == 26 || b == 93 || b == 94)
+        return ROCK_FEET;
+    if (b == 1 || b == 15 || b == 16 || b == 18 || b == 19 || (b >= 29 && b <= 32) || (b >= 106 && b <= 111))
+        return ROCK_LEGS;
+    if (b >= 112)
+        return ROCK_INST;
+    return ROCK_TOP;
+}
+
+static int wt_vert_kind(const B3Vert * v)
+{
+    return wt_bone_kind(v->w[1] > v->w[0] ? v->j[1] : v->j[0]);
+}
+
+// a triangle's kind: what most of its corners are (all three different: the first's)
+static int wt_tri_kind(const B3Vert * v, const uint16_t * t)
+{
+    int a = wt_vert_kind(&v[t[0]]), b = wt_vert_kind(&v[t[1]]), c = wt_vert_kind(&v[t[2]]);
+    return b == c ? b : a;
+}
+
+// a part's triangles' kinds. A part with any of the hair's bones in it is the hair: most of a World Tour hairdo hangs
+// off the head bone itself, the chains only at its ends - those triangles are hair, not the head (else a dye coloured
+// only the tips, and another rocker's hair came without most of it)
+static void wt_part_kinds(const B3Vert * v, int vc, const uint16_t * idx, int tc, uint8_t * out)
+{
+    bool hair = false;
+    for (int i = 0; i < vc && !hair; i++)
+        hair = wt_vert_kind(&v[i]) == ROCK_HAIR;
+    for (int t = 0; t < tc; t++) {
+        int k = wt_tri_kind(v, idx + t * 3);
+        out[t] = (uint8_t)(hair && k == ROCK_HEAD ? ROCK_HAIR : k);
+    }
+}
+
+// a World Tour rocker's skeleton binds, from its rig (disc/band3d/song/<name>.rig, the import's): the same character's
+// other roles share the body (a drummer has no rig of its own). Rows, turned to face -z as the models are
+static bool wt_rig_binds(const char * name, float (*ib)[12], int n)
+{
+    const char * dd = disc_band_dir(), * us = strchr(name, '_');
+    if (!dd || !us)
+        return false;
+    static const char * const roles[4] = {"", "guitarist", "bassist", "vocalist"};
+    for (int r = 0; r < 4; r++) {
+        char path[800];
+        if (r == 0)
+            snprintf(path, sizeof(path), "%ssong/%s.rig", dd, name);
+        else
+            snprintf(path, sizeof(path), "%ssong/%s%s.rig", dd, roles[r], us);
+        long size = 0;
+        uint8_t * d = read_all(path, &size);
+        // RIG1, three ints, then the skeleton: n, 128 names, 128 parents, 128 x 3 bind places, 128 x 4 turns, 128 x 12
+        // inverse binds (3 x 4, columns)
+        long at = 16 + 4 + 128 * 4 * 2 + 128 * 12 + 128 * 16;
+        bool ok = d && size >= at + 128 * 48 && !memcmp(d, "RIG1", 4);
+        if (ok) {
+            static const float sg[3] = {-1, 1, -1};
+            for (int b = 0; b < n; b++) {
+                float c[12];
+                memcpy(c, d + at + (b < 128 ? b : 0) * 48, 48);
+                for (int i = 0; i < 3; i++) {
+                    for (int j = 0; j < 3; j++)
+                        ib[b][i * 4 + j] = sg[i] * c[j * 3 + i] * sg[j];
+                    ib[b][i * 4 + 3] = sg[i] * c[9 + i];
+                }
+                if (b >= 128)       // (the kit's bone: where it stands, unmoved)
+                    for (int k = 0; k < 12; k++)
+                        ib[b][k] = k == 0 || k == 5 || k == 10 ? 1.0f : 0.0f;
+            }
+        }
+        free(d);
+        if (ok)
+            return true;
+    }
+    return false;
+}
+
+static int read_raw(const char * name, int lod, RawPart * out, int max);
 
 static void free_kinds(Kinds * k)
 {
     free(k->names);
     free(k->ib);
     for (int l = 0; l < 2; l++)
-        for (int i = 0; i < 16; i++)
+        for (int i = 0; i < RAW_MAX; i++)
             free(k->kinds[l][i]);
     memset(k, 0, sizeof(*k));
+}
+
+// a World Tour rocker's kinds, from its own parts (no .b3k: the disc's import writes none): each triangle by the bones
+// its corners follow
+static bool wt_kinds(const char * name, Kinds * k)
+{
+    const char * dd = disc_band_dir();
+    char path[800];
+    if (!dd)
+        return false;
+    snprintf(path, sizeof(path), "%s%s.b3d", dd, name);
+    FILE * f = fopen(path, "rb");
+    int32_t h[3] = {0, 0, 0};
+    char magic[4];
+    bool ok = f && fread(magic, 1, 4, f) == 4 && !memcmp(magic, "B3D2", 4) && fread(h, 4, 3, f) == 3;
+    if (f)
+        fclose(f);
+    if (!ok || h[1] < 128 || h[1] > 256)
+        return false;
+    memset(k, 0, sizeof(*k));
+    k->nbones = h[1];
+    k->names = calloc((size_t)k->nbones, 32);
+    k->ib = calloc((size_t)k->nbones, 48);
+    if (!k->names || !k->ib) {
+        free_kinds(k);
+        return false;
+    }
+    for (int b = 0; b < k->nbones; b++) {
+        snprintf(k->names[b], 32, "wt%d", b);
+        for (int q = 0; q < 12; q++)
+            k->ib[b][q] = q == 0 || q == 5 || q == 10 ? 1.0f : 0.0f;
+    }
+    k->binds = wt_rig_binds(name, k->ib, k->nbones);
+    for (int l = 0; l < 2; l++) {
+        RawPart * rp = calloc(RAW_MAX, sizeof(RawPart));
+        int n = rp ? read_raw(name, l, rp, RAW_MAX) : 0;
+        k->nparts[l] = n;
+        for (int i = 0; i < n; i++) {
+            k->tc[l][i] = rp[i].tc;
+            k->kinds[l][i] = malloc((size_t)rp[i].tc + 1);
+            if (k->kinds[l][i])
+                wt_part_kinds(rp[i].v, rp[i].vc, rp[i].idx, rp[i].tc, k->kinds[l][i]);
+            free(rp[i].v);
+            free(rp[i].idx);
+        }
+        free(rp);
+    }
+    return k->nparts[0] > 0;
 }
 
 static bool read_kinds(const char * name, Kinds * k)
@@ -831,7 +1069,8 @@ static bool read_kinds(const char * name, Kinds * k)
     snprintf(path, sizeof(path), "%sband3d/%s.b3k", plat_asset_dir(), name);
     uint8_t * d = read_all(path, &size);
     if (!d)
-        return false;
+        return wt_kinds(name, k);
+    k->binds = true;
     bool ok = size >= 8 && memcmp(d, "B3K1", 4) == 0;
     long at = 8;
     if (ok) {
@@ -855,7 +1094,7 @@ static bool read_kinds(const char * name, Kinds * k)
         if (ok)
             memcpy(&n, d + at, 4);
         at += 4;
-        ok = ok && n >= 0 && n <= 16;
+        ok = ok && n >= 0 && n <= RAW_MAX;
         k->nparts[l] = ok ? n : 0;
         for (int i = 0; ok && i < n; i++) {
             int32_t tc = 0;
@@ -880,28 +1119,26 @@ static bool read_kinds(const char * name, Kinds * k)
 
 bool band3d_has_kinds(const char * name)
 {
-    char path[512];
+    char path[800];
     snprintf(path, sizeof(path), "%sband3d/%s.b3k", plat_asset_dir(), name);
     FILE * f = open_asset(path, "rb");
+    if (!f && disc_band_dir()) {
+        // World Tour's rockers: their kinds come from their own parts (wt_kinds)
+        snprintf(path, sizeof(path), "%s%s.b3d", disc_band_dir(), name);
+        f = fopen(path, "rb");
+    }
     if (f)
         fclose(f);
     return f != NULL;
 }
 
-// a model's parts as they're stored (no textures): the whole body's (lod 0) or the far one's
-typedef struct {
-    char tex[33];
-    int vc, tc;
-    bool wraps;
-    B3Vert * v;
-    uint16_t * idx;
-} RawPart;
 
 static int read_raw(const char * name, int lod, RawPart * out, int max)
 {
     char path[512];
     long size = 0;
-    snprintf(path, sizeof(path), lod ? "%sband3d/far/%s.b3d" : "%sband3d/%s.b3d", plat_asset_dir(), name);
+    model_dirs(name);                   // (World Tour's rockers: the disc's folder)
+    snprintf(path, sizeof(path), lod ? "%sfar/%s.b3d" : "%s%s.b3d", model_dir, name);
     uint8_t * d = read_all(path, &size);
     if (!d)
         return 0;
@@ -922,6 +1159,7 @@ static int read_raw(const char * name, int lod, RawPart * out, int max)
         RawPart * p = &out[n];
         memset(p, 0, sizeof(*p));
         memcpy(p->tex, d + at, 32);
+        snprintf(p->dir, sizeof(p->dir), "%s", model_tex);
         int32_t c[3];
         memcpy(c, d + at + 32, 12);
         at += 44;
@@ -982,7 +1220,7 @@ static Tex * look_texture(const RawPart * rp, B3Vert * v, int vc, int kind, cons
 {
     char path[512];
     if (!*px_cache) {
-        snprintf(path, sizeof(path), "%sband3d/tex/%s.png", plat_asset_dir(), rp->tex);
+        snprintf(path, sizeof(path), "%s%s.png", rp->dir[0] ? rp->dir : model_tex, rp->tex);
         *px_cache = gfx_load_pixels(path, cw, ch);
         if (!*px_cache)
             return NULL;
@@ -1048,9 +1286,36 @@ Band3D * band3d_load_look(const char * moves, const char part[ROCK_KINDS][16], c
     Kinds base;
     if (!m || !read_kinds(moves, &base))
         return m;                       // (art from before the parts were known: their own look)
+    // each kind's source, checked before anything's made: one that can't be read, or is another kind of skeleton (the
+    // game's own band's under World Tour's), gives way to the moves' own part. Left out, that kind had no triangles
+    // at all - a rocker with no top or no trousers
+    char use[ROCK_KINDS][16];
+    for (int k = 0; k < ROCK_KINDS; k++) {
+        snprintf(use[k], sizeof(use[k]), "%s", part[k]);
+        if (!use[k][0] || !strcmp(use[k], moves))
+            continue;
+        Kinds t;
+        bool ok = band3d_has_kinds(use[k]) && read_kinds(use[k], &t);
+        if (ok) {
+            int same = 0;
+            for (int b = 0; b < t.nbones; b++)
+                for (int c = 0; c < base.nbones; c++)
+                    if (!strcmp(t.names[b], base.names[c])) {
+                        same++;
+                        break;
+                    }
+            ok = same >= t.nbones / 2 && t.nparts[0] > 0;
+            free_kinds(&t);
+        }
+        if (!ok) {
+            plat_log("rocker: %s's parts don't fit %s: its own %d instead", use[k], moves, k);
+            use[k][0] = 0;
+        }
+    }
+    part = (const char (*)[16])use;
     for (int lod = 0; lod < 2; lod++) {
         B3Mesh out = {0};
-        out.parts = calloc(ROCK_KINDS * 16, sizeof(B3Part));
+        out.parts = calloc(ROCK_KINDS * RAW_MAX, sizeof(B3Part));
         bool any = false;
         // each source once, for all the kinds it gives
         for (int k0 = 0; k0 < ROCK_KINDS && out.parts; k0++) {
@@ -1063,27 +1328,36 @@ Band3D * band3d_load_look(const char * moves, const char part[ROCK_KINDS][16], c
             Kinds sk;
             if (!read_kinds(src, &sk))
                 continue;
-            RawPart rp[16];
-            int n = read_raw(src, lod, rp, 16);
+            RawPart * rp = calloc(RAW_MAX, sizeof(RawPart));
+            int n = rp ? read_raw(src, lod, rp, RAW_MAX) : 0;
             // its bones as this body's (by name), and what moves a part of its onto this body's bones (the identity
             // between two of the same build)
             int map[256];
             static float R[256][12];
             bool fit[256];
+            int named = 0;
+            // (both binds known, or neither part moved: a World Tour rocker without a rig is taken as the same build)
+            bool binds = sk.binds && base.binds;
             for (int b = 0; b < sk.nbones; b++) {
                 map[b] = b < base.nbones && !strcmp(sk.names[b], base.names[b]) ? b : -1;
                 for (int c = 0; c < base.nbones && map[b] < 0; c++)
                     if (!strcmp(sk.names[b], base.names[c]))
                         map[b] = c;
+                named += map[b] >= 0;
                 if (map[b] < 0 || map[b] >= m->nbones)
                     map[b] = 0;
                 float bind[12];
                 aff_inv(base.ib[map[b]], bind);
                 aff_mul(bind, sk.ib[b], R[b]);
+                if (!binds)
+                    for (int q = 0; q < 12; q++)
+                        R[b][q] = q == 0 || q == 5 || q == 10 ? 1.0f : 0.0f;
                 fit[b] = false;
                 for (int q = 0; q < 12; q++)
                     fit[b] |= fabsf(R[b][q] - (q == 0 || q == 5 || q == 10 ? 1.0f : 0.0f)) > 1e-4f;
             }
+            (void)named;
+            bool foreign = strcmp(src, moves) != 0, wt_skel = !strncmp(base.names[0], "wt", 2);
             for (int pi = 0; pi < n && pi < sk.nparts[lod]; pi++) {
                 RawPart * p = &rp[pi];
                 uint8_t * px = NULL;
@@ -1123,8 +1397,16 @@ Band3D * band3d_load_look(const char * moves, const char part[ROCK_KINDS][16], c
                                 B3Vert vv = p->v[i];
                                 float pos[3] = {0, 0, 0}, nrm[3] = {0, 0, 0}, wt = 0;
                                 bool moved = false;
-                                for (int jj = 0; jj < 2; jj++) {
+                                for (int jj = 0; jj < 3; jj++) {      // (World Tour's third weight too)
                                     int b = vv.j[jj] < sk.nbones ? vv.j[jj] : 0;
+                                    // another rocker's hair on World Tour's skeleton: held by the head. Each one's
+                                    // hair chains (95-103) are their own, and swung by this body's they stretched
+                                    // off over the stage
+                                    if (wt_skel && foreign && b >= 95 && b <= 111) {
+                                        // (and the chest's and the skirt's and coat's tails, 104-111: on their parents)
+                                        static const uint8_t tail_parent[8] = {4, 4, 1, 1, 18, 15, 18, 15};
+                                        b = b <= 103 ? 6 : tail_parent[b - 104];
+                                    }
                                     float w = vv.w[jj] / 255.0f;
                                     moved |= fit[b] && w > 0;
                                     const float * A = R[b];
@@ -1160,6 +1442,11 @@ Band3D * band3d_load_look(const char * moves, const char part[ROCK_KINDS][16], c
                             q->uv[i * 2] = q->v[i].uv[0];
                             q->uv[i * 2 + 1] = q->v[i].uv[1];
                         }
+#ifndef __vita__
+                    if (getenv("GHV_LOOKLOG"))
+                        plat_log("look: lod %d kind %d from %s part %d (%s) %d tris, texture %s", lod, kind, src, pi, p->tex, tc,
+                                 q->tex ? "ok" : "none");
+#endif
                     out.total_v += vc;
                     out.nparts++;
                     any = true;
@@ -1170,6 +1457,7 @@ Band3D * band3d_load_look(const char * moves, const char part[ROCK_KINDS][16], c
                 free(rp[pi].v);
                 free(rp[pi].idx);
             }
+            free(rp);
             free_kinds(&sk);
         }
         if (any) {
