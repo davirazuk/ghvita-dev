@@ -63,6 +63,8 @@ void band3d_quad(const Band3DDraw * cam, const float p[4][3], Tex * tex, const f
 void band3d_quads(const Band3DDraw * cam, Tex * tex, const float (*p)[3], const float (*uv)[2], const uint32_t * col, int n);
 void band3d_cam_axes(const Band3DDraw * cam, float right[3], float up[3], float back[3]);  // before a member (clear: the depth buffer cleared)
 void band3d_draw(Band3D * m, const Band3DDraw * d);
+// their shadow on the floor under their feet as last posed (after band3d_draw; rad x deep metres)
+void band3d_shadow(const Band3D * m, const Band3DDraw * d, uint32_t col, float rad, float deep);
 // a second look at the band in the same frame (the jumbotron's): the pose and its light as the main view asked for them,
 // no new one asked (one asked for the screen's camera lit the stage's view from the wrong side)
 void band3d_reuse(bool on);

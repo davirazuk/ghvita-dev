@@ -1,5 +1,21 @@
 # FUTURE_CLAUDE.md — read this before working on this repo
 
+## Band shadows + show colour 2026-12-03 (user: band "feels edited in", shading/lighting)
+
+- Every member in a World Tour venue now stands in a soft shadow: band3d_shadow() (band3d.c) draws a 2-ring vertex
+  coloured fan (no texture: the atlas "dot" sprite sampled as nearly clear on a 3D mesh) under m->foot[buf], the middle
+  of the lowest posed vertices (pose_model computes it, every 4th vertex), through the model's own camera, depth-tested,
+  no depth write, 6 cm up (at 1.5 cm the venue floor hid it: feet sink into it). Called after band3d_draw in game.c.
+  Dead ends: band3d_anchor gives the hips in model space before the centring (not stage space), so stage-space quads
+  through fx_cam / the cine cam landed on the mark, not the feet.
+- Light: in disc venues the band's tint takes half the show's colour (tw 0.5, was 0.2: they stayed white against a
+  green/purple room). Non-disc venues unchanged.
+- Vita storage finding: release VPK 469 MB = 365 MB disc_bake.bin, which the game unpacks to data/disc (~450 MB) and
+  can never delete (app0 is read-only while running) -> ~815 MB on the card. Loose files in the VPK would avoid it but
+  old Updater apps move at most 1024 files (update_apply MAX_FILES was 1024 before 5a94c2d) and assets/disc is 1124
+  files -> plan: read disc files straight from the bake on Vita (no unpack).
+- Windows 11 block = unsigned exe (Smart App Control / SmartScreen). Needs a trusted code-signing cert = user's purchase.
+
 ## Windows signing made optional, band animation verified 2026-12-03
 
 - d92a323 made windows.yml THROW when WINDOWS_PFX_BASE64 / WINDOWS_PFX_PASSWORD are missing, and no such secrets exist

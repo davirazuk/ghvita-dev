@@ -60,6 +60,7 @@ struct Band3D {
     float * pose[2];
     uint32_t * col[2];
     int posed_lod[2];
+    float foot[2][3];           // each posing's feet: the middle of its lowest vertices, and how low (the shadow's place)
     int front;
     bool posed;                 // the front one has something in it
     int job;                    // the worker's slot posing it, -1 none
@@ -1305,6 +1306,26 @@ static void pose_model(Band3D * m, const Band3DDraw * d, int buf, Scratch * sc)
 {
     double t0 = real_us();
     pose_model_inner(m, d, buf, sc);
+    {
+        // where the feet are as posed (every 4th vertex is plenty): the lowest, and the middle of what's near it
+        const float * P = m->pose[buf];
+        int n = m->lod[m->posed_lod[buf]].total_v;
+        float lo = 1e9f, sx = 0, sz = 0;
+        int c = 0;
+        for (int i = 0; i < n; i += 4)
+            lo = P[i * 3 + 1] < lo ? P[i * 3 + 1] : lo;
+        for (int i = 0; i < n; i += 4)
+            if (P[i * 3 + 1] < lo + 0.12f) {
+                sx += P[i * 3];
+                sz += P[i * 3 + 2];
+                c++;
+            }
+        if (c) {
+            m->foot[buf][0] = sx / c;
+            m->foot[buf][1] = lo;
+            m->foot[buf][2] = sz / c;
+        }
+    }
     __atomic_add_fetch(&band3d_pose_n, 1, __ATOMIC_RELAXED);
     __atomic_add_fetch(&band3d_pose_verts, m->lod[m->posed_lod[buf]].total_v, __ATOMIC_RELAXED);
     band3d_pose_us += real_us() - t0;        // (a rough sum: two threads may add at once)
@@ -1899,6 +1920,46 @@ void band3d_draw(Band3D * m, const Band3DDraw * d)
         }
         gfx_mesh_state(true, 0.45f);
     }
+}
+
+// a soft shadow on the floor under their feet as last posed (rad across, deep front to back, metres), through the
+// model's own camera; behind anything nearer, writing no depth. After band3d_draw
+void band3d_shadow(const Band3D * m, const Band3DDraw * d, uint32_t col, float rad, float deep)
+{
+    if (!m || !m->posed)
+        return;
+    // a fan: dark in the middle (col) and most of the way out (an inner ring at 60%), clear at the rim, 24 steps round
+    // (no texture: the vertex colours are the blob)
+    enum { N = 24 };
+    const float * f = m->foot[m->front];
+    float p[(2 * N + 1) * 3], uv[(2 * N + 1) * 2] = {0};
+    uint32_t c[2 * N + 1];
+    uint16_t idx[N * 18];
+    p[0] = f[0];
+    p[1] = f[1] + 0.06f;       // (feet sink a little into a venue floor: lower, the floor hid it)
+    p[2] = f[2];
+    c[0] = col;
+    uint32_t mid = (col & 0x00ffffffu) | (uint32_t)((col >> 24) * 0.8f) << 24;
+    for (int i = 0; i < N; i++) {
+        float a = (float)i / N * 6.2831853f, ca = cosf(a), sa = sinf(a);
+        for (int k = 0; k < 2; k++) {
+            float * q = p + (1 + i + k * N) * 3, sc = k ? 1.0f : 0.6f;
+            q[0] = f[0] + ca * rad * sc;
+            q[1] = p[1];
+            q[2] = f[2] + sa * deep * sc;
+            c[1 + i + k * N] = k ? col & 0x00ffffffu : mid;
+        }
+        uint16_t i0 = (uint16_t)(1 + i), i1 = (uint16_t)(1 + (i + 1) % N), o0 = (uint16_t)(i0 + N), o1 = (uint16_t)(i1 + N);
+        uint16_t * t = idx + i * 18;    // (both sides: lying flat, either can face the lens)
+        const uint16_t tri[18] = {0, i0, i1, 0, i1, i0, i0, o0, o1, i0, o1, o0, i0, o1, i1, i0, i1, o1};
+        memcpy(t, tri, sizeof(tri));
+    }
+    float mv[16], CW[3][3];
+    camera(d, true, mv, CW);
+    gfx_mesh_state(false, 0.004f);
+    gfx_mesh_depth(true);
+    gfx_mesh_xf(mv, NULL, p, uv, 8, c, idx, N * 18);
+    gfx_mesh_state(true, 0.45f);
 }
 
 // a flat four-cornered thing on the stage (its own axes: x right, y up, z toward the audience, metres from what the

@@ -3397,8 +3397,8 @@ static void draw_band(double beat)
         if (!G.venue3d)
             band3d_quad(&cam, fp, G.venue_blur ? G.venue_blur : G.venue, fuv, fc);
         for (int r = 0; r < 4; r++) {
-            if (!G.band[r] || !G.band3d[r] || (!line && r != G.cine_who))
-                continue;
+            if (!G.band[r] || !G.band3d[r] || (!line && r != G.cine_who) || G.venue3d)
+                continue;       // (in a World Tour venue each one's shadow follows their hips: drawn with them)
             float mk[3];
             cine_mark(r, mk);
             float sx = mk[0] - at[0], sz = mk[2] - at[2];
@@ -3958,12 +3958,15 @@ static void draw_band(double beat)
                 d3.fill = 0.46f;
                 // a follow spot's white on them, the wash only a tinge: faces stay faces under a green or a red show
                 float wash = fmaxf(G.stage_col[0], fmaxf(G.stage_col[1], G.stage_col[2])), lum = 0.55f + 0.45f * fminf(wash, 1);
+                bool night = venue3d_disc(G.venue3d);      // World Tour's: half in the dark, the backlight on the edges
+                // in World Tour's own rooms they take the show's colour as the room does (at 0.2 they stood out white
+                // against a green or purple stage: "edited in"); half of it, so a face still reads as a face
+                float tw = night ? 0.5f : 0.2f;
                 float spot[3];
                 for (int c = 0; c < 3; c++)
-                    spot[c] = lum * (0.80f + 0.20f * G.stage_col[c] / fmaxf(wash, 0.05f));
+                    spot[c] = lum * ((1 - tw) + tw * G.stage_col[c] / fmaxf(wash, 0.05f));
                 if (G.miss_pulse <= 0.15f || r != me)
                     tint = col3(spot, 1);
-                bool night = venue3d_disc(G.venue3d);      // World Tour's: half in the dark, the backlight on the edges
                 for (int c = 0; c < 3; c++) {
                     d3.top[c] = (night ? 1.0f : 1.12f) + G.key_col[c] * 0.16f * show;     // (World Tour: the band bright against its dark room)
                     d3.bot[c] = night ? 0.6f : 0.92f;
@@ -4025,6 +4028,11 @@ static void draw_band(double beat)
             }
 #endif
             band3d_draw(m3, &d3);
+            if (cine && G.venue3d) {
+                // their shadow on the venue's floor under their feet: World Tour's players stand in a soft dark pool,
+                // not pasted over the room (the kit's own is wider)
+                band3d_shadow(m3, &d3, RGBA(3, 2, 8, 190), r ? 0.55f : 1.35f, r ? 0.42f : 0.95f);
+            }
             band3d_end();
             continue;
         }
