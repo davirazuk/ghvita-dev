@@ -146,10 +146,13 @@ jobs:
           # in this repo too, for the Actions page's record
           gh release view linux >/dev/null 2>&1 || gh release create linux --prerelease --title "GH Vita for Linux" --notes "The Linux build of GH Vita."
           echo $GHV_BUILD > version.txt
-          gh release upload linux GHVita-x86_64.AppImage version.txt deltas/* --clobber
+          # (GitHub refuses an empty file - "HTTP 400: Bad Content-Length" - and the whole publish failed with it)
+          mkdir -p deltas
+          DELTAS=$(find deltas -type f -size +0 | sort | tr '\n' ' ')
+          gh release upload linux GHVita-x86_64.AppImage version.txt $DELTAS --clobber
           gh release edit linux --prerelease --notes "GH Vita for Linux, build $GHV_BUILD ($(git rev-parse --short HEAD)). Download GHVita-x86_64.AppImage, make it executable (chmod +x, or Properties > Allow executing) and run it. Songs and saves go in ~/GHVita/songs. It updates itself after that."
           # the release the PC's updater reads: the public repo's "linux" (pre-release, never "latest")
           GH_TOKEN="$PUB_TOKEN" gh release view linux -R davirazuk/ghvita >/dev/null 2>&1 \
             || GH_TOKEN="$PUB_TOKEN" gh release create linux -R davirazuk/ghvita --prerelease --title "GH Vita for Linux" --notes "The Linux game (AppImage). It updates itself."
-          GH_TOKEN="$PUB_TOKEN" gh release upload linux -R davirazuk/ghvita GHVita-x86_64.AppImage version.txt deltas/* --clobber
+          GH_TOKEN="$PUB_TOKEN" gh release upload linux -R davirazuk/ghvita GHVita-x86_64.AppImage version.txt $DELTAS --clobber
           GH_TOKEN="$PUB_TOKEN" gh release edit linux -R davirazuk/ghvita --prerelease --notes "GH Vita for Linux, build $GHV_BUILD ($(git rev-parse --short HEAD)). Download GHVita-x86_64.AppImage, make it executable (chmod +x, or Properties > Allow executing) and run it. Songs and saves go in ~/GHVita/songs. It updates itself after that."
