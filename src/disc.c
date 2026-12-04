@@ -1719,8 +1719,23 @@ static void drop_unpacked_copy(void)
     char sp[600];
     import_stamp_path(sp, sizeof(sp));
     int have = stamp_read(sp), bake = bakefs_version();
-    if (!have || !bake || have > bake)
+    // (no stamp: files copied onto the card by hand, or left by an import cut short - older than any bake, and read
+    // before it, so the band and venues were an old import's under new code: kept only an import newer than the bake)
+    if (!bake || have > bake)
         return;
+    {
+        char d[700];
+        snprintf(d, sizeof(d), "%sdisc/band3d/band.txt", plat_data_dir());
+        FILE * t = fopen(d, "r");
+        snprintf(d, sizeof(d), "%sdisc/venue3d/done.txt", plat_data_dir());
+        FILE * u = t ? NULL : fopen(d, "r");
+        if (t)
+            fclose(t);
+        if (u)
+            fclose(u);
+        if (!have && !t && !u)
+            return;                 // (nothing unpacked here)
+    }
     static const char * const sub[] = {"band3d", "venue3d", "hw", "songshow"};
     for (size_t i = 0; i < sizeof(sub) / sizeof(sub[0]); i++) {
         char d[700];
