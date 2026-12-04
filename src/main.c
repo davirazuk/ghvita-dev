@@ -1470,6 +1470,9 @@ static bool wt_stage_load(void)
     // the last song's venue and band out first: kept for the next song, they and this stage together ran the Vita out
     // of memory on the song list a song comes back to
     game_release_stage();
+#else
+    if (getenv("GHV_MENURELEASE"))
+        game_release_stage();           // tests: the Vita's way
 #endif
     wt_stage = venue3d_load("soundcheck");
     plat_log("menu: World Tour's stage %s (%d ms)", wt_stage ? "loaded" : "not loaded", (int)((plat_now_us() - t0) / 1000));
