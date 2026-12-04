@@ -2157,6 +2157,8 @@ void venue3d_free(Venue3D * v)
     free(v);
 }
 
+static void venue_merge(Venue3D * v);
+
 Venue3D * venue3d_load(const char * zone)
 {
     char path[512], vdir[512];
@@ -2328,7 +2330,105 @@ Venue3D * venue3d_load(const char * zone)
             }
         }
     }
+#ifndef __vita__
+    if (!getenv("GHV_NOMERGE"))
+#endif
+        venue_merge(v);
     return v;
+}
+
+// The solid parts that share a picture and its sides, near one another, joined into one: World Tour's venues come in a
+// hundred or more pieces, each its own draw, and on the Vita each draw is its own setup. What's seen through, what
+// glows and what moves (flipbooks, fire, the jumbotron) stays apart, in its own order. Kept to a 12-unit box, so a
+// close shot still leaves out what's off the screen.
+static void venue_merge(Venue3D * v)
+{
+    int before = v->nparts, out = 0;
+    bool * used = calloc((size_t)v->nparts, sizeof(bool));
+    V3Part * np = calloc((size_t)v->nparts, sizeof(V3Part));
+    if (!used || !np) {
+        free(used);
+        free(np);
+        return;
+    }
+    for (int i = 0; i < v->nparts; i++) {
+        if (used[i])
+            continue;
+        used[i] = true;
+        V3Part * a = &v->parts[i];
+        bool solo = a->fx || a->glow || a->alpha;
+        int grp[1024], ng = 0, vc = a->vc, tc = a->tc;
+        float lo[3], hi[3];
+        memcpy(lo, a->lo, 12);
+        memcpy(hi, a->hi, 12);
+        grp[ng++] = i;
+        for (int j = i + 1; !solo && j < v->nparts; j++) {
+            V3Part * b = &v->parts[j];
+            if (used[j] || b->fx || b->glow || b->alpha || b->tex != a->tex || b->one_sided != a->one_sided || vc + b->vc > 65535)
+                continue;
+            float l2[3], h2[3];
+            bool near = true;
+            for (int c = 0; c < 3; c++) {
+                l2[c] = fminf(lo[c], b->lo[c]), h2[c] = fmaxf(hi[c], b->hi[c]);
+                near = near && h2[c] - l2[c] <= fmaxf(12.0f, fmaxf(hi[c] - lo[c], b->hi[c] - b->lo[c]));
+            }
+            if (!near)
+                continue;
+            used[j] = true;
+            grp[ng++] = j;
+            vc += b->vc;
+            tc += b->tc;
+            memcpy(lo, l2, 12);
+            memcpy(hi, h2, 12);
+        }
+        if (ng == 1) {
+            np[out++] = *a;
+            continue;
+        }
+        V3Part m = *a;
+        m.vc = vc;
+        m.tc = tc;
+        m.xyz = malloc((size_t)vc * 12);
+        m.uv = malloc((size_t)vc * 8);
+        m.light = malloc((size_t)vc * 3);
+        m.col = malloc((size_t)vc * 4);
+        m.idx = malloc((size_t)tc * 6);
+        if (!m.xyz || !m.uv || !m.light || !m.col || !m.idx) {
+            free(m.xyz);
+            free(m.uv);
+            free(m.light);
+            free(m.col);
+            free(m.idx);
+            for (int g = 0; g < ng; g++)        // (no memory to join them: as they were)
+                np[out++] = v->parts[grp[g]];
+            continue;
+        }
+        memcpy(m.lo, lo, 12);
+        memcpy(m.hi, hi, 12);
+        int vo = 0, to = 0;
+        for (int g = 0; g < ng; g++) {
+            V3Part * b = &v->parts[grp[g]];
+            memcpy(m.xyz + vo * 3, b->xyz, (size_t)b->vc * 12);
+            memcpy(m.uv + vo * 2, b->uv, (size_t)b->vc * 8);
+            memcpy(m.light + vo * 3, b->light, (size_t)b->vc * 3);
+            memcpy(m.col + vo, b->col, (size_t)b->vc * 4);
+            for (int k = 0; k < b->tc * 3; k++)
+                m.idx[to * 3 + k] = (uint16_t)(b->idx[k] + vo);
+            vo += b->vc;
+            to += b->tc;
+            free(b->xyz);
+            free(b->uv);
+            free(b->light);
+            free(b->col);
+            free(b->idx);
+        }
+        np[out++] = m;
+    }
+    free(v->parts);
+    free(used);
+    v->parts = np;
+    v->nparts = out;
+    plat_log("venue3d: %d parts drawn as %d", before, out);
 }
 
 bool venue3d_disc(const Venue3D * v)
@@ -2446,6 +2546,16 @@ void venue3d_draw(Venue3D * v, const Band3DDraw * cam, const float tint[3])
     bool amb_due = da > 0.03f && (fabs(venue_t - amb_t) > 0.1 || da > 0.3f);
     if (fabsf(tint[0] - v->tint[0]) + fabsf(tint[1] - v->tint[1]) + fabsf(tint[2] - v->tint[2]) > 0.05f || amb_due) {
         amb_t = venue_t;
+#ifndef __vita__
+        if (getenv("GHV_RECOLLOG")) {
+            static int nre;
+            long vs = 0;
+            for (int i = 0; i < v->nparts; i++)
+                vs += v->parts[i].vc;
+            if (++nre % 60 == 0)
+                plat_log("venue recolour #%d at %.2f s, %ld vertices", nre, venue_t, vs);
+        }
+#endif
         // the show's colour moved: every vertex's colour again (its own light times it, the ambient added)
         memcpy(v->tint, tint, sizeof(v->tint));
         memcpy(amb_was, venue_amb, sizeof(amb_was));
@@ -2523,12 +2633,34 @@ void venue3d_draw(Venue3D * v, const Band3DDraw * cam, const float tint[3])
 void venue3d_draw_beams(const Band3DDraw * cam, const float (*pos)[3], const float (*dir)[3], const float (*rad)[3],
                         const float (*col)[3], int n)
 {
-    enum { SEG = 14, RINGS = 4 };
+    // every beam in one draw (they were a draw each: on the Vita each draw is its own setup), the ring's angles worked
+    // out once
+    enum { SEG = 14, RINGS = 4, VB = SEG * RINGS, IB = SEG * (RINGS - 1) * 6, MAXB = 256 };
     static const float along[RINGS] = {0, 0.1f, 0.55f, 1}, fade[RINGS] = {0.25f, 1, 0.5f, 0};
-    static float xyz[SEG * RINGS * 3];
-    static float uv[SEG * RINGS * 2];
-    static uint32_t c4[SEG * RINGS];
-    static uint16_t idx[SEG * (RINGS - 1) * 6];
+    static float xyz[MAXB * VB * 3];
+    static float uv[MAXB * VB * 2];
+    static uint32_t c4[MAXB * VB];
+    static uint16_t idx[MAXB * IB];
+    static float ring_c[SEG], ring_s[SEG];
+    static int idx_beams;               // beams whose indices are already written
+    if (!ring_c[0]) {
+        for (int k = 0; k < SEG; k++)
+            ring_c[k] = cosf((float)k / SEG * 6.2831853f), ring_s[k] = sinf((float)k / SEG * 6.2831853f);
+        for (int i = 0; i < MAXB * VB; i++)
+            uv[i * 2] = uv[i * 2 + 1] = 0.5f;
+    }
+    if (n > MAXB)
+        n = MAXB;
+    for (; idx_beams < n; idx_beams++) {
+        uint16_t * o = idx + idx_beams * IB, base = (uint16_t)(idx_beams * VB);
+        for (int r = 0; r + 1 < RINGS; r++)
+            for (int k = 0; k < SEG; k++) {
+                uint16_t a = (uint16_t)(base + r * SEG + k), b = (uint16_t)(base + r * SEG + (k + 1) % SEG);
+                uint16_t t6[6] = {a, b, (uint16_t)(b + SEG), a, (uint16_t)(b + SEG), (uint16_t)(a + SEG)};
+                memcpy(o, t6, sizeof(t6));
+                o += 6;
+            }
+    }
     float mv[16], CW[3][3];
     camera(cam, false, mv, CW);
     // the lens in the stage's axes
@@ -2536,16 +2668,6 @@ void venue3d_draw_beams(const Band3DDraw * cam, const float (*pos)[3], const flo
     float f[3] = {-sy * cp, -sp, -cy * cp}, eye[3];
     for (int c = 0; c < 3; c++)
         eye[c] = -cam->pos[c] - f[c] * cam->cam_dist;
-    int ni = 0;
-    for (int r = 0; r + 1 < RINGS; r++)
-        for (int k = 0; k < SEG; k++) {
-            uint16_t a = (uint16_t)(r * SEG + k), b = (uint16_t)(r * SEG + (k + 1) % SEG);
-            uint16_t t6[6] = {a, b, (uint16_t)(b + SEG), a, (uint16_t)(b + SEG), (uint16_t)(a + SEG)};
-            memcpy(idx + ni, t6, sizeof(t6));
-            ni += 6;
-        }
-    gfx_blend(BLEND_ADD);
-    gfx_mesh_state(false, 0.0f);
     for (int b = 0; b < n; b++) {
         const float * P = pos[b], * D = dir[b];
         // two axes across the beam
@@ -2557,33 +2679,36 @@ void venue3d_draw_beams(const Band3DDraw * cam, const float (*pos)[3], const flo
             u[c] /= ul;
         float w[3] = {D[1] * u[2] - D[2] * u[1], D[2] * u[0] - D[0] * u[2], D[0] * u[1] - D[1] * u[0]};
         float r0 = fmaxf(rad[b][0], 0.04f), r1 = fmaxf(rad[b][1], r0), len = rad[b][2];
+        uint32_t rgb = 0;
+        for (int c = 0; c < 3; c++) {
+            int x = (int)(col[b][c] * 255);
+            rgb |= (uint32_t)(x > 255 ? 255 : x) << (8 * c);
+        }
         for (int r = 0; r < RINGS; r++) {
             float t = along[r], radius = r0 + (r1 - r0) * t;
             for (int k = 0; k < SEG; k++) {
-                float an = (float)k / SEG * 6.2831853f, ca = cosf(an), sa = sinf(an);
-                float nrm[3], * v = xyz + (r * SEG + k) * 3;
+                int vi = b * VB + r * SEG + k;
+                float nrm[3], * v = xyz + vi * 3;
                 for (int c = 0; c < 3; c++) {
-                    nrm[c] = u[c] * ca + w[c] * sa;
+                    nrm[c] = u[c] * ring_c[k] + w[c] * ring_s[k];
                     v[c] = P[c] + D[c] * len * t + nrm[c] * radius;
                 }
                 float e[3] = {eye[0] - v[0], eye[1] - v[1], eye[2] - v[2]};
-                float el = sqrtf(e[0] * e[0] + e[1] * e[1] + e[2] * e[2]) + 1e-5f;
-                float face = fabsf(nrm[0] * e[0] + nrm[1] * e[1] + nrm[2] * e[2]) / el;
-                float a = fade[r] * face * face * 0.55f;
+                float el2 = e[0] * e[0] + e[1] * e[1] + e[2] * e[2] + 1e-10f;
+                float dn = nrm[0] * e[0] + nrm[1] * e[1] + nrm[2] * e[2];
+                float a = fade[r] * (dn * dn / el2) * 0.55f;    // (face squared: no square root needed)
                 int A = (int)(a * 255);
-                uint32_t rgb = 0;
-                for (int c = 0; c < 3; c++) {
-                    int x = (int)(col[b][c] * 255);
-                    rgb |= (uint32_t)(x > 255 ? 255 : x) << (8 * c);
-                }
-                c4[r * SEG + k] = rgb | (uint32_t)(A > 255 ? 255 : A) << 24;
-                uv[(r * SEG + k) * 2] = 0.5f, uv[(r * SEG + k) * 2 + 1] = 0.5f;
+                c4[vi] = rgb | (uint32_t)(A > 255 ? 255 : A) << 24;
             }
         }
-        gfx_mesh_xf(mv, NULL, xyz, uv, 8, c4, idx, ni);
     }
-    gfx_blend(BLEND_ALPHA);
-    gfx_mesh_state(true, 0.45f);
+    if (n > 0) {
+        gfx_blend(BLEND_ADD);
+        gfx_mesh_state(false, 0.0f);
+        gfx_mesh_xf(mv, NULL, xyz, uv, 8, c4, idx, n * IB);
+        gfx_blend(BLEND_ALPHA);
+        gfx_mesh_state(true, 0.45f);
+    }
 }
 
 // whether the venue stands between two places on the stage (its axes): a camera there wouldn't see who it's on
