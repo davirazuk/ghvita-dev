@@ -37,9 +37,10 @@ if (VITA)
     add_executable(ghvita ${SRCS} src/plat_vita.c)
     # vita-elf-create needs ~5.5 KB between the end of the first LOAD segment (0x8137fc00) and the next one. The
     # linker puts .init_array/.fini_array at 0x81380000 by default, right in that gap, so move them (and .data,
-    # which follows) past it. 0x813c0000 leaves room for the extra four-player game states and the XMA decoder in the first segment.
+    # which follows) past it. 0x81480000: the code reached 0x813bf140 on 2026-12-04 and 0x813c0000 left 3.7 KB, under the
+    # 5.5 KB the tool needs (every Vita release failed); this leaves 768 KB more for the code to grow into.
     # --wrap=fopen: the World Tour bake read in place (src/bakefs.c)
-    set_target_properties(ghvita PROPERTIES LINK_FLAGS "-Wl,--section-start=.init_array=0x813c0000 -Wl,--wrap=fopen")
+    set_target_properties(ghvita PROPERTIES LINK_FLAGS "-Wl,--section-start=.init_array=0x81480000 -Wl,--wrap=fopen")
     target_include_directories(ghvita PRIVATE $ENV{VITASDK}/arm-vita-eabi/include/opus)
     # curl on mbedTLS (vdpm's curl-mbedtls): the plain curl package is built on OpenSSL, and the builds made with it
     # (62 to 72) look not to reach GitHub from a Vita, where the mbedTLS ones always have
