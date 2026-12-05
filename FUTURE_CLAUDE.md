@@ -67,10 +67,18 @@ venues when star power active, research".
   band3d_screen of venue3d_mark (x, y, px/m), then frees the model. WT's own cameras can't be used: none holds all
   four. pick_venue now offers WT venues in pictures mode too. Band sheets unchanged (already renders of WT's rockers,
   tools/band.py). GHV_PICLOG.
-- IN PROGRESS (12-05): SP crowd clap. disc_ui_import (DISC_UI_VER 6) writes disc/ui/clap_1..6.wav from global_sfx's
-  Crowd_Group_Clap_01..06 (RIFF raw XMA + XMA2 chunk, 48k stereo, ~0.43 s, onset 52 ms; xma_wav in disc.c). TODO in
-  game.c: load them, play one (random, no repeat) every beat while G.sp_active (WT guitarevent_prefretbar), fire ~50 ms
-  early, then keep clapping 5 s after SP ends with the volume fading (Clap_Fading).
+- SP crowd clap DONE: disc_ui_import (DISC_UI_VER 6) writes disc/ui/clap_1..6.wav from global_sfx's
+  Crowd_Group_Clap_01..06 (RIFF raw XMA + XMA2 chunk, 48k stereo, ~0.43 s, onset 52 ms; xma_wav in disc.c). game.c
+  crowd_clap() (from game_tick): one each beat (50 ms early) in SP, 5 s fade after. GHV_CLAPLOG. (GHV_SPFX doesn't
+  reach it: SP forced only for drawing.)
+- Main menu: the soundcheck part with the menu's viewport texture 0xb1efb12d is now dropped at import (it drew as a
+  black sheet over half the WT logo). The dark crowd heads in front still hide "World Tour" under the logo: open.
+- Rail lamps (user: "the hud you changed is real bad" -> the multiplier lamps): WT's sprites kept, but fitted over rail
+  z 0.5..3.3 (was WT's own 0.84..1.93: dots on our smaller highway), 0.2 out from the board, a coloured glow behind lit
+  bulbs, digits tinted by multiplier.
+- Testing the user's own game: their installed AppImage (~/Applications) can't run offscreen and their tiling WM gives
+  a tall window; use the local build with GHV_DATA = a scratch dir linking ~/GHVita/songs and disc (never write there).
+  /tmp is a 16 GB tmpfs (RAM): huge *.log files filled it once - keep logs small, delete extractions.
 - DRUMMER report (user, v851): "fucked, armless sometimes". Found: drummer_izzy's left arm collapses, jacket part 11
   becomes a black fan at the shoulder (even GHV_NODRUMPERF/GHV_NOSONGLOOP: in the baked frames / reach IK on
   bone_ik_hand_slave_l?). The user's own drummer_pandora at scifi looked fine here in Overkill and Knights.

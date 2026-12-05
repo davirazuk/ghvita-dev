@@ -1189,6 +1189,10 @@ static void scene_parts(const uint8_t * d, uint32_t size, const DImg * tex, int 
                 }
 #endif
             }
+        // (the main menu's page: its picture is the menu itself, drawn live by the game - kept, it was a black sheet
+        // over half of World Tour's logo)
+        if (tk == 0xb1efb12du)
+            continue;
         if (!tk || !nv || ni < 3 || opos < 0 || ouv < 0 || vo + (uint32_t)stride * nv > size || io + 2 * ni > size)
             continue;
         if (out->n == out->cap) {

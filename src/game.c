@@ -7728,6 +7728,55 @@ static void judge(uint32_t pressed_lanes, uint32_t let_go)
     solo_ends();
 }
 
+// World Tour's crowd clapping along through Star Power: one of its six claps (the player's disc's, disc/ui/clap_*.wav)
+// on every beat, a twentieth of a second early for the clap's own start; once it's over they keep on for five seconds,
+// dying away (World Tour's guitarevent_prefretbar and Clap_Fading)
+static void crowd_clap(void)
+{
+    static Sound * clap[6];
+    static bool tried;
+    static double last_beat = -1, sp_end = -1;
+    static bool was_on;
+    static uint32_t pick = 12345;
+    if (!tried) {
+        tried = true;
+        for (int i = 0; i < 6; i++) {
+            char p[600];
+            snprintf(p, sizeof(p), "%sdisc/ui/clap_%d.wav", plat_data_dir(), i + 1);
+            FILE * f = fopen(p, "rb");
+            if (f) {
+                fclose(f);
+                clap[i] = sound_load(p);
+            }
+        }
+        plat_log("crowd: World Tour's Star Power claps %s", clap[0] ? "loaded" : "not there (disc not imported)");
+    }
+    if (!clap[0] || !G.chart || G.t <= 0 || cfg.crowd_vol <= 0) {
+        last_beat = -1;
+        return;
+    }
+    if (was_on && !G.sp_active)
+        sp_end = G.t;
+    was_on = G.sp_active;
+    float fade = G.sp_active ? 1 : sp_end >= 0 && G.t - sp_end < 5 ? 1 - (float)(G.t - sp_end) / 5 : 0;
+    double beat = floor(chart_quarters(G.chart, G.t + 0.05));
+#ifndef __vita__
+    if (getenv("GHV_CLAPLOG"))
+        plat_log("clap t %.2f sp %d fade %.2f beat %.0f last %.0f end %.1f", G.t, G.sp_active, fade, beat, last_beat, G.last_note_end);
+#endif
+    if (fade > 0 && last_beat >= 0 && beat > last_beat && G.t < G.last_note_end + 1) {
+        pick = pick * 1664525u + 1013904223u;
+        int k = (int)((pick >> 16) % 6);
+        sound_play(clap[k] ? clap[k] : clap[0], cfg.crowd_vol * 0.09f * fade, false);
+#ifndef __vita__
+        static int said;
+        if (!said++)
+            plat_log("crowd: clapping along from %.2f", G.t);
+#endif
+    }
+    last_beat = beat;
+}
+
 static void update_sustains(void)
 {
     double q = chart_quarters(G.chart, G.t);
@@ -8636,6 +8685,7 @@ static int game_tick(const Pad * pad, uint32_t pressed, const RFrame * rf)
             sound_play(res.snd[SND_SP_RELEASE], 0.7f, false);
         }
     }
+    crowd_clap();
     GF.last_t = G.t;
     G.miss_flash *= 0.9f;
     for (int i = 0; i < SPARKS; i++)
@@ -8934,8 +8984,9 @@ static void draw_rail_meter(void)
     // World Tour's screen to ours: its near lamp's middle onto the rail at z 0.84, its far one's at 1.93
     const float w0[2] = {874.5f, 565.3f}, w1[2] = {835.1f, 500.8f};
     float r0[2], r1[2];
-    project(-HALF_W, 0, 0.84f, &r0[0], &r0[1]);
-    project(-HALF_W, 0, 1.93f, &r1[0], &r1[1]);
+    // (spread over more of the rail than World Tour's own 1.1 units: on our smaller highway its 20-pixel lamps were dots)
+    project(-HALF_W - 0.2f, 0, 0.5f, &r0[0], &r0[1]);
+    project(-HALF_W - 0.2f, 0, 3.3f, &r1[0], &r1[1]);
     float dx = w1[0] - w0[0], dy = w1[1] - w0[1], ex = r1[0] - r0[0], ey = r1[1] - r0[1];
     float d2 = dx * dx + dy * dy;
     if (d2 < 1)
@@ -8959,6 +9010,16 @@ static void draw_rail_meter(void)
         int lit = lights > 1 && i < lights / 2 ? 2 : (lights & 1) && i == lights / 2 ? 1 : 0;
         char n[40];
         snprintf(n, sizeof(n), "hud_score_light_%d%s", lit, lit ? suf : "");
+        if (lit == 2) {
+            // a lit bulb throws its light round it (the art alone is a flat oval)
+            uint32_t gc = G.sp_active ? RGBA(80, 200, 255, 255) : base >= 4 ? RGBA(230, 90, 255, 255)
+                        : base == 3 ? RGBA(80, 255, 110, 255) : RGBA(255, 190, 70, 255);
+            const float * L = wt_lamp[i];
+            const float Tg[6] = {1, 0, 0, 1, L[4] + 10 * (L[0] + L[1]) - 22, L[5] + 10 * (L[2] + L[3]) - 22};
+            gfx_blend(BLEND_ADD);
+            wt_affine(atlas_get(res.game, "glow"), Tg, 44, 44, S, with_alpha(gc, 0.9f));
+            gfx_blend(BLEND_ALPHA);
+        }
         wt_affine(atlas_get(res.hud, n), wt_lamp[i], 20, 20, S, WHITE);
     }
     if (m > 1) {
@@ -8987,7 +9048,8 @@ static void draw_rail_meter(void)
                 gfx_blend(BLEND_ALPHA);
             }
             wt_affine(sp, Tsh, w, h, S, RGBA(0, 0, 0, 200));
-            wt_affine(sp, T, w, h, S, G.sp_active ? RGBA(170, 225, 255, 255) : WHITE);
+            wt_affine(sp, T, w, h, S, G.sp_active ? RGBA(170, 225, 255, 255) : m >= 4 ? RGBA(255, 175, 245, 255)
+                                    : m == 3 ? RGBA(175, 255, 185, 255) : RGBA(255, 225, 160, 255));
         }
     }
     gfx_3d(G.proj, G.view);
