@@ -1427,3 +1427,9 @@ the WT layout - get their specifics or Vita shots); releases; keep the PC copy u
   Re-baked: the 6 female drummer .b3d + their song/*.rig; assets/disc/import.txt 24. GHV_SHAPELOG prints the build's
   bone transforms and drummer pelvis heights. Band takes 0.45 of the show's colour in WT venues (was 0.25;
   GHV_BANDTW).
+- Member close shots now World Tour's own cameras (game.c cine: wt_own; GHV_OURCLOSE = the old procedural
+  CS_FRET/CS_NECK/CS_DRUMS re-framing, which filled the screen with a fretboard or the kit's back - WT's footage frames
+  the member's upper body). Beams beam_k 0.26 (GHV_BEAMK). Tried hands without IK for female drummers: the clip alone
+  threw the arm above the head - the IK stays.
+- User still says Pandora wrong ("body/pose glitch, how she moves, her look") but had NONE of today's drummer fixes
+  (their data import.txt 22 until a release with 21a51ee lands). Re-check with their screenshot after they update.

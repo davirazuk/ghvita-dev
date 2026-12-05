@@ -2428,7 +2428,15 @@ static void cine_direct(double beat, bool solo)
             float fov = G.wtv.a.hfov;
             int on = look >= 0 ? look : lock;    // who the shot frames (-1: placed in the world)
             int shot = CS_MEDIUM;
-            if (on == 0 && fov >= 5 && fov <= 60)
+            // (World Tour's own close shots, framed on the member's bones as its footage has them: ours replaced them
+            // with a fretboard filling the screen or the kit's back. GHV_OURCLOSE brings ours back)
+            bool wt_own = true;
+#ifndef __vita__
+            wt_own = getenv("GHV_OURCLOSE") == NULL;
+#endif
+            if (wt_own)
+                ;
+            else if (on == 0 && fov >= 5 && fov <= 60)
                 shot = CS_DRUMS;
             else if (on >= 2 && fov >= 5 && fov <= 47)
                 shot = fov <= 30 ? CS_FRET : CS_NECK;   // the wider ones: the hand and the chest together
