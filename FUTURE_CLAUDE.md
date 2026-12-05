@@ -75,6 +75,10 @@ venues when star power active, research".
   black sheet over half the WT logo). The rest of the logo ("World Tour") was hidden by the set's fire sheets (parts
   0-2, shader 9224d2a1 = a 9x9 30 fps flipbook, name unknown): mostly transparent but writing depth. Import now makes
   them flipbooks with blend 0x0b (added, no depth). DISC_UI_VER 7. GHV_V3ONLY="lo hi" + GHV_V3LOG found them.
+- Tesla's Coil (scifi) colour bars behind the drummer = the jumbotron's own texture 678e073b (WT's test card) shown
+  whenever there's no live feed (GHV_CINE tests, vita_lite, light_fx, the jumbotron's own pass). band3d.c now draws an
+  fx 3 part without a feed as a dark switched-off screen. disc.c also flags other small parts whose texture is a test
+  card (colour_bars(), port of tools/venue3d.py's) as fx 3 at import (none found in scifi).
 - Rail lamps (user: "the hud you changed is real bad" -> the multiplier lamps): WT's sprites kept, but fitted over rail
   z 0.5..3.3 (was WT's own 0.84..1.93: dots on our smaller highway), 0.2 out from the board, a coloured glow behind lit
   bulbs, digits tinted by multiplier.

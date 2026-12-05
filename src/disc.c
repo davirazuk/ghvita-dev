@@ -1546,8 +1546,70 @@ static void buf_put(void * ctx, void * data, int size)
     b->n += (size_t)size;
 }
 
+// a test card's colour bars (World Tour's stand-in on a TV whose picture it draws live): columns the same all down the
+// picture's upper half, five or more bright colours across (tools/venue3d.py's colour_bars)
+static bool colour_bars(const DImg * im)
+{
+    if (!im->rgba || im->w < 16 || im->h < 16)
+        return false;
+    float mean[64][3] = {{0}}, var = 0;
+    for (int x = 0; x < 64; x++) {
+        float sum[3] = {0}, sq[3] = {0};
+        for (int y = 6; y < 38; y++) {
+            const uint8_t * px = im->rgba + ((size_t)(y * im->h / 64) * im->w + (size_t)(x * im->w / 64)) * 4;
+            for (int c = 0; c < 3; c++)
+                sum[c] += px[c], sq[c] += (float)px[c] * px[c];
+        }
+        for (int c = 0; c < 3; c++) {
+            mean[x][c] = sum[c] / 32;
+            float v = sq[c] / 32 - mean[x][c] * mean[x][c];
+            var += sqrtf(v > 0 ? v : 0) / (64 * 3);
+        }
+    }
+    if (var >= 12)
+        return false;
+    bool kind[8] = {false};
+    int kinds = 0;
+    for (int x = 0; x < 64; x++) {
+        float mx = fmaxf(mean[x][0], fmaxf(mean[x][1], mean[x][2])), mn = fminf(mean[x][0], fminf(mean[x][1], mean[x][2]));
+        if (mx - mn <= 80)
+            continue;
+        int k = (mean[x][0] > 128) | (mean[x][1] > 128) << 1 | (mean[x][2] > 128) << 2;
+        kinds += !kind[k];
+        kind[k] = true;
+    }
+    return kinds >= 5;
+}
+
 static bool write_zone(const char * dir, const char * zone, DParts * ps, DImg * tex, int ntex, float marks[4][3])
 {
+    // the TVs: their test card stands in for the picture World Tour draws on them live - the band, as the jumbotron's
+    // (only small parts' pictures looked at: a screen is a few triangles, and each look decodes a picture)
+    for (int t = 0; t < ntex; t++) {
+        bool small = false, big = false;
+        for (int i = 0; i < ps->n; i++)
+            if (ps->parts[i].tex == tex[t].key && ps->parts[i].fx == 0) {
+                small |= ps->parts[i].tc <= 64;
+                big |= ps->parts[i].tc > 64;
+            }
+        if (!small || big)
+            continue;
+        bool had = tex[t].rgba != NULL;
+        if (!tex[t].tried)
+            img_decode(&tex[t]);
+        bool bars = colour_bars(&tex[t]);
+        if (!had) {
+            free(tex[t].rgba);
+            tex[t].rgba = NULL;
+            tex[t].tried = false;
+        }
+        if (!bars)
+            continue;
+        plat_log("disc: %s: a TV's test card (%08x) shows the live band", zone, (unsigned)tex[t].key);
+        for (int i = 0; i < ps->n; i++)
+            if (ps->parts[i].tex == tex[t].key)
+                ps->parts[i].fx = 3;
+    }
     char path[600];
     snprintf(path, sizeof(path), "%s%s.v3d.tmp", dir, zone);
     FILE * f = fopen(path, "wb");

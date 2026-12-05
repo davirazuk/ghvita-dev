@@ -3040,13 +3040,21 @@ void venue3d_draw(Venue3D * v, const Band3DDraw * cam, const float tint[3])
         if (p->one_sided != culling)
             gfx_mesh_cull((culling = p->one_sided) ? 1 : 0);
         bool feed = p->fx == 3 && venue_feed;
+        // (no live picture - the Vita's lighter modes, the screen in its own picture: switched off, not World Tour's
+        // test card, which was the colour bars behind the drummer at Tesla's Coil)
+        static Tex * off;
+        if (p->fx == 3 && !venue_feed && !off) {
+            static const uint8_t dark[4] = {14, 16, 22, 255};
+            off = tex_rgba(dark, 1, 1, 0);
+        }
+        Tex * own = p->fx == 3 && !venue_feed && off ? off : p->tex;
         // (blooming: what doesn't light itself only hides what's behind it)
         bool dark = venue_bloom && !p->glow && !p->fx;
         if (dark)
             gfx_color_write(false);
         if (feed)
             gfx_tex_flip(true);
-        gfx_mesh_vbo(mv, feed ? venue_feed : p->tex, w->vb_xyz, p->xyz, w->vb_uv, p->uv, 8, w->vb_col, p->col, w->vb_idx, p->idx,
+        gfx_mesh_vbo(mv, feed ? venue_feed : own, w->vb_xyz, p->xyz, w->vb_uv, p->uv, 8, w->vb_col, p->col, w->vb_idx, p->idx,
                      p->tc * 3);
         if (feed)
             gfx_tex_flip(false);
