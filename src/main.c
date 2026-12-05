@@ -1756,10 +1756,21 @@ static void main_menu(void)
     // container_pos offsets), 200 grey till chosen, the chosen one in its fire face
     // (on World Tour's 1280 x 720 page: from (640, 100) down 85 a word, each stepped -160, 0, 20, -60, 0, -40, 0, -40;
     // here on our 960 x 544 page, its ten words closer together to fit)
-    static const float stagger[10] = {-120, 0, 15, -45, 0, -30, 0, -30, 10, -15};
-    const float mid = SCREEN_W / 2, top = 75, step = n > 1 ? fminf(64, (SCREEN_H - 30 - top) / (n - 1)) : 64;
+    // On the set's own page (seen from its camera it's a quarter of the screen) the words came out 14 px high, a
+    // crowd's hand over the last of them (the user: "the menu could use work"): flat over the set's right half instead,
+    // as big as World Tour's own read on its screen, its steps kept, a dark breath behind the column
+    static const float stagger[10] = {-72, 0, 9, -27, 0, -18, 0, -18, 6, -9};
+    const float mid = SCREEN_W * 0.68f, top = 46, step = n > 1 ? fminf(64, (SCREEN_H - 190 - top) / (n - 1)) : 64;
     float page[16], H[9];
-    bool on_page = stage && wt_page_matrix(page, H);
+    bool on_page = false;
+#ifndef __vita__
+    if (getenv("GHV_MENUPAGE"))
+        on_page = stage && wt_page_matrix(page, H);     // tests: the words on the page, as they were
+#endif
+    if (stage && !on_page) {
+        const Sprite * glow = atlas_get(res.game, "glow");
+        gfx_sprite(glow, mid - 260, top - 80, 520, step * (n - 1) + 170, RGBA(0, 0, 0, 200));
+    }
     if (stage) {
         Font * fire = res.fire ? res.fire : res.title;
         for (int i = 0; i < n; i++) {
@@ -1777,16 +1788,16 @@ static void main_menu(void)
                 tap_item(lx, ty, rx - lx, by - ty, i - menu_index);
                 gfx_2d_matrix(page);
             } else
-                tap_item(0, y - 4, 520, step, i - menu_index);
+                tap_item(mid - 220, y - step / 2, 440, step, i - menu_index);
             if (on) {
                 // a dark breath behind it, as World Tour's lit words sit on its dim set
                 const Sprite * glow = atlas_get(res.game, "glow");
                 // (on World Tour's page the words are big, its 85 px apart of 720: its own size there)
-                float big = on_page ? 58 : 46, wb = font_width(fire, items[i], big);
+                float big = on_page ? 58 : 40, wb = font_width(fire, items[i], big);
                 gfx_sprite(glow, x - wb * 0.75f, y - 30, wb * 1.5f, big * 2.25f, RGBA(0, 0, 0, 170));
                 font_draw_shadow(fire, items[i], x, y - (on_page ? 12 : 8), big, WHITE, ALIGN_CENTER);
             } else
-                font_draw_shadow(res.title, items[i], x, y, on_page ? 42 : 32, RGBA(200, 200, 200, 250), ALIGN_CENTER);
+                font_draw_shadow(res.title, items[i], x, y, on_page ? 42 : 27, RGBA(200, 200, 200, 250), ALIGN_CENTER);
             if (i == M_DAILY && songs_count()) {
                 char d[32] = "";
                 int st = daily_streak();
@@ -1794,7 +1805,7 @@ static void main_menu(void)
                     snprintf(d, sizeof(d), "done  %d day%s", st, st == 1 ? "" : "s");
                 else if (st)
                     snprintf(d, sizeof(d), "%d day streak", st);
-                font_draw_shadow(res.ui, d, x + font_width(on ? fire : res.title, items[i], on ? (on_page ? 58 : 46) : (on_page ? 42 : 32)) / 2 + 14,
+                font_draw_shadow(res.ui, d, x + font_width(on ? fire : res.title, items[i], on ? (on_page ? 58 : 40) : (on_page ? 42 : 27)) / 2 + 14,
                                  y + 10, on_page ? 24 : 18,
                                  daily_done_today() ? RGBA(130, 230, 130, 255) : RGBA(255, 220, 150, 255), ALIGN_LEFT);
             }

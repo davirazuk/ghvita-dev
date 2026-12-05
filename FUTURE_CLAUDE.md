@@ -75,6 +75,9 @@ venues when star power active, research".
   black sheet over half the WT logo). The rest of the logo ("World Tour") was hidden by the set's fire sheets (parts
   0-2, shader 9224d2a1 = a 9x9 30 fps flipbook, name unknown): mostly transparent but writing depth. Import now makes
   them flipbooks with blend 0x0b (added, no depth). DISC_UI_VER 7. GHV_V3ONLY="lo hi" + GHV_V3LOG found them.
+- Main menu list (user: "the menu could use work"): the words on WT's 3D page came out ~14 px and the crowd's hand
+  and the player card covered EXIT. Now flat over the set at x 68%, 27 px (chosen 40 px fire), top 46, ends above
+  the player card; GHV_MENUPAGE=1 puts them back on the page for tests.
 - Light show beams (venue3d_draw_beams): were 0.55 alpha a face, 30 of WT's house lights (2.5 m wide at the end)
   stacking into solid yellow/green slabs over the band. Now face^2 squared again x 0.16, faded out within 1.5-5 m
   of the lens. GHV_NOBEAMS / GHV_BEAMLOG to test. Plug In Baby frame 680 at scifi is the worst case.
