@@ -89,7 +89,9 @@ venues when star power active, research".
   the head held from the hi-hat loop. Idle: the NoTempo clip squeezed whole into 8 frames -> now a 60-150 frame
   stretch that closes on itself (66 from 474, off 0.027). Test switches: GHV_BANDONLY="drummer_x ..." (ghvdisc bakes
   only those, ~6 s each), GHV_DRUMGROOVE=n, GHV_FRAMELOG. Best view: GHV_VIEW=1 GHV_CAMYAW=-70 GHV_CINE="0 0";
-  Plug In Baby's drums start at 15.7 s. All 22 drummers checked mid-beat: both arms play (izzy too).
+  Plug In Baby's drums start at 15.7 s. All 22 drummers checked mid-beat: both arms play; izzy's collapsing left arm and black jacket shard are gone
+  with the whole-loop bake (checked idle + playing). Test-data trap: a GHV_BANDONLY bake's band.txt lists only
+  those rockers - link the full one back or the band falls to vocalist_4 etc.
 - Tesla's Coil (scifi) colour bars behind the drummer = the jumbotron's own texture 678e073b (WT's test card) shown
   whenever there's no live feed (GHV_CINE tests, vita_lite, light_fx, the jumbotron's own pass). band3d.c now draws an
   fx 3 part without a feed as a dark switched-off screen. disc.c also flags other small parts whose texture is a test
