@@ -24,6 +24,25 @@
   RULE FROM NOW: an importer change that alters band/venue output must re-bake assets/disc in the same push (ghvdisc
   DATA ISO, then copy, keeping the drummers), or players never see it. disc_unpack_bake rewrites changed files on
   the next build, so devices pick it up by updating.
+  ALSO bump assets/disc/import.txt with DISC_IMPORT_VER, or every device with only the bake wants an ISO.
+
+### The drummer keeps time (import version 18)
+
+- The drummer played one stroke per note (6 drums x 8 frames): only an arm moved, the body still, through every hi-hat
+  bar. World Tour's drummer plays phrases from stances (L_DRUM_Loops_Standard_anims: 186 clips, Drum_Andy_<from>_2_
+  <phrase>_<to>_120: HS/RS/SS/C2S/T1S/T3S stances, fills, crash combos). First step done: a drummer .b3d now has 128
+  frames: 64-95 a bar of HS_100_01 (hi-hat groove) and 96-127 a bar of RS_100_01 (ride groove), 32 steps each from
+  loop_start, turned by snare_shift so the left stick's snare hit lands on beats 2 and 4 (the ride's was a third of a
+  beat early). game.c drum_groove(): a beat back to half a beat on, only hi-hat/ride cymbals + snare/kick -> the
+  groove on the bar's phase (on a curve, as the guitars' steps); a tom, crash or tom-flagged pad -> the old strokes.
+  A 64-frame drummer (old bake) keeps the strokes. Checked: Dammit/Hot For Teacher switch groove/strokes at the fills,
+  hands land on the beat, nothing broken in renders (GHV_CINE="-1 0" shows the kit; "0 0"/"1 0" only the shells).
+- Same push: band3d re-baked from the import (22 drummers +0.4 MB each; their far bodies gain the sticks; songs.txt
+  drops the left-handed Jimi clips the bake still had for purplehaze/windcriesmary, as 66d4729 meant).
+- Next for the drummer: the transition clips between stances (fills into crash, etc.) instead of the single strokes;
+  12 songs have their own pack (L_DRUM_Loops_{1ArmdScior,BYOB,FloatOn,FrkOnLsh,JessiesGrl,Misery,Overkill,
+  PullMeUnder,Satchboogie,Soul_Doubt,kill,scream}_anims), BYOB with full-song captures D_Andy_BYOB_Fullsong_01-04.
+  Venue accuracy is still open too.
 
 
 ## 2026-12-05 (later): teleporting band, singers, Ozzy, hair, browser saves

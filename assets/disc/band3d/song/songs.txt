@@ -328,7 +328,6 @@ pullmeunder 3 0 c1574924
 pullmeunder 3 1 71b60326
 pullmeunder 1 0 6e3d231d
 pullmeunder 1 1 e5dda993
-purplehaze 2 0 07473cca
 purplehaze 2 1 d7c9c898
 purplehaze 3 0 a8e8742d
 purplehaze 3 1 0b765046
@@ -490,7 +489,6 @@ whativedone 3 0 f3bae713
 whativedone 3 1 bb971a44
 whativedone 1 0 ce3e7eb9
 whativedone 1 1 4fd46118
-windcriesmary 2 0 0b985637
 windcriesmary 2 1 527d6b68
 windcriesmary 3 0 ad032cce
 windcriesmary 3 1 f794bbac

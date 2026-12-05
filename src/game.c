@@ -123,6 +123,7 @@ typedef struct {
     // the 3D drummer: the frame a stroke began from (another drum's stroke ended somewhere else: he snapped there), and
     // the frame shown last
     int drum_from, drum_last;
+    int drum_groove;                    // keeping time on the hi-hat (0) or the ride (1), or stroke by stroke (-1)
     // the frame they were last in out of a jump (and whether the wilder loop's): a jump's begun from it
     int rest_f;
     bool rest_alt;
@@ -3345,6 +3346,38 @@ static int band_cell(int r, const BandPart * b, double beat)
     return row * cols + land + (int)at;
 }
 
+// what the drummer's doing about now (a beat back, half a beat on): keeping time on a cymbal, the hi-hat (0) or the
+// ride (1), with only the snare and the kick besides, so he plays World Tour's groove on the beat; or hitting toms and
+// crashes, a fill, stroke by stroke on the notes (-1). Snare and kick alone keep what he was doing. No chart: the hi-hat
+static int drum_groove(BandPart * b, double beat_len)
+{
+    const Part * p = b->part;
+    if (!p)
+        return 0;
+    double from = G.t + BAND_LEAD - beat_len, to = G.t + BAND_LEAD + beat_len * 0.5;
+    int hh = 0, ride = 0, other = 0;
+    int i0 = b->next;
+    while (i0 > 0 && p->notes[i0 - 1].time / 1e6 >= from)
+        i0--;
+    for (int i = i0; i < p->note_count && p->notes[i].time / 1e6 <= to; i++) {
+        const Note * n = &p->notes[i];
+        int fr = n->frets;
+        hh += (fr & 2) && !(n->flags & NOTE_TOM_Y);
+        ride += (fr & 4) && !(n->flags & NOTE_TOM_B);
+        other += ((fr & 2) && (n->flags & NOTE_TOM_Y)) || ((fr & 4) && (n->flags & NOTE_TOM_B)) || (fr & 8) || (fr & 16);
+    }
+    int was = b->drum_groove;
+    if (other)
+        b->drum_groove = -1;
+    else if (hh || ride)
+        b->drum_groove = ride > hh ? 1 : 0;
+#ifndef __vita__
+    if (was != b->drum_groove)
+        plat_log("band: drummer %s at %.2f", b->drum_groove < 0 ? "strokes" : b->drum_groove ? "ride groove" : "hi-hat groove", G.t);
+#endif
+    return b->drum_groove;
+}
+
 // The singer with no part charted for her: the recording's own singing, from its vocals stem (read a third of a second
 // ahead, so the mic's up for the first word), held through a breath between lines. A song with no vocals stem (or a
 // silent one): its sections, the verses and choruses sung, the intros, solos and instrumental breaks not.
@@ -3776,7 +3809,25 @@ static void draw_band(double beat)
             // where the jump's frames are: after the groove's steps x 3 (48 in a 16-step loop)
             int jo = r >= 2 && !alt3 ? 3 * band3d_steps(m3) - 48 : 0;
             d3.fa = d3.fb = f;
-            if (r == 0 && f < 48 && f == bp->cell) {
+            int groove = r == 0 && jump_f < 0 && f < 48 && f == bp->cell && band3d_frames(m3, false) >= 128
+                             ? drum_groove(bp, beat_len) : -1;
+            if (groove >= 0) {
+                // keeping time: World Tour's groove on that cymbal, a bar in 32 steps on the song's beat, on a curve
+                // from step to step as the guitarists' are (64-95 the hi-hat's, 96-127 the ride's)
+                int base = 64 + groove * 32;
+                double p32 = phase * 32;
+                int st = (int)floor(p32) % 32;
+                if (st < 0)
+                    st += 32;
+                d3.fa = base + st;
+                d3.fb = base + (st + 1) % 32;
+                d3.wb = (float)(p32 - floor(p32));
+                d3.spline = true;
+                d3.fp = base + (st + 31) % 32;
+                d3.fn = base + (st + 2) % 32;
+                spline_fa = d3.fa, spline_fb = d3.fb;
+                bp->drum_from = -1;
+            } else if (r == 0 && f < 48 && f == bp->cell) {
                 // a stroke: between its frames as far as it's got. A new one (another drum's, or the same again) comes
                 // from where the last left him, mixed into its own frames as the stick winds up, all its own by the time
                 // it lands: each began at its own first frame, and he snapped from one drum's pose to the next's (a

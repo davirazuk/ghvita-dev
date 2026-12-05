@@ -2631,6 +2631,34 @@ static int lowest_hand(const BSke * s, const BClip * c, const char * side, int f
     return best;
 }
 
+// A groove's bar on the song's beat: the left stick's snare hits (where it comes down fastest, over 9 frames) on beats
+// 2 and 4. The frames from where the loop closes put them anywhere: the ride's a third of a beat early. The frames to
+// move the bar by (its loop, from its start, wrapping round)
+static int snare_shift(const BSke * s, const BClip * c, int st, int span)
+{
+    int t = ske_bone(s, "bone_ik_hand_slave_l");
+    if (t < 0 || span < 16)
+        return 0;
+    static BPose p;
+    float y[400];
+    int n = span < 400 ? span : 400;
+    for (int f = 0; f < n; f++) {
+        pose_bind(&p, s);
+        pose_clip(&p, c, (float)(st + f), false);
+        pose_world(&p);
+        y[f] = p.wt[t][1];
+    }
+    int hit = 0;
+    float best = -1e9f;
+    for (int f = 0; f < n; f++) {
+        float drop = y[(f + n - 9) % n] - y[f];
+        if (drop > best)
+            best = drop, hit = f;
+    }
+    int half = span / 2, sh = ((hit - span / 4) % half + half) % half;
+    return sh > half / 2 ? sh - half : sh;
+}
+
 // one rocker in one role: their parts, their pictures, 64 frames of World Tour's own clips; false: not made
 // The frames, as game.c takes them: guitars 16 steps of a bar x 3 strum places then 16 of the jump; the singer 32 of
 // a bar singing, 16 of another, 16 more; the drummer 6 strokes x 8 (snare, hi-hat, tom, crash, floor tom, hi-hat and
@@ -3441,11 +3469,13 @@ static bool build_rocker(Disc * d, const BWho * w, const char * dir, BSke ske[4]
         if (mesh)
             rocker_part(d, mesh, none, desc, dir, tag, &outs, NULL, head_tone, -1);
     }
-    enum { NF = 64 };
+    // (a drummer has 64 more: a bar of World Tour's hi-hat groove, 32 steps, then a bar of its ride groove)
+    enum { NF = 64, NF_DRUM = 128 };
+    const int nf = w->role == 0 ? NF_DRUM : NF;
     float soff[3] = {0, 0, 0};
     if (w->role >= 2 && !strum_offset(s, &outs, soff))
         soff[0] = soff[1] = soff[2] = 0;
-    float (*mats)[BBONES][12] = malloc(NF * sizeof(*mats));
+    float (*mats)[BBONES][12] = malloc(NF_DRUM * sizeof(*mats));
     ok = mats != NULL && outs.n > 0;
     static BPose p;
     static BLayers lay;
@@ -3631,10 +3661,24 @@ static bool build_rocker(Disc * d, const BWho * w, const char * dir, BSke ske[4]
             reach(&p, s, "bone_ik_hand_slave_");
             pose_skin(&p, mats[56 + k]);
         }
+        // the grooves World Tour's drummer keeps time with, a bar each in 32 steps from where its loop closes on
+        // itself: the hi-hat's (64-95) and the ride's (96-127). The game plays them on the song's beat while the
+        // part keeps time on that cymbal (the strokes above only for the crashes, toms and fills): stroke by stroke,
+        // his body never moved, only an arm came down on each note
+        static const int groove[2] = {1, 5};
+        for (int g = 0; g < 2; g++) {
+            int st = loop_start(&cl[groove[g]], s, span), shift = snare_shift(s, &cl[groove[g]], st, span);
+            for (int k = 0; k < 32; k++) {
+                pose_bind(&p, s);
+                pose_clip(&p, &cl[groove[g]], (float)st + fmodf((float)k * span / 32 + shift + span, (float)span), false);
+                reach(&p, s, "bone_ik_hand_slave_");
+                pose_skin(&p, mats[64 + g * 32 + k]);
+            }
+        }
     }
     char path[700];
     snprintf(path, sizeof(path), "%s%s.b3d", dir, name);
-    ok = ok && write_b3d(path, &outs, mats, NF, s, kit, &lay);
+    ok = ok && write_b3d(path, &outs, mats, nf, s, kit, &lay);
     if (ok) {
         char fdir[700], fpath[760];
         snprintf(fdir, sizeof(fdir), "%sfar/", dir);
