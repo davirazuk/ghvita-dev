@@ -488,7 +488,9 @@ static long read_parts(B3Mesh * mesh, int nparts, int nbones, const uint8_t * d,
             bool all = hair_alone(tex);
             bool wt_tex = disc_band_dir() && !strncmp(model_tex, disc_band_dir(), strlen(disc_band_dir()));
             bool inst_all = inst_alone(tex);
-            if (!nr && load_dye && wt_tex)
+            // (always: the hair's own fading ends need its places, dyed or not - without them every strand was made
+            // solid and the tips stood out as dark blades across the face)
+            if (!nr && wt_tex)
                 nr = wt_places(p, tex, ROCK_HAIR, rects, &all);
             if (!ni && wt_tex && (load_inst || gfx_load_state()))
                 ni = wt_places(p, tex, ROCK_INST, irects, &inst_all);
@@ -3200,7 +3202,20 @@ void band3d_song(Band3D * m, const char * rocker, const char * song)
     }
     snprintf(m->song, sizeof(m->song), "%s", song);
     int role = !strncmp(rocker, "guitarist_", 10) ? 2 : !strncmp(rocker, "bassist_", 8) ? 3 : !strncmp(rocker, "vocalist_", 9) ? 1 : -1;
-    if (!song[0] || role < 0)
+    // (a woman on guitar or bass keeps her own loop: the songs' loops are men's motion capture, and on her they hunched
+    // her over the instrument with her arms thrown out - Hayley on bass)
+    if (role >= 2 && song[0] && disc_band_dir()) {
+        char rp[800];
+        snprintf(rp, sizeof(rp), "%ssong/%s.rig", disc_band_dir(), rocker);
+        FILE * rf = fopen(rp, "rb");
+        int32_t h[4] = {0, 0, 0, 0};
+        if (rf) {
+            if (fread(h, 4, 4, rf) == 4 && !memcmp(h, "RIG1", 4))
+                m->female = h[3] != 0;
+            fclose(rf);
+        }
+    }
+    if (!song[0] || role < 0 || (role >= 2 && m->female))
         return;
     // a guitarist's or bassist's loop at 48 steps a bar (every third of World Tour's frames), when the model's own is
     // the usual 16-step one; a singer's as the model has it
