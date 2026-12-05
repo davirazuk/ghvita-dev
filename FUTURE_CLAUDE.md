@@ -12,6 +12,16 @@
 - Local PC: ISO at ~/ghwt-disc/GHWT360.iso (sha256 ok), work dir ~/ghwt-work. It's the user's desktop: heavy jobs with
   nice -n 19 ionice -c3 and few threads (a full-CPU disc scan lagged them).
 - Still asked for (user, "very important"): the band's animation (the drummer especially) and venue accuracy.
+- **THE SHIPPED BAKE WAS STALE** (user: "my version seems downgraded, tons of stuff fixed but isn't"). assets/disc
+  was last made 12-02 (8d9bbe4); every importer fix since (48-step loops, Jimi loops, arms' reach, hair, highways...)
+  only reached a device that imported its own disc. Devices with the bake (stamp 17 >= DISC_IMPORT_VER 16) never
+  re-import. Refreshed from a fresh import of the user's ISO: 51 guitarist/bassist .b3d, the 6 white 113-byte
+  highways (hw_axel/drum/johnny/ripper/satan/xavier) removed. Venues and songshow were identical.
+  **Drummers kept as shipped**: 14 of them have one more part (+7348 bytes, the held sticks) that 8d9bbe4 added to the
+  files by hand - the importer does NOT make them. Before re-baking drummers, teach the importer the sticks.
+  RULE FROM NOW: an importer change that alters band/venue output must re-bake assets/disc in the same push (ghvdisc
+  DATA ISO, then copy, keeping the drummers), or players never see it. disc_unpack_bake rewrites changed files on
+  the next build, so devices pick it up by updating.
 
 
 ## 2026-12-05 (later): teleporting band, singers, Ozzy, hair, browser saves
