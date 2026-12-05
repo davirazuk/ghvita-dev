@@ -1433,3 +1433,10 @@ the WT layout - get their specifics or Vita shots); releases; keep the PC copy u
   threw the arm above the head - the IK stays.
 - User still says Pandora wrong ("body/pose glitch, how she moves, her look") but had NONE of today's drummer fixes
   (their data import.txt 22 until a release with 21a51ee lands). Re-check with their screenshot after they update.
+- VENUE LIGHT x2: WT vertex colours are Neversoft's (128 = full; metalfest/hob max 255, ~20% of parts > 128). The baked
+  curve is now y = 2x (GHV_VCURVE "1 2"); the old x^1.7*1.5 made 128 -> 46%: every venue half WT's brightness. Checked
+  scifi/metalfest: closer to the footage. Metalfest's sky still dark/green where Dammit's footage (it IS metalfest:
+  truss, speaker walls, the stage-front panels) has an orange sunset - next.
+- member_spot crashed on a venue with no marks (soundcheck, tests only: it's the menu's stage) - guarded.
+- Parallel test runs sharing one GHV_DATA segfault at quit (they write the same files): run them serially or give
+  each its own data copy. Not a player bug (serial gdb runs are clean).

@@ -3003,11 +3003,12 @@ void venue3d_draw(Venue3D * v, const Band3DDraw * cam, const float tint[3])
         int t[3], am[3];
         for (int c = 0; c < 3; c++)
             t[c] = (int)(tint[c] * 256), am[c] = (int)(venue_amb[c] * 255);
-        // the baked light on a curve: World Tour's room is dark, its lamps' pools bright (taken as it is, the walls
-        // came out an even grey - the user: "os fundo tbm", set beside its footage)
+        // the baked light as World Tour's engine takes it: its vertex colours are Neversoft's, 128 = full light and
+        // above it brighter (a fifth of every venue's parts go past 128), so the light is doubled. The old curve
+        // (x^1.7 * 1.5) left a 128 at 46%: every venue half as bright as World Tour's footage, murky and grey
         static uint8_t curve[256];
         static float cg = -1, ck;
-        float g = 1.7f, kk = 1.5f;
+        float g = 1.0f, kk = 2.0f;
 #ifndef __vita__
         if (getenv("GHV_VCURVE"))
             sscanf(getenv("GHV_VCURVE"), "%f %f", &g, &kk);

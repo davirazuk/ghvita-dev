@@ -1015,6 +1015,13 @@ static bool shot_fits(const float (*mk)[3])
 
 static void member_spot(int r, float m[3])
 {
+    if (!G.marks) {
+        // (a venue with no marks for its picture - World Tour's soundcheck: the game crashed reading them)
+        m[0] = SCREEN_W * (0.2f + 0.2f * r);
+        m[1] = SCREEN_H * 0.55f;
+        m[2] = 60;
+        return;
+    }
     m[0] = G.marks[r][0];
     m[1] = G.marks[r][1];
     m[2] = G.marks[r][2];
