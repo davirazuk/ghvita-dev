@@ -82,6 +82,9 @@ venues when star power active, research".
   neon, parts 8/119/195/196/210) were baked light x tint (~90/255): now full 255 (GHV_GLOWLIT=1 = old). Venue baked
   light on a curve pow(l,1.7)*1.5 (GHV_VCURVE="g k"; small effect). Crowd tint 0.42+0.35*stage -> 0.16+0.3*stage
   (WT crowd = dark silhouettes). GHV_V3LOG now prints glow/alpha/fx/mean light per part.
+  Lamps then "no lugar errado": their middles were ON the board's edge line (half over the highway); WT's sit on
+  the rail just outside -> project(-HALF_W - 0.14f, ...) (GHV_LAMPOUT to test). Checked at the same frame height as
+  Dammit footage t=160 s: x4 and column line up.
   Still different from WT: wide shots from the back of the hall (WT's footage is mostly close to the stage), stage
   light pools/saturation weaker, WT highway steeper/shorter on screen.
 - Main menu list (user: "the menu could use work"): the words on WT's 3D page came out ~14 px and the crowd's hand

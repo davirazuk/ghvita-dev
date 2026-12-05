@@ -9004,8 +9004,15 @@ static void draw_rail_meter(void)
     const float w0[2] = {874.5f, 565.3f}, w1[2] = {835.1f, 500.8f};
     float r0[2], r1[2];
     // (World Tour's own: small bulbs right on the rail. Bigger, glowing ones off the edge were "even worse" - the user)
-    project(-HALF_W, 0, 0.84f, &r0[0], &r0[1]);
-    project(-HALF_W, 0, 1.93f, &r1[0], &r1[1]);
+    // (their middles just outside the board's edge, on the rail itself as in its footage: on the edge they sat half
+    // over the board - the user: "ta no lugar errado")
+    float out = 0.14f;
+#ifndef __vita__
+    if (getenv("GHV_LAMPOUT"))
+        out = (float)atof(getenv("GHV_LAMPOUT"));
+#endif
+    project(-HALF_W - out, 0, 0.84f, &r0[0], &r0[1]);
+    project(-HALF_W - out, 0, 1.93f, &r1[0], &r1[1]);
     float dx = w1[0] - w0[0], dy = w1[1] - w0[1], ex = r1[0] - r0[0], ey = r1[1] - r0[1];
     float d2 = dx * dx + dy * dy;
     if (d2 < 1)
