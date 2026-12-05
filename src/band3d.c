@@ -2222,6 +2222,7 @@ typedef struct {
 
 static Job jobs[4];
 static bool worker_on;
+static int worker_stop, workers_live;   // __atomic: the game quitting (the workers ran on into SDL shut down and crashed)
 
 // two workers share the band (a member each at a time, claimed: 1 asked -> 3 being posed -> 2 done): one posing all
 // four fell behind on the Vita, and the band moved in jerks
@@ -2230,7 +2231,8 @@ static int worker(void * arg)
     int me = (int)(intptr_t)arg;
     uint64_t spent = 0;
     int posed = 0, verts = 0;
-    for (;;) {
+    __atomic_add_fetch(&workers_live, 1, __ATOMIC_ACQ_REL);
+    while (!__atomic_load_n(&worker_stop, __ATOMIC_ACQUIRE)) {
         bool did = false;
         for (int i = 0; i < 4; i++) {
             int expect = 1;
@@ -2253,7 +2255,17 @@ static int worker(void * arg)
         if (!did)
             plat_sleep_us(1000);
     }
+    __atomic_sub_fetch(&workers_live, 1, __ATOMIC_ACQ_REL);
     return 0;
+}
+
+void band3d_quit(void)
+{
+    if (!worker_on)
+        return;
+    __atomic_store_n(&worker_stop, 1, __ATOMIC_RELEASE);
+    for (int i = 0; i < 500 && __atomic_load_n(&workers_live, __ATOMIC_ACQUIRE) > 0; i++)
+        plat_sleep_us(2000);            // (a pose takes a few ms; at most a second)
 }
 
 // a model about to go: off the worker's hands first

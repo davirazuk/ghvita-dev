@@ -82,6 +82,7 @@ void band3d_shadow(const Band3D * m, const Band3DDraw * d, uint32_t col, float r
 // no new one asked (one asked for the screen's camera lit the stage's view from the wrong side)
 void band3d_reuse(bool on);
 void band3d_end(void);
+void band3d_quit(void);             // stops the posing workers (before the platform shuts down)
 
 // World Tour's venue as a model (assets/venue3d/<zone>.v3d), in the stage's axes: drawn through the band's camera
 typedef struct Venue3D Venue3D;

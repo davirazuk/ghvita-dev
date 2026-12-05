@@ -1715,6 +1715,7 @@ static void main_menu(void)
         else if (which == M_ROCKERS)
             go(S_ROCKERS);
         else {
+            band3d_quit();
             plat_quit();
             exit(0);
         }
@@ -10324,6 +10325,7 @@ int main(void)
         } else
             plat_swap();
     }
+    band3d_quit();
     plat_quit();
     return 0;
 }
