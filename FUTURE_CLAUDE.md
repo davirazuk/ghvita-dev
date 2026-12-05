@@ -1417,3 +1417,7 @@ the WT layout - get their specifics or Vita shots); releases; keep the PC copy u
   song/ identical) -> copied into assets/disc/band3d, assets/disc/import.txt = 23. Rendered Pandora from the
   shipped file: whole grooves, both arms.
 - CHECK AFTER EVERY [release] that touches disc*.c/disc_band.inc: assets/disc/import.txt == DISC_IMPORT_VER.
+- Same night, vs the Toy Boy scifi footage (t_13/t_18): WT's crowd is black silhouettes, ours were beige dummies ->
+  crowd tint 0.03 + 0.08*stage + 0.03*amb (GHV_CROWDK "b s a"); room ambient ak 0.15 / lk 0.95 (GHV_AMBK; 0.35/0.7
+  washed every venue green). Wide shots from the crowd ARE World Tour's own scifi cameras ("placed"): not a bug.
+- Isaac (not this repo): user's TBOI mods edited (Isaac Goes Live chat, OptionsMod hint, EID position); .orig backups.

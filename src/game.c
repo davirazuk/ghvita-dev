@@ -3139,7 +3139,7 @@ static void draw_cine_back(double beat, float pulse)
                 ls_ambient(amb);
             // (the show's coloured light reaching the room, against the room's own: at 0.12/0.85 every venue was one flat
             // grey-brown, the light show hardly on it - World Tour's rooms are dark and lit hard in the show's colours)
-            float ak = 0.35f, lk = 0.7f;
+            float ak = 0.15f, lk = 0.95f;      // (0.35/0.7 washed the whole room in the show's green)
 #ifndef __vita__
             if (getenv("GHV_AMBK"))     // tests: "ambient light" weights
                 sscanf(getenv("GHV_AMBK"), "%f %f", &ak, &lk);
@@ -3422,10 +3422,15 @@ static void draw_crowd3d(double beat)
         float tint[3], amb[3] = {0, 0, 0}, mid[3] = {(lo[0] + hi[0]) / 2, lo[1], (lo[2] + hi[2]) / 2};
         if (ls_ready())
             ls_ambient(amb);
+        float cb = 0.03f, cs = 0.08f, ca = 0.03f;     // (silhouettes: 0.16/0.3/0.12 still lit the near ones beige)
+#ifndef __vita__
+        if (getenv("GHV_CROWDK"))
+            sscanf(getenv("GHV_CROWDK"), "%f %f %f", &cb, &cs, &ca);
+#endif
         for (int i = 0; i < 3; i++)
             // (lit as the room round them is - which in World Tour's footage is near dark: silhouettes against the
             // stage, the show's colour on them. 0.42 + 0.35 had them lit grey dummies)
-            tint[i] = fminf(1.1f, 0.16f + 0.3f * G.stage_col[i] + 0.12f * amb[i]);
+            tint[i] = fminf(1.1f, cb + cs * G.stage_col[i] + ca * amb[i]);
         static unsigned crowd_n;
         if (vita_lite < 3 && (vita_lite < 2 || (++crowd_n & 1))) {
             band3d_begin(false);
