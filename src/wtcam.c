@@ -116,7 +116,9 @@ bool wtcam_load(const char * zone)
         if (!W.shot[i].ncam)
             W.shot[i].ctl = -1;
     plat_log("wtcam: %s: %d shots in %d arrays", zone, W.nshot, W.narr);
-    return W.nshot > 0;
+    // a venue with only a couple (Tool's: two, both looking past the band) can't carry a song: the game's own director
+    // there (with them the whole song was one close-up of the guitarist)
+    return W.nshot >= 4;
 }
 
 static int find_arr(const char * sfx)

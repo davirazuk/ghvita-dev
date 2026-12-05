@@ -2790,9 +2790,17 @@ static void download_screen(void)
         ui_sound(SND_UI_SELECT);
     }
     if (pressed & (BTN_L | BTN_R)) {
+#ifdef __EMSCRIPTEN__
+        // RhythmVerse and the hosts its files are on don't let a web page ask them (no CORS): the browser turned every
+        // request down and the list stayed empty. Chorus Encore does
+        dl_site = DL_CHORUS;
+        say("RhythmVerse can't be reached from a browser: use Chorus Encore here, or the Vita, phone or PC game");
+        ui_sound(SND_UI_BACK);
+#else
         dl_site = (dl_site + 1) % DL_SITES;
         dl_new_search();
         ui_sound(SND_UI_MOVE);
+#endif
     }
     if (pressed & BTN_TRIANGLE) {
         plat_log("search: keyboard open");
