@@ -3499,12 +3499,18 @@ static void draw_band(double beat)
     static const int order_stage[4] = {0, 1, 3, 2}, order_line[4] = {0, 3, 2, 1};
     const int * order = cine ? order_line : order_stage;
     double bpm = G.t > 0 ? (chart_quarters(G.chart, G.t + 0.5) - chart_quarters(G.chart, G.t)) * 120 : 120;
-    double speed = 1;
-    while (bpm > 1 && bpm * speed > 150)
-        speed *= 0.5;
-    while (bpm > 1 && bpm * speed < 70)
-        speed *= 2;
-    // the loop is locked to the song's beat
+    // the loop's speed against the song's: halved or doubled only once the tempo is well past either end (chosen afresh
+    // each frame, a song at 150 flipped it every frame - the band's loops jumped between two places in them, the
+    // singer teleporting from pose to pose)
+    static double speed = 1;
+    if (G.t <= 0)
+        speed = 1;                      // (a new song starts afresh)
+    else if (bpm > 1) {
+        while (bpm * speed > 165)
+            speed *= 0.5;
+        while (bpm * speed < 62)
+            speed *= 2;
+    }
     double phase = beat > 0 ? fmod(beat * speed, 4) / 4 : 0, beat_len = 60 / (bpm > 1 ? bpm : 120);
     // they move to the song: how loud it is now, on the beat, more as the crowd comes round; Star Power and streaks
     // make everybody jump, and whoever plays your part answers each hit and flinches at each miss
