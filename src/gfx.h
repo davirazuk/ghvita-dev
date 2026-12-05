@@ -21,6 +21,7 @@ typedef struct {
     unsigned int id;
     int w, h;
     long long bytes;            // its share of graphics memory (gfx_tex_bytes)
+    bool flip_v;                // its first row is its bottom (a picture drawn into: sprite_whole turns it up)
 } Tex;
 
 // a region of a texture (an atlas entry); w and h in pixels

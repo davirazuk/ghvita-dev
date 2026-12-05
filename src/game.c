@@ -659,6 +659,137 @@ void game_force_venue(const char * zone)
 }
 
 // the song's venue: each song always plays the same one (like YargLook's pick), or as the options say
+// ---- the picture band's venue, remastered: World Tour's own venue (the player's disc's 3D model) photographed through
+// its own wide camera shots as the song loads, instead of the old flat pictures. Each shot twice: the room as its
+// lamps light it, and its lights alone (what lights itself, as the bloom has it), which the stage tints with the show's
+// colour as it always tinted the pictures' glow. The band's marks are the model's own, where the shot's lens puts them.
+// The model is let go again: the song plays on the pictures
+static Tex * pic_tex[VENUE_SHOTS], * pic_glow[VENUE_SHOTS];
+static float pic_marks[VENUE_SHOTS][4][3];
+static char pic_zone[16];
+static int pic_n;
+
+static Band3DDraw disc_cam_draw(const DiscCam * c)
+{
+    float f[3] = {c->fwd[0], c->fwd[1], c->fwd[2]};
+    float yaw = atan2f(-f[0], -f[2]), pitch = asinf(f[1] < -1 ? 1 : f[1] > 1 ? -1 : -f[1]);
+    float d = 4, th = tanf(c->hfov * 0.5f * 3.14159265f / 180);
+    float cyw = cosf(yaw), syw = sinf(yaw), cp = cosf(pitch), sp = sinf(pitch);
+    float fa[3] = {-syw * cp, -sp, -cyw * cp};
+    Band3DDraw cam = {.cx = SCREEN_W * 0.5f, .cy = SCREEN_H * 0.5f, .ppm = SCREEN_W / (2 * d * th), .cam_yaw = yaw,
+                      .cam_pitch = pitch, .cam_dist = d};
+    for (int i = 0; i < 3; i++)
+        cam.pos[i] = -(c->eye[i] + fa[i] * d);
+    return cam;
+}
+
+static int venue_pictures(const char * zone)
+{
+    if (pic_n && !strcmp(pic_zone, zone))
+        return pic_n;
+    pic_n = 0;
+    pic_zone[0] = 0;
+    if (!disc_venue_dir())
+        return 0;
+    char have[600];
+    snprintf(have, sizeof(have), "%s%s.v3d", disc_venue_dir(), zone);
+    FILE * f = fopen(have, "rb");
+    if (!f)
+        return 0;
+    fclose(f);
+    int64_t t0 = plat_now_us();
+    Venue3D * v = venue3d_load(zone);
+    // World Tour has no shot of the whole band (its wide ones leave someone out): the pictures' own four, as the old
+    // pictures had them (the wide one, from stage left, from stage right, low in front), aimed from the crowd's side at
+    // the band's own marks, backed off until all four stand in it
+    float mid[3] = {0, 0, 0}, front[3] = {0, 0, 0};
+    const float * mkp[4];
+    bool marks = v != NULL;
+    for (int r = 0; r < 4 && marks; r++)
+        marks = (mkp[r] = venue3d_mark(v, r)) != NULL;
+    if (marks) {
+        for (int r = 0; r < 4; r++)
+            for (int k = 0; k < 3; k++)
+                mid[k] += mkp[r][k] / 4;
+        // the crowd's way: from the drummer (at the back) through the front line's middle
+        for (int k = 0; k < 3; k += 2)
+            front[k] = (mkp[1][k] + mkp[2][k] + mkp[3][k]) / 3 - mkp[0][k];
+        float l = hypotf(front[0], front[2]);
+        if (l < 0.1f)
+            front[0] = 0, front[2] = 1, l = 1;
+        front[0] /= l, front[2] /= l;
+    }
+    static const float turn[VENUE_SHOTS] = {0, 0.42f, -0.42f, 0}, high[VENUE_SHOTS] = {2.6f, 2.2f, 2.2f, 1.2f},
+                       fov[VENUE_SHOTS] = {62, 56, 56, 66};
+    for (int pass = 0; pass < 2 && marks && !pic_n; pass++)
+        for (int sh = 0; sh < VENUE_SHOTS && pic_n < VENUE_SHOTS; sh++) {
+            float cs = cosf(turn[sh]), sn = sinf(turn[sh]);
+            float dir[3] = {front[0] * cs - front[2] * sn, 0, front[0] * sn + front[2] * cs};
+            Band3DDraw cam;
+            float mk[4][3];
+            bool ok = false;
+            for (float dist = 5; dist < 26 && !ok; dist += 0.5f) {
+                DiscCam c = {0};
+                c.hfov = fov[sh];
+                float at[3] = {mid[0], mid[1] + 1.1f, mid[2]};
+                for (int k = 0; k < 3; k++)
+                    c.eye[k] = at[k] + dir[k] * dist;
+                c.eye[1] = mid[1] + high[sh];
+                float fl = 0;
+                for (int k = 0; k < 3; k++)
+                    c.fwd[k] = at[k] - c.eye[k], fl += c.fwd[k] * c.fwd[k];
+                fl = sqrtf(fl);
+                for (int k = 0; k < 3; k++)
+                    c.fwd[k] /= fl;
+                cam = disc_cam_draw(&c);
+                bool seen = true;
+                for (int r = 0; r < 4 && seen; r++) {
+                    float head[3] = {mkp[r][0], mkp[r][1] + 2.0f, mkp[r][2]}, hx, hy, hp;
+                    seen = band3d_screen(&cam, mkp[r], &mk[r][0], &mk[r][1], &mk[r][2]) && mk[r][0] > 60 &&
+                           mk[r][0] < SCREEN_W - 60 && mk[r][1] < SCREEN_H - 20 && band3d_screen(&cam, head, &hx, &hy, &hp) && hy > 10;
+                }
+                ok = seen && (pass == 1 || shot_fits((const float (*)[3])mk));
+            }
+#ifndef __vita__
+            if (getenv("GHV_PICLOG"))
+                plat_log("pic shot %d pass %d: %s", sh, pass, ok ? "made" : "no fit");
+#endif
+            if (!ok)
+                continue;
+            int n = pic_n;
+            for (int k = 0; k < 2; k++) {
+                Tex ** t = k ? &pic_glow[n] : &pic_tex[n];
+                if (!*t && (*t = gfx_target_new(512, 256)))
+                    (*t)->flip_v = true;
+                if (!*t || !gfx_target_begin(*t)) {
+                    venue3d_free(v);
+                    return pic_n;
+                }
+                gfx_2d();
+                if (!k)
+                    gfx_rect_grad(0, 0, SCREEN_W, SCREEN_H, RGBA(14, 12, 26, 255), RGBA(4, 3, 8, 255));
+                static const float amb[3] = {0.16f, 0.14f, 0.2f}, lit[3] = {0.8f, 0.76f, 0.86f};
+                venue3d_ambient(amb);
+                band3d_begin(true);
+                venue3d_time(0);
+                venue3d_bloom(k == 1);
+                venue3d_draw(v, &cam, lit);
+                venue3d_bloom(false);
+                band3d_end();
+                gfx_2d();
+                gfx_target_end(*t);
+            }
+            memcpy(pic_marks[n], mk, sizeof(mk));
+            pic_n++;
+        }
+    venue3d_free(v);
+    if (pic_n)
+        snprintf(pic_zone, sizeof(pic_zone), "%s", zone);
+    plat_log("pictures: %s photographed in %d shots%s, %d ms", zone, pic_n, v ? "" : " (no model)",
+             (int)((plat_now_us() - t0) / 1000));
+    return pic_n;
+}
+
 static void pick_venue(const Song * song)
 {
     G.venue = G.venue_lights = G.venue_blur = NULL;
@@ -685,7 +816,7 @@ static void pick_venue(const Song * song)
     // pictures, and World Tour never played on them
     const char * wtz[64];
     int nwt = 0;
-    for (int i = 0; i < res.venue_count && nwt < 64 && disc_venue_dir() && !cfg.band_pictures; i++) {
+    for (int i = 0; i < res.venue_count && nwt < 64 && disc_venue_dir(); i++) {   // (pictures too: made from them)
         char have[600];
         snprintf(have, sizeof(have), "%s%s.v3d", disc_venue_dir(), res.venue_zones[i]);
         FILE * f = fopen(have, "rb");
@@ -797,6 +928,19 @@ static void pick_venue(const Song * song)
         }
         if (G.shots > 1)
             plat_log("loaded: %d venue shots %d ms", G.shots - 1, (int)((plat_now_us() - t0) / 1000));
+        // the picture band on World Tour's venue: its own pictures of it, made now from the disc's model
+        int np = cfg.band_pictures && !cfg.backdrop ? venue_pictures(zone) : 0;
+        if (np) {
+            for (int k = 0; k < np; k++) {
+                G.shot_tex[k] = pic_tex[k];
+                G.shot_glow[k] = pic_glow[k];
+                G.shot_marks[k] = (const float (*)[3])pic_marks[k];
+            }
+            G.shots = cfg.still_camera ? 1 : np;
+            G.venue = G.shot_tex[0];
+            G.venue_lights = G.shot_glow[0];
+            G.marks = G.shot_marks[0];
+        }
         if (cfg.no_band)
             memset(G.band, 0, sizeof(G.band));
         else

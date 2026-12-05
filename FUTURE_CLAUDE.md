@@ -60,6 +60,13 @@ venues when star power active, research".
   via gfx_color_write; beams + tesla drawn), x4 by BLEND_DOUBLE (GL_DST_COLOR, GL_ONE) twice, then after the venue
   adds it in 13 taps (centre + rings at 12/26 px), k 0.6 (GHV_BLOOMK). Off: Effects Light, vita_lite >= 1,
   GHV_NOBLOOM. Beams moved into cine_beams(). Not done: the noise grain, the UberScreenFX grade (no params on disc).
+- PICTURE MODE REMASTERED (user picked "pictures made from WT"): game.c venue_pictures() at song load, Band look
+  Pictures + a disc venue: loads the .v3d, aims 4 shots of its own (wide / stage left / stage right / low front,
+  from the crowd side = drummer -> front line, backed off until all 4 marks + heads fit and shot_fits), renders each
+  into a 512x256 target (Tex.flip_v: sprite_whole turns it up) plus its glow from the bloom-only pass, marks =
+  band3d_screen of venue3d_mark (x, y, px/m), then frees the model. WT's own cameras can't be used: none holds all
+  four. pick_venue now offers WT venues in pictures mode too. Band sheets unchanged (already renders of WT's rockers,
+  tools/band.py). GHV_PICLOG.
 - Next: crowd clap sound in SP (Star_Clap_* in WT's sfx paks), lightshow colour/brightness vs WT, drummer moments
   (d_ prefix, skipped), singer facial.
 

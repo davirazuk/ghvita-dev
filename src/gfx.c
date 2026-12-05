@@ -1375,6 +1375,8 @@ void tex_free(Tex * t)
 Sprite sprite_whole(Tex * t)
 {
     Sprite s = {t, 0, 0, 1, 1, t ? t->w : 0, t ? t->h : 0};
+    if (t && t->flip_v)
+        s.v0 = 1, s.v1 = 0;
     return s;
 }
 
