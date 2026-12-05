@@ -1,5 +1,26 @@
 # FUTURE_CLAUDE.md — read this before working on this repo
 
+## 2026-12-05 (late night, local PC, the user's Vita SD in the reader): the Vita crash
+
+- Crash dumps on the card (ux0:data/psp2core-*): every recent one (12-03 x2, 12-04 x3, incl. cut-off .tmp ones) is
+  the same: main thread, data abort in SceLibKernel's memcpy, from texcache_load > dxt_upload >
+  glCompressedTexImage2D > vitaGL gpu_alloc_compressed_texture. vitaGL grows a compressed texture's buffer a mip
+  level at a time; when vgl_realloc can't grow in place it allocates anew (gpu_alloc_mapped_for_gpu) and copies
+  WITHOUT checking for NULL. f4538af's guard (room for the texture + 6 MB) was in those builds and wasn't enough.
+  Fix 97ffa85: mip levels only with room for the chain twice + 16 MB, else level 0 alone (one checked allocation);
+  the upload-time compression's mip check margin 4 -> 16 MB.
+- tools/vita_core.py DUMP [ELF]: reads a dump (cut-off ones too) with no toolchain; ELF = the release run's
+  ghvita-vita-elf artifact, the right run is the one whose data segment size equals the dump's (exact). Artifacts of
+  runs before 12-04 are gone. log.txt on the card was empty (the game flushes every line: it just hadn't run long).
+- The card's ux0:data/ghvita/update.txt holds a GitHub token in plain text: tell the user, don't use it.
+- Skinned venue parts (fl & 0x80): counted with GHV_FXDUMP over all 18 zones: none is on stage in a song (all are
+  encore/script objects, already skipped by sector there == 0). Not a gap; drop it from the venue list.
+- Per-song band clips (<song>_performance band_playclip, 1164 cues in 81 songs): the clips are in the song's own
+  pak (type 0x745dcd45): a GSB_X_<SONG> clip is gsb_g_x / gsb_s_x / gsb_b_x (or gsb_x_g/_s/_b) + _c01/_c02 cameras;
+  G_/S_ ones one member, the name itself. StartFrame/endframe at 30 fps. Body clips total 209 MB on the disc,
+  singer facial (GH4_Singer_*) 275 MB: too much for the bake (~120 MB even trimmed to the cued ranges). NEEDS THE
+  USER'S CALL: bake it (+~120 MB update) or import-only (devices that imported their own disc). Not started.
+
 
 ## 2026-12-05 (night, a local session on the user's CachyOS PC): sharper posters
 
