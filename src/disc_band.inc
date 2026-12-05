@@ -3415,7 +3415,7 @@ static bool build_rocker(Disc * d, const BWho * w, const char * dir, BSke ske[4]
     float head_tone[3] = {0.78f, 0.62f, 0.52f};
     uint32_t it = 0, key;
     QV val;
-    bool kit = false;
+    bool kit = false, sticks = false;
     if (bmesh)
         rocker_part(d, bmesh, body, bdesc, dir, tag, &outs, NULL, head_tone, -1);
     while (qv_member(app, &it, &key, &val)) {
@@ -3430,6 +3430,16 @@ static bool build_rocker(Disc * d, const BWho * w, const char * dir, BSke ske[4]
             continue;
         rocker_part(d, mesh, val, desc, dir, tag, &outs, NULL, head_tone, inst == 2 ? s->n : -1);
         kit = kit || inst == 2;
+        sticks = sticks || key == qb("CAS_Drums_Sticks");
+    }
+    if (w->role == 0 && !sticks) {
+        // a drummer whose look names no sticks (14 of them: they drummed with empty fists) gets World Tour's first
+        // pair, as its own drummers are given (the 2026-12-02 bake had them added to the files by hand)
+        QV list = qv_section(qb("CAS_Drums_Sticks")), none = {0};
+        QV desc = qv_count(list) > 0 ? qv_at(list, 0) : none;
+        const char * mesh = qv_str(qv_get(desc, "mesh"));
+        if (mesh)
+            rocker_part(d, mesh, none, desc, dir, tag, &outs, NULL, head_tone, -1);
     }
     enum { NF = 64 };
     float soff[3] = {0, 0, 0};

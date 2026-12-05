@@ -18,7 +18,9 @@
   re-import. Refreshed from a fresh import of the user's ISO: 51 guitarist/bassist .b3d, the 6 white 113-byte
   highways (hw_axel/drum/johnny/ripper/satan/xavier) removed. Venues and songshow were identical.
   **Drummers kept as shipped**: 14 of them have one more part (+7348 bytes, the held sticks) that 8d9bbe4 added to the
-  files by hand - the importer does NOT make them. Before re-baking drummers, teach the importer the sticks.
+  files by hand. The importer now gives a drummer whose look names no CAS_Drums_Sticks World Tour's first pair
+  (disc_band.inc; checked on Travis: fist round the stick, as the hand-made file; that mesh is 664 bytes smaller).
+  DISC_IMPORT_VER 17 (= the bake's stamp): own-disc devices import again. Imports vary by a few float bytes run to run.
   RULE FROM NOW: an importer change that alters band/venue output must re-bake assets/disc in the same push (ghvdisc
   DATA ISO, then copy, keeping the drummers), or players never see it. disc_unpack_bake rewrites changed files on
   the next build, so devices pick it up by updating.
