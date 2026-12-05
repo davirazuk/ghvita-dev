@@ -2505,7 +2505,9 @@ static void draw_cine_back(double beat, float pulse)
             float amb[3] = {0, 0, 0};
             if (night)
                 ls_ambient(amb);
-            float ak = 0.12f, lk = 0.85f;
+            // (the show's coloured light reaching the room, against the room's own: at 0.12/0.85 every venue was one flat
+            // grey-brown, the light show hardly on it - World Tour's rooms are dark and lit hard in the show's colours)
+            float ak = 0.35f, lk = 0.7f;
 #ifndef __vita__
             if (getenv("GHV_AMBK"))     // tests: "ambient light" weights
                 sscanf(getenv("GHV_AMBK"), "%f %f", &ak, &lk);
@@ -2756,7 +2758,9 @@ static void draw_crowd3d(double beat)
         static unsigned crowd_n;
         if (vita_lite < 3 && (vita_lite < 2 || (++crowd_n & 1))) {
             band3d_begin(false);
-            wtcrowd_draw(&cam, G.t, beat, mood, tint, mid);
+            // (and they jump on the beat as the song gets loud and the crowd's won over: they only played their clips)
+            float bounce = (0.35f + 0.65f * G.band_loud) * (mood == 3 ? 1.0f : mood == 2 ? 0.75f : mood == 1 ? 0.4f : 0.1f);
+            wtcrowd_draw(&cam, G.t, beat, mood, tint, mid, bounce);
             band3d_end();
         }
         gfx_2d();
@@ -6164,6 +6168,8 @@ static void hit_note(int i)
         snprintf(t, sizeof(t), "%d NOTE STREAK!", G.streak);
         popup(t);
         G.wave_t = G.t;
+        if (G.streak % 100 == 0 && G.rock >= 0.5f && G.t - G.pyro_t > 6)
+            G.pyro_t = G.t;     // and the jets go up along the stage (songs without World Tour's cues hardly saw them)
         // a streak achievement earned right now: said now, not only at the results
         const char * id = G.streak == 100 ? "streak100" : G.streak == 500 ? "streak500" : G.streak == 1000 ? "streak1000" : NULL;
         if (id && !G.autoplay && !practice.on && !achieve_has_id(id)) {

@@ -8,4 +8,4 @@ bool wtcrowd_load(const char * zone);       // false: the venue has none (the ga
 bool wtcrowd_ready(void);
 void wtcrowd_free(void);
 // mood: 0 bad, 1 normal, 2 good, 3 Star Power; tint: the light on them; stage: where they face
-void wtcrowd_draw(const Band3DDraw * cam, double t, double beat, int mood, const float tint[3], const float stage[3]);
+void wtcrowd_draw(const Band3DDraw * cam, double t, double beat, int mood, const float tint[3], const float stage[3], float bounce);

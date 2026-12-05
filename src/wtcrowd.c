@@ -108,7 +108,7 @@ static uint32_t shade(uint32_t base, const float tint[3], float lift)
     return o;
 }
 
-void wtcrowd_draw(const Band3DDraw * cam, double t, double beat, int mood, const float tint[3], const float stage[3])
+void wtcrowd_draw(const Band3DDraw * cam, double t, double beat, int mood, const float tint[3], const float stage[3], float bounce)
 {
     if (!C.ok)
         return;
@@ -156,8 +156,11 @@ void wtcrowd_draw(const Band3DDraw * cam, double t, double beat, int mood, const
         float u0 = (cu + q->uv[0] * C.cw) / aw, u1 = (cu + q->uv[2] * C.cw) / aw;
         float v0 = (cv + q->uv[1] * C.ch) / ah, v1 = (cv + q->uv[3] * C.ch) / ah;
         uint32_t ct = shade(q->top, tint, 0.25f), cb = shade(q->bot, tint, 0.2f);
-        const float c4[4][3] = {{q->p[0] - rx * q->hw, q->y1, q->p[2] - rz * q->hw}, {q->p[0] + rx * q->hw, q->y1, q->p[2] + rz * q->hw},
-                                {q->p[0] + rx * q->hw, q->y0, q->p[2] + rz * q->hw}, {q->p[0] - rx * q->hw, q->y0, q->p[2] - rz * q->hw}};
+        // a hop on the beat, each one a little before or after the next (a whole floor jumping at once is a machine)
+        float hop = bounce > 0 ? bounce * 0.09f * fabsf(sinf((float)((beat + q->phase * 0.3) * 3.14159265))) : 0;
+        float y0 = q->y0 + hop, y1 = q->y1 + hop;
+        const float c4[4][3] = {{q->p[0] - rx * q->hw, y1, q->p[2] - rz * q->hw}, {q->p[0] + rx * q->hw, y1, q->p[2] + rz * q->hw},
+                                {q->p[0] + rx * q->hw, y0, q->p[2] + rz * q->hw}, {q->p[0] - rx * q->hw, y0, q->p[2] - rz * q->hw}};
         const float uq[4][2] = {{u0, v0}, {u1, v0}, {u1, v1}, {u0, v1}};
         for (int v = 0; v < 4; v++) {
             memcpy(P[n * 4 + v], c4[v], 12);
@@ -166,7 +169,6 @@ void wtcrowd_draw(const Band3DDraw * cam, double t, double beat, int mood, const
         }
         n++;
     }
-    (void)beat;
     if (n)
         band3d_quads(cam, C.tex, (const float (*)[3])P, (const float (*)[2])UV, CO, n);
 }
