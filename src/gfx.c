@@ -348,7 +348,9 @@ Tex * tex_rgba(const uint8_t * px, int w, int h, int flags)
     // chain costs a third more; without room for it (and a margin for the frame's own buffers) the picture goes
     // without, a touch softer far away, instead of taking the game down.
     if (mip) {
-        size_t need = (size_t)w * h * 4 * 2 + 4u * 1024 * 1024;
+        // (a compressed picture's levels too: vitaGL grows its buffer a level at a time, copying where it can't grow
+        // in place without checking its new allocation - dxt_upload's note. Room for that, with a margin for pieces)
+        size_t need = (size_t)w * h * 4 * 2 + 16u * 1024 * 1024;
         size_t have = vglMemFree(VGL_MEM_ALL);
         if (have < need) {
             static int told;
@@ -845,23 +847,15 @@ static Tex * dxt_upload(int w, int h, bool alpha, int levels, uint8_t ** lv, con
         return NULL;
     t->w = w;
     t->h = h;
-    glGenTextures(1, &t->id);
-    glBindTexture(GL_TEXTURE_2D, t->id);
-    GLint mag = flags & TEX_NEAREST ? GL_NEAREST : GL_LINEAR;
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, levels > 1 ? GL_LINEAR_MIPMAP_LINEAR : mag);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, mag);
-    GLint wrap = flags & TEX_REPEAT ? GL_REPEAT : GL_CLAMP_TO_EDGE;
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, wrap);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, wrap);
-#ifndef __vita__
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, levels - 1);
-#endif
-    GLenum fmt = alpha ? GL_COMPRESSED_RGBA_S3TC_DXT5_EXT : GL_COMPRESSED_RGB_S3TC_DXT1_EXT;
-    long long bytes = 0;
-    int first = 0;
+    int first = 0, upto = levels;      // the levels uploaded: first .. upto-1
 #ifdef __vita__
     // Short of GPU memory (a big venue and the band on one song): the largest level(s) left out rather than an
     // allocation past the end of it, which is what brought the Vita down loading 3D songs.
+    // And the mip levels only with room for the chain twice over: vitaGL grows a compressed texture's buffer a level
+    // at a time, and where it can't grow it in place it allocates a new one beside the old and copies, without
+    // checking that allocation - with the memory short or in pieces it copied into nothing (the Vita crashes of
+    // 12-03 and 12-04: texcache_load > dxt_upload > glCompressedTexImage2D > gpu_alloc_compressed_texture, data
+    // abort in memcpy). One level alone is allocated once, and checked
     {
         long long need = 0;
         for (int l = 0; l < levels; l++)
@@ -873,16 +867,34 @@ static Tex * dxt_upload(int w, int h, bool alpha, int levels, uint8_t ** lv, con
         }
         if (need + (6ll << 20) > have) {
             plat_log("gfx: no GPU memory left for a %dx%d texture", w, h);
-            glDeleteTextures(1, &t->id);
             free(t);
             return NULL;
         }
         if (first)
             plat_log("gfx: low GPU memory, %dx%d texture at 1/%d size", w, h, 1 << first);
+        if (levels - first > 1 && need * 2 + (16ll << 20) > have) {
+            upto = first + 1;
+            static int told;
+            if (told++ < 8)
+                plat_log("gfx: %dx%d texture without its mip levels (%lld KB graphics memory free)", w, h, have >> 10);
+        }
     }
 #endif
+    glGenTextures(1, &t->id);
+    glBindTexture(GL_TEXTURE_2D, t->id);
+    GLint mag = flags & TEX_NEAREST ? GL_NEAREST : GL_LINEAR;
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, upto - first > 1 ? GL_LINEAR_MIPMAP_LINEAR : mag);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, mag);
+    GLint wrap = flags & TEX_REPEAT ? GL_REPEAT : GL_CLAMP_TO_EDGE;
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, wrap);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, wrap);
+#ifndef __vita__
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, upto - first - 1);
+#endif
+    GLenum fmt = alpha ? GL_COMPRESSED_RGBA_S3TC_DXT5_EXT : GL_COMPRESSED_RGB_S3TC_DXT1_EXT;
+    long long bytes = 0;
     glGetError();
-    for (int l = first; l < levels; l++) {
+    for (int l = first; l < upto; l++) {
         int lw = w >> l, lh = h >> l;
         glCompressedTexImage2D(GL_TEXTURE_2D, l - first, fmt, lw > 0 ? lw : 1, lh > 0 ? lh : 1, 0, (GLsizei)ls[l], lv[l]);
         bytes += ls[l];
