@@ -3701,8 +3701,17 @@ static void draw_band(double beat)
         bool behind = cine && G.cine_shot != CS_LINE && r != G.cine_who;
         if (cine && !m3)
             continue;
-        if (behind && cine_in_the_way(r))
-            continue;           // standing between the camera and the one it's on (the singer before the kit)
+        if (behind) {
+            // standing between the camera and the one it's on (the singer before the kit): decided at the shot's start
+            static double way_shot[4] = {-1e9, -1e9, -1e9, -1e9};
+            static bool way[4];
+            if (way_shot[r] != G.cine_t0) {
+                way_shot[r] = G.cine_t0;
+                way[r] = cine_in_the_way(r);
+            }
+            if (way[r])
+                continue;
+        }
         if (m3) {
             // World Tour's model, posed by the same frames the sheet has, two of them blended so it moves smoothly
             Band3DDraw d3 = {0};
@@ -4169,10 +4178,14 @@ static void draw_band(double beat)
                 // the far body (a quarter of the triangles) only where it's small: a member a good part of the screen tall
                 // showed its corners (the Vita's CPU poses every vertex: there it takes a bigger figure)
 #ifdef __vita__
-                d3.far = m[2] * 1.8f < 230;
+                const float far_at = 230;
 #else
-                d3.far = m[2] * 1.8f < 120;
+                const float far_at = 120;
 #endif
+                // (with a margin each way: on the line, a zooming shot swapped their bodies every frame - a flicker)
+                static bool was_far[4];
+                d3.far = was_far[r] ? m[2] * 1.8f < far_at * 1.15f : m[2] * 1.8f < far_at;
+                was_far[r] = d3.far;
                 if (r != 1) {
                     const Sprite * pool = atlas_get(res.stage, "dot");
                     float pw = cw * (m[2] / ppm) * 1.5f, ph = pw * 0.26f;
@@ -4197,7 +4210,15 @@ static void draw_band(double beat)
                 float along = -(v[0] * bk[0] + v[1] * bk[1] + v[2] * bk[2]);
                 float px = v[0] + bk[0] * along, py = v[1] + bk[1] * along, pz = v[2] + bk[2] * along;
                 float off = sqrtf(px * px + py * py + pz * pz);
-                if (along > -0.3f && (along < 1.0f || (along < d3.cam_dist * 0.85f && off < 0.6f + along * 0.08f)))
+                // decided once a shot, at its start, and kept: tested every frame, a bassist by the line flicked in and
+                // out as the lens swayed (the user: "the bassist kept blinking")
+                static double hid_shot[4] = {-1e9, -1e9, -1e9, -1e9};
+                static bool hid[4];
+                if (hid_shot[r] != G.cine_t0) {
+                    hid_shot[r] = G.cine_t0;
+                    hid[r] = along > -0.3f && (along < 1.0f || (along < d3.cam_dist * 0.85f && off < 0.6f + along * 0.08f));
+                }
+                if (hid[r])
                     continue;
             }
             band3d_begin(!(cine && G.venue3d));        // in the venue's model they share its depth
