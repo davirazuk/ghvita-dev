@@ -58,7 +58,16 @@ typedef struct {
     float blink;                // the eyes this far shut, 0..1
     Band3DHands hands;          // the guitar's fret hand, driven by the chart (ga < 0: as the frames have it)
     double stamp;               // band3d_draw's own: when this was asked for (seconds)
+    const float * live;         // a pose made this frame (band3d_live): the frame BAND3D_LIVE
 } Band3DDraw;
+
+#define BAND3D_LIVE 0x40000000
+// a frame's room for a pose the game makes itself (a drummer's own performance, from World Tour's capture): filled with
+// the model's first frame (what the game doesn't pose, the kit, stays as it stands), never the one the worker's posing
+// from. The game poses the bones it has, band3d_live_done puts it on the model's mark, d.live = it, fa = fb = BAND3D_LIVE
+int band3d_bones(const Band3D * m);
+float * band3d_live(Band3D * m);
+void band3d_live_done(Band3D * m, float * mats, int posed_bones);
 
 void band3d_anchor(const Band3D * m, const Band3DDraw * d, int which, float out[3]);    // 0 head, 1 chest, 2 pelvis
 void band3d_begin(bool clear);

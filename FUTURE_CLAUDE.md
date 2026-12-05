@@ -39,10 +39,24 @@
   hands land on the beat, nothing broken in renders (GHV_CINE="-1 0" shows the kit; "0 0"/"1 0" only the shells).
 - Same push: band3d re-baked from the import (22 drummers +0.4 MB each; their far bodies gain the sticks; songs.txt
   drops the left-handed Jimi clips the bake still had for purplehaze/windcriesmary, as 66d4729 meant).
-- Next for the drummer: the transition clips between stances (fills into crash, etc.) instead of the single strokes;
-  12 songs have their own pack (L_DRUM_Loops_{1ArmdScior,BYOB,FloatOn,FrkOnLsh,JessiesGrl,Misery,Overkill,
-  PullMeUnder,Satchboogie,Soul_Doubt,kill,scream}_anims), BYOB with full-song captures D_Andy_BYOB_Fullsong_01-04.
-  Venue accuracy is still open too.
+
+### The drummer's own performance in 11 songs (import version 19)
+
+- 11 World Tour songs have a motion capture of the drummer playing the whole song: byob floaton freakonaleash
+  miserybusiness onearmedscissor overkill pullmeunder satchboogie screamaimfire souldoubt thekill (Jessie's Girl's
+  pack too, not a disc song). The song pak's car_male_anim_struct_<song>.drum.pak names the pack; <song>_performance
+  (an array of {Time ms, scr, Params}) starts each 70 s part with Band_PlaySimpleAnim name=drummer anim=<clip>; the
+  parts chain exactly (Misery: 4.57 s + 65.1 s = 70 s). The same script has the singer's/others' band_playclip cues
+  (clip, StartFrame, endframe) and facial anims: not used yet (tools: ~/ghwt-work/tools/disc/perfdump.py <song>).
+- Import: song_anims_read reads the cues; song_clips_write saves the clips (song/clips/<key>.ska) and song/drums.txt
+  ("<song> <ms> <clip>"); build_rocker writes song/drummer_<nick>.rig. 45 clips + 22 rigs, 22 MB, in assets/disc.
+- Game: disc_drum_open (at the song's start, game.c band setup) / disc_drum_pose (each frame, ~50 us on the PC: the
+  clip keys are found by binary search now) / band3d_live (a spare frame the worker isn't posing from, Band3DDraw.live
+  as frame BAND3D_LIVE) / band3d_live_done (centred as the model's frames). The pose must be turned R M R as
+  write_b3d turns frames, else spikes everywhere. GHV_NODRUMPERF=1: the grooves/strokes instead (tests).
+- Checked: Travis and Judy in Overkill sit and play on their kits, parts' seams don't pop.
+- Next: the transition clips between stances for the other songs (fills into crash, etc.) instead of single strokes;
+  the performance scripts' singer/guitarist clips; venue accuracy.
 
 
 ## 2026-12-05 (later): teleporting band, singers, Ozzy, hair, browser saves

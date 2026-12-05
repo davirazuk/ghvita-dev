@@ -39,5 +39,12 @@ bool disc_songs_status(char * out, int size);   // what it's doing, while it is
 bool disc_songs_any(void);              // songs have come in from the image
 
 // a guitarist's or bassist's frames and fret-hand layers from a song's own loop (World Tour's), posed now
+// a drummer's own performance in a song (World Tour's 11 full-song captures), posed at the song's time: his own
+// skeleton's bones (disc_drum_bones) into mats, 12 floats each; false before it starts or past its end
+typedef struct DiscDrum DiscDrum;
+DiscDrum * disc_drum_open(const char * rocker, const char * song);
+int disc_drum_bones(const DiscDrum * dd);
+bool disc_drum_pose(DiscDrum * dd, double t, float * mats);
+void disc_drum_close(DiscDrum * dd);
 bool disc_song_frames(const char * rocker, const char * song, int role, bool female, int nbones, int nframes,
                       const int32_t * lbone, int nl, float * mats, float * lay);

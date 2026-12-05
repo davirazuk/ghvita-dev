@@ -1616,7 +1616,7 @@ static bool disc_band_import(Disc * d, void (*progress)(float done, const char *
 
 // the importer's version: raised whenever it makes the venues or the band better, so a device that imported with an
 // older build imports again from the image (kept for that) after the update
-#define DISC_IMPORT_VER 18
+#define DISC_IMPORT_VER 19
 
 static void import_stamp_path(char * out, size_t n)
 {

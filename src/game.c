@@ -241,6 +241,7 @@ static struct {
     Tex * band[4];                      // drummer, vocalist, guitarist, bassist
     Tex * band_alt[4];                  // their wilder loops, for the big sections (NULL: none)
     Band3D * band3d[4];                 // their 3D models, drawn instead (NULL: the pictures)
+    DiscDrum * drum_perf;               // the drummer's own performance in this song (World Tour's capture), or NULL
     // the 3D band's director: a cut to one of them as Guitar Hero's camera has them (cine_shot >= 0), or the whole
     // stage (-1); who it's on, the beat it cut on and how many beats it holds, which side of the board they're on
     int cine_shot, cine_who, cine_slot;
@@ -601,6 +602,15 @@ static void pick_band(const Song * song, uint32_t h)
         // own when nothing's chosen; they were always World Tour's own, so ROCKERS' colours never reached a song)
         bool wt = res.band_disc[pick] && !own;
         G.band3d[r] = cfg.band_pictures && !wt ? NULL : res_band3d(r, own ? "custom" : res.band_names[pick], band_look(r));
+        if (r == 0) {
+            disc_drum_close(G.drum_perf);
+            G.drum_perf = NULL;
+#ifndef __vita__
+            if (!getenv("GHV_NODRUMPERF"))      // tests: the grooves and strokes in every song
+#endif
+                if (G.band3d[r] && wt && song && !strncmp(song->source, "ghwt:", 5))
+                    G.drum_perf = disc_drum_open(res.band_names[pick], song->source + 5);
+        }
         if (G.band3d[r] && wt && r >= 1)
             // a World Tour song: the guitarist and the bassist play its own loop, as World Tour has them
         {
@@ -3809,7 +3819,20 @@ static void draw_band(double beat)
             // where the jump's frames are: after the groove's steps x 3 (48 in a 16-step loop)
             int jo = r >= 2 && !alt3 ? 3 * band3d_steps(m3) - 48 : 0;
             d3.fa = d3.fb = f;
-            int groove = r == 0 && jump_f < 0 && f < 48 && f == bp->cell && band3d_frames(m3, false) >= 128
+            // the drummer's own performance in this song (World Tour's motion capture of the whole song): him as World
+            // Tour has him, the song's time, every frame (the grooves and strokes are for the songs without one)
+            bool perf = false;
+            if (r == 0 && G.drum_perf && jump_f < 0 && disc_drum_bones(G.drum_perf) <= band3d_bones(m3)) {
+                float * live = band3d_live(m3);
+                if (live && disc_drum_pose(G.drum_perf, G.t + BAND_LEAD, live)) {
+                    band3d_live_done(m3, live, disc_drum_bones(G.drum_perf));
+                    d3.live = live;
+                    d3.fa = d3.fb = BAND3D_LIVE;
+                    d3.wb = 0;
+                    perf = true;
+                }
+            }
+            int groove = !perf && r == 0 && jump_f < 0 && f < 48 && f == bp->cell && band3d_frames(m3, false) >= 128
                              ? drum_groove(bp, beat_len) : -1;
             if (groove >= 0) {
                 // keeping time: World Tour's groove on that cymbal, a bar in 32 steps on the song's beat, on a curve
@@ -3827,7 +3850,7 @@ static void draw_band(double beat)
                 d3.fn = base + (st + 2) % 32;
                 spline_fa = d3.fa, spline_fb = d3.fb;
                 bp->drum_from = -1;
-            } else if (r == 0 && f < 48 && f == bp->cell) {
+            } else if (!perf && r == 0 && f < 48 && f == bp->cell) {
                 // a stroke: between its frames as far as it's got. A new one (another drum's, or the same again) comes
                 // from where the last left him, mixed into its own frames as the stick winds up, all its own by the time
                 // it lands: each began at its own first frame, and he snapped from one drum's pose to the next's (a
@@ -3851,7 +3874,7 @@ static void draw_band(double beat)
             }
             if (r == 0)
                 bp->drum_last = f;
-            if (next_f >= 0 && (jump_f >= 0 || (r == 0 && f >= 48))) {
+            if (next_f >= 0 && (jump_f >= 0 || (r == 0 && f >= 48 && !perf))) {
                 // between the sheet's frames, as far as the time is: a jump, the drummer's idle and his last chord ran
                 // at the sheet's 8 or 16 frames (a step every few frames: it moved, stopped, moved)
                 d3.fa = jump_f >= 0 ? jump_f + jo : f;

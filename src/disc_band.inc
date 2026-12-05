@@ -997,8 +997,13 @@ static bool clip_rot(const BClip * c, int b, float f, float q[4])
         memcpy(q, k[0].v, 16);
         return true;
     }
-    while (i < n && k[i].f < f)
-        i++;
+    for (int hi = n; i < hi;) {         // the first key at f or after (a full song's clip has thousands)
+        int mid = (i + hi) / 2;
+        if (k[mid].f < f)
+            i = mid + 1;
+        else
+            hi = mid;
+    }
     if (i >= n) {
         memcpy(q, k[n - 1].v, 16);
         return true;
@@ -1027,8 +1032,13 @@ static bool clip_pos(const BClip * c, int b, float f, float v[3])
         memcpy(v, k[0].v, 12);
         return true;
     }
-    while (i < n && k[i].f < f)
-        i++;
+    for (int hi = n; i < hi;) {         // the first key at f or after (a full song's clip has thousands)
+        int mid = (i + hi) / 2;
+        if (k[mid].f < f)
+            i = mid + 1;
+        else
+            hi = mid;
+    }
     if (i >= n) {
         memcpy(v, k[n - 1].v, 12);
         return true;
@@ -2686,9 +2696,15 @@ static bool left_handed_clip(uint32_t k)
 static QV zone_section(const DEntry * e, int ne, uint32_t key);
 static int32_t * song_ints(const DEntry * e, int ne, const char * low, const char * what, int * n);
 enum { SA_MAX = 200 };
+enum { DRUM_CUES = 12 };
 typedef struct {
     char low[48];
     uint32_t pak[3][2], clip[3][2];         // [guitar, bass, vocals][male, female]
+    // the drummer's own performance, where World Tour has one (11 songs: a full-song motion capture in 70 s parts,
+    // the song's <song>_performance starting each with Band_PlaySimpleAnim at its time)
+    uint32_t drum_pak, drum_clip[DRUM_CUES];
+    int32_t drum_ms[DRUM_CUES];
+    int ndrum;
 } SongAnim;
 static SongAnim song_anims[SA_MAX];
 static int nsong_anims;
@@ -2890,9 +2906,26 @@ static void song_anims_read(Disc * d)
                 }
             }
         }
+        {
+            char key[128];
+            snprintf(key, sizeof(key), "car_male_anim_struct_%s", a->low);
+            a->drum_pak = qv_key(qv_get(qv_get(zone_section(e, ne, qb(key)), "drum"), "pak"));
+            snprintf(key, sizeof(key), "%s_performance", a->low);
+            QV perf = zone_section(e, ne, qb(key));
+            for (int i = 0; i < qv_count(perf) && a->drum_pak && a->ndrum < DRUM_CUES; i++) {
+                QV ev = qv_at(perf, i), pr = qv_get(ev, "params");
+                if (qv_key(qv_get(ev, "scr")) != qb("Band_PlaySimpleAnim") || qv_key(qv_get(pr, "name")) != qb("drummer"))
+                    continue;
+                uint32_t ck = qv_key(qv_get(pr, "anim"));
+                if (!ck)
+                    continue;
+                a->drum_clip[a->ndrum] = ck;
+                a->drum_ms[a->ndrum++] = (int32_t)qv_num(qv_get(ev, "time"), 0);
+            }
+        }
         free(e);
         free(pak);
-        if (a->clip[0][0] || a->clip[1][0] || a->clip[2][0])
+        if (a->clip[0][0] || a->clip[1][0] || a->clip[2][0] || a->ndrum)
             nsong_anims++;
     }
     plat_log("disc band: %d songs with their own loops", nsong_anims);
@@ -3164,8 +3197,38 @@ static void song_clips_write(Disc * d, const char * dir)
             }
     if (f)
         fclose(f);
+    // the drummers' own performances: "<song> <ms> <clip>", a part a line, in order (song/drums.txt)
+    snprintf(path, sizeof(path), "%ssong/drums.txt", dir);
+    f = fopen(path, "w");
+    int dsongs = 0;
+    for (int i = 0; i < nsong_anims && f; i++) {
+        bool all = song_anims[i].ndrum > 0;
+        for (int c = 0; c < song_anims[i].ndrum && all; c++) {
+            uint32_t ck = song_anims[i].drum_clip[c];
+            snprintf(path, sizeof(path), "%s%08x.ska", cd, ck);
+            FILE * t = fopen(path, "rb");
+            bool there = t != NULL;
+            if (t)
+                fclose(t);
+            uint32_t n = 0;
+            uint8_t * b = there ? NULL : song_clip_raw(d, song_anims[i].drum_pak, ck, &n);
+            if (b) {
+                there = disc_write_file(path, b, n);
+                saved += there;
+                free(b);
+            }
+            all = there;
+        }
+        if (!all)
+            continue;
+        for (int c = 0; c < song_anims[i].ndrum; c++)
+            fprintf(f, "%s %d %08x\n", song_anims[i].low, song_anims[i].drum_ms[c], song_anims[i].drum_clip[c]);
+        dsongs++;
+    }
+    if (f)
+        fclose(f);
     song_clip_raw(NULL, 0, 0, NULL);
-    plat_log("disc band: %d of the songs' own clips", saved);
+    plat_log("disc band: %d of the songs' own clips, %d drummers' performances", saved, dsongs);
 }
 
 // a guitarist's or bassist's rig (song/<rocker>.rig): the skeleton as built, the fret places, the strum's and chord's
@@ -3322,6 +3385,133 @@ bool disc_song_frames(const char * rocker, const char * song, int role, bool fem
     for (int i = 0; i < 3; i++)
         clip_free(&c[i]);
     return ok;
+}
+
+// ----------------------------------------------------------------------------- a drummer's own performance
+// World Tour's drummer in 11 songs plays a motion capture of the whole song (70 s parts, each started at its time by
+// the song's performance script). The game poses him from it at the song's time, frame by frame: baked as frames, a
+// song was 40 MB
+struct DiscDrum {
+    BSke s;
+    int n;
+    double at[DRUM_CUES];               // each part's start, seconds of the song
+    BClip c[DRUM_CUES];
+};
+
+static bool clip_file(const char * dir, uint32_t key, BClip * c)
+{
+    char path[800];
+    snprintf(path, sizeof(path), "%ssong/clips/%08x.ska", dir, key);
+#ifdef __EMSCRIPTEN__
+    plat_wait_asset(path);
+#endif
+    FILE * cf = fopen(path, "rb");
+    if (!cf)
+        return false;
+    fseek(cf, 0, SEEK_END);
+    long cn = ftell(cf);
+    fseek(cf, 0, SEEK_SET);
+    uint8_t * b = cn > 0 ? malloc((size_t)cn) : NULL;
+    bool ok = b && fread(b, 1, (size_t)cn, cf) == (size_t)cn && clip_parse(b, (uint32_t)cn, c);
+    free(b);
+    fclose(cf);
+    return ok;
+}
+
+DiscDrum * disc_drum_open(const char * rocker, const char * song)
+{
+    const char * dir = disc_band_dir();
+    if (!dir || !rocker || !song || !song[0] || song[0] == '~')
+        return NULL;
+    char path[800], line[200];
+    snprintf(path, sizeof(path), "%ssong/drums.txt", dir);
+#ifdef __EMSCRIPTEN__
+    plat_wait_asset(path);
+#endif
+    FILE * f = fopen(path, "r");
+    if (!f)
+        return NULL;
+    DiscDrum * dd = calloc(1, sizeof(DiscDrum));
+    uint32_t keys[DRUM_CUES];
+    size_t sl = strlen(song);
+    while (dd && fgets(line, sizeof(line), f)) {
+        int ms = 0;
+        unsigned k = 0;
+        if (!strncmp(line, song, sl) && line[sl] == ' ' && sscanf(line + sl + 1, "%d %x", &ms, &k) == 2 && dd->n < DRUM_CUES) {
+            dd->at[dd->n] = ms / 1000.0;
+            keys[dd->n++] = k;
+        }
+    }
+    fclose(f);
+    if (!dd || !dd->n) {
+        free(dd);
+        return NULL;
+    }
+    // his skeleton, as his rig has it
+    snprintf(path, sizeof(path), "%ssong/%s.rig", dir, rocker);
+#ifdef __EMSCRIPTEN__
+    plat_wait_asset(path);
+#endif
+    bool ok = false;
+    FILE * rf = fopen(path, "rb");
+    if (rf) {
+        char mg[4];
+        int32_t h[3];
+        ok = fread(mg, 4, 1, rf) == 1 && !memcmp(mg, "RIG1", 4) && fread(h, 12, 1, rf) == 1 && h[0] == (int32_t)sizeof(BSke) &&
+             fread(&dd->s, sizeof(BSke), 1, rf) == 1;
+        fclose(rf);
+    }
+    for (int i = 0; i < dd->n && ok; i++)
+        ok = clip_file(dir, keys[i], &dd->c[i]);
+    if (!ok) {
+        disc_drum_close(dd);
+        return NULL;
+    }
+    plat_log("disc band: %s plays %s's own performance (%d parts)", rocker, song, dd->n);
+    return dd;
+}
+
+int disc_drum_bones(const DiscDrum * dd)
+{
+    return dd ? dd->s.n : 0;
+}
+
+bool disc_drum_pose(DiscDrum * dd, double t, float * mats)
+{
+    if (!dd || t < dd->at[0])
+        return false;
+    int i = dd->n - 1;
+    while (i > 0 && t < dd->at[i])
+        i--;
+    float f = (float)((t - dd->at[i]) * 60);
+    int nf = clip_frames(&dd->c[i]);
+    if (f > nf + 30)
+        return false;                   // (past its end: the song's over)
+    static BPose p;
+    static float out[BBONES][12];
+    pose_bind(&p, &dd->s);
+    pose_clip(&p, &dd->c[i], f < nf ? f : (float)nf, false);
+    // (the hair as the capture has it, as his own frames from World Tour's other drum clips: the same performer's)
+    reach(&p, &dd->s, "bone_ik_hand_slave_");
+    pose_skin(&p, out);
+    // turned to face -z, as the model's frames are (R M R, R = diag(-1, 1, -1))
+    static const float sg[3] = {-1, 1, -1};
+    for (int bn = 0; bn < dd->s.n; bn++)
+        for (int r = 0; r < 3; r++) {
+            for (int c = 0; c < 3; c++)
+                mats[bn * 12 + r * 4 + c] = sg[r] * out[bn][r * 4 + c] * sg[c];
+            mats[bn * 12 + r * 4 + 3] = sg[r] * out[bn][r * 4 + 3];
+        }
+    return true;
+}
+
+void disc_drum_close(DiscDrum * dd)
+{
+    if (!dd)
+        return;
+    for (int i = 0; i < DRUM_CUES; i++)
+        clip_free(&dd->c[i]);
+    free(dd);
 }
 
 static bool build_rocker(Disc * d, const BWho * w, const char * dir, BSke ske[4], uint8_t * perm, uint32_t perm_n)
@@ -3675,6 +3865,10 @@ static bool build_rocker(Disc * d, const BWho * w, const char * dir, BSke ske[4]
                 pose_skin(&p, mats[64 + g * 32 + k]);
             }
         }
+        // his rig, for the game to pose a song's own performance on (song/drums.txt)
+        static const float dfz[4][3];
+        static const float doff[3];
+        rig_write(dir, name, s, dfz, doff, -1, female, perm, perm_n, "", "");
     }
     char path[700];
     snprintf(path, sizeof(path), "%s%s.b3d", dir, name);

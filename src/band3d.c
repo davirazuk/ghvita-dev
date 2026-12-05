@@ -69,6 +69,8 @@ struct Band3D {
     int job;                    // the worker's slot posing it, -1 none
     float * mats, * alt;        // frames x bones x 12
     float * mats_own, * layer_own;  // the model's own loop while a song's own plays (band3d_song), else NULL
+    float * live_buf[2];        // band3d_live's two frames (one the worker may be posing from)
+    int live_i;
     int nframes_own;            // its frame count (a song's own guitar loop has more: 48 steps a bar)
     int lg_own;                 // the fret-hand layers' steps of its own loop (a song's own has as many as its steps)
     char song[48];              // the song whose loop is in (empty: the model's own)
@@ -1516,6 +1518,8 @@ void band3d_free(Band3D * m)
     if (!m)
         return;
     band3d_release(m);
+    free(m->live_buf[0]);
+    free(m->live_buf[1]);
     free_mesh(&m->lod[0]);
     free_mesh(&m->lod[1]);
     if (m->mats_own) {
@@ -1557,8 +1561,10 @@ int band3d_steps(const Band3D * m)
     return m && m->nframes >= 64 && (m->nframes - 16) % 3 == 0 ? (m->nframes - 16) / 3 : 16;
 }
 
-static const float * frame_mats(const Band3D * m, bool alt, int f)
+static const float * frame_mats(const Band3D * m, const Band3DDraw * d, bool alt, int f)
 {
+    if (f == BAND3D_LIVE && d->live)
+        return d->live;
     if (alt && m->alt && m->alt_frames > 0) {
         f = f < 0 ? 0 : f >= m->alt_frames ? m->alt_frames - 1 : f;
         return m->alt + (size_t)f * m->nbones * 12;
@@ -1577,7 +1583,7 @@ void band3d_anchor(const Band3D * m, const Band3DDraw * d, int which, float out[
     }
     which = which < 0 ? 0 : which > 2 ? 2 : which;
     int b = m->anchor_bone[which];
-    const float * A = frame_mats(m, d->alt_a, d->fa) + b * 12, * B = frame_mats(m, d->alt_b, d->fb) + b * 12;
+    const float * A = frame_mats(m, d, d->alt_a, d->fa) + b * 12, * B = frame_mats(m, d, d->alt_b, d->fb) + b * 12;
     float wb = d->wb < 0 ? 0 : d->wb > 1 ? 1 : d->wb, wa = 1 - wb;
     const float * p = m->anchor_at[which];
     float v[3];
@@ -1740,10 +1746,10 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
 {
     float (*M)[12] = sc->M, (*LS)[12] = sc->LS;
     uint8_t * layered = sc->layered;
-    const float * A = frame_mats(m, d->alt_a, d->fa), * B = frame_mats(m, d->alt_b, d->fb);
+    const float * A = frame_mats(m, d, d->alt_a, d->fa), * B = frame_mats(m, d, d->alt_b, d->fb);
     float wb = d->wb < 0 ? 0 : d->wb > 1 ? 1 : d->wb, wa = 1 - wb;
     float w2 = d->w2 < 0 ? 0 : d->w2 > 1 ? 1 : d->w2;
-    const float * A2 = frame_mats(m, d->alt_a, d->fa2), * B2 = frame_mats(m, d->alt_b, d->fb2);
+    const float * A2 = frame_mats(m, d, d->alt_a, d->fa2), * B2 = frame_mats(m, d, d->alt_b, d->fb2);
     // Catmull-Rom through the frames either side (weights summing to 1): wa, wb as the pair's own, P0 and P3's beside
     const float * P0 = A, * P3 = B, * P02 = A2, * P32 = B2;
     float c0 = 0, c3 = 0, ca = wa, cb = wb;
@@ -1760,8 +1766,8 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
         ca = (3 * t3 - 5 * t2 + 2) * 0.5f;
         cb = (-3 * t3 + 4 * t2 + t) * 0.5f;
         c3 = (t3 - t2) * 0.5f;
-        P0 = frame_mats(m, d->alt_a, d->fp), P3 = frame_mats(m, d->alt_b, d->fn);
-        P02 = frame_mats(m, d->alt_a, d->fp2), P32 = frame_mats(m, d->alt_b, d->fn2);
+        P0 = frame_mats(m, d, d->alt_a, d->fp), P3 = frame_mats(m, d, d->alt_b, d->fn);
+        P02 = frame_mats(m, d, d->alt_a, d->fp2), P32 = frame_mats(m, d, d->alt_b, d->fn2);
     }
 #define BODY(b_, k_) (P0[(b_) * 12 + (k_)] * c0 + A[(b_) * 12 + (k_)] * ca + B[(b_) * 12 + (k_)] * cb + P3[(b_) * 12 + (k_)] * c3)
 #define BODY2(b_, k_) (P02[(b_) * 12 + (k_)] * c0 + A2[(b_) * 12 + (k_)] * ca + B2[(b_) * 12 + (k_)] * cb + P32[(b_) * 12 + (k_)] * c3)
@@ -1815,14 +1821,14 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
         // the neck (it hung beside it, the fingers off the board)
         int gbn = m->nbones == 128 ? 112 : -1;      // (World Tour's skeleton: bone_guitar_body)
         if (gbn >= 0 && !layered[gbn]) {
-            const float * RA = frame_mats(m, d->alt_a, ga * 3 + 1) + gbn * 12, * RB = frame_mats(m, d->alt_b, gb * 3 + 1) + gbn * 12;
+            const float * RA = frame_mats(m, d, d->alt_a, ga * 3 + 1) + gbn * 12, * RB = frame_mats(m, d, d->alt_b, gb * 3 + 1) + gbn * 12;
             // R must be interpolated exactly as C is: with the groove on a Catmull-Rom curve but R left linear, D was
             // the difference between two interpolations of the same bone, not the strum's own offset. It swung the
             // fret hand about at every groove step (the "hands masturbating the neck"), and it was never the chart
             const float * RP = RA, * RN = RB;
             if (d->fa == ga * 3 + 1 && d->fb == gb * 3 + 1) {
-                RP = frame_mats(m, d->alt_a, d->fp) + gbn * 12;
-                RN = frame_mats(m, d->alt_b, d->fn) + gbn * 12;
+                RP = frame_mats(m, d, d->alt_a, d->fp) + gbn * 12;
+                RN = frame_mats(m, d, d->alt_b, d->fn) + gbn * 12;
             }
             float R[12], C[12];
             for (int k = 0; k < 12; k++) {
@@ -2258,6 +2264,48 @@ void band3d_release(Band3D * m)
     __atomic_store_n(&jobs[m->job].state, 0, __ATOMIC_RELEASE);
     jobs[m->job].m = NULL;
     m->job = -1;
+}
+
+int band3d_bones(const Band3D * m)
+{
+    return m ? m->nbones : 0;
+}
+
+float * band3d_live(Band3D * m)
+{
+    if (!m || !m->mats)
+        return NULL;
+    size_t fb = (size_t)m->nbones * 12 * sizeof(float);
+    for (int i = 0; i < 2; i++)
+        if (!m->live_buf[i] && !(m->live_buf[i] = malloc(fb)))
+            return NULL;
+    const float * busy = NULL;
+#if !defined(__EMSCRIPTEN__) && !defined(GHV_POSE_MAIN)
+    if (m->job >= 0) {
+        int st = __atomic_load_n(&jobs[m->job].state, __ATOMIC_ACQUIRE);
+        if (st == 1 || st == 3)
+            busy = jobs[m->job].d.live;
+    }
+#endif
+    float * b = m->live_buf[0] == busy ? m->live_buf[1] : m->live_buf[1] == busy ? m->live_buf[0] : m->live_buf[m->live_i ^= 1];
+    memcpy(b, m->mats, fb);
+    return b;
+}
+
+void band3d_live_done(Band3D * m, float * mats, int posed_bones)
+{
+    if (!m || !mats || !m->centred || m->nbones < 2)
+        return;
+    // on his mark as the model's own frames were put (half the hips' wander from their middle taken back)
+    float x, z;
+    hips_at(mats + 12, m->steady, &x, &z);
+    float ox = (x - m->centre[0]) * CENTRE, oz = (z - m->centre[1]) * CENTRE;
+    for (int bn = 0; bn < posed_bones && bn < m->nbones && bn < 256; bn++) {
+        if (m->still[bn])
+            continue;
+        mats[bn * 12 + 3] -= ox;
+        mats[bn * 12 + 11] -= oz;
+    }
 }
 
 void band3d_begin(bool clear)
