@@ -2895,6 +2895,7 @@ static bool off_screen(const float mv[16], const float lo[3], const float hi[3])
 // World Tour's ambient light on the venue (its lightshow's), added to every vertex's own light
 static float venue_amb[3];
 static int venue_glow_full = 1;
+static float beam_k = 0.26f;   // the light beams' strength (GHV_BEAMK; 0.16 hardly showed WT's coloured cones, 0.35 slabs again)
 static double venue_t;          // the song's time, for the venue's flipbooks and fires
 
 void venue3d_time(double t)
@@ -2976,6 +2977,8 @@ void venue3d_draw(Venue3D * v, const Band3DDraw * cam, const float tint[3])
 #ifndef __vita__
     if (getenv("GHV_GLOWLIT"))
         venue_glow_full = 0;            // tests: glowing parts lit as the room is, as they were
+    if (getenv("GHV_BEAMK"))
+        beam_k = (float)atof(getenv("GHV_BEAMK"));
 #endif
     static float amb_was[3] = {-1, -1, -1};
     static double amb_t = -1e9;
@@ -3171,7 +3174,7 @@ void venue3d_draw_beams(const Band3DDraw * cam, const float (*pos)[3], const flo
                 float el = sqrtf(el2), near = (el - 1.5f) / 3.5f;
                 near = near < 0 ? 0 : near > 1 ? 1 : near;
                 float face = dn * dn / el2;     // (squared again: a shaft with soft edges, not a cloud the cone's width)
-                float a = fade[r] * face * face * 0.16f * near * near;
+                float a = fade[r] * face * face * beam_k * near * near;
                 int A = (int)(a * 255);
                 c4[vi] = rgb | (uint32_t)(A > 255 ? 255 : A) << 24;
             }
