@@ -435,6 +435,18 @@ static int wt_places(const B3Part * p, const char * tex, int kind, int * rects, 
     return n;
 }
 
+static bool getenv_hairswing(void)
+{
+#ifndef __vita__
+    static int on = -1;
+    if (on < 0)
+        on = getenv("GHV_HAIRSWING") != NULL;      // tests: the hair on its own bones, as before
+    return on;
+#else
+    return false;
+#endif
+}
+
 static long read_parts(B3Mesh * mesh, int nparts, int nbones, const uint8_t * d, long size, long at, bool mipmaps)
 {
     char path[512];
@@ -1855,6 +1867,12 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
         else
             for (int k = 0; k < 12; k++)
                 M[b][k] = BODY(b, k);
+    }
+    if (m->nbones >= 128 && !getenv_hairswing()) {
+        // World Tour's hair (95-103) carried by the head as it was modelled: the animations pose those chains wrong
+        // (another performer's, or none at all), and the strands' tips broke off into red shards round the jaw
+        for (int b = 95; b <= 103; b++)
+            memcpy(M[b], M[6], sizeof(M[b]));
     }
 #undef BODY
 #undef BODY2

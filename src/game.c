@@ -4130,16 +4130,18 @@ static void draw_band(double beat)
                     }
                 }
                 // lit as a stage is: a hard key from the side the camera isn't on, the show's colour on the edges
-                d3.key[0] = cc.yaw > 0 ? 0.75f : -0.75f;
-                d3.key[1] = 0.55f;
-                d3.key[2] = 0.5f;
+                // (from in front of them, a little to the side: from the far side their faces, turned to the lens, were
+                // black - Hayley a dark shape with no eyes)
+                d3.key[0] = cc.yaw > 0 ? 0.4f : -0.4f;
+                d3.key[1] = 0.5f;
+                d3.key[2] = 0.77f;
                 d3.fill = 0.46f;
                 // a follow spot's white on them, the wash only a tinge: faces stay faces under a green or a red show
                 float wash = fmaxf(G.stage_col[0], fmaxf(G.stage_col[1], G.stage_col[2])), lum = 0.55f + 0.45f * fminf(wash, 1);
                 bool night = venue3d_disc(G.venue3d);      // World Tour's: half in the dark, the backlight on the edges
                 // in World Tour's own rooms they take the show's colour as the room does (at 0.2 they stood out white
                 // against a green or purple stage: "edited in"); half of it, so a face still reads as a face
-                float tw = night ? 0.5f : 0.2f;
+                float tw = night ? 0.25f : 0.2f;     // (0.5: skin went lavender under a purple show)
                 float spot[3];
                 for (int c = 0; c < 3; c++)
                     spot[c] = lum * ((1 - tw) + tw * G.stage_col[c] / fmaxf(wash, 0.05f));
@@ -4152,7 +4154,7 @@ static void draw_band(double beat)
                 }
                 // World Tour's stage: the side away from the key well down (a face half in shadow) and a shine on
                 // the lit side; at 0.36 and no shine they were evenly lit cut-outs against the room
-                d3.fill = night ? 0.2f : 0.34f;
+                d3.fill = night ? 0.45f : 0.4f;      // (0.2: half of every face black)
                 d3.spec = night ? 0.55f : 0.35f;
                 d3.rim_k = cfg.light_fx ? 0 : (night ? 1.3f : 0.75f) * (0.6f + 0.6f * on_beat * G.band_loud);
             } else {
