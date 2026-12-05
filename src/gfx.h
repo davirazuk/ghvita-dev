@@ -15,7 +15,7 @@ static inline uint32_t fade_alpha(uint32_t c, float a)
 }
 
 enum { TEX_MIPMAP = 1, TEX_REPEAT = 2, TEX_NEAREST = 4, TEX_COMPRESS = 8 };   // COMPRESS: the Vita GPU's DXT (else as RGBA)
-enum { BLEND_ALPHA, BLEND_ADD };
+enum { BLEND_ALPHA, BLEND_ADD, BLEND_DOUBLE };   // (DOUBLE: what's there times (1 + what's drawn): white doubles it)
 
 typedef struct {
     unsigned int id;
@@ -81,6 +81,7 @@ void gfx_2d_scale(float x, float y, float s);   // what's drawn next scaled abou
 // what's drawn next goes through this 4x4 matrix (column-major, as GL's) before the 2D view: a flat page laid onto
 // a slanted one in the picture (its w row makes the perspective); gfx_2d puts it back
 void gfx_2d_matrix(const float m[16]);
+void gfx_color_write(bool on);     // off: what's drawn writes only its depth (a wall hiding what's behind it)
 // column-major 4x4 matrices
 void gfx_3d(const float * proj, const float * view);
 void gfx_blend(int mode);

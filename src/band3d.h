@@ -95,6 +95,9 @@ bool venue3d_blocked(const Venue3D * v, const float from[3], const float to[3]);
 void venue3d_draw_beams(const Band3DDraw * cam, const float (*pos)[3], const float (*dir)[3], const float (*rad)[3],
                         const float (*col)[3], int n);
 void venue3d_ambient(const float amb[3]);     // an ambient light added to the venue's own (0: none)
+// World Tour's bloom (Default_tod_manager's bloom2, materialfilter 1: only what lights itself spreads its light):
+// on, venue3d_draw draws the solid venue as depth alone and only its lights (beams, fires, flipbook signs, screens)
+void venue3d_bloom(bool on);
 void venue3d_time(double t);                 // the song's time (the venue's flipbooks and fires)
 void band3d_near(float metres);                // the lens' near clip (0.6 m)
 void venue3d_feed(Tex * t);                     // the jumbotron's live picture (NULL: the screen's own)

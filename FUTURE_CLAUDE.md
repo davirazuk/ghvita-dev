@@ -54,6 +54,12 @@ venues when star power active, research".
   2-4 at once, re-struck every 0.1-1 s; plus particles gp_starpower_teslalightning01 (texture
   JOW_StarPower_TeslaLightning01, 24/s, life 0.2, speed 4-4.5, AlignWithPath streaks). GH_Star_Power_Verb_On (reverb),
   Crowd_AllPlayAnim, highway_pulse_black killed. No light-mood change in SP.
+- BLOOM = WT's Default_tod_manager screen_fx (gameplay; no zone has its own *_SetupScreenFX): dof3 strength 0,
+  bloom2 {materialfilter 1, subtract .2, colormodulate 5, thickness 40}, noise2 .08, UberScreenFX. Ours: game.c
+  draw_cine_back renders a 256x128 target first (venue3d_bloom(true): parts with neither glow nor fx write depth only
+  via gfx_color_write; beams + tesla drawn), x4 by BLEND_DOUBLE (GL_DST_COLOR, GL_ONE) twice, then after the venue
+  adds it in 13 taps (centre + rings at 12/26 px), k 0.6 (GHV_BLOOMK). Off: Effects Light, vita_lite >= 1,
+  GHV_NOBLOOM. Beams moved into cine_beams(). Not done: the noise grain, the UberScreenFX grade (no params on disc).
 - Next: crowd clap sound in SP (Star_Clap_* in WT's sfx paks), lightshow colour/brightness vs WT, drummer moments
   (d_ prefix, skipped), singer facial.
 

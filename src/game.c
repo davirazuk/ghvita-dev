@@ -1371,6 +1371,34 @@ static void draw_tesla(const Band3DDraw * cam)
     gfx_blend(BLEND_ALPHA);
 }
 
+// the light show's beams, added on
+static void cine_beams(const Band3DDraw * cam)
+{
+    const LsBeam * bm;
+    int nb = ls_ready() ? ls_beams(&bm) : 0;
+#ifndef __vita__
+    if (getenv("GHV_NOBEAMS"))
+        nb = 0;             // (a test: the venue without them)
+#endif
+    if (nb) {
+        static float bp[256][3], bd[256][3], br[256][3], bc[256][3];
+        for (int i = 0; i < nb && i < 256; i++) {
+            memcpy(bp[i], bm[i].pos, 12);
+            memcpy(bd[i], bm[i].dir, 12);
+            br[i][0] = bm[i].r0, br[i][1] = bm[i].r1, br[i][2] = bm[i].range;
+            memcpy(bc[i], bm[i].col, 12);
+        }
+#ifndef __vita__
+        if (getenv("GHV_BEAMLOG") && ((int)(G.t * 60)) % 120 == 0)
+            plat_log("beams %d: %.2f %.2f %.2f dir %.2f %.2f %.2f r %.2f %.2f %.2f col %.2f %.2f %.2f", nb, bp[0][0], bp[0][1],
+                     bp[0][2], bd[0][0], bd[0][1], bd[0][2], br[0][0], br[0][1], br[0][2], bc[0][0], bc[0][1], bc[0][2]);
+#endif
+        venue3d_draw_beams(cam, (const float (*)[3])bp, (const float (*)[3])bd, (const float (*)[3])br,
+                           (const float (*)[3])bc, nb < 256 ? nb : 256);
+    }
+}
+
+
 // where the song's structure puts the show: every chorus in the same warm colours, every verse in the same cool ones.
 // A new chorus sets the jets off, when the crowd is with you. False: the chart names no sections
 static bool update_section(void)
@@ -3007,6 +3035,40 @@ static void draw_cine_back(double beat, float pulse)
             soft = false;
         if (soft)
             gfx_2d();
+        // World Tour's bloom (Default_tod_manager: bloom2, materialfilter 1, subtract 0.2, colormodulate 5, thickness
+        // 40): only what lights itself - the beams, fires, lit signs, screens, the lightning - its light spread round
+        // it and added on. Drawn first, small (256 x 128: half its blur is the picture's own softness), its walls
+        // only hiding what's behind them; laid over the venue once that's drawn. The Vita lets it go first when
+        // frames run long
+        static Tex * bloom_tex;
+        static bool bloom_failed;
+        bool bloom = !soft && !cfg.light_fx && vita_lite < 1 && !bloom_failed;
+#ifndef __vita__
+        if (getenv("GHV_NOBLOOM"))
+            bloom = false;
+#endif
+        if (bloom && !bloom_tex && !(bloom_tex = gfx_target_new(256, 128)))
+            bloom_failed = true, bloom = false;
+        if (bloom && gfx_target_begin(bloom_tex)) {
+            gfx_2d();
+            band3d_begin(true);
+            venue3d_time(G.t);
+            venue3d_bloom(true);
+            venue3d_draw(G.venue3d, &cam, lit);
+            cine_beams(&cam);
+            draw_tesla(&cam);
+            venue3d_bloom(false);
+            band3d_end();
+            gfx_2d();
+            // its colour modulated up (World Tour's x5, less its 0.2 taken off first: twice doubled here)
+            gfx_blend(BLEND_DOUBLE);
+            gfx_rect(0, 0, SCREEN_W, SCREEN_H, WHITE);
+            gfx_rect(0, 0, SCREEN_W, SCREEN_H, WHITE);
+            gfx_blend(BLEND_ALPHA);
+            gfx_target_end(bloom_tex);
+            gfx_2d();
+        } else
+            bloom = false;
         // the night behind everything
         gfx_rect_grad(0, 0, SCREEN_W, SCREEN_H, RGBA((int)(14 * lit[0]), (int)(12 * lit[1]), (int)(26 * lit[2]), 255), RGBA(4, 3, 8, 255));
 #ifndef __vita__
@@ -3016,31 +3078,28 @@ static void draw_cine_back(double beat, float pulse)
         band3d_begin(true);
         venue3d_time(G.t);
         venue3d_draw(G.venue3d, &cam, lit);
-        const LsBeam * bm;
-        int nb = ls_ready() ? ls_beams(&bm) : 0;
-#ifndef __vita__
-        if (getenv("GHV_NOBEAMS"))
-            nb = 0;             // (a test: the venue without them)
-#endif
-        if (nb) {
-            static float bp[256][3], bd[256][3], br[256][3], bc[256][3];
-            for (int i = 0; i < nb && i < 256; i++) {
-                memcpy(bp[i], bm[i].pos, 12);
-                memcpy(bd[i], bm[i].dir, 12);
-                br[i][0] = bm[i].r0, br[i][1] = bm[i].r1, br[i][2] = bm[i].range;
-                memcpy(bc[i], bm[i].col, 12);
-            }
-#ifndef __vita__
-            if (getenv("GHV_BEAMLOG") && ((int)(G.t * 60)) % 120 == 0)
-                plat_log("beams %d: %.2f %.2f %.2f dir %.2f %.2f %.2f r %.2f %.2f %.2f col %.2f %.2f %.2f", nb, bp[0][0], bp[0][1],
-                         bp[0][2], bd[0][0], bd[0][1], bd[0][2], br[0][0], br[0][1], br[0][2], bc[0][0], bc[0][1], bc[0][2]);
-#endif
-            venue3d_draw_beams(&cam, (const float (*)[3])bp, (const float (*)[3])bd, (const float (*)[3])br,
-                               (const float (*)[3])bc, nb < 256 ? nb : 256);
-        }
+        cine_beams(&cam);
         draw_tesla(&cam);
         band3d_end();
         gfx_2d();
+        if (bloom) {
+            // spread: its thickness (40 of 1280: 30 px here) as two rings of taps round it, added on
+            const Sprite bs = {bloom_tex, 0, 1, 1, 0, bloom_tex->w, bloom_tex->h};    // (a target's first row: the bottom)
+            float k = 0.6f;
+#ifndef __vita__
+            if (getenv("GHV_BLOOMK"))
+                k = (float)atof(getenv("GHV_BLOOMK"));
+#endif
+            gfx_blend(BLEND_ADD);
+            gfx_sprite(&bs, 0, 0, SCREEN_W, SCREEN_H, RGBA(255, 255, 255, (int)(255 * k * 0.4f)));
+            for (int r = 0; r < 2; r++)
+                for (int a = 0; a < 6; a++) {
+                    float ang = (a + r * 0.5f) * 1.0472f, d = r ? 26 : 12;
+                    gfx_sprite(&bs, cosf(ang) * d, sinf(ang) * d, SCREEN_W, SCREEN_H,
+                               RGBA(255, 255, 255, (int)(255 * k * (r ? 0.07f : 0.11f))));
+                }
+            gfx_blend(BLEND_ALPHA);
+        }
         if (soft) {
             gfx_target_end(soft_tex);
             gfx_2d();

@@ -1647,6 +1647,12 @@ void gfx_2d_matrix(const float m[16])
     glLoadMatrixf(m);
 }
 
+void gfx_color_write(bool on)
+{
+    gfx_flush();
+    glColorMask(on, on, on, on);
+}
+
 void gfx_clip_off(void)
 {
     gfx_flush();
@@ -1677,6 +1683,8 @@ void gfx_blend(int mode)
     current_blend = mode;
     if (mode == BLEND_ADD)
         glBlendFunc(GL_SRC_ALPHA, GL_ONE);
+    else if (mode == BLEND_DOUBLE)
+        glBlendFunc(GL_DST_COLOR, GL_ONE);
     else
         glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 }

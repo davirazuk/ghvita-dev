@@ -2951,6 +2951,13 @@ void venue3d_ambient(const float amb[3])
     memcpy(venue_amb, amb, sizeof(venue_amb));
 }
 
+static bool venue_bloom;
+
+void venue3d_bloom(bool on)
+{
+    venue_bloom = on;
+}
+
 void venue3d_draw(Venue3D * v, const Band3DDraw * cam, const float tint[3])
 {
     if (!v)
@@ -3031,12 +3038,18 @@ void venue3d_draw(Venue3D * v, const Band3DDraw * cam, const float tint[3])
         if (p->one_sided != culling)
             gfx_mesh_cull((culling = p->one_sided) ? 1 : 0);
         bool feed = p->fx == 3 && venue_feed;
+        // (blooming: what doesn't light itself only hides what's behind it)
+        bool dark = venue_bloom && !p->glow && !p->fx;
+        if (dark)
+            gfx_color_write(false);
         if (feed)
             gfx_tex_flip(true);
         gfx_mesh_vbo(mv, feed ? venue_feed : p->tex, w->vb_xyz, p->xyz, w->vb_uv, p->uv, 8, w->vb_col, p->col, w->vb_idx, p->idx,
                      p->tc * 3);
         if (feed)
             gfx_tex_flip(false);
+        if (dark)
+            gfx_color_write(true);
     }
     gfx_mesh_cull(0);
     gfx_blend(BLEND_ALPHA);
