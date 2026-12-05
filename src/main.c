@@ -250,7 +250,7 @@ static float menu_seen_x, menu_seen_w = SCREEN_W;    // held upright: the part o
 static struct { char label[32]; uint32_t btn; } hb[12];
 static int hb_n;
 
-enum { WTUI_PANEL, WTUI_BANNER, WTUI_CARD, WTUI_BAR, WTUI_BOX, WTUI_N };
+enum { WTUI_PANEL, WTUI_BANNER, WTUI_CARD, WTUI_BAR, WTUI_BOX, WTUI_SETPANEL, WTUI_STRIP, WTUI_N };
 static Tex * wt_ui(int which);
 static void wt_ui_draw(int which, float x, float y, float w, float h, uint32_t col);
 static void menu_back(uint32_t col);
@@ -426,7 +426,7 @@ static Tex * wt_ui(int which)
 {
     static Tex * t[WTUI_N];
     static bool tried[WTUI_N];
-    static const char * const names[WTUI_N] = {"panel", "banner", "card", "bar", "box"};
+    static const char * const names[WTUI_N] = {"panel", "banner", "card", "bar", "box", "setlist_panel", "setlist_strip"};
     if (which < 0 || which >= WTUI_N)
         return NULL;
     if (!tried[which]) {
@@ -4041,6 +4041,11 @@ static void song_list(void)
     // the rows where the scroll has them (a part of one at either end, cut at the list's edges)
     int base = (int)floorf(scroll_px / 56);
     float frac = scroll_px - base * 56.0f;
+    // World Tour's setlist: its stitched black panel behind the songs (the crest over the top), the chosen song on its
+    // red-over-white strip, the names in its own menu face
+    bool wt_list = wt_ui(WTUI_SETPANEL) && wt_ui(WTUI_STRIP);
+    if (wt_list)
+        wt_ui_draw(WTUI_SETPANEL, -6, 62, 616, 470, WHITE);
     gfx_clip(0, 102, 610, rows * 56 + 2);
     for (int r = 0; r <= rows && base + r < n; r++) {
         if (base + r < 0)
@@ -4052,7 +4057,14 @@ static void song_list(void)
         // (not while it asks about deleting one: a tap on a row came as Cross, the yes, and deleted the song)
         if (y > 90 && y + 54 < 104 + rows * 56 + 14 && !del_ask)
             tap_item(14, y, 580, 54, base + r - pos);
-        if (on)
+        if (wt_list) {
+            if (on) {
+                // (the strip's cloth is the middle of its picture: 12%..88% across, 22%..79% down)
+                Tex * st = wt_ui(WTUI_STRIP);
+                gfx_sprite_uv(&(Sprite){st, 0, 0, 1, 1, st->w, st->h}, 8, y - 4, 594, 62, 0.115f, 0.22f, 0.88f, 0.79f, WHITE);
+            } else
+                gfx_rect(26, y + 53, 556, 1, RGBA(160, 160, 160, 60));     // (the panel's own rows: a faint stitch between)
+        } else if (on)
             select_bar(14, y, 580, 54, WHITE);
         else
             gfx_sprite(atlas_get(res.hud, "wor_row"), 14, y, 580, 54, WHITE);
@@ -4064,11 +4076,18 @@ static void song_list(void)
             gfx_sprite(&(Sprite){res.logo, 0, 0, 1, 1, 512, 330}, 29, y + 15, 38, 24, RGBA(150, 150, 150, 200));
         char up[128];
         upper(up, sizeof(up), x->name);
+        if (wt_list) {
+            // the title in World Tour's menu face (white on the strip's red), the artist under it (dark on its white)
+            font_draw_fit(res.title, up, 82, y + 2, 28, 480, on ? WHITE : RGBA(225, 220, 210, 255), ALIGN_LEFT);
+            font_draw_fit(res.ui, x->artist, 84, y + 29, 20, x->best[first_part(x)][cfg.last_diff].acc ? 340 : 370,
+                          on ? RGBA(40, 30, 30, 255) : RGBA(165, 160, 155, 255), ALIGN_LEFT);
+        } else {
         font_draw_fit(res.ui, up, 82, y + 4, 26, 480, on ? RGBA(255, 236, 170, 255) : RGBA(235, 235, 235, 255),
                       ALIGN_LEFT);
         font_draw_fit(res.ui, x->artist, 84, y + 28, 20, x->best[first_part(x)][cfg.last_diff].acc ? 340 : 370,
                       on ? RGBA(255, 210, 140, 255) : RGBA(170, 170, 175, 255),
                       ALIGN_LEFT);
+        }
         const Score * b = &x->best[first_part(x)][cfg.last_diff];
         if (b->stars)
             draw_stars(b->stars, 470, y + 30, 18);

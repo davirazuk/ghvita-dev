@@ -2006,13 +2006,15 @@ bool disc_import(const char * iso, void (*progress)(float done, const char * wha
 // .img in the pack, found by its name's key, written as disc/ui/<name>.png for the menus (res.c draws them when they're
 // there, the game's own look when not). Quick: one pack, five pictures. Its own stamp, so it doesn't ask for the whole
 // import again.
-#define DISC_UI_VER 3
+#define DISC_UI_VER 4
 static const struct { const char * pak; uint32_t key; const char * name; } ui_art[] = {
     {"ui_shared", 0xdb44b36cu, "panel"},        // the leather panel with the emblem: behind a menu's list
     {"ui_shared", 0x99146b8au, "banner"},       // the red leather banner: the chosen item
     {"ui_shared", 0x52e415d2u, "card"},         // the stitched card with the flames: the player's
     {"ui_shared", 0x0fc0bbdfu, "bar"},          // the riveted strip: the buttons' bar
     {"ui_shared", 0xb8ac6105u, "box"},          // the glowing leather patch: a box of text
+    {"setlist", 0x4ea1cda7u, "setlist_panel"},  // the setlist's stitched black panel, the crest on top: behind the songs
+    {"setlist", 0x4a2f548au, "setlist_strip"},  // the setlist's red-over-white strip: the chosen song (title on red)
 };
 
 // each venue's own poster (band_mode's gig posters, matched to the zones by their art), written as disc/ui/poster_<zone>.png:
