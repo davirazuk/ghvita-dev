@@ -233,6 +233,7 @@ static struct {
     // the venue and its light show
     Tex * venue, * venue_lights;
     const char * venue_title;
+    char venue_zone[24];                // its zone (the poster on the song's card)
     bool replaying;                     // a replay plays: the frames come from it, not the pad
     int replay_last;                    // what its last frame came to
     int view_mode;                      // 0 all, 1 the stage and the lyrics, 2 the stage alone (a replay's clean view)
@@ -687,6 +688,7 @@ static void pick_venue(const Song * song)
     G.shot = 0;
     if (res_venue(zone, &G.venue, &G.venue_lights)) {
         G.venue_title = res_venue_title(zone);
+        snprintf(G.venue_zone, sizeof(G.venue_zone), "%s", zone);
         G.venue_blur = NULL;            // never the picture out of focus: the venue's model, or its picture as it is
         {
             // the venue's model, kept while the songs are in the same place (game_release_stage lets it go)
@@ -9449,6 +9451,32 @@ static void draw_song_top(void)
         float in = (float)(G.t + G.lead_in) / 0.45f;
         in = in < 0 ? 0 : in > 1 ? 1 : in;
         float dx = -560 * (1 - in) * (1 - in) * (1 - in);
+        {
+            // the venue's own gig poster (World Tour's), on the right, as its loading screen shows where you're playing
+            static Tex * poster;
+            static char poster_zone[24];
+            if (G.venue_zone[0] && strcmp(poster_zone, G.venue_zone)) {
+                snprintf(poster_zone, sizeof(poster_zone), "%s", G.venue_zone);
+                tex_free(poster);
+                poster = NULL;
+                const char * dirs[2] = {plat_data_dir(), plat_asset_dir()};
+                for (int i = 0; i < 2 && !poster; i++) {
+                    char p[600];
+                    snprintf(p, sizeof(p), "%sdisc/ui/poster_%s.png", dirs[i], G.venue_zone);
+                    FILE * pf = fopen(p, "rb");
+                    if (pf) {
+                        fclose(pf);
+                        poster = tex_load(p, TEX_MIPMAP);
+                    }
+                }
+            }
+            if (poster) {
+                float px = SCREEN_W - 196 + 560 * (1 - in) * (1 - in) * (1 - in);
+                gfx_rect(px - 5, 52 - 5, 180 + 10, 180 + 10, RGBA(0, 0, 0, (int)(170 * a)));
+                const Sprite ps = sprite_whole(poster);
+                gfx_sprite(&ps, px, 52, 180, 180, with_alpha(WHITE, a));
+            }
+        }
         float tx = G.art ? 128 : 24;
         gfx_rect_grad(dx, 40, 560, 110, RGBA(0, 0, 0, (int)(200 * a)), RGBA(0, 0, 0, (int)(120 * a)));
         gfx_rect(dx, 148, 560 * in, 3, with_alpha(RGBA(255, 200, 90, 255), a));

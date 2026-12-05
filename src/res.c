@@ -796,6 +796,13 @@ Tex * res_band_sheet(int role, const char * name)
 
 const char * res_venue_title(const char * zone)
 {
+    // World Tour's own names for its venues (the venue list had working names for some: "Scifi", "Studio 2")
+    static const char * const wt[][2] = {{"scifi", "Tesla's Coil"}, {"studio", "Recording Studio"},
+                                         {"studio2", "Recording Studio"}, {"metalfest", "Ozzfest"}, {"tool", "Tool"},
+                                         {"ballpark", "AT&T Park"}, {"newyork", "Times Square"}};
+    for (size_t i = 0; i < sizeof(wt) / sizeof(wt[0]); i++)
+        if (!strcmp(zone, wt[i][0]))
+            return wt[i][1];
     for (int i = 0; i < res.venue_count; i++)
         if (strcmp(res.venue_zones[i], zone) == 0)
             return res.venue_titles[i];

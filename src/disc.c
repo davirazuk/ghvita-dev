@@ -2006,13 +2006,23 @@ bool disc_import(const char * iso, void (*progress)(float done, const char * wha
 // .img in the pack, found by its name's key, written as disc/ui/<name>.png for the menus (res.c draws them when they're
 // there, the game's own look when not). Quick: one pack, five pictures. Its own stamp, so it doesn't ask for the whole
 // import again.
-#define DISC_UI_VER 2
+#define DISC_UI_VER 3
 static const struct { const char * pak; uint32_t key; const char * name; } ui_art[] = {
     {"ui_shared", 0xdb44b36cu, "panel"},        // the leather panel with the emblem: behind a menu's list
     {"ui_shared", 0x99146b8au, "banner"},       // the red leather banner: the chosen item
     {"ui_shared", 0x52e415d2u, "card"},         // the stitched card with the flames: the player's
     {"ui_shared", 0x0fc0bbdfu, "bar"},          // the riveted strip: the buttons' bar
     {"ui_shared", 0xb8ac6105u, "box"},          // the glowing leather patch: a box of text
+};
+
+// each venue's own poster (band_mode's gig posters, matched to the zones by their art), written as disc/ui/poster_<zone>.png:
+// the song's card shows the poster of where it's played, as World Tour's loading screen does
+static const struct { uint32_t key; const char * zone; } ui_posters[] = {
+    {0x43a63391u, "hob"},         {0xdaaf622bu, "frathouse"}, {0xada852bdu, "harbor"},    {0x33ccc71eu, "cathedral"},
+    {0x44cbf788u, "bayou"},       {0xddc2a632u, "recordstore"}, {0xaac596a4u, "goth"},    {0x3a7a8b35u, "fairgrounds"},
+    {0x4d7dbba3u, "military"},    {0x2dba3246u, "castle"},    {0x5abd02d0u, "ballpark"},  {0xc3b4536au, "metalfest"},
+    {0xb4b363fcu, "newyork"},     {0x2ad7f65fu, "tool"},      {0x5dd0c6c9u, "hotel"},     {0xc4d99773u, "studio"},
+    {0xc4d99773u, "studio2"},     {0xb3dea7e5u, "scifi"},
 };
 
 // World Tour's fonts (ui_shared's .fnt): its menu words (text_a6), the chosen one's fire (text_a6_fire), its body text
@@ -2166,6 +2176,31 @@ bool disc_ui_import(const char * iso)
             break;
         }
     }
+    // the venues' posters (band_mode)
+    int posters = 0, np = (int)(sizeof(ui_posters) / sizeof(ui_posters[0]));
+    {
+        free(pak);
+        pak = disc_unpacked(&d, "DATA/COMPRESSED/PAK/band_mode.pak.xen", &size);
+        open_pak = "band_mode";
+        ne = pak && e ? pak_entries(pak, size, e, MAXE) : 0;
+        for (int i = 0; i < np; i++)
+            for (int k = 0; k < ne; k++) {
+                if (e[k].type != qb(".img") || e[k].full != ui_posters[i].key || e[k].size < 0x1000)
+                    continue;
+                DImg im;
+                memset(&im, 0, sizeof(im));
+                im.dict = e[k].data;
+                im.dict_size = e[k].size;
+                im.rel = 0x1000;
+                im.max = 256;
+                if (img_decode(&im)) {
+                    snprintf(p, sizeof(p), "%sposter_%s.png", dir, ui_posters[i].zone);
+                    posters += stbi_write_png(p, im.w, im.h, 4, im.rgba, im.w * 4) != 0;
+                }
+                free(im.rgba);
+                break;
+            }
+    }
     // the main menu's stage: World Tour's soundcheck set (its giant logo, speakers and sneaker), seen through its
     // ui_mainmenu_camera, which the zone's own camera list carries (menu_cameras.qb)
     char vdir[512];
@@ -2188,7 +2223,8 @@ bool disc_ui_import(const char * iso)
     free(pak);
     free(e);
     disc_close(&d);
-    plat_log("disc: %d of %d menu pictures, %d of %d fonts, the menu's stage %s", made, n, fonts, nf, stage ? "made" : "not made");
+    plat_log("disc: %d of %d menu pictures, %d of %d venue posters, %d of %d fonts, the menu's stage %s", made, n, posters, np, fonts,
+             nf, stage ? "made" : "not made");
     if (made == n && fonts == nf && stage) {
         snprintf(p, sizeof(p), "%sdone.txt", dir);
         f = fopen(p, "w");
