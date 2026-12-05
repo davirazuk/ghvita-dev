@@ -68,6 +68,7 @@ jobs:
           test -f $A/disc/import.txt
           python3 tools/disc_bake.py
           cp assets/disc_bake.bin $A/disc_bake.bin
+          [ ! -f assets/disc_bake2.bin ] || cp assets/disc_bake2.bin $A/disc_bake2.bin
           rm -rf $A/update_token
           ICON=/tmp/last/x/sce_sys/icon0.png; [ -f vita/icons/icon_512.png ] && ICON=vita/icons/icon_512.png
           python3 -c "from PIL import Image; Image.open('$ICON').convert('RGBA').resize((256,256)).save('$D/usr/share/icons/hicolor/256x256/apps/ghvita.png')" 2>/dev/null \

@@ -29,6 +29,20 @@
   Tour's stage space (bassist's pelvis 3 m off): offset by where the clip starts its pelvis (DiscDrum.off), so
   each starts on their own mark. GHV_NOMOMENTS=1 turns them off for tests. Checked on Overkill 17-26 s (all three
   jump-sing to the drummer). Not done: facial (275 MB), cameras (_c01/_c02), the drum's own moments (d_solo_moment).
+- TWO BAKE PACKS (small updates): v849 (38f1ee1) shipped the moments inside disc_bake.bin, so every update zip was
+  441 MB for 29 MB of new data (a changed file ships whole). Now tools/disc_bake.py makes disc_bake.bin from
+  assets/disc AS IT WAS at tools/disc_bake_base.txt (97ffa85 = v847's bake: verified byte-identical to the old
+  packer's output on that tree; CI's zlib differs from CachyOS's zlib-ng, so compare on CI, not here) and
+  disc_bake2.bin from every file added/changed since (26 MB now). bakefs.c reads both (the second's copy of a name
+  wins); disc_unpack_bake (PC/phone) unpacks both, the second last; the bake's import version is the second's
+  import.txt when it has one. pc_updates.py lets disc_bake2.bin into a PC delta; apk_update.py counts it as content.
+  Workflows copy disc_bake2.bin beside disc_bake.bin. When disc_bake2 grows big (~100 MB+), move the base to a newer
+  commit: one full download for everyone, then small updates again. Tested: GHV_BAKEFS=1 build (Vita path) with
+  packs only: 2196 files, moments load; PC build unpacks 2197, import 20, moments load.
+- v849's mirror to davirazuk/ghvita failed downloading the private release (gh's message was swallowed): the public
+  repo stayed on v847. release_public.py now retries 3x with --clobber and prints gh's error and df.
+- Known, older: on a PC's very first run songs_scan() runs before disc_unpack_bake(), so GHV_SONG tests on a fresh
+  data dir find 2 songs (the second run is fine). Not changed.
 
 
 ## 2026-12-05 (night, a local session on the user's CachyOS PC): sharper posters

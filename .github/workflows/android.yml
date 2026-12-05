@@ -116,6 +116,7 @@ jobs:
           G=android/app/src/main/assets/ghv
           python3 tools/disc_bake.py
           cp assets/disc_bake.bin $G/disc_bake.bin
+          [ ! -f assets/disc_bake2.bin ] || cp assets/disc_bake2.bin $G/disc_bake2.bin
           rm -rf $G/disc $G/update_token
           # the full APK: its unpack replaces the art wholesale. The update APK below has no such marker, and merges
           touch $G/full_pack

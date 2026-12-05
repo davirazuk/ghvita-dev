@@ -70,6 +70,8 @@ def main():
         # its data folder on the first run and reads that copy first, so a loose file that changed in an update
         # would never even be seen; and it's hundreds of MB. When the content really did change, no delta is made:
         # the updater falls back to the full package, whose new bake re-imports.
+        # (the second pack, disc_bake2.bin - what changed since the first was made - is small and goes in a delta:
+        # the new build unpacks it on its first run)
         content = [p for p in changed if p == 'GHVita/assets/disc_bake.bin' or p.startswith('GHVita/assets/disc/')]
         if content or any(p == 'GHVita/assets/disc_bake.bin' or p.startswith('GHVita/assets/disc/') for p in gone):
             print('build %d -> %d: World Tour content changed, no delta (the full package updates it)' % (old, build))

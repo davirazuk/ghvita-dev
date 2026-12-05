@@ -46,7 +46,7 @@ def read_manifest(path):
 
 
 def content(rel):
-    return rel == 'disc_bake.bin' or rel.startswith('disc/')
+    return rel in ('disc_bake.bin', 'disc_bake2.bin') or rel.startswith('disc/')
 
 
 def main():

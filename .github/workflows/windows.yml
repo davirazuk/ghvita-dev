@@ -111,6 +111,7 @@ jobs:
           A=out/GHVita/assets
           python3 tools/disc_bake.py
           cp assets/disc_bake.bin $A/disc_bake.bin
+          [ ! -f assets/disc_bake2.bin ] || cp assets/disc_bake2.bin $A/disc_bake2.bin
           rm -rf $A/update_token
           printf 'Guitar Hero: Stage Dive for Windows, build %s\r\n\r\nRun GHVita.exe. Put songs (Clone Hero / YARG folders) in data\\songs, or download them in the game.\r\nMenus: arrow keys move, Z picks, X goes back, Enter opens options.\r\nPlaying: frets on A S D F G with one hand, or A S + J K L with two (pressing a fret plays the note).\r\nSpace: open notes / the kick. Shift: Star Power. Enter or Esc: pause. F11: full screen or a window.\r\nA controller or a USB guitar works too: frets A B Y X and LB, strum on the D-pad, Back for Star Power.\r\n' "$GHV_BUILD" > out/GHVita/README.txt
           (cd out && zip -qr ../GHVita-windows.zip GHVita)

@@ -6,6 +6,9 @@
 // length, the name, the bytes. Stored length == size: the bytes as they are (read through a window on the bake); less:
 // zlib (small files only, inflated into memory when opened).
 //
+// Two packs (tools/disc_bake.py): disc_bake.bin, the same every build, and disc_bake2.bin, what was added or changed
+// since (so an update doesn't ship the whole bake again). A name in both is the second's.
+//
 // The Vita links with --wrap=fopen, so every fopen in the game (stb_image's, opusfile's) comes here first. Tests on a
 // PC: GHV_BAKEFS=1 in a build linked the same way (see CMakeLists.txt, GHV_BAKEFS_TEST).
 #define _GNU_SOURCE             // (fopencookie, for the PC test build)
@@ -24,11 +27,12 @@ typedef struct {
     char * name;                // relative to disc/, e.g. "band3d/band.txt"
     uint32_t size, clen;
     long off;
+    int pack;                   // 0 disc_bake.bin, 1 disc_bake2.bin
 } BakeEntry;
 
 static BakeEntry * ents;
 static int nents = -1;          // -1: not looked yet
-static char bake_path[600];
+static char bake_path[2][600];
 
 static uint32_t le32(const uint8_t * p) { return p[0] | p[1] << 8 | p[2] << 16 | (uint32_t)p[3] << 24; }
 
@@ -41,6 +45,13 @@ FILE * __real_fopen(const char * path, const char * mode);
 static int by_name(const void * a, const void * b)
 {
     return strcmp(((const BakeEntry *)a)->name, ((const BakeEntry *)b)->name);
+}
+
+// the same name: the later pack's first
+static int by_name_pack(const void * a, const void * b)
+{
+    int c = by_name(a, b);
+    return c ? c : ((const BakeEntry *)b)->pack - ((const BakeEntry *)a)->pack;
 }
 
 static void load_index_now(void);
@@ -62,23 +73,29 @@ static void load_index(void)
         plat_sleep_us(500);
 }
 
-static void load_index_now(void)
+// one pack's entries added to e (*n of them so far, room for *cap); false: not there, or damaged (none of it)
+static bool read_pack(int pack, BakeEntry ** e, uint32_t * n, uint32_t * cap)
 {
-    nents = 0;
-    snprintf(bake_path, sizeof(bake_path), "%sdisc_bake.bin", plat_asset_dir());
-    FILE * f = __real_fopen(bake_path, "rb");
+    FILE * f = __real_fopen(bake_path[pack], "rb");
     if (!f)
-        return;
+        return false;
     uint8_t h[12];
     if (fread(h, 1, 12, f) != 12 || memcmp(h, "GHVDISC1", 8) || le32(h + 8) > 8192) {
         fclose(f);
-        return;
+        return false;
     }
-    uint32_t n = le32(h + 8);
-    BakeEntry * e = calloc(n ? n : 1, sizeof(*e));
+    uint32_t count = le32(h + 8), first = *n;
+    if (*n + count > *cap) {
+        BakeEntry * g = realloc(*e, (size_t)(*n + count + 1) * sizeof(**e));
+        if (!g) {
+            fclose(f);
+            return false;
+        }
+        *e = g, *cap = *n + count + 1;
+    }
     long at = 12;
     uint32_t got = 0;
-    for (; e && got < n; got++) {
+    for (; got < count; got++) {
         uint8_t r[14];
         if (fread(r, 1, 14, f) != 14)
             break;
@@ -91,23 +108,50 @@ static void load_index_now(void)
         }
         nm[nl] = 0;
         at += 14 + nl;
-        e[got] = (BakeEntry){nm, size, clen, at};
+        (*e)[first + got] = (BakeEntry){nm, size, clen, at, pack};
         at += clen;
-        if (fseek(f, at, SEEK_SET) != 0)
+        if (fseek(f, at, SEEK_SET) != 0) {
+            got++;
             break;
+        }
     }
     fclose(f);
-    if (got != n) {             // a bake cut short: none of it (the files' own places are looked in as before)
+    if (got != count) {         // a pack cut short: none of it (the files' own places are looked in as before)
         for (uint32_t i = 0; i < got; i++)
-            free(e[i].name);
-        free(e);
-        plat_log("bakefs: %s is damaged (%u of %u files)", bake_path, got, n);
-        return;
+            free((*e)[first + i].name);
+        plat_log("bakefs: %s is damaged (%u of %u files)", bake_path[pack], got, count);
+        return false;
     }
-    qsort(e, n, sizeof(*e), by_name);
+    *n += count;
+    return true;
+}
+
+static void load_index_now(void)
+{
+    nents = 0;
+    snprintf(bake_path[0], sizeof(bake_path[0]), "%sdisc_bake.bin", plat_asset_dir());
+    snprintf(bake_path[1], sizeof(bake_path[1]), "%sdisc_bake2.bin", plat_asset_dir());
+    BakeEntry * e = NULL;
+    uint32_t n = 0, cap = 0;
+    if (!read_pack(0, &e, &n, &cap)) {
+        free(e);
+        return;                 // (the second alone is only what changed: not a bake)
+    }
+    uint32_t n0 = n;
+    read_pack(1, &e, &n, &cap);
+    // sorted by name, the second pack's first; its names' first-pack copies dropped
+    qsort(e, n, sizeof(*e), by_name_pack);
+    uint32_t w = 0;
+    for (uint32_t i = 0; i < n; i++) {
+        if (w && !strcmp(e[w - 1].name, e[i].name)) {
+            free(e[i].name);
+            continue;
+        }
+        e[w++] = e[i];
+    }
     ents = e;
-    nents = (int)n;
-    plat_log("bakefs: %d World Tour files read from %s in place", nents, bake_path);
+    nents = (int)w;
+    plat_log("bakefs: %d World Tour files read from %s in place (%u of them from the second pack)", nents, bake_path[0], n - n0);
 }
 
 static const BakeEntry * find(const char * rel)
@@ -237,13 +281,13 @@ FILE * bakefs_open(const char * rel)
     s->size = e->size;
     s->base = e->off;
     if (e->clen == e->size) {
-        s->f = __real_fopen(bake_path, "rb");
+        s->f = __real_fopen(bake_path[e->pack], "rb");
         if (!s->f) {
             free(s);
             return NULL;
         }
     } else {
-        FILE * f = __real_fopen(bake_path, "rb");
+        FILE * f = __real_fopen(bake_path[e->pack], "rb");
         uint8_t * comp = malloc(e->clen ? e->clen : 1);
         s->mem = malloc(e->size ? e->size : 1);
         unsigned long out = e->size;

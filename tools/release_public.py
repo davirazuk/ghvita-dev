@@ -10,10 +10,18 @@ PRIV, PUB = 'davirazuk/ghvita-dev', 'davirazuk/ghvita'
 env = dict(os.environ)
 if os.environ.get('PUB_TOKEN'):
     env['GH_TOKEN'] = os.environ['PUB_TOKEN']      # (a job's own GH_TOKEN wins over a gh auth login)
-def gh(*a, **k): return subprocess.run(['gh', *a], env=env, check=True, capture_output=True, text=True, **k).stdout
+def gh(*a, **k):
+    # three tries (12-05: v849's download failed once, and what gh said was lost): gh's own words shown if all fail
+    for n in range(3):
+        r = subprocess.run(['gh', *a], env=env, capture_output=True, text=True, **k)
+        if r.returncode == 0:
+            return r.stdout
+        print('gh %s: try %d failed: %s' % (a[0] if a else '', n + 1, (r.stderr or r.stdout).strip()[-800:]), file=sys.stderr)
+        subprocess.run(['df', '-h', tempfile.gettempdir()])
+    raise SystemExit('gh %s failed' % ' '.join(a[:2]))
 tag = sys.argv[1] if len(sys.argv) > 1 else gh('release', 'view', '-R', PRIV, '--json', 'tagName', '-q', '.tagName').strip()
 src, dst = tempfile.mkdtemp(), tempfile.mkdtemp()
-gh('release', 'download', tag, '-R', PRIV, '-D', src)
+gh('release', 'download', tag, '-R', PRIV, '-D', src, '--clobber')
 # what never goes public: the loose assets/disc/ folder (disc_bake.bin packs it and is unpacked on the first run,
 # so shipping both would double the download) and the repository's token. disc_bake.bin itself MUST ship: without
 # it a fresh machine has no band, venues or highways until the player imports their own disc.

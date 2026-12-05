@@ -1752,49 +1752,15 @@ void disc_drop_unpacked(void)
         drop_unpacked_copy();
 }
 
-bool disc_unpack_bake(int build)
+// one pack's files written into data/disc (only_missing: those not already there as they are)
+static bool unpack_pack(FILE * f, bool only_missing, int * done_out)
 {
-    if (bakefs_active()) {
-        drop_unpacked_copy();
-        return true;
-    }
-    char path[600];
-    snprintf(path, sizeof(path), "%sdisc_bake.bin", plat_asset_dir());
-    FILE * f = fopen(path, "rb");
-    if (!f)
-        return false;
-    // a device's own import (or a bake unpacked before) as new as this bake, or newer: kept, not written over; only
-    // what it hasn't is filled in from the bake (files added to the bake without a new importer: the menus' art),
-    // looked for once a build
-    bool only_missing = false;
-    char fill[600];
-    snprintf(fill, sizeof(fill), "%sdisc/bake_fill.txt", plat_data_dir());
-    {
-        char sp[600];
-        import_stamp_path(sp, sizeof(sp));
-        int have = stamp_read(sp), bake = bake_version(f);
-        if (have && have > bake) {
-            fclose(f);          // the player's own import, newer than the bake: theirs
-            return true;
-        }
-        if (have && have == bake) {
-            if (stamp_read(fill) == build) {
-                fclose(f);
-                return true;
-            }
-            // the bake's art changed without a new import version (2026-12-02: the band's files; phones kept the
-            // old ones and the new code posed them: members upside down, guitars held wrong): every file not the
-            // bake's is written again, once a build
-            only_missing = true;
-        }
-        fseek(f, 0, SEEK_SET);
-    }
+    int done = 0;
     uint8_t h[12];
     bool ok = fread(h, 1, sizeof(h), f) == sizeof(h) && !memcmp(h, "GHVDISC1", 8);
     uint32_t count = ok ? le32(h + 8) : 0;
     if (ok && count > 4096)
         ok = false;
-    int done = 0;
     for (uint32_t i = 0; ok && i < count; i++) {
         uint8_t e[14];
         if (fread(e, 1, sizeof(e), f) != sizeof(e)) { ok = false; break; }
@@ -1838,7 +1804,67 @@ bool disc_unpack_bake(int build)
         free(raw);
         done++;
     }
+    *done_out += done;
+    return ok;
+}
+
+bool disc_unpack_bake(int build)
+{
+    if (bakefs_active()) {
+        drop_unpacked_copy();
+        return true;
+    }
+    char path[600];
+    snprintf(path, sizeof(path), "%sdisc_bake.bin", plat_asset_dir());
+    FILE * f = fopen(path, "rb");
+    if (!f)
+        return false;
+    // a device's own import (or a bake unpacked before) as new as this bake, or newer: kept, not written over; only
+    // what it hasn't is filled in from the bake (files added to the bake without a new importer: the menus' art),
+    // looked for once a build
+    bool only_missing = false;
+    char fill[600];
+    snprintf(fill, sizeof(fill), "%sdisc/bake_fill.txt", plat_data_dir());
+    {
+        char sp[600];
+        import_stamp_path(sp, sizeof(sp));
+        int have = stamp_read(sp), bake = bake_version(f);
+        {
+            char p2[600];
+            snprintf(p2, sizeof(p2), "%sdisc_bake2.bin", plat_asset_dir());
+            FILE * f2 = fopen(p2, "rb");
+            int v2 = f2 ? bake_version(f2) : 0;
+            if (f2)
+                fclose(f2);
+            if (v2)
+                bake = v2;          // (the second pack's import.txt is the newer)
+        }
+        if (have && have > bake) {
+            fclose(f);          // the player's own import, newer than the bake: theirs
+            return true;
+        }
+        if (have && have == bake) {
+            if (stamp_read(fill) == build) {
+                fclose(f);
+                return true;
+            }
+            // the bake's art changed without a new import version (2026-12-02: the band's files; phones kept the
+            // old ones and the new code posed them: members upside down, guitars held wrong): every file not the
+            // bake's is written again, once a build
+            only_missing = true;
+        }
+        fseek(f, 0, SEEK_SET);
+    }
+    int done = 0;
+    bool ok = unpack_pack(f, only_missing, &done);
     fclose(f);
+    // and the second pack (what was added or changed since the first was made: written over the first's)
+    snprintf(path, sizeof(path), "%sdisc_bake2.bin", plat_asset_dir());
+    FILE * f2 = ok ? fopen(path, "rb") : NULL;
+    if (f2) {
+        ok = unpack_pack(f2, only_missing, &done);
+        fclose(f2);
+    }
     if (ok)
         plat_log("disc: %d baked World Tour files unpacked from the update%s", done, only_missing ? " (the ones missing or out of date)" : "");
     if (ok && only_missing) {
