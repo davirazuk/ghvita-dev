@@ -2874,6 +2874,51 @@ static void song_anims_read(Disc * d)
 // A song's own loop is one performer's motion capture, for everyone: its hair and coat-tail bones (95-111) are that
 // performer's, and turned this rocker's hair and tails as they were his - twisted, stretched off the head. Theirs as
 // they hang (the bind) instead
+// The instrument brought within the arms' reach: a song's loop is one man's motion capture, and on a rocker with shorter
+// arms (the women most) the hands' targets on the guitar were past where the arm goes - the hand was pulled off the end
+// of a straight arm, the arm "way too far out". The guitar slides toward whichever shoulder is short, as far as it's
+// short (a few percent over the arm's length is World Tour's own: the hand placing takes that)
+static void fit_guitar(BPose * p, const BSke * s)
+{
+    static const char * const side[2] = {"l", "r"};
+    int gb = ske_bone(s, "bone_guitar_body");
+    if (gb < 0)
+        return;
+    pose_world(p);
+    float worst = 0, dir[3] = {0, 0, 0};
+    for (int i = 0; i < 2; i++) {
+        char n0[32], n1[32], n2[32], nt[48];
+        snprintf(n0, sizeof(n0), "bone_bicep_%s", side[i]);
+        snprintf(n1, sizeof(n1), "bone_forearm_%s", side[i]);
+        snprintf(n2, sizeof(n2), "bone_palm_%s", side[i]);
+        snprintf(nt, sizeof(nt), "bone_ik_hand_guitar_%s", side[i]);
+        int b0 = ske_bone(s, n0), b1 = ske_bone(s, n1), b2 = ske_bone(s, n2), t = ske_bone(s, nt);
+        if (b0 < 0 || b1 < 0 || b2 < 0 || t < 0)
+            continue;
+        float len, d[3], dl = 0;
+        float u[3] = {p->wt[b1][0] - p->wt[b0][0], p->wt[b1][1] - p->wt[b0][1], p->wt[b1][2] - p->wt[b0][2]};
+        float v[3] = {p->wt[b2][0] - p->wt[b1][0], p->wt[b2][1] - p->wt[b1][1], p->wt[b2][2] - p->wt[b1][2]};
+        len = sqrtf(u[0] * u[0] + u[1] * u[1] + u[2] * u[2]) + sqrtf(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+        for (int k = 0; k < 3; k++) {
+            d[k] = p->wt[t][k] - p->wt[b0][k];
+            dl += d[k] * d[k];
+        }
+        dl = sqrtf(dl);
+        float over = dl - len * 1.03f;
+        if (len > 0.05f && dl > 1e-4f && over > worst) {
+            worst = over;
+            for (int k = 0; k < 3; k++)
+                dir[k] = d[k] / dl;
+        }
+    }
+    if (worst <= 0)
+        return;
+    float at[3];
+    for (int k = 0; k < 3; k++)
+        at[k] = p->wt[gb][k] - dir[k] * worst;
+    set_world_pos(p, gb, at);
+}
+
 static void keep_hair(BPose * p, const BSke * s)
 {
     for (int b = 95; b <= 111 && b < s->n; b++) {
@@ -2919,6 +2964,7 @@ static bool guitar_frames(const BSke * s, const BClip * loop, const BClip * stru
             pose_clip(&p, strum, sf[j], true);
             if (fpb >= 0)
                 memcpy(p.lt[fpb], fz[1], 12);
+            fit_guitar(&p, s);
             reach(&p, s, "bone_ik_hand_guitar_");
             reach_strum(&p, s, soff);
             pose_skin(&p, fm);
@@ -2941,6 +2987,7 @@ static bool guitar_frames(const BSke * s, const BClip * loop, const BClip * stru
             pose_clip(&p, strum, sf[1], true);
             if (fpb >= 0)
                 memcpy(p.lt[fpb], fz[i], 12);
+            fit_guitar(&p, s);
             reach(&p, s, "bone_ik_hand_guitar_");
             reach_strum(&p, s, soff);
             pose_skin(&p, fm);
