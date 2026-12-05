@@ -4926,7 +4926,11 @@ static void draw_band(double beat)
                 bool night = venue3d_disc(G.venue3d);      // World Tour's: half in the dark, the backlight on the edges
                 // in World Tour's own rooms they take the show's colour as the room does (at 0.2 they stood out white
                 // against a green or purple stage: "edited in"); half of it, so a face still reads as a face
-                float tw = night ? 0.25f : 0.2f;     // (0.5: skin went lavender under a purple show)
+                float tw = night ? 0.45f : 0.2f;     // (0.5: skin went lavender under a purple show; 0.25 far less than WT's footage)
+#ifndef __vita__
+                if (getenv("GHV_BANDTW") && night)
+                    tw = (float)atof(getenv("GHV_BANDTW"));
+#endif
                 float spot[3];
                 for (int c = 0; c < 3; c++)
                     spot[c] = lum * ((1 - tw) + tw * G.stage_col[c] / fmaxf(wash, 0.05f));

@@ -1421,3 +1421,9 @@ the WT layout - get their specifics or Vita shots); releases; keep the PC copy u
   crowd tint 0.03 + 0.08*stage + 0.03*amb (GHV_CROWDK "b s a"); room ambient ak 0.15 / lk 0.95 (GHV_AMBK; 0.35/0.7
   washed every venue green). Wide shots from the crowd ARE World Tour's own scifi cameras ("placed"): not a bug.
 - Isaac (not this repo): user's TBOI mods edited (Isaac Goes Live chat, OptionsMod hint, EID position); .orig backups.
+- IMPORT 24: women at the kit hovered over the stool (the user: "pandora is fucked"; old bakes too). Andy's drum clips
+  move the hips from the skeleton's rest; the female rest pelvis is 1.109 vs the male 1.027 (+8 cm), legs straight to
+  the pedals. build_rocker: a female drummer's rs.t[pelvis] = the male skeleton's (GHV_NODRUMSEAT to compare).
+  Re-baked: the 6 female drummer .b3d + their song/*.rig; assets/disc/import.txt 24. GHV_SHAPELOG prints the build's
+  bone transforms and drummer pelvis heights. Band takes 0.45 of the show's colour in WT venues (was 0.25;
+  GHV_BANDTW).

@@ -1505,6 +1505,16 @@ static void shape_bone(const BSke * s, QV entry, float f, bool direct)
             memcpy(bshape.dq[b], o, 16);
         }
         bshape.on = true;
+        if (getenv("GHV_SHAPELOG")) {
+            static const char * const nm[] = {"bone_pelvis", "control_root", "bone_thigh_l", "bone_thigh_r", "bone_knee_l",
+                "bone_knee_r", "bone_ankle_l", "bone_ankle_r", "bone_toe_l", "bone_toe_r", "bone_stomach_lower",
+                "bone_stomach_upper", "bone_chest", "bone_neck", "bone_head", "bone_bicep_l", "bone_bicep_r"};
+            const char * n = "?";
+            for (size_t j = 0; j < sizeof(nm) / sizeof(nm[0]); j++)
+                if (qb(nm[j]) == bk)
+                    n = nm[j];
+            fprintf(stderr, "shape %s(%08x) %s %.3f %.3f %.3f%s\n", n, bk, kinds[k], v[0], v[1], v[2], direct ? " [physique]" : "");
+        }
     }
 }
 
@@ -4059,6 +4069,14 @@ static bool build_rocker(Disc * d, const BWho * w, const char * dir, BSke ske[4]
             if (av.t == 0x0A && ak != qb("CAS_Body") && ak != qb("CAS_Full_Body"))
                 acc_overlay(d, &rs, cas_desc(ak, qv_key(qv_get(av, "desc_id"))));
     }
+    if (w->role == 0 && female && !getenv("GHV_NODRUMSEAT")) {
+        // (a woman at the kit plays Andy's clips, which move the hips from the skeleton's own rest: the female rest
+        // stands 8 cm taller, and she hovered over the stool, legs straight down to the pedals - the user: "pandora is
+        // fucked". The clip's hips where they were made, on the male rest: she sits on the stool)
+        int pm = ske_bone(&ske[2], "bone_pelvis"), pf = ske_bone(&rs, "bone_pelvis");
+        if (pm >= 0 && pf >= 0)
+            memcpy(rs.t[pf], ske[2].t[pm], 12);
+    }
     s = &rs;
     shape_build(s, body, qv_get(app, "CAS_Physique"), female);
     // the clips
@@ -4336,6 +4354,17 @@ static bool build_rocker(Disc * d, const BWho * w, const char * dir, BSke ske[4]
                         best = sc, idle_st = st, idle_len = len;
                 }
                 plat_log("disc band: %s: idle loop %d frames from %d of %d (off by %.3f)", name, idle_len, idle_st, n6, best);
+                if (getenv("GHV_SHAPELOG")) {
+                    int pel = ske_bone(s, "bone_pelvis"), an = ske_bone(s, "bone_ankle_l"), rt = 0;
+                    BPose q;
+                    pose_bind(&q, s);
+                    pose_world(&q);
+                    fprintf(stderr, "pelvis %s: bind local %.3f %.3f %.3f world y %.3f ankle y %.3f\n", name, s->t[pel][0], s->t[pel][1], s->t[pel][2], q.wt[pel][1], an >= 0 ? q.wt[an][1] : -9);
+                    pose_clip(&q, &cl[6], (float)idle_st, false);
+                    pose_world(&q);
+                    fprintf(stderr, "pelvis %s: idle world y %.3f ankle y %.3f (parent %d)\n", name, q.wt[pel][1], an >= 0 ? q.wt[an][1] : -9, s->parent[pel]);
+                    (void)rt;
+                }
             }
             pose_clip(&p, &cl[6], (float)idle_st + (float)(k * idle_len) / 8, false);
             reach(&p, s, "bone_ik_hand_slave_");
