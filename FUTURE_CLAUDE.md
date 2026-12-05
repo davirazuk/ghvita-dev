@@ -1,6 +1,31 @@
 # FUTURE_CLAUDE.md — read this before working on this repo
 
 
+## 2026-12-05: the ISO in the cloud, Vita link fix, blinking, hair, arms
+
+- THE DISC: release "ghwt360-iso" of davirazuk/ghvita-dev holds GHWT360.iso in 40 parts (+ manifest with sha256).
+  In a cloud session `gh release download` fails (GraphQL blocked): fetch each asset with
+  `gh api -H "Accept: application/octet-stream" repos/davirazuk/ghvita-dev/releases/assets/<id>` (ids from
+  releases/tags/ghwt360-iso), cat the parts in order, check the sha256. Import tool: gcc -O2 -w -o ghvdisc
+  test/tools/disc_main.c src/{disc,xma,shrink,decoder,resamp,songconv,cues,bakefs}.c -Isrc -Isrc/ext/include
+  $(pkg-config --cflags opusfile) -lz -lvorbisfile -lvorbis -logg -lopusfile -lopus -lmpg123 -lm -lpthread;
+  `ghvdisc DATA ISO` imports everything in ~80 s. GHV_ANIMDUMP=1 GHV_SONGS_ONLY=x `ghvdisc DATA ISO songs` prints a
+  song's car_*_anim_struct; GHV_ANIMSET=<hex keys> dumps sections. Decoded keys: stance_a/stance_b > idle > normal >
+  slow/med/fast; songs have a "drum" set too (groove loops per stance/tempo; not used: our drummer is note-driven).
+- The shipped bake says import 17, the code's DISC_IMPORT_VER is 16; a fresh import differs in 99 band .b3d files.
+  Not replaced (unknown which is better).
+- Vita releases 819-823 all failed: vita-elf-create "segment 1 overlaps" (code reached 0x813bf140). .init_array now at
+  0x81480000 (CMakeLists). Watch the Release run's conclusion, not just that it started.
+- Band members "popping in and out": the lens-blocker tests ran every frame; now once per shot (G.cine_t0), far-LOD
+  swap has hysteresis.
+- Hair/tails (95-111) kept at bind in song loops (keep_hair), fit_guitar slides the instrument into arm reach, singer
+  8 bars, camera min 0.9 m from its subject, venue show light ak 0.35/lk 0.7, crowd hops on the beat, pyro at 100
+  streaks, venues with <4 WT shots use the game's director (Tool), Vita menu stage as two snapshots, close-up soft pass
+  once on the Vita, texcache2, song pose cache.
+- Browser RhythmVerse: no CORS on it or its file hosts - disabled in the browser with a message (a proxy would be
+  needed). YouTube (i.ytimg.com) is blocked from the cloud sandbox: no footage reference here.
+
+
 ## 2026-12-04 night: Vita memory, customization, Android updates, title/logo (cloud session, releases 815+)
 
 Test rig here (no user machine): Linux build + the website's packs cut back into files (scratchpad "merged" assets =
