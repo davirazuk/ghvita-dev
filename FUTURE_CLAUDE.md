@@ -75,6 +75,15 @@ venues when star power active, research".
   black sheet over half the WT logo). The rest of the logo ("World Tour") was hidden by the set's fire sheets (parts
   0-2, shader 9224d2a1 = a 9x9 30 fps flipbook, name unknown): mostly transparent but writing depth. Import now makes
   them flipbooks with blend 0x0b (added, no depth). DISC_UI_VER 7. GHV_V3ONLY="lo hi" + GHV_V3LOG found them.
+- Drummer (user: "she did not drum correctly and her idle animation is completely fucked"), import version 23:
+  the 6 drum clips are World Tour's whole beat loops (Drum_Andy_StandardLP_{SS,HS,T1S,C2S,T3S,RS}_100_01), the bake
+  cut 8 frames of each as one-arm "strokes" (other arm dead at the knee, head turned each clip's own way). Now
+  NF_DRUM 224: grooves at 64+g*32 for hi-hat, ride, crash, tom, floor tom; drum_groove(…, whole) picks the one the
+  chart is on most (crash x2) and never falls to strokes. Strokes still baked (old bakes, 128 frames, use them) with
+  the head held from the hi-hat loop. Idle: the NoTempo clip squeezed whole into 8 frames -> now a 60-150 frame
+  stretch that closes on itself (66 from 474, off 0.027). Test switches: GHV_BANDONLY="drummer_x ..." (ghvdisc bakes
+  only those, ~6 s each), GHV_DRUMGROOVE=n, GHV_FRAMELOG. Best view: GHV_VIEW=1 GHV_CAMYAW=-70 GHV_CINE="0 0";
+  Plug In Baby's drums start at 15.7 s. All 22 drummers checked mid-beat: both arms play (izzy too).
 - Tesla's Coil (scifi) colour bars behind the drummer = the jumbotron's own texture 678e073b (WT's test card) shown
   whenever there's no live feed (GHV_CINE tests, vita_lite, light_fx, the jumbotron's own pass). band3d.c now draws an
   fx 3 part without a feed as a dark switched-off screen. disc.c also flags other small parts whose texture is a test

@@ -2039,7 +2039,13 @@ static uint8_t * pak_load(Disc * d, const char * name, uint32_t * size)
 }
 
 // a bar of the loop that closes on itself: the start whose pose a bar on is nearest
+static int loop_start_score(const BClip * c, const BSke * s, int span, float * out);
 static int loop_start(const BClip * c, const BSke * s, int span)
+{
+    return loop_start_score(c, s, span, NULL);
+}
+
+static int loop_start_score(const BClip * c, const BSke * s, int span, float * out)
 {
     static const char * const names[] = {"bone_pelvis", "bone_chest", "bone_head", "bone_guitar_body", "bone_neck"};
     int best = 0;
@@ -2057,6 +2063,8 @@ static int loop_start(const BClip * c, const BSke * s, int span)
         if (dsum < score)
             score = dsum, best = st;
     }
+    if (out)
+        *out = score;
     return best;
 }
 
@@ -4123,7 +4131,7 @@ static bool build_rocker(Disc * d, const BWho * w, const char * dir, BSke ske[4]
             rocker_part(d, mesh, none, desc, dir, tag, &outs, NULL, head_tone, -1);
     }
     // (a drummer has 64 more: a bar of World Tour's hi-hat groove, 32 steps, then a bar of its ride groove)
-    enum { NF = 64, NF_DRUM = 128 };
+    enum { NF = 64, NF_DRUM = 224 };
     const int nf = w->role == 0 ? NF_DRUM : NF;
     float soff[3] = {0, 0, 0};
     if (w->role >= 2 && !strum_offset(s, &outs, soff))
@@ -4294,11 +4302,17 @@ static bool build_rocker(Disc * d, const BWho * w, const char * dir, BSke ske[4]
         }
     } else if (ok) {
         static const char * const hand[6] = {"r", "l", "r", "r", "r", "r"};
+        // (the head and neck through every stroke as the hi-hat groove holds them where its loop starts: each stroke
+        // is a different clip, its head turned its own way, and going drum to drum the head snapped side to side - the
+        // user: "she did not drum correctly")
+        int neck = ske_bone(s, "bone_neck"), head_st = loop_start(&cl[1], s, span);
         for (int row = 0; row < 6; row++) {
             int land = lowest_hand(s, &cl[row], hand[row], 60, span / 2);
             for (int k = 0; k < 8; k++) {
                 pose_bind(&p, s);
                 pose_clip(&p, &cl[row], (float)(land + (k - 3) * 2), false);
+                if (neck >= 0)
+                    pose_clip_under(&p, &cl[1], (float)head_st, false, neck, -1, -1);
                 reach(&p, s, "bone_ik_hand_slave_");
                 pose_skin(&p, mats[row * 8 + k]);
             }
@@ -4306,7 +4320,24 @@ static bool build_rocker(Disc * d, const BWho * w, const char * dir, BSke ske[4]
         for (int k = 0; k < 8; k++) {
             int n6 = clip_frames(&cl[6]), n7 = clip_frames(&cl[7]);
             pose_bind(&p, s);
-            pose_clip(&p, &cl[6], (float)(n6 > 16 ? 8 + k * (n6 - 16) / 8 : 0), false);
+            // World Tour's idle at its own pace: two beats of it (the game loops these 8 over two), from where the
+            // pose comes back round to itself - the whole clip squeezed into 8 frames turned the head side to side
+            // from one to the next and ran several times too fast (the user: "her idle animation is completely fucked")
+            // (the length too: of a second to two and a half, the stretch whose end comes back to its start - a fixed
+            // length's end was the head turned the other way, and every loop it snapped back)
+            static int idle_st, idle_len;
+            if (k == 0) {
+                idle_st = 0, idle_len = n6 > 1 ? n6 - 1 : 0;
+                float best = 1e30f;
+                for (int len = 60; len <= 150 && n6 > len + 130; len += 6) {
+                    float sc;
+                    int st = loop_start_score(&cl[6], s, len, &sc);
+                    if (sc < best)
+                        best = sc, idle_st = st, idle_len = len;
+                }
+                plat_log("disc band: %s: idle loop %d frames from %d of %d (off by %.3f)", name, idle_len, idle_st, n6, best);
+            }
+            pose_clip(&p, &cl[6], (float)idle_st + (float)(k * idle_len) / 8, false);
             reach(&p, s, "bone_ik_hand_slave_");
             pose_skin(&p, mats[48 + k]);
             pose_bind(&p, s);
@@ -4318,8 +4349,10 @@ static bool build_rocker(Disc * d, const BWho * w, const char * dir, BSke ske[4]
         // itself: the hi-hat's (64-95) and the ride's (96-127). The game plays them on the song's beat while the
         // part keeps time on that cymbal (the strokes above only for the crashes, toms and fills): stroke by stroke,
         // his body never moved, only an arm came down on each note
-        static const int groove[2] = {1, 5};
-        for (int g = 0; g < 2; g++) {
+        // then the crash's, the tom's and the floor tom's (128-223): a stretch on those was stroke by stroke, one arm
+        // coming down and the other dead at her knee (the user: "she did not drum correctly")
+        static const int groove[5] = {1, 5, 3, 2, 4};
+        for (int g = 0; g < 5; g++) {
             int st = loop_start(&cl[groove[g]], s, span), shift = snare_shift(s, &cl[groove[g]], st, span);
             for (int k = 0; k < 32; k++) {
                 pose_bind(&p, s);
@@ -4487,6 +4520,16 @@ static bool disc_band_import(Disc * d, void (*progress)(float done, const char *
             snprintf(what, sizeof(what), "IMPORTING WORLD TOUR'S BAND  %d / %d", i + 1, want);
             if (progress)
                 progress((float)i / (float)want, what);
+#ifndef __vita__
+            if (getenv("GHV_BANDONLY")) {
+                // tests: only these rockers ("drummer_pandora ..."): the rest left as they are
+                static const char * const rn[4] = {"drummer", "vocalist", "guitarist", "bassist"};
+                char full[40];
+                snprintf(full, sizeof(full), "%s_%s", rn[band_who[i].role & 3], band_who[i].nick);
+                if (!strstr(getenv("GHV_BANDONLY"), full))
+                    continue;
+            }
+#endif
             if (build_rocker(d, &band_who[i], dir, ske, perm, pn)) {
                 static const char * const roles[4] = {"drummer", "vocalist", "guitarist", "bassist"};
                 if (list)

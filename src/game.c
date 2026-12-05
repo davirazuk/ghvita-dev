@@ -4010,13 +4010,13 @@ static int band_cell(int r, const BandPart * b, double beat)
 // what the drummer's doing about now (a beat back, half a beat on): keeping time on a cymbal, the hi-hat (0) or the
 // ride (1), with only the snare and the kick besides, so he plays World Tour's groove on the beat; or hitting toms and
 // crashes, a fill, stroke by stroke on the notes (-1). Snare and kick alone keep what he was doing. No chart: the hi-hat
-static int drum_groove(BandPart * b, double beat_len)
+static int drum_groove(BandPart * b, double beat_len, bool whole)
 {
     const Part * p = b->part;
     if (!p)
         return 0;
     double from = G.t + BAND_LEAD - beat_len, to = G.t + BAND_LEAD + beat_len * 0.5;
-    int hh = 0, ride = 0, other = 0;
+    int hh = 0, ride = 0, other = 0, crash = 0, tom = 0, floor_tom = 0;
     int i0 = b->next;
     while (i0 > 0 && p->notes[i0 - 1].time / 1e6 >= from)
         i0--;
@@ -4025,16 +4025,33 @@ static int drum_groove(BandPart * b, double beat_len)
         int fr = n->frets;
         hh += (fr & 2) && !(n->flags & NOTE_TOM_Y);
         ride += (fr & 4) && !(n->flags & NOTE_TOM_B);
+        tom += ((fr & 2) && (n->flags & NOTE_TOM_Y)) || ((fr & 4) && (n->flags & NOTE_TOM_B));
+        floor_tom += (fr & 8) && (n->flags & NOTE_TOM_G);
+        crash += ((fr & 8) && !(n->flags & NOTE_TOM_G)) || (fr & 16);
         other += ((fr & 2) && (n->flags & NOTE_TOM_Y)) || ((fr & 4) && (n->flags & NOTE_TOM_B)) || (fr & 8) || (fr & 16);
     }
     int was = b->drum_groove;
-    if (other)
+    if (whole) {
+        // World Tour's whole loops for all of it (a bake with the crash's and the toms'): the cymbal or drum the
+        // part's on most, a crash counted twice (one a bar is that bar's); only the snare and kick: as it was
+        int c[5] = {hh, ride, crash * 2, tom, floor_tom}, best = -1, most = 0;
+        for (int k = 0; k < 5; k++)
+            if (c[k] > most)
+                most = c[k], best = k;
+        if (best >= 0)
+            b->drum_groove = best;
+        else if (b->drum_groove < 0)
+            b->drum_groove = 0;
+    } else if (other)
         b->drum_groove = -1;
     else if (hh || ride)
         b->drum_groove = ride > hh ? 1 : 0;
 #ifndef __vita__
+    if (whole && getenv("GHV_DRUMGROOVE"))
+        b->drum_groove = atoi(getenv("GHV_DRUMGROOVE")) % 5;     // tests: that loop throughout
+    static const char * const gname[5] = {"hi-hat", "ride", "crash", "tom", "floor tom"};
     if (was != b->drum_groove)
-        plat_log("band: drummer %s at %.2f", b->drum_groove < 0 ? "strokes" : b->drum_groove ? "ride groove" : "hi-hat groove", G.t);
+        plat_log("band: drummer %s%s at %.2f", b->drum_groove < 0 ? "strokes" : gname[b->drum_groove], b->drum_groove < 0 ? "" : " groove", G.t);
 #endif
     return b->drum_groove;
 }
@@ -4484,7 +4501,7 @@ static void draw_band(double beat)
                 }
             }
             int groove = !perf && r == 0 && jump_f < 0 && f < 48 && f == bp->cell && band3d_frames(m3, false) >= 128
-                             ? drum_groove(bp, beat_len) : -1;
+                             ? drum_groove(bp, beat_len, band3d_frames(m3, false) >= 224) : -1;
             if (groove >= 0) {
                 // keeping time: World Tour's groove on that cymbal, a bar in 32 steps on the song's beat, on a curve
                 // from step to step as the guitarists' are (64-95 the hi-hat's, 96-127 the ride's)
