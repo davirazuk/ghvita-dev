@@ -1408,3 +1408,12 @@ the WT layout - get their specifics or Vita shots); releases; keep the PC copy u
   nfing), LGROOVE layers, game.c 3121-3141 (step*3+strum), 3472-3473, 3659-3681 (% 16, 32+, 48+), 3787, 4045. Do it as a
   per-model `steps` count (b3d header field, default 16) with game.c reading band3d_steps(m) instead of 16, then
   raise the import to 48 steps (every 3rd source frame) and check memory on the Vita (nbones*nframes*48 bytes).
+
+### 2026-12-05 night: THE DRUMMER FIXES NEVER SHIPPED (import 23)
+- User: "ALL MY COMPLAINTS ARENT FIXED... THE BAND THE ANIMS". Their ~/GHVita: build 863 binary, but disc/import.txt
+  22 and drummer files from 11:57: d59c313 raised DISC_IMPORT_VER to 23 WITHOUT re-baking assets/disc (the rule
+  above!). Their PC keeps no ISO, so disc_unpack_bake filled from the old v22 bake and nothing re-imported.
+- Fixed: full band bake (GHV_DISC_ZONES=none ghvdisc OUT ISO, 20 s): only the 22 drummer_*.b3d differed (far/ and
+  song/ identical) -> copied into assets/disc/band3d, assets/disc/import.txt = 23. Rendered Pandora from the
+  shipped file: whole grooves, both arms.
+- CHECK AFTER EVERY [release] that touches disc*.c/disc_band.inc: assets/disc/import.txt == DISC_IMPORT_VER.
