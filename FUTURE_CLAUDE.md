@@ -1440,3 +1440,8 @@ the WT layout - get their specifics or Vita shots); releases; keep the PC copy u
 - member_spot crashed on a venue with no marks (soundcheck, tests only: it's the menu's stage) - guarded.
 - Parallel test runs sharing one GHV_DATA segfault at quit (they write the same files): run them serially or give
   each its own data copy. Not a player bug (serial gdb runs are clean).
+- QUIT CRASH (players too): band3d's two posing workers looped forever calling plat_now_us/plat_sleep_us; at quit
+  SDL_Quit ran under them -> a call through a null pointer (coredumpctl: #0 0x0, #1 worker). band3d_quit() sets
+  worker_stop and waits for workers_live == 0; main.c calls it before both plat_quit(). 6/6 venue runs clean (3/6
+  crashed before). Venue sheet after x2: castle's white floor near blown (watch), hotel's near crowd big silhouettes.
+- Metalfest's green sky = the generic show's ambient (Plug In Baby isn't a WT song); Dammit's orange is its own show.
