@@ -1,6 +1,19 @@
 # FUTURE_CLAUDE.md — read this before working on this repo
 
 
+## 2026-12-05 (night, a local session on the user's CachyOS PC): sharper posters
+
+- Two sessions worked on posters at once; the cloud one's (ae87d37, the song's card) is the one kept. Added: the big
+  board-room posters (ZONES/z_board_room.pak, <name>_Poster, names in dbg.pak's strings) for 12 venues at 256 px
+  (DImg max, as the small ones), band_mode's 128 px for hob/cathedral/recordstore/fairgrounds/military/ballpark.
+  DISC_UI_VER 5. ghvdisc DATA ISO ui: 18 of 18. Posters are not in assets/ (rule 4): only devices that imported the disc.
+- Checked by texture sheets from the disc: studio2 has studio's exact textures (a second Recording Studio), scifi is the
+  lab (Tesla's Coil). Sunna's Chariot (WOW_Poster) has no zone here.
+- Local PC: ISO at ~/ghwt-disc/GHWT360.iso (sha256 ok), work dir ~/ghwt-work. It's the user's desktop: heavy jobs with
+  nice -n 19 ionice -c3 and few threads (a full-CPU disc scan lagged them).
+- Still asked for (user, "very important"): the band's animation (the drummer especially) and venue accuracy.
+
+
 ## 2026-12-05 (later): teleporting band, singers, Ozzy, hair, browser saves
 
 - Teleporting: draw_band chose the loop speed afresh each frame; a 150 bpm song flipped it every frame (static speed with

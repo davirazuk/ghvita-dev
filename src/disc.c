@@ -2006,7 +2006,7 @@ bool disc_import(const char * iso, void (*progress)(float done, const char * wha
 // .img in the pack, found by its name's key, written as disc/ui/<name>.png for the menus (res.c draws them when they're
 // there, the game's own look when not). Quick: one pack, five pictures. Its own stamp, so it doesn't ask for the whole
 // import again.
-#define DISC_UI_VER 4
+#define DISC_UI_VER 5
 static const struct { const char * pak; uint32_t key; const char * name; } ui_art[] = {
     {"ui_shared", 0xdb44b36cu, "panel"},        // the leather panel with the emblem: behind a menu's list
     {"ui_shared", 0x99146b8au, "banner"},       // the red leather banner: the chosen item
@@ -2178,15 +2178,51 @@ bool disc_ui_import(const char * iso)
             break;
         }
     }
-    // the venues' posters (band_mode)
+    // the venues' posters: the big ones (512 px) on the board room's walls where the venue has one (z_board_room's
+    // <name>_Poster, named in dbg.pak), else band_mode's small ones (128 px, all of them)
+    static const char * const big[][2] = {
+        {"frathouse", "Frat_Poster"}, {"harbor", "Hongkong_Poster"}, {"bayou", "Bayou_Poster"}, {"goth", "Goth_Poster"},
+        {"castle", "Castle_Poster"}, {"metalfest", "Ozzfest_Poster"}, {"newyork", "Times_Poster"},
+        {"tool", "Tool_Poster"}, {"hotel", "Tiki_Poster"}, {"studio", "Studio_01_Poster"},
+        {"studio2", "Studio_01_Poster"}, {"scifi", "Voltage_Poster"},
+    };
     int posters = 0, np = (int)(sizeof(ui_posters) / sizeof(ui_posters[0]));
+    bool got[sizeof(ui_posters) / sizeof(ui_posters[0])] = {false};
+    {
+        free(pak);
+        pak = e ? disc_unpacked(&d, "DATA/COMPRESSED/ZONES/z_board_room.pak.xen", &size) : NULL;
+        open_pak = "z_board_room";
+        ne = pak ? pak_entries(pak, size, e, MAXE) : 0;
+        for (int i = 0; i < np; i++)
+            for (size_t b = 0; b < sizeof(big) / sizeof(big[0]); b++) {
+                if (strcmp(big[b][0], ui_posters[i].zone))
+                    continue;
+                for (int k = 0; k < ne && !got[i]; k++) {
+                    if (e[k].type != qb(".img") || e[k].full != qb(big[b][1]) || e[k].size < 0x1000)
+                        continue;
+                    DImg im;
+                    memset(&im, 0, sizeof(im));
+                    im.dict = e[k].data;
+                    im.dict_size = e[k].size;
+                    im.rel = 0x1000;
+                    im.max = 256;
+                    if (img_decode(&im)) {
+                        snprintf(p, sizeof(p), "%sposter_%s.png", dir, ui_posters[i].zone);
+                        got[i] = stbi_write_png(p, im.w, im.h, 4, im.rgba, im.w * 4) != 0;
+                    }
+                    free(im.rgba);
+                }
+            }
+        for (int i = 0; i < np; i++)
+            posters += got[i];
+    }
     {
         free(pak);
         pak = disc_unpacked(&d, "DATA/COMPRESSED/PAK/band_mode.pak.xen", &size);
         open_pak = "band_mode";
         ne = pak && e ? pak_entries(pak, size, e, MAXE) : 0;
         for (int i = 0; i < np; i++)
-            for (int k = 0; k < ne; k++) {
+            for (int k = 0; k < ne && !got[i]; k++) {
                 if (e[k].type != qb(".img") || e[k].full != ui_posters[i].key || e[k].size < 0x1000)
                     continue;
                 DImg im;
