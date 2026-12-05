@@ -24,8 +24,38 @@ venues when star power active, research".
   draw_cine_back (only the 3D venue path: GHV_CINE "-1 0" is the old stage picture, no arcs there). GHV_SPFX=1 forces
   SP, GHV_TESLALOG logs. Arcs start at the member's mark + a height (no bone world positions exposed by band3d).
   Import 21 (the .tsl files in disc_bake2).
-- Next: non-WT songs (moments placed by chart sections, lightshow, cameras, drummer), crowd clap sound in SP,
-  lightshow colour/brightness vs WT.
+- NON-WT SONGS GET WORLD TOUR'S MOMENTS (import 22): band.txt lines now "<song> <role> <ms> <len> <key> <clip name>
+  <beat ms> <phase/1000>" (beat from the song's fretbars). disc_moments(role) reads the pool (dedup by key, beat
+  250-1500 ms); game.c plan_moments() (after the band's parts are set, non-"ghwt:" songs, WT rockers only): guitar
+  part solos -> "solo" clips; chorus/refrain/hook/outro sections -> a together moment (gsb_/gs_/bs_..., group = name
+  minus the member letter, all members' parts with the same beat) else a singer move; verse -> singer (+ bassist
+  every other); bridge/breakdown/pre -> guitarist or bassist; no sections -> every ~30 s. Each on a bar line + its
+  phase, rate = own beat / this beat (x2 / /2 to nearest, only 0.8-1.25), 3 s gap per member, seeded by the song
+  folder. Excluded: Hendrix's (purplehaze/windcries/jimi: left-handed) and > 12 s. disc_perf_plan() plays them
+  (DiscDrum.rate). GHV_PLANLOG=1 lists them. ALL moments (WT songs too) now spread their travel over the clip
+  (off -> off_end), so they end on the mark: no slide back ("no teleporting").
+- RAIL LAMPS = WT's OWN 2D SPRITES (user: the 3D bulbs "look bad, redo"). z_in_game.pak's qb entries are UI descs
+  (uidesc_*; decompile with tools/disc/qbscript.py dump() on the a7f505c4 entries; uidesc_hud_1g places player_meter,
+  uidesc_player_mult_1g = multi_light_seat rot -25 + five 20 px hud_score_light_<0|1|2><_green|_purple|_blue> at
+  scale 1.3..0.9, rot 180, in a container rot -11, multiplier digits over them). game.c wt_seat/wt_lamp/wt_nixie are
+  those composed transforms in WT's 1280x720; draw_rail_meter fits them to our right rail (WT's near/far lamp centres
+  = our rail at z 0.84 / 1.93, within 4 px) and draws 2D. The 3D bulb/rope code (LampKeep, lit_quad, shade) is gone.
+- MAIN MENU = WT's construction: create_viewport_ui renders the 1280x720 menu INTO texture 0xb1efb12d, which is a
+  16:9 page (1.23 m) in z_soundcheck, turned to ui_mainmenu_camera. main.c wt_page (its 4 corners from the disc),
+  wt_page_matrix (homography -> gfx_2d_matrix, new in gfx.c/h), list laid out like WT's (centre x, top 75, stagger
+  -160/0/20/-60/0/-40... x0.75), bigger words. No rocker (create_main_menu destroys characters), camera still (no
+  sway), song count / daily cover moved bottom-left. GHV_PAGELOG logs the page corners.
+- VENUES ALWAYS 3D: an Options venue with no .v3d -> a WT venue for the song; "Whole stage"/"Wide shot only" keep
+  the 3D venue and hold one of its own wide shots (was the 2D picture); Background cover/dark untouched.
+- OOM: whole-ISO python scans filled 30 GB and systemd-oomd killed the terminal (3 lost sessions). Run disc scans as
+  systemd-run --user --scope -p MemoryMax=4G -p MemorySwapMax=0 ..., in the background.
+- WT SP research: Do_StarPower_TeslaFX bolts are C (Create_StarPower_TeslaFX_CFunc) from the instrument's bones
+  (guitar: Bone_Guitar_Fret_Pos/Body; drums: sticks/hands; vocals: mic stand/height/mic) to zone TeslaNode_1..10,
+  2-4 at once, re-struck every 0.1-1 s; plus particles gp_starpower_teslalightning01 (texture
+  JOW_StarPower_TeslaLightning01, 24/s, life 0.2, speed 4-4.5, AlignWithPath streaks). GH_Star_Power_Verb_On (reverb),
+  Crowd_AllPlayAnim, highway_pulse_black killed. No light-mood change in SP.
+- Next: crowd clap sound in SP (Star_Clap_* in WT's sfx paks), lightshow colour/brightness vs WT, drummer moments
+  (d_ prefix, skipped), singer facial.
 
 ## 2026-12-05 (late night, local PC, the user's Vita SD in the reader): the Vita crash
 

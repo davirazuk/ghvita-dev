@@ -50,5 +50,22 @@ void disc_drum_close(DiscDrum * dd);
 // band_playclip). disc_perf_pose: how much of the pose is the moment's (0: none now, 1: all; in and out of it)
 DiscDrum * disc_perf_open(const char * rocker, const char * song, int role);
 float disc_perf_pose(DiscDrum * dd, double t, float * mats);
+// every World Tour moment of a member (role 1 singer, 2 guitarist, 3 bassist) in song/band.txt, any song: the pool a
+// song not World Tour's draws its moments from. name: the member's clip (g_metalsolo04, gsb_s_jam02, ...); beat_ms and
+// phase: the beat it was played on in its own song and where in it it starts (thousandths)
+typedef struct {
+    uint32_t key;
+    char name[40];
+    int32_t len_ms, beat_ms, phase;
+} DiscMoment;
+int disc_moments(int role, DiscMoment * out, int max);
+// a member's moments placed by the game: each at a time, played at a rate (its own song's tempo over this one's)
+typedef struct {
+    double at;
+    uint32_t key;
+    float rate;
+    int32_t len_ms;
+} DiscPlan;
+DiscDrum * disc_perf_plan(const char * rocker, int role, const DiscPlan * plan, int n);
 bool disc_song_frames(const char * rocker, const char * song, int role, bool female, int nbones, int nframes,
                       const int32_t * lbone, int nl, float * mats, float * lay);

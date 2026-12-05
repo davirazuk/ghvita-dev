@@ -1640,6 +1640,13 @@ void gfx_2d_scale(float x, float y, float s)
     glTranslatef(-x, -y, 0);
 }
 
+void gfx_2d_matrix(const float m[16])
+{
+    gfx_flush();
+    glMatrixMode(GL_MODELVIEW);
+    glLoadMatrixf(m);
+}
+
 void gfx_clip_off(void)
 {
     gfx_flush();

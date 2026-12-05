@@ -78,6 +78,9 @@ void gfx_2d_xform(float s, float ox, float oy);    // gfx_2d's from now on scale
 void gfx_clip(float x, float y, float w, float h);   // drawing kept to this part of the picture
 void gfx_clip_off(void);
 void gfx_2d_scale(float x, float y, float s);   // what's drawn next scaled about (x, y)
+// what's drawn next goes through this 4x4 matrix (column-major, as GL's) before the 2D view: a flat page laid onto
+// a slanted one in the picture (its w row makes the perspective); gfx_2d puts it back
+void gfx_2d_matrix(const float m[16]);
 // column-major 4x4 matrices
 void gfx_3d(const float * proj, const float * view);
 void gfx_blend(int mode);

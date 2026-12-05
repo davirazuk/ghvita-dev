@@ -241,6 +241,7 @@ static struct {
     Tex * band[4];                      // drummer, vocalist, guitarist, bassist
     Tex * band_alt[4];                  // their wilder loops, for the big sections (NULL: none)
     Band3D * band3d[4];                 // their 3D models, drawn instead (NULL: the pictures)
+    char perf_rocker[4][64];            // the World Tour rocker each member is (moments for a song not World Tour's)
     DiscDrum * perf[4];                 // each member's own performance in this song (World Tour's: the drummer's
                                         // whole-song capture, the others' moments), or NULL
     // the 3D band's director: a cut to one of them as Guitar Hero's camera has them (cine_shot >= 0), or the whole
@@ -608,6 +609,9 @@ static void pick_band(const Song * song, uint32_t h)
         {
             disc_drum_close(G.perf[r]);
             G.perf[r] = NULL;
+            G.perf_rocker[r][0] = 0;
+            if (G.band3d[r] && wt)
+                snprintf(G.perf_rocker[r], sizeof(G.perf_rocker[r]), "%s", res.band_names[pick]);
 #ifndef __vita__
             if (!getenv(r ? "GHV_NOMOMENTS" : "GHV_NODRUMPERF"))     // tests: their own moves all song
 #endif
@@ -698,6 +702,15 @@ static void pick_venue(const Song * song)
         zone = nwt ? wtz[rand() % nwt] : res.venue_zones[rand() % res.venue_count];
     else
         zone = cfg.venue;
+    if (nwt && !forced_venue) {
+        // every venue in 3D: a stage chosen in Options that only the other games had (a picture, never World Tour's)
+        // is one of World Tour's for that song
+        bool has3d = false;
+        for (int i = 0; i < nwt && !has3d; i++)
+            has3d = !strcmp(wtz[i], zone);
+        if (!has3d)
+            zone = wtz[h % nwt];
+    }
     G.shots = 0;
     G.shot = 0;
     if (res_venue(zone, &G.venue, &G.venue_lights)) {
@@ -708,7 +721,7 @@ static void pick_venue(const Song * song)
             // the venue's model, kept while the songs are in the same place (game_release_stage lets it go)
             Venue3D * kept = kept_venue;
             char * kept_zone = kept_venue_zone;
-            if (cfg.band_pictures || cfg.stage_only) {
+            if (cfg.band_pictures) {         // (the whole stage too is the venue in 3D: its own wide shots)
                 venue3d_free(kept);
                 kept = NULL;
                 kept_zone[0] = 0;
@@ -945,6 +958,265 @@ static void band_wander(double beat)
         b->walk += step > speed ? speed : step < -speed ? -speed : step;
         float out = band_soloing(r) ? 1 : 0;
         b->front += (out - b->front) * ease(0.06f);
+    }
+}
+
+// ---- World Tour's band moments in a song that isn't World Tour's (its own come from its performance script): the
+// chart's own structure says where - a chorus's first bar the band together (a jam, singing at one mic), the guitar
+// part's solos the guitarist's solo clips, a verse a singer's move, a bridge or a breakdown the guitarist's or the
+// bassist's - each one on a beat, at its own place in the beat, played at the speed that puts its own song's tempo
+// on this one's (only those within a quarter of it). The same song always gets the same ones (from its name)
+typedef struct {
+    DiscMoment m;
+    char group[40];             // a moment of two or three together: its name without the member's letter; "" alone
+    char who[4];                // (together: whose it is - "gsb")
+} PlanMoment;
+
+static uint32_t plan_rand_state;
+static uint32_t plan_rand(void)
+{
+    plan_rand_state = plan_rand_state * 1664525u + 1013904223u;
+    return plan_rand_state >> 8;
+}
+
+static void moment_group(const char * name, char * group, size_t gl, char * who)
+{
+    group[0] = who[0] = 0;
+    const char * us = strchr(name, '_');
+    if (!us || us - name < 2 || us - name > 3)
+        return;
+    for (const char * c = name; c < us; c++)
+        if (*c != 'g' && *c != 's' && *c != 'b')
+            return;
+    memcpy(who, name, (size_t)(us - name));
+    who[us - name] = 0;
+    // "gsb_g_jam02" -> "gsb_jam02"; "gsb_pretty_jamming01_g" -> "gsb_pretty_jamming01"
+    char tmp[40];
+    snprintf(tmp, sizeof(tmp), "%s", us + 1);
+    size_t tl = strlen(tmp);
+    if (tl > 2 && tmp[1] == '_' && strchr("gsb", tmp[0]))
+        snprintf(group, gl, "%s_%s", who, tmp + 2);
+    else if (tl > 2 && tmp[tl - 2] == '_' && strchr("gsb", tmp[tl - 1])) {
+        tmp[tl - 2] = 0;
+        snprintf(group, gl, "%s_%s", who, tmp);
+    }
+}
+
+// the beat line at or after t (µs), and the beat's length there (ms); measure: only a bar's first beat
+static bool plan_beat(int32_t t, bool measure, int32_t * at, float * beat_ms)
+{
+    const Chart * c = G.chart;
+    for (int i = 0; c && i + 1 < c->beat_count; i++) {
+        if (c->beats[i].time < t || (measure && c->beats[i].kind != 0))
+            continue;
+        int j = i + 1;
+        while (j < c->beat_count && c->beats[j].time <= c->beats[i].time)
+            j++;
+        if (j >= c->beat_count)
+            return false;
+        *at = c->beats[i].time;
+        *beat_ms = (c->beats[j].time - c->beats[i].time) / 1000.0f;
+        return *beat_ms > 150 && *beat_ms < 2000;
+    }
+    return false;
+}
+
+// the speed a moment wants on a beat of beat_ms (its own beat's length over this one, halved or doubled to the
+// nearest); 0: too far off
+static float plan_rate(const DiscMoment * m, float beat_ms)
+{
+    float r = m->beat_ms / beat_ms;
+    while (r > 1.41f)
+        r *= 0.5f;
+    while (r < 0.71f)
+        r *= 2;
+    return r >= 0.8f && r <= 1.25f ? r : 0;
+}
+
+enum { PLAN_POOL = 600, PLAN_MAX = 40 };
+static PlanMoment plan_pool[4][PLAN_POOL];
+static int plan_n[4];
+static DiscPlan plan_out[4][PLAN_MAX];
+static int plan_cnt[4];
+static double plan_busy[4];
+
+static bool plan_put(int r, const DiscMoment * m, double at, float rate)
+{
+    double len = m->len_ms / 1000.0 / rate;
+    if (plan_cnt[r] >= PLAN_MAX || at < plan_busy[r] || at + len > G.last_note_end + 2 || at < 1)
+        return false;
+    plan_out[r][plan_cnt[r]++] = (DiscPlan){at, m->key, rate, m->len_ms};
+#ifndef __vita__
+    if (getenv("GHV_PLANLOG"))
+        plat_log("plan: member %d at %.2f s: %s x%.2f (%.1f s)", r, at, m->name, rate, len);
+#endif
+    plan_busy[r] = at + len + 3;        // (a few seconds of their own moves before the next)
+    return true;
+}
+
+// one of r's moments alone at a beat at or after t (want: a name part, "solo"; avoid: one it mustn't have); a random
+// one of those close enough in tempo
+static bool plan_single(int r, int32_t t, const char * want, const char * avoid)
+{
+    int32_t bt;
+    float bms;
+    if (!plan_beat(t, true, &bt, &bms))
+        return false;
+    int pick[PLAN_POOL], np = 0;
+    for (int i = 0; i < plan_n[r]; i++) {
+        const PlanMoment * pm = &plan_pool[r][i];
+        if (pm->group[0] || (want && !strstr(pm->m.name, want)) || (avoid && strstr(pm->m.name, avoid)) || !plan_rate(&pm->m, bms))
+            continue;
+        pick[np++] = i;
+    }
+    if (!np)
+        return false;
+    const DiscMoment * m = &plan_pool[r][pick[plan_rand() % np]].m;
+    float rate = plan_rate(m, bms);
+    return plan_put(r, m, bt / 1e6 + m->phase / 1000.0 * bms / 1000.0, rate);
+}
+
+// the band together at a bar at or after t: a moment whose members all have their part of it, all free then
+static bool plan_together(int32_t t)
+{
+    int32_t bt;
+    float bms;
+    if (!plan_beat(t, true, &bt, &bms))
+        return false;
+    int cand[PLAN_POOL], nc = 0;
+    for (int i = 0; i < plan_n[1]; i++) {           // (every together moment has the singer or the guitarist)
+        const PlanMoment * pm = &plan_pool[1][i];
+        if (pm->group[0] && plan_rate(&pm->m, bms))
+            cand[nc++] = i;
+    }
+    for (int i = 0; i < plan_n[2]; i++) {
+        const PlanMoment * pm = &plan_pool[2][i];
+        if (pm->group[0] && !strchr(pm->who, 's') && plan_rate(&pm->m, bms))
+            cand[nc++] = 1000 + i;
+    }
+    for (int tries = 0; tries < 12 && nc; tries++) {
+        int c = cand[plan_rand() % nc];
+        const PlanMoment * lead = c >= 1000 ? &plan_pool[2][c - 1000] : &plan_pool[1][c];
+        const DiscMoment * part[4] = {NULL};
+        bool all = true;
+        for (const char * w = lead->who; *w && all; w++) {
+            int r = *w == 's' ? 1 : *w == 'g' ? 2 : 3;
+            if (!G.perf_rocker[r][0] || G.perf[r]) {
+                all = false;
+                break;
+            }
+            for (int i = 0; i < plan_n[r] && !part[r]; i++)
+                if (!strcmp(plan_pool[r][i].group, lead->group) && plan_pool[r][i].m.beat_ms == lead->m.beat_ms)
+                    part[r] = &plan_pool[r][i].m;
+            all = part[r] != NULL;
+        }
+        if (!all)
+            continue;
+        double at = bt / 1e6 + lead->m.phase / 1000.0 * bms / 1000.0;
+        float rate = plan_rate(&lead->m, bms);
+        bool free_all = true;
+        for (int r = 1; r < 4; r++)
+            free_all = free_all && (!part[r] || (at >= plan_busy[r] && plan_cnt[r] < PLAN_MAX));
+        if (!free_all)
+            return false;
+        for (int r = 1; r < 4; r++)
+            if (part[r])
+                plan_put(r, part[r], at, rate);
+        return true;
+    }
+    return false;
+}
+
+static void plan_moments(const Song * song)
+{
+    if (!G.chart || (song && !strncmp(song->source, "ghwt:", 5)))
+        return;
+#ifndef __vita__
+    if (getenv("GHV_NOMOMENTS"))
+        return;
+#endif
+    bool any = false;
+    for (int r = 1; r < 4; r++) {
+        plan_n[r] = plan_cnt[r] = 0;
+        plan_busy[r] = 0;
+        if (!G.perf_rocker[r][0] || G.perf[r])
+            continue;
+        DiscMoment * tmp = malloc(sizeof(DiscMoment) * PLAN_POOL);
+        int n = tmp ? disc_moments(r, tmp, PLAN_POOL) : 0;
+        int kept = 0;
+        for (int i = 0; i < n; i++) {
+            // not Jimi Hendrix's (he plays left-handed: the guitar the wrong way round on anyone else), nor a long one
+            // (a whole verse of somebody's song is that song's, not a moment)
+            if (strstr(tmp[i].name, "purplehaze") || strstr(tmp[i].name, "windcries") || strstr(tmp[i].name, "jimi") ||
+                tmp[i].len_ms > 12000)
+                continue;
+            plan_pool[r][kept].m = tmp[i];
+            moment_group(tmp[i].name, plan_pool[r][kept].group, sizeof(plan_pool[r][kept].group), plan_pool[r][kept].who);
+            kept++;
+        }
+        free(tmp);
+        n = kept;
+        plan_n[r] = n;
+        any = any || n;
+    }
+    if (!any)
+        return;
+    uint32_t h = 2166136261u;
+    for (const char * c = song ? song->folder : ""; *c; c++)
+        h = (h ^ (uint8_t)*c) * 16777619u;
+    plan_rand_state = h;
+    const Chart * c = G.chart;
+    const Section * sec = c->own_sections ? c->own_sections : c->sections;
+    int ns = c->section_count;
+    // the guitar part's solos: the guitarist's solo clips (a long solo, another after the first)
+    const Part * gp = G.band_part[2].part;
+    for (int k = 0; gp && k < gp->solo_count; k++)
+        for (int32_t t = gp->solos[k].start; t < gp->solos[k].end - 4000000;) {
+            if (!plan_single(2, t, "solo", NULL))
+                break;
+            t = (int32_t)(plan_busy[2] * 1e6);
+        }
+    int verse = 0;
+    for (int i = 0; i < ns; i++) {
+        char low[60];
+        size_t k = 0;
+        for (const char * n = sec[i].name; *n && k + 1 < sizeof(low); n++)
+            low[k++] = (char)tolower((unsigned char)*n);
+        low[k] = 0;
+        int32_t t = sec[i].time;
+        if (strstr(low, "solo"))
+            continue;
+        if (strstr(low, "chorus") || strstr(low, "refrain") || strstr(low, "hook") || strstr(low, "outro")) {
+            if (!plan_together(t))
+                plan_single(1, t, NULL, "solo");
+        } else if (strstr(low, "verse")) {
+            plan_single(1, t + 2000000, NULL, "solo");
+            if (verse++ & 1)
+                plan_single(3, t + 4000000, NULL, "solo");
+        } else if (strstr(low, "bridge") || strstr(low, "breakdown") || strstr(low, "break") || strstr(low, "pre")) {
+            if (!plan_single(2, t, NULL, "solo"))
+                plan_single(3, t, NULL, "solo");
+        }
+    }
+    // a chart without sections: now and then, every 20 bars or so, someone
+    if (ns <= 1)
+        for (double t = 12; t < G.last_note_end - 8; t += 30 + (plan_rand() % 20)) {
+            int r = 1 + (int)(plan_rand() % 3);
+            if (!(plan_rand() % 3) ? !plan_together((int32_t)(t * 1e6)) : true)
+                plan_single(r, (int32_t)(t * 1e6), NULL, r == 2 ? NULL : "solo");
+        }
+    for (int r = 1; r < 4; r++) {
+        if (!plan_cnt[r])
+            continue;
+        // in time order (the player looks back for the latest started)
+        for (int x = 1; x < plan_cnt[r]; x++)
+            for (int y = x; y > 0 && plan_out[r][y - 1].at > plan_out[r][y].at; y--) {
+                DiscPlan tp = plan_out[r][y];
+                plan_out[r][y] = plan_out[r][y - 1];
+                plan_out[r][y - 1] = tp;
+            }
+        G.perf[r] = disc_perf_plan(G.perf_rocker[r], r, plan_out[r], plan_cnt[r]);
+        plat_log("band: member %d gets %d of World Tour's moments in this song", r, G.perf[r] ? plan_cnt[r] : 0);
     }
 }
 
@@ -2017,7 +2289,22 @@ static void cine_direct(double beat, bool solo)
     for (int r = 0; r < 4; r++)
         any = any || (G.band[r] && G.band3d[r]);
     if (!any || cfg.stage_only || cfg.still_camera || !G.marks || cfg.backdrop) {
-        G.cine_shot = -1;               // the whole stage (Venue camera "Wide shot only" too: no cuts at all)
+        // the whole stage (Venue camera "Wide shot only" too: no cuts at all). A venue in 3D: one of its own wide
+        // shots, held all song (World Tour never shows a picture of a venue); else the stage's picture
+        int keep = G.cine_real >= 0 && G.cine_real < G.nreal && G.real[G.cine_real].hfov > 45 ? G.cine_real : -1;
+        for (int i = 0; keep < 0 && G.venue3d && !cfg.backdrop && i < G.nreal; i++)   // (the cover art or dark: theirs)
+            if (G.real[i].hfov > 45 && G.real[i].fwd[2] < 0.35f)
+                keep = i;
+        if (keep >= 0) {
+            if (G.cine_real != keep) {
+                G.cine_real = keep;
+                G.cine_shot = CS_MEDIUM;
+                G.cine_who = G.real[keep].lookat >= 0 && G.real[keep].lookat < 4 ? G.real[keep].lookat : 1;
+                G.cine_t0 = beat;
+            }
+            return;
+        }
+        G.cine_shot = -1;
         G.cine_real = -1;
         return;
     }
@@ -5115,6 +5402,7 @@ static void reset_play(void)
     // two on one part (no bass line but a rhythm part the guitarist took): the second mimes rather than doubles
     if (G.band_part[3].part && G.band_part[3].part == G.band_part[2].part)
         G.band_part[3].part = NULL;
+    plan_moments(G.song);
     set_my_stem(1);
     audio_song_fade(1, 0);
     G.song_speed = practice.on ? practice.speed : (cfg.song_speed >= 50 && cfg.song_speed <= 150 ? cfg.song_speed : 100) / 100.0f;
@@ -8401,226 +8689,105 @@ static void draw_cups(bool caps)
     }
 }
 
-// ---- the streak lamps as World Tour builds them: real 3D pieces lit like the stage, not pictures
-// A light from above and in front; shading by hand per vertex (the renderer has no lighting): diffuse, a little ambient,
-// a tight highlight towards the camera
+// The multiplier and its streak lamps on the highway's right rail, as World Tour draws them: its own sprites, laid
+// out by its own HUD description (z_in_game's uidesc_player_mult_1g: the twisted gold seat turned -25 degrees, five
+// 20 px lamps on it at 1.3 .. 0.9 of their size from the near one up, rotated 180 in a container turned -11, the
+// multiplier's digits over them; all in its 1280 x 720 screen, composed here into one transform each). Its lamps sit
+// right on the rail: put to our screen (x 0.75) the near one's middle is our rail's at z 0.84, the far one's at 1.93
+// (within 4 px), so the group is fitted to those two points of the rail and follows it whatever the camera or the
+// highway's size (several on one device)
+static const float wt_seat[6] = {0.8972f, 0.4184f, -0.4184f, 0.8972f, 806.1188f, 488.5073f};    // 32 x 128
+static const float wt_lamp[5][6] = {                                                                // 20 x 20 each
+    {-1.4037f, -0.2729f, 0.2729f, -1.4037f, 891.2704f, 576.6491f},
+    {-1.2957f, -0.2519f, 0.2519f, -1.2957f, 879.8263f, 557.2025f},
+    {-1.1878f, -0.2309f, 0.2309f, -1.1878f, 867.8984f, 539.7126f},
+    {-1.0798f, -0.2099f, 0.2099f, -1.0798f, 857.1735f, 523.2013f},
+    {-0.9718f, -0.1889f, 0.1889f, -0.9718f, 846.7155f, 508.5936f},
+};
+static const float wt_nixie[6] = {1, 0, 0, 1, 809.4998f, 447.5201f};                              // 64 x 64
+static const float wt_nixie_sh[6] = {0.9962f, 0.0872f, -0.0872f, 0.9962f, 803.2498f, 451.2701f};  // its shadow
 
-static void norm3(float * v)
+// a sprite w x h through the transform T (x' = T0 x + T1 y + T4, y' = T2 x + T3 y + T5), then S (the same kind)
+static void wt_affine(const Sprite * sp, const float T[6], float w, float h, const float S[6], uint32_t c)
 {
-    float l = sqrtf(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
-    if (l > 1e-6f) {
-        v[0] /= l;
-        v[1] /= l;
-        v[2] /= l;
-    }
-}
-
-// the colour of a surface point: base colour lit, plus white highlight; glow adds its own light (a lit bulb)
-static uint32_t shade(const float * p, const float * n, const float * base, float shine, float glow, const float * glow_c)
-{
-    float L[3] = {0.35f, 0.85f, -0.4f}, V[3] = {cam_eye[0] - p[0], cam_eye[1] - p[1], cam_eye[2] - p[2]};
-    norm3(L);
-    norm3(V);
-    float H[3] = {L[0] + V[0], L[1] + V[1], L[2] + V[2]};
-    norm3(H);
-    float d = n[0] * L[0] + n[1] * L[1] + n[2] * L[2], nh = n[0] * H[0] + n[1] * H[1] + n[2] * H[2];
-    float nv = n[0] * V[0] + n[1] * V[1] + n[2] * V[2];
-    d = d < 0 ? 0 : d;
-    nh = nh < 0 ? 0 : nh;
-    float sp = shine * powf(nh, 28), lum = 0.22f + 0.85f * d;
-    float c[3];
-    for (int k = 0; k < 3; k++) {
-        // a lit bulb: white hot where it faces you, its colour towards the edge
-        float g = glow * (glow_c[k] * (1 - nv * 0.35f) + 255 * nv * nv * 0.35f);
-        c[k] = base[k] * lum + 255 * sp + g;
-        c[k] = c[k] > 255 ? 255 : c[k];
-    }
-    return RGBA((int)c[0], (int)c[1], (int)c[2], 255);
-}
-
-// one face of a mesh, skipped when it faces away (the pieces are convex, so that's all the sorting they need)
-// The rail's lamps are some 660 little lit quads, and nothing about them changes from one frame to the next but a
-// lamp going on or off: each lamp's quads are kept as they were shaded (LampKeep) and drawn again as they are until
-// its state, its colour or the camera changes
-enum { LAMP_QUADS = 400 };
-typedef struct {
-    int n;                      // quads kept; > LAMP_QUADS: not kept
-    float key[8];
-    bool have;
-    float p[LAMP_QUADS][4][3];
-    uint32_t c[LAMP_QUADS][4];
-} LampKeep;
-static LampKeep lamp_keep[5];
-static LampKeep * lamp_rec;     // the one being made now
-
-// a lamp's quads as they were, when its key hasn't changed (true: drawn); else lit_quad keeps what's made next
-static bool lamp_again(LampKeep * k, const float key[8])
-{
-    static const float uv[4][2] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
-    if (k->have && k->n <= LAMP_QUADS && memcmp(k->key, key, sizeof(k->key)) == 0) {
-        for (int i = 0; i < k->n; i++)
-            gfx_quad(k->p[i], uv, k->c[i]);
-        return true;
-    }
-    memcpy(k->key, key, sizeof(k->key));
-    k->n = 0;
-    k->have = true;
-    lamp_rec = k;
-    return false;
-}
-
-static void lit_quad(const float p[4][3], const float n[4][3], const float * base, float shine, float glow,
-                     const float * glow_c)
-{
-    float mid[3] = {0, 0, 0}, mn[3] = {0, 0, 0};
-    for (int i = 0; i < 4; i++)
-        for (int k = 0; k < 3; k++) {
-            mid[k] += p[i][k] / 4;
-            mn[k] += n[i][k];
-        }
-    float V[3] = {cam_eye[0] - mid[0], cam_eye[1] - mid[1], cam_eye[2] - mid[2]};
-    if (mn[0] * V[0] + mn[1] * V[1] + mn[2] * V[2] <= 0)
+    if (!sp)
         return;
-    static const float uv[4][2] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
-    uint32_t c[4];
-    for (int i = 0; i < 4; i++)
-        c[i] = shade(p[i], n[i], base, shine, glow, glow_c);
-    gfx_quad(p, uv, c);
-    if (lamp_rec && lamp_rec->n < LAMP_QUADS) {
-        memcpy(lamp_rec->p[lamp_rec->n], p, sizeof(lamp_rec->p[0]));
-        memcpy(lamp_rec->c[lamp_rec->n], c, sizeof(c));
-        lamp_rec->n++;
-    } else if (lamp_rec)
-        lamp_rec->n = LAMP_QUADS + 1;       // too many to keep: made afresh each frame
-}
-
-// a bulb: a dome of radius r on (x, y, z) pointing along -x (out from the right rail), its glass a short way back
-static void lamp_bulb(float x, float y, float z, float r, const float * base, float glow, const float * glow_c)
-{
-    enum { LAT = 6, LON = 12 };
-    const float pi = 3.14159265f;
-    for (int i = 0; i < LAT; i++)
-        for (int j = 0; j < LON; j++) {
-            float p[4][3], n[4][3];
-            for (int c = 0; c < 4; c++) {
-                int ii = i + (c == 2 || c == 3), jj = j + (c == 1 || c == 2);
-                // ii 0: the dome's tip; LAT: its rim, then the glass runs straight back half a radius
-                float a = ii < LAT ? (float)ii / LAT * pi / 2 : pi / 2, o = (float)jj / LON * 2 * pi;
-                float back = ii < LAT ? 0 : 0.5f;
-                n[c][0] = -cosf(a);
-                n[c][1] = sinf(a) * sinf(o);
-                n[c][2] = sinf(a) * cosf(o);
-                p[c][0] = x + r * n[c][0] + r * back;
-                p[c][1] = y + r * n[c][1];
-                p[c][2] = z + r * n[c][2];
-            }
-            lit_quad(p, n, base, 0.9f, glow, glow_c);
-        }
-    // the straight glass behind the dome
-    for (int j = 0; j < LON; j++) {
-        float p[4][3], n[4][3];
-        for (int c = 0; c < 4; c++) {
-            float o = (float)(j + (c == 1 || c == 2)) / LON * 2 * pi;
-            n[c][0] = 0;
-            n[c][1] = sinf(o);
-            n[c][2] = cosf(o);
-            p[c][0] = x + (c >= 2 ? r * 0.9f : 0);
-            p[c][1] = y + r * n[c][1];
-            p[c][2] = z + r * n[c][2];
-        }
-        lit_quad(p, n, base, 0.9f, glow, glow_c);
+    const float lx[4] = {0, w, w, 0}, ly[4] = {0, 0, h, h};
+    float p[4][3];
+    for (int i = 0; i < 4; i++) {
+        float x = T[0] * lx[i] + T[1] * ly[i] + T[4], y = T[2] * lx[i] + T[3] * ly[i] + T[5];
+        p[i][0] = S[0] * x + S[1] * y + S[4];
+        p[i][1] = S[2] * x + S[3] * y + S[5];
+        p[i][2] = 0;
     }
-}
-
-// the seat: a twisted gold bar lying along the rail from z0 to z1, radius r, at (x, y)
-static void lamp_seat(float x, float y, float z0, float z1, float r)
-{
-    enum { SEG = 24, AROUND = 10 };
-    const float pi = 3.14159265f, none[3] = {0, 0, 0};
-    for (int i = 0; i < SEG; i++)
-        for (int j = 0; j < AROUND; j++) {
-            float p[4][3], n[4][3];
-            float zz[2] = {z0 + (z1 - z0) * i / SEG, z0 + (z1 - z0) * (i + 1) / SEG};
-            for (int c = 0; c < 4; c++) {
-                float z = zz[c == 2 || c == 3], o = (float)(j + (c == 1 || c == 2)) / AROUND * 2 * pi;
-                // twisted: ridges wind round it, three to a lamp
-                float ridge = 1 + 0.15f * sinf(o + z * 22);
-                n[c][0] = cosf(o);
-                n[c][1] = sinf(o);
-                n[c][2] = -0.25f * cosf(o + z * 22);
-                norm3(n[c]);
-                p[c][0] = x + r * ridge * cosf(o);
-                p[c][1] = y + r * ridge * sinf(o);
-                p[c][2] = z;
-            }
-            // the twist's ridges catch the light, its grooves are dark
-            float om = (j + 0.5f) / AROUND * 2 * pi, zm = (zz[0] + zz[1]) / 2, band = 0.5f + 0.5f * sinf(om + zm * 22);
-            const float gold[3] = {200 * (0.45f + 0.65f * band), 140 * (0.45f + 0.65f * band), 38 * (0.45f + 0.65f * band)};
-            lit_quad(p, n, gold, 0.4f + 0.6f * band, 0, none);
-        }
+    const float uv[4][2] = {{sp->u0, sp->v0}, {sp->u1, sp->v0}, {sp->u1, sp->v1}, {sp->u0, sp->v1}};
+    const uint32_t cc[4] = {c, c, c, c};
+    gfx_tex(sp->tex);
+    gfx_quad(p, uv, cc);
 }
 
 static void draw_rail_meter(void)
 {
-    // the streak lamps on the right rail, as World Tour has them: a twisted gold bar lying along the outside of the
-    // rail just under the multiplier, five glass bulbs on it pointing out, end to end; unlit they're dark red glass,
-    // lit yellow up to x2, green to x3, purple on to the top, blue in Star Power
-    // as World Tour's footage has them: from just above the strikeline a long way up the rail, the multiplier over them
-    const float z0 = 0.6f, z1 = 3.3f, rb = 0.095f, seat_x = -HALF_W - 0.045f, seat_r = 0.05f;
-    int m = multiplier(), base_m = 1 + G.streak / 10, max_m = G.part_id == PART_BASS ? 6 : 4;
-    int lit = base_m >= max_m ? 5 : (G.streak % 10) / 2;
-    bool half = base_m < max_m && G.streak % 2;
-    static const float hues[4][3] = {{255, 196, 70}, {90, 245, 110}, {255, 120, 225}, {95, 225, 255}};
-    const float * hue = hues[G.sp_active ? 3 : base_m >= 3 ? 2 : base_m == 2 ? 1 : 0];
-    gfx_3d(G.proj, G.view);
+    // World Tour's screen to ours: its near lamp's middle onto the rail at z 0.84, its far one's at 1.93
+    const float w0[2] = {874.5f, 565.3f}, w1[2] = {835.1f, 500.8f};
+    float r0[2], r1[2];
+    project(-HALF_W, 0, 0.84f, &r0[0], &r0[1]);
+    project(-HALF_W, 0, 1.93f, &r1[0], &r1[1]);
+    float dx = w1[0] - w0[0], dy = w1[1] - w0[1], ex = r1[0] - r0[0], ey = r1[1] - r0[1];
+    float d2 = dx * dx + dy * dy;
+    if (d2 < 1)
+        return;
+    float a = (ex * dx + ey * dy) / d2, b = (ey * dx - ex * dy) / d2;     // scale x rotation
+    float sc = sqrtf(a * a + b * b);
+    if (sc < 0.2f || sc > 3 || r0[1] < 0 || r0[1] > SCREEN_H * 1.5f)
+        return;                         // (a camera that doesn't see the rail's near end)
+    const float S[6] = {a, -b, b, a, r0[0] - (a * w0[0] - b * w0[1]), r0[1] - (b * w0[0] + a * w0[1])};
+    // the lamps: two notes of the streak each toward the next multiplier, all lit at the top one (a half-lit one for
+    // an odd note); their colour the multiplier's: its own up to x2, green at x3, purple at x4, blue in Star Power
+    int m = multiplier(), max_m = G.part_id == PART_BASS && !GF.on ? 6 : 4;
+    int base = G.sp_active ? m / 2 : m;
+    int lights = base >= max_m ? 10 : G.streak % 10;
+    const char * suf = G.sp_active ? "_blue" : base == 3 ? "_green" : base >= 4 ? "_purple" : "";
+    gfx_2d_xform(1, 0, 0);
+    gfx_2d();
     gfx_blend(BLEND_ALPHA);
-    gfx_tex(NULL);
-    float lg = (z1 - z0) / 5;
-    // far first: nearer pieces draw over them
-    for (int i = 4; i >= 0; i--) {
-        int state = i < lit ? 2 : half && i == lit ? 1 : 0;
-        float zc = z0 + lg * (i + 0.5f);
-        static const float dark[3] = {120, 22, 14};
-        float base[3];
-        for (int k = 0; k < 3; k++)
-            base[k] = state == 0 ? dark[k] : hue[k] * (state == 1 ? 0.55f : 0.35f);
-        gfx_tex(NULL);
-        const float key[8] = {(float)state, hue[0], hue[1], hue[2], cam_eye[0], cam_eye[1], cam_eye[2], (float)i};
-        if (!lamp_again(&lamp_keep[i], key)) {
-            if (i == 4)
-                lamp_seat(seat_x, seat_r, z0 + lg * 0.5f - rb * 1.35f, z1 + 0.05f, seat_r);
-            // (lit: its own colour through the glass, the middle hot; at 0.95 a lit one was a white blob)
-            lamp_bulb(seat_x - 0.045f, seat_r + rb * 0.7f, zc, rb, base, state == 2 ? 0.6f : state == 1 ? 0.25f : 0, hue);
-            lamp_rec = NULL;
-        }
-        if (state == 2) {
-            gfx_blend(BLEND_ADD);
-            // a tight bloom round a lit bulb, its colour, hardly past the glass (two wide ones, white in the middle,
-            // smeared the five into one soft blob: the user, "blobby and blurry")
-            board(seat_x - 0.06f, seat_r + rb * 0.5f, zc, rb * 3.2f, rb * 2.8f, atlas_get(res.game, "glow"), 0, 0, 1, 1,
-                  RGBA((int)hue[0], (int)hue[1], (int)hue[2], 90));
-            gfx_blend(BLEND_ALPHA);
-        }
+    wt_affine(atlas_get(res.hud, "multi_light_seat"), wt_seat, 32, 128, S, WHITE);
+    for (int i = 0; i < 5; i++) {
+        int lit = lights > 1 && i < lights / 2 ? 2 : (lights & 1) && i == lights / 2 ? 1 : 0;
+        char n[40];
+        snprintf(n, sizeof(n), "hud_score_light_%d%s", lit, lit ? suf : "");
+        wt_affine(atlas_get(res.hud, n), wt_lamp[i], 20, 20, S, WHITE);
     }
-    gfx_3d(G.proj, G.view);
-    gfx_blend(BLEND_ALPHA);
     if (m > 1) {
+        // the multiplier's digits over the lamps, with their shadow; it pops as it goes up
         char name[16];
         snprintf(name, sizeof(name), "mult_x%d", m);
-        float pop = 1 + G.mult_pop * 0.45f;
-        if (G.mult_pop > 0.05f) {
-            // a burst of light behind the plate as it goes up, in the multiplier's colour
-            uint32_t bc = G.sp_active ? RGBA(95, 225, 255, 255) : m >= 3 ? RGBA(255, 130, 225, 255)
-                        : RGBA(90, 245, 110, 255);
-            gfx_blend(BLEND_ADD);
-            board(-HALF_W - 0.22f, 0.0f, z1 + 0.32f - 0.4f * G.mult_pop, 2.6f * G.mult_pop, 2.0f * G.mult_pop,
-                  atlas_get(res.game, "glow"), 0, 0, 1, 1, with_alpha(bc, G.mult_pop));
-            gfx_blend(BLEND_ALPHA);
+        const Sprite * sp = atlas_get(res.game, name);
+        if (sp) {
+            float pop = 1 + G.mult_pop * 0.45f, w = 64 * pop, h = w * sp->h / (sp->w > 0 ? sp->w : 1);
+            float T[6], Tsh[6];
+            for (int k = 0; k < 4; k++)
+                T[k] = wt_nixie[k] * pop, Tsh[k] = wt_nixie_sh[k] * pop;
+            // (grown about the digits' middle)
+            T[4] = wt_nixie[4] + 32 - w / 2, T[5] = wt_nixie[5] + 32 - h / 2;
+            Tsh[4] = wt_nixie_sh[4] + 32 - w / 2, Tsh[5] = wt_nixie_sh[5] + 32 - h / 2;
+            for (int k = 0; k < 4; k++)
+                T[k] /= pop, Tsh[k] /= pop;
+            if (G.mult_pop > 0.05f) {
+                // a burst of light behind them as it goes up, in the multiplier's colour
+                uint32_t bc = G.sp_active ? RGBA(95, 225, 255, 255) : m >= 4 ? RGBA(255, 130, 225, 255)
+                            : m == 3 ? RGBA(90, 245, 110, 255) : RGBA(255, 200, 90, 255);
+                float g = 150 * G.mult_pop;
+                const float Tg[6] = {1, 0, 0, 1, wt_nixie[4] + 32 - g / 2, wt_nixie[5] + 32 - g / 2};
+                gfx_blend(BLEND_ADD);
+                wt_affine(atlas_get(res.game, "glow"), Tg, g, g, S, with_alpha(bc, G.mult_pop));
+                gfx_blend(BLEND_ALPHA);
+            }
+            wt_affine(sp, Tsh, w, h, S, RGBA(0, 0, 0, 200));
+            wt_affine(sp, T, w, h, S, G.sp_active ? RGBA(170, 225, 255, 255) : WHITE);
         }
-        // (World Tour's footage: the x4 half again as big as it was, against the rail above its lamps)
-        board(-HALF_W - 0.30f, 0.02f, z1 + 0.40f, 1.40f * pop, 0.70f * pop, atlas_get(res.game, name), 0, 0, 1, 1,
-              G.sp_active ? RGBA(170, 225, 255, 255) : WHITE);
     }
+    gfx_3d(G.proj, G.view);
 }
 
 // a note or cup lying on the neck: the art's foot nearest you, so the perspective turns it as it does the lanes. Off in

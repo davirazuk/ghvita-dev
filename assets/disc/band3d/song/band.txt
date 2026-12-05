@@ -1,1023 +1,1023 @@
-aggro 2 3300 3233 5e91efb8
-aggro 1 16433 4266 e76c8f86
-aggro 2 69167 3300 0cc743d6
-aggro 1 69167 3300 b6bd72a0
-aggro 3 69167 3300 7c4c0758
-aggro 1 102299 5233 933bd649
-aggro 1 127066 3033 5aadfcf9
-areyougonnagomyway 1 3833 22933 ba904e78
-areyougonnagomyway 3 30566 4166 4d1f1bec
-areyougonnagomyway 2 49300 5700 56842e99
-areyougonnagomyway 1 49300 5700 b9289b71
-areyougonnagomyway 3 49300 5700 b3a12349
-areyougonnagomyway 2 75133 7700 dbbbbddf
-areyougonnagomyway 1 90133 30500 da0e1794
-areyougonnagomyway 1 129966 3133 bda05178
-areyougonnagomyway 2 158066 50333 99b125a2
-areyougonnagomyway 2 160767 9800 1684ff39
-areyougonnagomyway 2 178299 6533 d53d2750
-areyougonnagomyway 1 178299 6533 32799d4d
-areyougonnagomyway 3 178299 6533 2db3657d
-areyougonnagomyway 2 205666 3866 309198d2
-areyougonnagomyway 1 205666 3866 1e49af5b
-assassin 1 3767 5966 c07e86bd
-assassin 1 9300 5500 525da818
-assassin 2 20300 3633 5c27bf82
-assassin 2 27534 1866 156ed60f
-assassin 1 32866 1933 68049e04
-assassin 3 46534 2000 fe644126
-assassin 1 50466 4800 4341012d
-assassin 2 119266 3566 f12a2fc3
-assassin 2 129966 3866 2d7fbc47
-assassin 1 129966 3866 4ee97186
-assassin 3 129966 3866 43218f32
-assassin 2 141699 2000 34dc2602
-assassin 2 193533 5400 69442d9b
-assassin 1 193533 5400 60fd378c
-assassin 3 193533 5400 4067a245
-assassin 2 202534 1433 fe316154
-assassin 1 202534 1433 123105bf
-assassin 3 202534 1433 de30bad4
-assassin 2 209667 2100 2cabaa7e
-bandontherun 1 20734 5833 12d29fb2
-bandontherun 1 29499 5933 6358dfbc
-bandontherun 1 53067 2966 6960bf75
-bandontherun 2 82334 2466 72634c88
-bandontherun 2 90699 6066 1734adb6
-bandontherun 1 111101 2900 8dd99224
-bandontherun 1 120366 5633 5c0916a8
-bandontherun 3 125801 3233 cf250fc9
-bandontherun 1 125801 3233 5669b3d0
-bandontherun 2 132966 3033 eaf6c920
-bandontherun 1 156700 2733 2d668932
-bandontherun 1 169966 3566 56626752
-bandontherun 1 176033 5566 fc4904c2
-bandontherun 1 217700 11733 d18c480f
-bandontherun 1 243066 2166 38ddb483
-bandontherun 3 273799 2400 e10e64d1
-bandontherun 2 310200 6066 91a8446f
-bandontherun 1 310200 6066 fd924c12
-beatit 2 177600 10466 d244de33
-beautifuldisaster 2 17000 5766 bba8add8
-beautifuldisaster 1 39867 5533 d2b7dc78
-beautifuldisaster 2 142866 5533 70c2ef60
-beautifuldisaster 1 165533 5900 033ceea2
-beautifuldisaster 2 194100 5766 e99f6ee6
-beautifuldisaster 1 194100 5766 501d6224
-byob 2 11500 4900 07fb6d61
-byob 1 11500 4900 8c0939b9
-byob 3 11500 4900 fe3d630f
-byob 1 23733 3933 1c092d9a
-byob 2 45999 11700 d97aebe6
-byob 1 50866 3200 f5408d6a
-byob 1 90600 9266 597d256d
-byob 2 137300 31466 2f4b0956
-byob 1 142900 6800 fde04d5e
-byob 2 149433 19333 1484d41a
-byob 1 151199 4433 ffcf514c
-byob 2 153700 12566 156d9de6
-byob 2 167467 4233 1cfcb978
-byob 1 167467 4233 7f6a74b9
-byob 3 167467 4233 72a28a0d
-byob 2 167467 4233 1cfcb978
-byob 1 167467 4233 7f6a74b9
-byob 3 167467 4233 72a28a0d
-byob 2 233033 7866 a9cc74c9
-byob 1 233033 7866 45cc1022
-byob 3 233033 7866 89cdaf49
-byob 2 248266 9100 cf19b318
-byob 1 248266 9100 50120a49
-crazytrain 1 3399 9633 72234fff
-crazytrain 1 14133 2366 07129ae9
-crazytrain 2 21266 8900 83e9be7e
-crazytrain 1 35399 3633 4d82d2fe
-crazytrain 1 41700 17166 8d7b564f
-crazytrain 1 63566 4000 23dbfb22
-crazytrain 1 73966 7000 3ee57337
-crazytrain 2 87933 3566 4b99c89e
-crazytrain 1 94833 5400 6e9a983a
-crazytrain 2 113366 2566 5e665b74
-crazytrain 1 133200 6800 87146102
-crazytrain 2 139933 3600 791564c9
-crazytrain 2 173133 1733 46b2e632
-crazytrain 2 192366 3266 8d749c5b
-crazytrain 1 209733 3533 9e4a91d3
-crazytrain 2 230733 3200 162f9f95
-dammit 2 4566 50333 99b125a2
-dammit 2 11300 6566 90b9385c
-dammit 1 11300 6566 77fd8241
-dammit 3 11300 6566 68377a71
-dammit 2 22533 8533 dd8a021e
-dammit 1 22533 8533 6f67cebd
-dammit 3 22533 8533 0ef31e71
-dammit 2 38500 5733 55aa58d1
-dammit 1 38500 5733 19466a8b
-dammit 3 38500 5733 2a7b594d
-dammit 1 52966 6933 6ab76f4d
-dammit 2 74400 14933 4873f291
-dammit 1 74400 14933 c2628d13
-dammit 3 74400 14933 33a0a29f
-dammit 3 112400 7866 508f40f5
-dammit 1 125866 2633 2890b6fa
-dammit 2 144266 16633 e6c787fc
-dammit 1 146933 6933 1835fda3
-dammit 2 149866 5800 86262ccd
-dammit 2 161999 9300 7b4f3534
-dammit 1 161999 9300 17753d49
-doitagain 3 22300 2900 e302c837
-doitagain 2 40999 11833 e80ca6eb
-doitagain 2 43399 2833 25ff0f19
-doitagain 1 68366 3966 9b284d80
-doitagain 1 100233 3933 67a22b0e
-doitagain 1 107699 4133 ebb33b98
-doitagain 1 118433 3866 5a088ab7
-doitagain 1 145166 3933 4c5f0411
-doitagain 1 159599 8733 2e6d5bbb
-doitagain 2 195899 7666 1179bf77
-doitagain 2 215067 4566 d527ae6d
-doitagain 1 241733 3800 327caa57
-doitagain 1 266999 4266 d07fc42c
-doitagain 1 293967 3533 8c6add0c
-doitagain 1 306300 6333 667f2e81
-doitagain 2 310233 6066 3b0fc0be
-doitagain 2 331866 1633 087610ed
-doitagain 2 340200 4266 1bc4ffc5
-escueladecalor 1 5133 2333 cdb35846
-escueladecalor 1 7133 13966 502f97c0
-escueladecalor 1 36433 4900 6b0ad347
-escueladecalor 1 62533 7333 a2efa90b
-escueladecalor 1 81833 6100 1dd6aef2
-escueladecalor 1 91400 6100 d4168379
-escueladecalor 2 101133 3000 82d3835f
-escueladecalor 1 101133 3000 e32386e4
-escueladecalor 3 101133 3000 0319cb02
-escueladecalor 2 105566 3633 4b2393ce
-escueladecalor 1 105566 3633 3c7871c2
-escueladecalor 3 105566 3633 3c31f8bf
-escueladecalor 2 129267 2333 3914f930
-escueladecalor 1 141199 3566 712f8cdc
-escueladecalor 3 153300 4800 d2f3d0b6
-escueladecalor 1 164233 3900 d02d4e32
-escueladecalor 3 190633 1400 62fcd7d4
-escueladecalor 2 203567 5533 e7dace58
-escueladecalor 1 203567 5533 085c24be
-everlong 2 20033 4000 4dc0cabe
-everlong 2 63751 2966 af3ec90e
-everlong 2 101700 2433 5c44d789
-everlong 1 101700 2433 c628f7ed
-everlong 3 101700 2433 1db1378c
-everlong 2 109784 2466 f18000de
-everlong 1 121574 3033 2f2d767e
-everlong 1 127693 9500 1acf0264
-everlong 1 157376 5933 61633655
-everlong 1 165444 4100 9698e1ac
-everlong 1 187006 8100 1b3c609f
-everlong 2 207333 3200 79405cf0
-everlong 1 207333 3200 9e04e6ed
-everlong 3 207333 3200 81ce1edd
-everlong 2 221002 4966 4c27e4c9
-feelthepain 2 3651 3666 d5a0f1bd
-feelthepain 1 32931 6666 2f73de0e
-feelthepain 2 62050 6633 e9befe92
-feelthepain 1 83700 4066 980516d9
-feelthepain 1 153700 5400 f7f08a8e
-feelthepain 1 180802 7166 f357b176
-feelthepain 2 205336 4866 a933943f
-feelthepain 1 205336 4866 d2841397
-freakonaleash 2 3967 90166 0e2b40cc
-freakonaleash 1 3967 90166 335092ab
-freakonaleash 2 93800 66966 ad76d218
-freakonaleash 1 93800 66966 18403065
-freakonaleash 2 160467 66966 87dff260
-freakonaleash 1 160467 66966 39561c2c
-freakonaleash 2 227134 20966 004473a5
-freakonaleash 1 227134 20966 c2fbbf64
-freakonaleash 2 227134 20966 004473a5
-freakonaleash 1 227134 20966 c2fbbf64
-goodgod 2 5633 3033 ebc24bbe
-goodgod 1 16233 2933 1c742b79
-goodgod 2 23833 4766 ffa5d5e3
-goodgod 1 23833 4766 0fdf9586
-goodgod 2 72300 3566 df264db5
-goodgod 1 72300 3566 7b7231d9
-goodgod 2 111000 14433 6154e250
-goodgod 1 111000 14433 8d5486bb
-goodgod 3 111000 14433 415539d0
-goodgod 2 114499 2700 063a71e7
-goodgod 1 114499 2700 2d0122d1
-goodgod 3 114499 2700 643e91fb
-goyourownway 1 14866 12166 328abae2
-goyourownway 1 50633 5933 f9d82a2e
-goyourownway 1 59933 4100 71244486
-goyourownway 2 74800 4966 87f9db13
-goyourownway 2 90233 3133 f2f57012
-goyourownway 1 90233 3133 5ccbb6ed
-goyourownway 3 90233 3133 74c387cb
-goyourownway 1 100566 5900 9e65c5ae
-goyourownway 2 126366 3733 4dc47b04
-goyourownway 1 134600 7500 0b929623
-goyourownway 2 189966 4966 4c27e4c9
-goyourownway 2 199999 6366 18dddfd4
-goyourownway 3 213466 6833 14ca2ec7
-hailtothefreaks 1 3133 6300 52584cd6
-hailtothefreaks 1 15500 3100 eb6e197e
-hailtothefreaks 1 21600 4366 d38dfeb3
-hailtothefreaks 1 33233 4800 4a215ff0
-hailtothefreaks 2 53333 1966 548a78d2
-hailtothefreaks 2 60367 1533 712c90fa
-hailtothefreaks 1 60367 1533 4618ab6e
-hailtothefreaks 3 60367 1533 9cb41201
-hailtothefreaks 1 81800 5466 be61093c
-hailtothefreaks 1 101633 2633 637bbbb8
-hailtothefreaks 1 106500 4266 d948fa40
-hailtothefreaks 1 117433 4833 f00939d0
-hailtothefreaks 2 123899 1666 312d2a91
-hailtothefreaks 2 133500 3100 867a2789
-hailtothefreaks 1 142633 3400 550b75b3
-hailtothefreaks 1 152333 3233 bc7c1115
-hailtothefreaks 2 169000 1900 5c38882f
-hollywoodnights 2 2733 3266 5fa92210
-hollywoodnights 1 6033 3800 b8612354
-hollywoodnights 3 13100 2966 df205490
-hollywoodnights 1 19333 6333 e6830977
-hollywoodnights 1 27700 6833 55afe1b8
-hollywoodnights 1 65899 17900 f9d4c331
-hollywoodnights 1 72766 7600 460c4bc8
-hollywoodnights 1 86433 4866 57162961
-hollywoodnights 1 137000 5300 2bb8317f
-hollywoodnights 2 147967 2966 17bd8045
-hollywoodnights 2 161633 1600 45d32b5a
-hollywoodnights 1 199767 3100 b87fdd59
-hollywoodnights 1 217000 3600 4b2d7fc4
-hollywoodnights 3 225533 7133 55bf099d
-hollywoodnights 1 225533 7133 ccf3b584
-hollywoodnights 3 229833 2200 866bed3e
-hollywoodnights 1 229833 2200 1f275127
-hollywoodnights 1 239466 4800 d1380690
-hollywoodnights 3 264133 4733 5747a8fe
-hotelcalifornia 1 0 12766 13499923
-hotelcalifornia 1 3132 8133 1a6f6573
-hotelcalifornia 2 9500 16000 98e6f488
-hotelcalifornia 1 14333 7600 65fff026
-hotelcalifornia 1 16067 9766 c90c18f0
-hotelcalifornia 1 27433 8700 e33c5107
-hotelcalifornia 1 32201 10633 c4a791b7
-hotelcalifornia 1 38733 14966 0614e3ae
-hotelcalifornia 1 48467 3166 656326fa
-hotelcalifornia 1 54834 17700 7d5e7bf1
-hotelcalifornia 1 87367 12000 27e375aa
-hotelcalifornia 2 106900 11166 c9d53a75
-hotelcalifornia 1 106900 11166 630fc76f
-hotelcalifornia 3 106900 11166 2305d6b0
-hotelcalifornia 1 119700 3533 f5dc7f2b
-hotelcalifornia 1 132866 4033 5baaa823
-hotelcalifornia 2 154734 3133 c17464b3
-hotelcalifornia 2 168500 6433 f772e343
-hotelcalifornia 2 184801 6466 749f9bf6
-hotelcalifornia 1 184801 6466 47ad9b6d
-hotelcalifornia 3 184801 6466 a5a864fd
-hotelcalifornia 2 201333 2900 8d6dbd99
-hotelcalifornia 1 207367 3300 f8b994e4
-hotelcalifornia 1 230167 33300 8ed2d45a
-hotelcalifornia 2 261934 5566 ac74635a
-hotelcalifornia 2 295099 4733 7cb60ef6
-hotelcalifornia 1 301599 21633 f4a0c814
-hotelcalifornia 2 321034 6433 3d19565e
-hotelcalifornia 1 329867 6966 0b4f456b
-hotelcalifornia 1 332533 7833 b23cc5a4
-hotelcalifornia 1 343667 20666 bf57627b
-hotelcalifornia 2 353500 7433 2c9ff6d5
-hotelcalifornia 1 358333 4800 c3c707c4
-hotelcalifornia 1 366433 9966 c4bd5587
-hotelcalifornia 1 372933 8433 9347e9de
-hotelcalifornia 1 379400 9966 c4bd5587
-hotelcalifornia 1 387600 3133 553a0f22
-hotelcalifornia 1 390766 5166 ad1f7e01
-hotforteacher 2 2733 32233 9a299d42
-hotforteacher 1 2733 32233 cf612c62
-hotforteacher 3 2733 32233 e7da4d19
-hotforteacher 2 30900 3533 93cc9f22
-hotforteacher 2 35766 10433 44479a69
-hotforteacher 2 39566 3700 bbfffb47
-hotforteacher 2 44533 2466 d9c79b9f
-hotforteacher 1 50033 1833 2d657fa1
-hotforteacher 1 54533 1933 a51c10a2
-hotforteacher 1 62000 9766 cc342dc7
-hotforteacher 1 71733 1966 99303f00
-hotforteacher 2 73400 3400 5072c402
-hotforteacher 1 73400 3400 fa75b7f6
-hotforteacher 3 73400 3400 b1c2c507
-hotforteacher 2 95966 3000 75e860f2
-hotforteacher 1 95966 3000 bfeeaf96
-hotforteacher 3 95966 3000 2151f8cd
-hotforteacher 2 111700 12866 e0114211
-hotforteacher 1 111700 12866 d89d49b1
-hotforteacher 3 111700 12866 b1c44d8d
-hotforteacher 1 113966 1733 00177029
-hotforteacher 2 117800 2533 435f5286
-hotforteacher 1 117800 2533 95b17d65
-hotforteacher 3 117800 2533 bab758e6
-hotforteacher 1 124333 2900 b0aacecd
-hotforteacher 1 129266 5533 58bab31d
-hotforteacher 2 137433 2933 42e33f51
-hotforteacher 1 137433 2933 f8990e27
-hotforteacher 3 137433 2933 32687bdf
-hotforteacher 1 167533 8333 95ccb8b6
-hotforteacher 1 190700 3000 a0f51b92
-hotforteacher 1 198633 8066 0e333c2c
-hotforteacher 2 206366 6066 f5951bc4
-hotforteacher 1 217999 1533 8764e7ba
-hotforteacher 1 220400 12966 fb0f89d2
-hotforteacher 2 233366 3933 a9e98cb1
-hotforteacher 1 241633 2500 c55c8396
-hotforteacher 2 255442 3000 b28c73be
-hotforteacher 1 260297 2633 2addbf07
-thekill 1 6066 12666 fbdb9452
-thekill 2 20701 4833 04822f3b
-thekill 2 53100 50333 99b125a2
-thekill 2 55066 3833 17809eb4
-thekill 1 55066 3833 c16eb157
-thekill 3 55066 3833 ee6894d4
-thekill 2 79900 6300 47326ed8
-thekill 1 86067 4400 fcf12c3a
-thekill 2 96500 4066 67bbdd74
-thekill 1 109233 6166 d647a267
-thekill 2 143633 3966 c9b454a0
-thekill 1 143633 3966 aa229961
-thekill 3 143633 3966 a7ea67d5
-thekill 1 155400 3033 965edd55
-thekill 2 163266 49933 929e9d3f
-thekill 2 167200 10933 61ddcf44
-thekill 1 167200 10933 dba7fe32
-thekill 3 167200 10933 11568bca
-thekill 1 170267 5766 c17d0fbf
-thekill 2 173133 4866 204ceeff
-thekill 1 173133 4866 9a36df89
-thekill 3 173133 4866 50c7aa71
-thekill 2 175200 17466 215d7397
-thekill 1 175200 17466 cd5d177c
-thekill 3 175200 17466 015ca817
-thekill 2 185966 4600 564c7f9b
-thekill 1 185966 4600 6178440f
-thekill 3 185966 4600 bbd4fd60
-thekill 2 195233 4400 e17980a6
-thekill 3 206333 2266 37819b5f
-thekill 2 222300 50333 99b125a2
-thekill 2 230166 3933 c7acd8ee
-thekill 1 230166 3933 1142f70d
-thekill 3 230166 3933 3e44d28e
-lvialviaquez 2 4100 4733 e878af7e
-lvialviaquez 1 14767 3733 12016506
-lvialviaquez 1 60733 3666 f3f18edd
-lvialviaquez 2 84300 2633 4502b08f
-lvialviaquez 2 97166 12700 fa8da80a
-lvialviaquez 1 171566 2066 bd2a3a47
-lvialviaquez 1 217233 25600 24f75b00
-labamba 1 7894 3166 eade400c
-labamba 1 23381 4800 91c13b3a
-labamba 2 64804 6766 23fa3e26
-labamba 2 70166 50366 d47984a9
-labamba 2 77243 5633 f869a180
-labamba 2 91995 5266 ed415276
-lazyeye 1 35766 7533 a7b80846
-lazyeye 2 75433 7633 d7134b0a
-lazyeye 2 96233 1866 b1008ca3
-lazyeye 2 109433 6666 c0db8c03
-lazyeye 2 168967 4733 461660be
-lazyeye 1 168967 4733 c5f68057
-lazyeye 3 168967 4733 2d60d8e7
-lazyeye 2 176666 10266 7949ba5d
-lazyeye 1 176666 10266 cd144e1b
-lazyeye 2 189167 4166 d6adcaa5
-lazyeye 1 189167 4166 af0808e6
-lazyeye 3 189167 4166 261e1768
-lazyeye 2 271233 2733 ca8d09de
-livingonaprayer 3 13933 7633 8cc7a0b7
-livingonaprayer 1 17926 35166 2a938e6c
-livingonaprayer 3 73900 4466 cb76f9ca
-livingonaprayer 1 76733 9233 a0a01fb4
-livingonaprayer 2 92167 13266 970f78da
-livingonaprayer 1 92167 13266 02f228f4
-livingonaprayer 3 92167 13266 49fd9235
-livingonaprayer 2 100033 5666 0a55c544
-livingonaprayer 1 100033 5666 e4abfc70
-livingonaprayer 3 100033 5666 0d4d3ec2
-livingonaprayer 1 101866 1833 9260fae5
-livingonaprayer 2 105566 5533 d3f0cb57
-livingonaprayer 1 105566 5533 3d0ef263
-livingonaprayer 3 105566 5533 d4e830d1
-livingonaprayer 2 120267 11666 779899ba
-livingonaprayer 2 123133 4500 f371467a
-livingonaprayer 1 142233 38000 b9a8d964
-livingonaprayer 2 178166 8033 0a835885
-livingonaprayer 1 185933 4333 2dbc0db3
-livingonaprayer 2 189400 4833 fffa8c3a
-livingonaprayer 1 193733 26433 539165ee
-livingonaprayer 3 221666 3633 a63258f1
-livingonaprayer 1 221666 3633 3f7ee4e8
-livingonaprayer 1 229966 1666 e6bfcd11
-livingonaprayer 2 232833 2800 14839d22
-livingonaprayer 2 237467 16800 7d4da08a
-livingonaprayer 1 237467 16800 85acd4df
-livingonaprayer 3 237467 16800 1ff1ff89
-lovemetwotimes 1 0 14966 0614e3ae
-lovemetwotimes 2 9799 5066 73f0cbdb
-lovemetwotimes 1 9799 5066 a51ee438
-lovemetwotimes 3 9799 5066 8a18c1bb
-lovemetwotimes 1 17366 6733 8b5e04c7
-lovemetwotimes 1 29533 3366 c49e2dd3
-lovemetwotimes 1 40466 5766 d2dc3243
-lovemetwotimes 1 50966 5266 3270d5d3
-lovemetwotimes 1 67467 4766 f8483164
-lovemetwotimes 1 72267 10666 0a1834d4
-lovemetwotimes 1 88700 1666 9d8f27aa
-lovemetwotimes 2 93867 3700 fe91ea1e
-lovemetwotimes 1 93867 3700 2e20af70
-lovemetwotimes 3 93867 3700 fb3a169a
-lovemetwotimes 1 110833 12566 fb5a8408
-lovemetwotimes 2 143466 5833 d236a9ba
-lovemetwotimes 1 143466 5833 a5a1ff1b
-lovemetwotimes 1 151366 8266 9a2db0b0
-lovemetwotimes 1 189466 3366 d2d28bbf
-loveremovalmachine 1 5633 8500 542d81c4
-loveremovalmachine 3 11433 6933 e1ef57ac
-loveremovalmachine 2 65733 2733 1096bf4a
-loveremovalmachine 1 65733 2733 27a284de
-loveremovalmachine 3 65733 2733 fd0e3db1
-loveremovalmachine 2 81466 2833 46c46d3f
-loveremovalmachine 1 89700 5366 36ff8ed2
-loveremovalmachine 2 101033 3000 9b7df37d
-loveremovalmachine 2 152200 10666 b965bcc2
-loveremovalmachine 2 174133 5166 13fc2d08
-loveremovalmachine 1 194367 3400 3899186b
-loveremovalmachine 2 216900 13433 d760463e
-loveremovalmachine 1 216900 13433 3b6022d5
-loveremovalmachine 3 216900 13433 f7619dbe
-loveremovalmachine 2 254566 1066 2b6e5d9f
-lovespreads 2 4933 13166 7f555120
-lovespreads 2 27367 11100 b04aedf1
-lovespreads 2 59333 5300 9886565f
-lovespreads 1 59333 5300 83030e5e
-lovespreads 3 59333 5300 e356915e
-lovespreads 2 67233 5100 e5631203
-lovespreads 1 77600 12866 7ff4255d
-lovespreads 1 97766 3100 9889409c
-lovespreads 2 102599 2833 9ef1c566
-lovespreads 1 102599 2833 0b0c9548
-lovespreads 3 102599 2833 40032f89
-lovespreads 2 112667 3833 751fa7a3
-lovespreads 1 112667 3833 a5aee2cd
-lovespreads 3 112667 3833 70b45b27
-lovespreads 1 129566 4533 8bab1d94
-lovespreads 1 157766 5000 ff7282b3
-lovespreads 2 210533 9066 1f95a276
-lovespreads 1 231133 4133 3313b63c
-lovespreads 2 240800 10133 1fef70f1
-lovespreads 1 266033 12433 a899303a
-lovespreads 2 310167 7000 d70e9f55
-lovespreads 2 339633 3600 304310f7
-lovespreads 1 339633 3600 51b3154c
-lovespreads 3 339633 3600 b18958aa
-lovespreads 1 344833 3633 a2872c01
-miserybusiness 1 0 8966 f6c5988d
-miserybusiness 1 5200 93733 fc1e62ae
-miserybusiness 1 98599 66966 7536762a
-miserybusiness 1 165266 36633 d27ad84c
-monsoon 1 4167 8533 da61ef8e
-monsoon 1 28366 7633 40d0af88
-monsoon 2 48066 6433 3412c8f4
-monsoon 2 72900 4566 8de58478
-monsoon 1 109133 3200 c6b15871
-monsoon 2 141400 4233 713b63ad
-monsoon 2 149866 2166 6c31b4b4
-monsoon 3 156234 2200 27503a32
-monsoon 1 160299 6933 73814133
-monsoon 1 181967 6500 04699514
-monsoon 1 190733 12266 0f4af8e8
-monsoon 1 196033 3200 67a688c7
-monsoon 2 201333 4633 db1c56f2
-monsoon 3 227166 4133 c0c50279
-monsoon 2 233066 6700 13bb0d4f
-mountainsong 1 6367 12266 7a0f7e8a
-mountainsong 2 83701 7633 9f0bffeb
-mountainsong 1 83701 7633 1ceb1f02
-mountainsong 3 83701 7633 f47d47b2
-mountainsong 2 179499 6233 5429cc2d
-mountainsong 2 237033 3400 678c38d3
-mountainsong 1 237033 3400 32f0b372
-mountainsong 3 237033 3400 86ea38b5
-mrcrowley 1 58267 15200 e84cbbc7
-mrcrowley 1 70267 10500 46859c41
-mrcrowley 1 117100 12500 e04639da
-mrcrowley 2 131300 8966 797fc8cf
-mrcrowley 1 148033 5133 c3f2ab01
-mrcrowley 2 151167 50333 99b125a2
-mrcrowley 1 153367 2300 890b3fbe
-mrcrowley 1 163067 8300 3a54d9ff
-mrcrowley 1 187766 3466 c50c27dc
-mrcrowley 2 239199 50333 99b125a2
-mrcrowley 2 241533 14966 5a8e1384
-mrcrowley 1 275966 6633 7b39ccce
-mrcrowley 2 280933 50333 99b125a2
-nevertoolate 2 5400 6000 a64369ae
-nevertoolate 2 30866 5933 e5c5b8d2
-nevertoolate 1 30866 5933 e8fa13bc
-nevertoolate 3 30866 5933 5b5ca599
-nevertoolate 1 58333 3400 c16c3d7f
-nevertoolate 2 82633 5566 87e7a5d4
-nevertoolate 1 82633 5566 3d9d94a2
-nevertoolate 3 82633 5566 f76ce15a
-nevertoolate 2 99766 1533 7804086e
-nevertoolate 1 99766 1533 c27e3918
-nevertoolate 3 99766 1533 088f4ce0
-nevertoolate 1 186767 2600 f17a6e02
-nevertoolate 2 193933 4366 0d527037
-nevertoolate 1 193933 4366 e15214dc
-nevertoolate 3 193933 4366 2d53abb7
-nevertoolate 1 212366 3233 dd7c1f6d
-nevertoolate 2 224239 2900 ddc42405
-nevertoolate 1 224239 2900 aa9fc609
-nevertoolate 3 224239 2900 aad64f74
-nosleeptillbrooklyn 1 4000 3500 1b90eec3
-nosleeptillbrooklyn 3 10967 3500 a73c0ee9
-nosleeptillbrooklyn 3 42967 2066 a900a092
-nosleeptillbrooklyn 3 52566 3800 b82fda5e
-nosleeptillbrooklyn 1 52566 3800 21636647
-nosleeptillbrooklyn 1 64933 4900 d18e1337
-nosleeptillbrooklyn 1 72500 5300 29cacd88
-nosleeptillbrooklyn 1 82500 2800 28f42823
-nosleeptillbrooklyn 2 99167 2333 843d7053
-nosleeptillbrooklyn 1 99167 2333 f366925f
-nosleeptillbrooklyn 3 99167 2333 f32f1b22
-nosleeptillbrooklyn 1 105066 3133 f7d42e4a
-nosleeptillbrooklyn 2 111967 3033 96aa3f95
-nosleeptillbrooklyn 1 120000 4366 b92010af
-nosleeptillbrooklyn 1 131699 4966 b558f23b
-nosleeptillbrooklyn 1 141400 3266 1e471518
-nosleeptillbrooklyn 3 146367 6466 6739d222
-nosleeptillbrooklyn 1 146367 6466 22d47121
-nosleeptillbrooklyn 1 159700 5533 235aef1d
-nosleeptillbrooklyn 1 170766 1333 2299b259
-nosleeptillbrooklyn 2 174500 11533 47e8d27b
-nosleeptillbrooklyn 2 184200 5566 ce006dd0
-nosleeptillbrooklyn 2 206067 3133 8ae2aab6
-nosleeptillbrooklyn 1 206067 3133 30989bc0
-nosleeptillbrooklyn 3 206067 3133 fa69ee38
-nosleeptillbrooklyn 2 211100 3133 a4662340
-nosleeptillbrooklyn 1 211100 3133 e4b337b9
-nosleeptillbrooklyn 3 211100 3133 a20301ef
-nosleeptillbrooklyn 1 216100 2933 7f59e95e
-nosleeptillbrooklyn 2 233499 6066 3ffb33f0
-nosleeptillbrooklyn 2 263800 2566 de9d9a90
-obstacle1 1 0 9466 404f8c0d
-obstacle1 1 11466 3366 3b430fb6
-obstacle1 2 17399 5800 9143ebf2
-obstacle1 1 17399 5800 c2b927b1
-obstacle1 1 25299 6566 9f54b92c
-obstacle1 2 50200 7666 5db6200e
-obstacle1 1 50200 7666 8d076560
-obstacle1 3 50200 7666 581ddc8a
-obstacle1 1 61667 2466 b130116d
-obstacle1 2 77633 5433 c7e11c81
-obstacle1 1 77633 5433 b357729a
-obstacle1 3 77633 5433 a59abc4b
-obstacle1 2 86933 3866 9b4566eb
-obstacle1 2 110967 7666 12b53858
-obstacle1 1 110967 7666 73453de3
-obstacle1 3 110967 7666 937f7005
-obstacle1 2 129033 6466 37528469
-obstacle1 1 129033 6466 20aa5735
-obstacle1 3 129033 6466 c1367c37
-obstacle1 3 149334 9466 25198669
-obstacle1 1 181767 3066 dd649998
-obstacle1 2 202733 7900 53c4fad5
-obstacle1 1 220800 7966 ebac9273
-ontheroadagain 1 11700 2533 712bd885
-ontheroadagain 1 19167 4033 aeab168c
-ontheroadagain 2 42833 19366 92a1d1b9
-ontheroadagain 1 42833 19366 ce734bb8
-ontheroadagain 3 42833 19366 87fa36b8
-ontheroadagain 2 48234 50366 d47984a9
-ontheroadagain 2 74099 3000 bfa392af
-ontheroadagain 2 85333 3200 d6bc8609
-ontheroadagain 2 100566 4466 48d7c36d
-ontheroadagain 1 132699 2900 8dadb379
-ontheroadagain 1 144233 3766 92e49b01
-onearmedscissor 2 2467 3200 155071b6
-onearmedscissor 1 2467 3200 f214cbab
-onearmedscissor 3 2467 3200 edde339b
-onearmedscissor 2 40633 4300 eaf02ed5
-onearmedscissor 1 40633 4300 0f2321c8
-onearmedscissor 3 40633 4300 8737d2fa
-onearmedscissor 1 47966 5400 1daa6509
-onearmedscissor 3 55866 1966 9226f100
-onearmedscissor 2 77466 12133 de3c27b7
-onearmedscissor 2 126400 10933 61ddcf44
-onearmedscissor 1 126400 10933 dba7fe32
-onearmedscissor 3 126400 10933 11568bca
-onearmedscissor 1 128600 4566 8d908116
-onearmedscissor 2 130700 3900 c224a544
-onearmedscissor 1 130700 3900 785e9432
-onearmedscissor 3 130700 3900 b2afe1ca
-onearmedscissor 2 137966 8733 07e9b9d7
-onearmedscissor 1 137966 8733 ebe9dd3c
-onearmedscissor 3 137966 8733 27e86257
-onearmedscissor 2 194833 21233 19a1b4c9
-overkill 2 17333 8266 651c900d
-overkill 1 17333 8266 29f0a257
-overkill 3 17333 8266 1acd9191
-overkill 3 37699 2866 57293c9e
-overkill 2 42366 5133 41845f19
-overkill 1 42366 5133 4b9bc0f3
-overkill 3 42366 5133 9213ef5c
-overkill 1 71066 10500 39d527a2
-overkill 1 86633 5866 f8805aac
-overkill 2 94066 50333 99b125a2
-overkill 2 96000 9966 42ec918c
-overkill 1 117666 4000 50178483
-overkill 1 129666 3533 ea9b07fa
-overkill 1 137133 2200 027337ed
-overkill 2 151400 5433 aced0b8c
-overkill 2 154966 50333 99b125a2
-overkill 2 167733 5866 d7a3b335
-overkill 2 194600 10133 3de2383e
-overkill 1 194600 10133 710e0a64
-overkill 3 194600 10133 423339a2
-overkill 2 213866 50333 99b125a2
-overkill 3 236199 5266 92f70849
-overkill 2 241566 5733 4d88b237
-overkill 1 241566 5733 f7f28341
-overkill 3 241566 5733 3d03f6b9
-overkill 2 251166 9000 c5c2745f
-overkill 1 251166 9000 20117b42
-overkill 3 251166 9000 a8058870
-overkill 2 258333 50333 99b125a2
-prettyvacant 2 16333 7933 d495208b
-prettyvacant 1 16333 7933 876fecc8
-prettyvacant 2 29500 23433 76fe06ab
-prettyvacant 1 29500 23433 1568cb6a
-prettyvacant 3 29500 23433 18a035de
-prettyvacant 2 63233 9966 27e087e1
-prettyvacant 1 63233 9966 706bc171
-prettyvacant 3 63233 9966 72dc1f23
-prettyvacant 1 77580 9266 e7dd817d
-prettyvacant 3 89066 8966 90f12846
-prettyvacant 1 89066 8966 a20e5e6b
-prettyvacant 2 120233 9166 9f65a5b7
-prettyvacant 1 120233 9166 c92fd44b
-prettyvacant 1 136366 6133 d5484730
-prettyvacant 2 167633 10433 d8d2761a
-prettyvacant 3 167633 10433 065e855a
-prettyvacant 1 190033 6033 81643633
-prisonerofsociety 1 3266 8966 f6c5988d
-prisonerofsociety 1 10100 3200 fa64817f
-prisonerofsociety 1 15333 4866 9d45412f
-prisonerofsociety 1 16733 5566 b9e4bd58
-prisonerofsociety 3 23866 3033 0d91049c
-prisonerofsociety 1 28200 3666 4e0dc7b7
-prisonerofsociety 1 55867 3133 263de91d
-prisonerofsociety 2 66133 18200 e1113131
-prisonerofsociety 1 66133 18200 0d1155da
-prisonerofsociety 3 66133 18200 c110eab1
-prisonerofsociety 2 73200 16100 adfee2ce
-prisonerofsociety 1 73200 16100 41fe8625
-prisonerofsociety 3 73200 16100 8dff394e
-prisonerofsociety 1 91933 4700 bdb5bfe7
-prisonerofsociety 1 102933 6833 3f5827e5
-prisonerofsociety 2 128399 3266 e74df995
-prisonerofsociety 2 139900 3300 77aa72dc
-prisonerofsociety 2 148066 11266 e4f54b5e
-prisonerofsociety 3 148066 11266 9bab363f
-prisonerofsociety 3 167833 7100 dafffc3d
-prisonerofsociety 1 167833 7100 43b34024
-prisonerofsociety 1 215766 4733 5c2cd179
-pullmeunder 2 4566 9566 385fe2a5
-pullmeunder 3 42300 2333 93066010
-pullmeunder 3 49367 4666 db914810
-pullmeunder 2 61100 4700 c368a69a
-pullmeunder 2 79898 4733 bfa7cd84
-pullmeunder 1 79898 4733 b29866ea
-pullmeunder 3 79898 4733 013ed0cf
-pullmeunder 2 98633 5366 9beb61b2
-pullmeunder 1 98633 5366 14e2c508
-pullmeunder 3 98633 5366 4216a2ee
-pullmeunder 2 119699 27833 99c3e4f0
-pullmeunder 1 124563 4466 62ae6164
-pullmeunder 1 133966 4100 9f576738
-pullmeunder 1 143333 4500 84f67fce
-pullmeunder 2 157167 7333 d707bd50
-pullmeunder 1 157167 7333 ea2f52c7
-pullmeunder 2 171566 4700 ae1b6553
-pullmeunder 2 180947 8200 1f8a4754
-pullmeunder 1 180947 8200 bbde3b38
-pullmeunder 1 198433 5566 56ff2b52
-pullmeunder 2 213566 7966 2140997d
-pullmeunder 1 213566 7966 a2a07994
-pullmeunder 3 213566 7966 4a362124
-pullmeunder 1 228566 2600 3e00236c
-pullmeunder 1 242900 4033 8c0e578d
-pullmeunder 2 246733 4433 4f7427eb
-pullmeunder 1 246733 4433 f50e169d
-pullmeunder 3 246733 4433 3fff6365
-pullmeunder 1 257167 3566 721b4153
-pullmeunder 1 267333 7333 14b42928
-pullmeunder 1 289400 11966 bf87627c
-pullmeunder 2 294604 7266 b68d15fe
-pullmeunder 3 294604 7266 edbac465
-pullmeunder 1 328300 4000 1bcf473e
-pullmeunder 1 349633 6700 2538bbdc
-pullmeunder 2 370674 6833 d18ebaca
-pullmeunder 1 370674 6833 07609529
-pullmeunder 3 370674 6833 2866b0aa
-pullmeunder 2 384833 4633 fee150fb
-pullmeunder 2 436567 2333 c42134ce
-pullmeunder 3 436567 2333 d37655fd
-purplehaze 2 0 36633 37829097
-purplehaze 2 34333 35566 9240f225
-purplehaze 2 66866 36400 1dc78e31
-purplehaze 2 102366 34200 484a3d8f
-purplehaze 2 135200 34733 897de52d
-purplehaze 2 167933 35300 508c5e48
-purplehaze 2 200700 41233 5c33bc81
-ramblinman 2 5435 7266 112365a9
-ramblinman 1 5435 7266 70d36012
-ramblinman 3 5435 7266 90e92df4
-ramblinman 2 68267 16666 6e1c7cff
-ramblinman 2 73533 10666 c4c3a923
-ramblinman 2 89433 5500 dd57317c
-ramblinman 2 177033 11966 c3804470
-ramblinman 2 183633 3066 e06704f9
-ramblinman 1 192033 3200 534fc58f
-ramblinman 2 218365 3900 ffcac414
-ramblinman 1 218365 3900 7c2a24fd
-ramblinman 3 218365 3900 94bc7c4d
-rebelyell 1 6766 4433 cfc35c60
-rebelyell 2 9800 5600 236a480c
-rebelyell 1 9800 5600 ac63ecb6
-rebelyell 3 9800 5600 fa978b50
-rebelyell 1 19366 4100 b00feee1
-rebelyell 1 26467 15533 c3dd68b4
-rebelyell 1 49233 6133 1f7364c0
-rebelyell 2 60300 966 2f168dcf
-rebelyell 1 60300 966 5ba0e3d4
-rebelyell 3 60300 966 4d6d2d05
-rebelyell 2 95633 11733 4a64882b
-rebelyell 1 95633 11733 d44291ce
-rebelyell 3 95633 11733 09f295f8
-rebelyell 2 148700 4666 eaf8ec59
-rebelyell 2 164966 8800 81537c20
-rebelyell 2 175900 9333 95edbab2
-rebelyell 1 175900 9333 93a6b56c
-rebelyell 3 175900 9333 defbe1cb
-rebelyell 2 180400 9400 9c393dbc
-rebelyell 1 180400 9400 9a723262
-rebelyell 3 180400 9400 d72f66c5
-rebelyell 2 185133 9633 cf806f24
-rebelyell 1 185133 9633 323aae61
-rebelyell 3 185133 9633 dd0f5101
-rebelyell 1 187733 4633 8d3f00fa
-rebelyell 1 205600 5866 5c6c2f56
-rebelyell 3 218733 4433 efa77a95
-rebelyell 1 234066 6066 a313bacf
-rebelyell 1 248766 10133 955d97e8
-rebelyell 2 285666 8300 1f6eb92f
-rebelyell 1 285666 8300 4a12328e
-rebelyell 3 285666 8300 fe08b949
-rooftops 2 172672 21333 edd0b791
-rooftops 1 172672 21333 dccdc9fc
-rooftops 3 172672 21333 61484d35
-rooftops 2 185763 11366 a1ab33a9
-rooftops 1 185763 11366 90b64dc4
-rooftops 3 185763 11366 2d33c90d
-rooftops 2 190789 4033 371043ac
-rooftops 1 190789 4033 04224337
-rooftops 3 190789 4033 e627bca7
-santeria 1 14967 5900 85107c99
-santeria 1 38167 5366 47189cb2
-santeria 1 61000 4033 bd0f4c1b
-santeria 2 95533 9466 da3c09f9
-santeria 1 151033 6033 6acf5ba6
-satchboogie 3 39066 4366 81c6e16b
-satchboogie 2 74567 4666 60d77b2b
-satchboogie 1 74567 4666 b63954c8
-satchboogie 3 74567 4666 993f714b
-satchboogie 2 114899 3466 dcf950bd
-satchboogie 1 114899 3466 f7c2038b
-satchboogie 3 114899 3466 befdb0a1
-shiver 2 3100 6233 643f6983
-shiver 2 13099 8466 ece9a051
-shiver 1 13099 8466 107eba5f
-shiver 3 13099 8466 0005e48c
-shiver 2 17134 4800 e1d7ddf9
-shiver 1 17134 4800 3739f21a
-shiver 3 17134 4800 183fd799
-shiver 3 24267 2300 1541cd50
-shiver 2 30533 5533 390f6a8e
-shiver 1 38466 8566 563a215e
-shiver 1 108934 14200 539f5cfb
-shiver 1 115467 1333 477e0164
-shiver 2 142333 6100 d18429d1
-shiver 1 204733 3266 a55e1a08
-shiver 2 231032 6600 5be16aa3
-shiver 2 259400 3733 96b04949
-shiver 2 264333 2666 14f13d66
-shiver 1 264333 2666 bacffb99
-shiver 3 264333 2666 92c7cabf
-souldoubt 1 6667 6566 139de5d3
-souldoubt 2 10099 6366 212adbb5
-souldoubt 2 21133 1566 b1a4231e
-souldoubt 1 21133 1566 5da447f5
-souldoubt 3 21133 1566 91a5f89e
-souldoubt 1 24399 4733 1bd64f3f
-souldoubt 2 41633 1600 f62a5bfe
-souldoubt 1 49667 3200 54f7214f
-souldoubt 3 93800 4466 f00f3f31
-souldoubt 3 100066 4466 47f0a2a3
-souldoubt 1 100066 4466 021d01a0
-souldoubt 2 112733 14033 cf653b61
-souldoubt 1 112733 14033 23655f8a
-souldoubt 3 112733 14033 ef64e0e1
-souldoubt 2 133533 6300 e95ece57
-souldoubt 1 158433 2966 65881e07
-spiderwebs 2 16867 4766 33dee635
-spiderwebs 2 48900 11733 25c9d530
-spiderwebs 1 48900 11733 95d527d7
-spiderwebs 3 48900 11733 229d696f
-spiderwebs 3 81033 3266 b013c96f
-spiderwebs 1 105833 5466 2af28972
-spiderwebs 2 121033 16833 d1bcddb9
-spiderwebs 1 133133 22400 6271c794
-spiderwebs 1 161800 13300 016ad3e2
-spiderwebs 2 185633 9466 fb24b1e3
-spiderwebs 1 201433 8600 d7f35361
-spiderwebs 3 214233 2166 05759a24
-spiderwebs 1 270033 7233 8a1dc0ee
-spiderwebs 1 273666 2833 8f9ac847
-spiderwebs 2 309999 4600 6ef037c5
-spiderwebs 1 309999 4600 4028004c
-stillborn 2 95471 4700 5132625a
-stillborn 1 95471 4700 d2d282b3
-stillborn 3 95471 4700 3a44da03
-stillborn 2 127854 8800 96ffb534
-stillborn 2 95471 4700 5132625a
-stillborn 1 95471 4700 d2d282b3
-stillborn 3 95471 4700 3a44da03
-stillborn 2 127854 8800 96ffb534
-stranglehold 2 3266 64400 c0057262
-stranglehold 2 67366 66966 27231216
-stranglehold 2 134033 66966 8bc63652
-stranglehold 2 200700 66966 4666069b
-stranglehold 2 267367 65800 ae60744f
-stranglehold 2 333233 50300 a7492505
-stranglehold 2 369866 66966 c4de560f
-stranglehold 2 436533 68733 3fa3dcf6
-thejoker 1 35600 3966 d86b91dd
-thejoker 2 50699 8866 85404efe
-thejoker 1 50699 8866 f6b0cc50
-thejoker 3 50699 8866 cec619a0
-thejoker 1 73967 3733 47af748d
-thejoker 1 78766 28133 defa7b9d
-thejoker 2 82634 14866 068d4285
-thejoker 1 90634 16266 26049936
-thejoker 2 97866 4333 63344728
-thejoker 1 102233 5400 9604c48f
-thejoker 2 124866 22866 0091256e
-thejoker 1 124866 22866 aa4bd874
-thejoker 3 124866 22866 ea41c9ab
-thejoker 2 142567 8900 6ae75bfe
-thejoker 1 142567 8900 972f7879
-thejoker 3 142567 8900 8103bd2d
-thejoker 1 169333 9666 f0dcd228
-thejoker 1 199066 19800 a06364c7
-theoneilove 2 4567 5300 3e01e3db
-theoneilove 1 20500 5200 e27671bd
-theoneilove 1 48866 3533 f13dae1c
-theoneilove 1 65800 5200 5112b217
-theoneilove 3 110866 7666 667edd55
-theoneilove 1 148400 6566 02fc176f
-toyboy 2 4366 3066 09a400f9
-toyboy 2 101633 4500 06f85ade
-toyboy 1 101633 4500 8518ba37
-toyboy 3 101633 4500 6d8ee287
-toyboy 2 143166 6333 4a07f86a
-toyboy 1 143166 6333 a6079c81
-toyboy 3 143166 6333 6a0623ea
-toyboy 2 198700 3066 8b936a72
-toyboy 2 215500 3066 0c79d005
-toyboy 1 215500 3066 463c1964
-toyboy 3 215500 3066 7c52d16a
-toomuchtooyoung 2 11867 4466 c23e177b
-toomuchtooyoung 3 11867 4466 f8f418c8
-toomuchtooyoung 1 20300 8300 628ef730
-toomuchtooyoung 1 140833 8133 0dfd2fbe
-toomuchtooyoung 2 197266 4066 74ef50a1
-trappedunderice 2 3767 8466 e3e01e81
-trappedunderice 1 13066 7833 4eb5ea3f
-trappedunderice 2 16033 9633 257c8e12
-trappedunderice 1 18999 9700 28ad4505
-trappedunderice 2 21999 6833 98ee5de8
-trappedunderice 3 23467 1533 ffb926ea
-trappedunderice 1 26266 2666 e67e274c
-trappedunderice 2 36967 29666 b13be8a7
-trappedunderice 2 39967 10000 382cc2ec
-trappedunderice 2 42933 7000 25307b1e
-trappedunderice 2 48033 3800 4f7e9f8b
-trappedunderice 1 48033 3800 1934ee77
-trappedunderice 1 60733 3000 c0cd04cc
-trappedunderice 1 70766 3966 cd703b2f
-trappedunderice 2 72533 10000 382cc2ec
-trappedunderice 2 78500 2833 a641eb34
-trappedunderice 1 78500 2833 49c701d2
-trappedunderice 1 84200 3366 01ab78fd
-trappedunderice 1 102433 5533 887f3bf9
-trappedunderice 2 107967 3366 6ab94e6f
-trappedunderice 2 124500 10433 9981c2bb
-trappedunderice 1 124500 10433 7581a650
-trappedunderice 3 124500 10433 b980193b
-trappedunderice 1 128899 4733 032b67db
-trappedunderice 1 136900 5000 3f780508
-trappedunderice 2 152366 2966 60392991
-trappedunderice 1 152366 2966 877d938c
-trappedunderice 3 152366 2966 98b76bbc
-trappedunderice 2 184400 3100 793a21bd
-trappedunderice 1 190300 5533 3594b88a
-trappedunderice 1 207999 5933 a99cf8a6
-trappedunderice 3 222866 3966 a118a341
-trappedunderice 1 222866 3966 e4f50042
-uparoundthebend 1 16733 8033 8b0694c5
-uparoundthebend 2 32300 8266 bec74911
-uparoundthebend 1 32300 8266 3d1d75cc
-uparoundthebend 3 32300 8266 df85954d
-uparoundthebend 3 56233 8266 b0783834
-uparoundthebend 1 56233 8266 f5959b37
-uparoundthebend 2 92534 5266 30378331
-uparoundthebend 2 96400 7166 77eac336
-uparoundthebend 3 105533 2266 dbed0dd5
-uparoundthebend 1 110766 6900 ef52079e
-uparoundthebend 2 121033 2833 7bd50db6
-uparoundthebend 1 123733 1700 d0d6f219
-uparoundthebend 2 128266 1366 658c4ff9
-uparoundthebend 1 155033 2233 c5548629
-uparoundthebend 3 167066 6433 416ebe2b
-uparoundthebend 1 167066 6433 d8220232
-vinternoll2 2 10833 8300 c69026c3
-vinternoll2 3 17066 3900 0096a4cf
-vinternoll2 2 27166 5266 a00ef874
-vinternoll2 1 32466 4566 bca7007a
-vinternoll2 2 52199 50333 99b125a2
-vinternoll2 1 69599 12200 91eef918
-vinternoll2 1 91133 2833 c0042eda
-vinternoll2 2 99633 4333 dd7c9780
-vinternoll2 2 121833 3533 99574102
-vinternoll2 1 158733 4900 18619ba4
-vinternoll2 2 230933 9300 1eb045bd
-vinternoll2 3 245233 3633 12d96729
-vinternoll2 2 253166 4333 4d297218
-vinternoll2 1 253166 4333 63f14591
-weaponofchoice 2 3166 9800 6201330b
-weaponofchoice 1 3166 9800 31fbff48
-weaponofchoice 1 6467 9266 3c579d54
-weaponofchoice 3 9366 10000 8fe6da01
-weaponofchoice 2 13033 16666 ab0f26f7
-weaponofchoice 1 16066 3266 f96c8412
-weaponofchoice 2 28967 3400 dbc58bc3
-weaponofchoice 1 28967 3400 58256b2a
-weaponofchoice 3 28967 3400 b0b3339a
-weaponofchoice 1 41433 6800 de2637e4
-weaponofchoice 2 55133 13133 24e0a275
-weaponofchoice 3 55133 13133 5bbedf14
-weaponofchoice 2 61266 6433 5863f1af
-weaponofchoice 1 61266 6433 4f9b22f3
-weaponofchoice 3 61266 6433 ae0709f1
-weaponofchoice 1 74133 12566 8ec80080
-weaponofchoice 2 80500 6166 6dc49114
-weaponofchoice 2 99833 6300 d421a591
-weaponofchoice 3 131966 6466 5a523975
-weaponofchoice 1 145100 3133 9322a688
-whativedone 1 0 10100 03932ca1
-whativedone 2 69766 10133 1f630fd4
-whativedone 1 69766 10133 224be043
-whativedone 1 85867 3300 97da7001
-whativedone 2 109833 3000 8485bea8
-whativedone 1 117800 1900 b09a1da0
-whativedone 1 121833 3966 3bcb5c8e
-whativedone 3 131167 2633 0b00cea8
-whativedone 2 137899 3966 9471307f
-whativedone 3 137899 3966 f3f74d62
-whativedone 2 143900 1933 78a5ff3c
-whativedone 3 143900 1933 1bc41598
-whativedone 1 150000 3833 6748b07f
-whativedone 2 161900 7966 1d7d8a8c
-whativedone 1 161900 7966 7eeb474d
-whativedone 3 161900 7966 7323b9f9
-whativedone 1 185866 2466 f38d51f2
-whativedone 1 189900 1966 520c451f
-youregonnasayyeah 1 22900 5033 829f78e8
-youregonnasayyeah 1 57400 5166 342690a3
-youregonnasayyeah 2 91800 11700 a0fc0145
-youregonnasayyeah 1 91800 11700 4cfc65ae
-youregonnasayyeah 3 91800 11700 80fddac5
-youregonnasayyeah 1 114767 5366 e8b9df1c
-youregonnasayyeah 2 125999 5433 37a2bc7b
-youregonnasayyeah 1 125999 5433 8dd88d0d
-youregonnasayyeah 3 125999 5433 4729f8f5
+aggro 2 3300 3233 5e91efb8 g_solo03 409 9
+aggro 1 16433 4266 e76c8f86 s_sing02 385 774
+aggro 2 69167 3300 0cc743d6 gsb_g_jam02 415 713
+aggro 1 69167 3300 b6bd72a0 gsb_s_jam02 415 713
+aggro 3 69167 3300 7c4c0758 gsb_b_jam02 415 713
+aggro 1 102299 5233 933bd649 s_areyou_singpoint01 397 785
+aggro 1 127066 3033 5aadfcf9 s_areyou_singpoint01 406 219
+areyougonnagomyway 1 3833 22933 ba904e78 s_areyou_headbang01 480 977
+areyougonnagomyway 3 30566 4166 4d1f1bec b_leandown01 458 135
+areyougonnagomyway 2 49300 5700 56842e99 gsb_g_sing2cam01 466 442
+areyougonnagomyway 1 49300 5700 b9289b71 gsb_s_sing2cam01 466 442
+areyougonnagomyway 3 49300 5700 b3a12349 gsb_b_sing2cam01 466 442
+areyougonnagomyway 2 75133 7700 dbbbbddf g_solo03 477 893
+areyougonnagomyway 1 90133 30500 da0e1794 s_areyou_standcircle01 447 975
+areyougonnagomyway 1 129966 3133 bda05178 s_pointup01 482 885
+areyougonnagomyway 2 158066 50333 99b125a2 g_attached01 456 74
+areyougonnagomyway 2 160767 9800 1684ff39 g_metalsolo07 455 991
+areyougonnagomyway 2 178299 6533 d53d2750 gsb_g_jump01 471 783
+areyougonnagomyway 1 178299 6533 32799d4d gsb_s_jump01 471 783
+areyougonnagomyway 3 178299 6533 2db3657d gsb_b_jump01 471 783
+areyougonnagomyway 2 205666 3866 309198d2 gs_endstrum01_g 480 870
+areyougonnagomyway 1 205666 3866 1e49af5b gs_endstrum01_s 480 870
+assassin 1 3767 5966 c07e86bd s_electrorock_02a 472 991
+assassin 1 9300 5500 525da818 s_electrorock_02a 459 897
+assassin 2 20300 3633 5c27bf82 g_solo10 452 679
+assassin 2 27534 1866 156ed60f g_solo02 452 590
+assassin 1 32866 1933 68049e04 s_singpunch01 453 437
+assassin 3 46534 2000 fe644126 b_quickkick01 485 474
+assassin 1 50466 4800 4341012d s_eye_pickupstand01 479 561
+assassin 2 119266 3566 f12a2fc3 g_metalsolo05 437 718
+assassin 2 129966 3866 2d7fbc47 gsb_pretty_jamming01_g 487 739
+assassin 1 129966 3866 4ee97186 gsb_pretty_jamming01_s 487 739
+assassin 3 129966 3866 43218f32 gsb_pretty_jamming01_b 487 739
+assassin 2 141699 2000 34dc2602 g_solo22 487 603
+assassin 2 193533 5400 69442d9b gsb_g_singatmic_120 475 846
+assassin 1 193533 5400 60fd378c gsb_s_singatmic_120 475 846
+assassin 3 193533 5400 4067a245 gsb_b_singatmic_120 475 846
+assassin 2 202534 1433 fe316154 gsb_pretty_jamming01_g 445 674
+assassin 1 202534 1433 123105bf gsb_pretty_jamming01_s 445 674
+assassin 3 202534 1433 de30bad4 gsb_pretty_jamming01_b 445 674
+assassin 2 209667 2100 2cabaa7e g_solo11 456 671
+bandontherun 1 20734 5833 12d29fb2 s_mountain_chillbignote01 751 777
+bandontherun 1 29499 5933 6358dfbc s_mountain_chillbignote01 779 699
+bandontherun 1 53067 2966 6960bf75 s_singtocam02 753 641
+bandontherun 2 82334 2466 72634c88 g_bigstrum04 738 844
+bandontherun 2 90699 6066 1734adb6 g_solo18 734 194
+bandontherun 1 111101 2900 8dd99224 s_crazy_clap_grabmic_01 728 200
+bandontherun 1 120366 5633 5c0916a8 s_crazy_clap_grabmic_01 705 892
+bandontherun 3 125801 3233 cf250fc9 bs_pretty_singtogether01_b 724 302
+bandontherun 1 125801 3233 5669b3d0 bs_pretty_singtogether01_s 724 302
+bandontherun 2 132966 3033 eaf6c920 g_solo22 465 946
+bandontherun 1 156700 2733 2d668932 s_eye_pickupstand01 472 65
+bandontherun 1 169966 3566 56626752 s_singtocrowd01 483 6
+bandontherun 1 176033 5566 fc4904c2 s_singtocrowd01 473 771
+bandontherun 1 217700 11733 d18c480f s_crazy_motion_to_side_01 468 861
+bandontherun 1 243066 2166 38ddb483 s_pointsinging01 468 818
+bandontherun 3 273799 2400 e10e64d1 b_look02 478 675
+bandontherun 2 310200 6066 91a8446f gs_endstrum01_g 483 855
+bandontherun 1 310200 6066 fd924c12 gs_endstrum01_s 483 855
+beatit 2 177600 10466 d244de33 g_solo10 436 493
+beautifuldisaster 2 17000 5766 bba8add8 g_lookheadbob 714 739
+beautifuldisaster 1 39867 5533 d2b7dc78 s_singtocam08 692 768
+beautifuldisaster 2 142866 5533 70c2ef60 g_solo01 715 2
+beautifuldisaster 1 165533 5900 033ceea2 s_singtocam01 701 737
+beautifuldisaster 2 194100 5766 e99f6ee6 gs_pan01_g 700 738
+beautifuldisaster 1 194100 5766 501d6224 gs_pan01_s 700 738
+byob 2 11500 4900 07fb6d61 gsb_g_sing_hop02 390 576
+byob 1 11500 4900 8c0939b9 gsb_s_sing_hop02 390 576
+byob 3 11500 4900 fe3d630f gsb_b_sing_hop02 390 576
+byob 1 23733 3933 1c092d9a s_pretty_singersinging01 383 835
+byob 2 45999 11700 d97aebe6 g_metalsolo09 595 3
+byob 1 50866 3200 f5408d6a s_livinprayer_05 590 183
+byob 1 90600 9266 597d256d s_pretty_singersinging01 293 341
+byob 2 137300 31466 2f4b0956 g_metalsolo07 577 989
+byob 1 142900 6800 fde04d5e s_pretty_sing01 372 688
+byob 2 149433 19333 1484d41a g_metalsolo07 374 208
+byob 1 151199 4433 ffcf514c s_pointsinging04 366 989
+byob 2 153700 12566 156d9de6 g_metalsolo07 366 803
+byob 2 167467 4233 1cfcb978 gsb_pretty_jamming01_g 412 946
+byob 1 167467 4233 7f6a74b9 gsb_pretty_jamming01_s 412 946
+byob 3 167467 4233 72a28a0d gsb_pretty_jamming01_b 412 946
+byob 2 167467 4233 1cfcb978 gsb_pretty_jamming01_g 412 946
+byob 1 167467 4233 7f6a74b9 gsb_pretty_jamming01_s 412 946
+byob 3 167467 4233 72a28a0d gsb_pretty_jamming01_b 412 946
+byob 2 233033 7866 a9cc74c9 gsb_pretty_jamming01_g 363 187
+byob 1 233033 7866 45cc1022 gsb_pretty_jamming01_s 363 187
+byob 3 233033 7866 89cdaf49 gsb_pretty_jamming01_b 363 187
+byob 2 248266 9100 cf19b318 gs_pretty_sing02_g 381 577
+byob 1 248266 9100 50120a49 gs_pretty_sing02_s 381 577
+crazytrain 1 3399 9633 72234fff s_crazy_grab_mic_beginning_01 447 601
+crazytrain 1 14133 2366 07129ae9 s_mrcrowley_duckundermic01 430 660
+crazytrain 2 21266 8900 83e9be7e g_metalsolo02 444 626
+crazytrain 1 35399 3633 4d82d2fe s_crazy_armsapart_clapping_01 397 667
+crazytrain 1 41700 17166 8d7b564f s_crazy_motion_to_side_01 438 847
+crazytrain 1 63566 4000 23dbfb22 s_crazy_motion_to_side_01 434 815
+crazytrain 1 73966 7000 3ee57337 s_crazy_hands_move_to_side_01 442 595
+crazytrain 2 87933 3566 4b99c89e g_metalsolo04 428 738
+crazytrain 1 94833 5400 6e9a983a s_crazy_armsapart_clapping_01 443 598
+crazytrain 2 113366 2566 5e665b74 g_solo05 436 905
+crazytrain 1 133200 6800 87146102 s_crazy_sing_hands_to_side_01 434 605
+crazytrain 2 139933 3600 791564c9 g_metalsolo03 455 232
+crazytrain 2 173133 1733 46b2e632 g_metalsolo01 451 625
+crazytrain 2 192366 3266 8d749c5b g_metalsolo01 420 50
+crazytrain 1 209733 3533 9e4a91d3 s_crazy_armsapart_clapping_01 426 823
+crazytrain 2 230733 3200 162f9f95 g_bigstrum01 442 56
+dammit 2 4566 50333 99b125a2 g_attached01 285 985
+dammit 2 11300 6566 90b9385c gsb_g_jump01 273 58
+dammit 1 11300 6566 77fd8241 gsb_s_jump01 273 58
+dammit 3 11300 6566 68377a71 gsb_b_jump01 273 58
+dammit 2 22533 8533 dd8a021e gsb_g_sing2cam02 275 112
+dammit 1 22533 8533 6f67cebd gsb_s_sing2cam02 275 112
+dammit 3 22533 8533 0ef31e71 gsb_b_sing2cam02 275 112
+dammit 2 38500 5733 55aa58d1 gsb_g_sing_hop02 279 645
+dammit 1 38500 5733 19466a8b gsb_s_sing_hop02 279 645
+dammit 3 38500 5733 2a7b594d gsb_b_sing_hop02 279 645
+dammit 1 52966 6933 6ab76f4d s_pointsinging04 274 142
+dammit 2 74400 14933 4873f291 gsb_g_startsing_pan01 275 781
+dammit 1 74400 14933 c2628d13 gsb_s_startsing_pan01 275 781
+dammit 3 74400 14933 33a0a29f gsb_b_startsing_pan01 275 781
+dammit 3 112400 7866 508f40f5 b_jam2crowd02_c01 505 322
+dammit 1 125866 2633 2890b6fa s_singtocam01 267 142
+dammit 2 144266 16633 e6c787fc g_solo03 514 832
+dammit 1 146933 6933 1835fda3 s_singtocam05 268 250
+dammit 2 149866 5800 86262ccd g_kick06 270 29
+dammit 2 161999 9300 7b4f3534 gs_endstrum01_g 315 47
+dammit 1 161999 9300 17753d49 gs_endstrum01_s 315 47
+doitagain 3 22300 2900 e302c837 b_quickkick01 497 22
+doitagain 2 40999 11833 e80ca6eb g_solo16 477 985
+doitagain 2 43399 2833 25ff0f19 g_solo16 481 24
+doitagain 1 68366 3966 9b284d80 s_singtocam03 493 778
+doitagain 1 100233 3933 67a22b0e s_singtocam03 475 873
+doitagain 1 107699 4133 ebb33b98 s_singtocam03 488 407
+doitagain 1 118433 3866 5a088ab7 s_singtocam03 476 764
+doitagain 1 145166 3933 4c5f0411 s_singtocam06 466 856
+doitagain 1 159599 8733 2e6d5bbb s_singtocam01 480 889
+doitagain 2 195899 7666 1179bf77 g_solo19 482 968
+doitagain 2 215067 4566 d527ae6d g_solo20 468 27
+doitagain 1 241733 3800 327caa57 s_livinprayer_01 471 19
+doitagain 1 266999 4266 d07fc42c s_singtocam01 501 0
+doitagain 1 293967 3533 8c6add0c s_livinprayer_01 472 887
+doitagain 1 306300 6333 667f2e81 s_singtocam01 475 903
+doitagain 2 310233 6066 3b0fc0be g_solo20 488 135
+doitagain 2 331866 1633 087610ed g_solo20 472 230
+doitagain 2 340200 4266 1bc4ffc5 g_solo20 480 993
+escueladecalor 1 5133 2333 cdb35846 s_american_01 478 738
+escueladecalor 1 7133 13966 502f97c0 s_american_01 492 855
+escueladecalor 1 36433 4900 6b0ad347 s_pointcrowd01 492 577
+escueladecalor 1 62533 7333 a2efa90b s_pointcrowd02 494 765
+escueladecalor 1 81833 6100 1dd6aef2 s_sing01 488 84
+escueladecalor 1 91400 6100 d4168379 s_sing01 480 618
+escueladecalor 2 101133 3000 82d3835f gsb_g_singatmic_120_b 480 452
+escueladecalor 1 101133 3000 e32386e4 gsb_s_singatmic_120_b 480 452
+escueladecalor 3 101133 3000 0319cb02 gsb_b_singatmic_120_b 480 452
+escueladecalor 2 105566 3633 4b2393ce gsb_g_singatmic_120_b 481 550
+escueladecalor 1 105566 3633 3c7871c2 gsb_s_singatmic_120_b 481 550
+escueladecalor 3 105566 3633 3c31f8bf gsb_b_singatmic_120_b 481 550
+escueladecalor 2 129267 2333 3914f930 g_metalsolo04 494 831
+escueladecalor 1 141199 3566 712f8cdc s_singtocam03 489 112
+escueladecalor 3 153300 4800 d2f3d0b6 b_look02 488 795
+escueladecalor 1 164233 3900 d02d4e32 s_pretty_singersinging01 499 54
+escueladecalor 3 190633 1400 62fcd7d4 b_jam2crowd02 481 900
+escueladecalor 2 203567 5533 e7dace58 gs_pretty_pan01_g 499 254
+escueladecalor 1 203567 5533 085c24be gs_pretty_pan01_s 499 254
+everlong 2 20033 4000 4dc0cabe g_solo06 381 669
+everlong 2 63751 2966 af3ec90e g_spinjumps01 379 688
+everlong 2 101700 2433 5c44d789 gsb_g_gkick2pan01 382 518
+everlong 1 101700 2433 c628f7ed gsb_s_gkick2pan01 382 518
+everlong 3 101700 2433 1db1378c gsb_b_gkick2pan01 382 518
+everlong 2 109784 2466 f18000de g_solo01 380 813
+everlong 1 121574 3033 2f2d767e s_electrorock_02a 382 814
+everlong 1 127693 9500 1acf0264 s_american_06 381 874
+everlong 1 157376 5933 61633655 s_american_08 383 0
+everlong 1 165444 4100 9698e1ac s_american_08 383 250
+everlong 1 187006 8100 1b3c609f s_american_01 405 874
+everlong 2 207333 3200 79405cf0 gsb_g_jump01 387 413
+everlong 1 207333 3200 9e04e6ed gsb_s_jump01 387 413
+everlong 3 207333 3200 81ce1edd gsb_b_jump01 387 413
+everlong 2 221002 4966 4c27e4c9 g_kick05 377 376
+feelthepain 2 3651 3666 d5a0f1bd g_solo01 457 0
+feelthepain 1 32931 6666 2f73de0e s_singtocam02 442 0
+feelthepain 2 62050 6633 e9befe92 g_lookheadbob 424 0
+feelthepain 1 83700 4066 980516d9 s_singtocam02 448 986
+feelthepain 1 153700 5400 f7f08a8e s_singtocam03 429 988
+feelthepain 1 180802 7166 f357b176 s_sing01 428 563
+feelthepain 2 205336 4866 a933943f gs_pan02_g 353 875
+feelthepain 1 205336 4866 d2841397 gs_pan02_s 353 875
+freakonaleash 2 3967 90166 0e2b40cc gs_g_freak_leash_01 626 341
+freakonaleash 1 3967 90166 335092ab gs_s_freak_leash_01 626 341
+freakonaleash 2 93800 66966 ad76d218 gs_g_freak_leash_02 603 456
+freakonaleash 1 93800 66966 18403065 gs_s_freak_leash_02 603 456
+freakonaleash 2 160467 66966 87dff260 gs_g_freak_leash_03 563 252
+freakonaleash 1 160467 66966 39561c2c gs_s_freak_leash_03 563 252
+freakonaleash 2 227134 20966 004473a5 gs_g_freak_leash_04 580 715
+freakonaleash 1 227134 20966 c2fbbf64 gs_s_freak_leash_04 580 715
+freakonaleash 2 227134 20966 004473a5 gs_g_freak_leash_04 580 715
+freakonaleash 1 227134 20966 c2fbbf64 gs_s_freak_leash_04 580 715
+goodgod 2 5633 3033 ebc24bbe g_solo01 364 475
+goodgod 1 16233 2933 1c742b79 s_areyou_hitbignote01 369 485
+goodgod 2 23833 4766 ffa5d5e3 gs_pan01_g 366 265
+goodgod 1 23833 4766 0fdf9586 gs_pan01_s 366 265
+goodgod 2 72300 3566 df264db5 gs_g_playtogether01 373 721
+goodgod 1 72300 3566 7b7231d9 gs_s_playtogether01 373 721
+goodgod 2 111000 14433 6154e250 gsb_pretty_jamming01_g 359 537
+goodgod 1 111000 14433 8d5486bb gsb_pretty_jamming01_s 359 537
+goodgod 3 111000 14433 415539d0 gsb_pretty_jamming01_b 359 537
+goodgod 2 114499 2700 063a71e7 gsb_g_sologuit01 352 36
+goodgod 1 114499 2700 2d0122d1 gsb_s_sologuit01 352 36
+goodgod 3 114499 2700 643e91fb gsb_b_sologuit01 352 36
+goyourownway 1 14866 12166 328abae2 s_singtocam03 449 596
+goyourownway 1 50633 5933 f9d82a2e s_mic2audience02 447 496
+goyourownway 1 59933 4100 71244486 s_pointcrowd02 451 512
+goyourownway 2 74800 4966 87f9db13 g_jump01 429 916
+goyourownway 2 90233 3133 f2f57012 gsb_g_sing2cam01 446 562
+goyourownway 1 90233 3133 5ccbb6ed gsb_s_sing2cam01 446 562
+goyourownway 3 90233 3133 74c387cb gsb_b_sing2cam01 446 562
+goyourownway 1 100566 5900 9e65c5ae s_singtocam03 456 723
+goyourownway 2 126366 3733 4dc47b04 g_solo05 436 866
+goyourownway 1 134600 7500 0b929623 s_areyou_standcircle01 430 367
+goyourownway 2 189966 4966 4c27e4c9 g_kick05 439 744
+goyourownway 2 199999 6366 18dddfd4 g_metalsolo01 439 353
+goyourownway 3 213466 6833 14ca2ec7 b_look02 438 602
+hailtothefreaks 1 3133 6300 52584cd6 s_electrorock_02a 400 855
+hailtothefreaks 1 15500 3100 eb6e197e s_american_05 394 987
+hailtothefreaks 1 21600 4366 d38dfeb3 s_american_08 394 335
+hailtothefreaks 1 33233 4800 4a215ff0 s_american_02 401 610
+hailtothefreaks 2 53333 1966 548a78d2 g_solo21 395 197
+hailtothefreaks 2 60367 1533 712c90fa gsb_pretty_jamming01_g 401 895
+hailtothefreaks 1 60367 1533 4618ab6e gsb_pretty_jamming01_s 401 895
+hailtothefreaks 3 60367 1533 9cb41201 gsb_pretty_jamming01_b 401 895
+hailtothefreaks 1 81800 5466 be61093c s_american_08 400 837
+hailtothefreaks 1 101633 2633 637bbbb8 s_pointsinging04 400 750
+hailtothefreaks 1 106500 4266 d948fa40 s_american_03 397 997
+hailtothefreaks 1 117433 4833 f00939d0 s_electrorock_02a 398 512
+hailtothefreaks 2 123899 1666 312d2a91 g_solo19 400 785
+hailtothefreaks 2 133500 3100 867a2789 g_solo18 401 945
+hailtothefreaks 1 142633 3400 550b75b3 s_pretty_singersinging01 394 939
+hailtothefreaks 1 152333 3233 bc7c1115 s_pointsinging01 395 339
+hailtothefreaks 2 169000 1900 5c38882f g_metalsolo09 401 291
+hollywoodnights 2 2733 3266 5fa92210 g_kick05 406 743
+hollywoodnights 1 6033 3800 b8612354 s_american_01 408 892
+hollywoodnights 3 13100 2966 df205490 b_look02 405 686
+hollywoodnights 1 19333 6333 e6830977 s_eye_grabmic01 377 381
+hollywoodnights 1 27700 6833 55afe1b8 s_sing01 404 544
+hollywoodnights 1 65899 17900 f9d4c331 s_livinprayer_03 378 830
+hollywoodnights 1 72766 7600 460c4bc8 s_livinprayer_03 401 927
+hollywoodnights 1 86433 4866 57162961 s_american_05 390 87
+hollywoodnights 1 137000 5300 2bb8317f s_american_05 396 542
+hollywoodnights 2 147967 2966 17bd8045 g_solo23 395 941
+hollywoodnights 2 161633 1600 45d32b5a g_solo10 404 930
+hollywoodnights 1 199767 3100 b87fdd59 s_sing01 399 566
+hollywoodnights 1 217000 3600 4b2d7fc4 s_pointsinging02 390 605
+hollywoodnights 3 225533 7133 55bf099d bs_pretty_singtogether01_b 412 837
+hollywoodnights 1 225533 7133 ccf3b584 bs_pretty_singtogether01_s 412 837
+hollywoodnights 3 229833 2200 866bed3e bs_pretty_singtogether01_b 387 532
+hollywoodnights 1 229833 2200 1f275127 bs_pretty_singtogether01_s 387 532
+hollywoodnights 1 239466 4800 d1380690 s_sing03 351 603
+hollywoodnights 3 264133 4733 5747a8fe b_quickkick01 383 125
+hotelcalifornia 1 0 12766 13499923 s_hotelcalifornia_intro 805 0
+hotelcalifornia 1 3132 8133 1a6f6573 s_hotelcalifornia_intro 806 887
+hotelcalifornia 2 9500 16000 98e6f488 g_solo01 804 762
+hotelcalifornia 1 14333 7600 65fff026 s_mountain_chillbignote01 810 739
+hotelcalifornia 1 16067 9766 c90c18f0 s_mountain_chillbignote01 813 874
+hotelcalifornia 1 27433 8700 e33c5107 s_mountain_chillbignote01 799 904
+hotelcalifornia 1 32201 10633 c4a791b7 s_mountain_chillbignote01 829 727
+hotelcalifornia 1 38733 14966 0614e3ae s_mountain_chillbignote01 808 816
+hotelcalifornia 1 48467 3166 656326fa s_mountain_chillbignote01 812 815
+hotelcalifornia 1 54834 17700 7d5e7bf1 s_hotelcalifornia_sing01 779 712
+hotelcalifornia 1 87367 12000 27e375aa s_hotelcalifornia_sing02 825 856
+hotelcalifornia 2 106900 11166 c9d53a75 gsb_g_singatmic_075 794 906
+hotelcalifornia 1 106900 11166 630fc76f gsb_s_singatmic_075 794 906
+hotelcalifornia 3 106900 11166 2305d6b0 gsb_b_singatmic_075 794 906
+hotelcalifornia 1 119700 3533 f5dc7f2b s_hotelcalifornia_sing03 798 691
+hotelcalifornia 1 132866 4033 5baaa823 s_singtocam01 819 899
+hotelcalifornia 2 154734 3133 c17464b3 g_solo23 816 846
+hotelcalifornia 2 168500 6433 f772e343 g_solo19 807 800
+hotelcalifornia 2 184801 6466 749f9bf6 gsb_g_singatmic_075_b 787 898
+hotelcalifornia 1 184801 6466 47ad9b6d gsb_s_singatmic_075_b 787 898
+hotelcalifornia 3 184801 6466 a5a864fd gsb_b_singatmic_075_b 787 898
+hotelcalifornia 2 201333 2900 8d6dbd99 g_solo18 816 247
+hotelcalifornia 1 207367 3300 f8b994e4 s_singtocam03 815 694
+hotelcalifornia 1 230167 33300 8ed2d45a s_hotelcalifornia_sing07 819 831
+hotelcalifornia 2 261934 5566 ac74635a g_solo11 819 978
+hotelcalifornia 2 295099 4733 7cb60ef6 g_solo17 825 904
+hotelcalifornia 1 301599 21633 f4a0c814 s_hotelcalifornia_jam01 816 952
+hotelcalifornia 2 321034 6433 3d19565e g_solo18 801 922
+hotelcalifornia 1 329867 6966 0b4f456b s_hotelcalifornia_jam02 818 751
+hotelcalifornia 1 332533 7833 b23cc5a4 s_hotelcalifornia_jam01 816 53
+hotelcalifornia 1 343667 20666 bf57627b s_hotelcalifornia_jam01 832 772
+hotelcalifornia 2 353500 7433 2c9ff6d5 g_solo19 822 872
+hotelcalifornia 1 358333 4800 c3c707c4 s_hotelcalifornia_jam01 812 841
+hotelcalifornia 1 366433 9966 c4bd5587 s_hotelcalifornia_jam03 793 930
+hotelcalifornia 1 372933 8433 9347e9de s_hotelcalifornia_jam03 815 877
+hotelcalifornia 1 379400 9966 c4bd5587 s_hotelcalifornia_jam03 824 831
+hotelcalifornia 1 387600 3133 553a0f22 s_hotelcalifornia_jam03 812 948
+hotelcalifornia 1 390766 5166 ad1f7e01 s_hotelcalifornia_jam02 810 860
+hotforteacher 2 2733 32233 9a299d42 gsb_hotforteacher_intro_g 236 610
+hotforteacher 1 2733 32233 cf612c62 gsb_hotforteacher_intro_s 236 610
+hotforteacher 3 2733 32233 e7da4d19 gsb_hotforteacher_intro_b 236 610
+hotforteacher 2 30900 3533 93cc9f22 g_metalsolo06 231 51
+hotforteacher 2 35766 10433 44479a69 g_metalsolo03 226 13
+hotforteacher 2 39566 3700 bbfffb47 g_metalsolo03 231 640
+hotforteacher 2 44533 2466 d9c79b9f g_metalsolo06 232 431
+hotforteacher 1 50033 1833 2d657fa1 s_hotforteacher_01 223 53
+hotforteacher 1 54533 1933 a51c10a2 s_hotforteacher_01 233 613
+hotforteacher 1 62000 9766 cc342dc7 s_hotforteacher_02a 236 42
+hotforteacher 1 71733 1966 99303f00 s_hotforteacher_02a 228 583
+hotforteacher 2 73400 3400 5072c402 gsb_g_jam02 244 45
+hotforteacher 1 73400 3400 fa75b7f6 gsb_s_jam02 244 45
+hotforteacher 3 73400 3400 b1c2c507 gsb_b_jam02 244 45
+hotforteacher 2 95966 3000 75e860f2 gsb_sing_hotforteacher01_g 249 606
+hotforteacher 1 95966 3000 bfeeaf96 gsb_sing_hotforteacher01_s 249 606
+hotforteacher 3 95966 3000 2151f8cd gsb_sing_hotforteacher01_b 249 606
+hotforteacher 2 111700 12866 e0114211 gsb_g_orbitguit01 235 748
+hotforteacher 1 111700 12866 d89d49b1 gsb_s_orbitguit01 235 748
+hotforteacher 3 111700 12866 b1c44d8d gsb_b_orbitguit01 235 748
+hotforteacher 1 113966 1733 00177029 s_hotforteacher_02b 230 334
+hotforteacher 2 117800 2533 435f5286 gsb_g_orbitguit01 232 659
+hotforteacher 1 117800 2533 95b17d65 gsb_s_orbitguit01 232 659
+hotforteacher 3 117800 2533 bab758e6 gsb_b_orbitguit01 232 659
+hotforteacher 1 124333 2900 b0aacecd s_hotforteacher_02b 249 8
+hotforteacher 1 129266 5533 58bab31d s_hotforteacher_03 229 310
+hotforteacher 2 137433 2933 42e33f51 gsb_g_jam02 244 446
+hotforteacher 1 137433 2933 f8990e27 gsb_s_jam02 244 446
+hotforteacher 3 137433 2933 32687bdf gsb_b_jam02 244 446
+hotforteacher 1 167533 8333 95ccb8b6 s_hotforteacher_03a 230 965
+hotforteacher 1 190700 3000 a0f51b92 s_hotforteacher_03b 232 482
+hotforteacher 1 198633 8066 0e333c2c s_hotforteacher_04 230 186
+hotforteacher 2 206366 6066 f5951bc4 g_metalsolo05 242 809
+hotforteacher 1 217999 1533 8764e7ba s_hotforteacher_04a 248 983
+hotforteacher 1 220400 12966 fb0f89d2 s_hotforteacher_04a 239 472
+hotforteacher 2 233366 3933 a9e98cb1 g_metalsolo06 248 221
+hotforteacher 1 241633 2500 c55c8396 s_hotforteacher_04b 231 333
+hotforteacher 2 255442 3000 b28c73be g_metalsolo08 259 691
+hotforteacher 1 260297 2633 2addbf07 s_hotforteacher_04c 249 32
+thekill 1 6066 12666 fbdb9452 s_singtocam02 328 503
+thekill 2 20701 4833 04822f3b g_kick04 328 146
+thekill 2 53100 50333 99b125a2 g_attached01 315 958
+thekill 2 55066 3833 17809eb4 gsb_g_orbitguit01 327 966
+thekill 1 55066 3833 c16eb157 gsb_s_orbitguit01 327 966
+thekill 3 55066 3833 ee6894d4 gsb_b_orbitguit01 327 966
+thekill 2 79900 6300 47326ed8 g_jamjump01 328 701
+thekill 1 86067 4400 fcf12c3a s_pretty_singersinging01 330 509
+thekill 2 96500 4066 67bbdd74 g_metalsolo04 327 330
+thekill 1 109233 6166 d647a267 s_pointsinging04 328 167
+thekill 2 143633 3966 c9b454a0 gsb_pretty_jamming01_g 327 88
+thekill 1 143633 3966 aa229961 gsb_pretty_jamming01_s 327 88
+thekill 3 143633 3966 a7ea67d5 gsb_pretty_jamming01_b 327 88
+thekill 1 155400 3033 965edd55 s_pointup01 339 938
+thekill 2 163266 49933 929e9d3f g_attached01 319 952
+thekill 2 167200 10933 61ddcf44 gsb_g_jam02 327 975
+thekill 1 167200 10933 dba7fe32 gsb_s_jam02 327 975
+thekill 3 167200 10933 11568bca gsb_b_jam02 327 975
+thekill 1 170267 5766 c17d0fbf s_pretty_sing01 329 322
+thekill 2 173133 4866 204ceeff gsb_g_jam02 329 63
+thekill 1 173133 4866 9a36df89 gsb_s_jam02 329 63
+thekill 3 173133 4866 50c7aa71 gsb_b_jam02 329 63
+thekill 2 175200 17466 215d7397 gsb_pretty_jamming01_g 328 368
+thekill 1 175200 17466 cd5d177c gsb_pretty_jamming01_s 328 368
+thekill 3 175200 17466 015ca817 gsb_pretty_jamming01_b 328 368
+thekill 2 185966 4600 564c7f9b gsb_pretty_jamming01_g 329 203
+thekill 1 185966 4600 6178440f gsb_pretty_jamming01_s 329 203
+thekill 3 185966 4600 bbd4fd60 gsb_pretty_jamming01_b 329 203
+thekill 2 195233 4400 e17980a6 g_bigstrum02 328 466
+thekill 3 206333 2266 37819b5f b_quickkick01 327 321
+thekill 2 222300 50333 99b125a2 g_attached01 326 6
+thekill 2 230166 3933 c7acd8ee gsb_g_orbitguit01 328 996
+thekill 1 230166 3933 1142f70d gsb_s_orbitguit01 328 996
+thekill 3 230166 3933 3e44d28e gsb_b_orbitguit01 328 996
+lvialviaquez 2 4100 4733 e878af7e g_metalsolo02 585 15
+lvialviaquez 1 14767 3733 12016506 s_sing01 582 238
+lvialviaquez 1 60733 3666 f3f18edd s_areyou_swingstand01 593 755
+lvialviaquez 2 84300 2633 4502b08f g_solo03 585 27
+lvialviaquez 2 97166 12700 fa8da80a g_solo03 613 8
+lvialviaquez 1 171566 2066 bd2a3a47 s_sing01 602 976
+lvialviaquez 1 217233 25600 24f75b00 s_pretty_singersinging01 585 991
+labamba 1 7894 3166 eade400c s_singtocam01 403 0
+labamba 1 23381 4800 91c13b3a s_singtocam03 381 0
+labamba 2 64804 6766 23fa3e26 g_solo03 378 0
+labamba 2 70166 50366 d47984a9 g_attached01 382 41
+labamba 2 77243 5633 f869a180 g_solo03 386 500
+labamba 2 91995 5266 ed415276 g_bigstrum02 384 0
+lazyeye 1 35766 7533 a7b80846 s_singtocam03 472 783
+lazyeye 2 75433 7633 d7134b0a g_solo01 474 746
+lazyeye 2 96233 1866 b1008ca3 g_solo01 471 772
+lazyeye 2 109433 6666 c0db8c03 g_solo02 458 733
+lazyeye 2 168967 4733 461660be gsb_g_gsjam01 470 734
+lazyeye 1 168967 4733 c5f68057 gsb_s_gsjam01 470 734
+lazyeye 3 168967 4733 2d60d8e7 gsb_b_gsjam01 470 734
+lazyeye 2 176666 10266 7949ba5d gs_pretty_sing02_g 471 23
+lazyeye 1 176666 10266 cd144e1b gs_pretty_sing02_s 471 23
+lazyeye 2 189167 4166 d6adcaa5 gsb_g_sing2cam01 472 487
+lazyeye 1 189167 4166 af0808e6 gsb_s_sing2cam01 472 487
+lazyeye 3 189167 4166 261e1768 gsb_b_sing2cam01 472 487
+lazyeye 2 271233 2733 ca8d09de g_solo01 463 218
+livingonaprayer 3 13933 7633 8cc7a0b7 b_look02 504 146
+livingonaprayer 1 17926 35166 2a938e6c s_livinprayer_01 485 249
+livingonaprayer 3 73900 4466 cb76f9ca b_quickkick01 499 228
+livingonaprayer 1 76733 9233 a0a01fb4 s_livinprayer_05 509 41
+livingonaprayer 2 92167 13266 970f78da gsb_sing01_hotblood_g 491 600
+livingonaprayer 1 92167 13266 02f228f4 gsb_sing01_hotblood_s 491 600
+livingonaprayer 3 92167 13266 49fd9235 gsb_sing01_hotblood_b 491 600
+livingonaprayer 2 100033 5666 0a55c544 gsb_pretty_crossing01_g 477 723
+livingonaprayer 1 100033 5666 e4abfc70 gsb_pretty_crossing01_s 477 723
+livingonaprayer 3 100033 5666 0d4d3ec2 gsb_pretty_crossing01_b 477 723
+livingonaprayer 1 101866 1833 9260fae5 s_livinprayer_02 489 490
+livingonaprayer 2 105566 5533 d3f0cb57 gsb_pretty_crossing01_g 480 139
+livingonaprayer 1 105566 5533 3d0ef263 gsb_pretty_crossing01_s 480 139
+livingonaprayer 3 105566 5533 d4e830d1 gsb_pretty_crossing01_b 480 139
+livingonaprayer 2 120267 11666 779899ba g_solo10 500 278
+livingonaprayer 2 123133 4500 f371467a g_solo10 490 132
+livingonaprayer 1 142233 38000 b9a8d964 s_livinprayer_03 485 362
+livingonaprayer 2 178166 8033 0a835885 g_solo12 480 983
+livingonaprayer 1 185933 4333 2dbc0db3 s_livinprayer_04 474 974
+livingonaprayer 2 189400 4833 fffa8c3a g_spinjumps01 478 110
+livingonaprayer 1 193733 26433 539165ee s_livinprayer_05 482 66
+livingonaprayer 3 221666 3633 a63258f1 bs_pretty_singtogether01_b 469 731
+livingonaprayer 1 221666 3633 3f7ee4e8 bs_pretty_singtogether01_s 469 731
+livingonaprayer 1 229966 1666 e6bfcd11 s_areyou_swingstand01 471 987
+livingonaprayer 2 232833 2800 14839d22 g_kick04 481 945
+livingonaprayer 2 237467 16800 7d4da08a gsb_g_singatmic_120 471 609
+livingonaprayer 1 237467 16800 85acd4df gsb_s_singatmic_120 471 609
+livingonaprayer 3 237467 16800 1ff1ff89 gsb_b_singatmic_120 471 609
+lovemetwotimes 1 0 14966 0614e3ae s_mountain_chillbignote01 450 0
+lovemetwotimes 2 9799 5066 73f0cbdb gsb_g_orbitguit01 469 599
+lovemetwotimes 1 9799 5066 a51ee438 gsb_s_orbitguit01 469 599
+lovemetwotimes 3 9799 5066 8a18c1bb gsb_b_orbitguit01 469 599
+lovemetwotimes 1 17366 6733 8b5e04c7 s_singtocam02 454 125
+lovemetwotimes 1 29533 3366 c49e2dd3 s_singtocam02 454 916
+lovemetwotimes 1 40466 5766 d2dc3243 s_singtocam03 500 216
+lovemetwotimes 1 50966 5266 3270d5d3 s_pointcrowd01 454 440
+lovemetwotimes 1 67467 4766 f8483164 s_singtocam03 454 244
+lovemetwotimes 1 72267 10666 0a1834d4 s_singtocam03 445 40
+lovemetwotimes 1 88700 1666 9d8f27aa s_singtocam04 469 347
+lovemetwotimes 2 93867 3700 fe91ea1e gsb_g_singatmic_075 446 686
+lovemetwotimes 1 93867 3700 2e20af70 gsb_s_singatmic_075 446 686
+lovemetwotimes 3 93867 3700 fb3a169a gsb_b_singatmic_075 446 686
+lovemetwotimes 1 110833 12566 fb5a8408 s_american_01 465 997
+lovemetwotimes 2 143466 5833 d236a9ba gs_back2back01_g 448 303
+lovemetwotimes 1 143466 5833 a5a1ff1b gs_back2back01_s 448 303
+lovemetwotimes 1 151366 8266 9a2db0b0 s_singtocam01 459 461
+lovemetwotimes 1 189466 3366 d2d28bbf s_american_02 468 237
+loveremovalmachine 1 5633 8500 542d81c4 s_electrorock_02a 461 861
+loveremovalmachine 3 11433 6933 e1ef57ac b_pretty_playstrut02 448 694
+loveremovalmachine 2 65733 2733 1096bf4a gsb_pretty_jamming01_g 434 877
+loveremovalmachine 1 65733 2733 27a284de gsb_pretty_jamming01_s 434 877
+loveremovalmachine 3 65733 2733 fd0e3db1 gsb_pretty_jamming01_b 434 877
+loveremovalmachine 2 81466 2833 46c46d3f g_metalsolo02 433 161
+loveremovalmachine 1 89700 5366 36ff8ed2 s_singtocam03 440 0
+loveremovalmachine 2 101033 3000 9b7df37d g_metalsolo04 435 29
+loveremovalmachine 2 152200 10666 b965bcc2 g_metalsolo01 430 616
+loveremovalmachine 2 174133 5166 13fc2d08 g_solo04 423 676
+loveremovalmachine 1 194367 3400 3899186b s_pretty_sing01 416 778
+loveremovalmachine 2 216900 13433 d760463e gsb_pretty_jamming01_g 298 167
+loveremovalmachine 1 216900 13433 3b6022d5 gsb_pretty_jamming01_s 298 167
+loveremovalmachine 3 216900 13433 f7619dbe gsb_pretty_jamming01_b 298 167
+loveremovalmachine 2 254566 1066 2b6e5d9f g_kick05 304 875
+lovespreads 2 4933 13166 7f555120 g_metalsolo01 641 695
+lovespreads 2 27367 11100 b04aedf1 g_solo01 654 192
+lovespreads 2 59333 5300 9886565f gsb_jam04_g 647 564
+lovespreads 1 59333 5300 83030e5e gsb_jam04_s 647 564
+lovespreads 3 59333 5300 e356915e gsb_jam04_b 647 564
+lovespreads 2 67233 5100 e5631203 g_metalsolo04 641 808
+lovespreads 1 77600 12866 7ff4255d s_eye_karate01 647 676
+lovespreads 1 97766 3100 9889409c s_eye_karate01 625 790
+lovespreads 2 102599 2833 9ef1c566 gsb_sing01_hotblood_g 631 207
+lovespreads 1 102599 2833 0b0c9548 gsb_sing01_hotblood_s 631 207
+lovespreads 3 102599 2833 40032f89 gsb_sing01_hotblood_b 631 207
+lovespreads 2 112667 3833 751fa7a3 gsb_g_singatmic_075 647 593
+lovespreads 1 112667 3833 a5aee2cd gsb_s_singatmic_075 647 593
+lovespreads 3 112667 3833 70b45b27 gsb_b_singatmic_075 647 593
+lovespreads 1 129566 4533 8bab1d94 s_crazy_hands_move_to_side_01 635 516
+lovespreads 1 157766 5000 ff7282b3 s_singtocam02 630 0
+lovespreads 2 210533 9066 1f95a276 g_lookheadbob 658 778
+lovespreads 1 231133 4133 3313b63c s_crazy_clap_grabmic_01 673 371
+lovespreads 2 240800 10133 1fef70f1 g_solo01 650 160
+lovespreads 1 266033 12433 a899303a s_eye_karate01 672 135
+lovespreads 2 310167 7000 d70e9f55 g_metalsolo03 650 893
+lovespreads 2 339633 3600 304310f7 gsb_g_singatmic_120_b 641 120
+lovespreads 1 339633 3600 51b3154c gsb_s_singatmic_120_b 641 120
+lovespreads 3 339633 3600 b18958aa gsb_b_singatmic_120_b 641 120
+lovespreads 1 344833 3633 a2872c01 s_singtocam02 670 964
+miserybusiness 1 0 8966 f6c5988d s_electrorock_02a 347 0
+miserybusiness 1 5200 93733 fc1e62ae s_misery_business_01 348 962
+miserybusiness 1 98599 66966 7536762a s_misery_business_02 341 255
+miserybusiness 1 165266 36633 d27ad84c s_misery_business_03 350 491
+monsoon 1 4167 8533 da61ef8e s_mountain_chillbignote01 535 788
+monsoon 1 28366 7633 40d0af88 s_sing01 532 969
+monsoon 2 48066 6433 3412c8f4 g_solo18 536 742
+monsoon 2 72900 4566 8de58478 g_solo15 532 93
+monsoon 1 109133 3200 c6b15871 s_singtocam03 537 731
+monsoon 2 141400 4233 713b63ad g_solo15 532 968
+monsoon 2 149866 2166 6c31b4b4 g_solo19 535 766
+monsoon 3 156234 2200 27503a32 b_jamhard01 536 651
+monsoon 1 160299 6933 73814133 s_pointup01 535 239
+monsoon 1 181967 6500 04699514 s_pointsinging04 534 604
+monsoon 1 190733 12266 0f4af8e8 s_eye_karate01 536 50
+monsoon 1 196033 3200 67a688c7 s_eye_karate01 533 949
+monsoon 2 201333 4633 db1c56f2 g_metalsolo08 534 840
+monsoon 3 227166 4133 c0c50279 b_jamstagger01 535 59
+monsoon 2 233066 6700 13bb0d4f g_solo19 556 976
+mountainsong 1 6367 12266 7a0f7e8a s_mountain_chillbignote01 788 8
+mountainsong 2 83701 7633 9f0bffeb gsb_g_gsjam01 727 983
+mountainsong 1 83701 7633 1ceb1f02 gsb_s_gsjam01 727 983
+mountainsong 3 83701 7633 f47d47b2 gsb_b_gsjam01 727 983
+mountainsong 2 179499 6233 5429cc2d g_solo03 736 739
+mountainsong 2 237033 3400 678c38d3 gsb_g_finish01 705 743
+mountainsong 1 237033 3400 32f0b372 gsb_s_finish01 705 743
+mountainsong 3 237033 3400 86ea38b5 gsb_b_finish01 705 743
+mrcrowley 1 58267 15200 e84cbbc7 s_crazy_grab_mic_beginning_01 687 903
+mrcrowley 1 70267 10500 46859c41 s_crazy_hands_move_to_side_01 553 412
+mrcrowley 1 117100 12500 e04639da s_crazy_grab_mic_beginning_01 554 501
+mrcrowley 2 131300 8966 797fc8cf g_metalsolo04 595 226
+mrcrowley 1 148033 5133 c3f2ab01 s_mrcrowley_duckundermic01 527 307
+mrcrowley 2 151167 50333 99b125a2 g_attached01 580 55
+mrcrowley 1 153367 2300 890b3fbe s_mrcrowley_duckundermic01 554 998
+mrcrowley 1 163067 8300 3a54d9ff s_crazy_clap_grabmic_01 544 292
+mrcrowley 1 187766 3466 c50c27dc s_crazy_look_to_side_low_01 540 720
+mrcrowley 2 239199 50333 99b125a2 g_attached01 554 990
+mrcrowley 2 241533 14966 5a8e1384 g_metalsolo01 541 460
+mrcrowley 1 275966 6633 7b39ccce s_crazy_armsapart_clapping_01 515 287
+mrcrowley 2 280933 50333 99b125a2 g_attached01 516 804
+nevertoolate 2 5400 6000 a64369ae g_solo01 696 754
+nevertoolate 2 30866 5933 e5c5b8d2 gsb_g_jam02 997 984
+nevertoolate 1 30866 5933 e8fa13bc gsb_s_jam02 997 984
+nevertoolate 3 30866 5933 5b5ca599 gsb_b_jam02 997 984
+nevertoolate 1 58333 3400 c16c3d7f s_areyou_singpoint01 733 5
+nevertoolate 2 82633 5566 87e7a5d4 gsb_g_jam02 399 263
+nevertoolate 1 82633 5566 3d9d94a2 gsb_s_jam02 399 263
+nevertoolate 3 82633 5566 f76ce15a gsb_b_jam02 399 263
+nevertoolate 2 99766 1533 7804086e gsb_g_jam02 366 729
+nevertoolate 1 99766 1533 c27e3918 gsb_s_jam02 366 729
+nevertoolate 3 99766 1533 088f4ce0 gsb_b_jam02 366 729
+nevertoolate 1 186767 2600 f17a6e02 s_sing02 365 473
+nevertoolate 2 193933 4366 0d527037 gsb_pretty_jamming01_g 369 27
+nevertoolate 1 193933 4366 e15214dc gsb_pretty_jamming01_s 369 27
+nevertoolate 3 193933 4366 2d53abb7 gsb_pretty_jamming01_b 369 27
+nevertoolate 1 212366 3233 dd7c1f6d s_sing02 711 755
+nevertoolate 2 224239 2900 ddc42405 gsb_g_singatmic_120_b 752 0
+nevertoolate 1 224239 2900 aa9fc609 gsb_s_singatmic_120_b 752 0
+nevertoolate 3 224239 2900 aad64f74 gsb_b_singatmic_120_b 752 0
+nosleeptillbrooklyn 1 4000 3500 1b90eec3 s_pointsinging04 611 553
+nosleeptillbrooklyn 3 10967 3500 a73c0ee9 b_jam2crowd02 620 833
+nosleeptillbrooklyn 3 42967 2066 a900a092 b_look02 627 408
+nosleeptillbrooklyn 3 52566 3800 b82fda5e bs_pretty_singtogether01_b 612 900
+nosleeptillbrooklyn 1 52566 3800 21636647 bs_pretty_singtogether01_s 612 900
+nosleeptillbrooklyn 1 64933 4900 d18e1337 s_electrorock_01a 612 854
+nosleeptillbrooklyn 1 72500 5300 29cacd88 s_loveme_pointing01 627 65
+nosleeptillbrooklyn 1 82500 2800 28f42823 s_pointsinging02 627 199
+nosleeptillbrooklyn 2 99167 2333 843d7053 gsb_g_singatmic_120_b 613 88
+nosleeptillbrooklyn 1 99167 2333 f366925f gsb_s_singatmic_120_b 613 88
+nosleeptillbrooklyn 3 99167 2333 f32f1b22 gsb_b_singatmic_120_b 613 88
+nosleeptillbrooklyn 1 105066 3133 f7d42e4a s_pretty_sing01 616 621
+nosleeptillbrooklyn 2 111967 3033 96aa3f95 g_metalsolo07 618 799
+nosleeptillbrooklyn 1 120000 4366 b92010af s_electrorock_01a 633 709
+nosleeptillbrooklyn 1 131699 4966 b558f23b s_singtocam06 611 589
+nosleeptillbrooklyn 1 141400 3266 1e471518 s_electrorock_02b 625 233
+nosleeptillbrooklyn 3 146367 6466 6739d222 bs_pretty_singtogether01_b 613 254
+nosleeptillbrooklyn 1 146367 6466 22d47121 bs_pretty_singtogether01_s 613 254
+nosleeptillbrooklyn 1 159700 5533 235aef1d s_pointsinging04 645 804
+nosleeptillbrooklyn 1 170766 1333 2299b259 s_mic2audience01 604 687
+nosleeptillbrooklyn 2 174500 11533 47e8d27b g_solo10 651 674
+nosleeptillbrooklyn 2 184200 5566 ce006dd0 g_solo14 627 312
+nosleeptillbrooklyn 2 206067 3133 8ae2aab6 gsb_g_jam02 613 598
+nosleeptillbrooklyn 1 206067 3133 30989bc0 gsb_s_jam02 613 598
+nosleeptillbrooklyn 3 206067 3133 fa69ee38 gsb_b_jam02 613 598
+nosleeptillbrooklyn 2 211100 3133 a4662340 gsb_g_jam03 613 722
+nosleeptillbrooklyn 1 211100 3133 e4b337b9 gsb_s_jam03 613 722
+nosleeptillbrooklyn 3 211100 3133 a20301ef gsb_b_jam03 613 722
+nosleeptillbrooklyn 1 216100 2933 7f59e95e s_mic2audience02 613 792
+nosleeptillbrooklyn 2 233499 6066 3ffb33f0 g_solo14 613 871
+nosleeptillbrooklyn 2 263800 2566 de9d9a90 g_solo10 626 761
+obstacle1 1 0 9466 404f8c0d s_mountain_chillbignote01 476 0
+obstacle1 1 11466 3366 3b430fb6 s_american_01 489 875
+obstacle1 2 17399 5800 9143ebf2 gs_pretty_pan01_g 481 985
+obstacle1 1 17399 5800 c2b927b1 gs_pretty_pan01_s 481 985
+obstacle1 1 25299 6566 9f54b92c s_sing01 499 106
+obstacle1 2 50200 7666 5db6200e gsb_g_singatmic_075 489 229
+obstacle1 1 50200 7666 8d076560 gsb_s_singatmic_075 489 229
+obstacle1 3 50200 7666 581ddc8a gsb_b_singatmic_075 489 229
+obstacle1 1 61667 2466 b130116d s_singtocam02 510 982
+obstacle1 2 77633 5433 c7e11c81 gsb_g_startsing_pan01 506 994
+obstacle1 1 77633 5433 b357729a gsb_s_startsing_pan01 506 994
+obstacle1 3 77633 5433 a59abc4b gsb_b_startsing_pan01 506 994
+obstacle1 2 86933 3866 9b4566eb g_solo15 500 884
+obstacle1 2 110967 7666 12b53858 gsb_g_singatmic_120_b 516 798
+obstacle1 1 110967 7666 73453de3 gsb_s_singatmic_120_b 516 798
+obstacle1 3 110967 7666 937f7005 gsb_b_singatmic_120_b 516 798
+obstacle1 2 129033 6466 37528469 gsb_g_sing2cam02 505 47
+obstacle1 1 129033 6466 20aa5735 gsb_s_sing2cam02 505 47
+obstacle1 3 129033 6466 c1367c37 gsb_b_sing2cam02 505 47
+obstacle1 3 149334 9466 25198669 b_jam2crowd01 493 99
+obstacle1 1 181767 3066 dd649998 s_pointcrowd02 496 858
+obstacle1 2 202733 7900 53c4fad5 g_solo19 490 985
+obstacle1 1 220800 7966 ebac9273 s_singtocam01 488 32
+ontheroadagain 1 11700 2533 712bd885 s_singtocam01 528 981
+ontheroadagain 1 19167 4033 aeab168c s_singtocam03 547 873
+ontheroadagain 2 42833 19366 92a1d1b9 gsb_g_singatmic_120_b 561 998
+ontheroadagain 1 42833 19366 ce734bb8 gsb_s_singatmic_120_b 561 998
+ontheroadagain 3 42833 19366 87fa36b8 gsb_b_singatmic_120_b 561 998
+ontheroadagain 2 48234 50366 d47984a9 g_attached01 565 757
+ontheroadagain 2 74099 3000 bfa392af g_solo01 561 893
+ontheroadagain 2 85333 3200 d6bc8609 g_solo01 551 987
+ontheroadagain 2 100566 4466 48d7c36d g_solo01 550 363
+ontheroadagain 1 132699 2900 8dadb379 s_singtocam01 575 370
+ontheroadagain 1 144233 3766 92e49b01 s_endwave01 578 856
+onearmedscissor 2 2467 3200 155071b6 gsb_g_jump01 369 688
+onearmedscissor 1 2467 3200 f214cbab gsb_s_jump01 369 688
+onearmedscissor 3 2467 3200 edde339b gsb_b_jump01 369 688
+onearmedscissor 2 40633 4300 eaf02ed5 gsb_g_orbitdrum01 376 898
+onearmedscissor 1 40633 4300 0f2321c8 gsb_s_orbitdrum01 376 898
+onearmedscissor 3 40633 4300 8737d2fa gsb_b_orbitdrum01 376 898
+onearmedscissor 1 47966 5400 1daa6509 s_pointsinging04 367 929
+onearmedscissor 3 55866 1966 9226f100 b_quickkick01 352 659
+onearmedscissor 2 77466 12133 de3c27b7 g_metalsolo09 379 274
+onearmedscissor 2 126400 10933 61ddcf44 gsb_g_jam02 371 398
+onearmedscissor 1 126400 10933 dba7fe32 gsb_s_jam02 371 398
+onearmedscissor 3 126400 10933 11568bca gsb_b_jam02 371 398
+onearmedscissor 1 128600 4566 8d908116 s_singcampush 367 321
+onearmedscissor 2 130700 3900 c224a544 gsb_g_jam02 372 182
+onearmedscissor 1 130700 3900 785e9432 gsb_s_jam02 372 182
+onearmedscissor 3 130700 3900 b2afe1ca gsb_b_jam02 372 182
+onearmedscissor 2 137966 8733 07e9b9d7 gsb_pretty_jamming01_g 375 5
+onearmedscissor 1 137966 8733 ebe9dd3c gsb_pretty_jamming01_s 375 5
+onearmedscissor 3 137966 8733 27e86257 gsb_pretty_jamming01_b 375 5
+onearmedscissor 2 194833 21233 19a1b4c9 g_metalsolo07 350 91
+overkill 2 17333 8266 651c900d gsb_g_sing_hop02 232 573
+overkill 1 17333 8266 29f0a257 gsb_s_sing_hop02 232 573
+overkill 3 17333 8266 1acd9191 gsb_b_sing_hop02 232 573
+overkill 3 37699 2866 57293c9e b_quickkick01 230 847
+overkill 2 42366 5133 41845f19 gsb_g_jam03 233 85
+overkill 1 42366 5133 4b9bc0f3 gsb_s_jam03 233 85
+overkill 3 42366 5133 9213ef5c gsb_b_jam03 233 85
+overkill 1 71066 10500 39d527a2 s_sing03 232 396
+overkill 1 86633 5866 f8805aac s_pointsinging03 231 857
+overkill 2 94066 50333 99b125a2 g_attached01 229 34
+overkill 2 96000 9966 42ec918c g_metalsolo04 233 442
+overkill 1 117666 4000 50178483 s_sing02 233 321
+overkill 1 129666 3533 ea9b07fa s_singpunch01 234 273
+overkill 1 137133 2200 027337ed s_singcampush 231 714
+overkill 2 151400 5433 aced0b8c g_solo03 233 523
+overkill 2 154966 50333 99b125a2 g_attached01 231 995
+overkill 2 167733 5866 d7a3b335 g_kick06 231 337
+overkill 2 194600 10133 3de2383e gsb_g_sing_hop02 232 775
+overkill 1 194600 10133 710e0a64 gsb_s_sing_hop02 232 775
+overkill 3 194600 10133 423339a2 gsb_b_sing_hop02 232 775
+overkill 2 213866 50333 99b125a2 g_attached01 227 299
+overkill 3 236199 5266 92f70849 b_jamstagger01 230 21
+overkill 2 241566 5733 4d88b237 gsb_g_jam02 230 317
+overkill 1 241566 5733 f7f28341 gsb_s_jam02 230 317
+overkill 3 241566 5733 3d03f6b9 gsb_b_jam02 230 317
+overkill 2 251166 9000 c5c2745f gsb_g_orbitdrum01 230 900
+overkill 1 251166 9000 20117b42 gsb_s_orbitdrum01 230 900
+overkill 3 251166 9000 a8058870 gsb_b_orbitdrum01 230 900
+overkill 2 258333 50333 99b125a2 g_attached01 231 995
+prettyvacant 2 16333 7933 d495208b gs_pretty_pan01_g 415 496
+prettyvacant 1 16333 7933 876fecc8 gs_pretty_pan01_s 415 496
+prettyvacant 2 29500 23433 76fe06ab gsb_pretty_jamming01_g 409 488
+prettyvacant 1 29500 23433 1568cb6a gsb_pretty_jamming01_s 409 488
+prettyvacant 3 29500 23433 18a035de gsb_pretty_jamming01_b 409 488
+prettyvacant 2 63233 9966 27e087e1 gsb_pretty_crossing01_g 426 650
+prettyvacant 1 63233 9966 706bc171 gsb_pretty_crossing01_s 426 650
+prettyvacant 3 63233 9966 72dc1f23 gsb_pretty_crossing01_b 426 650
+prettyvacant 1 77580 9266 e7dd817d s_pretty_singersinging01 424 500
+prettyvacant 3 89066 8966 90f12846 bs_pretty_singtogether01_b 428 714
+prettyvacant 1 89066 8966 a20e5e6b bs_pretty_singtogether01_s 428 714
+prettyvacant 2 120233 9166 9f65a5b7 gs_pretty_sing02_g 426 856
+prettyvacant 1 120233 9166 c92fd44b gs_pretty_sing02_s 426 856
+prettyvacant 1 136366 6133 d5484730 s_pretty_sing01 421 9
+prettyvacant 2 167633 10433 d8d2761a gb_pretty_playwalk01_g 416 718
+prettyvacant 3 167633 10433 065e855a gb_pretty_playwalk01_b 416 718
+prettyvacant 1 190033 6033 81643633 s_pointsinging02 424 813
+prisonerofsociety 1 3266 8966 f6c5988d s_electrorock_02a 426 669
+prisonerofsociety 1 10100 3200 fa64817f s_electrorock_02a 414 886
+prisonerofsociety 1 15333 4866 9d45412f s_electrorock_02a 399 370
+prisonerofsociety 1 16733 5566 b9e4bd58 s_electrorock_02a 408 818
+prisonerofsociety 3 23866 3033 0d91049c b_pretty_playstrut02 403 702
+prisonerofsociety 1 28200 3666 4e0dc7b7 s_pretty_singersinging01 386 683
+prisonerofsociety 1 55867 3133 263de91d s_pretty_singersinging01 405 846
+prisonerofsociety 2 66133 18200 e1113131 gsb_pretty_jamming01_g 396 565
+prisonerofsociety 1 66133 18200 0d1155da gsb_pretty_jamming01_s 396 565
+prisonerofsociety 3 66133 18200 c110eab1 gsb_pretty_jamming01_b 396 565
+prisonerofsociety 2 73200 16100 adfee2ce gsb_pretty_jamming01_g 400 267
+prisonerofsociety 1 73200 16100 41fe8625 gsb_pretty_jamming01_s 400 267
+prisonerofsociety 3 73200 16100 8dff394e gsb_pretty_jamming01_b 400 267
+prisonerofsociety 1 91933 4700 bdb5bfe7 s_pointsinging01 407 791
+prisonerofsociety 1 102933 6833 3f5827e5 s_pretty_sing01 399 365
+prisonerofsociety 2 128399 3266 e74df995 g_solo02 404 732
+prisonerofsociety 2 139900 3300 77aa72dc g_metalsolo02 412 616
+prisonerofsociety 2 148066 11266 e4f54b5e gb_back2back01_g 398 809
+prisonerofsociety 3 148066 11266 9bab363f gb_back2back01_b 398 809
+prisonerofsociety 3 167833 7100 dafffc3d bs_pretty_singtogether01_b 400 720
+prisonerofsociety 1 167833 7100 43b34024 bs_pretty_singtogether01_s 400 720
+prisonerofsociety 1 215766 4733 5c2cd179 s_singpunch01 432 740
+pullmeunder 2 4566 9566 385fe2a5 g_solo01 587 773
+pullmeunder 3 42300 2333 93066010 b_quickkick01 585 15
+pullmeunder 3 49367 4666 db914810 b_look02 584 18
+pullmeunder 2 61100 4700 c368a69a g_metalsolo06 591 1
+pullmeunder 2 79898 4733 bfa7cd84 gsb_g_jam02 585 0
+pullmeunder 1 79898 4733 b29866ea gsb_s_jam02 585 0
+pullmeunder 3 79898 4733 013ed0cf gsb_b_jam02 585 0
+pullmeunder 2 98633 5366 9beb61b2 gsb_g_sologuit01 606 896
+pullmeunder 1 98633 5366 14e2c508 gsb_s_sologuit01 606 896
+pullmeunder 3 98633 5366 4216a2ee gsb_b_sologuit01 606 896
+pullmeunder 2 119699 27833 99c3e4f0 g_metalsolo07 587 776
+pullmeunder 1 124563 4466 62ae6164 s_sing01 583 0
+pullmeunder 1 133966 4100 9f576738 s_pointsinging01 592 21
+pullmeunder 1 143333 4500 84f67fce s_singtocam05 574 989
+pullmeunder 2 157167 7333 d707bd50 gs_pan01_g 601 529
+pullmeunder 1 157167 7333 ea2f52c7 gs_pan01_s 601 529
+pullmeunder 2 171566 4700 ae1b6553 g_metalsolo06 300 23
+pullmeunder 2 180947 8200 1f8a4754 gs_g_playtogether01 294 0
+pullmeunder 1 180947 8200 bbde3b38 gs_s_playtogether01 294 0
+pullmeunder 1 198433 5566 56ff2b52 s_areyou_singpoint01 298 546
+pullmeunder 2 213566 7966 2140997d gsb_g_gsjam01 296 6
+pullmeunder 1 213566 7966 a2a07994 gsb_s_gsjam01 296 6
+pullmeunder 3 213566 7966 4a362124 gsb_b_gsjam01 296 6
+pullmeunder 1 228566 2600 3e00236c s_singtocam01 595 621
+pullmeunder 1 242900 4033 8c0e578d s_areyou_swingstand01 597 10
+pullmeunder 2 246733 4433 4f7427eb gsb_g_jam02 600 495
+pullmeunder 1 246733 4433 f50e169d gsb_s_jam02 600 495
+pullmeunder 3 246733 4433 3fff6365 gsb_b_jam02 600 495
+pullmeunder 1 257167 3566 721b4153 s_areyou_singpoint01 607 248
+pullmeunder 1 267333 7333 14b42928 s_singtocam03 578 525
+pullmeunder 1 289400 11966 bf87627c s_areyou_swingstand01 591 131
+pullmeunder 2 294604 7266 b68d15fe gb_playjumping_g 320 0
+pullmeunder 3 294604 7266 edbac465 gb_playjumping_b 320 0
+pullmeunder 1 328300 4000 1bcf473e s_areyou_hitbignote01 603 852
+pullmeunder 1 349633 6700 2538bbdc s_singpunch01 595 136
+pullmeunder 2 370674 6833 d18ebaca gsb_g_orbitguit01 615 0
+pullmeunder 1 370674 6833 07609529 gsb_s_orbitguit01 615 0
+pullmeunder 3 370674 6833 2866b0aa gsb_b_orbitguit01 615 0
+pullmeunder 2 384833 4633 fee150fb g_metalsolo06 597 28
+pullmeunder 2 436567 2333 c42134ce gb_endjam01_g 651 993
+pullmeunder 3 436567 2333 d37655fd gb_endjam01_b 651 993
+purplehaze 2 0 36633 37829097 g_purplehaze_01 499 0
+purplehaze 2 34333 35566 9240f225 g_purplehaze_02 531 15
+purplehaze 2 66866 36400 1dc78e31 g_purplehaze_03 535 18
+purplehaze 2 102366 34200 484a3d8f g_purplehaze_04 503 980
+purplehaze 2 135200 34733 897de52d g_purplehaze_05 507 23
+purplehaze 2 167933 35300 508c5e48 g_purplehaze_06 522 998
+purplehaze 2 200700 41233 5c33bc81 g_purplehaze_07 486 4
+ramblinman 2 5435 7266 112365a9 gsb_g_singatmic_120_b 335 0
+ramblinman 1 5435 7266 70d36012 gsb_s_singatmic_120_b 335 0
+ramblinman 3 5435 7266 90e92df4 gsb_b_singatmic_120_b 335 0
+ramblinman 2 68267 16666 6e1c7cff g_solo01 316 958
+ramblinman 2 73533 10666 c4c3a923 g_solo19 305 973
+ramblinman 2 89433 5500 dd57317c g_solo01 319 962
+ramblinman 2 177033 11966 c3804470 g_lookheadbob 336 625
+ramblinman 2 183633 3066 e06704f9 g_solo01 331 6
+ramblinman 1 192033 3200 534fc58f s_livinprayer_01 328 42
+ramblinman 2 218365 3900 ffcac414 gsb_g_gsjam01 331 0
+ramblinman 1 218365 3900 7c2a24fd gsb_s_gsjam01 331 0
+ramblinman 3 218365 3900 94bc7c4d gsb_b_gsjam01 331 0
+rebelyell 1 6766 4433 cfc35c60 s_kickmic01 363 567
+rebelyell 2 9800 5600 236a480c gsb_g_sologuit01 361 975
+rebelyell 1 9800 5600 ac63ecb6 gsb_s_sologuit01 361 975
+rebelyell 3 9800 5600 fa978b50 gsb_b_sologuit01 361 975
+rebelyell 1 19366 4100 b00feee1 s_singpunch01 355 501
+rebelyell 1 26467 15533 c3dd68b4 s_sing01 363 82
+rebelyell 1 49233 6133 1f7364c0 s_sing02 361 41
+rebelyell 2 60300 966 2f168dcf gsb_g_startsing_pan01 352 627
+rebelyell 1 60300 966 5ba0e3d4 gsb_s_startsing_pan01 352 627
+rebelyell 3 60300 966 4d6d2d05 gsb_b_startsing_pan01 352 627
+rebelyell 2 95633 11733 4a64882b gsb_g_sing_hop01 362 337
+rebelyell 1 95633 11733 d44291ce gsb_s_sing_hop01 362 337
+rebelyell 3 95633 11733 09f295f8 gsb_b_sing_hop01 362 337
+rebelyell 2 148700 4666 eaf8ec59 g_kick01 362 991
+rebelyell 2 164966 8800 81537c20 g_kick06 365 41
+rebelyell 2 175900 9333 95edbab2 gsb_g_clapjump01 378 293
+rebelyell 1 175900 9333 93a6b56c gsb_s_clapjump01 378 293
+rebelyell 3 175900 9333 defbe1cb gsb_b_clapjump01 378 293
+rebelyell 2 180400 9400 9c393dbc gsb_g_clapjump01 358 631
+rebelyell 1 180400 9400 9a723262 gsb_s_clapjump01 358 631
+rebelyell 3 180400 9400 d72f66c5 gsb_b_clapjump01 358 631
+rebelyell 2 185133 9633 cf806f24 gsb_g_clapjump01 361 745
+rebelyell 1 185133 9633 323aae61 gsb_s_clapjump01 361 745
+rebelyell 3 185133 9633 dd0f5101 gsb_b_clapjump01 361 745
+rebelyell 1 187733 4633 8d3f00fa s_singtocam02 363 939
+rebelyell 1 205600 5866 5c6c2f56 s_singtocam02 361 354
+rebelyell 3 218733 4433 efa77a95 b_playstrut01 357 663
+rebelyell 1 234066 6066 a313bacf s_sing02 358 44
+rebelyell 1 248766 10133 955d97e8 s_sing03 366 683
+rebelyell 2 285666 8300 1f6eb92f gsb_g_finish01 369 634
+rebelyell 1 285666 8300 4a12328e gsb_s_finish01 369 634
+rebelyell 3 285666 8300 fe08b949 gsb_b_finish01 369 634
+rooftops 2 172672 21333 edd0b791 gsb_g_singatmic_075_b 332 0
+rooftops 1 172672 21333 dccdc9fc gsb_s_singatmic_075_b 332 0
+rooftops 3 172672 21333 61484d35 gsb_b_singatmic_075_b 332 0
+rooftops 2 185763 11366 a1ab33a9 gsb_g_singatmic_075_b 330 0
+rooftops 1 185763 11366 90b64dc4 gsb_s_singatmic_075_b 330 0
+rooftops 3 185763 11366 2d33c90d gsb_b_singatmic_075_b 330 0
+rooftops 2 190789 4033 371043ac gsb_g_singatmic_075_b 338 0
+rooftops 1 190789 4033 04224337 gsb_s_singatmic_075_b 338 0
+rooftops 3 190789 4033 e627bca7 gsb_b_singatmic_075_b 338 0
+santeria 1 14967 5900 85107c99 s_sing01 761 750
+santeria 1 38167 5366 47189cb2 s_singtocam02 677 979
+santeria 1 61000 4033 bd0f4c1b s_singtocam02 648 760
+santeria 2 95533 9466 da3c09f9 g_solo01 649 869
+santeria 1 151033 6033 6acf5ba6 s_pointsinging04 666 765
+satchboogie 3 39066 4366 81c6e16b b_quickkick01 273 805
+satchboogie 2 74567 4666 60d77b2b gsb_g_orbitguit01 289 453
+satchboogie 1 74567 4666 b63954c8 gsb_s_orbitguit01 289 453
+satchboogie 3 74567 4666 993f714b gsb_b_orbitguit01 289 453
+satchboogie 2 114899 3466 dcf950bd gsb_g_sologuit01 280 453
+satchboogie 1 114899 3466 f7c2038b gsb_s_sologuit01 280 453
+satchboogie 3 114899 3466 befdb0a1 gsb_b_sologuit01 280 453
+shiver 2 3100 6233 643f6983 g_solo06 800 3
+shiver 2 13099 8466 ece9a051 gsb_g_jump01 765 905
+shiver 1 13099 8466 107eba5f gsb_s_jump01 765 905
+shiver 3 13099 8466 0005e48c gsb_b_jump01 765 905
+shiver 2 17134 4800 e1d7ddf9 gsb_g_orbitguit01 789 70
+shiver 1 17134 4800 3739f21a gsb_s_orbitguit01 789 70
+shiver 3 17134 4800 183fd799 gsb_b_orbitguit01 789 70
+shiver 3 24267 2300 1541cd50 b_quickkick01 797 101
+shiver 2 30533 5533 390f6a8e g_solo12 818 84
+shiver 1 38466 8566 563a215e s_eye_karate01 792 60
+shiver 1 108934 14200 539f5cfb s_eye_crosspose01 740 841
+shiver 1 115467 1333 477e0164 s_eye_crosspose01 769 218
+shiver 2 142333 6100 d18429d1 g_solo23 786 945
+shiver 1 204733 3266 a55e1a08 s_pointsinging01 765 890
+shiver 2 231032 6600 5be16aa3 g_solo06 804 47
+shiver 2 259400 3733 96b04949 g_kick05 748 252
+shiver 2 264333 2666 14f13d66 gsb_g_sing2cam01 769 741
+shiver 1 264333 2666 bacffb99 gsb_s_sing2cam01 769 741
+shiver 3 264333 2666 92c7cabf gsb_b_sing2cam01 769 741
+souldoubt 1 6667 6566 139de5d3 s_electrorock_02a 410 678
+souldoubt 2 10099 6366 212adbb5 g_metalsolo02 407 889
+souldoubt 2 21133 1566 b1a4231e gsb_pretty_jamming01_g 386 582
+souldoubt 1 21133 1566 5da447f5 gsb_pretty_jamming01_s 386 582
+souldoubt 3 21133 1566 91a5f89e gsb_pretty_jamming01_b 386 582
+souldoubt 1 24399 4733 1bd64f3f s_pretty_singersinging01 385 696
+souldoubt 2 41633 1600 f62a5bfe g_kick05 422 663
+souldoubt 1 49667 3200 54f7214f s_american_02 422 943
+souldoubt 3 93800 4466 f00f3f31 b_pretty_playstrut02 390 838
+souldoubt 3 100066 4466 47f0a2a3 bs_pretty_singtogether01_b 391 864
+souldoubt 1 100066 4466 021d01a0 bs_pretty_singtogether01_s 391 864
+souldoubt 2 112733 14033 cf653b61 gsb_pretty_jamming01_g 390 871
+souldoubt 1 112733 14033 23655f8a gsb_pretty_jamming01_s 390 871
+souldoubt 3 112733 14033 ef64e0e1 gsb_pretty_jamming01_b 390 871
+souldoubt 2 133533 6300 e95ece57 g_lookheadbob 374 911
+souldoubt 1 158433 2966 65881e07 s_pointsinging04 404 42
+spiderwebs 2 16867 4766 33dee635 g_spinjumps01 430 888
+spiderwebs 2 48900 11733 25c9d530 gsb_g_sing_hop01 422 862
+spiderwebs 1 48900 11733 95d527d7 gsb_s_sing_hop01 422 862
+spiderwebs 3 48900 11733 229d696f gsb_b_sing_hop01 422 862
+spiderwebs 3 81033 3266 b013c96f b_quickkick01 412 60
+spiderwebs 1 105833 5466 2af28972 s_pointsinging02 418 909
+spiderwebs 2 121033 16833 d1bcddb9 g_metalsolo09 421 966
+spiderwebs 1 133133 22400 6271c794 s_singtocam03 417 661
+spiderwebs 1 161800 13300 016ad3e2 s_american_03 421 629
+spiderwebs 2 185633 9466 fb24b1e3 g_solo10 425 230
+spiderwebs 1 201433 8600 d7f35361 s_sing03 425 647
+spiderwebs 3 214233 2166 05759a24 b_jamside2side01 420 976
+spiderwebs 1 270033 7233 8a1dc0ee s_singtocam02 409 173
+spiderwebs 1 273666 2833 8f9ac847 s_singtocam02 400 80
+spiderwebs 2 309999 4600 6ef037c5 gs_endstrum01_g 860 994
+spiderwebs 1 309999 4600 4028004c gs_endstrum01_s 860 994
+stillborn 2 95471 4700 5132625a gsb_g_gsjam01 555 250
+stillborn 1 95471 4700 d2d282b3 gsb_s_gsjam01 555 250
+stillborn 3 95471 4700 3a44da03 gsb_b_gsjam01 555 250
+stillborn 2 127854 8800 96ffb534 g_metalsolo03 561 0
+stillborn 2 95471 4700 5132625a gsb_g_gsjam01 555 250
+stillborn 1 95471 4700 d2d282b3 gsb_s_gsjam01 555 250
+stillborn 3 95471 4700 3a44da03 gsb_b_gsjam01 555 250
+stillborn 2 127854 8800 96ffb534 g_metalsolo03 561 0
+stranglehold 2 3266 64400 c0057262 g_ted_stranglehold01_01 810 45
+stranglehold 2 67366 66966 27231216 g_ted_stranglehold01_02 814 635
+stranglehold 2 134033 66966 8bc63652 g_ted_stranglehold01_03 819 921
+stranglehold 2 200700 66966 4666069b g_ted_stranglehold01_04 831 44
+stranglehold 2 267367 65800 ae60744f g_ted_stranglehold01_05 816 729
+stranglehold 2 333233 50300 a7492505 g_ted_stranglehold02_01 802 167
+stranglehold 2 369866 66966 c4de560f g_ted_stranglehold02_02 865 509
+stranglehold 2 436533 68733 3fa3dcf6 g_ted_stranglehold02_03 807 376
+thejoker 1 35600 3966 d86b91dd s_singtocam02 737 428
+thejoker 2 50699 8866 85404efe gsb_g_singatmic_075_b 732 933
+thejoker 1 50699 8866 f6b0cc50 gsb_s_singatmic_075_b 732 933
+thejoker 3 50699 8866 cec619a0 gsb_b_singatmic_075_b 732 933
+thejoker 1 73967 3733 47af748d s_singtocam01 722 880
+thejoker 1 78766 28133 defa7b9d s_american_07 721 567
+thejoker 2 82634 14866 068d4285 g_solo01 730 806
+thejoker 1 90634 16266 26049936 s_american_07 727 885
+thejoker 2 97866 4333 63344728 g_solo02 726 887
+thejoker 1 102233 5400 9604c48f s_singtocam03 701 984
+thejoker 2 124866 22866 0091256e gsb_g_singatmic_075 705 62
+thejoker 1 124866 22866 aa4bd874 gsb_s_singatmic_075 705 62
+thejoker 3 124866 22866 ea41c9ab gsb_b_singatmic_075 705 62
+thejoker 2 142567 8900 6ae75bfe gsb_g_singatmic_075 698 673
+thejoker 1 142567 8900 972f7879 gsb_s_singatmic_075 698 673
+thejoker 3 142567 8900 8103bd2d gsb_b_singatmic_075 698 673
+thejoker 1 169333 9666 f0dcd228 s_american_08 711 765
+thejoker 1 199066 19800 a06364c7 s_singtocam03 726 935
+theoneilove 2 4567 5300 3e01e3db g_kick04 468 771
+theoneilove 1 20500 5200 e27671bd s_sing01 466 727
+theoneilove 1 48866 3533 f13dae1c s_pointsinging02 475 966
+theoneilove 1 65800 5200 5112b217 s_singtocam08 498 971
+theoneilove 3 110866 7666 667edd55 b_pretty_jam01 468 752
+theoneilove 1 148400 6566 02fc176f s_singtocam02 476 497
+toyboy 2 4366 3066 09a400f9 g_solo02 371 760
+toyboy 2 101633 4500 06f85ade gsb_g_gsjam01 380 13
+toyboy 1 101633 4500 8518ba37 gsb_s_gsjam01 380 13
+toyboy 3 101633 4500 6d8ee287 gsb_b_gsjam01 380 13
+toyboy 2 143166 6333 4a07f86a gsb_pretty_jamming01_g 377 466
+toyboy 1 143166 6333 a6079c81 gsb_pretty_jamming01_s 377 466
+toyboy 3 143166 6333 6a0623ea gsb_pretty_jamming01_b 377 466
+toyboy 2 198700 3066 8b936a72 g_solo03 396 775
+toyboy 2 215500 3066 0c79d005 gsb_g_gkick2pan01 382 20
+toyboy 1 215500 3066 463c1964 gsb_s_gkick2pan01 382 20
+toyboy 3 215500 3066 7c52d16a gsb_b_gkick2pan01 382 20
+toomuchtooyoung 2 11867 4466 c23e177b gb_back2back01_g 538 496
+toomuchtooyoung 3 11867 4466 f8f418c8 gb_back2back01_b 538 496
+toomuchtooyoung 1 20300 8300 628ef730 s_areyou_micoffstand01 526 509
+toomuchtooyoung 1 140833 8133 0dfd2fbe s_areyou_hitbignote01 525 523
+toomuchtooyoung 2 197266 4066 74ef50a1 g_solo03 524 746
+trappedunderice 2 3767 8466 e3e01e81 g_solo17 480 843
+trappedunderice 1 13066 7833 4eb5ea3f s_areyou_singpoint01 341 970
+trappedunderice 2 16033 9633 257c8e12 g_lookheadbob 373 855
+trappedunderice 1 18999 9700 28ad4505 s_areyou_hitbeatstand01 377 848
+trappedunderice 2 21999 6833 98ee5de8 g_lookheadbob 372 887
+trappedunderice 3 23467 1533 ffb926ea b_jamhard01 375 773
+trappedunderice 1 26266 2666 e67e274c s_areyou_swingstand01 373 225
+trappedunderice 2 36967 29666 b13be8a7 g_metalsolo07 364 884
+trappedunderice 2 39967 10000 382cc2ec g_metalsolo04 379 907
+trappedunderice 2 42933 7000 25307b1e g_metalsolo04 374 895
+trappedunderice 2 48033 3800 4f7e9f8b gs_pretty_sing02_g 393 646
+trappedunderice 1 48033 3800 1934ee77 gs_pretty_sing02_s 393 646
+trappedunderice 1 60733 3000 c0cd04cc s_areyou_standcircle01 358 843
+trappedunderice 1 70766 3966 cd703b2f s_areyou_standcircle01 375 642
+trappedunderice 2 72533 10000 382cc2ec g_metalsolo04 574 853
+trappedunderice 2 78500 2833 a641eb34 gs_pretty_pan01_g 375 850
+trappedunderice 1 78500 2833 49c701d2 gs_pretty_pan01_s 375 850
+trappedunderice 1 84200 3366 01ab78fd s_areyou_hitbignote01 353 96
+trappedunderice 1 102433 5533 887f3bf9 s_areyou_singpoint01 371 962
+trappedunderice 2 107967 3366 6ab94e6f g_metalsolo04 650 400
+trappedunderice 2 124500 10433 9981c2bb gsb_pretty_jamming01_g 374 855
+trappedunderice 1 124500 10433 7581a650 gsb_pretty_jamming01_s 374 855
+trappedunderice 3 124500 10433 b980193b gsb_pretty_jamming01_b 374 855
+trappedunderice 1 128899 4733 032b67db s_areyou_hitbeatstand01 359 966
+trappedunderice 1 136900 5000 3f780508 s_areyou_singpoint01 364 892
+trappedunderice 2 152366 2966 60392991 gsb_g_jump01 351 831
+trappedunderice 1 152366 2966 877d938c gsb_s_jump01 351 831
+trappedunderice 3 152366 2966 98b76bbc gsb_b_jump01 351 831
+trappedunderice 2 184400 3100 793a21bd g_metalsolo04 374 500
+trappedunderice 1 190300 5533 3594b88a s_pointsinging03 354 717
+trappedunderice 1 207999 5933 a99cf8a6 s_areyou_swingstand01 379 704
+trappedunderice 3 222866 3966 a118a341 bs_pretty_singtogether01_b 373 777
+trappedunderice 1 222866 3966 e4f50042 bs_pretty_singtogether01_s 373 777
+uparoundthebend 1 16733 8033 8b0694c5 s_singtocam01 462 826
+uparoundthebend 2 32300 8266 bec74911 gsb_g_singatmic_120 464 390
+uparoundthebend 1 32300 8266 3d1d75cc gsb_s_singatmic_120 464 390
+uparoundthebend 3 32300 8266 df85954d gsb_b_singatmic_120 464 390
+uparoundthebend 3 56233 8266 b0783834 bs_pretty_singtogether01_b 465 258
+uparoundthebend 1 56233 8266 f5959b37 bs_pretty_singtogether01_s 465 258
+uparoundthebend 2 92534 5266 30378331 g_lookheadbob 473 750
+uparoundthebend 2 96400 7166 77eac336 g_kick06 466 51
+uparoundthebend 3 105533 2266 dbed0dd5 b_leandown01 439 890
+uparoundthebend 1 110766 6900 ef52079e s_crazy_clap_grabmic_01 465 182
+uparoundthebend 2 121033 2833 7bd50db6 g_lookheadbob 463 468
+uparoundthebend 1 123733 1700 d0d6f219 s_crazy_motion_to_side_01 464 293
+uparoundthebend 2 128266 1366 658c4ff9 g_kick06 464 96
+uparoundthebend 1 155033 2233 c5548629 s_pointcrowd01 462 119
+uparoundthebend 3 167066 6433 416ebe2b bs_pretty_singtogether01_b 472 288
+uparoundthebend 1 167066 6433 d8220232 bs_pretty_singtogether01_s 472 288
+vinternoll2 2 10833 8300 c69026c3 g_solo06 424 825
+vinternoll2 3 17066 3900 0096a4cf b_look02 444 166
+vinternoll2 2 27166 5266 a00ef874 g_solo10 435 400
+vinternoll2 1 32466 4566 bca7007a s_electrorock_02b 434 585
+vinternoll2 2 52199 50333 99b125a2 g_attached01 425 992
+vinternoll2 1 69599 12200 91eef918 s_american_08 441 36
+vinternoll2 1 91133 2833 c0042eda s_livinprayer_05 436 509
+vinternoll2 2 99633 4333 dd7c9780 g_kick04 438 73
+vinternoll2 2 121833 3533 99574102 g_solo01 432 136
+vinternoll2 1 158733 4900 18619ba4 s_pointsinging03 436 16
+vinternoll2 2 230933 9300 1eb045bd g_lookheadbob 441 74
+vinternoll2 3 245233 3633 12d96729 b_quickkick01 430 930
+vinternoll2 2 253166 4333 4d297218 gs_endstrum01_g 445 191
+vinternoll2 1 253166 4333 63f14591 gs_endstrum01_s 445 191
+weaponofchoice 2 3166 9800 6201330b gs_pretty_pan01_g 400 915
+weaponofchoice 1 3166 9800 31fbff48 gs_pretty_pan01_s 400 915
+weaponofchoice 1 6467 9266 3c579d54 s_areyou_headbang01 400 162
+weaponofchoice 3 9366 10000 8fe6da01 b_jam2crowd02 401 396
+weaponofchoice 2 13033 16666 ab0f26f7 g_solo03 405 481
+weaponofchoice 1 16066 3266 f96c8412 s_singtocam01 405 34
+weaponofchoice 2 28967 3400 dbc58bc3 gsb_g_gsjam01 400 10
+weaponofchoice 1 28967 3400 58256b2a gsb_s_gsjam01 400 10
+weaponofchoice 3 28967 3400 b0b3339a gsb_b_gsjam01 400 10
+weaponofchoice 1 41433 6800 de2637e4 s_pointsinging03 401 42
+weaponofchoice 2 55133 13133 24e0a275 gb_back2back01_g 402 2
+weaponofchoice 3 55133 13133 5bbedf14 gb_back2back01_b 402 2
+weaponofchoice 2 61266 6433 5863f1af gsb_g_sing2cam02 409 288
+weaponofchoice 1 61266 6433 4f9b22f3 gsb_s_sing2cam02 409 288
+weaponofchoice 3 61266 6433 ae0709f1 gsb_b_sing2cam02 409 288
+weaponofchoice 1 74133 12566 8ec80080 s_areyou_singpoint01 405 219
+weaponofchoice 2 80500 6166 6dc49114 g_lookheadbob 402 0
+weaponofchoice 2 99833 6300 d421a591 g_solo03 402 967
+weaponofchoice 3 131966 6466 5a523975 b_look02 398 791
+weaponofchoice 1 145100 3133 9322a688 s_areyou_singpoint01 408 470
+whativedone 1 0 10100 03932ca1 s_mountain_chillbignote01 501 0
+whativedone 2 69766 10133 1f630fd4 gs_pan01_g 497 501
+whativedone 1 69766 10133 224be043 gs_pan01_s 497 501
+whativedone 1 85867 3300 97da7001 s_pointsinging01 508 704
+whativedone 2 109833 3000 8485bea8 g_solo02 513 651
+whativedone 1 117800 1900 b09a1da0 s_pointsinging02 495 589
+whativedone 1 121833 3966 3bcb5c8e s_pointsinging02 502 647
+whativedone 3 131167 2633 0b00cea8 b_jam2crowd01 495 294
+whativedone 2 137899 3966 9471307f gb_playjumping_g 497 794
+whativedone 3 137899 3966 f3f74d62 gb_playjumping_b 497 794
+whativedone 2 143900 1933 78a5ff3c gb_playjumping_g 507 761
+whativedone 3 143900 1933 1bc41598 gb_playjumping_b 507 761
+whativedone 1 150000 3833 6748b07f s_crazy_clap_grabmic_01 492 973
+whativedone 2 161900 7966 1d7d8a8c gsb_pretty_jamming01_g 502 766
+whativedone 1 161900 7966 7eeb474d gsb_pretty_jamming01_s 502 766
+whativedone 3 161900 7966 7323b9f9 gsb_pretty_jamming01_b 502 766
+whativedone 1 185866 2466 f38d51f2 s_pointsinging03 505 708
+whativedone 1 189900 1966 520c451f s_pointsinging03 504 777
+youregonnasayyeah 1 22900 5033 829f78e8 s_sing02 359 732
+youregonnasayyeah 1 57400 5166 342690a3 s_areyou_singpoint01 358 759
+youregonnasayyeah 2 91800 11700 a0fc0145 gsb_pretty_jamming01_g 358 762
+youregonnasayyeah 1 91800 11700 4cfc65ae gsb_pretty_jamming01_s 358 762
+youregonnasayyeah 3 91800 11700 80fddac5 gsb_pretty_jamming01_b 358 762
+youregonnasayyeah 1 114767 5366 e8b9df1c s_areyou_singpoint01 345 771
+youregonnasayyeah 2 125999 5433 37a2bc7b gsb_g_jam02 322 729
+youregonnasayyeah 1 125999 5433 8dd88d0d gsb_s_jam02 322 729
+youregonnasayyeah 3 125999 5433 4729f8f5 gsb_b_jam02 322 729

@@ -3043,10 +3043,13 @@ static int highways_import(Disc * d)
 
 // The song's band moments (its performance script's band_playclip: a clip a member, or two or three together, from a
 // frame to a frame at a time): each member's part cut to what's played (song/clips/<key>.bka) and a line in
-// song/band.txt: "<song> <role> <ms> <length ms> <key>" (role 1 the singer, 2 the guitarist, 3 the bassist)
+// song/band.txt: "<song> <role> <ms> <length ms> <key> <clip> <beat ms> <phase>" (role 1 the singer, 2 the guitarist,
+// 3 the bassist; clip: the member's own clip's name, what kind of moment it is (g_metalsolo04, gsb_s_jam02 ...); beat
+// ms: the song's beat there, phase: where in the beat it starts, thousandths - so a song not World Tour's can play it
+// on its own beat at its own tempo)
 static FILE * band_list;
 
-static int band_moments(const char * low, QV perf, const DEntry * e, int ne)
+static int band_moments(const char * low, QV perf, const DEntry * e, int ne, const int32_t * fb, int nfb)
 {
     int made = 0;
     uint32_t ska = qb(".ska");
@@ -3080,6 +3083,7 @@ static int band_moments(const char * low, QV perf, const DEntry * e, int ne)
             if (!role)
                 continue;
             const DEntry * got = NULL;
+            char cand_used[200] = "";
             for (int bi = 0; bi < 2 && !got; bi++)
                 for (int form = 0; form < 3 && !got; form++) {
                     char cand[200];
@@ -3095,6 +3099,8 @@ static int band_moments(const char * low, QV perf, const DEntry * e, int ne)
                     for (int j = 0; j < ne && !got; j++)
                         if (e[j].type == ska && e[j].full == k)
                             got = &e[j];
+                    if (got)
+                        snprintf(cand_used, sizeof(cand_used), "%s", cand);
                 }
             if (!got)
                 continue;
@@ -3114,7 +3120,15 @@ static int band_moments(const char * low, QV perf, const DEntry * e, int ne)
                 if (t)
                     fclose(t);
                 if (there || clip_cut_write(&c, f0, f1, path)) {
-                    fprintf(band_list, "%s %d %d %d %08x\n", low, role, ms, (int)((f1 - f0) / 60 * 1000), kk);
+                    int beat = 500, phase = 0;
+                    for (int b = 0; fb && b + 1 < nfb; b++)
+                        if (fb[b] <= ms && ms < fb[b + 1]) {
+                            beat = fb[b + 1] - fb[b];
+                            phase = beat > 0 ? (int)((ms - fb[b]) * 1000LL / beat) : 0;
+                            break;
+                        }
+                    fprintf(band_list, "%s %d %d %d %08x %s %d %d\n", low, role, ms, (int)((f1 - f0) / 60 * 1000), kk, cand_used,
+                            beat, phase);
                     made++;
                 }
             }
@@ -3183,7 +3197,6 @@ static void song_anims_read(Disc * d)
                 bpm = 60000.0 / dd[nd / 2];
             free(dd);
         }
-        free(fb);
         const char * bucket = bpm < 87.5 ? "slow" : bpm < 110 ? "med" : "fast";
         static const char * const sx[2] = {"car_male_anim_struct_%s", "car_female_anim_struct_%s"};
         static const char * const rn[3] = {"guitar", "bass", "vocals"};
@@ -3221,8 +3234,9 @@ static void song_anims_read(Disc * d)
                 a->drum_clip[a->ndrum] = ck;
                 a->drum_ms[a->ndrum++] = (int32_t)qv_num(qv_get(ev, "time"), 0);
             }
-            a->nband = band_moments(a->low, perf, e, ne);
+            a->nband = band_moments(a->low, perf, e, ne, fb, nfb);
         }
+        free(fb);
         free(e);
         free(pak);
         if (a->clip[0][0] || a->clip[1][0] || a->clip[2][0] || a->ndrum || a->nband)
@@ -3707,6 +3721,8 @@ struct DiscDrum {
     BClip c[PERF_CUES];
     float soff[3];                              // (a guitarist's strum offset, as their rig has it)
     float off[PERF_CUES][2];                    // where a moment's clip starts its pelvis, across the floor (x, z)
+    float off_end[PERF_CUES][2];                // and where it ends it
+    float rate[PERF_CUES];                      // played this much faster than its own song had it (1: as it was)
 };
 
 static bool clip_file(const char * dir, uint32_t key, BClip * c, bool cut)
@@ -3729,6 +3745,8 @@ static bool clip_file(const char * dir, uint32_t key, BClip * c, bool cut)
     fclose(cf);
     return ok;
 }
+
+static DiscDrum * perf_finish(DiscDrum * dd, const char * rocker, const char * song, const uint32_t * keys, int role);
 
 DiscDrum * disc_perf_open(const char * rocker, const char * song, int role)
 {
@@ -3765,7 +3783,18 @@ DiscDrum * disc_perf_open(const char * rocker, const char * song, int role)
         free(dd);
         return NULL;
     }
+    return perf_finish(dd, rocker, song, keys, role);
+}
+
+// the rest of a member's performance, its cues listed (keys): their rig, the clips, where each starts and ends them
+static DiscDrum * perf_finish(DiscDrum * dd, const char * rocker, const char * song, const uint32_t * keys, int role)
+{
+    const char * dir = disc_band_dir();
+    char path[800];
     dd->role = role;
+    for (int i = 0; i < dd->n; i++)
+        if (dd->rate[i] <= 0)
+            dd->rate[i] = 1;
     // their skeleton, as their rig has it (and a guitarist's strum offset)
     snprintf(path, sizeof(path), "%ssong/%s.rig", dir, rocker);
 #ifdef __EMSCRIPTEN__
@@ -3794,20 +3823,79 @@ DiscDrum * disc_perf_open(const char * rocker, const char * song, int role)
         pose_bind(&p, &dd->s);
         pose_world(&p);
         float bx = p.wt[pel][0], bz = p.wt[pel][2];
-        for (int i = 0; i < dd->n; i++) {
-            pose_bind(&p, &dd->s);
-            pose_clip(&p, &dd->c[i], 0, false);
-            pose_world(&p);
-            dd->off[i][0] = p.wt[pel][0] - bx;
-            dd->off[i][1] = p.wt[pel][2] - bz;
-        }
+        for (int i = 0; i < dd->n; i++)
+            for (int e2 = 0; e2 < 2; e2++) {
+                pose_bind(&p, &dd->s);
+                pose_clip(&p, &dd->c[i], e2 ? (float)clip_frames(&dd->c[i]) : 0, false);
+                pose_world(&p);
+                float * o = e2 ? dd->off_end[i] : dd->off[i];
+                o[0] = p.wt[pel][0] - bx;
+                o[1] = p.wt[pel][2] - bz;
+            }
     }
     if (!ok) {
         disc_drum_close(dd);
         return NULL;
     }
-    plat_log("disc band: %s has %s's own %s (%d)", rocker, song, role ? "moments" : "performance", dd->n);
+    if (song)
+        plat_log("disc band: %s has %s's own %s (%d)", rocker, song, role ? "moments" : "performance", dd->n);
+    else
+        plat_log("disc band: %s has %d of World Tour's moments", rocker, dd->n);
     return dd;
+}
+
+DiscDrum * disc_perf_plan(const char * rocker, int role, const DiscPlan * plan, int n)
+{
+    if (!disc_band_dir() || !rocker || role < 1 || role > 3 || n <= 0)
+        return NULL;
+    DiscDrum * dd = calloc(1, sizeof(DiscDrum));
+    uint32_t keys[PERF_CUES];
+    for (int i = 0; dd && i < n && dd->n < PERF_CUES; i++) {
+        if (plan[i].rate <= 0 || plan[i].len_ms <= 0)
+            continue;
+        dd->at[dd->n] = plan[i].at;
+        dd->rate[dd->n] = plan[i].rate;
+        dd->len[dd->n] = plan[i].len_ms / 1000.0 / plan[i].rate;
+        keys[dd->n++] = plan[i].key;
+    }
+    if (!dd || !dd->n) {
+        free(dd);
+        return NULL;
+    }
+    return perf_finish(dd, rocker, NULL, keys, role);
+}
+
+int disc_moments(int role, DiscMoment * out, int max)
+{
+    const char * dir = disc_band_dir();
+    if (!dir || !out || max <= 0)
+        return 0;
+    char path[800], line[300];
+    snprintf(path, sizeof(path), "%ssong/band.txt", dir);
+#ifdef __EMSCRIPTEN__
+    plat_wait_asset(path);
+#endif
+    FILE * f = fopen(path, "r");
+    int n = 0;
+    while (f && n < max && fgets(line, sizeof(line), f)) {
+        char song[80], name[40];
+        int r, ms, lms, beat, phase;
+        unsigned k;
+        if (sscanf(line, "%79s %d %d %d %x %39s %d %d", song, &r, &ms, &lms, &k, name, &beat, &phase) != 8 || r != role)
+            continue;
+        bool dup = false;              // (the same cut of the same clip, played again in its song: once)
+        for (int i = 0; i < n && !dup; i++)
+            dup = out[i].key == k;
+        if (dup || beat < 250 || beat > 1500)
+            continue;
+        out[n].key = k;
+        snprintf(out[n].name, sizeof(out[n].name), "%s", name);
+        out[n].len_ms = lms, out[n].beat_ms = beat, out[n].phase = phase;
+        n++;
+    }
+    if (f)
+        fclose(f);
+    return n;
 }
 
 DiscDrum * disc_drum_open(const char * rocker, const char * song)
@@ -3829,7 +3917,7 @@ float disc_perf_pose(DiscDrum * dd, double t, float * mats)
     while (i > 0 && (t < dd->at[i] || (dd->len[i] >= 0 && t >= dd->at[i] + dd->len[i])))
         i--;
     double into = t - dd->at[i];
-    float f = (float)(into * 60), w = 1;
+    float f = (float)(into * 60 * dd->rate[i]), w = 1;
     int nf = clip_frames(&dd->c[i]);
     if (dd->len[i] < 0) {
         if (f > nf + 30)
@@ -3862,7 +3950,10 @@ float disc_perf_pose(DiscDrum * dd, double t, float * mats)
     pose_skin(&p, out);
     // turned to face -z, as the model's frames are (R M R, R = diag(-1, 1, -1)); a moment from its start's place
     static const float sg[3] = {-1, 1, -1};
-    float o[3] = {dd->off[i][0], 0, dd->off[i][1]};
+    // (and to its end's: what it travelled spread over it, so it ends where it began - a walk away and a slide back to
+    // the mark in the quarter second out was a jump: the user, "no teleporting")
+    float pg = nf > 0 ? fminf(1, fmaxf(0, f / nf)) : 0;
+    float o[3] = {dd->off[i][0] + (dd->off_end[i][0] - dd->off[i][0]) * pg, 0, dd->off[i][1] + (dd->off_end[i][1] - dd->off[i][1]) * pg};
     for (int bn = 0; bn < dd->s.n; bn++)
         for (int r = 0; r < 3; r++) {
             for (int c = 0; c < 3; c++)

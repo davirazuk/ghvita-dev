@@ -1238,6 +1238,10 @@ static void scene_parts(const uint8_t * d, uint32_t size, const DImg * tex, int 
             else
                 v->uv[0] = bef(b + ouv), v->uv[1] = bef(b + ouv + 4);
             u0 = fminf(u0, v->uv[0]), u1 = fmaxf(u1, v->uv[0]), v0 = fminf(v0, v->uv[1]), v1 = fmaxf(v1, v->uv[1]);
+#ifndef __vita__
+            if (getenv("GHV_MATDUMP") && tk == 0xb1efb12du)
+                fprintf(stderr, "menuscreen v %u: %.3f %.3f %.3f uv %.3f %.3f\n", i, v->p[0], v->p[1], v->p[2], v->uv[0], v->uv[1]);
+#endif
             if (pt->vl) {
                 float n[3];
                 if (npacked)
@@ -1674,7 +1678,7 @@ static bool disc_band_import(Disc * d, void (*progress)(float done, const char *
 
 // the importer's version: raised whenever it makes the venues or the band better, so a device that imported with an
 // older build imports again from the image (kept for that) after the update
-#define DISC_IMPORT_VER 21
+#define DISC_IMPORT_VER 22
 
 static void import_stamp_path(char * out, size_t n)
 {

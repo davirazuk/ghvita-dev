@@ -1542,14 +1542,16 @@ static bool wt_stage_draw_at(bool deeper)
     return true;
 }
 
-static void wt_stage_render(bool deeper)
+// the set's camera: World Tour's ui_mainmenu_camera, still (it has no motion; the menu's page is printed on the set,
+// so a drifting camera would drift the list too); deeper: the game mode screen's, further in
+static Band3DDraw wt_stage_cam(bool deeper)
 {
-    float t = (float)now_s, f[3] = {wt_stage_fwd[0], wt_stage_fwd[1], wt_stage_fwd[2]};
+    float f[3] = {wt_stage_fwd[0], wt_stage_fwd[1], wt_stage_fwd[2]};
     static const float to_game_mode[3] = {-29.75f + 28.3445f, -0.05f - 0.476313f, 5.2f - 7.19577f};
     float eye[3];
     for (int i = 0; i < 3; i++)
         eye[i] = wt_stage_eye[i] + (deeper ? to_game_mode[i] : 0);
-    float yaw = atan2f(-f[0], -f[2]) + 0.012f * sinf(t * 0.21f), pitch = asinf(f[1] < -1 ? 1 : f[1] > 1 ? -1 : -f[1]) + 0.008f * sinf(t * 0.17f);
+    float yaw = atan2f(-f[0], -f[2]), pitch = asinf(f[1] < -1 ? 1 : f[1] > 1 ? -1 : -f[1]);
     float d = 4, rad = 3.14159265f / 180, th = tanf(wt_stage_fov * 0.5f * rad);
     float cyw = cosf(yaw), syw = sinf(yaw), cp = cosf(pitch), sp = sinf(pitch);
     float fa[3] = {-syw * cp, -sp, -cyw * cp}, at[3];
@@ -1557,6 +1559,63 @@ static void wt_stage_render(bool deeper)
         at[i] = eye[i] + fa[i] * d;
     Band3DDraw cam = {.cx = SCREEN_W * 0.5f, .cy = SCREEN_H * 0.5f, .ppm = SCREEN_W / (2 * d * th), .cam_yaw = yaw, .cam_pitch = pitch,
                       .cam_dist = d, .pos = {-at[0], -at[1], -at[2]}};
+    return cam;
+}
+
+// World Tour doesn't lay its main menu over the screen: create_viewport_ui draws the whole 1280 x 720 menu into a
+// texture (CreateViewportTextureOverride, texture 0xb1efb12d) and that texture is a page in the soundcheck set, a 16:9
+// sheet 1.23 m across turned to the camera, which shows it in perspective. Its corners as the disc has them (z_soundcheck,
+// the one part with that texture: uv 0,0 / 1,0 / 1,1 / 0,1), and the 3x3 that takes our 960 x 544 page onto where the
+// camera sees them
+static const float wt_page[4][3] = {{-28.496f, 1.360f, 5.004f}, {-27.624f, 1.282f, 5.868f}, {-27.575f, 0.600f, 5.758f},
+                                    {-28.448f, 0.678f, 4.894f}};
+
+static bool wt_page_matrix(float m[16], float H[9])
+{
+    Band3DDraw cam = wt_stage_cam(false);
+    float q[4][2];
+    for (int i = 0; i < 4; i++) {
+        float ppm;
+        if (!band3d_screen(&cam, wt_page[i], &q[i][0], &q[i][1], &ppm))
+            return false;
+    }
+#ifndef __vita__
+    static int pagelog;
+    if (getenv("GHV_PAGELOG") && !pagelog++)
+        plat_log("page: %.0f %.0f | %.0f %.0f | %.0f %.0f | %.0f %.0f", q[0][0], q[0][1], q[1][0], q[1][1], q[2][0], q[2][1], q[3][0],
+                 q[3][1]);
+#endif
+    // the unit square onto the four points (Heckbert's square-to-quad), then scaled from the page's size
+    float dx1 = q[1][0] - q[2][0], dx2 = q[3][0] - q[2][0], dy1 = q[1][1] - q[2][1], dy2 = q[3][1] - q[2][1];
+    float sx = q[0][0] - q[1][0] + q[2][0] - q[3][0], sy = q[0][1] - q[1][1] + q[2][1] - q[3][1];
+    float den = dx1 * dy2 - dx2 * dy1;
+    if (fabsf(den) < 1e-6f)
+        return false;
+    float g = (sx * dy2 - dx2 * sy) / den, h = (dx1 * sy - sx * dy1) / den;
+    float a = q[1][0] - q[0][0] + g * q[1][0], b = q[3][0] - q[0][0] + h * q[3][0], c = q[0][0];
+    float d = q[1][1] - q[0][1] + g * q[1][1], e = q[3][1] - q[0][1] + h * q[3][1], f = q[0][1];
+    // (u, v) = (x / W, y / H)
+    const float W = SCREEN_W, Hh = SCREEN_H;
+    H[0] = a / W, H[1] = b / Hh, H[2] = c;
+    H[3] = d / W, H[4] = e / Hh, H[5] = f;
+    H[6] = g / W, H[7] = h / Hh, H[8] = 1;
+    // as GL's 4x4 (column-major): x' = (H0 x + H1 y + H2) / w, w = H6 x + H7 y + H8
+    const float M[16] = {H[0], H[3], 0, H[6], H[1], H[4], 0, H[7], 0, 0, 1, 0, H[2], H[5], 0, H[8]};
+    memcpy(m, M, sizeof(M));
+    return true;
+}
+
+// a point of the page where it is on the screen
+static void wt_page_point(const float H[9], float x, float y, float * sx, float * sy)
+{
+    float w = H[6] * x + H[7] * y + H[8];
+    *sx = (H[0] * x + H[1] * y + H[2]) / w;
+    *sy = (H[3] * x + H[4] * y + H[5]) / w;
+}
+
+static void wt_stage_render(bool deeper)
+{
+    Band3DDraw cam = wt_stage_cam(deeper);
     static const float lit[3] = {1.45f, 1.4f, 1.35f}, none[3] = {0, 0, 0};
     venue3d_ambient(none);
     band3d_begin(true);
@@ -1683,7 +1742,8 @@ static void main_menu(void)
         for (int i = 0; i < res.band_count && !who; i++)
             if (strncmp(res.band_names[i], "guitarist", 9) == 0)
                 who = res.band_names[i];
-        menu_rocker(2, who, band_look(2), 575, 276, 204, 0.5f, 0);
+        if (!stage)                     // (World Tour's main menu has none: create_main_menu lets every character go)
+            menu_rocker(2, who, band_look(2), 575, 276, 204, 0.5f, 0);
     }
     if (res.logo && !stage) {           // (World Tour's set has its own logo hung over the list: one, not two)
         gfx_sprite(&(Sprite){res.logo, 0, 0, 1, 1, 512, 330}, 34, 12, 196, 126, WHITE);
@@ -1694,22 +1754,39 @@ static void main_menu(void)
     bool wt_look = !stage && wt_ui(WTUI_BOX) && wt_ui(WTUI_BANNER);
     // World Tour's own list (guitar_main_menu.qb): no box, each word on its own step out from a middle line (its
     // container_pos offsets), 200 grey till chosen, the chosen one in its fire face
+    // (on World Tour's 1280 x 720 page: from (640, 100) down 85 a word, each stepped -160, 0, 20, -60, 0, -40, 0, -40;
+    // here on our 960 x 544 page, its ten words closer together to fit)
     static const float stagger[10] = {-120, 0, 15, -45, 0, -30, 0, -30, 10, -15};
-    const float mid = 300, top = 150, step = 35;
+    const float mid = SCREEN_W / 2, top = 75, step = n > 1 ? fminf(64, (SCREEN_H - 30 - top) / (n - 1)) : 64;
+    float page[16], H[9];
+    bool on_page = stage && wt_page_matrix(page, H);
     if (stage) {
         Font * fire = res.fire ? res.fire : res.title;
         for (int i = 0; i < n; i++) {
-            float y = top + i * step, x = mid + stagger[i] * 0.6f;
+            float y = top + i * step, x = mid + stagger[i];
             bool on = i == menu_index;
-            tap_item(0, y - 4, 520, step, i - menu_index);
+            if (on_page) {
+                // where the word lands on the screen, to touch
+                float x0, y0, x1, y1, x2, y2, x3, y3;
+                wt_page_point(H, x - 260, y - 8, &x0, &y0);
+                wt_page_point(H, x + 260, y - 8, &x1, &y1);
+                wt_page_point(H, x + 260, y + step - 8, &x2, &y2);
+                wt_page_point(H, x - 260, y + step - 8, &x3, &y3);
+                float lx = fminf(fminf(x0, x1), fminf(x2, x3)), rx = fmaxf(fmaxf(x0, x1), fmaxf(x2, x3));
+                float ty = fminf(fminf(y0, y1), fminf(y2, y3)), by = fmaxf(fmaxf(y0, y1), fmaxf(y2, y3));
+                tap_item(lx, ty, rx - lx, by - ty, i - menu_index);
+                gfx_2d_matrix(page);
+            } else
+                tap_item(0, y - 4, 520, step, i - menu_index);
             if (on) {
                 // a dark breath behind it, as World Tour's lit words sit on its dim set
                 const Sprite * glow = atlas_get(res.game, "glow");
-                float w = font_width(fire, items[i], 46);
-                gfx_sprite(glow, x - w * 0.75f, y - 30, w * 1.5f, 104, RGBA(0, 0, 0, 170));
-                font_draw_shadow(fire, items[i], x, y - 8, 46, WHITE, ALIGN_CENTER);
+                // (on World Tour's page the words are big, its 85 px apart of 720: its own size there)
+                float big = on_page ? 58 : 46, wb = font_width(fire, items[i], big);
+                gfx_sprite(glow, x - wb * 0.75f, y - 30, wb * 1.5f, big * 2.25f, RGBA(0, 0, 0, 170));
+                font_draw_shadow(fire, items[i], x, y - (on_page ? 12 : 8), big, WHITE, ALIGN_CENTER);
             } else
-                font_draw_shadow(res.title, items[i], x, y, 32, RGBA(200, 200, 200, 250), ALIGN_CENTER);
+                font_draw_shadow(res.title, items[i], x, y, on_page ? 42 : 32, RGBA(200, 200, 200, 250), ALIGN_CENTER);
             if (i == M_DAILY && songs_count()) {
                 char d[32] = "";
                 int st = daily_streak();
@@ -1717,10 +1794,13 @@ static void main_menu(void)
                     snprintf(d, sizeof(d), "done  %d day%s", st, st == 1 ? "" : "s");
                 else if (st)
                     snprintf(d, sizeof(d), "%d day streak", st);
-                font_draw_shadow(res.ui, d, x + font_width(on ? fire : res.title, items[i], on ? 46 : 32) / 2 + 14, y + 10, 18,
+                font_draw_shadow(res.ui, d, x + font_width(on ? fire : res.title, items[i], on ? (on_page ? 58 : 46) : (on_page ? 42 : 32)) / 2 + 14,
+                                 y + 10, on_page ? 24 : 18,
                                  daily_done_today() ? RGBA(130, 230, 130, 255) : RGBA(255, 220, 150, 255), ALIGN_LEFT);
             }
         }
+        if (on_page)
+            gfx_2d();
     }
     if (wt_look) {
         wt_ui_draw(WTUI_BOX, -40, 138, 520, 380, RGBA(255, 255, 255, 235));
@@ -1760,14 +1840,19 @@ static void main_menu(void)
         // today's song: its cover over the logo's corner, its name under
         const Song * ds = songs_get(daily_pick());
         Tex * th = thumb_get(ds);
+        // (on World Tour's set: low on the left, clear of its page and its logo)
+        const float cx = stage ? 24 : 646, cy = stage ? 296 : 186;
         if (th) {
-            gfx_rect(646, 186, 128, 128, RGBA(0, 0, 0, 200));
-            gfx_sprite(&(Sprite){th, 0, 0, 1, 1, 120, 120}, 650, 190, 120, 120, WHITE);
-            gfx_rect(646, 186, 128, 2, RGBA(255, 210, 90, 255));
+            gfx_rect(cx, cy, 128, 128, RGBA(0, 0, 0, 200));
+            gfx_sprite(&(Sprite){th, 0, 0, 1, 1, 120, 120}, cx + 4, cy + 4, 120, 120, WHITE);
+            gfx_rect(cx, cy, 128, 2, RGBA(255, 210, 90, 255));
         }
         char d[240];
         snprintf(d, sizeof(d), "Today: %s - %s", ds->name, ds->artist);
-        font_draw_fit(res.ui, d, 710, 318, 20, 420, RGBA(255, 230, 160, 255), ALIGN_CENTER);
+        if (stage)
+            font_draw_fit(res.ui, d, cx, cy + 134, 20, 380, RGBA(255, 230, 160, 255), ALIGN_LEFT);
+        else
+            font_draw_fit(res.ui, d, 710, 318, 20, 420, RGBA(255, 230, 160, 255), ALIGN_CENTER);
     }
     // who's playing: their card, their rank, their stars and medals
     {
@@ -1797,7 +1882,10 @@ static void main_menu(void)
     }
     char t[200], now[160];
     snprintf(t, sizeof(t), "%d %s", songs_count(), songs_count() == 1 ? "song" : "songs");
-    font_draw_shadow(res.ui, t, 244, 112, 20, RGBA(220, 220, 220, 255), ALIGN_LEFT);
+    if (stage)
+        font_draw_shadow(res.ui, t, 24, 466, 20, RGBA(220, 220, 220, 255), ALIGN_LEFT);    // (off World Tour's logo)
+    else
+        font_draw_shadow(res.ui, t, 244, 112, 20, RGBA(220, 220, 220, 255), ALIGN_LEFT);
     // which build this is: a card can quietly keep an old one
     {
         char b[200];
