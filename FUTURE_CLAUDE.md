@@ -75,6 +75,9 @@ venues when star power active, research".
   black sheet over half the WT logo). The rest of the logo ("World Tour") was hidden by the set's fire sheets (parts
   0-2, shader 9224d2a1 = a 9x9 30 fps flipbook, name unknown): mostly transparent but writing depth. Import now makes
   them flipbooks with blend 0x0b (added, no depth). DISC_UI_VER 7. GHV_V3ONLY="lo hi" + GHV_V3LOG found them.
+- Light show beams (venue3d_draw_beams): were 0.55 alpha a face, 30 of WT's house lights (2.5 m wide at the end)
+  stacking into solid yellow/green slabs over the band. Now face^2 squared again x 0.16, faded out within 1.5-5 m
+  of the lens. GHV_NOBEAMS / GHV_BEAMLOG to test. Plug In Baby frame 680 at scifi is the worst case.
 - Drummer (user: "she did not drum correctly and her idle animation is completely fucked"), import version 23:
   the 6 drum clips are World Tour's whole beat loops (Drum_Andy_StandardLP_{SS,HS,T1S,C2S,T3S,RS}_100_01), the bake
   cut 8 frames of each as one-arm "strokes" (other arm dead at the knee, head turned each clip's own way). Now

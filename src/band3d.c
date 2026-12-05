@@ -3135,7 +3135,12 @@ void venue3d_draw_beams(const Band3DDraw * cam, const float (*pos)[3], const flo
                 float e[3] = {eye[0] - v[0], eye[1] - v[1], eye[2] - v[2]};
                 float el2 = e[0] * e[0] + e[1] * e[1] + e[2] * e[2] + 1e-10f;
                 float dn = nrm[0] * e[0] + nrm[1] * e[1] + nrm[2] * e[2];
-                float a = fade[r] * (dn * dn / el2) * 0.55f;    // (face squared: no square root needed)
+                // (fainter, and gone where it passes the lens: thirty of them at 0.55 a face, near and far side added,
+                // came out as solid yellow and green slabs across the band - the user: "lightning still fucked")
+                float el = sqrtf(el2), near = (el - 1.5f) / 3.5f;
+                near = near < 0 ? 0 : near > 1 ? 1 : near;
+                float face = dn * dn / el2;     // (squared again: a shaft with soft edges, not a cloud the cone's width)
+                float a = fade[r] * face * face * 0.16f * near * near;
                 int A = (int)(a * 255);
                 c4[vi] = rgb | (uint32_t)(A > 255 ? 255 : A) << 24;
             }
