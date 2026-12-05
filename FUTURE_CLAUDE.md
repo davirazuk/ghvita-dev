@@ -15,11 +15,20 @@
 - The card's ux0:data/ghvita/update.txt holds a GitHub token in plain text: tell the user, don't use it.
 - Skinned venue parts (fl & 0x80): counted with GHV_FXDUMP over all 18 zones: none is on stage in a song (all are
   encore/script objects, already skipped by sector there == 0). Not a gap; drop it from the venue list.
-- Per-song band clips (<song>_performance band_playclip, 1164 cues in 81 songs): the clips are in the song's own
-  pak (type 0x745dcd45): a GSB_X_<SONG> clip is gsb_g_x / gsb_s_x / gsb_b_x (or gsb_x_g/_s/_b) + _c01/_c02 cameras;
-  G_/S_ ones one member, the name itself. StartFrame/endframe at 30 fps. Body clips total 209 MB on the disc,
-  singer facial (GH4_Singer_*) 275 MB: too much for the bake (~120 MB even trimmed to the cued ranges). NEEDS THE
-  USER'S CALL: bake it (+~120 MB update) or import-only (devices that imported their own disc). Not started.
+- Per-song band moments: DONE (import 20). The user's call: "i want all working only with updates", and "it's not
+  hard to make size not increase much": baked, 29 MB. 1023 moments (singer 478, guitarist 365, bassist 180) in 62
+  songs, each member's part cut to the frames played (song/clips/<key>.bka, BKA2: per bone, keys from the last before
+  the start to the first after the end, a key the ones either side give within 0.57 deg / 3 mm dropped, a still
+  track one key, rotations 3 x int16 + w from them, translations int16 / 4096, frames int16 half-frames). Whole
+  clips were 209 MB, cut as floats 82 MB. song/band.txt: "<song> <role 1 singer 2 guitar 3 bass> <ms> <len ms> <key>".
+  Importer: dbg.pak's strings make a key->name table (dbg_names_load, 199k names) for the cue's Clip (GSB_Jam02_
+  Overkill -> gsb_g_jam02 ...); band_moments() in song_anims_read. Runtime: DiscDrum is now every member's
+  (disc_perf_open(rocker, song, role), disc_perf_pose returns the weight: in/out over 0.25 s); game.c G.perf[4]
+  replaced G.drum_perf. The moment's pose is mixed over the loop (fb = BAND3D_LIVE, wb = weight), the chart's fret
+  hand off for it, guitarists through fit_guitar/reach/reach_strum, singer mic_in_hand. A GSB moment is in World
+  Tour's stage space (bassist's pelvis 3 m off): offset by where the clip starts its pelvis (DiscDrum.off), so
+  each starts on their own mark. GHV_NOMOMENTS=1 turns them off for tests. Checked on Overkill 17-26 s (all three
+  jump-sing to the drummer). Not done: facial (275 MB), cameras (_c01/_c02), the drum's own moments (d_solo_moment).
 
 
 ## 2026-12-05 (night, a local session on the user's CachyOS PC): sharper posters

@@ -46,5 +46,9 @@ DiscDrum * disc_drum_open(const char * rocker, const char * song);
 int disc_drum_bones(const DiscDrum * dd);
 bool disc_drum_pose(DiscDrum * dd, double t, float * mats);
 void disc_drum_close(DiscDrum * dd);
+// the same for the singer (role 1), the guitarist (2), the bassist (3): their moments in the song (World Tour's
+// band_playclip). disc_perf_pose: how much of the pose is the moment's (0: none now, 1: all; in and out of it)
+DiscDrum * disc_perf_open(const char * rocker, const char * song, int role);
+float disc_perf_pose(DiscDrum * dd, double t, float * mats);
 bool disc_song_frames(const char * rocker, const char * song, int role, bool female, int nbones, int nframes,
                       const int32_t * lbone, int nl, float * mats, float * lay);

@@ -241,7 +241,8 @@ static struct {
     Tex * band[4];                      // drummer, vocalist, guitarist, bassist
     Tex * band_alt[4];                  // their wilder loops, for the big sections (NULL: none)
     Band3D * band3d[4];                 // their 3D models, drawn instead (NULL: the pictures)
-    DiscDrum * drum_perf;               // the drummer's own performance in this song (World Tour's capture), or NULL
+    DiscDrum * perf[4];                 // each member's own performance in this song (World Tour's: the drummer's
+                                        // whole-song capture, the others' moments), or NULL
     // the 3D band's director: a cut to one of them as Guitar Hero's camera has them (cine_shot >= 0), or the whole
     // stage (-1); who it's on, the beat it cut on and how many beats it holds, which side of the board they're on
     int cine_shot, cine_who, cine_slot;
@@ -602,14 +603,14 @@ static void pick_band(const Song * song, uint32_t h)
         // own when nothing's chosen; they were always World Tour's own, so ROCKERS' colours never reached a song)
         bool wt = res.band_disc[pick] && !own;
         G.band3d[r] = cfg.band_pictures && !wt ? NULL : res_band3d(r, own ? "custom" : res.band_names[pick], band_look(r));
-        if (r == 0) {
-            disc_drum_close(G.drum_perf);
-            G.drum_perf = NULL;
+        {
+            disc_drum_close(G.perf[r]);
+            G.perf[r] = NULL;
 #ifndef __vita__
-            if (!getenv("GHV_NODRUMPERF"))      // tests: the grooves and strokes in every song
+            if (!getenv(r ? "GHV_NOMOMENTS" : "GHV_NODRUMPERF"))     // tests: their own moves all song
 #endif
                 if (G.band3d[r] && wt && song && !strncmp(song->source, "ghwt:", 5))
-                    G.drum_perf = disc_drum_open(res.band_names[pick], song->source + 5);
+                    G.perf[r] = disc_perf_open(res.band_names[pick], song->source + 5, r);
         }
         if (G.band3d[r] && wt && r >= 1)
             // a World Tour song: the guitarist and the bassist play its own loop, as World Tour has them
@@ -3822,10 +3823,10 @@ static void draw_band(double beat)
             // the drummer's own performance in this song (World Tour's motion capture of the whole song): him as World
             // Tour has him, the song's time, every frame (the grooves and strokes are for the songs without one)
             bool perf = false;
-            if (r == 0 && G.drum_perf && jump_f < 0 && disc_drum_bones(G.drum_perf) <= band3d_bones(m3)) {
+            if (r == 0 && G.perf[0] && jump_f < 0 && disc_drum_bones(G.perf[0]) <= band3d_bones(m3)) {
                 float * live = band3d_live(m3);
-                if (live && disc_drum_pose(G.drum_perf, G.t + BAND_LEAD, live)) {
-                    band3d_live_done(m3, live, disc_drum_bones(G.drum_perf));
+                if (live && disc_drum_pose(G.perf[0], G.t + BAND_LEAD, live)) {
+                    band3d_live_done(m3, live, disc_drum_bones(G.perf[0]));
                     d3.live = live;
                     d3.fa = d3.fb = BAND3D_LIVE;
                     d3.wb = 0;
@@ -3953,7 +3954,27 @@ static void draw_band(double beat)
                         d3.w2 = 0.001f;         // (0 is "no second pair")
                 }
             }
-            if (r >= 2 && jump_f < 0 && f < 48 && band3d_has_hands(m3)) {
+            // their moment in the song (World Tour's band_playclip: a jam together, a kick, the singer at the camera):
+            // its pose mixed over their own moves, in and out of it over a quarter second
+            bool moment = false;
+            if (r >= 1 && G.perf[r] && jump_f < 0 && G.t > 0 && disc_drum_bones(G.perf[r]) <= band3d_bones(m3)) {
+                float * live = band3d_live(m3);
+                float w = live ? disc_perf_pose(G.perf[r], G.t + BAND_LEAD, live) : 0;
+                if (w > 0) {
+                    band3d_live_done(m3, live, disc_drum_bones(G.perf[r]));
+                    d3.live = live;
+                    if (w >= 0.999f)
+                        d3.fa = BAND3D_LIVE;
+                    d3.fb = BAND3D_LIVE;
+                    d3.wb = w;
+                    d3.w2 = 0;
+                    d3.spline = false;
+                    d3.alt_b = false;
+                    d3.nod *= 1 - w;
+                    moment = true;
+                }
+            }
+            if (r >= 2 && jump_f < 0 && f < 48 && band3d_has_hands(m3) && !moment) {
                 // the fret hand goes where the notes are: green by the nut, orange up by the body, a finger for a
                 // single note and a barre for a chord, the hand open while the part rests. It starts for the next
                 // note a moment before it lands
@@ -4058,8 +4079,11 @@ static void draw_band(double beat)
                     d3.hands.ga = -1;           // (the fret hand back on the chart once they're in the loop)
                 } else if (jump_f < 0) {
                     bool second = d3.wb >= 0.5f;
-                    bp->rest_f = second ? d3.fb : d3.fa;
-                    bp->rest_alt = second ? d3.alt_b : d3.alt_a;
+                    int rf = second ? d3.fb : d3.fa;
+                    if (rf != BAND3D_LIVE) {    // (a moment's pose is this frame's only: their own loop's instead)
+                        bp->rest_f = rf;
+                        bp->rest_alt = second ? d3.alt_b : d3.alt_a;
+                    }
                 }
             }
 #ifndef __vita__
