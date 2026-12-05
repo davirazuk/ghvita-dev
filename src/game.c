@@ -2080,9 +2080,10 @@ static CineCam cine_cam(double beat)
                 d += f[k] * f[k];
             }
             d = sqrtf(d);
-            d = d < 0.3f ? 0.3f : d;
+            float fl = d < 1e-4f ? 1e-4f : d;
             for (int k = 0; k < 3; k++)
-                f[k] /= d;
+                f[k] /= fl;
+            d = d < 0.9f ? 0.9f : d;     // (never inside a head: the drummer's shots stood the lens in his face)
             sx = rc->sox, sy = rc->soy;
             // the highway's far end is about 42% down: the venue's camera sometimes puts a chest or waist lower, and
             // the gems cover it. The low full-body and the whole-stage shots are the exceptions (the board is expected)
@@ -2243,9 +2244,10 @@ static void wt_frame(void)
             d += t[i] * t[i];
         }
         d = sqrtf(d);
-        d = d < 0.3f ? 0.3f : d;
+        float tl = d < 1e-4f ? 1e-4f : d;
         for (int i = 0; i < 3; i++)
-            t[i] /= d;
+            t[i] /= tl;
+        d = d < 0.9f ? 0.9f : d;     // (never inside a head: the drummer's shots stood the lens in his face)
         float yt = atan2f(-t[0], -t[2]), pt = asinf(t[1] < -1 ? 1 : t[1] > 1 ? -1 : -t[1]);
         // the lens turned off them so they land at (sx, sy) (x right, y down): right of the middle means the lens looks
         // left of them, below it means the lens looks above them

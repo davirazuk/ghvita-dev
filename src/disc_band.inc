@@ -2870,6 +2870,17 @@ static void song_anims_read(Disc * d)
 }
 
 
+// A song's own loop is one performer's motion capture, for everyone: its hair and coat-tail bones (95-111) are that
+// performer's, and turned this rocker's hair and tails as they were his - twisted, stretched off the head. Theirs as
+// they hang (the bind) instead
+static void keep_hair(BPose * p, const BSke * s)
+{
+    for (int b = 95; b <= 111 && b < s->n; b++) {
+        memcpy(p->lq[b], s->q[b], sizeof(p->lq[b]));
+        memcpy(p->lt[b], s->t[b], sizeof(p->lt[b]));
+    }
+}
+
 // a guitarist's frames and fret-hand layers from another loop, as build_rocker makes them from its own: the same
 // strum, chord and fret places, the layers on the model's own layer bones. Out as the model holds them (turned to face
 // -z): mats [steps*3+16][s->n][12], layers [steps][LFRETS][1][nl][12]
@@ -2902,6 +2913,7 @@ static bool guitar_frames(const BSke * s, const BClip * loop, const BClip * stru
         for (int j = 0; j < 3; j++) {
             pose_bind(&p, s);
             pose_clip(&p, loop, (float)st + (float)k * SPAN / steps, false);
+            keep_hair(&p, s);
             pose_clip(&p, chord, 0, true);
             pose_clip(&p, strum, sf[j], true);
             if (fpb >= 0)
@@ -2923,6 +2935,7 @@ static bool guitar_frames(const BSke * s, const BClip * loop, const BClip * stru
         for (int i = 0; i < LFRETS; i++) {
             pose_bind(&p, s);
             pose_clip(&p, loop, (float)st + (float)k * SPAN / steps, false);
+            keep_hair(&p, s);
             pose_clip(&p, chord, 0, true);
             pose_clip(&p, strum, sf[1], true);
             if (fpb >= 0)
@@ -2956,6 +2969,7 @@ static bool singer_frames(const BSke * s, const BClip * loop, float * out_mats, 
             f = fmodf(f, (float)len);       // (past the clip's end it held its last frame: round to its start)
         pose_bind(&p, s);
         pose_clip(&p, loop, f, false);
+        keep_hair(&p, s);
 #ifndef __vita__
         if (!getenv("GHV_NOREACH"))
 #endif

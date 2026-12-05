@@ -3206,7 +3206,7 @@ void band3d_song(Band3D * m, const char * rocker, const char * song)
     // the usual 16-step one; a singer's as the model has it
     // (its fret-hand layers as many as its steps: the import's layout, 4 places along the neck x one hand shape)
     int nf = role >= 2 && m->nframes == 64 && (!m->lbones || (m->lg == 16 && m->lp == 4 && m->lc == 1)) ? 48 * 3 + 16
-             : role == 1 && m->nframes == 64 ? 64 + 3 * 32      // the singer: four bars of the song's singing, not one
+             : role == 1 && m->nframes == 64 ? 64 + 7 * 32      // the singer: eight bars of the song's singing, not one
                                              : m->nframes;
 #ifndef __vita__
     if (getenv("GHV_STEPS16"))
