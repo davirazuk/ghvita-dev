@@ -2765,12 +2765,13 @@ static int highways_import(Disc * d)
         for (int i = 0; i < ne; i++)
             if (e[i].type == qb(".tex"))
                 ni += tex_dict(e[i].data, e[i].size, im + ni, 64 - ni);
-        // the skin: the dictionary's biggest picture, taller than wide (not a 32 x 32 swatch: Axel's pack has one)
+        // the skin: the dictionary's biggest picture, taller than wide
         int best = -1;
         for (int i = 0; i < ni; i++)
-            if (im[i].h >= im[i].w && im[i].h >= 64 && (best < 0 || im[i].w * im[i].h > im[best].w * im[best].h))
+            if (im[i].h >= im[i].w && (best < 0 || im[i].w * im[i].h > im[best].w * im[best].h))
                 best = i;
-        if (best >= 0 && img_decode(&im[best]) && im[best].rgba) {
+        // (a 32 x 32 swatch isn't a highway: Axel's pack has one, and his highway came out a white sheet)
+        if (best >= 0 && img_decode(&im[best]) && im[best].rgba && im[best].w >= 64 && im[best].h >= 64) {
             char out[700];
             snprintf(out, sizeof(out), "%shw_%s.png", dir, who);
             if (stbi_write_png(out, im[best].w, im[best].h, 4, im[best].rgba, im[best].w * 4))
