@@ -1,6 +1,20 @@
 # FUTURE_CLAUDE.md — read this before working on this repo
 
 
+## 2026-12-05 (later): teleporting band, singers, Ozzy, hair, browser saves
+
+- Teleporting: draw_band chose the loop speed afresh each frame; a 150 bpm song flipped it every frame (static speed with
+  hysteresis 62..165 now, reset at song start). Measured with GHV_BONELOG=vocalist (hand jumps per frame).
+- Singers all use their own loop (handheld mic); the songs' "vocals" loops are stand loops (compared 6 + Ozzy).
+- Hair 95-103 = head's skin matrix (pinned; GHV_HAIRSWING=1 old way): broken shards/black hole at the back of Ozzy's hair.
+- Women on guitar/bass keep own loop (sex = rig header int 3). Close-ups' soft background off (GHV_SOFT tests).
+- Drum sticks (bones 112/113 in the drummer's skeleton) stay 12-16 cm from the palms in every baked frame: grip is the
+  bake's, not broken.
+- Browser (site index.html, edited by hand, not by a workflow): starter songs moved to /starter/songs (packs still
+  load, the game never looks there), /data mounted as IDBFS in Module.preRun (syncfs every 4 s and on pagehide) - the
+  page had no saving at all before. The Web workflow only swaps ghvita.js/wasm and ?v=, so this stays.
+
+
 ## 2026-12-05: the ISO in the cloud, Vita link fix, blinking, hair, arms
 
 - THE DISC: release "ghwt360-iso" of davirazuk/ghvita-dev holds GHWT360.iso in 40 parts (+ manifest with sha256).
