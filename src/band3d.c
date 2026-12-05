@@ -3235,7 +3235,9 @@ void band3d_song(Band3D * m, const char * rocker, const char * song)
     }
     // (and Ozzy keeps his own: World Tour gives him his own moves, a handheld mic and no stand - the songs' singing
     // loops are stand singers', and put a stand through him with the mic away from his mouth)
-    if (!song[0] || role < 0 || (role >= 2 && m->female) || (role == 1 && strstr(rocker, "ozzy")))
+    // (every singer: their own moves with a handheld mic, as Ozzy - side by side, the songs' stand-singing loops threw
+    // their arms out with the mic away from their mouths, for all six compared)
+    if (!song[0] || role < 0 || (role >= 2 && m->female) || role == 1)
         return;
     // a guitarist's or bassist's loop at 48 steps a bar (every third of World Tour's frames), when the model's own is
     // the usual 16-step one; a singer's as the model has it
