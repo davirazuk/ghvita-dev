@@ -261,6 +261,8 @@ static struct {
     float wt_eye[3];
     Tex * venue_blur;                   // the venue out of focus, behind a close shot (when it has no model)
     Venue3D * venue3d;                  // the venue as a model: what's behind a close shot
+    float tesla[16][3];                 // the venue's Tesla nodes (World Tour's Star Power lightning strikes them)
+    int ntesla;
     float cine_at[3];                   // what the camera's on, in the stage's axes (from the floor under the drummer)
     const float (*marks)[3];
     // the camera's shots of the venue (tools/venues.py SHOTS): 0 the wide one, then stage left, stage right, low front
@@ -740,6 +742,17 @@ static void pick_venue(const Song * song)
 #endif
             G.cine_real = -1;
             G.wt = G.venue3d && wtcam_load(zone);
+            G.ntesla = 0;
+            if (G.venue3d && disc_venue_dir()) {
+                char tp[600], line[128];
+                snprintf(tp, sizeof(tp), "%s%s.tsl", disc_venue_dir(), zone);
+                FILE * tf = fopen(tp, "r");
+                while (tf && G.ntesla < 16 && fgets(line, sizeof(line), tf))
+                    if (sscanf(line, "%f %f %f", &G.tesla[G.ntesla][0], &G.tesla[G.ntesla][1], &G.tesla[G.ntesla][2]) == 3)
+                        G.ntesla++;
+                if (tf)
+                    fclose(tf);
+            }
             if (!(G.venue3d && ls_load(zone)))
                 ls_load(NULL);          // (none: the game's own lighting)
             if (!(G.venue3d && wtcrowd_load(zone)))
@@ -938,6 +951,152 @@ static void band_wander(double beat)
 static int member_me(void)
 {
     return G.part_id == PART_DRUMS ? 0 : G.part_id == PART_VOCALS ? 1 : G.part_id == PART_BASS ? 3 : 2;
+}
+
+// ---- Star Power's lightning, as World Tour has it (Do_StarPower_TeslaFX): two to four arcs from the player's
+// instrument (a guitar's body or fret hand, the drummer's hands, the singer's mic) to the venue's Tesla nodes, each
+// struck again after 0.1 to 1 s at a node picked afresh; and gp_starpower_teslalightning01's sparks off the instrument
+// (24 a second, 0.2 s each, 4 to 4.5 m/s every way). In the venue's own space, after its light beams
+static uint32_t tesla_hash(uint32_t x)
+{
+    x ^= x >> 16;
+    x *= 0x7feb352du;
+    x ^= x >> 15;
+    x *= 0x846ca68bu;
+    return x ^ (x >> 16);
+}
+
+static float tesla_rand(uint32_t k)
+{
+    return (tesla_hash(k) & 0xffffff) / (float)0xffffff;
+}
+
+static void draw_tesla(const Band3DDraw * cam)
+{
+#ifndef __vita__
+    static int tlog;
+    if (getenv("GHV_TESLALOG") && tlog++ % 60 == 0)
+        plat_log("tesla: sp %d nodes %d venue %d band %d", G.sp_active, G.ntesla, G.venue3d != NULL, G.band[member_me()] != NULL);
+#endif
+    if (!G.sp_active || G.ntesla <= 0 || !G.venue3d)
+        return;
+    const Sprite * glow = atlas_get(res.game, "glow");
+    if (!glow)
+        return;
+    int r = member_me();
+    if (!G.band[r])
+        return;
+    const float * mk = venue3d_mark(G.venue3d, r);
+    static const float up[4] = {1.05f, 1.5f, 1.0f, 1.0f};
+    float from[3] = {mk[0], mk[1] + up[r], mk[2]};
+#ifndef __vita__
+    if (getenv("GHV_TESLALOG") && tlog % 60 == 1)
+        plat_log("tesla: %d nodes, from %.2f %.2f %.2f, first %.2f %.2f %.2f", G.ntesla, from[0], from[1], from[2], G.tesla[0][0],
+                 G.tesla[0][1], G.tesla[0][2]);
+#endif
+    // the lens, for strips that face it
+    float cp = cosf(cam->cam_pitch), sp = sinf(cam->cam_pitch), cy = cosf(cam->cam_yaw), sy = sinf(cam->cam_yaw);
+    float f[3] = {-sy * cp, -sp, -cy * cp}, eye[3];
+    for (int c = 0; c < 3; c++)
+        eye[c] = -cam->pos[c] - f[c] * cam->cam_dist;
+    enum { MAXQ = 400, SEGS = 16 };
+    static float q[MAXQ * 4][3], uv[MAXQ * 4][2];
+    static uint32_t col[MAXQ * 4];
+    int nq = 0;
+    float um = (glow->u0 + glow->u1) * 0.5f, vm = (glow->v0 + glow->v1) * 0.5f;
+    // a strip from a to b, w wide, facing the lens (soft across: the glow's middle row)
+    #define TESLA_STRIP(A, B, W, C)                                                                                  \
+        do {                                                                                                         \
+            if (nq >= MAXQ)                                                                                          \
+                break;                                                                                               \
+            float d_[3], v_[3], s_[3];                                                                               \
+            for (int c = 0; c < 3; c++)                                                                              \
+                d_[c] = (B)[c] - (A)[c], v_[c] = (A)[c] - eye[c];                                                    \
+            s_[0] = d_[1] * v_[2] - d_[2] * v_[1], s_[1] = d_[2] * v_[0] - d_[0] * v_[2], s_[2] = d_[0] * v_[1] - d_[1] * v_[0]; \
+            float l_ = sqrtf(s_[0] * s_[0] + s_[1] * s_[1] + s_[2] * s_[2]);                                         \
+            if (l_ < 1e-6f)                                                                                          \
+                break;                                                                                               \
+            for (int c = 0; c < 3; c++)                                                                              \
+                s_[c] *= (W) * 0.5f / l_;                                                                            \
+            for (int c = 0; c < 3; c++) {                                                                            \
+                q[nq * 4][c] = (A)[c] - s_[c], q[nq * 4 + 1][c] = (A)[c] + s_[c];                                    \
+                q[nq * 4 + 2][c] = (B)[c] + s_[c], q[nq * 4 + 3][c] = (B)[c] - s_[c];                                \
+            }                                                                                                        \
+            uv[nq * 4][0] = glow->u0, uv[nq * 4 + 1][0] = glow->u1, uv[nq * 4 + 2][0] = glow->u1, uv[nq * 4 + 3][0] = glow->u0; \
+            for (int k = 0; k < 4; k++)                                                                              \
+                uv[nq * 4 + k][1] = vm, col[nq * 4 + k] = (C);                                                       \
+            nq++;                                                                                                    \
+        } while (0)
+    // each arc's strikes: a new node and a new shape after 0.1 to 1 s (a strike's slot from its own clock)
+    static double strike_at[4];
+    static uint32_t strike_n[4];
+    int arcs = 2 + (int)(tesla_rand(0x51u + (uint32_t)(G.t / 2)) * 2.99f);
+    uint32_t flick = (uint32_t)(G.t * 30);          // the bolt's kinks redrawn 30 times a second
+    for (int a = 0; a < arcs; a++) {
+        if (G.t < strike_at[a] - 2 || G.t >= strike_at[a]) {
+            strike_n[a]++;
+            strike_at[a] = G.t + 0.1 + 0.9 * tesla_rand(strike_n[a] * 7919u + (uint32_t)a);
+        }
+        const float * to = G.tesla[tesla_hash(strike_n[a] * 31u + (uint32_t)a * 977u) % (uint32_t)G.ntesla];
+        float d[3] = {to[0] - from[0], to[1] - from[1], to[2] - from[2]};
+        float len = sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+        if (len < 0.3f)
+            continue;
+        // two axes across the bolt for its kinks
+        float ax[3] = {-d[2], 0, d[0]}, al = sqrtf(ax[0] * ax[0] + ax[2] * ax[2]);
+        if (al < 1e-4f)
+            ax[0] = 1, ax[2] = 0, al = 1;
+        for (int c = 0; c < 3; c++)
+            ax[c] /= al;
+        float ay[3] = {d[1] * ax[2] - d[2] * ax[1], d[2] * ax[0] - d[0] * ax[2], d[0] * ax[1] - d[1] * ax[0]};
+        for (int c = 0; c < 3; c++)
+            ay[c] /= len;
+        // lightning's shape: each stretch's middle pushed aside, half as far each time (midpoint displacement),
+        // small kinks on bigger ones; the ends held at the instrument and the node
+        float pts[SEGS + 1][3];
+        for (int c = 0; c < 3; c++)
+            pts[0][c] = from[c], pts[SEGS][c] = to[c];
+        uint32_t seed = (flick * 131u + (uint32_t)a * 7u + strike_n[a] * 3u) * 977u;
+        float amp = fminf(0.09f * len, 0.7f);
+        for (int step = SEGS / 2; step >= 1; step /= 2, amp *= 0.55f)
+            for (int k = step; k < SEGS; k += step * 2) {
+                uint32_t h = seed + (uint32_t)k * 2654435761u;
+                float jx = (tesla_rand(h) - 0.5f) * 2, jy = (tesla_rand(h ^ 0x9e3779b9u) - 0.5f) * 2;
+                for (int c = 0; c < 3; c++)
+                    pts[k][c] = (pts[k - step][c] + pts[k + step][c]) * 0.5f + (ax[c] * jx + ay[c] * jy) * amp;
+            }
+        // flickering: each bolt's brightness jumps from frame to frame
+        float fl = 0.65f + 0.35f * tesla_rand(seed ^ 0xabcdu);
+        for (int k = 0; k < SEGS; k++) {
+            TESLA_STRIP(pts[k], pts[k + 1], 0.55f, RGBA(60, 110, 255, (int)(120 * fl)));    // the blue glow round it
+            TESLA_STRIP(pts[k], pts[k + 1], 0.16f, RGBA(140, 190, 255, (int)(210 * fl)));   // its bright sheath
+            TESLA_STRIP(pts[k], pts[k + 1], 0.045f, RGBA(255, 255, 255, 255));              // the white-hot core
+        }
+    }
+    // the sparks off the instrument: streaks flying out, each 0.2 s
+    for (int k = 0; k < 6; k++) {
+        double born = floor(G.t * 24) / 24 - k / 24.0;
+        float age = (float)(G.t - born);
+        if (age < 0 || age > 0.2f)
+            continue;
+        uint32_t h = (uint32_t)(born * 24) * 2654435761u;
+        float th = tesla_rand(h) * 6.2831853f, z = tesla_rand(h ^ 0x5bd1e995u) * 2 - 1, rr = sqrtf(1 - z * z);
+        float dir[3] = {rr * cosf(th), z, rr * sinf(th)}, v = 4 + 0.5f * tesla_rand(h + 1);
+        float head[3], tail[3];
+        for (int c = 0; c < 3; c++)
+            head[c] = from[c] + dir[c] * v * age, tail[c] = head[c] - dir[c] * 0.35f;
+        int fa = (int)(255 * (1 - age / 0.2f));
+        TESLA_STRIP(tail, head, 0.06f, RGBA(200, 225, 255, fa));
+    }
+    #undef TESLA_STRIP
+    (void)um;
+    if (!nq)
+        return;
+    gfx_blend(BLEND_ADD);
+    for (int at = 0; at < nq; at += 120)
+        band3d_quads(cam, glow->tex, (const float (*)[3])q + at * 4, (const float (*)[2])uv + at * 4, col + at * 4,
+                     nq - at < 120 ? nq - at : 120);
+    gfx_blend(BLEND_ALPHA);
 }
 
 // where the song's structure puts the show: every chorus in the same warm colours, every verse in the same cool ones.
@@ -2592,6 +2751,7 @@ static void draw_cine_back(double beat, float pulse)
             venue3d_draw_beams(&cam, (const float (*)[3])bp, (const float (*)[3])bd, (const float (*)[3])br,
                                (const float (*)[3])bc, nb < 256 ? nb : 256);
         }
+        draw_tesla(&cam);
         band3d_end();
         gfx_2d();
         if (soft) {
@@ -8271,7 +8431,7 @@ static uint32_t shade(const float * p, const float * n, const float * base, floa
     float c[3];
     for (int k = 0; k < 3; k++) {
         // a lit bulb: white hot where it faces you, its colour towards the edge
-        float g = glow * (glow_c[k] * (1 - nv * 0.6f) + 255 * nv * 0.6f);
+        float g = glow * (glow_c[k] * (1 - nv * 0.35f) + 255 * nv * nv * 0.35f);
         c[k] = base[k] * lum + 255 * sp + g;
         c[k] = c[k] > 255 ? 255 : c[k];
     }
@@ -8406,7 +8566,7 @@ static void draw_rail_meter(void)
     // rail just under the multiplier, five glass bulbs on it pointing out, end to end; unlit they're dark red glass,
     // lit yellow up to x2, green to x3, purple on to the top, blue in Star Power
     // as World Tour's footage has them: from just above the strikeline a long way up the rail, the multiplier over them
-    const float z0 = 0.6f, z1 = 3.3f, rb = 0.13f, seat_x = -HALF_W - 0.045f, seat_r = 0.05f;
+    const float z0 = 0.6f, z1 = 3.3f, rb = 0.095f, seat_x = -HALF_W - 0.045f, seat_r = 0.05f;
     int m = multiplier(), base_m = 1 + G.streak / 10, max_m = G.part_id == PART_BASS ? 6 : 4;
     int lit = base_m >= max_m ? 5 : (G.streak % 10) / 2;
     bool half = base_m < max_m && G.streak % 2;
@@ -8429,16 +8589,16 @@ static void draw_rail_meter(void)
         if (!lamp_again(&lamp_keep[i], key)) {
             if (i == 4)
                 lamp_seat(seat_x, seat_r, z0 + lg * 0.5f - rb * 1.35f, z1 + 0.05f, seat_r);
-            lamp_bulb(seat_x - 0.045f, seat_r + rb * 0.7f, zc, rb, base, state == 2 ? 0.95f : state == 1 ? 0.3f : 0, hue);
+            // (lit: its own colour through the glass, the middle hot; at 0.95 a lit one was a white blob)
+            lamp_bulb(seat_x - 0.045f, seat_r + rb * 0.7f, zc, rb, base, state == 2 ? 0.6f : state == 1 ? 0.25f : 0, hue);
             lamp_rec = NULL;
         }
         if (state == 2) {
             gfx_blend(BLEND_ADD);
-            // the bloom round a lit bulb: its colour wide, white hot at the middle
-            board(seat_x - 0.1f, seat_r - 0.1f, zc, 0.6f, 0.5f, atlas_get(res.game, "glow"), 0, 0, 1, 1,
-                  RGBA((int)hue[0], (int)hue[1], (int)hue[2], 140));
-            board(seat_x - 0.08f, seat_r - 0.04f, zc - 0.01f, 0.32f, 0.28f, atlas_get(res.game, "glow"), 0, 0, 1, 1,
-                  RGBA(255, 245, 250, 150));
+            // a tight bloom round a lit bulb, its colour, hardly past the glass (two wide ones, white in the middle,
+            // smeared the five into one soft blob: the user, "blobby and blurry")
+            board(seat_x - 0.06f, seat_r + rb * 0.5f, zc, rb * 3.2f, rb * 2.8f, atlas_get(res.game, "glow"), 0, 0, 1, 1,
+                  RGBA((int)hue[0], (int)hue[1], (int)hue[2], 90));
             gfx_blend(BLEND_ALPHA);
         }
     }

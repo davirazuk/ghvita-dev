@@ -1314,6 +1314,64 @@ static void scene_parts(const uint8_t * d, uint32_t size, const DImg * tex, int 
 }
 
 // the band's start waypoints in a zone's node QB: {name = z_<zone>_TRG_Waypoint_<member>_Start, pos, angles}
+// a node's pos by its name's key, in the zone's node QBs (false: none)
+static bool node_pos(const DEntry * e, int n, uint32_t key, float out[3])
+{
+    uint32_t NAME = qb("name"), POS = qb("pos"), nqb = qb(".nqb"), qbt = qb(".qb");
+    for (int i = 0; i < n; i++) {
+        if (e[i].type != nqb && e[i].type != qbt)
+            continue;
+        const uint8_t * D = e[i].data;
+        for (uint32_t o = 8; o + 4 <= e[i].size; o += 4) {
+            if (be32(D + o) != key || be32(D + o - 4) != NAME)
+                continue;
+            uint32_t q = be32(D + o - 8 + 12);
+            for (int k = 0; q && q + 16 <= e[i].size && k < 64; k++) {
+                uint32_t nk = be32(D + q + 4), v = be32(D + q + 8);
+                if (nk == POS && v + 16 <= e[i].size) {
+                    for (int a = 0; a < 3; a++)
+                        out[a] = bef(D + v + 4 + 4 * a);
+                    return true;
+                }
+                q = be32(D + q + 12);
+            }
+        }
+    }
+    return false;
+}
+
+// Star Power's lightning (Do_StarPower_TeslaFX): arcs from the player's instrument to the zone's Tesla nodes
+// (z_<zone>_GFX_TRG_TeslaNode_01..10). <zone>.tsl, "x y z" a line, those near the band only (Tool's were 30 m off)
+static int write_tesla(const char * path, const char * zone, const DEntry * e, int n, float marks[4][3])
+{
+    float mid[3] = {0, 0, 0};
+    for (int r = 0; r < 4; r++)
+        for (int a = 0; a < 3; a++)
+            mid[a] += marks[r][a] / 4;
+    FILE * f = fopen(path, "w");
+    int got = 0;
+    for (int i = 1; f && i <= 20; i++) {
+        char nm[96];
+        float p[3];
+        snprintf(nm, sizeof(nm), "z_%s_GFX_TRG_TeslaNode_%02d", zone, i);
+        if (!node_pos(e, n, qb(nm), p)) {
+            snprintf(nm, sizeof(nm), "z_%s_GFX_TRG_TeslaNode_%d", zone, i);
+            if (!node_pos(e, n, qb(nm), p))
+                continue;
+        }
+        float dx = p[0] - mid[0], dz = p[2] - mid[2], dy = p[1] - mid[1];
+        if (dx * dx + dz * dz > 25 * 25 || dy < -3 || dy > 16)
+            continue;
+        fprintf(f, "%.3f %.3f %.3f\n", p[0], p[1], p[2]);
+        got++;
+    }
+    if (f)
+        fclose(f);
+    if (!got)
+        remove(path);
+    return got;
+}
+
 static bool waypoints(const DEntry * e, int n, const char * zone, float marks[4][3], float angles[4][3])
 {
     static const char * const roles[4] = {"drummer", "vocalist", "guitarist", "bassist"};
@@ -1616,7 +1674,7 @@ static bool disc_band_import(Disc * d, void (*progress)(float done, const char *
 
 // the importer's version: raised whenever it makes the venues or the band better, so a device that imported with an
 // older build imports again from the image (kept for that) after the update
-#define DISC_IMPORT_VER 20
+#define DISC_IMPORT_VER 21
 
 static void import_stamp_path(char * out, size_t n)
 {
@@ -1945,6 +2003,8 @@ static bool import_zone(Disc * dp, const char * dir, const char * zone)
         plat_log("disc: %s: %d camera shots", zone, write_cameras(cpath, e, ne, marks, angles));
         snprintf(cpath, sizeof(cpath), "%s%s.cam2", dir, zone);
         plat_log("disc: %s: %d World Tour shots", zone, write_cameras2(cpath, zone, e, ne, marks, angles));
+        snprintf(cpath, sizeof(cpath), "%s%s.tsl", dir, zone);
+        plat_log("disc: %s: %d Tesla nodes", zone, write_tesla(cpath, zone, e, ne, marks));
         snprintf(cpath, sizeof(cpath), "%s%s.crq", dir, zone);
         FILE * cf = crowdq.n ? fopen(cpath, "w") : NULL;
         for (int i = 0; cf && i < crowdq.n; i++) {

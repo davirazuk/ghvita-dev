@@ -1,5 +1,32 @@
 # FUTURE_CLAUDE.md — read this before working on this repo
 
+## 2026-12-05 (day): user asks: rail lamps, main menu, Star Power lighting, accuracy on non-WT songs
+
+User (answers to a question form): main menu = "faded logo behind" + "not like World Tour's"; rail lamps "blobby and
+blurry"; other songs: band moves, light show, camera cuts, drummer, "pure accuracy, no animation issues like before
+(looping, teleporting)"; lighting: too dark/flat, missing effects, colours, highway glow, "like the lighting on the
+venues when star power active, research".
+- LOCAL TESTING NOTE: assets/game.png/.txt (the HUD atlas) are NOT in the repo (CI takes them from the last
+  release): run the game against the installed AppImage's assets (extract ~/Applications/GHVita-x86_64.AppImage
+  --appimage-extract; usr/share/ghvita/assets) or every HUD sprite is a white box ("atlas: no sprite").
+- Rail lamps (draw_rail_meter): bulbs rb 0.13 -> 0.095, lit glow 0.95 -> 0.6 (colour kept, not white), one tight
+  bloom (rb*3.2) instead of two wide ones; shade()'s white-hot mix 0.6 -> 0.35*nv^2.
+- Main menu: the faded blue-grey logo was World Tour's own set piece (soundcheck part 264, tex 30cbb032: the GH World
+  Tour logo, 2x2 flipbook) lit by the room's dim baked light. venue3d_load: every fx 1 (flipbook: screens, signs)
+  part's light >= 176 (self-lit). The 2D Stage Dive logo isn't drawn over World Tour's set (one logo, not two).
+- STAR POWER, researched in the disc's scripts (tools/disc/qbscript.py over qb.pak/qb.pab; all scripts dumped to
+  scratch allqb.txt): GuitarEvent_StarPowerOn spawns Do_StarPower_StageFX = Do_StarPower_TeslaFX: 2-4 lightning arcs
+  from the player's instrument bones (guitar body/fret pos; drum hands; mic) to the zone's
+  z_<zone>_GFX_TRG_TeslaNode_01..10, re-struck every 0.1-1 s, plus particles gp_starpower_teslalightning01 (24/s,
+  life 0.2 s, 4-4.5 m/s radiating, path-aligned streaks). Do_StarPower_Camera starts with `return` (unused). No
+  lightshow mood change is scripted (StarPowerOn is C). Implemented: importer write_tesla -> venue3d/<zone>.tsl
+  (17 zones; Tool's nodes are 30 m off its stage: dropped), game.c draw_tesla() after the light beams in
+  draw_cine_back (only the 3D venue path: GHV_CINE "-1 0" is the old stage picture, no arcs there). GHV_SPFX=1 forces
+  SP, GHV_TESLALOG logs. Arcs start at the member's mark + a height (no bone world positions exposed by band3d).
+  Import 21 (the .tsl files in disc_bake2).
+- Next: non-WT songs (moments placed by chart sections, lightshow, cameras, drummer), crowd clap sound in SP,
+  lightshow colour/brightness vs WT.
+
 ## 2026-12-05 (late night, local PC, the user's Vita SD in the reader): the Vita crash
 
 - Crash dumps on the card (ux0:data/psp2core-*): every recent one (12-03 x2, 12-04 x3, incl. cut-off .tmp ones) is

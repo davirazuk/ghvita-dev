@@ -1685,7 +1685,7 @@ static void main_menu(void)
                 who = res.band_names[i];
         menu_rocker(2, who, band_look(2), 575, 276, 204, 0.5f, 0);
     }
-    if (res.logo) {
+    if (res.logo && !stage) {           // (World Tour's set has its own logo hung over the list: one, not two)
         gfx_sprite(&(Sprite){res.logo, 0, 0, 1, 1, 512, 330}, 34, 12, 196, 126, WHITE);
         gfx_rect(34, 152, 196, 2, RGBA(215, 40, 25, 255));
     }

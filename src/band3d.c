@@ -2737,6 +2737,15 @@ Venue3D * venue3d_load(const char * zone)
             }
         }
     }
+    // World Tour's flipbook pieces (fx 1: screens, neon signs, the menu set's Guitar Hero World Tour logo) light
+    // themselves: lit by the room's baked light they came out dark and tinted (the logo over the main menu a faded
+    // blue-grey: the user)
+    for (int i = 0; i < v->nparts; i++) {
+        V3Part * p = &v->parts[i];
+        if (p->fx == 1)
+            for (int k = 0; k < p->vc * 3; k++)
+                p->light[k] = p->light[k] < 176 ? 176 : p->light[k];
+    }
 #ifndef __vita__
     if (!getenv("GHV_NOMERGE"))
 #endif
