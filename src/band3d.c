@@ -550,6 +550,8 @@ static long read_parts(B3Mesh * mesh, int nparts, int nbones, const uint8_t * d,
         }
 #ifndef __vita__
         // tests: GHV_BAND_HIDE="<model>:<part> ..." leaves those parts out (which piece is which on the screen)
+        if (getenv("GHV_PARTLOG"))
+            plat_log("part %s:%d tex %s verts %d", load_name, i, p->tex ? "ok" : "none", p->vc);
         const char * hide = getenv("GHV_BAND_HIDE");
         if (hide && load_name[0]) {
             char key[48];

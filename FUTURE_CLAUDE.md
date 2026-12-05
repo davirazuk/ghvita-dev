@@ -67,6 +67,14 @@ venues when star power active, research".
   band3d_screen of venue3d_mark (x, y, px/m), then frees the model. WT's own cameras can't be used: none holds all
   four. pick_venue now offers WT venues in pictures mode too. Band sheets unchanged (already renders of WT's rockers,
   tools/band.py). GHV_PICLOG.
+- IN PROGRESS (12-05): SP crowd clap. disc_ui_import (DISC_UI_VER 6) writes disc/ui/clap_1..6.wav from global_sfx's
+  Crowd_Group_Clap_01..06 (RIFF raw XMA + XMA2 chunk, 48k stereo, ~0.43 s, onset 52 ms; xma_wav in disc.c). TODO in
+  game.c: load them, play one (random, no repeat) every beat while G.sp_active (WT guitarevent_prefretbar), fire ~50 ms
+  early, then keep clapping 5 s after SP ends with the volume fading (Clap_Fading).
+- DRUMMER report (user, v851): "fucked, armless sometimes". Found: drummer_izzy's left arm collapses, jacket part 11
+  becomes a black fan at the shoulder (even GHV_NODRUMPERF/GHV_NOSONGLOOP: in the baked frames / reach IK on
+  bone_ik_hand_slave_l?). The user's own drummer_pandora at scifi looked fine here in Overkill and Knights.
+  GHV_PARTLOG lists a model's parts; GHV_BAND_HIDE hides them. Also scifi's screen shows colour bars (no feed).
 - Next: crowd clap sound in SP (Star_Clap_* in WT's sfx paks), lightshow colour/brightness vs WT, drummer moments
   (d_ prefix, skipped), singer facial.
 

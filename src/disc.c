@@ -17,6 +17,7 @@
 #include <zlib.h>
 #include "dl.h"
 #include "plat.h"
+#include "xma.h"
 #include "ext/stb_image_write.h"
 #ifdef __vita__
 #include <psp2/io/fcntl.h>
@@ -2096,7 +2097,7 @@ bool disc_import(const char * iso, void (*progress)(float done, const char * wha
 // .img in the pack, found by its name's key, written as disc/ui/<name>.png for the menus (res.c draws them when they're
 // there, the game's own look when not). Quick: one pack, five pictures. Its own stamp, so it doesn't ask for the whole
 // import again.
-#define DISC_UI_VER 5
+#define DISC_UI_VER 6
 static const struct { const char * pak; uint32_t key; const char * name; } ui_art[] = {
     {"ui_shared", 0xdb44b36cu, "panel"},        // the leather panel with the emblem: behind a menu's list
     {"ui_shared", 0x99146b8au, "banner"},       // the red leather banner: the chosen item
@@ -2212,6 +2213,80 @@ static bool wt_font_write(const uint8_t * d, uint32_t size, const char * dir, co
     }
     free(g);
     return ok && n > 0;
+}
+
+// one of World Tour's sounds (a RIFF of raw XMA packets with an XMA2 chunk: big-endian rate at +12, samples at +32,
+// the first stream's channels at +40) as a 16-bit WAV
+typedef struct {
+    FILE * f;
+    uint32_t frames;
+} WavOut;
+
+static void wav_sink(void * ctx, const float * const * ch, int nch, int n)
+{
+    WavOut * w = ctx;
+    for (int i = 0; i < n; i++)
+        for (int c = 0; c < 2; c++) {
+            float v = ch[c < nch ? c : 0][i] * 32768.0f;
+            int16_t s = (int16_t)(v > 32767 ? 32767 : v < -32768 ? -32768 : v);
+            fwrite(&s, 2, 1, w->f);
+        }
+    w->frames += (uint32_t)n;
+}
+
+static bool xma_wav(const uint8_t * d, uint32_t size, const char * path)
+{
+    const uint8_t * data = NULL, * fmt = NULL;
+    uint32_t dsize = 0;
+    for (uint32_t o = 12; size >= 12 && memcmp(d, "RIFF", 4) == 0 && o + 8 <= size;) {
+        uint32_t n = le32(d + o + 4);
+        if (n > size - o - 8)
+            n = size - o - 8;
+        if (!memcmp(d + o, "data", 4))
+            data = d + o + 8, dsize = n;
+        else if (!memcmp(d + o, "XMA2", 4) && n >= 44)
+            fmt = d + o + 8;
+        o += 8 + ((n + 1) & ~1u);
+    }
+    if (!data || !fmt)
+        return false;
+    int rate = (int)be32(fmt + 12), ch = fmt[40];
+    int64_t total = be32(fmt + 32);
+    if (rate < 8000 || rate > 96000 || ch < 1 || ch > 2)
+        return false;
+    WavOut w = {fopen(path, "wb"), 0};
+    if (!w.f)
+        return false;
+    uint8_t hdr[44] = {0};
+    fwrite(hdr, 44, 1, w.f);
+    Xma * x = xma_open(ch, rate, wav_sink, &w);
+    if (x) {
+        xma_feed(x, data, (int)dsize);
+        xma_finish(x, total);
+        xma_close(x);
+    }
+    uint32_t bytes = w.frames * 4;
+    memcpy(hdr, "RIFF", 4);
+    uint32_t v = 36 + bytes;
+    memcpy(hdr + 4, &v, 4);
+    memcpy(hdr + 8, "WAVEfmt ", 8);
+    v = 16;
+    memcpy(hdr + 16, &v, 4);
+    const uint16_t pcm = 1, two = 2, four = 4, bits = 16;
+    memcpy(hdr + 20, &pcm, 2);
+    memcpy(hdr + 22, &two, 2);
+    v = (uint32_t)rate;
+    memcpy(hdr + 24, &v, 4);
+    v = (uint32_t)rate * 4;
+    memcpy(hdr + 28, &v, 4);
+    memcpy(hdr + 32, &four, 2);
+    memcpy(hdr + 34, &bits, 2);
+    memcpy(hdr + 36, "data", 4);
+    memcpy(hdr + 40, &bytes, 4);
+    fseek(w.f, 0, SEEK_SET);
+    fwrite(hdr, 44, 1, w.f);
+    fclose(w.f);
+    return w.frames > 0;
 }
 
 bool disc_ui_import(const char * iso)
@@ -2349,11 +2424,26 @@ bool disc_ui_import(const char * iso)
                 break;
             }
     free(pak);
+    // the crowd clapping along through Star Power (global_sfx's Crowd_Group_Clap_01..06, played on every beat)
+    int claps = 0;
+    pak = e ? disc_unpacked(&d, "DATA/COMPRESSED/ZONES/global_sfx.pak.xen", &size) : NULL;
+    ne = pak ? pak_entries(pak, size, e, MAXE) : 0;
+    for (int i = 1; i <= 6; i++) {
+        char name[32];
+        snprintf(name, sizeof(name), "Crowd_Group_Clap_%02d", i);
+        for (int k = 0; k < ne; k++)
+            if (e[k].full == qb(name)) {
+                snprintf(p, sizeof(p), "%sclap_%d.wav", dir, i);
+                claps += xma_wav(e[k].data, e[k].size, p);
+                break;
+            }
+    }
+    free(pak);
     free(e);
     disc_close(&d);
-    plat_log("disc: %d of %d menu pictures, %d of %d venue posters, %d of %d fonts, the menu's stage %s", made, n, posters, np, fonts,
-             nf, stage ? "made" : "not made");
-    if (made == n && fonts == nf && stage) {
+    plat_log("disc: %d of %d menu pictures, %d of %d venue posters, %d of %d fonts, %d claps, the menu's stage %s", made, n, posters,
+             np, fonts, nf, claps, stage ? "made" : "not made");
+    if (made == n && fonts == nf && stage && claps == 6) {
         snprintf(p, sizeof(p), "%sdone.txt", dir);
         f = fopen(p, "w");
         if (f) {
