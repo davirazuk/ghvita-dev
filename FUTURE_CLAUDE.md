@@ -72,7 +72,9 @@ venues when star power active, research".
   crowd_clap() (from game_tick): one each beat (50 ms early) in SP, 5 s fade after. GHV_CLAPLOG. (GHV_SPFX doesn't
   reach it: SP forced only for drawing.)
 - Main menu: the soundcheck part with the menu's viewport texture 0xb1efb12d is now dropped at import (it drew as a
-  black sheet over half the WT logo). The dark crowd heads in front still hide "World Tour" under the logo: open.
+  black sheet over half the WT logo). The rest of the logo ("World Tour") was hidden by the set's fire sheets (parts
+  0-2, shader 9224d2a1 = a 9x9 30 fps flipbook, name unknown): mostly transparent but writing depth. Import now makes
+  them flipbooks with blend 0x0b (added, no depth). DISC_UI_VER 7. GHV_V3ONLY="lo hi" + GHV_V3LOG found them.
 - Rail lamps (user: "the hud you changed is real bad" -> the multiplier lamps): WT's sprites kept, but fitted over rail
   z 0.5..3.3 (was WT's own 0.84..1.93: dots on our smaller highway), 0.2 out from the board, a coloured glow behind lit
   bulbs, digits tinted by multiplier.

@@ -987,7 +987,10 @@ static void scene_parts(const uint8_t * d, uint32_t size, const DImg * tex, int 
             effect |= shader == fxk[k];
         // the ones drawn here after all: a flipbook (its frames' grid and pace in its first constants), and fire
         manim[nm] = 0;
-        if (shader == qb("AnimatedTexture") || shader == qb("AnimatedTexture_Lit") || shader == qb("AnimatedTexture_Billboard")) {
+        // (9224d2a1: the menu set's fire sheets, a flipbook of the same layout whose name isn't in the disc's strings -
+        // drawn as plain sheets they were black slabs over World Tour's logo)
+        if (shader == qb("AnimatedTexture") || shader == qb("AnimatedTexture_Lit") || shader == qb("AnimatedTexture_Billboard") ||
+            shader == 0x9224d2a1u) {
             uint32_t oc = be32(d + p + 0x7C);
             if (be32(d + p + 0x78) >= 3 && p + oc + 48 <= size) {
                 float c = bef(d + p + oc), r = bef(d + p + oc + 16), f = bef(d + p + oc + 32);
@@ -996,6 +999,8 @@ static void scene_parts(const uint8_t * d, uint32_t size, const DImg * tex, int 
                     effect = false;
                 }
             }
+            if (shader == 0x9224d2a1u)
+                mblend[nm] = 0x0b;      // (flames on black: added on, and hiding nothing behind them)
         } else if (shader == qb("Fire2D_Noise2")) {
             manim[nm] = 2u << 24;
             effect = false;
@@ -2101,7 +2106,7 @@ bool disc_import(const char * iso, void (*progress)(float done, const char * wha
 // .img in the pack, found by its name's key, written as disc/ui/<name>.png for the menus (res.c draws them when they're
 // there, the game's own look when not). Quick: one pack, five pictures. Its own stamp, so it doesn't ask for the whole
 // import again.
-#define DISC_UI_VER 6
+#define DISC_UI_VER 7
 static const struct { const char * pak; uint32_t key; const char * name; } ui_art[] = {
     {"ui_shared", 0xdb44b36cu, "panel"},        // the leather panel with the emblem: behind a menu's list
     {"ui_shared", 0x99146b8au, "banner"},       // the red leather banner: the chosen item
