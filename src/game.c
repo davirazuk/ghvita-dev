@@ -3423,7 +3423,9 @@ static void draw_crowd3d(double beat)
         if (ls_ready())
             ls_ambient(amb);
         for (int i = 0; i < 3; i++)
-            tint[i] = fminf(1.1f, 0.42f + 0.35f * G.stage_col[i] + 0.12f * amb[i]);     // (lit as the room round them is)
+            // (lit as the room round them is - which in World Tour's footage is near dark: silhouettes against the
+            // stage, the show's colour on them. 0.42 + 0.35 had them lit grey dummies)
+            tint[i] = fminf(1.1f, 0.16f + 0.3f * G.stage_col[i] + 0.12f * amb[i]);
         static unsigned crowd_n;
         if (vita_lite < 3 && (vita_lite < 2 || (++crowd_n & 1))) {
             band3d_begin(false);
@@ -9001,9 +9003,9 @@ static void draw_rail_meter(void)
     // World Tour's screen to ours: its near lamp's middle onto the rail at z 0.84, its far one's at 1.93
     const float w0[2] = {874.5f, 565.3f}, w1[2] = {835.1f, 500.8f};
     float r0[2], r1[2];
-    // (spread over more of the rail than World Tour's own 1.1 units: on our smaller highway its 20-pixel lamps were dots)
-    project(-HALF_W - 0.2f, 0, 0.5f, &r0[0], &r0[1]);
-    project(-HALF_W - 0.2f, 0, 3.3f, &r1[0], &r1[1]);
+    // (World Tour's own: small bulbs right on the rail. Bigger, glowing ones off the edge were "even worse" - the user)
+    project(-HALF_W, 0, 0.84f, &r0[0], &r0[1]);
+    project(-HALF_W, 0, 1.93f, &r1[0], &r1[1]);
     float dx = w1[0] - w0[0], dy = w1[1] - w0[1], ex = r1[0] - r0[0], ey = r1[1] - r0[1];
     float d2 = dx * dx + dy * dy;
     if (d2 < 1)
@@ -9027,16 +9029,6 @@ static void draw_rail_meter(void)
         int lit = lights > 1 && i < lights / 2 ? 2 : (lights & 1) && i == lights / 2 ? 1 : 0;
         char n[40];
         snprintf(n, sizeof(n), "hud_score_light_%d%s", lit, lit ? suf : "");
-        if (lit == 2) {
-            // a lit bulb throws its light round it (the art alone is a flat oval)
-            uint32_t gc = G.sp_active ? RGBA(80, 200, 255, 255) : base >= 4 ? RGBA(230, 90, 255, 255)
-                        : base == 3 ? RGBA(80, 255, 110, 255) : RGBA(255, 190, 70, 255);
-            const float * L = wt_lamp[i];
-            const float Tg[6] = {1, 0, 0, 1, L[4] + 10 * (L[0] + L[1]) - 22, L[5] + 10 * (L[2] + L[3]) - 22};
-            gfx_blend(BLEND_ADD);
-            wt_affine(atlas_get(res.game, "glow"), Tg, 44, 44, S, with_alpha(gc, 0.9f));
-            gfx_blend(BLEND_ALPHA);
-        }
         wt_affine(atlas_get(res.hud, n), wt_lamp[i], 20, 20, S, WHITE);
     }
     if (m > 1) {
@@ -9065,8 +9057,7 @@ static void draw_rail_meter(void)
                 gfx_blend(BLEND_ALPHA);
             }
             wt_affine(sp, Tsh, w, h, S, RGBA(0, 0, 0, 200));
-            wt_affine(sp, T, w, h, S, G.sp_active ? RGBA(170, 225, 255, 255) : m >= 4 ? RGBA(255, 175, 245, 255)
-                                    : m == 3 ? RGBA(175, 255, 185, 255) : RGBA(255, 225, 160, 255));
+            wt_affine(sp, T, w, h, S, G.sp_active ? RGBA(170, 225, 255, 255) : WHITE);
         }
     }
     gfx_3d(G.proj, G.view);

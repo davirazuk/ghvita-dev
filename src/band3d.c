@@ -2706,7 +2706,15 @@ Venue3D * venue3d_load(const char * zone)
             plat_log("venue3d: %s part %d has no texture (%.32s)", zone, (int)(p - v->parts), tex);
 #ifndef __vita__
         else if (getenv("GHV_V3LOG"))
-            plat_log("venue3d: %s part %d %.32s, %d tris", zone, (int)(p - v->parts), tex, p->tc);
+        {
+            long ls[3] = {0, 0, 0};
+            for (int k = 0; k < p->vc; k++)
+                for (int c = 0; c < 3; c++)
+                    ls[c] += p->light[k * 3 + c];
+            int nv = p->vc ? p->vc : 1;
+            plat_log("venue3d: %s part %d %.32s, %d tris, glow %d alpha %d fx %d, light %ld %ld %ld", zone, (int)(p - v->parts), tex,
+                     p->tc, p->glow, p->alpha, p->fx, ls[0] / nv, ls[1] / nv, ls[2] / nv);
+        }
 #endif
     }
     free(d);
@@ -2886,6 +2894,7 @@ static bool off_screen(const float mv[16], const float lo[3], const float hi[3])
 
 // World Tour's ambient light on the venue (its lightshow's), added to every vertex's own light
 static float venue_amb[3];
+static int venue_glow_full = 1;
 static double venue_t;          // the song's time, for the venue's flipbooks and fires
 
 void venue3d_time(double t)
@@ -2964,6 +2973,10 @@ void venue3d_draw(Venue3D * v, const Band3DDraw * cam, const float tint[3])
 {
     if (!v)
         return;
+#ifndef __vita__
+    if (getenv("GHV_GLOWLIT"))
+        venue_glow_full = 0;            // tests: glowing parts lit as the room is, as they were
+#endif
     static float amb_was[3] = {-1, -1, -1};
     static double amb_t = -1e9;
     float da = fabsf(venue_amb[0] - amb_was[0]) + fabsf(venue_amb[1] - amb_was[1]) + fabsf(venue_amb[2] - amb_was[2]);
@@ -2987,11 +3000,29 @@ void venue3d_draw(Venue3D * v, const Band3DDraw * cam, const float tint[3])
         int t[3], am[3];
         for (int c = 0; c < 3; c++)
             t[c] = (int)(tint[c] * 256), am[c] = (int)(venue_amb[c] * 255);
+        // the baked light on a curve: World Tour's room is dark, its lamps' pools bright (taken as it is, the walls
+        // came out an even grey - the user: "os fundo tbm", set beside its footage)
+        static uint8_t curve[256];
+        static float cg = -1, ck;
+        float g = 1.7f, kk = 1.5f;
+#ifndef __vita__
+        if (getenv("GHV_VCURVE"))
+            sscanf(getenv("GHV_VCURVE"), "%f %f", &g, &kk);
+#endif
+        if (g != cg || kk != ck) {
+            cg = g, ck = kk;
+            for (int x = 0; x < 256; x++) {
+                float y = powf(x / 255.0f, g) * kk * 255;
+                curve[x] = (uint8_t)(y > 255 ? 255 : y);
+            }
+        }
         for (int i = 0; i < v->nparts; i++) {
             V3Part * p = &v->parts[i];
             for (int k = 0; k < p->vc; k++) {
-                const uint8_t * l = p->light + k * 3;
+                const uint8_t * l0 = p->light + k * 3, l[3] = {curve[l0[0]], curve[l0[1]], curve[l0[2]]};
                 int r = (l[0] * t[0] >> 8) + am[0], g = (l[1] * t[1] >> 8) + am[1], b = (l[2] * t[2] >> 8) + am[2];
+                if (p->glow && !p->fx && venue_glow_full)
+                    r = g = b = 255;    // (what lights itself - the neon tubes - at its own brightness, not the room's)
                 p->col[k] = (uint32_t)(r > 255 ? 255 : r) | (uint32_t)(g > 255 ? 255 : g) << 8 | (uint32_t)(b > 255 ? 255 : b) << 16 |
                            (uint32_t)(p->alpha ? p->alpha : 255) << 24;
             }

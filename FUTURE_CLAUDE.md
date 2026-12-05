@@ -75,6 +75,15 @@ venues when star power active, research".
   black sheet over half the WT logo). The rest of the logo ("World Tour") was hidden by the set's fire sheets (parts
   0-2, shader 9224d2a1 = a 9x9 30 fps flipbook, name unknown): mostly transparent but writing depth. Import now makes
   them flipbooks with blend 0x0b (added, no depth). DISC_UI_VER 7. GHV_V3ONLY="lo hi" + GHV_V3LOG found them.
+- 2026-12-05 evening, compared against real WT footage (user allowed downloads; yt-dlp in a scratch venv,
+  R6VUIokX-pU = Dammit X360 expert, 07QxymBXJK0 = Tesla's Coil but GHWT:DE mod - its HUD/characters are NOT WT's).
+  User: "os lampada fico ainda pior": WT's lamps are tiny pink bulbs on the rail -> f90b2cb's big glowing lamps
+  reverted to the 0.84..1.93 rail placement, plain x2/x3/x4. Glowing venue parts (blend 0x0b: Tesla's Coil's cyan
+  neon, parts 8/119/195/196/210) were baked light x tint (~90/255): now full 255 (GHV_GLOWLIT=1 = old). Venue baked
+  light on a curve pow(l,1.7)*1.5 (GHV_VCURVE="g k"; small effect). Crowd tint 0.42+0.35*stage -> 0.16+0.3*stage
+  (WT crowd = dark silhouettes). GHV_V3LOG now prints glow/alpha/fx/mean light per part.
+  Still different from WT: wide shots from the back of the hall (WT's footage is mostly close to the stage), stage
+  light pools/saturation weaker, WT highway steeper/shorter on screen.
 - Main menu list (user: "the menu could use work"): the words on WT's 3D page came out ~14 px and the crowd's hand
   and the player card covered EXIT. Now flat over the set at x 68%, 27 px (chosen 40 px fire), top 46, ends above
   the player card; GHV_MENUPAGE=1 puts them back on the page for tests.
