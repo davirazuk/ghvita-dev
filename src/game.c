@@ -2531,7 +2531,12 @@ static void draw_cine_back(double beat, float pulse)
         // Vita too), laid over the screen softened, its bright parts spread a little further
         static Tex * soft_tex;
         static bool soft_failed;
-        bool soft = cine_is_close() && !cfg.light_fx && !soft_failed;
+        // (off: the room behind a close-up drawn as it is, sharp - the soft one read as the background disappearing.
+        // GHV_SOFT tests it)
+        bool soft = false;
+#ifndef __vita__
+        soft = getenv("GHV_SOFT") && cine_is_close() && !cfg.light_fx && !soft_failed;
+#endif
 #ifndef __vita__
         if (getenv("GHV_NOSOFT"))
             soft = false;
