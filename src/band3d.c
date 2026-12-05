@@ -3220,8 +3220,6 @@ void band3d_song(Band3D * m, const char * rocker, const char * song)
     }
     snprintf(m->song, sizeof(m->song), "%s", song);
     int role = !strncmp(rocker, "guitarist_", 10) ? 2 : !strncmp(rocker, "bassist_", 8) ? 3 : !strncmp(rocker, "vocalist_", 9) ? 1 : -1;
-    // (a woman on guitar or bass keeps her own loop: the songs' loops are men's motion capture, and on her they hunched
-    // her over the instrument with her arms thrown out - Hayley on bass)
     if (role >= 2 && song[0] && disc_band_dir()) {
         char rp[800];
         snprintf(rp, sizeof(rp), "%ssong/%s.rig", disc_band_dir(), rocker);
@@ -3237,7 +3235,7 @@ void band3d_song(Band3D * m, const char * rocker, const char * song)
     // loops are stand singers', and put a stand through him with the mic away from his mouth)
     // (every singer: their own moves with a handheld mic, as Ozzy - side by side, the songs' stand-singing loops threw
     // their arms out with the mic away from their mouths, for all six compared)
-    if (!song[0] || role < 0 || (role >= 2 && m->female) || role == 1)
+    if (!song[0] || role < 0 || role == 1)
         return;
     // a guitarist's or bassist's loop at 48 steps a bar (every third of World Tour's frames), when the model's own is
     // the usual 16-step one; a singer's as the model has it
