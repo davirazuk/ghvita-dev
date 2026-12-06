@@ -2448,7 +2448,22 @@ static void cine_direct(double beat, bool solo)
 #endif
             // (the user, 12-05: "why you remove the close ups on the neck": World Tour's tight guitar shots are of the
             // hands on the neck, so those stay ours; the drummer and the wider guitar shots World Tour's own)
-            if (on >= 2 && fov >= 5 && fov <= 30)
+            // a lens inside the one it's on (the drummer's own shots, made for World Tour's drummer where ours leans
+            // over his kit: "camera still sometimes go inside the drummer's head" - the user): our close-up of them
+            bool inside = false;
+            if (on >= 0) {
+                float mk[3];
+                cine_mark(on, mk);
+                float dx = mk[0] - G.wtv.a.eye[0], dz = mk[2] - G.wtv.a.eye[2], near = on == 0 ? 1.0f : 0.7f;
+                inside = dx * dx + dz * dz < near * near && G.wtv.a.eye[1] < mk[1] + 2.0f;
+            }
+            if (inside) {
+                shot = on == 0 ? CS_DRUMS : on == 1 ? CS_FACE : CS_NECK;
+#ifndef __vita__
+                if (now != was)
+                    plat_log("cine: World Tour's shot (note %d) has its lens inside %d: our close-up", G.wtv.note, on);
+#endif
+            } else if (on >= 2 && fov >= 5 && fov <= 30)
                 shot = CS_FRET;
             else if (wt_own && on >= 0)
                 ;
@@ -9064,12 +9079,25 @@ static void draw_rail_meter(void)
     gfx_2d_xform(1, 0, 0);
     gfx_2d();
     gfx_blend(BLEND_ALPHA);
+    float lamp_k = 0.7f;            // (set beside its footage: 0.55 too small, 1 hid the strip)
+#ifndef __vita__
+    if (getenv("GHV_LAMPK"))
+        lamp_k = (float)atof(getenv("GHV_LAMPK"));
+#endif
     wt_affine(atlas_get(res.hud, "multi_light_seat"), wt_seat, 32, 128, S, WHITE);
     for (int i = 0; i < 5; i++) {
         int lit = lights > 1 && i < lights / 2 ? 2 : (lights & 1) && i == lights / 2 ? 1 : 0;
         char n[40];
         snprintf(n, sizeof(n), "hud_score_light_%d%s", lit, lit ? suf : "");
-        wt_affine(atlas_get(res.hud, n), wt_lamp[i], 20, 20, S, WHITE);
+        // each bulb 0.7 the size its transform gives, round the same middle: whole, they were 28 px of World
+        // Tour's 1280 a step of 19 - overlapping, hiding the brass strip they sit in (its footage: ~13 px bulbs, the
+        // gold showing round each - the user: "the lamps on the highway are still a bit bad")
+        float T[6];
+        for (int k = 0; k < 4; k++)
+            T[k] = wt_lamp[i][k] * lamp_k;
+        float cx = wt_lamp[i][0] * 10 + wt_lamp[i][1] * 10 + wt_lamp[i][4], cy = wt_lamp[i][2] * 10 + wt_lamp[i][3] * 10 + wt_lamp[i][5];
+        T[4] = cx - (T[0] * 10 + T[1] * 10), T[5] = cy - (T[2] * 10 + T[3] * 10);
+        wt_affine(atlas_get(res.hud, n), T, 20, 20, S, WHITE);
     }
     if (m > 1) {
         // the multiplier's digits over the lamps, with their shadow; it pops as it goes up
