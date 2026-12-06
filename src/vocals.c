@@ -527,6 +527,15 @@ bool vox_singing(double t)
     return lo < V.note_count && V.notes[lo].t - ms < 200;
 }
 
+// a note sung anywhere in t0..t1 (no vocals: false)
+bool vox_busy(double t0, double t1)
+{
+    for (int i = 0; i < V.note_count; i++)
+        if (V.notes[i].t < t1 * 1000 && V.notes[i].t + V.notes[i].len > t0 * 1000)
+            return true;
+    return false;
+}
+
 float vox_mouth(double t)
 {
     if (!V.note_count)

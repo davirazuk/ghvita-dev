@@ -1196,6 +1196,10 @@ static bool plan_put(int r, const DiscMoment * m, double at, float rate)
     double len = m->len_ms / 1000.0 / rate;
     if (plan_cnt[r] >= PLAN_MAX || at < plan_busy[r] || at + len > G.last_note_end + 2 || at < 1)
         return false;
+    // the singer's moments (another song's, made to its words: mic away, crouching, kicking) only where nobody sings
+    // here - placed on the verse's words, he thrashed about with the mic down while the lines went by
+    if (r == 1 && vox_busy(at - 0.3, at + len + 0.3))
+        return false;
     plan_out[r][plan_cnt[r]++] = (DiscPlan){at, m->key, rate, m->len_ms};
 #ifndef __vita__
     if (getenv("GHV_PLANLOG"))
@@ -1267,7 +1271,8 @@ static bool plan_together(int32_t t)
         float rate = plan_rate(&lead->m, bms);
         bool free_all = true;
         for (int r = 1; r < 4; r++)
-            free_all = free_all && (!part[r] || (at >= plan_busy[r] && plan_cnt[r] < PLAN_MAX));
+            free_all = free_all && (!part[r] || (at >= plan_busy[r] && plan_cnt[r] < PLAN_MAX &&
+                                                  (r != 1 || !vox_busy(at - 0.3, at + part[r]->len_ms / 1000.0 / rate + 0.3))));
         if (!free_all)
             return false;
         for (int r = 1; r < 4; r++)
@@ -4780,7 +4785,7 @@ static void draw_band(double beat)
             if (frames_log < 0)
                 frames_log = getenv("GHV_FRAMELOG") != NULL;
             if (frames_log)                 // tests: each one's frames, as drawn
-                fprintf(stderr, "frames r%d t%.3f f%d fa%d fb%d wb%.2f fa2%d fb2%d w2%.2f alt%d%d jump%d mic%.2f\n", r, G.t, f, d3.fa, d3.fb, d3.wb, d3.fa2, d3.fb2, d3.w2, d3.alt_a, d3.alt_b, jump_f, bp->mic);
+                fprintf(stderr, "frames r%d t%.3f f%d fa%d fb%d wb%.2f fa2%d fb2%d w2%.2f alt%d%d jump%d mic%.2f mouth%.2f sing%d live%d\n", r, G.t, f, d3.fa, d3.fb, d3.wb, d3.fa2, d3.fb2, d3.w2, d3.alt_a, d3.alt_b, jump_f, bp->mic, d3.mouth, (int)vox_singing(G.t), d3.fb == BAND3D_LIVE);
 #endif
             // (World Tour's band neither spins round for Star Power nor hops on the beat: their own loops move them,
             // and the spin and the hop of the old picture band lifted them off the floor and turned the guitars through
