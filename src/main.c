@@ -1782,14 +1782,16 @@ static void main_menu(void)
             // the browser: this system's own build, downloaded (it updates itself once installed)
             static char got[160];
             int k = EM_ASM_INT({
-                var R = "https://github.com/davirazuk/ghvita/releases/";
-                var u = navigator.userAgent || "", p = (navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || "";
-                var o = 0, url = "";
+                var R = "https:" + "//github.com/davirazuk/ghvita/releases/";
+                var u = navigator.userAgent || "";
+                var plat = (navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || "";
+                var o = 0;
+                var url = "";
                 if (/PlayStation Vita/i.test(u)) { o = 4; url = R + "latest/download/GHVita.vpk"; }
                 else if (/Android/i.test(u)) { o = 3; url = R + "download/android/GHVita-android.apk"; }
-                else if (/Win/i.test(p) || /Windows/i.test(u)) { o = 1; url = R + "download/windows/GHVita-windows.zip"; }
-                else if (/iPhone|iPad|iPod|Mac/i.test(p + " " + u)) o = 0;
-                else if (/Linux|X11|CrOS/i.test(p + " " + u)) { o = 2; url = R + "download/linux/GHVita-x86_64.AppImage"; }
+                else if (/Win/i.test(plat) || /Windows/i.test(u)) { o = 1; url = R + "download/windows/GHVita-windows.zip"; }
+                else if (/iPhone|iPad|iPod|Mac/i.test(plat + " " + u)) { o = 0; }
+                else if (/Linux|X11|CrOS/i.test(plat + " " + u)) { o = 2; url = R + "download/linux/GHVita-x86_64.AppImage"; }
                 if (url) { try { var a = document.createElement("a"); a.href = url; a.rel = "noopener"; document.body.appendChild(a); a.click(); a.remove(); } catch (e) { window.location.href = url; } }
                 return o;
             });

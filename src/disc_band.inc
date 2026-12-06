@@ -4150,6 +4150,7 @@ static bool build_rocker(Disc * d, const BWho * w, const char * dir, BSke ske[4]
         }
         if (lm > 0.2f && lf > 0.2f && lf < lm)
             reach_k = lf / lm;
+        if (reach_k < 0.90f) reach_k = 0.90f; /* don't over-pull small arms inside the body (Pandora) */
         plat_log("disc band: %s: arms %.3f of the clip's %.3f: reach x%.2f", name, lf, lm, reach_k);
     }
     if (w->role == 0 && female && !getenv("GHV_NODRUMSEAT")) {

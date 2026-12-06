@@ -1484,7 +1484,8 @@ the WT layout - get their specifics or Vita shots); releases; keep the PC copy u
 - [tool ready] browser content behind (1196 bake files missing; calib.ogg missing -> silent audio calibration):
   run tools/web/site_sync.py --assets <newest AppImage assets> --site <site checkout> after a release, push site.
 - Pandora: "armless in some angles", "really fucked": sweep GHV_CINE "4 0" GHV_CAMYAW 0..300 GHV_VIS 1.5, near and
-  GHV_FORCEFAR; her arms stretch to Andy's targets.
+  GHV_FORCEFAR; her arms stretch to Andy's targets. Reach (disc_band.inc) now floored at 0.90 so the next drummer bake
+  does not over-pull small female arms into the body; re-bake the 6 female drummer .b3d + song rigs from the ISO to apply.
 - band "slides" and "doesn't belong to the background" (feet: GHV_FEETLOG now prints each foot f0/f1 x y z).
 - crowdless empty spaces in venues.
 - shaders/effects: "do effects", lighting; models issues in browser (site_sync).
