@@ -1589,3 +1589,7 @@ the WT layout - get their specifics or Vita shots); releases; keep the PC copy u
 - Bake checked: only the 6 female drummer .b3d + import.txt 26 differ from the shipped bake; Pandora/Casey at the kit
   (WT capture and own loop, GHV_CINE "4 0"): sticks in both hands, elbows bent, no locked-straight reach; Izzy (male)
   byte-path unchanged; default-band smoke on Overkill clean.
+- v889 (1408bb2) SHIPPED: Release, Linux, Windows, Android, Web all green; the page's commit "Browser: build 889"
+  carries the same band (the 6 drummers re-baked with the reach cap) as the devices. import.txt 26 = DISC_IMPORT_VER 26.
+  On WT disc songs the band plays World Tour's own captures, so the 48-step own-loop bake changes nothing there - the
+  visible fixes on those songs are the drummer's hands (runtime capture path) and the chorus/Star Power leap.
