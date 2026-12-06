@@ -1492,3 +1492,21 @@ the WT layout - get their specifics or Vita shots); releases; keep the PC copy u
 - optimize.
 - songs: "a version with no ISO had the songs" - not found in history; asked which. Never bundle commercial audio.
 - revoke the Vita token reminder.
+- FEMALE DRUMMERS' ARMS: Andy's clips' body bones keep her lengths (GHV_LENLOG: only pelvis, ik slaves 93/94, sticks
+  112/113 differ) but his hand targets were out of her reach (arms 0.486 vs 0.577 m): two_bone locked them straight.
+  reach(): reach_k = her/his arm length (0.84) pulls each slave target toward her shoulder, and the root-child stick
+  nearest the old target moves with the hand. GHV_NOREACHK=1 = old. 6 drummer_*.b3d re-baked (only they changed).
+  NB a GHV_BANDONLY bake names textures wt_d<name>_*: copying only its .b3d into a test dir shows wrong textures.
+- BAKE GAINED disc/ui posters (18), setlist_panel/strip, clap_1..6.wav: non-ISO devices never had them (only the site,
+  copied by hand). From `ghvdisc OUT ISO ui`.
+- FOOT LOCK (band3d.c pose_model, Band3DDraw.footlock, members r >= 1): planted foot (within 1.2 cm of the lowest
+  point, left/right halves of the lowest 8 cm) held by shifting the body (cap 25 cm, x0.92 a pose with no foot down,
+  x0.995 always). Planted-foot slide per pose: medians 6.7/2.2/3.2 -> 1.4/0/0 mm, p90 28/12/8 -> 9/5/6 mm.
+  GHV_NOFOOTLOCK=1 off. (o is walked to the end by the posing loop: use m->pose[buf].)
+- QUIT HANG: disc_songs_stop waited on a worker paused in shrink's wait_for_game (a song playing): shrink_release()
+  lets the wait go, stop waits 5 s at most. Many test runs hung for hours (the PC finds ~/ghwt-disc now).
+  GHV_NODISCFIND=1 for tests (else each test converts WT songs in the background).
+- Browser site synced (f527498 in davirazuk.github.io): site_sync.py from the release AppImage's assets; 0 missing.
+  Probe page technique (iframe + slow image + text report) in the session; WebGL can't be screenshotted headless.
+- User declined/asked: browser WT songs hosted on the site - refused (commercial recordings, public). Offered: a
+  browser "load my disc" picker converting songs on demand (not built yet).

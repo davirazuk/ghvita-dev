@@ -149,12 +149,19 @@ void shrink_hold(bool hold)
     hold_now = hold;
 }
 
+static volatile bool wait_released;     // a stop asked for: the workers' pause gives way (quitting hung on it)
+
 static void wait_for_game(void)
 {
     if (defer_during_play)
         return;
-    while (audio_song_active() || (idle_job && hold_now))
+    while (!wait_released && (audio_song_active() || (idle_job && hold_now)))
         plat_sleep_us(200000);
+}
+
+void shrink_release(bool on)
+{
+    wait_released = on;
 }
 
 static void emit_out(void * ctx, int l, int r)

@@ -936,6 +936,8 @@ static void unpack_n(uint32_t v, float * n)
     n[0] = x / 1023.0f, n[1] = y / 1023.0f, n[2] = z / 511.0f;
 }
 
+static const char * dbg_name(uint32_t k);  // (disc_band.inc: a key's name, when the disc's debug pak has it)
+
 static void scene_parts(const uint8_t * d, uint32_t size, const DImg * tex, int ntex, DParts * out, const DEntry * e,
                         int ne)
 {
@@ -1130,6 +1132,13 @@ static void scene_parts(const uint8_t * d, uint32_t size, const DImg * tex, int 
         for (int i = 0; i < nm; i++)
             if (mkey[i] == mat) {
                 tk = mtex[i], mf = mflag[i], mb = mblend[i], ma = manim[i], mal = malpha[i];
+#ifndef __vita__
+                if (getenv("GHV_CROWDLOG")) {
+                    const char * fxn = dbg_name(mfx[i]), * tn = dbg_name(mtex[i]);
+                    if ((fxn && strstr(fxn, "rowd")) || (tn && strstr(tn, "rowd")))
+                        fprintf(stderr, "crowdmat fx %s tex %s stride %d opos %d nv %u ni %u\n", fxn ? fxn : "?", tn ? tn : "?", stride, opos, nv, ni);
+                }
+#endif
                 if (mfx[i] == qb("tex\\models\\real_crowd\\crowd_atlas0.dds") && stride == 36 && opos == 0 && vo + 36u * nv <= size &&
                     io + 2 * ni <= size) {
                     // the crowd: 4 corners a member, each with the member's pivot (its middle), colour and atlas place
@@ -2543,6 +2552,10 @@ static bool looks_like(const char * path)
 
 bool disc_find(char * path, int size)
 {
+#if !defined(__vita__) && !defined(__EMSCRIPTEN__)
+    if (getenv("GHV_NODISCFIND"))       // tests: no disc image looked for (its songs' import ran under every test)
+        return false;
+#endif
 #ifdef __EMSCRIPTEN__
     (void)path;
     (void)size;

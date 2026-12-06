@@ -21,3 +21,4 @@ void shrink_out_push(void * out, int l, int r);
 bool shrink_out_close(void * out);
 // back when no song is playing (and, in an idle job, nothing's pressed)
 void shrink_wait(void);
+void shrink_release(bool on);          // true: shrink_wait returns at once (a worker being stopped)

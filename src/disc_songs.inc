@@ -1324,8 +1324,11 @@ void disc_songs_start(const char * iso)
 void disc_songs_stop(void)
 {
     songs_stop = true;
-    while (songs_running)
+    // its pause while a song plays let go of (else a quit mid-song waited on it for ever), and never more than 5 s
+    shrink_release(true);
+    for (int i = 0; i < 100 && songs_running; i++)
         plat_sleep_us(50000);
+    shrink_release(false);
 }
 
 bool disc_songs_take(char * folder, int size)

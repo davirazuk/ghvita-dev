@@ -59,6 +59,7 @@ typedef struct {
     Band3DHands hands;          // the guitar's fret hand, driven by the chart (ga < 0: as the frames have it)
     double stamp;               // band3d_draw's own: when this was asked for (seconds)
     const float * live;         // a pose made this frame (band3d_live): the frame BAND3D_LIVE
+    bool footlock;              // a planted foot held where it stands (the loops' pull back to the mark slid them)
 } Band3DDraw;
 
 #define BAND3D_LIVE 0x40000000

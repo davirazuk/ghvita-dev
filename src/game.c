@@ -4486,6 +4486,11 @@ static void draw_band(double beat)
             // World Tour's model, posed by the same frames the sheet has, two of them blended so it moves smoothly
             Band3DDraw d3 = {0};
             int spline_fa = -1, spline_fb = -1;     // (the curve only for the pair it was set for)
+            d3.footlock = r >= 1;                   // (the drummer sits: his feet are on the pedals)
+#ifndef __vita__
+            if (getenv("GHV_NOFOOTLOCK"))
+                d3.footlock = false;
+#endif
             d3.hands.ga = -1;
             {
                 // a blink every 2 to 6 seconds, each member on their own clock, shut and open in a sixth of a second
