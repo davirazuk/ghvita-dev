@@ -64,7 +64,7 @@ struct Band3D {
     uint32_t * col[2];
     int posed_lod[2];
     // foot lock: each foot's place last pose (planted or not), and the whole body's shift that keeps a planted one still
-    float fl_prev[2][3], fl_off[3];
+    float fl_prev[2][3], fl_off[3], fl_lo;     // (fl_lo: the last pose's lowest point, 1e9 none yet)
     bool fl_have[2];
     float foot[2][3];           // each posing's feet: the middle of its lowest vertices, and how low (the shadow's place)
     int front;
@@ -2128,6 +2128,13 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
         if (s2 > 1e-12f && (s2 < 0.98f || s2 > 1.02f))
             nscale = 1 / sqrtf(s2);
     }
+    // foot lock, gathered as the vertices are posed (three more passes over them cost a fifth of the posing): the
+    // lowest point, each foot's (the lowest 8 cm by the last pose's floor) unshifted, and the shift put on as written
+    const bool fl = d->footlock;
+    const float fl_cut = m->fl_lo + 0.08f;
+    float fl_lo = 1e9f, fsy[2] = {1e9f, 1e9f};
+    float fsx[2] = {0, 0}, fsz[2] = {0, 0};
+    int fsn[2] = {0, 0};
     for (int pi = 0; pi < mesh->nparts; pi++) {
         const B3Part * p = &mesh->parts[pi];
         const B3Vert * v = p->v;
@@ -2155,6 +2162,16 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
             float nz = R[8] * v->n[0] + R[9] * v->n[1] + R[10] * v->n[2];
             if (nscale != 1)
                 nx *= nscale, ny *= nscale, nz *= nscale;   // (a scaled member's normals, unit long again)
+            if (fl) {
+                if (y < fl_lo)
+                    fl_lo = y;
+                if (y < fl_cut) {
+                    int sd = x < 0;
+                    fsx[sd] += x, fsz[sd] += z, fsn[sd]++;
+                    if (y < fsy[sd])
+                        fsy[sd] = y;
+                }
+            }
             o[0] = x;
             o[1] = y;
             o[2] = z;
@@ -2184,37 +2201,21 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
         }
     }
     m->posed_lod[buf] = lod;
-    if (d->footlock) {
+    if (fl) {
         // Foot lock. World Tour's loops wander and each frame is brought back over the member's mark: a planted foot
         // slid along the floor with it (measured: 2-7 mm a frame typical, 3 cm one frame in ten, up to 33 cm - the user:
         // "the guys slide sometimes and seem not to belong to the background"). The foot touching the floor (within
-        // 1.2 cm of the lowest point) is held: the whole body shifts against its slide, up to 25 cm, and drifts home
-        // while both feet are up (a step) and slowly always
-        float lo = 1e9f, * pv = m->pose[buf];   // (o has been walked to the end by the posing)
-        const float * po = pv;
-        int nv = 0;
-        for (int pi = 0; pi < mesh->nparts; pi++)
-            nv += mesh->parts[pi].vc;
-        for (int i = 0; i < nv; i++)
-            lo = pv[i * 3 + 1] < lo ? pv[i * 3 + 1] : lo;
-        double fx[2] = {0, 0}, fz[2] = {0, 0};
-        float fy[2] = {1e9f, 1e9f};
-        int fn[2] = {0, 0};
-        for (int i = 0; i < nv; i++, po += 3)
-            if (po[1] < lo + 0.08f) {
-                int side = po[0] < 0;
-                fx[side] += po[0], fz[side] += po[2], fn[side]++;
-                fy[side] = po[1] < fy[side] ? po[1] : fy[side];
-            }
+        // 1.2 cm of the lowest point) is held: the whole body shifts against its slide (from the next pose on), up to
+        // 25 cm, and drifts home while both feet are up (a step) and slowly always
         float dsum[2] = {0, 0};
         int planted = 0;
         for (int k = 0; k < 2; k++) {
-            if (!fn[k]) {
+            if (!fsn[k] || m->fl_lo > 1e8f) {
                 m->fl_have[k] = false;
                 continue;
             }
-            float now[3] = {(float)(fx[k] / fn[k]), fy[k], (float)(fz[k] / fn[k])};
-            bool down = fy[k] < lo + 0.012f;
+            float now[3] = {fsx[k] / fsn[k], fsy[k], fsz[k] / fsn[k]};
+            bool down = fsy[k] < fl_lo + 0.012f;
             if (down && m->fl_have[k]) {
                 float dx = now[0] - m->fl_prev[k][0], dz = now[2] - m->fl_prev[k][2];
                 if (dx * dx + dz * dz < 0.08f * 0.08f)        // (more: a new loop or a cut, not a slide)
@@ -2223,6 +2224,7 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
             memcpy(m->fl_prev[k], now, 12);
             m->fl_have[k] = down;
         }
+        m->fl_lo = fl_lo;
         if (planted) {
             m->fl_off[0] -= dsum[0] / planted;
             m->fl_off[2] -= dsum[1] / planted;
@@ -2234,10 +2236,15 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
             float k = 0.25f / sqrtf(r2);
             m->fl_off[0] *= k, m->fl_off[2] *= k;
         }
-        if (m->fl_off[0] != 0 || m->fl_off[2] != 0) {
-            float ox = m->fl_off[0], oz = m->fl_off[2];
-            for (int i = 0; i < nv; i++)
-                pv[i * 3] += ox, pv[i * 3 + 2] += oz;   // (fl_prev stays the unshifted feet: the slide is theirs)
+        // this pose's shift on (put on as they were written it was a pose late: the feet slid as before)
+        const float ox = m->fl_off[0], oz = m->fl_off[2];
+        if (ox != 0 || oz != 0) {
+            float * pv = m->pose[buf];
+            int nv = 0;
+            for (int pi = 0; pi < mesh->nparts; pi++)
+                nv += mesh->parts[pi].vc;
+            for (int i = 0; i < nv; i++, pv += 3)
+                pv[0] += ox, pv[2] += oz;
         }
     }
 #ifndef __vita__
