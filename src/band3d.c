@@ -67,6 +67,9 @@ struct Band3D {
     float fl_prev[2][3], fl_off[3], fl_lo;     // (fl_lo: the last pose's lowest point, 1e9 none yet)
     bool fl_have[2];
     float foot[2][3];           // each posing's feet: the middle of its lowest vertices, and how low (the shadow's place)
+    float shadow[3];            // smoothed shadow centre (the raw foot point can pop between buffers/frames)
+    double shadow_t;
+    bool shadow_have;
     int front;
     bool posed;                 // the front one has something in it
     int job;                    // the worker's slot posing it, -1 none
@@ -865,7 +868,8 @@ Band3D * band3d_load(const char * name, int hue)
             hips_at(F + hb * 12, m->steady, &x, &z);
             float ox = (float)(x - mx) * CENTRE, oz = (float)(z - mz) * CENTRE;
             for (int bn = 0; bn < m->nbones; bn++) {
-                if (m->still[bn] && f < still_n)
+                // a bone that never moves (the mic stand) stays put for the whole loop, not just the first 48 frames
+                if (m->still[bn])
                     continue;
                 F[bn * 12 + 3] -= ox;
                 F[bn * 12 + 11] -= oz;
@@ -1954,6 +1958,10 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
                 m->root_s[0] += fx * kr;
                 m->root_s[2] += fz * kr;
                 for (int bn = 0; bn < m->nbones; bn++) {
+                    // props that belong to the stage (the singer's mic stand, the drummer's kit) must not be walked
+                    // along with the hips: they stay where the bake put them
+                    if (m->still[bn] || bn >= 128)
+                        continue;
                     M[bn][3] += m->root_s[0] - pt[0];
                     M[bn][11] += m->root_s[2] - pt[2];
                 }
@@ -1975,7 +1983,9 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
             }
             // a cut or a change of loop moves the whole figure; a fast strum or a drum stroke only its arm's dozen
             // bones. Easing everything for those dragged the body about at every note
-            if (jump > allow * allow && jumped * 3 > m->nbones) {
+            // a loop/bar change can move only the upper body (a singer's next bar, a non-WT loop swapping in):
+            // ease those too, not just whole-figure jumps, or they read as a flicker into another animation
+            if ((jump > allow * allow && jumped * 3 > m->nbones) || (jump > 0.25f * 0.25f && jumped > 4)) {
                 float k = 1 - powf(0.55f, steps);
                 for (int bn = 0; bn < m->nbones; bn++)
                     for (int q = 0; q < 12; q++)
@@ -2240,11 +2250,17 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
         const float ox = m->fl_off[0], oz = m->fl_off[2];
         if (ox != 0 || oz != 0) {
             float * pv = m->pose[buf];
-            int nv = 0;
-            for (int pi = 0; pi < mesh->nparts; pi++)
-                nv += mesh->parts[pi].vc;
-            for (int i = 0; i < nv; i++, pv += 3)
-                pv[0] += ox, pv[2] += oz;
+            for (int pi = 0; pi < mesh->nparts; pi++) {
+                const B3Part * p = &mesh->parts[pi];
+                for (int i = 0; i < p->vc; i++, pv += 3) {
+                    // don't drag the stage props (mic stand, drum kit) with the foot-lock shift
+                    int b = p->v[i].j[0];
+                    if (b >= 128 || (b >= 0 && b < 256 && m->still[b]))
+                        continue;
+                    pv[0] += ox;
+                    pv[2] += oz;
+                }
+            }
         }
     }
 #ifndef __vita__
@@ -2522,7 +2538,26 @@ void band3d_shadow(const Band3D * m, const Band3DDraw * d, uint32_t col, float r
     // a fan: dark in the middle (col) and most of the way out (an inner ring at 60%), clear at the rim, 24 steps round
     // (no texture: the vertex colours are the blob)
     enum { N = 24 };
-    const float * f = m->foot[m->front];
+    Band3D * mw = (Band3D *)m;          // the smoothed shadow is cached on the model
+    const float * raw = m->foot[m->front];
+    // ease the blob toward the feet instead of letting it pop when the front pose buffer or the lowest vertex changes
+    float dt = mw->shadow_t > 0 && d->stamp > mw->shadow_t ? (float)(d->stamp - mw->shadow_t) : 1 / 60.0f;
+    if (dt > 0.1f)
+        dt = 0.1f;
+    float k = 1 - powf(0.0005f, dt);     // ~half the distance in a frame or two
+    if (!mw->shadow_have) {
+        memcpy(mw->shadow, raw, sizeof(mw->shadow));
+        mw->shadow_have = true;
+    } else {
+        float dx = raw[0] - mw->shadow[0], dy = raw[1] - mw->shadow[1], dz = raw[2] - mw->shadow[2];
+        if (dx * dx + dz * dz > 0.5f * 0.5f || fabsf(dy) > 0.5f)
+            memcpy(mw->shadow, raw, sizeof(mw->shadow));   // a cut/jump: don't drag the shadow across the stage
+        else
+            for (int i = 0; i < 3; i++)
+                mw->shadow[i] += (raw[i] - mw->shadow[i]) * k;
+    }
+    mw->shadow_t = d->stamp;
+    const float * f = mw->shadow;
     float p[(2 * N + 1) * 3], uv[(2 * N + 1) * 2] = {0};
     uint32_t c[2 * N + 1];
     uint16_t idx[N * 18];

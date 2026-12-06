@@ -1486,6 +1486,13 @@ the WT layout - get their specifics or Vita shots); releases; keep the PC copy u
 - Pandora: "armless in some angles", "really fucked": sweep GHV_CINE "4 0" GHV_CAMYAW 0..300 GHV_VIS 1.5, near and
   GHV_FORCEFAR; her arms stretch to Andy's targets. Reach (disc_band.inc) now floored at 0.90 so the next drummer bake
   does not over-pull small female arms into the body; re-bake the 6 female drummer .b3d + song rigs from the ISO to apply.
+- Stage/prop stability + non-WT transitions (band3d.c): the walk/root shift and the foot-lock shift now skip `still`
+  bones and kit bones (>=128), so the singer's mic stand and the drummer's kit are not dragged with the hips/feet.
+  `still` bones are also left out of the per-frame centring for the whole loop (not only the first 48 frames), which
+  stopped the stand drifting in the long singing loops. The blob shadow is smoothed toward the posed feet (snaps only
+  on a real cut/jump) so it stops flickering when the front pose buffer or the lowest vertex changes. Loop/bar changes
+  that move only part of the body (non-WT loops, the singer's next bar) now ease when the max bone jump is >25 cm and
+  more than four bones moved, instead of only whole-figure jumps; normal strums/drum strokes are left exact.
 - band "slides" and "doesn't belong to the background" (feet: GHV_FEETLOG now prints each foot f0/f1 x y z).
 - crowdless empty spaces in venues.
 - shaders/effects: "do effects", lighting; models issues in browser (site_sync).
