@@ -1549,3 +1549,19 @@ the WT layout - get their specifics or Vita shots); releases; keep the PC copy u
   the bulbs tuck under it, the board covers their inner edge.
 - Still open from the user's last list: title/menu empty spaces (the quickplay list with only two songs leaves the left
   panel empty - data-dependent), female model/animation issues, cameras, browser models/site_sync.
+
+### 2026-12-06 later still: the band's own loop at full rate, the women re-baked
+- ANIMATION (the user: "non official songs have poor animation"): a World Tour song brings its own guitar/bass loop at
+  48 steps a bar, but a rocker's own loop (every non-WT song, GHV_NOSONGLOOP) was baked at band.py's GROOVE = 16
+  steps, so the body was keyed only every ninth frame of a 144-frame bar and the arms swung between far-apart poses.
+  build_rocker now bakes the model's own loop at STEPS = 48 (NF = 48*3 + 16 jump frames = 160; band3d_steps reads it
+  back), the fret-hand layers with it (LGROOVE 16 -> 48), write_b3d writes (nframes-16)/3 steps, DISC_IMPORT_VER 25.
+  All 98 rockers re-baked; 51 guitarist/bassist .b3d changed (+0.77 MB each), the rest byte-identical. Checked Overkill
+  with GHV_NOSONGLOOP at 960x544 over a bar (GHV_CINE "1 2"): the poses between the old key frames are different and
+  whole (no broken arms/legs), the highway and lamps unchanged.
+- MODEL FIX (the 6 female drummers): b4ef898's reach floor 0.90 was in the code but not in the shipped bake. This bake
+  applies it; drummer_{casey,judy,midori,pandora,rina,shirley}.b3d changed. Pandora at the kit from 6 yaws (GHV_CINE
+  "4 0", GHV_CAMYAW 0..300): seated on the stool, elbows bent, both sticks in her hands.
+- WEB: the release's Web job runs tools/web/site_sync.py against the release bake (band3d -> pk_wtband_*, the rest ->
+  pk_wtdisc_*), so the browser gets these models and calib.ogg without a hand sync. Watch that job, not only the four
+  device builds.

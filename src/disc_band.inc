@@ -2372,7 +2372,11 @@ static bool write_b3d(const char * path, const BOuts * o, float (*mats)[BBONES][
         return false;
     // (a drummer's kit: one bone more, still in every frame, that it stands on)
     bool layered = lay && lay->n > 0 && lay->m;
-    int32_t head[7] = {o->n, s->n + (kit ? 1 : 0), nframes, layered ? lay->n : 0, layered ? LGROOVE : 0, layered ? LFRETS : 0, layered ? 1 : 0};
+    // the groove's steps a bar, as band3d_steps() reads them: 16 in an old bake, 48 in a full-rate one
+    int lsteps = nframes >= 48 ? (nframes - 16) / 3 : LGROOVE;
+    if (lsteps < 1 || lsteps > 64)
+        lsteps = LGROOVE;
+    int32_t head[7] = {o->n, s->n + (kit ? 1 : 0), nframes, layered ? lay->n : 0, layered ? lsteps : 0, layered ? LFRETS : 0, layered ? 1 : 0};
     bool ok = fwrite("B3D2", 4, 1, f) == 1 && fwrite(head, 28, 1, f) == 1;
     for (int i = 0; ok && i < o->n; i++) {
         int32_t c[3] = {o->p[i].vc, o->p[i].tc, 1};
@@ -2399,7 +2403,7 @@ static bool write_b3d(const char * path, const BOuts * o, float (*mats)[BBONES][
     // the layers: their bones, then [groove][fret][chord (one)][bone] matrices, turned as the frames are
     if (ok && layered) {
         ok = fwrite(lay->bone, 4, (size_t)lay->n, f) == (size_t)lay->n;
-        for (int g = 0; ok && g < LGROOVE; g++)
+        for (int g = 0; ok && g < lsteps; g++)
             for (int fr = 0; ok && fr < LFRETS; fr++)
                 for (int i = 0; ok && i < lay->n; i++) {
                     const float * M = lay->m[g][fr][lay->bone[i]];
@@ -4235,12 +4239,16 @@ static bool build_rocker(Disc * d, const BWho * w, const char * dir, BSke ske[4]
     // (a drummer has 64 more: a bar of World Tour's hi-hat groove, 32 steps, then a bar of its ride groove)
     // (a singer 64 + 7 bars more of their own clip's singing, 32 frames each: one bar of it was their whole song - the
     // user: "singer just loops")
-    enum { NF = 64, NF_DRUM = 224, NF_SING = 64 + 7 * 32 };
+    // (a guitarist's or bassist's body loop at 48 steps a bar, every third of World Tour's frames: at 16 the body
+    // moved in nine-frame strides and non-World-Tour songs looked steppy - the user: "non official songs have poor
+    // animation". NF = 48 x 3 strum places + 16 jump frames, band3d_steps() reads it back)
+    enum { STEPS = 48, NF = STEPS * 3 + 16, NF_DRUM = 224, NF_SING = 64 + 7 * 32 };
     const int nf = w->role == 0 ? NF_DRUM : w->role == 1 ? NF_SING : NF;
     float soff[3] = {0, 0, 0};
     if (w->role >= 2 && !strum_offset(s, &outs, soff))
         soff[0] = soff[1] = soff[2] = 0;
-    float (*mats)[BBONES][12] = malloc((NF_SING > NF_DRUM ? NF_SING : NF_DRUM) * sizeof(*mats));
+    const int nmax = NF_SING > NF_DRUM ? (NF_SING > NF ? NF_SING : NF) : (NF_DRUM > NF ? NF_DRUM : NF);
+    float (*mats)[BBONES][12] = malloc((size_t)nmax * sizeof(*mats));
     ok = mats != NULL && outs.n > 0;
     static BPose p;
     static BLayers lay;
@@ -4264,7 +4272,7 @@ static bool build_rocker(Disc * d, const BWho * w, const char * dir, BSke ske[4]
         // the fret hand along the neck: World Tour's own fret poses (frets 1, 6, 11 and 16, difference clips on the
         // neck's fret place); the frames hold it at the 6th, the layers move it, the arm reaching it again
         int fpb = ske_bone(s, "BONE_GUITAR_FRET_POS");
-        lay.m = fpb >= 0 ? malloc(sizeof(*lay.m) * LGROOVE) : NULL;
+        lay.m = fpb >= 0 ? malloc(sizeof(*lay.m) * STEPS) : NULL;
         static const int frets[LFRETS] = {1, 6, 11, 16};
         float fz[LFRETS][3];
         bool have = lay.m != NULL;
@@ -4290,10 +4298,10 @@ static bool build_rocker(Disc * d, const BWho * w, const char * dir, BSke ske[4]
                     fz[i][k] += s->t[fpb][k];
             clip_free(&fc);
         }
-        for (int k = 0; k < 16; k++)
+        for (int k = 0; k < STEPS; k++)
             for (int j = 0; j < 3; j++) {
                 pose_bind(&p, s);
-                pose_clip(&p, &cl[0], (float)(st + k * span / 16), false);
+                pose_clip(&p, &cl[0], (float)(st + k * span / STEPS), false);
                 pose_clip(&p, &cl[2], 0, true);
                 pose_clip(&p, &cl[1], sf[j], true);
                 if (have)
@@ -4302,12 +4310,13 @@ static bool build_rocker(Disc * d, const BWho * w, const char * dir, BSke ske[4]
                 reach_strum(&p, s, soff);
                 pose_skin(&p, mats[k * 3 + j]);
             }
+        // the 16 jump frames: one in three of the groove's steps (as guitar_frames does for a song's own loop)
         for (int k = 0; k < 16; k++)
-            memcpy(mats[48 + k], mats[k * 3 + 1], sizeof(mats[0]));
-        for (int k = 0; k < LGROOVE && have; k++)
+            memcpy(mats[STEPS * 3 + k], mats[(k * STEPS / 16) * 3 + 1], sizeof(mats[0]));
+        for (int k = 0; k < STEPS && have; k++)
             for (int i = 0; i < LFRETS; i++) {
                 pose_bind(&p, s);
-                pose_clip(&p, &cl[0], (float)(st + k * span / 16), false);
+                pose_clip(&p, &cl[0], (float)(st + k * span / STEPS), false);
                 pose_clip(&p, &cl[2], 0, true);
                 pose_clip(&p, &cl[1], sf[1], true);
                 memcpy(p.lt[fpb], fz[i], 12);
@@ -4318,7 +4327,7 @@ static bool build_rocker(Disc * d, const BWho * w, const char * dir, BSke ske[4]
         // the layer's bones: those that move between the places
         for (int b = 0; have && b < s->n; b++) {
             float spread = 0;
-            for (int k = 0; k < LGROOVE; k++)
+            for (int k = 0; k < STEPS; k++)
                 for (int i = 1; i < LFRETS; i++)
                     for (int q = 0; q < 12; q++)
                         spread = fmaxf(spread, fabsf(lay.m[k][i][b][q] - lay.m[k][0][b][q]));
