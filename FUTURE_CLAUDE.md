@@ -1523,3 +1523,10 @@ the WT layout - get their specifics or Vita shots); releases; keep the PC copy u
 - QUIT CRASH #2: audio decode threads looped into SDL_Quit: audio_quit() before plat_quit (both places).
 - Lamps "above the rope": at matched scale our strip sits where WT's does (0.14/0.20/0.26 out compared) - left as is,
   asked the user for a screenshot.
+- MAIN MENU vs X360 footage (lDXOAXzPDf8 at 90+95 s = clean X360 main menu; the qp video 9tObcIXtbrc is the Wii
+  version: different framing, don't use). Our camera matches X360 (GHV_MENUHOR Hor+ test was wrong, left off).
+  The list is back ON the set's page (wt_page_matrix) at WT's size: top 34, step min(63.75, ...), font 1.6x step
+  (chosen: fire face 1.75x), WT's stagger x0.75; GHV_MENUFLAT = the old flat list. Player card and song count gone
+  on WT's set (faint build number kept). The set lit by its own soundcheck.lsh: it has 4 snapshots and no moods, so
+  ls_snapshot(t, index) (new, lightshow.c: plays a snapshot by index, shared blend()) cycles them every 8 s; ambient
+  x0.3; its beams drawn. GHV_MENUNOLS = unlit. Still missing vs WT: haze/bloom, the crowd hands lit (ours flat red).

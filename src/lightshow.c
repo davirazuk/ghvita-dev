@@ -223,6 +223,8 @@ static void play(int snap, double t)
     ls.blend_t = t;
 }
 
+static void blend(double t);
+
 void ls_update(double t, int mood, int step, int quality)
 {
     if (!ls.ok)
@@ -251,6 +253,29 @@ void ls_update(double t, int mood, int step, int quality)
         }
         ls.step_now = step;
     }
+    blend(t);
+}
+
+// a set's snapshot by its place in the file, played and blended to (a venue with snapshots but no moods: the main
+// menu's soundcheck set, its four)
+void ls_snapshot(double t, int index)
+{
+    static int now = -1;
+    if (!ls.ok || ls.ns <= 0)
+        return;
+    index %= ls.ns;
+    if (index < 0)
+        index += ls.ns;
+    if (index != now || ls.mood_now != -1) {
+        play(index, t);
+        now = index;
+        ls.mood_now = -1;
+    }
+    blend(t);
+}
+
+static void blend(double t)
+{
     // where everything is between what it was and the snapshot's
     float k = ls.blend_len > 0 ? (float)((t - ls.blend_t) / ls.blend_len) : 1;
     k = k < 0 ? 0 : k > 1 ? 1 : k;

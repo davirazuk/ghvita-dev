@@ -20,6 +20,7 @@ bool ls_ready(void);
 // the song's look now: mood (LS_*), step (each new one moves to the mood's next snapshot), quality (0 poor, 1 medium,
 // 2 good); t in seconds
 void ls_update(double t, int mood, int step, int quality);
+void ls_snapshot(double t, int index);    // the file's snapshot index, played (a set with no moods)
 void ls_strobe(bool on);                    // a strobe's flash (the snapshot's own), off between
 int ls_beams(const LsBeam ** out);
 // the ambient light's colour x intensity (World Tour's light on everything that isn't near a lamp)

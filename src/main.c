@@ -21,6 +21,7 @@
 #include "font.h"
 #include "res.h"
 #include "band3d.h"
+#include "lightshow.h"
 #include "disc.h"
 #include "audio.h"
 #include "shrink.h"
@@ -1479,11 +1480,25 @@ static bool wt_stage_load(void)
     return wt_stage != NULL;
 }
 
+// tests' switches (none on the Vita)
+static bool getenv_test(const char * name)
+{
+#ifdef __vita__
+    (void)name;
+    return false;
+#else
+    return getenv(name) != NULL;
+#endif
+}
+
+static bool wt_stage_ls;            // the set's own lightshow loaded (a song loads its venue's over it)
+
 static void wt_stage_free(void)
 {
     venue3d_free(wt_stage);
     wt_stage = NULL;
     wt_stage_tried = false;
+    wt_stage_ls = false;
 }
 
 // the stage through World Tour's menu camera, a slow hand-held sway as its menus have. deeper: the other menus' camera
@@ -1553,6 +1568,10 @@ static Band3DDraw wt_stage_cam(bool deeper)
         eye[i] = wt_stage_eye[i] + (deeper ? to_game_mode[i] : 0);
     float yaw = atan2f(-f[0], -f[2]), pitch = asinf(f[1] < -1 ? 1 : f[1] > 1 ? -1 : -f[1]);
     float d = 4, rad = 3.14159265f / 180, th = tanf(wt_stage_fov * 0.5f * rad);
+#ifndef __vita__
+    if (getenv("GHV_MENUHOR"))          // tests: its angle a 4:3 screen's, widened to ours (Neversoft's Hor+)
+        th *= (float)SCREEN_W / SCREEN_H / (4.0f / 3.0f);
+#endif
     float cyw = cosf(yaw), syw = sinf(yaw), cp = cosf(pitch), sp = sinf(pitch);
     float fa[3] = {-syw * cp, -sp, -cyw * cp}, at[3];
     for (int i = 0; i < 3; i++)
@@ -1617,10 +1636,49 @@ static void wt_stage_render(bool deeper)
 {
     Band3DDraw cam = wt_stage_cam(deeper);
     static const float lit[3] = {1.45f, 1.4f, 1.35f}, none[3] = {0, 0, 0};
-    venue3d_ambient(none);
+    // its own lightshow (soundcheck.lsh: its blue and red spots and their beams), as World Tour lights its menu: the
+    // set was drawn under one plain white light, a black room behind the band, where its footage has the stage washed
+    // in purple and pink with the spots' beams crossing it
+    bool show = !getenv_test("GHV_MENUNOLS");
+    if (show && !wt_stage_ls)
+        wt_stage_ls = ls_load("soundcheck");
+    float amb[3] = {0, 0, 0};
+    if (show && wt_stage_ls) {
+        ls_snapshot(now_s, (int)(now_s / 8));             // (its four snapshots in turn: it has no moods)
+        ls_strobe(true);
+        ls_ambient(amb);
+        for (int i = 0; i < 3; i++)
+            amb[i] *= 0.3f;
+    }
+    venue3d_ambient(show && wt_stage_ls ? amb : none);
     band3d_begin(true);
     venue3d_time(now_s);
     venue3d_draw(wt_stage, &cam, lit);
+    if (show && wt_stage_ls) {
+        const LsBeam * bm;
+        int nb = ls_beams(&bm);
+        static float bp[64][3], bd[64][3], br[64][3], bc[64][3];
+        if (nb > 64)
+            nb = 64;
+        for (int i = 0; i < nb; i++) {
+            memcpy(bp[i], bm[i].pos, 12);
+            memcpy(bd[i], bm[i].dir, 12);
+            br[i][0] = bm[i].r0, br[i][1] = bm[i].r1, br[i][2] = bm[i].range;
+            memcpy(bc[i], bm[i].col, 12);
+        }
+#ifndef __vita__
+        static double said;
+        if (getenv("GHV_BEAMLOG") && now_s - said > 1) {
+            said = now_s;
+            plat_log("menu ls: %d beams, amb %.2f %.2f %.2f%s", nb, amb[0], amb[1], amb[2], nb ? "" : "");
+            for (int i = 0; i < nb && i < 3; i++)
+                plat_log("  beam %d at %.1f %.1f %.1f dir %.2f %.2f %.2f r %.2f %.2f %.1f col %.2f %.2f %.2f", i, bp[i][0], bp[i][1], bp[i][2],
+                         bd[i][0], bd[i][1], bd[i][2], br[i][0], br[i][1], br[i][2], bc[i][0], bc[i][1], bc[i][2]);
+        }
+#endif
+        if (nb)
+            venue3d_draw_beams(&cam, (const float (*)[3])bp, (const float (*)[3])bd, (const float (*)[3])br, (const float (*)[3])bc, nb);
+    }
     band3d_end();
     gfx_2d();
 }
@@ -1791,13 +1849,23 @@ static void main_menu(void)
     // crowd's hand over the last of them (the user: "the menu could use work"): flat over the set's right half instead,
     // as big as World Tour's own read on its screen, its steps kept, a dark breath behind the column
     static const float stagger[10] = {-72, 0, 9, -27, 0, -18, 0, -18, 6, -9};
-    const float mid = SCREEN_W * 0.68f, top = 46, step = n > 1 ? fminf(64, (SCREEN_H - 190 - top) / (n - 1)) : 64;
+    float mid = SCREEN_W * 0.68f, top = 46, step = n > 1 ? fminf(64, (SCREEN_H - 190 - top) / (n - 1)) : 64;
     float page[16], H[9];
-    bool on_page = false;
+    // On the set's page, as World Tour prints it (its Xbox 360 footage, set beside ours: the words big, packed, the
+    // page's slant on them, the chosen one the same size in its fire face). It writes them on its 1280 x 720 page 85
+    // apart from (640, 100): the whole page. The old try wrote ours 34 apart on our page and they came out 14 px high
+    bool on_page = stage && wt_page_matrix(page, H);
 #ifndef __vita__
-    if (getenv("GHV_MENUPAGE"))
-        on_page = stage && wt_page_matrix(page, H);     // tests: the words on the page, as they were
+    if (getenv("GHV_MENUFLAT"))
+        on_page = false;                // tests: flat over the set, as before
 #endif
+    static const float wt_stagger[10] = {-120, 0, 15, -45, 0, -30, 0, -30, 15, -15};    // (its steps, x 0.75)
+    if (on_page) {
+        mid = SCREEN_W * 0.5f;
+        top = 100 * 0.75f;
+        top = 34;
+        step = n > 1 ? fminf(85 * 0.75f, (SCREEN_H + 30 - top) / (n - 1)) : 64;   // (our ten: a little past the page's foot)
+    }
     if (stage && !on_page) {
         const Sprite * glow = atlas_get(res.game, "glow");
         gfx_sprite(glow, mid - 260, top - 80, 520, step * (n - 1) + 170, RGBA(0, 0, 0, 200));
@@ -1805,7 +1873,7 @@ static void main_menu(void)
     if (stage) {
         Font * fire = res.fire ? res.fire : res.title;
         for (int i = 0; i < n; i++) {
-            float y = top + i * step, x = mid + stagger[i];
+            float y = top + i * step, x = mid + (on_page ? wt_stagger[i] : stagger[i]);
             bool on = i == menu_index;
             if (on_page) {
                 // where the word lands on the screen, to touch
@@ -1820,15 +1888,16 @@ static void main_menu(void)
                 gfx_2d_matrix(page);
             } else
                 tap_item(mid - 220, y - step / 2, 440, step, i - menu_index);
-            if (on) {
+            if (on && on_page)
+                font_draw_shadow(fire, items[i], x, y - step * 0.3f, step * 1.75f, WHITE, ALIGN_CENTER);  // (its size)
+            else if (on) {
                 // a dark breath behind it, as World Tour's lit words sit on its dim set
                 const Sprite * glow = atlas_get(res.game, "glow");
-                // (on World Tour's page the words are big, its 85 px apart of 720: its own size there)
-                float big = on_page ? 58 : 40, wb = font_width(fire, items[i], big);
+                float big = 40, wb = font_width(fire, items[i], big);
                 gfx_sprite(glow, x - wb * 0.75f, y - 30, wb * 1.5f, big * 2.25f, RGBA(0, 0, 0, 170));
-                font_draw_shadow(fire, items[i], x, y - (on_page ? 12 : 8), big, WHITE, ALIGN_CENTER);
+                font_draw_shadow(fire, items[i], x, y - 8, big, WHITE, ALIGN_CENTER);
             } else
-                font_draw_shadow(res.title, items[i], x, y, on_page ? 42 : 27, RGBA(200, 200, 200, 250), ALIGN_CENTER);
+                font_draw_shadow(res.title, items[i], x, y - (on_page ? step * 0.3f : 0), on_page ? step * 1.6f : 27, RGBA(225, 225, 225, 255), ALIGN_CENTER);
             if (i == M_DAILY && songs_count()) {
                 char d[32] = "";
                 int st = daily_streak();
@@ -1896,8 +1965,9 @@ static void main_menu(void)
         else
             font_draw_fit(res.ui, d, 710, 318, 20, 420, RGBA(255, 230, 160, 255), ALIGN_CENTER);
     }
-    // who's playing: their card, their rank, their stars and medals
-    {
+    // who's playing: their card, their rank, their stars and medals (not on World Tour's own set: its main menu is the
+    // logo, the page and the band, nothing else - its footage; who's playing stays in the hints at the foot)
+    if (!stage) {
         const float x = 650, y = 392, w = 298, h = 96;
         if (wt_ui(WTUI_CARD))
             wt_ui_draw(WTUI_CARD, x - 16, y - 26, w + 32, h + 44, WHITE);     // World Tour's stitched card
@@ -1924,15 +1994,16 @@ static void main_menu(void)
     }
     char t[200], now[160];
     snprintf(t, sizeof(t), "%d %s", songs_count(), songs_count() == 1 ? "song" : "songs");
-    if (stage)
-        font_draw_shadow(res.ui, t, 24, 466, 20, RGBA(220, 220, 220, 255), ALIGN_LEFT);    // (off World Tour's logo)
-    else
+    if (!stage)
         font_draw_shadow(res.ui, t, 244, 112, 20, RGBA(220, 220, 220, 255), ALIGN_LEFT);
     // which build this is: a card can quietly keep an old one
     {
         char b[200];
         snprintf(b, sizeof(b), "Stage Dive build %d  (%s)", GHV_BUILD, __DATE__);
-        font_draw(res.ui, b, SCREEN_W - 20, 490, 16, RGBA(220, 200, 170, 210), ALIGN_RIGHT);
+        if (stage)
+            font_draw(res.ui, b, SCREEN_W - 12, 500, 12, RGBA(220, 200, 170, 110), ALIGN_RIGHT);   // (faint: it's ours)
+        else
+            font_draw(res.ui, b, SCREEN_W - 20, 490, 16, RGBA(220, 200, 170, 210), ALIGN_RIGHT);
 #ifdef __ANDROID__
         // what the phone's updater last found (GHVitaActivity writes it): said where it can't be missed
         static double read_t = -10;
