@@ -1476,3 +1476,19 @@ the WT layout - get their specifics or Vita shots); releases; keep the PC copy u
   models outdated, band sliding / not grounded in the scene, empty crowd spaces, more effects, menus, optimize.
   Songs "a version with no ISO had them": not found in either repo's history (only the 16 made-up starters and
   bake's songsrc/aggro) - asked the user which songs. Never bundle commercial tracks publicly.
+
+### USER'S OPEN LIST (2026-12-06 ~02:00, all asked for; keep until each is done and checked on many frames)
+- [done fcb0021] camera inside the drummer's head (WT notes 23/24: 6-7x a song) -> our CS_DRUMS/FACE/NECK.
+- [done fcb0021] rail lamps: bulbs 0.7 of the transform (GHV_LAMPK), the brass strip shows (compared to Dammit).
+- [done cfccc20] browser: GET THE GAME in the main menu (replaces EXIT) -> this system's build; page button too.
+- [tool ready] browser content behind (1196 bake files missing; calib.ogg missing -> silent audio calibration):
+  run tools/web/site_sync.py --assets <newest AppImage assets> --site <site checkout> after a release, push site.
+- Pandora: "armless in some angles", "really fucked": sweep GHV_CINE "4 0" GHV_CAMYAW 0..300 GHV_VIS 1.5, near and
+  GHV_FORCEFAR; her arms stretch to Andy's targets.
+- band "slides" and "doesn't belong to the background" (feet: GHV_FEETLOG now prints each foot f0/f1 x y z).
+- crowdless empty spaces in venues.
+- shaders/effects: "do effects", lighting; models issues in browser (site_sync).
+- menus: "work on menus a lot more"; title screen crop on the user's 16:10 (2560x1600) screen.
+- optimize.
+- songs: "a version with no ISO had the songs" - not found in history; asked which. Never bundle commercial audio.
+- revoke the Vita token reminder.
