@@ -1657,7 +1657,12 @@ static void main_menu(void)
         go(S_UPDATE);
         return;
     }
-    static const char * items[] = {"QUICKPLAY", "DAILY SONG", "STAGE DIVE", "PLAY TOGETHER", "DOWNLOAD SONGS", "OPTIONS", "CALIBRATE", "CAREER", "ROCKERS", "EXIT"};
+    static const char * items[] = {"QUICKPLAY", "DAILY SONG", "STAGE DIVE", "PLAY TOGETHER", "DOWNLOAD SONGS", "OPTIONS", "CALIBRATE", "CAREER", "ROCKERS",
+#ifdef __EMSCRIPTEN__
+                                   "GET THE GAME"};        // (a page can't be quit: the installed game for this system instead)
+#else
+                                   "EXIT"};
+#endif
     enum { M_QUICK, M_DAILY, M_TOUR, M_TOGETHER, M_DOWNLOAD, M_OPTIONS, M_CALIBRATE, M_CAREER, M_ROCKERS, M_EXIT };
     const int n = 10;
     if (repeat & BTN_UP) {
@@ -1715,12 +1720,33 @@ static void main_menu(void)
         else if (which == M_ROCKERS)
             go(S_ROCKERS);
         else {
+#ifdef __EMSCRIPTEN__
+            // the browser: this system's own build, downloaded (it updates itself once installed)
+            static char got[160];
+            int k = EM_ASM_INT({
+                var R = "https://github.com/davirazuk/ghvita/releases/";
+                var u = navigator.userAgent || "", p = (navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || "";
+                var o = 0, url = "";
+                if (/PlayStation Vita/i.test(u)) { o = 4; url = R + "latest/download/GHVita.vpk"; }
+                else if (/Android/i.test(u)) { o = 3; url = R + "download/android/GHVita-android.apk"; }
+                else if (/Win/i.test(p) || /Windows/i.test(u)) { o = 1; url = R + "download/windows/GHVita-windows.zip"; }
+                else if (/iPhone|iPad|iPod|Mac/i.test(p + " " + u)) o = 0;
+                else if (/Linux|X11|CrOS/i.test(p + " " + u)) { o = 2; url = R + "download/linux/GHVita-x86_64.AppImage"; }
+                if (url) { try { var a = document.createElement("a"); a.href = url; a.rel = "noopener"; document.body.appendChild(a); a.click(); a.remove(); } catch (e) { window.location.href = url; } }
+                return o;
+            });
+            static const char * const sys[5] = {NULL, "Windows", "Linux", "Android", "the PS Vita"};
+            if (k > 0 && k < 5)
+                snprintf(got, sizeof(got), "Downloading Stage Dive for %s. Installed, it updates itself.", sys[k]);
+            else
+                snprintf(got, sizeof(got), "No build for this system yet: Windows, Linux, Android and the PS Vita. Keep playing here!");
+            say(got);
+#else
             band3d_quit();
-#ifndef __EMSCRIPTEN__
             disc_songs_stop();          // (the disc's songs being made: it wrote on through the shutdown and crashed)
-#endif
             plat_quit();
             exit(0);
+#endif
         }
     }
     gfx_begin(0, 0, 0);
