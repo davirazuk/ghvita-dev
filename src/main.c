@@ -1716,6 +1716,9 @@ static void main_menu(void)
             go(S_ROCKERS);
         else {
             band3d_quit();
+#ifndef __EMSCRIPTEN__
+            disc_songs_stop();          // (the disc's songs being made: it wrote on through the shutdown and crashed)
+#endif
             plat_quit();
             exit(0);
         }
@@ -10326,6 +10329,9 @@ int main(void)
             plat_swap();
     }
     band3d_quit();
+#ifndef __EMSCRIPTEN__
+    disc_songs_stop();          // (the disc's songs being made: it wrote on through the shutdown and crashed)
+#endif
     plat_quit();
     return 0;
 }

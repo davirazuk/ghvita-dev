@@ -1459,6 +1459,14 @@ void gfx_target_end(Tex * t)
 #else
     glBindTexture(GL_TEXTURE_2D, t->id);
     glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, 0, t->w, t->h);
+    // the corner it was drawn in, black again: the frame is drawn over it only inside the picture, and a screen of
+    // another shape than the game's has its bars there - the bloom's and the close-ups' passes showed in them, a
+    // small copy of the stage at the bottom of the user's screen
+    glEnable(GL_SCISSOR_TEST);
+    glScissor(0, 0, t->w, t->h);
+    glClearColor(0, 0, 0, 1);
+    glClear(GL_COLOR_BUFFER_BIT);
+    glDisable(GL_SCISSOR_TEST);
 #endif
     current_tex = NULL;
     tgt_on = false;

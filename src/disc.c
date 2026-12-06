@@ -2582,6 +2582,46 @@ bool disc_find(char * path, int size)
         }
         closedir(dd);
     }
+#if !defined(__vita__) && !defined(__ANDROID__)
+    // a PC: an image a folder further in too (~/ghwt-disc/GHWT360.iso, ~/Downloads/GHWT/...): the user's lay in its own
+    // folder in their home, never found, and World Tour's songs never came in
+    const char * h2 = getenv("USERPROFILE") ? getenv("USERPROFILE") : getenv("HOME");
+    char roots[2][400];
+    int nr = 0;
+    if (h2) {
+        snprintf(roots[nr++], 400, "%s", h2);
+        snprintf(roots[nr++], 400, "%s/Downloads", h2);
+    }
+    for (int i = 0; i < nr; i++) {
+        DIR * dd = opendir(roots[i]);
+        if (!dd)
+            continue;
+        struct dirent * e;
+        while ((e = readdir(dd))) {
+            if (e->d_name[0] == '.')
+                continue;           // (hidden folders: caches, other programs' own)
+            char sub[600];
+            snprintf(sub, sizeof(sub), "%s/%s", roots[i], e->d_name);
+            DIR * d2 = opendir(sub);
+            if (!d2)
+                continue;
+            struct dirent * f;
+            while ((f = readdir(d2))) {
+                size_t n = strlen(f->d_name);
+                if (n < 5 || strcasecmp(f->d_name + n - 4, ".iso") != 0)
+                    continue;
+                snprintf(path, (size_t)size, "%s/%s", sub, f->d_name);
+                if (looks_like(path)) {
+                    closedir(d2);
+                    closedir(dd);
+                    return true;
+                }
+            }
+            closedir(d2);
+        }
+        closedir(dd);
+    }
+#endif
     return false;
 #endif
 }

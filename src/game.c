@@ -2446,12 +2446,16 @@ static void cine_direct(double beat, bool solo)
 #ifndef __vita__
             wt_own = getenv("GHV_OURCLOSE") == NULL;
 #endif
-            if (wt_own)
+            // (the user, 12-05: "why you remove the close ups on the neck": World Tour's tight guitar shots are of the
+            // hands on the neck, so those stay ours; the drummer and the wider guitar shots World Tour's own)
+            if (on >= 2 && fov >= 5 && fov <= 30)
+                shot = CS_FRET;
+            else if (wt_own && on >= 0)
                 ;
             else if (on == 0 && fov >= 5 && fov <= 60)
                 shot = CS_DRUMS;
             else if (on >= 2 && fov >= 5 && fov <= 47)
-                shot = fov <= 30 ? CS_FRET : CS_NECK;   // the wider ones: the hand and the chest together
+                shot = CS_NECK;     // the wider ones: the hand and the chest together
             else if (on < 0 && !wt_placed_sees_band()) {
                 // a shot placed in the world with none of the band in it (scifi's guitar-solo camera looks across the
                 // back of the stage, where World Tour's soloist walks and ours doesn't): a close-up of the player
