@@ -1556,8 +1556,8 @@ void band3d_free(Band3D * m)
 
 int band3d_frames(const Band3D * m, bool alt)
 {
-    // (the wilder loop is in 16 steps: not with a song's own full-rate loop, whose steps it doesn't share)
-    return !m ? 0 : alt ? (m->mats_own && m->nframes != m->nframes_own ? 0 : m->alt_frames) : m->nframes;
+    // (the wilder loop is in 16 steps: never with a song's own loop, whatever its length - its steps aren't shared)
+    return !m ? 0 : alt ? (m->mats_own ? 0 : m->alt_frames) : m->nframes;
 }
 
 int band3d_sing_bars(const Band3D * m)
@@ -1792,8 +1792,8 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
     if (m->lbones > 0 && hd->ga >= 0 && !nolayer) {
         // the fret hand where the chart has it: two places along the neck and two chord shapes, at the frame's two
         // groove steps
-        // (the wilder loop's layers are 16 steps: not under a song's own loop of more)
-        bool alt_ok = m->layer[1] && (!m->layer_own || m->lg == m->lg_own);
+        // (the wilder loop's layers are 16 steps: not under a song's own loop, whatever its length)
+        bool alt_ok = m->layer[1] && !m->mats_own;
         const float * LA = m->layer[d->alt_a && alt_ok ? 1 : 0], * LB = m->layer[d->alt_b && alt_ok ? 1 : 0];
         float fp = hd->fret < 0 ? 0 : hd->fret > m->lp - 1 ? (float)(m->lp - 1) : hd->fret;
         int p0 = (int)fp, p1 = p0 + 1 < m->lp ? p0 + 1 : p0;
@@ -3497,8 +3497,8 @@ void band3d_song(Band3D * m, const char * rocker, const char * song)
              : role == 1 && m->nframes == 64 ? 64 + 7 * 32      // the singer: eight bars of the song's singing, not one
                                              : m->nframes;
 #ifndef __vita__
-    if (getenv("GHV_STEPS16"))
-        nf = m->nframes;                // tests: the old 16 steps
+    if (getenv("GHV_STEPS16") && role >= 2 && nf == 48 * 3 + 16)
+        nf = 16 * 3 + 16;               // tests: the old 16 steps
 #endif
     int lg = role >= 2 && nf >= 64 && (nf - 16) % 3 == 0 ? (nf - 16) / 3 : m->lg;
     size_t ab = (size_t)nf * m->nbones * 12 * sizeof(float);

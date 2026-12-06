@@ -2605,11 +2605,11 @@ static QV preset_of(const char * who)
 // hands (and feet) onto their targets: a guitar's, or the singer's and drummer's own (the clip moves them)
 static bool grip_turn;          // the singer's hands turned as the mic's grips are (the drummer's stay as the clip has them)
 
-// a drummer whose arms are shorter than the clip's (a woman playing Andy's moves: 0.486 m of arm to his 0.577): her
-// hands' targets brought in toward her shoulders by the ratio (her arms bend as his do: straight to his far targets
-// they locked out, "armless", striped tubes reaching the kit - the user: "pandora is fucked"), and the sticks (the
-// clip places them, not her hands) moved with her hands so she holds them
-static float reach_k = 1;
+// a drummer whose arms are shorter than the clip's (a woman playing Andy's moves: 0.486 m of arm to his 0.577): a
+// target past her arms' reach is brought back onto it, so her hand lands on the stick instead of falling short of it
+// (the 0.90 floor this replaced pulled *every* target and still left the far ones out of reach - the user: "issue in
+// the drummers hands"); the sticks (the clip places them, not her hands) moved with her hands so she holds them
+static bool arm_cap = false;
 
 static void reach(BPose * p, const BSke * s, const char * hand_target)
 {
@@ -2629,10 +2629,23 @@ static void reach(BPose * p, const BSke * s, const char * hand_target)
             memcpy(at, p->wt[t], 12);
             memcpy(was, at, 12);
             int sh = ske_bone(s, b0);
-            bool shrink = !leg && reach_k < 0.999f && sh >= 0 && strstr(hand_target, "slave");
-            if (shrink)
-                for (int k = 0; k < 3; k++)
-                    at[k] = p->wt[sh][k] + (at[k] - p->wt[sh][k]) * reach_k;
+            bool shrink = !leg && arm_cap && sh >= 0 && strstr(hand_target, "slave");
+            if (shrink) {
+                // her arm's own length (bicep to elbow, elbow to wrist); a target past it comes back onto it, the
+                // ones within it keep the clip's own bend
+                float R = 0;
+                for (int q = 0; q < 2; q++) {
+                    const float * t = s->t[q == 0 ? ske_bone(s, b0) : ske_bone(s, b1)];
+                    if (t)
+                        R += sqrtf(t[0] * t[0] + t[1] * t[1] + t[2] * t[2]);
+                }
+                R *= 0.995f;
+                float dx[3] = {at[0] - p->wt[sh][0], at[1] - p->wt[sh][1], at[2] - p->wt[sh][2]};
+                float dd = sqrtf(dx[0] * dx[0] + dx[1] * dx[1] + dx[2] * dx[2]);
+                if (dd > R && dd > 0.01f)
+                    for (int k = 0; k < 3; k++)
+                        at[k] = p->wt[sh][k] + dx[k] * (R / dd);
+            }
             two_bone(p, ske_bone(s, b0), ske_bone(s, b1), ske_bone(s, b2), at);
             if (shrink) {
                 // the stick nearest this hand's old target (the root's children: the clip moves them) moved as the hand was
@@ -3790,6 +3803,7 @@ enum { PERF_CUES = 96 };
 struct DiscDrum {
     BSke s;
     int role, n;
+    bool arm_cap;                               // (a woman at the kit: the song's own capture posed within her reach too)
     double at[PERF_CUES], len[PERF_CUES];       // each one's start and length, seconds (the drummer's: till the next)
     BClip c[PERF_CUES];
     float soff[3];                              // (a guitarist's strum offset, as their rig has it)
@@ -3882,6 +3896,9 @@ static DiscDrum * perf_finish(DiscDrum * dd, const char * rocker, const char * s
         uint32_t ks[2];
         ok = fread(mg, 4, 1, rf) == 1 && !memcmp(mg, "RIG1", 4) && fread(h, 12, 1, rf) == 1 && h[0] == (int32_t)sizeof(BSke) &&
              fread(&dd->s, sizeof(BSke), 1, rf) == 1;
+        dd->arm_cap = role == 0 && ok && h[2] != 0 && !getenv("GHV_NOREACHK");
+        // (the rig's skeleton is the drummer's own: the cap poses the song's capture within her arms' reach, as the
+        // import does her own loops - the sticks left her hands on the far drums otherwise)
         if (ok && fread(fz, 48, 1, rf) == 1 && fread(ks, 8, 1, rf) == 1 && fread(dd->soff, 12, 1, rf) != 1)
             memset(dd->soff, 0, sizeof(dd->soff));
         fclose(rf);
@@ -4006,6 +4023,7 @@ float disc_perf_pose(DiscDrum * dd, double t, float * mats)
     }
     static BPose p;
     static float out[BBONES][12];
+    arm_cap = dd->arm_cap;
     pose_bind(&p, &dd->s);
     pose_clip(&p, &dd->c[i], f < nf ? f : (float)nf, false);
     if (dd->role == 0)
@@ -4140,22 +4158,22 @@ static bool build_rocker(Disc * d, const BWho * w, const char * dir, BSke ske[4]
         }
     }
 #endif
-    reach_k = 1;
+    arm_cap = false;
     if (w->role == 0 && female && !getenv("GHV_NOREACHK")) {
         const BSke * ms = &ske[2];
         float lm = 0, lf = 0;
-        const char * nm[2] = {"bone_forearm_r", "bone_palm_r"};
-        for (int k = 0; k < 2; k++) {
+        const char * nm[3] = {"bone_bicep_r", "bone_forearm_r", "bone_palm_r"};
+        for (int k = 0; k < 3; k++) {
             int a1 = ske_bone(ms, nm[k]), b1 = ske_bone(&rs, nm[k]);
             if (a1 >= 0 && b1 >= 0) {
                 lm += sqrtf(ms->t[a1][0] * ms->t[a1][0] + ms->t[a1][1] * ms->t[a1][1] + ms->t[a1][2] * ms->t[a1][2]);
                 lf += sqrtf(rs.t[b1][0] * rs.t[b1][0] + rs.t[b1][1] * rs.t[b1][1] + rs.t[b1][2] * rs.t[b1][2]);
             }
         }
+        // (the cap needs her two arm bones only; the palm's offset is the hand itself)
         if (lm > 0.2f && lf > 0.2f && lf < lm)
-            reach_k = lf / lm;
-        if (reach_k < 0.90f) reach_k = 0.90f; /* don't over-pull small arms inside the body (Pandora) */
-        plat_log("disc band: %s: arms %.3f of the clip's %.3f: reach x%.2f", name, lf, lm, reach_k);
+            arm_cap = true;
+        plat_log("disc band: %s: arms %.3f of the clip's %.3f: far targets brought onto them", name, lf, lm);
     }
     if (w->role == 0 && female && !getenv("GHV_NODRUMSEAT")) {
         // (a woman at the kit plays Andy's clips, which move the hips from the skeleton's own rest: the female rest

@@ -459,20 +459,33 @@ void res_band_list(void)
     }
     snprintf(path, sizeof(path), "%sband/rise.txt", dir);
     f = fopen(path, "r");
-    while (f && fgets(line, sizeof(line), f)) {
+    static char rn[64][32];
+    static float rv[64][16];
+    int nro = 0;
+    while (f && fgets(line, sizeof(line), f) && nro < 64) {
         char nm[32];
         float v[16];
         if (sscanf(line, "%31s %f %f %f %f %f %f %f %f %f %f %f %f %f %f %f %f", nm, &v[0], &v[1], &v[2], &v[3], &v[4],
                    &v[5], &v[6], &v[7], &v[8], &v[9], &v[10], &v[11], &v[12], &v[13], &v[14], &v[15]) != 17)
             continue;
-        for (int i = 0; i < res.band_count; i++)
-            if (strcmp(res.band_names[i], nm) == 0) {
-                memcpy(res.band_rise[i], v, sizeof(v));
-                res.band_has_rise[i] = true;
-            }
+        snprintf(rn[nro], sizeof(rn[nro]), "%s", nm);
+        memcpy(rv[nro], v, sizeof(v));
+        nro++;
     }
     if (f)
         fclose(f);
+    // the rows came with the built-in sheets, whose names the disc's own rockers replace: World Tour's guitarist
+    // takes its role's row ("guitarist"), so it leaps on Star Power as the built-in one does (it never did - the
+    // user: "on 888 all animations all shit still the same"); a row of one model's own ("guitarist_2") fits it only
+    for (int i = 0; i < res.band_count; i++)
+        for (int j = 0; j < nro && !res.band_has_rise[i]; j++) {
+            size_t ln = strlen(rn[j]);
+            bool hit = !strncmp(res.band_names[i], rn[j], ln) && (strchr(rn[j], '_') ? !strcmp(res.band_names[i], rn[j]) : true);
+            if (hit) {
+                memcpy(res.band_rise[i], rv[j], sizeof(rv[j]));
+                res.band_has_rise[i] = true;
+            }
+        }
 }
 
 // a highway's picture; one under 64 px isn't one (the disc's import took a 32 x 32 white square for Axel's: his highway

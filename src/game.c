@@ -11139,6 +11139,8 @@ void game_draw(void)
 #ifndef __vita__
     if (getenv("GHV_SPFX"))
         G.sp_active = true;             // to look at Star Power without playing up to it
+    if (getenv("GHV_LEAP") && G.t > 2 && G.leap_t < -99)
+        G.leap_t = G.t;                 // to look at the band's leap (a chorus slamming in) without playing up to it
 #endif
     if (G.camera != cfg.camera || G.camera_tall != (plat_below() > 0) || false)
         setup_camera();         // changed from the pause menu, or the phone turned

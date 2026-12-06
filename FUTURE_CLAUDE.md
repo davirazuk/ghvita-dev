@@ -1565,3 +1565,27 @@ the WT layout - get their specifics or Vita shots); releases; keep the PC copy u
 - WEB: the release's Web job runs tools/web/site_sync.py against the release bake (band3d -> pk_wtband_*, the rest ->
   pk_wtdisc_*), so the browser gets these models and calib.ogg without a hand sync. Watch that job, not only the four
   device builds.
+
+### 2026-12-06 evening: the drummers' hands on the songs' own captures, the disc band leaps again (v889)
+- DRUMMER HANDS (the user: "issue in the drummers hands"): the 0.90 arm floor pulled EVERY target and still left the
+  far ones out of her reach (Pandora's arms 0.486 of Andy's 0.577 = 0.842; 0.90 x his far targets > her arm), so on
+  WT songs' own drum captures her arms locked straight and the sticks came off the drums. reach() now caps a target
+  at her arm's own length (bicep+forearm, x0.995): targets within reach keep the clip's own bend, the far ones land
+  exactly on the stick (GHV_NOREACHK = the old no-cap look for comparing). The flag rides the rig: DiscDrum.arm_cap
+  set in perf_finish from the rig's female bit (h[2]), and disc_perf_pose sets arm_cap from it - the runtime capture
+  path never ran build_rocker, so the old reach_k was 1 there all along (the WT-song fix is runtime, not the bake).
+  The 6 female drummers re-baked with the cap for their own loops (GHV_BANDONLY names textures wt_d*_ - a FULL bake
+  names them wt_g*_ as shipped; the plain `ghvdisc OUT ISO` also writes venue fire sheets blend 0x04, the repo's have
+  the ui fix 0x0b: copy only the 6 .b3d + import.txt, never the venue3d from it). DISC_IMPORT_VER 26.
+- THE DISC BAND NEVER LEAPT (audit; part of "on 888 all animations all shit still the same"): rise.txt's rows name the
+  built-in sheets only, and res_band_list removes those names when the disc's rockers replace them, so all 98 WT
+  rockers had G.band_rise NULL - no jump at a chorus or on Star Power on any song (the songs the user plays). The rows
+  are kept in res.c now and a rocker takes its role's row ("guitarist_axel" -> "guitarist"; a per-model row
+  "guitarist_2" fits only itself; drummers have none and don't leap). Verified: GHV_LEAP=1 (new test env, leaps once
+  at t>2) + GHV_FRAMELOG: r1/r2/r3 play jump frames 48-63 for the 0.86 s, r0 (drummer) doesn't.
+- ALT loops (latent, hardened): band3d_frames alt and the layers' alt_ok now gate on m->mats_own (a song's own loop
+  loaded), not on frame counts - the 48-step bake had made those equal; alt is 16 steps and never shares a song loop.
+  GHV_STEPS16 gives the old 16-step song loop again (nf 64) with the new 160-frame models.
+- Bake checked: only the 6 female drummer .b3d + import.txt 26 differ from the shipped bake; Pandora/Casey at the kit
+  (WT capture and own loop, GHV_CINE "4 0"): sticks in both hands, elbows bent, no locked-straight reach; Izzy (male)
+  byte-path unchanged; default-band smoke on Overkill clean.
