@@ -7,6 +7,7 @@
 #define MAX_STEMS 16
 
 void audio_init(void);
+void audio_quit(void);                  // the decoders stopped (before the platform shuts down)
 #ifdef __EMSCRIPTEN__
 void audio_pump(void);         // the browser (no threads): decode what the songs need, each frame
 #endif

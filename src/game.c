@@ -249,6 +249,9 @@ static struct {
     int cine_shot, cine_who, cine_slot;
     double cine_t0, cine_len;
     float cine_side, cine_fade, cine_aim[3];
+    float live_chest[4][3];     // each member's chest as last drawn (stage space): a moment walks them off their mark
+    double live_t[4];           // (when: G.t, -1e9 none yet)
+    float live_yaw[4];          // and which way they face (the drawing's yaw)
     // the venue's own camera shots (a venue imported from the player's disc), and the one a close shot is on (-1 none)
     DiscCam real[64];
     int nreal, cine_real;
@@ -1274,7 +1277,7 @@ static bool plan_together(int32_t t)
             free_all = free_all && (!part[r] || (at >= plan_busy[r] && plan_cnt[r] < PLAN_MAX &&
                                                   (r != 1 || !vox_busy(at - 0.3, at + part[r]->len_ms / 1000.0 / rate + 0.3))));
         if (!free_all)
-            return false;
+            continue;           // (another of them: one with the singer, mid-line, failed every together moment)
         for (int r = 1; r < 4; r++)
             if (part[r])
                 plan_put(r, part[r], at, rate);
@@ -1361,6 +1364,17 @@ static void plan_moments(const Song * song)
             if (!(plan_rand() % 3) ? !plan_together((int32_t)(t * 1e6)) : true)
                 plan_single(r, (int32_t)(t * 1e6), NULL, r == 2 ? NULL : "solo");
         }
+    // and the rest of the song: World Tour's own songs have a dozen moments (1023 in 84), a song of ours had one
+    // (Plug In Baby: the singer sings through every section start). Each member about every half a minute where
+    // they're free (the singer between lines), now and then the band together
+    for (double t = 14; t < G.last_note_end - 10; t += 9 + plan_rand() % 6) {
+        int r = 1 + (int)(plan_rand() % 3);
+        if (plan_cnt[r] >= PLAN_MAX || t < plan_busy[r] + 18)
+            continue;
+        if (!(plan_rand() % 4) && plan_together((int32_t)(t * 1e6)))
+            continue;
+        plan_single(r, (int32_t)(t * 1e6), NULL, r == 2 ? NULL : "solo");
+    }
     for (int r = 1; r < 4; r++) {
         if (!plan_cnt[r])
             continue;
@@ -2278,7 +2292,19 @@ static bool cine_clear_now(int shot, int who, float side)
 // round the track's pivot while the lens is ours.
 static bool wt_track_cam(void)
 {
-    return G.wt && G.wtv_ok && G.cine_shot != CS_DRUMS && G.cine_shot != CS_FRET && G.cine_shot != CS_NECK;
+    return G.wt && G.wtv_ok && G.cine_shot != CS_DRUMS && G.cine_shot != CS_FRET && G.cine_shot != CS_NECK &&
+           G.cine_shot != CS_FACE;     // (the singer's close-up in place of one of its shots: ours, not its lens)
+}
+
+// where a member's chest is now: as last drawn (a moment can walk them metres off their mark), else over their mark
+static void member_now(int r, float out[3])
+{
+    if (G.live_t[r] > G.t - 2 && G.live_t[r] <= G.t + 0.5 && (G.live_chest[r][0] != 0 || G.live_chest[r][2] != 0))
+        memcpy(out, G.live_chest[r], 12);
+    else {
+        cine_mark(r, out);
+        out[1] += 1.2f;
+    }
 }
 
 // a member standing in the close shot's line of sight, nearer the camera than the one it's on: left out of the shot
@@ -2289,9 +2315,36 @@ static bool cine_in_the_way(int r)
     if (wt_track_cam()) {
         // World Tour's shot: whoever stands right by its lens (inside them the picture is their insides)
         float mk[3];
-        cine_mark(r, mk);
+        member_now(r, mk);          // (their chest where they are now, not their mark)
+        mk[1] -= 1.2f;
         float dx = mk[0] - G.wt_eye[0], dz = mk[2] - G.wt_eye[2];
-        return r != G.cine_who && dx * dx + dz * dz < 0.9f * 0.9f && G.wt_eye[1] < mk[1] + 2.2f;
+        if (r == G.cine_who)
+            return false;
+        if (dx * dx + dz * dz < 0.9f * 0.9f && G.wt_eye[1] < mk[1] + 2.2f)
+            return true;
+        // and whoever stands across its line of sight on the way to the one it's on (a tight singer shot through the
+        // bassist: a striped sleeve filled the picture). Their middle within 0.45 m of the line, nearer than the subject
+        float at[3], q[3], d[3], len = 0, t = 0, off = 0;
+        cine_mark(G.cine_who, at);
+        at[1] += G.cine_who ? 1.4f : 1.1f;
+        mk[1] += 1.2f;
+        for (int c = 0; c < 3; c++) {
+            d[c] = at[c] - G.wt_eye[c];
+            q[c] = mk[c] - G.wt_eye[c];
+            len += d[c] * d[c];
+        }
+        len = sqrtf(len);
+        if (len < 0.5f)
+            return false;
+        for (int c = 0; c < 3; c++)
+            t += q[c] * d[c] / len;
+        if (t < 0.2f || t > len - 0.5f)
+            return false;
+        for (int c = 0; c < 3; c++) {
+            float e = q[c] - d[c] / len * t;
+            off += e * e;
+        }
+        return sqrtf(off) < 0.45f;
     }
     if (G.cine_real >= 0 && G.cine_real < G.nreal) {
         // the venue's own shot: whoever stands right by its lens (a shot past the drummer, from beside his kit)
@@ -2450,21 +2503,54 @@ static void cine_direct(double beat, bool solo)
             // hands on the neck, so those stay ours; the drummer and the wider guitar shots World Tour's own)
             // a lens inside the one it's on (the drummer's own shots, made for World Tour's drummer where ours leans
             // over his kit: "camera still sometimes go inside the drummer's head" - the user): our close-up of them
-            bool inside = false;
+            bool inside = false, behind = false;
             if (on >= 0) {
                 float mk[3];
-                cine_mark(on, mk);
-                float dx = mk[0] - G.wtv.a.eye[0], dz = mk[2] - G.wtv.a.eye[2], near = on == 0 ? 1.0f : 0.7f;
+                if (on == 0)
+                    cine_mark(on, mk);      // (the drummer sits at his kit)
+                else {
+                    member_now(on, mk);     // (the others where they are now: a moment walked the bassist into a lens)
+                    mk[1] -= 1.2f;
+                }
+                float dx = mk[0] - G.wtv.a.eye[0], dz = mk[2] - G.wtv.a.eye[2], near = on == 0 ? 1.4f : 1.1f;  // (its drummer shots: 0.74-1.10 m off our kit, at the waist)
                 inside = dx * dx + dz * dz < near * near && G.wtv.a.eye[1] < mk[1] + 2.0f;
+                // and a close shot that sees a standing member from behind (made for World Tour's own, who faces
+                // another way on that stage: the bassist's back and skirt filled the picture). The drummer's from
+                // behind the kit are World Tour's own on purpose
+                if (on >= 1 && !inside && G.live_t[on] > G.t - 2) {
+                    float y = G.live_yaw[on], l = sqrtf(dx * dx + dz * dz);
+                    if (l > 1e-3f && l < 5 && (-dx * sinf(y) - dz * cosf(y)) / l < -0.05f)
+                        behind = true;
+                }
+#ifndef __vita__
+                if (getenv("GHV_CAMLOG") && now != was) {
+                    float y = G.live_yaw[on], l = sqrtf(dx * dx + dz * dz) + 1e-6f;
+                    plat_log("cine: note %d on %d: lens %.2f m from them, %.2f m up; facing dots %.2f %.2f", G.wtv.note, on,
+                             sqrtf(dx * dx + dz * dz), G.wtv.a.eye[1] - mk[1], (-dx * sinf(y) - dz * cosf(y)) / l,
+                             (-dx * sinf(y) + dz * cosf(y)) / l);
+                }
+#endif
             }
-            if (inside) {
+            if (behind) {
+                // turned away (a moment turned them to the drummer, or to where World Tour's camera stood in its own
+                // song): another of the band, facing us, instead of their back
+                who = on == 1 ? 2 : 1;
+                if (!G.band[who] || !G.band3d[who])
+                    who = on == 2 ? 3 : 2;
+                shot = who == 1 ? CS_FACE : CS_NECK;
+#ifndef __vita__
+                if (now != was)
+                    plat_log("cine: World Tour's shot (note %d) sees %d from behind: a close-up of %d", G.wtv.note, on, who);
+#endif
+            } else if (inside) {
                 shot = on == 0 ? CS_DRUMS : on == 1 ? CS_FACE : CS_NECK;
 #ifndef __vita__
                 if (now != was)
                     plat_log("cine: World Tour's shot (note %d) has its lens inside %d: our close-up", G.wtv.note, on);
 #endif
-            } else if (on >= 2 && fov >= 5 && fov <= 30)
-                shot = CS_FRET;
+            } else if (on >= 2 && fov >= 5 && fov <= 30 && G.band3d[on] && band3d_has_hands(G.band3d[on]))
+                shot = CS_FRET;     // (only where the fret hand is tracked: else it aimed at the chest - the bassist's
+                                    // torso at point blank, her bass off the picture)
             else if (wt_own && on >= 0)
                 ;
             else if (on == 0 && fov >= 5 && fov <= 60)
@@ -5069,6 +5155,9 @@ static void draw_band(double beat)
                 fprintf(stderr, "pos r%d mark %.2f %.2f %.2f hips %.2f %.2f %.2f yaw %.2f\n", r, mk[0], mk[1], mk[2], hp[0], hp[1], hp[2], d3.yaw);
             }
 #endif
+            band3d_anchor(m3, &d3, 1, G.live_chest[r]);
+            G.live_t[r] = G.t;
+            G.live_yaw[r] = d3.yaw;
             band3d_draw(m3, &d3);
             if (cine && G.venue3d) {
                 // their shadow on the venue's floor under their feet: World Tour's players stand in a soft dark pool,

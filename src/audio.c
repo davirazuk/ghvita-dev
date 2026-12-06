@@ -649,13 +649,24 @@ static bool decode_pass(int worker)
     }
 }
 
+static int decode_stop, decode_live;   // __atomic: quitting (the decoders ran on into SDL shut down and crashed)
+
 static int decode_thread(void * arg)
 {
     int worker = (int)(intptr_t)arg;
-    for (;;)
+    __atomic_add_fetch(&decode_live, 1, __ATOMIC_ACQ_REL);
+    while (!__atomic_load_n(&decode_stop, __ATOMIC_ACQUIRE))
         if (!decode_pass(worker))
             plat_sleep_us(4000);
+    __atomic_sub_fetch(&decode_live, 1, __ATOMIC_ACQ_REL);
     return 0;
+}
+
+void audio_quit(void)
+{
+    __atomic_store_n(&decode_stop, 1, __ATOMIC_RELEASE);
+    for (int i = 0; i < 250 && __atomic_load_n(&decode_live, __ATOMIC_ACQUIRE) > 0; i++)
+        plat_sleep_us(4000);            // (a pass is a few ms: a second at most)
 }
 
 #ifdef __EMSCRIPTEN__

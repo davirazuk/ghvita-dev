@@ -1510,3 +1510,16 @@ the WT layout - get their specifics or Vita shots); releases; keep the PC copy u
   Probe page technique (iframe + slow image + text report) in the session; WebGL can't be screenshotted headless.
 - User declined/asked: browser WT songs hosted on the site - refused (commercial recordings, public). Offered: a
   browser "load my disc" picker converting songs on demand (not built yet).
+- CAMERAS (whole-song sheet: frame every 2 s, 108, $S/cam.txt): WT drummer shots 23/24/33/35 put the lens 0.74-1.10 m
+  off our kit at waist height (giant kit + corset): drummer "inside" radius 1.4 m -> CS_DRUMS. Standing members use
+  their LIVE chest (G.live_chest/live_yaw, set at band3d_draw; member_now()) not the mark, radius 1.1 m. A close WT shot
+  (<5 m) seeing a standing member from behind (facing dot < -0.05; dot = (-dx sin yaw - dz cos yaw)/l, front shots
+  ~0.8) films the singer (or guitarist) instead: the bassist's moments (b_sing2cam...) turn her away. wt_track_cam()
+  now also excludes CS_FACE (else our replacement drew through WT's lens). cine_in_the_way for WT shots also hides a
+  member across the line of sight (0.45 m). CS_FRET only where band3d_has_hands (female bassists have no finger
+  data: it aimed at the chest). GHV_CAMLOG prints lens distance/height/facing per WT shot.
+- MOMENTS for non-WT songs: plan_together tried one candidate then gave up (continue now); a fill pass gives each
+  member a moment every ~30 s where free. Plug In Baby 1 -> 9, KoC 10, TTFAF 22 (WT songs ~12).
+- QUIT CRASH #2: audio decode threads looped into SDL_Quit: audio_quit() before plat_quit (both places).
+- Lamps "above the rope": at matched scale our strip sits where WT's does (0.14/0.20/0.26 out compared) - left as is,
+  asked the user for a screenshot.
