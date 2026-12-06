@@ -1538,3 +1538,14 @@ the WT layout - get their specifics or Vita shots); releases; keep the PC copy u
   on WT's set (faint build number kept). The set lit by its own soundcheck.lsh: it has 4 snapshots and no moods, so
   ls_snapshot(t, index) (new, lightshow.c: plays a snapshot by index, shared blend()) cycles them every 8 s; ambient
   x0.3; its beams drawn. GHV_MENUNOLS = unlit. Still missing vs WT: haze/bloom, the crowd hands lit (ours flat red).
+
+### 2026-12-06 later: claps down, the rope over the lamps
+- Claps: crowd_clap played at 0.09 of the crowd volume; now 0.03 ("the claps are loud and bad" - the user), under the music.
+- Rail lamps/rope layering (the user: "the rope is supposed to be under the highway ... on top of the lamps and the lamps
+  under", "moved like half an inch to the left"): draw_rail_meter() now runs BEFORE draw_highway(), so the board's edge
+  covers the lamps where they overlap and the rope is drawn after them, over the bulbs. The rails moved into
+  draw_rails() and inwards by 0.03 (HALF_W - 0.03). draw_rail_meter restores proj_now, not G.proj, so duo/battle
+  projections survive the 2D pass. Checked at 2560x1600 and 960x544, many frames (Overkill autoplay): the rope is whole,
+  the bulbs tuck under it, the board covers their inner edge.
+- Still open from the user's last list: title/menu empty spaces (the quickplay list with only two songs leaves the left
+  panel empty - data-dependent), female model/animation issues, cameras, browser models/site_sync.

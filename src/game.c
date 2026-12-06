@@ -7928,7 +7928,8 @@ static void crowd_clap(void)
     if (fade > 0 && last_beat >= 0 && beat > last_beat && G.t < G.last_note_end + 1) {
         pick = pick * 1664525u + 1013904223u;
         int k = (int)((pick >> 16) % 6);
-        sound_play(clap[k] ? clap[k] : clap[0], cfg.crowd_vol * 0.09f * fade, false);
+        // (a third of what it was: "the claps are loud and bad" - the user; World Tour's sit under the music)
+        sound_play(clap[k] ? clap[k] : clap[0], cfg.crowd_vol * 0.03f * fade, false);
 #ifndef __vita__
         static int said;
         if (!said++)
@@ -8916,6 +8917,27 @@ static uint32_t board_col(float z, float lift)
     return RGBA((int)v, (int)v, (int)v, 255);
 }
 
+// the rails: silver, glowing blue with Star Power ready or on, red on a miss. Drawn after the board (so they are whole,
+// not half covered by its edge) and after the multiplier's lamps (game_draw draws those first: the rope lies over them,
+// "on top of the lamps and the lamps under" - the user). Moved a little inwards ("moved like half an inch to the left")
+static void draw_rails(void)
+{
+    const Sprite * rail = atlas_get(res.game, "rail");
+    uint32_t rc = RGBA(225, 225, 235, 255);
+    if (G.sp_active)
+        rc = RGBA(120, 210, 255, 255);
+    else if (G.sp >= 0.5f)
+        rc = RGBA(170, 220, 255, 255);
+    if (G.miss_flash > 0.05f && cfg.flashes < 2) {
+        int k = (int)(G.miss_flash * (cfg.flashes ? 80 : 200));
+        rc = RGBA(225, 225 - k, 235 - k, 255);
+    }
+    for (int side = -1; side <= 1; side += 2) {
+        float x = side * (HALF_W - 0.03f);
+        strip(x - 0.07f, x + 0.07f, 0.01f, rail, rc);
+    }
+}
+
 static void draw_highway(void)
 {
     const Sprite hw = sprite_whole(G.highway);
@@ -8979,21 +9001,8 @@ static void draw_highway(void)
             flat(x - half, x + half, z, z + seg, 0.008f, wire, 0, 1, with_alpha(c0, a0), with_alpha(c0, a1));
         }
     }
-    // the rails: silver, glowing blue with Star Power ready or on, red on a miss
-    const Sprite * rail = atlas_get(res.game, "rail");
-    uint32_t rc = RGBA(225, 225, 235, 255);
-    if (G.sp_active)
-        rc = RGBA(120, 210, 255, 255);
-    else if (G.sp >= 0.5f)
-        rc = RGBA(170, 220, 255, 255);
-    if (G.miss_flash > 0.05f && cfg.flashes < 2) {
-        int k = (int)(G.miss_flash * (cfg.flashes ? 80 : 200));
-        rc = RGBA(225, 225 - k, 235 - k, 255);
-    }
-    for (int side = -1; side <= 1; side += 2) {
-        float x = side * HALF_W;
-        strip(x - 0.07f, x + 0.07f, 0.01f, rail, rc);
-    }
+    // (the rails are drawn after the board, over the lamps: see draw_rails)
+    draw_rails();
     // (no bar in front of the cups: World Tour's highway ends at them; the classic look keeps its silver bar)
     if (cfg.camera == 3) {
         uint32_t bar_c = G.sp_active ? RGBA(150, 220, 255, 255) : RGBA(235, 235, 245, 255);
@@ -9148,7 +9157,7 @@ static void draw_rail_meter(void)
     // (World Tour's own: small bulbs right on the rail. Bigger, glowing ones off the edge were "even worse" - the user)
     // (their middles just outside the board's edge, on the rail itself as in its footage: on the edge they sat half
     // over the board - the user: "ta no lugar errado")
-    float out = 0.14f;
+    float out = 0.14f;          // (the board now covers their inner edge; the user: "the lamps are properly placed")
 #ifndef __vita__
     if (getenv("GHV_LAMPOUT"))
         out = (float)atof(getenv("GHV_LAMPOUT"));
@@ -9222,7 +9231,7 @@ static void draw_rail_meter(void)
             wt_affine(sp, T, w, h, S, G.sp_active ? RGBA(170, 225, 255, 255) : WHITE);
         }
     }
-    gfx_3d(G.proj, G.view);
+    gfx_3d(proj_now ? proj_now : G.proj, G.view);
 }
 
 // a note or cup lying on the neck: the art's foot nearest you, so the perspective turns it as it does the lanes. Off in
@@ -11196,6 +11205,11 @@ void game_draw(void)
                 proj_now = duo_proj(proj_now, who);
             gfx_3d(proj_now, G.view);
             gf_flags();
+            // the lamps on the rail beside the board, before the board and the rope are drawn: the highway's edge
+            // covers them, then the rope lies over them ("the rope ... on top of the lamps and the lamps under";
+            // "on top of the highway, camera-wise and layer-wise" - the user)
+            if (!wt_hud_layout())
+                draw_rail_meter();
             draw_highway();
             if (G.roll_count || G.gap_count)
                 draw_zones();
@@ -11205,8 +11219,6 @@ void game_draw(void)
             draw_gems();
             draw_cups(true);
             draw_flames();
-            if (!wt_hud_layout())
-                draw_rail_meter();      // (World Tour's screen has no lamps along the highway: its streak is the score panel's)
             if (G.out && !G.failed) {
                 // out of a co-op: the board dark red over everything on it, till they're saved
                 uint32_t c0 = RGBA(40, 0, 0, 170), c1 = RGBA(40, 0, 0, 110);
