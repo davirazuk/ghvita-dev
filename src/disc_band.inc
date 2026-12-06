@@ -4149,12 +4149,14 @@ static bool build_rocker(Disc * d, const BWho * w, const char * dir, BSke ske[4]
             rocker_part(d, mesh, none, desc, dir, tag, &outs, NULL, head_tone, -1);
     }
     // (a drummer has 64 more: a bar of World Tour's hi-hat groove, 32 steps, then a bar of its ride groove)
-    enum { NF = 64, NF_DRUM = 224 };
-    const int nf = w->role == 0 ? NF_DRUM : NF;
+    // (a singer 64 + 7 bars more of their own clip's singing, 32 frames each: one bar of it was their whole song - the
+    // user: "singer just loops")
+    enum { NF = 64, NF_DRUM = 224, NF_SING = 64 + 7 * 32 };
+    const int nf = w->role == 0 ? NF_DRUM : w->role == 1 ? NF_SING : NF;
     float soff[3] = {0, 0, 0};
     if (w->role >= 2 && !strum_offset(s, &outs, soff))
         soff[0] = soff[1] = soff[2] = 0;
-    float (*mats)[BBONES][12] = malloc(NF_DRUM * sizeof(*mats));
+    float (*mats)[BBONES][12] = malloc((NF_SING > NF_DRUM ? NF_SING : NF_DRUM) * sizeof(*mats));
     ok = mats != NULL && outs.n > 0;
     static BPose p;
     static BLayers lay;
@@ -4306,8 +4308,13 @@ static bool build_rocker(Disc * d, const BWho * w, const char * dir, BSke ske[4]
             rig_write(dir, name, s, (const float (*)[3])fz, soff, fpb, female, perm, perm_n, sn, cn);
     } else if (ok && w->role == 1) {
         int st = loop_start(&cl[0], s, span), st2 = loop_start(&cl[0], s, span * 2) + span / 2, sm = mouth_start(&cl[0], s, span, st);
-        for (int i = 0; i < NF; i++) {
-            float f = i < 32 ? (float)(sm + i * span / 32) : i < 48 ? (float)(st2 + (i - 32) * span / 16) : (float)(st + span + (i - 48) * span / 16);
+        int clen = clip_frames(&cl[0]);
+        plat_log("disc band: %s: singing clip %d frames (%.1f bars)", name, clen, clen / (float)span);
+        for (int i = 0; i < nf; i++) {
+            float f = i < 32 ? (float)(sm + i * span / 32) : i < 48 ? (float)(st2 + (i - 32) * span / 16) : i < 64 ? (float)(st + span + (i - 48) * span / 16)
+                             : (float)(sm + (32 + (i - 64)) * span / 32);     // the bars after the first, on through the clip
+            if (clen > 1)
+                f = fmodf(f, (float)clen);
             pose_bind(&p, s);
             pose_clip(&p, &cl[0], f, false);
             mic_in_hand(&p, s);

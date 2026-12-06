@@ -1445,3 +1445,34 @@ the WT layout - get their specifics or Vita shots); releases; keep the PC copy u
   worker_stop and waits for workers_live == 0; main.c calls it before both plat_quit(). 6/6 venue runs clean (3/6
   crashed before). Venue sheet after x2: castle's white floor near blown (watch), hotel's near crowd big silhouettes.
 - Metalfest's green sky = the generic show's ambient (Plug In Baby isn't a WT song); Dammit's orange is its own show.
+
+## 2026-12-06 early: user's screen, menu logo, singer, songs, neck close-ups
+- USER'S SCREEN IS 2560x1600 (16:10): the picture is letterboxed (bars ~75 px top and bottom). PC effect passes
+  (bloom 256x128, close-up soft 512x256) draw in the framebuffer's bottom-left corner and copy out; the frame covers
+  only the picture, so the pass showed in the bottom bar ("stuff at the bottom"). gfx_target_end now clears the corner.
+  TEST AT GHV_WINDOW=2560x1600, not only the default size. User: "look at all the frames": judge from contact
+  sheets over time / many angles, never one still.
+- Menu logo: assets/disc/venue3d/soundcheck.v3d/.v3t were baked before DISC_UI_VER 7 (fire sheets 0-2 additive):
+  opaque fire with black covered "World Tour". Re-baked (ghvdisc OUT ISO ui). With import.txt equal, devices rewrite
+  changed bake files once a build (only_missing), so no version bump was needed.
+- Singer: (1) planned WT moments landed on sung lines (mic away while words go by): plan_put/plan_together now refuse
+  a singer moment overlapping vox_busy(). (2) STILL OPEN: the singing body cycles frames 0-31 only (band3d_sing_bars
+  = 1 for this rocker: nframes 64) - the multi-bar song loop isn't reaching the singer; check band3d_song for r 1.
+- Neck close-ups: 939bd68's wt_own skipped ALL our close shots and the empty-shot fallback. Now WT tight guitar shots
+  (<= 30 deg) are CS_FRET again, wider/drummer stay WT's, the placed-shot-sees-nobody fallback runs again.
+- Songs: the PC never found the ISO (~/ghwt-disc/, disc_find looked only in ~/Downloads + data dir), so 0 WT songs.
+  disc_find now also looks one folder deep in home and Downloads. Quitting while songs_worker converts crashed
+  (song_sink after exit): disc_songs_stop() before plat_quit. The browser has no disc: its site packs are the old
+  made-up starters (/starter/songs, never scanned). WT song audio on the public site = distributing the disc's
+  music, against CLAUDE.md rule 4: NOT done, asked the user.
+- SINGER 8 BARS (bake): build_rocker bakes NF_SING = 64 + 7*32 frames for vocalists (their own Sing_RockG_Joker clip
+  is 3382 frames = 23.5 bars; only 1 bar was ever used). game.c already cycles band3d_sing_bars(). All 25
+  vocalist_*.b3d re-baked into assets/disc (only they differed: rest of the bake current), ~2.4 MB each.
+  Checked: bars 3..7 cycle every ~1.8 s; 32-frame sheet varied, mic at mouth. GHV_FORCEFAR=1 forces far bodies.
+- User's PC runs ~/Applications/GHVita-x86_64.AppImage installed by CachyOS PI (label says v839, file = v872).
+  Its updates: in-game delta into ~/GHVita/linux (none yet). Disc songs: converter OK (ghvdisc ... songs: Dammit
+  5.4 s); in-game "no audio" was only the quit stopping it mid-song.
+- User wants (open): browser download button (detect OS, right asset), browser audio calibration broken, browser
+  models outdated, band sliding / not grounded in the scene, empty crowd spaces, more effects, menus, optimize.
+  Songs "a version with no ISO had them": not found in either repo's history (only the 16 made-up starters and
+  bake's songsrc/aggro) - asked the user which songs. Never bundle commercial tracks publicly.

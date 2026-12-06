@@ -2107,6 +2107,10 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
 #endif
         if (w < 0.05f || d->ppm / w > FAR_PPM)
             lod = 0;
+#ifndef __vita__
+        if (getenv("GHV_FORCEFAR"))     // tests: the far body however near (to see what it lacks)
+            lod = 1;
+#endif
         if (nofar == 2)
             fprintf(stderr, "far? ppm %.0f w %.2f -> lod %d\n", d->ppm, w, lod);
     }
