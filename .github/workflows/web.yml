@@ -48,6 +48,7 @@ jobs:
       - name: Onto the web page
         env:
           PAGES_TOKEN: ${{ secrets.PAGES_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           if [ -z "$PAGES_TOKEN" ]; then
             echo "::notice::No PAGES_TOKEN secret: the browser build is this run's artifact, the page is unchanged"
@@ -56,6 +57,15 @@ jobs:
           build=$(git rev-list --count HEAD)
           git clone -q --depth 1 "https://x-access-token:${PAGES_TOKEN}@github.com/davirazuk/davirazuk.github.io.git" /tmp/site
           cp build-web/ghvita.js build-web/ghvita.wasm /tmp/site/
+          # and the page's World Tour content from this build's bake (the band as re-baked, the venues, the song shows,
+          # the highways, the posters, the calibration clicks): packed by hand once, the browser fell behind every
+          # other device (2026-12-06: 1196 files missing). Unchanged files make byte-identical packs: nothing to push
+          mkdir -p /tmp/assets
+          cp -r "$GITHUB_WORKSPACE/assets/disc" /tmp/assets/
+          if gh release download --repo davirazuk/ghvita --pattern GHVita.vpk --dir /tmp/vpk 2>/dev/null; then
+            unzip -q -j -o /tmp/vpk/GHVita.vpk 'assets/calib.ogg' -d /tmp/assets || echo "::warning::no calib.ogg in the VPK"
+          fi
+          python3 "$GITHUB_WORKSPACE/tools/web/site_sync.py" --assets /tmp/assets --site /tmp/site
           cd /tmp/site
           # the cache version every file of the page is fetched with (?v=N), one on
           v=$(grep -o '?v=[0-9]*' index.html | head -1 | tr -dc 0-9)
@@ -64,5 +74,5 @@ jobs:
           fi
           git config user.name "github-actions"
           git config user.email "github-actions@users.noreply.github.com"
-          git add ghvita.js ghvita.wasm index.html
+          git add -A
           git commit -q -m "Browser: build $build" && git push -q || echo "nothing changed"
