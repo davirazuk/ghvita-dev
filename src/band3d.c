@@ -1922,6 +1922,23 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
         turn_bones(M, m->head, m->lid_at[i], &m->lid_bone[i], 1, d->blink * m->lid_shut[i]);
     if (m->nhead && fabsf(d->nod) > 1e-4f)  // the head nodding to the music (the jaw, the hair and hats with it)
         turn_bones(M, m->head, m->head_at, m->head_bones, m->nhead, d->nod);
+    if (m->nhead && (fabsf(d->headyaw) > 1e-4f || fabsf(d->headroll) > 1e-4f)) {
+        // the head turning and tilting as it would through a performance, about the world's up and the audience's way,
+        // taken into the head's own axes (turn_bones works there). The whole head goes (face, hair, hats: head_bones)
+        const float * R = M[m->head];
+        static const float wup[3] = {0, 1, 0}, wfw[3] = {0, 0, 1};
+        float at[6];
+        memcpy(at, m->head_at, sizeof(at));
+        for (int k = 0; k < 3; k++)
+            at[3 + k] = R[k] * wup[0] + R[4 + k] * wup[1] + R[8 + k] * wup[2];
+        turn_bones(M, m->head, at, m->head_bones, m->nhead, d->headyaw);
+        if (fabsf(d->headroll) > 1e-4f) {
+            const float * R2 = M[m->head];
+            for (int k = 0; k < 3; k++)
+                at[3 + k] = R2[k] * wfw[0] + R2[4 + k] * wfw[1] + R2[8 + k] * wfw[2];
+            turn_bones(M, m->head, at, m->head_bones, m->nhead, d->headroll);
+        }
+    }
     {
         // eased: every bone half way to its new place each frame (about 30 ms behind: a strike still lands), and where
         // they stand on the floor much more slowly, so a loop that starts somewhere else is walked to, not jumped to

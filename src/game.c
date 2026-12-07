@@ -994,7 +994,7 @@ static const CineShot cine_shots[CS_COUNT] = {
     [CS_HERO] = {2, 0.0f, 2.30f, 2.05f, 38, 24, -20, -16, 2.6f, 0.21f, 0.46f},      // from the floor, legs long
     [CS_FACE] = {0, 0.07f, 1.25f, 1.12f, -28, -18, -20, -16, 1.40f, 0.50f, 0.30f},  // singer_closeup (mirrored side)
     [CS_NECK] = {1, -0.06f, 1.20f, 1.02f, -30, -18, -2, 2, 2.8f, 0.23f, 0.40f},    // from the neck's side
-    [CS_DRUMS] = {0, -0.02f, 1.62f, 1.44f, 40, 28, 10, 7, 3.35f, 0.21f, 0.30f},     // drummer_closeup: from above the cymbals (from below, the lens sat in the kick drum)
+    [CS_DRUMS] = {0, 0.08f, 1.40f, 1.24f, 38, 26, 6, 3, 2.95f, 0.27f, 0.33f},      // drummer_closeup: closer and less from above, so the sticks and the hands read (still high enough that the kick drum isn't the picture)
     [CS_LINE] = {2, 0.25f, 5.0f, 4.5f, 10, -6, -8, -6, 8.0f, 0.50f, 0.27f},         // the whole band strung across
     [CS_WAIST] = {1, -0.10f, 1.68f, 1.52f, 61, 40, -15, -11, 1.90f, 0.25f, 0.40f},  // bassist_closeup
     [CS_FRET] = {3, 0.0f, 0.52f, 0.44f, -48, -34, -10, -6, 1.45f, 0.74f, 0.34f},      // the fret hand at work (beside the board's gems)
@@ -4607,10 +4607,23 @@ static void draw_band(double beat)
                 // loud and the crowd comes round; the guitars most, the drummer a little less, the singer a touch
                 // (the mic stays at the mouth), half as much while their part rests
                 double bt = beat * speed;
-                float k = powf(0.5f + 0.5f * cosf((float)(bt - floor(bt)) * 2 * pi), 1.5f);
+                // (each beat's dip a little different: the same curve every beat is a metronome, not a player)
+                float wob = 0.035f * sinf((float)(bt * 0.7 + r * 1.9f));
+                float k = powf(0.5f + 0.5f * cosf((float)(bt - floor(bt) + wob) * 2 * pi), 1.5f);
                 float deg = r >= 2 ? 13 : r == 0 ? 9 : bp->mic > 0.5f ? 2.5f : 5;
-                deg *= (0.45f + 0.55f * G.band_loud) * fminf(mood, 1.3f) * (playing ? 1 : 0.5f);
+                float e = (0.45f + 0.55f * G.band_loud) * fminf(mood, 1.3f) * (playing ? 1 : 0.5f);
+                deg *= e * (0.82f + 0.18f * sinf((float)(bt * pi * 0.5f) + r * 2.1f));
                 d3.nod = k * deg * pi / 180;
+                // and the head living through it: a slow turn and tilt, two periods that never line up (not a new loop),
+                // wider while their part rests (looking about), held front while she sings into the mic
+                float ph = r * 1.7f, tt = (float)G.t;
+                float live = (playing ? 1 : 1.6f) * (0.35f + 0.65f * fminf(mood, 1.2f)) * (0.55f + 0.45f * G.band_loud);
+                float yaw = sinf(tt * 0.23f + ph) + 0.55f * sinf(tt * 0.117f + ph * 2.3f);
+                float rol = sinf(tt * 0.19f + ph + 2.1f) + 0.45f * sinf(tt * 0.31f + ph * 1.4f);
+                if (r == 1 && bp->mic > 0.5f)
+                    yaw *= 0.35f;
+                d3.headyaw = yaw * 2.4f * live * pi / 180;
+                d3.headroll = rol * 1.7f * live * pi / 180;
             }
             if (r == 1 && bp->mic > 0.3f && jump_f < 0) {
                 // the singer's mouth: open on the sung notes (a syllable's start wide, then held a little open),
@@ -4631,7 +4644,14 @@ static void draw_band(double beat)
             // the drummer's own performance in this song (World Tour's motion capture of the whole song): him as World
             // Tour has him, the song's time, every frame (the grooves and strokes are for the songs without one)
             bool perf = false;
+#ifndef __vita__
+            static int noperf = -1;                 // tests: the generated grooves, to see the hands they author
+            if (noperf < 0)
+                noperf = getenv("GHV_NOPERF") != NULL;
+            if (r == 0 && G.perf[0] && !noperf && jump_f < 0 && disc_drum_bones(G.perf[0]) <= band3d_bones(m3)) {
+#else
             if (r == 0 && G.perf[0] && jump_f < 0 && disc_drum_bones(G.perf[0]) <= band3d_bones(m3)) {
+#endif
                 float * live = band3d_live(m3);
                 if (live && disc_drum_pose(G.perf[0], G.t + BAND_LEAD, live)) {
                     band3d_live_done(m3, live, disc_drum_bones(G.perf[0]));
@@ -4910,8 +4930,14 @@ static void draw_band(double beat)
                 // the Star Power spin, really round this time
                 float k = spun / 0.6f;
                 d3.yaw = k * k * (3 - 2 * k) * 2 * pi;
-            } else if (r >= 2 && !cine)
-                d3.yaw = bp->turn * 0.5f * (i & 1 ? 1 : -1);
+            } else if (!cine) {
+                if (r >= 2)
+                    d3.yaw = bp->turn * 0.5f * (i & 1 ? 1 : -1);
+                // and a player's weight shifting with the phrase: a slow turn, two periods that never line up, so no
+                // bar looks like the last (the loops are otherwise the same moves, exactly, every four bars)
+                float swy = sinf((float)(G.t * 0.31f) + r * 1.9f) + 0.5f * sinf((float)(G.t * 0.127f) + r * 0.7f);
+                d3.yaw += swy * 0.016f * (0.6f + 0.4f * G.band_loud);
+            }
             // off the floor: the hop on the beat, a jump (pixels of the stage's picture, here in metres)
             float up = wt_band && jump_f < 0 ? 0 : ((m[1] - y0 * m[2]) - bottom) / (m[2] > 1 ? m[2] : 1);
             float show = 0.6f + 0.4f * G.band_loud;

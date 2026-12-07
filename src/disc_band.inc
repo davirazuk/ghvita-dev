@@ -2603,7 +2603,10 @@ static QV preset_of(const char * who)
 }
 
 // hands (and feet) onto their targets: a guitar's, or the singer's and drummer's own (the clip moves them)
-static bool grip_turn;          // the singer's hands turned as the mic's grips are (the drummer's stay as the clip has them)
+static bool grip_turn;          // the singer's hands turned as the mic's grips are
+static bool drum_grip;          // a drummer's palms turned as the hand targets are: the sticks are skinned to the palm's
+                                // bones, and an arm IK'd to the target with the palm left as the capture had it put the
+                                // stick through the wrist instead of in the fist (the user: "holds the thing wrong")
 
 // a drummer whose arms are shorter than the clip's (a woman playing Andy's moves: 0.486 m of arm to his 0.577): a
 // target past her arms' reach is brought back onto it, so her hand lands on the stick instead of falling short of it
@@ -2679,7 +2682,7 @@ static void reach(BPose * p, const BSke * s, const char * hand_target)
                 pose_world(p);
                 set_world_pos(p, hand, at);
             }
-            if (!leg && (strstr(hand_target, "guitar") || (strstr(hand_target, "slave") && grip_turn))) {
+            if (!leg && (strstr(hand_target, "guitar") || (strstr(hand_target, "slave") && (grip_turn || drum_grip)))) {
                 // and the hand turned as its target is (World Tour's IK carries the hand's turn: the fret hand, left as
                 // the clip had it, faced away from the neck once the arm had moved, its fingers curling off the board)
                 pose_world(p);
@@ -4026,9 +4029,17 @@ float disc_perf_pose(DiscDrum * dd, double t, float * mats)
     arm_cap = dd->arm_cap;
     pose_bind(&p, &dd->s);
     pose_clip(&p, &dd->c[i], f < nf ? f : (float)nf, false);
-    if (dd->role == 0)
+    if (dd->role == 0) {
         // (the hair as the capture has it, as his own frames from World Tour's other drum clips: the same performer's)
+        // the palms carried round as their IK targets are, as World Tour's own BandAnimator.Solve does it: the sticks
+        // are skinned to the palms, and left unturned they pointed out through the wrist
+        static int nogrip = -1;         // (tests: the old hands, for the stick's place in them)
+        if (nogrip < 0)
+            nogrip = getenv("GHV_NOGRIP") != NULL;
+        drum_grip = !nogrip;
         reach(&p, &dd->s, "bone_ik_hand_slave_");
+        drum_grip = false;
+    }
     else if (dd->role == 1) {
         keep_hair(&p, &dd->s);
         mic_in_hand(&p, &dd->s);
@@ -4438,6 +4449,8 @@ static bool build_rocker(Disc * d, const BWho * w, const char * dir, BSke ske[4]
         }
     } else if (ok) {
         static const char * const hand[6] = {"r", "l", "r", "r", "r", "r"};
+        // the palms carried round as the hand targets are (the sticks are skinned to them: see drum_grip)
+        drum_grip = true;
         // (the head and neck through every stroke as the hi-hat groove holds them where its loop starts: each stroke
         // is a different clip, its head turned its own way, and going drum to drum the head snapped side to side - the
         // user: "she did not drum correctly")
@@ -4511,6 +4524,7 @@ static bool build_rocker(Disc * d, const BWho * w, const char * dir, BSke ske[4]
         // his rig, for the game to pose a song's own performance on (song/drums.txt)
         static const float dfz[4][3];
         static const float doff[3];
+        drum_grip = false;
         rig_write(dir, name, s, dfz, doff, -1, female, perm, perm_n, "", "");
     }
     char path[700];

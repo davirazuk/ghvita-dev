@@ -1608,3 +1608,20 @@ the WT layout - get their specifics or Vita shots); releases; keep the PC copy u
   (screen 17)" - the WT main-menu stage costs ~1 min and ~94 MB of textures on the Vita and it crashed right after.
   Another dump is in Crazy Train (song frames avg 16.7 ms, slowest 35). plat_vita's plat_log already fflushes; the
   empty log.txt is from a session that never got that far. Next Vita work: the menu stage's texture/load budget.
+
+### 2026-12-06 night: the drummer's grip, a song's tail, and players that move (band work, import 27)
+- GRIP: the drummers' captured clips animate the sticks (bones 112/113) and the hand IK targets (126/127, 7.6 cm up
+  the shaft) but NOT the palms (1 key) - World Tour's runtime solves the arms and turns each palm as its target is
+  (BandAnimator.Solve; tools/band.py does the same), and we weren't turning them: after reach() the wrist kept the
+  capture's own rotation and the shaft ran out over the wrist. drum_grip (disc_band.inc) now turns the palms to the
+  hand targets in disc_perf_pose AND in build_rocker's drum bake. Verified with palm-stick = 0.076 m (the target's
+  own offset), and GHV_NOGRIP as the old hands. Baked: all 22 drummer .b3d re-imported from the GHWT360 ISO with the
+  new importer; DISC_IMPORT_VER 27 + assets/disc/import.txt 27 (the shipped bake counts as current, so no ISO on a
+  device). Only the 22 drummer models + import.txt differ from the v889 bake (venues/songs identical).
+- CAPTURE TAIL: a song's last drum capture can end 7-18 s before its audio (freakonaleash 18.1, onearmedscissor 18.2,
+  thekill 9.7, miserybusiness 8.5, screamaimfire 7.4, overkill 3.0 s). The old fallback at f > nf+30 dropped into the
+  chart-driven groove mid-phrase ("random animation loop"); holding the final crash was worse (arms up for 18 s). Left
+  as the groove (it is World Tour's own DrumPlay continuation; the baked hands are now in the fists too).
+- LIFE: heads now also turn and tilt (Band3DDraw.headyaw/headroll: two sine periods that never line up, wider while
+  resting, held front at the mic) and the beat's nod varies per beat, not a metronome; the bodies take a slow weight
+  shift (game.c d3.yaw, ~1 degree, unrelated periods). Drummer close-up pulled in (2.95 m, 6 degrees down, vis 1.24).
