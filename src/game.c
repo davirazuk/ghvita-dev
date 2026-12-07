@@ -127,6 +127,9 @@ typedef struct {
     // the frame they were last in out of a jump (and whether the wilder loop's): a jump's begun from it
     int rest_f;
     bool rest_alt;
+    // what they're playing (a loop, a bar, a groove, a moment): a change is crossfaded, a strike within one isn't
+    int anim_src;
+    double ease_until;
 } BandPart;
 
 typedef struct {
@@ -4477,6 +4480,7 @@ static void draw_band(double beat)
         const float * rise = G.band_rise[r] ? G.band_rise[r] : r == 1 ? singer_rise : NULL;
         bool jumps = r && rows8 && rise && G.sp_on_t > 0;
         int jump_f = -1, next_f = -1;      // next_f: the frame after f, f_frac of the way to it (the 3D band's in-between)
+        int sing_bar = 0;                   // which bar of her singing loops the singer's on
         float f_frac = 0;
         float leapt = (float)(G.t - G.leap_t) - (r == 1 ? 0.12f : r == 3 ? 0.24f : 0);
         if (r && rows8 && rise && G.leap_t > 0 && leapt > 0 && leapt < SINGER_JUMP_S) {
@@ -4745,6 +4749,7 @@ static void draw_band(double beat)
                     int i16 = (int)p16 % 16, i32 = (int)p32 % 32;
                     // the bar she's on, of the song's own few (else the one bar over and over)
                     int nb = alt3 ? 1 : band3d_sing_bars(m3), bar = beat > 0 ? (int)fmod(floor(beat * speed / 4), nb) : 0;
+                    sing_bar = bar;
                     int base = bar ? 64 + (bar - 1) * 32 : 0, nbar = (bar + 1) % nb, nbase = nbar ? 64 + (nbar - 1) * 32 : 0;
                     d3.fa = 32 + i16;                             // mic down
                     d3.fb = base + i32;                           // singing
@@ -5142,6 +5147,22 @@ static void draw_band(double beat)
                 if (hid[r])
                     continue;
             }
+            // a change of what they're playing (a loop, a bar of singing, another cymbal, a moment): crossfade into it
+            // over a tenth of a second. A strike within one is NOT a change - the pose eased fast drum strokes and
+            // strums too, and they landed late (the user: "drumming seems inaccurate")
+            int src;
+            if (r == 0)
+                src = perf ? 1 : jump_f >= 0 ? 2 : (G.t < 0 || !playing || (G.t > G.last_note_end && G.last_note_end > 0)) ? 3
+                      : groove >= 0 ? 4 + groove : 8;
+            else if (r == 1)
+                src = jump_f >= 0 ? 1 : moment ? 2 : alt3 ? 3 : 4 + sing_bar;
+            else
+                src = jump_f >= 0 ? 1 : moment ? 2 : alt3 ? 3 : 4;
+            if (src != bp->anim_src) {
+                bp->anim_src = src;
+                bp->ease_until = G.t + 0.10;
+            }
+            d3.ease = G.t < bp->ease_until;
             band3d_begin(!(cine && G.venue3d));        // in the venue's model they share its depth
 #ifndef __vita__
             if (getenv("GHV_POSLOG"))

@@ -1983,9 +1983,9 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
             }
             // a cut or a change of loop moves the whole figure; a fast strum or a drum stroke only its arm's dozen
             // bones. Easing everything for those dragged the body about at every note
-            // a loop/bar change can move only the upper body (a singer's next bar, a non-WT loop swapping in):
-            // ease those too, not just whole-figure jumps, or they read as a flicker into another animation
-            if ((jump > allow * allow && jumped * 3 > m->nbones) || (jump > 0.25f * 0.25f && jumped > 4)) {
+            // a change of what they're playing (game.c's d->ease: another loop, a bar, another cymbal, a moment) is
+            // eased even when only part of the body moves. A fast strike within one is NOT eased: it lands on the note
+            if ((jump > allow * allow && jumped * 3 > m->nbones) || d->ease) {
                 float k = 1 - powf(0.55f, steps);
                 for (int bn = 0; bn < m->nbones; bn++)
                     for (int q = 0; q < 12; q++)

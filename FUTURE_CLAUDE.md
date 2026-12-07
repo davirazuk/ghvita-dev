@@ -1593,3 +1593,18 @@ the WT layout - get their specifics or Vita shots); releases; keep the PC copy u
   carries the same band (the 6 drummers re-baked with the reach cap) as the devices. import.txt 26 = DISC_IMPORT_VER 26.
   On WT disc songs the band plays World Tour's own captures, so the 48-step own-loop bake changes nothing there - the
   visible fixes on those songs are the drummer's hands (runtime capture path) and the chorus/Star Power leap.
+
+### 2026-12-06 late: strikes exact again, loop/bar changes crossfade (band work)
+- DRUMMING "inaccurate": pose_model_inner eased any pose change >25 cm over >4 bones, which is exactly a fast drum
+  stroke or strum - every hit landed ~30-50 ms late. game.c now tracks what each member is playing (BandPart.anim_src:
+  the capture, a groove, the strokes, idle, a jump, a moment, the singer's bar) and asks for a crossfade only on a
+  CHANGE (d3.ease, 0.10 s). band3d.c's second ease rule (>25 cm/>4 bones) is gone: strikes are exact, a change of
+  loop/bar/cymbal/moment crossfades even when only part of the body moves ("don't transition properly").
+- Verified on Overkill: the drummer stays on the song's own capture (3226 frames), the count-in/arms-up frames at the
+  ends; the singer cycles all 8 singing bars (bases 0,64,96,...,256) plus her moments; smoke clean.
+- VITA EVIDENCE (sd2vita mounted, /run/media/davirazuk/VITASD): the card's disc_bake*.bin are byte-identical to
+  v889's VPK (2239 files, all 98 rockers, venues, ui, hw, songshow, import 26) - assets ARE pre-baked in the release.
+  Crash dumps (Dec 3-4) hold the log buffer: "menu: World Tour's stage loaded (58144 ms)", then "textures: 94 MB
+  (screen 17)" - the WT main-menu stage costs ~1 min and ~94 MB of textures on the Vita and it crashed right after.
+  Another dump is in Crazy Train (song frames avg 16.7 ms, slowest 35). plat_vita's plat_log already fflushes; the
+  empty log.txt is from a session that never got that far. Next Vita work: the menu stage's texture/load budget.

@@ -60,6 +60,8 @@ typedef struct {
     double stamp;               // band3d_draw's own: when this was asked for (seconds)
     const float * live;         // a pose made this frame (band3d_live): the frame BAND3D_LIVE
     bool footlock;              // a planted foot held where it stands (the loops' pull back to the mark slid them)
+    bool ease;                  // a change of what they're playing (a loop, a bar, a moment): crossfade into it. Never
+                                // set for a strike within one (those land on the note, not eased late)
 } Band3DDraw;
 
 #define BAND3D_LIVE 0x40000000
