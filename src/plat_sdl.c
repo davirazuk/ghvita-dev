@@ -1611,11 +1611,14 @@ void plat_swap(void)
     if (cap == -2)
         cap = getenv("GHV_FPS") ? atoi(getenv("GHV_FPS")) : 60;
     if (cap > 0 && !fixed_clock) {
-        static double next;
-        double now = now_ms();
-        next = next == 0 || now - next > 250 ? now : next + 1000.0 / cap;
-        if (next > now)
-            SDL_Delay((Uint32)(next - now));
+        // paced from the moment this frame's swap came back: the interval is the cap's, so a vsync already waiting
+        // another 16 ms is not waited on again (a 60 Hz panel showed 30 fps that way)
+        static double last_ms;
+        double now = now_ms(), want = 1000.0 / cap;
+        double gone = last_ms > 0 ? now - last_ms : want;
+        if (gone < want)
+            SDL_Delay((Uint32)(want - gone));
+        last_ms = now_ms();
     }
 }
 
