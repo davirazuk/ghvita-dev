@@ -64,6 +64,10 @@ jobs:
           cp -r "$GITHUB_WORKSPACE/assets/disc" /tmp/assets/
           if gh release download --repo davirazuk/ghvita --pattern GHVita.vpk --dir /tmp/vpk 2>/dev/null; then
             unzip -q -j -o /tmp/vpk/GHVita.vpk 'assets/calib.ogg' -d /tmp/assets || echo "::warning::no calib.ogg in the VPK"
+            # the 2D band sprites and their numbered loops are in the release's assets/band, not in the repo:
+            # site_sync rebuilds the page's pk_band packs from them, so they follow every release (the browser's
+            # band had only the first six sprites and vanished on a chorus, 2026-12)
+            unzip -q -o /tmp/vpk/GHVita.vpk 'assets/band/*' -d /tmp || echo "::warning::no assets/band in the VPK"
           fi
           python3 "$GITHUB_WORKSPACE/tools/web/site_sync.py" --assets /tmp/assets --site /tmp/site
           cd /tmp/site
