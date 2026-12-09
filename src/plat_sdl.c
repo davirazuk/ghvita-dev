@@ -1078,6 +1078,8 @@ void plat_init(void)
     // a PC: a window that can be resized, opened full screen as a game is (F11 or Alt+Enter switches; the choice is
     // kept in data/windowed.txt). Tests (a script, a set window) keep their plain window
     wflags |= SDL_WINDOW_RESIZABLE;
+    if (getenv("GHV_HIDDEN"))               // tests: a window that never shows (no pop-up over the desktop)
+        wflags |= SDL_WINDOW_HIDDEN;
     {
         char wp[600];
         snprintf(wp, sizeof(wp), "%swindowed.txt", data_dir);
@@ -1085,7 +1087,7 @@ void plat_init(void)
         bool windowed = wf != NULL;
         if (wf)
             fclose(wf);
-        if (!windowed && !getenv("GHV_SCRIPT") && !getenv("GHV_WINDOW") && !getenv("GHV_FIXED"))
+        if (!windowed && !getenv("GHV_SCRIPT") && !getenv("GHV_WINDOW") && !getenv("GHV_FIXED") && !getenv("GHV_HIDDEN"))
             wflags |= SDL_WINDOW_FULLSCREEN_DESKTOP;
     }
 #endif
@@ -1097,9 +1099,21 @@ void plat_init(void)
     // and without it each lock's edge was a staircase, the guitars' necks and the highway's far lines crawled. A phone
     // or a PC that can't do it gets the window without it
     bool msaa = !getenv("GHV_NOMSAA");
+    int msaa_n = 4;
+    if ((e = getenv("GHV_MSAA"))) {                 // tests: another sample count (0 turns it off)
+        msaa_n = atoi(e) < 0 ? 0 : atoi(e);
+        msaa = msaa_n > 0;
+    }
+    if (msaa && (wflags & SDL_WINDOW_FULLSCREEN_DESKTOP)) {
+        // a game rendered at the desktop's own size: on a 1600p or 4K screen 4x anti-aliasing over a 960x544 picture
+        // is four samples of ten million pixels, for no visible gain over two (the machine's GPU and fans paid for it)
+        SDL_DisplayMode dm;
+        if (SDL_GetDesktopDisplayMode(0, &dm) == 0 && dm.w * dm.h > 1920 * 1080 + 1920 * 1080 / 2)
+            msaa_n = 2;
+    }
     if (msaa) {
         SDL_GL_SetAttribute(SDL_GL_MULTISAMPLEBUFFERS, 1);
-        SDL_GL_SetAttribute(SDL_GL_MULTISAMPLESAMPLES, 4);
+        SDL_GL_SetAttribute(SDL_GL_MULTISAMPLESAMPLES, msaa_n);
     }
 #endif
     window = SDL_CreateWindow("Guitar Hero: Stage Dive", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, ww, wh, wflags);
@@ -1173,6 +1187,10 @@ void plat_init(void)
 
 void plat_quit(void)
 {
+    if (getenv("GHV_FPSLOG")) {         // tests: the rate actually drawn (to check the cap and what a panel does)
+        int64_t us = (int64_t)(SDL_GetPerformanceCounter() * 1000000.0 / SDL_GetPerformanceFrequency()) - start_us;
+        fprintf(stderr, "fps %.1f (%u frames in %.2f s)\n", us > 0 ? frame_number * 1e6 / us : 0, (unsigned)frame_number, us / 1e6);
+    }
     SDL_GL_DeleteContext(context);
     SDL_DestroyWindow(window);
     SDL_Quit();
@@ -1585,11 +1603,35 @@ void plat_swap(void)
     }
     SDL_GL_SwapWindow(window);
     frame_passed();
+    // A frame cap of our own, whatever the panel does. Vsync alone follows the display: on a 165 or 240 Hz laptop
+    // panel the Vita's 60 fps game was drawn as fast as the screen refreshed, and the CPU and GPU of a menu or a
+    // song ran flat out for frames nobody sees (the user: "my pc gets hot and the fans go mad with your game").
+    // 60 by default (the game's own rate); GHV_FPS=0 turns it off, GHV_FPS=n asks for another.
+    static int cap = -2;
+    if (cap == -2)
+        cap = getenv("GHV_FPS") ? atoi(getenv("GHV_FPS")) : 60;
+    if (cap > 0 && !fixed_clock) {
+        static double next;
+        double now = now_ms();
+        next = next == 0 || now - next > 250 ? now : next + 1000.0 / cap;
+        if (next > now)
+            SDL_Delay((Uint32)(next - now));
+    }
 }
 
 static void frame_passed(void)
 {
     frame_number++;
+#ifndef __EMSCRIPTEN__
+    static int fpslog = -1;
+    if (fpslog < 0)
+        fpslog = getenv("GHV_FPSLOG") ? 1 : 0;
+    if (fpslog && frame_number % 120 == 0) {
+        int64_t us = (int64_t)(SDL_GetPerformanceCounter() * 1000000.0 / SDL_GetPerformanceFrequency()) - start_us;
+        if (us > 0)
+            fprintf(stderr, "fps %.1f\n", frame_number * 1e6 / us);
+    }
+#endif
     if (fixed_clock && getenv("GHV_PACE")) {
         // the sound card sets the speed: the fixed clock and the frames captured can't drift apart
         static int64_t first_frame = -1, first_audio;
