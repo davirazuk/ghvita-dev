@@ -73,6 +73,64 @@ def make_packs(files, name, out, max_bytes=2_000_000):
     return packs
 
 
+def write_pack(files, name, out):
+    blob = bytearray()
+    entries = []
+    for path, real in files:
+        with open(real, "rb") as f:
+            data = f.read()
+        entries.append([path, len(blob), len(blob) + len(data)])
+        blob.extend(data)
+    with open(os.path.join(out, name), "wb") as f:
+        f.write(blob)
+    return entries, len(blob)
+
+
+def replace_pack_block(html, pack, entries, size):
+    """Swap a preload block's files and size (the data file's name stays; the page's ?v bumps)."""
+    at = html.find('"%s"' % pack)
+    if at < 0:
+        raise SystemExit("no preload block for " + pack)
+    start = html.find("files:[", at)
+    if start < 0:
+        raise SystemExit("no files list for " + pack)
+    start += len("files:")
+    end = html.find("],remote_package_size:", start)
+    if end < 0:
+        raise SystemExit("no size for " + pack)
+    num = end + len("],remote_package_size:")
+    num_end = num
+    while num_end < len(html) and html[num_end].isdigit():
+        num_end += 1
+    body = json.dumps([{"filename": e[0], "start": e[1], "end": e[2]} for e in entries], separators=(",", ":"))
+    return html[:start] + body + ",remote_package_size:" + str(size) + html[num_end:]
+
+
+def sync_band_packs(html, site, assets, tmp):
+    """The page's own band sprites (the 2D sheets and their wild loops) are preloaded, not in the disc packs: a
+    release that re-baked them left the browser showing the old ones, and the numbered loops added after the page
+    was first packed (bassist_2..5, drummer_2..4, guitarist_2..5) were not there at all - on a chorus or a solo the
+    browser's band vanished (2026-12: "browser models are still bad and fucked"). Rebuild those three packs from
+    this release's assets/band, the sheets and their thumbnails, and point the preload lists at them."""
+    band = os.path.join(assets, "band")
+    if not os.path.isdir(band):
+        print("warning: no assets/band in this release: the page's band sprites left as they are", file=sys.stderr)
+        return html
+    groups = [
+        ("pk_band.data", files_under(band, "/assets/band/", ("alt", "thumb"))),
+        ("pk_bandalt.data", files_under(os.path.join(band, "alt"), "/assets/band/alt/") if os.path.isdir(os.path.join(band, "alt")) else []),
+        ("pk_bandthumb.data", files_under(os.path.join(band, "thumb"), "/assets/band/thumb/") if os.path.isdir(os.path.join(band, "thumb")) else []),
+    ]
+    for pack, files in groups:
+        if not files:
+            print("warning: no files for " + pack, file=sys.stderr)
+            continue
+        entries, size = write_pack(files, pack, site)
+        html = replace_pack_block(html, pack, entries, size)
+        print("page: %s has %d files (%.1f MB)" % (pack, len(files), size / 1e6))
+    return html
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--assets", required=True, help="a release's asset tree (has disc/band3d)")
@@ -113,6 +171,7 @@ def main(argv=None):
         html = html.replace(OLD_ROUTE, NEW_ROUTE)
     elif NEW_ROUTE not in html:
         raise SystemExit("the page's router isn't where it was expected")
+    html = sync_band_packs(html, site, assets, tmp)
     vs = [int(x) for x in re.findall(r"\?v=([0-9]+)", html)]
     if vs:
         v = max(vs)

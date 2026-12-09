@@ -990,14 +990,14 @@ static const CineShot cine_shots[CS_COUNT] = {
     // frame kept readable (the raw 17-21 degree FOVs were far too tight at these distances).
     // (the close shots keep the head and hands above the highway: the board's far end is at about 42% down, so a
     // chest at 42% or lower is already behind it)
-    [CS_MEDIUM] = {1, 0.02f, 1.48f, 1.30f, 30, 20, -3, -2, 2.12f, 0.25f, 0.40f},    // guitarist_closeup
+    [CS_MEDIUM] = {1, 0.02f, 1.58f, 1.38f, 30, 20, -3, -2, 2.20f, 0.25f, 0.40f},    // guitarist_closeup
     [CS_HERO] = {2, 0.0f, 2.30f, 2.05f, 38, 24, -20, -16, 2.6f, 0.21f, 0.46f},      // from the floor, legs long
     [CS_FACE] = {0, 0.07f, 1.25f, 1.12f, -28, -18, -20, -16, 1.40f, 0.50f, 0.30f},  // singer_closeup (mirrored side)
-    [CS_NECK] = {1, -0.06f, 1.20f, 1.02f, -30, -18, -2, 2, 2.8f, 0.23f, 0.40f},    // from the neck's side
-    [CS_DRUMS] = {0, 0.08f, 1.40f, 1.24f, 38, 26, 6, 3, 2.95f, 0.27f, 0.33f},      // drummer_closeup: closer and less from above, so the sticks and the hands read (still high enough that the kick drum isn't the picture)
+    [CS_NECK] = {1, -0.06f, 1.28f, 1.12f, -30, -18, -2, 2, 2.9f, 0.23f, 0.40f},    // from the neck's side
+    [CS_DRUMS] = {0, 0.08f, 1.48f, 1.32f, 38, 26, 6, 3, 3.0f, 0.27f, 0.34f},      // drummer_closeup: closer and less from above, so the sticks and the hands read (still high enough that the kick drum isn't the picture)
     [CS_LINE] = {2, 0.25f, 5.0f, 4.5f, 10, -6, -8, -6, 8.0f, 0.50f, 0.27f},         // the whole band strung across
     [CS_WAIST] = {1, -0.10f, 1.68f, 1.52f, 61, 40, -15, -11, 1.90f, 0.25f, 0.40f},  // bassist_closeup
-    [CS_FRET] = {3, 0.0f, 0.52f, 0.44f, -48, -34, -10, -6, 1.45f, 0.74f, 0.34f},      // the fret hand at work (beside the board's gems)
+    [CS_FRET] = {3, 0.0f, 0.66f, 0.56f, -48, -34, -9, -5, 1.55f, 0.70f, 0.40f},      // the fret hand at work (beside the board's gems)
 };
 
 // where each stands in the band-line shot (metres: x across the stage, y up, z toward the audience)
@@ -1104,17 +1104,15 @@ static bool band_soloing(int r)
 // they don't stand on one mark: a new spot every four bars, walking there, and out to the front for their solos
 static void band_wander(double beat)
 {
+    (void)beat;
     for (int r = 2; r < 4; r++) {
         BandPart * b = &G.band_part[r];
-        uint32_t h = ((uint32_t)(beat / 16) + 1) * 2654435761u * (r * 2 + 1);
-        float want = beat > 0 ? ((h >> 16 & 255) / 255.0f - 0.5f) * 0.9f : 0;
-        float step = want - b->walk;
-        // a slow drift over a couple of seconds, eased in and out (they don't step: a body width in half a second was
-        // a slide across the stage, the "jumping around")
-        float speed = (0.003f + 0.006f * fminf(fabsf(step) / 0.3f, 1)) * G.fstep;
-        b->walk += step > speed ? speed : step < -speed ? -speed : step;
-        float out = band_soloing(r) ? 1 : 0;
-        b->front += (out - b->front) * ease(0.06f);
+        // They keep their marks. Any sideways move without a step is a slide, and the user sees it however slow it
+        // is ("they still slide"): the old drift to a new spot every four bars (and the step out for a solo) glided
+        // the whole body across the stage. Their life comes from the loops' weight shift, the head and the moments,
+        // which move them with the clip's own feet.
+        b->walk *= 0.86f;
+        b->front *= 0.86f;
     }
 }
 
@@ -2894,7 +2892,7 @@ static CineCam cine_cam(double beat)
     if (G.cine_shot == CS_FACE)
         sx = side > 0 ? 0.74f : 0.26f;  // beside the board: over its top they were a head behind it, the body hidden
     if (G.cine_shot == CS_FRET)
-        sx = side > 0 ? 0.78f : 0.22f;  // the hand off the gems' lane: over the board's middle the notes ran across it
+        sx = side > 0 ? 0.70f : 0.30f;  // the hand off the gems' lane: over the board's middle the notes ran across it
 
     if (plat_below() > 0 && !G.vocal) {
         // held upright only the picture's middle is on the screen: everyone framed in it, the whole band pulled back
@@ -4469,7 +4467,7 @@ static void draw_band(double beat)
             if (m[2] * tall > room && room > 40)
                 m[2] = room / tall;
         }
-        float s = m[2] / ppm, w = cw * s * (1 - 0.16f * bp->turn), h = ch * s;
+        float s = m[2] / ppm, w = cw * s, h = ch * s;
         // the kit stays where it stands; what's on their feet moves from the knees up, and a jump leaves the stage
         float bottom = m[1] - y0 * m[2] - (r ? hop : 0) * m[2];
         // Star Power goes on and the front line spins round in the air, one after the other: a card turning about its
@@ -4527,11 +4525,8 @@ static void draw_band(double beat)
         // the guitars' bodies move in their pictures now: the card's own sway only adds a little
         float lean = (r ? (i & 1 ? sway : -sway) * (playing ? 1 : 0.4f) * (r >= 2 ? 0.45f : 1) : 0) * m[2];
         if (r >= 2) {
-            // walking: the weight goes foot to foot. In a solo they rock back with it
-            float going = fabsf(bp->walk - (((((uint32_t)(beat / 16) + 1) * 2654435761u * (r * 2 + 1)) >> 16 & 255) / 255.0f - 0.5f) * 1.3f) > 0.03f ? 1 : 0;
-            bp->turn += (going - bp->turn) * ease(0.12f);
-            dip += going * fabsf(sinf((float)G.t * 9)) * 0.05f * m[2];
-            lean += going * sinf((float)G.t * 9) * 0.035f * m[2];
+            // They stand on their marks (band_wander keeps them there), so no foot-to-foot walking bob: it read as
+            // shuffling in place. Their side-to-side life comes from the clips themselves.
             lean += bp->front * (i & 1 ? 0.14f : -0.14f) * m[2];
             // your whammy on a ringing note: they shake the neck with it
             if (r == me && G.whammy > 0.15f && G.t < bp->held) {
@@ -4624,6 +4619,25 @@ static void draw_band(double beat)
                     yaw *= 0.35f;
                 d3.headyaw = yaw * 2.4f * live * pi / 180;
                 d3.headroll = rol * 1.7f * live * pi / 180;
+                // the body's own weight, slower than the head and on periods that never line up with a bar: a lean,
+                // a shift from one leg to the other, and the knees giving on the beat. It is what the four-bar loop
+                // cannot be (the user: "i just hate the loop, its so lifeless")
+                float byw = sinf(tt * 0.173f + ph * 1.7f) + 0.55f * sinf(tt * 0.071f + ph * 2.9f);
+                float brl = sinf(tt * 0.149f + ph + 0.7f) + 0.45f * sinf(tt * 0.097f + ph * 2.3f);
+                if (r == 1 && bp->mic > 0.5f) {
+                    byw *= 0.5f;        // (into the mic she holds still)
+                    brl *= 0.6f;
+                }
+                d3.body_yaw = byw * 3.0f * live * pi / 180;
+                d3.body_roll = brl * 2.0f * live * pi / 180;
+                d3.body_bob = -k * (r >= 2 ? 0.024f : r == 0 ? 0.014f : 0.010f) * e;
+#ifndef __vita__
+                if (getenv("GHV_NOBODY"))       // tests: without the layer, to see what it adds
+                    d3.body_yaw = d3.body_roll = d3.body_bob = 0;
+                if (getenv("GHV_BODYLOG"))
+                    fprintf(stderr, "body r%d t%.2f yaw%.2f roll%.2f bob%.1f\n", r, G.t, d3.body_yaw * 180 / pi,
+                            d3.body_roll * 180 / pi, d3.body_bob * 1000);
+#endif
             }
             if (r == 1 && bp->mic > 0.3f && jump_f < 0) {
                 // the singer's mouth: open on the sung notes (a syllable's start wide, then held a little open),
@@ -4784,12 +4798,16 @@ static void draw_band(double beat)
                 }
             }
             // their moment in the song (World Tour's band_playclip: a jam together, a kick, the singer at the camera):
-            // its pose mixed over their own moves, in and out of it over a quarter second
+            // its pose mixed over their own moves, in and out of it over a half second
             bool moment = false;
             if (r >= 1 && G.perf[r] && jump_f < 0 && G.t > 0 && disc_drum_bones(G.perf[r]) <= band3d_bones(m3)) {
                 float * live = band3d_live(m3);
                 float w = live ? disc_perf_pose(G.perf[r], G.t + BAND_LEAD, live) : 0;
                 if (w > 0) {
+#ifndef __vita__
+                    if (getenv("GHV_PERFLOG"))      // tests: a moment in and out (its weight over the own loop)
+                        fprintf(stderr, "moment r%d t%.3f w%.2f\n", r, G.t, w);
+#endif
                     band3d_live_done(m3, live, disc_drum_bones(G.perf[r]));
                     d3.live = live;
                     if (w >= 0.999f)
@@ -4931,9 +4949,7 @@ static void draw_band(double beat)
                 float k = spun / 0.6f;
                 d3.yaw = k * k * (3 - 2 * k) * 2 * pi;
             } else if (!cine) {
-                if (r >= 2)
-                    d3.yaw = bp->turn * 0.5f * (i & 1 ? 1 : -1);
-                // and a player's weight shifting with the phrase: a slow turn, two periods that never line up, so no
+                // a player's weight shifting with the phrase: a slow turn, two periods that never line up, so no
                 // bar looks like the last (the loops are otherwise the same moves, exactly, every four bars)
                 float swy = sinf((float)(G.t * 0.31f) + r * 1.9f) + 0.5f * sinf((float)(G.t * 0.127f) + r * 0.7f);
                 d3.yaw += swy * 0.016f * (0.6f + 0.4f * G.band_loud);
@@ -5060,20 +5076,11 @@ static void draw_band(double beat)
                     G.cine_fade = 0;
                 }
                 if (!cine && G.venue3d) {
-                    // Wide stage view: work their own patch of floor. Only sideways/depth drift is added here; the
-                    // jump's up is already in the pose's anchor, so never add it twice.
-                    float t = (float)G.t;
-                    if (r == 1) {
-                        d3.pos[0] = 0.85f * sinf(t * 0.21f);
-                        d3.pos[2] = 0.35f * sinf(t * 0.13f + 0.8f);
-                    } else if (r >= 2) {
-                        float side = r == 2 ? 1.0f : -1.0f;
-                        d3.pos[0] = side * (0.45f + 0.28f * sinf(t * 0.29f + side));
-                        d3.pos[2] = 0.22f * sinf(t * 0.17f + side * 1.7f);
-                        d3.yaw += 0.18f * sinf(t * 0.23f + side);
-                    } else {
-                        d3.pos[0] = 0.07f * sinf(t * 0.35f);
-                    }
+                    // Wide stage view: they stand on their marks, still. The old sideways/depth "patch of floor" drift
+                    // (the singer a metre each way, the guitars a body width either side) moved the whole figure without
+                    // a step: over the venue's own picture it read as sliding, and as if they weren't in the room at
+                    // all (the user: "they just slide ... they are separate to the venues"). Their life is the loops',
+                    // which already shift their weight and feet.
                 }
                 // lit as a stage is: a hard key from the side the camera isn't on, the show's colour on the edges
                 // (from in front of them, a little to the side: from the far side their faces, turned to the lens, were

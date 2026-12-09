@@ -4016,11 +4016,17 @@ float disc_perf_pose(DiscDrum * dd, double t, float * mats)
         if (f > nf + 30)
             return 0;                   // (past its end: the song's over)
     } else {
-        // a moment: in and out of it over a quarter of a second (the member's own moves either side)
+        // a moment: in and out of it over a half second (the member's own moves either side). A quarter second was
+        // still a cut the eye caught, especially the singer coming back to her loop (the user: "they don't
+        // transition between animations, they just are doing their loop then suddenly do a cool animation and go
+        // back"). Never more than a third of the moment each side, so a short one still plays.
         double left = dd->len[i] - into;
         if (left <= 0)
             return 0;
-        w = (float)fmin(1.0, fmin(into, left) / 0.25);
+        float fade = (float)fmin(0.50, dd->len[i] / 3.0);
+        fade = fade < 0.12f ? 0.12f : fade;
+        w = (float)fmin(1.0, fmin(into, left) / fade);
+        w = w * w * (3 - 2 * w);              // eased, not a straight ramp
         if (w <= 0.001f)
             return 0;
     }

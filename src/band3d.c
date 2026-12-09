@@ -1702,6 +1702,39 @@ static void turn_bones(float (*M)[12], int on, const float at[6], const int32_t 
     }
 }
 
+// The performance's own weight, laid over whatever the clip is doing: the upper body (with the arms and the
+// instrument) turned and leaned about the pelvis and lifted a little. The legs and the stage's props stay where the
+// clip has them, so the feet stay planted: a weight shift, not a slide (the user: "they just slide and tp").
+static void upper_life(float (*M)[12], int nbones, const bool * still, const float p[3], float yaw, float roll,
+                       float bob)
+{
+    if (fabsf(yaw) < 1e-5f && fabsf(roll) < 1e-5f && fabsf(bob) < 1e-4f)
+        return;
+    float cy = cosf(yaw), sy = sinf(yaw), cr = cosf(roll), sr = sinf(roll);
+    // the world's up first, then their own forward (both through the pelvis)
+    float R[3][3] = {{cy * cr, -cy * sr, sy}, {sr, cr, 0}, {-sy * cr, sy * sr, cy}};
+    float t[3];
+    for (int r = 0; r < 3; r++)
+        t[r] = p[r] - (R[r][0] * p[0] + R[r][1] * p[1] + R[r][2] * p[2]);
+    for (int b = 0; b < nbones; b++) {
+        if (b >= 128 || (still && still[b]))
+            continue;               // (the stage props do not lean with them)
+        if (nbones == 128) {
+            int k = wt_bone_kind(b);
+            if (k == ROCK_LEGS || k == ROCK_FEET)
+                continue;           // the legs hold the floor: only what is above the hips sways
+        }
+        float * o = M[b], q[12];
+        for (int r = 0; r < 3; r++) {
+            for (int cc = 0; cc < 4; cc++)
+                q[r * 4 + cc] = R[r][0] * o[cc] + R[r][1] * o[4 + cc] + R[r][2] * o[8 + cc];
+            q[r * 4 + 3] += t[r];
+        }
+        q[7] += bob;
+        memcpy(o, q, sizeof(q));
+    }
+}
+
 typedef struct {
     float M[256][12], LS[256][12];
     uint8_t layered[256];
@@ -1938,6 +1971,15 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
                 at[3 + k] = R2[k] * wfw[0] + R2[4 + k] * wfw[1] + R2[8 + k] * wfw[2];
             turn_bones(M, m->head, at, m->head_bones, m->nhead, d->headroll);
         }
+    }
+    if (m->anchor_bone[2] >= 0 && (fabsf(d->body_yaw) > 1e-4f || fabsf(d->body_roll) > 1e-4f || fabsf(d->body_bob) > 1e-4f)) {
+        // their weight coming off one leg and onto the other, and the knees giving on the beat: the clip is a four-bar
+        // loop, and this is the part of the performance that is never the same twice
+        const float * R = M[m->anchor_bone[2]], * a = m->anchor_at[2];
+        float p[3];
+        for (int r = 0; r < 3; r++)
+            p[r] = R[r * 4] * a[0] + R[r * 4 + 1] * a[1] + R[r * 4 + 2] * a[2] + R[r * 4 + 3];
+        upper_life(M, m->nbones, m->still, p, d->body_yaw, d->body_roll, d->body_bob);
     }
     {
         // eased: every bone half way to its new place each frame (about 30 ms behind: a strike still lands), and where
@@ -2299,7 +2341,7 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
                     fx[side] += po[0], fz[side] += po[2], fn[side]++;
                     fy[side] = po[1] < fy[side] ? po[1] : fy[side];
                 }
-        fprintf(stderr, "feet %p lowest %.3f nb %d lock %d off %.3f %.3f", (void *)m, lo, m->nbones, d->footlock, m->fl_off[0], m->fl_off[2]);
+        fprintf(stderr, "feet %p t%.3f lowest %.3f nb %d lock %d off %.3f %.3f", (void *)m, d->stamp, lo, m->nbones, d->footlock, m->fl_off[0], m->fl_off[2]);
         for (int k = 0; k < 2; k++)
             if (fn[k])
                 fprintf(stderr, " f%d %.3f %.3f %.3f", k, fx[k] / fn[k], fy[k], fz[k] / fn[k]);

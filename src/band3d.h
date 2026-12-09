@@ -57,6 +57,11 @@ typedef struct {
     float nod;                  // the head nodded this far down (radians: the music's beat)
     float headyaw;              // and turned this far about the world's up (radians: looking about, alive)
     float headroll;             // and tilted this far (radians: a player's head cocked to the music)
+    // the body's own life, on top of the loop: a weight shift and a lean that don't repeat with any bar (radians,
+    // about the world's up and their own forward, pivoted on the pelvis). The loops are 4-bar cycles; without this the
+    // same four bars played for three minutes read as a dead loop (the user: "i just hate the loop, its so lifeless")
+    float body_yaw, body_roll;
+    float body_bob;             // and lifted this far on the beat (metres: the knees give, the feet stay down)
     float blink;                // the eyes this far shut, 0..1
     Band3DHands hands;          // the guitar's fret hand, driven by the chart (ga < 0: as the frames have it)
     double stamp;               // band3d_draw's own: when this was asked for (seconds)

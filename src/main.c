@@ -1647,8 +1647,11 @@ static void wt_stage_render(bool deeper)
         ls_snapshot(now_s, (int)(now_s / 8));             // (its four snapshots in turn: it has no moods)
         ls_strobe(true);
         ls_ambient(amb);
+        // Its four snapshots leave the band's dark parts (the guitar necks: a bare metal, near black when no spot is
+        // on them) unreadable for the first eight seconds - the browser showed headstocks floating with no necks
+        // until the snapshot changed. A floor under the ambient keeps every part there, whatever the snapshot.
         for (int i = 0; i < 3; i++)
-            amb[i] *= 0.3f;
+            amb[i] = amb[i] * 0.45f + 0.08f;
     }
     venue3d_ambient(show && wt_stage_ls ? amb : none);
     band3d_begin(true);
@@ -1690,10 +1693,21 @@ static bool wt_stage_draw(void)
 
 // a menu's back: World Tour's set behind it (dimmed by col's red, as the picture was), else the game's own picture.
 // Not round a song (its venue and band have the memory then)
+// The game's own menu on every device: World Tour's soundcheck set (and its logo) belongs to that game, and having it
+// under Stage Dive's list made the menu read as two games at once. The set is still there for tests (GHV_MENUSTAGE).
+static bool menu_wt_stage(void)
+{
+#ifndef __vita__
+    return getenv("GHV_MENUSTAGE") != NULL;
+#else
+    return false;
+#endif
+}
+
 static void menu_back(uint32_t col)
 {
     bool song = screen == S_PLAY || screen == S_PAUSE || screen == S_RESUME || screen == S_RESULTS || screen == S_GIGDONE;
-    if (!song && wt_stage_draw_at(true)) {
+    if (!song && menu_wt_stage() && wt_stage_draw_at(true)) {
         int k = (int)(col & 255);       // (RGBA: red in the low byte)
         gfx_rect(0, 0, SCREEN_W, SCREEN_H, RGBA(0, 0, 0, 255 - k * 200 / 255));
         return;
@@ -1715,7 +1729,7 @@ static void main_menu(void)
         go(S_UPDATE);
         return;
     }
-    static const char * items[] = {"QUICKPLAY", "DAILY SONG", "STAGE DIVE", "PLAY TOGETHER", "DOWNLOAD SONGS", "OPTIONS", "CALIBRATE", "CAREER", "ROCKERS",
+    static const char * items[] = {"QUICKPLAY", "DAILY SONG", "TOUR", "PLAY TOGETHER", "DOWNLOAD SONGS", "OPTIONS", "CALIBRATE", "CAREER", "ROCKERS",
 #ifdef __EMSCRIPTEN__
                                    "GET THE GAME"};        // (a page can't be quit: the installed game for this system instead)
 #else
@@ -1812,7 +1826,7 @@ static void main_menu(void)
     }
     gfx_begin(0, 0, 0);
     gfx_2d();
-    bool stage = wt_stage_draw();       // World Tour's own main menu set, from the player's disc
+    bool stage = menu_wt_stage() && wt_stage_draw();    // (tests only: World Tour's soundcheck set)
     if (!stage)
         draw_background(res.bg_menu, WHITE);
     if (!stage) {
@@ -1836,13 +1850,16 @@ static void main_menu(void)
         if (!stage)                     // (World Tour's main menu has none: create_main_menu lets every character go)
             menu_rocker(2, who, band_look(2), 575, 276, 204, 0.5f, 0);
     }
-    if (res.logo && !stage) {           // (World Tour's set has its own logo hung over the list: one, not two)
-        gfx_sprite(&(Sprite){res.logo, 0, 0, 1, 1, 512, 330}, 34, 12, 196, 126, WHITE);
-        gfx_rect(34, 152, 196, 2, RGBA(215, 40, 25, 255));
+    if (res.logo && !stage) {           // Stage Dive's own mark, one game's identity on every device
+        gfx_blend(BLEND_ADD);           // (its black ground gone into the wall, not a black card over it)
+        gfx_sprite(&(Sprite){res.logo, 0, 0, 1, 1, 512, 330}, 28, 10, 216, 139, WHITE);
+        gfx_blend(BLEND_ALPHA);
+        gfx_rect(28, 153, 216, 3, RGBA(215, 40, 25, 255));
     }
-    // the list down the left: on World Tour's leather (from the player's disc) where there is it, the choice on its red
-    // banner; else no box, the choice big on a wedge of light cut on the slant. The rest smaller, waiting
-    bool wt_look = !stage && wt_ui(WTUI_BOX) && wt_ui(WTUI_BANNER);
+    // The list down the left, in the game's own black, red and gold: no box, the choice big on a wedge of stage light
+    // cut on the slant, the rest smaller and waiting. (World Tour's leather and ribbon were a second game's furniture
+    // under this one's name: the user: "inconsistent naming and branding".)
+    bool wt_look = false;
     // World Tour's own list (guitar_main_menu.qb): no box, each word on its own step out from a middle line (its
     // container_pos offsets), 200 grey till chosen, the chosen one in its fire face
     // (on World Tour's 1280 x 720 page: from (640, 100) down 85 a word, each stepped -160, 0, 20, -60, 0, -40, 0, -40;
@@ -1915,27 +1932,29 @@ static void main_menu(void)
         if (on_page)
             gfx_2d();
     }
-    if (wt_look) {
-        wt_ui_draw(WTUI_BOX, -40, 138, 520, 380, RGBA(255, 255, 255, 235));
-        // the ribbon is the middle 60% of its picture's height: 54 px of it round the big word (under every word)
-        float y = 156 + menu_index * 34.0f, w = font_width(res.title, items[menu_index], 44) + 150, h = 90;
-        wt_ui_draw(WTUI_BANNER, -14, y + 17 - h / 2 + sinf((float)now_s * 3), w, h, WHITE);
+    if (!stage) {
+        // a soft darkening under the list, so the wall's graffiti doesn't fight the words (no box: it fades out)
+        const float uvq[4][2] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
+        const float pq[4][3] = {{0, 172, 0}, {470, 172, 0}, {470, 500, 0}, {0, 500, 0}};
+        const uint32_t cq[4] = {RGBA(0, 0, 0, 110), RGBA(0, 0, 0, 0), RGBA(0, 0, 0, 0), RGBA(0, 0, 0, 110)};
+        gfx_tex(NULL);
+        gfx_quad(pq, uvq, cq);
     }
     for (int i = 0; i < n && !stage; i++) {
-        float y = 156 + i * 34.0f;
+        float y = 190 + i * 30.0f;
         bool on = i == menu_index;
-        tap_item(0, y - 4, 470, 37, i - menu_index);
+        tap_item(8, y - 3, 430, 33, i - menu_index);
         if (on && !wt_look) {
-            float w = font_width(res.title, items[i], 44) + 120, b = 0.85f + 0.15f * sinf((float)now_s * 5);
+            float w = font_width(res.title, items[i], 36) + 104, b = 0.85f + 0.15f * sinf((float)now_s * 5);
             const float uvq[4][2] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
-            const float pq[4][3] = {{0, y - 6, 0}, {w, y - 6, 0}, {w - 34, y + 40, 0}, {0, y + 40, 0}};
+            const float pq[4][3] = {{0, y - 5, 0}, {w, y - 5, 0}, {w - 30, y + 33, 0}, {0, y + 33, 0}};
             uint32_t c0 = RGBA(255, 200, 60, (int)(235 * b)), c1 = RGBA(190, 25, 20, (int)(130 * b));
             const uint32_t cq[4] = {c0, c1, c1, c0};
             gfx_tex(NULL);
             gfx_quad(pq, uvq, cq);
-            gfx_rect(0, y + 38, w - 34, 3, RGBA(255, 235, 175, 240));
+            gfx_rect(0, y + 31, w - 30, 3, RGBA(255, 235, 175, 240));
         }
-        font_draw_shadow(res.title, items[i], on ? 58 : 46, on ? y - 7 : y + 2, on ? 44 : 30,
+        font_draw_shadow(res.title, items[i], on ? 52 : 46, on ? y - 5 : y + 1, on ? 36 : 25,
                          on ? RGBA(255, 250, 235, 255) : RGBA(230, 205, 165, 255), ALIGN_LEFT);
         if (i == M_DAILY && songs_count()) {
             // a tick once it's done today, else the streak waiting on it
@@ -1945,7 +1964,7 @@ static void main_menu(void)
                 snprintf(d, sizeof(d), "done  %d day%s", st, st == 1 ? "" : "s");
             else if (st)
                 snprintf(d, sizeof(d), "%d day streak", st);
-            font_draw_shadow(res.ui, d, on ? font_width(res.title, items[i], 44) + 70 : 250, y + 10, 18,
+            font_draw_shadow(res.ui, d, on ? font_width(res.title, items[i], 36) + 62 : 250, y + 6, 16,
                              daily_done_today() ? RGBA(130, 230, 130, 255) : RGBA(255, 220, 150, 255), ALIGN_LEFT);
         }
     }
@@ -1971,12 +1990,10 @@ static void main_menu(void)
     // logo, the page and the band, nothing else - its footage; who's playing stays in the hints at the foot)
     if (!stage) {
         const float x = 650, y = 392, w = 298, h = 96;
-        if (wt_ui(WTUI_CARD))
-            wt_ui_draw(WTUI_CARD, x - 16, y - 26, w + 32, h + 44, WHITE);     // World Tour's stitched card
-        else {
-            gfx_rect(x, y, w, h, RGBA(0, 0, 0, 150));
-            gfx_rect(x, y, w, 2, RGBA(255, 215, 110, 200));
-        }
+        gfx_rect(x, y, w, h, RGBA(8, 6, 5, 185));
+        gfx_rect(x, y, w, 2, RGBA(255, 215, 110, 210));
+        gfx_rect(x, y + h - 2, w, 2, RGBA(180, 30, 20, 150));
+        gfx_rect(x + 8, y + 8, 2, h - 16, RGBA(215, 40, 25, 220));
         int me = player_current();
         draw_player_face(me, x + 48, y + 8, 80, true);
         font_draw_fit(res.title, player_name(me), x + 100, y + 10, 30, 190, RGBA(255, 225, 150, 255), ALIGN_LEFT);
@@ -1997,7 +2014,7 @@ static void main_menu(void)
     char t[200], now[160];
     snprintf(t, sizeof(t), "%d %s", songs_count(), songs_count() == 1 ? "song" : "songs");
     if (!stage)
-        font_draw_shadow(res.ui, t, 244, 112, 20, RGBA(220, 220, 220, 255), ALIGN_LEFT);
+        font_draw_shadow(res.ui, t, 32, 163, 16, RGBA(220, 220, 220, 210), ALIGN_LEFT);
     // which build this is: a card can quietly keep an old one
     {
         char b[200];
@@ -6187,7 +6204,7 @@ static void tour_screen(void)
                    RGBA(140, 140, 140, 255));
     else
         menu_back(RGBA(120, 120, 120, 255));
-    banner("STAGE DIVE");
+    banner("TOUR");
     char t[120];
     snprintf(t, sizeof(t), "%d", tour_stars());
     font_draw_shadow(res.title, t, 886, 14, 44, RGBA(255, 236, 190, 255), ALIGN_RIGHT);
@@ -7063,7 +7080,7 @@ static void options_screen(void)
     static const char * about[O_COUNT] = {
         "How fast the notes come down the highway.",
         "The highway's look, from Guitar Hero 2, 3, Stage Dive and Metallica.",
-        "The stage behind the highway: Guitar Hero Stage Dive's venues, lit up with the music.",
+        "The stage behind the highway: Guitar Hero: Stage Dive's venues, lit up with the music.",
         "Stage Dive's band on the venue's stage. Turn it off if a song runs slow.",
         "Sing into the mic over any instrument, when the song has vocals. Headphones help.",
         "What difficulty the vocals you sing along to are judged at. Your instrument keeps its own.",
@@ -8724,6 +8741,10 @@ static void news_screen(void)
         go(S_TITLE);
 #endif
     static const char * const lines[] = {
+        "The band plays like a band: the drummer's sticks sit in his fists, the singer's and guitarists' World Tour moments fade in and out over half a second instead of cutting, and a slow lean and weight shift that never repeats with the loop runs under every song. They keep their marks (no sliding or teleporting), and the close cameras keep the hands and heads in the picture.",
+        "The main menu is Stage Dive's alone now: its own logo, black, red and gold list and player card, on every device; World Tour's soundcheck set and logo are gone from it, and the mode that shared the game's name is TOUR.",
+        "The browser plays the same band as every other device: the page's band sprites are rebuilt from each release (the numbered loops after the first six were missing), so the band no longer breaks up or vanishes in a chorus. On a PC the game draws at 60 frames a second and asks for two samples of anti-aliasing above 1080p, so the fans no longer run for frames nobody sees.",
+        "One release still updates every device: the Vita, the phone, Windows, Linux and the browser in it.",
         "YOUR OWN WORLD TOUR DISC: leave your Guitar Hero World Tour (Xbox 360) disc image (.iso) in Downloads (on the Vita, the memory card's root; on a phone, pick it in Options > Library) and the game brings its 18 real venues in by itself, with their own camera shots. Keep the image: updates that improve the import convert it again from it. Nothing to do on a PC.",
         "World Tour's own band from your disc: Axel, Judy, Johnny, Izzy and Casey on guitar, Pandora, Midori, Clive, Eddie and Lars on bass, Casey, Izzy, Judy and Axel singing, Lars, Eddie, Clive and Pandora on drums, in their own clothes with their own painted instruments and World Tour's drum kit, moving with World Tour's own playing loops. The band is in 3D by default (Options > Band look still has the pictures).",
         "World Tour's gameplay screen: the Rock meter's dome right of the highway, the score, multiplier and streak counter on the left, the highway at World Tour's angle. On your disc's venues the stage is World Tour's night: the lit band, the dark around it, coloured smoke, and the whole stage shown through the venue's own cameras.",
