@@ -4082,6 +4082,10 @@ static float perf_pose_one(DiscDrum * dd, int i, double t, float * mats)
         if (w <= 0.001f)
             return 0;
     }
+#ifndef __vita__
+    if (getenv("GHV_PERFFLOG"))         // tests: which cue, where in its clip, and its travel
+        fprintf(stderr, "perf role%d t%.3f cue%d f%.1f nf%d len%.2f\n", dd->role, t, i, f, nf, dd->len[i]);
+#endif
     static BPose p;
     static float out[BBONES][12];
     arm_cap = dd->arm_cap;
