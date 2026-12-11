@@ -6,6 +6,9 @@
 #include <stdint.h>
 #include "songs.h"
 #include "replay.h"
+#include "p2p.h"
+
+#define MP_PLAYERS 4            // players together at most (a host and three guests)
 
 typedef struct {
     int score, streak, mult, pct;       // pct: of the notes so far
@@ -78,3 +81,13 @@ void mp_get(const char * key);          // a song of theirs, copied here (queued
 // what's being copied, either way: in: the song coming here, out: the one going there; % of its bytes
 bool mp_transfer(char * in, int in_size, int * in_pct, char * out, int out_size, int * out_pct, int * queued);
 int mp_got(void);                       // songs that have come in since the connection opened
+// more than two players (up to MP_PLAYERS: 0 the host, then its guests in the order they came). Two players (or an
+// older build on the other side): the host 0 and the guest 1, as the calls above have them
+int mp_players(void);                   // 1 alone, 2 the two of you, up to 4
+int mp_me(void);                        // this device's player
+bool mp_player_on(int p);               // still here (a guest can leave: their place stays empty)
+const char * mp_player_name(int p);
+void mp_player_pick(int p, int * part, int * diff);
+bool mp_player_ready(int p);
+const MpState * mp_player_state(int p); // NULL: nothing heard this song (and this device's own)
+bool mp_player_frame_in(int p, RFrame * f);

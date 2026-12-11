@@ -1659,3 +1659,30 @@ extracted AppImage (build 894).
   every bar). The wrap (last bar -> first) or a jump eases over 0.3 s, slower (Band3DDraw.ease_keep 0.86; 0 = 0.55).
 - NEXT: online 3-4 players (p2p.c is one link; mp.c "mine/theirs"; browser has no UDP -> relay over WebSockets),
   keeping 2-player exactly as good or better (measure ping/sync before/after); browser models; low-end perf.
+- ONLINE, 2026-12-10 (same session), all checked with hidden muted copies on loopback (GHV_MPAUTO, below):
+  * Two players (MT_CAPS): quick frames every frame + redundancy (MT_FFRAMES) beside the safe batches; sorted/deduped
+    queue; lateness = worst of the last 2 s; clock offset = quickest of the last 32 pings (the quickest-ever froze it).
+    Other's highway ~135 -> ~45 ms behind on loopback; recovers from the start hitch in <10 s (was ~40 s). Clock error
+    stays +-8 ms either rule: pings are answered once a frame (would need a timestamping recv thread to beat).
+  * UP TO FOUR PLAYERS: p2p.c's link state is a Link struct (L[P2P_LINKS=3]; C = the one being talked to; the old
+    calls talk to L[0]); a host takes more guests when p2p_set_max(>1) and both the new guest's and the first guest's
+    connects carried P2P_CAPS (59th byte of K_CONNECT/K_ACCEPT; an older build sends 58 and stays two-player). A lost
+    L[0] with others in: the next is swapped into L[0]. Hosts keep saying hello while they have room. Rooms: 'J' welcomed
+    while there's room; relay_everywhere(true) for a host with several guests (each broker; receivers dedupe).
+    mp.c: roster (MT_ROSTER: 0 host, guests by link), host forwards each guest's frames/state/SP/pause to the others
+    (MT_PFRAMES/PFFRAMES/PSTATE/PSP, player byte first); host waits for all ready+have, load = slowest; battle stays
+    two (mode 1 skipped, p2p_set_max(1)). API mp_players/mp_me/mp_player_*. game.c: nin[slot] queues, rem[r] remote
+    players (name, live score, rock, failed, out) - game_net_join(r,...) per player (r 0 = "them"), game_net_state,
+    game_net_frame_in_from; band_rock/coop_check over all; name tags centred over each highway when 3-4 (also fixed
+    for local multiplayer); band score / "X LEADS BY" moved top-left (the lyrics covered them). Lobby lists everyone.
+    Tested: 3 and 4 copies (versus + co-op, shared SP reached all), 3 through the public MQTT relay only
+    (GHV_P2P_NOUDP), 2-player unchanged (45-50 ms, scores equal), old-build guest simulated (GHV_NOCAPS).
+  * BROWSER ONLINE: p2p relay_only() under __EMSCRIPTEN__ (no UDP: rooms only, DEVICE "Browser"); relay.c sets
+    SOCKFS.websocketArgs url/subprotocol 'mqtt' before each broker connect (wss://broker.hivemq.com:8884/mqtt,
+    wss://broker.emqx.io:8084/mqtt, wss://test.mosquitto.org:8081/mqtt); "relay dns" runs inline (no threads).
+    VERIFIED: p2p.c+relay.c compiled with emsdk 7.0.4 for node (ws package) joined a native host's room through the
+    WSS brokers (scratch test webnet/main.c). NOT verified: the real page clicked through (no headless WebGL here).
+    GHV_P2P_RELAYONLY makes a native copy act as the browser does.
+  * Test harness: GHV_MPAUTO=host|join|roomhost|roomjoin, GHV_MPPLAYERS (host waits for n), GHV_MPSONG, GHV_MPMODE,
+    GHV_MPROOMFILE, GHV_P2P_LOOPBACK=1, GHV_REALPACE=1 without GHV_FIXED; each copy its own GHV_DATA copy.
+  * tools/web/stubs.c: curl_easy_setopt/getinfo defined as (name)(...) - newer curl headers make them macros.

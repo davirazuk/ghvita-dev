@@ -1872,7 +1872,7 @@ void plat_thread(const char * name, int (*fn)(void * arg), void * arg, int core)
     // The jobs that end are done now, in place (the game waited for the sounds' forever); the decoders are run by
     // the main loop (audio_pump), the band's posing by band3d_draw itself, and the downloader by dl_pump
     (void)core;
-    static const char * const now[] = {"sounds", "replay_prune", "replay_clean", "dl_tidy"};
+    static const char * const now[] = {"sounds", "replay_prune", "replay_clean", "dl_tidy", "relay dns"};
     for (size_t i = 0; i < sizeof(now) / sizeof(now[0]); i++)
         if (strcmp(name, now[i]) == 0) {
             fn(arg);

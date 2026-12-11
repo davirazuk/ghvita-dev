@@ -353,20 +353,36 @@ static struct {
 // song's time, the frets held and pressed, the whammy, their Star Power) come over the network, and each goes through
 // the same judging a replay's does, a moment behind (as far behind as they arrive, and a little more): what they hit
 // and missed shows on their highway as they played it, their score with it
-#define NET_Q 4096
+#define NET_Q 2048                      // (34 s of frames a player: they wait under a second)
 static struct {
-    bool on;                            // player 2 is the other device's
-    RFrame q[NET_Q];                    // theirs, come in and not yet played
-    int head, n;
+    bool on;                            // players here are other devices' (their highways)
     RFrame out[256];                    // this one's, going to them
     int out_n;
+    bool fast;                          // theirs come every frame (a build that sends them so): less margin
+} net;
+// each other device's player whose highway is here, by its player slot (duo's 1..3)
+typedef struct {
+    bool on;
+    RFrame q[NET_Q];                    // theirs, come in and not yet played
+    int head, n;
     double lag;                         // how far behind this one's song time theirs come (seconds)
     double done_t;                      // the last of theirs played (one older that comes now is too late: dropped)
     float lag_s[128];                   // how late each of theirs came lately, and when (this one's song time):
     double lag_at[128];                 // the lag is the worst of the last two seconds
     int lag_i;
-    bool fast;                          // theirs come every frame (a build that sends them so): less margin
-} net;
+} NetIn;
+static NetIn nin[DUO_MAX];
+// the other devices' players (0 the first: "them" of two players, also in versus), what their devices say of them
+static struct {
+    bool on;
+    int slot;                           // their highway here (0: none: singing, or a battle)
+    char name[32];
+    long score;
+    int streak, pct;
+    float rock;
+    bool done, failed, out;
+} rem[DUO_MAX];
+static int rem_n;
 
 static __typeof__(G) * duo_state(int who)
 {
@@ -6002,7 +6018,11 @@ static void part_tables(int part)
 void game_duo_stop(void)
 {
     net.on = false;
-    net.n = net.out_n = 0;
+    net.out_n = 0;
+    memset(rem, 0, sizeof(rem));
+    rem_n = 0;
+    for (int w = 0; w < DUO_MAX; w++)
+        nin[w].on = false, nin[w].n = 0;
     if (!duo.on)
         return;
     for (int w = 1; w < duo.players; w++) {
@@ -6533,8 +6553,20 @@ static void coop_send(int kind, float amount)
 // co-op's meter: the band's, between the two
 static float band_rock(void)
 {
-    if (versus.on && versus.mode == 2)
+    if (versus.on && versus.mode == 2) {
+        // the band: this one and each other device's player by their own device's word (more than two: rem)
+        if (rem_n > 1) {
+            float sum = G.rock;
+            int k = 1;
+            for (int r = 0; r < rem_n; r++)
+                if (rem[r].on) {
+                    sum += r == 0 ? (versus.failed ? 0 : versus.rock) : (rem[r].failed ? 0 : rem[r].rock);
+                    k++;
+                }
+            return sum / k;
+        }
         return (G.rock + (versus.failed ? 0 : versus.rock)) / 2;
+    }
     if (duo.on && duo.mode == 2) {
         float sum = G.rock;
         for (int w = 1; w < duo.players; w++)
@@ -6647,32 +6679,80 @@ bool game_duo_on(void)
 
 static void activate_sp(void);
 
-// the other device's player as player 2 here, on their part and difficulty (game_start's done for this one). Not
-// with a battle (its attacks change what each one plays) nor with this one singing
-bool game_net_highway(int part, int diff, int mode)
+// another device's player (r: 0 the first, "them" of two players), their highway here beside this one's, on their part
+// and difficulty (game_start's done for this one). Not with a battle (its attacks change what each one plays), nor
+// when they or this one sing (no highway: they still count in co-op's band meter, by their device's word)
+int game_net_join(int r, const char * name, int part, int diff, int mode)
 {
-    net.on = false;
-    if (!versus.on || mode == 1 || part == PART_VOCALS || !game_duo_start(part, diff, mode)) {
-        plat_log("net: no highway of theirs here (part %d %d, mode %d, %s)", part, diff, mode,
-                 !versus.on ? "not together" : mode == 1 ? "a battle" : part == PART_VOCALS ? "they sing" : "this one can't have a second");
-        return false;
+    if (r < 0 || r >= DUO_MAX)
+        return 0;
+    if (r == 0) {
+        net.on = false;
+        memset(rem, 0, sizeof(rem));
+        rem_n = 0;
+        for (int w = 0; w < DUO_MAX; w++)
+            nin[w].on = false, nin[w].n = 0;
     }
-    net.on = true;
-    net.head = net.n = net.out_n = 0;
-    net.lag = 0.1;
-    net.done_t = -1e9;
-    net.lag_i = 0;
+    rem[r].on = true;
+    rem[r].slot = 0;
+    rem[r].rock = 0.5f;
+    snprintf(rem[r].name, sizeof(rem[r].name), "%s", name && name[0] ? name : "Player");
+    rem_n = r + 1 > rem_n ? r + 1 : rem_n;
+    bool first = !duo.on;
+    // (game_duo_start stops what was on first: its net and rem with it - kept round it)
+    __typeof__(rem) keep_rem;
+    memcpy(keep_rem, rem, sizeof(rem));
+    int keep_n = rem_n;
+    bool made = versus.on && mode != 1 && part != PART_VOCALS && !G.vocal &&
+                (first ? game_duo_start(part, diff, mode) : game_duo_add(part, diff));
+    memcpy(rem, keep_rem, sizeof(rem));
+    rem_n = keep_n;
+    if (!made) {
+        plat_log("net: no highway of %s's here (part %d %d, mode %d, %s)", rem[r].name, part, diff, mode,
+                 !versus.on ? "not together" : mode == 1 ? "a battle" : part == PART_VOCALS ? "they sing" : "no room for one");
+        return 0;
+    }
+    int w = duo.players - 1;
+    rem[r].slot = w;
+    NetIn * ni = &nin[w];
+    ni->on = true;
+    ni->head = ni->n = 0;
+    ni->lag = 0.1;
+    ni->done_t = -1e9;
+    ni->lag_i = 0;
     for (int i = 0; i < 128; i++)
-        net.lag_at[i] = -1e9;
-    __typeof__(G) * t = duo_state(1);
+        ni->lag_at[i] = -1e9;
+    if (!net.on)
+        net.out_n = 0;
+    net.on = true;
+    __typeof__(G) * t = duo_state(w);
     t->autoplay = false;
     // their part's sound is theirs to mute with their misses, unless it's the same as this one's
     if (t->my_stem == G.my_stem)
         t->my_stem = -1;
     if (G.drums || G.drum_stem_count)
         t->drum_stem_count = 0;
-    plat_log("net: their highway beside this one's (%s %s)", part_name(part), diff_name(diff));
-    return true;
+    plat_log("net: %s's highway beside this one's (%s %s, player %d here)", rem[r].name, part_name(part), diff_name(diff), w + 1);
+    return w;
+}
+
+bool game_net_highway(int part, int diff, int mode)
+{
+    return game_net_join(0, versus.name, part, diff, mode) > 0;
+}
+
+// what another device's player's own device says of them (their live score, meter, out or failed)
+void game_net_state(int r, long score, int streak, float rock, int pct, bool done, bool failed, bool out)
+{
+    if (r < 0 || r >= DUO_MAX || !rem[r].on)
+        return;
+    rem[r].score = score;
+    rem[r].streak = streak;
+    rem[r].rock = rock;
+    rem[r].pct = pct;
+    rem[r].done = done;
+    rem[r].failed = failed;
+    rem[r].out = out;
 }
 
 bool game_net_on(void)
@@ -6685,36 +6765,44 @@ void game_net_fast(bool on)
     net.fast = on;
 }
 
-void game_net_frame_in(const RFrame * f)
+void game_net_frame_in_from(int r, const RFrame * f)
 {
-    if (!net.on || net.n >= NET_Q || f->t <= net.done_t)
+    if (r < 0 || r >= DUO_MAX || !rem[r].slot)
+        return;
+    NetIn * ni = &nin[rem[r].slot];
+    if (!ni->on || ni->n >= NET_Q || f->t <= ni->done_t)
         return;                         // (played already: a copy, or the safe way's late one)
     // in their order, each once: a frame can come twice (every frame quickly, and all of them again the safe way) and the
     // quick way's can pass the safe way's
-    int at = net.n;
+    int at = ni->n;
     while (at > 0) {
-        const RFrame * p = &net.q[(net.head + at - 1) % NET_Q];
+        const RFrame * p = &ni->q[(ni->head + at - 1) % NET_Q];
         if (p->t == f->t)
             return;
         if (p->t < f->t)
             break;
         at--;
     }
-    for (int i = net.n; i > at; i--)
-        net.q[(net.head + i) % NET_Q] = net.q[(net.head + i - 1) % NET_Q];
-    net.q[(net.head + at) % NET_Q] = *f;
-    net.n++;
+    for (int i = ni->n; i > at; i--)
+        ni->q[(ni->head + i) % NET_Q] = ni->q[(ni->head + i - 1) % NET_Q];
+    ni->q[(ni->head + at) % NET_Q] = *f;
+    ni->n++;
     // how late theirs are: the worst of the last two seconds (it eased down 18 ms a second, so a hitch at the start
     // kept their highway most of a second behind for the next forty)
     double lag = G.t - f->t;
-    net.lag_s[net.lag_i] = (float)lag;
-    net.lag_at[net.lag_i] = G.t;
-    net.lag_i = (net.lag_i + 1) % 128;
+    ni->lag_s[ni->lag_i] = (float)lag;
+    ni->lag_at[ni->lag_i] = G.t;
+    ni->lag_i = (ni->lag_i + 1) % 128;
     double worst = -1;
     for (int i = 0; i < 128; i++)
-        if (net.lag_at[i] > G.t - 2 && net.lag_s[i] > worst)
-            worst = net.lag_s[i];
-    net.lag = worst > 0 ? worst : 0;
+        if (ni->lag_at[i] > G.t - 2 && ni->lag_s[i] > worst)
+            worst = ni->lag_s[i];
+    ni->lag = worst > 0 ? worst : 0;
+}
+
+void game_net_frame_in(const RFrame * f)
+{
+    game_net_frame_in_from(0, f);
 }
 
 bool game_net_frame_out(RFrame * f)
@@ -6728,23 +6816,34 @@ bool game_net_frame_out(RFrame * f)
 
 static int game_tick(const Pad * pad, uint32_t pressed, const RFrame * rf);
 
-// their frames up to a moment behind this one's song time, through their judging (in player 2's state)
-static void net_tick(void)
+// whose highway player slot w is (-1 none: a player of this device)
+static int rem_at(int w)
 {
+    for (int r = 0; r < rem_n; r++)
+        if (rem[r].on && rem[r].slot == w && w > 0)
+            return r;
+    return -1;
+}
+
+// their frames up to a moment behind this one's song time, through their judging (in their player slot's state)
+static void net_tick(int w)
+{
+    NetIn * ni = &nin[w];
+    int r = rem_at(w);
     // a margin over the worst lateness lately (each frame comes on its own now from builds that send them so: less)
-    double delay = net.lag + (net.fast ? 0.03 : 0.05), least = net.fast ? 0.045 : 0.08;
+    double delay = ni->lag + (net.fast ? 0.03 : 0.05), least = net.fast ? 0.045 : 0.08;
     delay = delay < least ? least : delay > 0.8 ? 0.8 : delay;
     double until = G.t - delay;
-    bool out = versus.out;
-    duo_swap(1);
+    bool out = r == 0 ? versus.out : r > 0 && rem[r].out;
+    duo_swap(w);
     G.out = out;                        // (out or saved as their device has it)
     static const Pad none;
-    for (int steps = 0; net.n && net.q[net.head].t <= until && steps < 240; steps++) {
-        RFrame f = net.q[net.head];
-        net.head = (net.head + 1) % NET_Q;
-        net.n--;
-        net.done_t = f.t;
-        // their Star Power as it is there (in co-op the bar's one between the two, and either sets it off)
+    for (int steps = 0; ni->n && ni->q[ni->head].t <= until && steps < 240; steps++) {
+        RFrame f = ni->q[ni->head];
+        ni->head = (ni->head + 1) % NET_Q;
+        ni->n--;
+        ni->done_t = f.t;
+        // their Star Power as it is there (in co-op the bar's one between the players, and any sets it off)
         G.sp = f.level;
         if ((f.flags & RF_SPON) && !G.sp_active) {
             G.sp = fmaxf(G.sp, 0.5f);
@@ -6754,30 +6853,30 @@ static void net_tick(void)
         f.level = 0;
         game_tick(&none, 0, &f);
     }
-    if (net.n && until > G.t)
+    if (ni->n && until > G.t)
         G.t = until;                    // (drawn moving smoothly between their frames)
 #if !defined(__vita__) && !defined(__EMSCRIPTEN__)
     {
         // tests (GHV_MPLOG): this device's song time against the machine's wall clock, to compare copies' sync
         static double wall_told;
-        if (getenv("GHV_MPLOG") && G.t - wall_told > 5) {
+        if (getenv("GHV_MPLOG") && w == 1 && G.t - wall_told > 5) {
             wall_told = G.t;
             struct timespec ts;
             clock_gettime(CLOCK_REALTIME, &ts);
-            duo_swap(1);
+            duo_swap(w);
             double mine = G.t;
-            duo_swap(1);
+            duo_swap(w);
             plat_log("sync: wall %.4f song %.4f", ts.tv_sec + ts.tv_nsec / 1e9, mine);
         }
     }
 #endif
-    static double told_t;
-    if (G.t - told_t > 10 || G.t < told_t) {
-        told_t = G.t;
-        plat_log("net: their highway %.0f ms behind (theirs come %.0f ms late), %d waiting, score here %ld, theirs %ld",
-                 delay * 1000, net.lag * 1000, net.n, (long)G.score, versus.score);
+    static double told_t[DUO_MAX];
+    if (G.t - told_t[w] > 10 || G.t < told_t[w]) {
+        told_t[w] = G.t;
+        plat_log("net: their highway %.0f ms behind (theirs come %.0f ms late), %d waiting, score here %ld, theirs %ld (player %d)",
+                 delay * 1000, ni->lag * 1000, ni->n, (long)G.score, r == 0 ? versus.score : r > 0 ? rem[r].score : 0, w + 1);
     }
-    duo_swap(1);
+    duo_swap(w);
 }
 
 void game_duo_autoplay(bool on)
@@ -7129,6 +7228,8 @@ static void coop_check(void)
     if (!coop_on() || G.failed || !can_fail() || (G.second && net.on))
         return;
     bool band_out = versus.on && versus.failed;
+    for (int r = 1; r < rem_n; r++)
+        band_out |= rem[r].on && rem[r].failed;
     if (duo.on)
         for (int w = 0; w < duo.players; w++)
             if (w != G.player_index && duo_state(w)->failed)
@@ -8688,8 +8789,8 @@ int game_update(const Pad * pad_in, uint32_t pressed)
         if (r == GAME_PAUSE)
             return r;
         for (int w = 1; w < duo.players; w++) {
-            if (net.on && w == 1) {
-                net_tick();             // (the other device's player: their frames, not a pad here)
+            if (net.on && nin[w].on) {
+                net_tick(w);            // (another device's player: their frames, not a pad here)
                 continue;
             }
             duo_swap(w);
@@ -11168,7 +11269,8 @@ static void duo_hud_xf(int who, float * s, float * x, float * y)
 // a player's score as the screen tells it: the other device's own word for theirs (its live score), the rest as here
 static double player_score(int w)
 {
-    return net.on && w == 1 ? (double)versus.score : duo_state(w)->score;
+    int r = net.on ? rem_at(w) : -1;
+    return r == 0 ? (double)versus.score : r > 0 ? (double)rem[r].score : duo_state(w)->score;
 }
 
 static void draw_band_top(void)
@@ -11181,10 +11283,11 @@ static void draw_band_top(void)
         double band = 0;
         for (int w = 0; w < duo.players; w++)
             band += player_score(w);
-        gfx_rect(SCREEN_W / 2 - 120, 9, 240, 46, RGBA(0, 0, 0, 150));
-        font_draw_shadow(res.ui, "BAND", SCREEN_W / 2, 11, 16, RGBA(255, 215, 120, 255), ALIGN_CENTER);
+        // (top left: the middle's the lyrics' - they ran over it)
+        gfx_rect(14, 9, 200, 46, RGBA(0, 0, 0, 150));
+        font_draw_shadow(res.ui, "BAND", 114, 11, 16, RGBA(255, 215, 120, 255), ALIGN_CENTER);
         snprintf(t, sizeof(t), "%ld", (long)band);
-        font_draw_shadow(res.title, t, SCREEN_W / 2, 25, 30, RGBA(255, 236, 190, 255), ALIGN_CENTER);
+        font_draw_shadow(res.title, t, 114, 25, 30, RGBA(255, 236, 190, 255), ALIGN_CENTER);
     } else {
         int lead = 0;
         for (int w = 1; w < duo.players; w++)
@@ -11197,12 +11300,14 @@ static void draw_band_top(void)
         if (player_score(lead) > 0 && player_score(lead) > next) {
             long by = (long)(player_score(lead) - next);
             if (net.on && lead)
-                snprintf(t, sizeof(t), "%.23s LEADS BY %ld", versus.name, by);
+                snprintf(t, sizeof(t), "%.23s LEADS BY %ld", rem_at(lead) > 0 ? rem[rem_at(lead)].name : versus.name, by);
             else if (net.on)
                 snprintf(t, sizeof(t), "YOU LEAD BY %ld", by);
             else
                 snprintf(t, sizeof(t), "PLAYER %d LEADS BY %ld", lead + 1, by);
-            font_draw_shadow(res.ui, t, SCREEN_W / 2, 12, 22, RGBA(255, 225, 150, 255), ALIGN_CENTER);
+            float tw = font_width(res.ui, t, 22);
+            gfx_rect(10, 9, (tw > 300 ? 300 : tw) + 12, 30, RGBA(0, 0, 0, 140));
+            font_draw_fit(res.ui, t, 16, 12, 22, 300, RGBA(255, 225, 150, 255), ALIGN_LEFT);
         }
     }
     if (G.song_speed < 0.995f || G.song_speed > 1.005f) {
@@ -11226,9 +11331,16 @@ static void draw_band_top(void)
             ty = oy + sc * (650 * 0.525f - 4) - 18 * (sc / DUO_SCALE);
         }
         if (net.on)
-            snprintf(t, sizeof(t), "%.23s  %s %s", w ? versus.name : "YOU", part_name(st->part_id), diff_name(st->diff));
+            snprintf(t, sizeof(t), "%.23s  %s %s", !w ? "YOU" : rem_at(w) > 0 ? rem[rem_at(w)].name : versus.name,
+                     part_name(st->part_id), diff_name(st->diff));
         else
             snprintf(t, sizeof(t), "P%d  %s %s%s", w + 1, part_name(st->part_id), diff_name(st->diff), st->autoplay ? "  BOT" : "");
+        if (duo.players > 2 && !wt_hud_layout()) {
+            // three or four: over the middle of their own highway, no wider than it (from the plates' outer edges the
+            // middle two ran into each other, and the outer two were cut off at the screen's edges)
+            font_draw_fit(res.ui, t, ox + sc * SCREEN_W / 2, ty, 18 * (sc / DUO_SCALE), sc * SCREEN_W * 0.92f, tag_col[w], ALIGN_CENTER);
+            continue;
+        }
         font_draw_fit(res.ui, t, ex, ty, 18 * (sc / DUO_SCALE), 300 * sc / DUO_SCALE, tag_col[w], right ? ALIGN_RIGHT : ALIGN_LEFT);
     }
 }

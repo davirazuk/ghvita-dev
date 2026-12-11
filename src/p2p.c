@@ -38,7 +38,9 @@ typedef int sock_t;
 #ifndef GHV_BUILD
 #define GHV_BUILD 0
 #endif
-#if defined(__vita__)
+#if defined(__EMSCRIPTEN__)
+#define DEVICE "Browser"
+#elif defined(__vita__)
 #define DEVICE "PS Vita"
 #elif defined(__ANDROID__)
 #define DEVICE "Android"
@@ -69,6 +71,34 @@ typedef struct {
     uint8_t data[P2P_MAX_MSG];
 } Msg;
 
+// one connection: a guest has one (to the host), a host one per guest (up to P2P_LINKS)
+typedef struct {
+    int state;
+    uint32_t ip, conn;
+    uint16_t peer_port;
+    char other[32], other_device[16];
+    int caps;                   // what its build can do (its connect's 59th byte; 0 an older build)
+    double heard, said, tried, began;
+    // sending
+    uint32_t next_seq, base;
+    Slot * out;                 // WIN
+    Msg * wait;                 // QUEUE, a ring
+    int wait_head, wait_n;
+    double srtt, rto;
+    // receiving
+    uint32_t expect;
+    Slot * in;                  // WIN
+    Msg * inbox;                // QUEUE, a ring
+    int in_head, in_n;
+    bool owe_ack;
+    // the other one's clock
+    double offset, best_rtt, ping_t;
+    double rtts[32], offs[32];  // the last round trips and the clock each gave: the quickest of these now counts
+    int rtt_i, rtt_n;
+    double patience;            // seconds a connect keeps trying (longer for a code: the other one's typing too)
+    bool relay;                 // through the relay
+} Link;
+
 static struct {
     sock_t s;
     bool open;
@@ -78,30 +108,9 @@ static struct {
     P2PPeer peers[16];
     uint32_t peer_id[16];       // each one's run (one heard at two addresses, a LAN's and loopback, is still one)
     double hello_t;
-    // the connection
-    int state;
-    uint32_t ip, conn;
-    uint16_t peer_port;
     bool hosting;
-    char other[32], other_device[16];
-    double heard, said, tried, began;
-    // sending
-    uint32_t next_seq, base;
-    Slot out[WIN];
-    Msg * wait;                 // QUEUE, a ring
-    int wait_head, wait_n;
-    double srtt, rto;
-    // receiving
-    uint32_t expect;
-    Slot in[WIN];
-    Msg * inbox;                // QUEUE, a ring
-    int in_head, in_n;
-    bool owe_ack;
-    // the other one's clock
-    double offset, best_rtt, ping_t;
-    double rtts[32], offs[32];  // the last round trips and the clock each gave: the quickest of these now counts
-    int rtt_i, rtt_n;
-    double patience;            // seconds a connect keeps trying (longer for a code: the other one's typing too)
+    Link L[P2P_LINKS];          // L[0] the one the old calls (p2p_send ...) talk to; a host's others after it
+    int max_links;              // how many guests a host takes (1 unless p2p_set_max: more players)
     // this device as the internet sees it (a STUN server's answer): the code another device types to reach it
     int stun;                   // 0 not asked, 1 asking, 2 known, 3 no answer
     double stun_t, stun_began;
@@ -115,8 +124,25 @@ static struct {
     uint32_t cand_ip[8];
     uint16_t cand_port[8];
     int ncand;
-    bool relay, welcomed, busy_room;
-} P;
+    bool welcomed, busy_room;
+} P = {.max_links = 1};
+static Link * C = &P.L[0];      // the link being talked to or heard from
+
+// A browser can't send UDP: it reaches others through the relay only (rooms; no network search, no codes). Tests:
+// GHV_P2P_RELAYONLY acts as a browser does
+static bool relay_only(void)
+{
+#if defined(__EMSCRIPTEN__)
+    return true;
+#elif defined(__vita__)
+    return false;
+#else
+    static int on = -1;
+    if (on < 0)
+        on = getenv("GHV_P2P_RELAYONLY") != NULL;
+    return on;
+#endif
+}
 
 static double now_s(void)
 {
@@ -208,6 +234,8 @@ static void send_to(uint32_t ip, uint16_t port, const uint8_t * pkt, int len)
         }
         return;
     }
+    if (relay_only() || P.s == BAD_SOCK)
+        return;
 #ifndef __vita__
     nat_sent(ip, port);
 #endif
@@ -226,13 +254,13 @@ static void head(uint8_t * pkt, int kind, uint32_t seq)
     pkt[1] = 'V';
     pkt[2] = 1;
     pkt[3] = (uint8_t)kind;
-    put32(pkt + 4, P.conn);
+    put32(pkt + 4, C->conn);
     put32(pkt + 8, seq);
-    put32(pkt + 12, P.expect);
+    put32(pkt + 12, C->expect);
     uint32_t bits = 0;
     for (int i = 0; i < 32; i++) {
-        uint32_t q = P.expect + 1 + (uint32_t)i;
-        const Slot * sl = &P.in[q % WIN];
+        uint32_t q = C->expect + 1 + (uint32_t)i;
+        const Slot * sl = &C->in[q % WIN];
         if (sl->used && sl->seq == q)
             bits |= 1u << i;
     }
@@ -245,10 +273,10 @@ static void send_kind(int kind, const void * data, int len)
     head(pkt, kind, 0);
     if (len > 0)
         memcpy(pkt + HEAD, data, (size_t)len);
-    send_to(P.ip, P.peer_port, pkt, HEAD + (len > 0 ? len : 0));
-    P.said = now_s();
+    send_to(C->ip, C->peer_port, pkt, HEAD + (len > 0 ? len : 0));
+    C->said = now_s();
     if (kind == K_ACK || kind == K_MSG)
-        P.owe_ack = false;
+        C->owe_ack = false;
 }
 
 static void send_slot(Slot * sl)
@@ -259,11 +287,11 @@ static void send_slot(Slot * sl)
     pkt[HEAD + 1] = (uint8_t)sl->len;
     pkt[HEAD + 2] = (uint8_t)(sl->len >> 8);
     memcpy(pkt + HEAD + 3, sl->data, sl->len);
-    send_to(P.ip, P.peer_port, pkt, HEAD + 3 + sl->len);
+    send_to(C->ip, C->peer_port, pkt, HEAD + 3 + sl->len);
     sl->sent = now_s();
     sl->tries++;
-    P.said = sl->sent;
-    P.owe_ack = false;
+    C->said = sl->sent;
+    C->owe_ack = false;
 }
 
 static void who_am_i(uint8_t * p)
@@ -345,6 +373,8 @@ static int my_networks(uint32_t * ip, uint32_t * bcast, int max, bool * hot)
 
 static void say_hello(void)
 {
+    if (relay_only())
+        return;
     uint8_t pkt[HEAD + 64];
     pkt[0] = 'G';
     pkt[1] = 'V';
@@ -378,6 +408,20 @@ static void say_hello(void)
     }
 }
 
+// a link's buffers (a guest's one link at the socket's opening; a host's others when a second or third guest comes)
+static bool link_alloc(Link * l)
+{
+    if (!l->wait)
+        l->wait = calloc(QUEUE, sizeof(Msg));
+    if (!l->inbox)
+        l->inbox = calloc(QUEUE, sizeof(Msg));
+    if (!l->out)
+        l->out = calloc(WIN, sizeof(Slot));
+    if (!l->in)
+        l->in = calloc(WIN, sizeof(Slot));
+    return l->wait && l->inbox && l->out && l->in;
+}
+
 bool p2p_open(const char * name)
 {
     snprintf(P.name, sizeof(P.name), "%s", name && name[0] ? name : "Player");
@@ -393,6 +437,22 @@ bool p2p_open(const char * name)
         wsa = WSAStartup(MAKEWORD(2, 2), &w) == 0;
     }
 #endif
+    if (relay_only()) {
+        // no socket of its own: everything through the relay
+        P.s = BAD_SOCK;
+        P.port = 0;
+        C = &P.L[0];
+        if (!link_alloc(C))
+            return false;
+        P.open = true;
+        C->state = P2P_IDLE;
+        P.me_id = (uint32_t)(plat_now_us() * 977) ^ (uint32_t)rand() << 8;
+        P.hello_t = -10;
+        memset(P.peers, 0, sizeof(P.peers));
+        memset(P.peer_id, 0, sizeof(P.peer_id));
+        plat_log("p2p: open (through the relay only)");
+        return true;
+    }
     P.s = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
     if (P.s == BAD_SOCK)
         return false;
@@ -415,16 +475,13 @@ bool p2p_open(const char * name)
         return false;
     }
     nonblocking(P.s);
-    if (!P.wait)
-        P.wait = calloc(QUEUE, sizeof(Msg));
-    if (!P.inbox)
-        P.inbox = calloc(QUEUE, sizeof(Msg));
-    if (!P.wait || !P.inbox) {
+    C = &P.L[0];
+    if (!link_alloc(C)) {
         close_sock(P.s);
         return false;
     }
     P.open = true;
-    P.state = P2P_IDLE;
+    C->state = P2P_IDLE;
     P.me_id = (uint32_t)(plat_now_us() * 977) ^ (uint32_t)rand() << 8 ^ P.port;
     P.hello_t = -10;
     memset(P.peers, 0, sizeof(P.peers));
@@ -440,34 +497,42 @@ bool p2p_is_open(void)
 
 static void reset_link(void)
 {
-    memset(P.out, 0, sizeof(P.out));
-    memset(P.in, 0, sizeof(P.in));
-    P.next_seq = P.base = P.expect = 1;
-    P.wait_head = P.wait_n = 0;
-    P.in_head = P.in_n = 0;
-    P.srtt = 0.05;
-    P.rto = 0.25;
-    P.offset = 0;
-    P.best_rtt = 1e9;
-    P.rtt_i = P.rtt_n = 0;
-    P.owe_ack = false;
+    if (C->out)
+        memset(C->out, 0, WIN * sizeof(Slot));
+    if (C->in)
+        memset(C->in, 0, WIN * sizeof(Slot));
+    C->next_seq = C->base = C->expect = 1;
+    C->wait_head = C->wait_n = 0;
+    C->in_head = C->in_n = 0;
+    C->srtt = 0.05;
+    C->rto = 0.25;
+    C->offset = 0;
+    C->best_rtt = 1e9;
+    C->rtt_i = C->rtt_n = 0;
+    C->owe_ack = false;
 }
 
 void p2p_hangup(void)
 {
-    if (P.state == P2P_CONNECTED || P.state == P2P_CONNECTING) {
-        for (int i = 0; i < 3; i++)
-            send_kind(K_BYE, NULL, 0);
+    for (int li = P2P_LINKS - 1; li >= 0; li--) {
+        C = &P.L[li];
+        if (C->state == P2P_CONNECTED || C->state == P2P_CONNECTING) {
+            for (int i = 0; i < 3; i++)
+                send_kind(K_BYE, NULL, 0);
+        }
+        C->state = P.open ? P2P_IDLE : P2P_OFF;
+        C->other[0] = C->other_device[0] = 0;
+        C->caps = 0;
+        reset_link();
+        if (li)
+            C->relay = false;
     }
-    P.state = P.open ? P2P_IDLE : P2P_OFF;
-    P.other[0] = P.other_device[0] = 0;
     P.hosting = false;
-    reset_link();
     if (P.room) {
         relay_stop();                   // (the room's over with the connection)
         P.room = 0;
     }
-    P.relay = false;
+    C->relay = false;
 }
 
 void p2p_close(void)
@@ -475,27 +540,29 @@ void p2p_close(void)
     if (!P.open)
         return;
     p2p_hangup();
-    close_sock(P.s);
+    if (P.s != BAD_SOCK)
+        close_sock(P.s);
     P.open = false;
-    P.state = P2P_OFF;
+    C->state = P2P_OFF;
     P.stun = 0;                 // a new socket goes out through the router at a new port: a new code
 }
 
 bool p2p_connect(uint32_t ip, uint16_t port)
 {
+    C = &P.L[0];
     if (!P.open)
         return false;
-    if (P.state == P2P_CONNECTED)
+    if (C->state == P2P_CONNECTED)
         p2p_hangup();
     reset_link();
-    P.ip = ip;
-    P.peer_port = port;
-    P.conn = (uint32_t)(plat_now_us() * 131) ^ P.me_id ^ 0x5a5a1234u;
-    P.state = P2P_CONNECTING;
-    P.tried = -1;
-    P.began = now_s();
+    C->ip = ip;
+    C->peer_port = port;
+    C->conn = (uint32_t)(plat_now_us() * 131) ^ P.me_id ^ 0x5a5a1234u;
+    C->state = P2P_CONNECTING;
+    C->tried = -1;
+    C->began = now_s();
     P.hosting = false;
-    P.patience = 8;
+    C->patience = 8;
     return true;
 }
 
@@ -503,23 +570,26 @@ bool p2p_connect_code(uint32_t ip, uint16_t port)
 {
     if (!p2p_connect(ip, port))
         return false;
-    P.patience = 120;
+    C->patience = 120;
     return true;
 }
 
 int p2p_state(void)
 {
-    return P.state;
+    C = &P.L[0];
+    return C->state;
 }
 
 const char * p2p_other(void)
 {
-    return P.state == P2P_CONNECTED ? P.other : "";
+    C = &P.L[0];
+    return C->state == P2P_CONNECTED ? C->other : "";
 }
 
 const char * p2p_other_device(void)
 {
-    return P.state == P2P_CONNECTED ? P.other_device : "";
+    C = &P.L[0];
+    return C->state == P2P_CONNECTED ? C->other_device : "";
 }
 
 bool p2p_hosting(void)
@@ -537,22 +607,38 @@ int p2p_peers(P2PPeer * out, int max)
     return n;
 }
 
+static bool p2p_send_on(int type, const void * data, int len);
+
 bool p2p_send(int type, const void * data, int len)
 {
-    if (P.state != P2P_CONNECTED || len < 0 || len > P2P_MAX_MSG || P.wait_n >= QUEUE)
+    C = &P.L[0];
+    return p2p_send_on(type, data, len);
+}
+
+static bool p2p_send_on(int type, const void * data, int len)
+{
+    if (C->state != P2P_CONNECTED || len < 0 || len > P2P_MAX_MSG || C->wait_n >= QUEUE)
         return false;
-    Msg * m = &P.wait[(P.wait_head + P.wait_n) % QUEUE];
+    Msg * m = &C->wait[(C->wait_head + C->wait_n) % QUEUE];
     m->type = (uint8_t)type;
     m->len = (uint16_t)len;
     if (len)
         memcpy(m->data, data, (size_t)len);
-    P.wait_n++;
+    C->wait_n++;
     return true;
 }
 
+static void p2p_send_fast_on(int type, const void * data, int len);
+
 void p2p_send_fast(int type, const void * data, int len)
 {
-    if (P.state != P2P_CONNECTED || len < 0 || len > P2P_MAX_MSG)
+    C = &P.L[0];
+    p2p_send_fast_on(type, data, len);
+}
+
+static void p2p_send_fast_on(int type, const void * data, int len)
+{
+    if (C->state != P2P_CONNECTED || len < 0 || len > P2P_MAX_MSG)
         return;
     uint8_t b[3 + P2P_MAX_MSG];
     b[0] = (uint8_t)type;
@@ -564,47 +650,58 @@ void p2p_send_fast(int type, const void * data, int len)
 
 static void to_inbox(int type, const uint8_t * data, int len)
 {
-    Msg * m = &P.inbox[(P.in_head + P.in_n) % QUEUE];
+    Msg * m = &C->inbox[(C->in_head + C->in_n) % QUEUE];
     m->type = (uint8_t)type;
     m->len = (uint16_t)len;
     memcpy(m->data, data, (size_t)len);
-    P.in_n++;
+    C->in_n++;
 }
+
+static int p2p_recv_on(int * type, void * buf, int max);
 
 int p2p_recv(int * type, void * buf, int max)
 {
-    if (!P.in_n)
+    C = &P.L[0];
+    return p2p_recv_on(type, buf, max);
+}
+
+static int p2p_recv_on(int * type, void * buf, int max)
+{
+    if (!C->in_n)
         return -1;
-    Msg * m = &P.inbox[P.in_head];
+    Msg * m = &C->inbox[C->in_head];
     int n = m->len < max ? m->len : max;
     *type = m->type;
     memcpy(buf, m->data, (size_t)n);
-    P.in_head = (P.in_head + 1) % QUEUE;
-    P.in_n--;
+    C->in_head = (C->in_head + 1) % QUEUE;
+    C->in_n--;
     return n;
 }
 
 int p2p_backlog(void)
 {
-    return P.wait_n + (int)(P.next_seq - P.base);
+    C = &P.L[0];
+    return C->wait_n + (int)(C->next_seq - C->base);
 }
 
 double p2p_clock(void)
 {
-    return now_s() + P.offset;
+    C = &P.L[0];
+    return now_s() + C->offset;
 }
 
 double p2p_ping_ms(void)
 {
-    return P.best_rtt < 1e8 ? P.best_rtt * 1000 : P.srtt * 1000;
+    C = &P.L[0];
+    return C->best_rtt < 1e8 ? C->best_rtt * 1000 : C->srtt * 1000;
 }
 
 // the other side has these: the ones before `ack`, and the 32 after as its bits say
 static void take_ack(uint32_t ack, uint32_t bits)
 {
     double t = now_s();
-    for (uint32_t q = P.base; q != P.next_seq; q++) {
-        Slot * sl = &P.out[q % WIN];
+    for (uint32_t q = C->base; q != C->next_seq; q++) {
+        Slot * sl = &C->out[q % WIN];
         if (!sl->used || sl->acked)
             continue;
         bool got = (int32_t)(ack - q) > 0;
@@ -614,29 +711,29 @@ static void take_ack(uint32_t ack, uint32_t bits)
             sl->acked = true;
             if (sl->tries == 1) {
                 double rtt = t - sl->sent;
-                P.srtt = P.srtt * 0.875 + rtt * 0.125;
-                P.rto = P.srtt * 3 + 0.03;
-                P.rto = P.rto < 0.08 ? 0.08 : P.rto > 1.5 ? 1.5 : P.rto;
+                C->srtt = C->srtt * 0.875 + rtt * 0.125;
+                C->rto = C->srtt * 3 + 0.03;
+                C->rto = C->rto < 0.08 ? 0.08 : C->rto > 1.5 ? 1.5 : C->rto;
             }
         }
     }
-    while (P.base != P.next_seq && P.out[P.base % WIN].acked) {
-        P.out[P.base % WIN].used = false;
-        P.base++;
+    while (C->base != C->next_seq && C->out[C->base % WIN].acked) {
+        C->out[C->base % WIN].used = false;
+        C->base++;
     }
 }
 
 static void got_msg(uint32_t seq, const uint8_t * body, int blen)
 {
-    P.owe_ack = true;
+    C->owe_ack = true;
     if (blen < 3)
         return;
     int type = body[0], len = body[1] | body[2] << 8;
     if (len > blen - 3 || len > P2P_MAX_MSG)
         return;
-    if ((int32_t)(seq - P.expect) < 0 || seq - P.expect >= WIN)
+    if ((int32_t)(seq - C->expect) < 0 || seq - C->expect >= WIN)
         return;                         // had it already, or too far ahead
-    Slot * sl = &P.in[seq % WIN];
+    Slot * sl = &C->in[seq % WIN];
     if (!(sl->used && sl->seq == seq)) {
         sl->used = true;
         sl->seq = seq;
@@ -645,13 +742,13 @@ static void got_msg(uint32_t seq, const uint8_t * body, int blen)
         memcpy(sl->data, body + 3, (size_t)len);
     }
     // in order, as far as they go (and as far as the inbox has room: what doesn't fit is acknowledged later)
-    while (P.in_n < QUEUE) {
-        Slot * h = &P.in[P.expect % WIN];
-        if (!(h->used && h->seq == P.expect))
+    while (C->in_n < QUEUE) {
+        Slot * h = &C->in[C->expect % WIN];
+        if (!(h->used && h->seq == C->expect))
             break;
         to_inbox(h->type, h->data, h->len);
         h->used = false;
-        P.expect++;
+        C->expect++;
     }
 }
 
@@ -788,6 +885,10 @@ void p2p_code_begin(void)
 {
     if (!P.open || P.stun == 1 || P.stun == 2)
         return;
+    if (relay_only()) {
+        P.stun = 3;                     // (no code: a code is a way in directly)
+        return;
+    }
     static bool looked;
     if (!looked || stun_found == 0) {   // (none found last time: no internet then, maybe there is now)
         looked = true;
@@ -853,7 +954,16 @@ bool p2p_parse_code(const char * text, uint32_t * ip, uint16_t * port)
 }
 
 // one packet in, from the network (fip, fport) or through the relay (RELAY_IP)
+static void take_packet_in(const uint8_t * pkt, int n, uint32_t fip, uint16_t fport, double t);
+
+// (afterwards L[0] is the one talked to again, whichever link the packet was for)
 static void take_packet(const uint8_t * pkt, int n, uint32_t fip, uint16_t fport, double t)
+{
+    take_packet_in(pkt, n, fip, fport, t);
+    C = &P.L[0];
+}
+
+static void take_packet_in(const uint8_t * pkt, int n, uint32_t fip, uint16_t fport, double t)
 {
     if (pkt[0] != 'G' || pkt[1] != 'V' || pkt[2] != 1)
         return;
@@ -870,82 +980,117 @@ static void take_packet(const uint8_t * pkt, int n, uint32_t fip, uint16_t fport
     if (kind == K_CONNECT) {
         if (blen < 58)
             return;
-        if (P.state == P2P_CONNECTED && id == P.conn && fip == RELAY_IP && !P.relay) {
-            // the same connection through the relay now (the guest gave up on the direct way): that way. (Not another
-            // of its own addresses: the guest tries them all at once, and stays with the one that answered first)
-            P.ip = fip;
-            P.peer_port = fport;
-            P.relay = true;
-        }
-        if (P.state == P2P_CONNECTED && id == P.conn && fip != P.ip)
-            return;                     // (a try of the same connection by another of its addresses: already in)
-        if (P.state == P2P_CONNECTED && !(id == P.conn && fip == P.ip)) {
-            uint8_t r[HEAD];
-            memset(r, 0, sizeof(r));
-            r[0] = 'G', r[1] = 'V', r[2] = 1, r[3] = K_BUSY;
-            put32(r + 4, id);
-            send_to(fip, fport, r, HEAD);
-            return;
-        }
-        // both connecting to each other at once (two codes typed): the one whose try has the lower number goes on
-        // trying, and the other takes it (and hosts)
-        if (P.state == P2P_CONNECTING && fip == P.ip && P.conn < id)
-            return;
-        if (P.state != P2P_CONNECTED) {
+        int caps = blen >= 59 ? body[58] : 0;       // (an older build sends 58: no more than two players)
+        int li = -1;
+        for (int i = 0; i < P2P_LINKS && li < 0; i++)
+            if (P.L[i].state == P2P_CONNECTED && P.L[i].conn == id)
+                li = i;
+        uint8_t busy[HEAD];
+        memset(busy, 0, sizeof(busy));
+        busy[0] = 'G', busy[1] = 'V', busy[2] = 1, busy[3] = K_BUSY;
+        put32(busy + 4, id);
+        if (li >= 0) {
+            C = &P.L[li];
+            if (fip == RELAY_IP && !C->relay) {
+                // the same connection through the relay now (the guest gave up on the direct way): that way. (Not
+                // another of its own addresses: the guest tries them all at once, and stays with the one that
+                // answered first)
+                C->ip = fip;
+                C->peer_port = fport;
+                C->relay = true;
+            }
+            if (fip != C->ip)
+                return;                 // (a try of the same connection by another of its addresses: already in)
+        } else {
+            C = &P.L[0];
+            // both connecting to each other at once (two codes typed): the one whose try has the lower number goes on
+            // trying, and the other takes it (and hosts)
+            if (C->state == P2P_CONNECTING && fip == C->ip && C->conn < id)
+                return;
+            if (C->state == P2P_CONNECTED) {
+                // Another guest: a host taking more players (p2p_set_max) takes them while there's room, if their
+                // build can play more than two and so can the first guest's (an older one knows only "the other")
+                int have = 1, free = -1;
+                for (int i = 1; i < P2P_LINKS; i++)
+                    if (P.L[i].state == P2P_CONNECTED)
+                        have++;
+                    else if (free < 0)
+                        free = i;
+                if (!P.hosting || have >= P.max_links || free < 0 || caps < 1 || P.L[0].caps < 1 || !link_alloc(&P.L[free])) {
+                    send_to(fip, fport, busy, HEAD);
+                    return;
+                }
+                C = &P.L[free];
+                C->state = P2P_IDLE;
+            }
             // someone wants to play: this one hosts
             reset_link();
-            P.ip = fip;
-            P.peer_port = fport;
-            P.conn = id;
-            P.state = P2P_CONNECTED;
+            C->ip = fip;
+            C->peer_port = fport;
+            C->conn = id;
+            C->caps = caps;
+            C->state = P2P_CONNECTED;
             P.hosting = true;
-            P.relay = fip == RELAY_IP;
-            snprintf(P.other, sizeof(P.other), "%.31s", (const char *)body);
-            snprintf(P.other_device, sizeof(P.other_device), "%.15s", (const char *)body + 32);
-            P.heard = t;
-            plat_log("p2p: %s (%s) connected%s", P.other, P.other_device, P.relay ? " through the relay" : "");
+            C->relay = fip == RELAY_IP;
+            snprintf(C->other, sizeof(C->other), "%.31s", (const char *)body);
+            snprintf(C->other_device, sizeof(C->other_device), "%.15s", (const char *)body + 32);
+            C->heard = t;
+            plat_log("p2p: %s (%s) connected%s (link %d)", C->other, C->other_device, C->relay ? " through the relay" : "",
+                     (int)(C - P.L));
         }
         uint8_t me[64];
         who_am_i(me);
-        send_kind(K_ACCEPT, me, 58);
+        me[58] = P2P_CAPS;
+        send_kind(K_ACCEPT, me, 59);
+        C = &P.L[0];
         return;
     }
-    if (kind == K_ACCEPT && P.state == P2P_CONNECTING && id == P.conn && fip != P.ip && fip != RELAY_IP)
+    C = &P.L[0];
+    if (kind == K_ACCEPT && C->state == P2P_CONNECTING && id == C->conn && fip != C->ip && fip != RELAY_IP)
         for (int i = 0; i < P.ncand; i++)
             if (P.cand_ip[i] == fip) {
-                P.ip = fip;             // (one of the room's addresses answered: that one)
-                P.peer_port = fport;
-                P.relay = false;
+                C->ip = fip;             // (one of the room's addresses answered: that one)
+                C->peer_port = fport;
+                C->relay = false;
             }
-    if (id != P.conn || fip != P.ip)
-        return;                   // not this connection's
-    P.heard = t;
-    if (kind == K_ACCEPT && P.state == P2P_CONNECTING) {
+    {
+        // whose: the link this connection and address are
+        int li = -1;
+        for (int i = 0; i < P2P_LINKS && li < 0; i++)
+            if ((P.L[i].state == P2P_CONNECTED || P.L[i].state == P2P_CONNECTING) && P.L[i].conn == id && P.L[i].ip == fip)
+                li = i;
+        if (li < 0)
+            return;                   // not one of this one's connections
+        C = &P.L[li];
+    }
+    C->heard = t;
+    if (kind == K_ACCEPT && C->state == P2P_CONNECTING) {
         if (blen >= 58) {
-            snprintf(P.other, sizeof(P.other), "%.31s", (const char *)body);
-            snprintf(P.other_device, sizeof(P.other_device), "%.15s", (const char *)body + 32);
+            snprintf(C->other, sizeof(C->other), "%.31s", (const char *)body);
+            snprintf(C->other_device, sizeof(C->other_device), "%.15s", (const char *)body + 32);
         }
-        P.state = P2P_CONNECTED;
-        P.peer_port = fport;
-        plat_log("p2p: connected to %s (%s)%s", P.other, P.other_device, P.relay ? " through the relay" : "");
+        C->caps = blen >= 59 ? body[58] : 0;
+        C->state = P2P_CONNECTED;
+        C->peer_port = fport;
+        plat_log("p2p: connected to %s (%s)%s", C->other, C->other_device, C->relay ? " through the relay" : "");
         return;
     }
-    if (kind == K_BUSY && P.state == P2P_CONNECTING) {
-        P.state = P2P_LOST;
+    if (kind == K_BUSY && C->state == P2P_CONNECTING) {
+        C->state = P2P_LOST;
         return;
     }
-    if (P.state != P2P_CONNECTED)
+    if (C->state != P2P_CONNECTED)
         return;
     take_ack(ack, bits);
     if (kind == K_MSG)
         got_msg(seq, body, blen);
     else if (kind == K_FAST && blen >= 3) {
         int len = body[1] | body[2] << 8;
-        if (len <= blen - 3 && P.in_n < QUEUE)
+        if (len <= blen - 3 && C->in_n < QUEUE)
             to_inbox(body[0], body + 3, len);
     } else if (kind == K_BYE) {
-        plat_log("p2p: %s left", P.other);
-        P.state = P2P_LOST;
+        plat_log("p2p: %s left", C->other);
+        C->state = P2P_LOST;
     } else if (kind == K_PING && blen >= 8) {
         uint8_t r[16];
         memcpy(r, body, 8);
@@ -964,26 +1109,26 @@ static void take_packet(const uint8_t * pkt, int n, uint32_t fip, uint16_t fport
 #else
         oldclock = 0;
 #endif
-        if (oldclock && rtt >= 0 && rtt < 2 && rtt <= P.best_rtt * 1.5 + 0.002) {
-            if (rtt < P.best_rtt)
-                P.best_rtt = rtt;
-            P.offset = theirs - (t0 + t) / 2;
+        if (oldclock && rtt >= 0 && rtt < 2 && rtt <= C->best_rtt * 1.5 + 0.002) {
+            if (rtt < C->best_rtt)
+                C->best_rtt = rtt;
+            C->offset = theirs - (t0 + t) / 2;
         } else if (!oldclock && rtt >= 0 && rtt < 2) {
             // The clock from the quickest answer of the last 32 (16 s; the one-way time taken as half the round trip).
             // The quickest is the evenest: each side answers once a frame, so most round trips carry a wait at one end
             // or the other. The quickest EVER was the rule, and one lucky 2 ms answer turned every later one away: the
             // two clocks drifted apart unchecked for the rest of the session (starts and resumes go by them)
-            P.rtts[P.rtt_i] = rtt;
-            P.offs[P.rtt_i] = theirs - (t0 + t) / 2;
-            P.rtt_i = (P.rtt_i + 1) % 32;
-            if (P.rtt_n < 32)
-                P.rtt_n++;
+            C->rtts[C->rtt_i] = rtt;
+            C->offs[C->rtt_i] = theirs - (t0 + t) / 2;
+            C->rtt_i = (C->rtt_i + 1) % 32;
+            if (C->rtt_n < 32)
+                C->rtt_n++;
             int q = 0;
-            for (int i = 1; i < P.rtt_n; i++)
-                if (P.rtts[i] < P.rtts[q])
+            for (int i = 1; i < C->rtt_n; i++)
+                if (C->rtts[i] < C->rtts[q])
                     q = i;
-            P.best_rtt = P.rtts[q];
-            P.offset = P.offs[q];
+            C->best_rtt = C->rtts[q];
+            C->offset = C->offs[q];
         }
     }
 }
@@ -995,6 +1140,8 @@ static void take_packet(const uint8_t * pkt, int n, uint32_t fip, uint16_t fport
 static int my_addresses(uint8_t * out)
 {
     int n = 0;
+    if (relay_only())
+        return 0;
     uint32_t ip[4], bc[4];
     if (P.stun == 2) {
         memcpy(out, &P.pub_ip, 4);
@@ -1032,13 +1179,15 @@ static void heard_room(const uint8_t * m, int n)
 {
     // the other one's addresses
     P.ncand = 0;
-    int k = n >= 60 ? m[59] : 0;
+    int k = n >= 60 && !relay_only() ? m[59] : 0;
     for (int i = 0; i < k && i < 8 && 60 + i * 6 + 6 <= n; i++) {
         memcpy(&P.cand_ip[P.ncand], m + 60 + i * 6, 4);
         P.cand_port[P.ncand++] = (uint16_t)(m[60 + i * 6 + 4] << 8 | m[60 + i * 6 + 5]);
     }
-    snprintf(P.other, sizeof(P.other), "%.31s", (const char *)m + 1);
-    snprintf(P.other_device, sizeof(P.other_device), "%.15s", (const char *)m + 33);
+    if (C->state != P2P_CONNECTED) {    // (a host's next guest: the first one's name stays its own)
+        snprintf(C->other, sizeof(C->other), "%.31s", (const char *)m + 1);
+        snprintf(C->other_device, sizeof(C->other_device), "%.15s", (const char *)m + 33);
+    }
 }
 
 static void room_poll(double t)
@@ -1052,32 +1201,35 @@ static void room_poll(double t)
         if (m[0] == 'P' && n > 1)
             take_packet(m + 1, n - 1, RELAY_IP, 0, t);
         else if (m[0] == 'J' && P.room == 1 && n >= 60) {
-            if (P.state == P2P_CONNECTED) {
+            int in = 0;
+            for (int i = 0; i < P2P_LINKS; i++)
+                in += P.L[i].state == P2P_CONNECTED;
+            if (in >= P.max_links) {
                 uint8_t b = 'B';
-                relay_send(&b, 1);          // (this room has its two)
+                relay_send(&b, 1);          // (this room's full)
                 continue;
             }
             heard_room(m, n);
-            plat_log("p2p: %s (%s) is in the room, %d addresses", P.other, P.other_device, P.ncand);
+            plat_log("p2p: %s (%s) is in the room, %d addresses", C->other, C->other_device, P.ncand);
             say_room('W');
             P.punch_until = t + 10;
-        } else if (m[0] == 'W' && P.room == 2 && n >= 60 && !P.welcomed && P.state != P2P_CONNECTED) {
+        } else if (m[0] == 'W' && P.room == 2 && n >= 60 && !P.welcomed && C->state != P2P_CONNECTED) {
             heard_room(m, n);
             P.welcomed = true;
-            plat_log("p2p: in %s's room, %d addresses", P.other, P.ncand);
+            plat_log("p2p: in %s's room, %d addresses", C->other, P.ncand);
             // try them directly; the relay if none answers
             reset_link();
-            P.conn = (uint32_t)(plat_now_us() * 131) ^ P.me_id ^ 0x5a5a1234u;
-            P.state = P2P_CONNECTING;
+            C->conn = (uint32_t)(plat_now_us() * 131) ^ P.me_id ^ 0x5a5a1234u;
+            C->state = P2P_CONNECTING;
             P.hosting = false;
-            P.tried = -1;
-            P.began = t;
-            P.patience = 45;
-            P.relay = P.ncand == 0;
-            P.ip = P.relay ? RELAY_IP : P.cand_ip[0];
-            P.peer_port = P.relay ? 0 : P.cand_port[0];
+            C->tried = -1;
+            C->began = t;
+            C->patience = 45;
+            C->relay = P.ncand == 0;
+            C->ip = C->relay ? RELAY_IP : P.cand_ip[0];
+            C->peer_port = C->relay ? 0 : P.cand_port[0];
             P.direct_until = t + 6;
-        } else if (m[0] == 'B' && P.room == 2 && P.state != P2P_CONNECTED)
+        } else if (m[0] == 'B' && P.room == 2 && C->state != P2P_CONNECTED)
             P.busy_room = true;
     }
     // the guest: here I am, again now and then until welcomed (once the internet's view of this one's known, or soon)
@@ -1086,7 +1238,7 @@ static void room_poll(double t)
         say_room('J');
     }
     // the host: knocking on the guest's addresses, so its router lets the guest's knocks in
-    if (P.room == 1 && P.state != P2P_CONNECTED && t < P.punch_until && t - P.punch_t > 0.25) {
+    if (P.room == 1 && t < P.punch_until && t - P.punch_t > 0.25) {
         P.punch_t = t;
         uint8_t k[HEAD];
         head(k, K_PUNCH, 0);
@@ -1097,6 +1249,7 @@ static void room_poll(double t)
 
 bool p2p_room_host(char * code, int size)
 {
+    C = &P.L[0];
     if (!P.open)
         return false;
     p2p_hangup();
@@ -1106,7 +1259,7 @@ bool p2p_room_host(char * code, int size)
     P.room_t = now_s();
     P.ncand = 0;
     P.punch_until = 0;
-    P.relay = P.welcomed = P.busy_room = false;
+    C->relay = P.welcomed = P.busy_room = false;
     p2p_code_begin();                   // (the internet's view of this one: the guest tries it first)
     relay_start(P.room_code, true);
     plat_log("p2p: hosting a room");
@@ -1115,6 +1268,7 @@ bool p2p_room_host(char * code, int size)
 
 bool p2p_room_join(const char * typed)
 {
+    C = &P.L[0];
     char code[8];
     if (!P.open || !relay_room_ok(typed, code, sizeof(code)))
         return false;
@@ -1124,7 +1278,7 @@ bool p2p_room_join(const char * typed)
     P.room_t = now_s();
     P.join_t = -10;
     P.ncand = 0;
-    P.relay = P.welcomed = P.busy_room = false;
+    C->relay = P.welcomed = P.busy_room = false;
     p2p_code_begin();
     relay_start(P.room_code, false);
     plat_log("p2p: joining a room");
@@ -1140,10 +1294,11 @@ int p2p_room(char * code, int size)
 
 const char * p2p_room_status(void)
 {
+    C = &P.L[0];
     if (!P.room)
         return "";
-    if (P.state == P2P_CONNECTED)
-        return P.relay ? "Connected (through the relay)" : "Connected (directly)";
+    if (C->state == P2P_CONNECTED)
+        return C->relay ? "Connected (through the relay)" : "Connected (directly)";
     if (relay_failed())
         return "Couldn't get online: is this device on the internet?";
     if (!relay_ready())
@@ -1151,15 +1306,16 @@ const char * p2p_room_status(void)
     if (P.room == 1)
         return P.ncand ? "They're here: connecting..." : "Waiting for the other player to join...";
     if (P.busy_room)
-        return "That room already has two players";
+        return "That room is full";
     if (!P.welcomed)
         return t_since(P.room_t) > 25 ? "No one's hosting that room (check the code)" : "Looking for the room...";
-    return P.relay ? "Connecting through the relay..." : "Reaching them directly...";
+    return C->relay ? "Connecting through the relay..." : "Reaching them directly...";
 }
 
 bool p2p_relayed(void)
 {
-    return P.state == P2P_CONNECTED && P.relay;
+    C = &P.L[0];
+    return C->state == P2P_CONNECTED && C->relay;
 }
 
 void p2p_poll(void)
@@ -1174,7 +1330,7 @@ void p2p_poll(void)
 #else
     const int budget_max = 600;
 #endif
-    for (int budget = 0; budget < budget_max; budget++) {
+    for (int budget = 0; budget < budget_max && P.s != BAD_SOCK; budget++) {
         struct sockaddr_in from;
         socklen_t fl = sizeof(from);
         int n = (int)recvfrom(P.s, (char *)pkt, sizeof(pkt), 0, (struct sockaddr *)&from, &fl);
@@ -1195,82 +1351,110 @@ void p2p_poll(void)
         }
         take_packet(pkt, n, from.sin_addr.s_addr, ntohs(from.sin_port), t);
     }
-    if (P.state == P2P_CONNECTING) {
-        if (t - P.tried > 0.25) {
-            P.tried = t;
+    C = &P.L[0];
+    if (C->state == P2P_CONNECTING) {
+        if (t - C->tried > 0.25) {
+            C->tried = t;
             uint8_t me[64];
             who_am_i(me);
-            if (P.room == 2 && !P.relay)
+            me[58] = P2P_CAPS;          // (an older host reads the first 58)
+            if (P.room == 2 && !C->relay)
                 for (int i = 0; i < P.ncand; i++) {
                     uint8_t c[HEAD + 64];
                     head(c, K_CONNECT, 0);
-                    memcpy(c + HEAD, me, 58);
-                    send_to(P.cand_ip[i], P.cand_port[i], c, HEAD + 58);
+                    memcpy(c + HEAD, me, 59);
+                    send_to(P.cand_ip[i], P.cand_port[i], c, HEAD + 59);
                 }
             else
-                send_kind(K_CONNECT, me, 58);
+                send_kind(K_CONNECT, me, 59);
         }
-        if (P.room == 2 && !P.relay && t > P.direct_until) {
+        if (P.room == 2 && !C->relay && t > P.direct_until) {
             // the networks won't let the two talk directly: the game through the relay instead
-            P.relay = true;
-            P.ip = RELAY_IP;
-            P.peer_port = 0;
-            P.tried = -1;
+            C->relay = true;
+            C->ip = RELAY_IP;
+            C->peer_port = 0;
+            C->tried = -1;
             plat_log("p2p: no direct way to them: through the relay");
         }
-        if (t - P.began > P.patience)
-            P.state = P2P_LOST;
+        if (t - C->began > C->patience)
+            C->state = P2P_LOST;
     }
-    if (P.state == P2P_CONNECTED) {
+    for (int li = 0; li < P2P_LINKS; li++) {
+    C = &P.L[li];
+    if (C->state == P2P_CONNECTED) {
         // what was sent and not acknowledged in time, again (a few at a time: a burst would just be lost again)
         int resent = 0;
-        for (uint32_t q = P.base; q != P.next_seq && resent < 48; q++) {
-            Slot * sl = &P.out[q % WIN];
-            if (sl->used && !sl->acked && t - sl->sent > P.rto * (sl->tries > 3 ? 2 : 1)) {
+        for (uint32_t q = C->base; q != C->next_seq && resent < 48; q++) {
+            Slot * sl = &C->out[q % WIN];
+            if (sl->used && !sl->acked && t - sl->sent > C->rto * (sl->tries > 3 ? 2 : 1)) {
                 send_slot(sl);
                 resent++;
             }
         }
         // then what's waiting, as far as the window lets it
-        while (P.wait_n && P.next_seq - P.base < (P.relay ? 24u : (uint32_t)WIN)) {     // (the relay: less in flight)
-            Msg * m = &P.wait[P.wait_head];
-            Slot * sl = &P.out[P.next_seq % WIN];
+        while (C->wait_n && C->next_seq - C->base < (C->relay ? 24u : (uint32_t)WIN)) {     // (the relay: less in flight)
+            Msg * m = &C->wait[C->wait_head];
+            Slot * sl = &C->out[C->next_seq % WIN];
             sl->used = true;
             sl->acked = false;
-            sl->seq = P.next_seq++;
+            sl->seq = C->next_seq++;
             sl->type = m->type;
             sl->len = m->len;
             sl->tries = 0;
             memcpy(sl->data, m->data, m->len);
-            P.wait_head = (P.wait_head + 1) % QUEUE;
-            P.wait_n--;
+            C->wait_head = (C->wait_head + 1) % QUEUE;
+            C->wait_n--;
             send_slot(sl);
         }
-        if (P.owe_ack || t - P.said > 0.3)
+        if (C->owe_ack || t - C->said > 0.3)
             send_kind(K_ACK, NULL, 0);
 #if !defined(__vita__) && !defined(__EMSCRIPTEN__)
         {
             // tests (GHV_MPLOG): this clock against the machine's, and the other's as estimated - two copies on one
             // machine give the real error of the estimate
             static double told;
-            if (getenv("GHV_MPLOG") && t - told > 2) {
+            if (getenv("GHV_MPLOG") && li == 0 && t - told > 2) {
                 told = t;
                 struct timespec ts;
                 clock_gettime(CLOCK_MONOTONIC, &ts);
-                plat_log("clock: mono %.6f now %.6f offset %.6f rtt %.2f ms", ts.tv_sec + ts.tv_nsec / 1e9, t, P.offset, P.best_rtt * 1000);
+                plat_log("clock: mono %.6f now %.6f offset %.6f rtt %.2f ms", ts.tv_sec + ts.tv_nsec / 1e9, t, C->offset, C->best_rtt * 1000);
             }
         }
 #endif
-        if (t - P.ping_t > (P.rtt_n < 4 ? 0.2 : 0.5)) {
-            P.ping_t = t;
+        if (t - C->ping_t > (C->rtt_n < 4 ? 0.2 : 0.5)) {
+            C->ping_t = t;
             send_kind(K_PING, &t, 8);
         }
-        if (t - P.heard > 10) {
-            plat_log("p2p: lost %s", P.other);
-            P.state = P2P_LOST;
+        if (t - C->heard > 10) {
+            plat_log("p2p: lost %s", C->other);
+            C->state = P2P_LOST;
         }
     }
-    if ((P.state == P2P_IDLE || P.state == P2P_CONNECTING || P.state == P2P_LOST) && t - P.hello_t > 1) {
+    }
+    // a host's guest gone: its place freed; the first one gone with others still in, the next takes its place (the old
+    // calls always talk to L[0]; mp.c tells the players apart by p2p_link_id)
+    for (int li = 1; li < P2P_LINKS; li++)
+        if (P.L[li].state == P2P_LOST) {
+            plat_log("p2p: %s's link closed", P.L[li].other);
+            P.L[li].state = P2P_IDLE;
+        }
+    if (P.L[0].state == P2P_LOST && P.hosting)
+        for (int li = 1; li < P2P_LINKS; li++)
+            if (P.L[li].state == P2P_CONNECTED) {
+                Link k = P.L[0];
+                P.L[0] = P.L[li];
+                P.L[li] = k;
+                P.L[li].state = P2P_IDLE;
+                plat_log("p2p: %s goes on as the first guest", P.L[0].other);
+                break;
+            }
+    C = &P.L[0];
+    // hello while waiting for someone, and while a host has room for more (a third player finds it so)
+    int in = 0;
+    for (int li = 0; li < P2P_LINKS; li++)
+        in += P.L[li].state == P2P_CONNECTED;
+    bool room_for_more = P.hosting && in < P.max_links;
+    if ((C->state == P2P_IDLE || C->state == P2P_CONNECTING || C->state == P2P_LOST || room_for_more) && t - P.hello_t > 1) {
         P.hello_t = t;
         say_hello();
     }
@@ -1327,3 +1511,90 @@ bool p2p_parse_address(const char * text, uint32_t * ip, uint16_t * port)
     *port = (uint16_t)p;
     return true;
 }
+
+// ---- more than two players: a host's guests each on a link of their own (P2P_LINKS); the calls above talk to L[0]
+
+void p2p_set_max(int guests)
+{
+    P.max_links = guests < 1 ? 1 : guests > P2P_LINKS ? P2P_LINKS : guests;
+    relay_everywhere(P.max_links > 1);
+}
+
+bool p2p_link_on(int i)
+{
+    return i >= 0 && i < P2P_LINKS && P.L[i].state == P2P_CONNECTED;
+}
+
+uint32_t p2p_link_id(int i)
+{
+    return p2p_link_on(i) ? P.L[i].conn : 0;
+}
+
+int p2p_link_caps(int i)
+{
+    return p2p_link_on(i) ? P.L[i].caps : 0;
+}
+
+const char * p2p_link_name(int i)
+{
+    return p2p_link_on(i) ? P.L[i].other : "";
+}
+
+const char * p2p_link_device(int i)
+{
+    return p2p_link_on(i) ? P.L[i].other_device : "";
+}
+
+bool p2p_link_send(int i, int type, const void * data, int len)
+{
+    if (!p2p_link_on(i))
+        return false;
+    C = &P.L[i];
+    bool ok = p2p_send_on(type, data, len);
+    C = &P.L[0];
+    return ok;
+}
+
+void p2p_link_send_fast(int i, int type, const void * data, int len)
+{
+    if (!p2p_link_on(i))
+        return;
+    C = &P.L[i];
+    p2p_send_fast_on(type, data, len);
+    C = &P.L[0];
+}
+
+int p2p_link_recv(int i, int * type, void * buf, int max)
+{
+    if (i < 0 || i >= P2P_LINKS || !P.L[i].inbox)
+        return -1;
+    C = &P.L[i];
+    int n = p2p_recv_on(type, buf, max);
+    C = &P.L[0];
+    return n;
+}
+
+int p2p_link_backlog(int i)
+{
+    if (!p2p_link_on(i))
+        return 0;
+    return P.L[i].wait_n + (int)(P.L[i].next_seq - P.L[i].base);
+}
+
+double p2p_link_ping_ms(int i)
+{
+    if (!p2p_link_on(i))
+        return 0;
+    return P.L[i].best_rtt < 1e8 ? P.L[i].best_rtt * 1000 : P.L[i].srtt * 1000;
+}
+
+bool p2p_link_relayed(int i)
+{
+    return p2p_link_on(i) && P.L[i].relay;
+}
+
+const char * p2p_my_name(void)
+{
+    return P.name;
+}
+

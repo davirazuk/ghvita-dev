@@ -18,3 +18,4 @@ int relay_recv(uint8_t * buf, int max);          // the next message from the ot
 bool relay_failed(void);                         // no broker could be reached
 void relay_new_room(char * code, int size);      // a fresh room code ("K7Q2MX")
 bool relay_room_ok(const char * text, char * code, int size);   // a typed code, tidied (false: not one)
+void relay_everywhere(bool on);                   // through every broker, not only the one the other is heard on

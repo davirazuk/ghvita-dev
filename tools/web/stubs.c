@@ -11,9 +11,9 @@
 
 CURLcode curl_global_init(long flags) { (void)flags; return CURLE_OK; }
 CURL * curl_easy_init(void) { return NULL; }
-CURLcode curl_easy_setopt(CURL * c, CURLoption o, ...) { (void)c; (void)o; return CURLE_UNSUPPORTED_PROTOCOL; }
+CURLcode (curl_easy_setopt)(CURL * c, CURLoption o, ...) { (void)c; (void)o; return CURLE_UNSUPPORTED_PROTOCOL; }
 CURLcode curl_easy_perform(CURL * c) { (void)c; return CURLE_UNSUPPORTED_PROTOCOL; }
-CURLcode curl_easy_getinfo(CURL * c, CURLINFO i, ...) { (void)c; (void)i; return CURLE_UNSUPPORTED_PROTOCOL; }
+CURLcode (curl_easy_getinfo)(CURL * c, CURLINFO i, ...) { (void)c; (void)i; return CURLE_UNSUPPORTED_PROTOCOL; }
 void curl_easy_cleanup(CURL * c) { (void)c; }
 const char * curl_easy_strerror(CURLcode e) { (void)e; return "no network downloads in the browser edition"; }
 struct curl_slist * curl_slist_append(struct curl_slist * l, const char * s) { (void)s; return l; }

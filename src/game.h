@@ -60,7 +60,10 @@ bool game_out_now(void);
 bool game_net_highway(int part, int diff, int mode);
 bool game_net_on(void);
 void game_net_frame_in(const RFrame * f);
-void game_net_fast(bool on);               // theirs come every frame (a build with mp_fast): less margin kept
+void game_net_fast(bool on);
+int game_net_join(int r, const char * name, int part, int diff, int mode);   // another device's player r (0 the first): their highway's slot (0 none)
+void game_net_state(int r, long score, int streak, float rock, int pct, bool done, bool failed, bool out);
+void game_net_frame_in_from(int r, const RFrame * f);               // theirs come every frame (a build with mp_fast): less margin kept
 bool game_net_frame_out(RFrame * f);                // co-op: out, waiting for another's Star Power
 void game_versus_out(bool out);         // co-op with another device: the other one's out
 // playing together: song time 0 at this moment (this device's clock, plat_now_us's seconds): the song's put there now,

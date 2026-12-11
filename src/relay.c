@@ -6,6 +6,9 @@
 #include <string.h>
 #include "plat.h"
 #include "relay.h"
+#ifdef __EMSCRIPTEN__
+#include <emscripten.h>
+#endif
 #ifdef _WIN32
 #include <winsock2.h>
 #include <ws2tcpip.h>
@@ -464,6 +467,23 @@ void relay_poll(void)
                 continue;
             }
             nonblocking(b->s);
+#ifdef __EMSCRIPTEN__
+            // a page's sockets are WebSockets: this broker's own, secure (the page is https), MQTT's subprotocol
+            {
+                static const char * const ws[BROKERS] = {"wss://broker.hivemq.com:8884/mqtt", "wss://broker.emqx.io:8084/mqtt",
+                                                         "wss://test.mosquitto.org:8081/mqtt"};
+                EM_ASM({
+                    var u = UTF8ToString($0);
+                    var w = Module['websocket'] || (Module['websocket'] = {});
+                    w['url'] = u;
+                    w['subprotocol'] = 'mqtt';
+                    if (typeof SOCKFS !== 'undefined' && SOCKFS.websocketArgs) {
+                        SOCKFS.websocketArgs['url'] = u;
+                        SOCKFS.websocketArgs['subprotocol'] = 'mqtt';
+                    }
+                }, ws[i]);
+            }
+#endif
             struct sockaddr_in a;
             memset(&a, 0, sizeof(a));
             a.sin_family = AF_INET;
@@ -518,6 +538,14 @@ bool relay_failed(void)
     return true;
 }
 
+// a host with more than one guest: every broker (each guest may hear it through another; each keeps one copy)
+static bool relay_all;
+
+void relay_everywhere(bool on)
+{
+    relay_all = on;
+}
+
 bool relay_send(const uint8_t * data, int len)
 {
     if (!R.on || len > RELAY_MAX)
@@ -537,7 +565,7 @@ bool relay_send(const uint8_t * data, int len)
     chacha20(R.key, m, m + 12, 4 + len);
     bool sent = false;
     for (int i = 0; i < BROKERS; i++)
-        if (R.b[i].state == 3 && (R.heard_on < 0 || R.heard_on == i || R.b[R.heard_on].state != 3)) {
+        if (R.b[i].state == 3 && (relay_all || R.heard_on < 0 || R.heard_on == i || R.b[R.heard_on].state != 3)) {
             mqtt_publish(&R.b[i], m, 16 + len);
             flush(&R.b[i]);
             sent = true;

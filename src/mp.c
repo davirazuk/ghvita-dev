@@ -16,6 +16,9 @@ enum { MT_LOBBY = 10, MT_PICK, MT_READY, MT_START, MT_STATE, MT_OVER, MT_MODE, M
        MT_SP = 30, MT_FRAMES = 31,
        MT_CAPS = 32,            // what this build can do (an older one never sends it, and ignores it)
        MT_FFRAMES = 33,         // the quick way: every frame at once, may be lost, with the last 0.2 s again in each
+       // more than two players (host and guests whose builds have MT_CAPS 2): the host tells each guest who's in, and
+       // passes on what each guest sends to the others with the player's number before it
+       MT_ROSTER = 34, MT_PFRAMES = 35, MT_PFFRAMES = 36, MT_PSTATE = 37, MT_PSP = 38,
 
        MT_LIST_REQ = 20, MT_LIST, MT_LIST_END, MT_GET, MT_SONG_BEGIN, MT_FILE_BEGIN, MT_FILE_DATA, MT_FILE_END, MT_SONG_END,
        MT_SONG_FAIL };
@@ -71,6 +74,7 @@ static struct {
     bool list_done;
     // songs going out
     char want[64][96];
+    int want_link[64];          // whose (a host's link)
     int want_head, want_n;
     bool sending;
     char out_key[96], out_dir[300];
@@ -87,6 +91,74 @@ static struct {
     long in_total, in_got;
     int got;
 } M = {.list_out = -1};
+
+// ---- more than two players. The roster: 0 the host, then its guests in their links' order. On the host, link 0's
+// guest is "them" of the two-player calls (M.their_*, F.in) and the others are in LK; on a guest, the host is "them"
+// and the other guests come in through the host (MT_P*)
+#define FR_PQ 1024
+typedef struct {
+    char name[32], device[16];
+    int part, diff;
+    bool ready, have;
+    MpState st;
+    bool st_in;
+    RFrame q[FR_PQ];            // frames come in, not yet read (not "them": theirs are F.in)
+    int qh, qn;
+} Pl;
+static Pl PL[MP_PLAYERS];
+static int pl_n, pl_me = -1;    // the roster's players (0: no roster: two players); this device's place in it
+static struct {
+    uint32_t id;                // the link's (0: not one)
+    int caps;
+    double load;
+} LK[P2P_LINKS];
+static double roster_t;
+static uint32_t roster_sum;
+
+static void pl_frame(int p, const RFrame * f)
+{
+    if (p < 0 || p >= MP_PLAYERS || PL[p].qn >= FR_PQ)
+        return;
+    PL[p].q[(PL[p].qh + PL[p].qn++) % FR_PQ] = *f;
+}
+
+static bool multi_host(void)
+{
+    return p2p_hosting() && p2p_link_on(1);
+}
+
+// to everyone: a guest's one link (the host), or each of a host's guests
+static bool bsend(int type, const void * b, int n)
+{
+    bool ok = p2p_send(type, b, n);
+    if (p2p_hosting())
+        for (int li = 1; li < P2P_LINKS; li++)
+            if (p2p_link_on(li))
+                p2p_link_send(li, type, b, n);
+    return ok;
+}
+
+static void bsend_fast(int type, const void * b, int n)
+{
+    p2p_send_fast(type, b, n);
+    if (p2p_hosting())
+        for (int li = 1; li < P2P_LINKS; li++)
+            if (p2p_link_on(li))
+                p2p_link_send_fast(li, type, b, n);
+}
+
+// songs and the list go to the guest that asked (a host's link; a guest's only one)
+static int out_link, list_link;
+
+static bool osend(int type, const void * b, int n)
+{
+    return p2p_link_send(out_link, type, b, n);
+}
+
+static bool lsend(int type, const void * b, int n)
+{
+    return p2p_link_send(list_link, type, b, n);
+}
 
 static size_t slen(const char * s, size_t max)
 {
@@ -165,7 +237,7 @@ static void send_ready(void)
 {
     double l = my_load >= 0 ? my_load : PLAT_LOAD_GUESS;
     uint8_t b[3] = {M.me_ready, M.my_folder[0] != 0, (uint8_t)(l * 10 > 255 ? 255 : l * 10 + 0.5)};
-    p2p_send(MT_READY, b, 3);         // (a build before the third byte reads the first two)
+    bsend(MT_READY, b, 3);         // (a build before the third byte reads the first two)
 }
 
 void mp_load_took(double s)
@@ -176,7 +248,7 @@ void mp_load_took(double s)
 static void send_pick(void)
 {
     uint8_t b[2] = {(uint8_t)M.my_part, (uint8_t)M.my_diff};
-    p2p_send(MT_PICK, b, 2);
+    bsend(MT_PICK, b, 2);
 }
 
 static void lobby_reset(void)
@@ -206,6 +278,12 @@ static void link_reset(void)
         dl_remove_tree(M.in_tmp);
     M.receiving = false;
     M.got = 0;
+    memset(PL, 0, sizeof(PL));
+    memset(LK, 0, sizeof(LK));
+    pl_n = 0;
+    pl_me = -1;
+    roster_sum = 0;
+    out_link = list_link = 0;
 }
 
 bool mp_active(void)
@@ -249,9 +327,9 @@ static void list_files(const char * dir)
 static void feed_out(void)
 {
     // the list asked for, a song a message
-    while (M.list_out >= 0 && p2p_backlog() < OUT_AHEAD) {
+    while (M.list_out >= 0 && p2p_link_backlog(list_link) < OUT_AHEAD) {
         if (M.list_out >= songs_count()) {
-            p2p_send(MT_LIST_END, NULL, 0);
+            lsend(MT_LIST_END, NULL, 0);
             M.list_out = -1;
             break;
         }
@@ -263,19 +341,20 @@ static void feed_out(void)
         n += snprintf((char *)b + n, 100, "%s", s->name) + 1;
         n += snprintf((char *)b + n, 100, "%s", s->artist) + 1;
         n += snprintf((char *)b + n, 96, "%s", s->charter) + 1;
-        p2p_send(MT_LIST, b, n);
+        lsend(MT_LIST, b, n);
     }
     // songs asked for, a file's bytes at a time, as far as there's room in the queue
-    while (p2p_backlog() < OUT_AHEAD) {
+    while (!M.sending ? M.want_n > 0 : p2p_link_backlog(out_link) < OUT_AHEAD) {
         if (!M.sending) {
             if (!M.want_n)
                 return;
             snprintf(M.out_key, sizeof(M.out_key), "%s", M.want[M.want_head]);
+            out_link = M.want_link[M.want_head];
             M.want_head = (M.want_head + 1) % 64;
             M.want_n--;
             int i = find_key(M.out_key);
             if (i < 0) {
-                p2p_send(MT_SONG_FAIL, M.out_key, (int)strlen(M.out_key) + 1);
+                osend(MT_SONG_FAIL, M.out_key, (int)strlen(M.out_key) + 1);
                 continue;
             }
             Song * s = songs_get(i);
@@ -287,7 +366,7 @@ static void feed_out(void)
             n += snprintf((char *)b + n, 100, "%s", s->artist) + 1;
             uint32_t tot = (uint32_t)M.out_total;
             memcpy(b + n, &tot, 4);
-            p2p_send(MT_SONG_BEGIN, b, n + 4);
+            osend(MT_SONG_BEGIN, b, n + 4);
             M.sending = true;
             M.file_at = 0;
             M.out_sent = 0;
@@ -296,7 +375,7 @@ static void feed_out(void)
         }
         if (!M.out_f) {
             if (M.file_at >= M.nfiles) {
-                p2p_send(MT_SONG_END, NULL, 0);
+                osend(MT_SONG_END, NULL, 0);
                 M.sending = false;
                 continue;
             }
@@ -310,9 +389,9 @@ static void feed_out(void)
             uint32_t sz = (uint32_t)M.sizes[M.file_at];
             memcpy(b, &sz, 4);
             int n = snprintf((char *)b + 4, 130, "%s", M.files[M.file_at]) + 1;
-            p2p_send(MT_FILE_BEGIN, b, 4 + n);
+            osend(MT_FILE_BEGIN, b, 4 + n);
             if (!M.out_f) {
-                p2p_send(MT_FILE_END, NULL, 0);
+                osend(MT_FILE_END, NULL, 0);
                 M.file_at++;
             }
             continue;
@@ -320,13 +399,13 @@ static void feed_out(void)
         uint8_t b[CHUNK];
         size_t n = fread(b, 1, sizeof(b), M.out_f);
         if (n > 0) {
-            p2p_send(MT_FILE_DATA, b, (int)n);
+            osend(MT_FILE_DATA, b, (int)n);
             M.out_sent += (long)n;
         }
         if (n < sizeof(b)) {
             fclose(M.out_f);
             M.out_f = NULL;
-            p2p_send(MT_FILE_END, NULL, 0);
+            osend(MT_FILE_END, NULL, 0);
             M.file_at++;
         }
     }
@@ -414,9 +493,105 @@ static void song_in(int type, const uint8_t * b, int n)
 }
 
 // ------------------------------------------------------------------------------------------------------ the lobby
+static void frames_unpack(const uint8_t * b, int n, int p)
+{
+    for (int i = 0; i + FR_BYTES <= n; i += FR_BYTES) {
+        RFrame f;
+        memset(&f, 0, sizeof(f));
+        memcpy(&f.t, b + i, 8);
+        f.held = b[i + 8];
+        f.pressed = b[i + 9];
+        f.flags = b[i + 10];
+        f.bar = b[i + 11] / 100.0f;
+        f.dw = b[i + 12] / 255.0f;
+        f.level = b[i + 13] / 255.0f;
+        f.pitch = -1;
+        if (p < 0) {
+            if (F.in_n < FR_IN)
+                F.in[(F.in_head + F.in_n++) % FR_IN] = f;
+        } else
+            pl_frame(p, &f);
+    }
+}
+
+// the host: what guest `from` (a player number) sent, passed on to the other guests that know more than two
+static void forward(int from, int type, const uint8_t * b, int n)
+{
+    int pt = type == MT_FRAMES ? MT_PFRAMES : type == MT_FFRAMES ? MT_PFFRAMES : type == MT_STATE ? MT_PSTATE
+             : type == MT_SP ? MT_PSP : (type == MT_PAUSE || type == MT_RESUME) ? type : 0;
+    if (!pt || n > P2P_MAX_MSG - 1)
+        return;
+    uint8_t m[P2P_MAX_MSG];
+    int mn = n;
+    if (pt == type)
+        memcpy(m, b, (size_t)n);        // (a pause or resume: as it is, on the host's clock already)
+    else {
+        m[0] = (uint8_t)from;
+        memcpy(m + 1, b, (size_t)n);
+        mn = n + 1;
+    }
+    for (int li = 0; li < P2P_LINKS; li++) {
+        if (li + 1 == from || !p2p_link_on(li) || p2p_link_caps(li) < 1 || (li ? LK[li].caps : M.their_caps) < 2)
+            continue;
+        if (pt == MT_PFFRAMES || (pt == MT_PSTATE && !(n >= 12 && (b[11] & 2))))
+            p2p_link_send_fast(li, pt, m, mn);
+        else
+            p2p_link_send(li, pt, m, mn);
+    }
+}
+
+static int from_link;            // the link what got() is handling came in on (a host's guests; 0 otherwise)
+
 static void got(int type, const uint8_t * b, int n)
 {
+    if (p2p_hosting())
+        forward(1, type, b, n);         // (link 0's guest is player 1)
     switch (type) {
+    case MT_ROSTER:
+        // n, you, then each: name 32, device 16, part, diff, ready | have << 1
+        if (n >= 2 && !p2p_hosting()) {
+            int k = b[0] < MP_PLAYERS ? b[0] : MP_PLAYERS;
+            for (int i = 0; i < k && 2 + i * 51 + 51 <= n; i++) {
+                const uint8_t * e = b + 2 + i * 51;
+                snprintf(PL[i].name, sizeof(PL[i].name), "%.31s", (const char *)e);
+                snprintf(PL[i].device, sizeof(PL[i].device), "%.15s", (const char *)e + 32);
+                PL[i].part = e[48] == 255 ? -1 : e[48];
+                PL[i].diff = e[49] == 255 ? -1 : e[49];
+                PL[i].ready = e[50] & 1;
+                PL[i].have = e[50] & 2;
+            }
+            pl_n = k;
+            pl_me = b[1] < k ? b[1] : -1;
+        }
+        break;
+    case MT_PFRAMES:
+    case MT_PFFRAMES:
+        if (n > 1 && b[0] < MP_PLAYERS)
+            frames_unpack(b + 1, n - 1, b[0]);
+        break;
+    case MT_PSTATE:
+        if (n >= 13 && b[0] < MP_PLAYERS) {
+            Pl * q = &PL[b[0]];
+            memcpy(&q->st.score, b + 1, 4);
+            memcpy(&q->st.streak, b + 5, 4);
+            q->st.mult = b[9];
+            q->st.pct = b[10];
+            q->st.rock = b[11] / 255.0f;
+            q->st.sp = b[12] & 1;
+            q->st.done = b[12] & 2;
+            q->st.failed = b[12] & 4;
+            q->st.out = b[12] & 8;
+            q->st.at = plat_now_us() / 1e6;
+            q->st_in = true;
+        }
+        break;
+    case MT_PSP:
+        if (n >= 6 && M.sp_n < 16) {
+            M.sp_kind[M.sp_n] = b[1];
+            memcpy(&M.sp_amt[M.sp_n], b + 2, 4);
+            M.sp_n++;
+        }
+        break;
     case MT_LOBBY: {
         if (n < 3)
             break;
@@ -524,19 +699,7 @@ static void got(int type, const uint8_t * b, int n)
         break;
     case MT_FFRAMES:
     case MT_FRAMES:
-        for (int i = 0; i + FR_BYTES <= n && F.in_n < FR_IN; i += FR_BYTES) {
-            RFrame f;
-            memset(&f, 0, sizeof(f));
-            memcpy(&f.t, b + i, 8);
-            f.held = b[i + 8];
-            f.pressed = b[i + 9];
-            f.flags = b[i + 10];
-            f.bar = b[i + 11] / 100.0f;
-            f.dw = b[i + 12] / 255.0f;
-            f.level = b[i + 13] / 255.0f;
-            f.pitch = -1;
-            F.in[(F.in_head + F.in_n++) % FR_IN] = f;
-        }
+        frames_unpack(b, n, -1);
         break;
     case MT_SP:
         if (n >= 5 && M.sp_n < 16) {
@@ -547,6 +710,7 @@ static void got(int type, const uint8_t * b, int n)
         break;
     case MT_LIST_REQ:
         M.list_out = 0;
+        list_link = from_link;
         break;
     case MT_LIST: {
         if (M.list_n >= M.list_cap) {
@@ -587,11 +751,12 @@ static void got(int type, const uint8_t * b, int n)
             char key[96];
             snprintf(key, sizeof(key), "%.*s", n < 95 ? n : 95, (const char *)b);
             for (int i = 0; i < M.want_n; i++)
-                if (!strcmp(M.want[(M.want_head + i) % 64], key))
+                if (!strcmp(M.want[(M.want_head + i) % 64], key) && M.want_link[(M.want_head + i) % 64] == from_link)
                     return;             // asked for already
-            if (M.sending && !strcmp(M.out_key, key))
+            if (M.sending && !strcmp(M.out_key, key) && out_link == from_link)
                 return;
             snprintf(M.want[(M.want_head + M.want_n) % 64], 96, "%s", key);
+            M.want_link[(M.want_head + M.want_n) % 64] = from_link;
             M.want_n++;
         }
         break;
@@ -629,7 +794,7 @@ void mp_frames_quick(void)
     uint8_t b[FR_RECENT * FR_BYTES];
     for (int i = 0; i < F.recent_n; i++)
         frame_pack(&F.recent[i], b + i * FR_BYTES);
-    p2p_send_fast(MT_FFRAMES, b, F.recent_n * FR_BYTES);
+    bsend_fast(MT_FFRAMES, b, F.recent_n * FR_BYTES);
 }
 
 static void frames_flush(void)
@@ -642,7 +807,7 @@ static void frames_flush(void)
         uint8_t b[70 * FR_BYTES];
         for (int i = 0; i < n; i++)
             frame_pack(&F.out[i], b + i * FR_BYTES);
-        if (!p2p_send(MT_FRAMES, b, n * FR_BYTES))
+        if (!bsend(MT_FRAMES, b, n * FR_BYTES))
             break;                      // (the queue's full: the rest go next frame)
         F.out_n -= n;
         memmove(F.out, F.out + n, sizeof(RFrame) * (size_t)F.out_n);
@@ -670,6 +835,199 @@ bool mp_frame_in(RFrame * f)
     return true;
 }
 
+static int lobby_msg(uint8_t * b)
+{
+    int n = snprintf((char *)b, 100, "%s", M.key) + 1;
+    n += snprintf((char *)b + n, 100, "%s", M.name) + 1;
+    n += snprintf((char *)b + n, 100, "%s", M.artist) + 1;
+    n += snprintf((char *)b + n, 96, "%s", M.charter) + 1;
+    return n;
+}
+
+static void state_parse(const uint8_t * b, MpState * st)
+{
+    int32_t sc, sk;
+    memcpy(&sc, b, 4);
+    memcpy(&sk, b + 4, 4);
+    st->score = sc;
+    st->streak = sk;
+    st->mult = b[8];
+    st->pct = b[9];
+    st->rock = b[10] / 255.0f;
+    st->sp = b[11] & 1;
+    st->done = b[11] & 2;
+    st->failed = b[11] & 4;
+    st->out = b[11] & 8;
+    st->at = plat_now_us() / 1e6;
+}
+
+// the host: what a second or third guest (link li, player li + 1) sent
+static void got_more(int li, int type, const uint8_t * b, int n)
+{
+    int p = li + 1;
+    Pl * q = &PL[p];
+    forward(p, type, b, n);
+    switch (type) {
+    case MT_CAPS:
+        if (n >= 1)
+            LK[li].caps = b[0];
+        break;
+    case MT_PICK:
+        if (n >= 2)
+            q->part = b[0], q->diff = b[1];
+        break;
+    case MT_READY:
+        if (n >= 2) {
+            q->ready = b[0] != 0;
+            q->have = b[1] != 0;
+            LK[li].load = n >= 3 ? b[2] / 10.0 : -1;
+        }
+        break;
+    case MT_STATE:
+        if (n >= 12) {
+            state_parse(b, &q->st);
+            q->st_in = true;
+        }
+        break;
+    case MT_FRAMES:
+    case MT_FFRAMES:
+        frames_unpack(b, n, p);
+        break;
+    case MT_PAUSE:
+        if (n >= 8) {
+            memcpy(&M.pause_t, b, 8);
+            M.pause_in = true;
+            M.resume_in = false;
+        }
+        break;
+    case MT_RESUME:
+        if (n >= 16) {
+            memcpy(&M.resume_t, b, 8);
+            memcpy(&M.resume_at, b + 8, 8);     // (on the host's clock: this one's)
+            M.resume_in = true;
+            M.pause_in = false;
+        }
+        break;
+    case MT_SP:
+        if (n >= 5 && M.sp_n < 16) {
+            M.sp_kind[M.sp_n] = b[0];
+            memcpy(&M.sp_amt[M.sp_n], b + 1, 4);
+            M.sp_n++;
+        }
+        break;
+    case MT_OVER:
+        q->ready = false;
+        break;
+    case MT_GET:
+    case MT_LIST_REQ:
+        from_link = li;
+        got(type, b, n);
+        from_link = 0;
+        break;
+    }
+}
+
+// a guest just in on link li (a second or third): told what the first was told on connecting
+static void greet(int li)
+{
+    uint8_t caps = 2, m = (uint8_t)M.mode, b[500];
+    p2p_link_send(li, MT_CAPS, &caps, 1);
+    p2p_link_send(li, MT_MODE, &m, 1);
+    if (M.key[0])
+        p2p_link_send(li, MT_LOBBY, b, lobby_msg(b));
+    uint8_t pk[2] = {(uint8_t)M.my_part, (uint8_t)M.my_diff};
+    p2p_link_send(li, MT_PICK, pk, 2);
+    double l = my_load >= 0 ? my_load : PLAT_LOAD_GUESS;
+    uint8_t rd[3] = {M.me_ready, M.my_folder[0] != 0, (uint8_t)(l * 10 > 255 ? 255 : l * 10 + 0.5)};
+    p2p_link_send(li, MT_READY, rd, 3);
+}
+
+// the host's roster: who's on which link now (a guest leaving moves the next one into its place: p2p.c), told to the
+// guests that know more than two
+static void host_roster(double now)
+{
+    Pl was[MP_PLAYERS];
+    uint32_t was_id[P2P_LINKS];
+    bool changed = false;
+    for (int li = 0; li < P2P_LINKS; li++)
+        changed |= p2p_link_id(li) != LK[li].id;
+    if (changed) {
+        memcpy(was, PL, sizeof(was));
+        for (int li = 0; li < P2P_LINKS; li++)
+            was_id[li] = LK[li].id;
+        __typeof__(LK[0]) was_lk[P2P_LINKS];
+        memcpy(was_lk, LK, sizeof(was_lk));
+        for (int li = 0; li < P2P_LINKS; li++) {
+            uint32_t id = p2p_link_id(li);
+            if (id == was_id[li])
+                continue;
+            int from = -1;
+            for (int k = 0; k < P2P_LINKS && id; k++)
+                if (was_id[k] == id)
+                    from = k;
+            if (from >= 0) {
+                // moved here (the one before it left): what was known of it comes along
+                LK[li] = was_lk[from];
+                PL[li + 1] = was[from + 1];
+                if (li == 0) {
+                    M.their_part = PL[1].part, M.their_diff = PL[1].diff;
+                    M.they_ready = PL[1].ready, M.they_have = PL[1].have;
+                    their_load = LK[0].load;
+                    M.theirs_in = false;
+                }
+            } else {
+                memset(&LK[li], 0, sizeof(LK[li]));
+                memset(&PL[li + 1], 0, sizeof(PL[li + 1]));
+                LK[li].id = id;
+                LK[li].load = -1;
+                PL[li + 1].part = PL[li + 1].diff = -1;
+                if (id && li >= 1) {
+                    greet(li);
+                    plat_log("mp: %s joined as player %d", p2p_link_name(li), li + 2);
+                }
+            }
+            LK[li].id = id;
+        }
+    }
+    // me and the first guest as the two-player calls have them
+    snprintf(PL[0].name, sizeof(PL[0].name), "%s", p2p_my_name());
+    PL[0].part = M.my_part, PL[0].diff = M.my_diff, PL[0].ready = M.me_ready, PL[0].have = M.my_folder[0] != 0;
+    PL[1].part = M.their_part, PL[1].diff = M.their_diff, PL[1].ready = M.they_ready, PL[1].have = M.they_have;
+    pl_n = 1;
+    for (int li = 0; li < P2P_LINKS; li++)
+        if (p2p_link_on(li)) {
+            snprintf(PL[li + 1].name, sizeof(PL[li + 1].name), "%s", p2p_link_name(li));
+            snprintf(PL[li + 1].device, sizeof(PL[li + 1].device), "%s", p2p_link_device(li));
+            pl_n = li + 2;
+        }
+    pl_me = 0;
+    // the roster out when it changes, and every two seconds
+    uint8_t r[2 + MP_PLAYERS * 51];
+    memset(r, 0, sizeof(r));
+    r[0] = (uint8_t)pl_n;
+    for (int i = 0; i < pl_n; i++) {
+        uint8_t * e = r + 2 + i * 51;
+        bool on = i == 0 || p2p_link_on(i - 1);
+        snprintf((char *)e, 32, "%s", on ? PL[i].name : "");
+        snprintf((char *)e + 32, 16, "%s", on ? PL[i].device : "");
+        e[48] = PL[i].part < 0 ? 255 : (uint8_t)PL[i].part;
+        e[49] = PL[i].diff < 0 ? 255 : (uint8_t)PL[i].diff;
+        e[50] = (uint8_t)(PL[i].ready | PL[i].have << 1 | on << 2);
+    }
+    uint32_t sum = 2166136261u;
+    for (int i = 0; i < 2 + pl_n * 51; i++)
+        sum = (sum ^ r[i]) * 16777619u;
+    if (sum != roster_sum || now - roster_t > 2) {
+        roster_sum = sum;
+        roster_t = now;
+        for (int li = 0; li < P2P_LINKS; li++)
+            if (p2p_link_on(li) && (li ? LK[li].caps : M.their_caps) >= 2) {
+                r[1] = (uint8_t)(li + 1);       // (you)
+                p2p_link_send(li, MT_ROSTER, r, 2 + pl_n * 51);
+            }
+    }
+}
+
 void mp_poll(void)
 {
     if (!p2p_is_open())
@@ -683,7 +1041,7 @@ void mp_poll(void)
         if (st == P2P_CONNECTED) {
             M.my_part = M.my_part < 0 ? 0 : M.my_part;
             M.their_caps = 0;
-            uint8_t caps = 1;           // 1: frames the quick way
+            uint8_t caps = 2;           // 1: frames the quick way; 2: more than two players (the roster)
 #if !defined(__vita__) && !defined(__EMSCRIPTEN__)
             if (!getenv("GHV_NOCAPS"))      // tests: acting as a build from before MT_CAPS
 #endif
@@ -700,8 +1058,17 @@ void mp_poll(void)
         return;
     uint8_t b[P2P_MAX_MSG];
     int type, n;
+    from_link = 0;
     for (int k = 0; k < 800 && (n = p2p_recv(&type, b, sizeof(b))) >= 0; k++)
         got(type, b, n);
+    if (p2p_hosting()) {
+        host_roster(plat_now_us() / 1e6);
+        for (int li = 1; li < P2P_LINKS; li++)
+            for (int k = 0; k < 800 && (n = p2p_link_recv(li, &type, b, sizeof(b))) >= 0; k++)
+                got_more(li, type, b, n);
+        // a battle is two players' (its attacks are thrown at "the other"): no more guests come in for one
+        p2p_set_max(M.mode == 1 ? 1 : P2P_LINKS);
+    }
     mp_frames_quick();
     frames_flush();
     feed_out();
@@ -715,16 +1082,23 @@ void mp_poll(void)
         p2p_poll();
     }
     // the host starts the song when both are ready and both have it: three and a half seconds on, on its clock
-    if (p2p_hosting() && M.me_ready && M.they_ready && M.they_have && M.my_folder[0] && M.start_at == 0) {
+    bool all = true;                    // (the other guests too, when there are more)
+    for (int li = 1; li < P2P_LINKS; li++)
+        if (p2p_link_on(li) && !(PL[li + 1].ready && PL[li + 1].have))
+            all = false;
+    if (p2p_hosting() && M.me_ready && M.they_ready && M.they_have && all && M.my_folder[0] && M.start_at == 0) {
         // on this clock (the other one turns it into its own): each loads the song as it hears, and the song's
         // time 0 is MP_LEAD after this. Long enough for the slower of the two to have loaded it, and a second over
         // (a big song on a Vita took longer than that, and that one came in with the first notes gone)
         double load = my_load >= 0 ? my_load : PLAT_LOAD_GUESS;
         if (their_load > load)
             load = their_load;
+        for (int li = 1; li < P2P_LINKS; li++)
+            if (p2p_link_on(li) && LK[li].load > load)
+                load = LK[li].load;
         double lead = load + 1.5 - MP_LEAD;
         double at = plat_now_us() / 1e6 + (lead > 3.5 ? lead : 3.5);
-        if (p2p_send(MT_START, &at, 8))
+        if (bsend(MT_START, &at, 8))
             M.start_at = at;
     }
 }
@@ -740,11 +1114,7 @@ void mp_choose(Song * s)
     snprintf(M.charter, sizeof(M.charter), "%s", s->charter);
     snprintf(M.my_folder, sizeof(M.my_folder), "%s", s->folder);
     uint8_t b[500];
-    int n = snprintf((char *)b, 100, "%s", M.key) + 1;
-    n += snprintf((char *)b + n, 100, "%s", M.name) + 1;
-    n += snprintf((char *)b + n, 100, "%s", M.artist) + 1;
-    n += snprintf((char *)b + n, 96, "%s", M.charter) + 1;
-    p2p_send(MT_LOBBY, b, n);
+    bsend(MT_LOBBY, b, lobby_msg(b));
     send_ready();
     send_pick();                        // (the guest forgets the host's part with each new pick: told it again)
 }
@@ -820,11 +1190,13 @@ void mp_started(void)
     F.out_n = F.in_n = F.in_head = 0;
     F.recent_n = 0;
     F.recent_new = false;
+    for (int i = 0; i < MP_PLAYERS; i++)
+        PL[i].qn = PL[i].qh = 0, PL[i].st_in = false;
 }
 
 void mp_send_pause(double song_t)
 {
-    p2p_send(MT_PAUSE, &song_t, 8);
+    bsend(MT_PAUSE, &song_t, 8);
 }
 
 void mp_send_resume(double song_t, double at)
@@ -833,7 +1205,7 @@ void mp_send_resume(double song_t, double at)
     double host = p2p_hosting() ? at : at + (p2p_clock() - plat_now_us() / 1e6);  // the moment on the host's clock
     memcpy(b, &song_t, 8);
     memcpy(b + 8, &host, 8);
-    p2p_send(MT_RESUME, b, 16);
+    bsend(MT_RESUME, b, 16);
 }
 
 bool mp_pause_in(double * song_t)
@@ -859,7 +1231,7 @@ void mp_send_sp(int kind, float amount)
 {
     uint8_t b[5] = {(uint8_t)kind};
     memcpy(b + 1, &amount, 4);
-    p2p_send(MT_SP, b, 5);
+    bsend(MT_SP, b, 5);
 }
 
 bool mp_sp_in(int * kind, float * amount)
@@ -889,9 +1261,9 @@ void mp_send_state(const MpState * s)
         plat_log("mp: sent score %d at %.3f", s->score, plat_now_us() / 1e6);
 #endif
     if (s->done)
-        p2p_send(MT_STATE, b, 12);      // the last word: it mustn't be lost
+        bsend(MT_STATE, b, 12);      // the last word: it mustn't be lost
     else
-        p2p_send_fast(MT_STATE, b, 12);
+        bsend_fast(MT_STATE, b, 12);
 }
 
 const MpState * mp_their_state(void)
@@ -903,7 +1275,7 @@ void mp_song_over(void)
 {
     M.me_ready = false;
     M.start_at = 0;
-    p2p_send(MT_OVER, NULL, 0);
+    bsend(MT_OVER, NULL, 0);
     send_ready();
 }
 
@@ -958,9 +1330,11 @@ void mp_set_mode(int mode)
     if (!p2p_hosting() && mp_active())
         return;                         // (the host chooses)
     M.mode = (mode % 3 + 3) % 3;
+    if (M.mode == 1 && multi_host())
+        M.mode = mode > M.mode ? 2 : 0;     // (a battle is two players': skipped while there are more)
     uint8_t m = (uint8_t)M.mode;
     if (mp_active())
-        p2p_send(MT_MODE, &m, 1);
+        bsend(MT_MODE, &m, 1);
 }
 
 int mp_mode(void)
@@ -982,3 +1356,85 @@ int mp_attack_in(void)
     memmove(M.atk_in, M.atk_in + 1, sizeof(int) * --M.atk_n);
     return a;
 }
+
+// ---- the players: 0 the host, then its guests (two players with no roster: the host and the one guest)
+
+static int them(void)
+{
+    return p2p_hosting() ? 1 : 0;
+}
+
+int mp_players(void)
+{
+    if (!mp_active())
+        return 1;
+    return pl_n > 2 ? pl_n : 2;
+}
+
+int mp_me(void)
+{
+    if (p2p_hosting())
+        return 0;
+    return pl_n && pl_me >= 0 ? pl_me : 1;
+}
+
+bool mp_player_on(int p)
+{
+    if (p < 0 || p >= mp_players())
+        return false;
+    if (p == mp_me() || p == them())
+        return true;
+    if (p2p_hosting())
+        return p2p_link_on(p - 1);
+    return PL[p].name[0] != 0;
+}
+
+const char * mp_player_name(int p)
+{
+    if (p == mp_me())
+        return p2p_my_name();
+    if (p == them())
+        return p2p_other();
+    return p >= 0 && p < MP_PLAYERS ? PL[p].name : "";
+}
+
+void mp_player_pick(int p, int * part, int * diff)
+{
+    if (p == mp_me())
+        *part = M.my_part, *diff = M.my_diff;
+    else if (p == them())
+        *part = M.their_part, *diff = M.their_diff;
+    else if (p >= 0 && p < MP_PLAYERS)
+        *part = PL[p].part, *diff = PL[p].diff;
+    else
+        *part = *diff = -1;
+}
+
+bool mp_player_ready(int p)
+{
+    if (p == mp_me())
+        return M.me_ready;
+    if (p == them())
+        return M.they_ready;
+    return p >= 0 && p < MP_PLAYERS && PL[p].ready;
+}
+
+const MpState * mp_player_state(int p)
+{
+    if (p == them())
+        return mp_their_state();
+    return p >= 0 && p < MP_PLAYERS && p != mp_me() && PL[p].st_in ? &PL[p].st : NULL;
+}
+
+bool mp_player_frame_in(int p, RFrame * f)
+{
+    if (p == them())
+        return mp_frame_in(f);
+    if (p < 0 || p >= MP_PLAYERS || !PL[p].qn)
+        return false;
+    *f = PL[p].q[PL[p].qh];
+    PL[p].qh = (PL[p].qh + 1) % FR_PQ;
+    PL[p].qn--;
+    return true;
+}
+

@@ -8,6 +8,8 @@
 
 #define P2P_PORT 47776          // the first of four tried (a second copy of the game on the same machine takes the next)
 #define P2P_MAX_MSG 1200        // a message's most bytes
+#define P2P_LINKS 3             // a host's guests at most (four players)
+#define P2P_CAPS 1              // what this build's connection can do: 1 more than two players (a host's guests)
 
 typedef struct {
     char name[32];              // its player
@@ -54,3 +56,18 @@ bool p2p_room_join(const char * typed_code);       // false: not a code
 int p2p_room(char * code, int size);               // 0 none, 1 hosting, 2 joining; the code
 const char * p2p_room_status(void);                // what's happening, to show
 bool p2p_relayed(void);                            // connected through the relay (slower: songs copy slowly)
+// more than two players: a host takes up to `guests` (1-3) guests, each on a link (0..P2P_LINKS-1); the calls above
+// talk to link 0. A guest has link 0 only. A link's id stays the same while it's connected (the players told apart by it)
+void p2p_set_max(int guests);
+bool p2p_link_on(int i);
+uint32_t p2p_link_id(int i);               // 0: none
+int p2p_link_caps(int i);                  // its build's P2P_CAPS (0: an older one: two players only)
+const char * p2p_link_name(int i);
+const char * p2p_link_device(int i);
+bool p2p_link_send(int i, int type, const void * data, int len);
+void p2p_link_send_fast(int i, int type, const void * data, int len);
+int p2p_link_recv(int i, int * type, void * buf, int max);
+int p2p_link_backlog(int i);
+double p2p_link_ping_ms(int i);
+bool p2p_link_relayed(int i);
+const char * p2p_my_name(void);

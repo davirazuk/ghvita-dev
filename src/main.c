@@ -44,6 +44,7 @@
 
 static bool mp_picking;             // the song list picks the lobby's song (PLAY TOGETHER)
 static bool mp_round;               // a song played together is on (its results go back to the lobby)
+static int mp_rp[3], mp_rn;          // the other players this song (mp's numbers), in game_net_join's order
 // TWO ON THIS DEVICE: the next song picked has a second player on a controller (their mode, part and difficulty)
 static bool duo_armed, quad_armed;
 static int duo_count = 2;
@@ -9113,7 +9114,13 @@ static void mp_address_typed(const char * t)
     if (p2p_room_join(t)) {
         mp_by_code = false;
         mp_say("Joining the room...");
-    } else if (p2p_parse_code(t, &ip, &port)) {
+    }
+#ifdef __EMSCRIPTEN__
+    else
+        mp_say("In the browser it's a room code (six letters and numbers, like K7Q2MX): the host's Host a game online shows it");
+    (void)ip, (void)port;
+#else
+    else if (p2p_parse_code(t, &ip, &port)) {
         p2p_connect_code(ip, port);
         mp_by_code = true;
         mp_code_t = now_s;
@@ -9123,6 +9130,7 @@ static void mp_address_typed(const char * t)
         mp_say("Connecting...");
     } else
         mp_say("That's not a room code (six letters and numbers, like K7Q2MX) or an address (like 192.168.1.5)");
+#endif
 }
 
 // the round's over (the song finished, or quit): the other told, the lobby again
@@ -9362,7 +9370,11 @@ static void multi_screen(void)
                                      : i == n + 1 ? "Type a room code (or an address)..." : "Two on this device (a controller each)...",
                       70, y + 8, 20, on ? WHITE : RGBA(200, 200, 210, 255), ALIGN_LEFT);
     }
+#ifdef __EMSCRIPTEN__
+    if (false) {                        // (a page hears no one nearby: rooms only)
+#else
     if (!n && p2p_is_open()) {
+#endif
         float k = 0.6f + 0.4f * sinf((float)(now_s - opened) * 3);
         font_draw_fit(res.ui, "Looking for other devices nearby...", 60, 142 + rows * 44 + 8, 18, 460,
                       RGBA(200, 200, 210, (int)(255 * k)), ALIGN_LEFT);
@@ -9378,23 +9390,34 @@ static void multi_screen(void)
         font_draw_shadow(res.title, code, 578, y + 24, 52, RGBA(255, 222, 120, 255), ALIGN_LEFT);
         y += 92;
         if (room == 1)
-            y += draw_wrapped("Give this code to the other player (a message, a call). On their PLAY TOGETHER they pick "
-                              "Type a room code and type it. Any Wi-Fi or phone data, anywhere.", 578, y, 17, 324, 5,
-                              RGBA(225, 225, 230, 255)) + 10;
+            y += draw_wrapped("Give this code to the others (up to three more players: a message, a call). On their PLAY "
+                              "TOGETHER they pick Type a room code and type it. Any Wi-Fi or phone data, anywhere, the "
+                              "browser too.", 578, y, 17, 324, 5, RGBA(225, 225, 230, 255)) + 10;
         float k = 0.6f + 0.4f * sinf((float)now_s * 3);
         draw_wrapped(p2p_room_status(), 578, y, 18, 324, 3, RGBA(150, 220, 255, (int)(255 * k)));
     } else {
+#ifdef __EMSCRIPTEN__
+        static const char * const how[] = {
+            "In the browser: one picks Host a game online and gives the others the code it shows; they pick Type a room "
+            "code. Up to four players, with the Vita, phone and PC game too.",
+            "(Two on this device works here as well.)",
+        };
+#else
         static const char * const how[] = {
             "Same Wi-Fi, or one on the other's phone hotspot: open PLAY TOGETHER on both and pick the other one here.",
-            "Far apart, on any Wi-Fi or phone data: one picks Host a game online and gives the other the code it shows.",
+            "Far apart, on any Wi-Fi or phone data: one picks Host a game online and gives the others the code it shows "
+            "(up to four players).",
         };
+#endif
         for (int i = 0; i < 2; i++)
             y += draw_wrapped(how[i], 578, y, 18, 324, 4, RGBA(225, 225, 230, 255)) + 10;
     }
     snprintf(t, sizeof(t), "This one: %s", player_name(player_current()));
     font_draw_fit(res.ui, t, 578, 380, 20, 324, RGBA(255, 236, 190, 255), ALIGN_LEFT);
+#ifndef __EMSCRIPTEN__
     snprintf(t, sizeof(t), "Address: %s", p2p_is_open() ? me : "no network");
     font_draw_fit(res.ui, t, 578, 410, 20, 324, RGBA(255, 236, 190, 255), ALIGN_LEFT);
+#endif
     if (waiting && mp_by_code) {
         // the other one may still be typing this one's code: say so, and how long it's been
         float k = 0.6f + 0.4f * sinf((float)now_s * 3);
@@ -9445,7 +9468,7 @@ static void mp_auto(void)
     static int role = -1;
     if (role < 0) {
         const char * e = getenv("GHV_MPAUTO");
-        role = !e ? 0 : !strcmp(e, "host") ? 1 : 2;
+        role = !e ? 0 : !strcmp(e, "host") ? 1 : !strcmp(e, "roomhost") ? 3 : !strcmp(e, "roomjoin") ? 4 : 2;
         if (role) {
             p2p_open(player_name(player_current()));
             go(S_MULTI);
@@ -9453,19 +9476,63 @@ static void mp_auto(void)
     }
     if (!role)
         return;
+    // a room (far away, through the relay): the host writes its code to GHV_MPROOMFILE, the guests read it there
+    static bool roomed;
+    const char * rf = getenv("GHV_MPROOMFILE");
+    if (role == 3 && !roomed && rf) {
+        char code[16];
+        if (p2p_room_host(code, sizeof(code))) {
+            FILE * f = fopen(rf, "w");
+            if (f) {
+                fprintf(f, "%s\n", code);
+                fclose(f);
+            }
+            roomed = true;
+            plat_log("mpauto: hosting room %s", code);
+        }
+    }
+    if (role == 4 && !roomed && rf) {
+        FILE * f = fopen(rf, "r");
+        char code[16] = "";
+        if (f) {
+            if (!fgets(code, sizeof(code), f))
+                code[0] = 0;
+            fclose(f);
+        }
+        code[strcspn(code, "\r\n")] = 0;
+        if (code[0] && p2p_room_join(code)) {
+            roomed = true;
+            plat_log("mpauto: joining room %s", code);
+        }
+    }
+    if (role >= 3) {
+        static double said;
+        if (now_s - said > 3) {
+            said = now_s;
+            plat_log("mpauto: room says \"%s\"", p2p_room_status());
+        }
+        role = mp_active() ? (role == 3 ? 1 : 5) : role;
+    }
     static double tried;
     if (role == 2 && !mp_active() && p2p_state() != P2P_CONNECTING && now_s - tried > 1) {
-        P2PPeer pe[4];
-        if (p2p_peers(pe, 4) > 0) {
+        P2PPeer pe[8];
+        int np = p2p_peers(pe, 8), best = -1;
+        for (int i = 0; i < np; i++)            // (the host: the first copy started, on the first port)
+            if (best < 0 || pe[i].port < pe[best].port)
+                best = i;
+        if (best >= 0) {
             tried = now_s;
-            p2p_connect(pe[0].ip, pe[0].port);
-            plat_log("mpauto: connecting to %s", pe[0].name);
+            p2p_connect(pe[best].ip, pe[best].port);
+            plat_log("mpauto: connecting to %s on port %d", pe[best].name, pe[best].port);
         }
     }
     if (!mp_active() || screen != S_MLOBBY)
         return;
+    if (role == 5)
+        role = 2;                       // (in the room: a guest as any other)
     static bool picked;
-    if (role == 1 && !picked) {
+    int want_n = getenv("GHV_MPPLAYERS") ? atoi(getenv("GHV_MPPLAYERS")) : 2;
+    if (role == 1 && !picked && mp_players() >= want_n) {
         const char * want = getenv("GHV_MPSONG");
         for (int i = 0; want && i < songs_count(); i++)
             if (strstr(songs_get(i)->folder, want)) {
@@ -9579,12 +9646,21 @@ static void lobby_screen(void)
             mp_load_took(plat_now_us() / 1e6 - load0);
             mp_started();
             {
-                // their highway beside this one's (not in a battle, nor when either of you sings)
-                int tp, td;
-                mp_their_pick(&tp, &td);
-                if (tp >= 0 && tp != PART_VOCALS && td >= 0)
-                    if (game_net_highway(tp, td, mp_mode()))
-                        game_net_fast(mp_fast());
+                // each other player's highway beside this one's (not in a battle, nor for a singer): "them" of two
+                // players first, then the rest in the host's order
+                mp_rn = 0;
+                int th = p2p_hosting() ? 1 : 0;
+                for (int k = -1; k < mp_players() && mp_rn < 3; k++) {
+                    int p = k < 0 ? th : k;
+                    if ((k >= 0 && p == th) || p == mp_me() || !mp_player_on(p))
+                        continue;
+                    int tp, td;
+                    mp_player_pick(p, &tp, &td);
+                    mp_rp[mp_rn] = p;
+                    game_net_join(mp_rn, mp_player_name(p), tp >= 0 && td >= 0 ? tp : PART_VOCALS, td, mp_mode());
+                    mp_rn++;
+                }
+                game_net_fast(mp_fast());
             }
             game_sync(start + MP_LEAD);
             mp_round = true;
@@ -9616,7 +9692,15 @@ static void lobby_screen(void)
         gfx_end();
         return;
     }
-    snprintf(t, sizeof(t), "With %s (%s)   %.0f ms", p2p_other(), p2p_other_device(), p2p_ping_ms());
+    if (mp_players() > 2) {
+        // more than two: how many, and the slowest link's ping (a host's guests each have one; a guest's is the host's)
+        double worst = p2p_ping_ms();
+        for (int li = 1; li < P2P_LINKS; li++)
+            if (p2p_link_on(li) && p2p_link_ping_ms(li) > worst)
+                worst = p2p_link_ping_ms(li);
+        snprintf(t, sizeof(t), "%d players   %.0f ms", mp_players(), worst);
+    } else
+        snprintf(t, sizeof(t), "With %s (%s)   %.0f ms", p2p_other(), p2p_other_device(), p2p_ping_ms());
     font_draw_fit(res.ui, t, SCREEN_W - 30, 30, 20, 420, RGBA(200, 220, 255, 255), ALIGN_RIGHT);
     panel(40, 96, 880, 380);
     static const char * names[L_ROWS] = {"Song", "Mode", "Your part", "Difficulty", "Ready", "Share songs", "Leave"};
@@ -9637,7 +9721,7 @@ static void lobby_screen(void)
             if (mp_song_name()[0])
                 snprintf(t, sizeof(t), "%s - %s", mp_song_name(), mp_song_artist());
             else
-                snprintf(t, sizeof(t), "%s", host ? "Choose one (X)" : "The other one's choosing...");
+                snprintf(t, sizeof(t), "%s", host ? "Choose one (X)" : mp_players() > 2 ? "The host is choosing..." : "The other one's choosing...");
         } else if (i == L_MODE)
             snprintf(t, sizeof(t), host ? "<  %s  >" : "%s", modes[mp_mode()]);
         else if (i == L_PART && s)
@@ -9654,12 +9738,29 @@ static void lobby_screen(void)
     // the other one, and the song on its way here
     int tp, td;
     mp_their_pick(&tp, &td);
-    char them[120] = "";
-    if (tp >= 0 && tp < PART_COUNT && td >= 0 && td < DIFF_COUNT)
+    char them[400] = "";
+    bool all_ready = mp_they_ready();
+    if (mp_players() > 2) {
+        // everyone else on the one line, each with their part and whether they're ready
+        int at = 0;
+        for (int p = 0; p < mp_players(); p++) {
+            if (p == mp_me() || !mp_player_on(p))
+                continue;
+            int pp, pd;
+            mp_player_pick(p, &pp, &pd);
+            bool rd = mp_player_ready(p);
+            all_ready &= rd;
+            at += snprintf(them + at, sizeof(them) - (size_t)at, "%s%s: %s %s%s", at ? "   \xC2\xB7   " : "", mp_player_name(p),
+                           pp >= 0 && pp < PART_COUNT ? part_name(pp) : "...", pd >= 0 && pd < DIFF_COUNT ? diff_name(pd) : "",
+                           rd ? ", READY" : "");
+            if (at >= (int)sizeof(them) - 1)
+                break;
+        }
+    } else if (tp >= 0 && tp < PART_COUNT && td >= 0 && td < DIFF_COUNT)
         snprintf(them, sizeof(them), "%s: %s, %s%s", p2p_other(), part_name(tp), diff_name(td), mp_they_ready() ? ", READY" : "");
     else
         snprintf(them, sizeof(them), "%s is here", p2p_other());
-    font_draw_fit(res.ui, them, 72, 422, 20, 820, mp_they_ready() ? RGBA(130, 235, 130, 255) : RGBA(220, 220, 225, 255), ALIGN_LEFT);
+    font_draw_fit(res.ui, them, 72, 422, 20, 820, all_ready ? RGBA(130, 235, 130, 255) : RGBA(220, 220, 225, 255), ALIGN_LEFT);
     char in[96], out[96];
     int ip, op, q;
     if (mp_transfer(in, sizeof(in), &ip, out, sizeof(out), &op, &q)) {
@@ -9824,6 +9925,11 @@ static void mp_frame(void)
             st.done = true;
             mp_send_state(&st);
         }
+        for (int r = 0; r < mp_rn; r++) {
+            const MpState * ps = mp_player_state(mp_rp[r]);
+            if (ps)
+                game_net_state(r, ps->score, ps->streak, ps->rock, ps->pct, ps->done, ps->failed, ps->out && !ps->done);
+        }
         const MpState * th = mp_their_state();
         if (th) {
             game_versus_update(th->score, th->streak, th->rock, th->pct, th->done);
@@ -9833,11 +9939,23 @@ static void mp_frame(void)
                 // the results as the other's last word has them: who won decided on both by the same two scores
                 result.rival_score = th->score;
                 result.rival_pct = th->pct;
+                bool all_done = th->done;
+                // more than two: the best of the others is the one to beat
+                for (int r = 0; r < mp_rn; r++) {
+                    const MpState * ps = mp_player_state(mp_rp[r]);
+                    if (!ps || !mp_player_on(mp_rp[r]))
+                        continue;
+                    all_done &= ps->done;
+                    if (ps->score > result.rival_score) {
+                        result.rival_score = ps->score;
+                        result.rival_pct = ps->pct;
+                    }
+                }
                 if (result.versus && result.versus != 4 && !result.knockout)
-                    result.versus = result.score > th->score ? 1 : result.score < th->score ? 2 : 3;
+                    result.versus = result.score > result.rival_score ? 1 : result.score < result.rival_score ? 2 : 3;
                 if (result.battle && !result.knockout)
                     result.battle = result.score >= th->score ? 1 : 2;
-                mp_final_in = th->done;
+                mp_final_in = all_done;
             }
         }
         // a pause on either pauses both; the resume on either resumes both, at one moment, from one place
@@ -9867,8 +9985,11 @@ static void mp_frame(void)
                 if (in_song)
                     mp_send_frame(&f);
             mp_frames_quick();          // (out now: a frame sooner on their screen)
-            while (mp_frame_in(&f))
-                game_net_frame_in(&f);
+            for (int r = 0; r < mp_rn; r++)
+                while (mp_player_frame_in(mp_rp[r], &f))
+                    game_net_frame_in_from(r, &f);
+            while (mp_rn == 0 && mp_frame_in(&f))
+                ;                       // (no other players' highways: theirs aren't kept)
         }
         // co-op's one Star Power bar, both ways
         int kind;
