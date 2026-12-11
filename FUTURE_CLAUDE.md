@@ -1686,3 +1686,22 @@ extracted AppImage (build 894).
   * Test harness: GHV_MPAUTO=host|join|roomhost|roomjoin, GHV_MPPLAYERS (host waits for n), GHV_MPSONG, GHV_MPMODE,
     GHV_MPROOMFILE, GHV_P2P_LOOPBACK=1, GHV_REALPACE=1 without GHV_FIXED; each copy its own GHV_DATA copy.
   * tools/web/stubs.c: curl_easy_setopt/getinfo defined as (name)(...) - newer curl headers make them macros.
+- BAND, 2026-12-10 late (user on 897: "same issues with the animations, unnatural vocalist", "cut the animations in
+  the middle and teleport", "the hand still fucks in the solo but differently", "lightning is bad still"):
+  * GHV_POSEJERK=<model> logs the drawn pose's mean bone second difference per pose (after the ease): spikes are the
+    motion's corners. Crazy Train singer: sharp >0.10 40 -> 22, >0.05 139 -> 92.
+  * Singer: settled on one loop (mic 0 or 1) her frames go on the Catmull-Rom spline (fp/fn across bar joins); each
+    loop's last quarter blends into its first pose (mic-down 12..15 -> frame 32; last singing bar 24..31 -> frame 0):
+    the wraps were the big jumps (fa 47 -> 32 every 2.4 s). Moment fades 0.5 -> 0.75 s and eased (ease_keep 0.72).
+  * Moments overlapping (146 of 853 consecutive pairs, up to 48 s: short ones inside long solos): disc_perf_pose
+    blends the top one over the one still going under it (perf_pose_one/perf_on), not over the loop.
+  * Solo fret hand: in a moment the fret arm is now the baked layers (chart's place) carried with the moment's guitar
+    (pre-moment groove frames pre_fa/pre_fb for ga/gb); the capture's own arm sank into a Les Paul body. GHV_MOMENTARM
+    = the capture's arm. Checked close and wide (shoulder attached in the crouched shred poses).
+  * Guitar/bass own loop wrap (step ns-1 -> 0) eased 0.2 s (keep 0.8): Plug In Baby bassist big turns 18 -> 8.
+  * Lightning: draw_rail_lightning() - Star Power bolts along both highway rails (outward/up only, 3 a side, 14 Hz),
+    the venue Tesla arcs stay; Flashes reduced dims, off removes. GHV_NORAILBOLTS.
+  * Adaptive extras (vita_lite) on every platform, thresholds relative to the 30/60 target (GHV_NO_ADAPT build flag).
+  * Browser canvas sized to its CSS box (no FULLSCREEN_DESKTOP under emscripten) - checked in headless Firefox with a
+    test page forcing preserveDrawingBuffer and posting canvas.toDataURL to a local server ($S/srv.py pattern).
+- NEXT: drummer/bassist moments positions ("positioned bad"), more singer life (facial), Vita card logs.
