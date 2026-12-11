@@ -4059,14 +4059,8 @@ int disc_drum_bones(const DiscDrum * dd)
     return dd ? dd->s.n : 0;
 }
 
-float disc_perf_pose(DiscDrum * dd, double t, float * mats)
+static float perf_pose_one(DiscDrum * dd, int i, double t, float * mats)
 {
-    if (!dd || t < dd->at[0])
-        return 0;
-    // the latest started that's still going (a long one can be under a short one that's over)
-    int i = dd->n - 1;
-    while (i > 0 && (t < dd->at[i] || (dd->len[i] >= 0 && t >= dd->at[i] + dd->len[i])))
-        i--;
     double into = t - dd->at[i];
     float f = (float)(into * 60 * dd->rate[i]), w = 1;
     int nf = clip_frames(&dd->c[i]);
@@ -4081,7 +4075,7 @@ float disc_perf_pose(DiscDrum * dd, double t, float * mats)
         double left = dd->len[i] - into;
         if (left <= 0)
             return 0;
-        float fade = (float)fmin(0.50, dd->len[i] / 3.0);
+        float fade = (float)fmin(0.75, dd->len[i] / 3.0);     // (0.5 s still showed as a lurch: measured)
         fade = fade < 0.12f ? 0.12f : fade;
         w = (float)fmin(1.0, fmin(into, left) / fade);
         w = w * w * (3 - 2 * w);              // eased, not a straight ramp
@@ -4134,6 +4128,44 @@ float disc_perf_pose(DiscDrum * dd, double t, float * mats)
                 mats[bn * 12 + r * 4 + c] = sg[r] * out[bn][r * 4 + c] * sg[c];
             mats[bn * 12 + r * 4 + 3] = sg[r] * (out[bn][r * 4 + 3] - o[r]);
         }
+    return w;
+}
+
+
+// a cue going at t (started, not yet over)
+static bool perf_on(const DiscDrum * dd, int i, double t)
+{
+    return t >= dd->at[i] && (dd->len[i] < 0 || t < dd->at[i] + dd->len[i]);
+}
+
+float disc_perf_pose(DiscDrum * dd, double t, float * mats)
+{
+    if (!dd || t < dd->at[0])
+        return 0;
+    // the latest started that's still going (a long one can be under a short one that's over)
+    int i = dd->n - 1;
+    while (i > 0 && !perf_on(dd, i, t))
+        i--;
+    float w = perf_pose_one(dd, i, t, mats);
+    // One coming in or going out over another still going (a long solo with a short moment in it: one in six of World
+    // Tour's follow on so): from that one, not from the loop. The long one vanished the moment the short began and
+    // came back at full strength when it ended (the user: "they cut the animations in the middle and teleport")
+    if (w < 0.999f) {
+        int j = i - 1;
+        while (j >= 0 && !perf_on(dd, j, t))
+            j--;
+        static float under[BBONES * 12];
+        float wj = j >= 0 && dd->s.n <= BBONES ? perf_pose_one(dd, j, t, under) : 0;
+#ifndef __vita__
+        if (getenv("GHV_NOMOMENTSTACK"))
+            wj = 0;                     // tests: the old cut
+#endif
+        if (wj > 0.001f) {
+            for (int k = 0; k < dd->s.n * 12; k++)
+                mats[k] = under[k] + (mats[k] - under[k]) * w;
+            w = wj + (1 - wj) * w;
+        }
+    }
     return w;
 }
 

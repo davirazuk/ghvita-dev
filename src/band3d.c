@@ -1924,6 +1924,7 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
     }
 #undef BODY
 #undef BODY2
+
 #ifndef __vita__
     if (getenv("GHV_TRACK") && m->lbones && m->nbones == 128)
     {
@@ -2053,6 +2054,35 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
                     for (int q = 0; q < 12; q++)
                         M[bn][q] = m->prev[bn][q] + (M[bn][q] - m->prev[bn][q]) * k;
             }
+#ifndef __vita__
+            {
+                // tests (GHV_POSEJERK=<name part>): how sharply that model's bones turn this frame - the mean of each bone's
+                // second difference of place over the last three poses (metres); corners in the motion show as spikes
+                static int jerk = -1;
+                static const char * want;
+                if (jerk < 0) {
+                    want = getenv("GHV_POSEJERK");
+                    jerk = want != NULL;
+                }
+                if (jerk && strstr(m->name, want) && m->nbones <= 256) {
+                    static float h[2][256][3];
+                    static int have;
+                    double sum = 0;
+                    for (int b = 0; b < m->nbones; b++) {
+                        float x = M[b][3], y = M[b][7], z = M[b][11];
+                        if (have >= 2)
+                            sum += sqrt((x - 2 * h[1][b][0] + h[0][b][0]) * (x - 2 * h[1][b][0] + h[0][b][0]) +
+                                        (y - 2 * h[1][b][1] + h[0][b][1]) * (y - 2 * h[1][b][1] + h[0][b][1]) +
+                                        (z - 2 * h[1][b][2] + h[0][b][2]) * (z - 2 * h[1][b][2] + h[0][b][2]));
+                        h[0][b][0] = h[1][b][0], h[0][b][1] = h[1][b][1], h[0][b][2] = h[1][b][2];
+                        h[1][b][0] = x, h[1][b][1] = y, h[1][b][2] = z;
+                    }
+                    if (have >= 2)
+                        fprintf(stderr, "jerk %s %.3f %.5f\n", m->name, d->stamp, sum / m->nbones);
+                    have++;
+                }
+            }
+        #endif
             if (m->nbones == 128 && !headsnap) {
                 // the head eased on its own (World Tour's skeleton: the head 6, its face 63-92, the hair and hats
                 // 95-103): each drum's stroke, each strum's frames hold the head their own way, and a fast part

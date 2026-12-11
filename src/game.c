@@ -4881,11 +4881,68 @@ static void draw_band(double beat)
                     d3.w2 = (float)(p16 - floor(p16)) * (1 - d3.wb) + (float)(p32 - floor(p32)) * d3.wb;
                     if (d3.w2 < 0.001f)
                         d3.w2 = 0.001f;         // (0 is "no second pair")
+                    bool settled = bp->mic >= 0.999f || bp->mic <= 0.001f;
+#ifndef __vita__
+                    settled = settled && !getenv("GHV_SINGLINEAR");     // tests: the straight-line way, to compare
+#endif
+                    if (settled) {
+                        // On one loop (the mic up singing, or down), its frames on a curve through each, as the
+                        // guitarists' groove is: World Tour's own poses still, every one, but moved through smoothly.
+                        // In straight lines from one to the next (16 a bar with the mic down, 32 singing: one every
+                        // 0.07-0.15 s) she cornered at each, a dozen times a second - the robot the user saw ("unnatural
+                        // vocalist animations"). The singing bars run on into each other, so the curve runs across them
+                        int a, b, pv, nx;
+                        if (bp->mic > 0.5f) {
+                            int pbar = (bar + nb - 1) % nb, pbase = pbar ? 64 + (pbar - 1) * 32 : 0;
+                            a = base + i32;
+                            b = i32 < 31 ? base + i32 + 1 : nbase;
+                            pv = i32 > 0 ? base + i32 - 1 : pbase + 31;
+                            nx = i32 < 30 ? base + i32 + 2 : i32 == 30 ? nbase : nbase + 1;
+                            d3.alt_a = d3.alt_b = alt3;
+                            d3.wb = (float)(p32 - floor(p32));
+                        } else {
+                            a = 32 + i16;
+                            b = 32 + (i16 + 1) % 16;
+                            pv = 32 + (i16 + 15) % 16;
+                            nx = 32 + (i16 + 2) % 16;
+                            d3.alt_a = d3.alt_b = false;
+                            d3.wb = (float)(p16 - floor(p16));
+                        }
+                        d3.fa = a, d3.fb = b, d3.fp = pv, d3.fn = nx;
+                        d3.fa2 = a, d3.fb2 = b, d3.fp2 = pv, d3.fn2 = nx;
+                        d3.w2 = 0;
+                        d3.spline = true;
+                        // Each loop closed on itself: World Tour's bars don't end where they begin, so the wrap was a
+                        // jump - the mic-down loop's every 2.4 s, the singing's every eight bars (measured: the biggest
+                        // turns in her motion outside the moments were those). The last quarter now eases into the
+                        // first pose, and the loop comes round exactly where it starts
+                        float close = -1;
+                        int first = 32;
+                        if (bp->mic > 0.5f && bar == nb - 1 && i32 >= 24)
+                            close = (float)((p32 - floor(p32 / 32) * 32 - 24) / 8), first = 0;
+                        else if (bp->mic <= 0.5f && i16 >= 12)
+                            close = (float)((p16 - floor(p16 / 16) * 16 - 12) / 4), first = 32;
+#ifndef __vita__
+                        if (getenv("GHV_NOLOOPCLOSE"))
+                            close = -1;     // tests: the loops as they were
+#endif
+                        if (close >= 0) {
+                            close = close < 0 ? 0 : close > 1 ? 1 : close;
+                            // (the loop's own frame to its next on the one pair, its first pose held on the other)
+                            d3.fa = a, d3.fa2 = b;
+                            d3.fb = d3.fb2 = first;
+                            d3.alt_b = d3.alt_a;
+                            d3.w2 = d3.wb < 0.001f ? 0.001f : d3.wb;
+                            d3.wb = close * close * (3 - 2 * close);
+                            d3.spline = false;
+                        }
+                    }
                 }
             }
             // their moment in the song (World Tour's band_playclip: a jam together, a kick, the singer at the camera):
             // its pose mixed over their own moves, in and out of it over a half second
-            bool moment = false;
+            bool moment = false, moment_fading = false;
+            int pre_fa = d3.fa, pre_fb = d3.fb;        // (the groove's frames, before a moment takes them over)
             if (r >= 1 && G.perf[r] && jump_f < 0 && G.t > 0 && disc_drum_bones(G.perf[r]) <= band3d_bones(m3)) {
                 float * live = band3d_live(m3);
                 float w = live ? disc_perf_pose(G.perf[r], G.t + BAND_LEAD, live) : 0;
@@ -4905,6 +4962,7 @@ static void draw_band(double beat)
                     d3.alt_b = false;
                     d3.nod *= 1 - w;
                     moment = true;
+                    moment_fading = w < 0.999f;
                 }
             }
             if (r >= 2 && jump_f < 0 && f < 48 && band3d_has_hands(m3)) {
@@ -4979,8 +5037,8 @@ static void draw_band(double beat)
                 bp->chord_w = fminf(1, bp->chord_w + 0.3f * G.fstep);       // a finger's down in about 50 ms
                 if (getenv("GHV_HANDLOG"))     // tests: what the fret hand's doing
                     fprintf(stderr, "hand r%d t%.3f frets%02x shape%x/%x w%.2f fret%.2f strum%.2f\n", r, G.t, frets, bp->chord_a, bp->chord_b, bp->chord_w, bp->hand_fret, bp->strum_pos);
-                d3.hands.ga = d3.fa / 3;
-                d3.hands.gb = d3.fb / 3;
+                d3.hands.ga = pre_fa / 3;
+                d3.hands.gb = pre_fb / 3;
                 d3.hands.fret = bp->hand_fret;
 #ifndef __vita__
                 if (getenv("GHV_FRET"))         // tests: the fret hand held at this place along the neck (0..3)
@@ -4989,7 +5047,15 @@ static void draw_band(double beat)
                 d3.hands.ca = bp->chord_a;
                 d3.hands.cb = bp->chord_b;
                 d3.hands.wc = bp->chord_w;
-                if (moment) {
+                static int moment_arm = -1;
+                if (moment_arm < 0) {
+#ifndef __vita__
+                    moment_arm = getenv("GHV_MOMENTARM") != NULL;     // tests: the capture's own fret arm
+#else
+                    moment_arm = 0;
+#endif
+                }
+                if (moment && moment_arm) {
                     // a moment's arm is its own (the layers would drag it back to the chart's place on the neck); the
                     // fingers still curl round the neck as the notes ask
                     d3.hands.ga = d3.hands.gb = -1;
@@ -5295,10 +5361,7 @@ static void draw_band(double beat)
                 if (src == 4 && bp->anim_src == 4 && sing_bar != bp->sing_was && bp->sing_was >= 0) {
                     int nb = band3d_sing_bars(m3);
                     if (nb > 1 && sing_bar != (bp->sing_was + 1) % nb) {
-                        bp->ease_until = G.t + 0.30;
-                        bp->ease_keep = 0.86f;
-                    } else if (nb > 1 && sing_bar == 0) {
-                        bp->ease_until = G.t + 0.30;        // the wrap: the clip's end to its start
+                        bp->ease_until = G.t + 0.30;        // (a jump: a seek. The wrap's closed in the loop itself)
                         bp->ease_keep = 0.86f;
                     }
                 }
@@ -5312,6 +5375,16 @@ static void draw_band(double beat)
             }
             d3.ease = G.t < bp->ease_until;
             d3.ease_keep = bp->ease_keep;
+#ifndef __vita__
+            if (getenv("GHV_NOFADEEASE"))
+                moment_fading = false;          // tests: the fades as they were
+#endif
+            if (moment_fading) {
+                // a moment coming in or going out: two moving poses mixed in a straight line jolt where they move apart
+                // (most of the sharp turns left in the singer's motion were in those fades): followed, not snapped to
+                d3.ease = true;
+                d3.ease_keep = 0.72f;
+            }
             band3d_begin(!(cine && G.venue3d));        // in the venue's model they share its depth
 #ifndef __vita__
             if (getenv("GHV_POSLOG"))
