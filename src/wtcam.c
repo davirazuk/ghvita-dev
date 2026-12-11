@@ -235,7 +235,27 @@ static int note_index(int note)
 }
 
 // the next note after this one, as often as World Tour's own songs follow it so
-static int next_note(int prev, bool in_solo)
+// who's busiest through the song (game.c's wtcam_busy: a member every half second, -1 nobody standing out)
+static int8_t * busy_at;
+static int busy_n;
+
+void wtcam_busy(const int8_t * who, int n)
+{
+    free(busy_at);
+    busy_at = n > 0 ? malloc((size_t)n) : NULL;
+    busy_n = busy_at ? n : 0;
+    if (busy_at)
+        memcpy(busy_at, who, (size_t)n);
+}
+
+// a camera note's member (0 drums, 1 singer, 2 guitar, 3 bass; -1 none)
+static int note_member(int note)
+{
+    return note >= 8 && note <= 11 ? 2 : note >= 13 && note <= 16 ? 1 : note >= 18 && note <= 21 ? 3
+           : note >= 23 && note <= 26 ? 0 : -1;
+}
+
+static int next_note(int prev, bool in_solo, int busy)
 {
 #ifndef __vita__
     if (getenv("GHV_WTNOTE"))           // tests: every cut this camera note
@@ -244,12 +264,13 @@ static int next_note(int prev, bool in_solo)
     int pi = prev >= 0 ? note_index(prev) : -1;
     if (in_solo && rndf() < 0.45f)
         return 33;                      // (the player's solo: World Tour's tracks lean on the solo shot through one)
+    // World Tour's own way from one camera note to the next, leaning three to one on the busiest member's shots
     uint32_t sum = 0;
     for (int j = 0; j < WT_NOTES; j++)
-        sum += pi >= 0 ? wt_next[pi][j] : 1;
+        sum += (pi >= 0 ? wt_next[pi][j] : 1) * (busy >= 0 && note_member(wt_note[j]) == busy ? 3 : 1);
     uint32_t r = sum ? rnd() % sum : 0;
     for (int j = 0; j < WT_NOTES; j++) {
-        uint32_t w = pi >= 0 ? wt_next[pi][j] : 1;
+        uint32_t w = (pi >= 0 ? wt_next[pi][j] : 1) * (busy >= 0 && note_member(wt_note[j]) == busy ? 3 : 1);
         if (r < w)
             return wt_note[j];
         r -= w;
@@ -332,7 +353,12 @@ void wtcam_song(const Chart * c, uint32_t seed, const Range * solos, int nsolos,
             cuts[ncuts++] = (Cut){t, end + 60000 - t, (int16_t)sw, 0};
             break;
         }
-        note = next_note(note, in_ranges(solos, nsolos, t));
+        int bz = busy_at && t >= 0 && t / 500 < busy_n ? busy_at[t / 500] : -1;
+#ifndef __vita__
+        if (getenv("GHV_NOCAMBUSY"))
+            bz = -1;                    // tests: World Tour's chain alone
+#endif
+        note = next_note(note, in_ranges(solos, nsolos, t), bz);
         int32_t len = len_for(note), stop = on_beat(c, t + len);
         if (stop - t < 700)
             stop = on_beat(c, t + len + 500);

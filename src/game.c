@@ -129,6 +129,7 @@ typedef struct {
     bool rest_alt;
     // what they're playing (a loop, a bar, a groove, a moment): a change is crossfaded, a strike within one isn't
     int anim_src;
+    double stem_heard;                  // when their own track was last heard (no chart of theirs: band_playing)
     double ease_until;
     int sing_was;                       // the singer's bar last frame (-1 none): the next one in turn runs on unbroken
     int groove_was;                     // a guitarist's groove step last frame
@@ -2474,6 +2475,36 @@ static bool cine_in_the_way(int r)
 
 // who the camera wants now: someone's solo (theirs, from their own chart), the drums with nobody else playing (a fill,
 // a break), the singer with a line to sing while the guitars rest; -1 nobody in particular
+// who has the most going on in the next two seconds: their notes there (the singer: a line being sung counts as a
+// busy part); -1 when nobody stands out (the busiest under one and a half times the next)
+static int cine_busiest(void)
+{
+    float sc[4] = {0, 0, 0, 0};
+    for (int r = 0; r < 4; r++) {
+        if (!G.band[r] || !G.band3d[r])
+            continue;
+        if (r == 1) {
+            sc[r] = G.band_part[1].on && vox_singing(G.t + 0.3) ? 8 : 0;
+            continue;
+        }
+        const Part * p = G.band_part[r].part;
+        if (!p)
+            continue;
+        int n = 0;
+        for (int i = G.band_part[r].next; i < p->note_count && p->notes[i].time / 1e6 < G.t + 2 && n < 64; i++)
+            n++;
+        sc[r] = r == 0 ? n * 0.5f : (float)n;      // (the drums' notes come thick in any case)
+    }
+    int best = -1;
+    for (int r = 0; r < 4; r++)
+        if (sc[r] > 0 && (best < 0 || sc[r] > sc[best]))
+            best = r;
+    for (int r = 0; r < 4 && best >= 0; r++)
+        if (r != best && sc[r] * 1.5f > sc[best])
+            return -1;
+    return best;
+}
+
 static int cine_star(void)
 {
     for (int r = 2; r >= 0; r -= 2)             // the guitar's solo first, then a drum solo
@@ -2547,6 +2578,41 @@ static void cine_direct(double beat, bool solo)
             for (; *k; k++)
                 seed = (seed ^ (uint8_t)*k) * 16777619u;
             const Part * mp = G.part;
+            {
+                // who's busiest each half second: their notes in the next two (the singer through her lines)
+                int n = G.chart->length_ms > 0 ? G.chart->length_ms / 500 + 2 : (int)(G.last_note_end * 2) + 20;
+                int8_t * who = n > 0 && n < 100000 ? malloc((size_t)n) : NULL;
+                int at[4] = {0, 0, 0, 0};
+                for (int k = 0; who && k < n; k++) {
+                    double t0 = k * 0.5, t1 = t0 + 2;
+                    float sc[4] = {0, 0, 0, 0};
+                    for (int r = 0; r < 4; r++) {
+                        if (r == 1) {
+                            sc[1] = G.band[1] && vox_mouth(t0) >= 0 && vox_singing(t0 + 0.3) ? 8 : 0;
+                            continue;
+                        }
+                        const Part * pp = G.band_part[r].part;
+                        if (!pp)
+                            continue;
+                        while (at[r] < pp->note_count && pp->notes[at[r]].time / 1e6 < t0)
+                            at[r]++;
+                        int c = 0;
+                        for (int i = at[r]; i < pp->note_count && pp->notes[i].time / 1e6 < t1 && c < 64; i++)
+                            c++;
+                        sc[r] = r == 0 ? c * 0.5f : (float)c;
+                    }
+                    int best = -1;
+                    for (int r = 0; r < 4; r++)
+                        if (sc[r] > 0 && (best < 0 || sc[r] > sc[best]))
+                            best = r;
+                    for (int r = 0; r < 4 && best >= 0; r++)
+                        if (r != best && sc[r] * 1.5f > sc[best])
+                            best = -1;
+                    who[k] = (int8_t)best;
+                }
+                wtcam_busy(who, who ? n : 0);
+                free(who);
+            }
             wtcam_song(G.chart, seed, mp ? mp->solos : NULL, mp ? mp->solo_count : 0, G.intro_end, G.last_note_end,
                        member_me());
             // a World Tour song: its own cuts
@@ -2751,6 +2817,17 @@ static void cine_direct(double beat, bool solo)
             int k = turn++ % 12;                // the round in order: everybody gets their shot
             shot = round_shot[k];
             who = round_who[k] == 4 ? me : round_who[k] == 5 ? other : round_who[k];
+            // every other cut to whoever's busiest now (the singer through a line, the bass through a run while the
+            // guitar rests, the drummer through a fill), in the shot that shows what they're doing
+            int busy = (k & 1) ? cine_busiest() : -1;
+#ifndef __vita__
+            if (getenv("GHV_NOCAMBUSY"))
+                busy = -1;                      // tests: the round alone
+#endif
+            if (busy >= 0 && shot != -1 && shot != CS_LINE) {
+                who = busy;
+                shot = busy == 0 ? CS_DRUMS : busy == 1 ? ((k & 2) ? CS_FACE : CS_MEDIUM) : ((k & 2) ? CS_NECK : CS_WAIST);
+            }
             if (G.big_section && shot == CS_MEDIUM)
                 shot = CS_HERO;
             // the singer's face only while there's something to sing; else whoever's playing
@@ -4333,8 +4410,18 @@ static bool band_playing(int r, double beat_len)
     }
     BandPart * b = &G.band_part[r];
     const Part * p = b->part;
-    if (!p)
-        return G.t > 0;
+    if (!p) {
+        // No chart for them at all: their instrument's own track, where the song has one, says when they play - at
+        // rest through its silences, in again as it sounds (a moment's quiet held through: they don't flicker)
+        static const int part_of[4] = {PART_DRUMS, PART_VOCALS, PART_GUITAR, PART_BASS};
+        int stem = G.song && G.song->stem_count > 1 ? G.song->part_stem[part_of[r]] : -1;
+        if (stem < 0 || G.t <= 0)
+            return G.t > 0;
+        float lv = audio_stem_level(stem, true);
+        if (lv > 0.035f)
+            b->stem_heard = G.t;
+        return G.t - b->stem_heard < 1.5;
+    }
     bool passed = b->hit_t == 0;
     while (b->next < p->note_count && p->notes[b->next].time / 1e6 <= G.t) {
         const Note * n = &p->notes[b->next++];
@@ -6012,8 +6099,10 @@ static void reset_play(void)
         G.metro_next++;
     // each plays their own part of the chart, or the nearest it has: a bass line charted as "rhythm" (as older charts
     // have it), a guitar only as co-op. Whoever you are on the stage plays what you play
-    static const int band_parts[4][4] = {{PART_DRUMS, -1}, {-1}, {PART_GUITAR, PART_COOP, PART_RHYTHM, -1},
-                                         {PART_BASS, PART_RHYTHM, -1}};
+    // (no part of their own: the nearest that's there - a bassist with no bass line follows the rhythm or lead
+    // guitar's, as a bass most often does, rather than miming eighths through the silences)
+    static const int band_parts[4][5] = {{PART_DRUMS, -1}, {-1}, {PART_GUITAR, PART_COOP, PART_RHYTHM, PART_KEYS, -1},
+                                         {PART_BASS, PART_RHYTHM, PART_GUITAR, PART_KEYS, -1}};
     int me = member_me();
     for (int r = 0; r < 4; r++) {
         memset(&G.band_part[r], 0, sizeof(G.band_part[r]));
@@ -6024,9 +6113,12 @@ static void reset_play(void)
             for (int d = 3; d >= 0 && !G.band_part[r].part; d--)
                 G.band_part[r].part = chart_part(G.chart, band_parts[r][k], d);
     }
-    // two on one part (no bass line but a rhythm part the guitarist took): the second mimes rather than doubles
-    if (G.band_part[3].part && G.band_part[3].part == G.band_part[2].part)
+    // two on one part (no bass line but a rhythm part the guitarist took): the bass follows it too - its rhythm is the
+    // song's, where the old eighths were nobody's (GHV_BASSMIME: the old way)
+#ifndef __vita__
+    if (getenv("GHV_BASSMIME") && G.band_part[3].part && G.band_part[3].part == G.band_part[2].part)
         G.band_part[3].part = NULL;
+#endif
     plan_moments(G.song);
     set_my_stem(1);
     audio_song_fade(1, 0);
