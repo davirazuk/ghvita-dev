@@ -1094,6 +1094,24 @@ void plat_init(void)
     int ww = SCREEN_W, wh = SCREEN_H;
     if ((e = getenv("GHV_WINDOW")))                 // tests: a window of another shape ("1280x600")
         sscanf(e, "%dx%d", &ww, &wh);
+#ifdef __EMSCRIPTEN__
+    {
+        // A page is never "full screen" here: SDL then gave the canvas the whole screen's pixels (1707x1067) while the
+        // page's own style shows it in a 960:544 box, so every frame was squeezed into another shape (the band's
+        // models looked wrong in the browser). Its pixels are the box it's shown in, on this screen's pixel density
+        wflags &= ~SDL_WINDOW_FULLSCREEN_DESKTOP;
+        int bw = EM_ASM_INT({
+            var r = window.devicePixelRatio || 1;
+            var w = Math.min(window.innerWidth, window.innerHeight * 960 / 544);
+            return Math.round(w * r) | 0;
+        });
+        bw = bw < SCREEN_W ? SCREEN_W : bw > 1600 ? 1600 : bw;
+        if (!getenv("GHV_WINDOW")) {
+            ww = bw;
+            wh = bw * SCREEN_H / SCREEN_W;
+        }
+    }
+#endif
 #ifndef __EMSCRIPTEN__
     // 4x anti-aliasing (the Vita has its 2x: plat_vita.c): the band's hair is solid cut shapes, as World Tour made it,
     // and without it each lock's edge was a staircase, the guitars' necks and the highway's far lines crawled. A phone
@@ -1130,6 +1148,17 @@ void plat_init(void)
         fprintf(stderr, "SDL_CreateWindow: %s\n", SDL_GetError());
         exit(1);
     }
+#ifdef __EMSCRIPTEN__
+    // (the page's style sizes it on the screen, not the pixel size SDL wrote onto the element)
+    EM_ASM({
+        var c = Module['canvas'] || document.getElementById('canvas');
+        if (c) {
+            c.style.width = '';
+            c.style.height = '';
+        }
+    });
+    plat_log("page: the picture %dx%d", ww, wh);
+#endif
     context = SDL_GL_CreateContext(window);
 #ifndef __EMSCRIPTEN__
     if (!context && msaa) {
