@@ -1777,3 +1777,8 @@ extracted AppImage (build 894).
     per model - a bigger job; try it if he still sees mismatches in moments). Drummer is chart-driven already.
   * NEXT: ask him for a screenshot after this build (close-ups, lightning, light level); if "lighting" meant something
     else (the highway? the crowd?) ask. Still open: drummer/bassist moment positions, singer face, Vita card logs.
+  * RELEASED: b87db96 pushed to main (user: "Release") -> Release run 48844227317. User also asked "do all unfixed,
+    make animations perfect": no game data here and no computer folder shared (list_computer_folders empty), so the
+    strum-arm-in-moments work was NOT attempted blind (arm transplants done blind caused "arm ripped off" before).
+    Ask him to share ~/GHVita through Remote Control (desktop app: Settings > Claude Code > Remote Control) so the next
+    session can render and measure.
