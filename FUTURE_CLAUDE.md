@@ -1747,3 +1747,27 @@ extracted AppImage (build 894).
     0.8 (m->settle). Hangar 18, consecutive frames only: worst second-difference guitarist 0.26->0.15, bassist
     0.43->0.19, singer 0.43->0.19, p99 unchanged. GHV_NOTELEPORTEASE = old. NB: GHV_POSEJERK spikes after a member was
     off camera (not posed) are artefacts: filter to consecutive stamps; the log now prints jump/n and moved bones.
+- 2026-12-11 evening (user: "animations good now kinda but need tweaking and smarter positioning, close up cameras
+  could improve, on stage lightning too weak and not enough"; photo: a drum close-up looking down the drummer's own
+  front from inside her head - the skin under her top showing, "why her tits out"). NO GAME DATA in this container:
+  nothing below was seen rendered; desktop build + test/smoke.sh (guitar, drums, vocals) pass.
+  * LENS INSIDE A BODY: band3d_lens_gap(m, d) = metres from the lens to the member's head/neck/trunk capsule (head 0.16-
+    0.17 m, trunk 0.22 m round head->chest->pelvis), from their last posed bones (m->prev) through the draw's camera.
+    game.c lens_clear(): for the close shot's subject, pulls d3.cam_dist back till LENS_ROOM (0.30 m) clear, adds that
+    to G.cam_push; cine_cam() is now a wrapper over cine_cam_raw() adding G.cam_push to every user of the shot's camera
+    (venue, beams, lightning, others), reset on each new shot, eased back in 1 cm/frame while still clear. Pixels a
+    metre at the target kept, so the framing holds (the lens just further off, narrower). Bystanders with the lens
+    within 0.12 m of them are skipped that frame. GHV_NOLENSPUSH = old; GHV_CAMLOG logs each push.
+  * MOMENT ROAM (custom/planned moments only - dd->own false; World Tour songs' own scripts untouched): the pelvis'
+    excursion from the moment's start->end line is let through to 0.6 m, then eased (tanh) to at most 1.1 m
+    (MOMENT_ROAM) - WT captures walked members across WT's stage into the kit/singer/off the front. GHV_NOMOMENTROAM.
+    Expect some foot slide on long walks; if he says they "skate", raise MOMENT_ROAM.
+  * STAR POWER STAGE LIGHTNING (draw_tesla): 3-5 arcs from the player (was 2-4) + one from each other member (0.7
+    strength; not at vita_lite >= 2); venues without .tsl nodes (custom stages, most venues) get 8 made nodes over the
+    rig (truss above the band, out over the front) instead of nothing; bolts wider/brighter (glow 0.55->0.75, sheath
+    0.16->0.21, core 0.045->0.065, alphas up), longer crackle floor; each strike's flash lights the room (venue ambient
+    + band top/bot light, G.tesla_flash, a frame late), scaled by Options' Flashes (off = none). MAXQ 480 -> 960.
+  * STAGE LIGHT: beam_k 0.26 -> 0.31 (0.35 was slabs), show ambient on WT rooms ak 0.15 -> 0.23 / lk 0.95 -> 1.0,
+    band in close shots: show colour 0.16 -> 0.26, under-light 0.6 -> 0.68, rim 1.3 -> 1.55 (night venues).
+  * NEXT: ask him for a screenshot after this build (close-ups, lightning, light level); if "lighting" meant something
+    else (the highway? the crowd?) ask. Still open: drummer/bassist moment positions, singer face, Vita card logs.

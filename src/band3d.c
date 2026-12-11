@@ -1681,6 +1681,52 @@ bool band3d_screen(const Band3DDraw * cam, const float p[3], float * x, float * 
     return true;
 }
 
+// how far the lens is from the body as last posed (metres; 1e9: not posed yet): the head, neck and trunk taken as a
+// capsule (head 0.16 m round, the trunk 0.22 m) along head -> chest -> pelvis. Below zero the lens is inside them (a
+// close shot from where a moment, a lean or another band's camera put it: the picture was their insides - the head
+// cut open and the skin under the clothes seen from within)
+float band3d_lens_gap(const Band3D * m, const Band3DDraw * d)
+{
+    if (!m || !m->have_prev || m->nbones <= 0)
+        return 1e9f;
+    float mv[16], CW[3][3], q[3][3];
+    camera(d, true, mv, CW);
+    float T[3], D = d->cam_dist > 0.5f ? d->cam_dist : 0.5f;
+    // the stage's origin from the camera, as camera() puts it: C pos (C's rows are CW's for the unturned model)
+    {
+        float cc = cosf(d->cam_yaw), sc = sinf(d->cam_yaw), cp = cosf(d->cam_pitch), sp = sinf(d->cam_pitch);
+        const float C[3][3] = {{cc, 0, -sc}, {-sp * sc, cp, -sp * cc}, {cp * sc, sp, cp * cc}};
+        for (int r = 0; r < 3; r++)
+            T[r] = C[r][0] * d->pos[0] + C[r][1] * d->pos[1] + C[r][2] * d->pos[2];
+        // (the roll turns x and y about the line of sight: no change to any distance from the lens)
+    }
+    for (int w = 0; w < 3; w++) {
+        int b = m->anchor_bone[w];
+        if (b < 0 || b >= m->nbones)
+            return 1e9f;
+        const float * B = m->prev[b], * a = m->anchor_at[w];
+        float p[3];
+        for (int r = 0; r < 3; r++)
+            p[r] = B[r * 4] * a[0] + B[r * 4 + 1] * a[1] + B[r * 4 + 2] * a[2] + B[r * 4 + 3];
+        for (int r = 0; r < 3; r++)       // into the camera's axes, the lens at (0, 0, D)
+            q[w][r] = CW[r][0] * p[0] + CW[r][1] * p[1] + CW[r][2] * p[2] + T[r] - (r == 2 ? D : 0);
+    }
+    float best = 1e9f;
+    static const float rad[2] = {0.16f, 0.22f};
+    for (int s = 0; s < 2; s++) {
+        const float * A = q[s], * B = q[s + 1];
+        float ab[3] = {B[0] - A[0], B[1] - A[1], B[2] - A[2]}, l2 = ab[0] * ab[0] + ab[1] * ab[1] + ab[2] * ab[2];
+        float t = l2 > 1e-8f ? -(A[0] * ab[0] + A[1] * ab[1] + A[2] * ab[2]) / l2 : 0;
+        t = t < 0 ? 0 : t > 1 ? 1 : t;
+        float c[3] = {A[0] + ab[0] * t, A[1] + ab[1] * t, A[2] + ab[2] * t};
+        float g = sqrtf(c[0] * c[0] + c[1] * c[1] + c[2] * c[2]) - rad[s];
+        best = g < best ? g : best;
+    }
+    // and the head itself, a little round its anchor (the anchor's at the skull's middle; the face is in front of it)
+    float h = sqrtf(q[0][0] * q[0][0] + q[0][1] * q[0][1] + q[0][2] * q[0][2]) - 0.17f;
+    return h < best ? h : best;
+}
+
 // bones turned by ang about a joint and axis given at rest, carried to where the frame has the bone they're on (the
 // jaw opening, the head nodding)
 static void turn_bones(float (*M)[12], int on, const float at[6], const int32_t * bones, int n, float ang)
@@ -3454,7 +3500,8 @@ static bool off_screen(const float mv[16], const float lo[3], const float hi[3])
 // World Tour's ambient light on the venue (its lightshow's), added to every vertex's own light
 static float venue_amb[3];
 static int venue_glow_full = 1;
-static float beam_k = 0.26f;   // the light beams' strength (GHV_BEAMK; 0.16 hardly showed WT's coloured cones, 0.35 slabs again)
+static float beam_k = 0.31f;   // the light beams' strength (GHV_BEAMK; 0.16 hardly showed WT's coloured cones, 0.35 slabs
+                               // again; 0.26 "too weak and not enough" - the user)
 static double venue_t;          // the song's time, for the venue's flipbooks and fires
 
 void venue3d_time(double t)

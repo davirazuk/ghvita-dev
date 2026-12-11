@@ -257,6 +257,7 @@ static struct {
     int cine_shot, cine_who, cine_slot;
     double cine_t0, cine_len;
     float cine_side, cine_fade, cine_aim[3];
+    float cam_push;             // metres the close shot's lens is pulled back along its line, out of the one it's on
     float live_chest[4][3];     // each member's chest as last drawn (stage space): a moment walks them off their mark
     double live_t[4];           // (when: G.t, -1e9 none yet)
     float live_yaw[4];          // and which way they face (the drawing's yaw)
@@ -274,6 +275,7 @@ static struct {
     Tex * venue_blur;                   // the venue out of focus, behind a close shot (when it has no model)
     Venue3D * venue3d;                  // the venue as a model: what's behind a close shot
     float tesla[16][3];                 // the venue's Tesla nodes (World Tour's Star Power lightning strikes them)
+    float tesla_flash;                  // a strike's light on the room now, 0..1 (draw_tesla: lights the next frame)
     int ntesla;
     float cine_at[3];                   // what the camera's on, in the stage's axes (from the floor under the drummer)
     const float (*marks)[3];
@@ -1536,14 +1538,38 @@ static void draw_tesla(const Band3DDraw * cam)
     if (getenv("GHV_TESLALOG") && tlog++ % 60 == 0)
         plat_log("tesla: sp %d nodes %d venue %d band %d", G.sp_active, G.ntesla, G.venue3d != NULL, G.band[member_me()] != NULL);
 #endif
-    if (!G.sp_active || G.ntesla <= 0 || !G.venue3d)
+    if (!G.sp_active || !G.venue3d) {
+        G.tesla_flash = 0;
         return;
+    }
     const Sprite * glow = atlas_get(res.game, "glow");
     if (!glow)
         return;
     int r = member_me();
     if (!G.band[r])
         return;
+    // where the bolts strike: the venue's own Tesla nodes, or (a venue without any: most of them, and every custom
+    // song's stage - the user: "on stage lightning is too weak and not enough") points of the rig over the stage, along
+    // the truss above the band and out over its front
+    float made[8][3];
+    const float (*nodes)[3] = (const float (*)[3])G.tesla;
+    int nn = G.ntesla;
+    if (nn <= 0) {
+        float g[3], b[3], dk[3];
+        memcpy(g, venue3d_mark(G.venue3d, 2), 12);
+        memcpy(b, venue3d_mark(G.venue3d, 3), 12);
+        memcpy(dk, venue3d_mark(G.venue3d, 0), 12);
+        float top = fmaxf(fmaxf(g[1], b[1]), dk[1]) + 5.2f;
+        for (int i = 0; i < 8; i++) {
+            float u = (i & 3) / 3.0f;
+            float x = b[0] + (g[0] - b[0]) * (u * 1.4f - 0.2f), z = (i < 4 ? dk[2] - 0.6f : (g[2] + b[2]) * 0.5f + 1.2f);
+            made[i][0] = x;
+            made[i][1] = top + (i < 4 ? 0.4f : -0.6f);
+            made[i][2] = z;
+        }
+        nodes = (const float (*)[3])made;
+        nn = 8;
+    }
     // from the instrument as they are now (a moment walks them off their mark): their chest as last drawn, then down to
     // the guitar's body, the drummer's hands, up to the singer's mic
     float from[3];
@@ -1565,7 +1591,7 @@ static void draw_tesla(const Band3DDraw * cam)
         rt[0] = 1, rt[2] = 0, rl = 1;
     rt[0] /= rl, rt[2] /= rl;
     float cup[3] = {rt[1] * f[2] - rt[2] * f[1], rt[2] * f[0] - rt[0] * f[2], rt[0] * f[1] - rt[1] * f[0]};
-    enum { MAXQ = 480, SEGS = 16, FSEGS = 4 };
+    enum { MAXQ = 960, SEGS = 16, FSEGS = 4, ARCS = 9 };
     static float q[MAXQ * 4][3], uv[MAXQ * 4][2];
     static uint32_t col[MAXQ * 4];
     int nq = 0;
@@ -1607,29 +1633,47 @@ static void draw_tesla(const Band3DDraw * cam)
     // (brightest and widest the first frames, the node lit where it hits) and dies down to a crackle until the next;
     // now and then it drops out for a moment and comes back, as an arc does. Forks split off it. Flashes reduced:
     // gentler, off: no flash at all (Options' Flashes)
-    static double strike_at[4], struck[4];
-    static uint32_t strike_n[4];
-    int arcs = 2 + (int)(tesla_rand(0x51u + (uint32_t)(G.t / 2)) * 2.99f);
+    // Three to five off the player's instrument, and one off each of the others' (theirs fainter): two to four from
+    // one guitar was hardly there across a whole stage. A slow device keeps to the player's own
+    static double strike_at[ARCS], struck[ARCS];
+    static uint32_t strike_n[ARCS];
+    int arcs = 3 + (int)(tesla_rand(0x51u + (uint32_t)(G.t / 2)) * 2.99f);
     uint32_t flick = (uint32_t)(G.t * 30);          // the bolt's kinks redrawn 30 times a second
     float flash_k = cfg.flashes >= 2 ? 0 : cfg.flashes ? 0.5f : 1;
+    float src[ARCS][3], gain[ARCS];
+    int na = 0;
     for (int a = 0; a < arcs; a++) {
+        memcpy(src[na], from, 12);
+        gain[na++] = 1;
+    }
+    for (int o = 0; o < 4 && vita_lite < 2; o++) {
+        if (o == r || !G.band[o] || !G.band3d[o])
+            continue;
+        member_now(o, src[na]);
+        src[na][1] += inst_dy[o];
+        gain[na++] = 0.7f;
+    }
+    float flash_now = 0;
+    for (int a = 0; a < na; a++) {
+        const float * from_a = src[a];
         if (G.t < strike_at[a] - 2 || G.t >= strike_at[a]) {
             strike_n[a]++;
             struck[a] = G.t;
             strike_at[a] = G.t + 0.1 + 0.9 * tesla_rand(strike_n[a] * 7919u + (uint32_t)a);
         }
-        const float * to = G.tesla[tesla_hash(strike_n[a] * 31u + (uint32_t)a * 977u) % (uint32_t)G.ntesla];
-        float d[3] = {to[0] - from[0], to[1] - from[1], to[2] - from[2]};
+        const float * to = nodes[tesla_hash(strike_n[a] * 31u + (uint32_t)a * 977u) % (uint32_t)nn];
+        float d[3] = {to[0] - from_a[0], to[1] - from_a[1], to[2] - from_a[2]};
         float len = sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
         if (len < 0.3f)
             continue;
         uint32_t seed = (flick * 131u + (uint32_t)a * 7u + strike_n[a] * 3u) * 977u;
         float age = (float)(G.t - struck[a]);
         // the strike's light: the flash, then the crackle (it jumps from frame to frame), sometimes a drop-out
-        float env = 0.38f + 0.62f * expf(-age / 0.11f), fl = 0.7f + 0.3f * tesla_rand(seed ^ 0xabcdu);
+        float env = 0.5f + 0.5f * expf(-age / 0.13f), fl = 0.75f + 0.25f * tesla_rand(seed ^ 0xabcdu);
         if (age > 0.12f && tesla_rand(seed ^ 0x77u) < 0.12f)
             fl *= 0.25f;
-        float k = env * fl, wide = 1 + 0.6f * flash_k * expf(-age / 0.05f);
+        float k = env * fl * gain[a], wide = 1 + 0.8f * flash_k * expf(-age / 0.06f);
+        flash_now = fmaxf(flash_now, flash_k * gain[a] * expf(-age / 0.09f));
         // two axes across the bolt for its kinks
         float ax[3] = {-d[2], 0, d[0]}, al = sqrtf(ax[0] * ax[0] + ax[2] * ax[2]);
         if (al < 1e-4f)
@@ -1643,7 +1687,7 @@ static void draw_tesla(const Band3DDraw * cam)
         // small kinks on bigger ones; the ends held at the instrument and the node
         float pts[SEGS + 1][3];
         for (int c = 0; c < 3; c++)
-            pts[0][c] = from[c], pts[SEGS][c] = to[c];
+            pts[0][c] = from_a[c], pts[SEGS][c] = to[c];
         float amp = fminf(0.09f * len, 0.7f);
         for (int step = SEGS / 2; step >= 1; step /= 2, amp *= 0.55f)
             for (int j = step; j < SEGS; j += step * 2) {
@@ -1653,9 +1697,9 @@ static void draw_tesla(const Band3DDraw * cam)
                     pts[j][c] = (pts[j - step][c] + pts[j + step][c]) * 0.5f + (ax[c] * jx + ay[c] * jy) * amp;
             }
         for (int j = 0; j < SEGS; j++) {
-            TESLA_STRIP(pts[j], pts[j + 1], 0.55f * wide, RGBA(60, 110, 255, (int)fminf(255, 120 * k)));    // the blue glow round it
-            TESLA_STRIP(pts[j], pts[j + 1], 0.16f * wide, RGBA(140, 190, 255, (int)fminf(255, 210 * k)));   // its bright sheath
-            TESLA_STRIP(pts[j], pts[j + 1], 0.045f, RGBA(255, 255, 255, (int)fminf(255, 255 * fminf(1, k + 0.3f))));   // the core
+            TESLA_STRIP(pts[j], pts[j + 1], 0.75f * wide, RGBA(60, 110, 255, (int)fminf(255, 165 * k)));    // the blue glow round it
+            TESLA_STRIP(pts[j], pts[j + 1], 0.21f * wide, RGBA(150, 200, 255, (int)fminf(255, 245 * k)));   // its bright sheath
+            TESLA_STRIP(pts[j], pts[j + 1], 0.065f, RGBA(255, 255, 255, (int)fminf(255, 255 * fminf(1, k + 0.4f))));   // the core
         }
         // forks: two short branches off the bolt's middle stretches, thinner, reaching on the bolt's way and aside
         for (int fk = 0; fk < 2; fk++) {
@@ -1680,16 +1724,20 @@ static void draw_tesla(const Band3DDraw * cam)
             }
             for (int j = 0; j < FSEGS; j++) {
                 float tip = 1 - j / (float)FSEGS * 0.6f;
-                TESLA_STRIP(fp[j], fp[j + 1], 0.30f, RGBA(60, 110, 255, (int)fminf(255, 80 * k * tip)));
-                TESLA_STRIP(fp[j], fp[j + 1], 0.03f, RGBA(220, 235, 255, (int)fminf(255, 200 * k * tip)));
+                TESLA_STRIP(fp[j], fp[j + 1], 0.38f, RGBA(60, 110, 255, (int)fminf(255, 115 * k * tip)));
+                TESLA_STRIP(fp[j], fp[j + 1], 0.045f, RGBA(225, 238, 255, (int)fminf(255, 235 * k * tip)));
             }
         }
         // where it lands, the node lit; where it leaves, the instrument
         float nf = (0.5f + 0.5f * flash_k * expf(-age / 0.08f)) * fl;
-        TESLA_GLOW(to, 1.1f + 0.9f * flash_k * expf(-age / 0.08f), RGBA(120, 170, 255, (int)fminf(255, 200 * nf)));
+        TESLA_GLOW(to, 1.4f + 1.2f * flash_k * expf(-age / 0.08f), RGBA(120, 170, 255, (int)fminf(255, 230 * nf)));
         TESLA_GLOW(to, 0.35f, RGBA(255, 255, 255, (int)fminf(255, 230 * nf)));
     }
-    TESLA_GLOW(from, 0.8f, RGBA(110, 160, 255, (int)(150 * (0.75f + 0.25f * tesla_rand(flick)))));
+    TESLA_GLOW(from, 1.1f, RGBA(110, 160, 255, (int)(190 * (0.75f + 0.25f * tesla_rand(flick)))));
+    for (int a = arcs; a < na; a++)
+        TESLA_GLOW(src[a], 0.7f, RGBA(110, 160, 255, (int)(120 * (0.75f + 0.25f * tesla_rand(flick + (uint32_t)a)))));
+    // each strike lights the room for an instant (blue-white), the next frame's venue and band (G.tesla_flash)
+    G.tesla_flash = flash_now;
     // the sparks off the instrument: streaks flying out, each 0.2 s
     for (int k = 0; k < 6; k++) {
         double born = floor(G.t * 24) / 24 - k / 24.0;
@@ -3070,7 +3118,7 @@ static void real_target(float at[3], float * depth)
 
 static CineCam wt_cam;                 // World Tour's shot this frame (wt_frame)
 
-static CineCam cine_cam(double beat)
+static CineCam cine_cam_raw(double beat)
 {
     // the venue's own camera track is the show, but the drummer and the fret hand are framed by our own shots: the
     // track's drum close-ups can stand inside the kit, and its guitarist shots frame the body, not the hand
@@ -3157,6 +3205,29 @@ static CineCam cine_cam(double beat)
     c.cx = SCREEN_W * sx + sinf(t * 0.83f) * 3 + sinf(t * 61) * 7 * kick;
     float sy = G.cine_who == 1 && cs->anchor == 1 ? 0.36f : G.cine_who == 1 && G.cine_shot == CS_FACE ? 0.36f : cs->sy;      // (the singer's: the head a third down)
     c.cy = SCREEN_H * sy + sinf(t * 0.71f + 2) * 2 + sinf(t * 47 + 2) * 5 * kick;
+    return c;
+}
+
+// the shot's camera, its lens pulled back along its own line of sight out of whoever it's on (G.cam_push, worked out
+// where they're drawn - lens_clear): the same framing at them (pixels a metre there kept), the lens just further off.
+// A new shot starts from none
+static CineCam cine_cam(double beat)
+{
+    CineCam c = cine_cam_raw(beat);
+    static double key = -1;
+    double k = G.cine_shot * 1e7 + G.cine_who * 1e6 + (G.cine_real + 1) * 1e4 + G.cine_t0 + (G.wtv_ok ? G.wtv.note * 1e-3 : 0);
+    if (k != key) {
+        key = k;
+        G.cam_push = 0;
+    }
+#ifndef __vita__
+    static int off = -1;
+    if (off < 0)
+        off = getenv("GHV_NOLENSPUSH") != NULL;     // tests: the old lens, wherever the shot put it
+    if (off)
+        return c;
+#endif
+    c.dist += G.cam_push;
     return c;
 }
 
@@ -3517,7 +3588,9 @@ static void draw_cine_back(double beat, float pulse)
                 ls_ambient(amb);
             // (the show's coloured light reaching the room, against the room's own: at 0.12/0.85 every venue was one flat
             // grey-brown, the light show hardly on it - World Tour's rooms are dark and lit hard in the show's colours)
-            float ak = 0.15f, lk = 0.95f;      // (0.35/0.7 washed the whole room in the show's green)
+            // (0.15 was too little - the user: "on stage lighting is too weak": the show's colour now reaches the
+            // stage and the band harder, still under the 0.35 that washed everything one colour)
+            float ak = 0.23f, lk = 1.0f;       // (0.35/0.7 washed the whole room in the show's green)
 #ifndef __vita__
             if (getenv("GHV_AMBK"))     // tests: "ambient light" weights
                 sscanf(getenv("GHV_AMBK"), "%f %f", &ak, &lk);
@@ -3531,6 +3604,10 @@ static void draw_cine_back(double beat, float pulse)
 #endif
             for (int i = 0; night && i < 3; i++)
                 amb[i] *= ak, lit[i] = lk;
+            // a Star Power strike's light thrown over the room
+            static const float bolt[3] = {0.30f, 0.42f, 0.75f};
+            for (int i = 0; i < 3; i++)
+                amb[i] += bolt[i] * G.tesla_flash * 0.6f;
             venue3d_ambient(amb);
         } else {
             static const float none[3] = {0, 0, 0};
@@ -4608,6 +4685,48 @@ static void band_frame(Tex * t, int f, float cw, float ch, float x, float bottom
 static const float singer_rise[16] = {0.000f, 0.005f, 0.000f, 0.000f, 0.000f, 0.000f, 0.092f, 0.197f,
                                       0.231f, 0.196f, 0.180f, 0.145f, 0.063f, 0.000f, 0.000f, 0.000f};
 
+// keeps a close shot's lens out of the one it's on (their pose as last drawn: a frame behind, nothing anyone sees): the
+// lens drawn back along its line of sight till it's LENS_ROOM clear of their head and trunk, straight away for this
+// drawing (and the rest of the frame's from the next), and let back in slowly once they've moved off. The user: the
+// drummer's close-up seen from inside her head, looking down her front under her clothes
+#define LENS_ROOM 0.30f
+static void lens_clear(const Band3D * m3, Band3DDraw * d3)
+{
+#ifndef __vita__
+    static int off = -1;
+    if (off < 0)
+        off = getenv("GHV_NOLENSPUSH") != NULL;
+    if (off)
+        return;
+#endif
+    float gap = band3d_lens_gap(m3, d3);
+    if (gap > 1e8f)
+        return;
+    float more = 0;
+    for (int i = 0; i < 8 && gap < LENS_ROOM; i++) {
+        float step = LENS_ROOM - gap + 0.05f;
+        more += step;
+        d3->cam_dist += step;
+        gap = band3d_lens_gap(m3, d3);
+    }
+    if (more > 0) {
+        G.cam_push += more;
+#ifndef __vita__
+        if (getenv("GHV_CAMLOG"))
+            plat_log("cine: lens %.2f m into %d's body room at %.2f: pulled back to +%.2f m", more, G.cine_who, G.t, G.cam_push);
+#endif
+        return;
+    }
+    if (G.cam_push > 0) {
+        // back in towards the shot's own place, as long as that stays clear
+        float back = fminf(G.cam_push, 0.01f * fmaxf(G.fstep, 1));
+        Band3DDraw t = *d3;
+        t.cam_dist -= back;
+        if (band3d_lens_gap(m3, &t) >= LENS_ROOM + 0.02f)
+            G.cam_push -= back;
+    }
+}
+
 static void draw_band(double beat)
 {
     if (!G.marks)
@@ -5478,15 +5597,17 @@ static void draw_band(double beat)
                 if (G.miss_pulse <= 0.15f || r != me)
                     tint = col3(spot, 1);
                 for (int c = 0; c < 3; c++) {
-                    d3.top[c] = (night ? 1.0f : 1.12f) + G.key_col[c] * 0.16f * show;     // (World Tour: the band bright against its dark room)
-                    d3.bot[c] = night ? 0.6f : 0.92f;
+                    // (World Tour: the band bright against its dark room; the show's colour on them 0.16 -> 0.26, the
+                    // light from below 0.6 -> 0.68: "on stage lighting too weak")
+                    d3.top[c] = (night ? 1.04f : 1.14f) + G.key_col[c] * 0.26f * show + G.tesla_flash * (c == 2 ? 0.5f : 0.3f);
+                    d3.bot[c] = (night ? 0.68f : 0.94f) + G.tesla_flash * (c == 2 ? 0.3f : 0.15f);
                     d3.rim[c] = G.sp_active ? 0.35f + 0.65f * G.key_col[c] * 0.3f : G.key_col[c];
                 }
                 // World Tour's stage: the side away from the key well down (a face half in shadow) and a shine on
                 // the lit side; at 0.36 and no shine they were evenly lit cut-outs against the room
                 d3.fill = night ? 0.45f : 0.4f;      // (0.2: half of every face black)
                 d3.spec = night ? 0.55f : 0.35f;
-                d3.rim_k = cfg.light_fx ? 0 : (night ? 1.3f : 0.75f) * (0.6f + 0.6f * on_beat * G.band_loud);
+                d3.rim_k = cfg.light_fx ? 0 : (night ? 1.55f : 0.9f) * (0.65f + 0.6f * on_beat * G.band_loud);
             } else {
                 // on their mark in the venue's picture, seen as the picture was taken: from far off, 15 degrees down
                 d3.cx = m[0];
@@ -5596,6 +5717,10 @@ static void draw_band(double beat)
                 d3.ease = true;
                 d3.ease_keep = 0.72f;
             }
+            // another of the band with the lens inside them (a moment walked them into the shot's camera): left out
+            // of this frame, not drawn from within
+            if (behind && band3d_lens_gap(m3, &d3) < 0.12f)
+                continue;
             band3d_begin(!(cine && G.venue3d));        // in the venue's model they share its depth
 #ifndef __vita__
             if (getenv("GHV_POSLOG"))
@@ -5609,6 +5734,8 @@ static void draw_band(double beat)
                 fprintf(stderr, "pos r%d mark %.2f %.2f %.2f hips %.2f %.2f %.2f yaw %.2f\n", r, mk[0], mk[1], mk[2], hp[0], hp[1], hp[2], d3.yaw);
             }
 #endif
+            if (cine && G.cine_shot != CS_LINE && r == G.cine_who)
+                lens_clear(m3, &d3);
             band3d_anchor(m3, &d3, 1, G.live_chest[r]);
             G.live_t[r] = G.t;
             G.live_yaw[r] = d3.yaw;

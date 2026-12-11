@@ -3812,6 +3812,9 @@ struct DiscDrum {
     float soff[3];                              // (a guitarist's strum offset, as their rig has it)
     float off[PERF_CUES][2];                    // where a moment's clip starts its pelvis, across the floor (x, z)
     float off_end[PERF_CUES][2];                // and where it ends it
+    bool own;                                   // a World Tour song's own script (its moments placed for its stage)
+    int pel;                                    // their pelvis bone (-1: none, the drummer), and where it is at rest
+    float base[2];
     float rate[PERF_CUES];                      // played this much faster than its own song had it (1: as it was)
 };
 
@@ -3969,11 +3972,14 @@ static DiscDrum * perf_finish(DiscDrum * dd, const char * rocker, const char * s
     // A moment of two or three together (GSB_...) is in the stage's space, each where World Tour's stage had them (the
     // bassist's pelvis 3 m off): taken from where it starts, so each starts it on their own mark and moves from there
     int pel = ok && role ? ske_bone(&dd->s, "bone_pelvis") : -1;
+    dd->pel = pel;
+    dd->own = song != NULL;
     if (pel >= 0) {
         static BPose p;
         pose_bind(&p, &dd->s);
         pose_world(&p);
         float bx = p.wt[pel][0], bz = p.wt[pel][2];
+        dd->base[0] = bx, dd->base[1] = bz;
         for (int i = 0; i < dd->n; i++)
             for (int e2 = 0; e2 < 2; e2++) {
                 pose_bind(&p, &dd->s);
@@ -4126,6 +4132,25 @@ static float perf_pose_one(DiscDrum * dd, int i, double t, float * mats)
     // the mark in the quarter second out was a jump: the user, "no teleporting")
     float pg = nf > 0 ? fminf(1, fmaxf(0, f / nf)) : 0;
     float o[3] = {dd->off[i][0] + (dd->off_end[i][0] - dd->off[i][0]) * pg, 0, dd->off[i][1] + (dd->off_end[i][1] - dd->off[i][1]) * pg};
+    // and kept near their mark on the way: World Tour's captures walk its own players across its own stage (a solo
+    // to the front edge, a bassist over to the drummer, two of them back to back on the other's side), metres from
+    // where this band stands - into the kit, into the singer, off the front. What it travels from its line is let
+    // through as it is up to about 0.6 m (a step, a lunge, a stomp), eased off to at most MOMENT_ROAM: they still
+    // move, but round their own spot (the user: "smarter positioning")
+    if (!dd->own && dd->pel >= 0 && dd->pel < p.s->n) {    // (a World Tour song's own: placed for its stage already)
+        static int roam_off = -1;
+        if (roam_off < 0)
+            roam_off = getenv("GHV_NOMOMENTROAM") != NULL;
+        const float MOMENT_ROAM = 1.1f;
+        float ex = p.wt[dd->pel][0] - dd->base[0] - o[0], ez = p.wt[dd->pel][2] - dd->base[1] - o[2];
+        float el = sqrtf(ex * ex + ez * ez);
+        if (!roam_off && el > 0.6f) {
+            float keep = 0.6f + (MOMENT_ROAM - 0.6f) * tanhf((el - 0.6f) / (MOMENT_ROAM - 0.6f));
+            float k = 1 - keep / el;
+            o[0] += ex * k;
+            o[2] += ez * k;
+        }
+    }
     for (int bn = 0; bn < dd->s.n; bn++)
         for (int r = 0; r < 3; r++) {
             for (int c = 0; c < 3; c++)
