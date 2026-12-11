@@ -131,6 +131,8 @@ typedef struct {
     int anim_src;
     double ease_until;
     int sing_was;                       // the singer's bar last frame (-1 none): the next one in turn runs on unbroken
+    int groove_was;                     // a guitarist's groove step last frame
+    double wrap_until;                  // their loop just came round: eased till then
     float ease_keep;                    // the ease running (band3d's ease_keep)
 } BandPart;
 
@@ -4843,6 +4845,18 @@ static void draw_band(double beat)
                 d3.alt_a = d3.alt_b = alt3;
                 // the groove's steps (16 a bar; a song's own loop 48, every third of World Tour's frames)
                 int ns = alt3 ? 16 : band3d_steps(m3), st = (int)(phase * ns) % ns;
+                // the loop coming round: World Tour's bar doesn't end where it begins, and the bass and guitar jumped
+                // there (most of their sharp turns, measured, at that one step): followed over a fifth of a second
+                // there, not snapped (the strums elsewhere stay exact)
+                if (st < bp->groove_was && bp->groove_was >= ns - 2 && st <= 1) {
+#ifndef __vita__
+                    if (!getenv("GHV_NOLOOPCLOSE"))
+#endif
+                    {
+                        bp->wrap_until = G.t + 0.20;
+                    }
+                }
+                bp->groove_was = st;
                 if (st < 0)
                     st += ns;
                 d3.fa = st * 3 + s0;
@@ -5379,6 +5393,10 @@ static void draw_band(double beat)
             if (getenv("GHV_NOFADEEASE"))
                 moment_fading = false;          // tests: the fades as they were
 #endif
+            if (r >= 2 && G.t < bp->wrap_until && !moment) {
+                d3.ease = true;
+                d3.ease_keep = 0.80f;
+            }
             if (moment_fading) {
                 // a moment coming in or going out: two moving poses mixed in a straight line jolt where they move apart
                 // (most of the sharp turns left in the singer's motion were in those fades): followed, not snapped to
