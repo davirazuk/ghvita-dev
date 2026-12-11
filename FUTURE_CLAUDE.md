@@ -1,28 +1,17 @@
 # FUTURE_CLAUDE.md — read this before working on this repo
 
-## >>> START HERE (handoff written 2026-12-11 from a cloud session with no game data) <<<
+## >>> START HERE (updated 2026-12-11 evening, local session on the user's PC with the game data) <<<
 
-The user wants the band animations finished and tested ON THEIR PC, where the game data is (~/GHVita: disc, songs;
-the installed AppImage under ~/Applications or ~/Desktop has the assets). The cloud session could not see any of it,
-so everything from 2026-12-11 evening (bottom of this file) is built and smoke-tested but NEVER SEEN RENDERED.
-Work on branch claude/vigilant-hamilton-8xswd3 (== main at b87db96 + notes). Release = push to main with [release] in
-the head commit's message (Actions "Release" job, ~20 min); the user has said to release when done.
-
-Do, in order, rendering each with hidden muted test runs (GHV_HIDDEN=1 SDL_VIDEODRIVER=x11 SDL_AUDIODRIVER=dummy,
-GHV_SHOTWIN=1 at big sizes) on CUSTOM songs (not ghwt: ones - the user insists; e.g. Through the Fire and Flames,
-Hangar 18, Knights of Cydonia, Hysteria, copied into a scratch GHV_DATA):
-1. VERIFY today's blind changes, look at shots: close-ups never inside a member (GHV_CAMLOG logs each lens push; the
-   user's photo was a drum close-up from inside the drummer's head looking down her front); moments kept near the
-   mark (GHV_NOMOMENTROAM compares; watch for feet skating); Star Power stage lightning (GHV_SPFX=1 forces SP) not
-   too much/too little; stage light level vs before (GHV_BEAMK, GHV_AMBK to tune). Fix whatever looks wrong.
-2. STRUM HAND IN MOMENTS: a moment's capture drives the strum arm, so the strum doesn't match the chart ("the guys
-   don't properly play what's actually being played"). plan_fits() only stops moments over rests. Wanted: the strum
-   arm chart-driven in moments, as the fret arm is (band3d.c: layered fret arm + arm_attach two-bone IK; the strum
-   comes from the groove frames ga*3+s blended by strum_pos/w2 in game.c). Measure strum hand vs note times
-   (GHV_HANDPOS prints both hands) before/after; NEVER detach an arm (the user hated "arm ripped off").
-3. Drummer/bassist moment positions ("positioned bad"), singer facial life, transitions "not like real GH".
-4. Browser band models "super broken" (web/wasm build: /tmp/opencode/build_wasm.sh pattern; headless Firefox shots).
+Done this session (details at the bottom): steps 1 and 2 of the cloud handoff - today's blind changes looked at rendered
+(close-ups, lightning, light level), drum close-ups fixed, and the strum arm chart-driven in moments.
+Still to do, in order (hidden muted runs: GHV_HIDDEN=1 SDL_VIDEODRIVER=x11 SDL_AUDIODRIVER=dummy, GHV_SHOTWIN=1 at
+2560x1600, CUSTOM songs - not ghwt: ones):
+1. Drummer/bassist moment positions ("positioned bad"), singer facial life, transitions "not like real GH".
+2. Black patch by the drummer's head in close-ups (a hair card drawn black; the open "black blocks in hair" issue).
+3. New York venue: its back windows blow out to flat white in most shots (same with the old light levels: not 12-11's).
+4. Browser band models "super broken" (web/wasm build; headless Firefox shots).
 5. Vita: ask for ux0:data/ghvita/log.txt (mid-song crash root cause unproven).
+NB test/smoke.sh mutes audio but does NOT hide its windows: run it with GHV_HIDDEN=1 SDL_VIDEODRIVER=x11.
 End by updating this file (rule 6 in CLAUDE.md) and releasing.
 
 ## 2026-12-05 (day): user asks: rail lamps, main menu, Star Power lighting, accuracy on non-WT songs
@@ -1807,3 +1796,24 @@ extracted AppImage (build 894).
     strum-arm-in-moments work was NOT attempted blind (arm transplants done blind caused "arm ripped off" before).
     Ask him to share ~/GHVita through Remote Control (desktop app: Settings > Claude Code > Remote Control) so the next
     session can render and measure.
+
+## 2026-12-11 evening (local session on the user's PC, Claude Code, with ~/GHVita copied into a scratch GHV_DATA)
+Rendered on Hangar 18 (custom chart; New York venue) at 2560x1600, hidden + muted, contact sheets of 50 frames.
+- CHECKED, fine: no close-up from inside a member (GHV_CAMLOG: every "lens inside" WT shot became ours); Star Power
+  rail bolts + band arcs read well; light level unchanged in look vs GHV_AMBK="0.15 0.95" GHV_BEAMK=0.26 (old).
+- DRUM CLOSE-UP: the crash cymbal sat across the drummer's face in every CS_DRUMS frame (pitch 6->3 degrees: lens in
+  the cymbals' plane). Now 16->12 (24->19 tried: mostly floor). GHV_SHOTDEF="shot up yaw0 yaw1 pitch0 pitch1 dist"
+  retunes one close shot (tests; cine_shots no longer const).
+- WT DRUM SHOTS AMONG THE KIT: New York's note 33 stood 1.46 m off the kit's mark (just past the 1.4 m "inside" rule):
+  the screen full of drums, no drummer. Drummer's limit 1.6 m: those are our close-up now.
+- STRUM ARM IN MOMENTS (band3d.c strum_arm, Band3DDraw.strum): game.c keeps the groove's frames as the chart strums
+  them (fa/fb/fa2/fb2/wb/w2, before the moment takes d3 over) and passes them with the moment's weight; band3d poses
+  bicep_r/forearm_r/palm_r (12-14) + the right hand's fingers (rarm_fingers: of 33-62, those that carry a point at the
+  right wrist with palm_r better than with palm_l) from them, carries them with the moment's guitar (bone 112,
+  mat_carry D = C R^-1), then two-bone IK onto the moment's right shoulder (arm_ik, shared with the fret arm's
+  arm_attach now; arm_joints3 finds an arm's joints). GHV_NOSTRUMARM = old. Measured (GHV_HANDPOS now also prints the
+  strum wrist in the guitar's frame, mw = moment weight, cs = chart strum; scratch strumcorr.py): |corr(hand, chart)|
+  in moments guitarist 0.08 -> 0.95, bassist 0.02 -> 0.83 (outside moments 0.39 / 0.81); p99 hand step 5 cm a frame.
+  Close-ups through a moment: arm on the shoulder, hand over the strings, never detached.
+- NOTICED, not done: guitarist's groove frames (outside moments) have p99 strum-wrist steps of ~50-100 cm in the
+  guitar's frame - probably jumps/leaps or unposed frames; look with GHV_HANDPOS before blaming the strum.

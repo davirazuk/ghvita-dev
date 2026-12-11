@@ -1043,6 +1043,13 @@ static CineShot cine_shots[CS_COUNT] = {   // not const: GHV_SHOTDEF (tests) ret
 // bass either side. cine_mark() adds the camera's stand-off to z, so those marks are stored 2.4 m nearer.
 static const float cine_line[4][3] = {{0, 0.3f, -2.4f}, {0, 0, 0.6f}, {2.5f, 0, 0.1f}, {-2.5f, 0, 0.1f}};
 
+// a groove's frames a moment can borrow the strum arm from: two frames and their strummed pair, all real ones
+static bool pre_fa2_ok(Band3DStrum st)
+{
+    return st.fa >= 0 && st.fb >= 0 && st.fa2 > 0 && st.fb2 > 0 && st.fa2 < BAND3D_LIVE && st.fb2 < BAND3D_LIVE &&
+           st.fb < BAND3D_LIVE;
+}
+
 // whether a venue angle's marks leave the guitarists where they stand. member_spot keeps them clear of the board and
 // the rock meter; an angle with one of them close to the camera, in front of the highway, had them shoved up and over
 // into the air off the stage's edge (a ballpark's guitarist 165 pixels off her mark)
@@ -5313,6 +5320,7 @@ static void draw_band(double beat)
             // its pose mixed over their own moves, in and out of it over a half second
             bool moment = false, moment_fading = false;
             int pre_fa = d3.fa, pre_fb = d3.fb;        // (the groove's frames, before a moment takes them over)
+            Band3DStrum pre_strum = {d3.fa, d3.fb, d3.fa2, d3.fb2, d3.wb, d3.w2, 0, d3.alt_a, d3.alt_b};
             if (r >= 1 && G.perf[r] && jump_f < 0 && G.t > 0 && disc_drum_bones(G.perf[r]) <= band3d_bones(m3)) {
                 float * live = band3d_live(m3);
                 float w = live ? disc_perf_pose(G.perf[r], G.t + BAND_LEAD, live) : 0;
@@ -5331,6 +5339,12 @@ static void draw_band(double beat)
                     d3.spline = false;
                     d3.alt_b = false;
                     d3.nod *= 1 - w;
+                    // the strum arm the chart's, not the capture's: a guitarist's or bassist's groove frames (strummed by
+                    // the chart, set above) carried into the moment, as much as the moment's in
+                    if (r >= 2 && f < 48 && pre_fa >= 0 && pre_fa < BAND3D_LIVE && pre_fa2_ok(pre_strum)) {
+                        pre_strum.w = w;
+                        d3.strum = pre_strum;
+                    }
                     moment = true;
                     moment_fading = w < 0.999f;
                 }

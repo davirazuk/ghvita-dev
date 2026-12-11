@@ -31,6 +31,14 @@ enum { ROCK_HEAD, ROCK_HAIR, ROCK_TOP, ROCK_HANDS, ROCK_LEGS, ROCK_FEET, ROCK_IN
 Band3D * band3d_load_look(const char * moves, const char part[ROCK_KINDS][16], const int col[ROCK_KINDS]);
 bool band3d_has_kinds(const char * name);       // the bake knows its parts (assets/band3d/<name>.b3k)
 
+// the strum arm in a moment: the groove's frames as the chart drives them (fa/fb by wb, each strummed fa2/fb2 by w2),
+// carried with the moment's guitar onto its shoulder, this much (0: the moment's own arm)
+typedef struct Band3DStrum {
+    int fa, fb, fa2, fb2;
+    float wb, w2, w;
+    bool alt_a, alt_b;
+} Band3DStrum;
+
 typedef struct {
     bool alt_a, alt_b;          // which frames: the main loop's or the wilder one's
     int fa, fb;                 // two frames, blended: fb by wb
@@ -65,6 +73,7 @@ typedef struct {
     float body_bob;             // and lifted this far on the beat (metres: the knees give, the feet stay down)
     float blink;                // the eyes this far shut, 0..1
     Band3DHands hands;          // the guitar's fret hand, driven by the chart (ga < 0: as the frames have it)
+    Band3DStrum strum;          // a moment's strum arm, driven by the chart (w 0: the moment's own)
     double stamp;               // band3d_draw's own: when this was asked for (seconds)
     const float * live;         // a pose made this frame (band3d_live): the frame BAND3D_LIVE
     bool footlock;              // a planted foot held where it stands (the loops' pull back to the mark slid them)

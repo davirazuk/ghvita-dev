@@ -95,6 +95,12 @@ struct Band3D {
     // its parent, the forearm the bicep, the palm the forearm (arm_ok: 1 found, -1 not, 0 not looked yet)
     float arm_j[3][3];
     int arm_ok;
+    // the strum arm's the same (bicep_r 12, forearm_r 13, palm_r 14: rarm_ok as arm_ok) and the right hand's fingers
+    float rarm_j[3][3];
+    int rarm_ok;
+    uint8_t rfing[32];
+    int nrfing;
+    bool rfing_done;
     int anchor_bone[3];         // the head, the chest, the pelvis: the bone and its joint's place in the mesh
     float anchor_at[3][3];
     // the fret hand's fingers: the palm's bone, the fingers' bones, and 16 poses of them (a bit a finger: index, middle,
@@ -1855,35 +1861,42 @@ static float joint_between(const Band3D * m, int a, int b, float out[3], const f
     return (float)(miss / (cnt ? cnt : 1));
 }
 
-static void arm_joints(Band3D * m)
+// an arm's shoulder, elbow and wrist (bicep, forearm, palm: bones a, a+1, a+2) into j; skip: bones that aren't the
+// shoulder's (the arm's own, the fingers 33-62). 1 found, -1 not
+static int arm_joints3(const Band3D * m, int a, float j[3][3], const char * tag)
 {
-    m->arm_ok = -1;
     if (m->nbones != 128 || !m->mats || m->nframes < 8)
-        return;
+        return -1;
     // the shoulder: the bicep's parent isn't known here; the bone it agrees with best that isn't the arm's own
     float best = 1e9f;
     for (int b = 0; b < m->nbones; b++) {
-        bool arm = false;
+        bool arm = b == a || b == a + 1 || b == a + 2 || (a != ARM_BICEP && b >= 33 && b <= 62);
         for (int l = 0; l < m->lbones && !arm; l++)
-            arm = m->lbone[l] == b;
+            arm = m->lbone[l] == b && a == ARM_BICEP;
         if (arm)
             continue;
-        float j[3], s = joint_between(m, ARM_BICEP, b, j, NULL);
-        if (s < best) {
-            best = s;
-            memcpy(m->arm_j[0], j, sizeof(j));
+        float jj[3], sc = joint_between(m, a, b, jj, NULL);
+        if (sc < best) {
+            best = sc;
+            memcpy(j[0], jj, sizeof(jj));
         }
     }
     // the wrist (it bends both ways: pinned by the frames), then the elbow: a hinge, agreeing along its whole axis,
     // pinned there by a guess: halfway from the shoulder to the wrist (the bind has the arm out straight)
-    float w = joint_between(m, ARM_FOREARM, ARM_PALM, m->arm_j[2], NULL);
-    float mid[3] = {(m->arm_j[0][0] + m->arm_j[2][0]) / 2, (m->arm_j[0][1] + m->arm_j[2][1]) / 2, (m->arm_j[0][2] + m->arm_j[2][2]) / 2};
-    float e = joint_between(m, ARM_BICEP, ARM_FOREARM, m->arm_j[1], mid);
-    m->arm_ok = e < 0.01f && w < 0.01f && best < 0.01f ? 1 : -1;
+    float w = joint_between(m, a + 1, a + 2, j[2], NULL);
+    float mid[3] = {(j[0][0] + j[2][0]) / 2, (j[0][1] + j[2][1]) / 2, (j[0][2] + j[2][2]) / 2};
+    float e = joint_between(m, a, a + 1, j[1], mid);
+    int ok = e < 0.01f && w < 0.01f && best < 0.01f ? 1 : -1;
 #ifndef __vita__
     if (getenv("GHV_ARMLOG"))
-        fprintf(stderr, "armjoints %s ok%d miss %.4f %.4f %.4f\n", m->name, m->arm_ok, best, e, w);
+        fprintf(stderr, "%s %s ok%d miss %.4f %.4f %.4f\n", tag, m->name, ok, best, e, w);
 #endif
+    return ok;
+}
+
+static void arm_joints(Band3D * m)
+{
+    m->arm_ok = arm_joints3(m, ARM_BICEP, m->arm_j, "armjoints");
 }
 
 static void xf(const float * M, const float p[3], float o[3])
@@ -1986,20 +1999,20 @@ static void arm_move(float * o, const float R[9], const float from[3], const flo
 // the arm came away from it ("the guitarist's arm gets ripped off": a whole upper arm's length in solos). Two bones'
 // reach from the shoulder to where the layers want the hand, the elbow bent the way theirs is; the hand keeps its turn
 static float arm_short;     // (tests: how far the last attach left the hand short of where the layers had it)
-static void arm_attach(Band3D * m, float (*LS)[12], const float bicep[12])
+typedef struct {
+    float Ra[9], Rb[9];         // the upper arm's turn, about b0 set down at the shoulder; the forearm's, f0 to e1
+    float b0[3], shoulder[3], f0[3], e1[3], h0[3], h1[3];       // and the hand from h0 to h1
+} ArmIK;
+
+// two bones' reach from the body's shoulder (bicep: the body's upper arm, j: the arm's joints in the bind) to where the
+// arm B F H has its wrist, the elbow bent the way B F H's is
+static bool arm_ik(const float j[3][3], const float * B, const float * F, const float * H, const float bicep[12], ArmIK * k_)
 {
-    if (m->lgrp_of != m->layer[0])
-        arm_groups(m);
-    if (!m->arm_ok)
-        arm_joints(m);
-    if (m->arm_ok < 0 || (m->lgrp[0] < 0 && m->lgrp[1] < 0))
-        return;
-    float * B = LS[ARM_BICEP], * F = LS[ARM_FOREARM], * H = LS[ARM_PALM];
-    float b0[3], f0[3], h0[3], shoulder[3];
-    xf(B, m->arm_j[0], b0);
-    xf(F, m->arm_j[1], f0);
-    xf(H, m->arm_j[2], h0);
-    xf(bicep, m->arm_j[0], shoulder);
+    float * b0 = k_->b0, * f0 = k_->f0, * h0 = k_->h0, * shoulder = k_->shoulder;
+    xf(B, j[0], b0);
+    xf(F, j[1], f0);
+    xf(H, j[2], h0);
+    xf(bicep, j[0], shoulder);
     float ua[3], ub[3], d[3];
     for (int k = 0; k < 3; k++) {
         ua[k] = f0[k] - b0[k];
@@ -2009,12 +2022,13 @@ static void arm_attach(Band3D * m, float (*LS)[12], const float bicep[12])
     float a = sqrtf(ua[0] * ua[0] + ua[1] * ua[1] + ua[2] * ua[2]), b = sqrtf(ub[0] * ub[0] + ub[1] * ub[1] + ub[2] * ub[2]);
     float L = sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
     if (a < 1e-4f || b < 1e-4f || L < 1e-4f)
-        return;
+        return false;
     // out of reach: the hand as near as the arm goes (straight but for a hair), short of the neck
     float lo = fabsf(a - b) * 1.001f + 1e-4f, hi = (a + b) * 0.999f;
     float Lc = L < lo ? lo : L > hi ? hi : L;
     float u[3] = {d[0] / L, d[1] / L, d[2] / L};
-    float h1[3] = {shoulder[0] + u[0] * Lc, shoulder[1] + u[1] * Lc, shoulder[2] + u[2] * Lc};
+    for (int k = 0; k < 3; k++)
+        k_->h1[k] = shoulder[k] + u[k] * Lc;
     arm_short = fabsf(L - Lc);
     // the elbow: as far along as the triangle puts it, out to the side the layers' elbow is
     float x = (a * a + Lc * Lc - b * b) / (2 * Lc), hh = a * a - x * x;
@@ -2031,26 +2045,156 @@ static void arm_attach(Band3D * m, float (*LS)[12], const float bicep[12])
             pe[k] = ua[k] - u[k] * q;
         pl = sqrtf(pe[0] * pe[0] + pe[1] * pe[1] + pe[2] * pe[2]);
         if (pl < 1e-5f)
-            return;
+            return false;
     }
-    float e1[3];
     for (int k = 0; k < 3; k++)
-        e1[k] = shoulder[k] + u[k] * x + pe[k] / pl * hh;
-    float va[3] = {e1[0] - shoulder[0], e1[1] - shoulder[1], e1[2] - shoulder[2]}, vb[3] = {h1[0] - e1[0], h1[1] - e1[1], h1[2] - e1[2]};
-    float Ra[9], Rb[9], I3[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1};
-    turn_between(ua, va, Ra);
-    turn_between(ub, vb, Rb);
-    for (int l = 0; l < m->lbones; l++) {
-        int g = m->lgrp[l];
-        if (g < 0)
-            continue;
-        float * o = LS[m->lbone[l]];
-        if (g == 0)
-            arm_move(o, Ra, b0, shoulder);
-        else if (g == 1)
-            arm_move(o, Rb, f0, e1);
-        else
-            arm_move(o, I3, h0, h1);
+        k_->e1[k] = shoulder[k] + u[k] * x + pe[k] / pl * hh;
+    float va[3] = {k_->e1[0] - shoulder[0], k_->e1[1] - shoulder[1], k_->e1[2] - shoulder[2]};
+    float vb[3] = {k_->h1[0] - k_->e1[0], k_->h1[1] - k_->e1[1], k_->h1[2] - k_->e1[2]};
+    turn_between(ua, va, k_->Ra);
+    turn_between(ub, vb, k_->Rb);
+    return true;
+}
+
+// a bone of the arm's group g (0 upper arm, 1 forearm, 2 the hand) moved as the IK has it
+static void arm_ik_move(float * o, const ArmIK * k, int g)
+{
+    static const float I3[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1};
+    if (g == 0)
+        arm_move(o, k->Ra, k->b0, k->shoulder);
+    else if (g == 1)
+        arm_move(o, k->Rb, k->f0, k->e1);
+    else
+        arm_move(o, I3, k->h0, k->h1);
+}
+
+// The fret arm the layers posed, put back on the shoulder the body has now. The layers carry the arm with the guitar,
+// and where the body's own pose (a moment's capture, a song's loop) has the shoulder somewhere the layers' groove didn't,
+// the arm came away from it ("the guitarist's arm gets ripped off": a whole upper arm's length in solos). Two bones'
+// reach from the shoulder to where the layers want the hand, the elbow bent the way theirs is; the hand keeps its turn
+static void arm_attach(Band3D * m, float (*LS)[12], const float bicep[12])
+{
+    if (m->lgrp_of != m->layer[0])
+        arm_groups(m);
+    if (!m->arm_ok)
+        arm_joints(m);
+    if (m->arm_ok < 0 || (m->lgrp[0] < 0 && m->lgrp[1] < 0))
+        return;
+    ArmIK k;
+    if (!arm_ik((const float (*)[3])m->arm_j, LS[ARM_BICEP], LS[ARM_FOREARM], LS[ARM_PALM], bicep, &k))
+        return;
+    for (int l = 0; l < m->lbones; l++)
+        if (m->lgrp[l] >= 0)
+            arm_ik_move(LS[m->lbone[l]], &k, m->lgrp[l]);
+}
+
+// D = C R^-1: what takes R (a bone's place in one pose) to C (in another); false when R won't invert
+static bool mat_carry(const float C[12], const float R[12], float D[12])
+{
+    float a0 = R[0], a1 = R[1], a2 = R[2], b0 = R[4], b1 = R[5], b2 = R[6], c0 = R[8], c1 = R[9], c2 = R[10];
+    float det = a0 * (b1 * c2 - b2 * c1) - a1 * (b0 * c2 - b2 * c0) + a2 * (b0 * c1 - b1 * c0);
+    if (fabsf(det) < 1e-6f)
+        return false;
+    float id = 1 / det, I[9] = {(b1 * c2 - b2 * c1) * id, (a2 * c1 - a1 * c2) * id, (a1 * b2 - a2 * b1) * id,
+                                 (b2 * c0 - b0 * c2) * id, (a0 * c2 - a2 * c0) * id, (a2 * b0 - a0 * b2) * id,
+                                 (b0 * c1 - b1 * c0) * id, (a1 * c0 - a0 * c1) * id, (a0 * b1 - a1 * b0) * id};
+    for (int r = 0; r < 3; r++) {
+        for (int c = 0; c < 3; c++)
+            D[r * 4 + c] = C[r * 4] * I[c] + C[r * 4 + 1] * I[3 + c] + C[r * 4 + 2] * I[6 + c];
+        D[r * 4 + 3] = C[r * 4 + 3] - (D[r * 4] * R[3] + D[r * 4 + 1] * R[7] + D[r * 4 + 2] * R[11]);
+    }
+    return true;
+}
+
+static void mat_mul34(const float D[12], const float t[12], float o[12])
+{
+    for (int r = 0; r < 3; r++) {
+        for (int c = 0; c < 4; c++)
+            o[r * 4 + c] = D[r * 4] * t[c] + D[r * 4 + 1] * t[4 + c] + D[r * 4 + 2] * t[8 + c];
+        o[r * 4 + 3] += D[r * 4 + 3];
+    }
+}
+
+enum { RARM_BICEP = 12, RARM_PALM = 14, GUITAR_BODY = 112 };
+
+// the right hand's fingers (of 33-62, both hands'): the bones that carry a point at the right wrist along with the right
+// palm better than the left palm does
+static void rarm_fingers(Band3D * m)
+{
+    m->nrfing = 0;
+    int n = m->nframes, step = n > 32 ? n / 32 : 1;
+    for (int b = 33; b <= 62 && m->nrfing < 32; b++) {
+        double dr = 0, dl = 0;
+        for (int f = 0; f < n; f += step) {
+            const float * F = m->mats + (size_t)f * m->nbones * 12;
+            float pb[3], pr[3], qb[3], ql[3];
+            xf(F + b * 12, m->rarm_j[2], pb);
+            xf(F + RARM_PALM * 12, m->rarm_j[2], pr);
+            xf(F + b * 12, m->arm_j[2], qb);
+            xf(F + ARM_PALM * 12, m->arm_j[2], ql);
+            dr += sqrtf((pb[0] - pr[0]) * (pb[0] - pr[0]) + (pb[1] - pr[1]) * (pb[1] - pr[1]) + (pb[2] - pr[2]) * (pb[2] - pr[2]));
+            dl += sqrtf((qb[0] - ql[0]) * (qb[0] - ql[0]) + (qb[1] - ql[1]) * (qb[1] - ql[1]) + (qb[2] - ql[2]) * (qb[2] - ql[2]));
+        }
+        if (dr < dl)
+            m->rfing[m->nrfing++] = (uint8_t)b;
+    }
+#ifndef __vita__
+    if (getenv("GHV_ARMLOG"))
+        fprintf(stderr, "rfing %s %d\n", m->name, m->nrfing);
+#endif
+}
+
+// The strum arm in a moment: the capture's own strumming isn't the chart's ("the guys don't properly play what's
+// actually being played"). The groove's strum frames, as the chart drives them outside moments, posed for the right
+// arm and hand; carried with the moment's guitar (so the pick lands on the strings where the capture holds them); the
+// arm put back on the moment's shoulder by two bones' reach, the elbow bent as the groove's (never torn off it: the
+// user hated "arm ripped off"). Faded in and out with the moment (d->strum.w)
+static void strum_arm(Band3D * m, const Band3DDraw * d, float (*M)[12])
+{
+    const Band3DStrum * s = &d->strum;
+    if (!m->arm_ok)
+        arm_joints(m);
+    if (!m->rarm_ok)
+        m->rarm_ok = arm_joints3(m, RARM_BICEP, m->rarm_j, "rarmjoints");
+    if (m->rarm_ok < 0 || m->arm_ok < 0)
+        return;
+    if (!m->rfing_done) {
+        m->rfing_done = true;
+        rarm_fingers(m);
+    }
+    const float * A = frame_mats(m, d, s->alt_a, s->fa), * B = frame_mats(m, d, s->alt_b, s->fb);
+    const float * A2 = frame_mats(m, d, s->alt_a, s->fa2), * B2 = frame_mats(m, d, s->alt_b, s->fb2);
+    float wb = s->wb < 0 ? 0 : s->wb > 1 ? 1 : s->wb, w2 = s->w2 < 0 ? 0 : s->w2 > 1 ? 1 : s->w2;
+    float c[4] = {(1 - wb) * (1 - w2), (1 - wb) * w2, wb * (1 - w2), wb * w2};
+#define GROOVE(b_, k_) (A[(b_) * 12 + (k_)] * c[0] + A2[(b_) * 12 + (k_)] * c[1] + B[(b_) * 12 + (k_)] * c[2] + B2[(b_) * 12 + (k_)] * c[3])
+    float G[12], D[12];
+    for (int k = 0; k < 12; k++)
+        G[k] = GROOVE(GUITAR_BODY, k);
+    if (!mat_carry(M[GUITAR_BODY], G, D))
+        return;
+    // the groove's arm and hand, carried with the guitar
+    int bones[3 + 32], grp[3 + 32], n = 0;
+    for (int g = 0; g < 3; g++)
+        bones[n] = RARM_BICEP + g, grp[n++] = g;
+    for (int i = 0; i < m->nrfing; i++)
+        bones[n] = m->rfing[i], grp[n++] = 2;
+    float S[3 + 32][12];
+    for (int i = 0; i < n; i++) {
+        float t[12];
+        for (int k = 0; k < 12; k++)
+            t[k] = GROOVE(bones[i], k);
+        mat_mul34(D, t, S[i]);
+    }
+#undef GROOVE
+    ArmIK ik;
+    if (!arm_ik((const float (*)[3])m->rarm_j, S[0], S[1], S[2], M[RARM_BICEP], &ik))
+        return;
+    float w = s->w > 1 ? 1 : s->w;
+    for (int i = 0; i < n; i++) {
+        arm_ik_move(S[i], &ik, grp[i]);
+        float * o = M[bones[i]];
+        for (int k = 0; k < 12; k++)
+            o[k] += (S[i][k] - o[k]) * w;
     }
 }
 
@@ -2265,6 +2409,17 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
         else
             for (int k = 0; k < 12; k++)
                 M[b][k] = BODY(b, k);
+    }
+    if (d->strum.w > 0 && m->nbones == 128 && m->mats) {
+        static int nostrum = -1;
+#ifndef __vita__
+        if (nostrum < 0)
+            nostrum = getenv("GHV_NOSTRUMARM") != NULL;     // tests: the moment's own strumming
+#else
+        nostrum = 0;
+#endif
+        if (!nostrum)
+            strum_arm(m, d, M);
     }
     if (m->nbones >= 128 && !getenv_hairswing()) {
         // World Tour's hair (95-103) carried by the head as it was modelled: the animations pose those chains wrong
@@ -2517,8 +2672,23 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
         if (handpos) {          // tests: the fret hand's and the strum hand's world place, to find what oscillates
             const float * L = M[m->palm];
             const float * R = m->nbones > 62 ? M[62] : L;
-            fprintf(stderr, "hpos %s %.4f fret%.2f w%.2f L %.4f %.4f %.4f R %.4f %.4f %.4f\n", m->name, d->stamp,
+            fprintf(stderr, "hpos %s %.4f fret%.2f w%.2f L %.4f %.4f %.4f R %.4f %.4f %.4f", m->name, d->stamp,
                     d->hands.fret, d->hands.wc, L[3], L[7], L[11], R[3], R[7], R[11]);
+            if (m->nbones == 128) {
+                // and the strum hand (palm_r's wrist) in the guitar's own frame, the moment's weight, the chart's strum
+                if (!m->rarm_ok)
+                    m->rarm_ok = arm_joints3(m, RARM_BICEP, m->rarm_j, "rarmjoints");
+                const float * Gb = M[GUITAR_BODY], * P = M[RARM_PALM];
+                float q[3], r[3] = {0, 0, 0};
+                xf(P, m->rarm_ok > 0 ? m->rarm_j[2] : (const float[3]){0, 0, 0}, q);
+                for (int k = 0; k < 3; k++)
+                    q[k] -= Gb[k * 4 + 3];
+                for (int c = 0; c < 3; c++)
+                    r[c] = Gb[c] * q[0] + Gb[4 + c] * q[1] + Gb[8 + c] * q[2];
+                fprintf(stderr, " G %.4f %.4f %.4f mw%.2f cs%.3f", r[0], r[1], r[2], d->strum.w,
+                        d->strum.w > 0 ? d->strum.w2 : d->w2);
+            }
+            fputc('\n', stderr);
         }
         if (getenv("GHV_BONELOG") && strstr(m->name, getenv("GHV_BONELOG")) && m->nbones > 14)
             // tests: a model's two hands (bones 10, 14: World Tour's) and the frames it's between
