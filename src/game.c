@@ -9332,6 +9332,71 @@ static void draw_rails(void)
     }
 }
 
+// Star Power: lightning running along both rails, as World Tour's highway crackles with it - jagged bolts over
+// stretches of each rail, struck again fourteen times a second, a blue glow round a white core, dying into the distance.
+// On the rails only (never over the notes); gentler with Flashes reduced, none with them off
+static void draw_rail_lightning(void)
+{
+    if (!G.sp_active || cfg.flashes >= 2)
+        return;
+#ifndef __vita__
+    if (getenv("GHV_NORAILBOLTS"))
+        return;                         // (tests)
+#endif
+    const Sprite * glow = atlas_get(res.game, "glow");
+    if (!glow)
+        return;
+    float vm = (glow->v0 + glow->v1) * 0.5f, k_all = cfg.flashes ? 0.55f : 1;
+    uint32_t tick = (uint32_t)(G.t * 14), frame = (uint32_t)(G.t * 60);
+    gfx_blend(BLEND_ADD);
+    gfx_tex(glow->tex);
+    enum { NP = 13 };
+    for (int side = -1; side <= 1; side += 2)
+        for (int b = 0; b < 3; b++) {
+            uint32_t seed = tesla_hash(tick * 131u + (uint32_t)(side + 2) * 977u + (uint32_t)b * 7919u);
+            float span = Z_FAR - Z_NEAR;
+            float za = Z_NEAR + span * 0.55f * tesla_rand(seed), zb = za + span * (0.22f + 0.45f * tesla_rand(seed ^ 0x51u));
+            if (zb > Z_NEAR + span * 0.97f)
+                zb = Z_NEAR + span * 0.97f;
+            float x0 = side * (HALF_W - 0.03f), pts[NP][3];
+            for (int i = 0; i < NP; i++)
+                pts[i][0] = x0, pts[i][1] = 0.02f, pts[i][2] = za + (zb - za) * i / (NP - 1);
+            // the bolt's kinks: each middle pushed aside and up, half as far each time (re-drawn every frame: it crackles)
+            float amp = 0.34f;
+            uint32_t ks = seed ^ (frame * 2654435761u);
+            for (int step = (NP - 1) / 2; step >= 1; step /= 2, amp *= 0.55f)
+                for (int i = step; i < NP - 1; i += step * 2) {
+                    uint32_t h = ks + (uint32_t)i * 40503u;
+                    // (outward and up only: never in over the notes)
+                    float mid = (pts[i - step][0] + pts[(i + step) < NP ? i + step : NP - 1][0]) * 0.5f;
+                    pts[i][0] = mid + (tesla_rand(h) - 0.25f) * 2 * amp * (float)side;
+                    if ((pts[i][0] - x0) * side < -0.04f)
+                        pts[i][0] = x0 - 0.04f * side;
+                    pts[i][1] = 0.02f + fabsf(tesla_rand(h ^ 0x9e37u) - 0.5f) * 2 * amp;
+                }
+            float fl = (0.55f + 0.45f * tesla_rand(ks ^ 0xabcu)) * k_all;
+            for (int i = 0; i < NP - 1; i++) {
+                const float * A = pts[i], * B = pts[i + 1];
+                float dx = B[0] - A[0], dz = B[2] - A[2], l = sqrtf(dx * dx + dz * dz);
+                if (l < 1e-4f)
+                    continue;
+                float nx = -dz / l, nz = dx / l, f = fade((A[2] + B[2]) * 0.5f) * fl;
+                static const float wd[3] = {0.55f, 0.14f, 0.05f};
+                const uint32_t cl[3] = {RGBA(60, 120, 255, (int)(110 * f)), RGBA(140, 200, 255, (int)(190 * f)),
+                                        RGBA(255, 255, 255, (int)(255 * f))};
+                for (int l3 = 0; l3 < 3; l3++) {
+                    float w = wd[l3] * 0.5f;
+                    const float q[4][3] = {{A[0] - nx * w, A[1], A[2] - nz * w}, {A[0] + nx * w, A[1], A[2] + nz * w},
+                                           {B[0] + nx * w, B[1], B[2] + nz * w}, {B[0] - nx * w, B[1], B[2] - nz * w}};
+                    const float uv[4][2] = {{glow->u0, vm}, {glow->u1, vm}, {glow->u1, vm}, {glow->u0, vm}};
+                    const uint32_t c4[4] = {cl[l3], cl[l3], cl[l3], cl[l3]};
+                    gfx_quad(q, uv, c4);
+                }
+            }
+        }
+    gfx_blend(BLEND_ALPHA);
+}
+
 static void draw_highway(void)
 {
     const Sprite hw = sprite_whole(G.highway);
@@ -9397,6 +9462,7 @@ static void draw_highway(void)
     }
     // (the rails are drawn after the board, over the lamps: see draw_rails)
     draw_rails();
+    draw_rail_lightning();
     // (no bar in front of the cups: World Tour's highway ends at them; the classic look keeps its silver bar)
     if (cfg.camera == 3) {
         uint32_t bar_c = G.sp_active ? RGBA(150, 220, 255, 255) : RGBA(235, 235, 245, 255);
