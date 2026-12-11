@@ -330,6 +330,16 @@ double gfx_load_us;                     // time spent making textures (decode + 
 static const char * tex_from;           // (GHV_TEXLOG: which file the next picture came from)
 long long gfx_tex_bytes(void) { return tex_bytes; }
 
+// the GPU's memory still free, in MB (the Vita's; -1 where nobody counts it)
+int gfx_gpu_free_mb(void)
+{
+#ifdef __vita__
+    return (int)(vglMemFree(VGL_MEM_ALL) >> 20);
+#else
+    return -1;
+#endif
+}
+
 Tex * tex_rgba(const uint8_t * px, int w, int h, int flags)
 {
     Tex * t = calloc(1, sizeof(Tex));

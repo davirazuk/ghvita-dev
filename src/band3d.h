@@ -13,6 +13,7 @@ typedef struct Band3DHands {
     float fret;
     int ca, cb;
     float wc;
+    bool fingers;               // ga < 0 (the arm the pose's own: a World Tour moment), the fingers still the chart's
 } Band3DHands;
 
 Band3D * band3d_load(const char * name, int hue);
@@ -69,6 +70,8 @@ typedef struct {
     bool footlock;              // a planted foot held where it stands (the loops' pull back to the mark slid them)
     bool ease;                  // a change of what they're playing (a loop, a bar, a moment): crossfade into it. Never
                                 // set for a strike within one (those land on the note, not eased late)
+    float ease_keep;            // with ease: how much of the last pose each 60th of a second keeps (0: 0.55, a tenth of a
+                                // second; the singer's loop wrapping round to its first bar: slower)
 } Band3DDraw;
 
 #define BAND3D_LIVE 0x40000000

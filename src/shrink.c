@@ -359,11 +359,17 @@ static void shrink_stem(const char * path, int bitrate)
     Out * o = out_open(tmp, bitrate);
     bool ok = o != NULL;
     int16_t pcm[FRAME * 2];
+    int fails = 0;
     while (ok) {
         wait_for_game();
         int n = dec_read(d, pcm, FRAME);
+        if (n < 0 && ++fails < 50) {
+            plat_sleep_us(20000);       // a read that failed (the card busy): again, a moment later
+            continue;
+        }
         if (n <= 0)
             break;
+        fails = 0;
         for (int i = 0; i < n; i++)
             out_push(o, pcm[i * 2], pcm[i * 2 + 1]);
     }

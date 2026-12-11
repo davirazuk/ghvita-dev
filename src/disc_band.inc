@@ -3838,6 +3838,64 @@ static bool clip_file(const char * dir, uint32_t key, BClip * c, bool cut)
 
 static DiscDrum * perf_finish(DiscDrum * dd, const char * rocker, const char * song, const uint32_t * keys, int role);
 
+#ifndef __vita__
+// tests (GHV_SOLOLOG): a guitarist's hands in a moment - each target's distance over the arm's length, the wrist's bend
+// from its rest (degrees), and the strum target's distance from its place on the body at rest (cm)
+static void solo_log(BPose * p, const BSke * s, double t, float f, const char * tag)
+{
+    static const char * const side[2] = {"l", "r"};
+    pose_world(p);
+    fprintf(stderr, "solo %s t%.3f f%.1f", tag, t, f);
+    int gb = ske_bone(s, "bone_guitar_body");
+    for (int i = 0; i < 2; i++) {
+        char n[48];
+        snprintf(n, sizeof(n), "bone_bicep_%s", side[i]);
+        int b0 = ske_bone(s, n);
+        snprintf(n, sizeof(n), "bone_forearm_%s", side[i]);
+        int b1 = ske_bone(s, n);
+        snprintf(n, sizeof(n), "bone_palm_%s", side[i]);
+        int b2 = ske_bone(s, n);
+        snprintf(n, sizeof(n), "bone_ik_hand_guitar_%s", side[i]);
+        int t2 = ske_bone(s, n);
+        if (b0 < 0 || b1 < 0 || b2 < 0 || t2 < 0)
+            continue;
+        float len = 0, d = 0;
+        for (int q = 1; q <= 2; q++) {
+            const float * tt = s->t[q == 1 ? b1 : b2];
+            len += sqrtf(tt[0] * tt[0] + tt[1] * tt[1] + tt[2] * tt[2]);
+        }
+        for (int k = 0; k < 3; k++)
+            d += (p->wt[t2][k] - p->wt[b0][k]) * (p->wt[t2][k] - p->wt[b0][k]);
+        float c[4], rel[4], dq[4];
+        qconj(p->wq[b1], c);
+        qmul(c, p->wq[b2], rel);
+        qconj(s->q[b2], c);
+        qmul(c, rel, dq);
+        float bend = 2 * acosf(fminf(1, fabsf(dq[3]))) * 57.29578f;
+        float rest = -1;
+        if (gb >= 0 && s->parent[t2] == gb) {
+            float dl[3] = {p->wt[t2][0] - p->wt[gb][0], p->wt[t2][1] - p->wt[gb][1], p->wt[t2][2] - p->wt[gb][2]}, lq[4], l[3];
+            qconj(p->wq[gb], lq);
+            qrot(lq, dl, l);
+            rest = 100 * sqrtf((l[0] - s->t[t2][0]) * (l[0] - s->t[t2][0]) + (l[1] - s->t[t2][1]) * (l[1] - s->t[t2][1]) +
+                               (l[2] - s->t[t2][2]) * (l[2] - s->t[t2][2]));
+        }
+        static BPose bp;
+        pose_bind(&bp, s);
+        pose_world(&bp);
+        float bc[4], bo[4];
+        qconj(bp.wq[t2], bc);
+        qmul(bc, bp.wq[b2], bo);
+        float bind_off = 2 * acosf(fminf(1, fabsf(bo[3]))) * 57.29578f;
+        qconj(p->wq[t2], bc);
+        qmul(bc, p->wq[b2], bo);
+        float now_off = 2 * acosf(fminf(1, fabsf(bo[3]))) * 57.29578f;
+        fprintf(stderr, " %s reach %.2f bend %.0f off %.0f bindoff %.0f nowoff %.0f par %d", side[i], sqrtf(d) / len, bend, rest, bind_off, now_off, s->parent[t2]);
+    }
+    fprintf(stderr, "\n");
+}
+#endif
+
 DiscDrum * disc_perf_open(const char * rocker, const char * song, int role)
 {
     const char * dir = disc_band_dir();
@@ -4051,9 +4109,17 @@ float disc_perf_pose(DiscDrum * dd, double t, float * mats)
         mic_in_hand(&p, &dd->s);
     } else {
         keep_hair(&p, &dd->s);
+#ifndef __vita__
+        if (getenv("GHV_SOLOLOG"))
+            solo_log(&p, &dd->s, t, f, "pre");
+#endif
         fit_guitar(&p, &dd->s);
         reach(&p, &dd->s, "bone_ik_hand_guitar_");
         reach_strum(&p, &dd->s, dd->soff);
+#ifndef __vita__
+        if (getenv("GHV_SOLOLOG"))
+            solo_log(&p, &dd->s, t, f, "post");
+#endif
     }
     pose_skin(&p, out);
     // turned to face -z, as the model's frames are (R M R, R = diag(-1, 1, -1)); a moment from its start's place

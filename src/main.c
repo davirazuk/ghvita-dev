@@ -10344,8 +10344,19 @@ int main(void)
             if (slowlog && ft > slowlog * 1000.0)
                 fprintf(stderr, "slow frame %.1f ms screen %d (pictures %.1f ms)\n", ft / 1000, drawn, (gfx_load_us - l0) / 1000);
 #else
-            if (ft > 250000)            // the Vita's log: what made a menu hang
-                plat_log("slow frame %.0f ms screen %d (pictures %.0f ms)", ft / 1000, drawn, (gfx_load_us - l0) / 1000);
+            // the Vita's log: what made a menu hang. Each line is a write to the card: frames crawling one after another
+            // wrote one a frame and slowed them further, so at most a line every 2 s, with how many were left out
+            static double slow_logged = -10;
+            static int slow_more;
+            if (ft > 250000) {
+                if (now_s - slow_logged >= 2) {
+                    plat_log("slow frame %.0f ms screen %d (pictures %.0f ms)%s", ft / 1000, drawn, (gfx_load_us - l0) / 1000,
+                             slow_more ? " (and more since the last line)" : "");
+                    slow_logged = now_s;
+                    slow_more = 0;
+                } else
+                    slow_more++;
+            }
 #endif
         }
 #ifdef __EMSCRIPTEN__

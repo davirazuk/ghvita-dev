@@ -680,16 +680,61 @@ static void match_key(char * out, size_t size, const char * in)
     out[k] = 0;
 }
 
+// The library's name/artist match keys, hashed once (songs_have ran match_key over every song for every search result:
+// the download screen's list re-marks on each page and job, and with a big library the Vita froze on it). Rebuilt when
+// the list moves (its length, its memory, or a sort/add/delete: songs_gen)
+static unsigned songs_gen;
+static uint32_t * have_hash;            // per song: name key hash, artist key hash
+static int have_n = -1, have_cap;
+static const Song * have_at;
+static unsigned have_gen;
+
+static uint32_t key_hash(const char * k)
+{
+    uint32_t h = 2166136261u;
+    for (; *k; k++)
+        h = (h ^ (unsigned char)*k) * 16777619u;
+    return h;
+}
+
+static bool have_cache(void)
+{
+    if (have_n == count && have_at == songs && have_gen == songs_gen)
+        return true;
+    if (count > have_cap) {
+        uint32_t * h = realloc(have_hash, (size_t)count * 2 * sizeof(uint32_t));
+        if (!h)
+            return false;
+        have_hash = h;
+        have_cap = count;
+    }
+    char x[96];
+    for (int i = 0; i < count; i++) {
+        match_key(x, sizeof(x), songs[i].name);
+        have_hash[i * 2] = key_hash(x);
+        match_key(x, sizeof(x), songs[i].artist);
+        have_hash[i * 2 + 1] = key_hash(x);
+    }
+    have_n = count;
+    have_at = songs;
+    have_gen = songs_gen;
+    return true;
+}
+
 int songs_have(const char * source, const char * artist, const char * name)
 {
     char a[96], n[96], x[96];
     match_key(a, sizeof(a), artist ? artist : "");
     match_key(n, sizeof(n), name ? name : "");
+    bool cached = have_cache();
+    uint32_t ha = key_hash(a), hn = key_hash(n);
     int have = 0;
     for (int i = 0; i < count && have < 2; i++) {
         if (source && source[0] && strcmp(songs[i].source, source) == 0)
             have = 2;
         else if (!have) {
+            if (cached && (have_hash[i * 2] != hn || have_hash[i * 2 + 1] != ha))
+                continue;
             match_key(x, sizeof(x), songs[i].name);
             if (strcmp(x, n) != 0)
                 continue;
@@ -709,6 +754,7 @@ void songs_delete(int index)
     dl_remove_tree(songs[index].folder);
     memmove(&songs[index], &songs[index + 1], (count - index - 1) * sizeof(Song));
     count--;
+    songs_gen++;
 }
 
 int songs_count(void)
@@ -847,6 +893,7 @@ void songs_sort(int mode)
     static int (* const cmp[SORT_COUNT])(const void *, const void *) = {
         by_title, by_artist, by_album, by_year, by_genre, by_charter, by_hard, by_length, by_new, by_plays, by_recent,
     };
+    songs_gen++;
     if (count)
         qsort(songs, count, sizeof(Song), cmp[mode >= 0 && mode < SORT_COUNT ? mode : SORT_ARTIST]);
 }

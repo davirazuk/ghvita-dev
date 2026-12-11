@@ -64,6 +64,7 @@ enum { RECOLOUR_CLOTHES, RECOLOUR_HAIR, RECOLOUR_SKIN };
 void gfx_recolour(uint8_t * px, int w, int h, int how, int value);
 void tex_free(Tex * t);
 long long gfx_tex_bytes(void);
+int gfx_gpu_free_mb(void);         // the GPU memory still free (MB; the Vita, -1 elsewhere)
 Sprite sprite_whole(Tex * t);
 
 // a second camera's view drawn into a texture (before the frame: gfx_begin's frame is drawn over the PC's corner)

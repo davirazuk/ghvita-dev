@@ -29,6 +29,7 @@
 typedef struct {
     Decoder * dec;
     bool open, eof;
+    int errs;                           // reads failed in a row (a stem ends only after many: see decode_pass)
     int16_t * ring;
     volatile uint32_t wpos, rpos;       // frames written by the decoder / read by the mixer
     volatile uint32_t skip;             // frames the mixer had to go without: the decoder drops them to stay in step
@@ -621,12 +622,27 @@ static bool decode_pass(int worker)
             int got = 0;
             while (got < CHUNK_FRAMES) {
                 int n = dec_read(st->dec, tmp[worker] + got * 2, CHUNK_FRAMES - got);
-                if (n <= 0) {
+                if (n < 0) {
+                    // a failed read (the Vita's card busy with a download or the picture cache, a bad page): not
+                    // the song's end. Asked again next pass; the mixer's skip keeps it in time meanwhile. Only a
+                    // read failing for ~4 s straight ends the stem (it used to end at the first: "the song goes mute")
+                    if (st->errs++ == 0)
+                        plat_log("audio: stem %d: a read failed (%d), trying again", s, n);
+                    if (st->errs > 1000) {
+                        plat_log("audio: stem %d: reads keep failing, it stops", s);
+                        st->eof = true;
+                    }
+                    break;
+                }
+                if (n == 0) {
                     st->eof = true;
                     break;
                 }
+                st->errs = 0;
                 got += n;
             }
+            if (!got)
+                continue;
             // drop what the mixer already went without
             int drop = 0;
             uint32_t skip = st->skip;
@@ -737,6 +753,7 @@ static bool song_load(const char * dir, const char * const * stems, int count)
         if (st->open)
             opened++;
         st->eof = !st->open;
+        st->errs = 0;
         st->wpos = st->rpos = st->skip = 0;
         st->vol = st->vol_target = 1;
         st->bend = st->bend_target = st->power = st->level = st->ahead = 0;
@@ -760,6 +777,7 @@ static void song_play(double from, double lead_in)
         if (st->open) {
             dec_seek(st->dec, start);
             st->eof = false;
+            st->errs = 0;
         }
         st->wpos = st->rpos = st->skip = 0;
     }

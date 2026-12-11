@@ -1933,8 +1933,11 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
                 R[4] * q[0] + R[5] * q[1] + R[6] * q[2] + R[7], R[8] * q[0] + R[9] * q[1] + R[10] * q[2] + R[11]);
     }
 #endif
-    if (m->nfing && m->lbones > 0 && hd->ga >= 0 && !nolayer) {
-        // the fingers the notes ask for, hung on the palm where the layers put it: two sets of them, blended
+    if (m->nfing && m->lbones > 0 && (hd->ga >= 0 || hd->fingers) && !nolayer) {
+        // the fingers the notes ask for, hung on the palm where the layers put it: two sets of them, blended. In a
+        // World Tour moment (a solo) too, on the palm where the moment has it: its captures don't move the fingers
+        // (World Tour lays them on as it plays), and left straight the fret hand lay flat on the neck (the user: "on
+        // solos when the hand is at the bottom of the fret board it goes flat")
         const float * P = M[m->palm];
         const float * Ca = m->fing_pose + (size_t)(hd->ca & 15) * m->nfing * 12, * Cb = m->fing_pose + (size_t)(hd->cb & 15) * m->nfing * 12;
         float wc = hd->wc < 0 ? 0 : hd->wc > 1 ? 1 : hd->wc;
@@ -2045,7 +2048,7 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
             // a change of what they're playing (game.c's d->ease: another loop, a bar, another cymbal, a moment) is
             // eased even when only part of the body moves. A fast strike within one is NOT eased: it lands on the note
             if ((jump > allow * allow && jumped * 3 > m->nbones) || d->ease) {
-                float k = 1 - powf(0.55f, steps);
+                float k = 1 - powf(d->ease && d->ease_keep > 0 ? d->ease_keep : 0.55f, steps);
                 for (int bn = 0; bn < m->nbones; bn++)
                     for (int q = 0; q < 12; q++)
                         M[bn][q] = m->prev[bn][q] + (M[bn][q] - m->prev[bn][q]) * k;

@@ -1625,3 +1625,37 @@ the WT layout - get their specifics or Vita shots); releases; keep the PC copy u
 - LIFE: heads now also turn and tilt (Band3DDraw.headyaw/headroll: two sine periods that never line up, wider while
   resting, held front at the mic) and the beat's nod varies per beat, not a metronome; the bodies take a slow weight
   shift (game.c d3.yaw, ~1 degree, unrelated periods). Drummer close-up pulled in (2.95 m, 6 degrees down, vis 1.24).
+
+## 2026-12-10 (local session on the user's PC, Claude Code; also read the opencode sessions of 12-06..12-09)
+User's list: solo fret hand "goes flat at the bottom of the fret board"; lightning needs work; online 3-4 player (and
+in the browser), "multiplayer must only get better: better sync and ping"; browser models; Vita crashes mid-song and
+"only comes back when the song fails", songs go mute, Download Songs makes it "die a bit", menus slow; low-end ~20 fps;
+singer loops/transitions "not like real GH". Tests: ALWAYS hidden + muted (user: "do shit in hidden mute display"):
+GHV_HIDDEN=1 SDL_VIDEODRIVER=x11 SDL_AUDIODRIVER=dummy; at 2560x1600 add GHV_SHOTWIN=1 (plat_screenshot skips shots
+at any size but 960x544 otherwise - silently). Test data: scratch copy of ~/GHVita/disc + a few songs, assets from the
+extracted AppImage (build 894).
+- VITA MID-SONG "CRASH": main.c already pauses on a single gap > 1 s, so "plays on unseen until it fails" = a run of
+  0.2-0.9 s frames. game_draw's vita_lite averaging ignored every frame over 200 ms, so a crawling song never shed its
+  extras. Now frames up to 1 s count, and 4 frames over 120 ms in a row drop straight to level 3, logging GPU memory
+  free (gfx_gpu_free_mb, new). The Vita's "slow frame" log line is rate-limited to one per 2 s (it wrote to the card
+  every crawling frame). ROOT CAUSE STILL UNPROVEN: no card here. Next time ask for ux0:data/ghvita/log.txt + psp2core.
+- MUTE: decode_pass set a stem's eof on any dec_read <= 0, so one failed read (card busy) silenced that stem for the
+  rest of the song. dec_read now returns -1 for a failed read (resample path too: Decoder.read_err) and 0 only at the
+  file's end; a stem ends only after ~1000 failed passes (~4 s), logged once. shrink.c retries failed reads too.
+- DOWNLOADS HITCH: dl_mark -> songs_have ran match_key on every library song for every result (results x library,
+  under dl_lock, on each version bump). songs.c keeps FNV hashes of the keys (have_cache), rebuilt when count/pointer
+  change or songs_gen bumps (songs_sort, songs_delete).
+- SOLO FRET HAND: World Tour's moment captures don't move the fingers, and game.c skipped the whole hands block in a
+  moment, so the fret hand's fingers lay straight/flat. Band3DHands.fingers (new): in a moment ga = -1 (the arm the
+  capture's) but the chord fingers still go on the palm (band3d.c). GHV_NOMOMENTFING = old. Checked on Crazy Train's
+  g_metalsolo02 (21.3 s) close-ups. TRIED AND REVERTED: palm = target x bind offset (grip_rot) - hands stuck out
+  sideways; palm = target's own turn (as is) stays. GHV_SOLOLOG prints reach/wrist bend per hand in moments,
+  GHV_FRET=x pins the fret hand place (tests).
+- LIGHTNING (draw_tesla): from the instrument where the member is now (member_now chest + per-role offset: guitar body,
+  drum hands, mic), each strike flashes (wider/brighter the first ~0.05-0.1 s, then a crackle, sometimes dropping out),
+  two forks per bolt, the node lit where it lands, a glow at the instrument; Options' Flashes scale the flash. Fixed a
+  macro bug: TESLA_STRIP's own loop index k shadowed the colour's k.
+- SINGER: her 8 bars are one WT clip cut in order, so bar -> next bar is seamless: no ease there any more (it lagged her
+  every bar). The wrap (last bar -> first) or a jump eases over 0.3 s, slower (Band3DDraw.ease_keep 0.86; 0 = 0.55).
+- NEXT: online 3-4 players (p2p.c is one link; mp.c "mine/theirs"; browser has no UDP -> relay over WebSockets),
+  keeping 2-player exactly as good or better (measure ping/sync before/after); browser models; low-end perf.

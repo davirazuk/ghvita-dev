@@ -31,6 +31,7 @@ struct Decoder {
     int src_count, src_real;            // frames in src, and how many of them are the file's (the rest silence)
     double pos, step;
     bool src_eof;
+    bool read_err;                      // the last read failed (not the file's end): dec_read says -1
     RsKernel kern;
 };
 
@@ -354,7 +355,13 @@ static int resample(Decoder * d, int16_t * out, int frames)
             d->src_count = keep;
             if (!d->src_eof) {
                 int n = raw_read(d, d->src + keep * 2, SRC_FRAMES - keep);
-                if (n <= 0)
+                if (n < 0) {
+                    // a read that failed (the card busy, a damaged page) isn't the file's end: what's made so far,
+                    // and the caller asks again (it used to end the stem: that part went silent for the rest of the song)
+                    d->read_err = true;
+                    return made;
+                }
+                if (n == 0)
                     d->src_eof = true;
                 else {
                     d->src_count += n;
@@ -378,9 +385,14 @@ static int resample(Decoder * d, int16_t * out, int frames)
     return made;
 }
 
+// frames made; 0 the end of the file; below 0 a read that failed this time (ask again)
 int dec_read(Decoder * d, int16_t * out, int frames)
 {
-    return d->src ? resample(d, out, frames) : raw_read(d, out, frames);
+    if (!d->src)
+        return raw_read(d, out, frames);
+    d->read_err = false;
+    int n = resample(d, out, frames);
+    return n == 0 && d->read_err ? -1 : n;
 }
 
 int64_t dec_length(const Decoder * d)
