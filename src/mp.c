@@ -14,6 +14,9 @@ void p2p_set_songs(int n);
 
 enum { MT_LOBBY = 10, MT_PICK, MT_READY, MT_START, MT_STATE, MT_OVER, MT_MODE, MT_ATTACK, MT_PAUSE, MT_RESUME,
        MT_SP = 30, MT_FRAMES = 31,
+       MT_CAPS = 32,            // what this build can do (an older one never sends it, and ignores it)
+       MT_FFRAMES = 33,         // the quick way: every frame at once, may be lost, with the last 0.2 s again in each
+
        MT_LIST_REQ = 20, MT_LIST, MT_LIST_END, MT_GET, MT_SONG_BEGIN, MT_FILE_BEGIN, MT_FILE_DATA, MT_FILE_END, MT_SONG_END,
        MT_SONG_FAIL };
 #define CHUNK 1180              // a file's bytes a message
@@ -31,10 +34,14 @@ enum { MT_LOBBY = 10, MT_PICK, MT_READY, MT_START, MT_STATE, MT_OVER, MT_MODE, M
 #define FR_BYTES 16
 #define FR_OUT 600
 #define FR_IN 4096
+#define FR_RECENT 12            // frames each quick message carries (0.2 s at 60: a lost one is in the next ones)
 static struct {
     RFrame out[FR_OUT];
     int out_n;
     double sent_t;
+    RFrame recent[FR_RECENT];   // the last ones made, for the quick way
+    int recent_n;
+    bool recent_new;
     RFrame in[FR_IN];
     int in_head, in_n;
 } F;
@@ -50,6 +57,7 @@ static struct {
     MpState theirs;
     bool theirs_in;
     int mode;                   // the host's choice: 0 versus, 1 battle, 2 co-op
+    int their_caps;             // MT_CAPS from them (0: an older build)
     int atk_in[8], atk_n;       // attacks from them, to land here
     // their pause and resume (the song's time there; the resume's moment on this clock), and co-op's Star Power
     bool pause_in, resume_in;
@@ -510,6 +518,11 @@ static void got(int type, const uint8_t * b, int n)
             M.pause_in = false;
         }
         break;
+    case MT_CAPS:
+        if (n >= 1)
+            M.their_caps = b[0];
+        break;
+    case MT_FFRAMES:
     case MT_FRAMES:
         for (int i = 0; i + FR_BYTES <= n && F.in_n < FR_IN; i += FR_BYTES) {
             RFrame f;
@@ -587,6 +600,38 @@ static void got(int type, const uint8_t * b, int n)
     }
 }
 
+static void frame_pack(const RFrame * f, uint8_t * o)
+{
+    float bar = f->bar < 0 ? 0 : f->bar > 2.55f ? 2.55f : f->bar, dw = f->dw < 0 ? 0 : f->dw > 1 ? 1 : f->dw;
+    float sp = f->level < 0 ? 0 : f->level > 1 ? 1 : f->level;
+    memcpy(o, &f->t, 8);
+    o[8] = f->held;
+    o[9] = f->pressed;
+    o[10] = f->flags;
+    o[11] = (uint8_t)(bar * 100 + 0.5f);
+    o[12] = (uint8_t)(dw * 255 + 0.5f);
+    o[13] = (uint8_t)(sp * 255 + 0.5f);
+    o[14] = o[15] = 0;
+}
+
+bool mp_fast(void)
+{
+    return M.their_caps >= 1;
+}
+
+// the quick way (both builds have it): the newest frames as soon as they're made, the last 0.2 s in each message, so
+// one lost is in the next. The safe way still carries all of them (frames_flush): what comes twice is played once
+void mp_frames_quick(void)
+{
+    if (!F.recent_new || !mp_fast() || p2p_state() != P2P_CONNECTED)
+        return;
+    F.recent_new = false;
+    uint8_t b[FR_RECENT * FR_BYTES];
+    for (int i = 0; i < F.recent_n; i++)
+        frame_pack(&F.recent[i], b + i * FR_BYTES);
+    p2p_send_fast(MT_FFRAMES, b, F.recent_n * FR_BYTES);
+}
+
 static void frames_flush(void)
 {
     double now = plat_now_us() / 1e6;
@@ -595,20 +640,8 @@ static void frames_flush(void)
     while (F.out_n) {
         int n = F.out_n < 70 ? F.out_n : 70;
         uint8_t b[70 * FR_BYTES];
-        for (int i = 0; i < n; i++) {
-            const RFrame * f = &F.out[i];
-            uint8_t * o = b + i * FR_BYTES;
-            float bar = f->bar < 0 ? 0 : f->bar > 2.55f ? 2.55f : f->bar, dw = f->dw < 0 ? 0 : f->dw > 1 ? 1 : f->dw;
-            float sp = f->level < 0 ? 0 : f->level > 1 ? 1 : f->level;
-            memcpy(o, &f->t, 8);
-            o[8] = f->held;
-            o[9] = f->pressed;
-            o[10] = f->flags;
-            o[11] = (uint8_t)(bar * 100 + 0.5f);
-            o[12] = (uint8_t)(dw * 255 + 0.5f);
-            o[13] = (uint8_t)(sp * 255 + 0.5f);
-            o[14] = o[15] = 0;
-        }
+        for (int i = 0; i < n; i++)
+            frame_pack(&F.out[i], b + i * FR_BYTES);
         if (!p2p_send(MT_FRAMES, b, n * FR_BYTES))
             break;                      // (the queue's full: the rest go next frame)
         F.out_n -= n;
@@ -621,6 +654,10 @@ void mp_send_frame(const RFrame * f)
 {
     if (F.out_n < FR_OUT)
         F.out[F.out_n++] = *f;
+    if (F.recent_n == FR_RECENT)
+        memmove(F.recent, F.recent + 1, sizeof(RFrame) * (FR_RECENT - 1)), F.recent_n--;
+    F.recent[F.recent_n++] = *f;
+    F.recent_new = true;
 }
 
 bool mp_frame_in(RFrame * f)
@@ -645,6 +682,12 @@ void mp_poll(void)
             link_reset();
         if (st == P2P_CONNECTED) {
             M.my_part = M.my_part < 0 ? 0 : M.my_part;
+            M.their_caps = 0;
+            uint8_t caps = 1;           // 1: frames the quick way
+#if !defined(__vita__) && !defined(__EMSCRIPTEN__)
+            if (!getenv("GHV_NOCAPS"))      // tests: acting as a build from before MT_CAPS
+#endif
+                p2p_send(MT_CAPS, &caps, 1);
             send_pick();
             if (p2p_hosting()) {
                 uint8_t m = (uint8_t)M.mode;
@@ -659,6 +702,7 @@ void mp_poll(void)
     int type, n;
     for (int k = 0; k < 800 && (n = p2p_recv(&type, b, sizeof(b))) >= 0; k++)
         got(type, b, n);
+    mp_frames_quick();
     frames_flush();
     feed_out();
     if (M.sending || M.in_f) {
@@ -774,6 +818,8 @@ void mp_started(void)
     M.pause_in = M.resume_in = false;
     M.sp_n = 0;
     F.out_n = F.in_n = F.in_head = 0;
+    F.recent_n = 0;
+    F.recent_new = false;
 }
 
 void mp_send_pause(double song_t)

@@ -361,6 +361,11 @@ static struct {
     RFrame out[256];                    // this one's, going to them
     int out_n;
     double lag;                         // how far behind this one's song time theirs come (seconds)
+    double done_t;                      // the last of theirs played (one older that comes now is too late: dropped)
+    float lag_s[128];                   // how late each of theirs came lately, and when (this one's song time):
+    double lag_at[128];                 // the lag is the worst of the last two seconds
+    int lag_i;
+    bool fast;                          // theirs come every frame (a build that sends them so): less margin
 } net;
 
 static __typeof__(G) * duo_state(int who)
@@ -6655,6 +6660,10 @@ bool game_net_highway(int part, int diff, int mode)
     net.on = true;
     net.head = net.n = net.out_n = 0;
     net.lag = 0.1;
+    net.done_t = -1e9;
+    net.lag_i = 0;
+    for (int i = 0; i < 128; i++)
+        net.lag_at[i] = -1e9;
     __typeof__(G) * t = duo_state(1);
     t->autoplay = false;
     // their part's sound is theirs to mute with their misses, unless it's the same as this one's
@@ -6671,14 +6680,41 @@ bool game_net_on(void)
     return net.on;
 }
 
+void game_net_fast(bool on)
+{
+    net.fast = on;
+}
+
 void game_net_frame_in(const RFrame * f)
 {
-    if (!net.on || net.n >= NET_Q)
-        return;
-    net.q[(net.head + net.n++) % NET_Q] = *f;
-    // how late theirs are: the newest sets it, and it eases back down a little with each one after
+    if (!net.on || net.n >= NET_Q || f->t <= net.done_t)
+        return;                         // (played already: a copy, or the safe way's late one)
+    // in their order, each once: a frame can come twice (every frame quickly, and all of them again the safe way) and the
+    // quick way's can pass the safe way's
+    int at = net.n;
+    while (at > 0) {
+        const RFrame * p = &net.q[(net.head + at - 1) % NET_Q];
+        if (p->t == f->t)
+            return;
+        if (p->t < f->t)
+            break;
+        at--;
+    }
+    for (int i = net.n; i > at; i--)
+        net.q[(net.head + i) % NET_Q] = net.q[(net.head + i - 1) % NET_Q];
+    net.q[(net.head + at) % NET_Q] = *f;
+    net.n++;
+    // how late theirs are: the worst of the last two seconds (it eased down 18 ms a second, so a hitch at the start
+    // kept their highway most of a second behind for the next forty)
     double lag = G.t - f->t;
-    net.lag = lag > net.lag ? lag : net.lag - 0.0003;
+    net.lag_s[net.lag_i] = (float)lag;
+    net.lag_at[net.lag_i] = G.t;
+    net.lag_i = (net.lag_i + 1) % 128;
+    double worst = -1;
+    for (int i = 0; i < 128; i++)
+        if (net.lag_at[i] > G.t - 2 && net.lag_s[i] > worst)
+            worst = net.lag_s[i];
+    net.lag = worst > 0 ? worst : 0;
 }
 
 bool game_net_frame_out(RFrame * f)
@@ -6695,8 +6731,9 @@ static int game_tick(const Pad * pad, uint32_t pressed, const RFrame * rf);
 // their frames up to a moment behind this one's song time, through their judging (in player 2's state)
 static void net_tick(void)
 {
-    double delay = net.lag + 0.05;
-    delay = delay < 0.08 ? 0.08 : delay > 0.8 ? 0.8 : delay;
+    // a margin over the worst lateness lately (each frame comes on its own now from builds that send them so: less)
+    double delay = net.lag + (net.fast ? 0.03 : 0.05), least = net.fast ? 0.045 : 0.08;
+    delay = delay < least ? least : delay > 0.8 ? 0.8 : delay;
     double until = G.t - delay;
     bool out = versus.out;
     duo_swap(1);
@@ -6706,6 +6743,7 @@ static void net_tick(void)
         RFrame f = net.q[net.head];
         net.head = (net.head + 1) % NET_Q;
         net.n--;
+        net.done_t = f.t;
         // their Star Power as it is there (in co-op the bar's one between the two, and either sets it off)
         G.sp = f.level;
         if ((f.flags & RF_SPON) && !G.sp_active) {
@@ -6718,6 +6756,21 @@ static void net_tick(void)
     }
     if (net.n && until > G.t)
         G.t = until;                    // (drawn moving smoothly between their frames)
+#if !defined(__vita__) && !defined(__EMSCRIPTEN__)
+    {
+        // tests (GHV_MPLOG): this device's song time against the machine's wall clock, to compare copies' sync
+        static double wall_told;
+        if (getenv("GHV_MPLOG") && G.t - wall_told > 5) {
+            wall_told = G.t;
+            struct timespec ts;
+            clock_gettime(CLOCK_REALTIME, &ts);
+            duo_swap(1);
+            double mine = G.t;
+            duo_swap(1);
+            plat_log("sync: wall %.4f song %.4f", ts.tv_sec + ts.tv_nsec / 1e9, mine);
+        }
+    }
+#endif
     static double told_t;
     if (G.t - told_t > 10 || G.t < told_t) {
         told_t = G.t;

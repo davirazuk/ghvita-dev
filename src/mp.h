@@ -63,6 +63,8 @@ bool mp_sp_in(int * kind, float * amount);
 // each frame of this one's playing, for this one's highway on the other device; and theirs as they come (in order,
 // none lost: a few at a time, every 50 ms)
 void mp_send_frame(const RFrame * f);
+bool mp_fast(void);
+void mp_frames_quick(void);             // the newest frames out now (the quick way), not at the next poll                     // the other build takes frames the quick way too (MT_CAPS)
 bool mp_frame_in(RFrame * f);
 // the song
 void mp_send_state(const MpState * s);

@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include "p2p.h"
 #include "relay.h"
 #include "plat.h"
@@ -98,6 +99,8 @@ static struct {
     bool owe_ack;
     // the other one's clock
     double offset, best_rtt, ping_t;
+    double rtts[32], offs[32];  // the last round trips and the clock each gave: the quickest of these now counts
+    int rtt_i, rtt_n;
     double patience;            // seconds a connect keeps trying (longer for a code: the other one's typing too)
     // this device as the internet sees it (a STUN server's answer): the code another device types to reach it
     int stun;                   // 0 not asked, 1 asking, 2 known, 3 no answer
@@ -446,6 +449,7 @@ static void reset_link(void)
     P.rto = 0.25;
     P.offset = 0;
     P.best_rtt = 1e9;
+    P.rtt_i = P.rtt_n = 0;
     P.owe_ack = false;
 }
 
@@ -953,11 +957,33 @@ static void take_packet(const uint8_t * pkt, int n, uint32_t fip, uint16_t fport
         memcpy(&t0, body, 8);
         memcpy(&theirs, body + 8, 8);
         double rtt = t - t0;
-        if (rtt >= 0 && rtt < 2 && rtt <= P.best_rtt * 1.5 + 0.002) {
-            // the clock from the quickest answers (the one-way time taken as half the round trip)
+        static int oldclock = -1;       // tests: the quickest-ever rule, to compare (GHV_OLDCLOCK)
+#if !defined(__vita__) && !defined(__EMSCRIPTEN__)
+        if (oldclock < 0)
+            oldclock = getenv("GHV_OLDCLOCK") != NULL;
+#else
+        oldclock = 0;
+#endif
+        if (oldclock && rtt >= 0 && rtt < 2 && rtt <= P.best_rtt * 1.5 + 0.002) {
             if (rtt < P.best_rtt)
                 P.best_rtt = rtt;
             P.offset = theirs - (t0 + t) / 2;
+        } else if (!oldclock && rtt >= 0 && rtt < 2) {
+            // The clock from the quickest answer of the last 32 (16 s; the one-way time taken as half the round trip).
+            // The quickest is the evenest: each side answers once a frame, so most round trips carry a wait at one end
+            // or the other. The quickest EVER was the rule, and one lucky 2 ms answer turned every later one away: the
+            // two clocks drifted apart unchecked for the rest of the session (starts and resumes go by them)
+            P.rtts[P.rtt_i] = rtt;
+            P.offs[P.rtt_i] = theirs - (t0 + t) / 2;
+            P.rtt_i = (P.rtt_i + 1) % 32;
+            if (P.rtt_n < 32)
+                P.rtt_n++;
+            int q = 0;
+            for (int i = 1; i < P.rtt_n; i++)
+                if (P.rtts[i] < P.rtts[q])
+                    q = i;
+            P.best_rtt = P.rtts[q];
+            P.offset = P.offs[q];
         }
     }
 }
@@ -1222,7 +1248,20 @@ void p2p_poll(void)
         }
         if (P.owe_ack || t - P.said > 0.3)
             send_kind(K_ACK, NULL, 0);
-        if (t - P.ping_t > (P.best_rtt > 1e8 ? 0.2 : 1.0)) {
+#if !defined(__vita__) && !defined(__EMSCRIPTEN__)
+        {
+            // tests (GHV_MPLOG): this clock against the machine's, and the other's as estimated - two copies on one
+            // machine give the real error of the estimate
+            static double told;
+            if (getenv("GHV_MPLOG") && t - told > 2) {
+                told = t;
+                struct timespec ts;
+                clock_gettime(CLOCK_MONOTONIC, &ts);
+                plat_log("clock: mono %.6f now %.6f offset %.6f rtt %.2f ms", ts.tv_sec + ts.tv_nsec / 1e9, t, P.offset, P.best_rtt * 1000);
+            }
+        }
+#endif
+        if (t - P.ping_t > (P.rtt_n < 4 ? 0.2 : 0.5)) {
             P.ping_t = t;
             send_kind(K_PING, &t, 8);
         }

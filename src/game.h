@@ -60,6 +60,7 @@ bool game_out_now(void);
 bool game_net_highway(int part, int diff, int mode);
 bool game_net_on(void);
 void game_net_frame_in(const RFrame * f);
+void game_net_fast(bool on);               // theirs come every frame (a build with mp_fast): less margin kept
 bool game_net_frame_out(RFrame * f);                // co-op: out, waiting for another's Star Power
 void game_versus_out(bool out);         // co-op with another device: the other one's out
 // playing together: song time 0 at this moment (this device's clock, plat_now_us's seconds): the song's put there now,

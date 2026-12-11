@@ -9436,6 +9436,56 @@ static void mp_step_part(Song * s, int d, int * part, int * diff)
             }
 }
 
+#if !defined(__vita__) && !defined(__EMSCRIPTEN__)
+// Tests: two (or more) copies playing together on one machine, hidden, with nothing pressed (GHV_MPAUTO=host|join,
+// GHV_P2P_LOOPBACK=1 so they hear each other, GHV_MPSONG a folder name's part, GHV_PART/GHV_DIFF, GHV_MPMODE 0/1/2,
+// GHV_AUTOPLAY=1). The host waits; a guest connects to the first copy it hears; the host picks; both get ready
+static void mp_auto(void)
+{
+    static int role = -1;
+    if (role < 0) {
+        const char * e = getenv("GHV_MPAUTO");
+        role = !e ? 0 : !strcmp(e, "host") ? 1 : 2;
+        if (role) {
+            p2p_open(player_name(player_current()));
+            go(S_MULTI);
+        }
+    }
+    if (!role)
+        return;
+    static double tried;
+    if (role == 2 && !mp_active() && p2p_state() != P2P_CONNECTING && now_s - tried > 1) {
+        P2PPeer pe[4];
+        if (p2p_peers(pe, 4) > 0) {
+            tried = now_s;
+            p2p_connect(pe[0].ip, pe[0].port);
+            plat_log("mpauto: connecting to %s", pe[0].name);
+        }
+    }
+    if (!mp_active() || screen != S_MLOBBY)
+        return;
+    static bool picked;
+    if (role == 1 && !picked) {
+        const char * want = getenv("GHV_MPSONG");
+        for (int i = 0; want && i < songs_count(); i++)
+            if (strstr(songs_get(i)->folder, want)) {
+                if (getenv("GHV_MPMODE"))
+                    mp_set_mode(atoi(getenv("GHV_MPMODE")));
+                mp_choose(songs_get(i));
+                picked = true;
+                plat_log("mpauto: picked %s", songs_get(i)->folder);
+                break;
+            }
+    }
+    if (mp_song() && !mp_am_ready() && mp_start_at() <= 0) {
+        int part = getenv("GHV_PART") ? atoi(getenv("GHV_PART")) : 0, diff = getenv("GHV_DIFF") ? atoi(getenv("GHV_DIFF")) : 3;
+        mp_pick(part, diff);
+        mp_ready(true);
+        plat_log("mpauto: ready");
+    }
+}
+#endif
+
 static void lobby_screen(void)
 {
     static int part = 0, diff = DIFF_EXPERT;
@@ -9533,7 +9583,8 @@ static void lobby_screen(void)
                 int tp, td;
                 mp_their_pick(&tp, &td);
                 if (tp >= 0 && tp != PART_VOCALS && td >= 0)
-                    game_net_highway(tp, td, mp_mode());
+                    if (game_net_highway(tp, td, mp_mode()))
+                        game_net_fast(mp_fast());
             }
             game_sync(start + MP_LEAD);
             mp_round = true;
@@ -9815,6 +9866,7 @@ static void mp_frame(void)
             while (game_net_frame_out(&f))
                 if (in_song)
                     mp_send_frame(&f);
+            mp_frames_quick();          // (out now: a frame sooner on their screen)
             while (mp_frame_in(&f))
                 game_net_frame_in(&f);
         }
@@ -10335,6 +10387,9 @@ int main(void)
             extern double gfx_load_us;
             double gfx_real_us(void);
             double f0 = gfx_real_us(), l0 = gfx_load_us;
+#if !defined(__vita__) && !defined(__EMSCRIPTEN__)
+            mp_auto();
+#endif
             run_screen();
             double ft = gfx_real_us() - f0;
 #ifndef __vita__
