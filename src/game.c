@@ -3477,7 +3477,12 @@ static void draw_cine_back(double beat, float pulse)
         // frames run long
         static Tex * bloom_tex;
         static bool bloom_failed;
+#ifdef __vita__
         bool bloom = !soft && !cfg.light_fx && vita_lite < 1 && !bloom_failed;
+#else
+        // (elsewhere its four extra blurred passes go first, at level 1, the glow itself only at 2)
+        bool bloom = !soft && !cfg.light_fx && vita_lite < 2 && !bloom_failed;
+#endif
 #ifndef __vita__
         if (getenv("GHV_NOBLOOM"))
             bloom = false;
@@ -3549,7 +3554,7 @@ static void draw_cine_back(double beat, float pulse)
             // fill rate was the close-ups' whole cost)
             const bool more = false;
 #else
-            const bool more = vita_lite < 2;
+            const bool more = vita_lite < 1;
 #endif
             for (int i = 0; more && i < 4; i++)
                 gfx_sprite(&sp, off[i][0], off[i][1], SCREEN_W, SCREEN_H, RGBA(255, 255, 255, 255 / (i + 2)));
@@ -3723,7 +3728,14 @@ static void draw_crowd3d(double beat)
             // stage, the show's colour on them. 0.42 + 0.35 had them lit grey dummies)
             tint[i] = fminf(1.1f, cb + cs * G.stage_col[i] + ca * amb[i]);
         static unsigned crowd_n;
-        if (vita_lite < 3 && (vita_lite < 2 || (++crowd_n & 1))) {
+#ifdef __vita__
+        const bool crowd_now = vita_lite < 3 && (vita_lite < 2 || (++crowd_n & 1));
+#else
+        // (elsewhere the crowd stays, every frame: drawn every other one it flickered, and gone it left an empty room)
+        const bool crowd_now = true;
+        (void)crowd_n;
+#endif
+        if (crowd_now) {
             band3d_begin(false);
             // (and they jump on the beat as the song gets loud and the crowd's won over: they only played their clips)
             float bounce = (0.35f + 0.65f * G.band_loud) * (mood == 3 ? 1.0f : mood == 2 ? 0.75f : mood == 1 ? 0.4f : 0.1f);
@@ -11667,6 +11679,13 @@ static void draw_jumbotron(void)
     venue3d_feed(jumbo_tex);
 }
 
+// the most extras shed: the Vita down to no crowd (3); elsewhere bloom and the jumbotron's live picture only (2)
+#ifdef __vita__
+#define LITE_MAX 3
+#else
+#define LITE_MAX 2
+#endif
+
 void game_draw(void)
 {
 #ifndef GHV_NO_ADAPT
@@ -11686,20 +11705,32 @@ void game_draw(void)
             // user: "the vita crashes mid song and only comes back when the song fails")
             int64_t dt = now - last_us;
             crawl = dt > 120000 ? crawl + 1 : 0;
-            if (crawl == 4 && vita_lite < 3) {
-                vita_lite = 3;
+            if (crawl == 4 && vita_lite < LITE_MAX) {
+                while (plat_web_res(-1))
+                    ;
+                vita_lite = LITE_MAX;
                 sum_us = 0;
                 n = 0;
-                plat_log("perf: frames crawling (%lld ms), extras down to level 3; GPU memory free %d MB", (long long)(dt / 1000),
-                         gfx_gpu_free_mb());
+                plat_log("perf: frames crawling (%lld ms), extras down to level %d; GPU memory free %d MB", (long long)(dt / 1000),
+                         vita_lite, gfx_gpu_free_mb());
             }
             sum_us += dt;
             if (++n >= 60) {
                 long long avg = sum_us / n;
+                static int spare;           // seconds in a row with time to spare (the browser's picture back up)
+                spare = avg < tgt * 80 / 100 && vita_lite == 0 ? spare + 1 : 0;
                 // (one second to judge: the jumbotron out first, then the crowd, rather than two seconds a step
                 // while the song is already stuttering)
-                if (avg > tgt * 105 / 100 && vita_lite < 3) {
+                if (avg > tgt * 110 / 100 && plat_web_res(-1)) {
+                    // the browser: fewer pixels first (its picture 1280 -> 960 wide), the look kept; the extras only
+                    // once it's at the game's own size
+                    sum_us = 0;
+                    n = 0;
+                } else if (spare >= 8 && plat_web_res(1)) {
+                    spare = 0;
+                } else if (avg > tgt * 105 / 100 && vita_lite < LITE_MAX) {
                     int next = avg > tgt * 138 / 100 ? 3 : avg > tgt * 117 / 100 ? 2 : 1;
+                    next = next > LITE_MAX ? LITE_MAX : next;
                     if (next > vita_lite) {
                         vita_lite = next;
                         plat_log("perf: frames %lld us on average, extras down to level %d; GPU memory free %d MB", avg, vita_lite,

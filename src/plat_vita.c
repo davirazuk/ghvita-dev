@@ -1018,3 +1018,9 @@ void plat_keys_default(int * dst, int n)
     for (int i = 0; i < n; i++)
         dst[i] = 0;
 }
+
+bool plat_web_res(int dir)
+{
+    (void)dir;
+    return false;
+}

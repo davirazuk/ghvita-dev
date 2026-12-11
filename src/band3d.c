@@ -85,6 +85,14 @@ struct Band3D {
     int lbones, lg, lp, lc;
     int32_t * lbone;
     float * layer[2];
+    // which of the fret arm's three (bicep, forearm, palm) each layered bone hangs from, worked out from the layers
+    // (lgrp_of: the layers it was worked out for)
+    int8_t lgrp[64];
+    const float * lgrp_of;
+    // the fret arm's joints in the bind's space (shoulder, elbow, wrist), found from the frames: where the bicep meets
+    // its parent, the forearm the bicep, the palm the forearm (arm_ok: 1 found, -1 not, 0 not looked yet)
+    float arm_j[3][3];
+    int arm_ok;
     int anchor_bone[3];         // the head, the chest, the pelvis: the bone and its joint's place in the mesh
     float anchor_at[3][3];
     // the fret hand's fingers: the palm's bone, the fingers' bones, and 16 poses of them (a bit a finger: index, middle,
@@ -1745,6 +1753,259 @@ static Scratch scratch_main, scratch_worker[2];    // pose_model runs on three t
 volatile double band3d_pose_us;
 volatile int band3d_pose_n, band3d_pose_verts;
 
+// the fret arm's bones (World Tour's skeleton): bone_bicep_l, bone_forearm_l, bone_palm_l
+enum { ARM_BICEP = 8, ARM_FOREARM = 9, ARM_PALM = 10 };
+
+// the point (in the bind's space) bones a and b agree on in every frame: their joint. Least squares over the frames;
+// the mean miss (metres) back, or 1e9 when the frames never turn one against the other enough to pin it
+static float joint_between(const Band3D * m, int a, int b, float out[3], const float * prior)
+{
+    double A[9] = {0}, y[3] = {0};
+    int n = m->nframes, step = n > 64 ? n / 64 : 1;
+    for (int f = 0; f < n; f += step) {
+        const float * F = m->mats + (size_t)f * m->nbones * 12, * Ma = F + a * 12, * Mb = F + b * 12;
+        for (int r = 0; r < 3; r++) {
+            double row[3] = {Ma[r * 4] - Mb[r * 4], Ma[r * 4 + 1] - Mb[r * 4 + 1], Ma[r * 4 + 2] - Mb[r * 4 + 2]};
+            double rhs = Mb[r * 4 + 3] - Ma[r * 4 + 3];
+            for (int i = 0; i < 3; i++) {
+                for (int j = 0; j < 3; j++)
+                    A[i * 3 + j] += row[i] * row[j];
+                y[i] += row[i] * rhs;
+            }
+        }
+    }
+    double tr = A[0] + A[4] + A[8];
+    if (prior && tr > 1e-9) {
+        // a hinge (the elbow, the wrist) agrees along a whole line, its axis: the point on it nearest the guess
+        double lam = 1e-3 * tr;
+        for (int i = 0; i < 3; i++) {
+            A[i * 4] += lam;
+            y[i] += lam * prior[i];
+        }
+    }
+    double det = A[0] * (A[4] * A[8] - A[5] * A[7]) - A[1] * (A[3] * A[8] - A[5] * A[6]) + A[2] * (A[3] * A[7] - A[4] * A[6]);
+    if (tr < 1e-9 || det < 1e-7 * tr * tr * tr)
+        return 1e9f;
+    double I[9] = {A[4] * A[8] - A[5] * A[7], A[2] * A[7] - A[1] * A[8], A[1] * A[5] - A[2] * A[4],
+                   A[5] * A[6] - A[3] * A[8], A[0] * A[8] - A[2] * A[6], A[2] * A[3] - A[0] * A[5],
+                   A[3] * A[7] - A[4] * A[6], A[1] * A[6] - A[0] * A[7], A[0] * A[4] - A[1] * A[3]};
+    for (int i = 0; i < 3; i++)
+        out[i] = (float)((I[i * 3] * y[0] + I[i * 3 + 1] * y[1] + I[i * 3 + 2] * y[2]) / det);
+    double miss = 0;
+    int cnt = 0;
+    for (int f = 0; f < n; f += step) {
+        const float * F = m->mats + (size_t)f * m->nbones * 12, * Ma = F + a * 12, * Mb = F + b * 12;
+        double e = 0;
+        for (int r = 0; r < 3; r++) {
+            double d = (Ma[r * 4] - Mb[r * 4]) * out[0] + (Ma[r * 4 + 1] - Mb[r * 4 + 1]) * out[1] +
+                       (Ma[r * 4 + 2] - Mb[r * 4 + 2]) * out[2] + Ma[r * 4 + 3] - Mb[r * 4 + 3];
+            e += d * d;
+        }
+        miss += sqrt(e);
+        cnt++;
+    }
+    return (float)(miss / (cnt ? cnt : 1));
+}
+
+static void arm_joints(Band3D * m)
+{
+    m->arm_ok = -1;
+    if (m->nbones != 128 || !m->mats || m->nframes < 8)
+        return;
+    // the shoulder: the bicep's parent isn't known here; the bone it agrees with best that isn't the arm's own
+    float best = 1e9f;
+    for (int b = 0; b < m->nbones; b++) {
+        bool arm = false;
+        for (int l = 0; l < m->lbones && !arm; l++)
+            arm = m->lbone[l] == b;
+        if (arm)
+            continue;
+        float j[3], s = joint_between(m, ARM_BICEP, b, j, NULL);
+        if (s < best) {
+            best = s;
+            memcpy(m->arm_j[0], j, sizeof(j));
+        }
+    }
+    // the wrist (it bends both ways: pinned by the frames), then the elbow: a hinge, agreeing along its whole axis,
+    // pinned there by a guess: halfway from the shoulder to the wrist (the bind has the arm out straight)
+    float w = joint_between(m, ARM_FOREARM, ARM_PALM, m->arm_j[2], NULL);
+    float mid[3] = {(m->arm_j[0][0] + m->arm_j[2][0]) / 2, (m->arm_j[0][1] + m->arm_j[2][1]) / 2, (m->arm_j[0][2] + m->arm_j[2][2]) / 2};
+    float e = joint_between(m, ARM_BICEP, ARM_FOREARM, m->arm_j[1], mid);
+    m->arm_ok = e < 0.01f && w < 0.01f && best < 0.01f ? 1 : -1;
+#ifndef __vita__
+    if (getenv("GHV_ARMLOG"))
+        fprintf(stderr, "armjoints %s ok%d miss %.4f %.4f %.4f\n", m->name, m->arm_ok, best, e, w);
+#endif
+}
+
+static void xf(const float * M, const float p[3], float o[3])
+{
+    for (int r = 0; r < 3; r++)
+        o[r] = M[r * 4] * p[0] + M[r * 4 + 1] * p[1] + M[r * 4 + 2] * p[2] + M[r * 4 + 3];
+}
+
+// which of bicep/forearm/palm each layered bone moves with: the one it keeps the same place and turn against in two
+// different layer poses (-1: none of them, left alone)
+static void arm_groups(Band3D * m)
+{
+    m->lgrp_of = m->layer[0];
+    int at[3] = {-1, -1, -1};
+    for (int l = 0; l < m->lbones && l < 64; l++)
+        for (int g = 0; g < 3; g++)
+            if (m->lbone[l] == ARM_BICEP + g)
+                at[g] = l;
+    for (int l = 0; l < 64; l++)
+        m->lgrp[l] = -1;
+    if (at[0] < 0 || at[1] < 0 || at[2] < 0 || m->lbones > 64)
+        return;
+    size_t stride = (size_t)m->lbones * 12;
+    size_t n = (size_t)m->lg * m->lp * m->lc;
+    const float * P[2] = {m->layer[0], m->layer[0] + (n / 2 + 1 < n ? n / 2 + 1 : 0) * stride};
+    for (int l = 0; l < m->lbones; l++) {
+        float best = 1e30f;
+        for (int g = 0; g < 3; g++) {
+            if (l == at[g]) {
+                m->lgrp[l] = (int8_t)g;
+                best = -1;
+                break;
+            }
+            // X in the group bone's frame, in both poses: the same if X hangs from it
+            float rel[2][12];
+            for (int q = 0; q < 2; q++) {
+                const float * G = P[q] + at[g] * 12, * X = P[q] + l * 12;
+                for (int r = 0; r < 3; r++)
+                    for (int c = 0; c < 4; c++) {
+                        float v = 0;
+                        for (int k = 0; k < 3; k++)
+                            v += G[k * 4 + r] * (X[k * 4 + c] - (c == 3 ? G[k * 4 + 3] : 0));
+                        rel[q][r * 4 + c] = v;
+                    }
+            }
+            float e = 0;
+            for (int k = 0; k < 12; k++)
+                e += fabsf(rel[0][k] - rel[1][k]);
+            if (e < best) {
+                best = e;
+                m->lgrp[l] = (int8_t)g;
+            }
+        }
+#ifndef __vita__
+        if (getenv("GHV_ARMLOG"))
+            fprintf(stderr, "armgrp %s bone%d grp%d err%.4f\n", m->name, m->lbone[l], m->lgrp[l], best);
+#endif
+    }
+}
+
+// the 3x3 turn taking direction a onto direction b, the shortest way (Rodrigues)
+static void turn_between(const float a_[3], const float b_[3], float R[9])
+{
+    float la = sqrtf(a_[0] * a_[0] + a_[1] * a_[1] + a_[2] * a_[2]), lb = sqrtf(b_[0] * b_[0] + b_[1] * b_[1] + b_[2] * b_[2]);
+    for (int k = 0; k < 9; k++)
+        R[k] = k % 4 == 0 ? 1.0f : 0.0f;
+    if (la < 1e-6f || lb < 1e-6f)
+        return;
+    float a[3] = {a_[0] / la, a_[1] / la, a_[2] / la}, b[3] = {b_[0] / lb, b_[1] / lb, b_[2] / lb};
+    float v[3] = {a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]};
+    float c = a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    if (c < -0.9999f)
+        return;         // (opposite: never from the small corrections asked here)
+    float k = 1 / (1 + c);
+    float V[9] = {0, -v[2], v[1], v[2], 0, -v[0], -v[1], v[0], 0};
+    for (int r = 0; r < 3; r++)
+        for (int q = 0; q < 3; q++) {
+            float vv = 0;
+            for (int j = 0; j < 3; j++)
+                vv += V[r * 3 + j] * V[j * 3 + q];
+            R[r * 3 + q] += V[r * 3 + q] + vv * k;
+        }
+}
+
+// a group of model-space matrices turned by R about the point 'from' and set down at 'to'
+static void arm_move(float * o, const float R[9], const float from[3], const float to[3])
+{
+    float t[12];
+    memcpy(t, o, sizeof(t));
+    for (int r = 0; r < 3; r++) {
+        for (int c = 0; c < 3; c++)
+            o[r * 4 + c] = R[r * 3] * t[c] + R[r * 3 + 1] * t[4 + c] + R[r * 3 + 2] * t[8 + c];
+        float p[3] = {t[3] - from[0], t[7] - from[1], t[11] - from[2]};
+        o[r * 4 + 3] = R[r * 3] * p[0] + R[r * 3 + 1] * p[1] + R[r * 3 + 2] * p[2] + to[r];
+    }
+}
+
+// The fret arm the layers posed, put back on the shoulder the body has now. The layers carry the arm with the guitar,
+// and where the body's own pose (a moment's capture, a song's loop) has the shoulder somewhere the layers' groove didn't,
+// the arm came away from it ("the guitarist's arm gets ripped off": a whole upper arm's length in solos). Two bones'
+// reach from the shoulder to where the layers want the hand, the elbow bent the way theirs is; the hand keeps its turn
+static float arm_short;     // (tests: how far the last attach left the hand short of where the layers had it)
+static void arm_attach(Band3D * m, float (*LS)[12], const float bicep[12])
+{
+    if (m->lgrp_of != m->layer[0])
+        arm_groups(m);
+    if (!m->arm_ok)
+        arm_joints(m);
+    if (m->arm_ok < 0 || (m->lgrp[0] < 0 && m->lgrp[1] < 0))
+        return;
+    float * B = LS[ARM_BICEP], * F = LS[ARM_FOREARM], * H = LS[ARM_PALM];
+    float b0[3], f0[3], h0[3], shoulder[3];
+    xf(B, m->arm_j[0], b0);
+    xf(F, m->arm_j[1], f0);
+    xf(H, m->arm_j[2], h0);
+    xf(bicep, m->arm_j[0], shoulder);
+    float ua[3], ub[3], d[3];
+    for (int k = 0; k < 3; k++) {
+        ua[k] = f0[k] - b0[k];
+        ub[k] = h0[k] - f0[k];
+        d[k] = h0[k] - shoulder[k];
+    }
+    float a = sqrtf(ua[0] * ua[0] + ua[1] * ua[1] + ua[2] * ua[2]), b = sqrtf(ub[0] * ub[0] + ub[1] * ub[1] + ub[2] * ub[2]);
+    float L = sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+    if (a < 1e-4f || b < 1e-4f || L < 1e-4f)
+        return;
+    // out of reach: the hand as near as the arm goes (straight but for a hair), short of the neck
+    float lo = fabsf(a - b) * 1.001f + 1e-4f, hi = (a + b) * 0.999f;
+    float Lc = L < lo ? lo : L > hi ? hi : L;
+    float u[3] = {d[0] / L, d[1] / L, d[2] / L};
+    float h1[3] = {shoulder[0] + u[0] * Lc, shoulder[1] + u[1] * Lc, shoulder[2] + u[2] * Lc};
+    arm_short = fabsf(L - Lc);
+    // the elbow: as far along as the triangle puts it, out to the side the layers' elbow is
+    float x = (a * a + Lc * Lc - b * b) / (2 * Lc), hh = a * a - x * x;
+    hh = hh > 0 ? sqrtf(hh) : 0;
+    float pe[3] = {f0[0] - shoulder[0], f0[1] - shoulder[1], f0[2] - shoulder[2]};
+    float pd = pe[0] * u[0] + pe[1] * u[1] + pe[2] * u[2];
+    for (int k = 0; k < 3; k++)
+        pe[k] -= u[k] * pd;
+    float pl = sqrtf(pe[0] * pe[0] + pe[1] * pe[1] + pe[2] * pe[2]);
+    if (pl < 1e-5f) {
+        // (the layers' elbow on the line: bend it the way the old bicep did)
+        float q = ua[0] * u[0] + ua[1] * u[1] + ua[2] * u[2];
+        for (int k = 0; k < 3; k++)
+            pe[k] = ua[k] - u[k] * q;
+        pl = sqrtf(pe[0] * pe[0] + pe[1] * pe[1] + pe[2] * pe[2]);
+        if (pl < 1e-5f)
+            return;
+    }
+    float e1[3];
+    for (int k = 0; k < 3; k++)
+        e1[k] = shoulder[k] + u[k] * x + pe[k] / pl * hh;
+    float va[3] = {e1[0] - shoulder[0], e1[1] - shoulder[1], e1[2] - shoulder[2]}, vb[3] = {h1[0] - e1[0], h1[1] - e1[1], h1[2] - e1[2]};
+    float Ra[9], Rb[9], I3[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1};
+    turn_between(ua, va, Ra);
+    turn_between(ub, vb, Rb);
+    for (int l = 0; l < m->lbones; l++) {
+        int g = m->lgrp[l];
+        if (g < 0)
+            continue;
+        float * o = LS[m->lbone[l]];
+        if (g == 0)
+            arm_move(o, Ra, b0, shoulder);
+        else if (g == 1)
+            arm_move(o, Rb, f0, e1);
+        else
+            arm_move(o, I3, h0, h1);
+    }
+}
+
 static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch * sc);
 
 #include <time.h>
@@ -1832,7 +2093,7 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
         int p0 = (int)fp, p1 = p0 + 1 < m->lp ? p0 + 1 : p0;
         float wp = fp - (float)p0, wc = hd->wc < 0 ? 0 : hd->wc > 1 ? 1 : hd->wc;
         // with the fingers' own poses the layers carry the arm only: their one hand shape
-        int c0 = m->nfing ? 0 : hd->ca % m->lc, c1 = m->nfing ? 0 : hd->cb % m->lc, ga = hd->ga % m->lg, gb = hd->gb % m->lg;
+        int ch0 = m->nfing ? 0 : hd->ca % m->lc, ch1 = m->nfing ? 0 : hd->cb % m->lc, ga = hd->ga % m->lg, gb = hd->gb % m->lg;
         {
             int steps = band3d_steps(m);
             if (steps != m->lg && hd->ga >= 0) {      // the layers' 16 steps under a loop of more
@@ -1844,7 +2105,7 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
         const float * src[8];
         float w8[8];
         for (int i = 0; i < 8; i++) {
-            int g = i & 4 ? gb : ga, p = i & 2 ? p1 : p0, c = i & 1 ? c1 : c0;
+            int g = i & 4 ? gb : ga, p = i & 2 ? p1 : p0, c = i & 1 ? ch1 : ch0;
             src[i] = (i & 4 ? LB : LA) + (((size_t)g * m->lp + p) * m->lc + c) * stride;
             w8[i] = (i & 4 ? wb : wa) * (i & 2 ? wp : 1 - wp) * (i & 1 ? wc : 1 - wc);
         }
@@ -1905,7 +2166,48 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
                 }
             }
         }
+        static int noattach = -1;
+#ifndef __vita__
+        if (noattach < 0)
+            noattach = getenv("GHV_NOARMATTACH") != NULL;     // tests: the arm where the layers put it, off the shoulder
+#else
+        noattach = 0;
+#endif
+        if (m->nbones == 128 && !noattach && layered[ARM_BICEP] && layered[ARM_FOREARM] && layered[ARM_PALM]) {
+            float bi[12];
+            for (int k = 0; k < 12; k++) {
+                bi[k] = BODY(ARM_BICEP, k);
+                if (w2 > 0)
+                    bi[k] = bi[k] * (1 - w2) + BODY2(ARM_BICEP, k) * w2;
+            }
+            arm_attach(m, LS, bi);
+#ifndef __vita__
+            if (getenv("GHV_ARMDBG") && m->arm_ok > 0) {
+                float a_[3], b_[3];
+                xf(LS[ARM_BICEP], m->arm_j[0], a_);
+                xf(bi, m->arm_j[0], b_);
+                fprintf(stderr, "armdbg %s %.4f %.4f %.4f | %.4f %.4f %.4f w2 %.2f\n", m->name, a_[0], a_[1], a_[2], b_[0], b_[1], b_[2], w2);
+            }
+#endif
+        }
     }
+#ifndef __vita__
+    if (getenv("GHV_ARMLOG") && m->lbones > 0 && hd->ga >= 0) {     // tests: how far each layered bone sits from the body's own
+        fprintf(stderr, "arm %s t%.3f", m->name, d->stamp);
+        if (!m->arm_ok)
+            arm_joints(m);
+        if (m->arm_ok > 0) {
+            float a_[3], b_[3], bb[12];
+            for (int k = 0; k < 12; k++)
+                bb[k] = w2 > 0 ? BODY(ARM_BICEP, k) * (1 - w2) + BODY2(ARM_BICEP, k) * w2 : BODY(ARM_BICEP, k);
+            xf(LS[ARM_BICEP], m->arm_j[0], a_);
+            xf(bb, m->arm_j[0], b_);
+            fprintf(stderr, " gap%.3f", sqrtf((a_[0] - b_[0]) * (a_[0] - b_[0]) + (a_[1] - b_[1]) * (a_[1] - b_[1]) + (a_[2] - b_[2]) * (a_[2] - b_[2])));
+        }
+        fprintf(stderr, " short%.3f live%d\n", arm_short, d->fb == BAND3D_LIVE);
+        arm_short = 0;
+    }
+#endif
     for (int b = 0; b < m->nbones; b++) {
         if (layered[b])
             memcpy(M[b], LS[b], sizeof(M[b]));

@@ -137,6 +137,8 @@ struct tm;
 void plat_local_time(struct tm * out);  // the date and time as the console's clock is set (its own time zone)
 int plat_battery(bool * charging);      // % of charge left, -1 where there's no battery to tell
 void plat_log(const char * fmt, ...) __attribute__((format(printf, 1, 2)));
+// the browser: the picture's pixels a step down (dir < 0) or up; false when it can't (other platforms: always)
+bool plat_web_res(int dir);
 void plat_haptic(float strength, int ms);  // a phone's vibration: strength 0..1 for ms milliseconds (elsewhere nothing)
 // the network, started on first use: false (and why) when there's no connection
 bool plat_net_up(char * err, int err_size);

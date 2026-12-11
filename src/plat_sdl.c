@@ -66,6 +66,10 @@ static char shot_dir[512] = ".";
 // The picture is 960x544 whatever the window is: as big as fits, in the middle (plat_view), and a finger's place is
 // brought back into those 960x544
 static int win_w = SCREEN_W, win_h = SCREEN_H;
+#ifdef __EMSCRIPTEN__
+#define WEB_RES_MAX 1280
+static int web_res_top = SCREEN_W;      // (the browser: the biggest picture plat_web_res goes back up to)
+#endif
 static void haptic_open(void);
 static bool portrait_song;      // plat_portrait_song
 static bool portrait_full;      // plat_portrait_full: no side cut, the picture at the top (a vocal song)
@@ -1100,12 +1104,15 @@ void plat_init(void)
         // page's own style shows it in a 960:544 box, so every frame was squeezed into another shape (the band's
         // models looked wrong in the browser). Its pixels are the box it's shown in, on this screen's pixel density
         wflags &= ~SDL_WINDOW_FULLSCREEN_DESKTOP;
+        // Its pixels: the box's own on the page (not times the screen's density: a 2x laptop screen had it drawing
+        // 1600 wide, nearly three times the 960x544 it drew before, and a slow machine went from ~20 frames a second to
+        // ~5), at most 1280 wide; the game steps it down to 960 itself while frames run slow (plat_web_res)
         int bw = EM_ASM_INT({
-            var r = window.devicePixelRatio || 1;
             var w = Math.min(window.innerWidth, window.innerHeight * 960 / 544);
-            return Math.round(w * r) | 0;
+            return Math.round(w) | 0;
         });
-        bw = bw < SCREEN_W ? SCREEN_W : bw > 1600 ? 1600 : bw;
+        bw = bw < SCREEN_W ? SCREEN_W : bw > WEB_RES_MAX ? WEB_RES_MAX : bw;
+        web_res_top = bw;
         if (!getenv("GHV_WINDOW")) {
             ww = bw;
             wh = bw * SCREEN_H / SCREEN_W;
@@ -1270,6 +1277,35 @@ static bool key_down(const Uint8 * k, int sc)
 {
     return sc > 0 && sc < SDL_NUM_SCANCODES && k[sc] != 0;
 }
+
+#ifdef __EMSCRIPTEN__
+// The browser's picture size, stepped down while frames run slow and back up while there's time to spare: 1280 wide
+// at most (the page's box on the screen), 960 at least (the game's own size). Returns false when it can't go further
+bool plat_web_res(int dir)
+{
+    int w = win_w, to = dir < 0 ? w - 160 : w + 160;
+    to = to < SCREEN_W ? SCREEN_W : to > web_res_top ? web_res_top : to;
+    if (to == w || !window)
+        return false;
+    SDL_SetWindowSize(window, to, to * SCREEN_H / SCREEN_W);
+    EM_ASM({
+        var c = Module['canvas'] || document.getElementById('canvas');
+        if (c) {
+            c.style.width = '';
+            c.style.height = '';
+        }
+    });
+    SDL_GL_GetDrawableSize(window, &win_w, &win_h);
+    plat_log("page: the picture %dx%d (frames %s)", win_w, win_h, dir < 0 ? "slow" : "quick again");
+    return true;
+}
+#else
+bool plat_web_res(int dir)
+{
+    (void)dir;
+    return false;
+}
+#endif
 
 bool plat_poll(Pad * pad)
 {

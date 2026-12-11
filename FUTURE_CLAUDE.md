@@ -1705,3 +1705,21 @@ extracted AppImage (build 894).
   * Browser canvas sized to its CSS box (no FULLSCREEN_DESKTOP under emscripten) - checked in headless Firefox with a
     test page forcing preserveDrawingBuffer and posting canvas.toDataURL to a local server ($S/srv.py pattern).
 - NEXT: drummer/bassist moments positions ("positioned bad"), more singer life (facial), Vita card logs.
+- 2026-12-11 (user on 907: "guitarist's arm gets ripped off sometimes", "browser is at like 5 fps, it wasn't like that
+  before", "optimize without visibly fucking graphics", and next: "non official cd ripped songs animated properly"):
+  * ARM RIPPED OFF: band3d's layered fret arm (bicep 8, forearm 9, palm 10 + twists/fingers) is carried with the guitar
+    (D = C R^-1); in a moment (or any body pose the layers weren't baked under) the shoulder wasn't where the body's
+    was: measured at the real joint (GHV_ARMLOG "gap", joints found from the frames by least squares - joint_between;
+    the matrices are skinning ones, their translation isn't the joint!) 9-16 cm median in moments, up to 53 cm
+    (Overkill's bassist at 25.6 s / 202.8 s). arm_attach(): two-bone IK from the body's shoulder to where the layers want
+    the hand, elbow bent the layers' way, each layered bone moved with its group (arm_groups). Gap now 0 on 6 members
+    x 3 songs; hand short of target p99 0 (one bassist up to 19 cm in moments). GHV_NOARMATTACH = old.
+  * BUG FOUND: in pose_model_inner the chord index `int c0` shadowed the spline weight c0 used by BODY(): the guitar's
+    place for the arm carry (C and R) dropped the spline's P0 term. Renamed ch0/ch1.
+  * BROWSER 5 FPS: only the 907 web build had 23a840c (canvas = CSS box x devicePixelRatio, up to 1600 wide: ~2.8x the
+    pixels on a 2x screen). Native frame time / draw calls 896 vs now identical (GHV_PROFILE). Now: canvas = CSS box,
+    max 1280 (WEB_RES_MAX), and plat_web_res(-1/+1) steps it 160 px at a time down to 960 while frames are >110% of
+    target, back up after 8 quick seconds - before any extras go. PC/browser adaptive capped at level 2 (LITE_MAX):
+    level 1 = bloom's 4 extra blur passes + jumbotron live feed, 2 = bloom; the crowd is never skipped off the Vita
+    (every-other-frame crowd flickered). Headless Firefox can't measure fps (setTimeout loop counts ~120/s regardless).
+- NEXT: custom/CD-ripped songs (no WT moments, no song loop): make them animate like the official ones.
