@@ -1769,5 +1769,11 @@ extracted AppImage (build 894).
     + band top/bot light, G.tesla_flash, a frame late), scaled by Options' Flashes (off = none). MAXQ 480 -> 960.
   * STAGE LIGHT: beam_k 0.26 -> 0.31 (0.35 was slabs), show ambient on WT rooms ak 0.15 -> 0.23 / lk 0.95 -> 1.0,
     band in close shots: show colour 0.16 -> 0.26, under-light 0.6 -> 0.68, rim 1.3 -> 1.55 (night venues).
+  * "THE GUYS DON'T PROPERLY PLAY WHAT'S BEING PLAYED SOMETIMES": a moment (custom songs' planned WT captures, ~30-40%
+    of a song) drives the whole body, strum arm included - the capture's strumming, not the chart's. plan_fits(): a
+    guitarist's/bassist's moment only where their part plays all through it (a note within 1 s of its start and end,
+    no silence over PLAN_GAP 1.6 s inside, sustains count); plan_put and plan_together both check it. GHV_NOPLANFIT =
+    old. NOT DONE: the strum arm itself chart-driven inside a moment (needs strum layers like the fret arm's, baked
+    per model - a bigger job; try it if he still sees mismatches in moments). Drummer is chart-driven already.
   * NEXT: ask him for a screenshot after this build (close-ups, lightning, light level); if "lighting" meant something
     else (the highway? the crowd?) ask. Still open: drummer/bassist moment positions, singer face, Vita card logs.

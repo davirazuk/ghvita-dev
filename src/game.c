@@ -1275,6 +1275,43 @@ static double plan_next_free(int r, double t)
     return t;
 }
 
+// whether a guitarist's or bassist's part keeps playing through at .. at + len (seconds): a World Tour moment is a
+// capture of someone playing all through it, so laid over their part's rests (a break, the bass out for a verse, the
+// song's quiet bars) they strummed away at nothing, and the notes coming back mid-moment went unplayed (the user: "the
+// guys don't properly play what's actually being played sometimes"). Notes from within a second of its start to
+// within a second of its end, none of the silences between (a note's sustain counts as playing) over 1.6 s. No
+// chart for them: anything goes (their stem decides their loop)
+#define PLAN_GAP 1.6
+static bool plan_fits(int r, double at, double len)
+{
+    if (r < 2)
+        return true;
+#ifndef __vita__
+    static int off = -1;
+    if (off < 0)
+        off = getenv("GHV_NOPLANFIT") != NULL;      // tests: moments wherever, as before
+    if (off)
+        return true;
+#endif
+    const Part * p = G.band_part[r].part;
+    if (!p || p->note_count <= 0)
+        return true;
+    double end = at + len, played = at - 1.0;       // (playing up to here so far)
+    bool any = false;
+    for (int i = 0; i < p->note_count; i++) {
+        double t = p->notes[i].time / 1e6, e = (p->notes[i].time + (double)p->notes[i].len) / 1e6;
+        if (e < at - 1.0)
+            continue;
+        if (t > end)
+            break;
+        if (t - played > (any ? PLAN_GAP : 1.0))
+            return false;               // (a silence inside it, or nothing near its start)
+        any = true;
+        played = fmax(played, fmax(t, e));
+    }
+    return any && end - played <= 1.0;
+}
+
 static bool plan_put(int r, const DiscMoment * m, double at, float rate)
 {
     double len = m->len_ms / 1000.0 / rate;
@@ -1283,6 +1320,8 @@ static bool plan_put(int r, const DiscMoment * m, double at, float rate)
     // the singer's moments (another song's, made to its words: mic away, crouching, kicking) only where nobody sings
     // here - placed on the verse's words, he thrashed about with the mic down while the lines went by
     if (r == 1 && vox_busy(at - 0.3, at + len + 0.3))
+        return false;
+    if (!plan_fits(r, at, len))
         return false;
     plan_out[r][plan_cnt[r]++] = (DiscPlan){at, m->key, rate, m->len_ms};
     memmove(&plan_recent[r][1], &plan_recent[r][0], sizeof(plan_recent[r][0]) * 5);
@@ -1373,6 +1412,7 @@ static bool plan_together(int32_t t)
         bool free_all = true;
         for (int r = 1; r < 4; r++)
             free_all = free_all && (!part[r] || (plan_free(r, at, part[r]->len_ms / 1000.0 / rate) && plan_cnt[r] < PLAN_MAX &&
+                                                  plan_fits(r, at, part[r]->len_ms / 1000.0 / rate) &&
                                                   (r != 1 || !vox_busy(at - 0.3, at + part[r]->len_ms / 1000.0 / rate + 0.3))));
         if (!free_all)
             continue;           // (another of them: one with the singer, mid-line, failed every together moment)
