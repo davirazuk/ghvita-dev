@@ -1,5 +1,30 @@
 # FUTURE_CLAUDE.md — read this before working on this repo
 
+## >>> START HERE (handoff written 2026-12-11 from a cloud session with no game data) <<<
+
+The user wants the band animations finished and tested ON THEIR PC, where the game data is (~/GHVita: disc, songs;
+the installed AppImage under ~/Applications or ~/Desktop has the assets). The cloud session could not see any of it,
+so everything from 2026-12-11 evening (bottom of this file) is built and smoke-tested but NEVER SEEN RENDERED.
+Work on branch claude/vigilant-hamilton-8xswd3 (== main at b87db96 + notes). Release = push to main with [release] in
+the head commit's message (Actions "Release" job, ~20 min); the user has said to release when done.
+
+Do, in order, rendering each with hidden muted test runs (GHV_HIDDEN=1 SDL_VIDEODRIVER=x11 SDL_AUDIODRIVER=dummy,
+GHV_SHOTWIN=1 at big sizes) on CUSTOM songs (not ghwt: ones - the user insists; e.g. Through the Fire and Flames,
+Hangar 18, Knights of Cydonia, Hysteria, copied into a scratch GHV_DATA):
+1. VERIFY today's blind changes, look at shots: close-ups never inside a member (GHV_CAMLOG logs each lens push; the
+   user's photo was a drum close-up from inside the drummer's head looking down her front); moments kept near the
+   mark (GHV_NOMOMENTROAM compares; watch for feet skating); Star Power stage lightning (GHV_SPFX=1 forces SP) not
+   too much/too little; stage light level vs before (GHV_BEAMK, GHV_AMBK to tune). Fix whatever looks wrong.
+2. STRUM HAND IN MOMENTS: a moment's capture drives the strum arm, so the strum doesn't match the chart ("the guys
+   don't properly play what's actually being played"). plan_fits() only stops moments over rests. Wanted: the strum
+   arm chart-driven in moments, as the fret arm is (band3d.c: layered fret arm + arm_attach two-bone IK; the strum
+   comes from the groove frames ga*3+s blended by strum_pos/w2 in game.c). Measure strum hand vs note times
+   (GHV_HANDPOS prints both hands) before/after; NEVER detach an arm (the user hated "arm ripped off").
+3. Drummer/bassist moment positions ("positioned bad"), singer facial life, transitions "not like real GH".
+4. Browser band models "super broken" (web/wasm build: /tmp/opencode/build_wasm.sh pattern; headless Firefox shots).
+5. Vita: ask for ux0:data/ghvita/log.txt (mid-song crash root cause unproven).
+End by updating this file (rule 6 in CLAUDE.md) and releasing.
+
 ## 2026-12-05 (day): user asks: rail lamps, main menu, Star Power lighting, accuracy on non-WT songs
 
 User (answers to a question form): main menu = "faded logo behind" + "not like World Tour's"; rail lamps "blobby and
