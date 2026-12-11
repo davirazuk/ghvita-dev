@@ -11420,8 +11420,11 @@ static void draw_jumbotron(void)
 
 void game_draw(void)
 {
-#ifdef __vita__
+#ifndef GHV_NO_ADAPT
     {
+        // Every device, not only the Vita: a phone, a slow PC or the browser at 20 fps kept every extra. Judged
+        // against the frame rate chosen (the 30 fps setting is no reason to shed anything)
+        const long long tgt = cfg.frame_rate == 30 ? 33333 : 16667;
         static int64_t last_us, sum_us;
         static int n;
         int64_t now = plat_now_us();
@@ -11446,14 +11449,14 @@ void game_draw(void)
                 long long avg = sum_us / n;
                 // (one second to judge: the jumbotron out first, then the crowd, rather than two seconds a step
                 // while the song is already stuttering)
-                if (avg > 17500 && vita_lite < 3) {
-                    int next = avg > 23000 ? 3 : avg > 19500 ? 2 : 1;
+                if (avg > tgt * 105 / 100 && vita_lite < 3) {
+                    int next = avg > tgt * 138 / 100 ? 3 : avg > tgt * 117 / 100 ? 2 : 1;
                     if (next > vita_lite) {
                         vita_lite = next;
                         plat_log("perf: frames %lld us on average, extras down to level %d; GPU memory free %d MB", avg, vita_lite,
                                  gfx_gpu_free_mb());
                     }
-                } else if (avg < 15500 && vita_lite > 0) {
+                } else if (avg < tgt * 93 / 100 && vita_lite > 0) {
                     vita_lite--;
                     plat_log("perf: frames %lld us on average, extras back up to level %d", avg, vita_lite);
                 }
