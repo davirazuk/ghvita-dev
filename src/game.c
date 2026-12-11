@@ -584,6 +584,16 @@ void game_release_stage(void)
     }
 }
 
+// a World Tour song (its own performance script and loops); GHV_ASCUSTOM: tests, played as any other song would be
+static bool song_is_wt(const Song * song)
+{
+#ifndef __vita__
+    if (getenv("GHV_ASCUSTOM"))
+        return false;
+#endif
+    return song && !strncmp(song->source, "ghwt:", 5);
+}
+
 static void pick_band(const Song * song, uint32_t h)
 {
     static const char * roles[4] = {"drummer", "vocalist", "guitarist", "bassist"};
@@ -647,7 +657,7 @@ static void pick_band(const Song * song, uint32_t h)
 #ifndef __vita__
             if (!getenv(r ? "GHV_NOMOMENTS" : "GHV_NODRUMPERF"))     // tests: their own moves all song
 #endif
-                if (G.band3d[r] && wt && song && !strncmp(song->source, "ghwt:", 5))
+                if (G.band3d[r] && wt && song_is_wt(song))
                     G.perf[r] = disc_perf_open(res.band_names[pick], song->source + 5, r);
         }
         if (G.band3d[r] && wt && r >= 1)
@@ -656,9 +666,9 @@ static void pick_band(const Song * song, uint32_t h)
             // a World Tour song: its own loop; any other: one of World Tour's songs' loops, the same one every time
             // for the same song ("~" + its name: disc_song_frames picks by it), so it moves at the full 48 steps too
             static char anyk[200];
-            if (song && strncmp(song->source, "ghwt:", 5))
+            if (song && !song_is_wt(song))
                 snprintf(anyk, sizeof(anyk), "~%s", song->name);
-            band3d_song(G.band3d[r], res.band_names[pick], !song ? "" : !strncmp(song->source, "ghwt:", 5) ? song->source + 5 : anyk);
+            band3d_song(G.band3d[r], res.band_names[pick], !song ? "" : song_is_wt(song) ? song->source + 5 : anyk);
         }
         if (r == 2 && !strcmp(cfg.highway, "own")) {
             // World Tour: the guitarist's own highway (guitarist_casey: casey's), else the classic one
@@ -1211,26 +1221,70 @@ static float plan_rate(const DiscMoment * m, float beat_ms)
         r *= 0.5f;
     while (r < 0.71f)
         r *= 2;
-    return r >= 0.8f && r <= 1.25f ? r : 0;
+    // (a quarter either way: a moment a fifth faster or slower than it was captured still looks played, and only
+    // the tightest window left a song of ours a handful of moments)
+    return r >= 0.76f && r <= 1.32f ? r : 0;
 }
 
-enum { PLAN_POOL = 600, PLAN_MAX = 40 };
+enum { PLAN_POOL = 600, PLAN_MAX = 96 };
 static PlanMoment plan_pool[4][PLAN_POOL];
 static int plan_n[4];
 static DiscPlan plan_out[4][PLAN_MAX];
 static int plan_cnt[4];
 static double plan_busy[4];
 
+static uint32_t plan_recent[4][6];     // each member's last moments (keys): not the same one again straight away
+
+static bool plan_was_recent(int r, uint32_t key)
+{
+    for (int i = 0; i < 6; i++)
+        if (plan_recent[r][i] == key)
+            return true;
+    return false;
+}
+
+// r free from at for len seconds: none of their moments placed so far within 3 s of it (they're placed out of order:
+// the sections' first, then the rest filled in round them)
+static bool plan_free(int r, double at, double len)
+{
+    for (int i = 0; i < plan_cnt[r]; i++) {
+        const DiscPlan * o = &plan_out[r][i];
+        double ol = o->len_ms / 1000.0 / o->rate;
+        if (at < o->at + ol + 3 && at + len + 3 > o->at)
+            return false;
+    }
+    return true;
+}
+
+// the first time at or after t that isn't inside one of r's moments (or its 3 s after)
+static double plan_next_free(int r, double t)
+{
+    for (bool moved = true; moved;) {
+        moved = false;
+        for (int i = 0; i < plan_cnt[r]; i++) {
+            const DiscPlan * o = &plan_out[r][i];
+            double end = o->at + o->len_ms / 1000.0 / o->rate + 3;
+            if (t >= o->at - 0.5 && t < end) {
+                t = end;
+                moved = true;
+            }
+        }
+    }
+    return t;
+}
+
 static bool plan_put(int r, const DiscMoment * m, double at, float rate)
 {
     double len = m->len_ms / 1000.0 / rate;
-    if (plan_cnt[r] >= PLAN_MAX || at < plan_busy[r] || at + len > G.last_note_end + 2 || at < 1)
+    if (plan_cnt[r] >= PLAN_MAX || !plan_free(r, at, len) || at + len > G.last_note_end + 2 || at < 1)
         return false;
     // the singer's moments (another song's, made to its words: mic away, crouching, kicking) only where nobody sings
     // here - placed on the verse's words, he thrashed about with the mic down while the lines went by
     if (r == 1 && vox_busy(at - 0.3, at + len + 0.3))
         return false;
     plan_out[r][plan_cnt[r]++] = (DiscPlan){at, m->key, rate, m->len_ms};
+    memmove(&plan_recent[r][1], &plan_recent[r][0], sizeof(plan_recent[r][0]) * 5);
+    plan_recent[r][0] = m->key;
 #ifndef __vita__
     if (getenv("GHV_PLANLOG"))
         plat_log("plan: member %d at %.2f s: %s x%.2f (%.1f s)", r, at, m->name, rate, len);
@@ -1254,8 +1308,23 @@ static bool plan_single(int r, int32_t t, const char * want, const char * avoid)
             continue;
         pick[np++] = i;
     }
+#ifndef __vita__
+    if (getenv("GHV_PLANDBG"))
+        fprintf(stderr, "plandbg r%d t%.2f beat %.0f ms: %d of %d\n", r, t / 1e6, bms, np, plan_n[r]);
+#endif
     if (!np)
         return false;
+    {
+        // (one not just had, where there are others)
+        int fresh[PLAN_POOL], nf = 0;
+        for (int i = 0; i < np; i++)
+            if (!plan_was_recent(r, plan_pool[r][pick[i]].m.key))
+                fresh[nf++] = pick[i];
+        if (nf) {
+            memcpy(pick, fresh, sizeof(int) * (size_t)nf);
+            np = nf;
+        }
+    }
     const DiscMoment * m = &plan_pool[r][pick[plan_rand() % np]].m;
     float rate = plan_rate(m, bms);
     return plan_put(r, m, bt / 1e6 + m->phase / 1000.0 * bms / 1000.0, rate);
@@ -1301,7 +1370,7 @@ static bool plan_together(int32_t t)
         float rate = plan_rate(&lead->m, bms);
         bool free_all = true;
         for (int r = 1; r < 4; r++)
-            free_all = free_all && (!part[r] || (at >= plan_busy[r] && plan_cnt[r] < PLAN_MAX &&
+            free_all = free_all && (!part[r] || (plan_free(r, at, part[r]->len_ms / 1000.0 / rate) && plan_cnt[r] < PLAN_MAX &&
                                                   (r != 1 || !vox_busy(at - 0.3, at + part[r]->len_ms / 1000.0 / rate + 0.3))));
         if (!free_all)
             continue;           // (another of them: one with the singer, mid-line, failed every together moment)
@@ -1315,7 +1384,7 @@ static bool plan_together(int32_t t)
 
 static void plan_moments(const Song * song)
 {
-    if (!G.chart || (song && !strncmp(song->source, "ghwt:", 5)))
+    if (!G.chart || song_is_wt(song))
         return;
 #ifndef __vita__
     if (getenv("GHV_NOMOMENTS"))
@@ -1325,6 +1394,7 @@ static void plan_moments(const Song * song)
     for (int r = 1; r < 4; r++) {
         plan_n[r] = plan_cnt[r] = 0;
         plan_busy[r] = 0;
+        memset(plan_recent[r], 0, sizeof(plan_recent[r]));
         if (!G.perf_rocker[r][0] || G.perf[r])
             continue;
         DiscMoment * tmp = malloc(sizeof(DiscMoment) * PLAN_POOL);
@@ -1391,17 +1461,34 @@ static void plan_moments(const Song * song)
             if (!(plan_rand() % 3) ? !plan_together((int32_t)(t * 1e6)) : true)
                 plan_single(r, (int32_t)(t * 1e6), NULL, r == 2 ? NULL : "solo");
         }
-    // and the rest of the song: World Tour's own songs have a dozen moments (1023 in 84), a song of ours had one
-    // (Plug In Baby: the singer sings through every section start). Each member about every half a minute where
-    // they're free (the singer between lines), now and then the band together
-    for (double t = 14; t < G.last_note_end - 10; t += 9 + plan_rand() % 6) {
-        int r = 1 + (int)(plan_rand() % 3);
-        if (plan_cnt[r] >= PLAN_MAX || t < plan_busy[r] + 18)
-            continue;
-        if (!(plan_rand() % 4) && plan_together((int32_t)(t * 1e6)))
-            continue;
-        plan_single(r, (int32_t)(t * 1e6), NULL, r == 2 ? NULL : "solo");
-    }
+    // and the rest of the song, filled as World Tour's own scripts fill theirs: its guitarist was in a moment two
+    // thirds of Overkill, ours a tenth of a song (one every half a minute at most, most tries failing the tempo).
+    // Each member in turn, from where their last moment ends: a few seconds of their own moves, then the next one
+    // (the singer only between lines: plan_put), now and then the band together; the guitarist's solo clips only in
+    // the part's solos
+    for (int pass = 0; pass < 2; pass++)
+        for (int r = 1; r < 4; r++) {
+            double t = 8 + plan_rand() % 6;
+            while (t < G.last_note_end - 6 && plan_cnt[r] < PLAN_MAX) {
+                double f = plan_next_free(r, t);
+                if (f > t) {
+                    t = f + (r == 1 ? 0 : plan_rand() % 4);
+                    continue;
+                }
+                bool put = pass == 0 && r == 2 && !(plan_rand() % 5) && plan_together((int32_t)(t * 1e6));
+                int was = plan_cnt[r];
+                if (!put)
+                    put = plan_single(r, (int32_t)(t * 1e6), NULL, "solo");
+                if (put && plan_cnt[r] > was) {
+                    // their own moves for a while after, longer after a long one (about half the song in moments,
+                    // as World Tour's busier scripts: back to back it was nine tenths of a song, never themselves)
+                    const DiscPlan * o = &plan_out[r][plan_cnt[r] - 1];
+                    double len = o->len_ms / 1000.0 / o->rate;
+                    t = o->at + len + 3 + 0.6 * len + plan_rand() % 3;
+                } else
+                    t += 2;
+            }
+        }
     for (int r = 1; r < 4; r++) {
         if (!plan_cnt[r])
             continue;

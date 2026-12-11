@@ -1722,4 +1722,11 @@ extracted AppImage (build 894).
     target, back up after 8 quick seconds - before any extras go. PC/browser adaptive capped at level 2 (LITE_MAX):
     level 1 = bloom's 4 extra blur passes + jumbotron live feed, 2 = bloom; the crowd is never skipped off the Vita
     (every-other-frame crowd flickered). Headless Firefox can't measure fps (setTimeout loop counts ~120/s regardless).
-- NEXT: custom/CD-ripped songs (no WT moments, no song loop): make them animate like the official ones.
+  * CUSTOM / RIPPED SONGS (anything not ghwt:): they already borrowed a WT song's loops ("~name") and got planned WT
+    moments (plan_moments), but ~10% of the song per member (WT's own scripts: up to two thirds). Causes: plan_busy was
+    one "busy until" for out-of-order placement (a late finish jam blocked the whole fill), the fill waited 18 s+, the
+    tempo window was +-20%. Now: plan_free/plan_next_free check each placed moment's span, the fill goes member by
+    member resting 3 s + 0.6 x the last one's length, tempo +-24/32%, PLAN_MAX 96, the last 6 moments not repeated.
+    Planned length now ~30-40% of a song for guitarist/bassist, the singer only between lines. GHV_ASCUSTOM=1 plays a
+    WT song as a custom one (tests); GHV_PLANDBG candidate counts. NB: GHV_PERFLOG prints twice a frame where the
+    jumbotron films the band (coverage from it is inflated there).
