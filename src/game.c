@@ -1021,7 +1021,7 @@ typedef struct {
     float vis0, vis1, yaw0, yaw1, pitch0, pitch1, dist, sx, sy;
 } CineShot;
 enum { CS_MEDIUM, CS_HERO, CS_FACE, CS_NECK, CS_DRUMS, CS_LINE, CS_WAIST, CS_FRET, CS_COUNT };
-static const CineShot cine_shots[CS_COUNT] = {
+static CineShot cine_shots[CS_COUNT] = {   // not const: GHV_SHOTDEF (tests) retunes one
     // Framings from the real World Tour camera QBs (z_studio_cameras.txt): FOV and stand-off turned into metres of
     // height at the subject. Only the band's close shots change; the highway keeps its own camera.
     // Angles and stand-off from z_studio_cameras.txt, corrected for the engine's per-player side mirroring; height of
@@ -1032,7 +1032,7 @@ static const CineShot cine_shots[CS_COUNT] = {
     [CS_HERO] = {2, 0.0f, 2.30f, 2.05f, 38, 24, -20, -16, 2.6f, 0.21f, 0.46f},      // from the floor, legs long
     [CS_FACE] = {0, 0.07f, 1.25f, 1.12f, -28, -18, -20, -16, 1.40f, 0.50f, 0.30f},  // singer_closeup (mirrored side)
     [CS_NECK] = {1, -0.06f, 1.28f, 1.12f, -30, -18, -2, 2, 2.9f, 0.23f, 0.40f},    // from the neck's side
-    [CS_DRUMS] = {0, 0.08f, 1.48f, 1.32f, 38, 26, 6, 3, 3.0f, 0.27f, 0.34f},      // drummer_closeup: closer and less from above, so the sticks and the hands read (still high enough that the kick drum isn't the picture)
+    [CS_DRUMS] = {0, 0.08f, 1.48f, 1.32f, 38, 26, 16, 12, 3.0f, 0.27f, 0.34f},    // drummer_closeup: from a little above the cymbals (at 6-3 degrees the crash sat across her face, 2026-12-11), the sticks and the hands still read
     [CS_LINE] = {2, 0.25f, 5.0f, 4.5f, 10, -6, -8, -6, 8.0f, 0.50f, 0.27f},         // the whole band strung across
     [CS_WAIST] = {1, -0.10f, 1.68f, 1.52f, 61, 40, -15, -11, 1.90f, 0.25f, 0.40f},  // bassist_closeup
     [CS_FRET] = {3, 0.0f, 0.66f, 0.56f, -48, -34, -9, -5, 1.55f, 0.70f, 0.40f},      // the fret hand at work (beside the board's gems)
@@ -2842,7 +2842,7 @@ static void cine_direct(double beat, bool solo)
                     member_now(on, mk);     // (the others where they are now: a moment walked the bassist into a lens)
                     mk[1] -= 1.2f;
                 }
-                float dx = mk[0] - G.wtv.a.eye[0], dz = mk[2] - G.wtv.a.eye[2], near = on == 0 ? 1.4f : 1.1f;  // (its drummer shots: 0.74-1.10 m off our kit, at the waist)
+                float dx = mk[0] - G.wtv.a.eye[0], dz = mk[2] - G.wtv.a.eye[2], near = on == 0 ? 1.6f : 1.1f;  // (its drummer shots: 0.74-1.10 m off our kit, at the waist; New York's note 33 at 1.46 m filmed from among the drums, the drummer hidden behind them)
                 inside = dx * dx + dz * dz < near * near && G.wtv.a.eye[1] < mk[1] + 2.0f;
                 // and a close shot that sees a standing member from behind (made for World Tour's own, who faces
                 // another way on that stage: the bassist's back and skirt filled the picture). The drummer's from
@@ -4246,6 +4246,17 @@ static void draw_stage(void)
         G.focus = -1;
     cine_direct(beat, solo);
 #ifndef __vita__
+    static bool shotdef_done;
+    if (!shotdef_done) {                // tests: "shot up yaw0 yaw1 pitch0 pitch1 dist" retunes one close shot
+        shotdef_done = true;
+        int k;
+        CineShot c;
+        if (getenv("GHV_SHOTDEF") && sscanf(getenv("GHV_SHOTDEF"), "%d %f %f %f %f %f %f", &k, &c.up, &c.yaw0, &c.yaw1,
+                                            &c.pitch0, &c.pitch1, &c.dist) == 7 && k >= 0 && k < CS_COUNT) {
+            CineShot * t = &cine_shots[k];
+            t->up = c.up, t->yaw0 = c.yaw0, t->yaw1 = c.yaw1, t->pitch0 = c.pitch0, t->pitch1 = c.pitch1, t->dist = c.dist;
+        }
+    }
     if (getenv("GHV_CINE")) {           // tests: this shot on this member, held ("shot who"), -1: the stage
         int cs = -1, cw = 2;
         sscanf(getenv("GHV_CINE"), "%d %d", &cs, &cw);
