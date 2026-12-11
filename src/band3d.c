@@ -85,6 +85,8 @@ struct Band3D {
     int lbones, lg, lp, lc;
     int32_t * lbone;
     float * layer[2];
+    int settle;                 // frames left easing out of a teleport (pose_model_inner)
+    float last_jump;            // the last frame's biggest bone move, squared (a teleport is many times it)
     // which of the fret arm's three (bicep, forearm, palm) each layered bone hangs from, worked out from the layers
     // (lgrp_of: the layers it was worked out for)
     int8_t lgrp[64];
@@ -2350,8 +2352,29 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
             // bones. Easing everything for those dragged the body about at every note
             // a change of what they're playing (game.c's d->ease: another loop, a bar, another cymbal, a moment) is
             // eased even when only part of the body moves. A fast strike within one is NOT eased: it lands on the note
-            if ((jump > allow * allow && jumped * 3 > m->nbones) || d->ease) {
-                float k = 1 - powf(d->ease && d->ease_keep > 0 ? d->ease_keep : 0.55f, steps);
+            // A teleport (the whole figure over 25 cm in a frame: a moment handing over to the next, a borrowed loop's
+            // seam) eased over about a quarter second: at 0.55 it still snapped nearly half way in the first frame
+            // (a metre's jump: 45 cm in a sixtieth of a second, the user's "cut in the middle and teleport")
+            // (a jump: much more than the frame before moved; a spin or a run keeps moving as fast every frame, and
+            // isn't eased - it would go soft)
+            bool teleport = jump > 0.15f * 0.15f * steps * steps && jumped * 4 > m->nbones && jump > 9 * m->last_jump;
+            m->last_jump = jump;
+            static int noteleport = -1;
+#ifndef __vita__
+            if (noteleport < 0)
+                noteleport = getenv("GHV_NOTELEPORTEASE") != NULL;
+#else
+            noteleport = 0;
+#endif
+            if (teleport && !noteleport)
+                m->settle = 14;
+            if ((jump > allow * allow && jumped * 3 > m->nbones) || d->ease || m->settle > 0) {
+                float keep = d->ease && d->ease_keep > 0 ? d->ease_keep : 0.55f;
+                if (m->settle > 0) {
+                    keep = keep > 0.8f ? keep : 0.8f;
+                    m->settle--;
+                }
+                float k = 1 - powf(keep, steps);
                 for (int bn = 0; bn < m->nbones; bn++)
                     for (int q = 0; q < 12; q++)
                         M[bn][q] = m->prev[bn][q] + (M[bn][q] - m->prev[bn][q]) * k;
@@ -2379,8 +2402,17 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
                         h[0][b][0] = h[1][b][0], h[0][b][1] = h[1][b][1], h[0][b][2] = h[1][b][2];
                         h[1][b][0] = x, h[1][b][1] = y, h[1][b][2] = z;
                     }
-                    if (have >= 2)
-                        fprintf(stderr, "jerk %s %.3f %.5f\n", m->name, d->stamp, sum / m->nbones);
+                    if (have >= 2) {
+                        fprintf(stderr, "jerk %s %.3f %.5f jump%.3f n%d", m->name, d->stamp, sum / m->nbones, sqrtf(jump), jumped);
+                        if (sum / m->nbones > 0.2) {        // (the bones that moved most)
+                            for (int bn = 0; bn < m->nbones; bn++) {
+                                float dx = M[bn][3] - h[0][bn][0], dy = M[bn][7] - h[0][bn][1], dz = M[bn][11] - h[0][bn][2];
+                                if (dx * dx + dy * dy + dz * dz > 0.25f)
+                                    fprintf(stderr, " b%d", bn);
+                            }
+                        }
+                        fprintf(stderr, "\n");
+                    }
                     have++;
                 }
             }

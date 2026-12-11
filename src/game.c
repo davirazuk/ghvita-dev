@@ -5208,7 +5208,9 @@ static void draw_band(double beat)
                             ahead = sum / cnt;
                     }
                     bp->hand_lane += (ahead - bp->hand_lane) * ease(0.04f);
-                    bp->hand_place = band_soloing(r) ? 1.75f : hand_place_for(bp->hand_lane, bp->hand_place);
+                    // (a solo too: it was pinned up by the body for every solo, whatever the notes - the user: "it's still on
+                    // solos at the bottom")
+                    bp->hand_place = hand_place_for(bp->hand_lane, bp->hand_place);
                     if (frets & 16)
                         bp->up_until = G.t + 1.4;                   // orange: a fret up while orange keeps coming
                     // the lift eased in and out: a run of orange notes every second or so had the hand stepping up
@@ -5216,6 +5218,11 @@ static void draw_band(double beat)
                     float lift = bp->lift + ((G.t < bp->up_until ? 1 : 0) - bp->lift) * ease(0.05f);
                     bp->lift = lift;
                     float aim = bp->hand_place + 0.25f * lift;
+                    if (band_soloing(r))
+                        // a solo: the hand runs up and down the neck with the notes, green low, orange high (it sat
+                        // jammed at the body end the whole solo: the user, "it's still on solos at the bottom");
+                        // outside solos it keeps its place, still while the part stays put
+                        aim = 0.5f + 0.27f * (float)low + 0.1f * lift;
                     // a slide only where the music slides: a held note running straight into the next one elsewhere
                     // on the neck; everything else is a shift, over in about 60 ms
                     bool sliding = G.t < bp->held + 0.03 && bp->part && bp->next < bp->part->note_count &&
@@ -9541,19 +9548,48 @@ static void draw_rail_lightning(void)
     uint32_t tick = (uint32_t)(G.t * 14), frame = (uint32_t)(G.t * 60);
     gfx_blend(BLEND_ADD);
     gfx_tex(glow->tex);
-    enum { NP = 13 };
-    for (int side = -1; side <= 1; side += 2)
-        for (int b = 0; b < 3; b++) {
+    enum { NP = 17 };
+    // (one band of the glow's middle as a soft stroke: from p to q, w wide, coloured c)
+    #define RAIL_STROKE(P_, Q_, W_, C_)                                                                              \
+        do {                                                                                                         \
+            float dx_ = (Q_)[0] - (P_)[0], dy_ = (Q_)[1] - (P_)[1], dz_ = (Q_)[2] - (P_)[2];                         \
+            float l_ = sqrtf(dx_ * dx_ + dz_ * dz_ + dy_ * dy_);                                                     \
+            if (l_ < 1e-4f)                                                                                          \
+                break;                                                                                               \
+            /* across the stroke: sideways and up both, so a bolt rising off the rail still has width */             \
+            float nx_ = -dz_ / l_, nz_ = dx_ / l_, ny_ = 0.55f, w_ = (W_) * 0.5f;                                    \
+            const float q_[4][3] = {{(P_)[0] - nx_ * w_, (P_)[1] - ny_ * w_, (P_)[2] - nz_ * w_},                   \
+                                    {(P_)[0] + nx_ * w_, (P_)[1] + ny_ * w_, (P_)[2] + nz_ * w_},                   \
+                                    {(Q_)[0] + nx_ * w_, (Q_)[1] + ny_ * w_, (Q_)[2] + nz_ * w_},                   \
+                                    {(Q_)[0] - nx_ * w_, (Q_)[1] - ny_ * w_, (Q_)[2] - nz_ * w_}};                  \
+            const float uv_[4][2] = {{glow->u0, vm}, {glow->u1, vm}, {glow->u1, vm}, {glow->u0, vm}};               \
+            const uint32_t c4_[4] = {(C_), (C_), (C_), (C_)};                                                        \
+            gfx_quad(q_, uv_, c4_);                                                                                  \
+        } while (0)
+    float span = Z_FAR - Z_NEAR;
+    for (int side = -1; side <= 1; side += 2) {
+        // the rail itself charged: a blue glow all along it, breathing with the crackle
+        {
+            float x0 = side * (HALF_W - 0.03f), pulse = 0.75f + 0.25f * tesla_rand(tesla_hash(frame * 7u + (uint32_t)side + 9u));
+            for (int i = 0; i < 8; i++) {
+                float za = Z_NEAR + span * i / 8, zb = Z_NEAR + span * (i + 1) / 8;
+                const float A[3] = {x0, 0.03f, za}, B[3] = {x0, 0.03f, zb};
+                float f = fade((za + zb) * 0.5f) * pulse * k_all;
+                RAIL_STROKE(A, B, 0.6f, RGBA(50, 110, 255, (int)(120 * f)));
+                RAIL_STROKE(A, B, 0.12f, RGBA(180, 220, 255, (int)(200 * f)));
+            }
+        }
+        for (int b = 0; b < 4; b++) {
             uint32_t seed = tesla_hash(tick * 131u + (uint32_t)(side + 2) * 977u + (uint32_t)b * 7919u);
-            float span = Z_FAR - Z_NEAR;
-            float za = Z_NEAR + span * 0.55f * tesla_rand(seed), zb = za + span * (0.22f + 0.45f * tesla_rand(seed ^ 0x51u));
+            float za = Z_NEAR + span * 0.6f * tesla_rand(seed), zb = za + span * (0.2f + 0.4f * tesla_rand(seed ^ 0x51u));
             if (zb > Z_NEAR + span * 0.97f)
                 zb = Z_NEAR + span * 0.97f;
             float x0 = side * (HALF_W - 0.03f), pts[NP][3];
             for (int i = 0; i < NP; i++)
-                pts[i][0] = x0, pts[i][1] = 0.02f, pts[i][2] = za + (zb - za) * i / (NP - 1);
-            // the bolt's kinks: each middle pushed aside and up, half as far each time (re-drawn every frame: it crackles)
-            float amp = 0.34f;
+                pts[i][0] = x0, pts[i][1] = 0.03f, pts[i][2] = za + (zb - za) * i / (NP - 1);
+            // the bolt's kinks: each middle pushed out and up, half as far each time (re-drawn every frame: it
+            // crackles); an arc that leaps off the rail, high in its middle
+            float amp = 0.5f;
             uint32_t ks = seed ^ (frame * 2654435761u);
             for (int step = (NP - 1) / 2; step >= 1; step /= 2, amp *= 0.55f)
                 for (int i = step; i < NP - 1; i += step * 2) {
@@ -9563,28 +9599,42 @@ static void draw_rail_lightning(void)
                     pts[i][0] = mid + (tesla_rand(h) - 0.25f) * 2 * amp * (float)side;
                     if ((pts[i][0] - x0) * side < -0.04f)
                         pts[i][0] = x0 - 0.04f * side;
-                    pts[i][1] = 0.02f + fabsf(tesla_rand(h ^ 0x9e37u) - 0.5f) * 2 * amp;
+                    float midy = (pts[i - step][1] + pts[(i + step) < NP ? i + step : NP - 1][1]) * 0.5f;
+                    pts[i][1] = midy + fabsf(tesla_rand(h ^ 0x9e37u) - 0.3f) * 2 * amp;
                 }
-            float fl = (0.55f + 0.45f * tesla_rand(ks ^ 0xabcu)) * k_all;
+            // struck: the first frames after it lands brightest and widest, then it crackles down until the next
+            float since = (float)(G.t * 14 - floor(G.t * 14));
+            float strike = since < 0.35f ? 1.6f - since : 1.0f;
+            float fl = (0.7f + 0.3f * tesla_rand(ks ^ 0xabcu)) * k_all * strike;
+            static const float wd[3] = {0.8f, 0.22f, 0.07f};
             for (int i = 0; i < NP - 1; i++) {
                 const float * A = pts[i], * B = pts[i + 1];
-                float dx = B[0] - A[0], dz = B[2] - A[2], l = sqrtf(dx * dx + dz * dz);
-                if (l < 1e-4f)
-                    continue;
-                float nx = -dz / l, nz = dx / l, f = fade((A[2] + B[2]) * 0.5f) * fl;
-                static const float wd[3] = {0.55f, 0.14f, 0.05f};
-                const uint32_t cl[3] = {RGBA(60, 120, 255, (int)(110 * f)), RGBA(140, 200, 255, (int)(190 * f)),
+                float f = fade((A[2] + B[2]) * 0.5f) * fl;
+                f = f > 1 ? 1 : f;
+                const uint32_t cl[3] = {RGBA(70, 130, 255, (int)(150 * f)), RGBA(150, 205, 255, (int)(230 * f)),
                                         RGBA(255, 255, 255, (int)(255 * f))};
-                for (int l3 = 0; l3 < 3; l3++) {
-                    float w = wd[l3] * 0.5f;
-                    const float q[4][3] = {{A[0] - nx * w, A[1], A[2] - nz * w}, {A[0] + nx * w, A[1], A[2] + nz * w},
-                                           {B[0] + nx * w, B[1], B[2] + nz * w}, {B[0] - nx * w, B[1], B[2] - nz * w}};
-                    const float uv[4][2] = {{glow->u0, vm}, {glow->u1, vm}, {glow->u1, vm}, {glow->u0, vm}};
-                    const uint32_t c4[4] = {cl[l3], cl[l3], cl[l3], cl[l3]};
-                    gfx_quad(q, uv, c4);
+                for (int l3 = 0; l3 < 3; l3++)
+                    RAIL_STROKE(A, B, wd[l3] * (l3 == 0 ? strike : 1), cl[l3]);
+            }
+            // a fork off it: from a kink, a few jagged steps further out and up
+            for (int fk = 0; fk < 2; fk++) {
+                uint32_t h = ks ^ (0x7f4a7c15u * (uint32_t)(fk + 1));
+                int at = 3 + (int)(tesla_rand(h) * (NP - 6));
+                float p[3] = {pts[at][0], pts[at][1], pts[at][2]};
+                for (int st = 0; st < 4; st++) {
+                    uint32_t hh = h + (uint32_t)st * 2246822519u;
+                    float q[3] = {p[0] + side * (0.06f + 0.18f * tesla_rand(hh)), p[1] + 0.05f + 0.2f * tesla_rand(hh ^ 0x55u),
+                                  p[2] + (tesla_rand(hh ^ 0x99u) - 0.5f) * 0.6f};
+                    float f = fade(p[2]) * fl * (1 - st * 0.22f) * 0.8f;
+                    f = f > 1 ? 1 : f;
+                    RAIL_STROKE(p, q, 0.28f, RGBA(80, 140, 255, (int)(120 * f)));
+                    RAIL_STROKE(p, q, 0.05f, RGBA(235, 245, 255, (int)(240 * f)));
+                    memcpy(p, q, sizeof(p));
                 }
             }
         }
+    }
+    #undef RAIL_STROKE
     gfx_blend(BLEND_ALPHA);
 }
 

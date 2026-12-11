@@ -1730,3 +1730,20 @@ extracted AppImage (build 894).
     Planned length now ~30-40% of a song for guitarist/bassist, the singer only between lines. GHV_ASCUSTOM=1 plays a
     WT song as a custom one (tests); GHV_PLANDBG candidate counts. NB: GHV_PERFLOG prints twice a frame where the
     jumbotron films the band (coverage from it is inflated there).
+- 2026-12-11 later (user: "stop testing on CD-ripped [official WT disc] songs, those use actual code and animation -
+  test the non-official ones"; "the fret hand is still at the bottom in solos"; "lightning is weak"; "animations
+  transition smoothly"; "browser models still super broken"):
+  * TEST SONGS: custom charts copied (not linked) from ~/GHVita/songs into $S/data/songs: Through the Fire and Flames,
+    Hangar 18, Knights of Cydonia, Hysteria (+ Plug In Baby). The ghwt: ones run WT's own scripts - not what he means.
+  * SOLO FRET HAND: GHV_FRET mapping on the neck: 0 headstock .. 3 by the body. Every solo pinned hand_place 1.75 (by
+    the body: "still at the bottom"). Now in band_soloing the aim follows each note: 0.5 + 0.27 x lane + 0.1 x lift
+    (0.5..1.6). Outside solos unchanged (he likes it still there). A first try moving it with every note everywhere
+    was rejected by him.
+  * LIGHTNING: draw_rail_lightning rewritten stronger: 4 bolts a side (17 points), arcing up off the rail (amp 0.5,
+    y midpoint-displaced up), strokes widened sideways AND up (RAIL_STROKE), widths 0.8/0.22/0.07, strike flash
+    (first 0.35 of each 1/14 s brighter/wider), 2 forks a bolt, the rails themselves glowing blue in Star Power.
+  * TELEPORTS: band3d's jump ease took 45% of a jump in its first frame. Now a teleport (biggest bone >15 cm in a
+    frame, >1/4 of bones moving, and >3x the last frame's move - so spins stay crisp) eases over ~14 frames at keep
+    0.8 (m->settle). Hangar 18, consecutive frames only: worst second-difference guitarist 0.26->0.15, bassist
+    0.43->0.19, singer 0.43->0.19, p99 unchanged. GHV_NOTELEPORTEASE = old. NB: GHV_POSEJERK spikes after a member was
+    off camera (not posed) are artefacts: filter to consecutive stamps; the log now prints jump/n and moved bones.
