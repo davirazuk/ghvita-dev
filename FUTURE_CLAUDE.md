@@ -1907,4 +1907,4 @@ Rendered on Hangar 18 (custom chart; New York venue) at 2560x1600, hidden + mute
   score (both full combos, matching). The replayed highway's score can differ by a sustain tick (10 points) - display
   only. No change needed.
 - WASM rebuilt from this tree (source emsdk_env.sh from scratch emsdk, then tools/web/build_wasm.sh): builds.
-- STILL OPEN: "going 2D" unreproduced (needs where/screenshot); lighting is vertex-only by platform (no shaders).
+- RELEASED (smoke test passed). STILL OPEN: "going 2D" unreproduced (needs where/screenshot); lighting is vertex-only by platform (no shaders).
