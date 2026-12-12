@@ -1948,3 +1948,17 @@ Rendered on Hangar 18 (custom chart; New York venue) at 2560x1600, hidden + mute
   strum, ~3 m/s at 34 s) kept: it's a real strum move. Singer peaks (s_kickmic01, finishes) ~2.5 m/s, normal.
   WT disc songs skip the spinjump cue too (disc_perf_open; Livin on a Prayer: guitarist 9 -> 8 cues).
 - RELEASED with [release] after: smoke test passed, WASM builds (build 79).
+
+## 2026-12-12 night (user: "Ozzy's face is broken, the mic stands still slide, the guitarist arm still wiggles")
+- OZZY'S FACE (black hole at the chin): my skin-under-clothes cut flagged every wt_*_00 texture as "bare body", but
+  the talents (Ozzy, Zakk, Sting, Hayley, Jimi, Travis, Ted, Skeleton, Rockbot) have their own face/body on _00.
+  Flag now only for the shared bodies (casey_00 / axel_00). Rina etc. stay covered.
+- MIC STAND SLIDING: band3d_live_done re-centred the live pose but the stand (m->still bones) came from the moment
+  clip, which moves its own stand. Still bones now copied from the own loop's mats (GHV_STANDSLIDE = old). SANELOG
+  "stand" lines: 19 slides of 0.5-4 m a song -> 0.
+- GUITARIST ARM WIGGLE: loop dump (GHV_LOOPDUMP=<rocker>) shows strum variants 1<->2 are 21 cm apart and the game
+  crossed them in ~22 ms per note = a twitch on every note. Stroke now 10 cm in 70 ms (STRUM_UP/DOWN/REST 1.45/1.95/
+  1.65; GHV_BIGSTRUM = old). Frames at 77 s look steady. Jitter metrics barely move, so if the user still sees it,
+  next suspects: the guitar bone itself steps every 3 loop frames (5-7 cm out-and-back seen around 9.5 s), and the
+  fret hand. SANELOG "hands" lines carry E (elbow) and G (guitar) rel hips for that.
+- Ask the user what "this one" was (an attachment we could not see) and "other stuff".
