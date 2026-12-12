@@ -11895,7 +11895,10 @@ vocal_strip_done:
         }
     }
     if (G.autoplay && !duo.on)
-        font_draw_shadow(res.ui, "BOT", right_edge - 70, 12, 24, RGBA(255, 255, 255, 200), ALIGN_LEFT);
+#ifndef __vita__
+        if (!getenv("GHV_NOBOTTAG"))    // (footage: autoplay without its tag)
+#endif
+            font_draw_shadow(res.ui, "BOT", right_edge - 70, 12, 24, RGBA(255, 255, 255, 200), ALIGN_LEFT);
     if (G.replaying && !G.autoplay)
         font_draw_shadow(res.ui, "REPLAY", right_edge - 16, G.sing ? 76 : 12, 24, RGBA(255, 120, 110, 230), ALIGN_RIGHT);
     if (practice.on) {
