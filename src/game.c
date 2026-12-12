@@ -846,6 +846,8 @@ static void pick_venue(const Song * song)
 #ifndef __vita__
     if (!forced_venue && getenv("GHV_VENUE"))      // tests: this venue
         forced_venue = getenv("GHV_VENUE");
+    if (!forced_venue && getenv("GHV_GIG"))        // tests: this venue as a career gig asks for it
+        forced_venue = getenv("GHV_GIG");
 #endif
     if (!res.venue_count || (!forced_venue && strcmp(cfg.venue, "classic") == 0))
         return;
@@ -902,10 +904,40 @@ static void pick_venue(const Song * song)
         if (!has3d)
             zone = wtz[h % nwt];
     }
+    // a stage chosen for it (a career gig: half of them the other games' stages, only pictures - the user: "some venues
+    // are 2d") played in one of World Tour's rooms like it, under the gig's own name
+    const char * gig_title = NULL;
+    bool by_test = false;
+#ifndef __vita__
+    by_test = getenv("GHV_VENUE") != NULL;      // (tests: the venue asked for, as it is)
+#endif
+    if (forced_venue && nany && !by_test) {
+        bool has3d = false;
+        for (int i = 0; i < nany && !has3d; i++)
+            has3d = !strcmp(any3d[i], zone);
+        if (!has3d) {
+            static const char * const like[][2] = {
+                {"nashville", "fairgrounds"}, {"neworleans", "bayou"}, {"starwood", "hob"}, {"forum", "newyork"},
+                {"meadowlands", "ballpark"}, {"dragrace", "fairgrounds"}, {"london", "newyork"}, {"paris", "cathedral"},
+                {"dublin", "hob"}, {"norway", "goth"}, {"donnington", "metalfest"}, {"tushino", "military"},
+                {"cairo", "harbor"}, {"carhenge", "fairgrounds"}, {"stone", "castle"}, {"s_stage", "studio"},
+                {"justice", "metalfest"}, {"mop", "recordstore"}, {"freakshow", "goth"}, {"icecave", "castle"},
+                {"lhc", "scifi"}, {"space", "scifi"}};
+            const char * to = NULL;
+            for (size_t k = 0; k < sizeof(like) / sizeof(like[0]) && !to; k++)
+                if (!strcmp(like[k][0], zone))
+                    to = like[k][1];
+            bool there = false;
+            for (int i = 0; to && i < nany && !there; i++)
+                there = !strcmp(any3d[i], to);
+            gig_title = res_venue_title(zone);
+            zone = there ? to : wtz[h % nwt];
+        }
+    }
     G.shots = 0;
     G.shot = 0;
     if (res_venue(zone, &G.venue, &G.venue_lights)) {
-        G.venue_title = res_venue_title(zone);
+        G.venue_title = gig_title ? gig_title : res_venue_title(zone);
         snprintf(G.venue_zone, sizeof(G.venue_zone), "%s", zone);
         G.venue_blur = NULL;            // never the picture out of focus: the venue's model, or its picture as it is
         {
