@@ -3150,7 +3150,7 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
                 fprintf(stderr, " f%d %.3f %.3f %.3f", k, fx[k] / fn[k], fy[k], fz[k] / fn[k]);
         fprintf(stderr, "\n");
     }
-    // tests: a member pulled out of shape (a triangle stretched to many times its bound length: an arm flung off) or
+    // tests: a member pulled out of shape (a triangle's edge a quarter metre longer than bound: an arm flung off) or
     // off the floor (the lowest point well up, not in a jump) - "arms getting flinged", "the guy started floating"
     static int sane = -1;
     if (sane < 0)
@@ -3173,8 +3173,9 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
                         bl += x * x;
                         pl += y * y;
                     }
-                    if (bl > 1e-6f && pl / bl > worst) {
-                        worst = pl / bl;
+                    float grow = sqrtf(pl) - sqrtf(bl);
+                    if (grow > worst) {
+                        worst = grow;
                         wpart = pi;
                         wbone = p->v[a].j[0];
                     }
@@ -3182,9 +3183,8 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
             }
             base += p->vc * 3;
         }
-        worst = sqrtf(worst);
-        if (worst > 2.0f || lo > 0.12f)
-            fprintf(stderr, "sane %s t%.2f lod %d stretch %.2f (part %d bone %d) lowest %.3f\n", m->name, d->stamp, lod,
+        if (worst > 0.25f || lo > 0.12f)
+            fprintf(stderr, "sane %s t%.2f lod %d stretch %.2f m (part %d bone %d) lowest %.3f\n", m->name, d->stamp, lod,
                     worst, wpart, wbone, lo);
     }
 #endif
