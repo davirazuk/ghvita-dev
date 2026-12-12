@@ -4167,6 +4167,14 @@ static bool perf_on(const DiscDrum * dd, int i, double t)
     return t >= dd->at[i] && (dd->len[i] < 0 || t < dd->at[i] + dd->len[i]);
 }
 
+bool disc_perf_busy(const DiscDrum * dd, double t0, double t1)
+{
+    for (int i = 0; dd && i < dd->n; i++)
+        if (dd->len[i] >= 0 && dd->at[i] < t1 && dd->at[i] + dd->len[i] > t0)
+            return true;
+    return false;
+}
+
 float disc_perf_pose(DiscDrum * dd, double t, float * mats)
 {
     if (!dd || t < dd->at[0])

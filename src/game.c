@@ -4928,17 +4928,27 @@ static void draw_band(double beat)
         bool rows8 = t->h >= (int)ch * 8;
         const float * rise = G.band_rise[r] ? G.band_rise[r] : r == 1 ? singer_rise : NULL;
         bool jumps = r && rows8 && rise && G.sp_on_t > 0;
+        float jump_up = 0;                 // the jump's height now (metres, World Tour's table)
         int jump_f = -1, next_f = -1;      // next_f: the frame after f, f_frac of the way to it (the 3D band's in-between)
         int sing_bar = 0;                   // which bar of her singing loops the singer's on
         float f_frac = 0;
         float leapt = (float)(G.t - G.leap_t) - (r == 1 ? 0.12f : r == 3 ? 0.24f : 0);
-        if (r && rows8 && rise && G.leap_t > 0 && leapt > 0 && leapt < SINGER_JUMP_S) {
+        // (not out of a moment of theirs: the jump took the pose over in one frame, the moment back in one frame after -
+        // a crouching singer popped up 26 cm at Star Power. They go on with their own move)
+        bool in_moment = r >= 1 && G.perf[r] && G.band3d[r] && G.leap_t > 0 && disc_perf_busy(G.perf[r], G.leap_t + BAND_LEAD - 0.1,
+                                                                                                    G.leap_t + BAND_LEAD + SINGER_JUMP_S + 0.5);
+#ifndef __vita__
+        if (getenv("GHV_JUMPOVERMOMENT"))
+            in_moment = false;      // tests: the jump over the moment, as before
+#endif
+        if (r && rows8 && rise && G.leap_t > 0 && leapt > 0 && leapt < SINGER_JUMP_S && !in_moment) {
             float kf = leapt / SINGER_JUMP_S * 16;
             int k = (int)kf;
             k = k > 15 ? 15 : k;
             jump_f = 48 + k;
             next_f = 48 + (k < 15 ? k + 1 : 15);
             f_frac = k < 15 ? kf - (float)k : 0;
+            jump_up = rise[k] + (k < 15 ? (rise[k + 1] - rise[k]) * f_frac : 0);
             // as high as the shot has room for above their heads (a third of it always shows)
             float lift = rise[k] * m[2], room = bottom - 2.0f * m[2] - 6;
             bottom -= fminf(lift, fmaxf(room, 0) + lift * 0.33f);
@@ -5512,7 +5522,13 @@ static void draw_band(double beat)
                 d3.yaw += swy * 0.016f * (0.6f + 0.4f * G.band_loud);
             }
             // off the floor: the hop on the beat, a jump (pixels of the stage's picture, here in metres)
-            float up = wt_band && jump_f < 0 ? 0 : ((m[1] - y0 * m[2]) - bottom) / (m[2] > 1 ? m[2] : 1);
+            // (World Tour's models: the jump's own heights, from the floor. Worked from the stage picture's pixels as the flat
+            // band's are, the jump started 26 cm up in its first frame - the singer popping up at Star Power)
+            float up = wt_band ? (jump_f < 0 ? 0 : jump_up) : ((m[1] - y0 * m[2]) - bottom) / (m[2] > 1 ? m[2] : 1);
+#ifndef __vita__
+            if (getenv("GHV_OLDJUMPUP") && wt_band && jump_f >= 0)
+                up = ((m[1] - y0 * m[2]) - bottom) / (m[2] > 1 ? m[2] : 1);     // tests: as before
+#endif
             float show = 0.6f + 0.4f * G.band_loud;
             if (cine) {
                 d3.cx = cc.cx;
