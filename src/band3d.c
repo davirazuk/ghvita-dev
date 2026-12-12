@@ -1687,6 +1687,27 @@ bool band3d_screen(const Band3DDraw * cam, const float p[3], float * x, float * 
     return true;
 }
 
+// where a member's head (0), chest (1) or pelvis (2) was last posed, in the stage's axes from the camera's target (the
+// drawing's d->pos and turn): every member drawn in one frame shares the target, so these can be compared. False: not
+// posed yet
+bool band3d_placed(const Band3D * m, const Band3DDraw * d, int which, float out[3])
+{
+    if (!m || !m->have_prev || which < 0 || which > 2)
+        return false;
+    int b = m->anchor_bone[which];
+    if (b < 0 || b >= m->nbones)
+        return false;
+    const float * B = m->prev[b], * a = m->anchor_at[which];
+    float p[3];
+    for (int r = 0; r < 3; r++)
+        p[r] = B[r * 4] * a[0] + B[r * 4 + 1] * a[1] + B[r * 4 + 2] * a[2] + B[r * 4 + 3];
+    float cy = cosf(d->yaw), sy = sinf(d->yaw);
+    out[0] = cy * p[0] + sy * p[2] + d->pos[0];
+    out[1] = p[1] + d->pos[1];
+    out[2] = sy * p[0] - cy * p[2] + d->pos[2];
+    return true;
+}
+
 // how far the lens is from the body as last posed (metres; 1e9: not posed yet): the head, neck and trunk taken as a
 // capsule (head 0.16 m round, the trunk 0.22 m) along head -> chest -> pelvis. Below zero the lens is inside them (a
 // close shot from where a moment, a lean or another band's camera put it: the picture was their insides - the head
@@ -3296,6 +3317,7 @@ typedef struct {
     bool vb_tried, vb_col_old;
     bool one_sided;             // World Tour draws only its front (its walls: a shot from behind one sees through it)
     bool glow;                  // a light volume (a spot's beam): added onto what's behind, never in front of it
+    bool flicker;               // a flipbook of grey squares: a light flickering on what's behind it, added on
     uint8_t acols, arows, afps, fx;
     uint8_t alpha;                      // see-through (a screen's overlay): its opacity x 255, 0 solid     // a flipbook (fx 1: cols x rows frames at fps) or fire (fx 2)
     float * uv0;                // (a flipbook's or fire's own UVs, which its frame or flicker moves)
@@ -3451,6 +3473,13 @@ Venue3D * venue3d_load(const char * zone)
             if (p->idx[k] >= p->vc)
                 p->idx[k] = 0;
         at += (long)(vb + ib);
+#ifndef __vita__
+        if (getenv("GHV_V3HIDE")) {         // tests: parts lo-hi not drawn (their triangles collapsed): which part is what
+            int lo = -1, hi = -1;
+            if (sscanf(getenv("GHV_V3HIDE"), "%d-%d", &lo, &hi) == 2 && i >= lo && i <= hi)
+                memset(p->idx, 0, ib);
+        }
+#endif
         if (tex[0]) {
             int flags = TEX_MIPMAP | (c[2] ? TEX_REPEAT : 0) | TEX_COMPRESS;
             long blob = 8 + (long)tn * 36;
@@ -3460,6 +3489,15 @@ Venue3D * venue3d_load(const char * zone)
                 if (blob + (long)len > tsize)
                     break;
                 if (strncmp((const char *)td + 8 + k * 36, tex, 32) == 0) {
+                    // World Tour's flicker cards (fx 1, its blend 4, a picture of grey squares in turn): a light
+                    // going on what's behind - over New York's windows, goth's and harbor's lamps. Drawn as a solid
+                    // self-lit card they were flat white walls (the user's New York: "panels flat white")
+                    if (p->fx == 1 && img_grey(td + blob, (int)len)) {
+#ifndef __vita__
+                        if (!getenv("GHV_NOFLICKERADD"))
+#endif
+                            p->flicker = p->glow = true;
+                    }
                     if (packed && packed[k] && packed_flags[k] == flags)
                         p->tex = packed[k];
                     else {
@@ -3527,7 +3565,7 @@ Venue3D * venue3d_load(const char * zone)
     // blue-grey: the user)
     for (int i = 0; i < v->nparts; i++) {
         V3Part * p = &v->parts[i];
-        if (p->fx == 1)
+        if (p->fx == 1 && !p->flicker)
             for (int k = 0; k < p->vc * 3; k++)
                 p->light[k] = p->light[k] < 176 ? 176 : p->light[k];
     }
@@ -3860,7 +3898,7 @@ void venue3d_draw(Venue3D * v, const Band3DDraw * cam, const float tint[3])
         }
         Tex * own = p->fx == 3 && !venue_feed && off ? off : p->tex;
         // (blooming: what doesn't light itself only hides what's behind it)
-        bool dark = venue_bloom && !p->glow && !p->fx;
+        bool dark = venue_bloom && ((!p->glow && !p->fx) || p->flicker);   // (a flicker card: light on things, not a lamp)
         if (dark)
             gfx_color_write(false);
         if (feed)

@@ -5805,6 +5805,14 @@ static void draw_band(double beat)
             G.live_t[r] = G.t;
             G.live_yaw[r] = d3.yaw;
             band3d_draw(m3, &d3);
+#ifndef __vita__
+            if (getenv("GHV_PLACELOG")) {       // tests: each member's hips and head where drawn (stage axes from the target)
+                float hp[3], hd[3];
+                if (band3d_placed(m3, &d3, 2, hp) && band3d_placed(m3, &d3, 0, hd))
+                    fprintf(stderr, "place r%d t%.3f shot%d who%d moment%d hips %.3f %.3f %.3f head %.3f %.3f %.3f\n", r, G.t,
+                            G.cine_shot, G.cine_who, moment, hp[0], hp[1], hp[2], hd[0], hd[1], hd[2]);
+            }
+#endif
             if (cine && G.venue3d) {
                 // their shadow on the venue's floor under their feet: World Tour's players stand in a soft dark pool,
                 // not pasted over the room (the kit's own is wider)

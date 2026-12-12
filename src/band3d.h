@@ -92,6 +92,7 @@ float * band3d_live(Band3D * m);
 void band3d_live_done(Band3D * m, float * mats, int posed_bones);
 
 void band3d_anchor(const Band3D * m, const Band3DDraw * d, int which, float out[3]);    // 0 head, 1 chest, 2 pelvis
+bool band3d_placed(const Band3D * m, const Band3DDraw * d, int which, float out[3]);   // last pose's anchor, stage axes from the target
 float band3d_lens_gap(const Band3D * m, const Band3DDraw * d);   // metres from the lens to the body as last posed (<0 inside)
 void band3d_begin(bool clear);
 // a flat thing on the stage through a camera (the stage's axes, metres from the camera's target): the floor, a shadow

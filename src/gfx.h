@@ -33,7 +33,8 @@ typedef struct {
 
 void gfx_init(void);
 Tex * tex_load(const char * path, int flags);
-Tex * tex_load_mem(const uint8_t * data, int size, int flags);     // a PNG or JPEG's bytes
+Tex * tex_load_mem(const uint8_t * data, int size, int flags);
+bool img_grey(const uint8_t * data, int size);     // a PNG or JPEG all grey (World Tour's flicker cards)     // a PNG or JPEG's bytes
 void gfx_load_hue(int degrees);
 int gfx_load_state(void);       // the colour changes the next load makes (hue, hair dye, instrument hue) as one key
 // the next picture's hair: its places (x y w h in pixels, n of them, or all of it) and a dye (0 none, 1..9 blonde, red,

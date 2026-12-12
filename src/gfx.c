@@ -1188,6 +1188,26 @@ static Tex * tex_load_inner(const char * path, int flags)
 }
 
 // a picture file's bytes, already in memory (a venue's textures come packed in one file)
+// whether a PNG or JPEG's picture is grey all over (no pixel's channels more than a few levels apart): World Tour's
+// flicker cards (a flipbook of grey squares that animates a light), not a picture of anything
+bool img_grey(const uint8_t * data, int size)
+{
+    int w, h, n;
+    uint8_t * px = stbi_load_from_memory(data, size, &w, &h, &n, 4);
+    if (!px)
+        return false;
+    bool grey = true;
+    long step = (long)w * h / 4096 + 1;
+    for (long i = 0; grey && i < (long)w * h; i += step) {
+        const uint8_t * c = px + i * 4;
+        int lo = c[0] < c[1] ? c[0] : c[1], hi = c[0] > c[1] ? c[0] : c[1];
+        lo = c[2] < lo ? c[2] : lo, hi = c[2] > hi ? c[2] : hi;
+        grey = hi - lo < 12;
+    }
+    stbi_image_free(px);
+    return grey;
+}
+
 Tex * tex_load_mem(const uint8_t * data, int size, int flags)
 {
     int w, h, n;
