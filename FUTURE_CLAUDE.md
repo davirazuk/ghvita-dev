@@ -1896,3 +1896,15 @@ Rendered on Hangar 18 (custom chart; New York venue) at 2560x1600, hidden + mute
 - LIGHT: band3d vertex lighting gets sky/ground shading (x 0.84..1.0 by normal y) and a second light in the show's
   backlight colour from the side opposite the key, slightly behind (n.L2 squared x 0.42; colour capped at rim_k 1).
   GHV_FLATLIT = old. Subtle by design (fixed-function GL everywhere: no real shaders on Vita/browser).
+- THROWN, ROOT CAUSE (night): the throws at 29.4 s (guitarist), 99.8 s and 102.2 s (singer), 100 s (bassist) were all
+  game.c's jump blend: a moment busy at Star Power keeps the member out of the jump (in_moment), but the jump's way out
+  (`outof`, 0.86 s later) still ran, easing from the jump's LAST FRAME (63) back to the pose - up to 1.4 m in one
+  frame, walked back over a second. `can` now also needs !in_moment. Full-song GHV_SANELOG (overdrive, newyork +
+  hob, two bands): no thrown lines for anyone but the drummers' sticks. Found with a walk log printing d->fa/fb/wb
+  (fa 63, wb 0 while the moment was w 1.00). The seam scan tried before found nothing and was dropped.
+- ONLINE (GHV_MPAUTO host/join over loopback, real clocks, scratch mp.sh): song clocks agree within +-25 ms all song;
+  the remote highway is drawn ~90 ms behind (its frames come ~60 ms late + margin); results use the other device's own
+  score (both full combos, matching). The replayed highway's score can differ by a sustain tick (10 points) - display
+  only. No change needed.
+- WASM rebuilt from this tree (source emsdk_env.sh from scratch emsdk, then tools/web/build_wasm.sh): builds.
+- STILL OPEN: "going 2D" unreproduced (needs where/screenshot); lighting is vertex-only by platform (no shaders).
