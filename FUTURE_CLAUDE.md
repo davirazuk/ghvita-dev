@@ -1941,3 +1941,4 @@ Rendered on Hangar 18 (custom chart; New York venue) at 2560x1600, hidden + mute
   stay on our neck: arms flailing. Left out of custom songs' moment pool (GHV_SPINS = old). gs_endstrum01 (windmill
   strum, ~3 m/s at 34 s) kept: it's a real strum move. Singer peaks (s_kickmic01, finishes) ~2.5 m/s, normal.
   WT disc songs skip the spinjump cue too (disc_perf_open; Livin on a Prayer: guitarist 9 -> 8 cues).
+- RELEASED with [release] after: smoke test passed, WASM builds (build 79).
