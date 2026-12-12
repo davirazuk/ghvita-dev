@@ -3708,6 +3708,7 @@ static bool off_screen(const float mv[16], const float lo[3], const float hi[3])
 // World Tour's ambient light on the venue (its lightshow's), added to every vertex's own light
 static float venue_amb[3];
 static int venue_glow_full = 1;
+static int flicker_k = 90;           // a flicker card's light, of 256 (GHV_FLICKERK)
 static float beam_k = 0.31f;   // the light beams' strength (GHV_BEAMK; 0.16 hardly showed WT's coloured cones, 0.35 slabs
                                // again; 0.26 "too weak and not enough" - the user)
 static double venue_t;          // the song's time, for the venue's flipbooks and fires
@@ -3793,6 +3794,8 @@ void venue3d_draw(Venue3D * v, const Band3DDraw * cam, const float tint[3])
         venue_glow_full = 0;            // tests: glowing parts lit as the room is, as they were
     if (getenv("GHV_BEAMK"))
         beam_k = (float)atof(getenv("GHV_BEAMK"));
+    if (getenv("GHV_FLICKERK"))
+        flicker_k = atoi(getenv("GHV_FLICKERK"));
 #endif
     static float amb_was[3] = {-1, -1, -1};
     static double amb_t = -1e9;
@@ -3841,6 +3844,11 @@ void venue3d_draw(Venue3D * v, const Band3DDraw * cam, const float tint[3])
                 int r = (l[0] * t[0] >> 8) + am[0], g = (l[1] * t[1] >> 8) + am[1], b = (l[2] * t[2] >> 8) + am[2];
                 if (p->glow && !p->fx && venue_glow_full)
                     r = g = b = 255;    // (what lights itself - the neon tubes - at its own brightness, not the room's)
+                if (p->flicker) {
+                    // (a flicker card's light is a haze on what's behind: added at the room's full light it piled up to
+                    // a white wall right behind the singer in New York's close-ups - the user: "flat backgrounds")
+                    r = r * flicker_k >> 8, g = g * flicker_k >> 8, b = b * flicker_k >> 8;
+                }
                 p->col[k] = (uint32_t)(r > 255 ? 255 : r) | (uint32_t)(g > 255 ? 255 : g) << 8 | (uint32_t)(b > 255 ? 255 : b) << 16 |
                            (uint32_t)(p->alpha ? p->alpha : 255) << 24;
             }

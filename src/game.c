@@ -4926,7 +4926,15 @@ static void draw_band(double beat)
         float spun = (float)(G.t - G.sp_on_t) - (r == 1 ? 0.12f : r == 3 ? 0.24f : 0);
         // the sheets have World Tour's own Star Power jump (tools/band.py rows 6-7): that instead of the spin
         bool rows8 = t->h >= (int)ch * 8;
-        const float * rise = G.band_rise[r] ? G.band_rise[r] : r == 1 ? singer_rise : NULL;
+        // (World Tour's models from the disc have no jump of their own: the frames there are their singing, and lifted by
+        // this table the singer floated up and down stiff as a board - the user: "their weird ass jump, they just get moved
+        // up and down". They play on through it instead; GHV_DISCJUMP=1 the old lift)
+        bool lift_ok = !G.band3d[r] || G.band_rise[r];
+#ifndef __vita__
+        if (getenv("GHV_DISCJUMP"))
+            lift_ok = true;
+#endif
+        const float * rise = G.band_rise[r] ? G.band_rise[r] : r == 1 && lift_ok ? singer_rise : NULL;
         bool jumps = r && rows8 && rise && G.sp_on_t > 0;
         float jump_up = 0;                 // the jump's height now (metres, World Tour's table)
         int jump_f = -1, next_f = -1;      // next_f: the frame after f, f_frac of the way to it (the 3D band's in-between)
@@ -5511,7 +5519,17 @@ static void draw_band(double beat)
             // and the spin and the hop of the old picture band lifted them off the floor and turned the guitars through
             // their own bodies)
             const bool wt_band = cine && G.venue3d;
-            if (r && !jumps && spun > 0 && spun < 0.6f && !wt_band) {
+            // (not a 3D model at all: a whole turn in 0.6 s through their own guitar, out of nothing - "sometimes they just spin
+            // weirdly". GHV_SPIN3D=1 the old spin)
+            static int spin3d = -1;
+            if (spin3d < 0) {
+#ifdef __vita__
+                spin3d = 0;
+#else
+                spin3d = getenv("GHV_SPIN3D") != NULL;
+#endif
+            }
+            if (r && !jumps && spun > 0 && spun < 0.6f && !wt_band && spin3d) {
                 // the Star Power spin, really round this time
                 float k = spun / 0.6f;
                 d3.yaw = k * k * (3 - 2 * k) * 2 * pi;
@@ -8707,6 +8725,18 @@ static void crowd_clap(void)
     static double last_beat = -1, sp_end = -1;
     static bool was_on;
     static uint32_t pick = 12345;
+    // Off: "I hate, with all my heart, the loud as hell claps" - the user (twice turned down, still hated).
+    // GHV_CLAPS=1 brings them back (tests)
+    static int want = -1;
+    if (want < 0) {
+#ifdef __vita__
+        want = 0;
+#else
+        want = getenv("GHV_CLAPS") && atoi(getenv("GHV_CLAPS")) > 0;
+#endif
+    }
+    if (!want)
+        return;
     if (!tried) {
         tried = true;
         for (int i = 0; i < 6; i++) {
