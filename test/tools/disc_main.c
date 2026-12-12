@@ -24,6 +24,13 @@ static char data_dir[512];
 // what the songs import needs of the game, for the test alone
 bool audio_song_active(void) { return false; }
 void plat_sleep_us(int us) { usleep((useconds_t)us); }
+#include <time.h>
+int64_t plat_now_us(void)
+{
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (int64_t)ts.tv_sec * 1000000 + ts.tv_nsec / 1000;
+}
 static int rm_one(const char * p, const struct stat * st, int fl, struct FTW * f)
 {
     (void)st, (void)fl, (void)f;

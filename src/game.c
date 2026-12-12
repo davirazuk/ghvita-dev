@@ -5206,6 +5206,10 @@ static void draw_band(double beat)
                 } else if (open < 0)
                     open = 0.3f + 0.4f * fabsf(sinf((float)(phase * 3.14159265 * 4)));
                 d3.mouth = open * bp->mic;
+#ifndef __vita__
+                if (getenv("GHV_NOMOUTH"))
+                    d3.mouth = 0;           // tests: the capture's own jaw only
+#endif
             }
             bool alt3 = wild_now && band3d_frames(m3, true) > 0;
             // where the jump's frames are: after the groove's steps x 3 (48 in a 16-step loop)

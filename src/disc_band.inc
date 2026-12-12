@@ -1502,6 +1502,8 @@ static void shape_bone(const BSke * s, QV entry, float f, bool direct)
                 continue;
             for (int i = 0; i < 3; i++)
                 v[i] = a[i] + (z[i] - a[i]) * f;
+            if (getenv("GHV_SHAPELOG"))
+                fprintf(stderr, "  %08x %s from %.3f %.3f %.3f to %.3f %.3f %.3f\n", bk, kinds[k], a[0], a[1], a[2], z[0], z[1], z[2]);
         }
         if (k == 0) {
             for (int i = 0; i < 3; i++)
@@ -1527,14 +1529,15 @@ static void shape_bone(const BSke * s, QV entry, float f, bool direct)
             for (size_t j = 0; j < sizeof(nm) / sizeof(nm[0]); j++)
                 if (qb(nm[j]) == bk)
                     n = nm[j];
-            fprintf(stderr, "shape %s(%08x) %s %.3f %.3f %.3f%s\n", n, bk, kinds[k], v[0], v[1], v[2], direct ? " [physique]" : "");
+            fprintf(stderr, "shape %s(%08x) %s %.3f %.3f %.3f%s f %.3f\n", n, bk, kinds[k], v[0], v[1], v[2], direct ? " [physique]" : "", f);
         }
     }
 }
 
 // the preset's build on its skeleton: CAS_Body's face sliders through CAR_Bones_<sex>_Face (a slider's value is the
-// fraction of the way from each bone's "from" to its "to" over the group's min..MAX, 0..1 when not given, beyond
-// both ends as the presets set some), then CAS_Physique's own bone transforms
+// fraction of the way from each bone's "from" to its "to" over the group's min..MAX, 0..1 when not given, held to
+// that range as the slider is: some presets set -2 or -4, and taken past the ends a -2 scaled a face bone by -1 - to
+// nothing, the jaw folded into the neck - and a -4 pushed two more 3.4 cm out), then CAS_Physique's own transforms
 static void shape_build(const BSke * s, QV body, QV physique, bool female)
 {
     shape_clear();
@@ -1547,6 +1550,12 @@ static void shape_build(const BSke * s, QV body, QV physique, bool female)
             continue;
         float lo = qv_num(qv_get(grp, "min"), 0), hi = qv_num(qv_get(grp, "MAX"), 1);
         float f = (qv_num(val, 0) - lo) / (hi - lo != 0 ? hi - lo : 1);
+#ifndef __vita__
+        if (!getenv("GHV_SLIDERWIDE"))      // tests: past the ends, as before
+#endif
+            f = f < 0 ? 0 : f > 1 ? 1 : f;
+        if (getenv("GHV_SHAPELOG"))
+            fprintf(stderr, "slider %08x value %.3f min %.3f max %.3f -> %.3f\n", qv_key(qv_get(grp, "group_name")), qv_num(val, 0), lo, hi, f);
         QV bl = qv_get(grp, "bones");
         for (int i = 0; i < qv_count(bl); i++)
             shape_bone(s, qv_at(bl, i), f, false);
