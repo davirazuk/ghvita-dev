@@ -1879,3 +1879,4 @@ Rendered on Hangar 18 (custom chart; New York venue) at 2560x1600, hidden + mute
   Vita memory? browser still fetching?). Not reproduced: ask him where (Vita? browser?) and for a screenshot.
 - NOT DONE: lighting/shader overhaul (#6), "smarter, natural" placement (#7), online sync (no symptom given; the
   12-10 loopback harness GHV_MPAUTO is ready to measure).
+- RELEASED: smoke test passed (all Test Song parts + vocals); pushed to main with [release].
