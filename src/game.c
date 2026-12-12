@@ -1601,6 +1601,43 @@ static void draw_tesla(const Band3DDraw * cam)
     float made[8][3];
     const float (*nodes)[3] = (const float (*)[3])G.tesla;
     int nn = G.ntesla;
+    // World Tour's Tesla nodes are the same ten points in every venue (half on the floor at the band's feet, half 13 m
+    // up in the dark): the bolts went into the floor and off into nothing - the user: "the lightning is weak on the
+    // background and misplaced". The venue's own lighting rig over the stage instead: its lamps, where the bolts
+    // strike and show (GHV_TESLANODES=1: the nodes as before)
+    static float rig[16][3];
+    static int nrig = -1;
+    static const Venue3D * rig_for;
+    if (rig_for != G.venue3d) {
+        rig_for = G.venue3d, nrig = 0;
+        float hs[256][3], mid[3] = {0, 0, 0};
+        int nh = ls_housings(hs, 256);
+        for (int k = 0; k < 4; k++)
+            for (int c = 0; c < 3; c++)
+                mid[c] += venue3d_mark(G.venue3d, k)[c] / 4;
+        // the lamps 2.5 to 10 m over the stage and within 12 m of the band, spread out: every other one by distance
+        for (int i = 0; i < nh && nrig < 16; i++) {
+            float dx = hs[i][0] - mid[0], dy = hs[i][1] - mid[1], dz = hs[i][2] - mid[2];
+            if (dy < 2.5f || dy > 10 || dx * dx + dz * dz > 12 * 12)
+                continue;
+            bool near = false;
+            for (int j = 0; j < nrig && !near; j++) {
+                float ex = rig[j][0] - hs[i][0], ey = rig[j][1] - hs[i][1], ez = rig[j][2] - hs[i][2];
+                near = ex * ex + ey * ey + ez * ez < 1.2f * 1.2f;
+            }
+            if (!near)
+                memcpy(rig[nrig++], hs[i], 12);
+        }
+#ifndef __vita__
+        plat_log("tesla: %d of the rig's %d lamps to strike", nrig, nh);
+        if (getenv("GHV_TESLANODES"))
+            nrig = 0;
+#endif
+    }
+    if (nrig >= 3) {
+        nodes = (const float (*)[3])rig;
+        nn = nrig;
+    }
     if (nn <= 0) {
         float g[3], b[3], dk[3];
         memcpy(g, venue3d_mark(G.venue3d, 2), 12);
@@ -1638,7 +1675,7 @@ static void draw_tesla(const Band3DDraw * cam)
         rt[0] = 1, rt[2] = 0, rl = 1;
     rt[0] /= rl, rt[2] /= rl;
     float cup[3] = {rt[1] * f[2] - rt[2] * f[1], rt[2] * f[0] - rt[0] * f[2], rt[0] * f[1] - rt[1] * f[0]};
-    enum { MAXQ = 960, SEGS = 16, FSEGS = 4, ARCS = 9 };
+    enum { MAXQ = 2400, SEGS = 16, FSEGS = 4, ARCS = 9 };   // (960 ran out: the last arcs were never drawn)
     static float q[MAXQ * 4][3], uv[MAXQ * 4][2];
     static uint32_t col[MAXQ * 4];
     int nq = 0;
@@ -1689,6 +1726,8 @@ static void draw_tesla(const Band3DDraw * cam)
     float flash_k = cfg.flashes >= 2 ? 0 : cfg.flashes ? 0.5f : 1;
     float src[ARCS][3], gain[ARCS];
     int na = 0;
+    // (the stage's bolts a third again as wide and brighter: they were thin threads beside the rails' - "the lightning is
+    // still bad and weak")
     for (int a = 0; a < arcs; a++) {
         memcpy(src[na], from, 12);
         gain[na++] = 1;
@@ -1698,7 +1737,7 @@ static void draw_tesla(const Band3DDraw * cam)
             continue;
         member_now(o, src[na]);
         src[na][1] += inst_dy[o];
-        gain[na++] = 0.7f;
+        gain[na++] = 0.9f;
     }
     float flash_now = 0;
     for (int a = 0; a < na; a++) {
@@ -1744,9 +1783,9 @@ static void draw_tesla(const Band3DDraw * cam)
                     pts[j][c] = (pts[j - step][c] + pts[j + step][c]) * 0.5f + (ax[c] * jx + ay[c] * jy) * amp;
             }
         for (int j = 0; j < SEGS; j++) {
-            TESLA_STRIP(pts[j], pts[j + 1], 0.75f * wide, RGBA(60, 110, 255, (int)fminf(255, 165 * k)));    // the blue glow round it
-            TESLA_STRIP(pts[j], pts[j + 1], 0.21f * wide, RGBA(150, 200, 255, (int)fminf(255, 245 * k)));   // its bright sheath
-            TESLA_STRIP(pts[j], pts[j + 1], 0.065f, RGBA(255, 255, 255, (int)fminf(255, 255 * fminf(1, k + 0.4f))));   // the core
+            TESLA_STRIP(pts[j], pts[j + 1], 0.55f * wide, RGBA(70, 120, 255, (int)fminf(255, 190 * k)));    // the blue glow round it
+            TESLA_STRIP(pts[j], pts[j + 1], 0.24f * wide, RGBA(160, 205, 255, (int)fminf(255, 255 * k)));   // its bright sheath
+            TESLA_STRIP(pts[j], pts[j + 1], 0.1f, RGBA(255, 255, 255, (int)fminf(255, 255 * fminf(1, k + 0.4f))));   // the core
         }
         // forks: two short branches off the bolt's middle stretches, thinner, reaching on the bolt's way and aside
         for (int fk = 0; fk < 2; fk++) {
@@ -1771,8 +1810,8 @@ static void draw_tesla(const Band3DDraw * cam)
             }
             for (int j = 0; j < FSEGS; j++) {
                 float tip = 1 - j / (float)FSEGS * 0.6f;
-                TESLA_STRIP(fp[j], fp[j + 1], 0.38f, RGBA(60, 110, 255, (int)fminf(255, 115 * k * tip)));
-                TESLA_STRIP(fp[j], fp[j + 1], 0.045f, RGBA(225, 238, 255, (int)fminf(255, 235 * k * tip)));
+                TESLA_STRIP(fp[j], fp[j + 1], 0.3f, RGBA(70, 120, 255, (int)fminf(255, 160 * k * tip)));
+                TESLA_STRIP(fp[j], fp[j + 1], 0.07f, RGBA(225, 238, 255, (int)fminf(255, 235 * k * tip)));
             }
         }
         // where it lands, the node lit; where it leaves, the instrument
@@ -1806,10 +1845,20 @@ static void draw_tesla(const Band3DDraw * cam)
     (void)um;
     if (!nq)
         return;
+#ifndef __vita__
+    if (getenv("GHV_TESLALOG") && tlog % 60 == 2)
+        plat_log("tesla: %d strips (of %d), %d arcs", nq, MAXQ, na);
+#endif
     gfx_blend(BLEND_ADD);
+    bool soft = true;
+#ifndef __vita__
+    soft = !getenv("GHV_TESLAHARD");      // tests: cut and depth-written as before
+#endif
+    band3d_quads_glow(soft);
     for (int at = 0; at < nq; at += 120)
         band3d_quads(cam, glow->tex, (const float (*)[3])q + at * 4, (const float (*)[2])uv + at * 4, col + at * 4,
                      nq - at < 120 ? nq - at : 120);
+    band3d_quads_glow(false);
     gfx_blend(BLEND_ALPHA);
 }
 

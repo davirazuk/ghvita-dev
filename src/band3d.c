@@ -3268,6 +3268,7 @@ void band3d_quad(const Band3DDraw * cam, const float p[4][3], Tex * tex, const f
 
 // many quads on one texture in one draw, depth-tested and cut out where the picture's clear (the crowd: one draw a
 // person was too many for a Vita); n at most 128
+static bool quads_glow;
 void band3d_quads(const Band3DDraw * cam, Tex * tex, const float (*p)[3], const float (*uv)[2], const uint32_t * col, int n)
 {
     static uint16_t idx[128 * 12];
@@ -3281,10 +3282,19 @@ void band3d_quads(const Band3DDraw * cam, Tex * tex, const float (*p)[3], const 
     }
     float mv[16], CW[3][3];
     camera(cam, false, mv, CW);
-    gfx_mesh_state(true, 0.45f);
+    // (light added on - the lightning's glows - keeps all its soft edge and leaves the depth alone: cut at half its alpha
+    // and written to the depth, the bolts were thin white threads with their blue glow thrown away)
+    gfx_mesh_state(!quads_glow, quads_glow ? 0.004f : 0.45f);
     gfx_mesh_depth(true);
     gfx_mesh_xf(mv, tex, &p[0][0], &uv[0][0], 8, col, idx, n * 12);
     gfx_mesh_depth(true);
+    if (quads_glow)
+        gfx_mesh_state(true, 0.45f);
+}
+
+void band3d_quads_glow(bool on)
+{
+    quads_glow = on;
 }
 
 // the camera's right and up in the world (a sprite stood in the scene faces it)

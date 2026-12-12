@@ -23,6 +23,8 @@ void ls_update(double t, int mood, int step, int quality);
 void ls_snapshot(double t, int index);    // the file's snapshot index, played (a set with no moods)
 void ls_strobe(bool on);                    // a strobe's flash (the snapshot's own), off between
 int ls_beams(const LsBeam ** out);
+// where the venue's lamp housings hang (its lighting rig), up to max; 0: none loaded
+int ls_housings(float (*out)[3], int max);
 // the ambient light's colour x intensity (World Tour's light on everything that isn't near a lamp)
 void ls_ambient(float out[3]);
 // a light's colour x intensity and falloff now (index as the file lists them); false: off or none

@@ -509,3 +509,11 @@ int ls_song_cams(const uint32_t ** at, const uint8_t ** notes)
     *at = sn.ct, *notes = sn.cnote;
     return sn.loaded ? sn.nc : 0;
 }
+
+int ls_housings(float (*out)[3], int max)
+{
+    int n = 0;
+    for (int i = 0; ls.ok && i < ls.nh && n < max; i++)
+        memcpy(out[n++], ls.house[i].pos, 12);
+    return n;
+}
