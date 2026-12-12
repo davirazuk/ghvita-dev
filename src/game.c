@@ -5566,7 +5566,10 @@ static void draw_band(double beat)
                 // into a jump from the pose they were in, and out of it into the loop where it's got to, each over a
                 // fraction of a second: both were cuts, and by the jump's end the loop's step could have them half a
                 // metre on (they lurched there)
-                bool can = r && rows8 && rise && G.leap_t > 0;
+                // (and not out of one they never made: a moment of theirs kept them out of the jump, and the way out
+                // of it still pulled them from its last frame back to their pose - thrown a metre across the stage
+                // and back, the user's "getting thrown off up and thrown off")
+                bool can = r && rows8 && rise && G.leap_t > 0 && !in_moment;
                 float into = can && jump_f >= 0 ? leapt / 0.16f : 2, outof = can && jump_f < 0 ? (leapt - SINGER_JUMP_S) / 0.3f : 2;
                 if (into >= 0 && into < 1) {
                     d3.fa = bp->rest_f;
