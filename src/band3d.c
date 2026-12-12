@@ -3299,8 +3299,10 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
     if (sane < 0)
         sane = getenv("GHV_SANELOG") != NULL;
     if (sane && m->nbones > 14 && (strstr(m->name, "guitarist") || strstr(m->name, "bassist")))
-        fprintf(stderr, "hands %s t%.3f L %.3f %.3f %.3f R %.3f %.3f %.3f\n", m->name, d->stamp, M[10][3] - M[1][3],
-                M[10][7] - M[1][7], M[10][11] - M[1][11], M[14][3] - M[1][3], M[14][7] - M[1][7], M[14][11] - M[1][11]);
+        fprintf(stderr, "hands %s t%.3f L %.3f %.3f %.3f R %.3f %.3f %.3f G %.3f %.3f %.3f fa %d fb %d wb %.2f E %.3f %.3f %.3f\n", m->name, d->stamp,
+                M[10][3] - M[1][3], M[10][7] - M[1][7], M[10][11] - M[1][11], M[14][3] - M[112][3], M[14][7] - M[112][7],
+                M[14][11] - M[112][11], M[112][3] - M[1][3], M[112][7] - M[1][7], M[112][11] - M[1][11], d->fa, d->fb, d->wb,
+                M[13][3] - M[1][3], M[13][7] - M[1][7], M[13][11] - M[1][11]);
     if (sane && m->nbones > 100) {
         // the mic stand (bones that never move in the main loop): where it stands, every frame
         for (int bn = 100; bn < m->nbones && bn < 128; bn++)
@@ -4758,5 +4760,14 @@ void band3d_song(Band3D * m, const char * rocker, const char * song)
         m->layer[0] = lay;
     }
     m->have_prev = false;
+#ifndef __vita__
+    if (getenv("GHV_LOOPDUMP") && strstr(rocker, getenv("GHV_LOOPDUMP")) && m->nbones > 112)
+        for (int f = 0; f < m->nframes; f++) {
+            const float * F = m->mats + (size_t)f * m->nbones * 12;
+            fprintf(stderr, "loop %s f%d hips %.3f %.3f %.3f guitar %.3f %.3f %.3f rhand %.3f %.3f %.3f\n", rocker, f, F[12 + 3], F[12 + 7],
+                    F[12 + 11], F[112 * 12 + 3] - F[12 + 3], F[112 * 12 + 7] - F[12 + 7], F[112 * 12 + 11] - F[12 + 11],
+                    F[14 * 12 + 3] - F[112 * 12 + 3], F[14 * 12 + 7] - F[112 * 12 + 7], F[14 * 12 + 11] - F[112 * 12 + 11]);
+        }
+#endif
     plat_log("band3d: %s plays %s's own loop (%d ms)", rocker, song, (int)((plat_now_us() - t0) / 1000));
 }

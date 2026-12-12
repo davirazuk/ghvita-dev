@@ -5329,9 +5329,18 @@ static void draw_band(double beat)
                 // The hand stays over the strings (the strum clip's middle to its bottom pose): the clip's whole
                 // wind-up swung the arm from the neck joint down to the body at every note, and a fast part threw the
                 // whole figure about
-                const float STRUM_UP = 1.2f, STRUM_DOWN = 2.0f, STRUM_REST = 1.5f;
+                // (the stroke a strum's size: the two poses are 21 cm apart at the hand, and 1.2 -> 2.0 crossed 17 cm
+                // of it in a frame or two on every note - the arm twitched at each one, "the guitarist arm wiggles".
+                // Now ~10 cm in about 70 ms, as a hand strums)
+                float STRUM_UP = 1.45f, STRUM_DOWN = 1.95f, STRUM_REST = 1.65f;
                 bool missed = r == me && G.miss_pulse > 0.5f;
-                float goal = bp->strum_goal, fast = 2 / 0.055f, slow = 2 / 0.25f, rate = fast;
+                float goal = bp->strum_goal, fast = 0.5f / 0.07f, slow = 2 / 0.25f, rate = fast;
+#ifndef __vita__
+                if (getenv("GHV_BIGSTRUM")) {           // tests: the old stroke
+                    STRUM_UP = 1.2f, STRUM_DOWN = 2.0f, STRUM_REST = 1.5f;
+                    fast = 2 / 0.055f;
+                }
+#endif
                 if (bp->part && playing) {
                     if (bp->hit_t < 1e8 && G.t > bp->hit_t - 0.03 - BAND_LEAD && bp->strum_for != bp->hit_t && !missed) {
                         bool quick = bp->hit_t - bp->strum_last < 0.28;
