@@ -858,17 +858,33 @@ static void pick_venue(const Song * song)
         h = (h ^ (uint8_t)*c) * 16777619u;
     // With World Tour's own venues imported, a song's venue is one of them (in 3D): the other games' stages are only
     // pictures, and World Tour never played on them
-    const char * wtz[64];
-    int nwt = 0;
-    for (int i = 0; i < res.venue_count && nwt < 64 && disc_venue_dir(); i++) {   // (pictures too: made from them)
+    const char * wtz[64], * any3d[64];
+    int nwt = 0, nany = 0;
+    for (int i = 0; i < res.venue_count && nany < 64 && disc_venue_dir(); i++) {   // (pictures too: made from them)
         char have[600];
         snprintf(have, sizeof(have), "%s%s.v3d", disc_venue_dir(), res.venue_zones[i]);
         FILE * f = fopen(have, "rb");
         if (f) {
             fclose(f);
-            wtz[nwt++] = res.venue_zones[i];
+            any3d[nany++] = res.venue_zones[i];
+            // a concert venue has World Tour's own cameras; the tutorial's dark rehearsal room (soundcheck) and the
+            // bare stage for Tool's songs have none - picked for a song they were a black void (the user: "some
+            // don't have nothing at all"). Only when chosen by name
+            snprintf(have, sizeof(have), "%s%s.cam", disc_venue_dir(), res.venue_zones[i]);
+            f = fopen(have, "rb");
+            long len = 0;
+            if (f) {
+                fseek(f, 0, SEEK_END);
+                len = ftell(f);
+                fclose(f);
+            }
+            if (len > 0)
+                wtz[nwt++] = res.venue_zones[i];
         }
     }
+    if (!nwt)
+        for (int i = 0; i < nany; i++)
+            wtz[nwt++] = any3d[i];      // (an older import without the cameras: every 3D venue, as before)
     if (forced_venue)
         zone = forced_venue;
     else if (strcmp(cfg.venue, "song") == 0) {
@@ -881,8 +897,8 @@ static void pick_venue(const Song * song)
         // every venue in 3D: a stage chosen in Options that only the other games had (a picture, never World Tour's)
         // is one of World Tour's for that song
         bool has3d = false;
-        for (int i = 0; i < nwt && !has3d; i++)
-            has3d = !strcmp(wtz[i], zone);
+        for (int i = 0; i < nany && !has3d; i++)
+            has3d = !strcmp(any3d[i], zone);
         if (!has3d)
             zone = wtz[h % nwt];
     }
