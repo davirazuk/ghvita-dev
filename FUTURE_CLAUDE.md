@@ -1849,3 +1849,33 @@ Rendered on Hangar 18 (custom chart; New York venue) at 2560x1600, hidden + mute
   count (dev_sensor). Vita returns 2. Tested hidden with GHV_VJOY (needs SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS=1 in a
   hidden window: SDL ignores an unfocused window's joystick state) + GHV_INPUTLOG: hidden -> touch shows -> button
   hides. NOT seen on a real phone yet.
+
+## 2026-12-12 afternoon (cloud session; user: "black lines and drummer/model bullshit still on browser", "arms getting
+## flinged", "the guy started floating", "characters going 2D", "venues flat / nothing at all", "hate the claps")
+- CLAPS off (crowd_clap: GHV_CLAPS=1 brings them back; never on Vita). SP JUMP: World Tour's band not lifted stiff
+  (their "jump" frames are copied grooves; GHV_DISCJUMP = old); 3D SP spin only with GHV_SPIN3D.
+- SP LIGHTNING strikes the venue's lighting rig (ls_housings 2.5-10 m over the band) instead of the .tsl nodes (the
+  same 10 WT points in every venue); bolts glow soft (band3d_quads_glow: no alpha cut, no depth write).
+- BROWSER WEDGES (the black/white streaks across members): Emscripten's legacy GL emulation copies separate client
+  arrays for as many vertices as there are INDICES; the soft hair-edge pass (few indices over a long vertex array) read
+  stale vertices. gfx_mesh pads such draws with degenerate triangles (__EMSCRIPTEN__ only). Found by bisecting draw
+  calls in the browser: GHV_MESHSKIP="lo-hi", GHV_MESHLOG=N (names band3d's model/part). Harness: scratch web/fixed.js
+  (Playwright page screenshots on the "shot:" console line; GHV_DATA=/starter).
+- BARE SKIN THROUGH CLOTHES ("why her tits out" - Rina's chest through her shirt, desktop too): WT rockers are dressed
+  over a shared bare body (wt_?casey_00 / wt_?axel_00 parts); WT hides covered skin by outfit data the bake lacks.
+  band3d cover_skin() at load drops "_00" skin triangles with opaque same-facing cloth <=6 cm under or <=2.5 cm over
+  them (hashed grid, ray along the normal). GHV_SKINALL = old, GHV_SKINLOG counts. Checked Rina; others not looked at.
+- FLOATING: GHV_SANELOG (per pose: an edge grown > 0.25 m = flung limb; lowest point > 12 cm). Overdrive, 3 bands x 3
+  venues: no flung limbs (max growth 13 cm); the bassist 46-52 s up to 1.38 m in the air in EVERY band = a planned WT
+  moment captured on a riser. Foot lock now eases the body down when off the floor > 0.7 s or > 0.6 m (m->fl_dy;
+  GHV_FLOAT = old). Left: 39 frames up to 0.57 m at the start. TODO: don't plan moments that leave the floor (plan_fits).
+- AUDIO DELETED BY SHRINK (found when my 3 parallel copies ate overdrive's song.ogg): shrink_stem used one "<file>.tmp";
+  a second shrinker found it renamed away, kept ok=true and remove()d the original. Unique temp names now and the
+  original goes only when a smaller temp really exists. Verified with 3 copies idling into the library shrink.
+- VENUES "NOTHING AT ALL": soundcheck (tutorial rehearsal room) and tool (Tool's bare stage) have empty .cam files and
+  render as black voids; song/random picks skip venues without cameras (chosen by name still works; no .cam anywhere =
+  old behaviour). All 19 venues' contact sheet otherwise full 3D rooms.
+- "GOING 2D": every picture rocker has a .b3d; the sheet is drawn only when res_band3d returns NULL (a failed load -
+  Vita memory? browser still fetching?). Not reproduced: ask him where (Vita? browser?) and for a screenshot.
+- NOT DONE: lighting/shader overhaul (#6), "smarter, natural" placement (#7), online sync (no symptom given; the
+  12-10 loopback harness GHV_MPAUTO is ready to measure).
