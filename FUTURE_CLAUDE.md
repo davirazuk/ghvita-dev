@@ -1962,3 +1962,4 @@ Rendered on Hangar 18 (custom chart; New York venue) at 2560x1600, hidden + mute
   next suspects: the guitar bone itself steps every 3 loop frames (5-7 cm out-and-back seen around 9.5 s), and the
   fret hand. SANELOG "hands" lines carry E (elbow) and G (guitar) rel hips for that.
 - Ask the user what "this one" was (an attachment we could not see) and "other stuff".
+- Smoke test passed (9 ok), WASM build 87. Ready for release on the user's go.
