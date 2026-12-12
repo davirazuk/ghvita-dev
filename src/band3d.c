@@ -66,6 +66,8 @@ struct Band3D {
     int posed_lod[2];
     // foot lock: each foot's place last pose (planted or not), and the whole body's shift that keeps a planted one still
     float fl_prev[2][3], fl_off[3], fl_lo;     // (fl_lo: the last pose's lowest point, 1e9 none yet)
+    float fl_dy;                // down onto the floor: a capture standing up on something (fl_up: since when, 0 down)
+    double fl_up;
     bool fl_have[2];
     float foot[2][3];           // each posing's feet: the middle of its lowest vertices, and how low (the shadow's place)
     float shadow[3];            // smoothed shadow centre (the raw foot point can pop between buffers/frames)
@@ -3097,6 +3099,29 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
             m->fl_have[k] = down;
         }
         m->fl_lo = fl_lo;
+        {
+            // Off the floor longer than any jump: a World Tour capture made standing on a riser or a wedge that isn't
+            // in this venue (the bassist 1.4 m up in the air for six seconds - the user: "the guy started floating").
+            // The body eased down till the feet touch, and back as the capture comes down itself
+            float want = 0;
+            if (fl_lo < 1e8f && fl_lo > 0.05f) {
+                if (m->fl_up == 0)
+                    m->fl_up = d->stamp;
+                if (d->stamp - m->fl_up > 0.7 || fl_lo > 0.6f)     // (higher than a jump lifts the pose: at once)
+                    want = -fl_lo;
+            } else
+                m->fl_up = 0;
+#ifndef __vita__
+            static int nofloat = -1;
+            if (nofloat < 0)
+                nofloat = getenv("GHV_FLOAT") != NULL;      // tests: as the capture has it
+            if (nofloat)
+                want = 0;
+#endif
+            m->fl_dy += (want - m->fl_dy) * 0.2f;
+            if (fabsf(m->fl_dy) < 0.001f && want == 0)
+                m->fl_dy = 0;
+        }
         if (planted) {
             m->fl_off[0] -= dsum[0] / planted;
             m->fl_off[2] -= dsum[1] / planted;
@@ -3109,8 +3134,8 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
             m->fl_off[0] *= k, m->fl_off[2] *= k;
         }
         // this pose's shift on (put on as they were written it was a pose late: the feet slid as before)
-        const float ox = m->fl_off[0], oz = m->fl_off[2];
-        if (ox != 0 || oz != 0) {
+        const float ox = m->fl_off[0], oz = m->fl_off[2], oy = m->fl_dy;
+        if (ox != 0 || oz != 0 || oy != 0) {
             float * pv = m->pose[buf];
             for (int pi = 0; pi < mesh->nparts; pi++) {
                 const B3Part * p = &mesh->parts[pi];
@@ -3120,6 +3145,7 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
                     if (b >= 128 || (b >= 0 && b < 256 && m->still[b]))
                         continue;
                     pv[0] += ox;
+                    pv[1] += oy;
                     pv[2] += oz;
                 }
             }

@@ -350,8 +350,11 @@ static bool is_audio(const char * name)
 
 static void shrink_stem(const char * path, int bitrate)
 {
+    // (a name of its own: two shrinking the same song at once - a download's and the library's, two copies of the
+    // game - wrote one ".tmp" between them, and the second, finding it renamed away, deleted the song's audio)
+    static unsigned seq;
     char tmp[720];
-    snprintf(tmp, sizeof(tmp), "%s.tmp", path);
+    snprintf(tmp, sizeof(tmp), "%s.%llx%x.tmp", path, (unsigned long long)plat_now_us(), ++seq);
     Decoder * d = dec_open(path);
     if (!d)
         return;
@@ -382,8 +385,9 @@ static void shrink_stem(const char * path, int bitrate)
     if (g) {
         fseek(f, 0, SEEK_END);
         fseek(g, 0, SEEK_END);
-        ok = ftell(f) < ftell(g);
-    }
+        ok = ftell(f) > 0 && ftell(f) < ftell(g);
+    } else
+        ok = false;     // the new one gone, or the old: nothing is removed (it was the song's only audio)
     if (f)
         fclose(f);
     if (g)
