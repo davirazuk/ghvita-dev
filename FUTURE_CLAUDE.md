@@ -1908,3 +1908,15 @@ Rendered on Hangar 18 (custom chart; New York venue) at 2560x1600, hidden + mute
   only. No change needed.
 - WASM rebuilt from this tree (source emsdk_env.sh from scratch emsdk, then tools/web/build_wasm.sh): builds.
 - RELEASED (smoke test passed). STILL OPEN: "going 2D" unreproduced (needs where/screenshot); lighting is vertex-only by platform (no shaders).
+
+## 2026-12-12 night, after release 76a5728 (user: "release and do more stuff")
+- SKIN UNDER COLOURED SHOWS: faces read grey-lavender (the second light and the rim were the show's colour at full
+  saturation; rim_k 1.55 at night put magenta down every jaw and neck). Side light now half white (side_sat 0.5,
+  side_k 0.42 -> 0.36), rim a third desaturated (rim_sat 0.35), the key a touch warm (+0.04 R, -0.04 B on d3.top).
+  GHV_FLATLIT turns all of it off. Checked on ballpark/newyork close-ups (cmp/face.png in scratch). Not yet released.
+- STAR POWER WHITE-OUT (right of the screen in newyork's singer close-up): not bloom (GHV_NOBLOOM), not beams
+  (GHV_NOBEAMS) - World Tour's own SP lightshow snapshot is white (amb ~0.8) on the room's silver drapes. Left as is.
+- FACE BULGE (vocalist_aaron's right cheek pokes toward the ear in every pose): part 9 (texture wt_gjonny_09, the
+  face). Static, so it's the bake's face geometry - probably World Tour's CAS face morphs/sliders not applied by the
+  disc import. TODO: read CAS face slider data in disc_band.inc and apply, or find the stray vertex weights.
+- "GOING 2D" still unreproduced.
