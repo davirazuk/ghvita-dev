@@ -1880,3 +1880,19 @@ Rendered on Hangar 18 (custom chart; New York venue) at 2560x1600, hidden + mute
 - NOT DONE: lighting/shader overhaul (#6), "smarter, natural" placement (#7), online sync (no symptom given; the
   12-10 loopback harness GHV_MPAUTO is ready to measure).
 - RELEASED: smoke test passed (all Test Song parts + vocals); pushed to main with [release].
+
+## 2026-12-12 evening (user: "do the shaders and the natural band and the online and everything, and the flung arms,
+## the arms just start swinging, the guys get thrown off up". Wants nothing left open)
+- THROWN/SWINGING: GHV_SANELOG now also logs "thrown" (hips/head/hands centroid > 15 cm in one 60 Hz frame). Overdrive x 3
+  bands: drummers' hands 15-21 cm on strikes (real); EVERY band at the same song times: bassist 50.6 s whole body
+  (inside the riser moment), singer 102.2 s hands+head (inside bs_pretty_singtogether01), bassist 102.6 s, guitarist
+  hand 29.3 s (gs_endstrum01). The old teleport ease needed a quarter of ~130 bones (fingers, hair, face) to jump:
+  upper-body seams never counted. Now hips/head (bones 1, 6) > 12 cm a frame and > 2x the last frame's -> settle
+  (14 frames at keep 0.8); standing members only (d->footlock), never the drummer, not while game.c eases (d->ease).
+- RISER MOMENTS: disc_perf_held_high() poses each planned moment's capture (pose_bind/pose_clip/pose_world every 3rd
+  frame) and finds the pelvis height held 0.7 s; > 1.35 m (standing 0.9-1.1; b_jam2crowd02 1.9-2.2) is left out of
+  the plan (game.c after disc_perf_plan; GHV_PLANLOG shows heights, GHV_ALOFT keeps them). The foot-lock fl_dy fallback
+  stays for anything else.
+- LIGHT: band3d vertex lighting gets sky/ground shading (x 0.84..1.0 by normal y) and a second light in the show's
+  backlight colour from the side opposite the key, slightly behind (n.L2 squared x 0.42; colour capped at rim_k 1).
+  GHV_FLATLIT = old. Subtle by design (fixed-function GL everywhere: no real shaders on Vita/browser).

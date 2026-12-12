@@ -90,6 +90,7 @@ struct Band3D {
     float * layer[2];
     int settle;                 // frames left easing out of a teleport (pose_model_inner)
     float last_jump;            // the last frame's biggest bone move, squared (a teleport is many times it)
+    float last_core;            // the same of the hips and the head
     // which of the fret arm's three (bicep, forearm, palm) each layered bone hangs from, worked out from the layers
     // (lgrp_of: the layers it was worked out for)
     int8_t lgrp[64];
@@ -2782,6 +2783,27 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
             // isn't eased - it would go soft)
             bool teleport = jump > 0.15f * 0.15f * steps * steps && jumped * 4 > m->nbones && jump > 9 * m->last_jump;
             m->last_jump = jump;
+            {
+                // and the body's core alone (the hips and the head - World Tour's bones 1 and 6): a seam in a
+                // capture that throws the upper body 15-20 cm in a frame (a singer mid-moment, every band at the same
+                // spot) moved too few of the skeleton's ~130 bones (the fingers, the hair, the face) to count above:
+                // "the arms just start swinging", "the guys get thrown off"
+                // (the hips and the head: the hands strike and strum that fast on their own, the drummer's all song)
+                static const int core[2] = {1, 6};
+                float cj = 0;
+                for (int c = 0; c < 2 && d->footlock; c++) {
+                    int bn = core[c];
+                    if (bn >= m->nbones)
+                        continue;
+                    float dx = M[bn][3] - m->prev[bn][3], dy = M[bn][7] - m->prev[bn][7], dz = M[bn][11] - m->prev[bn][11];
+                    float dd = dx * dx + dy * dy + dz * dz;
+                    cj = dd > cj ? dd : cj;
+                }
+                float lim = 0.12f * steps;
+                if (cj > lim * lim && cj > 4 * m->last_core && !d->ease)
+                    teleport = true;
+                m->last_core = cj;
+            }
             static int noteleport = -1;
 #ifndef __vita__
             if (noteleport < 0)
