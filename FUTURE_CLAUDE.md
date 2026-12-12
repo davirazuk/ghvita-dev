@@ -1940,4 +1940,4 @@ Rendered on Hangar 18 (custom chart; New York venue) at 2560x1600, hidden + mute
   only inside g_spinjumps01 (planned twice a song: 43 s and 102 s) - the guitar swung round the body while our hands
   stay on our neck: arms flailing. Left out of custom songs' moment pool (GHV_SPINS = old). gs_endstrum01 (windmill
   strum, ~3 m/s at 34 s) kept: it's a real strum move. Singer peaks (s_kickmic01, finishes) ~2.5 m/s, normal.
-  WT's own disc songs still play their own scripts as they are (spins included).
+  WT disc songs skip the spinjump cue too (disc_perf_open; Livin on a Prayer: guitarist 9 -> 8 cues).

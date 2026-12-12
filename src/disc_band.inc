@@ -3935,6 +3935,19 @@ DiscDrum * disc_perf_open(const char * rocker, const char * song, int role)
             dd->len[dd->n] = lms / 1000.0;
         else
             continue;
+        if (role) {
+            // not the spin jump: the guitar swung round the body while the hands stay on the neck and strum - the arms
+            // flailing for its seconds (the user: "the arms just start swinging"); their own moves meanwhile
+            char nm[48] = "";
+            sscanf(line + sl + 1, "%*d %*d %*d %*x %47s", nm);
+            bool spin = strstr(nm, "spinjump") != NULL;
+#ifndef __vita__
+            if (getenv("GHV_SPINS"))
+                spin = false;           // tests: as before
+#endif
+            if (spin)
+                continue;
+        }
         dd->at[dd->n] = ms / 1000.0;
         keys[dd->n++] = k;
     }
