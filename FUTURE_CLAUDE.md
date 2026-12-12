@@ -1,19 +1,42 @@
 # FUTURE_CLAUDE.md — read this before working on this repo
 
-## >>> START HERE (updated 2026-12-11 evening, local session on the user's PC with the game data) <<<
+## >>> START HERE (updated 2026-12-12, cloud session with the game data) <<<
 
-Done this session (details at the bottom): steps 1 and 2 of the cloud handoff - today's blind changes looked at rendered
-(close-ups, lightning, light level), drum close-ups fixed, and the strum arm chart-driven in moments.
+Done 12-12 (cloud, details in the next section): New York's white panels fixed, Star Power popping fixed, browser
+band checked (fine on build 917), member spacing and strum hand measured (fine).
 Still to do, in order (hidden muted runs: GHV_HIDDEN=1 SDL_VIDEODRIVER=x11 SDL_AUDIODRIVER=dummy, GHV_SHOTWIN=1 at
-2560x1600, CUSTOM songs - not ghwt: ones):
-1. Drummer/bassist moment positions ("positioned bad"), singer facial life, transitions "not like real GH".
-2. (Checked 12-11: the "black patch" by the drummer's head is her outfit's black ruffled shoulder piece, not a bug.)
-3. New York venue: the big panels behind the stage are flat white in most shots - same with the old light levels AND
-   with GHV_NOBLOOM, so likely a screen/backdrop surface drawn without its texture (check the venue import).
-4. Browser band models "super broken" (web/wasm build; headless Firefox shots).
-5. Vita: ask for ux0:data/ghvita/log.txt (mid-song crash root cause unproven).
+2560x1600, CUSTOM songs - not ghwt: ones; GHV_ASCUSTOM=1 plays a WT song as a custom one):
+1. Drummer/bassist moment positions ("positioned bad"), singer facial life. Spacing is measured fine (GHV_PLACELOG);
+   "bad" is probably facing/where they stand relative to the camera, not overlap - needs the user's example.
+2. Goth venue: a big white window behind the drummer in the drum close-up - another part than the flicker cards
+   (find it with GHV_V3HIDE ranges).
+3. Browser "super broken" models: NOT reproduced on build 917 (Chromium + SwiftShader, starter song overdrive,
+   ballpark: band, venue, close-ups all right). Ask the user which browser/device and a screenshot.
+4. Vita: ask for ux0:data/ghvita/log.txt (mid-song crash root cause unproven).
 NB test/smoke.sh mutes audio but does NOT hide its windows: run it with GHV_HIDDEN=1 SDL_VIDEODRIVER=x11.
 End by updating this file (rule 6 in CLAUDE.md) and releasing.
+
+
+## 2026-12-12 (cloud, with the game data): flicker cards, Star Power popping, measuring tools
+
+- DATA IN THE CLOUD: game assets = the release AppImage of ghvita-dev (extract, usr/share/ghvita/assets: disc/,
+  disc_bake*.bin, band3d, venue3d). ISO = release "ghwt360-iso" (40 parts, plain, sha256 in its manifest) fetched
+  with `gh api -H "Accept: application/octet-stream" repos/davirazuk/ghvita-dev/releases/assets/<id>`, joined, HARD
+  LINKED into a disc dir (the import deletes it), GHV_DISC_DIR -> 85 WT songs. Needs libsdl2-dev libopusfile-dev
+  libarchive-dev libmpg123-dev libcurl4-openssl-dev xvfb ninja-build for the desktop build.
+- New York's white panels = part 62, a fx 1 (flipbook) / blend 4 2x2 GREY texture: World Tour draws it as light added
+  over the scene. gfx.c img_grey() spots grey flipbooks; V3Part.flicker -> glow, no 176 light floor, kept out of the
+  bloom. Goth's speaker rings (same kind) get subtler. GHV_NOFLICKERADD = old way.
+- Star Power leap no longer cuts into a moment (disc_perf_busy(); GHV_JUMPOVERMOMENT = old) and WT models' jump
+  height is the rise table in metres, not 2D pixel maths (+26 cm in the first frame; GHV_OLDJUMPUP = old).
+  Crazy Train (as custom): head jerk p99 near moment edges 0.10 -> 0.03-0.04; max singer 0.27 -> 0.06, bassist
+  0.35 -> 0.09.
+- Tests: GHV_PLACELOG (each member's hips/head on stage per frame; spacing min 1.13 m singer-bassist, no overlaps),
+  GHV_V3HIDE="lo-hi" (hide venue parts by index). GHV_CINE "-1 0" is the old 2D stage picture, not the 3D venue.
+- Browser test: serve davirazuk.github.io locally, Playwright Chromium (--use-angle=swiftshader), an init script that
+  hooks window.Module's setter and pushes a preRun setting ENV GHV_AUTOPLAY/GHV_SONG=overdrive and GHV_DATA=/starter
+  (no trailing slash: "/starter//songs" misses __ghNeedAsset's path match). The browser has no songs of its own.
+
 
 ## 2026-12-05 (day): user asks: rail lamps, main menu, Star Power lighting, accuracy on non-WT songs
 
