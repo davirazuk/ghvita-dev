@@ -1865,6 +1865,12 @@ Rendered on Hangar 18 (custom chart; New York venue) at 2560x1600, hidden + mute
   over a shared bare body (wt_?casey_00 / wt_?axel_00 parts); WT hides covered skin by outfit data the bake lacks.
   band3d cover_skin() at load drops "_00" skin triangles with opaque same-facing cloth <=6 cm under or <=2.5 cm over
   them (hashed grid, ray along the normal). GHV_SKINALL = old, GHV_SKINLOG counts. Checked Rina; others not looked at.
+  PANDORA needs more: her open jacket + low corset leave the body's chest with NO cloth over it, so the above can't
+  help. band3d cover_mask() (load_name has "pandora", texture doesn't): body triangles weighted to spine 1-4,
+  collarbones 7/11, breasts 21/22 (2 of 3 corners) below the part's top - 5 cm are rasterised into a 256^2 UV mask
+  (dropped if < 1/4 of the part's triangles); gfx_load_cover() turns those texels into a dark grey top at load
+  (texture cache keyed by the mask hash via gfx_load_state). Far LOD too. GHV_NOCOVER = old, GHV_COVERLOG counts.
+  Footage: GHV_NOBOTTAG hides autoplay's "BOT" tag (PC only).
 - FLOATING: GHV_SANELOG (per pose: an edge grown > 0.25 m = flung limb; lowest point > 12 cm). Overdrive, 3 bands x 3
   venues: no flung limbs (max growth 13 cm); the bassist 46-52 s up to 1.38 m in the air in EVERY band = a planned WT
   moment captured on a riser. Foot lock now eases the body down when off the floor > 0.7 s or > 0.6 m (m->fl_dy;
