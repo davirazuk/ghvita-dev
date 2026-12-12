@@ -3301,6 +3301,31 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
                 }
                 memcpy(was[slot][k], now, 12);
             }
+            {
+                // swinging: each hand's path about the hips (its travel with the body taken out), told as metres a
+                // second over each quarter second
+                static float rel_was[8][2][3], path[8][2];
+                static double win_t[8];
+                static int have_rel[8];
+                for (int h = 0; h < 2 && cnt[h] && cnt[3]; h++) {
+                    float rel[3];
+                    for (int c = 0; c < 3; c++)
+                        rel[c] = (float)(sum[h][c] / cnt[h] - sum[3][c] / cnt[3]);
+                    if (have_rel[slot] & (1 << h)) {
+                        float dx = rel[0] - rel_was[slot][h][0], dy = rel[1] - rel_was[slot][h][1], dz = rel[2] - rel_was[slot][h][2];
+                        path[slot][h] += sqrtf(dx * dx + dy * dy + dz * dz);
+                    }
+                    memcpy(rel_was[slot][h], rel, 12);
+                    have_rel[slot] |= 1 << h;
+                }
+                if (d->stamp - win_t[slot] >= 0.25) {
+                    if (win_t[slot] > 0)
+                        fprintf(stderr, "swing %s t%.2f L %.2f R %.2f\n", m->name, d->stamp, path[slot][0] / (d->stamp - win_t[slot]),
+                                path[slot][1] / (d->stamp - win_t[slot]));
+                    path[slot][0] = path[slot][1] = 0;
+                    win_t[slot] = d->stamp;
+                }
+            }
             was_t[slot] = d->stamp;
         }
     }

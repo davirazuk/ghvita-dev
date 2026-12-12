@@ -1500,8 +1500,15 @@ static void plan_moments(const Song * song)
         for (int i = 0; i < n; i++) {
             // not Jimi Hendrix's (he plays left-handed: the guitar the wrong way round on anyone else), nor a long one
             // (a whole verse of somebody's song is that song's, not a moment)
+            // nor the spin jump: the guitar swung round the body while the hands stay on our neck and strum - the
+            // arms flailing about at 3-4 m/s for its whole 3-4 s (the user: "the arms just start swinging")
+            bool spin = strstr(tmp[i].name, "spinjump") != NULL;
+#ifndef __vita__
+            if (getenv("GHV_SPINS"))
+                spin = false;           // tests: as before
+#endif
             if (strstr(tmp[i].name, "purplehaze") || strstr(tmp[i].name, "windcries") || strstr(tmp[i].name, "jimi") ||
-                tmp[i].len_ms > 12000)
+                tmp[i].len_ms > 12000 || spin)
                 continue;
             plan_pool[r][kept].m = tmp[i];
             moment_group(tmp[i].name, plan_pool[r][kept].group, sizeof(plan_pool[r][kept].group), plan_pool[r][kept].who);

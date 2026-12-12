@@ -1920,3 +1920,24 @@ Rendered on Hangar 18 (custom chart; New York venue) at 2560x1600, hidden + mute
   face). Static, so it's the bake's face geometry - probably World Tour's CAS face morphs/sliders not applied by the
   disc import. TODO: read CAS face slider data in disc_band.inc and apply, or find the stray vertex weights.
 - "GOING 2D" still unreproduced.
+
+## 2026-12-12 late (user: "some venues are 2d", "you didn't get the arm swinging yet", "one guy's jaw goes into his
+## neck, you took a screenshot and ignored it")
+- JAW INTO THE NECK (Aaron, all four roles): his preset's face slider ca743454 is -2 on a 0..1 range; shape_build
+  carried it past the end, a scaling slider from -0.2 to 0.2 gave -1.0, the bone (7268c230) scaled to nothing and
+  the lower face folded into the neck. Another (d18141bd, -4) pushed two bones 3.4 cm. Fractions clamped to 0..1
+  (GHV_SLIDERWIDE = old). 32 sliders out of range over 98 rockers, but only Aaron's 4 near .b3d change bytes (fresh
+  bake with/without the clamp compared; the far bodies are unchanged). Those 4 copied into assets/disc/band3d,
+  DISC_IMPORT_VER 28 + import.txt 28. GHV_SHAPELOG now prints "slider <group> value min max -> f" and from/to.
+  Disc tool needs plat_now_us (stub added to test/tools/disc_main.c). The earlier "face bulge" note was this.
+- 2D VENUES: career mode forces its gig's venue (tour.c: 40 gigs) and 20 of those are the other games' stages, only
+  pictures (london paris dublin norway donnington tushino cairo carhenge stone s_stage justice mop freakshow icecave
+  lhc space nashville neworleans starwood forum meadowlands dragrace...). A forced venue skipped the "3D only" swap.
+  Now such a gig plays in a like World Tour room (table in game.c: paris->cathedral, space/lhc->scifi, cairo->harbor,
+  icecave/stone->castle...) under the gig's own title. GHV_GIG=<zone> forces like a gig (GHV_VENUE stays literal).
+- SWING: GHV_SANELOG also prints "swing <name> t L R" (each hand's speed about the hips, m/s per quarter second).
+- ARMS SWINGING, FOUND: swing log over overdrive x2 bands. Guitarist hands (fret hand too) at 2.5-3.8 m/s for 2-4 s
+  only inside g_spinjumps01 (planned twice a song: 43 s and 102 s) - the guitar swung round the body while our hands
+  stay on our neck: arms flailing. Left out of custom songs' moment pool (GHV_SPINS = old). gs_endstrum01 (windmill
+  strum, ~3 m/s at 34 s) kept: it's a real strum move. Singer peaks (s_kickmic01, finishes) ~2.5 m/s, normal.
+  WT's own disc songs still play their own scripts as they are (spins included).
