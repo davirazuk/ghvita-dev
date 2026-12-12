@@ -748,7 +748,11 @@ static long read_parts(B3Mesh * mesh, int nparts, int nbones, const uint8_t * d,
         p->vc = c[0];
         p->tc = c[1];
         size_t tl = strlen(tex);
-        p->skin = !strncmp(tex, "wt_", 3) && tl > 6 && !strcmp(tex + tl - 3, "_00");
+        // (only World Tour's shared bare bodies, casey's and axel's, that the created rockers are dressed over: the
+        // talents' own "_00" - Ozzy, Zakk, Sting, Hayley... - is their face and body, and covered by their beard or
+        // collar it was cut away: Ozzy's chin a hole onto the inside of his mouth)
+        p->skin = !strncmp(tex, "wt_", 3) && tl > 6 && !strcmp(tex + tl - 3, "_00") &&
+                  (strstr(tex, "casey_00") || strstr(tex, "axel_00"));
         size_t vb = (size_t)p->vc * sizeof(B3Vert), ib = (size_t)p->tc * 6;
         if (p->vc <= 0 || p->vc > 65535 || p->tc <= 0 || at + (long)(vb + ib) > size)
             return -1;
