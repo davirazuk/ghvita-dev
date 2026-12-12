@@ -3298,6 +3298,17 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
     static int sane = -1;
     if (sane < 0)
         sane = getenv("GHV_SANELOG") != NULL;
+    if (sane && m->nbones > 14 && (strstr(m->name, "guitarist") || strstr(m->name, "bassist")))
+        fprintf(stderr, "hands %s t%.3f L %.3f %.3f %.3f R %.3f %.3f %.3f\n", m->name, d->stamp, M[10][3] - M[1][3],
+                M[10][7] - M[1][7], M[10][11] - M[1][11], M[14][3] - M[1][3], M[14][7] - M[1][7], M[14][11] - M[1][11]);
+    if (sane && m->nbones > 100) {
+        // the mic stand (bones that never move in the main loop): where it stands, every frame
+        for (int bn = 100; bn < m->nbones && bn < 128; bn++)
+            if (m->still[bn]) {
+                fprintf(stderr, "stand %s t%.3f bone %d at %.3f %.3f %.3f\n", m->name, d->stamp, bn, M[bn][3], M[bn][7], M[bn][11]);
+                break;
+            }
+    }
     if (sane) {
         float lo = 1e9f, worst = 0;
         int wpart = -1, wbone = -1;
@@ -3526,15 +3537,31 @@ float * band3d_live(Band3D * m)
 
 void band3d_live_done(Band3D * m, float * mats, int posed_bones)
 {
-    if (!m || !mats || !m->centred || m->nbones < 2)
+    if (!m || !mats || m->nbones < 2)
         return;
     // on his mark as the model's own frames were put (half the hips' wander from their middle taken back)
-    float x, z;
-    hips_at(mats + 12, m->steady, &x, &z);
-    float ox = (x - m->centre[0]) * CENTRE, oz = (z - m->centre[1]) * CENTRE;
+    float ox = 0, oz = 0;
+    if (m->centred) {
+        float x, z;
+        hips_at(mats + 12, m->steady, &x, &z);
+        ox = (x - m->centre[0]) * CENTRE, oz = (z - m->centre[1]) * CENTRE;
+    }
+    static int slide = -1;
+    if (slide < 0)
+#ifndef __vita__
+        slide = getenv("GHV_STANDSLIDE") != NULL;      // tests: the stand as the capture moves it
+#else
+        slide = 0;
+#endif
     for (int bn = 0; bn < posed_bones && bn < m->nbones && bn < 256; bn++) {
-        if (m->still[bn])
+        if (m->still[bn]) {
+            // the mic stand stays on the mark, where the own loop has it: a capture carries it about with the
+            // singer's travel (and that travel is then pulled back to the mark), and it slid metres over the floor
+            // in every moment (the user: "the microphone stands still slides"). The singer's mic is in the hand
+            if (!slide)
+                memcpy(mats + bn * 12, m->mats + bn * 12, 12 * sizeof(float));
             continue;
+        }
         mats[bn * 12 + 3] -= ox;
         mats[bn * 12 + 11] -= oz;
     }
