@@ -1024,3 +1024,8 @@ bool plat_web_res(int dir)
     (void)dir;
     return false;
 }
+
+int plat_input_last(void)
+{
+    return 2;           // (the Vita's own buttons: its touch pads are never the only way)
+}

@@ -40,6 +40,9 @@ enum { CB_GREEN, CB_RED, CB_YELLOW, CB_BLUE, CB_ORANGE, CB_DOWN, CB_UP, CB_STAR,
 int plat_ctrl_count(void);
 const char * plat_ctrl_name(int dev);
 int plat_ctrl_kind(int dev);                 // 0 a pad, 1 a guitar (as the system knows it), 2 a drum kit, 3 the device's own buttons (a Vita)
+// what was used last: 0 nothing yet, 1 the touch screen, 2 a controller or a keyboard (one plugged in counts). A phone
+// hides its on-screen pads while it's 2
+int plat_input_last(void);
 bool plat_ctrl_bound(int dev);               // set up as a guitar here
 void plat_ctrl_capture_reset(int dev);       // what it shows now is its rest
 bool plat_ctrl_capture(int dev, char * what, int size);  // an input gone from its rest ("b3", "h0u", "a2+"), once

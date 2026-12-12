@@ -10470,7 +10470,15 @@ int main(void)
         plat_portrait_full((screen == S_PLAY || screen == S_RESUME) && game_vocal_part());     // (paused: the menu zoomed, in reach)
         plat_song_keys(screen == S_PLAY);
         plat_key_frets(cfg.strum || cfg.touch_frets != 1 ? 0 : 1);
-        game_touch_pads = touch_only;
+        // a phone with a controller or a keyboard on it: those play, the on-screen pads go (a touch brings them back)
+        game_touch_pads = touch_only && plat_input_last() != 2;
+#ifndef __vita__
+        {
+            static int was = -1;
+            if (getenv("GHV_INPUTLOG") && plat_input_last() != was)     // tests: what was played on last
+                plat_log("input: last %d (controllers %d), touch pads %d", was = plat_input_last(), plat_ctrl_count(), game_touch_pads);
+        }
+#endif
         plat_players(game_duo_on() && screen == S_PLAY ? 2 : 1);   // (in menus every controller drives them)
         {
             float pbx, pbw;

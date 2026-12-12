@@ -7,8 +7,9 @@ Done this session (details at the bottom): steps 1 and 2 of the cloud handoff - 
 Still to do, in order (hidden muted runs: GHV_HIDDEN=1 SDL_VIDEODRIVER=x11 SDL_AUDIODRIVER=dummy, GHV_SHOTWIN=1 at
 2560x1600, CUSTOM songs - not ghwt: ones):
 1. Drummer/bassist moment positions ("positioned bad"), singer facial life, transitions "not like real GH".
-2. Black patch by the drummer's head in close-ups (a hair card drawn black; the open "black blocks in hair" issue).
-3. New York venue: its back windows blow out to flat white in most shots (same with the old light levels: not 12-11's).
+2. (Checked 12-11: the "black patch" by the drummer's head is her outfit's black ruffled shoulder piece, not a bug.)
+3. New York venue: the big panels behind the stage are flat white in most shots - same with the old light levels AND
+   with GHV_NOBLOOM, so likely a screen/backdrop surface drawn without its texture (check the venue import).
 4. Browser band models "super broken" (web/wasm build; headless Firefox shots).
 5. Vita: ask for ux0:data/ghvita/log.txt (mid-song crash root cause unproven).
 NB test/smoke.sh mutes audio but does NOT hide its windows: run it with GHV_HIDDEN=1 SDL_VIDEODRIVER=x11.
@@ -1817,3 +1818,11 @@ Rendered on Hangar 18 (custom chart; New York venue) at 2560x1600, hidden + mute
   Close-ups through a moment: arm on the shoulder, hand over the strings, never detached.
 - NOTICED, not done: guitarist's groove frames (outside moments) have p99 strum-wrist steps of ~50-100 cm in the
   guitar's frame - probably jumps/leaps or unposed frames; look with GHV_HANDPOS before blaming the strum.
+- PHONES HIDE THE TOUCH PADS WITH A CONTROLLER OR KEYBOARD (user, 12-11: "make the mobile hide the [pads] when a
+  keyboard or controller is connected"): plat_input_last() (plat.h) - 1 the screen touched last, 2 a controller or a
+  keyboard (a joystick plugged/paired, a button held - read by polling too, a keyboard key that isn't back/volume/
+  power/media, not while typing). main.c: game_touch_pads = touch_only && plat_input_last() != 2; a touch brings the
+  pads back, the next button hides them. Android's accelerometer-as-joystick and names with "ensor"/"fpc"/"gpio" don't
+  count (dev_sensor). Vita returns 2. Tested hidden with GHV_VJOY (needs SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS=1 in a
+  hidden window: SDL ignores an unfocused window's joystick state) + GHV_INPUTLOG: hidden -> touch shows -> button
+  hides. NOT seen on a real phone yet.

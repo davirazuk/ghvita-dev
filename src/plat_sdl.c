@@ -491,6 +491,33 @@ void plat_ctrl_save(void)
     rename(tmp, path);
 }
 
+static int input_last;          // plat_input_last
+// a "joystick" that isn't one played on: Android's accelerometer (SDL lists it as a joystick) and the like
+static bool dev_sensor(SDL_Joystick * js)
+{
+    const char * n = js ? SDL_JoystickName(js) : NULL;
+    return !js || (n && (strstr(n, "ccelerometer") || strstr(n, "ensor") || strstr(n, "fpc") || strstr(n, "gpio")));
+}
+
+// a key a keyboard sends (not the phone's own back, volume or power keys)
+static bool hw_key(SDL_Keycode k)
+{
+    return k != SDLK_AC_BACK && k != SDLK_VOLUMEUP && k != SDLK_VOLUMEDOWN && k != SDLK_MUTE && k != SDLK_POWER &&
+           k != SDLK_MENU && k != SDLK_AC_HOME && k != SDLK_AUDIOPLAY && k != SDLK_AUDIOSTOP && k != SDLK_AUDIONEXT &&
+           k != SDLK_AUDIOPREV && k != SDLK_UNKNOWN;
+}
+
+int plat_input_last(void)
+{
+    if (input_last == 0) {
+        // a controller already there when the game started
+        for (int i = 0; i < ndev; i++)
+            if (!dev_sensor(devs[i].js))
+                return 2;
+    }
+    return input_last;
+}
+
 static void dev_add(int index)
 {
     ctrl_load();
@@ -1341,8 +1368,22 @@ bool plat_poll(Pad * pad)
             wheel += ev.wheel.y;        // the wheel scrolls a list, a step a notch
         if (ev.type == SDL_KEYDOWN && ev.key.keysym.sym == SDLK_ESCAPE && !typing && !ev.key.repeat)
             esc_key = true;
-        if (ev.type == SDL_JOYDEVICEADDED)
+        // the last thing played on: the screen, or a controller/keyboard (a phone's pads go while it's those)
+        if (ev.type == SDL_FINGERDOWN)
+            input_last = 1;
+        if (ev.type == SDL_KEYDOWN && !ev.key.repeat && !typing && hw_key(ev.key.keysym.sym))
+            input_last = 2;
+        if (ev.type == SDL_JOYBUTTONDOWN || ev.type == SDL_CONTROLLERBUTTONDOWN || ev.type == SDL_JOYHATMOTION) {
+            SDL_JoystickID w = ev.type == SDL_JOYBUTTONDOWN ? ev.jbutton.which : ev.type == SDL_JOYHATMOTION ? ev.jhat.which : ev.cbutton.which;
+            if (!dev_sensor(SDL_JoystickFromInstanceID(w)))
+                input_last = 2;
+        }
+        if (ev.type == SDL_JOYDEVICEADDED) {
+            int was = ndev;
             dev_add(ev.jdevice.which);
+            if (ndev > was && !dev_sensor(devs[ndev - 1].js))
+                input_last = 2;         // plugged in (or paired): the pads go straight away
+        }
         if (ev.type == SDL_JOYDEVICEREMOVED)
             dev_remove(ev.jdevice.which);
         // a press quicker than a frame: kept for this frame's poll (a guitar's strum goes and comes back in a few ms)
@@ -1453,6 +1494,13 @@ bool plat_poll(Pad * pad)
         int who = players > 1 ? players - ndev + i : 0;
         who = who < 0 ? 0 : who >= players ? players - 1 : who;
         Pad * tgt = who ? &extra_pad[who - 1] : pad;
+        if (input_last != 2 && !dev_sensor(dv->js)) {
+            // a button held on it (read, not only its events: they're dropped while the window isn't focused)
+            int nb = SDL_JoystickNumButtons(dv->js);
+            for (int b = 0; b < nb && b < 32; b++)
+                if (SDL_JoystickGetButton(dv->js, b))
+                    input_last = 2;
+        }
         if (dv->bound) {
             bound_poll(dv, tgt);
             continue;
@@ -1542,6 +1590,7 @@ bool plat_poll(Pad * pad)
             script_buttons &= ~l->buttons;
         else if (strcmp(l->what, "touch") == 0) {
             script_touch = true;
+            input_last = 1;
             script_tx = l->x;
             script_ty = l->y;
         } else if (strcmp(l->what, "untouch") == 0)
@@ -1552,6 +1601,8 @@ bool plat_poll(Pad * pad)
             int fi = l->buttons < MAX_TOUCH ? (int)l->buttons : 0;
             fingers[fi].id = 777 + fi;
             fingers[fi].down = strcmp(l->what, "finger") == 0;
+            if (fingers[fi].down)
+                input_last = 1;
             if (fingers[fi].down)
                 to_screen((float)l->x, (float)l->y, &fingers[fi].x, &fingers[fi].y);
         }
