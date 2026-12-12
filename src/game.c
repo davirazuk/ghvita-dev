@@ -1565,6 +1565,28 @@ static void plan_moments(const Song * song)
                 plan_out[r][y - 1] = tp;
             }
         G.perf[r] = disc_perf_plan(G.perf_rocker[r], r, plan_out[r], plan_cnt[r]);
+        // none that stands them on something this stage hasn't got (a riser, a wedge: in the air here)
+        if (G.perf[r] && disc_perf_count(G.perf[r]) == plan_cnt[r]) {
+            int keep = 0;
+            for (int i = 0; i < plan_cnt[r]; i++) {
+                float low, high = disc_perf_held_high(G.perf[r], i, &low);
+                bool aloft = high > 1.35f;      // (standing: 0.9-1.1 m; up on the barrier, jam2crowd: 1.9-2.2)
+#ifndef __vita__
+                if (getenv("GHV_PLANLOG"))
+                    plat_log("plan: member %d moment at %.2f: pelvis low %.2f held high %.2f%s", r, plan_out[r][i].at, low,
+                             high, aloft ? " - up on something: left out" : "");
+                if (getenv("GHV_ALOFT"))
+                    aloft = false;      // tests: as planned
+#endif
+                if (!aloft)
+                    plan_out[r][keep++] = plan_out[r][i];
+            }
+            if (keep < plan_cnt[r]) {
+                disc_drum_close(G.perf[r]);
+                plan_cnt[r] = keep;
+                G.perf[r] = keep ? disc_perf_plan(G.perf_rocker[r], r, plan_out[r], plan_cnt[r]) : NULL;
+            }
+        }
         plat_log("band: member %d gets %d of World Tour's moments in this song", r, G.perf[r] ? plan_cnt[r] : 0);
     }
 }

@@ -2947,6 +2947,21 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
         L[j] = (Lv[0] * CW[0][j] + Lv[1] * CW[1][j] + Lv[2] * CW[2][j]) / ll * 0.5f;
         E[j] = CW[2][j];
     }
+    // a second light: the show's own colour from the side the key isn't on, a little behind - a body lit from one
+    // side only read as a flat cut-out against the stage's coloured lamps
+    float L2[3];
+    {
+        float l2v[3] = {-Lv[0] / ll, 0.35f, -0.35f}, l2 = sqrtf(l2v[0] * l2v[0] + l2v[1] * l2v[1] + l2v[2] * l2v[2]);
+        if (fabsf(l2v[0]) < 0.3f)
+            l2v[0] = 0.8f, l2 = sqrtf(0.64f + 0.35f * 0.35f * 2);
+        for (int j = 0; j < 3; j++)
+            L2[j] = (l2v[0] * CW[0][j] + l2v[1] * CW[1][j] + l2v[2] * CW[2][j]) / l2;
+    }
+    float side_k = 0.42f, hemi_k = 0.16f;
+#ifndef __vita__
+    if (getenv("GHV_FLATLIT"))
+        side_k = hemi_k = 0;            // tests: lit as before
+#endif
     float fill = d->fill < 0 ? 0 : d->fill > 1 ? 1 : d->fill, lift = 1 - fill;
     // the shine: half way between the light and the eye (Blinn), the light's colour at the vertex's height
     float H[3] = {L[0] * 2 + E[0], L[1] * 2 + E[1], L[2] * 2 + E[2]};
@@ -2957,8 +2972,9 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
     }
     float spec = d->spec < 0 ? 0 : d->spec;
     float tint[3] = {(d->tint & 255) / 255.0f, ((d->tint >> 8) & 255) / 255.0f, ((d->tint >> 16) & 255) / 255.0f};
-    float bot[3], span[3], rimc[3];
+    float bot[3], span[3], rimc[3], sidec[3];
     for (int ch = 0; ch < 3; ch++) {
+        sidec[ch] = d->rim[ch] * (d->rim_k < 1 ? d->rim_k : 1) * tint[ch] * 255;
         bot[ch] = d->bot[ch] * tint[ch] * 255;
         span[ch] = (d->top[ch] - d->bot[ch]) * tint[ch] * 255 / CELL_H;
         rimc[ch] = d->rim[ch] * d->rim_k * 255;
@@ -3051,7 +3067,9 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
             o[2] = z;
             // half-lambert: the lit side full, the far side down to the fill
             float nl = 0.5f + nx * L[0] + ny * L[1] + nz * L[2];
-            float lit = fill + lift * nl * nl;
+            float lit = (fill + lift * nl * nl) * (1 - hemi_k + hemi_k * ny);   // (under the chin, the arms: darker)
+            float n2 = nx * L2[0] + ny * L2[1] + nz * L2[2];
+            float side = n2 > 0 ? n2 * n2 * side_k : 0;
             float g = y < 0 ? 0 : y > CELL_H ? CELL_H : y;
             float edge = 1 - fabsf(nx * E[0] + ny * E[1] + nz * E[2]), e2 = edge * edge, rim = e2 * e2 * edge;
             // (a backlight only rims the outline, as World Tour's does: broader, it lit wrinkled cloth facing the
@@ -3067,9 +3085,9 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
                     sh = spec * nh;
                 }
             }
-            float r0 = (lit + sh) * (bot[0] + span[0] * g) + rim * rimc[0];
-            float g0 = (lit + sh) * (bot[1] + span[1] * g) + rim * rimc[1];
-            float b0 = (lit + sh) * (bot[2] + span[2] * g) + rim * rimc[2];
+            float r0 = (lit + sh) * (bot[0] + span[0] * g) + rim * rimc[0] + side * sidec[0];
+            float g0 = (lit + sh) * (bot[1] + span[1] * g) + rim * rimc[1] + side * sidec[1];
+            float b0 = (lit + sh) * (bot[2] + span[2] * g) + rim * rimc[2] + side * sidec[2];
             uint32_t ri = r0 > 255 ? 255u : (uint32_t)r0, gi = g0 > 255 ? 255u : (uint32_t)g0, bi = b0 > 255 ? 255u : (uint32_t)b0;
             *col = ri | gi << 8 | bi << 16 | (v->w[3] == 255 ? ta : ta * v->w[3] / 255) << 24;
         }
@@ -3212,6 +3230,55 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
         if (worst > 0.25f || lo > 0.12f)
             fprintf(stderr, "sane %s t%.2f lod %d stretch %.2f m (part %d bone %d) lowest %.3f\n", m->name, d->stamp, lod,
                     worst, wpart, wbone, lo);
+        // and thrown: the left hand, the right, the head, the hips (bones 10 14 6 1) moved further in a frame than a
+        // body can (15 cm at 60 a second: 9 m/s) - "the arms just start swinging", "thrown off up"
+        static const int track[4] = {10, 14, 6, 1};
+        static const Band3D * who[8];
+        static float was[8][4][3];
+        static double was_t[8];
+        int slot = -1;
+        for (int k = 0; k < 8 && slot < 0; k++)
+            if (who[k] == m)
+                slot = k;
+        for (int k = 0; k < 8 && slot < 0; k++)
+            if (!who[k]) {
+                who[k] = m;
+                slot = k;
+                was_t[k] = -1;
+            }
+        if (slot >= 0) {
+            double sum[4][3] = {{0}};
+            int cnt[4] = {0};
+            base = m->pose[buf];
+            for (int pi = 0; pi < mesh->nparts; pi++) {
+                const B3Part * p = &mesh->parts[pi];
+                for (int i = 0; i < p->vc; i++)
+                    for (int k = 0; k < 4; k++)
+                        if (p->v[i].j[0] == track[k] && p->v[i].w[0] > 200) {
+                            for (int c = 0; c < 3; c++)
+                                sum[k][c] += base[i * 3 + c];
+                            cnt[k]++;
+                        }
+                base += p->vc * 3;
+            }
+            double dt = d->stamp - was_t[slot];
+            for (int k = 0; k < 4; k++) {
+                if (!cnt[k])
+                    continue;
+                float now[3];
+                for (int c = 0; c < 3; c++)
+                    now[c] = (float)(sum[k][c] / cnt[k]);
+                if (was_t[slot] >= 0 && dt > 0.001 && dt < 0.05) {
+                    float dx = now[0] - was[slot][k][0], dy = now[1] - was[slot][k][1], dz = now[2] - was[slot][k][2];
+                    float dd = sqrtf(dx * dx + dy * dy + dz * dz);
+                    if (dd > 0.15f)
+                        fprintf(stderr, "thrown %s t%.2f lod %d bone %d moved %.2f m in %.3f s (%.2f %.2f %.2f)\n", m->name,
+                                d->stamp, lod, track[k], dd, dt, dx, dy, dz);
+                }
+                memcpy(was[slot][k], now, 12);
+            }
+            was_t[slot] = d->stamp;
+        }
     }
 #endif
     {

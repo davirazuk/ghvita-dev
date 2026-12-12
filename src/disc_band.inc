@@ -4167,6 +4167,50 @@ static bool perf_on(const DiscDrum * dd, int i, double t)
     return t >= dd->at[i] && (dd->len[i] < 0 || t < dd->at[i] + dd->len[i]);
 }
 
+// how high a moment's capture holds its pelvis: the highest it stays for 0.7 s on end (metres, the capture's own
+// floor) - one made up on a riser, a wedge, World Tour's drum riser that this stage hasn't got, stood the member in
+// the air (the user: "the guy started floating"); and the lowest it's ever at, standing
+float disc_perf_held_high(DiscDrum * dd, int i, float * low)
+{
+    if (low)
+        *low = 0;
+    if (!dd || i < 0 || i >= dd->n || dd->len[i] < 0 || dd->pel < 0)
+        return 0;
+    int nf = clip_frames(&dd->c[i]);
+    if (nf <= 0)
+        return 0;
+    static BPose p;
+    enum { STEP = 3, HOLD = 42 / STEP };            // (capture frames at 60 a second: 0.7 s)
+    float ys[2048];
+    int n = 0;
+    for (int f = 0; f < nf && n < 2048; f += STEP) {
+        pose_bind(&p, &dd->s);
+        pose_clip(&p, &dd->c[i], (float)f, false);
+        pose_world(&p);
+        if (dd->pel >= p.s->n)
+            return 0;
+        ys[n++] = p.wt[dd->pel][1];
+    }
+    float best = -1e9f, lo = 1e9f;
+    for (int k = 0; k < n; k++) {
+        lo = fminf(lo, ys[k]);
+        if (k + HOLD > n)
+            continue;
+        float m = 1e9f;                 // (the lowest over the next 0.7 s: held that high all through it)
+        for (int j = k; j < k + HOLD; j++)
+            m = fminf(m, ys[j]);
+        best = fmaxf(best, m);
+    }
+    if (low)
+        *low = lo;
+    return best > -1e8f ? best : lo;
+}
+
+int disc_perf_count(const DiscDrum * dd)
+{
+    return dd ? dd->n : 0;
+}
+
 bool disc_perf_busy(const DiscDrum * dd, double t0, double t1)
 {
     for (int i = 0; dd && i < dd->n; i++)
