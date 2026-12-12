@@ -264,6 +264,65 @@ typedef struct {
 static SharedTex * shared;
 static int nshared, capshared;
 
+// Pandora's outfit is an open jacket over a low corset on World Tour's bare female body (skin and underwear, a
+// texture shared with the other women): her chest showed. The body's torso skin under her clothes - the triangles on
+// the spine and collarbones below the neck - is made a dark grey top (gfx_load_cover). GHV_NOCOVER: as she was (tests)
+enum { COVER_N = 256 };
+static uint8_t * cover_mask(const B3Part * p, const char * tex)
+{
+    if (!load_name[0] || !strstr(load_name, "pandora") || strstr(tex, "pandora"))
+        return NULL;
+#ifndef __vita__
+    if (getenv("GHV_NOCOVER"))
+        return NULL;
+#endif
+    float top = -1e9f;
+    for (int k = 0; k < p->vc; k++)
+        top = fmaxf(top, p->v[k].p[1]);
+    uint8_t * m = NULL;
+    int n = 0;
+    for (int t = 0; t < p->tc; t++) {
+        // (the spine 1-4, the collarbones 7 and 11, the breasts 21 and 22; two of its three corners are enough)
+        const B3Vert * v[3];
+        int on = 0;
+        for (int c = 0; c < 3; c++) {
+            v[c] = &p->v[p->idx[t * 3 + c]];
+            int b = v[c]->j[0];
+            on += ((b >= 1 && b <= 4) || b == 7 || b == 11 || b == 21 || b == 22) && v[c]->p[1] < top - 0.05f;
+        }
+        if (on < 2)
+            continue;
+        n++;
+        if (!m && !(m = calloc(COVER_N, COVER_N)))
+            return NULL;
+        // the triangle's place in the picture, filled (a pixel's centre inside it, edges grown by one)
+        float x[3], y[3];
+        for (int c = 0; c < 3; c++) {
+            x[c] = (v[c]->uv[0] - floorf(v[c]->uv[0])) * COVER_N;
+            y[c] = (v[c]->uv[1] - floorf(v[c]->uv[1])) * COVER_N;
+        }
+        int x0 = (int)fmaxf(0, floorf(fminf(x[0], fminf(x[1], x[2]))) - 1), x1 = (int)fminf(COVER_N - 1, ceilf(fmaxf(x[0], fmaxf(x[1], x[2]))) + 1);
+        int y0 = (int)fmaxf(0, floorf(fminf(y[0], fminf(y[1], y[2]))) - 1), y1 = (int)fminf(COVER_N - 1, ceilf(fmaxf(y[0], fmaxf(y[1], y[2]))) + 1);
+        float d = (x[1] - x[0]) * (y[2] - y[0]) - (x[2] - x[0]) * (y[1] - y[0]);
+        if (fabsf(d) < 1e-6f)
+            continue;
+        for (int py = y0; py <= y1; py++)
+            for (int px = x0; px <= x1; px++) {
+                float cx = px + 0.5f, cy = py + 0.5f;
+                float a = ((x[1] - cx) * (y[2] - cy) - (x[2] - cx) * (y[1] - cy)) / d;
+                float b = ((x[2] - cx) * (y[0] - cy) - (x[0] - cx) * (y[2] - cy)) / d;
+                float g = 1 - a - b, e = -1.5f / COVER_N * 8;     // (grown a little: no skin seams at the edges)
+                if (a >= e && b >= e && g >= e)
+                    m[py * COVER_N + px] = 1;
+            }
+    }
+    if (m && n < p->tc / 4) {       // (a few on a part that's mostly elsewhere: the hips under her skirt - left be)
+        free(m);
+        m = NULL;
+    }
+    return m;
+}
+
 static SharedTex * shared_tex(const char * path, int flags)
 {
     int state = gfx_load_state();
@@ -732,6 +791,16 @@ static long read_parts(B3Mesh * mesh, int nparts, int nbones, const uint8_t * d,
             gfx_load_hair(load_dye, rects, nr, all);
             gfx_load_inst(load_inst, irects, ni, inst_all);
             snprintf(path, sizeof(path), "%s%s.png", model_tex, tex);
+            uint8_t * cover = cover_mask(p, tex);
+            gfx_load_cover(cover, COVER_N, COVER_N);
+#ifndef __vita__
+            if (getenv("GHV_COVERLOG") && load_name[0]) {
+                int nc = 0;
+                for (int q = 0; cover && q < COVER_N * COVER_N; q++)
+                    nc += cover[q];
+                plat_log("cover %s:%d %s %d texels", load_name, i, tex, nc);
+            }
+#endif
             SharedTex * st = shared_tex(path, (mipmaps ? TEX_MIPMAP : 0) | (c[2] ? TEX_REPEAT : 0) | TEX_COMPRESS);
             if (!st) {
                 // short of graphics memory (the Vita), or a picture the cache got wrong: once more, plainly
@@ -743,6 +812,8 @@ static long read_parts(B3Mesh * mesh, int nparts, int nbones, const uint8_t * d,
                     plat_log("band3d: %s's picture %s didn't load", load_name, tex);
             }
             p->tex = st ? st->t : NULL;
+            gfx_load_cover(NULL, 0, 0);
+            free(cover);
             if (st)
                 soft_triangles(p, st->amask, st->amw, st->amh, st->aw, st->ah);
             gfx_load_hair(0, NULL, 0, false);

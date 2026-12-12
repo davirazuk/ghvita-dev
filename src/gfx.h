@@ -46,6 +46,9 @@ void gfx_load_hair(int dye, const int * rects, int n, bool all);     // pictures
 // the next picture's instrument (a guitar, the kit, the mic and its stand): its places, as the hair's, turned this many
 // degrees round the wheel (0: its own colour); the clothes' hue leaves it alone
 void gfx_load_inst(int degrees, const int * rects, int n, bool all);
+// the next picture's covered places: a mask (mw x mh over the whole picture, 1 = covered) whose skin is turned to cloth
+// (a rocker whose outfit leaves the body's bare skin showing where it shouldn't); NULL: none
+void gfx_load_cover(const uint8_t * mask, int mw, int mh);
 void gfx_mesh_begin(bool clear_depth);
 void gfx_mesh(Tex * t, const float * xyz, const float * uv, int uv_stride, const uint32_t * col, const uint16_t * idx,
               int n);

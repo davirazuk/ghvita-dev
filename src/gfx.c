@@ -478,9 +478,45 @@ void gfx_load_hue(int degrees)
 }
 
 static int hair_dye, inst_hue;
+static const uint8_t * cover_mask;
+static int cover_w, cover_h, cover_key;
 int gfx_load_state(void)
 {
-    return load_hue | hair_dye << 9 | inst_hue << 13;
+    return load_hue | hair_dye << 9 | inst_hue << 13 | cover_key << 22;
+}
+
+// (one picture can be covered differently by each part on it: the mask's own key, so each gets its own copy)
+void gfx_load_cover(const uint8_t * mask, int mw, int mh)
+{
+    cover_mask = mw > 0 && mh > 0 ? mask : NULL;
+    cover_w = mw;
+    cover_h = mh;
+    cover_key = 0;
+    if (cover_mask) {
+        uint32_t k = 2166136261u;
+        for (int i = 0; i < mw * mh; i++)
+            k = (k ^ mask[i]) * 16777619u;
+        cover_key = 1 + (int)(k % 255);
+    }
+}
+
+// the covered places' skin as cloth: a dark grey top, the skin's own light and shade kept
+static void cover_skin(uint8_t * px, int w, int h)
+{
+    if (!cover_mask)
+        return;
+    for (int y = 0; y < h; y++)
+        for (int x = 0; x < w; x++) {
+            if (!cover_mask[(y * cover_h / h) * cover_w + x * cover_w / w])
+                continue;
+            uint8_t * c = px + ((size_t)y * w + x) * 4;
+            float l = (c[0] * 0.30f + c[1] * 0.59f + c[2] * 0.11f) / 175.0f;
+            if (l > 1.25f)
+                l = 1.25f;
+            c[0] = (uint8_t)(58 * l);
+            c[1] = (uint8_t)(54 * l);
+            c[2] = (uint8_t)(58 * l);
+        }
 }
 
 // the hair's places in the next picture (its pixels; all of it for a hair texture of its own), and its dye (0: none)
@@ -1065,13 +1101,14 @@ static Tex * texcache_load(const uint8_t * data, size_t len, int flags, bool col
         gfx_load_alpha_mask(&mask, &mdims[0], &mdims[1], &mdims[2], &mdims[3]);
         alpha_mask_take(px, w, h);
     }
-    if (colour && (load_hue || hair_dye || inst_hue)) {
+    if (colour && (load_hue || hair_dye || inst_hue || cover_mask)) {
         uint8_t * pm = part_mask(w, h);
         if (load_hue)
             turn_hue(px, w, h, pm, PART_REST, load_hue);
         if (inst_hue && pm)
             turn_hue(px, w, h, pm, PART_INST, inst_hue);
         dye_hair(px, pm, w, h);
+        cover_skin(px, w, h);
         free(pm);
     }
     t = texcache_make(name, px, w, h, flags, mask, mdims[0], mdims[1]);
@@ -1156,7 +1193,7 @@ static Tex * tex_load_inner(const char * path, int flags)
 #ifdef __EMSCRIPTEN__
     plat_wait_asset(path);              // the browser: the band's textures come down with their models, on demand
 #endif
-    bool change = load_hue || hair_dye || inst_hue;
+    bool change = load_hue || hair_dye || inst_hue || cover_mask;
     tex_from = path;
     uint8_t * px = change ? NULL : load_raw(path, &w, &h);
     if (px) {
@@ -1179,6 +1216,7 @@ static Tex * tex_load_inner(const char * path, int flags)
         if (inst_hue && mask)
             turn_hue(px, w, h, mask, PART_INST, inst_hue);
         dye_hair(px, mask, w, h);
+        cover_skin(px, w, h);
         free(mask);
     }
     Tex * t = tex_rgba(px, w, h, flags);
