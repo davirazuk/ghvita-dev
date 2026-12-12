@@ -1755,6 +1755,29 @@ void gfx_mesh_begin(bool clear_depth)
     glAlphaFunc(GL_GREATER, 0.45f);
 }
 
+#ifndef __vita__
+// tests: GHV_MESHSKIP="lo-hi" leaves out the meshes drawn as the frame's lo..hi-th draw calls (which mesh is the one
+// on the screen); GHV_MESHLOG=N names the Nth (band3d: which model's part)
+static bool mesh_skipped(int n)
+{
+    static int lo = -2, hi = -1, log = 0;
+    if (lo == -2) {
+        const char * e = getenv("GHV_MESHSKIP");
+        lo = -1;
+        if (e && sscanf(e, "%d-%d", &lo, &hi) != 2)
+            lo = -1;
+        log = getenv("GHV_MESHLOG") ? atoi(getenv("GHV_MESHLOG")) : 0;
+    }
+    if (log > 0 && draw_calls == log)
+        fprintf(stderr, "mesh %d tris %d\n", draw_calls, n / 3);
+    if (lo >= 0 && draw_calls >= lo && draw_calls <= hi) {
+        draw_calls++;
+        return true;
+    }
+    return false;
+}
+#endif
+
 void gfx_mesh(Tex * t, const float * xyz, const float * uv, int uv_stride, const uint32_t * col, const uint16_t * idx,
               int n)
 {
@@ -1764,11 +1787,43 @@ void gfx_mesh(Tex * t, const float * xyz, const float * uv, int uv_stride, const
         skip = getenv("GHV_NO_MESH") != NULL;   // tests: the CPU's share of the 3D band, without the drawing
     if (skip)
         return;
+    if (mesh_skipped(n))
+        return;
 #endif
     glBindTexture(GL_TEXTURE_2D, (t ? t : white)->id);
     glVertexPointer(3, GL_FLOAT, 12, xyz);
     glTexCoordPointer(2, GL_FLOAT, uv_stride, uv);
     glColorPointer(4, GL_UNSIGNED_BYTE, 4, col);
+#ifdef __EMSCRIPTEN__
+    // the browser's GL emulation copies separate client arrays for as many vertices as there are indices, not up to
+    // the highest index: a short list over a long vertex array (the soft pass's few hair edges) took the rest from
+    // whatever was drawn before - black and white wedges across the band. Padded out with empty triangles
+    {
+        int top = 0;
+        for (int i = 0; i < n; i++)
+            if (idx[i] > top)
+                top = idx[i];
+        if (n > 0 && top + 1 > n) {
+            static uint16_t * pad;
+            static int pad_cap;
+            int need = (top + 3) / 3 * 3;
+            if (need > pad_cap) {
+                uint16_t * q = realloc(pad, (size_t)need * 2);
+                if (q) {
+                    pad = q;
+                    pad_cap = need;
+                }
+            }
+            if (need <= pad_cap) {
+                memcpy(pad, idx, (size_t)n * 2);
+                for (int i = n; i < need; i++)
+                    pad[i] = (uint16_t)top;     // (top, top, top: nothing drawn)
+                idx = pad;
+                n = need;
+            }
+        }
+    }
+#endif
     glDrawElements(GL_TRIANGLES, n, GL_UNSIGNED_SHORT, idx);
     draw_calls++;
     current_tex = NULL;
@@ -1816,6 +1871,8 @@ void gfx_mesh_vbo(const float mv[16], Tex * t, unsigned xyz_b, const float * xyz
     if (skip < 0)
         skip = getenv("GHV_NO_MESH") != NULL;
     if (skip)
+        return;
+    if (mesh_skipped(n))
         return;
 #endif
     glMatrixMode(GL_MODELVIEW);

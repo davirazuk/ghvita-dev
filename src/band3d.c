@@ -46,6 +46,7 @@ typedef struct {
     uint8_t soft;               // SOFT_ALL (as before, and parts made elsewhere), SOFT_SOME (sidx), SOFT_NONE
     bool svb_tried;
     unsigned vb_sidx;
+    bool skin;                  // a World Tour body's bare skin (its picture "wt_?<rocker>_00"), under the clothes
 } B3Part;
 
 
@@ -382,6 +383,199 @@ static void soft_triangles(B3Part * p, const uint8_t * mask, int mw, int mh, int
     p->soft = SOFT_SOME;
 }
 
+// World Tour dresses a rocker over a whole bare body (Casey's for the women, Axel's for the men: the "_00" pictures)
+// and leaves out the skin each outfit covers by data the bake doesn't carry: here the body's skin stood through
+// tighter tops (Rina's bare chest through her shirt - the user: "why her tits out"). So, as the model loads: a skin
+// triangle with an opaque piece of clothing facing the same way just under it (skin pushed out through the cloth,
+// SKIN_IN) or just over it (covered anyway: it only fought the cloth's depth, SKIN_OUT) is left out
+enum { SKIN_CELLS = 4096 };
+#define SKIN_IN 0.06f
+#define SKIN_OUT 0.025f
+#define SKIN_CELL 0.08f
+
+static void tri_normal(const B3Part * p, int t, float n[3])
+{
+    const uint16_t * tri = p->idx + t * 3;
+    n[0] = n[1] = n[2] = 0;
+    for (int k = 0; k < 3; k++)
+        for (int c = 0; c < 3; c++)
+            n[c] += p->v[tri[k]].n[c];
+    float l = sqrtf(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
+    for (int c = 0; c < 3; c++)
+        n[c] = l > 1e-6f ? n[c] / l : 0;
+}
+
+static unsigned skin_cell(int x, int y, int z)
+{
+    return ((unsigned)x * 73856093u ^ (unsigned)y * 19349663u ^ (unsigned)z * 83492791u) % SKIN_CELLS;
+}
+
+// the segment o + d*t, t in [t0, t1], through the triangle a b c (Moller-Trumbore, either side)
+static bool seg_tri(const float o[3], const float d[3], float t0, float t1, const float * a, const float * b, const float * c)
+{
+    float e1[3], e2[3], pv[3], tv[3], qv[3];
+    for (int i = 0; i < 3; i++) {
+        e1[i] = b[i] - a[i];
+        e2[i] = c[i] - a[i];
+        tv[i] = o[i] - a[i];
+    }
+    pv[0] = d[1] * e2[2] - d[2] * e2[1];
+    pv[1] = d[2] * e2[0] - d[0] * e2[2];
+    pv[2] = d[0] * e2[1] - d[1] * e2[0];
+    float det = e1[0] * pv[0] + e1[1] * pv[1] + e1[2] * pv[2];
+    if (fabsf(det) < 1e-12f)
+        return false;
+    float inv = 1 / det, u = (tv[0] * pv[0] + tv[1] * pv[1] + tv[2] * pv[2]) * inv;
+    if (u < 0 || u > 1)
+        return false;
+    qv[0] = tv[1] * e1[2] - tv[2] * e1[1];
+    qv[1] = tv[2] * e1[0] - tv[0] * e1[2];
+    qv[2] = tv[0] * e1[1] - tv[1] * e1[0];
+    float v = (d[0] * qv[0] + d[1] * qv[1] + d[2] * qv[2]) * inv;
+    if (v < 0 || u + v > 1)
+        return false;
+    float t = (e2[0] * qv[0] + e2[1] * qv[1] + e2[2] * qv[2]) * inv;
+    return t >= t0 && t <= t1;
+}
+
+static void cover_skin(B3Mesh * mesh)
+{
+#ifndef __vita__
+    if (getenv("GHV_SKINALL"))
+        return;     // tests: the whole bare body, as before
+#endif
+    int nskin = 0, nocc = 0;
+    for (int i = 0; i < mesh->nparts; i++) {
+        B3Part * p = &mesh->parts[i];
+        if (p->skin)
+            nskin += p->tc;
+        else if (p->soft != SOFT_ALL)
+            nocc += p->tc;
+    }
+    if (!nskin || !nocc)
+        return;
+    // the clothes' opaque triangles in a hashed grid of 8 cm cells (a triangle in each cell its box touches)
+    int * head = malloc(SKIN_CELLS * sizeof(int));
+    int cap = nocc * 4, n = 0;
+    uint32_t * ref = malloc((size_t)cap * 4);
+    int * next = malloc((size_t)cap * sizeof(int));
+    if (!head || !ref || !next) {
+        free(head);
+        free(ref);
+        free(next);
+        return;
+    }
+    for (int i = 0; i < SKIN_CELLS; i++)
+        head[i] = -1;
+    for (int i = 0; i < mesh->nparts; i++) {
+        B3Part * p = &mesh->parts[i];
+        if (p->skin || p->soft == SOFT_ALL)
+            continue;
+        int si = 0;     // (the soft list is the part's own triangles in the same order: walked alongside)
+        for (int t = 0; t < p->tc; t++) {
+            const uint16_t * tri = p->idx + t * 3;
+            if (p->soft == SOFT_SOME && si < p->stc && !memcmp(p->sidx + si * 3, tri, 6)) {
+                si++;
+                continue;   // not opaque all over: a hole in it would show the missing skin
+            }
+            float lo[3] = {1e9f, 1e9f, 1e9f}, hi[3] = {-1e9f, -1e9f, -1e9f};
+            for (int k = 0; k < 3; k++)
+                for (int c = 0; c < 3; c++) {
+                    lo[c] = fminf(lo[c], p->v[tri[k]].p[c]);
+                    hi[c] = fmaxf(hi[c], p->v[tri[k]].p[c]);
+                }
+            int a[3], b[3];
+            for (int c = 0; c < 3; c++) {
+                a[c] = (int)floorf(lo[c] / SKIN_CELL);
+                b[c] = (int)floorf(hi[c] / SKIN_CELL);
+            }
+            if ((b[0] - a[0] + 1) * (b[1] - a[1] + 1) * (b[2] - a[2] + 1) > 27)
+                continue;   // (a big sheet: a cape, a stage prop - not cloth worn tight)
+            for (int x = a[0]; x <= b[0]; x++)
+                for (int y = a[1]; y <= b[1]; y++)
+                    for (int z = a[2]; z <= b[2]; z++) {
+                        if (n == cap) {
+                            int nc = cap * 2;
+                            uint32_t * r2 = realloc(ref, (size_t)nc * 4);
+                            if (r2)
+                                ref = r2;
+                            int * n2 = r2 ? realloc(next, (size_t)nc * sizeof(int)) : NULL;
+                            if (!n2)
+                                goto built;
+                            next = n2;
+                            cap = nc;
+                        }
+                        unsigned h = skin_cell(x, y, z);
+                        ref[n] = (uint32_t)i << 16 | (uint32_t)t;
+                        next[n] = head[h];
+                        head[h] = n++;
+                    }
+        }
+    }
+built:;
+    int dropped = 0, total = 0;
+    for (int i = 0; i < mesh->nparts; i++) {
+        B3Part * p = &mesh->parts[i];
+        if (!p->skin)
+            continue;
+        int keep = 0, si = 0, skeep = 0;
+        total += p->tc;
+        for (int t = 0; t < p->tc; t++) {
+            const uint16_t * tri = p->idx + t * 3;
+            bool in_soft = p->soft == SOFT_SOME && si < p->stc && !memcmp(p->sidx + si * 3, tri, 6);
+            si += in_soft;
+            float o[3] = {0, 0, 0}, nn[3];
+            for (int k = 0; k < 3; k++)
+                for (int c = 0; c < 3; c++)
+                    o[c] += p->v[tri[k]].p[c] / 3;
+            tri_normal(p, t, nn);
+            bool covered = false;
+            if (nn[0] || nn[1] || nn[2]) {
+                int a[3], b[3];
+                for (int c = 0; c < 3; c++) {
+                    float e0 = o[c] - nn[c] * SKIN_IN, e1 = o[c] + nn[c] * SKIN_OUT;
+                    a[c] = (int)floorf(fminf(e0, e1) / SKIN_CELL);
+                    b[c] = (int)floorf(fmaxf(e0, e1) / SKIN_CELL);
+                }
+                for (int x = a[0]; x <= b[0] && !covered; x++)
+                    for (int y = a[1]; y <= b[1] && !covered; y++)
+                        for (int z = a[2]; z <= b[2] && !covered; z++)
+                            for (int e = head[skin_cell(x, y, z)]; e >= 0 && !covered; e = next[e]) {
+                                const B3Part * q = &mesh->parts[ref[e] >> 16];
+                                int qt = (int)(ref[e] & 0xffff);
+                                float qn[3];
+                                tri_normal(q, qt, qn);
+                                if (qn[0] * nn[0] + qn[1] * nn[1] + qn[2] * nn[2] < 0.3f)
+                                    continue;   // (the far side of a sleeve, the inside of a collar: not over it)
+                                const uint16_t * qi = q->idx + qt * 3;
+                                covered = seg_tri(o, nn, -SKIN_IN, SKIN_OUT, q->v[qi[0]].p, q->v[qi[1]].p, q->v[qi[2]].p);
+                            }
+            }
+            if (covered)
+                dropped++;
+            else {
+                if (in_soft)
+                    memmove(p->sidx + skeep++ * 3, tri, 6);
+                memmove(p->idx + keep * 3, tri, 6);
+                keep++;
+            }
+        }
+        p->tc = keep;
+        if (p->soft == SOFT_SOME) {
+            p->stc = skeep;
+            if (!skeep)
+                p->soft = SOFT_NONE;
+        }
+    }
+#ifndef __vita__
+    if (getenv("GHV_SKINLOG"))
+        plat_log("skin %s: %d of %d bare-body triangles under clothes left out", load_name, dropped, total);
+#endif
+    free(head);
+    free(ref);
+    free(next);
+}
+
 static int wt_bone_kind(int b);
 static int wt_tri_kind(const B3Vert * v, const uint16_t * t);
 static void wt_part_kinds(const B3Vert * v, int vc, const uint16_t * idx, int tc, uint8_t * out);
@@ -491,6 +685,8 @@ static long read_parts(B3Mesh * mesh, int nparts, int nbones, const uint8_t * d,
         at += 44;
         p->vc = c[0];
         p->tc = c[1];
+        size_t tl = strlen(tex);
+        p->skin = !strncmp(tex, "wt_", 3) && tl > 6 && !strcmp(tex + tl - 3, "_00");
         size_t vb = (size_t)p->vc * sizeof(B3Vert), ib = (size_t)p->tc * 6;
         if (p->vc <= 0 || p->vc > 65535 || p->tc <= 0 || at + (long)(vb + ib) > size)
             return -1;
@@ -573,7 +769,7 @@ static long read_parts(B3Mesh * mesh, int nparts, int nbones, const uint8_t * d,
 #ifndef __vita__
         // tests: GHV_BAND_HIDE="<model>:<part> ..." leaves those parts out (which piece is which on the screen)
         if (getenv("GHV_PARTLOG"))
-            plat_log("part %s:%d tex %s verts %d", load_name, i, p->tex ? "ok" : "none", p->vc);
+            plat_log("part %s:%d tex %s (%s) verts %d tris %d", load_name, i, p->tex ? "ok" : "none", tex, p->vc, p->tc);
         const char * hide = getenv("GHV_BAND_HIDE");
         if (hide && load_name[0]) {
             char key[48];
@@ -585,6 +781,7 @@ static long read_parts(B3Mesh * mesh, int nparts, int nbones, const uint8_t * d,
 #endif
         mesh->total_v += p->vc;
     }
+    cover_skin(mesh);
     return at;
 }
 
@@ -901,8 +1098,10 @@ Band3D * band3d_load(const char * name, int hue)
     if (d && size >= 8 && memcmp(d, "B3F1", 4) == 0) {
         int32_t np = 0;
         memcpy(&np, d + 4, 4);
+        snprintf(load_name, sizeof(load_name), "%.18s~far", m->name);     // (tests: GHV_BAND_HIDE "<name>~far:<part>")
         if (read_parts(&m->lod[1], np, m->nbones, d, size, 8, false) < 0)
             free_mesh(&m->lod[1]);
+        load_name[0] = 0;
     }
     free(d);
     gfx_load_hue(0);
@@ -2951,6 +3150,43 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
                 fprintf(stderr, " f%d %.3f %.3f %.3f", k, fx[k] / fn[k], fy[k], fz[k] / fn[k]);
         fprintf(stderr, "\n");
     }
+    // tests: a member pulled out of shape (a triangle stretched to many times its bound length: an arm flung off) or
+    // off the floor (the lowest point well up, not in a jump) - "arms getting flinged", "the guy started floating"
+    static int sane = -1;
+    if (sane < 0)
+        sane = getenv("GHV_SANELOG") != NULL;
+    if (sane) {
+        float lo = 1e9f, worst = 0;
+        int wpart = -1, wbone = -1;
+        const float * base = m->pose[buf];
+        for (int pi = 0; pi < mesh->nparts; pi++) {
+            const B3Part * p = &mesh->parts[pi];
+            for (int i = 0; i < p->vc; i++)
+                lo = fminf(lo, base[i * 3 + 1]);
+            for (int t = 0; t < p->tc; t++) {
+                const uint16_t * tri = p->idx + t * 3;
+                for (int e = 0; e < 3; e++) {
+                    int a = tri[e], b = tri[(e + 1) % 3];
+                    float bl = 0, pl = 0;
+                    for (int c = 0; c < 3; c++) {
+                        float x = p->v[a].p[c] - p->v[b].p[c], y = base[a * 3 + c] - base[b * 3 + c];
+                        bl += x * x;
+                        pl += y * y;
+                    }
+                    if (bl > 1e-6f && pl / bl > worst) {
+                        worst = pl / bl;
+                        wpart = pi;
+                        wbone = p->v[a].j[0];
+                    }
+                }
+            }
+            base += p->vc * 3;
+        }
+        worst = sqrtf(worst);
+        if (worst > 2.0f || lo > 0.12f)
+            fprintf(stderr, "sane %s t%.2f lod %d stretch %.2f (part %d bone %d) lowest %.3f\n", m->name, d->stamp, lod,
+                    worst, wpart, wbone, lo);
+    }
 #endif
     {
         // the fret hand's palm, as posed (the middle of what its bone carries): the neck shot looks at it
@@ -3164,6 +3400,22 @@ void band3d_draw(Band3D * m, const Band3DDraw * d)
             p->vb_uv = gfx_vbo(p->uv, (size_t)p->vc * 8, false);
             p->vb_idx = gfx_vbo(p->idx, (size_t)p->tc * 6, true);
         }
+#ifndef __vita__
+        static int mlog = -1;
+        if (mlog < 0)
+            mlog = getenv("GHV_MESHLOG") ? atoi(getenv("GHV_MESHLOG")) : 0;
+        if (mlog > 0 && gfx_draw_calls() == mlog) {
+            const float * v = m->pose[m->front] + at * 3;
+            float lo[3] = {1e9f, 1e9f, 1e9f}, hi[3] = {-1e9f, -1e9f, -1e9f};
+            for (int i = 0; i < p->vc; i++)
+                for (int c = 0; c < 3; c++) {
+                    lo[c] = fminf(lo[c], v[i * 3 + c]);
+                    hi[c] = fmaxf(hi[c], v[i * 3 + c]);
+                }
+            fprintf(stderr, "b3 %d: %s lod %d part %d verts %d tris %d box %.2f %.2f %.2f .. %.2f %.2f %.2f\n", mlog, m->name,
+                    m->posed_lod[m->front], pi, p->vc, p->tc, lo[0], lo[1], lo[2], hi[0], hi[1], hi[2]);
+        }
+#endif
         gfx_mesh_vbo(mv, p->tex, 0, m->pose[m->front] + at * 3, p->vb_uv, p->uv, 8, 0, m->col[m->front] + at, p->vb_idx, p->idx, p->tc * 3);
         at += (size_t)p->vc;
     }
@@ -3177,6 +3429,11 @@ void band3d_draw(Band3D * m, const Band3DDraw * d)
         at = 0;
         for (int pi = 0; pi < mesh->nparts; pi++) {
             B3Part * p = &mesh->parts[pi];
+#ifndef __vita__
+            if (getenv("GHV_MESHLOG") && gfx_draw_calls() == atoi(getenv("GHV_MESHLOG")) && (whole || p->soft))
+                fprintf(stderr, "b3 %d: %s soft pass, lod %d part %d verts %d\n", gfx_draw_calls(), m->name,
+                        m->posed_lod[m->front], pi, p->vc);
+#endif
             if (whole || p->soft == SOFT_ALL)
                 gfx_mesh_vbo(mv, p->tex, 0, m->pose[m->front] + at * 3, p->vb_uv, p->uv, 8, 0, m->col[m->front] + at, p->vb_idx, p->idx, p->tc * 3);
             else if (p->soft == SOFT_SOME) {
