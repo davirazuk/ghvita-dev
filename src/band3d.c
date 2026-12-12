@@ -2979,10 +2979,10 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
         for (int j = 0; j < 3; j++)
             L2[j] = (l2v[0] * CW[0][j] + l2v[1] * CW[1][j] + l2v[2] * CW[2][j]) / l2;
     }
-    float side_k = 0.42f, hemi_k = 0.16f;
+    float side_k = 0.36f, hemi_k = 0.16f, side_sat = 0.5f, rim_sat = 0.35f;
 #ifndef __vita__
     if (getenv("GHV_FLATLIT"))
-        side_k = hemi_k = 0;            // tests: lit as before
+        side_k = hemi_k = side_sat = rim_sat = 0;    // tests: lit as before
 #endif
     float fill = d->fill < 0 ? 0 : d->fill > 1 ? 1 : d->fill, lift = 1 - fill;
     // the shine: half way between the light and the eye (Blinn), the light's colour at the vertex's height
@@ -2996,10 +2996,12 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
     float tint[3] = {(d->tint & 255) / 255.0f, ((d->tint >> 8) & 255) / 255.0f, ((d->tint >> 16) & 255) / 255.0f};
     float bot[3], span[3], rimc[3], sidec[3];
     for (int ch = 0; ch < 3; ch++) {
-        sidec[ch] = d->rim[ch] * (d->rim_k < 1 ? d->rim_k : 1) * tint[ch] * 255;
+        // (half of it white: the show's full colour on the shadow side turned skin lavender under a purple show)
+        float rl = (d->rim[0] + d->rim[1] + d->rim[2]) / 3;
+        sidec[ch] = (d->rim[ch] * (1 - side_sat) + rl * side_sat) * (d->rim_k < 1 ? d->rim_k : 1) * tint[ch] * 255;
         bot[ch] = d->bot[ch] * tint[ch] * 255;
         span[ch] = (d->top[ch] - d->bot[ch]) * tint[ch] * 255 / CELL_H;
-        rimc[ch] = d->rim[ch] * d->rim_k * 255;
+        rimc[ch] = (d->rim[ch] * (1 - rim_sat) + rl * rim_sat) * d->rim_k * 255;
 #ifndef __vita__
     if (getenv("GHV_NORIM"))
         rimc[0] = rimc[1] = rimc[2] = 0;

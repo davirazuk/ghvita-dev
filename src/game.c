@@ -5785,10 +5785,17 @@ static void draw_band(double beat)
                     spot[c] = lum * ((1 - tw) + tw * G.stage_col[c] / fmaxf(wash, 0.05f));
                 if (G.miss_pulse <= 0.15f || r != me)
                     tint = col3(spot, 1);
+#ifndef __vita__
+                float flat_off = getenv("GHV_FLATLIT") ? 0 : 1;
+#else
+                const float flat_off = 1;
+#endif
                 for (int c = 0; c < 3; c++) {
                     // (World Tour: the band bright against its dark room; the show's colour on them 0.16 -> 0.26, the
                     // light from below 0.6 -> 0.68: "on stage lighting too weak")
-                    d3.top[c] = (night ? 1.04f : 1.14f) + G.key_col[c] * 0.26f * show + G.tesla_flash * (c == 2 ? 0.5f : 0.3f);
+                    // (a touch warm, as a stage's tungsten key is: under the show's colour faces read grey, not skin)
+                    static const float warm[3] = {0.04f, 0.01f, -0.04f};
+                    d3.top[c] = (night ? 1.04f : 1.14f) + warm[c] * flat_off + G.key_col[c] * 0.26f * show + G.tesla_flash * (c == 2 ? 0.5f : 0.3f);
                     d3.bot[c] = (night ? 0.68f : 0.94f) + G.tesla_flash * (c == 2 ? 0.3f : 0.15f);
                     d3.rim[c] = G.sp_active ? 0.35f + 0.65f * G.key_col[c] * 0.3f : G.key_col[c];
                 }
