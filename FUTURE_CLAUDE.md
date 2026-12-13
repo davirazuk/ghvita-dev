@@ -1974,3 +1974,4 @@ Rendered on Hangar 18 (custom chart; New York venue) at 2560x1600, hidden + mute
   Band3DHands.own_w/wg now carry the groove's own weight (pre_strum.wb) in moments; layers and R blend ga..gb by it.
   GHV_MOMENTSTEPS = old. Bone 8: max 27 -> 16 deg/frame, out-and-back events 23 -> 11 a minute (left: the moment's
   own motion and its fade-outs). Full song: 0 sane flags, stand 0 slides, elbow out-and-back 3 -> 2.
+- Smoke test passed (9 ok), WASM build 90; released.
