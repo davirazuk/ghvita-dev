@@ -1986,3 +1986,22 @@ Rendered on Hangar 18 (custom chart; New York venue) at 2560x1600, hidden + mute
   (= normal play). Strum stroke: fixed-speed with dead stops -> critically damped spring, full size (1.3..2.0).
   Strum IK frames on the groove's Catmull-Rom curve. Soft reach near straight. Old: GHV_GROOVEPOLE, GHV_LAYERPOLE,
   GHV_LINSTRUM (or GHV_BIGSTRUM), GHV_STRUMLINEAR, GHV_HARDREACH.
+- LIGHTING (9c042a3): the Star Power white-out was lightning glows near the lens, bloom x4 with no threshold, goth's
+  stained-glass flipbook blooming and the SP ambient up to 1.5. Fixed each; old: GHV_TESLABIG, GHV_SPBLOOM,
+  GHV_FXBLOOM, GHV_AMBCAP=99, GHV_RIMALL; GHV_NOTESLA test.
+- MISTAKE TO KNOW: v948's "stand pin" used bones 112-121 of the singer, which have NO geometry. The real stand is
+  122 base / 123 pole / 124 clip / 125 mic, and it kept sliding 24-28 m a song. Now (1f075da) the stand base is
+  pinned at pose level (all bones moved so 122 stays where frame 0 put it); smoothing/foot-lock skip 122..124 (+125
+  when the mic sits in the clip). Old: GHV_STANDFREE. bcen[] = each bone's bind centroid (use it for positions, M[b]
+  translations are not joints).
+- SINGER MIC: mic_to_mouth() (d->mic_up from bp->mic while singing) moves the hand holding the mic so the mic sits
+  9 cm in front of the jaw, arm by IK with its own elbow. Prayer: mic-mouth median 0.33 -> 0.16 m, stand travel
+  27.8 -> 1.7 m. Old: GHV_NOMICUP; log GHV_MICLOG (scratch vox2.py).
+- SPIN JUMPS back (user: "don't remove stuff, make it right"); GHV_NOSPINS skips them. carry_keep(D): the chart's
+  hand layers and strum IK fade out as the body turns 30..60 deg from the capture (they were forced onto a spinning
+  body). Old: GHV_SPINARMS. Spin swing events 5 -> 2 in overdrive.
+- VENUE RIG LIGHT: ls_light_at() sums the World Tour venue's point/spot/dir lights at each member's mark (+1.3 m);
+  their colour is 30% of the band's key, the level +-half a stop against its own average, the key turned toward the
+  lamps (kept 0.35 to the lens) or, from behind, into the rim. Old: GHV_NORIGLIT; log GHV_RIGLOG.
+- NEXT: contact shadows per foot, depth haze on far members, more of the singer (head/eyes toward the crowd and the
+  camera, mic hand when not singing), procedural weight shifts tied to the song's sections.
