@@ -118,7 +118,7 @@ typedef struct {
     float walk, front;          // metres along the stage they've wandered, 1 out front for a solo
     float turn;                 // walking, a standee shows its edge a little
     // the 3D band's strum hand: 0 above the strings, 2 through them; where it's going; the stroke it last began
-    float strum_pos, strum_goal;
+    float strum_pos, strum_goal, strum_vel;
     double strum_for, strum_last;
     // the 3D drummer: the frame a stroke began from (another drum's stroke ended somewhere else: he snapped there), and
     // the frame shown last
@@ -5332,7 +5332,7 @@ static void draw_band(double beat)
                 // (the stroke a strum's size: the two poses are 21 cm apart at the hand, and 1.2 -> 2.0 crossed 17 cm
                 // of it in a frame or two on every note - the arm twitched at each one, "the guitarist arm wiggles".
                 // Now ~10 cm in about 70 ms, as a hand strums)
-                float STRUM_UP = 1.45f, STRUM_DOWN = 1.95f, STRUM_REST = 1.65f;
+                float STRUM_UP = 1.3f, STRUM_DOWN = 2.0f, STRUM_REST = 1.6f;
                 bool missed = r == me && G.miss_pulse > 0.5f;
                 float goal = bp->strum_goal, fast = 0.5f / 0.07f, slow = 2 / 0.25f, rate = fast;
 #ifndef __vita__
@@ -5357,10 +5357,32 @@ static void draw_band(double beat)
                     rate = slow;
                 }
                 bp->strum_goal = goal;
-                float step = rate * G.fstep / 60, gap = goal - bp->strum_pos;
-                bp->strum_pos += gap > step ? step : gap < -step ? -step : gap;
+                static int linstrum = -1;
+#ifndef __vita__
+                if (linstrum < 0)
+                    linstrum = getenv("GHV_LINSTRUM") != NULL || getenv("GHV_BIGSTRUM") != NULL;
+#else
+                linstrum = 0;
+#endif
+                if (linstrum) {
+                    float step = rate * G.fstep / 60, gap = goal - bp->strum_pos;
+                    bp->strum_pos += gap > step ? step : gap < -step ? -step : gap;
+                } else {
+                    // a hand's stroke: on a critically damped spring to the goal, speeding up and easing out, never past
+                    // it. At a fixed speed it set off and stopped dead, reversed in a frame: the arm ticked at every
+                    // note (the user's "the strum arm is wiggling"). Stiff enough to cross in ~60 ms for a strum, softer
+                    // back to rest
+                    float om = rate == slow ? 14.0f : 38.0f, h = G.fstep / 60 / 4;
+                    for (int it = 0; it < 4; it++) {
+                        float acc = om * om * (goal - bp->strum_pos) - 2 * om * bp->strum_vel;
+                        bp->strum_vel += acc * h;
+                        bp->strum_pos += bp->strum_vel * h;
+                    }
+                }
                 if (bp->strum_pos < STRUM_UP)
-                    bp->strum_pos = STRUM_UP;               // (never the wind-up pose, nor below the strings)
+                    bp->strum_pos = STRUM_UP, bp->strum_vel = fmaxf(bp->strum_vel, 0);   // (never the wind-up pose)
+                if (bp->strum_pos > 2)
+                    bp->strum_pos = 2, bp->strum_vel = fminf(bp->strum_vel, 0);          // (nor below the strings)
                 int s0 = 1;
                 d3.alt_a = d3.alt_b = alt3;
                 // the groove's steps (16 a bar; a song's own loop 48, every third of World Tour's frames)
@@ -5477,7 +5499,12 @@ static void draw_band(double beat)
             // its pose mixed over their own moves, in and out of it over a half second
             bool moment = false, moment_fading = false;
             int pre_fa = d3.fa, pre_fb = d3.fb;        // (the groove's frames, before a moment takes them over)
-            Band3DStrum pre_strum = {d3.fa, d3.fb, d3.fa2, d3.fb2, d3.wb, d3.w2, 0, d3.alt_a, d3.alt_b};
+            Band3DStrum pre_strum = {d3.fa, d3.fb, d3.fa2, d3.fb2, d3.wb, d3.w2, 0, d3.alt_a, d3.alt_b,
+                                     d3.spline, d3.fp, d3.fn, d3.fp2, d3.fn2};
+#ifndef __vita__
+            if (getenv("GHV_STRUMLINEAR"))
+                pre_strum.spline = false;       // tests: the moment's strum arm between steps in straight lines
+#endif
             if (r >= 1 && G.perf[r] && jump_f < 0 && G.t > 0 && disc_drum_bones(G.perf[r]) <= band3d_bones(m3)) {
                 float * live = band3d_live(m3);
                 float w = live ? disc_perf_pose(G.perf[r], G.t + BAND_LEAD, live) : 0;

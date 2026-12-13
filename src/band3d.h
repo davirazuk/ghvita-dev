@@ -39,6 +39,8 @@ typedef struct Band3DStrum {
     int fa, fb, fa2, fb2;
     float wb, w2, w;
     bool alt_a, alt_b;
+    bool spline;                // on the groove's curve: fp, fn (fp2, fn2) the frames either side
+    int fp, fn, fp2, fn2;
 } Band3DStrum;
 
 typedef struct {

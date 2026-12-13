@@ -2304,7 +2304,9 @@ typedef struct {
 
 // two bones' reach from the body's shoulder (bicep: the body's upper arm, j: the arm's joints in the bind) to where the
 // arm B F H has its wrist, the elbow bent the way B F H's is
-static bool arm_ik(const float j[3][3], const float * B, const float * F, const float * H, const float bicep[12], ArmIK * k_)
+// (pole: the elbow out toward this point, not the layers' elbow; NULL: theirs)
+static bool arm_ik(const float j[3][3], const float * B, const float * F, const float * H, const float bicep[12], ArmIK * k_,
+                   const float * arm_pole)
 {
     float * b0 = k_->b0, * f0 = k_->f0, * h0 = k_->h0, * shoulder = k_->shoulder;
     xf(B, j[0], b0);
@@ -2324,6 +2326,21 @@ static bool arm_ik(const float j[3][3], const float * B, const float * F, const 
     // out of reach: the hand as near as the arm goes (straight but for a hair), short of the neck
     float lo = fabsf(a - b) * 1.001f + 1e-4f, hi = (a + b) * 0.999f;
     float Lc = L < lo ? lo : L > hi ? hi : L;
+    // the last stretch to a straight arm eased in (a "soft" reach): near straight, a millimetre more or less of the
+    // hand's way swung the elbow centimetres (the triangle's height goes as a square root there), and an arm reaching
+    // for the strings in a moment flicked its elbow about every frame (the user's "strum arm is wiggling")
+    static int hardreach = -1;
+#ifndef __vita__
+    if (hardreach < 0)
+        hardreach = getenv("GHV_HARDREACH") != NULL;
+#else
+    hardreach = 0;
+#endif
+    if (!hardreach) {
+        float soft = (a + b) * 0.1f, knee = (a + b) - soft;
+        if (L > knee)
+            Lc = knee + soft * (1 - expf(-(L - knee) / soft)) * 0.97f;
+    }
     float u[3] = {d[0] / L, d[1] / L, d[2] / L};
     for (int k = 0; k < 3; k++)
         k_->h1[k] = shoulder[k] + u[k] * Lc;
@@ -2331,7 +2348,8 @@ static bool arm_ik(const float j[3][3], const float * B, const float * F, const 
     // the elbow: as far along as the triangle puts it, out to the side the layers' elbow is
     float x = (a * a + Lc * Lc - b * b) / (2 * Lc), hh = a * a - x * x;
     hh = hh > 0 ? sqrtf(hh) : 0;
-    float pe[3] = {f0[0] - shoulder[0], f0[1] - shoulder[1], f0[2] - shoulder[2]};
+    const float * pole = arm_pole ? arm_pole : f0;
+    float pe[3] = {pole[0] - shoulder[0], pole[1] - shoulder[1], pole[2] - shoulder[2]};
     float pd = pe[0] * u[0] + pe[1] * u[1] + pe[2] * u[2];
     for (int k = 0; k < 3; k++)
         pe[k] -= u[k] * pd;
@@ -2370,7 +2388,7 @@ static void arm_ik_move(float * o, const ArmIK * k, int g)
 // and where the body's own pose (a moment's capture, a song's loop) has the shoulder somewhere the layers' groove didn't,
 // the arm came away from it ("the guitarist's arm gets ripped off": a whole upper arm's length in solos). Two bones'
 // reach from the shoulder to where the layers want the hand, the elbow bent the way theirs is; the hand keeps its turn
-static void arm_attach(Band3D * m, float (*LS)[12], const float bicep[12])
+static void arm_attach(Band3D * m, float (*LS)[12], const float bicep[12], const float * fore)
 {
     if (m->lgrp_of != m->layer[0])
         arm_groups(m);
@@ -2379,7 +2397,10 @@ static void arm_attach(Band3D * m, float (*LS)[12], const float bicep[12])
     if (m->arm_ok < 0 || (m->lgrp[0] < 0 && m->lgrp[1] < 0))
         return;
     ArmIK k;
-    if (!arm_ik((const float (*)[3])m->arm_j, LS[ARM_BICEP], LS[ARM_FOREARM], LS[ARM_PALM], bicep, &k))
+    float pole[3];
+    if (fore)
+        xf(fore, m->arm_j[1], pole);
+    if (!arm_ik((const float (*)[3])m->arm_j, LS[ARM_BICEP], LS[ARM_FOREARM], LS[ARM_PALM], bicep, &k, fore ? pole : NULL))
         return;
     for (int l = 0; l < m->lbones; l++)
         if (m->lgrp[l] >= 0)
@@ -2464,7 +2485,23 @@ static void strum_arm(Band3D * m, const Band3DDraw * d, float (*M)[12])
     const float * A2 = frame_mats(m, d, s->alt_a, s->fa2), * B2 = frame_mats(m, d, s->alt_b, s->fb2);
     float wb = s->wb < 0 ? 0 : s->wb > 1 ? 1 : s->wb, w2 = s->w2 < 0 ? 0 : s->w2 > 1 ? 1 : s->w2;
     float c[4] = {(1 - wb) * (1 - w2), (1 - wb) * w2, wb * (1 - w2), wb * w2};
-#define GROOVE(b_, k_) (A[(b_) * 12 + (k_)] * c[0] + A2[(b_) * 12 + (k_)] * c[1] + B[(b_) * 12 + (k_)] * c[2] + B2[(b_) * 12 + (k_)] * c[3])
+    // on the groove's own curve (Catmull-Rom, as the body's frames are), not straight from step to step: a corner at
+    // every one of the 48 steps a bar, the arm's way turning 24 times a second
+    const float * P = A, * N = B, * P2 = A2, * N2 = B2;
+    float q[4] = {0, 1 - wb, wb, 0};
+    if (s->spline) {
+        float t = wb, t2 = t * t, t3 = t2 * t;
+        q[0] = (-t3 + 2 * t2 - t) * 0.5f;
+        q[1] = (3 * t3 - 5 * t2 + 2) * 0.5f;
+        q[2] = (-3 * t3 + 4 * t2 + t) * 0.5f;
+        q[3] = (t3 - t2) * 0.5f;
+        P = frame_mats(m, d, s->alt_a, s->fp), N = frame_mats(m, d, s->alt_b, s->fn);
+        P2 = frame_mats(m, d, s->alt_a, s->fp2), N2 = frame_mats(m, d, s->alt_b, s->fn2);
+    }
+    (void)c;
+#define GROOVE(b_, k_)                                                                                                 \
+    (((P[(b_) * 12 + (k_)] * q[0] + A[(b_) * 12 + (k_)] * q[1] + B[(b_) * 12 + (k_)] * q[2] + N[(b_) * 12 + (k_)] * q[3]) * (1 - w2)) + \
+     ((P2[(b_) * 12 + (k_)] * q[0] + A2[(b_) * 12 + (k_)] * q[1] + B2[(b_) * 12 + (k_)] * q[2] + N2[(b_) * 12 + (k_)] * q[3]) * w2))
     float G[12], D[12];
     for (int k = 0; k < 12; k++)
         G[k] = GROOVE(GUITAR_BODY, k);
@@ -2485,7 +2522,19 @@ static void strum_arm(Band3D * m, const Band3DDraw * d, float (*M)[12])
     }
 #undef GROOVE
     ArmIK ik;
-    if (!arm_ik((const float (*)[3])m->rarm_j, S[0], S[1], S[2], M[RARM_BICEP], &ik))
+    // the elbow out the way the moment's own is (its capture's arm moves smoothly): the groove's elbow, carried onto a
+    // shoulder somewhere else, lay near the line from the shoulder to the hand, and which side it bent flicked about
+    // frame to frame (the user's "the strum arm is wiggling")
+    float own_elbow[3];
+    xf(M[RARM_BICEP + 1], m->rarm_j[1], own_elbow);
+    static int groovepole = -1;
+#ifndef __vita__
+    if (groovepole < 0)
+        groovepole = getenv("GHV_GROOVEPOLE") != NULL;
+#else
+    groovepole = 0;
+#endif
+    if (!arm_ik((const float (*)[3])m->rarm_j, S[0], S[1], S[2], M[RARM_BICEP], &ik, groovepole ? NULL : own_elbow))
         return;
     float w = s->w > 1 ? 1 : s->w;
     for (int i = 0; i < n; i++) {
@@ -2677,7 +2726,22 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
                 if (w2 > 0)
                     bi[k] = bi[k] * (1 - w2) + BODY2(ARM_BICEP, k) * w2;
             }
-            arm_attach(m, LS, bi);
+            // in a moment, the elbow out the way the capture's own is (as the strum arm's): the layers' elbow, carried
+            // onto the capture's shoulder, could lie near the shoulder-to-hand line and flick side to side
+            float fo[12];
+            for (int k = 0; k < 12; k++) {
+                fo[k] = BODY(ARM_FOREARM, k);
+                if (w2 > 0)
+                    fo[k] = fo[k] * (1 - w2) + BODY2(ARM_FOREARM, k) * w2;
+            }
+            static int fretpole = -1;
+#ifndef __vita__
+            if (fretpole < 0)
+                fretpole = getenv("GHV_LAYERPOLE") == NULL;
+#else
+            fretpole = 1;
+#endif
+            arm_attach(m, LS, bi, hd->own_w && fretpole ? fo : NULL);
 #ifndef __vita__
             if (getenv("GHV_ARMDBG") && m->arm_ok > 0) {
                 float a_[3], b_[3];
