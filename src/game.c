@@ -258,6 +258,7 @@ static struct {
     int cine_solo0;             // the two-bar slot your solo's close-ups started on
     double cine_t0, cine_len;
     float cine_side, cine_fade, cine_aim[3];
+    double fret_bad_t;          // when the fret close-up's hand last left the neck's work (over the head, flying)
     double cam_key;             // the shot cam_push belongs to (in G: the jumbotron's pass, kept and put back, changed
                                 // it every frame when a static, and the main close shot's pull-back was lost each frame)
     float cam_push;             // metres the close shot's lens is pulled back along its line, out of the one it's on
@@ -1082,11 +1083,11 @@ static CineShot cine_shots[CS_COUNT] = {   // not const: GHV_SHOTDEF (tests) ret
     [CS_MEDIUM] = {1, 0.02f, 1.58f, 1.38f, 30, 20, -3, -2, 2.20f, 0.25f, 0.40f},    // guitarist_closeup
     [CS_HERO] = {2, 0.0f, 2.30f, 2.05f, 38, 24, -20, -16, 2.6f, 0.21f, 0.46f},      // from the floor, legs long
     [CS_FACE] = {0, 0.07f, 1.25f, 1.12f, -28, -18, -20, -16, 1.40f, 0.50f, 0.30f},  // singer_closeup (mirrored side)
-    [CS_NECK] = {1, -0.06f, 1.28f, 1.12f, -30, -18, -2, 2, 2.9f, 0.23f, 0.40f},    // from the neck's side
+    [CS_NECK] = {1, -0.06f, 1.45f, 1.28f, -30, -18, -2, 2, 2.9f, 0.23f, 0.40f},    // from the neck's side
     [CS_DRUMS] = {0, 0.08f, 1.48f, 1.32f, 38, 26, 16, 12, 3.0f, 0.27f, 0.34f},    // drummer_closeup: from a little above the cymbals (at 6-3 degrees the crash sat across her face, 2026-12-11), the sticks and the hands still read
     [CS_LINE] = {2, 0.25f, 5.0f, 4.5f, 10, -6, -8, -6, 8.0f, 0.50f, 0.27f},         // the whole band strung across
     [CS_WAIST] = {1, -0.10f, 1.68f, 1.52f, 61, 40, -15, -11, 1.90f, 0.25f, 0.40f},  // bassist_closeup
-    [CS_FRET] = {3, 0.0f, 0.66f, 0.56f, -48, -34, -9, -5, 1.55f, 0.70f, 0.40f},      // the fret hand at work (beside the board's gems)
+    [CS_FRET] = {3, 0.0f, 0.66f, 0.56f, 24, 36, 16, 19, 1.55f, 0.70f, 0.40f},       // the fret hand at work (beside the board's gems): from the front and above, down onto the neck (from -48..-34 and below, the lens saw the legs and the guitar's back, the hand behind the highway - swept on solos, 2026-12-13)
 };
 
 // where each stands in the band-line shot (metres: x across the stage, y up, z toward the audience)
@@ -3067,8 +3068,25 @@ static void cine_direct(double beat, bool solo)
                 int slot = (int)floor(beat / 8);
                 if (solo_slot < 0)
                     G.cine_solo0 = slot;
-                bool ours = ((slot - G.cine_solo0) & 1) == 0;
-                int sshot = sp == 0 ? CS_DRUMS : sp == 1 ? CS_FACE : CS_NECK;
+                // all of it on the soloist (the track's shots in between went to the drummer and the crowd in the
+                // middle of the solo): the fret hand close, then the neck and the player, by turns
+                bool ours = true;
+                int sshot = sp == 0 ? CS_DRUMS : sp == 1 ? CS_FACE : ((slot - G.cine_solo0) & 1) ? CS_NECK : CS_FRET;
+                if (sshot == CS_FRET && !band3d_has_hands(G.band3d[sp]))
+                    sshot = CS_NECK;
+                static int fallback_slot = -1;
+                if (sshot == CS_FRET && G.cine_shot == CS_FRET && G.fret_bad_t > 0 && G.t >= G.fret_bad_t && G.t - G.fret_bad_t < 0.1)
+                    fallback_slot = slot;
+                if (sshot == CS_FRET && fallback_slot == slot) {
+                    sshot = CS_NECK;
+                    if (G.cine_shot == CS_FRET) {
+                        G.cine_fade = 1;            // (a cut to it)
+                        G.cine_t0 = beat;
+#ifndef __vita__
+                        plat_log("cine: solo fret hand off the neck at %.2f: the neck shot", G.t);
+#endif
+                    }
+                }
                 if (slot != solo_slot) {
                     solo_slot = slot;
                     if (ours) {
@@ -3517,7 +3535,7 @@ static CineCam cine_cam_raw(double beat)
     float sx = G.cine_shot == CS_LINE || G.cine_shot == CS_FACE ? cs->sx
                : side > 0 ? 1 - cs->sx : cs->sx;
     if (G.cine_shot == CS_NECK)
-        sx = side > 0 ? 0.62f : 0.38f;  // (aimed at the hand and the chest together: near the middle)
+        sx = side > 0 ? 0.57f : 0.43f;  // (at 0.62 the body ran off the picture's edge)  // (aimed at the hand and the chest together: near the middle)
     if (G.cine_shot == CS_FACE)
         sx = side > 0 ? 0.74f : 0.26f;  // beside the board: over its top they were a head behind it, the body hidden
     if (G.cine_shot == CS_FRET)
@@ -5976,6 +5994,28 @@ static void draw_band(double beat)
                             for (int c = 0; c < 3; c++)
                                 at[c] = palm[c];
                             at[1] += 0.03f;
+                            // the hand off the neck's work: up over the head (the guitar raised) or flying (a kick, a
+                            // swing) - the lens eases after it, and the picture was legs and a skirt. Told to the
+                            // solo's director, which goes to the neck shot for the rest of its two bars
+                            float head[3];
+                            static float was[3];
+                            static double was_t = -1;
+                            band3d_anchor(m3, &d3, 0, head);
+                            float dt_ = (float)(G.t - was_t), sp_ = 0;
+                            if (was_t >= 0 && dt_ > 0.005f && dt_ < 0.2f)
+                                sp_ = sqrtf((palm[0] - was[0]) * (palm[0] - was[0]) + (palm[1] - was[1]) * (palm[1] - was[1]) +
+                                            (palm[2] - was[2]) * (palm[2] - was[2])) / dt_;
+                            memcpy(was, palm, sizeof(was));
+                            was_t = G.t;
+                            // (a quarter second's average: the hand sliding along the neck in a run is quick too)
+                            static float avg;
+                            avg += (sp_ - avg) * fminf(1, dt_ / 0.25f);
+#ifndef __vita__
+                            if (getenv("GHV_FRETLOG"))
+                                fprintf(stderr, "fret t%.2f speed %.2f avg %.2f above %.2f\n", G.t, sp_, avg, palm[1] - head[1]);
+#endif
+                            if (palm[1] > head[1] - 0.05f)       // (speed told nothing: a run along the neck is as quick as a kick)
+                                G.fret_bad_t = G.t;
                         } else {
                             band3d_anchor(m3, &d3, 1, at);
                             at[1] += cs->up;

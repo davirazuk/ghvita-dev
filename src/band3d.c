@@ -2846,7 +2846,31 @@ static void mic_to_mouth(Band3D * m, const Band3DDraw * d, float (*M)[12])
 // on its shoulder, the mic brought to the mouth turned the arm's own bones and left their helpers where the frame had
 // them - the skin they hold torn between (the upper arm's helper 140 degrees off the bicep on the strum arm, the user:
 // "you somehow managed to break the guitarist's arm"). GHV_NOHELPERS: as before
-static void helpers_follow(Band3D * m, float (*M)[12])
+// World Tour's arm helpers and the bone each rides on: the upper arms' (21, 23 on 8; 22, 24 on 12), the forearms'
+// twists (27 on 9, 28 on 13), the hips' (29, 30 on 1)
+static const uint8_t helper_pair[8][2] = {{21, 8}, {23, 8}, {22, 12}, {24, 12}, {27, 9}, {28, 13}, {29, 1}, {30, 1}};
+
+// o = inverse(S) * H (3x4 affine): H's place on S
+static bool rel34(const float S[12], const float H[12], float o[12])
+{
+    float a = S[0], b = S[1], c = S[2], d = S[4], e = S[5], f = S[6], g = S[8], h = S[9], i = S[10];
+    float det = a * (e * i - f * h) - b * (d * i - f * g) + c * (d * h - e * g);
+    if (fabsf(det) < 1e-12f)
+        return false;
+    float id = 1 / det;
+    float R[9] = {(e * i - f * h) * id, (c * h - b * i) * id, (b * f - c * e) * id,
+                  (f * g - d * i) * id, (a * i - c * g) * id, (c * d - a * f) * id,
+                  (d * h - e * g) * id, (b * g - a * h) * id, (a * e - b * d) * id};
+    float t[3] = {H[3] - S[3], H[7] - S[7], H[11] - S[11]};
+    for (int r = 0; r < 3; r++) {
+        for (int k = 0; k < 3; k++)
+            o[r * 4 + k] = R[r * 3] * H[k] + R[r * 3 + 1] * H[4 + k] + R[r * 3 + 2] * H[8 + k];
+        o[r * 4 + 3] = R[r * 3] * t[0] + R[r * 3 + 1] * t[1] + R[r * 3 + 2] * t[2];
+    }
+    return true;
+}
+
+static void helpers_follow(Band3D * m, float (*M)[12], const float (*rel)[12])
 {
     static int off = -1;
 #ifndef __vita__
@@ -2883,6 +2907,16 @@ static void helpers_follow(Band3D * m, float (*M)[12])
     for (int b = 15; b < 33; b++)
         if (m->copy_of[b] >= 0)
             memcpy(M[b], M[m->copy_of[b]], sizeof(M[b]));
+    // World Tour's skeleton: every arm helper carried on its bone as the clip had it - not only the exact copies
+    // (a singer's are a few degrees off theirs: none were learned, and the mic reach turned his upper arm 170
+    // degrees off its helper - the torn shoulder, "singer's arm is still broken")
+    if (rel)
+        for (int i = 0; i < 8; i++) {
+            int h = helper_pair[i][0], sb = helper_pair[i][1];
+            if (m->copy_of[h] >= 0)
+                continue;
+            mat_mul34(M[sb], rel[i], M[h]);
+        }
 }
 
 // The forearm's twist shared out. World Tour's skeleton has a helper on each forearm (27 the left's, 28 the right's)
@@ -2938,15 +2972,27 @@ static void forearm_twist(Band3D * m, float (*M)[12], double stamp)
             continue;
         for (int c = 0; c < 3; c++)
             a[c] /= al;
-        float qw = sqrtf(fmaxf(0, 1 + R[0] + R[4] + R[8])) * 0.5f;
-        float qv[3] = {R[7] - R[5], R[2] - R[6], R[3] - R[1]};
-        float s4 = qw > 1e-4f ? 0.25f / qw : 0;
-        if (qw <= 1e-4f)
-            continue;                       // (half a turn: no telling which way)
-        for (int c = 0; c < 3; c++)
-            qv[c] *= s4;
+        // the turn as a quaternion, from whichever of its four parts is largest (Shepperd): from w alone, half a
+        // turn (w near 0) was skipped and the helper fell back to no twist for that frame - the fret wrist's
+        // 90-degree snap whenever the hand's roll passed 180
+        float qw, qv[3], tr = R[0] + R[4] + R[8];
+        if (tr > R[0] && tr > R[4] && tr > R[8]) {
+            float sq = sqrtf(fmaxf(1e-12f, 1 + tr)) * 2;
+            qw = 0.25f * sq, qv[0] = (R[7] - R[5]) / sq, qv[1] = (R[2] - R[6]) / sq, qv[2] = (R[3] - R[1]) / sq;
+        } else if (R[0] > R[4] && R[0] > R[8]) {
+            float sq = sqrtf(fmaxf(1e-12f, 1 + R[0] - R[4] - R[8])) * 2;
+            qw = (R[7] - R[5]) / sq, qv[0] = 0.25f * sq, qv[1] = (R[1] + R[3]) / sq, qv[2] = (R[2] + R[6]) / sq;
+        } else if (R[4] > R[8]) {
+            float sq = sqrtf(fmaxf(1e-12f, 1 + R[4] - R[0] - R[8])) * 2;
+            qw = (R[2] - R[6]) / sq, qv[0] = (R[1] + R[3]) / sq, qv[1] = 0.25f * sq, qv[2] = (R[5] + R[7]) / sq;
+        } else {
+            float sq = sqrtf(fmaxf(1e-12f, 1 + R[8] - R[0] - R[4])) * 2;
+            qw = (R[3] - R[1]) / sq, qv[0] = (R[2] + R[6]) / sq, qv[1] = (R[5] + R[7]) / sq, qv[2] = 0.25f * sq;
+        }
         float along = qv[0] * a[0] + qv[1] * a[1] + qv[2] * a[2];
-        float th = 2 * atan2f(along, qw);   // the roll, radians
+        bool fresh0 = m->tw_t[side] <= 0 || fabs(stamp - m->tw_t[side]) > 0.25;
+        // (no roll to read: a half turn sideways, the axis anywhere - the last frame's roll kept)
+        float th = fabsf(along) < 1e-4f && fabsf(qw) < 1e-4f ? (fresh0 ? 0 : m->tw_prev[side]) : 2 * atan2f(along, qw);
         if (th > 3.14159265f)
             th -= 6.2831853f;
         if (th < -3.14159265f)
@@ -3193,6 +3239,23 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
         else
             for (int k = 0; k < 12; k++)
                 M[b][k] = BODY(b, k);
+    }
+    // the arm helpers' place on their arm bones as the clip has them (before any reach, lift or IK moves the arm):
+    // put back on the moved arm after all posing (helpers_follow)
+    float hrel[8][12];
+    bool hrel_ok = false;
+    if (m->nbones == 128) {
+        hrel_ok = true;
+        for (int i = 0; i < 8; i++) {
+            int h = helper_pair[i][0], sb = helper_pair[i][1];
+            float S[12], H[12];
+            for (int k = 0; k < 12; k++) {
+                S[k] = w2 > 0 ? BODY(sb, k) * (1 - w2) + BODY2(sb, k) * w2 : BODY(sb, k);
+                H[k] = w2 > 0 ? BODY(h, k) * (1 - w2) + BODY2(h, k) * w2 : BODY(h, k);
+            }
+            if (!rel34(S, H, hrel[i]))
+                hrel_ok = false;
+        }
     }
     if (d->strum.w > 0 && m->nbones == 128 && m->mats) {
         static int nostrum = -1;
@@ -3736,7 +3799,7 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
         if (nofar == 2)
             fprintf(stderr, "far? ppm %.0f w %.2f -> lod %d\n", d->ppm, w, lod);
     }
-    helpers_follow(m, M);
+    helpers_follow(m, M, hrel_ok ? (const float (*)[12])hrel : NULL);
     forearm_twist(m, M, d->stamp);
     const B3Mesh * mesh = &m->lod[lod];
     float * o = m->pose[buf];
@@ -3958,7 +4021,7 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
         static int wl = -1;
         if (wl < 0)
             wl = getenv("GHV_WRISTLOG") != NULL;
-        if (wl && m->nbones >= 128 && (strstr(m->name, "guitarist") || strstr(m->name, "bassist"))) {
+        if (wl && m->nbones >= 128 && (strstr(m->name, "guitarist") || strstr(m->name, "bassist") || strstr(m->name, "vocal"))) {
             static const int pr[8][2] = {{8, 9}, {9, 10}, {12, 13}, {13, 14}, {9, 27}, {13, 28}, {8, 21}, {12, 22}};
             fprintf(stderr, "wrist %s t%.3f fa%d", m->name, d->stamp, d->fa);
             for (int k = 0; k < 8; k++) {
