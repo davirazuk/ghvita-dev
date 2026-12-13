@@ -29,6 +29,8 @@ int ls_housings(float (*out)[3], int max);
 void ls_ambient(float out[3]);
 // a light's colour x intensity and falloff now (index as the file lists them); false: off or none
 int ls_light_count(void);
+// the rig's light reaching p (the venue's metres): colour x intensity summed, and the unit way toward it
+void ls_light_at(const float p[3], float col[3], float dir[3]);
 bool ls_light(int i, float pos[3], float col[3], float * a0, float * a1, int * type);
 // a World Tour song's own lightshow, when the import found the chart's song on the disc
 bool ls_song(const char * title, const char * artist);

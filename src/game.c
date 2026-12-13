@@ -1500,12 +1500,13 @@ static void plan_moments(const Song * song)
         for (int i = 0; i < n; i++) {
             // not Jimi Hendrix's (he plays left-handed: the guitar the wrong way round on anyone else), nor a long one
             // (a whole verse of somebody's song is that song's, not a moment)
-            // nor the spin jump: the guitar swung round the body while the hands stay on our neck and strum - the
-            // arms flailing about at 3-4 m/s for its whole 3-4 s (the user: "the arms just start swinging")
-            bool spin = strstr(tmp[i].name, "spinjump") != NULL;
+            // (the spin jump is back - the user: "don't remove stuff, just make stuff right": the arms flailed in it
+            // because the chart's hands were held on as the guitar swung round; band3d's carry_keep now lets the
+            // move's own arms take the guitar round. GHV_NOSPINS leaves it out, as for a while it was)
+            bool spin = false;
 #ifndef __vita__
-            if (getenv("GHV_SPINS"))
-                spin = false;           // tests: as before
+            if (getenv("GHV_NOSPINS"))
+                spin = strstr(tmp[i].name, "spinjump") != NULL;
 #endif
             if (strstr(tmp[i].name, "purplehaze") || strstr(tmp[i].name, "windcries") || strstr(tmp[i].name, "jimi") ||
                 tmp[i].len_ms > 12000 || spin)
@@ -5291,6 +5292,7 @@ static void draw_band(double beat)
                 } else if (open < 0)
                     open = 0.3f + 0.4f * fabsf(sinf((float)(phase * 3.14159265 * 4)));
                 d3.mouth = open * bp->mic;
+                d3.mic_up = bp->mic * bp->mic * (3 - 2 * bp->mic);
 #ifndef __vita__
                 if (getenv("GHV_NOMOUTH"))
                     d3.mouth = 0;           // tests: the capture's own jaw only
@@ -5940,6 +5942,72 @@ static void draw_band(double beat)
                 d3.fill = night ? 0.45f : 0.4f;      // (0.2: half of every face black)
                 d3.spec = night ? 0.55f : 0.35f;
                 d3.rim_k = cfg.light_fx ? 0 : (night ? 1.55f : 0.9f) * (0.65f + 0.6f * on_beat * G.band_loud);
+                // lit by the venue's own rig where they stand: its lamps' colour on them and the key from where
+                // they hang (the footlights below, a spot overhead, the side washes), brighter under a lamp and
+                // darker between, as the room round them is. A fixed studio key whatever the stage did read as a
+                // band pasted on the picture (the user: "they seem like they are just being rendered on a flat
+                // background ... they don't feel like they're part of the venue")
+#ifndef __vita__
+                bool rig_lit = !getenv("GHV_NORIGLIT");
+#else
+                const bool rig_lit = true;
+#endif
+                if (night && rig_lit && ls_ready()) {
+                    static float rig_c[4][3], rig_d[4][3], rig_lvl[4];
+                    static double rig_t[4] = {-1e9, -1e9, -1e9, -1e9};
+                    float mk[3], rc[3], rd[3];
+                    cine_mark(r, mk);
+                    mk[1] += 1.3f;
+                    ls_light_at(mk, rc, rd);
+                    // followed, not snapped: a snapshot's blend is the show's own, a cut or a seek starts afresh
+                    float k = G.t - rig_t[r] > 0.5 || G.t < rig_t[r] ? 1 : 0.3f;
+                    rig_t[r] = G.t;
+                    float mx = 0;
+                    for (int c = 0; c < 3; c++) {
+                        rig_c[r][c] += (rc[c] - rig_c[r][c]) * k;
+                        rig_d[r][c] += (rd[c] - rig_d[r][c]) * k;
+                        mx = fmaxf(mx, rig_c[r][c]);
+                    }
+                    rig_lvl[r] = k >= 1 ? mx : rig_lvl[r] + (mx - rig_lvl[r]) * 0.01f;
+                    if (mx > 0.02f) {
+                        // brighter or darker than this spot usually is (a half stop either way at most), and the
+                        // lamps' colour a third of the light: a face stays a face under a purple show
+                        float rel = sqrtf(mx / fmaxf(rig_lvl[r], 0.05f));
+                        rel = rel < 0.75f ? 0.75f : rel > 1.25f ? 1.25f : rel;
+                        float sat = 0.3f;
+                        for (int c = 0; c < 3; c++) {
+                            float hue = rig_c[r][c] / mx;
+                            d3.top[c] *= rel * ((1 - sat) + sat * hue);
+                            d3.bot[c] *= 0.5f + 0.5f * rel;
+                        }
+                        float rt[3], upv[3], bk[3];
+                        band3d_cam_axes(&d3, rt, upv, bk);
+                        float kc[3] = {rig_d[r][0] * rt[0] + rig_d[r][1] * rt[1] + rig_d[r][2] * rt[2],
+                                       rig_d[r][0] * upv[0] + rig_d[r][1] * upv[1] + rig_d[r][2] * upv[2],
+                                       rig_d[r][0] * bk[0] + rig_d[r][1] * bk[1] + rig_d[r][2] * bk[2]};
+                        if (kc[2] < 0) {
+                            // most of it from behind them: their edges lit in the lamps' colour, the key as it was
+                            float b = fminf(1, -kc[2] * 1.5f);
+                            for (int c = 0; c < 3; c++)
+                                d3.rim[c] = d3.rim[c] * (1 - b) + (rig_c[r][c] / mx) * b;
+                            d3.rim_k *= 1 + 0.4f * b;
+                        } else {
+                            // the key turned toward the lamps, kept in front enough that a face isn't lost
+                            for (int c = 0; c < 3; c++)
+                                d3.key[c] = d3.key[c] * 0.4f + kc[c] * 0.6f;
+                            if (d3.key[2] < 0.35f)
+                                d3.key[2] = 0.35f;
+                            float kl = sqrtf(d3.key[0] * d3.key[0] + d3.key[1] * d3.key[1] + d3.key[2] * d3.key[2]);
+                            for (int c = 0; c < 3; c++)
+                                d3.key[c] /= kl;
+                        }
+#ifndef __vita__
+                        if (getenv("GHV_RIGLOG"))
+                            fprintf(stderr, "rig r%d t%.2f col %.2f %.2f %.2f lvl %.2f rel %.2f key %.2f %.2f %.2f\n", r, G.t,
+                                    rig_c[r][0], rig_c[r][1], rig_c[r][2], rig_lvl[r], rel, d3.key[0], d3.key[1], d3.key[2]);
+#endif
+                    }
+                }
             } else {
                 // on their mark in the venue's picture, seen as the picture was taken: from far off, 15 degrees down
                 d3.cx = m[0];

@@ -67,6 +67,7 @@ typedef struct {
     float rim[3], rim_k;        // the backlight's colour and how strong
     bool far;                   // small on the screen: the far body will do
     float mouth;                // the mouth this open, 0..1 (the singer singing)
+    float mic_up;               // the singer's mic brought to the mouth this much, 0..1 (singing)
     float nod;                  // the head nodded this far down (radians: the music's beat)
     float headyaw;              // and turned this far about the world's up (radians: looking about, alive)
     float headroll;             // and tilted this far (radians: a player's head cocked to the music)

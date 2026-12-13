@@ -341,6 +341,54 @@ void ls_ambient(float out[3])
         }
 }
 
+// the rig's light reaching a point (the venue's metres): its point lights and spots by their falloff (full to
+// attenstart, none past attenend; a spot only inside its cone), its directional ones whole. col: their colour x
+// intensity summed; dir: toward where most of it comes from (unit; 0 0 0 when none). The ambient light isn't in it
+void ls_light_at(const float p[3], float col[3], float dir[3])
+{
+    col[0] = col[1] = col[2] = 0;
+    float d3[3] = {0, 0, 0};
+    for (int i = 0; ls.ok && i < ls.nl; i++) {
+        const Light * L = &ls.light[i];
+        const LSet * s = &ls.lnow[i];
+        if (!ls.lon[i] || L->type == 2 || s->inten <= 0)
+            continue;
+        float w, v[3];
+        if (L->type == 3) {
+            w = 1;
+            for (int c = 0; c < 3; c++)
+                v[c] = -L->dir[c];
+        } else {
+            for (int c = 0; c < 3; c++)
+                v[c] = L->pos[c] - p[c];
+            float d = sqrtf(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+            if (d < 1e-3f)
+                continue;
+            for (int c = 0; c < 3; c++)
+                v[c] /= d;
+            w = d <= s->a0 ? 1 : d >= s->a1 || s->a1 <= s->a0 ? 0 : (s->a1 - d) / (s->a1 - s->a0);
+            if (L->type == 1) {
+                float cs = -(v[0] * L->dir[0] + v[1] * L->dir[1] + v[2] * L->dir[2]);
+                float k = (cs - 0.5f) / 0.37f;
+                k = k < 0 ? 0 : k > 1 ? 1 : k;
+                w *= k * k * (3 - 2 * k);
+            }
+        }
+        if (w <= 0)
+            continue;
+        float lum = 0;
+        for (int c = 0; c < 3; c++) {
+            col[c] += s->col[c] * s->inten * w;
+            lum += s->col[c] * s->inten * w;
+        }
+        for (int c = 0; c < 3; c++)
+            d3[c] += v[c] * lum;
+    }
+    float l = sqrtf(d3[0] * d3[0] + d3[1] * d3[1] + d3[2] * d3[2]);
+    for (int c = 0; c < 3; c++)
+        dir[c] = l > 1e-6f ? d3[c] / l : 0;
+}
+
 int ls_light_count(void)
 {
     return ls.ok ? ls.nl : 0;

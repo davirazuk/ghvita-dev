@@ -116,6 +116,11 @@ struct Band3D {
     float centre[2];            // where the loops' hips stand on average (x, z), each frame brought back over it
     float steady[3];            // the hips' stillest point in the model's space (steady_point): what's centred
     bool centred;
+    float bcen[128][3];         // each bone's own vertices' middle as bound (where it is: its matrix times this)
+    int bcen_ok;
+    int stand_ok;               // a singer's stand (bones 122-125) found: 1, none -1, not yet looked 0
+    bool mic_in_stand;          // (this pose: the mic in its clip, staying with the stand)
+    float stand_pin[3];         // where its base stands
     bool still[256];            // bones that never move in the main loop's frames (the mic stand): kept out of that
     double prev_t;
     int jaw, njaw;              // the jaw (the singer's mouth): its bone, the bones it carries, its joint and axis at rest
@@ -2425,6 +2430,32 @@ static bool mat_carry(const float C[12], const float R[12], float D[12])
     return true;
 }
 
+
+// how much of the chart's hands to keep against a move that turns the guitar away from the groove's (D: from the
+// groove's guitar to the move's): all of it to 30 degrees, none past 60. A spin jump swung the guitar round the body
+// while the hands were held to where the chart plays it - arms flailing (the user: "arms just start swinging"). With
+// the move's own arms there, World Tour's capture holds the guitar as it turns
+static float carry_keep(const float D[12])
+{
+    static int spinarms = -1;
+#ifndef __vita__
+    if (spinarms < 0)
+        spinarms = getenv("GHV_SPINARMS") != NULL;     // tests: the chart's hands whatever the move
+#else
+    spinarms = 0;
+#endif
+    if (spinarms)
+        return 1;
+    float n0 = sqrtf(D[0] * D[0] + D[4] * D[4] + D[8] * D[8]), n1 = sqrtf(D[1] * D[1] + D[5] * D[5] + D[9] * D[9]),
+          n2 = sqrtf(D[2] * D[2] + D[6] * D[6] + D[10] * D[10]);
+    if (n0 < 1e-4f || n1 < 1e-4f || n2 < 1e-4f)
+        return 1;
+    float c = (D[0] / n0 + D[5] / n1 + D[10] / n2 - 1) * 0.5f;
+    c = c < -1 ? -1 : c > 1 ? 1 : c;
+    float deg = acosf(c) * 57.29578f, k = (60 - deg) / 30;
+    return k < 0 ? 0 : k > 1 ? 1 : k * k * (3 - 2 * k);
+}
+
 static void mat_mul34(const float D[12], const float t[12], float o[12])
 {
     for (int r = 0; r < 3; r++) {
@@ -2507,6 +2538,9 @@ static void strum_arm(Band3D * m, const Band3DDraw * d, float (*M)[12])
         G[k] = GROOVE(GUITAR_BODY, k);
     if (!mat_carry(M[GUITAR_BODY], G, D))
         return;
+    float keep = carry_keep(D);
+    if (keep <= 0)
+        return;
     // the groove's arm and hand, carried with the guitar
     int bones[3 + 32], grp[3 + 32], n = 0;
     for (int g = 0; g < 3; g++)
@@ -2536,7 +2570,7 @@ static void strum_arm(Band3D * m, const Band3DDraw * d, float (*M)[12])
 #endif
     if (!arm_ik((const float (*)[3])m->rarm_j, S[0], S[1], S[2], M[RARM_BICEP], &ik, groovepole ? NULL : own_elbow))
         return;
-    float w = s->w > 1 ? 1 : s->w;
+    float w = (s->w > 1 ? 1 : s->w) * keep;
     for (int i = 0; i < n; i++) {
         arm_ik_move(S[i], &ik, grp[i]);
         float * o = M[bones[i]];
@@ -2546,6 +2580,8 @@ static void strum_arm(Band3D * m, const Band3DDraw * d, float (*M)[12])
 }
 
 static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch * sc);
+static void bcen_init(Band3D * m);
+static bool acc_ok(const Band3D * m, int b);
 
 #include <time.h>
 static double real_us(void)
@@ -2582,6 +2618,122 @@ static void pose_model(Band3D * m, const Band3DDraw * d, int buf, Scratch * sc)
     __atomic_add_fetch(&band3d_pose_n, 1, __ATOMIC_RELAXED);
     __atomic_add_fetch(&band3d_pose_verts, m->lod[m->posed_lod[buf]].total_v, __ATOMIC_RELAXED);
     band3d_pose_us += real_us() - t0;        // (a rough sum: two threads may add at once)
+}
+
+
+// The singer singing into the mic: the hand that holds it (World Tour's mic, bone 125) brought up by the arm (two
+// bones from the shoulder, the elbow out the way the pose's own is) until the mic is a hand's width in front of the
+// mouth, as much as d->mic_up. World Tour's loops and moves hold it anywhere from the chin to the belt - measured,
+// a third of a metre from the mouth half the time and within 20 cm one frame in a hundred: they sang to nothing (the
+// user: "the biggest issue is the vocalist", "I want it to feel like they're actually playing the song")
+static void mic_to_mouth(Band3D * m, const Band3DDraw * d, float (*M)[12])
+{
+    float w = d->mic_up > 1 ? 1 : d->mic_up;
+#ifndef __vita__
+    static int miclog = -1;
+    if (miclog < 0)
+        miclog = getenv("GHV_MICLOG") != NULL;
+#define MICWHY(s_) do { if (miclog) fprintf(stderr, "micup %s t%.3f %s\n", m->name, d->stamp, s_); } while (0)
+#else
+#define MICWHY(s_) do { } while (0)
+#endif
+    if (w <= 0.01f || m->nbones != 128 || !m->bcen_ok || !acc_ok(m, 125) || !acc_ok(m, 10) || !acc_ok(m, 14)) {
+        MICWHY("no mic");
+        return;
+    }
+    int jb = m->njaw && m->jaw >= 0 && m->jaw < 128 && acc_ok(m, m->jaw) ? m->jaw : 6;
+    float mouth[3], head[3], mic[3], hand[2][3];
+    xf(M[jb], m->bcen[jb], mouth);
+    xf(M[6], m->bcen[6], head);
+    xf(M[125], m->bcen[125], mic);
+    xf(M[10], m->bcen[10], hand[0]);
+    xf(M[14], m->bcen[14], hand[1]);
+    float dl = 0, dr = 0;
+    for (int c = 0; c < 3; c++)
+        dl += (mic[c] - hand[0][c]) * (mic[c] - hand[0][c]), dr += (mic[c] - hand[1][c]) * (mic[c] - hand[1][c]);
+    int side = dr < dl ? 1 : 0;
+    if ((side ? dr : dl) > 0.15f * 0.15f) {
+        MICWHY("not in hand");
+        return;                                 // (not in a hand: on the stand, or thrown)
+    }
+    // the face's way: from the head's middle (the hair behind it) to the mouth, level
+    float f[3] = {mouth[0] - head[0], 0, mouth[2] - head[2]}, fl = sqrtf(f[0] * f[0] + f[2] * f[2]);
+    if (fl < 1e-3f)
+        return;
+    f[0] /= fl, f[2] /= fl;
+    float tgt[3] = {mouth[0] + f[0] * 0.09f, mouth[1] - 0.03f, mouth[2] + f[2] * 0.09f};
+    float dv[3] = {(tgt[0] - mic[0]) * w, (tgt[1] - mic[1]) * w, (tgt[2] - mic[2]) * w};
+    float dd = dv[0] * dv[0] + dv[1] * dv[1] + dv[2] * dv[2];
+    if (dd < 0.005f * 0.005f || dd > 0.75f * 0.75f) {
+        MICWHY(dd > 0.1f ? "far" : "there");
+        return;                                 // (there already, or the move flings it far: left as it is)
+    }
+    int a = side ? RARM_BICEP : ARM_BICEP;
+    float (*j)[3];
+    if (side) {
+        if (!m->rarm_ok)
+            m->rarm_ok = arm_joints3(m, RARM_BICEP, m->rarm_j, "rarmjoints");
+        if (m->rarm_ok < 0) {
+            MICWHY("no right arm joints");
+            return;
+        }
+        j = m->rarm_j;
+    } else {
+        if (!m->arm_ok)
+            arm_joints(m);
+        if (m->arm_ok < 0) {
+            MICWHY("no left arm joints");
+            return;
+        }
+        j = m->arm_j;
+    }
+    // the bones that go with each part of the arm: its own, its twists (World Tour's helpers share its turn exactly),
+    // the hand's fingers (nearer this hand than the other) and the mic
+    float B0[12], F0[12], H0[12];
+    memcpy(B0, M[a], sizeof(B0));
+    memcpy(F0, M[a + 1], sizeof(F0));
+    memcpy(H0, M[a + 2], sizeof(H0));
+    int grp[128];
+    for (int b = 0; b < 128; b++) {
+        grp[b] = -1;
+        for (int g = 0; g < 3 && grp[b] < 0; g++) {
+            const float * R = g == 0 ? B0 : g == 1 ? F0 : H0;
+            if (b == a + g)
+                grp[b] = g;
+            else if (b >= 15 && b <= 32) {
+                float e = 0;
+                for (int k = 0; k < 12; k++)
+                    e += fabsf(M[b][k] - R[k]);
+                if (e < 1e-4f)
+                    grp[b] = g;
+            }
+        }
+        if (grp[b] < 0 && ((b >= 33 && b <= 62) || b == 125) && acc_ok(m, b)) {
+            float p[3], e0 = 0, e1 = 0;
+            xf(M[b], m->bcen[b], p);
+            for (int c = 0; c < 3; c++)
+                e0 += (p[c] - hand[side][c]) * (p[c] - hand[side][c]), e1 += (p[c] - hand[1 - side][c]) * (p[c] - hand[1 - side][c]);
+            if (e0 < e1 && e0 < 0.2f * 0.2f)
+                grp[b] = 2;
+        }
+    }
+    float H1[12];
+    memcpy(H1, H0, sizeof(H1));
+    H1[3] += dv[0], H1[7] += dv[1], H1[11] += dv[2];
+    float own_elbow[3];
+    xf(F0, j[1], own_elbow);
+    ArmIK ik;
+    if (!arm_ik((const float (*)[3])j, B0, F0, H1, B0, &ik, own_elbow)) {
+        MICWHY("ik");
+        return;
+    }
+    MICWHY("up");
+    for (int b = 0; b < 128; b++)
+        if (grp[b] >= 0) {
+            if (grp[b] == 2)
+                M[b][3] += dv[0], M[b][7] += dv[1], M[b][11] += dv[2];
+            arm_ik_move(M[b], &ik, grp[b]);
+        }
 }
 
 static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch * sc)
@@ -2622,6 +2774,7 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
 #else
     nolayer = 0;
 #endif
+    float layer_keep = 1;
     if (m->lbones > 0 && hd->ga >= 0 && !nolayer) {
         // the fret hand where the chart has it: two places along the neck and two chord shapes, at the frame's two
         // groove steps
@@ -2701,6 +2854,8 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
                         D[r * 4 + c] = C[r * 4] * I[c] + C[r * 4 + 1] * I[3 + c] + C[r * 4 + 2] * I[6 + c];
                     D[r * 4 + 3] = C[r * 4 + 3] - (D[r * 4] * R[3] + D[r * 4 + 1] * R[7] + D[r * 4 + 2] * R[11]);
                 }
+                if (hd->own_w)
+                    layer_keep = carry_keep(D);     // (in a move: its own arms when it turns the guitar right away)
                 for (int l = 0; l < m->lbones; l++) {
                     float * o = LS[m->lbone[l]], t[12];
                     memcpy(t, o, sizeof(t));
@@ -2770,8 +2925,14 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
     }
 #endif
     for (int b = 0; b < m->nbones; b++) {
-        if (layered[b])
+        if (layered[b] && layer_keep >= 1)
             memcpy(M[b], LS[b], sizeof(M[b]));
+        else if (layered[b]) {
+            for (int k = 0; k < 12; k++) {
+                float own = w2 > 0 ? BODY(b, k) * (1 - w2) + BODY2(b, k) * w2 : BODY(b, k);
+                M[b][k] = own + (LS[b][k] - own) * layer_keep;
+            }
+        }
         else if (w2 > 0)
             for (int k = 0; k < 12; k++)
                 M[b][k] = BODY(b, k) * (1 - w2) + BODY2(b, k) * w2;
@@ -2799,6 +2960,64 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
 #undef BODY
 #undef BODY2
 
+    // The singer's mic stand (World Tour's bones 122 base, 123 pole, 124 clip; 125 the mic): its base held on one spot
+    // and the singer placed against it as the capture has them. Each frame's body was pulled back over the mark by
+    // its hips and the stand went with it - 25 m of sliding over the floor a song, the singer a third of a metre
+    // from a mic left in the stand (the user: "the microphone stands still slides", "the biggest issue is the vocalist")
+    if (m->nbones >= 128 && m->mats && m->stand_ok >= 0) {
+        if (!m->stand_ok) {
+            if (!m->bcen_ok)
+                bcen_init(m);
+            m->stand_ok = acc_ok(m, 122) && acc_ok(m, 124) && acc_ok(m, 125) ? 1 : -1;
+            if (m->stand_ok > 0)
+                xf(m->mats + 122 * 12, m->bcen[122], m->stand_pin);
+        }
+        static int standfree = -1;
+#ifndef __vita__
+        if (standfree < 0)
+            standfree = getenv("GHV_STANDFREE") != NULL;      // tests: the stand carried with the hips, as before
+#else
+        standfree = 0;
+#endif
+        if (m->stand_ok > 0) {
+            float mic[3], clip[3];
+            xf(M[125], m->bcen[125], mic);
+            xf(M[124], m->bcen[124], clip);
+            float e = 0;
+            for (int c = 0; c < 3; c++)
+                e += (mic[c] - clip[c]) * (mic[c] - clip[c]);
+            m->mic_in_stand = e < 0.12f * 0.12f;
+        }
+        if (m->stand_ok > 0 && !standfree) {
+            float base[3];
+            xf(M[122], m->bcen[122], base);
+            float dx = m->stand_pin[0] - base[0], dz = m->stand_pin[2] - base[2];
+            if (dx * dx + dz * dz < 4.0f * 4.0f)
+                for (int b = 0; b < m->nbones; b++) {
+                    M[b][3] += dx;
+                    M[b][11] += dz;
+                }
+        }
+    }
+
+    {
+        static int nomic = -1;
+#ifndef __vita__
+        if (nomic < 0)
+            nomic = getenv("GHV_NOMICUP") != NULL;     // tests: the mic where the capture holds it
+#else
+        nomic = 0;
+#endif
+#ifndef __vita__
+        if (getenv("GHV_MICLOG") && m->nbones >= 128 && strstr(m->name, "vocal"))
+            fprintf(stderr, "micw %s t%.3f w %.2f mouth %.2f\n", m->name, d->stamp, d->mic_up, d->mouth);
+#endif
+        if (!nomic && d->mic_up > 0.01f) {
+            if (!m->bcen_ok)
+                bcen_init(m);
+            mic_to_mouth(m, d, M);
+        }
+    }
 #ifndef __vita__
     if (getenv("GHV_TRACK") && m->lbones && m->nbones == 128)
     {
@@ -2897,7 +3116,7 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
                 for (int bn = 0; bn < m->nbones; bn++) {
                     // props that belong to the stage (the singer's mic stand, the drummer's kit) must not be walked
                     // along with the hips: they stay where the bake put them
-                    if (m->still[bn] || bn >= 128)
+                    if (m->still[bn] || bn >= 128 || (m->stand_ok > 0 && bn >= 122 && bn <= (m->mic_in_stand ? 125 : 124)))
                         continue;
                     M[bn][3] += m->root_s[0] - pt[0];
                     M[bn][11] += m->root_s[2] - pt[2];
@@ -3347,7 +3566,7 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
                 for (int i = 0; i < p->vc; i++, pv += 3) {
                     // don't drag the stage props (mic stand, drum kit) with the foot-lock shift
                     int b = p->v[i].j[0];
-                    if (b >= 128 || (b >= 0 && b < 256 && m->still[b]))
+                    if (b >= 128 || (b >= 0 && b < 256 && m->still[b]) || (m->stand_ok > 0 && b >= 122 && b <= (m->mic_in_stand ? 125 : 124)))
                         continue;
                     pv[0] += ox;
                     pv[1] += oy;
@@ -3403,6 +3622,17 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
                     fprintf(stderr, " %.4f", M[bn][k]);
             fprintf(stderr, "\n");
         }
+    }
+    if (sane && m->nbones >= 128 && strstr(m->name, "vocalist")) {
+        if (!m->bcen_ok)
+            bcen_init(m);
+        float P[6][3];
+        static const int vb[6] = {122, 124, 125, 10, 14, 6};
+        for (int i = 0; i < 6; i++)
+            xf(M[vb[i]], m->bcen[vb[i]], P[i]);
+        fprintf(stderr, "vox %s t%.3f base %.3f %.3f %.3f clip %.3f %.3f %.3f mic %.3f %.3f %.3f lh %.3f %.3f %.3f rh %.3f %.3f %.3f head %.3f %.3f %.3f fa %d\n",
+                m->name, d->stamp, P[0][0], P[0][1], P[0][2], P[1][0], P[1][1], P[1][2], P[2][0], P[2][1], P[2][2], P[3][0], P[3][1], P[3][2],
+                P[4][0], P[4][1], P[4][2], P[5][0], P[5][1], P[5][2], d->fa);
     }
     if (sane && m->nbones > 100) {
         // the mic stand (bones that never move in the main loop): where it stands, every frame
@@ -3638,6 +3868,37 @@ float * band3d_live(Band3D * m)
     return b;
 }
 
+static void bcen_init(Band3D * m)
+{
+        // (once: each bone's vertices' middle)
+        double acc[128][4];
+        memset(acc, 0, sizeof(acc));
+        const B3Mesh * me = &m->lod[0];
+        for (int pi = 0; pi < me->nparts; pi++)
+            for (int i = 0; i < me->parts[pi].vc; i++) {
+                const B3Vert * v = &me->parts[pi].v[i];
+                if (v->j[0] < 128)
+                    for (int c = 0; c < 3; c++)
+                        acc[v->j[0]][c] += v->p[c];
+                if (v->j[0] < 128)
+                    acc[v->j[0]][3] += 1;
+            }
+        for (int b = 0; b < 128; b++)
+            for (int c = 0; c < 3; c++)
+                m->bcen[b][c] = acc[b][3] > 0 ? (float)(acc[b][c] / acc[b][3]) : 0;
+        m->bcen_ok = 1;
+#ifndef __vita__
+        if (getenv("GHV_STANDLOG"))
+            for (int b = 100; b < 128; b++)
+                fprintf(stderr, "bcen %s bone %d verts %.0f still %d at %.2f %.2f %.2f\n", m->name, b, acc[b][3], m->still[b], m->bcen[b][0], m->bcen[b][1], m->bcen[b][2]);
+#endif
+}
+
+static bool acc_ok(const Band3D * m, int b)
+{
+    return m->bcen_ok && (m->bcen[b][0] != 0 || m->bcen[b][1] != 0 || m->bcen[b][2] != 0);
+}
+
 void band3d_live_done(Band3D * m, float * mats, int posed_bones)
 {
     if (!m || !mats || m->nbones < 2)
@@ -3649,13 +3910,48 @@ void band3d_live_done(Band3D * m, float * mats, int posed_bones)
         hips_at(mats + 12, m->steady, &x, &z);
         ox = (x - m->centre[0]) * CENTRE, oz = (z - m->centre[1]) * CENTRE;
     }
-    static int slide = -1;
-    if (slide < 0)
+    static int slide = -1, hips = -1;
+    if (slide < 0) {
 #ifndef __vita__
         slide = getenv("GHV_STANDSLIDE") != NULL;      // tests: the stand as the capture moves it
+        hips = getenv("GHV_STANDHIPS") != NULL;        // tests: the body pulled to the mark, away from its stand
 #else
-        slide = 0;
+        slide = 0, hips = 0;
 #endif
+    }
+    // A capture with the stand in it (the singer working the mic on it): the whole capture moved so its stand stands
+    // where the own loop's does - the stand still never slides, and the singer stays at it. Pulling the body to the
+    // mark instead left them singing a metre from the mic, hands empty (the user: "the biggest issue is the vocalist").
+    // A capture whose stand is far off (put by, a handheld move) keeps to the mark as before
+    if (!slide && !hips) {
+        int sb = -1;
+        for (int bn = 100; bn < posed_bones && bn < m->nbones && bn < 256; bn++)
+            if (m->still[bn]) {
+                sb = bn;
+                break;
+            }
+        if (sb >= 0 && sb < 128 && m->mats && !m->bcen_ok)
+            bcen_init(m);
+        if (sb >= 0 && sb < 128 && m->mats && acc_ok(m, sb)) {
+            float cap[3], own[3], hip[3];
+            xf(mats + sb * 12, m->bcen[sb], cap);
+            xf(m->mats + sb * 12, m->bcen[sb], own);
+            xf(mats + 1 * 12, m->bcen[1], hip);
+            float dx = cap[0] - own[0], dz = cap[2] - own[2];
+            float sx = cap[0] - hip[0], sz = cap[2] - hip[2];
+#ifndef __vita__
+            if (getenv("GHV_STANDLOG"))
+                fprintf(stderr, "standfit %s d %.2f %.2f stand-hips %.2f\n", m->name, dx, dz, sqrtf(sx * sx + sz * sz));
+#endif
+            if (dx * dx + dz * dz < 3.0f * 3.0f && sx * sx + sz * sz < 1.2f * 1.2f) {
+                for (int bn = 0; bn < posed_bones && bn < m->nbones && bn < 256; bn++) {
+                    mats[bn * 12 + 3] -= dx;
+                    mats[bn * 12 + 11] -= dz;
+                }
+                return;
+            }
+        }
+    }
     for (int bn = 0; bn < posed_bones && bn < m->nbones && bn < 256; bn++) {
         if (m->still[bn]) {
             // the mic stand stays on the mark, where the own loop has it: a capture carries it about with the

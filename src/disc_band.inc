@@ -3936,14 +3936,14 @@ DiscDrum * disc_perf_open(const char * rocker, const char * song, int role)
         else
             continue;
         if (role) {
-            // not the spin jump: the guitar swung round the body while the hands stay on the neck and strum - the arms
-            // flailing for its seconds (the user: "the arms just start swinging"); their own moves meanwhile
+            // (the spin jump kept: its arms are the move's own as it turns the guitar round - band3d's carry_keep.
+            // GHV_NOSPINS leaves it out, as for a while it was)
             char nm[48] = "";
             sscanf(line + sl + 1, "%*d %*d %*d %*x %47s", nm);
-            bool spin = strstr(nm, "spinjump") != NULL;
+            bool spin = false;
 #ifndef __vita__
-            if (getenv("GHV_SPINS"))
-                spin = false;           // tests: as before
+            if (getenv("GHV_NOSPINS"))
+                spin = strstr(nm, "spinjump") != NULL;
 #endif
             if (spin)
                 continue;
