@@ -2181,7 +2181,11 @@ static int arm_joints3(const Band3D * m, int a, float j[3][3], const char * tag)
     // the shoulder: the bicep's parent isn't known here; the bone it agrees with best that isn't the arm's own
     float best = 1e9f;
     for (int b = 0; b < m->nbones; b++) {
-        bool arm = b == a || b == a + 1 || b == a + 2 || (a != ARM_BICEP && b >= 33 && b <= 62);
+        // (nor World Tour's arm and hip helpers: a copy of the upper arm moves with it exactly, "fits" anywhere,
+        // and put Lars's shoulder at his elbow - an upper arm a millimetre long, his arm flung about by the mic's
+        // reach and his shoulder torn from his chest)
+        bool arm = b == a || b == a + 1 || b == a + 2 || (a != ARM_BICEP && b >= 33 && b <= 62) || (b >= 21 && b <= 24) ||
+                   (b >= 27 && b <= 30);
         for (int l = 0; l < m->lbones && !arm; l++)
             arm = m->lbone[l] == b && a == ARM_BICEP;
         if (arm)
@@ -2200,10 +2204,15 @@ static int arm_joints3(const Band3D * m, int a, float j[3][3], const char * tag)
     // (the wrist to 2.5 cm: World Tour's women's frames pivot the hand 1.2-1.4 cm off a single point, and at 1 cm every
     // one of their guitarists failed here - every arm fix (the arm on its shoulder, the elbow's way, the strum, the
     // forearm's twist) passed them by: the user, "fixing one guitarist does not mean fixing all guitarists")
-    int ok = e < 0.01f && w < 0.025f && best < 0.01f ? 1 : -1;
+    // (and the shoulder to 2 cm, the wrist to 5: with the helpers no longer passing for the shoulder, the real one
+    // fits 1.1-1.3 cm on some singers; and a song's own clip can pivot the women's hands 4.8 cm off one point. Still
+    // the best point the frames give - turning every arm fix off for them was the worse)
+    int ok = e < 0.01f && w < 0.05f && best < 0.02f ? 1 : -1;
 #ifndef __vita__
     if (getenv("GHV_ARMLOG"))
-        fprintf(stderr, "%s %s ok%d miss %.4f %.4f %.4f\n", tag, m->name, ok, best, e, w);
+        fprintf(stderr, "%s %s ok%d miss %.4f %.4f %.4f upper %.3f fore %.3f\n", tag, m->name, ok, best, e, w,
+                sqrtf((j[1][0] - j[0][0]) * (j[1][0] - j[0][0]) + (j[1][1] - j[0][1]) * (j[1][1] - j[0][1]) + (j[1][2] - j[0][2]) * (j[1][2] - j[0][2])),
+                sqrtf((j[2][0] - j[1][0]) * (j[2][0] - j[1][0]) + (j[2][1] - j[1][1]) * (j[2][1] - j[1][1]) + (j[2][2] - j[1][2]) * (j[2][2] - j[1][2])));
 #endif
     return ok;
 }
@@ -2361,6 +2370,10 @@ static bool arm_ik(const float j[3][3], const float * B, const float * F, const 
     for (int k = 0; k < 3; k++)
         k_->h1[k] = shoulder[k] + u[k] * Lc;
     arm_short = fabsf(L - Lc);
+#ifndef __vita__
+    if (getenv("GHV_IKLOG"))
+        fprintf(stderr, "armik a %.3f b %.3f L %.3f Lc %.3f\n", a, b, L, Lc);
+#endif
     // the elbow: as far along as the triangle puts it, out to the side the layers' elbow is
     float x = (a * a + Lc * Lc - b * b) / (2 * Lc), hh = a * a - x * x;
     hh = hh > 0 ? sqrtf(hh) : 0;
@@ -2731,6 +2744,21 @@ static void pose_model(Band3D * m, const Band3DDraw * d, int buf, Scratch * sc)
 // mouth, as much as d->mic_up. World Tour's loops and moves hold it anywhere from the chin to the belt - measured,
 // a third of a metre from the mouth half the time and within 20 cm one frame in a hundred: they sang to nothing (the
 // user: "the biggest issue is the vocalist", "I want it to feel like they're actually playing the song")
+// degrees between two bones' turns (scale taken out): 0 the same, 180 half a turn apart
+static float rot_between(const float A[12], const float B[12])
+{
+    float na[3], nb[3], tr = 0;
+    for (int c = 0; c < 3; c++) {
+        na[c] = sqrtf(A[c] * A[c] + A[4 + c] * A[4 + c] + A[8 + c] * A[8 + c]) + 1e-9f;
+        nb[c] = sqrtf(B[c] * B[c] + B[4 + c] * B[4 + c] + B[8 + c] * B[8 + c]) + 1e-9f;
+    }
+    for (int c = 0; c < 3; c++)
+        for (int r = 0; r < 3; r++)
+            tr += A[r * 4 + c] / na[c] * B[r * 4 + c] / nb[c];
+    float x = (tr - 1) * 0.5f;
+    return acosf(x < -1 ? -1 : x > 1 ? 1 : x) * 57.29578f;
+}
+
 static void mic_to_mouth(Band3D * m, const Band3DDraw * d, float (*M)[12])
 {
     float w = d->mic_up > 1 ? 1 : d->mic_up;
@@ -2769,7 +2797,12 @@ static void mic_to_mouth(Band3D * m, const Band3DDraw * d, float (*M)[12])
     float tgt[3] = {mouth[0] + f[0] * 0.09f, mouth[1] - 0.03f, mouth[2] + f[2] * 0.09f};
     float dv[3] = {(tgt[0] - mic[0]) * w, (tgt[1] - mic[1]) * w, (tgt[2] - mic[2]) * w};
     float dd = dv[0] * dv[0] + dv[1] * dv[1] + dv[2] * dv[2];
-    if (dd < 0.005f * 0.005f || dd > 0.75f * 0.75f) {
+    float reach = 0.35f;    // (further, the arm dragged the shoulder and forearm skin out - 30-40 cm stretched)
+#ifndef __vita__
+    if (getenv("GHV_MICMAX"))
+        reach = (float)atof(getenv("GHV_MICMAX"));
+#endif
+    if (dd < 0.005f * 0.005f || dd > reach * reach) {
         MICWHY(dd > 0.1f ? "far" : "there");
         return;                                 // (there already, or the move flings it far: left as it is)
     }
@@ -2822,14 +2855,40 @@ static void mic_to_mouth(Band3D * m, const Band3DDraw * d, float (*M)[12])
                 grp[b] = 2;
         }
     }
-    float H1[12];
-    memcpy(H1, H0, sizeof(H1));
-    H1[3] += dv[0], H1[7] += dv[1], H1[11] += dv[2];
     float own_elbow[3];
     xf(F0, j[1], own_elbow);
+    // as far as the elbow takes it: the whole way, else less - the full reach folded a singer's elbow through
+    // itself (Riki: the upper arm and forearm 180 degrees apart, the skin torn at the elbow - "singer's arm is still
+    // broken"). The elbow kept within 20 degrees of the clip's own and short of 145
+    float own_ang = rot_between(B0, F0);
+    static const float tries[4] = {1, 0.7f, 0.45f, 0.25f};
     ArmIK ik;
-    if (!arm_ik((const float (*)[3])j, B0, F0, H1, B0, &ik, own_elbow)) {
-        MICWHY("ik");
+    bool found = false;
+    for (int ti = 0; ti < 4 && !found; ti++) {
+        float H1[12];
+        memcpy(H1, H0, sizeof(H1));
+        H1[3] += dv[0] * tries[ti], H1[7] += dv[1] * tries[ti], H1[11] += dv[2] * tries[ti];
+        if (!arm_ik((const float (*)[3])j, B0, F0, H1, B0, &ik, own_elbow))
+            continue;
+        float Bn[12], Fn[12];
+        memcpy(Bn, B0, sizeof(Bn));
+        memcpy(Fn, F0, sizeof(Fn));
+        arm_ik_move(Bn, &ik, 0);
+        arm_ik_move(Fn, &ik, 1);
+        float ang = rot_between(Bn, Fn);
+#ifndef __vita__
+        if (miclog)
+            fprintf(stderr, "micik %s t%.3f try %d reach %.2f bicep %.0f elbow %.0f own %.0f\n", m->name, d->stamp, ti,
+                    sqrtf(dd) * tries[ti], rot_between(B0, Bn), ang, own_ang);
+#endif
+        if (ang < 145 && ang < own_ang + 20) {
+            found = true;
+            for (int c = 0; c < 3; c++)
+                dv[c] *= tries[ti];
+        }
+    }
+    if (!found) {
+        MICWHY("elbow");
         return;
     }
     MICWHY("up");
@@ -3006,6 +3065,20 @@ static void forearm_twist(Band3D * m, float (*M)[12], double stamp)
                     th -= 6.2831853f;
                 while (th - m->tw_prev[side] < -3.14159265f)
                     th += 6.2831853f;
+            }
+            // Near a half turn in all (the hand flipped over against the forearm) the split into a twist about the
+            // forearm and the rest has no good answer: a hair's change of pose swung it 0 to 180 and the helper half
+            // that in two or three frames (the fret wrist's snap). There the last frame's twist is held; elsewhere it
+            // moves at most 7 degrees a frame (400 a second - quicker than a wrist)
+            if (!fresh) {
+                float total = acosf(fminf(1, fmaxf(-1, (R[0] + R[4] + R[8] - 1) * 0.5f)));
+                float step = th - m->tw_prev[side];
+                if (total > 2.8f)
+                    th = m->tw_prev[side];
+                else if (step > 0.12f)
+                    th = m->tw_prev[side] + 0.12f;
+                else if (step < -0.12f)
+                    th = m->tw_prev[side] - 0.12f;
             }
             th = th > 4.2f ? 4.2f : th < -4.2f ? -4.2f : th;     // (240 degrees at most: half of it on the helper)
             m->tw_prev[side] = th;
@@ -3248,12 +3321,7 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
         hrel_ok = true;
         for (int i = 0; i < 8; i++) {
             int h = helper_pair[i][0], sb = helper_pair[i][1];
-            float S[12], H[12];
-            for (int k = 0; k < 12; k++) {
-                S[k] = w2 > 0 ? BODY(sb, k) * (1 - w2) + BODY2(sb, k) * w2 : BODY(sb, k);
-                H[k] = w2 > 0 ? BODY(h, k) * (1 - w2) + BODY2(h, k) * w2 : BODY(h, k);
-            }
-            if (!rel34(S, H, hrel[i]))
+            if (!rel34(M[sb], M[h], hrel[i]))     // (the pose as built: its curves, its moment)
                 hrel_ok = false;
         }
     }
@@ -4061,7 +4129,7 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
     }
     if (sane) {
         float lo = 1e9f, worst = 0;
-        int wpart = -1, wbone = -1;
+        int wpart = -1, wbone = -1, wbone2 = -1;
         const float * base = m->pose[buf];
         for (int pi = 0; pi < mesh->nparts; pi++) {
             const B3Part * p = &mesh->parts[pi];
@@ -4082,14 +4150,15 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
                         worst = grow;
                         wpart = pi;
                         wbone = p->v[a].j[0];
+                        wbone2 = p->v[b].j[0];
                     }
                 }
             }
             base += p->vc * 3;
         }
         if (worst > 0.25f || lo > 0.12f)
-            fprintf(stderr, "sane %s t%.2f lod %d stretch %.2f m (part %d bone %d) lowest %.3f\n", m->name, d->stamp, lod,
-                    worst, wpart, wbone, lo);
+            fprintf(stderr, "sane %s t%.2f lod %d stretch %.2f m (part %d bone %d) lowest %.3f to %d\n", m->name, d->stamp, lod,
+                    worst, wpart, wbone, lo, wbone2);
         // and thrown: the left hand, the right, the head, the hips (bones 10 14 6 1) moved further in a frame than a
         // body can (15 cm at 60 a second: 9 m/s) - "the arms just start swinging", "thrown off up"
         static const int track[4] = {10, 14, 6, 1};

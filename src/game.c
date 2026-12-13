@@ -5631,6 +5631,15 @@ static void draw_band(double beat)
                     // the bar she's on, of the song's own few (else the one bar over and over)
                     int nb = alt3 ? 1 : band3d_sing_bars(m3), bar = beat > 0 ? (int)fmod(floor(beat * speed / 4), nb) : 0;
                     sing_bar = bar;
+                    // the mic-down loop coming round: its last frame isn't its first (an elbow 73 degrees off: every
+                    // singer's arm snapped there each bar) - followed over a third of a second, as the guitars' wraps
+                    if (i16 < bp->groove_was && bp->groove_was >= 14 && i16 <= 1 && bp->mic < 0.5f) {
+#ifndef __vita__
+                        if (!getenv("GHV_NOLOOPCLOSE"))
+#endif
+                            bp->wrap_until = G.t + 0.35;
+                    }
+                    bp->groove_was = i16;
                     int base = bar ? 64 + (bar - 1) * 32 : 0, nbar = (bar + 1) % nb, nbase = nbar ? 64 + (nbar - 1) * 32 : 0;
                     d3.fa = 32 + i16;                             // mic down
                     d3.fb = base + i32;                           // singing
@@ -6295,7 +6304,7 @@ static void draw_band(double beat)
             if (getenv("GHV_NOFADEEASE"))
                 moment_fading = false;          // tests: the fades as they were
 #endif
-            if (r >= 2 && G.t < bp->wrap_until && !moment) {
+            if (r >= 1 && G.t < bp->wrap_until && !moment) {
                 d3.ease = true;
                 d3.ease_keep = 0.80f;
             }

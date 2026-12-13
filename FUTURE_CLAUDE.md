@@ -2054,3 +2054,25 @@ Rendered on Hangar 18 (custom chart; New York venue) at 2560x1600, hidden + mute
 - SOLO! counter drawn on the left during close shots (it sat on the guitarist). NECK shot keeps the head in the
   picture (GHV_NOHEADROOM = old).
 - NEXT: CS_FRET framing (aim on palm is right; the angle puts the hand behind the highway), user's "extra thing".
+
+## 2026-12-13 evening (user: "singer's arm is still broken", "don't stop until the stuff is right")
+- SHOULDER FIT ROOT CAUSE: arm_joints3 searched every non-arm bone for the shoulder pivot, helpers included. A helper
+  that copies the bicep "fits" anywhere with score 0 -> Lars's shoulder sat at his elbow (upper arm 1 mm), the mic IK
+  turned his upper arm ~125 deg for a 6 cm reach. Helpers 21-24/27-30 now excluded. Every roster checked with
+  GHV_ARMLOG (prints upper/fore lengths): 140 arms, all 0.23-0.28 m. Tolerances: shoulder 2 cm, wrist 5 cm (a song's
+  own clip pivots the women's hands 4.8 cm off one point; prayer).
+- HELPERS: every arm helper rides its bone by its offset in the pose as built (hrel, taken right after the frames are
+  blended; rel34/mat_mul34), not only exact copies - a singer's are ~3 deg off theirs and were left behind (170 deg torn
+  shoulder). A half-way shoulder blend was tried and was worse (mirrored right-side matrices aside): full follow.
+- MIC REACH: at most 35 cm (GHV_MICMAX tests), and backed off 70/45/25% until the elbow stays < 145 deg and within 20
+  of the clip's (Riki's elbow went to 180). GHV_IKLOG prints arm lengths/reach; GHV_MICLOG "micik" lines.
+- WRIST TWIST: Shepperd quaternion (half a turn no longer skipped); near a total half turn the twist is held, else
+  <= 7 deg/frame. Fret-twist helper's worst frame jump 87-91 -> 10-33 deg.
+- SINGER loop wrap (mic-down 16-frame loop) eased like the guitars' wraps. NOTE: wrist.py "jumps" across gaps are
+  frames where the member wasn't posed (off camera) - not real.
+- SOLO CAMERA: all of the solo on the soloist: CS_FRET (now from the front and above: yaw 24..36, pitch 16..19) and
+  CS_NECK alternating 2 bars; CS_FRET falls back to CS_NECK for the slot when the fret hand goes over the head.
+  Speed was tried as a trigger: a run along the neck is as quick as a kick. GHV_FRETLOG.
+- Sweeps used: all 25 vocalists x 45 s (scratch cmp/vx_*), 25 rosters for arm joints (cmp/aj_*).
+- NEXT: female singers' moment wrists reach 150-160 deg in WT's own clip (not ours); Pandora coat stretch.
+
