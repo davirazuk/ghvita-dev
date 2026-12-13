@@ -2189,7 +2189,10 @@ static int arm_joints3(const Band3D * m, int a, float j[3][3], const char * tag)
     float w = joint_between(m, a + 1, a + 2, j[2], NULL);
     float mid[3] = {(j[0][0] + j[2][0]) / 2, (j[0][1] + j[2][1]) / 2, (j[0][2] + j[2][2]) / 2};
     float e = joint_between(m, a, a + 1, j[1], mid);
-    int ok = e < 0.01f && w < 0.01f && best < 0.01f ? 1 : -1;
+    // (the wrist to 2.5 cm: World Tour's women's frames pivot the hand 1.2-1.4 cm off a single point, and at 1 cm every
+    // one of their guitarists failed here - every arm fix (the arm on its shoulder, the elbow's way, the strum, the
+    // forearm's twist) passed them by: the user, "fixing one guitarist does not mean fixing all guitarists")
+    int ok = e < 0.01f && w < 0.025f && best < 0.01f ? 1 : -1;
 #ifndef __vita__
     if (getenv("GHV_ARMLOG"))
         fprintf(stderr, "%s %s ok%d miss %.4f %.4f %.4f\n", tag, m->name, ok, best, e, w);
@@ -2736,6 +2739,97 @@ static void mic_to_mouth(Band3D * m, const Band3DDraw * d, float (*M)[12])
         }
 }
 
+// The forearm's twist shared out. World Tour's skeleton has a helper on each forearm (27 the left's, 28 the right's)
+// that its runtime turns with part of the hand's roll about the forearm; the frames we have carry it as a copy of the
+// forearm, so the whole roll fell on the wrist - a hand turned 90 to 180 degrees on the fret wrist and the skin there
+// wrung thin, worst on the women's slimmer wrists (the user: "look at female wrists"). Each frame: the hand's roll
+// about the forearm's line (its swing left to the wrist), the helper turned with half of it about that line. Only
+// where the helper is still a copy (a frame with its own is left alone). GHV_NOTWIST: as before
+static void forearm_twist(Band3D * m, float (*M)[12])
+{
+    static int off = -1;
+#ifndef __vita__
+    if (off < 0)
+        off = getenv("GHV_NOTWIST") != NULL;
+#else
+    off = 0;
+#endif
+    if (off || m->nbones < 128)
+        return;
+    if (!m->arm_ok)
+        arm_joints(m);
+    if (!m->rarm_ok)
+        m->rarm_ok = arm_joints3(m, RARM_BICEP, m->rarm_j, "rarmjoints");
+    for (int side = 0; side < 2; side++) {
+        int fo = side ? RARM_BICEP + 1 : ARM_FOREARM, pa = fo + 1, h = side ? 28 : 27;
+        if ((side ? m->rarm_ok : m->arm_ok) <= 0)
+            continue;
+        const float (*j)[3] = side ? (const float (*)[3])m->rarm_j : (const float (*)[3])m->arm_j;
+        float e = 0;
+        for (int k = 0; k < 12; k++)
+            e += fabsf(M[h][k] - M[fo][k]);
+#ifndef __vita__
+        static int dbg = 0;
+        if (getenv("GHV_TWISTDBG") && strstr(m->name, "guitarist") && dbg++ < 8)
+            fprintf(stderr, "twistdbg %s side %d e %.6f ok %d %d\n", m->name, side, e, m->arm_ok, m->rarm_ok);
+#endif
+        if (e > 1e-4f)
+            continue;                       // (its own turn already)
+        // the forearm's and the hand's turns, scale taken out (columns), and the hand's against the forearm's
+        float F[9], P[9], R[9];
+        for (int c = 0; c < 3; c++) {
+            float nf = sqrtf(M[fo][c] * M[fo][c] + M[fo][4 + c] * M[fo][4 + c] + M[fo][8 + c] * M[fo][8 + c]) + 1e-9f;
+            float np = sqrtf(M[pa][c] * M[pa][c] + M[pa][4 + c] * M[pa][4 + c] + M[pa][8 + c] * M[pa][8 + c]) + 1e-9f;
+            for (int r = 0; r < 3; r++)
+                F[r * 3 + c] = M[fo][r * 4 + c] / nf, P[r * 3 + c] = M[pa][r * 4 + c] / np;
+        }
+        for (int r = 0; r < 3; r++)
+            for (int c = 0; c < 3; c++)
+                R[r * 3 + c] = F[r] * P[c] + F[3 + r] * P[3 + c] + F[6 + r] * P[6 + c];     // F^T P
+        // its roll about the forearm's line (elbow to wrist, bind space): the twist of a swing-twist split
+        float a[3] = {j[2][0] - j[1][0], j[2][1] - j[1][1], j[2][2] - j[1][2]}, al = sqrtf(a[0] * a[0] + a[1] * a[1] + a[2] * a[2]);
+        if (al < 1e-4f)
+            continue;
+        for (int c = 0; c < 3; c++)
+            a[c] /= al;
+        float qw = sqrtf(fmaxf(0, 1 + R[0] + R[4] + R[8])) * 0.5f;
+        float qv[3] = {R[7] - R[5], R[2] - R[6], R[3] - R[1]};
+        float s4 = qw > 1e-4f ? 0.25f / qw : 0;
+        if (qw <= 1e-4f)
+            continue;                       // (half a turn: no telling which way)
+        for (int c = 0; c < 3; c++)
+            qv[c] *= s4;
+        float along = qv[0] * a[0] + qv[1] * a[1] + qv[2] * a[2];
+        float th = 2 * atan2f(along, qw);   // the roll, radians
+        if (th > 3.14159265f)
+            th -= 6.2831853f;
+        if (th < -3.14159265f)
+            th += 6.2831853f;
+#ifndef __vita__
+        static int dbg2 = 0;
+        if (getenv("GHV_TWISTDBG") && dbg2++ < 4000 && strstr(m->name, "guitarist"))
+            fprintf(stderr, "twistth %s side %d th %.1f total %.1f\n", m->name, side, th * 57.3f,
+                    acosf(fminf(1, fmaxf(-1, (R[0] + R[4] + R[8] - 1) * 0.5f))) * 57.3f);
+#endif
+        float ang = th * 0.5f, ca = cosf(ang), sa = sinf(ang), t = 1 - ca;
+        // the helper: the forearm, turned by ang about the forearm's line through the elbow (bind space)
+        float T[9] = {t * a[0] * a[0] + ca, t * a[0] * a[1] - sa * a[2], t * a[0] * a[2] + sa * a[1],
+                      t * a[0] * a[1] + sa * a[2], t * a[1] * a[1] + ca, t * a[1] * a[2] - sa * a[0],
+                      t * a[0] * a[2] - sa * a[1], t * a[1] * a[2] + sa * a[0], t * a[2] * a[2] + ca};
+        const float * el = j[1];
+        float te[3];
+        for (int r = 0; r < 3; r++)
+            te[r] = el[r] - (T[r * 3] * el[0] + T[r * 3 + 1] * el[1] + T[r * 3 + 2] * el[2]);
+        float O[12];
+        for (int r = 0; r < 3; r++) {
+            for (int c = 0; c < 3; c++)
+                O[r * 4 + c] = M[fo][r * 4] * T[c] + M[fo][r * 4 + 1] * T[3 + c] + M[fo][r * 4 + 2] * T[6 + c];
+            O[r * 4 + 3] = M[fo][r * 4] * te[0] + M[fo][r * 4 + 1] * te[1] + M[fo][r * 4 + 2] * te[2] + M[fo][r * 4 + 3];
+        }
+        memcpy(M[h], O, sizeof(O));
+    }
+}
+
 static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch * sc)
 {
     float (*M)[12] = sc->M, (*LS)[12] = sc->LS;
@@ -2968,9 +3062,14 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
         if (!m->stand_ok) {
             if (!m->bcen_ok)
                 bcen_init(m);
-            m->stand_ok = acc_ok(m, 122) && acc_ok(m, 124) && acc_ok(m, 125) ? 1 : -1;
+            // (the singer's only: another's 122-125 are its own things, a guitar's or a costume's)
+            m->stand_ok = strstr(m->name, "vocal") && acc_ok(m, 122) && acc_ok(m, 124) && acc_ok(m, 125) ? 1 : -1;
             if (m->stand_ok > 0)
                 xf(m->mats + 122 * 12, m->bcen[122], m->stand_pin);
+#ifndef __vita__
+            if (getenv("GHV_STANDLOG"))
+                fprintf(stderr, "standok %s %d\n", m->name, m->stand_ok);
+#endif
         }
         static int standfree = -1;
 #ifndef __vita__
@@ -2988,7 +3087,14 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
                 e += (mic[c] - clip[c]) * (mic[c] - clip[c]);
             m->mic_in_stand = e < 0.12f * 0.12f;
         }
-        if (m->stand_ok > 0 && !standfree) {
+        static int standbody = -1;
+#ifndef __vita__
+        if (standbody < 0)
+            standbody = getenv("GHV_STANDBODY") != NULL;      // tests: v957's whole body moved with the stand's pin
+#else
+        standbody = 0;
+#endif
+        if (m->stand_ok > 0 && !standfree && standbody) {
             float base[3];
             xf(M[122], m->bcen[122], base);
             float dx = m->stand_pin[0] - base[0], dz = m->stand_pin[2] - base[2];
@@ -2997,6 +3103,43 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
                     M[b][3] += dx;
                     M[b][11] += dz;
                 }
+        } else if (m->stand_ok > 0 && !standfree) {
+            // The stand stays where it stands; the singer is never pushed about to keep it there. v957 moved the whole
+            // body by up to 4 m to hold the stand on its spot, and when a move carried the stand or walked away from
+            // it, the singer slid across the stage (the user: "he just started sliding across the whole place").
+            // Now: a stand lifted or held by the pole goes with them (and is set down where they leave it); otherwise
+            // the stand alone is held on its spot, and the body moves toward it a step at most (35 cm, eased), so a
+            // mic in the clip stays at the mouth without anyone gliding
+            float base[3], clip[3], hnd[2][3];
+            xf(M[122], m->bcen[122], base);
+            xf(M[124], m->bcen[124], clip);
+            xf(M[10], m->bcen[10], hnd[0]);
+            xf(M[14], m->bcen[14], hnd[1]);
+            bool held = base[1] - m->stand_pin[1] > 0.08f;          // (off the floor: lifted, swung)
+            for (int h = 0; h < 2 && !held; h++) {
+                // a hand on the pole (base to clip)
+                float v[3] = {clip[0] - base[0], clip[1] - base[1], clip[2] - base[2]};
+                float w[3] = {hnd[h][0] - base[0], hnd[h][1] - base[1], hnd[h][2] - base[2]};
+                float vv = v[0] * v[0] + v[1] * v[1] + v[2] * v[2], t = vv > 1e-6f ? (w[0] * v[0] + w[1] * v[1] + w[2] * v[2]) / vv : 0;
+                t = t < 0 ? 0 : t > 1 ? 1 : t;
+                float e[3] = {w[0] - v[0] * t, w[1] - v[1] * t, w[2] - v[2] * t};
+                held = t < 0.92f && e[0] * e[0] + e[1] * e[1] + e[2] * e[2] < 0.1f * 0.1f;
+            }
+            if (held) {
+                // carried: it goes with them, and where it is when let go is its spot
+                m->stand_pin[0] = base[0];
+                m->stand_pin[2] = base[2];
+            } else {
+                float dx = m->stand_pin[0] - base[0], dz = m->stand_pin[2] - base[2], l = sqrtf(dx * dx + dz * dz);
+                float bk = l > 1e-4f ? 0.35f * tanhf(l / 0.35f) / l : 1;     // (the body's share: a step at most)
+                bool mic_held = !m->mic_in_stand;
+                for (int b = 0; b < m->nbones; b++) {
+                    bool stand = b >= 122 && b <= 124 + (mic_held ? 0 : 1);
+                    float k = stand ? 1 : bk;
+                    M[b][3] += dx * k;
+                    M[b][11] += dz * k;
+                }
+            }
         }
     }
 
@@ -3409,6 +3552,7 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
         if (nofar == 2)
             fprintf(stderr, "far? ppm %.0f w %.2f -> lod %d\n", d->ppm, w, lod);
     }
+    forearm_twist(m, M);
     const B3Mesh * mesh = &m->lod[lod];
     float * o = m->pose[buf];
     uint32_t * col = m->col[buf];
@@ -3620,6 +3764,31 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
             for (int bn = 0; bn < m->nbones; bn++)
                 for (int k = 0; k < 12; k++)
                     fprintf(stderr, " %.4f", M[bn][k]);
+            fprintf(stderr, "\n");
+        }
+    }
+    {
+        // tests: the arms' joints as turned (degrees between a bone and the next: elbows, wrists, the forearm's twist
+        // helpers), every frame - a wrist turned inside out shows as a big number (GHV_WRISTLOG)
+        static int wl = -1;
+        if (wl < 0)
+            wl = getenv("GHV_WRISTLOG") != NULL;
+        if (wl && m->nbones >= 128 && (strstr(m->name, "guitarist") || strstr(m->name, "bassist"))) {
+            static const int pr[8][2] = {{8, 9}, {9, 10}, {12, 13}, {13, 14}, {9, 27}, {13, 28}, {8, 21}, {12, 22}};
+            fprintf(stderr, "wrist %s t%.3f fa%d", m->name, d->stamp, d->fa);
+            for (int k = 0; k < 8; k++) {
+                const float * A = M[pr[k][0]], * B = M[pr[k][1]];
+                float na[3], nb[3], tr = 0;
+                for (int c = 0; c < 3; c++) {
+                    na[c] = sqrtf(A[c] * A[c] + A[4 + c] * A[4 + c] + A[8 + c] * A[8 + c]) + 1e-9f;
+                    nb[c] = sqrtf(B[c] * B[c] + B[4 + c] * B[4 + c] + B[8 + c] * B[8 + c]) + 1e-9f;
+                }
+                for (int c = 0; c < 3; c++)
+                    tr += (A[c] * B[c] + A[4 + c] * B[4 + c] + A[8 + c] * B[8 + c]) / (na[c] * nb[c]);
+                float cc = (tr - 1) * 0.5f;
+                cc = cc < -1 ? -1 : cc > 1 ? 1 : cc;
+                fprintf(stderr, " %.0f", acosf(cc) * 57.2958f);
+            }
             fprintf(stderr, "\n");
         }
     }

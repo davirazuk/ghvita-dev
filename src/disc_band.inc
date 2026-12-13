@@ -3825,6 +3825,7 @@ struct DiscDrum {
     int pel;                                    // their pelvis bone (-1: none, the drummer), and where it is at rest
     float base[2];
     float rate[PERF_CUES];                      // played this much faster than its own song had it (1: as it was)
+    float tail[PERF_CUES];                      // seconds added at its end: its last as much again, slowed to a stop
 };
 
 static bool clip_file(const char * dir, uint32_t key, BClip * c, bool cut)
@@ -4016,6 +4017,28 @@ static DiscDrum * perf_finish(DiscDrum * dd, const char * rocker, const char * s
         disc_drum_close(dd);
         return NULL;
     }
+    // A moment let go of, not dropped. World Tour played a part of each move (its startframe to endframe) and went
+    // on into another; the import kept that part, so ours ended mid-swing and faded back to the loop - the move cut
+    // off (the user: "mid-animation they just switch back to the main loop"). Its last half second now runs on to a
+    // second, slowing to a stop (ease-out: the speed it had at first, none at the end) while it fades into the loop.
+    // A song's own cues (World Tour's, followed by its next) stay as cut. GHV_CUECUT: as before
+    if (!song && role) {
+        bool cuecut = false;
+#ifndef __vita__
+        cuecut = getenv("GHV_CUECUT") != NULL;
+#endif
+        for (int i = 0; i < dd->n && !cuecut; i++)
+            if (dd->len[i] > 1.5) {
+                dd->tail[i] = 0.5f;
+                dd->len[i] += dd->tail[i];
+            }
+    }
+#ifndef __vita__
+    if (getenv("GHV_CUTLOG"))           // tests: each cue's length against its clip's (a cue shorter cuts it short)
+        for (int i = 0; i < dd->n; i++)
+            fprintf(stderr, "cue %s %d at %.2f len %.2f clip %.2f rate %.2f\n", rocker, i, dd->at[i], dd->len[i],
+                    clip_frames(&dd->c[i]) / 60.0 / dd->rate[i], dd->rate[i]);
+#endif
     if (song)
         plat_log("disc band: %s has %s's own %s (%d)", rocker, song, role ? "moments" : "performance", dd->n);
     else
@@ -4090,7 +4113,17 @@ int disc_drum_bones(const DiscDrum * dd)
 static float perf_pose_one(DiscDrum * dd, int i, double t, float * mats)
 {
     double into = t - dd->at[i];
+    if (dd->tail[i] > 0 && dd->len[i] >= 0) {
+        // its tail: the clip's last D seconds over 2D, slowing to a stop (h(u) = 2u - u^2: full speed in, none out)
+        double D = dd->tail[i], from = dd->len[i] - 2 * D;
+        if (into > from) {
+            double u = (into - from) / (2 * D);
+            u = u > 1 ? 1 : u;
+            into = from + D * (2 * u - u * u);
+        }
+    }
     float f = (float)(into * 60 * dd->rate[i]), w = 1;
+    into = t - dd->at[i];       // (the fade by the time that passes)
     int nf = clip_frames(&dd->c[i]);
     if (dd->len[i] < 0) {
         if (f > nf + 30)
@@ -4105,7 +4138,9 @@ static float perf_pose_one(DiscDrum * dd, int i, double t, float * mats)
             return 0;
         float fade = (float)fmin(0.75, dd->len[i] / 3.0);     // (0.5 s still showed as a lurch: measured)
         fade = fade < 0.12f ? 0.12f : fade;
-        w = (float)fmin(1.0, fmin(into, left) / fade);
+        // (going out over its slowed tail: the whole second of it)
+        float fade_out = dd->tail[i] > 0 ? (float)(2 * dd->tail[i]) : fade;
+        w = (float)fmin(1.0, fmin(into / fade, left / fade_out));
         w = w * w * (3 - 2 * w);              // eased, not a straight ramp
         if (w <= 0.001f)
             return 0;

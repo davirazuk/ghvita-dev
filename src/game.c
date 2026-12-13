@@ -255,6 +255,7 @@ static struct {
     // the 3D band's director: a cut to one of them as Guitar Hero's camera has them (cine_shot >= 0), or the whole
     // stage (-1); who it's on, the beat it cut on and how many beats it holds, which side of the board they're on
     int cine_shot, cine_who, cine_slot;
+    int cine_solo0;             // the two-bar slot your solo's close-ups started on
     double cine_t0, cine_len;
     float cine_side, cine_fade, cine_aim[3];
     float cam_push;             // metres the close shot's lens is pulled back along its line, out of the one it's on
@@ -1367,6 +1368,15 @@ static bool plan_fits(int r, double at, double len)
     return any && end - played <= 1.0;
 }
 
+static bool vox_quiet_only(void)
+{
+#ifndef __vita__
+    return getenv("GHV_VOXQUIET") != NULL;
+#else
+    return false;
+#endif
+}
+
 static bool plan_put(int r, const DiscMoment * m, double at, float rate)
 {
     double len = m->len_ms / 1000.0 / rate;
@@ -1374,8 +1384,23 @@ static bool plan_put(int r, const DiscMoment * m, double at, float rate)
         return false;
     // the singer's moments (another song's, made to its words: mic away, crouching, kicking) only where nobody sings
     // here - placed on the verse's words, he thrashed about with the mic down while the lines went by
-    if (r == 1 && vox_busy(at - 0.3, at + len + 0.3))
+    // (No longer: the singer's moments were kept off his lines - he only did anything between them, the user: "why
+    // did you make it so the vocalist only does the animations when there's no singing". The mic's brought to his
+    // mouth while he sings (band3d's mic_to_mouth), whatever the move. GHV_VOXQUIET: kept off the lines, as before)
+    if (r == 1 && vox_quiet_only() && vox_busy(at - 0.3, at + len + 0.3))
         return false;
+    if (r == 1 && !vox_quiet_only()) {
+        // Most of World Tour's singer moves are sung (to the camera, pointing, at the mic): those where there are
+        // words, and the others (a jam, a clap, a jump, the crowd pointed at, the stand swung) where there aren't -
+        // an instrumental gets those only, not a man singing to nothing. Unknown (no vocal chart): anything
+        bool none = G.song && G.song->instrumental && !G.vocal;
+        int sung = none ? 0 : vox_end() > 0 ? vox_busy(at + 0.2, at + len - 0.2) : -1;
+        bool sing_move = strstr(m->name, "sing") != NULL;
+        if (sung == 0 && sing_move)
+            return false;
+        if (sung == 1 && !sing_move && ((((uint32_t)(at * 1000) ^ m->key) * 2654435761u) >> 31))
+            return false;       // (half of them: a sung move first, the rest for a change)
+    }
     if (!plan_fits(r, at, len))
         return false;
     plan_out[r][plan_cnt[r]++] = (DiscPlan){at, m->key, rate, m->len_ms};
@@ -1468,7 +1493,7 @@ static bool plan_together(int32_t t)
         for (int r = 1; r < 4; r++)
             free_all = free_all && (!part[r] || (plan_free(r, at, part[r]->len_ms / 1000.0 / rate) && plan_cnt[r] < PLAN_MAX &&
                                                   plan_fits(r, at, part[r]->len_ms / 1000.0 / rate) &&
-                                                  (r != 1 || !vox_busy(at - 0.3, at + part[r]->len_ms / 1000.0 / rate + 0.3))));
+                                                  (r != 1 || !vox_quiet_only() || !vox_busy(at - 0.3, at + part[r]->len_ms / 1000.0 / rate + 0.3))));
         if (!free_all)
             continue;           // (another of them: one with the singer, mid-line, failed every together moment)
         for (int r = 1; r < 4; r++)
@@ -1764,6 +1789,15 @@ static void draw_tesla(const Band3DDraw * cam)
 #else
     tesla_near = 1;
 #endif
+    // pixels a metre at the target's distance, for 720 lines (the bolts' widths kept to a size on the screen)
+    float px_m = cam->ppm * cam->cam_dist * 720.0f / SCREEN_H;
+    static int tesla_px = -1;
+#ifndef __vita__
+    if (tesla_px < 0)
+        tesla_px = getenv("GHV_TESLAWIDE") == NULL;       // tests: widths in metres only, as before
+#else
+    tesla_px = 1;
+#endif
     enum { MAXQ = 2400, SEGS = 16, FSEGS = 4, ARCS = 9 };   // (960 ran out: the last arcs were never drawn)
     static float q[MAXQ * 4][3], uv[MAXQ * 4][2];
     static uint32_t col[MAXQ * 4];
@@ -1788,6 +1822,10 @@ static void draw_tesla(const Band3DDraw * cam)
                 m_[c] = ((A)[c] + (B)[c]) * 0.5f - eye[c];                                                           \
             dd_ = sqrtf(m_[0] * m_[0] + m_[1] * m_[1] + m_[2] * m_[2]);                                              \
             float near_ = tesla_near ? fminf(1, dd_ / 6) : 1, fade_ = tesla_near ? fminf(1, dd_ / 3) : 1;            \
+            /* and never wider on the screen than W x 30 pixels at 720 lines high: a close-up's lens a metre or */   \
+            /* two from the instrument smeared each bolt into a blur across half the picture */                       \
+            if (tesla_px && px_m > 0)                                                                                \
+                near_ = fminf(near_, 30 * dd_ / px_m);                                                               \
             if (fade_ < 0.05f)                                                                                       \
                 break;                                                                                               \
             for (int c = 0; c < 3; c++)                                                                              \
@@ -1809,9 +1847,14 @@ static void draw_tesla(const Band3DDraw * cam)
     // a round glow of size S at P, facing the lens
     #define TESLA_GLOW(P, S, C)                                                                                      \
         do {                                                                                                         \
-            float a_[3], b_[3];                                                                                      \
+            float a_[3], b_[3], g_[3];                                                                               \
             for (int c = 0; c < 3; c++)                                                                              \
-                a_[c] = (P)[c] - cup[c] * (S) * 0.5f, b_[c] = (P)[c] + cup[c] * (S) * 0.5f;                          \
+                g_[c] = (P)[c] - eye[c];                                                                             \
+            float gd_ = sqrtf(g_[0] * g_[0] + g_[1] * g_[1] + g_[2] * g_[2]), gs_ = tesla_near ? fminf(1, gd_ / 6) : 1; \
+            if (tesla_px && px_m > 0)                                                                                \
+                gs_ = fminf(gs_, 30 * gd_ / px_m);   /* (round: its height shrunk as its width is) */                \
+            for (int c = 0; c < 3; c++)                                                                              \
+                a_[c] = (P)[c] - cup[c] * (S) * gs_ * 0.5f, b_[c] = (P)[c] + cup[c] * (S) * gs_ * 0.5f;              \
             TESLA_QUAD(a_, b_, S, C, glow->v0, glow->v1);                                                            \
         } while (0)
     // A strike as World Tour's: each arc to a node picked afresh, again after 0.1 to 1 s. It lands with a flash
@@ -1823,7 +1866,15 @@ static void draw_tesla(const Band3DDraw * cam)
     static double strike_at[ARCS], struck[ARCS];
     static uint32_t strike_n[ARCS];
     int arcs = 3 + (int)(tesla_rand(0x51u + (uint32_t)(G.t / 2)) * 2.99f);
-    uint32_t flick = (uint32_t)(G.t * 30);          // the bolt's kinks redrawn 30 times a second
+    static int calm = -1;
+#ifndef __vita__
+    if (calm < 0)
+        calm = getenv("GHV_TESLAWILD") == NULL;           // tests: any lamp, 0.1-1 s, 30 kinks a second, as before
+#else
+    calm = 1;
+#endif
+    // the bolt's kinks redrawn 20 times a second (30 read as noise more than lightning)
+    uint32_t flick = (uint32_t)(G.t * (calm ? 20 : 30));
     float flash_k = cfg.flashes >= 2 ? 0 : cfg.flashes ? 0.5f : 1;
     float src[ARCS][3], gain[ARCS];
     int na = 0;
@@ -1846,9 +1897,42 @@ static void draw_tesla(const Band3DDraw * cam)
         if (G.t < strike_at[a] - 2 || G.t >= strike_at[a]) {
             strike_n[a]++;
             struck[a] = G.t;
-            strike_at[a] = G.t + 0.1 + 0.9 * tesla_rand(strike_n[a] * 7919u + (uint32_t)a);
+            strike_at[a] = G.t + (calm ? 0.3 + 0.8 * tesla_rand(strike_n[a] * 7919u + (uint32_t)a)
+                                       : 0.1 + 0.9 * tesla_rand(strike_n[a] * 7919u + (uint32_t)a));
         }
         const float * to = nodes[tesla_hash(strike_n[a] * 31u + (uint32_t)a * 977u) % (uint32_t)nn];
+        if (calm) {
+            // to one of the four lamps nearest the instrument, 1.5 to 9 m off, whose bolt doesn't pass by the lens
+            // (they went to any lamp in the rig, across the stage and through the camera: "lightning positioning")
+            int cand[4], nc = 0;
+            float cd[4];
+            for (int i = 0; i < nn; i++) {
+                float v[3] = {nodes[i][0] - from_a[0], nodes[i][1] - from_a[1], nodes[i][2] - from_a[2]};
+                float l = sqrtf(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+                if (l < 1.5f || l > 9)
+                    continue;
+                // the bolt's nearest pass by the lens
+                float w[3] = {eye[0] - from_a[0], eye[1] - from_a[1], eye[2] - from_a[2]};
+                float t = (w[0] * v[0] + w[1] * v[1] + w[2] * v[2]) / (l * l);
+                t = t < 0 ? 0 : t > 1 ? 1 : t;
+                float e[3] = {w[0] - v[0] * t, w[1] - v[1] * t, w[2] - v[2] * t};
+                if (e[0] * e[0] + e[1] * e[1] + e[2] * e[2] < 1.2f * 1.2f)
+                    continue;
+                int k;
+                if (nc < 4)
+                    k = nc++;
+                else if (l >= cd[3])
+                    continue;
+                else
+                    k = 3;
+                for (; k > 0 && cd[k - 1] > l; k--)
+                    cand[k] = cand[k - 1], cd[k] = cd[k - 1];
+                cand[k] = i, cd[k] = l;
+            }
+            if (!nc)
+                continue;
+            to = nodes[cand[tesla_hash(strike_n[a] * 31u + (uint32_t)a * 977u) % (uint32_t)nc]];
+        }
         float d[3] = {to[0] - from_a[0], to[1] - from_a[1], to[2] - from_a[2]};
         float len = sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
         if (len < 0.3f)
@@ -2963,6 +3047,44 @@ static void cine_direct(double beat, bool solo)
             if (!G.band[who] || !G.band3d[who])
                 who = member_me();
             int now = G.wtv.note * 1000 + (int)(G.wtv.a.eye[0] * 10);
+            // your solo: the camera's yours, close - the fret hand, the neck, the fret hand again, then the waist,
+            // two bars each - whatever World Tour's track would cut to (it lets the solo go by in the room's wide
+            // shots: the user, "where the fuck are the close-ups? ... the solo, the fret close-ups")
+#ifndef __vita__
+            bool solo_cams = getenv("GHV_NOSOLOCAM") == NULL;
+#else
+            const bool solo_cams = true;
+#endif
+            static int solo_slot = -1;
+            int sp = member_me();
+            bool solo_hold = solo && solo_cams && sp >= 0 && G.band[sp] && G.band3d[sp] &&
+                             (sp < 2 || band3d_has_hands(G.band3d[sp]));
+            if (solo_hold) {
+                // (all our own shots: the track's lens would take the waist shot back to its own framing)
+                static const int8_t gtr[4] = {CS_FRET, CS_NECK, CS_FRET, CS_FACE};
+                int slot = (int)floor(beat / 8);
+                if (solo_slot < 0)
+                    G.cine_solo0 = slot;
+                int sshot = sp == 0 ? CS_DRUMS : sp == 1 ? CS_FACE : gtr[(slot - G.cine_solo0) & 3];
+                if (slot != solo_slot) {
+                    solo_slot = slot;
+                    G.cine_fade = 1;
+                    G.cine_t0 = beat;
+#ifndef __vita__
+                    plat_log("cine: solo close-up %d on %d at %.2f", sshot, sp, G.t);
+#endif
+                }
+                G.cine_shot = sshot;
+                G.cine_len = 4;
+                G.cine_who = sp;
+                G.cine_real = -1;
+                G.cine_side = sp == 3 ? -1 : 1;
+                return;
+            }
+            if (solo_slot >= 0) {
+                solo_slot = -1;
+                was = -2;               // (out of the solo: back to the track's shot, as a cut)
+            }
             if (now != was || G.cine_shot < 0) {
                 G.cine_fade = 1;
                 G.wt_aimed = false;
