@@ -110,7 +110,7 @@ typedef struct {
     bool on;                    // playing right now (the camera goes to whoever is)
     // a guitar's fret hand (the 3D band): the frets of the note it's on, where along the neck it is, two chord shapes
     int fret_now;
-    float hand_fret, chord_w, hand_lane;
+    float hand_fret, chord_w, hand_lane, solo_lane, hand_goal;
     int chord_a, chord_b;
     float hand_place;           // the place along the neck the hand's settled at (it shifts between them, not glides)
     double up_until;            // orange: the hand a fret up till then
@@ -5800,28 +5800,65 @@ static void draw_band(double beat)
                     float lift = bp->lift + ((G.t < bp->up_until ? 1 : 0) - bp->lift) * ease(0.05f);
                     bp->lift = lift;
                     float aim = bp->hand_place + 0.25f * lift;
-                    if (band_soloing(r))
-                        // a solo: the hand runs up and down the neck with the notes, green low, orange high (it sat
-                        // jammed at the body end the whole solo: the user, "it's still on solos at the bottom");
-                        // outside solos it keeps its place, still while the part stays put
-                        aim = 0.5f + 0.27f * (float)low + 0.1f * lift;
+                    if (band_soloing(r)) {
+                        // a solo: the hand up and down the neck with the phrase, green low, orange high (it sat
+                        // jammed at the body end the whole solo: the user, "it's still on solos at the bottom"). By
+                        // the phrase - the next 0.6 s of notes - not note by note: the lanes aren't frets, and a hand
+                        // moving with every note slid about the neck at random ("their fret hands ... just slide
+                        // randomly"). The fingers play the notes
+                        float near_ = (float)low;
+                        if (bp->part) {
+                            float sum = 0;
+                            int cnt = 0;
+                            const Part * pp = bp->part;
+                            for (int k = bp->next; k < pp->note_count && pp->notes[k].time / 1e6 < G.t + 0.6; k++) {
+                                int nf = pp->notes[k].frets & 31;
+                                if (nf) {
+                                    sum += (float)__builtin_ctz((unsigned)nf);
+                                    cnt++;
+                                }
+                            }
+                            if (cnt)
+                                near_ = sum / cnt;
+                        }
+#ifndef __vita__
+                        if (getenv("GHV_SOLONOTEHAND"))
+                            near_ = (float)low;     // tests: note by note, as before
+#endif
+                        bp->solo_lane += (near_ - bp->solo_lane) * ease(0.12f);
+                        aim = 0.5f + 0.27f * bp->solo_lane + 0.1f * lift;
+                    } else
+                        bp->solo_lane = bp->hand_lane;
                     // a slide only where the music slides: a held note running straight into the next one elsewhere
                     // on the neck; everything else is a shift, over in about 60 ms
                     bool sliding = G.t < bp->held + 0.03 && bp->part && bp->next < bp->part->note_count &&
                                    bp->part->notes[bp->next].time / 1e6 - G.t < 0.15;
-                    float rate = (sliding ? 2.2f : 9.0f) * G.fstep / 60, gap = aim - bp->hand_fret;
+                    // held where it is till the place it wants is a third of a step off, then a shift there: eased
+                    // all the time it never stopped, a couple of centimetres a second along the neck, every second
+                    // of the song ("their fret hands ... just slide randomly")
+#ifndef __vita__
+                    static int drift = -1;
+                    if (drift < 0)
+                        drift = getenv("GHV_HANDDRIFT") != NULL;      // tests: the hand following its aim always
+                    if (drift)
+                        bp->hand_goal = aim;
+                    else
+#endif
+                    if (fabsf(aim - bp->hand_goal) > 0.33f)
+                        bp->hand_goal = aim;
+                    float rate = (sliding ? 2.2f : 9.0f) * G.fstep / 60, gap = bp->hand_goal - bp->hand_fret;
                     if (fabsf(gap) < 0.04f)
                         bp->hand_fret += gap * ease(0.5f);
                     else
                         bp->hand_fret += gap > rate ? rate : gap < -rate ? -rate : gap;
                 }
                 if (shape != bp->chord_b) {
+                    // from the shape the hand mostly has now: a note before the last had settled went most of the way
+                    // to its shape in one frame (the fingers flicked)
                     if (bp->chord_w > 0.5f)
                         bp->chord_a = bp->chord_b;
-                    else
-                        bp->chord_w = 1 - bp->chord_w;
                     bp->chord_b = shape;
-                    bp->chord_w = bp->chord_w >= 1 ? 0 : bp->chord_w;
+                    bp->chord_w = 0;
                 }
                 bp->chord_w = fminf(1, bp->chord_w + 0.3f * G.fstep);       // a finger's down in about 50 ms
                 if (getenv("GHV_HANDLOG"))     // tests: what the fret hand's doing

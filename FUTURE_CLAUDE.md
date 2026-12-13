@@ -2075,4 +2075,11 @@ Rendered on Hangar 18 (custom chart; New York venue) at 2560x1600, hidden + mute
   Speed was tried as a trigger: a run along the neck is as quick as a kick. GHV_FRETLOG.
 - Sweeps used: all 25 vocalists x 45 s (scratch cmp/vx_*), 25 rosters for arm joints (cmp/aj_*).
 - NEXT: female singers' moment wrists reach 150-160 deg in WT's own clip (not ours); Pandora coat stretch.
+- FRET HAND "slides randomly": measured the hand on the guitar by stage (GHV_FRETHAND "fh"/stage lines, GHV_FRETSTAGE).
+  The wrist and bone 10 were steady; the hand's place along the neck (hand_fret) eased toward a moving aim all the
+  time (85% still outside solos, 30% in solos; note by note in solos) and finger shapes could jump on quick notes.
+  Now: the hand holds until its aim is 1/3 step off, then shifts (98% still, ~0.4 shifts/s; solos ~1/s by the next
+  0.6 s's notes); chord blend restarts from the dominant shape. Old: GHV_HANDDRIFT, GHV_SOLONOTEHAND.
+  Also: each fret place's wrist spot on the guitar is the mean over the layers' steps (fret_at; measured 1-2 mm off,
+  kept as a guard; GHV_FRETSLIDE = off).
 

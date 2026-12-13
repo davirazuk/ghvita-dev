@@ -86,6 +86,8 @@ struct Band3D {
     bool female;                // a woman's (her songs' loops are World Tour's female ones)
     // the fret hand's layers: [0] the main loop's, [1] the wilder one's
     int lbones, lg, lp, lc;
+    float fret_at[2][16][3];    // where the fret hand's wrist sits on the guitar for each place along the neck (guitar's
+    int fret_at_lg[2], fret_at_lp[2];   //  bound axes; the mean over the layers' steps), for the alt loop's too
     int32_t * lbone;
     float * layer[2];
     int settle;                 // frames left easing out of a teleport (pose_model_inner)
@@ -3240,6 +3242,77 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
                 }
             }
         }
+        // The hand to its place on the neck for the fret it's at. The layers were baked a groove step at a time and
+        // put the hand up to 9 cm apart along the neck for the same fret from step to step: carried with the guitar,
+        // the hand jumped there and back on every strum ("their fret hands ... just slide randomly"). Its place is
+        // the mean over the steps, the arm reaching for it (arm_attach, below)
+        static int noslide = -1;
+#ifndef __vita__
+        if (noslide < 0)
+            noslide = getenv("GHV_FRETSLIDE") != NULL;     // tests: the hand where each step's layer puts it
+#else
+        noslide = 0;
+#endif
+        if (!m->arm_ok && m->nbones == 128)
+            arm_joints(m);
+        if (!noslide && gbn >= 0 && !layered[gbn] && layered[ARM_PALM] && m->arm_ok > 0 && m->lp <= 16) {
+            int al = d->alt_a && alt_ok ? 1 : 0, lpalm = -1;
+            for (int l = 0; l < m->lbones; l++)
+                if (m->lbone[l] == ARM_PALM)
+                    lpalm = l;
+            if (lpalm >= 0 && (m->fret_at_lg[al] != m->lg || m->fret_at_lp[al] != m->lp)) {
+                const float * L = m->layer[al];
+                for (int p = 0; p < m->lp; p++) {
+                    double acc[3] = {0, 0, 0};
+                    int cnt = 0;
+                    for (int g = 0; g < m->lg; g++) {
+                        const float * Pm = L + (((size_t)g * m->lp + p) * m->lc) * stride + (size_t)lpalm * 12;
+                        float wpt[3], P[12] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0}, q[12];
+                        xf(Pm, m->arm_j[2], wpt);
+                        P[3] = wpt[0], P[7] = wpt[1], P[11] = wpt[2];
+                        if (rel34(frame_mats(m, d, al, g * 3 + 1) + gbn * 12, P, q)) {
+                            acc[0] += q[3], acc[1] += q[7], acc[2] += q[11];
+                            cnt++;
+                        }
+                    }
+                    for (int c = 0; c < 3; c++)
+                        m->fret_at[al][p][c] = cnt ? (float)(acc[c] / cnt) : 0;
+                }
+                m->fret_at_lg[al] = m->lg;
+                m->fret_at_lp[al] = m->lp;
+            }
+            if (lpalm >= 0 && m->fret_at_lg[al] == m->lg) {
+                float fp2 = hd->fret < 0 ? 0 : hd->fret > m->lp - 1 ? (float)(m->lp - 1) : hd->fret;
+                int q0 = (int)fp2, q1 = q0 + 1 < m->lp ? q0 + 1 : q0;
+                float wq = fp2 - (float)q0, tgt[3], Cg[12], now[3], P[12] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0}, q[12];
+                for (int c = 0; c < 3; c++)
+                    tgt[c] = m->fret_at[al][q0][c] * (1 - wq) + m->fret_at[al][q1][c] * wq;
+                for (int k = 0; k < 12; k++)
+                    Cg[k] = w2 > 0 ? BODY(gbn, k) * (1 - w2) + BODY2(gbn, k) * w2 : BODY(gbn, k);
+                xf(LS[ARM_PALM], m->arm_j[2], now);
+                P[3] = now[0], P[7] = now[1], P[11] = now[2];
+                if (rel34(Cg, P, q)) {
+                    float dl[3] = {tgt[0] - q[3], tgt[1] - q[7], tgt[2] - q[11]};
+                    float len = sqrtf(dl[0] * dl[0] + dl[1] * dl[1] + dl[2] * dl[2]);
+#ifndef __vita__
+                    if (getenv("GHV_FRETHAND"))
+                        fprintf(stderr, "fslide %s t%.3f fret %.2f ga %d gb %d fix %.3f\n", m->name, d->stamp, hd->fret, hd->ga, hd->gb, len);
+#endif
+                    if (len > 0.15f)
+                        for (int c = 0; c < 3; c++)
+                            dl[c] *= 0.15f / len;
+                    float dw[3];
+                    for (int r = 0; r < 3; r++)
+                        dw[r] = Cg[r * 4] * dl[0] + Cg[r * 4 + 1] * dl[1] + Cg[r * 4 + 2] * dl[2];
+                    for (int l = 0; l < m->lbones; l++) {
+                        int b = m->lbone[l];
+                        if (b == ARM_PALM || (b >= 33 && b <= 62)) {
+                            LS[b][3] += dw[0], LS[b][7] += dw[1], LS[b][11] += dw[2];
+                        }
+                    }
+                }
+            }
+        }
         static int noattach = -1;
 #ifndef __vita__
         if (noattach < 0)
@@ -3269,7 +3342,33 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
 #else
             fretpole = 1;
 #endif
+#ifndef __vita__
+            if (getenv("GHV_FRETSTAGE") && gbn >= 0) {
+                float Cg[12], w0[3], P[12] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0}, q[12];
+                for (int k = 0; k < 12; k++)
+                    Cg[k] = w2 > 0 ? BODY(gbn, k) * (1 - w2) + BODY2(gbn, k) * w2 : BODY(gbn, k);
+                if (!m->bcen_ok)
+                    bcen_init(m);
+                xf(LS[ARM_PALM], m->bcen[ARM_PALM], w0);
+                P[3] = w0[0], P[7] = w0[1], P[11] = w0[2];
+                if (rel34(Cg, P, q))
+                    fprintf(stderr, "stage1 %s t%.3f %.3f %.3f %.3f\n", m->name, d->stamp, q[3], q[7], q[11]);
+            }
+#endif
             arm_attach(m, LS, bi, hd->own_w && fretpole ? fo : NULL);
+#ifndef __vita__
+            if (getenv("GHV_FRETSTAGE") && gbn >= 0) {
+                float Cg[12], w0[3], P[12] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0}, q[12];
+                for (int k = 0; k < 12; k++)
+                    Cg[k] = w2 > 0 ? BODY(gbn, k) * (1 - w2) + BODY2(gbn, k) * w2 : BODY(gbn, k);
+                if (!m->bcen_ok)
+                    bcen_init(m);
+                xf(LS[ARM_PALM], m->bcen[ARM_PALM], w0);
+                P[3] = w0[0], P[7] = w0[1], P[11] = w0[2];
+                if (rel34(Cg, P, q))
+                    fprintf(stderr, "stage2 %s t%.3f %.3f %.3f %.3f\n", m->name, d->stamp, q[3], q[7], q[11]);
+            }
+#endif
 #ifndef __vita__
             if (getenv("GHV_ARMDBG") && m->arm_ok > 0) {
                 float a_[3], b_[3];
@@ -4266,6 +4365,26 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
                 m->palm_now[0] = (float)((palm_mirror ? -1 : 1) * sum[0] / n);
                 m->palm_now[1] = (float)(sum[1] / n);
                 m->palm_now[2] = (float)(-sum[2] / n);
+#ifndef __vita__
+                static int fhlog = -1;
+                if (fhlog < 0)
+                    fhlog = getenv("GHV_FRETHAND") != NULL;
+                if (fhlog && m->nbones >= 128) {
+                    // tests: the fret hand on the guitar (its middle in the guitar's own bound axes)
+                    float P[12] = {1, 0, 0, (float)(sum[0] / n), 0, 1, 0, (float)(sum[1] / n), 0, 0, 1, (float)(sum[2] / n)}, q[12];
+                    if (rel34(M[GUITAR_BODY], P, q))
+                        fprintf(stderr, "fh %s t%.3f fa%d %.3f %.3f %.3f\n", m->name, d->stamp, d->fa, q[3], q[7], q[11]);
+                    if (m->arm_ok > 0) {
+                        float w0[3];
+                        if (!m->bcen_ok)
+                            bcen_init(m);
+                        xf(M[ARM_PALM], m->bcen[ARM_PALM], w0);
+                        P[3] = w0[0], P[7] = w0[1], P[11] = w0[2];
+                        if (rel34(M[GUITAR_BODY], P, q))
+                            fprintf(stderr, "stage3 %s t%.3f %.3f %.3f %.3f\n", m->name, d->stamp, q[3], q[7], q[11]);
+                    }
+                }
+#endif
             }
         }
     }
