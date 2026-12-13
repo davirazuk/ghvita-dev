@@ -1975,3 +1975,14 @@ Rendered on Hangar 18 (custom chart; New York venue) at 2560x1600, hidden + mute
   GHV_MOMENTSTEPS = old. Bone 8: max 27 -> 16 deg/frame, out-and-back events 23 -> 11 a minute (left: the moment's
   own motion and its fade-outs). Full song: 0 sane flags, stand 0 slides, elbow out-and-back 3 -> 2.
 - Smoke test passed (9 ok), WASM build 90; released.
+- RELEASED v951 (fret arm in moments).
+
+## 2026-12-13 (user: "strum arm is wiggling now too", "the lightning is all fucked", "animation issues still there")
+- STRUM ARM: bone dumps (GHV_BONEDUMP, scratch armcmp.py: per-bone "back-and-forth" deg and jerk, in/out of moments).
+  Old vs new stroke measured the same (not a regression of v948's smaller stroke); in moments the strum IK made the
+  arm 3.5x jerkier than the capture's own. Causes/fixes: the IK took its elbow side from the groove's elbow carried
+  onto the capture's shoulder (near the shoulder-hand line: flicked side to side) -> elbow aimed at the capture's own
+  elbow (both arms; fret arm only in moments). Upper arm back-and-forth in moments 0.20 -> 0.14, jerk 1.11 -> 0.78
+  (= normal play). Strum stroke: fixed-speed with dead stops -> critically damped spring, full size (1.3..2.0).
+  Strum IK frames on the groove's Catmull-Rom curve. Soft reach near straight. Old: GHV_GROOVEPOLE, GHV_LAYERPOLE,
+  GHV_LINSTRUM (or GHV_BIGSTRUM), GHV_STRUMLINEAR, GHV_HARDREACH.
