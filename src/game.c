@@ -1662,7 +1662,11 @@ static void draw_tesla(const Band3DDraw * cam)
     if (getenv("GHV_TESLALOG") && tlog++ % 60 == 0)
         plat_log("tesla: sp %d nodes %d venue %d band %d", G.sp_active, G.ntesla, G.venue3d != NULL, G.band[member_me()] != NULL);
 #endif
-    if (!G.sp_active || !G.venue3d) {
+    bool off = false;
+#ifndef __vita__
+    off = getenv("GHV_NOTESLA") != NULL;     // tests: no Star Power lightning
+#endif
+    if (!G.sp_active || !G.venue3d || off) {
         G.tesla_flash = 0;
         return;
     }
@@ -1752,6 +1756,13 @@ static void draw_tesla(const Band3DDraw * cam)
         rt[0] = 1, rt[2] = 0, rl = 1;
     rt[0] /= rl, rt[2] /= rl;
     float cup[3] = {rt[1] * f[2] - rt[2] * f[1], rt[2] * f[0] - rt[0] * f[2], rt[0] * f[1] - rt[1] * f[0]};
+    static int tesla_near = -1;
+#ifndef __vita__
+    if (tesla_near < 0)
+        tesla_near = getenv("GHV_TESLABIG") == NULL;      // tests: the bolts' size by the lens as before
+#else
+    tesla_near = 1;
+#endif
     enum { MAXQ = 2400, SEGS = 16, FSEGS = 4, ARCS = 9 };   // (960 ran out: the last arcs were never drawn)
     static float q[MAXQ * 4][3], uv[MAXQ * 4][2];
     static uint32_t col[MAXQ * 4];
@@ -1769,16 +1780,28 @@ static void draw_tesla(const Band3DDraw * cam)
             float l_ = sqrtf(s_[0] * s_[0] + s_[1] * s_[1] + s_[2] * s_[2]);                                         \
             if (l_ < 1e-6f)                                                                                          \
                 break;                                                                                               \
+            /* near the lens no bigger on the screen than from 6 m, and fading in the last 3 m: a bolt or glow by */ \
+            /* the camera in a close shot whited out half the screen (the user: "the lightning is all fucked") */      \
+            float m_[3], dd_;                                                                                        \
             for (int c = 0; c < 3; c++)                                                                              \
-                s_[c] *= (W) * 0.5f / l_;                                                                            \
+                m_[c] = ((A)[c] + (B)[c]) * 0.5f - eye[c];                                                           \
+            dd_ = sqrtf(m_[0] * m_[0] + m_[1] * m_[1] + m_[2] * m_[2]);                                              \
+            float near_ = tesla_near ? fminf(1, dd_ / 6) : 1, fade_ = tesla_near ? fminf(1, dd_ / 3) : 1;            \
+            if (fade_ < 0.05f)                                                                                       \
+                break;                                                                                               \
+            for (int c = 0; c < 3; c++)                                                                              \
+                s_[c] *= (W) * near_ * 0.5f / l_;                                                                    \
             for (int c = 0; c < 3; c++) {                                                                            \
                 q[nq * 4][c] = (A)[c] - s_[c], q[nq * 4 + 1][c] = (A)[c] + s_[c];                                    \
                 q[nq * 4 + 2][c] = (B)[c] + s_[c], q[nq * 4 + 3][c] = (B)[c] - s_[c];                                \
             }                                                                                                        \
             uv[nq * 4][0] = glow->u0, uv[nq * 4 + 1][0] = glow->u1, uv[nq * 4 + 2][0] = glow->u1, uv[nq * 4 + 3][0] = glow->u0; \
             uv[nq * 4][1] = uv[nq * 4 + 1][1] = (V0), uv[nq * 4 + 2][1] = uv[nq * 4 + 3][1] = (V1);                  \
+            uint32_t c_ = (C);                                                                                       \
+            if (fade_ < 1)                                                                                           \
+                c_ = (c_ & 0xffffffu) | (uint32_t)((c_ >> 24) * fade_) << 24;                                        \
             for (int k_ = 0; k_ < 4; k_++)                                                                           \
-                col[nq * 4 + k_] = (C);                                                                              \
+                col[nq * 4 + k_] = c_;                                                                               \
             nq++;                                                                                                    \
         } while (0)
     #define TESLA_STRIP(A, B, W, C) TESLA_QUAD(A, B, W, C, vm, vm)
@@ -3775,6 +3798,19 @@ static void draw_cine_back(double beat, float pulse)
                 }
             }
 #endif
+            // (World Tour's Star Power snapshots are near white and three times the show's usual light: added on as
+            // they are, the whole room went white behind them - "the lighting is all fucked". Held to the show's
+            // usual brightest, its colour kept)
+            {
+                float mx = fmaxf(amb[0], fmaxf(amb[1], amb[2])), cap = 0.6f;
+#ifndef __vita__
+                if (getenv("GHV_AMBCAP"))
+                    cap = (float)atof(getenv("GHV_AMBCAP"));      // tests: 99, as before
+#endif
+                if (mx > cap)
+                    for (int i = 0; i < 3; i++)
+                        amb[i] *= cap / mx;
+            }
             for (int i = 0; night && i < 3; i++)
                 amb[i] *= ak, lit[i] = lk;
             // a Star Power strike's light thrown over the room
@@ -3833,14 +3869,24 @@ static void draw_cine_back(double beat, float pulse)
             venue3d_bloom(true);
             venue3d_draw(G.venue3d, &cam, lit);
             cine_beams(&cam);
-            draw_tesla(&cam);
+            // (Star Power: the room's already lit up by its own show, and the bolts carry their own glow. Doubled twice
+            // with them in, with nothing taken off first as World Tour's is, half the screen went white - the user:
+            // "the lightning is all fucked". Then once, and the bolts left out)
+            bool spb = G.sp_active;
+#ifndef __vita__
+            if (getenv("GHV_SPBLOOM"))
+                spb = false;        // tests: Star Power's bloom as before
+#endif
+            if (!spb)
+                draw_tesla(&cam);
             venue3d_bloom(false);
             band3d_end();
             gfx_2d();
             // its colour modulated up (World Tour's x5, less its 0.2 taken off first: twice doubled here)
             gfx_blend(BLEND_DOUBLE);
             gfx_rect(0, 0, SCREEN_W, SCREEN_H, WHITE);
-            gfx_rect(0, 0, SCREEN_W, SCREEN_H, WHITE);
+            if (!spb)
+                gfx_rect(0, 0, SCREEN_W, SCREEN_H, WHITE);
             gfx_blend(BLEND_ALPHA);
             gfx_target_end(bloom_tex);
             gfx_2d();

@@ -3125,6 +3125,19 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
         for (int j = 0; j < 3; j++)
             L2[j] = (l2v[0] * CW[0][j] + l2v[1] * CW[1][j] + l2v[2] * CW[2][j]) / l2;
     }
+    // the backlight's way: from behind them and above, as a stage's back truss is. The rim only where an edge faces it
+    // (an arm pointed at the lens is edge-on all round: the whole limb glowed the show's colour, white-lavender)
+    float Bk[3];
+    {
+        const float bv[3] = {0, 0.62f, -0.78f};
+        for (int j = 0; j < 3; j++)
+            Bk[j] = bv[0] * CW[0][j] + bv[1] * CW[1][j] + bv[2] * CW[2][j];
+    }
+    float rim_any = 0.25f;
+#ifndef __vita__
+    if (getenv("GHV_RIMALL"))
+        rim_any = 1;        // tests: the rim on every edge, as before
+#endif
     float side_k = 0.36f, hemi_k = 0.16f, side_sat = 0.5f, rim_sat = 0.35f;
 #ifndef __vita__
     if (getenv("GHV_FLATLIT"))
@@ -3242,6 +3255,10 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
             float side = n2 > 0 ? n2 * n2 * side_k : 0;
             float g = y < 0 ? 0 : y > CELL_H ? CELL_H : y;
             float edge = 1 - fabsf(nx * E[0] + ny * E[1] + nz * E[2]), e2 = edge * edge, rim = e2 * e2 * edge;
+            if (rim_any < 1) {
+                float nb = nx * Bk[0] + ny * Bk[1] + nz * Bk[2];
+                rim *= rim_any + (1 - rim_any) * (nb > 0 ? (nb > 1 ? 1 : nb) : 0);
+            }
             // (a backlight only rims the outline, as World Tour's does: broader, it lit wrinkled cloth facing the
             // lens in blotches of the show's colour)
             float sh = 0;
@@ -4477,6 +4494,14 @@ void venue3d_draw(Venue3D * v, const Band3DDraw * cam, const float tint[3])
         V3Part * w = &v->parts[i];
         if (off_screen(mv, w->lo, w->hi))
             continue;                   // nothing of it in the picture (a close shot sees a corner of the venue)
+#ifndef __vita__
+        if (lo > 0 || hi < (1 << 30)) {
+            static int said[512];
+            if (i < 512 && !said[i]++)
+                plat_log("v3part %d: glow %d flicker %d fx %d alpha %d vc %d col0 %08x light0 %d %d %d", i, p->glow, p->flicker, p->fx, p->alpha,
+                         p->vc, p->vc ? p->col[0] : 0, p->vc ? p->light[0] : 0, p->vc ? p->light[1] : 0, p->vc ? p->light[2] : 0);
+        }
+#endif
         if (!w->vb_tried) {
             w->vb_tried = true;
             w->vb_xyz = gfx_vbo(w->xyz, (size_t)w->vc * 12, false);
@@ -4503,7 +4528,16 @@ void venue3d_draw(Venue3D * v, const Band3DDraw * cam, const float tint[3])
         }
         Tex * own = p->fx == 3 && !venue_feed && off ? off : p->tex;
         // (blooming: what doesn't light itself only hides what's behind it)
-        bool dark = venue_bloom && ((!p->glow && !p->fx) || p->flicker);   // (a flicker card: light on things, not a lamp)
+        // (a flipbook - goth's stained glass, a poster's frames - is a picture, lit as the room is: blooming, doubled
+        // twice with nothing taken off, the window behind the drummer was a white sheet over half the screen)
+        static int fxbloom = -1;
+#ifndef __vita__
+        if (fxbloom < 0)
+            fxbloom = getenv("GHV_FXBLOOM") != NULL;    // tests: flipbooks bloom as before
+#else
+        fxbloom = 0;
+#endif
+        bool dark = venue_bloom && ((!p->glow && !p->fx) || p->flicker || (p->fx == 1 && !p->glow && !fxbloom));
         if (dark)
             gfx_color_write(false);
         if (feed)
