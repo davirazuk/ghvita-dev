@@ -14,6 +14,8 @@ typedef struct Band3DHands {
     int ca, cb;
     float wc;
     bool fingers;               // ga < 0 (the arm the pose's own: a World Tour moment), the fingers still the chart's
+    bool own_w;                 // gb's share is wg, not the frame's wb (a moment: the frames aren't the groove's)
+    float wg;
 } Band3DHands;
 
 Band3D * band3d_load(const char * name, int hue);

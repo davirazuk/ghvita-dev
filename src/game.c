@@ -5587,6 +5587,17 @@ static void draw_band(double beat)
                     fprintf(stderr, "hand r%d t%.3f frets%02x shape%x/%x w%.2f fret%.2f strum%.2f\n", r, G.t, frets, bp->chord_a, bp->chord_b, bp->chord_w, bp->hand_fret, bp->strum_pos);
                 d3.hands.ga = pre_fa / 3;
                 d3.hands.gb = pre_fb / 3;
+#ifndef __vita__
+                static int stephands = -1;
+                if (stephands < 0)
+                    stephands = getenv("GHV_MOMENTSTEPS") != NULL;     // tests: the old step-to-step fret arm
+#else
+                const int stephands = 0;
+#endif
+                if ((moment || moment_fading) && !stephands) {
+                    d3.hands.own_w = true;
+                    d3.hands.wg = pre_strum.wb;
+                }
                 d3.hands.fret = bp->hand_fret;
 #ifndef __vita__
                 if (getenv("GHV_FRET"))         // tests: the fret hand held at this place along the neck (0..3)

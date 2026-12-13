@@ -1965,3 +1965,12 @@ Rendered on Hangar 18 (custom chart; New York venue) at 2560x1600, hidden + mute
 - Smoke test passed (9 ok), WASM build 87. Ready for release on the user's go.
 - USER STANDING ORDER (2026-12-13): "Stop asking. Just do everything. Push and release." -> push to main with
   [release] when the work is tested; don't ask for approval each time.
+- RELEASED v948 (Ozzy, stand, strum).
+- GUITARIST ARM WIGGLE, FOUND (2026-12-13): GHV_BONEDUMP=<name> (every bone, every frame) + bonean.py (scratch):
+  the fret arm's upper arm (bone 8 = bone_bicep_l; 21/23 its helpers) snapped up to 27 deg in one frame, back and
+  forth, only inside the guitarist's World Tour moments; GHV_NOLAYER made it go, GHV_NOSTRUMARM didn't. In a moment
+  the frame is the capture's (fa = BAND3D_LIVE, wb = the moment's weight or 0), so the fret-hand layers and the
+  guitar reference R took groove step ga alone (gb's share = the frame's wb): the arm hopped step to step, 48 a bar.
+  Band3DHands.own_w/wg now carry the groove's own weight (pre_strum.wb) in moments; layers and R blend ga..gb by it.
+  GHV_MOMENTSTEPS = old. Bone 8: max 27 -> 16 deg/frame, out-and-back events 23 -> 11 a minute (left: the moment's
+  own motion and its fade-outs). Full song: 0 sane flags, stand 0 slides, elbow out-and-back 3 -> 2.

@@ -2591,13 +2591,20 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
                 gb = hd->gb * m->lg / steps % m->lg;
             }
         }
+        // in a World Tour moment the frame is the capture's (its wb the moment's weight, or 0): the groove's own share
+        // of gb, or the fret arm hopped from step to step, 48 a bar (the user's "the guitarist arm wiggles weird")
+        float lwa = wa, lwb = wb;
+        if (hd->own_w) {
+            lwb = hd->wg < 0 ? 0 : hd->wg > 1 ? 1 : hd->wg;
+            lwa = 1 - lwb;
+        }
         size_t stride = (size_t)m->lbones * 12;
         const float * src[8];
         float w8[8];
         for (int i = 0; i < 8; i++) {
             int g = i & 4 ? gb : ga, p = i & 2 ? p1 : p0, c = i & 1 ? ch1 : ch0;
             src[i] = (i & 4 ? LB : LA) + (((size_t)g * m->lp + p) * m->lc + c) * stride;
-            w8[i] = (i & 4 ? wb : wa) * (i & 2 ? wp : 1 - wp) * (i & 1 ? wc : 1 - wc);
+            w8[i] = (i & 4 ? lwb : lwa) * (i & 2 ? wp : 1 - wp) * (i & 1 ? wc : 1 - wc);
         }
         for (int l = 0; l < m->lbones; l++) {
             float * o = LS[m->lbone[l]];
@@ -2625,7 +2632,7 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
             }
             float R[12], C[12];
             for (int k = 0; k < 12; k++) {
-                R[k] = RP[k] * c0 + RA[k] * ca + RB[k] * cb + RN[k] * c3;
+                R[k] = hd->own_w ? RA[k] * lwa + RB[k] * lwb : RP[k] * c0 + RA[k] * ca + RB[k] * cb + RN[k] * c3;
                 C[k] = BODY(gbn, k);
             }
             if (w2 > 0) {
@@ -3303,6 +3310,19 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
                 M[10][3] - M[1][3], M[10][7] - M[1][7], M[10][11] - M[1][11], M[14][3] - M[112][3], M[14][7] - M[112][7],
                 M[14][11] - M[112][11], M[112][3] - M[1][3], M[112][7] - M[1][7], M[112][11] - M[1][11], d->fa, d->fb, d->wb,
                 M[13][3] - M[1][3], M[13][7] - M[1][7], M[13][11] - M[1][11]);
+    {
+        // tests: every bone of one member, every frame (GHV_BONEDUMP=<name part>): which one twitches
+        static const char * bd = (const char *)1;
+        if (bd == (const char *)1)
+            bd = getenv("GHV_BONEDUMP");
+        if (bd && strstr(m->name, bd)) {
+            fprintf(stderr, "bones %s t%.3f", m->name, d->stamp);
+            for (int bn = 0; bn < m->nbones; bn++)
+                for (int k = 0; k < 12; k++)
+                    fprintf(stderr, " %.4f", M[bn][k]);
+            fprintf(stderr, "\n");
+        }
+    }
     if (sane && m->nbones > 100) {
         // the mic stand (bones that never move in the main loop): where it stands, every frame
         for (int bn = 100; bn < m->nbones && bn < 128; bn++)
