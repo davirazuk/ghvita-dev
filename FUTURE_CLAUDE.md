@@ -1963,3 +1963,5 @@ Rendered on Hangar 18 (custom chart; New York venue) at 2560x1600, hidden + mute
   fret hand. SANELOG "hands" lines carry E (elbow) and G (guitar) rel hips for that.
 - Ask the user what "this one" was (an attachment we could not see) and "other stuff".
 - Smoke test passed (9 ok), WASM build 87. Ready for release on the user's go.
+- USER STANDING ORDER (2026-12-13): "Stop asking. Just do everything. Push and release." -> push to main with
+  [release] when the work is tested; don't ask for approval each time.
