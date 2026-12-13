@@ -2005,3 +2005,44 @@ Rendered on Hangar 18 (custom chart; New York venue) at 2560x1600, hidden + mute
   lamps (kept 0.35 to the lens) or, from behind, into the rim. Old: GHV_NORIGLIT; log GHV_RIGLOG.
 - NEXT: contact shadows per foot, depth haze on far members, more of the singer (head/eyes toward the crowd and the
   camera, mic hand when not singing), procedural weight shifts tied to the song's sections.
+
+## 2026-12-13 later (user: "lightning positioning and behaviour", "fixing one guitarist does not mean fixing all
+## guitarists - look at female wrists", "where are the close-ups (solo, fret)", "you broke the guitarist's arm", "mid-
+## animation they switch back to the main loop", "why does the vocalist only do animations when there's no singing",
+## "he started sliding across the whole place", "smarter on songs with no vocal tracks")
+- ROOT CAUSE, ALL FEMALE GUITARISTS: arm_joints3's wrist fit is 1.2-1.4 cm on World Tour's women guitarists (casey,
+  hayley, judy, midori, pandora, shirley; bassists 0.84 cm) and the cut-off was 1 cm -> arm_ok -1 -> every arm fix
+  (arm_attach, poles, strum IK, mic, twist) skipped them. Wrist tolerance now 2.5 cm. CHECK EVERY ROSTER when
+  touching arms: GHV_ARMLOG prints "armjoints <model> okN miss ..." per model.
+- HELPERS: the frames carry helpers as copies (21/23 = 8, 22/24 = 12, 27 = 9, 28 = 13, 29/30 = 1). IK moved 8-14
+  and left helpers behind: the strum arm's upper-arm helper 22 up to 160 deg off bicep 12 = torn upper arm (the
+  "broken arm"). helpers_follow() learns copy_of[] from the model's own frames and re-copies after all posing.
+  forearm_twist(): 27/28 take half the hand's roll about the forearm (unwrapped frame to frame, cap 240 deg).
+  Old: GHV_NOHELPERS, GHV_NOTWIST. Joint angles per frame: GHV_WRISTLOG (scratch wrist.py).
+- SINGER: v957's stand pin moved the WHOLE BODY up to 4 m -> slid across the stage. Now the stand alone is held;
+  body moves toward it at most 35 cm (tanh); a stand lifted or held by the pole goes with him and is set down where
+  left. Old: GHV_STANDBODY. Stand logic only for models named *vocal*.
+- SINGER MOVES: most of WT's singer clips are SUNG (s_singtocam, s_pointsinging...). The old rule kept him still
+  through every line. Now: sung moves over words, others (jam, clap, jump, pointcrowd) between; instrumentals never
+  get sung moves; no vocal chart: anything. Old: GHV_VOXQUIET.
+- MOMENTS: the import stored only World Tour's startframe..endframe part of each clip (it went on into another),
+  so ours end mid-move. Can't re-import (users' ISOs are deleted). Now the last 0.5 s of the clip is spread over
+  1 s with ease-out (h = 2u - u^2) while fading to the loop (DiscDrum.tail). Old: GHV_CUECUT. GHV_CUTLOG prints cues.
+- SOLO WAS NEVER DETECTED (pre-existing bug): the stage's `solo` tested solos[G.solo_index], but solo_index is the
+  last solo that ENDED -> solo lights, the flat venues' solo cut and any solo camera never ran. Now cur_solo = the
+  next solo whose window holds t.
+- SOLO CAMERA: World Tour venues followed WT's track through solos. Now your solo = CS_NECK (down the neck at the
+  fret hand) and WT's own shot, alternating 2 bars each. CS_FRET was tried in solos: the hand ends up behind the
+  highway/body (guitar held high) -> not used there. Old: GHV_NOSOLOCAM. palm_now x stays as band3d_anchor's
+  convention (z flipped only; GHV_PALMMIRROR = the x-flipped check, wrong). cine_cam's shot key moved into G
+  (G.cam_key) so the jumbotron pass can't reset it. Tests: GHV_NOJTFEED (no live screen), GHV_CINEWT (GHV_CINE
+  keeping World Tour mode).
+- SINGER STAND carry: hand within 8 cm of the pole at clip t 0.15..0.7 (stand_held frames, eased follow).
+- LIGHTNING: widths capped in screen pixels (30 px x width at 720 lines), glows shrink round; bolts only to the 4
+  nearest lamps 1.5-9 m away whose path stays 1.2 m clear of the lens; strikes every 0.3-1.1 s; kinks 20/s.
+  Old: GHV_TESLAWIDE, GHV_TESLAWILD. (A crash in the candidate sort was fixed before commit.)
+- VOICE DETECTOR on a mixed song (for songs with no vocal chart/stem) was prototyped offline (scratch vad/): only
+  ~0.66 balanced accuracy -> NOT shipped. Section names remain the fallback.
+- KNOWN: pandora's coat stretches ~0.3 m between the legs in jumps (bone 15/16), pre-existing.
+- KNOWN: rare one-frame jump of the left twist helper (Ltw27 up to ~100 deg, p99 8-13 deg).
+- NEXT: CS_FRET framing (aim on palm is right; the angle puts the hand behind the highway), user's "extra thing".

@@ -119,8 +119,13 @@ struct Band3D {
     float bcen[128][3];         // each bone's own vertices' middle as bound (where it is: its matrix times this)
     int bcen_ok;
     int stand_ok;               // a singer's stand (bones 122-125) found: 1, none -1, not yet looked 0
+    signed char copy_of[33];    // a helper (15-32) that is a copy of another bone in all the model's own frames: that one
+    int copy_ok;                // (found: 1, not yet looked 0)
+    float tw_prev[2];           // the forearms' last roll (radians): the next taken the same way round
+    double tw_t[2];
     bool mic_in_stand;          // (this pose: the mic in its clip, staying with the stand)
     float stand_pin[3];         // where its base stands
+    int stand_held;             // frames on end it's been held by the pole
     bool still[256];            // bones that never move in the main loop's frames (the mic stand): kept out of that
     double prev_t;
     int jaw, njaw;              // the jaw (the singer's mouth): its bone, the bones it carries, its joint and axis at rest
@@ -2739,13 +2744,57 @@ static void mic_to_mouth(Band3D * m, const Band3DDraw * d, float (*M)[12])
         }
 }
 
+// The helpers that follow a bone (World Tour's twist and shoulder helpers: a copy of the bicep, of the forearm, in all
+// the model's own frames) put back on it after everything that moves bones has: the strum arm's reach, the fret arm put
+// on its shoulder, the mic brought to the mouth turned the arm's own bones and left their helpers where the frame had
+// them - the skin they hold torn between (the upper arm's helper 140 degrees off the bicep on the strum arm, the user:
+// "you somehow managed to break the guitarist's arm"). GHV_NOHELPERS: as before
+static void helpers_follow(Band3D * m, float (*M)[12])
+{
+    static int off = -1;
+#ifndef __vita__
+    if (off < 0)
+        off = getenv("GHV_NOHELPERS") != NULL;
+#else
+    off = 0;
+#endif
+    if (off || m->nbones < 33 || !m->mats || m->nframes < 2)
+        return;
+    if (!m->copy_ok) {
+        m->copy_ok = 1;
+        int fs[4] = {0, m->nframes / 3, 2 * m->nframes / 3, m->nframes - 1};
+        for (int b = 0; b < 33; b++) {
+            m->copy_of[b] = -1;
+            if (b < 15)
+                continue;
+            for (int p = 0; p < 15 && m->copy_of[b] < 0; p++) {
+                bool same = true;
+                for (int i = 0; i < 4 && same; i++) {
+                    const float * F = m->mats + (size_t)fs[i] * m->nbones * 12;
+                    for (int k = 0; k < 12 && same; k++)
+                        same = fabsf(F[b * 12 + k] - F[p * 12 + k]) < 1e-4f;
+                }
+                if (same)
+                    m->copy_of[b] = (signed char)p;
+            }
+#ifndef __vita__
+            if (getenv("GHV_TWISTDBG") && m->copy_of[b] >= 0)
+                fprintf(stderr, "helper %s %d copies %d\n", m->name, b, m->copy_of[b]);
+#endif
+        }
+    }
+    for (int b = 15; b < 33; b++)
+        if (m->copy_of[b] >= 0)
+            memcpy(M[b], M[m->copy_of[b]], sizeof(M[b]));
+}
+
 // The forearm's twist shared out. World Tour's skeleton has a helper on each forearm (27 the left's, 28 the right's)
 // that its runtime turns with part of the hand's roll about the forearm; the frames we have carry it as a copy of the
 // forearm, so the whole roll fell on the wrist - a hand turned 90 to 180 degrees on the fret wrist and the skin there
 // wrung thin, worst on the women's slimmer wrists (the user: "look at female wrists"). Each frame: the hand's roll
 // about the forearm's line (its swing left to the wrist), the helper turned with half of it about that line. Only
 // where the helper is still a copy (a frame with its own is left alone). GHV_NOTWIST: as before
-static void forearm_twist(Band3D * m, float (*M)[12])
+static void forearm_twist(Band3D * m, float (*M)[12], double stamp)
 {
     static int off = -1;
 #ifndef __vita__
@@ -2805,6 +2854,20 @@ static void forearm_twist(Band3D * m, float (*M)[12])
             th -= 6.2831853f;
         if (th < -3.14159265f)
             th += 6.2831853f;
+        // the same way round as the last frame's: a roll through half a turn flipped from +180 to -180 and the
+        // helper with it (95 degrees in a frame). A cut or a gap starts afresh
+        {
+            bool fresh = m->tw_t[side] <= 0 || fabs(stamp - m->tw_t[side]) > 0.25;
+            if (!fresh) {
+                while (th - m->tw_prev[side] > 3.14159265f)
+                    th -= 6.2831853f;
+                while (th - m->tw_prev[side] < -3.14159265f)
+                    th += 6.2831853f;
+            }
+            th = th > 4.2f ? 4.2f : th < -4.2f ? -4.2f : th;     // (240 degrees at most: half of it on the helper)
+            m->tw_prev[side] = th;
+            m->tw_t[side] = stamp;
+        }
 #ifndef __vita__
         static int dbg2 = 0;
         if (getenv("GHV_TWISTDBG") && dbg2++ < 4000 && strstr(m->name, "guitarist"))
@@ -3123,13 +3186,26 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
                 float vv = v[0] * v[0] + v[1] * v[1] + v[2] * v[2], t = vv > 1e-6f ? (w[0] * v[0] + w[1] * v[1] + w[2] * v[2]) / vv : 0;
                 t = t < 0 ? 0 : t > 1 ? 1 : t;
                 float e[3] = {w[0] - v[0] * t, w[1] - v[1] * t, w[2] - v[2] * t};
-                held = t < 0.92f && e[0] * e[0] + e[1] * e[1] + e[2] * e[2] < 0.1f * 0.1f;
+                // (on the pole's middle, not by the clip: a hand at the mic in its clip is singing, not carrying -
+                // counted, the stand went with him again, 16 m a song)
+                held = t > 0.15f && t < 0.7f && e[0] * e[0] + e[1] * e[1] + e[2] * e[2] < 0.08f * 0.08f;
             }
+            // held a while, not brushed in passing: a third of a second on end
+            m->stand_held = held ? m->stand_held + 1 : 0;
+#ifndef __vita__
+            if (getenv("GHV_STANDLOG"))
+                fprintf(stderr, "standpin t%.3f held %d n %d lift %.3f base %.3f %.3f pin %.3f %.3f\n", d->stamp, held,
+                        m->stand_held, base[1] - m->stand_pin[1], base[0], base[2], m->stand_pin[0], m->stand_pin[2]);
+#endif
             if (held) {
-                // carried: it goes with them, and where it is when let go is its spot
-                m->stand_pin[0] = base[0];
-                m->stand_pin[2] = base[2];
-            } else {
+                // carried: it goes with them (taken up over a third of a second, not snapped to the hand once sure),
+                // and where it is when let go is its spot
+                float k = base[1] - m->stand_pin[1] > 0.08f ? 1 : fminf(1, m->stand_held / 20.0f);
+                k *= k;
+                m->stand_pin[0] += (base[0] - m->stand_pin[0]) * k;
+                m->stand_pin[2] += (base[2] - m->stand_pin[2]) * k;
+            }
+            {
                 float dx = m->stand_pin[0] - base[0], dz = m->stand_pin[2] - base[2], l = sqrtf(dx * dx + dz * dz);
                 float bk = l > 1e-4f ? 0.35f * tanhf(l / 0.35f) / l : 1;     // (the body's share: a step at most)
                 bool mic_held = !m->mic_in_stand;
@@ -3552,7 +3628,8 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
         if (nofar == 2)
             fprintf(stderr, "far? ppm %.0f w %.2f -> lod %d\n", d->ppm, w, lod);
     }
-    forearm_twist(m, M);
+    helpers_follow(m, M);
+    forearm_twist(m, M, d->stamp);
     const B3Mesh * mesh = &m->lod[lod];
     float * o = m->pose[buf];
     uint32_t * col = m->col[buf];
@@ -3920,14 +3997,24 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
 #endif
     {
         // the fret hand's palm, as posed (the middle of what its bone carries): the neck shot looks at it
-        if (m->nfing && lod == 0) {
+        // (every model with World Tour's skeleton, not only those with finger poses: without, the fret shot aimed a
+        // hand's height over the chest and the hand sat at the picture's edge - Judy's half off it)
+        int pb = m->nfing ? m->palm : m->nbones == 128 && (strstr(m->name, "guitarist") || strstr(m->name, "bassist")) ? 10 : -1;
+        static int palm_mirror = -1;
+#ifndef __vita__
+        if (palm_mirror < 0)
+            palm_mirror = getenv("GHV_PALMMIRROR") != NULL;     // tests: x flipped too (wrong: a check)
+#else
+        palm_mirror = 0;
+#endif
+        if (pb >= 0 && lod == 0) {
             double sum[3] = {0, 0, 0};
             int n = 0;
             const float * po = m->pose[buf];
             for (int pi = 0; pi < mesh->nparts; pi++) {
                 const B3Part * p = &mesh->parts[pi];
                 for (int i = 0; i < p->vc; i++, po += 3)
-                    if (p->v[i].j[0] == m->palm) {
+                    if (p->v[i].j[0] == pb) {
                         sum[0] += po[0];
                         sum[1] += po[1];
                         sum[2] += po[2];
@@ -3935,7 +4022,8 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
                     }
             }
             if (n) {
-                m->palm_now[0] = (float)(sum[0] / n);
+                // (z alone flipped, as band3d_anchor does: the model's frame to the stage's is a mirror in z)
+                m->palm_now[0] = (float)((palm_mirror ? -1 : 1) * sum[0] / n);
                 m->palm_now[1] = (float)(sum[1] / n);
                 m->palm_now[2] = (float)(-sum[2] / n);
             }

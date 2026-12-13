@@ -258,6 +258,8 @@ static struct {
     int cine_solo0;             // the two-bar slot your solo's close-ups started on
     double cine_t0, cine_len;
     float cine_side, cine_fade, cine_aim[3];
+    double cam_key;             // the shot cam_push belongs to (in G: the jumbotron's pass, kept and put back, changed
+                                // it every frame when a static, and the main close shot's pull-back was lost each frame)
     float cam_push;             // metres the close shot's lens is pulled back along its line, out of the one it's on
     float live_chest[4][3];     // each member's chest as last drawn (stage space): a moment walks them off their mark
     double live_t[4];           // (when: G.t, -1e9 none yet)
@@ -3047,43 +3049,51 @@ static void cine_direct(double beat, bool solo)
             if (!G.band[who] || !G.band3d[who])
                 who = member_me();
             int now = G.wtv.note * 1000 + (int)(G.wtv.a.eye[0] * 10);
-            // your solo: the camera's yours, close - the fret hand, the neck, the fret hand again, then the waist,
-            // two bars each - whatever World Tour's track would cut to (it lets the solo go by in the room's wide
-            // shots: the user, "where the fuck are the close-ups? ... the solo, the fret close-ups")
+            // your solo: the camera on you, close - down the neck at the fret hand, then World Tour's own shot, two
+            // bars each (left to the track alone it let the solo go by in the room's wide shots: the user, "where the
+            // fuck are the close-ups? ... the solo, the fret close-ups"). (The fret shot right on the hand was tried
+            // here: in a solo, the guitar held high, the hand was behind the highway or the body - the neck shot
+            // looks along the board at the fingers)
 #ifndef __vita__
             bool solo_cams = getenv("GHV_NOSOLOCAM") == NULL;
 #else
             const bool solo_cams = true;
 #endif
-            static int solo_slot = -1;
+            static int solo_slot = -1, solo_ours = 0;
             int sp = member_me();
-            bool solo_hold = solo && solo_cams && sp >= 0 && G.band[sp] && G.band3d[sp] &&
-                             (sp < 2 || band3d_has_hands(G.band3d[sp]));
-            if (solo_hold) {
-                // (all our own shots: the track's lens would take the waist shot back to its own framing)
-                static const int8_t gtr[4] = {CS_FRET, CS_NECK, CS_FRET, CS_FACE};
+            bool solo_on = solo && solo_cams && sp >= 0 && G.band[sp] && G.band3d[sp] &&
+                           (sp < 2 || band3d_has_hands(G.band3d[sp]));
+            if (solo_on) {
                 int slot = (int)floor(beat / 8);
                 if (solo_slot < 0)
                     G.cine_solo0 = slot;
-                int sshot = sp == 0 ? CS_DRUMS : sp == 1 ? CS_FACE : gtr[(slot - G.cine_solo0) & 3];
+                bool ours = ((slot - G.cine_solo0) & 1) == 0;
+                int sshot = sp == 0 ? CS_DRUMS : sp == 1 ? CS_FACE : CS_NECK;
                 if (slot != solo_slot) {
                     solo_slot = slot;
-                    G.cine_fade = 1;
-                    G.cine_t0 = beat;
+                    if (ours) {
+                        G.cine_fade = 1;
+                        G.cine_t0 = beat;
 #ifndef __vita__
-                    plat_log("cine: solo close-up %d on %d at %.2f", sshot, sp, G.t);
+                        plat_log("cine: solo close-up %d on %d at %.2f", sshot, sp, G.t);
 #endif
+                    }
                 }
-                G.cine_shot = sshot;
-                G.cine_len = 4;
-                G.cine_who = sp;
-                G.cine_real = -1;
-                G.cine_side = sp == 3 ? -1 : 1;
-                return;
-            }
-            if (solo_slot >= 0) {
+                if (ours) {
+                    // (all our own shot: the track's lens would take it back to its own framing)
+                    solo_ours = 1;
+                    G.cine_shot = sshot;
+                    G.cine_len = 8;
+                    G.cine_who = sp;
+                    G.cine_real = -1;
+                    G.cine_side = sp == 3 ? -1 : 1;
+                    return;
+                }
+            } else
                 solo_slot = -1;
-                was = -2;               // (out of the solo: back to the track's shot, as a cut)
+            if (solo_ours) {
+                solo_ours = 0;
+                was = -2;               // (off our solo shot: back to the track's, as a cut)
             }
             if (now != was || G.cine_shot < 0) {
                 G.cine_fade = 1;
@@ -3533,10 +3543,9 @@ static CineCam cine_cam_raw(double beat)
 static CineCam cine_cam(double beat)
 {
     CineCam c = cine_cam_raw(beat);
-    static double key = -1;
     double k = G.cine_shot * 1e7 + G.cine_who * 1e6 + (G.cine_real + 1) * 1e4 + G.cine_t0 + (G.wtv_ok ? G.wtv.note * 1e-3 : 0);
-    if (k != key) {
-        key = k;
+    if (k != G.cam_key) {
+        G.cam_key = k;
         G.cam_push = 0;
     }
 #ifndef __vita__
@@ -4354,8 +4363,15 @@ static void draw_stage(void)
     float frac = (float)(beat - floor(beat));
     float pulse = expf(-frac * 5);
     float energy = G.rock < 0.2f ? 0 : G.rock > 0.8f ? 1 : (G.rock - 0.2f) / 0.6f;
-    bool solo = G.solo_index >= 0 && G.solo_index < G.part->solo_count &&
-                G.t >= G.part->solos[G.solo_index].start / 1e6 && G.t < G.part->solos[G.solo_index].end / 1e6;
+    // (solo_index is the last solo that ENDED: the one playing is the next one - looking at solo_index
+    // itself the stage never knew a solo was on, and its lights and close-ups never came)
+    int cur_solo = -1;
+    for (int k = G.solo_index + 1 > 0 ? G.solo_index + 1 : 0; k < G.part->solo_count; k++)
+        if (G.t >= G.part->solos[k].start / 1e6 && G.t < G.part->solos[k].end / 1e6) {
+            cur_solo = k;
+            break;
+        }
+    bool solo = cur_solo >= 0;
     bool hot = solo || multiplier() >= (G.part_id == PART_BASS ? 6 : 4);
     static const int cool[] = {1, 3, 4}, warm[] = {0, 2, 5};
     bool named = update_section();
@@ -4502,8 +4518,8 @@ static void draw_stage(void)
         } else if (G.sp_active && !G.shot_sp) {
             want = 3;
             force = true;
-        } else if (solo && G.focus_solo != G.solo_index + 1) {
-            G.focus_solo = G.solo_index + 1;
+        } else if (solo && G.focus_solo != cur_solo + 1) {
+            G.focus_solo = cur_solo + 1;
             want = me == 2 ? 2 : me == 3 ? 1 : me == 0 ? 3 : 0;
             force = true;
         } else if (named && G.section != G.shot_section) {
@@ -4569,7 +4585,8 @@ static void draw_stage(void)
         G.cine_shot = cs >= CS_COUNT ? -1 : cs;
         G.cine_who = cw & 3;
         G.cine_side = cw == 2 || cw == 1 ? 1 : -1;
-        G.wt = false;                   // the venue's own cameras would take over: the shot asked for, not theirs
+        if (!getenv("GHV_CINEWT"))
+            G.wt = false;               // the venue's own cameras would take over: the shot asked for, not theirs
         G.cine_real = -1;
         if (getenv("GHV_SIDE"))         // tests: the camera on this side of them (1 or -1)
             G.cine_side = (float)atof(getenv("GHV_SIDE"));
@@ -12429,6 +12446,10 @@ static void draw_jumbotron(void)
                  G.venue3d ? venue3d_has_feed(G.venue3d) : 0, (unsigned)sizeof(G));
 #endif
     WtView v;
+#ifndef __vita__
+    if (getenv("GHV_NOJTFEED"))         // tests: no live picture on the venue's screen
+        has = false;
+#endif
     if (!has || !wtcam_feed(G.t, &v)) {
         venue3d_feed(NULL);
         return;
