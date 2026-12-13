@@ -5958,6 +5958,15 @@ static void draw_band(double beat)
                         if (palm[0] != 0 || palm[1] != 0 || palm[2] != 0)
                             for (int c = 0; c < 3; c++)
                                 at[c] += (palm[c] - at[c]) * 0.68f;
+                        // and the head kept in it: the aim lands 40% down, so a head more than a third of the
+                        // picture above the aim was cut by its top (solos: the guitar held high, the aim at the hips)
+                        float head[3], vis = 0.5f * (cs->vis0 + cs->vis1), room = (cs->sy - 0.12f) * vis;
+                        band3d_anchor(m3, &d3, 0, head);
+#ifndef __vita__
+                        if (!getenv("GHV_NOHEADROOM"))
+#endif
+                            if (head[1] - at[1] > room)
+                                at[1] = head[1] - room;
                     }
                     if (G.cine_shot == CS_FRET && r >= 2) {
                         // the fretboard shot: right on the fretting hand, the way World Tour cuts in on the board
@@ -12240,7 +12249,10 @@ vocal_strip_done:
             int pct = judged ? G.solo_hit[k] * 100 / judged : 100;
             char t[32];
             snprintf(t, sizeof(t), "SOLO! %d%%", pct > 100 ? 100 : pct);
-            font_draw_shadow(res.title, t, upright_view ? SCREEN_W / 2 : duo.on ? mid_x : SCREEN_W / 2 + 230, upright_view ? 250 : 210,
+            // (beside the highway, on the side the close-up's player isn't: on the right it sat across the
+            // guitarist's body in every solo close-up)
+            int sx_ = G.cine_shot >= 0 && G.cine_shot != CS_LINE && G.cine_side > 0 ? SCREEN_W / 2 - 230 : SCREEN_W / 2 + 230;
+            font_draw_shadow(res.title, t, upright_view ? SCREEN_W / 2 : duo.on ? mid_x : sx_, upright_view ? 250 : 210,
                              upright_view ? 30 : 40, RGBA(255, 120, 60, 255), ALIGN_CENTER);
         }
     }

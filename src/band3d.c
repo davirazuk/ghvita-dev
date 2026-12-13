@@ -105,6 +105,9 @@ struct Band3D {
     uint8_t rfing[32];
     int nrfing;
     bool rfing_done;
+    int grip_ok, grip_pose;     // the pick hand's grip in a moment: 1 found, -1 none (grip_init)
+    uint8_t grip_bone[32];      // the pick hand's bone mirroring each fret-hand finger
+    float grip[32][12];         // its pose on the palm (the fret hand's, mirrored)
     int anchor_bone[3];         // the head, the chest, the pelvis: the bone and its joint's place in the mesh
     float anchor_at[3][3];
     // the fret hand's fingers: the palm's bone, the fingers' bones, and 16 poses of them (a bit a finger: index, middle,
@@ -2587,9 +2590,103 @@ static void strum_arm(Band3D * m, const Band3DDraw * d, float (*M)[12])
     }
 }
 
-static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch * sc);
+// The pick hand's fingers in a moment: World Tour's captures don't move the fingers (it lays them on as it plays), so
+// a moment's strum hand was open and flat across the end of the neck - the user's "the hand during solos on the end
+// of the fretboard is just flat" (the groove's own pick hand is as loose: no grip to borrow there). The fret hand's
+// most closed finger pose, mirrored across the body onto the pick hand's own bones (each found by its bind middle
+// mirrored), on the palm where the hand is now, as much as the moment's in
 static void bcen_init(Band3D * m);
 static bool acc_ok(const Band3D * m, int b);
+
+static void grip_init(Band3D * m)
+{
+    m->grip_ok = -1;
+    if (!m->nfing || m->nfing > 32 || !m->fing_pose)
+        return;
+    if (!m->bcen_ok)
+        bcen_init(m);
+    if (!m->rfing_done) {
+        m->rfing_done = true;
+        rarm_fingers(m);
+    }
+    if (!acc_ok(m, m->palm) || !acc_ok(m, RARM_PALM) || m->nrfing < m->nfing)
+        return;
+    float a = 0.5f * (m->bcen[m->palm][0] + m->bcen[RARM_PALM][0]);     // the body's middle, across
+    unsigned used = 0;
+    for (int i = 0; i < m->nfing; i++) {
+        const float * l = m->bcen[m->fing[i]];
+        float best = 1e9f;
+        int bj = -1;
+        for (int j = 0; j < m->nrfing; j++) {
+            const float * r = m->bcen[m->rfing[j]];
+            float dx = r[0] - (2 * a - l[0]), dy = r[1] - l[1], dz = r[2] - l[2], e = dx * dx + dy * dy + dz * dz;
+            if (!(used & (1u << j)) && e < best)
+                best = e, bj = j;
+        }
+        if (bj < 0 || best > 0.02f * 0.02f)
+            return;
+        used |= 1u << bj;
+        m->grip_bone[i] = m->rfing[bj];
+    }
+    // the most closed of the 16: the fingers' middles nearest the palm's
+    float lo = 1e9f;
+    for (int p = 0; p < 16; p++) {
+        float sum = 0;
+        for (int i = 0; i < m->nfing; i++) {
+            float q[3];
+            xf(m->fing_pose + ((size_t)p * m->nfing + i) * 12, m->bcen[m->fing[i]], q);
+            const float * c = m->bcen[m->palm];
+            sum += sqrtf((q[0] - c[0]) * (q[0] - c[0]) + (q[1] - c[1]) * (q[1] - c[1]) + (q[2] - c[2]) * (q[2] - c[2]));
+        }
+        if (sum < lo)
+            lo = sum, m->grip_pose = p;
+    }
+    // each finger's pose mirrored: F' = X F X, X the mirror across x = a (its own inverse)
+    for (int i = 0; i < m->nfing; i++) {
+        const float * F = m->fing_pose + ((size_t)m->grip_pose * m->nfing + i) * 12;
+        float * o = m->grip[i];
+        static const float sg[3] = {-1, 1, 1};
+        for (int r = 0; r < 3; r++) {
+            for (int c = 0; c < 3; c++)
+                o[r * 4 + c] = sg[r] * sg[c] * F[r * 4 + c];
+            // X(F(X p)): t' = X_R F_t + X_t + X_R F_R X_t
+            float t = F[r * 4 + 3] + F[r * 4] * 2 * a;
+            o[r * 4 + 3] = sg[r] * t + (r == 0 ? 2 * a : 0);
+        }
+    }
+    m->grip_ok = 1;
+#ifndef __vita__
+    if (getenv("GHV_ARMLOG"))
+        fprintf(stderr, "grip %s pose %d fingers %d\n", m->name, m->grip_pose, m->nfing);
+#endif
+}
+
+static void strum_grip(Band3D * m, const Band3DDraw * d, float (*M)[12])
+{
+    bool moment = d->live && (d->fb == BAND3D_LIVE || d->fa == BAND3D_LIVE);
+    if (!moment || m->nbones != 128 || !m->mats || !(strstr(m->name, "guitarist") || strstr(m->name, "bassist")))
+        return;
+    if (!m->arm_ok)
+        arm_joints(m);
+    if (!m->rarm_ok)
+        m->rarm_ok = arm_joints3(m, RARM_BICEP, m->rarm_j, "rarmjoints");
+    if (m->rarm_ok < 0 || m->arm_ok < 0)
+        return;
+    if (!m->grip_ok)
+        grip_init(m);
+    if (m->grip_ok < 0)
+        return;
+    float w = (d->fa == BAND3D_LIVE ? 1 : d->wb) * 0.85f;   // (not a fist: a pick held, the rest easy)
+    w = w < 0 ? 0 : w > 1 ? 1 : w;
+    for (int i = 0; i < m->nfing; i++) {
+        float S[12], * o = M[m->grip_bone[i]];
+        mat_mul34(M[RARM_PALM], m->grip[i], S);
+        for (int k = 0; k < 12; k++)
+            o[k] += (S[k] - o[k]) * w;
+    }
+}
+
+static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch * sc);
 
 #include <time.h>
 static double real_us(void)
@@ -3107,6 +3204,17 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
 #endif
         if (!nostrum)
             strum_arm(m, d, M);
+    }
+    {
+        static int nogrip = -1;
+#ifndef __vita__
+        if (nogrip < 0)
+            nogrip = getenv("GHV_NOGRIP") != NULL;      // tests: a moment's pick hand as its capture has it (flat)
+#else
+        nogrip = 0;
+#endif
+        if (!nogrip)
+            strum_grip(m, d, M);
     }
     if (m->nbones >= 128 && !getenv_hairswing()) {
         // World Tour's hair (95-103) carried by the head as it was modelled: the animations pose those chains wrong

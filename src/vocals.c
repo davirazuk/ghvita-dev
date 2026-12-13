@@ -500,6 +500,8 @@ void vox_autoplay(bool on)
 
 double vox_end(void)
 {
+    if (V.note_count <= 0 || !V.notes)
+        return 0;               // (no vocal chart: read notes[-1] - the band planner asks on every song)
     const VNote * n = &V.notes[V.note_count - 1];
     return (n->t + n->len) / 1000.0;
 }

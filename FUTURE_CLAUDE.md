@@ -2045,4 +2045,12 @@ Rendered on Hangar 18 (custom chart; New York venue) at 2560x1600, hidden + mute
   ~0.66 balanced accuracy -> NOT shipped. Section names remain the fallback.
 - KNOWN: pandora's coat stretches ~0.3 m between the legs in jumps (bone 15/16), pre-existing.
 - KNOWN: rare one-frame jump of the left twist helper (Ltw27 up to ~100 deg, p99 8-13 deg).
+- PICK HAND IN MOMENTS (user: "the hand during solos on the end of the fretboard is just flat"): WT captures don't
+  animate fingers; the groove's pick hand is as loose. strum_grip(): the fret hand's most closed FNG1 pose mirrored
+  across the body (x = middle of the palms) onto the right hand's mirror bones (matched by bind centroid < 2 cm),
+  85% x the moment's weight. Old: GHV_NOGRIP. GHV_ARMLOG prints "grip <model> pose N".
+- CRASH FIX: vox_end() read notes[-1] on songs with no vocal chart (the planner's new sung rule calls it) -> every
+  smoke test segfaulted. Guarded.
+- SOLO! counter drawn on the left during close shots (it sat on the guitarist). NECK shot keeps the head in the
+  picture (GHV_NOHEADROOM = old).
 - NEXT: CS_FRET framing (aim on palm is right; the angle puts the hand behind the highway), user's "extra thing".
