@@ -122,6 +122,10 @@ struct Band3D {
     float steady[3];            // the hips' stillest point in the model's space (steady_point): what's centred
     bool centred;
     float bcen[128][3];         // each bone's own vertices' middle as bound (where it is: its matrix times this)
+    float mic_head[3], mic_tail[3];     // the mic's two ends as bound: its head (the grille, the fat end) and its tail
+    int mic_ends;                       // 1 found
+    float mic_grip[2][12];      // the mic on each hand (10, 14) as the loop holds it; mic_grip_ok bit per hand
+    int mic_grip_ok, mic_grip_done;
     int bcen_ok;
     int stand_ok;               // a singer's stand (bones 122-125) found: 1, none -1, not yet looked 0
     signed char copy_of[33];    // a helper (15-32) that is a copy of another bone in all the model's own frames: that one
@@ -2796,8 +2800,35 @@ static void mic_to_mouth(Band3D * m, const Band3DDraw * d, float (*M)[12])
     if (fl < 1e-3f)
         return;
     f[0] /= fl, f[2] /= fl;
-    float tgt[3] = {mouth[0] + f[0] * 0.09f, mouth[1] - 0.03f, mouth[2] + f[2] * 0.09f};
+    // the mic just in front of the mouth and a little under it, pointing up at it as a singer holds one (moved there
+    // straight, it kept the clip's angle: out sideways from the hand, its head in the air beside the face)
+    float tgt[3] = {mouth[0] + f[0] * 0.07f, mouth[1] - 0.06f, mouth[2] + f[2] * 0.07f};
     float dv[3] = {(tgt[0] - mic[0]) * w, (tgt[1] - mic[1]) * w, (tgt[2] - mic[2]) * w};
+    float mic_axis[3] = {0, 0, 0}, mic_ang = 0;
+    {
+        static int noaim = -1;
+#ifndef __vita__
+        if (noaim < 0)
+            noaim = getenv("GHV_MICNOAIM") != NULL;     // tests: the mic moved, not turned
+#else
+        noaim = 0;
+#endif
+        float u[3] = {mic[0] - hand[side][0], mic[1] - hand[side][1], mic[2] - hand[side][2]};
+        float v[3] = {mouth[0] - tgt[0], mouth[1] - tgt[1], mouth[2] - tgt[2]};
+        float ul = sqrtf(u[0] * u[0] + u[1] * u[1] + u[2] * u[2]), vl = sqrtf(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+        if (!noaim && ul > 0.02f && vl > 1e-3f) {
+            for (int c = 0; c < 3; c++)
+                u[c] /= ul, v[c] /= vl;
+            float ax[3] = {u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]};
+            float sn = sqrtf(ax[0] * ax[0] + ax[1] * ax[1] + ax[2] * ax[2]), cs = u[0] * v[0] + u[1] * v[1] + u[2] * v[2];
+            if (sn > 1e-4f) {
+                for (int c = 0; c < 3; c++)
+                    mic_axis[c] = ax[c] / sn;
+                mic_ang = atan2f(sn, cs) * w;
+                mic_ang = mic_ang > 0.8f ? 0.8f : mic_ang;     // (45 degrees at most: more bent the wrist double)
+            }
+        }
+    }
     float dd = dv[0] * dv[0] + dv[1] * dv[1] + dv[2] * dv[2];
     float reach = 0.35f;    // (further, the arm dragged the shoulder and forearm skin out - 30-40 cm stretched)
 #ifndef __vita__
@@ -2866,10 +2897,20 @@ static void mic_to_mouth(Band3D * m, const Band3DDraw * d, float (*M)[12])
     static const float tries[4] = {1, 0.7f, 0.45f, 0.25f};
     ArmIK ik;
     bool found = false;
+    float TR[9], Tt[3];         // the hand's move: turned about the mic by TR, then on by Tt
     for (int ti = 0; ti < 4 && !found; ti++) {
-        float H1[12];
-        memcpy(H1, H0, sizeof(H1));
-        H1[3] += dv[0] * tries[ti], H1[7] += dv[1] * tries[ti], H1[11] += dv[2] * tries[ti];
+        float H1[12], a = mic_ang * tries[ti], ca = cosf(a), sa = sinf(a), tc = 1 - ca, * k = mic_axis;
+        float R[9] = {tc * k[0] * k[0] + ca, tc * k[0] * k[1] - sa * k[2], tc * k[0] * k[2] + sa * k[1],
+                      tc * k[0] * k[1] + sa * k[2], tc * k[1] * k[1] + ca, tc * k[1] * k[2] - sa * k[0],
+                      tc * k[0] * k[2] - sa * k[1], tc * k[1] * k[2] + sa * k[0], tc * k[2] * k[2] + ca};
+        float t[3];
+        for (int r = 0; r < 3; r++)
+            t[r] = mic[r] + dv[r] * tries[ti] - (R[r * 3] * mic[0] + R[r * 3 + 1] * mic[1] + R[r * 3 + 2] * mic[2]);
+        for (int r = 0; r < 3; r++) {
+            for (int c = 0; c < 4; c++)
+                H1[r * 4 + c] = R[r * 3] * H0[c] + R[r * 3 + 1] * H0[4 + c] + R[r * 3 + 2] * H0[8 + c];
+            H1[r * 4 + 3] += t[r];
+        }
         if (!arm_ik((const float (*)[3])j, B0, F0, H1, B0, &ik, own_elbow))
             continue;
         float Bn[12], Fn[12];
@@ -2878,15 +2919,22 @@ static void mic_to_mouth(Band3D * m, const Band3DDraw * d, float (*M)[12])
         arm_ik_move(Bn, &ik, 0);
         arm_ik_move(Fn, &ik, 1);
         float ang = rot_between(Bn, Fn);
+        // and the wrist no more bent than the clip's own and 15 degrees (or 100): the hand turned to aim the mic took
+        // singers' wrists from 66-70 degrees to 93-180
+        float Hn[12];
+        memcpy(Hn, H1, sizeof(Hn));
+        arm_ik_move(Hn, &ik, 2);
+        float wr = rot_between(Fn, Hn), wr_own = rot_between(F0, H0);
+        bool wrist_ok = wr < fmaxf(wr_own + 15, 100);
 #ifndef __vita__
         if (miclog)
             fprintf(stderr, "micik %s t%.3f try %d reach %.2f bicep %.0f elbow %.0f own %.0f\n", m->name, d->stamp, ti,
                     sqrtf(dd) * tries[ti], rot_between(B0, Bn), ang, own_ang);
 #endif
-        if (ang < 145 && ang < own_ang + 20) {
+        if (ang < 145 && ang < own_ang + 20 && wrist_ok) {
             found = true;
-            for (int c = 0; c < 3; c++)
-                dv[c] *= tries[ti];
+            memcpy(TR, R, sizeof(TR));
+            memcpy(Tt, t, sizeof(Tt));
         }
     }
     if (!found) {
@@ -2896,8 +2944,15 @@ static void mic_to_mouth(Band3D * m, const Band3DDraw * d, float (*M)[12])
     MICWHY("up");
     for (int b = 0; b < 128; b++)
         if (grp[b] >= 0) {
-            if (grp[b] == 2)
-                M[b][3] += dv[0], M[b][7] += dv[1], M[b][11] += dv[2];
+            if (grp[b] == 2) {
+                float o[12];
+                for (int r = 0; r < 3; r++) {
+                    for (int c = 0; c < 4; c++)
+                        o[r * 4 + c] = TR[r * 3] * M[b][c] + TR[r * 3 + 1] * M[b][4 + c] + TR[r * 3 + 2] * M[b][8 + c];
+                    o[r * 4 + 3] += Tt[r];
+                }
+                memcpy(M[b], o, sizeof(o));
+            }
             arm_ik_move(M[b], &ik, grp[b]);
         }
 }
@@ -3569,11 +3624,105 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
         if (getenv("GHV_MICLOG") && m->nbones >= 128 && strstr(m->name, "vocal"))
             fprintf(stderr, "micw %s t%.3f w %.2f mouth %.2f\n", m->name, d->stamp, d->mic_up, d->mouth);
 #endif
+        // The mic in the hand as the loop holds it. World Tour's moves were captured with the mic held their own way:
+        // in them it slid out of the hand (8-12 cm off it) and turned its head off the mouth (half the time 46 degrees,
+        // up to 96: held upside down or out sideways). Their hands are kept; the mic goes back into the hand's grip
+        static int nogrip = -1;
+#ifndef __vita__
+        if (nogrip < 0)
+            nogrip = getenv("GHV_MICOWN") != NULL;      // tests: the mic where each move has it
+#else
+        nogrip = 0;
+#endif
+        if (!nogrip && m->nbones >= 128 && strstr(m->name, "vocal") && m->mats && m->nframes > 0) {
+            if (!m->bcen_ok)
+                bcen_init(m);
+            if (!m->mic_grip_done) {
+                m->mic_grip_done = 1;
+                // from the loop's frames with the mic in that hand: the grip of the frame nearest the others (a median)
+                for (int h = 0; h < 2; h++) {
+                    int hb = h ? 14 : 10, cnt = 0;
+                    static float rels[256][12];
+                    for (int f = 0; f < m->nframes && cnt < 256; f++) {
+                        const float * F = m->mats + (size_t)f * m->nbones * 12;
+                        float mc[3], hc[3];
+                        xf(F + 125 * 12, m->bcen[125], mc);
+                        xf(F + hb * 12, m->bcen[hb], hc);
+                        float dd2 = (mc[0] - hc[0]) * (mc[0] - hc[0]) + (mc[1] - hc[1]) * (mc[1] - hc[1]) + (mc[2] - hc[2]) * (mc[2] - hc[2]);
+                        if (dd2 < 0.07f * 0.07f && rel34(F + hb * 12, F + 125 * 12, rels[cnt]))
+                            cnt++;
+                    }
+                    if (cnt >= 4) {
+                        int best = 0;
+                        float bs = 1e9f;
+                        for (int i = 0; i < cnt; i++) {
+                            float sum = 0;
+                            for (int k2 = 0; k2 < cnt; k2++)
+                                for (int e = 0; e < 12; e++)
+                                    sum += fabsf(rels[i][e] - rels[k2][e]);
+                            if (sum < bs)
+                                bs = sum, best = i;
+                        }
+                        memcpy(m->mic_grip[h], rels[best], sizeof(m->mic_grip[h]));
+                        m->mic_grip_ok |= 1 << h;
+                    }
+                }
+#ifndef __vita__
+                if (getenv("GHV_MICLOG"))
+                    fprintf(stderr, "micgrip %s hands %d\n", m->name, m->mic_grip_ok);
+#endif
+            }
+            if (m->mic_grip_ok) {
+                float mc[3], hc[2][3], dh[2] = {1e9f, 1e9f};
+                xf(M[125], m->bcen[125], mc);
+                for (int h = 0; h < 2; h++) {
+                    int hb = h ? 14 : 10;
+                    xf(M[hb], m->bcen[hb], hc[h]);
+                    dh[h] = sqrtf((mc[0] - hc[h][0]) * (mc[0] - hc[h][0]) + (mc[1] - hc[h][1]) * (mc[1] - hc[h][1]) +
+                                  (mc[2] - hc[h][2]) * (mc[2] - hc[h][2]));
+                }
+                int h = dh[1] < dh[0] ? 1 : 0;
+                float k = (0.16f - dh[h]) / 0.06f;      // (held at 10 cm or nearer; let go by 16)
+                k = k < 0 ? 0 : k > 1 ? 1 : k;
+                if ((m->mic_grip_ok & (1 << h)) && k > 0) {
+                    float G[12];
+                    mat_mul34(M[h ? 14 : 10], m->mic_grip[h], G);
+                    for (int e = 0; e < 12; e++)
+                        M[125][e] += (G[e] - M[125][e]) * k;
+                }
+            }
+        }
         if (!nomic && d->mic_up > 0.01f) {
             if (!m->bcen_ok)
                 bcen_init(m);
             mic_to_mouth(m, d, M);
         }
+#ifndef __vita__
+        if (getenv("GHV_MICREL") && m->nbones >= 128 && strstr(m->name, "vocal")) {
+            // tests: the mic against each hand - its turn off the hand's and its distance (held: both steady)
+            if (!m->bcen_ok)
+                bcen_init(m);
+            float mc[3], h0[3], h1[3];
+            xf(M[125], m->bcen[125], mc);
+            xf(M[10], m->bcen[10], h0);
+            xf(M[14], m->bcen[14], h1);
+            float d0 = sqrtf((mc[0] - h0[0]) * (mc[0] - h0[0]) + (mc[1] - h0[1]) * (mc[1] - h0[1]) + (mc[2] - h0[2]) * (mc[2] - h0[2]));
+            float d1 = sqrtf((mc[0] - h1[0]) * (mc[0] - h1[0]) + (mc[1] - h1[1]) * (mc[1] - h1[1]) + (mc[2] - h1[2]) * (mc[2] - h1[2]));
+            float pointing = -1;
+            if (m->mic_ends) {
+                int jb = m->njaw && m->jaw >= 0 && m->jaw < 128 ? m->jaw : 6;
+                float hd[3], tl[3], mo[3];
+                xf(M[125], m->mic_head, hd);
+                xf(M[125], m->mic_tail, tl);
+                xf(M[jb], m->bcen[jb], mo);
+                float a[3] = {hd[0] - tl[0], hd[1] - tl[1], hd[2] - tl[2]}, b[3] = {mo[0] - mc[0], mo[1] - mc[1], mo[2] - mc[2]};
+                float al = sqrtf(a[0] * a[0] + a[1] * a[1] + a[2] * a[2]) + 1e-9f, bl = sqrtf(b[0] * b[0] + b[1] * b[1] + b[2] * b[2]) + 1e-9f;
+                pointing = acosf(fmaxf(-1, fminf(1, (a[0] * b[0] + a[1] * b[1] + a[2] * b[2]) / (al * bl)))) * 57.3f;
+            }
+            fprintf(stderr, "micrel %s t%.3f fa%d L %.3f %.0f R %.3f %.0f head_to_mouth %.0f\n", m->name, d->stamp, d->fa, d0,
+                    rot_between(M[10], M[125]), d1, rot_between(M[14], M[125]), pointing);
+        }
+#endif
     }
 #ifndef __vita__
     if (getenv("GHV_TRACK") && m->lbones && m->nbones == 128)
@@ -3968,6 +4117,27 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
     }
     helpers_follow(m, M, hrel_ok ? (const float (*)[12])hrel : NULL);
     forearm_twist(m, M, d->stamp);
+#ifndef __vita__
+    {
+        // tests: the body's key points every frame (hips, head, the arms' joints, the guitar), model space - shakes
+        // and flicks show in their second differences (GHV_JITLOG)
+        static int jl = -1;
+        if (jl < 0)
+            jl = getenv("GHV_JITLOG") != NULL;
+        if (jl && m->nbones == 128) {
+            if (!m->bcen_ok)
+                bcen_init(m);
+            static const int jb[10] = {1, 6, 8, 9, 10, 12, 13, 14, 112, 4};
+            fprintf(stderr, "jit %s t%.4f fa%d", m->name, d->stamp, d->fa);
+            for (int i = 0; i < 10; i++) {
+                float q[3];
+                xf(M[jb[i]], m->bcen[jb[i]], q);
+                fprintf(stderr, " %.4f %.4f %.4f", q[0], q[1], q[2]);
+            }
+            fputc('\n', stderr);
+        }
+    }
+#endif
     const B3Mesh * mesh = &m->lod[lod];
     float * o = m->pose[buf];
     uint32_t * col = m->col[buf];
@@ -4365,6 +4535,25 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
                 m->palm_now[0] = (float)((palm_mirror ? -1 : 1) * sum[0] / n);
                 m->palm_now[1] = (float)(sum[1] / n);
                 m->palm_now[2] = (float)(-sum[2] / n);
+                // the hand bone's own middle, not its skin's: the skin's middle took the fingers' weights with it and
+                // jumped 6-9 cm at every chord - the close shots aim here, and the guitarist shook in the picture
+                // ("the guitarist is fucking vibrating"). GHV_PALMSKIN: as before
+                static int skin = -1;
+#ifndef __vita__
+                if (skin < 0)
+                    skin = getenv("GHV_PALMSKIN") != NULL;
+#else
+                skin = 0;
+#endif
+                if (!skin) {
+                    if (!m->bcen_ok)
+                        bcen_init(m);
+                    float q[3];
+                    xf(M[pb], m->bcen[pb], q);
+                    m->palm_now[0] = (palm_mirror ? -1 : 1) * q[0];
+                    m->palm_now[1] = q[1];
+                    m->palm_now[2] = -q[2];
+                }
 #ifndef __vita__
                 static int fhlog = -1;
                 if (fhlog < 0)
@@ -4503,6 +4692,69 @@ static void bcen_init(Band3D * m)
             for (int c = 0; c < 3; c++)
                 m->bcen[b][c] = acc[b][3] > 0 ? (float)(acc[b][c] / acc[b][3]) : 0;
         m->bcen_ok = 1;
+        // the mic's long way and which end is its head: its vertices' spread, the end whose slice is the wider
+        if (m->nbones >= 128 && acc[125][3] > 8) {
+            const float * c = m->bcen[125];
+            double C[3][3] = {{0}};
+            for (int pi = 0; pi < me->nparts; pi++)
+                for (int i = 0; i < me->parts[pi].vc; i++) {
+                    const B3Vert * v = &me->parts[pi].v[i];
+                    if (v->j[0] != 125)
+                        continue;
+                    for (int a = 0; a < 3; a++)
+                        for (int b = 0; b < 3; b++)
+                            C[a][b] += (v->p[a] - c[a]) * (v->p[b] - c[b]);
+                }
+            double ax[3] = {1, 1, 1};
+            for (int it = 0; it < 40; it++) {       // (the spread's main axis: powers of it)
+                double n[3] = {0, 0, 0}, l = 0;
+                for (int a = 0; a < 3; a++)
+                    for (int b = 0; b < 3; b++)
+                        n[a] += C[a][b] * ax[b];
+                for (int a = 0; a < 3; a++)
+                    l += n[a] * n[a];
+                l = sqrt(l) + 1e-12;
+                for (int a = 0; a < 3; a++)
+                    ax[a] = n[a] / l;
+            }
+            double lo = 1e9, hi = -1e9, rad_lo = 0, rad_hi = 0;
+            int n_lo = 0, n_hi = 0;
+            for (int pass = 0; pass < 2; pass++)
+                for (int pi = 0; pi < me->nparts; pi++)
+                    for (int i = 0; i < me->parts[pi].vc; i++) {
+                        const B3Vert * v = &me->parts[pi].v[i];
+                        if (v->j[0] != 125)
+                            continue;
+                        double d[3] = {v->p[0] - c[0], v->p[1] - c[1], v->p[2] - c[2]}, t = d[0] * ax[0] + d[1] * ax[1] + d[2] * ax[2];
+                        if (pass == 0) {
+                            lo = t < lo ? t : lo;
+                            hi = t > hi ? t : hi;
+                        } else {
+                            double r2 = d[0] * d[0] + d[1] * d[1] + d[2] * d[2] - t * t, r = sqrt(r2 > 0 ? r2 : 0), len = hi - lo;
+                            if (t < lo + len * 0.25)
+                                rad_lo += r, n_lo++;
+                            else if (t > hi - len * 0.25)
+                                rad_hi += r, n_hi++;
+                        }
+                    }
+#ifndef __vita__
+            if (getenv("GHV_MICLOG")) {
+                fprintf(stderr, "micmesh %s len %.3f rad_lo %.4f (%d) rad_hi %.4f (%d) axis %.2f %.2f %.2f\n", m->name, hi - lo,
+                        n_lo ? rad_lo / n_lo : 0, n_lo, n_hi ? rad_hi / n_hi : 0, n_hi, ax[0], ax[1], ax[2]);
+                for (int b = 115; b < 128; b++)
+                    if (acc[b][3] > 0)
+                        fprintf(stderr, "micmesh %s bone %d verts %.0f at %.3f %.3f %.3f\n", m->name, b, acc[b][3], m->bcen[b][0], m->bcen[b][1], m->bcen[b][2]);
+            }
+#endif
+            if (n_lo && n_hi && hi - lo > 0.05) {
+                bool head_hi = rad_hi / n_hi > rad_lo / n_lo;
+                for (int a = 0; a < 3; a++) {
+                    m->mic_head[a] = (float)(c[a] + ax[a] * (head_hi ? hi : lo));
+                    m->mic_tail[a] = (float)(c[a] + ax[a] * (head_hi ? lo : hi));
+                }
+                m->mic_ends = 1;
+            }
+        }
 #ifndef __vita__
         if (getenv("GHV_STANDLOG"))
             for (int b = 100; b < 128; b++)

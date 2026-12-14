@@ -1860,62 +1860,63 @@ static void draw_tesla(const Band3DDraw * cam)
                 a_[c] = (P)[c] - cup[c] * (S) * gs_ * 0.5f, b_[c] = (P)[c] + cup[c] * (S) * gs_ * 0.5f;              \
             TESLA_QUAD(a_, b_, S, C, glow->v0, glow->v1);                                                            \
         } while (0)
-    // A strike as World Tour's: each arc to a node picked afresh, again after 0.1 to 1 s. It lands with a flash
-    // (brightest and widest the first frames, the node lit where it hits) and dies down to a crackle until the next;
-    // now and then it drops out for a moment and comes back, as an arc does. Forks split off it. Flashes reduced:
-    // gentler, off: no flash at all (Options' Flashes)
-    // Three to five off the player's instrument, and one off each of the others' (theirs fainter): two to four from
-    // one guitar was hardly there across a whole stage. A slow device keeps to the player's own
-    static double strike_at[ARCS], struck[ARCS];
-    static uint32_t strike_n[ARCS];
-    int arcs = 3 + (int)(tesla_rand(0x51u + (uint32_t)(G.t / 2)) * 2.99f);
-    static int calm = -1;
-#ifndef __vita__
-    if (calm < 0)
-        calm = getenv("GHV_TESLAWILD") == NULL;           // tests: any lamp, 0.1-1 s, 30 kinks a second, as before
-#else
-    calm = 1;
-#endif
-    // the bolt's kinks redrawn 20 times a second (30 read as noise more than lightning)
-    uint32_t flick = (uint32_t)(G.t * (calm ? 20 : 30));
+    // Strikes on the beat (reworked: the user, "rework the lightning and its behavior"). Before, three to five arcs off
+    // the player and one off each of the others stood lit all the time (never under half bright), struck afresh every
+    // 0.3-1.1 s whatever the music: the picture was a white tangle. Now one bolt off the instrument on every beat, two on
+    // the bar's first, and one off another of the band on it too: each a flash that's gone in a fifth of a second, the
+    // dark between them. In a close shot no bolt crosses the picture: arcs crawl over the instrument instead
+    uint32_t flick = (uint32_t)(G.t * 20);
     float flash_k = cfg.flashes >= 2 ? 0 : cfg.flashes ? 0.5f : 1;
-    float src[ARCS][3], gain[ARCS];
-    int na = 0;
-    // (the stage's bolts a third again as wide and brighter: they were thin threads beside the rails' - "the lightning is
-    // still bad and weak")
-    for (int a = 0; a < arcs; a++) {
-        memcpy(src[na], from, 12);
-        gain[na++] = 1;
+    double bq = G.t > 0 ? chart_quarters(G.chart, G.t) : G.t * 2;
+    float spb = 0.5f;
+    {
+        double b2 = G.t > 0 ? chart_quarters(G.chart, G.t + 0.1) : (G.t + 0.1) * 2;
+        if (b2 - bq > 1e-3)
+            spb = (float)(0.1 / (b2 - bq));
     }
-    for (int o = 0; o < 4 && vita_lite < 2; o++) {
-        if (o == r || !G.band[o] || !G.band3d[o])
+    bool close = G.cine_shot >= 0 && G.cine_shot != CS_LINE && cam->cam_dist < 4.0f;
+    typedef struct {
+        float from[3], to[3], gain, age;
+        uint32_t id;
+        bool crawl;
+    } Strike;
+    Strike st[ARCS];
+    int ns = 0, others[3], no = 0;
+    for (int o = 0; o < 4; o++)
+        if (o != r && G.band[o] && G.band3d[o])
+            others[no++] = o;
+    float beat_age = (float)((bq - floor(bq)) * spb);
+    for (int back = 0; back < 2 && !close; back++) {
+        double bb = floor(bq) - back;
+        float age = (float)((bq - bb) * spb);
+        if (age > 0.35f)
             continue;
-        member_now(o, src[na]);
-        src[na][1] += inst_dy[o];
-        gain[na++] = 0.9f;
-    }
-    float flash_now = 0;
-    for (int a = 0; a < na; a++) {
-        const float * from_a = src[a];
-        if (G.t < strike_at[a] - 2 || G.t >= strike_at[a]) {
-            strike_n[a]++;
-            struck[a] = G.t;
-            strike_at[a] = G.t + (calm ? 0.3 + 0.8 * tesla_rand(strike_n[a] * 7919u + (uint32_t)a)
-                                       : 0.1 + 0.9 * tesla_rand(strike_n[a] * 7919u + (uint32_t)a));
-        }
-        const float * to = nodes[tesla_hash(strike_n[a] * 31u + (uint32_t)a * 977u) % (uint32_t)nn];
-        if (calm) {
-            // to one of the four lamps nearest the instrument, 1.5 to 9 m off, whose bolt doesn't pass by the lens
-            // (they went to any lamp in the rig, across the stage and through the camera: "lightning positioning")
+        int bi = (int)bb;
+        bool down = ((bi % 4) + 4) % 4 == 0;
+        int narc = down ? 2 : 1, extra = down && no && vita_lite < 2 ? 1 : 0;
+        for (int k2 = 0; k2 < narc + extra && ns < ARCS; k2++) {
+            Strike * sk = &st[ns];
+            if (k2 >= narc) {
+                int o = others[tesla_hash((uint32_t)bi * 13u + 5u) % (uint32_t)no];
+                member_now(o, sk->from);
+                sk->from[1] += inst_dy[o];
+                sk->gain = 0.85f;
+            } else {
+                memcpy(sk->from, from, 12);
+                sk->gain = 1;
+            }
+            sk->age = age;
+            sk->id = (uint32_t)bi * 8u + (uint32_t)k2;
+            sk->crawl = false;
+            // to one of the four lamps nearest it, 1.5 to 9 m off, whose bolt doesn't pass by the lens
             int cand[4], nc = 0;
             float cd[4];
             for (int i = 0; i < nn; i++) {
-                float v[3] = {nodes[i][0] - from_a[0], nodes[i][1] - from_a[1], nodes[i][2] - from_a[2]};
+                float v[3] = {nodes[i][0] - sk->from[0], nodes[i][1] - sk->from[1], nodes[i][2] - sk->from[2]};
                 float l = sqrtf(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
                 if (l < 1.5f || l > 9)
                     continue;
-                // the bolt's nearest pass by the lens
-                float w[3] = {eye[0] - from_a[0], eye[1] - from_a[1], eye[2] - from_a[2]};
+                float w[3] = {eye[0] - sk->from[0], eye[1] - sk->from[1], eye[2] - sk->from[2]};
                 float t = (w[0] * v[0] + w[1] * v[1] + w[2] * v[2]) / (l * l);
                 t = t < 0 ? 0 : t > 1 ? 1 : t;
                 float e[3] = {w[0] - v[0] * t, w[1] - v[1] * t, w[2] - v[2] * t};
@@ -1934,20 +1935,47 @@ static void draw_tesla(const Band3DDraw * cam)
             }
             if (!nc)
                 continue;
-            to = nodes[cand[tesla_hash(strike_n[a] * 31u + (uint32_t)a * 977u) % (uint32_t)nc]];
+            memcpy(sk->to, nodes[cand[tesla_hash(sk->id * 31u + 977u) % (uint32_t)nc]], 12);
+            ns++;
         }
+    }
+    if (close) {
+        // arcs over the instrument: three at a time, each a twelfth of a second, out and up a hand's length or two;
+        // the beat's a brighter one
+        for (int c2 = 0; c2 < 3 && ns < ARCS; c2++) {
+            double slot = floor(G.t * 12 + c2 / 3.0);
+            uint32_t id = (uint32_t)slot * 3u + (uint32_t)c2 + 0x1234u;
+            Strike * sk = &st[ns++];
+            float th = tesla_rand(id) * 6.2831853f, up = 0.2f + 0.8f * tesla_rand(id ^ 0x5bd1u), rr = sqrtf(1 - up * up * 0.6f);
+            float dir[3] = {rr * cosf(th), up, rr * sinf(th)}, l = 0.18f + 0.3f * tesla_rand(id ^ 0x77u);
+            float dl = sqrtf(dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2]);
+            memcpy(sk->from, from, 12);
+            for (int c = 0; c < 3; c++)
+                sk->to[c] = from[c] + dir[c] / dl * l;
+            sk->age = (float)((G.t * 12 + c2 / 3.0 - slot) / 12);
+            sk->gain = 0.55f + 0.45f * expf(-beat_age / 0.12f);
+            sk->id = id;
+            sk->crawl = true;
+        }
+    }
+    float flash_now = 0;
+    for (int a = 0; a < ns; a++) {
+        const float * from_a = st[a].from, * to = st[a].to;
         float d[3] = {to[0] - from_a[0], to[1] - from_a[1], to[2] - from_a[2]};
         float len = sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
-        if (len < 0.3f)
+        if (len < 0.1f)
             continue;
-        uint32_t seed = (flick * 131u + (uint32_t)a * 7u + strike_n[a] * 3u) * 977u;
-        float age = (float)(G.t - struck[a]);
-        // the strike's light: the flash, then the crackle (it jumps from frame to frame), sometimes a drop-out
-        float env = 0.5f + 0.5f * expf(-age / 0.13f), fl = 0.75f + 0.25f * tesla_rand(seed ^ 0xabcdu);
-        if (age > 0.12f && tesla_rand(seed ^ 0x77u) < 0.12f)
-            fl *= 0.25f;
-        float k = env * fl * gain[a], wide = 1 + 0.8f * flash_k * expf(-age / 0.06f);
-        flash_now = fmaxf(flash_now, flash_k * gain[a] * expf(-age / 0.09f));
+        uint32_t seed = (flick * 131u + st[a].id * 7u) * 977u;
+        float age = st[a].age;
+        // the strike's light: the flash, held a few frames, then gone in about a fifth of a second (it flickers)
+        float env = age < 0.035f ? 1 : expf(-(age - 0.035f) / 0.07f), fl = 0.8f + 0.2f * tesla_rand(seed ^ 0xabcdu);
+        if (st[a].crawl)
+            env = 1 - age * 12 * 0.6f;
+        if (env < 0.05f)
+            continue;
+        float k = env * fl * st[a].gain, wide = (st[a].crawl ? 0.45f : 1) * (1 + 0.6f * flash_k * expf(-age / 0.05f));
+        if (!st[a].crawl)
+            flash_now = fmaxf(flash_now, flash_k * st[a].gain * env);
         // two axes across the bolt for its kinks
         float ax[3] = {-d[2], 0, d[0]}, al = sqrtf(ax[0] * ax[0] + ax[2] * ax[2]);
         if (al < 1e-4f)
@@ -2003,13 +2031,17 @@ static void draw_tesla(const Band3DDraw * cam)
             }
         }
         // where it lands, the node lit; where it leaves, the instrument
-        float nf = (0.5f + 0.5f * flash_k * expf(-age / 0.08f)) * fl;
-        TESLA_GLOW(to, 1.4f + 1.2f * flash_k * expf(-age / 0.08f), RGBA(120, 170, 255, (int)fminf(255, 230 * nf)));
-        TESLA_GLOW(to, 0.35f, RGBA(255, 255, 255, (int)fminf(255, 230 * nf)));
+        if (!st[a].crawl) {
+            float nf = (0.5f + 0.5f * flash_k * expf(-age / 0.08f)) * fl * env;
+            TESLA_GLOW(to, 1.2f + 1.0f * flash_k * expf(-age / 0.08f), RGBA(120, 170, 255, (int)fminf(255, 230 * nf)));
+            TESLA_GLOW(to, 0.3f, RGBA(255, 255, 255, (int)fminf(255, 230 * nf)));
+        }
     }
-    TESLA_GLOW(from, 1.1f, RGBA(110, 160, 255, (int)(190 * (0.75f + 0.25f * tesla_rand(flick)))));
-    for (int a = arcs; a < na; a++)
-        TESLA_GLOW(src[a], 0.7f, RGBA(110, 160, 255, (int)(120 * (0.75f + 0.25f * tesla_rand(flick + (uint32_t)a)))));
+    // the instrument charged: a glow that swells on each beat and settles between (small in a close shot)
+    {
+        float pulse = 0.35f + 0.65f * expf(-beat_age / 0.12f);
+        TESLA_GLOW(from, close ? 0.45f : 0.9f, RGBA(110, 160, 255, (int)(170 * pulse * (0.8f + 0.2f * tesla_rand(flick)))));
+    }
     // each strike lights the room for an instant (blue-white), the next frame's venue and band (G.tesla_flash)
     G.tesla_flash = flash_now;
     // the sparks off the instrument: streaks flying out, each 0.2 s
@@ -2024,7 +2056,7 @@ static void draw_tesla(const Band3DDraw * cam)
         float head[3], tail[3];
         for (int c = 0; c < 3; c++)
             head[c] = from[c] + dir[c] * v * age, tail[c] = head[c] - dir[c] * 0.35f;
-        int fa = (int)(255 * (1 - age / 0.2f));
+        int fa = (int)(255 * (1 - age / 0.2f) * (0.25f + 0.75f * expf(-beat_age / 0.15f)));    // (a burst on the beat)
         TESLA_STRIP(tail, head, 0.06f, RGBA(200, 225, 255, fa));
     }
     #undef TESLA_GLOW
@@ -2035,7 +2067,7 @@ static void draw_tesla(const Band3DDraw * cam)
         return;
 #ifndef __vita__
     if (getenv("GHV_TESLALOG") && tlog % 60 == 2)
-        plat_log("tesla: %d strips (of %d), %d arcs", nq, MAXQ, na);
+        plat_log("tesla: %d strips (of %d), %d strikes", nq, MAXQ, ns);
 #endif
     gfx_blend(BLEND_ADD);
     bool soft = true;
@@ -6077,7 +6109,7 @@ static void draw_band(double beat)
                         for (int c = 0; c < 3; c++)     // tests: the aim moved this far on them (metres, their own axes)
                             at[c] += off[c];
                     if (getenv("GHV_AIMLOG"))
-                        fprintf(stderr, "aim r%d shot %d head %d at %.2f %.2f %.2f cy %.0f\n", r, G.cine_shot, head, at[0], at[1], at[2], cc.cy);
+                        fprintf(stderr, "aim r%d shot %d head %d at %.4f %.4f %.4f cy %.0f t%.4f\n", r, G.cine_shot, head, at[0], at[1], at[2], cc.cy, G.t);
 #endif
                     if (wt_track_cam() && G.wtv.a.look == r) {
                         // World Tour's lookat: the shot's bone of them, live, in the stage's axes
@@ -6087,14 +6119,21 @@ static void draw_band(double beat)
                         bt[1] -= b == 2 ? 0.14f : 0;
                         cine_mark(r, mk2);
                         float c0 = cosf(d3.yaw), s0 = sinf(d3.yaw), w[3] = {c0 * bt[0] - s0 * bt[2], bt[1], s0 * bt[0] + c0 * bt[2]};
+                        // followed as an operator would, a fifth of a second behind: at a quarter of the way a frame
+                        // the lens went with every nod of the head on the beat, the whole picture shaking with it
+                        float wt_follow = ease(0.08f);
+#ifndef __vita__
+                        if (getenv("GHV_WTQUICK"))
+                            wt_follow = 0.25f;      // tests: as before
+#endif
                         for (int c = 0; c < 3; c++) {
                             float want = mk2[c] + w[c];
-                            G.wt_aim[c] = G.wt_aimed ? G.wt_aim[c] + (want - G.wt_aim[c]) * 0.25f : want;
+                            G.wt_aim[c] = G.wt_aimed ? G.wt_aim[c] + (want - G.wt_aim[c]) * wt_follow : want;
                         }
                         G.wt_aimed = true;
 #ifndef __vita__
                         if (getenv("GHV_AIMLOG"))
-                            fprintf(stderr, "aim r%d bone%d anchor %.2f %.2f %.2f mark %.2f %.2f %.2f aim %.2f %.2f %.2f\n", r, b, bt[0], bt[1], bt[2], mk2[0], mk2[1], mk2[2], G.wt_aim[0], G.wt_aim[1], G.wt_aim[2]);
+                            fprintf(stderr, "aim r%d bone%d anchor %.4f %.4f %.4f mark %.2f %.2f %.2f aim %.4f %.4f %.4f\n", r, b, bt[0], bt[1], bt[2], mk2[0], mk2[1], mk2[2], G.wt_aim[0], G.wt_aim[1], G.wt_aim[2]);
 #endif
                     }
                     bool real_shot = (G.cine_real >= 0 && G.cine_real < G.nreal && G.real[G.cine_real].lookat < 0) || wt_track_cam();
@@ -10326,7 +10365,20 @@ static void draw_rail_lightning(void)
     if (!glow)
         return;
     float vm = (glow->v0 + glow->v1) * 0.5f, k_all = cfg.flashes ? 0.55f : 1;
-    uint32_t tick = (uint32_t)(G.t * 14), frame = (uint32_t)(G.t * 60);
+    uint32_t frame = (uint32_t)(G.t * 60);
+    // On the beat (reworked with the stage's: eight bolts struck fourteen times a second and the rails lit end to
+    // end all the time were a white blur over the board): one strike a side each beat, two on the bar's first, gone in
+    // about a fifth of a second; the rails' glow swelling with it and settling between
+    double bq = G.t > 0 ? chart_quarters(G.chart, G.t) : G.t * 2, bb = floor(bq);
+    float spb = 0.5f;
+    {
+        double b2 = G.t > 0 ? chart_quarters(G.chart, G.t + 0.1) : (G.t + 0.1) * 2;
+        if (b2 - bq > 1e-3)
+            spb = (float)(0.1 / (b2 - bq));
+    }
+    float beat_age = (float)((bq - bb) * spb), beat_env = beat_age < 0.035f ? 1 : expf(-(beat_age - 0.035f) / 0.07f);
+    bool downbeat = (((int)bb % 4) + 4) % 4 == 0;
+    uint32_t tick = (uint32_t)(int)bb;
     gfx_blend(BLEND_ADD);
     gfx_tex(glow->tex);
     enum { NP = 17 };
@@ -10351,7 +10403,7 @@ static void draw_rail_lightning(void)
     for (int side = -1; side <= 1; side += 2) {
         // the rail itself charged: a blue glow all along it, breathing with the crackle
         {
-            float x0 = side * (HALF_W - 0.03f), pulse = 0.75f + 0.25f * tesla_rand(tesla_hash(frame * 7u + (uint32_t)side + 9u));
+            float x0 = side * (HALF_W - 0.03f), pulse = (0.3f + 0.7f * beat_env) * (0.85f + 0.15f * tesla_rand(tesla_hash(frame * 7u + (uint32_t)side + 9u)));
             for (int i = 0; i < 8; i++) {
                 float za = Z_NEAR + span * i / 8, zb = Z_NEAR + span * (i + 1) / 8;
                 const float A[3] = {x0, 0.03f, za}, B[3] = {x0, 0.03f, zb};
@@ -10360,7 +10412,7 @@ static void draw_rail_lightning(void)
                 RAIL_STROKE(A, B, 0.12f, RGBA(180, 220, 255, (int)(200 * f)));
             }
         }
-        for (int b = 0; b < 4; b++) {
+        for (int b = 0; b < (downbeat ? 2 : 1) && beat_env > 0.05f; b++) {
             uint32_t seed = tesla_hash(tick * 131u + (uint32_t)(side + 2) * 977u + (uint32_t)b * 7919u);
             float za = Z_NEAR + span * 0.6f * tesla_rand(seed), zb = za + span * (0.2f + 0.4f * tesla_rand(seed ^ 0x51u));
             if (zb > Z_NEAR + span * 0.97f)
@@ -10384,9 +10436,8 @@ static void draw_rail_lightning(void)
                     pts[i][1] = midy + fabsf(tesla_rand(h ^ 0x9e37u) - 0.3f) * 2 * amp;
                 }
             // struck: the first frames after it lands brightest and widest, then it crackles down until the next
-            float since = (float)(G.t * 14 - floor(G.t * 14));
-            float strike = since < 0.35f ? 1.6f - since : 1.0f;
-            float fl = (0.7f + 0.3f * tesla_rand(ks ^ 0xabcu)) * k_all * strike;
+            float strike = 1 + 0.5f * beat_env;
+            float fl = (0.8f + 0.2f * tesla_rand(ks ^ 0xabcu)) * k_all * beat_env;
             static const float wd[3] = {0.8f, 0.22f, 0.07f};
             for (int i = 0; i < NP - 1; i++) {
                 const float * A = pts[i], * B = pts[i + 1];

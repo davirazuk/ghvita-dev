@@ -2083,3 +2083,19 @@ Rendered on Hangar 18 (custom chart; New York venue) at 2560x1600, hidden + mute
   Also: each fret place's wrist spot on the guitar is the mean over the layers' steps (fret_at; measured 1-2 mm off,
   kept as a guard; GHV_FRETSLIDE = off).
 
+## 2026-12-14 (user: "vocalist still broken, hands and arms", "guitarist is vibrating", "rework the lightning")
+- VIBRATION: poses had <3% motion above 7 Hz (GHV_JITLOG + scratch jit2.py) - not the pose. The close shots aimed at
+  palm_now = the hand skin's middle, which swung 6-9 cm with every chord shape: the camera (and so the player on the
+  screen) jerked (aim accel p99 67 mm/frame). palm_now is now the hand bone's own middle (GHV_PALMSKIN = old): 23 mm.
+  World Tour's lookat followed the bone at 0.25/frame (every head nod shook the picture): ease(0.08) (GHV_WTQUICK).
+- SINGER MIC: in World Tour's moves the mic slid 8-12 cm out of the hand; now held in the loop's own grip while near a
+  hand (learned per model from its loop frames; GHV_MICOWN = old). The mic reach also turns the hand so the mic points
+  at the mouth (<=45 deg, backed off until the wrist stays within 15 deg of the clip's or 100; GHV_MICNOAIM).
+  NOTE: Aaron's (default singer) mic is a wireless one - silver ball head, long black body: it was never upside down.
+  Logs: GHV_MICREL (mic vs hands, head_to_mouth), micmesh lines (GHV_MICLOG). Wrist angles between skin matrices
+  depend on each model's bind: not comparable across models (Judy's 150-170 is her bind, not a bent wrist).
+- LIGHTNING REWORK: strikes on the beat (one bolt a beat off the player's instrument, two on the bar's first + one off
+  another member), each a flash gone in ~0.2 s; close shots: small arcs crawling over the instrument instead of bolts
+  across the picture; instrument glow and sparks swell on the beat. Rails: one strike a side a beat (two on the
+  bar's first) instead of 8 bolts at 14/s; rail glow pulses on the beat.
+
