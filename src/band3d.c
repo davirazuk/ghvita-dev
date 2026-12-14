@@ -4423,6 +4423,50 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
         if (nofar == 2)
             fprintf(stderr, "far? ppm %.0f w %.2f -> lod %d\n", d->ppm, w, lod);
     }
+    // Each hand onto its forearm's end. The clips place the hand at their own forearm's length: on a model with
+    // shorter forearms (the women's) the hand sat 2-4 cm off the wrist and the skin between was pulled thin and kinked
+    // ("fix female wrists"). The hand, its fingers and a mic in it moved by that gap (GHV_WRISTGAP: as before)
+    {
+        static int keepgap = -1;
+#ifndef __vita__
+        if (keepgap < 0)
+            keepgap = getenv("GHV_WRISTGAP") != NULL;
+#else
+        keepgap = 0;
+#endif
+        if (!keepgap && m->nbones == 128)
+            for (int side = 0; side < 2; side++) {
+                if ((side ? m->rarm_ok : m->arm_ok) <= 0)
+                    continue;
+                int fo = side ? RARM_BICEP + 1 : ARM_FOREARM, ha = fo + 1;
+                const float * jw = side ? m->rarm_j[2] : m->arm_j[2];
+                float a_[3], b_[3];
+                xf(M[fo], jw, a_);
+                xf(M[ha], jw, b_);
+                float g[3] = {a_[0] - b_[0], a_[1] - b_[1], a_[2] - b_[2]}, gl = sqrtf(g[0] * g[0] + g[1] * g[1] + g[2] * g[2]);
+                if (gl < 1e-4f || gl > 0.08f)
+                    continue;               // (none, or not a gap to close: a pose torn some other way)
+                if (!m->bcen_ok)
+                    bcen_init(m);
+                float hc[3];
+                xf(M[ha], m->bcen[ha], hc);
+                for (int b = 0; b < 128; b++) {
+                    bool mine = b == ha;
+                    if (!mine && ((b >= 33 && b <= 62) || b == 125) && acc_ok(m, b)) {
+                        // a finger or the mic: this hand's when it's nearer this hand than the other
+                        int oh = side ? ARM_PALM : RARM_PALM;
+                        float p_[3], oc[3];
+                        xf(M[b], m->bcen[b], p_);
+                        xf(M[oh], m->bcen[oh], oc);
+                        float e0 = (p_[0] - hc[0]) * (p_[0] - hc[0]) + (p_[1] - hc[1]) * (p_[1] - hc[1]) + (p_[2] - hc[2]) * (p_[2] - hc[2]);
+                        float e1 = (p_[0] - oc[0]) * (p_[0] - oc[0]) + (p_[1] - oc[1]) * (p_[1] - oc[1]) + (p_[2] - oc[2]) * (p_[2] - oc[2]);
+                        mine = e0 < e1 && e0 < (b == 125 ? 0.12f * 0.12f : 0.2f * 0.2f);
+                    }
+                    if (mine)
+                        M[b][3] += g[0], M[b][7] += g[1], M[b][11] += g[2];
+                }
+            }
+    }
     helpers_follow(m, M, hrel_ok ? (const float (*)[12])hrel : NULL);
     forearm_twist(m, M, d->stamp);
 #ifndef __vita__
