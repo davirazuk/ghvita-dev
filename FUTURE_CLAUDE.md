@@ -2108,4 +2108,9 @@ Rendered on Hangar 18 (custom chart; New York venue) at 2560x1600, hidden + mute
   chord's fingertips (hung on the palm as they will be) are measured: deepest non-thumb tip put 8 mm over the board,
   fingers kept within its width; >3 cm off = neck misread (basses) -> no change. GHV_NOFINGFIT; GHV_FINGLOG,
   GHV_GTRLOG. Judy's correction 3-7 mm; Rina's bass misread (skipped).
+- ROSTER CHECK after v970 (all 51 guitarist/bassist models, 45 s, GHV_SANELOG): 0 stretches on 49; Zakk (kilt, bone
+  15 thigh -> 1 hips, 25-30 cm, both guitarist and bassist, same in v961) and Pandora's coat (calves) are cloth
+  spanning the legs, not torn skin. Female singers' wrist numbers are their bind (see above).
+- NEXT: Star Power spin: the singer's head thrown far back is the capture's own; hand camera framing for singers
+  (GHV_HANDCAM on r1) misses - palm_now's mirror for singers not checked.
 
