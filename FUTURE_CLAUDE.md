@@ -2128,4 +2128,10 @@ Rendered on Hangar 18 (custom chart; New York venue) at 2560x1600, hidden + mute
   forearm's end, 2797 frames - only with the mic reach on. arm_ik sized the forearm from its elbow to the TARGET wrist
   (H), fine where H is the same pose, wrong in mic_to_mouth which moves the hand first. Now the forearm's own wrist
   (xf(F, j[2])). Nick: 0 gaps with 1379 reaching frames; Axel/Rina unchanged (<=3 cm, the wrist fit's own slack).
+- WOMEN'S WRISTS: the clips put the hand at their own forearm's length; on shorter forearms the hand sat off the wrist
+  (Judy's fret hand 6.3 cm, Rina 3 cm; GHV_ARMGAP) and the wrist skin pinched. After all posing each hand (+ its
+  fingers, + the mic within 12 cm) is moved onto its forearm's end (skipped for gaps > 8 cm). GHV_WRISTGAP = old.
+  All 25 singers + 10 guitar/bass models: elbow/wrist gaps 0, no stretches.
+- RELEASE CHANNELS: release.yml starts Android, Windows, Linux and Web (workflow_dispatch) after the Vita release; they
+  publish the "android"/"windows"/"linux" pre-releases on davirazuk/ghvita and the site. Checked for v974: all four ran.
 
