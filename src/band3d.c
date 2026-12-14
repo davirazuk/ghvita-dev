@@ -4795,7 +4795,7 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
         // the fret hand's palm, as posed (the middle of what its bone carries): the neck shot looks at it
         // (every model with World Tour's skeleton, not only those with finger poses: without, the fret shot aimed a
         // hand's height over the chest and the hand sat at the picture's edge - Judy's half off it)
-        int pb = m->nfing ? m->palm : m->nbones == 128 && (strstr(m->name, "guitarist") || strstr(m->name, "bassist")) ? 10 : -1;
+        int pb = m->nfing ? m->palm : m->nbones == 128 && (strstr(m->name, "guitarist") || strstr(m->name, "bassist") || strstr(m->name, "vocal")) ? 10 : -1;
         static int palm_mirror = -1;
 #ifndef __vita__
         if (palm_mirror < 0)
