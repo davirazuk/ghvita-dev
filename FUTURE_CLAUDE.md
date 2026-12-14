@@ -2114,3 +2114,13 @@ Rendered on Hangar 18 (custom chart; New York venue) at 2560x1600, hidden + mute
 - NEXT: Star Power spin: the singer's head thrown far back is the capture's own; hand camera framing for singers
   (GHV_HANDCAM on r1) misses - palm_now's mirror for singers not checked.
 
+## 2026-12-14 day (user: "spend time fixing all the bs we still have issues with")
+- FACE BULGE FIXED (Aaron's cheek toward the ear, dented chin - the default singer): the clips' face bones 63-92 are
+  posed for World Tour's default face; on faces the import shaped otherwise they put skin 8-10 cm off the head
+  (GHV_FACELOG lists the worst face vertices vs the head alone). Face bones now = the head's matrix (the model's own
+  rest face), then our jaw (singing) and blinks. GHV_FACEOWN = old. Nick/Judy/Axel/Hayley unchanged, Aaron clean.
+- FLOATING bassist at 46-52 s: no longer (0 sane lines over 60 s for Rina and Ted).
+- BROWSER checked in headless Chromium (scratch web/fixed.js, site/ served on 8766): venue, band, close-ups, no
+  streaks.
+- dshot.sh now starts Xvfb itself (it dies with every worker restart).
+
