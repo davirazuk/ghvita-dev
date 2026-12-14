@@ -6100,8 +6100,8 @@ static void draw_band(double beat)
                         }
                     }
 #ifndef __vita__
-                    if (getenv("GHV_HANDCAM") && r >= 2)
-                        band3d_anchor(m3, &d3, 3, at);      // tests: the camera on the fret hand
+                    if (getenv("GHV_HANDCAM") && r >= 1)
+                        band3d_anchor(m3, &d3, atoi(getenv("GHV_HANDCAM")) == 2 ? 4 : 3, at);  // tests: the camera on the fret hand (2: the other)
 #endif
 #ifndef __vita__
                     float off[3];

@@ -2098,4 +2098,14 @@ Rendered on Hangar 18 (custom chart; New York venue) at 2560x1600, hidden + mute
   another member), each a flash gone in ~0.2 s; close shots: small arcs crawling over the instrument instead of bolts
   across the picture; instrument glow and sparks swell on the beat. Rails: one strike a side a beat (two on the
   bar's first) instead of 8 bolts at 14/s; rail glow pulses on the beat.
+- HANDS (user: "the hands are still fucked"): close renders of both hands (GHV_HANDCAM=1 fret, =2 pick hand; new
+  band3d_anchor 4 = strum_now). The pick hand was flat/open over the pickups in the normal loop too (not only in
+  moments): strum_grip now runs every frame (GHV_GRIPMOMENT = moments only). Its thumb is left out of the mirrored fret
+  pose (that thumb is straight behind the neck -> "thumbs up") and swung to the side of the nearest finger's middle
+  joint (pick pinch, <=70 deg). Thumb chain = the chain whose first bone is nearest the palm (chain 4: bones 57-59 L).
+- FRET FINGERS ON THE BOARD: gtr_geom() finds the neck from the guitar mesh (bone 112: PCA long axis, thinnest axis =
+  face, front = the pick hand's side, board face = max over 0.42-0.8 of the way to the headstock). Each frame the
+  chord's fingertips (hung on the palm as they will be) are measured: deepest non-thumb tip put 8 mm over the board,
+  fingers kept within its width; >3 cm off = neck misread (basses) -> no change. GHV_NOFINGFIT; GHV_FINGLOG,
+  GHV_GTRLOG. Judy's correction 3-7 mm; Rina's bass misread (skipped).
 
