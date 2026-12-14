@@ -4039,6 +4039,22 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
             }
         }
     }
+    // The face as the model's own, on the head. The clips' face bones (63-92) were posed for World Tour's default face,
+    // which its runtime reshapes per character from sliders the import doesn't read: on a face made otherwise they put
+    // the skin 8-10 cm off where the head carries it - Aaron's cheek pulled out toward his ear, the chin dented. Our own
+    // face movement (the jaw singing, the blinks) goes on after, from this rest
+    if (m->nbones >= 128 && m->nhead) {
+        static int faceown = -1;
+#ifndef __vita__
+        if (faceown < 0)
+            faceown = getenv("GHV_FACEOWN") != NULL;     // tests: the clips' face bones, as before
+#else
+        faceown = 0;
+#endif
+        if (!faceown)
+            for (int b = 63; b <= 92; b++)
+                memcpy(M[b], M[m->head], sizeof(M[b]));
+    }
     if (m->njaw && d->mouth > 0.01f)       // the mouth open by d->mouth: the jaw turned about its joint
         turn_bones(M, m->jaw, m->jaw_at, m->jaw_bones, m->njaw, d->mouth * 0.32f);
     for (int i = 0; i < m->nlid && d->blink > 0.01f && m->nhead; i++)   // a blink: each upper lid down over its eye
@@ -4683,6 +4699,48 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
                 break;
             }
     }
+#ifndef __vita__
+    {
+        // tests: the face's vertices that sit furthest from where the head alone would put them (GHV_FACELOG: once a
+        // second, the worst ten with their bones and weights)
+        static int fl = -1;
+        static double flt[8];
+        if (fl < 0)
+            fl = getenv("GHV_FACELOG") != NULL;
+        int slot_ = (int)(((uintptr_t)m >> 6) & 7);
+        if (fl && m->nbones >= 128 && lod == 0 && d->stamp - flt[slot_] > 1 && m->nhead) {
+            flt[slot_] = d->stamp;
+            const float * base = m->pose[buf];
+            float best[10] = {0};
+            int bp_[10] = {0}, bi_[10] = {0};
+            for (int pi = 0; pi < mesh->nparts; pi++) {
+                const B3Part * p = &mesh->parts[pi];
+                for (int i = 0; i < p->vc; i++) {
+                    const B3Vert * v = &p->v[i];
+                    if (v->j[0] != 6 && !(v->j[0] >= 63 && v->j[0] <= 92))
+                        continue;
+                    float r[3];
+                    xf(M[6], v->p, r);
+                    float dx = base[i * 3] - r[0], dy = base[i * 3 + 1] - r[1], dz = base[i * 3 + 2] - r[2];
+                    float e = sqrtf(dx * dx + dy * dy + dz * dz);
+                    for (int k = 0; k < 10; k++)
+                        if (e > best[k]) {
+                            for (int q = 9; q > k; q--)
+                                best[q] = best[q - 1], bp_[q] = bp_[q - 1], bi_[q] = bi_[q - 1];
+                            best[k] = e, bp_[k] = pi, bi_[k] = i;
+                            break;
+                        }
+                }
+                base += p->vc * 3;
+            }
+            for (int k = 0; k < 10 && best[k] > 0.005f; k++) {
+                const B3Vert * v = &mesh->parts[bp_[k]].v[bi_[k]];
+                fprintf(stderr, "face %s t%.2f off %.3f part %d v %d at %.3f %.3f %.3f bones %d %d %d w %d %d %d\n", m->name, d->stamp,
+                        best[k], bp_[k], bi_[k], v->p[0], v->p[1], v->p[2], v->j[0], v->j[1], v->j[2], v->w[0], v->w[1], v->w[2]);
+            }
+        }
+    }
+#endif
     if (sane) {
         float lo = 1e9f, worst = 0;
         int wpart = -1, wbone = -1, wbone2 = -1;
