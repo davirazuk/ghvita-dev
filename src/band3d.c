@@ -2352,10 +2352,15 @@ static bool arm_ik(const float j[3][3], const float * B, const float * F, const 
     xf(F, j[1], f0);
     xf(H, j[2], h0);
     xf(bicep, j[0], shoulder);
+    // (the forearm as it is - its elbow to its own wrist - not to the hand's: where the hand was moved first (the mic
+    // to the mouth) the forearm was sized to the hand's new place and its end missed the hand by up to a third of a
+    // metre - "the singer's arm" broken at the wrist. Where they're one pose the two are the same point)
+    float fw[3];
+    xf(F, j[2], fw);
     float ua[3], ub[3], d[3];
     for (int k = 0; k < 3; k++) {
         ua[k] = f0[k] - b0[k];
-        ub[k] = h0[k] - f0[k];
+        ub[k] = fw[k] - f0[k];
         d[k] = h0[k] - shoulder[k];
     }
     float a = sqrtf(ua[0] * ua[0] + ua[1] * ua[1] + ua[2] * ua[2]), b = sqrtf(ub[0] * ub[0] + ub[1] * ub[1] + ub[2] * ub[2]);
@@ -4421,6 +4426,33 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
     helpers_follow(m, M, hrel_ok ? (const float (*)[12])hrel : NULL);
     forearm_twist(m, M, d->stamp);
 #ifndef __vita__
+    {
+        // tests: each arm's joints as the bones either side put them (apart: a broken arm), and the elbow's real bend
+        // (GHV_ARMGAP: "armgap <model> t L elbow_gap wrist_gap bend R elbow_gap wrist_gap bend", metres and degrees)
+        static int ag = -1;
+        if (ag < 0)
+            ag = getenv("GHV_ARMGAP") != NULL;
+        if (ag && m->nbones == 128 && m->arm_ok > 0 && m->rarm_ok > 0) {
+            fprintf(stderr, "armgap %s t%.3f fa%d", m->name, d->stamp, d->fa);
+            for (int side = 0; side < 2; side++) {
+                int a = side ? RARM_BICEP : ARM_BICEP;
+                const float (*j)[3] = side ? (const float (*)[3])m->rarm_j : (const float (*)[3])m->arm_j;
+                float s0[3], e0[3], e1[3], w1[3], w2[3];
+                xf(M[a], j[0], s0);
+                xf(M[a], j[1], e0);
+                xf(M[a + 1], j[1], e1);
+                xf(M[a + 1], j[2], w1);
+                xf(M[a + 2], j[2], w2);
+                float ge = sqrtf((e0[0] - e1[0]) * (e0[0] - e1[0]) + (e0[1] - e1[1]) * (e0[1] - e1[1]) + (e0[2] - e1[2]) * (e0[2] - e1[2]));
+                float gw = sqrtf((w1[0] - w2[0]) * (w1[0] - w2[0]) + (w1[1] - w2[1]) * (w1[1] - w2[1]) + (w1[2] - w2[2]) * (w1[2] - w2[2]));
+                float u[3] = {e0[0] - s0[0], e0[1] - s0[1], e0[2] - s0[2]}, v[3] = {w1[0] - e1[0], w1[1] - e1[1], w1[2] - e1[2]};
+                float ul = sqrtf(u[0] * u[0] + u[1] * u[1] + u[2] * u[2]) + 1e-9f, vl = sqrtf(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]) + 1e-9f;
+                float bend = acosf(fmaxf(-1, fminf(1, (u[0] * v[0] + u[1] * v[1] + u[2] * v[2]) / (ul * vl)))) * 57.3f;
+                fprintf(stderr, " %.3f %.3f %.0f", ge, gw, bend);
+            }
+            fputc('\n', stderr);
+        }
+    }
     {
         // tests: the body's key points every frame (hips, head, the arms' joints, the guitar), model space - shakes
         // and flicks show in their second differences (GHV_JITLOG)

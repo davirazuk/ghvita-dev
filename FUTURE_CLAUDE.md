@@ -2123,4 +2123,9 @@ Rendered on Hangar 18 (custom chart; New York venue) at 2560x1600, hidden + mute
 - BROWSER checked in headless Chromium (scratch web/fixed.js, site/ served on 8766): venue, band, close-ups, no
   streaks.
 - dshot.sh now starts Xvfb itself (it dies with every worker restart).
+- SINGER'S ARM BROKEN AT THE WRIST (user: "pls fix the singers arm"): GHV_ARMGAP logs, per arm, the elbow and wrist as
+  the bones either side put them (apart = broken) and the real elbow bend. Nick in prayer: hand up to 34 cm off the
+  forearm's end, 2797 frames - only with the mic reach on. arm_ik sized the forearm from its elbow to the TARGET wrist
+  (H), fine where H is the same pose, wrong in mic_to_mouth which moves the hand first. Now the forearm's own wrist
+  (xf(F, j[2])). Nick: 0 gaps with 1379 reaching frames; Axel/Rina unchanged (<=3 cm, the wrist fit's own slack).
 
