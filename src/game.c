@@ -7647,22 +7647,43 @@ static void coop_send(int kind, float amount)
     }
 }
 
-// co-op's meter: the band's, between the two
+// the band's score in co-op: each player's own word for theirs (a singer has no highway but still has one)
+long game_band_score(void)
+{
+    long total = (long)G.score;
+    bool counted = false;
+    if (duo.on && duo.mode == 2 && !net.on) {
+        for (int w = 1; w < duo.players; w++) {
+            total += (long)duo_state(w)->score;
+            counted = true;
+        }
+    } else if ((net.on || (versus.on && versus.mode == 2)) && rem_n > 0) {
+        for (int r = 0; r < rem_n; r++)
+            if (rem[r].on) {
+                total += rem[r].score;
+                counted = true;
+            }
+    }
+    if (!counted && versus.on && versus.mode == 2)
+        total += versus.score;
+    return total;
+}
+
+// co-op's meter: the band's, the players' between them
 static float band_rock(void)
 {
     if (versus.on && versus.mode == 2) {
-        // the band: this one and each other device's player by their own device's word (more than two: rem)
-        if (rem_n > 1) {
-            float sum = G.rock;
-            int k = 1;
-            for (int r = 0; r < rem_n; r++)
-                if (rem[r].on) {
-                    sum += r == 0 ? (versus.failed ? 0 : versus.rock) : (rem[r].failed ? 0 : rem[r].rock);
-                    k++;
-                }
+        // the band: this one and each other device's player by their own device's word
+        float sum = G.rock;
+        int k = 1;
+        for (int r = 0; r < rem_n; r++)
+            if (rem[r].on) {
+                sum += rem[r].failed ? 0 : rem[r].rock;
+                k++;
+            }
+        if (k > 1)
             return sum / k;
-        }
-        return (G.rock + (versus.failed ? 0 : versus.rock)) / 2;
+        return (G.rock + (versus.failed ? 0 : versus.rock)) / 2;    // (before their state's come)
     }
     if (duo.on && duo.mode == 2) {
         float sum = G.rock;
@@ -7700,13 +7721,22 @@ static void coop_save(void);
 
 // the second player on this device: their part and difficulty, after game_start (the first's). A copy of the first's
 // state with their own notes in it, never drawn but for their highway and score
+// the second (or third, or fourth) local player's own part: a fretted one, the drums, or the mic (a band's singer
+// sings in co-op as anyone else; one mic, so only one of them)
 static bool duo_add_player(int who, int part, int diff)
 {
-    if (who < 1 || who >= DUO_MAX || !G.part || !G.chart || G.vocal || part == PART_VOCALS ||
-        G.replaying || practice.on)
+    static Part vox_part;
+    if (who < 1 || who >= DUO_MAX || !G.part || !G.chart || G.replaying || practice.on)
         return false;
-    const Part * p = chart_part(G.chart, part, diff);
-    if (!p || !p->note_count)
+    if (part == PART_VOCALS) {
+        bool used = G.vocal;
+        for (int w = 1; w < duo.players; w++)
+            used = used || duo_state(w)->vocal;
+        if (used)
+            return false;
+    }
+    const Part * p = part == PART_VOCALS ? NULL : chart_part(G.chart, part, diff);
+    if (part != PART_VOCALS && (!p || !p->note_count))
         return false;
     memcpy(&G_extra[who - 1], &G, sizeof(G));
     duo_swap(who);
@@ -7722,8 +7752,36 @@ static bool duo_add_player(int who, int part, int diff)
     G.roll = NULL;
     G.roll_mate = NULL;
     G.roll_count = G.gap_count = 0;
-    G.vocal = G.sing = false;
+    G.vocal = G.sing = part == PART_VOCALS;
     G.crowd_voice = -1;
+    if (part == PART_VOCALS) {
+        if (!G.song || !vox_load(G.song->folder)) {
+            duo_swap(who);
+            return false;
+        }
+        vox_part.part = part;
+        vox_part.diff = diff;
+        G.part = &vox_part;
+        G.beat_best = G.song->best[part][diff].score;
+        part_tables(part);
+        G.my_stem = G.song->stem_count > 1 ? G.song->part_stem[PART_VOCALS] : -1;
+        G.drum_stem_count = 0;
+        G.vox_stem = G.song->stem_count > 1 ? G.song->part_stem[PART_VOCALS] : -1;
+        for (int i = 0; G.vox_stem < 0 && G.song->stem_count > 1 && i < G.song->stem_count; i++)
+            if (!strncasecmp(G.song->stems[i], "vocals", 6))
+                G.vox_stem = i;
+        G.base_score += vox_base_score();
+        G.last_note_end = fmax(G.last_note_end, vox_end());
+        // the mic is this slot's: started here when the first player wasn't singing (its own part's is)
+        vox_start(diff, G.autoplay);
+        G.vox_run = 0;
+        if (G.t > 0)
+            vox_seek(G.t);
+        reset_judging();
+        duo_swap(who);
+        plat_log("duo: player %d sings", who + 1);
+        return true;
+    }
     if (part == PART_DRUMS)
         split_drums();
     else
@@ -7805,8 +7863,15 @@ int game_net_join(int r, const char * name, int part, int diff, int mode)
     memcpy(rem, keep_rem, sizeof(rem));
     rem_n = keep_n;
     if (!made) {
+        if (versus.on && mode == 2 && (part == PART_VOCALS || G.vocal)) {
+            // a singer's screen has no highway, but the band's other players still count here (their scores and
+            // meters, the band's total): their state comes as anyone's
+            net.on = true;
+            plat_log("net: %s in the band by their device's word (part %d %d)", rem[r].name, part, diff);
+            return 0;
+        }
         plat_log("net: no highway of %s's here (part %d %d, mode %d, %s)", rem[r].name, part, diff, mode,
-                 !versus.on ? "not together" : mode == 1 ? "a battle" : part == PART_VOCALS ? "they sing" : "no room for one");
+                 !versus.on ? "not together" : mode == 1 ? "a battle" : "no room for one");
         return 0;
     }
     int w = duo.players - 1;
@@ -7920,6 +7985,12 @@ static int rem_at(int w)
         if (rem[r].on && rem[r].slot == w && w > 0)
             return r;
     return -1;
+}
+
+// now playing one on this device, not another device's highway (their meter and failing are their device's)
+static bool slot_mine(void)
+{
+    return rem_at(G.player_index) < 0;
 }
 
 // their frames up to a moment behind this one's song time, through their judging (in their player slot's state)
@@ -8322,11 +8393,16 @@ static void coop_save(void)
 // would bring it here
 static void coop_check(void)
 {
-    if (!coop_on() || G.failed || !can_fail() || (G.second && net.on))
+    if (!coop_on() || G.failed || !can_fail() || !slot_mine())
         return;
-    bool band_out = versus.on && versus.failed;
-    for (int r = 1; r < rem_n; r++)
-        band_out |= rem[r].on && rem[r].failed;
+    bool band_out = false, any_rem = false;
+    for (int r = 0; r < rem_n; r++)
+        if (rem[r].on) {
+            any_rem = true;
+            band_out |= rem[r].failed;
+        }
+    if (!any_rem)
+        band_out = versus.on && versus.failed;
     if (duo.on)
         for (int w = 0; w < duo.players; w++)
             if (w != G.player_index && duo_state(w)->failed)
@@ -8346,7 +8422,7 @@ static void rock_change(float d)
     G.rock += d;
     if (G.rock > 1)
         G.rock = 1;
-    if (coop_on() && G.second && net.on) {
+    if (coop_on() && !slot_mine()) {
         G.rock = G.rock < 0 ? 0 : G.rock;
         return;                         // (the other device's: out or failed as theirs says)
     }
@@ -11441,10 +11517,27 @@ static void battle_update(void)
     const Part * p = G.part;
     if (battle.net) {
         // the other device's player: their meter and score as they come (out of the song: beaten); what they throw
-        // lands here a second after its warning, one at a time
-        battle.rock = versus.failed ? 0 : versus.rock;
-        battle.score = versus.score;
-        battle.streak = versus.streak;
+        // lands here a second after its warning, one at a time. Three or four: the field - the meters' average and
+        // the leader's score (every one of them throws at every one)
+        if (rem_n > 1) {
+            float sum = 0;
+            int n = 0;
+            long best = 0;
+            for (int r = 0; r < rem_n; r++)
+                if (rem[r].on) {
+                    sum += rem[r].failed ? 0 : rem[r].rock;
+                    if (rem[r].score > best)
+                        best = rem[r].score;
+                    n++;
+                }
+            battle.rock = n ? sum / n : 0;
+            battle.score = best;
+            battle.streak = 0;
+        } else {
+            battle.rock = versus.failed ? 0 : versus.rock;
+            battle.score = versus.score;
+            battle.streak = versus.streak;
+        }
         if (battle.theirs_n && !battle.warn_t && G.t >= battle.theirs_ready) {
             battle.warn_atk = battle.theirs[0];
             memmove(battle.theirs, battle.theirs + 1, sizeof(int) * --battle.theirs_n);
@@ -11521,24 +11614,46 @@ static void battle_update(void)
 }
 
 // against another device: the tug of war across the top (as a battle's), their name and score beside it
+#define MP4_HUD 4               // the band HUD's players at most (the same as the game's)
 static void draw_versus(void)
 {
     if (!versus.on || battle.on || G.view_mode)
         return;
     if (versus.mode == 2) {
-        // a band: one score, the dome the band's meter, and under the score each one's share of it
+        // a band: one score, and each player's meter under it (a singer's screen has no highways, but the band's
+        // other players - and their own words for their scores - are still everyone's)
         char t[64];
-        snprintf(t, sizeof(t), "BAND  %ld", (long)G.score + versus.score);
+        snprintf(t, sizeof(t), "BAND  %ld", game_band_score());
         font_draw_shadow(res.ui, t, SCREEN_W / 2, 6, 22, RGBA(255, 230, 150, 255), ALIGN_CENTER);
-        const float w = 150, y = 34, h = 8;
-        for (int k = 0; k < 2; k++) {
-            float x = SCREEN_W / 2 + (k ? 12 : -12 - w), r = k ? versus.rock : G.rock;
-            r = r < 0 ? 0 : r > 1 ? 1 : r;
+        const char * nm[MP4_HUD] = {"YOU"};
+        float rk[MP4_HUD] = {G.rock};
+        int n = 1;
+        if (net.on || rem_n > 0) {
+            for (int r = 0; r < rem_n && n < MP4_HUD; r++)
+                if (rem[r].on) {
+                    nm[n] = rem[r].name;
+                    rk[n] = rem[r].failed ? 0 : rem[r].rock;
+                    n++;
+                }
+        }
+        if (n == 1 && versus.name[0]) {
+            nm[1] = versus.name;
+            rk[1] = versus.failed ? 0 : versus.rock;
+            n = 2;
+        }
+        const float gap = 10, y = 34, h = 8;
+        float w = n > 1 ? (SCREEN_W - 80 - gap * (n - 1)) / n : 150;
+        if (w > 190)
+            w = 190;
+        float x0 = (SCREEN_W - (w * n + gap * (n - 1))) / 2;
+        static const uint32_t nc[MP4_HUD] = {RGBA(150, 215, 255, 255), RGBA(255, 200, 160, 255),
+                                             RGBA(170, 255, 160, 255), RGBA(255, 225, 130, 255)};
+        for (int k = 0; k < n; k++) {
+            float x = x0 + k * (w + gap), r = rk[k] < 0 ? 0 : rk[k] > 1 ? 1 : rk[k];
             gfx_rect(x - 2, y - 2, w + 4, h + 4, RGBA(0, 0, 0, 200));
             gfx_rect(x, y, w * r, h, r < 0.25f ? RGBA(235, 70, 55, 255) : r < 0.5f ? RGBA(240, 200, 60, 255)
                                                                          : RGBA(90, 220, 110, 255));
-            font_draw_fit(res.ui, k ? versus.name : "YOU", k ? x + w + 8 : x - 8, y - 6, 16, 140,
-                          k ? RGBA(255, 200, 160, 255) : RGBA(150, 215, 255, 255), k ? ALIGN_LEFT : ALIGN_RIGHT);
+            font_draw_fit(res.ui, nm[k], x + w / 2, y + 14, 16, w + gap, nc[k], ALIGN_CENTER);
         }
         return;
     }
@@ -11574,7 +11689,8 @@ static void draw_battle(void)
     gfx_rect(x + w * split - 2, y - 4, 4, h + 8, WHITE);
     char t[48];
     font_draw_shadow(res.ui, "YOU", x - 10, y - 2, 18, RGBA(150, 215, 255, 255), ALIGN_RIGHT);
-    font_draw_shadow(res.ui, battle.name, x + w + 10, y - 2, 18, RGBA(255, 160, 140, 255), ALIGN_LEFT);
+    font_draw_shadow(res.ui, rem_n > 1 ? "THE FIELD" : battle.name, x + w + 10, y - 2, 18,
+                     RGBA(255, 160, 140, 255), ALIGN_LEFT);
     snprintf(t, sizeof(t), "%ld", battle.score);
     font_draw_shadow(res.ui, t, x + w + 10, y + 18, 16, WHITE, ALIGN_LEFT);
     if (G.t < battle.rival_hit_until)
@@ -12346,7 +12462,14 @@ vocal_strip_done:
         } else {
             // somebody else is out: Star Power saves them
             char who[48] = "";
-            if (versus.on && versus.out)
+            bool any_rem = false;
+            for (int r = 0; r < rem_n && !who[0]; r++)
+                if (rem[r].on) {
+                    any_rem = true;
+                    if (rem[r].out)
+                        snprintf(who, sizeof(who), "%.23s", rem[r].name);
+                }
+            if (!who[0] && !any_rem && versus.on && versus.out)
                 snprintf(who, sizeof(who), "%.23s", versus.name);
             for (int w = 0; duo.on && !net.on && w < duo.players && !who[0]; w++)
                 if (w != G.player_index && duo_state(w)->out)
@@ -12440,8 +12563,16 @@ vocal_strip_done:
         draw_timing_bar();
     }
     if (cfg.show_fps) {
-        char t[32];
-        snprintf(t, sizeof(t), "%d fps", G.fps);
+        // the rate drawn, and (Rate and time) the time a frame took and the cap it's meant to keep to
+        char t[64];
+        if (cfg.show_fps == 1)
+            snprintf(t, sizeof(t), "%d fps", G.fps);
+        else if (G.fps > 0 && cfg.fps_cap > 0)
+            snprintf(t, sizeof(t), "%d/%d fps  %.1f ms", G.fps, cfg.fps_cap, 1000.0 / G.fps);
+        else if (G.fps > 0)
+            snprintf(t, sizeof(t), "%d fps  %.1f ms", G.fps, 1000.0 / G.fps);
+        else
+            snprintf(t, sizeof(t), "- fps");
         font_draw_shadow(res.ui, t, SCREEN_W - 10, SCREEN_H - 30, 20, WHITE, ALIGN_RIGHT);
     }
     draw_touch_pads();          // last: over the HUD, so a thumb's buttons are never under it

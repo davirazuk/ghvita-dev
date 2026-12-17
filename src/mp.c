@@ -18,7 +18,7 @@ enum { MT_LOBBY = 10, MT_PICK, MT_READY, MT_START, MT_STATE, MT_OVER, MT_MODE, M
        MT_FFRAMES = 33,         // the quick way: every frame at once, may be lost, with the last 0.2 s again in each
        // more than two players (host and guests whose builds have MT_CAPS 2): the host tells each guest who's in, and
        // passes on what each guest sends to the others with the player's number before it
-       MT_ROSTER = 34, MT_PFRAMES = 35, MT_PFFRAMES = 36, MT_PSTATE = 37, MT_PSP = 38,
+       MT_ROSTER = 34, MT_PFRAMES = 35, MT_PFFRAMES = 36, MT_PSTATE = 37, MT_PSP = 38, MT_PPICK = 39,
 
        MT_LIST_REQ = 20, MT_LIST, MT_LIST_END, MT_GET, MT_SONG_BEGIN, MT_FILE_BEGIN, MT_FILE_DATA, MT_FILE_END, MT_SONG_END,
        MT_SONG_FAIL };
@@ -120,11 +120,6 @@ static void pl_frame(int p, const RFrame * f)
     if (p < 0 || p >= MP_PLAYERS || PL[p].qn >= FR_PQ)
         return;
     PL[p].q[(PL[p].qh + PL[p].qn++) % FR_PQ] = *f;
-}
-
-static bool multi_host(void)
-{
-    return p2p_hosting() && p2p_link_on(1);
 }
 
 // to everyone: a guest's one link (the host), or each of a host's guests
@@ -518,7 +513,8 @@ static void frames_unpack(const uint8_t * b, int n, int p)
 static void forward(int from, int type, const uint8_t * b, int n)
 {
     int pt = type == MT_FRAMES ? MT_PFRAMES : type == MT_FFRAMES ? MT_PFFRAMES : type == MT_STATE ? MT_PSTATE
-             : type == MT_SP ? MT_PSP : (type == MT_PAUSE || type == MT_RESUME) ? type : 0;
+             : type == MT_SP ? MT_PSP : type == MT_PICK ? MT_PPICK
+             : (type == MT_ATTACK || type == MT_PAUSE || type == MT_RESUME) ? type : 0;
     if (!pt || n > P2P_MAX_MSG - 1)
         return;
     uint8_t m[P2P_MAX_MSG];
@@ -568,6 +564,11 @@ static void got(int type, const uint8_t * b, int n)
     case MT_PFFRAMES:
         if (n > 1 && b[0] < MP_PLAYERS)
             frames_unpack(b + 1, n - 1, b[0]);
+        break;
+    case MT_PPICK:
+        // another guest's part, passed on by the host (the player first)
+        if (n >= 3 && b[0] < MP_PLAYERS)
+            PL[b[0]].part = b[1], PL[b[0]].diff = b[2];
         break;
     case MT_PSTATE:
         if (n >= 13 && b[0] < MP_PLAYERS) {
@@ -889,9 +890,48 @@ static void got_more(int li, int type, const uint8_t * b, int n)
             q->st_in = true;
         }
         break;
+    case MT_PSTATE:
+        // another guest's player, passed on by the host (the number first)
+        if (n >= 13 && b[0] < MP_PLAYERS) {
+            Pl * r = &PL[b[0]];
+            memcpy(&r->st.score, b + 1, 4);
+            memcpy(&r->st.streak, b + 5, 4);
+            r->st.mult = b[9];
+            r->st.pct = b[10];
+            r->st.rock = b[11] / 255.0f;
+            r->st.sp = b[12] & 1;
+            r->st.done = b[12] & 2;
+            r->st.failed = b[12] & 4;
+            r->st.out = b[12] & 8;
+            r->st.at = plat_now_us() / 1e6;
+            r->st_in = true;
+        }
+        break;
     case MT_FRAMES:
     case MT_FFRAMES:
         frames_unpack(b, n, p);
+        break;
+    case MT_PFRAMES:
+    case MT_PFFRAMES:
+        // another guest's frames, passed on (the number first)
+        if (n > 1 && b[0] < MP_PLAYERS)
+            frames_unpack(b + 1, n - 1, b[0]);
+        break;
+    case MT_PPICK:
+        if (n >= 3 && b[0] < MP_PLAYERS)
+            PL[b[0]].part = b[1], PL[b[0]].diff = b[2];
+        break;
+    case MT_PSP:
+        // co-op's Star Power from another guest, passed on (the number, kind, amount)
+        if (n >= 6 && M.sp_n < 16) {
+            M.sp_kind[M.sp_n] = b[1];
+            memcpy(&M.sp_amt[M.sp_n], b + 2, 4);
+            M.sp_n++;
+        }
+        break;
+    case MT_ATTACK:
+        if (n >= 1 && M.atk_n < 8)
+            M.atk_in[M.atk_n++] = b[0];
         break;
     case MT_PAUSE:
         if (n >= 8) {
@@ -1062,12 +1102,11 @@ void mp_poll(void)
     for (int k = 0; k < 800 && (n = p2p_recv(&type, b, sizeof(b))) >= 0; k++)
         got(type, b, n);
     if (p2p_hosting()) {
-        host_roster(plat_now_us() / 1e6);
         for (int li = 1; li < P2P_LINKS; li++)
             for (int k = 0; k < 800 && (n = p2p_link_recv(li, &type, b, sizeof(b))) >= 0; k++)
                 got_more(li, type, b, n);
-        // a battle is two players' (its attacks are thrown at "the other"): no more guests come in for one
-        p2p_set_max(M.mode == 1 ? 1 : P2P_LINKS);
+        host_roster(plat_now_us() / 1e6);
+        p2p_set_max(P2P_LINKS);
     }
     mp_frames_quick();
     frames_flush();
@@ -1329,9 +1368,7 @@ void mp_set_mode(int mode)
 {
     if (!p2p_hosting() && mp_active())
         return;                         // (the host chooses)
-    M.mode = (mode % 3 + 3) % 3;
-    if (M.mode == 1 && multi_host())
-        M.mode = mode > M.mode ? 2 : 0;     // (a battle is two players': skipped while there are more)
+    M.mode = (mode % 3 + 3) % 3;             // (a battle of three or four is all against all)
     uint8_t m = (uint8_t)M.mode;
     if (mp_active())
         bsend(MT_MODE, &m, 1);
@@ -1345,7 +1382,7 @@ int mp_mode(void)
 void mp_send_attack(int a)
 {
     uint8_t m = (uint8_t)a;
-    p2p_send(MT_ATTACK, &m, 1);
+    bsend(MT_ATTACK, &m, 1);        // (every other player: a battle of three or four is all against all)
 }
 
 int mp_attack_in(void)
@@ -1404,7 +1441,7 @@ void mp_player_pick(int p, int * part, int * diff)
         *part = M.my_part, *diff = M.my_diff;
     else if (p == them())
         *part = M.their_part, *diff = M.their_diff;
-    else if (p >= 0 && p < MP_PLAYERS)
+    else if (p >= 0 && p < MP_PLAYERS && PL[p].part >= 0 && PL[p].diff >= 0)
         *part = PL[p].part, *diff = PL[p].diff;
     else
         *part = *diff = -1;

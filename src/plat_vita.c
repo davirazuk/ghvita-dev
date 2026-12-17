@@ -569,6 +569,11 @@ void plat_half_rate(bool on)
     half_rate = on;
 }
 
+void plat_vsync(bool on)
+{
+    (void)on;           // the Vita's swap already waits for the display
+}
+
 void plat_swap(void)
 {
     int64_t before = sceKernelGetProcessTimeWide();

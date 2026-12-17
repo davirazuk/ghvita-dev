@@ -79,6 +79,7 @@ void game_duo_pad(const Pad * pad);
 bool game_duo_add(int part, int diff);          // a third or fourth local player
 void game_duo_set_pad(int who, const Pad * pad); // who: 1..3 for players 2..4
 Result game_duo_result(void);
+long game_band_score(void);             // co-op: every player's own score added up (a singer's too)
 void game_duo_autoplay(bool on);        // the bot plays the second player's part (or not)
 // co-op's one Star Power between two devices: what the other gained (kind 0, a bar's share) or turned on (kind 1), and
 // what this one did, to send

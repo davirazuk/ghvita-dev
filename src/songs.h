@@ -100,7 +100,9 @@ typedef struct {
     bool nofail;
     int music_vol, sfx_vol, crowd_vol;      // 0-10
     bool lefty;
-    bool show_fps;
+    int show_fps;           // 0 off, 1 the frame rate, 2 the frame rate and its time
+    int fps_cap;            // frames a second drawn at most: 0 the display's own rate (vsync), else 30..240
+    bool vsync;             // wait for the display's refresh
     bool no_band;           // no band on the venue's stage (saves its four sheets and draws)
     bool band_pictures;     // the band as the old picture sheets, not the 3D models
     bool stage_only;        // the 3D band always seen from the whole stage: none of the camera's cuts to its members

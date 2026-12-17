@@ -1244,7 +1244,7 @@ void plat_init(void)
 #endif
     }
     SDL_GL_GetDrawableSize(window, &win_w, &win_h);
-    SDL_GL_SetSwapInterval(fixed_clock ? 0 : 1);
+    SDL_GL_SetSwapInterval(fixed_clock || !cfg.vsync ? 0 : 1);
     start_us = (int64_t)(SDL_GetPerformanceCounter() * 1000000.0 / SDL_GetPerformanceFrequency());
 }
 
@@ -1679,6 +1679,13 @@ void plat_half_rate(bool on)
     half_rate = on;
 }
 
+void plat_vsync(bool on)
+{
+    // (0 means "swap now", 1 "swap at the refresh"; -1 would ask for adaptive vsync, which some drivers make a
+    // 120 fps game out of)
+    SDL_GL_SetSwapInterval(fixed_clock || !on ? 0 : 1);
+}
+
 void plat_skip_frame(void)
 {
     // a shot asked for now waits for the next frame drawn
@@ -1723,9 +1730,11 @@ void plat_swap(void)
     // panel the Vita's 60 fps game was drawn as fast as the screen refreshed, and the CPU and GPU of a menu or a
     // song ran flat out for frames nobody sees (the user: "my pc gets hot and the fans go mad with your game").
     // 60 by default (the game's own rate); GHV_FPS=0 turns it off, GHV_FPS=n asks for another.
-    static int cap = -2;
-    if (cap == -2)
-        cap = getenv("GHV_FPS") ? atoi(getenv("GHV_FPS")) : 60;
+    // the cap is the Options' own (GHV_FPS=0 off, GHV_FPS=n another, for the tests)
+    static int env_cap = -1;
+    if (env_cap == -1)
+        env_cap = getenv("GHV_FPS") ? atoi(getenv("GHV_FPS")) + 1 : 0;      // +1: 0 would mean "no override"
+    int cap = env_cap ? env_cap - 1 : cfg.fps_cap;
     if (cap > 0 && !fixed_clock) {
         // paced from the moment this frame's swap came back: the interval is the cap's, so a vsync already waiting
         // another 16 ms is not waited on again (a 60 Hz panel showed 30 fps that way)

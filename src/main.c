@@ -5329,8 +5329,9 @@ static void finish_song(int how)
     if (result_duo) {
         // two on this device: the second player's beside the first's
         Result r2 = game_duo_result();
+        long band = game_band_score();  // every local player's, not just the second's (three or four in co-op)
         snprintf(result.rival_name, sizeof(result.rival_name), "Player 2");
-        result.rival_score = r2.score;
+        result.rival_score = band > result.score ? (int)(band - result.score) : r2.score;
         result.rival_pct = r2.notes_total ? r2.notes_hit * 100 / r2.notes_total : 0;
         result.versus = duo_mode == 2 ? 4 : result.score > r2.score ? 1 : result.score < r2.score ? 2 : 3;
         result.knockout = true;         // (decided here: no word to wait for)
@@ -6296,7 +6297,7 @@ enum { O_SPEED, O_HIGHWAY, O_VENUE, O_BAND, O_SING, O_SINGDIFF, O_OFFSET, O_LAYO
        O_CAMERA, O_HWALPHA, O_VLIGHT, O_FLASH, O_POPUPS, O_TIMING, O_LIVE, O_VANISH, O_MISSSND, O_REAR, O_BEND, O_COUNTDOWN,
        O_RESET, O_FIVEPADS, O_DOUBLEKICK, O_EASYSUS, O_COUNTIN, O_SCREENS, O_PROGRESS, O_CUPS, O_AUTOREPRESS, O_FLATNOTES, O_NOTESIZE, O_WOBBLE, O_FIRE, O_CROWDHANDS, O_VIGNETTE, O_LYRICS, O_MENUMUSIC, O_SINGSP, O_SHRINKCHECK, O_GHOST, O_RIVAL, O_WINDOW, O_LIGHTFX, O_SONGSPEED,
        O_FRAMERATE, O_STILLCAM, O_PRESET,
-       O_BACKDROP, O_RATINGS, O_HWLEN, O_SUDDEN, O_HARDROCK, O_TAPS, O_ENGINE, O_STEPS, O_PICK0, O_PICK1, O_PICK2, O_PICK3, O_BAND3D, O_BANDCAM, O_KEEPSING, O_VOICESTYLE, O_TOUCHFRETS, O_STRUM, O_VOFFSET, O_CALA, O_CALV, O_HITWIN, O_HAPTICS, O_CONTROLLERS, O_SHRINKNEW, O_HWLAT, O_KEYMAP, O_DISC, O_COUNT };
+       O_BACKDROP, O_RATINGS, O_HWLEN, O_SUDDEN, O_HARDROCK, O_TAPS, O_ENGINE, O_STEPS, O_PICK0, O_PICK1, O_PICK2, O_PICK3, O_BAND3D, O_BANDCAM, O_KEEPSING, O_VOICESTYLE, O_TOUCHFRETS, O_STRUM, O_VOFFSET, O_CALA, O_CALV, O_HITWIN, O_HAPTICS, O_CONTROLLERS, O_SHRINKNEW, O_HWLAT, O_KEYMAP, O_DISC, O_FPS_CAP, O_VSYNC, O_COUNT };
 
 // the options by subject, L and R between them
 enum { OPT_TABS = 8, OPT_TAB_MAX = 24 };
@@ -6307,7 +6308,7 @@ static const int opt_tabs[OPT_TABS][OPT_TAB_MAX + 1] = {
     {O_HIGHWAY, O_HWALPHA, O_CAMERA, O_CUPS, O_FLATNOTES, O_NOTESIZE, O_WOBBLE, O_FIRE, -1},
     {O_VENUE, O_VLIGHT, O_BAND, O_BAND3D, O_BANDCAM, O_PICK1, O_PICK2, O_PICK3, O_PICK0, O_CROWDHANDS, O_VIGNETTE, O_SCREENS, O_FLASH, -1},
     {O_LYRICS, O_POPUPS, O_PROGRESS, O_TIMING, O_HITWIN, O_LIVE, O_GHOST, O_LIGHTFX, O_FPS, -1},
-    {O_PRESET, O_FRAMERATE, O_FPS, O_BACKDROP, O_RATINGS, O_HWLEN, O_STILLCAM, O_LIGHTFX, O_BAND, O_FIRE, O_FLASH, O_CROWDHANDS, O_VIGNETTE, -1},
+    {O_PRESET, O_FRAMERATE, O_FPS_CAP, O_VSYNC, O_FPS, O_BACKDROP, O_RATINGS, O_HWLEN, O_STILLCAM, O_LIGHTFX, O_BAND, O_FIRE, O_FLASH, O_CROWDHANDS, O_VIGNETTE, -1},
     {O_MUSIC, O_SFX, O_CROWD, O_MENUMUSIC, O_COUNTIN, O_DRUMHITS, O_MISSSND, O_BEND, O_VOICESTYLE, -1},
     {O_DISC, O_SHRINKNEW, O_SHRINKCHECK, -1},
 };
@@ -6565,7 +6566,18 @@ static void option_text(int i, char * name, char * value, size_t n)
     case O_MUSIC: strcpy(name, "Music volume"); snprintf(value, n, "%d", cfg.music_vol); break;
     case O_SFX: strcpy(name, "Effects volume"); snprintf(value, n, "%d", cfg.sfx_vol); break;
     case O_CROWD: strcpy(name, "Crowd volume"); snprintf(value, n, "%d", cfg.crowd_vol); break;
-    case O_FPS: strcpy(name, "Show frame rate"); snprintf(value, n, "%s", cfg.show_fps ? "On" : "Off"); break;
+    case O_FPS:
+        strcpy(name, "Show frame rate");
+        snprintf(value, n, "%s", cfg.show_fps <= 0 ? "Off" : cfg.show_fps == 1 ? "Frame rate" : "Rate and time");
+        break;
+    case O_FPS_CAP:
+        strcpy(name, "Frame cap");
+        if (cfg.fps_cap <= 0)
+            snprintf(value, n, "%s", cfg.vsync ? "Display (vsync)" : "Off");
+        else
+            snprintf(value, n, "%d fps", cfg.fps_cap);
+        break;
+    case O_VSYNC: strcpy(name, "V-Sync"); snprintf(value, n, "%s", cfg.vsync ? "On" : "Off"); break;
     case O_CAMERA: {
         static const char * views[4] = {"World Tour", "Close", "High", "Classic (old)"};
         strcpy(name, "Highway camera");
@@ -6782,7 +6794,22 @@ static void change_option(int i, int d)
     case O_MUSIC: cfg.music_vol = clampi(cfg.music_vol + d, 0, 10); break;
     case O_SFX: cfg.sfx_vol = clampi(cfg.sfx_vol + d, 0, 10); break;
     case O_CROWD: cfg.crowd_vol = clampi(cfg.crowd_vol + d, 0, 10); break;
-    case O_FPS: cfg.show_fps = !cfg.show_fps; break;
+    case O_FPS: cfg.show_fps = (cfg.show_fps + d + 3) % 3; break;
+    case O_FPS_CAP: {
+        // the display's own rate, or a cap: the game doesn't need a 165 Hz panel's frames (the user: the fans)
+        static const int caps[] = {0, 30, 60, 90, 120, 144, 240};
+        int i = 0;
+        for (int k = 0; k < (int)(sizeof(caps) / sizeof(caps[0])); k++)
+            if (caps[k] == cfg.fps_cap)
+                i = k;
+        i = (i + (d < 0 ? -1 : 1) + (int)(sizeof(caps) / sizeof(caps[0]))) % (int)(sizeof(caps) / sizeof(caps[0]));
+        cfg.fps_cap = caps[i];
+        break;
+    }
+    case O_VSYNC:
+        cfg.vsync = !cfg.vsync;
+        plat_vsync(cfg.vsync);
+        break;
     case O_CAMERA: cfg.camera = (cfg.camera + d + 4) % 4; break;
     case O_HWALPHA: cfg.highway_alpha = clampi(cfg.highway_alpha + d, 0, 10); break;
     case O_VLIGHT: cfg.venue_light = clampi(cfg.venue_light + d, 0, 10); break;
@@ -7142,6 +7169,8 @@ static void options_screen(void)
         "The rock meter falls twice as fast when you miss: keep the crowd with you.",
         "Guitar Flash's rules on guitar and bass: its timing per difficulty, every stray press is an error, chords note by note.",
         "24 fps moves the notes in Guitar Flash's 24 steps a second, at any frame rate. Smooth moves them every frame.",
+        [O_FPS_CAP] = "The most frames a second the game draws. Display follows the screen (with V-Sync); a cap keeps the fans down.",
+        [O_VSYNC] = "Wait for the screen's refresh each frame: no tearing, but the picture never runs past the panel's rate.",
     };
     char line[160];
     const char * text = opt >= 0 && opt < O_COUNT && about[opt] ? about[opt] : "";   // a gap in the table: no help, no crash
@@ -9556,6 +9585,21 @@ static void mp_auto(void)
 static void lobby_screen(void)
 {
     static int part = 0, diff = DIFF_EXPERT;
+#ifndef __vita__
+    static bool part_set;
+    if (!part_set) {
+        // tests: GHV_PART/GHV_DIFF as the lobby's own pick
+        part_set = true;
+        if (getenv("GHV_PART"))
+            part = atoi(getenv("GHV_PART"));
+        if (getenv("GHV_DIFF"))
+            diff = atoi(getenv("GHV_DIFF"));
+        if (part < 0 || part >= PART_COUNT)
+            part = 0;
+        if (diff < 0 || diff >= DIFF_COUNT)
+            diff = DIFF_EXPERT;
+    }
+#endif
     if (!mp_active()) {
         if (pressed & (BTN_CROSS | BTN_CIRCLE)) {
             p2p_hangup();
@@ -9707,7 +9751,7 @@ static void lobby_screen(void)
     static const char * const modes[3] = {"Versus", "Battle", "Co-op"};
     static const char * const mode_how[3] = {
         "Versus: a race, the higher score wins.",
-        "Battle: Star Power phrases become attacks thrown at the other player. Empty their meter to win.",
+        "Battle: Star Power phrases become attacks thrown at the others. Empty their meters to win.",
         "Co-op: one band, one score. If one of you runs out of meter, the other carries you."};
     for (int i = 0; i < L_ROWS; i++) {
         float y = 106 + i * 39;
@@ -9950,6 +9994,20 @@ static void mp_frame(void)
                         result.rival_score = ps->score;
                         result.rival_pct = ps->pct;
                     }
+                }
+                if (result.versus == 4) {
+                    // co-op: the band's score is every player's, not this one's and the best of the others'
+                    long others = 0;
+                    bool any = false;
+                    for (int r = 0; r < mp_rn; r++) {
+                        const MpState * ps = mp_player_state(mp_rp[r]);
+                        if (ps && mp_player_on(mp_rp[r])) {
+                            others += ps->score;
+                            any = true;
+                        }
+                    }
+                    if (any)
+                        result.rival_score = (int)others;
                 }
                 if (result.versus && result.versus != 4 && !result.knockout)
                     result.versus = result.score > result.rival_score ? 1 : result.score < result.rival_score ? 2 : 3;

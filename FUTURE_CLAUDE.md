@@ -1,19 +1,27 @@
 # FUTURE_CLAUDE.md — read this before working on this repo
 
-## >>> START HERE (updated 2026-12-12, cloud session with the game data) <<<
+## >>> START HERE (updated 2026-12-16, local session merged onto cloud v978) <<<
 
-Done 12-12 (cloud, details in the next section): New York's white panels fixed, Star Power popping fixed, browser
-band checked (fine on build 917), member spacing and strum hand measured (fine).
-Still to do, in order (hidden muted runs: GHV_HIDDEN=1 SDL_VIDEODRIVER=x11 SDL_AUDIODRIVER=dummy, GHV_SHOTWIN=1 at
-2560x1600, CUSTOM songs - not ghwt: ones; GHV_ASCUSTOM=1 plays a WT song as a custom one):
-1. Drummer/bassist moment positions ("positioned bad"), singer facial life. Spacing is measured fine (GHV_PLACELOG);
-   "bad" is probably facing/where they stand relative to the camera, not overlap - needs the user's example.
-2. Goth venue: a big white window behind the drummer in the drum close-up - another part than the flicker cards
-   (find it with GHV_V3HIDE ranges).
-3. Browser "super broken" models: NOT reproduced on build 917 (Chromium + SwiftShader, starter song overdrive,
-   ballpark: band, venue, close-ups all right). Ask the user which browser/device and a screenshot.
-4. Vita: ask for ux0:data/ghvita/log.txt (mid-song crash root cause unproven).
-NB test/smoke.sh mutes audio but does NOT hide its windows: run it with GHV_HIDDEN=1 SDL_VIDEODRIVER=x11.
+Released v978 (cloud): New York's white panels, Star Power popping, faces as the model's own, pick hand grips the
+pick, fret fingers on the fretboard, lightning reworked to strike on the beat, singer's mic held in the hand and
+aimed at the mouth, singers' hands stay on their wrists, women's wrists.
+This release (on top of v978) adds the local-only work cloud had not built:
+- 4-player online co-op and battle (battle all against all, THE FIELD HUD), host forwards guest picks, state,
+  frames, co-op Star Power and attacks, co-op vocals on any player (local or remote), band score/HUD/results over
+  every player.
+- Options > Graphics: "Frame cap" (Display/30/60/90/120/144/240) and "V-Sync" (saved in settings.txt), and "Show
+  frame rate" gains a Rate-and-time mode ("59/60 fps  16.9 ms"). plat_vsync applies at once; plat_swap paces to
+  cfg.fps_cap (GHV_FPS still overrides for tests).
+The local 12-15 hand/fret/lightning changes were NOT kept: cloud v978's rework supersedes them (the released tree
+has cloud's animations).
+Still to do, in order:
+1. Animations: band during moments / note sync, hands/arms - no reproducible defect found in hidden muted runs
+   (all planned moments played, blends 0->1 over ~0.7 s, no pops); needs a concrete example from the user.
+2. Vita mid-song crash/mute: blocked, needs ux0:data/ghvita/log.txt and psp2core-* dumps from the SD card.
+3. Further music-library quality passes: verify delivered (ffprobe) quality, not advertised.
+User's PC fans are a hardware issue (EC ignores PWM writes; readings flat ~6600-6900); ~/fan-fix.sh was removed.
+Lokal 22.0.0 must run with `--no-sandbox --password-store=gnome-libsecret`.
+NB test/smoke.sh mutes audio (SDL_AUDIODRIVER=dummy) but does NOT hide its windows: run it with GHV_HIDDEN=1 SDL_VIDEODRIVER=x11.
 End by updating this file (rule 6 in CLAUDE.md) and releasing.
 
 
@@ -2134,4 +2142,134 @@ Rendered on Hangar 18 (custom chart; New York venue) at 2560x1600, hidden + mute
   All 25 singers + 10 guitar/bass models: elbow/wrist gaps 0, no stretches.
 - RELEASE CHANNELS: release.yml starts Android, Windows, Linux and Web (workflow_dispatch) after the Vita release; they
   publish the "android"/"windows"/"linux" pre-releases on davirazuk/ghvita and the site. Checked for v974: all four ran.
+
+
+## 2026-12-15 (local, user's PC): 4-player online, co-op vocals, battle for three or four
+User: "no up to 4 player coop online and inproper vocal gameplay on coop, and battle". Committed locally as bdb3c76,
+merged onto cloud v978 and released on 12-16 (see the 12-16 merge section).
+
+- CO-OP VOCALS (the host and the guest): a singer's screen has no note highway, and `game_net_join` rejected every
+  remote player ("no highway: no room for one" / "they sing") when the local player or that remote sang. The rem
+  entry is still registered, and in co-op a singer's screen now marks the two devices as playing together
+  (`net.on`) without a highway slot: the other players' scores, meters and failures come through as anyone's.
+  The HUD's co-op line is `BAND` + every player's own score, with a meter and name for each (up to 4), on a
+  singer's screen too; the co-op results' band total is every remote's score, not the first one's.
+- THE ROSTER AND PICKS: guests that joined earlier did not know a later guest's picked part; they started it as
+  "Guitar Easy" (0/0) and drew the wrong highway for them. New `MT_PPICK` (39): the host passes each guest's
+  `MT_PICK` on at once, prefixed with its player number; the periodic roster also now goes out *after* the
+  guests' messages are read (so a guest that just joined is in it with its pick). `mp_player_pick` says "unknown"
+  (-1) instead of a zeroed part if one really is.
+- MORE THAN TWO, THE MISSING FORWARDING: the host passed frame/state/SP/attack messages on only to its first
+  link's peer. `got_more` now handles `MT_PFRAMES`/`MT_PFFRAMES`, `MT_PSTATE`, `MT_PSP` and `MT_ATTACK` (the
+  late guests' highways, scores/meters, co-op Star Power and battle attacks were empty or silent before).
+- BATTLE, 3 OR 4: allowed again (it had been forced back to Versus/Co-op with more than two). Everyone throws at
+  everyone: `mp_send_attack` goes to every link, the host relays a guest's attack to the others, and the bar
+  reads "THE FIELD" - the remotes' meters' average and the leader's score. Two players still use the single
+  `versus` state as before. Tested with GHV_MPPLAYERS=4/MPMODE=1: all four copies logged thrown/got attacks from
+  the others and the HUD read THE FIELD.
+- LOCAL CO-OP can now have the singer in any slot (one mic): `duo_add_player` no longer refuses PART_VOCALS, sets
+  the slot's `G.vocal`/`G.sing`, its stem/base score/end, and starts the mic detector (`vox_start`, which the
+  first player's `game_start` had done only if *they* were singing). Verified with
+  `GHV_DUO="6 1 2" GHV_DUO_MORE="1 1 5 1"`: four panels (guitar, vocals, bass, drums), BAND score over them,
+  lyrics and the vocal phrase grades.
+- The co-op band score (`game_band_score`) now adds every local/remote player; `slot_mine()` tells a local player
+  from another device's highway, so a local second/third player is never skipped by the remote-only guards in
+  `coop_check`/`rock_change`.
+- Tests (PC, hidden, muted, loopback copies at /tmp/opencode/mp4): 2 and 4 copies, co-op with the host singing
+  and the guests on guitar/bass/drums - all four show BAND and the right number of meters, the guests' highway
+  labels match the parts, and their forwarded scores/meters match. Battle with 2 and with 4: tug-of-war and
+  THE FIELD, attacks cross. Not tested: a full 4-player round through the results screen (the code sums all
+  `mp_rn` final states and waits for each `done`), and any build but the desktop one. A device with both local
+  duo players and remote highways is still not a supported mix.
+
+## 2026-12-15 (local, user's PC): frame settings, gaming-mode volumes, and local animation work (superseded)
+User: "check all new shi claude did and fix his singer hand issues and solo bottom of the fretboard hand", "ALSO
+LIGHTNING EFFECT NEEDS WORK", "also make other fps settings too", plus the earlier volume/library asks.
+
+- FRAME SETTINGS: Options > Graphics now has "Frame cap" (Display (vsync) / 30 / 60 / 90 / 120 / 144 / 240) and
+  "V-Sync" (On/Off), both saved (`fps_cap`, `vsync` in settings.txt); plat_vsync applies at once, plat_swap paces
+  to cfg.fps_cap (GHV_FPS still overrides for tests). "Show frame rate" is Off / Frame rate / Rate and time
+  ("59/60 fps  16.9 ms").
+- OUTSIDE THE REPO (user's desktop): ~/.local/bin/mixvol rewritten (role by stream: firefox/librewolf -> TV, lokal
+  -> music, other headphones streams -> game; sets the ear sink when the stream is split, the stream's own volume
+  when it plays straight on the headphones; re-applied for late/new streams); split-audio calls it; the focus/duck
+  mode is gone (the user wants all three audible at once). Lokal album upgrades in place (`upgradeTrackId`, Qobuz
+  preferred; old files in data/replaced/, ids/plays/likes kept).
+- SUPERSEDED ANIMATION WORK (local 3e56d23, NOT in the merged/released tree): the local mic hand (`mic_hand_to_mic`),
+  solo fret hand place flip, and local lightning bloom/target/width rework fixed the same complaints cloud later
+  reworked differently in v978 (singer's mic held/aimed in hand, hands on wrists, lightning on the beat, close-shot
+  arcs). On merging onto v978 the local animation changes were dropped; cloud's v978 animation code is what ships.
+  Do not re-apply the local 12-15 animation diffs unless a concrete defect requires it.
+
+## 2026-12-15 (late, local): the user's PC - fans frozen, CPU hogs; animation verification
+User: "yo help my pc isnt spinniig properly" (fans not spinning), then "imma sleep you do your shit
+dont mess with audio and let me hear my music".
+
+- AUDIO UNTOUCHED all session: only read-only `pactl list` calls. Lokal kept playing
+  (split_right_ear + the headphone sink RUNNING throughout). No PipeWire/Lokal/volume restarts.
+- CLOSED WITH THE USER'S OK: Hydra Launcher (56% of a core for 2 h, no download in progress) and
+  Steam (75% of a core; DRAGON BALL: Sparking! ZERO had been relaunched 103 times that evening and
+  the PS5-controller config was being reloaded in a loop). Steam was shut down, NOT restarted.
+  Load average 5.57 -> 0.40, hottest core 67 -> 43 C.
+- FAN ROOT CAUSE: the fans never change speed with temperature.
+  * `/sys/class/hwmon/hwmon9` = dell_smm: `pwm1_enable`/`pwm2_enable` = 1 (MANUAL), `pwm1`/`pwm2` = 255.
+    That manual mode is forced by `/usr/local/sbin/alienware-thermal-fans` (runs as root from
+    `alienware-thermal-fans.service`). The script itself is fine logically - at 55 C it should be
+    writing ~58% - so the writes are being ignored by the EC.
+  * `/sys/class/hwmon/hwmon4` = alienware_wmi: `fan1_input`/`fan2_input` sit at ~6600-6900 and
+    `fan1_boost`/`fan2_boost` = 100, whatever the CPU does (fan1_max/fan2_max report 3900/4100,
+    so these are not plain RPM; they look like setpoints, not tach).
+  * Test: 4 x `yes` (niced) took the hottest core 44 C -> 100 C in 2 s; fan readings did not move.
+    Same with `powerprofilesctl set balanced`. After the load stopped the core fell back to ~50 C.
+  * User confirmed the fans are a hardware problem. ~/fan-fix.sh was removed; a cold EC reset (shut down,
+    unplug, hold power 30 s) then fan/cable replacement are the remaining steps.
+- ANIMATIONS (no code changed): a hidden, dummy-audio, niced run of the custom "Megadeth - Hangar 18"
+  (GHV_SONG, GHV_FIXED=1, GHV_VIEW=2 GHV_CINE="5 0", GHV_PERFLOG/GHV_PLANLOG, log in
+  /tmp/opencode/ghvtest/night1.log) up to t~89 s: every planned moment played and every moment's
+  weight fades 0 -> 1 over ~0.7 s, no pops/jumps in the blend. The earlier "face" captures
+  (face1-3.png) were at 12-18 s = the instrumental intro, so the singer's facial life DURING singing
+  is still unverified. Still needed from the user: one concrete example of the animation that looks wrong.
+
+
+## 2026-12-16 (local, user's PC): the Mornye/Lokal upgrade mess, PS5 discovery, gaming mode
+User: "your mornye shit didnt work properly", after the earlier "i have mornye and lokal so you can redownload for me".
+
+- WHAT ACTUALLY BROKE: three separate things, all found and fixed.
+  1. The running Lokal 22.0.0 was started WITHOUT `--password-store=gnome-libsecret`; every addon download failed with
+     "Lokal cannot reach the operating-system credential vault (the Keychain on macOS)...". Restarting it as
+     `Lokal-22.0.0.AppImage --no-sandbox --password-store=gnome-libsecret` fixed the vault and the addon logins.
+  2. The recovered upgrade script did not send `addonQuality: "HI_RES_LOSSLESS"`, so Qobuz quietly served 24/48
+     (Mornye's addon defaults lower). It also only filtered versions by a *bonus* score, so a 96 kHz DEMO beat a
+     48 kHz album master: "Breaking the Habit" was replaced by qobuz:196273979 "Original Mike 2002 Demo" and
+     "From the Inside" by qobuz:196273984 "Live LPU Tour 2003". Both 96/24 and both wrong.
+  3. Each upgrade kept a "(1)" filename and left the source's album tag ("Meteora"); Lokal therefore showed a second
+     "Meteora" album with Figure.09/Session/Numb, while the real album is "Meteora (Bonus Edition)".
+- REPAIRED METEORA: all 13 standard tracks live in `Músicas/Linkin Park/Meteora/` (no "(1)"), one album tag
+  "Meteora (Bonus Edition)" per file (note: `metaflac --set-tag` APPENDS; remove the tag first), correct 24/48
+  album masters. Breaking the Habit and From the Inside were re-downloaded from the real album IDs
+  qobuz:7020281 / qobuz:7020282 and are 24/48. The demo/live 96/24 files and the old 16/44.1 originals are safe in
+  `data/replaced/2026-12-15` and `2026-12-16`. Missing files: 0; stray "Meteora" album: gone; play history kept.
+- QOBUZ'S REAL CEILING: the 96 kHz Qobuz search entries for the Meteora album tracks download as 24/48; the only
+  true 96/24 files in the library (Foreword, Nobody's Listening) came from the phone (`mobile`). 24/48 is this
+  provider's real max for those masters, not a failed download.
+- SCRIPT: `/tmp/opencode/upgrade_lokal_recovered.py` now sends `addonQuality` and rejects demo/live/remix/
+  instrumental/karaoke/acoustic/alternate takes unless the target track is that version. Caveat kept: Qobuz still
+  advertises 96k for some 48k masters, so a dry run can propose a download that cannot improve the file.
+- PS5 / GAMING MODE: `~/.config/gaming-mode.conf` had PS5_IP=192.168.15.24, which no longer exists (the router moved
+  the console to 192.168.15.42, Host Name PS5-024, state ready). The config now has PS5_IP=192.168.15.42 and
+  PS5_MAC=5C:84:3C:4D:4E:32; `gaming-mode` checks the saved IP first and falls back to a LAN sweep for that MAC,
+  then saves the found IP. Gaming mode itself is unchanged from 12-15: game/TV/music are three independent volumes
+  (`mixvol game|tv|music`), no ducking and no focus/fade, and `split-audio` puts the show on one ear when it is split.
+- STILL OPEN: animations (band during moments/note sync, hands/arms), Vita mid-song crash/mute (needs the SD card's
+  log + psp2core), and only then any further library quality passes (check the provider's actual delivered quality,
+  not its advertised one).
+
+
+## 2026-12-16 (local): merge local work onto cloud v978 and release
+- Cloud origin/main had moved 43 commits ahead (to v978) while this machine's two local commits (3e56d23, bdb3c76)
+  were on the old v933 base. Copied the local unique files (main.c, mp.c, game.h, songs.*, plat*) onto v978
+  untouched from bdb3c76 and ported the 4-player/co-op game.c changes onto the new cloud game.c (debug-test log
+  removals dropped); the local animation changes were superseded by v978 and not kept.
+- Desktop build (`ninja -C build-pc`) passes; `GHV_HIDDEN=1 SDL_VIDEODRIVER=x11 SDL_AUDIODRIVER=dummy test/smoke.sh`
+  passes all 8 song/part checks + vocals. Pushed with [release].
 
