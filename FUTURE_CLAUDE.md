@@ -2272,4 +2272,14 @@ User: "your mornye shit didnt work properly", after the earlier "i have mornye a
   removals dropped); the local animation changes were superseded by v978 and not kept.
 - Desktop build (`ninja -C build-pc`) passes; `GHV_HIDDEN=1 SDL_VIDEODRIVER=x11 SDL_AUDIODRIVER=dummy test/smoke.sh`
   passes all 8 song/part checks + vocals. Pushed with [release].
+- USER FAN FIX (PC, after the user asked again): root-caused the stuck fans to the local
+  `/usr/local/sbin/alienware-thermal-fans.service` (manual-PWM script from 12-08; `nvidia-smi` timeouts made it
+  force 255/100% constantly, and its manual mode fought the EC) plus `cpu-thermal-limits` pinning the platform
+  profile to `performance` (which kept fans ~6800 RPM at idle). With the user's password (zenity prompt):
+  stopped and disabled `alienware-thermal-fans.service` (unit file kept), backed up and edited
+  `/usr/local/sbin/cpu-thermal-limits` to write `balanced` instead of `performance` (backup
+  `.before-balanced-fan`), and ran it. Verified: fans now ramp down to 0 RPM at 46 C idle under balanced, and
+  ramp back up (pwm 128->255, ~1200->6800 RPM) under load when `gaming-thermal-guard` switches to performance;
+  the guard's restore calls cpu-thermal-limits, so idle returns to balanced. pwm*_enable=2 writes are rejected by
+  the driver, so real EC automatic control is through stopping the manual service + profile.
 
