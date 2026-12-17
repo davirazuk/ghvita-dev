@@ -19,7 +19,8 @@ Still to do, in order:
    (all planned moments played, blends 0->1 over ~0.7 s, no pops); needs a concrete example from the user.
 2. Vita mid-song crash/mute: blocked, needs ux0:data/ghvita/log.txt and psp2core-* dumps from the SD card.
 3. Further music-library quality passes: verify delivered (ffprobe) quality, not advertised.
-User's PC fans are a hardware issue (EC ignores PWM writes; readings flat ~6600-6900); ~/fan-fix.sh was removed.
+User's PC fans: controlled by the WMI fan*_boost curve under platform profile "custom" — never 0 RPM
+(idle ~3000) and never 100% (cap boost 84 ≈ 6000 RPM of ~6800 max); see 2026-12-16 fan-curve entry.
 Lokal 22.0.0 must run with `--no-sandbox --password-store=gnome-libsecret`.
 NB test/smoke.sh mutes audio (SDL_AUDIODRIVER=dummy) but does NOT hide its windows: run it with GHV_HIDDEN=1 SDL_VIDEODRIVER=x11.
 End by updating this file (rule 6 in CLAUDE.md) and releasing.
@@ -2272,14 +2273,27 @@ User: "your mornye shit didnt work properly", after the earlier "i have mornye a
   removals dropped); the local animation changes were superseded by v978 and not kept.
 - Desktop build (`ninja -C build-pc`) passes; `GHV_HIDDEN=1 SDL_VIDEODRIVER=x11 SDL_AUDIODRIVER=dummy test/smoke.sh`
   passes all 8 song/part checks + vocals. Pushed with [release].
-- USER FAN FIX (PC, after the user asked again): root-caused the stuck fans to the local
-  `/usr/local/sbin/alienware-thermal-fans.service` (manual-PWM script from 12-08; `nvidia-smi` timeouts made it
-  force 255/100% constantly, and its manual mode fought the EC) plus `cpu-thermal-limits` pinning the platform
-  profile to `performance` (which kept fans ~6800 RPM at idle). With the user's password (zenity prompt):
-  stopped and disabled `alienware-thermal-fans.service` (unit file kept), backed up and edited
-  `/usr/local/sbin/cpu-thermal-limits` to write `balanced` instead of `performance` (backup
-  `.before-balanced-fan`), and ran it. Verified: fans now ramp down to 0 RPM at 46 C idle under balanced, and
-  ramp back up (pwm 128->255, ~1200->6800 RPM) under load when `gaming-thermal-guard` switches to performance;
-  the guard's restore calls cpu-thermal-limits, so idle returns to balanced. pwm*_enable=2 writes are rejected by
-  the driver, so real EC automatic control is through stopping the manual service + profile.
+- USER FAN (PC, after the user asked): first attempt stopped the old manual-PWM service and put
+  `cpu-thermal-limits` on the `balanced` profile; that made idle fans hit 0 RPM at 46 C — wrong: user wants
+  "the fan should never be at zero .. the issue was that it should never get at 100".
+- REAL FAN FIX (2026-12-16): fan control is the AWCC WMI `fan1_boost` (CPU Fan) / `fan2_boost` (GPU Fan)
+  hwmon attributes (0..255) with platform profile `custom`. Legacy `/sys/firmware/acpi/platform_profile`
+  rejects `custom` (EINVAL); use class path `/sys/class/platform-profile/platform-profile-0/profile`.
+  Under `custom`, boost 0 ≈ 2500 RPM base, 24 ≈ 3700, 48 ≈ 4600, 64 ≈ 5250, 80 ≈ 5900, 96 ≈ 6500,
+  255 ≈ 6800 max. Manual dell_smm pwm writes are ignored by the EC; do not use them.
+  * `/usr/local/sbin/alienware-thermal-fans` rewritten as Python curve daemon (service re-enabled, unit
+    `After=local-fs.target systemd-modules-load.service`, backups `.before-boost-curve`): pins profile
+    `custom`, CPU fan boost curve 6..84 over coretemp 50..92 C, GPU fan 6..84 over hwmon4 GPU temp 45..86 C,
+    falls ≤4/s, refreshes every 5 s, reasserts custom if PPD changes it, leaves boost 6 (never 0/255) on exit.
+  * `gaming-thermal-guard`: removed its `platform_profile=performance` writes (it overrode custom and let
+    firmware take fans to 100%); it still applies CPU PL/EPP/GPU clock levels and restores via
+    cpu-thermal-limits. `cpu-thermal-limits`: removed its platform_profile write (daemon owns it); timer
+    verified clean at 21:55:30 leaving profile custom, PL1 55 W, max_perf 95%. Backups `.before-boost-curve`.
+  * Verified: idle boost 6 → fans ~3100/2830 RPM, profile custom (never 0); PPD `set performance` overridden
+    back to custom within 1 s with fans spinning; 25 s 4× yes load: profile stayed custom, boost ramped to 84,
+    core temp briefly peaked 100 C before guard dropped PL to 15 W then settled ~60 C, max fan seen ~5200 RPM
+    (cap boost 84 ≈ 6000 RPM, never 100%/6800); guard restored baseline after 60 s (PL1 55 W, active no).
+- RELEASE: v979 published 2026-12-17T01:50:07Z (GHVita.vpk, GHVitaUpdater.vpk, manifest, update-from-974/978,
+  update-full); release run 49950553364 completed success at 01:53Z after mirror to public davirazuk/ghvita;
+  dispatched Android/Windows/Linux/Web workflow_dispatch runs on 18cc5d8 (in progress 01:53Z).
 
