@@ -2456,3 +2456,11 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
 - Arcade HUD: the dial has Stage Tour's four-pointed star under the number; each plate's icon in its own box.
 - Lobby: GHV_LOBBYSET (tests) puts World Tour's 3D soundcheck set behind it - as busy as the photo; the blurred
   venue stays.
+- Arcade charts as Stage Tour's (its 4L and 5L footage: ~4.5 notes/s at Expert, mostly singles trading hands): min
+  gap Easy 320 / Medium 220 / Hard 160 / Expert 110 ms; a single close (< 260 ms) after one on the same hand moves to
+  the other hand's mirror lane (G-O, R-B; Yellow to the free hand in 4-Lane). Psychosocial 4.8 n/s, Hangar 18 5.2.
+- HUD clutter (user: "conflicting hud"): with the corner stars box (Arcade / Stage Tour look) the top progress line is
+  gone (the box has the time) and the ghost race is one line under the box, not a panel down the side.
+- NEXT (asked, not done): animation issues need a named moment (user hasn't given one - Casey/Clive/Ozzy/Nick looked
+  right in close-ups; feet slide Casey 23 m, Clive 16.5, Ozzy 11.7 over Prayer); the lobby/menus "still bad" without
+  specifics beyond Stage Tour's look.

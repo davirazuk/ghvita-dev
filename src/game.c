@@ -7306,7 +7306,9 @@ static bool arcade_build(int diff, int four)
             if (lo != hi && !strong)
                 lo = hi;
             // and room between them: a roll or a run on the easier ones is every other note, not a wall
-            static const int32_t gap_us[4] = {220000, 140000, 85000, 0};
+            // (Stage Tour's Arcade at Expert: about 4.5 notes a second in its footage, never a wall - room between
+            // notes, more the easier it is)
+            static const int32_t gap_us[4] = {320000, 220000, 160000, 110000};
             if (used && out[used - 1].time != n->time && n->time - out[used - 1].time < gap_us[diff & 3])
                 continue;
             uint8_t g = (uint8_t)((1 << lo) | (1 << hi));
@@ -7333,6 +7335,19 @@ static bool arcade_build(int diff, int four)
                 // it: every other hit on the other hand's matching lane (G-O, R-B; Yellow to Blue)
                 static const int other[5] = {4, 3, 3, 1, 0};
                 one = other[one];
+                g = (uint8_t)(1 << one);
+            }
+            if (one >= 0 && used && frets_count(out[used - 1].frets) == 1 && n->time - out[used - 1].time < 260000 &&
+                !getenv_arcadestay()) {
+                // hand to hand, as Stage Tour's charts go: a single close after one on the same hand moves to the other
+                // hand's matching lane (G-O, R-B); Yellow goes to the hand that's free
+                int prev = __builtin_ctz(out[used - 1].frets), ph = prev <= 1 ? 0 : prev >= 3 ? 1 : -1;
+                int me = one <= 1 ? 0 : one >= 3 ? 1 : -1;
+                static const int mirror[5] = {4, 3, 2, 1, 0};
+                if (me >= 0 && me == ph)
+                    one = mirror[one];
+                else if (me < 0 && ph >= 0 && four)
+                    one = ph == 0 ? 3 : 1;
                 g = (uint8_t)(1 << one);
             }
             if (one >= 0) {
@@ -11894,6 +11909,12 @@ static void draw_ghost(void)
     int then = ghost.ref[k < ghost.ref_n ? k : ghost.ref_n - 1], d = (int)G.score - then;
     char t[40];
     snprintf(t, sizeof(t), "GHOST %+d", d);
+    if ((st_look() || G.arcade) && !G.sing && !duo.on) {
+        // (with the corner's stars box: one line under it in its own style, not a second panel down the side)
+        gfx_rect(SCREEN_W - 172, 94, 162, 24, RGBA(0, 0, 0, 90));
+        font_draw(res.ui, t, SCREEN_W - 16, 96, 18, d >= 0 ? RGBA(130, 230, 150, 255) : RGBA(255, 140, 120, 255), ALIGN_RIGHT);
+        return;
+    }
     font_draw_shadow(res.ui, t, SCREEN_W - 16, 214, 22, d >= 0 ? RGBA(130, 230, 150, 255) : RGBA(255, 140, 120, 255),
                      ALIGN_RIGHT);
     // the race: how far through the song each run has scored, out of the best run's final score
@@ -12538,7 +12559,7 @@ static void draw_song_top(void)
     if (len > 0) {
         float f = (float)(G.t / len);
         f = f < 0 ? 0 : f > 1 ? 1 : f;
-        if (!cfg.no_progress && !G.sing) {
+        if (!cfg.no_progress && !G.sing && !((st_look() || G.arcade) && plat_below() <= 0 && !duo.on)) {   // (the corner box has the time)
             // across the top: how far in, the chart's sections as ticks, a bright head; the section you're in named
             // under its start for a moment as it begins
             gfx_rect(0, 0, SCREEN_W, 5, RGBA(0, 0, 0, 120));
@@ -13346,7 +13367,7 @@ vocal_strip_done:
 #ifndef __vita__
         if (!getenv("GHV_NOBOTTAG"))    // (footage: autoplay without its tag)
 #endif
-            font_draw_shadow(res.ui, "BOT", right_edge - 70, (st_look() || G.arcade) && !G.sing ? 100 : 12, 24, RGBA(255, 255, 255, 200), ALIGN_LEFT);
+            font_draw_shadow(res.ui, "BOT", right_edge - 70, (st_look() || G.arcade) && !G.sing ? 126 : 12, 24, RGBA(255, 255, 255, 200), ALIGN_LEFT);
     if (G.replaying && !G.autoplay)
         font_draw_shadow(res.ui, "REPLAY", right_edge - 16, G.sing ? 76 : 12, 24, RGBA(255, 120, 110, 230), ALIGN_RIGHT);
     if (practice.on) {
