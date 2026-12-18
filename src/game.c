@@ -7171,6 +7171,30 @@ static bool getenv_arcadestay(void)
 #endif
 }
 
+static int getenv_arcalt(void)
+{
+#ifdef __vita__
+    return 0;
+#else
+    static int v = -1;
+    if (v < 0)
+        v = getenv("GHV_ARCALT") != NULL;      // tests: every close single swapped to the other hand
+    return v;
+#endif
+}
+
+static int getenv_arcnovox(void)
+{
+#ifdef __vita__
+    return 0;
+#else
+    static int v = -1;
+    if (v < 0)
+        v = getenv("GHV_ARCNOVOX") != NULL;     // tests: no sung notes woven in
+    return v;
+#endif
+}
+
 static bool arcade_build(int diff, int four)
 {
     static const int src[5] = {PART_GUITAR, PART_KEYS, PART_RHYTHM, PART_BASS, PART_DRUMS};
@@ -7207,7 +7231,7 @@ static bool arcade_build(int diff, int four)
             bar[nbar++] = c->beats[b].time;
     bar[nbar] = INT32_MAX;
     bar[0] = INT32_MIN;         // (the first bar takes in anything before it)
-    int cur = -1, held = 0, used = 0, idx[5] = {0, 0, 0, 0, 0};
+    int cur = -1, held = 0, used = 0, idx[5] = {0, 0, 0, 0, 0}, vox_from = 0;
     int last_hand = 1;          // 0 left, 1 right
     int last_fret = -1;
     for (int b = 0; b < nbar; b++) {
@@ -7269,10 +7293,83 @@ static bool arcade_build(int diff, int four)
             cur = best;
         }
         held++;
-        const Part * p = sp[cur];
-        bool drums = src[cur] == PART_DRUMS;
-        for (int i = idx[cur]; i < p->note_count && p->notes[i].time < t1; i++) {
-            const Note * n = &p->notes[i];
+        // Stage Tour's Arcade weaves the band: under the part that has the bar, another's notes fill its gaps (the
+        // drums' hits between the guitar's chords, the bass under a held note) - its Psychosocial runs ~7.5 notes a
+        // second where one part alone gave ours 4.5. Hard and Expert; the gap a filler needs, wider on Hard
+        bool weave = diff >= 2 && !getenv_arcadestay();
+        int64_t room = diff >= 3 ? 75000 : 140000;       // (Stage Tour's Psychosocial Expert: ~1900 notes; ours, one part a bar, 1422)
+        // the bar's notes in time order, (part, note) pairs: the main part's all, then any other part's (the drums
+        // most often) where they land clear of what's already there
+        enum { BARMAX = 768 };
+        static int bk[BARMAX], bi[BARMAX];
+        static int64_t bt[BARMAX];
+        int bn = 0;
+        for (int a = idx[cur]; a < sp[cur]->note_count && sp[cur]->notes[a].time < t1 && bn < BARMAX; a++)
+            bk[bn] = cur, bi[bn] = a, bt[bn++] = sp[cur]->notes[a].time;
+        static const int fill_order[5] = {4, 3, 0, 2, 1};   // (drums, bass, guitar, rhythm, keys: src[] indices)
+        for (int fo = 0; weave && fo < 5; fo++) {
+            int k = fill_order[fo];
+            if (k == cur || !sp[k])
+                continue;
+            for (int b = idx[k]; b < sp[k]->note_count && sp[k]->notes[b].time < t1 && bn < BARMAX; b++) {
+                int64_t t = sp[k]->notes[b].time;
+                if (src[k] == PART_DRUMS && !(drum_frets(&sp[k]->notes[b]) & 0x1f))
+                    continue;                   // (a kick alone: no filler)
+                bool clear = true;
+                for (int q = 0; q < bn && clear; q++)
+                    clear = llabs(bt[q] - t) >= room;
+                if (!clear)
+                    continue;
+                // in, in time order
+                int at = bn;
+                while (at > 0 && bt[at - 1] > t)
+                    at--;
+                for (int q = bn; q > at; q--)
+                    bk[q] = bk[q - 1], bi[q] = bi[q - 1], bt[q] = bt[q - 1];
+                bk[at] = k, bi[at] = b, bt[at] = t;
+                bn++;
+            }
+        }
+        // and the melody: a sung note where the band leaves room, its lane from its pitch in its phrase (Stage Tour's
+        // Arcade weaves vocal phrases in too). Only as a filler, never the bar's part; Hard and Expert
+        static Note vnote[BARMAX];
+        for (int v = vox_from; weave && !getenv_arcnovox() && bn < BARMAX; v++) {
+            int vt, vl, vp, lo, hi;
+            if (!vox_note(v, &vt, &vl, &vp, &lo, &hi))
+                break;
+            int64_t t = (int64_t)vt * 1000;
+            if (t < t0)
+                continue;
+            if (t >= t1)
+                break;
+            vox_from = v;
+            if (vp <= 0)
+                continue;                       // (spoken, or a clap: no pitch to place it by)
+            bool clear = true;
+            for (int q = 0; q < bn && clear; q++)
+                clear = llabs(bt[q] - t) >= room;
+            if (!clear)
+                continue;
+            int lane = hi > lo ? (int)lrintf((float)(vp - lo) / (float)(hi - lo) * 4) : 2;
+            Note * vn = &vnote[bn];
+            memset(vn, 0, sizeof(*vn));
+            vn->time = (uint32_t)t;
+            vn->len = vl > 450 ? (uint32_t)vl * 1000 : 0;
+            vn->frets = (uint8_t)(1 << (lane < 0 ? 0 : lane > 4 ? 4 : lane));
+            int at = bn;
+            while (at > 0 && bt[at - 1] > t)
+                at--;
+            for (int q = bn; q > at; q--)
+                bk[q] = bk[q - 1], bi[q] = bi[q - 1], bt[q] = bt[q - 1];
+            bk[at] = 5, bi[at] = bn, bt[at] = t;
+            bn++;
+        }
+        for (int bx = 0; bx < bn && used < total; bx++) {
+            const int i = bi[bx];
+            bool vocal = bk[bx] == 5;
+            const Part * p = vocal ? NULL : sp[bk[bx]];
+            bool drums = !vocal && src[bk[bx]] == PART_DRUMS;
+            const Note * n = vocal ? &vnote[i] : &p->notes[i];
             uint8_t f;
             if (drums) {
                 // the kit on the lanes: kick Green, snare Red, hi-hat Yellow, toms Blue, the crash Orange
@@ -7299,7 +7396,7 @@ static bool arcade_build(int diff, int four)
             }
             // two notes only where a chord stands out - held, on the bar's first, or after a rest; else its top note
             // (Stage Tour's Arcade charts mostly trade single notes between the hands)
-            bool strong = n->len > 0 || i == idx[cur] || !used || n->time - out[used - 1].time >= 250000;
+            bool strong = n->len > 0 || bx == 0 || !used || n->time - out[used - 1].time >= 250000;
             // by difficulty: Easy a note at a time, Medium two only on a held one after a rest
             if (diff == 0 || (diff == 1 && !(n->len > 0 && (!used || n->time - out[used - 1].time >= 400000))))
                 strong = false;
@@ -7308,7 +7405,9 @@ static bool arcade_build(int diff, int four)
             // and room between them: a roll or a run on the easier ones is every other note, not a wall
             // (Stage Tour's Arcade at Expert: about 4.5 notes a second in its footage, never a wall - room between
             // notes, more the easier it is)
-            static const int32_t gap_us[4] = {320000, 220000, 160000, 110000};
+            // (measured on Stage Tour's own Psychosocial, 5-Lane Expert: ~7.5 notes a second through the riffs - the
+            // slower songs' 4.5 was the songs, not a cap. Expert keeps nearly all; only a blur under 45 ms goes)
+            static const int32_t gap_us[4] = {260000, 160000, 90000, 45000};
             if (used && out[used - 1].time != n->time && n->time - out[used - 1].time < gap_us[diff & 3])
                 continue;
             uint8_t g = (uint8_t)((1 << lo) | (1 << hi));
@@ -7338,7 +7437,7 @@ static bool arcade_build(int diff, int four)
                 g = (uint8_t)(1 << one);
             }
             if (one >= 0 && used && frets_count(out[used - 1].frets) == 1 && n->time - out[used - 1].time < 260000 &&
-                !getenv_arcadestay()) {
+                getenv_arcalt()) {          // (tests only: Stage Tour's charts keep runs on a hand and repeat notes)
                 // hand to hand, as Stage Tour's charts go: a single close after one on the same hand moves to the other
                 // hand's matching lane (G-O, R-B); Yellow goes to the hand that's free
                 int prev = __builtin_ctz(out[used - 1].frets), ph = prev <= 1 ? 0 : prev >= 3 ? 1 : -1;
@@ -7367,7 +7466,7 @@ static bool arcade_build(int diff, int four)
                 out[used - 1].flags |= o->flags & (NOTE_SP | NOTE_SP_END);
                 continue;
             }
-            from[used] = (uint8_t)src[cur];
+            from[used] = (uint8_t)(bk[bx] == 5 ? PART_VOCALS : src[bk[bx]]);
             used++;
         }
     }
@@ -7384,11 +7483,30 @@ static bool arcade_build(int diff, int four)
             if (!out[i].len)
                 out[i].sustain_beats = 0;
         }
+    if (!four && !getenv_arcadestay()) {
+        // 5-Lane: a run of the same single note, fast (a chug, a roll), goes to Yellow, the lane either hand can play
+        // - Stage Tour's Psychosocial riff comes as a column of Yellows
+        for (int i = 0; i < used;) {
+            int j = i + 1;
+            while (j < used && out[j].frets == out[i].frets && frets_count(out[i].frets) == 1 &&
+                   out[j].time - out[j - 1].time < 190000)
+                j++;
+            if (j - i >= 4 && out[i].frets != 4)
+                for (int k = i; k < j; k++)
+                    out[k].frets = 4;
+            i = j;
+        }
+    }
     if (four)
         for (int i = 0; i < used; i++) {
             uint8_t f = out[i].frets;     // (green, red, blue, orange onto the four lanes)
             out[i].frets = (uint8_t)((f & 3) | ((f >> 1) & 0x0c));
         }
+#ifndef __vita__
+    if (getenv("GHV_ARCDUMP"))                  // tests: every note of the chart (time, frets, its part)
+        for (int i = 0; i < used; i++)
+            plat_log("arcnote %.3f %02x %d", out[i].time / 1e6, out[i].frets, from[i]);
+#endif
     G.arc_notes = out;
     G.arc_src = from;
     static Part ap;
@@ -8927,8 +9045,10 @@ static void miss_note(int i)
 static void hit_note(int i)
 {
     arcade_stem(i);
-    if (G.arcade && G.arc_src && i + 1 < G.part->note_count && G.arc_src[i + 1] != G.arc_src[i] &&
+    if (G.arcade && G.arc_src && i + 4 < G.part->note_count && G.arc_src[i + 1] != G.arc_src[i] &&
+        G.arc_src[i + 2] == G.arc_src[i + 1] && G.arc_src[i + 3] == G.arc_src[i + 1] && G.arc_src[i + 4] == G.arc_src[i + 1] &&
         G.part->notes[i + 1].time - G.part->notes[i].time < 4000000) {
+        // (a hand-over, the next notes all the new part's: not each woven-in note)
         // the chart about to move to another of the band: say which
         static const char * const who[PART_COUNT] = {"GUITAR!", "BASS!", "RHYTHM!", "GUITAR!", "KEYS!", "DRUMS!", "VOCALS!"};
         popup(who[G.arc_src[i + 1] % PART_COUNT]);

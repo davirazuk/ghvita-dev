@@ -2464,3 +2464,16 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
 - NEXT (asked, not done): animation issues need a named moment (user hasn't given one - Casey/Clive/Ozzy/Nick looked
   right in close-ups; feet slide Casey 23 m, Clive 16.5, Ozzy 11.7 over Prayer); the lobby/menus "still bad" without
   specifics beyond Stage Tour's look.
+- Arcade charting from Stage Tour's own Psychosocial 5-Lane Expert FC video (JYIDutxXabc): ~1900 notes (streak 1897
+  at 4:36), ~7.5 notes/s through verses, repeated notes common (the riff as a column of Yellows), runs stay on a hand,
+  two-note chords regular. Fan wikis: its Arcade charts are authored, weaving guitar, drum and vocal phrases.
+  Changes: the 4.5 n/s thinning and the forced hand-swap undone (gap Expert 45 ms, Hard 90; GHV_ARCALT keeps the
+  swap for tests); weaving: on Hard/Expert each bar keeps its main part and fills the gaps (>= 75 ms Expert, 140 Hard)
+  from the other parts (drums first) and from the sung melody (vox_note(); lane by pitch within its phrase, never the
+  bar's main part; GHV_ARCNOVOX off); 5-Lane: a run of 4+ fast repeats of one note goes to Yellow. The part-change
+  popup only on a real hand-over (the next four notes the new part's). GHV_ARCDUMP dumps the chart.
+  Psychosocial Expert 1422 -> 1617 notes; simulated human +-20 ms 1616/1617, 0 overhits.
+- Tour (roguelite) research: Stage Tour's Tour = 15 songs in 5 sets of 3 (third a boss), fail = run over, Signature
+  Effect pedal kept all run + Tour Size (difficulty), Stars currency from performance + Crowd Goals, Store of pedals
+  (upside + downside) and consumables. Complaints: too easy from the start, too few modifiers, dull early effects, no
+  co-op/drums. NEXT: build ours (in progress).

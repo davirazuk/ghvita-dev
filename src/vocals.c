@@ -848,3 +848,20 @@ void vox_draw(double t)
     if (!V.mic_ok)
         font_draw_shadow(res.ui, "No microphone", SCREEN_W - 12.0f, LANE_Y + 6, 16, RGBA(255, 130, 100, 255), ALIGN_RIGHT);
 }
+
+// the sung notes, for Arcade to weave the melody into its chart: note i's start and length (ms), its pitch (MIDI, 0
+// spoken) and its phrase's lowest and highest; false past the last
+bool vox_note(int i, int * t, int * len, int * pitch, int * low, int * high)
+{
+    if (i < 0 || i >= V.note_count || !V.notes)
+        return false;
+    const VNote * n = &V.notes[i];
+    *t = n->t, *len = n->len, *pitch = n->perc ? 0 : n->pitch;
+    *low = *high = n->pitch;
+    for (int k = 0; k < V.phrase_count; k++)
+        if (i >= V.phrases[k].first && i < V.phrases[k].first + V.phrases[k].count) {
+            *low = V.phrases[k].low, *high = V.phrases[k].high;
+            break;
+        }
+    return true;
+}

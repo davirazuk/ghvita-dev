@@ -7,6 +7,7 @@
 bool vox_load(const char * folder);         // false: no vocals.vhv (or nothing in it)
 void vox_free(void);                        // stops the mic too
 bool vox_exists(const char * folder);
+bool vox_note(int i, int * t, int * len, int * pitch, int * low, int * high);   // a sung note (Arcade weaves them)
 void vox_start(int diff, bool autoplay);    // from the top; autoplay sings by itself, through the same detector
 void vox_seek(double t);
 void vox_lyrics(double t);                    // the phrases before t are over, unsung and ungraded
