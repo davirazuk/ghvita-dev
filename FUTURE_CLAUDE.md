@@ -2410,3 +2410,13 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
 - Heat: tests ran on the Intel iGPU (inside the CPU package): scratch run.sh/tour.sh and tools/local_smoke.sh now use
   the NVIDIA GPU (prime-run / __NV_PRIME_RENDER_OFFLOAD). A broken zsh capture loop (no quit lines) had kept a hidden
   game running for 10 min a time: killed. The user's settings have fps_cap 240, vsync 0 (a core at 100%).
+- GET READY rebuilt as GH's / Stage Tour's pre-song rocker screen (user: "the choose your rocker thing ... you select
+  the song then theres the rockers screen with modifiers difficulty instrument"): the rocker for the part playing on
+  the left (menu_rocker, member_for(part)), the song card top right (cover, best, stars, medal), rows under it:
+  Rocker / Instrument (Arcade: Lanes) / Difficulty, then the modifiers as the Options' own rows (lobby_mods: note
+  speed, song speed, no fail, taps, hard rock meter, sudden death, lefty). Up/down rows, left/right change; X plays.
+- What's new lists today's changes. Tried and reverted: a neck finder on triangle edges (Shirley's hand left the
+  neck with it - the fret fit isn't needed where the animation's hand is right), a 3 m crowd cut (no effect: those
+  shots are long lenses over the crowd, as World Tour films them). User: keep the menus' look and polish; keep the
+  crowd as silhouettes. Still asked for: results/pause, tour/career, main menu polish; hands on instruments, poses,
+  the drummer; Arcade mapping.

@@ -3786,6 +3786,18 @@ static bool arcade_record(const Song * s, int setting, int diff, const Score * r
     return true;
 }
 
+// GET READY as GH and Stage Tour have it: your rocker for the part, and a row each for who, the instrument, the
+// difficulty and the modifiers (the modifiers' rows are the Options' own, defined further down)
+static int lobby_row = 2;
+enum { LR_ROCKER, LR_PART, LR_DIFF, LR_MODS };
+static int lobby_rows(void);
+static void lobby_text(int row, char * name, char * value, size_t n);
+static void lobby_change(int row, int d);
+static int member_for(int part)
+{
+    return part == PART_DRUMS ? 0 : part == PART_VOCALS ? 1 : part == PART_BASS ? 3 : 2;
+}
+
 // Arcade can be built on this part (one with frets, charted)
 static bool arcade_can(int part)
 {
@@ -3818,6 +3830,7 @@ static void open_select(const Song * s)
     }
     want_diff = cfg.last_diff;
     sel_diff = nearest_diff(sel_part, want_diff);
+    lobby_row = LR_DIFF;
     go(S_SELECT);
 }
 
@@ -4537,111 +4550,96 @@ static void draw_select(const Song * s, bool loading)
     gfx_2d();
     menu_back(RGBA(150, 150, 150, 255));
     banner("GET READY");
-    // left: the song, the part and its difficulties
-    panel(30, 100, 560, 380);
-    font_draw_fit(res.title, s->name, 310, 116, 42, 510, RGBA(255, 220, 140, 255), ALIGN_CENTER);
-    font_draw_fit(res.ui, s->artist, 310, 164, 24, 510, RGBA(230, 230, 230, 255), ALIGN_CENTER);
-    char t[96];
     bool arc = arcade_mode;
-    if (arc)
-        snprintf(t, sizeof(t), "<  %s  >", cfg.arcade == 2 ? "5-Lane" : "4-Lane");
-    else
-        snprintf(t, sizeof(t), "<  %s  >", part_name(sel_part));
-    font_draw_shadow(res.title, t, 310, 198, 40, RGBA(255, 255, 255, 255), ALIGN_CENTER);
-    tap_btn(60, 188, 200, 54, BTN_LEFT);
-    tap_btn(360, 188, 200, 54, BTN_RIGHT);
-    for (int d = 0; d < DIFF_COUNT; d++) {
-        float y = 254 + d * 46;
-        bool on = d == sel_diff, has = sel_diffs[sel_part] & (1 << d);
-        tap_item(60, y - 4, 500, 44, d - sel_diff);
-        if (on)
-            select_bar(60, y - 4, 500, 44, WHITE);
-        font_draw_shadow(res.ui, diff_name(d), 90, y, 30,
-                         on ? RGBA(255, 230, 150, 255) : has ? RGBA(190, 190, 190, 255) : RGBA(85, 80, 75, 255),
-                         ALIGN_LEFT);
-        if (!has)
-            font_draw(res.ui, "not charted", 330, y + 6, 22, RGBA(85, 80, 75, 255), ALIGN_LEFT);
-        const Score * b = arc ? arcade_best(s, cfg.arcade, d) : &s->best[sel_part][d];
-        if (b->stars)
-            draw_stars(b->stars, 330, y + 4, 24);
-        draw_medal(medal_of(b), 532, y + 16, 13);
-        draw_rank(b, 566, y + 2, 28);
-    }
-    if (cfg.song_speed != 100) {
-        // a slowed song isn't saved: said before it's played, not after
-        snprintf(t, sizeof(t), cfg.song_speed < 100 ? "Song speed %d%%: this run won't be saved" : "Song speed %d%%",
-                 cfg.song_speed);
-        font_draw(res.ui, t, 310, 443, 18, cfg.song_speed < 100 ? RGBA(255, 160, 90, 255) : RGBA(255, 225, 150, 255),
-                  ALIGN_CENTER);
-    } else if (arc)
-        font_draw_fit(res.ui, cfg.arcade == 2 ? "The whole band on one chart. No strum: press the frets. Yellow: either hand"
-                                              : "The whole band on one chart. No strum: press the frets. G R left, B O right",
-                      310, 444, 17, 530, RGBA(255, 215, 140, 255), ALIGN_CENTER);
-    else
-        font_draw(res.ui, "Medals:  Bronze 4 stars   Silver 95%   Gold full combo", 310, 444, 17, RGBA(190, 185, 175, 255),
-                  ALIGN_CENTER);
-    // right: the cover, the song's details and the chosen chart's best
-    panel(610, 100, 320, 380);
-    draw_cover(art_for == sel ? art : NULL, 680, 116, 180);
-    float y = 306;
-    if (s->album[0] || s->year[0]) {
-        snprintf(t, sizeof(t), "%s%s%s", s->album, s->album[0] && s->year[0] ? ", " : "", s->year);
-        font_draw_fit(res.ui, t, 770, y, 18, 290, RGBA(210, 205, 195, 255), ALIGN_CENTER);
-        y += 22;
-    }
-    int secs = s->length_ms / 1000;
-    if (s->charter[0])
-        snprintf(t, sizeof(t), "%d:%02d   charted by %s", secs / 60, secs % 60, s->charter);
-    else
-        snprintf(t, sizeof(t), "%d:%02d", secs / 60, secs % 60);
-    font_draw_fit(res.ui, t, 770, y, 18, 290, RGBA(180, 178, 172, 255), ALIGN_CENTER);
-    const Score * b = arc ? arcade_best(s, cfg.arcade, sel_diff) : &s->best[sel_part][sel_diff];
-    gfx_rect(632, 360, 276, 1, RGBA(255, 215, 110, 120));
-    if (arc)
-        snprintf(t, sizeof(t), "Arcade %s %s", cfg.arcade == 2 ? "5-Lane" : "4-Lane", diff_name(sel_diff));
-    else
-        snprintf(t, sizeof(t), "%s %s", part_name(sel_part), diff_name(sel_diff));
-    font_draw_fit(res.ui, t, 770, 368, 20, 280, RGBA(255, 220, 140, 255), ALIGN_CENTER);
-    if (b->score) {
-        snprintf(t, sizeof(t), "Best %d", b->score);
-        font_draw_shadow(res.title, t, 770, 394, 30, WHITE, ALIGN_CENTER);
-        snprintf(t, sizeof(t), "%d%% of notes%s", b->percent, b->fc ? ", full combo" : "");
-        font_draw_fit(res.ui, t, 770, 432, 18, 280, b->fc ? RGBA(255, 210, 60, 255) : RGBA(210, 205, 195, 255),
-                      ALIGN_CENTER);
-    } else
-        font_draw(res.ui, "Not played yet", 770, 404, 22, RGBA(180, 178, 172, 255), ALIGN_CENTER);
+    char t[160];
+    // your rocker for the part, playing, on the left (as GH's and Stage Tour's band screens have them before a song)
     {
-        // the song's speed, changed right here with L and R
-        snprintf(t, sizeof(t), "Speed %d%%", cfg.song_speed);
-        float tw = font_width(res.ui, t, 18), bx = 770 - tw / 2;
-        const Sprite * l = atlas_get(res.hud, "btn_l"), * r = atlas_get(res.hud, "btn_r");
-        float lw = l->w * 20.0f / l->h, rw = r->w * 20.0f / r->h;
-        uint32_t c = cfg.song_speed < 100 ? RGBA(255, 160, 90, 255) : cfg.song_speed > 100 ? RGBA(255, 225, 150, 255)
-                                                                                        : RGBA(170, 168, 162, 255);
-        if (game_pc_keys)
-            lw = rw = 22;
-        btn_glyph("btn_l", bx - lw - 8, 455, 20);
-        font_draw(res.ui, t, bx, 454, 18, c, ALIGN_LEFT);
-        btn_glyph("btn_r", bx + tw + 8, 455, 20);
+        int r = member_for(sel_part);
+        const char * who = cfg.band_pick[r][0] ? cfg.band_pick[r] : NULL;
+        static const char * const roles[4] = {"drummer", "vocalist", "guitarist", "bassist"};
+        for (int i = 0; i < res.band_count && !who; i++)
+            if (strncmp(res.band_names[i], roles[r], strlen(roles[r])) == 0)
+                who = res.band_names[i];
+        // a pool of stage light under them
+        const Sprite * glow = atlas_get(res.game, "glow");
+        gfx_blend(BLEND_ADD);
+        gfx_sprite(glow, 40, 300, 380, 200, RGBA(255, 190, 90, 90));
+        gfx_blend(BLEND_ALPHA);
+        menu_rocker(r, who, band_look(r), 230, 282, r == 0 ? 145 : 168, 0.45f, 0);
+        char nm[64], val[64];
+        lobby_text(LR_ROCKER, nm, val, sizeof(val));
+        font_draw_fit(res.title, val, 230, 462, 30, 380, RGBA(255, 225, 150, 255), ALIGN_CENTER);
     }
+    // the song, top right: its cover, name and the best on what's picked
+    panel(452, 70, 492, 118);
+    draw_cover(art_for == sel ? art : NULL, 466, 82, 94);
+    font_draw_fit(res.title, s->name, 574, 80, 32, 356, RGBA(255, 220, 140, 255), ALIGN_LEFT);
+    font_draw_fit(res.ui, s->artist, 576, 116, 20, 356, RGBA(230, 230, 230, 255), ALIGN_LEFT);
+    {
+        const Score * b = arc ? arcade_best(s, cfg.arcade, sel_diff) : &s->best[sel_part][sel_diff];
+        int secs = s->length_ms / 1000;
+        if (b->score)
+            snprintf(t, sizeof(t), "Best %d   %d%%%s   %d:%02d", b->score, b->percent, b->fc ? "  FC" : "", secs / 60, secs % 60);
+        else
+            snprintf(t, sizeof(t), "Not played yet   %d:%02d", secs / 60, secs % 60);
+        font_draw_fit(res.ui, t, 576, 142, 18, 300, b->fc ? RGBA(255, 210, 60, 255) : RGBA(190, 185, 175, 255), ALIGN_LEFT);
+        if (b->stars)
+            draw_stars(b->stars, 880, 152, 16);
+        draw_medal(medal_of(b), 924, 100, 10);
+    }
+    // the rows: who, the instrument, the difficulty, the modifiers
+    int nrows = lobby_rows();
+    if (lobby_row >= nrows)
+        lobby_row = LR_DIFF;
+    float rx = 452, rw = 492, ry = 200, rh = nrows > 9 ? 27 : 30;
+    panel(rx, ry - 8, rw, nrows * rh + 16);
+    for (int i = 0; i < nrows; i++) {
+        float y = ry + i * rh;
+        bool on = i == lobby_row;
+        tap_item(rx + 8, y, rw - 16, rh - 2, i - lobby_row);
+        if (on) {
+            select_bar(rx + 8, y, rw - 16, rh - 2, WHITE);
+            tap_btn(rx + rw - 220, y, 40, rh, BTN_LEFT);
+            tap_btn(rx + rw - 44, y, 40, rh, BTN_RIGHT);
+        }
+        char nm[64], val[64];
+        lobby_text(i, nm, val, sizeof(val));
+        bool core = i <= LR_DIFF;
+        font_draw_fit(res.ui, nm, rx + 26, y + 2, core ? 23 : 20, 200,
+                      on ? RGBA(255, 240, 200, 255) : core ? RGBA(235, 225, 205, 255) : RGBA(185, 180, 170, 255), ALIGN_LEFT);
+        snprintf(t, sizeof(t), on ? "<  %s  >" : "%s", val);
+        font_draw_fit(res.ui, t, rx + rw - 26, y + 2, core ? 23 : 20, 250,
+                      on ? WHITE : core ? RGBA(255, 220, 140, 255) : RGBA(200, 195, 185, 255), ALIGN_RIGHT);
+    }
+    // a line on what's picked: Arcade's way of playing, a slowed song not being saved, or the medals
+    if (arc)
+        snprintf(t, sizeof(t), "%s", cfg.arcade == 2 ? "Arcade: the whole band on one chart, no strum. Yellow: either hand"
+                                                     : "Arcade: the whole band on one chart, no strum. G R left, B O right");
+    else if (cfg.song_speed < 100)
+        snprintf(t, sizeof(t), "Song speed %d%%: this run won't be saved", cfg.song_speed);
+    else
+        snprintf(t, sizeof(t), "Medals:  Bronze 4 stars   Silver 95%%   Gold full combo");
+    font_draw_fit(res.ui, t, rx + rw / 2, ry + nrows * rh + 12, 16, rw - 20,
+                  arc ? RGBA(255, 215, 140, 255) : cfg.song_speed < 100 ? RGBA(255, 160, 90, 255) : RGBA(170, 165, 158, 255),
+                  ALIGN_CENTER);
     if (setlist_at >= 0 && setlist_n > 1 && !tour_on) {
         char t2[48];
         snprintf(t2, sizeof(t2), "Setlist: song %d of %d", setlist_at + 1, setlist_n);
-        font_draw_fit(res.ui, t2, SCREEN_W / 2, 74, 22, 560, RGBA(255, 200, 120, 255), ALIGN_CENTER);
+        font_draw_fit(res.ui, t2, 230, 74, 22, 400, RGBA(255, 200, 120, 255), ALIGN_CENTER);
     }
     if (tour_on) {
         char t2[80];
         snprintf(t2, sizeof(t2), "%s%s", tour_boss() ? "Boss battle at " : tour_slot == TOUR_ENCORE ? "Encore at " : "Live at ",
                  res_venue_title(tour_zone(tour_leg, tour_gig)));
-        font_draw_fit(res.ui, t2, SCREEN_W / 2, 84, 24, 560, RGBA(255, 200, 120, 255), ALIGN_CENTER);
+        font_draw_fit(res.ui, t2, 230, 74, 24, 400, RGBA(255, 200, 120, 255), ALIGN_CENTER);
     }
     if (loading) {
         gfx_rect(0, 480, SCREEN_W, 64, RGBA(0, 0, 0, 200));
         font_draw_shadow(res.title, "LOADING", SCREEN_W / 2, 482, 30, RGBA(255, 220, 120, 255), ALIGN_CENTER);
         font_draw(res.ui, res_tip(false), SCREEN_W / 2, 516, 17, RGBA(220, 215, 205, 255), ALIGN_CENTER);
     } else {
-        const char * help[16] = {"btn_cross", "Rock!", "btn_circle", "Back", "btn_left", arc ? "Lanes" : "Part", "btn_up",
-                                 "Difficulty", "btn_square", "Practice"};
+        const char * help[16] = {"btn_cross", "Rock!", "btn_circle", "Back", "btn_up", "Choose", "btn_left", "Change",
+                                 "btn_square", "Practice"};
         int nh = arc ? 8 : 10;
         if (arc)
             ;                           // (Arcade: no practice, battle or face-off; its chart is made as it starts)
@@ -5010,8 +5008,30 @@ static void select_screen(void)
         plat_log("can't start %s", s->folder);
     }
     bool arc = arcade_mode && arcade_can(sel_part);
-    if (arcade_mode && (repeat & (BTN_LEFT | BTN_RIGHT))) {
-        // Arcade: left and right are its lanes, 4 (G R | B O, a hand each) or 5
+    int nrows = lobby_rows();
+    if (repeat & (BTN_UP | BTN_DOWN)) {
+        // up and down go through the rows; left and right change the one you're on
+        lobby_row = (lobby_row + (repeat & BTN_UP ? nrows - 1 : 1)) % nrows;
+        ui_sound(SND_UI_MOVE);
+    }
+    if ((repeat & (BTN_LEFT | BTN_RIGHT)) && lobby_row == LR_ROCKER) {
+        lobby_change(LR_ROCKER, repeat & BTN_LEFT ? -1 : 1);
+        ui_sound(SND_UI_MOVE);
+    } else if ((repeat & (BTN_LEFT | BTN_RIGHT)) && lobby_row >= LR_MODS) {
+        lobby_change(lobby_row, repeat & BTN_LEFT ? -1 : 1);
+        ui_sound(SND_UI_MOVE);
+    } else if ((repeat & (BTN_LEFT | BTN_RIGHT)) && lobby_row == LR_DIFF) {
+        int dir = repeat & BTN_LEFT ? -1 : 1, was = sel_diff;
+        for (int k = 0; k < DIFF_COUNT; k++) {
+            sel_diff = (sel_diff + dir + DIFF_COUNT) % DIFF_COUNT;
+            if (sel_diffs[sel_part] & (1 << sel_diff))
+                break;
+        }
+        want_diff = sel_diff;
+        if (sel_diff != was)
+            ui_sound(SND_UI_MOVE);
+    } else if (arcade_mode && (repeat & (BTN_LEFT | BTN_RIGHT))) {
+        // Arcade: the instrument row is its lanes, 4 (G R | B O, a hand each) or 5
         cfg.arcade = cfg.arcade == 2 ? 1 : 2;
         ui_sound(SND_UI_MOVE);
     } else if (repeat & (BTN_LEFT | BTN_RIGHT)) {
@@ -5030,17 +5050,6 @@ static void select_screen(void)
         int was = cfg.song_speed;
         cfg.song_speed = clampi(cfg.song_speed + (repeat & BTN_L ? -5 : 5), 50, 150);
         if (cfg.song_speed != was)
-            ui_sound(SND_UI_MOVE);
-    }
-    if (repeat & (BTN_UP | BTN_DOWN)) {
-        int dir = repeat & BTN_UP ? -1 : 1, was = sel_diff;
-        for (int k = 0; k < DIFF_COUNT; k++) {
-            sel_diff = (sel_diff + dir + DIFF_COUNT) % DIFF_COUNT;
-            if (sel_diffs[sel_part] & (1 << sel_diff))
-                break;
-        }
-        want_diff = sel_diff;
-        if (sel_diff != was)
             ui_sound(SND_UI_MOVE);
     }
     if (pressed & BTN_CIRCLE) {
@@ -7027,6 +7036,57 @@ static void change_option(int i, int d)
     audio_set_volumes(cfg.music_vol / 10.0f, cfg.sfx_vol / 10.0f);
 }
 
+// GET READY's rows past the instrument and the difficulty: the modifiers, the Options' own (drums and singing have
+// no taps or lefty-free choices that apply to them; Arcade's notes are all taps already)
+static int lobby_mods(int * out)
+{
+    int n = 0;
+    out[n++] = O_SPEED;
+    out[n++] = O_SONGSPEED;
+    out[n++] = O_NOFAIL;
+    if (!arcade_mode && sel_part != PART_DRUMS && sel_part != PART_VOCALS)
+        out[n++] = O_TAPS;
+    out[n++] = O_HARDROCK;
+    out[n++] = O_SUDDEN;
+    if (sel_part != PART_VOCALS)
+        out[n++] = O_LEFTY;
+    return n;
+}
+
+static int lobby_rows(void)
+{
+    int m[16];
+    return LR_MODS + lobby_mods(m);
+}
+
+static void lobby_text(int row, char * name, char * value, size_t n)
+{
+    int m[16], nm = lobby_mods(m);
+    char dummy[64];
+    if (row == LR_ROCKER) {
+        snprintf(name, 64, "Rocker");
+        option_text(O_PICK0 + member_for(sel_part), dummy, value, n);
+    } else if (row == LR_PART) {
+        snprintf(name, 64, "%s", arcade_mode ? "Lanes" : "Instrument");
+        snprintf(value, n, "%s", arcade_mode ? (cfg.arcade == 2 ? "5-Lane" : "4-Lane") : part_name(sel_part));
+    } else if (row == LR_DIFF) {
+        snprintf(name, 64, "Difficulty");
+        snprintf(value, n, "%s", (sel_diffs[sel_part] & (1 << sel_diff)) ? diff_name(sel_diff) : "not charted");
+    } else if (row - LR_MODS < nm)
+        option_text(m[row - LR_MODS], name, value, n);
+    else
+        name[0] = value[0] = 0;
+}
+
+static void lobby_change(int row, int d)
+{
+    int m[16], nm = lobby_mods(m);
+    if (row == LR_ROCKER)
+        change_option(O_PICK0 + member_for(sel_part), d);
+    else if (row >= LR_MODS && row - LR_MODS < nm)
+        change_option(m[row - LR_MODS], d);
+}
+
 static void options_screen(void)
 {
     if (pressed & (BTN_L | BTN_R)) {
@@ -8928,6 +8988,12 @@ static void news_screen(void)
         go(S_TITLE);
 #endif
     static const char * const lines[] = {
+        "ARCADE (main menu): the whole band in one chart, played on the buttons with no strum. Each stretch is whichever instrument stands out (guitar, bass, keys, drums), and the camera goes to whoever's part it is. 4-Lane: Green and Red on your left hand, Blue and Orange on your right; 5-Lane adds Yellow, for either hand. Every note is its own press, as in Guitar Flash. Its scores are kept apart from the parts' own.",
+        "Arcade charts by difficulty: Easy is one note at a time, Medium has two only on a held note, and fast runs get room between their notes on the easier levels. A song with drums only plays in Arcade too.",
+        "Stage Tour's look, if you want it (Options, Highway): a plain charcoal board, button notes in rings of their colour, flat pads to press, solid long notes, and the stars you're on with the time left in the corner. Off unless you pick it.",
+        "The band's feet stay planted (they slid across the stage), and on the longer guitars the strumming hand plays over the strings, not on the whammy bar.",
+        "The song list shows every song (World Tour's badge sat over the first two), the Get Ready screen says what Arcade is, the venue's poster has the night's bill on it, and the Options' venue picture no longer covers the band's names.",
+        "Updates come out faster.",
         "The band plays like a band: the drummer's sticks sit in his fists, the singer's and guitarists' World Tour moments fade in and out over half a second instead of cutting, and a slow lean and weight shift that never repeats with the loop runs under every song. They keep their marks (no sliding or teleporting), and the close cameras keep the hands and heads in the picture.",
         "The main menu is Stage Dive's alone now: its own logo, black, red and gold list and player card, on every device; World Tour's soundcheck set and logo are gone from it, and the mode that shared the game's name is TOUR.",
         "The browser plays the same band as every other device: the page's band sprites are rebuilt from each release (the numbered loops after the first six were missing), so the band no longer breaks up or vanishes in a chorus. On a PC the game draws at 60 frames a second and asks for two samples of anti-aliasing above 1080p, so the fans no longer run for frames nobody sees.",
