@@ -42,6 +42,7 @@ bool game_start(Song * song, int part, int diff);
 void game_release_stage(void);           // the last song's venue and band let go (the menus' 3D needs the room)
 extern void (*game_before_load)(void);         // called first by game_start (main.c lets the menus' stage go)
 bool game_vocal_part(void);                     // the part being played is the vocals
+bool game_arcade(void);                         // this song is played as Arcade (the whole band's chart; not saved)
 bool game_touch_button_at(float x, float y);    // a song's own touch button (pause, Star Power) is there
 int game_audio_offset_ms(void);                 // the audio offset as the clock uses it (with the hardware's latency)
 double game_time(void);                         // where the song is, seconds

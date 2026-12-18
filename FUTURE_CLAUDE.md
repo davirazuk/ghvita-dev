@@ -2329,3 +2329,23 @@ copies (cp -al per parallel run).
   one chart mixing the band's instruments "what feels right for that moment", charts alternate hands. The user likes
   its arcade mode, instrument quality, highway and engine; the rest of ours is better. NEXT: an Arcade mode of our own
   (built from our charts), then highway/engine/instrument look.
+
+## 2026-12-17 (later, local): Arcade mode (user: "arcade mode ... make sure it looks properly", "psychosocial on arcade
+## mode on stage tour is funnn", "id like this to be a great perrfect rithymgame")
+- Options > Gameplay > "Arcade": Off / 4-Lane / 5-Lane (cfg.arcade, settings "arcade = n"); not saved to records
+  (main.c counts &= !game_arcade()). Not in duo/battle. Drums/vocals parts unaffected.
+- arcade_build(): bar by bar the busiest of guitar/keys/rhythm/bass/drums at the chosen difficulty (weights 1/.85/.8/
+  .7/.5; hi-hat eighths count half; kick dropped under hits), a part holds >= 2 bars; after 4 it tires 6%/bar and gives
+  way to the next busiest (sooner on a new section) - the chart moves round the band. Chords -> two notes only when
+  held / bar's first / after a 250 ms rest, else the top note. 4-Lane: G R | B O, Yellow to the free hand; drawn as 4
+  lanes (lane_art/lane_x/play_buttons, keyboard keys mapped), the hands' pairs a little apart. Every note NOTE_TAP but
+  drawn as solid gems. Star Power phrases recomputed on the arcade notes (empty ones dropped; ends re-marked). A miss
+  mutes the source part's stem (arcade_stem). Popup "BASS!"/"DRUMS!"... before a switch. GHV_ARCLOG (misses),
+  GHV_ARCADESTAY (no rotation), GHV_ARCADEKICK (kicks kept).
+- Autoplay full combos: Hangar 18, Prayer, 505, Plug In Baby, B.Y.O.B, Psychosocial (4 and 5 lane); 505 8/8 phrases.
+- Options help table: [O_TAPS] had no entry, every later description was one option off; now designated entries.
+- Stage Tour's songs.pac is encrypted ("STpc"): not decrypted (declined, also for charts from reddit rips). Its
+  tutorial text gave the Arcade design. Beat Weaver: Echolox Interactive's upcoming Amplitude/Frequency-style 3D
+  multi-track game (Steam); Frequency (2001) and Amplitude (2003) are Harmonix's pre-Guitar Hero games.
+- PC HEAT (12-17): with game tests running the CPU sat at 90-99 C, fans at their boost-84 cap. Cause: PL1 55 W
+  (/etc/cpu-thermal-limits.conf). Suggested to the user: PL1 45 W, PL2 60 W (needs sudo; backup .before-45w).
