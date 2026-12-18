@@ -7203,7 +7203,10 @@ static bool arcade_build(int diff, int four)
             }
             if (n <= 0)
                 continue;
-            score[k] = ((n > 16 ? 16 + (n - 16) * 0.25f : n) + changes * 0.3f) * weight[k];
+            // (drums count less on Easy and Medium: their charts there are much busier than the others' - 505 Easy came
+            // out 321 of 394 notes from the kit)
+            float wk = weight[k] * (src[k] == PART_DRUMS && diff < 2 ? 0.65f : 1);
+            score[k] = ((n > 16 ? 16 + (n - 16) * 0.25f : n) + changes * 0.3f) * wk;
             if (best < 0 || score[k] > score[best])
                 best = k;
         }
@@ -7266,8 +7269,15 @@ static bool arcade_build(int diff, int four)
             // two notes only where a chord stands out - held, on the bar's first, or after a rest; else its top note
             // (Stage Tour's Arcade charts mostly trade single notes between the hands)
             bool strong = n->len > 0 || i == idx[cur] || !used || n->time - out[used - 1].time >= 250000;
+            // by difficulty: Easy a note at a time, Medium two only on a held one after a rest
+            if (diff == 0 || (diff == 1 && !(n->len > 0 && (!used || n->time - out[used - 1].time >= 400000))))
+                strong = false;
             if (lo != hi && !strong)
                 lo = hi;
+            // and room between them: a roll or a run on the easier ones is every other note, not a wall
+            static const int32_t gap_us[4] = {220000, 140000, 85000, 0};
+            if (used && out[used - 1].time != n->time && n->time - out[used - 1].time < gap_us[diff & 3])
+                continue;
             uint8_t g = (uint8_t)((1 << lo) | (1 << hi));
             if (four && lo <= 1 && hi <= 1 && lo != hi)
                 g = (uint8_t)(1 << hi);         // (two on one hand from a chord: the higher)
@@ -10904,10 +10914,15 @@ static void draw_highway(void)
     for (int i = 0; i < seg; i++) {
         float z0 = Z_NEAR + (Z_FAR - Z_NEAR) * i / seg, z1 = Z_NEAR + (Z_FAR - Z_NEAR) * (i + 1) / seg;
         float v0 = -(z0 / rep + off), v1 = -(z1 / rep + off);
-        gfx_tex(G.highway);
+        gfx_tex(G.arcade ? NULL : G.highway);
         const float p[4][3] = {{-HALF_W, 0, z0}, {HALF_W, 0, z0}, {HALF_W, 0, z1}, {-HALF_W, 0, z1}};
         const float uv[4][2] = {{1, v0}, {0, v0}, {0, v1}, {1, v1}};
         uint32_t b0 = board_col(z0, lift), b1 = board_col(z1, lift);
+        if (G.arcade) {
+            // Arcade: Stage Tour's plain charcoal board, a shade lighter near you, the beat's lift on it
+            int k0 = 46 + (int)(lift * 0.25f) - i * 3, k1 = 46 + (int)(lift * 0.25f) - (i + 1) * 3;
+            b0 = RGBA(k0, k0, k0 + 4, 255), b1 = RGBA(k1, k1, k1 + 4, 255);
+        }
         const uint32_t c[4] = {with_alpha(b0, fade(z0) * solid), with_alpha(b0, fade(z0) * solid),
                                with_alpha(b1, fade(z1) * solid), with_alpha(b1, fade(z1) * solid)};
         gfx_quad(p, uv, c);
@@ -10940,7 +10955,13 @@ static void draw_highway(void)
     draw_hit_window();
     // the strings: coiled wire hooked on the back of each cup, fading off up the neck; a struck one rings in its colour
     const Sprite * wire = atlas_get(res.game, "string");
-    for (int l = 0; l < G.lanes; l++) {
+    for (int l = 0; G.arcade && l + 1 < G.lanes; l++) {
+        // Arcade: no strings (nothing's strummed), thin lines between the lanes as Stage Tour's board has
+        float x = (lane_x(l) + lane_x(l + 1)) / 2;
+        flat(x - 0.012f, x + 0.012f, 0.2f, Z_FAR, 0.006f, NULL, 0, 1, with_alpha(RGBA(90, 90, 98, 255), 0.8f),
+             with_alpha(RGBA(90, 90, 98, 255), 0));
+    }
+    for (int l = 0; l < G.lanes && !G.arcade; l++) {
         float x = lane_x(l);
         double since = G.t - G.flame_t[l];
         float ring = since >= 0 && since < 0.25 ? 1 - (float)since / 0.25f : 0;
@@ -11010,11 +11031,13 @@ static void draw_sustains(void)
                 w *= 1.3f;
             }
             int pieces = active ? 10 : 1;
-            float amp = active && !cfg.no_wobble ? 0.03f + G.whammy * 0.12f : 0;
+            float amp = active && !cfg.no_wobble && !G.arcade ? 0.03f + G.whammy * 0.12f : 0;
+            // (Arcade: a solid beam, as Stage Tour's: no whammy to shake it, no wound-string texture repeating on it)
+            const Sprite * beam = G.arcade ? NULL : atlas_get(res.game, "sustain");
             for (int s = 0; s < pieces; s++) {
                 float za = z0 + (z_end - z0) * s / pieces, zb = z0 + (z_end - z0) * (s + 1) / pieces;
                 float wob = amp * sinf(za * 2.6f + t * 25);
-                flat(x - w + wob, x + w + wob, za, zb, 0.012f, atlas_get(res.game, "sustain"), 0, 1, with_alpha(col, fade(za)),
+                flat(x - w + wob, x + w + wob, za, zb, 0.012f, beam, 0, 1, with_alpha(col, fade(za)),
                      with_alpha(col, fade(zb)));
             }
         }
@@ -11216,6 +11239,67 @@ static void lay_gem(float x, float y, float z, float w, float d, const Sprite * 
     lay(x, y, z, w, d, s, c);
 }
 
+// Stage Tour's Arcade buttons: a flat cap, white on top inside a ring of the lane's colour, its side the colour,
+// drawn here (128 x 64, seen from the side as the gems are) rather than packed: one per lane colour and Star Power's
+static Sprite arc_gem_sprite[6];
+static const Sprite * arc_gem(int c)
+{
+    static bool made;
+    if (!made) {
+        made = true;
+        static uint8_t px[128 * 64 * 4];
+        for (int k = 0; k < 6; k++) {
+            uint32_t lc = lane_colour[k < 5 ? k : 5];
+            float cr = (lc & 255) / 255.0f, cg = (lc >> 8 & 255) / 255.0f, cb = (lc >> 16 & 255) / 255.0f;
+            if (k == 5)
+                cr = 0.45f, cg = 0.88f, cb = 1.0f;
+            for (int y = 0; y < 64; y++)
+                for (int x = 0; x < 128; x++) {
+                    float acc[4] = {0, 0, 0, 0};
+                    for (int sy = 0; sy < 4; sy++)
+                        for (int sx = 0; sx < 4; sx++) {
+                            float fx = x + (sx + 0.5f) / 4, fy = y + (sy + 0.5f) / 4;
+                            float u = (fx - 64) / 56;                       // across, -1..1
+                            float top = 24, bot = 40, ry = 15;              // the cap's middle, the base's, their depth
+                            float et = u * u + ((fy - top) / ry) * ((fy - top) / ry);
+                            float eb = u * u + ((fy - bot) / ry) * ((fy - bot) / ry);
+                            float r = 0, g = 0, b = 0, al = 0;
+                            if (et <= 1) {
+                                // the top: white in a ring of the colour, a soft light from the top left
+                                float d = sqrtf(et);
+                                if (d > 0.78f) {
+                                    float e = d > 0.94f ? 0.75f : 1.1f;
+                                    r = cr * e, g = cg * e, b = cb * e;
+                                } else {
+                                    float l = 0.86f + 0.14f * (1 - d) - 0.06f * ((fy - top) / ry);
+                                    r = g = b = l;
+                                    if (d > 0.72f)
+                                        r = g = b = l * 0.7f;               // (the cap's edge, a line before the ring)
+                                }
+                                al = 1;
+                            } else if (fabsf(u) <= 1 && (fy >= top && (fy <= bot || eb <= 1))) {
+                                // the side: the colour, lit across its front, darker at its ends and its foot
+                                float sh = 0.55f + 0.45f * sqrtf(fmaxf(0, 1 - u * u)) - 0.25f * (fy - top) / (bot + ry - top);
+                                r = cr * sh, g = cg * sh, b = cb * sh;
+                                al = 1;
+                            } else if (eb <= 1.35f && fy > bot) {
+                                r = g = b = 0, al = 0.35f * (1.35f - eb) / 0.35f;     // its shadow on the board
+                            }
+                            acc[0] += r * al, acc[1] += g * al, acc[2] += b * al, acc[3] += al;
+                        }
+                    uint8_t * o = &px[(y * 128 + x) * 4];
+                    float a = acc[3] / 16;
+                    for (int c = 0; c < 3; c++)
+                        o[c] = (uint8_t)(acc[3] > 0 ? fminf(1, acc[c] / acc[3]) * 255 : 0);
+                    o[3] = (uint8_t)(a * 255);
+                }
+            Tex * t = tex_rgba(px, 128, 64, TEX_MIPMAP);
+            arc_gem_sprite[k] = (Sprite){t, 0, 0, 1, 1, 128, 64};
+        }
+    }
+    return arc_gem_sprite[c < 0 || c > 5 ? 0 : c].tex ? &arc_gem_sprite[c < 0 || c > 5 ? 0 : c] : NULL;
+}
+
 static void draw_gems(void)
 {
     const Part * p = G.part;
@@ -11273,6 +11357,8 @@ static void draw_gems(void)
                 snprintf(name, sizeof(name), "gem_%s_%d", look, c);
             // a soft shadow lifts the gem off the board art; a touch larger than before
             const Sprite * gem = atlas_get(res.game, name);
+            if (G.arcade && arc_gem(c))
+                gem = arc_gem(c);           // (Arcade: Stage Tour's buttons, Star Power's turning to its blue)
             static const float sizes[3] = {0.9f, 1, 1.14f};
             float k = sizes[cfg.note_size];
             gw *= k;

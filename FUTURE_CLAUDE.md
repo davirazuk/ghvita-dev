@@ -2389,3 +2389,9 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
   (tools/docker/linux.Dockerfile, Ubuntu 22.04 like linux.yml, image ghv-linux-build) and installs it in
   ~/GHVita/update/linux/GHVita (what the AppImage's AppRun runs), the old one kept as GHVita.before-<build>.
   No local Vita/Windows/Android toolchains on this PC (the old ~/opt ones were on the previous system).
+- Arcade's look as Stage Tour's (its footage): button gems drawn at start-up (arc_gem: white cap in a ring of the lane's
+  colour, the side the colour; Star Power's blue), a plain charcoal board (no highway texture), thin lines between
+  the lanes instead of strings, solid sustain beams without the wobble.
+- Arcade mapping by difficulty: Easy single notes only, Medium two-note only on a held note after 400 ms; a minimum
+  gap between notes (Easy 220 ms, Medium 140, Hard 85); drums weigh 0.65x more lightly on Easy/Medium. 505: Easy
+  343 notes (0 chords), Medium 314, Hard 428, Expert 803.
