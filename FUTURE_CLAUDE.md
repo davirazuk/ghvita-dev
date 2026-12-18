@@ -2543,3 +2543,8 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
   current one glowing) under the header; goal boxes on the song breakdown as cards. run.shop was a bool, so a saved
   run waiting on its set reward came back to the store: now an int.
 - NEXT: the rest of the "make nothing ugly" pass - results screen, song list rows, lobby, the GH HUD.
+- Arcade's "DRUMS!/GUITAR!/BASS!" shout replaced (user: "the DRUMS! GUITAR! BASS popup shit everything is baadd"):
+  draw_arc_call, a rounded card under the lyrics (y 64) sliding down - a disc in the part's colour with its letter,
+  the name, a bar running out over that part's stretch (G.call_part/call_t/call_end, set at the hand-over).
+- Every popup restyled: a dark band across the highway fading at its ends, gold hairlines sweeping open, the words
+  easing in; "N NOTE STREAK!" as a big number over a small "NOTE STREAK".

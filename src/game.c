@@ -201,6 +201,8 @@ static struct {
     Note * arc_notes;
     Range * arc_sp;             // (Arcade: the Star Power phrases that still have notes in them)
     uint8_t * arc_src;
+    int call_part;          // Arcade: the part the chart just moved to, and when (the callout card)
+    double call_t, call_end;
     // looks
     bool drums;                 // every gem struck on its own, 4 or 5 pads and the kick
     int freestyle;                      // hits in the gaps, this song
@@ -6927,6 +6929,7 @@ static void free_song(void)
     G.arc_sp = NULL;
     G.arc_notes = NULL;
     G.arc_src = NULL;
+    G.call_t = 0;
     G.arcade = false;
     G.lanes = LANES;
     if (G.crowd_voice >= 0)
@@ -7668,6 +7671,41 @@ const char * game_goal_text(int k, char * t, int size)
 static int stars_for(double score);
 
 // the run's goals down the right, live: a bar each, DONE! once met, red once it can't be
+// Arcade's callout: a dark rounded card sliding down at the highway's top, a disc in the part's colour with its
+// letter, the part's name, a bar running out as its stretch of the chart goes by
+static void draw_arc_call(void)
+{
+    if (!G.arcade || G.call_t <= 0)
+        return;
+    double age = G.t - G.call_t, len = G.call_end - G.call_t;
+    if (len < 1.5)
+        len = 1.5;
+    if (age < 0 || age > len + 0.3)
+        return;
+    static const char * const name[PART_COUNT] = {"GUITAR", "BASS", "RHYTHM", "GUITAR", "KEYS", "DRUMS", "VOCALS"};
+    static const uint32_t col[PART_COUNT] = {RGBA(240, 90, 60, 255), RGBA(80, 170, 255, 255), RGBA(240, 160, 50, 255),
+                                              RGBA(240, 90, 60, 255), RGBA(190, 120, 255, 255), RGBA(250, 210, 60, 255),
+                                              RGBA(90, 220, 130, 255)};
+    float in = (float)(age / 0.25), out = (float)((len + 0.3 - age) / 0.3);
+    float a = in < 1 ? in : 1;
+    if (out < a)
+        a = out < 0 ? 0 : out;
+    float e = 1 - (1 - a) * (1 - a);
+    uint32_t c = col[G.call_part];
+    float w = 172, h = 40, x = SCREEN_W / 2.0f - w / 2, y = 64 - (1 - e) * 24;   // (under the lyrics)
+    int al = (int)(255 * a);
+    gfx_card(x, y, w, h, 10, RGBA(26, 26, 32, (int)(235 * a)), RGBA(12, 12, 16, (int)(235 * a)), with_alpha(c, 0.55f * a));
+    gfx_round_rect(x + 8, y + 7, 26, 26, 13, with_alpha(c, a), RGBA((c & 255) / 2, (c >> 8 & 255) / 2, (c >> 16 & 255) / 2, al));
+    char l[2] = {name[G.call_part][0], 0};
+    font_draw(res.title, l, x + 21, y + 9, 20, RGBA(255, 255, 255, al), ALIGN_CENTER);
+    font_draw(res.title, name[G.call_part], x + 44, y + 7, 22, RGBA(245, 245, 250, al), ALIGN_LEFT);
+    float left = 1 - (float)(age / len);
+    if (left < 0)
+        left = 0;
+    gfx_round_rect(x + 44, y + h - 9, w - 56, 4, 2, RGBA(255, 255, 255, (int)(40 * a)), RGBA(255, 255, 255, (int)(40 * a)));
+    gfx_round_rect(x + 44, y + h - 9, (w - 56) * left, 4, 2, with_alpha(c, a), with_alpha(c, a));
+}
+
 static void draw_run_goal(void)
 {
     if (!rgoal.n || G.sing || duo.on || plat_below() > 0)
@@ -9244,8 +9282,13 @@ static void hit_note(int i)
         G.part->notes[i + 1].time - G.part->notes[i].time < 4000000) {
         // (a hand-over, the next notes all the new part's: not each woven-in note)
         // the chart about to move to another of the band: say which
-        static const char * const who[PART_COUNT] = {"GUITAR!", "BASS!", "RHYTHM!", "GUITAR!", "KEYS!", "DRUMS!", "VOCALS!"};
-        popup(who[G.arc_src[i + 1] % PART_COUNT]);
+        // (a callout card at the highway's top, not a shout: how long it's theirs on a bar)
+        int k = i + 1, src = G.arc_src[i + 1];
+        while (k + 1 < G.part->note_count && G.arc_src[k + 1] == src)
+            k++;
+        G.call_part = src % PART_COUNT;
+        G.call_t = G.t;
+        G.call_end = G.part->notes[k].time / 1e6;
     }
     G.last_hit_t = G.t;
     const Note * n = &G.part->notes[i];
@@ -12930,6 +12973,7 @@ static void draw_song_top(void)
         font_draw_shadow(res.ui, tl, right, by - 7, 18, WHITE, ALIGN_RIGHT);
     }
     draw_run_goal();
+    draw_arc_call();
     // held upright only the picture's middle shows: what goes by its sides goes by the screen's
     // the song's card at the start
     if (G.t < 4.5 && !G.sing && upright_view) {
@@ -13652,11 +13696,44 @@ vocal_strip_done:
     }
     // messages
     if (G.popup[0] && G.t - G.popup_t < 2.0) {
+        // a band across the highway: a dark ribbon fading out at its ends, gold hairlines that sweep open, the words
+        // easing in; "N NOTE STREAK!" as a big number and a small label
         float a = (float)(G.t - G.popup_t);
         float alpha = a < 1.5f ? 1 : (2.0f - a) / 0.5f;
-        float sz = (44 + (a < 0.15f ? (0.15f - a) * 80 : 0)) * (upright_view ? 0.72f : 1);
-        font_draw_shadow(res.title, G.popup, mid_x, upright_view ? 200 : 150, sz, with_alpha(RGBA(255, 225, 120, 255), alpha),
-                         ALIGN_CENTER);
+        float open = a < 0.22f ? a / 0.22f : 1;
+        open = 1 - (1 - open) * (1 - open) * (1 - open);
+        float k = upright_view ? 0.72f : 1, cy = upright_view ? 214 : 168;
+        int num = 0;
+        char label[64] = "";
+        bool streak = sscanf(G.popup, "%d NOTE STREAK%63[!]", &num, label) == 2;
+        const char * words = G.popup;
+        float bw = (streak ? 360 : font_width(res.title, G.popup, 38 * k) + 120) * open, bh = (streak ? 74 : 56) * k;
+        float bx = mid_x - bw / 2, by = cy - bh / 2;
+        for (int side = 0; side < 2; side++) {
+            float hx = side ? mid_x : bx, hw = bw / 2;
+            uint32_t c0 = side ? RGBA(8, 8, 12, (int)(200 * alpha)) : RGBA(8, 8, 12, 0), c1 = side ? RGBA(8, 8, 12, 0) : RGBA(8, 8, 12, (int)(200 * alpha));
+            gfx_tex(NULL);
+            const float q[4][3] = {{hx, by, 0}, {hx + hw, by, 0}, {hx + hw, by + bh, 0}, {hx, by + bh, 0}};
+            const float uv[4][2] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
+            const uint32_t cc[4] = {c0, c1, c1, c0};
+            gfx_quad(q, uv, cc);
+            uint32_t g0 = side ? RGBA(255, 210, 110, (int)(230 * alpha)) : RGBA(255, 210, 110, 0), g1 = side ? RGBA(255, 210, 110, 0) : RGBA(255, 210, 110, (int)(230 * alpha));
+            for (int line = 0; line < 2; line++) {
+                float ly = line ? by + bh - 2 : by;
+                const float l[4][3] = {{hx, ly, 0}, {hx + hw, ly, 0}, {hx + hw, ly + 2, 0}, {hx, ly + 2, 0}};
+                const uint32_t lc[4] = {g0, g1, g1, g0};
+                gfx_quad(l, uv, lc);
+            }
+        }
+        float ta = alpha * (a < 0.12f ? 0 : a < 0.3f ? (a - 0.12f) / 0.18f : 1);
+        float rise = a < 0.3f ? (0.3f - a) * 30 : 0;
+        if (streak) {
+            char n[16];
+            snprintf(n, sizeof(n), "%d", num);
+            font_draw_shadow(res.title, n, mid_x, by + 2 * k + rise, 44 * k, with_alpha(RGBA(255, 222, 120, 255), ta), ALIGN_CENTER);
+            font_draw(res.ui, "NOTE STREAK", mid_x, by + bh - 24 * k + rise, 17 * k, with_alpha(RGBA(235, 235, 240, 255), ta), ALIGN_CENTER);
+        } else
+            font_draw_shadow(res.title, words, mid_x, cy - 22 * k + rise, 38 * k, with_alpha(RGBA(255, 228, 140, 255), ta), ALIGN_CENTER);
     }
     // a solo in progress
     const Part * p = G.part;
