@@ -4893,6 +4893,8 @@ static int band_groove_cell(const BandPart * b, double phase, bool playing, bool
 // the next one (the 3D drummer blends the two: stepping 8 frames a stroke looked choppy)
 static float band_cell_frac;
 
+static int getenv_strokeold(void);
+
 static int band_cell(int r, const BandPart * b, double beat)
 {
     band_cell_frac = 0;
@@ -4925,9 +4927,24 @@ static int band_cell(int r, const BandPart * b, double beat)
         return row * cols + (int)at;
     }
     int row = drums ? band_strike(b->last_frets) : band_shape(b->last_frets);
-    double since = fmin((G.t - b->last_hit) / (drums ? 0.16 : 0.15), 1), at = (cols - 1 - land) * since;
+    // (the drummer's stick rebounds part of the way and waits low over the kit: followed all the way through, it held
+    // both sticks up by his head till the next hit - 0.44 s frozen there in a Hangar 18 fill, "not hitting")
+    double reach = drums && !getenv_strokeold() ? 0.42 : 1;
+    double since = fmin((G.t - b->last_hit) / (drums ? 0.16 : 0.15), 1), at = (cols - 1 - land) * since * reach;
     band_cell_frac = (float)(at - floor(at));
     return row * cols + land + (int)at;
+}
+
+static int getenv_strokeold(void)
+{
+#ifdef __vita__
+    return 0;
+#else
+    static int v = -1;
+    if (v < 0)
+        v = getenv("GHV_STROKEOLD") != NULL;    // tests: the stroke followed all the way through, as before
+    return v;
+#endif
 }
 
 // what the drummer's doing about now (a beat back, half a beat on): keeping time on a cymbal, the hi-hat (0) or the
@@ -4965,6 +4982,10 @@ static int drum_groove(BandPart * b, double beat_len, bool whole)
             b->drum_groove = best;
         else if (b->drum_groove < 0)
             b->drum_groove = 0;
+        // a fill - toms and crashes with the hi-hat and ride quiet - is played stroke by stroke on its notes: a loop
+        // there swung at its own drums and held the sticks up over the bar's end (Hangar 18's fills: "not hitting")
+        if (tom + floor_tom + crash >= 2 && hh + ride <= 1 && !getenv_strokeold())
+            b->drum_groove = -1;
     } else if (other)
         b->drum_groove = -1;
     else if (hh || ride)
@@ -5062,6 +5083,10 @@ static bool band_playing(int r, double beat_len)
             b->last_hit = n->time / 1e6;
             b->last_frets = r ? n->frets : kit_pads(n);
             passed = true;
+#ifndef __vita__
+            if (r == 0 && getenv("GHV_DRUMLOG"))
+                plat_log("drumhit %.3f pads %02x at %.3f", b->last_hit, b->last_frets, G.t);
+#endif
         }
     }
     // the next stroke, known ahead: the arm comes down to land on it
@@ -5582,6 +5607,11 @@ static void draw_band(double beat)
             }
             if (r == 0)
                 bp->drum_last = f;
+#ifndef __vita__
+            if (r == 0 && getenv("GHV_DRUMFLOG"))
+                plat_log("drumf %.3f f %d cell %d fa %d fb %d wb %.2f groove %d perf %d jump %d", G.t, f, bp->cell, d3.fa,
+                         d3.fb, d3.wb, groove, perf, jump_f);
+#endif
             if (next_f >= 0 && (jump_f >= 0 || (r == 0 && f >= 48 && !perf))) {
                 // between the sheet's frames, as far as the time is: a jump, the drummer's idle and his last chord ran
                 // at the sheet's 8 or 16 frames (a step every few frames: it moved, stopped, moved)
@@ -10322,6 +10352,15 @@ int game_update(const Pad * pad_in, uint32_t pressed)
 #endif
     if (G.paused || !G.part)
         return GAME_PAUSE;
+#ifndef __vita__
+    {
+        static int tlog = -1;
+        if (tlog < 0)
+            tlog = getenv("GHV_TLOG") != NULL;
+        if (tlog)
+            plat_log("tlog %.4f", G.t);     // tests: the song's time each frame, to line shots up with notes
+    }
+#endif
     if (!G.replaying && duo.on) {
         // the first player's frame (the song, the show), then each other player's notes only
         int r = game_tick(pad, pressed, NULL);

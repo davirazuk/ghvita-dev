@@ -2420,3 +2420,8 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
   shots are long lenses over the crowd, as World Tour films them). User: keep the menus' look and polish; keep the
   crowd as silhouettes. Still asked for: results/pause, tour/career, main menu polish; hands on instruments, poses,
   the drummer; Arcade mapping.
+- Drummer "not hitting" (user): with World Tour's whole loops baked (>= 224 frames) drum_groove always picked a loop,
+  fills too: the fill's notes were never stroked, and the crash loop's last steps held both sticks up by his head
+  (Hangar 18 ~38.6-39.0 s). Now a window with toms/crashes and hi-hat+ride <= 1 plays strokes (-1) on its notes; a
+  stroke's follow-through stops at 0.42 of the way up (low over the kit) instead of the clip's raised last frame.
+  GHV_STROKEOLD restores both. Test logs: GHV_DRUMLOG (his hits), GHV_DRUMFLOG (his frames), GHV_TLOG (song time).
