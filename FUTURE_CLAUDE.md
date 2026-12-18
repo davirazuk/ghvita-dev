@@ -2425,3 +2425,11 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
   (Hangar 18 ~38.6-39.0 s). Now a window with toms/crashes and hi-hat+ride <= 1 plays strokes (-1) on its notes; a
   stroke's follow-through stops at 0.42 of the way up (low over the kit) instead of the clip's raised last frame.
   GHV_STROKEOLD restores both. Test logs: GHV_DRUMLOG (his hits), GHV_DRUMFLOG (his frames), GHV_TLOG (song time).
+- GET READY redone as Stage Tour's band lobby (its footage, GatorDude's review p-oNpP7-CQU at ~2:50-3:50; the user:
+  "improve this bs menu you did its nothing like i told you"): the stage you'll play on fills the screen (the venue's
+  picture), four player slots along the bottom (yours named, the rest "PLAY TOGETHER TO JOIN"), a dark panel over
+  yours with your rocker standing on it, and in the panel a step at a time: Select Instrument (Arcade: Lanes) ->
+  Select Difficulty -> Ready? (Rock! / Band Member / Modifiers / Practice / Battle / Face-off) -> Select Band
+  Member / Select Modifiers. O goes a step back (from the first, to the list). The song's name, artist, cover and
+  best along the top right. lobby_step / lobby_idx, lobby_go(), lobby_parts(), lobby_members().
+- Waist close shot a little wider and lower (Izzy's head left the top of the picture).

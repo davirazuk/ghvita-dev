@@ -1098,7 +1098,7 @@ static CineShot cine_shots[CS_COUNT] = {   // not const: GHV_SHOTDEF (tests) ret
     [CS_NECK] = {1, -0.06f, 1.45f, 1.28f, -30, -18, -2, 2, 2.9f, 0.23f, 0.40f},    // from the neck's side
     [CS_DRUMS] = {0, 0.08f, 1.48f, 1.32f, 38, 26, 16, 12, 3.0f, 0.27f, 0.34f},    // drummer_closeup: from a little above the cymbals (at 6-3 degrees the crash sat across her face, 2026-12-11), the sticks and the hands still read
     [CS_LINE] = {2, 0.25f, 5.0f, 4.5f, 10, -6, -8, -6, 8.0f, 0.50f, 0.27f},         // the whole band strung across
-    [CS_WAIST] = {1, -0.10f, 1.68f, 1.52f, 61, 40, -15, -11, 1.90f, 0.25f, 0.40f},  // bassist_closeup
+    [CS_WAIST] = {1, -0.10f, 1.82f, 1.64f, 61, 40, -15, -11, 1.90f, 0.25f, 0.46f},  // bassist_closeup (a bit wider and lower than the QB: at 1.68 m with the chest 40% down a hunched guitarist's head left the top of the picture)
     [CS_FRET] = {3, 0.0f, 0.66f, 0.56f, 24, 36, 16, 19, 1.55f, 0.70f, 0.40f},       // the fret hand at work (beside the board's gems): from the front and above, down onto the neck (from -48..-34 and below, the lens saw the legs and the guitar's back, the hand behind the highway - swept on solos, 2026-12-13)
 };
 

@@ -3798,6 +3798,102 @@ static int member_for(int part)
     return part == PART_DRUMS ? 0 : part == PART_VOCALS ? 1 : part == PART_BASS ? 3 : 2;
 }
 
+static bool tour_on;                // (defined with the tour, further down)
+// the lobby's steps and READY's rows
+enum { LS_PART, LS_DIFF, LS_READY, LS_MEMBER, LS_MODS };
+enum { LI_ROCK, LI_MEMBER, LI_MODS, LI_PRACTICE, LI_BATTLE, LI_FACEOFF };
+static int lobby_step, lobby_idx;
+
+// the song's parts that have a chart, in the band's order (out may be NULL: just the count)
+static int lobby_parts(const Song * s, int * out)
+{
+    (void)s;
+    static const int order[] = {PART_GUITAR, PART_BASS, PART_RHYTHM, PART_KEYS, PART_DRUMS, PART_VOCALS, PART_COOP};
+    int n = 0;
+    for (int k = 0; k < 7; k++)
+        if (sel_diffs[order[k]]) {
+            if (out)
+                out[n] = order[k];
+            n++;
+        }
+    return n;
+}
+
+// the rockers for a member: "" (a different one each song), then everyone the game has for it
+static int lobby_members(int r, const char ** out, int max)
+{
+    static const char * const roles[4] = {"drummer", "vocalist", "guitarist", "bassist"};
+    int n = 0, len = (int)strlen(roles[r]);
+    if (n < max)
+        out[n++] = "";
+    for (int i = 0; i < res.band_count && n < max; i++)
+        if (strncmp(res.band_names[i], roles[r], len) == 0 && (!res.band_names[i][len] || res.band_names[i][len] == '_'))
+            out[n++] = res.band_names[i];
+    return n;
+}
+
+static void lobby_pick_member(int k)
+{
+    const char * m[256];
+    int r = member_for(sel_part), n = lobby_members(r, m, 256);
+    if (k >= 0 && k < n)
+        snprintf(cfg.band_pick[r], sizeof(cfg.band_pick[r]), "%s", m[k]);
+}
+
+static int lobby_ready_item(const Song * s, int k)
+{
+    (void)s;
+    int items[8], n = 0;
+    items[n++] = LI_ROCK;
+    items[n++] = LI_MEMBER;
+    items[n++] = LI_MODS;
+    if (!arcade_mode) {
+        items[n++] = LI_PRACTICE;
+        if (sel_part != PART_VOCALS && !tour_on)
+            items[n++] = LI_BATTLE;
+        if (player_count() > 1 && !tour_on)
+            items[n++] = LI_FACEOFF;
+    }
+    return k >= 0 && k < n ? items[k] : (k < 0 ? n : -1);
+}
+
+static int lobby_count(const Song * s)
+{
+    switch (lobby_step) {
+    case LS_PART: return arcade_mode ? 2 : lobby_parts(s, NULL);
+    case LS_DIFF: return DIFF_COUNT;
+    case LS_READY: return lobby_ready_item(s, -1);
+    case LS_MEMBER: {
+        const char * m[256];
+        return lobby_members(member_for(sel_part), m, 256);
+    }
+    default: return lobby_rows() - LR_MODS;
+    }
+}
+
+// to a step, the cursor on what's picked there
+static void lobby_go(const Song * s, int step)
+{
+    lobby_step = step;
+    lobby_idx = 0;
+    if (step == LS_PART) {
+        int parts[PART_COUNT], np = lobby_parts(s, parts);
+        for (int k = 0; k < np; k++)
+            if (parts[k] == sel_part)
+                lobby_idx = k;
+        if (arcade_mode)
+            lobby_idx = cfg.arcade == 2 ? 1 : 0;
+    } else if (step == LS_DIFF)
+        lobby_idx = sel_diff;
+    else if (step == LS_MEMBER) {
+        const char * m[256];
+        int r = member_for(sel_part), n = lobby_members(r, m, 256);
+        for (int k = 0; k < n; k++)
+            if (!strcmp(m[k], cfg.band_pick[r]))
+                lobby_idx = k;
+    }
+}
+
 // Arcade can be built on this part (one with frets, charted)
 static bool arcade_can(int part)
 {
@@ -3831,6 +3927,7 @@ static void open_select(const Song * s)
     want_diff = cfg.last_diff;
     sel_diff = nearest_diff(sel_part, want_diff);
     lobby_row = LR_DIFF;
+    lobby_go(s, arcade_mode || lobby_parts(s, NULL) > 1 ? LS_PART : LS_DIFF);
     go(S_SELECT);
 }
 
@@ -4548,11 +4645,58 @@ static void draw_select(const Song * s, bool loading)
 {
     gfx_begin(0, 0, 0);
     gfx_2d();
-    menu_back(RGBA(150, 150, 150, 255));
-    banner("GET READY");
     bool arc = arcade_mode;
     char t[160];
-    // your rocker for the part, playing, on the left (as GH's and Stage Tour's band screens have them before a song)
+    // the stage you're about to play on, empty, filling the screen (Stage Tour's lobby is its stage)
+    {
+        const char * zone = tour_on ? tour_zone(tour_leg, tour_gig)
+                            : strcmp(cfg.venue, "song") && strcmp(cfg.venue, "random") && strcmp(cfg.venue, "classic") ? cfg.venue
+                                                                                                                    : "recordstore";
+        Tex * v = res_venue_preview(zone);
+        if (v)
+            gfx_sprite(&(Sprite){v, 0, 0, 1, 1, 960, 544}, 0, 0, SCREEN_W, SCREEN_H, RGBA(150, 150, 155, 255));
+        else
+            menu_back(RGBA(150, 150, 150, 255));
+        gfx_rect_grad(0, 0, SCREEN_W, 90, RGBA(0, 0, 0, 170), RGBA(0, 0, 0, 0));
+    }
+    // the song along the top, Stage Tour's way: its name big, who by, the best on what's picked
+    draw_cover(art_for == sel ? art : NULL, SCREEN_W - 104, 14, 86);
+    font_draw_fit(res.title, s->name, SCREEN_W - 118, 14, 36, 560, WHITE, ALIGN_RIGHT);
+    font_draw_fit(res.ui, s->artist, SCREEN_W - 118, 54, 20, 560, RGBA(225, 220, 210, 255), ALIGN_RIGHT);
+    {
+        const Score * b = arc ? arcade_best(s, cfg.arcade, sel_diff) : &s->best[sel_part][sel_diff];
+        if (b->score)
+            snprintf(t, sizeof(t), "Best %d  %d%%%s", b->score, b->percent, b->fc ? "  FULL COMBO" : "");
+        else
+            snprintf(t, sizeof(t), "Not played yet");
+        font_draw_fit(res.ui, t, SCREEN_W - 118, 78, 17, 400, b->fc ? RGBA(255, 210, 60, 255) : RGBA(190, 185, 175, 255), ALIGN_RIGHT);
+    }
+    if (tour_on || (setlist_at >= 0 && setlist_n > 1)) {
+        if (tour_on)
+            snprintf(t, sizeof(t), "%s%s", tour_boss() ? "Boss battle at " : tour_slot == TOUR_ENCORE ? "Encore at " : "Live at ",
+                     res_venue_title(tour_zone(tour_leg, tour_gig)));
+        else
+            snprintf(t, sizeof(t), "Setlist: song %d of %d", setlist_at + 1, setlist_n);
+        font_draw_fit(res.ui, t, 24, 18, 22, 400, RGBA(255, 200, 120, 255), ALIGN_LEFT);
+    }
+    // the players' slots along the bottom: yours lit, the others waiting to join
+    const float slot_y = 452, slot_h = 34, slot_w = 214, px0 = 22;
+    for (int k = 0; k < 4; k++) {
+        float x = px0 + k * (slot_w + 16);
+        bool me = k == 0;
+        gfx_rect(x, slot_y, slot_w, slot_h, me ? RGBA(30, 90, 210, 235) : RGBA(0, 0, 0, 150));
+        gfx_rect(x, slot_y, slot_w, 2, me ? RGBA(140, 200, 255, 255) : RGBA(90, 90, 100, 200));
+        if (me) {
+            snprintf(t, sizeof(t), "%s", player_name(player_current()));
+            for (char * c = t; *c; c++)
+                *c = (char)toupper((unsigned char)*c);
+            font_draw_fit(res.title, t, x + slot_w / 2, slot_y + 4, 24, slot_w - 16, WHITE, ALIGN_CENTER);
+        } else
+            font_draw_fit(res.ui, "PLAY TOGETHER TO JOIN", x + slot_w / 2, slot_y + 9, 15, slot_w - 16, RGBA(150, 150, 160, 255),
+                          ALIGN_CENTER);
+    }
+    // your rocker, standing on top of your panel
+    const float pw = 214, ph = 246, ppx = px0, ppy = slot_y - 8 - ph;
     {
         int r = member_for(sel_part);
         const char * who = cfg.band_pick[r][0] ? cfg.band_pick[r] : NULL;
@@ -4560,93 +4704,87 @@ static void draw_select(const Song * s, bool loading)
         for (int i = 0; i < res.band_count && !who; i++)
             if (strncmp(res.band_names[i], roles[r], strlen(roles[r])) == 0)
                 who = res.band_names[i];
-        // a pool of stage light under them
         const Sprite * glow = atlas_get(res.game, "glow");
         gfx_blend(BLEND_ADD);
-        gfx_sprite(glow, 40, 300, 380, 200, RGBA(255, 190, 90, 90));
+        gfx_sprite(glow, ppx - 10, ppy - 150, pw + 20, 200, RGBA(255, 210, 150, 60));
         gfx_blend(BLEND_ALPHA);
-        menu_rocker(r, who, band_look(r), 230, 282, r == 0 ? 145 : 168, 0.45f, 0);
-        char nm[64], val[64];
-        lobby_text(LR_ROCKER, nm, val, sizeof(val));
-        font_draw_fit(res.title, val, 230, 462, 30, 380, RGBA(255, 225, 150, 255), ALIGN_CENTER);
+        float ppm = r == 0 ? 92 : 104;
+        menu_rocker(r, who, band_look(r), ppx + pw / 2, ppy - 1.02f * ppm, ppm, 0.35f, 0);
     }
-    // the song, top right: its cover, name and the best on what's picked
-    panel(452, 70, 492, 118);
-    draw_cover(art_for == sel ? art : NULL, 466, 82, 94);
-    font_draw_fit(res.title, s->name, 574, 80, 32, 356, RGBA(255, 220, 140, 255), ALIGN_LEFT);
-    font_draw_fit(res.ui, s->artist, 576, 116, 20, 356, RGBA(230, 230, 230, 255), ALIGN_LEFT);
-    {
-        const Score * b = arc ? arcade_best(s, cfg.arcade, sel_diff) : &s->best[sel_part][sel_diff];
-        int secs = s->length_ms / 1000;
-        if (b->score)
-            snprintf(t, sizeof(t), "Best %d   %d%%%s   %d:%02d", b->score, b->percent, b->fc ? "  FC" : "", secs / 60, secs % 60);
-        else
-            snprintf(t, sizeof(t), "Not played yet   %d:%02d", secs / 60, secs % 60);
-        font_draw_fit(res.ui, t, 576, 142, 18, 300, b->fc ? RGBA(255, 210, 60, 255) : RGBA(190, 185, 175, 255), ALIGN_LEFT);
-        if (b->stars)
-            draw_stars(b->stars, 880, 152, 16);
-        draw_medal(medal_of(b), 924, 100, 10);
-    }
-    // the rows: who, the instrument, the difficulty, the modifiers
-    int nrows = lobby_rows();
-    if (lobby_row >= nrows)
-        lobby_row = LR_DIFF;
-    float rx = 452, rw = 492, ry = 200, rh = nrows > 9 ? 27 : 30;
-    panel(rx, ry - 8, rw, nrows * rh + 16);
-    for (int i = 0; i < nrows; i++) {
-        float y = ry + i * rh;
-        bool on = i == lobby_row;
-        tap_item(rx + 8, y, rw - 16, rh - 2, i - lobby_row);
-        if (on) {
-            select_bar(rx + 8, y, rw - 16, rh - 2, WHITE);
-            tap_btn(rx + rw - 220, y, 40, rh, BTN_LEFT);
-            tap_btn(rx + rw - 44, y, 40, rh, BTN_RIGHT);
+    // the panel: a dark road case, the step's title, its list, the buttons at its foot
+    gfx_rect(ppx, ppy, pw, ph, RGBA(14, 14, 18, 238));
+    gfx_rect(ppx, ppy, pw, 3, RGBA(70, 70, 80, 255));
+    gfx_rect(ppx + 3, ppy + 3, pw - 6, ph - 6, RGBA(22, 22, 28, 200));
+    static const char * const titles[5] = {"Select Instrument...", "Select Difficulty...", "Ready?", "Select Band Member...",
+                                           "Select Modifiers..."};
+    font_draw_fit(res.ui, arc && lobby_step == LS_PART ? "Select Lanes..." : titles[lobby_step], ppx + 14, ppy + 10, 18,
+                  pw - 28, RGBA(235, 235, 240, 255), ALIGN_LEFT);
+    gfx_rect(ppx + 10, ppy + 34, pw - 20, 1, RGBA(255, 255, 255, 50));
+    int n = lobby_count(s);
+    const int rows = 8;
+    float rh = 21.5f, ly = ppy + 40;        // (8 rows end 28 px above the panel's foot, clear of the line there)
+    int top = lobby_idx - rows / 2;
+    top = top > n - rows ? n - rows : top;
+    top = top < 0 ? 0 : top;
+    const char * mem[256];
+    int nm = lobby_step == LS_MEMBER ? lobby_members(member_for(sel_part), mem, 256) : 0;
+    int parts[PART_COUNT];
+    lobby_parts(s, parts);
+    for (int k = top; k < n && k < top + rows; k++) {
+        float y = ly + (k - top) * rh;
+        bool on = k == lobby_idx, dim = false;
+        char label[96] = "", value[64] = "";
+        if (lobby_step == LS_PART)
+            snprintf(label, sizeof(label), "%s", arc ? (k ? "5-Lane" : "4-Lane") : part_name(parts[k]));
+        else if (lobby_step == LS_DIFF) {
+            snprintf(label, sizeof(label), "%s", diff_name(k));
+            dim = !(sel_diffs[sel_part] & (1 << k));
+        } else if (lobby_step == LS_READY) {
+            static const char * const items[6] = {"Rock!", "Band Member", "Modifiers", "Practice", "Battle", "Face-off"};
+            snprintf(label, sizeof(label), "%s", items[lobby_ready_item(s, k)]);
+        } else if (lobby_step == LS_MEMBER) {
+            const char * nmz = k < nm ? mem[k] : "";
+            snprintf(label, sizeof(label), "%s", !nmz[0] ? "Random each song" : res_band_title(nmz) ? res_band_title(nmz) : nmz);
+            if (k < nm && !strcmp(nmz, cfg.band_pick[member_for(sel_part)]))
+                snprintf(value, sizeof(value), "*");
+        } else {
+            char nm2[64];
+            lobby_text(LR_MODS + k, nm2, value, sizeof(value));
+            snprintf(label, sizeof(label), "%s", nm2);
         }
-        char nm[64], val[64];
-        lobby_text(i, nm, val, sizeof(val));
-        bool core = i <= LR_DIFF;
-        font_draw_fit(res.ui, nm, rx + 26, y + 2, core ? 23 : 20, 200,
-                      on ? RGBA(255, 240, 200, 255) : core ? RGBA(235, 225, 205, 255) : RGBA(185, 180, 170, 255), ALIGN_LEFT);
-        snprintf(t, sizeof(t), on ? "<  %s  >" : "%s", val);
-        font_draw_fit(res.ui, t, rx + rw - 26, y + 2, core ? 23 : 20, 250,
-                      on ? WHITE : core ? RGBA(255, 220, 140, 255) : RGBA(200, 195, 185, 255), ALIGN_RIGHT);
+        tap_item(ppx + 6, y, pw - 12, rh - 2, k - lobby_idx);
+        if (on)
+            gfx_rect(ppx + 6, y, pw - 12, rh - 2, RGBA(240, 160, 40, 235));
+        else
+            gfx_rect(ppx + 6, y, pw - 12, rh - 2, RGBA(255, 255, 255, 12));
+        font_draw_fit(res.ui, label, ppx + 14, y + 1, 16, value[0] ? pw - 90 : pw - 28,
+                      on ? RGBA(20, 14, 6, 255) : dim ? RGBA(95, 92, 88, 255) : RGBA(225, 225, 230, 255), ALIGN_LEFT);
+        if (value[0])
+            font_draw_fit(res.ui, value, ppx + pw - 14, y + 1, 16, 80, on ? RGBA(20, 14, 6, 255) : RGBA(255, 210, 120, 255),
+                          ALIGN_RIGHT);
     }
-    // a line on what's picked: Arcade's way of playing, a slowed song not being saved, or the medals
-    if (arc)
-        snprintf(t, sizeof(t), "%s", cfg.arcade == 2 ? "Arcade: the whole band on one chart, no strum. Yellow: either hand"
-                                                     : "Arcade: the whole band on one chart, no strum. G R left, B O right");
-    else if (cfg.song_speed < 100)
-        snprintf(t, sizeof(t), "Song speed %d%%: this run won't be saved", cfg.song_speed);
+    // what's picked so far, under the list
+    if (lobby_step >= LS_READY)
+        snprintf(t, sizeof(t), "%s  %s%s", arc ? (cfg.arcade == 2 ? "Arcade 5-Lane" : "Arcade 4-Lane") : part_name(sel_part),
+                 diff_name(sel_diff), cfg.song_speed != 100 ? "" : "");
     else
-        snprintf(t, sizeof(t), "Medals:  Bronze 4 stars   Silver 95%%   Gold full combo");
-    font_draw_fit(res.ui, t, rx + rw / 2, ry + nrows * rh + 12, 16, rw - 20,
-                  arc ? RGBA(255, 215, 140, 255) : cfg.song_speed < 100 ? RGBA(255, 160, 90, 255) : RGBA(170, 165, 158, 255),
-                  ALIGN_CENTER);
-    if (setlist_at >= 0 && setlist_n > 1 && !tour_on) {
-        char t2[48];
-        snprintf(t2, sizeof(t2), "Setlist: song %d of %d", setlist_at + 1, setlist_n);
-        font_draw_fit(res.ui, t2, 230, 74, 22, 400, RGBA(255, 200, 120, 255), ALIGN_CENTER);
+        t[0] = 0;
+    if (cfg.song_speed != 100) {
+        size_t l = strlen(t);
+        snprintf(t + l, sizeof(t) - l, "%sSpeed %d%%", l ? "   " : "", cfg.song_speed);
     }
-    if (tour_on) {
-        char t2[80];
-        snprintf(t2, sizeof(t2), "%s%s", tour_boss() ? "Boss battle at " : tour_slot == TOUR_ENCORE ? "Encore at " : "Live at ",
-                 res_venue_title(tour_zone(tour_leg, tour_gig)));
-        font_draw_fit(res.ui, t2, 230, 74, 24, 400, RGBA(255, 200, 120, 255), ALIGN_CENTER);
-    }
+    font_draw_fit(res.ui, t, ppx + pw / 2, ppy + ph - 24, 15, pw - 16,
+                  cfg.song_speed < 100 ? RGBA(255, 160, 90, 255) : RGBA(255, 215, 140, 255), ALIGN_CENTER);
     if (loading) {
         gfx_rect(0, 480, SCREEN_W, 64, RGBA(0, 0, 0, 200));
         font_draw_shadow(res.title, "LOADING", SCREEN_W / 2, 482, 30, RGBA(255, 220, 120, 255), ALIGN_CENTER);
         font_draw(res.ui, res_tip(false), SCREEN_W / 2, 516, 17, RGBA(220, 215, 205, 255), ALIGN_CENTER);
     } else {
-        const char * help[16] = {"btn_cross", "Rock!", "btn_circle", "Back", "btn_up", "Choose", "btn_left", "Change",
-                                 "btn_square", "Practice"};
-        int nh = arc ? 8 : 10;
-        if (arc)
-            ;                           // (Arcade: no practice, battle or face-off; its chart is made as it starts)
-        else if (sel_part != PART_VOCALS && !tour_on)
-            help[nh++] = "btn_triangle", help[nh++] = "Battle";
-        if (player_count() > 1 && !tour_on && !arc)
-            help[nh++] = "btn_select", help[nh++] = "Face-off";
+        const char * help[12] = {"btn_cross", "Confirm", "btn_circle", "Back", "btn_up", "Choose"};
+        int nh = 6;
+        if (lobby_step == LS_MODS || lobby_step == LS_MEMBER)
+            help[nh++] = "btn_left", help[nh++] = "Change";
+        help[nh++] = "btn_l", help[nh++] = "Speed";
         help_bar(help, nh);
     }
     gfx_end();
@@ -5008,42 +5146,16 @@ static void select_screen(void)
         plat_log("can't start %s", s->folder);
     }
     bool arc = arcade_mode && arcade_can(sel_part);
-    int nrows = lobby_rows();
+    // The band lobby, as Stage Tour's and Guitar Hero's: a step at a time in the panel under your rocker - the
+    // instrument, the difficulty, then READY (rock, your band member, the modifiers, practice, battle)
+    int n = lobby_count(s);
+    if (lobby_idx >= n)
+        lobby_idx = n - 1;
+    if (lobby_idx < 0)
+        lobby_idx = 0;
     if (repeat & (BTN_UP | BTN_DOWN)) {
-        // up and down go through the rows; left and right change the one you're on
-        lobby_row = (lobby_row + (repeat & BTN_UP ? nrows - 1 : 1)) % nrows;
+        lobby_idx = (lobby_idx + (repeat & BTN_UP ? n - 1 : 1)) % n;
         ui_sound(SND_UI_MOVE);
-    }
-    if ((repeat & (BTN_LEFT | BTN_RIGHT)) && lobby_row == LR_ROCKER) {
-        lobby_change(LR_ROCKER, repeat & BTN_LEFT ? -1 : 1);
-        ui_sound(SND_UI_MOVE);
-    } else if ((repeat & (BTN_LEFT | BTN_RIGHT)) && lobby_row >= LR_MODS) {
-        lobby_change(lobby_row, repeat & BTN_LEFT ? -1 : 1);
-        ui_sound(SND_UI_MOVE);
-    } else if ((repeat & (BTN_LEFT | BTN_RIGHT)) && lobby_row == LR_DIFF) {
-        int dir = repeat & BTN_LEFT ? -1 : 1, was = sel_diff;
-        for (int k = 0; k < DIFF_COUNT; k++) {
-            sel_diff = (sel_diff + dir + DIFF_COUNT) % DIFF_COUNT;
-            if (sel_diffs[sel_part] & (1 << sel_diff))
-                break;
-        }
-        want_diff = sel_diff;
-        if (sel_diff != was)
-            ui_sound(SND_UI_MOVE);
-    } else if (arcade_mode && (repeat & (BTN_LEFT | BTN_RIGHT))) {
-        // Arcade: the instrument row is its lanes, 4 (G R | B O, a hand each) or 5
-        cfg.arcade = cfg.arcade == 2 ? 1 : 2;
-        ui_sound(SND_UI_MOVE);
-    } else if (repeat & (BTN_LEFT | BTN_RIGHT)) {
-        int dir = repeat & BTN_LEFT ? -1 : 1, was = sel_part;
-        for (int k = 0; k < PART_COUNT; k++) {
-            sel_part = (sel_part + dir + PART_COUNT) % PART_COUNT;
-            if (sel_diffs[sel_part])
-                break;
-        }
-        sel_diff = nearest_diff(sel_part, want_diff);
-        if (sel_part != was)
-            ui_sound(SND_UI_MOVE);
     }
     if (repeat & (BTN_L | BTN_R)) {
         // the song's speed, 5% a press (saved with the rest when the song starts)
@@ -5052,11 +5164,81 @@ static void select_screen(void)
         if (cfg.song_speed != was)
             ui_sound(SND_UI_MOVE);
     }
-    if (pressed & BTN_CIRCLE) {
+    if (lobby_step == LS_MODS && (repeat & (BTN_LEFT | BTN_RIGHT))) {
+        lobby_change(LR_MODS + lobby_idx, repeat & BTN_LEFT ? -1 : 1);
+        ui_sound(SND_UI_MOVE);
+    }
+    if (lobby_step == LS_MEMBER && (repeat & (BTN_LEFT | BTN_RIGHT))) {
+        lobby_change(LR_ROCKER, repeat & BTN_LEFT ? -1 : 1);
+        ui_sound(SND_UI_MOVE);
+    }
+    bool go_back = pressed & BTN_CIRCLE, pick = pressed & BTN_CROSS;
+    if (go_back) {
         ui_sound(SND_UI_BACK);
-        go(from_list());
+        if (lobby_step == LS_PART || (lobby_step == LS_DIFF && lobby_parts(s, NULL) <= 1 && !arcade_mode)) {
+            go(from_list());
+            return;
+        }
+        lobby_go(s, lobby_step == LS_DIFF ? LS_PART : lobby_step == LS_READY ? LS_DIFF : LS_READY);
         return;
     }
+    if (pick) {
+        if (lobby_step == LS_PART) {
+            int parts[PART_COUNT], np = lobby_parts(s, parts);
+            if (arcade_mode)
+                cfg.arcade = lobby_idx == 1 ? 2 : 1;
+            else if (lobby_idx < np) {
+                sel_part = parts[lobby_idx];
+                sel_diff = nearest_diff(sel_part, want_diff);
+            }
+            ui_sound(SND_UI_SELECT);
+            lobby_go(s, LS_DIFF);
+            return;
+        }
+        if (lobby_step == LS_DIFF) {
+            if (!(sel_diffs[sel_part] & (1 << lobby_idx))) {
+                ui_sound(SND_UI_BACK);
+            } else {
+                sel_diff = want_diff = lobby_idx;
+                ui_sound(SND_UI_SELECT);
+                lobby_go(s, LS_READY);
+            }
+            return;
+        }
+        if (lobby_step == LS_MEMBER || lobby_step == LS_MODS) {
+            if (lobby_step == LS_MEMBER) {
+                // the band member picked from the list
+                lobby_pick_member(lobby_idx);
+            } else
+                lobby_change(LR_MODS + lobby_idx, 1);
+            ui_sound(SND_UI_SELECT);
+            if (lobby_step == LS_MEMBER)
+                lobby_go(s, LS_READY);
+            return;
+        }
+        // READY's rows
+        int what = lobby_ready_item(s, lobby_idx);
+        if (what == LI_MEMBER) {
+            ui_sound(SND_UI_SELECT);
+            lobby_go(s, LS_MEMBER);
+            return;
+        }
+        if (what == LI_MODS) {
+            ui_sound(SND_UI_SELECT);
+            lobby_go(s, LS_MODS);
+            return;
+        }
+        pressed &= ~BTN_CROSS;
+        if (what == LI_PRACTICE)
+            pressed |= BTN_SQUARE;
+        else if (what == LI_BATTLE)
+            pressed |= BTN_TRIANGLE;
+        else if (what == LI_FACEOFF)
+            pressed |= BTN_SELECT;
+        else
+            pressed |= BTN_CROSS;           // ROCK!
+    } else
+        pressed &= ~BTN_CROSS;
     if ((pressed & BTN_SELECT) && !tour_on && !arcade_mode && player_count() > 1) {
         // a face-off: this player now, someone else after
         ui_sound(SND_UI_SELECT);
