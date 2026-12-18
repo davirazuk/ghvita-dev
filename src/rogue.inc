@@ -6,33 +6,37 @@
 // every song has one. The run is saved after each step (<player>/run.txt): quit and come back to it.
 // (Stage Tour's own, its reviews: too easy at the start, too few modifiers, dull early effects, no drums or vocals.)
 
-enum { RP_COUNT = 14, RC_COUNT = 3, RD_COUNT = 6, RUN_SLOTS = 4, RUN_SETS = 5 };
+enum { RP_COUNT = 18, RC_COUNT = 3, RD_COUNT = 6, RUN_SLOTS = 4, RUN_SETS = 5 };
 static const struct {
     const char * name, * up, * down;
     int cost;
 } rpedal[RP_COUNT] = {
-    {"Overdrive", "+35% score", "the crowd turns 30% faster", 8},
-    {"Compressor", "misses cost half as much crowd", "-15% score", 7},
-    {"Fuzz", "Star Power fills 60% faster", "a 10% tighter timing window", 7},
-    {"Wah", "the multiplier goes one higher", "misses cost double", 9},
-    {"Delay", "every song starts with half a Star Power bar", "-10% score", 6},
-    {"Chorus", "held notes score triple", "hits win the crowd 40% slower", 6},
-    {"Tuner", "a 25% wider timing window", "-20% score", 7},
-    {"Noise Gate", "stray presses never break the streak", "-10% score", 6},
-    {"Phaser", "hits win the crowd twice as fast", "Star Power fills half as fast", 6},
-    {"Octave", "+70% score", "the multiplier tops out one lower", 9},
-    {"Reverb", "misses cost 25% less crowd", "", 10},
-    {"Big Muff", "+20% score", "", 10},
-    {"Talk Box", "Star Power fills 30% faster", "", 9},
-    {"Looper", "+1 multiplier", "every song starts with no crowd to spare (meter at a third)", 8},
+    {"Overdrive", "+35% score", "the crowd turns 30% faster", 16},
+    {"Compressor", "misses cost half as much crowd", "-15% score", 14},
+    {"Fuzz", "Star Power fills 60% faster", "a 10% tighter timing window", 14},
+    {"Wah", "the multiplier goes one higher", "misses cost double", 18},
+    {"Delay", "every song starts with half a Star Power bar", "-10% score", 12},
+    {"Chorus", "held notes score triple", "hits win the crowd 40% slower", 12},
+    {"Tuner", "a 25% wider timing window", "-20% score", 14},
+    {"Noise Gate", "stray presses never break the streak", "-10% score", 12},
+    {"Phaser", "hits win the crowd twice as fast", "Star Power fills half as fast", 12},
+    {"Octave", "+70% score", "the multiplier tops out one lower", 18},
+    {"Reverb", "misses cost 25% less crowd", "", 20},
+    {"Big Muff", "+20% score", "", 20},
+    {"Talk Box", "Star Power fills 30% faster", "", 18},
+    {"Looper", "+1 multiplier", "the crowd turns 20% faster", 16},
+    {"Metronome", "a 15% wider timing window", "-5% score", 10},
+    {"Sustainer", "held notes score double, Star Power fills 20% faster", "", 18},
+    {"Booster", "hits win the crowd 50% faster", "-5% score", 12},
+    {"Feedback", "double score", "the crowd turns twice as fast", 22},
 };
 static const struct {
     const char * name, * what;
     int cost;
 } rcons[RC_COUNT] = {
-    {"Encore Shield", "a failed song counts as played (0 stars), once", 6},
-    {"Reroll", "three new tracks to choose from", 3},
-    {"Hype", "the next song starts with a full Star Power bar", 4},
+    {"Encore Shield", "a failed song counts as played (0 stars), once", 12},
+    {"Reroll", "three new tracks to choose from", 6},
+    {"Hype", "the next song starts with a full Star Power bar", 8},
 };
 static const char * const rdebuff[RD_COUNT] = {"Hyperspeed", "Hard Rock meter", "Lefty flip", "Vanishing notes", "Fast song (110%)",
                                                "Sudden Death"};
@@ -43,17 +47,20 @@ static struct {
     int size, part, diff, arcade;   // arcade: 0 off, 1 4-Lane, 2 5-Lane
     int set, song;              // 0..4, 0..2
     int stars, earned, best_score;
+    long score_total;           // every song's score on the run
     int pedal[RUN_SLOTS];       // -1 empty; [0] the Signature, never sold
     int cons[RC_COUNT];         // how many of each
     char choice[3][200];        // the three tracks offered (folders)
     int debuff[3], ndebuff;     // this song's
-    int goal, goal_n;           // the Crowd Goal: 0 streak, 1 percent, 2 stars, 3 every phrase, 4 no more than n misses
+    int goal[3];                // the three Crowd Goals (game.c's kinds: streak, notes, phrases, Star Power notes,
+    float share[3];             // score without Star Power, misses) and their share of the song
     int offer[3], offer_cons;   // the store's
     bool shop;                  // after a song: the store's up
     int hype;                   // the next song starts with full Star Power
     int view;                   // 0 hub, 1 store, 2 setup, 3 over, 4 signature pick
     int setup_step, row, sig[3];
     bool won, playing;
+    int reward_pedal;           // a set cleared: the free pedal on offer with the reward (view 5), -1 none
     uint32_t seed;
     char last[160];             // what the last song did, said on the hub
 } run;
@@ -105,10 +112,11 @@ static void run_save(void)
     FILE * f = fopen(p, "w");
     if (!f)
         return;
-    fprintf(f, "%d %d %d %d %d %d %d %d %d %d %u %d %d\n", run.on, run.size, run.part, run.diff, run.arcade, run.set, run.song,
-            run.stars, run.earned, run.best_score, run.seed, run.shop, run.hype);
+    fprintf(f, "%d %d %d %d %d %d %d %d %d %d %u %d %d %d\n", run.on, run.size, run.part, run.diff, run.arcade, run.set, run.song,
+            run.stars, run.earned, run.best_score, run.seed, run.view == 5 ? 2 : run.shop, run.hype, run.reward_pedal);
     fprintf(f, "%d %d %d %d %d %d %d\n", run.pedal[0], run.pedal[1], run.pedal[2], run.pedal[3], run.cons[0], run.cons[1], run.cons[2]);
-    fprintf(f, "%d %d %d %d %d %d %d\n", run.offer[0], run.offer[1], run.offer[2], run.offer_cons, run.goal, run.goal_n, run.ndebuff);
+    fprintf(f, "%d %d %d %d %d %d %d %d %d %d %d\n", run.offer[0], run.offer[1], run.offer[2], run.offer_cons, run.goal[0],
+            run.goal[1], run.goal[2], (int)(run.share[0] * 1000), (int)(run.share[1] * 1000), (int)(run.share[2] * 1000), run.ndebuff);
     fprintf(f, "%d %d %d\n", run.debuff[0], run.debuff[1], run.debuff[2]);
     for (int k = 0; k < 3; k++)
         fprintf(f, "%s\n", run.choice[k]);
@@ -125,13 +133,13 @@ static void run_load(void)
         run.pedal[k] = -1;
     if (!f)
         return;
-    int on = 0, shop = 0;
-    bool ok = fscanf(f, "%d %d %d %d %d %d %d %d %d %d %u %d %d", &on, &run.size, &run.part, &run.diff, &run.arcade, &run.set,
-                     &run.song, &run.stars, &run.earned, &run.best_score, &run.seed, &shop, &run.hype) == 13 &&
+    int on = 0, shop = 0, sh[3] = {0, 0, 0};
+    bool ok = fscanf(f, "%d %d %d %d %d %d %d %d %d %d %u %d %d %d", &on, &run.size, &run.part, &run.diff, &run.arcade, &run.set,
+                     &run.song, &run.stars, &run.earned, &run.best_score, &run.seed, &shop, &run.hype, &run.reward_pedal) == 14 &&
               fscanf(f, "%d %d %d %d %d %d %d", &run.pedal[0], &run.pedal[1], &run.pedal[2], &run.pedal[3], &run.cons[0],
                      &run.cons[1], &run.cons[2]) == 7 &&
-              fscanf(f, "%d %d %d %d %d %d %d", &run.offer[0], &run.offer[1], &run.offer[2], &run.offer_cons, &run.goal,
-                     &run.goal_n, &run.ndebuff) == 7 &&
+              fscanf(f, "%d %d %d %d %d %d %d %d %d %d %d", &run.offer[0], &run.offer[1], &run.offer[2], &run.offer_cons, &run.goal[0],
+                     &run.goal[1], &run.goal[2], &sh[0], &sh[1], &sh[2], &run.ndebuff) == 11 &&
               fscanf(f, "%d %d %d ", &run.debuff[0], &run.debuff[1], &run.debuff[2]) == 3;
     for (int k = 0; ok && k < 3; k++) {
         if (!fgets(run.choice[k], sizeof(run.choice[k]), f))
@@ -140,6 +148,8 @@ static void run_load(void)
             run.choice[k][strcspn(run.choice[k], "\r\n")] = 0;
     }
     fclose(f);
+    for (int k = 0; k < 3; k++)
+        run.share[k] = sh[k] / 1000.0f;
     run.on = ok && on;
     run.shop = shop;
     if (!run.on)
@@ -198,27 +208,39 @@ static void run_deal(void)
         while ((k > 0 && d == run.debuff[0]) || (k > 1 && d == run.debuff[1]));
         run.debuff[k] = d;
     }
-    // the Crowd Goal, stricter with the size and the set
-    static const int streak[4] = {60, 100, 150, 220}, pct[4] = {85, 90, 94, 97};
-    run.goal = (int)(run_rand() % 5);
-    int sz = run.size;
-    switch (run.goal) {
-    case 0: run.goal_n = streak[sz] + run.set * 20; break;
-    case 1: run.goal_n = pct[sz] + (run.set >= 3 ? 1 : 0); break;
-    case 2: run.goal_n = sz >= 2 ? 5 : 4; break;
-    case 3: run.goal_n = 0; break;
-    default: run.goal_n = sz >= 3 ? 3 : sz == 2 ? 6 : 10; break;
+    // three Crowd Goals, each its own kind, stricter with the size and the set (Stage Tour's: three a song, 5 stars each)
+    float hard = 0.06f * run.size + 0.02f * run.set;
+    for (int k = 0; k < 3; k++) {
+        int kind, tries = 0;
+        do
+            kind = (int)(run_rand() % 6);
+        while (((k > 0 && kind == run.goal[0]) || (k > 1 && kind == run.goal[1])) && ++tries < 30);
+        run.goal[k] = kind;
+        switch (kind) {
+        case 0: run.share[k] = 0.18f + hard; break;           // a streak of this share of the notes
+        case 1: run.share[k] = 0.84f + hard * 0.5f; break;    // notes hit
+        case 2: run.share[k] = 0.5f + hard; break;            // phrases finished
+        case 3: run.share[k] = 0.7f + hard; break;            // notes in phrases hit
+        case 4: run.share[k] = 0.35f + hard; break;           // score without Star Power, of the base
+        default: run.share[k] = (float)(run.size >= 3 ? 4 : run.size == 2 ? 7 : 12) - run.set; break;   // misses at most
+        }
+        if (run.share[k] > 0.97f && kind != 5)
+            run.share[k] = 0.97f;
+        if (kind == 5 && run.share[k] < 2)
+            run.share[k] = 2;
     }
 }
 
-static void run_goal_text(char * t, size_t n)
+static void run_goal_text(int k, char * t, size_t n)
 {
-    switch (run.goal) {
-    case 0: snprintf(t, n, "a %d note streak", run.goal_n); break;
-    case 1: snprintf(t, n, "%d%% of the notes", run.goal_n); break;
-    case 2: snprintf(t, n, "%d stars", run.goal_n); break;
-    case 3: snprintf(t, n, "every Star Power phrase"); break;
-    default: snprintf(t, n, "no more than %d misses", run.goal_n); break;
+    int pct = (int)(run.share[k] * 100 + 0.5f);
+    switch (run.goal[k]) {
+    case 0: snprintf(t, n, "A streak of %d%% of the song's notes", pct); break;
+    case 1: snprintf(t, n, "Hit %d%% of the notes", pct); break;
+    case 2: snprintf(t, n, "Finish %d%% of the Star Power phrases", pct); break;
+    case 3: snprintf(t, n, "Hit %d%% of the Star Power notes", pct); break;
+    case 4: snprintf(t, n, "Score %d%% of the base without Star Power", pct); break;
+    default: snprintf(t, n, "No more than %d misses", (int)run.share[k]); break;
     }
 }
 
@@ -255,7 +277,11 @@ static void run_apply(void)
         case 10: m.rock_loss_k *= 0.75f; break;
         case 11: m.score_k *= 1.2f; break;
         case 12: m.sp_gain_k *= 1.3f; break;
-        case 13: m.mult_bonus += 1; break;
+        case 13: m.mult_bonus += 1, m.rock_loss_k *= 1.2f; break;
+        case 14: m.window_k *= 1.15f, m.score_k *= 0.95f; break;
+        case 15: m.sus_k *= 2, m.sp_gain_k *= 1.2f; break;
+        case 16: m.rock_gain_k *= 1.5f, m.score_k *= 0.95f; break;
+        case 17: m.score_k *= 2, m.rock_loss_k *= 2; break;
         default: break;
         }
     if (run.hype)
@@ -277,7 +303,7 @@ static void run_apply(void)
 // after the song (or leaving it): the player's own settings back, no pedals on what comes next
 static void run_unapply(void)
 {
-    game_set_goal(-1, 0, NULL, NULL);
+    game_set_goals(0, NULL, NULL, NULL, NULL);
     if (!rogue_on)
         return;
     int speed = run_cfg.song_speed;
@@ -330,8 +356,8 @@ static void run_start_song(int k)
             size_t l = strlen(card);
             snprintf(card + l, sizeof(card) - l, "%s%s", k ? ", " : run.song == 2 ? "BOSS:  " : "DEBUFF:  ", rdebuff[run.debuff[k]]);
         }
-        snprintf(where, sizeof(where), "SET %d  SONG %d  -  CROWD GOAL", run.set + 1, run.song + 1);
-        game_set_goal(run.goal, run.goal_n, card, where);
+        snprintf(where, sizeof(where), "SHOW %d/15  -  CROWD GOALS", run.set * 3 + run.song + 1);
+        game_set_goals(3, run.goal, run.share, card, where);
     }
     run.hype = 0;
     run.playing = true;
@@ -344,11 +370,10 @@ static void run_start_song(int k)
 // a song's over (or failed): stars, the goal, on to the store - or the run's end
 static void run_after(const Result * r)
 {
+    int met_mask = rogue_on ? game_goals_met() : 0;     // (before the goals are taken off)
     run_unapply();
     rogue_on = false;
     run.playing = false;
-    char goal[64];
-    run_goal_text(goal, sizeof(goal));
     bool failed = r->failed;
     if (failed && run.cons[0] > 0) {
         run.cons[0]--;
@@ -364,28 +389,23 @@ static void run_after(const Result * r)
         run_save();
         return;
     }
-    int got = r->failed ? 0 : r->stars;
-    bool met = false;
-    if (!r->failed) {
-        int pct = r->notes_total ? r->notes_hit * 100 / r->notes_total : 0;
-        met = run.goal == 0 ? r->best_streak >= run.goal_n
-              : run.goal == 1 ? pct >= run.goal_n
-              : run.goal == 2 ? r->stars >= run.goal_n
-              : run.goal == 3 ? r->sp_total > 0 && r->sp_hit == r->sp_total
-                              : r->notes_total - r->notes_hit <= run.goal_n;
-    }
-    int bonus = met ? 3 + run.size / 2 : 0;
-    run.stars += got + bonus;
-    run.earned += got + bonus;
+    // Stage Tour's sums: the performance (two a star), five a goal met
+    int perf = r->failed ? 0 : (r->stars > 5 ? 5 : r->stars) * 2 + (r->stars >= 6 ? 2 : 0);
+    int goals = r->failed ? 0 : __builtin_popcount(met_mask & 7);
+    run.stars += perf + goals * 5;
+    run.earned += perf + goals * 5;
+    run.score_total += r->score;
     if (r->score > run.best_score)
         run.best_score = r->score;
     if (!run.last[0] || !strstr(run.last, "Shield"))
-        snprintf(run.last, sizeof(run.last), "+%d stars%s%s", got + bonus, met ? "  -  Crowd Goal met: " : "  -  Crowd Goal missed: ",
-                 goal);
+        snprintf(run.last, sizeof(run.last), "Performance +%d   Crowd Goals %d/3 +%d   =  +%d stars", perf, goals, goals * 5,
+                 perf + goals * 5);
     else
         run.last[0] = 0;
+    bool set_done = false;
     if (++run.song >= 3) {
         run.song = 0;
+        set_done = true;
         if (++run.set >= RUN_SETS) {
             run.on = false;
             run.won = true;
@@ -400,7 +420,90 @@ static void run_after(const Result * r)
     run.shop = true;
     run.view = 1;
     run.row = 0;
+    if (set_done) {
+        // the boss beaten: a reward first, picked from three (a pedal for nothing, stars, a shield)
+        int tries = 0;
+        do
+            run.reward_pedal = (int)(run_rand() % RP_COUNT);
+        while (run_owns(run.reward_pedal) && ++tries < 40);
+        run.view = 5;
+    }
     run_save();
+}
+
+// a song's intensity on a part, Stage Tour's five: density, peak, long notes, chords, rhythms (0..1 each) and a
+// rating out of 10; worked out once a song (its chart read)
+static bool song_radar(const Song * s, int part, int diff, float out[5], float * rating)
+{
+    static char for_folder[3][200];
+    static float cache[3][6];
+    static int slot_next;
+    for (int k = 0; k < 3; k++)
+        if (!strcmp(for_folder[k], s->folder)) {
+            memcpy(out, cache[k], sizeof(float) * 5);
+            *rating = cache[k][5];
+            return true;
+        }
+    char path[600];
+    snprintf(path, sizeof(path), "%s/notes.vhc", s->folder);
+    Chart * c = chart_load(path);
+    if (!c)
+        return false;
+    const Part * pt = chart_part(c, part, diff);
+    for (int p = 0; !pt && p < PART_COUNT; p++)
+        pt = chart_part(c, p, diff);
+    if (!pt || pt->note_count < 8) {
+        chart_free(c);
+        return false;
+    }
+    int n = pt->note_count, longs = 0, chords = 0, peak = 0;
+    double t0 = pt->notes[0].time / 1e6, t1 = pt->notes[n - 1].time / 1e6, gsum = 0, gsq = 0;
+    for (int i = 0, j = 0; i < n; i++) {
+        longs += pt->notes[i].len > 0;
+        chords += __builtin_popcount(pt->notes[i].frets & 0x1f) > 1;
+        while (pt->notes[i].time - pt->notes[j].time > 2000000)
+            j++;
+        peak = i - j + 1 > peak ? i - j + 1 : peak;
+        if (i) {
+            double g = (pt->notes[i].time - pt->notes[i - 1].time) / 1e6;
+            gsum += g, gsq += g * g;
+        }
+    }
+    double len = t1 - t0 > 1 ? t1 - t0 : 1, mg = gsum / (n - 1), sd = sqrt(fmax(0, gsq / (n - 1) - mg * mg));
+    float v[5] = {(float)fmin(1, n / len / 9.0), (float)fmin(1, peak / 2.0 / 16.0), (float)fmin(1, longs * 2.5 / n),
+                  (float)fmin(1, chords * 2.0 / n), (float)fmin(1, sd / (mg + 1e-6) / 1.6)};
+    float r = (v[0] * 0.35f + v[1] * 0.3f + v[2] * 0.1f + v[3] * 0.15f + v[4] * 0.1f) * 10;
+    chart_free(c);
+    int k = slot_next++ % 3;
+    snprintf(for_folder[k], sizeof(for_folder[k]), "%s", s->folder);
+    memcpy(cache[k], v, sizeof(v));
+    cache[k][5] = r;
+    memcpy(out, v, sizeof(v));
+    *rating = r;
+    return true;
+}
+
+static void draw_radar(float cx, float cy, float rad, const float v[5])
+{
+    gfx_tex(NULL);
+    const float uv[4][2] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
+    for (int ring = 1; ring >= 0; ring--)
+        for (int k = 0; k < 5; k++) {
+            float a0 = -1.5708f + k * 1.2566f, a1 = -1.5708f + (k + 1) * 1.2566f, rr = ring ? rad : rad * 0.5f;
+            uint32_t c = ring ? RGBA(255, 255, 255, 40) : RGBA(255, 255, 255, 20);
+            const float q[4][3] = {{cx, cy, 0}, {cx + cosf(a0) * rr, cy + sinf(a0) * rr, 0}, {cx + cosf(a1) * rr, cy + sinf(a1) * rr, 0}, {cx, cy, 0}};
+            const uint32_t cc[4] = {c, c, c, c};
+            gfx_quad(q, uv, cc);
+        }
+    for (int k = 0; k < 5; k++) {
+        int k2 = (k + 1) % 5;
+        float a0 = -1.5708f + k * 1.2566f, a1 = -1.5708f + k2 * 1.2566f;
+        float r0 = rad * (0.12f + 0.88f * v[k]), r1 = rad * (0.12f + 0.88f * v[k2]);
+        uint32_t c = RGBA(120, 190, 255, 190);
+        const float q[4][3] = {{cx, cy, 0}, {cx + cosf(a0) * r0, cy + sinf(a0) * r0, 0}, {cx + cosf(a1) * r1, cy + sinf(a1) * r1, 0}, {cx, cy, 0}};
+        const uint32_t cc[4] = {c, c, c, c};
+        gfx_quad(q, uv, cc);
+    }
 }
 
 static void rogue_enter(void)
@@ -411,7 +514,7 @@ static void rogue_enter(void)
     }
     run_load();
     runrec_io(false);
-    run.view = run.on ? (run.shop ? 1 : 0) : 2;
+    run.view = run.on ? (run.shop == 2 ? 5 : run.shop ? 1 : 0) : 2;
     run.setup_step = 0;
     run.row = 0;
     tour_on = false;
@@ -514,7 +617,7 @@ static void rogue_screen(void)
                 for (int k = 0; k < RUN_SLOTS; k++)
                     run.pedal[k] = -1;
                 run.pedal[0] = sig;
-                run.stars = 6;
+                run.stars = 10;
                 run.cons[0] = run.size == 0 ? 1 : 0;      // (Debut Act: an Encore Shield to start)
                 run.on = true;
                 run_deal();
@@ -591,15 +694,78 @@ static void rogue_screen(void)
         return;
     }
     run_header();
+    if (run.view == 5) {
+        if (repeat & (BTN_UP | BTN_DOWN)) {
+            run.row = (run.row + (repeat & BTN_UP ? 2 : 1)) % 3;
+            ui_sound(SND_UI_MOVE);
+        }
+        if (pressed & BTN_CROSS) {
+            int slot = -1;
+            for (int k = 1; k < RUN_SLOTS && slot < 0; k++)
+                if (run.pedal[k] < 0)
+                    slot = k;
+            if (run.row == 0 && slot < 0) {
+                say("Your pedalboard's full: take another reward");
+                ui_sound(SND_UI_BACK);
+            } else {
+                if (run.row == 0)
+                    run.pedal[slot] = run.reward_pedal;
+                else if (run.row == 1)
+                    run.stars += 15 + 2 * run.set, run.earned += 15 + 2 * run.set;
+                else
+                    run.cons[0]++;
+                ui_sound(SND_UI_SELECT);
+                run.view = 1, run.row = 0;
+                run_save();
+            }
+        }
+        panel(150, 120, 660, 340);
+        snprintf(t, sizeof(t), "SET %d CLEARED!", run.set);
+        font_draw_shadow(res.title, t, SCREEN_W / 2, 132, 40, RGBA(255, 215, 80, 255), ALIGN_CENTER);
+        font_draw(res.ui, "The boss is beaten. Pick your reward:", SCREEN_W / 2, 184, 20, RGBA(220, 215, 205, 255), ALIGN_CENTER);
+        for (int i = 0; i < 3; i++) {
+            float y = 226 + i * 64;
+            bool on = i == run.row;
+            if (on)
+                select_bar(190, y - 6, 580, 56, WHITE);
+            if (i == 0) {
+                snprintf(t, sizeof(t), "Free pedal: %s", rpedal[run.reward_pedal].name);
+                font_draw_fit(res.ui, t, 214, y, 24, 520, on ? WHITE : RGBA(220, 215, 205, 255), ALIGN_LEFT);
+                snprintf(t, sizeof(t), "%s%s%s", rpedal[run.reward_pedal].up, rpedal[run.reward_pedal].down[0] ? ", but " : "",
+                         rpedal[run.reward_pedal].down);
+                font_draw_fit(res.ui, t, 214, y + 28, 15, 520, RGBA(190, 190, 195, 255), ALIGN_LEFT);
+            } else if (i == 1) {
+                snprintf(t, sizeof(t), "%d stars", 15 + 2 * run.set);
+                font_draw_fit(res.ui, t, 214, y + 10, 24, 520, on ? WHITE : RGBA(255, 215, 90, 255), ALIGN_LEFT);
+            } else {
+                font_draw_fit(res.ui, "Encore Shield", 214, y, 24, 520, on ? WHITE : RGBA(180, 230, 255, 255), ALIGN_LEFT);
+                font_draw_fit(res.ui, rcons[0].what, 214, y + 28, 15, 520, RGBA(190, 190, 195, 255), ALIGN_LEFT);
+            }
+        }
+        static const char * help[] = {"btn_cross", "Take it", "btn_up", "Choose"};
+        help_bar(help, 4);
+        gfx_end();
+        return;
+    }
     if (run.view == 1) {
         // the store: three pedals, a consumable, selling; X buys, Square sells the pedal in the slot picked
-        int n = 5;      // 3 pedals, the consumable, "on to the next song"
+        int n = 6;      // 3 pedals, the consumable, refresh, "on to the next song"
         if (repeat & (BTN_UP | BTN_DOWN)) {
             run.row = (run.row + (repeat & BTN_UP ? n - 1 : 1)) % n;
             ui_sound(SND_UI_MOVE);
         }
         if (pressed & BTN_CROSS) {
-            if (run.row == 4 || (pressed & 0)) {
+            if (run.row == 4) {
+                // new items for 5 stars (Stage Tour's "refresh items")
+                if (run.stars < 5)
+                    say("Not enough stars"), ui_sound(SND_UI_BACK);
+                else {
+                    run.stars -= 5;
+                    run_restock();
+                    ui_sound(SND_UI_SELECT);
+                    run_save();
+                }
+            } else if (run.row == 5) {
                 ui_sound(SND_UI_SELECT);
                 run.shop = false, run.view = 0, run.row = 0;
                 run_save();
@@ -659,10 +825,10 @@ static void rogue_screen(void)
         if (run.last[0])
             font_draw_fit(res.ui, run.last, 304, 152, 16, 520, RGBA(150, 230, 150, 255), ALIGN_CENTER);
         for (int i = 0; i < n; i++) {
-            float y = 180 + i * 54;
+            float y = 176 + i * 47;
             bool on = i == run.row;
             if (on)
-                select_bar(40, y - 4, 528, 48, WHITE);
+                select_bar(40, y - 4, 528, 43, WHITE);
             if (i < 3) {
                 int pd = run.offer[i];
                 if (pd < 0) {
@@ -684,6 +850,9 @@ static void rogue_screen(void)
                 font_draw_fit(res.ui, rcons[c].what, 60, y + 24, 14, 420, RGBA(190, 190, 195, 255), ALIGN_LEFT);
                 snprintf(t, sizeof(t), "%d", rcons[c].cost);
                 font_draw(res.ui, t, 540, y + 8, 22, run.stars >= rcons[c].cost ? RGBA(255, 215, 80, 255) : RGBA(160, 90, 80, 255), ALIGN_RIGHT);
+            } else if (i == 4) {
+                font_draw_fit(res.ui, "Refresh items", 60, y + 8, 22, 300, on ? WHITE : RGBA(200, 200, 210, 255), ALIGN_LEFT);
+                font_draw(res.ui, "5", 540, y + 8, 22, run.stars >= 5 ? RGBA(255, 215, 80, 255) : RGBA(160, 90, 80, 255), ALIGN_RIGHT);
             } else
                 font_draw_shadow(res.title, "ON TO THE NEXT SONG", 304, y + 6, 26, on ? WHITE : RGBA(220, 215, 205, 255), ALIGN_CENTER);
         }
@@ -736,7 +905,15 @@ static void rogue_screen(void)
         char up[128];
         upper(up, sizeof(up), s->name);
         font_draw_fit(res.title, up, 98, y + 6, 26, 460, on ? WHITE : RGBA(230, 225, 215, 255), ALIGN_LEFT);
-        font_draw_fit(res.ui, s->artist, 100, y + 34, 18, 460, on ? RGBA(255, 220, 150, 255) : RGBA(170, 170, 175, 255), ALIGN_LEFT);
+        font_draw_fit(res.ui, s->artist, 100, y + 34, 18, 380, on ? RGBA(255, 220, 150, 255) : RGBA(170, 170, 175, 255), ALIGN_LEFT);
+        // its intensity, Stage Tour's radar, and the rating out of ten
+        float rv[5], rating;
+        if (song_radar(s, run.arcade ? PART_GUITAR : run.part, run.diff, rv, &rating)) {
+            draw_radar(500, y + 30, 25, rv);
+            snprintf(t, sizeof(t), "%.1f", rating);
+            font_draw_shadow(res.title, t, 566, y + 16, 26, rating >= 7 ? RGBA(255, 120, 90, 255) : rating >= 4 ? RGBA(255, 215, 90, 255)
+                                                                                                    : RGBA(140, 230, 140, 255), ALIGN_RIGHT);
+        }
     }
     // the debuffs and the goal
     float y = 396;
@@ -750,10 +927,17 @@ static void rogue_screen(void)
         font_draw_fit(res.ui, t, 40, y, 18, 540, RGBA(255, 130, 110, 255), ALIGN_LEFT);
         y += 24;
     }
-    char goal[64];
-    run_goal_text(goal, sizeof(goal));
-    snprintf(t, sizeof(t), "Crowd Goal: %s  (+%d stars)", goal, 3 + run.size / 2);
-    font_draw_fit(res.ui, t, 40, y, 18, 540, RGBA(150, 220, 255, 255), ALIGN_LEFT);
+    // the three Crowd Goals, under the pedals: 5 stars each
+    font_draw(res.ui, "CROWD GOALS", 610, 318, 18, RGBA(200, 195, 185, 255), ALIGN_LEFT);
+    for (int k = 0; k < 3; k++) {
+        char goal[80];
+        run_goal_text(k, goal, sizeof(goal));
+        float gy = 342 + k * 40;
+        gfx_rect(610, gy, 300, 36, RGBA(0, 0, 0, 120));
+        gfx_rect(610, gy, 4, 36, RGBA(110, 190, 255, 255));
+        font_draw_fit(res.ui, goal, 622, gy + 9, 15, 236, WHITE, ALIGN_LEFT);
+        font_draw(res.ui, "+5", 900, gy + 8, 18, RGBA(255, 215, 80, 255), ALIGN_RIGHT);
+    }
     if (run.cons[0] || run.hype) {
         snprintf(t, sizeof(t), "%s%s%s", run.cons[0] ? "Encore Shield ready" : "", run.cons[0] && run.hype ? "   " : "",
                  run.hype ? "Hype: full Star Power" : "");

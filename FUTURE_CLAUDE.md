@@ -2501,3 +2501,11 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
 - Lyrics: the spoken marks (# ^ $) taken out wherever they stand in a syllable ("al#-" showed "al#ways").
 - Recording the user's Stage Tour play (they asked): wf-recorder installed (pacman); scratch strec.sh watches for
   StageTour.exe for 3 h and records eDP-1 at 30 fps on the Intel VA-API encoder to ~/Videos/stagetour-rec/.
+- Tour, from the user's own Stage Tour run (recorded, ~/Videos/stagetour-rec): three Crowd Goals a song, 5 stars each,
+  live on the right (game_set_goals / game_goals_met: streak, notes hit, phrases finished, Star Power notes, score
+  without Star Power, misses at most; shares of the song worked into counts once its chart's known; G.sp_notes_hit,
+  G.score_nosp); performance pays 2 stars a star (+2 for gold); prices doubled (Stage Tour's scale), start 10 stars;
+  the store's "Refresh items" for 5; a set cleared offers a free pedal / 15+2*set stars / an Encore Shield; four more
+  pedals (Metronome, Sustainer, Booster, Feedback; 18 in all); each track's intensity on the hub (Stage Tour's radar:
+  density, peak, long notes, chords, rhythms; a rating out of 10, song_radar()). Stage Tour's Do Me Like That: 1057
+  notes on 4-Lane, 1077 on 5-Lane in 3:33 (~5 n/s).

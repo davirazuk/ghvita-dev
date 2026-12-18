@@ -195,6 +195,8 @@ static struct {
     bool paused, failed, done;
     int my_stem;
     int sp_lost;                // Star Power phrases broken so far
+    int sp_notes_hit;           // notes hit inside Star Power phrases
+    double score_nosp;          // the score made outside Star Power
     bool arcade;                // Arcade: the notes are arc_notes, each from the band's part arc_src[] says
     Note * arc_notes;
     Range * arc_sp;             // (Arcade: the Star Power phrases that still have notes in them)
@@ -6974,7 +6976,8 @@ static void reset_judging(void)
     G.score = 0;
     G.vox_points = 0;
     G.vox_good = G.vox_graded = 0;
-    G.streak = G.best_streak = G.hits = G.misses = G.overhits = G.sp_hit = G.sp_lost = 0;
+    G.streak = G.best_streak = G.hits = G.misses = G.overhits = G.sp_hit = G.sp_lost = G.sp_notes_hit = 0;
+    G.score_nosp = 0;
     G.off_sum = G.off_sq = 0;
     G.off_n = 0;
     G.early = G.on_time = G.late = 0;
@@ -7555,64 +7558,148 @@ static bool arcade_build(int diff, int four)
     return true;
 }
 
-// a Tour run's song: its Crowd Goal shown live, its debuffs on a card as it starts (main.c's run sets them)
+// a Tour run's song: its three Crowd Goals live on the right (Stage Tour's way), its debuffs on a card as it starts
+// (main.c's run sets them). A goal: its kind and its share of the song (turned into a count once the chart's known)
+enum { RG_STREAK, RG_NOTES, RG_PHRASES, RG_SPNOTES, RG_NOSP, RG_MISSES, RG_KINDS };
 static struct {
-    int type, n;                // as run.goal: 0 streak, 1 percent, 2 stars, 3 every phrase, 4 misses at most; -1 none
-    char card[120];             // "BOSS  Hyperspeed, Lefty flip" or ""
-    char where[48];             // "SET 2  SONG 3"
-} rgoal = {-1, 0, "", ""};
+    int n;                      // goals (0: none)
+    int kind[3];
+    float share[3];             // of the notes, the phrases, the base score; RG_MISSES: the count itself
+    int need[3];                // the count, worked out on the song
+    char card[120];
+    char where[48];
+} rgoal;
 
-void game_set_goal(int type, int n, const char * card, const char * where)
+void game_set_goals(int n, const int * kind, const float * share, const char * card, const char * where)
 {
-    rgoal.type = type, rgoal.n = n;
+    rgoal.n = n < 0 ? 0 : n > 3 ? 3 : n;
+    for (int k = 0; k < rgoal.n; k++)
+        rgoal.kind[k] = kind[k], rgoal.share[k] = share[k], rgoal.need[k] = 0;
     snprintf(rgoal.card, sizeof(rgoal.card), "%s", card ? card : "");
     snprintf(rgoal.where, sizeof(rgoal.where), "%s", where ? where : "");
 }
 
+static int rgoal_need(int k)
+{
+    if (rgoal.need[k] > 0 || !G.part)
+        return rgoal.need[k];
+    int notes = G.part->note_count, ph = G.part->sp_count, spn = 0;
+    for (int i = 0; G.phrase && i < notes; i++)
+        spn += G.phrase[i] >= 0;
+    float sh = rgoal.share[k];
+    int v = 1;
+    switch (rgoal.kind[k]) {
+    case RG_STREAK: v = (int)(notes * sh); break;
+    case RG_NOTES: v = (int)(notes * sh); break;
+    case RG_PHRASES: v = (int)(ph * sh + 0.5f); break;
+    case RG_SPNOTES: v = (int)(spn * sh); break;
+    case RG_NOSP: v = (int)(G.base_score * sh / 100) * 100; break;
+    default: v = (int)sh; break;
+    }
+    rgoal.need[k] = v < 1 ? 1 : v;
+    if (rgoal.kind[k] == RG_MISSES)
+        rgoal.need[k] = (int)sh;
+    if (rgoal.kind[k] == RG_PHRASES && ph == 0)
+        rgoal.kind[k] = RG_NOTES, rgoal.need[k] = (int)(notes * 0.8f);      // (no phrases in the chart: notes instead)
+    if (rgoal.kind[k] == RG_SPNOTES && spn == 0)
+        rgoal.kind[k] = RG_STREAK, rgoal.need[k] = (int)(notes * 0.25f);
+    return rgoal.need[k];
+}
+
+// how far goal k has got (have / need), met for good, or gone for good
+static void rgoal_state(int k, int * have, int * need, bool * met, bool * lost)
+{
+    *need = rgoal_need(k);
+    *lost = false;
+    switch (rgoal.kind[k]) {
+    case RG_STREAK: *have = G.best_streak > G.streak ? G.best_streak : G.streak; break;
+    case RG_NOTES: *have = G.hits; break;
+    case RG_PHRASES: *have = G.sp_hit; break;
+    case RG_SPNOTES: *have = G.sp_notes_hit; break;
+    case RG_NOSP: *have = (int)G.score_nosp; break;
+    default:
+        *have = G.misses;
+        *lost = G.misses > *need;
+        *met = !*lost && G.t > G.last_note_end;
+        return;
+    }
+    *met = *have >= *need;
+    if (!*met && G.part) {
+        // can't be got any more: the notes left can't make it
+        int left = 0;
+        for (int i = G.first; i < G.part->note_count; i++)
+            left += G.state[i] == PENDING;
+        if ((rgoal.kind[k] == RG_NOTES && *have + left < *need) || (rgoal.kind[k] == RG_STREAK && G.streak + left < *need &&
+                                                                     G.best_streak < *need))
+            *lost = true;
+    }
+}
+
+int game_goals_met(void)
+{
+    int m = 0;
+    for (int k = 0; k < rgoal.n; k++) {
+        int have, need;
+        bool met, lost;
+        rgoal_state(k, &have, &need, &met, &lost);
+        if (rgoal.kind[k] == RG_MISSES)
+            met = G.misses <= need;
+        m |= met ? 1 << k : 0;
+    }
+    return m;
+}
+
+const char * game_goal_text(int k, char * t, int size)
+{
+    int have, need;
+    bool met, lost;
+    rgoal_state(k, &have, &need, &met, &lost);
+    switch (rgoal.kind[k]) {
+    case RG_STREAK: snprintf(t, size, "A %d note streak", need); break;
+    case RG_NOTES: snprintf(t, size, "Hit %d notes", need); break;
+    case RG_PHRASES: snprintf(t, size, "Finish %d Star Power phrase%s", need, need == 1 ? "" : "s"); break;
+    case RG_SPNOTES: snprintf(t, size, "Hit %d Star Power notes", need); break;
+    case RG_NOSP: snprintf(t, size, "Score %d without Star Power", need); break;
+    default: snprintf(t, size, "No more than %d misses", need); break;
+    }
+    return t;
+}
+
 static int stars_for(double score);
 
-// the run's goal under the song's progress, live: how far it's got, green once it's met, red once it can't be
+// the run's goals down the right, live: a bar each, DONE! once met, red once it can't be
 static void draw_run_goal(void)
 {
-    if (rgoal.type < 0 || G.sing || duo.on || plat_below() > 0)
+    if (!rgoal.n || G.sing || duo.on || plat_below() > 0)
         return;
-    char t[96];
-    int judged = G.hits + G.misses;
-    int pct = judged ? G.hits * 100 / judged : 100;
-    bool met = false, lost = false;
-    switch (rgoal.type) {
-    case 0:
-        met = G.best_streak >= rgoal.n;
-        snprintf(t, sizeof(t), "STREAK  %d / %d", G.streak > G.best_streak ? G.streak : (met ? G.best_streak : G.streak), rgoal.n);
-        break;
-    case 1:
-        snprintf(t, sizeof(t), "NOTES  %d%% / %d%%", pct, rgoal.n);
-        met = G.t > G.last_note_end && pct >= rgoal.n;
-        lost = G.part && G.part->note_count && (G.part->note_count - G.misses) * 100 / G.part->note_count < rgoal.n;
-        break;
-    case 2: {
-        int st = stars_for(G.score);
-        snprintf(t, sizeof(t), "STARS  %d / %d", st > 5 ? 5 : st, rgoal.n);
-        met = st >= rgoal.n;
-        break;
+    const float w = 230, x = SCREEN_W - w - 12;
+    float y = 290 - rgoal.n * 30;
+    if (rgoal.where[0])
+        font_draw_shadow(res.ui, rgoal.where, x + w, y - 22, 15, RGBA(220, 215, 205, 255), ALIGN_RIGHT);
+    for (int k = 0; k < rgoal.n; k++) {
+        int have, need;
+        bool met, lost;
+        rgoal_state(k, &have, &need, &met, &lost);
+        char t[80];
+        game_goal_text(k, t, sizeof(t));
+        float h = 56;
+        gfx_rect(x, y, w, h, met ? RGBA(20, 80, 170, 225) : RGBA(14, 16, 22, 210));
+        gfx_rect(x, y, w, 2, met ? RGBA(120, 190, 255, 255) : lost ? RGBA(230, 70, 60, 255) : RGBA(90, 92, 100, 255));
+        font_draw_fit(res.ui, t, x + w / 2, y + 5, 15, w - 16, WHITE, ALIGN_CENTER);
+        if (met)
+            font_draw_shadow(res.title, "DONE!", x + w - 10, y + 24, 24, WHITE, ALIGN_RIGHT);
+        else {
+            float f = need > 0 ? (float)have / need : 0;
+            f = f < 0 ? 0 : f > 1 ? 1 : f;
+            if (rgoal.kind[k] == RG_MISSES)
+                f = need > 0 ? 1 - (float)have / (need + 1) : 0;
+            gfx_rect(x + 10, y + 28, w - 20, 9, RGBA(40, 42, 48, 255));
+            gfx_rect(x + 10, y + 28, (w - 20) * f, 9, lost ? RGBA(200, 60, 50, 255) : RGBA(250, 190, 60, 255));
+            snprintf(t, sizeof(t), "%d/%d", have > need && rgoal.kind[k] != RG_MISSES ? need : have, need);
+            font_draw(res.ui, t, x + w - 10, y + 39, 13, lost ? RGBA(255, 130, 110, 255) : RGBA(220, 220, 225, 255), ALIGN_RIGHT);
+        }
+        y += h + 6;
     }
-    case 3:
-        snprintf(t, sizeof(t), "STAR POWER PHRASES  %d / %d", G.sp_hit, G.part ? G.part->sp_count : 0);
-        met = G.part && G.sp_hit >= G.part->sp_count && G.part->sp_count > 0;
-        lost = G.sp_lost > 0;
-        break;
-    default:
-        snprintf(t, sizeof(t), "MISSES  %d / %d at most", G.misses, rgoal.n);
-        lost = G.misses > rgoal.n;
-        met = !lost && G.t > G.last_note_end;
-        break;
-    }
-    float x = 12, y = 162, w = fmaxf(font_width(res.ui, t, 17), font_width(res.ui, rgoal.where[0] ? rgoal.where : "CROWD GOAL", 14)) + 24;
-    uint32_t edge = met ? RGBA(110, 230, 120, 255) : lost ? RGBA(240, 80, 60, 255) : RGBA(120, 200, 255, 255);
-    gfx_rect(x, y, w, 46, RGBA(0, 0, 0, 150));
-    gfx_rect(x, y, 3, 46, edge);
-    font_draw(res.ui, rgoal.where[0] ? rgoal.where : "CROWD GOAL", x + 12, y + 3, 14, RGBA(190, 185, 175, 255), ALIGN_LEFT);
-    font_draw(res.ui, t, x + 12, y + 21, 17, met ? RGBA(150, 240, 150, 255) : lost ? RGBA(255, 130, 110, 255) : WHITE, ALIGN_LEFT);
     // the boss's card as the song starts
     if (rgoal.card[0] && G.t < 4) {
         float a = G.t < 3 ? 1 : (float)(4 - G.t);
@@ -9181,7 +9268,14 @@ static void hit_note(int i)
             sp->col = G.sp_active ? lane_colour[5] : lane_colour[lane_art(l)];
         }
     }
-    G.score += 50 * frets_count(n->frets) * multiplier() * gmods.score_k;
+    {
+        double add = 50 * frets_count(n->frets) * multiplier() * gmods.score_k;
+        G.score += add;
+        if (!G.sp_active)
+            G.score_nosp += add;            // (a Tour goal: score without Star Power)
+        if (G.phrase && G.phrase[i] >= 0)
+            G.sp_notes_hit++;               // (and notes hit in Star Power phrases)
+    }
     if (G.beat_best && G.score > G.beat_best && !G.autoplay) {
         // past your best on this chart, mid-song
         G.beat_best = 0;
