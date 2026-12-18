@@ -9161,7 +9161,9 @@ static bool press_note(int lane)
             continue;
         // no mashing, as Guitar Hero has it: a fret down above the note's highest one (a chord's too) and it isn't
         // played; frets below may rest where they are. All five held at once plays only orange
-        if (!G.drums && !(n->frets & FRET_OPEN)) {
+        // (Arcade plays as Flash and Stage Tour's: buttons pressed, two hands - a button held on the other hand never
+        // stops a note, each of a chord's notes is its own press, whenever in the window)
+        if (!G.drums && !G.arcade && !(n->frets & FRET_OPEN)) {
             uint32_t ringing = 0;           // (a sustain still ringing above isn't a mash)
             for (int k = 0; k < MAX_SUS; k++)
                 if (G.sus[k].note >= 0)
@@ -9182,12 +9184,12 @@ static bool press_note(int lane)
         }
         // a chord's keys come down together: a key pressed long after the others starts it again from the frets
         // still held (a slow roll across the keys isn't a chord)
-        if (G.got[i] && G.got_t && G.t - G.got_t[i] > CHORD_SPREAD)
+        if (G.got[i] && G.got_t && G.t - G.got_t[i] > CHORD_SPREAD && !G.arcade)
             G.got[i] = G.drums ? 0 : (uint8_t)(G.held & n->frets & ~bit);
         if (!G.got[i] && G.got_t)
             G.got_t[i] = (float)G.t;
         // the fingers already down count: a repeated chord needs just one key pressed again
-        G.got[i] |= bit | (G.drums ? 0 : G.held & n->frets);
+        G.got[i] |= bit | (G.drums || G.arcade ? 0 : G.held & n->frets);
         if (G.drums && cfg.drum_hits)
             pad_sound(lane, n, 0.5f);
         if (chord_done(G.got[i], n->frets)) {
@@ -9658,7 +9660,8 @@ static void judge(uint32_t pressed_lanes, uint32_t let_go)
     // a fret let go in the same frame as another comes down: the lift first, judged on what was held before the new
     // press, as a hand on a fast run makes them (red lifted onto green as yellow lands for the note after). Taken the
     // other way round, yellow was the top fret held, green's pull-off never came, and it was a miss at any timing
-    if (let_go && pressed_lanes && !G.drums && !G.autoplay) {
+    // (Arcade: a lift plays nothing, held buttons play nothing - every note is pressed, as in Flash and Stage Tour)
+    if (let_go && pressed_lanes && !G.drums && !G.autoplay && !G.arcade) {
         uint32_t keep = G.held;
         G.held &= ~pressed_lanes;
         pull_off();
@@ -9669,9 +9672,9 @@ static void judge(uint32_t pressed_lanes, uint32_t let_go)
             G.press_t[lane] = G.t;
             press_lane(lane);
         }
-    if (let_go && !G.drums && !G.autoplay)
+    if (let_go && !G.drums && !G.autoplay && !G.arcade)
         pull_off();
-    if (!G.drums && !G.autoplay && !G.vocal)
+    if (!G.drums && !G.autoplay && !G.vocal && !G.arcade)
         anchored_note();
     // rolls and tremolos go by as they're kept going, each gem on the line
     for (int i = G.first; G.roll && i < p->note_count && p->notes[i].time / 1e6 <= G.t; i++) {
@@ -11066,8 +11069,75 @@ static void draw_zones(void)
 static void lay(float x, float y, float z, float w, float d, const Sprite * s, uint32_t c);
 static void lay_cup(float x, float y, float z, float w, float d, const Sprite * s, uint32_t c);
 
+// Stage Tour's strike line: a flat rounded pad a lane, dark inside a ring of the lane's colour; pressed, it fills
+// with the colour (128 x 64 lying on the neck, as the cups' art does). Drawn here, a pair per lane colour
+static Sprite st_pad_sprite[2][6];
+static const Sprite * st_pad(int c, bool lit)
+{
+    static bool made;
+    if (!made) {
+        made = true;
+        static uint8_t px[128 * 64 * 4];
+        for (int on = 0; on < 2; on++)
+            for (int k = 0; k < 6; k++) {
+                uint32_t lc = lane_colour[k];
+                float cc[3] = {(lc & 255) / 255.0f, (lc >> 8 & 255) / 255.0f, (lc >> 16 & 255) / 255.0f};
+                for (int y = 0; y < 64; y++)
+                    for (int x = 0; x < 128; x++) {
+                        float acc[4] = {0, 0, 0, 0};
+                        for (int sy = 0; sy < 4; sy++)
+                            for (int sx = 0; sx < 4; sx++) {
+                                // a rounded rectangle: its distance in from the edge (corner radius 22 of 128 x 64)
+                                float fx = x + (sx + 0.5f) / 4, fy = y + (sy + 0.5f) / 4;
+                                float hx = 60, hy = 28, r = 22;
+                                float qx = fabsf(fx - 64) - (hx - r), qy = fabsf(fy - 32) - (hy - r);
+                                float out = sqrtf(fmaxf(qx, 0) * fmaxf(qx, 0) + fmaxf(qy, 0) * fmaxf(qy, 0)) + fminf(fmaxf(qx, qy), 0) - r;
+                                float rgb[3], al;
+                                if (out > 0)
+                                    continue;
+                                if (out > -7) {
+                                    // the ring: the colour, a lighter line along its top
+                                    float e = out > -2.5f ? 0.8f : 1.05f + (fy < 32 ? 0.15f : 0);
+                                    for (int c3 = 0; c3 < 3; c3++)
+                                        rgb[c3] = fminf(1, cc[c3] * e + (out > -2.5f ? 0 : 0.08f));
+                                    al = 1;
+                                } else if (on) {
+                                    float g = 0.55f + 0.35f * (1 + out / 30);
+                                    for (int c3 = 0; c3 < 3; c3++)
+                                        rgb[c3] = fminf(1, cc[c3] * g + 0.25f);
+                                    al = 1;
+                                } else {
+                                    float g = 0.09f + 0.03f * (fy / 64);
+                                    rgb[0] = rgb[1] = g, rgb[2] = g + 0.015f;
+                                    al = 0.92f;
+                                }
+                                acc[0] += rgb[0] * al, acc[1] += rgb[1] * al, acc[2] += rgb[2] * al, acc[3] += al;
+                            }
+                        uint8_t * o = &px[(y * 128 + x) * 4];
+                        for (int c3 = 0; c3 < 3; c3++)
+                            o[c3] = (uint8_t)(acc[3] > 0 ? fminf(1, acc[c3] / acc[3]) * 255 : 0);
+                        o[3] = (uint8_t)(acc[3] / 16 * 255);
+                    }
+                Tex * t = tex_rgba(px, 128, 64, TEX_MIPMAP);
+                st_pad_sprite[on][k] = (Sprite){t, 0, 0, 1, 1, 128, 64};
+            }
+    }
+    const Sprite * sp = &st_pad_sprite[lit ? 1 : 0][c < 0 || c > 5 ? 0 : c];
+    return sp->tex ? sp : NULL;
+}
+
 static void draw_cups(bool caps)
 {
+    if (st_look()) {
+        // Stage Tour's pads, lit while held
+        for (int l = 0; l < G.lanes; l++) {
+            bool held = G.held & (1 << l);
+            const Sprite * pad = st_pad(lane_art(l), held);
+            if (pad && (!caps || held))
+                lay_cup(lane_x(l), caps ? 0.02f : 0.015f, 0, 1.0f, 0.84f, pad, WHITE);
+        }
+        return;
+    }
     const float cw = 1.02f, cup_d = 0.84f;        // 128x64 art lying on the neck: 2.9 to 1 on the screen, as World Tour's
     for (int l = 0; l < G.lanes; l++) {
         char name[16];
@@ -12423,6 +12493,7 @@ static void draw_song_top(void)
         for (int k = 0; k < 5; k++) {
             float x = x0 + k * (sz + 4);
             gfx_sprite(off, x, y0, sz, sz, WHITE);
+            gfx_sprite(on, x, y0, sz, sz, RGBA(255, 255, 255, 60));     // (the empty ones read as stars, not holes)
             if (k < st || st >= 6)
                 gfx_sprite(on, x, y0, sz, sz, WHITE);
             else if (k == st && part > 0)

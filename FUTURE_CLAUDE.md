@@ -2399,3 +2399,14 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
   arcade mode"): Stage Tour's look (board, button gems, solid sustains, no strings, + a stars/time meter in the top
   corner) is now Options > Highway > "Stage Tour look": Off (default, cfg.st_look 0) / In Arcade / Always (st_look()).
   Arcade plays on the game's own highway unless picked.
+- Arcade judging as Flash / Stage Tour (user: "arcade behaves more like flash, but not exactly"): every note its own
+  press - no anchoring (anchored_note), no lift plays (pull_off), no held frets counting toward a chord, no mash rule
+  (a button held on the other hand never blocks a note), a chord's notes pressed whenever in the window (no
+  CHORD_SPREAD reset). Still GH's windows, scoring, Star Power and meter. Simulated human (GHV_HUMAN=0,15 / 0,35) on
+  Psychosocial 5-Lane Expert: FC / 1 miss, 0 overhits.
+- Stage Tour look improved: its strike line is flat rounded pads (st_pad, drawn at start-up, dark in a ring of the
+  lane's colour, filled when held) instead of World Tour's cups; empty stars in the corner meter visible.
+- Download Songs: the results list on a panel like every other list.
+- Heat: tests ran on the Intel iGPU (inside the CPU package): scratch run.sh/tour.sh and tools/local_smoke.sh now use
+  the NVIDIA GPU (prime-run / __NV_PRIME_RENDER_OFFLOAD). A broken zsh capture loop (no quit lines) had kept a hidden
+  game running for 10 min a time: killed. The user's settings have fps_cap 240, vsync 0 (a core at 100%).

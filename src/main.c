@@ -3125,7 +3125,9 @@ static void download_screen(void)
     dl_filter_text(dl_site, filt, sizeof(filt));
     if (filt[0])
         font_draw_fit(res.ui, filt, 24, 64, 18, 900, RGBA(150, 165, 180, 255), ALIGN_LEFT);
-    // the results
+    // the results, on a panel as every other list is (they floated on the wall)
+    if (nrows)
+        panel(4, 122, 604, DL_ROWS * 56 + 30);
     for (int r = 0; r < nrows; r++) {
         const DlHit * h = &rows[r];
         float y = 130 + r * 56;
