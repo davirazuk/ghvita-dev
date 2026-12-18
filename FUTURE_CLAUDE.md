@@ -2440,3 +2440,9 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
   way after 3 (was 4) - Psychosocial bass 217 -> 316, drums 22 -> 94. Results always show overhits in Arcade.
 - Lobby: the venue's blurred picture behind (calm, as Stage Tour's stage), shadows top and bottom, a pool of light;
   the panel a road case with a lid, shorter (214), the rocker bigger (118 px/m) standing on the lid; 7 rows.
+- Arcade HUD redone against Stage Tour's footage at full size (user: "what is this hud improve do better"): slanted
+  plates along the left rail with white seven-segment digits and their unlit 8s (st_digit), a trophy / a note before
+  them; the rock meter as 22 lamps in a dark channel along the left rail (red, yellow, green), Star Power the same in
+  the right; the multiplier on a round dial with an arc for the streak to the next.
+- Arcade chords (user: "you removed entirely 3 key chords why"): Hard and Expert keep a strong chord whole (three
+  notes too); 4-Lane moves its Yellow to a free Red or Blue. Medium two at most, Easy one.

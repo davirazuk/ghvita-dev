@@ -7314,6 +7314,18 @@ static bool arcade_build(int diff, int four)
                 g = (uint8_t)(1 << hi);         // (two on one hand from a chord: the higher)
             else if (four && lo >= 3 && hi >= 3 && lo != hi)
                 g = (uint8_t)(1 << lo);
+            if (strong && diff >= 2 && frets_count(f & 0x1f) >= 3 && !getenv_arcadekick()) {
+                // Hard and Expert keep a chord whole, three notes and all (cut to its ends they were missed: "you
+                // removed entirely 3 key chords"). 4-Lane: its Yellow to a free lane beside it, Red or Blue
+                g = (uint8_t)(f & 0x1f);
+                if (four && (g & 4)) {
+                    g &= (uint8_t)~4;
+                    if (!(g & 2))
+                        g |= 2;
+                    else if (!(g & 8))
+                        g |= 8;
+                }
+            }
             int one = lo == hi ? lo : -1;
             if (one >= 0) {
                 last_hand = one <= 1 ? 0 : one >= 3 ? 1 : last_hand;
@@ -12806,96 +12818,153 @@ static void draw_hud_wt(void)
 // Stage Tour's Arcade HUD (its footage): the score and the streak on two dark plates, a trophy and a note before them,
 // against the highway's left rail a third of the way up; the multiplier in a ring under them; the rock meter as a
 // column of lamps up the left rail, red to green; Star Power as a bar up the right one
+// a seven-segment digit (Stage Tour's white LCD): its unlit segments faint, its lit ones bright; d < 0 shows them all unlit
+static void st_digit(float x, float y, float w, float h, int d, uint32_t on)
+{
+    static const uint8_t seg[10] = {0x3f, 0x06, 0x5b, 0x4f, 0x66, 0x6d, 0x7d, 0x07, 0x7f, 0x6f};
+    uint8_t m = d >= 0 && d <= 9 ? seg[d] : 0;
+    float t = w * 0.18f, hh = h / 2, sl = w * 0.12f;          // (a slant, as an LCD's digits lean)
+    // a, b, c, d, e, f, g: top, top right, bottom right, bottom, bottom left, top left, middle
+    const float sx[7] = {t, w - t, w - t, t, 0, 0, t}, sy[7] = {0, t * 0.5f, hh + t * 0.5f, h - t, hh + t * 0.5f, t * 0.5f, hh - t / 2};
+    const float sw[7] = {w - 2 * t, t, t, w - 2 * t, t, t, w - 2 * t}, shh[7] = {t, hh - t, hh - t, t, hh - t, hh - t, t};
+    for (int k = 0; k < 7; k++) {
+        uint32_t c = (m >> k) & 1 ? on : RGBA(255, 255, 255, 20);
+        float x0 = x + sx[k], y0 = y + sy[k], lean0 = sl * (1 - sy[k] / h), lean1 = sl * (1 - (sy[k] + shh[k]) / h);
+        const float p[4][3] = {{x0 + lean0, y0, 0}, {x0 + sw[k] + lean0, y0, 0}, {x0 + sw[k] + lean1, y0 + shh[k], 0}, {x0 + lean1, y0 + shh[k], 0}};
+        const float uv[4][2] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
+        const uint32_t cc[4] = {c, c, c, c};
+        gfx_tex(NULL);
+        gfx_quad(p, uv, cc);
+    }
+}
+
+static void st_quad(const float q[4][2], uint32_t c0, uint32_t c1)
+{
+    const float p[4][3] = {{q[0][0], q[0][1], 0}, {q[1][0], q[1][1], 0}, {q[2][0], q[2][1], 0}, {q[3][0], q[3][1], 0}};
+    const float uv[4][2] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
+    const uint32_t c[4] = {c0, c0, c1, c1};
+    gfx_tex(NULL);
+    gfx_quad(p, uv, c);
+}
+
+// a column of lamps in a dark channel along a rail, from a (near) to b (far): its own colour each, lit to `level`
+static void st_rail_meter(const float a[2], const float b[2], float side, float level, bool rock, bool sp_on)
+{
+    const int n = 22;
+    float w = 15;
+    // the channel: a bevelled dark bar the meter sits in
+    const float ch[4][2] = {{b[0] + side * 2, b[1]}, {b[0] + side * (w + 6), b[1]}, {a[0] + side * (w + 8), a[1]}, {a[0] + side * 2, a[1]}};
+    st_quad(ch, RGBA(52, 54, 60, 245), RGBA(30, 31, 36, 245));
+    for (int i = 0; i < n; i++) {
+        float f0 = (i + 0.12f) / n, f1 = (i + 0.88f) / n;
+        float x0 = a[0] + (b[0] - a[0]) * f0, y0 = a[1] + (b[1] - a[1]) * f0, x1 = a[0] + (b[0] - a[0]) * f1, y1 = a[1] + (b[1] - a[1]) * f1;
+        float ww0 = w * (1 - 0.25f * f0), ww1 = w * (1 - 0.25f * f1);
+        uint32_t c;
+        if (rock)
+            c = i < n * 0.38f ? RGBA(235, 45, 45, 255) : i < n * 0.66f ? RGBA(250, 205, 45, 255) : RGBA(70, 215, 70, 255);
+        else
+            c = sp_on ? RGBA(170, 240, 255, 255) : RGBA(60, 190, 255, 255);
+        bool lit = level * n > i + 0.5f;
+        if (!lit)
+            c = RGBA(((c & 255) / 6) + 14, ((c >> 8 & 255) / 6) + 14, ((c >> 16 & 255) / 6) + 16, 255);
+        const float q[4][2] = {{x1 + side * 4, y1}, {x1 + side * (4 + ww1), y1}, {x0 + side * (4 + ww0), y0}, {x0 + side * 4, y0}};
+        st_quad(q, c, c);
+    }
+}
+
+// Stage Tour's Arcade HUD, from its footage: the score and the streak on two slanted dark plates (a trophy and a note
+// before them, LCD digits with their unlit 8s), their right ends along the highway's left edge; the rock meter a
+// column of red, yellow and green lamps in the left rail; Star Power in the right rail; the multiplier on a round dial
 static void draw_hud_st(void)
 {
     float lx, ly, lx2, ly2, rx, ry, rx2, ry2;
-    project(-HALF_W, 0, 0.2f, &lx, &ly);
+    project(-HALF_W, 0, 0.0f, &lx, &ly);
     project(-HALF_W, 0, 6.0f, &lx2, &ly2);
-    project(HALF_W, 0, 0.2f, &rx, &ry);
+    project(HALF_W, 0, 0.0f, &rx, &ry);
     project(HALF_W, 0, 6.0f, &rx2, &ry2);
+    hud_local(&lx, &ly), hud_local(&lx2, &ly2), hud_local(&rx, &ry), hud_local(&rx2, &ry2);
     if (lx > rx) {
         // (the camera has the world's x turned round: whichever rail is on the screen's left)
         float a = lx, b2 = ly, c = lx2, d = ly2;
         lx = rx, ly = ry, lx2 = rx2, ly2 = ry2;
         rx = a, ry = b2, rx2 = c, ry2 = d;
     }
-    hud_local(&lx, &ly), hud_local(&lx2, &ly2), hud_local(&rx, &ry), hud_local(&rx2, &ry2);
-    // the plates, their right ends against the rail where it is a third of the way up
-    float k = 0.36f, px = lx + (lx2 - lx) * k, py = ly + (ly2 - ly) * k;
-    const float pw = 158, ph = 30;
+    // the rail's direction on the screen, up the highway
+    float dx = lx2 - lx, dy = ly2 - ly, dl = sqrtf(dx * dx + dy * dy) + 1e-6f;
+    float ux = dx / dl, uy = dy / dl;
+    float k0 = 0.03f, k1 = 0.42f;      // (the meters from just above the strikeline to under the plates)
+    const float la[2] = {lx + dx * k0, ly + dy * k0}, lb[2] = {lx + dx * k1, ly + dy * k1};
+    const float ra[2] = {rx + (rx2 - rx) * k0, ry + (ry2 - ry) * k0}, rb[2] = {rx + (rx2 - rx) * k1, ry + (ry2 - ry) * k1};
+    st_rail_meter(la, lb, -1, G.rock, true, false);
+    st_rail_meter(ra, rb, 1, G.sp < 0 ? 0 : G.sp > 1 ? 1 : G.sp, false, G.sp_active);
+    // the plates, stacked up the rail above the rock meter, slanted with it
     double gap = G.score - G.shown_score;
     G.shown_score = gap < 1 ? G.score : G.shown_score + gap * 0.25 + 1;
-    char t[32];
+    const float ph = 34, pw = 196;
     for (int row = 0; row < 2; row++) {
-        float x = px - pw - 10 - row * 4, y = py - 76 + row * (ph + 6);
-        gfx_rect(x, y, pw, ph, RGBA(20, 20, 24, 225));
-        gfx_rect(x, y, pw, 1, RGBA(120, 120, 130, 200));
-        gfx_rect(x, y + ph - 1, pw, 1, RGBA(0, 0, 0, 255));
-        // the icon: a trophy (a cup on a stem) for the score, a note for the streak
-        float ix = x + 16, iy = y + ph / 2;
+        float f = k1 + 0.05f + (1 - row) * 0.13f;
+        float ex = lx + dx * f - 18, ey = ly + dy * f;             // the plate's right end, by the rail
+        // a parallelogram: its right edge along the rail, its left square
+        float tx = ux * ph / (uy == 0 ? 1 : -uy) * -1;               // (how far the rail leans over the plate's height)
+        tx = tx > 30 ? 30 : tx < -30 ? -30 : tx;
+        const float q[4][2] = {{ex - pw, ey - ph}, {ex + tx * 0.5f, ey - ph}, {ex - tx * 0.5f, ey}, {ex - pw, ey}};
+        st_quad(q, RGBA(58, 60, 66, 240), RGBA(30, 31, 36, 240));
+        const float in[4][2] = {{ex - pw + 3, ey - ph + 3}, {ex + tx * 0.5f - 4, ey - ph + 3}, {ex - tx * 0.5f - 4, ey - 3}, {ex - pw + 3, ey - 3}};
+        st_quad(in, RGBA(18, 19, 22, 250), RGBA(12, 12, 14, 250));
+        // the icon outside the window, at the plate's left
+        float ix = ex - pw + 18, iy = ey - ph / 2;
         if (!row) {
-            gfx_rect(ix - 7, iy - 8, 14, 9, RGBA(250, 200, 60, 255));
-            gfx_rect(ix - 2, iy + 1, 4, 4, RGBA(250, 200, 60, 255));
-            gfx_rect(ix - 6, iy + 5, 12, 3, RGBA(250, 200, 60, 255));
+            uint32_t g = RGBA(250, 205, 70, 255);
+            gfx_rect(ix - 8, iy - 9, 16, 9, g);
+            gfx_rect(ix - 11, iy - 8, 3, 5, g), gfx_rect(ix + 8, iy - 8, 3, 5, g);
+            gfx_rect(ix - 2, iy, 4, 5, g);
+            gfx_rect(ix - 6, iy + 5, 12, 3, g);
         } else {
-            gfx_rect(ix - 6, iy + 2, 7, 6, RGBA(110, 210, 255, 255));
-            gfx_rect(ix, iy - 9, 2, 13, RGBA(110, 210, 255, 255));
-            gfx_rect(ix, iy - 9, 7, 3, RGBA(110, 210, 255, 255));
+            uint32_t c = RGBA(110, 215, 255, 255);
+            gfx_rect(ix - 7, iy + 2, 8, 7, c);
+            gfx_rect(ix, iy - 10, 2, 14, c);
+            gfx_rect(ix, iy - 10, 8, 3, c), gfx_rect(ix + 6, iy - 8, 3, 4, c);
         }
-        if (!row)
-            snprintf(t, sizeof(t), "%ld", (long)G.shown_score);
-        else
-            snprintf(t, sizeof(t), "%d", G.streak);
-        font_draw_fit(res.ui, t, x + pw - 10, y + 3, 24, pw - 40, RGBA(235, 240, 245, 255), ALIGN_RIGHT);
+        // white LCD digits in eight cells, the unlit ones showing before the number
+        float right = ex - tx * 0.25f - 12, lh = 20, cw = 13;
+        char num[16];
+        snprintf(num, sizeof(num), "%8ld", row ? (long)G.streak : (long)G.shown_score);
+        for (int c = 0; c < 8; c++)
+            st_digit(right - (8 - c) * (cw + 3), iy - lh / 2, cw, lh, num[c] == ' ' ? -1 : num[c] - '0',
+                     RGBA(245, 248, 255, 255));
     }
-    // the multiplier in its ring
+    // the multiplier on its dial, left of the rock meter
     {
         int m = multiplier();
-        float cx = px - pw / 2 - 18, cy = py + 12, r = 22;
+        float cx = lx + dx * 0.22f - 46, cy = ly + dy * 0.22f, r = 27;
+        uint32_t rc = G.sp_active ? RGBA(130, 225, 255, 255) : m > 1 ? RGBA(90, 200, 255, 255) : RGBA(180, 182, 190, 255);
         const Sprite * glow = atlas_get(res.game, "glow");
-        uint32_t rc = G.sp_active ? RGBA(120, 220, 255, 255) : m >= 4 ? RGBA(90, 200, 255, 255) : RGBA(200, 200, 210, 255);
-        gfx_sprite(glow, cx - r * 1.6f, cy - r * 1.6f, r * 3.2f, r * 3.2f, with_alpha(rc, 0.35f));
-        for (int a = 0; a < 32; a++) {
-            float an = a * 6.2831853f / 32, an2 = (a + 1) * 6.2831853f / 32;
-            const float q[4][3] = {{cx + cosf(an) * r, cy + sinf(an) * r, 0}, {cx + cosf(an2) * r, cy + sinf(an2) * r, 0},
-                                   {cx + cosf(an2) * (r - 4), cy + sinf(an2) * (r - 4), 0}, {cx + cosf(an) * (r - 4), cy + sinf(an) * (r - 4), 0}};
-            const float uv[4][2] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
-            const uint32_t c4[4] = {rc, rc, rc, rc};
-            gfx_tex(NULL);
-            gfx_quad(q, uv, c4);
+        for (int ring = 0; ring < 3; ring++) {
+            float r0 = ring == 0 ? r : ring == 1 ? r - 4 : r - 7, r1 = ring == 0 ? r - 4 : ring == 1 ? r - 7 : 0;
+            uint32_t c = ring == 0 ? RGBA(70, 72, 80, 255) : ring == 1 ? rc : RGBA(16, 17, 20, 255);
+            for (int a = 0; a < 36; a++) {
+                float an = a * 6.2831853f / 36, an2 = (a + 1) * 6.2831853f / 36;
+                const float q[4][2] = {{cx + cosf(an) * r0, cy + sinf(an) * r0}, {cx + cosf(an2) * r0, cy + sinf(an2) * r0},
+                                       {cx + cosf(an2) * r1, cy + sinf(an2) * r1}, {cx + cosf(an) * r1, cy + sinf(an) * r1}};
+                st_quad(q, c, c);
+            }
         }
+        // the streak towards the next multiplier: an arc of light round the dial
+        int per = G.part_id == PART_BASS ? 10 : 10, into = m >= 4 ? per : G.streak % per;
+        for (int a = 0; a < 36 * into / per; a++) {
+            float an = -1.5708f + a * 6.2831853f / 36, an2 = -1.5708f + (a + 1) * 6.2831853f / 36;
+            const float q[4][2] = {{cx + cosf(an) * (r + 3), cy + sinf(an) * (r + 3)}, {cx + cosf(an2) * (r + 3), cy + sinf(an2) * (r + 3)},
+                                   {cx + cosf(an2) * r, cy + sinf(an2) * r}, {cx + cosf(an) * r, cy + sinf(an) * r}};
+            st_quad(q, rc, rc);
+        }
+        if (m > 1) {
+            gfx_blend(BLEND_ADD);
+            gfx_sprite(glow, cx - r * 1.7f, cy - r * 1.7f, r * 3.4f, r * 3.4f, with_alpha(rc, 0.3f));
+            gfx_blend(BLEND_ALPHA);
+        }
+        char t[8];
         snprintf(t, sizeof(t), "%dx", m);
-        font_draw(res.title, t, cx, cy - 13, 24, rc, ALIGN_CENTER);
-    }
-    // the rock meter: twelve lamps up the left rail, from the strikeline, red at the foot to green at the top; lit to
-    // where the crowd is
-    for (int i = 0; i < 12; i++) {
-        float f0 = 0.02f + i * 0.026f, f1 = f0 + 0.022f;
-        float x0 = lx + (lx2 - lx) * f0, y0 = ly + (ly2 - ly) * f0, x1 = lx + (lx2 - lx) * f1, y1 = ly + (ly2 - ly) * f1;
-        bool lit = G.rock * 12 > i;
-        uint32_t c = i < 3 ? RGBA(235, 50, 40, 255) : i < 7 ? RGBA(245, 200, 40, 255) : RGBA(70, 220, 80, 255);
-        if (!lit)
-            c = RGBA(40, 40, 44, 230);
-        const float q[4][3] = {{x1 - 14, y1, 0}, {x1 - 4, y1, 0}, {x0 - 4, y0, 0}, {x0 - 14, y0, 0}};
-        const float uv[4][2] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
-        const uint32_t c4[4] = {c, c, c, c};
-        gfx_tex(NULL);
-        gfx_quad(q, uv, c4);
-    }
-    // Star Power up the right rail
-    {
-        float f = G.sp < 0 ? 0 : G.sp > 1 ? 1 : G.sp;
-        for (int i = 0; i < 12; i++) {
-            float f0 = 0.02f + i * 0.026f, f1 = f0 + 0.022f;
-            float x0 = rx + (rx2 - rx) * f0, y0 = ry + (ry2 - ry) * f0, x1 = rx + (rx2 - rx) * f1, y1 = ry + (ry2 - ry) * f1;
-            bool lit = f * 12 > i;
-            uint32_t c = lit ? (G.sp_active ? RGBA(160, 235, 255, 255) : RGBA(70, 190, 255, 255)) : RGBA(40, 40, 44, 230);
-            const float q[4][3] = {{x1 + 4, y1, 0}, {x1 + 14, y1, 0}, {x0 + 14, y0, 0}, {x0 + 4, y0, 0}};
-            const float uv[4][2] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
-            const uint32_t c4[4] = {c, c, c, c};
-            gfx_tex(NULL);
-            gfx_quad(q, uv, c4);
-        }
+        font_draw(res.title, t, cx, cy - 14, 26, m > 1 ? rc : RGBA(200, 200, 205, 255), ALIGN_CENTER);
     }
 }
 
