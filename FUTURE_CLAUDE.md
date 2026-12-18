@@ -2297,3 +2297,35 @@ User: "your mornye shit didnt work properly", after the earlier "i have mornye a
   update-full); release run 49950553364 completed success at 01:53Z after mirror to public davirazuk/ghvita;
   dispatched Android/Windows/Linux/Web workflow_dispatch runs on 18cc5d8 (in progress 01:53Z).
 
+
+## 2026-12-17 (local, user's PC): sliding feet, pick hand on the whammy, Stage Tour look
+User: "fix animation sliding and hand and everything remaining thats messed up with animations", then "take a look at
+stage tour files" - "only good part i liked in stage tour is arcade mode and instrument quality", "only other good
+part is the highway and the engine the rest is badd".
+Test setup (no Xvfb on this PC): hidden SDL window (GHV_HIDDEN=1 SDL_VIDEODRIVER=x11), dummy audio, GHV_SHOTWIN=1 for
+2560x1600 shots, assets = the installed AppImage's assets (extracted) + the repo's assets/ on top; scratch GHV_DATA
+copies (cp -al per parallel run).
+- SLIDING, ROOT CAUSE: the foot lock found the feet as "the mesh's lowest 8 cm, split at x = 0": coat tails, the guitar
+  and a foot crossing the middle moved that centroid 10-30 cm in a frame; that was taken for a cut (> 8 cm) and let go;
+  the hold also crept home 0.5% a frame while planted (1 mm/frame glide at 20 cm) and the 25 cm limit held the
+  bassist a third of the song. Now: feet by their bones (17/20 + toes 25/26: position = foot bone's bind centroid
+  posed, down = its lowest vertex within 1.2 cm of the lower foot's), the steadier planted foot anchors, no creep while
+  planted unless past 25 cm, limit 40 cm. GHV_FOOTHALVES = old. GHV_FEETLOG lines now carry the name and "b0/b1"
+  (bone feet as drawn); scratch bfeet.py measured planted slide: whole Hangar 18 guitarist 58 -> 22 m, singer 55 ->
+  14, bassist 79 -> 28 (>3 cm jumps 213/330/516 -> 66/20/126); Prayer singer 71 -> 11, bassist 37 -> 12; drummer
+  unchanged (not locked: seated). SANELOG flags Hangar 18 134 -> 12.
+- PICK HAND ON THE WHAMMY: every capture strums at one place on bone 112 (27% of the guitar's length from the tail on
+  all 26 guitarists, GHV_PICKLOG); on the long guitars (Izzy/Jonny V, Eddie, Ted, Marcus, Lars) that was behind the
+  bridge, fingers round the whammy (0.66-0.70 m from the nut; a bridge is ~0.63). gtr_geom now finds the nut (end of
+  the neck's bare stretch, 2 cm slices; sane only 0.72-0.9 of the way out) and pick_spot() slides the pick hand up to
+  0.58 m from the nut (<= 14 cm, eased 0.15/frame, only at the guitar's face), arm by arm_ik. GHV_PICKWHAMMY = old.
+  All 20 measured guitarists now 0.57-0.59 m from the nut. GHV_GTRPROF prints a guitar's slice profile.
+- NECK NOT FOUND for Casey/Midori/Pandora (their 0.42-0.8 stretch read 12-13 cm wide: horns/headstock), so no
+  fingers-on-board fit or pick place: narrower stretches are tried (accepted only < 9 cm wide, centred). Nick, Riki,
+  Shirley still unread (as before). GHV_NECKOLD = old. GHV_GTRLOG prints why a neck isn't found.
+- Smoke test passed (8 parts + vocals). Committed locally; the push/[release] was held for the user's OK.
+- STAGE TOUR (~/Downloads/STAGE TOUR, RedOctane's Unity/IL2CPP game; text read with UnityPy in a scratch venv - never
+  copy its assets): Arcade = pad play, no strum, 4-Lane (G R left hand, B O right) / 5-Lane (Yellow on either hand),
+  one chart mixing the band's instruments "what feels right for that moment", charts alternate hands. The user likes
+  its arcade mode, instrument quality, highway and engine; the rest of ours is better. NEXT: an Arcade mode of our own
+  (built from our charts), then highway/engine/instrument look.

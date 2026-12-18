@@ -87,7 +87,9 @@ struct Band3D {
     // the fret hand's layers: [0] the main loop's, [1] the wilder one's
     int lbones, lg, lp, lc;
     int gtr_ok;                 // the guitar's neck found (gtr_geom): 1, -1 none
-    float gtr_c[3], gtr_n[3], gtr_w[3], board_n, board_wlo, board_whi;  // bound axes: the fretboard's face and width
+    float gtr_c[3], gtr_n[3], gtr_w[3], board_n, board_wlo, board_whi;
+    float gtr_u[3], gtr_t0, gtr_t1;     // the long axis (to the headstock) and the mesh's ends along it
+    float gtr_nut, pick_sh;     // where the headstock starts along it (0: not found); the pick hand's shift up toward the neck, eased  // bound axes: the fretboard's face and width
     float fret_at[2][16][3];    // where the fret hand's wrist sits on the guitar for each place along the neck (guitar's
     int fret_at_lg[2], fret_at_lp[2];   //  bound axes; the mean over the layers' steps), for the alt loop's too
     int32_t * lbone;
@@ -2634,6 +2636,18 @@ static bool rel34(const float S[12], const float H[12], float o[12]);
 // The guitar's neck from its mesh (all of it on bone 112): its long way (the spread's main axis, the headstock the end
 // further from the middle - the body's the heavy end), the face (the thinnest way, the front the side the picking
 // hand plays on), the fretboard's face along it over the neck's stretch, and the neck's width there
+static int getenv_neckold(void)
+{
+#ifndef __vita__
+    static int v = -1;
+    if (v < 0)
+        v = getenv("GHV_NECKOLD") != NULL;     // tests: the neck read over 0.42..0.8 only
+    return v;
+#else
+    return 0;
+#endif
+}
+
 static void gtr_geom(Band3D * m)
 {
     m->gtr_ok = -1;
@@ -2653,8 +2667,13 @@ static void gtr_geom(Band3D * m)
                 c[a] += v->p[a];
             n++;
         }
-    if (n < 50)
+    if (n < 50) {
+#ifndef __vita__
+        if (getenv("GHV_GTRLOG"))
+            fprintf(stderr, "gtrgeom %s no guitar: %d points on its bone\n", m->name, n);
+#endif
         return;
+    }
     for (int a = 0; a < 3; a++)
         c[a] /= n;
     for (int pi = 0; pi < me->nparts; pi++)
@@ -2725,8 +2744,15 @@ static void gtr_geom(Band3D * m)
             nn[a] = -nn[a];
     double ww[3] = {nn[1] * u[2] - nn[2] * u[1], nn[2] * u[0] - nn[0] * u[2], nn[0] * u[1] - nn[1] * u[0]};
     // the neck's stretch: from 0.42 to 0.8 of the way out to the headstock (from a quarter it took in the body's edge)
+    // (narrower if that takes in something wide - the women's guitars' horns or headstock: Casey's, Shirley's, Nick's
+    // read 13 cm wide and had no neck, so no fingers on the board and no pick place)
+    static const double lo_[4] = {0.42, 0.5, 0.55, 0.6}, hi_[4] = {0.8, 0.75, 0.72, 0.7};
     double bn = -1e9, wlo = 1e9, whi = -1e9;
     int cnt = 0;
+    for (int tryn = 0; tryn < 4; tryn++) {
+    if (tryn && getenv_neckold())
+        break;
+    bn = -1e9, wlo = 1e9, whi = -1e9, cnt = 0;
     for (int pi = 0; pi < me->nparts; pi++)
         for (int i = 0; i < me->parts[pi].vc; i++) {
             const B3Vert * v = &me->parts[pi].v[i];
@@ -2734,18 +2760,82 @@ static void gtr_geom(Band3D * m)
                 continue;
             double d[3] = {v->p[0] - c[0], v->p[1] - c[1], v->p[2] - c[2]};
             double t = d[0] * u[0] + d[1] * u[1] + d[2] * u[2];
-            if (t < tmax * 0.42 || t > tmax * 0.8)
+            if (t < tmax * lo_[tryn] || t > tmax * hi_[tryn])
                 continue;
             double vn = d[0] * nn[0] + d[1] * nn[1] + d[2] * nn[2], vw = d[0] * ww[0] + d[1] * ww[1] + d[2] * ww[2];
             bn = vn > bn ? vn : bn;
             wlo = vw < wlo ? vw : wlo, whi = vw > whi ? vw : whi;
             cnt++;
         }
-    if (cnt < 8 || whi - wlo > 0.12 || whi - wlo < 0.02)
+    if (!(cnt < 8 || whi - wlo > 0.12 || whi - wlo < 0.02) &&
+        (!tryn || (whi - wlo < 0.09 && fabs(whi + wlo) < 0.03)))       // (a narrower try: a neck's width, about the middle)
+        break;
+    cnt = 0;
+    }
+    if (cnt < 8 || whi - wlo > 0.12 || whi - wlo < 0.02) {
+#ifndef __vita__
+        if (getenv("GHV_GTRLOG"))
+            fprintf(stderr, "gtrgeom %s no neck: %d points, width %.3f, length %.3f..%.3f\n", m->name, cnt, whi - wlo, tmin, tmax);
+#endif
         return;
+    }
     for (int a = 0; a < 3; a++)
         m->gtr_c[a] = (float)c[a], m->gtr_n[a] = (float)nn[a], m->gtr_w[a] = (float)ww[a];
     m->board_n = (float)bn, m->board_wlo = (float)wlo, m->board_whi = (float)whi;
+    for (int a = 0; a < 3; a++)
+        m->gtr_u[a] = (float)u[a];
+    m->gtr_t0 = (float)tmin, m->gtr_t1 = (float)tmax;
+    {
+        // the nut: the headstock's start, past the bare stretch of the neck (a neck is a long box: its vertices only at
+        // its ends - 2 cm slices with none, 16 cm or more of them, from a third of the way out)
+        unsigned char cnt2[96] = {0};
+        for (int pi = 0; pi < me->nparts; pi++)
+            for (int i = 0; i < me->parts[pi].vc; i++) {
+                const B3Vert * v = &me->parts[pi].v[i];
+                if (v->j[0] != GUITAR_BODY)
+                    continue;
+                double t = (v->p[0] - c[0]) * u[0] + (v->p[1] - c[1]) * u[1] + (v->p[2] - c[2]) * u[2];
+                int k = (int)((t - tmin) / 0.02);
+                if (k >= 0 && k < 96 && cnt2[k] < 255)
+                    cnt2[k]++;
+            }
+        int nk = (int)((tmax - tmin) / 0.02) + 1, best = 0, bend = -1;
+        nk = nk > 96 ? 96 : nk;
+        for (int k = nk / 3, run = 0; k < nk; k++) {
+            run = cnt2[k] ? 0 : run + 1;
+            if (run > best)
+                best = run, bend = k;
+        }
+        m->gtr_nut = best >= 8 && bend + 1 < nk ? (float)(tmin + (bend + 1) * 0.02) : 0;
+        // (a headstock starts 0.72-0.9 of the way out: anything else is the shape misread - Nick's at 0.54)
+        if (m->gtr_nut && ((m->gtr_nut - tmin) / (tmax - tmin) < 0.72 || (m->gtr_nut - tmin) / (tmax - tmin) > 0.9))
+            m->gtr_nut = 0;
+    }
+#ifndef __vita__
+    if (getenv("GHV_GTRPROF")) {
+        // tests: the guitar's width (across) and depth (front) in 2 cm slices along it, tail to headstock
+        float wl[80], wh[80], nl[80], nh[80];
+        for (int k = 0; k < 80; k++)
+            wl[k] = nl[k] = 1e9f, wh[k] = nh[k] = -1e9f;
+        for (int pi = 0; pi < me->nparts; pi++)
+            for (int i = 0; i < me->parts[pi].vc; i++) {
+                const B3Vert * v = &me->parts[pi].v[i];
+                if (v->j[0] != GUITAR_BODY)
+                    continue;
+                double dd[3] = {v->p[0] - c[0], v->p[1] - c[1], v->p[2] - c[2]};
+                double t = dd[0] * u[0] + dd[1] * u[1] + dd[2] * u[2];
+                int k = (int)((t - tmin) / 0.02);
+                if (k < 0 || k >= 80)
+                    continue;
+                float vw = (float)(dd[0] * ww[0] + dd[1] * ww[1] + dd[2] * ww[2]), vn = (float)(dd[0] * nn[0] + dd[1] * nn[1] + dd[2] * nn[2]);
+                wl[k] = fminf(wl[k], vw), wh[k] = fmaxf(wh[k], vw), nl[k] = fminf(nl[k], vn), nh[k] = fmaxf(nh[k], vn);
+            }
+        fprintf(stderr, "gtrprof %s tmin %.3f nut %.3f", m->name, tmin, m->gtr_nut);
+        for (int k = 0; k < 80 && tmin + k * 0.02 < tmax; k++)
+            fprintf(stderr, " %.0f/%.0f", wh[k] > wl[k] ? (wh[k] - wl[k]) * 100 : 0, nh[k] > nl[k] ? nh[k] * 100 : -99);
+        fprintf(stderr, "\n");
+    }
+#endif
     m->gtr_ok = 1;
 #ifndef __vita__
     if (getenv("GHV_GTRLOG"))
@@ -2827,6 +2917,93 @@ static void grip_init(Band3D * m)
     if (getenv("GHV_ARMLOG"))
         fprintf(stderr, "grip %s pose %d fingers %d thumb chain %d\n", m->name, m->grip_pose, m->nfing, m->grip_thumb);
 #endif
+}
+
+// The pick hand over the strings. World Tour's captures strum at one place on the guitar's bone, wherever that
+// guitar's bridge is: on the longer guitars (Izzy's and Jonny's V, Eddie's, Ted's) it put the hand behind the bridge,
+// round the whammy bar (measured from the nut 0.66-0.70 m, a bridge sits ~0.63). A hand further than 0.58 m from the
+// nut is slid up the strings toward the neck (at most 14 cm, eased), the arm following by two bones' reach. Only while
+// the hand is at the guitar's face (GHV_PICKWHAMMY = as before)
+static float rot_between(const float A[12], const float B[12]);
+static void pick_spot(Band3D * m, float (*M)[12])
+{
+    static int off = -1;
+#ifndef __vita__
+    if (off < 0)
+        off = getenv("GHV_PICKWHAMMY") != NULL;
+#else
+    off = 0;
+#endif
+    if (off || m->nbones != 128 || !strstr(m->name, "guitarist"))
+        return;
+    if (!m->gtr_ok)
+        gtr_geom(m);
+    if (m->gtr_ok <= 0 || m->gtr_nut <= 0)
+        return;
+    if (!m->rarm_ok)
+        m->rarm_ok = arm_joints3(m, RARM_BICEP, m->rarm_j, "rarmjoints");
+    if (!m->rfing_done) {
+        m->rfing_done = true;
+        rarm_fingers(m);
+    }
+#ifndef __vita__
+    static int pdbg = -1;
+    if (pdbg < 0)
+        pdbg = getenv("GHV_PICKDBG") != NULL;
+    if (pdbg)
+        fprintf(stderr, "pickspot %s rarm %d bcen %d sh %.3f\n", m->name, m->rarm_ok, m->bcen_ok, m->pick_sh);
+#endif
+    if (m->rarm_ok <= 0 || !m->bcen_ok)
+        return;
+    float sp[3], P[12] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0}, q[12];
+    xf(M[RARM_PALM], m->bcen[RARM_PALM], sp);
+    P[3] = sp[0], P[7] = sp[1], P[11] = sp[2];
+    float want = 0;
+    if (rel34(M[GUITAR_BODY], P, q)) {
+        float dd[3] = {q[3] - m->gtr_c[0], q[7] - m->gtr_c[1], q[11] - m->gtr_c[2]};
+        float tu = dd[0] * m->gtr_u[0] + dd[1] * m->gtr_u[1] + dd[2] * m->gtr_u[2];
+        float fr = dd[0] * m->gtr_n[0] + dd[1] * m->gtr_n[1] + dd[2] * m->gtr_n[2];
+        float ac = dd[0] * m->gtr_w[0] + dd[1] * m->gtr_w[1] + dd[2] * m->gtr_w[2];
+        float far_ = m->gtr_nut - tu - 0.58f;
+        if (far_ > 0 && fabsf(fr) < 0.16f && fabsf(ac) < 0.2f)
+            want = far_ > 0.14f ? 0.14f : far_;
+    }
+    m->pick_sh += (want - m->pick_sh) * 0.15f;
+    if (m->pick_sh < 0.002f)
+        return;
+    // the shift along the guitar, in the stage's axes
+    float v[3];
+    for (int r = 0; r < 3; r++)
+        v[r] = (M[GUITAR_BODY][r * 4] * m->gtr_u[0] + M[GUITAR_BODY][r * 4 + 1] * m->gtr_u[1] + M[GUITAR_BODY][r * 4 + 2] * m->gtr_u[2]) * m->pick_sh;
+    float H1[12], own_elbow[3];
+    memcpy(H1, M[RARM_PALM], sizeof(H1));
+    H1[3] += v[0], H1[7] += v[1], H1[11] += v[2];
+    xf(M[RARM_BICEP + 1], m->rarm_j[1], own_elbow);
+    ArmIK ik;
+    if (!arm_ik((const float (*)[3])m->rarm_j, M[RARM_BICEP], M[RARM_BICEP + 1], H1, M[RARM_BICEP], &ik, own_elbow))
+        return;
+    float Bn[12], Fn[12];
+    memcpy(Bn, M[RARM_BICEP], sizeof(Bn));
+    memcpy(Fn, M[RARM_BICEP + 1], sizeof(Fn));
+    arm_ik_move(Bn, &ik, 0);
+    arm_ik_move(Fn, &ik, 1);
+    if (rot_between(Bn, Fn) > 150) {
+#ifndef __vita__
+        if (pdbg)
+            fprintf(stderr, "pickspot %s elbow %.0f\n", m->name, rot_between(Bn, Fn));
+#endif
+        return;                 // (not past a straight arm's fold)
+    }
+    memcpy(M[RARM_BICEP], Bn, sizeof(Bn));
+    memcpy(M[RARM_BICEP + 1], Fn, sizeof(Fn));
+    // the hand and its fingers slid up the strings, then on to where the arm reaches
+    memcpy(M[RARM_PALM], H1, sizeof(H1));
+    arm_ik_move(M[RARM_PALM], &ik, 2);
+    for (int i = 0; i < m->nrfing; i++) {
+        float * o = M[m->rfing[i]];
+        o[3] += v[0], o[7] += v[1], o[11] += v[2];
+        arm_ik_move(o, &ik, 2);
+    }
 }
 
 static void strum_grip(Band3D * m, const Band3DDraw * d, float (*M)[12])
@@ -3792,7 +3969,34 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
 #endif
         if (!nogrip)
             strum_grip(m, d, M);
+        pick_spot(m, M);
     }
+#ifndef __vita__
+    {
+        // tests: where the pick hand is on the guitar (GHV_PICKLOG: along its length, 0 the tail end, 1 the headstock;
+        // out in front of the face; across)
+        static int pl = -1;
+        if (pl < 0)
+            pl = getenv("GHV_PICKLOG") != NULL;
+        if (pl && m->nbones == 128 && strstr(m->name, "guitarist")) {
+            if (!m->gtr_ok)
+                gtr_geom(m);
+            if (m->gtr_ok > 0) {
+                float sp[3], P[12] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0}, q[12];
+                xf(M[14], m->bcen[14], sp);
+                P[3] = sp[0], P[7] = sp[1], P[11] = sp[2];
+                if (rel34(M[GUITAR_BODY], P, q)) {
+                    float dd[3] = {q[3] - m->gtr_c[0], q[7] - m->gtr_c[1], q[11] - m->gtr_c[2]};
+                    float tu = dd[0] * m->gtr_u[0] + dd[1] * m->gtr_u[1] + dd[2] * m->gtr_u[2];
+                    fprintf(stderr, "pick %s t%.3f along %.3f (%.3f..%.3f) frac %.3f front %.3f across %.3f\n", m->name, d->stamp, tu,
+                            m->gtr_t0, m->gtr_t1, (tu - m->gtr_t0) / (m->gtr_t1 - m->gtr_t0),
+                            dd[0] * m->gtr_n[0] + dd[1] * m->gtr_n[1] + dd[2] * m->gtr_n[2],
+                            dd[0] * m->gtr_w[0] + dd[1] * m->gtr_w[1] + dd[2] * m->gtr_w[2]);
+                }
+            }
+        }
+    }
+#endif
     if (m->nbones >= 128 && !getenv_hairswing()) {
         // World Tour's hair (95-103) carried by the head as it was modelled: the animations pose those chains wrong
         // (another performer's, or none at all), and the strands' tips broke off into red shards round the jaw
@@ -4532,6 +4736,19 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
     // lowest point, each foot's (the lowest 8 cm by the last pose's floor) unshifted, and the shift put on as written
     const bool fl = d->footlock;
     const float fl_cut = m->fl_lo + 0.08f;
+    // the feet by their bones (World Tour's 17/20, toes 25/26): the mesh's lowest 8 cm split at the body's middle took in
+    // the coat, the guitar and a foot crossing the middle - a planted foot "moved" 10-30 cm a frame, was taken for a
+    // cut and let go: the band slid (GHV_FOOTHALVES = old)
+    static int fl_halves = -1;
+    if (fl_halves < 0) {
+#ifndef __vita__
+        fl_halves = getenv("GHV_FOOTHALVES") != NULL;
+#else
+        fl_halves = 0;
+#endif
+    }
+    const bool fl_bones = fl && !fl_halves && m->nbones >= 128;
+    float fby[2] = {1e9f, 1e9f};
     float fl_lo = 1e9f, fsy[2] = {1e9f, 1e9f};
     float fsx[2] = {0, 0}, fsz[2] = {0, 0};
     int fsn[2] = {0, 0};
@@ -4565,7 +4782,12 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
             if (fl) {
                 if (y < fl_lo)
                     fl_lo = y;
-                if (y < fl_cut) {
+                if (fl_bones) {
+                    int jb = v->j[0], sd = jb == 17 || jb == 25 ? 0 : jb == 20 || jb == 26 ? 1 : -1;
+                    if (sd >= 0 && y < fby[sd])
+                        fby[sd] = y;
+                }
+                else if (y < fl_cut) {
                     int sd = x < 0;
                     fsx[sd] += x, fsz[sd] += z, fsn[sd]++;
                     if (y < fsy[sd])
@@ -4615,7 +4837,28 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
         // 25 cm, and drifts home while both feet are up (a step) and slowly always
         float dsum[2] = {0, 0};
         int planted = 0;
-        for (int k = 0; k < 2; k++) {
+        if (fl_bones) {
+            // each foot where its bone puts it (rigid: rolling onto the toes is not a slide), down when its lowest
+            // point is within 1.2 cm of the lower foot's
+            if (!m->bcen_ok)
+                bcen_init(m);
+            float flo = fby[0] < fby[1] ? fby[0] : fby[1];
+            for (int k = 0; k < 2; k++) {
+                float now[3];
+                xf(M[k ? 20 : 17], m->bcen[k ? 20 : 17], now);
+                bool down = fby[k] < 1e8f && fby[k] < flo + 0.012f;
+                if (down && m->fl_have[k] && m->fl_lo < 1e8f) {
+                    // both down: the one that moves less holds (the other drags or turns on its toes - averaged,
+                    // both slid half)
+                    float dx = now[0] - m->fl_prev[k][0], dz = now[2] - m->fl_prev[k][2], q = dx * dx + dz * dz;
+                    if (q < 0.08f * 0.08f && (!planted || q < dsum[0] * dsum[0] + dsum[1] * dsum[1]))
+                        dsum[0] = dx, dsum[1] = dz, planted = 1;
+                }
+                memcpy(m->fl_prev[k], now, 12);
+                m->fl_have[k] = down;
+            }
+        }
+        for (int k = 0; k < 2 && !fl_bones; k++) {
             if (!fsn[k] || m->fl_lo > 1e8f) {
                 m->fl_have[k] = false;
                 continue;
@@ -4654,15 +4897,21 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
             if (fabsf(m->fl_dy) < 0.001f && want == 0)
                 m->fl_dy = 0;
         }
+        // a planted foot no longer creeps home (0.5% a frame was a 1 mm glide every frame at 20 cm) unless the shift is
+        // past 25 cm; the way home is taken while a foot is lifted; 40 cm at most (the bassist sat at the old 25 cm
+        // limit a third of the song, his feet sliding with the capture)
+        const float fl_max = fl_halves ? 0.25f : 0.40f;
         if (planted) {
             m->fl_off[0] -= dsum[0] / planted;
             m->fl_off[2] -= dsum[1] / planted;
-            m->fl_off[0] *= 0.995f, m->fl_off[2] *= 0.995f;
+            float q = m->fl_off[0] * m->fl_off[0] + m->fl_off[2] * m->fl_off[2];
+            if (fl_halves || q > 0.25f * 0.25f)
+                m->fl_off[0] *= 0.995f, m->fl_off[2] *= 0.995f;
         } else
             m->fl_off[0] *= 0.92f, m->fl_off[2] *= 0.92f;
         float r2 = m->fl_off[0] * m->fl_off[0] + m->fl_off[2] * m->fl_off[2];
-        if (r2 > 0.25f * 0.25f) {
-            float k = 0.25f / sqrtf(r2);
+        if (r2 > fl_max * fl_max) {
+            float k = fl_max / sqrtf(r2);
             m->fl_off[0] *= k, m->fl_off[2] *= k;
         }
         // this pose's shift on (put on as they were written it was a pose late: the feet slid as before)
@@ -4702,10 +4951,28 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
                     fx[side] += po[0], fz[side] += po[2], fn[side]++;
                     fy[side] = po[1] < fy[side] ? po[1] : fy[side];
                 }
-        fprintf(stderr, "feet %p t%.3f lowest %.3f nb %d lock %d off %.3f %.3f", (void *)m, d->stamp, lo, m->nbones, d->footlock, m->fl_off[0], m->fl_off[2]);
+        fprintf(stderr, "feet %s t%.3f lowest %.3f nb %d lock %d off %.3f %.3f", m->name, d->stamp, lo, m->nbones, d->footlock, m->fl_off[0], m->fl_off[2]);
         for (int k = 0; k < 2; k++)
             if (fn[k])
                 fprintf(stderr, " f%d %.3f %.3f %.3f", k, fx[k] / fn[k], fy[k], fz[k] / fn[k]);
+        if (m->nbones >= 128) {
+            // each foot by its bones (17/20 + toes 25/26) as drawn: where it is and its lowest point
+            if (!m->bcen_ok)
+                bcen_init(m);
+            float by[2] = {1e9f, 1e9f};
+            po = m->pose[buf];
+            for (int pi = 0; pi < mesh->nparts; pi++)
+                for (int i = 0; i < mesh->parts[pi].vc; i++, po += 3) {
+                    int jb = mesh->parts[pi].v[i].j[0], sd = jb == 17 || jb == 25 ? 0 : jb == 20 || jb == 26 ? 1 : -1;
+                    if (sd >= 0 && po[1] < by[sd])
+                        by[sd] = po[1];
+                }
+            for (int k = 0; k < 2; k++) {
+                float q[3];
+                xf(M[k ? 20 : 17], m->bcen[k ? 20 : 17], q);
+                fprintf(stderr, " b%d %.3f %.3f %.3f", k, q[0] + m->fl_off[0], by[k], q[2] + m->fl_off[2]);
+            }
+        }
         fprintf(stderr, "\n");
     }
     // tests: a member pulled out of shape (a triangle's edge a quarter metre longer than bound: an arm flung off) or
