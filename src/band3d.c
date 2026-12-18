@@ -1902,6 +1902,8 @@ static const float * frame_mats(const Band3D * m, const Band3DDraw * d, bool alt
 
 // where the head (0), the chest (1) or the pelvis (2) is in the pose asked for: the model's own space (metres, y up
 // from the feet, x to the audience's right when it faces them, z toward the audience)
+static bool band_flip(void);
+
 void band3d_anchor(const Band3D * m, const Band3DDraw * d, int which, float out[3])
 {
     if (which == 3) {                   // the fret hand's palm, as last posed (0, 0, 0: not yet, or no guitar)
@@ -1924,6 +1926,8 @@ void band3d_anchor(const Band3D * m, const Band3DDraw * d, int which, float out[
     out[0] = v[0];
     out[1] = v[1];
     out[2] = -v[2];
+    if (band_flip())
+        out[0] = -v[0];                 // (the stage's frame from the model's: x turned too, as camera() draws it)
 }
 
 // The camera. The model (facing -z) on the stage (x to the audience's right, y up, z toward the audience), turned by
@@ -1939,11 +1943,27 @@ void band3d_near(float m)
     near_clip = m > 0.05f ? m : 0.05f;
 }
 
+static bool band_flip(void)
+{
+#ifdef __vita__
+    return false;
+#else
+    // World Tour's models drawn as they are, right-handed: the model's frame to the stage's was a mirror (z alone
+    // turned), so every guitarist played left-handed and the kick drum's EVANS read backwards. x turned as well now
+    // (GHV_BANDOLD: as before, tests)
+    static int v = -1;
+    if (v < 0)
+        v = getenv("GHV_BANDOLD") == NULL;
+    return v;
+#endif
+}
+
 static void camera(const Band3DDraw * d, bool model, float mv[16], float CW[3][3])
 {
     float cy = model ? cosf(d->yaw) : 1, sy = model ? sinf(d->yaw) : 0, cp = cosf(d->cam_pitch), sp = sinf(d->cam_pitch);
     float cc = cosf(d->cam_yaw), sc = sinf(d->cam_yaw);
-    const float W[3][3] = {{cy, 0, sy}, {0, 1, 0}, {sy, 0, -cy}}, I[3][3] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}};
+    float fx = band_flip() ? -1 : 1;   // (the model across its own x too: drawn right-handed)
+    const float W[3][3] = {{cy * fx, 0, sy}, {0, 1, 0}, {sy * fx, 0, -cy}}, I[3][3] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}};
     float C[3][3] = {{cc, 0, -sc}, {-sp * sc, cp, -sp * cc}, {cp * sc, sp, cp * cc}};
     if (d->cam_roll != 0) {
         // the picture's across and up turned about the line of sight
@@ -5197,13 +5217,8 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
         // (every model with World Tour's skeleton, not only those with finger poses: without, the fret shot aimed a
         // hand's height over the chest and the hand sat at the picture's edge - Judy's half off it)
         int pb = m->nfing ? m->palm : m->nbones == 128 && (strstr(m->name, "guitarist") || strstr(m->name, "bassist") || strstr(m->name, "vocal")) ? 10 : -1;
-        static int palm_mirror = -1;
-#ifndef __vita__
-        if (palm_mirror < 0)
-            palm_mirror = getenv("GHV_PALMMIRROR") != NULL;     // tests: x flipped too (wrong: a check)
-#else
-        palm_mirror = 0;
-#endif
+        // (x turned as well as z, as the model's drawn now: band_flip)
+        int palm_mirror = band_flip() ? 1 : 0;
         if (pb >= 0 && lod == 0) {
             double sum[3] = {0, 0, 0};
             int n = 0;
@@ -5242,7 +5257,7 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
                     m->palm_now[1] = q[1];
                     m->palm_now[2] = -q[2];
                     xf(M[14], m->bcen[14], q);
-                    m->strum_now[0] = q[0], m->strum_now[1] = q[1], m->strum_now[2] = -q[2];
+                    m->strum_now[0] = band_flip() ? -q[0] : q[0], m->strum_now[1] = q[1], m->strum_now[2] = -q[2];
                 }
 #ifndef __vita__
                 static int fhlog = -1;

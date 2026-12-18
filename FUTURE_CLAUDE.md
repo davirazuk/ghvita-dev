@@ -2488,3 +2488,9 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
   Reroll, Hype); 4 slots, Square sells. Crowd drain by size (1, 1.15, 1.3, 1.5). Saved in <player>/run.txt each step.
   A run's songs: no Retry/Restart, not in the records (pedals). Bot test: hub -> Plug In Baby FC -> +9 stars, goal
   met -> store -> set 1 song 2.
+- THE BAND WAS MIRRORED (left-handed guitarists; the kick drum's EVANS read backwards - the user: "you're pretty blind
+  if you don't see an issue"): camera()'s model->stage matrix W had det -1 (z alone turned). Now x is turned too
+  (band_flip(), default on; GHV_BANDOLD = as before): every rocker right-handed, kit logos readable. band3d_anchor and
+  the palm/strum hand positions turn x as well (camera targets); the venue's own culling untouched (it's drawn in the
+  stage's axes); the band has no culling. Checked: wide, fret close-up (Casey's fret hand on the neck, right-handed),
+  drummer, singer, menu and lobby rockers.
