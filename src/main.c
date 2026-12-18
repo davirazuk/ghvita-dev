@@ -4726,10 +4726,16 @@ static void draw_select(const Song * s, bool loading)
             font_draw_fit(res.ui, "PLAY TOGETHER TO JOIN", x + slot_w / 2, slot_y + 9, 15, slot_w - 16, RGBA(150, 150, 160, 255),
                           ALIGN_CENTER);
     }
-    // your rocker, standing on top of your panel
+    // your rocker, standing on top of your panel (picking the instrument: the one for the row you're on)
     const float pw = 214, ph = 214, ppx = px0, ppy = slot_y - 8 - ph;
     {
-        int r = member_for(sel_part);
+        int show_part = sel_part;
+        if (lobby_step == LS_PART && !arc) {
+            int hp[PART_COUNT], np = lobby_parts(s, hp);
+            if (lobby_idx >= 0 && lobby_idx < np)
+                show_part = hp[lobby_idx];
+        }
+        int r = member_for(show_part);
         const char * who = cfg.band_pick[r][0] ? cfg.band_pick[r] : NULL;
         static const char * const roles[4] = {"drummer", "vocalist", "guitarist", "bassist"};
         for (int i = 0; i < res.band_count && !who; i++)
