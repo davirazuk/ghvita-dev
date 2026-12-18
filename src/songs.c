@@ -1131,7 +1131,7 @@ void config_load(void)
         else if (strcmp(k, "taps") == 0)
             cfg.taps = n < 0 ? 0 : n > 2 ? 2 : n;
         else if (strcmp(k, "ui_style") == 0)
-            cfg.ui_style = n == 1;
+            cfg.ui_style = n == 2 ? 2 : 0;
         else if (strcmp(k, "hud_style") == 0)
             cfg.hud_style = n == 1;
         else if (strcmp(k, "st_look") == 0)

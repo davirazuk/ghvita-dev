@@ -844,7 +844,7 @@ static float btn_glyph(const char * name, float x, float y, float h)
 // the new look (Options > Screen > Menu style): Stage Tour's clean layout with modern Guitar Hero's big titles
 static bool ui_new(void)
 {
-    return cfg.ui_style == 0;
+    return cfg.ui_style == 2;           // (0 and 1: Classic - the new look was turned down: "you messed up even more")
 }
 
 static void banner(const char * text)
@@ -7081,7 +7081,7 @@ static void option_text(int i, char * name, char * value, size_t n)
     case O_SUDDEN: strcpy(name, "Sudden death"); snprintf(value, n, "%s", cfg.sudden_death ? "On" : "Off"); break;
     case O_HARDROCK: strcpy(name, "Hard rock meter"); snprintf(value, n, "%s", cfg.hard_rock ? "On" : "Off"); break;
     case O_TAPS: strcpy(name, "Taps"); snprintf(value, n, "%s", cfg.taps == 2 ? "All taps" : cfg.taps == 1 ? "HOPOs to taps" : "Off"); break;
-    case O_UISTYLE: strcpy(name, "Menu style"); snprintf(value, n, "%s", cfg.ui_style ? "Classic (World Tour)" : "New"); break;
+    case O_UISTYLE: strcpy(name, "Menu style"); snprintf(value, n, "%s", cfg.ui_style == 2 ? "New (test)" : "Classic"); break;
     case O_HUDSTYLE: strcpy(name, "HUD"); snprintf(value, n, "%s", cfg.hud_style ? "Stage Tour" : "Guitar Hero"); break;
     case O_STLOOK: strcpy(name, "Stage Tour look"); snprintf(value, n, "%s", cfg.st_look == 2 ? "Always" : cfg.st_look == 1 ? "In Arcade" : "Off"); break;
     case O_ARCADE: strcpy(name, "Arcade lanes"); snprintf(value, n, "%s", cfg.arcade == 2 ? "5-Lane" : "4-Lane"); break;
@@ -7297,7 +7297,7 @@ static void change_option(int i, int d)
     case O_TAPS: cfg.taps = (cfg.taps + (d < 0 ? 2 : 1)) % 3; break;
     case O_ARCADE: cfg.arcade = cfg.arcade == 2 ? 1 : 2; break;
     case O_STLOOK: cfg.st_look = (cfg.st_look + (d < 0 ? 2 : 1)) % 3; break;
-    case O_UISTYLE: cfg.ui_style = !cfg.ui_style; break;
+    case O_UISTYLE: cfg.ui_style = cfg.ui_style == 2 ? 0 : 2; break;
     case O_HUDSTYLE: cfg.hud_style = !cfg.hud_style; break;
     case O_ENGINE: cfg.engine = !cfg.engine; break;
     case O_STEPS: cfg.note_steps = !cfg.note_steps; break;

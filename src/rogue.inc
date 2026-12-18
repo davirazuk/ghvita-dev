@@ -50,6 +50,7 @@ static struct {
     int stars, earned, best_score;
     long score_total;           // every song's score on the run
     int pedal[RUN_SLOTS];       // -1 empty; [0] the Signature, never sold
+    int plevel[RUN_SLOTS];      // each pedal's level, 1..3 (0 read as 1): +10% score and crowd a level past the first
     int cons[RC_COUNT];         // how many of each
     char choice[3][200];        // the three tracks offered (folders)
     int debuff[3], ndebuff;     // this song's
@@ -123,6 +124,7 @@ static void run_save(void)
             run.stars, run.earned, run.best_score, run.seed, run.view == 5 || (run.view == 6 && run.res_next_view == 5) ? 2 : run.shop, run.hype, run.reward_pedal);
     fprintf(f, "%d %d %d %d %d %d %d %d\n", run.pedal[0], run.pedal[1], run.pedal[2], run.pedal[3], run.cons[0], run.cons[1], run.cons[2],
             run.cons[3]);
+    fprintf(f, "%d %d %d %d\n", run.plevel[0], run.plevel[1], run.plevel[2], run.plevel[3]);
     fprintf(f, "%d %d %d %d %d %d %d %d %d %d %d\n", run.offer[0], run.offer[1], run.offer[2], run.offer_cons, run.goal[0],
             run.goal[1], run.goal[2], (int)(run.share[0] * 1000), (int)(run.share[1] * 1000), (int)(run.share[2] * 1000), run.ndebuff);
     fprintf(f, "%d %d %d %ld %d\n", run.debuff[0], run.debuff[1], run.debuff[2], run.score_total, run.endless);
@@ -146,6 +148,7 @@ static void run_load(void)
                      &run.song, &run.stars, &run.earned, &run.best_score, &run.seed, &shop, &run.hype, &run.reward_pedal) == 14 &&
               fscanf(f, "%d %d %d %d %d %d %d %d", &run.pedal[0], &run.pedal[1], &run.pedal[2], &run.pedal[3], &run.cons[0],
                      &run.cons[1], &run.cons[2], &run.cons[3]) == 8 &&
+              fscanf(f, "%d %d %d %d", &run.plevel[0], &run.plevel[1], &run.plevel[2], &run.plevel[3]) == 4 &&
               fscanf(f, "%d %d %d %d %d %d %d %d %d %d %d", &run.offer[0], &run.offer[1], &run.offer[2], &run.offer_cons, &run.goal[0],
                      &run.goal[1], &run.goal[2], &sh[0], &sh[1], &sh[2], &run.ndebuff) == 11 &&
               fscanf(f, "%d %d %d", &run.debuff[0], &run.debuff[1], &run.debuff[2]) == 3;
@@ -188,6 +191,12 @@ static bool run_song_ok(const Song * s)
         return false;
     }
     return (sel_diffs[part] & (1 << run.diff)) != 0;
+}
+
+// what the store asks, rising 15% a set (Endless keeps the stars worth something)
+static int run_price(int base)
+{
+    return base * (100 + run.set * 15) / 100;
 }
 
 static bool run_owns(int pd)
@@ -303,6 +312,11 @@ static void run_apply(void)
         case 16: m.rock_gain_k *= 1.5f, m.score_k *= 0.95f; break;
         case 17: m.score_k *= 2, m.rock_loss_k *= 2; break;
         default: break;
+        }
+    for (int k = 0; k < RUN_SLOTS; k++)
+        if (run.pedal[k] >= 0 && run.plevel[k] > 1) {
+            float up = 1 + 0.1f * (run.plevel[k] - 1);
+            m.score_k *= up, m.rock_gain_k *= up;
         }
     if (run.hype)
         m.sp_start = 1;
@@ -433,8 +447,8 @@ static void run_after(const Result * r)
     if (r->score > run.best_score)
         run.best_score = r->score;
     if (!run.last[0] || !strstr(run.last, "Shield"))
-        snprintf(run.last, sizeof(run.last), "Performance +%d   Crowd Goals %d/3 +%d   =  +%d stars", perf, goals, goals * 5,
-                 perf + goals * 5);
+        snprintf(run.last, sizeof(run.last), "Performance +%d   Crowd Goals %d/3 +%d%s   =  +%d stars", perf, goals, goals * 5,
+                 boss ? "   Boss debuffs" : "", perf + goals * 5 + boss);
     else
         run.last[0] = 0;
     bool set_done = false;
@@ -564,6 +578,32 @@ static void rogue_enter(void)
         go(S_EMPTY);
         return;
     }
+#ifndef __vita__
+    if (getenv("GHV_RUNSIM")) {
+        // tests: a whole run and five Endless sets, each song a 5-star pass, through the run's own steps
+        memset(&run, 0, sizeof(run));
+        for (int k = 0; k < RUN_SLOTS; k++)
+            run.pedal[k] = -1;
+        run.size = 2, run.part = PART_GUITAR, run.diff = 3, run.seed = 12345, run.stars = 10, run.on = true;
+        run.pedal[0] = 3;
+        run_deal();
+        run_restock();
+        for (int song = 0; song < 30 && run.on; song++) {
+            Result r;
+            memset(&r, 0, sizeof(r));
+            r.stars = 5, r.score = 100000 + song, r.notes_hit = r.notes_total = 500, r.best_streak = 500;
+            run_after(&r);
+            plat_log("runsim song %d: set %d song %d view %d stars %d debuffs %d endless %d on %d won %d | %s", song, run.set,
+                     run.song, run.view, run.stars, run.ndebuff, run.endless, run.on, run.won, run.last);
+            if (run.view == 3 && run.won) {
+                run.on = true, run.endless = true, run.won = false;     // (X on the finish: Endless)
+                run_deal();
+                run_restock();
+            }
+        }
+        exit(0);
+    }
+#endif
     run_load();
     runrec_io(false);
     run.view = run.on ? (run.shop == 2 ? 5 : run.shop ? 1 : 0) : 2;
@@ -587,7 +627,9 @@ static void run_draw_pedals(float x, float y)
             font_draw(res.ui, k == 0 ? "-" : "empty slot", x + 12, py + 10, 18, RGBA(120, 120, 125, 255), ALIGN_LEFT);
             continue;
         }
-        font_draw_fit(res.ui, rpedal[pd].name, x + 12, py + 2, 18, 280, k == 0 ? RGBA(255, 215, 120, 255) : WHITE, ALIGN_LEFT);
+        char nm[64];
+        snprintf(nm, sizeof(nm), "%s%s", rpedal[pd].name, run.plevel[k] >= 3 ? "  III" : run.plevel[k] == 2 ? "  II" : "");
+        font_draw_fit(res.ui, nm, x + 12, py + 2, 18, 280, k == 0 ? RGBA(255, 215, 120, 255) : WHITE, ALIGN_LEFT);
         char t[120];
         snprintf(t, sizeof(t), "%s%s%s", rpedal[pd].up, rpedal[pd].down[0] ? ", but " : "", rpedal[pd].down);
         font_draw_fit(res.ui, t, x + 12, py + 21, 14, 282, RGBA(190, 190, 195, 255), ALIGN_LEFT);
@@ -816,7 +858,7 @@ static void rogue_screen(void)
                 ui_sound(SND_UI_BACK);
             } else {
                 if (run.row == 0)
-                    run.pedal[slot] = run.reward_pedal;
+                    run.pedal[slot] = run.reward_pedal, run.plevel[slot] = 1;
                 else if (run.row == 1)
                     run.stars += 15 + 2 * run.set, run.earned += 15 + 2 * run.set;
                 else
@@ -856,7 +898,14 @@ static void rogue_screen(void)
     }
     if (run.view == 1) {
         // the store: three pedals, a consumable, selling; X buys, Square sells the pedal in the slot picked
-        int n = 6;      // 3 pedals, the consumable, refresh, "on to the next song"
+        int n = 7;      // 3 pedals, the consumable, refresh, upgrade, "on to the next song"
+        // the pedal an upgrade raises: the lowest-levelled one under 3
+        int up_slot = -1;
+        for (int k = 0; k < RUN_SLOTS; k++)
+            if (run.pedal[k] >= 0 && (run.plevel[k] < 1 ? 1 : run.plevel[k]) < 3 &&
+                (up_slot < 0 || (run.plevel[k] < 1 ? 1 : run.plevel[k]) < (run.plevel[up_slot] < 1 ? 1 : run.plevel[up_slot])))
+                up_slot = k;
+        int up_cost = up_slot >= 0 ? run_price(12 * (run.plevel[up_slot] < 1 ? 1 : run.plevel[up_slot])) : 0;
         if (repeat & (BTN_UP | BTN_DOWN)) {
             run.row = (run.row + (repeat & BTN_UP ? n - 1 : 1)) % n;
             ui_sound(SND_UI_MOVE);
@@ -873,6 +922,19 @@ static void rogue_screen(void)
                     run_save();
                 }
             } else if (run.row == 5) {
+                if (up_slot < 0)
+                    say("Every pedal's at its top level"), ui_sound(SND_UI_BACK);
+                else if (run.stars < up_cost)
+                    say("Not enough stars"), ui_sound(SND_UI_BACK);
+                else {
+                    run.stars -= up_cost;
+                    run.plevel[up_slot] = (run.plevel[up_slot] < 1 ? 1 : run.plevel[up_slot]) + 1;
+                    snprintf(t, sizeof(t), "%s is level %d now", rpedal[run.pedal[up_slot]].name, run.plevel[up_slot]);
+                    say(t);
+                    ui_sound(SND_UI_SELECT);
+                    run_save();
+                }
+            } else if (run.row == 6) {
                 ui_sound(SND_UI_SELECT);
                 run.shop = false, run.view = 0, run.row = 0;
                 run_save();
@@ -881,23 +943,24 @@ static void rogue_screen(void)
                 for (int k = 1; k < RUN_SLOTS && slot < 0; k++)
                     if (run.pedal[k] < 0)
                         slot = k;
-                if (run.stars < rpedal[pd].cost)
+                if (run.stars < run_price(rpedal[pd].cost))
                     say("Not enough stars"), ui_sound(SND_UI_BACK);
                 else if (slot < 0)
                     say("Your pedalboard's full: sell one first (Square)"), ui_sound(SND_UI_BACK);
                 else {
-                    run.stars -= rpedal[pd].cost;
+                    run.stars -= run_price(rpedal[pd].cost);
                     run.pedal[slot] = pd;
+                    run.plevel[slot] = 1;
                     run.offer[run.row] = -1;
                     ui_sound(SND_UI_SELECT);
                     run_save();
                 }
             } else if (run.row == 3 && run.offer_cons >= 0) {
                 int c = run.offer_cons;
-                if (run.stars < rcons[c].cost)
+                if (run.stars < run_price(rcons[c].cost))
                     say("Not enough stars"), ui_sound(SND_UI_BACK);
                 else {
-                    run.stars -= rcons[c].cost;
+                    run.stars -= run_price(rcons[c].cost);
                     if (c == 1)
                         run_deal();     // (Reroll: used at once on the next song's tracks)
                     else if (c == 2)
@@ -918,6 +981,7 @@ static void rogue_screen(void)
                     snprintf(t, sizeof(t), "Sold %s for %d stars", rpedal[run.pedal[k]].name, rpedal[run.pedal[k]].cost / 2);
                     say(t);
                     run.pedal[k] = -1;
+                    run.plevel[k] = 0;
                     run_save();
                     break;
                 }
@@ -932,10 +996,10 @@ static void rogue_screen(void)
         if (run.last[0])
             font_draw_fit(res.ui, run.last, 304, 152, 16, 520, RGBA(150, 230, 150, 255), ALIGN_CENTER);
         for (int i = 0; i < n; i++) {
-            float y = 176 + i * 47;
+            float y = 172 + i * 42;
             bool on = i == run.row;
             if (on)
-                select_bar(40, y - 4, 528, 43, WHITE);
+                select_bar(40, y - 4, 528, 40, WHITE);
             if (i < 3) {
                 int pd = run.offer[i];
                 if (pd < 0) {
@@ -945,8 +1009,8 @@ static void rogue_screen(void)
                 font_draw_fit(res.ui, rpedal[pd].name, 60, y, 22, 300, on ? RGBA(255, 240, 200, 255) : WHITE, ALIGN_LEFT);
                 snprintf(t, sizeof(t), "%s%s%s", rpedal[pd].up, rpedal[pd].down[0] ? ", but " : "", rpedal[pd].down);
                 font_draw_fit(res.ui, t, 60, y + 24, 14, 420, RGBA(190, 190, 195, 255), ALIGN_LEFT);
-                snprintf(t, sizeof(t), "%d", rpedal[pd].cost);
-                font_draw(res.ui, t, 540, y + 8, 22, run.stars >= rpedal[pd].cost ? RGBA(255, 215, 80, 255) : RGBA(160, 90, 80, 255), ALIGN_RIGHT);
+                snprintf(t, sizeof(t), "%d", run_price(rpedal[pd].cost));
+                font_draw(res.ui, t, 540, y + 8, 22, run.stars >= run_price(rpedal[pd].cost) ? RGBA(255, 215, 80, 255) : RGBA(160, 90, 80, 255), ALIGN_RIGHT);
             } else if (i == 3) {
                 int c = run.offer_cons;
                 if (c < 0) {
@@ -955,11 +1019,21 @@ static void rogue_screen(void)
                 }
                 font_draw_fit(res.ui, rcons[c].name, 60, y, 22, 300, on ? RGBA(255, 240, 200, 255) : RGBA(180, 230, 255, 255), ALIGN_LEFT);
                 font_draw_fit(res.ui, rcons[c].what, 60, y + 24, 14, 420, RGBA(190, 190, 195, 255), ALIGN_LEFT);
-                snprintf(t, sizeof(t), "%d", rcons[c].cost);
-                font_draw(res.ui, t, 540, y + 8, 22, run.stars >= rcons[c].cost ? RGBA(255, 215, 80, 255) : RGBA(160, 90, 80, 255), ALIGN_RIGHT);
+                snprintf(t, sizeof(t), "%d", run_price(rcons[c].cost));
+                font_draw(res.ui, t, 540, y + 8, 22, run.stars >= run_price(rcons[c].cost) ? RGBA(255, 215, 80, 255) : RGBA(160, 90, 80, 255), ALIGN_RIGHT);
             } else if (i == 4) {
                 font_draw_fit(res.ui, "Refresh items", 60, y + 8, 22, 300, on ? WHITE : RGBA(200, 200, 210, 255), ALIGN_LEFT);
                 font_draw(res.ui, "5", 540, y + 8, 22, run.stars >= 5 ? RGBA(255, 215, 80, 255) : RGBA(160, 90, 80, 255), ALIGN_RIGHT);
+            } else if (i == 5) {
+                if (up_slot >= 0) {
+                    snprintf(t, sizeof(t), "Upgrade %s to level %d", rpedal[run.pedal[up_slot]].name,
+                             (run.plevel[up_slot] < 1 ? 1 : run.plevel[up_slot]) + 1);
+                    font_draw_fit(res.ui, t, 60, y + 2, 20, 440, on ? WHITE : RGBA(200, 220, 255, 255), ALIGN_LEFT);
+                    font_draw_fit(res.ui, "+10% score and crowd for each level", 60, y + 24, 14, 420, RGBA(190, 190, 195, 255), ALIGN_LEFT);
+                    snprintf(t, sizeof(t), "%d", up_cost);
+                    font_draw(res.ui, t, 540, y + 8, 22, run.stars >= up_cost ? RGBA(255, 215, 80, 255) : RGBA(160, 90, 80, 255), ALIGN_RIGHT);
+                } else
+                    font_draw(res.ui, "Pedals all at their top level", 60, y + 8, 18, RGBA(120, 120, 125, 255), ALIGN_LEFT);
             } else
                 font_draw_shadow(res.title, "ON TO THE NEXT SONG", 304, y + 6, 26, on ? WHITE : RGBA(220, 215, 205, 255), ALIGN_CENTER);
         }
