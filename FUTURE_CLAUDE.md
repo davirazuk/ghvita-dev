@@ -2527,3 +2527,12 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
   the main menu on menu_back with the new highlight.
 - HUD choice (user: "Choice in Options"; Options > Highway > HUD: Guitar Hero / Stage Tour, cfg.hud_style): Stage
   Tour's (draw_hud_st + the stars/time box) in every mode but singing; Arcade always Stage Tour's.
+- Stage Tour HUD redone side by side with the user's own Stage Tour recording (user: "the stage tour hud is
+  horribleeee"): slim plates (20 px) on the rail, 13 px LCD digits, the dial a ring of 20 segments lit with the streak
+  and its number in LCD, the meters 30 segments in a bevelled rail from the strikeline half way up (crowd: red,
+  yellow, green, blue; Stage Power: orange), a paw / flame icon at their feet.
+- Menus: the new look turned down ("you messed up even more"): Classic is the default again (ui_style 0/1 = Classic,
+  2 = the new one, an option). User wants: close to Stage Tour's but keeping some GH style - NEXT.
+- Tour: "Tour Size" renamed "Tour challenge" (Debut Act (easy) .. Stage Legend (brutal)) - the user didn't know what
+  it was; pedal upgrades in the store (levels 2-3: +10% score and crowd each), prices +15% a set; GHV_RUNSIM walks 30
+  simulated songs through the run (the 15th finishes it, Endless goes on, debuffs climb to 3).

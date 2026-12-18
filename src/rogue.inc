@@ -41,7 +41,7 @@ static const struct {
 };
 static const char * const rdebuff[RD_COUNT] = {"Hyperspeed", "Hard Rock meter", "Lefty flip", "Vanishing notes", "Fast song (110%)",
                                                "Sudden Death"};
-static const char * const rsize_name[4] = {"Debut Act", "Skilled", "Professional", "Stage Legend"};
+static const char * const rsize_name[4] = {"Debut Act (easy)", "Skilled (normal)", "Professional (hard)", "Stage Legend (brutal)"};
 
 static struct {
     bool on;                    // a run under way (saved)
@@ -671,7 +671,7 @@ static void rogue_screen(void)
     char t[200];
     if (run.view == 2 || run.view == 4) {
         // setting a run up: the Tour Size, the instrument, the difficulty, then the Signature from three
-        static const char * const step_title[4] = {"Tour Size", "Instrument", "Difficulty", "Signature pedal"};
+        static const char * const step_title[4] = {"Tour challenge: how hard the run is", "Instrument", "Difficulty", "Signature pedal"};
         int step = run.view == 4 ? 3 : run.setup_step;
         int n = step == 0 ? 4 : step == 1 ? PART_COUNT + 2 : step == 2 ? DIFF_COUNT : 3;
         if (repeat & (BTN_UP | BTN_DOWN)) {
