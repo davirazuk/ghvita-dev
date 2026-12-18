@@ -2536,3 +2536,10 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
 - Tour: "Tour Size" renamed "Tour challenge" (Debut Act (easy) .. Stage Legend (brutal)) - the user didn't know what
   it was; pedal upgrades in the store (levels 2-3: +10% score and crowd each), prices +15% a set; GHV_RUNSIM walks 30
   simulated songs through the run (the 15th finishes it, Endless goes on, debuffs climb to 3).
+- gfx_round_rect / gfx_card (gfx.c): rounded gradient boxes, a card = soft shadow + hairline edge + fill + sheen.
+- Tour screens restyled with them (user: "all your stage tour look shit look bad ... i want nothing looking like
+  shit"): run_card (dark rounded cards, the chosen one warm brown with a gold edge and a gold bar), run_badge (a round
+  icon per pedal coloured by kind, its initial), the run's road (a gold line through 15 stops, bosses ringed red, the
+  current one glowing) under the header; goal boxes on the song breakdown as cards. run.shop was a bool, so a saved
+  run waiting on its set reward came back to the store: now an int.
+- NEXT: the rest of the "make nothing ugly" pass - results screen, song list rows, lobby, the GH HUD.

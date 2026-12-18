@@ -1995,6 +1995,56 @@ void gfx_rect_grad(float x, float y, float w, float h, uint32_t top, uint32_t bo
     gfx_quad(p, uv, c);
 }
 
+// a rounded box filled top to bottom from one colour to the other (corner radius r): the menus' and the HUD's cards
+static uint32_t lerp_col(uint32_t a, uint32_t b, float t)
+{
+    uint32_t o = 0;
+    for (int k = 0; k < 32; k += 8) {
+        float x = (float)((a >> k) & 255) + ((float)((b >> k) & 255) - (float)((a >> k) & 255)) * t;
+        o |= (uint32_t)(x < 0 ? 0 : x > 255 ? 255 : x + 0.5f) << k;
+    }
+    return o;
+}
+
+void gfx_round_rect(float x, float y, float w, float h, float r, uint32_t top, uint32_t bottom)
+{
+    if (r * 2 > w)
+        r = w / 2;
+    if (r * 2 > h)
+        r = h / 2;
+    gfx_tex(NULL);
+    const float uv[4][2] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
+    // the middle band, full width, and the two bands at the top and bottom between the corners
+    gfx_rect_grad(x, y + r, w, h - 2 * r, lerp_col(top, bottom, r / h), lerp_col(top, bottom, 1 - r / h));
+    gfx_rect_grad(x + r, y, w - 2 * r, r, top, lerp_col(top, bottom, r / h));
+    gfx_rect_grad(x + r, y + h - r, w - 2 * r, r, lerp_col(top, bottom, 1 - r / h), bottom);
+    // the corners: quarter fans
+    const int seg = 6;
+    for (int c = 0; c < 4; c++) {
+        float cx = c == 0 || c == 3 ? x + r : x + w - r, cy = c < 2 ? y + r : y + h - r;
+        float a0 = c == 0 ? 3.14159265f : c == 1 ? 4.71238898f : c == 2 ? 0 : 1.57079633f;
+        uint32_t col = lerp_col(top, bottom, (cy - y) / h);
+        for (int k = 0; k < seg; k++) {
+            float t0 = a0 + k * 1.57079633f / seg, t1 = a0 + (k + 1) * 1.57079633f / seg;
+            const float p[4][3] = {{cx, cy, 0}, {cx + cosf(t0) * r, cy + sinf(t0) * r, 0}, {cx + cosf(t1) * r, cy + sinf(t1) * r, 0}, {cx, cy, 0}};
+            const uint32_t cc[4] = {col, col, col, col};
+            gfx_quad(p, uv, cc);
+        }
+    }
+}
+
+// a rounded card: its soft shadow, a hairline edge (edge's colour), the fill from top to bottom
+void gfx_card(float x, float y, float w, float h, float r, uint32_t top, uint32_t bottom, uint32_t edge)
+{
+    for (int k = 3; k >= 1; k--)
+        gfx_round_rect(x - k * 2 + 2, y - k * 2 + 5, w + k * 4 - 4, h + k * 4 - 4, r + k * 2, RGBA(0, 0, 0, 22), RGBA(0, 0, 0, 30));
+    if (edge >> 24)
+        gfx_round_rect(x - 1, y - 1, w + 2, h + 2, r + 1, edge, lerp_col(edge, RGBA(0, 0, 0, edge >> 24), 0.5f));
+    gfx_round_rect(x, y, w, h, r, top, bottom);
+    // a sheen along its top
+    gfx_round_rect(x + 1, y + 1, w - 2, h * 0.45f > 2 * r ? h * 0.45f : 2 * r, r, RGBA(255, 255, 255, 18), RGBA(255, 255, 255, 0));
+}
+
 void gfx_nine(const Sprite * s, float x, float y, float w, float h, float c, float scale, uint32_t color)
 {
     float cu = c / s->w, cv = c / s->h;

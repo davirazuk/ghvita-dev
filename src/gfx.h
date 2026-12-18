@@ -109,6 +109,8 @@ void gfx_sprite_uv(const Sprite * s, float x, float y, float w, float h, float u
                    uint32_t color);
 void gfx_rect(float x, float y, float w, float h, uint32_t color);
 void gfx_rect_grad(float x, float y, float w, float h, uint32_t top, uint32_t bottom);
+void gfx_round_rect(float x, float y, float w, float h, float r, uint32_t top, uint32_t bottom);
+void gfx_card(float x, float y, float w, float h, float r, uint32_t top, uint32_t bottom, uint32_t edge);   // shadow, edge, fill, sheen
 // a sprite cut in 9 (corner size c in pixels of the sprite, drawn at scale)
 void gfx_nine(const Sprite * s, float x, float y, float w, float h, float c, float scale, uint32_t color);
 

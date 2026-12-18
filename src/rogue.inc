@@ -57,7 +57,7 @@ static struct {
     int goal[3];                // the three Crowd Goals (game.c's kinds: streak, notes, phrases, Star Power notes,
     float share[3];             // score without Star Power, misses) and their share of the song
     int offer[3], offer_cons;   // the store's
-    bool shop;                  // after a song: the store's up
+    int shop;                    // after a song: the store's up
     int hype;                   // the next song starts with full Star Power
     int view;                   // 0 hub, 1 store, 2 setup, 3 over, 4 signature pick
     int setup_step, row, sig[3];
@@ -615,24 +615,51 @@ static void rogue_enter(void)
 
 // ---------------------------------------------------------------------------------------------- the run's screens
 
+// the run's cards: dark, rounded, a soft shadow; the chosen one lifted, lit and edged in Stage Dive's gold
+static void run_card(float x, float y, float w, float h, bool on)
+{
+    if (on) {
+        float b = 0.85f + 0.15f * sinf((float)now_s * 4);
+        gfx_card(x, y - 2, w, h, 8, RGBA(70, 52, 30, 245), RGBA(40, 26, 18, 245), RGBA(255, 200, 80, (int)(255 * b)));
+        gfx_round_rect(x + 2, y, 5, h - 4, 2, RGBA(255, 215, 110, 255), RGBA(230, 120, 40, 255));
+    } else
+        gfx_card(x, y, w, h, 8, RGBA(30, 30, 36, 232), RGBA(16, 16, 20, 232), RGBA(255, 255, 255, 28));
+}
+
+// a pedal's badge: a round icon in its kind's colour (score red, crowd green, Star Power blue, timing violet, risk
+// orange) with its initial
+static void run_badge(float cx, float cy, float r, int pd)
+{
+    static const uint32_t kind[RP_COUNT] = {
+        RGBA(230, 70, 60, 255), RGBA(80, 200, 110, 255), RGBA(80, 160, 255, 255), RGBA(240, 140, 40, 255), RGBA(80, 160, 255, 255),
+        RGBA(230, 70, 60, 255), RGBA(170, 110, 240, 255), RGBA(170, 110, 240, 255), RGBA(80, 200, 110, 255), RGBA(240, 140, 40, 255),
+        RGBA(80, 200, 110, 255), RGBA(230, 70, 60, 255), RGBA(80, 160, 255, 255), RGBA(240, 140, 40, 255), RGBA(170, 110, 240, 255),
+        RGBA(80, 160, 255, 255), RGBA(80, 200, 110, 255), RGBA(240, 140, 40, 255)};
+    uint32_t c = pd >= 0 && pd < RP_COUNT ? kind[pd] : RGBA(90, 90, 96, 255);
+    gfx_round_rect(cx - r - 1, cy - r - 1, r * 2 + 2, r * 2 + 2, r + 1, RGBA(255, 255, 255, 90), RGBA(0, 0, 0, 120));
+    gfx_round_rect(cx - r, cy - r, r * 2, r * 2, r, c, RGBA((c & 255) / 2, (c >> 8 & 255) / 2, (c >> 16 & 255) / 2, 255));
+    char in[2] = {pd >= 0 ? rpedal[pd].name[0] : '+', 0};
+    font_draw_shadow(res.title, in, cx, cy - r * 0.75f, r * 1.5f, WHITE, ALIGN_CENTER);
+}
+
 static void run_draw_pedals(float x, float y)
 {
     font_draw(res.ui, "PEDALS", x, y, 18, RGBA(200, 195, 185, 255), ALIGN_LEFT);
     for (int k = 0; k < RUN_SLOTS; k++) {
         float py = y + 24 + k * 44;
-        gfx_rect(x, py, 300, 40, RGBA(0, 0, 0, 120));
-        gfx_rect(x, py, 4, 40, k == 0 ? RGBA(255, 200, 60, 255) : RGBA(120, 200, 255, 255));
+        run_card(x, py, 300, 40, false);
         int pd = run.pedal[k];
+        run_badge(x + 22, py + 20, 13, pd);
         if (pd < 0) {
-            font_draw(res.ui, k == 0 ? "-" : "empty slot", x + 12, py + 10, 18, RGBA(120, 120, 125, 255), ALIGN_LEFT);
+            font_draw(res.ui, k == 0 ? "-" : "empty slot", x + 44, py + 10, 17, RGBA(120, 120, 125, 255), ALIGN_LEFT);
             continue;
         }
         char nm[64];
         snprintf(nm, sizeof(nm), "%s%s", rpedal[pd].name, run.plevel[k] >= 3 ? "  III" : run.plevel[k] == 2 ? "  II" : "");
-        font_draw_fit(res.ui, nm, x + 12, py + 2, 18, 280, k == 0 ? RGBA(255, 215, 120, 255) : WHITE, ALIGN_LEFT);
+        font_draw_fit(res.ui, nm, x + 44, py + 2, 18, 250, k == 0 ? RGBA(255, 215, 120, 255) : WHITE, ALIGN_LEFT);
         char t[120];
         snprintf(t, sizeof(t), "%s%s%s", rpedal[pd].up, rpedal[pd].down[0] ? ", but " : "", rpedal[pd].down);
-        font_draw_fit(res.ui, t, x + 12, py + 21, 14, 282, RGBA(190, 190, 195, 255), ALIGN_LEFT);
+        font_draw_fit(res.ui, t, x + 44, py + 21, 13, 248, RGBA(190, 190, 195, 255), ALIGN_LEFT);
     }
 }
 
@@ -650,15 +677,31 @@ static void run_header(void)
     }
     gfx_sprite(atlas_get(res.hud, "hud_star_gold"), SCREEN_W - 44, 60, 28, 28, WHITE);
     // the run's road: five sets, three songs each, where you are
+    // (a line through them, gold as far as the run's got; dots for songs, a ringed badge for each boss)
+    {
+        int at = run.endless ? 15 : run.set * 3 + run.song;
+        gfx_round_rect(380, 84, 13 * 30 + 6, 4, 2, RGBA(70, 70, 78, 255), RGBA(50, 50, 56, 255));
+        float gx = at >= 14 ? 13 * 30 + 6 : at * 30.0f;
+        gfx_round_rect(380, 84, gx, 4, 2, RGBA(255, 215, 110, 255), RGBA(230, 150, 50, 255));
+    }
     for (int st = 0; st < RUN_SETS; st++)
         for (int sg = 0; sg < 3; sg++) {
-            float x = 30 + st * 92 + sg * 26, y = 72;
-            bool done = st < run.set || (st == run.set && sg < run.song), now = st == run.set && sg == run.song;
-            uint32_t c = done ? RGBA(255, 200, 70, 255) : now ? WHITE : RGBA(80, 80, 88, 255);
-            float r = sg == 2 ? 11 : 7;
-            gfx_rect(x - r, y - r, r * 2, r * 2, c);
+            float x = 383 + (st * 3 + sg) * 30, y = 86;
+            int idx = st * 3 + sg, at = run.endless ? 99 : run.set * 3 + run.song;
+            bool done = idx < at, now = idx == at;
+            float r = sg == 2 ? 10 : 6;
+            uint32_t c = done ? RGBA(255, 205, 80, 255) : now ? WHITE : RGBA(70, 70, 78, 255);
+            if (now) {
+                const Sprite * glow = atlas_get(res.game, "glow");
+                gfx_blend(BLEND_ADD);
+                gfx_sprite(glow, x - 18, y - 18, 36, 36, RGBA(255, 220, 140, 150));
+                gfx_blend(BLEND_ALPHA);
+            }
+            gfx_round_rect(x - r - 2, y - r - 2, r * 2 + 4, r * 2 + 4, r + 2, RGBA(0, 0, 0, 200), RGBA(0, 0, 0, 200));
+            gfx_round_rect(x - r, y - r, r * 2, r * 2, r, c, c);
             if (sg == 2)
-                gfx_rect(x - r + 3, y - r + 3, r * 2 - 6, r * 2 - 6, now ? RGBA(200, 40, 30, 255) : RGBA(30, 30, 34, 255));
+                gfx_round_rect(x - r + 3, y - r + 3, r * 2 - 6, r * 2 - 6, r - 3, done ? RGBA(150, 90, 20, 255) : RGBA(190, 35, 30, 255),
+                               done ? RGBA(120, 70, 15, 255) : RGBA(120, 20, 20, 255));
         }
 }
 
@@ -737,7 +780,7 @@ static void rogue_screen(void)
             float y = 172 + i * (step == 1 ? 30 : 40);
             bool on = i == run.row;
             if (on)
-                select_bar(180, y - 4, 600, step == 1 ? 28 : 36, WHITE);
+                run_card(180, y - 4, 600, step == 1 ? 27 : 35, true);
             const char * label = "";
             char lb[96];
             if (step == 0)
@@ -820,7 +863,8 @@ static void rogue_screen(void)
         for (int k = 0; k < 3; k++) {
             bool met = run.res_met & (1 << k);
             float y = 166 + k * 52;
-            gfx_rect(30, y, 260, 46, met ? RGBA(20, 80, 170, 225) : RGBA(70, 20, 20, 200));
+            gfx_card(30, y, 260, 46, 8, met ? RGBA(30, 100, 200, 240) : RGBA(90, 26, 24, 230), met ? RGBA(16, 60, 130, 240) : RGBA(50, 14, 14, 230),
+                     met ? RGBA(140, 200, 255, 160) : RGBA(255, 120, 100, 120));
             font_draw(res.ui, met ? "SUCCESS" : "FAILED", 40, y + 4, 15, met ? RGBA(160, 210, 255, 255) : RGBA(255, 140, 120, 255), ALIGN_LEFT);
             font_draw_fit(res.ui, run.res_goal[k], 40, y + 22, 15, 200, WHITE, ALIGN_LEFT);
             font_draw(res.ui, met ? "+5" : "+0", 280, y + 12, 20, RGBA(255, 215, 80, 255), ALIGN_RIGHT);
@@ -875,8 +919,7 @@ static void rogue_screen(void)
         for (int i = 0; i < 3; i++) {
             float y = 226 + i * 64;
             bool on = i == run.row;
-            if (on)
-                select_bar(190, y - 6, 580, 56, WHITE);
+            run_card(190, y - 6, 580, 56, on);
             if (i == 0) {
                 snprintf(t, sizeof(t), "Free pedal: %s", rpedal[run.reward_pedal].name);
                 font_draw_fit(res.ui, t, 214, y, 24, 520, on ? WHITE : RGBA(220, 215, 205, 255), ALIGN_LEFT);
@@ -998,8 +1041,7 @@ static void rogue_screen(void)
         for (int i = 0; i < n; i++) {
             float y = 172 + i * 42;
             bool on = i == run.row;
-            if (on)
-                select_bar(40, y - 4, 528, 40, WHITE);
+            run_card(40, y - 4, 528, 38, on);
             if (i < 3) {
                 int pd = run.offer[i];
                 if (pd < 0) {
@@ -1072,9 +1114,9 @@ static void rogue_screen(void)
         const Song * s = idx >= 0 ? songs_get(idx) : NULL;
         tap_item(30, y, 548, 60, k - run.row);
         if (on)
-            select_bar(30, y, 548, 60, WHITE);
+            run_card(30, y, 548, 60, true);
         else
-            gfx_rect(30, y, 548, 60, RGBA(0, 0, 0, 120));
+            run_card(30, y, 548, 60, false);
         if (!s) {
             font_draw(res.ui, "-", 60, y + 18, 22, RGBA(150, 150, 150, 255), ALIGN_LEFT);
             continue;
@@ -1114,8 +1156,8 @@ static void rogue_screen(void)
         char goal[80];
         run_goal_text(k, goal, sizeof(goal));
         float gy = 342 + k * 40;
-        gfx_rect(610, gy, 300, 36, RGBA(0, 0, 0, 120));
-        gfx_rect(610, gy, 4, 36, RGBA(110, 190, 255, 255));
+        run_card(610, gy, 300, 36, false);
+        gfx_round_rect(612, gy + 4, 4, 28, 2, RGBA(110, 190, 255, 255), RGBA(60, 120, 220, 255));
         font_draw_fit(res.ui, goal, 622, gy + 9, 15, 236, WHITE, ALIGN_LEFT);
         font_draw(res.ui, "+5", 900, gy + 8, 18, RGBA(255, 215, 80, 255), ALIGN_RIGHT);
     }
