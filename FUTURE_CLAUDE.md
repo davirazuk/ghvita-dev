@@ -2509,3 +2509,13 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
   pedals (Metronome, Sustainer, Booster, Feedback; 18 in all); each track's intensity on the hub (Stage Tour's radar:
   density, peak, long notes, chords, rhythms; a rating out of 10, song_radar()). Stage Tour's Do Me Like That: 1057
   notes on 4-Lane, 1077 on 5-Lane in 3:33 (~5 n/s).
+- Engine (user: "LIKE flash not identical ... remove flash and replace with it"): Options > Engine is Stage Dive /
+  "Press (like Flash)": press_engine() = Arcade's judging (a press a note, no anchoring/lifts, either hand free,
+  chord notes apart, strays are errors) on any fret part with Strum off; GH windows/score/SP/meter. The Guitar Flash
+  clone (GF: 24 fps zones, its meter/SP) is retired (GHV_GFENGINE for tests). Simulated human Psychosocial Expert:
+  FC on both.
+- Tour: a breakdown screen after each song (view 6: the three goals SUCCESS/FAILED, Performance / Crowd Goals / Boss
+  debuffs (+2 each survived) / Before / TOTAL, the score and the tour's score); Second Wind consumable (pause menu
+  during a run song: the crowd back at full, game_crowd_refill); the tour's total score kept; ENDLESS after a won
+  tour (X on the finish screen: sets go on, a debuff more every two sets, till a song's failed). Goal bar clamp (20
+  misses of 4 ran the bar off the screen - seen on the user's own screen).

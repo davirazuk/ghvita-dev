@@ -51,6 +51,7 @@ typedef struct {
     float sus_k;                // sustains' score
 } GameMods;
 void game_set_mods(const GameMods * m);
+void game_crowd_refill(void);                   // the crowd meter back at full (a Tour run's Second Wind)
 // a Tour run's Crowd Goals on the next song (n 0: none): kind 0 streak, 1 notes, 2 phrases, 3 Star Power notes,
 // 4 score without Star Power, 5 misses at most; share of the song's notes / phrases / base score (misses: the count)
 void game_set_goals(int n, const int * kind, const float * share, const char * card, const char * where);

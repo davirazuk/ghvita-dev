@@ -4628,6 +4628,8 @@ static bool tour_on;                // the song comes from the tour: it counts t
 static bool rogue_back;              // the song was a run's: back to the run
 static bool rogue_on;                // (rogue.inc: a run's song is being played)
 static void run_after(const Result * r);
+static bool run_wind_ready(void);
+static void run_wind_use(void);
 static int from_list(void)
 {
     if (rogue_back) {
@@ -5879,19 +5881,21 @@ static void pause_screen(void)
         return;
     }
     // RESUME, RESTART, PRACTICE THIS PART (a named section, out of practice and the tour), OPTIONS, QUIT
-    enum { P_RESUME, P_RESTART, P_PART, P_OPTIONS, P_QUIT };
+    enum { P_RESUME, P_RESTART, P_PART, P_OPTIONS, P_QUIT, P_WIND };
     char part[48];
     game_section_now(part, sizeof(part));
     section_title(part);
-    int ids[5], n = 0;
+    int ids[6], n = 0;
     ids[n++] = P_RESUME;
+    if (run_wind_ready())
+        ids[n++] = P_WIND;              // (a Tour run's Second Wind: the crowd back at full)
     if (!mp_round && !rogue_on)         // (played together: the round goes on, or it's left; a run's song isn't restarted)
         ids[n++] = P_RESTART;
     if (part[0] && !practicing && !tour_on && !mp_round)
         ids[n++] = P_PART;
     ids[n++] = P_OPTIONS;
     ids[n++] = P_QUIT;
-    static const char * const names[] = {"RESUME", "RESTART", "PRACTICE THIS PART", "OPTIONS", "QUIT"};
+    static const char * const names[] = {"RESUME", "RESTART", "PRACTICE THIS PART", "OPTIONS", "QUIT", "USE SECOND WIND"};
     const char * items[5];
     for (int i = 0; i < n; i++)
         items[i] = ids[i] == P_QUIT && practicing ? "PRACTICE MENU" : names[ids[i]];
@@ -5935,6 +5939,10 @@ static void pause_screen(void)
             pr_set_row = 0;
             go(pr_count ? S_PRACTICE : S_SELECT);
             return;
+        } else if (id == P_WIND) {
+            run_wind_use();
+            say("Second Wind: the crowd's back with you");
+            resume = true;
         } else if (id == P_OPTIONS) {
             options_from = S_PAUSE;
             go(S_OPTIONS);
@@ -7017,7 +7025,7 @@ static void option_text(int i, char * name, char * value, size_t n)
     case O_TAPS: strcpy(name, "Taps"); snprintf(value, n, "%s", cfg.taps == 2 ? "All taps" : cfg.taps == 1 ? "HOPOs to taps" : "Off"); break;
     case O_STLOOK: strcpy(name, "Stage Tour look"); snprintf(value, n, "%s", cfg.st_look == 2 ? "Always" : cfg.st_look == 1 ? "In Arcade" : "Off"); break;
     case O_ARCADE: strcpy(name, "Arcade lanes"); snprintf(value, n, "%s", cfg.arcade == 2 ? "5-Lane" : "4-Lane"); break;
-    case O_ENGINE: strcpy(name, "Engine"); snprintf(value, n, "%s", cfg.engine ? "Guitar Flash" : "Stage Dive"); break;
+    case O_ENGINE: strcpy(name, "Engine"); snprintf(value, n, "%s", cfg.engine ? "Press (like Flash)" : "Stage Dive"); break;
     case O_STEPS: strcpy(name, "Note motion"); snprintf(value, n, "%s", cfg.note_steps ? "24 fps (Flash)" : "Smooth"); break;
     case O_PRESET: {
         static const char * const pn[] = {"Full", "Balanced", "Battery", "Custom"};
@@ -7621,7 +7629,7 @@ static void options_screen(void)
         [O_TAPS] = "All taps: every note played by its fret alone, no strum. HOPOs to taps: only the hammer-ons.",
         [O_STLOOK] = "Stage Tour's highway: a plain charcoal board, button notes in rings of their colour, solid sustains, and the stars you're on with the time left in the top corner. In Arcade, always, or never.",
         [O_ARCADE] = "ARCADE (the main menu) puts the whole band in one chart, played on the frets with no strum: whatever instrument stands out in each bar. 4-Lane: Green and Red on your left hand, Blue and Orange on your right. 5-Lane adds Yellow, for either hand. Its scores are its own.",
-        [O_ENGINE] = "Guitar Flash's rules on guitar and bass: its timing per difficulty, every stray press is an error, chords note by note.",
+        [O_ENGINE] = "Press: every note its own press, like Guitar Flash and Stage Tour's Arcade - held frets and lifts never play a note, a button held on one hand never stops the other's, a chord's notes can land a moment apart, a stray press is an error. The game's own timing, score and Star Power. With Strum off.",
         "24 fps moves the notes in Guitar Flash's 24 steps a second, at any frame rate. Smooth moves them every frame.",
         [O_FPS_CAP] = "The most frames a second the game draws. Display follows the screen (with V-Sync); a cap keeps the fans down.",
         [O_VSYNC] = "Wait for the screen's refresh each frame: no tearing, but the picture never runs past the panel's rate.",

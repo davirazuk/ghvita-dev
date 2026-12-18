@@ -7690,9 +7690,9 @@ static void draw_run_goal(void)
             font_draw_shadow(res.title, "DONE!", x + w - 10, y + 24, 24, WHITE, ALIGN_RIGHT);
         else {
             float f = need > 0 ? (float)have / need : 0;
-            f = f < 0 ? 0 : f > 1 ? 1 : f;
             if (rgoal.kind[k] == RG_MISSES)
-                f = need > 0 ? 1 - (float)have / (need + 1) : 0;
+                f = 1 - (float)have / (need + 1);
+            f = f < 0 ? 0 : f > 1 ? 1 : f;     // (20 misses of 4 ran the bar off the screen's left)
             gfx_rect(x + 10, y + 28, w - 20, 9, RGBA(40, 42, 48, 255));
             gfx_rect(x + 10, y + 28, (w - 20) * f, 9, lost ? RGBA(200, 60, 50, 255) : RGBA(250, 190, 60, 255));
             snprintf(t, sizeof(t), "%d/%d", have > need && rgoal.kind[k] != RG_MISSES ? need : have, need);
@@ -7709,6 +7709,11 @@ static void draw_run_goal(void)
         gfx_rect(SCREEN_W / 2 - cw / 2, 200, cw, 3, with_alpha(RGBA(255, 80, 60, 255), a));
         font_draw_shadow(res.title, rgoal.card, SCREEN_W / 2, 210, 30, with_alpha(RGBA(255, 200, 180, 255), a), ALIGN_CENTER);
     }
+}
+
+void game_crowd_refill(void)
+{
+    G.rock = G.needle = 1;
 }
 
 void game_set_mods(const GameMods * m)
@@ -8957,10 +8962,32 @@ static void gf_setup(void)
     GF.last_t = G.t;
 }
 
+static int getenv_gfengine(void)
+{
+#ifdef __vita__
+    return 0;
+#else
+    static int v = -1;
+    if (v < 0)
+        v = getenv("GHV_GFENGINE") != NULL;
+    return v;
+#endif
+}
+
+// the Press engine (Options > Engine; Arcade always): every note its own press, as Flash and Stage Tour's Arcade play -
+// no frets held carrying a note, no lifts playing one, a button down on the other hand never stopping a note, a
+// chord's notes landing a moment apart, every stray press an error; the game's own windows, score, Star Power, meter
+static bool press_engine(void)
+{
+    return G.arcade || (cfg.engine == 1 && !G.drums && !G.vocal && !cfg.strum);
+}
+
 static void gf_flags(void)
 {
     bool frets = !G.drums && !G.vocal;
-    GF.on = cfg.engine == 1 && frets && !battle.on;
+    // (Guitar Flash's own rules, its 24 fps zone and all, retired from the options: the Press engine plays like it
+    // without copying it. GHV_GFENGINE keeps the old one for tests)
+    GF.on = cfg.engine == 1 && frets && !battle.on && getenv_gfengine();
     GF.step = cfg.note_steps && !G.vocal;
 }
 
@@ -9528,7 +9555,7 @@ static bool press_note(int lane)
         // played; frets below may rest where they are. All five held at once plays only orange
         // (Arcade plays as Flash and Stage Tour's: buttons pressed, two hands - a button held on the other hand never
         // stops a note, each of a chord's notes is its own press, whenever in the window)
-        if (!G.drums && !G.arcade && !(n->frets & FRET_OPEN)) {
+        if (!G.drums && !press_engine() && !(n->frets & FRET_OPEN)) {
             uint32_t ringing = 0;           // (a sustain still ringing above isn't a mash)
             for (int k = 0; k < MAX_SUS; k++)
                 if (G.sus[k].note >= 0)
@@ -9549,12 +9576,12 @@ static bool press_note(int lane)
         }
         // a chord's keys come down together: a key pressed long after the others starts it again from the frets
         // still held (a slow roll across the keys isn't a chord)
-        if (G.got[i] && G.got_t && G.t - G.got_t[i] > CHORD_SPREAD && !G.arcade)
+        if (G.got[i] && G.got_t && G.t - G.got_t[i] > CHORD_SPREAD && !press_engine())
             G.got[i] = G.drums ? 0 : (uint8_t)(G.held & n->frets & ~bit);
         if (!G.got[i] && G.got_t)
             G.got_t[i] = (float)G.t;
         // the fingers already down count: a repeated chord needs just one key pressed again
-        G.got[i] |= bit | (G.drums || G.arcade ? 0 : G.held & n->frets);
+        G.got[i] |= bit | (G.drums || press_engine() ? 0 : G.held & n->frets);
         if (G.drums && cfg.drum_hits)
             pad_sound(lane, n, 0.5f);
         if (chord_done(G.got[i], n->frets)) {
@@ -10026,7 +10053,7 @@ static void judge(uint32_t pressed_lanes, uint32_t let_go)
     // press, as a hand on a fast run makes them (red lifted onto green as yellow lands for the note after). Taken the
     // other way round, yellow was the top fret held, green's pull-off never came, and it was a miss at any timing
     // (Arcade: a lift plays nothing, held buttons play nothing - every note is pressed, as in Flash and Stage Tour)
-    if (let_go && pressed_lanes && !G.drums && !G.autoplay && !G.arcade) {
+    if (let_go && pressed_lanes && !G.drums && !G.autoplay && !press_engine()) {
         uint32_t keep = G.held;
         G.held &= ~pressed_lanes;
         pull_off();
@@ -10037,9 +10064,9 @@ static void judge(uint32_t pressed_lanes, uint32_t let_go)
             G.press_t[lane] = G.t;
             press_lane(lane);
         }
-    if (let_go && !G.drums && !G.autoplay && !G.arcade)
+    if (let_go && !G.drums && !G.autoplay && !press_engine())
         pull_off();
-    if (!G.drums && !G.autoplay && !G.vocal && !G.arcade)
+    if (!G.drums && !G.autoplay && !G.vocal && !press_engine())
         anchored_note();
     // rolls and tremolos go by as they're kept going, each gem on the line
     for (int i = G.first; G.roll && i < p->note_count && p->notes[i].time / 1e6 <= G.t; i++) {

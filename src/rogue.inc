@@ -6,7 +6,7 @@
 // every song has one. The run is saved after each step (<player>/run.txt): quit and come back to it.
 // (Stage Tour's own, its reviews: too easy at the start, too few modifiers, dull early effects, no drums or vocals.)
 
-enum { RP_COUNT = 18, RC_COUNT = 3, RD_COUNT = 6, RUN_SLOTS = 4, RUN_SETS = 5 };
+enum { RP_COUNT = 18, RC_COUNT = 4, RD_COUNT = 6, RUN_SLOTS = 4, RUN_SETS = 5 };
 static const struct {
     const char * name, * up, * down;
     int cost;
@@ -37,6 +37,7 @@ static const struct {
     {"Encore Shield", "a failed song counts as played (0 stars), once", 12},
     {"Reroll", "three new tracks to choose from", 6},
     {"Hype", "the next song starts with a full Star Power bar", 8},
+    {"Second Wind", "mid-song, from the pause menu: the crowd back at full", 14},
 };
 static const char * const rdebuff[RD_COUNT] = {"Hyperspeed", "Hard Rock meter", "Lefty flip", "Vanishing notes", "Fast song (110%)",
                                                "Sudden Death"};
@@ -60,7 +61,13 @@ static struct {
     int view;                   // 0 hub, 1 store, 2 setup, 3 over, 4 signature pick
     int setup_step, row, sig[3];
     bool won, playing;
+    bool endless;               // past the fifteenth song: touring on, set after set, till one's failed
     int reward_pedal;           // a set cleared: the free pedal on offer with the reward (view 5), -1 none
+    // the last song's breakdown (view 6), Stage Tour's: its goals and how they went, the stars it made and from what
+    char res_goal[3][80];
+    int res_met, res_perf, res_goals, res_boss, res_prev, res_score, res_next_view;
+    long res_prev_score;
+    char res_song[120];
     uint32_t seed;
     char last[160];             // what the last song did, said on the hub
 } run;
@@ -113,11 +120,12 @@ static void run_save(void)
     if (!f)
         return;
     fprintf(f, "%d %d %d %d %d %d %d %d %d %d %u %d %d %d\n", run.on, run.size, run.part, run.diff, run.arcade, run.set, run.song,
-            run.stars, run.earned, run.best_score, run.seed, run.view == 5 ? 2 : run.shop, run.hype, run.reward_pedal);
-    fprintf(f, "%d %d %d %d %d %d %d\n", run.pedal[0], run.pedal[1], run.pedal[2], run.pedal[3], run.cons[0], run.cons[1], run.cons[2]);
+            run.stars, run.earned, run.best_score, run.seed, run.view == 5 || (run.view == 6 && run.res_next_view == 5) ? 2 : run.shop, run.hype, run.reward_pedal);
+    fprintf(f, "%d %d %d %d %d %d %d %d\n", run.pedal[0], run.pedal[1], run.pedal[2], run.pedal[3], run.cons[0], run.cons[1], run.cons[2],
+            run.cons[3]);
     fprintf(f, "%d %d %d %d %d %d %d %d %d %d %d\n", run.offer[0], run.offer[1], run.offer[2], run.offer_cons, run.goal[0],
             run.goal[1], run.goal[2], (int)(run.share[0] * 1000), (int)(run.share[1] * 1000), (int)(run.share[2] * 1000), run.ndebuff);
-    fprintf(f, "%d %d %d\n", run.debuff[0], run.debuff[1], run.debuff[2]);
+    fprintf(f, "%d %d %d %ld %d\n", run.debuff[0], run.debuff[1], run.debuff[2], run.score_total, run.endless);
     for (int k = 0; k < 3; k++)
         fprintf(f, "%s\n", run.choice[k]);
     fclose(f);
@@ -136,11 +144,21 @@ static void run_load(void)
     int on = 0, shop = 0, sh[3] = {0, 0, 0};
     bool ok = fscanf(f, "%d %d %d %d %d %d %d %d %d %d %u %d %d %d", &on, &run.size, &run.part, &run.diff, &run.arcade, &run.set,
                      &run.song, &run.stars, &run.earned, &run.best_score, &run.seed, &shop, &run.hype, &run.reward_pedal) == 14 &&
-              fscanf(f, "%d %d %d %d %d %d %d", &run.pedal[0], &run.pedal[1], &run.pedal[2], &run.pedal[3], &run.cons[0],
-                     &run.cons[1], &run.cons[2]) == 7 &&
+              fscanf(f, "%d %d %d %d %d %d %d %d", &run.pedal[0], &run.pedal[1], &run.pedal[2], &run.pedal[3], &run.cons[0],
+                     &run.cons[1], &run.cons[2], &run.cons[3]) == 8 &&
               fscanf(f, "%d %d %d %d %d %d %d %d %d %d %d", &run.offer[0], &run.offer[1], &run.offer[2], &run.offer_cons, &run.goal[0],
                      &run.goal[1], &run.goal[2], &sh[0], &sh[1], &sh[2], &run.ndebuff) == 11 &&
-              fscanf(f, "%d %d %d ", &run.debuff[0], &run.debuff[1], &run.debuff[2]) == 3;
+              fscanf(f, "%d %d %d", &run.debuff[0], &run.debuff[1], &run.debuff[2]) == 3;
+    if (ok && fscanf(f, "%ld", &run.score_total) != 1)
+        run.score_total = 0;            // (a run saved before the tour's score was kept)
+    int endless = 0;
+    if (ok && fscanf(f, "%d", &endless) == 1)
+        run.endless = endless != 0;
+    if (ok) {
+        int ch;
+        while ((ch = fgetc(f)) != EOF && ch != '\n')
+            ;
+    }
     for (int k = 0; ok && k < 3; k++) {
         if (!fgets(run.choice[k], sizeof(run.choice[k]), f))
             ok = false;
@@ -199,6 +217,8 @@ static void run_deal(void)
     // Professional up every other song has one too (the first set's first songs spared)
     bool boss = run.song == 2;
     run.ndebuff = boss ? (run.size >= 3 ? 3 : run.size >= 2 ? 2 : 1) : run.size >= 2 && (run.set > 0 || run.song > 0) ? 1 : 0;
+    if (run.endless && run.set >= RUN_SETS)
+        run.ndebuff = run.ndebuff + 1 + (run.set - RUN_SETS) / 2 > 3 ? 3 : run.ndebuff + 1 + (run.set - RUN_SETS) / 2;   // (on the road for good: more each two sets)
     if (run.size == 0 && boss && run.set == 0)
         run.ndebuff = 0;                // (the very first boss of an easy run: a fair start)
     for (int k = 0; k < run.ndebuff; k++) {
@@ -356,7 +376,10 @@ static void run_start_song(int k)
             size_t l = strlen(card);
             snprintf(card + l, sizeof(card) - l, "%s%s", k ? ", " : run.song == 2 ? "BOSS:  " : "DEBUFF:  ", rdebuff[run.debuff[k]]);
         }
-        snprintf(where, sizeof(where), "SHOW %d/15  -  CROWD GOALS", run.set * 3 + run.song + 1);
+        if (run.endless)
+            snprintf(where, sizeof(where), "ENDLESS SHOW %d  -  CROWD GOALS", run.set * 3 + run.song + 1);
+        else
+            snprintf(where, sizeof(where), "SHOW %d/15  -  CROWD GOALS", run.set * 3 + run.song + 1);
         game_set_goals(3, run.goal, run.share, card, where);
     }
     run.hype = 0;
@@ -371,6 +394,16 @@ static void run_start_song(int k)
 static void run_after(const Result * r)
 {
     int met_mask = rogue_on ? game_goals_met() : 0;     // (before the goals are taken off)
+    for (int k = 0; k < 3; k++)
+        if (rogue_on)
+            game_goal_text(k, run.res_goal[k], sizeof(run.res_goal[k]));
+    {
+        const Song * cs = songs_get(sel);
+        snprintf(run.res_song, sizeof(run.res_song), "%s - %s", cs ? cs->name : "", cs ? cs->artist : "");
+    }
+    run.res_prev = run.stars;
+    run.res_prev_score = run.score_total;
+    run.res_score = r->score;
     run_unapply();
     rogue_on = false;
     run.playing = false;
@@ -392,8 +425,10 @@ static void run_after(const Result * r)
     // Stage Tour's sums: the performance (two a star), five a goal met
     int perf = r->failed ? 0 : (r->stars > 5 ? 5 : r->stars) * 2 + (r->stars >= 6 ? 2 : 0);
     int goals = r->failed ? 0 : __builtin_popcount(met_mask & 7);
-    run.stars += perf + goals * 5;
-    run.earned += perf + goals * 5;
+    int boss = r->failed ? 0 : run.ndebuff * 2;          // (each debuff survived: two stars)
+    run.stars += perf + goals * 5 + boss;
+    run.earned += perf + goals * 5 + boss;
+    run.res_met = met_mask, run.res_perf = perf, run.res_goals = goals * 5, run.res_boss = boss;
     run.score_total += r->score;
     if (r->score > run.best_score)
         run.best_score = r->score;
@@ -406,7 +441,7 @@ static void run_after(const Result * r)
     if (++run.song >= 3) {
         run.song = 0;
         set_done = true;
-        if (++run.set >= RUN_SETS) {
+        if (++run.set >= RUN_SETS && !run.endless) {
             run.on = false;
             run.won = true;
             run.view = 3;
@@ -428,6 +463,8 @@ static void run_after(const Result * r)
         while (run_owns(run.reward_pedal) && ++tries < 40);
         run.view = 5;
     }
+    run.res_next_view = run.view;
+    run.view = 6;                       // (the song's breakdown first)
     run_save();
 }
 
@@ -506,6 +543,21 @@ static void draw_radar(float cx, float cy, float rad, const float v[5])
     }
 }
 
+// the pause menu's Second Wind: there's one to use on this run's song
+static bool run_wind_ready(void)
+{
+    return rogue_on && run.cons[3] > 0;
+}
+
+static void run_wind_use(void)
+{
+    if (!run_wind_ready())
+        return;
+    run.cons[3]--;
+    game_crowd_refill();
+    run_save();
+}
+
 static void rogue_enter(void)
 {
     if (!songs_count()) {
@@ -550,6 +602,10 @@ static void run_header(void)
     font_draw_fit(res.ui, t, SCREEN_W - 24, 30, 20, 520, RGBA(220, 215, 205, 255), ALIGN_RIGHT);
     snprintf(t, sizeof(t), "%d", run.stars);
     font_draw_shadow(res.title, t, SCREEN_W - 50, 56, 34, RGBA(255, 215, 80, 255), ALIGN_RIGHT);
+    if (run.score_total) {
+        snprintf(t, sizeof(t), "Tour score %ld", run.score_total);
+        font_draw(res.ui, t, SCREEN_W - 140, 66, 16, RGBA(200, 230, 255, 255), ALIGN_RIGHT);
+    }
     gfx_sprite(atlas_get(res.hud, "hud_star_gold"), SCREEN_W - 44, 60, 28, 28, WHITE);
     // the run's road: five sets, three songs each, where you are
     for (int st = 0; st < RUN_SETS; st++)
@@ -674,7 +730,16 @@ static void rogue_screen(void)
     }
     if (run.view == 3) {
         // the run's over: won or lost, what it came to
-        if (pressed & (BTN_CROSS | BTN_CIRCLE)) {
+        if ((pressed & BTN_CROSS) && run.won) {
+            // the tour's done: on the road for good (Endless), harder each set, till a song's failed
+            ui_sound(SND_UI_SELECT);
+            run.on = true, run.endless = true, run.won = false;
+            run_deal();
+            run_restock();
+            run.view = 1, run.shop = true, run.row = 0;
+            snprintf(run.last, sizeof(run.last), "ENDLESS: the road goes on, harder each set");
+            run_save();
+        } else if (pressed & (BTN_CROSS | BTN_CIRCLE)) {
             ui_sound(SND_UI_SELECT);
             run.view = 2, run.setup_step = 0, run.row = 0;
             run.on = false;
@@ -689,11 +754,53 @@ static void rogue_screen(void)
         font_draw_fit(res.ui, t, SCREEN_W / 2, 250, 20, 540, WHITE, ALIGN_CENTER);
         snprintf(t, sizeof(t), "Best score on the road: %d", run.best_score);
         font_draw(res.ui, t, SCREEN_W / 2, 282, 20, RGBA(255, 220, 150, 255), ALIGN_CENTER);
-        font_draw(res.ui, "X: a new tour", SCREEN_W / 2, 400, 20, RGBA(190, 185, 175, 255), ALIGN_CENTER);
+        font_draw(res.ui, run.won ? "X: keep touring (Endless, harder each set)     O: a new tour" : "X: a new tour", SCREEN_W / 2, 400, 20,
+                  RGBA(190, 185, 175, 255), ALIGN_CENTER);
         gfx_end();
         return;
     }
     run_header();
+    if (run.view == 6) {
+        // the song's breakdown, Stage Tour's: the goals and how they went, the stars from each, the totals
+        if (pressed & (BTN_CROSS | BTN_CIRCLE)) {
+            ui_sound(SND_UI_SELECT);
+            run.view = run.res_next_view, run.row = 0;
+            if (pressed & BTN_CIRCLE) {             // (save and leave)
+                run_save();
+                go(S_MAIN);
+                gfx_end();
+                return;
+            }
+            run_save();
+        }
+        font_draw_shadow(res.title, "SHOW RESULTS", 304, 104, 30, RGBA(255, 220, 140, 255), ALIGN_CENTER);
+        font_draw_fit(res.ui, run.res_song, 304, 138, 18, 540, RGBA(200, 195, 185, 255), ALIGN_CENTER);
+        for (int k = 0; k < 3; k++) {
+            bool met = run.res_met & (1 << k);
+            float y = 166 + k * 52;
+            gfx_rect(30, y, 260, 46, met ? RGBA(20, 80, 170, 225) : RGBA(70, 20, 20, 200));
+            font_draw(res.ui, met ? "SUCCESS" : "FAILED", 40, y + 4, 15, met ? RGBA(160, 210, 255, 255) : RGBA(255, 140, 120, 255), ALIGN_LEFT);
+            font_draw_fit(res.ui, run.res_goal[k], 40, y + 22, 15, 200, WHITE, ALIGN_LEFT);
+            font_draw(res.ui, met ? "+5" : "+0", 280, y + 12, 20, RGBA(255, 215, 80, 255), ALIGN_RIGHT);
+        }
+        static const char * const lab[5] = {"Performance", "Crowd Goals", "Boss debuffs", "Before", "TOTAL"};
+        int val[5] = {run.res_perf, run.res_goals, run.res_boss, run.res_prev, run.stars};
+        for (int k = 0; k < 5; k++) {
+            float y = 170 + k * 30 + (k == 4 ? 8 : 0);
+            if (k == 4)
+                gfx_rect(320, y - 6, 260, 1, RGBA(255, 255, 255, 80));
+            font_draw(res.ui, lab[k], 330, y, k == 4 ? 22 : 18, k == 4 ? WHITE : RGBA(220, 215, 205, 255), ALIGN_LEFT);
+            snprintf(t, sizeof(t), k < 3 ? "+%d" : "%d", val[k]);
+            font_draw(res.ui, t, 570, y, k == 4 ? 22 : 18, RGBA(255, 215, 80, 255), ALIGN_RIGHT);
+        }
+        snprintf(t, sizeof(t), "Score %d   -   the tour so far %ld", run.res_score, run.score_total);
+        font_draw_fit(res.ui, t, 304, 352, 18, 540, RGBA(200, 230, 255, 255), ALIGN_CENTER);
+        run_draw_pedals(610, 110);
+        static const char * help[] = {"btn_cross", "Continue", "btn_circle", "Save and leave"};
+        help_bar(help, 4);
+        gfx_end();
+        return;
+    }
     if (run.view == 5) {
         if (repeat & (BTN_UP | BTN_DOWN)) {
             run.row = (run.row + (repeat & BTN_UP ? 2 : 1)) % 3;
@@ -879,7 +986,7 @@ static void rogue_screen(void)
         run.view = 1, run.row = 0;
     }
     bool boss = run.song == 2;
-    snprintf(t, sizeof(t), "SET %d  -  %s", run.set + 1, boss ? "BOSS SONG" : run.song ? "SONG 2" : "SONG 1");
+    snprintf(t, sizeof(t), "%sSET %d  -  %s", run.endless ? "ENDLESS  " : "", run.set + 1, boss ? "BOSS SONG" : run.song ? "SONG 2" : "SONG 1");
     font_draw_shadow(res.title, t, 304, 108, 30, boss ? RGBA(255, 110, 90, 255) : RGBA(255, 220, 140, 255), ALIGN_CENTER);
     if (run.last[0])
         font_draw_fit(res.ui, run.last, 304, 142, 16, 540, RGBA(150, 230, 150, 255), ALIGN_CENTER);
@@ -938,9 +1045,9 @@ static void rogue_screen(void)
         font_draw_fit(res.ui, goal, 622, gy + 9, 15, 236, WHITE, ALIGN_LEFT);
         font_draw(res.ui, "+5", 900, gy + 8, 18, RGBA(255, 215, 80, 255), ALIGN_RIGHT);
     }
-    if (run.cons[0] || run.hype) {
-        snprintf(t, sizeof(t), "%s%s%s", run.cons[0] ? "Encore Shield ready" : "", run.cons[0] && run.hype ? "   " : "",
-                 run.hype ? "Hype: full Star Power" : "");
+    if (run.cons[0] || run.hype || run.cons[3]) {
+        snprintf(t, sizeof(t), "%s%s%s%s%s", run.cons[0] ? "Encore Shield ready" : "", run.cons[0] && run.hype ? "   " : "",
+                 run.hype ? "Hype: full Star Power" : "", run.cons[3] ? "   Second Wind (pause menu)" : "", "");
         font_draw_fit(res.ui, t, 40, y + 24, 16, 540, RGBA(255, 215, 120, 255), ALIGN_LEFT);
     }
     run_draw_pedals(610, 110);
