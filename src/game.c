@@ -9180,6 +9180,11 @@ static bool chord_done(uint8_t got, uint8_t frets)
 {
     if (got == frets)
         return true;
+    // a phone's pads: two fingers can't hold three pads, so a chord of three or more is any two of its notes (and none
+    // that isn't in it) - "3 chords are fucked on phone ... sometimes i like playing with only two fingers"
+    if (game_touch_pads && !G.drums && !(frets & FRET_OPEN) && frets_count(frets & 0x1f) >= 3 &&
+        frets_count(got & frets & 0x1f) >= 2 && !(got & ~frets))
+        return true;
     if (!thumbs_touch() || (frets & FRET_OPEN))
         return false;
     int n = G.lanes > 0 ? G.lanes : 5, left = n == 5 ? 3 : n / 2;

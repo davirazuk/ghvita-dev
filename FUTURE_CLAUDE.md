@@ -2446,3 +2446,6 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
   the right; the multiplier on a round dial with an arc for the streak to the next.
 - Arcade chords (user: "you removed entirely 3 key chords why"): Hard and Expert keep a strong chord whole (three
   notes too); 4-Lane moves its Yellow to a free Red or Blue. Medium two at most, Easy one.
+- Phones (user: "3 chords are fucked on phone cause sometimes i like playing with only two fingers"): on the touch
+  pads, any layout, a chord of three or more counts with any two of its notes and no wrong pad (chord_done). The
+  Thumbs layout's own one-a-side rule still stands.
