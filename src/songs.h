@@ -165,6 +165,7 @@ typedef struct {
     bool sudden_death;      // one missed note fails the song
     bool hard_rock;         // the rock meter falls twice as fast
     int taps;               // modifier: 0 as charted, 1 HOPOs to taps, 2 all taps (every note played by its fret alone)
+    int st_look;            // Stage Tour's look (plain board, button gems, star meter): 0 off, 1 in Arcade, 2 always
     int arcade;             // modifier: 0 off, 1 Arcade 4-Lane, 2 Arcade 5-Lane (the whole band in one chart, no strum)
     int engine;             // 0 World Tour's rules, 1 Guitar Flash's (its timing window, misses, meter, Star Power)
     int note_steps;         // 1: the notes move in 24ths of a second (Guitar Flash's clock), 0 smooth

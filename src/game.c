@@ -10899,6 +10899,8 @@ static void draw_rail_lightning(void)
     gfx_blend(BLEND_ALPHA);
 }
 
+static bool st_look(void);
+
 static void draw_highway(void)
 {
     const Sprite hw = sprite_whole(G.highway);
@@ -10914,12 +10916,12 @@ static void draw_highway(void)
     for (int i = 0; i < seg; i++) {
         float z0 = Z_NEAR + (Z_FAR - Z_NEAR) * i / seg, z1 = Z_NEAR + (Z_FAR - Z_NEAR) * (i + 1) / seg;
         float v0 = -(z0 / rep + off), v1 = -(z1 / rep + off);
-        gfx_tex(G.arcade ? NULL : G.highway);
+        gfx_tex(st_look() ? NULL : G.highway);
         const float p[4][3] = {{-HALF_W, 0, z0}, {HALF_W, 0, z0}, {HALF_W, 0, z1}, {-HALF_W, 0, z1}};
         const float uv[4][2] = {{1, v0}, {0, v0}, {0, v1}, {1, v1}};
         uint32_t b0 = board_col(z0, lift), b1 = board_col(z1, lift);
-        if (G.arcade) {
-            // Arcade: Stage Tour's plain charcoal board, a shade lighter near you, the beat's lift on it
+        if (st_look()) {
+            // Stage Tour's plain charcoal board, a shade lighter near you, the beat's lift on it
             int k0 = 46 + (int)(lift * 0.25f) - i * 3, k1 = 46 + (int)(lift * 0.25f) - (i + 1) * 3;
             b0 = RGBA(k0, k0, k0 + 4, 255), b1 = RGBA(k1, k1, k1 + 4, 255);
         }
@@ -10955,13 +10957,13 @@ static void draw_highway(void)
     draw_hit_window();
     // the strings: coiled wire hooked on the back of each cup, fading off up the neck; a struck one rings in its colour
     const Sprite * wire = atlas_get(res.game, "string");
-    for (int l = 0; G.arcade && l + 1 < G.lanes; l++) {
+    for (int l = 0; st_look() && l + 1 < G.lanes; l++) {
         // Arcade: no strings (nothing's strummed), thin lines between the lanes as Stage Tour's board has
         float x = (lane_x(l) + lane_x(l + 1)) / 2;
         flat(x - 0.012f, x + 0.012f, 0.2f, Z_FAR, 0.006f, NULL, 0, 1, with_alpha(RGBA(90, 90, 98, 255), 0.8f),
              with_alpha(RGBA(90, 90, 98, 255), 0));
     }
-    for (int l = 0; l < G.lanes && !G.arcade; l++) {
+    for (int l = 0; l < G.lanes && !st_look(); l++) {
         float x = lane_x(l);
         double since = G.t - G.flame_t[l];
         float ring = since >= 0 && since < 0.25 ? 1 - (float)since / 0.25f : 0;
@@ -11031,9 +11033,9 @@ static void draw_sustains(void)
                 w *= 1.3f;
             }
             int pieces = active ? 10 : 1;
-            float amp = active && !cfg.no_wobble && !G.arcade ? 0.03f + G.whammy * 0.12f : 0;
+            float amp = active && !cfg.no_wobble && !st_look() ? 0.03f + G.whammy * 0.12f : 0;
             // (Arcade: a solid beam, as Stage Tour's: no whammy to shake it, no wound-string texture repeating on it)
-            const Sprite * beam = G.arcade ? NULL : atlas_get(res.game, "sustain");
+            const Sprite * beam = st_look() ? NULL : atlas_get(res.game, "sustain");
             for (int s = 0; s < pieces; s++) {
                 float za = z0 + (z_end - z0) * s / pieces, zb = z0 + (z_end - z0) * (s + 1) / pieces;
                 float wob = amp * sinf(za * 2.6f + t * 25);
@@ -11239,6 +11241,12 @@ static void lay_gem(float x, float y, float z, float w, float d, const Sprite * 
     lay(x, y, z, w, d, s, c);
 }
 
+// Stage Tour's look on this song (Options > Highway > Stage Tour look: in Arcade, always, off)
+static bool st_look(void)
+{
+    return cfg.st_look == 2 || (cfg.st_look == 1 && G.arcade);
+}
+
 // Stage Tour's Arcade buttons: a flat cap, white on top inside a ring of the lane's colour, its side the colour,
 // drawn here (128 x 64, seen from the side as the gems are) rather than packed: one per lane colour and Star Power's
 static Sprite arc_gem_sprite[6];
@@ -11357,7 +11365,7 @@ static void draw_gems(void)
                 snprintf(name, sizeof(name), "gem_%s_%d", look, c);
             // a soft shadow lifts the gem off the board art; a touch larger than before
             const Sprite * gem = atlas_get(res.game, name);
-            if (G.arcade && arc_gem(c))
+            if (st_look() && arc_gem(c))
                 gem = arc_gem(c);           // (Arcade: Stage Tour's buttons, Star Power's turning to its blue)
             static const float sizes[3] = {0.9f, 1, 1.14f};
             float k = sizes[cfg.note_size];
@@ -12398,6 +12406,38 @@ static void draw_song_top(void)
             gfx_rect(SCREEN_W * f - 2, 0, 4, 7, RGBA(255, 250, 230, 240));
         }
     }
+    if (st_look() && !G.sing && len > 0 && plat_below() <= 0 && !duo.on) {
+        // Stage Tour's corner: the stars you're on, the next filling as you score, the time left under a bar
+        int st = stars_for(G.score);
+        static const double cutg[6] = {0.06, 0.12, 0.2, 0.47, 0.78, 1.15}, cutb[6] = {0.05, 0.1, 0.19, 0.47, 0.78, 1.15};
+        const double * cut = G.part_id == PART_BASS ? cutb : cutg;
+        float part = 0;
+        if (st < 5 && G.base_score > 0) {
+            double lo = st ? cut[st - 1] * G.base_score : 0, hi = cut[st] * G.base_score;
+            part = hi > lo ? (float)((G.score - lo) / (hi - lo)) : 0;
+            part = part < 0 ? 0 : part > 1 ? 1 : part;
+        }
+        float right = SCREEN_W - 14, sz = 26, x0 = right - 5 * (sz + 4), y0 = 30;
+        gfx_rect(x0 - 10, y0 - 6, right - x0 + 16, sz + 34, RGBA(0, 0, 0, 90));
+        const Sprite * off = atlas_get(res.hud, "hud_star_off"), * on = atlas_get(res.hud, st >= 6 ? "hud_star_gold" : "hud_star_on");
+        for (int k = 0; k < 5; k++) {
+            float x = x0 + k * (sz + 4);
+            gfx_sprite(off, x, y0, sz, sz, WHITE);
+            if (k < st || st >= 6)
+                gfx_sprite(on, x, y0, sz, sz, WHITE);
+            else if (k == st && part > 0)
+                gfx_sprite_uv(on, x, y0, sz * part, sz, 0, 0, part, 1, RGBA(255, 255, 255, 200));
+        }
+        float f = (float)(G.t / len);
+        f = f < 0 ? 0 : f > 1 ? 1 : f;
+        float by = y0 + sz + 8, bw = right - x0 - 52;
+        gfx_rect(x0, by, bw, 5, RGBA(255, 255, 255, 50));
+        gfx_rect(x0, by, bw * f, 5, RGBA(120, 220, 255, 230));
+        int left = (int)(len - (G.t > 0 ? G.t : 0) + 0.5);
+        char tl[16];
+        snprintf(tl, sizeof(tl), "%d:%02d", left / 60, left % 60);
+        font_draw_shadow(res.ui, tl, right, by - 7, 18, WHITE, ALIGN_RIGHT);
+    }
     // held upright only the picture's middle shows: what goes by its sides goes by the screen's
     // the song's card at the start
     if (G.t < 4.5 && !G.sing && upright_view) {
@@ -12991,7 +13031,7 @@ vocal_strip_done:
 #ifndef __vita__
         if (!getenv("GHV_NOBOTTAG"))    // (footage: autoplay without its tag)
 #endif
-            font_draw_shadow(res.ui, "BOT", right_edge - 70, 12, 24, RGBA(255, 255, 255, 200), ALIGN_LEFT);
+            font_draw_shadow(res.ui, "BOT", right_edge - 70, st_look() && !G.sing ? 100 : 12, 24, RGBA(255, 255, 255, 200), ALIGN_LEFT);
     if (G.replaying && !G.autoplay)
         font_draw_shadow(res.ui, "REPLAY", right_edge - 16, G.sing ? 76 : 12, 24, RGBA(255, 120, 110, 230), ALIGN_RIGHT);
     if (practice.on) {

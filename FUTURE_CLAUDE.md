@@ -2395,3 +2395,7 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
 - Arcade mapping by difficulty: Easy single notes only, Medium two-note only on a held note after 400 ms; a minimum
   gap between notes (Easy 220 ms, Medium 140, Hard 85); drums weigh 0.65x more lightly on Easy/Medium. 505: Easy
   343 notes (0 chords), Medium 314, Hard 428, Expert 803.
+- 2026-12-18 later: the user didn't want Arcade's highway changed ("why did you change the visuals of the highway on
+  arcade mode"): Stage Tour's look (board, button gems, solid sustains, no strings, + a stars/time meter in the top
+  corner) is now Options > Highway > "Stage Tour look": Off (default, cfg.st_look 0) / In Arcade / Always (st_look()).
+  Arcade plays on the game's own highway unless picked.
