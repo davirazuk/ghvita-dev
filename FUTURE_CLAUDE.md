@@ -2494,3 +2494,10 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
   the palm/strum hand positions turn x as well (camera targets); the venue's own culling untouched (it's drawn in the
   stage's axes); the band has no culling. Checked: wide, fret close-up (Casey's fret hand on the neck, right-handed),
   drummer, singer, menu and lobby rockers.
+- Tour run on the song's screen: game_set_goal() - a box under the progress with SET n SONG n and the Crowd Goal live
+  (streak / notes % / stars / phrases / misses; green once met, red once it can't be; G.sp_lost counts broken
+  phrases), a BOSS/DEBUFF card for its debuffs as the song starts. Records across runs per Tour Size
+  (<player>/runs.txt: furthest, finished, runs) on the size step.
+- Lyrics: the spoken marks (# ^ $) taken out wherever they stand in a syllable ("al#-" showed "al#ways").
+- Recording the user's Stage Tour play (they asked): wf-recorder installed (pacman); scratch strec.sh watches for
+  StageTour.exe for 3 h and records eDP-1 at 30 fps on the Intel VA-API encoder to ~/Videos/stagetour-rec/.

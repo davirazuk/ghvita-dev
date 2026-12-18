@@ -51,6 +51,7 @@ typedef struct {
     float sus_k;                // sustains' score
 } GameMods;
 void game_set_mods(const GameMods * m);
+void game_set_goal(int type, int n, const char * card, const char * where);   // a Tour run's goal (type -1: none)
 bool game_arcade(void);                         // this song is played as Arcade (the whole band's chart)
 void game_set_arcade(int lanes);                // songs started from now on: 0 as charted, 1 Arcade 4-Lane, 2 5-Lane
 int game_arcade_lanes(void);                    // the song playing: 0 not Arcade, else its lanes (4 or 5)

@@ -194,6 +194,7 @@ static struct {
     double speed;               // highway units per second
     bool paused, failed, done;
     int my_stem;
+    int sp_lost;                // Star Power phrases broken so far
     bool arcade;                // Arcade: the notes are arc_notes, each from the band's part arc_src[] says
     Note * arc_notes;
     Range * arc_sp;             // (Arcade: the Star Power phrases that still have notes in them)
@@ -6973,7 +6974,7 @@ static void reset_judging(void)
     G.score = 0;
     G.vox_points = 0;
     G.vox_good = G.vox_graded = 0;
-    G.streak = G.best_streak = G.hits = G.misses = G.overhits = G.sp_hit = 0;
+    G.streak = G.best_streak = G.hits = G.misses = G.overhits = G.sp_hit = G.sp_lost = 0;
     G.off_sum = G.off_sq = 0;
     G.off_n = 0;
     G.early = G.on_time = G.late = 0;
@@ -7552,6 +7553,75 @@ static bool arcade_build(int diff, int four)
                  used, have, per[PART_GUITAR], per[PART_KEYS], per[PART_RHYTHM], per[PART_BASS], per[PART_DRUMS], chords);
     }
     return true;
+}
+
+// a Tour run's song: its Crowd Goal shown live, its debuffs on a card as it starts (main.c's run sets them)
+static struct {
+    int type, n;                // as run.goal: 0 streak, 1 percent, 2 stars, 3 every phrase, 4 misses at most; -1 none
+    char card[120];             // "BOSS  Hyperspeed, Lefty flip" or ""
+    char where[48];             // "SET 2  SONG 3"
+} rgoal = {-1, 0, "", ""};
+
+void game_set_goal(int type, int n, const char * card, const char * where)
+{
+    rgoal.type = type, rgoal.n = n;
+    snprintf(rgoal.card, sizeof(rgoal.card), "%s", card ? card : "");
+    snprintf(rgoal.where, sizeof(rgoal.where), "%s", where ? where : "");
+}
+
+static int stars_for(double score);
+
+// the run's goal under the song's progress, live: how far it's got, green once it's met, red once it can't be
+static void draw_run_goal(void)
+{
+    if (rgoal.type < 0 || G.sing || duo.on || plat_below() > 0)
+        return;
+    char t[96];
+    int judged = G.hits + G.misses;
+    int pct = judged ? G.hits * 100 / judged : 100;
+    bool met = false, lost = false;
+    switch (rgoal.type) {
+    case 0:
+        met = G.best_streak >= rgoal.n;
+        snprintf(t, sizeof(t), "STREAK  %d / %d", G.streak > G.best_streak ? G.streak : (met ? G.best_streak : G.streak), rgoal.n);
+        break;
+    case 1:
+        snprintf(t, sizeof(t), "NOTES  %d%% / %d%%", pct, rgoal.n);
+        met = G.t > G.last_note_end && pct >= rgoal.n;
+        lost = G.part && G.part->note_count && (G.part->note_count - G.misses) * 100 / G.part->note_count < rgoal.n;
+        break;
+    case 2: {
+        int st = stars_for(G.score);
+        snprintf(t, sizeof(t), "STARS  %d / %d", st > 5 ? 5 : st, rgoal.n);
+        met = st >= rgoal.n;
+        break;
+    }
+    case 3:
+        snprintf(t, sizeof(t), "STAR POWER PHRASES  %d / %d", G.sp_hit, G.part ? G.part->sp_count : 0);
+        met = G.part && G.sp_hit >= G.part->sp_count && G.part->sp_count > 0;
+        lost = G.sp_lost > 0;
+        break;
+    default:
+        snprintf(t, sizeof(t), "MISSES  %d / %d at most", G.misses, rgoal.n);
+        lost = G.misses > rgoal.n;
+        met = !lost && G.t > G.last_note_end;
+        break;
+    }
+    float x = 12, y = 162, w = fmaxf(font_width(res.ui, t, 17), font_width(res.ui, rgoal.where[0] ? rgoal.where : "CROWD GOAL", 14)) + 24;
+    uint32_t edge = met ? RGBA(110, 230, 120, 255) : lost ? RGBA(240, 80, 60, 255) : RGBA(120, 200, 255, 255);
+    gfx_rect(x, y, w, 46, RGBA(0, 0, 0, 150));
+    gfx_rect(x, y, 3, 46, edge);
+    font_draw(res.ui, rgoal.where[0] ? rgoal.where : "CROWD GOAL", x + 12, y + 3, 14, RGBA(190, 185, 175, 255), ALIGN_LEFT);
+    font_draw(res.ui, t, x + 12, y + 21, 17, met ? RGBA(150, 240, 150, 255) : lost ? RGBA(255, 130, 110, 255) : WHITE, ALIGN_LEFT);
+    // the boss's card as the song starts
+    if (rgoal.card[0] && G.t < 4) {
+        float a = G.t < 3 ? 1 : (float)(4 - G.t);
+        a = a < 0 ? 0 : a;
+        float cw = font_width(res.title, rgoal.card, 30) + 60;
+        gfx_rect(SCREEN_W / 2 - cw / 2, 200, cw, 56, with_alpha(RGBA(60, 0, 0, 220), a));
+        gfx_rect(SCREEN_W / 2 - cw / 2, 200, cw, 3, with_alpha(RGBA(255, 80, 60, 255), a));
+        font_draw_shadow(res.title, rgoal.card, SCREEN_W / 2, 210, 30, with_alpha(RGBA(255, 200, 180, 255), a), ALIGN_CENTER);
+    }
 }
 
 void game_set_mods(const GameMods * m)
@@ -9047,6 +9117,7 @@ static void miss_note(int i)
         // in Star Power the crowd's with you: a miss costs half, as in GH
         rock_change(-loss[G.diff] * (G.roll && G.roll[i] ? 0.25f : G.drums ? 0.5f : 1) * (G.sp_active ? 0.5f : 1));
     if (G.phrase[i] >= 0 && G.phrase_ok[G.phrase[i]]) {
+        G.sp_lost += G.phrase_ok[G.phrase[i]] ? 1 : 0;      // (a Tour goal's "every phrase": lost as it goes)
         G.phrase_ok[G.phrase[i]] = false;
     }
 }
@@ -12737,6 +12808,7 @@ static void draw_song_top(void)
         snprintf(tl, sizeof(tl), "%d:%02d", left / 60, left % 60);
         font_draw_shadow(res.ui, tl, right, by - 7, 18, WHITE, ALIGN_RIGHT);
     }
+    draw_run_goal();
     // held upright only the picture's middle shows: what goes by its sides goes by the screen's
     // the song's card at the start
     if (G.t < 4.5 && !G.sing && upright_view) {

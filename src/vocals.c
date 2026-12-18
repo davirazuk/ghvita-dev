@@ -276,12 +276,20 @@ bool vox_load(const char * folder)
             n->pitch = c;
             const char * s = line + 1 + used;
             snprintf(n->text, sizeof(n->text), "%s", *s == ' ' ? s + 1 : s);
-            size_t l = strlen(n->text);
-            // the charts' marks: # spoken, ^ spoken shortly, - joins the next, = a hyphen that shows, + slides
-            while (l && strchr("#^$", n->text[l - 1])) {
-                n->text[--l] = 0;
-                n->pitch = 0;
+            // the charts' marks: # spoken, ^ spoken shortly, - joins the next, = a hyphen that shows, + slides. The
+            // spoken ones taken out wherever they stand ("al#-" showed "al#ways" on the screen)
+            {
+                char * w = n->text;
+                for (char * r = n->text; *r; r++) {
+                    if (strchr("#^$", *r)) {
+                        n->pitch = 0;
+                        continue;
+                    }
+                    *w++ = *r;
+                }
+                *w = 0;
             }
+            size_t l = strlen(n->text);
             if (l && n->text[l - 1] == '-') {
                 n->text[--l] = 0;
                 n->hyphen = true;

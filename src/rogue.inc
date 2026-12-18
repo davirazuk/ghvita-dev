@@ -58,6 +58,38 @@ static struct {
     char last[160];             // what the last song did, said on the hub
 } run;
 static bool rogue_on;           // a run's song is being played (back to the run after it)
+// every run's mark, by Tour Size: the furthest got (songs played), the tours finished, the runs started
+static struct {
+    int best[4], wins[4], runs[4];
+} runrec;
+
+static void runrec_io(bool save)
+{
+    char p[600];
+    snprintf(p, sizeof(p), "%sruns.txt", player_dir());
+    FILE * f = fopen(p, save ? "w" : "r");
+    if (!f)
+        return;
+    for (int k = 0; k < 4; k++) {
+        if (save)
+            fprintf(f, "%d %d %d\n", runrec.best[k], runrec.wins[k], runrec.runs[k]);
+        else if (fscanf(f, "%d %d %d", &runrec.best[k], &runrec.wins[k], &runrec.runs[k]) != 3)
+            break;
+    }
+    fclose(f);
+}
+
+// a run's end: its mark kept
+static void runrec_end(bool won)
+{
+    runrec_io(false);
+    int sz = run.size & 3, got = run.set * 3 + run.song;
+    if (got > runrec.best[sz])
+        runrec.best[sz] = got;
+    if (won)
+        runrec.wins[sz]++;
+    runrec_io(true);
+}
 static Config run_cfg;          // the settings a boss's debuffs change, put back after its song
 
 static uint32_t run_rand(void)
@@ -245,6 +277,7 @@ static void run_apply(void)
 // after the song (or leaving it): the player's own settings back, no pedals on what comes next
 static void run_unapply(void)
 {
+    game_set_goal(-1, 0, NULL, NULL);
     if (!rogue_on)
         return;
     int speed = run_cfg.song_speed;
@@ -290,6 +323,16 @@ static void run_start_song(int k)
         run_deal();
         return;
     }
+    {
+        // the run on the song's screen: where it is, the goal live, a boss's debuffs on a card as it starts
+        char card[120] = "", where[48];
+        for (int k = 0; k < run.ndebuff; k++) {
+            size_t l = strlen(card);
+            snprintf(card + l, sizeof(card) - l, "%s%s", k ? ", " : run.song == 2 ? "BOSS:  " : "DEBUFF:  ", rdebuff[run.debuff[k]]);
+        }
+        snprintf(where, sizeof(where), "SET %d  SONG %d  -  CROWD GOAL", run.set + 1, run.song + 1);
+        game_set_goal(run.goal, run.goal_n, card, where);
+    }
     run.hype = 0;
     run.playing = true;
     run_save();
@@ -316,6 +359,7 @@ static void run_after(const Result * r)
         run.on = false;
         run.won = false;
         run.view = 3;
+        runrec_end(false);
         snprintf(run.last, sizeof(run.last), "The crowd turned on you in set %d, song %d.", run.set + 1, run.song + 1);
         run_save();
         return;
@@ -346,6 +390,7 @@ static void run_after(const Result * r)
             run.on = false;
             run.won = true;
             run.view = 3;
+            runrec_end(true);
             run_save();
             return;
         }
@@ -365,6 +410,7 @@ static void rogue_enter(void)
         return;
     }
     run_load();
+    runrec_io(false);
     run.view = run.on ? (run.shop ? 1 : 0) : 2;
     run.setup_step = 0;
     run.row = 0;
@@ -473,6 +519,9 @@ static void rogue_screen(void)
                 run.on = true;
                 run_deal();
                 run_restock();
+                runrec_io(false);
+                runrec.runs[run.size & 3]++;
+                runrec_io(true);
                 run.view = 0, run.row = 0;
                 run_save();
             }
@@ -501,8 +550,13 @@ static void rogue_screen(void)
                 label = lb;
             }
             font_draw_fit(res.ui, label, 200, y, step == 1 ? 22 : 26, 240, on ? RGBA(255, 240, 200, 255) : RGBA(220, 215, 205, 255), ALIGN_LEFT);
-            if (step == 0)
+            if (step == 0) {
                 font_draw_fit(res.ui, size_what[i], 440, y + 6, 15, 330, RGBA(190, 185, 175, 255), ALIGN_LEFT);
+                if (runrec.runs[i]) {
+                    snprintf(lb, sizeof(lb), "best: %d of 15 songs   %d finished   %d runs", runrec.best[i], runrec.wins[i], runrec.runs[i]);
+                    font_draw_fit(res.ui, lb, 440, y + 22, 12, 330, runrec.wins[i] ? RGBA(255, 215, 90, 255) : RGBA(150, 150, 155, 255), ALIGN_LEFT);
+                }
+            }
             if (step == 3) {
                 snprintf(t, sizeof(t), "%s%s%s", rpedal[run.sig[i]].up, rpedal[run.sig[i]].down[0] ? ", but " : "", rpedal[run.sig[i]].down);
                 font_draw_fit(res.ui, t, 420, y + 6, 15, 350, RGBA(190, 185, 175, 255), ALIGN_LEFT);
