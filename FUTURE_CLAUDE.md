@@ -2433,3 +2433,10 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
   Member / Select Modifiers. O goes a step back (from the first, to the list). The song's name, artist, cover and
   best along the top right. lobby_step / lobby_idx, lobby_go(), lobby_parts(), lobby_members().
 - Waist close shot a little wider and lower (Izzy's head left the top of the picture).
+- Arcade, more like Stage Tour (user picked: its HUD, its charts, its hit feel): draw_hud_st() in Arcade - score and
+  streak plates (trophy / note icons) against the left rail a third up, the multiplier in a ring, the rock meter as
+  12 lamps up the left rail (red..green), Star Power as 12 up the right; the stars + time meter top right; the old
+  rail meter hidden. Charts turn round the band more: a part tires after 2 bars at 10%/bar (was 4 at 6%), and gives
+  way after 3 (was 4) - Psychosocial bass 217 -> 316, drums 22 -> 94. Results always show overhits in Arcade.
+- Lobby: the venue's blurred picture behind (calm, as Stage Tour's stage), shadows top and bottom, a pool of light;
+  the panel a road case with a lid, shorter (214), the rocker bigger (118 px/m) standing on the lid; 7 rows.

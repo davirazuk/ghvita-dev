@@ -7250,9 +7250,10 @@ static bool arcade_build(int diff, int four)
         for (int q = 0; q < c->section_count; q++)
             if (c->sections[q].time >= t0 && c->sections[q].time < t1 && b)
                 section = true;
-        if (cur >= 0 && score[cur] >= 0 && held >= 4 && !getenv_arcadestay()) {
-            float tire = 1 - 0.06f * (held - 3);
-            tire = tire < 0.55f ? 0.55f : tire;
+        // (Stage Tour's Arcade turns round the band every few bars: after two the part tires 10% a bar)
+        if (cur >= 0 && score[cur] >= 0 && held >= 2 && !getenv_arcadestay()) {
+            float tire = 1 - 0.10f * (held - 1);
+            tire = tire < 0.45f ? 0.45f : tire;
             int alt = -1;
             for (int k = 0; k < 5; k++)
                 if (k != cur && score[k] > 0 && (alt < 0 || score[k] > score[alt]))
@@ -7262,7 +7263,7 @@ static bool arcade_build(int diff, int four)
             else
                 best = cur;
         }
-        if (cur < 0 || score[cur] < 0 || (held >= 2 && best != cur && (score[best] > score[cur] * 1.3f || held >= 4))) {
+        if (cur < 0 || score[cur] < 0 || (held >= 2 && best != cur && (score[best] > score[cur] * 1.3f || held >= 3))) {
             if (best != cur)
                 held = 0;
             cur = best;
@@ -12515,7 +12516,7 @@ static void draw_song_top(void)
             gfx_rect(SCREEN_W * f - 2, 0, 4, 7, RGBA(255, 250, 230, 240));
         }
     }
-    if (st_look() && !G.sing && len > 0 && plat_below() <= 0 && !duo.on) {
+    if ((st_look() || G.arcade) && !G.sing && len > 0 && plat_below() <= 0 && !duo.on) {
         // Stage Tour's corner: the stars you're on, the next filling as you score, the time left under a bar
         int st = stars_for(G.score);
         static const double cutg[6] = {0.06, 0.12, 0.2, 0.47, 0.78, 1.15}, cutb[6] = {0.05, 0.1, 0.19, 0.47, 0.78, 1.15};
@@ -12802,6 +12803,102 @@ static void draw_hud_wt(void)
     }
 }
 
+// Stage Tour's Arcade HUD (its footage): the score and the streak on two dark plates, a trophy and a note before them,
+// against the highway's left rail a third of the way up; the multiplier in a ring under them; the rock meter as a
+// column of lamps up the left rail, red to green; Star Power as a bar up the right one
+static void draw_hud_st(void)
+{
+    float lx, ly, lx2, ly2, rx, ry, rx2, ry2;
+    project(-HALF_W, 0, 0.2f, &lx, &ly);
+    project(-HALF_W, 0, 6.0f, &lx2, &ly2);
+    project(HALF_W, 0, 0.2f, &rx, &ry);
+    project(HALF_W, 0, 6.0f, &rx2, &ry2);
+    if (lx > rx) {
+        // (the camera has the world's x turned round: whichever rail is on the screen's left)
+        float a = lx, b2 = ly, c = lx2, d = ly2;
+        lx = rx, ly = ry, lx2 = rx2, ly2 = ry2;
+        rx = a, ry = b2, rx2 = c, ry2 = d;
+    }
+    hud_local(&lx, &ly), hud_local(&lx2, &ly2), hud_local(&rx, &ry), hud_local(&rx2, &ry2);
+    // the plates, their right ends against the rail where it is a third of the way up
+    float k = 0.36f, px = lx + (lx2 - lx) * k, py = ly + (ly2 - ly) * k;
+    const float pw = 158, ph = 30;
+    double gap = G.score - G.shown_score;
+    G.shown_score = gap < 1 ? G.score : G.shown_score + gap * 0.25 + 1;
+    char t[32];
+    for (int row = 0; row < 2; row++) {
+        float x = px - pw - 10 - row * 4, y = py - 76 + row * (ph + 6);
+        gfx_rect(x, y, pw, ph, RGBA(20, 20, 24, 225));
+        gfx_rect(x, y, pw, 1, RGBA(120, 120, 130, 200));
+        gfx_rect(x, y + ph - 1, pw, 1, RGBA(0, 0, 0, 255));
+        // the icon: a trophy (a cup on a stem) for the score, a note for the streak
+        float ix = x + 16, iy = y + ph / 2;
+        if (!row) {
+            gfx_rect(ix - 7, iy - 8, 14, 9, RGBA(250, 200, 60, 255));
+            gfx_rect(ix - 2, iy + 1, 4, 4, RGBA(250, 200, 60, 255));
+            gfx_rect(ix - 6, iy + 5, 12, 3, RGBA(250, 200, 60, 255));
+        } else {
+            gfx_rect(ix - 6, iy + 2, 7, 6, RGBA(110, 210, 255, 255));
+            gfx_rect(ix, iy - 9, 2, 13, RGBA(110, 210, 255, 255));
+            gfx_rect(ix, iy - 9, 7, 3, RGBA(110, 210, 255, 255));
+        }
+        if (!row)
+            snprintf(t, sizeof(t), "%ld", (long)G.shown_score);
+        else
+            snprintf(t, sizeof(t), "%d", G.streak);
+        font_draw_fit(res.ui, t, x + pw - 10, y + 3, 24, pw - 40, RGBA(235, 240, 245, 255), ALIGN_RIGHT);
+    }
+    // the multiplier in its ring
+    {
+        int m = multiplier();
+        float cx = px - pw / 2 - 18, cy = py + 12, r = 22;
+        const Sprite * glow = atlas_get(res.game, "glow");
+        uint32_t rc = G.sp_active ? RGBA(120, 220, 255, 255) : m >= 4 ? RGBA(90, 200, 255, 255) : RGBA(200, 200, 210, 255);
+        gfx_sprite(glow, cx - r * 1.6f, cy - r * 1.6f, r * 3.2f, r * 3.2f, with_alpha(rc, 0.35f));
+        for (int a = 0; a < 32; a++) {
+            float an = a * 6.2831853f / 32, an2 = (a + 1) * 6.2831853f / 32;
+            const float q[4][3] = {{cx + cosf(an) * r, cy + sinf(an) * r, 0}, {cx + cosf(an2) * r, cy + sinf(an2) * r, 0},
+                                   {cx + cosf(an2) * (r - 4), cy + sinf(an2) * (r - 4), 0}, {cx + cosf(an) * (r - 4), cy + sinf(an) * (r - 4), 0}};
+            const float uv[4][2] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
+            const uint32_t c4[4] = {rc, rc, rc, rc};
+            gfx_tex(NULL);
+            gfx_quad(q, uv, c4);
+        }
+        snprintf(t, sizeof(t), "%dx", m);
+        font_draw(res.title, t, cx, cy - 13, 24, rc, ALIGN_CENTER);
+    }
+    // the rock meter: twelve lamps up the left rail, from the strikeline, red at the foot to green at the top; lit to
+    // where the crowd is
+    for (int i = 0; i < 12; i++) {
+        float f0 = 0.02f + i * 0.026f, f1 = f0 + 0.022f;
+        float x0 = lx + (lx2 - lx) * f0, y0 = ly + (ly2 - ly) * f0, x1 = lx + (lx2 - lx) * f1, y1 = ly + (ly2 - ly) * f1;
+        bool lit = G.rock * 12 > i;
+        uint32_t c = i < 3 ? RGBA(235, 50, 40, 255) : i < 7 ? RGBA(245, 200, 40, 255) : RGBA(70, 220, 80, 255);
+        if (!lit)
+            c = RGBA(40, 40, 44, 230);
+        const float q[4][3] = {{x1 - 14, y1, 0}, {x1 - 4, y1, 0}, {x0 - 4, y0, 0}, {x0 - 14, y0, 0}};
+        const float uv[4][2] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
+        const uint32_t c4[4] = {c, c, c, c};
+        gfx_tex(NULL);
+        gfx_quad(q, uv, c4);
+    }
+    // Star Power up the right rail
+    {
+        float f = G.sp < 0 ? 0 : G.sp > 1 ? 1 : G.sp;
+        for (int i = 0; i < 12; i++) {
+            float f0 = 0.02f + i * 0.026f, f1 = f0 + 0.022f;
+            float x0 = rx + (rx2 - rx) * f0, y0 = ry + (ry2 - ry) * f0, x1 = rx + (rx2 - rx) * f1, y1 = ry + (ry2 - ry) * f1;
+            bool lit = f * 12 > i;
+            uint32_t c = lit ? (G.sp_active ? RGBA(160, 235, 255, 255) : RGBA(70, 190, 255, 255)) : RGBA(40, 40, 44, 230);
+            const float q[4][3] = {{x1 + 4, y1, 0}, {x1 + 14, y1, 0}, {x0 + 14, y0, 0}, {x0 + 4, y0, 0}};
+            const float uv[4][2] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
+            const uint32_t c4[4] = {c, c, c, c};
+            gfx_tex(NULL);
+            gfx_quad(q, uv, c4);
+        }
+    }
+}
+
 static void draw_hud(void)
 {
     if (plat_below() > 0 && game_touch_pads && !G.vocal && !G.view_mode && G.lanes > 0) {
@@ -12867,7 +12964,9 @@ vocal_strip_done:
         font_draw_shadow(res.title, t2, sx, ry, 25 * pop, with_alpha(rc[G.rate_kind], clamp01((0.5f - age) / 0.2f)),
                          ALIGN_CENTER);
     }
-    if (wt_hud_layout())
+    if (G.arcade && !duo.on && plat_below() <= 0)
+        draw_hud_st();                  // (Arcade: Stage Tour's)
+    else if (wt_hud_layout())
         draw_hud_wt();
     else {
         // laid out as World Tour's solo HUD (footage in ~/.cache/ghv-work/lampref): the score bar, the streak counter
@@ -13141,7 +13240,7 @@ vocal_strip_done:
 #ifndef __vita__
         if (!getenv("GHV_NOBOTTAG"))    // (footage: autoplay without its tag)
 #endif
-            font_draw_shadow(res.ui, "BOT", right_edge - 70, st_look() && !G.sing ? 100 : 12, 24, RGBA(255, 255, 255, 200), ALIGN_LEFT);
+            font_draw_shadow(res.ui, "BOT", right_edge - 70, (st_look() || G.arcade) && !G.sing ? 100 : 12, 24, RGBA(255, 255, 255, 200), ALIGN_LEFT);
     if (G.replaying && !G.autoplay)
         font_draw_shadow(res.ui, "REPLAY", right_edge - 16, G.sing ? 76 : 12, 24, RGBA(255, 120, 110, 230), ALIGN_RIGHT);
     if (practice.on) {
@@ -13552,7 +13651,7 @@ void game_draw(void)
             // the lamps on the rail beside the board, before the board and the rope are drawn: the highway's edge
             // covers them, then the rope lies over them ("the rope ... on top of the lamps and the lamps under";
             // "on top of the highway, camera-wise and layer-wise" - the user)
-            if (!wt_hud_layout())
+            if (!wt_hud_layout() && !G.arcade)      // (Arcade: Stage Tour's meters, drawn with its HUD)
                 draw_rail_meter();
             draw_highway();
             if (G.roll_count || G.gap_count)

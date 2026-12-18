@@ -4652,12 +4652,24 @@ static void draw_select(const Song * s, bool loading)
         const char * zone = tour_on ? tour_zone(tour_leg, tour_gig)
                             : strcmp(cfg.venue, "song") && strcmp(cfg.venue, "random") && strcmp(cfg.venue, "classic") ? cfg.venue
                                                                                                                     : "recordstore";
-        Tex * v = res_venue_preview(zone);
+        // (its out-of-focus picture: the sharp one was a busy wall of posters behind the menu; Stage Tour's lobby is a
+        // calm stage under its lights)
+        char zb[40];
+        snprintf(zb, sizeof(zb), "%s_blur", zone);
+        Tex * v = res_venue_preview(zb);
+        if (!v)
+            v = res_venue_preview(zone);
         if (v)
-            gfx_sprite(&(Sprite){v, 0, 0, 1, 1, 960, 544}, 0, 0, SCREEN_W, SCREEN_H, RGBA(150, 150, 155, 255));
+            gfx_sprite(&(Sprite){v, 0, 0, 1, 1, 960, 544}, 0, 0, SCREEN_W, SCREEN_H, RGBA(165, 160, 168, 255));
         else
             menu_back(RGBA(150, 150, 150, 255));
-        gfx_rect_grad(0, 0, SCREEN_W, 90, RGBA(0, 0, 0, 170), RGBA(0, 0, 0, 0));
+        gfx_rect_grad(0, 0, SCREEN_W, 110, RGBA(0, 0, 0, 190), RGBA(0, 0, 0, 0));
+        gfx_rect_grad(0, SCREEN_H - 160, SCREEN_W, 160, RGBA(0, 0, 0, 0), RGBA(0, 0, 0, 200));
+        // a pool of stage light where the rocker stands
+        const Sprite * glow = atlas_get(res.game, "glow");
+        gfx_blend(BLEND_ADD);
+        gfx_sprite(glow, -80, -60, 460, 420, RGBA(255, 235, 200, 70));
+        gfx_blend(BLEND_ALPHA);
     }
     // the song along the top, Stage Tour's way: its name big, who by, the best on what's picked
     draw_cover(art_for == sel ? art : NULL, SCREEN_W - 104, 14, 86);
@@ -4696,7 +4708,7 @@ static void draw_select(const Song * s, bool loading)
                           ALIGN_CENTER);
     }
     // your rocker, standing on top of your panel
-    const float pw = 214, ph = 246, ppx = px0, ppy = slot_y - 8 - ph;
+    const float pw = 214, ph = 214, ppx = px0, ppy = slot_y - 8 - ph;
     {
         int r = member_for(sel_part);
         const char * who = cfg.band_pick[r][0] ? cfg.band_pick[r] : NULL;
@@ -4704,25 +4716,26 @@ static void draw_select(const Song * s, bool loading)
         for (int i = 0; i < res.band_count && !who; i++)
             if (strncmp(res.band_names[i], roles[r], strlen(roles[r])) == 0)
                 who = res.band_names[i];
-        const Sprite * glow = atlas_get(res.game, "glow");
-        gfx_blend(BLEND_ADD);
-        gfx_sprite(glow, ppx - 10, ppy - 150, pw + 20, 200, RGBA(255, 210, 150, 60));
-        gfx_blend(BLEND_ALPHA);
-        float ppm = r == 0 ? 92 : 104;
-        menu_rocker(r, who, band_look(r), ppx + pw / 2, ppy - 1.02f * ppm, ppm, 0.35f, 0);
+        // standing on the case's lid, big, as Stage Tour's (its head a little under the screen's top)
+        float ppm = r == 0 ? 100 : 118;
+        menu_rocker(r, who, band_look(r), ppx + pw / 2, ppy - 1.02f * ppm + 4, ppm, 0.35f, 0);
     }
     // the panel: a dark road case, the step's title, its list, the buttons at its foot
-    gfx_rect(ppx, ppy, pw, ph, RGBA(14, 14, 18, 238));
-    gfx_rect(ppx, ppy, pw, 3, RGBA(70, 70, 80, 255));
-    gfx_rect(ppx + 3, ppy + 3, pw - 6, ph - 6, RGBA(22, 22, 28, 200));
+    // a road case: its lid a step wider than it, metal edges, the list on its dark face
+    gfx_rect(ppx - 8, ppy - 10, pw + 16, 12, RGBA(34, 34, 40, 255));
+    gfx_rect(ppx - 8, ppy - 10, pw + 16, 2, RGBA(120, 120, 132, 255));
+    gfx_rect(ppx, ppy, pw, ph, RGBA(14, 14, 18, 245));
+    gfx_rect(ppx, ppy, 3, ph, RGBA(60, 60, 68, 255));
+    gfx_rect(ppx + pw - 3, ppy, 3, ph, RGBA(60, 60, 68, 255));
+    gfx_rect(ppx + 6, ppy + 4, pw - 12, ph - 8, RGBA(24, 24, 30, 230));
     static const char * const titles[5] = {"Select Instrument...", "Select Difficulty...", "Ready?", "Select Band Member...",
                                            "Select Modifiers..."};
     font_draw_fit(res.ui, arc && lobby_step == LS_PART ? "Select Lanes..." : titles[lobby_step], ppx + 14, ppy + 10, 18,
                   pw - 28, RGBA(235, 235, 240, 255), ALIGN_LEFT);
     gfx_rect(ppx + 10, ppy + 34, pw - 20, 1, RGBA(255, 255, 255, 50));
     int n = lobby_count(s);
-    const int rows = 8;
-    float rh = 21.5f, ly = ppy + 40;        // (8 rows end 28 px above the panel's foot, clear of the line there)
+    const int rows = 7;
+    float rh = 20.5f, ly = ppy + 40;        // (7 rows end above the line at the panel's foot)
     int top = lobby_idx - rows / 2;
     top = top > n - rows ? n - rows : top;
     top = top < 0 ? 0 : top;
@@ -6222,7 +6235,7 @@ static void results_screen(void)
     rows[0].label = "Score";
     snprintf(rows[1].value, sizeof(rows[1].value), "%d%%  (%d / %d)", pct, result.notes_hit, result.notes_total);
     rows[1].label = "Notes hit";
-    if (result.overhits)
+    if (result.overhits || result_arc)      // (Arcade counts them as Stage Tour does, none included)
         snprintf(rows[2].value, sizeof(rows[2].value), "%d   (%d overhit%s)", result.best_streak, result.overhits,
                  result.overhits == 1 ? "" : "s");
     else
