@@ -2349,3 +2349,10 @@ copies (cp -al per parallel run).
   multi-track game (Steam); Frequency (2001) and Amplitude (2003) are Harmonix's pre-Guitar Hero games.
 - PC HEAT (12-17): with game tests running the CPU sat at 90-99 C, fans at their boost-84 cap. Cause: PL1 55 W
   (/etc/cpu-thermal-limits.conf). Suggested to the user: PL1 45 W, PL2 60 W (needs sudo; backup .before-45w).
+
+## 2026-12-18 — Windows build moved to UCRT64
+
+The Windows workflow failed on both Dec 17 releases (2d0ba96, 343f0c5): MSYS2 no longer builds `mingw-w64-x86_64-opusfile`
+(opusfile is only in clang64/ucrt64/clangarm64 now). `windows.yml` now uses msystem UCRT64 and `mingw-w64-ucrt-x86_64-*`
+packages; the DLL copy greps `ucrt64` and SDL3.dll comes from `/ucrt64/bin`. `tools/release_windows.sh` (local cross build)
+still uses mingw64 libraries from ~/opt/mingw and was not touched.
