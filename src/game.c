@@ -7327,6 +7327,14 @@ static bool arcade_build(int diff, int four)
                 }
             }
             int one = lo == hi ? lo : -1;
+            if (drums && one >= 0 && used && out[used - 1].frets == (1u << one) && n->time - out[used - 1].time < 170000 &&
+                from[used - 1] == PART_DRUMS && !getenv_arcadestay()) {
+                // a fast run on one drum (a roll, the hi-hat's sixteenths) is played hand to hand, as a drummer sticks
+                // it: every other hit on the other hand's matching lane (G-O, R-B; Yellow to Blue)
+                static const int other[5] = {4, 3, 3, 1, 0};
+                one = other[one];
+                g = (uint8_t)(1 << one);
+            }
             if (one >= 0) {
                 last_hand = one <= 1 ? 0 : one >= 3 ? 1 : last_hand;
                 last_fret = one;
@@ -11462,7 +11470,7 @@ static void draw_gems(void)
             a *= 0.15f;                         // the amp's overloaded: the gems flicker
         int kind = G.drums || G.arcade ? 0 : n->flags & NOTE_TAP ? 2 : n->flags & NOTE_HOPO ? 1 : 0;   // (Arcade: every note a button's, drawn whole)
         bool star = G.phrase[i] >= 0 && G.phrase_ok[G.phrase[i]];
-        uint32_t col = with_alpha(WHITE, a);
+        uint32_t col_all = with_alpha(WHITE, a), col = col_all;
         char name[32];
         if (n->frets & FRET_OPEN) {
             snprintf(name, sizeof(name), "%s_%s", G.sp_active || star ? "opensp" : "open", kinds[kind]);
@@ -11470,11 +11478,24 @@ static void draw_gems(void)
             if (n->frets == FRET_OPEN)
                 continue;       // on drums the kick comes with pads
         }
+        // a phone's pads: in a chord of three or more any two play it, so the notes between its ends are drawn see-through
+        // (nobody needs three fingers, and the picture says so)
+        int lo_l = -1, hi_l = -1;
+        bool two_do = game_touch_pads && !G.drums && frets_count(n->frets & 0x1f) >= 3;
+        for (int l = 0; two_do && l < G.lanes; l++)
+            if (n->frets & (1 << l)) {
+                if (lo_l < 0)
+                    lo_l = l;
+                hi_l = l;
+            }
         for (int l = 0; l < G.lanes; l++) {
             if (!(n->frets & (1 << l)))
                 continue;
             // Star Power's own cyan, for a phrase still in earn and while it burns: the beams below already are
             int c = G.sp_active || star ? 5 : lane_art(l);
+            uint32_t col = col_all;
+            if (two_do && l != lo_l && l != hi_l)
+                col = with_alpha(col_all, a * 0.4f);
             // a cymbal lies wide and flat, its dome lit, so it can be told from a drum at a glance
             bool cym = G.drums && G.chart->version >= 2 && lane_cymbal(l, n->flags);
             const char * look = cym ? kinds[1] : kinds[kind];
@@ -12916,8 +12937,10 @@ static void draw_hud_st(void)
         st_quad(q, RGBA(58, 60, 66, 240), RGBA(30, 31, 36, 240));
         const float in[4][2] = {{ex - pw + 3, ey - ph + 3}, {ex + tx * 0.5f - 4, ey - ph + 3}, {ex - tx * 0.5f - 4, ey - 3}, {ex - pw + 3, ey - 3}};
         st_quad(in, RGBA(18, 19, 22, 250), RGBA(12, 12, 14, 250));
-        // the icon outside the window, at the plate's left
+        // the icon in its own box at the plate's left, a divider between it and the digits
         float ix = ex - pw + 18, iy = ey - ph / 2;
+        gfx_rect(ex - pw + 3, ey - ph + 3, 31, ph - 6, RGBA(34, 35, 40, 255));
+        gfx_rect(ex - pw + 34, ey - ph + 3, 2, ph - 6, RGBA(70, 72, 80, 255));
         if (!row) {
             uint32_t g = RGBA(250, 205, 70, 255);
             gfx_rect(ix - 8, iy - 9, 16, 9, g);
@@ -12967,9 +12990,18 @@ static void draw_hud_st(void)
             gfx_sprite(glow, cx - r * 1.7f, cy - r * 1.7f, r * 3.4f, r * 3.4f, with_alpha(rc, 0.3f));
             gfx_blend(BLEND_ALPHA);
         }
+        // Stage Tour's dial: a four-pointed star at its middle (lit with the multiplier), the number over it
+        {
+            uint32_t sc = m > 1 ? with_alpha(rc, 0.55f) : RGBA(150, 150, 160, 150);
+            for (int k = 0; k < 4; k++) {
+                float an = k * 1.5707963f, ca = cosf(an), sa = sinf(an), len = r - 9, wdt = 5;
+                const float q[4][2] = {{cx + ca * len, cy + sa * len}, {cx - sa * wdt, cy + ca * wdt}, {cx, cy}, {cx + sa * wdt, cy - ca * wdt}};
+                st_quad(q, sc, sc);
+            }
+        }
         char t[8];
         snprintf(t, sizeof(t), "%dx", m);
-        font_draw(res.title, t, cx, cy - 14, 26, m > 1 ? rc : RGBA(200, 200, 205, 255), ALIGN_CENTER);
+        font_draw_shadow(res.title, t, cx, cy - 14, 26, m > 1 ? WHITE : RGBA(210, 210, 215, 255), ALIGN_CENTER);
     }
 }
 

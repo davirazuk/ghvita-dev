@@ -2449,3 +2449,10 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
 - Phones (user: "3 chords are fucked on phone cause sometimes i like playing with only two fingers"): on the touch
   pads, any layout, a chord of three or more counts with any two of its notes and no wrong pad (chord_done). The
   Thumbs layout's own one-a-side rule still stands.
+- Phones: a chord of three or more draws the notes between its ends at 40% (any two play it; user: "make one slightly
+  transparent so the person doesnt freak out").
+- Arcade drum sticking: a fast run on one drum (< 170 ms apart) alternates onto the other hand's matching lane (G-O,
+  R-B, Y-B), as Stage Tour's charts trade hands; 505 5-Lane Expert simulated human +-20 ms: FC, 0 overhits.
+- Arcade HUD: the dial has Stage Tour's four-pointed star under the number; each plate's icon in its own box.
+- Lobby: GHV_LOBBYSET (tests) puts World Tour's 3D soundcheck set behind it - as busy as the photo; the blurred
+  venue stays.

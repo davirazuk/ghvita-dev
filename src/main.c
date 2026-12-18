@@ -4641,6 +4641,16 @@ static int tour_boss_level(void)
     return tour_leg / 2 > 3 ? 3 : tour_leg / 2;
 }
 
+// the lobby on World Tour's 3D soundcheck stage (tests for now: GHV_LOBBYSET)
+static bool lobby_live_set(void)
+{
+#ifdef __vita__
+    return false;
+#else
+    return getenv("GHV_LOBBYSET") != NULL;
+#endif
+}
+
 static void draw_select(const Song * s, bool loading)
 {
     gfx_begin(0, 0, 0);
@@ -4656,12 +4666,13 @@ static void draw_select(const Song * s, bool loading)
         // calm stage under its lights)
         char zb[40];
         snprintf(zb, sizeof(zb), "%s_blur", zone);
-        Tex * v = res_venue_preview(zb);
+        bool live_set = lobby_live_set() && wt_stage_draw_at(true);
+        Tex * v = live_set ? NULL : res_venue_preview(zb);
         if (!v)
             v = res_venue_preview(zone);
         if (v)
             gfx_sprite(&(Sprite){v, 0, 0, 1, 1, 960, 544}, 0, 0, SCREEN_W, SCREEN_H, RGBA(165, 160, 168, 255));
-        else
+        else if (!live_set)
             menu_back(RGBA(150, 150, 150, 255));
         gfx_rect_grad(0, 0, SCREEN_W, 110, RGBA(0, 0, 0, 190), RGBA(0, 0, 0, 0));
         gfx_rect_grad(0, SCREEN_H - 160, SCREEN_W, 160, RGBA(0, 0, 0, 0), RGBA(0, 0, 0, 200));
