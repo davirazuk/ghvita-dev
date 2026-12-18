@@ -2381,3 +2381,11 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
   edge, the same edge flipped as the top.
 - Venue posters (World Tour's are frames with a blank middle): the night's bill printed in it (TONIGHT, artist, song,
   venue).
+- Arcade from a song with drums alone (or started from the drums part): game_start builds Arcade before split_drums;
+  arcade_can() takes any part but vocals.
+- Faster updates (user: "build some builds locally so updates dont take 30 minutes"): the release's smoke test was
+  ~20 of its 29 minutes (software GL on the runner). tools/local_smoke.sh runs it here in ~3 min; a commit with
+  [release] [smoked] skips it in release.yml (HEAD_MSG). tools/local_linux.sh builds the Linux game in ~10 s in Docker
+  (tools/docker/linux.Dockerfile, Ubuntu 22.04 like linux.yml, image ghv-linux-build) and installs it in
+  ~/GHVita/update/linux/GHVita (what the AppImage's AppRun runs), the old one kept as GHVita.before-<build>.
+  No local Vita/Windows/Android toolchains on this PC (the old ~/opt ones were on the previous system).

@@ -3787,7 +3787,7 @@ static bool arcade_record(const Song * s, int setting, int diff, const Score * r
 // Arcade can be built on this part (one with frets, charted)
 static bool arcade_can(int part)
 {
-    return part != PART_DRUMS && part != PART_VOCALS && sel_diffs[part];
+    return part != PART_VOCALS && sel_diffs[part];       // (drums alone too: Arcade puts them on the frets)
 }
 
 static void open_select(const Song * s)
@@ -3807,8 +3807,8 @@ static void open_select(const Song * s)
     if (arcade_mode) {
         // Arcade builds its chart from the whole band at the difficulty picked; it starts from a part with frets
         // (the guitar's first), whose difficulties are the ones offered
-        static const int order[] = {PART_GUITAR, PART_RHYTHM, PART_KEYS, PART_BASS, PART_COOP};
-        for (int k = 0; k < 5; k++)
+        static const int order[] = {PART_GUITAR, PART_RHYTHM, PART_KEYS, PART_BASS, PART_COOP, PART_DRUMS};
+        for (int k = 0; k < 6; k++)
             if (sel_diffs[order[k]]) {
                 sel_part = order[k];
                 break;
@@ -5077,7 +5077,7 @@ static void select_screen(void)
     }
     if ((pressed & BTN_CROSS) && arcade_mode && !arc) {
         ui_sound(SND_UI_BACK);
-        say("Arcade needs a guitar, bass or keys chart: this song has none");
+        say("Arcade needs an instrument chart: this song only has vocals");
     } else if (pressed & BTN_CROSS) {
         stop_preview();
         cfg.last_part = sel_part;

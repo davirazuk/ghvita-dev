@@ -7505,11 +7505,13 @@ bool game_start(Song * song, int part, int diff)
             if (cfg.taps == 2 || (nn[i].flags & NOTE_HOPO))
                 nn[i].flags = (uint8_t)((nn[i].flags & ~NOTE_HOPO) | NOTE_TAP);
     }
-    if (part == PART_DRUMS)
+    // Arcade: built from the whole band (a song with drums alone too: its chart from them, on the frets)
+    bool arc_done = arc_want && !G.vocal && !duo.on && !battle.armed && arcade_build(diff, arc_want == 1);
+    if (arc_want && !arc_done && !G.vocal)
+        plat_log("arcade: no band chart here, the part as charted");
+    if (part == PART_DRUMS && !arc_done)
         split_drums();
     else if (!G.vocal) {
-        if (arc_want && !duo.on && !battle.armed && !arcade_build(diff, arc_want == 1))
-            plat_log("arcade: no band chart here, the part as charted");
         if (!G.arcade)
             find_tremolos();
         else if (arc_want == 1)
