@@ -1040,6 +1040,8 @@ static void draw_toast(void)
 // ------------------------------------------------------------------------------------------------------ the title
 
 static int players_row;
+// the main menu's ARCADE: the song list and GET READY are Arcade's (the whole band on one chart), till the main menu
+static bool arcade_mode;
 // FACE-OFF: two players take turns on the same chart. 1: the first is playing; 2: handing over; 3: the second is
 // playing; 4: the verdict
 static int faceoff, faceoff_p[2], faceoff_part, faceoff_diff, faceoff_pick;
@@ -1730,14 +1732,15 @@ static void main_menu(void)
         go(S_UPDATE);
         return;
     }
-    static const char * items[] = {"QUICKPLAY", "DAILY SONG", "TOUR", "PLAY TOGETHER", "DOWNLOAD SONGS", "OPTIONS", "CALIBRATE", "CAREER", "ROCKERS",
+    static const char * items[] = {"QUICKPLAY", "ARCADE", "DAILY SONG", "TOUR", "PLAY TOGETHER", "DOWNLOAD SONGS", "OPTIONS", "CALIBRATE", "CAREER", "ROCKERS",
 #ifdef __EMSCRIPTEN__
                                    "GET THE GAME"};        // (a page can't be quit: the installed game for this system instead)
 #else
                                    "EXIT"};
 #endif
-    enum { M_QUICK, M_DAILY, M_TOUR, M_TOGETHER, M_DOWNLOAD, M_OPTIONS, M_CALIBRATE, M_CAREER, M_ROCKERS, M_EXIT };
-    const int n = 10;
+    enum { M_QUICK, M_ARCADE, M_DAILY, M_TOUR, M_TOGETHER, M_DOWNLOAD, M_OPTIONS, M_CALIBRATE, M_CAREER, M_ROCKERS, M_EXIT };
+    const int n = 11;
+    arcade_mode = false;                // (ARCADE sets it again: the songs from it are Arcade till the main menu)
     if (repeat & BTN_UP) {
         menu_index = (menu_index + n - 1) % n;
         ui_sound(SND_UI_MOVE);
@@ -1758,8 +1761,10 @@ static void main_menu(void)
     } else if (pressed & BTN_CROSS) {
         ui_sound(SND_UI_SELECT);
         int which = menu_index;
-        if (which == M_QUICK)
+        if (which == M_QUICK || which == M_ARCADE) {
+            arcade_mode = which == M_ARCADE;
             go(songs_count() ? S_SONGS : S_EMPTY);
+        }
         else if (which == M_DAILY) {
             int k = daily_pick();
             if (k < 0)
@@ -1868,7 +1873,7 @@ static void main_menu(void)
     // On the set's own page (seen from its camera it's a quarter of the screen) the words came out 14 px high, a
     // crowd's hand over the last of them (the user: "the menu could use work"): flat over the set's right half instead,
     // as big as World Tour's own read on its screen, its steps kept, a dark breath behind the column
-    static const float stagger[10] = {-72, 0, 9, -27, 0, -18, 0, -18, 6, -9};
+    static const float stagger[11] = {-72, -36, 0, 9, -27, 0, -18, 0, -18, 6, -9};
     float mid = SCREEN_W * 0.68f, top = 46, step = n > 1 ? fminf(64, (SCREEN_H - 190 - top) / (n - 1)) : 64;
     float page[16], H[9];
     // On the set's page, as World Tour prints it (its Xbox 360 footage, set beside ours: the words big, packed, the
@@ -1879,7 +1884,7 @@ static void main_menu(void)
     if (getenv("GHV_MENUFLAT"))
         on_page = false;                // tests: flat over the set, as before
 #endif
-    static const float wt_stagger[10] = {-120, 0, 15, -45, 0, -30, 0, -30, 15, -15};    // (its steps, x 0.75)
+    static const float wt_stagger[11] = {-120, -60, 0, 15, -45, 0, -30, 0, -30, 15, -15};    // (its steps, x 0.75)
     if (on_page) {
         mid = SCREEN_W * 0.5f;
         top = 100 * 0.75f;
@@ -1942,20 +1947,21 @@ static void main_menu(void)
         gfx_quad(pq, uvq, cq);
     }
     for (int i = 0; i < n && !stage; i++) {
-        float y = 190 + i * 30.0f;
+        float y = 182 + i * 27.6f;
         bool on = i == menu_index;
-        tap_item(8, y - 3, 430, 33, i - menu_index);
+        tap_item(8, y - 2, 430, 28, i - menu_index);
         if (on && !wt_look) {
-            float w = font_width(res.title, items[i], 36) + 104, b = 0.85f + 0.15f * sinf((float)now_s * 5);
+            // (eleven rows 27.6 apart: the wedge keeps inside its own, clear of the words above and below)
+            float w = font_width(res.title, items[i], 34) + 104, b = 0.85f + 0.15f * sinf((float)now_s * 5);
             const float uvq[4][2] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
-            const float pq[4][3] = {{0, y - 5, 0}, {w, y - 5, 0}, {w - 30, y + 33, 0}, {0, y + 33, 0}};
+            const float pq[4][3] = {{0, y - 4, 0}, {w, y - 4, 0}, {w - 28, y + 29, 0}, {0, y + 29, 0}};
             uint32_t c0 = RGBA(255, 200, 60, (int)(235 * b)), c1 = RGBA(190, 25, 20, (int)(130 * b));
             const uint32_t cq[4] = {c0, c1, c1, c0};
             gfx_tex(NULL);
             gfx_quad(pq, uvq, cq);
-            gfx_rect(0, y + 31, w - 30, 3, RGBA(255, 235, 175, 240));
+            gfx_rect(0, y + 27, w - 28, 3, RGBA(255, 235, 175, 240));
         }
-        font_draw_shadow(res.title, items[i], on ? 52 : 46, on ? y - 5 : y + 1, on ? 36 : 25,
+        font_draw_shadow(res.title, items[i], on ? 52 : 46, on ? y - 4 : y + 1, on ? 34 : 24,
                          on ? RGBA(255, 250, 235, 255) : RGBA(230, 205, 165, 255), ALIGN_LEFT);
         if (i == M_DAILY && songs_count()) {
             // a tick once it's done today, else the streak waiting on it
@@ -1965,7 +1971,7 @@ static void main_menu(void)
                 snprintf(d, sizeof(d), "done  %d day%s", st, st == 1 ? "" : "s");
             else if (st)
                 snprintf(d, sizeof(d), "%d day streak", st);
-            font_draw_shadow(res.ui, d, on ? font_width(res.title, items[i], 36) + 62 : 250, y + 6, 16,
+            font_draw_shadow(res.ui, d, on ? font_width(res.title, items[i], 34) + 62 : 250, y + 6, 16,
                              daily_done_today() ? RGBA(130, 230, 130, 255) : RGBA(255, 220, 150, 255), ALIGN_LEFT);
         }
     }
@@ -3695,6 +3701,95 @@ static int nearest_diff(int part, int want)
 }
 
 // the part and difficulty screen for a song
+// Arcade's own bests: a song's, for each lanes (4, 5) and difficulty, in the player's arcade.txt ("<lanes> <diff>
+// <score> <stars> <percent> <fc> <acc> <folder>" a line). Apart from the parts' bests: its chart is the whole band's
+enum { ARC_MAX = 2048 };
+static struct ArcBest { char folder[200]; uint8_t lanes, diff; Score b; } * arc_b;
+static int arc_n;
+static char arc_for[400];               // the player whose they are
+
+static void arcade_bests_load(void)
+{
+    if (!strcmp(arc_for, player_dir()))
+        return;
+    snprintf(arc_for, sizeof(arc_for), "%s", player_dir());
+    arc_n = 0;
+    if (!arc_b)
+        arc_b = calloc(ARC_MAX, sizeof(*arc_b));
+    char path[600], line[400];
+    snprintf(path, sizeof(path), "%sarcade.txt", player_dir());
+    FILE * f = fopen(path, "r");
+    if (!f || !arc_b) {
+        if (f)
+            fclose(f);
+        return;
+    }
+    while (arc_n < ARC_MAX && fgets(line, sizeof(line), f)) {
+        int l, d, sc, st, pc, fc, ac, at = 0;
+        if (sscanf(line, "%d %d %d %d %d %d %d %n", &l, &d, &sc, &st, &pc, &fc, &ac, &at) < 7 || !at || (l != 4 && l != 5) ||
+            d < 0 || d >= DIFF_COUNT)
+            continue;
+        struct ArcBest * a = &arc_b[arc_n++];
+        snprintf(a->folder, sizeof(a->folder), "%s", line + at);
+        a->folder[strcspn(a->folder, "\r\n")] = 0;
+        a->lanes = (uint8_t)l;
+        a->diff = (uint8_t)d;
+        a->b = (Score){sc, (uint8_t)st, (uint8_t)pc, (uint8_t)fc, (uint16_t)ac};
+    }
+    fclose(f);
+}
+
+// (the setting: 1 4-Lane, 2 5-Lane)
+static struct ArcBest * arcade_find(const Song * s, int setting, int diff, bool add)
+{
+    arcade_bests_load();
+    int lanes = setting == 2 ? 5 : 4;
+    const char * key = strrchr(s->folder, '/') ? strrchr(s->folder, '/') + 1 : s->folder;   // (the card's path can move)
+    for (int i = 0; i < arc_n; i++)
+        if (arc_b[i].lanes == lanes && arc_b[i].diff == diff && !strcmp(arc_b[i].folder, key))
+            return &arc_b[i];
+    if (!add || !arc_b || arc_n >= ARC_MAX)
+        return NULL;
+    struct ArcBest * a = &arc_b[arc_n++];
+    memset(a, 0, sizeof(*a));
+    snprintf(a->folder, sizeof(a->folder), "%s", key);
+    a->lanes = (uint8_t)lanes;
+    a->diff = (uint8_t)diff;
+    return a;
+}
+
+static const Score * arcade_best(const Song * s, int setting, int diff)
+{
+    static const Score none;
+    const struct ArcBest * a = arcade_find(s, setting, diff, false);
+    return a ? &a->b : &none;
+}
+
+// a run kept if it beat the best (true then)
+static bool arcade_record(const Song * s, int setting, int diff, const Score * run)
+{
+    struct ArcBest * a = arcade_find(s, setting, diff, true);
+    if (!a || run->score <= a->b.score)
+        return false;
+    a->b = *run;
+    char path[600];
+    snprintf(path, sizeof(path), "%sarcade.txt", player_dir());
+    FILE * f = fopen(path, "w");
+    if (!f)
+        return true;
+    for (int i = 0; i < arc_n; i++)
+        fprintf(f, "%d %d %d %d %d %d %d %s\n", arc_b[i].lanes, arc_b[i].diff, arc_b[i].b.score, arc_b[i].b.stars,
+                arc_b[i].b.percent, arc_b[i].b.fc, arc_b[i].b.acc, arc_b[i].folder);
+    fclose(f);
+    return true;
+}
+
+// Arcade can be built on this part (one with frets, charted)
+static bool arcade_can(int part)
+{
+    return part != PART_DRUMS && part != PART_VOCALS && sel_diffs[part];
+}
+
 static void open_select(const Song * s)
 {
     if (mp_picking) {
@@ -3709,6 +3804,16 @@ static void open_select(const Song * s)
     for (int p = 0; !sel_diffs[sel_part] && p < PART_COUNT; p++)
         if (sel_diffs[p])
             sel_part = p;
+    if (arcade_mode) {
+        // Arcade builds its chart from the whole band at the difficulty picked; it starts from a part with frets
+        // (the guitar's first), whose difficulties are the ones offered
+        static const int order[] = {PART_GUITAR, PART_RHYTHM, PART_KEYS, PART_BASS, PART_COOP};
+        for (int k = 0; k < 5; k++)
+            if (sel_diffs[order[k]]) {
+                sel_part = order[k];
+                break;
+            }
+    }
     want_diff = cfg.last_diff;
     sel_diff = nearest_diff(sel_part, want_diff);
     go(S_SELECT);
@@ -4248,7 +4353,7 @@ static void song_list(void)
                    RGBA(255, 255, 255, (int)(110 * a)));
         gfx_rect(0, 0, SCREEN_W, SCREEN_H, RGBA(0, 0, 0, 120));
     }
-    banner("QUICKPLAY");
+    banner(arcade_mode ? "ARCADE" : "QUICKPLAY");
     char t[160];
     if (find_text[0])
         snprintf(t, sizeof(t), "\"%s\"   %d of %d", find_text, n, songs_count());
@@ -4265,8 +4370,16 @@ static void song_list(void)
     // World Tour's setlist: its stitched black panel behind the songs (the crest over the top), the chosen song on its
     // red-over-white strip, the names in its own menu face
     bool wt_list = wt_ui(WTUI_SETPANEL) && wt_ui(WTUI_STRIP);
-    if (wt_list)
-        wt_ui_draw(WTUI_SETPANEL, -6, 62, 616, 470, WHITE);
+    if (wt_list) {
+        // the panel without its crest: drawn whole, the crest sat on the first two songs. The cloth from under it
+        // (v .30..86), its own bottom edge (v .86..1) under that, and the same edge turned over as the top
+        Tex * sp = wt_ui(WTUI_SETPANEL);
+        Sprite s = {sp, 0, 0, 1, 1, (float)sp->w, (float)sp->h};
+        float top = 58, bot = 532, eh = 66;
+        gfx_sprite_uv(&s, -6, top, 616, eh, 0, 1, 1, 0.86f, WHITE);
+        gfx_sprite_uv(&s, -6, top + eh, 616, bot - top - 2 * eh, 0, 0.30f, 1, 0.86f, WHITE);
+        gfx_sprite_uv(&s, -6, bot - eh, 616, eh, 0, 0.86f, 1, 1, WHITE);
+    }
     gfx_clip(0, 102, 610, rows * 56 + 2);
     for (int r = 0; r <= rows && base + r < n; r++) {
         if (base + r < 0)
@@ -4427,7 +4540,11 @@ static void draw_select(const Song * s, bool loading)
     font_draw_fit(res.title, s->name, 310, 116, 42, 510, RGBA(255, 220, 140, 255), ALIGN_CENTER);
     font_draw_fit(res.ui, s->artist, 310, 164, 24, 510, RGBA(230, 230, 230, 255), ALIGN_CENTER);
     char t[96];
-    snprintf(t, sizeof(t), "<  %s  >", part_name(sel_part));
+    bool arc = arcade_mode;
+    if (arc)
+        snprintf(t, sizeof(t), "<  %s  >", cfg.arcade == 2 ? "5-Lane" : "4-Lane");
+    else
+        snprintf(t, sizeof(t), "<  %s  >", part_name(sel_part));
     font_draw_shadow(res.title, t, 310, 198, 40, RGBA(255, 255, 255, 255), ALIGN_CENTER);
     tap_btn(60, 188, 200, 54, BTN_LEFT);
     tap_btn(360, 188, 200, 54, BTN_RIGHT);
@@ -4442,7 +4559,7 @@ static void draw_select(const Song * s, bool loading)
                          ALIGN_LEFT);
         if (!has)
             font_draw(res.ui, "not charted", 330, y + 6, 22, RGBA(85, 80, 75, 255), ALIGN_LEFT);
-        const Score * b = &s->best[sel_part][d];
+        const Score * b = arc ? arcade_best(s, cfg.arcade, d) : &s->best[sel_part][d];
         if (b->stars)
             draw_stars(b->stars, 330, y + 4, 24);
         draw_medal(medal_of(b), 532, y + 16, 13);
@@ -4454,7 +4571,11 @@ static void draw_select(const Song * s, bool loading)
                  cfg.song_speed);
         font_draw(res.ui, t, 310, 443, 18, cfg.song_speed < 100 ? RGBA(255, 160, 90, 255) : RGBA(255, 225, 150, 255),
                   ALIGN_CENTER);
-    } else
+    } else if (arc)
+        font_draw_fit(res.ui, cfg.arcade == 2 ? "The whole band on one chart. No strum: press the frets. Yellow: either hand"
+                                              : "The whole band on one chart. No strum: press the frets. G R left, B O right",
+                      310, 444, 17, 530, RGBA(255, 215, 140, 255), ALIGN_CENTER);
+    else
         font_draw(res.ui, "Medals:  Bronze 4 stars   Silver 95%   Gold full combo", 310, 444, 17, RGBA(190, 185, 175, 255),
                   ALIGN_CENTER);
     // right: the cover, the song's details and the chosen chart's best
@@ -4472,9 +4593,12 @@ static void draw_select(const Song * s, bool loading)
     else
         snprintf(t, sizeof(t), "%d:%02d", secs / 60, secs % 60);
     font_draw_fit(res.ui, t, 770, y, 18, 290, RGBA(180, 178, 172, 255), ALIGN_CENTER);
-    const Score * b = &s->best[sel_part][sel_diff];
+    const Score * b = arc ? arcade_best(s, cfg.arcade, sel_diff) : &s->best[sel_part][sel_diff];
     gfx_rect(632, 360, 276, 1, RGBA(255, 215, 110, 120));
-    snprintf(t, sizeof(t), "%s %s", part_name(sel_part), diff_name(sel_diff));
+    if (arc)
+        snprintf(t, sizeof(t), "Arcade %s %s", cfg.arcade == 2 ? "5-Lane" : "4-Lane", diff_name(sel_diff));
+    else
+        snprintf(t, sizeof(t), "%s %s", part_name(sel_part), diff_name(sel_diff));
     font_draw_fit(res.ui, t, 770, 368, 20, 280, RGBA(255, 220, 140, 255), ALIGN_CENTER);
     if (b->score) {
         snprintf(t, sizeof(t), "Best %d", b->score);
@@ -4514,12 +4638,14 @@ static void draw_select(const Song * s, bool loading)
         font_draw_shadow(res.title, "LOADING", SCREEN_W / 2, 482, 30, RGBA(255, 220, 120, 255), ALIGN_CENTER);
         font_draw(res.ui, res_tip(false), SCREEN_W / 2, 516, 17, RGBA(220, 215, 205, 255), ALIGN_CENTER);
     } else {
-        const char * help[16] = {"btn_cross", "Rock!", "btn_circle", "Back", "btn_left", "Part", "btn_up", "Difficulty",
-                                 "btn_square", "Practice"};
-        int nh = 10;
-        if (sel_part != PART_VOCALS && !tour_on)
+        const char * help[16] = {"btn_cross", "Rock!", "btn_circle", "Back", "btn_left", arc ? "Lanes" : "Part", "btn_up",
+                                 "Difficulty", "btn_square", "Practice"};
+        int nh = arc ? 8 : 10;
+        if (arc)
+            ;                           // (Arcade: no practice, battle or face-off; its chart is made as it starts)
+        else if (sel_part != PART_VOCALS && !tour_on)
             help[nh++] = "btn_triangle", help[nh++] = "Battle";
-        if (player_count() > 1 && !tour_on)
+        if (player_count() > 1 && !tour_on && !arc)
             help[nh++] = "btn_select", help[nh++] = "Face-off";
         help_bar(help, nh);
     }
@@ -4881,7 +5007,12 @@ static void select_screen(void)
         }
         plat_log("can't start %s", s->folder);
     }
-    if (repeat & (BTN_LEFT | BTN_RIGHT)) {
+    bool arc = arcade_mode && arcade_can(sel_part);
+    if (arcade_mode && (repeat & (BTN_LEFT | BTN_RIGHT))) {
+        // Arcade: left and right are its lanes, 4 (G R | B O, a hand each) or 5
+        cfg.arcade = cfg.arcade == 2 ? 1 : 2;
+        ui_sound(SND_UI_MOVE);
+    } else if (repeat & (BTN_LEFT | BTN_RIGHT)) {
         int dir = repeat & BTN_LEFT ? -1 : 1, was = sel_part;
         for (int k = 0; k < PART_COUNT; k++) {
             sel_part = (sel_part + dir + PART_COUNT) % PART_COUNT;
@@ -4915,7 +5046,7 @@ static void select_screen(void)
         go(from_list());
         return;
     }
-    if ((pressed & BTN_SELECT) && !tour_on && player_count() > 1) {
+    if ((pressed & BTN_SELECT) && !tour_on && !arcade_mode && player_count() > 1) {
         // a face-off: this player now, someone else after
         ui_sound(SND_UI_SELECT);
         faceoff = 1;
@@ -4924,7 +5055,7 @@ static void select_screen(void)
         faceoff_diff = sel_diff;
         select_starting = true;
     }
-    if ((pressed & BTN_TRIANGLE) && sel_part != PART_VOCALS && !tour_on) {
+    if ((pressed & BTN_TRIANGLE) && sel_part != PART_VOCALS && !tour_on && !arcade_mode) {
         // a battle with a computer rival on this chart
         stop_preview();
         ui_sound(SND_UI_SELECT);
@@ -4936,7 +5067,7 @@ static void select_screen(void)
             return;
         }
     }
-    if (pressed & BTN_SQUARE) {
+    if ((pressed & BTN_SQUARE) && !arcade_mode) {
         read_sections(s);
         ui_sound(pr_count ? SND_UI_SELECT : SND_UI_BACK);
         if (pr_count) {
@@ -4944,7 +5075,10 @@ static void select_screen(void)
             return;
         }
     }
-    if (pressed & BTN_CROSS) {
+    if ((pressed & BTN_CROSS) && arcade_mode && !arc) {
+        ui_sound(SND_UI_BACK);
+        say("Arcade needs a guitar, bass or keys chart: this song has none");
+    } else if (pressed & BTN_CROSS) {
         stop_preview();
         cfg.last_part = sel_part;
         cfg.last_diff = sel_diff;
@@ -4964,6 +5098,7 @@ static void tour_next(void);
 
 // ------------------------------------------------------------------------------------------------------- replays
 
+static int result_arc;                  // the run was Arcade: its lanes (4, 5), else 0
 static bool result_replay;              // the run on the results screen was kept as a replay
 static int replay_back = S_RESULTS;     // where a replay goes when it's over
 static Config cfg_mine;                 // yours, while a replay's settings stand in
@@ -5044,6 +5179,7 @@ static bool start_replay(const char * path, int back)
     sel = idx;
     if (in->voice_n)
         replay_note("MIXING YOUR SINGING");           // the singing's mixed into the song first: a moment
+    game_set_arcade(0);                 // (a replay is the part as charted, even from Arcade's list)
     if (!game_start_replay(s)) {
         replay_unload();
         cfg = cfg_mine;
@@ -5325,6 +5461,7 @@ static void replays_screen(void)
 static void finish_song(int how)
 {
     result = game_result();
+    result_arc = game_arcade_lanes();
     result_duo = game_duo_on();
     if (result_duo) {
         // two on this device: the second player's beside the first's
@@ -5348,7 +5485,7 @@ static void finish_song(int how)
         ri.notes_hit = result.notes_hit;
         ri.notes_total = result.notes_total;
         ri.failed = how == GAME_FAILED;
-        result_replay = rs && !practicing && replay_save(rs, &ri);
+        result_replay = rs && !practicing && !game_arcade() && replay_save(rs, &ri);   // (not Arcade: its replay would start the part as charted)
     }
     // a run counts (scores, medals, the career, the tour, achievements) at the song's own speed or faster, and not in
     // practice: a practised stretch, or a slowed song, would otherwise go down as the chart's best
@@ -5390,9 +5527,16 @@ static void finish_song(int how)
         result_medal = got > had && counts ? got : 0;
         if (counts)
             songs_save_score(s, result.part, result.diff, sc);
+        if (game_arcade() && !autoplay && !practicing && !result_slowed) {
+            // Arcade: its own bests (and medals), by lanes and difficulty
+            int set = game_arcade_lanes() == 5 ? 2 : 1;
+            int had_a = medal_of(arcade_best(s, set, result.diff));
+            result_best = arcade_record(s, set, result.diff, &sc);
+            result_medal = got > had_a ? got : 0;
+        }
     }
     result_daily = s && !result.failed && counts && daily_finished(s);
-    hist_n = s && !practicing ? songs_history(s, result.part, result.diff, hist, HIST_MAX) : 0;
+    hist_n = s && !practicing && !game_arcade() ? songs_history(s, result.part, result.diff, hist, HIST_MAX) : 0;
     hist_has_this = s && !result.failed && counts;
     if (result.battle)
         plat_log("battle: %s, you %d, %s %d (%d%% of notes), attacks thrown %d, taken %d", result.battle == 1 ? "won" : "lost",
@@ -5840,7 +5984,10 @@ static void results_screen(void)
     }
     draw_cover(art_for == sel ? art : NULL, 84, 150, 200);
     char t[96];
-    snprintf(t, sizeof(t), "%s  %s", part_name(result.part), diff_name(result.diff));
+    if (result_arc)
+        snprintf(t, sizeof(t), "Arcade %d-Lane  %s", result_arc, diff_name(result.diff));
+    else
+        snprintf(t, sizeof(t), "%s  %s", part_name(result.part), diff_name(result.diff));
     font_draw_fit(res.ui, t, 184, 358, 22, 200, RGBA(190, 190, 190, 255), ALIGN_CENTER);
     if (!result.failed) {
         float a = (float)((now_s - screen_t) / 1.2);
@@ -6620,7 +6767,7 @@ static void option_text(int i, char * name, char * value, size_t n)
     case O_SUDDEN: strcpy(name, "Sudden death"); snprintf(value, n, "%s", cfg.sudden_death ? "On" : "Off"); break;
     case O_HARDROCK: strcpy(name, "Hard rock meter"); snprintf(value, n, "%s", cfg.hard_rock ? "On" : "Off"); break;
     case O_TAPS: strcpy(name, "Taps"); snprintf(value, n, "%s", cfg.taps == 2 ? "All taps" : cfg.taps == 1 ? "HOPOs to taps" : "Off"); break;
-    case O_ARCADE: strcpy(name, "Arcade"); snprintf(value, n, "%s", cfg.arcade == 2 ? "5-Lane (not saved)" : cfg.arcade == 1 ? "4-Lane (not saved)" : "Off"); break;
+    case O_ARCADE: strcpy(name, "Arcade lanes"); snprintf(value, n, "%s", cfg.arcade == 2 ? "5-Lane" : "4-Lane"); break;
     case O_ENGINE: strcpy(name, "Engine"); snprintf(value, n, "%s", cfg.engine ? "Guitar Flash" : "Stage Dive"); break;
     case O_STEPS: strcpy(name, "Note motion"); snprintf(value, n, "%s", cfg.note_steps ? "24 fps (Flash)" : "Smooth"); break;
     case O_PRESET: {
@@ -6831,7 +6978,7 @@ static void change_option(int i, int d)
     case O_SUDDEN: cfg.sudden_death = !cfg.sudden_death; break;
     case O_HARDROCK: cfg.hard_rock = !cfg.hard_rock; break;
     case O_TAPS: cfg.taps = (cfg.taps + (d < 0 ? 2 : 1)) % 3; break;
-    case O_ARCADE: cfg.arcade = (cfg.arcade + (d < 0 ? 2 : 1)) % 3; break;
+    case O_ARCADE: cfg.arcade = cfg.arcade == 2 ? 1 : 2; break;
     case O_ENGINE: cfg.engine = !cfg.engine; break;
     case O_STEPS: cfg.note_steps = !cfg.note_steps; break;
     case O_PRESET: {
@@ -7054,10 +7201,11 @@ static void options_screen(void)
     if (up && !(opt == O_VENUE || opt == O_HIGHWAY || (opt >= O_PICK0 && opt <= O_PICK3)))
         menu_alone = true;
     if (opt == O_VENUE && strcmp(cfg.venue, "song") && strcmp(cfg.venue, "random") && strcmp(cfg.venue, "classic")) {
-        // the chosen venue, small, in the panel's corner under the rows
+        // the chosen venue, small, beside the panel as the highway's is (in the panel's corner it covered the last
+        // rows' values once STAGE had nine)
         Tex * v = res_venue_preview(cfg.venue);
         if (v) {
-            const float w = 128, h = 73, x = 820 - w, y = 372;
+            const float w = 100, h = 57, x = up ? 820 - 128 : 852, y = up ? 372 : 150;
             gfx_rect(x - 3, y - 3, w + 6, h + 6, RGBA(215, 40, 25, 255));
             gfx_sprite(&(Sprite){v, 0, 0, 1, 1, 960, 544}, x, y, w, h, WHITE);
         }
@@ -7170,7 +7318,7 @@ static void options_screen(void)
         "One missed note and the song's over. For the brave.",
         "The rock meter falls twice as fast when you miss: keep the crowd with you.",
         [O_TAPS] = "All taps: every note played by its fret alone, no strum. HOPOs to taps: only the hammer-ons.",
-        [O_ARCADE] = "The whole band in one chart, played on buttons with no strum: whatever instrument stands out in each bar. 4-Lane: Green and Red on your left hand, Blue and Orange on your right. 5-Lane adds Yellow. Scores aren't kept.",
+        [O_ARCADE] = "ARCADE (the main menu) puts the whole band in one chart, played on the frets with no strum: whatever instrument stands out in each bar. 4-Lane: Green and Red on your left hand, Blue and Orange on your right. 5-Lane adds Yellow, for either hand. Its scores are its own.",
         [O_ENGINE] = "Guitar Flash's rules on guitar and bass: its timing per difficulty, every stray press is an error, chords note by note.",
         "24 fps moves the notes in Guitar Flash's 24 steps a second, at any frame rate. Smooth moves them every frame.",
         [O_FPS_CAP] = "The most frames a second the game draws. Display follows the screen (with V-Sync); a cap keeps the fans down.",
@@ -10323,6 +10471,7 @@ static void keymap_screen(void)
 
 static void run_screen(void)
 {
+    game_set_arcade(arcade_mode ? (cfg.arcade == 2 ? 2 : 1) : 0);   // (read as a song starts)
     switch (screen) {
     case S_TITLE: title_screen(); break;
     case S_MAIN: main_menu(); break;
@@ -10448,6 +10597,12 @@ int main(void)
     if (getenv("GHV_OUTDATED"))
         repair_check();                 // tests: Find outdated songs at start-up (then "waitdl" in GHV_SCRIPT)
 #endif
+    if (getenv("GHV_ARCADE")) {
+        // tests: as if from the main menu's ARCADE, GHV_ARCADE=4 or 5 lanes
+        arcade_mode = true;
+        cfg.arcade = atoi(getenv("GHV_ARCADE")) == 5 ? 2 : 1;
+        game_set_arcade(cfg.arcade);
+    }
     if (getenv("GHV_SONG")) {
         // tests: straight into a song (GHV_SONG=index, GHV_PART, GHV_DIFF)
         const char * want = getenv("GHV_SONG");
@@ -10531,7 +10686,7 @@ int main(void)
         plat_portrait_song(screen == S_PLAY || screen == S_PAUSE || screen == S_RESUME);
         plat_portrait_full((screen == S_PLAY || screen == S_RESUME) && game_vocal_part());     // (paused: the menu zoomed, in reach)
         plat_song_keys(screen == S_PLAY);
-        plat_key_frets(cfg.strum || cfg.touch_frets != 1 ? 0 : 1);
+        plat_key_frets(game_arcade() ? 2 : cfg.strum || cfg.touch_frets != 1 ? 0 : 1);
         // a phone with a controller or a keyboard on it: those play, the on-screen pads go (a touch brings them back)
         game_touch_pads = touch_only && plat_input_last() != 2;
 #ifndef __vita__

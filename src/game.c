@@ -3073,6 +3073,23 @@ static void cine_direct(double beat, bool solo)
                             best = -1;
                     who[k] = (int8_t)best;
                 }
+                if (who && G.arcade && G.arc_src) {
+                    // Arcade: whose part the chart is on - the camera goes with it, as Stage Tour's does
+                    static const int8_t mem[PART_COUNT] = {2, 3, 2, 2, 2, 0, 1};
+                    int i = 0;
+                    int8_t cur = -1;
+                    for (int k = 0; k < n; k++) {
+                        double t0 = k * 0.5;
+                        while (i < G.part->note_count && G.part->notes[i].time / 1e6 < t0)
+                            i++;
+                        if (i < G.part->note_count && G.part->notes[i].time / 1e6 < t0 + 1.0)
+                            cur = mem[G.arc_src[i] % PART_COUNT];
+                        who[k] = cur;
+                        if (who[k] >= 0 && !G.band[who[k]])
+                            who[k] = 2;
+                    }
+                }
+                wtcam_follow(G.arcade && G.arc_src);
                 wtcam_busy(who, who ? n : 0);
                 free(who);
             }
@@ -3083,7 +3100,7 @@ static void cine_direct(double beat, bool solo)
             const uint32_t * ct;
             const uint8_t * cn;
             int nc = ls_song_cams(&ct, &cn);
-            if (nc)
+            if (nc && !G.arcade)        // (Arcade's own cuts follow its chart round the band, not the song's)
                 wtcam_song_own(ct, cn, nc, G.last_note_end);
         }
         int was = G.wtv_ok ? G.wtv.note * 1000 + (int)(G.wtv.a.eye[0] * 10) : -1;
@@ -7346,6 +7363,18 @@ bool game_arcade(void)
     return G.arcade;
 }
 
+// the main menu's ARCADE: the songs from it start as Arcade, 1: 4-Lane, 2: 5-Lane (0: as charted)
+static int arc_want;
+void game_set_arcade(int lanes)
+{
+    arc_want = lanes < 0 ? 0 : lanes > 2 ? 2 : lanes;
+}
+
+int game_arcade_lanes(void)
+{
+    return G.arcade ? G.lanes : 0;
+}
+
 // in Arcade a miss mutes the stem of the part the note came from
 static void arcade_stem(int i)
 {
@@ -7479,11 +7508,11 @@ bool game_start(Song * song, int part, int diff)
     if (part == PART_DRUMS)
         split_drums();
     else if (!G.vocal) {
-        if (cfg.arcade && !duo.on && !battle.armed && !arcade_build(diff, cfg.arcade == 1))
+        if (arc_want && !duo.on && !battle.armed && !arcade_build(diff, arc_want == 1))
             plat_log("arcade: no band chart here, the part as charted");
         if (!G.arcade)
             find_tremolos();
-        else if (cfg.arcade == 1)
+        else if (arc_want == 1)
             G.lanes = 4;
     }
     G.song = song;
@@ -11475,7 +11504,8 @@ static void draw_keys(void)
         if (a > 0 && !G.drums) {
             float x, y;
             project(0, 0, 0, &x, &y);
-            font_draw_shadow(res.ui, "Frets + strum   Select: Star Power", SCREEN_W / 2, y + 30, 22,
+            font_draw_shadow(res.ui, G.arcade ? "Frets only, no strum   Select: Star Power" : "Frets + strum   Select: Star Power",
+                             SCREEN_W / 2, y + 30, 22,
                              with_alpha(WHITE, a), ALIGN_CENTER);
         }
         return;
@@ -11484,15 +11514,36 @@ static void draw_keys(void)
         // a PC: the keyboard's fret keys under the lanes (a plugged-in controller: the buttons, below)
         static const int fk1[5] = {KM_GREEN, KM_RED, KM_YELLOW, KM_BLUE, KM_ORANGE};
         static const int fk2[5] = {KM_GREEN, KM_RED, KM_YELLOW2, KM_BLUE2, KM_ORANGE2};
-        const int * fk = !cfg.strum && cfg.touch_frets == 1 ? fk2 : fk1;
+        const int * fk = G.arcade || (!cfg.strum && cfg.touch_frets == 1) ? fk2 : fk1;
+        static const int arc4[4] = {0, 1, 3, 4};
         float a = G.t < 3.5 ? 1 : (float)(4.5 - G.t);
         for (int lane = 0; lane < G.lanes && lane < 5 && a > 0; lane++) {
             int src = lefty_now() ? G.lanes - 1 - lane : lane;
+            if (G.arcade && G.lanes == 4)
+                src = arc4[src];        // (4-Lane: A S | K L)
             float x, y;
             project(lane_x(lane), 0, 0, &x, &y);
-            ui_keycap(keymap_key_name(fk[src]), x - 17, y + 28, 34, a);
+            if (G.arcade && src == 2) {
+                // 5-Lane's Yellow: either hand's inside key
+                char two[24];
+                snprintf(two, sizeof(two), "%s/%s", keymap_key_name(KM_YELLOW), keymap_key_name(KM_YELLOW2));
+                ui_keycap(two, x - 30, y + 28, 34, a);
+            } else
+                ui_keycap(keymap_key_name(fk[src]), x - 17, y + 28, 34, a);
         }
-        if (a > 0 && !G.drums) {
+        if (a > 0 && G.arcade) {
+            // Arcade: no strum, no open notes, no whammy; Star Power is all there is to say
+            const float rowh = 26;
+            const char * k = keymap_key_name(KM_STAR), * l1 = "No strum: just press the frets", * l2 = "Star Power";
+            float wsum = font_width(res.ui, l1, 18) + 22 + fmaxf(rowh, font_width(res.ui, k, rowh * 0.62f) + rowh * 0.5f) + 6 +
+                         font_width(res.ui, l2, 18);
+            float kx = SCREEN_W / 2 - wsum / 2, ky = SCREEN_H * 0.52f;
+            gfx_rect(kx - 12, ky - 8, wsum + 24, rowh + 16, with_alpha(RGBA(0, 0, 0, 170), a));
+            font_draw_shadow(res.ui, l1, kx, ky + 3, 18, with_alpha(RGBA(255, 220, 140, 255), a), ALIGN_LEFT);
+            kx += font_width(res.ui, l1, 18) + 22;
+            kx += ui_keycap(k, kx, ky, rowh, a) + 6;
+            font_draw_shadow(res.ui, l2, kx, ky + 3, 18, with_alpha(WHITE, a), ALIGN_LEFT);
+        } else if (a > 0 && !G.drums) {
             // the rest of the keys: the open note, the whammy, Star Power (nobody found the open note on Space), across
             // the middle of the highway while it's still empty
             const float rowh = 26;
@@ -12267,9 +12318,11 @@ static void draw_song_top(void)
         a = a > 1 ? 1 : a;
         char t[96];
         if (G.venue_title)
-            snprintf(t, sizeof(t), "%s  %s   at %s", part_name(G.part_id), diff_name(G.diff), G.venue_title);
+            snprintf(t, sizeof(t), "%s  %s   at %s", G.arcade ? (G.lanes == 4 ? "Arcade 4-Lane" : "Arcade 5-Lane")
+                                                                  : part_name(G.part_id), diff_name(G.diff), G.venue_title);
         else
-            snprintf(t, sizeof(t), "%s  %s", part_name(G.part_id), diff_name(G.diff));
+            snprintf(t, sizeof(t), "%s  %s", G.arcade ? (G.lanes == 4 ? "Arcade 4-Lane" : "Arcade 5-Lane") : part_name(G.part_id),
+                     diff_name(G.diff));
         float w = SCREEN_W - 2 * PORTRAIT_CROP;
         gfx_rect(PORTRAIT_CROP, 232, w, 34, RGBA(0, 0, 0, (int)(170 * a)));
         font_draw_fit(res.ui, t, SCREEN_W / 2, 238, 20, w - 16, with_alpha(RGBA(230, 230, 230, 255), a), ALIGN_CENTER);
@@ -12305,6 +12358,22 @@ static void draw_song_top(void)
                 gfx_rect(px - 5, 52 - 5, 180 + 10, 180 + 10, RGBA(0, 0, 0, (int)(170 * a)));
                 const Sprite ps = sprite_whole(poster);
                 gfx_sprite(&ps, px, 52, 180, 180, with_alpha(WHITE, a));
+                // World Tour's posters are frames with the bill left blank (its loading screen prints it in): the
+                // night's bill on it, as a gig poster has, rather than an empty middle
+                float cx = px + 90;
+                gfx_rect(px + 30, 100, 120, 92, RGBA(0, 0, 0, (int)(120 * a)));
+                font_draw_shadow(res.ui, "TONIGHT", cx, 104, 14, with_alpha(RGBA(255, 215, 120, 255), a), ALIGN_CENTER);
+                char up[96];
+                snprintf(up, sizeof(up), "%s", G.song->artist);
+                for (char * c = up; *c; c++)
+                    *c = (char)toupper((unsigned char)*c);
+                float fs = 22, uw = font_width(res.title, up, fs);
+                if (uw > 112)
+                    fs = fmaxf(12, fs * 112 / uw);      // (smaller to fit, not cut short)
+                font_draw_fit(res.title, up, cx, 122 + (22 - fs) * 0.5f, fs, 112, with_alpha(WHITE, a), ALIGN_CENTER);
+                font_draw_fit(res.ui, G.song->name, cx, 150, 16, 112, with_alpha(RGBA(235, 230, 220, 255), a), ALIGN_CENTER);
+                if (G.venue_title)
+                    font_draw_fit(res.ui, G.venue_title, cx, 172, 12, 112, with_alpha(RGBA(200, 195, 185, 255), a), ALIGN_CENTER);
             }
         }
         float tx = G.art ? 128 : 24;
@@ -12318,9 +12387,11 @@ static void draw_song_top(void)
         font_draw_fit(res.ui, G.song->artist, dx + tx + 2, 100, 28, 540 - tx, with_alpha(WHITE, a), ALIGN_LEFT);
         char t[96];
         if (G.venue_title)
-            snprintf(t, sizeof(t), "%s  %s   at %s", part_name(G.part_id), diff_name(G.diff), G.venue_title);
+            snprintf(t, sizeof(t), "%s  %s   at %s", G.arcade ? (G.lanes == 4 ? "Arcade 4-Lane" : "Arcade 5-Lane")
+                                                                  : part_name(G.part_id), diff_name(G.diff), G.venue_title);
         else
-            snprintf(t, sizeof(t), "%s  %s", part_name(G.part_id), diff_name(G.diff));
+            snprintf(t, sizeof(t), "%s  %s", G.arcade ? (G.lanes == 4 ? "Arcade 4-Lane" : "Arcade 5-Lane") : part_name(G.part_id),
+                     diff_name(G.diff));
         font_draw_fit(res.ui, t, dx + tx + 2, 126, 20, 540 - tx, with_alpha(RGBA(200, 200, 200, 255), a), ALIGN_LEFT);
     }
 }

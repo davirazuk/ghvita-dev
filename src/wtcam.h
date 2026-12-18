@@ -32,6 +32,7 @@ void wtcam_song(const Chart * c, uint32_t seed, const Range * solos, int nsolos,
                 int player);   // player: the member the player is (0 drums, 1 vocals, 2 guitar, 3 bass)
 // who's busiest every half second of the song (0 drums, 1 singer, 2 guitar, 3 bass, -1 nobody): the next wtcam_song's
 // cuts lean on their shots. Before wtcam_song
+void wtcam_follow(bool on);     // Arcade: wtcam_busy says whose part the chart is on; the shots follow it
 void wtcam_busy(const int8_t * who, int n);
 // a World Tour song's own camera notes over the cuts wtcam_song made (its intro kept)
 void wtcam_song_own(const uint32_t * at, const uint8_t * notes, int n, double last_note);

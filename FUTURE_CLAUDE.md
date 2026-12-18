@@ -2356,3 +2356,28 @@ The Windows workflow failed on both Dec 17 releases (2d0ba96, 343f0c5): MSYS2 no
 (opusfile is only in clang64/ucrt64/clangarm64 now). `windows.yml` now uses msystem UCRT64 and `mingw-w64-ucrt-x86_64-*`
 packages; the DLL copy greps `ucrt64` and SDL3.dll comes from `/ucrt64/bin`. `tools/release_windows.sh` (local cross build)
 still uses mingw64 libraries from ~/opt/mingw and was not touched.
+
+## 2026-12-18 (local): ARCADE in the main menu, menus fixed (user: "continue working on arcade and the ui the menus
+## eeverythin ... tons of bad messed up and missing stuff and the engine shi on arcade", "record some arcade gameplay on
+## stage tour or pull from yt")
+- Reference: three YouTube videos of Stage Tour's Arcade (4L Expert, 5L Lux Aeterna FC, "What is it anyway?") studied
+  in the scratchpad only (yt-dlp in its venv), not committed. What it does: the camera follows whoever's part the chart
+  is on (the drummer up close on drum notes), mostly single round gems on a plain dark highway, 5L's Yellow pad
+  labelled with both hands' keys ("F J"), stars + time bar top right.
+- ARCADE is now a main-menu mode (after QUICKPLAY; eleven rows, 27.6 apart, the wedge made smaller to fit). Its song
+  list says ARCADE; GET READY's left/right picks 4-Lane / 5-Lane (no part, no practice/battle/face-off) with a line on
+  how it plays; the song card says "Arcade 4-Lane Expert". arcade_mode (main.c) -> game_set_arcade() each frame
+  (game.c arc_want, read in game_start). Options' Arcade is now "Arcade lanes" (cfg.arcade 1/2; 0 reads as 4-Lane).
+  Tests: GHV_ARCADE=4|5 with GHV_SONG.
+- Arcade's own bests: <player>/arcade.txt ("lanes diff score stars pct fc acc folder"), shown on GET READY and kept at
+  the results (best + medal); no replays for Arcade runs (a replay would start the part as charted); the history list
+  skipped. Results say "Arcade 4-Lane Expert".
+- Keyboard: Arcade uses layout 2 (plat_sdl.c): A S | J K L with Yellow on D or J (either hand); the lane keycaps say
+  A S K L in 4-Lane and "D/J" for 5-Lane's Yellow; the hint row says "No strum: just press the frets" + Star Power (no
+  open/whammy). Vita: Yellow was already Up or Triangle.
+- Camera: in Arcade, World Tour's director (wtcam_follow) takes whose part the chart is on as its busy track, its
+  shots 40:1 on them, cutting where the chart moves on; the song's own camera track is skipped in Arcade.
+- Song list: World Tour's setlist panel drawn without its crest (it sat over the first two songs): cloth + its bottom
+  edge, the same edge flipped as the top.
+- Venue posters (World Tour's are frames with a blank middle): the night's bill printed in it (TONIGHT, artist, song,
+  venue).

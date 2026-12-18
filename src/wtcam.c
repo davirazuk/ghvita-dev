@@ -238,6 +238,12 @@ static int note_index(int note)
 // who's busiest through the song (game.c's wtcam_busy: a member every half second, -1 nobody standing out)
 static int8_t * busy_at;
 static int busy_n;
+static bool follow;             // Arcade: busy_at is whose part the chart is on - the shots go to them, cut as it moves
+
+void wtcam_follow(bool on)
+{
+    follow = on;
+}
 
 void wtcam_busy(const int8_t * who, int n)
 {
@@ -265,12 +271,17 @@ static int next_note(int prev, bool in_solo, int busy)
     if (in_solo && rndf() < 0.45f)
         return 33;                      // (the player's solo: World Tour's tracks lean on the solo shot through one)
     // World Tour's own way from one camera note to the next, leaning three to one on the busiest member's shots
+    // (Arcade: its member's shots forty to one over anyone else's, the wide ones between kept a little)
+    uint32_t on = follow ? 40 : 3, off = follow ? 0 : 1;
     uint32_t sum = 0;
-    for (int j = 0; j < WT_NOTES; j++)
-        sum += (pi >= 0 ? wt_next[pi][j] : 1) * (busy >= 0 && note_member(wt_note[j]) == busy ? 3 : 1);
+    for (int j = 0; j < WT_NOTES; j++) {
+        int m = note_member(wt_note[j]);
+        sum += (pi >= 0 ? wt_next[pi][j] + (follow ? 1 : 0) : 1) * (busy >= 0 && m == busy ? on : busy >= 0 && m >= 0 ? off : 1);
+    }
     uint32_t r = sum ? rnd() % sum : 0;
     for (int j = 0; j < WT_NOTES; j++) {
-        uint32_t w = (pi >= 0 ? wt_next[pi][j] : 1) * (busy >= 0 && note_member(wt_note[j]) == busy ? 3 : 1);
+        int m = note_member(wt_note[j]);
+        uint32_t w = (pi >= 0 ? wt_next[pi][j] + (follow ? 1 : 0) : 1) * (busy >= 0 && m == busy ? on : busy >= 0 && m >= 0 ? off : 1);
         if (r < w)
             return wt_note[j];
         r -= w;
@@ -364,6 +375,16 @@ void wtcam_song(const Chart * c, uint32_t seed, const Range * solos, int nsolos,
             stop = on_beat(c, t + len + 500);
         if (stop - t < 700)
             stop = t + len;
+        if (follow && busy_at && t >= 0) {
+            // Arcade: a cut where the chart moves on to someone else (not before the shot's had 0.7 s)
+            for (int k = (t + 700) / 500; k < busy_n && k * 500 < stop; k++)
+                if (busy_at[k] >= 0 && busy_at[k] != bz) {
+                    stop = on_beat(c, k * 500);
+                    if (stop - t < 700)
+                        stop = k * 500;
+                    break;
+                }
+        }
         if (last > 0 && t < last + 500 && stop > last + 500)
             stop = last + 500;
         int s = pick_shot(note, last_type, last_name);

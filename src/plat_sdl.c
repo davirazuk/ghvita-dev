@@ -1452,7 +1452,9 @@ bool plat_poll(Pad * pad)
         // the frets as the keyboard plays them: one hand on A S D F G, or two on A S and J K L; the open note's own key
         static const struct { int action, lane, layout; } fk[] = {
             {KM_GREEN, 0, -1}, {KM_RED, 1, -1}, {KM_YELLOW, 2, 0}, {KM_BLUE, 3, 0}, {KM_ORANGE, 4, 0},
-            {KM_YELLOW2, 2, 1}, {KM_BLUE2, 3, 1}, {KM_ORANGE2, 4, 1}, {KM_OPEN, 5, -1}};
+            {KM_YELLOW2, 2, 1}, {KM_BLUE2, 3, 1}, {KM_ORANGE2, 4, 1}, {KM_OPEN, 5, -1},
+            // Arcade (layout 2): two hands, A S and J K L, Yellow on either hand's inside key (D or J)
+            {KM_YELLOW, 2, 2}, {KM_YELLOW2, 2, 2}, {KM_BLUE2, 3, 2}, {KM_ORANGE2, 4, 2}};
         for (size_t i = 0; i < sizeof(fk) / sizeof(fk[0]); i++)
             if ((fk[i].layout < 0 || fk[i].layout == key_layout) && key_down(k, cfg.key_sc[fk[i].action]))
                 pad->key_frets |= (uint8_t)(1u << fk[i].lane);
