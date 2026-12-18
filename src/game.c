@@ -26,7 +26,9 @@
 // seconds early or late a note can still be hit: Normal is Warriors of Rock-ish lenient; Options can widen or narrow it
 // the hit window either way: Normal 85 ms, Strict 70, Lenient 110, Pro 55
 // a finger on glass is less exact than a button, and the screen reports it a little late: a third wider for touch
-#define WINDOW ((cfg.hit_window == 1 ? 0.070 : cfg.hit_window == 2 ? 0.110 : cfg.hit_window == 3 ? 0.055 : cfg.hit_window == 4 ? 0.100 : 0.085) * (game_touch_pads ? 1.35 : 1.0))
+// the Tour's pedals and bosses, on the song being played (game_set_mods): neutral everywhere else
+GameMods gmods = {1, 1, 1, 1, 1, 0, false, 0, 1};
+#define WINDOW (gmods.window_k * (cfg.hit_window == 1 ? 0.070 : cfg.hit_window == 2 ? 0.110 : cfg.hit_window == 3 ? 0.055 : cfg.hit_window == 4 ? 0.100 : 0.085) * (game_touch_pads ? 1.35 : 1.0))
 extern bool game_touch_pads;
 // strummed this frame: the Strum option, or a guitar controller in the player's hands (its frets want the strum)
 static bool strum_now;
@@ -550,7 +552,7 @@ static float lane_x(int lane)
 
 static int multiplier(void)
 {
-    int max = G.part_id == PART_BASS && !GF.on ? 6 : 4;
+    int max = (G.part_id == PART_BASS && !GF.on ? 6 : 4) + gmods.mult_bonus;
     int m = 1 + G.streak / 10;
     if (m > max)
         m = max;
@@ -6979,7 +6981,7 @@ static void reset_judging(void)
     for (int i = 0; i < 6; i++)
         G.press_t[i] = -100;
     G.act_t = -100;
-    G.sp = 0;
+    G.sp = gmods.sp_start;              // (a Tour pedal can start the song with some)
     gf_setup();
     gf_flags();
     G.rock = G.needle = GF.on ? 29 / 60.0f : 0.5f;     // Flash's meter starts at 29 of its 60
@@ -7550,6 +7552,12 @@ static bool arcade_build(int diff, int four)
                  used, have, per[PART_GUITAR], per[PART_KEYS], per[PART_RHYTHM], per[PART_BASS], per[PART_DRUMS], chords);
     }
     return true;
+}
+
+void game_set_mods(const GameMods * m)
+{
+    static const GameMods none = {1, 1, 1, 1, 1, 0, false, 0, 1};
+    gmods = m ? *m : none;
 }
 
 bool game_arcade(void)
@@ -8932,6 +8940,7 @@ static void rock_change(float d)
         return;                         // out of a co-op: nothing counts till they're saved
     if (d < 0 && cfg.hard_rock)
         d *= 2;                         // Hard Rock: the crowd turns twice as fast
+    d *= d < 0 ? gmods.rock_loss_k : gmods.rock_gain_k;     // (the Tour's pedals)
     G.rock += d;
     if (G.rock > 1)
         G.rock = 1;
@@ -9101,7 +9110,7 @@ static void hit_note(int i)
             sp->col = G.sp_active ? lane_colour[5] : lane_colour[lane_art(l)];
         }
     }
-    G.score += 50 * frets_count(n->frets) * multiplier();
+    G.score += 50 * frets_count(n->frets) * multiplier() * gmods.score_k;
     if (G.beat_best && G.score > G.beat_best && !G.autoplay) {
         // past your best on this chart, mid-song
         G.beat_best = 0;
@@ -9146,7 +9155,7 @@ static void hit_note(int i)
         sound_play(res.snd[SND_SP_READY], 0.7f, false);
     } else if (ph >= 0 && (n->flags & NOTE_SP_END) && G.phrase_ok[ph]) {
         bool was_ready = G.sp >= 0.5f;
-        G.sp += 0.25f;
+        G.sp += 0.25f * gmods.sp_gain_k;
         if (G.sp > 1)
             G.sp = 1;
         G.sp_hit++;
@@ -9174,7 +9183,7 @@ static void hit_note(int i)
 
 static void overhit(void)
 {
-    if (game_touch_pads)
+    if (game_touch_pads || gmods.overhit_safe)
         return;                 // on a touch screen a stray tap costs nothing: fingers rest on glass, slide, brush
     // presses in a long gap don't count against the player
     const Part * p = G.part;
@@ -9994,7 +10003,7 @@ static void update_sustains(void)
         double until = G.t < s->end ? q : chart_quarters(G.chart, s->end);
         double dq = until - s->last_q;
         if (dq > 0 && held && !G.out) {
-            G.score += 25 * dq * multiplier();
+            G.score += 25 * dq * multiplier() * gmods.sus_k;
             if (s->sp && G.whammy > 0.2f) {
                 bool was_ready = G.sp >= 0.5f;
                 G.sp += (float)dq * SP_PER_QUARTER;

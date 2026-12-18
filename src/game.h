@@ -42,6 +42,15 @@ bool game_start(Song * song, int part, int diff);
 void game_release_stage(void);           // the last song's venue and band let go (the menus' 3D needs the room)
 extern void (*game_before_load)(void);         // called first by game_start (main.c lets the menus' stage go)
 bool game_vocal_part(void);                     // the part being played is the vocals
+// the Tour's pedals and bosses on the next songs (NULL: none). score_k etc. multiply; mult_bonus raises the multiplier's top
+typedef struct {
+    float score_k, rock_gain_k, rock_loss_k, sp_gain_k, window_k;
+    int mult_bonus;
+    bool overhit_safe;
+    float sp_start;             // Star Power the song starts with (0..1)
+    float sus_k;                // sustains' score
+} GameMods;
+void game_set_mods(const GameMods * m);
 bool game_arcade(void);                         // this song is played as Arcade (the whole band's chart)
 void game_set_arcade(int lanes);                // songs started from now on: 0 as charted, 1 Arcade 4-Lane, 2 5-Lane
 int game_arcade_lanes(void);                    // the song playing: 0 not Arcade, else its lanes (4 or 5)

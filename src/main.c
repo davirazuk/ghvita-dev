@@ -61,7 +61,7 @@ static int mp_row;
 static void mp_round_over(void);
 enum { S_TITLE, S_MAIN, S_TOUR, S_SONGS, S_SELECT, S_PRACTICE, S_PLAY, S_PAUSE, S_RESUME, S_RESULTS, S_OPTIONS, S_CALIBRATE, S_EMPTY,
        S_DOWNLOAD, S_UPDATE, S_CAREER, S_NEWS, S_PLAYERS, S_PLAYER_EDIT, S_FACEOFF, S_GIGDONE, S_REPLAYS, S_ROCKERS, S_MULTI,
-       S_MLOBBY, S_MSHARE, S_CONTROLLERS, S_KEYMAP, S_DUO };
+       S_MLOBBY, S_MSHARE, S_CONTROLLERS, S_KEYMAP, S_DUO, S_ROGUE };
 
 static int screen = S_TITLE;
 static double now_s, screen_t;
@@ -1090,6 +1090,7 @@ static void title_screen(void)
 // ----------------------------------------------------------------------------------------------------- main menu
 
 static void tour_enter(void);
+static void rogue_enter(void);
 
 // a new build on GitHub: one press and it's in, or it asks again next time
 static void update_screen(void)
@@ -1776,7 +1777,7 @@ static void main_menu(void)
                 open_select(songs_get(k));
             }
         } else if (which == M_TOUR)
-            tour_enter();
+            rogue_enter();                  // (a run, Stage Tour's way; the old gig-by-gig tour is retired from the menu)
         else if (which == M_TOGETHER) {
             mp_row = 0;
             go(S_MULTI);
@@ -4624,8 +4625,15 @@ static void song_list(void)
 static bool select_starting;        // ✕ was pressed: that frame says LOADING, the next one loads the song
 static bool tour_on;                // the song comes from the tour: it counts there, and that's where it goes back to
 
+static bool rogue_back;              // the song was a run's: back to the run
+static bool rogue_on;                // (rogue.inc: a run's song is being played)
+static void run_after(const Result * r);
 static int from_list(void)
 {
+    if (rogue_back) {
+        rogue_back = false;
+        return S_ROGUE;
+    }
     return tour_on ? S_TOUR : S_SONGS;
 }
 
@@ -5708,7 +5716,7 @@ static void finish_song(int how)
     // practice: a practised stretch, or a slowed song, would otherwise go down as the chart's best
     result_slowed = !practicing && game_song_speed() < 0.995f ? (int)(game_song_speed() * 100 + 0.5f) : 0;
     result_faster = !practicing && game_song_speed() > 1.005f ? (int)(game_song_speed() * 100 + 0.5f) : 0;
-    bool counts = !autoplay && !practicing && !result_slowed && !game_arcade();
+    bool counts = !autoplay && !practicing && !result_slowed && !game_arcade() && !rogue_on;   // (a run's pedals: its own)
     if (setlist_at >= 0 && !tour_on) {
         gig.songs++;
         gig.score += result.failed ? 0 : result.score;
@@ -5724,6 +5732,10 @@ static void finish_song(int how)
     }
     if (tour_on && !result.failed && result.battle != 2 && !result_slowed)     // a boss battle lost isn't a gig played
         tour_played();
+    if (rogue_on) {
+        run_after(&result);             // stars, the goal, the store (or the run's end)
+        rogue_back = true;
+    }
     plat_log("result: %s, score %d, %d stars, %d/%d notes, best streak %d, %d/%d phrases, %d overhits%s; hits %+d ms "
              "on average, spread %d", how == GAME_DONE ? "done" : "failed", result.score, result.stars,
              result.notes_hit, result.notes_total, result.best_streak, result.sp_hit, result.sp_total, result.overhits,
@@ -5867,7 +5879,7 @@ static void pause_screen(void)
     section_title(part);
     int ids[5], n = 0;
     ids[n++] = P_RESUME;
-    if (!mp_round)                      // (played together: the round goes on, or it's left)
+    if (!mp_round && !rogue_on)         // (played together: the round goes on, or it's left; a run's song isn't restarted)
         ids[n++] = P_RESTART;
     if (part[0] && !practicing && !tour_on && !mp_round)
         ids[n++] = P_PART;
@@ -5922,6 +5934,15 @@ static void pause_screen(void)
             go(S_OPTIONS);
             return;
         } else {
+            if (rogue_on) {
+                // walking off in a run: the crowd's gone (a failed song)
+                Result r = game_result();
+                r.failed = true;
+                game_stop();
+                run_after(&r);
+                go(S_ROGUE);
+                return;
+            }
             game_stop();
             setlist_at = -1;
             if (faceoff) {
@@ -6131,6 +6152,8 @@ static void results_screen(void)
             start_replay(path, S_RESULTS);
         return;
     }
+    if ((pressed & BTN_TRIANGLE) && s && rogue_back)
+        pressed &= ~BTN_TRIANGLE;           // (a run's song isn't played again)
     if ((pressed & BTN_TRIANGLE) && s) {
         ui_sound(SND_UI_SELECT);
         if (result.battle)
@@ -6420,7 +6443,7 @@ static void results_screen(void)
         font_draw_shadow(res.ui, d, 185, 424, 20, RGBA(170, 235, 170, 255), ALIGN_CENTER);
     }
     const char * help[8] = {"btn_cross", "Continue", "btn_triangle", "Retry"};
-    int nh = 4;
+    int nh = rogue_back ? 2 : 4;
     if (mp_round)
         help[1] = "Back to the lobby", nh = 2;
     else if (results_can_practice())
@@ -6634,6 +6657,8 @@ static void tour_screen(void)
     help_bar(help, 6);
     gfx_end();
 }
+
+#include "rogue.inc"
 
 // ------------------------------------------------------------------------------------------------------- options
 
@@ -10753,6 +10778,7 @@ static void run_screen(void)
     case S_TITLE: title_screen(); break;
     case S_MAIN: main_menu(); break;
     case S_TOUR: tour_screen(); break;
+    case S_ROGUE: rogue_screen(); break;
     case S_SONGS: song_list(); break;
     case S_SELECT: select_screen(); break;
     case S_PRACTICE: practice_screen(); break;

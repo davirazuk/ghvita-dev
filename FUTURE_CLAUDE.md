@@ -2477,3 +2477,14 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
   Effect pedal kept all run + Tour Size (difficulty), Stars currency from performance + Crowd Goals, Store of pedals
   (upside + downside) and consumables. Complaints: too easy from the start, too few modifiers, dull early effects, no
   co-op/drums. NEXT: build ours (in progress).
+- TOUR is now a run (src/rogue.inc, included by main.c; main menu TOUR -> rogue_enter; the old gig tour code stays
+  but isn't on the menu): setup Tour Size (Debut Act / Skilled / Professional / Stage Legend) -> instrument (any,
+  vocals and Arcade 4/5 too) -> difficulty -> a Signature pedal from three (kept all run). 5 sets x 3 songs, the
+  third a boss; each song: pick 1 of 3 tracks, its debuffs (bosses 1-3 by size; from Professional every song one;
+  Hyperspeed, Hard Rock, Lefty flip, Vanishing notes, 110% song, Sudden Death) and a Crowd Goal (streak / % / stars /
+  every phrase / misses). Fail (or quit the song) = run over, unless an Encore Shield. Stars = the song's + goal bonus
+  (3 + size/2); the store after each song: 3 of 14 pedals (upside + downside; GameMods in game.c: score_k,
+  rock_gain/loss_k, sp_gain_k, window_k, mult_bonus, overhit_safe, sp_start, sus_k) + a consumable (Encore Shield,
+  Reroll, Hype); 4 slots, Square sells. Crowd drain by size (1, 1.15, 1.3, 1.5). Saved in <player>/run.txt each step.
+  A run's songs: no Retry/Restart, not in the records (pedals). Bot test: hub -> Plug In Baby FC -> +9 stars, goal
+  met -> store -> set 1 song 2.
