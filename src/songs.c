@@ -1130,6 +1130,10 @@ void config_load(void)
             cfg.hard_rock = n != 0;
         else if (strcmp(k, "taps") == 0)
             cfg.taps = n < 0 ? 0 : n > 2 ? 2 : n;
+        else if (strcmp(k, "ui_style") == 0)
+            cfg.ui_style = n == 1;
+        else if (strcmp(k, "hud_style") == 0)
+            cfg.hud_style = n == 1;
         else if (strcmp(k, "st_look") == 0)
             cfg.st_look = n < 0 ? 0 : n > 2 ? 2 : n;
         else if (strcmp(k, "arcade") == 0)
@@ -1372,7 +1376,7 @@ void config_save(void)
     fprintf(f, "still_camera = %d\nframe_rate = %d\nfps_cap = %d\nvsync = %d\n", cfg.still_camera, cfg.frame_rate, cfg.fps_cap, cfg.vsync ? 1 : 0);
     fprintf(f, "taps = %d\n", cfg.taps);
     fprintf(f, "arcade = %d\n", cfg.arcade);
-    fprintf(f, "st_look = %d\n", cfg.st_look);
+    fprintf(f, "st_look = %d\nui_style = %d\nhud_style = %d\n", cfg.st_look, cfg.ui_style, cfg.hud_style);
     fprintf(f, "backdrop = %d\nhit_ratings = %d\nhw_length = %d\nsudden_death = %d\nhard_rock = %d\n",
             cfg.backdrop, cfg.hit_ratings, cfg.hw_length, cfg.sudden_death, cfg.hard_rock);
     fprintf(f, "engine = %d\nnote_steps = %d\nkeep_singing = %d\nvoice_mix = %d\nvoice_level = %d\n", cfg.engine, cfg.note_steps, cfg.keep_singing, cfg.voice_style, cfg.voice_level);

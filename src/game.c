@@ -12230,7 +12230,7 @@ static void draw_ghost(void)
     int then = ghost.ref[k < ghost.ref_n ? k : ghost.ref_n - 1], d = (int)G.score - then;
     char t[40];
     snprintf(t, sizeof(t), "GHOST %+d", d);
-    if ((st_look() || G.arcade) && !G.sing && !duo.on) {
+    if ((st_look() || G.arcade || cfg.hud_style == 1) && !G.sing && !duo.on) {
         // (with the corner's stars box: one line under it in its own style, not a second panel down the side)
         gfx_rect(SCREEN_W - 172, 94, 162, 24, RGBA(0, 0, 0, 90));
         font_draw(res.ui, t, SCREEN_W - 16, 96, 18, d >= 0 ? RGBA(130, 230, 150, 255) : RGBA(255, 140, 120, 255), ALIGN_RIGHT);
@@ -12880,7 +12880,7 @@ static void draw_song_top(void)
     if (len > 0) {
         float f = (float)(G.t / len);
         f = f < 0 ? 0 : f > 1 ? 1 : f;
-        if (!cfg.no_progress && !G.sing && !((st_look() || G.arcade) && plat_below() <= 0 && !duo.on)) {   // (the corner box has the time)
+        if (!cfg.no_progress && !G.sing && !((st_look() || G.arcade || cfg.hud_style == 1) && plat_below() <= 0 && !duo.on)) {   // (the corner box has the time)
             // across the top: how far in, the chart's sections as ticks, a bright head; the section you're in named
             // under its start for a moment as it begins
             gfx_rect(0, 0, SCREEN_W, 5, RGBA(0, 0, 0, 120));
@@ -12896,7 +12896,7 @@ static void draw_song_top(void)
             gfx_rect(SCREEN_W * f - 2, 0, 4, 7, RGBA(255, 250, 230, 240));
         }
     }
-    if ((st_look() || G.arcade) && !G.sing && len > 0 && plat_below() <= 0 && !duo.on) {
+    if ((st_look() || G.arcade || cfg.hud_style == 1) && !G.sing && len > 0 && plat_below() <= 0 && !duo.on) {
         // Stage Tour's corner: the stars you're on, the next filling as you score, the time left under a bar
         int st = stars_for(G.score);
         static const double cutg[6] = {0.06, 0.12, 0.2, 0.47, 0.78, 1.15}, cutb[6] = {0.05, 0.1, 0.19, 0.47, 0.78, 1.15};
@@ -13413,8 +13413,8 @@ vocal_strip_done:
         font_draw_shadow(res.title, t2, sx, ry, 25 * pop, with_alpha(rc[G.rate_kind], clamp01((0.5f - age) / 0.2f)),
                          ALIGN_CENTER);
     }
-    if (G.arcade && !duo.on && plat_below() <= 0)
-        draw_hud_st();                  // (Arcade: Stage Tour's)
+    if ((G.arcade || cfg.hud_style == 1) && !duo.on && plat_below() <= 0 && !G.vocal)
+        draw_hud_st();                  // (Arcade, or Options > Highway > HUD: Stage Tour's)
     else if (wt_hud_layout())
         draw_hud_wt();
     else {
@@ -13689,7 +13689,7 @@ vocal_strip_done:
 #ifndef __vita__
         if (!getenv("GHV_NOBOTTAG"))    // (footage: autoplay without its tag)
 #endif
-            font_draw_shadow(res.ui, "BOT", right_edge - 70, (st_look() || G.arcade) && !G.sing ? 126 : 12, 24, RGBA(255, 255, 255, 200), ALIGN_LEFT);
+            font_draw_shadow(res.ui, "BOT", right_edge - 70, (st_look() || G.arcade || cfg.hud_style == 1) && !G.sing ? 126 : 12, 24, RGBA(255, 255, 255, 200), ALIGN_LEFT);
     if (G.replaying && !G.autoplay)
         font_draw_shadow(res.ui, "REPLAY", right_edge - 16, G.sing ? 76 : 12, 24, RGBA(255, 120, 110, 230), ALIGN_RIGHT);
     if (practice.on) {
@@ -14100,7 +14100,7 @@ void game_draw(void)
             // the lamps on the rail beside the board, before the board and the rope are drawn: the highway's edge
             // covers them, then the rope lies over them ("the rope ... on top of the lamps and the lamps under";
             // "on top of the highway, camera-wise and layer-wise" - the user)
-            if (!wt_hud_layout() && !G.arcade)      // (Arcade: Stage Tour's meters, drawn with its HUD)
+            if (!wt_hud_layout() && !G.arcade && cfg.hud_style != 1)      // (Stage Tour's HUD: its meters, drawn with it)
                 draw_rail_meter();
             draw_highway();
             if (G.roll_count || G.gap_count)

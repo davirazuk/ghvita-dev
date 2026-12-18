@@ -258,8 +258,14 @@ static void wt_ui_draw(int which, float x, float y, float w, float h, uint32_t c
 static void menu_back(uint32_t col);
 
 // the buttons' bar's back: World Tour's riveted leather strip (from the player's disc), else a dark fade
+static bool ui_new(void);
 static void help_bar_back(void)
 {
+    if (ui_new()) {
+        gfx_rect(0, SCREEN_H - 44, SCREEN_W, 44, RGBA(4, 6, 12, 235));
+        gfx_rect(0, SCREEN_H - 44, SCREEN_W, 1, RGBA(140, 170, 230, 70));
+        return;
+    }
     if (wt_ui(WTUI_BAR))
         wt_ui_draw(WTUI_BAR, -14, SCREEN_H - 49, SCREEN_W + 28, 58, WHITE);
     else
@@ -835,10 +841,24 @@ static float btn_glyph(const char * name, float x, float y, float h)
     return w;
 }
 
+// the new look (Options > Screen > Menu style): Stage Tour's clean layout with modern Guitar Hero's big titles
+static bool ui_new(void)
+{
+    return cfg.ui_style == 0;
+}
+
 static void banner(const char * text)
 {
     // (held upright, at the left of what's on the screen: an options page's title was cut to "NS")
     float x = portrait_menu ? menu_seen_x : 0;
+    if (ui_new()) {
+        // a title over a fade, a blue bar before it, a hairline under the header across the screen
+        gfx_rect_grad(0, 0, SCREEN_W, 96, RGBA(4, 6, 14, 200), RGBA(4, 6, 14, 0));
+        gfx_rect(x + 24, 22, 5, 44, RGBA(90, 170, 255, 255));
+        font_draw_shadow(res.title, text, x + 42, 18, 48, RGBA(245, 247, 255, 255), ALIGN_LEFT);
+        gfx_rect(x + 24, 84, SCREEN_W - 48, 1, RGBA(255, 255, 255, 40));
+        return;
+    }
     gfx_sprite(atlas_get(res.hud, "generic_title_bg"), x - 40, 4, 540, 90, WHITE);
     gfx_rect(x - 40, 92, 540, 3, RGBA(210, 40, 25, 255));       // Stage Dive's red rule under the banner
     font_draw_shadow(res.title, text, x + 30, 16, 52, RGBA(255, 224, 145, 255), ALIGN_LEFT);
@@ -900,6 +920,18 @@ static void draw_cover(Tex * t, float x, float y, float size)
 // the menus' highlight on the chosen row: Stage Dive's bar, breathing, a soft glow sweeping along it
 static void select_bar(float x, float y, float w, float h, uint32_t col)
 {
+    if (ui_new()) {
+        // Stage Tour's chosen row: a slate-blue block, a bright edge round it, a blue bar at its left; breathing
+        int grey = (int)(col & 255);
+        float b = (0.9f + 0.1f * sinf((float)now_s * 4)) * grey / 255.0f;
+        gfx_rect(x, y, w, h, RGBA(44, 62, 120, (int)(235 * b)));
+        gfx_rect(x, y, w, 1, RGBA(170, 200, 255, (int)(200 * b)));
+        gfx_rect(x, y + h - 1, w, 1, RGBA(170, 200, 255, (int)(200 * b)));
+        gfx_rect(x, y, 1, h, RGBA(170, 200, 255, (int)(200 * b)));
+        gfx_rect(x + w - 1, y, 1, h, RGBA(170, 200, 255, (int)(200 * b)));
+        gfx_rect(x, y, 4, h, RGBA(110, 190, 255, (int)(255 * b)));
+        return;
+    }
     // the main menu's mark for the choice, wherever there's a list: a wedge of stage light cut on the slant, hot at its
     // left, a bright line under it, breathing; a glint runs along it now and then. A grey col: chosen but not live
     int grey = (int)(col & 255);
@@ -922,6 +954,16 @@ static void select_bar(float x, float y, float w, float h, uint32_t col)
 
 static void panel(float x, float y, float w, float h)
 {
+    if (ui_new()) {
+        // a flat dark navy panel, a hairline round it, a touch lighter at its top
+        gfx_rect(x, y, w, h, RGBA(10, 14, 26, 232));
+        gfx_rect_grad(x, y, w, 40, RGBA(255, 255, 255, 14), RGBA(255, 255, 255, 0));
+        gfx_rect(x, y, w, 1, RGBA(140, 170, 230, 90));
+        gfx_rect(x, y + h - 1, w, 1, RGBA(140, 170, 230, 60));
+        gfx_rect(x, y, 1, h, RGBA(140, 170, 230, 70));
+        gfx_rect(x + w - 1, y, 1, h, RGBA(140, 170, 230, 70));
+        return;
+    }
     Tex * wt = wt_ui(WTUI_BOX);
     if (wt) {
         // World Tour's leather patch (from the player's disc): its glow reaching a little past the box, its stitched
@@ -1716,6 +1758,13 @@ static void menu_back(uint32_t col)
         gfx_rect(0, 0, SCREEN_W, SCREEN_H, RGBA(0, 0, 0, 255 - k * 200 / 255));
         return;
     }
+    if (ui_new()) {
+        // the menu art sunk into dark navy, darker at the foot: a stage at night behind clean panels
+        int k = (int)(col & 255);
+        draw_background(res.bg_menu, RGBA(45 * k / 255, 52 * k / 255, 80 * k / 255, 255));
+        gfx_rect_grad(0, 0, SCREEN_W, SCREEN_H, RGBA(6, 10, 24, 120), RGBA(2, 3, 8, 220));
+        return;
+    }
     draw_background(res.bg_menu, col);
 }
 
@@ -1834,7 +1883,9 @@ static void main_menu(void)
     gfx_begin(0, 0, 0);
     gfx_2d();
     bool stage = menu_wt_stage() && wt_stage_draw();    // (tests only: World Tour's soundcheck set)
-    if (!stage)
+    if (!stage && ui_new())
+        menu_back(RGBA(255, 255, 255, 255));    // (the new look's: the wall sunk into navy)
+    else if (!stage)
         draw_background(res.bg_menu, WHITE);
     if (!stage) {
         // two stage lights drifting over the wall, in Stage Dive's gold and red
@@ -1951,7 +2002,10 @@ static void main_menu(void)
         float y = 182 + i * 27.6f;
         bool on = i == menu_index;
         tap_item(8, y - 2, 430, 28, i - menu_index);
-        if (on && !wt_look) {
+        if (on && ui_new()) {
+            float w = font_width(res.title, items[i], 34) + 80;
+            select_bar(0, y - 4, w, 33, WHITE);
+        } else if (on && !wt_look) {
             // (eleven rows 27.6 apart: the wedge keeps inside its own, clear of the words above and below)
             float w = font_width(res.title, items[i], 34) + 104, b = 0.85f + 0.15f * sinf((float)now_s * 5);
             const float uvq[4][2] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
@@ -1963,7 +2017,7 @@ static void main_menu(void)
             gfx_rect(0, y + 27, w - 28, 3, RGBA(255, 235, 175, 240));
         }
         font_draw_shadow(res.title, items[i], on ? 52 : 46, on ? y - 4 : y + 1, on ? 34 : 24,
-                         on ? RGBA(255, 250, 235, 255) : RGBA(230, 205, 165, 255), ALIGN_LEFT);
+                         on ? RGBA(255, 250, 235, 255) : ui_new() ? RGBA(200, 210, 230, 255) : RGBA(230, 205, 165, 255), ALIGN_LEFT);
         if (i == M_DAILY && songs_count()) {
             // a tick once it's done today, else the streak waiting on it
             char d[32] = "";
@@ -4482,7 +4536,9 @@ static void song_list(void)
     float frac = scroll_px - base * 56.0f;
     // World Tour's setlist: its stitched black panel behind the songs (the crest over the top), the chosen song on its
     // red-over-white strip, the names in its own menu face
-    bool wt_list = wt_ui(WTUI_SETPANEL) && wt_ui(WTUI_STRIP);
+    bool wt_list = !ui_new() && wt_ui(WTUI_SETPANEL) && wt_ui(WTUI_STRIP);
+    if (ui_new())
+        panel(8, 96, 600, rows * 56 + 16);
     if (wt_list) {
         // the panel without its crest: drawn whole, the crest sat on the first two songs. The cloth from under it
         // (v .30..86), its own bottom edge (v .86..1) under that, and the same edge turned over as the top
@@ -4513,6 +4569,8 @@ static void song_list(void)
                 gfx_rect(26, y + 53, 556, 1, RGBA(160, 160, 160, 60));     // (the panel's own rows: a faint stitch between)
         } else if (on)
             select_bar(14, y, 580, 54, WHITE);
+        else if (ui_new())
+            gfx_rect(26, y + 53, 556, 1, RGBA(255, 255, 255, 18));
         else
             gfx_sprite(atlas_get(res.hud, "wor_row"), 14, y, 580, 54, WHITE);
         Tex * th = thumb_get(x);
@@ -6700,7 +6758,7 @@ enum { O_SPEED, O_HIGHWAY, O_VENUE, O_BAND, O_SING, O_SINGDIFF, O_OFFSET, O_LAYO
        O_CAMERA, O_HWALPHA, O_VLIGHT, O_FLASH, O_POPUPS, O_TIMING, O_LIVE, O_VANISH, O_MISSSND, O_REAR, O_BEND, O_COUNTDOWN,
        O_RESET, O_FIVEPADS, O_DOUBLEKICK, O_EASYSUS, O_COUNTIN, O_SCREENS, O_PROGRESS, O_CUPS, O_AUTOREPRESS, O_FLATNOTES, O_NOTESIZE, O_WOBBLE, O_FIRE, O_CROWDHANDS, O_VIGNETTE, O_LYRICS, O_MENUMUSIC, O_SINGSP, O_SHRINKCHECK, O_GHOST, O_RIVAL, O_WINDOW, O_LIGHTFX, O_SONGSPEED,
        O_FRAMERATE, O_STILLCAM, O_PRESET,
-       O_BACKDROP, O_RATINGS, O_HWLEN, O_SUDDEN, O_HARDROCK, O_TAPS, O_ARCADE, O_STLOOK, O_ENGINE, O_STEPS, O_PICK0, O_PICK1, O_PICK2, O_PICK3, O_BAND3D, O_BANDCAM, O_KEEPSING, O_VOICESTYLE, O_TOUCHFRETS, O_STRUM, O_VOFFSET, O_CALA, O_CALV, O_HITWIN, O_HAPTICS, O_CONTROLLERS, O_SHRINKNEW, O_HWLAT, O_KEYMAP, O_DISC, O_FPS_CAP, O_VSYNC, O_COUNT };
+       O_BACKDROP, O_RATINGS, O_HWLEN, O_SUDDEN, O_HARDROCK, O_TAPS, O_ARCADE, O_STLOOK, O_UISTYLE, O_HUDSTYLE, O_ENGINE, O_STEPS, O_PICK0, O_PICK1, O_PICK2, O_PICK3, O_BAND3D, O_BANDCAM, O_KEEPSING, O_VOICESTYLE, O_TOUCHFRETS, O_STRUM, O_VOFFSET, O_CALA, O_CALV, O_HITWIN, O_HAPTICS, O_CONTROLLERS, O_SHRINKNEW, O_HWLAT, O_KEYMAP, O_DISC, O_FPS_CAP, O_VSYNC, O_COUNT };
 
 // the options by subject, L and R between them
 enum { OPT_TABS = 8, OPT_TAB_MAX = 24 };
@@ -6708,9 +6766,9 @@ static const char * opt_tab_names[OPT_TABS] = {"GAME", "CONTROLS", "HIGHWAY", "S
 static const int opt_tabs[OPT_TABS][OPT_TAB_MAX + 1] = {
     {O_SPEED, O_SONGSPEED, O_OFFSET, O_HWLAT, O_VOFFSET, O_CALA, O_CALV, O_WINDOW, O_ENGINE, O_STEPS, O_SUDDEN, O_HARDROCK, O_TAPS, O_ARCADE, O_NOFAIL, O_EASYSUS, O_AUTOREPRESS, O_VANISH, O_COUNTDOWN, O_SING, O_SINGDIFF, O_KEEPSING, O_RIVAL, O_RESET, -1},
     {O_CONTROLLERS, O_KEYMAP, O_STRUM, O_TOUCHFRETS, O_HAPTICS, O_LAYOUT, O_DRUMKEYS, O_FIVEPADS, O_DOUBLEKICK, O_LEFTY, O_TILT, O_REAR, O_SINGSP, -1},
-    {O_HIGHWAY, O_STLOOK, O_HWALPHA, O_CAMERA, O_CUPS, O_FLATNOTES, O_NOTESIZE, O_WOBBLE, O_FIRE, -1},
+    {O_HIGHWAY, O_HUDSTYLE, O_STLOOK, O_HWALPHA, O_CAMERA, O_CUPS, O_FLATNOTES, O_NOTESIZE, O_WOBBLE, O_FIRE, -1},
     {O_VENUE, O_VLIGHT, O_BAND, O_BAND3D, O_BANDCAM, O_PICK1, O_PICK2, O_PICK3, O_PICK0, O_CROWDHANDS, O_VIGNETTE, O_SCREENS, O_FLASH, -1},
-    {O_LYRICS, O_POPUPS, O_PROGRESS, O_TIMING, O_HITWIN, O_LIVE, O_GHOST, O_LIGHTFX, O_FPS, -1},
+    {O_UISTYLE, O_LYRICS, O_POPUPS, O_PROGRESS, O_TIMING, O_HITWIN, O_LIVE, O_GHOST, O_LIGHTFX, O_FPS, -1},
     {O_PRESET, O_FRAMERATE, O_FPS_CAP, O_VSYNC, O_FPS, O_BACKDROP, O_RATINGS, O_HWLEN, O_STILLCAM, O_LIGHTFX, O_BAND, O_FIRE, O_FLASH, O_CROWDHANDS, O_VIGNETTE, -1},
     {O_MUSIC, O_SFX, O_CROWD, O_MENUMUSIC, O_COUNTIN, O_DRUMHITS, O_MISSSND, O_BEND, O_VOICESTYLE, -1},
     {O_DISC, O_SHRINKNEW, O_SHRINKCHECK, -1},
@@ -7023,6 +7081,8 @@ static void option_text(int i, char * name, char * value, size_t n)
     case O_SUDDEN: strcpy(name, "Sudden death"); snprintf(value, n, "%s", cfg.sudden_death ? "On" : "Off"); break;
     case O_HARDROCK: strcpy(name, "Hard rock meter"); snprintf(value, n, "%s", cfg.hard_rock ? "On" : "Off"); break;
     case O_TAPS: strcpy(name, "Taps"); snprintf(value, n, "%s", cfg.taps == 2 ? "All taps" : cfg.taps == 1 ? "HOPOs to taps" : "Off"); break;
+    case O_UISTYLE: strcpy(name, "Menu style"); snprintf(value, n, "%s", cfg.ui_style ? "Classic (World Tour)" : "New"); break;
+    case O_HUDSTYLE: strcpy(name, "HUD"); snprintf(value, n, "%s", cfg.hud_style ? "Stage Tour" : "Guitar Hero"); break;
     case O_STLOOK: strcpy(name, "Stage Tour look"); snprintf(value, n, "%s", cfg.st_look == 2 ? "Always" : cfg.st_look == 1 ? "In Arcade" : "Off"); break;
     case O_ARCADE: strcpy(name, "Arcade lanes"); snprintf(value, n, "%s", cfg.arcade == 2 ? "5-Lane" : "4-Lane"); break;
     case O_ENGINE: strcpy(name, "Engine"); snprintf(value, n, "%s", cfg.engine ? "Press (like Flash)" : "Stage Dive"); break;
@@ -7237,6 +7297,8 @@ static void change_option(int i, int d)
     case O_TAPS: cfg.taps = (cfg.taps + (d < 0 ? 2 : 1)) % 3; break;
     case O_ARCADE: cfg.arcade = cfg.arcade == 2 ? 1 : 2; break;
     case O_STLOOK: cfg.st_look = (cfg.st_look + (d < 0 ? 2 : 1)) % 3; break;
+    case O_UISTYLE: cfg.ui_style = !cfg.ui_style; break;
+    case O_HUDSTYLE: cfg.hud_style = !cfg.hud_style; break;
     case O_ENGINE: cfg.engine = !cfg.engine; break;
     case O_STEPS: cfg.note_steps = !cfg.note_steps; break;
     case O_PRESET: {
@@ -7627,6 +7689,8 @@ static void options_screen(void)
         "One missed note and the song's over. For the brave.",
         "The rock meter falls twice as fast when you miss: keep the crowd with you.",
         [O_TAPS] = "All taps: every note played by its fret alone, no strum. HOPOs to taps: only the hammer-ons.",
+        [O_UISTYLE] = "The menus' look: New (dark panels, clean type, Stage Tour's layout with Guitar Hero's titles) or Classic (World Tour's leather and gold).",
+        [O_HUDSTYLE] = "In a song: Guitar Hero's HUD (the rock dome, the score plate, the rail lamps) or Stage Tour's (slanted plates, LCD digits, the multiplier dial, meters in the rails, stars and time in the corner). Arcade is always Stage Tour's.",
         [O_STLOOK] = "Stage Tour's highway: a plain charcoal board, button notes in rings of their colour, solid sustains, and the stars you're on with the time left in the top corner. In Arcade, always, or never.",
         [O_ARCADE] = "ARCADE (the main menu) puts the whole band in one chart, played on the frets with no strum: whatever instrument stands out in each bar. 4-Lane: Green and Red on your left hand, Blue and Orange on your right. 5-Lane adds Yellow, for either hand. Its scores are its own.",
         [O_ENGINE] = "Press: every note its own press, like Guitar Flash and Stage Tour's Arcade - held frets and lifts never play a note, a button held on one hand never stops the other's, a chord's notes can land a moment apart, a stray press is an error. The game's own timing, score and Star Power. With Strum off.",

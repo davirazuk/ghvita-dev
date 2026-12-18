@@ -2519,3 +2519,11 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
   during a run song: the crowd back at full, game_crowd_refill); the tour's total score kept; ENDLESS after a won
   tour (X on the finish screen: sets go on, a debuff more every two sets, till a song's failed). Goal bar clamp (20
   misses of 4 ran the bar off the screen - seen on the user's own screen).
+- New menu look (user: "i hate our menus ... both [Stage Tour's style and modern GH] together"; Options > Screen >
+  Menu style: New (default, cfg.ui_style 0) / Classic): ui_new() restyles the shared pieces - banner (GH title font
+  in white, a blue bar before it, a hairline under the header), panel (flat dark navy, hairline border), select_bar
+  (slate-blue block, bright edge, blue bar at its left), menu_back (the art sunk into navy, darker at the foot),
+  help_bar_back (a flat dark strip); the song list's World Tour setlist art off in it (a panel, hairlines between rows);
+  the main menu on menu_back with the new highlight.
+- HUD choice (user: "Choice in Options"; Options > Highway > HUD: Guitar Hero / Stage Tour, cfg.hud_style): Stage
+  Tour's (draw_hud_st + the stars/time box) in every mode but singing; Arcade always Stage Tour's.
