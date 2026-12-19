@@ -6669,12 +6669,6 @@ static void setup_camera(void)
     memcpy(eye_v, eyes[cfg.camera], sizeof(eye_v));
     const float * eye = eye_v;
     float fov = fovs[cfg.camera];
-    if (st_look() && cfg.camera == 0) {
-        // Stage Tour's own framing with its look (fitted to its footage: the strike line 85.4% down the screen, the rails
-        // 42.6% of its width apart there; the far end 47.5% down, 19% across): further back, a narrower lens - the
-        // highway runs away like a runway and its keys stand up, where World Tour's wide lens close behind looked down
-        eye_v[1] = 4.6f, eye_v[2] = -8.0f, at[2] = 9.5f, fov = 42;
-    }
     G.camera_phone = false;         // (the phone's own nearer camera: back to World Tour's, as it played best)
     G.camera_tall = plat_below() > 0;
     if (G.camera_tall) {
@@ -11701,7 +11695,7 @@ static void draw_cups(bool caps)
             bool held = G.held & (1 << l);
             const Sprite * pad = st_pad(lane_art(l), held);
             if (pad && (!caps || held))
-                lay_cup(lane_x(l), caps ? 0.02f : 0.015f, 0, 1.0f, 1.4f, pad, WHITE);     // (deep: its keys stand up)
+                lay_cup(lane_x(l), caps ? 0.02f : 0.015f, 0, 1.0f, 1.04f, pad, WHITE);
         }
         return;
     }
@@ -12034,10 +12028,8 @@ static void draw_gems(void)
                 snprintf(name, sizeof(name), "gem_%s_%d", look, c);
             // a soft shadow lifts the gem off the board art; a touch larger than before
             const Sprite * gem = atlas_get(res.game, name);
-            if (st_look() && arc_gem(c)) {
+            if (st_look() && arc_gem(c))
                 gem = arc_gem(c);           // (Arcade: Stage Tour's buttons, Star Power's turning to its blue)
-                gw *= 1.1f, gh *= 1.3f;     // (its buttons fill more of the lane and stand taller: its footage)
-            }
             static const float sizes[3] = {0.9f, 1, 1.14f};
             float k = sizes[cfg.note_size];
             gw *= k;
