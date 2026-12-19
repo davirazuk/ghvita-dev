@@ -59,6 +59,8 @@ static bool controller_plugged(void)
 // Vita: the extras let go one by one when frames run long (2 s over 17.5 ms on average): 1 the jumbotron's live
 // picture, 2 World Tour's crowd every other frame, 3 no crowd. Back to 0 each song
 static int vita_lite;
+
+
 static bool strum_judged;           // this frame's strum (or hammer-on) played its note already: the judge mustn't again
 // Guitar Hero 3's own (read from GH3.exe): 116 ms early, 100 late, hammer-ons and pull-offs 83 either way. Every window
 // ends late at half the way to the next note, as in GH: a late press on a fast run is that run's next note, not this one
@@ -356,6 +358,29 @@ static struct {
     double out_t;
     int saved;                          // times they were brought back
 } G;
+
+// tests (GHV_FLUSHLOG): the draw calls a frame's venue, crowd and band take
+static int dc_sum[3];
+static void dc_tally(int k, int n)
+{
+#ifndef __vita__
+    static int on = -1, frame;
+    if (on < 0)
+        on = getenv("GHV_FLUSHLOG") ? atoi(getenv("GHV_FLUSHLOG")) : 0;
+    if (!on)
+        return;
+    static double last;
+    if (G.t != last) {
+        if (++frame == on)
+            fprintf(stderr, "dc: venue %d crowd %d band %d\n", dc_sum[0], dc_sum[1], dc_sum[2]);
+        dc_sum[0] = dc_sum[1] = dc_sum[2] = 0;
+        last = G.t;
+    }
+    dc_sum[k] += n;
+#else
+    (void)k, (void)n;
+#endif
+}
 
 // Up to four playing on this device, a controller each: players 2..4 keep their own state in G_extra, swapped into G
 // for their frame and their highway (the stage, the band, the sound are the first player's)
@@ -4087,7 +4112,7 @@ static void draw_cine_back(double beat, float pulse)
             band3d_begin(true);
             venue3d_time(G.t);
             venue3d_bloom(true);
-            venue3d_draw(G.venue3d, &cam, lit);
+            { int dc0_ = gfx_draw_calls(); venue3d_draw(G.venue3d, &cam, lit); dc_tally(0, gfx_draw_calls() - dc0_); }
             cine_beams(&cam);
             // (Star Power: the room's already lit up by its own show, and the bolts carry their own glow. Doubled twice
             // with them in, with nothing taken off first as World Tour's is, half the screen went white - the user:
@@ -4120,7 +4145,7 @@ static void draw_cine_back(double beat, float pulse)
 #endif
         band3d_begin(true);
         venue3d_time(G.t);
-        venue3d_draw(G.venue3d, &cam, lit);
+        { int dc0_ = gfx_draw_calls(); venue3d_draw(G.venue3d, &cam, lit); dc_tally(0, gfx_draw_calls() - dc0_); }
         cine_beams(&cam);
         draw_tesla(&cam);
         band3d_end();
@@ -4342,7 +4367,7 @@ static void draw_crowd3d(double beat)
             band3d_begin(false);
             // (and they jump on the beat as the song gets loud and the crowd's won over: they only played their clips)
             float bounce = (0.35f + 0.65f * G.band_loud) * (mood == 3 ? 1.0f : mood == 2 ? 0.75f : mood == 1 ? 0.4f : 0.1f);
-            wtcrowd_draw(&cam, G.t, beat, mood, tint, mid, bounce);
+            { int dc0_ = gfx_draw_calls(); wtcrowd_draw(&cam, G.t, beat, mood, tint, mid, bounce); dc_tally(1, gfx_draw_calls() - dc0_); }
             band3d_end();
         }
         gfx_2d();
@@ -6484,7 +6509,7 @@ static void draw_band(double beat)
             band3d_anchor(m3, &d3, 1, G.live_chest[r]);
             G.live_t[r] = G.t;
             G.live_yaw[r] = d3.yaw;
-            band3d_draw(m3, &d3);
+            { int dc0_ = gfx_draw_calls(); band3d_draw(m3, &d3); dc_tally(2, gfx_draw_calls() - dc0_); }
 #ifndef __vita__
             if (getenv("GHV_PLACELOG")) {       // tests: each member's hips and head where drawn (stage axes from the target)
                 float hp[3], hd[3];
@@ -6657,6 +6682,7 @@ static float hud_mid_x(void)
 }
 
 static float cam_eye[3];     // where the camera stands, for the HUD's lit 3D pieces
+
 
 static void setup_camera(void)
 {
@@ -13266,30 +13292,86 @@ static void st_rail(float side, float ztop, float zmeter, float level, bool rock
     float z0 = Z_NEAR, z1 = ztop, zf = z1 >= Z_FAR - 0.01f ? z1 - (z1 - 0.5f) * 0.28f : z1;
     #define RAIL_STRIP(X0, X1, C) do { uint32_t c_ = (C); st_wquad((X0), (X1), z0, zf, c_, c_); \
         if (zf < z1) st_wquad((X0), (X1), zf, z1, c_, c_ & 0x00FFFFFFu); } while (0)
+    // (the rail's look, tried side by side - tests GHV_RAILMODE: 0 the frame, 1 none - the meter alone with a thin dark
+    // outline, 2 a slim black border hugging the meter)
+    static int railmode = -1;
+    if (railmode < 0) {
+        railmode = 1;               // (no rail: the user picked it from renders - "i like no rail more", then A1's stripes)
+#ifndef __vita__
+        if (getenv("GHV_RAILMODE"))
+            railmode = atoi(getenv("GHV_RAILMODE"));
+#endif
+    }
     // the face shaded across its width: lit toward its outer edge, darker into the board, as a raised edge is
-    for (int k = 0; k < 4; k++) {
+    for (int k = 0; railmode == 0 && k < 4; k++) {
         float xa = o - side * ST_RAIL_W * k / 4.0f, xb = o - side * ST_RAIL_W * (k + 1) / 4.0f;
         int g = 78 - k * 8;
         RAIL_STRIP(fminf(xa, xb), fmaxf(xa, xb), RGBA(g, g + 3, g + 12, 252));
     }
     float lip = 0.024f;
-    RAIL_STRIP(side < 0 ? o : o - lip, side < 0 ? o + lip : o, RGBA(176, 182, 194, 252));
-    RAIL_STRIP(side < 0 ? e - 0.022f : e, side < 0 ? e : e + 0.022f, RGBA(16, 17, 20, 252));
+    if (railmode == 0) {
+        RAIL_STRIP(side < 0 ? o : o - lip, side < 0 ? o + lip : o, RGBA(176, 182, 194, 252));
+        RAIL_STRIP(side < 0 ? e - 0.022f : e, side < 0 ? e : e + 0.022f, RGBA(16, 17, 20, 252));
+    }
     #undef RAIL_STRIP
     // the well: across the middle of the frame
     float w0 = lo + ST_RAIL_W * (side < 0 ? 0.2f : 0.1f), w1 = hi - ST_RAIL_W * (side < 0 ? 0.1f : 0.2f), rim = 0.016f;   // (nearer the board)
     float mz0 = 0.5f, mz1 = zmeter, sz0 = -0.12f, sz1 = 0.38f;
     for (int part = 0; part < 2; part++) {
         float a0 = part ? mz0 : sz0, a1 = part ? mz1 : sz1;
-        st_wquad(w0 - rim, w1 + rim, a0 - rim * 2, a1 + rim * 2, RGBA(108, 113, 124, 255), RGBA(108, 113, 124, 255));
+        if (railmode == 1) {        // (no rail: the meter's track a dark glass strip, no box round the icon)
+            if (part)
+                st_wquad(w0, w1, a0, a1, RGBA(8, 9, 12, 205), RGBA(8, 9, 12, 205));
+            continue;
+        }
+        else if (railmode == 2) {   // (a slim black border with a faint light edge)
+            st_wquad(w0 - 0.05f, w1 + 0.05f, a0 - 0.07f, a1 + 0.07f, RGBA(96, 100, 110, 255), RGBA(96, 100, 110, 255));
+            st_wquad(w0 - 0.04f, w1 + 0.04f, a0 - 0.06f, a1 + 0.06f, RGBA(14, 15, 18, 255), RGBA(14, 15, 18, 255));
+        } else
+            st_wquad(w0 - rim, w1 + rim, a0 - rim * 2, a1 + rim * 2, RGBA(108, 113, 124, 255), RGBA(108, 113, 124, 255));
         if (part)
             st_wquad(w0, w1, a0, a1, RGBA(12, 13, 16, 255), RGBA(12, 13, 16, 255));
         else            // (the slot: a soft dark recess, not a black hole)
             st_wquad(w0, w1, a0, a1, RGBA(22, 25, 31, 255), RGBA(34, 37, 45, 255));
     }
-    const int n = 50;
-    for (int i = 0; i < n; i++) {
-        float f0 = (i + 0.14f) / n, f1 = (i + 0.86f) / n, k = (i + 0.5f) / n;
+    static int mstyle = -1;
+    if (mstyle < 0) {
+        mstyle = 0;
+#ifndef __vita__
+        if (getenv("GHV_METERSTYLE"))
+            mstyle = atoi(getenv("GHV_METERSTYLE"));     // tests: 0 fine stripes, 1 one smooth bar, 2 chunky blocks
+#endif
+    }
+    float lvc = level < 0 ? 0 : level > 1 ? 1 : level;
+    if (railmode == 1 && lvc > 0.005f) {
+        // the lit part glowing a little past the strip
+        uint32_t gc = rock ? (lvc < 0.4f ? RGBA(240, 50, 60, 60) : lvc < 0.6f ? RGBA(250, 190, 50, 56) : RGBA(80, 220, 100, 56))
+                           : sp_on ? RGBA(200, 245, 255, 90) : RGBA(60, 200, 245, 56);
+        gfx_blend(BLEND_ADD);
+        st_wquad(w0 - 0.06f, w1 + 0.06f, mz0, mz0 + (mz1 - mz0) * lvc, gc, gc);
+        gfx_blend(BLEND_ALPHA);
+    }
+    if (railmode == 1 && mstyle == 1) {
+        // one smooth bar: each colour over its own stretch, a gloss down its outer third, a white cap at its end
+        static const float band[4] = {0, 0.4f, 0.6f, 1};
+        static const uint32_t rc[3] = {RGBA(232, 40, 62, 255), RGBA(246, 182, 38, 255), RGBA(70, 196, 82, 255)};
+        for (int k = 0; k < (rock ? 3 : 1); k++) {
+            float a0 = rock ? band[k] : 0, a1 = rock ? band[k + 1] : 1;
+            if (lvc <= a0)
+                break;
+            uint32_t c = rock ? rc[k] : sp_on ? RGBA(205, 246, 255, 255) : RGBA(72, 208, 232, 255);
+            st_wquad(w0 + 0.006f, w1 - 0.006f, mz0 + (mz1 - mz0) * a0, mz0 + (mz1 - mz0) * fminf(a1, lvc), c, c);
+        }
+        if (lvc > 0.005f) {
+            float zf = mz0 + (mz1 - mz0) * lvc, g0 = side < 0 ? w0 : w1 - (w1 - w0) * 0.3f, g1 = side < 0 ? w0 + (w1 - w0) * 0.3f : w1;
+            st_wquad(g0, g1, mz0, zf, RGBA(255, 255, 255, 50), RGBA(255, 255, 255, 26));
+            st_wquad(w0, w1, zf - 0.03f, zf, RGBA(255, 255, 255, 230), RGBA(255, 255, 255, 230));
+        }
+    }
+    const int n = railmode == 1 && mstyle == 2 ? 12 : 50;
+    for (int i = 0; !(railmode == 1 && mstyle == 1) && i < n; i++) {
+        float gapk = n == 12 ? 0.2f : 0.14f;
+        float f0 = (i + gapk) / n, f1 = (i + 1 - gapk) / n, k = (i + 0.5f) / n;
         uint32_t c;
         if (rock)       // (red, yellow, green: the teal over them in the footage is the Tour's energy-tank boost)
             c = k < 0.4f ? RGBA(232, 40, 62, 255) : k < 0.6f ? RGBA(246, 182, 38, 255) : RGBA(70, 196, 82, 255);

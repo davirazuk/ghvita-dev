@@ -2795,3 +2795,13 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
   stub under the keys), the face shaded across its width, fading over its far quarter; the dial beside the rail (it lay
   over the meter's top). The rendered-art atlas (hud_st.png, mkhud_st.py) and the 3D housings are gone. DON'T redesign
   this HUD again without the user picking from renders first.
+- Stage Tour HUD meters: NO RAIL (user picked from renders: grey rail / no rail / slim border -> "i like no rail more",
+  then of three no-rail meters A1 fine stripes / A2 smooth bar / A3 chunky blocks -> A1). st_rail railmode 1 (default;
+  GHV_RAILMODE=0 the old grey frame, 2 slim border), the meter's track a dark glass strip, the lit part's additive glow,
+  no box round the paw/flame; GHV_METERSTYLE 1/2 = the smooth bar / blocks (tests).
+- Optimizing (user: "make sure everything runs well on a vita and lower end devices and phones", no visual change):
+  measured with GHV_PROFILE / gprof (GHV_GPROF=1 exits with exit() so gmon.out is written) / GHV_FLUSHLOG=N (flush
+  causes + "dc: venue crowd band" draw calls on frame N). Mid-song frame: ~370 draw calls, 348 meshes: venue 216,
+  band 125, crowd 1; the 2D side is ~20. Main thread CPU ~0.3 ms/frame on PC (loading dominates gprof). Venue parts
+  are already merged at load (venue_merge: same texture/sided, within 12 m). NEXT: cut venue/band mesh draws (venue_merge
+  proximity, band parts per material), then posing cost on the workers.
