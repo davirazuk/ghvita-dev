@@ -6810,17 +6810,20 @@ enum { O_SPEED, O_HIGHWAY, O_VENUE, O_BAND, O_SING, O_SINGDIFF, O_OFFSET, O_LAYO
        O_BACKDROP, O_RATINGS, O_HWLEN, O_SUDDEN, O_HARDROCK, O_TAPS, O_ARCADE, O_STLOOK, O_UISTYLE, O_HUDSTYLE, O_ENGINE, O_STEPS, O_PICK0, O_PICK1, O_PICK2, O_PICK3, O_BAND3D, O_BANDCAM, O_KEEPSING, O_VOICESTYLE, O_TOUCHFRETS, O_STRUM, O_VOFFSET, O_CALA, O_CALV, O_HITWIN, O_HAPTICS, O_CONTROLLERS, O_SHRINKNEW, O_HWLAT, O_KEYMAP, O_DISC, O_FPS_CAP, O_VSYNC, O_COUNT };
 
 // the options by subject, L and R between them
-enum { OPT_TABS = 8, OPT_TAB_MAX = 24 };
-static const char * opt_tab_names[OPT_TABS] = {"GAME", "CONTROLS", "HIGHWAY", "STAGE", "SCREEN", "GRAPHICS", "SOUND", "LIBRARY"};
+enum { OPT_TABS = 11, OPT_TAB_MAX = 24 };
+static const char * opt_tab_names[OPT_TABS] = {"GAMEPLAY", "MODIFIERS", "CALIBRATION", "CONTROLS", "HUD", "HIGHWAY", "STAGE", "GRAPHICS", "SOUND", "SINGING", "LIBRARY"};
 static const int opt_tabs[OPT_TABS][OPT_TAB_MAX + 1] = {
-    {O_SPEED, O_SONGSPEED, O_OFFSET, O_HWLAT, O_VOFFSET, O_CALA, O_CALV, O_WINDOW, O_ENGINE, O_STEPS, O_SUDDEN, O_HARDROCK, O_TAPS, O_ARCADE, O_NOFAIL, O_EASYSUS, O_AUTOREPRESS, O_VANISH, O_COUNTDOWN, O_SING, O_SINGDIFF, O_KEEPSING, O_RIVAL, O_RESET, -1},
-    {O_CONTROLLERS, O_KEYMAP, O_STRUM, O_TOUCHFRETS, O_HAPTICS, O_LAYOUT, O_DRUMKEYS, O_FIVEPADS, O_DOUBLEKICK, O_LEFTY, O_TILT, O_REAR, O_SINGSP, -1},
-    {O_HIGHWAY, O_HUDSTYLE, O_STLOOK, O_HWALPHA, O_CAMERA, O_CUPS, O_FLATNOTES, O_NOTESIZE, O_WOBBLE, O_FIRE, -1},
-    {O_VENUE, O_VLIGHT, O_BAND, O_BAND3D, O_BANDCAM, O_PICK1, O_PICK2, O_PICK3, O_PICK0, O_CROWDHANDS, O_VIGNETTE, O_SCREENS, O_FLASH, -1},
-    {O_UISTYLE, O_LYRICS, O_POPUPS, O_PROGRESS, O_TIMING, O_HITWIN, O_LIVE, O_GHOST, O_LIGHTFX, O_FPS, -1},
-    {O_PRESET, O_FRAMERATE, O_FPS_CAP, O_VSYNC, O_FPS, O_BACKDROP, O_RATINGS, O_HWLEN, O_STILLCAM, O_LIGHTFX, O_BAND, O_FIRE, O_FLASH, O_CROWDHANDS, O_VIGNETTE, -1},
-    {O_MUSIC, O_SFX, O_CROWD, O_MENUMUSIC, O_COUNTIN, O_DRUMHITS, O_MISSSND, O_BEND, O_VOICESTYLE, -1},
-    {O_DISC, O_SHRINKNEW, O_SHRINKCHECK, -1},
+    {O_SPEED, O_SONGSPEED, O_ENGINE, O_WINDOW, O_STEPS, O_ARCADE, O_TAPS, O_EASYSUS, O_AUTOREPRESS, O_COUNTDOWN, O_GHOST, O_RIVAL, O_RESET, -1},
+    {O_NOFAIL, O_SUDDEN, O_HARDROCK, O_VANISH, -1},
+    {O_CALA, O_CALV, O_OFFSET, O_VOFFSET, O_HWLAT, -1},
+    {O_CONTROLLERS, O_KEYMAP, O_STRUM, O_TOUCHFRETS, O_LAYOUT, O_HAPTICS, O_LEFTY, O_TILT, O_REAR, O_DRUMKEYS, O_FIVEPADS, O_DOUBLEKICK, -1},
+    {O_HUDSTYLE, O_UISTYLE, O_LYRICS, O_POPUPS, O_RATINGS, O_TIMING, O_HITWIN, O_LIVE, O_PROGRESS, O_FPS, -1},
+    {O_HIGHWAY, O_STLOOK, O_HWALPHA, O_HWLEN, O_CAMERA, O_FLATNOTES, O_NOTESIZE, O_CUPS, O_WOBBLE, O_FIRE, -1},
+    {O_VENUE, O_VLIGHT, O_STILLCAM, O_BACKDROP, O_BAND, O_BAND3D, O_BANDCAM, O_PICK0, O_PICK1, O_PICK2, O_PICK3, O_CROWDHANDS, O_SCREENS, O_LIGHTFX, O_FLASH, O_VIGNETTE, -1},
+    {O_PRESET, O_FRAMERATE, O_FPS_CAP, O_VSYNC, -1},
+    {O_MUSIC, O_SFX, O_CROWD, O_MENUMUSIC, O_COUNTIN, O_DRUMHITS, O_MISSSND, O_BEND, -1},
+    {O_SING, O_SINGDIFF, O_SINGSP, O_VOICESTYLE, O_KEEPSING, -1},
+    {O_DISC, O_SHRINKNEW, O_SHRINKCHECK, -1}
 };
 static int opt_tab, opt_top;
 // the tabs as shown: on a phone without the Vita's buttons, tilt, the rear pad and the button layouts aren't there
@@ -7005,7 +7008,7 @@ static void option_text(int i, char * name, char * value, size_t n)
                                  : res_venue_title(cfg.venue));
         break;
     case O_BAND: strcpy(name, "Band on stage"); snprintf(value, n, "%s", cfg.no_band ? "Off" : "On"); break;
-    case O_BAND3D: strcpy(name, "Band look"); snprintf(value, n, "%s", cfg.band_pictures ? "Pictures" : "3D models"); break;
+    case O_BAND3D: strcpy(name, "Band models"); snprintf(value, n, "%s", cfg.band_pictures ? "Pictures" : "3D models"); break;
     case O_BANDCAM: strcpy(name, "Band camera"); snprintf(value, n, "%s", cfg.band_pictures ? "-" : cfg.stage_only ? "Whole stage" : "Close-ups"); break;
     case O_PICK0: case O_PICK1: case O_PICK2: case O_PICK3: {
         static const char * roles[4] = {"Drummer", "Singer", "Guitarist", "Bassist"};
@@ -7024,7 +7027,7 @@ static void option_text(int i, char * name, char * value, size_t n)
     }
     case O_SING: strcpy(name, "Sing along"); snprintf(value, n, "%s", cfg.sing_along ? "On" : "Off"); break;
     case O_SINGDIFF:
-        strcpy(name, "Sing along vocals");
+        strcpy(name, "Sing along difficulty");
         snprintf(value, n, "%s", diff_name(cfg.sing_diff));
         break;
     case O_SINGSP: strcpy(name, "Singing starts Star Power"); snprintf(value, n, "%s", cfg.sing_sp ? "On" : "Off"); break;
@@ -7094,7 +7097,7 @@ static void option_text(int i, char * name, char * value, size_t n)
         snprintf(value, n, "%s", views[cfg.camera]);
         break;
     }
-    case O_HWALPHA: strcpy(name, "Highway solid"); snprintf(value, n, "%d%%", cfg.highway_alpha * 10); break;
+    case O_HWALPHA: strcpy(name, "Highway opacity"); snprintf(value, n, "%d%%", cfg.highway_alpha * 10); break;
     case O_VLIGHT: strcpy(name, "Venue brightness"); snprintf(value, n, "%d%%", cfg.venue_light * 10); break;
     case O_FLASH: {
         static const char * how[3] = {"Full", "Soft", "None"};
@@ -7102,16 +7105,16 @@ static void option_text(int i, char * name, char * value, size_t n)
         snprintf(value, n, "%s", how[cfg.flashes]);
         break;
     }
-    case O_POPUPS: strcpy(name, "Streak messages"); snprintf(value, n, "%s", cfg.no_popups ? "Off" : "On"); break;
+    case O_POPUPS: strcpy(name, "Popups"); snprintf(value, n, "%s", cfg.no_popups ? "Off" : "On"); break;
     case O_TIMING: strcpy(name, "Timing bar"); snprintf(value, n, "%s", cfg.timing_bar ? "On" : "Off"); break;
     case O_HITWIN: strcpy(name, "Show hit windows"); snprintf(value, n, "%s", cfg.hit_windows ? "On" : "Off"); break;
-    case O_LIVE: strcpy(name, "Live percent"); snprintf(value, n, "%s", cfg.live_stats ? "On" : "Off"); break;
-    case O_LIGHTFX: strcpy(name, "Effects"); snprintf(value, n, "%s", cfg.light_fx ? "Light" : "Full"); break;
+    case O_LIVE: strcpy(name, "Live accuracy"); snprintf(value, n, "%s", cfg.live_stats ? "On" : "Off"); break;
+    case O_LIGHTFX: strcpy(name, "Light effects"); snprintf(value, n, "%s", cfg.light_fx ? "Light" : "Full"); break;
     case O_FRAMERATE: strcpy(name, "Frame rate"); snprintf(value, n, "%d fps", cfg.frame_rate == 30 ? 30 : 60); break;
     case O_STILLCAM: strcpy(name, "Venue camera"); snprintf(value, n, "%s", cfg.still_camera ? "Wide shot only" : "Cuts between shots"); break;
     case O_BACKDROP: {
         static const char * const bn[3] = {"Venue and band", "Song's cover art", "Dark"};
-        strcpy(name, "Background");
+        strcpy(name, "Song background");
         snprintf(value, n, "%s", bn[cfg.backdrop % 3]);
         break;
     }
@@ -7129,12 +7132,12 @@ static void option_text(int i, char * name, char * value, size_t n)
     }
     case O_SUDDEN: strcpy(name, "Sudden death"); snprintf(value, n, "%s", cfg.sudden_death ? "On" : "Off"); break;
     case O_HARDROCK: strcpy(name, "Hard rock meter"); snprintf(value, n, "%s", cfg.hard_rock ? "On" : "Off"); break;
-    case O_TAPS: strcpy(name, "Taps"); snprintf(value, n, "%s", cfg.taps == 2 ? "All taps" : cfg.taps == 1 ? "HOPOs to taps" : "Off"); break;
+    case O_TAPS: strcpy(name, "Tap notes"); snprintf(value, n, "%s", cfg.taps == 2 ? "All taps" : cfg.taps == 1 ? "HOPOs to taps" : "Off"); break;
     case O_UISTYLE: strcpy(name, "Menu style"); snprintf(value, n, "%s", cfg.ui_style == 2 ? "New (test)" : "Classic"); break;
-    case O_HUDSTYLE: strcpy(name, "HUD"); snprintf(value, n, "%s", cfg.hud_style ? "Stage Tour" : "Guitar Hero"); break;
-    case O_STLOOK: strcpy(name, "Stage Tour look"); snprintf(value, n, "%s", cfg.st_look == 2 ? "Always" : cfg.st_look == 1 ? "In Arcade" : "Off"); break;
+    case O_HUDSTYLE: strcpy(name, "HUD style"); snprintf(value, n, "%s", cfg.hud_style ? "Stage Tour" : "Guitar Hero"); break;
+    case O_STLOOK: strcpy(name, "Stage Tour highway"); snprintf(value, n, "%s", cfg.st_look == 2 ? "Always" : cfg.st_look == 1 ? "In Arcade" : "Off"); break;
     case O_ARCADE: strcpy(name, "Arcade lanes"); snprintf(value, n, "%s", cfg.arcade == 2 ? "5-Lane" : "4-Lane"); break;
-    case O_ENGINE: strcpy(name, "Engine"); snprintf(value, n, "%s", cfg.engine ? "Press (like Flash)" : "Stage Dive"); break;
+    case O_ENGINE: strcpy(name, "Hit engine"); snprintf(value, n, "%s", cfg.engine ? "Press (like Flash)" : "Stage Dive"); break;
     case O_STEPS: strcpy(name, "Note motion"); snprintf(value, n, "%s", cfg.note_steps ? "24 fps (Flash)" : "Smooth"); break;
     case O_PRESET: {
         static const char * const pn[] = {"Full", "Balanced", "Battery", "Custom"};
@@ -7190,7 +7193,7 @@ static void option_text(int i, char * name, char * value, size_t n)
     case O_FIVEPADS: strcpy(name, "Drum pads"); snprintf(value, n, "%s", cfg.five_pads ? "Five, as Stage Dive" : "As charted"); break;
     case O_SCREENS: strcpy(name, "Stage screens"); snprintf(value, n, "%s", cfg.stage_screens ? "On" : "Off"); break;
     case O_AUTOREPRESS: strcpy(name, "Auto re-press"); snprintf(value, n, "%s", cfg.auto_repress ? "On" : "Off"); break;
-    case O_FLATNOTES: strcpy(name, "Notes"); snprintf(value, n, "%s", cfg.flat_notes ? "On the neck" : "Facing you"); break;
+    case O_FLATNOTES: strcpy(name, "Note angle"); snprintf(value, n, "%s", cfg.flat_notes ? "On the neck" : "Facing you"); break;
     case O_NOTESIZE: strcpy(name, "Note size"); snprintf(value, n, "%s", cfg.note_size == 0 ? "Small" : cfg.note_size == 1 ? "Normal" : "Big"); break;
     case O_WOBBLE: strcpy(name, "Sustain wobble"); snprintf(value, n, "%s", cfg.no_wobble ? "Off" : "On"); break;
     case O_FIRE: strcpy(name, "Hit fire"); snprintf(value, n, "%s", cfg.fire == 0 ? "Full" : cfg.fire == 1 ? "Small" : "Off"); break;
@@ -7198,7 +7201,7 @@ static void option_text(int i, char * name, char * value, size_t n)
     case O_VIGNETTE: strcpy(name, "Dark edges"); snprintf(value, n, "%s", cfg.no_vignette ? "Off" : "On"); break;
     case O_LYRICS: strcpy(name, "Lyrics"); snprintf(value, n, "%s", cfg.no_lyrics ? "Off" : "On"); break;
     case O_MENUMUSIC: strcpy(name, "Menu music"); snprintf(value, n, "%s", cfg.no_menu_music ? "Off" : "On"); break;
-    case O_CUPS: strcpy(name, "Cup skin"); snprintf(value, n, "%s", cfg.cup_skin ? "Deep" : "Stage Dive"); break;
+    case O_CUPS: strcpy(name, "Target style"); snprintf(value, n, "%s", cfg.cup_skin ? "Deep" : "Stage Dive"); break;
     case O_PROGRESS: strcpy(name, "Progress line"); snprintf(value, n, "%s", cfg.no_progress ? "Off" : "On"); break;
     case O_COUNTIN: strcpy(name, "Count-in"); snprintf(value, n, "%s", cfg.no_count_in ? "Off" : "On"); break;
     case O_EASYSUS: strcpy(name, "Easy chord sustains"); snprintf(value, n, "%s", cfg.easy_sustains ? "On" : "Off"); break;
@@ -7547,11 +7550,17 @@ static void options_screen(void)
     gfx_2d();
     menu_back(RGBA(255, 235, 215, 255));
     banner("OPTIONS");
-    panel(110, 96, 740, 356);
     // held upright on a phone the rows are twice as tall and half as wide, so the list is shown as big again: they
     // stood three millimetres apart, and a finger landed on the row above or below
     const bool up = portrait_menu;
-    const float rx = 130, rw = up ? 520 : 700, pitch = up ? 46 : 32, vx = rx + rw - 30;
+    // on its side: the categories down a column at the left, the settings in a panel at the right (eleven tabs no
+    // longer fit across); upright, the list alone with the tab between arrows
+    if (!up) {
+        panel(16, 92, 206, 382);
+        panel(232, 92, 712, 382);
+    } else
+        panel(110, 96, 740, 356);
+    const float rx = up ? 130 : 248, rw = up ? 520 : 680, pitch = up ? 46 : 34, vx = rx + rw - 30;
     if (up) {
         // the tabs one at a time: the current one's name between arrows that change it
         const char * tn = opt_tab_names[opt_tab];
@@ -7562,24 +7571,21 @@ static void options_screen(void)
         tap_btn(rx, 98, rw * 0.35f, 38, BTN_L);
         tap_btn(rx + rw * 0.65f, 98, rw * 0.35f, 38, BTN_R);
     } else {
-        // the tabs spaced by their widths across the panel, the current one in a lit box
-        const float size = 19, left = 128, room = 704;
-        float widths[OPT_TABS], total = 0;
-        for (int i = 0; i < OPT_TABS; i++)
-            total += widths[i] = font_width(res.ui, opt_tab_names[i], size);
-        float gap = (room - total) / OPT_TABS, x = left + gap / 2;
+        // the categories: the current one lit, L / R (or a tap) between them
         for (int i = 0; i < OPT_TABS; i++) {
             bool cur = i == opt_tab;
-            if (cur) {
-                gfx_rect(x - 8, 104, widths[i] + 16, 26, RGBA(255, 200, 60, 60));
-                gfx_rect(x - 8, 128, widths[i] + 16, 2, RGBA(215, 40, 25, 255));
-            }
-            font_draw(res.ui, opt_tab_names[i], x, 107, size, cur ? RGBA(255, 224, 145, 255) : RGBA(200, 175, 145, 255),
-                      ALIGN_LEFT);
-            x += widths[i] + gap;
+            float y = 106 + i * 33;
+            if (cur)
+                select_bar(24, y - 3, 190, 31, WHITE);
+            tap_btn(24, y - 3, 190, 31, i < opt_tab ? BTN_L : i > opt_tab ? BTN_R : 0);
+            font_draw(res.ui, opt_tab_names[i], 40, y + 2, 19, cur ? RGBA(255, 240, 200, 255) : RGBA(200, 178, 150, 255), ALIGN_LEFT);
         }
+        // this category's name over its list
+        font_draw(res.title, opt_tab_names[opt_tab], rx, 100, 28, RGBA(255, 220, 140, 255), ALIGN_LEFT);
+        gfx_rect(rx, 134, rw, 1, RGBA(255, 255, 255, 40));
     }
-    const int ROWS = up ? 6 : 9;
+    const int ROWS = up ? 6 : 8;
+    const float row0 = up ? 140 : 142;
     if (menu_index < opt_top)
         opt_top = menu_index;
     if (menu_index >= opt_top + ROWS)
@@ -7588,7 +7594,7 @@ static void options_screen(void)
         int i = items[opt_top + r];
         char name[48], value[48];
         option_text(i, name, value, sizeof(value));
-        float y = 140 + r * pitch, ty = y + (pitch - 32) / 2;      // (the text in the middle of a tall row)
+        float y = row0 + r * pitch, ty = y + (pitch - 32) / 2;     // (the text in the middle of a tall row)
         bool on = opt_top + r == menu_index;
         if (on) {
             // the chosen row: its value's left half takes it down, its right half up
@@ -7605,17 +7611,17 @@ static void options_screen(void)
             select_bar(rx, y - 3, rw, pitch + 2, WHITE);
         uint32_t c = on ? RGBA(255, 235, 175, 255) : RGBA(230, 210, 185, 255);
         // (upright: the name kept to the row's left part, the value to its right)
-        font_draw_fit(res.ui, name, rx + 30, ty + 1, 26, up ? rw * 0.5f - 34 : 380, c, ALIGN_LEFT);
+        font_draw_fit(res.ui, name, rx + (up ? 30 : 16), ty + 1, up ? 26 : 23, up ? rw * 0.5f - 34 : 330, c, ALIGN_LEFT);
         // the volumes and percentages show as a bar as well
         int bar = i == O_MUSIC ? cfg.music_vol : i == O_SFX ? cfg.sfx_vol : i == O_CROWD ? cfg.crowd_vol
                   : i == O_HWALPHA ? cfg.highway_alpha : i == O_VLIGHT ? cfg.venue_light : i == O_SPEED ? cfg.speed : -1;
         if (bar >= 0) {
-            float bx = up ? rx + rw * 0.56f : 548, bw = up ? rw * 0.26f : 170;
+            float bx = up ? rx + rw * 0.56f : rx + 380, bw = up ? rw * 0.26f : 170;
             gfx_rect(bx, ty + 13, bw, 8, RGBA(0, 0, 0, 180));
             gfx_rect(bx, ty + 13, bw, 2, RGBA(190, 30, 20, 255));
             gfx_rect(bx + 1, ty + 14, (bw - 2) * bar / 10.0f, 6, on ? RGBA(255, 200, 60, 255) : RGBA(180, 150, 105, 255));
         }
-        font_draw_fit(res.ui, value, up ? vx : 800, ty + 1, 26, bar >= 0 ? 66 : up ? rw * 0.42f : 380, c, ALIGN_RIGHT);
+        font_draw_fit(res.ui, value, up ? vx : rx + rw - 16, ty + 1, up ? 26 : 23, bar >= 0 ? 66 : up ? rw * 0.42f : 300, c, ALIGN_RIGHT);
     }
     // upright: the panel's right part under the rows only when it shows something (a venue, a highway, a member)
     if (up && !(opt == O_VENUE || opt == O_HIGHWAY || (opt >= O_PICK0 && opt <= O_PICK3)))
@@ -7625,7 +7631,7 @@ static void options_screen(void)
         // rows' values once STAGE had nine)
         Tex * v = res_venue_preview(cfg.venue);
         if (v) {
-            const float w = 100, h = 57, x = up ? 820 - 128 : 852, y = up ? 372 : 150;
+            const float w = up ? 100 : 66, h = up ? 57 : 37, x = up ? 820 - 128 : 232 + 680 - 82, y = up ? 372 : 97;
             gfx_rect(x - 3, y - 3, w + 6, h + 6, RGBA(215, 40, 25, 255));
             gfx_sprite(&(Sprite){v, 0, 0, 1, 1, 960, 544}, x, y, w, h, WHITE);
         }
@@ -7634,7 +7640,8 @@ static void options_screen(void)
         // who it is: their picture beside the panel
         Tex * th = res_band_thumb(cfg.band_pick[opt - O_PICK0]);
         if (th) {
-            float h = 250, w = h * th->w / th->h, x = fminf(894 - w / 2, 950 - w), y = 150;
+            float h = portrait_menu ? 250 : 48, w = h * th->w / th->h, x = portrait_menu ? fminf(894 - w / 2, 950 - w) : 232 + 680 - 12 - w,
+                  y = portrait_menu ? 150 : 421;
             gfx_sprite(&(Sprite){th, 0, 0, 1, 1, th->w, th->h}, x, y, w, h, WHITE);
         }
     }
@@ -7671,9 +7678,9 @@ static void options_screen(void)
     }
     // there's more above or below
     if (opt_top > 0)
-        font_draw(res.ui, "...", up ? rx + rw / 2 : SCREEN_W / 2, up ? 128 : 116, 22, RGBA(220, 215, 205, 255), ALIGN_CENTER);
+        font_draw(res.ui, "...", up ? rx + rw / 2 : rx + rw - 24, up ? 128 : 104, 22, RGBA(220, 215, 205, 255), ALIGN_CENTER);
     if (opt_top + ROWS < count)
-        font_draw(res.ui, "...", up ? rx + rw / 2 : SCREEN_W / 2, up ? 140 + ROWS * pitch - 6 : 432, 22,
+        font_draw(res.ui, "...", up ? rx + rw / 2 : rx + rw - 24, up ? 140 + ROWS * pitch - 6 : 404, 22,
                   RGBA(220, 215, 205, 255), ALIGN_CENTER);
     static const char * about[O_COUNT] = {
         "How fast the notes come down the highway.",
@@ -7739,7 +7746,7 @@ static void options_screen(void)
         "The rock meter falls twice as fast when you miss: keep the crowd with you.",
         [O_TAPS] = "All taps: every note played by its fret alone, no strum. HOPOs to taps: only the hammer-ons.",
         [O_UISTYLE] = "The menus' look: New (dark panels, clean type, Stage Tour's layout with Guitar Hero's titles) or Classic (World Tour's leather and gold).",
-        [O_HUDSTYLE] = "In a song: Guitar Hero's HUD (the rock dome, the score plate, the rail lamps) or Stage Tour's (slanted plates, LCD digits, the multiplier dial, meters in the rails, stars and time in the corner). Arcade is always Stage Tour's.",
+        [O_HUDSTYLE] = "In a song: Guitar Hero's HUD (World Tour's rock dome and tubes, the score and streak plates, the multiplier's badge) or Stage Tour's (slanted plates, LCD digits, the multiplier dial, meters in the rails, stars and time in the corner). Arcade is always Stage Tour's.",
         [O_STLOOK] = "Stage Tour's highway: a plain charcoal board, button notes in rings of their colour, solid sustains, and the stars you're on with the time left in the top corner. In Arcade, always, or never.",
         [O_ARCADE] = "ARCADE (the main menu) puts the whole band in one chart, played on the frets with no strum: whatever instrument stands out in each bar. 4-Lane: Green and Red on your left hand, Blue and Orange on your right. 5-Lane adds Yellow, for either hand. Its scores are its own.",
         [O_ENGINE] = "Press: every note its own press, like Guitar Flash and Stage Tour's Arcade - held frets and lifts never play a note, a button held on one hand never stops the other's, a chord's notes can land a moment apart, a stray press is an error. The game's own timing, score and Star Power. With Strum off.",
@@ -7793,10 +7800,12 @@ static void options_screen(void)
     float tw = font_width(res.ui, text, 20);
     if (up)
         draw_wrapped(text, rx, 140 + ROWS * pitch + 14, 18, rw, 3, RGBA(200, 200, 200, 255));
-    else if (tw <= 840)
-        font_draw(res.ui, text, SCREEN_W / 2, 460, 20, RGBA(200, 200, 200, 255), ALIGN_CENTER);
-    else
-        draw_wrapped(text, 60, 452, 18, 840, 2, RGBA(200, 200, 200, 255));
+    else {
+        // (under the list, in its panel, past a hairline)
+        gfx_rect(rx, 418, rw, 1, RGBA(255, 255, 255, 40));
+        draw_wrapped(text, rx + 16, 426, 17, rw - 32, 2, RGBA(205, 200, 190, 255));
+    }
+    (void)tw;
     static const char * help[] = {"btn_left", "Change", "btn_l", "Tab", "btn_r", "Tab", "btn_circle", "Done"};
     help_bar(help, 8);
     gfx_end();
