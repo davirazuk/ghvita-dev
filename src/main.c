@@ -989,6 +989,9 @@ static void select_bar(float x, float y, float w, float h, uint32_t col)
     const float pq[4][3] = {{x, y, 0}, {x + w, y, 0}, {x + w - cut, y + h, 0}, {x, y + h, 0}};
     uint32_t c0 = RGBA(255, 200, 60, (int)(225 * b)), c1 = RGBA(190, 25, 20, (int)(110 * b));
     const uint32_t cq[4] = {c0, c1, c1, c0};
+    gfx_blend(BLEND_ADD);           // (a soft bloom round it, as the later games' highlights glow)
+    gfx_sprite(atlas_get(res.game, "glow"), x - h * 0.6f, y - h * 0.9f, w * 0.75f + h * 1.2f, h * 2.8f, RGBA(255, 150, 50, (int)(60 * b)));
+    gfx_blend(BLEND_ALPHA);
     gfx_tex(NULL);
     gfx_quad(pq, uvq, cq);
     gfx_rect(x, y + h - 3, w - cut, 3, RGBA(255, 235, 175, (int)(230 * b)));
@@ -1815,6 +1818,27 @@ static void menu_back(uint32_t col)
         gfx_rect_grad(0, SCREEN_H - 140, SCREEN_W, 140, RGBA(0, 0, 0, 0), RGBA(0, 0, 0, 90));
         return;
     }
+    // Guitar Hero's style: World Tour's wall, sunk a little darker, a cinematic frame round it as the later games' menus
+    // have - dark at the top and foot and the sides - and a warm stage light low on the left
+    {
+        int k = (int)(col & 255), g = (int)((col >> 8) & 255), b = (int)((col >> 16) & 255);
+        draw_background(res.bg_menu, RGBA(k * 78 / 100, g * 74 / 100, b * 72 / 100, 255));
+        gfx_rect_grad(0, 0, SCREEN_W, 120, RGBA(0, 0, 0, 170), RGBA(0, 0, 0, 0));
+        gfx_rect_grad(0, SCREEN_H - 170, SCREEN_W, 170, RGBA(0, 0, 0, 0), RGBA(0, 0, 0, 200));
+        gfx_tex(NULL);
+        const float uv[4][2] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
+        for (int side = 0; side < 2; side++) {
+            float x0 = side ? SCREEN_W - 160 : 0, x1 = side ? SCREEN_W : 160;
+            uint32_t a = side ? RGBA(0, 0, 0, 0) : RGBA(0, 0, 0, 150), c = side ? RGBA(0, 0, 0, 150) : RGBA(0, 0, 0, 0);
+            const float q[4][3] = {{x0, 0, 0}, {x1, 0, 0}, {x1, SCREEN_H, 0}, {x0, SCREEN_H, 0}};
+            const uint32_t cc[4] = {a, c, c, a};
+            gfx_quad(q, uv, cc);
+        }
+        gfx_blend(BLEND_ADD);
+        gfx_sprite(atlas_get(res.game, "glow"), -220, SCREEN_H - 420, 640, 560, RGBA(255, 120, 40, 40 * k / 255));
+        gfx_blend(BLEND_ALPHA);
+        return;
+    }
     draw_background(res.bg_menu, col);
 }
 
@@ -1947,10 +1971,8 @@ static void main_menu(void)
     gfx_begin(0, 0, 0);
     gfx_2d();
     bool stage = menu_wt_stage() && wt_stage_draw();    // (tests only: World Tour's soundcheck set)
-    if (!stage && ui_new())
-        menu_back(RGBA(255, 255, 255, 255));    // (the new look's: the wall sunk into navy)
-    else if (!stage)
-        draw_background(res.bg_menu, WHITE);
+    if (!stage)
+        menu_back(RGBA(255, 255, 255, 255));    // (each style's own ground: Stage Tour's navy, Guitar Hero's framed wall)
     if (!stage) {
         // two stage lights drifting over the wall, in Stage Dive's gold and red
         const Sprite * glow = atlas_get(res.game, "glow");
@@ -4841,7 +4863,10 @@ static void draw_select(const Song * s, bool loading)
         float x = px0 + k * (slot_w + 13);
         bool me = k == 0;
         if (me) {
-            gfx_card(x, slot_y, slot_w, slot_h, 8, RGBA(50, 110, 230, 245), RGBA(24, 60, 160, 245), RGBA(150, 200, 255, 220));
+            if (ui_new())
+                gfx_card(x, slot_y, slot_w, slot_h, 8, RGBA(50, 110, 230, 245), RGBA(24, 60, 160, 245), RGBA(150, 200, 255, 220));
+            else
+                gfx_card(x, slot_y, slot_w, slot_h, 8, RGBA(200, 40, 28, 245), RGBA(120, 14, 10, 245), RGBA(255, 210, 110, 230));
             snprintf(t, sizeof(t), "%s", player_name(player_current()));
             for (char * c = t; *c; c++)
                 *c = (char)toupper((unsigned char)*c);
@@ -4887,10 +4912,7 @@ static void draw_select(const Song * s, bool loading)
         menu_rocker(r, who, band_look(r), ppx + pw / 2, ppy - 1.02f * ppm + 2, ppm, 0.35f, 0);
     }
     // the panel: a dark road case with rounded corners, a metal lid, the steps across its top, its list
-    if (ui_new())
-        panel(ppx, ppy, pw, ph);
-    else
-        gfx_card(ppx, ppy, pw, ph, 10, RGBA(26, 26, 32, 242), RGBA(12, 12, 16, 242), RGBA(150, 150, 165, 120));
+    panel(ppx, ppy, pw, ph);            // (each style's own panel: Stage Tour's slate, World Tour's leather)
     gfx_round_rect(ppx - 6, ppy - 8, pw + 12, 12, 5, RGBA(120, 120, 132, 255), RGBA(44, 44, 52, 255));
     {
         // the steps: Instrument > Difficulty > Ready, the one you're on lit
@@ -4988,10 +5010,7 @@ static void draw_select(const Song * s, bool loading)
     // the song's card at the right: its cover, name, who by, your bests on each difficulty, the chart's tiers
     {
         const float cx = 590, cy = 76, cw = 352, ch = 356;
-        if (ui_new())
-            panel(cx, cy, cw, ch);
-        else
-            gfx_card(cx, cy, cw, ch, 12, RGBA(24, 24, 30, 236), RGBA(10, 10, 14, 236), RGBA(255, 255, 255, 40));
+        panel(cx, cy, cw, ch);
         draw_cover(art_for == sel ? art : NULL, cx + 16, cy + 16, 112);
         font_draw_fit(TITLE_FONT, s->name, cx + 142, cy + 18, 28, cw - 156, WHITE, ALIGN_LEFT);
         font_draw_fit(res.ui, s->artist, cx + 142, cy + 54, 19, cw - 156, RGBA(255, 205, 110, 255), ALIGN_LEFT);

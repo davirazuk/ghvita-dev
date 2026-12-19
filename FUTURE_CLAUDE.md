@@ -2664,3 +2664,7 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
   and FULL COMBO. Results: on the menus' ground in this style, the cover loaded there (it came up as the placeholder),
   the artist line moved up off the rank.
 - NEXT: the GH menu style (Classic) as World Tour's leather/gold mixed with modern GH (dark, cinematic, glowing).
+- GH menu style (Classic) as the user's mix of World Tour and modern GH: World Tour's wall a little darker with a
+  cinematic frame (dark top, foot and sides) and a warm stage light low left; the gold wedge with a soft bloom; GET
+  READY on World Tour's leather panels (each style's panel()), the player's slot red and gold; the main menu on
+  menu_back in both styles.
