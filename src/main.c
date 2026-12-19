@@ -4750,44 +4750,26 @@ static void draw_select(const Song * s, bool loading)
         gfx_sprite(glow, -80, -60, 460, 420, RGBA(255, 235, 200, 70));
         gfx_blend(BLEND_ALPHA);
     }
-    // the song along the top, Stage Tour's way: its name big, who by, the best on what's picked
-    draw_cover(art_for == sel ? art : NULL, SCREEN_W - 104, 14, 86);
-    font_draw_fit(res.title, s->name, SCREEN_W - 118, 14, 36, 560, WHITE, ALIGN_RIGHT);
-    font_draw_fit(res.ui, s->artist, SCREEN_W - 118, 54, 20, 560, RGBA(225, 220, 210, 255), ALIGN_RIGHT);
-    {
-        const Score * b = arc ? arcade_best(s, cfg.arcade, sel_diff) : &s->best[sel_part][sel_diff];
-        if (b->score)
-            snprintf(t, sizeof(t), "Best %d  %d%%%s", b->score, b->percent, b->fc ? "  FULL COMBO" : "");
-        else
-            snprintf(t, sizeof(t), "Not played yet");
-        font_draw_fit(res.ui, t, SCREEN_W - 118, 78, 17, 400, b->fc ? RGBA(255, 210, 60, 255) : RGBA(190, 185, 175, 255), ALIGN_RIGHT);
-    }
-    if (tour_on || (setlist_at >= 0 && setlist_n > 1)) {
-        if (tour_on)
-            snprintf(t, sizeof(t), "%s%s", tour_boss() ? "Boss battle at " : tour_slot == TOUR_ENCORE ? "Encore at " : "Live at ",
-                     res_venue_title(tour_zone(tour_leg, tour_gig)));
-        else
-            snprintf(t, sizeof(t), "Setlist: song %d of %d", setlist_at + 1, setlist_n);
-        font_draw_fit(res.ui, t, 24, 18, 22, 400, RGBA(255, 200, 120, 255), ALIGN_LEFT);
-    }
     // the players' slots along the bottom: yours lit, the others waiting to join
-    const float slot_y = 452, slot_h = 34, slot_w = 214, px0 = 22;
+    const float slot_y = 448, slot_h = 40, slot_w = 220, px0 = 18;
     for (int k = 0; k < 4; k++) {
-        float x = px0 + k * (slot_w + 16);
+        float x = px0 + k * (slot_w + 13);
         bool me = k == 0;
-        gfx_rect(x, slot_y, slot_w, slot_h, me ? RGBA(30, 90, 210, 235) : RGBA(0, 0, 0, 150));
-        gfx_rect(x, slot_y, slot_w, 2, me ? RGBA(140, 200, 255, 255) : RGBA(90, 90, 100, 200));
         if (me) {
+            gfx_card(x, slot_y, slot_w, slot_h, 8, RGBA(50, 110, 230, 245), RGBA(24, 60, 160, 245), RGBA(150, 200, 255, 220));
             snprintf(t, sizeof(t), "%s", player_name(player_current()));
             for (char * c = t; *c; c++)
                 *c = (char)toupper((unsigned char)*c);
-            font_draw_fit(res.title, t, x + slot_w / 2, slot_y + 4, 24, slot_w - 16, WHITE, ALIGN_CENTER);
-        } else
-            font_draw_fit(res.ui, "PLAY TOGETHER TO JOIN", x + slot_w / 2, slot_y + 9, 15, slot_w - 16, RGBA(150, 150, 160, 255),
-                          ALIGN_CENTER);
+            font_draw_fit(res.title, t, x + slot_w / 2, slot_y + 7, 26, slot_w - 24, WHITE, ALIGN_CENTER);
+        } else {
+            gfx_card(x, slot_y, slot_w, slot_h, 8, RGBA(20, 20, 26, 170), RGBA(10, 10, 14, 170), RGBA(255, 255, 255, 30));
+            gfx_round_rect(x + 14, slot_y + 11, 18, 18, 9, RGBA(255, 255, 255, 30), RGBA(255, 255, 255, 30));
+            font_draw(res.ui, "+", x + 23, slot_y + 10, 17, RGBA(170, 170, 180, 255), ALIGN_CENTER);
+            font_draw_fit(res.ui, "Play Together to join", x + 42, slot_y + 11, 16, slot_w - 54, RGBA(140, 140, 150, 255), ALIGN_LEFT);
+        }
     }
     // your rocker, standing on top of your panel (picking the instrument: the one for the row you're on)
-    const float pw = 214, ph = 214, ppx = px0, ppy = slot_y - 8 - ph;
+    const float pw = 300, ph = 252, ppx = px0, ppy = slot_y - 12 - ph;
     {
         int show_part = sel_part;
         if (lobby_step == LS_PART && !arc) {
@@ -4801,26 +4783,36 @@ static void draw_select(const Song * s, bool loading)
         for (int i = 0; i < res.band_count && !who; i++)
             if (strncmp(res.band_names[i], roles[r], strlen(roles[r])) == 0)
                 who = res.band_names[i];
-        // standing on the case's lid, big, as Stage Tour's (its head a little under the screen's top)
-        float ppm = r == 0 ? 100 : 118;
-        menu_rocker(r, who, band_look(r), ppx + pw / 2, ppy - 1.02f * ppm + 4, ppm, 0.35f, 0);
+        float ppm = r == 0 ? 74 : 86;
+        menu_rocker(r, who, band_look(r), ppx + pw / 2, ppy - 1.02f * ppm + 2, ppm, 0.35f, 0);
     }
-    // the panel: a dark road case, the step's title, its list, the buttons at its foot
-    // a road case: its lid a step wider than it, metal edges, the list on its dark face
-    gfx_rect(ppx - 8, ppy - 10, pw + 16, 12, RGBA(34, 34, 40, 255));
-    gfx_rect(ppx - 8, ppy - 10, pw + 16, 2, RGBA(120, 120, 132, 255));
-    gfx_rect(ppx, ppy, pw, ph, RGBA(14, 14, 18, 245));
-    gfx_rect(ppx, ppy, 3, ph, RGBA(60, 60, 68, 255));
-    gfx_rect(ppx + pw - 3, ppy, 3, ph, RGBA(60, 60, 68, 255));
-    gfx_rect(ppx + 6, ppy + 4, pw - 12, ph - 8, RGBA(24, 24, 30, 230));
-    static const char * const titles[5] = {"Select Instrument...", "Select Difficulty...", "Ready?", "Select Band Member...",
-                                           "Select Modifiers..."};
-    font_draw_fit(res.ui, arc && lobby_step == LS_PART ? "Select Lanes..." : titles[lobby_step], ppx + 14, ppy + 10, 18,
-                  pw - 28, RGBA(235, 235, 240, 255), ALIGN_LEFT);
-    gfx_rect(ppx + 10, ppy + 34, pw - 20, 1, RGBA(255, 255, 255, 50));
+    // the panel: a dark road case with rounded corners, a metal lid, the steps across its top, its list
+    gfx_card(ppx, ppy, pw, ph, 10, RGBA(26, 26, 32, 242), RGBA(12, 12, 16, 242), RGBA(150, 150, 165, 120));
+    gfx_round_rect(ppx - 6, ppy - 8, pw + 12, 12, 5, RGBA(120, 120, 132, 255), RGBA(44, 44, 52, 255));
+    {
+        // the steps: Instrument > Difficulty > Ready, the one you're on lit
+        static const char * const step[3] = {"Instrument", "Difficulty", "Ready"};
+        int at = lobby_step <= LS_READY ? lobby_step : LS_READY;
+        float sx = ppx + 14;
+        for (int k = 0; k < 3; k++) {
+            const char * w = k == 0 && arc ? "Lanes" : step[k];
+            uint32_t c = k == at ? RGBA(255, 205, 90, 255) : k < at ? RGBA(200, 200, 205, 255) : RGBA(105, 105, 112, 255);
+            font_draw(res.ui, w, sx, ppy + 10, 15, c, ALIGN_LEFT);
+            sx += font_width(res.ui, w, 15) + 6;
+            if (k < 2) {
+                font_draw(res.ui, ">", sx, ppy + 10, 15, RGBA(105, 105, 112, 255), ALIGN_LEFT);
+                sx += 14;
+            }
+        }
+    }
+    static const char * const titles[5] = {"CHOOSE YOUR INSTRUMENT", "CHOOSE YOUR DIFFICULTY", "READY TO ROCK?", "BAND MEMBER",
+                                           "MODIFIERS"};
+    font_draw_fit(res.title, arc && lobby_step == LS_PART ? "CHOOSE YOUR LANES" : titles[lobby_step], ppx + 14, ppy + 30, 22,
+                  pw - 28, WHITE, ALIGN_LEFT);
+    gfx_rect(ppx + 12, ppy + 60, pw - 24, 1, RGBA(255, 255, 255, 40));
     int n = lobby_count(s);
-    const int rows = 7;
-    float rh = 20.5f, ly = ppy + 40;        // (7 rows end above the line at the panel's foot)
+    const int rows = 6;
+    float rh = 28, ly = ppy + 68;
     int top = lobby_idx - rows / 2;
     top = top > n - rows ? n - rows : top;
     top = top < 0 ? 0 : top;
@@ -4850,29 +4842,84 @@ static void draw_select(const Song * s, bool loading)
             lobby_text(LR_MODS + k, nm2, value, sizeof(value));
             snprintf(label, sizeof(label), "%s", nm2);
         }
-        tap_item(ppx + 6, y, pw - 12, rh - 2, k - lobby_idx);
-        if (on)
-            gfx_rect(ppx + 6, y, pw - 12, rh - 2, RGBA(240, 160, 40, 235));
-        else
-            gfx_rect(ppx + 6, y, pw - 12, rh - 2, RGBA(255, 255, 255, 12));
-        font_draw_fit(res.ui, label, ppx + 14, y + 1, 16, value[0] ? pw - 90 : pw - 28,
-                      on ? RGBA(20, 14, 6, 255) : dim ? RGBA(95, 92, 88, 255) : RGBA(225, 225, 230, 255), ALIGN_LEFT);
+        // (a difficulty's row: your stars on it at the right)
+        int stars = -1;
+        if (lobby_step == LS_DIFF && !dim) {
+            const Score * b = arc ? arcade_best(s, cfg.arcade, k) : &s->best[sel_part][k];
+            stars = b->score ? b->stars : 0;
+        }
+        tap_item(ppx + 8, y, pw - 16, rh - 3, k - lobby_idx);
+        if (on) {
+            float b = 0.85f + 0.15f * sinf((float)now_s * 4);
+            gfx_round_rect(ppx + 8, y, pw - 16, rh - 3, 6, RGBA(255, 190, 70, (int)(255 * b)), RGBA(225, 130, 30, (int)(255 * b)));
+        } else
+            gfx_round_rect(ppx + 8, y, pw - 16, rh - 3, 6, RGBA(255, 255, 255, 14), RGBA(255, 255, 255, 8));
+        font_draw_fit(res.ui, label, ppx + 20, y + 3, 19, value[0] || stars >= 0 ? pw - 130 : pw - 40,
+                      on ? RGBA(24, 14, 4, 255) : dim ? RGBA(95, 92, 88, 255) : RGBA(232, 232, 238, 255), ALIGN_LEFT);
         if (value[0])
-            font_draw_fit(res.ui, value, ppx + pw - 14, y + 1, 16, 80, on ? RGBA(20, 14, 6, 255) : RGBA(255, 210, 120, 255),
+            font_draw_fit(res.ui, value, ppx + pw - 20, y + 3, 19, 100, on ? RGBA(24, 14, 4, 255) : RGBA(255, 210, 120, 255),
                           ALIGN_RIGHT);
+        else if (stars > 0)
+            draw_stars(stars, ppx + pw - 20 - 5 * 14 * 0.92f, y + 5, 14);
     }
-    // what's picked so far, under the list
+    if (n > rows) {
+        // where the list is: a thin bar at the panel's right
+        float bh = (ph - 80) * rows / n, by = ppy + 68 + (ph - 80 - bh) * top / (n - rows);
+        gfx_round_rect(ppx + pw - 6, by, 3, bh, 1, RGBA(255, 255, 255, 80), RGBA(255, 255, 255, 80));
+    }
+    // what's picked so far, at the panel's foot
     if (lobby_step >= LS_READY)
-        snprintf(t, sizeof(t), "%s  %s%s", arc ? (cfg.arcade == 2 ? "Arcade 5-Lane" : "Arcade 4-Lane") : part_name(sel_part),
-                 diff_name(sel_diff), cfg.song_speed != 100 ? "" : "");
+        snprintf(t, sizeof(t), "%s  %s", arc ? (cfg.arcade == 2 ? "Arcade 5-Lane" : "Arcade 4-Lane") : part_name(sel_part),
+                 diff_name(sel_diff));
     else
         t[0] = 0;
     if (cfg.song_speed != 100) {
         size_t l = strlen(t);
         snprintf(t + l, sizeof(t) - l, "%sSpeed %d%%", l ? "   " : "", cfg.song_speed);
     }
-    font_draw_fit(res.ui, t, ppx + pw / 2, ppy + ph - 24, 15, pw - 16,
+    font_draw_fit(res.ui, t, ppx + pw / 2, ppy + ph - 22, 15, pw - 24,
                   cfg.song_speed < 100 ? RGBA(255, 160, 90, 255) : RGBA(255, 215, 140, 255), ALIGN_CENTER);
+    // the song's card at the right: its cover, name, who by, your bests on each difficulty, the chart's tiers
+    {
+        const float cx = 590, cy = 76, cw = 352, ch = 356;
+        gfx_card(cx, cy, cw, ch, 12, RGBA(24, 24, 30, 236), RGBA(10, 10, 14, 236), RGBA(255, 255, 255, 40));
+        draw_cover(art_for == sel ? art : NULL, cx + 16, cy + 16, 112);
+        font_draw_fit(res.title, s->name, cx + 142, cy + 18, 28, cw - 156, WHITE, ALIGN_LEFT);
+        font_draw_fit(res.ui, s->artist, cx + 142, cy + 54, 19, cw - 156, RGBA(255, 205, 110, 255), ALIGN_LEFT);
+        if (s->album[0]) {
+            snprintf(t, sizeof(t), "%s%s%s%s", s->album, s->year[0] ? " (" : "", s->year, s->year[0] ? ")" : "");
+            font_draw_fit(res.ui, t, cx + 142, cy + 78, 15, cw - 156, RGBA(185, 185, 192, 255), ALIGN_LEFT);
+        }
+        snprintf(t, sizeof(t), "%d:%02d%s%s", s->length_ms / 60000, s->length_ms / 1000 % 60, s->genre[0] ? "   " : "", s->genre);
+        font_draw_fit(res.ui, t, cx + 142, cy + 98, 15, cw - 156, RGBA(185, 185, 192, 255), ALIGN_LEFT);
+        int bp = arc ? -1 : lobby_step == LS_PART && lobby_idx >= 0 && lobby_idx < PART_COUNT ? parts[lobby_idx] : sel_part;
+        snprintf(t, sizeof(t), "YOUR BESTS%s%s", arc ? " - ARCADE" : " - ", arc ? "" : part_name(bp));
+        for (char * c = t; *c; c++)
+            *c = (char)toupper((unsigned char)*c);
+        font_draw_fit(res.ui, t, cx + 16, cy + 146, 15, cw - 32, RGBA(160, 160, 170, 255), ALIGN_LEFT);
+        for (int d = 0; d < 4; d++) {
+            float ry = cy + 170 + d * 34;
+            const Score * b = arc ? arcade_best(s, cfg.arcade, d) : &s->best[bp][d];
+            bool hl = lobby_step == LS_DIFF ? d == lobby_idx : d == sel_diff && lobby_step > LS_DIFF;
+            gfx_round_rect(cx + 12, ry, cw - 24, 30, 6, hl ? RGBA(255, 255, 255, 30) : RGBA(255, 255, 255, 10),
+                           hl ? RGBA(255, 255, 255, 20) : RGBA(255, 255, 255, 6));
+            font_draw(res.ui, diff_name(d), cx + 22, ry + 5, 17, RGBA(225, 225, 232, 255), ALIGN_LEFT);
+            if (b->score) {
+                draw_stars(b->stars, cx + 112, ry + 6, 17);
+                snprintf(t, sizeof(t), "%d%s", b->score, b->fc ? "  FC" : "");
+                font_draw(res.ui, t, cx + cw - 22, ry + 5, 17, b->fc ? RGBA(255, 210, 70, 255) : WHITE, ALIGN_RIGHT);
+            } else
+                font_draw(res.ui, "-", cx + cw - 22, ry + 5, 17, RGBA(110, 110, 118, 255), ALIGN_RIGHT);
+        }
+        if (tour_on || (setlist_at >= 0 && setlist_n > 1)) {
+            if (tour_on)
+                snprintf(t, sizeof(t), "%s%s", tour_boss() ? "Boss battle at " : tour_slot == TOUR_ENCORE ? "Encore at " : "Live at ",
+                         res_venue_title(tour_zone(tour_leg, tour_gig)));
+            else
+                snprintf(t, sizeof(t), "Setlist: song %d of %d", setlist_at + 1, setlist_n);
+            font_draw_fit(res.ui, t, cx + 16, cy + ch - 28, 16, cw - 32, RGBA(255, 200, 120, 255), ALIGN_LEFT);
+        }
+    }
     if (loading) {
         gfx_rect(0, 480, SCREEN_W, 64, RGBA(0, 0, 0, 200));
         font_draw_shadow(res.title, "LOADING", SCREEN_W / 2, 482, 30, RGBA(255, 220, 120, 255), ALIGN_CENTER);
@@ -10983,6 +11030,12 @@ int main(void)
         arcade_mode = true;
         cfg.arcade = atoi(getenv("GHV_ARCADE")) == 5 ? 2 : 1;
         game_set_arcade(cfg.arcade);
+    }
+    if (getenv("GHV_GOALS")) {
+        // tests: three Crowd Goals on the song, as a Tour run sets them
+        static const int k[3] = {2, 0, 1};
+        static const float sh[3] = {0.3f, 0.05f, 0.5f};
+        game_set_goals(3, k, sh, NULL, NULL);
     }
     if (getenv("GHV_SONG")) {
         // tests: straight into a song (GHV_SONG=index, GHV_PART, GHV_DIFF)

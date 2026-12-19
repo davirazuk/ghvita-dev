@@ -7710,8 +7710,10 @@ static void draw_run_goal(void)
 {
     if (!rgoal.n || G.sing || duo.on || plat_below() > 0)
         return;
-    const float w = 230, x = SCREEN_W - w - 12;
-    float y = 290 - rgoal.n * 30;
+    // (Stage Tour's: rounded dark cards on the right, the goal in the middle, a gold bar and how far along; done, a blue
+    // strip across its foot reading DONE!)
+    const float w = 250, x = SCREEN_W - w - 14;
+    float y = 330 - rgoal.n * 36;
     if (rgoal.where[0])
         font_draw_shadow(res.ui, rgoal.where, x + w, y - 22, 15, RGBA(220, 215, 205, 255), ALIGN_RIGHT);
     for (int k = 0; k < rgoal.n; k++) {
@@ -7720,23 +7722,27 @@ static void draw_run_goal(void)
         rgoal_state(k, &have, &need, &met, &lost);
         char t[80];
         game_goal_text(k, t, sizeof(t));
-        float h = 56;
-        gfx_rect(x, y, w, h, met ? RGBA(20, 80, 170, 225) : RGBA(14, 16, 22, 210));
-        gfx_rect(x, y, w, 2, met ? RGBA(120, 190, 255, 255) : lost ? RGBA(230, 70, 60, 255) : RGBA(90, 92, 100, 255));
-        font_draw_fit(res.ui, t, x + w / 2, y + 5, 15, w - 16, WHITE, ALIGN_CENTER);
-        if (met)
-            font_draw_shadow(res.title, "DONE!", x + w - 10, y + 24, 24, WHITE, ALIGN_RIGHT);
-        else {
+        float h = 64;
+        gfx_card(x, y, w, h, 8, RGBA(20, 22, 28, 215), RGBA(10, 11, 14, 215), met ? RGBA(90, 170, 255, 200) : lost ? RGBA(230, 80, 60, 160)
+                                                                                                                  : RGBA(255, 255, 255, 26));
+        font_draw_fit(res.ui, t, x + w / 2, y + 7, 16, w - 20, met ? RGBA(230, 236, 245, 255) : WHITE, ALIGN_CENTER);
+        if (met) {
+            gfx_round_rect(x, y + 30, w, h - 30, 8, RGBA(40, 130, 240, 245), RGBA(24, 96, 210, 245));
+            gfx_rect(x, y + 30, w, 8, RGBA(40, 130, 240, 245));
+            font_draw_shadow(res.title, "DONE!", x + w - 12, y + 34, 26, WHITE, ALIGN_RIGHT);
+        } else {
             float f = need > 0 ? (float)have / need : 0;
             if (rgoal.kind[k] == RG_MISSES)
                 f = 1 - (float)have / (need + 1);
             f = f < 0 ? 0 : f > 1 ? 1 : f;     // (20 misses of 4 ran the bar off the screen's left)
-            gfx_rect(x + 10, y + 28, w - 20, 9, RGBA(40, 42, 48, 255));
-            gfx_rect(x + 10, y + 28, (w - 20) * f, 9, lost ? RGBA(200, 60, 50, 255) : RGBA(250, 190, 60, 255));
+            gfx_round_rect(x + 12, y + 32, w - 24, 10, 3, RGBA(0, 0, 0, 200), RGBA(20, 20, 24, 220));
+            if (f > 0)
+                gfx_round_rect(x + 13, y + 33, (w - 26) * f, 8, 3, lost ? RGBA(230, 80, 60, 255) : RGBA(255, 200, 60, 255),
+                               lost ? RGBA(170, 40, 30, 255) : RGBA(225, 140, 30, 255));
             snprintf(t, sizeof(t), "%d/%d", have > need && rgoal.kind[k] != RG_MISSES ? need : have, need);
-            font_draw(res.ui, t, x + w - 10, y + 39, 13, lost ? RGBA(255, 130, 110, 255) : RGBA(220, 220, 225, 255), ALIGN_RIGHT);
+            font_draw(res.ui, t, x + w - 12, y + 45, 14, lost ? RGBA(255, 130, 110, 255) : RGBA(225, 225, 230, 255), ALIGN_RIGHT);
         }
-        y += h + 6;
+        y += h + 8;
     }
     // the boss's card as the song starts
     if (rgoal.card[0] && G.t < 4) {
@@ -12950,30 +12956,29 @@ static void draw_song_top(void)
             part = hi > lo ? (float)((G.score - lo) / (hi - lo)) : 0;
             part = part < 0 ? 0 : part > 1 ? 1 : part;
         }
-        float right = SCREEN_W - 14, sz = 26, x0 = right - 5 * (sz + 4), y0 = 30;
-        gfx_rect(x0 - 10, y0 - 6, right - x0 + 16, sz + 34, RGBA(0, 0, 0, 90));
-        const Sprite * off = atlas_get(res.hud, "hud_star_off"), * on = atlas_get(res.hud, st >= 6 ? "hud_star_gold" : "hud_star_on");
-        for (int k = 0; k < 5; k++) {
-            float x = x0 + k * (sz + 4);
-            gfx_sprite(off, x, y0, sz, sz, WHITE);
-            gfx_sprite(on, x, y0, sz, sz, RGBA(255, 255, 255, 60));     // (the empty ones read as stars, not holes)
-            if (k < st || st >= 6)
-                gfx_sprite(on, x, y0, sz, sz, WHITE);
-            else if (k == st && part > 0)
-                gfx_sprite_uv(on, x, y0, sz * part, sz, 0, 0, part, 1, RGBA(255, 255, 255, 200));
-        }
+        // (Stage Tour's: a dark rounded panel, the song's time as a cyan bar and what's left of it, the next star as a gold
+        // bar, a star and how many you have)
+        float pw = 290, ph = 60, px = SCREEN_W - pw - 14, py = 14;
+        gfx_card(px, py, pw, ph, 10, RGBA(14, 16, 22, 190), RGBA(8, 9, 12, 190), RGBA(255, 255, 255, 20));
         float f = (float)(G.t / len);
         f = f < 0 ? 0 : f > 1 ? 1 : f;
-        float by = y0 + sz + 8, bw = right - x0 - 52;
-        gfx_rect(x0, by, bw, 5, RGBA(255, 255, 255, 50));
-        gfx_rect(x0, by, bw * f, 5, RGBA(120, 220, 255, 230));
+        float bx = px + 12, bw = pw - 86;
+        for (int row = 0; row < 2; row++) {
+            float by = py + 14 + row * 22, v = row ? (st >= 5 ? 1 : part) : f;
+            uint32_t c0 = row ? RGBA(255, 200, 60, 255) : RGBA(90, 220, 255, 255), c1 = row ? RGBA(220, 140, 30, 255) : RGBA(40, 150, 220, 255);
+            gfx_round_rect(bx, by, bw, 8, 4, RGBA(0, 0, 0, 160), RGBA(30, 32, 38, 200));
+            gfx_round_rect(bx + 1, by + 1, (bw - 2) * v, 6, 3, c0, c1);
+            gfx_round_rect(bx + (bw - 2) * v - 1, by - 3, 3, 14, 1, WHITE, RGBA(220, 220, 230, 255));
+        }
         int left = (int)(len - (G.t > 0 ? G.t : 0) + 0.5);
         char tl[16];
-        snprintf(tl, sizeof(tl), "%d:%02d", left / 60, left % 60);
-        font_draw_shadow(res.ui, tl, right, by - 7, 18, WHITE, ALIGN_RIGHT);
+        snprintf(tl, sizeof(tl), "%02d:%02d", left / 60, left % 60);
+        font_draw_shadow(res.ui, tl, px + pw - 12, py + 6, 18, WHITE, ALIGN_RIGHT);
+        gfx_sprite(atlas_get(res.hud, st >= 6 ? "hud_star_gold" : "hud_star_on"), px + pw - 66, py + 30, 22, 22, WHITE);
+        snprintf(tl, sizeof(tl), "%d", st > 5 ? 5 : st);
+        font_draw_shadow(res.ui, tl, px + pw - 14, py + 28, 24, WHITE, ALIGN_RIGHT);
     }
     draw_run_goal();
-    draw_arc_call();
     // held upright only the picture's middle shows: what goes by its sides goes by the screen's
     // the song's card at the start
     if (G.t < 4.5 && !G.sing && upright_view) {
@@ -13280,7 +13285,7 @@ static void st_rail_meter(const float a[2], const float b[2], float side, float 
             c = i < n * 0.3f ? RGBA(235, 50, 45, 255) : i < n * 0.55f ? RGBA(250, 200, 45, 255) : i < n * 0.8f ? RGBA(80, 215, 80, 255)
                                                                                                         : RGBA(70, 190, 255, 255);
         else
-            c = sp_on ? RGBA(255, 235, 150, 255) : i < n * 0.6f ? RGBA(255, 120, 40, 255) : RGBA(255, 170, 60, 255);
+            c = sp_on ? RGBA(180, 245, 255, 255) : i < n * 0.6f ? RGBA(40, 175, 220, 255) : RGBA(70, 215, 235, 255);
         bool lit = level * n > i + 0.5f;
         if (!lit)
             c = RGBA(((c & 255) / 7) + 16, ((c >> 8 & 255) / 7) + 16, ((c >> 16 & 255) / 7) + 18, 255);
@@ -13289,7 +13294,7 @@ static void st_rail_meter(const float a[2], const float b[2], float side, float 
     }
     // the icon at its foot: the crowd's paw print (left), Stage Power's flame (right)
     float ix = a[0] + side * (w * 0.5f + 4), iy = a[1] + 22;
-    uint32_t ic = rock ? RGBA(90, 230, 120, 255) : RGBA(255, 140, 60, 255);
+    uint32_t ic = rock ? RGBA(90, 230, 120, 255) : RGBA(255, 150, 60, 255);
     gfx_rect(ix - 9, iy - 8, 18, 16, RGBA(20, 21, 26, 240));
     if (rock) {
         gfx_rect(ix - 3, iy - 1, 6, 5, ic);
@@ -13357,7 +13362,8 @@ static void draw_hud_st(void)
     {
         int m = multiplier();
         float cx = lx + dx * 0.36f - 34, cy = ly + dy * 0.36f, r = 21;
-        uint32_t rc = G.sp_active ? RGBA(255, 220, 110, 255) : m >= 4 ? RGBA(255, 210, 80, 255) : RGBA(110, 200, 255, 255);
+        uint32_t rc = G.sp_active ? RGBA(120, 230, 255, 255) : RGBA(235, 60, 140, 255);
+        uint32_t lcd = RGBA(205, 235, 70, 255);
         const int seg = 20;
         int per = 10, into = m >= 4 ? per : G.streak % per;
         for (int a = 0; a < seg; a++) {
@@ -13384,8 +13390,8 @@ static void draw_hud_st(void)
         float dw = 9, dh = 15, tot = (float)strlen(t) * (dw + 2) + 7;
         float x0 = cx - tot / 2;
         for (int c = 0; t[c]; c++)
-            st_digit(x0 + c * (dw + 2), cy - dh / 2, dw, dh, t[c] - '0', rc);
-        font_draw(res.ui, "x", x0 + strlen(t) * (dw + 2), cy - 6, 13, rc, ALIGN_LEFT);
+            st_digit(x0 + c * (dw + 2), cy - dh / 2, dw, dh, t[c] - '0', lcd);
+        font_draw(res.ui, "x", x0 + strlen(t) * (dw + 2), cy - 6, 13, lcd, ALIGN_LEFT);
     }
 }
 
@@ -13695,45 +13701,12 @@ vocal_strip_done:
         }
     }
     // messages
-    if (G.popup[0] && G.t - G.popup_t < 2.0) {
-        // a band across the highway: a dark ribbon fading out at its ends, gold hairlines that sweep open, the words
-        // easing in; "N NOTE STREAK!" as a big number and a small label
+    if (G.popup[0] && G.t - G.popup_t < 2.0 && !(G.arcade || cfg.hud_style == 1)) {      // (Stage Tour's HUD has none)
         float a = (float)(G.t - G.popup_t);
         float alpha = a < 1.5f ? 1 : (2.0f - a) / 0.5f;
-        float open = a < 0.22f ? a / 0.22f : 1;
-        open = 1 - (1 - open) * (1 - open) * (1 - open);
-        float k = upright_view ? 0.72f : 1, cy = upright_view ? 214 : 168;
-        int num = 0;
-        char label[64] = "";
-        bool streak = sscanf(G.popup, "%d NOTE STREAK%63[!]", &num, label) == 2;
-        const char * words = G.popup;
-        float bw = (streak ? 360 : font_width(res.title, G.popup, 38 * k) + 120) * open, bh = (streak ? 74 : 56) * k;
-        float bx = mid_x - bw / 2, by = cy - bh / 2;
-        for (int side = 0; side < 2; side++) {
-            float hx = side ? mid_x : bx, hw = bw / 2;
-            uint32_t c0 = side ? RGBA(8, 8, 12, (int)(200 * alpha)) : RGBA(8, 8, 12, 0), c1 = side ? RGBA(8, 8, 12, 0) : RGBA(8, 8, 12, (int)(200 * alpha));
-            gfx_tex(NULL);
-            const float q[4][3] = {{hx, by, 0}, {hx + hw, by, 0}, {hx + hw, by + bh, 0}, {hx, by + bh, 0}};
-            const float uv[4][2] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
-            const uint32_t cc[4] = {c0, c1, c1, c0};
-            gfx_quad(q, uv, cc);
-            uint32_t g0 = side ? RGBA(255, 210, 110, (int)(230 * alpha)) : RGBA(255, 210, 110, 0), g1 = side ? RGBA(255, 210, 110, 0) : RGBA(255, 210, 110, (int)(230 * alpha));
-            for (int line = 0; line < 2; line++) {
-                float ly = line ? by + bh - 2 : by;
-                const float l[4][3] = {{hx, ly, 0}, {hx + hw, ly, 0}, {hx + hw, ly + 2, 0}, {hx, ly + 2, 0}};
-                const uint32_t lc[4] = {g0, g1, g1, g0};
-                gfx_quad(l, uv, lc);
-            }
-        }
-        float ta = alpha * (a < 0.12f ? 0 : a < 0.3f ? (a - 0.12f) / 0.18f : 1);
-        float rise = a < 0.3f ? (0.3f - a) * 30 : 0;
-        if (streak) {
-            char n[16];
-            snprintf(n, sizeof(n), "%d", num);
-            font_draw_shadow(res.title, n, mid_x, by + 2 * k + rise, 44 * k, with_alpha(RGBA(255, 222, 120, 255), ta), ALIGN_CENTER);
-            font_draw(res.ui, "NOTE STREAK", mid_x, by + bh - 24 * k + rise, 17 * k, with_alpha(RGBA(235, 235, 240, 255), ta), ALIGN_CENTER);
-        } else
-            font_draw_shadow(res.title, words, mid_x, cy - 22 * k + rise, 38 * k, with_alpha(RGBA(255, 228, 140, 255), ta), ALIGN_CENTER);
+        float sz = (44 + (a < 0.15f ? (0.15f - a) * 80 : 0)) * (upright_view ? 0.72f : 1);
+        font_draw_shadow(res.title, G.popup, mid_x, upright_view ? 200 : 150, sz, with_alpha(RGBA(255, 225, 120, 255), alpha),
+                         ALIGN_CENTER);
     }
     // a solo in progress
     const Part * p = G.part;

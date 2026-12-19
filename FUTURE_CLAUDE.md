@@ -2548,3 +2548,13 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
   the name, a bar running out over that part's stretch (G.call_part/call_t/call_end, set at the hand-over).
 - Every popup restyled: a dark band across the highway fading at its ends, gold hairlines sweeping open, the words
   easing in; "N NOTE STREAK!" as a big number over a small "NOTE STREAK".
+- Stage Tour HUD matched to the user's own recording (~/Videos/stagetour-rec, frames at 400 s / 30 s): the corner a
+  rounded panel with a cyan time bar + mm:ss and a gold next-star bar + a star and the count; Crowd Goals rounded cards
+  (text centred, gold bar, x/y; done: a blue strip with DONE!); the dial's ring magenta, its number LCD yellow-green;
+  Star Power's meter teal. No popups under it (Stage Tour has none); the part callout card dropped (user: "new popup
+  is even worse"); the GH HUD's popup back to the old text. GHV_GOALS=1: tests put 3 goals on a song.
+- Still in the recording, not done: the run's pedals as big icon tiles across the top, the consumables as tiles at
+  the left (Stage Tour's look in a run); its store/progress screens (navy, clean) for the Tour screens.
+- GET READY lobby redone: a bigger rounded road case (steps Instrument > Difficulty > Ready, a big title, 6 rows of
+  28 px, stars per difficulty), the song's card at the right (cover, album, length, your best on each difficulty), the
+  join slots as cards.
