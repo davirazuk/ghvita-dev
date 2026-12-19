@@ -2645,3 +2645,12 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
   half the single Yellows became Red+Blue chords (lo 1, hi 3). Measured (Expert): 505 chords 91 -> 35, false
   repeats gone; bot full combos on Psychosocial, 505, Plug In Baby. (GHV_HUMAN can't play 4-Lane: it presses the
   5-lane keys - a test tool limit, the old code fails it too.)
+- Stage Tour look, highway and notes (user: notes bad in shape, size, colours, sustains; "nothing like it"): notes redrawn
+  to Stage Tour's measured proportions (fractions of the width: silver base 0.11 tall, colour band 0.94 wide 0.15 tall
+  bright at its top with a dark line under, white cap 0.59 wide; whole 0.48 as tall as wide), Star Power phrases' band
+  a flame swirl (k 5), laid 0.78 lane wide and 1.13 tall; sustains slim tubes (0.085 half-width) with a near-white core
+  and a narrower glow, no whitening; keys 1.3 deep; meter rails 0.24 (were 0.46, "huge"); rail icons a minimum size.
+- Song start with the Stage Tour look: no second row of keycaps under its keyed pads; the Arcade hint at 40% of the
+  height (it sat on the plates); no venue poster in the corner with Stage Tour's HUD (it covered the bars).
+- NEXT (user's picks): menus - the GH style (Classic) a mix of World Tour's leather/gold and modern GH (dark,
+  cinematic, glowing); the Stage Tour style like Stage Tour's.

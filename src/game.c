@@ -11571,21 +11571,22 @@ static void draw_sustains(void)
             if (!(n->frets & (1 << l)))
                 continue;
             bool open = l == LANE_OPEN;
-            float x = open ? 0 : lane_x(l), w = open ? 1.6f : 0.13f;
+            float x = open ? 0 : lane_x(l), w = open ? 1.6f : st_look() ? 0.085f : 0.13f;     // (Stage Tour's: a slim tube)
             uint32_t col = open ? lane_colour[6] : lane_colour[lane_art(l)];
             if (G.sp_active || (G.phrase[i] >= 0 && G.phrase_ok[G.phrase[i]]))
                 col = lane_colour[5];
             if (dead)
                 col = RGBA(100, 100, 110, 200);
             uint32_t glow_c = col;
-            if (!dead && active)
+            if (!dead && active && !st_look())
                 col = RGBA(((col & 0xFF) + 255) / 2, (((col >> 8) & 0xFF) + 255) / 2, (((col >> 16) & 0xFF) + 255) / 2, 255);
             // whammy shakes it
             if (active) {
                 // a held note burns: a wide glow round the beam, breathing with the song's beat, in the note's own colour
-                float breath = 0.32f + 0.1f * sinf(t * 14);
+                float breath = (st_look() ? 0.2f : 0.32f) + 0.1f * sinf(t * 14);
+                float gw = st_look() ? 2.2f : 3.2f;
                 gfx_blend(BLEND_ADD);
-                flat(x - w * 3.2f, x + w * 3.2f, z0, z_end, 0.011f, atlas_get(res.game, "glow"), 0, 1,
+                flat(x - w * gw, x + w * gw, z0, z_end, 0.011f, atlas_get(res.game, "glow"), 0, 1,
                      with_alpha(glow_c, breath), with_alpha(glow_c, breath));
                 gfx_blend(BLEND_ALPHA);
                 w *= 1.3f;
@@ -11599,6 +11600,13 @@ static void draw_sustains(void)
                 float wob = amp * sinf(za * 2.6f + t * 25);
                 flat(x - w + wob, x + w + wob, za, zb, 0.012f, beam, 0, 1, with_alpha(col, fade(za)),
                      with_alpha(col, fade(zb)));
+            }
+            if (st_look() && !open && !dead) {
+                // the tube's lit core, a third of its width, near white (its colour round it)
+                uint32_t core = RGBA(((glow_c & 0xFF) + 3 * 255) / 4, (((glow_c >> 8) & 0xFF) + 3 * 255) / 4,
+                                     (((glow_c >> 16) & 0xFF) + 3 * 255) / 4, 255);
+                flat(x - w * 0.33f, x + w * 0.33f, z0, z_end, 0.013f, NULL, 0, 1, with_alpha(core, fade(z0) * 0.9f),
+                     with_alpha(core, fade(z_end) * 0.9f));
             }
         }
     }
@@ -11706,7 +11714,7 @@ static void draw_cups(bool caps)
             bool held = G.held & (1 << l);
             const Sprite * pad = st_pad(lane_art(l), held);
             if (pad && (!caps || held))
-                lay_cup(lane_x(l), caps ? 0.02f : 0.015f, 0, 1.0f, 1.04f, pad, WHITE);
+                lay_cup(lane_x(l), caps ? 0.02f : 0.015f, 0, 1.0f, 1.3f, pad, WHITE);
         }
         return;
     }
@@ -11903,9 +11911,12 @@ static const Sprite * arc_gem(int c)
             float cr = (lc & 255) / 255.0f, cg = (lc >> 8 & 255) / 255.0f, cb = (lc >> 16 & 255) / 255.0f;
             if (k == 5)
                 cr = 0.45f, cg = 0.88f, cb = 1.0f;
-            // three tiers seen from above and in front, as Stage Tour's (its footage, close): a silver base disc, a band
-            // of the colour, glossy, a white cap on top; each a short cylinder (a side, its top an ellipse)
-            const float tw[3] = {58, 50, 29}, tt[3] = {37, 26, 16}, th[3] = {7, 10, 7}, try_[3] = {15, 13, 8};
+            // Stage Tour's note, measured on its footage (fractions of the note's width): a silver base the full width,
+            // 0.11 of it tall; a band of the colour 0.94 wide, 0.15 tall, bright along its top, darker down it, a dark
+            // line under it; a white cap 0.59 wide, its top a shallow ellipse, its side short. Whole, 0.48 as tall as
+            // wide. Star Power's notes (k 5): the band a swirl of flame, orange into yellow, as its phrases' are
+            // tiers: 0 base, 1 band, 2 cap - half-width, the top ellipse's centre, the side's height, the ellipse's half-height
+            const float tw[3] = {58, 54, 34}, tt[3] = {34, 16, 9}, th[3] = {12, 18, 6}, try_[3] = {12, 11, 7};
             for (int y = 0; y < 64; y++)
                 for (int x = 0; x < 128; x++) {
                     float acc[4] = {0, 0, 0, 0};
@@ -11913,46 +11924,53 @@ static const Sprite * arc_gem(int c)
                         for (int sx = 0; sx < 4; sx++) {
                             float fx = x + (sx + 0.5f) / 4, fy = y + (sy + 0.5f) / 4, dx = fx - 64;
                             float r = 0, g = 0, b = 0, al = 0;
-                            // the top tier first (it hides what's under it)
                             for (int tier = 2; tier >= 0 && al == 0; tier--) {
                                 float w = tw[tier], t0 = tt[tier], h = th[tier], ry = try_[tier];
                                 if (fabsf(dx) > w)
                                     continue;
-                                float u = dx / w, ey = ry * sqrtf(fmaxf(0, 1 - u * u));      // the ellipse's half-height here
+                                float u = dx / w, ey = ry * sqrtf(fmaxf(0, 1 - u * u));
                                 bool top = fy >= t0 - ey && fy <= t0 + ey;
                                 bool side = fy > t0 && fy <= t0 + h + ey;
                                 if (!top && !side)
                                     continue;
-                                float lite = 0.75f + 0.25f * sqrtf(fmaxf(0, 1 - u * u)) - 0.12f * u;   // (the light from the left)
-                                if (top) {
-                                    float v = (fy - (t0 - ey)) / fmaxf(1, 2 * ey);                    // 0 far edge .. 1 near
-                                    if (tier == 2)
-                                        r = g = b = fminf(1, 0.9f + 0.1f * (1 - v) - 0.05f * u);
-                                    else if (tier == 1)
-                                        r = fminf(1, cr * 1.15f + 0.12f), g = fminf(1, cg * 1.15f + 0.12f), b = fminf(1, cb * 1.15f + 0.12f);
+                                float round = sqrtf(fmaxf(0, 1 - u * u));          // (the side's curve: lit across its front)
+                                if (top && (tier == 2 || !(fy > t0))) {
+                                    float v = (fy - (t0 - ey)) / fmaxf(1, 2 * ey);
+                                    if (tier == 2) {
+                                        r = g = b = 0.93f - 0.1f * v - 0.04f * u;
+                                        if (fy > t0 + ey - 1.3f)
+                                            r = g = b = 0.62f;                       // (the cap's front edge)
+                                    } else if (tier == 1)
+                                        r = fminf(1, cr * 1.1f + 0.15f), g = fminf(1, cg * 1.1f + 0.15f), b = fminf(1, cb * 1.1f + 0.15f);
                                     else
-                                        r = g = b = 0.8f - 0.1f * v;
-                                    if (fabsf(fy - (t0 - ey)) < 1.2f || fabsf(fy - (t0 + ey)) < 1.2f)
-                                        r *= 0.75f, g *= 0.75f, b *= 0.75f;                          // (its rim)
+                                        r = g = b = 0.86f;
                                 } else {
-                                    float v = (fy - t0) / (h + ry);                                    // down the side
+                                    float v = (fy - t0) / (h + ey);                    // 0 its top .. 1 its foot
+                                    float lite = 0.72f + 0.28f * round - 0.08f * u;
                                     if (tier == 2)
-                                        r = g = b = (0.78f - 0.25f * v) * lite;
+                                        r = g = b = (0.8f - 0.25f * v) * lite;
                                     else if (tier == 1) {
-                                        float spec = expf(-((v - 0.22f) * (v - 0.22f)) / 0.006f) * 0.55f;   // a glossy stripe
-                                        r = fminf(1, cr * (0.95f - 0.45f * v) * lite + spec);
-                                        g = fminf(1, cg * (0.95f - 0.45f * v) * lite + spec);
-                                        b = fminf(1, cb * (0.95f - 0.45f * v) * lite + spec);
+                                        float cr2 = cr, cg2 = cg, cb2 = cb;
+                                        if (k == 5) {
+                                            // flame: diagonal swirls of yellow through orange
+                                            float f = 0.5f + 0.5f * sinf(fx * 0.22f + fy * 0.5f + 2.2f * sinf(fx * 0.09f));
+                                            cr2 = 1.0f, cg2 = 0.42f + 0.45f * f, cb2 = 0.05f + 0.15f * f;
+                                        }
+                                        float shade = v < 0.28f ? 1.15f : 1.05f - 0.55f * (v - 0.28f) / 0.72f;
+                                        r = fminf(1, cr2 * shade * lite + (v < 0.2f ? 0.18f * (1 - v / 0.2f) : 0));
+                                        g = fminf(1, cg2 * shade * lite + (v < 0.2f ? 0.18f * (1 - v / 0.2f) : 0));
+                                        b = fminf(1, cb2 * shade * lite + (v < 0.2f ? 0.18f * (1 - v / 0.2f) : 0));
+                                        if (v > 0.92f)
+                                            r *= 0.25f, g *= 0.25f, b *= 0.25f;              // (the dark line under it)
                                     } else
-                                        r = g = b = (0.72f - 0.42f * v) * lite;
+                                        r = g = b = (0.9f - 0.45f * v) * lite + (v < 0.15f ? 0.06f : 0);
                                 }
                                 al = 1;
                             }
                             if (al == 0) {
-                                // its shadow on the board under the base
-                                float u = dx / 62, e = u * u + ((fy - 47) / 15) * ((fy - 47) / 15);
+                                float u = dx / 62, e = u * u + ((fy - 54) / 9) * ((fy - 54) / 9);
                                 if (e < 1)
-                                    r = g = b = 0, al = 0.35f * (1 - e);
+                                    r = g = b = 0, al = 0.4f * (1 - e);          // (its shadow on the board)
                             }
                             acc[0] += r * al, acc[1] += g * al, acc[2] += b * al, acc[3] += al;
                         }
@@ -12039,8 +12057,10 @@ static void draw_gems(void)
                 snprintf(name, sizeof(name), "gem_%s_%d", look, c);
             // a soft shadow lifts the gem off the board art; a touch larger than before
             const Sprite * gem = atlas_get(res.game, name);
-            if (st_look() && arc_gem(c))
-                gem = arc_gem(c);           // (Arcade: Stage Tour's buttons, Star Power's turning to its blue)
+            if (st_look() && arc_gem(c)) {
+                gem = arc_gem(c);           // (Stage Tour's buttons, its phrases' flame bands)
+                gw *= 0.78f, gh *= 1.13f;   // (its shape: about two thirds of a lane, about half as tall as wide on the screen)
+            }
             static const float sizes[3] = {0.9f, 1, 1.14f};
             float k = sizes[cfg.note_size];
             gw *= k;
@@ -12287,7 +12307,7 @@ static void draw_keys(void)
         const int * fk = G.arcade || (!cfg.strum && cfg.touch_frets == 1) ? fk2 : fk1;
         static const int arc4[4] = {0, 1, 3, 4};
         float a = G.t < 3.5 ? 1 : (float)(4.5 - G.t);
-        for (int lane = 0; lane < G.lanes && lane < 5 && a > 0; lane++) {
+        for (int lane = 0; lane < G.lanes && lane < 5 && a > 0 && !st_look(); lane++) {     // (Stage Tour's look: on its pads)
             int src = lefty_now() ? G.lanes - 1 - lane : lane;
             if (G.arcade && G.lanes == 4)
                 src = arc4[src];        // (4-Lane: A S | K L)
@@ -12307,7 +12327,7 @@ static void draw_keys(void)
             const char * k = keymap_key_name(KM_STAR), * l1 = "No strum: just press the frets", * l2 = "Star Power";
             float wsum = font_width(res.ui, l1, 18) + 22 + fmaxf(rowh, font_width(res.ui, k, rowh * 0.62f) + rowh * 0.5f) + 6 +
                          font_width(res.ui, l2, 18);
-            float kx = SCREEN_W / 2 - wsum / 2, ky = SCREEN_H * 0.52f;
+            float kx = SCREEN_W / 2 - wsum / 2, ky = SCREEN_H * 0.4f;     // (over the plates at 0.52)
             gfx_rect(kx - 12, ky - 8, wsum + 24, rowh + 16, with_alpha(RGBA(0, 0, 0, 170), a));
             font_draw_shadow(res.ui, l1, kx, ky + 3, 18, with_alpha(RGBA(255, 220, 140, 255), a), ALIGN_LEFT);
             kx += font_width(res.ui, l1, 18) + 22;
@@ -12322,7 +12342,7 @@ static void draw_keys(void)
             float wsum = 0;
             for (int q = 0; q < 3; q++)
                 wsum += fmaxf(rowh, font_width(res.ui, k3[q], rowh * 0.62f) + rowh * 0.5f) + 6 + font_width(res.ui, l3[q], 18) + (q < 2 ? 18 : 0);
-            float kx = SCREEN_W / 2 - wsum / 2, ky = SCREEN_H * 0.52f;
+            float kx = SCREEN_W / 2 - wsum / 2, ky = SCREEN_H * 0.4f;     // (over the plates at 0.52)
             gfx_rect(kx - 12, ky - 8, wsum + 24, rowh + 16, with_alpha(RGBA(0, 0, 0, 170), a));
             for (int q = 0; q < 3; q++) {
                 kx += ui_keycap(k3[q], kx, ky, rowh, a) + 6;
@@ -13169,7 +13189,7 @@ static void draw_song_top(void)
                     }
                 }
             }
-            if (poster) {
+            if (poster && cfg.hud_style != 1) {     // (Stage Tour's HUD has its bars in that corner)
                 float px = SCREEN_W - 196 + 560 * (1 - in) * (1 - in) * (1 - in);
                 gfx_rect(px - 5, 52 - 5, 180 + 10, 180 + 10, RGBA(0, 0, 0, (int)(170 * a)));
                 const Sprite ps = sprite_whole(poster);
@@ -13456,7 +13476,7 @@ static void st_wquad(float x0, float x1, float z0, float z1, uint32_t c_near, ui
 // Stage Tour's rail on one side of the board (side -1 left, 1 right), laid in the highway's own space so it follows any
 // camera: gunmetal the whole way up, a light lip outside, the meter set into its lower part as thin bars lit to `level`
 // (the crowd's colours, or Stage Power's teal), an icon on a tile at its foot
-#define ST_RAIL_W 0.46f
+#define ST_RAIL_W 0.24f
 static void st_rail(float side, float zfar, float level, bool rock, bool sp_on)
 {
     float e = side * HALF_W, o = side * (HALF_W + ST_RAIL_W);
@@ -13464,7 +13484,7 @@ static void st_rail(float side, float zfar, float level, bool rock, bool sp_on)
     float z0 = -0.5f, z1 = zfar;
     st_wquad(lo, hi, z0, z1, RGBA(58, 61, 70, 250), RGBA(36, 38, 44, 200));
     // the lips: light outside, dark where it meets the board
-    float lip = 0.045f;
+    float lip = 0.03f;
     if (side < 0) {
         st_wquad(o, o + lip, z0, z1, RGBA(170, 176, 188, 250), RGBA(110, 114, 124, 160));
         st_wquad(e - lip, e, z0, z1, RGBA(18, 19, 22, 250), RGBA(18, 19, 22, 160));
@@ -13473,7 +13493,7 @@ static void st_rail(float side, float zfar, float level, bool rock, bool sp_on)
         st_wquad(e, e + lip, z0, z1, RGBA(18, 19, 22, 250), RGBA(18, 19, 22, 160));
     }
     // the meter's well, then its bars
-    float m0 = side < 0 ? o + 0.1f : e + 0.08f, m1 = side < 0 ? e - 0.08f : o - 0.1f;
+    float m0 = side < 0 ? o + 0.05f : e + 0.04f, m1 = side < 0 ? e - 0.04f : o - 0.05f;
     float mz0 = 0.0f, mz1 = zfar * 0.6f;
     st_wquad(m0 - 0.02f, m1 + 0.02f, mz0 - 0.03f, mz1 + 0.03f, RGBA(12, 13, 16, 255), RGBA(12, 13, 16, 230));
     const int n = 44;
@@ -13494,6 +13514,8 @@ static void st_rail(float side, float zfar, float level, bool rock, bool sp_on)
     float s = fabsf(bx - ax) * 0.95f, ix = (ax + bx) / 2, iy = (ay + by) / 2;
     if (s < 6)
         return;
+    if (s < SCREEN_W * 0.027f)
+        s = SCREEN_W * 0.027f;             // (the rail's slim now: the icon keeps a size to read)
     gfx_round_rect(ix - s / 2, iy - s / 2, s, s, s * 0.2f, RGBA(30, 31, 36, 245), RGBA(18, 19, 22, 245));
     if (rock) {
         uint32_t ic = RGBA(70, 220, 110, 255);
@@ -13737,7 +13759,7 @@ vocal_strip_done:
             float x, y;
             project(lane_x(lane), 0.02f, 0, &x, &y);
             hud_local(&x, &y);
-            font_draw_fit(res.ui, k, x, y - fs * 0.95f, fs, fabsf(x1 - x0) * 0.6f, RGBA(235, 238, 245, 220), ALIGN_CENTER);
+            font_draw_fit(res.ui, k, x, y - fs * 0.58f, fs, fabsf(x1 - x0) * 0.6f, RGBA(235, 238, 245, 220), ALIGN_CENTER);
         }
     }
     if ((cfg.hud_style == 1) && !duo.on && plat_below() <= 0 && !G.vocal)
