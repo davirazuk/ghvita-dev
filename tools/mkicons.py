@@ -1,158 +1,232 @@
 #!/usr/bin/env python3
-"""Stage Dive's icons: the Guitar Hero wordmark (assets/raw/logo.rgba, the game's own title logo) over a dark stage
-with warm spotlights, plain STAGE DIVE under it (no ribbon, no sticker, no World Tour).
+# The Tour's icons (pedals, consumables): bold white line art with a dark outline, Stage Tour's way, drawn at 4x and
+# scaled down, packed 8 to the row in 128px cells, written as src/run_icons.h (a PNG in bytes, so every platform's
+# build has it without a new asset file). Run: python3 tools/mkicons.py
+import io, math, os
+from PIL import Image, ImageDraw, ImageFilter
 
-    python3 tools/mkicons.py <a bold display .ttf (Anton)> [out dir, default vita/icons]
-
-Writes icon_512.png (the master: Android's launcher sizes and Linux's 256 come from it), ghvita.ico (Windows),
-and the Vita's
-icon0.png (128), livearea/bg.png (840x500) and livearea/startup.png (280x158). The workflows put these over the
-carried ones."""
-import os
-import struct
-import sys
-
-from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
-
-ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
+CELL, SS = 128, 4
+S = CELL * SS
+W = 9 * SS           # the stroke
+ORDER = ['overdrive', 'compressor', 'fuzz', 'wah', 'delay', 'chorus', 'tuner', 'noisegate', 'phaser', 'octave', 'reverb',
+         'bigmuff', 'talkbox', 'looper', 'metronome', 'sustainer', 'booster', 'feedback',
+         'shield', 'reroll', 'hype', 'secondwind']
 
 
-def raw(name):
-    d = open(os.path.join(ROOT, 'assets', 'raw', name + '.rgba'), 'rb').read()
-    w, h = struct.unpack('<II', d[:8])
-    return Image.frombytes('RGBA', (w, h), d[8:8 + w * h * 4])
+def P(x, y):
+    return (x * S, y * S)
 
 
-def wordmark():
-    """The Guitar Hero part of the title logo, trimmed to what's drawn."""
-    logo = raw('logo')
-    a = logo.getchannel('A')
-    # the logo's own STAGE DIVE line sits under the wordmark: keep the rows above the gap between them
-    rows = [a.crop((0, y, logo.width, y + 1)).getextrema()[1] for y in range(logo.height)]
-    last = max(y for y, v in enumerate(rows) if v > 40)
-    gap_end = last
-    y = last
-    while y > 0 and rows[y] > 40:
-        y -= 1
-    while y > 0 and rows[y] <= 40:
-        y -= 1
-    cut = y + 1 if y > logo.height * 0.5 else logo.height
-    g = logo.crop((0, 0, logo.width, cut))
-    return g.crop(g.getchannel('A').point(lambda v: 255 if v > 20 else 0).getbbox())
+def poly(d, pts, fill=None, width=W):
+    pts = [P(*p) for p in pts]
+    if fill:
+        d.polygon(pts, fill=255)
+    else:
+        d.line(pts + [pts[0]], fill=255, width=width, joint='curve')
 
 
-def stage(w, h, cx, cy):
-    """Near black, a red-brown glow behind the logo, three warm beams from above, a little haze at the floor."""
-    bg = Image.new('RGB', (w, h), (8, 5, 10))
-    glow = Image.new('L', (w, h), 0)
-    ImageDraw.Draw(glow).ellipse((cx - w * 0.62, cy - h * 0.55, cx + w * 0.62, cy + h * 0.55), fill=255)
-    glow = glow.filter(ImageFilter.GaussianBlur(w * 0.18))
-    bg = Image.composite(Image.new('RGB', (w, h), (62, 14, 14)), bg, glow)
-    beams = Image.new('L', (w, h), 0)
-    d = ImageDraw.Draw(beams)
-    for x0, x1, spread, k in ((0.5, 0.5, 0.17, 150), (0.08, 0.30, 0.10, 120), (0.92, 0.70, 0.10, 120)):
-        top = (x0 * w, -h * 0.02)
-        d.polygon([top, ((x1 - spread) * w, h * 1.05), ((x1 + spread) * w, h * 1.05)], fill=k)
-    beams = beams.filter(ImageFilter.GaussianBlur(w * 0.022))
-    # brighter near the lamps, fading down to the floor
-    fade = Image.linear_gradient('L').resize((w, h)).point(lambda v: 255 - v * 0.6)
-    beams = ImageChops.multiply(beams, fade)
-    warm = Image.new('RGB', (w, h), (255, 176, 84))
-    bg = Image.composite(warm, bg, beams.point(lambda v: v * 0.5))
-    # the lamps themselves, at the top edge
-    lamps = Image.new('L', (w, h), 0)
-    ld = ImageDraw.Draw(lamps)
-    for x0 in (0.08, 0.5, 0.92):
-        r = w * 0.03
-        ld.ellipse((x0 * w - r, -r * 0.6, x0 * w + r, r * 1.4), fill=255)
-    lamps = lamps.filter(ImageFilter.GaussianBlur(w * 0.02))
-    bg = Image.composite(Image.new('RGB', (w, h), (255, 236, 200)), bg, lamps)
-    haze = Image.new('L', (w, h), 0)
-    ImageDraw.Draw(haze).rectangle((0, h * 0.78, w, h), fill=90)
-    haze = haze.filter(ImageFilter.GaussianBlur(h * 0.08))
-    bg = Image.composite(Image.new('RGB', (w, h), (60, 24, 20)), bg, haze)
-    # a soft vignette
-    vig = Image.new('L', (w, h), 0)
-    ImageDraw.Draw(vig).ellipse((-w * 0.15, -h * 0.15, w * 1.15, h * 1.15), fill=255)
-    vig = vig.filter(ImageFilter.GaussianBlur(w * 0.12))
-    return Image.composite(bg, Image.new('RGB', (w, h), (0, 0, 0)), vig).convert('RGBA')
+def line(d, pts, width=W):
+    d.line([P(*p) for p in pts], fill=255, width=width, joint='curve')
+    for p in (pts[0], pts[-1]):
+        x, y = P(*p)
+        d.ellipse((x - width / 2, y - width / 2, x + width / 2, y + width / 2), fill=255)
 
 
-def shadowed(layer, blur, offset, alpha=200, glow=None):
-    """A layer with a dark drop shadow under it (and an optional coloured glow)."""
-    a = layer.getchannel('A')
-    out = Image.new('RGBA', layer.size, (0, 0, 0, 0))
-    if glow:
-        g = Image.new('RGBA', layer.size, glow[:3] + (0,))
-        g.putalpha(a.filter(ImageFilter.GaussianBlur(blur * 2)).point(lambda v: min(255, v * glow[3] // 255)))
-        out = Image.alpha_composite(out, g)
-    sh = Image.new('RGBA', layer.size, (0, 0, 0, 0))
-    sh.putalpha(ImageChops.offset(a, offset[0], offset[1]).filter(ImageFilter.GaussianBlur(blur)).point(lambda v: v * alpha // 255))
-    out = Image.alpha_composite(out, sh)
-    return Image.alpha_composite(out, layer)
+def circle(d, cx, cy, r, fill=False, width=W):
+    x, y, rr = cx * S, cy * S, r * S
+    if fill:
+        d.ellipse((x - rr, y - rr, x + rr, y + rr), fill=255)
+    else:
+        d.ellipse((x - rr, y - rr, x + rr, y + rr), outline=255, width=width)
 
 
-def title_text(text, font_path, height, stroke):
-    """STAGE DIVE in gold to orange, a dark edge round it."""
-    f = ImageFont.truetype(font_path, height)
-    l, t, r, b = f.getbbox(text, stroke_width=stroke)
-    w, h = r - l + 4, b - t + 4
-    mask = Image.new('L', (w, h), 0)
-    ImageDraw.Draw(mask).text((-l + 2, -t + 2), text, font=f, fill=255)
-    edge = Image.new('L', (w, h), 0)
-    ImageDraw.Draw(edge).text((-l + 2, -t + 2), text, font=f, fill=255, stroke_width=stroke, stroke_fill=255)
-    grad = Image.new('RGBA', (w, h))
-    for y in range(h):
-        k = y / max(1, h - 1)
-        c = (int(255 - 10 * k), int(222 - 110 * k), int(130 - 105 * k), 255)
-        ImageDraw.Draw(grad).line((0, y, w, y), fill=c)
-    out = Image.new('RGBA', (w, h), (26, 8, 4, 0))
-    out.putalpha(edge)
-    out = Image.alpha_composite(out, Image.composite(grad, Image.new('RGBA', (w, h), (0, 0, 0, 0)), mask))
-    return out
+def arc(d, cx, cy, r, a0, a1, width=W):
+    x, y, rr = cx * S, cy * S, r * S
+    d.arc((x - rr, y - rr, x + rr, y + rr), a0, a1, fill=255, width=width)
+    for a in (a0, a1):
+        px, py = x + math.cos(math.radians(a)) * (rr - width / 2), y + math.sin(math.radians(a)) * (rr - width / 2)
+        d.ellipse((px - width / 2, py - width / 2, px + width / 2, py + width / 2), fill=255)
 
 
-def compose(w, h, font_path, logo_w, text_h, logo_y, gap, cx=None):
-    cx = w // 2 if cx is None else cx
-    base = stage(w, h, cx, logo_y + logo_w * 0.35)
-    wm = wordmark()
-    wm = wm.resize((logo_w, round(wm.height * logo_w / wm.width)), Image.LANCZOS)
-    txt = title_text('STAGE DIVE', font_path, text_h, max(2, text_h // 9))
-    if txt.width > logo_w * 1.02:
-        txt = txt.resize((round(logo_w * 1.02), round(txt.height * logo_w * 1.02 / txt.width)), Image.LANCZOS)
-    layer = Image.new('RGBA', (w, h), (0, 0, 0, 0))
-    layer.paste(wm, (cx - wm.width // 2, logo_y), wm)
-    ty = logo_y + wm.height + gap - round(wm.height * 0.11)     # over the wordmark's clipped foot, as its banner sat
-    layer.paste(txt, (cx - txt.width // 2, ty), txt)
-    layer = shadowed(layer, max(2, w // 90), (0, max(1, w // 160)), 210, (255, 120, 40, 110))
-    return Image.alpha_composite(base, layer)
+def wave(d, x0, x1, cy, amp, cycles, width=W, sharp=False):
+    pts = []
+    n = 80
+    for i in range(n + 1):
+        t = i / n
+        ph = t * cycles * 2 * math.pi
+        v = (2 / math.pi) * math.asin(math.sin(ph)) if sharp else math.sin(ph)
+        pts.append((x0 + (x1 - x0) * t, cy - amp * v))
+    line(d, pts, width)
 
 
-def indexed(im):
-    """256 colours, as the Vita wants its LiveArea pictures: the palette first, then dithered onto it (smooth lamps)."""
-    rgb = im.convert('RGB')
-    pal = rgb.quantize(256, method=Image.Quantize.MEDIANCUT)
-    return rgb.quantize(palette=pal, dither=Image.Dither.FLOYDSTEINBERG)
+def note(d, x, y, s=1.0, flag=True):
+    circle(d, x, y, 0.075 * s, fill=True)
+    line(d, [(x + 0.06 * s, y - 0.02 * s), (x + 0.06 * s, y - 0.36 * s)], width=int(W * 0.75))
+    if flag:
+        line(d, [(x + 0.06 * s, y - 0.36 * s), (x + 0.17 * s, y - 0.27 * s), (x + 0.17 * s, y - 0.2 * s)], width=int(W * 0.75))
+
+
+def arrow(d, x0, y0, x1, y1, head=0.11):
+    line(d, [(x0, y0), (x1, y1)])
+    a = math.atan2(y1 - y0, x1 - x0)
+    for s in (-1, 1):
+        line(d, [(x1, y1), (x1 - head * math.cos(a + s * 0.7), y1 - head * math.sin(a + s * 0.7))])
+
+
+def star(d, cx, cy, r, fill=True):
+    pts = []
+    for i in range(10):
+        rr = r if i % 2 == 0 else r * 0.45
+        a = -math.pi / 2 + i * math.pi / 5
+        pts.append((cx + rr * math.cos(a), cy + rr * math.sin(a)))
+    poly(d, pts, fill=fill)
+
+
+def draw(name, d):
+    if name == 'overdrive':          # a lightning bolt
+        poly(d, [(0.56, 0.1), (0.28, 0.55), (0.47, 0.55), (0.38, 0.9), (0.72, 0.42), (0.52, 0.42), (0.62, 0.1)], fill=True)
+    elif name == 'compressor':       # two arrows pressing a wave flat
+        wave(d, 0.2, 0.8, 0.5, 0.05, 2.5)
+        arrow(d, 0.5, 0.1, 0.5, 0.34)
+        arrow(d, 0.5, 0.9, 0.5, 0.66)
+    elif name == 'fuzz':             # a jagged, clipped wave
+        pts = [(0.12, 0.5), (0.22, 0.25), (0.3, 0.25), (0.4, 0.75), (0.5, 0.75), (0.6, 0.25), (0.7, 0.25), (0.8, 0.75), (0.88, 0.5)]
+        line(d, pts)
+    elif name == 'wah':              # a wah's rocker pedal from the side, a foot's arc over it
+        poly(d, [(0.16, 0.74), (0.84, 0.74), (0.84, 0.84), (0.16, 0.84)], fill=True)
+        line(d, [(0.2, 0.66), (0.78, 0.44)])
+        circle(d, 0.5, 0.62, 0.06, fill=True)
+        arc(d, 0.5, 0.48, 0.3, 200, 340)
+    elif name == 'delay':            # a note and its two echoes, fading
+        note(d, 0.3, 0.68, 1.0)
+        for i, x in enumerate((0.55, 0.76)):
+            circle(d, x, 0.62 - i * 0.0, 0.07 - i * 0.015, fill=False, width=int(W * 0.6))
+    elif name == 'chorus':           # two waves, doubled
+        wave(d, 0.14, 0.86, 0.4, 0.1, 1.5)
+        wave(d, 0.14, 0.86, 0.62, 0.1, 1.5, width=int(W * 0.7))
+    elif name == 'tuner':            # a gauge and its needle
+        arc(d, 0.5, 0.66, 0.36, 200, 340)
+        for a in (215, 245, 270, 295, 325):
+            r0, r1 = 0.25, 0.3
+            ra = math.radians(a)
+            line(d, [(0.5 + r0 * math.cos(ra), 0.66 + r0 * math.sin(ra)), (0.5 + r1 * math.cos(ra), 0.66 + r1 * math.sin(ra))], width=int(W * 0.55))
+        line(d, [(0.5, 0.66), (0.62, 0.38)])
+        circle(d, 0.5, 0.66, 0.06, fill=True)
+    elif name == 'noisegate':        # a padlock: its shackle, the body outlined, a keyhole
+        arc(d, 0.5, 0.42, 0.16, 180, 360)
+        line(d, [(0.34, 0.42), (0.34, 0.5)]), line(d, [(0.66, 0.42), (0.66, 0.5)])
+        d.rounded_rectangle((0.24 * S, 0.48 * S, 0.76 * S, 0.86 * S), radius=0.06 * S, outline=255, width=W)
+        circle(d, 0.5, 0.63, 0.05, fill=True)
+        line(d, [(0.5, 0.64), (0.5, 0.75)])
+    elif name == 'phaser':           # a swirl
+        pts = []
+        for i in range(120):
+            t = i / 119
+            a = t * 4.2 * math.pi
+            r = 0.04 + 0.32 * t
+            pts.append((0.5 + r * math.cos(a), 0.5 + r * math.sin(a)))
+        line(d, pts)
+    elif name == 'octave':           # two notes, the second an octave up, an arrow
+        note(d, 0.3, 0.78, 0.9, flag=False)
+        note(d, 0.6, 0.55, 0.9)
+        arrow(d, 0.78, 0.82, 0.78, 0.2, head=0.09)
+    elif name == 'reverb':           # a speaker's cone and the room's echoes
+        poly(d, [(0.14, 0.4), (0.26, 0.4), (0.42, 0.24), (0.42, 0.76), (0.26, 0.6), (0.14, 0.6)], fill=True)
+        for r in (0.14, 0.26, 0.38):
+            arc(d, 0.42, 0.5, r, -50, 50, width=int(W * 0.7))
+    elif name == 'bigmuff':          # a big fuzzy cloud of sound
+        for cx, cy, r in ((0.36, 0.56, 0.17), (0.56, 0.44, 0.2), (0.7, 0.6, 0.14), (0.5, 0.64, 0.16)):
+            circle(d, cx, cy, r, fill=True)
+    elif name == 'talkbox':          # a speech bubble and a mouth's waves in it
+        d.rounded_rectangle((0.14 * S, 0.18 * S, 0.86 * S, 0.66 * S), radius=0.12 * S, outline=255, width=W)
+        poly(d, [(0.3, 0.62), (0.44, 0.62), (0.26, 0.84)], fill=True)
+        wave(d, 0.28, 0.72, 0.42, 0.08, 2, width=int(W * 0.6))
+    elif name == 'looper':           # a loop, nearly round, an arrowhead closing it
+        arc(d, 0.5, 0.52, 0.28, -60, 230)
+        a = math.radians(-60)
+        x, y = 0.5 + 0.28 * math.cos(a), 0.52 + 0.28 * math.sin(a)
+        poly(d, [(x + 0.1, y + 0.06), (x - 0.1, y - 0.02), (x + 0.04, y - 0.13)], fill=True)
+    elif name == 'metronome':        # a metronome and its swinging arm
+        poly(d, [(0.36, 0.14), (0.64, 0.14), (0.8, 0.86), (0.2, 0.86)])
+        line(d, [(0.5, 0.74), (0.68, 0.26)])
+        circle(d, 0.62, 0.42, 0.05, fill=True)
+    elif name == 'sustainer':        # a note held: a gem and its long tail
+        circle(d, 0.22, 0.6, 0.12, fill=True)
+        line(d, [(0.3, 0.6), (0.86, 0.6)], width=int(W * 1.4))
+        wave(d, 0.34, 0.86, 0.36, 0.04, 3, width=int(W * 0.55))
+    elif name == 'booster':          # chevrons up
+        for y in (0.3, 0.52, 0.74):
+            line(d, [(0.24, y + 0.12), (0.5, y - 0.1), (0.76, y + 0.12)])
+    elif name == 'feedback':         # an amp and a squeal off it
+        d.rounded_rectangle((0.14 * S, 0.3 * S, 0.56 * S, 0.86 * S), radius=0.05 * S, outline=255, width=W)
+        circle(d, 0.35, 0.6, 0.11)
+        for i, r in enumerate((0.14, 0.26)):
+            arc(d, 0.58, 0.36, r, -80, 10, width=int(W * 0.7))
+        poly(d, [(0.82, 0.12), (0.74, 0.3), (0.84, 0.28), (0.76, 0.46), (0.92, 0.24), (0.82, 0.26), (0.88, 0.12)], fill=True)
+    elif name == 'shield':           # a shield and a star in it
+        pts = [(0.5, 0.12), (0.82, 0.22), (0.78, 0.56), (0.5, 0.88), (0.22, 0.56), (0.18, 0.22)]
+        poly(d, pts)
+        star(d, 0.5, 0.48, 0.17)
+    elif name == 'reroll':           # a die
+        d.rounded_rectangle((0.2 * S, 0.2 * S, 0.8 * S, 0.8 * S), radius=0.1 * S, outline=255, width=W)
+        for cx, cy in ((0.36, 0.36), (0.64, 0.36), (0.5, 0.5), (0.36, 0.64), (0.64, 0.64)):
+            circle(d, cx, cy, 0.055, fill=True)
+    elif name == 'hype':             # a full battery and its bolt
+        d.rounded_rectangle((0.3 * S, 0.2 * S, 0.7 * S, 0.88 * S), radius=0.06 * S, outline=255, width=W)
+        poly(d, [(0.42, 0.12), (0.58, 0.12), (0.58, 0.2), (0.42, 0.2)], fill=True)
+        poly(d, [(0.54, 0.3), (0.4, 0.56), (0.5, 0.56), (0.45, 0.78), (0.6, 0.5), (0.5, 0.5), (0.56, 0.3)], fill=True)
+    elif name == 'secondwind':       # a heart and a plus
+        h = Image.new('L', (S, S))
+        hd = ImageDraw.Draw(h)
+        circle(hd, 0.36, 0.38, 0.17, fill=True)
+        circle(hd, 0.64, 0.38, 0.17, fill=True)
+        poly(hd, [(0.2, 0.45), (0.8, 0.45), (0.5, 0.86)], fill=True)
+        d.bitmap((0, 0), h, fill=255)
+        line(d, [(0.5, 0.36), (0.5, 0.6)], width=int(W * 0.8))
+        line(d, [(0.38, 0.48), (0.62, 0.48)], width=int(W * 0.8))
+    else:
+        raise SystemExit('no icon ' + name)
+
+
+def icon(name):
+    m = Image.new('L', (S, S))
+    draw(name, ImageDraw.Draw(m))
+    if name == 'secondwind':
+        # (the plus cut out of the heart: drawn white on white, so punch it)
+        cut = Image.new('L', (S, S))
+        cd = ImageDraw.Draw(cut)
+        line(cd, [(0.5, 0.36), (0.5, 0.6)], width=int(W * 0.8))
+        line(cd, [(0.38, 0.48), (0.62, 0.48)], width=int(W * 0.8))
+        m = Image.composite(Image.new('L', (S, S)), m, cut)
+    # a dark outline round the white, as Stage Tour's icons have
+    edge = m.filter(ImageFilter.MaxFilter(2 * (3 * SS) + 1))
+    out = Image.new('RGBA', (S, S), (0, 0, 0, 0))
+    out.paste((14, 16, 22, 255), (0, 0), edge)
+    out.paste((255, 255, 255, 255), (0, 0), m)
+    return out.resize((CELL, CELL), Image.LANCZOS)
 
 
 def main():
-    font = sys.argv[1]
-    out = sys.argv[2] if len(sys.argv) > 2 else os.path.join(ROOT, 'vita', 'icons')
-    os.makedirs(os.path.join(out, 'livearea'), exist_ok=True)
-    # the icon: what matters inside the Vita's round bubble (the middle 80%)
-    master = compose(512, 512, font, 350, 96, 96, 0)
-    master.save(os.path.join(out, 'icon_512.png'))
-    # Windows' .exe icon, every size Explorer asks for
-    master.save(os.path.join(out, 'ghvita.ico'), sizes=[(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)])
-    icon = master.resize((128, 128), Image.LANCZOS)
-    indexed(icon).save(os.path.join(out, 'icon0.png'), optimize=True)
-    # the LiveArea: the logo to the left of a wide stage, as the old one stood
-    bg = compose(840, 500, font, 330, 84, 70, 0, cx=230)
-    indexed(bg).save(os.path.join(out, 'livearea', 'bg.png'), optimize=True)
-    st = compose(280, 158, font, 140, 36, 16, 0)
-    indexed(st).save(os.path.join(out, 'livearea', 'startup.png'), optimize=True)
-    print('icons in', out)
+    cols = 8
+    rows = (len(ORDER) + cols - 1) // cols
+    sheet = Image.new('RGBA', (cols * CELL, rows * CELL), (0, 0, 0, 0))
+    for i, n in enumerate(ORDER):
+        sheet.paste(icon(n), ((i % cols) * CELL, (i // cols) * CELL))
+    buf = io.BytesIO()
+    sheet.save(buf, 'PNG', optimize=True)
+    data = buf.getvalue()
+    here = os.path.dirname(os.path.abspath(__file__))
+    if os.environ.get('ICON_PREVIEW'):
+        sheet.save(os.environ['ICON_PREVIEW'])
+    with open(os.path.join(here, '..', 'src', 'run_icons.h'), 'w') as f:
+        f.write('// the Tour\'s icons: tools/mkicons.py writes this (a PNG, 8 icons of 128px to the row); order:\n// ')
+        f.write(' '.join(ORDER) + '\n')
+        f.write('#define RUN_ICON_CELL %d\n#define RUN_ICON_COLS %d\n#define RUN_ICON_COUNT %d\n' % (CELL, cols, len(ORDER)))
+        f.write('static const unsigned char run_icons_png[%d] = {\n' % len(data))
+        for i in range(0, len(data), 24):
+            f.write('    ' + ', '.join('%d' % b for b in data[i:i + 24]) + ',\n')
+        f.write('};\n')
+    print('run_icons.h: %d icons, %d bytes' % (len(ORDER), len(data)))
 
 
-if __name__ == '__main__':
-    main()
+main()

@@ -338,6 +338,7 @@ static void run_apply(void)
 static void run_unapply(void)
 {
     game_set_goals(0, NULL, NULL, NULL, NULL);
+    game_set_run_items(NULL, 0, NULL, NULL, 0);
     if (!rogue_on)
         return;
     int speed = run_cfg.song_speed;
@@ -395,6 +396,12 @@ static void run_start_song(int k)
         else
             snprintf(where, sizeof(where), "SHOW %d/15  -  CROWD GOALS", run.set * 3 + run.song + 1);
         game_set_goals(3, run.goal, run.share, card, where);
+    }
+    {
+        // the pedals across the HUD's top, the consumables down its left (Hype's used as the song starts)
+        static const int cons[2] = {0, 3};
+        int cn[2] = {run.cons[0], run.cons[3]};
+        game_set_run_items(run.pedal, RUN_SLOTS, cons, cn, 2);
     }
     run.hype = 0;
     run.playing = true;
@@ -620,16 +627,28 @@ static void rogue_enter(void)
 // orange) with its initial
 static void run_badge(float cx, float cy, float r, int pd)
 {
+    // a dark tile with the pedal's white icon, a line of its kind's colour (score red, crowd green, Star Power blue,
+    // timing violet, risk orange) along its foot
     static const uint32_t kind[RP_COUNT] = {
         RGBA(230, 70, 60, 255), RGBA(80, 200, 110, 255), RGBA(80, 160, 255, 255), RGBA(240, 140, 40, 255), RGBA(80, 160, 255, 255),
         RGBA(230, 70, 60, 255), RGBA(170, 110, 240, 255), RGBA(170, 110, 240, 255), RGBA(80, 200, 110, 255), RGBA(240, 140, 40, 255),
         RGBA(80, 200, 110, 255), RGBA(230, 70, 60, 255), RGBA(80, 160, 255, 255), RGBA(240, 140, 40, 255), RGBA(170, 110, 240, 255),
         RGBA(80, 160, 255, 255), RGBA(80, 200, 110, 255), RGBA(240, 140, 40, 255)};
-    uint32_t c = pd >= 0 && pd < RP_COUNT ? kind[pd] : RGBA(90, 90, 96, 255);
-    gfx_round_rect(cx - r - 1, cy - r - 1, r * 2 + 2, r * 2 + 2, r + 1, RGBA(255, 255, 255, 90), RGBA(0, 0, 0, 120));
-    gfx_round_rect(cx - r, cy - r, r * 2, r * 2, r, c, RGBA((c & 255) / 2, (c >> 8 & 255) / 2, (c >> 16 & 255) / 2, 255));
-    char in[2] = {pd >= 0 ? rpedal[pd].name[0] : '+', 0};
-    font_draw_shadow(res.title, in, cx, cy - r * 0.75f, r * 1.5f, WHITE, ALIGN_CENTER);
+    float s = r * 2.3f, x = cx - s / 2, y = cy - s / 2, rr = s * 0.16f;
+    gfx_round_rect(x, y, s, s, rr, RGBA(44, 50, 66, 255), RGBA(24, 28, 38, 255));
+    if (pd < 0 || pd >= RP_COUNT)
+        return;
+    run_icon(pd, x + s * 0.1f, y + s * 0.08f, s * 0.8f, WHITE);
+    gfx_round_rect(x + s * 0.2f, y + s - s * 0.09f, s * 0.6f, s * 0.05f, s * 0.025f, kind[pd], kind[pd]);
+}
+
+// a consumable's tile: the same, its icon (Encore Shield, Reroll, Hype, Second Wind), a blue line
+static void run_cons_badge(float cx, float cy, float r, int c)
+{
+    float s = r * 2.3f, x = cx - s / 2, y = cy - s / 2, rr = s * 0.16f;
+    gfx_round_rect(x, y, s, s, rr, RGBA(44, 50, 66, 255), RGBA(24, 28, 38, 255));
+    run_icon(18 + c, x + s * 0.1f, y + s * 0.08f, s * 0.8f, WHITE);
+    gfx_round_rect(x + s * 0.2f, y + s - s * 0.09f, s * 0.6f, s * 0.05f, s * 0.025f, RGBA(90, 170, 255, 255), RGBA(90, 170, 255, 255));
 }
 
 
@@ -842,17 +861,23 @@ static void st_inventory(float x, float y, float w)
         font_draw_fit(res.ui, nm, x + 66, py + 2, 17, w - 80, k == 0 ? RGBA(255, 215, 120, 255) : RGBA(215, 220, 232, 255), ALIGN_LEFT);
         font_draw_fit(res.ui, k == 0 ? "Signature" : rpedal[pd].up, x + 66, py + 22, 12, w - 80, ST_DIM, ALIGN_LEFT);
     }
-    float cy = y + 40 + RUN_SLOTS * 48 + 4;
-    static const char * const cn[4] = {"Encore Shield", "", "", "Second Wind"};
-    for (int c = 0; c < 4; c++)
-        if ((c == 0 || c == 3) && run.cons[c]) {
-            char t[48];
-            snprintf(t, sizeof(t), "%s x%d", tup(cn[c]), run.cons[c]);
-            font_draw(res.ui, t, x + 30, cy, 14, RGBA(140, 200, 255, 255), ALIGN_LEFT);
-            cy += 20;
+    // the consumables held: their tiles in a row, how many on each
+    float cy = y + 40 + RUN_SLOTS * 48 + 10, cx = x + 30;
+    font_draw(res.ui, "ITEMS", x + w / 2, cy, 16, ST_DIM, ALIGN_CENTER);
+    cy += 26;
+    int held[3] = {run.cons[0], run.cons[3], run.hype}, which[3] = {0, 3, 2};
+    for (int k = 0; k < 3; k++)
+        if (held[k]) {
+            run_cons_badge(cx + 18, cy + 18, 15, which[k]);
+            if (held[k] > 1) {
+                char t[8];
+                snprintf(t, sizeof(t), "x%d", held[k]);
+                font_draw_shadow(res.ui, t, cx + 36, cy + 22, 14, WHITE, ALIGN_RIGHT);
+            }
+            cx += 46;
         }
-    if (run.hype)
-        font_draw(res.ui, "HYPE: FULL STAR POWER", x + 30, cy, 14, RGBA(140, 200, 255, 255), ALIGN_LEFT);
+    if (cx == x + 30)
+        font_draw(res.ui, "none", x + w / 2, cy + 8, 14, RGBA(90, 98, 118, 255), ALIGN_CENTER);
 }
 
 static void rogue_screen(void)
@@ -1172,8 +1197,7 @@ static void rogue_screen(void)
                 snprintf(t, sizeof(t), "%d STARS", 15 + 2 * run.set);
                 font_draw(res.ui, t, PX + 84, y + 20, 22, WHITE, ALIGN_LEFT);
             } else {
-                gfx_round_rect(PX + 34, y + 14, 36, 36, 18, RGBA(90, 160, 255, 255), RGBA(40, 90, 200, 255));
-                font_draw(res.ui, "E", PX + 52, y + 20, 20, WHITE, ALIGN_CENTER);
+                run_cons_badge(PX + 52, y + 32, 18, 0);
                 font_draw(res.ui, "ENCORE SHIELD", PX + 84, y + 20, 22, WHITE, ALIGN_LEFT);
             }
         }
@@ -1189,8 +1213,7 @@ static void rogue_screen(void)
                 if (run.row == 1)
                     st_star(cx - 50, PY + 120, 100);
                 else {
-                    gfx_round_rect(cx - 56, PY + 114, 112, 112, 56, RGBA(90, 160, 255, 255), RGBA(40, 90, 200, 255));
-                    font_draw(res.ui, "E", cx, PY + 140, 60, WHITE, ALIGN_CENTER);
+                    run_cons_badge(cx, PY + 170, 56, 0);
                 }
                 st_wrap(what, cx, PY + 260, 17, PW - 620, WHITE);
             }
@@ -1321,8 +1344,7 @@ static void rogue_screen(void)
                     font_draw(res.ui, "SOLD", PX + 160, y + 12, 18, RGBA(90, 98, 118, 255), ALIGN_CENTER);
                     continue;
                 }
-                gfx_round_rect(PX + 23, y + 9, 26, 26, 13, RGBA(90, 160, 255, 255), RGBA(40, 90, 200, 255));
-                font_draw(res.ui, rcons[c].name[0] ? (char[2]){rcons[c].name[0], 0} : "?", PX + 36, y + 11, 16, WHITE, ALIGN_CENTER);
+                run_cons_badge(PX + 36, y + 22, 13, c);
                 font_draw_fit(res.ui, tup(rcons[c].name), PX + 58, y + 12, 18, 170, tc, ALIGN_LEFT);
                 st_cost(PX + 294, y + 12, run_price(rcons[c].cost), 18, run.stars >= run_price(rcons[c].cost));
             } else if (i == 4) {
@@ -1350,8 +1372,7 @@ static void rogue_screen(void)
                 snprintf(wb, sizeof(wb), "%s%s%s", rpedal[pd].up, rpedal[pd].down[0] ? ", but " : "", rpedal[pd].down);
                 what = wb;
             } else if (run.row == 3 && run.offer_cons >= 0) {
-                gfx_round_rect(cx - 60, PY + 140, 120, 120, 60, RGBA(90, 160, 255, 255), RGBA(40, 90, 200, 255));
-                font_draw(res.ui, (char[2]){rcons[run.offer_cons].name[0], 0}, cx, PY + 168, 64, WHITE, ALIGN_CENTER);
+                run_cons_badge(cx, PY + 200, 60, run.offer_cons);
                 what = rcons[run.offer_cons].what;
             } else if (run.row == 4)
                 what = "New pedals and a new item on the shelves";

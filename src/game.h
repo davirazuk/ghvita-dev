@@ -55,6 +55,10 @@ void game_crowd_refill(void);                   // the crowd meter back at full 
 // a Tour run's Crowd Goals on the next song (n 0: none): kind 0 streak, 1 notes, 2 phrases, 3 Star Power notes,
 // 4 score without Star Power, 5 misses at most; share of the song's notes / phrases / base score (misses: the count)
 void game_set_goals(int n, const int * kind, const float * share, const char * card, const char * where);
+// the Tour's icons (tools/mkicons.py: the 18 pedals, then Encore Shield, Reroll, Hype, Second Wind): one drawn white
+void run_icon(int idx, float x, float y, float size, uint32_t color);
+// a Tour song's pedals across the HUD's top and its consumables down its left (-1 ends a list; NULL: none)
+void game_set_run_items(const int * pedals, int np, const int * cons, const int * cons_n, int nc);
 int game_goals_met(void);                       // which were met, a bit each
 const char * game_goal_text(int k, char * t, int size);
 bool game_arcade(void);                         // this song is played as Arcade (the whole band's chart)

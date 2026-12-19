@@ -2567,3 +2567,12 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
   hub (progress | next show's radar and card, pedals, stars), store (BUY | the item big | PEDALS), results (goal cards
   SUCCESS/FAILED, the stars table, score table, pedal tiles, CONTINUE / SAVE AND LEAVE), set reward, the end.
   thumb_loads reset in rogue_screen (the hub's covers never loaded).
+- Tour icons: tools/mkicons.py draws 22 icons (18 pedals, then Encore Shield, Reroll, Hype, Second Wind) as white
+  line art with a dark outline, 4x supersampled, 128px cells, into src/run_icons.h (a PNG in bytes: no new asset
+  file, every platform builds it). run_icon(idx, x, y, size, col) in game.c loads it once (tex_load_mem).
+  run_badge / run_cons_badge: dark rounded tiles with the icon and a line of the pedal's kind colour. In a Tour song
+  game_set_run_items puts the pedals as tiles across the HUD's top and the consumables down its left (Stage Tour's).
+- Stage Tour HUD measured against the user's footage (stagetour-20261218-170140.mp4 at 400 s): placed along the
+  rail line at fractions of the highway seen (plates 81%/69%, dial 48%, meters 0-60%), sized by the highway's width;
+  dark gunmetal plates with a light edge and unlit 8s, a dial of 12 lit segments, meters of 44 thin bars, the corner
+  two floating bars with markers. Not released yet: the user wants to see things before they ship.
