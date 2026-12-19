@@ -13248,7 +13248,7 @@ static void st_wquad(float x0, float x1, float z0, float z1, uint32_t c_near, ui
 // camera: a gunmetal frame from under the keys up to `ztop` (it holds the meter, nothing more: above it the board runs
 // on bare), a light lip outside, the meter set in it as thin bars lit to `level` (the crowd's colours, or Stage Power's
 // teal), an empty dark slot at its foot
-#define ST_RAIL_W 0.3f
+#define ST_RAIL_W 0.42f
 static void st_rail(float side, float ztop, float zmeter, float level, bool rock, bool sp_on)
 {
     // Stage Tour's rail (its footage, side by side): a raised gunmetal frame the board's whole length - light along its
@@ -13264,7 +13264,7 @@ static void st_rail(float side, float ztop, float zmeter, float level, bool rock
     st_wquad(side < 0 ? e - 0.022f : e, side < 0 ? e : e + 0.022f, z0, z1, RGBA(16, 17, 20, 252), RGBA(16, 17, 20, 252));
     st_wquad(lo, hi, z0, z0 + 0.04f, RGBA(120, 125, 136, 252), RGBA(120, 125, 136, 252));
     // the well: across the middle of the frame
-    float w0 = lo + ST_RAIL_W * 0.18f, w1 = hi - ST_RAIL_W * 0.18f, rim = 0.014f;
+    float w0 = lo + ST_RAIL_W * (side < 0 ? 0.2f : 0.1f), w1 = hi - ST_RAIL_W * (side < 0 ? 0.1f : 0.2f), rim = 0.016f;   // (nearer the board)
     float mz0 = 0.5f, mz1 = zmeter, sz0 = -0.12f, sz1 = 0.38f;
     for (int part = 0; part < 2; part++) {
         float a0 = part ? mz0 : sz0, a1 = part ? mz1 : sz1;
@@ -13426,7 +13426,7 @@ static void draw_hud_st(void)
     #define EDGE_X(Y) (oy1 < oy0 - 1 ? ox0 + (ox1 - ox0) * (oy0 - (Y)) / (oy0 - oy1) : ox0)
     #define IN_X(Y) (iy1 < iy0 - 1 ? ix0 + (ix1 - ix0) * (iy0 - (Y)) / (iy0 - iy1) : ix0)
     float slope = oy1 < oy0 - 1 ? (ox1 - ox0) / (oy0 - oy1) : 0;     // (x across per y up, along the rail)
-    const float pw = SCREEN_W * 0.13f, ph = SCREEN_H * 0.036f, pgap = SCREEN_H * 0.006f;
+    const float pw = SCREEN_W * 0.145f, ph = SCREEN_H * 0.04f, pgap = SCREEN_H * 0.006f;
     float ymt = SCREEN_H * 0.65f;
     if (ymt > oy0 - ph * 3)
         ymt = oy0 - ph * 3;              // (a strikeline set high: the meter keeps some length)
@@ -13443,22 +13443,22 @@ static void draw_hud_st(void)
     // the plates first: their right ends run in under the rail, which is drawn over them - that's the joint (Stage
     // Tour's plates grow out of its rail; nothing floats)
     for (int row = 1; row >= 0; row--) {
-        float ex = IN_X(py[row] + ph / 2);
+        float ex = EDGE_X(py[row] + ph / 2) + 8;      // (tucked a little under the rail's outer lip; past it the rail hid the digits)
         st_plate(ex, py[row], pw - (row ? ph * 0.6f : 0), ph, slope * ph, row, row ? (long)G.streak : (long)G.shown_score);
     }
     // the dial's bezel and the bridge joining it to the rail, under the rail too
     int m = multiplier();
-    float r = SCREEN_W * 0.024f, cy = ymt + r * 0.95f;
+    float r = SCREEN_W * 0.0265f, cy = ymt + r * 0.95f;
     if (cy > oy0 - r)
         cy = oy0 - r * 1.2f;
-    float bez = r * 1.24f, cx = EDGE_X(cy) - bez + 2;
+    float bez = r * 1.1f, cx = EDGE_X(cy) - bez + 2;
     {
         // (a short dark neck from the bezel's lower right into the rail: its stub, as Stage Tour's dial has)
         float ra = EDGE_X(cy + r * 0.55f) + 3;
         const float br[4][2] = {{cx + r * 0.5f, cy + r * 0.3f}, {ra + slope * r * 0.25f, cy + r * 0.3f}, {ra - slope * r * 0.25f, cy + r * 0.8f}, {cx + r * 0.5f, cy + r * 0.8f}};
         st_quad(br, RGBA(36, 38, 44, 252), RGBA(28, 29, 34, 252));
-        st_arc(cx, cy, bez, bez + 1.8f, 0, 6.2832f, RGBA(118, 123, 134, 245));
-        st_arc(cx, cy, 0, bez, 0, 6.2832f, RGBA(30, 31, 36, 252));
+        st_arc(cx, cy, bez, bez + 1.5f, 0, 6.2832f, RGBA(96, 100, 110, 245));
+        st_arc(cx, cy, 0, bez, 0, 6.2832f, RGBA(26, 27, 31, 252));
     }
     // the rails, the whole highway's length: Stage Tour's board is framed both sides, the meters set low in the frame
     st_rail(flipped ? 1 : -1, zvis, zrock, G.rock, true, false);
@@ -13479,7 +13479,7 @@ static void draw_hud_st(void)
         int lit = base >= 4 ? segs : into * segs / per;
         for (int k = 0; k < segs; k++) {
             float a0 = -1.5708f + (k + 0.06f) * 6.2832f / segs;
-            st_arc(cx, cy, r * 0.66f, r * 0.96f, a0, 6.2832f / segs * 0.88f, k < lit ? ring_c : RGBA(44, 46, 53, 255));
+            st_arc(cx, cy, r * 0.64f, r * 1.02f, a0, 6.2832f / segs * 0.92f, k < lit ? ring_c : RGBA(48, 50, 58, 255));
         }
         // the inner bevel: a lighter ring, lit on its top, then the dark face
         st_arc(cx, cy, r * 0.55f, r * 0.65f, 3.1416f, 3.1416f, RGBA(92, 96, 108, 255));
@@ -13487,7 +13487,7 @@ static void draw_hud_st(void)
         st_arc(cx, cy, 0, r * 0.55f, 0, 6.2832f, RGBA(20, 21, 25, 255));
         char t[8];
         snprintf(t, sizeof(t), "%d", m);
-        float dh = r * 0.68f, dw = dh * 0.52f, tot = (float)strlen(t) * dw * 1.3f + dh * 0.5f, x0 = cx - tot / 2;
+        float dh = r * 0.78f, dw = dh * 0.52f, tot = (float)strlen(t) * dw * 1.3f + dh * 0.5f, x0 = cx - tot / 2;
         for (int c = 0; t[c]; c++) {
             st_digit(x0 + c * dw * 1.3f, cy - dh / 2, dw, dh, 8, RGBA(255, 255, 255, 18));
             st_digit(x0 + c * dw * 1.3f, cy - dh / 2, dw, dh, t[c] - '0', digit_c);

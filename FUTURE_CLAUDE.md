@@ -2718,3 +2718,8 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
   lighter inner bevel, LCD-stroke x, a stub into the rail.
 - Guitarist's fretting wrist twists badly (forearm under the neck, the wristband floating off beside the hand) - seen
   in GHV_CINE="7 2" on Green Day - American Eulogy with the song's band. Still to fix.
+- Stage Tour HUD after the user's picks on a side-by-side of their live game vs the footage ("Rails / meters,
+  Multiplier dial, Size / placement"; the plates were fine): rails ST_RAIL_W 0.42 with the meter well 70% of it, set
+  toward the board; plates end at the rail's OUTER edge + 8 px (to the inner edge, the wider rail hid the digits);
+  plates 0.145 W x 0.04 H, the dial r 0.0265 W with a thin rim, a thick bright segment ring, digits 0.78 r.
+  Compare live: niri focus the game window, grim, crop W*0.2..0.8 x H*0.45..0.95 beside the same crop of f250.png.
