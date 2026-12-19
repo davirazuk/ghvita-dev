@@ -985,11 +985,19 @@ static void banner(const char * text)
     if (ui_new()) {
         // a title over a fade, a blue bar before it, a hairline under the header across the screen
         // Stage Tour's header: a blue bar, the title in condensed capitals, a hairline under
+        // the main menu's frame round the whole screen (its headers floated on the paisley, its boxes loose cards: not
+        // the same game as the main menu and the song list): a hairline round a near-black navy panel, the header in it
+        // - the gold tick, the title in condensed capitals - and a hairline under
         char up[96];
         upper(up, sizeof(up), text);
-        gfx_rect(x + 24, 28, 5, 34, STC_TICK);
-        font_draw(res.display, up, x + 40, 24, 40, RGBA(245, 247, 255, 255), ALIGN_LEFT);
-        gfx_rect(x + 24, 80, SCREEN_W - 48, 1, RGBA(80, 92, 118, 255));
+        if (!portrait_menu) {
+            gfx_rect(x + 11, 11, SCREEN_W - 22, SCREEN_H - 54, RGBA(52, 60, 78, 255));
+            gfx_rect(x + 12, 12, SCREEN_W - 24, SCREEN_H - 56, RGBA(13, 16, 23, 226));
+            gfx_rect(x + 12, 80, SCREEN_W - 24, 1, RGBA(46, 53, 69, 255));
+        } else
+            gfx_rect(x + 24, 80, SCREEN_W - 48, 1, RGBA(80, 92, 118, 255));
+        gfx_rect(x + 26, 32, 3, 28, STC_TICK);
+        font_draw(res.display, up, x + 38, 25, 40, RGBA(245, 247, 255, 255), ALIGN_LEFT);
         return;
     }
     gfx_sprite(atlas_get(res.hud, "generic_title_bg"), x - 40, 4, 540, 90, WHITE);
@@ -1094,10 +1102,10 @@ static void select_bar(float x, float y, float w, float h, uint32_t col)
 static void panel(float x, float y, float w, float h)
 {
     if (ui_new()) {
-        // Stage Tour's slate panel (as the Tour's screens): a shade under it, its top edge lit
-        gfx_rect(x - 1, y - 1, w + 2, h + 2, RGBA(0, 0, 0, 120));
-        gfx_rect(x, y, w, h, RGBA(24, 29, 40, 246));
-        gfx_rect(x, y, w, 1, RGBA(70, 80, 104, 255));
+        // a section of the frame (as Stage Tour's screens split theirs): a hairline round a shade lighter than the frame
+        gfx_rect(x - 1, y - 1, w + 2, h + 2, RGBA(46, 53, 69, 255));
+        gfx_rect(x, y, w, h, RGBA(20, 24, 33, 245));
+        gfx_rect(x, y, w, 1, RGBA(255, 255, 255, 14));
         return;
     }
     Tex * wt = wt_ui(WTUI_BOX);

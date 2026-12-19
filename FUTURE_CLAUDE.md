@@ -2753,3 +2753,7 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
   submenu shown as chips under its description; the guitarist on a shadow pool with a warm light from above; the
   breadcrumb "« MAIN MENU" over a submenu (the UI font has no U+2039). The toast in the new style is a slate card in
   the strip above the panel, beside the clock (it was the old black bar over the header).
+- Every banner() screen in the new style sits in the main menu's frame (banner draws it: a hairline round a near-black
+  navy panel 12 px in, the header inside with the gold tick and the title, a hairline at y 80); panel() is an inset
+  section of it (a hairline round a shade lighter), not a floating slate card. Banner is always called right after
+  menu_back and before the screen's content (checked) - keep it that way.
