@@ -2811,3 +2811,6 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
   left frame's outer side carrying on up as a spine to the score plate's top - the plates' slanted ends under it -
   and the dial's bezel running into the frame by a short arm. railmode 1 draws the frames and the spine
   (st_spine_z: set by draw_hud_st for the left meter only); the dial's arm reaches 14 px into the frame.
+- Stage Tour HUD: NO ICONS in the meters' foot slots (the paw / flame) - the user objected twice ("wtf are these icons
+  on the leds"). Don't add icons there again. The user on the joined frames: "still pretty weird but better than most
+  iterations".

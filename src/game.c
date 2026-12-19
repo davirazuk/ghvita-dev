@@ -13402,7 +13402,9 @@ static void st_rail(float side, float ztop, float zmeter, float level, bool rock
             c = RGBA(38, 40, 46, 255);
         st_wquad(w0 + 0.006f, w1 - 0.006f, mz0 + (mz1 - mz0) * f0, mz0 + (mz1 - mz0) * f1, c, c);
     }
-    // the slot's mark, small, in its middle
+    // (no mark in the slot: the paw and the flame - "wtf are these icons on the leds", twice)
+    if (railmode >= 0)
+        return;
     float ax, ay, bx, by, cx_, cy_, dx, dy;
     st_pt(w0, sz0, &ax, &ay), st_pt(w1, sz0, &bx, &by), st_pt(w0, sz1, &cx_, &cy_), st_pt(w1, sz1, &dx, &dy);
     float ix = (ax + bx + cx_ + dx) / 4, iy = (ay + by + cy_ + dy) / 4;
