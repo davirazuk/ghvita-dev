@@ -2655,3 +2655,12 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
 - NEXT (user's picks): menus - the GH style (Classic) a mix of World Tour's leather/gold and modern GH (dark,
   cinematic, glowing); the Stage Tour style like Stage Tour's.
 - GH HUD: the multiplier's five lamps drawn as round glass bulbs in chrome sockets (World Tour's rail bulbs are side-on capsules: unlit they showed as broken brown pills - user: 'an issue on the lamps'); lit in the multiplier's colour with a glow and a highlight.
+- Stage Tour HUD meters end at 62.5% of the screen's height (Stage Tour's, under the plates) whatever the highway:
+  with the GH highway (user has st_look 0 + hud_style 1 now) they ran two thirds up the screen ("massive meter").
+- Stage Tour menu style (New), closer to its Tour screens (its footage has no main menu or song list): ground dark
+  navy with a generated contour-line pattern (st_menu_pattern, tiled) - the Tour screens use it too; headers its
+  condensed capitals (res.ui) after a blue bar; the button hints small on the ground, no bar; TITLE_FONT = res.ui in
+  this style for the main menu items, player card, lobby titles/slots/song, Options' category, results' title, rank
+  and FULL COMBO. Results: on the menus' ground in this style, the cover loaded there (it came up as the placeholder),
+  the artist line moved up off the rank.
+- NEXT: the GH menu style (Classic) as World Tour's leather/gold mixed with modern GH (dark, cinematic, glowing).

@@ -680,9 +680,7 @@ static void st_hgrad(float x, float y, float w, float h, uint32_t l, uint32_t r)
 
 static void st_back(void)
 {
-    // the menu's art sunk deep into navy: a pattern under the panel, as Stage Tour's paisley
-    draw_background(res.bg_menu, RGBA(34, 48, 78, 255));
-    gfx_rect_grad(0, 0, SCREEN_W, SCREEN_H, RGBA(14, 22, 38, 150), RGBA(8, 12, 22, 200));
+    menu_back(WHITE);                   // (tour_flat is set: the menus' own Stage Tour ground, its pattern)
 }
 
 static void st_frame(float x, float y, float w, float h)
