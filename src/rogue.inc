@@ -902,7 +902,7 @@ static void rogue_screen(void)
         if (pressed & BTN_CIRCLE) {
             ui_sound(SND_UI_BACK);
             if (step == 0) {
-                go(S_MAIN);
+                go(S_MAIN), menu_index = 3;     // (back on TOUR)
                 tour_flat = false, gfx_end();
                 return;
             }
@@ -1078,7 +1078,7 @@ static void rogue_screen(void)
             run.view = run.res_next_view, run.row = 0;
             if (pressed & BTN_CIRCLE) {             // (save and leave)
                 run_save();
-                go(S_MAIN);
+                go(S_MAIN), menu_index = 3;     // (back on TOUR)
                 tour_flat = false, gfx_end();
                 return;
             }
@@ -1399,7 +1399,7 @@ static void rogue_screen(void)
     if (pressed & BTN_CIRCLE) {
         ui_sound(SND_UI_BACK);
         run_save();
-        go(S_MAIN);
+        go(S_MAIN), menu_index = 3;     // (back on TOUR)
         tour_flat = false, gfx_end();
         return;
     }

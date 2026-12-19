@@ -1897,7 +1897,10 @@ static void main_menu(void)
             audio_quit();
             disc_songs_stop();          // (the disc's songs being made: it wrote on through the shutdown and crashed)
             plat_quit();
-            exit(0);
+            // (ended at once: a thread still at work - a song search, a cover download - ran into the libraries as exit()
+            // took them down, and the game crashed on its way out)
+            fflush(NULL);
+            _Exit(0);
 #endif
         }
     }
@@ -2035,8 +2038,8 @@ static void main_menu(void)
             float rh = on ? 44 : 24;
             tap_item(8, y - 2, 430, rh, i - menu_index);
             if (on && ui_new()) {
-                float w = font_width(res.title, items[i], 32) + 80;
-                select_bar(0, y - 3, w, 40, WHITE);
+                float w = fmaxf(font_width(res.title, items[i], 32), font_width(res.ui, what[i], 14)) + 76;
+                select_bar(0, y - 3, w, 45, WHITE);
             } else if (on) {
                 float w = font_width(res.title, items[i], 32) + 104, b = 0.85f + 0.15f * sinf((float)now_s * 5);
                 const float uvq[4][2] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
@@ -2109,7 +2112,7 @@ static void main_menu(void)
     char t[200], now[160];
     snprintf(t, sizeof(t), "%d %s", songs_count(), songs_count() == 1 ? "song" : "songs");
     if (!stage)
-        font_draw_shadow(res.ui, t, 244, 136, 13, RGBA(220, 215, 205, 200), ALIGN_RIGHT);
+        font_draw_shadow(res.ui, t, 252, 145, 13, RGBA(220, 215, 205, 200), ALIGN_LEFT);
     // which build this is: a card can quietly keep an old one
     {
         char b[200];
@@ -3132,7 +3135,7 @@ static void download_screen(void)
         dl_panel = false;
         pick_open = false;
         go(S_MAIN);
-        menu_index = 4;             // back on DOWNLOAD SONGS (3 was PLAY TOGETHER)
+        menu_index = 5;             // back on DOWNLOAD SONGS (the main menu's M_DOWNLOAD)
         return;
     }
     if ((pressed & BTN_CROSS) && has) {
@@ -4508,6 +4511,7 @@ static void song_list(void)
         }
         stop_preview();
         go(S_MAIN);
+        menu_index = arcade_mode ? 1 : 0;     // (back on QUICKPLAY or ARCADE)
         return;
     }
     if (pressed & BTN_START) {
@@ -7696,7 +7700,7 @@ static void options_screen(void)
         int back = options_from;
         go(back);
         if (back == S_PAUSE || back == S_MAIN)
-            menu_index = back == S_MAIN ? 5 : pause_options_at;    // back on OPTIONS (4 was DOWNLOAD SONGS)
+            menu_index = back == S_MAIN ? 6 : pause_options_at;    // back on OPTIONS (M_OPTIONS)
         return;
     }
     gfx_begin(0, 0, 0);
@@ -7909,7 +7913,7 @@ static void options_screen(void)
         "The rock meter falls twice as fast when you miss: keep the crowd with you.",
         [O_TAPS] = "All taps: every note played by its fret alone, no strum. HOPOs to taps: only the hammer-ons.",
         [O_UISTYLE] = "The menus' look: New (dark panels, clean type, Stage Tour's layout with Guitar Hero's titles) or Classic (World Tour's leather and gold).",
-        [O_HUDSTYLE] = "In a song: Guitar Hero's HUD (World Tour's rock dome and tubes, the score and streak plates, the multiplier's badge) or Stage Tour's (slanted plates, LCD digits, the multiplier dial, meters in the rails, stars and time in the corner). Arcade is always Stage Tour's.",
+        [O_HUDSTYLE] = "In a song: Guitar Hero's HUD (World Tour's rock dome and tubes, the score and streak plates, the multiplier's badge) or Stage Tour's (dark plates with LCD digits, the multiplier dial, meters set in the rails, the time and the next star in the corner).",
         [O_STLOOK] = "Stage Tour's highway: a plain charcoal board, button notes in rings of their colour, solid sustains, and the stars you're on with the time left in the top corner. In Arcade, always, or never.",
         [O_ARCADE] = "ARCADE (the main menu) puts the whole band in one chart, played on the frets with no strum: whatever instrument stands out in each bar. 4-Lane: Green and Red on your left hand, Blue and Orange on your right. 5-Lane adds Yellow, for either hand. Its scores are its own.",
         [O_ENGINE] = "Press: every note its own press, like Guitar Flash and Stage Tour's Arcade - held frets and lifts never play a note, a button held on one hand never stops the other's, a chord's notes can land a moment apart, a stray press is an error. The game's own timing, score and Star Power. With Strum off.",
@@ -8831,7 +8835,7 @@ static void career_screen(void)
     if (pressed & (BTN_CIRCLE | BTN_CROSS)) {
         ui_sound(SND_UI_BACK);
         go(S_MAIN);
-        menu_index = 7;             // back on CAREER (6 was CALIBRATE)
+        menu_index = 8;             // back on CAREER (M_CAREER)
         career_page = 0;
         return;
     }
@@ -9265,6 +9269,7 @@ static void rockers_screen(void)
         ui_sound(SND_UI_BACK);
         config_save();
         go(S_MAIN);
+        menu_index = 9;     // (back on ROCKERS)
         return;
     }
 
@@ -9755,7 +9760,7 @@ static void calibrate_screen(void)
         video = false;
         go(calib_from);
         if (calib_from == S_MAIN)
-            menu_index = 6;         // back on CALIBRATE
+            menu_index = 7;         // back on CALIBRATE (M_CALIBRATE)
         return;
     }
     gfx_begin(0, 0, 0);
@@ -10104,6 +10109,7 @@ static void multi_screen(void)
             ui_sound(SND_UI_BACK);
             p2p_close();
             go(S_MAIN);
+            menu_index = 4;     // (back on ONLINE)
             return;
         }
         if ((pressed & BTN_CROSS) && p2p_is_open()) {
@@ -10142,7 +10148,10 @@ static void multi_screen(void)
     for (int i = 0; i < rows; i++) {
         float y = 142 + i * 44;
         bool on = i == mp_row;
-        gfx_rect(56, y, 468, 40, on ? RGBA(70, 58, 30, 255) : RGBA(0, 0, 0, 70));
+        if (on)
+            select_bar(56, y, 468, 40, WHITE);
+        else
+            gfx_rect(56, y, 468, 40, RGBA(0, 0, 0, 70));
         tap_item(56, y, 468, 40, i - mp_row);
         if (i < n) {
             char t[80];
@@ -10512,7 +10521,10 @@ static void lobby_screen(void)
     for (int i = 0; i < L_ROWS; i++) {
         float y = 106 + i * 39;
         bool on = i == mp_row;
-        gfx_rect(56, y, 848, 36, on ? RGBA(70, 58, 30, 255) : RGBA(0, 0, 0, 70));
+        if (on)
+            select_bar(56, y, 848, 36, WHITE);
+        else
+            gfx_rect(56, y, 848, 36, RGBA(0, 0, 0, 70));
         tap_item(56, y, 848, 36, i - mp_row);
         font_draw(res.ui, names[i], 72, y + 6, 22, on ? WHITE : RGBA(200, 200, 210, 255), ALIGN_LEFT);
         t[0] = 0;
@@ -10655,7 +10667,10 @@ static void share_screen(void)
         int i = mp_list_top + r;
         float y = 108 + r * 38;
         bool on = i == mp_list_sel;
-        gfx_rect(56, y, 848, 34, on ? RGBA(70, 58, 30, 255) : RGBA(0, 0, 0, 70));
+        if (on)
+            select_bar(56, y, 848, 34, WHITE);
+        else
+            gfx_rect(56, y, 848, 34, RGBA(0, 0, 0, 70));
         tap_item(56, y, 848, 34, i - mp_list_sel);
         uint32_t c = list[i].have ? RGBA(140, 140, 150, 255) : on ? WHITE : RGBA(225, 225, 230, 255);
         if (list[i].charter[0])
@@ -11480,5 +11495,9 @@ int main(void)
     disc_songs_stop();          // (the disc's songs being made: it wrote on through the shutdown and crashed)
 #endif
     plat_quit();
+#if !defined(__vita__) && !defined(__EMSCRIPTEN__) && !defined(__ANDROID__)
+    fflush(NULL);
+    _Exit(0);                           // (as EXIT does: no tear-down under a thread still at work)
+#endif
     return 0;
 }

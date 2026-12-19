@@ -12340,7 +12340,7 @@ static void draw_ghost(void)
     int then = ghost.ref[k < ghost.ref_n ? k : ghost.ref_n - 1], d = (int)G.score - then;
     char t[40];
     snprintf(t, sizeof(t), "GHOST %+d", d);
-    if ((st_look() || G.arcade || cfg.hud_style == 1) && !G.sing && !duo.on) {
+    if ((cfg.hud_style == 1) && !G.sing && !duo.on) {
         // (with the corner's stars box: one line under it in its own style, not a second panel down the side)
         gfx_rect(SCREEN_W - 172, 94, 162, 24, RGBA(0, 0, 0, 90));
         font_draw(res.ui, t, SCREEN_W - 16, 96, 18, d >= 0 ? RGBA(130, 230, 150, 255) : RGBA(255, 140, 120, 255), ALIGN_RIGHT);
@@ -12990,7 +12990,7 @@ static void draw_song_top(void)
     if (len > 0) {
         float f = (float)(G.t / len);
         f = f < 0 ? 0 : f > 1 ? 1 : f;
-        if (!cfg.no_progress && !G.sing && !((st_look() || G.arcade || cfg.hud_style == 1) && plat_below() <= 0 && !duo.on)) {   // (the corner box has the time)
+        if (!cfg.no_progress && !G.sing && !((cfg.hud_style == 1) && plat_below() <= 0 && !duo.on)) {   // (the corner box has the time)
             // across the top: how far in, the chart's sections as ticks, a bright head; the section you're in named
             // under its start for a moment as it begins
             gfx_rect(0, 0, SCREEN_W, 5, RGBA(0, 0, 0, 120));
@@ -13006,7 +13006,7 @@ static void draw_song_top(void)
             gfx_rect(SCREEN_W * f - 2, 0, 4, 7, RGBA(255, 250, 230, 240));
         }
     }
-    if ((st_look() || G.arcade || cfg.hud_style == 1) && !G.sing && len > 0 && plat_below() <= 0 && !duo.on) {
+    if ((cfg.hud_style == 1) && !G.sing && len > 0 && plat_below() <= 0 && !duo.on) {
         // Stage Tour's corner: the stars you're on, the next filling as you score, the time left under a bar
         int st = stars_for(G.score);
         static const double cutg[6] = {0.06, 0.12, 0.2, 0.47, 0.78, 1.15}, cutb[6] = {0.05, 0.1, 0.19, 0.47, 0.78, 1.15};
@@ -13488,7 +13488,18 @@ static void draw_hud_st(void)
     float zvis = Z_FAR;
     if (ly2 < 0) {
         float k = ly / (ly - ly2);
-        zvis = Z_FAR * k;              // (near enough: the rail's screen line against its length)
+        // (the z where the rail meets the screen's top: found along it, perspective isn't a straight line in z)
+        float lo = 0, hi = Z_FAR;
+        for (int it = 0; it < 24; it++) {
+            float mid = (lo + hi) / 2, sx_, sy_;
+            project(-HALF_W, 0, mid, &sx_, &sy_);
+            hud_local(&sx_, &sy_);
+            if (sy_ > 0)
+                lo = mid;
+            else
+                hi = mid;
+        }
+        zvis = lo;
         lx2 = lx + (lx2 - lx) * k, ly2 = 0;
         float k2 = ry / (ry - ry2);
         rx2 = rx + (rx2 - rx) * k2, ry2 = 0;
@@ -13614,7 +13625,7 @@ vocal_strip_done:
         font_draw_shadow(res.title, t2, sx, ry, 25 * pop, with_alpha(rc[G.rate_kind], clamp01((0.5f - age) / 0.2f)),
                          ALIGN_CENTER);
     }
-    if ((G.arcade || cfg.hud_style == 1) && !duo.on && plat_below() <= 0 && !G.vocal)
+    if ((cfg.hud_style == 1) && !duo.on && plat_below() <= 0 && !G.vocal)
         draw_hud_st();                  // (Arcade, or Options > Highway > HUD: Stage Tour's)
     else if (wt_hud_layout())
         draw_hud_wt();
@@ -13767,26 +13778,21 @@ vocal_strip_done:
         // the score in green LCD digits at its right
         int m = multiplier();
         {
-            // (the user's "mix": World Tour's dome and tubes kept, the rest made to sit with them) the score on a plate of
-            // dark glass in a warm chrome rim (the dome's), the streak on a slimmer one under it in the same green, the
-            // multiplier on a round badge against the dome's right, its ring lit with the streak to the next
-            const uint32_t rim0 = RGBA(196, 188, 166, 255), rim1 = RGBA(74, 68, 58, 255);
-            gfx_round_rect(bar_x - 1.5f, bar_y - 1.5f, bar_w + 3, bar_h + 3, 8.5f, rim0, rim1);
-            gfx_round_rect(bar_x, bar_y, bar_w, bar_h, 7, RGBA(30, 32, 26, 255), RGBA(6, 7, 6, 255));
-            gfx_round_rect(bar_x + 3, bar_y + 3, bar_w - 6, bar_h * 0.42f, 5, RGBA(255, 255, 255, 26), RGBA(255, 255, 255, 4));
-            font_draw(res.ui, "SCORE", bar_x + 10, bar_y + 12, 11, RGBA(170, 190, 130, 200), ALIGN_LEFT);
-            const float sw = cnt_w * 0.78f, sh = 24, sxp = bar_x + 8, syp = bar_y + bar_h + 3;
-            gfx_round_rect(sxp - 1.5f, syp - 1.5f, sw + 3, sh + 3, 6.5f, rim0, rim1);
-            gfx_round_rect(sxp, syp, sw, sh, 5, RGBA(24, 26, 22, 255), RGBA(6, 7, 6, 255));
-            font_draw(res.ui, "STREAK", sxp + 8, syp + 7, 10, RGBA(170, 190, 130, 200), ALIGN_LEFT);
-            // the counter rolls up to the score rather than jumping
+            // (the user's "mix", all in World Tour's own parts so nothing clashes with its dome: its leather score plate,
+            // its metal counter frame for the streak in the same green LCD, its nixie tube for the multiplier with its
+            // bulbs counting the streak to the next)
+            const float sx = bar_w / 233, sy = bar_h / 58;
+            hud_at("hud_rm_solo_bottom", bar_x - 12 * sx, bar_y - 68 * sy, sx, sy, 0, 0, 256, 128, WHITE);
+            const float cnt_h = 30, cx0 = bar_x + (bar_w - cnt_w) / 2, cnt_y = bar_y + bar_h + 1, fx = cnt_w / 172, fy = cnt_h / 79;
+            gfx_rect(cx0 + 8 * fx, cnt_y + 6 * fy, cnt_w - 16 * fx, cnt_h - 14 * fy, RGBA(3, 5, 3, 250));
+            hud_at("hud_counter_body", cx0 - 49 * fx, cnt_y - 36 * fy, fx, fy, 0, 0, 256, 128, WHITE);
             double gap = G.score - G.shown_score;
             G.shown_score = gap < 1 ? G.score : G.shown_score + gap * 0.25 + 1;
-            lcd("lcd_green", (long)G.shown_score, 7, bar_x + bar_w - 10, bar_y + 6, 24, RGBA(225, 245, 160, 255));
+            lcd("lcd_green", (long)G.shown_score, 7, bar_x + bar_w - 13, bar_y + 6, 24, RGBA(225, 245, 160, 255));
             gfx_blend(BLEND_ADD);     // and paler, as the footage's are
-            lcd("lcd_green", (long)G.shown_score, 7, bar_x + bar_w - 10, bar_y + 6, 24, RGBA(105, 95, 60, 255));
+            lcd("lcd_green", (long)G.shown_score, 7, bar_x + bar_w - 13, bar_y + 6, 24, RGBA(105, 95, 60, 255));
             gfx_blend(BLEND_ALPHA);
-            lcd("lcd_green", G.streak, 5, sxp + sw - 7, syp + 4, 16, RGBA(225, 245, 160, 255));
+            lcd("lcd_green", G.streak, 5, cx0 + cnt_w - 16 * fx, cnt_y + 7 * fy + 1, 16, RGBA(225, 245, 160, 255));
             if (G.mult_pop > 0.02f) {
                 gfx_blend(BLEND_ADD);
                 gfx_sprite(atlas_get(res.game, "glow"), bar_x - 10, bar_y - 14, bar_w + 20, bar_h + 28,
@@ -13794,42 +13800,48 @@ vocal_strip_done:
                 gfx_blend(BLEND_ALPHA);
             }
             if (!duo.on) {
-                // the multiplier's badge: World Tour's colours (its own up to x2, green x3, purple x4, blue in Star Power)
+                // the nixie: World Tour's tube for the multiplier (orange x2, its own colours up, blue in Star Power), on
+                // the dome's right shoulder, popping as it climbs; five bulbs under it count the streak to the next
                 int max_m = G.part_id == PART_BASS && !GF.on ? 6 : 4, base = G.sp_active ? m / 2 : m;
-                uint32_t mc = G.sp_active ? RGBA(90, 200, 255, 255) : base >= 4 ? RGBA(200, 90, 255, 255)
-                            : base == 3 ? RGBA(90, 230, 110, 255) : base == 2 ? RGBA(255, 190, 60, 255) : RGBA(220, 220, 225, 255);
-                float pop = 1 + G.mult_pop * 0.25f, r = 31 * pop;
-                float mx = bar_x + bar_w + 4, my = bar_y - 22;
-                const Sprite * gl = atlas_get(res.game, "glow");
-                if (base > 1) {
+                char nn[32];
+                snprintf(nn, sizeof(nn), "hud_score_nixie_%d%c", m, G.sp_active ? 'b' : 'a');
+                const Sprite * nx = atlas_get(res.hud, nn);
+                float pop = 1 + G.mult_pop * 0.22f, r = 30 * pop;
+                float mx = bar_x + bar_w + 8, my = bar_y - 30;
+                uint32_t gc = G.sp_active ? RGBA(90, 200, 255, 255) : base >= 4 ? RGBA(210, 90, 255, 255)
+                            : base == 3 ? RGBA(90, 230, 110, 255) : RGBA(255, 160, 50, 255);
+                if (base > 1 || G.sp_active) {
                     gfx_blend(BLEND_ADD);
-                    gfx_sprite(gl, mx - r * 2, my - r * 2, r * 4, r * 4, with_alpha(mc, 0.22f + 0.4f * G.mult_pop));
+                    gfx_sprite(atlas_get(res.game, "glow"), mx - r * 2.1f, my - r * 2.1f, r * 4.2f, r * 4.2f,
+                               with_alpha(gc, 0.18f + 0.35f * G.mult_pop));
                     gfx_blend(BLEND_ALPHA);
                 }
-                gfx_round_rect(mx - r - 1.5f, my - r - 1.5f, 2 * r + 3, 2 * r + 3, r + 1.5f, rim0, rim1);
-                gfx_round_rect(mx - r, my - r, 2 * r, 2 * r, r, RGBA(30, 30, 28, 255), RGBA(6, 6, 6, 255));
-                // ten segments round it: the streak's notes towards the next (all lit at the top)
-                int lit = base >= max_m ? 10 : G.streak % 10;
-                for (int k2 = 0; k2 < 10; k2++) {
-                    float a0 = -1.5708f + (k2 + 0.14f) * 0.62832f, a1 = a0 + 0.62832f * 0.72f;
-                    uint32_t c = k2 < lit ? mc : RGBA(48, 48, 46, 255);
-                    for (int q = 0; q < 4; q++) {
-                        float t0 = a0 + (a1 - a0) * q / 4, t1 = a0 + (a1 - a0) * (q + 1) / 4, ri = r * 0.74f, ro = r * 0.92f;
-                        const float pq[4][3] = {{mx + cosf(t0) * ro, my + sinf(t0) * ro, 0}, {mx + cosf(t1) * ro, my + sinf(t1) * ro, 0},
-                                                {mx + cosf(t1) * ri, my + sinf(t1) * ri, 0}, {mx + cosf(t0) * ri, my + sinf(t0) * ri, 0}};
-                        const float uv[4][2] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
-                        const uint32_t cc[4] = {c, c, c, c};
-                        gfx_tex(NULL);
-                        gfx_quad(pq, uv, cc);
+                // its socket: a dark ring in the dome's chrome
+                gfx_round_rect(mx - r - 3, my - r - 3, 2 * r + 6, 2 * r + 6, r + 3, RGBA(200, 192, 170, 255), RGBA(70, 64, 54, 255));
+                gfx_round_rect(mx - r - 1, my - r - 1, 2 * r + 2, 2 * r + 2, r + 1, RGBA(8, 8, 8, 255), RGBA(8, 8, 8, 255));
+                if (nx && m > 1)
+                    gfx_sprite(nx, mx - r, my - r, 2 * r, 2 * r, WHITE);
+                else {
+                    // x1 (or a tube the art hasn't): an unlit tube, the number dim in it
+                    const Sprite * n1 = atlas_get(res.hud, "hud_score_nixie_1a");
+                    if (n1)
+                        gfx_sprite(n1, mx - r, my - r, 2 * r, 2 * r, m > 1 ? WHITE : RGBA(150, 150, 150, 255));
+                    if (m > 1 || !n1) {
+                        char mt[8];
+                        snprintf(mt, sizeof(mt), "%d", m);
+                        font_draw_shadow(res.title, mt, mx, my - 18, 34, gc, ALIGN_CENTER);
                     }
                 }
-                char mt[8];
-                snprintf(mt, sizeof(mt), "%d", m);
-                float fs = 30 * pop;
-                float tw = font_width(res.title, mt, fs) + font_width(res.title, "x", fs * 0.55f);
-                font_draw_shadow(res.title, mt, mx - tw / 2, my - fs * 0.56f, fs, base > 1 ? mc : RGBA(235, 235, 235, 255), ALIGN_LEFT);
-                font_draw_shadow(res.title, "x", mx - tw / 2 + font_width(res.title, mt, fs), my - fs * 0.1f, fs * 0.55f,
-                                 base > 1 ? mc : RGBA(235, 235, 235, 255), ALIGN_LEFT);
+                int lit = base >= max_m ? 10 : G.streak % 10;
+                const char * suf = G.sp_active ? "_blue" : base == 3 ? "_green" : base >= 4 ? "_purple" : "";
+                for (int b = 0; b < 5; b++) {
+                    int on = lit > 1 && b < lit / 2 ? 2 : (lit & 1) && b == lit / 2 ? 1 : 0;
+                    char ln[40];
+                    snprintf(ln, sizeof(ln), "hud_score_light_%d%s", on, on ? suf : "");
+                    float a = -2.5f + b * 0.47f, lr = r + 12;     // (an arc over the tube, left to right)
+                    float lx = mx + cosf(a) * lr, ly = my + sinf(a) * lr;
+                    gfx_sprite(atlas_get(res.hud, ln), lx - 8, ly - 8, 16, 16, WHITE);
+                }
             }
         }
         if (upright || gs != 1)
@@ -13898,7 +13910,7 @@ vocal_strip_done:
         }
     }
     // messages
-    if (G.popup[0] && G.t - G.popup_t < 2.0 && !(G.arcade || cfg.hud_style == 1)) {      // (Stage Tour's HUD has none)
+    if (G.popup[0] && G.t - G.popup_t < 2.0 && !(cfg.hud_style == 1)) {      // (Stage Tour's HUD has none)
         float a = (float)(G.t - G.popup_t);
         float alpha = a < 1.5f ? 1 : (2.0f - a) / 0.5f;
         float sz = (44 + (a < 0.15f ? (0.15f - a) * 80 : 0)) * (upright_view ? 0.72f : 1);
@@ -13933,7 +13945,7 @@ vocal_strip_done:
 #ifndef __vita__
         if (!getenv("GHV_NOBOTTAG"))    // (footage: autoplay without its tag)
 #endif
-            font_draw_shadow(res.ui, "BOT", right_edge - 70, (st_look() || G.arcade || cfg.hud_style == 1) && !G.sing ? 126 : 12, 24, RGBA(255, 255, 255, 200), ALIGN_LEFT);
+            font_draw_shadow(res.ui, "BOT", right_edge - 70, (cfg.hud_style == 1) && !G.sing ? 126 : 12, 24, RGBA(255, 255, 255, 200), ALIGN_LEFT);
     if (G.replaying && !G.autoplay)
         font_draw_shadow(res.ui, "REPLAY", right_edge - 16, G.sing ? 76 : 12, 24, RGBA(255, 120, 110, 230), ALIGN_RIGHT);
     if (practice.on) {

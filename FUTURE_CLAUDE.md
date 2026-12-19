@@ -2603,3 +2603,18 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
   highway's width at their own height (capped), the corner bars 150 wide.
 - Options: the chosen row's value between arrows hugging it ("< On >"; the arrows had sat mid-row and on the value);
   HUD category is "HUD & MENUS" (Menu style lives there).
+- Arcade follows Options > HUD style now (user: "i dont like arcade forces the hud").
+- GH HUD rebuilt from World Tour's own parts (user: "the gh hud looks weird" - my flat plates clashed with its
+  illustrated dome): its leather score plate (hud_rm_solo_bottom), its metal counter frame (hud_counter_body) with the
+  streak in the same green LCD, its nixie tube for the multiplier (hud_score_nixie_<m><a|b>, b in Star Power) in a
+  chrome socket on the dome's right shoulder, five of its bulbs (hud_score_light_*) in an arc over it counting the
+  streak to the next.
+- Crash (coredump: band3d_anchor reading a frame's matrices that weren't there, the camera on a chest): guarded in
+  band3d_anchor / frame_mats (no frames: 0,0,0). Not reproduced in two full Arcade songs with the user's settings.
+- Quitting after a song search crashed on the way out (a thread in the libraries exit() was taking down): EXIT and the
+  loop's end now fflush + _Exit (not on the Vita, the web or Android).
+- Main menu returns: every screen comes back on its own item (go() resets menu_index to 0; the old fixed numbers were
+  stale after ONLINE/reorder: DOWNLOAD 5, OPTIONS 6, CALIBRATE 7, CAREER 8, ROCKERS 9, ONLINE 4, TOUR 3, lists 0/1).
+- New menu style: the chosen item's box fits its caption; the song count clear of the logo; ONLINE's rows use the
+  style's highlight.
+- Stage Tour HUD: the highway's visible length found exactly (bisection along the rail) when it runs off the top.

@@ -1896,6 +1896,8 @@ static const float * frame_mats(const Band3D * m, const Band3DDraw * d, bool alt
         f = f < 0 ? 0 : f >= m->alt_frames ? m->alt_frames - 1 : f;
         return m->alt + (size_t)f * m->nbones * 12;
     }
+    if (!m->mats || m->nframes <= 0)
+        return d->live;                 // (none: whatever the live pose is, or NULL)
     f = f < 0 ? 0 : f >= m->nframes ? m->nframes - 1 : f;
     return m->mats + (size_t)f * m->nbones * 12;
 }
@@ -1915,8 +1917,19 @@ void band3d_anchor(const Band3D * m, const Band3DDraw * d, int which, float out[
         return;
     }
     which = which < 0 ? 0 : which > 2 ? 2 : which;
+    // (a model with no frames, or its matrices not there: no place to give - it crashed the game in a song)
+    if (!m || !d || m->nbones <= 0 || ((!m->mats || m->nframes <= 0) && !(d->live && (d->fa == BAND3D_LIVE || d->fb == BAND3D_LIVE)))) {
+        out[0] = out[1] = out[2] = 0;
+        return;
+    }
     int b = m->anchor_bone[which];
-    const float * A = frame_mats(m, d, d->alt_a, d->fa) + b * 12, * B = frame_mats(m, d, d->alt_b, d->fb) + b * 12;
+    b = b < 0 || b >= m->nbones ? 0 : b;
+    const float * A = frame_mats(m, d, d->alt_a, d->fa), * B = frame_mats(m, d, d->alt_b, d->fb);
+    if (!A || !B) {
+        out[0] = out[1] = out[2] = 0;
+        return;
+    }
+    A += b * 12, B += b * 12;
     float wb = d->wb < 0 ? 0 : d->wb > 1 ? 1 : d->wb, wa = 1 - wb;
     const float * p = m->anchor_at[which];
     float v[3];
