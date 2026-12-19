@@ -13498,32 +13498,29 @@ static void st_wquad(float x0, float x1, float z0, float z1, uint32_t c_near, ui
 }
 
 // Stage Tour's rail on one side of the board (side -1 left, 1 right), laid in the highway's own space so it follows any
-// camera: a gunmetal frame from under the keys up to `ztop` (it holds the meter, nothing more: above it the board runs
-// on bare), a light lip outside, the meter set in it as thin bars lit to `level` (the crowd's colours, or Stage Power's
-// teal), an empty dark slot at its foot
-#define ST_RAIL_W 0.2f
-static void st_rail(float side, float ztop, float zmeter, float level, bool rock, bool sp_on)
+// camera: gunmetal the whole way up, a light lip outside, the meter set into its lower part as thin bars lit to `level`
+// (the crowd's colours, or Stage Power's teal), an icon on a tile at its foot
+#define ST_RAIL_W 0.24f
+static void st_rail(float side, float zfar, float zmeter, float level, bool rock, bool sp_on)
 {
     float e = side * HALF_W, o = side * (HALF_W + ST_RAIL_W);
     float lo = side < 0 ? o : e, hi = side < 0 ? e : o;
-    float z0 = -0.62f, z1 = ztop;
-    st_wquad(lo, hi, z0, z1, RGBA(60, 63, 72, 250), RGBA(44, 46, 53, 250));
-    // the lips: light outside and across both ends, dark where it meets the board
+    float z0 = -0.5f, z1 = zfar;
+    st_wquad(lo, hi, z0, z1, RGBA(58, 61, 70, 250), RGBA(36, 38, 44, 200));
+    // the lips: light outside, dark where it meets the board
     float lip = 0.03f;
     if (side < 0) {
-        st_wquad(o, o + lip, z0, z1, RGBA(170, 176, 188, 250), RGBA(140, 145, 156, 250));
-        st_wquad(e - lip, e, z0, z1, RGBA(18, 19, 22, 250), RGBA(18, 19, 22, 250));
+        st_wquad(o, o + lip, z0, z1, RGBA(170, 176, 188, 250), RGBA(110, 114, 124, 160));
+        st_wquad(e - lip, e, z0, z1, RGBA(18, 19, 22, 250), RGBA(18, 19, 22, 160));
     } else {
-        st_wquad(o - lip, o, z0, z1, RGBA(170, 176, 188, 250), RGBA(140, 145, 156, 250));
-        st_wquad(e, e + lip, z0, z1, RGBA(18, 19, 22, 250), RGBA(18, 19, 22, 250));
+        st_wquad(o - lip, o, z0, z1, RGBA(170, 176, 188, 250), RGBA(110, 114, 124, 160));
+        st_wquad(e, e + lip, z0, z1, RGBA(18, 19, 22, 250), RGBA(18, 19, 22, 160));
     }
-    st_wquad(lo, hi, z1 - 0.06f, z1, RGBA(150, 156, 168, 250), RGBA(170, 176, 188, 250));
-    st_wquad(lo, hi, z0, z0 + 0.05f, RGBA(24, 25, 29, 250), RGBA(90, 94, 104, 250));
     // the meter's well, then its bars
     float m0 = side < 0 ? o + 0.05f : e + 0.04f, m1 = side < 0 ? e - 0.04f : o - 0.05f;
     float mz0 = 0.0f, mz1 = zmeter;
-    st_wquad(m0 - 0.02f, m1 + 0.02f, mz0 - 0.03f, mz1 + 0.03f, RGBA(12, 13, 16, 255), RGBA(12, 13, 16, 255));
-    const int n = 40;
+    st_wquad(m0 - 0.02f, m1 + 0.02f, mz0 - 0.03f, mz1 + 0.03f, RGBA(12, 13, 16, 255), RGBA(12, 13, 16, 230));
+    const int n = 44;
     for (int i = 0; i < n; i++) {
         float f0 = (i + 0.2f) / n, f1 = (i + 0.8f) / n, k = (float)i / n;
         uint32_t c;
@@ -13535,23 +13532,30 @@ static void st_rail(float side, float ztop, float zmeter, float level, bool rock
             c = RGBA(((c & 255) / 8) + 18, ((c >> 8 & 255) / 8) + 18, ((c >> 16 & 255) / 8) + 20, 255);
         st_wquad(m0, m1, mz0 + (mz1 - mz0) * f0, mz0 + (mz1 - mz0) * f1, c, c);
     }
-    // the slot at its foot, under the keys: dark and empty
-    st_wquad(m0 - 0.02f, m1 + 0.02f, z0 + 0.1f, mz0 - 0.09f, RGBA(10, 11, 13, 255), RGBA(16, 17, 20, 255));
-}
-
-// the z where the board's line at x crosses the screen's height y (the HUD's page), searched up to zmax
-static float st_z_at(float x, float y, float zmax)
-{
-    float lo = 0, hi = zmax;
-    for (int it = 0; it < 24; it++) {
-        float mid = (lo + hi) / 2, sx_, sy_;
-        st_pt(x, mid, &sx_, &sy_);
-        if (sy_ > y)
-            lo = mid;
-        else
-            hi = mid;
+    // the icon at its foot, on a dark tile the rail's width: the crowd's paw (left), Stage Power's flame (right)
+    float ax, ay, bx, by;
+    st_pt(lo, -0.32f, &ax, &ay), st_pt(hi, -0.32f, &bx, &by);
+    float s = fabsf(bx - ax) * 0.95f, ix = (ax + bx) / 2, iy = (ay + by) / 2;
+    if (s < 6)
+        return;
+    if (s < SCREEN_W * 0.027f)
+        s = SCREEN_W * 0.027f;             // (the rail's slim now: the icon keeps a size to read)
+    gfx_round_rect(ix - s / 2, iy - s / 2, s, s, s * 0.2f, RGBA(30, 31, 36, 245), RGBA(18, 19, 22, 245));
+    if (rock) {
+        uint32_t ic = RGBA(70, 220, 110, 255);
+        gfx_round_rect(ix - s * 0.17f, iy - s * 0.02f, s * 0.34f, s * 0.28f, s * 0.12f, ic, ic);
+        const float tx[4] = {-0.28f, -0.1f, 0.1f, 0.28f}, ty[4] = {-0.14f, -0.28f, -0.28f, -0.14f};
+        for (int t = 0; t < 4; t++)
+            gfx_round_rect(ix + s * tx[t] - s * 0.065f, iy + s * ty[t] - s * 0.065f, s * 0.13f, s * 0.13f, s * 0.065f, ic, ic);
+    } else {
+        // a flame: a round foot and a tongue rising out of it, orange into yellow
+        uint32_t f0 = RGBA(255, 120, 40, 255), f1 = RGBA(255, 215, 80, 255);
+        gfx_round_rect(ix - s * 0.2f, iy - s * 0.02f, s * 0.4f, s * 0.32f, s * 0.16f, f0, f0);
+        const float fl[4][2] = {{ix + s * 0.02f, iy - s * 0.36f}, {ix + s * 0.2f, iy + s * 0.08f}, {ix - s * 0.2f, iy + s * 0.08f}, {ix - s * 0.08f, iy - s * 0.12f}};
+        st_quad(fl, f1, f0);
+        const float in[4][2] = {{ix, iy - s * 0.12f}, {ix + s * 0.09f, iy + s * 0.14f}, {ix - s * 0.09f, iy + s * 0.14f}, {ix, iy - s * 0.12f}};
+        st_quad(in, RGBA(255, 245, 190, 255), RGBA(255, 220, 120, 255));
     }
-    return lo;
 }
 
 // one of Stage Tour's plates: a slanted bar following the rail, a light metal frame, a darker icon cell at its left, the
@@ -13630,44 +13634,51 @@ static void draw_hud_st(void)
     float hw = rx - lx;
     if (hw < 60)
         return;
-    // Stage Tour's cluster (its footage): the meter climbs the rail from the keys and runs straight into the streak
-    // plate, which caps the rail; the score plate sits right on top of that; the dial nests beside the meter's top,
-    // against the rail. One piece, joined, nothing hanging off on its own. Its top kept low (the meter's top at 67%
-    // of the screen's height) so the meters stay short
-    float ox0, oy0, ox1, oy1, outer = flipped ? HALF_W + ST_RAIL_W : -HALF_W - ST_RAIL_W, inner = flipped ? HALF_W : -HALF_W;
-    st_pt(outer, 0, &ox0, &oy0);
-    st_pt(outer, zvis, &ox1, &oy1);
-    float ix0, iy0, ix1, iy1;
-    st_pt(inner, 0, &ix0, &iy0);
-    st_pt(inner, zvis, &ix1, &iy1);
+    // the rails and their meters, in the highway's own space
+    // (the meters end where Stage Tour's do on its screen - 62% of the way down, under the plates - not at a share of
+    // the highway: a long one had them up two thirds of the screen, "massive")
+    float zm = zvis * 0.6f;
+    {
+        float lo = 0, hi = zvis;
+        for (int it = 0; it < 24; it++) {
+            float mid = (lo + hi) / 2, sx_, sy_;
+            st_pt(-HALF_W, mid, &sx_, &sy_);
+            if (sy_ > SCREEN_H * 0.625f)
+                lo = mid;
+            else
+                hi = mid;
+        }
+        if (lo < zm)
+            zm = lo;
+    }
+    st_rail(flipped ? 1 : -1, zvis, zm, G.rock, true, false);
+    st_rail(flipped ? -1 : 1, zvis, zm, G.sp < 0 ? 0 : G.sp > 1 ? 1 : G.sp, false, G.sp_active);
+    // Stage Tour's places, by the screen (its footage: the score plate's middle at 54.5% of the screen's height, the
+    // streak's at 59%, the dial's at 67%, each against the left rail's outer edge where it is at that height; sizes
+    // too as its are on its screen): placed by how much highway was seen they bunched up at its far end, small and
+    // over each other, whenever the camera came close
+    float ox0, oy0, ox1, oy1;
+    st_pt(flipped ? HALF_W + ST_RAIL_W : -HALF_W - ST_RAIL_W, 0, &ox0, &oy0);
+    st_pt(flipped ? HALF_W + ST_RAIL_W : -HALF_W - ST_RAIL_W, zvis, &ox1, &oy1);
     #define EDGE_X(Y) (oy1 < oy0 - 1 ? ox0 + (ox1 - ox0) * (oy0 - (Y)) / (oy0 - oy1) : ox0)
-    #define IN_X(Y) (iy1 < iy0 - 1 ? ix0 + (ix1 - ix0) * (iy0 - (Y)) / (iy0 - iy1) : ix0)
     float slope = oy1 < oy0 - 1 ? (ox1 - ox0) / (oy0 - oy1) : 0;     // (x across per y up, along the rail)
-    const float pw = SCREEN_W * 0.13f, ph = SCREEN_H * 0.036f, pgap = SCREEN_H * 0.006f;
-    float ymt = SCREEN_H * 0.67f;
-    if (ymt > oy0 - ph * 3)
-        ymt = oy0 - ph * 3;              // (a strikeline set high: the meter keeps some length)
-    float zm = st_z_at(outer, ymt, zvis);
-    float py[2];
-    py[1] = ymt - ph / 2 - pgap * 0.5f;
-    py[0] = py[1] - ph - pgap;
-    st_rail(flipped ? 1 : -1, zm + 0.05f, zm, G.rock, true, false);
-    st_rail(flipped ? -1 : 1, zm + 0.05f, zm, G.sp < 0 ? 0 : G.sp > 1 ? 1 : G.sp, false, G.sp_active);
     double gap = G.score - G.shown_score;
     G.shown_score = gap < 1 ? G.score : G.shown_score + gap * 0.25 + 1;
-    for (int row = 1; row >= 0; row--) {
-        // (its slanted right end along the board's edge, so it covers the rail's top: the rail runs into it)
-        float ex = IN_X(py[row] + ph / 2);
-        st_plate(ex, py[row], pw - (row ? ph * 0.6f : 0), ph, slope * ph, row, row ? (long)G.streak : (long)G.shown_score);
+    const float pw = SCREEN_W * 0.135f, ph = SCREEN_H * 0.038f;
+    for (int row = 0; row < 2; row++) {
+        float py = SCREEN_H * (row ? 0.59f : 0.545f);
+        if (py > oy0 - ph)
+            py = oy0 - ph * (row ? 1.2f : 2.4f);          // (a strikeline set high: kept above it)
+        float ex = EDGE_X(py) - 8 - (row ? 0 : ph * 0.15f);
+        st_plate(ex, py, pw, ph, slope * ph, row, row ? (long)G.streak : (long)G.shown_score);
     }
     // the multiplier's dial
     {
         int m = multiplier();
-        float r = SCREEN_W * 0.024f, cy = ymt + r + pgap;
+        float r = SCREEN_W * 0.028f, cy = SCREEN_H * 0.67f;
         if (cy > oy0 - r)
             cy = oy0 - r * 1.2f;
-        // (nested against the rail, its rim on the rail's lip, as Stage Tour's)
-        float cx = EDGE_X(cy) - r * 0.96f;
+        float cx = EDGE_X(cy) - r - 10;
         st_arc(cx, cy, r, r + 1.5f, 0, 6.2832f, RGBA(140, 145, 156, 230));
         st_arc(cx, cy, r * 0.66f, r, 0, 6.2832f, RGBA(52, 54, 62, 250));
         int per = 10, into = m >= 4 ? per : G.streak % per;
@@ -13690,7 +13701,6 @@ static void draw_hud_st(void)
         font_draw(res.ui, "x", x0 + strlen(t) * dw * 1.3f, cy - dh * 0.1f, dh * 0.6f, lcd, ALIGN_LEFT);
     }
     #undef EDGE_X
-    #undef IN_X
 }
 
 static void draw_hud(void)

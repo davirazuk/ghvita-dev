@@ -272,32 +272,100 @@ static void upper(char * out, size_t size, const char * in);
 static bool ui_new(void);
 #define TITLE_FONT (ui_new() ? res.ui : res.title)      // (Stage Tour's style: its condensed face for titles too)
 
-// Stage Tour's menus' ground: dark navy with a fine pattern of flowing lines over it (its paisley's place): contour lines
-// of a smooth periodic field, so the tile repeats seamlessly; generated once
+// Stage Tour's menus' ground: dark navy under a paisley drawn in fine lines (its own is a paisley print). Each motif is
+// a comma - a half disc, a small disc at its foot, a small disc cut from its top so the tail curls - outlined with two
+// lines nested inside, an eye in its head; little rings between them. Laid on a seamless tile, generated once
+static float paisley_d(float x, float y)
+{
+    float big = hypotf(x, y) - 1, half = fmaxf(big, -x);
+    float foot = hypotf(x, y + 0.5f) - 0.5f, cut = hypotf(x, y - 0.5f) - 0.5f;
+    return fmaxf(fminf(half, foot), -cut);
+}
+
 static Tex * st_menu_pattern(void)
 {
     static Tex * t;
     static bool made;
     if (!made) {
         made = true;
-        enum { N = 256 };
+        enum { N = 512 };
         static uint8_t px[N * N * 4];
-        const float tau = 6.2831853f;
+        static float acc[N * N];
+        // the motifs packed tight as Stage Tour's print is, scattered by a fixed seed (the same every time): each tried
+        // place kept if it clears every one already laid (across the tile's wrap too); then small rings in the gaps
+        static float m[48][4], rings[160][3];
+        int nm = 0, nr = 0;
+        uint32_t seed = 0x5eed1234u;
+        #define PRND() ((seed = seed * 1664525u + 1013904223u) >> 8) / 16777216.0f
+        for (int tries = 0; tries < 3000 && nm < 48; tries++) {
+            float cx = PRND() * N, cy = PRND() * N, r = 34 + PRND() * 40, ang = PRND() * 6.2832f;
+            bool ok = true;
+            for (int k = 0; k < nm && ok; k++) {
+                float dx = fabsf(cx - m[k][0]), dy = fabsf(cy - m[k][1]);
+                dx = fminf(dx, N - dx), dy = fminf(dy, N - dy);
+                ok = hypotf(dx, dy) > (r + m[k][2]) * 0.82f;
+            }
+            if (ok)
+                m[nm][0] = cx, m[nm][1] = cy, m[nm][2] = r, m[nm][3] = ang, nm++;
+        }
+        for (int tries = 0; tries < 6000 && nr < 160; tries++) {
+            float cx = PRND() * N, cy = PRND() * N, r = 4 + PRND() * 9;
+            bool ok = true;
+            for (int k = 0; k < nm && ok; k++) {
+                float dx = fabsf(cx - m[k][0]), dy = fabsf(cy - m[k][1]);
+                dx = fminf(dx, N - dx), dy = fminf(dy, N - dy);
+                ok = hypotf(dx, dy) > r + m[k][2] * 0.95f + 3;
+            }
+            for (int k = 0; k < nr && ok; k++) {
+                float dx = fabsf(cx - rings[k][0]), dy = fabsf(cy - rings[k][1]);
+                dx = fminf(dx, N - dx), dy = fminf(dy, N - dy);
+                ok = hypotf(dx, dy) > r + rings[k][2] + 4;
+            }
+            if (ok)
+                rings[nr][0] = cx, rings[nr][1] = cy, rings[nr][2] = r, nr++;
+        }
+        #undef PRND
         for (int y = 0; y < N; y++)
             for (int x = 0; x < N; x++) {
-                float acc = 0;
-                for (int sy = 0; sy < 2; sy++)
-                    for (int sx = 0; sx < 2; sx++) {
-                        float u = (x + sx * 0.5f) / N * tau, v = (y + sy * 0.5f) / N * tau;
-                        float f = sinf(u * 2 + 1.3f * sinf(v * 3)) + sinf(v * 2 + 1.1f * sinf(u * 3 + 0.7f)) + 0.6f * sinf(u * 3 + v * 2);
-                        float c = f * 3.2f, fr = c - floorf(c);
-                        float line = fmaxf(0, 1 - fabsf(fr - 0.5f) * 2 / 0.16f);       // (a thin line at each contour)
-                        acc += line;
-                    }
-                uint8_t * o = &px[(y * N + x) * 4];
-                o[0] = o[1] = o[2] = 255;
-                o[3] = (uint8_t)(acc / 4 * 255);
+                float v = 0;
+                for (int k = 0; k < nm; k++) {
+                    float sc = m[k][2], ca = cosf(m[k][3]), sa = sinf(m[k][3]);
+                    for (int oy = -1; oy <= 1; oy++)
+                        for (int ox = -1; ox <= 1; ox++) {
+                            float dx = x + 0.5f + ox * N - m[k][0], dy = y + 0.5f + oy * N - m[k][1];
+                            if (fabsf(dx) > sc * 1.3f || fabsf(dy) > sc * 1.3f)
+                                continue;
+                            float lx = (dx * ca + dy * sa) / sc, ly = (-dx * sa + dy * ca) / sc;
+                            float d = paisley_d(lx, ly) * sc;
+                            // the outline and two lines inside it, finer
+                            const float off[3] = {0, 5, 9}, wd[3] = {1.0f, 0.75f, 0.65f};
+                            for (int o = 0; o < 3; o++)
+                                v = fmaxf(v, fminf(1, fmaxf(0, wd[o] + 0.5f - fabsf(d + off[o]))));
+                            // the eye: a ring and a dot in the head
+                            float e = hypotf(lx, ly + 0.5f) * sc;
+                            v = fmaxf(v, fminf(1, fmaxf(0, 1.3f - fabsf(e - sc * 0.2f))));
+                            v = fmaxf(v, fminf(1, fmaxf(0, sc * 0.07f + 0.5f - e)));
+                            // beads along the inside of the outline
+                            if (d < -11 && d > -17 && sc > 44) {
+                                float ang = atan2f(ly, lx), bead = fabsf(sinf(ang * 9));
+                                v = fmaxf(v, 0.55f * fminf(1, fmaxf(0, (bead - 0.85f) * 8)) * fminf(1, fmaxf(0, 3 - fabsf(d + 14))));
+                            }
+                        }
+                }
+                for (int k = 0; k < nr; k++)
+                    for (int oy = -1; oy <= 1; oy++)
+                        for (int ox = -1; ox <= 1; ox++) {
+                            float e = hypotf(x + 0.5f + ox * N - rings[k][0], y + 0.5f + oy * N - rings[k][1]);
+                            v = fmaxf(v, fminf(1, fmaxf(0, 1.4f - fabsf(e - rings[k][2]))));
+                            v = fmaxf(v, fminf(1, fmaxf(0, 2.2f - e)) * 0.8f);
+                        }
+                acc[y * N + x] = v;
             }
+        for (int i = 0; i < N * N; i++) {
+            uint8_t * o = &px[i * 4];
+            o[0] = o[1] = o[2] = 255;
+            o[3] = (uint8_t)(acc[i] * 255);
+        }
         t = tex_rgba(px, N, N, TEX_MIPMAP | TEX_REPEAT);
     }
     return t;
@@ -385,13 +453,19 @@ static void help_bar(const char * const * items, int n)
             for (size_t m = 0; m < sizeof(kk) / sizeof(kk[0]); m++)
                 if (strcmp(items[i], kk[m].name) == 0)
                     key = keymap_key_name(kk[m].action);
-            x += ui_keycap(key, x, SCREEN_H - 36 * k, 30 * k, 1) + 7 * k;
+            if (ui_new()) {
+                // Stage Tour's: the key in brackets, white, plain text (its footer: "[Up] [Down] Navigate  [1] Select")
+                char kb[48];
+                snprintf(kb, sizeof(kb), "[%s]", key);
+                x += font_draw(res.ui, kb, x, SCREEN_H - 33, 26 * k, WHITE, ALIGN_LEFT) + 6 * k;
+            } else
+                x += ui_keycap(key, x, SCREEN_H - 36 * k, 30 * k, 1) + 7 * k;
         } else {
             gfx_sprite(b, x, SCREEN_H - 21 - 14 * k, w, 28 * k, WHITE);
             x += w + 6 * k;
         }
-        x += font_draw(res.ui, items[i + 1], x, SCREEN_H - 21 - 13 * k, 26 * k, ui_new() ? RGBA(200, 208, 224, 255) : RGBA(245, 225, 190, 255), ALIGN_LEFT) +
-             22 * k;
+        x += font_draw(res.ui, items[i + 1], x, ui_new() ? SCREEN_H - 33 : SCREEN_H - 21 - 13 * k, 26 * k,
+                       ui_new() ? RGBA(170, 178, 196, 255) : RGBA(245, 225, 190, 255), ALIGN_LEFT) + (ui_new() ? 30 : 22) * k;
         // each is a thing to tap: the button it shows (menu_touch)
         static const struct { const char * name; uint32_t btn; } map[] = {
             {"btn_cross", BTN_CROSS}, {"btn_circle", BTN_CIRCLE}, {"btn_square", BTN_SQUARE}, {"btn_triangle", BTN_TRIANGLE},
@@ -1810,11 +1884,11 @@ static void menu_back(uint32_t col)
     if (ui_new()) {
         // Stage Tour's: dark navy, its fine flowing pattern over it, a shade darker toward the edges
         int k = (int)(col & 255);
-        gfx_rect_grad(0, 0, SCREEN_W, SCREEN_H, RGBA(22 * k / 255, 32 * k / 255, 50 * k / 255, 255), RGBA(12 * k / 255, 18 * k / 255, 30 * k / 255, 255));
+        gfx_rect_grad(0, 0, SCREEN_W, SCREEN_H, RGBA(14 * k / 255, 20 * k / 255, 32 * k / 255, 255), RGBA(10 * k / 255, 14 * k / 255, 24 * k / 255, 255));
         Tex * pt = st_menu_pattern();
         if (pt)
-            gfx_sprite(&(Sprite){pt, 0, 0, SCREEN_W / 300.0f, SCREEN_H / 300.0f, 256, 256}, 0, 0, SCREEN_W, SCREEN_H,
-                       RGBA(90, 130, 190, (int)(34 * k / 255)));
+            gfx_sprite(&(Sprite){pt, 0, 0, SCREEN_W / 300.0f, SCREEN_H / 300.0f, 512, 512}, 0, 0, SCREEN_W, SCREEN_H,
+                       RGBA(70, 102, 160, (int)(120 * k / 255)));
         gfx_rect_grad(0, SCREEN_H - 140, SCREEN_W, 140, RGBA(0, 0, 0, 0), RGBA(0, 0, 0, 90));
         return;
     }
@@ -1840,6 +1914,43 @@ static void menu_back(uint32_t col)
         return;
     }
     draw_background(res.bg_menu, col);
+}
+
+// Stage Tour's frame (its Tour screens, from the user's recording): one big near-black navy panel on the paisley ground,
+// a hairline round it; its header a blue tick, a title in condensed capitals and a hairline under it
+static void stm_frame(float x, float y, float w, float h, const char * title)
+{
+    gfx_rect(x - 1, y - 1, w + 2, h + 2, RGBA(52, 60, 78, 255));
+    gfx_rect(x, y, w, h, RGBA(13, 16, 23, 222));
+    if (!title)
+        return;
+    char up[96];
+    upper(up, sizeof(up), title);
+    gfx_rect(x + 14, y + 15, 3, 24, RGBA(96, 170, 255, 255));
+    font_draw(res.ui, up, x + 26, y + 12, 28, RGBA(246, 248, 255, 255), ALIGN_LEFT);
+    gfx_rect(x, y + 52, w, 1, RGBA(46, 53, 69, 255));
+}
+
+// Stage Tour's button: a dark box with a hairline round it, its word centred in condensed capitals; the chosen one a
+// violet-navy gradient fading right, a light line round it
+static void stm_button(float x, float y, float w, float h, const char * text, bool on, float size)
+{
+    if (on) {
+        const float q[4][3] = {{x, y, 0}, {x + w, y, 0}, {x + w, y + h, 0}, {x, y + h, 0}};
+        const float uv[4][2] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
+        const uint32_t cc[4] = {RGBA(64, 64, 120, 255), RGBA(20, 21, 32, 255), RGBA(20, 21, 32, 255), RGBA(64, 64, 120, 255)};
+        gfx_tex(NULL);
+        gfx_quad(q, uv, cc);
+        uint32_t e = RGBA(226, 230, 245, 255);
+        gfx_rect(x, y, w, 1, e), gfx_rect(x, y + h - 1, w, 1, e), gfx_rect(x, y, 1, h, e), gfx_rect(x + w - 1, y, 1, h, e);
+    } else {
+        gfx_rect(x, y, w, h, RGBA(44, 49, 61, 255));
+        gfx_rect(x + 1, y + 1, w - 2, h - 2, RGBA(17, 19, 26, 255));
+    }
+    char up[96];
+    upper(up, sizeof(up), text);
+    font_draw_fit(res.ui, up, x + w / 2, y + (h - size) / 2 - size * 0.06f, size, w - 16, on ? WHITE : RGBA(228, 232, 242, 255),
+                  ALIGN_CENTER);
 }
 
 static void main_menu(void)
@@ -1971,6 +2082,122 @@ static void main_menu(void)
     gfx_begin(0, 0, 0);
     gfx_2d();
     bool stage = menu_wt_stage() && wt_stage_draw();    // (tests only: World Tour's soundcheck set)
+    static const char * const what[11] = {
+        [M_QUICK] = "Any song in your library", [M_ARCADE] = "The whole band's chart on one highway, 4 or 5 lanes",
+        [M_DAILY] = "One song a day: keep the streak going", [M_TOUR] = "15 shows, pedals and bosses: one bad show ends it",
+        [M_TOGETHER] = "Play with someone on another device", [M_DOWNLOAD] = "Find and add songs",
+        [M_OPTIONS] = "Gameplay, controls, the look, the sound", [M_CALIBRATE] = "Line the notes up with what you hear and see",
+        [M_CAREER] = "Your stars, medals and records", [M_ROCKERS] = "Pick and dress your band",
+        [M_EXIT] = "See you on stage"};
+    if (ui_new() && !stage) {
+        // Stage Tour's main menu, laid out as its Tour screens are (the user's recording): one framed panel; on its left
+        // the choices as full-width boxes, the chosen one lit violet; on its right the chosen one's name big with what it
+        // is under it, the game's mark, the guitarist playing, and who's playing on a card in its corner
+        menu_back(WHITE);
+        const float fx = 22, fy = 34, fw = SCREEN_W - 44, fh = SCREEN_H - 78;
+        stm_frame(fx, fy, fw, fh, "Main Menu");
+        char t[200];
+        snprintf(t, sizeof(t), "%d %s", songs_count(), songs_count() == 1 ? "SONG" : "SONGS");
+        font_draw(res.ui, t, fx + fw - 18, fy + 18, 17, RGBA(170, 180, 200, 255), ALIGN_RIGHT);
+        const float colx = fx + 380;
+        gfx_rect(colx, fy + 53, 1, fh - 53, RGBA(46, 53, 69, 255));
+        // the choices
+        {
+            const float bx = fx + 16, bw = colx - fx - 32, top = fy + 66, gap = 3, grp = 9;
+            float bh = (fy + fh - 14 - top - 3 * grp - (n - 1) * gap) / n, y = top;
+            for (int k = 0; k < n; k++) {
+                int i = shown[k];
+                bool on = i == menu_index;
+                tap_item(bx, y, bw, bh, i - menu_index);
+                stm_button(bx, y, bw, bh, items[i], on, bh * 0.6f);
+                if (i == M_DAILY && songs_count()) {
+                    char d[32] = "";
+                    int st = daily_streak();
+                    if (daily_done_today())
+                        snprintf(d, sizeof(d), "DONE  %d", st);
+                    else if (st)
+                        snprintf(d, sizeof(d), "%d DAY STREAK", st);
+                    font_draw(res.ui, d, bx + bw - 10, y + (bh - 13) / 2, 13,
+                              daily_done_today() ? RGBA(120, 220, 130, 255) : RGBA(150, 190, 255, 255), ALIGN_RIGHT);
+                }
+                y += bh + gap + (group_end[k] ? grp : 0);
+            }
+        }
+        // the right: the guitarist, the mark over him, the chosen one's name and what it is
+        {
+            const char * who = cfg.band_pick[2][0] ? cfg.band_pick[2] : NULL;
+            for (int i = 0; i < res.band_count && !who; i++)
+                if (strncmp(res.band_names[i], "guitarist", 9) == 0)
+                    who = res.band_names[i];
+            float rx = colx + (fx + fw - colx) * 0.42f;
+            const Sprite * glow = atlas_get(res.game, "glow");
+            gfx_sprite(glow, rx - 190, fy + 150, 380, 360, RGBA(70, 110, 190, 46));     // (a cool light behind him)
+            menu_rocker(2, who, band_look(2), rx, 322, 176, 0.5f, 0);
+            gfx_rect_grad(colx + 1, fy + fh - 60, fx + fw - colx - 2, 59, RGBA(15, 18, 26, 0), RGBA(15, 18, 26, 235));
+        }
+        {
+            char up[64];
+            upper(up, sizeof(up), items[menu_index]);
+            font_draw(res.ui, up, colx + 22, fy + 66, 34, WHITE, ALIGN_LEFT);
+            font_draw_fit(res.ui, what[menu_index], colx + 22, fy + 106, 15, 300, RGBA(150, 186, 240, 255), ALIGN_LEFT);
+        }
+        if (res.logo) {
+            gfx_blend(BLEND_ADD);
+            gfx_sprite(&(Sprite){res.logo, 0, 0, 1, 1, 512, 330}, fx + fw - 186, fy + 62, 170, 110, WHITE);
+            gfx_blend(BLEND_ALPHA);
+        }
+        if (menu_index == M_DAILY && songs_count()) {
+            const Song * ds = songs_get(daily_pick());
+            Tex * th = thumb_get(ds);
+            float cx = colx + 22, cy = fy + 134;
+            if (th) {
+                gfx_rect(cx - 1, cy - 1, 98, 98, RGBA(60, 68, 86, 255));
+                gfx_sprite(&(Sprite){th, 0, 0, 1, 1, 120, 120}, cx, cy, 96, 96, WHITE);
+            }
+            font_draw_fit(res.ui, ds->name, cx, cy + 102, 15, 180, WHITE, ALIGN_LEFT);
+            font_draw_fit(res.ui, ds->artist, cx, cy + 120, 13, 180, RGBA(110, 170, 240, 255), ALIGN_LEFT);
+        }
+        // who's playing: Stage Tour's card - rounded, dark, a light line round it; the name white, the rank blue, the
+        // numbers in grey rows under a hairline
+        {
+            const float w = 214, h = 112, x = fx + fw - w - 14, y = fy + fh - h - 14;
+            gfx_round_rect(x - 1, y - 1, w + 2, h + 2, 7, RGBA(150, 158, 176, 255), RGBA(110, 118, 136, 255));
+            gfx_round_rect(x, y, w, h, 6, RGBA(26, 30, 40, 252), RGBA(19, 22, 30, 252));
+            int me = player_current();
+            draw_player_face(me, x + 34, y + 10, 48, true);
+            font_draw_fit(res.ui, player_name(me), x + 68, y + 10, 20, w - 80, WHITE, ALIGN_LEFT);
+            font_draw_fit(res.ui, player_title_text(), x + 68, y + 34, 14, w - 80, RGBA(110, 170, 240, 255), ALIGN_LEFT);
+            gfx_rect(x + 10, y + 66, w - 20, 1, RGBA(52, 60, 78, 255));
+            int medals[4];
+            medal_totals(medals);
+            char line[64];
+            snprintf(line, sizeof(line), "%d", career.stars);
+            font_draw(res.ui, "Stars", x + 12, y + 72, 13, RGBA(170, 178, 196, 255), ALIGN_LEFT);
+            font_draw(res.ui, line, x + w - 12, y + 72, 13, RGBA(220, 224, 234, 255), ALIGN_RIGHT);
+            snprintf(line, sizeof(line), "%d gold  %d silver  %d bronze", medals[MEDAL_GOLD], medals[MEDAL_SILVER], medals[MEDAL_BRONZE]);
+            font_draw(res.ui, "Medals", x + 12, y + 89, 13, RGBA(170, 178, 196, 255), ALIGN_LEFT);
+            font_draw_fit(res.ui, line, x + w - 12, y + 89, 13, w - 70, RGBA(220, 224, 234, 255), ALIGN_RIGHT);
+        }
+        {
+            char b[200];
+            snprintf(b, sizeof(b), "Stage Dive build %d", GHV_BUILD);
+            font_draw(res.ui, b, SCREEN_W - 22, SCREEN_H - 30, 11, RGBA(150, 160, 180, 150), ALIGN_RIGHT);
+        }
+        status_corner();
+        char now[160];
+        dl_now(now, sizeof(now));
+        if (now[0]) {
+            snprintf(t, sizeof(t), "Downloading %s", now);
+            font_draw_fit(res.ui, t, colx + 22, fy + fh - 150, 15, 320, RGBA(150, 186, 240, 255), ALIGN_LEFT);
+        }
+        draw_toast();
+        char whob[64];
+        snprintf(whob, sizeof(whob), "Player: %s", player_name(player_current()));
+        const char * help[] = {"btn_cross", "Select", "btn_circle", "Back", "btn_select", whob};
+        help_bar(help, 6);
+        gfx_end();
+        return;
+    }
     if (!stage)
         menu_back(RGBA(255, 255, 255, 255));    // (each style's own ground: Stage Tour's navy, Guitar Hero's framed wall)
     if (!stage) {
@@ -2086,13 +2313,6 @@ static void main_menu(void)
     {
         // the list in its groups: each word in the title face, the chosen one bigger on its wedge of stage light with a
         // line under it saying what it is
-        static const char * const what[11] = {
-            [M_QUICK] = "Any song in your library", [M_ARCADE] = "The whole band's chart on one highway, 4 or 5 lanes",
-            [M_DAILY] = "One song a day: keep the streak going", [M_TOUR] = "15 shows, pedals and bosses: one bad show ends it",
-            [M_TOGETHER] = "Play with someone on another device", [M_DOWNLOAD] = "Find and add songs",
-            [M_OPTIONS] = "Gameplay, controls, the look, the sound", [M_CALIBRATE] = "Line the notes up with what you hear and see",
-            [M_CAREER] = "Your stars, medals and records", [M_ROCKERS] = "Pick and dress your band",
-            [M_EXIT] = "See you on stage"};
         float y = 168;
         for (int k = 0; k < n; k++) {
             int i = shown[k];

@@ -2687,3 +2687,11 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
   plate, whose slanted right end lies along the board's edge and caps the rail (IN_X), the score plate right on top,
   the dial nested against the rail's lip just under them (no arm); rails slimmer (ST_RAIL_W 0.2) and shorter (both
   stop at the meter's top). The user's menu picks for the Stage Tour style rework: Main menu and Song list.
+- HUD: the user, after builds 1036-1039 ("you keep making the hud worse"): src/game.c restored to build 1035's
+  (e923dab). Don't touch the Stage Tour HUD again by guesswork - get a capture of the user's own game first and ask
+  what exactly is wrong.
+- Stage Tour style main menu (ui_new): laid out as Stage Tour's Tour screens in the user's recording - one framed
+  panel (stm_frame) on the paisley ground, the choices as full-width boxes (stm_button), the chosen one's name and what
+  it is on the right, the mark, the guitarist, the player on a Stage Tour card; key hints as "[Z] Select" text. The
+  ground is now a real paisley (paisley_d: half disc + foot disc - cut disc, nested lines, an eye; packed by a seeded
+  scatter on a 512 tile), dense as Stage Tour's.
