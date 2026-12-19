@@ -14127,8 +14127,14 @@ vocal_strip_done:
             // (beside the highway, on the side the close-up's player isn't: on the right it sat across the
             // guitarist's body in every solo close-up)
             int sx_ = G.cine_shot >= 0 && G.cine_shot != CS_LINE && G.cine_side > 0 ? SCREEN_W / 2 - 230 : SCREEN_W / 2 + 230;
-            font_draw_shadow(res.title, t, upright_view ? SCREEN_W / 2 : duo.on ? mid_x : sx_, upright_view ? 250 : 210,
-                             upright_view ? 30 : 40, RGBA(255, 120, 60, 255), ALIGN_CENTER);
+            if (cfg.hud_style == 1 && !upright_view && !duo.on) {
+                // (with Stage Tour's HUD: its clean face on a dark pill, as the hit rating)
+                float fs = 20, w = font_width(res.ui, t, fs) + 30;
+                gfx_round_rect(sx_ - w / 2, 206, w, fs + 12, (fs + 12) / 2, RGBA(8, 9, 12, 170), RGBA(8, 9, 12, 170));
+                font_draw(res.ui, t, sx_, 211, fs, RGBA(255, 150, 70, 255), ALIGN_CENTER);
+            } else
+                font_draw_shadow(res.title, t, upright_view ? SCREEN_W / 2 : duo.on ? mid_x : sx_, upright_view ? 250 : 210,
+                                 upright_view ? 30 : 40, RGBA(255, 120, 60, 255), ALIGN_CENTER);
         }
     }
     if (G.autoplay && !duo.on)

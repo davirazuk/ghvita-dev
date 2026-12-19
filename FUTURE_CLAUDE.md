@@ -2675,3 +2675,4 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
 - Stage Tour look hits: the key flares in its lane's colour (a puff of it, 0.75 size) instead of GH's orange fire; the note caught at the key is its button, not a GH gem.
 - Pause menu in the Stage Tour style: a slate panel, PAUSED in capitals after a blue bar, items in capitals, the progress plate slate with a blue bar (World Tour's denim patch stays for the GH style). Results on menu_back in both styles (the GH style's framed wall).
 - Stage Tour style: WHO'S PLAYING? as its header, the career rank in its face, the Rockers tabs its slate with the navy-violet chosen one.
+- Stage Tour HUD: SOLO! n% on a dark pill in its face (it was GH's title font floating beside the highway).
