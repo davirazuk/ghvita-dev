@@ -2672,3 +2672,4 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
   rounder (r 24), drawn whole with lay() (lay_cup cut their top bezel off, as it does World Tour's arch); a ledge
   across the board in front of them; lane lines barely there (its board has hardly any); the bars' lines clearer.
 - Held notes (GH look): a smooth wave - each of 48 pieces has its two ends on the wave (pieces shifted whole made a stepped zigzag of dashes).
+- Stage Tour look hits: the key flares in its lane's colour (a puff of it, 0.75 size) instead of GH's orange fire; the note caught at the key is its button, not a GH gem.

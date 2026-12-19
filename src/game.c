@@ -12140,7 +12140,14 @@ static void draw_flames(void)
         }
         float x = lane_x(l);
         float big = cfg.fire ? 0.6f : 1;
-        board(x, 0.03f, -0.42f * big, 1.1f * big, 2.1f * big, flame, u0, v0, u0 + 0.25f, v0 + 0.25f, fc);
+        uint32_t ffc = fc;
+        if (st_look() && !G.sp_active) {
+            // Stage Tour's: the key flares in its own colour, a puff of it rising, not Guitar Hero's orange fire
+            uint32_t lc = lane_colour[lane_art(l)];
+            ffc = RGBA(((lc & 255) * 3 + 255) / 4, (((lc >> 8) & 255) * 3 + 255) / 4, (((lc >> 16) & 255) * 3 + 255) / 4, 200);
+            big *= 0.75f;
+        }
+        board(x, 0.03f, -0.42f * big, 1.1f * big, 2.1f * big, flame, u0, v0, u0 + 0.25f, v0 + 0.25f, ffc);
         lay(x, 0.05f, 0, 1.2f, 1.0f, glow, with_alpha(lane_colour[lane_art(l)], 1 - (float)since / 0.32f));
     }
     const Sprite * dot = atlas_get(res.game, "glow");
@@ -12162,7 +12169,9 @@ static void draw_flames(void)
             char gname[24];
             snprintf(gname, sizeof(gname), "gem_normal_%d", G.sp_active ? 5 : lane_art(l));
             float g = 1 + k * 5, ga = 1 - k / 0.1f;
-            lay(x, 0.09f, 0, 1.04f * g, 0.48f * 2.1f * g, atlas_get(res.game, gname), with_alpha(WHITE, 0.8f * ga));
+            const Sprite * gs_ = st_look() && arc_gem(G.sp_active ? 5 : lane_art(l)) ? arc_gem(G.sp_active ? 5 : lane_art(l))
+                                                                                   : atlas_get(res.game, gname);
+            lay(x, 0.09f, 0, 1.04f * g * (st_look() ? 0.78f : 1), 0.48f * 2.1f * g, gs_, with_alpha(WHITE, 0.8f * ga));
         }
         // and a ring of light running out across the neck
         float r = 0.35f + k * 3.2f, ra = 1 - k / 0.3f;
