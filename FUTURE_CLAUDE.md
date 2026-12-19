@@ -2736,3 +2736,6 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
   red to dark with a warm edge, gold header tick, warm gold secondary text; GET READY's player slot red in both styles.
 - Stage Tour style song list: its own branch in song_list (framed panel, song boxes, Stage Tour's song card on the
   right: cover, title, artist/album, grey rows, gold difficulty steps, best), no blurred cover behind.
+- Star Power is never orange (user: "wtf why star power shi orange"): the meter while on is blue-white (205,246,255),
+  the dial under Star Power (150,232,255), the slot's flame blue. The flame redrawn (tongues fanned from its foot, a
+  hot core; it read as a water drop); the slots a soft dark recess (not black), icons 1.2x the slot.

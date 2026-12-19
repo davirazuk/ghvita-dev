@@ -13269,7 +13269,10 @@ static void st_rail(float side, float ztop, float zmeter, float level, bool rock
     for (int part = 0; part < 2; part++) {
         float a0 = part ? mz0 : sz0, a1 = part ? mz1 : sz1;
         st_wquad(w0 - rim, w1 + rim, a0 - rim * 2, a1 + rim * 2, RGBA(108, 113, 124, 255), RGBA(108, 113, 124, 255));
-        st_wquad(w0, w1, a0, a1, RGBA(12, 13, 16, 255), RGBA(12, 13, 16, 255));
+        if (part)
+            st_wquad(w0, w1, a0, a1, RGBA(12, 13, 16, 255), RGBA(12, 13, 16, 255));
+        else            // (the slot: a soft dark recess, not a black hole)
+            st_wquad(w0, w1, a0, a1, RGBA(22, 25, 31, 255), RGBA(34, 37, 45, 255));
     }
     const int n = 50;
     for (int i = 0; i < n; i++) {
@@ -13278,7 +13281,7 @@ static void st_rail(float side, float ztop, float zmeter, float level, bool rock
         if (rock)       // (red, yellow, green: the teal over them in the footage is the Tour's energy-tank boost)
             c = k < 0.4f ? RGBA(232, 40, 62, 255) : k < 0.6f ? RGBA(246, 182, 38, 255) : RGBA(70, 196, 82, 255);
         else
-            c = sp_on ? RGBA(255, 168, 40, 255) : RGBA(72, 208, 232, 255);
+            c = sp_on ? RGBA(205, 246, 255, 255) : RGBA(72, 208, 232, 255);     // (Star Power's own blue-white while on, not orange)
         if (!(level * n > i + 0.5f))
             c = RGBA(38, 40, 46, 255);
         st_wquad(w0 + 0.006f, w1 - 0.006f, mz0 + (mz1 - mz0) * f0, mz0 + (mz1 - mz0) * f1, c, c);
@@ -13287,7 +13290,7 @@ static void st_rail(float side, float ztop, float zmeter, float level, bool rock
     float ax, ay, bx, by, cx_, cy_, dx, dy;
     st_pt(w0, sz0, &ax, &ay), st_pt(w1, sz0, &bx, &by), st_pt(w0, sz1, &cx_, &cy_), st_pt(w1, sz1, &dx, &dy);
     float ix = (ax + bx + cx_ + dx) / 4, iy = (ay + by + cy_ + dy) / 4;
-    float s = fminf(fabsf(bx - ax), fabsf(ay - cy_)) * 1.0f;
+    float s = fminf(fabsf(bx - ax), fabsf(ay - cy_)) * 1.2f;
     if (s < 5)
         return;
     if (rock) {
@@ -13297,10 +13300,23 @@ static void st_rail(float side, float ztop, float zmeter, float level, bool rock
         for (int t = 0; t < 4; t++)
             gfx_round_rect(ix + s * tx[t] - s * 0.08f, iy + s * ty[t] - s * 0.08f, s * 0.16f, s * 0.16f, s * 0.08f, ic, ic);
     } else if (sp_on || level >= 0.5f) {
-        uint32_t f0 = RGBA(255, 120, 30, 255), f1 = RGBA(255, 210, 80, 255);
-        gfx_round_rect(ix - s * 0.2f, iy - s * 0.02f, s * 0.4f, s * 0.32f, s * 0.16f, f0, f0);
-        const float fl[4][2] = {{ix + s * 0.02f, iy - s * 0.38f}, {ix + s * 0.2f, iy + s * 0.08f}, {ix - s * 0.2f, iy + s * 0.08f}, {ix - s * 0.08f, iy - s * 0.12f}};
-        st_quad(fl, f1, f0);
+        // a flame (it read as a drop of water: one round blob with a point): an outline of tongues, fanned from its
+        // foot, and a hot core inside it
+        static const float fo[11][2] = {{0, -0.46f}, {0.1f, -0.22f}, {0.22f, -0.34f}, {0.25f, -0.06f}, {0.21f, 0.16f},
+                                        {0.06f, 0.3f}, {-0.1f, 0.29f}, {-0.23f, 0.15f}, {-0.25f, -0.04f}, {-0.15f, -0.2f}, {-0.09f, -0.08f}};
+        uint32_t f0 = RGBA(60, 180, 235, 255), f1 = RGBA(150, 228, 255, 255), core = RGBA(235, 252, 255, 255);
+        float fcx = ix, fcy = iy + s * 0.08f;
+        for (int k = 0; k < 11; k++) {
+            const float * p0 = fo[k], * p1 = fo[(k + 1) % 11];
+            const float q[4][2] = {{fcx, fcy}, {ix + p0[0] * s, iy + p0[1] * s}, {ix + p1[0] * s, iy + p1[1] * s}, {fcx, fcy}};
+            st_quad(q, f1, f0);
+        }
+        for (int k = 0; k < 11; k++) {
+            const float * p0 = fo[k], * p1 = fo[(k + 1) % 11];
+            const float q[4][2] = {{fcx, fcy + s * 0.04f}, {ix + p0[0] * s * 0.45f, iy + s * 0.1f + p0[1] * s * 0.45f},
+                                   {ix + p1[0] * s * 0.45f, iy + s * 0.1f + p1[1] * s * 0.45f}, {fcx, fcy + s * 0.04f}};
+            st_quad(q, core, core);
+        }
     }
 }
 
@@ -13464,10 +13480,10 @@ static void draw_hud_st(void)
     st_rail(flipped ? 1 : -1, zvis, zrock, G.rock, true, false);
     st_rail(flipped ? -1 : 1, zvis, zm, G.sp < 0 ? 0 : G.sp > 1 ? 1 : G.sp, false, G.sp_active);
     // the dial's face: a ring of segments filling toward the next multiplier in that one's colour, the LCD in the
-    // current one's (its footage: 1x white, 2x lime, 3x pink, 4x blue; Stage Power orange)
+    // current one's (its footage: 1x white, 2x lime, 3x pink, 4x blue; Star Power its own blue-white - not orange, the user: "why star power shi orange")
     {
         static const uint32_t mc[5] = {RGBA(230, 234, 240, 255), RGBA(205, 236, 60, 255), RGBA(238, 52, 140, 255),
-                                       RGBA(62, 170, 236, 255), RGBA(255, 140, 32, 255)};
+                                       RGBA(62, 170, 236, 255), RGBA(150, 232, 255, 255)};   // (Star Power: its blue-white)
         int base = G.sp_active ? m / 2 : m;
         base = base < 1 ? 1 : base > 4 ? 4 : base;
         uint32_t digit_c = G.sp_active ? mc[4] : mc[base - 1], ring_c = G.sp_active ? mc[4] : mc[base < 4 ? base : 3];
