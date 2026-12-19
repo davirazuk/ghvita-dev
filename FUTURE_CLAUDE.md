@@ -2723,3 +2723,8 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
   toward the board; plates end at the rail's OUTER edge + 8 px (to the inner edge, the wider rail hid the digits);
   plates 0.145 W x 0.04 H, the dial r 0.0265 W with a thin rim, a thick bright segment ring, digits 0.78 r.
   Compare live: niri focus the game window, grim, crop W*0.2..0.8 x H*0.45..0.95 beside the same crop of f250.png.
+- Main menu in submenus (user: "i think there should be sub menus"): top level PLAY (Quickplay, Tour, Arcade, Daily
+  Song), ONLINE, YOUR BAND (Rockers, Career), DOWNLOAD SONGS, SETTINGS (Options, Calibrate), EXIT. menu_index stays an
+  M_ value; on arriving (screen_frames 0) from anywhere but the title (screen_before, set in go()) the submenu holding
+  menu_index opens on it, so every screen's "menu_index = N" return still lands right. Circle closes a submenu. Both
+  styles draw the visible list (vl/vw/vid, vat).

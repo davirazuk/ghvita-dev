@@ -224,8 +224,11 @@ static struct {
 } gig;
 static double outro_t = -1;          // the song's done: when its closing moment began (-1 none)
 
+static int screen_before = -1;      // the screen before this one (the main menu opens a submenu coming back, not from the title)
+
 static void go(int s)
 {
+    screen_before = screen;
     if (s != S_TITLE && s != S_MAIN)
         menu_music_stop();
     if (s != S_PLAY)
@@ -1977,33 +1980,86 @@ static void main_menu(void)
 #endif
     enum { M_QUICK, M_ARCADE, M_DAILY, M_TOUR, M_TOGETHER, M_DOWNLOAD, M_OPTIONS, M_CALIBRATE, M_CAREER, M_ROCKERS, M_EXIT };
     const int n = 11;
-    // the order they're shown in, grouped (play / the band and songs / set-up / exit); menu_index stays an M_ value, so
-    // whatever comes back to OPTIONS or DOWNLOAD SONGS by its number still lands on it
-    static const int shown[11] = {M_QUICK, M_TOUR, M_ARCADE, M_CAREER, M_DAILY, M_TOGETHER, M_ROCKERS, M_DOWNLOAD, M_OPTIONS,
-                                  M_CALIBRATE, M_EXIT};
-    static const int group_end[11] = {0, 0, 0, 0, 0, 1, 0, 1, 0, 1, 0};     // (a gap after it)
-    int at = 0;
-    for (int k = 0; k < n; k++)
-        if (shown[k] == menu_index)
-            at = k;
+    // A short top level, each heading opening its own submenu (the user: "there should be sub menus"): PLAY (Quickplay,
+    // Tour, Arcade, the daily song), ONLINE, YOUR BAND (Rockers, Career), DOWNLOAD SONGS, SETTINGS (Options, Calibrate),
+    // EXIT. menu_index stays an M_ value, so whatever comes back to OPTIONS or CAREER by its number lands on it - in its
+    // submenu, open
+    enum { T_PLAY, T_ONLINE, T_BAND, T_DOWNLOAD, T_SETTINGS, T_EXIT, T_N };
+    static const char * const top_name[T_N] = {"PLAY", "ONLINE", "YOUR BAND", "DOWNLOAD SONGS", "SETTINGS",
+#ifdef __EMSCRIPTEN__
+                                               "GET THE GAME"};
+#else
+                                               "EXIT"};
+#endif
+    static const char * const top_what[T_N] = {"Quickplay, the Tour, Arcade and the daily song", "Play with someone on another device",
+                                               "Your rockers and your career", "Find and add songs", "Options and calibration",
+                                               "See you on stage"};
+    static const int top_leaf[T_N] = {-1, M_TOGETHER, -1, M_DOWNLOAD, -1, M_EXIT};
+    static const int top_sub[T_N] = {0, -1, 1, -1, 2, -1};
+    static const int sub_items[3][4] = {{M_QUICK, M_TOUR, M_ARCADE, M_DAILY}, {M_ROCKERS, M_CAREER, -1, -1}, {M_OPTIONS, M_CALIBRATE, -1, -1}};
+    static const int sub_n[3] = {4, 2, 2}, sub_top[3] = {T_PLAY, T_BAND, T_SETTINGS};
+    static int open = -1, top_sel = 0;
+    if (screen_frames == 0) {
+        // arriving: from the title at the top; back from somewhere, where it was (its submenu open on it)
+        open = -1;
+        top_sel = 0;
+        if (screen_before != S_TITLE) {
+            for (int g = 0; g < 3; g++)
+                for (int k = 0; k < sub_n[g]; k++)
+                    if (sub_items[g][k] == menu_index)
+                        open = g, top_sel = sub_top[g];
+            for (int t = 0; t < T_N; t++)
+                if (top_leaf[t] == menu_index)
+                    top_sel = t;
+        }
+    }
+    // what's on the list now
+    int vn = 0, vat = 0, vid[T_N];
+    const char * vl[T_N], * vw[T_N];
+    if (open < 0) {
+        for (int t = 0; t < T_N; t++)
+            vl[vn] = top_name[t], vw[vn] = top_what[t], vid[vn++] = top_leaf[t];
+        vat = top_sel;
+    } else {
+        for (int k = 0; k < sub_n[open]; k++) {
+            int m = sub_items[open][k];
+            vl[vn] = items[m], vw[vn] = "", vid[vn++] = m;
+            if (m == menu_index)
+                vat = k;
+        }
+    }
     arcade_mode = false;                // (ARCADE sets it again: the songs from it are Arcade till the main menu)
-    if (repeat & BTN_UP) {
-        menu_index = shown[(at + n - 1) % n];
+    if (repeat & (BTN_UP | BTN_DOWN)) {
+        vat = (vat + (repeat & BTN_UP ? vn - 1 : 1)) % vn;
+        if (open < 0)
+            top_sel = vat;
+        else
+            menu_index = vid[vat];
         ui_sound(SND_UI_MOVE);
     }
-    if (repeat & BTN_DOWN) {
-        menu_index = shown[(at + 1) % n];
-        ui_sound(SND_UI_MOVE);
-    }
+    if (open < 0)
+        menu_index = top_leaf[top_sel] >= 0 ? top_leaf[top_sel] : sub_items[top_sub[top_sel]][0];
     if (pressed & BTN_SELECT) {
         ui_sound(SND_UI_SELECT);
         players_row = player_current();
         go(S_PLAYERS);
         return;
     }
-    if (pressed & BTN_CIRCLE) {
+    if ((pressed & BTN_CIRCLE) && open >= 0) {
+        // out of the submenu, back on its heading
+        ui_sound(SND_UI_BACK);
+        top_sel = sub_top[open];
+        open = -1;
+        vn = 0;                         // (the list is redrawn as the top level next frame)
+    } else if (pressed & BTN_CIRCLE) {
         ui_sound(SND_UI_BACK);
         go(S_TITLE);
+    } else if ((pressed & BTN_CROSS) && open < 0 && top_sub[top_sel] >= 0) {
+        // a heading: its submenu opens, on its first
+        ui_sound(SND_UI_SELECT);
+        open = top_sub[top_sel];
+        menu_index = sub_items[open][0];
+        vn = 0;
     } else if (pressed & BTN_CROSS) {
         ui_sound(SND_UI_SELECT);
         int which = menu_index;
@@ -2089,13 +2145,26 @@ static void main_menu(void)
         [M_OPTIONS] = "Gameplay, controls, the look, the sound", [M_CALIBRATE] = "Line the notes up with what you hear and see",
         [M_CAREER] = "Your stars, medals and records", [M_ROCKERS] = "Pick and dress your band",
         [M_EXIT] = "See you on stage"};
+    // the list as this frame's input left it
+    vn = vat = 0;
+    if (open < 0) {
+        for (int t = 0; t < T_N; t++)
+            vl[vn] = top_name[t], vw[vn] = top_what[t], vid[vn++] = top_leaf[t];
+        vat = top_sel;
+    } else
+        for (int k = 0; k < sub_n[open]; k++) {
+            int m = sub_items[open][k];
+            vl[vn] = items[m], vw[vn] = what[m], vid[vn++] = m;
+            if (m == menu_index)
+                vat = k;
+        }
     if (ui_new() && !stage) {
         // Stage Tour's main menu, laid out as its Tour screens are (the user's recording): one framed panel; on its left
         // the choices as full-width boxes, the chosen one lit violet; on its right the chosen one's name big with what it
         // is under it, the game's mark, the guitarist playing, and who's playing on a card in its corner
         menu_back(WHITE);
         const float fx = 22, fy = 34, fw = SCREEN_W - 44, fh = SCREEN_H - 78;
-        stm_frame(fx, fy, fw, fh, "Main Menu");
+        stm_frame(fx, fy, fw, fh, open < 0 ? "Main Menu" : top_name[sub_top[open]]);
         char t[200];
         snprintf(t, sizeof(t), "%d %s", songs_count(), songs_count() == 1 ? "SONG" : "SONGS");
         font_draw(res.ui, t, fx + fw - 18, fy + 18, 17, RGBA(170, 180, 200, 255), ALIGN_RIGHT);
@@ -2103,14 +2172,20 @@ static void main_menu(void)
         gfx_rect(colx, fy + 53, 1, fh - 53, RGBA(46, 53, 69, 255));
         // the choices
         {
-            const float bx = fx + 16, bw = colx - fx - 32, top = fy + 66, gap = 3, grp = 9;
-            float bh = (fy + fh - 14 - top - 3 * grp - (n - 1) * gap) / n, y = top;
-            for (int k = 0; k < n; k++) {
-                int i = shown[k];
-                bool on = i == menu_index;
-                tap_item(bx, y, bw, bh, i - menu_index);
-                stm_button(bx, y, bw, bh, items[i], on, bh * 0.6f);
-                if (i == M_DAILY && songs_count()) {
+            const float bx = fx + 16, bw = colx - fx - 32, top = fy + 70, gap = 8;
+            float bh = 46, y = top;
+            if (open >= 0) {
+                // where it is: the heading it opened from, a step back up
+                char up[64];
+                upper(up, sizeof(up), "Main Menu");
+                font_draw(res.ui, up, bx, top - 2, 13, RGBA(120, 132, 156, 255), ALIGN_LEFT);
+                y += 20;
+            }
+            for (int k = 0; k < vn; k++) {
+                bool on = k == vat;
+                tap_item(bx, y, bw, bh, k - vat);
+                stm_button(bx, y, bw, bh, vl[k], on, 25);
+                if (vid[k] == M_DAILY && songs_count()) {
                     char d[32] = "";
                     int st = daily_streak();
                     if (daily_done_today())
@@ -2120,7 +2195,7 @@ static void main_menu(void)
                     font_draw(res.ui, d, bx + bw - 10, y + (bh - 13) / 2, 13,
                               daily_done_today() ? RGBA(120, 220, 130, 255) : RGBA(150, 190, 255, 255), ALIGN_RIGHT);
                 }
-                y += bh + gap + (group_end[k] ? grp : 0);
+                y += bh + gap;
             }
         }
         // the right: the guitarist, the mark over him, the chosen one's name and what it is
@@ -2137,9 +2212,9 @@ static void main_menu(void)
         }
         {
             char up[64];
-            upper(up, sizeof(up), items[menu_index]);
+            upper(up, sizeof(up), vl[vat]);
             font_draw(res.ui, up, colx + 22, fy + 66, 34, WHITE, ALIGN_LEFT);
-            font_draw_fit(res.ui, what[menu_index], colx + 22, fy + 106, 15, 300, RGBA(150, 186, 240, 255), ALIGN_LEFT);
+            font_draw_fit(res.ui, vw[vat], colx + 22, fy + 106, 15, 300, RGBA(150, 186, 240, 255), ALIGN_LEFT);
         }
         if (res.logo) {
             gfx_blend(BLEND_ADD);
@@ -2314,16 +2389,21 @@ static void main_menu(void)
         // the list in its groups: each word in the title face, the chosen one bigger on its wedge of stage light with a
         // line under it saying what it is
         float y = 168;
-        for (int k = 0; k < n; k++) {
-            int i = shown[k];
-            bool on = i == menu_index;
-            float rh = on ? 44 : 24;
-            tap_item(8, y - 2, 430, rh, i - menu_index);
+        if (open >= 0) {
+            // the heading it opened from, small over the submenu
+            font_draw_shadow(res.title, top_name[sub_top[open]], 46, y - 4, 18, RGBA(255, 200, 90, 255), ALIGN_LEFT);
+            y += 26;
+        }
+        for (int k = 0; k < vn; k++) {
+            const char * label = vl[k], * desc = vw[k];
+            bool on = k == vat;
+            float rh = on ? 44 : 30;
+            tap_item(8, y - 2, 430, rh, k - vat);
             if (on && ui_new()) {
-                float w = fmaxf(font_width(res.ui, items[i], 28), font_width(res.ui, what[i], 14)) + 76;
+                float w = fmaxf(font_width(res.ui, label, 28), font_width(res.ui, desc, 14)) + 76;
                 select_bar(0, y - 3, w, 45, WHITE);
             } else if (on) {
-                float w = font_width(res.title, items[i], 32) + 104, b = 0.85f + 0.15f * sinf((float)now_s * 5);
+                float w = font_width(res.title, label, 32) + 104, b = 0.85f + 0.15f * sinf((float)now_s * 5);
                 const float uvq[4][2] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
                 const float pq[4][3] = {{0, y - 3, 0}, {w, y - 3, 0}, {w - 30, y + 41, 0}, {0, y + 41, 0}};
                 uint32_t c0 = RGBA(255, 200, 60, (int)(235 * b)), c1 = RGBA(190, 25, 20, (int)(120 * b));
@@ -2333,13 +2413,13 @@ static void main_menu(void)
                 gfx_rect(0, y + 39, w - 30, 2, RGBA(255, 235, 175, 240));
             }
             if (ui_new())       // (Stage Tour's condensed capitals)
-                font_draw(res.ui, items[i], on ? 50 : 46, on ? y - 2 : y, on ? 28 : 20, on ? WHITE : RGBA(196, 204, 222, 255), ALIGN_LEFT);
+                font_draw(res.ui, label, on ? 50 : 46, on ? y - 2 : y, on ? 28 : 20, on ? WHITE : RGBA(196, 204, 222, 255), ALIGN_LEFT);
             else
-                font_draw_shadow(res.title, items[i], on ? 50 : 46, on ? y - 4 : y, on ? 32 : 22,
+                font_draw_shadow(res.title, label, on ? 50 : 46, on ? y - 4 : y, on ? 32 : 26,
                                  on ? RGBA(255, 250, 235, 255) : RGBA(226, 204, 168, 255), ALIGN_LEFT);
             if (on)
-                font_draw_shadow(res.ui, what[i], 52, y + 24, 14, RGBA(255, 238, 205, 235), ALIGN_LEFT);
-            if (i == M_DAILY && songs_count()) {
+                font_draw_shadow(res.ui, desc, 52, y + 24, 14, RGBA(255, 238, 205, 235), ALIGN_LEFT);
+            if (vid[k] == M_DAILY && songs_count()) {
                 // a tick once it's done today, else the streak waiting on it
                 char d[32] = "";
                 int st = daily_streak();
@@ -2347,10 +2427,10 @@ static void main_menu(void)
                     snprintf(d, sizeof(d), "done  %d day%s", st, st == 1 ? "" : "s");
                 else if (st)
                     snprintf(d, sizeof(d), "%d day streak", st);
-                font_draw_shadow(res.ui, d, (on ? 50 + font_width(res.title, items[i], 32) : 46 + font_width(res.title, items[i], 22)) + 14,
+                font_draw_shadow(res.ui, d, (on ? 50 + font_width(res.title, label, 32) : 46 + font_width(res.title, label, 26)) + 14,
                                  on ? y + 4 : y + 4, 14, daily_done_today() ? RGBA(130, 230, 130, 255) : RGBA(255, 220, 150, 255), ALIGN_LEFT);
             }
-            y += rh + (group_end[k] ? 7 : 1);
+            y += rh + 2;
         }
     }
     if (menu_index == M_DAILY && songs_count()) {
