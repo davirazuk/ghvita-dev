@@ -2764,3 +2764,11 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
   the last button's bottom. No rocker on the main menu in the new style. The new style's ground is the venue's blurred
   picture dimmed and cooled (as GET READY's), the paisley only where there's none. Pause menu: stm_frame and
   stm_button. Results: confetti as tumbling paper strips; FULL COMBO centred on the stats column.
+- Stage Tour HUD rails REPLACED (user, after three rail styles rendered side by side: "the rail is the same and bad in
+  all" - "meter inside is ugly, wrong angle/size, shouldn't run full length, looks flat / fake"): no rail up the board
+  any more. Each meter has a solid 3D housing (st_rail now; st_face/st_pt3 draw faces in the board's space) standing
+  0.12 over the board's edge from just before the keys (z -0.62) to the cluster: top face lit (lighter outward), the
+  side toward the board in shade, a capped near end, light on its edges. The meter is one glossy fill in a recessed
+  channel (crowd: red to 40%, yellow to 60%, green; Star Power blue, blue-white on), gloss on its outer third, a white
+  cap at the fill's end, an additive glow, fine ticks each tenth (the half bolder). The cluster at 65% of the screen
+  ("middle low i guess, but more to the middle"); it and the dial placed against the housings' raised outer edge.

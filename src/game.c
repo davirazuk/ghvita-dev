@@ -13248,82 +13248,115 @@ static void st_wquad(float x0, float x1, float z0, float z1, uint32_t c_near, ui
 // camera: a gunmetal frame from under the keys up to `ztop` (it holds the meter, nothing more: above it the board runs
 // on bare), a light lip outside, the meter set in it as thin bars lit to `level` (the crowd's colours, or Stage Power's
 // teal), an empty dark slot at its foot
-#define ST_RAIL_W 0.42f
-static void st_rail(float side, float ztop, float zmeter, float level, bool rock, bool sp_on)
+// a point at height y over the board, on the HUD's page
+static void st_pt3(float x, float y, float z, float * sx, float * sy)
 {
-    // Stage Tour's rail (its footage, side by side): a raised gunmetal frame the board's whole length - light along its
-    // outer edge, a dark seam against the board - and set into it, about half its width, the meter's well with a thin
-    // light rim; the meter starts just past the keys; beside the key a small slot of its own (the crowd's paw in the left
-    // one, the flame in the right once Stage Power's ready)
-    float e = side * HALF_W, o = side * (HALF_W + ST_RAIL_W);
-    float lo = side < 0 ? o : e, hi = side < 0 ? e : o;
-    // (from the board's near end, off the screen's foot as the board's own edges go: stopped under the keys it ended in
-    // a stub hanging in the air)
-    float z0 = Z_NEAR, z1 = ztop;
-    // a strip of the frame, solid most of the way and fading out over its far quarter as the board itself fades (a hard
-    // grey line to the horizon read as a pasted-on bar)
-    float zf = z1 >= Z_FAR - 0.01f ? z1 - (z1 - 0.5f) * 0.28f : z1;
-    #define RAIL_STRIP(X0, X1, C) do { uint32_t c_ = (C); st_wquad((X0), (X1), z0, zf, c_, c_); \
-        if (zf < z1) st_wquad((X0), (X1), zf, z1, c_, c_ & 0x00FFFFFFu); } while (0)
-    // the face shaded across its width: lit toward the outer bevel, darker into the board, as a raised edge in the
-    // stage's light is
-    for (int k = 0; k < 4; k++) {
-        float f0 = k / 4.0f, f1 = (k + 1) / 4.0f;      // 0 at the outer edge
-        float xa = o - side * ST_RAIL_W * f0, xb = o - side * ST_RAIL_W * f1;
-        int g = 84 - k * 10;
-        RAIL_STRIP(fminf(xa, xb), fmaxf(xa, xb), RGBA(g, g + 3, g + 12, 252));
-    }
-    // the outer bevel: a bright chamfer line and a softer one inside it; the seam against the board dark, the board's
-    // own edge lit just past it
-    float lip = 0.02f;
-    RAIL_STRIP(side < 0 ? o : o - lip, side < 0 ? o + lip : o, RGBA(196, 202, 214, 252));
-    RAIL_STRIP(side < 0 ? o + lip : o - 2 * lip, side < 0 ? o + 2 * lip : o - lip, RGBA(128, 134, 146, 252));
-    RAIL_STRIP(side < 0 ? e - 0.02f : e, side < 0 ? e : e + 0.02f, RGBA(14, 15, 18, 252));
-    RAIL_STRIP(side < 0 ? e : e - 0.012f, side < 0 ? e + 0.012f : e, RGBA(110, 116, 130, 200));
-    #undef RAIL_STRIP
-    if (z1 < Z_FAR - 0.01f)
-        st_wquad(lo, hi, z1 - 0.05f, z1, RGBA(130, 135, 146, 252), RGBA(160, 166, 178, 252));     // (its top's cap)
-    // the well: across the middle of the frame
-    float w0 = lo + ST_RAIL_W * (side < 0 ? 0.2f : 0.1f), w1 = hi - ST_RAIL_W * (side < 0 ? 0.1f : 0.2f), rim = 0.016f;   // (nearer the board)
-    float mz0 = 0.5f, mz1 = zmeter, sz0 = -0.12f, sz1 = 0.38f;
-    for (int part = 0; part < 2; part++) {
-        float a0 = part ? mz0 : sz0, a1 = part ? mz1 : sz1;
-        st_wquad(w0 - rim, w1 + rim, a0 - rim * 2, a1 + rim * 2, RGBA(108, 113, 124, 255), RGBA(108, 113, 124, 255));
-        if (part)
-            st_wquad(w0, w1, a0, a1, RGBA(12, 13, 16, 255), RGBA(12, 13, 16, 255));
-        else            // (the slot: a soft dark recess, not a black hole)
-            st_wquad(w0, w1, a0, a1, RGBA(22, 25, 31, 255), RGBA(34, 37, 45, 255));
-    }
-    const int n = 50;
-    for (int i = 0; i < n; i++) {
-        float f0 = (i + 0.14f) / n, f1 = (i + 0.86f) / n, k = (i + 0.5f) / n;
-        uint32_t c;
-        if (rock)       // (red, yellow, green: the teal over them in the footage is the Tour's energy-tank boost)
-            c = k < 0.4f ? RGBA(232, 40, 62, 255) : k < 0.6f ? RGBA(246, 182, 38, 255) : RGBA(70, 196, 82, 255);
-        else
-            c = sp_on ? RGBA(205, 246, 255, 255) : RGBA(72, 208, 232, 255);     // (Star Power's own blue-white while on, not orange)
-        if (!(level * n > i + 0.5f))
-            c = RGBA(38, 40, 46, 255);
-        st_wquad(w0 + 0.006f, w1 - 0.006f, mz0 + (mz1 - mz0) * f0, mz0 + (mz1 - mz0) * f1, c, c);
-    }
+    project(x, y, z, sx, sy);
+    hud_local(sx, sy);
+}
+
+// a face of the meter's housing: four corners in the board's space, a colour at its near and far ends
+static void st_face(const float c[4][3], uint32_t c_near, uint32_t c_far)
+{
+    float q[4][2];
+    for (int k = 0; k < 4; k++)
+        st_pt3(c[k][0], c[k][1], c[k][2], &q[k][0], &q[k][1]);
+    const float r[4][2] = {{q[0][0], q[0][1]}, {q[1][0], q[1][1]}, {q[2][0], q[2][1]}, {q[3][0], q[3][1]}};
+    st_quad(r, c_far, c_near);
+}
+
+// The meter's housing (the user, on the rails: "meter inside is ugly", "wrong angle/size", "shouldn't run full
+// length", "looks flat / fake"): a solid gunmetal box standing on the board's edge from just before the keys to the
+// cluster, no further - its top face lit, the side toward the board in shade, its near end capped, light catching its
+// edges; along its top a recessed channel with the meter as one glossy fill (red to yellow to green for the crowd -
+// the yellow at its half - Star Power's blue, blue-white while it's on), fine ticks at each tenth, a bright cap where
+// the fill ends, a soft glow; the crowd's paw or Star Power's flame on the top at its near end
+#define ST_RAIL_W 0.3f
+static void st_rail(float side, float z_end, float zmeter, float level, bool rock, bool sp_on)
+{
+    const float w = ST_RAIL_W, h = 0.12f;
+    float e = side * HALF_W, o = side * (HALF_W + w);          // (e: against the board; o: outside)
+    float zs = -0.62f, ze = z_end;
+    // the side toward the board, in shade (the camera's over the board: it sees this side, not the outer one)
     {
-        // the meter behind glass: a faint sheen down its outer third; and the lit part glowing a little past the well
-        float sx0 = side < 0 ? w0 : w1 - (w1 - w0) * 0.3f, sx1 = side < 0 ? w0 + (w1 - w0) * 0.3f : w1;
-        st_wquad(sx0, sx1, mz0, mz1, RGBA(255, 255, 255, 22), RGBA(255, 255, 255, 10));
-        float lv = level < 0 ? 0 : level > 1 ? 1 : level;
-        if (lv > 0.01f) {
-            uint32_t gc = rock ? (lv < 0.4f ? RGBA(232, 40, 62, 70) : lv < 0.6f ? RGBA(246, 182, 38, 60) : RGBA(70, 196, 82, 60))
-                               : sp_on ? RGBA(205, 246, 255, 90) : RGBA(72, 208, 232, 60);
-            gfx_blend(BLEND_ADD);
-            st_wquad(w0 - 0.03f, w1 + 0.03f, mz0, mz0 + (mz1 - mz0) * lv, gc, gc);
-            gfx_blend(BLEND_ALPHA);
-        }
+        const float f[4][3] = {{e, 0, zs}, {e, h, zs}, {e, h, ze}, {e, 0, ze}};
+        st_face(f, RGBA(30, 32, 38, 255), RGBA(24, 25, 30, 255));
     }
-    // the slot's mark, small, in its middle
-    float ax, ay, bx, by, cx_, cy_, dx, dy;
-    st_pt(w0, sz0, &ax, &ay), st_pt(w1, sz0, &bx, &by), st_pt(w0, sz1, &cx_, &cy_), st_pt(w1, sz1, &dx, &dy);
-    float ix = (ax + bx + cx_ + dx) / 4, iy = (ay + by + cy_ + dy) / 4;
-    float s = fminf(fabsf(bx - ax), fabsf(ay - cy_)) * 1.2f;
+    // the near end's cap
+    {
+        const float f[4][3] = {{o, 0, zs}, {e, 0, zs}, {e, h, zs}, {o, h, zs}};
+        st_face(f, RGBA(42, 44, 52, 255), RGBA(42, 44, 52, 255));
+    }
+    // the top face, lit: lighter toward the outside
+    for (int k = 0; k < 3; k++) {
+        float xa = o - side * w * k / 3, xb = o - side * w * (k + 1) / 3;
+        int g = 92 - k * 12;
+        const float f[4][3] = {{xa, h, zs}, {xb, h, zs}, {xb, h, ze}, {xa, h, ze}};
+        st_face(f, RGBA(g, g + 3, g + 12, 255), RGBA(g - 14, g - 11, g - 2, 255));
+    }
+    // light on its edges: the outer top edge bright, the inner one softer, the near end's top edge
+    {
+        const float lip = 0.016f;
+        const float f1[4][3] = {{o, h, zs}, {o - side * lip, h, zs}, {o - side * lip, h, ze}, {o, h, ze}};
+        st_face(f1, RGBA(210, 216, 228, 255), RGBA(150, 156, 170, 255));
+        const float f2[4][3] = {{e + side * lip, h, zs}, {e, h, zs}, {e, h, ze}, {e + side * lip, h, ze}};
+        st_face(f2, RGBA(130, 136, 150, 255), RGBA(100, 106, 118, 255));
+        const float f3[4][3] = {{o, h, zs}, {e, h, zs}, {e, h, zs + 0.03f}, {o, h, zs + 0.03f}};
+        st_face(f3, RGBA(170, 176, 190, 255), RGBA(170, 176, 190, 255));
+        const float f4[4][3] = {{o, h, ze - 0.03f}, {e, h, ze - 0.03f}, {e, h, ze}, {o, h, ze}};
+        st_face(f4, RGBA(150, 156, 170, 255), RGBA(150, 156, 170, 255));
+    }
+    // the channel and its meter
+    float c0 = o - side * w * 0.2f, c1 = e + side * w * 0.2f, cx0 = fminf(c0, c1), cx1 = fmaxf(c0, c1);
+    float mz0 = 0.5f, mz1 = zmeter - 0.06f, yy = h + 0.001f;
+    if (mz1 < mz0 + 0.2f)
+        mz1 = mz0 + 0.2f;
+    {
+        const float rim[4][3] = {{cx0 - 0.012f, yy, mz0 - 0.02f}, {cx1 + 0.012f, yy, mz0 - 0.02f}, {cx1 + 0.012f, yy, mz1 + 0.02f}, {cx0 - 0.012f, yy, mz1 + 0.02f}};
+        st_face(rim, RGBA(16, 17, 21, 255), RGBA(16, 17, 21, 255));
+        const float ch[4][3] = {{cx0, yy, mz0}, {cx1, yy, mz0}, {cx1, yy, mz1}, {cx0, yy, mz1}};
+        st_face(ch, RGBA(9, 10, 13, 255), RGBA(12, 13, 17, 255));
+    }
+    float lv = level < 0 ? 0 : level > 1 ? 1 : level, zf = mz0 + (mz1 - mz0) * lv;
+    // the fill: the crowd's in its three colours each over its own stretch, Star Power's one blue
+    static const float band[4] = {0, 0.4f, 0.6f, 1};
+    static const uint32_t rc[3][2] = {{RGBA(200, 30, 46, 255), RGBA(240, 64, 70, 255)}, {RGBA(230, 160, 24, 255), RGBA(255, 206, 70, 255)},
+                                      {RGBA(50, 176, 70, 255), RGBA(110, 226, 110, 255)}};
+    for (int k = 0; k < (rock ? 3 : 1); k++) {
+        float a0 = rock ? band[k] : 0, a1 = rock ? band[k + 1] : 1;
+        if (lv <= a0)
+            break;
+        float za = mz0 + (mz1 - mz0) * a0, zb = mz0 + (mz1 - mz0) * fminf(a1, lv);
+        uint32_t n0 = rock ? rc[k][0] : sp_on ? RGBA(170, 236, 255, 255) : RGBA(40, 160, 220, 255);
+        uint32_t n1 = rock ? rc[k][1] : sp_on ? RGBA(235, 252, 255, 255) : RGBA(90, 210, 245, 255);
+        const float f[4][3] = {{cx0, yy + 0.001f, za}, {cx1, yy + 0.001f, za}, {cx1, yy + 0.001f, zb}, {cx0, yy + 0.001f, zb}};
+        st_face(f, n0, n1);
+    }
+    if (lv > 0.005f) {
+        // the gloss down its outer third, the bright cap at the fill's end, the glow
+        float gx0 = side < 0 ? cx0 : cx1 - (cx1 - cx0) * 0.32f, gx1 = side < 0 ? cx0 + (cx1 - cx0) * 0.32f : cx1;
+        const float gl[4][3] = {{gx0, yy + 0.002f, mz0}, {gx1, yy + 0.002f, mz0}, {gx1, yy + 0.002f, zf}, {gx0, yy + 0.002f, zf}};
+        st_face(gl, RGBA(255, 255, 255, 54), RGBA(255, 255, 255, 30));
+        const float cap[4][3] = {{cx0, yy + 0.003f, zf - 0.035f}, {cx1, yy + 0.003f, zf - 0.035f}, {cx1, yy + 0.003f, zf}, {cx0, yy + 0.003f, zf}};
+        st_face(cap, RGBA(255, 255, 255, 230), RGBA(255, 255, 255, 230));
+        uint32_t gc = rock ? (lv < 0.4f ? RGBA(240, 50, 60, 60) : lv < 0.6f ? RGBA(250, 190, 50, 56) : RGBA(80, 220, 100, 56))
+                           : sp_on ? RGBA(200, 245, 255, 90) : RGBA(60, 200, 245, 56);
+        gfx_blend(BLEND_ADD);
+        const float gw[4][3] = {{cx0 - 0.05f, yy, mz0}, {cx1 + 0.05f, yy, mz0}, {cx1 + 0.05f, yy, zf}, {cx0 - 0.05f, yy, zf}};
+        st_face(gw, gc, gc);
+        gfx_blend(BLEND_ALPHA);
+    }
+    // the ticks: a fine dark line at each tenth, over fill and channel alike
+    for (int k = 1; k < 10; k++) {
+        float z = mz0 + (mz1 - mz0) * k / 10.0f, t = k == 5 ? 0.012f : 0.007f;
+        const float f[4][3] = {{cx0, yy + 0.004f, z - t}, {cx1, yy + 0.004f, z - t}, {cx1, yy + 0.004f, z + t}, {cx0, yy + 0.004f, z + t}};
+        st_face(f, RGBA(0, 0, 0, 150), RGBA(0, 0, 0, 150));
+    }
+    // the mark at its near end, on the top face
+    float ax, ay, bx, by, qx, qy;
+    st_pt3(cx0, h, -0.1f, &ax, &ay), st_pt3(cx1, h, -0.1f, &bx, &by), st_pt3((cx0 + cx1) / 2, h, 0.3f, &qx, &qy);
+    float ix = (ax + bx) / 2, iy = (ay + by) / 2 + (qy - (ay + by) / 2) * 0.5f;
+    float s = fabsf(bx - ax) * 1.3f;
     if (s < 5)
         return;
     if (rock) {
@@ -13333,8 +13366,6 @@ static void st_rail(float side, float ztop, float zmeter, float level, bool rock
         for (int t = 0; t < 4; t++)
             gfx_round_rect(ix + s * tx[t] - s * 0.08f, iy + s * ty[t] - s * 0.08f, s * 0.16f, s * 0.16f, s * 0.08f, ic, ic);
     } else if (sp_on || level >= 0.5f) {
-        // a flame (it read as a drop of water: one round blob with a point): an outline of tongues, fanned from its
-        // foot, and a hot core inside it
         static const float fo[11][2] = {{0, -0.46f}, {0.1f, -0.22f}, {0.22f, -0.34f}, {0.25f, -0.06f}, {0.21f, 0.16f},
                                         {0.06f, 0.3f}, {-0.1f, 0.29f}, {-0.23f, 0.15f}, {-0.25f, -0.04f}, {-0.15f, -0.2f}, {-0.09f, -0.08f}};
         uint32_t f0 = RGBA(60, 180, 235, 255), f1 = RGBA(150, 228, 255, 255), core = RGBA(235, 252, 255, 255);
@@ -13467,8 +13498,8 @@ static void draw_hud_st(void)
     // against the rail. One piece, joined, nothing hanging off on its own. Its top kept low (the meter's top at 67%
     // of the screen's height) so the meters stay short
     float ox0, oy0, ox1, oy1, outer = flipped ? HALF_W + ST_RAIL_W : -HALF_W - ST_RAIL_W, inner = flipped ? HALF_W : -HALF_W;
-    st_pt(outer, 0, &ox0, &oy0);
-    st_pt(outer, zvis, &ox1, &oy1);
+    st_pt3(outer, 0.12f, 0, &ox0, &oy0);           // (the housings' outer top edge: they stand 0.12 over the board)
+    st_pt3(outer, 0.12f, zvis, &ox1, &oy1);
     float ix0, iy0, ix1, iy1;
     st_pt(inner, 0, &ix0, &iy0);
     st_pt(inner, zvis, &ix1, &iy1);
@@ -13481,7 +13512,14 @@ static void draw_hud_st(void)
     if (getenv("GHV_HUDVAR"))
         var = atoi(getenv("GHV_HUDVAR"));     // tests: layouts side by side
 #endif
-    float ymt = SCREEN_H * (var == 3 ? 0.65f : 0.55f);     // (the meters long, the cluster at their top: B of three tried)
+    int hpos = 0;
+#ifndef __vita__
+    if (getenv("GHV_HUDPOS"))
+        hpos = atoi(getenv("GHV_HUDPOS"));                 // tests: the cluster's places side by side
+#endif
+    // (the cluster and the meters' top: between the middle and low - the user, from renders: "middle low i guess, but
+    // more to the middle")
+    float ymt = SCREEN_H * (var == 3 ? 0.65f : hpos == 2 ? 0.45f : hpos == 3 ? 0.55f : 0.65f);
     if (ymt > oy0 - ph * 3)
         ymt = oy0 - ph * 3;              // (a strikeline set high: the meter keeps some length)
     // the meters' top: just under the streak plate, as the footage has Stage Power's
@@ -13489,8 +13527,11 @@ static void draw_hud_st(void)
     // (the crowd meter: the whole length, red to yellow to green, the yellow at its half - the teal the footage has over
     // them is the Tour's energy-tank bonus, the user: "the yellow is supposed to be half, blue is bonus added on tour")
     float zrock = zm;
+    float ycl = hpos == 1 ? SCREEN_H * 0.76f : ymt;     // (where the cluster sits: at the meters' top, or low by the keys)
+    if (ycl > oy0 - ph)
+        ycl = oy0 - ph;
     float py[2];
-    py[1] = ymt - ph / 2 - pgap * 0.5f;
+    py[1] = ycl - ph / 2 - pgap * 0.5f;
     py[0] = py[1] - ph - pgap;
     double gap = G.score - G.shown_score;
     G.shown_score = gap < 1 ? G.score : G.shown_score + gap * 0.25 + 1;
@@ -13502,10 +13543,10 @@ static void draw_hud_st(void)
     }
     // the dial's bezel and the bridge joining it to the rail, under the rail too
     int m = multiplier();
-    float r = SCREEN_W * 0.0265f, cy = ymt + r * 0.95f;
+    float r = SCREEN_W * 0.0265f, cy = ycl + r * 0.95f;
     if (cy > oy0 - r)
         cy = oy0 - r * 1.2f;
-    float bez = r * 1.1f, cx = EDGE_X(cy) - bez + 2;
+    float bez = r * 1.1f, cx = EDGE_X(cy + bez * 0.6f) - bez - 2;     // (clear of the housing: its edge leans out lower down)
     {
         // (a short dark neck from the bezel's lower right into the rail: its stub, as Stage Tour's dial has)
         float ra = EDGE_X(cy + r * 0.55f) + 3;
@@ -13515,7 +13556,8 @@ static void draw_hud_st(void)
         st_arc(cx, cy, 0, bez, 0, 6.2832f, RGBA(26, 27, 31, 252));
     }
     // the rails, the whole highway's length: Stage Tour's board is framed both sides, the meters set low in the frame
-    float ztop = var == 2 ? fminf(zvis, zm + 0.3f) : zvis;
+    // the meters' housings, each from just before the keys to the cluster's height
+    float ztop = fminf(zvis, zm + 0.08f);
     st_rail(flipped ? 1 : -1, ztop, zrock, G.rock, true, false);
     st_rail(flipped ? -1 : 1, ztop, zm, G.sp < 0 ? 0 : G.sp > 1 ? 1 : G.sp, false, G.sp_active);
     // the dial's face: a ring of segments filling toward the next multiplier in that one's colour, the LCD in the
