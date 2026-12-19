@@ -2591,3 +2591,4 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
   with several players on one device.
 - NEXT (user: visual work, organizing, make it not look like AI slop): the main menu visually; the results screen; the
   song list; the Stage Tour highway look; release once the user's seen it.
+- Released (build after 1011): lobby join, ONLINE, Options regrouped, GH HUD mix, Stage Tour HUD remade, Tour icons.
