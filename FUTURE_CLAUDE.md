@@ -2710,7 +2710,8 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
 - Stage Tour HUD, studied side by side with the footage at the same scale (cmp: crop W*0.21..0.39, H*0.5..0.92 ours
   vs W*0.25..0.43 of stagetour-20261218-170140.mp4 at 250 s). Found the boost: Stage Tour's crowd meter is red,
   yellow and green (the wiki says so); the teal over them in all the user's footage is the Tour's energy-tank boost.
-  So the crowd meter is the R/Y/G part only (0.55 of the footage's length); Stage Power's (right) keeps its length,
+  The crowd meter: full length, red to yellow to green with the yellow at its half (the user: "the yellow is supposed
+  to be half, blue is bonus added on tour mode"); Stage Power (right) the same length,
   teal, orange while on. Rail ST_RAIL_W 0.3, a raised frame with a light outer lip, the well 64% of it with a light
   rim, the meter from just past the keys (z 0.5), a short slot beside the key (paw left; flame right once ready).
   Plates rounded and glossy, the digits on the body, the streak's note with its wave. Dial: bezel, segment ring,

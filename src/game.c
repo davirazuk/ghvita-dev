@@ -13276,7 +13276,7 @@ static void st_rail(float side, float ztop, float zmeter, float level, bool rock
         float f0 = (i + 0.14f) / n, f1 = (i + 0.86f) / n, k = (i + 0.5f) / n;
         uint32_t c;
         if (rock)       // (red, yellow, green: the teal over them in the footage is the Tour's energy-tank boost)
-            c = k < 0.36f ? RGBA(232, 40, 62, 255) : k < 0.64f ? RGBA(246, 182, 38, 255) : RGBA(70, 196, 82, 255);
+            c = k < 0.4f ? RGBA(232, 40, 62, 255) : k < 0.6f ? RGBA(246, 182, 38, 255) : RGBA(70, 196, 82, 255);
         else
             c = sp_on ? RGBA(255, 168, 40, 255) : RGBA(72, 208, 232, 255);
         if (!(level * n > i + 0.5f))
@@ -13432,9 +13432,9 @@ static void draw_hud_st(void)
         ymt = oy0 - ph * 3;              // (a strikeline set high: the meter keeps some length)
     // the meters' top: just under the streak plate, as the footage has Stage Power's
     float zm = st_z_at(outer, ymt, zvis);
-    // (the crowd meter: its red, yellow and green only - the teal part the footage has over them, near half its length,
-    // is the Tour's energy-tank boost, the user: "buffed crowd energy"; Stage Power's on the right keeps its length)
-    float zrock = 0.5f + (zm - 0.5f) * 0.55f;
+    // (the crowd meter: the whole length, red to yellow to green, the yellow at its half - the teal the footage has over
+    // them is the Tour's energy-tank bonus, the user: "the yellow is supposed to be half, blue is bonus added on tour")
+    float zrock = zm;
     float py[2];
     py[1] = ymt - ph / 2 - pgap * 0.5f;
     py[0] = py[1] - ph - pgap;
