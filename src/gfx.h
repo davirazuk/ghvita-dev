@@ -92,6 +92,7 @@ void gfx_color_write(bool on);     // off: what's drawn writes only its depth (a
 void gfx_3d(const float * proj, const float * view);
 void gfx_blend(int mode);
 void gfx_tex(Tex * t);
+void gfx_end_veil(int alpha);         // a dark veil over the picture at gfx_end (a screen fading up); 0 none
 // p: four corners in order (x, y, z), uv per corner, colour per corner
 void gfx_quad(const float p[4][3], const float uv[4][2], const uint32_t c[4]);
 void gfx_flush(void);

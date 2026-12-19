@@ -1982,6 +1982,8 @@ static void stm_frame(float x, float y, float w, float h, const char * title)
 
 // Stage Tour's button: a dark box with a hairline round it, its word centred in condensed capitals; the chosen one a
 // violet-navy gradient fading right, a light line round it
+static float stm_pop = 1;           // the chosen button's glow, brighter for a moment as the choice moves onto it
+
 static void stm_button(float x, float y, float w, float h, const char * text, bool on, float size)
 {
     const float uv[4][2] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
@@ -1989,7 +1991,7 @@ static void stm_button(float x, float y, float w, float h, const char * text, bo
         // chosen: a soft red glow round it, the red fading right, a sheen over its top half, a warm edge and a gold
         // mark at its left
         gfx_blend(BLEND_ADD);
-        gfx_sprite(atlas_get(res.game, "glow"), x - 24, y - h * 0.6f, w + 48, h * 2.2f, RGBA(150, 30, 20, 60));
+        gfx_sprite(atlas_get(res.game, "glow"), x - 24, y - h * 0.6f, w + 48, h * 2.2f, RGBA(150, 30, 20, (int)(60 * stm_pop)));
         gfx_blend(BLEND_ALPHA);
         const float q[4][3] = {{x, y, 0}, {x + w, y, 0}, {x + w, y + h, 0}, {x, y + h, 0}};
         const uint32_t cc[4] = {STC_SEL_L, STC_SEL_R, STC_SEL_R, STC_SEL_L};
@@ -2239,10 +2241,23 @@ static void main_menu(void)
         {
             const float gap = 10, bh = (c1 - c0 - (T_N - 1) * gap) / T_N;
             float y = c0;
+            // (animated: as the menu or a submenu opens its buttons slide in from the left one after another; the
+            // chosen one's glow flares a moment as the choice moves onto it)
+            static double anim_t, pop_t;
+            static int anim_open = -2, pop_at = -1;
+            if (screen_frames == 0 || open != anim_open)
+                anim_t = now_s, anim_open = open;
+            if (vat != pop_at)
+                pop_t = now_s, pop_at = vat;
+            float pk = (float)((now_s - pop_t) / 0.3);
+            stm_pop = 1 + 1.4f * (pk < 1 ? 1 - pk : 0);
             for (int k = 0; k < vn; k++) {
                 bool on = k == vat;
+                float a = (float)((now_s - anim_t - k * 0.035) / 0.18);
+                a = a < 0 ? 0 : a > 1 ? 1 : a;
+                float dx = -30 * (1 - a) * (1 - a) * (1 - a);
                 tap_item(lx0, y, lw, bh, k - vat);
-                stm_button(lx0, y, lw, bh, vl[k], on, bh * 0.56f);
+                stm_button(lx0 + dx, y, lw, bh, vl[k], on, bh * 0.56f);
                 if (vid[k] == M_DAILY && songs_count()) {
                     char d[32] = "";
                     int st = daily_streak();
@@ -2255,6 +2270,7 @@ static void main_menu(void)
                 }
                 y += bh + gap;
             }
+            stm_pop = 1;
         }
         // the title row
         {
@@ -5545,7 +5561,7 @@ static void draw_select(const Song * s, bool loading)
                   cfg.song_speed < 100 ? RGBA(255, 160, 90, 255) : RGBA(255, 215, 140, 255), ALIGN_CENTER);
     // the song's card at the right: its cover, name, who by, your bests on each difficulty, the chart's tiers
     {
-        const float cx = 590, cy = 76, cw = 352, ch = 356;
+        const float cx = 590, cy = 76, cw = 352, ch = 360;     // (its foot level with the left panel's)
         panel(cx, cy, cw, ch);
         draw_cover(art_for == sel ? art : NULL, cx + 16, cy + 16, 112);
         font_draw_fit(TITLE_FONT, s->name, cx + 142, cy + 18, 28, cw - 156, WHITE, ALIGN_LEFT);
@@ -5584,7 +5600,15 @@ static void draw_select(const Song * s, bool loading)
             font_draw_fit(res.ui, t, cx + 16, cy + ch - 28, 16, cw - 32, RGBA(255, 200, 120, 255), ALIGN_LEFT);
         }
     }
-    if (loading) {
+    if (loading && ui_new()) {
+        // the new style's: a slate strip over the foot, the gold tick, LOADING in its capitals, the tip under
+        gfx_rect(0, 466, SCREEN_W, 1, RGBA(52, 60, 78, 255));
+        gfx_rect(0, 467, SCREEN_W, SCREEN_H - 467, RGBA(13, 16, 23, 240));
+        float lw = font_width(res.display, "LOADING", 30);
+        gfx_rect(SCREEN_W / 2 - lw / 2 - 14, 480, 3, 22, STC_TICK);
+        font_draw(res.display, "LOADING", SCREEN_W / 2 - lw / 2, 476, 30, WHITE, ALIGN_LEFT);
+        font_draw_fit(res.ui, res_tip(false), SCREEN_W / 2, 512, 16, SCREEN_W - 80, STC_INFO_DIM, ALIGN_CENTER);
+    } else if (loading) {
         gfx_rect(0, 480, SCREEN_W, 64, RGBA(0, 0, 0, 200));
         font_draw_shadow(res.title, "LOADING", SCREEN_W / 2, 482, 30, RGBA(255, 220, 120, 255), ALIGN_CENTER);
         font_draw(res.ui, res_tip(false), SCREEN_W / 2, 516, 17, RGBA(220, 215, 205, 255), ALIGN_CENTER);
@@ -8850,7 +8874,9 @@ static void players_screen(void)
     // the cards in a row, the chosen one in the middle and bigger
     const float size = 170, gap = 210, cy = 270;
     for (int i = 0; i < cards; i++) {
-        float x = SCREEN_W / 2 + (i - scroll) * gap;
+        // (all of them fitting: the row centred, not the chosen one - two cards sat right of the middle)
+        float base = cards * gap <= SCREEN_W - 80 ? (cards - 1) / 2.0f : scroll;
+        float x = SCREEN_W / 2 + (i - base) * gap;
         if (x < -size || x > SCREEN_W + size)
             continue;
         float d = fabsf(i - scroll), grow = d < 1 ? 1 + 0.18f * (1 - d) : 1;
@@ -10172,7 +10198,6 @@ static void news_screen(void)
     static const char * const lines[] = {
         "ARCADE (main menu): the whole band in one chart, played on the buttons with no strum. Each stretch is whichever instrument stands out (guitar, bass, keys, drums), and the camera goes to whoever's part it is. 4-Lane: Green and Red on your left hand, Blue and Orange on your right; 5-Lane adds Yellow, for either hand. Every note is its own press, as in Guitar Flash. Its scores are kept apart from the parts' own.",
         "Arcade charts by difficulty: Easy is one note at a time, Medium has two only on a held note, and fast runs get room between their notes on the easier levels. A song with drums only plays in Arcade too.",
-        "Stage Tour's look, if you want it (Options, Highway): a plain charcoal board, button notes in rings of their colour, flat pads to press, solid long notes, and the stars you're on with the time left in the corner. Off unless you pick it.",
         "The band's feet stay planted (they slid across the stage), and on the longer guitars the strumming hand plays over the strings, not on the whammy bar.",
         "The song list shows every song (World Tour's badge sat over the first two), the Get Ready screen says what Arcade is, the venue's poster has the night's bill on it, and the Options' venue picture no longer covers the band's names.",
         "Updates come out faster.",
@@ -10276,6 +10301,8 @@ static void news_screen(void)
     }
     gfx_clip_off();
     bottom = y + scroll;
+    if (bottom - scroll > 488 && !upright)       // (more below: the panel's foot fading out, not a line cut in half)
+        gfx_rect_grad(px + 1, 448, pw - 2, 40, RGBA(20, 24, 33, 0), RGBA(20, 24, 33, 255));
     if (!upright)                       // (upright, the pad's OK under it says it)
         font_draw_shadow(res.ui, "X  continue", SCREEN_W / 2, 504, 20, RGBA(180, 220, 255, 255), ALIGN_CENTER);
     draw_toast();
@@ -12011,7 +12038,14 @@ int main(void)
 #if !defined(__vita__) && !defined(__EMSCRIPTEN__)
             mp_auto();
 #endif
+            {
+                // a menu screen fading up from dark as it comes on (a fifth of a second; not a song, not the pause)
+                double since = now_s - screen_t;
+                bool menu = screen != S_PLAY && screen != S_PAUSE && screen != S_RESUME;
+                gfx_end_veil(menu && since < 0.2 ? (int)(170 * (1 - since / 0.2)) : 0);
+            }
             run_screen();
+            gfx_end_veil(0);
             double ft = gfx_real_us() - f0;
 #ifndef __vita__
             static int slowlog = -1;

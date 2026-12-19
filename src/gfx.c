@@ -1603,8 +1603,20 @@ static void fl_tex(unsigned from, unsigned to)
 }
 #endif
 
+// a dark veil laid over the finished picture (the menus fading up as a screen changes); 0: none
+static int end_veil;
+void gfx_end_veil(int alpha)
+{
+    end_veil = alpha < 0 ? 0 : alpha > 255 ? 255 : alpha;
+}
+
 void gfx_end(void)
 {
+    if (end_veil > 0) {
+        gfx_2d();
+        gfx_blend(BLEND_ALPHA);
+        gfx_rect(0, 0, SCREEN_W, SCREEN_H, (uint32_t)end_veil << 24);
+    }
     gfx_flush();
 #ifndef __vita__
     if (fl_on < 0)

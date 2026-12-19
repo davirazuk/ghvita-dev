@@ -149,9 +149,18 @@ void res_loading(float done, const char * text)
     gfx_rect_grad(0, 420, SCREEN_W, 90, RGBA(0, 0, 0, 0), RGBA(0, 0, 0, 210));
     if (res.title)
         font_draw_shadow(res.title, text, SCREEN_W / 2, 440, 34, RGBA(255, 220, 120, 255), ALIGN_CENTER);
-    float w = 300, x = (SCREEN_W - w) / 2, y = 486;
-    gfx_rect(x - 2, y - 2, w + 4, 10, RGBA(0, 0, 0, 220));
-    gfx_rect(x, y, w * (done < 0 ? 0 : done > 1 ? 1 : done), 6, RGBA(255, 200, 90, 255));
+    // the bar: a rounded dark track, the fill a gold gradient with a soft bright head
+    float w = 320, x = (SCREEN_W - w) / 2, y = 485, k = done < 0 ? 0 : done > 1 ? 1 : done;
+    gfx_round_rect(x - 2, y - 2, w + 4, 12, 6, RGBA(0, 0, 0, 230), RGBA(20, 18, 16, 230));
+    if (k > 0.01f) {
+        gfx_round_rect(x, y, w * k, 8, 4, RGBA(255, 222, 120, 255), RGBA(230, 150, 40, 255));
+        gfx_rect(x + 4, y + 1, w * k - 8 > 0 ? w * k - 8 : 0, 2, RGBA(255, 255, 255, 70));
+        if (res.game) {
+            gfx_blend(BLEND_ADD);
+            gfx_sprite(atlas_get(res.game, "glow"), x + w * k - 14, y - 10, 28, 28, RGBA(255, 210, 120, 120));
+            gfx_blend(BLEND_ALPHA);
+        }
+    }
     if (res.ui)
         font_draw(res.ui, res_tip(false), SCREEN_W / 2, 504, 17, RGBA(220, 215, 205, 220), ALIGN_CENTER);
     gfx_end();

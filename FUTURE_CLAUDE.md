@@ -2814,3 +2814,11 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
 - Stage Tour HUD: NO ICONS in the meters' foot slots (the paw / flame) - the user objected twice ("wtf are these icons
   on the leds"). Don't add icons there again. The user on the joined frames: "still pretty weird but better than most
   iterations".
+- Menu fixes (user: "some menu issues but no redesign needed just fixing and centering", "the loading and player
+  selection", "animated menus"): What's new - the stale Stage Tour highway entry out, the scroll area's foot fades
+  instead of cutting a line; GET READY's right panel's foot level with the left one's; Who's playing centres the whole
+  row when every card fits (the chosen one was centred, two cards sat right); the song-loading overlay in the new
+  style (slate strip, gold tick, LOADING in the display face); the startup loading bar rounded, a gold gradient fill and
+  a glowing head. Animation: every menu screen fades up from dark for 0.2 s (gfx_end_veil, set by the main loop around
+  run_screen; never songs/pause); the main menu's buttons slide in one after another when it or a submenu opens; the
+  chosen button's glow flares as the choice moves onto it (stm_pop).
