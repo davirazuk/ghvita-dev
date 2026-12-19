@@ -2592,3 +2592,7 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
 - NEXT (user: visual work, organizing, make it not look like AI slop): the main menu visually; the results screen; the
   song list; the Stage Tour highway look; release once the user's seen it.
 - Released (build after 1011): lobby join, ONLINE, Options regrouped, GH HUD mix, Stage Tour HUD remade, Tour icons.
+- Main menu: shown in groups (QUICKPLAY TOUR ARCADE CAREER DAILY ONLINE | ROCKERS DOWNLOAD | OPTIONS CALIBRATE | EXIT)
+  through shown[]: menu_index stays an M_ value (returns to OPTIONS/DOWNLOAD by number still land), up/down walk the
+  shown order; the chosen word on its wedge with a line saying what it is; the player card a rounded card; the daily
+  cover at the right clear of the rocker; the song count and build line small and out of the way.

@@ -1802,13 +1802,22 @@ static void main_menu(void)
 #endif
     enum { M_QUICK, M_ARCADE, M_DAILY, M_TOUR, M_TOGETHER, M_DOWNLOAD, M_OPTIONS, M_CALIBRATE, M_CAREER, M_ROCKERS, M_EXIT };
     const int n = 11;
+    // the order they're shown in, grouped (play / the band and songs / set-up / exit); menu_index stays an M_ value, so
+    // whatever comes back to OPTIONS or DOWNLOAD SONGS by its number still lands on it
+    static const int shown[11] = {M_QUICK, M_TOUR, M_ARCADE, M_CAREER, M_DAILY, M_TOGETHER, M_ROCKERS, M_DOWNLOAD, M_OPTIONS,
+                                  M_CALIBRATE, M_EXIT};
+    static const int group_end[11] = {0, 0, 0, 0, 0, 1, 0, 1, 0, 1, 0};     // (a gap after it)
+    int at = 0;
+    for (int k = 0; k < n; k++)
+        if (shown[k] == menu_index)
+            at = k;
     arcade_mode = false;                // (ARCADE sets it again: the songs from it are Arcade till the main menu)
     if (repeat & BTN_UP) {
-        menu_index = (menu_index + n - 1) % n;
+        menu_index = shown[(at + n - 1) % n];
         ui_sound(SND_UI_MOVE);
     }
     if (repeat & BTN_DOWN) {
-        menu_index = (menu_index + 1) % n;
+        menu_index = shown[(at + 1) % n];
         ui_sound(SND_UI_MOVE);
     }
     if (pressed & BTN_SELECT) {
@@ -1929,7 +1938,6 @@ static void main_menu(void)
     // The list down the left, in the game's own black, red and gold: no box, the choice big on a wedge of stage light
     // cut on the slant, the rest smaller and waiting. (World Tour's leather and ribbon were a second game's furniture
     // under this one's name: the user: "inconsistent naming and branding".)
-    bool wt_look = false;
     // World Tour's own list (guitar_main_menu.qb): no box, each word on its own step out from a middle line (its
     // container_pos offsets), 200 grey till chosen, the chosen one in its fire face
     // (on World Tour's 1280 x 720 page: from (640, 100) down 85 a word, each stepped -160, 0, 20, -60, 0, -40, 0, -40;
@@ -2010,36 +2018,51 @@ static void main_menu(void)
         gfx_tex(NULL);
         gfx_quad(pq, uvq, cq);
     }
-    for (int i = 0; i < n && !stage; i++) {
-        float y = 182 + i * 27.6f;
-        bool on = i == menu_index;
-        tap_item(8, y - 2, 430, 28, i - menu_index);
-        if (on && ui_new()) {
-            float w = font_width(res.title, items[i], 34) + 80;
-            select_bar(0, y - 4, w, 33, WHITE);
-        } else if (on && !wt_look) {
-            // (eleven rows 27.6 apart: the wedge keeps inside its own, clear of the words above and below)
-            float w = font_width(res.title, items[i], 34) + 104, b = 0.85f + 0.15f * sinf((float)now_s * 5);
-            const float uvq[4][2] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
-            const float pq[4][3] = {{0, y - 4, 0}, {w, y - 4, 0}, {w - 28, y + 29, 0}, {0, y + 29, 0}};
-            uint32_t c0 = RGBA(255, 200, 60, (int)(235 * b)), c1 = RGBA(190, 25, 20, (int)(130 * b));
-            const uint32_t cq[4] = {c0, c1, c1, c0};
-            gfx_tex(NULL);
-            gfx_quad(pq, uvq, cq);
-            gfx_rect(0, y + 27, w - 28, 3, RGBA(255, 235, 175, 240));
-        }
-        font_draw_shadow(res.title, items[i], on ? 52 : 46, on ? y - 4 : y + 1, on ? 34 : 24,
-                         on ? RGBA(255, 250, 235, 255) : ui_new() ? RGBA(200, 210, 230, 255) : RGBA(230, 205, 165, 255), ALIGN_LEFT);
-        if (i == M_DAILY && songs_count()) {
-            // a tick once it's done today, else the streak waiting on it
-            char d[32] = "";
-            int st = daily_streak();
-            if (daily_done_today())
-                snprintf(d, sizeof(d), "done  %d day%s", st, st == 1 ? "" : "s");
-            else if (st)
-                snprintf(d, sizeof(d), "%d day streak", st);
-            font_draw_shadow(res.ui, d, on ? font_width(res.title, items[i], 34) + 62 : 250, y + 6, 16,
-                             daily_done_today() ? RGBA(130, 230, 130, 255) : RGBA(255, 220, 150, 255), ALIGN_LEFT);
+    {
+        // the list in its groups: each word in the title face, the chosen one bigger on its wedge of stage light with a
+        // line under it saying what it is
+        static const char * const what[11] = {
+            [M_QUICK] = "Any song in your library", [M_ARCADE] = "The whole band's chart on one highway, 4 or 5 lanes",
+            [M_DAILY] = "One song a day: keep the streak going", [M_TOUR] = "15 shows, pedals and bosses: one bad show ends it",
+            [M_TOGETHER] = "Play with someone on another device", [M_DOWNLOAD] = "Find and add songs",
+            [M_OPTIONS] = "Gameplay, controls, the look, the sound", [M_CALIBRATE] = "Line the notes up with what you hear and see",
+            [M_CAREER] = "Your stars, medals and records", [M_ROCKERS] = "Pick and dress your band",
+            [M_EXIT] = "See you on stage"};
+        float y = 168;
+        for (int k = 0; k < n; k++) {
+            int i = shown[k];
+            bool on = i == menu_index;
+            float rh = on ? 44 : 24;
+            tap_item(8, y - 2, 430, rh, i - menu_index);
+            if (on && ui_new()) {
+                float w = font_width(res.title, items[i], 32) + 80;
+                select_bar(0, y - 3, w, 40, WHITE);
+            } else if (on) {
+                float w = font_width(res.title, items[i], 32) + 104, b = 0.85f + 0.15f * sinf((float)now_s * 5);
+                const float uvq[4][2] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
+                const float pq[4][3] = {{0, y - 3, 0}, {w, y - 3, 0}, {w - 30, y + 41, 0}, {0, y + 41, 0}};
+                uint32_t c0 = RGBA(255, 200, 60, (int)(235 * b)), c1 = RGBA(190, 25, 20, (int)(120 * b));
+                const uint32_t cq[4] = {c0, c1, c1, c0};
+                gfx_tex(NULL);
+                gfx_quad(pq, uvq, cq);
+                gfx_rect(0, y + 39, w - 30, 2, RGBA(255, 235, 175, 240));
+            }
+            font_draw_shadow(res.title, items[i], on ? 50 : 46, on ? y - 4 : y, on ? 32 : 22,
+                             on ? RGBA(255, 250, 235, 255) : ui_new() ? RGBA(200, 210, 230, 255) : RGBA(226, 204, 168, 255), ALIGN_LEFT);
+            if (on)
+                font_draw_shadow(res.ui, what[i], 52, y + 24, 14, RGBA(255, 238, 205, 235), ALIGN_LEFT);
+            if (i == M_DAILY && songs_count()) {
+                // a tick once it's done today, else the streak waiting on it
+                char d[32] = "";
+                int st = daily_streak();
+                if (daily_done_today())
+                    snprintf(d, sizeof(d), "done  %d day%s", st, st == 1 ? "" : "s");
+                else if (st)
+                    snprintf(d, sizeof(d), "%d day streak", st);
+                font_draw_shadow(res.ui, d, (on ? 50 + font_width(res.title, items[i], 32) : 46 + font_width(res.title, items[i], 22)) + 14,
+                                 on ? y + 4 : y + 4, 14, daily_done_today() ? RGBA(130, 230, 130, 255) : RGBA(255, 220, 150, 255), ALIGN_LEFT);
+            }
+            y += rh + (group_end[k] ? 7 : 1);
         }
     }
     if (menu_index == M_DAILY && songs_count()) {
@@ -2047,7 +2070,7 @@ static void main_menu(void)
         const Song * ds = songs_get(daily_pick());
         Tex * th = thumb_get(ds);
         // (on World Tour's set: low on the left, clear of its page and its logo)
-        const float cx = stage ? 24 : 646, cy = stage ? 296 : 186;
+        const float cx = stage ? 24 : 790, cy = stage ? 296 : 150;
         if (th) {
             gfx_rect(cx, cy, 128, 128, RGBA(0, 0, 0, 200));
             gfx_sprite(&(Sprite){th, 0, 0, 1, 1, 120, 120}, cx + 4, cy + 4, 120, 120, WHITE);
@@ -2058,16 +2081,14 @@ static void main_menu(void)
         if (stage)
             font_draw_fit(res.ui, d, cx, cy + 134, 20, 380, RGBA(255, 230, 160, 255), ALIGN_LEFT);
         else
-            font_draw_fit(res.ui, d, 710, 318, 20, 420, RGBA(255, 230, 160, 255), ALIGN_CENTER);
+            font_draw_fit(res.ui, d, cx + 64, cy + 136, 17, 300, RGBA(255, 230, 160, 255), ALIGN_CENTER);
     }
     // who's playing: their card, their rank, their stars and medals (not on World Tour's own set: its main menu is the
     // logo, the page and the band, nothing else - its footage; who's playing stays in the hints at the foot)
     if (!stage) {
-        const float x = 650, y = 392, w = 298, h = 96;
-        gfx_rect(x, y, w, h, RGBA(8, 6, 5, 185));
-        gfx_rect(x, y, w, 2, RGBA(255, 215, 110, 210));
-        gfx_rect(x, y + h - 2, w, 2, RGBA(180, 30, 20, 150));
-        gfx_rect(x + 8, y + 8, 2, h - 16, RGBA(215, 40, 25, 220));
+        const float x = 650, y = 382, w = 298, h = 96;
+        gfx_card(x, y, w, h, 10, RGBA(34, 24, 18, 225), RGBA(10, 7, 6, 235), RGBA(255, 210, 120, 150));
+        gfx_round_rect(x + 8, y + 10, 3, h - 20, 1.5f, RGBA(255, 200, 80, 255), RGBA(200, 40, 25, 255));
         int me = player_current();
         draw_player_face(me, x + 48, y + 8, 80, true);
         font_draw_fit(res.title, player_name(me), x + 100, y + 10, 30, 190, RGBA(255, 225, 150, 255), ALIGN_LEFT);
@@ -2088,7 +2109,7 @@ static void main_menu(void)
     char t[200], now[160];
     snprintf(t, sizeof(t), "%d %s", songs_count(), songs_count() == 1 ? "song" : "songs");
     if (!stage)
-        font_draw_shadow(res.ui, t, 32, 163, 16, RGBA(220, 220, 220, 210), ALIGN_LEFT);
+        font_draw_shadow(res.ui, t, 244, 136, 13, RGBA(220, 215, 205, 200), ALIGN_RIGHT);
     // which build this is: a card can quietly keep an old one
     {
         char b[200];
@@ -2096,7 +2117,7 @@ static void main_menu(void)
         if (stage)
             font_draw(res.ui, b, SCREEN_W - 12, 500, 12, RGBA(220, 200, 170, 110), ALIGN_RIGHT);   // (faint: it's ours)
         else
-            font_draw(res.ui, b, SCREEN_W - 20, 490, 16, RGBA(220, 200, 170, 210), ALIGN_RIGHT);
+            font_draw(res.ui, b, SCREEN_W - 20, 484, 12, RGBA(220, 200, 170, 150), ALIGN_RIGHT);
 #ifdef __ANDROID__
         // what the phone's updater last found (GHVitaActivity writes it): said where it can't be missed
         static double read_t = -10;
