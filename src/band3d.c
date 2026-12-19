@@ -50,9 +50,24 @@ typedef struct {
 } B3Part;
 
 
+// a model's parts that share a picture, drawn as one (their triangles' corners into the whole posed mesh)
+typedef struct {
+    Tex * tex;
+    uint16_t * idx;
+    int n;
+    unsigned vb_idx;
+} B3Group;
+
 typedef struct {
     B3Part * parts;
     int nparts, total_v;
+    // the parts drawn a picture at a time (band_groups): every part's texture places in one array, a group a picture
+    float * uv_all;
+    unsigned vb_uv_all;
+    B3Group * grp;
+    int ngrp;
+    uint8_t * pgrp;
+    bool grp_tried;
 } B3Mesh;
 
 struct Band3D {
@@ -890,8 +905,25 @@ static long read_parts(B3Mesh * mesh, int nparts, int nbones, const uint8_t * d,
 
 static void shared_tex_drop(Tex * t);
 
+static bool band_groups(B3Mesh * mesh);
+
+static void free_groups(B3Mesh * mesh)
+{
+    for (int g = 0; g < mesh->ngrp; g++) {
+        gfx_vbo_free(mesh->grp[g].vb_idx);
+        free(mesh->grp[g].idx);
+    }
+    free(mesh->grp);
+    free(mesh->pgrp);
+    free(mesh->uv_all);
+    gfx_vbo_free(mesh->vb_uv_all);
+    mesh->grp = NULL, mesh->pgrp = NULL, mesh->uv_all = NULL;
+    mesh->ngrp = 0, mesh->vb_uv_all = 0;
+}
+
 static void free_mesh(B3Mesh * mesh)
 {
+    free_groups(mesh);
     for (int i = 0; mesh->parts && i < mesh->nparts; i++) {
         shared_tex_drop(mesh->parts[i].tex);
         gfx_vbo_free(mesh->parts[i].vb_uv);
@@ -5633,9 +5665,30 @@ void band3d_draw(Band3D * m, const Band3DDraw * d)
     // the pose as the worker last left it, through this frame's camera
     float mv[16], CW[3][3];
     camera(d, true, mv, CW);
-    const B3Mesh * mesh = &m->lod[m->posed_lod[m->front]];
+    B3Mesh * mesh = &m->lod[m->posed_lod[m->front]];
     size_t at = 0;
-    for (int pi = 0; pi < mesh->nparts; pi++) {
+    static int nogroup = -1;
+#ifndef __vita__
+    if (nogroup < 0)
+        nogroup = getenv("GHV_NOPARTJOIN") != NULL || getenv("GHV_MESHLOG") != NULL;     // tests: part by part, as before
+#else
+    nogroup = 0;
+#endif
+    bool grouped = false;
+    if (!nogroup) {
+        // (a picture changed under a part - a rocker re-dressed - its groups made again)
+        bool stale = !mesh->grp_tried;
+        for (int pi = 0; !stale && mesh->ngrp && pi < mesh->nparts; pi++)
+            stale = mesh->grp[mesh->pgrp[pi]].tex != mesh->parts[pi].tex;
+        if (stale)
+            band_groups(mesh);
+        grouped = mesh->ngrp > 0;
+    }
+    for (int g = 0; grouped && g < mesh->ngrp; g++) {
+        const B3Group * G = &mesh->grp[g];
+        gfx_mesh_vbo(mv, G->tex, 0, m->pose[m->front], mesh->vb_uv_all, mesh->uv_all, 8, 0, m->col[m->front], G->vb_idx, G->idx, G->n);
+    }
+    for (int pi = 0; !grouped && pi < mesh->nparts; pi++) {
         B3Part * p = &mesh->parts[pi];
         if (!p->vb_tried) {
             p->vb_tried = true;
@@ -5689,6 +5742,65 @@ void band3d_draw(Band3D * m, const Band3DDraw * d)
         }
         gfx_mesh_state(true, 0.45f);
     }
+}
+
+// The band drew a draw call a part - 30-odd a member, 125 a frame for the four - where the parts sharing a picture can
+// go as one: the posed mesh is one array, so a group's triangles index into the whole of it (each part's own shifted by
+// where it starts) with every part's texture places in one array alongside. Opaque and depth-tested, the order of the
+// parts never showed. A model over 65535 corners, or no memory: drawn part by part as before (the user: "optimizing
+// ... runs well on a vita and lower end devices")
+static bool band_groups(B3Mesh * mesh)
+{
+    mesh->grp_tried = true;
+    free_groups(mesh);
+    int total = 0;
+    for (int i = 0; i < mesh->nparts; i++)
+        total += mesh->parts[i].vc;
+    if (total <= 0 || total > 65535 || mesh->nparts > 255)
+        return false;
+    mesh->uv_all = malloc((size_t)total * 8);
+    mesh->pgrp = malloc((size_t)mesh->nparts);
+    mesh->grp = calloc((size_t)mesh->nparts, sizeof(B3Group));
+    int * cnt = calloc((size_t)mesh->nparts, sizeof(int));
+    if (!mesh->uv_all || !mesh->pgrp || !mesh->grp || !cnt) {
+        free(cnt);
+        free_groups(mesh);
+        return false;
+    }
+    int at = 0;
+    for (int i = 0; i < mesh->nparts; i++) {
+        B3Part * p = &mesh->parts[i];
+        memcpy(mesh->uv_all + (size_t)at * 2, p->uv, (size_t)p->vc * 8);
+        int g = 0;
+        while (g < mesh->ngrp && mesh->grp[g].tex != p->tex)
+            g++;
+        if (g == mesh->ngrp)
+            mesh->grp[mesh->ngrp++].tex = p->tex;
+        mesh->pgrp[i] = (uint8_t)g;
+        cnt[g] += p->tc * 3;
+        at += p->vc;
+    }
+    bool ok = true;
+    for (int g = 0; g < mesh->ngrp && ok; g++)
+        ok = (mesh->grp[g].idx = malloc((size_t)cnt[g] * 2)) != NULL;
+    if (!ok) {
+        free(cnt);
+        free_groups(mesh);
+        return false;
+    }
+    at = 0;
+    for (int i = 0; i < mesh->nparts; i++) {
+        B3Part * p = &mesh->parts[i];
+        B3Group * G = &mesh->grp[mesh->pgrp[i]];
+        for (int k = 0; k < p->tc * 3; k++)
+            G->idx[G->n++] = (uint16_t)(p->idx[k] + at);
+        at += p->vc;
+    }
+    free(cnt);
+    mesh->vb_uv_all = gfx_vbo(mesh->uv_all, (size_t)total * 8, false);
+    for (int g = 0; g < mesh->ngrp; g++)
+        mesh->grp[g].vb_idx = gfx_vbo(mesh->grp[g].idx, (size_t)mesh->grp[g].n * 2, true);
+    return true;
 }
 
 // a soft shadow on the floor under their feet as last posed (rad across, deep front to back, metres), through the
@@ -5833,9 +5945,22 @@ typedef struct {
     int frame;
 } V3Part;
 
+// the glow pass's occluders as a few big meshes (see venue_occluders)
+typedef struct {
+    int vc, tc;
+    float * xyz, * uv;
+    uint32_t * col;
+    uint16_t * idx;
+    unsigned vb_xyz, vb_uv, vb_col, vb_idx;
+    bool one_sided;
+} V3Occ;
+
 struct Venue3D {
     int nparts;
     V3Part * parts;
+    V3Occ * occ;
+    int nocc;
+    bool occ_built;
     float marks[4][3];
     float tint[3];              // what col was last made for
     bool disc;                  // the player's own disc's (its own colours a vertex): World Tour's night grade
@@ -5862,6 +5987,17 @@ void venue3d_free(Venue3D * v)
         free(v->parts[i].col);
         free(v->parts[i].idx);
     }
+    for (int i = 0; i < v->nocc; i++) {
+        gfx_vbo_free(v->occ[i].vb_xyz);
+        gfx_vbo_free(v->occ[i].vb_uv);
+        gfx_vbo_free(v->occ[i].vb_col);
+        gfx_vbo_free(v->occ[i].vb_idx);
+        free(v->occ[i].xyz);
+        free(v->occ[i].uv);
+        free(v->occ[i].col);
+        free(v->occ[i].idx);
+    }
+    free(v->occ);
     free(v->parts);
     free(v);
 }
@@ -6294,6 +6430,82 @@ void venue3d_bloom(bool on)
     venue_bloom = on;
 }
 
+// a part the glow pass draws only to hide the glow behind it (colour off): opaque, not a light, not a flipbook, not a
+// flicker
+static bool venue_occluder(const V3Part * p)
+{
+    return !p->glow && !p->alpha && !p->fx && !p->flicker && p->vc > 0;
+}
+
+// The glow pass (bloom: the venue into a 256 x 128 picture, blurred) drew every part of the room - a hundred and more
+// draw calls a frame - only to hide the lights behind walls, its colour off. With the colour off their pictures don't
+// matter: they're joined into a few big meshes (one-sided and two-sided, 65535 vertices each), a handful of draw calls
+// for the Vita and phones instead (the user: "optimizing ... runs well on a vita and lower end devices"). The picture
+// itself isn't touched: the lit pass draws every part as before
+static void venue_occluders(Venue3D * v)
+{
+    v->occ_built = true;
+    for (int sided = 0; sided < 2; sided++) {
+        int i = 0;
+        while (i < v->nparts) {
+            V3Occ o = {0};
+            o.one_sided = sided;
+            int first = i, vc = 0, tc = 0, j = i;
+            for (; j < v->nparts; j++) {
+                const V3Part * p = &v->parts[j];
+                if (!venue_occluder(p) || p->one_sided != (bool)sided)
+                    continue;
+                if (vc + p->vc > 65535)
+                    break;
+                vc += p->vc, tc += p->tc;
+            }
+            if (!vc)
+                break;
+            o.vc = vc, o.tc = tc;
+            o.xyz = malloc((size_t)vc * 12);
+            o.uv = calloc((size_t)vc, 8);
+            o.col = malloc((size_t)vc * 4);
+            o.idx = malloc((size_t)tc * 6);
+            V3Occ * grown = realloc(v->occ, (size_t)(v->nocc + 1) * sizeof(V3Occ));
+            if (!o.xyz || !o.uv || !o.col || !o.idx || !grown) {
+                free(o.xyz), free(o.uv), free(o.col), free(o.idx);
+                if (grown)
+                    v->occ = grown;
+                // (no memory: none - the parts are drawn one by one, as before)
+                for (int k = 0; k < v->nocc; k++)
+                    free(v->occ[k].xyz), free(v->occ[k].uv), free(v->occ[k].col), free(v->occ[k].idx);
+                v->nocc = 0;
+                return;
+            }
+            v->occ = grown;
+            int vo = 0, to = 0;
+            for (int k = first; k < j; k++) {
+                const V3Part * p = &v->parts[k];
+                if (!venue_occluder(p) || p->one_sided != (bool)sided)
+                    continue;
+                memcpy(o.xyz + vo * 3, p->xyz, (size_t)p->vc * 12);
+                for (int c = 0; c < p->tc * 3; c++)
+                    o.idx[to * 3 + c] = (uint16_t)(p->idx[c] + vo);
+                vo += p->vc, to += p->tc;
+            }
+            for (int c = 0; c < vc; c++)
+                o.col[c] = 0xFFFFFFFFu;
+            o.vb_xyz = gfx_vbo(o.xyz, (size_t)vc * 12, false);
+            o.vb_uv = gfx_vbo(o.uv, (size_t)vc * 8, false);
+            o.vb_col = gfx_vbo(o.col, (size_t)vc * 4, false);
+            o.vb_idx = gfx_vbo(o.idx, (size_t)tc * 6, true);
+            if (o.vb_xyz && o.vb_uv && o.vb_col && o.vb_idx) {
+                // (all in the GPU's own memory: the copies here aren't needed)
+                free(o.xyz), free(o.uv), free(o.col), free(o.idx);
+                o.xyz = o.uv = NULL, o.col = NULL, o.idx = NULL;
+            }
+            v->occ[v->nocc++] = o;
+            i = j;
+        }
+    }
+    plat_log("venue3d: the glow pass's occluders in %d meshes", v->nocc);
+}
+
 void venue3d_draw(Venue3D * v, const Band3DDraw * cam, const float tint[3])
 {
     if (!v)
@@ -6373,13 +6585,35 @@ void venue3d_draw(Venue3D * v, const Band3DDraw * cam, const float tint[3])
 #endif
     bool culling = false;
     int in_pass = 0;
+    // the glow pass: the room's occluders as their few big meshes (colour off), the parts left drawn one by one below
+    static int occ_off = -1;
+#ifndef __vita__
+    if (occ_off < 0)
+        occ_off = getenv("GHV_NOOCCJOIN") != NULL;       // tests: every part one by one, as before
+#else
+    occ_off = 0;
+#endif
+    bool occ_joined = venue_bloom && !occ_off && lo == 0;
+    if (occ_joined && !v->occ_built)
+        venue_occluders(v);
+    occ_joined = occ_joined && v->nocc > 0;
+    if (occ_joined) {
+        gfx_color_write(false);
+        for (int k = 0; k < v->nocc; k++) {
+            const V3Occ * o = &v->occ[k];
+            if (o->one_sided != culling)
+                gfx_mesh_cull((culling = o->one_sided) ? 1 : 0);
+            gfx_mesh_vbo(mv, NULL, o->vb_xyz, o->xyz, o->vb_uv, o->uv, 8, o->vb_col, o->col, o->vb_idx, o->idx, o->tc * 3);
+        }
+        gfx_color_write(true);
+    }
     // the solid venue, then what's seen through (a screen's overlay), then the beams of light over it (added on, drawn
     // last); the last two leave the depth alone
     for (int pass = 0; pass < 3; pass++)
     for (int i = 0; i < v->nparts; i++) {
         const V3Part * p = &v->parts[i];
         int its = p->glow ? 2 : p->alpha ? 1 : 0;
-        if (i < lo || i > hi || its != pass)
+        if (i < lo || i > hi || its != pass || (occ_joined && venue_occluder(p)))
             continue;
         if (pass != in_pass) {
             in_pass = pass;

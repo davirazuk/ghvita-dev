@@ -2822,3 +2822,13 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
   a glowing head. Animation: every menu screen fades up from dark for 0.2 s (gfx_end_veil, set by the main loop around
   run_screen; never songs/pause); the main menu's buttons slide in one after another when it or a submenu opens; the
   chosen button's glow flares as the choice moves onto it (stm_pop).
+- OPTIMIZING (no visual change), draw calls a mid-song frame 373 -> 246:
+  * The glow pass (bloom into a 256x128 target) drew every venue part only as an occluder (colour off): now
+    venue_occluders() joins those (opaque, not glow/alpha/fx/flicker) into a few big meshes, one- and two-sided,
+    65535 corners each (2 for recordstore); venue 216 -> 114 calls. GHV_NOOCCJOIN = as before.
+  * band3d_draw draws a model's parts a texture at a time (band_groups: every part's uv in one array, a group's indices
+    into the whole posed mesh; rebuilt if a part's texture changes; > 65535 corners or no memory: part by part); band
+    125 -> 100. GHV_NOPARTJOIN (or GHV_MESHLOG) = as before.
+  * Verified: frame diff new vs old within run-to-run noise (two old runs differ as much: particles/timing).
+- NEXT: the singer's mic floating out of his hand ("singer mic floating out of his hands"), the black triangle on the
+  guitarist's shoulder, posing cost on the workers (Vita), notes/highway look.
