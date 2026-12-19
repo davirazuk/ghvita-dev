@@ -2654,3 +2654,4 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
   height (it sat on the plates); no venue poster in the corner with Stage Tour's HUD (it covered the bars).
 - NEXT (user's picks): menus - the GH style (Classic) a mix of World Tour's leather/gold and modern GH (dark,
   cinematic, glowing); the Stage Tour style like Stage Tour's.
+- GH HUD: the multiplier's five lamps drawn as round glass bulbs in chrome sockets (World Tour's rail bulbs are side-on capsules: unlit they showed as broken brown pills - user: 'an issue on the lamps'); lit in the multiplier's colour with a glow and a highlight.

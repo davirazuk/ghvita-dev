@@ -13969,15 +13969,28 @@ vocal_strip_done:
                         font_draw_shadow(res.title, mt, mx, my - 18, 34, gc, ALIGN_CENTER);
                     }
                 }
+                // (round glass lamps in an arc over the tube: World Tour's rail bulbs are side-on capsules and came out
+                // as broken brown pills here - the user: "an issue on the lamps in the multiplier")
                 int lit = base >= max_m ? 10 : G.streak % 10;
-                const char * suf = G.sp_active ? "_blue" : base == 3 ? "_green" : base >= 4 ? "_purple" : "";
+                uint32_t lc = G.sp_active ? RGBA(110, 210, 255, 255) : base == 3 ? RGBA(110, 240, 120, 255)
+                            : base >= 4 ? RGBA(220, 120, 255, 255) : RGBA(255, 170, 60, 255);
+                const Sprite * glw = atlas_get(res.game, "glow");
                 for (int b = 0; b < 5; b++) {
-                    int on = lit > 1 && b < lit / 2 ? 2 : (lit & 1) && b == lit / 2 ? 1 : 0;
-                    char ln[40];
-                    snprintf(ln, sizeof(ln), "hud_score_light_%d%s", on, on ? suf : "");
-                    float a = -2.5f + b * 0.47f, lr = r + 12;     // (an arc over the tube, left to right)
-                    float lx = mx + cosf(a) * lr, ly = my + sinf(a) * lr;
-                    gfx_sprite(atlas_get(res.hud, ln), lx - 8, ly - 8, 16, 16, WHITE);
+                    float on = lit > 1 && b < lit / 2 ? 1 : (lit & 1) && b == lit / 2 ? 0.5f : 0;
+                    float a = -2.45f + b * 0.45f, lr = r + 11;
+                    float lx = mx + cosf(a) * lr, ly = my + sinf(a) * lr, lrad = 5.5f;
+                    gfx_round_rect(lx - lrad - 1.5f, ly - lrad - 1.5f, 2 * lrad + 3, 2 * lrad + 3, lrad + 1.5f, RGBA(196, 188, 166, 255),
+                                   RGBA(70, 64, 54, 255));         // (its chrome socket)
+                    if (on > 0) {
+                        gfx_blend(BLEND_ADD);
+                        gfx_sprite(glw, lx - 14, ly - 14, 28, 28, with_alpha(lc, 0.55f * on));
+                        gfx_blend(BLEND_ALPHA);
+                        gfx_round_rect(lx - lrad, ly - lrad, 2 * lrad, 2 * lrad, lrad, with_alpha(RGBA(255, 255, 255, 255), on),
+                                       with_alpha(lc, 0.6f + 0.4f * on));
+                    } else
+                        gfx_round_rect(lx - lrad, ly - lrad, 2 * lrad, 2 * lrad, lrad, RGBA(70, 66, 60, 255), RGBA(28, 26, 24, 255));
+                    gfx_round_rect(lx - lrad * 0.5f, ly - lrad * 0.7f, lrad * 0.6f, lrad * 0.45f, lrad * 0.22f, RGBA(255, 255, 255, 150),
+                                   RGBA(255, 255, 255, 40));      // (the glass's highlight)
                 }
             }
         }
