@@ -2805,3 +2805,9 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
   band 125, crowd 1; the 2D side is ~20. Main thread CPU ~0.3 ms/frame on PC (loading dominates gprof). Venue parts
   are already merged at load (venue_merge: same texture/sided, within 12 m). NEXT: cut venue/band mesh draws (venue_merge
   proximity, band parts per material), then posing cost on the workers.
+- Stage Tour HUD joints (user: "no rail is bad cause it just floats. look at stage tour. the little arm holding the
+  wheel and check how it does the other"): footage close up (f250/f330, W*0.27..0.42 x H*0.52..0.72): no rail up the
+  board, but each meter in a slim dark frame flush with the board (the paw/flame recess at its foot inside it), the
+  left frame's outer side carrying on up as a spine to the score plate's top - the plates' slanted ends under it -
+  and the dial's bezel running into the frame by a short arm. railmode 1 draws the frames and the spine
+  (st_spine_z: set by draw_hud_st for the left meter only); the dial's arm reaches 14 px into the frame.

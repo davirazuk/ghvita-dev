@@ -13279,6 +13279,9 @@ static void st_wquad(float x0, float x1, float z0, float z1, uint32_t c_near, ui
 // on bare), a light lip outside, the meter set in it as thin bars lit to `level` (the crowd's colours, or Stage Power's
 // teal), an empty dark slot at its foot
 #define ST_RAIL_W 0.42f
+// where the left meter's frame carries on up to, holding the plates (the score plate's top; < 0: no spine)
+static float st_spine_z = -1;
+
 static void st_rail(float side, float ztop, float zmeter, float level, bool rock, bool sp_on)
 {
     // Stage Tour's rail (its footage, side by side): a raised gunmetal frame the board's whole length - light along its
@@ -13317,6 +13320,24 @@ static void st_rail(float side, float ztop, float zmeter, float level, bool rock
     // the well: across the middle of the frame
     float w0 = lo + ST_RAIL_W * (side < 0 ? 0.2f : 0.1f), w1 = hi - ST_RAIL_W * (side < 0 ? 0.1f : 0.2f), rim = 0.016f;   // (nearer the board)
     float mz0 = 0.5f, mz1 = zmeter, sz0 = -0.12f, sz1 = 0.38f;
+    if (railmode == 1) {
+        // Stage Tour's way (its footage, close up): no rail up the board, but a slim dark frame round each meter and the
+        // recess at its foot, flush with the board; on the left the frame's outer side carries on up as a spine to the
+        // score plate's top - the plates' slanted ends tuck under it, the dial's arm runs into the frame. Nothing floats
+        float fb = 0.045f, fz0 = sz0 - 0.07f, fz1 = mz1 + 0.06f;
+        float fx0 = w0 - fb, fx1 = w1 + fb, ox = side < 0 ? fx0 : fx1;          // (ox: the frame's outer edge)
+        if (st_spine_z > fz1) {
+            float sx0 = side < 0 ? ox - 0.07f : ox - 0.05f, sx1 = side < 0 ? ox + 0.05f : ox + 0.07f;
+            st_wquad(sx0, sx1, fz1 - 0.2f, st_spine_z, RGBA(46, 48, 56, 252), RGBA(40, 42, 49, 252));
+            float lx0 = side < 0 ? sx0 : sx1 - 0.018f, lx1 = side < 0 ? sx0 + 0.018f : sx1;
+            st_wquad(lx0, lx1, fz1 - 0.2f, st_spine_z, RGBA(120, 125, 136, 252), RGBA(110, 115, 126, 252));
+        }
+        st_wquad(fx0, fx1, fz0, fz1, RGBA(46, 48, 56, 252), RGBA(40, 42, 49, 252));
+        float lx0 = side < 0 ? fx0 : fx1 - 0.018f, lx1 = side < 0 ? fx0 + 0.018f : fx1;
+        st_wquad(lx0, lx1, fz0, fz1, RGBA(130, 135, 146, 252), RGBA(116, 121, 132, 252));
+        st_wquad(fx0, fx1, fz1 - 0.025f, fz1, RGBA(130, 135, 146, 252), RGBA(130, 135, 146, 252));
+        st_wquad(w0, w1, sz0, sz1, RGBA(20, 22, 28, 255), RGBA(30, 33, 40, 255));      // (the recess at its foot)
+    }
     for (int part = 0; part < 2; part++) {
         float a0 = part ? mz0 : sz0, a1 = part ? mz1 : sz1;
         if (railmode == 1) {        // (no rail: the meter's track a dark glass strip, no box round the icon)
@@ -13565,14 +13586,16 @@ static void draw_hud_st(void)
     float bez = r * 1.1f, cx = EDGE_X(cy + bez * 0.5f) - bez - 1;     // (beside the rail: its edge leans out lower down, the dial lay over the meter)
     {
         // (a short dark neck from the bezel's lower right into the rail: its stub, as Stage Tour's dial has)
-        float ra = EDGE_X(cy + r * 0.55f) + 3;
+        float ra = EDGE_X(cy + r * 0.55f) + 14;     // (into the meter's frame)
         const float br[4][2] = {{cx + r * 0.5f, cy + r * 0.3f}, {ra + slope * r * 0.25f, cy + r * 0.3f}, {ra - slope * r * 0.25f, cy + r * 0.8f}, {cx + r * 0.5f, cy + r * 0.8f}};
         st_quad(br, RGBA(36, 38, 44, 252), RGBA(28, 29, 34, 252));
         st_arc(cx, cy, bez, bez + 1.5f, 0, 6.2832f, RGBA(96, 100, 110, 245));
         st_arc(cx, cy, 0, bez, 0, 6.2832f, RGBA(26, 27, 31, 252));
     }
     // the rails, the whole highway's length: Stage Tour's board is framed both sides, the meters set low in the frame
+    st_spine_z = st_z_at(outer, py[0] - ph * 0.5f, zvis);     // (the left frame's spine up to the score plate's top)
     st_rail(flipped ? 1 : -1, zvis, zrock, G.rock, true, false);
+    st_spine_z = -1;
     st_rail(flipped ? -1 : 1, zvis, zm, G.sp < 0 ? 0 : G.sp > 1 ? 1 : G.sp, false, G.sp_active);
     // the dial's face: a ring of segments filling toward the next multiplier in that one's colour, the LCD in the
     // current one's (its footage: 1x white, 2x lime, 3x pink, 4x blue; Star Power its own blue-white - not orange, the user: "why star power shi orange")
