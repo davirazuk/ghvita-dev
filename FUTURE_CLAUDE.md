@@ -2676,3 +2676,9 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
 - Pause menu in the Stage Tour style: a slate panel, PAUSED in capitals after a blue bar, items in capitals, the progress plate slate with a blue bar (World Tour's denim patch stays for the GH style). Results on menu_back in both styles (the GH style's framed wall).
 - Stage Tour style: WHO'S PLAYING? as its header, the career rank in its face, the Rockers tabs its slate with the navy-violet chosen one.
 - Stage Tour HUD: SOLO! n% on a dark pill in its face (it was GH's title font floating beside the highway).
+- Stage Tour HUD attached, not floating (user: "wtf are these icons on the two meters", "still huge", "the hud doesnt
+  float, its connected by like a little joint"): the icons at the rails' feet are gone (an empty dark slot instead, no
+  minimum size); the rails no longer run the whole highway - the left one rises just to the score plate and holds it,
+  the right one stops just over its meter, both with light end caps (st_rail's ztop, st_z_at); the plates' slanted right
+  ends sit on the rail's outer lip (EDGE_X at the plate's bottom, no gap); the dial hangs off the rail on a short
+  gunmetal arm. Checked at 2560x1600 on both highway looks.
