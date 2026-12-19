@@ -13477,7 +13477,7 @@ static void st_wquad(float x0, float x1, float z0, float z1, uint32_t c_near, ui
 // camera: gunmetal the whole way up, a light lip outside, the meter set into its lower part as thin bars lit to `level`
 // (the crowd's colours, or Stage Power's teal), an icon on a tile at its foot
 #define ST_RAIL_W 0.24f
-static void st_rail(float side, float zfar, float level, bool rock, bool sp_on)
+static void st_rail(float side, float zfar, float zmeter, float level, bool rock, bool sp_on)
 {
     float e = side * HALF_W, o = side * (HALF_W + ST_RAIL_W);
     float lo = side < 0 ? o : e, hi = side < 0 ? e : o;
@@ -13494,7 +13494,7 @@ static void st_rail(float side, float zfar, float level, bool rock, bool sp_on)
     }
     // the meter's well, then its bars
     float m0 = side < 0 ? o + 0.05f : e + 0.04f, m1 = side < 0 ? e - 0.04f : o - 0.05f;
-    float mz0 = 0.0f, mz1 = zfar * 0.6f;
+    float mz0 = 0.0f, mz1 = zmeter;
     st_wquad(m0 - 0.02f, m1 + 0.02f, mz0 - 0.03f, mz1 + 0.03f, RGBA(12, 13, 16, 255), RGBA(12, 13, 16, 230));
     const int n = 44;
     for (int i = 0; i < n; i++) {
@@ -13611,8 +13611,24 @@ static void draw_hud_st(void)
     if (hw < 60)
         return;
     // the rails and their meters, in the highway's own space
-    st_rail(flipped ? 1 : -1, zvis, G.rock, true, false);
-    st_rail(flipped ? -1 : 1, zvis, G.sp < 0 ? 0 : G.sp > 1 ? 1 : G.sp, false, G.sp_active);
+    // (the meters end where Stage Tour's do on its screen - 62% of the way down, under the plates - not at a share of
+    // the highway: a long one had them up two thirds of the screen, "massive")
+    float zm = zvis * 0.6f;
+    {
+        float lo = 0, hi = zvis;
+        for (int it = 0; it < 24; it++) {
+            float mid = (lo + hi) / 2, sx_, sy_;
+            st_pt(-HALF_W, mid, &sx_, &sy_);
+            if (sy_ > SCREEN_H * 0.625f)
+                lo = mid;
+            else
+                hi = mid;
+        }
+        if (lo < zm)
+            zm = lo;
+    }
+    st_rail(flipped ? 1 : -1, zvis, zm, G.rock, true, false);
+    st_rail(flipped ? -1 : 1, zvis, zm, G.sp < 0 ? 0 : G.sp > 1 ? 1 : G.sp, false, G.sp_active);
     // Stage Tour's places, by the screen (its footage: the score plate's middle at 54.5% of the screen's height, the
     // streak's at 59%, the dial's at 67%, each against the left rail's outer edge where it is at that height; sizes
     // too as its are on its screen): placed by how much highway was seen they bunched up at its far end, small and
