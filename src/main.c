@@ -1209,6 +1209,16 @@ static void draw_toast(void)
     if (age > 4 || !toast[0])
         return;
     float a = age < 3.5 ? 1 : (float)((4 - age) / 0.5);
+    if (ui_new()) {
+        // the new style's notice: a slate card with a hairline and the gold tick, sliding in at the top right under the
+        // clock (not the old style's black bar over the header)
+        float k = age < 0.25 ? (float)(age / 0.25) : 1, w = font_width(res.ui, toast, 16) + 36, x = SCREEN_W - w - 84 + (1 - k) * 40;
+        gfx_rect(x - 1, 4, w + 2, 26, fade_alpha(RGBA(70, 78, 96, 255), a * k));
+        gfx_rect(x, 5, w, 24, fade_alpha(RGBA(20, 23, 31, 250), a * k));
+        gfx_rect(x + 9, 10, 3, 14, fade_alpha(STC_TICK, a * k));
+        font_draw(res.ui, toast, x + 20, 8, 16, fade_alpha(RGBA(240, 236, 226, 255), a * k), ALIGN_LEFT);
+        return;
+    }
     float w = font_width(res.ui, toast, 24) + 40;
     gfx_rect(SCREEN_W - w - 16, 58, w, 38, fade_alpha(RGBA(0, 0, 0, 210), a));
     gfx_rect(SCREEN_W - w - 16, 58, 4, 38, fade_alpha(RGBA(215, 40, 25, 235), a));
@@ -1948,21 +1958,30 @@ static void stm_frame(float x, float y, float w, float h, const char * title)
 // violet-navy gradient fading right, a light line round it
 static void stm_button(float x, float y, float w, float h, const char * text, bool on, float size)
 {
+    const float uv[4][2] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
     if (on) {
+        // chosen: a soft red glow round it, the red fading right, a sheen over its top half, a warm edge and a gold
+        // mark at its left
+        gfx_blend(BLEND_ADD);
+        gfx_sprite(atlas_get(res.game, "glow"), x - 24, y - h * 0.6f, w + 48, h * 2.2f, RGBA(150, 30, 20, 60));
+        gfx_blend(BLEND_ALPHA);
         const float q[4][3] = {{x, y, 0}, {x + w, y, 0}, {x + w, y + h, 0}, {x, y + h, 0}};
-        const float uv[4][2] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
         const uint32_t cc[4] = {STC_SEL_L, STC_SEL_R, STC_SEL_R, STC_SEL_L};
         gfx_tex(NULL);
         gfx_quad(q, uv, cc);
+        gfx_rect_grad(x + 1, y + 1, w - 2, h / 2, RGBA(255, 255, 255, 30), RGBA(255, 255, 255, 4));
         uint32_t e = STC_EDGE;
         gfx_rect(x, y, w, 1, e), gfx_rect(x, y + h - 1, w, 1, e), gfx_rect(x, y, 1, h, e), gfx_rect(x + w - 1, y, 1, h, e);
+        gfx_rect(x + 6, y + 7, 3, h - 14, STC_TICK);
     } else {
-        gfx_rect(x, y, w, h, RGBA(44, 49, 61, 255));
-        gfx_rect(x + 1, y + 1, w - 2, h - 2, RGBA(17, 19, 26, 255));
+        // a panel lit a little from above: a hairline round it, its face darkening down, a faint highlight on its top
+        gfx_rect(x, y, w, h, RGBA(46, 51, 64, 255));
+        gfx_rect_grad(x + 1, y + 1, w - 2, h - 2, RGBA(25, 28, 37, 255), RGBA(15, 17, 23, 255));
+        gfx_rect(x + 1, y + 1, w - 2, 1, RGBA(255, 255, 255, 16));
     }
     char up[96];
     upper(up, sizeof(up), text);
-    font_draw_fit(res.display, up, x + w / 2, y + (h - size) / 2, size, w - 16, on ? WHITE : RGBA(228, 232, 242, 255),
+    font_draw_fit(res.display, up, x + w / 2, y + (h - size) / 2, size, w - 24, on ? WHITE : RGBA(212, 216, 226, 255),
                   ALIGN_CENTER);
 }
 
@@ -2182,12 +2201,16 @@ static void main_menu(void)
         gfx_rect(colx, fy + 53, 1, fh - 53, RGBA(46, 53, 69, 255));
         // the choices
         {
-            const float bx = fx + 16, bw = colx - fx - 32, top = fy + 70, gap = 8;
-            float bh = 46, y = top;
+            const float bx = fx + 16, bw = colx - fx - 32, gap = 9, bh = 48;
+            // the stack centred in its column (at the top, the six left half the column empty under them)
+            float stack = vn * bh + (vn - 1) * gap + (open >= 0 ? 20 : 0);
+            float top = fy + 53 + (fh - 53 - stack) / 2, y = top;
+            if (top < fy + 66)
+                top = y = fy + 66;
             if (open >= 0) {
                 // where it is: the heading it opened from, a step back up
                 char up[64];
-                upper(up, sizeof(up), "Main Menu");
+                upper(up, sizeof(up), "\xc2\xab  Main Menu");
                 font_draw(res.ui, up, bx, top - 2, 13, RGBA(120, 132, 156, 255), ALIGN_LEFT);
                 y += 20;
             }
@@ -2217,6 +2240,12 @@ static void main_menu(void)
             float rx = colx + (fx + fw - colx) * 0.42f;
             const Sprite * glow = atlas_get(res.game, "glow");
             gfx_sprite(glow, rx - 190, fy + 150, 380, 360, RGBA(70, 110, 190, 46));     // (a cool light behind him)
+            // where he stands: a pool of shadow, lit at its middle from above
+            gfx_sprite(glow, rx - 110, 462, 220, 40, RGBA(0, 0, 0, 200));
+            gfx_blend(BLEND_ADD);
+            gfx_sprite(glow, rx - 80, 466, 160, 26, RGBA(255, 190, 120, 34));
+            gfx_sprite(glow, rx - 120, fy + 40, 240, 300, RGBA(255, 220, 170, 18));
+            gfx_blend(BLEND_ALPHA);
             menu_rocker(2, who, band_look(2), rx, 322, 176, 0.5f, 0);
             gfx_rect_grad(colx + 1, fy + fh - 60, fx + fw - colx - 2, 59, RGBA(15, 18, 26, 0), RGBA(15, 18, 26, 235));
         }
@@ -2225,6 +2254,19 @@ static void main_menu(void)
             upper(up, sizeof(up), vl[vat]);
             font_draw(res.display, up, colx + 22, fy + 64, 42, WHITE, ALIGN_LEFT);
             font_draw_fit(res.ui, vw[vat], colx + 22, fy + 106, 15, 300, STC_INFO, ALIGN_LEFT);
+            if (open < 0 && top_sub[vat] >= 0) {
+                // what's inside the heading, in a row of small capitals
+                float ix = colx + 22;
+                for (int k = 0; k < sub_n[top_sub[vat]]; k++) {
+                    char iu[48];
+                    upper(iu, sizeof(iu), items[sub_items[top_sub[vat]][k]]);
+                    float iw = font_width(res.display, iu, 17);
+                    gfx_rect(ix, fy + 132, iw + 16, 22, RGBA(46, 51, 64, 255));
+                    gfx_rect(ix + 1, fy + 133, iw + 14, 20, RGBA(20, 23, 31, 255));
+                    font_draw(res.display, iu, ix + 8, fy + 134, 17, RGBA(200, 205, 216, 255), ALIGN_LEFT);
+                    ix += iw + 24;
+                }
+            }
         }
         if (res.logo) {
             gfx_blend(BLEND_ADD);

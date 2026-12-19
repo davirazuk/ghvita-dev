@@ -2748,3 +2748,8 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
 - tools/local_linux.sh also copies the art kept in git (font_display, logo, bg_title) into
   ~/GHVita/update/linux/GHVita/assets, which AppRun lays over the AppImage's art: without it the local install showed
   the old UI face (res.display fell back) though the release would have carried the font.
+- Main menu polish (new style): buttons as raised panels (top-lit gradient, hairline highlight), the chosen one with a
+  soft red glow, a sheen on its top half and a gold mark at its left; the stack centred in its column; a heading's
+  submenu shown as chips under its description; the guitarist on a shadow pool with a warm light from above; the
+  breadcrumb "« MAIN MENU" over a submenu (the UI font has no U+2039). The toast in the new style is a slate card in
+  the strip above the panel, beside the clock (it was the old black bar over the header).
