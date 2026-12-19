@@ -1576,7 +1576,7 @@ static void menu_rocker(int r, const char * name, int look, float cx, float cy, 
             if (band3d_has_hands(model)) {
                 d.hands.ga = st;
                 d.hands.gb = (st + 1) % 16;
-                d.hands.fret = 1.5f + 1.4f * sinf(t * 0.9f);
+                d.hands.fret = 0.12f + 0.1f * sinf(t * 0.9f);      // (by the nut, where the hand's poses hold: further down the neck it cut through it)
                 d.hands.ca = 0;
                 d.hands.cb = 2;
                 d.hands.wc = 0.5f + 0.5f * sinf(t * 1.7f);

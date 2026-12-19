@@ -2782,3 +2782,10 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
   tools/mkhud_st.py.
 - To do: the band's fretting hand "randomly go to the bottom of the fretboard, also when at the bottom their hands
   break" (user) - the wrist twist seen before; the notes/highway look.
+- Band fret hands (user: "why do they randomly go to the bottom of the fretboard, also when at the bottom their hands
+  break"): the fret hand blends baked arm poses by place along the neck (Band3DHands.fret, 0 by the nut .. 2 by the
+  body). Rendered at GHV_FRET 0/0.2/0.35/0.5/1/1.5/2 (GHV_CINE="7 2"): from ~0.35 the hand sits in front of the
+  fretboard with the wrist and wristband behind the neck - cut through it - worse toward 2. The game's aim ran to 1.7
+  (high lanes, orange's lift, solos). Now d3.hands.fret = 0.25 * (hand_fret / 1.7) (game.c) and the menu rocker's
+  0.12 + 0.1 sin: the hand moves with the music inside the stretch where the poses hold. A real fix would re-bake the
+  layers' far places (tools/band.py / Blender) - not done.
