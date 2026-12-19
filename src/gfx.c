@@ -1587,9 +1587,36 @@ void gfx_begin(float r, float g, float b)
 #endif
 }
 
+#ifndef __vita__
+// tests (GHV_FLUSHLOG=N): what ends the batches on the Nth frame - texture changes by (from, to), blend changes, meshes
+static int fl_on = -1, fl_frame, fl_blend, fl_mesh, fl_n;
+static unsigned fl_from[64], fl_to[64], fl_cnt[64];
+static void fl_tex(unsigned from, unsigned to)
+{
+    for (int i = 0; i < fl_n; i++)
+        if (fl_from[i] == from && fl_to[i] == to) {
+            fl_cnt[i]++;
+            return;
+        }
+    if (fl_n < 64)
+        fl_from[fl_n] = from, fl_to[fl_n] = to, fl_cnt[fl_n++] = 1;
+}
+#endif
+
 void gfx_end(void)
 {
     gfx_flush();
+#ifndef __vita__
+    if (fl_on < 0)
+        fl_on = getenv("GHV_FLUSHLOG") ? atoi(getenv("GHV_FLUSHLOG")) : 0;
+    if (fl_on > 0 && ++fl_frame == fl_on) {
+        fprintf(stderr, "flushlog: %d draw calls this frame; blend %d, meshes %d; texture changes:\n", draw_calls, fl_blend, fl_mesh);
+        for (int i = 0; i < fl_n; i++)
+            fprintf(stderr, "flushlog:   %u -> %u  x%u\n", fl_from[i], fl_to[i], fl_cnt[i]);
+    }
+    if (fl_on > 0 && fl_frame == fl_on - 1)
+        fl_blend = fl_mesh = fl_n = 0;
+#endif
 }
 
 void gfx_flush(void)
@@ -1757,6 +1784,10 @@ void gfx_blend(int mode)
 {
     if (mode == current_blend)
         return;
+#ifndef __vita__
+    if (fl_on > 0 && quad_count)
+        fl_blend++;
+#endif
     gfx_flush();
     current_blend = mode;
     if (mode == BLEND_ADD)
@@ -1773,6 +1804,10 @@ void gfx_tex(Tex * t)
         t = white;
     if (t == current_tex)
         return;
+#ifndef __vita__
+    if (fl_on > 0 && quad_count)
+        fl_tex(current_tex ? current_tex->id : 0, t->id);
+#endif
     gfx_flush();
     current_tex = t;
 }
@@ -1864,6 +1899,9 @@ void gfx_mesh(Tex * t, const float * xyz, const float * uv, int uv_stride, const
 #endif
     glDrawElements(GL_TRIANGLES, n, GL_UNSIGNED_SHORT, idx);
     draw_calls++;
+#ifndef __vita__
+    fl_mesh++;
+#endif
     current_tex = NULL;
 }
 
@@ -1927,6 +1965,9 @@ void gfx_mesh_vbo(const float mv[16], Tex * t, unsigned xyz_b, const float * xyz
     glDrawElements(GL_TRIANGLES, n, GL_UNSIGNED_SHORT, idx_b ? NULL : idx);
     vbo_bind(GL_ELEMENT_ARRAY_BUFFER, 0);
     draw_calls++;
+#ifndef __vita__
+    fl_mesh++;
+#endif
     current_tex = NULL;
     glLoadIdentity();
 }

@@ -12144,6 +12144,10 @@ int main(void)
     plat_quit();
 #if !defined(__vita__) && !defined(__EMSCRIPTEN__) && !defined(__ANDROID__)
     fflush(NULL);
+#ifndef __vita__
+    if (getenv("GHV_GPROF"))
+        exit(0);                        // tests: a profiling build writes its gmon.out at exit()
+#endif
     _Exit(0);                           // (as EXIT does: no tear-down under a thread still at work)
 #endif
     return 0;

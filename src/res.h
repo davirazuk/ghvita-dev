@@ -32,7 +32,6 @@ typedef struct {
     Atlas * hud;
     Atlas * stage;                      // what the venue adds to its picture (tools/mkstage.py)
     Font * ui;
-    Tex * hud_st;                       // the Stage Tour HUD's art (assets/hud_st.png, tools/mkhud_st.py)
     Font * display;                     // Stage Tour's style's condensed capitals (font_display: Bebas Neue, OFL)
     Font * title;
     Font * fire;                        // World Tour's chosen-item face (its fire), NULL without the player's disc

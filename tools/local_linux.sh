@@ -31,7 +31,7 @@ cp build-u22/ghvita "$UP/GHVita.new" && mv -f "$UP/GHVita.new" "$UP/GHVita"
 # the art kept in git (the display font, the logo, the title picture): AppRun lays $UP/assets over the AppImage's art,
 # so new ones reach this PC now and not only with the next AppImage (the font_display build showed the old face)
 mkdir -p "$UP/assets"
-for f in assets/hud_st.png assets/font_display.png assets/font_display.fnt assets/logo.png assets/bg_title.jpg; do
+for f in assets/font_display.png assets/font_display.fnt assets/logo.png assets/bg_title.jpg; do
     [ -f "$f" ] && cp -p "$f" "$UP/assets/"
 done
 echo "$N" > "$UP/build.txt"

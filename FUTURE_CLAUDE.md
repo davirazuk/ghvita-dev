@@ -2789,3 +2789,9 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
   (high lanes, orange's lift, solos). Now d3.hands.fret = 0.25 * (hand_fret / 1.7) (game.c) and the menu rocker's
   0.12 + 0.1 sin: the hand moves with the music inside the stretch where the poses hold. A real fix would re-bake the
   layers' far places (tools/band.py / Blender) - not done.
+- Stage Tour HUD BACK TO THE BUILD 1044 DESIGN (user, after 1048-1054: "you made the hud even uglier", then picked
+  "1 but good"): game.c's HUD section (from "Stage Tour's rail on one side of the board" to draw_hud) restored from
+  build 1047 = 1044's layout + Star Power blue + the real flame + soft slots. Kept polish only: rails from Z_NEAR (no
+  stub under the keys), the face shaded across its width, fading over its far quarter; the dial beside the rail (it lay
+  over the meter's top). The rendered-art atlas (hud_st.png, mkhud_st.py) and the 3D housings are gone. DON'T redesign
+  this HUD again without the user picking from renders first.
