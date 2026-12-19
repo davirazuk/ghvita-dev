@@ -17,6 +17,8 @@ assets/*
 !assets/cacert.pem
 !assets/logo.png
 !assets/bg_title.jpg
+!assets/font_display.png
+!assets/font_display.fnt
 # the songs the game comes with: original, made by tools/mkstarter.py
 !assets/starter/
 vita/sce_sys/**/*.png

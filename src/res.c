@@ -262,6 +262,13 @@ void res_load(void)
     snprintf(a, sizeof(a), "%sfont_ui.png", dir);
     snprintf(b, sizeof(b), "%sfont_ui.fnt", dir);
     res.ui = font_load(a, b);
+    // Stage Tour's style's display face: Bebas Neue (SIL OFL, tools/fonts), tall condensed capitals as its titles and
+    // buttons have; the UI face where it isn't there
+    snprintf(a, sizeof(a), "%sfont_display.png", dir);
+    snprintf(b, sizeof(b), "%sfont_display.fnt", dir);
+    res.display = font_load(a, b);
+    if (!res.display)
+        res.display = res.ui;
     res_loading(0.15f, "LOADING");
     snprintf(a, sizeof(a), "%sgame.png", dir);
     snprintf(b, sizeof(b), "%sgame.txt", dir);

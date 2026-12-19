@@ -648,7 +648,7 @@ static void run_cons_badge(float cx, float cy, float r, int c)
     float s = r * 2.3f, x = cx - s / 2, y = cy - s / 2, rr = s * 0.16f;
     gfx_round_rect(x, y, s, s, rr, RGBA(44, 50, 66, 255), RGBA(24, 28, 38, 255));
     run_icon(18 + c, x + s * 0.1f, y + s * 0.08f, s * 0.8f, WHITE);
-    gfx_round_rect(x + s * 0.2f, y + s - s * 0.09f, s * 0.6f, s * 0.05f, s * 0.025f, RGBA(90, 170, 255, 255), RGBA(90, 170, 255, 255));
+    gfx_round_rect(x + s * 0.2f, y + s - s * 0.09f, s * 0.6f, s * 0.05f, s * 0.025f, STC_TICK, STC_TICK);
 }
 
 
@@ -703,8 +703,8 @@ static void st_hline(float x, float y, float w)
 // a header: the blue bar, the title in capitals, a hairline under it
 static void st_head(float x, float y, float w, const char * text)
 {
-    gfx_rect(x + 14, y + 12, 4, 26, RGBA(70, 150, 255, 255));
-    font_draw(res.ui, tup(text), x + 28, y + 10, 26, WHITE, ALIGN_LEFT);
+    gfx_rect(x + 14, y + 12, 4, 26, STC_TICK);
+    font_draw(res.display, tup(text), x + 28, y + 7, 30, WHITE, ALIGN_LEFT);
     st_hline(x, y + 48, w);
 }
 
@@ -739,11 +739,11 @@ static void st_btn(float x, float y, float w, float h, bool on)
 {
     if (on) {
         float b = 0.9f + 0.1f * sinf((float)now_s * 4);
-        st_hgrad(x, y, w, h, RGBA((int)(84 * b), (int)(84 * b), (int)(150 * b), 255), RGBA(38, 42, 78, 255));
-        gfx_rect(x, y, w, 1, RGBA(210, 214, 245, 255));
-        gfx_rect(x, y + h - 1, w, 1, RGBA(210, 214, 245, 255));
-        gfx_rect(x, y, 1, h, RGBA(210, 214, 245, 255));
-        gfx_rect(x + w - 1, y, 1, h, RGBA(210, 214, 245, 255));
+        st_hgrad(x, y, w, h, RGBA((int)(156 * b), (int)(32 * b), (int)(28 * b), 255), STC_SEL_R);
+        gfx_rect(x, y, w, 1, STC_EDGE);
+        gfx_rect(x, y + h - 1, w, 1, STC_EDGE);
+        gfx_rect(x, y, 1, h, STC_EDGE);
+        gfx_rect(x + w - 1, y, 1, h, STC_EDGE);
     } else
         gfx_rect(x, y, w, h, RGBA(32, 37, 50, 255));
 }
@@ -956,7 +956,7 @@ static void rogue_screen(void)
         for (int k = 0; k < 4; k++) {
             float sx = PX + 24 + k * 118;
             font_draw(res.ui, tup(step_name[k]), sx, PY + 62, 14, k == step ? WHITE : k < step ? RGBA(120, 220, 140, 255) : ST_DIM, ALIGN_LEFT);
-            gfx_rect(sx, PY + 82, 104, 3, k == step ? RGBA(70, 150, 255, 255) : k < step ? RGBA(120, 220, 140, 255) : ST_LINE);
+            gfx_rect(sx, PY + 82, 104, 3, k == step ? STC_TICK : k < step ? RGBA(120, 220, 140, 255) : ST_LINE);
         }
         st_vline(PX + 500, PY + 49, PH - 49);
         static const char * const ask[4] = {"How hard a tour?", "Choose your instrument...", "Choose your difficulty...",
@@ -1438,7 +1438,7 @@ static void rogue_screen(void)
         for (int k = 0; k < 3; k++) {
             char goal[80];
             run_goal_text(k, goal, sizeof(goal));
-            gfx_rect(PX + 24, y + 5, 6, 6, RGBA(70, 150, 255, 255));
+            gfx_rect(PX + 24, y + 5, 6, 6, STC_TICK);
             font_draw_fit(res.ui, goal, PX + 38, y, 14, 380, RGBA(215, 220, 232, 255), ALIGN_LEFT);
             st_cost(PX + 476, y, 5, 14, true);
             y += 19;

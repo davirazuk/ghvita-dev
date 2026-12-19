@@ -421,6 +421,9 @@ def fonts():
     font('/usr/share/fonts/truetype/dejavu/DejaVuSansCondensed-Bold.ttf', 30, 'font_ui',
          latin + list(range(0x370, 0x3D0)) + list(range(0x400, 0x460)))
     font(T + '/MetalMania.ttf', 56, 'font_title', list(range(32, 127)) + list(range(160, 256)))
+    # Stage Tour's style's display face (Bebas Neue, SIL OFL: tools/fonts/OFL.txt); kept in git as assets/font_display.*
+    font(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'fonts', 'BebasNeue-Regular.ttf'), 64, 'font_display',
+         latin[:-3])
 
 
 def sfx():
