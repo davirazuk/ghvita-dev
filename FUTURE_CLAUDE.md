@@ -2757,3 +2757,10 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
   navy panel 12 px in, the header inside with the gold tick and the title, a hairline at y 80); panel() is an inset
   section of it (a hairline round a shade lighter), not a floating slate card. Banner is always called right after
   menu_back and before the screen's content (checked) - keep it that way.
+- Main menu (new style) rebuilt on one grid (user picks: "Right side, Background, off grid stuff"): frame, 18 px padding
+  inside; buttons fill the content height (six; a submenu's fewer keep the size, from the top); the header reads
+  "MAIN MENU / PLAY" in a submenu, the mark small at its right; the right column: the title row on the first button's
+  top, two song cards (LAST PLAYED from cfg.last_song via songs_find, DAILY SONG), the player card across the foot on
+  the last button's bottom. No rocker on the main menu in the new style. The new style's ground is the venue's blurred
+  picture dimmed and cooled (as GET READY's), the paisley only where there's none. Pause menu: stm_frame and
+  stm_button. Results: confetti as tumbling paper strips; FULL COMBO centred on the stats column.
