@@ -13642,7 +13642,7 @@ vocal_strip_done:
                     bar_y = upright ? 150 : hud_y, bar_h = 36;  // the score bar's leather
         if (upright)
             gfx_2d_scale(PORTRAIT_CROP + 2, 0, 0.62f);    // (the picture's corner is small held upright)
-        const float cnt_w = 174, cnt_h = 32, cnt_y = bar_y + bar_h + 2;
+        const float cnt_w = 174;
         const float k = 0.78f, ks = k / 0.6f;                                // the dome's 256x256 texture (World Tour's: about 0.7 of the plate's width)
         // World Tour's plate covers the dome's lower part, the cut through its ROCK: art rows 0..150 of 256 show
         const float CUT = 150;
@@ -13737,27 +13737,70 @@ vocal_strip_done:
         // the score in green LCD digits at its right
         int m = multiplier();
         {
-            const float sx = bar_w / 233, sy = bar_h / 58;
-            hud_at("hud_rm_solo_bottom", bar_x - 12 * sx, bar_y - 68 * sy, sx, sy, 0, 0, 256, 128, WHITE);
-            // the streak counter: the metal frame (art 49..221 x 36..115, open in the middle) on a dark window
-            const float cx0 = bar_x + (bar_w - cnt_w) / 2, fx = cnt_w / 172, fy = cnt_h / 79;
-            gfx_rect(cx0 + 8 * fx, cnt_y + 6 * fy, cnt_w - 16 * fx, cnt_h - 12 * fy - 8 * fy, RGBA(4, 4, 6, 245));
-            hud_at("hud_counter_body", cx0 - 49 * fx, cnt_y - 36 * fy, fx, fy, 0, 0, 256, 128, WHITE);
+            // (the user's "mix": World Tour's dome and tubes kept, the rest made to sit with them) the score on a plate of
+            // dark glass in a warm chrome rim (the dome's), the streak on a slimmer one under it in the same green, the
+            // multiplier on a round badge against the dome's right, its ring lit with the streak to the next
+            const uint32_t rim0 = RGBA(196, 188, 166, 255), rim1 = RGBA(74, 68, 58, 255);
+            gfx_round_rect(bar_x - 1.5f, bar_y - 1.5f, bar_w + 3, bar_h + 3, 8.5f, rim0, rim1);
+            gfx_round_rect(bar_x, bar_y, bar_w, bar_h, 7, RGBA(30, 32, 26, 255), RGBA(6, 7, 6, 255));
+            gfx_round_rect(bar_x + 3, bar_y + 3, bar_w - 6, bar_h * 0.42f, 5, RGBA(255, 255, 255, 26), RGBA(255, 255, 255, 4));
+            font_draw(res.ui, "SCORE", bar_x + 10, bar_y + 12, 11, RGBA(170, 190, 130, 200), ALIGN_LEFT);
+            const float sw = cnt_w * 0.78f, sh = 24, sxp = bar_x + 8, syp = bar_y + bar_h + 3;
+            gfx_round_rect(sxp - 1.5f, syp - 1.5f, sw + 3, sh + 3, 6.5f, rim0, rim1);
+            gfx_round_rect(sxp, syp, sw, sh, 5, RGBA(24, 26, 22, 255), RGBA(6, 7, 6, 255));
+            font_draw(res.ui, "STREAK", sxp + 8, syp + 7, 10, RGBA(170, 190, 130, 200), ALIGN_LEFT);
             // the counter rolls up to the score rather than jumping
             double gap = G.score - G.shown_score;
             G.shown_score = gap < 1 ? G.score : G.shown_score + gap * 0.25 + 1;
-            lcd("lcd_green", (long)G.shown_score, 7, bar_x + bar_w - 13, bar_y + 6, 24, RGBA(225, 245, 160, 255));
+            lcd("lcd_green", (long)G.shown_score, 7, bar_x + bar_w - 10, bar_y + 6, 24, RGBA(225, 245, 160, 255));
             gfx_blend(BLEND_ADD);     // and paler, as the footage's are
-            lcd("lcd_green", (long)G.shown_score, 7, bar_x + bar_w - 13, bar_y + 6, 24, RGBA(105, 95, 60, 255));
-            gfx_blend(BLEND_ALPHA);   // the footage's pale yellow-green
+            lcd("lcd_green", (long)G.shown_score, 7, bar_x + bar_w - 10, bar_y + 6, 24, RGBA(105, 95, 60, 255));
+            gfx_blend(BLEND_ALPHA);
+            lcd("lcd_green", G.streak, 5, sxp + sw - 7, syp + 4, 16, RGBA(225, 245, 160, 255));
             if (G.mult_pop > 0.02f) {
-                // the window lights up a moment as the multiplier climbs
                 gfx_blend(BLEND_ADD);
                 gfx_sprite(atlas_get(res.game, "glow"), bar_x - 10, bar_y - 14, bar_w + 20, bar_h + 28,
                            with_alpha(G.sp_active ? RGBA(120, 210, 255, 255) : RGBA(150, 255, 120, 255), 0.45f * G.mult_pop));
                 gfx_blend(BLEND_ALPHA);
             }
-            lcd("lcd_orange", G.streak, 5, cx0 + cnt_w - 16 * fx, cnt_y + 7 * fy + 1, 17, WHITE);
+            if (!duo.on) {
+                // the multiplier's badge: World Tour's colours (its own up to x2, green x3, purple x4, blue in Star Power)
+                int max_m = G.part_id == PART_BASS && !GF.on ? 6 : 4, base = G.sp_active ? m / 2 : m;
+                uint32_t mc = G.sp_active ? RGBA(90, 200, 255, 255) : base >= 4 ? RGBA(200, 90, 255, 255)
+                            : base == 3 ? RGBA(90, 230, 110, 255) : base == 2 ? RGBA(255, 190, 60, 255) : RGBA(220, 220, 225, 255);
+                float pop = 1 + G.mult_pop * 0.25f, r = 31 * pop;
+                float mx = bar_x + bar_w + 4, my = bar_y - 22;
+                const Sprite * gl = atlas_get(res.game, "glow");
+                if (base > 1) {
+                    gfx_blend(BLEND_ADD);
+                    gfx_sprite(gl, mx - r * 2, my - r * 2, r * 4, r * 4, with_alpha(mc, 0.22f + 0.4f * G.mult_pop));
+                    gfx_blend(BLEND_ALPHA);
+                }
+                gfx_round_rect(mx - r - 1.5f, my - r - 1.5f, 2 * r + 3, 2 * r + 3, r + 1.5f, rim0, rim1);
+                gfx_round_rect(mx - r, my - r, 2 * r, 2 * r, r, RGBA(30, 30, 28, 255), RGBA(6, 6, 6, 255));
+                // ten segments round it: the streak's notes towards the next (all lit at the top)
+                int lit = base >= max_m ? 10 : G.streak % 10;
+                for (int k2 = 0; k2 < 10; k2++) {
+                    float a0 = -1.5708f + (k2 + 0.14f) * 0.62832f, a1 = a0 + 0.62832f * 0.72f;
+                    uint32_t c = k2 < lit ? mc : RGBA(48, 48, 46, 255);
+                    for (int q = 0; q < 4; q++) {
+                        float t0 = a0 + (a1 - a0) * q / 4, t1 = a0 + (a1 - a0) * (q + 1) / 4, ri = r * 0.74f, ro = r * 0.92f;
+                        const float pq[4][3] = {{mx + cosf(t0) * ro, my + sinf(t0) * ro, 0}, {mx + cosf(t1) * ro, my + sinf(t1) * ro, 0},
+                                                {mx + cosf(t1) * ri, my + sinf(t1) * ri, 0}, {mx + cosf(t0) * ri, my + sinf(t0) * ri, 0}};
+                        const float uv[4][2] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
+                        const uint32_t cc[4] = {c, c, c, c};
+                        gfx_tex(NULL);
+                        gfx_quad(pq, uv, cc);
+                    }
+                }
+                char mt[8];
+                snprintf(mt, sizeof(mt), "%d", m);
+                float fs = 30 * pop;
+                float tw = font_width(res.title, mt, fs) + font_width(res.title, "x", fs * 0.55f);
+                font_draw_shadow(res.title, mt, mx - tw / 2, my - fs * 0.56f, fs, base > 1 ? mc : RGBA(235, 235, 235, 255), ALIGN_LEFT);
+                font_draw_shadow(res.title, "x", mx - tw / 2 + font_width(res.title, mt, fs), my - fs * 0.1f, fs * 0.55f,
+                                 base > 1 ? mc : RGBA(235, 235, 235, 255), ALIGN_LEFT);
+            }
         }
         if (upright || gs != 1)
             gfx_2d();
@@ -14271,8 +14314,8 @@ void game_draw(void)
             // the lamps on the rail beside the board, before the board and the rope are drawn: the highway's edge
             // covers them, then the rope lies over them ("the rope ... on top of the lamps and the lamps under";
             // "on top of the highway, camera-wise and layer-wise" - the user)
-            if (!wt_hud_layout() && !G.arcade && cfg.hud_style != 1)      // (Stage Tour's HUD: its meters, drawn with it)
-                draw_rail_meter();
+            if (!wt_hud_layout() && !G.arcade && cfg.hud_style != 1 && duo.on)     // (one player: the multiplier's badge by the dome;
+                draw_rail_meter();                                          // Stage Tour's HUD: its own meters)
             draw_highway();
             if (G.roll_count || G.gap_count)
                 draw_zones();
