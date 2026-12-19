@@ -2682,3 +2682,8 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
   the right one stops just over its meter, both with light end caps (st_rail's ztop, st_z_at); the plates' slanted right
   ends sit on the rail's outer lip (EDGE_X at the plate's bottom, no gap); the dial hangs off the rail on a short
   gunmetal arm. Checked at 2560x1600 on both highway looks.
+- Build 1037's HUD pass ("you made it worse") reverted. Then the user picked "Not attached right, Meters too big": the
+  HUD is now one joined cluster as Stage Tour's - the meter's top at 67% of the screen runs straight into the streak
+  plate, whose slanted right end lies along the board's edge and caps the rail (IN_X), the score plate right on top,
+  the dial nested against the rail's lip just under them (no arm); rails slimmer (ST_RAIL_W 0.2) and shorter (both
+  stop at the meter's top). The user's menu picks for the Stage Tour style rework: Main menu and Song list.
