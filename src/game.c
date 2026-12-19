@@ -13324,7 +13324,7 @@ static void st_rail(float side, float ztop, float zmeter, float level, bool rock
         // Stage Tour's way (its footage, close up): no rail up the board, but a slim dark frame round each meter and the
         // recess at its foot, flush with the board; on the left the frame's outer side carries on up as a spine to the
         // score plate's top - the plates' slanted ends tuck under it, the dial's arm runs into the frame. Nothing floats
-        float fb = 0.045f, fz0 = sz0 - 0.07f, fz1 = mz1 + 0.06f;
+        float fb = 0.06f, fz0 = sz0 - 0.08f, fz1 = mz1 + 0.07f;
         float fx0 = w0 - fb, fx1 = w1 + fb, ox = side < 0 ? fx0 : fx1;          // (ox: the frame's outer edge)
         if (st_spine_z > fz1) {
             float sx0 = side < 0 ? ox - 0.07f : ox - 0.05f, sx1 = side < 0 ? ox + 0.05f : ox + 0.07f;
@@ -13332,10 +13332,14 @@ static void st_rail(float side, float ztop, float zmeter, float level, bool rock
             float lx0 = side < 0 ? sx0 : sx1 - 0.018f, lx1 = side < 0 ? sx0 + 0.018f : sx1;
             st_wquad(lx0, lx1, fz1 - 0.2f, st_spine_z, RGBA(120, 125, 136, 252), RGBA(110, 115, 126, 252));
         }
-        st_wquad(fx0, fx1, fz0, fz1, RGBA(46, 48, 56, 252), RGBA(40, 42, 49, 252));
-        float lx0 = side < 0 ? fx0 : fx1 - 0.018f, lx1 = side < 0 ? fx0 + 0.018f : fx1;
-        st_wquad(lx0, lx1, fz0, fz1, RGBA(130, 135, 146, 252), RGBA(116, 121, 132, 252));
-        st_wquad(fx0, fx1, fz1 - 0.025f, fz1, RGBA(130, 135, 146, 252), RGBA(130, 135, 146, 252));
+        // (a proper bevelled metal border: a bright outer chamfer, the face, a dark inner lip against the meter)
+        st_wquad(fx0, fx1, fz0, fz1, RGBA(62, 65, 74, 252), RGBA(54, 57, 65, 252));
+        float lx0 = side < 0 ? fx0 : fx1 - 0.022f, lx1 = side < 0 ? fx0 + 0.022f : fx1;
+        st_wquad(lx0, lx1, fz0, fz1, RGBA(168, 174, 186, 252), RGBA(146, 151, 162, 252));
+        float ix0_ = side < 0 ? fx1 - 0.016f : fx0, ix1_ = side < 0 ? fx1 : fx0 + 0.016f;
+        st_wquad(ix0_, ix1_, fz0, fz1, RGBA(96, 100, 110, 252), RGBA(88, 92, 102, 252));
+        st_wquad(fx0, fx1, fz1 - 0.03f, fz1, RGBA(168, 174, 186, 252), RGBA(168, 174, 186, 252));
+        st_wquad(w0 - 0.012f, w1 + 0.012f, sz0 - 0.03f, fz1 - 0.045f, RGBA(18, 19, 23, 255), RGBA(18, 19, 23, 255));
         st_wquad(w0, w1, sz0, sz1, RGBA(20, 22, 28, 255), RGBA(30, 33, 40, 255));      // (the recess at its foot)
     }
     for (int part = 0; part < 2; part++) {
@@ -13402,38 +13406,47 @@ static void st_rail(float side, float ztop, float zmeter, float level, bool rock
             c = RGBA(38, 40, 46, 255);
         st_wquad(w0 + 0.006f, w1 - 0.006f, mz0 + (mz1 - mz0) * f0, mz0 + (mz1 - mz0) * f1, c, c);
     }
-    // (no mark in the slot: the paw and the flame - "wtf are these icons on the leds", twice)
-    if (railmode >= 0)
-        return;
+    // the slot's mark (Stage Tour's, close up): the crowd - one figure in front, head and shoulders, two smaller behind
+    // it to either side - in glowing teal under the crowd meter; under Star Power's a star (a flame didn't say Star
+    // Power: "the flame doesnt represent star power"), dim till it's ready, then lit
     float ax, ay, bx, by, cx_, cy_, dx, dy;
     st_pt(w0, sz0, &ax, &ay), st_pt(w1, sz0, &bx, &by), st_pt(w0, sz1, &cx_, &cy_), st_pt(w1, sz1, &dx, &dy);
     float ix = (ax + bx + cx_ + dx) / 4, iy = (ay + by + cy_ + dy) / 4;
-    float s = fminf(fabsf(bx - ax), fabsf(ay - cy_)) * 1.2f;
-    if (s < 5)
+    float s = fminf(fabsf(bx - ax), fabsf(ay - cy_)) * 1.15f;
+    if (s < 6)
         return;
+    const Sprite * glow = atlas_get(res.game, "glow");
     if (rock) {
-        uint32_t ic = RGBA(72, 208, 232, 255);
-        gfx_round_rect(ix - s * 0.2f, iy - s * 0.02f, s * 0.4f, s * 0.32f, s * 0.14f, ic, ic);
-        const float tx[4] = {-0.32f, -0.12f, 0.12f, 0.32f}, ty[4] = {-0.12f, -0.3f, -0.3f, -0.12f};
-        for (int t = 0; t < 4; t++)
-            gfx_round_rect(ix + s * tx[t] - s * 0.08f, iy + s * ty[t] - s * 0.08f, s * 0.16f, s * 0.16f, s * 0.08f, ic, ic);
-    } else if (sp_on || level >= 0.5f) {
-        // a flame (it read as a drop of water: one round blob with a point): an outline of tongues, fanned from its
-        // foot, and a hot core inside it
-        static const float fo[11][2] = {{0, -0.46f}, {0.1f, -0.22f}, {0.22f, -0.34f}, {0.25f, -0.06f}, {0.21f, 0.16f},
-                                        {0.06f, 0.3f}, {-0.1f, 0.29f}, {-0.23f, 0.15f}, {-0.25f, -0.04f}, {-0.15f, -0.2f}, {-0.09f, -0.08f}};
-        uint32_t f0 = RGBA(60, 180, 235, 255), f1 = RGBA(150, 228, 255, 255), core = RGBA(235, 252, 255, 255);
-        float fcx = ix, fcy = iy + s * 0.08f;
-        for (int k = 0; k < 11; k++) {
-            const float * p0 = fo[k], * p1 = fo[(k + 1) % 11];
-            const float q[4][2] = {{fcx, fcy}, {ix + p0[0] * s, iy + p0[1] * s}, {ix + p1[0] * s, iy + p1[1] * s}, {fcx, fcy}};
-            st_quad(q, f1, f0);
+        uint32_t ic = RGBA(84, 212, 236, 255), dark = RGBA(12, 26, 32, 255);
+        gfx_blend(BLEND_ADD);
+        gfx_sprite(glow, ix - s * 0.6f, iy - s * 0.45f, s * 1.2f, s * 0.9f, RGBA(60, 190, 230, 70));
+        gfx_blend(BLEND_ALPHA);
+        // the two behind
+        for (int k = -1; k <= 1; k += 2) {
+            float px = ix + k * s * 0.24f;
+            gfx_round_rect(px - s * 0.15f, iy - s * 0.02f, s * 0.3f, s * 0.26f, s * 0.12f, ic, ic);
+            gfx_round_rect(px - s * 0.085f, iy - s * 0.24f, s * 0.17f, s * 0.17f, s * 0.085f, ic, ic);
         }
-        for (int k = 0; k < 11; k++) {
-            const float * p0 = fo[k], * p1 = fo[(k + 1) % 11];
-            const float q[4][2] = {{fcx, fcy + s * 0.04f}, {ix + p0[0] * s * 0.45f, iy + s * 0.1f + p0[1] * s * 0.45f},
-                                   {ix + p1[0] * s * 0.45f, iy + s * 0.1f + p1[1] * s * 0.45f}, {fcx, fcy + s * 0.04f}};
-            st_quad(q, core, core);
+        // the one in front, a dark edge round it parting it from them
+        gfx_round_rect(ix - s * 0.24f, iy - s * 0.02f, s * 0.48f, s * 0.34f, s * 0.17f, dark, dark);
+        gfx_round_rect(ix - s * 0.13f, iy - s * 0.33f, s * 0.26f, s * 0.26f, s * 0.13f, dark, dark);
+        gfx_round_rect(ix - s * 0.2f, iy + s * 0.01f, s * 0.4f, s * 0.3f, s * 0.15f, ic, ic);
+        gfx_round_rect(ix - s * 0.105f, iy - s * 0.3f, s * 0.21f, s * 0.21f, s * 0.105f, ic, ic);
+    } else {
+        bool ready = sp_on || level >= 0.5f;
+        uint32_t c0 = ready ? RGBA(150, 232, 255, 255) : RGBA(56, 66, 80, 255), c1 = ready ? RGBA(235, 252, 255, 255) : RGBA(70, 82, 98, 255);
+        if (ready) {
+            gfx_blend(BLEND_ADD);
+            gfx_sprite(glow, ix - s * 0.6f, iy - s * 0.55f, s * 1.2f, s * 1.1f, RGBA(90, 200, 255, sp_on ? 110 : 70));
+            gfx_blend(BLEND_ALPHA);
+        }
+        // a five-pointed star, fanned from its middle
+        float R = s * 0.36f, r_ = R * 0.42f, sy = iy + s * 0.02f;
+        for (int k = 0; k < 10; k++) {
+            float a0 = -1.5708f + k * 0.6283f, a1 = -1.5708f + (k + 1) * 0.6283f;
+            float ra = k & 1 ? r_ : R, rb = k & 1 ? R : r_;
+            const float q[4][2] = {{ix, sy}, {ix + cosf(a0) * ra, sy + sinf(a0) * ra}, {ix + cosf(a1) * rb, sy + sinf(a1) * rb}, {ix, sy}};
+            st_quad(q, c1, c0);
         }
     }
 }
@@ -13577,7 +13590,9 @@ static void draw_hud_st(void)
     // the plates first: their right ends run in under the rail, which is drawn over them - that's the joint (Stage
     // Tour's plates grow out of its rail; nothing floats)
     for (int row = 1; row >= 0; row--) {
-        float ex = EDGE_X(py[row] + ph / 2) + 8;      // (tucked a little under the rail's outer lip; past it the rail hid the digits)
+        // (Stage Tour's: the streak plate's slanted end on the meter's frame, the score plate's - over the meter's top -
+        // running on to the board's own edge; no spine between them, the user found it "weird")
+        float ex = row ? EDGE_X(py[row] + ph / 2) + 8 : IN_X(py[row] + ph / 2) - 2;
         st_plate(ex, py[row], pw - (row ? ph * 0.6f : 0), ph, slope * ph, row, row ? (long)G.streak : (long)G.shown_score);
     }
     // the dial's bezel and the bridge joining it to the rail, under the rail too
@@ -13595,7 +13610,7 @@ static void draw_hud_st(void)
         st_arc(cx, cy, 0, bez, 0, 6.2832f, RGBA(26, 27, 31, 252));
     }
     // the rails, the whole highway's length: Stage Tour's board is framed both sides, the meters set low in the frame
-    st_spine_z = st_z_at(outer, py[0] - ph * 0.5f, zvis);     // (the left frame's spine up to the score plate's top)
+    st_spine_z = -1;     // (no spine: the plates sit on the frame and the board's edge, as Stage Tour's)
     st_rail(flipped ? 1 : -1, zvis, zrock, G.rock, true, false);
     st_spine_z = -1;
     st_rail(flipped ? -1 : 1, zvis, zm, G.sp < 0 ? 0 : G.sp > 1 ? 1 : G.sp, false, G.sp_active);

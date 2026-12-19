@@ -2832,3 +2832,9 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
   * Verified: frame diff new vs old within run-to-run noise (two old runs differ as much: particles/timing).
 - NEXT: the singer's mic floating out of his hand ("singer mic floating out of his hands"), the black triangle on the
   guitarist's shoulder, posing cost on the workers (Vita), notes/highway look.
+- Stage Tour HUD icons and joints (user: icons wanted "but replace the flames (and it isnt a paw) cause the flame doesnt
+  represent star power"; "weird": the frames/spine and placement/size): the crowd meter's slot has Stage Tour's CROWD
+  icon (one figure in front, head and shoulders, two smaller behind it either side, teal, a glow behind) - not a paw;
+  Star Power's slot a five-pointed STAR, dim till ready, lit blue-white with a glow. No spine: the score plate's slanted
+  end runs on to the board's own edge (IN_X), the streak plate's onto the meter's frame (EDGE_X), as Stage Tour's. The
+  meter frames thicker (0.06) and bevelled: bright outer chamfer, face, dark inner lip.
