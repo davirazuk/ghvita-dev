@@ -2739,3 +2739,12 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
 - Star Power is never orange (user: "wtf why star power shi orange"): the meter while on is blue-white (205,246,255),
   the dial under Star Power (150,232,255), the slot's flame blue. The flame redrawn (tongues fanned from its foot, a
   hot core; it read as a water drop); the slots a soft dark recess (not black), icons 1.2x the slot.
+- Stage Tour HUD layout chosen from three rendered side by side (GHV_HUDVAR=0..3 tests): the meters long - their top
+  at 55% of the screen - and the plates and dial at their top (B); A (top at 65%) left them stubby with two thirds of
+  each rail empty, C (rails cut off just over the meters) looked unfinished. Rails run from Z_NEAR (off the screen's
+  foot; stopped under the keys they ended in stubs), fade over their far quarter as the board does, the face shaded
+  across its width (lit to the outer bevel), a bright chamfer line, a dark seam and the board's lit edge; the meter
+  has a glass sheen on its outer third and an additive glow on its lit part.
+- tools/local_linux.sh also copies the art kept in git (font_display, logo, bg_title) into
+  ~/GHVita/update/linux/GHVita/assets, which AppRun lays over the AppImage's art: without it the local install showed
+  the old UI face (res.display fell back) though the release would have carried the font.
