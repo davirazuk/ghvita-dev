@@ -6333,9 +6333,17 @@ static void pause_screen(void)
     game_draw();
     gfx_2d();
     gfx_rect(0, 0, SCREEN_W, SCREEN_H, RGBA(0, 0, 0, 150));
-    // GHWT's stitched patch with its emblem
-    gfx_sprite(atlas_get(res.hud, "dialog_bg"), SCREEN_W / 2 - 210, 40, 420, 420, WHITE);
-    font_draw_shadow(res.title, "PAUSED", SCREEN_W / 2, 138, 46, RGBA(255, 225, 160, 255), ALIGN_CENTER);
+    if (ui_new()) {
+        // Stage Tour's: a slate panel, its header after a blue bar in capitals
+        panel(SCREEN_W / 2 - 210, 90, 420, 360);
+        gfx_rect(SCREEN_W / 2 - 190, 112, 5, 30, RGBA(70, 150, 255, 255));
+        font_draw(res.ui, "PAUSED", SCREEN_W / 2 - 176, 110, 32, WHITE, ALIGN_LEFT);
+        gfx_rect(SCREEN_W / 2 - 196, 156, 392, 1, RGBA(80, 92, 118, 255));
+    } else {
+        // GHWT's stitched patch with its emblem
+        gfx_sprite(atlas_get(res.hud, "dialog_bg"), SCREEN_W / 2 - 210, 40, 420, 420, WHITE);
+        font_draw_shadow(res.title, "PAUSED", SCREEN_W / 2, 138, 46, RGBA(255, 225, 160, 255), ALIGN_CENTER);
+    }
     if (mp_round)
         font_draw_fit(res.ui, mp_they_paused ? "by the other player: either can resume" : "on both: either can resume",
                       SCREEN_W / 2, 92, 18, 380, RGBA(230, 220, 200, 255), ALIGN_CENTER);
@@ -6347,17 +6355,26 @@ static void pause_screen(void)
         if (i == menu_index)
             select_bar(SCREEN_W / 2 - 170, y - 4, 340, step - 4, WHITE);
         uint32_t col = i == menu_index ? RGBA(255, 230, 150, 255) : RGBA(210, 200, 190, 255);
+        if (ui_new()) {
+            font_draw_fit(res.ui, items[i], SCREEN_W / 2, y + (step - 4 - size * 0.75f) / 2 - 2, size * 0.75f, 320,
+                          i == menu_index ? WHITE : RGBA(196, 204, 222, 255), ALIGN_CENTER);
+            continue;
+        }
         if (font_width(res.title, items[i], size) > 320)
             font_draw_fit(res.title, items[i], SCREEN_W / 2, y, size, 320, col, ALIGN_CENTER);
         else
             font_draw_shadow(res.title, items[i], SCREEN_W / 2, y, size, col, ALIGN_CENTER);
     }
     // where in the song: the section, and a bar, on a plate of their own under the patch, clear of its stitching
-    gfx_rect_grad(SCREEN_W / 2 - 200, 464, 400, 70, RGBA(12, 8, 18, 230), RGBA(4, 2, 8, 240));
-    gfx_rect(SCREEN_W / 2 - 200, 464, 400, 2, RGBA(210, 170, 90, 210));
-    gfx_rect(SCREEN_W / 2 - 200, 532, 400, 2, RGBA(210, 170, 90, 120));
+    if (ui_new())
+        panel(SCREEN_W / 2 - 200, 464, 400, 70);
+    else {
+        gfx_rect_grad(SCREEN_W / 2 - 200, 464, 400, 70, RGBA(12, 8, 18, 230), RGBA(4, 2, 8, 240));
+        gfx_rect(SCREEN_W / 2 - 200, 464, 400, 2, RGBA(210, 170, 90, 210));
+        gfx_rect(SCREEN_W / 2 - 200, 532, 400, 2, RGBA(210, 170, 90, 120));
+    }
     if (part[0])
-        font_draw_fit(res.ui, part, SCREEN_W / 2, 469, 18, 360, RGBA(255, 215, 110, 255), ALIGN_CENTER);
+        font_draw_fit(res.ui, part, SCREEN_W / 2, 469, 18, 360, ui_new() ? RGBA(120, 180, 255, 255) : RGBA(255, 215, 110, 255), ALIGN_CENTER);
     int song_pct, notes_pct;
     game_status(&song_pct, &notes_pct);
     char line[64];
@@ -6375,7 +6392,10 @@ static void pause_screen(void)
     font_draw_fit(res.ui, line, SCREEN_W / 2, 489, 20, 380, RGBA(225, 215, 200, 255), ALIGN_CENTER);
     gfx_rect(SCREEN_W / 2 - 171, 514, 342, 10, RGBA(70, 60, 50, 255));
     gfx_rect(SCREEN_W / 2 - 170, 515, 340, 8, RGBA(0, 0, 0, 255));
-    gfx_rect_grad(SCREEN_W / 2 - 170, 515, 340 * song_pct / 100.0f, 8, RGBA(255, 220, 120, 255), RGBA(220, 140, 40, 255));
+    if (ui_new())
+        gfx_rect_grad(SCREEN_W / 2 - 170, 515, 340 * song_pct / 100.0f, 8, RGBA(110, 190, 255, 255), RGBA(50, 130, 230, 255));
+    else
+        gfx_rect_grad(SCREEN_W / 2 - 170, 515, 340 * song_pct / 100.0f, 8, RGBA(255, 220, 120, 255), RGBA(220, 140, 40, 255));
     gfx_end();
 }
 
@@ -6524,12 +6544,7 @@ static void results_screen(void)
         load_art(s);                    // (the cover: it came up as the logo's placeholder)
     gfx_begin(0, 0, 0);
     gfx_2d();
-    if (ui_new())
-        menu_back(WHITE);
-    else {
-        draw_background(res.bg_results, WHITE);
-        gfx_rect(0, 0, SCREEN_W, SCREEN_H, RGBA(0, 0, 0, 90));
-    }
+    menu_back(WHITE);                   // (each style's own ground, as every other menu)
     panel(40, 30, 880, 470);
     if (result.versus) {
         char vt[80];
