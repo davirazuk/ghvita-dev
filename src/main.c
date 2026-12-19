@@ -8300,7 +8300,10 @@ static void players_screen(void)
     gfx_2d();
     menu_back(RGBA(110, 110, 110, 255));
     gfx_rect_grad(0, 0, SCREEN_W, 160, RGBA(0, 0, 0, 200), RGBA(0, 0, 0, 0));
-    font_draw_shadow(res.title, "WHO'S PLAYING?", SCREEN_W / 2, 50, 52, RGBA(255, 225, 150, 255), ALIGN_CENTER);
+    if (ui_new())
+        banner("WHO'S PLAYING?");
+    else
+        font_draw_shadow(res.title, "WHO'S PLAYING?", SCREEN_W / 2, 50, 52, RGBA(255, 225, 150, 255), ALIGN_CENTER);
     // the cards in a row, the chosen one in the middle and bigger
     const float size = 170, gap = 210, cy = 270;
     for (int i = 0; i < cards; i++) {
@@ -8953,7 +8956,7 @@ static void career_screen(void)
     panel(110, 96, 740, 356);
     int next;
     const char * rank = career_rank(&next);
-    font_draw_shadow(res.title, rank, SCREEN_W / 2, 106, 44, RGBA(255, 215, 110, 255), ALIGN_CENTER);
+    font_draw_shadow(TITLE_FONT, rank, SCREEN_W / 2, 106, 44, ui_new() ? WHITE : RGBA(255, 215, 110, 255), ALIGN_CENTER);
     char line[96];
     if (next)
         snprintf(line, sizeof(line), "%d stars  -  next title at %d", career.stars, next);
@@ -9387,9 +9390,13 @@ static void rockers_screen(void)
     for (int i = 0; i < 4; i++) {
         float x = 40 + i * 121, y = 98, w = 116, h = 40;
         bool on = i == tab;
-        gfx_rect(x, y, w, h, on ? RGBA(70, 40, 18, 235) : RGBA(0, 0, 0, 150));
-        gfx_rect(x, y + h - 3, w, 3, on ? RGBA(255, 190, 70, 255) : RGBA(255, 255, 255, 40));
-        font_draw_shadow(res.ui, tabs[i], x + w / 2, y + 8, 22, on ? RGBA(255, 232, 160, 255) : RGBA(190, 185, 180, 255), ALIGN_CENTER);
+        if (ui_new() && on)
+            select_bar(x, y, w, h, WHITE);
+        else {
+            gfx_rect(x, y, w, h, on ? RGBA(70, 40, 18, 235) : ui_new() ? RGBA(32, 37, 50, 255) : RGBA(0, 0, 0, 150));
+            gfx_rect(x, y + h - 3, w, 3, on ? RGBA(255, 190, 70, 255) : RGBA(255, 255, 255, 40));
+        }
+        font_draw_shadow(res.ui, tabs[i], x + w / 2, y + 8, 22, on ? (ui_new() ? WHITE : RGBA(255, 232, 160, 255)) : RGBA(190, 185, 180, 255), ALIGN_CENTER);
         tap_key(x, y - 4, w, h + 6, K_TAB + i);
     }
     panel(40, 144, 480, 354);
