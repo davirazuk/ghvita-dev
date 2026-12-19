@@ -1529,7 +1529,7 @@ static bool daily_finished(const Song * s)
 // kit a little smaller); turn: how far they swing round (radians)
 static void menu_rocker(int r, const char * name, int look, float cx, float cy, float ppm, float turn, float yaw0)
 {
-    Band3D * model = name ? res_band3d(r, name, look) : NULL;
+    Band3D * model = name ? res_menu_band3d(r, name, look) : NULL;     // (the menus' own: never the song's band's)
     if (!model)
         return;
     {
@@ -6365,6 +6365,10 @@ static bool skip_draw;             // this frame wasn't drawn: the main loop let
 
 static void play_screen(void)
 {
+    // in the song: the menus' rockers let go (they'd sit in memory beside the song's band; the next menu loads them again)
+    if (screen_frames == 1)
+        for (int r = 0; r < 4; r++)
+            res_menu_band3d(r, NULL, 0);
     // the audio falling behind: full clocks
     static int underruns;
     int u = audio_underruns();
@@ -7281,7 +7285,7 @@ enum { O_SPEED, O_HIGHWAY, O_VENUE, O_BAND, O_SING, O_SINGDIFF, O_OFFSET, O_LAYO
        O_CAMERA, O_HWALPHA, O_VLIGHT, O_FLASH, O_POPUPS, O_TIMING, O_LIVE, O_VANISH, O_MISSSND, O_REAR, O_BEND, O_COUNTDOWN,
        O_RESET, O_FIVEPADS, O_DOUBLEKICK, O_EASYSUS, O_COUNTIN, O_SCREENS, O_PROGRESS, O_CUPS, O_AUTOREPRESS, O_FLATNOTES, O_NOTESIZE, O_WOBBLE, O_FIRE, O_CROWDHANDS, O_VIGNETTE, O_LYRICS, O_MENUMUSIC, O_SINGSP, O_SHRINKCHECK, O_GHOST, O_RIVAL, O_WINDOW, O_LIGHTFX, O_SONGSPEED,
        O_FRAMERATE, O_STILLCAM, O_PRESET,
-       O_BACKDROP, O_RATINGS, O_HWLEN, O_SUDDEN, O_HARDROCK, O_TAPS, O_ARCADE, O_STLOOK, O_UISTYLE, O_HUDSTYLE, O_ENGINE, O_STEPS, O_PICK0, O_PICK1, O_PICK2, O_PICK3, O_BAND3D, O_BANDCAM, O_KEEPSING, O_VOICESTYLE, O_TOUCHFRETS, O_STRUM, O_VOFFSET, O_CALA, O_CALV, O_HITWIN, O_HAPTICS, O_CONTROLLERS, O_SHRINKNEW, O_HWLAT, O_KEYMAP, O_DISC, O_FPS_CAP, O_VSYNC, O_COUNT };
+       O_BACKDROP, O_RATINGS, O_HWLEN, O_SUDDEN, O_HARDROCK, O_TAPS, O_ARCADE, O_UISTYLE, O_HUDSTYLE, O_ENGINE, O_STEPS, O_PICK0, O_PICK1, O_PICK2, O_PICK3, O_BAND3D, O_BANDCAM, O_KEEPSING, O_VOICESTYLE, O_TOUCHFRETS, O_STRUM, O_VOFFSET, O_CALA, O_CALV, O_HITWIN, O_HAPTICS, O_CONTROLLERS, O_SHRINKNEW, O_HWLAT, O_KEYMAP, O_DISC, O_FPS_CAP, O_VSYNC, O_COUNT };
 
 // the options by subject, L and R between them
 enum { OPT_TABS = 11, OPT_TAB_MAX = 24 };
@@ -7292,7 +7296,7 @@ static const int opt_tabs[OPT_TABS][OPT_TAB_MAX + 1] = {
     {O_CALA, O_CALV, O_OFFSET, O_VOFFSET, O_HWLAT, -1},
     {O_CONTROLLERS, O_KEYMAP, O_STRUM, O_TOUCHFRETS, O_LAYOUT, O_HAPTICS, O_LEFTY, O_TILT, O_REAR, O_DRUMKEYS, O_FIVEPADS, O_DOUBLEKICK, -1},
     {O_HUDSTYLE, O_UISTYLE, O_LYRICS, O_POPUPS, O_RATINGS, O_TIMING, O_HITWIN, O_LIVE, O_PROGRESS, O_FPS, -1},
-    {O_HIGHWAY, O_STLOOK, O_HWALPHA, O_HWLEN, O_CAMERA, O_FLATNOTES, O_NOTESIZE, O_CUPS, O_WOBBLE, O_FIRE, -1},
+    {O_HIGHWAY, O_HWALPHA, O_HWLEN, O_CAMERA, O_FLATNOTES, O_NOTESIZE, O_CUPS, O_WOBBLE, O_FIRE, -1},
     {O_VENUE, O_VLIGHT, O_STILLCAM, O_BACKDROP, O_BAND, O_BAND3D, O_BANDCAM, O_PICK0, O_PICK1, O_PICK2, O_PICK3, O_CROWDHANDS, O_SCREENS, O_LIGHTFX, O_FLASH, O_VIGNETTE, -1},
     {O_PRESET, O_FRAMERATE, O_FPS_CAP, O_VSYNC, -1},
     {O_MUSIC, O_SFX, O_CROWD, O_MENUMUSIC, O_COUNTIN, O_DRUMHITS, O_MISSSND, O_BEND, -1},
@@ -7609,7 +7613,6 @@ static void option_text(int i, char * name, char * value, size_t n)
     case O_TAPS: strcpy(name, "Tap notes"); snprintf(value, n, "%s", cfg.taps == 2 ? "All taps" : cfg.taps == 1 ? "HOPOs to taps" : "Off"); break;
     case O_UISTYLE: strcpy(name, "Menu style"); snprintf(value, n, "%s", cfg.ui_style == 2 ? "New (test)" : "Classic"); break;
     case O_HUDSTYLE: strcpy(name, "HUD style"); snprintf(value, n, "%s", cfg.hud_style ? "Stage Tour" : "Guitar Hero"); break;
-    case O_STLOOK: strcpy(name, "Stage Tour highway"); snprintf(value, n, "%s", cfg.st_look == 2 ? "Always" : cfg.st_look == 1 ? "In Arcade" : "Off"); break;
     case O_ARCADE: strcpy(name, "Arcade lanes"); snprintf(value, n, "%s", cfg.arcade == 2 ? "5-Lane" : "4-Lane"); break;
     case O_ENGINE: strcpy(name, "Hit engine"); snprintf(value, n, "%s", cfg.engine ? "Press (like Flash)" : "Stage Dive"); break;
     case O_STEPS: strcpy(name, "Note motion"); snprintf(value, n, "%s", cfg.note_steps ? "24 fps (Flash)" : "Smooth"); break;
@@ -7822,7 +7825,6 @@ static void change_option(int i, int d)
     case O_HARDROCK: cfg.hard_rock = !cfg.hard_rock; break;
     case O_TAPS: cfg.taps = (cfg.taps + (d < 0 ? 2 : 1)) % 3; break;
     case O_ARCADE: cfg.arcade = cfg.arcade == 2 ? 1 : 2; break;
-    case O_STLOOK: cfg.st_look = (cfg.st_look + (d < 0 ? 2 : 1)) % 3; break;
     case O_UISTYLE: cfg.ui_style = cfg.ui_style == 2 ? 0 : 2; break;
     case O_HUDSTYLE: cfg.hud_style = !cfg.hud_style; break;
     case O_ENGINE: cfg.engine = !cfg.engine; break;
@@ -8231,7 +8233,6 @@ static void options_screen(void)
         [O_TAPS] = "All taps: every note played by its fret alone, no strum. HOPOs to taps: only the hammer-ons.",
         [O_UISTYLE] = "The menus' look: New (dark panels, clean type, Stage Tour's layout with Guitar Hero's titles) or Classic (World Tour's leather and gold).",
         [O_HUDSTYLE] = "In a song: Guitar Hero's HUD (World Tour's rock dome and tubes, the score and streak plates, the multiplier's badge) or Stage Tour's (dark plates with LCD digits, the multiplier dial, meters set in the rails, the time and the next star in the corner).",
-        [O_STLOOK] = "Stage Tour's highway: a plain charcoal board, button notes in rings of their colour, solid sustains, and the stars you're on with the time left in the top corner. In Arcade, always, or never.",
         [O_ARCADE] = "ARCADE (the main menu) puts the whole band in one chart, played on the frets with no strum: whatever instrument stands out in each bar. 4-Lane: Green and Red on your left hand, Blue and Orange on your right. 5-Lane adds Yellow, for either hand. Its scores are its own.",
         [O_ENGINE] = "Press: every note its own press, like Guitar Flash and Stage Tour's Arcade - held frets and lifts never play a note, a button held on one hand never stops the other's, a chord's notes can land a moment apart, a stray press is an error. The game's own timing, score and Star Power. With Strum off.",
         "24 fps moves the notes in Guitar Flash's 24 steps a second, at any frame rate. Smooth moves them every frame.",

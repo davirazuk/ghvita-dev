@@ -2695,3 +2695,15 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
   it is on the right, the mark, the guitarist, the player on a Stage Tour card; key hints as "[Z] Select" text. The
   ground is now a real paisley (paisley_d: half disc + foot disc - cut disc, nested lines, an eye; packed by a seeded
   scatter on a 512 tile), dense as Stage Tour's.
+- CRASH FIXED (band3d_anchor, the user's coredumps): a heap use-after-free, found with an ASAN build
+  (cmake -B <dir> -DCMAKE_C_FLAGS="-fsanitize=address -g") walking song list -> GET READY -> play. res_band3d kept
+  one model per role shared by the song's band and the menus' rockers: GET READY's rocker (menu_rocker) took the
+  role's slot after game_start had loaded the band, freeing the model G.band3d[r] still pointed at. Now the menus have
+  their own set (res_menu_band3d), freed on the song's first frame (play_screen) so the Vita's memory stays as it was.
+  Direct GHV_SONG runs never go through GET READY: test crashes on the real route.
+- Stage Tour highway REMOVED (user: "lets just keep gh highway and remove the stage tour one"): st_look, the option,
+  the setting (st_look in settings.txt is read and ignored), st_board_tex, st_pad, arc_gem and every branch.
+- Stage Tour HUD: built on build 1039's (the user: "dont revert just make it good"). Rails the highway's whole length
+  both sides (Stage Tour's board is framed); the plates and the dial's bezel drawn first and the rail over their ends -
+  the joint; meters at 0.7 of the footage's length (all the user's footage is Tour with the crowd-energy boost, which
+  grows the meter). The dial in Stage Tour's multiplier colours.

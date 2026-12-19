@@ -745,12 +745,11 @@ Tex * res_band_thumb(const char * name)
     return t;
 }
 
-// a member's 3D model (assets/band3d), one per role kept
-Band3D * res_band3d(int role, const char * name, int hue)
+// a member's 3D model (assets/band3d), one per role kept - two sets: the song's band and the menus' rockers. (One set
+// shared: GET READY's rocker took the role's slot while the song's band still held the model it freed, and the song
+// crashed drawing it - band3d_anchor, the user's crash)
+static Band3D * band3d_cached(Band3D * model[4], char names[4][BAND_NAME], int hues[4], int role, const char * name, int hue)
 {
-    static Band3D * model[4];
-    static char names[4][BAND_NAME];
-    static int hues[4];
     if (role < 0 || role > 3)
         return NULL;
     if (!name) {
@@ -771,6 +770,22 @@ Band3D * res_band3d(int role, const char * name, int hue)
         hues[role] = hue;
     }
     return model[role];
+}
+
+Band3D * res_band3d(int role, const char * name, int hue)
+{
+    static Band3D * model[4];
+    static char names[4][BAND_NAME];
+    static int hues[4];
+    return band3d_cached(model, names, hues, role, name, hue);
+}
+
+Band3D * res_menu_band3d(int role, const char * name, int hue)
+{
+    static Band3D * model[4];
+    static char names[4][BAND_NAME];
+    static int hues[4];
+    return band3d_cached(model, names, hues, role, name, hue);
 }
 
 Tex * res_band_alt(int role)
