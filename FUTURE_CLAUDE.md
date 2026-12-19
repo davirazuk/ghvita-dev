@@ -2596,3 +2596,10 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
   through shown[]: menu_index stays an M_ value (returns to OPTIONS/DOWNLOAD by number still land), up/down walk the
   shown order; the chosen word on its wedge with a line saying what it is; the player card a rounded card; the daily
   cover at the right clear of the rocker; the song count and build line small and out of the way.
+- Stage Tour HUD meters (user: "the stuff is big and messed up (the meters)" - the left meter hung outside the board
+  over the scenery, the right on the board under the Stage Tour look): st_rail() lays a gunmetal rail along each edge
+  in the highway's own space (st_wquad projects board points: right for any camera or highway length), a light lip
+  outside, the meter's 44 bars set in its lower 60%, a paw / flame tile at its foot. Plates and dial sized by the
+  highway's width at their own height (capped), the corner bars 150 wide.
+- Options: the chosen row's value between arrows hugging it ("< On >"; the arrows had sat mid-row and on the value);
+  HUD category is "HUD & MENUS" (Menu style lives there).

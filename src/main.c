@@ -6964,7 +6964,7 @@ enum { O_SPEED, O_HIGHWAY, O_VENUE, O_BAND, O_SING, O_SINGDIFF, O_OFFSET, O_LAYO
 
 // the options by subject, L and R between them
 enum { OPT_TABS = 11, OPT_TAB_MAX = 24 };
-static const char * opt_tab_names[OPT_TABS] = {"GAMEPLAY", "MODIFIERS", "CALIBRATION", "CONTROLS", "HUD", "HIGHWAY", "STAGE", "GRAPHICS", "SOUND", "SINGING", "LIBRARY"};
+static const char * opt_tab_names[OPT_TABS] = {"GAMEPLAY", "MODIFIERS", "CALIBRATION", "CONTROLS", "HUD & MENUS", "HIGHWAY", "STAGE", "GRAPHICS", "SOUND", "SINGING", "LIBRARY"};
 static const int opt_tabs[OPT_TABS][OPT_TAB_MAX + 1] = {
     {O_SPEED, O_SONGSPEED, O_ENGINE, O_WINDOW, O_STEPS, O_ARCADE, O_TAPS, O_EASYSUS, O_AUTOREPRESS, O_COUNTDOWN, O_GHOST, O_RIVAL, O_RESET, -1},
     {O_NOFAIL, O_SUDDEN, O_HARDROCK, O_VANISH, -1},
@@ -7753,7 +7753,7 @@ static void options_screen(void)
             // the chosen row: its value's left half takes it down, its right half up
             tap_btn(rx + rw * 0.5f, y - 3, rw * 0.25f, pitch, BTN_LEFT);
             tap_btn(rx + rw * 0.75f, y - 3, rw * 0.25f, pitch, BTN_RIGHT);
-            if (touch_only || touch_used) {
+            if (up && (touch_only || touch_used)) {
                 font_draw(res.ui, "<", rx + rw * 0.53f, ty + 1, 24, RGBA(255, 240, 200, 220), ALIGN_CENTER);
                 font_draw(res.ui, ">", rx + rw * 0.98f, ty + 1, 24, RGBA(255, 240, 200, 220), ALIGN_CENTER);
             }
@@ -7769,12 +7769,22 @@ static void options_screen(void)
         int bar = i == O_MUSIC ? cfg.music_vol : i == O_SFX ? cfg.sfx_vol : i == O_CROWD ? cfg.crowd_vol
                   : i == O_HWALPHA ? cfg.highway_alpha : i == O_VLIGHT ? cfg.venue_light : i == O_SPEED ? cfg.speed : -1;
         if (bar >= 0) {
-            float bx = up ? rx + rw * 0.56f : rx + 380, bw = up ? rw * 0.26f : 170;
+            float bx = up ? rx + rw * 0.56f : rx + 360, bw = up ? rw * 0.26f : 170;
             gfx_rect(bx, ty + 13, bw, 8, RGBA(0, 0, 0, 180));
             gfx_rect(bx, ty + 13, bw, 2, RGBA(190, 30, 20, 255));
             gfx_rect(bx + 1, ty + 14, (bw - 2) * bar / 10.0f, 6, on ? RGBA(255, 200, 60, 255) : RGBA(180, 150, 105, 255));
         }
-        font_draw_fit(res.ui, value, up ? vx : rx + rw - 16, ty + 1, up ? 26 : 23, bar >= 0 ? 66 : up ? rw * 0.42f : 300, c, ALIGN_RIGHT);
+        if (!up && on) {
+            // the chosen row: its value between arrows, "<  On  >", hugging it
+            float vw = font_width(res.ui, value, 23);
+            if (vw > (bar >= 0 ? 66 : 280))
+                vw = bar >= 0 ? 66 : 280;
+            float vr = rx + rw - 38;
+            font_draw_fit(res.ui, value, vr, ty + 1, 23, bar >= 0 ? 66 : 280, c, ALIGN_RIGHT);
+            font_draw(res.ui, "<", vr - vw - 16, ty + 1, 23, RGBA(255, 240, 200, 230), ALIGN_CENTER);
+            font_draw(res.ui, ">", rx + rw - 20, ty + 1, 23, RGBA(255, 240, 200, 230), ALIGN_CENTER);
+        } else
+            font_draw_fit(res.ui, value, up ? vx : rx + rw - 38, ty + 1, up ? 26 : 23, bar >= 0 ? 66 : up ? rw * 0.42f : 280, c, ALIGN_RIGHT);
     }
     // upright: the panel's right part under the rows only when it shows something (a venue, a highway, a member)
     if (up && !(opt == O_VENUE || opt == O_HIGHWAY || (opt >= O_PICK0 && opt <= O_PICK3)))

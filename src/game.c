@@ -13021,7 +13021,7 @@ static void draw_song_top(void)
         // bar, a star and how many you have)
         // (Stage Tour's: no box, two bars floating - the song's time cyan, the next star gold - a marker on each, the
         // time left at the right of the first, a star and the count by the second)
-        float bw = 230, bx = SCREEN_W - bw - 96, by0 = 22;
+        float bw = 150, bx = SCREEN_W - bw - 96, by0 = 22;
         float f = (float)(G.t / len);
         f = f < 0 ? 0 : f > 1 ? 1 : f;
         for (int row = 0; row < 2; row++) {
@@ -13357,46 +13357,77 @@ static void st_arc(float cx, float cy, float r0, float r1, float a0, float sweep
     }
 }
 
-// a meter of lit blocks along a rail from a (the strikeline) to b (up the highway), set in a dark channel; `w` its
-// width at a, narrowing with the rail; the crowd's colours or Stage Power's teal; an icon under its foot
-static void st_rail_meter(const float a[2], const float b[2], float side, float w, float level, bool rock, bool sp_on)
+// a point on the board (x across, z up the highway) on the HUD's page
+static void st_pt(float x, float z, float * sx, float * sy)
 {
+    project(x, 0, z, sx, sy);
+    hud_local(sx, sy);
+}
+
+static void st_wquad(float x0, float x1, float z0, float z1, uint32_t c_near, uint32_t c_far)
+{
+    float a[2], b[2], c[2], d[2];
+    st_pt(x0, z0, &a[0], &a[1]), st_pt(x1, z0, &b[0], &b[1]), st_pt(x1, z1, &c[0], &c[1]), st_pt(x0, z1, &d[0], &d[1]);
+    const float q[4][2] = {{d[0], d[1]}, {c[0], c[1]}, {b[0], b[1]}, {a[0], a[1]}};
+    st_quad(q, c_far, c_near);
+}
+
+// Stage Tour's rail on one side of the board (side -1 left, 1 right), laid in the highway's own space so it follows any
+// camera: gunmetal the whole way up, a light lip outside, the meter set into its lower part as thin bars lit to `level`
+// (the crowd's colours, or Stage Power's teal), an icon on a tile at its foot
+#define ST_RAIL_W 0.46f
+static void st_rail(float side, float zfar, float level, bool rock, bool sp_on)
+{
+    float e = side * HALF_W, o = side * (HALF_W + ST_RAIL_W);
+    float lo = side < 0 ? o : e, hi = side < 0 ? e : o;
+    float z0 = -0.5f, z1 = zfar;
+    st_wquad(lo, hi, z0, z1, RGBA(58, 61, 70, 250), RGBA(36, 38, 44, 200));
+    // the lips: light outside, dark where it meets the board
+    float lip = 0.045f;
+    if (side < 0) {
+        st_wquad(o, o + lip, z0, z1, RGBA(170, 176, 188, 250), RGBA(110, 114, 124, 160));
+        st_wquad(e - lip, e, z0, z1, RGBA(18, 19, 22, 250), RGBA(18, 19, 22, 160));
+    } else {
+        st_wquad(o - lip, o, z0, z1, RGBA(170, 176, 188, 250), RGBA(110, 114, 124, 160));
+        st_wquad(e, e + lip, z0, z1, RGBA(18, 19, 22, 250), RGBA(18, 19, 22, 160));
+    }
+    // the meter's well, then its bars
+    float m0 = side < 0 ? o + 0.1f : e + 0.08f, m1 = side < 0 ? e - 0.08f : o - 0.1f;
+    float mz0 = 0.0f, mz1 = zfar * 0.6f;
+    st_wquad(m0 - 0.02f, m1 + 0.02f, mz0 - 0.03f, mz1 + 0.03f, RGBA(12, 13, 16, 255), RGBA(12, 13, 16, 230));
     const int n = 44;
-    float wb = w * 0.62f;           // (narrower far up: the rail's own perspective)
-    // the channel: dark, a lighter edge on the outside
-    const float ch[4][2] = {{b[0], b[1] - 2}, {b[0] + side * (wb + 4), b[1] - 2}, {a[0] + side * (w + 5), a[1] + 3}, {a[0], a[1] + 3}};
-    st_quad(ch, RGBA(22, 23, 27, 245), RGBA(30, 31, 36, 245));
-    const float lip[4][2] = {{b[0] + side * (wb + 3), b[1] - 2}, {b[0] + side * (wb + 4), b[1] - 2}, {a[0] + side * (w + 5), a[1] + 3},
-                             {a[0] + side * (w + 4), a[1] + 3}};
-    st_quad(lip, RGBA(120, 124, 134, 220), RGBA(90, 94, 102, 220));
     for (int i = 0; i < n; i++) {
-        float f0 = (i + 0.2f) / n, f1 = (i + 0.8f) / n;
-        float x0 = a[0] + (b[0] - a[0]) * f0, y0 = a[1] + (b[1] - a[1]) * f0, x1 = a[0] + (b[0] - a[0]) * f1, y1 = a[1] + (b[1] - a[1]) * f1;
-        float w0 = w + (wb - w) * f0, w1 = w + (wb - w) * f1;
-        float k = (float)i / n;
+        float f0 = (i + 0.2f) / n, f1 = (i + 0.8f) / n, k = (float)i / n;
         uint32_t c;
         if (rock)
             c = k < 0.18f ? RGBA(230, 45, 60, 255) : k < 0.33f ? RGBA(245, 185, 40, 255) : k < 0.5f ? RGBA(80, 205, 80, 255) : RGBA(70, 200, 235, 255);
         else
             c = sp_on ? RGBA(200, 250, 255, 255) : RGBA(40, 190, 225, 255);
-        bool lit = level * n > i + 0.5f;
-        if (!lit)
-            c = RGBA(((c & 255) / 8) + 20, ((c >> 8 & 255) / 8) + 20, ((c >> 16 & 255) / 8) + 22, 255);
-        const float q[4][2] = {{x1 + side * 2, y1}, {x1 + side * (2 + w1), y1}, {x0 + side * (2 + w0), y0}, {x0 + side * 2, y0}};
-        st_quad(q, c, c);
+        if (!(level * n > i + 0.5f))
+            c = RGBA(((c & 255) / 8) + 18, ((c >> 8 & 255) / 8) + 18, ((c >> 16 & 255) / 8) + 20, 255);
+        st_wquad(m0, m1, mz0 + (mz1 - mz0) * f0, mz0 + (mz1 - mz0) * f1, c, c);
     }
-    // the icon under its foot: the crowd's paw (left), Stage Power's flame (right), on a dark tile
-    float s = w * 1.3f, ix = a[0] + side * (w * 0.5f + 2), iy = a[1] + s * 0.9f;
-    gfx_round_rect(ix - s * 0.6f, iy - s * 0.55f, s * 1.2f, s * 1.1f, s * 0.2f, RGBA(26, 27, 32, 240), RGBA(18, 19, 22, 240));
-    uint32_t ic = rock ? RGBA(70, 220, 110, 255) : RGBA(255, 140, 50, 255);
+    // the icon at its foot, on a dark tile the rail's width: the crowd's paw (left), Stage Power's flame (right)
+    float ax, ay, bx, by;
+    st_pt(lo, -0.32f, &ax, &ay), st_pt(hi, -0.32f, &bx, &by);
+    float s = fabsf(bx - ax) * 0.95f, ix = (ax + bx) / 2, iy = (ay + by) / 2;
+    if (s < 6)
+        return;
+    gfx_round_rect(ix - s / 2, iy - s / 2, s, s, s * 0.2f, RGBA(30, 31, 36, 245), RGBA(18, 19, 22, 245));
     if (rock) {
-        gfx_round_rect(ix - s * 0.2f, iy - s * 0.02f, s * 0.4f, s * 0.32f, s * 0.12f, ic, ic);
-        const float tx[4] = {-0.34f, -0.13f, 0.1f, 0.3f}, ty[4] = {-0.18f, -0.34f, -0.34f, -0.18f};
+        uint32_t ic = RGBA(70, 220, 110, 255);
+        gfx_round_rect(ix - s * 0.17f, iy - s * 0.02f, s * 0.34f, s * 0.28f, s * 0.12f, ic, ic);
+        const float tx[4] = {-0.28f, -0.1f, 0.1f, 0.28f}, ty[4] = {-0.14f, -0.28f, -0.28f, -0.14f};
         for (int t = 0; t < 4; t++)
-            gfx_round_rect(ix + s * tx[t] - s * 0.07f + s * 0.02f, iy + s * ty[t] - s * 0.07f, s * 0.15f, s * 0.15f, s * 0.07f, ic, ic);
+            gfx_round_rect(ix + s * tx[t] - s * 0.065f, iy + s * ty[t] - s * 0.065f, s * 0.13f, s * 0.13f, s * 0.065f, ic, ic);
     } else {
-        const float fl[4][2] = {{ix, iy - s * 0.42f}, {ix + s * 0.28f, iy + s * 0.3f}, {ix - s * 0.28f, iy + s * 0.3f}, {ix, iy - s * 0.42f}};
-        st_quad(fl, ic, RGBA(255, 220, 90, 255));
+        // a flame: a round foot and a tongue rising out of it, orange into yellow
+        uint32_t f0 = RGBA(255, 120, 40, 255), f1 = RGBA(255, 215, 80, 255);
+        gfx_round_rect(ix - s * 0.2f, iy - s * 0.02f, s * 0.4f, s * 0.32f, s * 0.16f, f0, f0);
+        const float fl[4][2] = {{ix + s * 0.02f, iy - s * 0.36f}, {ix + s * 0.2f, iy + s * 0.08f}, {ix - s * 0.2f, iy + s * 0.08f}, {ix - s * 0.08f, iy - s * 0.12f}};
+        st_quad(fl, f1, f0);
+        const float in[4][2] = {{ix, iy - s * 0.12f}, {ix + s * 0.09f, iy + s * 0.14f}, {ix - s * 0.09f, iy + s * 0.14f}, {ix, iy - s * 0.12f}};
+        st_quad(in, RGBA(255, 245, 190, 255), RGBA(255, 220, 120, 255));
     }
 }
 
@@ -13446,15 +13477,18 @@ static void draw_hud_st(void)
     project(HALF_W, 0, 0.0f, &rx, &ry);
     project(HALF_W, 0, Z_FAR, &rx2, &ry2);
     hud_local(&lx, &ly), hud_local(&lx2, &ly2), hud_local(&rx, &ry), hud_local(&rx2, &ry2);
-    if (lx > rx) {
+    bool flipped = lx > rx;
+    if (flipped) {
         // (the camera has the world's x turned round: whichever rail is on the screen's left)
         float a = lx, b2 = ly, c = lx2, d = ly2;
         lx = rx, ly = ry, lx2 = rx2, ly2 = ry2;
         rx = a, ry = b2, rx2 = c, ry2 = d;
     }
-    // (a highway that runs off the screen's top: seen as far as the top)
+    // how far up the highway is seen: its far end, or where it leaves the screen's top
+    float zvis = Z_FAR;
     if (ly2 < 0) {
         float k = ly / (ly - ly2);
+        zvis = Z_FAR * k;              // (near enough: the rail's screen line against its length)
         lx2 = lx + (lx2 - lx) * k, ly2 = 0;
         float k2 = ry / (ry - ry2);
         rx2 = rx + (rx2 - rx) * k2, ry2 = 0;
@@ -13462,38 +13496,35 @@ static void draw_hud_st(void)
     float hw = rx - lx;
     if (hw < 60)
         return;
-    // a point on a rail, f of the way up the highway as seen
-    #define RAIL_L(f, X, Y) (X = lx + (lx2 - lx) * (f), Y = ly + (ly2 - ly) * (f))
-    #define RAIL_R(f, X, Y) (X = rx + (rx2 - rx) * (f), Y = ry + (ry2 - ry) * (f))
-    float ax, ay, bx, by;
-    RAIL_L(0, ax, ay);
-    RAIL_L(0.6f, bx, by);
-    const float la[2] = {ax, ay}, lb[2] = {bx, by};
-    float mw = hw * 0.03f;
-    st_rail_meter(la, lb, -1, mw, G.rock, true, false);
-    RAIL_R(0, ax, ay);
-    RAIL_R(0.6f, bx, by);
-    const float ra[2] = {ax, ay}, rb[2] = {bx, by};
-    st_rail_meter(ra, rb, 1, mw, G.sp < 0 ? 0 : G.sp > 1 ? 1 : G.sp, false, G.sp_active);
-    // the plates
+    // the rails and their meters, in the highway's own space
+    st_rail(flipped ? 1 : -1, zvis, G.rock, true, false);
+    st_rail(flipped ? -1 : 1, zvis, G.sp < 0 ? 0 : G.sp > 1 ? 1 : G.sp, false, G.sp_active);
+    // a point f of the way up the left rail's outer edge as seen, and the highway's width there
+    #define AT(f, X, Y, W) do { float ox_, oy_, ex_, ey_; st_pt(flipped ? HALF_W + ST_RAIL_W : -HALF_W - ST_RAIL_W, zvis * (f), &ox_, &oy_); \
+        st_pt(flipped ? -HALF_W : HALF_W, zvis * (f), &ex_, &ey_); X = ox_, Y = oy_, W = fabsf(ex_ - ox_); } while (0)
+    // the plates (sized as Stage Tour's against the highway where they sit)
     double gap = G.score - G.shown_score;
     G.shown_score = gap < 1 ? G.score : G.shown_score + gap * 0.25 + 1;
-    float pw = hw * 0.34f, ph = hw * 0.062f;
-    float slope = (lx2 - lx) / (ly - ly2);                  // (the rail's lean: x across per y up)
     for (int row = 0; row < 2; row++) {
-        float px, py;
-        RAIL_L(row ? 0.69f : 0.81f, px, py);
-        float ex = px - mw - hw * (row ? 0.02f : 0.035f) - 6;
-        st_plate(ex, py, pw, ph, slope * ph, row, row ? (long)G.streak : (long)G.shown_score);
+        float px, py, w;
+        AT(row ? 0.62f : 0.76f, px, py, w);
+        float pw = w * 0.64f, ph = w * 0.112f;
+        if (pw > 220)
+            pw = 220, ph = 220 * 0.175f;
+        float a2x, a2y, w2;
+        AT(row ? 0.7f : 0.82f, a2x, a2y, w2);
+        float slope = (a2x - px) / (py - a2y > 1 ? py - a2y : 1);
+        st_plate(px - 6 - (row ? 0 : ph * 0.25f), py, pw, ph, slope * ph, row, row ? (long)G.streak : (long)G.shown_score);
     }
-    // the multiplier's dial: a thick grey bezel, a coloured arc round it filling with the streak to the next, a black
-    // face, the multiplier in LCD
+    // the multiplier's dial
     {
         int m = multiplier();
-        float px, py;
-        RAIL_L(0.48f, px, py);
-        float r = hw * 0.072f, cx = px - mw - r - hw * 0.05f, cy = py;
-        // the bezel: dark grey, a light rim, twelve segments round it lit with the streak towards the next
+        float px, py, w;
+        AT(0.42f, px, py, w);
+        float r = w * 0.125f;
+        if (r > 44)
+            r = 44;
+        float cx = px - r - w * 0.04f, cy = py;
         st_arc(cx, cy, r, r + 1.5f, 0, 6.2832f, RGBA(140, 145, 156, 230));
         st_arc(cx, cy, r * 0.66f, r, 0, 6.2832f, RGBA(52, 54, 62, 250));
         int per = 10, into = m >= 4 ? per : G.streak % per;
@@ -13515,8 +13546,7 @@ static void draw_hud_st(void)
         }
         font_draw(res.ui, "x", x0 + strlen(t) * dw * 1.3f, cy - dh * 0.1f, dh * 0.6f, lcd, ALIGN_LEFT);
     }
-    #undef RAIL_L
-    #undef RAIL_R
+    #undef AT
 }
 
 static void draw_hud(void)
