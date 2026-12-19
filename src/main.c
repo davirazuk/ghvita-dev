@@ -1982,6 +1982,24 @@ static void stm_frame(float x, float y, float w, float h, const char * title)
 
 // Stage Tour's button: a dark box with a hairline round it, its word centred in condensed capitals; the chosen one a
 // violet-navy gradient fading right, a light line round it
+// a value easing to its target over a few frames - a highlight gliding to the choice instead of jumping (the user:
+// "more animation"); one per slot. Back after a while away (another screen), it starts at the target
+static float glide(int slot, float target)
+{
+    static float cur[16];
+    static double seen[16] = {-1e9, -1e9, -1e9, -1e9, -1e9, -1e9, -1e9, -1e9, -1e9, -1e9, -1e9, -1e9, -1e9, -1e9, -1e9, -1e9};
+    slot &= 15;
+    if (now_s - seen[slot] > 0.25)
+        cur[slot] = target;
+    seen[slot] = now_s;
+    float k = 1 - expf(-(float)(gap_s > 0.1 ? 0.1 : gap_s) * 20);
+    cur[slot] += (target - cur[slot]) * k;
+    if (fabsf(target - cur[slot]) < 0.5f)
+        cur[slot] = target;
+    return cur[slot];
+}
+enum { GL_SONGS, GL_LOBBY, GL_OPTS, GL_OPTTAB, GL_MENU };
+
 static float stm_pop = 1;           // the chosen button's glow, brighter for a moment as the choice moves onto it
 
 static void stm_button(float x, float y, float w, float h, const char * text, bool on, float size)
@@ -2272,12 +2290,20 @@ static void main_menu(void)
             }
             stm_pop = 1;
         }
-        // the title row
+        // the title row (easing in as the choice changes: a short slide from the right, fading up)
         {
+            static int t_at = -1, t_open = -2;
+            static double t_t;
+            if (vat != t_at || open != t_open)
+                t_at = vat, t_open = open, t_t = now_s;
+            float tk = (float)((now_s - t_t) / 0.22);
+            tk = tk < 0 ? 0 : tk > 1 ? 1 : tk;
+            float tdx = 18 * (1 - tk) * (1 - tk);
+            int ta = (int)(255 * (0.25f + 0.75f * tk));
             char up[64];
             upper(up, sizeof(up), vl[vat]);
-            font_draw(res.display, up, rx0, c0 - 6, 46, WHITE, ALIGN_LEFT);
-            font_draw_fit(res.ui, vw[vat], rx0, c0 + 44, 15, rw, STC_INFO, ALIGN_LEFT);
+            font_draw(res.display, up, rx0 + tdx, c0 - 6, 46, RGBA(255, 255, 255, ta), ALIGN_LEFT);
+            font_draw_fit(res.ui, vw[vat], rx0 + tdx * 1.4f, c0 + 44, 15, rw, (STC_INFO & 0x00FFFFFFu) | ((uint32_t)ta << 24), ALIGN_LEFT);
             if (open < 0 && top_sub[vat] >= 0) {
                 float ix = rx0;
                 for (int k = 0; k < sub_n[top_sub[vat]]; k++) {
@@ -2305,7 +2331,11 @@ static void main_menu(void)
             if (cov > cw * 0.45f)
                 cov = cw * 0.45f;
             if (!cs) {
-                font_draw_fit(res.ui, card ? "No songs yet" : "Nothing played yet", x + 14, ty + 4, 15, cw - 28, RGBA(150, 158, 176, 255), ALIGN_LEFT);
+                // (nothing yet: the card laid out as a full one - a blank cover - so the two match)
+                gfx_rect(x + 13, ty - 1, cov + 2, cov + 2, RGBA(52, 60, 78, 255));
+                draw_cover(NULL, x + 14, ty, cov);
+                font_draw_fit(res.ui, card ? "No songs yet" : "Nothing played yet", x + 14 + cov + 12, ty + 2, 15, cw - cov - 40,
+                              RGBA(150, 158, 176, 255), ALIGN_LEFT);
                 continue;
             }
             Tex * th = thumb_get(cs);
@@ -5039,6 +5069,30 @@ static void song_list(void)
         int base = (int)floorf(scroll_px / 56);
         float frac = scroll_px - base * 56.0f;
         gfx_clip(0, 100, colx, rows * 56 + 4);
+        {
+            // the rows' boxes first, then the highlight gliding to the chosen one over them (it jumped), then what's
+            // in the rows
+            const float bx = fx + 14, bw = colx - fx - 28, bh = 50;
+            for (int r = 0; r <= rows && base + r < n; r++) {
+                if (base + r < 0)
+                    continue;
+                float y = 104 + r * 56 - frac;
+                gfx_rect(bx, y, bw, bh, RGBA(46, 51, 64, 255));
+                gfx_rect_grad(bx + 1, y + 1, bw - 2, bh - 2, RGBA(25, 28, 37, 255), RGBA(15, 17, 23, 255));
+            }
+            if (n) {
+                float y = 104 + glide(GL_SONGS, pos * 56.0f) - scroll_px;
+                const float q[4][3] = {{bx, y, 0}, {bx + bw, y, 0}, {bx + bw, y + bh, 0}, {bx, y + bh, 0}};
+                const float uv[4][2] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
+                const uint32_t cc[4] = {STC_SEL_L, STC_SEL_R, STC_SEL_R, STC_SEL_L};
+                gfx_tex(NULL);
+                gfx_quad(q, uv, cc);
+                gfx_rect_grad(bx + 1, y + 1, bw - 2, bh / 2, RGBA(255, 255, 255, 26), RGBA(255, 255, 255, 4));
+                uint32_t e = STC_EDGE;
+                gfx_rect(bx, y, bw, 1, e), gfx_rect(bx, y + bh - 1, bw, 1, e), gfx_rect(bx, y, 1, bh, e), gfx_rect(bx + bw - 1, y, 1, bh, e);
+                gfx_rect(bx + 4, y + 6, 3, bh - 12, STC_TICK);
+            }
+        }
         for (int r = 0; r <= rows && base + r < n; r++) {
             if (base + r < 0)
                 continue;
@@ -5048,18 +5102,6 @@ static void song_list(void)
             bool on = base + r == pos;
             if (y > 90 && y + 54 < 104 + rows * 56 + 14 && !del_ask)
                 tap_item(bx, y, bw, bh, base + r - pos);
-            if (on) {
-                const float q[4][3] = {{bx, y, 0}, {bx + bw, y, 0}, {bx + bw, y + bh, 0}, {bx, y + bh, 0}};
-                const float uv[4][2] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
-                const uint32_t cc[4] = {STC_SEL_L, STC_SEL_R, STC_SEL_R, STC_SEL_L};
-                gfx_tex(NULL);
-                gfx_quad(q, uv, cc);
-                uint32_t e = STC_EDGE;
-                gfx_rect(bx, y, bw, 1, e), gfx_rect(bx, y + bh - 1, bw, 1, e), gfx_rect(bx, y, 1, bh, e), gfx_rect(bx + bw - 1, y, 1, bh, e);
-            } else {
-                gfx_rect(bx, y, bw, bh, RGBA(44, 49, 61, 255));
-                gfx_rect(bx + 1, y + 1, bw - 2, bh - 2, RGBA(17, 19, 26, 255));
-            }
             Tex * th = thumb_get(x);
             float tx = bx + 6, ty = y + 5, ts = bh - 10;
             gfx_rect(tx - 1, ty - 1, ts + 2, ts + 2, RGBA(60, 68, 86, 255));
@@ -5498,6 +5540,13 @@ static void draw_select(const Song * s, bool loading)
     int nm = lobby_step == LS_MEMBER ? lobby_members(member_for(sel_part), mem, 256) : 0;
     int parts[PART_COUNT];
     lobby_parts(s, parts);
+    if (ui_new()) {
+        // the rows' backgrounds, then the highlight gliding to the choice (it jumped); a slot of its own each step
+        for (int k = top; k < n && k < top + rows; k++)
+            gfx_round_rect(ppx + 8, ly + (k - top) * rh, pw - 16, rh - 3, 6, RGBA(255, 255, 255, 14), RGBA(255, 255, 255, 8));
+        if (lobby_idx >= top && lobby_idx < top + rows)
+            select_bar(ppx + 8, ly + glide(8 + (lobby_step & 7), (float)(lobby_idx - top) * rh), pw - 16, rh - 3, WHITE);
+    }
     for (int k = top; k < n && k < top + rows; k++) {
         float y = ly + (k - top) * rh;
         bool on = k == lobby_idx, dim = false;
@@ -5527,15 +5576,21 @@ static void draw_select(const Song * s, bool loading)
             stars = b->score ? b->stars : 0;
         }
         tap_item(ppx + 8, y, pw - 16, rh - 3, k - lobby_idx);
-        if (on && ui_new())
-            select_bar(ppx + 8, y, pw - 16, rh - 3, WHITE);
+        if (ui_new())
+            ;                           // (drawn above: the backgrounds and the gliding highlight)
         else if (on) {
             float b = 0.85f + 0.15f * sinf((float)now_s * 4);
             gfx_round_rect(ppx + 8, y, pw - 16, rh - 3, 6, RGBA(255, 190, 70, (int)(255 * b)), RGBA(225, 130, 30, (int)(255 * b)));
         } else
             gfx_round_rect(ppx + 8, y, pw - 16, rh - 3, 6, RGBA(255, 255, 255, 14), RGBA(255, 255, 255, 8));
-        font_draw_fit(res.ui, label, ppx + 20, y + 3, 19, value[0] || stars >= 0 ? pw - 130 : pw - 40,
-                      on ? (ui_new() ? WHITE : RGBA(24, 14, 4, 255)) : dim ? RGBA(95, 92, 88, 255) : RGBA(232, 232, 238, 255), ALIGN_LEFT);
+        if (ui_new()) {
+            char lu[96];
+            upper(lu, sizeof(lu), label);
+            font_draw_fit(res.display, lu, ppx + 20, y + 2, 21, value[0] || stars >= 0 ? pw - 130 : pw - 40,
+                          on ? WHITE : dim ? RGBA(95, 98, 108, 255) : RGBA(222, 226, 236, 255), ALIGN_LEFT);
+        } else
+            font_draw_fit(res.ui, label, ppx + 20, y + 3, 19, value[0] || stars >= 0 ? pw - 130 : pw - 40,
+                          on ? RGBA(24, 14, 4, 255) : dim ? RGBA(95, 92, 88, 255) : RGBA(232, 232, 238, 255), ALIGN_LEFT);
         if (value[0])
             font_draw_fit(res.ui, value, ppx + pw - 20, y + 3, 19, 100, on ? (ui_new() ? WHITE : RGBA(24, 14, 4, 255)) : RGBA(255, 210, 120, 255),
                           ALIGN_RIGHT);
@@ -8394,11 +8449,10 @@ static void options_screen(void)
         tap_btn(rx + rw * 0.65f, 98, rw * 0.35f, 38, BTN_R);
     } else {
         // the categories: the current one lit, L / R (or a tap) between them
+        select_bar(24, 106 + glide(GL_OPTTAB, opt_tab * 33.0f) - 3, 190, 31, WHITE);     // (gliding to the tab)
         for (int i = 0; i < OPT_TABS; i++) {
             bool cur = i == opt_tab;
             float y = 106 + i * 33;
-            if (cur)
-                select_bar(24, y - 3, 190, 31, WHITE);
             tap_btn(24, y - 3, 190, 31, i < opt_tab ? BTN_L : i > opt_tab ? BTN_R : 0);
             font_draw(res.ui, opt_tab_names[i], 40, y + 2, 19, cur ? RGBA(255, 240, 200, 255) : RGBA(200, 178, 150, 255), ALIGN_LEFT);
         }
@@ -8412,6 +8466,11 @@ static void options_screen(void)
         opt_top = menu_index;
     if (menu_index >= opt_top + ROWS)
         opt_top = menu_index - ROWS + 1;
+    if (menu_index >= opt_top && menu_index < opt_top + ROWS && menu_index < count) {
+        // the chosen row's highlight, gliding to it (under every row's words)
+        float gy = row0 + glide(GL_OPTS, menu_index * pitch) - opt_top * pitch;
+        select_bar(rx, gy - 3, rw, pitch + 2, WHITE);
+    }
     for (int r = 0; r < ROWS && opt_top + r < count; r++) {
         int i = items[opt_top + r];
         char name[48], value[48];
@@ -8429,8 +8488,6 @@ static void options_screen(void)
         }
         // a tap on another row only chooses it: its value changes by the arrows (or a tap on it once chosen)
         tap_pick(rx, y - 3, rw, pitch, opt_top + r - menu_index);
-        if (on)
-            select_bar(rx, y - 3, rw, pitch + 2, WHITE);
         uint32_t c = on ? RGBA(255, 235, 175, 255) : RGBA(230, 210, 185, 255);
         // (upright: the name kept to the row's left part, the value to its right)
         font_draw_fit(res.ui, name, rx + (up ? 30 : 16), ty + 1, up ? 26 : 23, up ? rw * 0.5f - 34 : 330, c, ALIGN_LEFT);

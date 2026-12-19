@@ -2838,3 +2838,8 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
   Star Power's slot a five-pointed STAR, dim till ready, lit blue-white with a glow. No spine: the score plate's slanted
   end runs on to the board's own edge (IN_X), the streak plate's onto the meter's frame (EDGE_X), as Stage Tour's. The
   meter frames thicker (0.06) and bevelled: bright outer chamfer, face, dark inner lip.
+- Menus, more time (user picked all screens; "look/polish, alignment/spacing, more animation"): glide() (main.c) eases
+  a highlight to the choice (snaps when a screen comes back after 0.25 s); used by the song list (three layers: row
+  boxes, the gliding highlight with a gold mark, the rows' contents), GET READY's list (a slot per step; its labels in
+  the display face, capitals), Options' tab column and rows (the highlight drawn before the rows' words). The main
+  menu's title row eases in (slide + fade) as the choice changes; an empty LAST PLAYED card laid out as a full one.
