@@ -11510,16 +11510,23 @@ static void draw_highway(void)
         float d = classic ? (measure ? 0.26f : 0.13f) : measure ? 0.07f : 0.045f;
         uint32_t col = with_alpha(classic ? (measure ? RGBA(235, 235, 245, 255) : RGBA(190, 185, 200, 170))
                                           : measure ? RGBA(215, 210, 225, 230) : RGBA(170, 165, 185, 140), fade(z));
+        if (st_look())          // (Stage Tour's: a clear light bar at each bar, the beats faint)
+            col = with_alpha(measure ? RGBA(150, 154, 166, 255) : RGBA(110, 112, 122, 120), fade(z));
         flat(-HALF_W + 0.05f, HALF_W - 0.05f, z - d / 2, z + d / 2, 0.005f, measure ? bar_l : bar_m, 0, 1, col, col);
     }
     draw_hit_window();
     // the strings: coiled wire hooked on the back of each cup, fading off up the neck; a struck one rings in its colour
     const Sprite * wire = atlas_get(res.game, "string");
+    if (st_look()) {
+        // Stage Tour's ledge across the board in front of its keys: a dark groove, lit along its far edge
+        flat(-HALF_W, HALF_W, -0.86f, -0.78f, 0.006f, NULL, 0, 1, RGBA(18, 18, 22, 230), RGBA(18, 18, 22, 230));
+        flat(-HALF_W, HALF_W, -0.78f, -0.76f, 0.007f, NULL, 0, 1, RGBA(130, 134, 146, 200), RGBA(130, 134, 146, 200));
+    }
     for (int l = 0; st_look() && l + 1 < G.lanes; l++) {
         // Arcade: no strings (nothing's strummed), thin lines between the lanes as Stage Tour's board has
         float x = (lane_x(l) + lane_x(l + 1)) / 2;
-        flat(x - 0.012f, x + 0.012f, 0.2f, Z_FAR, 0.006f, NULL, 0, 1, with_alpha(RGBA(90, 90, 98, 255), 0.8f),
-             with_alpha(RGBA(90, 90, 98, 255), 0));
+        flat(x - 0.008f, x + 0.008f, 0.2f, Z_FAR, 0.006f, NULL, 0, 1, with_alpha(RGBA(80, 80, 88, 255), 0.22f),
+             with_alpha(RGBA(80, 80, 88, 255), 0));     // (barely there: Stage Tour's board has hardly any)
     }
     for (int l = 0; l < G.lanes && !st_look(); l++) {
         float x = lane_x(l);
@@ -11654,7 +11661,7 @@ static const Sprite * st_pad(int c, bool lit)
                                 // key face inside that; its front edge showing as a darker lip below; pressed, the face fills
                                 // with the colour, bright in the middle
                                 float fx = x + (sx + 0.5f) / 4, fy = y + (sy + 0.5f) / 4;
-                                float hx = 62, hy = 27, r = 20, cy0 = 30;
+                                float hx = 62, hy = 27, r = 24, cy0 = 30;
                                 float qx = fabsf(fx - 64) - (hx - r), qy = fabsf(fy - cy0) - (hy - r);
                                 float out = sqrtf(fmaxf(qx, 0) * fmaxf(qx, 0) + fmaxf(qy, 0) * fmaxf(qy, 0)) + fminf(fmaxf(qx, qy), 0) - r;
                                 // the lip: the same shape 5 lower, seen under it
@@ -11714,7 +11721,8 @@ static void draw_cups(bool caps)
             bool held = G.held & (1 << l);
             const Sprite * pad = st_pad(lane_art(l), held);
             if (pad && (!caps || held))
-                lay_cup(lane_x(l), caps ? 0.02f : 0.015f, 0, 1.0f, 1.3f, pad, WHITE);
+                lay(lane_x(l), caps ? 0.02f : 0.015f, 0, 0.84f, 1.05f, pad, WHITE);   // (a tile, the board between them; whole - lay_cup
+                                                                            // cut its top bezel off, as it does World Tour's arch)
         }
         return;
     }

@@ -2668,3 +2668,6 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
   cinematic frame (dark top, foot and sides) and a warm stage light low left; the gold wedge with a soft bloom; GET
   READY on World Tour's leather panels (each style's panel()), the player's slot red and gold; the main menu on
   menu_back in both styles.
+- Stage Tour look's keys: tiles 0.84 of a lane with the board between them (they had filled the lanes, one long bar),
+  rounder (r 24), drawn whole with lay() (lay_cup cut their top bezel off, as it does World Tour's arch); a ledge
+  across the board in front of them; lane lines barely there (its board has hardly any); the bars' lines clearer.
