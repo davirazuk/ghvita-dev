@@ -2682,9 +2682,3 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
   the right one stops just over its meter, both with light end caps (st_rail's ztop, st_z_at); the plates' slanted right
   ends sit on the rail's outer lip (EDGE_X at the plate's bottom, no gap); the dial hangs off the rail on a short
   gunmetal arm. Checked at 2560x1600 on both highway looks.
-- Stage Tour HUD, second pass ("no you didnt do it right it looks bad"), compared side by side with recording frames
-  at 2560x1600: the rail is raised (a dark outer wall drops below it), wider (ST_RAIL_W 0.3) and the meter fills it as
-  solid bars with fine seams, unlit ones dark grey; Stage Power lights orange while on (teal otherwise); the small
-  teal paw sits in the left rail's slot as Stage Tour's does; plates with rounded left ends and a thin grey edge; the
-  dial sits against the rail with no arm, its LCD in the current multiplier's colour (1x white, 2x lime, 3x pink, 4x
-  blue, Stage Power orange) and its segment ring filling in the next one's.
