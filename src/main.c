@@ -259,6 +259,7 @@ static void menu_back(uint32_t col);
 
 // the buttons' bar's back: World Tour's riveted leather strip (from the player's disc), else a dark fade
 static bool ui_new(void);
+static bool tour_flat;
 static void help_bar_back(void)
 {
     if (ui_new()) {
@@ -842,9 +843,10 @@ static float btn_glyph(const char * name, float x, float y, float h)
 }
 
 // the new look (Options > Screen > Menu style): Stage Tour's clean layout with modern Guitar Hero's big titles
+// (tour_flat: the Tour's screens, Stage Tour's flat look whatever the menus' - rogue.inc)
 static bool ui_new(void)
 {
-    return cfg.ui_style == 2;           // (0 and 1: Classic - the new look was turned down: "you messed up even more")
+    return cfg.ui_style == 2 || tour_flat;           // (0 and 1: Classic - the new look was turned down: "you messed up even more")
 }
 
 static void banner(const char * text)

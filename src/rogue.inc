@@ -615,16 +615,6 @@ static void rogue_enter(void)
 
 // ---------------------------------------------------------------------------------------------- the run's screens
 
-// the run's cards: dark, rounded, a soft shadow; the chosen one lifted, lit and edged in Stage Dive's gold
-static void run_card(float x, float y, float w, float h, bool on)
-{
-    if (on) {
-        float b = 0.85f + 0.15f * sinf((float)now_s * 4);
-        gfx_card(x, y - 2, w, h, 8, RGBA(70, 52, 30, 245), RGBA(40, 26, 18, 245), RGBA(255, 200, 80, (int)(255 * b)));
-        gfx_round_rect(x + 2, y, 5, h - 4, 2, RGBA(255, 215, 110, 255), RGBA(230, 120, 40, 255));
-    } else
-        gfx_card(x, y, w, h, 8, RGBA(30, 30, 36, 232), RGBA(16, 16, 20, 232), RGBA(255, 255, 255, 28));
-}
 
 // a pedal's badge: a round icon in its kind's colour (score red, crowd green, Star Power blue, timing violet, risk
 // orange) with its initial
@@ -642,79 +632,242 @@ static void run_badge(float cx, float cy, float r, int pd)
     font_draw_shadow(res.title, in, cx, cy - r * 0.75f, r * 1.5f, WHITE, ALIGN_CENTER);
 }
 
-static void run_draw_pedals(float x, float y)
+
+
+// ---- Stage Tour's look for the Tour (from its own screens): a navy patterned back, one slate panel split in columns
+// by hairlines, headers with a blue bar in condensed capitals, dark slate buttons, the chosen one a navy-violet
+// gradient edged in light
+#define ST_PANEL RGBA(24, 29, 40, 246)
+#define ST_LINE RGBA(52, 60, 80, 255)
+#define ST_DIM RGBA(150, 156, 172, 255)
+
+static const char * tup(const char * in)
 {
-    font_draw(res.ui, "PEDALS", x, y, 18, RGBA(200, 195, 185, 255), ALIGN_LEFT);
-    for (int k = 0; k < RUN_SLOTS; k++) {
-        float py = y + 24 + k * 44;
-        run_card(x, py, 300, 40, false);
-        int pd = run.pedal[k];
-        run_badge(x + 22, py + 20, 13, pd);
-        if (pd < 0) {
-            font_draw(res.ui, k == 0 ? "-" : "empty slot", x + 44, py + 10, 17, RGBA(120, 120, 125, 255), ALIGN_LEFT);
-            continue;
+    static char buf[4][160];
+    static int at;
+    char * o = buf[at++ & 3];
+    upper(o, 160, in);
+    return o;
+}
+
+static void st_hgrad(float x, float y, float w, float h, uint32_t l, uint32_t r)
+{
+    gfx_tex(NULL);
+    const float q[4][3] = {{x, y, 0}, {x + w, y, 0}, {x + w, y + h, 0}, {x, y + h, 0}};
+    const float uv[4][2] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
+    const uint32_t c[4] = {l, r, r, l};
+    gfx_quad(q, uv, c);
+}
+
+static void st_back(void)
+{
+    // the menu's art sunk deep into navy: a pattern under the panel, as Stage Tour's paisley
+    draw_background(res.bg_menu, RGBA(34, 48, 78, 255));
+    gfx_rect_grad(0, 0, SCREEN_W, SCREEN_H, RGBA(14, 22, 38, 150), RGBA(8, 12, 22, 200));
+}
+
+static void st_frame(float x, float y, float w, float h)
+{
+    gfx_rect(x - 1, y - 1, w + 2, h + 2, RGBA(0, 0, 0, 120));
+    gfx_rect(x, y, w, h, ST_PANEL);
+    gfx_rect(x, y, w, 1, RGBA(70, 80, 104, 255));
+}
+
+static void st_vline(float x, float y, float h)
+{
+    gfx_rect(x, y, 1, h, ST_LINE);
+}
+
+static void st_hline(float x, float y, float w)
+{
+    gfx_rect(x, y, w, 1, ST_LINE);
+}
+
+// a header: the blue bar, the title in capitals, a hairline under it
+static void st_head(float x, float y, float w, const char * text)
+{
+    gfx_rect(x + 14, y + 12, 4, 26, RGBA(70, 150, 255, 255));
+    font_draw(res.ui, tup(text), x + 28, y + 10, 26, WHITE, ALIGN_LEFT);
+    st_hline(x, y + 48, w);
+}
+
+// words wrapped to max_w, each line centred on cx
+static void st_wrap(const char * text, float cx, float y, float size, float max_w, uint32_t col)
+{
+    char line[200] = "", word[80];
+    const char * p = text;
+    while (*p) {
+        int n = 0;
+        while (*p == ' ')
+            p++;
+        while (*p && *p != ' ' && n < 79)
+            word[n++] = *p++;
+        word[n] = 0;
+        if (!n)
+            break;
+        char test[200];
+        snprintf(test, sizeof(test), "%s%s%s", line, line[0] ? " " : "", word);
+        if (line[0] && font_width(res.ui, test, size) > max_w) {
+            font_draw(res.ui, line, cx, y, size, col, ALIGN_CENTER);
+            y += size * 1.3f;
+            snprintf(line, sizeof(line), "%s", word);
+        } else
+            snprintf(line, sizeof(line), "%s", test);
+    }
+    if (line[0])
+        font_draw(res.ui, line, cx, y, size, col, ALIGN_CENTER);
+}
+
+static void st_btn(float x, float y, float w, float h, bool on)
+{
+    if (on) {
+        float b = 0.9f + 0.1f * sinf((float)now_s * 4);
+        st_hgrad(x, y, w, h, RGBA((int)(84 * b), (int)(84 * b), (int)(150 * b), 255), RGBA(38, 42, 78, 255));
+        gfx_rect(x, y, w, 1, RGBA(210, 214, 245, 255));
+        gfx_rect(x, y + h - 1, w, 1, RGBA(210, 214, 245, 255));
+        gfx_rect(x, y, 1, h, RGBA(210, 214, 245, 255));
+        gfx_rect(x + w - 1, y, 1, h, RGBA(210, 214, 245, 255));
+    } else
+        gfx_rect(x, y, w, h, RGBA(32, 37, 50, 255));
+}
+
+static void st_star(float x, float y, float size)
+{
+    gfx_sprite(atlas_get(res.hud, "hud_star_gold"), x, y, size, size, WHITE);
+}
+
+// a price or a count with its star, its right end at x
+static void st_cost(float x, float y, int n, float size, bool afford)
+{
+    char t[16];
+    snprintf(t, sizeof(t), "%d", n);
+    font_draw(res.ui, t, x, y, size, afford ? WHITE : RGBA(200, 100, 90, 255), ALIGN_RIGHT);
+    st_star(x - font_width(res.ui, t, size) - size - 4, y + size * 0.05f, size);
+}
+
+// the run's fifteen shows, Stage Tour's way: a row of tiles, the set's number over each three, the boss's marked;
+// played ones lit, the next outlined
+static void st_shows(float x, float y)
+{
+    int at = run.endless ? 15 : run.set * 3 + run.song;
+    for (int k = 0; k < 15; k++) {
+        float tx = x + k * 26 + (k / 3) * 8, w = 22, h = 40;
+        bool done = k < at, now = k == at;
+        if (k % 3 == 1) {
+            char n[4];
+            snprintf(n, sizeof(n), "%d", k / 3 + 1);
+            font_draw(res.ui, n, tx + w / 2, y - 22, 14, k / 3 == run.set ? WHITE : ST_DIM, ALIGN_CENTER);
         }
-        char nm[64];
-        snprintf(nm, sizeof(nm), "%s%s", rpedal[pd].name, run.plevel[k] >= 3 ? "  III" : run.plevel[k] == 2 ? "  II" : "");
-        font_draw_fit(res.ui, nm, x + 44, py + 2, 18, 250, k == 0 ? RGBA(255, 215, 120, 255) : WHITE, ALIGN_LEFT);
-        char t[120];
-        snprintf(t, sizeof(t), "%s%s%s", rpedal[pd].up, rpedal[pd].down[0] ? ", but " : "", rpedal[pd].down);
-        font_draw_fit(res.ui, t, x + 44, py + 21, 13, 248, RGBA(190, 190, 195, 255), ALIGN_LEFT);
+        gfx_rect(tx, y, w, h, done ? RGBA(235, 238, 245, 255) : RGBA(34, 40, 54, 255));
+        // (a guitar's outline in it: the body, the neck, the head)
+        uint32_t g = done ? RGBA(24, 29, 40, 255) : now ? RGBA(200, 205, 225, 255) : RGBA(58, 66, 86, 255);
+        gfx_round_rect(tx + 4, y + 24, 14, 12, 6, g, g);        // (the lower bout)
+        gfx_round_rect(tx + 6, y + 18, 10, 9, 4, g, g);         // (the upper bout)
+        gfx_rect(tx + 10, y + 5, 2, 15, g);                     // (the neck)
+        gfx_rect(tx + 9, y + 2, 4, 4, g);                       // (the head)
+        gfx_rect(tx + 8, y + 29, 6, 2, done ? RGBA(235, 238, 245, 255) : RGBA(34, 40, 54, 255));   // (the bridge)
+        if (k % 3 == 2)
+            gfx_rect(tx, y + h + 3, w, 3, done ? RGBA(255, 200, 70, 255) : RGBA(200, 50, 40, 255));     // (the boss's)
+        if (now) {
+            gfx_rect(tx - 2, y - 2, w + 4, 2, WHITE), gfx_rect(tx - 2, y + h, w + 4, 2, WHITE);
+            gfx_rect(tx - 2, y, 2, h, WHITE), gfx_rect(tx + w, y, 2, h, WHITE);
+        }
     }
 }
 
-static void run_header(void)
+// the radar with its axes named, and the rating as a bar of segments
+static void st_radar(float cx, float cy, float r, const float v[5], float rating)
 {
-    char t[160];
-    snprintf(t, sizeof(t), "%s   %s %s", rsize_name[run.size],
-             run.arcade ? (run.arcade == 2 ? "Arcade 5-Lane" : "Arcade 4-Lane") : part_name(run.part), diff_name(run.diff));
-    font_draw_fit(res.ui, t, SCREEN_W - 24, 30, 20, 520, RGBA(220, 215, 205, 255), ALIGN_RIGHT);
+    static const char * const ax[5] = {"DENSITY", "PEAK", "LONG NOTES", "CHORDS", "RHYTHMS"};
+    draw_radar(cx, cy, r, v);
+    for (int k = 0; k < 5; k++) {
+        float a = -1.5708f + k * 1.2566f;
+        float lx = cx + cosf(a) * (r + 14), ly = cy + sinf(a) * (r + 12) - 7;
+        font_draw(res.ui, ax[k], lx, ly, 12, ST_DIM, cosf(a) > 0.3f ? ALIGN_LEFT : cosf(a) < -0.3f ? ALIGN_RIGHT : ALIGN_CENTER);
+    }
+    float bx = cx - 80, by = cy + r + 26;
+    for (int k = 0; k < 16; k++) {
+        bool lit = rating / 10 * 16 > k;
+        gfx_rect(bx + k * 8, by, 5, 16, lit ? RGBA(90, 150, 255, 255) : RGBA(44, 52, 70, 255));
+    }
+    char t[8];
+    snprintf(t, sizeof(t), "%.1f", rating);
+    gfx_rect(bx + 132, by - 2, 34, 20, RGBA(44, 52, 70, 255));
+    font_draw(res.ui, t, bx + 149, by, 15, WHITE, ALIGN_CENTER);
+}
+
+// the top line of a run's screens: the show, the score, the stars; the challenge and the instrument at the right
+static void st_runline(float x, float y, float w)
+{
+    char t[96];
+    if (run.endless)
+        snprintf(t, sizeof(t), "ENDLESS  SET %d", run.set + 1);
+    else
+        snprintf(t, sizeof(t), "SHOW %d/15", run.set * 3 + run.song + 1);
+    font_draw(res.ui, t, x + 16, y, 16, WHITE, ALIGN_LEFT);
+    float tx = x + 30 + font_width(res.ui, t, 16);
+    gfx_sprite(atlas_get(res.hud, "hud_star_on"), tx, y, 0, 0, WHITE);
+    snprintf(t, sizeof(t), "%ld", run.score_total);
+    font_draw(res.ui, "SCORE", tx, y + 2, 12, ST_DIM, ALIGN_LEFT);
+    font_draw(res.ui, t, tx + 44, y, 16, WHITE, ALIGN_LEFT);
+    tx += 60 + font_width(res.ui, t, 16);
+    st_star(tx, y, 17);
     snprintf(t, sizeof(t), "%d", run.stars);
-    font_draw_shadow(res.title, t, SCREEN_W - 50, 56, 34, RGBA(255, 215, 80, 255), ALIGN_RIGHT);
-    if (run.score_total) {
-        snprintf(t, sizeof(t), "Tour score %ld", run.score_total);
-        font_draw(res.ui, t, SCREEN_W - 140, 66, 16, RGBA(200, 230, 255, 255), ALIGN_RIGHT);
-    }
-    gfx_sprite(atlas_get(res.hud, "hud_star_gold"), SCREEN_W - 44, 60, 28, 28, WHITE);
-    // the run's road: five sets, three songs each, where you are
-    // (a line through them, gold as far as the run's got; dots for songs, a ringed badge for each boss)
-    {
-        int at = run.endless ? 15 : run.set * 3 + run.song;
-        gfx_round_rect(380, 84, 13 * 30 + 6, 4, 2, RGBA(70, 70, 78, 255), RGBA(50, 50, 56, 255));
-        float gx = at >= 14 ? 13 * 30 + 6 : at * 30.0f;
-        gfx_round_rect(380, 84, gx, 4, 2, RGBA(255, 215, 110, 255), RGBA(230, 150, 50, 255));
-    }
-    for (int st = 0; st < RUN_SETS; st++)
-        for (int sg = 0; sg < 3; sg++) {
-            float x = 383 + (st * 3 + sg) * 30, y = 86;
-            int idx = st * 3 + sg, at = run.endless ? 99 : run.set * 3 + run.song;
-            bool done = idx < at, now = idx == at;
-            float r = sg == 2 ? 10 : 6;
-            uint32_t c = done ? RGBA(255, 205, 80, 255) : now ? WHITE : RGBA(70, 70, 78, 255);
-            if (now) {
-                const Sprite * glow = atlas_get(res.game, "glow");
-                gfx_blend(BLEND_ADD);
-                gfx_sprite(glow, x - 18, y - 18, 36, 36, RGBA(255, 220, 140, 150));
-                gfx_blend(BLEND_ALPHA);
-            }
-            gfx_round_rect(x - r - 2, y - r - 2, r * 2 + 4, r * 2 + 4, r + 2, RGBA(0, 0, 0, 200), RGBA(0, 0, 0, 200));
-            gfx_round_rect(x - r, y - r, r * 2, r * 2, r, c, c);
-            if (sg == 2)
-                gfx_round_rect(x - r + 3, y - r + 3, r * 2 - 6, r * 2 - 6, r - 3, done ? RGBA(150, 90, 20, 255) : RGBA(190, 35, 30, 255),
-                               done ? RGBA(120, 70, 15, 255) : RGBA(120, 20, 20, 255));
+    font_draw(res.ui, t, tx + 22, y, 16, WHITE, ALIGN_LEFT);
+    snprintf(t, sizeof(t), "%s", tup(rsize_name[run.size]));
+    char *par = strchr(t, '(');
+    if (par && par > t)
+        par[-1] = 0;
+    font_draw(res.ui, t, x + w - 16, y - 6, 13, RGBA(120, 220, 140, 255), ALIGN_RIGHT);
+    font_draw(res.ui, tup(run.arcade ? (run.arcade == 2 ? "Arcade 5-Lane" : "Arcade 4-Lane") : part_name(run.part)), x + w - 16, y + 9, 13,
+              WHITE, ALIGN_RIGHT);
+    font_draw(res.ui, tup(diff_name(run.diff)), x + w - 16, y + 23, 13, ST_DIM, ALIGN_RIGHT);
+}
+
+// the pedalboard as an inventory column: a badge, the name, its level
+static void st_inventory(float x, float y, float w)
+{
+    font_draw(res.ui, "PEDALS", x + w / 2, y, 22, ST_DIM, ALIGN_CENTER);
+    for (int k = 0; k < RUN_SLOTS; k++) {
+        float py = y + 40 + k * 48;
+        int pd = run.pedal[k];
+        if (pd < 0) {
+            gfx_round_rect(x + 30, py + 6, 26, 26, 13, RGBA(44, 52, 70, 255), RGBA(44, 52, 70, 255));
+            font_draw(res.ui, "+", x + 43, py + 7, 20, RGBA(90, 100, 124, 255), ALIGN_CENTER);
+            continue;
         }
+        run_badge(x + 43, py + 19, 14, pd);
+        char nm[64];
+        snprintf(nm, sizeof(nm), "%s%s", tup(rpedal[pd].name), run.plevel[k] >= 3 ? "  III" : run.plevel[k] == 2 ? "  II" : "");
+        font_draw_fit(res.ui, nm, x + 66, py + 2, 17, w - 80, k == 0 ? RGBA(255, 215, 120, 255) : RGBA(215, 220, 232, 255), ALIGN_LEFT);
+        font_draw_fit(res.ui, k == 0 ? "Signature" : rpedal[pd].up, x + 66, py + 22, 12, w - 80, ST_DIM, ALIGN_LEFT);
+    }
+    float cy = y + 40 + RUN_SLOTS * 48 + 4;
+    static const char * const cn[4] = {"Encore Shield", "", "", "Second Wind"};
+    for (int c = 0; c < 4; c++)
+        if ((c == 0 || c == 3) && run.cons[c]) {
+            char t[48];
+            snprintf(t, sizeof(t), "%s x%d", tup(cn[c]), run.cons[c]);
+            font_draw(res.ui, t, x + 30, cy, 14, RGBA(140, 200, 255, 255), ALIGN_LEFT);
+            cy += 20;
+        }
+    if (run.hype)
+        font_draw(res.ui, "HYPE: FULL STAR POWER", x + 30, cy, 14, RGBA(140, 200, 255, 255), ALIGN_LEFT);
 }
 
 static void rogue_screen(void)
 {
     gfx_begin(0, 0, 0);
     gfx_2d();
-    menu_back(RGBA(150, 150, 150, 255));
-    banner("TOUR");
+    tour_flat = true;
+    thumb_loads = 0;                    // (one cover a frame may load here too: the list resets it only on its own screen)
+    st_back();
     char t[200];
+    // (the panel all the Tour's screens sit in)
+    const float PX = 16, PY = 14, PW = SCREEN_W - 32, PH = 474;
+    st_frame(PX, PY, PW, PH);
     if (run.view == 2 || run.view == 4) {
         // setting a run up: the Tour Size, the instrument, the difficulty, then the Signature from three
-        static const char * const step_title[4] = {"Tour challenge: how hard the run is", "Instrument", "Difficulty", "Signature pedal"};
         int step = run.view == 4 ? 3 : run.setup_step;
         int n = step == 0 ? 4 : step == 1 ? PART_COUNT + 2 : step == 2 ? DIFF_COUNT : 3;
         if (repeat & (BTN_UP | BTN_DOWN)) {
@@ -725,7 +878,7 @@ static void rogue_screen(void)
             ui_sound(SND_UI_BACK);
             if (step == 0) {
                 go(S_MAIN);
-                gfx_end();
+                tour_flat = false, gfx_end();
                 return;
             }
             run.view = 2;
@@ -770,47 +923,82 @@ static void rogue_screen(void)
                 run_save();
             }
         }
-        panel(150, 110, 660, 360);
-        font_draw_shadow(res.title, step_title[step], SCREEN_W / 2, 122, 34, RGBA(255, 220, 140, 255), ALIGN_CENTER);
+        st_head(PX, PY, PW, step == 3 ? "Choose your Signature" : "New Tour");
         static const char * const size_what[4] = {"The crowd's patient, goals are easy, an Encore Shield to start",
                                                   "Bosses bring a debuff, the crowd turns 15% faster",
                                                   "Every song a debuff, bosses two, the crowd 30% faster",
                                                   "Bosses three debuffs, Sudden Death from the start, the crowd 50% faster"};
+        static const char * const step_name[4] = {"Challenge", "Instrument", "Difficulty", "Signature"};
+        // the steps across the top of the left column
+        for (int k = 0; k < 4; k++) {
+            float sx = PX + 24 + k * 118;
+            font_draw(res.ui, tup(step_name[k]), sx, PY + 62, 14, k == step ? WHITE : k < step ? RGBA(120, 220, 140, 255) : ST_DIM, ALIGN_LEFT);
+            gfx_rect(sx, PY + 82, 104, 3, k == step ? RGBA(70, 150, 255, 255) : k < step ? RGBA(120, 220, 140, 255) : ST_LINE);
+        }
+        st_vline(PX + 500, PY + 49, PH - 49);
+        static const char * const ask[4] = {"How hard a tour?", "Choose your instrument...", "Choose your difficulty...",
+                                            "Choose your Signature..."};
+        font_draw(res.ui, tup(ask[step]), PX + 250, PY + 100, 26, WHITE, ALIGN_CENTER);
+        float rh = step == 1 ? 30 : 48, ry = PY + 144;
         for (int i = 0; i < n && i < 9; i++) {
-            float y = 172 + i * (step == 1 ? 30 : 40);
+            float y = ry + i * (rh + (step == 1 ? 4 : 6));
             bool on = i == run.row;
-            if (on)
-                run_card(180, y - 4, 600, step == 1 ? 27 : 35, true);
+            st_btn(PX + 20, y, 460, rh, on);
             const char * label = "";
             char lb[96];
-            if (step == 0)
-                label = rsize_name[i];
-            else if (step == 1)
+            if (step == 0) {
+                snprintf(lb, sizeof(lb), "%s", rsize_name[i]);
+                char * par = strchr(lb, '(');
+                if (par && par > lb)
+                    par[-1] = 0;
+                label = lb;
+            } else if (step == 1)
                 label = i < PART_COUNT ? part_name(i) : i == PART_COUNT ? "Arcade 4-Lane" : "Arcade 5-Lane";
             else if (step == 2)
                 label = diff_name(i);
-            else {
-                snprintf(lb, sizeof(lb), "%s", rpedal[run.sig[i]].name);
-                label = lb;
-            }
-            font_draw_fit(res.ui, label, 200, y, step == 1 ? 22 : 26, 240, on ? RGBA(255, 240, 200, 255) : RGBA(220, 215, 205, 255), ALIGN_LEFT);
+            else
+                label = rpedal[run.sig[i]].name;
+            if (step == 3)
+                run_badge(PX + 50, y + rh / 2, 15, run.sig[i]);
+            font_draw(res.ui, tup(label), step == 3 ? PX + 76 : PX + 250, y + (rh - 22) / 2, 22, on ? WHITE : RGBA(215, 220, 232, 255),
+                      step == 3 ? ALIGN_LEFT : ALIGN_CENTER);
+        }
+        // the right column: what the row picked means
+        {
+            float cx = PX + 500 + (PW - 500) / 2, y = PY + 100;
             if (step == 0) {
-                font_draw_fit(res.ui, size_what[i], 440, y + 6, 15, 330, RGBA(190, 185, 175, 255), ALIGN_LEFT);
-                if (runrec.runs[i]) {
-                    snprintf(lb, sizeof(lb), "best: %d of 15 songs   %d finished   %d runs", runrec.best[i], runrec.wins[i], runrec.runs[i]);
-                    font_draw_fit(res.ui, lb, 440, y + 22, 12, 330, runrec.wins[i] ? RGBA(255, 215, 90, 255) : RGBA(150, 150, 155, 255), ALIGN_LEFT);
+                static const char * const level[4] = {"EASY", "NORMAL", "HARD", "BRUTAL"};
+                font_draw(res.ui, level[run.row & 3], cx, y, 34, run.row == 3 ? RGBA(255, 110, 90, 255) : RGBA(120, 200, 255, 255), ALIGN_CENTER);
+                st_wrap(size_what[run.row & 3], cx, y + 60, 18, PW - 560, WHITE);
+                if (runrec.runs[run.row & 3]) {
+                    snprintf(t, sizeof(t), "Best: %d of 15 shows    %d finished    %d tours", runrec.best[run.row & 3], runrec.wins[run.row & 3],
+                             runrec.runs[run.row & 3]);
+                    font_draw_fit(res.ui, t, cx, y + 130, 15, PW - 540, ST_DIM, ALIGN_CENTER);
                 }
-            }
-            if (step == 3) {
-                snprintf(t, sizeof(t), "%s%s%s", rpedal[run.sig[i]].up, rpedal[run.sig[i]].down[0] ? ", but " : "", rpedal[run.sig[i]].down);
-                font_draw_fit(res.ui, t, 420, y + 6, 15, 350, RGBA(190, 185, 175, 255), ALIGN_LEFT);
+                st_wrap("5 sets of 3 shows, the third of each a boss. Crowd Goals and good playing earn stars; stars buy pedals between shows.",
+                        cx, y + 260, 15, PW - 560, ST_DIM);
+            } else if (step == 3) {
+                int pd = run.sig[run.row % 3];
+                run_badge(cx, y + 90, 56, pd);
+                font_draw(res.ui, tup(rpedal[pd].name), cx, y + 168, 26, WHITE, ALIGN_CENTER);
+                snprintf(t, sizeof(t), "%s%s%s", rpedal[pd].up, rpedal[pd].down[0] ? ", but " : "", rpedal[pd].down);
+                st_wrap(t, cx, y + 206, 17, PW - 560, WHITE);
+                font_draw(res.ui, "Kept the whole tour, never sold", cx, y + 270, 15, RGBA(255, 210, 120, 255), ALIGN_CENTER);
+            } else {
+                snprintf(t, sizeof(t), "%s", tup(rsize_name[run.size]));
+                font_draw(res.ui, t, cx, y, 20, RGBA(120, 220, 140, 255), ALIGN_CENTER);
+                if (step == 2) {
+                    font_draw(res.ui, tup(run.arcade ? (run.arcade == 2 ? "Arcade 5-Lane" : "Arcade 4-Lane") : part_name(run.part)), cx, y + 30, 20,
+                              WHITE, ALIGN_CENTER);
+                    font_draw(res.ui, tup(diff_name(run.row)), cx, y + 120, 40, WHITE, ALIGN_CENTER);
+                } else
+                    font_draw(res.ui, tup(run.row < PART_COUNT ? part_name(run.row) : run.row == PART_COUNT ? "Arcade 4-Lane" : "Arcade 5-Lane"),
+                              cx, y + 120, 36, WHITE, ALIGN_CENTER);
             }
         }
-        if (step == 3)
-            font_draw(res.ui, "Your Signature: kept the whole run, never sold", SCREEN_W / 2, 440, 17, RGBA(255, 210, 120, 255), ALIGN_CENTER);
         static const char * help[] = {"btn_cross", "Pick", "btn_circle", "Back"};
         help_bar(help, 4);
-        gfx_end();
+        tour_flat = false, gfx_end();
         return;
     }
     if (run.view == 3) {
@@ -830,21 +1018,34 @@ static void rogue_screen(void)
             run.on = false;
             run_save();
         }
-        panel(180, 120, 600, 330);
-        font_draw_shadow(res.title, run.won ? "TOUR COMPLETE!" : "TOUR OVER", SCREEN_W / 2, 140, 48,
-                         run.won ? RGBA(255, 215, 80, 255) : RGBA(255, 110, 90, 255), ALIGN_CENTER);
-        font_draw_fit(res.ui, run.last, SCREEN_W / 2, 210, 20, 540, RGBA(225, 220, 210, 255), ALIGN_CENTER);
-        snprintf(t, sizeof(t), "%s  -  %d songs played  -  %d stars earned", rsize_name[run.size], run.set * 3 + run.song,
-                 run.earned);
-        font_draw_fit(res.ui, t, SCREEN_W / 2, 250, 20, 540, WHITE, ALIGN_CENTER);
-        snprintf(t, sizeof(t), "Best score on the road: %d", run.best_score);
-        font_draw(res.ui, t, SCREEN_W / 2, 282, 20, RGBA(255, 220, 150, 255), ALIGN_CENTER);
-        font_draw(res.ui, run.won ? "X: keep touring (Endless, harder each set)     O: a new tour" : "X: a new tour", SCREEN_W / 2, 400, 20,
-                  RGBA(190, 185, 175, 255), ALIGN_CENTER);
-        gfx_end();
+        st_head(PX, PY, PW, "Tour Mode: the end");
+        font_draw(res.ui, run.won ? "TOUR COMPLETE!" : "TOUR OVER", SCREEN_W / 2, PY + 110, 52,
+                  run.won ? RGBA(255, 210, 80, 255) : RGBA(255, 110, 90, 255), ALIGN_CENTER);
+        font_draw_fit(res.ui, run.last, SCREEN_W / 2, PY + 190, 18, PW - 80, ST_DIM, ALIGN_CENTER);
+        static const char * const lab[4] = {"CHALLENGE", "SHOWS PLAYED", "STARS EARNED", "BEST SCORE"};
+        for (int k = 0; k < 4; k++) {
+            float x = PX + 60 + k * (PW - 120) / 4, w = (PW - 120) / 4 - 16;
+            gfx_rect(x, PY + 240, w, 90, RGBA(32, 37, 50, 255));
+            font_draw(res.ui, lab[k], x + w / 2, PY + 252, 14, ST_DIM, ALIGN_CENTER);
+            if (k == 0) {
+                snprintf(t, sizeof(t), "%s", tup(rsize_name[run.size]));
+                char * par = strchr(t, '(');
+                if (par && par > t)
+                    par[-1] = 0;
+            } else
+                snprintf(t, sizeof(t), "%d", k == 1 ? run.set * 3 + run.song : k == 2 ? run.earned : run.best_score);
+            font_draw_fit(res.ui, t, x + w / 2, PY + 284, 26, w - 16, WHITE, ALIGN_CENTER);
+        }
+        float by = PY + 360;
+        st_btn(PX + PW / 2 - 220, by, 440, 46, true);
+        font_draw(res.ui, run.won ? "KEEP TOURING (ENDLESS)" : "A NEW TOUR", SCREEN_W / 2, by + 10, 26, WHITE, ALIGN_CENTER);
+        if (run.won) {
+            st_btn(PX + PW / 2 - 220, by + 54, 440, 40, false);
+            font_draw(res.ui, "A NEW TOUR (CIRCLE)", SCREEN_W / 2, by + 62, 20, RGBA(215, 220, 232, 255), ALIGN_CENTER);
+        }
+        tour_flat = false, gfx_end();
         return;
     }
-    run_header();
     if (run.view == 6) {
         // the song's breakdown, Stage Tour's: the goals and how they went, the stars from each, the totals
         if (pressed & (BTN_CROSS | BTN_CIRCLE)) {
@@ -853,38 +1054,80 @@ static void rogue_screen(void)
             if (pressed & BTN_CIRCLE) {             // (save and leave)
                 run_save();
                 go(S_MAIN);
-                gfx_end();
+                tour_flat = false, gfx_end();
                 return;
             }
             run_save();
         }
-        font_draw_shadow(res.title, "SHOW RESULTS", 304, 104, 30, RGBA(255, 220, 140, 255), ALIGN_CENTER);
-        font_draw_fit(res.ui, run.res_song, 304, 138, 18, 540, RGBA(200, 195, 185, 255), ALIGN_CENTER);
+        st_head(PX, PY, PW, "Tour Mode: Results");
+        st_vline(PX + 300, PY + 49, PH - 49);
         for (int k = 0; k < 3; k++) {
             bool met = run.res_met & (1 << k);
-            float y = 166 + k * 52;
-            gfx_card(30, y, 260, 46, 8, met ? RGBA(30, 100, 200, 240) : RGBA(90, 26, 24, 230), met ? RGBA(16, 60, 130, 240) : RGBA(50, 14, 14, 230),
-                     met ? RGBA(140, 200, 255, 160) : RGBA(255, 120, 100, 120));
-            font_draw(res.ui, met ? "SUCCESS" : "FAILED", 40, y + 4, 15, met ? RGBA(160, 210, 255, 255) : RGBA(255, 140, 120, 255), ALIGN_LEFT);
-            font_draw_fit(res.ui, run.res_goal[k], 40, y + 22, 15, 200, WHITE, ALIGN_LEFT);
-            font_draw(res.ui, met ? "+5" : "+0", 280, y + 12, 20, RGBA(255, 215, 80, 255), ALIGN_RIGHT);
+            float y = PY + 64 + k * 128, x = PX + 16, w = 268;
+            gfx_rect(x, y, w, 118, RGBA(30, 35, 48, 255));
+            gfx_rect(x, y, w, 24, met ? RGBA(40, 130, 240, 255) : RGBA(180, 50, 40, 255));
+            font_draw(res.ui, met ? "SUCCESS" : "FAILED", x + w / 2, y + 3, 17, WHITE, ALIGN_CENTER);
+            font_draw_fit(res.ui, run.res_goal[k], x + w / 2, y + 40, 15, w - 20, WHITE, ALIGN_CENTER);
+            font_draw(res.ui, "Reward for finishing", x + w / 2, y + 70, 13, met ? RGBA(90, 160, 255, 255) : ST_DIM, ALIGN_CENTER);
+            st_cost(x + w / 2 + 14, y + 88, met ? 5 : 0, 17, true);
+            if (met) {
+                gfx_rect(x, y, w, 1, RGBA(60, 150, 255, 255)), gfx_rect(x, y + 117, w, 1, RGBA(60, 150, 255, 255));
+                gfx_rect(x, y, 1, 118, RGBA(60, 150, 255, 255)), gfx_rect(x + w - 1, y, 1, 118, RGBA(60, 150, 255, 255));
+            }
         }
-        static const char * const lab[5] = {"Performance", "Crowd Goals", "Boss debuffs", "Before", "TOTAL"};
+        float rx = PX + 320, rw = PW - 340;
+        {
+            char sh[48];
+            int done = run.set * 3 + run.song;
+            snprintf(sh, sizeof(sh), "SHOW %d/15", done < 1 ? 1 : done);
+            font_draw(res.ui, sh, rx, PY + 62, 28, WHITE, ALIGN_LEFT);
+            font_draw_fit(res.ui, run.res_song, rx, PY + 96, 15, rw / 2, ST_DIM, ALIGN_LEFT);
+            snprintf(t, sizeof(t), "%s - %s", tup(run.arcade ? (run.arcade == 2 ? "Arcade 5-Lane" : "Arcade 4-Lane") : part_name(run.part)),
+                     tup(diff_name(run.diff)));
+            font_draw(res.ui, t, rx + rw, PY + 70, 15, WHITE, ALIGN_RIGHT);
+        }
+        static const char * const lab[5] = {"PERFORMANCE", "CROWD GOALS", "BOSS DEBUFFS", "BEFORE", "TOTAL"};
         int val[5] = {run.res_perf, run.res_goals, run.res_boss, run.res_prev, run.stars};
+        float cw = rw / 2 - 20;
         for (int k = 0; k < 5; k++) {
-            float y = 170 + k * 30 + (k == 4 ? 8 : 0);
+            float y = PY + 130 + k * 26 + (k == 4 ? 12 : 0);
             if (k == 4)
-                gfx_rect(320, y - 6, 260, 1, RGBA(255, 255, 255, 80));
-            font_draw(res.ui, lab[k], 330, y, k == 4 ? 22 : 18, k == 4 ? WHITE : RGBA(220, 215, 205, 255), ALIGN_LEFT);
+                st_hline(rx, y - 8, cw);
+            font_draw(res.ui, lab[k], rx, y, k == 4 ? 18 : 15, WHITE, ALIGN_LEFT);
+            st_star(rx + cw - 70, y, 15);
             snprintf(t, sizeof(t), k < 3 ? "+%d" : "%d", val[k]);
-            font_draw(res.ui, t, 570, y, k == 4 ? 22 : 18, RGBA(255, 215, 80, 255), ALIGN_RIGHT);
+            font_draw(res.ui, t, rx + cw, y, k == 4 ? 18 : 15, WHITE, ALIGN_RIGHT);
         }
-        snprintf(t, sizeof(t), "Score %d   -   the tour so far %ld", run.res_score, run.score_total);
-        font_draw_fit(res.ui, t, 304, 352, 18, 540, RGBA(200, 230, 255, 255), ALIGN_CENTER);
-        run_draw_pedals(610, 110);
+        {
+            float x2 = rx + rw / 2 + 10;
+            font_draw(res.ui, "THIS SHOW", x2, PY + 130, 15, WHITE, ALIGN_LEFT);
+            snprintf(t, sizeof(t), "+%d", run.res_score);
+            font_draw(res.ui, t, x2 + cw, PY + 130, 15, WHITE, ALIGN_RIGHT);
+            font_draw(res.ui, "BEFORE", x2, PY + 156, 15, WHITE, ALIGN_LEFT);
+            snprintf(t, sizeof(t), "%ld", run.score_total - run.res_score);
+            font_draw(res.ui, t, x2 + cw, PY + 156, 15, WHITE, ALIGN_RIGHT);
+            st_hline(x2, PY + 234, cw);
+            font_draw(res.ui, "TOTAL", x2, PY + 242, 18, WHITE, ALIGN_LEFT);
+            snprintf(t, sizeof(t), "%ld", run.score_total);
+            font_draw(res.ui, t, x2 + cw, PY + 242, 18, WHITE, ALIGN_RIGHT);
+        }
+        // the pedalboard as tiles
+        for (int k = 0; k < RUN_SLOTS; k++) {
+            float tx = rx + k * 84, ty = PY + 284;
+            gfx_rect(tx, ty, 78, 78, RGBA(32, 37, 50, 255));
+            if (run.pedal[k] >= 0) {
+                run_badge(tx + 39, ty + 30, 18, run.pedal[k]);
+                font_draw_fit(res.ui, tup(rpedal[run.pedal[k]].name), tx + 39, ty + 56, 11, 72, WHITE, ALIGN_CENTER);
+            } else
+                gfx_round_rect(tx + 25, ty + 25, 28, 28, 14, RGBA(48, 56, 74, 255), RGBA(48, 56, 74, 255));
+        }
+        st_btn(rx, PY + 372, rw, 44, true);
+        font_draw(res.ui, "CONTINUE", rx + rw / 2, PY + 380, 26, WHITE, ALIGN_CENTER);
+        st_btn(rx, PY + 420, rw, 40, false);
+        font_draw(res.ui, "SAVE AND LEAVE (CIRCLE)", rx + rw / 2, PY + 428, 20, RGBA(215, 220, 232, 255), ALIGN_CENTER);
         static const char * help[] = {"btn_cross", "Continue", "btn_circle", "Save and leave"};
         help_bar(help, 4);
-        gfx_end();
+        tour_flat = false, gfx_end();
         return;
     }
     if (run.view == 5) {
@@ -912,31 +1155,50 @@ static void rogue_screen(void)
                 run_save();
             }
         }
-        panel(150, 120, 660, 340);
-        snprintf(t, sizeof(t), "SET %d CLEARED!", run.set);
-        font_draw_shadow(res.title, t, SCREEN_W / 2, 132, 40, RGBA(255, 215, 80, 255), ALIGN_CENTER);
-        font_draw(res.ui, "The boss is beaten. Pick your reward:", SCREEN_W / 2, 184, 20, RGBA(220, 215, 205, 255), ALIGN_CENTER);
+        snprintf(t, sizeof(t), "Set %d cleared: your reward", run.set);
+        st_head(PX, PY, PW, t);
+        st_vline(PX + 560, PY + 49, PH - 49);
+        font_draw(res.ui, "THE BOSS IS BEATEN. PICK ONE:", PX + 280, PY + 70, 20, ST_DIM, ALIGN_CENTER);
         for (int i = 0; i < 3; i++) {
-            float y = 226 + i * 64;
+            float y = PY + 110 + i * 76;
             bool on = i == run.row;
-            run_card(190, y - 6, 580, 56, on);
+            st_btn(PX + 20, y, 520, 64, on);
             if (i == 0) {
-                snprintf(t, sizeof(t), "Free pedal: %s", rpedal[run.reward_pedal].name);
-                font_draw_fit(res.ui, t, 214, y, 24, 520, on ? WHITE : RGBA(220, 215, 205, 255), ALIGN_LEFT);
+                run_badge(PX + 52, y + 32, 18, run.reward_pedal);
+                snprintf(t, sizeof(t), "FREE PEDAL: %s", tup(rpedal[run.reward_pedal].name));
+                font_draw_fit(res.ui, t, PX + 84, y + 20, 22, 440, WHITE, ALIGN_LEFT);
+            } else if (i == 1) {
+                st_star(PX + 38, y + 18, 28);
+                snprintf(t, sizeof(t), "%d STARS", 15 + 2 * run.set);
+                font_draw(res.ui, t, PX + 84, y + 20, 22, WHITE, ALIGN_LEFT);
+            } else {
+                gfx_round_rect(PX + 34, y + 14, 36, 36, 18, RGBA(90, 160, 255, 255), RGBA(40, 90, 200, 255));
+                font_draw(res.ui, "E", PX + 52, y + 20, 20, WHITE, ALIGN_CENTER);
+                font_draw(res.ui, "ENCORE SHIELD", PX + 84, y + 20, 22, WHITE, ALIGN_LEFT);
+            }
+        }
+        {
+            float cx = PX + 560 + (PW - 560) / 2;
+            const char * what = run.row == 0 ? NULL : run.row == 1 ? "Stars to spend in the store" : rcons[0].what;
+            if (run.row == 0) {
+                run_badge(cx, PY + 170, 56, run.reward_pedal);
                 snprintf(t, sizeof(t), "%s%s%s", rpedal[run.reward_pedal].up, rpedal[run.reward_pedal].down[0] ? ", but " : "",
                          rpedal[run.reward_pedal].down);
-                font_draw_fit(res.ui, t, 214, y + 28, 15, 520, RGBA(190, 190, 195, 255), ALIGN_LEFT);
-            } else if (i == 1) {
-                snprintf(t, sizeof(t), "%d stars", 15 + 2 * run.set);
-                font_draw_fit(res.ui, t, 214, y + 10, 24, 520, on ? WHITE : RGBA(255, 215, 90, 255), ALIGN_LEFT);
+                st_wrap(t, cx, PY + 260, 17, PW - 620, WHITE);
             } else {
-                font_draw_fit(res.ui, "Encore Shield", 214, y, 24, 520, on ? WHITE : RGBA(180, 230, 255, 255), ALIGN_LEFT);
-                font_draw_fit(res.ui, rcons[0].what, 214, y + 28, 15, 520, RGBA(190, 190, 195, 255), ALIGN_LEFT);
+                if (run.row == 1)
+                    st_star(cx - 50, PY + 120, 100);
+                else {
+                    gfx_round_rect(cx - 56, PY + 114, 112, 112, 56, RGBA(90, 160, 255, 255), RGBA(40, 90, 200, 255));
+                    font_draw(res.ui, "E", cx, PY + 140, 60, WHITE, ALIGN_CENTER);
+                }
+                st_wrap(what, cx, PY + 260, 17, PW - 620, WHITE);
             }
+            st_cost(cx + 30, PY + 420, run.stars, 30, true);
         }
         static const char * help[] = {"btn_cross", "Take it", "btn_up", "Choose"};
         help_bar(help, 4);
-        gfx_end();
+        tour_flat = false, gfx_end();
         return;
     }
     if (run.view == 1) {
@@ -1034,55 +1296,78 @@ static void rogue_screen(void)
             run.shop = false, run.view = 0, run.row = 0;
             run_save();
         }
-        panel(24, 110, 560, 360);
-        font_draw_shadow(res.title, "TOUR STORE", 304, 118, 32, RGBA(255, 220, 140, 255), ALIGN_CENTER);
-        if (run.last[0])
-            font_draw_fit(res.ui, run.last, 304, 152, 16, 520, RGBA(150, 230, 150, 255), ALIGN_CENTER);
+        st_head(PX, PY, PW, "Tour Store");
+        const float c1 = PX + 320, c2 = PX + 620;
+        st_vline(c1, PY + 49, PH - 49);
+        st_vline(c2, PY + 49, PH - 49);
+        font_draw(res.ui, "BUY", PX + 160, PY + 62, 24, WHITE, ALIGN_CENTER);
         for (int i = 0; i < n; i++) {
-            float y = 172 + i * 42;
+            float y = PY + 100 + i * 50;
             bool on = i == run.row;
-            run_card(40, y - 4, 528, 38, on);
+            st_btn(PX + 14, y, 292, 44, on);
+            uint32_t tc = on ? WHITE : RGBA(215, 220, 232, 255);
             if (i < 3) {
                 int pd = run.offer[i];
                 if (pd < 0) {
-                    font_draw(res.ui, "sold", 60, y + 8, 20, RGBA(120, 120, 125, 255), ALIGN_LEFT);
+                    font_draw(res.ui, "SOLD", PX + 160, y + 12, 18, RGBA(90, 98, 118, 255), ALIGN_CENTER);
                     continue;
                 }
-                font_draw_fit(res.ui, rpedal[pd].name, 60, y, 22, 300, on ? RGBA(255, 240, 200, 255) : WHITE, ALIGN_LEFT);
-                snprintf(t, sizeof(t), "%s%s%s", rpedal[pd].up, rpedal[pd].down[0] ? ", but " : "", rpedal[pd].down);
-                font_draw_fit(res.ui, t, 60, y + 24, 14, 420, RGBA(190, 190, 195, 255), ALIGN_LEFT);
-                snprintf(t, sizeof(t), "%d", run_price(rpedal[pd].cost));
-                font_draw(res.ui, t, 540, y + 8, 22, run.stars >= run_price(rpedal[pd].cost) ? RGBA(255, 215, 80, 255) : RGBA(160, 90, 80, 255), ALIGN_RIGHT);
+                run_badge(PX + 36, y + 22, 13, pd);
+                font_draw_fit(res.ui, tup(rpedal[pd].name), PX + 58, y + 12, 18, 170, tc, ALIGN_LEFT);
+                st_cost(PX + 294, y + 12, run_price(rpedal[pd].cost), 18, run.stars >= run_price(rpedal[pd].cost));
             } else if (i == 3) {
                 int c = run.offer_cons;
                 if (c < 0) {
-                    font_draw(res.ui, "sold", 60, y + 8, 20, RGBA(120, 120, 125, 255), ALIGN_LEFT);
+                    font_draw(res.ui, "SOLD", PX + 160, y + 12, 18, RGBA(90, 98, 118, 255), ALIGN_CENTER);
                     continue;
                 }
-                font_draw_fit(res.ui, rcons[c].name, 60, y, 22, 300, on ? RGBA(255, 240, 200, 255) : RGBA(180, 230, 255, 255), ALIGN_LEFT);
-                font_draw_fit(res.ui, rcons[c].what, 60, y + 24, 14, 420, RGBA(190, 190, 195, 255), ALIGN_LEFT);
-                snprintf(t, sizeof(t), "%d", run_price(rcons[c].cost));
-                font_draw(res.ui, t, 540, y + 8, 22, run.stars >= run_price(rcons[c].cost) ? RGBA(255, 215, 80, 255) : RGBA(160, 90, 80, 255), ALIGN_RIGHT);
+                gfx_round_rect(PX + 23, y + 9, 26, 26, 13, RGBA(90, 160, 255, 255), RGBA(40, 90, 200, 255));
+                font_draw(res.ui, rcons[c].name[0] ? (char[2]){rcons[c].name[0], 0} : "?", PX + 36, y + 11, 16, WHITE, ALIGN_CENTER);
+                font_draw_fit(res.ui, tup(rcons[c].name), PX + 58, y + 12, 18, 170, tc, ALIGN_LEFT);
+                st_cost(PX + 294, y + 12, run_price(rcons[c].cost), 18, run.stars >= run_price(rcons[c].cost));
             } else if (i == 4) {
-                font_draw_fit(res.ui, "Refresh items", 60, y + 8, 22, 300, on ? WHITE : RGBA(200, 200, 210, 255), ALIGN_LEFT);
-                font_draw(res.ui, "5", 540, y + 8, 22, run.stars >= 5 ? RGBA(255, 215, 80, 255) : RGBA(160, 90, 80, 255), ALIGN_RIGHT);
+                font_draw(res.ui, "REFRESH ITEMS", PX + 140, y + 12, 18, tc, ALIGN_CENTER);
+                st_cost(PX + 294, y + 12, 5, 18, run.stars >= 5);
             } else if (i == 5) {
                 if (up_slot >= 0) {
-                    snprintf(t, sizeof(t), "Upgrade %s to level %d", rpedal[run.pedal[up_slot]].name,
-                             (run.plevel[up_slot] < 1 ? 1 : run.plevel[up_slot]) + 1);
-                    font_draw_fit(res.ui, t, 60, y + 2, 20, 440, on ? WHITE : RGBA(200, 220, 255, 255), ALIGN_LEFT);
-                    font_draw_fit(res.ui, "+10% score and crowd for each level", 60, y + 24, 14, 420, RGBA(190, 190, 195, 255), ALIGN_LEFT);
-                    snprintf(t, sizeof(t), "%d", up_cost);
-                    font_draw(res.ui, t, 540, y + 8, 22, run.stars >= up_cost ? RGBA(255, 215, 80, 255) : RGBA(160, 90, 80, 255), ALIGN_RIGHT);
+                    snprintf(t, sizeof(t), "UPGRADE %s", tup(rpedal[run.pedal[up_slot]].name));
+                    font_draw_fit(res.ui, t, PX + 26, y + 12, 18, 200, tc, ALIGN_LEFT);
+                    st_cost(PX + 294, y + 12, up_cost, 18, run.stars >= up_cost);
                 } else
-                    font_draw(res.ui, "Pedals all at their top level", 60, y + 8, 18, RGBA(120, 120, 125, 255), ALIGN_LEFT);
+                    font_draw(res.ui, "PEDALS ALL MAXED", PX + 160, y + 12, 18, RGBA(90, 98, 118, 255), ALIGN_CENTER);
             } else
-                font_draw_shadow(res.title, "ON TO THE NEXT SONG", 304, y + 6, 26, on ? WHITE : RGBA(220, 215, 205, 255), ALIGN_CENTER);
+                font_draw(res.ui, "NEXT SHOW", PX + 160, y + 10, 22, tc, ALIGN_CENTER);
         }
-        run_draw_pedals(610, 110);
+        // the middle: your stars, the chosen item big, what it does
+        {
+            float cx = (c1 + c2) / 2;
+            st_cost(cx + 34, PY + 62, run.stars, 28, true);
+            const char * what = NULL;
+            char wb[200];
+            if (run.row < 3 && run.offer[run.row] >= 0) {
+                int pd = run.offer[run.row];
+                run_badge(cx, PY + 200, 60, pd);
+                snprintf(wb, sizeof(wb), "%s%s%s", rpedal[pd].up, rpedal[pd].down[0] ? ", but " : "", rpedal[pd].down);
+                what = wb;
+            } else if (run.row == 3 && run.offer_cons >= 0) {
+                gfx_round_rect(cx - 60, PY + 140, 120, 120, 60, RGBA(90, 160, 255, 255), RGBA(40, 90, 200, 255));
+                font_draw(res.ui, (char[2]){rcons[run.offer_cons].name[0], 0}, cx, PY + 168, 64, WHITE, ALIGN_CENTER);
+                what = rcons[run.offer_cons].what;
+            } else if (run.row == 4)
+                what = "New pedals and a new item on the shelves";
+            else if (run.row == 5)
+                what = up_slot >= 0 ? "+10% score and crowd for each level past the first (up to III)" : "Every pedal you have is at level III";
+            else if (run.row == 6)
+                what = "On to the next show";
+            if (what)
+                st_wrap(what, cx, PY + 300, 17, c2 - c1 - 40, WHITE);
+            if (run.last[0])
+                font_draw_fit(res.ui, run.last, cx, PY + 420, 14, c2 - c1 - 30, RGBA(120, 220, 140, 255), ALIGN_CENTER);
+        }
+        st_inventory(c2, PY + 62, PX + PW - c2);
         static const char * help[] = {"btn_cross", "Buy", "btn_square", "Sell a pedal", "btn_circle", "Leave the store"};
         help_bar(help, 6);
-        gfx_end();
+        tour_flat = false, gfx_end();
         return;
     }
     // the hub: the next song's three tracks, its debuffs and its Crowd Goal
@@ -1094,7 +1379,7 @@ static void rogue_screen(void)
         ui_sound(SND_UI_BACK);
         run_save();
         go(S_MAIN);
-        gfx_end();
+        tour_flat = false, gfx_end();
         return;
     }
     if (pressed & BTN_TRIANGLE) {
@@ -1102,74 +1387,87 @@ static void rogue_screen(void)
         run.view = 1, run.row = 0;
     }
     bool boss = run.song == 2;
-    snprintf(t, sizeof(t), "%sSET %d  -  %s", run.endless ? "ENDLESS  " : "", run.set + 1, boss ? "BOSS SONG" : run.song ? "SONG 2" : "SONG 1");
-    font_draw_shadow(res.title, t, 304, 108, 30, boss ? RGBA(255, 110, 90, 255) : RGBA(255, 220, 140, 255), ALIGN_CENTER);
-    if (run.last[0])
-        font_draw_fit(res.ui, run.last, 304, 142, 16, 540, RGBA(150, 230, 150, 255), ALIGN_CENTER);
-    font_draw(res.ui, "CHOOSE YOUR NEXT TRACK", 40, 166, 18, RGBA(200, 195, 185, 255), ALIGN_LEFT);
+    st_head(PX, PY, PW, "Tour Progress");
+    const float split = PX + 500;
+    st_vline(split, PY + 49, PH - 49);
+    st_runline(PX, PY + 60, 500);
+    st_shows(PX + 28, PY + 112);
+    font_draw(res.ui, boss ? "BOSS SHOW! CHOOSE YOUR TRACK..." : "CHOOSE THE NEXT TRACK...", PX + 250, PY + 182, 24,
+              boss ? RGBA(255, 120, 100, 255) : WHITE, ALIGN_CENTER);
     for (int k = 0; k < 3; k++) {
-        float y = 192 + k * 66;
+        float y = PY + 222 + k * 52;
         bool on = k == run.row;
         int idx = songs_find(run.choice[k]);
         const Song * s = idx >= 0 ? songs_get(idx) : NULL;
-        tap_item(30, y, 548, 60, k - run.row);
-        if (on)
-            run_card(30, y, 548, 60, true);
-        else
-            run_card(30, y, 548, 60, false);
-        if (!s) {
-            font_draw(res.ui, "-", 60, y + 18, 22, RGBA(150, 150, 150, 255), ALIGN_LEFT);
-            continue;
+        tap_item(PX + 20, y, 460, 46, k - run.row);
+        st_btn(PX + 20, y, 460, 46, on);
+        font_draw_fit(res.ui, s ? tup(s->name) : "-", PX + 250, y + 11, 22, 420, on ? WHITE : RGBA(215, 220, 232, 255), ALIGN_CENTER);
+    }
+    // the debuffs and the goals under the tracks
+    {
+        float y = PY + 386;
+        if (run.ndebuff) {
+            char db[160] = "";
+            for (int k = 0; k < run.ndebuff; k++) {
+                size_t l = strlen(db);
+                snprintf(db + l, sizeof(db) - l, "%s%s", k ? ", " : "", rdebuff[run.debuff[k]]);
+            }
+            snprintf(t, sizeof(t), "%s: %s", boss ? "BOSS DEBUFFS" : "DEBUFF", tup(db));
+            font_draw_fit(res.ui, t, PX + 250, y, 15, 460, RGBA(255, 120, 100, 255), ALIGN_CENTER);
+            y += 22;
         }
-        Tex * th = thumb_get(s);
-        gfx_rect(38, y + 6, 48, 48, RGBA(0, 0, 0, 160));
-        if (th)
-            gfx_sprite(&(Sprite){th, 0, 0, 1, 1, 44, 44}, 38, y + 6, 48, 48, WHITE);
-        char up[128];
-        upper(up, sizeof(up), s->name);
-        font_draw_fit(res.title, up, 98, y + 6, 26, 460, on ? WHITE : RGBA(230, 225, 215, 255), ALIGN_LEFT);
-        font_draw_fit(res.ui, s->artist, 100, y + 34, 18, 380, on ? RGBA(255, 220, 150, 255) : RGBA(170, 170, 175, 255), ALIGN_LEFT);
-        // its intensity, Stage Tour's radar, and the rating out of ten
+        for (int k = 0; k < 3; k++) {
+            char goal[80];
+            run_goal_text(k, goal, sizeof(goal));
+            gfx_rect(PX + 24, y + 5, 6, 6, RGBA(70, 150, 255, 255));
+            font_draw_fit(res.ui, goal, PX + 38, y, 14, 380, RGBA(215, 220, 232, 255), ALIGN_LEFT);
+            st_cost(PX + 476, y, 5, 14, true);
+            y += 19;
+        }
+    }
+    // the right: the next show's track - its radar, its card
+    {
+        int idx = songs_find(run.choice[run.row]);
+        const Song * s = idx >= 0 ? songs_get(idx) : NULL;
+        font_draw(res.ui, "NEXT SHOW", split + 16, PY + 60, 15, ST_DIM, ALIGN_LEFT);
+        if (run.last[0])
+            font_draw_fit(res.ui, run.last, split + 16 + (PX + PW - split - 32) / 2, PY + 84, 14, PX + PW - split - 32,
+                          RGBA(120, 220, 140, 255), ALIGN_CENTER);
         float rv[5], rating;
-        if (song_radar(s, run.arcade ? PART_GUITAR : run.part, run.diff, rv, &rating)) {
-            draw_radar(500, y + 30, 25, rv);
-            snprintf(t, sizeof(t), "%.1f", rating);
-            font_draw_shadow(res.title, t, 566, y + 16, 26, rating >= 7 ? RGBA(255, 120, 90, 255) : rating >= 4 ? RGBA(255, 215, 90, 255)
-                                                                                                    : RGBA(140, 230, 140, 255), ALIGN_RIGHT);
+        if (s && song_radar(s, run.arcade ? PART_GUITAR : run.part, run.diff, rv, &rating))
+            st_radar(split + 120, PY + 230, 62, rv, rating);
+        if (s) {
+            float cx = split + 250, cy = PY + 150, cw = PX + PW - cx - 16, ch = 270;
+            gfx_rect(cx, cy, cw, ch, RGBA(14, 17, 24, 255));
+            gfx_rect(cx, cy, cw, 1, RGBA(90, 100, 124, 255)), gfx_rect(cx, cy + ch - 1, cw, 1, RGBA(90, 100, 124, 255));
+            gfx_rect(cx, cy, 1, ch, RGBA(90, 100, 124, 255)), gfx_rect(cx + cw - 1, cy, 1, ch, RGBA(90, 100, 124, 255));
+            Tex * th = thumb_get(s);
+            float as = cw - 12;
+            gfx_rect(cx + 6, cy + 6, as, as, RGBA(30, 35, 48, 255));
+            if (th)
+                gfx_sprite(&(Sprite){th, 0, 0, 1, 1, 44, 44}, cx + 6, cy + 6, as, as, WHITE);
+            float ty = cy + as + 12;
+            font_draw_fit(res.ui, s->name, cx + 8, ty, 15, cw - 16, WHITE, ALIGN_LEFT);
+            font_draw_fit(res.ui, s->artist, cx + 8, ty + 19, 12, cw - 16, RGBA(110, 170, 255, 255), ALIGN_LEFT);
+            if (s->album[0])
+                font_draw_fit(res.ui, s->album, cx + 8, ty + 34, 12, cw - 16, ST_DIM, ALIGN_LEFT);
+            font_draw(res.ui, "Length", cx + 8, cy + ch - 22, 12, ST_DIM, ALIGN_LEFT);
+            snprintf(t, sizeof(t), "%02d:%02d", s->length_ms / 60000, s->length_ms / 1000 % 60);
+            font_draw(res.ui, t, cx + cw - 8, cy + ch - 22, 12, WHITE, ALIGN_RIGHT);
         }
-    }
-    // the debuffs and the goal
-    float y = 396;
-    if (run.ndebuff) {
-        char db[160] = "";
-        for (int k = 0; k < run.ndebuff; k++) {
-            size_t l = strlen(db);
-            snprintf(db + l, sizeof(db) - l, "%s%s", k ? ", " : "", rdebuff[run.debuff[k]]);
+        // the pedalboard along the right column's foot
+        for (int k = 0; k < RUN_SLOTS; k++) {
+            float bx = split + 30 + k * 40;
+            if (run.pedal[k] >= 0)
+                run_badge(bx, PY + 448, 15, run.pedal[k]);
+            else
+                gfx_round_rect(bx - 15, PY + 433, 30, 30, 15, RGBA(44, 52, 70, 255), RGBA(44, 52, 70, 255));
         }
-        snprintf(t, sizeof(t), "%s: %s", boss ? "Boss debuffs" : "Debuff", db);
-        font_draw_fit(res.ui, t, 40, y, 18, 540, RGBA(255, 130, 110, 255), ALIGN_LEFT);
-        y += 24;
+        st_cost(PX + PW - 16, PY + 438, run.stars, 22, true);
     }
-    // the three Crowd Goals, under the pedals: 5 stars each
-    font_draw(res.ui, "CROWD GOALS", 610, 318, 18, RGBA(200, 195, 185, 255), ALIGN_LEFT);
-    for (int k = 0; k < 3; k++) {
-        char goal[80];
-        run_goal_text(k, goal, sizeof(goal));
-        float gy = 342 + k * 40;
-        run_card(610, gy, 300, 36, false);
-        gfx_round_rect(612, gy + 4, 4, 28, 2, RGBA(110, 190, 255, 255), RGBA(60, 120, 220, 255));
-        font_draw_fit(res.ui, goal, 622, gy + 9, 15, 236, WHITE, ALIGN_LEFT);
-        font_draw(res.ui, "+5", 900, gy + 8, 18, RGBA(255, 215, 80, 255), ALIGN_RIGHT);
-    }
-    if (run.cons[0] || run.hype || run.cons[3]) {
-        snprintf(t, sizeof(t), "%s%s%s%s%s", run.cons[0] ? "Encore Shield ready" : "", run.cons[0] && run.hype ? "   " : "",
-                 run.hype ? "Hype: full Star Power" : "", run.cons[3] ? "   Second Wind (pause menu)" : "", "");
-        font_draw_fit(res.ui, t, 40, y + 24, 16, 540, RGBA(255, 215, 120, 255), ALIGN_LEFT);
-    }
-    run_draw_pedals(610, 110);
     static const char * help[] = {"btn_cross", "Play", "btn_up", "Choose", "btn_triangle", "Store", "btn_circle", "Save and leave"};
     help_bar(help, 8);
-    gfx_end();
+    tour_flat = false, gfx_end();
     if ((pressed & BTN_CROSS) && run.choice[run.row][0]) {
         ui_sound(SND_UI_SELECT);
         run_start_song(run.row);

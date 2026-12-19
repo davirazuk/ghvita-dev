@@ -2558,3 +2558,12 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
 - GET READY lobby redone: a bigger rounded road case (steps Instrument > Difficulty > Ready, a big title, 6 rows of
   28 px, stars per difficulty), the song's card at the right (cover, album, length, your best on each difficulty), the
   join slots as cards.
+- Tour screens redone in Stage Tour's own look (from its run screens in the user's recording, 164547.mp4 at
+  270-645 s): tour_flat (main.c) makes ui_new() true while rogue_screen draws, so its help bar is flat; st_* helpers
+  in rogue.inc - st_back (the menu art sunk in navy), st_frame/st_head (one slate panel, a blue bar and a capitals
+  header), st_btn (dark slate, the chosen a navy-violet gradient with a light edge), st_cost (n + star), st_shows (the
+  15 shows as guitar tiles, sets numbered, bosses underlined), st_radar (axes named, the rating as 16 segments),
+  st_inventory, st_wrap (centred word wrap). Views: setup (steps across the top, the choice's meaning at the right),
+  hub (progress | next show's radar and card, pedals, stars), store (BUY | the item big | PEDALS), results (goal cards
+  SUCCESS/FAILED, the stars table, score table, pedal tiles, CONTINUE / SAVE AND LEAVE), set reward, the end.
+  thumb_loads reset in rogue_screen (the hub's covers never loaded).
