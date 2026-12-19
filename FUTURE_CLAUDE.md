@@ -2629,3 +2629,7 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
   Android updater too; the messages no longer talk about a token.
 - Tip: the game window can be captured even off-screen with `niri msg action screenshot-window --id <id> -d true`
   (then wl-paste -t image/png); `niri msg windows` lists ids.
+- Stage Tour look's camera (with Highway camera on its default): fitted to Stage Tour's footage by a grid search over
+  the projection (strike line 85.4% down, rails 42.6% wide; far end 47.5% down, 19% wide): eye 4.6 up, 8 back, aimed
+  9.5 ahead, 42 degrees - the highway runs away like its runway, its keys stand up. Notes x1.1 wide, x1.3 tall; pads
+  laid 1.4 deep; each lane's keyboard key on its pad (keyboard play only).

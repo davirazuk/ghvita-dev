@@ -6652,6 +6652,7 @@ static float hud_mid_x(void)
     return x;
 }
 
+static bool st_look(void);
 static float cam_eye[3];     // where the camera stands, for the HUD's lit 3D pieces
 
 static void setup_camera(void)
@@ -6668,6 +6669,12 @@ static void setup_camera(void)
     memcpy(eye_v, eyes[cfg.camera], sizeof(eye_v));
     const float * eye = eye_v;
     float fov = fovs[cfg.camera];
+    if (st_look() && cfg.camera == 0) {
+        // Stage Tour's own framing with its look (fitted to its footage: the strike line 85.4% down the screen, the rails
+        // 42.6% of its width apart there; the far end 47.5% down, 19% across): further back, a narrower lens - the
+        // highway runs away like a runway and its keys stand up, where World Tour's wide lens close behind looked down
+        eye_v[1] = 4.6f, eye_v[2] = -8.0f, at[2] = 9.5f, fov = 42;
+    }
     G.camera_phone = false;         // (the phone's own nearer camera: back to World Tour's, as it played best)
     G.camera_tall = plat_below() > 0;
     if (G.camera_tall) {
@@ -11694,7 +11701,7 @@ static void draw_cups(bool caps)
             bool held = G.held & (1 << l);
             const Sprite * pad = st_pad(lane_art(l), held);
             if (pad && (!caps || held))
-                lay_cup(lane_x(l), caps ? 0.02f : 0.015f, 0, 1.0f, 1.04f, pad, WHITE);
+                lay_cup(lane_x(l), caps ? 0.02f : 0.015f, 0, 1.0f, 1.4f, pad, WHITE);     // (deep: its keys stand up)
         }
         return;
     }
@@ -12027,8 +12034,10 @@ static void draw_gems(void)
                 snprintf(name, sizeof(name), "gem_%s_%d", look, c);
             // a soft shadow lifts the gem off the board art; a touch larger than before
             const Sprite * gem = atlas_get(res.game, name);
-            if (st_look() && arc_gem(c))
+            if (st_look() && arc_gem(c)) {
                 gem = arc_gem(c);           // (Arcade: Stage Tour's buttons, Star Power's turning to its blue)
+                gw *= 1.1f, gh *= 1.3f;     // (its buttons fill more of the lane and stand taller: its footage)
+            }
             static const float sizes[3] = {0.9f, 1, 1.14f};
             float k = sizes[cfg.note_size];
             gw *= k;
@@ -13692,6 +13701,34 @@ vocal_strip_done:
             ry -= 58;
         font_draw_shadow(res.title, t2, sx, ry, 25 * pop, with_alpha(rc[G.rate_kind], clamp01((0.5f - age) / 0.2f)),
                          ALIGN_CENTER);
+    }
+    if (st_look() && game_pc_keys && !controller_plugged() && !guitar_plugged() && !game_touch_pads && !G.vocal && !duo.on) {
+        // Stage Tour's keys on its pads: each lane's keyboard key on its key face (not on one held down, lit)
+        static const int fk1[5] = {KM_GREEN, KM_RED, KM_YELLOW, KM_BLUE, KM_ORANGE};
+        static const int fk2[5] = {KM_GREEN, KM_RED, KM_YELLOW2, KM_BLUE2, KM_ORANGE2};
+        static const int arc4[4] = {0, 1, 3, 4};
+        const int * fk = G.arcade || (!cfg.strum && cfg.touch_frets == 1) ? fk2 : fk1;
+        float x0, y0, x1, y1;
+        project(lane_x(0), 0, 0, &x0, &y0);
+        project(lane_x(1), 0, 0, &x1, &y1);
+        hud_local(&x0, &y0), hud_local(&x1, &y1);
+        float fs = fabsf(x1 - x0) * 0.2f;
+        for (int lane = 0; lane < G.lanes && lane < 5 && fs > 6; lane++) {
+            if (G.held & (1 << lane))
+                continue;
+            int src = lefty_now() ? G.lanes - 1 - lane : lane;
+            if (G.arcade && G.lanes == 4)
+                src = arc4[src];
+            char k[24];
+            if (G.arcade && src == 2)
+                snprintf(k, sizeof(k), "%s/%s", keymap_key_name(KM_YELLOW), keymap_key_name(KM_YELLOW2));
+            else
+                snprintf(k, sizeof(k), "%s", keymap_key_name(fk[src]));
+            float x, y;
+            project(lane_x(lane), 0.02f, 0, &x, &y);
+            hud_local(&x, &y);
+            font_draw_fit(res.ui, k, x, y - fs * 0.95f, fs, fabsf(x1 - x0) * 0.6f, RGBA(235, 238, 245, 220), ALIGN_CENTER);
+        }
     }
     if ((cfg.hud_style == 1) && !duo.on && plat_below() <= 0 && !G.vocal)
         draw_hud_st();                  // (Arcade, or Options > Highway > HUD: Stage Tour's)
