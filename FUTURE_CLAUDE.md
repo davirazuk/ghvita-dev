@@ -2639,3 +2639,9 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
 - Menus (new style, the user's): the shared pieces now exactly the Tour screens' Stage Tour look - slate panels with a
   lit top edge, the chosen row a navy-violet gradient edged in light, the art sunk in navy; GH's title font and logo
   kept. GET READY's rows, cards and steps and the main menu's player card follow it (the gold/brown was left over).
+- 4-Lane charting (user: "improve the 4lane charting"): Yellow folded by the note before it - a Yellow again stays on
+  the key it went to (Y Y Y Y was B R B R, a trill between the hands), from Green/Red one step up (Blue... from Red,
+  Red from Green), from Blue/Orange one step down; chords' Yellow to Red (low end) / Blue (high end). Old bug fixed:
+  half the single Yellows became Red+Blue chords (lo 1, hi 3). Measured (Expert): 505 chords 91 -> 35, false
+  repeats gone; bot full combos on Psychosocial, 505, Plug In Baby. (GHV_HUMAN can't play 4-Lane: it presses the
+  5-lane keys - a test tool limit, the old code fails it too.)

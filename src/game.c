@@ -7246,6 +7246,7 @@ static bool arcade_build(int diff, int four)
     int cur = -1, held = 0, used = 0, idx[5] = {0, 0, 0, 0, 0}, vox_from = 0;
     int last_hand = 1;          // 0 left, 1 right
     int last_fret = -1;
+    int prev_src = -1, prev_map = -1;   // (4-Lane: the last note kept, as 5-lane and as it was laid)
     for (int b = 0; b < nbar; b++) {
         int32_t t0 = bar[b], t1 = bar[b + 1];
         float score[5];
@@ -7399,12 +7400,21 @@ static bool arcade_build(int diff, int four)
                 lo++;
             while (!(f & (1 << hi)))
                 hi--;
+            int src_note = lo == hi ? lo : hi;          // (the 5-lane note, for the next one's Yellow)
             if (four) {
-                // Yellow to the hand that's free: after the left, the right's Blue; after the right, the left's Red
-                if (lo == 2)
-                    lo = hi == 2 ? (last_hand == 0 ? 3 : 1) : 1;
-                if (hi == 2)
-                    hi = 3;
+                // Yellow, the lane 4-Lane hasn't: by the note before, so the line keeps its shape - a Yellow again stays on
+                // the key it went to (a chug is one key, not a trill between the hands: Stage Tour's keep repeats);
+                // from below (Green, Red) one step up, from above (Blue, Orange) one step down. (By the hand that was
+                // free, Y Y Y Y came out B R B R and R Y B as R B B)
+                if (lo == 2 && hi == 2) {
+                    int m = prev_src == 2 && prev_map >= 0 ? prev_map : prev_src == 1 ? 3 : prev_src == 3 ? 1 : prev_src == 4 ? 3 : 1;
+                    lo = hi = m;
+                } else {
+                    if (lo == 2)
+                        lo = 1;
+                    if (hi == 2)
+                        hi = 3;
+                }
             }
             // two notes only where a chord stands out - held, on the bar's first, or after a rest; else its top note
             // (Stage Tour's Arcade charts mostly trade single notes between the hands)
@@ -7465,6 +7475,7 @@ static bool arcade_build(int diff, int four)
                 last_hand = one <= 1 ? 0 : one >= 3 ? 1 : last_hand;
                 last_fret = one;
             }
+            prev_src = src_note, prev_map = one;
             (void)last_fret;
             Note * o = &out[used];
             *o = *n;
