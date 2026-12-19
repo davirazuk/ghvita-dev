@@ -2634,3 +2634,8 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
   9.5 ahead, 42 degrees - the highway runs away like its runway, its keys stand up. Notes x1.1 wide, x1.3 tall; pads
   laid 1.4 deep; each lane's keyboard key on its pad (keyboard play only).
 - Build 1021's Stage Tour camera, bigger notes and deeper pads reverted (user: 'why is shit big short and slow' - the farther camera made the highway look short and the notes slow; not asked for). Keys on the pads kept.
+- Stage Tour HUD: the corner bars' markers a white knob ringed in the bar's colour (the I-beams read as text
+  cursors); with Stage Tour's HUD the hit rating is its clean face on a soft dark pill, not GH's gold title.
+- Menus (new style, the user's): the shared pieces now exactly the Tour screens' Stage Tour look - slate panels with a
+  lit top edge, the chosen row a navy-violet gradient edged in light, the art sunk in navy; GH's title font and logo
+  kept. GET READY's rows, cards and steps and the main menu's player card follow it (the gold/brown was left over).

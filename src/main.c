@@ -931,15 +931,18 @@ static void draw_cover(Tex * t, float x, float y, float size)
 static void select_bar(float x, float y, float w, float h, uint32_t col)
 {
     if (ui_new()) {
-        // Stage Tour's chosen row: a slate-blue block, a bright edge round it, a blue bar at its left; breathing
+        // Stage Tour's chosen row (as the Tour's screens): a navy-violet gradient, lighter at its left, edged in light;
+        // breathing a little
         int grey = (int)(col & 255);
         float b = (0.9f + 0.1f * sinf((float)now_s * 4)) * grey / 255.0f;
-        gfx_rect(x, y, w, h, RGBA(44, 62, 120, (int)(235 * b)));
-        gfx_rect(x, y, w, 1, RGBA(170, 200, 255, (int)(200 * b)));
-        gfx_rect(x, y + h - 1, w, 1, RGBA(170, 200, 255, (int)(200 * b)));
-        gfx_rect(x, y, 1, h, RGBA(170, 200, 255, (int)(200 * b)));
-        gfx_rect(x + w - 1, y, 1, h, RGBA(170, 200, 255, (int)(200 * b)));
-        gfx_rect(x, y, 4, h, RGBA(110, 190, 255, (int)(255 * b)));
+        gfx_tex(NULL);
+        const float q[4][3] = {{x, y, 0}, {x + w, y, 0}, {x + w, y + h, 0}, {x, y + h, 0}};
+        const float uv[4][2] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
+        uint32_t l = RGBA((int)(84 * b), (int)(84 * b), (int)(150 * b), 250), r = RGBA(38, 42, 78, 250);
+        const uint32_t cc[4] = {l, r, r, l};
+        gfx_quad(q, uv, cc);
+        uint32_t e = RGBA(210, 214, 245, (int)(255 * b));
+        gfx_rect(x, y, w, 1, e), gfx_rect(x, y + h - 1, w, 1, e), gfx_rect(x, y, 1, h, e), gfx_rect(x + w - 1, y, 1, h, e);
         return;
     }
     // the main menu's mark for the choice, wherever there's a list: a wedge of stage light cut on the slant, hot at its
@@ -965,13 +968,10 @@ static void select_bar(float x, float y, float w, float h, uint32_t col)
 static void panel(float x, float y, float w, float h)
 {
     if (ui_new()) {
-        // a flat dark navy panel, a hairline round it, a touch lighter at its top
-        gfx_rect(x, y, w, h, RGBA(10, 14, 26, 232));
-        gfx_rect_grad(x, y, w, 40, RGBA(255, 255, 255, 14), RGBA(255, 255, 255, 0));
-        gfx_rect(x, y, w, 1, RGBA(140, 170, 230, 90));
-        gfx_rect(x, y + h - 1, w, 1, RGBA(140, 170, 230, 60));
-        gfx_rect(x, y, 1, h, RGBA(140, 170, 230, 70));
-        gfx_rect(x + w - 1, y, 1, h, RGBA(140, 170, 230, 70));
+        // Stage Tour's slate panel (as the Tour's screens): a shade under it, its top edge lit
+        gfx_rect(x - 1, y - 1, w + 2, h + 2, RGBA(0, 0, 0, 120));
+        gfx_rect(x, y, w, h, RGBA(24, 29, 40, 246));
+        gfx_rect(x, y, w, 1, RGBA(70, 80, 104, 255));
         return;
     }
     Tex * wt = wt_ui(WTUI_BOX);
@@ -1771,8 +1771,8 @@ static void menu_back(uint32_t col)
     if (ui_new()) {
         // the menu art sunk into dark navy, darker at the foot: a stage at night behind clean panels
         int k = (int)(col & 255);
-        draw_background(res.bg_menu, RGBA(45 * k / 255, 52 * k / 255, 80 * k / 255, 255));
-        gfx_rect_grad(0, 0, SCREEN_W, SCREEN_H, RGBA(6, 10, 24, 120), RGBA(2, 3, 8, 220));
+        draw_background(res.bg_menu, RGBA(34 * k / 255, 48 * k / 255, 78 * k / 255, 255));
+        gfx_rect_grad(0, 0, SCREEN_W, SCREEN_H, RGBA(14, 22, 38, 150), RGBA(8, 12, 22, 200));
         return;
     }
     draw_background(res.bg_menu, col);
@@ -2090,8 +2090,13 @@ static void main_menu(void)
     // logo, the page and the band, nothing else - its footage; who's playing stays in the hints at the foot)
     if (!stage) {
         const float x = 650, y = 382, w = 298, h = 96;
-        gfx_card(x, y, w, h, 10, RGBA(34, 24, 18, 225), RGBA(10, 7, 6, 235), RGBA(255, 210, 120, 150));
-        gfx_round_rect(x + 8, y + 10, 3, h - 20, 1.5f, RGBA(255, 200, 80, 255), RGBA(200, 40, 25, 255));
+        if (ui_new()) {
+            panel(x, y, w, h);
+            gfx_rect(x + 8, y + 10, 3, h - 20, RGBA(70, 150, 255, 255));
+        } else {
+            gfx_card(x, y, w, h, 10, RGBA(34, 24, 18, 225), RGBA(10, 7, 6, 235), RGBA(255, 210, 120, 150));
+            gfx_round_rect(x + 8, y + 10, 3, h - 20, 1.5f, RGBA(255, 200, 80, 255), RGBA(200, 40, 25, 255));
+        }
         int me = player_current();
         draw_player_face(me, x + 48, y + 8, 80, true);
         font_draw_fit(res.title, player_name(me), x + 100, y + 10, 30, 190, RGBA(255, 225, 150, 255), ALIGN_LEFT);
@@ -4839,7 +4844,10 @@ static void draw_select(const Song * s, bool loading)
         menu_rocker(r, who, band_look(r), ppx + pw / 2, ppy - 1.02f * ppm + 2, ppm, 0.35f, 0);
     }
     // the panel: a dark road case with rounded corners, a metal lid, the steps across its top, its list
-    gfx_card(ppx, ppy, pw, ph, 10, RGBA(26, 26, 32, 242), RGBA(12, 12, 16, 242), RGBA(150, 150, 165, 120));
+    if (ui_new())
+        panel(ppx, ppy, pw, ph);
+    else
+        gfx_card(ppx, ppy, pw, ph, 10, RGBA(26, 26, 32, 242), RGBA(12, 12, 16, 242), RGBA(150, 150, 165, 120));
     gfx_round_rect(ppx - 6, ppy - 8, pw + 12, 12, 5, RGBA(120, 120, 132, 255), RGBA(44, 44, 52, 255));
     {
         // the steps: Instrument > Difficulty > Ready, the one you're on lit
@@ -4848,7 +4856,8 @@ static void draw_select(const Song * s, bool loading)
         float sx = ppx + 14;
         for (int k = 0; k < 3; k++) {
             const char * w = k == 0 && arc ? "Lanes" : step[k];
-            uint32_t c = k == at ? RGBA(255, 205, 90, 255) : k < at ? RGBA(200, 200, 205, 255) : RGBA(105, 105, 112, 255);
+            uint32_t c = k == at ? (ui_new() ? RGBA(120, 180, 255, 255) : RGBA(255, 205, 90, 255)) : k < at ? RGBA(200, 200, 205, 255)
+                                                                                                       : RGBA(105, 105, 112, 255);
             font_draw(res.ui, w, sx, ppy + 10, 15, c, ALIGN_LEFT);
             sx += font_width(res.ui, w, 15) + 6;
             if (k < 2) {
@@ -4901,15 +4910,17 @@ static void draw_select(const Song * s, bool loading)
             stars = b->score ? b->stars : 0;
         }
         tap_item(ppx + 8, y, pw - 16, rh - 3, k - lobby_idx);
-        if (on) {
+        if (on && ui_new())
+            select_bar(ppx + 8, y, pw - 16, rh - 3, WHITE);
+        else if (on) {
             float b = 0.85f + 0.15f * sinf((float)now_s * 4);
             gfx_round_rect(ppx + 8, y, pw - 16, rh - 3, 6, RGBA(255, 190, 70, (int)(255 * b)), RGBA(225, 130, 30, (int)(255 * b)));
         } else
             gfx_round_rect(ppx + 8, y, pw - 16, rh - 3, 6, RGBA(255, 255, 255, 14), RGBA(255, 255, 255, 8));
         font_draw_fit(res.ui, label, ppx + 20, y + 3, 19, value[0] || stars >= 0 ? pw - 130 : pw - 40,
-                      on ? RGBA(24, 14, 4, 255) : dim ? RGBA(95, 92, 88, 255) : RGBA(232, 232, 238, 255), ALIGN_LEFT);
+                      on ? (ui_new() ? WHITE : RGBA(24, 14, 4, 255)) : dim ? RGBA(95, 92, 88, 255) : RGBA(232, 232, 238, 255), ALIGN_LEFT);
         if (value[0])
-            font_draw_fit(res.ui, value, ppx + pw - 20, y + 3, 19, 100, on ? RGBA(24, 14, 4, 255) : RGBA(255, 210, 120, 255),
+            font_draw_fit(res.ui, value, ppx + pw - 20, y + 3, 19, 100, on ? (ui_new() ? WHITE : RGBA(24, 14, 4, 255)) : RGBA(255, 210, 120, 255),
                           ALIGN_RIGHT);
         else if (stars > 0)
             draw_stars(stars, ppx + pw - 20 - 5 * 14 * 0.92f, y + 5, 14);
@@ -4934,7 +4945,10 @@ static void draw_select(const Song * s, bool loading)
     // the song's card at the right: its cover, name, who by, your bests on each difficulty, the chart's tiers
     {
         const float cx = 590, cy = 76, cw = 352, ch = 356;
-        gfx_card(cx, cy, cw, ch, 12, RGBA(24, 24, 30, 236), RGBA(10, 10, 14, 236), RGBA(255, 255, 255, 40));
+        if (ui_new())
+            panel(cx, cy, cw, ch);
+        else
+            gfx_card(cx, cy, cw, ch, 12, RGBA(24, 24, 30, 236), RGBA(10, 10, 14, 236), RGBA(255, 255, 255, 40));
         draw_cover(art_for == sel ? art : NULL, cx + 16, cy + 16, 112);
         font_draw_fit(res.title, s->name, cx + 142, cy + 18, 28, cw - 156, WHITE, ALIGN_LEFT);
         font_draw_fit(res.ui, s->artist, cx + 142, cy + 54, 19, cw - 156, RGBA(255, 205, 110, 255), ALIGN_LEFT);

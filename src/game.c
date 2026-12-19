@@ -13100,9 +13100,10 @@ static void draw_song_top(void)
             gfx_round_rect(bx, by, bw, 7, 3, RGBA(40, 44, 52, 200), RGBA(26, 28, 34, 200));
             if (v > 0)
                 gfx_round_rect(bx, by, bw * v, 7, 3, c0, c1);
+            // (a knob where it's got to: a white dot ringed in the bar's colour)
             float mx = bx + bw * v;
-            gfx_rect(mx - 1.5f, by - 4, 3, 15, RGBA(255, 255, 255, 240));
-            gfx_rect(mx - 4, by - 4, 8, 2, RGBA(255, 255, 255, 240)), gfx_rect(mx - 4, by + 9, 8, 2, RGBA(255, 255, 255, 240));
+            gfx_round_rect(mx - 6, by - 2.5f, 12, 12, 6, c0, c1);
+            gfx_round_rect(mx - 4, by - 0.5f, 8, 8, 4, WHITE, RGBA(225, 230, 240, 255));
         }
         int left = (int)(len - (G.t > 0 ? G.t : 0) + 0.5);
         char tl[16];
@@ -13691,8 +13692,14 @@ vocal_strip_done:
         float ry = (sy < 500 ? sy : 500) - age * 16;
         if (G.t < 4.5 && !G.vocal && !game_touch_pads)
             ry -= 58;
-        font_draw_shadow(res.title, t2, sx, ry, 25 * pop, with_alpha(rc[G.rate_kind], clamp01((0.5f - age) / 0.2f)),
-                         ALIGN_CENTER);
+        if (cfg.hud_style == 1) {
+            // (with Stage Tour's HUD: its clean face, smaller, on a soft dark pill, not Guitar Hero's gold title)
+            float al = clamp01((0.5f - age) / 0.2f), fs = 17 * pop, w = font_width(res.ui, t2, fs) + 26;
+            gfx_round_rect(sx - w / 2, ry - 2, w, fs + 8, (fs + 8) / 2, RGBA(8, 9, 12, (int)(150 * al)), RGBA(8, 9, 12, (int)(150 * al)));
+            font_draw(res.ui, t2, sx, ry + 1, fs, with_alpha(rc[G.rate_kind], al), ALIGN_CENTER);
+        } else
+            font_draw_shadow(res.title, t2, sx, ry, 25 * pop, with_alpha(rc[G.rate_kind], clamp01((0.5f - age) / 0.2f)),
+                             ALIGN_CENTER);
     }
     if (st_look() && game_pc_keys && !controller_plugged() && !guitar_plugged() && !game_touch_pads && !G.vocal && !duo.on) {
         // Stage Tour's keys on its pads: each lane's keyboard key on its key face (not on one held down, lit)
