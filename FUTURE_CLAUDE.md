@@ -2671,3 +2671,4 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
 - Stage Tour look's keys: tiles 0.84 of a lane with the board between them (they had filled the lanes, one long bar),
   rounder (r 24), drawn whole with lay() (lay_cup cut their top bezel off, as it does World Tour's arch); a ledge
   across the board in front of them; lane lines barely there (its board has hardly any); the bars' lines clearer.
+- Held notes (GH look): a smooth wave - each of 48 pieces has its two ends on the wave (pieces shifted whole made a stepped zigzag of dashes).

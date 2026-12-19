@@ -11598,15 +11598,22 @@ static void draw_sustains(void)
                 gfx_blend(BLEND_ALPHA);
                 w *= 1.3f;
             }
-            int pieces = active ? 10 : 1;
+            int pieces = active ? 48 : 1;     // (a smooth wave: each piece's two ends on it, many pieces)
             float amp = active && !cfg.no_wobble && !st_look() ? 0.03f + G.whammy * 0.12f : 0;
             // (Arcade: a solid beam, as Stage Tour's: no whammy to shake it, no wound-string texture repeating on it)
             const Sprite * beam = st_look() ? NULL : atlas_get(res.game, "sustain");
             for (int s = 0; s < pieces; s++) {
                 float za = z0 + (z_end - z0) * s / pieces, zb = z0 + (z_end - z0) * (s + 1) / pieces;
-                float wob = amp * sinf(za * 2.6f + t * 25);
-                flat(x - w + wob, x + w + wob, za, zb, 0.012f, beam, 0, 1, with_alpha(col, fade(za)),
-                     with_alpha(col, fade(zb)));
+                // (each end on the wave: a piece shifted whole made the held line a stepped zigzag of dashes)
+                float wa = amp * sinf(za * 2.6f + t * 25), wb = amp * sinf(zb * 2.6f + t * 25);
+                gfx_tex(beam ? beam->tex : NULL);
+                {
+                    float su0 = beam ? beam->u0 : 0, su1 = beam ? beam->u1 : 1, sv0 = beam ? beam->v0 : 0, sv1 = beam ? beam->v1 : 1;
+                    const float pq[4][3] = {{x - w + wa, 0.012f, za}, {x + w + wa, 0.012f, za}, {x + w + wb, 0.012f, zb}, {x - w + wb, 0.012f, zb}};
+                    const float uv[4][2] = {{su0, sv0}, {su1, sv0}, {su1, sv1}, {su0, sv1}};
+                    const uint32_t cq[4] = {with_alpha(col, fade(za)), with_alpha(col, fade(za)), with_alpha(col, fade(zb)), with_alpha(col, fade(zb))};
+                    gfx_quad(pq, uv, cq);
+                }
             }
             if (st_look() && !open && !dead) {
                 // the tube's lit core, a third of its width, near white (its colour round it)
