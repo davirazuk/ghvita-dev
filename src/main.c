@@ -49,6 +49,14 @@ static int mp_rp[3], mp_rn;          // the other players this song (mp's number
 static bool duo_armed, quad_armed;
 static int duo_count = 2;
 static int duo_mode, duo_part = PART_BASS, duo_diff = 3;
+// the band lobby's other players, Guitar Hero 5's way: a controller presses its X (A) on GET READY to take a slot; up and
+// down pick its part, left and right its difficulty, Triangle (Y) co-op or versus, Circle (B) drops out. They stay in
+// the band song after song till the main menu
+static struct {
+    bool in;
+    int part, diff;
+    uint32_t last;
+} lobby_join[4];
 static bool result_duo;             // the results are two on this device's
 static void duo_begin(void);
 static bool mp_final_in;            // the round's last word from the other has come (their final score)
@@ -1773,6 +1781,8 @@ static void menu_back(uint32_t col)
 static void main_menu(void)
 {
     duo_armed = quad_armed = false;     // (local players last till the main menu)
+    for (int k = 0; k < 4; k++)
+        lobby_join[k].in = false;
     static int offered;                 // the build last put up: a newer one found later is offered too
     menu_music();
     update_check(gap_s > 60);           // back from sleep: the Wi-Fi's up again, and builds may have come out
@@ -1784,7 +1794,7 @@ static void main_menu(void)
         go(S_UPDATE);
         return;
     }
-    static const char * items[] = {"QUICKPLAY", "ARCADE", "DAILY SONG", "TOUR", "PLAY TOGETHER", "DOWNLOAD SONGS", "OPTIONS", "CALIBRATE", "CAREER", "ROCKERS",
+    static const char * items[] = {"QUICKPLAY", "ARCADE", "DAILY SONG", "TOUR", "ONLINE", "DOWNLOAD SONGS", "OPTIONS", "CALIBRATE", "CAREER", "ROCKERS",
 #ifdef __EMSCRIPTEN__
                                    "GET THE GAME"};        // (a page can't be quit: the installed game for this system instead)
 #else
@@ -4763,15 +4773,30 @@ static void draw_select(const Song * s, bool loading)
             for (char * c = t; *c; c++)
                 *c = (char)toupper((unsigned char)*c);
             font_draw_fit(res.title, t, x + slot_w / 2, slot_y + 7, 26, slot_w - 24, WHITE, ALIGN_CENTER);
+        } else if (lobby_join[k].in && !tour_on && !rogue_on) {
+            // a player who joined: their number, part and difficulty, co-op or versus
+            gfx_card(x, slot_y, slot_w, slot_h, 8, RGBA(200, 120, 40, 245), RGBA(130, 60, 20, 245), RGBA(255, 210, 140, 220));
+            snprintf(t, sizeof(t), "P%d", k + 1);
+            font_draw_shadow(res.title, t, x + 12, slot_y + 7, 24, WHITE, ALIGN_LEFT);
+            snprintf(t, sizeof(t), "%s  %s", part_name(lobby_join[k].part), diff_name(lobby_join[k].diff));
+            font_draw_fit(res.ui, t, x + 52, slot_y + 4, 16, slot_w - 60, WHITE, ALIGN_LEFT);
+            font_draw_fit(res.ui, duo_mode == 2 ? "Co-op  (Y: versus)" : "Versus  (Y: co-op)", x + 52, slot_y + 21, 13, slot_w - 60,
+                          RGBA(255, 230, 200, 255), ALIGN_LEFT);
         } else {
-            gfx_card(x, slot_y, slot_w, slot_h, 8, RGBA(20, 20, 26, 170), RGBA(10, 10, 14, 170), RGBA(255, 255, 255, 30));
-            gfx_round_rect(x + 14, slot_y + 11, 18, 18, 9, RGBA(255, 255, 255, 30), RGBA(255, 255, 255, 30));
-            font_draw(res.ui, "+", x + 23, slot_y + 10, 17, RGBA(170, 170, 180, 255), ALIGN_CENTER);
-            font_draw_fit(res.ui, "Play Together to join", x + 42, slot_y + 11, 16, slot_w - 54, RGBA(140, 140, 150, 255), ALIGN_LEFT);
+            // free: how to take it (a controller of its own; the band isn't on a Tour)
+            bool can = !tour_on && !rogue_on && plat_player_devices() > k;
+            gfx_card(x, slot_y, slot_w, slot_h, 8, RGBA(20, 20, 26, 170), RGBA(10, 10, 14, 170), RGBA(255, 255, 255, can ? 60 : 30));
+            if (can) {
+                float pulse = 0.7f + 0.3f * sinf((float)now_s * 3 + k);
+                font_draw_fit(res.ui, "Press A / X to join", x + slot_w / 2, slot_y + 11, 17, slot_w - 20,
+                              RGBA(230, 230, 240, (int)(255 * pulse)), ALIGN_CENTER);
+            } else
+                font_draw_fit(res.ui, tour_on || rogue_on ? "Solo on a tour" : "Plug in a controller to join", x + slot_w / 2, slot_y + 12,
+                              14, slot_w - 20, RGBA(120, 120, 130, 255), ALIGN_CENTER);
         }
     }
     // your rocker, standing on top of your panel (picking the instrument: the one for the row you're on)
-    const float pw = 300, ph = 252, ppx = px0, ppy = slot_y - 12 - ph;
+    const float pw = 300, ph = 266, ppx = px0, ppy = slot_y - 12 - ph;
     {
         int show_part = sel_part;
         if (lobby_step == LS_PART && !arc) {
@@ -4879,7 +4904,7 @@ static void draw_select(const Song * s, bool loading)
         size_t l = strlen(t);
         snprintf(t + l, sizeof(t) - l, "%sSpeed %d%%", l ? "   " : "", cfg.song_speed);
     }
-    font_draw_fit(res.ui, t, ppx + pw / 2, ppy + ph - 22, 15, pw - 24,
+    font_draw_fit(res.ui, t, ppx + pw / 2, ppy + ph - 20, 14, pw - 24,
                   cfg.song_speed < 100 ? RGBA(255, 160, 90, 255) : RGBA(255, 215, 140, 255), ALIGN_CENTER);
     // the song's card at the right: its cover, name, who by, your bests on each difficulty, the chart's tiers
     {
@@ -5266,6 +5291,110 @@ static void practice_screen(void)
     gfx_end();
 }
 
+// the parts a joining player can take in this song: the ones it has, but singing (one microphone)
+static int join_parts(const Song * s, int * out)
+{
+    static const int order[] = {PART_GUITAR, PART_BASS, PART_DRUMS, PART_RHYTHM, PART_KEYS, PART_COOP};
+    int n = 0;
+    for (int k = 0; k < 6; k++)
+        if (s->parts & (1 << order[k]))
+            out[n++] = order[k];
+    return n;
+}
+
+// each other controller on GET READY: its X joins, then up/down its part, left/right its difficulty, Triangle co-op or
+// versus, Circle drops out (tests: GHV_JOIN="part diff [part diff ...]" joins players 2.. at once)
+static void lobby_joins(const Song * s)
+{
+    int parts[6], np = join_parts(s, parts);
+    if (!np)
+        return;
+#ifndef __vita__
+    static bool test_done;
+    if (!test_done && getenv("GHV_JOIN")) {
+        test_done = true;
+        int v[6] = {-1, -1, -1, -1, -1, -1};
+        int got = sscanf(getenv("GHV_JOIN"), "%d %d %d %d %d %d", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5]);
+        for (int k = 0; k < got / 2 && k < 3; k++)
+            lobby_join[k + 1].in = true, lobby_join[k + 1].part = v[2 * k], lobby_join[k + 1].diff = v[2 * k + 1];
+        if (got >= 2)
+            duo_mode = 2;
+    }
+#endif
+    for (int p = 1; p < 4; p++) {
+        Pad pd;
+        if (!plat_poll_player(p, &pd)) {
+            lobby_join[p].last = 0;
+            continue;
+        }
+        uint32_t now = pd.buttons, hit = now & ~lobby_join[p].last;
+        lobby_join[p].last = now;
+        if (!hit)
+            continue;
+        char t[80];
+        if (!lobby_join[p].in) {
+            if (hit & (BTN_CROSS | BTN_START)) {
+                // in: a part P1 isn't on if there is one, P1's difficulty
+                int pick = parts[0];
+                for (int k = 0; k < np; k++)
+                    if (parts[k] != sel_part) {
+                        pick = parts[k];
+                        break;
+                    }
+                bool first = true;
+                for (int k = 1; k < 4; k++)
+                    first &= !lobby_join[k].in;
+                lobby_join[p].in = true, lobby_join[p].part = pick, lobby_join[p].diff = sel_diff;
+                if (first)
+                    duo_mode = 2;               // (a band: co-op, Guitar Hero's)
+                snprintf(t, sizeof(t), "Player %d joined", p + 1);
+                say(t);
+                ui_sound(SND_UI_SELECT);
+            }
+            continue;
+        }
+        if (hit & BTN_CIRCLE) {
+            lobby_join[p].in = false;
+            snprintf(t, sizeof(t), "Player %d dropped out", p + 1);
+            say(t);
+            ui_sound(SND_UI_BACK);
+            continue;
+        }
+        if (hit & (BTN_UP | BTN_DOWN)) {
+            int at = 0;
+            for (int k = 0; k < np; k++)
+                if (parts[k] == lobby_join[p].part)
+                    at = k;
+            lobby_join[p].part = parts[(at + (hit & BTN_UP ? np - 1 : 1)) % np];
+            ui_sound(SND_UI_MOVE);
+        }
+        if (hit & (BTN_LEFT | BTN_RIGHT)) {
+            lobby_join[p].diff = (lobby_join[p].diff + (hit & BTN_LEFT ? 3 : 1)) % 4;
+            ui_sound(SND_UI_MOVE);
+        }
+        if (hit & BTN_TRIANGLE) {
+            duo_mode = duo_mode == 2 ? 0 : 2;
+            ui_sound(SND_UI_MOVE);
+        }
+    }
+}
+
+// the band from the lobby into the song's start: player 2's part and difficulty as the old set-up screen's; false: none
+// joined
+static bool lobby_band_arm(void)
+{
+    int n = 0;
+    for (int k = 1; k < 4; k++)
+        n += lobby_join[k].in;
+    if (!n)
+        return false;
+    int first = lobby_join[1].in ? 1 : lobby_join[2].in ? 2 : 3;
+    duo_part = lobby_join[first].part, duo_diff = lobby_join[first].diff;
+    duo_count = n + 1;
+    duo_armed = true, quad_armed = n >= 2;
+    return true;
+}
+
 static void select_screen(void)
 {
     Song * s = songs_get(sel);
@@ -5284,7 +5413,9 @@ static void select_screen(void)
         if (game_start(s, sel_part, sel_diff)) {
             practicing = false;
             game_set_autoplay(autoplay);
-            if ((duo_armed || quad_armed) && !tour_on)
+            if (!tour_on && !rogue_on && lobby_band_arm())
+                duo_begin();
+            else if ((duo_armed || quad_armed) && !tour_on)
                 duo_begin();
             go(S_PLAY);
             draw_select(s, true);
@@ -5292,6 +5423,7 @@ static void select_screen(void)
         }
         plat_log("can't start %s", s->folder);
     }
+    lobby_joins(s);
     bool arc = arcade_mode && arcade_can(sel_part);
     // The band lobby, as Stage Tour's and Guitar Hero's: a step at a time in the panel under your rocker - the
     // instrument, the difficulty, then READY (rock, your band member, the modifiers, practice, battle)
@@ -9795,12 +9927,20 @@ static void duo_begin(void)
     }
     if (quad_armed) {
         plat_players(4);
-        static const int more[] = {PART_BASS, PART_DRUMS};
-        for (int k = 0; k < 2; k++) {
+        static const int more0[] = {PART_BASS, PART_DRUMS};
+        int more[2] = {more0[0], more0[1]}, mdiff[2] = {duo_diff, duo_diff}, nmore = 2;
+        if (lobby_join[1].in) {
+            // (from the lobby: the third and fourth who joined, their own parts and difficulties)
+            nmore = 0;
+            for (int k = 2; k < 4; k++)
+                if (lobby_join[k].in)
+                    more[nmore] = lobby_join[k].part, mdiff[nmore++] = lobby_join[k].diff;
+        }
+        for (int k = 0; k < nmore; k++) {
             bool added = false;
             for (int d = 0; d < 4 && !added; d++)
-                added = (duo_diff - d >= 0 && game_duo_add(more[k], duo_diff - d)) ||
-                        (duo_diff + d <= 3 && game_duo_add(more[k], duo_diff + d));
+                added = (mdiff[k] - d >= 0 && game_duo_add(more[k], mdiff[k] - d)) ||
+                        (mdiff[k] + d <= 3 && game_duo_add(more[k], mdiff[k] + d));
             if (!added)
                 say(k ? "Player 4 has nothing to play in this song" : "Player 3 has nothing to play in this song");
         }
@@ -9914,7 +10054,7 @@ static void multi_screen(void)
         return;
     }
     P2PPeer peers[12];
-    int n = p2p_is_open() ? p2p_peers(peers, 12) : 0, rows = n + 3;
+    int n = p2p_is_open() ? p2p_peers(peers, 12) : 0, rows = n + 2;     // (two on one device: GET READY's slots now)
     int room = p2p_room(NULL, 0);
     if (dl_typing) {
         kb_update();
@@ -9933,11 +10073,6 @@ static void multi_screen(void)
             ui_sound(SND_UI_BACK);
             p2p_close();
             go(S_MAIN);
-            return;
-        }
-        if ((pressed & BTN_CROSS) && mp_row == n + 2) {
-            ui_sound(SND_UI_SELECT);
-            go(S_DUO);                  // two on this device
             return;
         }
         if ((pressed & BTN_CROSS) && p2p_is_open()) {
@@ -9964,13 +10099,13 @@ static void multi_screen(void)
     if (p2p_state() == P2P_LOST) {
         mp_say(mp_by_code ? "Couldn't reach them: check both codes were typed (each one types the other's). Some phone "
                             "networks don't let this through: try Wi-Fi"
-                          : "Couldn't reach them: is the game open on PLAY TOGETHER there, on the same network?");
+                          : "Couldn't reach them: is the game open on ONLINE there, on the same network?");
         p2p_hangup();
     }
     gfx_begin(0, 0, 0);
     gfx_2d();
     menu_back(WHITE);
-    banner("PLAY TOGETHER");
+    banner("ONLINE");
     panel(40, 96, 500, 380);
     font_draw_shadow(res.ui, "Nearby", 60, 108, 22, RGBA(255, 230, 150, 255), ALIGN_LEFT);
     for (int i = 0; i < rows; i++) {
@@ -9986,7 +10121,7 @@ static void multi_screen(void)
             font_draw_fit(res.ui, t, 512, y + 8, 17, 170, RGBA(180, 180, 190, 255), ALIGN_RIGHT);
         } else
             font_draw(res.ui, i == n ? (room == 1 ? "Hosting a game online (Circle: close it)" : "Host a game online...")
-                                     : i == n + 1 ? "Type a room code (or an address)..." : "Two on this device (a controller each)...",
+                                     : "Type a room code (or an address)...",
                       70, y + 8, 20, on ? WHITE : RGBA(200, 200, 210, 255), ALIGN_LEFT);
     }
 #ifdef __EMSCRIPTEN__
@@ -10023,7 +10158,7 @@ static void multi_screen(void)
         };
 #else
         static const char * const how[] = {
-            "Same Wi-Fi, or one on the other's phone hotspot: open PLAY TOGETHER on both and pick the other one here.",
+            "Same Wi-Fi, or one on the other's phone hotspot: open ONLINE on both and pick the other one here.",
             "Far apart, on any Wi-Fi or phone data: one picks Host a game online and gives the others the code it shows "
             "(up to four players).",
         };
@@ -10315,7 +10450,7 @@ static void lobby_screen(void)
     gfx_begin(0, 0, 0);
     gfx_2d();
     menu_back(WHITE);
-    banner("PLAY TOGETHER");
+    banner("ONLINE");
     char t[200];
     if (!mp_active()) {
         panel(180, 180, 600, 160);
@@ -11141,7 +11276,9 @@ int main(void)
                 plat_log("input: last %d (controllers %d), touch pads %d", was = plat_input_last(), plat_ctrl_count(), game_touch_pads);
         }
 #endif
-        plat_players(game_duo_on() && screen == S_PLAY ? 2 : 1);   // (in menus every controller drives them)
+        // (in menus every controller drives them; on GET READY each its own player, to join the band)
+        plat_players(game_duo_on() && screen == S_PLAY ? 2
+                     : screen == S_SELECT && !tour_on && !rogue_on && plat_player_devices() >= 2 ? plat_player_devices() : 1);
         {
             float pbx, pbw;
             hb_n = 0;

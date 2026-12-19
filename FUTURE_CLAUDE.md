@@ -2576,3 +2576,18 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
   rail line at fractions of the highway seen (plates 81%/69%, dial 48%, meters 0-60%), sized by the highway's width;
   dark gunmetal plates with a light edge and unlit 8s, a dial of 12 lit segments, meters of 44 thin bars, the corner
   two floating bars with markers. Not released yet: the user wants to see things before they ship.
+- Local multiplayer GH5's way (user: "remove local from play together and keep only online so local works the way it
+  works in other games"): PLAY TOGETHER is ONLINE now (its "two on this device" row gone; duo_screen kept but
+  unreachable). On GET READY every controller is its own player (main loop: plat_players(devices) on S_SELECT, not on a
+  tour): a controller's X/A or Start takes a slot (lobby_joins), up/down its part, left/right its difficulty, Triangle
+  co-op/versus, Circle drops out; the slot card shows P2.. part, difficulty, mode. lobby_band_arm() turns the joined
+  players into duo_armed/quad_armed/duo_part/duo_diff at the song's start; duo_begin takes P3/P4's parts from the
+  lobby. Joined players stay till the main menu. GHV_JOIN="part diff ..." (tests) joins players 2.. at once.
+- Options regrouped: 11 categories (GAMEPLAY, MODIFIERS, CALIBRATION, CONTROLS, HUD, HIGHWAY, STAGE, GRAPHICS, SOUND,
+  SINGING, LIBRARY), each setting once (was in two tabs: effects, band, fire, flashes, crowd hands, vignette), clearer
+  names; the categories a column at the left, the list at the right, the help under it in its panel.
+- GH HUD "mix" (user's pick): World Tour's dome and tubes kept; a chrome-rimmed score plate, a matching streak plate
+  (same green LCD), the multiplier a badge against the dome with ten segments lit with the streak; the rail lamps only
+  with several players on one device.
+- NEXT (user: visual work, organizing, make it not look like AI slop): the main menu visually; the results screen; the
+  song list; the Stage Tour highway look; release once the user's seen it.
