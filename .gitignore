@@ -19,6 +19,7 @@ assets/*
 !assets/bg_title.jpg
 !assets/font_display.png
 !assets/font_display.fnt
+!assets/hud_st.png
 # the songs the game comes with: original, made by tools/mkstarter.py
 !assets/starter/
 vita/sce_sys/**/*.png

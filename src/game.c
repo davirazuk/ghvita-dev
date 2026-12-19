@@ -13265,6 +13265,42 @@ static void st_face(const float c[4][3], uint32_t c_near, uint32_t c_far)
     st_quad(r, c_far, c_near);
 }
 
+// the Stage Tour HUD's art (assets/hud_st.png, made by tools/mkhud_st.py): a slot of its 1024 x 1024 atlas
+static Sprite hst(float x, float y, float w, float h)
+{
+    return (Sprite){res.hud_st, x / 1024.0f, y / 1024.0f, (x + w) / 1024.0f, (y + h) / 1024.0f, (int)w, (int)h};
+}
+
+// a slot drawn turned by a (radians, clockwise) round (cx, cy), half its size each way
+static void hst_turned(Sprite sp, float cx, float cy, float half, float a, uint32_t c)
+{
+    float ca = cosf(a), sa = sinf(a);
+    const float k[4][2] = {{-1, -1}, {1, -1}, {1, 1}, {-1, 1}};
+    float p[4][3], uv[4][2];
+    for (int i = 0; i < 4; i++) {
+        float x = k[i][0] * half, y = k[i][1] * half;
+        p[i][0] = cx + x * ca - y * sa, p[i][1] = cy + x * sa + y * ca, p[i][2] = 0;
+        uv[i][0] = k[i][0] < 0 ? sp.u0 : sp.u1, uv[i][1] = k[i][1] < 0 ? sp.v0 : sp.v1;
+    }
+    const uint32_t cc[4] = {c, c, c, c};
+    gfx_tex(sp.tex);
+    gfx_quad(p, uv, cc);
+}
+
+// a face with a slot of the HUD's art on it: u runs from corner 0 to 1 (across), v from 0 to 3 (along)
+static void st_face_tex(const float c[4][3], Sprite sp, uint32_t c_near, uint32_t c_far)
+{
+    float q[4][3];
+    for (int k = 0; k < 4; k++) {
+        st_pt3(c[k][0], c[k][1], c[k][2], &q[k][0], &q[k][1]);
+        q[k][2] = 0;
+    }
+    const float uv[4][2] = {{sp.u0, sp.v0}, {sp.u1, sp.v0}, {sp.u1, sp.v1}, {sp.u0, sp.v1}};
+    const uint32_t cc[4] = {c_near, c_near, c_far, c_far};
+    gfx_tex(sp.tex);
+    gfx_quad(q, uv, cc);
+}
+
 // The meter's housing (the user, on the rails: "meter inside is ugly", "wrong angle/size", "shouldn't run full
 // length", "looks flat / fake"): a solid gunmetal box standing on the board's edge from just before the keys to the
 // cluster, no further - its top face lit, the side toward the board in shade, its near end capped, light catching its
@@ -13287,8 +13323,11 @@ static void st_rail(float side, float z_end, float zmeter, float level, bool roc
         const float f[4][3] = {{o, 0, zs}, {e, 0, zs}, {e, h, zs}, {o, h, zs}};
         st_face(f, RGBA(42, 44, 52, 255), RGBA(42, 44, 52, 255));
     }
-    // the top face, lit: lighter toward the outside
-    for (int k = 0; k < 3; k++) {
+    // the top face, lit: brushed metal from the art (lighter toward the outside: flat shades where there's none)
+    if (res.hud_st) {
+        const float f[4][3] = {{o, h, zs}, {e, h, zs}, {e, h, ze}, {o, h, ze}};
+        st_face_tex(f, hst(0, 464, 256, 512), RGBA(150, 154, 166, 255), RGBA(110, 114, 126, 255));
+    } else for (int k = 0; k < 3; k++) {
         float xa = o - side * w * k / 3, xb = o - side * w * (k + 1) / 3;
         int g = 92 - k * 12;
         const float f[4][3] = {{xa, h, zs}, {xb, h, zs}, {xb, h, ze}, {xa, h, ze}};
@@ -13329,8 +13368,13 @@ static void st_rail(float side, float z_end, float zmeter, float level, bool roc
         float za = mz0 + (mz1 - mz0) * a0, zb = mz0 + (mz1 - mz0) * fminf(a1, lv);
         uint32_t n0 = rock ? rc[k][0] : sp_on ? RGBA(170, 236, 255, 255) : RGBA(40, 160, 220, 255);
         uint32_t n1 = rock ? rc[k][1] : sp_on ? RGBA(235, 252, 255, 255) : RGBA(90, 210, 245, 255);
+        // (a glass tube: the art's shading across it, times the colour)
         const float f[4][3] = {{cx0, yy + 0.001f, za}, {cx1, yy + 0.001f, za}, {cx1, yy + 0.001f, zb}, {cx0, yy + 0.001f, zb}};
-        st_face(f, n0, n1);
+        if (res.hud_st) {
+            Sprite tb = hst(side < 0 ? 256 : 512, 464, side < 0 ? 256 : -256, 32);     // (the bright band toward the outside)
+            st_face_tex(f, tb, n0, n1);
+        } else
+            st_face(f, n0, n1);
     }
     if (lv > 0.005f) {
         // the gloss down its outer third, the bright cap at the fill's end, the glow
@@ -13403,6 +13447,32 @@ static float st_z_at(float x, float y, float zmax)
 // LCD window with the number; (ex, cy) the right end's middle, `lean` how far the top's shifted from the bottom
 static void st_plate(float ex, float cy, float pw, float ph, float lean, int icon, long v)
 {
+    if (res.hud_st) {
+        // the plate's picture (its body 624 x 92 of the slot's 640 x 112: a margin round it for the shadow), the icon
+        // in its left room, the number in its LCD window
+        float l = ex - pw, top = cy - ph / 2;
+        Sprite sp = hst(0, 0, 640, 112);
+        gfx_sprite(&sp, l - pw * 8 / 624.0f, top - ph * 8 / 92.0f, pw * 640 / 624.0f, ph * 112 / 92.0f, WHITE);
+        float ix = l + pw * 0.0833f, iy = cy, u = ph * 0.05f;
+        if (!icon) {
+            uint32_t g = RGBA(250, 200, 60, 255);
+            gfx_round_rect(ix - 4 * u, iy - 5.5f * u, 8 * u, 6 * u, 2.5f * u, g, RGBA(220, 160, 30, 255));
+            st_arc(ix - 4 * u, iy - 3.5f * u, 1.2f * u, 2.6f * u, 1.5708f, 3.1416f, g);
+            st_arc(ix + 4 * u, iy - 3.5f * u, 1.2f * u, 2.6f * u, -1.5708f, 3.1416f, g);
+            gfx_rect(ix - 0.8f * u, iy + 0.4f * u, 1.6f * u, 2.6f * u, g);
+            gfx_round_rect(ix - 3.5f * u, iy + 3 * u, 7 * u, 2.2f * u, u, g, g);
+        } else {
+            uint32_t c = RGBA(80, 200, 235, 255);
+            gfx_round_rect(ix - 4.2f * u, iy + 1.2f * u, 4.4f * u, 3.6f * u, 1.8f * u, c, c);
+            gfx_rect(ix - 0.6f * u, iy - 6 * u, 1.5f * u, 8.4f * u, c);
+            const float fl[4][2] = {{ix + 0.9f * u, iy - 6 * u}, {ix + 3.6f * u, iy - 3.6f * u}, {ix + 3.6f * u, iy - 2.2f * u}, {ix + 0.9f * u, iy - 4.2f * u}};
+            st_quad(fl, c, c);
+        }
+        float dh = ph * 0.56f, dw = dh * 0.5f;
+        st_number(l + pw * 0.952f, cy - dh / 2, dw, dh, v, 8, RGBA(242, 246, 252, 255));
+        (void)lean;
+        return;
+    }
     // Stage Tour's plate (its footage, side by side at the same size): rounded, a thin light-grey edge, a dark glossy
     // body - a shade lighter in its top half, a faint sheen along the top - the digits on the body itself (no window);
     // its right end slanted as the rail, which is drawn over it (the joint)
@@ -13506,7 +13576,7 @@ static void draw_hud_st(void)
     #define EDGE_X(Y) (oy1 < oy0 - 1 ? ox0 + (ox1 - ox0) * (oy0 - (Y)) / (oy0 - oy1) : ox0)
     #define IN_X(Y) (iy1 < iy0 - 1 ? ix0 + (ix1 - ix0) * (iy0 - (Y)) / (iy0 - iy1) : ix0)
     float slope = oy1 < oy0 - 1 ? (ox1 - ox0) / (oy0 - oy1) : 0;     // (x across per y up, along the rail)
-    const float pw = SCREEN_W * 0.145f, ph = SCREEN_H * 0.04f, pgap = SCREEN_H * 0.006f;
+    const float pw = SCREEN_W * 0.15f, ph = SCREEN_H * 0.046f, pgap = SCREEN_H * 0.008f;
     int var = 0;
 #ifndef __vita__
     if (getenv("GHV_HUDVAR"))
@@ -13519,7 +13589,7 @@ static void draw_hud_st(void)
 #endif
     // (the cluster and the meters' top: between the middle and low - the user, from renders: "middle low i guess, but
     // more to the middle")
-    float ymt = SCREEN_H * (var == 3 ? 0.65f : hpos == 2 ? 0.45f : hpos == 3 ? 0.55f : 0.65f);
+    float ymt = SCREEN_H * (var == 3 ? 0.65f : hpos == 2 ? 0.45f : hpos == 3 ? 0.55f : 0.6f);
     if (ymt > oy0 - ph * 3)
         ymt = oy0 - ph * 3;              // (a strikeline set high: the meter keeps some length)
     // the meters' top: just under the streak plate, as the footage has Stage Power's
@@ -13527,70 +13597,69 @@ static void draw_hud_st(void)
     // (the crowd meter: the whole length, red to yellow to green, the yellow at its half - the teal the footage has over
     // them is the Tour's energy-tank bonus, the user: "the yellow is supposed to be half, blue is bonus added on tour")
     float zrock = zm;
-    float ycl = hpos == 1 ? SCREEN_H * 0.76f : ymt;     // (where the cluster sits: at the meters' top, or low by the keys)
-    if (ycl > oy0 - ph)
-        ycl = oy0 - ph;
-    float py[2];
-    py[1] = ycl - ph / 2 - pgap * 0.5f;
-    py[0] = py[1] - ph - pgap;
+    // The cluster as one tidy column (the user: "cheap / low quality" and "layout"): the score plate, the streak plate
+    // the same width under it, the dial under them, all right-aligned on one vertical line a gap clear of the meter's
+    // housing - nothing leaning, nothing overlapping; its top level with the meters' top
+    (void)slope;
+    const float gapx = SCREEN_W * 0.012f, rd = SCREEN_W * 0.03f;     // (rd: the dial's segment track's outer radius)
+    float dhalf = rd * 160 / 121.0f;                                 // (the dial picture's half size for that)
+    float ycl = hpos == 1 ? SCREEN_H * 0.70f : ymt;
+    float yend = ycl + 2 * ph + pgap * 2 + dhalf * 1.7f;
+    if (yend > oy0 - 4) {
+        ycl -= yend - (oy0 - 4);
+        yend = oy0 - 4;
+    }
+    float xr = EDGE_X(yend) - gapx;                                  // (the housing's edge leans out lower down)
+    float py[2] = {ycl + ph / 2, ycl + ph * 1.5f + pgap};
     double gap = G.score - G.shown_score;
     G.shown_score = gap < 1 ? G.score : G.shown_score + gap * 0.25 + 1;
-    // the plates first: their right ends run in under the rail, which is drawn over them - that's the joint (Stage
-    // Tour's plates grow out of its rail; nothing floats)
-    for (int row = 1; row >= 0; row--) {
-        float ex = EDGE_X(py[row] + ph / 2) + 8;      // (tucked a little under the rail's outer lip; past it the rail hid the digits)
-        st_plate(ex, py[row], pw - (row ? ph * 0.6f : 0), ph, slope * ph, row, row ? (long)G.streak : (long)G.shown_score);
-    }
-    // the dial's bezel and the bridge joining it to the rail, under the rail too
+    for (int row = 0; row < 2; row++)
+        st_plate(xr, py[row], pw, ph, 0, row, row ? (long)G.streak : (long)G.shown_score);
     int m = multiplier();
-    float r = SCREEN_W * 0.0265f, cy = ycl + r * 0.95f;
-    if (cy > oy0 - r)
-        cy = oy0 - r * 1.2f;
-    float bez = r * 1.1f, cx = EDGE_X(cy + bez * 0.6f) - bez - 2;     // (clear of the housing: its edge leans out lower down)
-    {
-        // (a short dark neck from the bezel's lower right into the rail: its stub, as Stage Tour's dial has)
-        float ra = EDGE_X(cy + r * 0.55f) + 3;
-        const float br[4][2] = {{cx + r * 0.5f, cy + r * 0.3f}, {ra + slope * r * 0.25f, cy + r * 0.3f}, {ra - slope * r * 0.25f, cy + r * 0.8f}, {cx + r * 0.5f, cy + r * 0.8f}};
-        st_quad(br, RGBA(36, 38, 44, 252), RGBA(28, 29, 34, 252));
-        st_arc(cx, cy, bez, bez + 1.5f, 0, 6.2832f, RGBA(96, 100, 110, 245));
-        st_arc(cx, cy, 0, bez, 0, 6.2832f, RGBA(26, 27, 31, 252));
-    }
-    // the rails, the whole highway's length: Stage Tour's board is framed both sides, the meters set low in the frame
-    // the meters' housings, each from just before the keys to the cluster's height
+    float r = rd, cy = py[1] + ph / 2 + pgap + dhalf * 0.85f, cx = xr - dhalf * 0.88f;
+    // the meters' housings, each from just before the keys to the cluster's top
     float ztop = fminf(zvis, zm + 0.08f);
     st_rail(flipped ? 1 : -1, ztop, zrock, G.rock, true, false);
     st_rail(flipped ? -1 : 1, ztop, zm, G.sp < 0 ? 0 : G.sp > 1 ? 1 : G.sp, false, G.sp_active);
-    // the dial's face: a ring of segments filling toward the next multiplier in that one's colour, the LCD in the
-    // current one's (its footage: 1x white, 2x lime, 3x pink, 4x blue; Star Power its own blue-white - not orange, the user: "why star power shi orange")
+    // the dial: its picture, its twelve segments filling toward the next multiplier in that one's colour (turned copies
+    // of one segment, tinted; the lit ones glowing), the LCD in the current one's (1x white, 2x lime, 3x pink, 4x blue;
+    // Star Power its blue-white - never orange: "why star power shi orange")
     {
         static const uint32_t mc[5] = {RGBA(230, 234, 240, 255), RGBA(205, 236, 60, 255), RGBA(238, 52, 140, 255),
-                                       RGBA(62, 170, 236, 255), RGBA(150, 232, 255, 255)};   // (Star Power: its blue-white)
+                                       RGBA(62, 170, 236, 255), RGBA(150, 232, 255, 255)};
         int base = G.sp_active ? m / 2 : m;
         base = base < 1 ? 1 : base > 4 ? 4 : base;
         uint32_t digit_c = G.sp_active ? mc[4] : mc[base - 1], ring_c = G.sp_active ? mc[4] : mc[base < 4 ? base : 3];
         if (G.streak == 0 && !G.sp_active)
             digit_c = RGBA(196, 200, 208, 255);
-        st_arc(cx, cy, r * 0.62f, r, 0, 6.2832f, RGBA(22, 23, 27, 255));
         int per = 10, into = base >= 4 ? per : G.streak % per;
         const int segs = 12;
         int lit = base >= 4 ? segs : into * segs / per;
-        for (int k = 0; k < segs; k++) {
-            float a0 = -1.5708f + (k + 0.06f) * 6.2832f / segs;
-            st_arc(cx, cy, r * 0.64f, r * 1.02f, a0, 6.2832f / segs * 0.92f, k < lit ? ring_c : RGBA(48, 50, 58, 255));
+        if (res.hud_st) {
+            Sprite dsp = hst(0, 128, 320, 320), seg = hst(320, 128, 320, 320), glo = hst(640, 128, 320, 320);
+            gfx_sprite(&dsp, cx - dhalf, cy - dhalf, dhalf * 2, dhalf * 2, WHITE);
+            for (int k = 0; k < segs; k++)
+                hst_turned(seg, cx, cy, dhalf, k * 6.2831853f / segs, k < lit ? ring_c : RGBA(44, 47, 56, 255));
+            gfx_blend(BLEND_ADD);
+            for (int k = 0; k < lit; k++)
+                hst_turned(glo, cx, cy, dhalf, k * 6.2831853f / segs, (ring_c & 0x00FFFFFFu) | (90u << 24));
+            gfx_blend(BLEND_ALPHA);
+        } else {
+            st_arc(cx, cy, 0, r * 1.1f, 0, 6.2832f, RGBA(26, 27, 31, 252));
+            for (int k = 0; k < segs; k++) {
+                float a0 = -1.5708f + (k + 0.06f) * 6.2832f / segs;
+                st_arc(cx, cy, r * 0.64f, r * 1.02f, a0, 6.2832f / segs * 0.92f, k < lit ? ring_c : RGBA(48, 50, 58, 255));
+            }
+            st_arc(cx, cy, 0, r * 0.55f, 0, 6.2832f, RGBA(20, 21, 25, 255));
         }
-        // the inner bevel: a lighter ring, lit on its top, then the dark face
-        st_arc(cx, cy, r * 0.55f, r * 0.65f, 3.1416f, 3.1416f, RGBA(92, 96, 108, 255));
-        st_arc(cx, cy, r * 0.55f, r * 0.65f, 0, 3.1416f, RGBA(58, 61, 70, 255));
-        st_arc(cx, cy, 0, r * 0.55f, 0, 6.2832f, RGBA(20, 21, 25, 255));
         char t[8];
         snprintf(t, sizeof(t), "%d", m);
-        float dh = r * 0.78f, dw = dh * 0.52f, tot = (float)strlen(t) * dw * 1.3f + dh * 0.5f, x0 = cx - tot / 2;
+        float dh = r * 0.62f, dw = dh * 0.52f, tot = (float)strlen(t) * dw * 1.3f + dh * 0.5f, x0 = cx - tot / 2;
         for (int c = 0; t[c]; c++) {
             st_digit(x0 + c * dw * 1.3f, cy - dh / 2, dw, dh, 8, RGBA(255, 255, 255, 18));
             st_digit(x0 + c * dw * 1.3f, cy - dh / 2, dw, dh, t[c] - '0', digit_c);
         }
         {
-            // the x in the LCD's own strokes, as tall as the digit's lower half
             float xs = dh * 0.5f, xx = x0 + strlen(t) * dw * 1.3f + xs * 0.1f, xy = cy - dh / 2 + dh * 0.42f, th = dw * 0.11f;
             const float d1[4][2] = {{xx, xy + th}, {xx + th, xy}, {xx + xs, xy + xs - th}, {xx + xs - th, xy + xs}};
             const float d2[4][2] = {{xx + xs - th, xy}, {xx + xs, xy + th}, {xx + th, xy + xs}, {xx, xy + xs - th}};

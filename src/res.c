@@ -269,6 +269,7 @@ void res_load(void)
     res.display = font_load(a, b);
     if (!res.display)
         res.display = res.ui;
+    res.hud_st = load_tex("hud_st.png", TEX_MIPMAP);      // the Stage Tour HUD's art (tools/mkhud_st.py; NULL: drawn flat)
     res_loading(0.15f, "LOADING");
     snprintf(a, sizeof(a), "%sgame.png", dir);
     snprintf(b, sizeof(b), "%sgame.txt", dir);

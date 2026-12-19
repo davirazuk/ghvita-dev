@@ -2772,3 +2772,13 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
   channel (crowd: red to 40%, yellow to 60%, green; Star Power blue, blue-white on), gloss on its outer third, a white
   cap at the fill's end, an additive glow, fine ticks each tenth (the half bolder). The cluster at 65% of the screen
   ("middle low i guess, but more to the middle"); it and the dial placed against the housings' raised outer edge.
+- Stage Tour HUD drawn from ART (user: "cheap / low quality", "layout"): tools/mkhud_st.py renders
+  assets/hud_st.png (1024 atlas, 4x supersampled: the plate with its metal bezel, glossy body and inset LCD; the dial's
+  bezel, track, bevel and glass face; one soft segment + its glow, turned and tinted 12 times by hst_turned; brushed
+  metal for the housings' tops; a glass tube's shading for the meters, times their colour; a soft cap). Tracked in git
+  (.gitignore exception), loaded as res.hud_st (NULL: the old flat drawing), copied by tools/local_linux.sh. Layout: one
+  right-aligned column a gap clear of the housing (xr from its edge at the column's foot): score plate, streak plate
+  the same width, the dial; its top level with the meters' top (60% of the screen). Rebuild the art: python3
+  tools/mkhud_st.py.
+- To do: the band's fretting hand "randomly go to the bottom of the fretboard, also when at the bottom their hands
+  break" (user) - the wrist twist seen before; the notes/highway look.
