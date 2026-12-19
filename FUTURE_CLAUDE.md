@@ -2618,3 +2618,14 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
 - New menu style: the chosen item's box fits its caption; the song count clear of the logo; ONLINE's rows use the
   style's highlight.
 - Stage Tour HUD: the highway's visible length found exactly (bisection along the rail) when it runs off the top.
+- Stage Tour HUD placed by the screen (user's capture of the game window: with a close camera the plates and dial,
+  placed by how much highway was seen, bunched up at its far end): score plate at 54.5% of the height, streak 59%,
+  dial 67%, each against the left rail's outer edge at that height; sizes as Stage Tour's on its screen.
+- Stage Tour highway look made like its footage: notes three tiers (silver base, glossy colour band, white cap); pads
+  a silver bezel, a glossy ring of the colour, a black key face, a lip in front; the board dark brushed metal
+  (st_board_tex, generated, scrolling).
+- Updates: the built-in token had expired (GitHub 401 on every request, "GitHub refused the update token (expired?)" on
+  the user's screen). The builds are public: update.c sends no token (no_token / skip_file_token start true), the
+  Android updater too; the messages no longer talk about a token.
+- Tip: the game window can be captured even off-screen with `niri msg action screenshot-window --id <id> -d true`
+  (then wl-paste -t image/png); `niri msg windows` lists ids.

@@ -196,8 +196,7 @@ public class GHVitaActivity extends SDLActivity {
 
     private java.net.HttpURLConnection open(String url, String token, String accept) throws Exception {
         java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL(url).openConnection();
-        if (token != null && !token.isEmpty())
-            c.setRequestProperty("Authorization", "Bearer " + token);
+        // (no token sent: the builds are public, and the baked-in one expired - every request got a 401)
         c.setRequestProperty("Accept", accept);
         c.setRequestProperty("User-Agent", "GHVita-Android");
         c.setInstanceFollowRedirects(true);

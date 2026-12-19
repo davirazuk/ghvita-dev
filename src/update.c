@@ -76,8 +76,10 @@ static void fail(const char * why)
     state = UP_FAILED;
 }
 
-static bool skip_file_token;     // update.txt's token was refused: the built-in one instead
-static bool no_token;            // the built-in one was refused too: no token at all (a public repository)
+// The builds are public: asked as anyone, no token (the built-in one expired and every check and download began
+// with a 401 - "GitHub refused the update token (expired?)" on the user's screen)
+static bool skip_file_token = true;
+static bool no_token = true;
 
 static bool read_token(void)
 {
@@ -251,10 +253,7 @@ static int release_check(void)
         status = http_fetch(&r3, &body, &len, err, sizeof(err));
         j = status == 200 && body ? json_parse(body, len) : NULL;
         free(body);
-        if (!j) {
-            no_token = false;               // next time the token again
-            read_token();
-        }
+        (void)0;
     }
     if (!j) {
         plat_log("update: the check got %d", status);
@@ -262,8 +261,7 @@ static int release_check(void)
         // quietly stops updating
         if ((status == 401 || status == 403) && !told_token) {
             told_token = true;
-            snprintf(news, sizeof(news), status == 401 ? "Updates: GitHub refused the update token (expired?) [%d]"
-                                                       : "Updates: the update token can't read the repository [%d]", status);
+            snprintf(news, sizeof(news), "Updates: GitHub didn't answer this time (it'll try again later) [%d]", status);
         }
         state = UP_NONE;
         return 0;
@@ -608,7 +606,7 @@ static int get_thread(void * arg)
         if (status == 404)
             fail("the new build was still being uploaded: try again in a few minutes");
         else if (status == 401 || status == 403)
-            fail("GitHub refused the update token (expired?)");
+            fail("GitHub said no to the download: try again in a little while");
         else
             fail(err[0] ? err : "the download stopped");
         return 0;
