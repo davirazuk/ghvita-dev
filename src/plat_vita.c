@@ -59,7 +59,7 @@ void plat_init(void)
     sceIoRename(DATA_DIR "log.txt", DATA_DIR "log_prev.txt");
     freopen(DATA_DIR "log.txt", "w", stdout);
     freopen(DATA_DIR "log.txt", "a", stderr);
-    setvbuf(stdout, NULL, _IOLBF, 0);
+    setvbuf(stdout, NULL, _IOFBF, 16384);    // (plat_log writes it out every 2 s: each line a write to the SD card was a hitch)
 
     SceAppUtilInitParam init_param;
     SceAppUtilBootParam boot_param;
@@ -779,7 +779,14 @@ void plat_log(const char * fmt, ...)
     vprintf(fmt, ap);
     va_end(ap);
     printf("\n");
-    fflush(stdout);             // (buffered, a crash lost it all: log.txt came back empty after the 2026-12-03 crash)
+    // to the card every 2 s at most (a crash loses no more than that): a write and flush a line took the SD card each
+    // time, a hitch in a song wherever the band logged a move (the user: the Vita runs the game off an SD card)
+    static uint64_t last_flush;
+    uint64_t now = sceKernelGetProcessTimeWide();
+    if (now - last_flush > 2000000) {
+        fflush(stdout);
+        last_flush = now;
+    }
 }
 
 int plat_audio_latency_ms(bool * estimated)

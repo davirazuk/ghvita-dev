@@ -33,7 +33,87 @@ struct Decoder {
     bool src_eof;
     bool read_err;                      // the last read failed (not the file's end): dec_read says -1
     RsKernel kern;
+    uint8_t * mem;                      // the whole file, read in one go (an Ogg stem): NULL streamed from the card
+    size_t mem_n, mem_pos;
 };
+
+// A song's Ogg stems read whole as it loads, one long read each, rather than in small pieces from the card all song:
+// the Vita runs the game off an SD card through an adapter, slow to seek, and a stem starved for 1.4 s while the
+// others were read was a gap in the music - or the song's clock stalling (the user: "storage speed related issues ...
+// the vita is running the game on a sd card"). 64 MB of them at most at once; past that, streamed as before
+#define MEM_BUDGET (64u << 20)
+#define MEM_MAX_FILE (24u << 20)
+static volatile size_t mem_used;
+static bool mem_on;                     // a song's stems now (dec_whole); a preview, a length check: streamed
+
+void dec_whole(bool on)
+{
+    mem_on = on;
+}
+
+static size_t mem_read(void * ptr, size_t size, size_t n, void * src)
+{
+    Decoder * d = src;
+    size_t want = size * n, left = d->mem_n - d->mem_pos;
+    if (want > left)
+        want = left - left % (size ? size : 1);
+    memcpy(ptr, d->mem + d->mem_pos, want);
+    d->mem_pos += want;
+    return size ? want / size : 0;
+}
+
+static int mem_seek(void * src, ogg_int64_t off, int whence)
+{
+    Decoder * d = src;
+    ogg_int64_t at = whence == SEEK_SET ? off : whence == SEEK_CUR ? (ogg_int64_t)d->mem_pos + off : (ogg_int64_t)d->mem_n + off;
+    if (at < 0 || at > (ogg_int64_t)d->mem_n)
+        return -1;
+    d->mem_pos = (size_t)at;
+    return 0;
+}
+
+static long mem_tell(void * src)
+{
+    return (long)((Decoder *)src)->mem_pos;
+}
+
+// the file whole, when it fits the budget (false: stream it)
+static bool mem_load(Decoder * d, const char * path)
+{
+    if (!mem_on)
+        return false;
+    FILE * f = fopen(path, "rb");
+    if (!f)
+        return false;
+    fseek(f, 0, SEEK_END);
+    long n = ftell(f);
+    if (n <= 0 || (size_t)n > MEM_MAX_FILE || mem_used + (size_t)n > MEM_BUDGET) {
+        fclose(f);
+        return false;
+    }
+    fseek(f, 0, SEEK_SET);
+    d->mem = malloc((size_t)n);
+    if (!d->mem || fread(d->mem, 1, (size_t)n, f) != (size_t)n) {
+        free(d->mem);
+        d->mem = NULL;
+        fclose(f);
+        return false;
+    }
+    fclose(f);
+    d->mem_n = (size_t)n;
+    d->mem_pos = 0;
+    __sync_fetch_and_add(&mem_used, (size_t)n);
+    return true;
+}
+
+static void mem_free(Decoder * d)
+{
+    if (!d->mem)
+        return;
+    __sync_fetch_and_sub(&mem_used, d->mem_n);
+    free(d->mem);
+    d->mem = NULL;
+}
 
 // ------------------------------------------------------------------------------------------- the file's own frames
 
@@ -257,7 +337,32 @@ Decoder * dec_open(const char * path)
     fclose(f);
     Decoder * d = calloc(1, sizeof(Decoder));
     bool ok = false;
-    if (got >= 4 && !memcmp(magic, "OggS", 4)) {
+    if (got >= 4 && !memcmp(magic, "OggS", 4) && mem_load(d, path)) {
+        int err;
+        d->of = op_open_memory(d->mem, d->mem_n, &err);
+        if (d->of) {
+            d->kind = K_OPUS;
+            d->rate = 48000;
+            d->channels = 2;
+            ogg_int64_t len = op_pcm_total(d->of, -1);
+            d->length = len > 0 ? len : 0;
+            ok = true;
+        } else {
+            static const ov_callbacks cb = {mem_read, mem_seek, NULL, mem_tell};
+            d->mem_pos = 0;
+            if (ov_open_callbacks(d, &d->vf, NULL, 0, cb) == 0) {
+                vorbis_info * vi = ov_info(&d->vf, -1);
+                d->kind = K_VORBIS;
+                d->rate = (int)vi->rate;
+                d->channels = vi->channels;
+                ogg_int64_t len = ov_pcm_total(&d->vf, -1);
+                d->length = len > 0 ? len : 0;
+                ok = true;
+            } else
+                mem_free(d);
+        }
+    }
+    if (!ok && got >= 4 && !memcmp(magic, "OggS", 4)) {
         int err;
         d->of = op_open_file(path, &err);
         if (d->of) {
@@ -282,6 +387,7 @@ Decoder * dec_open(const char * path)
         ok = open_mp3(d, path);
     if (!ok) {
         plat_log("audio: can't read %s", path);
+        mem_free(d);
         free(d);
         return NULL;
     }
@@ -309,6 +415,7 @@ void dec_close(Decoder * d)
     case K_MP3: mpg123_close(d->mh); mpg123_delete(d->mh); break;
     case K_WAV: fclose(d->wav); break;
     }
+    mem_free(d);
     free(d->src);
     rs_kernel_free(&d->kern);
     free(d);

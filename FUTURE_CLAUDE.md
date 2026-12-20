@@ -2901,3 +2901,8 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
 - "Unbound": the players' own settings files had every key_N = 0 (written where there's no keyboard - the Vita's
   plat_keys_default is all 0). config_load now puts the default back for any key <= 0.
 - Meter lamps: 30, edge to edge with fine gaps; the slot icons drawn ON the board (st_bdisc, board-space fans through st_pt), stretched 1.6x along it like Stage Tour's decal.
+- Mic: after mic_to_mouth, a mic over 7 cm from the hand that has it (and under 60: not on the stand) goes back into
+  that hand's grip (Ozzy floated it 13-30 cm off in Aggro). The hand-off to and from the stand still glides ~0.3 s.
+  Test: GHV_MICREL=1 and count frames min(L,R) in 0.08..0.6 m; GHV_BAND="- vocalist_x" picks the singer.
+- SD card (Vita): a song's Ogg stems read whole into memory as it loads (decoder.c mem_load, 64 MB budget, 24 MB a file;
+  dec_whole() only around audio_song_load, never previews); Vita's log fully buffered, flushed at most every 2 s.

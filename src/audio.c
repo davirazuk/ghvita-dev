@@ -834,7 +834,9 @@ bool audio_song_load(const char * dir, const char * const * stems, int count)
     pthread_mutex_lock(&load_lock);
     preview_pending = false;
     previewing = false;
+    dec_whole(true);
     bool ok = song_load(dir, stems, count);
+    dec_whole(false);
     pthread_mutex_unlock(&load_lock);
     return ok;
 }

@@ -4275,6 +4275,30 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
             if (!m->bcen_ok)
                 bcen_init(m);
             mic_to_mouth(m, d, M);
+            // and never out of the hand for it: lifted to the mouth where the hand didn't come along, it hung in the
+            // air 13 to 30 cm off it (Ozzy in Aggro, Are You Gonna Go My Way - the user: "singer mic floating out of
+            // his hands"). Past 7 cm from the hand that has it, back into that hand's grip (on the stand - far from
+            // both hands - it's left alone)
+            if (m->mic_grip_ok && strstr(m->name, "vocal")) {
+                float mc[3], hc[2][3], dh[2];
+                xf(M[125], m->bcen[125], mc);
+                for (int h = 0; h < 2; h++) {
+                    xf(M[h ? 14 : 10], m->bcen[h ? 14 : 10], hc[h]);
+                    dh[h] = sqrtf((mc[0] - hc[h][0]) * (mc[0] - hc[h][0]) + (mc[1] - hc[h][1]) * (mc[1] - hc[h][1]) +
+                                  (mc[2] - hc[h][2]) * (mc[2] - hc[h][2]));
+                }
+                int h = dh[1] < dh[0] ? 1 : 0;
+                if (!(m->mic_grip_ok & (1 << h)))
+                    h ^= 1;
+                float k = (dh[h] - 0.07f) / 0.04f;
+                k = k < 0 ? 0 : k > 1 ? 1 : k;
+                if ((m->mic_grip_ok & (1 << h)) && k > 0 && dh[h] < 0.6f) {
+                    float G[12];
+                    mat_mul34(M[h ? 14 : 10], m->mic_grip[h], G);
+                    for (int e = 0; e < 12; e++)
+                        M[125][e] += (G[e] - M[125][e]) * k;
+                }
+            }
         }
 #ifndef __vita__
         if (getenv("GHV_MICREL") && m->nbones >= 128 && strstr(m->name, "vocal")) {
