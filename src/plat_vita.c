@@ -986,6 +986,11 @@ void plat_portrait_full(bool on)
     (void)on;
 }
 
+bool plat_portrait_full_on(void)
+{
+    return false;
+}
+
 void plat_portrait_song(bool on)
 {
     (void)on;

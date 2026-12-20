@@ -2940,3 +2940,9 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
 - Pause (new look): the menu at PCX 300, the song's card beside it (cover, name, part, score/streak/mult/notes, crowd line, your best). 32-bit Windows published: windows32 release (exe32 job green 2026-12-20; never run on Windows by me).
 - Top right (Stage Tour HUD) is now two st_flat_plates like the left plates: clock + LCD mm:ss + the run line; five stars (st_star2d) filling. The SP slot star: one smooth glowing decal (no facets).
 - Singer's mic held up through gaps between lines (next within 2 s, last within 1.5 s): The Kill 13 -> 9 raises.
+## 2026-12-20 — portrait, HUD, Arcade, Battle and release verification
+- Portrait phone captures were checked: the top-left HUD stays in the visible crop, the lyrics move into the open right-side strip, and the nixie was raised clear of the orange conflict.
+- Vita low-frame ladder now reserves level 6 for the dark stage/highway-only fallback, and the stage renders as a dark stage instead of a partially loaded venue at the lowest setting.
+- VODKA's NVIDIA wrapper was installed under `~/.local/bin/umu-run` and validates NVIDIA-only Vulkan selection; the host Vulkan filter limits loader selection to NVIDIA while retaining systems without a discrete GPU fallback.
+- Arcade targeted checks passed for 4-Lane and 5-Lane with full combos: 176/176. Local Battle targeted playback passed and logged real player attacks.
+- Full desktop smoke passed all 8 guitar/bass/keys/drums runs plus vocals. Rebuild and release commit follow, with `[release] [smoked]`.

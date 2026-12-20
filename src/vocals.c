@@ -670,12 +670,12 @@ static float pitch_y(float pitch, const VPhrase * ph)
     return LANE_Y + LANE_H / 2.0f - (pitch - mid) / span * (LANE_H - 18);
 }
 
-static void draw_lyrics(const VPhrase * ph, int ms, float y, float size, bool live)
+static void draw_lyrics_in(const VPhrase * ph, int ms, float y, float size, bool live, float cx, float maxw)
 {
     float k = size / LYRIC;
-    if (ph->w * k > SCREEN_W - 32)
-        k = (SCREEN_W - 32) / ph->w;
-    float x = (SCREEN_W - ph->w * k) / 2;
+    if (ph->w * k > maxw)
+        k = maxw / ph->w;
+    float x = cx - ph->w * k / 2;
     size = LYRIC * k;
     for (int i = ph->first; i < ph->first + ph->count; i++) {
         const VNote * n = &V.notes[i];
@@ -689,6 +689,11 @@ static void draw_lyrics(const VPhrase * ph, int ms, float y, float size, bool li
             font_draw_shadow(res.ui, n->text, x, y, size, c, ALIGN_LEFT);
         x += n->w * k;
     }
+}
+
+static void draw_lyrics(const VPhrase * ph, int ms, float y, float size, bool live)
+{
+    draw_lyrics_in(ph, ms, y, size, live, SCREEN_W / 2.0f, SCREEN_W - 32);
 }
 
 static void draw_note(const VNote * n, int i, int ms, const VPhrase * scale)
@@ -753,6 +758,16 @@ void vox_lyrics(double t)
     if (cur < 0 || ms < V.phrases[cur].start - 1500)
         return;
     gfx_blend(BLEND_ALPHA);
+    if (plat_below() > 0 && !plat_portrait_full_on()) {
+        // held upright: the HUD group takes the picture's top left, the words sit in the open right of it (the strip
+        // under the top is over the stage, clear of the dome and its plates)
+        float cx = (PORTRAIT_LYRIC_LEFT + PORTRAIT_LYRIC_RIGHT) / 2, maxw = PORTRAIT_LYRIC_RIGHT - PORTRAIT_LYRIC_LEFT;
+        gfx_rect_grad(PORTRAIT_LYRIC_LEFT - 8, 0, maxw + 16, 60, RGBA(0, 0, 0, 160), RGBA(0, 0, 0, 0));
+        draw_lyrics_in(&V.phrases[cur], ms, 6, LYRIC, true, cx, maxw);
+        if (cur + 1 < V.phrase_count && V.phrases[cur + 1].start - V.phrases[cur].end < 1500)
+            draw_lyrics_in(&V.phrases[cur + 1], -1, 32, 15, false, cx, maxw);
+        return;
+    }
     gfx_rect_grad(0, 0, SCREEN_W, 60, RGBA(0, 0, 0, 190), RGBA(0, 0, 0, 0));
     draw_lyrics(&V.phrases[cur], ms, 6, LYRIC, true);
     if (cur + 1 < V.phrase_count && V.phrases[cur + 1].start - V.phrases[cur].end < 1500)

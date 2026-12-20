@@ -256,6 +256,11 @@ void plat_portrait_full(bool on)
     portrait_full = on;
 }
 
+bool plat_portrait_full_on(void)
+{
+    return portrait_full;
+}
+
 void plat_menu_focus(float x0, float w)
 {
     menu_w = w < 300 ? 300 : w > SCREEN_W ? SCREEN_W : w;

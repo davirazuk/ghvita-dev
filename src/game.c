@@ -4474,16 +4474,15 @@ static void draw_crowd3d(double beat)
 
 static void draw_stage(void)
 {
+    // (the Vita's last step down: the dark stage whatever the setting - the show's lights, no venue, band or crowd)
+    bool dark = cfg.backdrop == 2 || vita_lite >= 6;
     if (!G.venue && cfg.backdrop == 1 && G.art) {
         const Sprite cs = sprite_whole(G.art);
         gfx_sprite(&cs, 0, (SCREEN_H - SCREEN_W) / 2.0f - 60, SCREEN_W, SCREEN_W, RGBA(150, 150, 150, 255));
         return;
     }
-    if (!G.venue || cfg.backdrop == 2) {
-        if (cfg.backdrop == 2)
-            gfx_rect(0, 0, SCREEN_W, SCREEN_H, RGBA(8, 8, 12, 255));
-        else
-            draw_background(res.bg_stage, WHITE);
+    if (!G.venue && !dark) {
+        draw_background(res.bg_stage, WHITE);
         return;
     }
     double dt = G.t - G.show_t;
@@ -4796,7 +4795,7 @@ static void draw_stage(void)
         }
         sound_play(res.snd[SND_APPLAUSE], cfg.crowd_vol * 0.1f, false);
     }
-    if (cfg.backdrop == 2 || (cfg.backdrop == 1 && !G.art)) {
+    if (dark || (cfg.backdrop == 1 && !G.art)) {
         // dark: a black stage, the show's key colour glowing faintly from above on the beat
         gfx_rect(0, 0, SCREEN_W, SCREEN_H, RGBA(8, 8, 12, 255));
         gfx_tex(NULL);
@@ -14169,11 +14168,12 @@ vocal_strip_done:
             hud_x = right ? SCREEN_W - 12 - 188 : 12;
             hud_y = 413;
         }
-        // (held upright: in the picture's top left corner, over the stage behind the highway)
-        const float bar_x = upright ? PORTRAIT_CROP + 6 : hud_x, bar_w = 188,
-                    bar_y = upright ? 150 : hud_y, bar_h = 36;  // the score bar's leather
+        // (held upright: in the picture's top left corner, over the stage behind the highway; the whole group fits
+        // inside the visible crop and the karaoke words sit in the open right of it - PORTRAIT_LYRIC_LEFT)
+        const float bar_x = upright ? PORTRAIT_HUD_X : hud_x, bar_w = 188,
+                    bar_y = upright ? PORTRAIT_HUD_Y : hud_y, bar_h = 36;  // the score bar's leather
         if (upright)
-            gfx_2d_scale(PORTRAIT_CROP + 2, 0, 0.62f);    // (the picture's corner is small held upright)
+            gfx_2d_scale(PORTRAIT_CROP + 2, 0, PORTRAIT_HUD_S);
         const float cnt_w = 174;
         const float k = 0.78f, ks = k / 0.6f;                                // the dome's 256x256 texture (World Tour's: about 0.7 of the plate's width)
         // World Tour's plate covers the dome's lower part, the cut through its ROCK: art rows 0..150 of 256 show
@@ -14298,7 +14298,9 @@ vocal_strip_done:
                 snprintf(nn, sizeof(nn), "hud_score_nixie_%d%c", m, G.sp_active ? 'b' : 'a');
                 const Sprite * nx = atlas_get(res.hud, nn);
                 float pop = 1 + G.mult_pop * 0.22f, r = 30 * pop;
-                float mx = bar_x + bar_w + 8, my = bar_y - 30;
+                // (up by 28: its socket and the five bulbs' arc clear the dome's shoulder and the score plate's corner
+                // - the orange x2 sat across both)
+                float mx = bar_x + bar_w + 8, my = bar_y - 58;
                 uint32_t gc = G.sp_active ? RGBA(90, 200, 255, 255) : base >= 4 ? RGBA(210, 90, 255, 255)
                             : base == 3 ? RGBA(90, 230, 110, 255) : RGBA(255, 160, 50, 255);
                 if (base > 1 || G.sp_active) {
@@ -14726,7 +14728,8 @@ static void draw_jumbotron(void)
 
 // the most extras shed: the Vita down to no crowd (3); elsewhere bloom and the jumbotron's live picture only (2)
 #ifdef __vita__
-#define LITE_MAX 5              // (4: the band posed every other frame; 5: their far bodies - "stable 60 everywhere")
+#define LITE_MAX 6              // (4: the band posed every other frame; 5: their far bodies; 6: the dark stage, the
+                                // highway alone - "i want you to be SURE it will run 60")
 #else
 #define LITE_MAX 2
 #endif

@@ -84,6 +84,7 @@ float plat_below(void);
 void * plat_gl_proc(const char * name);   // an OpenGL function past 1.1 by name (NULL: none)
 void plat_portrait_song(bool on);    // a song's own portrait layout (on) or a menu's (the whole picture)
 void plat_portrait_full(bool on);    // held upright in a song: the whole picture's width across the top (the vocals)
+bool plat_portrait_full_on(void);       // (is it: the lyrics go by the whole picture, not the cropped song view)
 // a menu held upright: the stretch of the picture worth seeing (x0 and width, in its 960), shown as big as fits over
 // the thumb pad; and where that leaves things: the picture's units shown across, and the strip under it (0: not upright)
 void plat_menu_focus(float x0, float w);
@@ -97,6 +98,14 @@ bool plat_menu_second(void);
 bool plat_pass_scissor(int sc[4]);
 #define PORTRAIT_CROP 270       // held upright, this much of each side of the picture is off the screen (a song: the highway fills the width; room under it for big pads)
 #define PORTRAIT_UNDER 560      // and this much under it (in its units) for the song's name and the pads
+// the HUD group in the picture's top left held upright: its size and where it sits (the picture's units, 960 across before
+// the crop); its right edge is where the words start (the karaoke lines go in the open right of the picture)
+#define PORTRAIT_HUD_X 320.0f
+#define PORTRAIT_HUD_Y 140.0f
+#define PORTRAIT_HUD_S 0.58f
+#define PORTRAIT_HUD_RIGHT (PORTRAIT_CROP + 2 + PORTRAIT_HUD_S * (PORTRAIT_HUD_X + 250.0f - (PORTRAIT_CROP + 2)))
+#define PORTRAIT_LYRIC_LEFT (PORTRAIT_HUD_RIGHT + 12.0f)
+#define PORTRAIT_LYRIC_RIGHT (SCREEN_W - PORTRAIT_CROP - 6.0f)
 // a frame not drawn (30 fps): its time passes as if it were shown, nothing new goes on the screen
 void plat_skip_frame(void);
 // 30 fps in songs: a drawn frame every second refresh, a frame only read (plat_skip_frame) between. The swap doesn't
