@@ -777,9 +777,15 @@ static bool texcache_on(void)
 #ifdef __vita__
     return true;
 #else
+    // a PC too now (the user: "loads fast and runs fast on lower end devices"): the band's and the venues' pictures
+    // read back ready for the GPU instead of decoded and compressed again every song - where the graphics take S3TC
+    // (any PC's since the early 2000s; else the usual way). GHV_TEXCACHE=0 turns it off
     static int on = -1;
-    if (on < 0)
-        on = getenv("GHV_TEXCACHE") != NULL;
+    if (on < 0) {
+        const char * e = getenv("GHV_TEXCACHE");
+        const char * ext = (const char *)glGetString(GL_EXTENSIONS);
+        on = e ? atoi(e) != 0 : ext && strstr(ext, "GL_EXT_texture_compression_s3tc") != NULL;
+    }
     return on;
 #endif
 }
@@ -1466,6 +1472,12 @@ static void pic_view(int * vx, int * vy, int * vw, int * vh, int * fw, int * fh)
     }
 #ifndef __vita__
     plat_view(vx, vy, vw, vh, fw, fh);
+    float rs = plat_render_scale();
+    if (rs < 0.99f) {
+        // drawn smaller in the window's corner, stretched over the picture's place at the swap (plat_sdl's upscale)
+        *vx = *vy = 0;
+        *vw = (int)(*vw * rs), *vh = (int)(*vh * rs);
+    }
 #else
     *vx = *vy = 0, *vw = *fw = SCREEN_W, *vh = *fh = SCREEN_H;
 #endif

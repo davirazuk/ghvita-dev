@@ -2872,3 +2872,7 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
 - Tremolos/trills on buttons (!game_touch_pads): run_going needs a press in the last 0.14 s (touch keeps SPAM_HOLD 0.2)
   and one press carries two gems at most. The user: random stray presses were fine as they were - the "spam" sections
   were the forgiving part.
+- Low-end PCs: Options > Graphics > Resolution (cfg.render_scale 100/75/50, GHV_RSCALE tests): gfx pic_view draws into
+  the window's corner at that scale, plat_sdl upscale_frame() stretches it at the swap (desktop GL, landscape only).
+  The DXT texture cache (texcache2) now runs on Linux PCs too when GL_EXT_texture_compression_s3tc is there
+  (GHV_TEXCACHE=0 off): textures 746 -> 211 ms on a second load. Windows still lacks TEXCACHE (not compiled there).

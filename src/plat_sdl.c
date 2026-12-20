@@ -1698,6 +1698,95 @@ void plat_skip_frame(void)
     frame_passed();
 }
 
+// Resolution (Options > Graphics): the picture drawn at 75% or 50% of its size in the window's corner, then stretched
+// over its place as the frame is shown - a quarter of the pixels to fill at half, for old or built-in graphics (the
+// user: "i want this running on pentiums"). A PC's landscape window only
+float plat_render_scale(void)
+{
+#if defined(GHV_ES) || defined(__EMSCRIPTEN__)
+    return 1;
+#else
+    static int env = -2;
+    if (env == -2)
+        env = getenv("GHV_RSCALE") ? atoi(getenv("GHV_RSCALE")) : -1;     // tests: a scale in %
+    int pc = env > 0 ? env : cfg.render_scale;
+    if (pc >= 100 || pc < 25 || win_h > win_w)
+        return 1;
+    return pc / 100.0f;
+#endif
+}
+
+static void upscale_frame(void)
+{
+#if !defined(GHV_ES) && !defined(__EMSCRIPTEN__)
+    float rs = plat_render_scale();
+    if (rs >= 0.99f)
+        return;
+    int x, y, w, h, fw, fh;
+    plat_view(&x, &y, &w, &h, &fw, &fh);
+    int sw = (int)(w * rs), sh = (int)(h * rs);
+    static GLuint tex;
+    static int tw, th;
+    if (!tex)
+        glGenTextures(1, &tex);
+    glBindTexture(GL_TEXTURE_2D, tex);
+    if (tw < sw || th < sh) {
+        tw = 1, th = 1;
+        while (tw < sw)
+            tw <<= 1;
+        while (th < sh)
+            th <<= 1;
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB, tw, th, 0, GL_RGB, GL_UNSIGNED_BYTE, NULL);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    }
+    glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, 0, sw, sh);
+    glPushAttrib(GL_ALL_ATTRIB_BITS);
+    glDisable(GL_SCISSOR_TEST);
+    glDisable(GL_DEPTH_TEST);
+    glDisable(GL_BLEND);
+    glDisable(GL_ALPHA_TEST);
+    glDisable(GL_CULL_FACE);
+    glEnable(GL_TEXTURE_2D);
+    glViewport(0, 0, fw, fh);
+    glClearColor(0, 0, 0, 1);
+    glClear(GL_COLOR_BUFFER_BIT);
+    glMatrixMode(GL_PROJECTION);
+    glPushMatrix();
+    glLoadIdentity();
+    glOrtho(0, fw, 0, fh, -1, 1);
+    glMatrixMode(GL_MODELVIEW);
+    glPushMatrix();
+    glLoadIdentity();
+    glMatrixMode(GL_TEXTURE);
+    glPushMatrix();
+    glLoadIdentity();
+    glPushClientAttrib(GL_CLIENT_VERTEX_ARRAY_BIT);
+    glDisableClientState(GL_COLOR_ARRAY);
+    glDisableClientState(GL_TEXTURE_COORD_ARRAY);
+    glDisableClientState(GL_VERTEX_ARRAY);
+    glColor4f(1, 1, 1, 1);
+    float u = (float)sw / tw, v = (float)sh / th;
+    glBegin(GL_QUADS);
+    glTexCoord2f(0, 0), glVertex2f((float)x, (float)y);
+    glTexCoord2f(u, 0), glVertex2f((float)(x + w), (float)y);
+    glTexCoord2f(u, v), glVertex2f((float)(x + w), (float)(y + h));
+    glTexCoord2f(0, v), glVertex2f((float)x, (float)(y + h));
+    glEnd();
+    glPopClientAttrib();
+    glMatrixMode(GL_TEXTURE);
+    glPopMatrix();
+    glMatrixMode(GL_PROJECTION);
+    glPopMatrix();
+    glMatrixMode(GL_MODELVIEW);
+    glPopMatrix();
+    glPopAttrib();
+    glBindTexture(GL_TEXTURE_2D, 0);
+#endif
+}
+
 void plat_swap(void)
 {
 #ifdef __EMSCRIPTEN__
@@ -1705,6 +1794,7 @@ void plat_swap(void)
     audio_pump();
     dl_pump();                  // the song search and its downloads, where there are no worker threads
 #endif
+    upscale_frame();
     if (pending_shot[0]) {
         if (getenv("GHV_HANDLOG"))
             fprintf(stderr, "shot %s\n", pending_shot);
@@ -1783,6 +1873,7 @@ void plat_present(void)
         snprintf(name, sizeof(name), "loading_%d", n++);
         plat_screenshot(name);
     }
+    upscale_frame();
     SDL_GL_SwapWindow(window);
 }
 

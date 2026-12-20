@@ -7855,7 +7855,7 @@ enum { O_SPEED, O_HIGHWAY, O_VENUE, O_BAND, O_SING, O_SINGDIFF, O_OFFSET, O_LAYO
        O_CAMERA, O_HWALPHA, O_VLIGHT, O_FLASH, O_POPUPS, O_TIMING, O_LIVE, O_VANISH, O_MISSSND, O_REAR, O_BEND, O_COUNTDOWN,
        O_RESET, O_FIVEPADS, O_DOUBLEKICK, O_EASYSUS, O_COUNTIN, O_SCREENS, O_PROGRESS, O_CUPS, O_AUTOREPRESS, O_FLATNOTES, O_NOTESIZE, O_WOBBLE, O_FIRE, O_CROWDHANDS, O_VIGNETTE, O_LYRICS, O_MENUMUSIC, O_SINGSP, O_SHRINKCHECK, O_GHOST, O_RIVAL, O_WINDOW, O_LIGHTFX, O_SONGSPEED,
        O_FRAMERATE, O_STILLCAM, O_PRESET,
-       O_BACKDROP, O_RATINGS, O_HWLEN, O_SUDDEN, O_HARDROCK, O_TAPS, O_ARCADE, O_UISTYLE, O_HUDSTYLE, O_ENGINE, O_STEPS, O_PICK0, O_PICK1, O_PICK2, O_PICK3, O_BAND3D, O_BANDCAM, O_KEEPSING, O_VOICESTYLE, O_TOUCHFRETS, O_STRUM, O_VOFFSET, O_CALA, O_CALV, O_HITWIN, O_HAPTICS, O_CONTROLLERS, O_SHRINKNEW, O_HWLAT, O_KEYMAP, O_DISC, O_FPS_CAP, O_VSYNC, O_COUNT };
+       O_BACKDROP, O_RATINGS, O_HWLEN, O_SUDDEN, O_HARDROCK, O_TAPS, O_ARCADE, O_UISTYLE, O_HUDSTYLE, O_ENGINE, O_STEPS, O_PICK0, O_PICK1, O_PICK2, O_PICK3, O_BAND3D, O_BANDCAM, O_KEEPSING, O_VOICESTYLE, O_TOUCHFRETS, O_STRUM, O_VOFFSET, O_CALA, O_CALV, O_HITWIN, O_HAPTICS, O_CONTROLLERS, O_SHRINKNEW, O_HWLAT, O_KEYMAP, O_DISC, O_FPS_CAP, O_VSYNC, O_RSCALE, O_COUNT };
 
 // the options by subject, L and R between them
 enum { OPT_TABS = 11, OPT_TAB_MAX = 24 };
@@ -7868,7 +7868,7 @@ static const int opt_tabs[OPT_TABS][OPT_TAB_MAX + 1] = {
     {O_HUDSTYLE, O_UISTYLE, O_LYRICS, O_POPUPS, O_RATINGS, O_TIMING, O_HITWIN, O_LIVE, O_PROGRESS, O_FPS, -1},
     {O_HIGHWAY, O_HWALPHA, O_HWLEN, O_CAMERA, O_FLATNOTES, O_NOTESIZE, O_CUPS, O_WOBBLE, O_FIRE, -1},
     {O_VENUE, O_VLIGHT, O_STILLCAM, O_BACKDROP, O_BAND, O_BAND3D, O_BANDCAM, O_PICK0, O_PICK1, O_PICK2, O_PICK3, O_CROWDHANDS, O_SCREENS, O_LIGHTFX, O_FLASH, O_VIGNETTE, -1},
-    {O_PRESET, O_FRAMERATE, O_FPS_CAP, O_VSYNC, -1},
+    {O_PRESET, O_FRAMERATE, O_FPS_CAP, O_VSYNC, O_RSCALE, -1},
     {O_MUSIC, O_SFX, O_CROWD, O_MENUMUSIC, O_COUNTIN, O_DRUMHITS, O_MISSSND, O_BEND, -1},
     {O_SING, O_SINGDIFF, O_SINGSP, O_VOICESTYLE, O_KEEPSING, -1},
     {O_DISC, O_SHRINKNEW, O_SHRINKCHECK, -1}
@@ -7893,6 +7893,10 @@ static void opt_list_make(bool phone)
                 continue;               // a PC has no tilt, no rear pad, no Vita buttons to lay out
             if (o == O_KEYMAP && !game_pc_keys)
                 continue;               // only a PC plays on its keyboard
+#if defined(__vita__) || defined(__ANDROID__) || defined(__EMSCRIPTEN__) || defined(GHV_GLES)
+            if (o == O_RSCALE)
+                continue;               // (a PC's: its window drawn smaller and stretched)
+#endif
 
             opt_list[t][k++] = o;
         }
@@ -8139,6 +8143,10 @@ static void option_text(int i, char * name, char * value, size_t n)
             snprintf(value, n, "%d fps", cfg.fps_cap);
         break;
     case O_VSYNC: strcpy(name, "V-Sync"); snprintf(value, n, "%s", cfg.vsync ? "On" : "Off"); break;
+    case O_RSCALE:
+        strcpy(name, "Resolution");
+        snprintf(value, n, "%s", cfg.render_scale >= 100 ? "Full" : cfg.render_scale >= 75 ? "3/4" : "Half");
+        break;
     case O_CAMERA: {
         static const char * views[4] = {"World Tour", "Close", "High", "Classic (old)"};
         strcpy(name, "Highway camera");
@@ -8370,6 +8378,10 @@ static void change_option(int i, int d)
         cfg.fps_cap = caps[i];
         break;
     }
+    case O_RSCALE:
+        cfg.render_scale = d < 0 ? (cfg.render_scale >= 100 ? 75 : cfg.render_scale >= 75 ? 50 : 100)
+                                 : (cfg.render_scale >= 100 ? 50 : cfg.render_scale >= 75 ? 100 : 75);
+        break;
     case O_VSYNC:
         cfg.vsync = !cfg.vsync;
         plat_vsync(cfg.vsync);
@@ -8809,6 +8821,7 @@ static void options_screen(void)
         [O_ENGINE] = "Press: every note its own press, like Guitar Flash and Stage Tour's Arcade - held frets and lifts never play a note, a button held on one hand never stops the other's, a chord's notes can land a moment apart, a stray press is an error. The game's own timing, score and Star Power. With Strum off.",
         "24 fps moves the notes in Guitar Flash's 24 steps a second, at any frame rate. Smooth moves them every frame.",
         [O_FPS_CAP] = "The most frames a second the game draws. Display follows the screen (with V-Sync); a cap keeps the fans down.",
+        [O_RSCALE] = "The picture drawn smaller and stretched to the window: much faster on old or built-in graphics, a little softer.",
         [O_VSYNC] = "Wait for the screen's refresh each frame: no tearing, but the picture never runs past the panel's rate.",
     };
     char line[160];

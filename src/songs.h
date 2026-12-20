@@ -101,6 +101,7 @@ typedef struct {
     int music_vol, sfx_vol, crowd_vol;      // 0-10
     bool lefty;
     int show_fps;           // 0 off, 1 the frame rate, 2 the frame rate and its time
+    int render_scale;       // a PC's picture drawn at this % of the window and stretched (100, 75, 50: old graphics)
     int fps_cap;            // frames a second drawn at most: 0 the display's own rate (vsync), else 30..240
     bool vsync;             // wait for the display's refresh
     bool no_band;           // no band on the venue's stage (saves its four sheets and draws)
