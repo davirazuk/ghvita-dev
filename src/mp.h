@@ -53,6 +53,10 @@ bool mp_they_have(void);
 // > 0: seconds (this device's plat_now_us clock) when the song starts on both; 0 none set
 double mp_start_at(void);
 void mp_started(void);                  // the song's begun here (the start time is used up)
+bool mp_handshake(void);                // every device here waits for the others to load (all of them build 1080 or later)
+void mp_loaded(void);                   // this one has the song loaded: tell the host
+double mp_go_at(void);                  // the host's GO (0: not yet) - the song's run-up starts then, on every device
+bool mp_waiting(void);                  // loaded, waiting for the others
 // the song's own time on both is one schedule: song time 0 this long after the start moment (both load first)
 #define MP_LEAD 3.0
 // a pause on either pauses both; a resume on either resumes both at one moment (this device's clock), from one place

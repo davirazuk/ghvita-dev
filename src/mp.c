@@ -19,6 +19,9 @@ enum { MT_LOBBY = 10, MT_PICK, MT_READY, MT_START, MT_STATE, MT_OVER, MT_MODE, M
        // more than two players (host and guests whose builds have MT_CAPS 2): the host tells each guest who's in, and
        // passes on what each guest sends to the others with the player's number before it
        MT_ROSTER = 34, MT_PFRAMES = 35, MT_PFFRAMES = 36, MT_PSTATE = 37, MT_PSP = 38, MT_PPICK = 39,
+       // caps 3: the start waits for every device to have loaded the song (a Vita takes longer and came in with the
+       // first notes gone - the user: "online doesnt wait for the vita to load"): each says MT_LOADED, then the host's GO
+       MT_LOADED = 40, MT_GO = 41,
 
        MT_LIST_REQ = 20, MT_LIST, MT_LIST_END, MT_GET, MT_SONG_BEGIN, MT_FILE_BEGIN, MT_FILE_DATA, MT_FILE_END, MT_SONG_END,
        MT_SONG_FAIL };
@@ -57,6 +60,8 @@ static struct {
     int my_part, my_diff, their_part, their_diff;
     bool me_ready, they_ready, they_have, asked;
     double start_at;
+    bool loaded_me, loaded_them, waiting;   // (the load handshake: see MT_LOADED)
+    double go_at, wait_t;               // the host's GO on this clock (0: not yet); when this one began waiting
     MpState theirs;
     bool theirs_in;
     int mode;                   // the host's choice: 0 versus, 1 battle, 2 co-op
@@ -111,6 +116,7 @@ static struct {
     uint32_t id;                // the link's (0: not one)
     int caps;
     double load;
+    bool loaded;
 } LK[P2P_LINKS];
 static double roster_t;
 static uint32_t roster_sum;
@@ -640,6 +646,18 @@ static void got(int type, const uint8_t * b, int n)
             memcpy(&theirs, b, 8);
             // the host's clock's time as this one's
             M.start_at = theirs - (p2p_clock() - plat_now_us() / 1e6);
+            M.loaded_me = M.loaded_them = M.waiting = false;
+            M.go_at = 0;
+        }
+        break;
+    case MT_LOADED:
+        M.loaded_them = true;           // (the host hears its first guest here; the others in got_more)
+        break;
+    case MT_GO:
+        if (n >= 8) {
+            double theirs;
+            memcpy(&theirs, b, 8);
+            M.go_at = theirs - (p2p_clock() - plat_now_us() / 1e6);
         }
         break;
     case MT_STATE:
@@ -877,6 +895,9 @@ static void got_more(int li, int type, const uint8_t * b, int n)
         if (n >= 2)
             q->part = b[0], q->diff = b[1];
         break;
+    case MT_LOADED:
+        LK[li].loaded = true;
+        break;
     case MT_READY:
         if (n >= 2) {
             q->ready = b[0] != 0;
@@ -970,7 +991,7 @@ static void got_more(int li, int type, const uint8_t * b, int n)
 // a guest just in on link li (a second or third): told what the first was told on connecting
 static void greet(int li)
 {
-    uint8_t caps = 2, m = (uint8_t)M.mode, b[500];
+    uint8_t caps = 3, m = (uint8_t)M.mode, b[500];
     p2p_link_send(li, MT_CAPS, &caps, 1);
     p2p_link_send(li, MT_MODE, &m, 1);
     if (M.key[0])
@@ -1081,7 +1102,7 @@ void mp_poll(void)
         if (st == P2P_CONNECTED) {
             M.my_part = M.my_part < 0 ? 0 : M.my_part;
             M.their_caps = 0;
-            uint8_t caps = 2;           // 1: frames the quick way; 2: more than two players (the roster)
+            uint8_t caps = 3;           // 1: frames the quick way; 2: more than two players (the roster); 3: the load handshake
 #if !defined(__vita__) && !defined(__EMSCRIPTEN__)
             if (!getenv("GHV_NOCAPS"))      // tests: acting as a build from before MT_CAPS
 #endif
@@ -1137,9 +1158,55 @@ void mp_poll(void)
                 load = LK[li].load;
         double lead = load + 1.5 - MP_LEAD;
         double at = plat_now_us() / 1e6 + (lead > 3.5 ? lead : 3.5);
-        if (bsend(MT_START, &at, 8))
+        if (bsend(MT_START, &at, 8)) {
             M.start_at = at;
+            M.loaded_me = M.loaded_them = M.waiting = false;
+            M.go_at = 0;
+            for (int li = 0; li < P2P_LINKS; li++)
+                LK[li].loaded = false;
+        }
     }
+    // the host's GO: once every one has loaded the song (or a while on, a build that never says so)
+    if (p2p_hosting() && M.waiting && M.loaded_me && M.go_at == 0) {
+        bool everyone = M.loaded_them || M.their_caps < 3;
+        for (int li = 1; li < P2P_LINKS; li++)
+            if (p2p_link_on(li) && LK[li].caps >= 3 && !LK[li].loaded)
+                everyone = false;
+        double now = plat_now_us() / 1e6;
+        if (everyone || now - M.wait_t > 25) {
+            double at = now + 0.4;
+            bsend(MT_GO, &at, 8);
+            M.go_at = at;
+        }
+    }
+}
+
+bool mp_handshake(void)
+{
+    if (M.their_caps < 3)
+        return false;
+    for (int li = 1; li < P2P_LINKS; li++)
+        if (p2p_link_on(li) && LK[li].caps < 3)
+            return false;
+    return true;
+}
+
+void mp_loaded(void)
+{
+    M.loaded_me = M.waiting = true;
+    M.wait_t = plat_now_us() / 1e6;
+    if (!p2p_hosting())
+        p2p_send(MT_LOADED, NULL, 0);
+}
+
+double mp_go_at(void)
+{
+    return M.go_at;
+}
+
+bool mp_waiting(void)
+{
+    return M.waiting && M.go_at == 0;
 }
 
 void mp_choose(Song * s)

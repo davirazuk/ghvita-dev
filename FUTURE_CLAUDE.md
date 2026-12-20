@@ -2915,3 +2915,9 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
   1918 notes, 954 Yellow repeats at 100-125 ms - played thumb to thumb. GHV_HUMAN=off,jitter,seed: 25 ms FC,
   45 ms 1915/1918, 70 ms 1829.
 - Fret hand travel: d3.hands.fret = 1.5 * (hand_fret/1.7) - the neck's 0..3 scale; clean to 2.2 with arm fixes on (0.25 had it stuck by the nut).
+- Online load handshake (mp caps 3): after game_start each device mp_loaded() (guests send MT_LOADED), the song held
+  (game_sync now+3600, "WAITING FOR THE OTHERS TO LOAD"); the host sends MT_GO when all loaded (or 25 s), everyone
+  game_sync(go + MP_LEAD). Any peer under caps 3: the old fixed lead. NOT tested end to end (GHV_MPAUTO test runs
+  kept converting disc songs first - use GHV_NODISCFIND and a data dir without disc/ and a pre-made library).
+- GET READY READY step: "Play in Arcade" (LI_ARCADE, arcade_once resets on S_SONGS); Arcade plays count for the daily.
+- Tour never deals Sudden Death (rdebuff[5] is Hard Rock; Stage Legend's text). Modifiers' Sudden death stays.

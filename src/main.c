@@ -1302,6 +1302,7 @@ static void draw_toast(void)
 static int players_row;
 // the main menu's ARCADE: the song list and GET READY are Arcade's (the whole band on one chart), till the main menu
 static bool arcade_mode;
+static bool arcade_once;             // Arcade for one song from GET READY's "Play in Arcade": off again back on the list
 // FACE-OFF: two players take turns on the same chart. 1: the first is playing; 2: handing over; 3: the second is
 // playing; 4: the verdict
 static int faceoff, faceoff_p[2], faceoff_part, faceoff_diff, faceoff_pick;
@@ -4537,7 +4538,7 @@ static int member_for(int part)
 static bool tour_on;                // (defined with the tour, further down)
 // the lobby's steps and READY's rows
 enum { LS_PART, LS_DIFF, LS_READY, LS_MEMBER, LS_MODS };
-enum { LI_ROCK, LI_MEMBER, LI_MODS, LI_PRACTICE, LI_BATTLE, LI_FACEOFF };
+enum { LI_ROCK, LI_MEMBER, LI_MODS, LI_PRACTICE, LI_BATTLE, LI_FACEOFF, LI_ARCADE };
 static int lobby_step, lobby_idx;
 
 // the song's parts that have a chart, in the band's order (out may be NULL: just the count)
@@ -4589,6 +4590,9 @@ static int lobby_ready_item(const Song * s, int k)
             items[n++] = LI_BATTLE;
         if (player_count() > 1 && !tour_on)
             items[n++] = LI_FACEOFF;
+        if (!tour_on)
+            items[n++] = LI_ARCADE;     // (this song in Arcade: the daily one too - the user, "why cant i play the daily
+                                        // song in arcade mode")
     }
     return k >= 0 && k < n ? items[k] : (k < 0 ? n : -1);
 }
@@ -5703,7 +5707,7 @@ static void draw_select(const Song * s, bool loading)
             snprintf(label, sizeof(label), "%s", diff_name(k));
             dim = !(sel_diffs[sel_part] & (1 << k));
         } else if (lobby_step == LS_READY) {
-            static const char * const items[6] = {"Rock!", "Band Member", "Modifiers", "Practice", "Battle", "Face-off"};
+            static const char * const items[7] = {"Rock!", "Band Member", "Modifiers", "Practice", "Battle", "Face-off", "Play in Arcade"};
             snprintf(label, sizeof(label), "%s", items[lobby_ready_item(s, k)]);
         } else if (lobby_step == LS_MEMBER) {
             const char * nmz = k < nm ? mem[k] : "";
@@ -6384,6 +6388,13 @@ static void select_screen(void)
             lobby_go(s, LS_MODS);
             return;
         }
+        if (what == LI_ARCADE) {
+            // the same song in Arcade: its lanes to pick, then its difficulty
+            ui_sound(SND_UI_SELECT);
+            arcade_mode = arcade_once = true;
+            open_select(s);
+            return;
+        }
         pressed &= ~BTN_CROSS;
         if (what == LI_PRACTICE)
             pressed |= BTN_SQUARE;
@@ -6888,7 +6899,8 @@ static void finish_song(int how)
             result_medal = got > had_a ? got : 0;
         }
     }
-    result_daily = s && !result.failed && counts && daily_finished(s);
+    // (an Arcade play counts for the daily song too)
+    result_daily = s && !result.failed && (counts || (game_arcade() && !autoplay && !practicing && !result_slowed)) && daily_finished(s);
     hist_n = s && !practicing && !game_arcade() ? songs_history(s, result.part, result.diff, hist, HIST_MAX) : 0;
     hist_has_this = s && !result.failed && counts;
     if (result.battle)
@@ -6919,8 +6931,18 @@ static void finish_song(int how)
 
 static bool skip_draw;             // this frame wasn't drawn: the main loop lets it pass without a swap
 
+static bool mp_hold;                // a round loaded, waiting for the host's GO (every device loaded)
+
 static void play_screen(void)
 {
+    if (mp_hold && mp_round) {
+        double go = mp_go_at();
+        if (go > 0) {
+            game_sync(go + MP_LEAD);
+            mp_hold = false;
+        }
+    } else
+        mp_hold = false;
     // in the song: the menus' rockers let go (they'd sit in memory beside the song's band; the next menu loads them again)
     if (screen_frames == 1)
         for (int r = 0; r < 4; r++)
@@ -6979,6 +7001,17 @@ static void play_screen(void)
         return;
     }
     game_draw();
+    if (mp_hold) {
+        // loaded here; the others still loading (a Vita takes longer): said, so the wait isn't a freeze
+        gfx_2d();
+        float k = 0.6f + 0.4f * sinf((float)now_s * 3);
+        gfx_rect(SCREEN_W / 2 - 230, 236, 460, 64, RGBA(8, 10, 16, 220));
+        gfx_rect(SCREEN_W / 2 - 230, 236, 460, 1, RGBA(52, 60, 78, 255));
+        gfx_rect(SCREEN_W / 2 - 230, 299, 460, 1, RGBA(52, 60, 78, 255));
+        font_draw(res.display, "WAITING FOR THE OTHERS TO LOAD", SCREEN_W / 2, 248, 26, RGBA(255, 226, 150, (int)(255 * k)), ALIGN_CENTER);
+        font_draw(res.ui, "the song starts on every device together", SCREEN_W / 2, 276, 16, RGBA(200, 206, 220, 230), ALIGN_CENTER);
+        gfx_end();
+    }
     if (outro_t >= 0) {
         float k = (float)((now_s - outro_t) / 1.1);
         k = k > 1 ? 1 : k;
@@ -11472,7 +11505,14 @@ static void lobby_screen(void)
                 }
                 game_net_fast(mp_fast());
             }
-            game_sync(start + MP_LEAD);
+            if (mp_handshake()) {
+                // held till every device has loaded it (a Vita takes longer: it came in with the notes gone), then
+                // the host's GO starts everyone's run-up together
+                game_sync(plat_now_us() / 1e6 + 3600);
+                mp_loaded();
+                mp_hold = true;
+            } else
+                game_sync(start + MP_LEAD);
             mp_round = true;
             mp_final_in = mp_they_paused = false;
             mp_resume_at = 0;
@@ -12119,7 +12159,11 @@ static void run_screen(void)
     case S_MAIN: main_menu(); break;
     case S_TOUR: tour_screen(); break;
     case S_ROGUE: rogue_screen(); break;
-    case S_SONGS: song_list(); break;
+    case S_SONGS:
+        if (arcade_once)
+            arcade_mode = arcade_once = false;
+        song_list();
+        break;
     case S_SELECT: select_screen(); break;
     case S_PRACTICE: practice_screen(); break;
     case S_CAREER: career_screen(); break;
