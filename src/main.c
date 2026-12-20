@@ -7190,6 +7190,8 @@ static void pause_screen(void)
     game_draw();
     gfx_2d();
     gfx_rect(0, 0, SCREEN_W, SCREEN_H, RGBA(0, 0, 0, 150));
+    // (the new look: the menu left of the middle, the song's card beside it)
+    const float PCX = ui_new() ? 300 : SCREEN_W / 2;
     float step = n > 4 ? 44 : 54, size = n > 4 ? 34 : 40;
     float pfh = 192 - 92 + n * step + 10, pcy = 92 + pfh + 10;      // (the frame round its rows, the card under it)
     if (ui_new()) {
@@ -7199,43 +7201,43 @@ static void pause_screen(void)
             float e = 1 - (float)((1 - pt) * (1 - pt) * (1 - pt));
             gfx_enter(0, 0.95f + 0.05f * e, 0.2f + 0.8f * e, true);
         }
-        stm_frame(SCREEN_W / 2 - 210, 92, 420, pfh, "Paused");
+        stm_frame(PCX - 210, 92, 420, pfh, "Paused");
     } else {
         // GHWT's stitched patch with its emblem
-        gfx_sprite(atlas_get(res.hud, "dialog_bg"), SCREEN_W / 2 - 210, 40, 420, 420, WHITE);
-        font_draw_shadow(res.title, "PAUSED", SCREEN_W / 2, 138, 46, RGBA(255, 225, 160, 255), ALIGN_CENTER);
+        gfx_sprite(atlas_get(res.hud, "dialog_bg"), PCX - 210, 40, 420, 420, WHITE);
+        font_draw_shadow(res.title, "PAUSED", PCX, 138, 46, RGBA(255, 225, 160, 255), ALIGN_CENTER);
     }
     if (mp_round)
         font_draw_fit(res.ui, mp_they_paused ? "by the other player: either can resume" : "on both: either can resume",
-                      SCREEN_W / 2, 92, 18, 380, RGBA(230, 220, 200, 255), ALIGN_CENTER);
+                      PCX, 92, 18, 380, RGBA(230, 220, 200, 255), ALIGN_CENTER);
     // (the rows close up a little when there are five: step, size above)
     for (int i = 0; i < n; i++) {
         float y = 192 + i * step;
-        tap_item(SCREEN_W / 2 - 170, y - 4, 340, step, i - menu_index);
+        tap_item(PCX - 170, y - 4, 340, step, i - menu_index);
         if (ui_new()) {
-            stm_button(SCREEN_W / 2 - 180, y - 2, 360, step - 8, items[i], i == menu_index, (step - 8) * 0.74f);
+            stm_button(PCX - 180, y - 2, 360, step - 8, items[i], i == menu_index, (step - 8) * 0.74f);
             continue;
         }
         if (i == menu_index)
-            select_bar(SCREEN_W / 2 - 170, y - 4, 340, step - 4, WHITE);
+            select_bar(PCX - 170, y - 4, 340, step - 4, WHITE);
         uint32_t col = i == menu_index ? RGBA(255, 230, 150, 255) : RGBA(210, 200, 190, 255);
         if (font_width(res.title, items[i], size) > 320)
-            font_draw_fit(res.title, items[i], SCREEN_W / 2, y, size, 320, col, ALIGN_CENTER);
+            font_draw_fit(res.title, items[i], PCX, y, size, 320, col, ALIGN_CENTER);
         else
-            font_draw_shadow(res.title, items[i], SCREEN_W / 2, y, size, col, ALIGN_CENTER);
+            font_draw_shadow(res.title, items[i], PCX, y, size, col, ALIGN_CENTER);
     }
     // where in the song: the section, and a bar, on a plate of their own under the patch, clear of its stitching
     if (!ui_new())
         pcy = 464;
     if (ui_new())
-        panel(SCREEN_W / 2 - 210, pcy, 420, 70);       // (as wide as the frame, just under it)
+        panel(PCX - 210, pcy, 420, 70);       // (as wide as the frame, just under it)
     else {
-        gfx_rect_grad(SCREEN_W / 2 - 200, 464, 400, 70, RGBA(12, 8, 18, 230), RGBA(4, 2, 8, 240));
-        gfx_rect(SCREEN_W / 2 - 200, 464, 400, 2, RGBA(210, 170, 90, 210));
-        gfx_rect(SCREEN_W / 2 - 200, 532, 400, 2, RGBA(210, 170, 90, 120));
+        gfx_rect_grad(PCX - 200, 464, 400, 70, RGBA(12, 8, 18, 230), RGBA(4, 2, 8, 240));
+        gfx_rect(PCX - 200, 464, 400, 2, RGBA(210, 170, 90, 210));
+        gfx_rect(PCX - 200, 532, 400, 2, RGBA(210, 170, 90, 120));
     }
     if (part[0])
-        font_draw_fit(res.ui, part, SCREEN_W / 2, pcy + 5, 18, 360, RGBA(255, 215, 110, 255), ALIGN_CENTER);
+        font_draw_fit(res.ui, part, PCX, pcy + 5, 18, 360, RGBA(255, 215, 110, 255), ALIGN_CENTER);
     int song_pct, notes_pct;
     game_status(&song_pct, &notes_pct);
     char line[64];
@@ -7250,10 +7252,67 @@ static void pause_screen(void)
         snprintf(more, sizeof(more), "   %d %s, best %d%%", pruns, pruns == 1 ? "run" : "runs", pbest);
         strncat(line, more, sizeof(line) - strlen(line) - 1);
     }
-    font_draw_fit(res.ui, line, SCREEN_W / 2, pcy + 25, 20, 380, RGBA(225, 215, 200, 255), ALIGN_CENTER);
-    gfx_rect(SCREEN_W / 2 - 171, pcy + 50, 342, 10, ui_new() ? RGBA(52, 60, 78, 255) : RGBA(70, 60, 50, 255));
-    gfx_rect(SCREEN_W / 2 - 170, pcy + 51, 340, 8, RGBA(0, 0, 0, 255));
-    gfx_rect_grad(SCREEN_W / 2 - 170, pcy + 51, 340 * song_pct / 100.0f, 8, RGBA(255, 220, 120, 255), RGBA(220, 140, 40, 255));
+    font_draw_fit(res.ui, line, PCX, pcy + 25, 20, 380, RGBA(225, 215, 200, 255), ALIGN_CENTER);
+    gfx_rect(PCX - 171, pcy + 50, 342, 10, ui_new() ? RGBA(52, 60, 78, 255) : RGBA(70, 60, 50, 255));
+    gfx_rect(PCX - 170, pcy + 51, 340, 8, RGBA(0, 0, 0, 255));
+    gfx_rect_grad(PCX - 170, pcy + 51, 340 * song_pct / 100.0f, 8, RGBA(255, 220, 120, 255), RGBA(220, 140, 40, 255));
+    if (ui_new()) {
+        // the song's card: its cover, its name, what's being played, and how it's going
+        const float cx = 528, cy = 92, cw = 400, ch = pcy + 70 - 92;
+        gfx_rect(cx - 1, cy - 1, cw + 2, ch + 2, RGBA(52, 60, 78, 255));
+        gfx_rect(cx, cy, cw, ch, RGBA(13, 16, 23, 236));
+        Song * ps = songs_get(sel);
+        if (ps && art_for != sel)
+            load_art(ps);               // (a song started straight from a test or a setlist: its cover now)
+        float as = 132;
+        draw_cover(ps && art_for == sel ? art : NULL, cx + 18, cy + 18, as);
+        if (ps) {
+            char up[160];
+            upper(up, sizeof(up), ps->name);
+            font_draw_fit(res.display, up, cx + 18 + as + 16, cy + 18, 30, cw - as - 50, WHITE, ALIGN_LEFT);
+            font_draw_fit(res.ui, ps->artist, cx + 18 + as + 16, cy + 54, 18, cw - as - 50, STC_INFO, ALIGN_LEFT);
+            int pp = -1, pd = -1;
+            game_playing(&pp, &pd);
+            char pl[64];
+            snprintf(pl, sizeof(pl), "%s  -  %s", game_arcade() ? (game_arcade_lanes() == 4 ? "Arcade 4-Lane" : "Arcade 5-Lane")
+                                                                : pp >= 0 ? part_name(pp) : "", pd >= 0 ? diff_name(pd) : "");
+            font_draw_fit(res.ui, pl, cx + 18 + as + 16, cy + 80, 16, cw - as - 50, RGBA(200, 206, 220, 255), ALIGN_LEFT);
+        }
+        int sc, sk, mu, pc;
+        float rk;
+        bool spo;
+        game_live(&sc, &sk, &mu, &rk, &pc, &spo);
+        struct { const char * k; char v[32]; } rows[4];
+        rows[0].k = "Score", snprintf(rows[0].v, 32, "%d", sc);
+        rows[1].k = "Streak", snprintf(rows[1].v, 32, "%d", sk);
+        rows[2].k = "Multiplier", snprintf(rows[2].v, 32, "%dx", mu);
+        rows[3].k = "Notes hit", snprintf(rows[3].v, 32, notes_pct >= 0 ? "%d%%" : "-", notes_pct);
+        float ry = cy + as + 34;
+        gfx_rect(cx + 18, ry - 10, cw - 36, 1, RGBA(46, 53, 69, 255));
+        for (int k = 0; k < 4; k++) {
+            float yy = ry + k * 28;
+            font_draw(res.ui, rows[k].k, cx + 22, yy, 19, RGBA(200, 206, 220, 255), ALIGN_LEFT);
+            font_draw(res.display, rows[k].v, cx + cw - 22, yy - 3, 24, WHITE, ALIGN_RIGHT);
+        }
+        // the crowd's meter, as a line under them
+        float my = ry + 4 * 28 + 6, mw = cw - 44;
+        gfx_rect(cx + 22, my, mw, 6, RGBA(30, 34, 44, 255));
+        uint32_t mc = rk < 0.33f ? RGBA(236, 44, 66, 255) : rk < 0.66f ? RGBA(248, 186, 40, 255) : RGBA(74, 204, 86, 255);
+        gfx_rect(cx + 22, my, mw * (rk < 0 ? 0 : rk > 1 ? 1 : rk), 6, mc);
+        font_draw(res.ui, "Crowd", cx + 22, my + 10, 14, RGBA(150, 158, 176, 255), ALIGN_LEFT);
+        {
+            // the best on this chart, to beat
+            int bp = -1, bd = -1;
+            game_playing(&bp, &bd);
+            const Score * b = ps && bp >= 0 && bp < PART_COUNT && bd >= 0 && bd < DIFF_COUNT && !game_arcade() ? &ps->best[bp][bd] : NULL;
+            char bt[64];
+            if (b && b->score)
+                snprintf(bt, sizeof(bt), "Your best  %d  (%d%%)", b->score, b->percent);
+            else
+                snprintf(bt, sizeof(bt), "No best on this chart yet");
+            font_draw_fit(res.ui, bt, cx + cw / 2, cy + ch - 34, 17, cw - 40, STC_INFO_DIM, ALIGN_CENTER);
+        }
+    }
     gfx_end();
 }
 
