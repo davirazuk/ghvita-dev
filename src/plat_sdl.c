@@ -565,7 +565,11 @@ static void dev_add(int index)
     }
     d->tilt_btn = -1;
     d->rest_ry = d->gc ? SDL_GameControllerGetAxis(d->gc, SDL_CONTROLLER_AXIS_RIGHTY) : 0;
-    for (int k = 0; k < nsaved; k++)
+    // (a gamepad SDL knows plays as a pad, its own layout, whatever was once set up for it: set up in the guitar's
+    // screen it was taken for a guitar - the guitar's prompts, the frets on its triggers - the user: "its detecting my
+    // controller as guitar". A guitar keeps its set-up)
+    bool pad_known = d->gc && d->kind == 0;
+    for (int k = 0; k < nsaved && !pad_known; k++)
         if (!strcmp(saved[k].guid, d->guid)) {
             memcpy(d->map, saved[k].map, sizeof(d->map));
             d->bound = true;
@@ -776,6 +780,11 @@ const char * plat_ctrl_name(int dev)
 int plat_ctrl_kind(int dev)
 {
     return dev >= 0 && dev < ndev ? devs[dev].kind : 0;
+}
+
+bool plat_ctrl_pad(int dev)
+{
+    return dev >= 0 && dev < ndev && devs[dev].gc && devs[dev].kind == 0 && !devs[dev].bound;
 }
 
 bool plat_ctrl_bound(int dev)

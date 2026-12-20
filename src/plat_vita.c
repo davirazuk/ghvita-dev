@@ -248,6 +248,12 @@ int plat_ctrl_kind(int dev)
     return vport_of(dev) == 0 ? 3 : 0;
 }
 
+bool plat_ctrl_pad(int dev)
+{
+    (void)dev;
+    return false;
+}
+
 bool plat_ctrl_bound(int dev)
 {
     int p = vport_of(dev);

@@ -2906,3 +2906,6 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
   Test: GHV_MICREL=1 and count frames min(L,R) in 0.08..0.6 m; GHV_BAND="- vocalist_x" picks the singer.
 - SD card (Vita): a song's Ogg stems read whole into memory as it loads (decoder.c mem_load, 64 MB budget, 24 MB a file;
   dec_whole() only around audio_song_load, never previews); Vita's log fully buffered, flushed at most every 2 s.
+- A gamepad SDL knows (gc, not guitar-named) ignores any saved set-up from controllers.txt and plays as a pad: bound =
+  "a guitar" everywhere (guitar_plugged), and the user's DualSense had been set up in the guitar screen.
+- GET READY: a joined player's Square cycles their part's rocker (cfg.band_pick[member_for(part)]); the slot names it.

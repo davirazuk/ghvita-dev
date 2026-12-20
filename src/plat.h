@@ -43,6 +43,7 @@ int plat_ctrl_kind(int dev);                 // 0 a pad, 1 a guitar (as the syst
 // what was used last: 0 nothing yet, 1 the touch screen, 2 a controller or a keyboard (one plugged in counts). A phone
 // hides its on-screen pads while it's 2
 int plat_input_last(void);
+bool plat_ctrl_pad(int dev);              // a gamepad, played as one (not a guitar)
 bool plat_ctrl_bound(int dev);               // set up as a guitar here
 void plat_ctrl_capture_reset(int dev);       // what it shows now is its rest
 bool plat_ctrl_capture(int dev, char * what, int size);  // an input gone from its rest ("b3", "h0u", "a2+"), once

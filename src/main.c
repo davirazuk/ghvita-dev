@@ -5611,10 +5611,15 @@ static void draw_select(const Song * s, bool loading)
             gfx_card(x, slot_y, slot_w, slot_h, 8, RGBA(200, 120, 40, 245), RGBA(130, 60, 20, 245), RGBA(255, 210, 140, 220));
             snprintf(t, sizeof(t), "P%d", k + 1);
             font_draw_shadow(res.title, t, x + 12, slot_y + 7, 24, WHITE, ALIGN_LEFT);
-            snprintf(t, sizeof(t), "%s  %s", part_name(lobby_join[k].part), diff_name(lobby_join[k].diff));
+            {
+                // their part and difficulty, and who plays it (Square changes them)
+                const char * pick = cfg.band_pick[member_for(lobby_join[k].part)];
+                const char * who = pick[0] ? (res_band_title(pick) ? res_band_title(pick) : pick) : "The song's own";
+                snprintf(t, sizeof(t), "%s  %s  -  %s", part_name(lobby_join[k].part), diff_name(lobby_join[k].diff), who);
+            }
             font_draw_fit(res.ui, t, x + 52, slot_y + 4, 16, slot_w - 60, WHITE, ALIGN_LEFT);
-            font_draw_fit(res.ui, duo_mode == 2 ? "Co-op  (Y: versus)" : "Versus  (Y: co-op)", x + 52, slot_y + 21, 13, slot_w - 60,
-                          RGBA(255, 230, 200, 255), ALIGN_LEFT);
+            font_draw_fit(res.ui, duo_mode == 2 ? "Co-op   Y: versus   Square: rocker" : "Versus   Y: co-op   Square: rocker", x + 52, slot_y + 21, 13,
+                          slot_w - 60, RGBA(255, 230, 200, 255), ALIGN_LEFT);
         } else {
             // free: how to take it (a controller of its own; the band isn't on a Tour)
             bool can = !tour_on && !rogue_on && plat_player_count() > k;     // (a seat: the keyboard's counts too)
@@ -6231,6 +6236,21 @@ static void lobby_joins(const Song * s)
         }
         if (hit & BTN_TRIANGLE) {
             duo_mode = duo_mode == 2 ? 0 : 2;
+            ui_sound(SND_UI_MOVE);
+        }
+        if (hit & BTN_SQUARE) {
+            // their rocker: every one who plays that part, and the song's own (the user: "select rocker")
+            static const char * roles[4] = {"drummer", "vocalist", "guitarist", "bassist"};
+            int r = member_for(lobby_join[p].part), found[BAND_MAX], cnt = 0, cur = 0;
+            size_t len = strlen(roles[r]);
+            for (int i = 0; i < res.band_count && cnt < BAND_MAX; i++)
+                if (!strncmp(res.band_names[i], roles[r], len) && (!res.band_names[i][len] || res.band_names[i][len] == '_')) {
+                    found[cnt++] = i;
+                    if (!strcmp(res.band_names[i], cfg.band_pick[r]))
+                        cur = cnt;
+                }
+            cur = (cur + 1) % (cnt + 1);
+            snprintf(cfg.band_pick[r], sizeof(cfg.band_pick[r]), "%s", cur ? res.band_names[found[cur - 1]] : "");
             ui_sound(SND_UI_MOVE);
         }
     }
