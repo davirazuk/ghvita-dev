@@ -7373,7 +7373,7 @@ static bool arcade_build(int diff, int four)
         // drums' hits between the guitar's chords, the bass under a held note) - its Psychosocial runs ~7.5 notes a
         // second where one part alone gave ours 4.5. Hard and Expert; the gap a filler needs, wider on Hard
         bool weave = diff >= 2 && !getenv_arcadestay();
-        int64_t room = diff >= 3 ? 50000 : diff == 2 ? 100000 : 120000;       // (Stage Tour's Psychosocial Expert: ~1900 notes; ours, one part a bar, 1422)
+        int64_t room = diff >= 3 ? 45000 : diff == 2 ? 90000 : 120000;       // (Stage Tour's Psychosocial Expert: ~1900 notes; ours, one part a bar, 1422)
         // the bar's notes in time order, (part, note) pairs: the main part's all, then any other part's (the drums
         // most often) where they land clear of what's already there
         enum { BARMAX = 768 };

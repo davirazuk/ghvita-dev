@@ -2988,3 +2988,7 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
 ## 2026-12-20 — controller lane remap isolation
 - Fixed remapped gameplay lanes by requiring an active lane preset before the custom pad poll branch. Menu-only or partial presets no longer leave lane bits unset or stale.
 - Certain Romance Expert Arcade analysis: 1701/1701 in 4-Lane and 5-Lane, 100% accuracy, 12/12 phrases, no overhits.
+## 2026-12-20 — Certain Romance real-chart Arcade check
+- Hard/Expert weave filler tightened from 50/100 ms to 45/90 ms to add a little more Stage Tour-style density without changing source parts or 3-key chord conversion.
+- A Certain Romance Expert: 1701/1701 notes in 4-Lane and 5-Lane, 531 guitar/258 bass/776 drums, 116/134 two-note chords, 12/12 phrases, no overhits.
+- Human-like 5-Lane run also stays 1701/1701 at 100% accuracy. Full desktop smoke passes.
