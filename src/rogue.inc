@@ -171,6 +171,25 @@ static void run_load(void)
     fclose(f);
     for (int k = 0; k < 3; k++)
         run.share[k] = sh[k] / 1000.0f;
+    // Old/corrupt run.txt values must never create a negative set, an impossible instrument/difficulty,
+    // or an out-of-range pedal/debuff. Treat a malformed run as no run, not a partially broken Tour.
+    ok &= run.size >= 0 && run.size < 4;
+    ok &= run.part >= 0 && run.part < PART_COUNT;
+    ok &= run.diff >= 0 && run.diff < DIFF_COUNT;
+    ok &= run.arcade >= 0 && run.arcade <= 2;
+    ok &= run.set >= 0 && run.song >= 0 && run.song < 3;
+    ok &= run.stars >= 0 && run.earned >= 0;
+    for (int k = 0; k < RUN_SLOTS; k++)
+        ok &= run.pedal[k] == -1 || (run.pedal[k] >= 0 && run.pedal[k] < RP_COUNT);
+    for (int k = 0; k < 4; k++)
+        ok &= run.cons[k] >= 0;
+    for (int k = 0; k < 3; k++) {
+        ok &= run.goal[k] >= 0 && run.goal[k] < 6;
+        ok &= run.share[k] >= 0 && run.share[k] <= 1;
+    }
+    ok &= run.ndebuff >= 0 && run.ndebuff <= 3;
+    for (int k = 0; k < run.ndebuff; k++)
+        ok &= run.debuff[k] >= 0 && run.debuff[k] < RD_COUNT - 1;
     run.on = ok && on;
     run.shop = shop;
     if (!run.on)
@@ -215,6 +234,8 @@ static void run_deal(void)
         run.choice[k][0] = 0;
     for (int tries = 0; tries < 400 && got < 3 && n > 0; tries++) {
         const Song * s = songs_get((int)(run_rand() % (uint32_t)n));
+        if (!s)
+            continue;
         bool dup = false;
         for (int k = 0; k < got; k++)
             dup |= !strcmp(run.choice[k], s->folder);
@@ -280,7 +301,13 @@ static void run_restock(void)
         do
             pd = (int)(run_rand() % RP_COUNT);
         while ((run_owns(pd) || (k > 0 && pd == run.offer[0]) || (k > 1 && pd == run.offer[1])) && ++tries < 50);
-        run.offer[k] = pd;
+        if (run_owns(pd) || (k > 0 && pd == run.offer[0]) || (k > 1 && pd == run.offer[1])) {
+            pd = -1;
+            for (int q = 0; q < RP_COUNT && pd < 0; q++)
+                if (!run_owns(q) && (k == 0 || q != run.offer[0]) && (k < 2 || q != run.offer[1]))
+                    pd = q;
+        }
+        run.offer[k] = pd >= 0 ? pd : (int)(run_rand() % RP_COUNT);
     }
     run.offer_cons = (int)(run_rand() % RC_COUNT);
 }
@@ -1083,8 +1110,12 @@ static void rogue_screen(void)
                 char * par = strchr(t, '(');
                 if (par && par > t)
                     par[-1] = 0;
-            } else
-                snprintf(t, sizeof(t), "%d", k == 1 ? run.set * 3 + run.song : k == 2 ? run.earned : run.best_score);
+            } else {
+                int shows = run.set * 3 + run.song;
+                if (run.won && !run.endless && run.set >= RUN_SETS)
+                    shows = RUN_SETS * 3;
+                snprintf(t, sizeof(t), "%d", k == 1 ? shows : k == 2 ? run.earned : run.best_score);
+            }
             font_draw_fit(res.ui, t, x + w / 2, PY + 284, 26, w - 16, WHITE, ALIGN_CENTER);
         }
         float by = PY + 360;

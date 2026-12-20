@@ -1019,7 +1019,9 @@ static void banner(const char * text)
         return;
     }
     gfx_sprite(atlas_get(res.hud, "generic_title_bg"), x - 40, 4, 540, 90, WHITE);
-    gfx_rect(x - 40, 92, 540, 3, RGBA(210, 40, 25, 255));       // Stage Dive's red rule under the banner
+    // OG title edge: red leather with a gold stitch line, no plain flat bar.
+    gfx_rect(x - 40, 92, 540, 5, RGBA(120, 30, 18, 255));
+    gfx_rect(x - 34, 94, 528, 1, RGBA(255, 210, 130, 190));
     font_draw_shadow(res.title, text, x + 30, 16, 52, RGBA(255, 224, 145, 255), ALIGN_LEFT);
 }
 
@@ -1180,7 +1182,13 @@ static void panel(float x, float y, float w, float h)
         gfx_nine(&s, x - 14, y - 12, w + 28, h + 24, 70, 0.75f, WHITE);
         return;
     }
-    gfx_nine(atlas_get(res.hud, "list_bg"), x, y, w, h, 40, 0.8f, RGBA(255, 238, 212, 255));
+    // OG fallback: a warm leather slab with a sewn double edge, instead of a flat/blank box when WT leather is absent.
+    gfx_rect(x - 6, y - 6, w + 12, h + 12, RGBA(58, 28, 14, 255));
+    gfx_rect(x - 3, y - 3, w + 6, h + 6, RGBA(118, 70, 34, 255));
+    gfx_rect(x, y, w, h, RGBA(78, 43, 22, 255));
+    gfx_rect(x + 8, y + 8, w - 16, 2, RGBA(190, 140, 82, 180));
+    gfx_rect(x + 8, y + h - 10, w - 16, 2, RGBA(190, 140, 82, 180));
+    gfx_nine(atlas_get(res.hud, "list_bg"), x, y, w, h, 40, 0.45f, RGBA(255, 238, 212, 220));
 }
 
 // capitals, accented and Greek and Cyrillic letters too (the list's titles)
