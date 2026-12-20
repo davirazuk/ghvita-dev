@@ -45,7 +45,11 @@ static bool web_mode;           // the offer came the web's way: fetched without
 static bool pc_delta;           // a PC's update-from-<build>.zip: only the changed files, not the whole package
 
 // a PC's own release and what's in it: Windows a zip of the game, Linux the AppImage (only when run as one)
-#if defined(_WIN32)
+#if defined(_WIN32) && !defined(_WIN64)
+// (a 32-bit Windows - old PCs, the user: "pentiums and 32 bit" - its own release: a 64-bit zip over it wouldn't start)
+#define PC_TAG "windows32"
+#define PC_ASSET "GHVita-windows32.zip"
+#elif defined(_WIN32)
 #define PC_TAG "windows"
 #define PC_ASSET "GHVita-windows.zip"
 #elif defined(__linux__) && !defined(__ANDROID__)
@@ -375,8 +379,8 @@ static int release_check(void)
 // The second way builds arrive: the repository's "builds" branch, pushed straight from a build machine, with no release
 // and no GitHub Actions needed. <platform>/version.txt is the build; parts.txt names the pieces (each under GitHub's
 // 100 MB a file) that joined make the very file a release would carry. The newer of the two is offered.
-#if defined(_WIN32)
-#define BRANCH_PLAT "windows"
+#if defined(_WIN32) && defined(_WIN64)
+#define BRANCH_PLAT "windows"       // (64-bit: the builds branch has no 32-bit Windows)
 #elif defined(__vita__)
 #define BRANCH_PLAT "vita"
 #elif defined(__linux__) && !defined(__ANDROID__)
