@@ -2977,3 +2977,7 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
 ## 2026-12-20 — Arcade section switching stabilized
 - Arcade now keeps the active band part through short density spikes and switches parts on strong section changes or after at least four bars with a substantial lead.
 - Tuning leaves chart generation and lane mapping intact: 4-Lane and 5-Lane targeted tests remain 175/175; full desktop smoke passes.
+## 2026-12-20 — Stage Tour-style Arcade density restored
+- Restored 2-bar Stage Tour-style part rotation and section-early switching; removed the accidental 4-bar hold.
+- Expert and Hard weaving now fills gaps denser, with more frequent Hard/Expert two-note chords and faster repeated-lane patterns.
+- Targeted 4-Lane, 5-Lane, and 5-Lane human-like Expert runs pass 176/176 with zero overhits. Full desktop smoke passes.

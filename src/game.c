@@ -7350,17 +7350,16 @@ static bool arcade_build(int diff, int four)
                 section = true;
         // (Stage Tour's Arcade turns round the band every few bars: after two the part tires 10% a bar)
         if (cur >= 0 && score[cur] >= 0 && held >= 2 && !getenv_arcadestay()) {
-            float tire = 1 - 0.07f * (held - 1);
-            tire = tire < 0.55f ? 0.55f : tire;
+            float tire = 1 - 0.10f * (held - 1);
+            tire = tire < 0.45f ? 0.45f : tire;
             int alt = -1;
             for (int k = 0; k < 5; k++)
                 if (k != cur && score[k] > 0 && (alt < 0 || score[k] > score[alt]))
                     alt = k;
-            // Keep a section through at least four bars: a one-bar density spike should not throw the camera,
-            // part, and lane feel back and forth between band members.
-            bool strong_section_change = section && held >= 2;
-            if (strong_section_change || (held >= 4 && alt >= 0 && score[alt] > score[cur] * tire * 1.35f))
-                best = alt >= 0 ? alt : cur;
+            // Stage Tour-style rotation: a sustained part tires after 2 bars and gives way sooner on a real section
+            // change. Weaves and fills keep the chart dense instead of making it a one-part highway.
+            if (alt >= 0 && score[alt] > score[cur] * tire * (section ? 0.85f : 1.0f))
+                best = alt;
             else
                 best = cur;
         }
@@ -7374,7 +7373,7 @@ static bool arcade_build(int diff, int four)
         // drums' hits between the guitar's chords, the bass under a held note) - its Psychosocial runs ~7.5 notes a
         // second where one part alone gave ours 4.5. Hard and Expert; the gap a filler needs, wider on Hard
         bool weave = diff >= 2 && !getenv_arcadestay();
-        int64_t room = diff >= 3 ? 75000 : 140000;       // (Stage Tour's Psychosocial Expert: ~1900 notes; ours, one part a bar, 1422)
+        int64_t room = diff >= 3 ? 50000 : diff == 2 ? 100000 : 120000;       // (Stage Tour's Psychosocial Expert: ~1900 notes; ours, one part a bar, 1422)
         // the bar's notes in time order, (part, note) pairs: the main part's all, then any other part's (the drums
         // most often) where they land clear of what's already there
         enum { BARMAX = 768 };
@@ -7486,6 +7485,8 @@ static bool arcade_build(int diff, int four)
             // by difficulty: Easy a note at a time, Medium two only on a held one after a rest
             if (diff == 0 || (diff == 1 && !(n->len > 0 && (!used || n->time - out[used - 1].time >= 400000))))
                 strong = false;
+            if (lo != hi && !strong && diff >= 3 && (n->time - (used ? out[used - 1].time : n->time) < 180000 || bx % 7 == 3))
+                strong = true;
             if (lo != hi && !strong)
                 lo = hi;
             // and room between them: a roll or a run on the easier ones is every other note, not a wall
