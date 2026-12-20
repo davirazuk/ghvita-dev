@@ -3190,6 +3190,8 @@ static double real_us(void)
     return ts.tv_sec * 1e6 + ts.tv_nsec / 1e3;
 }
 
+static bool far_only;                   // every member drawn as their far body (the Vita running long: band3d_quality)
+
 static void pose_model(Band3D * m, const Band3DDraw * d, int buf, Scratch * sc)
 {
     double t0 = real_us();
@@ -4711,7 +4713,7 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
 #endif
     }
     uint32_t ta = d->tint >> 24;
-    int lod = d->far && m->lod[1].nparts ? 1 : 0;
+    int lod = (d->far || far_only) && m->lod[1].nparts ? 1 : 0;
     if (lod) {
         // the far body only where it's small on the screen: one behind whoever the camera's on can be a metre from
         // the lens, and the far body there showed its cut corners (the bassist's shirt in shards, the skin through it)
@@ -5650,10 +5652,21 @@ void band3d_end(void)
 }
 
 static bool reuse_pose;
+static int pose_stride = 1;             // a member posed every this many frames (the Vita running long: 2)
 
 void band3d_reuse(bool on)
 {
     reuse_pose = on;
+}
+
+void band3d_quality(int stride, bool far_body)
+{
+#ifndef __vita__
+    if (getenv("GHV_BANDQ"))            // tests: "stride far" as the Vita's last levels would have it
+        sscanf(getenv("GHV_BANDQ"), "%d %d", &stride, (int *)&(int){0}), far_body = strchr(getenv("GHV_BANDQ"), ' ') && atoi(strchr(getenv("GHV_BANDQ"), ' ') + 1);
+#endif
+    pose_stride = stride < 1 ? 1 : stride > 3 ? 3 : stride;
+    far_only = far_body;
 }
 
 void band3d_draw(Band3D * m, const Band3DDraw * d)
@@ -5699,7 +5712,13 @@ void band3d_draw(Band3D * m, const Band3DDraw * d)
                 m->job = i;
                 break;
             }
-    if (!reuse_pose && m->job >= 0 && __atomic_load_n(&jobs[m->job].state, __ATOMIC_ACQUIRE) == 0) {
+    // (every pose_stride-th frame each, the members staggered: half the posing when frames run long, a member's
+    // moves at 30 a second - World Tour's own capture rate)
+    static unsigned stride_tick;
+    if (m->job == 0)
+        stride_tick++;
+    bool my_turn = pose_stride <= 1 || (stride_tick + (unsigned)m->job) % (unsigned)pose_stride == 0;
+    if (!reuse_pose && my_turn && m->job >= 0 && __atomic_load_n(&jobs[m->job].state, __ATOMIC_ACQUIRE) == 0) {
         jobs[m->job].d = *d;
         __atomic_store_n(&jobs[m->job].state, 1, __ATOMIC_RELEASE);
     }

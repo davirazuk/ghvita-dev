@@ -14608,7 +14608,7 @@ static void draw_jumbotron(void)
 
 // the most extras shed: the Vita down to no crowd (3); elsewhere bloom and the jumbotron's live picture only (2)
 #ifdef __vita__
-#define LITE_MAX 3
+#define LITE_MAX 5              // (4: the band posed every other frame; 5: their far bodies - "stable 60 everywhere")
 #else
 #define LITE_MAX 2
 #endif
@@ -14657,6 +14657,8 @@ void game_draw(void)
                     spare = 0;
                 } else if (avg > tgt * 105 / 100 && vita_lite < LITE_MAX) {
                     int next = avg > tgt * 138 / 100 ? 3 : avg > tgt * 117 / 100 ? 2 : 1;
+                    if (next <= vita_lite)
+                        next = vita_lite + 1;   // (still long: the next step, a second at a time, down to the band's)
                     next = next > LITE_MAX ? LITE_MAX : next;
                     if (next > vita_lite) {
                         vita_lite = next;
@@ -14672,6 +14674,7 @@ void game_draw(void)
             }
         }
         last_us = now;
+        band3d_quality(vita_lite >= 4 ? 2 : 1, vita_lite >= 5);
     }
 #endif
 #ifndef __vita__

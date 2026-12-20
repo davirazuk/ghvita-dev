@@ -2926,3 +2926,6 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
 - disc_band_dir() caches its answer (it fopen'd band.txt per call, ~200/s in menus); band_dir_stale after drop/import.
 - Finding per-frame file opens: an LD_PRELOAD fopen logger (scratch shim fo.c) - no strace on this machine.
 - New-style title and loading (res_title_new): the blurred stage, the logo, the menus' navy foot, display face.
+- Vita frame ladder (game_draw's adapt): LITE_MAX 5 on the Vita - 4 band3d_quality(stride 2: each member posed every
+  other frame, staggered), 5 every member's far body. Past 3 it steps one level a second while frames stay over 105%.
+  GHV_BANDQ="stride far" forces it on PC for a look.
