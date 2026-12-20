@@ -2997,3 +2997,7 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
 - Song deals skip null/invalid entries, store restock avoids owned/repeated offers, and completed-tour show count is clamped to 15.
 - OG/Classic title and panel fallbacks now use gold stitching and warm leather instead of flat/plain missing assets.
 - Full smoke, Tour entry, 4-Lane Arcade, and 5-Lane Arcade pass.
+## 2026-12-20 — lobby chat, Tour balance and OG visual polish
+- Added lobby chat via a backward-compatible `MT_CHAT` packet, text entry, chat row and received-message line.
+- Continued Tour polishing: tuned Overdrive/Compressor balancing and improved Classic/OG banner/panel fallbacks with stitched leather and gold details.
+- Certain Romance 4/5-Lane and full smoke pass; Battle/Tour entry tests pass.

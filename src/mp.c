@@ -21,7 +21,7 @@ enum { MT_LOBBY = 10, MT_PICK, MT_READY, MT_START, MT_STATE, MT_OVER, MT_MODE, M
        MT_ROSTER = 34, MT_PFRAMES = 35, MT_PFFRAMES = 36, MT_PSTATE = 37, MT_PSP = 38, MT_PPICK = 39,
        // caps 3: the start waits for every device to have loaded the song (a Vita takes longer and came in with the
        // first notes gone - the user: "online doesnt wait for the vita to load"): each says MT_LOADED, then the host's GO
-       MT_LOADED = 40, MT_GO = 41,
+       MT_LOADED = 40, MT_GO = 41, MT_CHAT = 42,
 
        MT_LIST_REQ = 20, MT_LIST, MT_LIST_END, MT_GET, MT_SONG_BEGIN, MT_FILE_BEGIN, MT_FILE_DATA, MT_FILE_END, MT_SONG_END,
        MT_SONG_FAIL };
@@ -66,6 +66,7 @@ static struct {
     bool theirs_in;
     int mode;                   // the host's choice: 0 versus, 1 battle, 2 co-op
     int their_caps;             // MT_CAPS from them (0: an older build)
+    char chat_in[96], chat_out[96];
     int atk_in[8], atk_n;       // attacks from them, to land here
     // their pause and resume (the song's time there; the resume's moment on this clock), and co-op's Star Power
     bool pause_in, resume_in;
@@ -660,6 +661,13 @@ static void got(int type, const uint8_t * b, int n)
             M.go_at = theirs - (p2p_clock() - plat_now_us() / 1e6);
         }
         break;
+    case MT_CHAT:
+        if (n > 0) {
+            size_t len = (size_t)n < sizeof(M.chat_in) ? (size_t)n : sizeof(M.chat_in) - 1;
+            memcpy(M.chat_in, b, len);
+            M.chat_in[len] = 0;
+        }
+        break;
     case MT_STATE:
         if (n >= 12) {
             int32_t sc, st;
@@ -1207,6 +1215,20 @@ double mp_go_at(void)
 bool mp_waiting(void)
 {
     return M.waiting && M.go_at == 0;
+}
+
+void mp_send_chat(const char * text)
+{
+    if (!text || !mp_active())
+        return;
+    char out[96];
+    snprintf(out, sizeof(out), "%s", text);
+    p2p_send(MT_CHAT, out, (int)strnlen(out, sizeof(out) - 1) + 1);
+}
+
+const char * mp_chat_in(void)
+{
+    return M.chat_in[0] ? M.chat_in : "";
 }
 
 void mp_choose(Song * s)

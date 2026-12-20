@@ -2033,8 +2033,8 @@ static void menu_back_draw(uint32_t col)
             if (v) {
                 gfx_sprite(&(Sprite){v, 0, 0, 1, 1, 960, 544}, 0, 0, SCREEN_W, SCREEN_H, RGBA(96 * k / 255, 96 * k / 255, 104 * k / 255, 255));
                 gfx_rect(0, 0, SCREEN_W, SCREEN_H, RGBA(8, 12, 22, 110));
-                gfx_rect_grad(0, 0, SCREEN_W, 140, RGBA(0, 0, 0, 160), RGBA(0, 0, 0, 0));
-                gfx_rect_grad(0, SCREEN_H - 170, SCREEN_W, 170, RGBA(0, 0, 0, 0), RGBA(0, 0, 0, 190));
+                gfx_rect_grad(0, 0, SCREEN_W, 140, RGBA(0, 0, 0, 150), RGBA(0, 0, 0, 0));
+                gfx_rect_grad(0, SCREEN_H - 170, SCREEN_W, 170, RGBA(0, 0, 0, 0), RGBA(4, 6, 12, 205));
                 return;
             }
         }
@@ -11536,7 +11536,9 @@ static void lobby_screen(void)
     }
     bool host = p2p_hosting();
     double start = mp_start_at();
-    enum { L_SONG, L_MODE, L_PART, L_DIFF, L_READY, L_SHARE, L_LEAVE, L_ROWS };
+    enum { L_SONG, L_MODE, L_PART, L_DIFF, L_READY, L_SHARE, L_CHAT, L_LEAVE, L_ROWS };
+    static char mp_chat_typed[96];
+
     if (mp_active() && start <= 0) {
         if (repeat & BTN_UP)
             mp_row = (mp_row + L_ROWS - 1) % L_ROWS;
@@ -11575,6 +11577,10 @@ static void lobby_screen(void)
                 mp_ask_list();
                 go(S_MSHARE);
                 return;
+            } else if (mp_row == L_CHAT) {
+                mp_chat_typed[0] = 0;
+                dl_typing = true;
+                plat_text_begin("Lobby chat", mp_chat_typed);
             } else if (mp_row == L_LEAVE) {
                 p2p_hangup();
                 go(S_MULTI);
@@ -11592,6 +11598,21 @@ static void lobby_screen(void)
             }
         }
         mp_pick(part, diff);
+    }
+    if (dl_typing) {
+        char got[96];
+        int tr = plat_text_poll(got, sizeof(got));
+        if (tr == 1) {
+            snprintf(mp_chat_typed, sizeof(mp_chat_typed), "%s", got);
+        } else if (tr == 2) {
+            if (mp_chat_typed[0])
+                mp_send_chat(mp_chat_typed);
+            plat_text_end();
+            dl_typing = false;
+        } else if (tr < 0) {
+            plat_text_end();
+            dl_typing = false;
+        }
     }
     // the start's agreed: the song's loaded now (a Vita takes seconds; the song started when each had loaded it, so they
     // played apart by that), and its time put on the shared schedule: song time 0 a moment after the start, on both
@@ -11708,7 +11729,8 @@ static void lobby_screen(void)
         else if (i == L_READY) {
             snprintf(t, sizeof(t), "%s", mp_am_ready() ? "READY" : "not yet (X)");
             c = mp_am_ready() ? RGBA(130, 235, 130, 255) : c;
-        }
+        } else if (i == L_CHAT)
+            snprintf(t, sizeof(t), "%s", mp_chat_typed[0] ? mp_chat_typed : "Type a message (X)");
         font_draw_fit(res.ui, t, 888, y + 6, 22, 560, c, ALIGN_RIGHT);
     }
     draw_wrapped(mode_how[mp_mode()], 72, 384, 17, 816, 2, RGBA(255, 222, 150, 255));
@@ -11750,6 +11772,8 @@ static void lobby_screen(void)
         font_draw_fit(res.ui, "This one hasn't that song: asking for it...", 72, 420, 20, 820, RGBA(255, 210, 150, 255), ALIGN_LEFT);
     else if (host && s && !mp_they_have())
         font_draw_fit(res.ui, "Sending it over...", 72, 420, 20, 820, RGBA(150, 210, 255, 255), ALIGN_LEFT);
+    if (mp_chat_in()[0])
+        font_draw_fit(res.ui, mp_chat_in(), 72, 468, 18, 820, RGBA(150, 210, 255, 255), ALIGN_LEFT);
     if (start > 0) {
         double left = start - plat_now_us() / 1e6;
         gfx_rect(0, 0, SCREEN_W, SCREEN_H, RGBA(0, 0, 0, 170));

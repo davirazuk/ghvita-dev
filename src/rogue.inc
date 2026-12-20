@@ -11,8 +11,8 @@ static const struct {
     const char * name, * up, * down;
     int cost;
 } rpedal[RP_COUNT] = {
-    {"Overdrive", "+35% score", "the crowd turns 30% faster", 16},
-    {"Compressor", "misses cost half as much crowd", "-15% score", 14},
+    {"Overdrive", "+30% score", "the crowd turns 18% faster", 16},
+    {"Compressor", "misses cost half as much crowd", "-12% score", 14},
     {"Fuzz", "Star Power fills 60% faster", "a 10% tighter timing window", 14},
     {"Wah", "the multiplier goes one higher", "misses cost double", 18},
     {"Delay", "every song starts with half a Star Power bar", "-10% score", 12},
