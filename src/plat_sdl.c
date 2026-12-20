@@ -763,8 +763,8 @@ static void bound_poll(Dev * d, Pad * pad)
         }
         if (d->map[CB_WHAMMY].kind && on[CB_WHAMMY] > fabsf(pad->rx))
             pad->rx = on[CB_WHAMMY];
-        if (d->map[CB_DOWN].kind || d->map[CB_UP].kind)
-            pad->guitar = true;             // frets and a strum: played as a guitar is
+        if (d->kind == 1 || d->kind == 2 || (!d->gc && d->bound))
+            pad->guitar = true;             // true guitar/drum device or explicit custom guitar layout only
     } else {
         static const uint32_t menu[CB_COUNT] = {BTN_CROSS, BTN_CIRCLE, BTN_TRIANGLE, BTN_SQUARE, BTN_R, BTN_DOWN, BTN_UP,
                                                 BTN_SELECT, 0, 0};
@@ -1594,7 +1594,7 @@ bool plat_poll(Pad * pad)
                 if (SDL_JoystickGetButton(dv->js, b))
                     input_last = 2, pad_last = true;
         }
-        if (dv->bound) {
+        if (dv->bound && (dv->kind == 1 || dv->kind == 2 || !dv->gc)) {
             bound_poll(dv, tgt);
             continue;
         }

@@ -12150,11 +12150,12 @@ static void controllers_screen(void)
             }
             int k = plat_ctrl_kind(i);
             font_draw_fit(res.ui, plat_ctrl_name(i), 110, y + 2, 24, 480, c, ALIGN_LEFT);
-            const char * st = plat_ctrl_bound(i) ? "set up as a guitar" : k == 1 ? "a guitar: works, or set it up" : k == 2 ? "drums"
+            const char * st = plat_ctrl_pad(i) ? "Pad: direct button controls" : plat_ctrl_bound(i) ? "set up as a guitar"
+                            : k == 1 ? "a guitar: works, or set it up" : k == 2 ? "drums"
                             : k == 3 ? "its own buttons" : "set it up to play";
             font_draw_fit(res.ui, st, 860, y + 4, 20, 260, plat_ctrl_bound(i) ? RGBA(130, 230, 140, 255) : RGBA(190, 190, 190, 255), ALIGN_RIGHT);
         }
-        font_draw_fit(res.ui, "Cross: set it up as a guitar   Square: forget its set-up   A strum bar plays in strum mode by itself",
+        font_draw_fit(res.ui, "Pads use direct button controls   Cross on a guitar sets it up   Square forgets a guitar setup",
                       SCREEN_W / 2, 432, 18, 800, RGBA(180, 180, 180, 255), ALIGN_CENTER);
     }
     static const char * help[] = {"btn_cross", "Set up", "btn_square", "Forget", "btn_circle", "Back"};
