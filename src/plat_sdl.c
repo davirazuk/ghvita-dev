@@ -560,10 +560,14 @@ static void dev_add(int index)
             *c = ' ';
     SDL_JoystickType t = SDL_JoystickGetType(js);
     d->kind = t == SDL_JOYSTICK_TYPE_GUITAR ? 1 : t == SDL_JOYSTICK_TYPE_DRUM_KIT ? 2 : 0;
-    if (!d->kind) {
-        // a guitar SDL doesn't call one, by its name
+    if (!d->kind && d->gc) {
+        // Ordinary SDL GameControllers are pads. Do not infer guitar from broad names such as Rock Band,
+        // because modern pads and launchers can contain that text; real USB guitars are handled by SDL type
+        // or the known VID/PID table below.
+        d->kind = 0;
+    } else if (!d->kind) {
         static const char * const words[] = {"guitar", "Guitar", "GUITAR", "Les Paul", "Stratocaster", "Riffmaster", "Gibson",
-                                             "Rock Band", "Guitar Hero", "Kramer", "X-plorer", "Xplorer", "Fender"};
+                                             "Guitar Hero", "Kramer", "X-plorer", "Xplorer", "Fender"};
         for (size_t w = 0; w < sizeof(words) / sizeof(words[0]); w++)
             if (strstr(d->name, words[w]))
                 d->kind = 1;
@@ -574,7 +578,7 @@ static void dev_add(int index)
     // screen it was taken for a guitar - the guitar's prompts, the frets on its triggers - the user: "its detecting my
     // controller as guitar". A guitar keeps its set-up)
     bool pad_known = d->gc && d->kind == 0;
-    for (int k = 0; k < nsaved && !pad_known; k++)
+    for (int k = 0; k < nsaved && (d->kind != 0 || !pad_known); k++)
         if (!strcmp(saved[k].guid, d->guid)) {
             memcpy(d->map, saved[k].map, sizeof(d->map));
             d->bound = true;

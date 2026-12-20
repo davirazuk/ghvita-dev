@@ -2952,3 +2952,8 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
 - Fixed SDL Local Coop controller assignment: extra controllers keep stable physical seat order, and `plat_poll_player` rejects missing seats instead of exposing stale/zero pads as active players.
 - Improved the 2–4 player lobby controller warning to identify the missing player seats.
 - Targeted Battle, Co-op, 4-Lane, and 5-Lane tests pass; full desktop smoke passes all 8 guitar/bass/keys/drums runs plus vocals.
+## 2026-12-20 — normal controller setup fixed
+- Ordinary SDL GameControllers are now always recognized as pads unless explicitly set up as a guitar/drum layout. Broad name matching no longer turns modern pads into guitars.
+- Stale saved bindings are ignored for ordinary pads, and the Controllers screen rejects guitar setup for an ordinary pad with a clear native-pad message.
+- DualSense is verified at runtime as `pad`; 2–4 player Co-op and Battle tests continue to pass.
+- Full desktop smoke passes. Local all-device packaging could not run because Vita/MinGW/Android/Linux deploy toolchains are not installed under `~/opt`; GitHub device builds remain the fallback.

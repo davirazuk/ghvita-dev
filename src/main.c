@@ -12080,7 +12080,12 @@ static void controllers_screen(void)
         if (ct_row > n)
             ct_row = n;
         if ((pressed & BTN_CROSS) && ct_row < n) {
-            // start: everything it shows now is where it rests
+            // Ordinary modern pads keep their native SDL pad controls. Only start guitar capture for a real guitar,
+            // a drum kit, or a controller the user explicitly wants to use with the guitar layout.
+            if (plat_ctrl_pad(ct_row) && !plat_ctrl_bound(ct_row)) {
+                say("This is a pad: it already uses normal controller controls");
+                ui_sound(SND_UI_BACK);
+            } else {
             ct_dev = ct_row;
             ct_step = 0;
             ct_step_t = now_s;
@@ -12089,6 +12094,7 @@ static void controllers_screen(void)
             plat_ctrl_capture_reset(ct_dev);
             ui_sound(SND_UI_SELECT);
             pressed = repeat = 0;
+            }
         } else if ((pressed & BTN_SQUARE) && ct_row < n && plat_ctrl_bound(ct_row)) {
             plat_ctrl_forget(ct_row);
             plat_ctrl_save();
