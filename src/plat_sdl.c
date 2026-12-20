@@ -1729,6 +1729,12 @@ bool plat_poll(Pad * pad)
         }
         SDL_GameController * gc = dv->gc;
         if (dv->pad_bound && dv->gc) {
+            bool lane_preset = false;
+            for (int lane = 0; lane < 5; lane++)
+                lane_preset |= dv->pad_map[lane].kind != 0;
+            if (!lane_preset) {
+                dv->pad_bound = false;
+            } else {
             bool any_lane = false;
             for (int lane = 0; lane < 5; lane++) {
                 Bind wb = dv->pad_map[lane];
@@ -1763,6 +1769,7 @@ bool plat_poll(Pad * pad)
                     else if (b == 18) tgt->key_strum |= 16;
                 }
                 continue;
+            }
             }
         }
 #define GB(b) SDL_GameControllerGetButton(gc, SDL_CONTROLLER_BUTTON_##b)

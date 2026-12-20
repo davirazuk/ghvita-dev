@@ -2985,3 +2985,6 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
 - Pad remaps now reject duplicate physical assignments instead of letting one button become both Yellow and Orange or another lane pair.
 - Active pad presets are isolated from native SDL lane fallbacks, so unmapped defaults cannot leak into a remapped lane set.
 - Full smoke, 4-Lane/5-Lane Arcade, and Battle pass after the fix.
+## 2026-12-20 — controller lane remap isolation
+- Fixed remapped gameplay lanes by requiring an active lane preset before the custom pad poll branch. Menu-only or partial presets no longer leave lane bits unset or stale.
+- Certain Romance Expert Arcade analysis: 1701/1701 in 4-Lane and 5-Lane, 100% accuracy, 12/12 phrases, no overhits.
