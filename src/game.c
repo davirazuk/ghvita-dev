@@ -7565,7 +7565,9 @@ static bool arcade_build(int diff, int four)
         // a fast run on one lane is played hand to hand instead - every other note on the other hand's matching key
         // (Green-Orange, Red-Blue; 5-Lane's Yellow to the hand the line isn't on). Every note's kept, its speed too:
         // only which hand plays it changes
-        const int32_t rep_us = diff >= 3 ? 120000 : diff == 2 ? 140000 : 0;
+        // (the middle ground, the user's pick: only what's past ~10 a second on one key - columns slower than that stay
+        // on their key, as charted)
+        const int32_t rep_us = diff >= 2 ? 100000 : 0;
         const int lanes = four ? 4 : 5;
         for (int i = 1; rep_us && i < used; i++) {
             uint8_t f = out[i].frets, pf = out[i - 1].frets;
@@ -13429,8 +13431,8 @@ static void st_rail(float side, float ztop, float zmeter, float level, bool rock
         // carries on there; a bright cap across its end made it a box set down on the board)
         static int run = -1;        // tests GHV_RAILRUN: 0 a short way past the meter, 1 the board's whole length
         if (run < 0) {
-            run = 1;            // (the whole length: the user, "i still feel like the hud is floating" - Stage Tour's
-                                // plates and dial hang off its rail)
+            run = 0;            // (not the whole length: the user, "you brought back the shit rails i disliked" - the
+                                // short frame fading into the board, and the shadows, against the floating)
 #ifndef __vita__
             if (getenv("GHV_RAILRUN"))
                 run = atoi(getenv("GHV_RAILRUN"));
