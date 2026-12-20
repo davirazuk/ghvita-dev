@@ -2885,3 +2885,11 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
   for i686 ones and publishes GHVita-windows32.zip + version.txt to its own "windows32" release (both repos). update.c:
   PC_TAG "windows32" / PC_ASSET GHVita-windows32.zip when _WIN32 && !_WIN64, no builds-branch path there. No deltas for
   it (full zip each update). Android already ships armeabi-v7a (32-bit). No 32-bit Linux AppImage yet.
+- Controllers (plat_sdl): each axis counts frames at its low/high end (at_lo/at_hi); axis_true_rest() is where a
+  trigger really rests; bound_poll fixes a set-up whose rest was caught at the wrong end (the user's DualSense green=
+  a4-@32767 read green held all song), capture uses it too.
+- Drop-in join: kb_seat latched as GET READY opens (keyboard last: the keyboard is P1 and every controller joins;
+  controller last: that one is P1). plat_pad_last() tells keyboard from controller; plat_player_count() for the join
+  slots. In a song plat_players = the lobby's seats (it was 2: players 3 and 4 read as no one).
+- Vita: log_prev.txt keeps the last run's log; audio_song_time lets the picture run on past a 0.5 s sound stall
+  (logged "the sound stalled") instead of the song freezing till a fail.

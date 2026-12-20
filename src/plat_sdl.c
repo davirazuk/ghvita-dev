@@ -336,6 +336,7 @@ typedef struct {
     uint8_t cb[64], ch[8];          // capture: the buttons and hats as they were, the axes where they rest
     int16_t ca[16];
     bool ca_held[16];
+    uint32_t at_lo[16], at_hi[16];  // frames each axis has sat at its low end and its high end (where a trigger rests)
     int16_t rest_ry;                // a 360 guitar's tilt as it rests
     int tilt_btn;                   // a known guitar's tilt switch (Star Power when it's up); -1 none
 } Dev;
@@ -507,6 +508,14 @@ static bool hw_key(SDL_Keycode k)
            k != SDLK_AUDIOPREV && k != SDLK_UNKNOWN;
 }
 
+// the keyboard or a controller, whichever was pressed last (the keyboard till a controller's pressed)
+static bool pad_last;
+
+bool plat_pad_last(void)
+{
+    return pad_last;
+}
+
 int plat_input_last(void)
 {
     if (input_last == 0) {
@@ -634,6 +643,35 @@ static void joy_press(SDL_JoystickID id, int button, int hat, bool gc)
 }
 
 // a set-up device: a guitar's frets, strum, Star Power, whammy and Start; in menus the strum moves, green picks, red backs
+// where an axis really rests, when it's a trigger's (at one end): the end it sits at most of the time. A set-up that
+// caught a trigger's rest while it was held down (green=a4-@32767 on the user's DualSense: L2's rest is -32768) read
+// the fret as held the whole time - the user: "it keeps holding green". 0: not known yet, or not at an end
+static int axis_true_rest(const Dev * d, int i)
+{
+    if (i < 0 || i >= 16)
+        return 0;
+    uint32_t lo = d->at_lo[i], hi = d->at_hi[i];
+    if (lo + hi < 180)
+        return 0;                       // (three seconds of it first)
+    if (lo > hi * 4)
+        return -32768;
+    if (hi > lo * 4)
+        return 32767;
+    return 0;
+}
+
+// a bound axis whose rest was caught at the wrong end: the end it really rests at, pressed toward the other
+static void bind_fix_rest(const Dev * d, Bind * b)
+{
+    if (b->kind != 3 || b->dir == 3)
+        return;
+    int r = axis_true_rest(d, b->idx);
+    if (!r || abs(r - b->rest) < 40000)
+        return;
+    b->rest = (int16_t)r;
+    b->dir = r < 0 ? 1 : 2;
+}
+
 static void bound_poll(Dev * d, Pad * pad)
 {
     float on[CB_COUNT];
@@ -667,6 +705,14 @@ static void bound_poll(Dev * d, Pad * pad)
             wb.rest = (int16_t)rest[slot];
         }
         // (one that went down and up again since the last frame counts as down this one: the events kept it)
+        if (b != CB_WHAMMY && wb.kind == 3) {
+            int keep = wb.rest;
+            bind_fix_rest(d, &wb);
+            if (wb.rest != keep) {
+                d->map[b] = wb;             // (once: the set-up's own rest was at the other end)
+                plat_log("controller: %s's %d rests at %d, not %d: fixed", d->name, b, wb.rest, keep);
+            }
+        }
         bool tapped = wb.kind == 1 ? (wb.idx < 32 && (d->press_btn >> wb.idx & 1))
                     : wb.kind == 2 ? (wb.idx < 8 && (d->press_hat[wb.idx] & wb.dir) != 0) : false;
         on[b] = tapped ? 1.0f : bind_amount(d, &wb);
@@ -789,6 +835,9 @@ bool plat_ctrl_capture(int dev, char * what, int size)
         }
     }
     for (int i = 0; i < na && i < 16; i++) {
+        int tr = axis_true_rest(d, i);
+        if (tr && abs(tr - d->ca[i]) > 40000 && !d->ca_held[i])
+            d->ca[i] = (int16_t)tr;             // (a trigger held as the set-up began: its rest is its other end)
         int now = SDL_JoystickGetAxis(d->js, i), off = now - d->ca[i];
         if (d->ca_held[i]) {
             if (abs(off) < 6000)
@@ -1289,6 +1338,11 @@ int plat_player_devices(void)
     return ndev;
 }
 
+int plat_player_count(void)
+{
+    return players;
+}
+
 bool plat_poll_player(int p, Pad * out)
 {
     if (p < 1 || p >= players) {
@@ -1372,11 +1426,11 @@ bool plat_poll(Pad * pad)
         if (ev.type == SDL_FINGERDOWN)
             input_last = 1;
         if (ev.type == SDL_KEYDOWN && !ev.key.repeat && !typing && hw_key(ev.key.keysym.sym))
-            input_last = 2;
+            input_last = 2, pad_last = false;
         if (ev.type == SDL_JOYBUTTONDOWN || ev.type == SDL_CONTROLLERBUTTONDOWN || ev.type == SDL_JOYHATMOTION) {
             SDL_JoystickID w = ev.type == SDL_JOYBUTTONDOWN ? ev.jbutton.which : ev.type == SDL_JOYHATMOTION ? ev.jhat.which : ev.cbutton.which;
             if (!dev_sensor(SDL_JoystickFromInstanceID(w)))
-                input_last = 2;
+                input_last = 2, pad_last = true;
         }
         if (ev.type == SDL_JOYDEVICEADDED) {
             int was = ndev;
@@ -1496,12 +1550,22 @@ bool plat_poll(Pad * pad)
         int who = players > 1 ? players - ndev + i : 0;
         who = who < 0 ? 0 : who >= players ? players - 1 : who;
         Pad * tgt = who ? &extra_pad[who - 1] : pad;
+        {
+            int na = SDL_JoystickNumAxes(dv->js);
+            for (int a = 0; a < na && a < 16; a++) {
+                int v = SDL_JoystickGetAxis(dv->js, a);
+                if (v > 30000 && dv->at_hi[a] < 1000000)
+                    dv->at_hi[a]++;
+                else if (v < -30000 && dv->at_lo[a] < 1000000)
+                    dv->at_lo[a]++;
+            }
+        }
         if (input_last != 2 && !dev_sensor(dv->js)) {
             // a button held on it (read, not only its events: they're dropped while the window isn't focused)
             int nb = SDL_JoystickNumButtons(dv->js);
             for (int b = 0; b < nb && b < 32; b++)
                 if (SDL_JoystickGetButton(dv->js, b))
-                    input_last = 2;
+                    input_last = 2, pad_last = true;
         }
         if (dv->bound) {
             bound_poll(dv, tgt);

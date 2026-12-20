@@ -968,9 +968,21 @@ double audio_song_time(void)
     if (!playing)
         return last;
     double t = af / (double)AUDIO_RATE + (plat_now_us() - au) / 1e6 * song_speed;
-    // the audio thread reports every buffer: past a few of them it has stalled, so the song has too
-    if (from_output && t > af / (double)AUDIO_RATE + 0.08 * song_speed)
+    // the audio thread reports every buffer: past a few of them it has stalled, so the song has too - for a moment.
+    // Past half a second it's not a hiccup: the picture went on without it (the Vita's songs froze mid-song, the
+    // notes standing still till the player had mashed the song to a fail - the user: "it freezes"), and the song's
+    // clock waits for the sound to catch up when it comes back
+    static bool stall_told;
+    double stalled = (plat_now_us() - au) / 1e6;
+    if (from_output && t > af / (double)AUDIO_RATE + 0.08 * song_speed && stalled < 0.5)
         t = af / (double)AUDIO_RATE + 0.08 * song_speed;
+    else if (from_output && stalled >= 0.5) {
+        if (!stall_told)
+            plat_log("audio: the sound stalled %.1f s at song time %.2f (underruns %d): the picture goes on", stalled,
+                     af / (double)AUDIO_RATE, underruns);
+        stall_told = true;
+    } else
+        stall_told = false;
     // The anchor is when the audio thread last handed a buffer over, and the Vita's output takes them with a few ms of
     // wobble: notes would judder by it. So the clock runs on its own at the song's speed and leans a little toward what
     // the audio says each frame (a third of a second to settle); a seek, a stall or a jump over 40 ms resets it

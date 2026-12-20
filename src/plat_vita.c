@@ -54,6 +54,9 @@ void plat_init(void)
     sceIoMkdir("ux0:data", 0777);
     sceIoMkdir(DATA_DIR, 0777);
     sceIoMkdir(DATA_DIR "songs", 0777);
+    // the last run's log kept beside this one's (a freeze or a crash, then a restart, wrote over what said why)
+    sceIoRemove(DATA_DIR "log_prev.txt");
+    sceIoRename(DATA_DIR "log.txt", DATA_DIR "log_prev.txt");
     freopen(DATA_DIR "log.txt", "w", stdout);
     freopen(DATA_DIR "log.txt", "a", stderr);
     setvbuf(stdout, NULL, _IOLBF, 0);
@@ -341,6 +344,16 @@ static Pad extra_pad[3];
 void plat_players(int n)
 {
     players = n < 1 ? 1 : n > 4 ? 4 : n;
+}
+
+bool plat_pad_last(void)
+{
+    return true;
+}
+
+int plat_player_count(void)
+{
+    return players;
 }
 
 int plat_player_devices(void)

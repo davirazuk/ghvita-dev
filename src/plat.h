@@ -69,7 +69,9 @@ bool plat_poll(Pad * pad);
 // device's own buttons, its keyboard and screen stay the first's; with as many controllers as players, the first is the
 // first player's too). 1: off, all of them one pad
 void plat_players(int n);
-int plat_player_devices(void);          // controllers there are (each other player needs one)
+int plat_player_devices(void);
+bool plat_pad_last(void);               // a controller (not the keyboard) was the last thing pressed
+int plat_player_count(void);            // players on this device now (plat_players' n)          // controllers there are (each other player needs one)
 bool plat_poll_player(int p, Pad * pad);    // player p's pad this frame (p >= 1; false: none)
 void plat_swap(void);
 // where the 960x544 picture sits in the window (pixels, from the bottom left), and the window's size (not the Vita's)

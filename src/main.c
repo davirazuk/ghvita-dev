@@ -5604,7 +5604,7 @@ static void draw_select(const Song * s, bool loading)
                           RGBA(255, 230, 200, 255), ALIGN_LEFT);
         } else {
             // free: how to take it (a controller of its own; the band isn't on a Tour)
-            bool can = !tour_on && !rogue_on && plat_player_devices() > k;
+            bool can = !tour_on && !rogue_on && plat_player_count() > k;     // (a seat: the keyboard's counts too)
             gfx_card(x, slot_y, slot_w, slot_h, 8, RGBA(20, 20, 26, 170), RGBA(10, 10, 14, 170), RGBA(255, 255, 255, can ? 60 : 30));
             if (can) {
                 float pulse = 0.7f + 0.3f * sinf((float)now_s * 3 + k);
@@ -12316,8 +12316,23 @@ int main(void)
         }
 #endif
         // (in menus every controller drives them; on GET READY each its own player, to join the band)
-        plat_players(game_duo_on() && screen == S_PLAY ? 2
-                     : screen == S_SELECT && !tour_on && !rogue_on && plat_player_devices() >= 2 ? plat_player_devices() : 1);
+        // Player 1 is whoever got here: on a PC's keyboard, the keyboard - and then any controller joins, as player 2 on
+        // (one controller beside the keyboard never could: it counted as player 1's own, the user's "connect
+        // controller to join ... not working"); on a controller, that one, and the others join. Fixed as GET READY
+        // comes up, so a controller pressing to join doesn't take player 1's place
+        {
+            static int kb_seat, seats = 1, was_screen = -1;
+            if (screen == S_SELECT && was_screen != S_SELECT)
+                kb_seat = game_pc_keys && !plat_pad_last() ? 1 : 0;
+            was_screen = screen;
+            int here = plat_player_devices() + kb_seat;
+            here = here > 4 ? 4 : here;
+            if (screen == S_SELECT)
+                seats = here;
+            // (in a song every one of the band, not two: the third and fourth players' controllers were read as no one)
+            plat_players(game_duo_on() && screen == S_PLAY ? (seats > duo_count ? seats : duo_count > 2 ? duo_count : 2)
+                         : screen == S_SELECT && !tour_on && !rogue_on && here >= 2 ? here : 1);
+        }
         {
             float pbx, pbw;
             hb_n = 0;
