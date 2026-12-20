@@ -271,17 +271,42 @@ static void read_alone(const char * name, const char * tag)
 }
 
 // a texture's places of one kind, from its .hair or .inst file (x y w h a line), up to 32
+// (each answer kept: every part of a rocker asked again for the same texture's - an open each on the Vita's SD card,
+// hundreds a song's load, most of them for files that aren't there)
+typedef struct { char key[200]; int n, rects[32 * 4]; } PlacesMemo;
+static PlacesMemo * places_memo;
+static int places_n, places_cap;
+
 static int read_places(const char * tex, const char * ext, int * rects)
 {
     char path[512], line[96];
     int n = 0;
     snprintf(path, sizeof(path), "%sband3d/tex/%s%s", plat_asset_dir(), tex, ext);
+    for (int i = 0; i < places_n; i++)
+        if (!strcmp(places_memo[i].key, path)) {
+            memcpy(rects, places_memo[i].rects, sizeof(int) * 4 * (size_t)places_memo[i].n);
+            return places_memo[i].n;
+        }
     FILE * f = open_asset(path, "r");
     while (f && fgets(line, sizeof(line), f))
         if (n < 32 && sscanf(line, "%d %d %d %d", &rects[n * 4], &rects[n * 4 + 1], &rects[n * 4 + 2], &rects[n * 4 + 3]) == 4)
             n++;
     if (f)
         fclose(f);
+    if (strlen(path) < sizeof(places_memo[0].key)) {
+        if (places_n == places_cap) {
+            int cap = places_cap ? places_cap * 2 : 128;
+            PlacesMemo * nm = realloc(places_memo, sizeof(PlacesMemo) * (size_t)cap);
+            if (nm)
+                places_memo = nm, places_cap = cap;
+        }
+        if (places_n < places_cap) {
+            PlacesMemo * e = &places_memo[places_n++];
+            snprintf(e->key, sizeof(e->key), "%s", path);
+            e->n = n;
+            memcpy(e->rects, rects, sizeof(int) * 4 * (size_t)n);
+        }
+    }
     return n;
 }
 
@@ -390,6 +415,10 @@ static SharedTex * shared_tex(const char * path, int flags)
         slot = nshared++;
     }
     SharedTex * e = &shared[slot];
+#ifndef __vita__
+    if (getenv("GHV_SHAREDLOG"))
+        fprintf(stderr, "sharedtex load %s flags %d state %d\n", path, flags, state);
+#endif
     memset(e, 0, sizeof(*e));
     snprintf(e->path, sizeof(e->path), "%s", path);
     e->flags = flags;
@@ -685,6 +714,17 @@ static void wt_part_kinds(const B3Vert * v, int vc, const uint16_t * idx, int tc
 // a PNG's size from its header
 static bool png_size(const char * path, int * w, int * h)
 {
+    // (kept: every part of a World Tour rocker asked for its texture's size, twice - an SD card read each on the Vita)
+    enum { PS_N = 256 };
+    static struct { char path[300]; int w, h; bool ok; } memo[PS_N];
+    static int memo_n;
+    for (int i = 0; i < memo_n; i++)
+        if (!strcmp(memo[i].path, path)) {
+            *w = memo[i].w, *h = memo[i].h;
+            return memo[i].ok;
+        }
+    bool ok_ = false;
+    {
     FILE * f = open_asset(path, "rb");
     uint8_t b[24];
     bool ok = f && fread(b, 1, 24, f) == 24 && !memcmp(b + 1, "PNG", 3);
@@ -694,7 +734,14 @@ static bool png_size(const char * path, int * w, int * h)
         *w = b[16] << 24 | b[17] << 16 | b[18] << 8 | b[19];
         *h = b[20] << 24 | b[21] << 16 | b[22] << 8 | b[23];
     }
-    return ok && *w > 0 && *h > 0;
+    ok_ = ok && *w > 0 && *h > 0;
+    }
+    if (strlen(path) < sizeof(memo[0].path)) {
+        int k = memo_n < PS_N ? memo_n++ : (int)(plat_now_us() % PS_N);
+        snprintf(memo[k].path, sizeof(memo[k].path), "%s", path);
+        memo[k].w = ok_ ? *w : 0, memo[k].h = ok_ ? *h : 0, memo[k].ok = ok_;
+    }
+    return ok_;
 }
 
 // a World Tour part's hair (or instrument) in its texture (the disc's import writes no .hair or .inst): the boxes round

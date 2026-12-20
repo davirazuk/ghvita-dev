@@ -2936,3 +2936,4 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
   duo set-up cycle co-op -> versus -> battle. Test: GHV_DUO="1 3 1" (log "battle: player N throws ...").
 - GET READY player slots in the new look (navy cards, a colour strip each player); GHV_RUNVIEW=0|1 opens a mid-run Tour
   (hub/store) for a look; the Tour hub's cover box shows the faint logo when a song has no cover.
+- band3d: png_size and read_places memoised (each part of a WT rocker re-read them: 289 PNG opens a song load -> 143). GHV_SHAREDLOG logs real texture loads (73 for 70 sheets: no duplicates).
