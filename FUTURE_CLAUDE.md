@@ -2876,3 +2876,8 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
   the window's corner at that scale, plat_sdl upscale_frame() stretches it at the swap (desktop GL, landscape only).
   The DXT texture cache (texcache2) now runs on Linux PCs too when GL_EXT_texture_compression_s3tc is there
   (GHV_TEXCACHE=0 off): textures 746 -> 211 ms on a second load. Windows still lacks TEXCACHE (not compiled there).
+- Fret hand in World Tour moments: band3d's `layer_keep = carry_keep(D)` (the capture's own arm while it turns the guitar)
+  put Pandora's hand over the pickups for seconds (fh log x > -0.7: 503 frames of 2152 -> 18). Now the chart's fret arm is
+  kept (GHV_NOKEEPFRET: as before). arm_joints3's wrist limit 5 -> 8 cm (Pandora's fit is 6.7: every fret-arm fix was off
+  for her). GHV_FRETHAND logs "fh" = the fret hand in the guitar's bound axes (x ~ -1.1 by the nut, -0.5 by the body).
+- GHV_GOALS now also sets four pedals and two items (the Tour HUD at a glance with GHV_SONG).

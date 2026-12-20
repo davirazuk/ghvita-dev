@@ -2288,7 +2288,10 @@ static int arm_joints3(const Band3D * m, int a, float j[3][3], const char * tag)
     // (and the shoulder to 2 cm, the wrist to 5: with the helpers no longer passing for the shoulder, the real one
     // fits 1.1-1.3 cm on some singers; and a song's own clip can pivot the women's hands 4.8 cm off one point. Still
     // the best point the frames give - turning every arm fix off for them was the worse)
-    int ok = e < 0.01f && w < 0.05f && best < 0.02f ? 1 : -1;
+    // (and to 8: Pandora's fret wrist came out 6.7 cm off, every fix on her fret arm off with it - her hand slid down to
+    // the body in each of her song's moments and broke there, the user's "the fretting hand keeps suddenly getting slid
+    // to the bottom")
+    int ok = e < 0.01f && w < 0.08f && best < 0.02f ? 1 : -1;
 #ifndef __vita__
     if (getenv("GHV_ARMLOG"))
         fprintf(stderr, "%s %s ok%d miss %.4f %.4f %.4f upper %.3f fore %.3f\n", tag, m->name, ok, best, e, w,
@@ -2296,6 +2299,21 @@ static int arm_joints3(const Band3D * m, int a, float j[3][3], const char * tag)
                 sqrtf((j[2][0] - j[1][0]) * (j[2][0] - j[1][0]) + (j[2][1] - j[1][1]) * (j[2][1] - j[1][1]) + (j[2][2] - j[1][2]) * (j[2][2] - j[1][2])));
 #endif
     return ok;
+}
+
+// the fret arm kept on the chart's place through a World Tour moment, even as the moment turns the guitar: it went to
+// the capture's own arm there, and the capture's hand sat down by the pickups for seconds at a time - the user: "the
+// fretting hand keeps suddenly getting slid to the bottom and it looks really weird". GHV_NOKEEPFRET: as before
+static bool getenv_keepfret(void)
+{
+#ifndef __vita__
+    static int v = -1;
+    if (v < 0)
+        v = getenv("GHV_NOKEEPFRET") == NULL;
+    return v;
+#else
+    return true;
+#endif
 }
 
 static void arm_joints(Band3D * m)
@@ -3741,7 +3759,7 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
                         D[r * 4 + c] = C[r * 4] * I[c] + C[r * 4 + 1] * I[3 + c] + C[r * 4 + 2] * I[6 + c];
                     D[r * 4 + 3] = C[r * 4 + 3] - (D[r * 4] * R[3] + D[r * 4 + 1] * R[7] + D[r * 4 + 2] * R[11]);
                 }
-                if (hd->own_w)
+                if (hd->own_w && !getenv_keepfret())
                     layer_keep = carry_keep(D);     // (in a move: its own arms when it turns the guitar right away)
                 for (int l = 0; l < m->lbones; l++) {
                     float * o = LS[m->lbone[l]], t[12];

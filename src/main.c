@@ -12218,6 +12218,9 @@ int main(void)
         static const int k[3] = {2, 0, 1};
         static const float sh[3] = {0.3f, 0.05f, 0.5f};
         game_set_goals(3, k, sh, NULL, NULL);
+        // and a Tour run's pedals and items with them
+        static const int ped[4] = {0, 3, 9, 11}, cons[2] = {0, 3}, cn[2] = {1, 2};
+        game_set_run_items(ped, 4, cons, cn, 2);
     }
     if (getenv("GHV_SONG")) {
         // tests: straight into a song (GHV_SONG=index, GHV_PART, GHV_DIFF)
