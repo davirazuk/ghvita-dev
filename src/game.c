@@ -436,6 +436,8 @@ static __typeof__(G) * duo_state(int who)
     return who <= 0 ? &G : &G_extra[who - 1];
 }
 
+static void battle_swap(int who);
+
 static void duo_swap(int who)
 {
     if (who <= 0)
@@ -444,6 +446,7 @@ static void duo_swap(int who)
     memcpy(&t, &G, sizeof(G));
     memcpy(&G, &G_extra[who - 1], sizeof(G));
     memcpy(&G_extra[who - 1], &t, sizeof(G));
+    battle_swap(who);
 }
 
 // Guitar Flash's own rules, as its HTML5 engine has them (guitarflash.com's mainGame.js, read 2026-11-13). Its clock
@@ -519,6 +522,21 @@ static struct {
     bool net;                           // the rival's another device's player (PLAY TOGETHER): nothing simulated
     int out[8], out_n;                  // attacks thrown at them, to send
 } battle;
+
+// a battle between players on this device (duo mode 1, the user: "coop isnt working proper like wheres all the modes ...
+// and battle"): each player's own battle, swapped in with their state; what one throws lands on the next one along
+static __typeof__(battle) battle_extra[3];
+static bool duo_battle_on(void);
+
+static void battle_swap(int who)
+{
+    if (who <= 0 || !duo_battle_on())
+        return;
+    static __typeof__(battle) t;
+    memcpy(&t, &battle, sizeof(battle));
+    memcpy(&battle, &battle_extra[who - 1], sizeof(battle));
+    memcpy(&battle_extra[who - 1], &t, sizeof(battle));
+}
 static void battle_fire(void);
 static void battle_land(int a);
 static void battle_undouble(void);
@@ -8686,12 +8704,26 @@ bool game_duo_start(int part, int diff, int mode)
         return false;
     duo.on = true;
     duo.players = 2;
-    duo.mode = mode == 2 ? 2 : 0;
+    duo.mode = mode == 2 ? 2 : mode == 1 ? 1 : 0;
     memset(duo.was, 0, sizeof(duo.was));
     memset(duo.pressed, 0, sizeof(duo.pressed));
     memset(duo.sp_seen, 0, sizeof(duo.sp_seen));
     memset(duo.on_seen, 0, sizeof(duo.on_seen));
-    plat_log("duo: player 2 on %s %s, %s", part_name(part), diff_name(diff), duo.mode == 2 ? "co-op" : "versus");
+    plat_log("duo: player 2 on %s %s, %s", part_name(part), diff_name(diff), duo.mode == 2 ? "co-op" : duo.mode == 1 ? "battle" : "versus");
+    if (duo.mode == 1) {
+        // each player's battle: no computer rival (net: the rival's another player), Star Power phrases earn attacks
+        memset(&battle, 0, sizeof(battle));
+        memset(battle_extra, 0, sizeof(battle_extra));
+        battle.on = battle.net = true;
+        battle.broken_lane = -1;
+        battle.base_speed = (float)G.speed;
+        battle.theirs_ready = 8;
+        battle.rock = 0.5f;
+        for (int k = 0; k < 3; k++)
+            battle_extra[k] = battle;
+        snprintf(battle.name, sizeof(battle.name), "Player 2");
+        snprintf(battle_extra[0].name, sizeof(battle_extra[0].name), "Player 1");
+    }
     return true;
 }
 
@@ -8873,6 +8905,33 @@ static bool slot_mine(void)
 }
 
 // their frames up to a moment behind this one's song time, through their judging (in their player slot's state)
+static bool duo_battle_on(void)
+{
+    return duo.on && duo.mode == 1 && !net.on;
+}
+
+// what each threw this frame lands on the next one along (two: each other), and each one's rival meter is that one's
+// rock: theirs emptied, this one's won
+static void duo_battle_pass(void)
+{
+    int n = duo.players;
+    for (int w = 0; w < n; w++) {
+        __typeof__(battle) * b = w ? &battle_extra[w - 1] : &battle;
+        int to = (w + 1) % n;
+        __typeof__(battle) * tb = to ? &battle_extra[to - 1] : &battle;
+        for (int k = 0; k < b->out_n; k++)
+            if (tb->theirs_n < 3) {
+                tb->theirs[tb->theirs_n++] = b->out[k];
+                plat_log("battle: player %d throws %s at player %d", w + 1, atk_names[b->out[k] % ATK_COUNT], to + 1);
+            }
+        b->out_n = 0;
+        __typeof__(G) * og = to ? &G_extra[to - 1] : &G;
+        b->rock = og->rock;
+        b->score = og->score;
+        b->streak = og->streak;
+    }
+}
+
 static void net_tick(int w)
 {
     NetIn * ni = &nin[w];
@@ -9343,7 +9402,7 @@ static void rock_change(float d)
     if (G.rock <= 0) {
         G.rock = 0;
         // (two on one device racing: nobody fails, as Guitar Hero's face-off)
-        if ((!cfg.nofail || battle.on) && !G.autoplay && !practice.on && !(duo.on && duo.mode != 2)) {
+        if ((!cfg.nofail || battle.on) && !G.autoplay && !practice.on && !(duo.on && duo.mode == 0)) {
             G.failed = true;
             if (battle.on)
                 battle.result = 2;
@@ -10955,6 +11014,8 @@ int game_update(const Pad * pad_in, uint32_t pressed)
             if (rw == GAME_PAUSE)
                 return GAME_PAUSE;      // anybody's Start pauses the song
         }
+        if (duo_battle_on())
+            duo_battle_pass();
         duo_share();
         return r;
     }
@@ -12553,7 +12614,9 @@ static void battle_update(void)
         // the other device's player: their meter and score as they come (out of the song: beaten); what they throw
         // lands here a second after its warning, one at a time. Three or four: the field - the meters' average and
         // the leader's score (every one of them throws at every one)
-        if (rem_n > 1) {
+        if (duo_battle_on())
+            ;                           // (players on this device: duo_battle_pass gives each their rival's meter)
+        else if (rem_n > 1) {
             float sum = 0;
             int n = 0;
             long best = 0;

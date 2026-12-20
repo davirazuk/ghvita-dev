@@ -5606,7 +5606,40 @@ static void draw_select(const Song * s, bool loading)
     }
     // the players' slots along the bottom: yours lit, the others waiting to join
     const float slot_y = 448, slot_h = 40, slot_w = 220, px0 = 18;
-    for (int k = 0; k < 4; k++) {
+    for (int k = 0; ui_new() && k < 4; k++) {
+        // the new menus' cards: navy, a hairline, a colour strip each player's own; yours the menus' red bar
+        static const uint32_t pc[4] = {RGBA(255, 186, 64, 255), RGBA(84, 170, 255, 255), RGBA(110, 220, 120, 255), RGBA(200, 120, 255, 255)};
+        float x = px0 + k * (slot_w + 13);
+        bool joined = k > 0 && lobby_join[k].in && !tour_on && !rogue_on;
+        if (k == 0) {
+            select_bar(x, slot_y, slot_w, slot_h, WHITE);
+            snprintf(t, sizeof(t), "%s", player_name(player_current()));
+            char up[64];
+            upper(up, sizeof(up), t);
+            font_draw_fit(res.display, up, x + slot_w / 2, slot_y + 6, 28, slot_w - 24, WHITE, ALIGN_CENTER);
+            continue;
+        }
+        gfx_rect(x, slot_y, slot_w, slot_h, RGBA(52, 60, 78, joined ? 255 : 160));
+        gfx_rect(x + 1, slot_y + 1, slot_w - 2, slot_h - 2, RGBA(16, 19, 27, joined ? 240 : 200));
+        if (joined) {
+            gfx_rect(x + 1, slot_y + 1, 4, slot_h - 2, pc[k]);
+            snprintf(t, sizeof(t), "P%d", k + 1);
+            font_draw(res.display, t, x + 14, slot_y + 6, 28, pc[k], ALIGN_LEFT);
+            const char * pick = cfg.band_pick[member_for(lobby_join[k].part)];
+            const char * who = pick[0] ? (res_band_title(pick) ? res_band_title(pick) : pick) : "The song's own";
+            snprintf(t, sizeof(t), "%s  %s", part_name(lobby_join[k].part), diff_name(lobby_join[k].diff));
+            font_draw_fit(res.ui, t, x + 50, slot_y + 3, 16, slot_w - 58, WHITE, ALIGN_LEFT);
+            snprintf(t, sizeof(t), "%s  -  %s", who, duo_mode == 2 ? "co-op" : duo_mode == 1 ? "battle" : "versus");
+            font_draw_fit(res.ui, t, x + 50, slot_y + 21, 13, slot_w - 58, STC_INFO, ALIGN_LEFT);
+        } else {
+            bool can = !tour_on && !rogue_on && plat_player_count() > k;
+            float pulse = 0.55f + 0.45f * (0.5f + 0.5f * sinf((float)now_s * 2.5f + k));
+            font_draw_fit(res.ui, can ? "Press A / X to join" : tour_on || rogue_on ? "Solo on a tour" : "Plug in a controller to join",
+                          x + slot_w / 2, slot_y + 12, can ? 16 : 14, slot_w - 20,
+                          can ? RGBA(230, 232, 240, (int)(255 * pulse)) : RGBA(120, 126, 140, 255), ALIGN_CENTER);
+        }
+    }
+    for (int k = 0; !ui_new() && k < 4; k++) {
         float x = px0 + k * (slot_w + 13);
         bool me = k == 0;
         if (me) {
@@ -5628,7 +5661,7 @@ static void draw_select(const Song * s, bool loading)
                 snprintf(t, sizeof(t), "%s  %s  -  %s", part_name(lobby_join[k].part), diff_name(lobby_join[k].diff), who);
             }
             font_draw_fit(res.ui, t, x + 52, slot_y + 4, 16, slot_w - 60, WHITE, ALIGN_LEFT);
-            font_draw_fit(res.ui, duo_mode == 2 ? "Co-op   Y: versus   Square: rocker" : "Versus   Y: co-op   Square: rocker", x + 52, slot_y + 21, 13,
+            font_draw_fit(res.ui, duo_mode == 2 ? "Co-op   Y: versus   Square: rocker" : duo_mode == 1 ? "Battle   Y: co-op   Square: rocker" : "Versus   Y: battle   Square: rocker", x + 52, slot_y + 21, 13,
                           slot_w - 60, RGBA(255, 230, 200, 255), ALIGN_LEFT);
         } else {
             // free: how to take it (a controller of its own; the band isn't on a Tour)
@@ -6245,7 +6278,7 @@ static void lobby_joins(const Song * s)
             ui_sound(SND_UI_MOVE);
         }
         if (hit & BTN_TRIANGLE) {
-            duo_mode = duo_mode == 2 ? 0 : 2;
+            duo_mode = duo_mode == 2 ? 0 : duo_mode == 0 ? 1 : 2;      // co-op, versus, battle
             ui_sound(SND_UI_MOVE);
         }
         if (hit & BTN_SQUARE) {
@@ -6837,6 +6870,11 @@ static void finish_song(int how)
         result.rival_score = band > result.score ? (int)(band - result.score) : r2.score;
         result.rival_pct = r2.notes_total ? r2.notes_hit * 100 / r2.notes_total : 0;
         result.versus = duo_mode == 2 ? 4 : result.score > r2.score ? 1 : result.score < r2.score ? 2 : 3;
+        if (duo_mode == 1) {
+            // a battle: the one left standing (theirs emptied: result.battle 1), else the higher score
+            result.versus = result.failed || result.battle == 2 ? 2 : result.battle == 1 ? 1 : result.versus;
+            result.battle = 0;          // (shown as the players' win, not the computer rival's)
+        }
         result.knockout = true;         // (decided here: no word to wait for)
     }
     section_title(result.worst);
@@ -11010,7 +11048,7 @@ static void duo_screen(void)
         if (row == D_COUNT)
             duo_count = duo_count == 2 ? 3 : duo_count == 3 ? 4 : 2;
         else if (row == D_MODE)
-            duo_mode = duo_mode == 2 ? 0 : 2;
+            duo_mode = lr > 0 ? (duo_mode == 2 ? 0 : duo_mode == 0 ? 1 : 2) : (duo_mode == 2 ? 1 : duo_mode == 1 ? 0 : 2);
         else if (row == D_PART) {
             int at = 0;
             for (int i = 0; i < 6; i++)
@@ -11055,7 +11093,7 @@ static void duo_screen(void)
         if (i == D_COUNT)
             snprintf(v, sizeof(v), "< %d players >", duo_count);
         else if (i == D_MODE)
-            snprintf(v, sizeof(v), "< %s >", duo_mode == 2 ? "Co-op (a band)" : "Versus");
+            snprintf(v, sizeof(v), "< %s >", duo_mode == 2 ? "Co-op (a band)" : duo_mode == 1 ? "Battle" : "Versus");
         else if (i == D_PART)
             snprintf(v, sizeof(v), "< %s >", part_name(duo_part));
         else if (i == D_DIFF)
@@ -11066,6 +11104,7 @@ static void duo_screen(void)
     char t[200];
     float y = 120;
     y += draw_wrapped(duo_mode == 2 ? "Co-op: one band, one Rock meter between you (you fail together), one Star Power bar (either one's phrases fill it, either one sets it off for both), the scores added up."
+                      : duo_mode == 1 ? "Battle: Star Power phrases become attacks - Star Power throws them at the other player (lefty flip, blackout, a broken string...). Empty their meter to win; both standing at the end, the higher score wins."
                                     : "Versus: two highways side by side, the higher score wins; nobody fails out.",
                       578, y, 18, 324, 6, RGBA(225, 225, 230, 255)) + 12;
     snprintf(t, sizeof(t), "Player 1: this device's own buttons, keyboard or screen%s. Player 2: %s.",
@@ -12327,7 +12366,7 @@ int main(void)
             int dp, dd, dm;
             if (getenv("GHV_DUO") && sscanf(getenv("GHV_DUO"), "%d %d %d", &dp, &dd, &dm) == 3) {
                 plat_players(2);            // tests: a second player on this device (part, difficulty, mode)
-                duo_mode = dm == 2 ? 2 : 0;
+                duo_mode = dm == 2 ? 2 : dm == 1 ? 1 : 0;
                 duo_armed = game_duo_start(dp, dd, dm); quad_armed = false;
                 if (getenv("GHV_DUO_HUMAN"))
                     game_duo_autoplay(false);   // tests: the second player's played by the script (a virtual guitar)

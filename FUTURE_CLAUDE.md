@@ -2929,3 +2929,10 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
 - Vita frame ladder (game_draw's adapt): LITE_MAX 5 on the Vita - 4 band3d_quality(stride 2: each member posed every
   other frame, staggered), 5 every member's far body. Past 3 it steps one level a second while frames stay over 105%.
   GHV_BANDQ="stride far" forces it on PC for a look.
+- Local Battle (duo.mode 1): battle_extra[3] swapped with `battle` in duo_swap (battle_swap); each player's battle is
+  net-style (no computer rival); duo_battle_pass() after the players' ticks moves each one's out[] into the next one's
+  theirs[] and gives each the next one's rock/score as its rival's. A player whose meter empties fails (rock_change lets
+  duo mode 1 fail). Results: the one standing (result.versus 1/2), else the higher score. GET READY slot Triangle and the
+  duo set-up cycle co-op -> versus -> battle. Test: GHV_DUO="1 3 1" (log "battle: player N throws ...").
+- GET READY player slots in the new look (navy cards, a colour strip each player); GHV_RUNVIEW=0|1 opens a mid-run Tour
+  (hub/store) for a look; the Tour hub's cover box shows the faint logo when a song has no cover.

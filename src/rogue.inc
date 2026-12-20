@@ -623,6 +623,24 @@ static void rogue_enter(void)
         }
         exit(0);
     }
+    if (getenv("GHV_RUNVIEW")) {
+        // tests: a run part way through (set 2, pedals, stars), on view N (0 the hub, 1 the store, 2 new tour)
+        memset(&run, 0, sizeof(run));
+        for (int k = 0; k < RUN_SLOTS; k++)
+            run.pedal[k] = -1;
+        run.size = 1, run.part = PART_GUITAR, run.diff = 3, run.seed = 777, run.stars = 34, run.on = true;
+        run.pedal[0] = 3, run.pedal[1] = 0, run.pedal[2] = 9, run.plevel[1] = 2;
+        run.set = 1, run.song = 1;
+        run.cons[0] = 1, run.cons[3] = 2;
+        run_deal();
+        run_restock();
+        run.view = atoi(getenv("GHV_RUNVIEW"));
+        run.shop = run.view == 1;
+        run.row = 0;
+        tour_on = false;
+        go(S_ROGUE);
+        return;
+    }
 #endif
     run_load();
     runrec_io(false);
@@ -1509,6 +1527,9 @@ static void rogue_screen(void)
             gfx_rect(cx + 6, cy + 6, as, as, RGBA(30, 35, 48, 255));
             if (th)
                 gfx_sprite(&(Sprite){th, 0, 0, 1, 1, 44, 44}, cx + 6, cy + 6, as, as, WHITE);
+            else if (res.logo)          // (no cover - a disc song: the logo, faint, as the menus' cards have it)
+                gfx_sprite(&(Sprite){res.logo, 0, 0, 1, 1, 512, 330}, cx + 6 + as * 0.1f, cy + 6 + as * 0.24f, as * 0.8f, as * 0.516f,
+                           RGBA(255, 255, 255, 70));
             float ty = cy + as + 12;
             font_draw_fit(res.ui, s->name, cx + 8, ty, 15, cw - 16, WHITE, ALIGN_LEFT);
             font_draw_fit(res.ui, s->artist, cx + 8, ty + 19, 12, cw - 16, RGBA(110, 170, 255, 255), ALIGN_LEFT);
