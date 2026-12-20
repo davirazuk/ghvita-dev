@@ -2946,3 +2946,9 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
 - VODKA's NVIDIA wrapper was installed under `~/.local/bin/umu-run` and validates NVIDIA-only Vulkan selection; the host Vulkan filter limits loader selection to NVIDIA while retaining systems without a discrete GPU fallback.
 - Arcade targeted checks passed for 4-Lane and 5-Lane with full combos: 176/176. Local Battle targeted playback passed and logged real player attacks.
 - Full desktop smoke passed all 8 guitar/bass/keys/drums runs plus vocals. Rebuild and release commit follow, with `[release] [smoked]`.
+## 2026-12-20 — singer/fret animation and Local Coop/controller fixes
+- Improved singer animation: steadier mic raise/lower speed, reduced idle head sway while singing, and smoother mic-loop behavior across short phrases and breaks.
+- Improved guitarist/bassist fret-hand travel: phrase-linked lane smoothing, less random sliding, faster finger settling, and continuous chord shape blends.
+- Fixed SDL Local Coop controller assignment: extra controllers keep stable physical seat order, and `plat_poll_player` rejects missing seats instead of exposing stale/zero pads as active players.
+- Improved the 2–4 player lobby controller warning to identify the missing player seats.
+- Targeted Battle, Co-op, 4-Lane, and 5-Lane tests pass; full desktop smoke passes all 8 guitar/bass/keys/drums runs plus vocals.

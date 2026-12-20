@@ -11064,6 +11064,8 @@ static void duo_begin(void)
         return;
     }
     if (quad_armed) {
+        // Quad/three-player lobby: keep one stable controller seat per extra player. Do not silently renumber
+        // joined slots when SDL has controllers connected in a different order.
         plat_players(4);
         static const int more0[] = {PART_BASS, PART_DRUMS};
         int more[2] = {more0[0], more0[1]}, mdiff[2] = {duo_diff, duo_diff}, nmore = 2;
@@ -11120,7 +11122,11 @@ static void duo_screen(void)
     if ((pressed & BTN_CROSS) && row == D_GO) {
         if (ctrls < duo_count - 1) {
             ui_sound(SND_UI_BACK);
-            say(duo_count == 2 ? "Plug in a controller or a guitar for Player 2 first" : "Plug in a controller or guitar for each extra player first");
+            int missing = duo_count - 1 - ctrls;
+            char msg[160];
+            snprintf(msg, sizeof(msg), missing == 1 ? "Player %d needs a controller or guitar first" : "Players %d and beyond need controllers or guitars first",
+                     2 + ctrls);
+            say(msg);
         } else {
             ui_sound(SND_UI_SELECT);
             duo_armed = true; quad_armed = duo_count >= 3;

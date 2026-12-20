@@ -1364,8 +1364,13 @@ bool plat_poll_player(int p, Pad * out)
         memset(out, 0, sizeof(*out));
         return false;
     }
+    // A slot is real only when a controller is actually assigned to it. The all-zero pad from a keyboard or
+    // an absent device must not make a lobby player appear to hold/start press another player's button.
     *out = extra_pad[p - 1];
-    return true;
+    int dev_offset = p - 1;
+    if (dev_offset >= ndev)
+        memset(out, 0, sizeof(*out));
+    return dev_offset < ndev;
 }
 
 // a key from the settings can be unbound or stale: never index the state with a bad scancode
@@ -1562,8 +1567,11 @@ bool plat_poll(Pad * pad)
         Dev * dv = &devs[i];
         // two or more playing on this device: the controllers are the other players' (the last ones the last players;
         // with as many controllers as players, the first is the first player's, beside the keyboard and the screen)
-        int who = players > 1 ? players - ndev + i : 0;
-        who = who < 0 ? 0 : who >= players ? players - 1 : who;
+        // Stable seats: player 1 keeps the keyboard/main pad, extra controllers stay in physical connection order.
+        // The previous end-count calculation shifts controller 1 into player 2 or 3 as devices are added/removed.
+        int who = i + 1;
+        if (who >= players)
+            who = players - 1;
         Pad * tgt = who ? &extra_pad[who - 1] : pad;
         {
             int na = SDL_JoystickNumAxes(dv->js);

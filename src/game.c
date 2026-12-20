@@ -5489,7 +5489,10 @@ static void draw_band(double beat)
             // the animation feels random")
             bool line_near = vox_singing(G.t + 0.45) || vox_singing(G.t + 2.0) || vox_singing(G.t - 1.5);
             float want = playing || (words && charted && line_near) ? 1 : 0, step = want - bp->mic;
-            bp->mic += (step > 0.05f ? 0.05f : step < -0.04f ? -0.04f : step) * fminf(G.fstep, 2);
+            // Singer: raise naturally over one or two beats for a real line, but lower sooner only after a real break.
+            // This keeps the mic at the mouth during short breaths instead of pumping to the loop on every syllable.
+            float mic_speed = step > 0 ? 0.038f : 0.055f;
+            bp->mic += (step > mic_speed ? mic_speed : step < -mic_speed ? -mic_speed : step) * fminf(G.fstep, 2);
         }
         Band3D * m3 = G.band3d[r];
         // a close shot is of one of them, and the rest are still on the stage behind (their far bodies): it was empty
@@ -5555,8 +5558,11 @@ static void draw_band(double beat)
                 float live = (playing ? 1 : 1.6f) * (0.35f + 0.65f * fminf(mood, 1.2f)) * (0.55f + 0.45f * G.band_loud);
                 float yaw = sinf(tt * 0.23f + ph) + 0.55f * sinf(tt * 0.117f + ph * 2.3f);
                 float rol = sinf(tt * 0.19f + ph + 2.1f) + 0.45f * sinf(tt * 0.31f + ph * 1.4f);
-                if (r == 1 && bp->mic > 0.5f)
-                    yaw *= 0.35f;
+                if (r == 1 && bp->mic > 0.5f) {
+                    // The singing performer looks with the phrase, not with an independent idle animation.
+                    yaw *= 0.22f;
+                    rol *= 0.55f;
+                }
                 d3.headyaw = yaw * 2.4f * live * pi / 180;
                 d3.headroll = rol * 1.7f * live * pi / 180;
                 // the body's own weight, slower than the head and on periods that never line up with a bar: a lean,
@@ -5935,7 +5941,9 @@ static void draw_band(double beat)
                         if (cnt)
                             ahead = sum / cnt;
                     }
-                    bp->hand_lane += (ahead - bp->hand_lane) * ease(0.04f);
+                    // Phrase-linked smoothing: the hand settles toward a position for the next phrase, while avoiding
+                    // a hard snap when a few scattered notes change one fret lane.
+                    bp->hand_lane += (ahead - bp->hand_lane) * ease(0.055f);
                     // (a solo too: it was pinned up by the body for every solo, whatever the notes - the user: "it's still on
                     // solos at the bottom")
                     bp->hand_place = hand_place_for(bp->hand_lane, bp->hand_place);
@@ -5992,9 +6000,9 @@ static void draw_band(double beat)
 #endif
                     if (fabsf(aim - bp->hand_goal) > 0.33f)
                         bp->hand_goal = aim;
-                    float rate = (sliding ? 2.2f : 9.0f) * G.fstep / 60, gap = bp->hand_goal - bp->hand_fret;
-                    if (fabsf(gap) < 0.04f)
-                        bp->hand_fret += gap * ease(0.5f);
+                    float rate = (sliding ? 2.2f : 8.2f) * G.fstep / 60, gap = bp->hand_goal - bp->hand_fret;
+                    if (fabsf(gap) < 0.035f)
+                        bp->hand_fret += gap * ease(0.46f);
                     else
                         bp->hand_fret += gap > rate ? rate : gap < -rate ? -rate : gap;
                 }
@@ -6006,7 +6014,8 @@ static void draw_band(double beat)
                     bp->chord_b = shape;
                     bp->chord_w = 0;
                 }
-                bp->chord_w = fminf(1, bp->chord_w + 0.3f * G.fstep);       // a finger's down in about 50 ms
+                // Fingers settle in roughly one frame, but overlap between adjacent shapes keeps the curl continuous.
+                bp->chord_w = fminf(1, bp->chord_w + 0.42f * G.fstep);
                 if (getenv("GHV_HANDLOG"))     // tests: what the fret hand's doing
                     fprintf(stderr, "hand r%d t%.3f frets%02x shape%x/%x w%.2f fret%.2f strum%.2f\n", r, G.t, frets, bp->chord_a, bp->chord_b, bp->chord_w, bp->hand_fret, bp->strum_pos);
                 d3.hands.ga = pre_fa / 3;
