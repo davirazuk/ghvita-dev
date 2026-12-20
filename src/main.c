@@ -1019,9 +1019,14 @@ static void banner(const char * text)
         return;
     }
     gfx_sprite(atlas_get(res.hud, "generic_title_bg"), x - 40, 4, 540, 90, WHITE);
-    // OG title edge: red leather with a gold stitch line, no plain flat bar.
-    gfx_rect(x - 40, 92, 540, 5, RGBA(120, 30, 18, 255));
-    gfx_rect(x - 34, 94, 528, 1, RGBA(255, 210, 130, 190));
+    // OG title: warm red leather header with a double gold hem and a faint amber glow under the title.
+    gfx_rect(x - 44, 88, 548, 8, RGBA(48, 18, 10, 255));
+    gfx_rect(x - 40, 90, 540, 4, RGBA(132, 34, 20, 255));
+    gfx_rect(x - 34, 93, 528, 1, RGBA(255, 210, 130, 220));
+    gfx_rect(x - 34, 96, 528, 1, RGBA(92, 48, 24, 180));
+    gfx_blend(BLEND_ADD);
+    gfx_sprite(atlas_get(res.game, "glow"), x - 20, 12, 460, 70, RGBA(255, 160, 50, 18));
+    gfx_blend(BLEND_ALPHA);
     font_draw_shadow(res.title, text, x + 30, 16, 52, RGBA(255, 224, 145, 255), ALIGN_LEFT);
 }
 
@@ -1135,7 +1140,7 @@ static void select_bar(float x, float y, float w, float h, uint32_t col)
         gfx_tex(NULL);
         const float q[4][3] = {{x, y, 0}, {x + w, y, 0}, {x + w, y + h, 0}, {x, y + h, 0}};
         const float uv[4][2] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
-        uint32_t l = RGBA((int)(156 * b), (int)(32 * b), (int)(28 * b), 250), r = RGBA(30, 18, 22, 250);
+        uint32_t l = RGBA((int)(82 * b), (int)(102 * b), (int)(150 * b), 250), r = RGBA(24, 30, 48, 250);
         const uint32_t cc[4] = {l, r, r, l};
         gfx_quad(q, uv, cc);
         uint32_t e = RGBA(255, 226, 190, (int)(255 * b));
@@ -1182,13 +1187,15 @@ static void panel(float x, float y, float w, float h)
         gfx_nine(&s, x - 14, y - 12, w + 28, h + 24, 70, 0.75f, WHITE);
         return;
     }
-    // OG fallback: a warm leather slab with a sewn double edge, instead of a flat/blank box when WT leather is absent.
-    gfx_rect(x - 6, y - 6, w + 12, h + 12, RGBA(58, 28, 14, 255));
-    gfx_rect(x - 3, y - 3, w + 6, h + 6, RGBA(118, 70, 34, 255));
-    gfx_rect(x, y, w, h, RGBA(78, 43, 22, 255));
-    gfx_rect(x + 8, y + 8, w - 16, 2, RGBA(190, 140, 82, 180));
-    gfx_rect(x + 8, y + h - 10, w - 16, 2, RGBA(190, 140, 82, 180));
-    gfx_nine(atlas_get(res.hud, "list_bg"), x, y, w, h, 40, 0.45f, RGBA(255, 238, 212, 220));
+    // OG fallback: warm stitched leather, a dark inner recess, and a readable gold hem at the edge.
+    gfx_rect(x - 10, y - 10, w + 20, h + 20, RGBA(36, 18, 10, 255));
+    gfx_rect(x - 7, y - 7, w + 14, h + 14, RGBA(92, 48, 24, 255));
+    gfx_rect(x - 4, y - 4, w + 8, h + 8, RGBA(148, 92, 44, 255));
+    gfx_rect(x, y, w, h, RGBA(70, 38, 20, 255));
+    gfx_rect(x + 7, y + 7, w - 14, h - 14, RGBA(82, 48, 27, 255));
+    gfx_rect(x + 12, y + 12, w - 24, 2, RGBA(208, 160, 96, 150));
+    gfx_rect(x + 12, y + h - 14, w - 24, 2, RGBA(208, 160, 96, 150));
+    gfx_nine(atlas_get(res.hud, "list_bg"), x + 2, y + 2, w - 4, h - 4, 40, 0.32f, RGBA(255, 238, 212, 170));
 }
 
 // capitals, accented and Greek and Cyrillic letters too (the list's titles)

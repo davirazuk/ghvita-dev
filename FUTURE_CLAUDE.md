@@ -3001,3 +3001,7 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
 - Added lobby chat via a backward-compatible `MT_CHAT` packet, text entry, chat row and received-message line.
 - Continued Tour polishing: tuned Overdrive/Compressor balancing and improved Classic/OG banner/panel fallbacks with stitched leather and gold details.
 - Certain Romance 4/5-Lane and full smoke pass; Battle/Tour entry tests pass.
+## 2026-12-20 — both menu styles polished, Tour has OG mode
+- Improved the New menu selection rows to cool blue-slate instead of overly red; panels and background fades now have clearer contrast.
+- Improved OG/Classic banners and panels with leather depth, stitching, gold hems and better fallback rendering.
+- Tour now follows `Menu style`: New uses the Stage Tour slate look; Classic uses a distinct leather/red/gold Tour frame, header and selected rows.

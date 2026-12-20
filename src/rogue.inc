@@ -738,7 +738,19 @@ static void st_hgrad(float x, float y, float w, float h, uint32_t l, uint32_t r)
 
 static void st_back(void)
 {
-    menu_back(WHITE);                   // (tour_flat is set: the menus' own Stage Tour ground, its pattern)
+    if (cfg.ui_style == 2) {
+        menu_back(WHITE);               // New: the Stage Tour slate pattern
+        return;
+    }
+    // Classic Tour: deep warm background, red/black side curtains, leather slab ground and gold top hem.
+    gfx_rect(0, 0, SCREEN_W, SCREEN_H, RGBA(18, 10, 8, 255));
+    gfx_rect(0, 0, 260, SCREEN_H, RGBA(46, 18, 12, 255));
+    gfx_rect(SCREEN_W - 260, 0, 260, SCREEN_H, RGBA(46, 18, 12, 255));
+    gfx_rect(260, 0, SCREEN_W - 520, SCREEN_H, RGBA(24, 16, 12, 255));
+    gfx_rect(0, 82, SCREEN_W, 5, RGBA(120, 38, 20, 255));
+    gfx_rect(16, 94, SCREEN_W - 32, 1, RGBA(230, 176, 100, 190));
+    gfx_rect(16, SCREEN_H - 42, SCREEN_W - 32, 1, RGBA(230, 176, 100, 120));
+    gfx_rect_grad(260, 100, SCREEN_W - 520, SCREEN_H - 150, RGBA(70, 34, 20, 180), RGBA(28, 16, 12, 220));
 }
 
 static void st_vline(float x, float y, float h)
@@ -756,9 +768,15 @@ static void st_hline(float x, float y, float w)
 static void st_head(float x, float y, float w, const char * text)
 {
     (void)x, (void)y, (void)w;
-    gfx_rect(12, 80, SCREEN_W - 24, 1, RGBA(46, 53, 69, 255));
-    gfx_rect(26, 32, 3, 28, STC_TICK);
-    font_draw(res.display, tup(text), 38, 25, 40, RGBA(245, 247, 255, 255), ALIGN_LEFT);
+    if (cfg.ui_style == 2) {
+        gfx_rect(12, 80, SCREEN_W - 24, 1, RGBA(46, 53, 69, 255));
+        gfx_rect(26, 32, 3, 28, STC_TICK);
+        font_draw(res.display, tup(text), 38, 25, 40, RGBA(245, 247, 255, 255), ALIGN_LEFT);
+    } else {
+        gfx_rect(12, 82, SCREEN_W - 24, 5, RGBA(92, 28, 16, 255));
+        gfx_rect(26, 84, SCREEN_W - 52, 1, RGBA(255, 210, 130, 190));
+        font_draw(res.title, text, 38, 20, 42, RGBA(255, 224, 145, 255), ALIGN_LEFT);
+    }
 }
 
 // words wrapped to max_w, each line centred on cx
@@ -790,15 +808,27 @@ static void st_wrap(const char * text, float cx, float y, float size, float max_
 
 static void st_btn(float x, float y, float w, float h, bool on)
 {
-    if (on) {
+    if (cfg.ui_style == 2) {
+        if (on) {
+            float b = 0.9f + 0.1f * sinf((float)now_s * 4);
+            st_hgrad(x, y, w, h, RGBA((int)(82 * b), (int)(102 * b), (int)(150 * b), 255), STC_SEL_R);
+            gfx_rect(x, y, w, 1, STC_EDGE);
+            gfx_rect(x, y + h - 1, w, 1, STC_EDGE);
+            gfx_rect(x, y, 1, h, STC_EDGE);
+            gfx_rect(x + w - 1, y, 1, h, STC_EDGE);
+        } else
+            gfx_rect(x, y, w, h, RGBA(32, 37, 50, 255));
+    } else if (on) {
         float b = 0.9f + 0.1f * sinf((float)now_s * 4);
-        st_hgrad(x, y, w, h, RGBA((int)(156 * b), (int)(32 * b), (int)(28 * b), 255), STC_SEL_R);
-        gfx_rect(x, y, w, 1, STC_EDGE);
-        gfx_rect(x, y + h - 1, w, 1, STC_EDGE);
-        gfx_rect(x, y, 1, h, STC_EDGE);
-        gfx_rect(x + w - 1, y, 1, h, STC_EDGE);
-    } else
-        gfx_rect(x, y, w, h, RGBA(32, 37, 50, 255));
+        gfx_rect(x - 3, y - 3, w + 6, h + 6, RGBA(48, 22, 12, 255));
+        gfx_rect(x, y, w, h, RGBA((int)(118 * b), (int)(72 * b), (int)(38 * b), 255));
+        gfx_rect(x + 8, y + 5, w - 16, 1, RGBA(255, 210, 130, 190));
+        gfx_rect(x + 8, y + h - 7, w - 16, 1, RGBA(92, 48, 24, 220));
+    } else {
+        gfx_rect(x - 2, y - 2, w + 4, h + 4, RGBA(55, 28, 16, 255));
+        gfx_rect(x, y, w, h, RGBA(78, 43, 22, 255));
+        gfx_rect(x + 8, y + h - 7, w - 16, 1, RGBA(165, 112, 62, 120));
+    }
 }
 
 static void st_star(float x, float y, float size)
@@ -935,15 +965,22 @@ static void rogue_screen(void)
 {
     gfx_begin(0, 0, 0);
     gfx_2d();
-    tour_flat = true;
+    tour_flat = cfg.ui_style == 2;
     thumb_loads = 0;                    // (one cover a frame may load here too: the list resets it only on its own screen)
     st_back();
     char t[200];
     // (the panel all the Tour's screens sit in)
     // (the frame round the screen as banner()'s; what's in it starts under the header's hairline at 80)
     const float PX = 16, PY = 32, PW = SCREEN_W - 32, PH = 469;
-    gfx_rect(11, 11, SCREEN_W - 22, SCREEN_H - 54, RGBA(52, 60, 78, 255));
-    gfx_rect(12, 12, SCREEN_W - 24, SCREEN_H - 56, RGBA(13, 16, 23, 226));
+    if (cfg.ui_style == 2) {
+        gfx_rect(11, 11, SCREEN_W - 22, SCREEN_H - 54, RGBA(52, 60, 78, 255));
+        gfx_rect(12, 12, SCREEN_W - 24, SCREEN_H - 56, RGBA(13, 16, 23, 226));
+    } else {
+        gfx_rect(8, 8, SCREEN_W - 16, SCREEN_H - 48, RGBA(48, 20, 12, 255));
+        gfx_rect(14, 14, SCREEN_W - 28, SCREEN_H - 60, RGBA(118, 70, 34, 255));
+        gfx_rect(18, 18, SCREEN_W - 36, SCREEN_H - 68, RGBA(34, 22, 15, 255));
+        gfx_rect(18, 86, SCREEN_W - 36, 2, RGBA(220, 168, 94, 180));
+    }
     if (run.view == 2 || run.view == 4) {
         // setting a run up: the Tour Size, the instrument, the difficulty, then the Signature from three
         int step = run.view == 4 ? 3 : run.setup_step;
