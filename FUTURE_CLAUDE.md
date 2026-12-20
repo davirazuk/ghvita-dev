@@ -2971,3 +2971,6 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
 - Save/load accepts `pad0..pad18`, including menu, lane, Start/Select, and strum targets.
 - Capture debounce prevents held buttons being remapped repeatedly or stopping after save.
 - 4-Lane, 5-Lane, Co-op, Battle, and full desktop smoke pass after the remap/menu fixes.
+## 2026-12-20 — Vita linker fixed for Pad Remap API
+- Added Vita no-op implementations for the new pad-remap functions, preserving Vita builds and keeping pad remapping as a desktop/controller feature.
+- Desktop smoke passes; 4-Lane and 5-Lane Arcade plus Local Battle pass targeted tests.

@@ -260,6 +260,37 @@ bool plat_ctrl_bound(int dev)
     return p >= 0 && vp[p].bound;
 }
 
+bool plat_pad_bound(int dev)
+{
+    (void)dev;
+    return false;
+}
+
+void plat_pad_forget(int dev)
+{
+    (void)dev;
+}
+
+void plat_pad_capture_reset(int dev)
+{
+    (void)dev;
+}
+
+bool plat_pad_capture(int dev, char * what, int size)
+{
+    (void)dev;
+    if (what && size)
+        what[0] = 0;
+    return false;
+}
+
+void plat_pad_set(int dev, int lane, const char * what)
+{
+    (void)dev;
+    (void)lane;
+    (void)what;
+}
+
 void plat_ctrl_quiet(bool on)
 {
     vquiet = on;
