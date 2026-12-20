@@ -2854,3 +2854,15 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
 - HUD dial redone from a close-up of Stage Tour's: thick glossy black bezel, thin rim, thinner powder-blue ring lit from
   above (st_arc_lit), silver inner bevel, black face, lit digit lighter than the ring. Meter frames fade up the board
   past the meter's top (no bright cap), no glow round the lit lamps.
+
+## 2026-12-19 (later): rail, LEDs, Tour store, online submenu, Arcade on buttons
+- HUD: GHV_RAILRUN default 1 (the meter frame runs the board's length, fading over its far 40%); GHV_HUDSHADOW soft
+  shadows under plates and dial; meter lamps 26 lens-shaded LEDs, unlit = their colour dim; top-right bars rebuilt from
+  Stage Tour's close-up. `lyrics_on_top()` moves the top-right bars, the Tour pedals and BOT/REPLAY under the lyrics.
+- Tour: store middle column names the thing, its kind, + good / - bad lines; Hyperspeed is `GameMods.speed_k` 1.35
+  (cfg.speed +3 did nothing at 10); `config_before_save` (songs.c) lets rogue.inc save the player's own settings mid-run.
+- Main menu ONLINE is a submenu: M_TOGETHER, M_HOST, M_CODE; `mp_go` makes S_MULTI take that row at once.
+- kb_draw has a new-style branch; OK instead of SEARCH when kb_apply.
+- Arcade on buttons (!game_touch_pads): a single-note repeat on one key closer than 120 ms (Expert) / 140 (Hard) moves to
+  the other hand (mirror key, else that hand's other key, never the next note's key). GHV_ARCNOALT turns it off.
+- Pause frame fits its rows and pops in; results use the menus' frame, rows slide in, FULL COMBO! lands with a sweep.

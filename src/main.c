@@ -66,6 +66,7 @@ static double mp_their_pause_t = -1;    // where in the song the other one pause
 static double mp_resume_at;         // a resume on both: the moment (this clock), and from where in the song
 static double mp_resume_t;
 static int mp_row;
+static int mp_go;                   // the main menu's ONLINE submenu: 1 host a room, 2 type a code, as ONLINE opens
 static void mp_round_over(void);
 enum { S_TITLE, S_MAIN, S_TOUR, S_SONGS, S_SELECT, S_PRACTICE, S_PLAY, S_PAUSE, S_RESUME, S_RESULTS, S_OPTIONS, S_CALIBRATE, S_EMPTY,
        S_DOWNLOAD, S_UPDATE, S_CAREER, S_NEWS, S_PLAYERS, S_PLAYER_EDIT, S_FACEOFF, S_GIGDONE, S_REPLAYS, S_ROCKERS, S_MULTI,
@@ -1028,6 +1029,21 @@ static void lamp(float cx, float cy, float r, uint32_t c, uint32_t c2, float r_g
             const uint32_t gc[4] = {glow, z, z, glow};
             gfx_quad(g, uv, gc);
         }
+    }
+}
+
+// a ring from r0 to r1 round (cx, cy), one colour
+static void ring(float cx, float cy, float r0, float r1, uint32_t c)
+{
+    gfx_tex(NULL);
+    const float uv[4][2] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
+    const uint32_t cc[4] = {c, c, c, c};
+    const int n = 48;
+    for (int i = 0; i < n; i++) {
+        float a0 = i * 6.2831853f / n, a1 = (i + 1) * 6.2831853f / n;
+        const float q[4][3] = {{cx + cosf(a0) * r1, cy + sinf(a0) * r1, 0}, {cx + cosf(a1) * r1, cy + sinf(a1) * r1, 0},
+                               {cx + cosf(a1) * r0, cy + sinf(a1) * r0, 0}, {cx + cosf(a0) * r0, cy + sinf(a0) * r0, 0}};
+        gfx_quad(q, uv, cc);
     }
 }
 
@@ -2061,7 +2077,7 @@ static float glide(int slot, float target)
         cur[slot] = target;
     return cur[slot];
 }
-enum { GL_SONGS, GL_LOBBY, GL_OPTS, GL_OPTTAB, GL_MENU };
+enum { GL_SONGS, GL_LOBBY, GL_OPTS, GL_OPTTAB, GL_MENU, GL_MP, GL_MPL };
 
 static float stm_pop = 1;           // the chosen button's glow, brighter for a moment as the choice moves onto it
 
@@ -2110,14 +2126,15 @@ static void main_menu(void)
         go(S_UPDATE);
         return;
     }
-    static const char * items[] = {"QUICKPLAY", "ARCADE", "DAILY SONG", "TOUR", "ONLINE", "DOWNLOAD SONGS", "OPTIONS", "CALIBRATE", "CAREER", "ROCKERS",
+    static const char * items[] = {"QUICKPLAY", "ARCADE", "DAILY SONG", "TOUR", "PLAY NEARBY", "DOWNLOAD SONGS", "OPTIONS", "CALIBRATE", "CAREER", "ROCKERS",
 #ifdef __EMSCRIPTEN__
-                                   "GET THE GAME"};        // (a page can't be quit: the installed game for this system instead)
+                                   "GET THE GAME",        // (a page can't be quit: the installed game for this system instead)
 #else
-                                   "EXIT"};
+                                   "EXIT",
 #endif
-    enum { M_QUICK, M_ARCADE, M_DAILY, M_TOUR, M_TOGETHER, M_DOWNLOAD, M_OPTIONS, M_CALIBRATE, M_CAREER, M_ROCKERS, M_EXIT };
-    const int n = 11;
+                                   "HOST A ROOM", "JOIN WITH A CODE"};
+    enum { M_QUICK, M_ARCADE, M_DAILY, M_TOUR, M_TOGETHER, M_DOWNLOAD, M_OPTIONS, M_CALIBRATE, M_CAREER, M_ROCKERS, M_EXIT, M_HOST, M_CODE };
+    const int n = 13;
     // A short top level, each heading opening its own submenu (the user: "there should be sub menus"): PLAY (Quickplay,
     // Tour, Arcade, the daily song), ONLINE, YOUR BAND (Rockers, Career), DOWNLOAD SONGS, SETTINGS (Options, Calibrate),
     // EXIT. menu_index stays an M_ value, so whatever comes back to OPTIONS or CAREER by its number lands on it - in its
@@ -2129,20 +2146,22 @@ static void main_menu(void)
 #else
                                                "EXIT"};
 #endif
-    static const char * const top_what[T_N] = {"Quickplay, the Tour, Arcade and the daily song", "Play with someone on another device",
+    static const char * const top_what[T_N] = {"Quickplay, the Tour, Arcade and the daily song", "Nearby, or a room anywhere: up to four players",
                                                "Your rockers and your career", "Find and add songs", "Options and calibration",
                                                "See you on stage"};
-    static const int top_leaf[T_N] = {-1, M_TOGETHER, -1, M_DOWNLOAD, -1, M_EXIT};
-    static const int top_sub[T_N] = {0, -1, 1, -1, 2, -1};
-    static const int sub_items[3][4] = {{M_QUICK, M_TOUR, M_ARCADE, M_DAILY}, {M_ROCKERS, M_CAREER, -1, -1}, {M_OPTIONS, M_CALIBRATE, -1, -1}};
-    static const int sub_n[3] = {4, 2, 2}, sub_top[3] = {T_PLAY, T_BAND, T_SETTINGS};
+    static const int top_leaf[T_N] = {-1, -1, -1, M_DOWNLOAD, -1, M_EXIT};
+    // (ONLINE a submenu too, the user: "more stuff on online": nearby, hosting a room, joining one by its code)
+    static const int top_sub[T_N] = {0, 3, 1, -1, 2, -1};
+    static const int sub_items[4][4] = {{M_QUICK, M_TOUR, M_ARCADE, M_DAILY}, {M_ROCKERS, M_CAREER, -1, -1}, {M_OPTIONS, M_CALIBRATE, -1, -1},
+                                        {M_TOGETHER, M_HOST, M_CODE, -1}};
+    static const int sub_n[4] = {4, 2, 2, 3}, sub_top[4] = {T_PLAY, T_BAND, T_SETTINGS, T_ONLINE};
     static int open = -1, top_sel = 0;
     if (screen_frames == 0) {
         // arriving: from the title at the top; back from somewhere, where it was (its submenu open on it)
         open = -1;
         top_sel = 0;
         if (screen_before != S_TITLE) {
-            for (int g = 0; g < 3; g++)
+            for (int g = 0; g < 4; g++)
                 for (int k = 0; k < sub_n[g]; k++)
                     if (sub_items[g][k] == menu_index)
                         open = g, top_sel = sub_top[g];
@@ -2217,8 +2236,9 @@ static void main_menu(void)
             }
         } else if (which == M_TOUR)
             rogue_enter();                  // (a run, Stage Tour's way; the old gig-by-gig tour is retired from the menu)
-        else if (which == M_TOGETHER) {
+        else if (which == M_TOGETHER || which == M_HOST || which == M_CODE) {
             mp_row = 0;
+            mp_go = which == M_HOST ? 1 : which == M_CODE ? 2 : 0;
             go(S_MULTI);
         }
         else if (which == M_DOWNLOAD)
@@ -2276,13 +2296,14 @@ static void main_menu(void)
     gfx_begin(0, 0, 0);
     gfx_2d();
     bool stage = menu_wt_stage() && wt_stage_draw();    // (tests only: World Tour's soundcheck set)
-    static const char * const what[11] = {
+    static const char * const what[13] = {
         [M_QUICK] = "Any song in your library", [M_ARCADE] = "The whole band's chart on one highway, 4 or 5 lanes",
         [M_DAILY] = "One song a day: keep the streak going", [M_TOUR] = "15 shows, pedals and bosses: one bad show ends it",
         [M_TOGETHER] = "Play with someone on another device", [M_DOWNLOAD] = "Find and add songs",
         [M_OPTIONS] = "Gameplay, controls, the look, the sound", [M_CALIBRATE] = "Line the notes up with what you hear and see",
         [M_CAREER] = "Your stars, medals and records", [M_ROCKERS] = "Pick and dress your band",
-        [M_EXIT] = "See you on stage"};
+        [M_EXIT] = "See you on stage", [M_HOST] = "Open a room and give its code to up to three friends, anywhere",
+        [M_CODE] = "Type the room code a friend gave you"};
     // the list as this frame's input left it
     vn = vat = 0;
     if (open < 0) {
@@ -3419,6 +3440,50 @@ static void kb_update(void)
 static void kb_draw(void)
 {
     tap_item_count = 0;         // over everything: only its keys can be tapped while it's up
+    if (ui_new()) {
+        // the menus' look: a framed sheet, the field a dark well under its name, navy keys with a hairline, the one
+        // you're on the menus' red bar; what Enter does said on its key (a room code isn't searched for)
+        gfx_rect(0, 0, SCREEN_W, SCREEN_H, RGBA(4, 6, 10, 225));
+        gfx_rect(129, 49, 702, 452, RGBA(52, 60, 78, 255));
+        gfx_rect(130, 50, 700, 450, RGBA(13, 16, 23, 250));
+        section_head(kb_apply && kb_title ? kb_title : "Search", 150, 66);
+        gfx_rect(149, 97, 662, 54, RGBA(52, 60, 78, 255));
+        gfx_rect(150, 98, 660, 52, RGBA(6, 8, 12, 255));
+        char t[140];
+        snprintf(t, sizeof(t), "%s%s", dl_typed, fmod(now_s, 1.0) < 0.5 ? "_" : " ");
+        font_draw_fit(res.ui, t, 166, 108, 30, 630, WHITE, ALIGN_LEFT);
+        for (int y = 0; y < 4; y++)
+            for (int x = 0; x < 10; x++) {
+                float px = 150 + x * 66.6f, py = 166 + y * 60;
+                bool on = x == kb_x && y == kb_y;
+                if (on)
+                    select_bar(px, py, 60, 54, WHITE);
+                else {
+                    gfx_rect(px, py, 60, 54, RGBA(52, 60, 78, 255));
+                    gfx_rect(px + 1, py + 1, 58, 52, RGBA(24, 28, 38, 255));
+                }
+                char c[2] = {kb_rows[y][x], 0};
+                font_draw(res.display, c, px + 30, py + 10, 34, on ? WHITE : RGBA(220, 224, 234, 255), ALIGN_CENTER);
+                tap_key(px - 3, py - 4, 66, 62, y * 10 + x);
+            }
+        const char * big[4] = {"SPACE", "DELETE", kb_apply ? "OK" : "SEARCH", "CANCEL"};
+        static const float bx[4] = {150, 350, 483, 683}, bw[4] = {193, 126, 193, 127};
+        for (int i = 0; i < 4; i++) {
+            float py = 166 + 4 * 60;
+            gfx_rect(bx[i], py, bw[i], 54, i == 2 ? RGBA(255, 186, 64, 255) : RGBA(52, 60, 78, 255));
+            gfx_rect(bx[i] + 1, py + 1, bw[i] - 2, 52, i == 2 ? RGBA(58, 40, 14, 255) : RGBA(24, 28, 38, 255));
+            font_draw(res.display, big[i], bx[i] + bw[i] / 2, py + 12, 30, i == 2 ? RGBA(255, 214, 140, 255) : RGBA(220, 224, 234, 255), ALIGN_CENTER);
+            tap_key(bx[i] - 3, py - 4, bw[i] + 6, 62, KEY_SPACE + i);
+        }
+        if (!touch_only) {
+            char h[120];
+            snprintf(h, sizeof(h), game_pc_keys ? "Type on your keyboard   Enter %s   Esc cancels"
+                                                : "Cross type   Square delete   Triangle space   Start %s   Circle cancel",
+                     kb_apply ? "OK" : "searches");
+            font_draw(res.ui, h, SCREEN_W / 2, 470, 16, STC_INFO_DIM, ALIGN_CENTER);
+        }
+        return;
+    }
     gfx_rect(0, 0, SCREEN_W, SCREEN_H, RGBA(0, 0, 0, 238));
     char t[140];
     snprintf(t, sizeof(t), "%s%s", dl_typed, fmod(now_s, 1.0) < 0.5 ? "_" : " ");
@@ -7015,9 +7080,16 @@ static void pause_screen(void)
     game_draw();
     gfx_2d();
     gfx_rect(0, 0, SCREEN_W, SCREEN_H, RGBA(0, 0, 0, 150));
+    float step = n > 4 ? 44 : 54, size = n > 4 ? 34 : 40;
+    float pfh = 192 - 92 + n * step + 10, pcy = 92 + pfh + 10;      // (the frame round its rows, the card under it)
     if (ui_new()) {
-        // the main menu's frame, its header, its buttons
-        stm_frame(SCREEN_W / 2 - 210, 92, 420, 360, "Paused");
+        // the main menu's frame, its header, its buttons - growing in from a little under its size, fading up
+        double pt = (now_s - screen_t) / 0.22;
+        if (pt < 1) {
+            float e = 1 - (float)((1 - pt) * (1 - pt) * (1 - pt));
+            gfx_enter(0, 0.95f + 0.05f * e, 0.2f + 0.8f * e, true);
+        }
+        stm_frame(SCREEN_W / 2 - 210, 92, 420, pfh, "Paused");
     } else {
         // GHWT's stitched patch with its emblem
         gfx_sprite(atlas_get(res.hud, "dialog_bg"), SCREEN_W / 2 - 210, 40, 420, 420, WHITE);
@@ -7026,8 +7098,7 @@ static void pause_screen(void)
     if (mp_round)
         font_draw_fit(res.ui, mp_they_paused ? "by the other player: either can resume" : "on both: either can resume",
                       SCREEN_W / 2, 92, 18, 380, RGBA(230, 220, 200, 255), ALIGN_CENTER);
-    // the rows close up a little when there are five
-    float step = n > 4 ? 44 : 54, size = n > 4 ? 34 : 40;
+    // (the rows close up a little when there are five: step, size above)
     for (int i = 0; i < n; i++) {
         float y = 192 + i * step;
         tap_item(SCREEN_W / 2 - 170, y - 4, 340, step, i - menu_index);
@@ -7044,15 +7115,17 @@ static void pause_screen(void)
             font_draw_shadow(res.title, items[i], SCREEN_W / 2, y, size, col, ALIGN_CENTER);
     }
     // where in the song: the section, and a bar, on a plate of their own under the patch, clear of its stitching
+    if (!ui_new())
+        pcy = 464;
     if (ui_new())
-        panel(SCREEN_W / 2 - 200, 464, 400, 70);
+        panel(SCREEN_W / 2 - 210, pcy, 420, 70);       // (as wide as the frame, just under it)
     else {
         gfx_rect_grad(SCREEN_W / 2 - 200, 464, 400, 70, RGBA(12, 8, 18, 230), RGBA(4, 2, 8, 240));
         gfx_rect(SCREEN_W / 2 - 200, 464, 400, 2, RGBA(210, 170, 90, 210));
         gfx_rect(SCREEN_W / 2 - 200, 532, 400, 2, RGBA(210, 170, 90, 120));
     }
     if (part[0])
-        font_draw_fit(res.ui, part, SCREEN_W / 2, 469, 18, 360, RGBA(255, 215, 110, 255), ALIGN_CENTER);
+        font_draw_fit(res.ui, part, SCREEN_W / 2, pcy + 5, 18, 360, RGBA(255, 215, 110, 255), ALIGN_CENTER);
     int song_pct, notes_pct;
     game_status(&song_pct, &notes_pct);
     char line[64];
@@ -7067,10 +7140,10 @@ static void pause_screen(void)
         snprintf(more, sizeof(more), "   %d %s, best %d%%", pruns, pruns == 1 ? "run" : "runs", pbest);
         strncat(line, more, sizeof(line) - strlen(line) - 1);
     }
-    font_draw_fit(res.ui, line, SCREEN_W / 2, 489, 20, 380, RGBA(225, 215, 200, 255), ALIGN_CENTER);
-    gfx_rect(SCREEN_W / 2 - 171, 514, 342, 10, RGBA(70, 60, 50, 255));
-    gfx_rect(SCREEN_W / 2 - 170, 515, 340, 8, RGBA(0, 0, 0, 255));
-    gfx_rect_grad(SCREEN_W / 2 - 170, 515, 340 * song_pct / 100.0f, 8, RGBA(255, 220, 120, 255), RGBA(220, 140, 40, 255));
+    font_draw_fit(res.ui, line, SCREEN_W / 2, pcy + 25, 20, 380, RGBA(225, 215, 200, 255), ALIGN_CENTER);
+    gfx_rect(SCREEN_W / 2 - 171, pcy + 50, 342, 10, ui_new() ? RGBA(52, 60, 78, 255) : RGBA(70, 60, 50, 255));
+    gfx_rect(SCREEN_W / 2 - 170, pcy + 51, 340, 8, RGBA(0, 0, 0, 255));
+    gfx_rect_grad(SCREEN_W / 2 - 170, pcy + 51, 340 * song_pct / 100.0f, 8, RGBA(255, 220, 120, 255), RGBA(220, 140, 40, 255));
     gfx_end();
 }
 
@@ -7220,7 +7293,12 @@ static void results_screen(void)
     gfx_begin(0, 0, 0);
     gfx_2d();
     menu_back(WHITE);                   // (each style's own ground, as every other menu)
-    panel(40, 30, 880, 470);
+    if (ui_new()) {
+        // the menus' frame round the screen (a loose panel sat apart from every other screen)
+        gfx_rect(11, 11, SCREEN_W - 22, SCREEN_H - 54, RGBA(52, 60, 78, 255));
+        gfx_rect(12, 12, SCREEN_W - 24, SCREEN_H - 56, RGBA(13, 16, 23, 226));
+    } else
+        panel(40, 30, 880, 470);
     if (result.versus) {
         char vt[80];
         snprintf(vt, sizeof(vt), "%s", result.versus == 1 ? (result_duo ? "PLAYER 1 WINS!" : "YOU WIN!") : result.versus == 3 ? "A DRAW!" : "");
@@ -7354,6 +7432,19 @@ static void results_screen(void)
     menu_want1 = 880;
     for (int i = 0; i < nrows; i++) {
         float y = 200 + i * 31;
+        if (ui_new()) {
+            // each row sliding in after the one above, as the stars land
+            float a = (float)((now_s - screen_t - 0.2 - i * 0.08) / 0.3);
+            a = a < 0 ? 0 : a > 1 ? 1 : a;
+            float e = 1 - (1 - a) * (1 - a) * (1 - a), dx = 26 * (1 - e);
+            if (a <= 0)
+                continue;
+            if (i & 1)
+                gfx_rect(322, y - 1, 556, 30, RGBA(255, 255, 255, (int)(7 * e)));
+            font_draw(res.ui, rows[i].label, 330 + dx, y, 28, fade_alpha(RGBA(220, 210, 200, 255), e), ALIGN_LEFT);
+            font_draw(res.ui, rows[i].value, 870 + dx, y, 28, fade_alpha(RGBA(255, 236, 190, 255), e), ALIGN_RIGHT);
+            continue;
+        }
         font_draw_shadow(res.ui, rows[i].label, 330, y, 28, RGBA(220, 210, 200, 255), ALIGN_LEFT);
         font_draw_shadow(res.ui, rows[i].value, 870, y, 28, RGBA(255, 236, 190, 255), ALIGN_RIGHT);
     }
@@ -7404,6 +7495,21 @@ static void results_screen(void)
             snprintf(line, sizeof(line), "%+d vs last time", d);
             font_draw_fit(res.ui, line, x + w, 436, 24, 260, d >= 0 ? RGBA(130, 230, 130, 255) : RGBA(255, 150, 120, 255),
                           ALIGN_RIGHT);
+        }
+    } else if (result.fc && ui_new()) {
+        // FULL COMBO! landing after the rows: big, settling to its size, a sweep of light across it once
+        float a = (float)((now_s - screen_t - 0.2 - nrows * 0.08 - 0.15) / 0.35);
+        if (a > 0) {
+            a = a > 1 ? 1 : a;
+            float e = 1 - (1 - a) * (1 - a), sz = 56 * (1.35f - 0.35f * e), cx = 330 + 540 / 2.0f, cy = 420;
+            font_draw(TITLE_FONT, "FULL COMBO!", cx, cy - sz / 2, sz, fade_alpha(RGBA(255, 210, 60, 255), e), ALIGN_CENTER);
+            float sw = (float)((now_s - screen_t - 1.4) / 0.6);
+            if (sw > 0 && sw < 1) {
+                gfx_blend(BLEND_ADD);
+                float w2 = font_width(TITLE_FONT, "FULL COMBO!", 56), x = cx - w2 / 2 + sw * w2;
+                gfx_sprite(atlas_get(res.game, "glow"), x - 50, cy - 40, 100, 80, RGBA(255, 230, 150, (int)(150 * sinf(sw * 3.1416f))));
+                gfx_blend(BLEND_ALPHA);
+            }
         }
     } else if (result.fc)
         font_draw_shadow(TITLE_FONT, "FULL COMBO!", 330 + 540 / 2, 392, 56, RGBA(255, 210, 60, 255), ALIGN_CENTER);
@@ -10906,6 +11012,14 @@ static void multi_screen(void)
     P2PPeer peers[12];
     int n = p2p_is_open() ? p2p_peers(peers, 12) : 0, rows = n + 2;     // (two on one device: GET READY's slots now)
     int room = p2p_room(NULL, 0);
+    if (mp_go && !dl_typing) {
+        // come from HOST A ROOM or JOIN WITH A CODE: that row, taken at once
+        if (p2p_is_open() && !room && !waiting) {
+            mp_row = n + (mp_go == 1 ? 0 : 1);
+            pressed |= BTN_CROSS;
+        }
+        mp_go = 0;
+    }
     if (dl_typing) {
         kb_update();
     } else {
@@ -10962,10 +11076,16 @@ static void multi_screen(void)
         section_head("Nearby", 58, 112);
     else
         font_draw_shadow(res.ui, "Nearby", 60, 108, 22, RGBA(255, 230, 150, 255), ALIGN_LEFT);
+    for (int i = 0; ui_new() && i < rows; i++)
+        gfx_rect(56, 142 + i * 44, 468, 40, RGBA(0, 0, 0, 70));
+    if (ui_new())
+        select_bar(56, glide(GL_MP, 142 + mp_row * 44.0f), 468, 40, WHITE);     // (gliding to the row, as the other lists)
     for (int i = 0; i < rows; i++) {
         float y = 142 + i * 44;
         bool on = i == mp_row;
-        if (on)
+        if (ui_new())
+            ;
+        else if (on)
             select_bar(56, y, 468, 40, WHITE);
         else
             gfx_rect(56, y, 468, 40, RGBA(0, 0, 0, 70));
@@ -10987,6 +11107,17 @@ static void multi_screen(void)
     if (!n && p2p_is_open()) {
 #endif
         float k = 0.6f + 0.4f * sinf((float)(now_s - opened) * 3);
+        if (ui_new()) {
+            // the empty list's middle: a slow radar - rings widening out of a small lamp and fading, the words under
+            float cx = 290, cy = 142 + rows * 44 + (476 - (142 + rows * 44)) / 2 - 14;
+            for (int w = 0; w < 3; w++) {
+                float ph = (float)fmod((now_s - opened) / 2.4 + w / 3.0, 1.0);
+                float r = 14 + ph * 86;
+                ring(cx, cy, r - 1.5f, r, RGBA(255, 186, 64, (int)(150 * (1 - ph) * (1 - ph))));
+            }
+            lamp(cx, cy, 9, RGBA(255, 220, 140, 255), RGBA(230, 150, 40, 255), 22, RGBA(255, 186, 64, (int)(70 * k)));
+            font_draw(res.ui, "Looking for other devices nearby...", cx, cy + 108, 18, RGBA(206, 210, 222, (int)(255 * k)), ALIGN_CENTER);
+        } else
         font_draw_fit(res.ui, "Looking for other devices nearby...", 60, 142 + rows * 44 + 8, 18, 460,
                       RGBA(200, 200, 210, (int)(255 * k)), ALIGN_LEFT);
     }
@@ -11020,8 +11151,15 @@ static void multi_screen(void)
             "(up to four players).",
         };
 #endif
+        if (ui_new()) {
+            section_head("How to play", 578, y);
+            y += 32;
+        }
         for (int i = 0; i < 2; i++)
             y += draw_wrapped(how[i], 578, y, 18, 324, 4, RGBA(225, 225, 230, 255)) + 10;
+    }
+    if (ui_new()) {
+        section_head("This device", 578, 340);
     }
     snprintf(t, sizeof(t), "This one: %s", player_name(player_current()));
     font_draw_fit(res.ui, t, 578, 380, 20, 324, RGBA(255, 236, 190, 255), ALIGN_LEFT);
@@ -11327,7 +11465,7 @@ static void lobby_screen(void)
         snprintf(t, sizeof(t), "%d players   %.0f ms", mp_players(), worst);
     } else
         snprintf(t, sizeof(t), "With %s (%s)   %.0f ms", p2p_other(), p2p_other_device(), p2p_ping_ms());
-    font_draw_fit(res.ui, t, SCREEN_W - 30, 30, 20, 420, RGBA(200, 220, 255, 255), ALIGN_RIGHT);
+    font_draw_fit(res.ui, t, SCREEN_W - 30, 34, 20, 420, ui_new() ? STC_INFO : RGBA(200, 220, 255, 255), ALIGN_RIGHT);
     panel(40, 96, 880, 380);
     static const char * names[L_ROWS] = {"Song", "Mode", "Your part", "Difficulty", "Ready", "Share songs", "Leave"};
     static const char * const modes[3] = {"Versus", "Battle", "Co-op"};
@@ -11335,10 +11473,16 @@ static void lobby_screen(void)
         "Versus: a race, the higher score wins.",
         "Battle: Star Power phrases become attacks thrown at the others. Empty their meters to win.",
         "Co-op: one band, one score. If one of you runs out of meter, the other carries you."};
+    for (int i = 0; ui_new() && i < L_ROWS; i++)
+        gfx_rect(56, 106 + i * 39, 848, 36, RGBA(0, 0, 0, 70));
+    if (ui_new())
+        select_bar(56, glide(GL_MPL, 106 + mp_row * 39.0f), 848, 36, WHITE);
     for (int i = 0; i < L_ROWS; i++) {
         float y = 106 + i * 39;
         bool on = i == mp_row;
-        if (on)
+        if (ui_new())
+            ;
+        else if (on)
             select_bar(56, y, 848, 36, WHITE);
         else
             gfx_rect(56, y, 848, 36, RGBA(0, 0, 0, 70));
@@ -11406,8 +11550,24 @@ static void lobby_screen(void)
         double left = start - plat_now_us() / 1e6;
         gfx_rect(0, 0, SCREEN_W, SCREEN_H, RGBA(0, 0, 0, 170));
         snprintf(t, sizeof(t), "%d", (int)ceil(left > 0 ? left : 0));
+        if (ui_new()) {
+            // each second's number popping in a little large and settling, a ring round it emptying with the second
+            float fr = (float)(left - floor(left)), pop = 1 + 0.25f * fr * fr * fr;
+            ring(SCREEN_W / 2, 252, 84, 88, RGBA(52, 60, 78, 255));
+            for (int k = 0; k < 64 && left > 0; k++) {
+                if (k >= (int)(64 * fr))
+                    break;
+                float a0 = -1.5708f + k * 6.2831853f / 64, a1 = a0 + 6.2831853f / 64;
+                const float q[4][3] = {{SCREEN_W / 2 + cosf(a0) * 88, 252 + sinf(a0) * 88, 0}, {SCREEN_W / 2 + cosf(a1) * 88, 252 + sinf(a1) * 88, 0},
+                                       {SCREEN_W / 2 + cosf(a1) * 83, 252 + sinf(a1) * 83, 0}, {SCREEN_W / 2 + cosf(a0) * 83, 252 + sinf(a0) * 83, 0}};
+                const float uv[4][2] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
+                const uint32_t cc[4] = {STC_TICK, STC_TICK, STC_TICK, STC_TICK};
+                gfx_quad(q, uv, cc);
+            }
+            font_draw(res.display, t, SCREEN_W / 2, 252 - 60 * pop, 120 * pop, RGBA(255, 226, 150, 255), ALIGN_CENTER);
+        } else
         font_draw_shadow(res.title, t, SCREEN_W / 2, 190, 120, RGBA(255, 220, 120, 255), ALIGN_CENTER);
-        font_draw_fit(res.ui, mp_song_name(), SCREEN_W / 2, 330, 26, 820, WHITE, ALIGN_CENTER);
+        font_draw_fit(res.ui, mp_song_name(), SCREEN_W / 2, ui_new() ? 362 : 330, 26, 820, WHITE, ALIGN_CENTER);
     }
     if (mp_note[0] && now_s - mp_note_t < 5)
         font_draw_fit(res.ui, mp_note, SCREEN_W / 2, 482, 18, 860, RGBA(255, 200, 150, 255), ALIGN_CENTER);

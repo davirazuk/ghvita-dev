@@ -11,6 +11,7 @@ bool vox_note(int i, int * t, int * len, int * pitch, int * low, int * high);   
 void vox_start(int diff, bool autoplay);    // from the top; autoplay sings by itself, through the same detector
 void vox_seek(double t);
 void vox_lyrics(double t);                    // the phrases before t are over, unsung and ungraded
+bool vox_has_lyrics(void);                   // the song has words to show (the HUD's top keeps clear of them)
 void vox_autoplay(bool on);
 bool vox_busy(double t0, double t1);        // a note sung anywhere between (a singer's moment kept off the words)
 bool vox_singing(double t);                 // in a phrase at time t (no vocals: true)

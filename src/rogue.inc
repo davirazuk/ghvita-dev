@@ -285,10 +285,19 @@ static void run_restock(void)
     run.offer_cons = (int)(run_rand() % RC_COUNT);
 }
 
+// saving the settings mid-song (Options from the pause): the player's own, not the debuffs the song has on
+static void run_before_save(Config * c)
+{
+    if (!rogue_on)
+        return;
+    c->speed = run_cfg.speed, c->hard_rock = run_cfg.hard_rock, c->lefty = run_cfg.lefty, c->vanish = run_cfg.vanish;
+    c->song_speed = run_cfg.song_speed, c->sudden_death = run_cfg.sudden_death, c->nofail = run_cfg.nofail;
+}
+
 // the pedals on the song about to be played, the Tour Size's crowd and the debuffs' settings
 static void run_apply(void)
 {
-    GameMods m = {1, 1, 1, 1, 1, 0, false, 0, 1};
+    GameMods m = {1, 1, 1, 1, 1, 0, false, 0, 1, 1};
     static const float drain[4] = {1.0f, 1.15f, 1.3f, 1.5f};
     m.rock_loss_k = drain[run.size];
     for (int k = 0; k < RUN_SLOTS; k++)
@@ -320,12 +329,16 @@ static void run_apply(void)
         }
     if (run.hype)
         m.sp_start = 1;
+    for (int k = 0; k < run.ndebuff; k++)
+        if (run.debuff[k] == 0)
+            m.speed_k = 1.35f;          // Hyperspeed: the highway a third faster than the player's own speed
     game_set_mods(&m);
     run_cfg = cfg;
+    config_before_save = run_before_save;
     cfg.nofail = false;                 // (a run is played for real)
     for (int k = 0; k < run.ndebuff; k++)
         switch (run.debuff[k]) {
-        case 0: cfg.speed = cfg.speed + 3 > 10 ? 10 : cfg.speed + 3; break;
+        case 0: break;      // (Hyperspeed: the mods' speed_k, set above - +3 on the setting did nothing at its top of 10)
         case 1: cfg.hard_rock = true; break;
         case 2: cfg.lefty = !cfg.lefty; break;
         case 3: cfg.vanish = true; break;
@@ -1318,7 +1331,7 @@ static void rogue_screen(void)
         const float c1 = PX + 320, c2 = PX + 620;
         st_vline(c1, PY + 49, PH - 49);
         st_vline(c2, PY + 49, PH - 49);
-        font_draw(res.ui, "BUY", PX + 160, PY + 62, 24, WHITE, ALIGN_CENTER);
+        font_draw(res.ui, "FOR SALE", PX + 160, PY + 62, 24, WHITE, ALIGN_CENTER);
         for (int i = 0; i < n; i++) {
             float y = PY + 100 + i * 50;
             bool on = i == run.row;
@@ -1355,28 +1368,62 @@ static void rogue_screen(void)
             } else
                 font_draw(res.ui, "NEXT SHOW", PX + 160, y + 10, 22, tc, ALIGN_CENTER);
         }
-        // the middle: your stars, the chosen item big, what it does
+        // the middle: your stars, the chosen thing big, its name, what kind of thing it is and what it does - the good
+        // and the bad on lines of their own (the user: "upgrades on tour mode i dont understand": a sentence of
+        // "x, but y" under a badge didn't say what a pedal is, nor what a level does)
         {
-            float cx = (c1 + c2) / 2;
+            float cx = (c1 + c2) / 2, mw = c2 - c1 - 36;
             st_cost(cx + 34, PY + 62, run.stars, 28, true);
-            const char * what = NULL;
-            char wb[200];
+            font_draw(res.ui, "YOUR STARS", cx, PY + 96, 12, ST_DIM, ALIGN_CENTER);
+            const char * kind = NULL, * name = NULL, * good = NULL, * bad = NULL, * note = NULL;
+            char nb[96], gb[160];
             if (run.row < 3 && run.offer[run.row] >= 0) {
                 int pd = run.offer[run.row];
-                run_badge(cx, PY + 200, 60, pd);
-                snprintf(wb, sizeof(wb), "%s%s%s", rpedal[pd].up, rpedal[pd].down[0] ? ", but " : "", rpedal[pd].down);
-                what = wb;
+                run_badge(cx, PY + 170, 48, pd);
+                name = rpedal[pd].name, good = rpedal[pd].up, bad = rpedal[pd].down[0] ? rpedal[pd].down : NULL;
+                kind = "PEDAL  -  STAYS ON YOUR BOARD ALL TOUR";
             } else if (run.row == 3 && run.offer_cons >= 0) {
-                run_cons_badge(cx, PY + 200, 60, run.offer_cons);
-                what = rcons[run.offer_cons].what;
-            } else if (run.row == 4)
-                what = "New pedals and a new item on the shelves";
-            else if (run.row == 5)
-                what = up_slot >= 0 ? "+10% score and crowd for each level past the first (up to III)" : "Every pedal you have is at level III";
-            else if (run.row == 6)
-                what = "On to the next show";
-            if (what)
-                st_wrap(what, cx, PY + 300, 17, c2 - c1 - 40, WHITE);
+                run_cons_badge(cx, PY + 170, 48, run.offer_cons);
+                name = rcons[run.offer_cons].name, good = rcons[run.offer_cons].what;
+                kind = "ITEM  -  USED ONCE";
+            } else if (run.row == 4) {
+                name = "Refresh items", kind = "NEW STOCK";
+                good = "Three new pedals and a new item on the shelves in place of these";
+            } else if (run.row == 5 && up_slot >= 0) {
+                int lv = run.plevel[up_slot] < 1 ? 1 : run.plevel[up_slot];
+                static const char * const roman[4] = {"", "I", "II", "III"};
+                run_badge(cx, PY + 170, 48, run.pedal[up_slot]);
+                snprintf(nb, sizeof(nb), "%s  %s > %s", rpedal[run.pedal[up_slot]].name, roman[lv], roman[lv + 1]);
+                name = nb, kind = "UPGRADE A PEDAL YOU HAVE";
+                snprintf(gb, sizeof(gb), "+10%% score and +10%% crowd won on every song, on top of what it does");
+                good = gb;
+                note = "Your lowest pedal is upgraded first; level III is the top";
+            } else if (run.row == 5) {
+                name = "All maxed", kind = "UPGRADE", note = "Every pedal you have is at level III";
+            } else if (run.row == 6) {
+                name = "Next show", kind = "LEAVE THE STORE", note = "Unspent stars are kept for the next store";
+            }
+            float y = PY + 226;
+            if (name) {
+                font_draw_fit(res.display, tup(name), cx, y, 30, mw, WHITE, ALIGN_CENTER);
+                y += 36;
+            }
+            if (kind) {
+                font_draw_fit(res.ui, kind, cx, y, 13, mw, RGBA(255, 186, 64, 255), ALIGN_CENTER);
+                y += 30;
+            }
+            if (good) {
+                snprintf(gb, sizeof(gb), "+  %s", good);
+                st_wrap(gb, cx, y, 17, mw, RGBA(130, 226, 150, 255));
+                y += font_width(res.ui, gb, 17) > mw ? 46 : 26;
+            }
+            if (bad) {
+                snprintf(gb, sizeof(gb), "-  %s", bad);
+                st_wrap(gb, cx, y, 17, mw, RGBA(255, 132, 112, 255));
+                y += font_width(res.ui, gb, 17) > mw ? 46 : 26;
+            }
+            if (note)
+                st_wrap(note, cx, y + 6, 14, mw, ST_DIM);
             if (run.last[0])
                 font_draw_fit(res.ui, run.last, cx, PY + 420, 14, c2 - c1 - 30, RGBA(120, 220, 140, 255), ALIGN_CENTER);
         }

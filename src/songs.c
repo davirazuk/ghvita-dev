@@ -1333,7 +1333,22 @@ void config_load(void)
 
 bool cfg_borrowed;
 
+void (*config_before_save)(Config * c);
+static void config_save_now(void);
+
 void config_save(void)
+{
+    if (!config_before_save) {
+        config_save_now();
+        return;
+    }
+    Config keep = cfg;
+    config_before_save(&cfg);
+    config_save_now();
+    cfg = keep;
+}
+
+static void config_save_now(void)
 {
     if (cfg_borrowed)
         return;                 // a replay's settings stand in: yours are kept as they were

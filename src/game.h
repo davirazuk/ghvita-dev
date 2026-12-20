@@ -49,6 +49,7 @@ typedef struct {
     bool overhit_safe;
     float sp_start;             // Star Power the song starts with (0..1)
     float sus_k;                // sustains' score
+    float speed_k;              // the highway's speed (Hyperspeed: past the setting's own top)
 } GameMods;
 void game_set_mods(const GameMods * m);
 void game_crowd_refill(void);                   // the crowd meter back at full (a Tour run's Second Wind)

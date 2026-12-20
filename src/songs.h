@@ -196,6 +196,7 @@ static inline int band_look(int r)
 }
 void config_load(void);
 void config_save(void);
+extern void (*config_before_save)(Config * c);   // fixes cfg's copy before it's written (a Tour song's debuffs aren't yours)
 extern bool cfg_borrowed;   // a replay's settings are in cfg for now: config_save leaves the file alone
 void config_defaults(void);
 // the buttons that play each lane (and the open note) in the current layout

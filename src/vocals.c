@@ -735,6 +735,11 @@ static void draw_note(const VNote * n, int i, int ms, const VPhrase * scale)
 
 // the words along the top while you play something else: only around a line, with the next one under it. Nothing to do
 // with the mic
+bool vox_has_lyrics(void)
+{
+    return V.phrase_count && V.notes;
+}
+
 void vox_lyrics(double t)
 {
     if (!V.phrase_count || !V.notes)
