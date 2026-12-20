@@ -908,10 +908,25 @@ void plat_pad_set(int dev, int lane, const char * what)
 {
     if (dev < 0 || dev >= ndev || lane < 0 || lane >= 19)
         return;
-    if (what && bind_parse(what, &devs[dev].pad_map[lane]))
-        devs[dev].pad_bound = true;
-    else
+    Bind next;
+    if (!what || !bind_parse(what, &next)) {
         memset(&devs[dev].pad_map[lane], 0, sizeof(devs[dev].pad_map[lane]));
+        return;
+    }
+    // A physical input belongs to one lane/action. If it was already assigned to another target, do not let
+    // that assignment silently add it to Yellow and Orange (or another pair) at the same time.
+    for (int old = 0; old < 19; old++) {
+        if (old == lane)
+            continue;
+        Bind * b = &devs[dev].pad_map[old];
+        if (b->kind == next.kind && b->idx == next.idx &&
+            (next.kind != 2 || b->dir == next.dir) &&
+            (next.kind != 3 || (b->dir == next.dir && b->rest == next.rest))) {
+            memset(b, 0, sizeof(*b));
+        }
+    }
+    devs[dev].pad_map[lane] = next;
+    devs[dev].pad_bound = true;
 }
 
 void plat_ctrl_capture_reset(int dev)
@@ -1722,12 +1737,12 @@ bool plat_poll(Pad * pad)
                     any_lane = true;
                 }
             }
-            // A partial remap keeps the default pad for every target that was skipped. This prevents a capture
-            // like "Map Green only, skip everything else" from disabling the normal buttons entirely.
-            if (!any_lane && !dv->pad_map[0].kind && !dv->pad_map[1].kind && !dv->pad_map[2].kind &&
-                !dv->pad_map[3].kind && !dv->pad_map[4].kind)
-                dv->pad_bound = false;
-            else {
+            // An active remap is complete and isolated: skipped targets stay unassigned. Native lane fallback
+            // must not add Yellow/Orange merely because the mapped Yellow button is still part of SDL's native layout.
+            if (any_lane || dv->pad_map[5].kind || dv->pad_map[6].kind || dv->pad_map[7].kind || dv->pad_map[8].kind ||
+                dv->pad_map[9].kind || dv->pad_map[10].kind || dv->pad_map[11].kind || dv->pad_map[12].kind ||
+                dv->pad_map[13].kind || dv->pad_map[14].kind || dv->pad_map[15].kind || dv->pad_map[16].kind ||
+                dv->pad_map[17].kind || dv->pad_map[18].kind) {
                 for (int b = 5; b < 19; b++) {
                     Bind wb = dv->pad_map[b];
                     if (bind_amount(dv, &wb) <= 0.5f)

@@ -2981,3 +2981,7 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
 - Restored 2-bar Stage Tour-style part rotation and section-early switching; removed the accidental 4-bar hold.
 - Expert and Hard weaving now fills gaps denser, with more frequent Hard/Expert two-note chords and faster repeated-lane patterns.
 - Targeted 4-Lane, 5-Lane, and 5-Lane human-like Expert runs pass 176/176 with zero overhits. Full desktop smoke passes.
+## 2026-12-20 — controller remap duplicate trigger fixed
+- Pad remaps now reject duplicate physical assignments instead of letting one button become both Yellow and Orange or another lane pair.
+- Active pad presets are isolated from native SDL lane fallbacks, so unmapped defaults cannot leak into a remapped lane set.
+- Full smoke, 4-Lane/5-Lane Arcade, and Battle pass after the fix.
