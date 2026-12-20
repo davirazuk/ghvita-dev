@@ -5485,7 +5485,11 @@ static void draw_band(double beat)
             // second before the words (it snapped up in a tenth, just before them)
             bool words = !(G.song && G.song->instrumental && !G.vocal);     // an instrumental: the mic stays down
             bool charted = vox_mouth(G.t) >= 0;
-            float want = playing || (words && charted && vox_singing(G.t + 0.45)) ? 1 : 0, step = want - bp->mic;
+            // (held up through the gaps between lines - a next line within 2 s, the last one under 1.5 s gone - and down
+            // only for a real break: dropped and raised for every breath it bobbed all song - the user: "the singer ...
+            // the animation feels random")
+            bool line_near = vox_singing(G.t + 0.45) || vox_singing(G.t + 2.0) || vox_singing(G.t - 1.5);
+            float want = playing || (words && charted && line_near) ? 1 : 0, step = want - bp->mic;
             bp->mic += (step > 0.05f ? 0.05f : step < -0.04f ? -0.04f : step) * fminf(G.fstep, 2);
         }
         Band3D * m3 = G.band3d[r];

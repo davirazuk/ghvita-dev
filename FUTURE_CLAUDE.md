@@ -2939,3 +2939,4 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
 - band3d: png_size and read_places memoised (each part of a WT rocker re-read them: 289 PNG opens a song load -> 143). GHV_SHAREDLOG logs real texture loads (73 for 70 sheets: no duplicates).
 - Pause (new look): the menu at PCX 300, the song's card beside it (cover, name, part, score/streak/mult/notes, crowd line, your best). 32-bit Windows published: windows32 release (exe32 job green 2026-12-20; never run on Windows by me).
 - Top right (Stage Tour HUD) is now two st_flat_plates like the left plates: clock + LCD mm:ss + the run line; five stars (st_star2d) filling. The SP slot star: one smooth glowing decal (no facets).
+- Singer's mic held up through gaps between lines (next within 2 s, last within 1.5 s): The Kill 13 -> 9 raises.
