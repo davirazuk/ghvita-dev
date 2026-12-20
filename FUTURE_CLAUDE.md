@@ -2909,3 +2909,8 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
 - A gamepad SDL knows (gc, not guitar-named) ignores any saved set-up from controllers.txt and plays as a pad: bound =
   "a guitar" everywhere (guitar_plugged), and the user's DualSense had been set up in the guitar screen.
 - GET READY: a joined player's Square cycles their part's rocker (cfg.band_pick[member_for(part)]); the slot names it.
+- Star Power slot star: faceted (light/shade half per point), dark edge, fills toward lit as SP charges (level/0.5),
+  shines when ready. Lit lamps: a faint additive glow on and beside them (~30/255).
+- Arcade 5-Lane on a PC pad: Yellow on D-pad Up too (the Vita has Up+Triangle). Stockholm Syndrome 5-Lane Expert:
+  1918 notes, 954 Yellow repeats at 100-125 ms - played thumb to thumb. GHV_HUMAN=off,jitter,seed: 25 ms FC,
+  45 ms 1915/1918, 70 ms 1829.

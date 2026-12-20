@@ -13580,6 +13580,18 @@ static void st_rail(float side, float ztop, float zmeter, float level, bool rock
         float zl = zb - (zb - za) * 0.16f;
         st_wquad(x0 + 0.006f, x1 - 0.006f, zl, zb, RGBA(255, 255, 255, 40), RGBA(255, 255, 255, 80));
     }
+    if (lvc > 0.01f && !(railmode == 1 && mstyle == 1)) {
+        // the lit lamps' own faint light on the frame round them (lamps, not paint): soft, a few percent
+        uint32_t gc = rock ? (lvc < 0.4f ? RGBA(240, 50, 60, 34) : lvc < 0.6f ? RGBA(250, 190, 50, 30) : RGBA(80, 220, 100, 30))
+                           : sp_on ? RGBA(200, 245, 255, 46) : RGBA(60, 200, 245, 32);
+        uint32_t g0 = gc & 0x00ffffffu;
+        float zt = mz0 + (mz1 - mz0) * lvc;
+        gfx_blend(BLEND_ADD);
+        st_wquad(w0 - 0.05f, w0, mz0, zt, g0, g0);
+        st_wquad(w1, w1 + 0.05f, mz0, zt, g0, g0);
+        st_wquad(w0, w1, mz0, zt, gc, gc);
+        gfx_blend(BLEND_ALPHA);
+    }
     // the slot: a shadow under its far lip, a light line along its near one (sunk into the frame, not painted on it)
     st_wquad(w0, w1, sz1 - (sz1 - sz0) * 0.14f, sz1, RGBA(0, 0, 0, 0), RGBA(0, 0, 0, 120));
     st_wquad(w0, w1, sz0, sz0 + 0.012f, RGBA(140, 146, 160, 120), RGBA(140, 146, 160, 120));
@@ -13618,17 +13630,33 @@ static void st_rail(float side, float ztop, float zmeter, float level, bool rock
             st_bdisc(xc, zc, U * 0.66f, U * Z * 0.66f, -1, 1, RGBA(90, 200, 255, sp_on ? 120 : 80), RGBA(90, 200, 255, 0));
             gfx_blend(BLEND_ALPHA);
         }
-        // a five-pointed star fanned from its middle, on the board
-        float R = U * 0.42f, r_ = R * 0.42f;
-        for (int k = 0; k < 10; k++) {
-            float a0 = 1.5708f + k * 0.6283f, a1 = 1.5708f + (k + 1) * 0.6283f;
-            float ra = k & 1 ? r_ : R, rb = k & 1 ? R : r_;
-            float p[3][2];
-            st_pt(xc, zc, &p[0][0], &p[0][1]);
-            st_pt(xc + cosf(a0) * ra, zc + sinf(a0) * ra * Z, &p[1][0], &p[1][1]);
-            st_pt(xc + cosf(a1) * rb, zc + sinf(a1) * rb * Z, &p[2][0], &p[2][1]);
-            const float q[4][2] = {{p[0][0], p[0][1]}, {p[1][0], p[1][1]}, {p[2][0], p[2][1]}, {p[0][0], p[0][1]}};
-            st_quad(q, c1, c0);
+        // a five-pointed star on the board, cut like a badge: each point a light face and a shaded one, a dark edge
+        // round it; it fills toward its lit colours as Star Power charges, and shines once it's ready
+        float fill = ready ? 1 : level / 0.5f;
+        fill = fill < 0 ? 0 : fill > 1 ? 1 : fill;
+        #define MIXC(A, B, F) RGBA((int)(((A) & 255) + ((int)((B) & 255) - (int)((A) & 255)) * (F)), \
+                                   (int)((((A) >> 8) & 255) + ((int)(((B) >> 8) & 255) - (int)(((A) >> 8) & 255)) * (F)), \
+                                   (int)((((A) >> 16) & 255) + ((int)(((B) >> 16) & 255) - (int)(((A) >> 16) & 255)) * (F)), 255)
+        uint32_t lit_l = ready ? RGBA(240, 253, 255, 255) : RGBA(150, 214, 236, 255), lit_d = ready ? RGBA(120, 206, 246, 255) : RGBA(70, 140, 176, 255);
+        uint32_t face_l = MIXC(RGBA(74, 86, 104, 255), lit_l, fill), face_d = MIXC(RGBA(40, 48, 60, 255), lit_d, fill);
+        #undef MIXC
+        float R = U * 0.5f, r_ = R * 0.42f;
+        float cxs, cys;
+        st_pt(xc, zc, &cxs, &cys);
+        for (int pass = 0; pass < 2; pass++) {
+            float RR = pass ? R : R * 1.14f, rr = pass ? r_ : r_ * 1.14f;
+            for (int k = 0; k < 5; k++) {
+                float at = 1.5708f + k * 1.2566f, al = at - 0.6283f, ar = at + 0.6283f;
+                float tip[2], il[2], ir[2];
+                st_pt(xc + cosf(at) * RR, zc + sinf(at) * RR * Z, &tip[0], &tip[1]);
+                st_pt(xc + cosf(al) * rr, zc + sinf(al) * rr * Z, &il[0], &il[1]);
+                st_pt(xc + cosf(ar) * rr, zc + sinf(ar) * rr * Z, &ir[0], &ir[1]);
+                uint32_t cl = pass ? face_l : RGBA(6, 10, 14, 255), cd = pass ? face_d : RGBA(6, 10, 14, 255);
+                const float q1[4][2] = {{cxs, cys}, {il[0], il[1]}, {tip[0], tip[1]}, {cxs, cys}};
+                const float q2[4][2] = {{cxs, cys}, {tip[0], tip[1]}, {ir[0], ir[1]}, {cxs, cys}};
+                st_quad(q1, cl, cl);
+                st_quad(q2, cd, cd);
+            }
         }
     }
 }

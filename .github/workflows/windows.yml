@@ -227,8 +227,10 @@ jobs:
           export PKG_CONFIG_PATH=
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DGHV_BUILD=$GHV_BUILD -DGHV_WIN_STATIC=ON \
             -DCMAKE_TOOLCHAIN_FILE="$V/scripts/buildsystems/vcpkg.cmake" -DVCPKG_TARGET_TRIPLET=x86-mingw-static \
-            -DVCPKG_CHAINLOAD_TOOLCHAIN_FILE="$V/scripts/toolchains/mingw.cmake" -DCMAKE_SYSTEM_PROCESSOR=x86 \
-            -DCMAKE_RC_COMPILER=i686-w64-mingw32-windres
+            -DCMAKE_SYSTEM_NAME=Windows -DCMAKE_SYSTEM_PROCESSOR=x86 \
+            -DCMAKE_C_COMPILER=i686-w64-mingw32-gcc -DCMAKE_CXX_COMPILER=i686-w64-mingw32-g++ \
+            -DCMAKE_RC_COMPILER=i686-w64-mingw32-windres \
+            -DCMAKE_FIND_ROOT_PATH="$V/installed/x86-mingw-static" -DPKG_CONFIG_EXECUTABLE=/usr/bin/pkg-config
           cmake --build build
           file build/ghvita.exe
           file build/ghvita.exe | grep -q "PE32 executable"

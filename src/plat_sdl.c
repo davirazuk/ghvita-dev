@@ -1627,6 +1627,10 @@ bool plat_poll(Pad * pad)
             for (size_t f = 0; f < sizeof(gf) / sizeof(gf[0]); f++)
                 if (SDL_GameControllerGetButton(gc, gf[f].b) || (dv->press_gc >> gf[f].b & 1))
                     tgt->key_frets |= (uint8_t)(1u << gf[f].lane);
+            if (game_arcade_lanes() == 5 && dv->kind != 1 &&
+                (GB(DPAD_UP) || (dv->press_gc >> SDL_CONTROLLER_BUTTON_DPAD_UP & 1)))
+                tgt->key_frets |= 1u << 2;      // (Arcade 5-Lane: Yellow on D-pad Up too, as the Vita has it - a column of
+                                                // Yellows at nine a second, Stockholm Syndrome's riff, played thumb to thumb)
             if (GB(DPAD_UP) || ly < -20000 || (dv->press_gc >> SDL_CONTROLLER_BUTTON_DPAD_UP & 1))
                 tgt->key_strum |= 8;
             if (GB(DPAD_DOWN) || ly > 20000 || (dv->press_gc >> SDL_CONTROLLER_BUTTON_DPAD_DOWN & 1))
