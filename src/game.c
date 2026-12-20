@@ -10057,16 +10057,30 @@ static bool run_going(int i)
         int m = G.roll_mate ? G.roll_mate[i] : -1;      // a trade roll: either pad keeps it going
         return m >= 0 && m < 6 && G.t - G.pad_t[m] < ROLL_HOLD;
     }
+    // (on buttons a tremolo is kept going by keeping up: a press in the last 0.14 s - about seven a second - not one in
+    // 0.2; the user: the spam sections were "too forgiving". A touch screen keeps its 0.2: a finger on glass is slower)
+    double hold = game_touch_pads ? SPAM_HOLD : 0.14;
     bool struck = false;
+    double newest = -1;
     for (int l = 0; l < 6; l++) {
         if (!(frets & (1 << l)))
             continue;
         double since = G.t - G.pad_t[l];
-        if (since >= SPAM_HOLD && !(G.held & (1 << l)))
+        if (since >= hold && !(G.held & (1 << l)))
             return false;
-        struck |= since < SPAM_HOLD;
+        struck |= since < hold;
+        newest = G.pad_t[l] > newest ? G.pad_t[l] : newest;
     }
-    return struck;
+    if (!struck)
+        return false;
+    // and a press carries two of its gems at most: tapping at half the pace lets every third go
+    static double carried_t = -1;
+    static int carried;
+    if (newest != carried_t)
+        carried_t = newest, carried = 0;
+    if (!game_touch_pads && ++carried > 2)
+        return false;
+    return true;
 }
 
 static void activate_sp(void)
@@ -12976,50 +12990,53 @@ static void draw_song_top(void)
         // outline, its fill pale cyan; the next star's a gold bar glowing; on each a small hourglass marker, not a knob;
         // the time in a light face over at the right, a glowing star and the count by the gold bar)
         const Sprite * glow = atlas_get(res.game, "glow");
-        float bw = 128, bx = SCREEN_W - bw - 92, by0 = lyrics_on_top() ? 76 : 36, bh = 7;
+        // (measured on its footage at one scale with ours: the bars a third as thick as ours were, closer together, the
+        // time and the count in a light face with no shadow, the star by the gold bar's end - the user: "the top right
+        // hud still doesnt do me right")
+        float bw = 124, bx = SCREEN_W - bw - 102, by0 = lyrics_on_top() ? 74 : 34, gap = 19;
         float f = (float)(G.t / len);
         f = f < 0 ? 0 : f > 1 ? 1 : f;
         for (int row = 0; row < 2; row++) {
-            float by = by0 + row * 24, v = row ? (st >= 5 ? 1 : part) : f;
+            float by = by0 + row * gap, v = row ? (st >= 5 ? 1 : part) : f, bh = row ? 4 : 5;
             float mx = bx + bw * v;
-            uint32_t mk = row ? RGBA(255, 226, 120, 255) : RGBA(160, 238, 255, 255);
+            uint32_t mk = row ? RGBA(255, 222, 120, 255) : RGBA(170, 238, 255, 255);
             if (!row) {
                 gfx_blend(BLEND_ADD);
-                gfx_rect(bx - 3, by - 3, bw + 6, bh + 6, RGBA(40, 170, 220, 40));
+                gfx_rect(bx - 2, by - 2, bw + 4, bh + 4, RGBA(40, 170, 220, 34));
                 gfx_blend(BLEND_ALPHA);
-                gfx_rect(bx - 1, by - 1, bw + 2, bh + 2, RGBA(96, 214, 250, 235));
-                gfx_rect(bx, by, bw, bh, RGBA(8, 18, 26, 225));
+                gfx_rect(bx, by, bw, bh, RGBA(90, 210, 248, 230));                   // (the outline: 1 px round a dark well)
+                gfx_rect(bx + 1, by + 1, bw - 2, bh - 2, RGBA(8, 18, 26, 230));
                 if (v > 0)
-                    gfx_rect_grad(bx, by, bw * v, bh, RGBA(200, 246, 255, 255), RGBA(130, 222, 248, 255));
+                    gfx_rect(bx + 1, by + 1, (bw - 2) * v, bh - 2, RGBA(190, 244, 255, 255));
             } else {
-                gfx_rect(bx, by, bw, bh - 1, RGBA(36, 26, 8, 190));
+                gfx_rect(bx, by, bw, bh, RGBA(40, 28, 8, 170));
                 if (v > 0) {
                     gfx_blend(BLEND_ADD);
-                    gfx_rect(bx - 2, by - 2, bw * v + 4, bh + 3, RGBA(230, 150, 30, 46));
+                    gfx_rect(bx - 1, by - 2, bw * v + 2, bh + 4, RGBA(230, 150, 30, 40));
                     gfx_blend(BLEND_ALPHA);
-                    gfx_rect_grad(bx, by, bw * v, bh - 1, RGBA(255, 210, 84, 255), RGBA(232, 150, 32, 255));
+                    gfx_rect_grad(bx, by, bw * v, bh, RGBA(250, 196, 70, 255), RGBA(226, 146, 34, 255));
                 }
             }
             gfx_blend(BLEND_ADD);
-            gfx_sprite(glow, mx - 10, by + bh / 2 - 10, 20, 20, row ? RGBA(255, 200, 80, 80) : RGBA(80, 210, 255, 90));
+            gfx_sprite(glow, mx - 7, by + bh / 2 - 7, 14, 14, row ? RGBA(255, 200, 80, 70) : RGBA(80, 210, 255, 80));
             gfx_blend(BLEND_ALPHA);
-            float my = by + bh / 2, mw = 4.5f;
-            const float t1[4][2] = {{mx - mw, by - 4}, {mx + mw, by - 4}, {mx, my}, {mx, my}};
-            const float t2[4][2] = {{mx, my}, {mx, my}, {mx + mw, by + bh + 4}, {mx - mw, by + bh + 4}};
+            float my = by + bh / 2, mw = 3;
+            const float t1[4][2] = {{mx - mw, by - 3.5f}, {mx + mw, by - 3.5f}, {mx, my}, {mx, my}};
+            const float t2[4][2] = {{mx, my}, {mx, my}, {mx + mw, by + bh + 3.5f}, {mx - mw, by + bh + 3.5f}};
             st_quad(t1, mk, mk);
             st_quad(t2, mk, mk);
         }
         int left = (int)(len - (G.t > 0 ? G.t : 0) + 0.5);
         char tl[16];
         snprintf(tl, sizeof(tl), "%02d:%02d", left / 60, left % 60);
-        font_draw_shadow(res.ui, tl, bx + bw + 16, by0 - 12, 19, RGBA(226, 232, 240, 255), ALIGN_LEFT);
-        float sx = bx + bw + 10, sy = by0 + 24 + bh / 2;
+        font_draw(res.ui, tl, bx + bw + 13, by0 - 14, 15, RGBA(226, 230, 236, 240), ALIGN_LEFT);
+        float sx = bx + bw + 7, sy = by0 + gap + 2;
         gfx_blend(BLEND_ADD);
-        gfx_sprite(glow, sx - 4, sy - 18, 36, 36, RGBA(255, 190, 60, 70));
+        gfx_sprite(glow, sx - 6, sy - 18, 36, 36, RGBA(255, 190, 60, 90));
         gfx_blend(BLEND_ALPHA);
-        gfx_sprite(atlas_get(res.hud, st >= 6 ? "hud_star_gold" : "hud_star_on"), sx, sy - 13, 26, 26, WHITE);
+        gfx_sprite(atlas_get(res.hud, st >= 6 ? "hud_star_gold" : "hud_star_on"), sx, sy - 12, 24, 24, WHITE);
         snprintf(tl, sizeof(tl), "%d", st > 5 ? 5 : st);
-        font_draw_shadow(res.ui, tl, sx + 40, sy - 15, 26, RGBA(236, 240, 246, 255), ALIGN_LEFT);
+        font_draw(res.ui, tl, sx + 42, sy - 14, 26, RGBA(232, 236, 242, 245), ALIGN_LEFT);
     }
     draw_run_goal();
     draw_run_items();

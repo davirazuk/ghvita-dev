@@ -2867,3 +2867,8 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
   the other hand (mirror key, else that hand's other key, never the next note's key). GHV_ARCNOALT turns it off. Threshold
   100 ms on Hard and Expert: the user picked the "middle ground" (only past ~10 a second).
 - Pause frame fits its rows and pops in; results use the menus' frame, rows slide in, FULL COMBO! lands with a sweep.
+- Top-right (Stage Tour HUD) re-measured against the footage at one scale: bars 5/4 px, 19 apart, light text with no
+  shadow, the star by the gold bar's end.
+- Tremolos/trills on buttons (!game_touch_pads): run_going needs a press in the last 0.14 s (touch keeps SPAM_HOLD 0.2)
+  and one press carries two gems at most. The user: random stray presses were fine as they were - the "spam" sections
+  were the forgiving part.
