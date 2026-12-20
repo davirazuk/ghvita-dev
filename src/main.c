@@ -1332,8 +1332,14 @@ static void title_screen(void)
 #ifdef __EMSCRIPTEN__
     game_draw_title_band();         // the Stage Dive band standing on the title screen
 #endif
-    res_title_art();
     float a = 0.8f + 0.2f * sinf((float)now_s * 4);   // breathes, never fades out
+    if (ui_new() && !(touch_only && plat_menu_band(&(float){0}, &(float){0}) > 0)) {
+        res_title_new(0.6f + 0.4f * (0.5f + 0.5f * sinf((float)now_s * 3)),
+                      touch_only ? "TAP TO ROCK" : kb_prompts() ? "PRESS ENTER TO ROCK" : "PRESS X TO ROCK");
+        gfx_end();
+        return;
+    }
+    res_title_art();
     gfx_rect_grad(0, 420, SCREEN_W, 90, RGBA(0, 0, 0, 0), RGBA(0, 0, 0, 210));
     // a phone held upright: the logo's half of the picture, as big as the width lets it be, the words under the logo
     float bx, bw;

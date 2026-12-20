@@ -2921,3 +2921,8 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
   kept converting disc songs first - use GHV_NODISCFIND and a data dir without disc/ and a pre-made library).
 - GET READY READY step: "Play in Arcade" (LI_ARCADE, arcade_once resets on S_SONGS); Arcade plays count for the daily.
 - Tour never deals Sudden Death (rdebuff[5] is Hard Rock; Stage Legend's text). Modifiers' Sudden death stays.
+- res_venue_preview: 4-slot LRU, names 48 bytes (16 cut "recordstore_blur" short: it never matched, the JPEG read
+  and decoded every frame of every menu - the Vita menus' crawl). Other name caches widened to 48 too.
+- disc_band_dir() caches its answer (it fopen'd band.txt per call, ~200/s in menus); band_dir_stale after drop/import.
+- Finding per-frame file opens: an LD_PRELOAD fopen logger (scratch shim fo.c) - no strace on this machine.
+- New-style title and loading (res_title_new): the blurred stage, the logo, the menus' navy foot, display face.

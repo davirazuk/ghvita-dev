@@ -4798,7 +4798,18 @@ static bool build_rocker(Disc * d, const BWho * w, const char * dir, BSke ske[4]
 
 const char * disc_band_dir(void)
 {
-    static char dir[600];
+    // found once, kept (it opened band.txt to see, each time it was asked - 200 times in a second of menus, for every
+    // texture of a rocker, each an open on the Vita's SD card); not found, looked for again at most every 5 s (an
+    // import making it)
+    static char dir[600], found[600];
+    static double last_miss = -100;
+    if (band_dir_stale)
+        found[0] = 0, last_miss = -100, band_dir_stale = false;
+    if (found[0])
+        return found;
+    double now = plat_now_us() / 1e6;
+    if (now - last_miss < 5)
+        return NULL;
     // data is a player's own import; assets is the World Tour bake shipped in the release. Both are real.
     const char * dirs[2] = { plat_data_dir(), plat_asset_dir() };
     for (int i = 0; i < 2; i++) {
@@ -4811,9 +4822,11 @@ const char * disc_band_dir(void)
         FILE * f = fopen(done, "r");
         if (f) {
             fclose(f);
-            return dir;
+            snprintf(found, sizeof(found), "%s", dir);
+            return found;
         }
     }
+    last_miss = now;
     return NULL;
 }
 

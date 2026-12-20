@@ -141,10 +141,71 @@ const char * res_tip(bool next)
     return tips[tip_at];
 }
 
+// the new menus' look for the title and the loading (the user: "the first menus before the main menu and loading screen
+// need visual changes to match the selected style"): the stage out of focus behind, dimmed, the logo, and a frame along
+// the foot - the menus' navy and hairline, their condensed capitals, a gold tick
+static Tex * res_venue_preview_(const char * zone);
+static bool new_look(void)
+{
+    return cfg.ui_style == 2;
+}
+
+void res_title_new(float pulse, const char * prompt)
+{
+    Tex * v = res_venue_preview_("recordstore_blur");
+    if (v)
+        gfx_sprite(&(Sprite){v, 0, 0, 1, 1, 960, 544}, 0, 0, SCREEN_W, SCREEN_H, RGBA(150, 146, 156, 255));
+    else
+        res_title_art();
+    gfx_rect_grad(0, 0, SCREEN_W, 200, RGBA(0, 0, 0, 120), RGBA(0, 0, 0, 0));
+    gfx_rect_grad(0, 300, SCREEN_W, SCREEN_H - 300, RGBA(0, 0, 0, 0), RGBA(0, 0, 0, 200));
+    if (res.logo) {
+        // the logo big in the middle, a soft dark halo behind it so it stands off the stage
+        if (res.game) {
+            gfx_sprite(atlas_get(res.game, "glow"), SCREEN_W / 2 - 330, 30, 660, 380, RGBA(0, 0, 0, 120));
+        }
+        gfx_sprite(&(Sprite){res.logo, 0, 0, 1, 1, 512, 330}, SCREEN_W / 2 - 230, 52, 460, 296, WHITE);
+    }
+    // the foot: the menus' frame
+    gfx_rect(0, 404, SCREEN_W, 1, RGBA(52, 60, 78, 255));
+    gfx_rect(0, 405, SCREEN_W, SCREEN_H - 405, RGBA(13, 16, 23, 214));
+    if (prompt) {
+        const Font * f = res.display ? res.display : res.ui;
+        float w = f ? font_width(f, prompt, 34) : 0;
+        int a = (int)(255 * pulse);
+        gfx_rect(SCREEN_W / 2 - w / 2 - 22, 448, 3, 26, RGBA(255, 186, 64, a));
+        gfx_rect(SCREEN_W / 2 + w / 2 + 19, 448, 3, 26, RGBA(255, 186, 64, a));
+        if (f)
+            font_draw(f, prompt, SCREEN_W / 2, 443, 34, RGBA(245, 247, 255, a), ALIGN_CENTER);
+    }
+}
+
 void res_loading(float done, const char * text)
 {
     gfx_begin(0, 0, 0);
     gfx_2d();
+    if (new_look()) {
+        res_title_new(1, NULL);
+        const Font * f = res.display ? res.display : res.ui;
+        if (f)
+            font_draw(f, text, SCREEN_W / 2, 424, 26, RGBA(245, 247, 255, 255), ALIGN_CENTER);
+        // a thin track in the frame's hairline colour, the fill the menus' gold, its head glowing
+        float w = 360, x = (SCREEN_W - w) / 2, y = 462, k = done < 0 ? 0 : done > 1 ? 1 : done;
+        gfx_rect(x, y, w, 4, RGBA(40, 46, 60, 255));
+        if (k > 0.01f) {
+            gfx_rect_grad(x, y, w * k, 4, RGBA(255, 206, 110, 255), RGBA(230, 150, 40, 255));
+            if (res.game) {
+                gfx_blend(BLEND_ADD);
+                gfx_sprite(atlas_get(res.game, "glow"), x + w * k - 12, y - 10, 24, 24, RGBA(255, 200, 100, 130));
+                gfx_blend(BLEND_ALPHA);
+            }
+        }
+        if (res.ui)
+            font_draw(res.ui, res_tip(false), SCREEN_W / 2, 484, 16, RGBA(206, 168, 112, 235), ALIGN_CENTER);
+        gfx_end();
+        plat_present();
+        return;
+    }
     res_title_art();
     gfx_rect_grad(0, 420, SCREEN_W, 90, RGBA(0, 0, 0, 0), RGBA(0, 0, 0, 210));
     if (res.title)
@@ -578,25 +639,45 @@ Tex * res_highway_preview(const char * name)
 }
 
 // the Options' look at a venue: its own copy, apart from the one a paused song is drawing
+static Tex * res_venue_preview_(const char * zone)
+{
+    return res_venue_preview(zone);
+}
+
 Tex * res_venue_preview(const char * zone)
 {
-    static Tex * tex;
-    static char loaded[16];
-    if (tex && strcmp(loaded, zone) == 0)
-        return tex;
-    tex_free(tex);
+    // four kept, the least lately asked for going (the menus' back, GET READY's stage, the song's venue: each was
+    // the one slot's in turn). Its name had 16 bytes - "recordstore_blur" and its end never fitted, so it never
+    // matched: the JPEG was read off the card and decoded again every frame of every menu (on a Vita, the menus'
+    // crawl - the user: "the menus on the vita take long to load")
+    enum { SLOTS = 4 };
+    static Tex * tex[SLOTS];
+    static char name[SLOTS][48];
+    static uint32_t used[SLOTS], clock_;
+    clock_++;
+    for (int i = 0; i < SLOTS; i++)
+        if (tex[i] && !strcmp(name[i], zone)) {
+            used[i] = clock_;
+            return tex[i];
+        }
+    int v = 0;
+    for (int i = 1; i < SLOTS; i++)
+        if (used[i] < used[v])
+            v = i;
+    tex_free(tex[v]);
     char path[96];
     snprintf(path, sizeof(path), "venues/%s.jpg", zone);
-    tex = load_tex(path, 0);
-    snprintf(loaded, sizeof(loaded), "%s", zone);
-    return tex;
+    tex[v] = load_tex(path, 0);
+    snprintf(name[v], sizeof(name[v]), "%s", zone);
+    used[v] = clock_;
+    return tex[v];
 }
 
 // the venue out of focus (tools/venue_blur.py), behind a close shot of the 3D band; NULL: none
 Tex * res_venue_blur(const char * zone)
 {
     static Tex * tex;
-    static char loaded[16];
+    static char loaded[48];
     if (!zone) {
         tex_free(tex);
         tex = NULL;
@@ -616,7 +697,7 @@ Tex * res_venue_blur(const char * zone)
 bool res_venue(const char * zone, Tex ** stage, Tex ** lights)
 {
     static Tex * base, * glow;
-    static char loaded[16];
+    static char loaded[48];
     if (!base || strcmp(loaded, zone) != 0) {
         tex_free(base);
         tex_free(glow);
@@ -650,7 +731,7 @@ bool res_venue(const char * zone, Tex ** stage, Tex ** lights)
 bool res_venue_shot(const char * zone, int shot, Tex ** stage, Tex ** lights)
 {
     static Tex * base[VENUE_SHOTS], * glow[VENUE_SHOTS];
-    static char loaded[VENUE_SHOTS][16];
+    static char loaded[VENUE_SHOTS][48];
     *stage = *lights = NULL;
     if (shot < 1 || shot >= VENUE_SHOTS)
         return false;
@@ -782,6 +863,10 @@ static Band3D * band3d_cached(Band3D * model[4], char names[4][BAND_NAME], int h
                                                     : NULL;
         else
             model[role] = band3d_load(name, hue);
+#ifndef __vita__
+        if (getenv("GHV_B3DLOG"))
+            fprintf(stderr, "b3dload role %d %s hue %d (was %s %d)\n", role, name, hue, names[role], hues[role]);
+#endif
         snprintf(names[role], sizeof(names[role]), "%s", name);
         hues[role] = hue;
     }

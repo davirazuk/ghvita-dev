@@ -1857,6 +1857,8 @@ static int bake_version(FILE * f)
 // the Vita reads the bake in place (bakefs.c): an earlier build's unpacked copy in data/disc is the same art a second
 // time (and, being looked in first, would hide a newer bake) - gone once the bake is as new. What a player's own
 // import made later than the bake stays. The disc songs' list (songs.txt, songsrc/) is kept either way
+static bool band_dir_stale;         // disc_band_dir's: the copy on the card changed (dropped, imported) - look again
+
 static void drop_unpacked_copy(void)
 {
     char sp[600];
@@ -1886,6 +1888,7 @@ static void drop_unpacked_copy(void)
         dl_remove_tree(d);
     }
     remove(sp);
+    band_dir_stale = true;
     plat_log("disc: the unpacked copy (import %d) removed: the bake (import %d) is read in place", have, bake);
 }
 
@@ -2148,6 +2151,7 @@ bool disc_import(const char * iso, void (*progress)(float done, const char * wha
     }
     // and the band (World Tour's rockers, their instruments, their loops)
     bool band = getenv("GHV_DISC_NOBAND") ? false : disc_band_import(&d, progress);
+    band_dir_stale = true;
     disc_close(&d);
     if (made) {
         char done[600];

@@ -619,7 +619,7 @@ static bool band_sheet_there(int i)
 
 // the last song's venue, kept for the next song in the same place
 static Venue3D * kept_venue;
-static char kept_venue_zone[16];
+static char kept_venue_zone[48];
 
 // the last song's venue and band let go (the menus' own 3D needs the memory: on the Vita, coming back from a song to
 // the song list with World Tour's menu stage loading on top of the song's venue and band ran it out of memory)
@@ -760,7 +760,7 @@ void game_force_venue(const char * zone)
 // The model is let go again: the song plays on the pictures
 static Tex * pic_tex[VENUE_SHOTS], * pic_glow[VENUE_SHOTS];
 static float pic_marks[VENUE_SHOTS][4][3];
-static char pic_zone[16];
+static char pic_zone[48];
 static int pic_n;
 
 static Band3DDraw disc_cam_draw(const DiscCam * c)
