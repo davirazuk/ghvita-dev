@@ -47,7 +47,8 @@
 #include "audio.h"
 #include "dl.h"
 #include "plat.h"
-#include "songs.h"          // cfg: the keyboard's remappable keys
+#include "songs.h"
+#include "game.h"          // game_arcade_lanes: Arcade 4-Lane's own pad layout          // cfg: the keyboard's remappable keys
 #ifdef __ANDROID__
 #include <jni.h>
 #endif
@@ -1592,7 +1593,25 @@ bool plat_poll(Pad * pad)
             tgt->buttons |= BTN_START;
         if (GB(BACK))
             tgt->buttons |= BTN_SELECT;
-        if (song_keys) {
+        if (song_keys && game_arcade_lanes() == 4 && dv->kind != 1) {
+            // Arcade 4-Lane on a pad: two hands, a lane each finger, as the Vita has it - D-pad Left and Up for green
+            // and red, Triangle (Y) and Circle (B) for blue and orange; or the shoulders, L1 L2 R2 R1 in the same
+            // order. Star Power on Cross (A) or Back (the user: "proper arcade mode 4lane keybinds on controller" -
+            // they were A B X and LB, three face buttons and a shoulder)
+            int16_t lt = SDL_GameControllerGetAxis(gc, SDL_CONTROLLER_AXIS_TRIGGERLEFT), rt = SDL_GameControllerGetAxis(gc, SDL_CONTROLLER_AXIS_TRIGGERRIGHT);
+#define GP(b) (GB(b) || (dv->press_gc >> SDL_CONTROLLER_BUTTON_##b & 1))
+            if (GP(DPAD_LEFT) || GP(LEFTSHOULDER))
+                tgt->key_frets |= 1u << 0;
+            if (GP(DPAD_UP) || lt > 16000)
+                tgt->key_frets |= 1u << 1;
+            if (GP(Y) || rt > 16000)
+                tgt->key_frets |= 1u << 3;
+            if (GP(B) || GP(RIGHTSHOULDER))
+                tgt->key_frets |= 1u << 4;
+            if (GP(A))
+                tgt->buttons |= BTN_SELECT;
+#undef GP
+        } else if (song_keys) {
             static const struct { SDL_GameControllerButton b; int lane; } gf[] = {
                 {SDL_CONTROLLER_BUTTON_A, 0}, {SDL_CONTROLLER_BUTTON_B, 1}, {SDL_CONTROLLER_BUTTON_Y, 2},
                 {SDL_CONTROLLER_BUTTON_X, 3}, {SDL_CONTROLLER_BUTTON_LEFTSHOULDER, 4}};

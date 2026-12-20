@@ -2893,3 +2893,4 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
   slots. In a song plat_players = the lobby's seats (it was 2: players 3 and 4 read as no one).
 - Vita: log_prev.txt keeps the last run's log; audio_song_time lets the picture run on past a 0.5 s sound stall
   (logged "the sound stalled") instead of the song freezing till a fail.
+- Arcade 4-Lane on a pad (plat_sdl gc path): green D-pad Left / L1, red D-pad Up / L2, blue Y / R2, orange B / R1; Star Power A or Back.
