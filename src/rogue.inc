@@ -40,7 +40,7 @@ static const struct {
     {"Second Wind", "mid-song, from the pause menu: the crowd back at full", 14},
 };
 static const char * const rdebuff[RD_COUNT] = {"Hyperspeed", "Hard Rock meter", "Lefty flip", "Vanishing notes", "Fast song (110%)",
-                                               "Sudden Death"};
+                                               "Hard Rock meter"};     // (was Sudden Death: a saved run's plays as Hard Rock)
 static const char * const rsize_name[4] = {"Debut Act (easy)", "Skilled (normal)", "Professional (hard)", "Stage Legend (brutal)"};
 
 static struct {
@@ -233,7 +233,7 @@ static void run_deal(void)
     for (int k = 0; k < run.ndebuff; k++) {
         int d;
         do
-            d = (int)(run_rand() % (run.size >= 2 || run.set >= 3 ? RD_COUNT : RD_COUNT - 1));   // (Sudden Death: later, harder)
+            d = (int)(run_rand() % (RD_COUNT - 1));     // (never Sudden Death: the user, "sudden death is evil" - out of the Tour)
         while ((k > 0 && d == run.debuff[0]) || (k > 1 && d == run.debuff[1]));
         run.debuff[k] = d;
     }
@@ -343,7 +343,7 @@ static void run_apply(void)
         case 2: cfg.lefty = !cfg.lefty; break;
         case 3: cfg.vanish = true; break;
         case 4: cfg.song_speed = 110; break;
-        default: cfg.sudden_death = true; break;
+        default: cfg.hard_rock = true; break;     // (a saved run's old Sudden Death: Hard Rock instead)
         }
 }
 
@@ -960,7 +960,7 @@ static void rogue_screen(void)
         static const char * const size_what[4] = {"The crowd's patient, goals are easy, an Encore Shield to start",
                                                   "Bosses bring a debuff, the crowd turns 15% faster",
                                                   "Every song a debuff, bosses two, the crowd 30% faster",
-                                                  "Bosses three debuffs, Sudden Death from the start, the crowd 50% faster"};
+                                                  "Bosses three debuffs, the crowd 50% faster"};
         static const char * const step_name[4] = {"Challenge", "Instrument", "Difficulty", "Signature"};
         // the steps across the top of the left column
         for (int k = 0; k < 4; k++) {

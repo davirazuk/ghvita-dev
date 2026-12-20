@@ -2914,3 +2914,4 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
 - Arcade 5-Lane on a PC pad: Yellow on D-pad Up too (the Vita has Up+Triangle). Stockholm Syndrome 5-Lane Expert:
   1918 notes, 954 Yellow repeats at 100-125 ms - played thumb to thumb. GHV_HUMAN=off,jitter,seed: 25 ms FC,
   45 ms 1915/1918, 70 ms 1829.
+- Fret hand travel: d3.hands.fret = 1.5 * (hand_fret/1.7) - the neck's 0..3 scale; clean to 2.2 with arm fixes on (0.25 had it stuck by the nut).

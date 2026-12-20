@@ -6005,7 +6005,9 @@ static void draw_band(double beat)
                 // they randomly go to the bottom of the fretboard, also when at the bottom their hands break" - past
                 // about 0.3 the hand sits in front of the fretboard with its wrist and wristband behind the neck, cut
                 // through it; the aim ran to 1.7 with the high lanes, orange's lift and solos)
-                d3.hands.fret = 0.25f * (bp->hand_fret < 0 ? 0 : bp->hand_fret > 1.7f ? 1 : bp->hand_fret / 1.7f);
+                d3.hands.fret = 1.5f * (bp->hand_fret < 0 ? 0 : bp->hand_fret > 1.7f ? 1 : bp->hand_fret / 1.7f);   // (the neck's 0..3: up
+                // to its middle and past. 0.25 had it stuck by the nut - "the guitarist is way too stuck on the top of the
+                // fretboard"; the hands broke down the neck only while a guitarist's arm fixes were off - Pandora's were)
 #ifndef __vita__
                 if (getenv("GHV_FRET"))         // tests: the fret hand held at this place along the neck (0..3)
                     d3.hands.fret = (float)atof(getenv("GHV_FRET"));
