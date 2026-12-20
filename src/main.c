@@ -12033,8 +12033,13 @@ static void controllers_screen(void)
     static const char * const what[CB_COUNT] = {"Press GREEN", "Press RED", "Press YELLOW", "Press BLUE", "Press ORANGE",
                                                 "Strum DOWN", "Strum UP", "Star Power: its button, or tilt the neck up",
                                                 "Push the whammy bar down", "Press START"};
-    static const char * const pad_what[9] = {"Map GREEN lane", "Map RED lane", "Map YELLOW lane", "Map BLUE lane", "Map ORANGE lane",
-                                               "Map STRUM / menu UP", "Map STRUM / menu DOWN", "Map START", "Map STAR POWER / SELECT"};
+    static const char * const pad_what[19] = {
+        "Map GREEN lane", "Map RED lane", "Map YELLOW lane", "Map BLUE lane", "Map ORANGE lane",
+        "Map menu UP", "Map menu DOWN", "Map menu LEFT", "Map menu RIGHT",
+        "Map CROSS / Confirm", "Map CIRCLE / Back", "Map SQUARE", "Map TRIANGLE",
+        "Map L / shoulder", "Map R / shoulder", "Map START", "Map SELECT / Star Power",
+        "Map Strum UP", "Map Strum DOWN"
+    };
     static const uint32_t colour[CB_COUNT] = {RGBA(60, 220, 70, 255), RGBA(240, 60, 50, 255), RGBA(255, 220, 40, 255),
                                               RGBA(60, 120, 255, 255), RGBA(255, 150, 40, 255), RGBA(230, 230, 230, 255),
                                               RGBA(230, 230, 230, 255), RGBA(110, 200, 255, 255), RGBA(230, 230, 230, 255),
@@ -12062,7 +12067,7 @@ static void controllers_screen(void)
             ct_step++;
             ct_step_t = now_s;
         }
-        int ct_count = ct_pad_mode ? 9 : CB_COUNT;
+        int ct_count = ct_pad_mode ? 19 : CB_COUNT;
         if (stop || ct_step >= ct_count) {
             if (ct_step >= ct_count) {
                 plat_ctrl_save();
@@ -12118,7 +12123,7 @@ static void controllers_screen(void)
     panel(60, 100, 840, 360);
     if (ct_dev >= 0) {
         font_draw_fit(res.ui, plat_ctrl_name(ct_dev), SCREEN_W / 2, 118, 26, 780, RGBA(255, 220, 140, 255), ALIGN_CENTER);
-        int ct_count = ct_pad_mode ? 9 : CB_COUNT;
+        int ct_count = ct_pad_mode ? 19 : CB_COUNT;
         int st = ct_step < ct_count ? ct_step : ct_count - 1;
         float pulse = 0.75f + 0.25f * sinf((float)now_s * 6);
         const char * label = ct_pad_mode ? pad_what[st] : what[st];

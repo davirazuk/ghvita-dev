@@ -335,7 +335,7 @@ typedef struct {
     int kind;
     bool bound;
     Bind map[CB_COUNT];
-    Bind pad_map[9];                    // pads: Green/Red/Yellow/Blue/Orange + D-pad/Start/Select/Star custom targets
+    Bind pad_map[19];                   // 5 lanes, up/down/left/right, Cross/Circle/Square/Triangle, L/R, Start/Select, Star
     bool pad_bound;
     // a press that came and went between two frames (a guitar's strum is quicker than a frame, and the poll below only
     // sees what's still held): the events kept it, and the poll counts it once
@@ -354,7 +354,7 @@ static SDL_Joystick * vjoy;         // tests (GHV_VJOY): a virtual joystick the 
 static int ndev;
 static bool ctrl_quiet;
 static int ctrl_new = -1;
-static struct { char guid[40], name[64]; Bind map[CB_COUNT]; Bind pad_map[9]; bool pad_bound; } saved[32];
+static struct { char guid[40], name[64]; Bind map[CB_COUNT]; Bind pad_map[19]; bool pad_bound; } saved[32];
 static int nsaved;
 static const char * const cb_names[CB_COUNT] = {"green", "red", "yellow", "blue", "orange", "down", "up", "star", "whammy", "start"};
 
@@ -364,6 +364,11 @@ static bool bind_parse(const char * t, Bind * b)
     memset(b, 0, sizeof(*b));
     int i, r = 0, n = 0;
     char c;
+    if (sscanf(t, "gc%d%n", &i, &n) == 1 && i >= 0 && i < 32) {
+        b->kind = 4;
+        b->idx = (uint8_t)i;
+        return true;
+    }
     if (sscanf(t, "b%d%n", &i, &n) == 1 && i >= 0 && i < 255) {
         b->kind = 1;
         b->idx = (uint8_t)i;
@@ -393,6 +398,8 @@ static void bind_text(const Bind * b, char * out, int size)
         snprintf(out, size, "h%d%c", b->idx, b->dir & SDL_HAT_UP ? 'u' : b->dir & SDL_HAT_DOWN ? 'd' : b->dir & SDL_HAT_LEFT ? 'l' : 'r');
     else if (b->kind == 3)
         snprintf(out, size, "a%d%c@%d", b->idx, b->dir == 1 ? '+' : b->dir == 2 ? '-' : '~', b->rest);
+    else if (b->kind == 4)
+        snprintf(out, size, "gc%d", b->idx);
     else
         snprintf(out, size, "-");
 }
@@ -401,6 +408,8 @@ static void bind_text(const Bind * b, char * out, int size)
 static float bind_amount(const Dev * d, const Bind * b)
 {
     switch (b->kind) {
+    case 4:
+        return d->gc ? (SDL_GameControllerGetButton(d->gc, (SDL_GameControllerButton)b->idx) ? 1 : 0) : 0;
     case 1:
         return SDL_JoystickGetButton(d->js, b->idx) ? 1 : 0;
     case 2:
@@ -448,10 +457,12 @@ static void ctrl_load(void)
                 for (int k = 0; k < CB_COUNT; k++)
                     if (!strcmp(tok, cb_names[k]))
                         bind_parse(eq + 1, &saved[nsaved].map[k]);
-                if (!strncmp(tok, "pad", 3) && atoi(tok + 3) >= 0 && atoi(tok + 3) < 9) {
+                if (!strncmp(tok, "pad", 3) && atoi(tok + 3) >= 0 && atoi(tok + 3) < 19) {
                     int p = atoi(tok + 3);
                     if (bind_parse(eq + 1, &saved[nsaved].pad_map[p]))
                         saved[nsaved].pad_bound = true;
+                    else
+                        memset(&saved[nsaved].pad_map[p], 0, sizeof(saved[nsaved].pad_map[p]));
                 }
             }
             tok = strtok(NULL, " \r\n");
@@ -470,8 +481,7 @@ void plat_ctrl_save(void)
         while (k < nsaved && strcmp(saved[k].guid, devs[i].guid))
             k++;
         if (!devs[i].bound && !devs[i].pad_bound) {
-            if (k < nsaved)
-                saved[k] = saved[--nsaved];         // its set-up forgotten
+            // Forgetting one controller must not delete mappings for another device sharing the same record slot.
             continue;
         }
         if (k == nsaved) {
@@ -501,7 +511,7 @@ void plat_ctrl_save(void)
             fprintf(f, "%s=%s ", cb_names[b], t);
         }
         if (saved[k].pad_bound)
-            for (int b = 0; b < 9; b++) {
+            for (int b = 0; b < 19; b++) {
                 char t[32];
                 if (!saved[k].pad_map[b].kind)
                     continue;
@@ -594,14 +604,14 @@ static void dev_add(int index)
     // (a gamepad SDL knows plays as a pad, its own layout, whatever was once set up for it: set up in the guitar's
     // screen it was taken for a guitar - the guitar's prompts, the frets on its triggers - the user: "its detecting my
     // controller as guitar". A guitar keeps its set-up)
-    bool pad_known = d->gc && d->kind == 0;
-    for (int k = 0; k < nsaved && (d->kind != 0 || !pad_known); k++)
+    for (int k = 0; k < nsaved; k++)
         if (!strcmp(saved[k].guid, d->guid)) {
             memcpy(d->map, saved[k].map, sizeof(d->map));
             d->bound = d->kind != 0;
             if (saved[k].pad_bound && d->gc) {
                 memcpy(d->pad_map, saved[k].pad_map, sizeof(d->pad_map));
                 d->pad_bound = true;
+                plat_log("controller: %s loaded pad remap", d->name);
             }
         }
     if (!d->bound) {
@@ -850,16 +860,53 @@ int plat_ctrl_new(void)
 void plat_pad_capture_reset(int dev)
 {
     plat_ctrl_capture_reset(dev);
+    if (dev >= 0 && dev < ndev) {
+        devs[dev].press_gc = 0;
+        devs[dev].press_btn = 0;
+        memset(devs[dev].press_hat, 0, sizeof(devs[dev].press_hat));
+    }
 }
 
 bool plat_pad_capture(int dev, char * what, int size)
 {
+    if (dev < 0 || dev >= ndev)
+        return false;
+    Dev * d = &devs[dev];
+    if (!d->gc)
+        return plat_ctrl_capture(dev, what, size);
+    static uint32_t pad_capture_seen[MAX_DEV];
+    static double pad_capture_at[MAX_DEV];
+    int slot = (int)(d - devs);
+    double now = SDL_GetTicks() / 1000.0;
+    if (now - pad_capture_at[slot] < 0.20)
+        return false;
+    static const SDL_GameControllerButton buttons[] = {
+        SDL_CONTROLLER_BUTTON_A, SDL_CONTROLLER_BUTTON_B, SDL_CONTROLLER_BUTTON_X, SDL_CONTROLLER_BUTTON_Y,
+        SDL_CONTROLLER_BUTTON_BACK, SDL_CONTROLLER_BUTTON_GUIDE, SDL_CONTROLLER_BUTTON_START,
+        SDL_CONTROLLER_BUTTON_LEFTSHOULDER, SDL_CONTROLLER_BUTTON_RIGHTSHOULDER,
+        SDL_CONTROLLER_BUTTON_DPAD_UP, SDL_CONTROLLER_BUTTON_DPAD_DOWN,
+        SDL_CONTROLLER_BUTTON_DPAD_LEFT, SDL_CONTROLLER_BUTTON_DPAD_RIGHT
+    };
+    for (size_t k = 0; k < sizeof(buttons) / sizeof(buttons[0]); k++) {
+        SDL_GameControllerButton b = buttons[k];
+        uint32_t bit = 1u << b;
+        bool held = SDL_GameControllerGetButton(d->gc, b) != 0;
+        if (held && !(pad_capture_seen[slot] & bit)) {
+            pad_capture_seen[slot] |= bit;
+            pad_capture_at[slot] = SDL_GetTicks() / 1000.0;
+            snprintf(what, size, "gc%d", (int)b);
+            d->press_gc &= ~bit;
+            return true;
+        }
+        if (!held)
+            pad_capture_seen[slot] &= ~bit;
+    }
     return plat_ctrl_capture(dev, what, size);
 }
 
 void plat_pad_set(int dev, int lane, const char * what)
 {
-    if (dev < 0 || dev >= ndev || lane < 0 || lane >= 9)
+    if (dev < 0 || dev >= ndev || lane < 0 || lane >= 19)
         return;
     if (what && bind_parse(what, &devs[dev].pad_map[lane]))
         devs[dev].pad_bound = true;
@@ -1667,21 +1714,41 @@ bool plat_poll(Pad * pad)
         }
         SDL_GameController * gc = dv->gc;
         if (dv->pad_bound && dv->gc) {
+            bool any_lane = false;
             for (int lane = 0; lane < 5; lane++) {
                 Bind wb = dv->pad_map[lane];
-                if (bind_amount(dv, &wb) > 0.5f)
-                    tgt->key_frets |= (uint8_t)(1u << lane);
-            }
-            for (int b = 5; b < 9; b++) {
-                Bind wb = dv->pad_map[b];
                 if (bind_amount(dv, &wb) > 0.5f) {
-                    if (b == 5) tgt->key_strum |= 8;
-                    else if (b == 6) tgt->key_strum |= 16;
-                    else if (b == 7) tgt->buttons |= BTN_START;
-                    else if (b == 8) tgt->buttons |= BTN_SELECT;
+                    tgt->key_frets |= (uint8_t)(1u << lane);
+                    any_lane = true;
                 }
             }
-            continue;
+            // A partial remap keeps the default pad for every target that was skipped. This prevents a capture
+            // like "Map Green only, skip everything else" from disabling the normal buttons entirely.
+            if (!any_lane && !dv->pad_map[0].kind && !dv->pad_map[1].kind && !dv->pad_map[2].kind &&
+                !dv->pad_map[3].kind && !dv->pad_map[4].kind)
+                dv->pad_bound = false;
+            else {
+                for (int b = 5; b < 19; b++) {
+                    Bind wb = dv->pad_map[b];
+                    if (bind_amount(dv, &wb) <= 0.5f)
+                        continue;
+                    if (b == 5) tgt->buttons |= BTN_UP;
+                    else if (b == 6) tgt->buttons |= BTN_DOWN;
+                    else if (b == 7) tgt->buttons |= BTN_LEFT;
+                    else if (b == 8) tgt->buttons |= BTN_RIGHT;
+                    else if (b == 9) tgt->buttons |= BTN_CROSS;
+                    else if (b == 10) tgt->buttons |= BTN_CIRCLE;
+                    else if (b == 11) tgt->buttons |= BTN_SQUARE;
+                    else if (b == 12) tgt->buttons |= BTN_TRIANGLE;
+                    else if (b == 13) tgt->buttons |= BTN_L;
+                    else if (b == 14) tgt->buttons |= BTN_R;
+                    else if (b == 15) tgt->buttons |= BTN_START;
+                    else if (b == 16) tgt->buttons |= BTN_SELECT;
+                    else if (b == 17) tgt->key_strum |= 8;
+                    else if (b == 18) tgt->key_strum |= 16;
+                }
+                continue;
+            }
         }
 #define GB(b) SDL_GameControllerGetButton(gc, SDL_CONTROLLER_BUTTON_##b)
         int16_t lx = SDL_GameControllerGetAxis(gc, SDL_CONTROLLER_AXIS_LEFTX), ly = SDL_GameControllerGetAxis(gc, SDL_CONTROLLER_AXIS_LEFTY);

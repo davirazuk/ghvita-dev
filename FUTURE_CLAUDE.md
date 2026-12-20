@@ -2966,3 +2966,8 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
 - Replaced the incorrect pad-blocking behavior with a separate Pad Remap editor. Pressing Cross on a normal GameController now captures its lane fret buttons, strum/menu up/down, Start and Select/Star controls.
 - Pad presets are stored separately in `controllers.txt` as `pad0..pad8`; Square/forget removes both pad and guitar custom mappings. Pad remaps are direct-fret controls and never enable guitar strum mode.
 - Guitar/known-guitar capture remains separate and unchanged.
+## 2026-12-20 — controller remap persistence and reload fixed
+- Pad remaps now reload by controller GUID from `controllers.txt` and log `loaded pad remap` at device setup.
+- Save/load accepts `pad0..pad18`, including menu, lane, Start/Select, and strum targets.
+- Capture debounce prevents held buttons being remapped repeatedly or stopping after save.
+- 4-Lane, 5-Lane, Co-op, Battle, and full desktop smoke pass after the remap/menu fixes.
