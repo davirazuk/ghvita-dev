@@ -13400,6 +13400,28 @@ static void st_wquad(float x0, float x1, float z0, float z1, uint32_t c_near, ui
 // on bare), a light lip outside, the meter set in it as thin bars lit to `level` (the crowd's colours, or Stage Power's
 // teal), an empty dark slot at its foot
 #define ST_RAIL_W 0.42f
+
+// an oval on the board (x across, z up it), in its perspective: rx, rz its radii; q0..q1 the part of it from below its
+// middle (-1) to above (1) - 0..1 its far half (a pair of shoulders); cin at the middle, cout at the edge
+static void st_bdisc(float cx, float cz, float rx, float rz, float q0, float q1, uint32_t cin, uint32_t cout)
+{
+    const int segs = 28;
+    float a0 = q0 >= 0 ? 0 : -3.14159f, a1 = q1 <= 0 ? 0 : 3.14159f;
+    if (q0 < 0 && q1 > 0)
+        a0 = 0, a1 = 6.28318f;
+    float mx, my;
+    st_pt(cx, cz, &mx, &my);
+    const float uv[4][2] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
+    gfx_tex(NULL);
+    for (int k = 0; k < segs; k++) {
+        float t0 = a0 + (a1 - a0) * k / segs, t1 = a0 + (a1 - a0) * (k + 1) / segs, x0, y0, x1, y1;
+        st_pt(cx + cosf(t0) * rx, cz + sinf(t0) * rz, &x0, &y0);
+        st_pt(cx + cosf(t1) * rx, cz + sinf(t1) * rz, &x1, &y1);
+        const float q[4][3] = {{mx, my, 0}, {x0, y0, 0}, {x1, y1, 0}, {mx, my, 0}};
+        const uint32_t cc[4] = {cin, cout, cout, cin};
+        gfx_quad(q, uv, cc);
+    }
+}
 // where the left meter's frame carries on up to, holding the plates (the score plate's top; < 0: no spine)
 static float st_spine_z = -1;
 
@@ -13530,12 +13552,12 @@ static void st_rail(float side, float ztop, float zmeter, float level, bool rock
             st_wquad(w0, w1, zf - 0.03f, zf, RGBA(255, 255, 255, 230), RGBA(255, 255, 255, 230));
         }
     }
-    // the lamps (Stage Tour's, close up): a couple of dozen, each a little lens - lighter across its far half, a bright
-    // line at its top - with a dark gap between; an unlit one its own colour, dim, as a real LED off (not grey: the
-    // thin grey stripes read as a barcode)
-    const int n = railmode == 1 && mstyle == 2 ? 12 : 26;
+    // the lamps (Stage Tour's, close up): about thirty, filling the well edge to edge with only a fine dark line
+    // between them (thick gaps and a border read as a barcode in a box), each flat and bright with a soft lighter top;
+    // an unlit one its own colour, very dim, as a real LED off
+    const int n = railmode == 1 && mstyle == 2 ? 12 : 30;
     for (int i = 0; !(railmode == 1 && mstyle == 1) && i < n; i++) {
-        float gapk = 0.17f;
+        float gapk = 0.09f;
         float f0 = (i + gapk) / n, f1 = (i + 1 - gapk) / n, k = (i + 0.5f) / n;
         uint32_t c;
         if (rock)       // (red, yellow, green: the teal over them in the footage is the Tour's energy-tank boost)
@@ -13545,59 +13567,67 @@ static void st_rail(float side, float ztop, float zmeter, float level, bool rock
         bool on = level * n > i + 0.5f;
         int cr = c & 255, cg = (c >> 8) & 255, cb = (c >> 16) & 255;
         float za = mz0 + (mz1 - mz0) * f0, zb = mz0 + (mz1 - mz0) * f1, zm_ = (za + zb) / 2;
-        float x0 = w0 + 0.012f, x1 = w1 - 0.012f;
+        float x0 = w0 + 0.004f, x1 = w1 - 0.004f;
         if (!on) {
-            uint32_t d = RGBA(cr * 16 / 100 + 8, cg * 16 / 100 + 8, cb * 16 / 100 + 10, 255);
+            uint32_t d = RGBA(cr * 12 / 100 + 7, cg * 12 / 100 + 7, cb * 12 / 100 + 9, 255);
             st_wquad(x0, x1, za, zb, d, d);
             continue;
         }
-        uint32_t lo_ = RGBA(cr * 78 / 100, cg * 78 / 100, cb * 78 / 100, 255);
-        uint32_t hi2 = RGBA(cr + (255 - cr) * 22 / 100, cg + (255 - cg) * 22 / 100, cb + (255 - cb) * 22 / 100, 255);
+        uint32_t lo_ = RGBA(cr * 88 / 100, cg * 88 / 100, cb * 88 / 100, 255);
+        uint32_t hi2 = RGBA(cr + (255 - cr) * 16 / 100, cg + (255 - cg) * 16 / 100, cb + (255 - cb) * 16 / 100, 255);
         st_wquad(x0, x1, za, zm_, lo_, c);
         st_wquad(x0, x1, zm_, zb, c, hi2);
-        float zl = zb - (zb - za) * 0.22f;
-        st_wquad(x0 + 0.01f, x1 - 0.01f, zl, zb, RGBA(255, 255, 255, 70), RGBA(255, 255, 255, 120));
+        float zl = zb - (zb - za) * 0.16f;
+        st_wquad(x0 + 0.006f, x1 - 0.006f, zl, zb, RGBA(255, 255, 255, 40), RGBA(255, 255, 255, 80));
     }
-    // the slot's mark (Stage Tour's, close up): the crowd - one figure in front, head and shoulders, two smaller behind
-    // it to either side - in glowing teal under the crowd meter; under Star Power's a star (a flame didn't say Star
-    // Power: "the flame doesnt represent star power"), dim till it's ready, then lit
-    float ax, ay, bx, by, cx_, cy_, dx, dy;
-    st_pt(w0, sz0, &ax, &ay), st_pt(w1, sz0, &bx, &by), st_pt(w0, sz1, &cx_, &cy_), st_pt(w1, sz1, &dx, &dy);
-    float ix = (ax + bx + cx_ + dx) / 4, iy = (ay + by + cy_ + dy) / 4;
-    float s = fminf(fabsf(bx - ax), fabsf(ay - cy_)) * 1.15f;
-    if (s < 6)
-        return;
-    const Sprite * glow = atlas_get(res.game, "glow");
+    // the slot: a shadow under its far lip, a light line along its near one (sunk into the frame, not painted on it)
+    st_wquad(w0, w1, sz1 - (sz1 - sz0) * 0.14f, sz1, RGBA(0, 0, 0, 0), RGBA(0, 0, 0, 120));
+    st_wquad(w0, w1, sz0, sz0 + 0.012f, RGBA(140, 146, 160, 120), RGBA(140, 146, 160, 120));
+    // the slot's mark (Stage Tour's, close up): drawn on the board itself, in its perspective, as theirs lies in the
+    // frame (screen-flat it looked stuck on) - the crowd, one figure in front and two behind, in glowing teal under
+    // the crowd meter; a star under Star Power's (not a flame: "the flame doesnt represent star power"), dim till
+    // it's ready, then lit
+    {
+        float ax, ay, bx, by;
+        st_pt(w0, sz0, &ax, &ay), st_pt(w1, sz0, &bx, &by);
+        if (fabsf(bx - ax) < 6)
+            return;
+    }
+    float xc = (w0 + w1) / 2, zc = (sz0 + sz1) / 2, U = fminf((w1 - w0) * 0.95f, (sz1 - sz0) * 0.55f), Z = 1.6f;   // (Z: drawn longer up the board, as their decal is, against its foreshortening)
     if (rock) {
-        uint32_t ic = RGBA(84, 212, 236, 255), dark = RGBA(12, 26, 32, 255);
+        uint32_t ic = RGBA(92, 218, 240, 255), back = RGBA(52, 158, 184, 255), dark = RGBA(8, 18, 24, 255);
         gfx_blend(BLEND_ADD);
-        gfx_sprite(glow, ix - s * 0.6f, iy - s * 0.45f, s * 1.2f, s * 0.9f, RGBA(60, 190, 230, 70));
+        st_bdisc(xc, zc, U * 0.62f, U * Z * 0.62f, -1, 1, RGBA(60, 190, 230, 80), RGBA(60, 190, 230, 0));
         gfx_blend(BLEND_ALPHA);
-        // the two behind
+        // the two behind: shoulders (a half-oval) and a head each
         for (int k = -1; k <= 1; k += 2) {
-            float px = ix + k * s * 0.24f;
-            gfx_round_rect(px - s * 0.15f, iy - s * 0.02f, s * 0.3f, s * 0.26f, s * 0.12f, ic, ic);
-            gfx_round_rect(px - s * 0.085f, iy - s * 0.24f, s * 0.17f, s * 0.17f, s * 0.085f, ic, ic);
+            float px = xc + k * U * 0.3f;
+            st_bdisc(px, zc - U * Z * 0.2f, U * 0.19f, U * Z * 0.17f, 0, 1, back, back);
+            st_bdisc(px, zc + U * Z * 0.07f, U * 0.1f, U * Z * 0.1f, -1, 1, back, back);
         }
-        // the one in front, a dark edge round it parting it from them
-        gfx_round_rect(ix - s * 0.24f, iy - s * 0.02f, s * 0.48f, s * 0.34f, s * 0.17f, dark, dark);
-        gfx_round_rect(ix - s * 0.13f, iy - s * 0.33f, s * 0.26f, s * 0.26f, s * 0.13f, dark, dark);
-        gfx_round_rect(ix - s * 0.2f, iy + s * 0.01f, s * 0.4f, s * 0.3f, s * 0.15f, ic, ic);
-        gfx_round_rect(ix - s * 0.105f, iy - s * 0.3f, s * 0.21f, s * 0.21f, s * 0.105f, ic, ic);
+        // the one in front, edged dark to part it from them
+        st_bdisc(xc, zc - U * Z * 0.3f, U * 0.29f, U * Z * 0.25f, 0, 1, dark, dark);
+        st_bdisc(xc, zc + U * Z * 0.05f, U * 0.165f, U * Z * 0.165f, -1, 1, dark, dark);
+        st_bdisc(xc, zc - U * Z * 0.3f, U * 0.25f, U * Z * 0.21f, 0, 1, ic, ic);
+        st_bdisc(xc, zc + U * Z * 0.05f, U * 0.13f, U * Z * 0.13f, -1, 1, ic, ic);
     } else {
         bool ready = sp_on || level >= 0.5f;
-        uint32_t c0 = ready ? RGBA(150, 232, 255, 255) : RGBA(56, 66, 80, 255), c1 = ready ? RGBA(235, 252, 255, 255) : RGBA(70, 82, 98, 255);
+        uint32_t c0 = ready ? RGBA(150, 232, 255, 255) : RGBA(50, 60, 74, 255), c1 = ready ? RGBA(240, 253, 255, 255) : RGBA(66, 78, 94, 255);
         if (ready) {
             gfx_blend(BLEND_ADD);
-            gfx_sprite(glow, ix - s * 0.6f, iy - s * 0.55f, s * 1.2f, s * 1.1f, RGBA(90, 200, 255, sp_on ? 110 : 70));
+            st_bdisc(xc, zc, U * 0.66f, U * Z * 0.66f, -1, 1, RGBA(90, 200, 255, sp_on ? 120 : 80), RGBA(90, 200, 255, 0));
             gfx_blend(BLEND_ALPHA);
         }
-        // a five-pointed star, fanned from its middle
-        float R = s * 0.36f, r_ = R * 0.42f, sy = iy + s * 0.02f;
+        // a five-pointed star fanned from its middle, on the board
+        float R = U * 0.42f, r_ = R * 0.42f;
         for (int k = 0; k < 10; k++) {
-            float a0 = -1.5708f + k * 0.6283f, a1 = -1.5708f + (k + 1) * 0.6283f;
+            float a0 = 1.5708f + k * 0.6283f, a1 = 1.5708f + (k + 1) * 0.6283f;
             float ra = k & 1 ? r_ : R, rb = k & 1 ? R : r_;
-            const float q[4][2] = {{ix, sy}, {ix + cosf(a0) * ra, sy + sinf(a0) * ra}, {ix + cosf(a1) * rb, sy + sinf(a1) * rb}, {ix, sy}};
+            float p[3][2];
+            st_pt(xc, zc, &p[0][0], &p[0][1]);
+            st_pt(xc + cosf(a0) * ra, zc + sinf(a0) * ra * Z, &p[1][0], &p[1][1]);
+            st_pt(xc + cosf(a1) * rb, zc + sinf(a1) * rb * Z, &p[2][0], &p[2][1]);
+            const float q[4][2] = {{p[0][0], p[0][1]}, {p[1][0], p[1][1]}, {p[2][0], p[2][1]}, {p[0][0], p[0][1]}};
             st_quad(q, c1, c0);
         }
     }

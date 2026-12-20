@@ -2900,3 +2900,4 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
   Left Up Triangle Circle), not the Vita's.
 - "Unbound": the players' own settings files had every key_N = 0 (written where there's no keyboard - the Vita's
   plat_keys_default is all 0). config_load now puts the default back for any key <= 0.
+- Meter lamps: 30, edge to edge with fine gaps; the slot icons drawn ON the board (st_bdisc, board-space fans through st_pt), stretched 1.6x along it like Stage Tour's decal.
