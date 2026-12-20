@@ -1799,6 +1799,10 @@ float plat_render_scale(void)
 #endif
 }
 
+#ifndef GL_CLAMP_TO_EDGE
+#define GL_CLAMP_TO_EDGE 0x812F       // (Windows' GL 1.1 header hasn't it: the Windows build stopped on it)
+#endif
+
 static void upscale_frame(void)
 {
 #if !defined(GHV_ES) && !defined(__EMSCRIPTEN__)
