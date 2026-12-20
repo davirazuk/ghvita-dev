@@ -12023,7 +12023,8 @@ static void mp_frame(void)
 // Every controller plugged in, and any of them set up as a guitar the way Clone Hero does it: each fret, the strum, Star
 // Power, the whammy and Start pressed once, kept for that kind of device. A guitar that's a joystick to the system (a
 // PS3's, a Wii's through an adapter, a Rock Band one, one nobody's heard of) plays as well as one the system knows
-enum { CT_SKIP = 1 << 20, CT_STOP = 1 << 21 };      // the on-screen buttons (not the device's own, which are being set)
+enum { CT_SKIP = 1 << 20, CT_STOP = 1 << 21 };
+static bool ct_pad_mode;      // the on-screen buttons (not the device's own, which are being set)
 static int ct_row, ct_dev = -1, ct_step;
 static double ct_step_t;
 
@@ -12032,6 +12033,8 @@ static void controllers_screen(void)
     static const char * const what[CB_COUNT] = {"Press GREEN", "Press RED", "Press YELLOW", "Press BLUE", "Press ORANGE",
                                                 "Strum DOWN", "Strum UP", "Star Power: its button, or tilt the neck up",
                                                 "Push the whammy bar down", "Press START"};
+    static const char * const pad_what[9] = {"Map GREEN lane", "Map RED lane", "Map YELLOW lane", "Map BLUE lane", "Map ORANGE lane",
+                                               "Map STRUM / menu UP", "Map STRUM / menu DOWN", "Map START", "Map STAR POWER / SELECT"};
     static const uint32_t colour[CB_COUNT] = {RGBA(60, 220, 70, 255), RGBA(240, 60, 50, 255), RGBA(255, 220, 40, 255),
                                               RGBA(60, 120, 255, 255), RGBA(255, 150, 40, 255), RGBA(230, 230, 230, 255),
                                               RGBA(230, 230, 230, 255), RGBA(110, 200, 255, 255), RGBA(230, 230, 230, 255),
@@ -12045,27 +12048,29 @@ static void controllers_screen(void)
         bool own = plat_ctrl_kind(ct_dev) == 3;     // (the Vita's own buttons: only the touch screen skips and stops)
         bool skip = (pressed & CT_SKIP) || (!own && (pressed & BTN_TRIANGLE)), stop = (pressed & CT_STOP) || (!own && (pressed & BTN_CIRCLE));
         char got[32];
-        if (now_s - ct_step_t > 0.25 && plat_ctrl_capture(ct_dev, got, sizeof(got))) {
-            plat_ctrl_set(ct_dev, ct_step, got);
+        bool captured = ct_pad_mode ? plat_pad_capture(ct_dev, got, sizeof(got)) : plat_ctrl_capture(ct_dev, got, sizeof(got));
+        if (now_s - ct_step_t > 0.25 && captured) {
+            if (ct_pad_mode) plat_pad_set(ct_dev, ct_step, got); else plat_ctrl_set(ct_dev, ct_step, got);
             ui_sound(SND_UI_SELECT);
             if (cfg.haptics)
                 plat_haptic(0.3f, 12);
             ct_step++;
             ct_step_t = now_s;
         } else if (skip) {
-            plat_ctrl_set(ct_dev, ct_step, NULL);
+            if (ct_pad_mode) plat_pad_set(ct_dev, ct_step, NULL); else plat_ctrl_set(ct_dev, ct_step, NULL);
             ui_sound(SND_UI_MOVE);
             ct_step++;
             ct_step_t = now_s;
         }
-        if (stop || ct_step >= CB_COUNT) {
-            if (ct_step >= CB_COUNT) {
+        int ct_count = ct_pad_mode ? 9 : CB_COUNT;
+        if (stop || ct_step >= ct_count) {
+            if (ct_step >= ct_count) {
                 plat_ctrl_save();
                 char t[120];
-                snprintf(t, sizeof(t), "%s is set up: it plays as a guitar", plat_ctrl_name(ct_dev));
+                snprintf(t, sizeof(t), ct_pad_mode ? "%s pad remap saved" : "%s is set up: it plays as a guitar", plat_ctrl_name(ct_dev));
                 say(t);
             } else {
-                plat_ctrl_restore(ct_dev);      // stopped half way: as it was
+                if (ct_pad_mode) plat_pad_forget(ct_dev); else plat_ctrl_restore(ct_dev);      // stopped half way: as it was
                 ui_sound(SND_UI_BACK);
             }
             plat_ctrl_quiet(false);
@@ -12080,25 +12085,25 @@ static void controllers_screen(void)
         if (ct_row > n)
             ct_row = n;
         if ((pressed & BTN_CROSS) && ct_row < n) {
-            // Ordinary modern pads keep their native SDL pad controls. Only start guitar capture for a real guitar,
-            // a drum kit, or a controller the user explicitly wants to use with the guitar layout.
-            if (plat_ctrl_pad(ct_row) && !plat_ctrl_bound(ct_row)) {
-                say("This is a pad: it already uses normal controller controls");
-                ui_sound(SND_UI_BACK);
-            } else {
             ct_dev = ct_row;
+            ct_pad_mode = plat_ctrl_pad(ct_dev) && !plat_ctrl_bound(ct_dev);
             ct_step = 0;
             ct_step_t = now_s;
-            plat_ctrl_forget(ct_dev);
+            if (ct_pad_mode) {
+                plat_pad_forget(ct_dev);
+                plat_pad_capture_reset(ct_dev);
+            } else {
+                plat_ctrl_forget(ct_dev);
+                plat_ctrl_capture_reset(ct_dev);
+            }
             plat_ctrl_quiet(true);
-            plat_ctrl_capture_reset(ct_dev);
             ui_sound(SND_UI_SELECT);
             pressed = repeat = 0;
-            }
-        } else if ((pressed & BTN_SQUARE) && ct_row < n && plat_ctrl_bound(ct_row)) {
+        } else if ((pressed & BTN_SQUARE) && ct_row < n && (plat_ctrl_bound(ct_row) || plat_pad_bound(ct_row))) {
             plat_ctrl_forget(ct_row);
+            plat_pad_forget(ct_row);
             plat_ctrl_save();
-            say("Its set-up is gone: it's what the system says it is again");
+            say("Its custom controls are gone: defaults are back");
             ui_sound(SND_UI_BACK);
         } else if ((pressed & BTN_CIRCLE) || ((pressed & BTN_CROSS) && ct_row == n)) {
             ui_sound(SND_UI_BACK);
@@ -12113,11 +12118,14 @@ static void controllers_screen(void)
     panel(60, 100, 840, 360);
     if (ct_dev >= 0) {
         font_draw_fit(res.ui, plat_ctrl_name(ct_dev), SCREEN_W / 2, 118, 26, 780, RGBA(255, 220, 140, 255), ALIGN_CENTER);
-        int st = ct_step < CB_COUNT ? ct_step : CB_COUNT - 1;
+        int ct_count = ct_pad_mode ? 9 : CB_COUNT;
+        int st = ct_step < ct_count ? ct_step : ct_count - 1;
         float pulse = 0.75f + 0.25f * sinf((float)now_s * 6);
-        font_draw_fit(res.title, what[st], SCREEN_W / 2, 170, 54, 800, fade_alpha(colour[st], pulse), ALIGN_CENTER);
+        const char * label = ct_pad_mode ? pad_what[st] : what[st];
+        uint32_t col = ct_pad_mode ? (st < 5 ? colour[st] : RGBA(230, 230, 230, 255)) : colour[st];
+        font_draw_fit(res.title, label, SCREEN_W / 2, 170, 54, 800, fade_alpha(col, pulse), ALIGN_CENTER);
         char t[64];
-        snprintf(t, sizeof(t), "%d of %d", st + 1, CB_COUNT);
+        snprintf(t, sizeof(t), "%d of %d", st + 1, ct_count);
         font_draw(res.ui, t, SCREEN_W / 2, 238, 22, RGBA(200, 200, 200, 255), ALIGN_CENTER);
         // what's been set so far, a dot each
         for (int b = 0; b < CB_COUNT; b++) {
@@ -12150,12 +12158,12 @@ static void controllers_screen(void)
             }
             int k = plat_ctrl_kind(i);
             font_draw_fit(res.ui, plat_ctrl_name(i), 110, y + 2, 24, 480, c, ALIGN_LEFT);
-            const char * st = plat_ctrl_pad(i) ? "Pad: direct button controls" : plat_ctrl_bound(i) ? "set up as a guitar"
-                            : k == 1 ? "a guitar: works, or set it up" : k == 2 ? "drums"
-                            : k == 3 ? "its own buttons" : "set it up to play";
+            const char * st = plat_pad_bound(i) ? "pad remap saved" : plat_ctrl_pad(i) ? "Pad: direct button controls"
+                            : plat_ctrl_bound(i) ? "set up as a guitar" : k == 1 ? "a guitar: works, or set it up"
+                            : k == 2 ? "drums" : k == 3 ? "its own buttons" : "set it up to play";
             font_draw_fit(res.ui, st, 860, y + 4, 20, 260, plat_ctrl_bound(i) ? RGBA(130, 230, 140, 255) : RGBA(190, 190, 190, 255), ALIGN_RIGHT);
         }
-        font_draw_fit(res.ui, "Pads use direct button controls   Cross on a guitar sets it up   Square forgets a guitar setup",
+        font_draw_fit(res.ui, "Cross: remap pad or guitar   Square: forget custom controls",
                       SCREEN_W / 2, 432, 18, 800, RGBA(180, 180, 180, 255), ALIGN_CENTER);
     }
     static const char * help[] = {"btn_cross", "Set up", "btn_square", "Forget", "btn_circle", "Back"};

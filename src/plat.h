@@ -45,6 +45,11 @@ int plat_ctrl_kind(int dev);                 // 0 a pad, 1 a guitar (as the syst
 int plat_input_last(void);
 bool plat_ctrl_pad(int dev);              // a gamepad, played as one (not a guitar)
 bool plat_ctrl_bound(int dev);               // set up as a guitar here
+bool plat_pad_bound(int dev);                 // this gamepad has a custom pad preset
+void plat_pad_forget(int dev);                 // remove a custom pad preset
+void plat_pad_capture_reset(int dev);
+bool plat_pad_capture(int dev, char * what, int size);
+void plat_pad_set(int dev, int lane, const char * what); // lane 0-4, or a menu button target via name
 void plat_ctrl_capture_reset(int dev);       // what it shows now is its rest
 bool plat_ctrl_capture(int dev, char * what, int size);  // an input gone from its rest ("b3", "h0u", "a2+"), once
 void plat_ctrl_set(int dev, int bind, const char * what); // NULL: that one unset

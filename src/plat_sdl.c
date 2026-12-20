@@ -335,6 +335,8 @@ typedef struct {
     int kind;
     bool bound;
     Bind map[CB_COUNT];
+    Bind pad_map[9];                    // pads: Green/Red/Yellow/Blue/Orange + D-pad/Start/Select/Star custom targets
+    bool pad_bound;
     // a press that came and went between two frames (a guitar's strum is quicker than a frame, and the poll below only
     // sees what's still held): the events kept it, and the poll counts it once
     uint32_t press_btn, press_gc;
@@ -352,7 +354,7 @@ static SDL_Joystick * vjoy;         // tests (GHV_VJOY): a virtual joystick the 
 static int ndev;
 static bool ctrl_quiet;
 static int ctrl_new = -1;
-static struct { char guid[40], name[64]; Bind map[CB_COUNT]; } saved[32];
+static struct { char guid[40], name[64]; Bind map[CB_COUNT]; Bind pad_map[9]; bool pad_bound; } saved[32];
 static int nsaved;
 static const char * const cb_names[CB_COUNT] = {"green", "red", "yellow", "blue", "orange", "down", "up", "star", "whammy", "start"};
 
@@ -446,6 +448,11 @@ static void ctrl_load(void)
                 for (int k = 0; k < CB_COUNT; k++)
                     if (!strcmp(tok, cb_names[k]))
                         bind_parse(eq + 1, &saved[nsaved].map[k]);
+                if (!strncmp(tok, "pad", 3) && atoi(tok + 3) >= 0 && atoi(tok + 3) < 9) {
+                    int p = atoi(tok + 3);
+                    if (bind_parse(eq + 1, &saved[nsaved].pad_map[p]))
+                        saved[nsaved].pad_bound = true;
+                }
             }
             tok = strtok(NULL, " \r\n");
         }
@@ -462,7 +469,7 @@ void plat_ctrl_save(void)
         int k = 0;
         while (k < nsaved && strcmp(saved[k].guid, devs[i].guid))
             k++;
-        if (!devs[i].bound) {
+        if (!devs[i].bound && !devs[i].pad_bound) {
             if (k < nsaved)
                 saved[k] = saved[--nsaved];         // its set-up forgotten
             continue;
@@ -475,6 +482,8 @@ void plat_ctrl_save(void)
         snprintf(saved[k].guid, sizeof(saved[k].guid), "%s", devs[i].guid);
         snprintf(saved[k].name, sizeof(saved[k].name), "%s", devs[i].name);
         memcpy(saved[k].map, devs[i].map, sizeof(saved[k].map));
+        memcpy(saved[k].pad_map, devs[i].pad_map, sizeof(saved[k].pad_map));
+        saved[k].pad_bound = devs[i].pad_bound;
     }
     char path[600], tmp[610];
     snprintf(path, sizeof(path), "%scontrollers.txt", data_dir);
@@ -491,6 +500,14 @@ void plat_ctrl_save(void)
             bind_text(&saved[k].map[b], t, sizeof(t));
             fprintf(f, "%s=%s ", cb_names[b], t);
         }
+        if (saved[k].pad_bound)
+            for (int b = 0; b < 9; b++) {
+                char t[32];
+                if (!saved[k].pad_map[b].kind)
+                    continue;
+                bind_text(&saved[k].pad_map[b], t, sizeof(t));
+                fprintf(f, "pad%d=%s ", b, t);
+            }
         fprintf(f, "\n");
     }
     fclose(f);
@@ -581,7 +598,11 @@ static void dev_add(int index)
     for (int k = 0; k < nsaved && (d->kind != 0 || !pad_known); k++)
         if (!strcmp(saved[k].guid, d->guid)) {
             memcpy(d->map, saved[k].map, sizeof(d->map));
-            d->bound = true;
+            d->bound = d->kind != 0;
+            if (saved[k].pad_bound && d->gc) {
+                memcpy(d->pad_map, saved[k].pad_map, sizeof(d->pad_map));
+                d->pad_bound = true;
+            }
         }
     if (!d->bound) {
         // guitars whose layout is known by their USB ids, played as guitars (SDL's own mappings for some of these read
@@ -801,6 +822,19 @@ bool plat_ctrl_bound(int dev)
     return dev >= 0 && dev < ndev && devs[dev].bound;
 }
 
+bool plat_pad_bound(int dev)
+{
+    return dev >= 0 && dev < ndev && devs[dev].pad_bound;
+}
+
+void plat_pad_forget(int dev)
+{
+    if (dev < 0 || dev >= ndev)
+        return;
+    memset(devs[dev].pad_map, 0, sizeof(devs[dev].pad_map));
+    devs[dev].pad_bound = false;
+}
+
 void plat_ctrl_quiet(bool on)
 {
     ctrl_quiet = on;
@@ -811,6 +845,26 @@ int plat_ctrl_new(void)
     int n = ctrl_new;
     ctrl_new = -1;
     return n;
+}
+
+void plat_pad_capture_reset(int dev)
+{
+    plat_ctrl_capture_reset(dev);
+}
+
+bool plat_pad_capture(int dev, char * what, int size)
+{
+    return plat_ctrl_capture(dev, what, size);
+}
+
+void plat_pad_set(int dev, int lane, const char * what)
+{
+    if (dev < 0 || dev >= ndev || lane < 0 || lane >= 9)
+        return;
+    if (what && bind_parse(what, &devs[dev].pad_map[lane]))
+        devs[dev].pad_bound = true;
+    else
+        memset(&devs[dev].pad_map[lane], 0, sizeof(devs[dev].pad_map[lane]));
 }
 
 void plat_ctrl_capture_reset(int dev)
@@ -1612,6 +1666,23 @@ bool plat_poll(Pad * pad)
             continue;
         }
         SDL_GameController * gc = dv->gc;
+        if (dv->pad_bound && dv->gc) {
+            for (int lane = 0; lane < 5; lane++) {
+                Bind wb = dv->pad_map[lane];
+                if (bind_amount(dv, &wb) > 0.5f)
+                    tgt->key_frets |= (uint8_t)(1u << lane);
+            }
+            for (int b = 5; b < 9; b++) {
+                Bind wb = dv->pad_map[b];
+                if (bind_amount(dv, &wb) > 0.5f) {
+                    if (b == 5) tgt->key_strum |= 8;
+                    else if (b == 6) tgt->key_strum |= 16;
+                    else if (b == 7) tgt->buttons |= BTN_START;
+                    else if (b == 8) tgt->buttons |= BTN_SELECT;
+                }
+            }
+            continue;
+        }
 #define GB(b) SDL_GameControllerGetButton(gc, SDL_CONTROLLER_BUTTON_##b)
         int16_t lx = SDL_GameControllerGetAxis(gc, SDL_CONTROLLER_AXIS_LEFTX), ly = SDL_GameControllerGetAxis(gc, SDL_CONTROLLER_AXIS_LEFTY);
         int16_t rx = SDL_GameControllerGetAxis(gc, SDL_CONTROLLER_AXIS_RIGHTX), ry = SDL_GameControllerGetAxis(gc, SDL_CONTROLLER_AXIS_RIGHTY);

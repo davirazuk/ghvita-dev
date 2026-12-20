@@ -2962,3 +2962,7 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
 - `pad->guitar` is set only for actual guitar/drum devices or explicitly custom-bound non-SDL devices.
 - Controllers UI now explicitly identifies pads as direct button controls and shows guitar setup only for guitar modes.
 - DualSense Co-op and 4-Lane Arcade targeted tests pass with pad classification; full desktop smoke passes.
+## 2026-12-20 — real Pad Remap mode
+- Replaced the incorrect pad-blocking behavior with a separate Pad Remap editor. Pressing Cross on a normal GameController now captures its lane fret buttons, strum/menu up/down, Start and Select/Star controls.
+- Pad presets are stored separately in `controllers.txt` as `pad0..pad8`; Square/forget removes both pad and guitar custom mappings. Pad remaps are direct-fret controls and never enable guitar strum mode.
+- Guitar/known-guitar capture remains separate and unchanged.
