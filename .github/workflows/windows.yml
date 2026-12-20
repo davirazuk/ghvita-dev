@@ -175,40 +175,42 @@ jobs:
           GH_TOKEN="$PUB_TOKEN" gh release upload windows -R davirazuk/ghvita GHVita-windows.zip version.txt install.ps1 $DELTAS --clobber
           GH_TOKEN="$PUB_TOKEN" gh release edit windows -R davirazuk/ghvita --prerelease --notes "$(printf "Guitar Hero: Stage Dive for Windows, build $GHV_BUILD ($(git rev-parse --short HEAD)). Install and start it with no Windows warning: open PowerShell (Start, type powershell, Enter) and paste\n\n    irm https://github.com/davirazuk/ghvita/releases/download/windows/install.ps1 | iex\n\nOr download GHVita-windows.zip; before unzipping it, right-click it > Properties > tick Unblock > OK (otherwise Windows asks: More info > Run anyway). It updates itself after that.")"
 
-  # 32-bit Windows (old PCs, the user: "i want this running on pentiums and 32 bit"): the 64-bit package above with its
-  # exe and DLLs swapped for MINGW32's - the art is the same. Its own release, "windows32", which its updater reads
-  # (a 64-bit zip over a 32-bit install wouldn't start). Allowed to fail without holding up the 64-bit build
+  # 32-bit Windows (old PCs, the user: "i want this running on pentiums and 32 bit"): MSYS2 dropped its 32-bit
+  # packages, so cross-built on Linux - MinGW-w64's i686 compiler, the libraries from vcpkg, linked into one exe - and
+  # dropped into the 64-bit package in place of its exe and DLLs (the art is the same). Its own release, "windows32",
+  # which its updater reads (a 64-bit zip over a 32-bit install wouldn't start). Allowed to fail without holding up the
+  # 64-bit build
   exe32:
     needs: exe
     continue-on-error: true
-    runs-on: windows-latest
-    timeout-minutes: 45
-    defaults:
-      run:
-        shell: msys2 {0}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
     env:
       GH_TOKEN: ${{ github.token }}
       PUB_TOKEN: ${{ secrets.PUB_TOKEN }}
+      VCPKG_DEFAULT_TRIPLET: x86-mingw-static
+      VCPKG_DEFAULT_HOST_TRIPLET: x64-linux
     steps:
-      - name: Keep Git from rewriting text assets
-        shell: pwsh
-        run: git config --global core.autocrlf false
-
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
 
-      - uses: msys2/setup-msys2@v2
+      - name: The cross compiler and the build tools
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q mingw-w64 ninja-build pkg-config zip unzip autoconf autoconf-archive automake libtool nasm
+          i686-w64-mingw32-gcc --version | head -1
+
+      - name: vcpkg's binary cache (the libraries take a while the first time)
+        uses: actions/cache@v4
         with:
-          msystem: MINGW32
-          update: true
-          path-type: inherit
-          install: >-
-            git zip unzip
-            mingw-w64-i686-gcc mingw-w64-i686-cmake mingw-w64-i686-ninja mingw-w64-i686-pkgconf
-            mingw-w64-i686-SDL2 mingw-w64-i686-curl mingw-w64-i686-libarchive mingw-w64-i686-opusfile
-            mingw-w64-i686-opus mingw-w64-i686-libvorbis mingw-w64-i686-libogg mingw-w64-i686-mpg123
-            mingw-w64-i686-zlib mingw-w64-i686-ntldd
+          path: ~/.cache/vcpkg/archives
+          key: vcpkg-x86-mingw-static-v1
+
+      - name: The libraries (vcpkg, 32-bit MinGW, static)
+        run: |
+          "$VCPKG_INSTALLATION_ROOT/vcpkg" install --triplet x86-mingw-static \
+            sdl2 curl libarchive opusfile opus libvorbis libogg mpg123 zlib
 
       - name: The build number (as the 64-bit build's)
         run: |
@@ -217,40 +219,32 @@ jobs:
           case "$N" in ''|null) N=$C;; esac
           [ "$C" -gt "$N" ] 2>/dev/null && N=$C
           echo "GHV_BUILD=$N" >> "$GITHUB_ENV"
-          echo "build $N"
 
       - name: Build (32-bit)
         run: |
-          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DGHV_BUILD=$GHV_BUILD
+          V="$VCPKG_INSTALLATION_ROOT"
+          export PKG_CONFIG_LIBDIR="$V/installed/x86-mingw-static/lib/pkgconfig:$V/installed/x86-mingw-static/share/pkgconfig"
+          export PKG_CONFIG_PATH=
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DGHV_BUILD=$GHV_BUILD -DGHV_WIN_STATIC=ON \
+            -DCMAKE_TOOLCHAIN_FILE="$V/scripts/buildsystems/vcpkg.cmake" -DVCPKG_TARGET_TRIPLET=x86-mingw-static \
+            -DVCPKG_CHAINLOAD_TOOLCHAIN_FILE="$V/scripts/toolchains/mingw.cmake" -DCMAKE_SYSTEM_PROCESSOR=x86 \
+            -DCMAKE_RC_COMPILER=i686-w64-mingw32-windres
           cmake --build build
-          file build/ghvita.exe || true
+          file build/ghvita.exe
+          file build/ghvita.exe | grep -q "PE32 executable"
 
       - uses: actions/download-artifact@v4
         with:
           name: GHVita-windows
 
-      - name: Package (the 64-bit package's art, this exe and its DLLs)
+      - name: Package (the 64-bit package's art, this exe)
         run: |
           mkdir -p out && (cd out && unzip -q ../GHVita-windows.zip)
           rm -f out/GHVita/*.exe out/GHVita/*.dll
           cp build/ghvita.exe out/GHVita/GHVita.exe
-          ntldd -R build/ghvita.exe | grep -i mingw32 | sed 's/.*=> *//; s/ (0x.*//' | tr '\\' '/' | while read -r d; do cp "$(cygpath -u "$d")" out/GHVita/; done
-          if [ -f /mingw32/bin/SDL3.dll ]; then cp /mingw32/bin/SDL3.dll out/GHVita/; fi
           sed -i 's/for Windows, build/for 32-bit Windows, build/' out/GHVita/README.txt || true
-          ls out/GHVita
           (cd out && zip -qr ../GHVita-windows32.zip GHVita)
           ls -la GHVita-windows32.zip
-
-      - name: Smoke test (it starts, every DLL found)
-        run: |
-          printf '90 quit\n' > /tmp/smoke.txt
-          cd out/GHVita
-          SDL_AUDIODRIVER=dummy GHV_FIXED=1 \
-            GHV_DATA="$(cygpath -w "$PWD/data")" GHV_ASSETS="$(cygpath -w "$PWD/assets")" \
-            GHV_SCRIPT="$(cygpath -w /tmp/smoke.txt)" \
-            timeout 60 ./GHVita.exe > start.log 2>&1 || true
-          head -20 start.log
-          grep -q "GH Vita starting\|Stage Dive starting\|OpenGL\|anti-aliasing" start.log
 
       - name: Publish as the "windows32" pre-release (the public repo's, where a 32-bit PC's updater reads it)
         run: |

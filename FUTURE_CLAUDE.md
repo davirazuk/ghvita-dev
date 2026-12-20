@@ -2881,7 +2881,7 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
   kept (GHV_NOKEEPFRET: as before). arm_joints3's wrist limit 5 -> 8 cm (Pandora's fit is 6.7: every fret-arm fix was off
   for her). GHV_FRETHAND logs "fh" = the fret hand in the guitar's bound axes (x ~ -1.1 by the nut, -0.5 by the body).
 - GHV_GOALS now also sets four pedals and two items (the Tour HUD at a glance with GHV_SONG).
-- 32-bit Windows: windows.yml job `exe32` (MINGW32, needs exe, continue-on-error) swaps the 64-bit package's exe+DLLs
+- 32-bit Windows: windows.yml job `exe32` (ubuntu, MinGW i686 + vcpkg x86-mingw-static, GHV_WIN_STATIC: one exe; MSYS2 dropped MINGW32 packages, Dec 2026) swaps the 64-bit package's exe+DLLs
   for i686 ones and publishes GHVita-windows32.zip + version.txt to its own "windows32" release (both repos). update.c:
   PC_TAG "windows32" / PC_ASSET GHVita-windows32.zip when _WIN32 && !_WIN64, no builds-branch path there. No deltas for
   it (full zip each update). Android already ships armeabi-v7a (32-bit). No 32-bit Linux AppImage yet.
