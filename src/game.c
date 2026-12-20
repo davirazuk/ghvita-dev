@@ -12163,8 +12163,9 @@ static void draw_keys(void)
         }
         return;
     }
-    if (game_pc_keys && !controller_plugged()) {
-        // a PC: the keyboard's fret keys under the lanes (a plugged-in controller: the buttons, below)
+    if (game_pc_keys && !plat_pad_last()) {
+        // a PC: the keyboard's fret keys under the lanes (played on it last: a controller plugged in but not in use
+        // showed its buttons over the keys being pressed) (a plugged-in controller: the buttons, below)
         static const int fk1[5] = {KM_GREEN, KM_RED, KM_YELLOW, KM_BLUE, KM_ORANGE};
         static const int fk2[5] = {KM_GREEN, KM_RED, KM_YELLOW2, KM_BLUE2, KM_ORANGE2};
         const int * fk = G.arcade || (!cfg.strum && cfg.touch_frets == 1) ? fk2 : fk1;
@@ -12225,6 +12226,15 @@ static void draw_keys(void)
     for (int lane = 0; lane < G.lanes; lane++) {
         int src = lefty_now() ? G.lanes - 1 - lane : lane;
         uint32_t b = play_buttons(src);
+#ifndef __vita__
+        if (game_pc_keys && !G.drums) {
+            // a PC's pad plays its frets on its own buttons, not the Vita's (plat_sdl): A B Y X and L1, Cross Circle
+            // Triangle Square L on the glyphs; Arcade 4-Lane, D-pad Left and Up, Triangle and Circle
+            static const uint32_t pad5[5] = {BTN_CROSS, BTN_CIRCLE, BTN_TRIANGLE, BTN_SQUARE, BTN_L};
+            static const uint32_t arc4p[4] = {BTN_LEFT, BTN_UP, BTN_TRIANGLE, BTN_CIRCLE};
+            b = G.arcade && G.lanes == 4 ? arc4p[src & 3] : pad5[src < 5 ? src : 4];
+        }
+#endif
         float x, y;
         project(lane_x(lane), 0, 0, &x, &y);
         for (size_t k = 0; k < sizeof(keys) / sizeof(keys[0]); k++)

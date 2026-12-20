@@ -2895,3 +2895,8 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
   (logged "the sound stalled") instead of the song freezing till a fail.
 - Arcade 4-Lane on a pad (plat_sdl gc path): green D-pad Left / L1, red D-pad Up / L2, blue Y / R2, orange B / R1; Star Power A or Back.
 - Windows' GL 1.1 header lacks GL_CLAMP_TO_EDGE etc.: define fallbacks for anything past GL 1.1 in plat_sdl/gfx (the Windows build failed on it for builds 1067-1071).
+- Prompts follow the last thing pressed: kb_prompts() (main.c) / plat_pad_last() - keyboard keycaps or the pad's
+  glyphs, not "is a controller plugged in". In a song a PC pad's lanes show its own buttons (A B Y X L1; Arcade 4-Lane
+  Left Up Triangle Circle), not the Vita's.
+- "Unbound": the players' own settings files had every key_N = 0 (written where there's no keyboard - the Vita's
+  plat_keys_default is all 0). config_load now puts the default back for any key <= 0.

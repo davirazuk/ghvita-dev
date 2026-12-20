@@ -1307,6 +1307,15 @@ void config_load(void)
     if (!hw_latency_said)
         cfg.hw_latency = cfg.offset_ms == 0;
     fclose(f);
+    {
+        // a key saved as none (every key 0 in the players' own files - written where there's no keyboard - so the
+        // prompts read "Unbound" and the keys did nothing; the user: "fix UNBOUND issue"): its default back
+        int def[KM_COUNT];
+        plat_keys_default(def, KM_COUNT);
+        for (int a = 0; a < KM_COUNT; a++)
+            if (cfg.key_sc[a] <= 0)
+                cfg.key_sc[a] = def[a];
+    }
     // notes lying on the neck were the default before: a file from then gets them facing you, once; after that it's
     // whatever the player picked
     cfg.flat_notes = notes_look ? flat : false;

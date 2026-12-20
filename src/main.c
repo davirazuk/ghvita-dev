@@ -177,6 +177,19 @@ static bool calib_playing;
 static bool calib_fresh, calib_start_video;   // the menu asked for the audio or the video test
 static int calib_from = S_MAIN;               // and which screen to hand back to when it's done
 // a controller or guitar is plugged in (the Vita's own buttons don't count): the menus name its buttons, not a keyboard
+// the prompts show the keyboard's keys: a PC played on its keyboard last (a controller plugged in but not in use showed
+// its buttons over the keys being pressed; the user: "the keybinds shown arent always what should be")
+static bool plat_pad_last_(void);
+static bool kb_prompts(void)
+{
+    return game_pc_keys && !touch_only && !plat_pad_last_();
+}
+
+static bool plat_pad_last_(void)
+{
+    return plat_pad_last();
+}
+
 static bool controller_plugged(void)
 {
     int n = plat_ctrl_count();
@@ -458,7 +471,7 @@ static void help_bar(const char * const * items, int n)
             gfx_rect(x - 6, SCREEN_H - 38, tw + 22, 34, RGBA(255, 255, 255, 34));
             gfx_rect(x - 6, SCREEN_H - 38, tw + 22, 2, RGBA(255, 200, 90, 200));
             x += 5;
-        } else if (game_pc_keys && !controller_plugged()) {
+        } else if (kb_prompts()) {
             if (!items[i + 1][0])
                 continue;               // (an action with no name: not shown)
             // a PC: the key that does it, on a keycap
@@ -962,7 +975,7 @@ static float btn_glyph(const char * name, float x, float y, float h)
 {
     if (touch_only)
         return 0;
-    if (game_pc_keys) {
+    if (kb_prompts()) {
         static const struct { const char * name; int action; } kk[] = {
             {"btn_cross", KM_CROSS}, {"btn_circle", KM_CIRCLE}, {"btn_square", KM_SQUARE}, {"btn_triangle", KM_TRIANGLE},
             {"btn_l", KM_L}, {"btn_r", KM_R}, {"btn_start", KM_START}, {"btn_select", KM_SELECT}};
@@ -1328,7 +1341,7 @@ static void title_screen(void)
         tap_item(20, 20, 490, 500, 0);
         menu_alone = true;
     }
-    font_draw_shadow(res.title, touch_only ? "TAP TO ROCK" : game_pc_keys ? "PRESS ENTER TO ROCK" : "PRESS X TO ROCK",
+    font_draw_shadow(res.title, touch_only ? "TAP TO ROCK" : kb_prompts() ? "PRESS ENTER TO ROCK" : "PRESS X TO ROCK",
                      upright ? 255 : SCREEN_W * 0.74f, upright ? 498 : 452, upright ? 40 : 46, fade_alpha(RGBA(255, 220, 120, 255), a),
                      ALIGN_CENTER);
     gfx_end();
@@ -3477,7 +3490,7 @@ static void kb_draw(void)
         }
         if (!touch_only) {
             char h[120];
-            snprintf(h, sizeof(h), game_pc_keys ? "Type on your keyboard   Enter %s   Esc cancels"
+            snprintf(h, sizeof(h), kb_prompts() ? "Type on your keyboard   Enter %s   Esc cancels"
                                                 : "Cross type   Square delete   Triangle space   Start %s   Circle cancel",
                      kb_apply ? "OK" : "searches");
             font_draw(res.ui, h, SCREEN_W / 2, 470, 16, STC_INFO_DIM, ALIGN_CENTER);
@@ -3507,7 +3520,7 @@ static void kb_draw(void)
         tap_key(bx[i] - 3, py - 4, bw[i] + 6, 62, KEY_SPACE + i);
     }
     if (!touch_only)
-        font_draw(res.ui, game_pc_keys ? "Type on your keyboard   Enter searches   Esc cancels"
+        font_draw(res.ui, kb_prompts() ? "Type on your keyboard   Enter searches   Esc cancels"
                                        : "Cross type   Square delete   Triangle space   Start search   Circle cancel", SCREEN_W / 2, 486, 18,
                   RGBA(220, 220, 230, 255), ALIGN_CENTER);
 }
@@ -10689,7 +10702,7 @@ static void calibrate_screen(void)
     banner(video ? "CALIBRATE VIDEO" : "CALIBRATE AUDIO");
     panel(110, 100, 740, 380);
     char how[160];
-    if (game_pc_keys && !touch_only && !controller_plugged())
+    if (kb_prompts())
         snprintf(how, sizeof(how), "Press %s %s", keymap_key_name(KM_CROSS),
                  video ? "as each gem crosses the line." : "on every click you hear.");
     else
