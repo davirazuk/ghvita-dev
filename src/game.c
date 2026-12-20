@@ -7350,14 +7350,17 @@ static bool arcade_build(int diff, int four)
                 section = true;
         // (Stage Tour's Arcade turns round the band every few bars: after two the part tires 10% a bar)
         if (cur >= 0 && score[cur] >= 0 && held >= 2 && !getenv_arcadestay()) {
-            float tire = 1 - 0.10f * (held - 1);
-            tire = tire < 0.45f ? 0.45f : tire;
+            float tire = 1 - 0.07f * (held - 1);
+            tire = tire < 0.55f ? 0.55f : tire;
             int alt = -1;
             for (int k = 0; k < 5; k++)
                 if (k != cur && score[k] > 0 && (alt < 0 || score[k] > score[alt]))
                     alt = k;
-            if (alt >= 0 && score[alt] > score[cur] * tire * (section ? 0.85f : 1.0f))
-                best = alt;
+            // Keep a section through at least four bars: a one-bar density spike should not throw the camera,
+            // part, and lane feel back and forth between band members.
+            bool strong_section_change = section && held >= 2;
+            if (strong_section_change || (held >= 4 && alt >= 0 && score[alt] > score[cur] * tire * 1.35f))
+                best = alt >= 0 ? alt : cur;
             else
                 best = cur;
         }

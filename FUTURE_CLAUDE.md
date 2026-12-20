@@ -2974,3 +2974,6 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
 ## 2026-12-20 — Vita linker fixed for Pad Remap API
 - Added Vita no-op implementations for the new pad-remap functions, preserving Vita builds and keeping pad remapping as a desktop/controller feature.
 - Desktop smoke passes; 4-Lane and 5-Lane Arcade plus Local Battle pass targeted tests.
+## 2026-12-20 — Arcade section switching stabilized
+- Arcade now keeps the active band part through short density spikes and switches parts on strong section changes or after at least four bars with a substantial lead.
+- Tuning leaves chart generation and lane mapping intact: 4-Lane and 5-Lane targeted tests remain 175/175; full desktop smoke passes.
