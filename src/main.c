@@ -224,11 +224,15 @@ static struct {
 } gig;
 static double outro_t = -1;          // the song's done: when its closing moment began (-1 none)
 
+// a menu coming on: the direction it came from (1 deeper: from the right, -1 back out: from the left)
+static int enter_dir = 1;
+static int screen_depth(int s);
 static int screen_before = -1;      // the screen before this one (the main menu opens a submenu coming back, not from the title)
 
 static void go(int s)
 {
     screen_before = screen;
+    enter_dir = screen_depth(s) >= screen_depth(screen) ? 1 : -1;
     if (s != S_TITLE && s != S_MAIN)
         menu_music_stop();
     if (s != S_PLAY)
@@ -1003,6 +1007,37 @@ static void banner(const char * text)
     gfx_sprite(atlas_get(res.hud, "generic_title_bg"), x - 40, 4, 540, 90, WHITE);
     gfx_rect(x - 40, 92, 540, 3, RGBA(210, 40, 25, 255));       // Stage Dive's red rule under the banner
     font_draw_shadow(res.title, text, x + 30, 16, 52, RGBA(255, 224, 145, 255), ALIGN_LEFT);
+}
+
+// a round light: a disc of c fading to c2 at its edge, and a soft halo out to r_glow of glow (alpha 0: none)
+static void lamp(float cx, float cy, float r, uint32_t c, uint32_t c2, float r_glow, uint32_t glow)
+{
+    gfx_tex(NULL);
+    const float uv[4][2] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
+    const int n = 40;
+    for (int i = 0; i < n; i++) {
+        float a0 = i * 6.2831853f / n, a1 = (i + 1) * 6.2831853f / n;
+        float c0 = cosf(a0), s0 = sinf(a0), c1 = cosf(a1), s1 = sinf(a1);
+        const float q[4][3] = {{cx, cy, 0}, {cx + c0 * r, cy + s0 * r, 0}, {cx + c1 * r, cy + s1 * r, 0}, {cx + c1 * r, cy + s1 * r, 0}};
+        const uint32_t cc[4] = {c, c2, c2, c2};
+        gfx_quad(q, uv, cc);
+        if (glow >> 24) {
+            const float g[4][3] = {{cx + c0 * r, cy + s0 * r, 0}, {cx + c0 * r_glow, cy + s0 * r_glow, 0},
+                                   {cx + c1 * r_glow, cy + s1 * r_glow, 0}, {cx + c1 * r, cy + s1 * r, 0}};
+            uint32_t z = glow & 0x00ffffffu;
+            const uint32_t gc[4] = {glow, z, z, glow};
+            gfx_quad(g, uv, gc);
+        }
+    }
+}
+
+// a section's name in a panel, as the main menu's cards': the gold tick, the name in condensed capitals
+static void section_head(const char * text, float x, float y)
+{
+    char up[64];
+    upper(up, sizeof(up), text);
+    gfx_rect(x, y + 3, 3, 14, STC_TICK);
+    font_draw(res.display, up, x + 10, y, 19, RGBA(220, 224, 234, 255), ALIGN_LEFT);
 }
 
 // a song's best rank from its best accuracy (S+ needs the full combo as well), coloured like the results'
@@ -1904,7 +1939,35 @@ static bool menu_wt_stage(void)
 #endif
 }
 
+static void menu_back_draw(uint32_t col);
+
+static int screen_depth(int s)
+{
+    switch (s) {
+    case S_TITLE: return 0;
+    case S_MAIN: return 1;
+    case S_SELECT: case S_PRACTICE: case S_PLAYER_EDIT: case S_KEYMAP: case S_MLOBBY: case S_MSHARE: case S_CALIBRATE: return 3;
+    case S_PLAY: case S_PAUSE: case S_RESUME: case S_RESULTS: case S_GIGDONE: return 4;
+    default: return 2;
+    }
+}
+
+// the menus' back, then what's drawn over it coming in: slid from the side it came from, grown from a little under
+// its size and faded up, over a third of a second (the user: "animated transitions on menu" - the back stays put)
 static void menu_back(uint32_t col)
+{
+    menu_back_draw(col);
+    bool song = screen == S_PLAY || screen == S_PAUSE || screen == S_RESUME || screen == S_RESULTS || screen == S_GIGDONE;
+    double t = (now_s - screen_t) / 0.32;
+    if (song || t >= 1 || t < 0) {
+        gfx_enter(0, 1, 1, false);
+        return;
+    }
+    float e = 1 - (float)((1 - t) * (1 - t) * (1 - t));      // ease out
+    gfx_enter(enter_dir * 42 * (1 - e), 0.975f + 0.025f * e, 0.15f + 0.85f * e, true);
+}
+
+static void menu_back_draw(uint32_t col)
 {
     bool song = screen == S_PLAY || screen == S_PAUSE || screen == S_RESUME || screen == S_RESULTS || screen == S_GIGDONE;
     if (!song && menu_wt_stage() && wt_stage_draw_at(true)) {
@@ -8012,7 +8075,7 @@ static void option_text(int i, char * name, char * value, size_t n)
     case O_SUDDEN: strcpy(name, "Sudden death"); snprintf(value, n, "%s", cfg.sudden_death ? "On" : "Off"); break;
     case O_HARDROCK: strcpy(name, "Hard rock meter"); snprintf(value, n, "%s", cfg.hard_rock ? "On" : "Off"); break;
     case O_TAPS: strcpy(name, "Tap notes"); snprintf(value, n, "%s", cfg.taps == 2 ? "All taps" : cfg.taps == 1 ? "HOPOs to taps" : "Off"); break;
-    case O_UISTYLE: strcpy(name, "Menu style"); snprintf(value, n, "%s", cfg.ui_style == 2 ? "New (test)" : "Classic"); break;
+    case O_UISTYLE: strcpy(name, "Menu style"); snprintf(value, n, "%s", cfg.ui_style == 2 ? "New" : "Classic"); break;
     case O_HUDSTYLE: strcpy(name, "HUD style"); snprintf(value, n, "%s", cfg.hud_style ? "Stage Tour" : "Guitar Hero"); break;
     case O_ARCADE: strcpy(name, "Arcade lanes"); snprintf(value, n, "%s", cfg.arcade == 2 ? "5-Lane" : "4-Lane"); break;
     case O_ENGINE: strcpy(name, "Hit engine"); snprintf(value, n, "%s", cfg.engine ? "Press (like Flash)" : "Stage Dive"); break;
@@ -9593,9 +9656,16 @@ static void career_screen(void)
     medal_totals(medals);
     for (int m = MEDAL_GOLD, k = 0; m >= MEDAL_BRONZE; m--, k++) {
         // gold, silver, bronze: how many charts have each
+        snprintf(line, sizeof(line), "%d", medals[m]);
+        if (ui_new()) {
+            // in the header's right end, as the song list's count (they floated under it, off the frame's grid)
+            float x = SCREEN_W - 44 - (2 - k) * 78 - 52;
+            draw_medal(m, x, 46, 12);
+            font_draw(res.display, line, x + 18, 31, 30, medal_cols[m], ALIGN_LEFT);
+            continue;
+        }
         float x = SCREEN_W / 2 - 150 + k * 120;
         draw_medal(m, x, 64, 12);
-        snprintf(line, sizeof(line), "%d", medals[m]);
         font_draw_shadow(res.ui, line, x + 18, 52, 24, medal_cols[m], ALIGN_LEFT);
     }
     int fav = 0;
@@ -10528,8 +10598,21 @@ static void calibrate_screen(void)
         // measured the screen's lag, not the sound's)
         float lit = (float)(1 - (now_s - tapped_at) / 0.25);
         lit = lit < 0 ? 0 : lit;
-        gfx_rect(cx - 42, cy - 42, 84, 84, RGBA(0, 0, 0, 170));
-        gfx_rect(cx - 36, cy - 36, 72, 72, RGBA((int)(70 + 185 * lit), (int)(50 + 150 * lit), (int)(20 + 60 * lit), 255));
+        if (ui_new()) {
+            // a round lamp in a dark well: a hairline ring, the glass dark till a tap lights it gold with a halo
+            lamp(cx, cy, 44, RGBA(52, 60, 78, 255), RGBA(52, 60, 78, 255), 0, 0);
+            lamp(cx, cy, 42, RGBA(8, 10, 15, 255), RGBA(8, 10, 15, 255), 0, 0);
+            lamp(cx, cy, 34, RGBA((int)(44 + 211 * lit), (int)(40 + 190 * lit), (int)(36 + 110 * lit), 255),
+                 RGBA((int)(28 + 227 * lit), (int)(28 + 158 * lit), (int)(30 + 34 * lit), 255), 0, 0);
+            if (lit > 0) {
+                gfx_blend(BLEND_ADD);
+                lamp(cx, cy, 34, RGBA(255, 200, 90, 0), RGBA(255, 186, 64, 0), 34 + 30 * lit, RGBA(255, 186, 64, (int)(150 * lit)));
+                gfx_blend(BLEND_ALPHA);
+            }
+        } else {
+            gfx_rect(cx - 42, cy - 42, 84, 84, RGBA(0, 0, 0, 170));
+            gfx_rect(cx - 36, cy - 36, 72, 72, RGBA((int)(70 + 185 * lit), (int)(50 + 150 * lit), (int)(20 + 60 * lit), 255));
+        }
     }
     // every tap on a line: left of centre was early, right was late, the newest brightest
     const float lx = 230, lw = 500, ly = 286, range = 0.15f;    // +-150 ms across
@@ -10875,7 +10958,10 @@ static void multi_screen(void)
     menu_back(WHITE);
     banner("ONLINE");
     panel(40, 96, 500, 380);
-    font_draw_shadow(res.ui, "Nearby", 60, 108, 22, RGBA(255, 230, 150, 255), ALIGN_LEFT);
+    if (ui_new())
+        section_head("Nearby", 58, 112);
+    else
+        font_draw_shadow(res.ui, "Nearby", 60, 108, 22, RGBA(255, 230, 150, 255), ALIGN_LEFT);
     for (int i = 0; i < rows; i++) {
         float y = 142 + i * 44;
         bool on = i == mp_row;
@@ -12099,9 +12185,10 @@ int main(void)
                 // a menu screen fading up from dark as it comes on (a fifth of a second; not a song, not the pause)
                 double since = now_s - screen_t;
                 bool menu = screen != S_PLAY && screen != S_PAUSE && screen != S_RESUME;
-                gfx_end_veil(menu && since < 0.2 ? (int)(170 * (1 - since / 0.2)) : 0);
+                gfx_end_veil(menu && since < 0.2 ? (int)(110 * (1 - since / 0.2)) : 0);
             }
             run_screen();
+            gfx_enter(0, 1, 1, false);      // (a menu coming in: only as far as its own frame)
             gfx_end_veil(0);
             double ft = gfx_real_us() - f0;
 #ifndef __vita__

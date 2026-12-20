@@ -13259,6 +13259,24 @@ static void st_arc(float cx, float cy, float r0, float r1, float a0, float sweep
     }
 }
 
+// st_arc lit from above: c_top at the ring's top shading to c_bot at its foot (a rounded, glossy part)
+static void st_arc_lit(float cx, float cy, float r0, float r1, float a0, float sweep, uint32_t c_top, uint32_t c_bot)
+{
+    int seg = (int)(fabsf(sweep) / 6.2831853f * 64) + 1;
+    for (int k = 0; k < seg; k++) {
+        float t0 = a0 + sweep * k / seg, t1 = a0 + sweep * (k + 1) / seg;
+        float f = (sinf((t0 + t1) / 2) + 1) / 2;        // 0 at the top (screen y up), 1 at the foot
+        uint32_t c = 0;
+        for (int b = 0; b < 32; b += 8) {
+            int x0 = (c_top >> b) & 255, x1 = (c_bot >> b) & 255;
+            c |= (uint32_t)(x0 + (x1 - x0) * f) << b;
+        }
+        const float q[4][2] = {{cx + cosf(t0) * r1, cy + sinf(t0) * r1}, {cx + cosf(t1) * r1, cy + sinf(t1) * r1},
+                               {cx + cosf(t1) * r0, cy + sinf(t1) * r0}, {cx + cosf(t0) * r0, cy + sinf(t0) * r0}};
+        st_quad(q, c, c);
+    }
+}
+
 // a point on the board (x across, z up the highway) on the HUD's page
 static void st_pt(float x, float z, float * sx, float * sy)
 {
@@ -13319,7 +13337,7 @@ static void st_rail(float side, float ztop, float zmeter, float level, bool rock
     #undef RAIL_STRIP
     // the well: across the middle of the frame
     float w0 = lo + ST_RAIL_W * (side < 0 ? 0.2f : 0.1f), w1 = hi - ST_RAIL_W * (side < 0 ? 0.1f : 0.2f), rim = 0.016f;   // (nearer the board)
-    float mz0 = 0.5f, mz1 = zmeter, sz0 = -0.12f, sz1 = 0.38f;
+    float mz0 = 0.5f, mz1 = zmeter, sz0 = -0.12f, sz1 = 0.38f, zmeter_max = ztop;
     if (railmode == 1) {
         // Stage Tour's way (its footage, close up): no rail up the board, but a slim dark frame round each meter and the
         // recess at its foot, flush with the board; on the left the frame's outer side carries on up as a spine to the
@@ -13333,12 +13351,17 @@ static void st_rail(float side, float ztop, float zmeter, float level, bool rock
             st_wquad(lx0, lx1, fz1 - 0.2f, st_spine_z, RGBA(120, 125, 136, 252), RGBA(110, 115, 126, 252));
         }
         // (a proper bevelled metal border: a bright outer chamfer, the face, a dark inner lip against the meter)
+        // (past the meter's top the frame runs on a little up the board's edge and fades into it - Stage Tour's rail
+        // carries on there; a bright cap across its end made it a box set down on the board)
+        float fz2 = fz1 + 0.9f > zmeter_max ? zmeter_max : fz1 + 0.9f;
         st_wquad(fx0, fx1, fz0, fz1, RGBA(62, 65, 74, 252), RGBA(54, 57, 65, 252));
+        st_wquad(fx0, fx1, fz1, fz2, RGBA(54, 57, 65, 252), RGBA(54, 57, 65, 0));
         float lx0 = side < 0 ? fx0 : fx1 - 0.022f, lx1 = side < 0 ? fx0 + 0.022f : fx1;
         st_wquad(lx0, lx1, fz0, fz1, RGBA(168, 174, 186, 252), RGBA(146, 151, 162, 252));
+        st_wquad(lx0, lx1, fz1, fz2, RGBA(146, 151, 162, 252), RGBA(146, 151, 162, 0));
         float ix0_ = side < 0 ? fx1 - 0.016f : fx0, ix1_ = side < 0 ? fx1 : fx0 + 0.016f;
         st_wquad(ix0_, ix1_, fz0, fz1, RGBA(96, 100, 110, 252), RGBA(88, 92, 102, 252));
-        st_wquad(fx0, fx1, fz1 - 0.03f, fz1, RGBA(168, 174, 186, 252), RGBA(168, 174, 186, 252));
+        st_wquad(ix0_, ix1_, fz1, fz2, RGBA(88, 92, 102, 252), RGBA(88, 92, 102, 0));
         st_wquad(w0 - 0.012f, w1 + 0.012f, sz0 - 0.03f, fz1 - 0.045f, RGBA(18, 19, 23, 255), RGBA(18, 19, 23, 255));
         st_wquad(w0, w1, sz0, sz1, RGBA(20, 22, 28, 255), RGBA(30, 33, 40, 255));      // (the recess at its foot)
     }
@@ -13368,14 +13391,7 @@ static void st_rail(float side, float ztop, float zmeter, float level, bool rock
 #endif
     }
     float lvc = level < 0 ? 0 : level > 1 ? 1 : level;
-    if (railmode == 1 && lvc > 0.005f) {
-        // the lit part glowing a little past the strip
-        uint32_t gc = rock ? (lvc < 0.4f ? RGBA(240, 50, 60, 60) : lvc < 0.6f ? RGBA(250, 190, 50, 56) : RGBA(80, 220, 100, 56))
-                           : sp_on ? RGBA(200, 245, 255, 90) : RGBA(60, 200, 245, 56);
-        gfx_blend(BLEND_ADD);
-        st_wquad(w0 - 0.06f, w1 + 0.06f, mz0, mz0 + (mz1 - mz0) * lvc, gc, gc);
-        gfx_blend(BLEND_ALPHA);
-    }
+    // (no glow round the lit part: Stage Tour's lamps are crisp in their well)
     if (railmode == 1 && mstyle == 1) {
         // one smooth bar: each colour over its own stretch, a gloss down its outer third, a white cap at its end
         static const float band[4] = {0, 0.4f, 0.6f, 1};
@@ -13600,14 +13616,15 @@ static void draw_hud_st(void)
     float r = SCREEN_W * 0.0265f, cy = ymt + r * 0.95f;
     if (cy > oy0 - r)
         cy = oy0 - r * 1.2f;
-    float bez = r * 1.1f, cx = EDGE_X(cy + bez * 0.5f) - bez - 1;     // (beside the rail: its edge leans out lower down, the dial lay over the meter)
+    float bez = r * 1.2f, cx = EDGE_X(cy + bez * 0.5f) - bez - 1;     // (beside the rail: its edge leans out lower down, the dial lay over the meter)
     {
         // (a short dark neck from the bezel's lower right into the rail: its stub, as Stage Tour's dial has)
         float ra = EDGE_X(cy + r * 0.55f) + 14;     // (into the meter's frame)
         const float br[4][2] = {{cx + r * 0.5f, cy + r * 0.3f}, {ra + slope * r * 0.25f, cy + r * 0.3f}, {ra - slope * r * 0.25f, cy + r * 0.8f}, {cx + r * 0.5f, cy + r * 0.8f}};
         st_quad(br, RGBA(36, 38, 44, 252), RGBA(28, 29, 34, 252));
-        st_arc(cx, cy, bez, bez + 1.5f, 0, 6.2832f, RGBA(96, 100, 110, 245));
-        st_arc(cx, cy, 0, bez, 0, 6.2832f, RGBA(26, 27, 31, 252));
+        // (Stage Tour's, close up: a thick glossy black bezel, a thin light rim round its outside)
+        st_arc_lit(cx, cy, bez, bez + 1.5f, 0, 6.2832f, RGBA(150, 155, 166, 250), RGBA(70, 73, 82, 250));
+        st_arc_lit(cx, cy, 0, bez, 0, 6.2832f, RGBA(52, 55, 62, 252), RGBA(16, 17, 20, 252));
     }
     // the rails, the whole highway's length: Stage Tour's board is framed both sides, the meters set low in the frame
     st_spine_z = -1;     // (no spine: the plates sit on the frame and the board's edge, as Stage Tour's)
@@ -13618,29 +13635,49 @@ static void draw_hud_st(void)
     // current one's (its footage: 1x white, 2x lime, 3x pink, 4x blue; Star Power its own blue-white - not orange, the user: "why star power shi orange")
     {
         static const uint32_t mc[5] = {RGBA(230, 234, 240, 255), RGBA(205, 236, 60, 255), RGBA(238, 52, 140, 255),
-                                       RGBA(62, 170, 236, 255), RGBA(150, 232, 255, 255)};   // (Star Power: its blue-white)
+                                       RGBA(104, 178, 232, 255), RGBA(150, 232, 255, 255)};   // (Star Power: its blue-white; 4x Stage Tour's powder blue)
         int base = G.sp_active ? m / 2 : m;
         base = base < 1 ? 1 : base > 4 ? 4 : base;
         uint32_t digit_c = G.sp_active ? mc[4] : mc[base - 1], ring_c = G.sp_active ? mc[4] : mc[base < 4 ? base : 3];
         if (G.streak == 0 && !G.sp_active)
             digit_c = RGBA(196, 200, 208, 255);
-        st_arc(cx, cy, r * 0.62f, r, 0, 6.2832f, RGBA(22, 23, 27, 255));
+        else {
+            // (the lit digit a good deal lighter than the ring, so the 4 reads over its unlit 8)
+            uint32_t d = 0xff000000u;
+            for (int b = 0; b < 24; b += 8) {
+                int v = (digit_c >> b) & 255;
+                d |= (uint32_t)(v + (255 - v) * 40 / 100) << b;
+            }
+            digit_c = d;
+        }
+        // (Stage Tour's ring, close up: thinner than the bezel, a soft powder colour lit from above, the segments parted by
+        // fine dark lines - not a solid bright wheel)
+        st_arc(cx, cy, r * 0.68f, r * 1.0f, 0, 6.2832f, RGBA(14, 18, 26, 255));
         int per = 10, into = base >= 4 ? per : G.streak % per;
         const int segs = 12;
         int lit = base >= 4 ? segs : into * segs / per;
-        for (int k = 0; k < segs; k++) {
-            float a0 = -1.5708f + (k + 0.06f) * 6.2832f / segs;
-            st_arc(cx, cy, r * 0.64f, r * 1.02f, a0, 6.2832f / segs * 0.92f, k < lit ? ring_c : RGBA(48, 50, 58, 255));
+        uint32_t ring_top = 0;
+        for (int b = 0; b < 24; b += 8) {
+            int v = (ring_c >> b) & 255;
+            ring_top |= (uint32_t)(v + (255 - v) * 30 / 100) << b;
         }
-        // the inner bevel: a lighter ring, lit on its top, then the dark face
-        st_arc(cx, cy, r * 0.55f, r * 0.65f, 3.1416f, 3.1416f, RGBA(92, 96, 108, 255));
-        st_arc(cx, cy, r * 0.55f, r * 0.65f, 0, 3.1416f, RGBA(58, 61, 70, 255));
-        st_arc(cx, cy, 0, r * 0.55f, 0, 6.2832f, RGBA(20, 21, 25, 255));
+        ring_top |= 0xff000000u;
+        uint32_t ring_bot = (ring_c & 0xff000000u) | (((ring_c & 0xfefefe) >> 1) + ((ring_c & 0xfcfcfc) >> 2));   // (three quarters)
+        for (int k = 0; k < segs; k++) {
+            float a0 = -1.5708f + (k + 0.035f) * 6.2832f / segs;
+            if (k < lit)
+                st_arc_lit(cx, cy, r * 0.7f, r * 0.98f, a0, 6.2832f / segs * 0.93f, ring_top, ring_bot);
+            else
+                st_arc_lit(cx, cy, r * 0.7f, r * 0.98f, a0, 6.2832f / segs * 0.93f, RGBA(50, 56, 68, 255), RGBA(30, 34, 42, 255));
+        }
+        // the inner bevel: a silver ring, bright on its top, dark at its foot; then the black face
+        st_arc_lit(cx, cy, r * 0.58f, r * 0.69f, 0, 6.2832f, RGBA(196, 202, 214, 255), RGBA(48, 51, 58, 255));
+        st_arc(cx, cy, 0, r * 0.58f, 0, 6.2832f, RGBA(10, 11, 14, 255));
         char t[8];
         snprintf(t, sizeof(t), "%d", m);
-        float dh = r * 0.78f, dw = dh * 0.52f, tot = (float)strlen(t) * dw * 1.3f + dh * 0.5f, x0 = cx - tot / 2;
+        float dh = r * 0.62f, dw = dh * 0.52f, tot = (float)strlen(t) * dw * 1.3f + dh * 0.5f, x0 = cx - tot / 2;
         for (int c = 0; t[c]; c++) {
-            st_digit(x0 + c * dw * 1.3f, cy - dh / 2, dw, dh, 8, RGBA(255, 255, 255, 18));
+            st_digit(x0 + c * dw * 1.3f, cy - dh / 2, dw, dh, 8, RGBA(255, 255, 255, 11));
             st_digit(x0 + c * dw * 1.3f, cy - dh / 2, dw, dh, t[c] - '0', digit_c);
         }
         {

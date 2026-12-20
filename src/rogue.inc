@@ -683,13 +683,6 @@ static void st_back(void)
     menu_back(WHITE);                   // (tour_flat is set: the menus' own Stage Tour ground, its pattern)
 }
 
-static void st_frame(float x, float y, float w, float h)
-{
-    gfx_rect(x - 1, y - 1, w + 2, h + 2, RGBA(0, 0, 0, 120));
-    gfx_rect(x, y, w, h, ST_PANEL);
-    gfx_rect(x, y, w, 1, RGBA(70, 80, 104, 255));
-}
-
 static void st_vline(float x, float y, float h)
 {
     gfx_rect(x, y, 1, h, ST_LINE);
@@ -700,12 +693,14 @@ static void st_hline(float x, float y, float w)
     gfx_rect(x, y, w, 1, ST_LINE);
 }
 
-// a header: the blue bar, the title in capitals, a hairline under it
+// a header: the gold tick, the title in condensed capitals, a hairline under it - where the other menus' banner() has
+// them, so going from the main menu to the Tour nothing jumps (its own was smaller and higher: off the menus' grid)
 static void st_head(float x, float y, float w, const char * text)
 {
-    gfx_rect(x + 14, y + 12, 4, 26, STC_TICK);
-    font_draw(res.display, tup(text), x + 28, y + 7, 30, WHITE, ALIGN_LEFT);
-    st_hline(x, y + 48, w);
+    (void)x, (void)y, (void)w;
+    gfx_rect(12, 80, SCREEN_W - 24, 1, RGBA(46, 53, 69, 255));
+    gfx_rect(26, 32, 3, 28, STC_TICK);
+    font_draw(res.display, tup(text), 38, 25, 40, RGBA(245, 247, 255, 255), ALIGN_LEFT);
 }
 
 // words wrapped to max_w, each line centred on cx
@@ -887,8 +882,10 @@ static void rogue_screen(void)
     st_back();
     char t[200];
     // (the panel all the Tour's screens sit in)
-    const float PX = 16, PY = 14, PW = SCREEN_W - 32, PH = 474;
-    st_frame(PX, PY, PW, PH);
+    // (the frame round the screen as banner()'s; what's in it starts under the header's hairline at 80)
+    const float PX = 16, PY = 32, PW = SCREEN_W - 32, PH = 469;
+    gfx_rect(11, 11, SCREEN_W - 22, SCREEN_H - 54, RGBA(52, 60, 78, 255));
+    gfx_rect(12, 12, SCREEN_W - 24, SCREEN_H - 56, RGBA(13, 16, 23, 226));
     if (run.view == 2 || run.view == 4) {
         // setting a run up: the Tour Size, the instrument, the difficulty, then the Signature from three
         int step = run.view == 4 ? 3 : run.setup_step;
@@ -991,7 +988,7 @@ static void rogue_screen(void)
             float cx = PX + 500 + (PW - 500) / 2, y = PY + 100;
             if (step == 0) {
                 static const char * const level[4] = {"EASY", "NORMAL", "HARD", "BRUTAL"};
-                font_draw(res.ui, level[run.row & 3], cx, y, 34, run.row == 3 ? RGBA(255, 110, 90, 255) : RGBA(120, 200, 255, 255), ALIGN_CENTER);
+                font_draw(res.display, level[run.row & 3], cx, y - 4, 46, run.row == 3 ? RGBA(255, 110, 90, 255) : STC_TICK, ALIGN_CENTER);
                 st_wrap(size_what[run.row & 3], cx, y + 60, 18, PW - 560, WHITE);
                 if (runrec.runs[run.row & 3]) {
                     snprintf(t, sizeof(t), "Best: %d of 15 shows    %d finished    %d tours", runrec.best[run.row & 3], runrec.wins[run.row & 3],

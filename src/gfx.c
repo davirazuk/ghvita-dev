@@ -1696,6 +1696,19 @@ void gfx_below_end(void)
 }
 
 static float xf_s = 1, xf_ox, xf_oy;
+static float en_dx, en_s = 1;       // gfx_enter: a menu's things coming in (moved and grown about the middle)
+static int quad_a = 256;            // and their alpha, of 256 (gfx_quad's colours times it)
+
+void gfx_enter(float dx, float s, float alpha, bool apply)
+{
+    gfx_flush();
+    en_dx = dx;
+    en_s = s > 0.5f ? s : 1;
+    quad_a = alpha >= 1 ? 256 : alpha <= 0 ? 0 : (int)(alpha * 256);
+    if (apply)
+        gfx_2d();
+}
+
 
 void gfx_2d(void)
 {
@@ -1710,7 +1723,10 @@ void gfx_2d(void)
     glMatrixMode(GL_PROJECTION);
     glLoadIdentity();
     // (gfx_2d_xform: what's drawn at x, y lands at ox + s x, oy + s y: two players' scores each in their half)
-    glOrtho(-xf_ox / xf_s, (SCREEN_W - xf_ox) / xf_s, (SCREEN_H - xf_oy) / xf_s, -xf_oy / xf_s, -1, 1);
+    // (gfx_enter's on top, about the picture's middle: x lands at cx + en_s (xf_ox + xf_s x - cx) + en_dx)
+    float s = xf_s * en_s, ox = SCREEN_W * 0.5f + en_s * (xf_ox - SCREEN_W * 0.5f) + en_dx,
+          oy = SCREEN_H * 0.5f + en_s * (xf_oy - SCREEN_H * 0.5f);
+    glOrtho(-ox / s, (SCREEN_W - ox) / s, (SCREEN_H - oy) / s, -oy / s, -1, 1);
     glMatrixMode(GL_MODELVIEW);
     glLoadIdentity();
 }
@@ -1727,6 +1743,11 @@ void gfx_2d_xform(float s, float ox, float oy)
 void gfx_clip(float x, float y, float w, float h)
 {
     gfx_flush();
+    if (en_dx != 0 || en_s != 1) {
+        // (a menu coming in: its clipped lists with it)
+        x = SCREEN_W * 0.5f + en_s * (x - SCREEN_W * 0.5f) + en_dx, y = SCREEN_H * 0.5f + en_s * (y - SCREEN_H * 0.5f);
+        w *= en_s, h *= en_s;
+    }
     int vx = 0, vy = 0, vw = SCREEN_W, vh = SCREEN_H, fw, fh;
     pic_view(&vx, &vy, &vw, &vh, &fw, &fh);
     glEnable(GL_SCISSOR_TEST);
@@ -2012,7 +2033,7 @@ void gfx_quad(const float p[4][3], const float uv[4][2], const uint32_t c[4])
         v[i].z = p[i][2];
         v[i].u = uv[i][0];
         v[i].v = uv[i][1];
-        v[i].c = c[i];
+        v[i].c = quad_a == 256 ? c[i] : (c[i] & 0x00ffffffu) | ((((c[i] >> 24) * (unsigned)quad_a) >> 8) << 24);
     }
     quad_count++;
 }

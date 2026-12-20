@@ -2843,3 +2843,14 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
   boxes, the gliding highlight with a gold mark, the rows' contents), GET READY's list (a slot per step; its labels in
   the display face, capitals), Options' tab column and rows (the highlight drawn before the rows' words). The main
   menu's title row eases in (slide + fade) as the choice changes; an empty LAST PLAYED card laid out as a full one.
+
+## 2026-12-19: menu transitions, new menus default, HUD dial
+- New menus (ui_style 2) are the default; `menus2 = 1` in settings.txt marks a file already moved over once.
+- Menu transitions: `menu_back()` draws the back, then `gfx_enter(dx, s, alpha)` moves/grows/fades everything after it
+  (gfx_2d's ortho, gfx_clip, gfx_quad's alpha) for 0.32 s; direction from `screen_depth()` set in go(). Reset each frame
+  after run_screen. Song screens (play/pause/results) skip it.
+- The Tour screens (rogue.inc) now use banner()'s frame and header grid (PY = 32: content under the hairline at 80).
+- Career's medals sit in the header's right end; Online's "Nearby" is a section_head(); Calibrate's lamp is round (lamp()).
+- HUD dial redone from a close-up of Stage Tour's: thick glossy black bezel, thin rim, thinner powder-blue ring lit from
+  above (st_arc_lit), silver inner bevel, black face, lit digit lighter than the ring. Meter frames fade up the board
+  past the meter's top (no bright cap), no glow round the lit lamps.
