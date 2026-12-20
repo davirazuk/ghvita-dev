@@ -121,7 +121,7 @@ elseif(WIN32)
         endif()
         target_link_directories(ghvita PRIVATE ${DEPS_STATIC_LIBRARY_DIRS})
         target_link_libraries(ghvita ${GHV_SDL} opengl32 ${DEPS_STATIC_LIBRARIES} winmm ws2_32 crypt32 bcrypt iphlpapi
-                              secur32 setupapi imm32 version ole32 oleaut32 uuid shlwapi advapi32 user32 gdi32 m -static)
+                              secur32 setupapi imm32 version ole32 oleaut32 uuid shlwapi advapi32 user32 gdi32 m pthread -static)
     else()
         target_link_libraries(ghvita SDL2::SDL2 opengl32 ${DEPS_LIBRARIES} winmm ws2_32 m)
     endif()
