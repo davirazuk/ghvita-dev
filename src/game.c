@@ -7369,16 +7369,16 @@ static bool arcade_build(int diff, int four)
             if (c->sections[q].time >= t0 && c->sections[q].time < t1 && b)
                 section = true;
         // (Stage Tour's Arcade turns round the band every few bars: after two the part tires 10% a bar)
-        if (cur >= 0 && score[cur] >= 0 && held >= 2 && !getenv_arcadestay()) {
-            float tire = 1 - 0.10f * (held - 1);
-            tire = tire < 0.45f ? 0.45f : tire;
+        if (cur >= 0 && score[cur] >= 0 && held >= 1 && !getenv_arcadestay()) {
+            // Tires much faster to keep the highway changing and active (Psychosocial-style intensity)
+            float tire = 1 - 0.25f * (held - 1);
+            tire = tire < 0.25f ? 0.25f : tire;
             int alt = -1;
             for (int k = 0; k < 5; k++)
                 if (k != cur && score[k] > 0 && (alt < 0 || score[k] > score[alt]))
                     alt = k;
-            // Stage Tour-style rotation: a sustained part tires after 2 bars and gives way sooner on a real section
-            // change. Weaves and fills keep the chart dense instead of making it a one-part highway.
-            if (alt >= 0 && score[alt] > score[cur] * tire * (section ? 0.85f : 1.0f))
+            // Stage Tour-style rotation: a sustained part tires after 1 bar and gives way sooner.
+            if (alt >= 0 && score[alt] > score[cur] * tire * (section ? 0.70f : 1.0f))
                 best = alt;
             else
                 best = cur;
@@ -7393,7 +7393,8 @@ static bool arcade_build(int diff, int four)
         // drums' hits between the guitar's chords, the bass under a held note) - its Psychosocial runs ~7.5 notes a
         // second where one part alone gave ours 4.5. Hard and Expert; the gap a filler needs, wider on Hard
         bool weave = diff >= 2 && !getenv_arcadestay();
-        int64_t room = diff >= 3 ? 75000 : diff == 2 ? 140000 : 120000;       // (Stage Tour's Psychosocial Expert: ~1900 notes; ours, one part a bar, 1422)
+        // Tighten the filler room to allow higher density on Expert/Hard, closer to Psychosocial's intensity
+        int64_t room = diff >= 3 ? 45000 : diff == 2 ? 80000 : 120000;
         // the bar's notes in time order, (part, note) pairs: the main part's all, then any other part's (the drums
         // most often) where they land clear of what's already there
         enum { BARMAX = 768 };
@@ -7442,8 +7443,8 @@ static bool arcade_build(int diff, int four)
                 bn++;
             }
         }
-        // and the melody: a sung note where the band leaves room, its lane from its pitch in its phrase (Stage Tour's
-        // Arcade weaves vocal phrases in too). Only as a filler, never the bar's part; Hard and Expert
+        // ... weave melody (vocal)
+        // Stage Tour's Arcade weaves vocal phrases in too.
         static Note vnote[BARMAX];
         for (int v = vox_from; weave && !getenv_arcnovox() && bn < BARMAX; v++) {
             int vt, vl, vp, lo, hi;
@@ -7456,18 +7457,22 @@ static bool arcade_build(int diff, int four)
                 break;
             vox_from = v;
             if (vp <= 0)
-                continue;                       // (spoken, or a clap: no pitch to place it by)
+                continue;
+            
+            // Allow vocal weaving even when parts are busy, if it's a prominent phrase
             bool clear = true;
             for (int q = 0; q < bn && clear; q++)
-                clear = llabs(bt[q] - t) >= room;
+                clear = llabs(bt[q] - t) >= (room * 0.8f); // Slightly more aggressive vocal weaving
             if (!clear)
                 continue;
+
             int lane = hi > lo ? (int)lrintf((float)(vp - lo) / (float)(hi - lo) * 4) : 2;
             Note * vn = &vnote[bn];
             memset(vn, 0, sizeof(*vn));
             vn->time = (uint32_t)t;
             vn->len = vl > 450 ? (uint32_t)vl * 1000 : 0;
             vn->frets = (uint8_t)(1 << (lane < 0 ? 0 : lane > 4 ? 4 : lane));
+            
             int at = bn;
             while (at > 0 && bt[at - 1] > t)
                 at--;
