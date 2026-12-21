@@ -2332,7 +2332,7 @@ static void main_menu(void)
     gfx_2d();
     bool stage = menu_wt_stage() && wt_stage_draw();    // (tests only: World Tour's soundcheck set)
     static const char * const what[13] = {
-        [M_QUICK] = "Any song in your library", [M_ARCADE] = "The whole band's chart on one highway, 4 or 5 lanes",
+        [M_QUICK] = "Play one instrument part on its own chart", [M_ARCADE] = "Arcade: mix guitar, bass, drums and vocals into a 4/5-lane rhythm chart",
         [M_DAILY] = "One song a day: keep the streak going", [M_TOUR] = "15 shows, pedals and bosses: one bad show ends it",
         [M_TOGETHER] = "Play with someone on another device", [M_DOWNLOAD] = "Find and add songs",
         [M_OPTIONS] = "Gameplay, controls, the look, the sound", [M_CALIBRATE] = "Line the notes up with what you hear and see",
@@ -4689,6 +4689,8 @@ static void open_select(const Song * s)
     sel_diff = nearest_diff(sel_part, want_diff);
     lobby_row = LR_DIFF;
     lobby_go(s, arcade_mode || lobby_parts(s, NULL) > 1 ? LS_PART : LS_DIFF);
+    if (arcade_mode)
+        say("Arcade mixes the band into one 4 or 5-lane chart: no strum, press the lanes.");
     go(S_SELECT);
 }
 
@@ -9001,7 +9003,7 @@ static void options_screen(void)
         [O_TAPS] = "All taps: every note played by its fret alone, no strum. HOPOs to taps: only the hammer-ons.",
         [O_UISTYLE] = "The menus' look: New (dark panels, clean type, Stage Tour's layout with Guitar Hero's titles) or Classic (World Tour's leather and gold).",
         [O_HUDSTYLE] = "In a song: Guitar Hero's HUD (World Tour's rock dome and tubes, the score and streak plates, the multiplier's badge) or Stage Tour's (dark plates with LCD digits, the multiplier dial, meters set in the rails, the time and the next star in the corner).",
-        [O_ARCADE] = "ARCADE (the main menu) puts the whole band in one chart, played on the frets with no strum: whatever instrument stands out in each bar. 4-Lane: Green and Red on your left hand, Blue and Orange on your right. 5-Lane adds Yellow, for either hand. Its scores are its own.",
+        [O_ARCADE] = "ARCADE is a separate mode: it combines guitar, bass, drums and keys into one chart instead of playing one instrument. The selected difficulty controls the chart. 4-Lane uses four buttons; 5-Lane adds a Yellow lane. It is no strum: press each lane directly. Scores are separate.",
         [O_ENGINE] = "Press: every note its own press, like Guitar Flash and Stage Tour's Arcade - held frets and lifts never play a note, a button held on one hand never stops the other's, a chord's notes can land a moment apart, a stray press is an error. The game's own timing, score and Star Power. With Strum off.",
         "24 fps moves the notes in Guitar Flash's 24 steps a second, at any frame rate. Smooth moves them every frame.",
         [O_FPS_CAP] = "The most frames a second the game draws. Display follows the screen (with V-Sync); a cap keeps the fans down.",

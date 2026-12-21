@@ -3005,3 +3005,6 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
 - Improved the New menu selection rows to cool blue-slate instead of overly red; panels and background fades now have clearer contrast.
 - Improved OG/Classic banners and panels with leather depth, stitching, gold hems and better fallback rendering.
 - Tour now follows `Menu style`: New uses the Stage Tour slate look; Classic uses a distinct leather/red/gold Tour frame, header and selected rows.
+## 2026-12-20 — Arcade explained clearly
+- Main menu Arcade text now says it mixes guitar, bass, drums and vocals into a 4/5-lane chart, while Quickplay plays one instrument chart.
+- Entering Arcade shows a clear no-strum/lane explanation. Options help now distinguishes lane count from difficulty and explains separate scores.
