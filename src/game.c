@@ -3129,13 +3129,26 @@ static void cine_direct(double beat, bool solo)
                     // Arcade: whose part the chart is on - the camera goes with it, as Stage Tour's does
                     static const int8_t mem[PART_COUNT] = {2, 3, 2, 2, 2, 0, 1};
                     int i = 0;
-                    int8_t cur = -1;
+                    int8_t cur = -1, pending = -1;
+                    int pending_n = 0;
                     for (int k = 0; k < n; k++) {
                         double t0 = k * 0.5;
                         while (i < G.part->note_count && G.part->notes[i].time / 1e6 < t0)
                             i++;
+                        int8_t seen = cur;
                         if (i < G.part->note_count && G.part->notes[i].time / 1e6 < t0 + 1.0)
-                            cur = mem[G.arc_src[i] % PART_COUNT];
+                            seen = mem[G.arc_src[i] % PART_COUNT];
+                        if (seen != cur) {
+                            if (seen == pending)
+                                pending_n++;
+                            else
+                                pending = seen, pending_n = 1;
+                            if (pending_n >= 3)
+                                cur = pending;
+                        } else {
+                            pending = -1;
+                            pending_n = 0;
+                        }
                         who[k] = cur;
                         if (who[k] >= 0 && !G.band[who[k]])
                             who[k] = 2;
@@ -7334,7 +7347,10 @@ static bool arcade_build(int diff, int four)
             // (drums count less on Easy and Medium: their charts there are much busier than the others' - 505 Easy came
             // out 321 of 394 notes from the kit)
             float wk = weight[k] * (src[k] == PART_DRUMS && diff < 2 ? 0.65f : 1);
-            score[k] = ((n > 16 ? 16 + (n - 16) * 0.25f : n) + changes * 0.3f) * wk;
+            // A real instrument bar owns the section when it has sustained/changed notes; isolated drum fillers
+            // must not beat a guitar/bass phrase on a bar with only one hit.
+            float ownership = src[k] == PART_DRUMS && n < 4 ? 0.72f : 1.0f;
+            score[k] = (((n > 16 ? 16 + (n - 16) * 0.25f : n) + changes * 0.3f) * wk) * ownership;
             if (best < 0 || score[k] > score[best])
                 best = k;
         }
@@ -7373,7 +7389,7 @@ static bool arcade_build(int diff, int four)
         // drums' hits between the guitar's chords, the bass under a held note) - its Psychosocial runs ~7.5 notes a
         // second where one part alone gave ours 4.5. Hard and Expert; the gap a filler needs, wider on Hard
         bool weave = diff >= 2 && !getenv_arcadestay();
-        int64_t room = diff >= 3 ? 45000 : diff == 2 ? 90000 : 120000;       // (Stage Tour's Psychosocial Expert: ~1900 notes; ours, one part a bar, 1422)
+        int64_t room = diff >= 3 ? 75000 : diff == 2 ? 140000 : 120000;       // (Stage Tour's Psychosocial Expert: ~1900 notes; ours, one part a bar, 1422)
         // the bar's notes in time order, (part, note) pairs: the main part's all, then any other part's (the drums
         // most often) where they land clear of what's already there
         enum { BARMAX = 768 };
@@ -7391,6 +7407,22 @@ static bool arcade_build(int diff, int four)
                 int64_t t = sp[k]->notes[b].time;
                 if (src[k] == PART_DRUMS && !(drum_frets(&sp[k]->notes[b]) & 0x1f))
                     continue;                   // (a kick alone: no filler)
+                // Filler never interrupts an existing sustain or phrase boundary. It may fill the real gap by at least
+                // one tenth of a bar, while a vocal/drum phrase is holding that space.
+                if (diff >= 2) {
+                    bool near_boundary = false;
+                    for (int q = 0; q < bn; q++) {
+                        if (bk[q] == 5)
+                            continue;
+                        const Note * in = &sp[bk[q]]->notes[bi[q]];
+                        if (in->len > 0 && llabs(in->time - t) < 90000)
+                            near_boundary = true;
+                        if (t >= in->time && t <= in->time + (int64_t)in->len)
+                            near_boundary = true;
+                    }
+                    if (near_boundary)
+                        continue;
+                }
                 bool clear = true;
                 for (int q = 0; q < bn && clear; q++)
                     clear = llabs(bt[q] - t) >= room;
@@ -7485,8 +7517,9 @@ static bool arcade_build(int diff, int four)
             // by difficulty: Easy a note at a time, Medium two only on a held one after a rest
             if (diff == 0 || (diff == 1 && !(n->len > 0 && (!used || n->time - out[used - 1].time >= 400000))))
                 strong = false;
-            if (lo != hi && !strong && diff >= 3 && (n->time - (used ? out[used - 1].time : n->time) < 180000 || bx % 7 == 3))
-                strong = true;
+            // Source-first rule: no artificial chord spam. Normal Chart's real 2-fret windows stay 2-fret only
+            // when they are held/section-worthy; a fast riff stays a fast riff, not a generated wall of chords.
+            // Source-first: never turn a fast 2-fret source window into a new chord by timing/position alone.
             if (lo != hi && !strong)
                 lo = hi;
             // and room between them: a roll or a run on the easier ones is every other note, not a wall
@@ -7494,6 +7527,10 @@ static bool arcade_build(int diff, int four)
             // notes, more the easier it is)
             // (measured on Stage Tour's own Psychosocial, 5-Lane Expert: ~7.5 notes a second through the riffs - the
             // slower songs' 4.5 was the songs, not a cap. Expert keeps nearly all; only a blur under 45 ms goes)
+            // Stage Tour-style human limit: Expert never makes an unplayable 2-fret/two-lane wall out of a fast riff.
+            // Keep real source 3-key chords; collapse generated fast 2-fret runs to one playable lane.
+            if (lo != hi && diff >= 3 && n->len == 0)
+                lo = hi;
             static const int32_t gap_us[4] = {260000, 160000, 90000, 45000};
             if (used && out[used - 1].time != n->time && n->time - out[used - 1].time < gap_us[diff & 3])
                 continue;

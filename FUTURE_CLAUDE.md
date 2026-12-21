@@ -3012,3 +3012,7 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
 - Tour pedals that raise the multiplier above the art's coded range now clamp displayed HUD/nixie sprites to known 2–6 values instead of requesting nonexistent x5/x7 textures.
 - WT rail, OG score plate, and Stage Tour-style fixed HUD paths share the same safe multiplier limits.
 - Full smoke and Tour/Battle targeted tests pass.
+## 2026-12-21 — Arcade source-first human limits
+- Arcade now preserves real source-chart 3-key chords and sustained 2-fret accents instead of generating arbitrary 2-fret walls.
+- Fast riff 2-fret windows are collapsed to playable single lanes on Expert; 5-Lane repeated runs remain on Yellow, and the camera waits for stable part ownership.
+- Vision of Division ±20/±35 ms checks are used to reject impossible generated patterns without thinning Normal/chart density.
