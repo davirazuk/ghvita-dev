@@ -3008,3 +3008,7 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
 ## 2026-12-20 — Arcade explained clearly
 - Main menu Arcade text now says it mixes guitar, bass, drums and vocals into a 4/5-lane chart, while Quickplay plays one instrument chart.
 - Entering Arcade shows a clear no-strum/lane explanation. Options help now distinguishes lane count from difficulty and explains separate scores.
+## 2026-12-21 — Tour multiplier HUD clamp
+- Tour pedals that raise the multiplier above the art's coded range now clamp displayed HUD/nixie sprites to known 2–6 values instead of requesting nonexistent x5/x7 textures.
+- WT rail, OG score plate, and Stage Tour-style fixed HUD paths share the same safe multiplier limits.
+- Full smoke and Tour/Battle targeted tests pass.

@@ -11873,7 +11873,10 @@ static void draw_rail_meter(void)
     if (m > 1) {
         // the multiplier's digits over the lamps, with their shadow; it pops as it goes up
         char name[16];
-        snprintf(name, sizeof(name), "mult_x%d", m);
+        int display_m = m > 6 ? 6 : m;
+        if (G.part_id != PART_BASS && display_m > 4)
+            display_m = 4;
+        snprintf(name, sizeof(name), "mult_x%d", display_m);
         const Sprite * sp = atlas_get(res.game, name);
         if (sp) {
             float pop = 1 + G.mult_pop * 0.45f, w = 64 * pop, h = w * sp->h / (sp->w > 0 ? sp->w : 1);
@@ -13344,7 +13347,10 @@ static void draw_hud_wt(void)
     {
         int base = G.sp_active ? m / 2 : m;
         char nix[32];
-        snprintf(nix, sizeof(nix), "hud_score_nixie_%d%c", m, G.sp_active ? 'b' : 'a');
+        int display_m = m > 6 ? 6 : m;
+        if (!G.sp_active && display_m > 4)
+            display_m = 4;
+        snprintf(nix, sizeof(nix), "hud_score_nixie_%d%c", display_m, G.sp_active ? 'b' : 'a');
         if (!atlas_get(res.hud, nix))
             snprintf(nix, sizeof(nix), "hud_score_nixie_%da", base);
         wt_sprite(nix, sx + 70 * K, sy + 90 * K, 128 * K, 128 * K, 0, 0, 0, WHITE);
@@ -14281,6 +14287,9 @@ vocal_strip_done:
         // the score bar: World Tour's black leather plate with its green window (art 12..245 x 68..126 of 256x128),
         // the score in green LCD digits at its right
         int m = multiplier();
+        int display_m = m > 6 ? 6 : m;
+        if (G.part_id != PART_BASS || GF.on)
+            display_m = display_m > 4 ? 4 : display_m;
         {
             // (the user's "mix", all in World Tour's own parts so nothing clashes with its dome: its leather score plate,
             // its metal counter frame for the streak in the same green LCD, its nixie tube for the multiplier with its
@@ -14307,8 +14316,9 @@ vocal_strip_done:
                 // the nixie: World Tour's tube for the multiplier (orange x2, its own colours up, blue in Star Power), on
                 // the dome's right shoulder, popping as it climbs; five bulbs under it count the streak to the next
                 int max_m = G.part_id == PART_BASS && !GF.on ? 6 : 4, base = G.sp_active ? m / 2 : m;
+                int display_m = m > max_m ? max_m : m;
                 char nn[32];
-                snprintf(nn, sizeof(nn), "hud_score_nixie_%d%c", m, G.sp_active ? 'b' : 'a');
+                snprintf(nn, sizeof(nn), "hud_score_nixie_%d%c", display_m, G.sp_active ? 'b' : 'a');
                 const Sprite * nx = atlas_get(res.hud, nn);
                 float pop = 1 + G.mult_pop * 0.22f, r = 30 * pop;
                 // (up by 28: its socket and the five bulbs' arc clear the dome's shoulder and the score plate's corner
