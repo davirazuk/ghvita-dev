@@ -63,6 +63,7 @@ void game_set_run_items(const int * pedals, int np, const int * cons, const int 
 int game_goals_met(void);                       // which were met, a bit each
 const char * game_goal_text(int k, char * t, int size);
 bool game_arcade(void);                         // this song is played as Arcade (the whole band's chart)
+bool game_arcade_solo(void);                    // ... and it is a one-instrument Solo Mix chart
 void game_set_arcade(int lanes);                // songs started from now on: 0 as charted, 1 Arcade 4-Lane, 2 5-Lane
 int game_arcade_lanes(void);                    // the song playing: 0 not Arcade, else its lanes (4 or 5)
 bool game_touch_button_at(float x, float y);    // a song's own touch button (pause, Star Power) is there

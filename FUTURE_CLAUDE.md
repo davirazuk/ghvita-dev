@@ -3016,3 +3016,29 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
 - Arcade now preserves real source-chart 3-key chords and sustained 2-fret accents instead of generating arbitrary 2-fret walls.
 - Fast riff 2-fret windows are collapsed to playable single lanes on Expert; 5-Lane repeated runs remain on Yellow, and the camera waits for stable part ownership.
 - Vision of Division ±20/±35 ms checks are used to reject impossible generated patterns without thinning Normal/chart density.
+## 2026-12-21 — Arcade one-hand controls, pad lane defaults, remap menu safety, mic fix
+- Arcade honors the Touch frets layout instead of forcing two hands: one hand A S D F G (4-Lane plays its green/red/
+  blue/orange keys A S F G), two hands A S / J K L with either inside key for 5-Lane Yellow. Verified with a temporary
+  GHV_KEYTEST key-state hook (removed after use): 48/48 across Arcade 4/5-Lane and Quickplay, one and two hands.
+- Ordinary pad default lanes: L2 L1 R1 R2 Triangle = Green Red Yellow Blue Orange, direct press; Star Power Cross (A)
+  or Back; Arcade 4-Lane shoulders only (L2 L1 R1 R2, Triangle unused). Triggers read via trig_amount(): pressed =
+  distance from the axis_true_rest() end (~3 s learned) toward the other end, >25% counts, so a DualSense resting at
+  the top end can't hold a lane all song (the same class of bug bind_fix_rest fixed for set-ups). Verified per button
+  with GHV_VJOY=gc pulses: 4-Lane 00/01 00/02 00/08 00/10 + Triangle ignored; 5-Lane 00/01 00/02 00/04 00/08 00/10;
+  strum_now 0; no lanes at rest.
+- Pad remap menu lockout fixed: a partial remap applies its mapped controls and the pad's native defaults for every
+  skipped target in menus (and Start/Back/strum extras stay native in songs); full remaps stay fully mapped. Verified
+  end-to-end with a saved 19-target remap: pad alone navigates Title -> Main -> Settings -> Options -> Controls ->
+  Controllers and back (shots9/full_*.png).
+- Solo Mix (one charted instrument): hand-to-hand trades from ~8 a second (rep_us 130000 vs 100000), 5-Lane Yellow
+  stays a thumb-to-thumb column; arcade_solo_song() labels it in select/pause/results/song top. Vision human-jitter
+  ±35 ms: full-band 4-Lane 1726/1726 and 5-Lane 1726/1726, Solo Mix 4-Lane 1416/1416 and 5-Lane 1416/1416, all full
+  combos, 0 overhits.
+- Singer mic: the correction block no longer flips to the other hand when the nearest hand has no captured grip
+  (restricted to !nomic && mic_up <= 0.01f, closest hand only); frames 1120-1150 show the mic at the mouth on raises.
+- Local test environment notes: the desktop's X server is now xwayland-satellite on DISPLAY=:1 (DISPLAY=:0 is stale -
+  Xvfb isn't installed; run local_smoke.sh and SDL tests with DISPLAY=:1); the user's DualSense is live and sends real
+  presses during scripted tests - isolate with SDL_GAMECONTROLLER_IGNORE_DEVICES=0x054c/0x0ce6.
+- Release: CHANGES.md updated (it had been stale since 2026-11-25); local_smoke.sh passed 8 instrument runs + vocals;
+  commit [release] [smoked] follows. Next: menu visual polish (New and especially OG/Classic/Tour) and fretting
+  animations.

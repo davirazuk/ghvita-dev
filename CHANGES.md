@@ -2,6 +2,25 @@
 
 Every change to the standalone game and to the port workspace is listed here, newest first.
 
+## 2026-12-21
+
+- Arcade Solo Mix: a song with one charted instrument gets its own two-hand remix instead of a one-key chart - runs
+  trade hand to hand from ~8 a second, 5-Lane's Yellow stays a thumb-to-thumb column. Labels ("Arcade 4/5-Lane Solo
+  Mix") in the song top, select, pause and results, and the Arcade explanation says which mix a song will get.
+- Arcade plays one-handed: the Touch frets layout is honored instead of forcing the two-hand one - one hand
+  A S D F G (4-Lane uses its green/red/blue/orange keys A S F G), two hands A S / J K L with either inside key for
+  5-Lane's Yellow.
+- Controllers: an ordinary pad's default lanes are L2 L1 R1 R2 (+Triangle on 5-Lane) = Green Red Yellow Blue Orange,
+  direct press with no strum; Star Power is Cross (A) or Back. Arcade 4-Lane uses only the four shoulder buttons.
+  Triggers count as pressed from ~25% pull, and a pad whose analog trigger rests at the wrong end (a DualSense can)
+  no longer holds a lane all song.
+- Controllers: a partial pad remap can no longer lock the menus - every target the remap skipped keeps the pad's
+  native buttons, in menus and for Start/Back/strum extras in songs. Mapped targets stay isolated from the defaults.
+- Singer: the microphone stays in the hand that holds it during raises (it flipped to the other hand and drifted off
+  the face); verified frame-by-frame on the raise.
+- 4-Lane Arcade chart lanes are packed 0..3, unpacked to the keyboard/pad/touch's physical bits for input and back
+  for autoplay/ghosts, so the four shoulders and four pads line up with the four lanes on every device.
+
 ## 2026-11-25
 
 - README: documented the working browser URL, the no-WebGL requirement and how to purge the jsDelivr cache.

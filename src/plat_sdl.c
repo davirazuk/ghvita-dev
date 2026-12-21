@@ -705,6 +705,18 @@ static int axis_true_rest(const Dev * d, int i)
     return 0;
 }
 
+// a pad's trigger as a lane button: SDL reads it from its axis, and a pad whose trigger rests at the top end (the
+// user's DualSense read L2 full at rest - "it keeps holding green") would hold the lane all song. Pressed is how far
+// it is from where the trigger really rests (learnt over the menus, ~3 s in) toward its other end; before that's
+// known, SDL's own reading, 0 when the trigger rests low as most do
+static float trig_amount(const Dev * dv, SDL_GameControllerAxis a)
+{
+    SDL_GameControllerButtonBind b = SDL_GameControllerGetBindForAxis(dv->gc, a);
+    if (b.bindType == SDL_CONTROLLER_BINDTYPE_AXIS && b.value.axis < 16 && axis_true_rest(dv, b.value.axis) == 32767)
+        return (32767 - SDL_JoystickGetAxis(dv->js, b.value.axis)) / 65535.0f;
+    return SDL_GameControllerGetAxis(dv->gc, a) / 32767.0f;
+}
+
 // a bound axis whose rest was caught at the wrong end: the end it really rests at, pressed toward the other
 static void bind_fix_rest(const Dev * d, Bind * b)
 {
@@ -1258,13 +1270,27 @@ void plat_init(void)
 #ifdef _WIN32
     SDL_SetMainReady();             // main() is the game's own, not SDL2main's
 #endif
+    if (getenv("GHV_VJOY"))
+        SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");   // (tests: the window is hidden, so unfocused)
     SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_TIMER | SDL_INIT_GAMECONTROLLER);
     haptic_open();
 #if !defined(__ANDROID__)
-    if (getenv("GHV_VJOY")) {
-        // tests: a joystick nothing knows (12 buttons, 4 axes, a hat), its input from the script's "vjoy" lines
-        int vi = SDL_JoystickAttachVirtual(SDL_JOYSTICK_TYPE_UNKNOWN, 4, 12, 1);
+    if ((e = getenv("GHV_VJOY"))) {
+        // tests: a joystick nothing knows (12 buttons, 4 axes, a hat), its input from the script's "vjoy" lines;
+        // GHV_VJOY=gc is the same as a controller SDL recognises (a pad, 15 buttons, 6 axes)
+        bool gc = strcmp(e, "gc") == 0;
+        int vi = SDL_JoystickAttachVirtual(gc ? SDL_JOYSTICK_TYPE_GAMECONTROLLER : SDL_JOYSTICK_TYPE_UNKNOWN,
+                                           gc ? 6 : 4, gc ? 15 : 12, 1);
         vjoy = vi >= 0 ? SDL_JoystickOpen(vi) : NULL;
+        if (gc && vjoy) {
+            char guid[64], map[768];
+            SDL_JoystickGetGUIDString(SDL_JoystickGetGUID(vjoy), guid, sizeof(guid));
+            snprintf(map, sizeof(map), "%s,Virtual Arcade Pad,a:b0,b:b1,x:b2,y:b3,back:b4,start:b5,"
+                     "leftshoulder:b6,rightshoulder:b7,lefttrigger:a4,righttrigger:a5,"
+                     "leftx:a0,lefty:a1,rightx:a2,righty:a3,dpup:h0.1,dpright:h0.2,dpdown:h0.4,dpleft:h0.8,",
+                     guid);
+            SDL_GameControllerAddMapping(map);
+        }
     }
 #endif
 #ifdef __ANDROID__
@@ -1680,9 +1706,10 @@ bool plat_poll(Pad * pad)
         pad->buttons |= song_keys ? BTN_START : BTN_CIRCLE;
         esc_key = false;
     }
-    // game controllers: a device set up here plays as it was set up; else an Xbox-style pad, or a guitar SDL knows (they
-    // map the same: frets A B Y X and the left shoulder, the strum on the D-pad, Back Star Power, the whammy on the right
-    // stick, a guitar's tilt Star Power too). In a menu, the pad as a pad
+    // game controllers: a device set up here plays as it was set up; else an ordinary pad plays L2 L1 R1 R2 Triangle on
+    // its lanes (direct press, no strum), and a guitar SDL knows keeps its frets A B Y X and the left shoulder, the
+    // strum on the D-pad, Back Star Power, the whammy on the right stick, a guitar's tilt Star Power too. In a menu,
+    // the pad as a pad
     for (int i = 0; i < ndev && !typing && !ctrl_quiet; i++) {
         Dev * dv = &devs[i];
         // two or more playing on this device: the controllers are the other players' (the last ones the last players;
@@ -1728,75 +1755,139 @@ bool plat_poll(Pad * pad)
             continue;
         }
         SDL_GameController * gc = dv->gc;
-        if (dv->pad_bound && dv->gc) {
-            bool lane_preset = false;
+        bool pad_remap = dv->pad_bound && dv->gc, lane_preset = false;
+        if (pad_remap) {
+            bool any_map = false;
+            for (int b = 0; b < 19; b++)
+                any_map |= dv->pad_map[b].kind != 0;
             for (int lane = 0; lane < 5; lane++)
                 lane_preset |= dv->pad_map[lane].kind != 0;
-            if (!lane_preset) {
+            if (!any_map) {
                 dv->pad_bound = false;
-            } else {
-            bool any_lane = false;
-            for (int lane = 0; lane < 5; lane++) {
-                Bind wb = dv->pad_map[lane];
-                if (bind_amount(dv, &wb) > 0.5f) {
-                    tgt->key_frets |= (uint8_t)(1u << lane);
-                    any_lane = true;
-                }
-            }
-            // An active remap is complete and isolated: skipped targets stay unassigned. Native lane fallback
-            // must not add Yellow/Orange merely because the mapped Yellow button is still part of SDL's native layout.
-            if (any_lane || dv->pad_map[5].kind || dv->pad_map[6].kind || dv->pad_map[7].kind || dv->pad_map[8].kind ||
-                dv->pad_map[9].kind || dv->pad_map[10].kind || dv->pad_map[11].kind || dv->pad_map[12].kind ||
-                dv->pad_map[13].kind || dv->pad_map[14].kind || dv->pad_map[15].kind || dv->pad_map[16].kind ||
-                dv->pad_map[17].kind || dv->pad_map[18].kind) {
-                for (int b = 5; b < 19; b++) {
-                    Bind wb = dv->pad_map[b];
-                    if (bind_amount(dv, &wb) <= 0.5f)
-                        continue;
-                    if (b == 5) tgt->buttons |= BTN_UP;
-                    else if (b == 6) tgt->buttons |= BTN_DOWN;
-                    else if (b == 7) tgt->buttons |= BTN_LEFT;
-                    else if (b == 8) tgt->buttons |= BTN_RIGHT;
-                    else if (b == 9) tgt->buttons |= BTN_CROSS;
-                    else if (b == 10) tgt->buttons |= BTN_CIRCLE;
-                    else if (b == 11) tgt->buttons |= BTN_SQUARE;
-                    else if (b == 12) tgt->buttons |= BTN_TRIANGLE;
-                    else if (b == 13) tgt->buttons |= BTN_L;
-                    else if (b == 14) tgt->buttons |= BTN_R;
-                    else if (b == 15) tgt->buttons |= BTN_START;
-                    else if (b == 16) tgt->buttons |= BTN_SELECT;
-                    else if (b == 17) tgt->key_strum |= 8;
-                    else if (b == 18) tgt->key_strum |= 16;
-                }
-                continue;
-            }
+                pad_remap = false;
             }
         }
 #define GB(b) SDL_GameControllerGetButton(gc, SDL_CONTROLLER_BUTTON_##b)
+#define GP(b) (GB(b) || ((dv->press_gc >> SDL_CONTROLLER_BUTTON_##b) & 1))
         int16_t lx = SDL_GameControllerGetAxis(gc, SDL_CONTROLLER_AXIS_LEFTX), ly = SDL_GameControllerGetAxis(gc, SDL_CONTROLLER_AXIS_LEFTY);
         int16_t rx = SDL_GameControllerGetAxis(gc, SDL_CONTROLLER_AXIS_RIGHTX), ry = SDL_GameControllerGetAxis(gc, SDL_CONTROLLER_AXIS_RIGHTY);
+        if (pad_remap) {
+            // A remapped pad keeps its own lane buttons (isolated from the native defaults) and its mapped menu/Start/
+            // Select controls. Any target the player skipped still answers to the pad's ordinary default in menus, so
+            // a partial remap can never lock them out of the game.
+            if (lane_preset)
+                for (int lane = 0; lane < 5; lane++) {
+                    Bind wb = dv->pad_map[lane];
+                    if (bind_amount(dv, &wb) > 0.5f)
+                        tgt->key_frets |= (uint8_t)(1u << lane);
+                }
+            for (int b = 5; b < 19; b++) {
+                Bind wb = dv->pad_map[b];
+                if (!wb.kind || bind_amount(dv, &wb) <= 0.5f)
+                    continue;
+                if (b == 5) tgt->buttons |= BTN_UP;
+                else if (b == 6) tgt->buttons |= BTN_DOWN;
+                else if (b == 7) tgt->buttons |= BTN_LEFT;
+                else if (b == 8) tgt->buttons |= BTN_RIGHT;
+                else if (b == 9) tgt->buttons |= BTN_CROSS;
+                else if (b == 10) tgt->buttons |= BTN_CIRCLE;
+                else if (b == 11) tgt->buttons |= BTN_SQUARE;
+                else if (b == 12) tgt->buttons |= BTN_TRIANGLE;
+                else if (b == 13) tgt->buttons |= BTN_L;
+                else if (b == 14) tgt->buttons |= BTN_R;
+                else if (b == 15) tgt->buttons |= BTN_START;
+                else if (b == 16) tgt->buttons |= BTN_SELECT;
+                else if (b == 17) tgt->key_strum |= 8;
+                else if (b == 18) tgt->key_strum |= 16;
+            }
+            if (!song_keys) {
+                // Menu defaults for whatever the remap skipped (including Start and Back).
+                if (!dv->pad_map[5].kind && (GB(DPAD_UP) || ly < -20000)) tgt->buttons |= BTN_UP;
+                if (!dv->pad_map[6].kind && (GB(DPAD_DOWN) || ly > 20000)) tgt->buttons |= BTN_DOWN;
+                if (!dv->pad_map[7].kind && (GB(DPAD_LEFT) || lx < -20000)) tgt->buttons |= BTN_LEFT;
+                if (!dv->pad_map[8].kind && (GB(DPAD_RIGHT) || lx > 20000)) tgt->buttons |= BTN_RIGHT;
+                if (!dv->pad_map[9].kind && GB(A)) tgt->buttons |= BTN_CROSS;
+                if (!dv->pad_map[10].kind && GB(B)) tgt->buttons |= BTN_CIRCLE;
+                if (!dv->pad_map[11].kind && GB(X)) tgt->buttons |= BTN_SQUARE;
+                if (!dv->pad_map[12].kind && GB(Y)) tgt->buttons |= BTN_TRIANGLE;
+                if (!dv->pad_map[13].kind && GB(LEFTSHOULDER)) tgt->buttons |= BTN_L;
+                if (!dv->pad_map[14].kind && GB(RIGHTSHOULDER)) tgt->buttons |= BTN_R;
+                if (!dv->pad_map[15].kind && GB(START)) tgt->buttons |= BTN_START;
+                if (!dv->pad_map[16].kind && GB(BACK)) tgt->buttons |= BTN_SELECT;
+                dv->press_gc = 0;
+                continue;
+            }
+            if (lane_preset) {
+                // Song defaults that are not part of the 19 remap targets: Start, Select/Star Power, strum extras and
+                // the right stick's whammy. (Mapped controls above win; unmapped ones keep working.)
+                if (!dv->pad_map[15].kind && GB(START)) tgt->buttons |= BTN_START;
+                if (!dv->pad_map[16].kind) {
+                    if (GB(BACK)) tgt->buttons |= BTN_SELECT;
+                    if (dv->kind == 0 && GB(A)) tgt->buttons |= BTN_SELECT;
+                }
+                if (dv->pad_map[17].kind == 0 && (GB(DPAD_UP) || ly < -20000 || (dv->press_gc >> SDL_CONTROLLER_BUTTON_DPAD_UP & 1)))
+                    tgt->key_strum |= 8;
+                if (dv->pad_map[18].kind == 0 && (GB(DPAD_DOWN) || ly > 20000 || (dv->press_gc >> SDL_CONTROLLER_BUTTON_DPAD_DOWN & 1)))
+                    tgt->key_strum |= 16;
+                float w = fabsf(rx / 32767.0f) > fabsf(ry / 32767.0f) ? rx / 32767.0f : ry / 32767.0f;
+                if (fabsf(w) > fabsf(tgt->rx))
+                    tgt->rx = w;
+                dv->press_gc = 0;
+                continue;
+            }
+            // Menu-only remap in a song: use the native lane mapping below; mapped menu/Start controls already applied.
+        }
         if (GB(START))
             tgt->buttons |= BTN_START;
         if (GB(BACK))
             tgt->buttons |= BTN_SELECT;
-        if (song_keys && game_arcade_lanes() == 4 && dv->kind != 1) {
-            // Arcade 4-Lane on a pad: two hands, a lane each finger, as the Vita has it - D-pad Left and Up for green
-            // and red, Triangle (Y) and Circle (B) for blue and orange; or the shoulders, L1 L2 R2 R1 in the same
-            // order. Star Power on Cross (A) or Back (the user: "proper arcade mode 4lane keybinds on controller" -
-            // they were A B X and LB, three face buttons and a shoulder)
-            int16_t lt = SDL_GameControllerGetAxis(gc, SDL_CONTROLLER_AXIS_TRIGGERLEFT), rt = SDL_GameControllerGetAxis(gc, SDL_CONTROLLER_AXIS_TRIGGERRIGHT);
-#define GP(b) (GB(b) || (dv->press_gc >> SDL_CONTROLLER_BUTTON_##b & 1))
+        if (song_keys && dv->kind == 0) {
+            // Ordinary pad, default lanes: L2 L1 R1 R2 Triangle for green, red, yellow, blue, orange, direct press (no
+            // strum, no guitar mode). Arcade 4-Lane uses only the shoulders: L2 L1 R1 R2 for green, red, blue, orange.
+            // Star Power is Cross (A) or Back, keeping every face/shoulder button free for the lanes.
+            bool four = game_arcade_lanes() == 4;
+            // a trigger's full travel is deep for fast lanes: ~25% pull taps faster while resting at 0
+            if (trig_amount(dv, SDL_CONTROLLER_AXIS_TRIGGERLEFT) > 0.25f)
+                tgt->key_frets |= 1u << 0;      // (L2: green)
+            if (GP(LEFTSHOULDER))
+                tgt->key_frets |= 1u << 1;      // (L1: red)
+            if (four) {
+                if (GP(RIGHTSHOULDER))
+                    tgt->key_frets |= 1u << 3;  // (R1: blue)
+                if (trig_amount(dv, SDL_CONTROLLER_AXIS_TRIGGERRIGHT) > 0.25f)
+                    tgt->key_frets |= 1u << 4;  // (R2: orange)
+            } else {
+                if (GP(RIGHTSHOULDER))
+                    tgt->key_frets |= 1u << 2;  // (R1: yellow)
+                if (trig_amount(dv, SDL_CONTROLLER_AXIS_TRIGGERRIGHT) > 0.25f)
+                    tgt->key_frets |= 1u << 3;  // (R2: blue)
+                if (GP(Y))
+                    tgt->key_frets |= 1u << 4;  // (Triangle: orange)
+            }
+            if (GP(A))
+                tgt->buttons |= BTN_SELECT;
+            // (legacy extras stay quiet unless the Strum option asks for them; the right stick still bends a held
+            // note as on any pad)
+            if (GB(DPAD_UP) || ly < -20000 || (dv->press_gc >> SDL_CONTROLLER_BUTTON_DPAD_UP & 1))
+                tgt->key_strum |= 8;
+            if (GB(DPAD_DOWN) || ly > 20000 || (dv->press_gc >> SDL_CONTROLLER_BUTTON_DPAD_DOWN & 1))
+                tgt->key_strum |= 16;
+            float w = fabsf(rx / 32767.0f) > fabsf(ry / 32767.0f) ? rx / 32767.0f : ry / 32767.0f;
+            if (fabsf(w) > fabsf(tgt->rx))
+                tgt->rx = w;
+        } else if (song_keys && game_arcade_lanes() == 4 && dv->kind == 2) {
+            // Arcade 4-Lane on a drum controller: keep its old buttons, D-pad Left and Up for green and red, Circle
+            // (B) and R1 for blue and orange; Star Power on Cross (A) or Back.
             if (GP(DPAD_LEFT) || GP(LEFTSHOULDER))
                 tgt->key_frets |= 1u << 0;
-            if (GP(DPAD_UP) || lt > 16000)
+            if (GP(DPAD_UP) || trig_amount(dv, SDL_CONTROLLER_AXIS_TRIGGERLEFT) > 0.25f)
                 tgt->key_frets |= 1u << 1;
-            if (GP(Y) || rt > 16000)
+            if (GP(Y) || trig_amount(dv, SDL_CONTROLLER_AXIS_TRIGGERRIGHT) > 0.25f)
                 tgt->key_frets |= 1u << 3;
             if (GP(B) || GP(RIGHTSHOULDER))
                 tgt->key_frets |= 1u << 4;
             if (GP(A))
                 tgt->buttons |= BTN_SELECT;
-#undef GP
         } else if (song_keys) {
             static const struct { SDL_GameControllerButton b; int lane; } gf[] = {
                 {SDL_CONTROLLER_BUTTON_A, 0}, {SDL_CONTROLLER_BUTTON_B, 1}, {SDL_CONTROLLER_BUTTON_Y, 2},
@@ -1842,6 +1933,7 @@ bool plat_poll(Pad * pad)
         }
         dv->press_gc = 0;
 #undef GB
+#undef GP
     }
     for (int i = 0; i < MAX_TOUCH; i++)
         if (fingers[i].down && pad->ntouch < MAX_TOUCH) {

@@ -4328,7 +4328,7 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
             // air 13 to 30 cm off it (Ozzy in Aggro, Are You Gonna Go My Way - the user: "singer mic floating out of
             // his hands"). Past 7 cm from the hand that has it, back into that hand's grip (on the stand - far from
             // both hands - it's left alone)
-            if (m->mic_grip_ok && strstr(m->name, "vocal")) {
+            if (!nomic && d->mic_up <= 0.01f && m->mic_grip_ok && strstr(m->name, "vocal")) {
                 float mc[3], hc[2][3], dh[2];
                 xf(M[125], m->bcen[125], mc);
                 for (int h = 0; h < 2; h++) {
@@ -4337,11 +4337,9 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
                                   (mc[2] - hc[h][2]) * (mc[2] - hc[h][2]));
                 }
                 int h = dh[1] < dh[0] ? 1 : 0;
-                if (!(m->mic_grip_ok & (1 << h)))
-                    h ^= 1;
                 float k = (dh[h] - 0.07f) / 0.04f;
                 k = k < 0 ? 0 : k > 1 ? 1 : k;
-                if ((m->mic_grip_ok & (1 << h)) && k > 0 && dh[h] < 0.6f) {
+                if ((m->mic_grip_ok & (1 << h)) && k > 0) {
                     float G[12];
                     mat_mul34(M[h ? 14 : 10], m->mic_grip[h], G);
                     for (int e = 0; e < 12; e++)

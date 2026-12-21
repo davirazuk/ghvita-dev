@@ -202,6 +202,7 @@ static struct {
     int sp_notes_hit;           // notes hit inside Star Power phrases
     double score_nosp;          // the score made outside Star Power
     bool arcade;                // Arcade: the notes are arc_notes, each from the band's part arc_src[] says
+    bool arc_solo;              // Arcade built from one charted instrument: its two-hand Solo Mix
     Note * arc_notes;
     Range * arc_sp;             // (Arcade: the Star Power phrases that still have notes in them)
     uint8_t * arc_src;
@@ -7008,6 +7009,7 @@ static void free_song(void)
     G.arc_src = NULL;
     G.call_t = 0;
     G.arcade = false;
+    G.arc_solo = false;
     G.lanes = LANES;
     if (G.crowd_voice >= 0)
         sound_stop(G.crowd_voice);
@@ -7298,6 +7300,7 @@ static bool arcade_build(int diff, int four)
     const Chart * c = G.chart;
     if (!have || !c->beat_count)
         return false;
+    bool solo_mix = have == 1 && !getenv_arcadestay();
     // the bars
     int nbar = 0;
     for (int b = 0; b < c->beat_count; b++)
@@ -7321,6 +7324,7 @@ static bool arcade_build(int diff, int four)
     int last_hand = 1;          // 0 left, 1 right
     int last_fret = -1;
     int prev_src = -1, prev_map = -1;   // (4-Lane: the last note kept, as 5-lane and as it was laid)
+    int64_t last_source_chord = -1000000;
     for (int b = 0; b < nbar; b++) {
         int32_t t0 = bar[b], t1 = bar[b + 1];
         float score[5];
@@ -7511,27 +7515,34 @@ static bool arcade_build(int diff, int four)
                         hi = 3;
                 }
             }
-            // two notes only where a chord stands out - held, on the bar's first, or after a rest; else its top note
-            // (Stage Tour's Arcade charts mostly trade single notes between the hands)
+            // Hard and Expert keep the chart's real chords. A two-fret chord repeated faster than ~3.5 a second
+            // becomes a tapping wall, so inside a rapid run keep every other chord whole and let the ones between
+            // play as the top note; spaced source chords stay intact and single-note runs are untouched. This also
+            // keeps a two-pad drum hit (snare/crash together) from stacking onto a chord 100 ms later.
+            bool multi_two = frets_count(f & 0x1f) == 2;
+            bool source_two = !drums && multi_two;
+            bool chord_too_fast = multi_two && n->time > last_source_chord && n->time - last_source_chord < 280000;
             bool strong = n->len > 0 || bx == 0 || !used || n->time - out[used - 1].time >= 250000;
             // by difficulty: Easy a note at a time, Medium two only on a held one after a rest
             if (diff == 0 || (diff == 1 && !(n->len > 0 && (!used || n->time - out[used - 1].time >= 400000))))
                 strong = false;
-            // Source-first rule: no artificial chord spam. Normal Chart's real 2-fret windows stay 2-fret only
-            // when they are held/section-worthy; a fast riff stays a fast riff, not a generated wall of chords.
-            // Source-first: never turn a fast 2-fret source window into a new chord by timing/position alone.
+            if (diff >= 2 && multi_two) {
+                if (chord_too_fast)
+                    strong = false;
+                else if (source_two)
+                    strong = true;
+                if (strong)
+                    last_source_chord = n->time;
+            }
             if (lo != hi && !strong)
                 lo = hi;
             // and room between them: a roll or a run on the easier ones is every other note, not a wall
             // (Stage Tour's Arcade at Expert: about 4.5 notes a second in its footage, never a wall - room between
             // notes, more the easier it is)
             // (measured on Stage Tour's own Psychosocial, 5-Lane Expert: ~7.5 notes a second through the riffs - the
-            // slower songs' 4.5 was the songs, not a cap. Expert keeps nearly all; only a blur under 45 ms goes)
-            // Stage Tour-style human limit: Expert never makes an unplayable 2-fret/two-lane wall out of a fast riff.
-            // Keep real source 3-key chords; collapse generated fast 2-fret runs to one playable lane.
-            if (lo != hi && diff >= 3 && n->len == 0)
-                lo = hi;
-            static const int32_t gap_us[4] = {260000, 160000, 90000, 45000};
+            // slower songs' 4.5 was the songs, not a cap. Expert keeps nearly all; a blur under 75 ms - 53 ms trill
+            // runs at ~19 notes a second - goes every other note, keeping those bursts human-tappable.)
+            static const int32_t gap_us[4] = {260000, 160000, 90000, 75000};
             if (used && out[used - 1].time != n->time && n->time - out[used - 1].time < gap_us[diff & 3])
                 continue;
             uint8_t g = (uint8_t)((1 << lo) | (1 << hi));
@@ -7639,13 +7650,16 @@ static bool arcade_build(int diff, int four)
         // (Green-Orange, Red-Blue; 5-Lane's Yellow to the hand the line isn't on). Every note's kept, its speed too:
         // only which hand plays it changes
         // (the middle ground, the user's pick: only what's past ~10 a second on one key - columns slower than that stay
-        // on their key, as charted)
-        const int32_t rep_us = diff >= 2 ? 100000 : 0;
+        // on their key, as charted. A one-instrument song's Solo Mix trades 8-a-second runs hand to hand too, so the
+        // remix plays differently from Quickplay's one-key chart; 5-Lane Yellow columns stay columns for both thumbs.)
+        const int32_t rep_us = diff >= 2 ? (solo_mix ? 130000 : 100000) : 0;
         const int lanes = four ? 4 : 5;
         for (int i = 1; rep_us && i < used; i++) {
             uint8_t f = out[i].frets, pf = out[i - 1].frets;
             if (f != pf || frets_count(f) != 1 || out[i].time - out[i - 1].time >= rep_us)
                 continue;
+            if (solo_mix && !four && f == 4)
+                continue;                   // (Solo Mix 5-Lane: Yellow runs stay a thumb-to-thumb column)
             // this one to the other hand: its mirror first (G-O, R-B), else that hand's other key - never the key the
             // next note's on if it's close too (that made a new repeat of its own)
             int l = __builtin_ctz(f), nl = -1;
@@ -7706,13 +7720,15 @@ static bool arcade_build(int diff, int four)
     }
     G.part = &ap;
     G.arcade = true;
+    G.arc_solo = solo_mix;
     {
         int per[PART_COUNT] = {0}, chords = 0;
         for (int i = 0; i < used; i++) {
             per[from[i]]++;
             chords += frets_count(out[i].frets) > 1;
         }
-        plat_log("arcade: %d-lane, %d notes from the band (%d parts): guitar %d keys %d rhythm %d bass %d drums %d; %d two-note", four ? 4 : 5,
+        plat_log("arcade: %s%d-lane, %d notes from the band (%d parts): guitar %d keys %d rhythm %d bass %d drums %d; %d two-note",
+                 solo_mix ? "solo mix, " : "", four ? 4 : 5,
                  used, have, per[PART_GUITAR], per[PART_KEYS], per[PART_RHYTHM], per[PART_BASS], per[PART_DRUMS], chords);
     }
     return true;
@@ -7992,6 +8008,11 @@ void game_set_mods(const GameMods * m)
 bool game_arcade(void)
 {
     return G.arcade;
+}
+
+bool game_arcade_solo(void)
+{
+    return G.arcade && G.arc_solo;
 }
 
 // the main menu's ARCADE: the songs from it start as Arcade, 1: 4-Lane, 2: 5-Lane (0: as charted)
@@ -11025,7 +11046,10 @@ static Pad human_pad(const Pad * pad)
         uint32_t fr = 0;
         for (int i = cur; i < p->note_count && p->notes[i].time == p->notes[cur].time; i++)
             fr |= p->notes[i].frets;
-        h.key_frets = fr & FRET_OPEN ? 0 : (uint8_t)(fr & 0x1f);
+        fr = fr & FRET_OPEN ? 0 : (fr & 0x1f);
+        if (G.arcade && G.lanes == 4 && !G.drums)
+            fr = (fr & 0x03) | ((fr & 0x0c) << 1);     // (4-Lane: chart lanes packed 0..3, keys use fret bits 0,1,3,4)
+        h.key_frets = (uint8_t)fr;
     }
     return h;
 }
@@ -12266,6 +12290,20 @@ float ui_keycap(const char * label, float x, float y, float h, float alpha)
     return w;
 }
 
+#ifndef __vita__
+// a PC pad's trigger/shoulder prompt under a lane (L2, L1, R1, R2): a dark pill, since the Vita art only has L/R
+static void pad_tag_glyph(const char * label, float cx, float y, float size, float alpha)
+{
+    float tw = font_width(res.ui, label, size * 0.46f), w = fmaxf(size, tw + size * 0.36f), h = size * 0.86f;
+    float x = cx - w / 2, yy = y + (size - h) * 0.5f;
+    gfx_round_rect(x, yy, w, h, h * 0.42f, with_alpha(RGBA(232, 232, 238, 255), alpha * 0.95f),
+                   with_alpha(RGBA(170, 172, 184, 255), alpha * 0.95f));
+    gfx_round_rect(x + 2, yy + 2, w - 4, h - 4, (h - 4) * 0.42f, with_alpha(RGBA(28, 30, 42, 255), alpha),
+                   with_alpha(RGBA(14, 15, 24, 255), alpha));
+    font_draw(res.ui, label, cx, yy + h * 0.17f, size * 0.46f, with_alpha(WHITE, alpha), ALIGN_CENTER);
+}
+#endif
+
 static void draw_keys(void)
 {
     if (game_touch_pads)
@@ -12287,7 +12325,7 @@ static void draw_keys(void)
         // showed its buttons over the keys being pressed) (a plugged-in controller: the buttons, below)
         static const int fk1[5] = {KM_GREEN, KM_RED, KM_YELLOW, KM_BLUE, KM_ORANGE};
         static const int fk2[5] = {KM_GREEN, KM_RED, KM_YELLOW2, KM_BLUE2, KM_ORANGE2};
-        const int * fk = G.arcade || (!cfg.strum && cfg.touch_frets == 1) ? fk2 : fk1;
+        const int * fk = !cfg.strum && cfg.touch_frets == 1 ? fk2 : fk1;
         static const int arc4[4] = {0, 1, 3, 4};
         float a = G.t < 3.5 ? 1 : (float)(4.5 - G.t);
         for (int lane = 0; lane < G.lanes && lane < 5 && a > 0; lane++) {
@@ -12296,8 +12334,8 @@ static void draw_keys(void)
                 src = arc4[src];        // (4-Lane: A S | K L)
             float x, y;
             project(lane_x(lane), 0, 0, &x, &y);
-            if (G.arcade && src == 2) {
-                // 5-Lane's Yellow: either hand's inside key
+            if (G.arcade && src == 2 && !cfg.strum && cfg.touch_frets == 1) {
+                // 5-Lane's Yellow with two hands: either hand's inside key (one hand alone keeps A S D F G)
                 char two[24];
                 snprintf(two, sizeof(two), "%s/%s", keymap_key_name(KM_YELLOW), keymap_key_name(KM_YELLOW2));
                 ui_keycap(two, x - 30, y + 28, 34, a);
@@ -12344,18 +12382,24 @@ static void draw_keys(void)
     float a = G.t < 3.5 ? 1 : (float)(4.5 - G.t), size = 34;
     for (int lane = 0; lane < G.lanes; lane++) {
         int src = lefty_now() ? G.lanes - 1 - lane : lane;
+        float x, y;
+        project(lane_x(lane), 0, 0, &x, &y);
         uint32_t b = play_buttons(src);
 #ifndef __vita__
         if (game_pc_keys && !G.drums) {
-            // a PC's pad plays its frets on its own buttons, not the Vita's (plat_sdl): A B Y X and L1, Cross Circle
-            // Triangle Square L on the glyphs; Arcade 4-Lane, D-pad Left and Up, Triangle and Circle
-            static const uint32_t pad5[5] = {BTN_CROSS, BTN_CIRCLE, BTN_TRIANGLE, BTN_SQUARE, BTN_L};
-            static const uint32_t arc4p[4] = {BTN_LEFT, BTN_UP, BTN_TRIANGLE, BTN_CIRCLE};
-            b = G.arcade && G.lanes == 4 ? arc4p[src & 3] : pad5[src < 5 ? src : 4];
+            // a PC pad's default lanes: L2 L1 R1 R2 (Green Red Blue Orange on Arcade 4-Lane; all five include
+            // Triangle for Yellow on 5-Lane, its shoulder-only four dropping Yellow)
+            static const char * const tags[4] = {"L2", "L1", "R1", "R2"};
+            if (src >= 4) {
+                gfx_sprite(atlas_get(res.hud, "btn_triangle"), x - size / 2, y + 28, size, size, with_alpha(WHITE, a));
+                continue;
+            }
+            if (src >= 0) {
+                pad_tag_glyph(tags[src], x, y + 28, size, a);
+                continue;
+            }
         }
 #endif
-        float x, y;
-        project(lane_x(lane), 0, 0, &x, &y);
         for (size_t k = 0; k < sizeof(keys) / sizeof(keys[0]); k++)
             if (b & keys[k].button) {
                 gfx_sprite(atlas_get(res.hud, keys[k].name), x - size / 2, y + 28, size, size, with_alpha(WHITE, a));
@@ -13198,13 +13242,14 @@ static void draw_song_top(void)
         // held upright the song's name is under the picture already: the card is the part and the venue, small
         float a = G.t < 3.5 ? 1 : (float)(4.5 - G.t);
         a = a > 1 ? 1 : a;
-        char t[96];
+        char t[128];
+        const char * al = G.arcade ? (G.arc_solo ? (G.lanes == 4 ? "Arcade 4-Lane Solo Mix" : "Arcade 5-Lane Solo Mix")
+                                                    : (G.lanes == 4 ? "Arcade 4-Lane" : "Arcade 5-Lane"))
+                                   : part_name(G.part_id);
         if (G.venue_title)
-            snprintf(t, sizeof(t), "%s  %s   at %s", G.arcade ? (G.lanes == 4 ? "Arcade 4-Lane" : "Arcade 5-Lane")
-                                                                  : part_name(G.part_id), diff_name(G.diff), G.venue_title);
+            snprintf(t, sizeof(t), "%s  %s   at %s", al, diff_name(G.diff), G.venue_title);
         else
-            snprintf(t, sizeof(t), "%s  %s", G.arcade ? (G.lanes == 4 ? "Arcade 4-Lane" : "Arcade 5-Lane") : part_name(G.part_id),
-                     diff_name(G.diff));
+            snprintf(t, sizeof(t), "%s  %s", al, diff_name(G.diff));
         float w = SCREEN_W - 2 * PORTRAIT_CROP;
         gfx_rect(PORTRAIT_CROP, 232, w, 34, RGBA(0, 0, 0, (int)(170 * a)));
         font_draw_fit(res.ui, t, SCREEN_W / 2, 238, 20, w - 16, with_alpha(RGBA(230, 230, 230, 255), a), ALIGN_CENTER);
@@ -13267,13 +13312,14 @@ static void draw_song_top(void)
         }
         font_draw_fit(res.title, G.song->name, dx + tx, 44, 52, 540 - tx, with_alpha(RGBA(255, 210, 90, 255), a), ALIGN_LEFT);
         font_draw_fit(res.ui, G.song->artist, dx + tx + 2, 100, 28, 540 - tx, with_alpha(WHITE, a), ALIGN_LEFT);
-        char t[96];
+        char t[128];
+        const char * al = G.arcade ? (G.arc_solo ? (G.lanes == 4 ? "Arcade 4-Lane Solo Mix" : "Arcade 5-Lane Solo Mix")
+                                                    : (G.lanes == 4 ? "Arcade 4-Lane" : "Arcade 5-Lane"))
+                                   : part_name(G.part_id);
         if (G.venue_title)
-            snprintf(t, sizeof(t), "%s  %s   at %s", G.arcade ? (G.lanes == 4 ? "Arcade 4-Lane" : "Arcade 5-Lane")
-                                                                  : part_name(G.part_id), diff_name(G.diff), G.venue_title);
+            snprintf(t, sizeof(t), "%s  %s   at %s", al, diff_name(G.diff), G.venue_title);
         else
-            snprintf(t, sizeof(t), "%s  %s", G.arcade ? (G.lanes == 4 ? "Arcade 4-Lane" : "Arcade 5-Lane") : part_name(G.part_id),
-                     diff_name(G.diff));
+            snprintf(t, sizeof(t), "%s  %s", al, diff_name(G.diff));
         font_draw_fit(res.ui, t, dx + tx + 2, 126, 20, 540 - tx, with_alpha(RGBA(200, 200, 200, 255), a), ALIGN_LEFT);
     }
 }

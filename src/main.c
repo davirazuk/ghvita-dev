@@ -4577,6 +4577,17 @@ static int lobby_parts(const Song * s, int * out)
     return n;
 }
 
+// the charts Arcade can mix (vocals and co-op are not in its source list): one or fewer is the Solo Mix
+static bool arcade_solo_song(void)
+{
+    static const int order[] = {PART_GUITAR, PART_BASS, PART_RHYTHM, PART_KEYS, PART_DRUMS};
+    int n = 0;
+    for (int k = 0; k < 5; k++)
+        if (sel_diffs[order[k]] && ++n > 1)
+            return false;
+    return n <= 1;
+}
+
 // the rockers for a member: "" (a different one each song), then everyone the game has for it
 static int lobby_members(int r, const char ** out, int max)
 {
@@ -4690,7 +4701,8 @@ static void open_select(const Song * s)
     lobby_row = LR_DIFF;
     lobby_go(s, arcade_mode || lobby_parts(s, NULL) > 1 ? LS_PART : LS_DIFF);
     if (arcade_mode)
-        say("Arcade mixes the band into one 4 or 5-lane chart: no strum, press the lanes.");
+        say(arcade_solo_song() ? "Arcade Solo Mix: this song's one chart, played two hands across the lanes, no strum."
+                               : "Arcade mixes the band into one 4 or 5-lane chart: no strum, press the lanes.");
     go(S_SELECT);
 }
 
@@ -5809,10 +5821,13 @@ static void draw_select(const Song * s, bool loading)
         gfx_round_rect(ppx + pw - 6, by, 3, bh, 1, RGBA(255, 255, 255, 80), RGBA(255, 255, 255, 80));
     }
     // what's picked so far, at the panel's foot
-    if (lobby_step >= LS_READY)
-        snprintf(t, sizeof(t), "%s  %s", arc ? (cfg.arcade == 2 ? "Arcade 5-Lane" : "Arcade 4-Lane") : part_name(sel_part),
-                 diff_name(sel_diff));
-    else
+    if (lobby_step >= LS_READY) {
+        if (arc)
+            snprintf(t, sizeof(t), "Arcade %s%s  %s", cfg.arcade == 2 ? "5-Lane" : "4-Lane",
+                     arcade_solo_song() ? " Solo Mix" : "", diff_name(sel_diff));
+        else
+            snprintf(t, sizeof(t), "%s  %s", part_name(sel_part), diff_name(sel_diff));
+    } else
         t[0] = 0;
     if (cfg.song_speed != 100) {
         size_t l = strlen(t);
@@ -6515,6 +6530,7 @@ static void tour_next(void);
 // ------------------------------------------------------------------------------------------------------- replays
 
 static int result_arc;                  // the run was Arcade: its lanes (4, 5), else 0
+static bool result_arc_solo;            // ... and a one-instrument Solo Mix
 static bool result_replay;              // the run on the results screen was kept as a replay
 static int replay_back = S_RESULTS;     // where a replay goes when it's over
 static Config cfg_mine;                 // yours, while a replay's settings stand in
@@ -6878,6 +6894,7 @@ static void finish_song(int how)
 {
     result = game_result();
     result_arc = game_arcade_lanes();
+    result_arc_solo = game_arcade_solo();
     result_duo = game_duo_on();
     if (result_duo) {
         // two on this device: the second player's beside the first's
@@ -7290,9 +7307,12 @@ static void pause_screen(void)
             font_draw_fit(res.ui, ps->artist, cx + 18 + as + 16, cy + 54, 18, cw - as - 50, STC_INFO, ALIGN_LEFT);
             int pp = -1, pd = -1;
             game_playing(&pp, &pd);
-            char pl[64];
-            snprintf(pl, sizeof(pl), "%s  -  %s", game_arcade() ? (game_arcade_lanes() == 4 ? "Arcade 4-Lane" : "Arcade 5-Lane")
-                                                                : pp >= 0 ? part_name(pp) : "", pd >= 0 ? diff_name(pd) : "");
+            char pl[64], al[40];
+            if (game_arcade())
+                snprintf(al, sizeof(al), "Arcade %d-Lane%s", game_arcade_lanes() == 4 ? 4 : 5,
+                         game_arcade_solo() ? " Solo Mix" : "");
+            snprintf(pl, sizeof(pl), "%s  -  %s", game_arcade() ? al : pp >= 0 ? part_name(pp) : "",
+                     pd >= 0 ? diff_name(pd) : "");
             font_draw_fit(res.ui, pl, cx + 18 + as + 16, cy + 80, 16, cw - as - 50, RGBA(200, 206, 220, 255), ALIGN_LEFT);
         }
         int sc, sk, mu, pc;
@@ -7539,7 +7559,7 @@ static void results_screen(void)
     draw_cover(art_for == sel ? art : NULL, 84, 150, 200);
     char t[96];
     if (result_arc)
-        snprintf(t, sizeof(t), "Arcade %d-Lane  %s", result_arc, diff_name(result.diff));
+        snprintf(t, sizeof(t), "Arcade %d-Lane%s  %s", result_arc, result_arc_solo ? " Solo Mix" : "", diff_name(result.diff));
     else
         snprintf(t, sizeof(t), "%s  %s", part_name(result.part), diff_name(result.diff));
     font_draw_fit(res.ui, t, 184, 358, 22, 200, RGBA(190, 190, 190, 255), ALIGN_CENTER);
@@ -8421,7 +8441,7 @@ static void option_text(int i, char * name, char * value, size_t n)
                 snprintf(value, n, "%s %s %s %s %s (strum on)", keymap_key_name(KM_GREEN), keymap_key_name(KM_RED),
                          keymap_key_name(KM_YELLOW), keymap_key_name(KM_BLUE), keymap_key_name(KM_ORANGE));
             else if (cfg.touch_frets == 1)
-                snprintf(value, n, "%s %s | %s %s %s", keymap_key_name(KM_GREEN), keymap_key_name(KM_RED),
+                snprintf(value, n, "%s %s / %s %s %s", keymap_key_name(KM_GREEN), keymap_key_name(KM_RED),
                          keymap_key_name(KM_YELLOW2), keymap_key_name(KM_BLUE2), keymap_key_name(KM_ORANGE2));
             else
                 snprintf(value, n, "%s %s %s %s %s", keymap_key_name(KM_GREEN), keymap_key_name(KM_RED),
@@ -8429,7 +8449,7 @@ static void option_text(int i, char * name, char * value, size_t n)
             break;
         }
         strcpy(name, "Touch frets");
-        snprintf(value, n, "%s", cfg.touch_frets == 1 ? "Two hands (A S | J K L)" : "One hand (A S D F G)");
+        snprintf(value, n, "%s", cfg.touch_frets == 1 ? "Two hands (A S / J K L)" : "One hand (A S D F G)");
         break;
     case O_FIVEPADS: strcpy(name, "Drum pads"); snprintf(value, n, "%s", cfg.five_pads ? "Five, as Stage Dive" : "As charted"); break;
     case O_SCREENS: strcpy(name, "Stage screens"); snprintf(value, n, "%s", cfg.stage_screens ? "On" : "Off"); break;
@@ -9033,8 +9053,8 @@ static void options_screen(void)
              : cfg.touch_frets == 1 ? "Two hands, as A S and J K L: green and red on the left, yellow, blue, orange on the right."
                                     : "One hand, as A S D F G: five side by side; anywhere in a pad's column counts.";
     if (opt == O_TOUCHFRETS && game_pc_keys)
-        text = cfg.touch_frets == 1 ? "Two hands: green and red on the left, yellow, blue and orange on the right, on whatever keys you've chosen."
-                                    : "One hand: the five fret keys in a row, as chosen under Keyboard keys.";
+        text = cfg.touch_frets == 1 ? "Two hands: green and red on the left, yellow, blue and orange on the right, on whatever keys you've chosen. Arcade also takes either inside key for Yellow."
+             : "One hand: the five fret keys in a row, as chosen under Keyboard keys. Arcade 4-Lane uses its green, red, blue and orange keys.";
     if (opt == O_LAYOUT) {
         snprintf(line, sizeof(line), "%s   Whammy: right stick, or rub the back", cfg.layout
                  ? "Green L, Red Left, Yellow Up, Blue Triangle, Orange R, open X"
@@ -12204,7 +12224,7 @@ static void controllers_screen(void)
             }
             int k = plat_ctrl_kind(i);
             font_draw_fit(res.ui, plat_ctrl_name(i), 110, y + 2, 24, 480, c, ALIGN_LEFT);
-            const char * st = plat_pad_bound(i) ? "pad remap saved" : plat_ctrl_pad(i) ? "Pad: direct button controls"
+            const char * st = plat_pad_bound(i) ? "pad remap saved" : plat_ctrl_pad(i) ? "Pad: L2 L1 R1 R2 (+Triangle 5-Lane)"
                             : plat_ctrl_bound(i) ? "set up as a guitar" : k == 1 ? "a guitar: works, or set it up"
                             : k == 2 ? "drums" : k == 3 ? "its own buttons" : "set it up to play";
             font_draw_fit(res.ui, st, 860, y + 4, 20, 260, plat_ctrl_bound(i) ? RGBA(130, 230, 140, 255) : RGBA(190, 190, 190, 255), ALIGN_RIGHT);
@@ -12553,7 +12573,8 @@ int main(void)
         plat_portrait_song(screen == S_PLAY || screen == S_PAUSE || screen == S_RESUME);
         plat_portrait_full((screen == S_PLAY || screen == S_RESUME) && game_vocal_part());     // (paused: the menu zoomed, in reach)
         plat_song_keys(screen == S_PLAY);
-        plat_key_frets(game_arcade() ? 2 : cfg.strum || cfg.touch_frets != 1 ? 0 : 1);
+        plat_key_frets(game_arcade() ? (cfg.strum || cfg.touch_frets != 1 ? 0 : 2)
+                                     : (cfg.strum || cfg.touch_frets != 1 ? 0 : 1));
         // a phone with a controller or a keyboard on it: those play, the on-screen pads go (a touch brings them back)
         game_touch_pads = touch_only && plat_input_last() != 2;
 #ifndef __vita__
