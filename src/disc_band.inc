@@ -1195,6 +1195,9 @@ typedef struct {
     const BSke * s;
     float lq[BBONES][4], lt[BBONES][3];
     float wq[BBONES][4], wt[BBONES][3];
+    // what wq and wt were last worked out from (pose_world does only what changed): none yet after pose_bind
+    int have;                           // bshape_gen then, 0: nothing
+    float hq[BBONES][4], ht[BBONES][3];
 } BPose;
 
 static void qnorm(float q[4])
@@ -1207,6 +1210,7 @@ static void qnorm(float q[4])
 static void pose_bind(BPose * p, const BSke * s)
 {
     p->s = s;
+    p->have = 0;
     memcpy(p->lq, s->q, sizeof(p->lq));
     memcpy(p->lt, s->t, sizeof(p->lt));
 }
@@ -1255,9 +1259,12 @@ static struct {
     bool keep[BBONES];                  // the scale stays on this bone alone
     float ws[BBONES][3];                // (each pose: the scale each bone hands down)
 } bshape;
+static int bshape_gen = 1;              // one more each time it changes
+static const BSke * bshape_ws;          // the skeleton its ws were last handed down
 
 static void shape_clear(void)
 {
+    bshape_gen++;
     memset(&bshape, 0, sizeof(bshape));
     for (int b = 0; b < BBONES; b++) {
         bshape.dq[b][3] = 1;
@@ -1266,10 +1273,18 @@ static void shape_clear(void)
     }
 }
 
-static void pose_world(BPose * p)
+// Only the bones whose own place changed since the last time, and those under them: bending an arm onto a guitar asks for
+// the pose five times over, and four fifths of the work was the legs, the face and the other hand again
+static void pose_world_do(BPose * p, bool all)
 {
+    uint8_t redo[BBONES];
     for (int i = 0; i < p->s->n; i++) {
         int pa = p->s->parent[i];
+        redo[i] = all || (pa >= 0 && pa < i && redo[pa]) || memcmp(p->hq[i], p->lq[i], 16) || memcmp(p->ht[i], p->lt[i], 12);
+        if (!redo[i])
+            continue;
+        memcpy(p->hq[i], p->lq[i], 16);
+        memcpy(p->ht[i], p->lt[i], 12);
         float lq[4], lt[3];
         memcpy(lq, p->lq[i], 16);
         memcpy(lt, p->lt[i], 12);
@@ -1295,6 +1310,34 @@ static void pose_world(BPose * p)
         for (int k = 0; k < 3; k++)
             p->wt[i][k] = p->wt[pa][k] + r[k];
     }
+}
+
+static void pose_world(BPose * p)
+{
+    bool all = p->have != bshape_gen || (bshape.on && bshape_ws != p->s);
+#ifndef __vita__
+    static int chk = -1;
+    if (chk < 0)
+        chk = getenv("GHV_POSEALL") ? 2 : getenv("GHV_POSECHK") ? 1 : 0;      // tests: always all of it; both, compared
+    all |= chk == 2;
+#endif
+    pose_world_do(p, all);
+    p->have = bshape_gen;
+    bshape_ws = p->s;
+#ifndef __vita__
+    if (chk == 1) {
+        static BPose q;
+        static long calls, bad;
+        q = *p;
+        pose_world_do(&q, true);
+        calls++;
+        size_t n = (size_t)p->s->n;
+        if (memcmp(q.wq, p->wq, n * 16) || memcmp(q.wt, p->wt, n * 12))
+            bad++;
+        if (calls % 20000 == 0 || (bad && calls % 500 == 0))
+            plat_log("posechk: %ld poses, %ld not the same", calls, bad);
+    }
+#endif
 }
 
 static void qconj(const float q[4], float o[4])
@@ -1521,6 +1564,7 @@ static void shape_bone(const BSke * s, QV entry, float f, bool direct)
             memcpy(bshape.dq[b], o, 16);
         }
         bshape.on = true;
+        bshape_gen++;
         if (getenv("GHV_SHAPELOG")) {
             static const char * const nm[] = {"bone_pelvis", "control_root", "bone_thigh_l", "bone_thigh_r", "bone_knee_l",
                 "bone_knee_r", "bone_ankle_l", "bone_ankle_r", "bone_toe_l", "bone_toe_r", "bone_stomach_lower",

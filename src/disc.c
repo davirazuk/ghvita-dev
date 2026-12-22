@@ -759,7 +759,7 @@ static float half(uint16_t h)
 }
 
 // the scene's static meshes, each with its material's first texture found in the zone's dictionaries
-static void qrot(const float q[4], const float v[3], float o[3]);
+static inline __attribute__((always_inline)) void qrot(const float q[4], const float v[3], float o[3]);
 static void angles_quat(const float a[3], float q[4]);
 
 // a scene sector's node in the zone's node QB (its name is the sector's key): where it stands, how it's turned, and
@@ -1430,7 +1430,7 @@ static bool waypoints(const DEntry * e, int n, const char * zone, float marks[4]
 }
 
 // a rotation as a quaternion (x, y, z, w) applied to a vector
-static void qrot(const float q[4], const float v[3], float o[3])
+static inline __attribute__((always_inline)) void qrot(const float q[4], const float v[3], float o[3])
 {
     float tx = 2 * (q[1] * v[2] - q[2] * v[1]), ty = 2 * (q[2] * v[0] - q[0] * v[2]), tz = 2 * (q[0] * v[1] - q[1] * v[0]);
     o[0] = v[0] + q[3] * tx + q[1] * tz - q[2] * ty;
@@ -1438,7 +1438,7 @@ static void qrot(const float q[4], const float v[3], float o[3])
     o[2] = v[2] + q[3] * tz + q[0] * ty - q[1] * tx;
 }
 
-static void qmul(const float a[4], const float b[4], float o[4])
+static inline __attribute__((always_inline)) void qmul(const float a[4], const float b[4], float o[4])
 {
     o[0] = a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1];
     o[1] = a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0];

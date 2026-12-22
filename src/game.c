@@ -4560,9 +4560,17 @@ static struct {
 
 static float floor_under(float x, float z, float top, float bottom)
 {
+#ifndef __vita__
+    static int chk = -1;
+    if (chk < 0)
+        chk = getenv("GHV_FLOORCHK") != NULL;       // tests: beside the halving it replaced
+    if (!chk)
+#endif
+        return venue3d_floor(G.venue3d, x, z, top, bottom);
+#ifndef __vita__
     float from[3] = {x, top, z}, to[3] = {x, bottom, z};
     if (!venue3d_blocked(G.venue3d, from, to))
-        return -1e9f;
+        return venue3d_floor(G.venue3d, x, z, top, bottom) > -1e8f ? (plat_log("floorchk: a floor where there was none"), -1e9f) : -1e9f;
     float lo = bottom, hi = top;
     for (int i = 0; i < 9; i++) {
         float mid = (lo + hi) / 2, end[3] = {x, mid, z};
@@ -4571,7 +4579,13 @@ static float floor_under(float x, float z, float top, float bottom)
         else
             hi = mid;
     }
+    static int n, bad;
+    float now = venue3d_floor(G.venue3d, x, z, top, bottom);
+    n++;
+    if (fabsf(now - lo) > (top - bottom) / 500)
+        plat_log("floorchk: %d of %d: %.3f, was %.3f", ++bad, n, now, lo);
     return lo;
+#endif
 }
 
 static void crowd_find(const float lo[3], const float hi[3])

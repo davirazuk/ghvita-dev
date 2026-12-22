@@ -2,6 +2,14 @@
 
 Every change to the standalone game and to the port workspace is listed here, newest first.
 
+## 2026-12-22 — Less work a frame, the same picture
+- The band's skeletons: bending an arm onto a guitar worked out the whole body (some 127 bones) again at each step, five times a
+  hand. Only the bones that moved and those under them are now (pose_world). 480,000 poses compared: every one the same to the bit.
+- A song's loading: whether the venue stands in a camera's way, and where the floor is under the crowd and the lights, asked two
+  thousand times of thousands of triangles each; a box for each 16 of them first, and the floor found in one go, not ten.
+- The light show's beams that are dark or out of the picture aren't worked out (up to 60% of them, by venue).
+- On a PC a frame with the full stage took 9 to 16% less time over two sets of runs. Not measured on a Vita.
+
 ## 2026-12-22 — Song names whole, the x1 tube, the last chord's flash
 - A long song name gets smaller to fit (the song's card, the gig's poster, the loading, song and result screens) before it's cut.
 - Guitar Hero's HUD: the multiplier's tube shows a faint 1 at x1; its unlit art was as dark as its glass, an empty socket.

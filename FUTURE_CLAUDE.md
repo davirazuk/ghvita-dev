@@ -3175,3 +3175,16 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
   values, 960x544 + 1560x720 + 720x1560.
 - font_draw_shrink (font.c): a title that may be long; font_draw_fit only cuts it. White full-screen flashes are plain alpha: long tails
   read as haze, keep them short.
+
+## 2026-12-22: performance ("CRAAAUDEEE PERFORMANCE CRAAUDE")
+
+- pose_world (disc_band.inc) redoes only bones whose lq/lt changed since the last call, and their children. It compares with what it
+  last used (hq/ht), so callers just write lq/lt as before; pose_bind starts it over, and any change to bshape must do bshape_gen++.
+  GHV_POSECHK=1 compares every pose with the full one (0 of 480,000 differed), GHV_POSEALL=1 is the old way.
+- venue3d_hit (band3d.c): boxes of 16 triangles (V3Part.runs, made when first asked). venue3d_floor replaces floor_under's halving;
+  GHV_FLOORCHK=1 runs both: the same in all 19 venues.
+- venue3d_draw_beams leaves out dark and off-screen beams; GHV_BEAMALL=1 draws all and counts any left out wrongly (0 in 6 venues).
+- Measured: PC only, frame 1.19 -> 1.00 ms and 1.11 -> 1.02 ms (ballpark, full band, 3 runs each). NOT measured on a Vita.
+- Comparing pictures between runs: they never match to the bit (even the same program twice), and runs made at another time differ
+  more. Always run the control beside the test, at the same moment.
+- Next, by gprof: wtcrowd_draw, off_screen (250 a frame), gfx_quad; texture packing while loading (stb__OptimizeColorsBlock).

@@ -6808,6 +6808,7 @@ typedef struct {
     bool flicker;               // a flipbook of grey squares: a light flickering on what's behind it, added on
     uint8_t acols, arows, afps, fx;
     uint8_t alpha;                      // see-through (a screen's overlay): its opacity x 255, 0 solid     // a flipbook (fx 1: cols x rows frames at fps) or fire (fx 2)
+    float * runs;               // a box (lo, hi) for each RUN_TRIS triangles, for venue3d_hit: made when first asked
     float * uv0;                // (a flipbook's or fire's own UVs, which its frame or flicker moves)
     int frame;
 } V3Part;
@@ -6850,6 +6851,7 @@ void venue3d_free(Venue3D * v)
         free(v->parts[i].xyz);
         free(v->parts[i].uv);
         free(v->parts[i].uv0);
+        free(v->parts[i].runs);
         free(v->parts[i].light);
         free(v->parts[i].col);
         free(v->parts[i].idx);
@@ -7734,8 +7736,32 @@ void venue3d_draw_beams(const Band3DDraw * cam, const float (*pos)[3], const flo
             plat_log("beams: %d, %.2f deep, x%.2f", n, deep, turn);
 #endif
     }
+    int m = 0;                          // the ones worth drawing: lit, and in the picture
     for (int b = 0; b < n; b++) {
         const float * P = pos[b], * D = dir[b];
+        // (a dark lamp adds nothing, nor does a cone out of the picture: 56 corners each worked out, three times a frame)
+        bool skip = (int)(col[b][0] * 255) <= 0 && (int)(col[b][1] * 255) <= 0 && (int)(col[b][2] * 255) <= 0;
+        if (!skip) {
+            float lo[3], hi[3], r = fmaxf(fmaxf(rad[b][0], 0.04f), rad[b][1]);
+            for (int c = 0; c < 3; c++) {
+                float e = P[c] + D[c] * rad[b][2];
+                lo[c] = fminf(P[c], e) - r;
+                hi[c] = fmaxf(P[c], e) + r;
+            }
+            skip = off_screen(mv, lo, hi);
+        }
+#ifndef __vita__
+        static int all = -1;
+        if (all < 0)
+            all = getenv("GHV_BEAMALL") != NULL;        // tests: every one, as before
+        const bool would = skip;
+        if (all)
+            skip = false;
+        static long seen, cut, wrong;
+        seen++, cut += would;
+#endif
+        if (skip)
+            continue;
         // two axes across the beam
         float u[3] = {D[1], -D[0], 0};
         if (fabsf(D[2]) > 0.9f)
@@ -7753,7 +7779,7 @@ void venue3d_draw_beams(const Band3DDraw * cam, const float (*pos)[3], const flo
         for (int r = 0; r < RINGS; r++) {
             float t = along[r], radius = r0 + (r1 - r0) * t;
             for (int k = 0; k < SEG; k++) {
-                int vi = b * VB + r * SEG + k;
+                int vi = m * VB + r * SEG + k;
                 float nrm[3], * v = xyz + vi * 3;
                 for (int c = 0; c < 3; c++) {
                     nrm[c] = u[c] * ring_c[k] + w[c] * ring_s[k];
@@ -7772,44 +7798,90 @@ void venue3d_draw_beams(const Band3DDraw * cam, const float (*pos)[3], const flo
                 c4[vi] = rgb | (uint32_t)(A > 255 ? 255 : A) << 24;
             }
         }
+#ifndef __vita__
+        if (would && rgb) {
+            // tests (GHV_BEAMALL): one left out for being out of the picture must have every corner past one same edge of it
+            int out[5] = {0};
+            for (int k = 0; k < VB; k++) {
+                const float * q = xyz + (m * VB + k) * 3;
+                float W = mv[3] * q[0] + mv[7] * q[1] + mv[11] * q[2] + mv[15];
+                float X = mv[0] * q[0] + mv[4] * q[1] + mv[8] * q[2] + mv[12], Y = mv[1] * q[0] + mv[5] * q[1] + mv[9] * q[2] + mv[13];
+                out[0] += W <= 0;
+                out[1] += X < 0, out[2] += X > SCREEN_W * W, out[3] += Y < 0, out[4] += Y > SCREEN_H * W;
+            }
+            if (out[0] < VB && out[1] < VB && out[2] < VB && out[3] < VB && out[4] < VB)
+                wrong++;
+        }
+        if (seen % 20000 == 0 && all)
+            plat_log("beams: %ld of %ld could be left out, %ld wrongly", cut, seen, wrong);
+#endif
+        m++;
     }
-    if (n > 0) {
+    if (n > 0) {                        // (none left to draw: what's drawn next still finds the states it did)
         gfx_blend(BLEND_ADD);
         gfx_mesh_state(false, 0.0f);
-        gfx_mesh_xf(mv, NULL, xyz, uv, 8, c4, idx, n * IB);
+        if (m > 0)
+            gfx_mesh_xf(mv, NULL, xyz, uv, 8, c4, idx, m * IB);
         gfx_blend(BLEND_ALPHA);
         gfx_mesh_state(true, 0.45f);
     }
 }
 
-// whether the venue stands between two places on the stage (its axes): a camera there wouldn't see who it's on
-bool venue3d_blocked(const Venue3D * v, const float from[3], const float to[3])
+// whether the line from + d t meets a box between t0 and t1
+static bool line_box(const float from[3], const float d[3], const float lo[3], const float hi[3], float t0, float t1)
 {
+    for (int a = 0; a < 3; a++) {
+        if (fabsf(d[a]) < 1e-9f) {
+            if (from[a] < lo[a] || from[a] > hi[a])
+                return false;
+            continue;
+        }
+        float ta = (lo[a] - from[a]) / d[a], tb = (hi[a] - from[a]) / d[a];
+        if (ta > tb) {
+            float x = ta;
+            ta = tb;
+            tb = x;
+        }
+        t0 = ta > t0 ? ta : t0;
+        t1 = tb < t1 ? tb : t1;
+        if (t0 > t1)
+            return false;
+    }
+    return true;
+}
+
+// How far along the way between two places on the stage (its axes) the venue first stands, near..0.9; 1: nowhere. any:
+// the first found will do. A song asks this two thousand times as it loads, of parts of thousands of triangles: a box
+// for each few of them first
+#define RUN_TRIS 16
+static float venue3d_hit(const Venue3D * v, const float from[3], const float to[3], float near, bool any)
+{
+    float best = 1;
     if (!v)
-        return false;
+        return best;
     float d[3] = {to[0] - from[0], to[1] - from[1], to[2] - from[2]};
     for (int i = 0; i < v->nparts; i++) {
-        const V3Part * p = &v->parts[i];
-        // the box first (the line between 2% and 90% of the way, as the triangles are judged)
-        float t0 = 0.02f, t1 = 0.9f;
-        for (int a = 0; a < 3 && t0 <= t1; a++) {
-            if (fabsf(d[a]) < 1e-9f) {
-                if (from[a] < p->lo[a] || from[a] > p->hi[a])
-                    t0 = 2;
+        V3Part * p = &v->parts[i];
+        // the box first (the part of the line the triangles are judged on)
+        if (!line_box(from, d, p->lo, p->hi, near, 0.9f))
+            continue;
+        if (!p->runs && p->tc > RUN_TRIS && (p->runs = malloc((size_t)((p->tc + RUN_TRIS - 1) / RUN_TRIS) * 24)))
+            for (int t = 0; t < p->tc; t++) {
+                float * r = p->runs + t / RUN_TRIS * 6;
+                for (int k = 0; k < 3; k++)
+                    for (int c = 0; c < 3; c++) {
+                        // (a hair over: a flat floor's box has no height, and rounding would miss it)
+                        float x = p->xyz[p->idx[t * 3 + k] * 3 + c], e = 0.001f + fabsf(x) * 1e-5f;
+                        bool first = t % RUN_TRIS == 0 && k == 0;
+                        r[c] = first || x - e < r[c] ? x - e : r[c];
+                        r[c + 3] = first || x + e > r[c + 3] ? x + e : r[c + 3];
+                    }
+            }
+        for (int t = 0; t < p->tc; t++) {
+            if (p->runs && t % RUN_TRIS == 0 && !line_box(from, d, p->runs + t / RUN_TRIS * 6, p->runs + t / RUN_TRIS * 6 + 3, near, 0.9f)) {
+                t += RUN_TRIS - 1;
                 continue;
             }
-            float ta = (p->lo[a] - from[a]) / d[a], tb = (p->hi[a] - from[a]) / d[a];
-            if (ta > tb) {
-                float x = ta;
-                ta = tb;
-                tb = x;
-            }
-            t0 = ta > t0 ? ta : t0;
-            t1 = tb < t1 ? tb : t1;
-        }
-        if (t0 > t1)
-            continue;
-        for (int t = 0; t < p->tc; t++) {
             const float * a = p->xyz + p->idx[t * 3] * 3, * b = p->xyz + p->idx[t * 3 + 1] * 3, * c = p->xyz + p->idx[t * 3 + 2] * 3;
             float e1[3] = {b[0] - a[0], b[1] - a[1], b[2] - a[2]}, e2[3] = {c[0] - a[0], c[1] - a[1], c[2] - a[2]};
             float h[3] = {d[1] * e2[2] - d[2] * e2[1], d[2] * e2[0] - d[0] * e2[2], d[0] * e2[1] - d[1] * e2[0]};
@@ -7825,11 +7897,32 @@ bool venue3d_blocked(const Venue3D * v, const float from[3], const float to[3])
             if (w < 0 || u + w > 1)
                 continue;
             float k = f * (e2[0] * q[0] + e2[1] * q[1] + e2[2] * q[2]);
-            if (k > 0.02f && k < 0.9f)
-                return true;            // short of them: the last tenth is their own stand, their monitor
+            if (k > near && k < 0.9f && k < best) {
+                best = k;               // short of them: the last tenth is their own stand, their monitor
+                if (any)
+                    return best;
+            }
         }
     }
-    return false;
+    return best;
+}
+
+// whether the venue stands between two places on the stage (its axes): a camera there wouldn't see who it's on
+bool venue3d_blocked(const Venue3D * v, const float from[3], const float to[3])
+{
+    return venue3d_hit(v, from, to, 0.02f, true) < 0.9f;
+}
+
+// the first thing under a place on the stage, down to bottom: its height, -1e9 when there's none
+float venue3d_floor(const Venue3D * v, float x, float z, float top, float bottom)
+{
+    const float from[3] = {x, top, z}, to[3] = {x, bottom, z};
+    float k = venue3d_hit(v, from, to, 0.0005f, false);
+    if (k <= 0.02f && venue3d_hit(v, from, to, 0.02f, true) >= 0.9f)
+        return -1e9f;               // (only something right at the start: no floor)
+    // (k / 0.9, in steps of a 512th: where halving the way nine times with venue3d_blocked found it, ten times the work;
+    // the crowd and the light on the floor were set up on that)
+    return k < 0.9f ? bottom + floorf((1 - k / 0.9f) * 512) / 512 * (top - bottom) : -1e9f;
 }
 
 // ------------------------------------------------------------------------------- a song's posed loop, kept
