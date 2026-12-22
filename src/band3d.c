@@ -7528,6 +7528,20 @@ void venue3d_draw_beams(const Band3DDraw * cam, const float (*pos)[3], const flo
         }
         if (deep > most)
             turn = most / deep;
+        // the glow pass: World Tour's takes 0.2 off before it turns what's left up five times, so that a beam's haze glows
+        // little and only its heart much. Ours has no taking off, and four times a haze of a quarter was solid white
+        // (goth's stage from the side: a white hole where the soft shafts are). Fainter there does the same
+        if (venue_bloom) {
+            static float faint = -1;
+            if (faint < 0) {
+                faint = 0.35f;
+#ifndef __vita__
+                if (getenv("GHV_BEAMGLOW"))
+                    faint = (float)atof(getenv("GHV_BEAMGLOW"));    // tests (1: as before)
+#endif
+            }
+            turn *= faint;
+        }
 #ifndef __vita__
         static int said;
         if (getenv("GHV_BEAMLOG") && said++ % 10 == 0)

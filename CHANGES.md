@@ -2,6 +2,11 @@
 
 Every change to the standalone game and to the port workspace is listed here, newest first.
 
+## 2026-12-22 — Soft light beams no longer glow into solid white
+- The venue's glow turned a beam's faint haze up four times (World Tour takes some off first), so a few soft shafts together
+  were a white hole: goth's stage from the side had 4.5% of the picture pure white, now 1.1%; castle's shots 0.33% -> 0.07%
+  on average. The beams go into the glow at 0.35 (GHV_BEAMGLOW, 1: as before). The beams themselves are as they were.
+
 ## 2026-12-22 — The guitars and basses have their strings
 - Up close the necks were bare: World Tour's models only have strings past the nut and a stub at the bridge. The two ends of each
   string are joined when a model loads (six on a guitar, four on a bass), on all 50 guitarists and basses of the disc. No draw
