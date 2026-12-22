@@ -5575,7 +5575,7 @@ static void song_list(void)
             upper(up, sizeof(up), x->name);
             const Score * b = &x->best[first_part(x)][cfg.last_diff];
             float room = b->acc || b->stars ? 300 : 440;
-            font_draw_fit(res.display, up, tx + ts + 12, y + 4, 24, room, WHITE, ALIGN_LEFT);
+            font_draw_shrink(res.display, up, tx + ts + 12, y + 4, 24, 0.68f, room, WHITE, ALIGN_LEFT);
             font_draw_fit(res.ui, x->artist, tx + ts + 12, y + 28, 15, room, on ? STC_INFO : STC_INFO_DIM, ALIGN_LEFT);
             if (b->stars)
                 draw_stars(b->stars, bx + bw - 108, y + 27, 16);
@@ -5705,10 +5705,10 @@ static void song_list(void)
         // (v .30..86), its own bottom edge (v .86..1) under that, and the same edge turned over as the top
         Tex * sp = wt_ui(WTUI_SETPANEL);
         Sprite s = {sp, 0, 0, 1, 1, (float)sp->w, (float)sp->h};
-        float top = 58, bot = 532, eh = 66;
-        gfx_sprite_uv(&s, -6, top, 616, eh, 0, 1, 1, 0.86f, WHITE);
-        gfx_sprite_uv(&s, -6, top + eh, 616, bot - top - 2 * eh, 0, 0.30f, 1, 0.86f, WHITE);
-        gfx_sprite_uv(&s, -6, bot - eh, 616, eh, 0, 0.86f, 1, 1, WHITE);
+        const float top = 40, bot = 548, eh = 66, px = -24, pw = 640;    // (its stitching clear of the covers and the names)
+        gfx_sprite_uv(&s, px, top, pw, eh, 0, 1, 1, 0.86f, WHITE);
+        gfx_sprite_uv(&s, px, top + eh, pw, bot - top - 2 * eh, 0, 0.30f, 1, 0.86f, WHITE);
+        gfx_sprite_uv(&s, px, bot - eh, pw, eh, 0, 0.86f, 1, 1, WHITE);
     }
     gfx_clip(0, 102, 610, rows * 56 + 2);
     for (int r = 0; r <= rows && base + r < n; r++) {
@@ -5744,11 +5744,11 @@ static void song_list(void)
         upper(up, sizeof(up), x->name);
         if (wt_list) {
             // the title in World Tour's menu face (white on the strip's red), the artist under it (dark on its white)
-            font_draw_fit(TITLE_FONT, up, 82, y + 2, 28, 480, on ? WHITE : RGBA(225, 220, 210, 255), ALIGN_LEFT);
+            font_draw_shrink(TITLE_FONT, up, 82, y + 2, 28, 0.68f, 480, on ? WHITE : RGBA(225, 220, 210, 255), ALIGN_LEFT);
             font_draw_fit(res.ui, x->artist, 84, y + 29, 20, x->best[first_part(x)][cfg.last_diff].acc ? 340 : 370,
                           on ? RGBA(40, 30, 30, 255) : RGBA(165, 160, 155, 255), ALIGN_LEFT);
         } else {
-        font_draw_fit(res.ui, up, 82, y + 4, 26, 480, on ? RGBA(255, 236, 170, 255) : RGBA(235, 235, 235, 255),
+        font_draw_shrink(res.ui, up, 82, y + 4, 26, 0.68f, 480, on ? RGBA(255, 236, 170, 255) : RGBA(235, 235, 235, 255),
                       ALIGN_LEFT);
         font_draw_fit(res.ui, x->artist, 84, y + 28, 20, x->best[first_part(x)][cfg.last_diff].acc ? 340 : 370,
                       on ? RGBA(255, 210, 140, 255) : RGBA(170, 170, 175, 255),
@@ -7900,7 +7900,7 @@ static void results_screen(void)
         float a = (float)((now_s - screen_t) / 1.2);
         a = a > 1 ? 1 : a < 0 ? 0 : a;
         a = 1 - (1 - a) * (1 - a) * (1 - a);
-        snprintf(rows[0].value, sizeof(rows[0].value), "%d", (int)(result.score * a));
+        snprintf(rows[0].value, sizeof(rows[0].value), "%s", commas((long long)(result.score * a)));
     }
     rows[0].label = "Score";
     snprintf(rows[1].value, sizeof(rows[1].value), "%d%%  (%d / %d)", pct, result.notes_hit, result.notes_total);

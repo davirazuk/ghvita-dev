@@ -2,6 +2,9 @@
 
 Every change to the standalone game and to the port workspace is listed here, newest first.
 
+## 2026-12-22 — The song list
+- Long names get smaller to fit before they're cut; Classic's stitched panel is clear of the covers and names it ran over.
+
 ## 2026-12-22 — Lyrics without the charts' marks
 - Marks for the charts' tools were shown in the words ("you/", "<pant>", "you_ve"): taken out, (pant), you've. Letters some charts
   write as single bytes (e with an accent) show.
