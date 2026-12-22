@@ -5265,13 +5265,15 @@ static void draw_stage(void)
         // the song's cover filling the screen behind a dark highway, the way Flash shows the band's photo: drifting
         // slowly, a touch brighter on each beat, lit by the show's wash
         const Sprite cs = sprite_whole(G.art);
-        float z = 1.08f + 0.03f * sinf(t * 0.11f) + 0.012f * pulse, w = SCREEN_W * z;
+        float z = 1.08f + 0.03f * sinf(t * 0.11f) + 0.012f * pulse, w = (SCREEN_W + 2 * gfx_over_x()) * z;
         float x = (SCREEN_W - w) / 2 + sinf(t * 0.07f) * 18, y = (SCREEN_H - w) / 2 - 60 + cosf(t * 0.05f) * 14;
         float lit = (G.sp_active ? 0.78f : 0.55f) + 0.1f * pulse * energy;
         float c[3];
         for (int i = 0; i < 3; i++)
             c[i] = fminf(1, lit * (0.75f + 0.25f * G.stage_col[i]));
+        gfx_over_hold(true);            // (as wide as the screen and square, so tall enough for any: never stretched to it)
         gfx_sprite(&cs, x, y, w, w, col3(c, 1));
+        gfx_over_hold(false);
         if (!cfg.no_vignette)
             vignette();
         return;
@@ -15184,7 +15186,8 @@ static void draw_frame(void)
     gfx_begin(0, 0, 0);
     // (on a 16:10 or 4:3 screen the stage goes on where the black strips were; at the sides of a wider one too, where it's a
     // venue seen through a camera: a flat backdrop's picture would be pulled a quarter wider)
-    gfx_over(true, G.venue3d && G.cine_shot >= 0);
+    // (the dark stage and the cover have no camera to fit: they fill any of them)
+    gfx_over(true, G.unstaged ? cfg.backdrop != 0 : G.venue3d && G.cine_shot >= 0);
     gfx_2d();
     draw_stage();
     if (cfg.venue_light < 10)

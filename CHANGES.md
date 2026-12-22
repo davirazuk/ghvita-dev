@@ -7,6 +7,8 @@ Every change to the standalone game and to the port workspace is listed here, ne
   all the same, and the venue's big screen drawn in 3D every frame, behind a black picture. None is now (G.unstaged): the same
   picture, 17 to 22 MB of textures less besides the models, 0.6 ms of drawing a frame down to 0.1 on a PC. The user's Vita is
   set to Dark with no band, and crashed in songs. Turned back on from the pause, the stage comes with the next song.
+- Dark and the cover art fill a screen wider than 16:9 (a phone on its side: black bars at the sides), and the cover keeps its shape
+  on 16:10 and 4:3 (it was pulled taller).
 
 ## 2026-12-22 — The true multiplier on the HUD; the Vita's log survives a crash
 - Guitar Hero's HUD said x4 all through Star Power while the score paid x8, and a bass's x5, x10 and x12 showed as another
