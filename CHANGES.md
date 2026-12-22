@@ -2,6 +2,10 @@
 
 Every change to the standalone game and to the port workspace is listed here, newest first.
 
+## 2026-12-22 — A lower render scale fills the screen as well
+- At 3/4 and Half the whole window is drawn smaller and stretched, not the picture alone: songs and the menus' ground reach the
+  screen's edges as they do at Full. On 16:9 the picture may sit under a pixel from where it was.
+
 ## 2026-12-22 — Songs fill a wide screen too
 - On a screen wider than 16:9 (a 20:9 phone on its side, a 21:9 monitor; up to about 24:9) the venue, crowd and band go on where
   the black side bars were. Highway, HUD and touch lanes stay exactly where they are (0.00% of the highway foot's pixels moved).

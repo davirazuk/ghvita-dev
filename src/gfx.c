@@ -1509,9 +1509,11 @@ static void pic_view(int * vx, int * vy, int * vw, int * vh, int * fw, int * fh)
     plat_view(vx, vy, vw, vh, fw, fh);
     float rs = plat_render_scale();
     if (rs < 0.99f) {
-        // drawn smaller in the window's corner, stretched over the picture's place at the swap (plat_sdl's upscale)
-        *vx = *vy = 0;
+        // the whole window drawn smaller in its own corner, stretched over it at the swap (plat_sdl's upscale): what's past
+        // the picture's edges too, where a song goes on over the strips
+        *vx = (int)(*vx * rs), *vy = (int)(*vy * rs);
         *vw = (int)(*vw * rs), *vh = (int)(*vh * rs);
+        *fw = (int)(*fw * rs), *fh = (int)(*fh * rs);
     }
 #else
     *vx = *vy = 0, *vw = *fw = SCREEN_W, *vh = *fh = SCREEN_H;
@@ -1533,7 +1535,7 @@ void gfx_over(bool on, bool wide)
     static int off = -1;
     if (off < 0)
         off = getenv("GHV_NOOVER") != NULL;         // tests: the strips black, as before
-    if (!on || off || tgt_on || plat_render_scale() < 0.99f)
+    if (!on || off || tgt_on)
         return;
     int x, y, w, h, fw, fh;
     plat_view(&x, &y, &w, &h, &fw, &fh);

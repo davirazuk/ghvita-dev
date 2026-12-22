@@ -2157,7 +2157,7 @@ static void upscale_frame(void)
         return;
     int x, y, w, h, fw, fh;
     plat_view(&x, &y, &w, &h, &fw, &fh);
-    int sw = (int)(w * rs), sh = (int)(h * rs);
+    int sw = (int)(fw * rs), sh = (int)(fh * rs);       // (the whole window's: gfx.c's pic_view)
     static GLuint tex;
     static int tw, th;
     if (!tex)
@@ -2203,10 +2203,10 @@ static void upscale_frame(void)
     glColor4f(1, 1, 1, 1);
     float u = (float)sw / tw, v = (float)sh / th;
     glBegin(GL_QUADS);
-    glTexCoord2f(0, 0), glVertex2f((float)x, (float)y);
-    glTexCoord2f(u, 0), glVertex2f((float)(x + w), (float)y);
-    glTexCoord2f(u, v), glVertex2f((float)(x + w), (float)(y + h));
-    glTexCoord2f(0, v), glVertex2f((float)x, (float)(y + h));
+    glTexCoord2f(0, 0), glVertex2f(0, 0);
+    glTexCoord2f(u, 0), glVertex2f((float)fw, 0);
+    glTexCoord2f(u, v), glVertex2f((float)fw, (float)fh);
+    glTexCoord2f(0, v), glVertex2f(0, (float)fh);
     glEnd();
     glPopClientAttrib();
     glMatrixMode(GL_TEXTURE);
