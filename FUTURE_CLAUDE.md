@@ -3125,6 +3125,8 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
   of them with repeating texture places, so a texture atlas would not join them simply.
 - Strings (strings_join, band3d.c; GHV_NOSTRINGS, GHV_GTRLOG): all of the disc's instruments share one bind space: along x, nut at
   -1.154 (bass) or ~-1.06, bridge -0.19..-0.31, across y, front to -z. B3Part.added keeps ours out of gtr_geom.
+- Skin under clothes (cover_skin): "_00" bodies by a triangle's middle, "axel_01" by its corners too (skin_edge: else notches in open
+  shirts). Unused corners are dropped except the wrists' (mesh_wrist reads them). GHV_SKIN00 = without axel_01, GHV_SKINLOG counts.
 - White patches in a venue: compare GHV_NOBLOOM/GHV_NOBEAMS first. The glow pass is x4 with nothing taken off, so anything
   faint and wide drawn in it (venue_bloom) must be fainter there: beams are, by 0.35.
 - band3d_anchor gives a point in the member's OWN axes; G.live_chest is now the stage's (turned by yaw + d3.pos + cine_target).

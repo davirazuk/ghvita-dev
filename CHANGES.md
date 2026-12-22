@@ -2,6 +2,11 @@
 
 Every change to the standalone game and to the port workspace is listed here, newest first.
 
+## 2026-12-22 — No more bare elbows through the sleeves
+- The men's bare arms and trunk (axel's second body picture, "_01") weren't left out under clothes as the rest is: skin came
+  through jackets at the elbows (Clive's). Now they are, where covered to the triangle's corners.
+- And what's left out isn't posed either: 4-15% fewer vertices a member each frame, up to 3200 fewer triangles drawn.
+
 ## 2026-12-22 — Soft light beams no longer glow into solid white
 - The venue's glow turned a beam's faint haze up four times (World Tour takes some off first), so a few soft shafts together
   were a white hole: goth's stage from the side had 4.5% of the picture pure white, now 1.1%; castle's shots 0.33% -> 0.07%

@@ -47,6 +47,7 @@ typedef struct {
     uint8_t soft;               // SOFT_ALL (as before, and parts made elsewhere), SOFT_SOME (sidx), SOFT_NONE
     bool svb_tried;
     unsigned vb_sidx;
+    bool skin_edge;             // (its triangles go only where covered to their corners)
     bool skin;                  // a World Tour body's bare skin (its picture "wt_?<rocker>_00"), under the clothes
 } B3Part;
 
@@ -578,6 +579,32 @@ static bool seg_tri(const float o[3], const float d[3], float t0, float t1, cons
     return t >= t0 && t <= t1;
 }
 
+// whether clothes lie over a place on the skin (nn: the way it faces)
+static bool skin_under(const B3Mesh * mesh, const int * head, const uint32_t * ref, const int * next, const float o[3], const float nn[3])
+{
+    int a[3], b[3];
+    for (int c = 0; c < 3; c++) {
+        float e0 = o[c] - nn[c] * SKIN_IN, e1 = o[c] + nn[c] * SKIN_OUT;
+        a[c] = (int)floorf(fminf(e0, e1) / SKIN_CELL);
+        b[c] = (int)floorf(fmaxf(e0, e1) / SKIN_CELL);
+    }
+    for (int x = a[0]; x <= b[0]; x++)
+        for (int y = a[1]; y <= b[1]; y++)
+            for (int z = a[2]; z <= b[2]; z++)
+                for (int e = head[skin_cell(x, y, z)]; e >= 0; e = next[e]) {
+                    const B3Part * q = &mesh->parts[ref[e] >> 16];
+                    int qt = (int)(ref[e] & 0xffff);
+                    float qn[3];
+                    tri_normal(q, qt, qn);
+                    if (qn[0] * nn[0] + qn[1] * nn[1] + qn[2] * nn[2] < 0.3f)
+                        continue;       // (the far side of a sleeve, the inside of a collar: not over it)
+                    const uint16_t * qi = q->idx + qt * 3;
+                    if (seg_tri(o, nn, -SKIN_IN, SKIN_OUT, q->v[qi[0]].p, q->v[qi[1]].p, q->v[qi[2]].p))
+                        return true;
+                }
+    return false;
+}
+
 static void cover_skin(B3Mesh * mesh)
 {
 #ifndef __vita__
@@ -669,27 +696,14 @@ built:;
                 for (int c = 0; c < 3; c++)
                     o[c] += p->v[tri[k]].p[c] / 3;
             tri_normal(p, t, nn);
-            bool covered = false;
-            if (nn[0] || nn[1] || nn[2]) {
-                int a[3], b[3];
-                for (int c = 0; c < 3; c++) {
-                    float e0 = o[c] - nn[c] * SKIN_IN, e1 = o[c] + nn[c] * SKIN_OUT;
-                    a[c] = (int)floorf(fminf(e0, e1) / SKIN_CELL);
-                    b[c] = (int)floorf(fmaxf(e0, e1) / SKIN_CELL);
-                }
-                for (int x = a[0]; x <= b[0] && !covered; x++)
-                    for (int y = a[1]; y <= b[1] && !covered; y++)
-                        for (int z = a[2]; z <= b[2] && !covered; z++)
-                            for (int e = head[skin_cell(x, y, z)]; e >= 0 && !covered; e = next[e]) {
-                                const B3Part * q = &mesh->parts[ref[e] >> 16];
-                                int qt = (int)(ref[e] & 0xffff);
-                                float qn[3];
-                                tri_normal(q, qt, qn);
-                                if (qn[0] * nn[0] + qn[1] * nn[1] + qn[2] * nn[2] < 0.3f)
-                                    continue;   // (the far side of a sleeve, the inside of a collar: not over it)
-                                const uint16_t * qi = q->idx + qt * 3;
-                                covered = seg_tri(o, nn, -SKIN_IN, SKIN_OUT, q->v[qi[0]].p, q->v[qi[1]].p, q->v[qi[2]].p);
-                            }
+            // (its middle; and for the trunk and arms each corner, a little in: an open shirt's edge crosses triangles
+            // half under it, and those gone left notches in the chest)
+            bool covered = nn[0] || nn[1] || nn[2];
+            for (int at = 0; covered && at < (p->skin_edge ? 4 : 1); at++) {
+                float q[3];
+                for (int c = 0; c < 3; c++)
+                    q[c] = at ? p->v[tri[at - 1]].p[c] * 0.95f + o[c] * 0.05f : o[c];
+                covered = skin_under(mesh, head, ref, next, q, nn);
             }
             if (covered)
                 dropped++;
@@ -707,9 +721,40 @@ built:;
                 p->soft = SOFT_NONE;
         }
     }
+    // the corners only those had go too: they'd be posed every frame for nothing (up to a seventh of a member's). The
+    // wrists' stay, drawn or not: the hands are set by them (mesh_wrist)
+    int gone = 0;
+    for (int i = 0; i < mesh->nparts; i++) {
+        B3Part * p = &mesh->parts[i];
+        uint16_t * to = p->skin && p->tc ? malloc((size_t)p->vc * 2) : NULL;
+        if (!to)
+            continue;
+        memset(to, 0, (size_t)p->vc * 2);
+        for (int k = 0; k < p->tc * 3; k++)
+            to[p->idx[k]] = 1;
+        int nv = 0;
+        for (int k = 0; k < p->vc; k++) {
+            const B3Vert * v = &p->v[k];
+            bool wrist = v->w[0] >= 24 && v->w[1] >= 24 && (v->j[0] == 10 || v->j[1] == 10 || v->j[0] == 14 || v->j[1] == 14);
+            if (!to[k] && !wrist)
+                continue;
+            to[k] = (uint16_t)nv;
+            p->uv[nv * 2] = p->uv[k * 2], p->uv[nv * 2 + 1] = p->uv[k * 2 + 1];
+            p->v[nv++] = *v;
+        }
+        for (int k = 0; k < p->tc * 3; k++)
+            p->idx[k] = to[p->idx[k]];
+        for (int k = 0; p->soft == SOFT_SOME && k < p->stc * 3; k++)
+            p->sidx[k] = to[p->sidx[k]];
+        free(to);
+        gone += p->vc - nv;
+        p->vc = nv;
+    }
+    mesh->total_v -= gone;
 #ifndef __vita__
     if (getenv("GHV_SKINLOG"))
-        plat_log("skin %s: %d of %d bare-body triangles under clothes left out", load_name, dropped, total);
+        plat_log("skin %s: %d of %d bare-body triangles under clothes left out, %d corners of %d", load_name, dropped, total, gone,
+                 mesh->total_v + gone);
 #endif
     free(head);
     free(ref);
@@ -847,8 +892,13 @@ static long read_parts(B3Mesh * mesh, int nparts, int nbones, const uint8_t * d,
         // (only World Tour's shared bare bodies, casey's and axel's, that the created rockers are dressed over: the
         // talents' own "_00" - Ozzy, Zakk, Sting, Hayley... - is their face and body, and covered by their beard or
         // collar it was cut away: Ozzy's chin a hole onto the inside of his mouth)
-        p->skin = !strncmp(tex, "wt_", 3) && tl > 6 && !strcmp(tex + tl - 3, "_00") &&
-                  (strstr(tex, "casey_00") || strstr(tex, "axel_00"));
+        // (axel's is in two pictures: "_01" is his bare arms and trunk, which came out through sleeves at the elbows)
+        p->skin = !strncmp(tex, "wt_", 3) && tl > 6 && (strstr(tex, "casey_00") || strstr(tex, "axel_00") || strstr(tex, "axel_01"));
+#ifndef __vita__
+        if (getenv("GHV_SKIN00") && strstr(tex, "axel_01"))
+            p->skin = false;    // tests: as before
+#endif
+        p->skin_edge = p->skin && strstr(tex, "axel_01");
         size_t vb = (size_t)p->vc * sizeof(B3Vert), ib = (size_t)p->tc * 6;
         if (p->vc <= 0 || p->vc > 65535 || p->tc <= 0 || at + (long)(vb + ib) > size)
             return -1;
