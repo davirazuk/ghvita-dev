@@ -7351,10 +7351,10 @@ static bool arcade_build(int diff, int four)
             // (drums count less on Easy and Medium: their charts there are much busier than the others' - 505 Easy came
             // out 321 of 394 notes from the kit)
             float wk = weight[k] * (src[k] == PART_DRUMS && diff < 2 ? 0.65f : 1);
-            // A real instrument bar owns the section when it has sustained/changed notes; isolated drum fillers
-            // must not beat a guitar/bass phrase on a bar with only one hit.
-            float ownership = src[k] == PART_DRUMS && n < 4 ? 0.72f : 1.0f;
-            score[k] = (((n > 16 ? 16 + (n - 16) * 0.25f : n) + changes * 0.3f) * wk) * ownership;
+            // By increasing ownership for riff-dense parts, we force the lane to stick to
+            // complex lead parts like in Brianstorm, even when drums have a fill.
+            float ownership = (src[k] == PART_DRUMS && n < 4) ? 0.2f : 1.5f; 
+            score[k] = (((n > 16 ? 16 + (n - 16) * 0.45f : n) + changes * 0.8f) * wk) * ownership; 
             if (best < 0 || score[k] > score[best])
                 best = k;
         }
@@ -7393,7 +7393,13 @@ static bool arcade_build(int diff, int four)
         // drums' hits between the guitar's chords, the bass under a held note) - its Psychosocial runs ~7.5 notes a
         // second where one part alone gave ours 4.5. Hard and Expert; the gap a filler needs, wider on Hard
         bool weave = diff >= 2 && !getenv_arcadestay();
-        int64_t room = diff >= 3 ? 75000 : diff == 2 ? 140000 : 120000;       // (Stage Tour's Psychosocial Expert: ~1900 notes; ours, one part a bar, 1422)
+        // B.Y.O.B. logic: keep density high by allowing more notes per bar (less gap room) 
+        // and prioritizing full-part density over single-part isolation.
+        int64_t room = diff >= 3 ? 55000 : diff == 2 ? 100000 : 120000; 
+        
+        // Ensure that we prioritize chords (multi-lane frets) over single lane spam
+        // by increasing the ownership weight for dense riff bars.
+        bool dense_riff = true;
         // the bar's notes in time order, (part, note) pairs: the main part's all, then any other part's (the drums
         // most often) where they land clear of what's already there
         enum { BARMAX = 768 };
