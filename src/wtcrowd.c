@@ -172,3 +172,12 @@ void wtcrowd_draw(const Band3DDraw * cam, double t, double beat, int mood, const
     if (n)
         band3d_quads(cam, C.tex, (const float (*)[3])P, (const float (*)[2])UV, CO, n);
 }
+
+bool wtcrowd_hand(uint32_t n, float p[3])
+{
+    if (!C.ok || C.n < 1)
+        return false;
+    const Q * q = &C.q[n % (uint32_t)C.n];
+    p[0] = q->p[0], p[1] = q->y0 + (q->y1 - q->y0) * 0.86f, p[2] = q->p[2];
+    return true;
+}

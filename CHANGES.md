@@ -2,6 +2,17 @@
 
 Every change to the standalone game and to the port workspace is listed here, newest first.
 
+## 2026-12-22 — Lightning from the instrument, lights in the crowd's hands
+- Star Power's bolts, and the glow on the instrument, leave from the player's instrument. Their chest was kept in their own axes
+  and read as a place on the stage, so they all left from an empty spot by the stage's middle. The shots' checks for someone
+  standing in the lens used the same wrong spot, and now use the right one.
+- The first frame of a cut to one of World Tour's shots drew whoever was drawn before its subject by the last shot's aim, up to
+  9 m off. Placements over 1.6 m off in the same four runs: 118 -> 0.
+- Camera flashes and lighters are held up by the crowd's own people, in the venue: walls and the band hide them, close-ups have
+  none. They were dots on the screen, in rows, over whatever was there. One draw. (GHV_OLDFLASHES=1: before.)
+- Light beams lying over each other in the picture are turned down together past a limit: goth's beat flash was 33% pure white
+  over the stage, now 10%. GHV_BEAMSUM=99: before.
+
 ## 2026-12-22 — Songs fill a 16:10 or 4:3 screen
 - The stage, crowd, band and highway go on where the black strips above and below a song were. Nothing on the highway or HUD
   moves (the strike line's pixels are the same). 16:9 screens, the Vita, upright phones: as before; so is a render scale

@@ -2029,6 +2029,16 @@ static void draw_tesla(const Band3DDraw * cam)
             sk->crawl = true;
         }
     }
+#ifndef __vita__
+    if (getenv("GHV_TESLALOG"))
+        for (int a = 0; a < ns; a++) {
+            float x0 = 0, y0 = 0, x1 = 0, y1 = 0, pp;
+            band3d_screen(cam, st[a].from, &x0, &y0, &pp);
+            band3d_screen(cam, st[a].to, &x1, &y1, &pp);
+            plat_log("strike %.3f id %u age %.3f: %.2f %.2f %.2f (%.0f %.0f) -> %.2f %.2f %.2f (%.0f %.0f)", G.t, st[a].id, st[a].age,
+                     st[a].from[0], st[a].from[1], st[a].from[2], x0, y0, st[a].to[0], st[a].to[1], st[a].to[2], x1, y1);
+        }
+#endif
     float flash_now = 0;
     for (int a = 0; a < ns; a++) {
         const float * from_a = st[a].from, * to = st[a].to;
@@ -2684,6 +2694,15 @@ static void draw_crowd(double beat)
 
 static void draw_flashes(void)
 {
+#ifndef __vita__
+    static int old = -1;
+    if (old < 0)
+        old = getenv("GHV_OLDFLASHES") != NULL;     // tests: on the screen, as they were
+#else
+    const int old = 0;
+#endif
+    if (G.venue3d && !old)
+        return;                     // (a venue of its own: its crowd's people have them, crowd_lights)
     // a slow song going well: lighters up in the crowd, swaying with the beat
     double bpm = G.t > 0 ? (chart_quarters(G.chart, G.t + 0.5) - chart_quarters(G.chart, G.t)) * 120 : 120;
     if (bpm > 1 && bpm < 96 && G.rock > 0.5f && G.t > 2) {
@@ -4362,6 +4381,84 @@ static void crowd_find(const float lo[3], const float hi[3])
     plat_log("crowd: %d places in the venue", crowd_spots.n);
 }
 
+// The crowd's own lights, held up by its people: cameras going off - more the better it's going, a storm under Star Power -
+// and lighters swaying through a slow song. In the venue, so the band and the walls hide them and a close-up of a
+// guitarist has none (on the screen they sat over whatever was there, and their places, a weak hash of the time, walked
+// along in a line like a string of bulbs). One draw for them all
+static uint32_t mix32(uint32_t h)
+{
+    h = (h ^ h >> 16) * 0x45d9f3bu;
+    h = (h ^ h >> 16) * 0x45d9f3bu;
+    return h ^ h >> 16;
+}
+
+enum { CROWD_LIGHTS = 96 };
+
+static int crowd_light(const Band3DDraw * cam, const float ax[3][3], uint32_t who, float metres, float px_lo, float px_hi,
+                       float sway, uint32_t col, float P[][3], float UV[][2], uint32_t * CO, int n, const Sprite * dot)
+{
+    float p[3], x, y, ppm;
+    if (n >= CROWD_LIGHTS || !wtcrowd_hand(who, p) || !band3d_screen(cam, p, &x, &y, &ppm) || ppm < 1 || ppm > 260 ||
+        x < -30 || x > SCREEN_W + 30 || y < -30 - gfx_over_y() || y > SCREEN_H + 30 + gfx_over_y())
+        return n;
+    float r = metres * ppm;
+    r = (r < px_lo ? px_lo : r > px_hi ? px_hi : r) / ppm;
+    for (int v = 0; v < 4; v++) {
+        float a = v == 1 || v == 2 ? r : -r, b = v < 2 ? r : -r;
+        for (int c = 0; c < 3; c++)         // (a hand's length nearer the lens than its holder)
+            P[n * 4 + v][c] = p[c] + ax[0][c] * (a + sway) + ax[1][c] * b + ax[2][c] * 0.25f;
+        UV[n * 4 + v][0] = a > 0 ? dot->u1 : dot->u0;
+        UV[n * 4 + v][1] = b > 0 ? dot->v0 : dot->v1;
+        CO[n * 4 + v] = col;
+    }
+    return n + 1;
+}
+
+static void crowd_lights(const Band3DDraw * cam)
+{
+    const Sprite * dot = atlas_get(res.stage, "dot");
+    if (!dot || cfg.light_fx)
+        return;
+    static float P[CROWD_LIGHTS * 4][3], UV[CROWD_LIGHTS * 4][2];
+    static uint32_t CO[CROWD_LIGHTS * 4];
+    float ax[3][3];
+    band3d_cam_axes(cam, ax[0], ax[1], ax[2]);
+    int n = 0;
+    double bpm = G.t > 0 ? (chart_quarters(G.chart, G.t + 0.5) - chart_quarters(G.chart, G.t)) * 120 : 120;
+    bool slow = bpm > 1 && bpm < 96 && G.rock > 0.5f && G.t > 2;
+#ifndef __vita__
+    slow |= getenv("GHV_LIGHTERS") != NULL;     // tests: the lighters in any song
+#endif
+    if (slow) {
+        float sway = 0.12f * sinf((float)chart_quarters(G.chart, G.t) * 3.14159265f / 2);
+        for (int j = 0; j < 22; j++) {
+            uint32_t h = mix32((uint32_t)j + 77);
+            float fl = 0.75f + 0.25f * sinf((float)G.t * (9 + (h >> 8 & 7)) + j);
+            n = crowd_light(cam, (const float (*)[3])ax, h, 0.11f, 3, 11, sway, RGBA(255, 180, 80, (int)(190 * fl)), P, UV, CO, n, dot);
+            n = crowd_light(cam, (const float (*)[3])ax, h, 0.04f, 1.4f, 4, sway, RGBA(255, 250, 220, (int)(230 * fl)), P, UV, CO, n, dot);
+        }
+    }
+    float rate = G.sp_active ? 1 : G.cheer > 0.25f ? 0.8f : G.rock > 0.66f ? 0.35f : G.rock > 0.33f ? 0.12f : 0;
+    rate *= 0.4f + 0.6f * G.band_loud;
+    int slot = (int)(G.t * 20);
+    for (int k = 0; k < 4 && G.t > 0; k++)
+        for (int j = 0; j < 6; j++) {
+            uint32_t h = mix32((uint32_t)(slot - k) * 64 + (uint32_t)j);
+            if ((h >> 8 & 1023) / 1023.0f > rate * 0.8f)
+                continue;
+            float a = 1 - k / 4.0f;         // (four twentieths of a second, fading)
+            n = crowd_light(cam, (const float (*)[3])ax, h >> 7, 0.5f, 8, 34, 0, RGBA(190, 215, 255, (int)(80 * a)), P, UV, CO, n, dot);
+            n = crowd_light(cam, (const float (*)[3])ax, h >> 7, 0.13f, 2.5f, 10, 0, RGBA(255, 255, 255, (int)(240 * a)), P, UV, CO, n, dot);
+        }
+    if (!n)
+        return;
+    gfx_blend(BLEND_ADD);
+    band3d_quads_glow(true);
+    band3d_quads(cam, dot->tex, (const float (*)[3])P, (const float (*)[2])UV, CO, n);
+    band3d_quads_glow(false);
+    gfx_blend(BLEND_ALPHA);
+}
+
 static void draw_crowd3d(double beat)
 {
     if (cfg.no_crowd || !G.venue3d || !res.crowd[0])
@@ -4405,7 +4502,7 @@ static void draw_crowd3d(double beat)
             band3d_begin(false);
             // (and they jump on the beat as the song gets loud and the crowd's won over: they only played their clips)
             float bounce = (0.35f + 0.65f * G.band_loud) * (mood == 3 ? 1.0f : mood == 2 ? 0.75f : mood == 1 ? 0.4f : 0.1f);
-            { int dc0_ = gfx_draw_calls(); wtcrowd_draw(&cam, G.t, beat, mood, tint, mid, bounce); dc_tally(1, gfx_draw_calls() - dc0_); }
+            { int dc0_ = gfx_draw_calls(); wtcrowd_draw(&cam, G.t, beat, mood, tint, mid, bounce); crowd_lights(&cam); dc_tally(1, gfx_draw_calls() - dc0_); }
             band3d_end();
         }
         gfx_2d();
@@ -6177,6 +6274,21 @@ static void draw_band(double beat)
                     d3.pos[0] = mk[0] - mw[0] - G.cine_aim[0];
                     d3.pos[1] = mk[1] - mw[1] + up - G.cine_aim[1];
                     d3.pos[2] = mk[2] - mw[2] - G.cine_aim[2];
+                    // World Tour's shots have a fixed point of their own. By the aim, which the one it's on brings up to
+                    // date when they're drawn, whoever was drawn before them stood by the last shot's for the first
+                    // frame of a cut: up to 9 m off, a blink of the band somewhere else
+                    bool fixed = wt_track_cam() || (G.cine_real >= 0 && G.cine_real < G.nreal && G.real[G.cine_real].lookat < 0);
+#ifndef __vita__
+                    if (getenv("GHV_OLDCUTAIM"))
+                        fixed = false;          // tests: as it was
+#endif
+                    if (fixed) {
+                        float at[3];
+                        cine_target(at);
+                        for (int c = 0; c < 3; c++)
+                            d3.pos[c] = mk[c] - at[c];
+                        d3.pos[1] += up;
+                    }
                 } else if (G.cine_shot == CS_LINE) {
                     float mk[3], at[3];
                     cine_mark(r, mk);
@@ -6558,8 +6670,38 @@ static void draw_band(double beat)
 #endif
             if (cine && G.cine_shot != CS_LINE && r == G.cine_who)
                 lens_clear(m3, &d3);
-            band3d_anchor(m3, &d3, 1, G.live_chest[r]);
-            G.live_t[r] = G.t;
+            // where their chest is on the stage. (It was kept in their own axes, as the model has it - half a metre from
+            // nothing - and read as a place on the stage: Star Power's bolts left from an empty spot by the stage's
+            // middle, and the shots' looks for someone standing in the lens looked for them there)
+            float own[3];
+            band3d_anchor(m3, &d3, 1, own);
+#ifndef __vita__
+            static int own_chest = -1;
+            if (own_chest < 0)
+                own_chest = getenv("GHV_OWNCHEST") != NULL;     // tests: as it was
+#else
+            const int own_chest = 0;
+#endif
+            if (own_chest) {
+                memcpy(G.live_chest[r], own, sizeof(own));
+                G.live_t[r] = G.t;
+            } else if (cine && G.venue3d && (own[0] != 0 || own[1] != 0 || own[2] != 0)) {
+                float at[3], cyw = cosf(d3.yaw), syw = sinf(d3.yaw);
+                cine_target(at);
+                G.live_chest[r][0] = cyw * own[0] - syw * own[2] + d3.pos[0] + at[0];
+                G.live_chest[r][1] = own[1] + d3.pos[1] + at[1];
+                G.live_chest[r][2] = syw * own[0] + cyw * own[2] + d3.pos[2] + at[2];
+                G.live_t[r] = G.t;
+#ifndef __vita__
+                if (getenv("GHV_CHESTLOG")) {
+                    float mk[3];
+                    cine_mark(r, mk);
+                    plat_log("chest %d t %.2f shot %d: %.2f %.2f %.2f, %.2f across and %.2f up from their mark", r, G.t, G.cine_shot,
+                             G.live_chest[r][0], G.live_chest[r][1], G.live_chest[r][2],
+                             hypotf(G.live_chest[r][0] - mk[0], G.live_chest[r][2] - mk[2]), G.live_chest[r][1] - mk[1]);
+                }
+#endif
+            }
             G.live_yaw[r] = d3.yaw;
             { int dc0_ = gfx_draw_calls(); band3d_cull = true; band3d_draw(m3, &d3); band3d_cull = false; dc_tally(2, gfx_draw_calls() - dc0_); }
 #ifndef __vita__

@@ -3118,3 +3118,9 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
   bottom (28 at 16:10, 88 at 4:3). gfx_2d and gfx_3d allow for it, full-width gfx_rect/gfx_sprite stretch by themselves; an edge
   drawn with gfx_quad must use -gfx_over_y() itself. GHV_NOOVER=1: the strips. OPEN: wide phones (20:9) still have side
   bars in songs, and so does a render scale under 100%.
+- band3d_anchor gives a point in the member's OWN axes; G.live_chest is now the stage's (turned by yaw + d3.pos + cine_target).
+  Checks: GHV_CHESTLOG=1 (distance from their mark), GHV_TESLALOG=1 (each strike's two ends), GHV_OWNCHEST=1 / GHV_OLDCUTAIM=1 as
+  before. In a shot with a fixed point (wt_track_cam) place by cine_target, never by G.cine_aim: it's a shot old at a cut.
+- Crowd lights: crowd_lights in game.c, wtcrowd_hand picks the person. GHV_LIGHTERS=1 forces the slow-song lighters.
+- Beam stacking: venue3d_draw_beams sums the beams on a 16x9 grid, limit 0.65 (GHV_BEAMSUM; GHV_BEAMLOG=1 prints the depth).
+- Testing: GHV_SONG matches anywhere in the folder's path, so a run's tag must not hold the song's name.

@@ -7327,6 +7327,53 @@ void venue3d_draw_beams(const Band3DDraw * cam, const float (*pos)[3], const flo
     float f[3] = {-sy * cp, -sp, -cy * cp}, eye[3];
     for (int c = 0; c < 3; c++)
         eye[c] = -cam->pos[c] - f[c] * cam->cam_dist;
+    // How deep they lie over each other in the picture, on a coarse grid of it, and all of them turned down together where
+    // that's past what a picture holds: a chorus' whole rig on the beat, seen from the back of the room, was thirty
+    // shafts on one spot - with the bloom on top, a white hole where the band stands
+    float deep = 0, turn = 1;
+    {
+        enum { GW = 16, GH = 9 };
+        static float sum[GW * GH];
+        memset(sum, 0, sizeof(sum));
+        for (int b = 0; b < n; b++) {
+            float lum = fmaxf(col[b][0], fmaxf(col[b][1], col[b][2])), len = rad[b][2];
+            int last = -1;
+            for (int k = 1; k <= 12 && lum > 0.02f; k++) {
+                float t = k / 13.0f, p[3], q[4];
+                for (int c = 0; c < 3; c++)
+                    p[c] = pos[b][c] + dir[b][c] * len * t;
+                for (int c = 0; c < 4; c++)
+                    q[c] = mv[c] * p[0] + mv[4 + c] * p[1] + mv[8 + c] * p[2] + mv[12 + c];
+                if (q[3] < 0.05f)
+                    continue;
+                float x = q[0] / q[3], y = q[1] / q[3];
+                if (x < 0 || y < 0 || x >= SCREEN_W || y >= SCREEN_H)
+                    continue;
+                int g = (int)(y * GH / SCREEN_H) * GW + (int)(x * GW / SCREEN_W);
+                if (g == last)
+                    continue;
+                last = g;
+                float wide = 2 * (rad[b][0] + (rad[b][1] - rad[b][0]) * t) * cam->ppm / q[3] / (SCREEN_W / (float)GW);
+                sum[g] += lum * 2 * beam_k * (wide < 1 ? wide : 1) * (1 - 0.6f * t);
+                deep = fmaxf(deep, sum[g]);
+            }
+        }
+        static float most = -1;
+        if (most < 0) {
+            most = 0.65f;
+#ifndef __vita__
+            if (getenv("GHV_BEAMSUM"))
+                most = (float)atof(getenv("GHV_BEAMSUM"));      // tests (99: no limit, as before)
+#endif
+        }
+        if (deep > most)
+            turn = most / deep;
+#ifndef __vita__
+        static int said;
+        if (getenv("GHV_BEAMLOG") && said++ % 10 == 0)
+            plat_log("beams: %d, %.2f deep, x%.2f", n, deep, turn);
+#endif
+    }
     for (int b = 0; b < n; b++) {
         const float * P = pos[b], * D = dir[b];
         // two axes across the beam
@@ -7360,7 +7407,7 @@ void venue3d_draw_beams(const Band3DDraw * cam, const float (*pos)[3], const flo
                 float el = sqrtf(el2), near = (el - 1.5f) / 3.5f;
                 near = near < 0 ? 0 : near > 1 ? 1 : near;
                 float face = dn * dn / el2;     // (squared again: a shaft with soft edges, not a cloud the cone's width)
-                float a = fade[r] * face * face * beam_k * near * near;
+                float a = fade[r] * face * face * beam_k * near * near * turn;
                 int A = (int)(a * 255);
                 c4[vi] = rgb | (uint32_t)(A > 255 ? 255 : A) << 24;
             }
