@@ -310,8 +310,9 @@ static struct {
     int focus_solo;                     // the solo (index + 1) the camera last cut for
     int shot_section;                   // the section the director last cut for
     bool shot_sp;                       // Star Power was on at the last look
-    float fstep;                        // 60ths of a second this drawn frame stands for (2 at 30 fps)
-    unsigned updates, updates_drawn;    // game_update calls, and how many there had been at the last frame drawn
+    float fstep;                        // 60ths of a second this drawn frame stands for (2 at 30 fps, a quarter at 240)
+    float ustep;                        // and this update
+    double fstep_t, ustep_t;            // when the last ones were
     float needle;                       // what the rock needle shows
     BandPart band_part[4];              // each member's own part of the chart
     float stage_col[3], light_col[3];   // what the stage and its lights are tinted now (they glide to the show's)
@@ -667,7 +668,19 @@ static int multiplier(void)
 // a per-frame easing step k (at 60 fps) for this drawn frame, which may stand for more than one
 static float ease(float k)
 {
-    return G.fstep <= 1 ? k : 1 - powf(1 - k, G.fstep);
+    return G.fstep == 1 ? k : 1 - powf(1 - k, G.fstep);
+}
+
+// 60ths of a second since last time, by the clock: what moves by the frame moves this much. It was counted in updates, one a
+// drawn frame and never under one: past 60 fps everything ran fast (at 240 the sparks flew four times too quick and were
+// gone in a tenth of a second, the cheer, the pulses and the band's eases as well). About 1 is 1: at 60 as it always was
+static float real_step(double * last)
+{
+    double now = plat_now_us() / 1e6, d = (now - *last) * 60;
+    *last = now;
+    if (d > 0.85 && d < 1.2)
+        return 1;
+    return d > 4 ? 4 : d < 0.02 ? 0.02f : (float)d;
 }
 
 // whether a member's picture sheet is there (the browser's packs carry only each role's first): picked from those
@@ -5456,7 +5469,7 @@ static void lens_clear(const Band3D * m3, Band3DDraw * d3)
     }
     if (G.cam_push > 0) {
         // back in towards the shot's own place, as long as that stays clear
-        float back = fminf(G.cam_push, 0.01f * fmaxf(G.fstep, 1));
+        float back = fminf(G.cam_push, 0.01f * G.fstep);
         Band3DDraw t = *d3;
         t.cam_dist -= back;
         if (band3d_lens_gap(m3, &t) >= LENS_ROOM + 0.02f)
@@ -9437,14 +9450,15 @@ static void hit_note(int i)
             continue;
         for (int k = 0; k < 7; k++) {
             typeof(&G.spark[0]) sp = &G.spark[G.spark_next++ % SPARKS];
-            float a = (rand() % 628) / 100.0f;
-            sp->x = lane_x(l);
-            sp->y = 0.1f;
-            sp->z = 0;
-            sp->vx = cosf(a) * 0.045f;
-            sp->vz = sinf(a) * 0.03f;
-            sp->vy = 0.05f + (rand() % 100) * 0.0006f;
-            sp->life = 1;
+            // (a fan of them, some quick and some slow, out of the cup: all alike they went up as one clump)
+            float a = (rand() % 314) / 100.0f, q = 0.35f + (rand() % 100) * (rand() % 100) * 0.00011f;
+            sp->x = lane_x(l) + cosf(a) * 0.12f * q;
+            sp->y = 0.06f + (rand() % 100) * 0.001f;
+            sp->z = ((rand() % 100) / 100.0f - 0.5f) * 0.2f;
+            sp->vx = cosf(a) * 0.065f * q;
+            sp->vz = ((rand() % 100) / 100.0f - 0.4f) * 0.03f;
+            sp->vy = (0.05f + sinf(a) * 0.06f) * q;
+            sp->life = 0.55f + (rand() % 100) * 0.0045f;
             sp->col = G.sp_active ? lane_colour[5] : lane_colour[lane_art(l)];
         }
     }
@@ -11272,14 +11286,15 @@ static int game_tick(const Pad * pad, uint32_t pressed, const RFrame * rf)
     }
     crowd_clap();
     GF.last_t = G.t;
-    G.miss_flash *= 0.9f;
+    const float us = G.ustep = real_step(&G.ustep_t);
+    G.miss_flash *= powf(0.9f, us);
     for (int i = 0; i < SPARKS; i++)
         if (G.spark[i].life > 0) {
-            G.spark[i].x += G.spark[i].vx;
-            G.spark[i].y += G.spark[i].vy;
-            G.spark[i].z += G.spark[i].vz;
-            G.spark[i].vy -= 0.004f;
-            G.spark[i].life -= 0.045f;
+            G.spark[i].x += G.spark[i].vx * us;
+            G.spark[i].y += (G.spark[i].vy - 0.0045f * us) * us;    // (thrown up, and falling back)
+            G.spark[i].z += G.spark[i].vz * us;
+            G.spark[i].vy -= 0.009f * us;
+            G.spark[i].life -= 0.055f * us;
         }
     if (multiplier() > G.mult_seen) {
         G.mult_pop = 1;
@@ -11287,13 +11302,12 @@ static int game_tick(const Pad * pad, uint32_t pressed, const RFrame * rf)
             sound_play(res.snd[SND_STAR], 0.3f, false);
     }
     G.mult_seen = multiplier();
-    G.mult_pop *= 0.88f;
-    G.sp_flash *= 0.93f;
-    G.hit_pulse *= 0.8f;
-    G.miss_pulse *= 0.9f;
-    G.cheer *= 0.985f;
+    G.mult_pop *= powf(0.88f, us);
+    G.sp_flash *= powf(0.93f, us);
+    G.hit_pulse *= powf(0.8f, us);
+    G.miss_pulse *= powf(0.9f, us);
+    G.cheer *= powf(0.985f, us);
 
-    G.updates++;
 
     if (practice.on) {
         // the end of the stretch: how it went, and again
@@ -11960,6 +11974,81 @@ static void draw_held_lanes(void)
     gfx_blend(BLEND_ALPHA);
 }
 
+// Star Power earned or let go: blue light from the sides of the picture, and a blink over all of it. It was the blink alone,
+// slow: every phrase laid a blue haze over the stage and the band for a second
+static void sp_flash_draw(float f, float k)
+{
+    if (old_fx()) {
+        gfx_rect(0, 0, SCREEN_W, SCREEN_H, RGBA(80, 160, 255, (int)(f * 70 * k)));
+        return;
+    }
+    int mid = (int)(f * f * f * f * 60 * k);
+    if (mid > 0)
+        gfx_rect(0, 0, SCREEN_W, SCREEN_H, RGBA(80, 160, 255, mid));
+    gfx_tex(NULL);
+    const float uv[4][2] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
+    const float x0 = -gfx_over_x(), w = SCREEN_W - x0, t = -gfx_over_y(), h = SCREEN_H - t, in = 160;
+    const uint32_t e = RGBA(70, 160, 255, (int)(f * 95 * k)), n = RGBA(70, 160, 255, 0);
+    const float l[4][3] = {{x0, t, 0}, {x0 + in, t, 0}, {x0 + in, h, 0}, {x0, h, 0}};
+    const uint32_t lc[4] = {e, n, n, e};
+    gfx_quad(l, uv, lc);
+    const float r[4][3] = {{w - in, t, 0}, {w, t, 0}, {w, h, 0}, {w - in, h, 0}};
+    const uint32_t rc[4] = {n, e, e, n};
+    gfx_quad(r, uv, rc);
+}
+
+// a flat ring on the neck, lit at its middle and fading to both edges
+static void hit_ring(float x, float y, float r0, float r1, uint32_t c)
+{
+#ifdef __vita__
+    enum { N = 12 };
+#else
+    enum { N = 20 };
+#endif
+    static float cs[N + 1], sn[N + 1];
+    if (!cs[0])
+        for (int i = 0; i <= N; i++)
+            cs[i] = cosf(i * 6.2831853f / N), sn[i] = sinf(i * 6.2831853f / N);
+    gfx_tex(NULL);
+    const float uv[4][2] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
+    const uint32_t n = with_alpha(c, 0);
+    float rm = (r0 + r1) / 2;
+    for (int half = 0; half < 2; half++) {
+        float a = half ? rm : r0, b = half ? r1 : rm;
+        const uint32_t cc[4] = {half ? c : n, half ? n : c, half ? n : c, half ? c : n};
+        for (int i = 0; i < N; i++) {
+            const float p[4][3] = {{x + cs[i] * a, y, sn[i] * a * 0.75f}, {x + cs[i] * b, y, sn[i] * b * 0.75f},
+                                   {x + cs[i + 1] * b, y, sn[i + 1] * b * 0.75f}, {x + cs[i + 1] * a, y, sn[i + 1] * a * 0.75f}};
+            gfx_quad(p, uv, cc);
+        }
+    }
+}
+
+// (tests, GHV_OLDFX: the flash, ring and gem of a hit as they were)
+static void hit_old(int l, float x, float k, uint32_t lc, const Sprite * flare, const Sprite * dot)
+{
+    // the hit: a white-hot flash over the cup for a tenth of a second
+    if (k < 0.12f) {
+        float a = 1 - k / 0.12f, sz = 1.3f + k * 4;
+        lay(x, 0.08f, 0, sz, sz * 0.8f, flare, with_alpha(WHITE, 0.85f * a));
+        lay(x, 0.07f, 0, sz * 1.5f, sz * 1.2f, dot, with_alpha(lc, 0.9f * a));
+    }
+    // the gem itself, caught at the strikeline: it swells and fades for a moment as it's taken
+    if (k < 0.1f) {
+        char gname[24];
+        snprintf(gname, sizeof(gname), "gem_normal_%d", G.sp_active ? 5 : lane_art(l));
+        float g = 1 + k * 5, ga = 1 - k / 0.1f;
+        lay(x, 0.09f, 0, 1.04f * g, 0.48f * 2.1f * g, atlas_get(res.game, gname), with_alpha(WHITE, 0.8f * ga));
+    }
+    // and a ring of light running out across the neck
+    float r = 0.35f + k * 3.2f, ra = 1 - k / 0.3f;
+    for (int j = 0; j < (cfg.light_fx ? 0 : 10); j++) {
+        float ang = j * 6.2831853f / 10;
+        float px = x + cosf(ang) * r * 0.9f, pz = sinf(ang) * r * 0.55f;
+        board(px, 0.04f, pz, 0.2f, 0.2f, dot, 0, 0, 1, 1, with_alpha(lc, 0.7f * ra * ra));
+    }
+}
+
 static void draw_flames(void)
 {
     gfx_blend(BLEND_ADD);
@@ -11970,7 +12059,9 @@ static void draw_flames(void)
         double since = G.t - G.flame_t[l];
         if (since < 0 || since > 0.32 || cfg.fire == 2)
             continue;
-        int frame = (int)(since / 0.32 * 16);
+        // (the art takes six of its sixteen pictures to light: played from the first, the fire stood up a tenth of a second
+        // after the note and was tallest when it had long gone by. From where it's burning, up at once)
+        int frame = old_fx() ? (int)(since / 0.32 * 16) : 6 + (int)(since / 0.32 * 7);
         if (frame > 15)
             frame = 15;
         float u0 = (frame % 4) * 0.25f, v0 = (frame / 4) * 0.25f;
@@ -11985,12 +12076,15 @@ static void draw_flames(void)
         if (!old_fx()) {
             // fire, not one tan all through (by the end a brown ghost over the neck): a hot tongue inside a deep orange
             // one, both orange to the last - reddened it was pink over a purple neck - and gone quickly rather than dimly
-            float q = (float)since / 0.32f, a = q < 0.6f ? 1 : 1 - (q - 0.6f) / 0.4f;
+            float q = (float)since / 0.32f, a = q < 0.35f ? 1 : fmaxf(0, 1 - (q - 0.35f) / 0.45f);
+            // it leaps: past its height in three frames, back to it, then thinning upwards as it goes
+            float up = q < 0.15f ? 0.55f + 0.65f * q / 0.15f : 1.2f - 0.2f * fminf(1, (q - 0.15f) / 0.3f), thin = 1.1f - 0.4f * q;
             ffc = with_alpha(G.sp_active ? RGBA(60, 170, 255, 255) : RGBA(255, 128, 12, 255), a);
-            board(x, 0.032f, -0.36f * big, 0.92f * big, 1.8f * big, flame, u0, v0, u0 + 0.25f, v0 + 0.25f,
-                  with_alpha(G.sp_active ? RGBA(150, 225, 255, 255) : RGBA(255, (int)(215 - 70 * q), (int)(110 - 95 * q), 255), a * a));
-        }
-        board(x, 0.03f, -0.42f * big, 1.1f * big, 2.1f * big, flame, u0, v0, u0 + 0.25f, v0 + 0.25f, ffc);
+            board(x, 0.03f, -0.42f * big * up, 1.1f * big * thin, 2.1f * big * up, flame, u0, v0, u0 + 0.25f, v0 + 0.25f, ffc);
+            board(x, 0.032f, -0.33f * big * up, 0.8f * big * thin, 1.6f * big * up, flame, u0, v0, u0 + 0.25f, v0 + 0.25f,
+                  with_alpha(G.sp_active ? RGBA(150, 225, 255, 255) : RGBA(255, (int)(225 - 80 * q), (int)(130 - 115 * q), 255), a * a));
+        } else
+            board(x, 0.03f, -0.42f * big, 1.1f * big, 2.1f * big, flame, u0, v0, u0 + 0.25f, v0 + 0.25f, ffc);
         lay(x, 0.05f, 0, 1.2f, 1.0f, glow, with_alpha(lane_colour[lane_art(l)], 1 - (float)since / 0.32f));
     }
     const Sprite * dot = atlas_get(res.game, "glow");
@@ -12001,25 +12095,20 @@ static void draw_flames(void)
             continue;
         float x = lane_x(l), k = (float)since;
         uint32_t lc = G.sp_active ? RGBA(150, 220, 255, 255) : lane_colour[lane_art(l)];
-        // the hit: a white-hot flash over the cup for a tenth of a second
-        if (k < 0.12f) {
-            float a = 1 - k / 0.12f, sz = 1.3f + k * 4;
-            lay(x, 0.08f, 0, sz, sz * 0.8f, flare, with_alpha(WHITE, 0.85f * a));
-            lay(x, 0.07f, 0, sz * 1.5f, sz * 1.2f, dot, with_alpha(lc, 0.9f * a));
+        if (old_fx()) {
+            hit_old(l, x, k, lc, flare, dot);
+            continue;
         }
-        // the gem itself, caught at the strikeline: it swells and fades for a moment as it's taken
-        if (k < 0.1f) {
-            char gname[24];
-            snprintf(gname, sizeof(gname), "gem_normal_%d", G.sp_active ? 5 : lane_art(l));
-            float g = 1 + k * 5, ga = 1 - k / 0.1f;
-            lay(x, 0.09f, 0, 1.04f * g, 0.48f * 2.1f * g, atlas_get(res.game, gname), with_alpha(WHITE, 0.8f * ga));
+        // the hit: a white-hot flash in the cup, brightest on the frame it's played and gone in five
+        if (k < 0.085f) {
+            float a = 1 - k / 0.085f;
+            lay(x, 0.08f, 0, 1.15f + k * 5, 0.9f + k * 4, flare, with_alpha(WHITE, 0.8f * a * a));
+            lay(x, 0.07f, 0, 1.7f, 1.35f, dot, with_alpha(lc, a));
         }
-        // and a ring of light running out across the neck
-        float r = 0.35f + k * 3.2f, ra = 1 - k / 0.3f;
-        for (int j = 0; j < (cfg.light_fx ? 0 : 10); j++) {
-            float ang = j * 6.2831853f / 10;
-            float px = x + cosf(ang) * r * 0.9f, pz = sinf(ang) * r * 0.55f;
-            board(px, 0.04f, pz, 0.2f, 0.2f, dot, 0, 0, 1, 1, with_alpha(lc, 0.7f * ra * ra));
+        // and a ring of light running out of it across the neck (one band round, not ten loose dots)
+        if (!cfg.light_fx && k < 0.15f) {
+            float q = k / 0.15f, r1 = 0.52f + 0.3f * (1 - (1 - q) * (1 - q)), r0 = r1 - 0.3f;
+            hit_ring(x, 0.04f, r0, r1, with_alpha(lc, 0.6f * (1 - q)));
         }
     }
     // a miss: the cup flashes red
@@ -12050,8 +12139,15 @@ static void draw_flames(void)
     }
     for (int i = 0; i < SPARKS && 1; i++)
         if (G.spark[i].life > 0)
-            board(G.spark[i].x, G.spark[i].y, G.spark[i].z, 0.24f, 0.24f, dot, 0, 0, 1, 1,
-                  with_alpha(G.spark[i].col, G.spark[i].life));
+            {
+                // (small and hot, drawn out the way they fly, cooling to the lane's colour)
+                float lf = fminf(1, G.spark[i].life), sz = 0.05f + 0.07f * lf, tall = 1 + fminf(0.7f, fabsf(G.spark[i].vy) * 8);
+                board(G.spark[i].x, G.spark[i].y - sz * tall / 2, G.spark[i].z, sz * 1.6f, sz * 1.6f * tall, dot, 0, 0, 1, 1,
+                      with_alpha(G.spark[i].col, fminf(1, lf * 1.8f)));
+                if (lf > 0.45f)
+                    board(G.spark[i].x, G.spark[i].y - sz * tall / 4, G.spark[i].z, sz * 0.8f, sz * 0.8f * tall, dot, 0, 0, 1, 1,
+                          with_alpha(WHITE, (lf - 0.45f) * 1.8f));
+            }
     // Star Power: the neck glows blue, energy runs up the rails and embers lift off them
     if (G.sp_active) {
         // the whole neck washes blue, swelling on each beat
@@ -12666,7 +12762,7 @@ static void battle_update(void)
     }
     // Speed Up: the notes rush down the highway while it lasts
     float want = G.t < battle.speed_until ? battle.base_speed * 1.6f : battle.base_speed;
-    G.speed += (want - G.speed) * 0.1f;
+    G.speed += (want - G.speed) * (1 - powf(0.9f, G.ustep));
 }
 
 // against another device: the tug of war across the top (as a battle's), their name and score beside it
@@ -14811,9 +14907,7 @@ static void draw_frame(void)
         G.fps_t = now;
     }
     z_far = cfg.hw_length == 0 ? 8.5f : cfg.hw_length == 2 ? 14.5f : 11.0f;
-    unsigned du = G.updates - G.updates_drawn;
-    G.updates_drawn = G.updates;
-    G.fstep = du < 1 ? 1 : du > 4 ? 4 : (float)du;
+    G.fstep = real_step(&G.fstep_t);
     FT_TIMED(FT_SCREEN, draw_jumbotron());
     gfx_begin(0, 0, 0);
     // (on a 16:10 or 4:3 screen the stage goes on where the black strips were; at the sides of a wider one too, where it's a
@@ -14856,7 +14950,7 @@ static void draw_frame(void)
         gfx_quad(r, uv, rc);
     }
     if (G.sp_flash > 0.02f && cfg.flashes < 2)
-        gfx_rect(0, 0, SCREEN_W, SCREEN_H, RGBA(80, 160, 255, (int)(G.sp_flash * (cfg.flashes ? 25 : 70))));
+        sp_flash_draw(G.sp_flash, cfg.flashes ? 0.36f : 1);
     // every local player gets their own smaller highway and score
     for (int who = 0; who < (duo.on ? duo.players : 1); who++) {
         if (who)

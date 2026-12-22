@@ -3125,6 +3125,9 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
   of them with repeating texture places, so a texture atlas would not join them simply.
 - Strings (strings_join, band3d.c; GHV_NOSTRINGS, GHV_GTRLOG): all of the disc's instruments share one bind space: along x, nut at
   -1.154 (bass) or ~-1.06, bridge -0.19..-0.31, across y, front to -z. B3Part.added keeps ours out of gtr_geom.
+- Anything stepped or eased a frame goes by real time: G.ustep in game_update, G.fstep/ease() when drawing, pose_step in band3d.c
+  (all exactly 1 at 60 fps). game_update runs once a drawn frame, so a bare "*= 0.9f" is 4x fast at the user's 240 fps cap.
+  Test with GHV_FIXED_FPS=240 beside 60. Hit effects: draw_flames, hit_ring; film every frame for 25 after a hit.
 - Skin under clothes (cover_skin): "_00" bodies by a triangle's middle, "axel_01" by its corners too (skin_edge: else notches in open
   shirts). Unused corners are dropped except the wrists' (mesh_wrist reads them). GHV_SKIN00 = without axel_01, GHV_SKINLOG counts.
 - White patches in a venue: compare GHV_NOBLOOM/GHV_NOBEAMS first. The glow pass is x4 with nothing taken off, so anything

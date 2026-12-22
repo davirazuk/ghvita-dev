@@ -81,6 +81,7 @@ struct Band3D {
     float * pose[2];
     uint32_t * col[2];
     int posed_lod[2];
+    double pose_t, fl_t, pick_t;    // the time of this pose; when the foot lock and the pick hand last eased (pose_step)
     bool outside;               // wholly out of the picture as last drawn (posed half as often)
     // the pose shown, in buffers the GPU reads: written once a posing, whatever number of draws use it (vitaGL copied
     // the whole body again for every picture on it, 9 MB a frame for the four and past its pool). Five by turns:
@@ -3313,6 +3314,8 @@ static void grip_init(Band3D * m)
 // nut is slid up the strings toward the neck (at most 14 cm, eased), the arm following by two bones' reach. Only while
 // the hand is at the guitar's face (GHV_PICKWHAMMY = as before)
 static float rot_between(const float A[12], const float B[12]);
+static float pose_step(const Band3D * m, double * last);
+
 static void pick_spot(Band3D * m, float (*M)[12])
 {
     static int off = -1;
@@ -3356,7 +3359,7 @@ static void pick_spot(Band3D * m, float (*M)[12])
         if (far_ > 0 && fabsf(fr) < 0.16f && fabsf(ac) < 0.2f)
             want = far_ > 0.14f ? 0.14f : far_;
     }
-    m->pick_sh += (want - m->pick_sh) * 0.15f;
+    m->pick_sh += (want - m->pick_sh) * (1 - powf(1 - 0.15f, pose_step(m, &m->pick_t)));
     if (m->pick_sh < 0.002f)
         return;
     // the shift along the guitar, in the stage's axes
@@ -3581,6 +3584,16 @@ static double real_us(void)
     struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);
     return ts.tv_sec * 1e6 + ts.tv_nsec / 1e3;
+}
+
+// 60ths of a second since this was last eased: past 60 fps a step a pose ran fast (game.c's real_step)
+static float pose_step(const Band3D * m, double * last)
+{
+    double d = (m->pose_t - *last) * 60;
+    *last = m->pose_t;
+    if (d > 0.85 && d < 1.2)
+        return 1;
+    return d > 4 ? 4 : d < 0.02 ? 0.02f : (float)d;
 }
 
 static bool far_only;                   // every member drawn as their far body (the Vita running long: band3d_quality)
@@ -4079,6 +4092,7 @@ static void grab_ways(Band3D * m, float (*M)[12], float out[2][2])
 
 static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch * sc)
 {
+    m->pose_t = d->stamp;
     float (*M)[12] = sc->M, (*LS)[12] = sc->LS;
     uint8_t * layered = sc->layered;
     const float * A = frame_mats(m, d, d->alt_a, d->fa), * B = frame_mats(m, d, d->alt_b, d->fb);
@@ -5525,6 +5539,7 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
 #endif
     m->posed_lod[buf] = lod;
     if (fl) {
+        const float fl_step = pose_step(m, &m->fl_t);
         // Foot lock. World Tour's loops wander and each frame is brought back over the member's mark: a planted foot
         // slid along the floor with it (measured: 2-7 mm a frame typical, 3 cm one frame in ten, up to 33 cm - the user:
         // "the guys slide sometimes and seem not to belong to the background"). The foot touching the floor (within
@@ -5588,7 +5603,7 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
             if (nofloat)
                 want = 0;
 #endif
-            m->fl_dy += (want - m->fl_dy) * 0.2f;
+            m->fl_dy += (want - m->fl_dy) * (1 - powf(1 - 0.2f, fl_step));
             if (fabsf(m->fl_dy) < 0.001f && want == 0)
                 m->fl_dy = 0;
         }
@@ -5601,9 +5616,9 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
             m->fl_off[2] -= dsum[1] / planted;
             float q = m->fl_off[0] * m->fl_off[0] + m->fl_off[2] * m->fl_off[2];
             if (fl_halves || q > 0.25f * 0.25f)
-                m->fl_off[0] *= 0.995f, m->fl_off[2] *= 0.995f;
+                m->fl_off[0] *= powf(0.995f, fl_step), m->fl_off[2] *= powf(0.995f, fl_step);
         } else
-            m->fl_off[0] *= 0.92f, m->fl_off[2] *= 0.92f;
+            m->fl_off[0] *= powf(0.92f, fl_step), m->fl_off[2] *= powf(0.92f, fl_step);
         float r2 = m->fl_off[0] * m->fl_off[0] + m->fl_off[2] * m->fl_off[2];
         if (r2 > fl_max * fl_max) {
             float k = fl_max / sqrtf(r2);

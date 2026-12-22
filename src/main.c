@@ -876,13 +876,14 @@ static void menu_touch(void)
     if (id < 0) {
         // a flick going on by itself, slowing
         touch_dragging = false;
+        const float fs = gap_s > 0.1 ? 0.1f : gap_s < 0 ? 0 : (float)gap_s;    // (by the clock: on a 120 Hz phone it ran double)
         if (fabsf(fling) > 40 && !playing && list_scrolls_last) {
-            touch_scroll -= fling / 60;     // the list glides on, slowing
-            fling *= 0.95f;
+            touch_scroll -= fling * fs;     // the list glides on, slowing
+            fling *= powf(0.95f, fs * 60);
             return;
         }
         if (fabsf(fling) > 120 && !playing) {
-            fling_acc += fling / 60;
+            fling_acc += fling * fs;
             while (fling_acc <= -step) {
                 pressed |= BTN_DOWN;
                 repeat |= BTN_DOWN;
@@ -893,7 +894,7 @@ static void menu_touch(void)
                 repeat |= BTN_UP;
                 fling_acc -= step;
             }
-            fling *= 0.93f;
+            fling *= powf(0.93f, fs * 60);
         } else
             fling = 0;
         return;
@@ -10857,6 +10858,9 @@ static void news_screen(void)
         "Star Power's lightning now leaps from your player's own instrument to the lights above (it left from an empty spot on the stage).",
         "The crowd holds up its own camera flashes and lighters, in the venue, instead of white dots over the picture. Camera cuts no longer flash an empty wall or a misplaced band for an instant, and lights piling up on a beat no longer white out the stage.",
         "Songs fill the whole screen: on phones held sideways and wide monitors the venue goes on to both edges, on 16:10 and 4:3 to the top and bottom. No more black bars.",
+        "Hitting a note looks better: the fire starts right on the note, with livelier sparks and a cleaner flash.",
+        "Effects and the band move at the right speed on screens faster than 60 fps.",
+        "Star Power phrases no longer cover the whole picture in a blue haze.",
         "Bare elbows no longer come through jacket sleeves, and the band takes less work to animate.",
         "Guitars and basses have their strings, from the bridge to the nut: up close their necks were bare.",
         "Hits burst into proper fire, and held notes glow in their own colour.",

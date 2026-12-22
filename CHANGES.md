@@ -2,6 +2,16 @@
 
 Every change to the standalone game and to the port workspace is listed here, newest first.
 
+## 2026-12-22 — Hitting a note looks like a hit
+- The fire starts on the frame the note is played (its picture sheet took a tenth of a second to light), jumps up and thins out,
+  orange to the end. The grey copy of the note hovering over the cup is gone; the flash is smaller and shorter; one soft ring
+  of light round the cup instead of ten loose dots; the sparks are small, all different, thrown up and falling back.
+- Effects run by the clock: they stepped once a frame, so past 60 fps they ran fast (four times at 240): sparks, pulses, the
+  multiplier's pop, the cheer, the highway's speed easing, and the band's eases (head, strum, feet). At 60 as before.
+- A Star Power phrase no longer lays a blue haze over the whole picture for a second: a quick blink, and light at the sides.
+- Phones over 60 Hz: a flicked list glides at the same speed as at 60.
+- GHV_OLDFX=1: the flash, ring, note copy, fire timing and haze as they were.
+
 ## 2026-12-22 — No more bare elbows through the sleeves
 - The men's bare arms and trunk (axel's second body picture, "_01") weren't left out under clothes as the rest is: skin came
   through jackets at the elbows (Clive's). Now they are, where covered to the triangle's corners.
