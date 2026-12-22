@@ -3046,3 +3046,25 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
 - Fixed `res_title_new()` fallback to avoid double logo rendering when stage preview is absent.
 - Completed diagnostic analysis of guitarist fretting wrist-twist and forearm helper bone alignment (`guitarist_judy`), mapping exact bind/layer joints and rotation behavior.
 - Local smoke test passed cleanly across all instrument runs and vocals.
+## 2026-12-22 (later, local) — Arcade's charter rewritten (src/arcade.c)
+- Why (user, all of it still standing): Arcade must be dense, hard, FUN, tapping, the best parts of every instrument, singing
+  woven in where it fits; NOT one-lane spam, NOT easy one-instrument charts, NOT chords at inhuman speed (Vision of
+  Division). B.Y.O.B. and Brianstorm got closest. "às vezes ele coloca nota nuns lugar que nem faz sentido" (a friend).
+- Measured on the user's 601 songs at Expert, the old charter (rules stacked in game.c): 20% of the notes repeated the lane
+  before (B.Y.O.B. 29%, 505 51%), runs of 16-48 on a key, 473 same-key repeats under 125 ms in B.Y.O.B., strays from
+  another part, every sustain cut for the next note. The "ownership 1.5x" of 641d29e cancelled out: it was on every part.
+- Now a file of its own, pure (chart in, notes out): (1) who leads each bar, Viterbi over the song (worth() scores a part's
+  bar; changes are cheap on sections and four-bar lines); (2) ONE companion a two-bar stretch, added by its places in the
+  beat, plus whole runs in the lead's rests; (3) chords: 230 ms apart at least at Expert, three notes only with room, the
+  crash/snare as accents; sustains go on under the other hand's taps (off for the one-hand keys); (4) lanes by a second
+  Viterbi: a chug becomes a pattern by its place in the beat (the same riff comes out the same), no key twice within
+  135 ms, no hand doing a run alone. After: 2.5% repeats, runs of 2, 5.05 notes/s on average (was 4.90).
+- Tune by measuring: test/arcade_test.c (`build-pc/arcade_test -v ~/GHVita/songs/*`, ~8 s for all) checks every song, all
+  difficulties, 4 and 5 lanes; 0 broken. tools/local_smoke.sh runs it, so a release can't ship an unplayable chart. Knobs:
+  weight[] in worth(), DENSE/GAP/CHORD_GAP, chug_lane(), key_cost(). Don't add rules back into game.c.
+- G.arc_lead = the part that has the chart (callout, camera); G.arc_src = each note's own part (stems). GHV_ARCNOHOLD: no
+  holds under taps. GHV_ARCALT/ARCADESTAY/ARCADEKICK/ARCNOVOX/ARCNOALT are gone. GHV_HUMAN keeps held notes down.
+- Simulated humans (40-45 ms jitter): full combos, 0 overhits on B.Y.O.B., Brianstorm, Vision of Division (4-Lane).
+- local_smoke.sh runs its parts side by side (SMOKE_DATA, SMOKE_VOCALS in test/smoke.sh).
+- Old Arcade bests (arcade.txt) were set on the old charts; kept as they are.
+- NEXT: the user's verdict on the new charts. Still open from their list: OG/Classic menu style polish, fretting animations.

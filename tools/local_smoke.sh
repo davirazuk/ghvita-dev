@@ -7,6 +7,23 @@
 set -eu
 cd "$(dirname "$0")/.."
 cmake --build build-pc -j"$(nproc)"
-GHV_HIDDEN=1 SDL_VIDEODRIVER=x11 SDL_AUDIODRIVER=dummy \
-    __NV_PRIME_RENDER_OFFLOAD=1 __GLX_VENDOR_LIBRARY_NAME=nvidia systemd-run --user --scope -q -p MemoryMax=4G timeout 900 bash test/smoke.sh
+# Arcade's charts playable by two hands (the test songs, and this PC's own library when there is one)
+gcc -O2 -Isrc test/arcade_test.c src/arcade.c src/chart.c -lm -o build-pc/arcade_test
+[ -d test/songs ] && ls test/songs | grep -q "Test Song Vocals" || (cd test && python3 ../tools/mktestsong.py songs --count 2 >/dev/null)
+nice build-pc/arcade_test test/songs/* "$HOME"/GHVita/songs/*
+# the parts side by side, each with a data folder of its own
+run() {
+    GHV_HIDDEN=1 SDL_VIDEODRIVER=x11 SDL_AUDIODRIVER=dummy __NV_PRIME_RENDER_OFFLOAD=1 __GLX_VENDOR_LIBRARY_NAME=nvidia \
+        SMOKE_DATA="data_$1" SMOKE_PARTS="$2" SMOKE_VOCALS="$3" \
+        systemd-run --user --scope -q -p MemoryMax=4G timeout 900 bash test/smoke.sh
+}
+pids=()
+run a 0 0 & pids+=($!)
+run b 1 0 & pids+=($!)
+run c 4 0 & pids+=($!)
+run d 5 1 & pids+=($!)
+ok=1
+for p in "${pids[@]}"; do wait "$p" || ok=0; done
+rm -rf test/data_a test/data_b test/data_c test/data_d
+[ $ok = 1 ] || { echo "smoke test FAILED"; exit 1; }
 echo "smoke test passed: commit with [release] [smoked]"

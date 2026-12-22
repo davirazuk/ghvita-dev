@@ -6,6 +6,7 @@
 #include <strings.h>
 #include <sys/stat.h>
 #include <time.h>
+#include "arcade.h"
 #include "game.h"
 #include "player.h"
 #include "achieve.h"
@@ -206,6 +207,7 @@ static struct {
     Note * arc_notes;
     Range * arc_sp;             // (Arcade: the Star Power phrases that still have notes in them)
     uint8_t * arc_src;
+    uint8_t * arc_lead;         // (the part that has the chart there, whoever the note itself is from)
     int call_part;          // Arcade: the part the chart just moved to, and when (the callout card)
     double call_t, call_end;
     // looks
@@ -3138,7 +3140,7 @@ static void cine_direct(double beat, bool solo)
                             i++;
                         int8_t seen = cur;
                         if (i < G.part->note_count && G.part->notes[i].time / 1e6 < t0 + 1.0)
-                            seen = mem[G.arc_src[i] % PART_COUNT];
+                            seen = mem[G.arc_lead[i] % PART_COUNT];
                         if (seen != cur) {
                             if (seen == pending)
                                 pending_n++;
@@ -7003,6 +7005,8 @@ static void free_song(void)
     G.drums = false;
     free(G.arc_notes);
     free(G.arc_src);
+    free(G.arc_lead);
+    G.arc_lead = NULL;
     free(G.arc_sp);
     G.arc_sp = NULL;
     G.arc_notes = NULL;
@@ -7231,506 +7235,63 @@ static double sync_zero;                // song time 0 on this device's clock (0
 static float sync_k = 1;                // the audio's speed as nudged to catch up (1: as it is)
 static struct { int kind[16]; float amt[16]; int n; } coop_in, coop_out;
 
-// Arcade (the modifier): the whole band in one chart, played on buttons with no strum - each bar from the instrument that
-// carries it (the busiest there, weighed: lead guitar first, then keys, rhythm, bass, drums; one picked holds two bars
-// at least and gives way to one 30% busier). Chords come down to a note a hand. 4-Lane: Green and Red for the left hand,
-// Blue and Orange for the right, a Yellow to the hand that's free; 5-Lane keeps Yellow. Every note a tap
-static bool getenv_arcadekick(void)
-{
-#ifndef __vita__
-    static int v = -1;
-    if (v < 0)
-        v = getenv("GHV_ARCADEKICK") != NULL;   // tests: kicks kept under the hits
-    return v;
-#else
-    return false;
-#endif
-}
-
-static bool getenv_arcadestay(void)
-{
-#ifndef __vita__
-    static int v = -1;
-    if (v < 0)
-        v = getenv("GHV_ARCADESTAY") != NULL;   // tests: the busiest part keeps the chart (no turns round the band)
-    return v;
-#else
-    return false;
-#endif
-}
-
-static int getenv_arcalt(void)
-{
-#ifdef __vita__
-    return 0;
-#else
-    static int v = -1;
-    if (v < 0)
-        v = getenv("GHV_ARCALT") != NULL;      // tests: every close single swapped to the other hand
-    return v;
-#endif
-}
-
-static int getenv_arcnovox(void)
-{
-#ifdef __vita__
-    return 0;
-#else
-    static int v = -1;
-    if (v < 0)
-        v = getenv("GHV_ARCNOVOX") != NULL;     // tests: no sung notes woven in
-    return v;
-#endif
-}
-
+// Arcade (the modifier): the whole band in one chart, played on buttons with no strum. arcade.c makes it; here it's given
+// the song's singing and takes the part's place
 static bool arcade_build(int diff, int four)
 {
-    static const int src[5] = {PART_GUITAR, PART_KEYS, PART_RHYTHM, PART_BASS, PART_DRUMS};
-    static const float weight[5] = {1.0f, 0.85f, 0.8f, 0.7f, 0.5f};
-    const Part * sp[5];
-    int total = 0, have = 0;
-    for (int k = 0; k < 5; k++) {
-        sp[k] = chart_part(G.chart, src[k], diff);
-        if (sp[k] && sp[k]->note_count) {
-            total += sp[k]->note_count;
-            have++;
-        } else
-            sp[k] = NULL;
-    }
-    const Chart * c = G.chart;
-    if (!have || !c->beat_count)
-        return false;
-    bool solo_mix = have == 1 && !getenv_arcadestay();
-    // the bars
-    int nbar = 0;
-    for (int b = 0; b < c->beat_count; b++)
-        nbar += c->beats[b].kind == 0;
-    if (nbar < 2)
-        return false;
-    int32_t * bar = malloc(sizeof(int32_t) * (nbar + 1));
-    Note * out = calloc((size_t)total + 1, sizeof(Note));
-    uint8_t * from = calloc((size_t)total + 1, 1);
-    if (!bar || !out || !from) {
-        free(bar), free(out), free(from);
-        return false;
-    }
-    nbar = 0;
-    for (int b = 0; b < c->beat_count; b++)
-        if (c->beats[b].kind == 0)
-            bar[nbar++] = c->beats[b].time;
-    bar[nbar] = INT32_MAX;
-    bar[0] = INT32_MIN;         // (the first bar takes in anything before it)
-    int cur = -1, held = 0, used = 0, idx[5] = {0, 0, 0, 0, 0}, vox_from = 0;
-    int last_hand = 1;          // 0 left, 1 right
-    int last_fret = -1;
-    int prev_src = -1, prev_map = -1;   // (4-Lane: the last note kept, as 5-lane and as it was laid)
-    int64_t last_source_chord = -1000000;
-    for (int b = 0; b < nbar; b++) {
-        int32_t t0 = bar[b], t1 = bar[b + 1];
-        float score[5];
-        int best = -1;
-        for (int k = 0; k < 5; k++) {
-            score[k] = -1;
-            if (!sp[k])
-                continue;
-            while (idx[k] < sp[k]->note_count && sp[k]->notes[idx[k]].time < t0)
-                idx[k]++;
-            int changes = 0, prev = -1;
-            float n = 0;
-            for (int i = idx[k]; i < sp[k]->note_count && sp[k]->notes[i].time < t1; i++) {
-                uint8_t f = src[k] == PART_DRUMS ? (uint8_t)(drum_frets(&sp[k]->notes[i]) & 0x1f) : sp[k]->notes[i].frets;
-                if (!f)
-                    continue;           // (a kick alone)
-                // (the hi-hat's steady eighths count half: they made the drums every bar's busiest)
-                n += src[k] == PART_DRUMS && f == 2 && !(sp[k]->notes[i].flags & NOTE_TOM_Y) ? 0.5f : 1;
-                changes += f != prev;
-                prev = f;
-            }
-            if (n <= 0)
-                continue;
-            // (drums count less on Easy and Medium: their charts there are much busier than the others' - 505 Easy came
-            // out 321 of 394 notes from the kit)
-            float wk = weight[k] * (src[k] == PART_DRUMS && diff < 2 ? 0.65f : 1);
-            // By increasing ownership for riff-dense parts, we force the lane to stick to
-            // complex lead parts like in Brianstorm, even when drums have a fill.
-            float ownership = (src[k] == PART_DRUMS && n < 4) ? 0.2f : 1.5f; 
-            score[k] = (((n > 16 ? 16 + (n - 16) * 0.45f : n) + changes * 0.8f) * wk) * ownership; 
-            if (best < 0 || score[k] > score[best])
-                best = k;
-        }
-        if (best < 0) {
-            held++;
-            continue;
-        }
-        // the chart moves round the band (Stage Tour's Arcade switches often): the part that has had it four bars gives
-        // way, more each bar, to another nearly as busy - at once on a new section
-        bool section = false;
-        for (int q = 0; q < c->section_count; q++)
-            if (c->sections[q].time >= t0 && c->sections[q].time < t1 && b)
-                section = true;
-        // (Stage Tour's Arcade turns round the band every few bars: after two the part tires 10% a bar)
-        if (cur >= 0 && score[cur] >= 0 && held >= 2 && !getenv_arcadestay()) {
-            float tire = 1 - 0.10f * (held - 1);
-            tire = tire < 0.45f ? 0.45f : tire;
-            int alt = -1;
-            for (int k = 0; k < 5; k++)
-                if (k != cur && score[k] > 0 && (alt < 0 || score[k] > score[alt]))
-                    alt = k;
-            // Stage Tour-style rotation: a sustained part tires after 2 bars and gives way sooner on a real section
-            // change. Weaves and fills keep the chart dense instead of making it a one-part highway.
-            if (alt >= 0 && score[alt] > score[cur] * tire * (section ? 0.85f : 1.0f))
-                best = alt;
-            else
-                best = cur;
-        }
-        if (cur < 0 || score[cur] < 0 || (held >= 2 && best != cur && (score[best] > score[cur] * 1.3f || held >= 3))) {
-            if (best != cur)
-                held = 0;
-            cur = best;
-        }
-        held++;
-        // Stage Tour's Arcade weaves the band: under the part that has the bar, another's notes fill its gaps (the
-        // drums' hits between the guitar's chords, the bass under a held note) - its Psychosocial runs ~7.5 notes a
-        // second where one part alone gave ours 4.5. Hard and Expert; the gap a filler needs, wider on Hard
-        bool weave = diff >= 2 && !getenv_arcadestay();
-        // B.Y.O.B./Brianstorm-style density: tighter filler room packs more notes per bar, and the ownership boost
-        // in the bar scoring above keeps the riff instrument in charge over filler drum hits.
-        int64_t room = diff >= 3 ? 55000 : diff == 2 ? 100000 : 120000;
-        // the bar's notes in time order, (part, note) pairs: the main part's all, then any other part's (the drums
-        // most often) where they land clear of what's already there
-        enum { BARMAX = 768 };
-        static int bk[BARMAX], bi[BARMAX];
-        static int64_t bt[BARMAX];
-        int bn = 0;
-        for (int a = idx[cur]; a < sp[cur]->note_count && sp[cur]->notes[a].time < t1 && bn < BARMAX; a++)
-            bk[bn] = cur, bi[bn] = a, bt[bn++] = sp[cur]->notes[a].time;
-        static const int fill_order[5] = {4, 3, 0, 2, 1};   // (drums, bass, guitar, rhythm, keys: src[] indices)
-        for (int fo = 0; weave && fo < 5; fo++) {
-            int k = fill_order[fo];
-            if (k == cur || !sp[k])
-                continue;
-            for (int b = idx[k]; b < sp[k]->note_count && sp[k]->notes[b].time < t1 && bn < BARMAX; b++) {
-                int64_t t = sp[k]->notes[b].time;
-                if (src[k] == PART_DRUMS && !(drum_frets(&sp[k]->notes[b]) & 0x1f))
-                    continue;                   // (a kick alone: no filler)
-                // Filler never interrupts an existing sustain or phrase boundary. It may fill the real gap by at least
-                // one tenth of a bar, while a vocal/drum phrase is holding that space.
-                if (diff >= 2) {
-                    bool near_boundary = false;
-                    for (int q = 0; q < bn; q++) {
-                        if (bk[q] == 5)
-                            continue;
-                        const Note * in = &sp[bk[q]]->notes[bi[q]];
-                        if (in->len > 0 && llabs(in->time - t) < 90000)
-                            near_boundary = true;
-                        if (t >= in->time && t <= in->time + (int64_t)in->len)
-                            near_boundary = true;
-                    }
-                    if (near_boundary)
-                        continue;
-                }
-                bool clear = true;
-                for (int q = 0; q < bn && clear; q++)
-                    clear = llabs(bt[q] - t) >= room;
-                if (!clear)
-                    continue;
-                // in, in time order
-                int at = bn;
-                while (at > 0 && bt[at - 1] > t)
-                    at--;
-                for (int q = bn; q > at; q--)
-                    bk[q] = bk[q - 1], bi[q] = bi[q - 1], bt[q] = bt[q - 1];
-                bk[at] = k, bi[at] = b, bt[at] = t;
-                bn++;
-            }
-        }
-        // and the melody: a sung note where the band leaves room, its lane from its pitch in its phrase (Stage Tour's
-        // Arcade weaves vocal phrases in too). Only as a filler, never the bar's part; Hard and Expert
-        static Note vnote[BARMAX];
-        for (int v = vox_from; weave && !getenv_arcnovox() && bn < BARMAX; v++) {
-            int vt, vl, vp, lo, hi;
-            if (!vox_note(v, &vt, &vl, &vp, &lo, &hi))
+    ArcSung * sung = NULL;
+    int n = 0, cap = 0, t, len, pitch, lo, hi;
+    for (int i = 0; vox_note(i, &t, &len, &pitch, &lo, &hi); i++) {
+        if (pitch <= 0 || t < 0 || t > 2100000)
+            continue;                           // (spoken, or a clap: no pitch to place it by)
+        if (n >= cap) {
+            cap = cap ? cap * 2 : 512;
+            ArcSung * m = realloc(sung, sizeof(*sung) * (size_t)cap);
+            if (!m)
                 break;
-            int64_t t = (int64_t)vt * 1000;
-            if (t < t0)
-                continue;
-            if (t >= t1)
-                break;
-            vox_from = v;
-            if (vp <= 0)
-                continue;                       // (spoken, or a clap: no pitch to place it by)
-            bool clear = true;
-            for (int q = 0; q < bn && clear; q++)
-                clear = llabs(bt[q] - t) >= room;
-            if (!clear)
-                continue;
-            int lane = hi > lo ? (int)lrintf((float)(vp - lo) / (float)(hi - lo) * 4) : 2;
-            Note * vn = &vnote[bn];
-            memset(vn, 0, sizeof(*vn));
-            vn->time = (uint32_t)t;
-            vn->len = vl > 450 ? (uint32_t)vl * 1000 : 0;
-            vn->frets = (uint8_t)(1 << (lane < 0 ? 0 : lane > 4 ? 4 : lane));
-            int at = bn;
-            while (at > 0 && bt[at - 1] > t)
-                at--;
-            for (int q = bn; q > at; q--)
-                bk[q] = bk[q - 1], bi[q] = bi[q - 1], bt[q] = bt[q - 1];
-            bk[at] = 5, bi[at] = bn, bt[at] = t;
-            bn++;
+            sung = m;
         }
-        for (int bx = 0; bx < bn && used < total; bx++) {
-            const int i = bi[bx];
-            bool vocal = bk[bx] == 5;
-            const Part * p = vocal ? NULL : sp[bk[bx]];
-            bool drums = !vocal && src[bk[bx]] == PART_DRUMS;
-            const Note * n = vocal ? &vnote[i] : &p->notes[i];
-            uint8_t f;
-            if (drums) {
-                // the kit on the lanes: kick Green, snare Red, hi-hat Yellow, toms Blue, the crash Orange
-                uint8_t d = drum_frets(n);
-                if ((d & 0x1f) && !getenv_arcadekick())
-                    d &= ~FRET_OPEN;            // (a kick under a hit: the hit alone - a pair on every beat was a wall)
-                f = (uint8_t)((d & FRET_OPEN ? 1 : 0) | (d & 1 ? 2 : 0) | (d & 2 ? 4 : 0) | (d & 4 ? 8 : 0) | (d & 8 ? 16 : 0) | (d & 16 ? 16 : 0));
-            } else
-                f = n->frets & FRET_OPEN ? 1 : (uint8_t)(n->frets & 0x1f);
-            if (!f)
-                continue;
-            // a note a hand: the lowest and the highest of a chord
-            int lo = 0, hi = 4;
-            while (!(f & (1 << lo)))
-                lo++;
-            while (!(f & (1 << hi)))
-                hi--;
-            int src_note = lo == hi ? lo : hi;          // (the 5-lane note, for the next one's Yellow)
-            if (four) {
-                // Yellow, the lane 4-Lane hasn't: by the note before, so the line keeps its shape - a Yellow again stays on
-                // the key it went to (a chug is one key, not a trill between the hands: Stage Tour's keep repeats);
-                // from below (Green, Red) one step up, from above (Blue, Orange) one step down. (By the hand that was
-                // free, Y Y Y Y came out B R B R and R Y B as R B B)
-                if (lo == 2 && hi == 2) {
-                    int m = prev_src == 2 && prev_map >= 0 ? prev_map : prev_src == 1 ? 3 : prev_src == 3 ? 1 : prev_src == 4 ? 3 : 1;
-                    lo = hi = m;
-                } else {
-                    if (lo == 2)
-                        lo = 1;
-                    if (hi == 2)
-                        hi = 3;
-                }
-            }
-            // Hard and Expert keep the chart's real chords. A two-fret chord repeated faster than ~3.5 a second
-            // becomes a tapping wall, so inside a rapid run keep every other chord whole and let the ones between
-            // play as the top note; spaced source chords stay intact and single-note runs are untouched. This also
-            // keeps a two-pad drum hit (snare/crash together) from stacking onto a chord 100 ms later.
-            bool multi_two = frets_count(f & 0x1f) == 2;
-            bool source_two = !drums && multi_two;
-            bool chord_too_fast = multi_two && n->time > last_source_chord && n->time - last_source_chord < 280000;
-            bool strong = n->len > 0 || bx == 0 || !used || n->time - out[used - 1].time >= 250000;
-            // by difficulty: Easy a note at a time, Medium two only on a held one after a rest
-            if (diff == 0 || (diff == 1 && !(n->len > 0 && (!used || n->time - out[used - 1].time >= 400000))))
-                strong = false;
-            if (diff >= 2 && multi_two) {
-                if (chord_too_fast)
-                    strong = false;
-                else if (source_two)
-                    strong = true;
-                if (strong)
-                    last_source_chord = n->time;
-            }
-            if (lo != hi && !strong)
-                lo = hi;
-            // and room between them: a roll or a run on the easier ones is every other note, not a wall
-            // (Stage Tour's Arcade at Expert: about 4.5 notes a second in its footage, never a wall - room between
-            // notes, more the easier it is)
-            // (measured on Stage Tour's own Psychosocial, 5-Lane Expert: ~7.5 notes a second through the riffs - the
-            // slower songs' 4.5 was the songs, not a cap. Expert keeps nearly all; a blur under 75 ms - 53 ms trill
-            // runs at ~19 notes a second - goes every other note, keeping those bursts human-tappable.)
-            static const int32_t gap_us[4] = {260000, 160000, 90000, 75000};
-            if (used && out[used - 1].time != n->time && n->time - out[used - 1].time < gap_us[diff & 3])
-                continue;
-            uint8_t g = (uint8_t)((1 << lo) | (1 << hi));
-            if (four && lo <= 1 && hi <= 1 && lo != hi)
-                g = (uint8_t)(1 << hi);         // (two on one hand from a chord: the higher)
-            else if (four && lo >= 3 && hi >= 3 && lo != hi)
-                g = (uint8_t)(1 << lo);
-            if (strong && diff >= 2 && frets_count(f & 0x1f) >= 3 && !getenv_arcadekick()) {
-                // Hard and Expert keep a chord whole, three notes and all (cut to its ends they were missed: "you
-                // removed entirely 3 key chords"). 4-Lane: its Yellow to a free lane beside it, Red or Blue
-                g = (uint8_t)(f & 0x1f);
-                if (four && (g & 4)) {
-                    g &= (uint8_t)~4;
-                    if (!(g & 2))
-                        g |= 2;
-                    else if (!(g & 8))
-                        g |= 8;
-                }
-            }
-            int one = lo == hi ? lo : -1;
-            if (drums && one >= 0 && used && out[used - 1].frets == (1u << one) && n->time - out[used - 1].time < 170000 &&
-                from[used - 1] == PART_DRUMS && !getenv_arcadestay()) {
-                // a fast run on one drum (a roll, the hi-hat's sixteenths) is played hand to hand, as a drummer sticks
-                // it: every other hit on the other hand's matching lane (G-O, R-B; Yellow to Blue)
-                static const int other[5] = {4, 3, 3, 1, 0};
-                one = other[one];
-                g = (uint8_t)(1 << one);
-            }
-            if (one >= 0 && used && frets_count(out[used - 1].frets) == 1 && n->time - out[used - 1].time < 260000 &&
-                getenv_arcalt()) {          // (tests only: Stage Tour's charts keep runs on a hand and repeat notes)
-                // hand to hand, as Stage Tour's charts go: a single close after one on the same hand moves to the other
-                // hand's matching lane (G-O, R-B); Yellow goes to the hand that's free
-                int prev = __builtin_ctz(out[used - 1].frets), ph = prev <= 1 ? 0 : prev >= 3 ? 1 : -1;
-                int me = one <= 1 ? 0 : one >= 3 ? 1 : -1;
-                static const int mirror[5] = {4, 3, 2, 1, 0};
-                if (me >= 0 && me == ph)
-                    one = mirror[one];
-                else if (me < 0 && ph >= 0 && four)
-                    one = ph == 0 ? 3 : 1;
-                g = (uint8_t)(1 << one);
-            }
-            if (one >= 0) {
-                last_hand = one <= 1 ? 0 : one >= 3 ? 1 : last_hand;
-                last_fret = one;
-            }
-            prev_src = src_note, prev_map = one;
-            (void)last_fret;
-            Note * o = &out[used];
-            *o = *n;
-            o->frets = g;
-            o->flags = (uint8_t)((n->flags & (NOTE_SP | NOTE_SP_END)) | NOTE_TAP);
-            if (drums)
-                o->len = 0, o->sustain_beats = 0;
-            // (the same moment twice - a kick under a hit: one note)
-            if (used && out[used - 1].time == o->time) {
-                out[used - 1].frets |= g;
-                out[used - 1].flags |= o->flags & (NOTE_SP | NOTE_SP_END);
-                continue;
-            }
-            from[used] = (uint8_t)(bk[bx] == 5 ? PART_VOCALS : src[bk[bx]]);
-            used++;
-        }
+        sung[n].time = t * 1000;
+        sung[n].len = (uint32_t)len * 1000;
+        sung[n++].height = hi > lo ? (float)(pitch - lo) / (float)(hi - lo) : 0.5f;
     }
-    free(bar);
-    if (used < 8) {
-        free(out), free(from);
+    // (one hand plays it all on the one-hand keys: nothing's free to tap under a held note)
+    bool holds = true;
+#ifndef __vita__
+    holds = cfg.touch_frets != 0 || (!game_touch_pads && plat_pad_last());
+    if (getenv("GHV_ARCNOHOLD"))
+        holds = false;                          // tests: every sustain let go for the next note
+#endif
+    ArcChart a;
+    bool ok = arcade_make(G.chart, diff, four != 0, holds, sung, n, G.part->sp, G.part->sp_count, &a);
+    free(sung);
+    if (!ok)
         return false;
-    }
-    // a sustain runs no further than the next note
-    for (int i = 0; i + 1 < used; i++)
-        if (out[i].len && out[i].time + (int64_t)out[i].len > out[i + 1].time - 60000) {
-            int64_t l = (int64_t)out[i + 1].time - 60000 - out[i].time;
-            out[i].len = l > 0 ? (uint32_t)l : 0;
-            if (!out[i].len)
-                out[i].sustain_beats = 0;
-        }
-    if (!four && !getenv_arcadestay()) {
-        // 5-Lane: a run of the same single note, fast (a chug, a roll), goes to Yellow, the lane either hand can play
-        // - Stage Tour's Psychosocial riff comes as a column of Yellows
-        for (int i = 0; i < used;) {
-            int j = i + 1;
-            while (j < used && out[j].frets == out[i].frets && frets_count(out[i].frets) == 1 &&
-                   out[j].time - out[j - 1].time < 190000)
-                j++;
-            if (j - i >= 4 && out[i].frets != 4)
-                for (int k = i; k < j; k++)
-                    out[k].frets = 4;
-            i = j;
-        }
-    }
-    if (four)
-        for (int i = 0; i < used; i++) {
-            uint8_t f = out[i].frets;     // (green, red, blue, orange onto the four lanes)
-            out[i].frets = (uint8_t)((f & 3) | ((f >> 1) & 0x0c));
-        }
-    bool alt_hands = !game_touch_pads;
-#ifndef __vita__
-    if (getenv("GHV_ARCNOALT"))
-        alt_hands = false;                      // tests: the chart as before
-#endif
-    if (alt_hands) {
-        // on buttons (the Vita's, a pad's, a keyboard's) one key hammered faster than ~10 a second is mashing, not
-        // playing (the user: "controller specific tweaks on arcade so everything is playable ... not feeling easy"):
-        // a fast run on one lane is played hand to hand instead - every other note on the other hand's matching key
-        // (Green-Orange, Red-Blue; 5-Lane's Yellow to the hand the line isn't on). Every note's kept, its speed too:
-        // only which hand plays it changes. Expert/Hard use 80 ms so rapid chugs tap hand-to-hand instead of sitting
-        // on one key; Solo Mix keeps 130 ms.
-        const int32_t rep_us = diff >= 2 ? (solo_mix ? 130000 : 80000) : 0;
-        const int lanes = four ? 4 : 5;
-        for (int i = 1; rep_us && i < used; i++) {
-            uint8_t f = out[i].frets, pf = out[i - 1].frets;
-            if (f != pf || frets_count(f) != 1 || out[i].time - out[i - 1].time >= rep_us)
-                continue;
-            if (solo_mix && !four && f == 4)
-                continue;                   // (Solo Mix 5-Lane: Yellow runs stay a thumb-to-thumb column)
-            // this one to the other hand: its mirror first (G-O, R-B), else that hand's other key - never the key the
-            // next note's on if it's close too (that made a new repeat of its own)
-            int l = __builtin_ctz(f), nl = -1;
-            if (i + 1 < used && frets_count(out[i + 1].frets) == 1 && out[i + 1].time - out[i].time < rep_us)
-                nl = __builtin_ctz(out[i + 1].frets);
-            int cand[3], nc = 0, m = lanes - 1 - l;
-            if (m != l)
-                cand[nc++] = m;
-            bool left = l * 2 < lanes - 1;
-            if (l * 2 == lanes - 1)                 // (5-Lane's Yellow: either hand's middle key)
-                cand[nc++] = 3, cand[nc++] = 1;
-            else if (left)
-                cand[nc++] = lanes - 1, cand[nc++] = lanes - 2;
-            else
-                cand[nc++] = 0, cand[nc++] = 1;
-            for (int c = 0; c < nc; c++)
-                if (cand[c] != l && cand[c] != nl) {
-                    out[i].frets = (uint8_t)(1 << cand[c]);
-                    break;
-                }
-        }
-    }
-#ifndef __vita__
-    if (getenv("GHV_ARCDUMP"))                  // tests: every note of the chart (time, frets, its part)
-        for (int i = 0; i < used; i++)
-            plat_log("arcnote %.3f %02x %d", out[i].time / 1e6, out[i].frets, from[i]);
-#endif
-    G.arc_notes = out;
-    G.arc_src = from;
+    G.arc_notes = a.notes;
+    G.arc_src = a.src;
+    G.arc_lead = a.lead;
+    G.arc_sp = a.sp;
     static Part ap;
     ap = *G.part;
-    ap.notes = out;
-    ap.note_count = used;
-    // Star Power phrases with notes in them (a phrase over bars another of the band took had none: it could never
-    // be made - "4/8 phrases" on a full combo)
-    if (ap.sp_count > 0 && (G.arc_sp = malloc(sizeof(Range) * ap.sp_count))) {
-        int ns = 0;
-        for (int r = 0; r < ap.sp_count; r++) {
-            int in = 0;
-            for (int i = 0; i < used && !in; i++)
-                in = out[i].time >= ap.sp[r].start && out[i].time < ap.sp[r].end;
-            if (in)
-                G.arc_sp[ns++] = ap.sp[r];
-        }
-        // each phrase's notes marked again, the last of them its end (the flags came from whichever part each was)
-        for (int i = 0; i < used; i++)
-            out[i].flags &= (uint8_t)~(NOTE_SP | NOTE_SP_END);
-        for (int r = 0; r < ns; r++) {
-            int last = -1;
-            for (int i = 0; i < used; i++)
-                if (out[i].time >= G.arc_sp[r].start && out[i].time < G.arc_sp[r].end)
-                    out[i].flags |= NOTE_SP, last = i;
-            if (last >= 0)
-                out[last].flags |= NOTE_SP_END;
-        }
-        ap.sp = G.arc_sp;
-        ap.sp_count = ns;
-    }
+    ap.notes = a.notes;
+    ap.note_count = a.count;
+    ap.sp = a.sp;
+    ap.sp_count = a.sp_count;
     G.part = &ap;
     G.arcade = true;
-    G.arc_solo = solo_mix;
-    {
-        int per[PART_COUNT] = {0}, chords = 0;
-        for (int i = 0; i < used; i++) {
-            per[from[i]]++;
-            chords += frets_count(out[i].frets) > 1;
-        }
-        plat_log("arcade: %s%d-lane, %d notes from the band (%d parts): guitar %d keys %d rhythm %d bass %d drums %d; %d two-note",
-                 solo_mix ? "solo mix, " : "", four ? 4 : 5,
-                 used, have, per[PART_GUITAR], per[PART_KEYS], per[PART_RHYTHM], per[PART_BASS], per[PART_DRUMS], chords);
+    G.arc_solo = a.solo;
+    int per[PART_COUNT] = {0}, chords = 0;
+    for (int i = 0; i < a.count; i++) {
+        per[a.src[i]]++;
+        chords += frets_count(a.notes[i].frets) > 1;
+#ifndef __vita__
+        if (getenv("GHV_ARCDUMP"))              // tests: every note of the chart (time, frets, its part)
+            plat_log("arcnote %.3f %02x %d", a.notes[i].time / 1e6, a.notes[i].frets, a.src[i]);
+#endif
     }
+    plat_log("arcade: %s%d-lane, %d notes: guitar %d keys %d rhythm %d bass %d drums %d sung %d; %d chords", a.solo ? "solo mix, " : "",
+             four ? 4 : 5, a.count, per[PART_GUITAR], per[PART_KEYS], per[PART_RHYTHM], per[PART_BASS], per[PART_DRUMS],
+             per[PART_VOCALS], chords);
     return true;
 }
 
@@ -9568,14 +9129,13 @@ static void miss_note(int i)
 static void hit_note(int i)
 {
     arcade_stem(i);
-    if (G.arcade && G.arc_src && i + 4 < G.part->note_count && G.arc_src[i + 1] != G.arc_src[i] &&
-        G.arc_src[i + 2] == G.arc_src[i + 1] && G.arc_src[i + 3] == G.arc_src[i + 1] && G.arc_src[i + 4] == G.arc_src[i + 1] &&
+    if (G.arcade && G.arc_lead && i + 1 < G.part->note_count && G.arc_lead[i + 1] != G.arc_lead[i] &&
         G.part->notes[i + 1].time - G.part->notes[i].time < 4000000) {
         // (a hand-over, the next notes all the new part's: not each woven-in note)
         // the chart about to move to another of the band: say which
         // (a callout card at the highway's top, not a shout: how long it's theirs on a bar)
-        int k = i + 1, src = G.arc_src[i + 1];
-        while (k + 1 < G.part->note_count && G.arc_src[k + 1] == src)
+        int k = i + 1, src = G.arc_lead[i + 1];
+        while (k + 1 < G.part->note_count && G.arc_lead[k + 1] == src)
             k++;
         G.call_part = src % PART_COUNT;
         G.call_t = G.t;
@@ -11051,6 +10611,12 @@ static Pad human_pad(const Pad * pad)
             fr = (fr & 0x03) | ((fr & 0x0c) << 1);     // (4-Lane: chart lanes packed 0..3, keys use fret bits 0,1,3,4)
         h.key_frets = (uint8_t)fr;
     }
+    // (Arcade: a note held on under the others' taps stays down)
+    for (int k = 0; G.arcade && k < MAX_SUS; k++)
+        if (G.sus[k].note >= 0 && G.sus[k].lost_t < 0 && now < G.sus[k].end) {
+            uint32_t fr = G.sus[k].frets & 0x1f;
+            h.key_frets |= (uint8_t)(G.lanes == 4 ? (fr & 0x03) | ((fr & 0x0c) << 1) : fr);
+        }
     return h;
 }
 #endif

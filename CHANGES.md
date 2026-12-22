@@ -2,6 +2,13 @@
 
 Every change to the standalone game and to the port workspace is listed here, newest first.
 
+## 2026-12-22 — Arcade charts remade
+- Arcade's charts are made by a new charter (`src/arcade.c`): the part most worth playing leads, moving round the band on
+  sections and phrases; one other part (or the singing) fills under it as a rhythm; chugs become two-hand tapping patterns
+  instead of one hammered lane; long notes are held with one hand while the other taps; no chord spam.
+- `test/arcade_test.c` checks Arcade's charts are playable over a whole song library, as part of `tools/local_smoke.sh`,
+  which now runs its parts side by side.
+
 ## 2026-12-22 — Title screen fallback logo fix & wrist twist analysis
 - Fixed `res_title_new()` so it falls back to `res_title_art()` only when the blurred stage preview is unavailable, preventing double logo draws.
 - Analyzed guitarist fretting wrist-twist and forearm helper bone alignment (`guitarist_judy`), establishing exact bind vs layer joint positions and verified helper twist rotation behavior.
