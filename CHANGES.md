@@ -7,6 +7,8 @@ Every change to the standalone game and to the port workspace is listed here, ne
 - Guitar Hero's HUD: the multiplier's tube shows a faint 1 at x1; its unlit art was as dark as its glass, an empty socket.
 - The last chord's white flash (and the slow light cues') clears at once: it lay over the stage and its fire as haze for two seconds.
 - No "0 fps" in a song's first second.
+- A phone on its side: Stage Tour's clock and the corner's lines are under the pause button, not behind it.
+- A Tour song: the pedals come in as the song's card goes (they were under it), and the gig's poster doesn't cover the goals.
 
 ## 2026-12-22 — The HUD's corners, and three or four players
 - Three or four on one device: each has their rock meter and score, at the left of their own highway's top, all at one height; their

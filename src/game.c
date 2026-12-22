@@ -8050,12 +8050,20 @@ static bool lyrics_on_top(void)
     return (!cfg.no_lyrics || G.sing) && G.view_mode < 2 && vox_has_lyrics();
 }
 
+// what stands in the top right corner starts lower: under the lyrics, or a phone's pause button when it's on its side
+static bool corner_low(void)
+{
+    return lyrics_on_top() || (game_touch_pads && plat_below() <= 0);
+}
+
 static void draw_run_items(void)
 {
     if ((!ritems.np && !ritems.nc) || G.sing || duo.on || plat_below() > 0)
         return;
     float a = G.t < 0.5 ? (float)(G.t / 0.5) : 1;
     a = a < 0 ? 0 : a;
+    const float all = a;
+    a = clamp01((float)(G.t - 4.1) / 0.5f);     // (the pedals once the song's card has gone: they were under it)
     const float ts = 56, gap = 8;
     float x0 = SCREEN_W / 2.0f - (ritems.np * ts + (ritems.np - 1) * gap) / 2;
     for (int k = 0; k < ritems.np; k++) {
@@ -8063,6 +8071,7 @@ static void draw_run_items(void)
         gfx_round_rect(x, y, ts, ts, 9, RGBA(16, 18, 24, (int)(150 * a)), RGBA(10, 11, 15, (int)(170 * a)));
         run_icon(ritems.pedal[k], x + 6, y + 6, ts - 12, with_alpha(WHITE, a));
     }
+    a = all;
     const float cs = 52;
     for (int k = 0; k < ritems.nc; k++) {
         float x = 14, y = SCREEN_H * 0.34f + k * (cs + 10);
@@ -13449,7 +13458,7 @@ static void draw_song_top(void)
         // "the top right hud is just overall ugly"): the time left in the same LCD, the song's run along its foot;
         // under it the stars, each lit gold as it's earned, the next one filling as the score climbs
         const float ph = SCREEN_H * 0.042f, pw = SCREEN_W * 0.2f, r_edge = SCREEN_W - 20, gap = 7;
-        float top = lyrics_on_top() ? 70 : 22, l = r_edge - pw;
+        float top = corner_low() ? 70 : 22, l = r_edge - pw;
         float f = (float)(G.t / len);
         f = f < 0 ? 0 : f > 1 ? 1 : f;
         st_flat_plate(l, top, pw, ph);
@@ -13557,8 +13566,8 @@ static void draw_song_top(void)
                     }
                 }
             }
-            // (Stage Tour's HUD has its bars in that corner; practising isn't a gig, and it'd be back at every run)
-            if (poster && cfg.hud_style != 1 && !practice.on) {
+            // (a Tour song's goals are there too. Stage Tour's HUD has its bars in that corner; practising isn't a gig, and it'd be back at every run)
+            if (poster && cfg.hud_style != 1 && !practice.on && !rgoal.n) {
                 poster_up = true;
                 float px = SCREEN_W - 196 + 560 * (1 - in) * (1 - in) * (1 - in);
                 gfx_rect(px - 5, 52 - 5, 180 + 10, 180 + 10, RGBA(0, 0, 0, (int)(170 * a)));
@@ -14857,9 +14866,9 @@ vocal_strip_done:
     }
     // the top right corner, a line under another: each had a height of its own, and with the lyrics or Stage Tour's clock up
     // there they ran over them and each other
-    float cy = (cfg.hud_style == 1) && !G.sing ? (lyrics_on_top() ? 140 : 126) : lyrics_on_top() ? 62 : 12;
+    float cy = G.vocal && game_touch_pads && !upright_view ? 126 : corner_low() ? 62 : 12;    // (singing: that button's lower)
     if (st_corner())
-        cy = (lyrics_on_top() ? 70 : 22) + SCREEN_H * 0.084f + 7 + 10;
+        cy = (corner_low() ? 70 : 22) + SCREEN_H * 0.084f + 7 + 10;
     // (while the gig's poster is there, the first seconds: none of them, they were written across it)
     const bool corner = duo.on || !poster_up;
     if (G.autoplay && !duo.on && corner) {
@@ -14870,7 +14879,7 @@ vocal_strip_done:
         cy += 32;
     }
     if (G.replaying && !G.autoplay && corner) {
-        cy = G.sing ? 76 : cy;
+        cy = G.sing && cy < 76 ? 76 : cy;
         font_draw_shadow(res.ui, "REPLAY", right_edge - 16, cy, 24, RGBA(255, 120, 110, 230), ALIGN_RIGHT);
         cy += 32;
     }
