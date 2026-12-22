@@ -2,6 +2,10 @@
 
 Every change to the standalone game and to the port workspace is listed here, newest first.
 
+## 2026-12-22 — Small menu tidying
+- Options' foot said "Tab" twice; it's one "Tabs" beside both keys, and on a keyboard the first key of such a pair shows as well
+  (the online band screen's too). What's New lists the newest changes first.
+
 ## 2026-12-22 — The whammy counts the same at any frame rate
 - The bar's travel was judged a frame at a time: at 240 fps it had to be shaken four times as hard to count, and to earn Star
   Power. It's added up over a 60th of a second now. Its fade, the note bend, tilt's resting angle and a battle's whammy

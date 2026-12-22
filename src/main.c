@@ -482,8 +482,9 @@ static void help_bar(const char * const * items, int n)
             gfx_rect(x - 6, SCREEN_H - 38, tw + 22, 2, RGBA(255, 200, 90, 200));
             x += 5;
         } else if (kb_prompts()) {
-            if (!items[i + 1][0])
-                continue;               // (an action with no name: not shown)
+            // (an action with no name: not shown - but the first of a pair, "Q W Tabs")
+            if (!items[i + 1][0] && !(!strcmp(items[i], "btn_l") && i + 3 < n && !strcmp(items[i + 2], "btn_r")))
+                continue;
             // a PC: the key that does it, on a keycap
             static const struct { const char * name; int action; } kk[] = {
                 {"btn_cross", KM_CROSS}, {"btn_circle", KM_CIRCLE}, {"btn_square", KM_SQUARE},
@@ -506,7 +507,7 @@ static void help_bar(const char * const * items, int n)
             x += w + 6 * k;
         }
         x += font_draw(res.ui, items[i + 1], x, ui_new() ? SCREEN_H - 33 : SCREEN_H - 21 - 13 * k, 26 * k,
-                       ui_new() ? RGBA(170, 178, 196, 255) : RGBA(245, 225, 190, 255), ALIGN_LEFT) + (ui_new() ? 30 : 22) * k;
+                       ui_new() ? RGBA(170, 178, 196, 255) : RGBA(245, 225, 190, 255), ALIGN_LEFT) + (!items[i + 1][0] ? 4 : ui_new() ? 30 : 22) * k;
         // each is a thing to tap: the button it shows (menu_touch)
         static const struct { const char * name; uint32_t btn; } map[] = {
             {"btn_cross", BTN_CROSS}, {"btn_circle", BTN_CIRCLE}, {"btn_square", BTN_SQUARE}, {"btn_triangle", BTN_TRIANGLE},
@@ -515,7 +516,7 @@ static void help_bar(const char * const * items, int n)
         };
         for (size_t m = 0; m < sizeof(map) / sizeof(map[0]); m++)
             if (strcmp(items[i], map[m].name) == 0) {
-                tap_btn(x0 - 8, SCREEN_H - 46, x - 10 * k - x0 + 8, 46, map[m].btn);
+                tap_btn(x0 - 8, SCREEN_H - 46, x - (items[i + 1][0] ? 10 * k : 0) - x0 + 8, 46, map[m].btn);
                 if (map[m].btn == BTN_CIRCLE && (touch_only || (touch_used && !game_pc_keys)) && screen != S_MAIN && !portrait_menu) {
                     // back, where a thumb finds it: the top right corner
                     gfx_rect(SCREEN_W - 112, 0, 112, 34, RGBA(0, 0, 0, 190));
@@ -9289,7 +9290,7 @@ static void options_screen(void)
         draw_wrapped(text, rx + 16, 426, 17, rw - 32, 2, RGBA(205, 200, 190, 255));
     }
     (void)tw;
-    static const char * help[] = {"btn_left", "Change", "btn_l", "Tab", "btn_r", "Tab", "btn_circle", "Done"};
+    static const char * help[] = {"btn_left", "Change", "btn_l", "", "btn_r", "Tabs", "btn_circle", "Done"};
     static const char * const help_up[] = {"btn_left", "Change", "btn_l", "Previous page", "btn_r", "Next page", "btn_circle", "Done"};
     if (up)
         gfx_2d();
@@ -10860,15 +10861,15 @@ static void news_screen(void)
         go(S_TITLE);
 #endif
     static const char * const lines[] = {
+        "Hitting a note looks better: the fire starts right on the note, with livelier sparks and a cleaner flash.",
+        "Effects and the band move at the right speed on screens faster than 60 fps.",
+        "Star Power phrases no longer cover the whole picture in a blue haze.",
+        "The whammy bar earns Star Power as easily at 144 or 240 fps as at 60.",
         "The singer's hands stay on the mic and its stand: the arm now reaches for what it is holding instead of closing on the air beside it.",
         "Arcade: a riff that comes back now comes back in the same lanes and with the same chords far more often, so what you learn the first time pays off.",
         "Star Power's lightning now leaps from your player's own instrument to the lights above (it left from an empty spot on the stage).",
         "The crowd holds up its own camera flashes and lighters, in the venue, instead of white dots over the picture. Camera cuts no longer flash an empty wall or a misplaced band for an instant, and lights piling up on a beat no longer white out the stage.",
         "Songs fill the whole screen: on phones held sideways and wide monitors the venue goes on to both edges, on 16:10 and 4:3 to the top and bottom. No more black bars.",
-        "Hitting a note looks better: the fire starts right on the note, with livelier sparks and a cleaner flash.",
-        "Effects and the band move at the right speed on screens faster than 60 fps.",
-        "Star Power phrases no longer cover the whole picture in a blue haze.",
-        "The whammy bar earns Star Power as easily at 144 or 240 fps as at 60.",
         "Bare elbows no longer come through jacket sleeves, and the band takes less work to animate.",
         "Guitars and basses have their strings, from the bridge to the nut: up close their necks were bare.",
         "Hits burst into proper fire, and held notes glow in their own colour.",
