@@ -2,6 +2,10 @@
 
 Every change to the standalone game and to the port workspace is listed here, newest first.
 
+## 2026-12-22 — Venue recolouring by table
+- When the lights move, the venue's vertex colours come from three 256-entry tables: same colours (GHV_LUTCHK=1 checks every
+  vertex: 0 wrong in 80 recolours of 30,068), about 1.8x faster.
+
 ## 2026-12-22 — The singer's grip
 - A hand a World Tour move has on the stand or the mic is brought onto it after the stand is pinned and the mic raised.
   Same moves, old against new: hands on air 270 -> 5 poses (American Eulogy), 439 -> 17 (Crazy Train).

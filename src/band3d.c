@@ -7049,23 +7049,74 @@ void venue3d_draw(Venue3D * v, const Band3DDraw * cam, const float tint[3])
                 curve[x] = (uint8_t)(y > 255 ? 255 : y);
             }
         }
+        // a vertex's colour channel depends on its own light byte and nothing else of the vertex: worked out once for each
+        // of the 256 (and again for the flicker cards), then looked up (worked out per vertex, the whole venue's every
+        // time the lights moved, it was the Vita's to do up to ten times a second)
+        static uint32_t lut[2][3][256];
+        for (int c = 0; c < 3; c++)
+            for (int x = 0; x < 256; x++) {
+                int y = (curve[x] * t[c] >> 8) + am[c], fy = y * flicker_k >> 8;
+                lut[0][c][x] = (uint32_t)(y > 255 ? 255 : y) << (8 * c);
+                lut[1][c][x] = (uint32_t)(fy > 255 ? 255 : fy) << (8 * c);
+            }
+#ifndef __vita__
+        static int lutchk = -1;
+        if (lutchk < 0)
+            lutchk = getenv("GHV_LUTCHK") != NULL;      // tests: the tables against each vertex worked out, and timed
+        struct timespec lt0, lt1;
+        clock_gettime(CLOCK_MONOTONIC, &lt0);
+#endif
         for (int i = 0; i < v->nparts; i++) {
             V3Part * p = &v->parts[i];
-            for (int k = 0; k < p->vc; k++) {
-                const uint8_t * l0 = p->light + k * 3, l[3] = {curve[l0[0]], curve[l0[1]], curve[l0[2]]};
-                int r = (l[0] * t[0] >> 8) + am[0], g = (l[1] * t[1] >> 8) + am[1], b = (l[2] * t[2] >> 8) + am[2];
-                if (p->glow && !p->fx && venue_glow_full)
-                    r = g = b = 255;    // (what lights itself - the neon tubes - at its own brightness, not the room's)
-                if (p->flicker) {
-                    // (a flicker card's light is a haze on what's behind: added at the room's full light it piled up to
-                    // a white wall right behind the singer in New York's close-ups - the user: "flat backgrounds")
-                    r = r * flicker_k >> 8, g = g * flicker_k >> 8, b = b * flicker_k >> 8;
-                }
-                p->col[k] = (uint32_t)(r > 255 ? 255 : r) | (uint32_t)(g > 255 ? 255 : g) << 8 | (uint32_t)(b > 255 ? 255 : b) << 16 |
-                           (uint32_t)(p->alpha ? p->alpha : 255) << 24;
+            uint32_t al = (uint32_t)(p->alpha ? p->alpha : 255) << 24;
+            const uint8_t * l = p->light;
+            uint32_t * o = p->col;
+            if (p->glow && !p->fx && venue_glow_full) {
+                // (what lights itself - the neon tubes - at its own brightness, not the room's; a flicker card's light is
+                // a haze on what's behind: added at the room's full light it piled up to a white wall right behind the
+                // singer in New York's close-ups - the user: "flat backgrounds")
+                uint32_t full = p->flicker ? (uint32_t)(255 * flicker_k >> 8) : 255;
+                full = full > 255 ? 255 : full;
+                full = full | full << 8 | full << 16 | al;
+                for (int k = 0; k < p->vc; k++)
+                    o[k] = full;
+            } else {
+                const uint32_t (*q)[256] = (const uint32_t (*)[256])lut[p->flicker ? 1 : 0];
+                for (int k = 0; k < p->vc; k++, l += 3)
+                    o[k] = q[0][l[0]] | q[1][l[1]] | q[2][l[2]] | al;
             }
             p->vb_col_old = true;
         }
+#ifndef __vita__
+        if (lutchk) {
+            clock_gettime(CLOCK_MONOTONIC, &lt1);
+            double tnew = (lt1.tv_sec - lt0.tv_sec) * 1e6 + (lt1.tv_nsec - lt0.tv_nsec) * 1e-3;
+            long bad = 0, vs = 0;
+            uint32_t sink = 0;
+            static uint32_t tmp[65536];
+            double told = 0;
+            for (int i = 0; i < v->nparts; i++) {
+                const V3Part * p = &v->parts[i];
+                clock_gettime(CLOCK_MONOTONIC, &lt0);
+                for (int k = 0; k < p->vc; k++) {
+                    const uint8_t * l0 = p->light + k * 3, l[3] = {curve[l0[0]], curve[l0[1]], curve[l0[2]]};
+                    int r = (l[0] * t[0] >> 8) + am[0], g = (l[1] * t[1] >> 8) + am[1], b = (l[2] * t[2] >> 8) + am[2];
+                    if (p->glow && !p->fx && venue_glow_full)
+                        r = g = b = 255;
+                    if (p->flicker)
+                        r = r * flicker_k >> 8, g = g * flicker_k >> 8, b = b * flicker_k >> 8;
+                    tmp[k] = (uint32_t)(r > 255 ? 255 : r) | (uint32_t)(g > 255 ? 255 : g) << 8 | (uint32_t)(b > 255 ? 255 : b) << 16 |
+                             (uint32_t)(p->alpha ? p->alpha : 255) << 24;
+                }
+                clock_gettime(CLOCK_MONOTONIC, &lt1);
+                told += (lt1.tv_sec - lt0.tv_sec) * 1e6 + (lt1.tv_nsec - lt0.tv_nsec) * 1e-3;
+                for (int k = 0; k < p->vc; k++)
+                    bad += tmp[k] != p->col[k], sink ^= tmp[k];
+                vs += p->vc;
+            }
+            fprintf(stderr, "lutchk t%.2f verts %ld wrong %ld new %.0f us old %.0f us %u\n", venue_t, vs, bad, tnew, told, sink & 1);
+        }
+#endif
     }
     float mv[16], CW[3][3];
     camera(cam, false, mv, CW);
