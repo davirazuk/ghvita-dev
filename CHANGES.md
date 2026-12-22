@@ -2,6 +2,11 @@
 
 Every change to the standalone game and to the port workspace is listed here, newest first.
 
+## 2026-12-22 — A quicker start on the Vita; less posing
+- The bake's index is kept in the data folder (bake.idx, 92 KB) and read in one go: it was a seek and a small read for each of
+  2,239 files at every start. Made again for each build, and whenever the packs or the file itself don't match.
+- A band member wholly out of the picture is posed every other frame: about 11% less posing time in two venues.
+
 ## 2026-12-22 — Camera cuts right from their first frame; castle's floor
 - A cut to a World Tour shot locked to a member spent its first frame aimed down the line stored with it (a wall, an empty
   corner), then turned to them. Cuts whose second frame turns over 2 degrees, four songs: 18 of 73 -> 0. GHV_OLDCUTAIM=1: before.

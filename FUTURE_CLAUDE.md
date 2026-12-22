@@ -3127,3 +3127,6 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
 - Cuts: wt_aim_cut aims a new shot from live_note's chest/head/hips (kept for hidden members too). Check with GHV_CUTLOG=1:
   the camera's yaw/pitch each frame; the frame after a key change must not turn by degrees. Our own shots: shot_aim.
 - Tried and dropped: a soft shoulder on every venue's light curve (barely helped castle, dimmed the rest).
+- bake.idx (bakefs.c idx_load/idx_save): keyed by GHV_BUILD and both packs' sizes and counts. Never put the index inside
+  disc_bake.bin: that pack must stay byte for byte the same, or every device downloads it all again. The time saved on a real
+  Vita is unmeasured. GHV_POSEALL=1: pose everybody every frame.

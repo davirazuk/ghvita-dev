@@ -135,11 +135,120 @@ static bool read_pack(int pack, BakeEntry ** e, uint32_t * n, uint32_t * cap)
     return true;
 }
 
+// The index kept in the data folder once made (bake.idx), and read back in one go. The packs hold each file's name beside its
+// bytes: finding them all is a seek and a small read for each of 2,200 files, all over 400 MB, at every start - on a Vita's
+// slow card. It holds for the build and the packs it was made from (their sizes and counts), and is made again otherwise.
+// "GHVIDX01", build, then each pack's size and count, entries, the entries' bytes, their crc; an entry: u16 name length,
+// u8 pack, u32 size, stored length, offset, the name
+enum { IDX_HEAD = 8 + 4 + 16 + 12, IDX_ENT = 15 };
+#ifndef GHV_BUILD
+#define GHV_BUILD 0
+#endif
+
+static void wr32(uint8_t * p, uint32_t v) { p[0] = v, p[1] = v >> 8, p[2] = v >> 16, p[3] = v >> 24; }
+
+// the header's part that says what it was made from
+static void idx_key(uint8_t k[28])
+{
+    memcpy(k, "GHVIDX01", 8);
+    wr32(k + 8, GHV_BUILD);
+    for (int i = 0; i < 2; i++) {
+        uint8_t h[12] = {0};
+        uint32_t size = 0, count = 0;
+        FILE * f = __real_fopen(bake_path[i], "rb");
+        if (f) {
+            count = fread(h, 1, 12, f) == 12 ? le32(h + 8) : 0;
+            size = fseek(f, 0, SEEK_END) == 0 ? (uint32_t)ftell(f) : 0;
+            fclose(f);
+        }
+        wr32(k + 12 + i * 8, size);
+        wr32(k + 16 + i * 8, count);
+    }
+}
+
+static bool idx_load(const char * path, const uint8_t key[28])
+{
+    FILE * f = __real_fopen(path, "rb");
+    if (!f)
+        return false;
+    uint8_t h[IDX_HEAD], * d = NULL;
+    BakeEntry * e = NULL;
+    uint32_t n = 0, bytes = 0, w = 0;
+    bool ok = fread(h, 1, IDX_HEAD, f) == IDX_HEAD && !memcmp(h, key, 28);
+    if (ok) {
+        n = le32(h + 28), bytes = le32(h + 32);
+        ok = n > 0 && n <= 16384 && bytes <= (4u << 20) && (d = malloc(bytes + 1)) && (e = malloc((size_t)n * sizeof(*e))) &&
+             fread(d, 1, bytes, f) == bytes && crc32(0, d, bytes) == le32(h + 36);
+    }
+    fclose(f);
+    // (each name is moved down over its entry's numbers, and ended with a 0 there: no copy of its own)
+    for (uint32_t at = 0; ok && w < n; w++) {
+        if (at + IDX_ENT > bytes)
+            break;
+        uint8_t * r = d + at;
+        uint32_t nl = r[0] | r[1] << 8;
+        if (!nl || at + IDX_ENT + nl > bytes || r[2] > 1)
+            break;
+        e[w] = (BakeEntry){(char *)r, le32(r + 3), le32(r + 7), (long)le32(r + 11), r[2]};
+        memmove(r, r + IDX_ENT, nl);
+        r[nl] = 0;
+        at += IDX_ENT + nl;
+    }
+    if (!ok || w != n) {
+        free(d);
+        free(e);
+        return false;
+    }
+    ents = e;
+    nents = (int)n;
+    return true;
+}
+
+static void idx_save(const char * path, const uint8_t key[28])
+{
+    size_t bytes = 0, at = 0;
+    for (int i = 0; i < nents; i++)
+        bytes += IDX_ENT + strlen(ents[i].name);
+    uint8_t h[IDX_HEAD], * d = malloc(bytes + 1);
+    if (!d)
+        return;
+    for (int i = 0; i < nents; i++) {
+        const BakeEntry * e = &ents[i];
+        size_t nl = strlen(e->name);
+        uint8_t * r = d + at;
+        r[0] = (uint8_t)nl, r[1] = (uint8_t)(nl >> 8), r[2] = (uint8_t)e->pack;
+        wr32(r + 3, e->size), wr32(r + 7, e->clen), wr32(r + 11, (uint32_t)e->off);
+        memcpy(r + IDX_ENT, e->name, nl);
+        at += IDX_ENT + nl;
+    }
+    memcpy(h, key, 28);
+    wr32(h + 28, (uint32_t)nents), wr32(h + 32, (uint32_t)bytes), wr32(h + 36, (uint32_t)crc32(0, d, (uInt)bytes));
+    char tmp[700];
+    snprintf(tmp, sizeof(tmp), "%s.tmp", path);
+    FILE * f = __real_fopen(tmp, "wb");
+    if (f) {
+        bool ok = fwrite(h, 1, IDX_HEAD, f) == IDX_HEAD && fwrite(d, 1, bytes, f) == bytes;
+        ok = fclose(f) == 0 && ok;
+        remove(path);               // (the Vita's rename won't go over a file that's there)
+        if (!ok || rename(tmp, path) != 0)
+            remove(tmp);
+    }
+    free(d);
+}
+
 static void load_index_now(void)
 {
     nents = 0;
     snprintf(bake_path[0], sizeof(bake_path[0]), "%sdisc_bake.bin", plat_asset_dir());
     snprintf(bake_path[1], sizeof(bake_path[1]), "%sdisc_bake2.bin", plat_asset_dir());
+    char ipath[600];
+    uint8_t key[28];
+    snprintf(ipath, sizeof(ipath), "%sbake.idx", plat_data_dir());
+    idx_key(key);
+    if (idx_load(ipath, key)) {
+        plat_log("bakefs: %d World Tour files read from %s in place (its index kept from before)", nents, bake_path[0]);
+        return;
+    }
     BakeEntry * e = NULL;
     uint32_t n = 0, cap = 0;
     if (!read_pack(0, &e, &n, &cap)) {
@@ -161,6 +270,7 @@ static void load_index_now(void)
     ents = e;
     nents = (int)w;
     plat_log("bakefs: %d World Tour files read from %s in place (%u of them from the second pack)", nents, bake_path[0], n - n0);
+    idx_save(ipath, key);
 }
 
 static const BakeEntry * find(const char * rel)
