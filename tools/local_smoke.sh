@@ -22,6 +22,9 @@ run a 0 0 & pids+=($!)
 run b 1 0 & pids+=($!)
 run c 4 0 & pids+=($!)
 run d 5 1 & pids+=($!)
+# two copies playing a song together over the network code
+GHV_HIDDEN=1 SDL_VIDEODRIVER=x11 __NV_PRIME_RENDER_OFFLOAD=1 __GLX_VENDOR_LIBRARY_NAME=nvidia \
+    systemd-run --user --scope -q -p MemoryMax=4G timeout 300 bash test/online.sh & pids+=($!)
 ok=1
 for p in "${pids[@]}"; do wait "$p" || ok=0; done
 rm -rf test/data_a test/data_b test/data_c test/data_d

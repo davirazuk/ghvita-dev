@@ -10881,6 +10881,7 @@ static void news_screen(void)
         go(S_TITLE);
 #endif
     static const char * const lines[] = {
+        "Playing online works again (its lobby crashed), with a new lobby: everyone's card, the song's cover and a chat.",
         "Lighter to run: the band and the light show take less work a frame, and look the same.",
         "The multiplier tells the truth: Guitar Hero's HUD shows x8 in Star Power (it stayed at x4), and a bass's x5, x10 and x12.",
         "Three or four players: everyone has their rock meter and score by their own highway.",
@@ -11792,7 +11793,12 @@ static void mp_auto(void)
                 break;
             }
     }
-    if (mp_song() && !mp_am_ready() && mp_start_at() <= 0) {
+    static bool talked;
+    if (getenv("GHV_MPSAY") && !talked && mp_song()) {
+        mp_send_chat(getenv("GHV_MPSAY"));          // tests: a line in the lobby's chat
+        talked = true;
+    }
+    if (mp_song() && !mp_am_ready() && mp_start_at() <= 0 && !getenv("GHV_MPWAIT")) {      // (GHV_MPWAIT: never ready)
         int part = getenv("GHV_PART") ? atoi(getenv("GHV_PART")) : 0, diff = getenv("GHV_DIFF") ? atoi(getenv("GHV_DIFF")) : 3;
         mp_pick(part, diff);
         mp_ready(true);
@@ -11839,7 +11845,15 @@ static void lobby_screen(void)
     bool host = p2p_hosting();
     double start = mp_start_at();
     enum { L_SONG, L_MODE, L_PART, L_DIFF, L_READY, L_SHARE, L_CHAT, L_LEAVE, L_ROWS };
-    static char mp_chat_typed[96];
+    if (dl_typing && (start > 0 || !mp_active())) {
+        dl_typing = false;              // (the song's about to start: the keyboard goes)
+        kb_apply = NULL, kb_title = NULL;
+        kb_sync();
+    }
+    if (dl_typing) {
+        kb_update();
+        pressed = repeat = 0;
+    }
 
     if (mp_active() && start <= 0) {
         if (repeat & BTN_UP)
@@ -11880,9 +11894,11 @@ static void lobby_screen(void)
                 go(S_MSHARE);
                 return;
             } else if (mp_row == L_CHAT) {
-                mp_chat_typed[0] = 0;
+                dl_typed[0] = 0;
                 dl_typing = true;
-                plat_text_begin("Lobby chat", mp_chat_typed);
+                kb_library = false;
+                kb_apply = mp_send_chat;
+                kb_title = "Say to everyone";
             } else if (mp_row == L_LEAVE) {
                 p2p_hangup();
                 go(S_MULTI);
@@ -11900,21 +11916,6 @@ static void lobby_screen(void)
             }
         }
         mp_pick(part, diff);
-    }
-    if (dl_typing) {
-        char got[96];
-        int tr = plat_text_poll(got, sizeof(got));
-        if (tr == 1) {
-            snprintf(mp_chat_typed, sizeof(mp_chat_typed), "%s", got);
-        } else if (tr == 2) {
-            if (mp_chat_typed[0])
-                mp_send_chat(mp_chat_typed);
-            plat_text_end();
-            dl_typing = false;
-        } else if (tr < 0) {
-            plat_text_end();
-            dl_typing = false;
-        }
     }
     // the start's agreed: the song's loaded now (a Vita takes seconds; the song started when each had loaded it, so they
     // played apart by that), and its time put on the shared schedule: song time 0 a moment after the start, on both
@@ -11983,99 +11984,168 @@ static void lobby_screen(void)
         gfx_end();
         return;
     }
-    if (mp_players() > 2) {
-        // more than two: how many, and the slowest link's ping (a host's guests each have one; a guest's is the host's)
-        double worst = p2p_ping_ms();
-        for (int li = 1; li < P2P_LINKS; li++)
-            if (p2p_link_on(li) && p2p_link_ping_ms(li) > worst)
-                worst = p2p_link_ping_ms(li);
-        snprintf(t, sizeof(t), "%d players   %.0f ms", mp_players(), worst);
-    } else
-        snprintf(t, sizeof(t), "With %s (%s)   %.0f ms", p2p_other(), p2p_other_device(), p2p_ping_ms());
-    font_draw_fit(res.ui, t, SCREEN_W - 30, 34, 20, 420, ui_new() ? STC_INFO : RGBA(200, 220, 255, 255), ALIGN_RIGHT);
-    panel(40, 96, 880, 380);
-    static const char * names[L_ROWS] = {"Song", "Mode", "Your part", "Difficulty", "Ready", "Share songs", "Leave"};
+    // (the header's right: how many, and a hosted room's code still, for whoever's yet to come)
+    char code[24] = "";
+    int np = 0;
+    for (int p = 0; p < mp_players(); p++)
+        np += p == mp_me() || mp_player_on(p);
+    if (p2p_room(code, sizeof(code)) == 1 && code[0] && np < MP_PLAYERS)
+        snprintf(t, sizeof(t), "%d of %d players     Room %s", np, MP_PLAYERS, code);
+    else
+        snprintf(t, sizeof(t), "%d players", np);
+    font_draw_fit(res.ui, t, SCREEN_W - 30, 34, 20, 420, ui_new() ? STC_INFO : RGBA(255, 226, 170, 255), ALIGN_RIGHT);
+    thumb_loads = 0;
+    if (portrait_menu)
+        menu_want0 = 28, menu_want1 = 480;      // (held upright: the choices big, everyone and the chat under them)
     static const char * const modes[3] = {"Versus", "Battle", "Co-op"};
     static const char * const mode_how[3] = {
-        "Versus: a race, the higher score wins.",
-        "Battle: Star Power phrases become attacks thrown at the others. Empty their meters to win.",
-        "Co-op: one band, one score. If one of you runs out of meter, the other carries you."};
-    for (int i = 0; ui_new() && i < L_ROWS; i++)
-        gfx_rect(56, 106 + i * 39, 848, 36, RGBA(0, 0, 0, 70));
-    if (ui_new())
-        select_bar(56, glide(GL_MPL, 106 + mp_row * 39.0f), 848, 36, WHITE);
+        "A race: the higher score wins.",
+        "Star Power phrases become attacks thrown at the others. Empty their meters to win.",
+        "One band, one score. If one of you runs out of meter, the other carries you."};
+    static const char * const names[] = {"Song", "Mode", "Your part", "Difficulty", "Ready", "Share songs", "Say something", "Leave"};
+    _Static_assert(sizeof(names) / sizeof(names[0]) == L_ROWS, "a name for every row");
+    const uint32_t dim = ui_new() ? RGBA(150, 156, 172, 255) : RGBA(190, 168, 138, 255), good = RGBA(130, 235, 130, 255);
+    const uint32_t well = ui_new() ? RGBA(0, 0, 0, 70) : RGBA(0, 0, 0, 90);
+    const bool me_ready = mp_am_ready();
+    panel(28, 96, 452, 388);
     for (int i = 0; i < L_ROWS; i++) {
-        float y = 106 + i * 39;
-        bool on = i == mp_row;
-        if (ui_new())
-            ;
-        else if (on)
-            select_bar(56, y, 848, 36, WHITE);
-        else
-            gfx_rect(56, y, 848, 36, RGBA(0, 0, 0, 70));
-        tap_item(56, y, 848, 36, i - mp_row);
-        font_draw(res.ui, names[i], 72, y + 6, 22, on ? WHITE : RGBA(200, 200, 210, 255), ALIGN_LEFT);
-        t[0] = 0;
-        uint32_t c = RGBA(255, 236, 190, 255);
-        if (i == L_SONG) {
-            if (mp_song_name()[0])
-                snprintf(t, sizeof(t), "%s - %s", mp_song_name(), mp_song_artist());
-            else
-                snprintf(t, sizeof(t), "%s", host ? "Choose one (X)" : mp_players() > 2 ? "The host is choosing..." : "The other one's choosing...");
-        } else if (i == L_MODE)
-            snprintf(t, sizeof(t), host ? "<  %s  >" : "%s", modes[mp_mode()]);
-        else if (i == L_PART && s)
-            snprintf(t, sizeof(t), "<  %s  >", part_name(part));
-        else if (i == L_DIFF && s)
-            snprintf(t, sizeof(t), "<  %s  >", diff_name(diff));
-        else if (i == L_READY) {
-            snprintf(t, sizeof(t), "%s", mp_am_ready() ? "READY" : "not yet (X)");
-            c = mp_am_ready() ? RGBA(130, 235, 130, 255) : c;
-        } else if (i == L_CHAT)
-            snprintf(t, sizeof(t), "%s", mp_chat_typed[0] ? mp_chat_typed : "Type a message (X)");
-        font_draw_fit(res.ui, t, 888, y + 6, 22, 560, c, ALIGN_RIGHT);
+        float y = 106 + i * 37;
+        gfx_rect(40, y, 428, 33, well);
     }
-    draw_wrapped(mode_how[mp_mode()], 72, 384, 17, 816, 2, RGBA(255, 222, 150, 255));
-    // the other one, and the song on its way here
-    int tp, td;
-    mp_their_pick(&tp, &td);
-    char them[400] = "";
-    bool all_ready = mp_they_ready();
-    if (mp_players() > 2) {
-        // everyone else on the one line, each with their part and whether they're ready
-        int at = 0;
-        for (int p = 0; p < mp_players(); p++) {
-            if (p == mp_me() || !mp_player_on(p))
-                continue;
-            int pp, pd;
-            mp_player_pick(p, &pp, &pd);
-            bool rd = mp_player_ready(p);
-            all_ready &= rd;
-            at += snprintf(them + at, sizeof(them) - (size_t)at, "%s%s: %s %s%s", at ? "   \xC2\xB7   " : "", mp_player_name(p),
-                           pp >= 0 && pp < PART_COUNT ? part_name(pp) : "...", pd >= 0 && pd < DIFF_COUNT ? diff_name(pd) : "",
-                           rd ? ", READY" : "");
-            if (at >= (int)sizeof(them) - 1)
-                break;
+    select_bar(40, ui_new() ? glide(GL_MPL, 106 + mp_row * 37.0f) : 106 + mp_row * 37.0f, 428, 33, WHITE);
+    for (int i = 0; i < L_ROWS; i++) {
+        float y = 106 + i * 37;
+        bool on = i == mp_row;
+        tap_item(40, y, 428, 33, i - mp_row);
+        font_draw(res.ui, names[i], 56, y + 5, 20, on ? WHITE : RGBA(212, 214, 224, 255), ALIGN_LEFT);
+        t[0] = 0;
+        uint32_t c = on ? RGBA(255, 236, 190, 255) : STC_INFO;
+        if (i == L_SONG)
+            snprintf(t, sizeof(t), "%s", mp_song_name()[0] ? mp_song_name() : host ? "Choose one" : "The host is choosing...");
+        else if (i == L_MODE)
+            snprintf(t, sizeof(t), host && !me_ready ? "<  %s  >" : "%s", modes[mp_mode()]);
+        else if (i == L_PART)
+            snprintf(t, sizeof(t), !s ? "-" : me_ready ? "%s" : "<  %s  >", part_name(part));
+        else if (i == L_DIFF)
+            snprintf(t, sizeof(t), !s ? "-" : me_ready ? "%s" : "<  %s  >", diff_name(diff));
+        else if (i == L_READY) {
+            snprintf(t, sizeof(t), "%s", me_ready ? "READY" : "Not yet");
+            c = me_ready ? good : c;
         }
-    } else if (tp >= 0 && tp < PART_COUNT && td >= 0 && td < DIFF_COUNT)
-        snprintf(them, sizeof(them), "%s: %s, %s%s", p2p_other(), part_name(tp), diff_name(td), mp_they_ready() ? ", READY" : "");
-    else
-        snprintf(them, sizeof(them), "%s is here", p2p_other());
-    font_draw_fit(res.ui, them, 72, 422, 20, 820, all_ready ? RGBA(130, 235, 130, 255) : RGBA(220, 220, 225, 255), ALIGN_LEFT);
-    char in[96], out[96];
-    int ip, op, q;
-    if (mp_transfer(in, sizeof(in), &ip, out, sizeof(out), &op, &q)) {
-        if (in[0])
-            snprintf(t, sizeof(t), "Copying %s from %s: %d%%", in, p2p_other(), ip);
+        font_draw_fit(res.ui, t, 456, y + 6, 19, 270, c, ALIGN_RIGHT);
+    }
+    draw_wrapped(mode_how[mp_mode()], 44, 408, 15, 420, 2, dim);
+    // one line on what's going on: a word just said, a song on its way, or who's being waited for
+    {
+        char in[96] = "", out[96] = "", who[200] = "";
+        int ip = 0, op = 0, q = 0, wait = 0;
+        for (int p = 0; p < mp_players(); p++)
+            if (p != mp_me() && mp_player_on(p) && !mp_player_ready(p)) {
+                size_t l = strlen(who);
+                snprintf(who + l, sizeof(who) - l, "%s%s", l ? ", " : "", mp_player_name(p));
+                wait++;
+            }
+        bool moving = mp_transfer(in, sizeof(in), &ip, out, sizeof(out), &op, &q);
+        uint32_t c = RGBA(150, 210, 255, 255);
+        int bar = -1;
+        if (mp_note[0] && now_s - mp_note_t < 5)
+            snprintf(t, sizeof(t), "%s", mp_note), c = RGBA(255, 200, 150, 255);
+        else if (moving && in[0])
+            snprintf(t, sizeof(t), "Copying %s here: %d%%", in, ip), bar = ip;
+        else if (moving)
+            snprintf(t, sizeof(t), "Sending %s: %d%%", out[0] ? out : "a song", op), bar = op;
+        else if (!mp_song_name()[0])
+            snprintf(t, sizeof(t), "%s", host ? "Pick a song to begin" : "Waiting for the host to pick a song");
+        else if (!s)
+            snprintf(t, sizeof(t), "You haven't that song: asking for it...");
+        else if (host && !mp_they_have())
+            snprintf(t, sizeof(t), "Sending it over...");
+        else if (!me_ready)
+            snprintf(t, sizeof(t), wait ? "Get ready when you are" : "Everyone's waiting for you: get ready"), c = STC_INFO;
+        else if (wait)
+            snprintf(t, sizeof(t), "Waiting for %s", who);
         else
-            snprintf(t, sizeof(t), "Sending a song to %s: %d%%", p2p_other(), op);
-        font_draw_fit(res.ui, t, 72, 446, 18, 820, RGBA(150, 210, 255, 255), ALIGN_LEFT);
-    } else if (mp_song_name()[0] && !s)
-        font_draw_fit(res.ui, "This one hasn't that song: asking for it...", 72, 420, 20, 820, RGBA(255, 210, 150, 255), ALIGN_LEFT);
-    else if (host && s && !mp_they_have())
-        font_draw_fit(res.ui, "Sending it over...", 72, 420, 20, 820, RGBA(150, 210, 255, 255), ALIGN_LEFT);
-    if (mp_chat_in()[0])
-        font_draw_fit(res.ui, mp_chat_in(), 72, 468, 18, 820, RGBA(150, 210, 255, 255), ALIGN_LEFT);
+            snprintf(t, sizeof(t), "Everyone's ready"), c = good;
+        font_draw_fit(res.ui, t, 44, 450, 17, 420, c, ALIGN_LEFT);
+        if (bar >= 0) {
+            gfx_rect(44, 474, 420, 4, RGBA(0, 0, 0, 140));
+            gfx_rect(44, 474, 4.2f * (bar > 100 ? 100 : bar), 4, c);
+        }
+    }
+    // the song: its cover, who it's by, how long it is
+    const float rx = 496, rw = 436;
+    panel(rx, 96, rw, 116);
+    if (s)
+        draw_cover(thumb_get(s), rx + 10, 106, 96);
+    else
+        draw_cover(NULL, rx + 10, 106, 96);
+    if (mp_song_name()[0]) {
+        font_draw_shrink(ui_new() ? res.display : res.title, mp_song_name(), rx + 120, 110, 28, 0.6f, rw - 134, WHITE, ALIGN_LEFT);
+        font_draw_fit(res.ui, mp_song_artist(), rx + 120, 144, 18, rw - 134, STC_INFO, ALIGN_LEFT);
+        if (s) {
+            snprintf(t, sizeof(t), "%d:%02d", s->length_ms / 60000, s->length_ms / 1000 % 60);
+            font_draw(res.ui, t, rx + 120, 176, 16, dim, ALIGN_LEFT);
+        }
+        font_draw(res.ui, modes[mp_mode()], rx + rw - 14, 176, 16, dim, ALIGN_RIGHT);
+    } else {
+        font_draw(ui_new() ? res.display : res.title, "NO SONG YET", rx + 120, 122, 28, WHITE, ALIGN_LEFT);
+        font_draw_fit(res.ui, host ? "Pick one: whoever hasn't it gets it" : "The host picks it", rx + 120, 158, 17, rw - 134, dim, ALIGN_LEFT);
+    }
+    // everyone: a card each, in their colour, lit when they're ready
+    static const uint32_t pcol[MP_PLAYERS] = {RGBA(70, 190, 90, 255), RGBA(220, 60, 50, 255), RGBA(240, 190, 50, 255), RGBA(70, 130, 240, 255)};
+    for (int p = 0; p < MP_PLAYERS; p++) {
+        const float w = (rw - 10) / 2, h = 62, x = rx + (p & 1) * (w + 10), y = 224 + (p >> 1) * (h + 8);
+        const bool me = p == mp_me(), here = p < mp_players() && (me || mp_player_on(p));
+        if (!here) {
+            gfx_rect(x, y, w, h, RGBA(0, 0, 0, 60));
+            font_draw(res.ui, "Open place", x + w / 2, y + 22, 16, (dim & 0x00FFFFFFu) | 120u << 24, ALIGN_CENTER);
+            continue;
+        }
+        const bool rd = me ? me_ready : mp_player_ready(p);
+        int pp = part, pd = diff;
+        if (!me)
+            mp_player_pick(p, &pp, &pd);
+        gfx_rect(x, y, w, h, ui_new() ? RGBA(27, 32, 44, 255) : RGBA(24, 15, 10, 215));
+        if (rd)
+            gfx_rect(x, y, w, h, RGBA(70, 200, 90, 34));
+        gfx_rect(x, y, 4, h, pcol[p]);
+        gfx_rect(x, y + h - 2, w, 2, rd ? good : RGBA(255, 255, 255, 18));
+        font_draw_fit(res.ui, mp_player_name(p), x + 14, y + 6, 19, w - 82, WHITE, ALIGN_LEFT);
+        if (s && pp >= 0 && pp < PART_COUNT && pd >= 0 && pd < DIFF_COUNT)
+            snprintf(t, sizeof(t), "%s, %s", part_name(pp), diff_name(pd));
+        else
+            snprintf(t, sizeof(t), "%s", me ? "This device" : host ? p2p_link_device(p - 1) : p == 0 ? p2p_other_device() : "Here");
+        font_draw_fit(res.ui, t, x + 14, y + 34, 15, w - 82, STC_INFO, ALIGN_LEFT);
+        font_draw(res.ui, rd ? "READY" : "...", x + w - 10, y + 8, 15, rd ? good : dim, ALIGN_RIGHT);
+        // how far away: a guest knows the host's, the host everyone's
+        double ms = me ? -1 : host ? p2p_link_ping_ms(p - 1) : p == 0 ? p2p_ping_ms() : -1;
+        if (me)
+            snprintf(t, sizeof(t), "YOU");
+        else if (ms >= 0)
+            snprintf(t, sizeof(t), "%.0f ms", ms);
+        else
+            t[0] = 0;
+        font_draw(res.ui, t, x + w - 10, y + 36, 13, ms > 120 ? RGBA(255, 150, 110, 255) : dim, ALIGN_RIGHT);
+    }
+    // what's been said, the newest at the foot
+    panel(rx, 368, rw, 116);
+    if (!mp_chat_count())
+        font_draw_fit(res.ui, "Nothing said yet: Say something, at the left", rx + rw / 2, 416, 16, rw - 24, dim, ALIGN_CENTER);
+    for (int k = 0; k < 5 && mp_chat_line(k)[0]; k++) {
+        const char * l = mp_chat_line(k), * co = strstr(l, ": ");
+        float y = 460 - k * 21, x = rx + 14;
+        if (co && co - l < 32) {
+            snprintf(t, sizeof(t), "%.*s", (int)(co - l), l);
+            uint32_t c = STC_INFO;
+            for (int p = 0; p < mp_players(); p++)
+                if (!strcmp(mp_player_name(p), t))
+                    c = pcol[p];
+            font_draw(res.ui, t, x, y, 16, c, ALIGN_LEFT);
+            x += font_width(res.ui, t, 16) + 10;
+            l = co + 2;
+        }
+        font_draw_fit(res.ui, l, x, y, 16, rx + rw - 12 - x, RGBA(232, 234, 240, 255), ALIGN_LEFT);
+    }
     if (start > 0) {
         double left = start - plat_now_us() / 1e6;
         dim_all(RGBA(0, 0, 0, 170));
@@ -12099,10 +12169,11 @@ static void lobby_screen(void)
         font_draw_shadow(res.title, t, SCREEN_W / 2, 190, 120, RGBA(255, 220, 120, 255), ALIGN_CENTER);
         font_draw_fit(res.ui, mp_song_name(), SCREEN_W / 2, ui_new() ? 362 : 330, 26, 820, WHITE, ALIGN_CENTER);
     }
-    if (mp_note[0] && now_s - mp_note_t < 5)
-        font_draw_fit(res.ui, mp_note, SCREEN_W / 2, 482, 18, 860, RGBA(255, 200, 150, 255), ALIGN_CENTER);
-    static const char * help[] = {"btn_cross", "Choose", "btn_left", "Change", "btn_circle", "Back"};
-    help_bar(help, 6);
+    static const char * help[] = {"btn_cross", "Choose", "btn_left", "Change", "btn_circle", "Leave"};
+    static const char * help_ready[] = {"btn_cross", "Choose", "btn_circle", "Not ready"};
+    help_bar(me_ready ? help_ready : help, me_ready ? 4 : 6);
+    if (dl_typing)
+        kb_draw();
     draw_toast();
     gfx_end();
 }

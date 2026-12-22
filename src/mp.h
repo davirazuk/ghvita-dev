@@ -58,7 +58,9 @@ void mp_loaded(void);                   // this one has the song loaded: tell th
 double mp_go_at(void);                  // the host's GO (0: not yet) - the song's run-up starts then, on every device
 bool mp_waiting(void);                  // loaded, waiting for the others
 void mp_send_chat(const char * text);   // lobby text (UTF-8, fixed 95-byte packet)
-const char * mp_chat_in(void);          // last lobby text received (empty: none)
+#define MP_CHAT_LINES 8
+int mp_chat_count(void);                // lines said since the connection opened
+const char * mp_chat_line(int back);    // one of the last of them, "Name: words" (0 the newest; "" none)
 // the song's own time on both is one schedule: song time 0 this long after the start moment (both load first)
 #define MP_LEAD 3.0
 // a pause on either pauses both; a resume on either resumes both at one moment (this device's clock), from one place

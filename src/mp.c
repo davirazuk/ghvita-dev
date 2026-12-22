@@ -66,7 +66,8 @@ static struct {
     bool theirs_in;
     int mode;                   // the host's choice: 0 versus, 1 battle, 2 co-op
     int their_caps;             // MT_CAPS from them (0: an older build)
-    char chat_in[96], chat_out[96];
+    char chat[MP_CHAT_LINES][128];      // the lobby's last lines, "Name: words", in a ring
+    int chat_n;                         // how many there have been
     int atk_in[8], atk_n;       // attacks from them, to land here
     // their pause and resume (the song's time there; the resume's moment on this clock), and co-op's Star Power
     bool pause_in, resume_in;
@@ -253,6 +254,18 @@ static void send_pick(void)
     bsend(MT_PICK, b, 2);
 }
 
+// a line said in the lobby; whatever comes over the network: its end marked, nothing in it but letters
+static void chat_add(const char * t, int n)
+{
+    char * o = M.chat[M.chat_n % MP_CHAT_LINES];
+    int k = 0;
+    for (int i = 0; i < n && t[i] && k < (int)sizeof(M.chat[0]) - 1; i++)
+        o[k++] = (unsigned char)t[i] < 32 ? ' ' : t[i];
+    o[k] = 0;
+    if (k)
+        M.chat_n++;
+}
+
 static void lobby_reset(void)
 {
     M.key[0] = M.name[0] = M.artist[0] = M.charter[0] = M.my_folder[0] = 0;
@@ -265,6 +278,7 @@ static void lobby_reset(void)
 static void link_reset(void)
 {
     lobby_reset();
+    M.chat_n = 0;
     M.list_n = 0;
     M.list_done = false;
     M.want_n = M.want_head = 0;
@@ -521,13 +535,13 @@ static void forward(int from, int type, const uint8_t * b, int n)
 {
     int pt = type == MT_FRAMES ? MT_PFRAMES : type == MT_FFRAMES ? MT_PFFRAMES : type == MT_STATE ? MT_PSTATE
              : type == MT_SP ? MT_PSP : type == MT_PICK ? MT_PPICK
-             : (type == MT_ATTACK || type == MT_PAUSE || type == MT_RESUME) ? type : 0;
+             : (type == MT_ATTACK || type == MT_PAUSE || type == MT_RESUME || type == MT_CHAT) ? type : 0;
     if (!pt || n > P2P_MAX_MSG - 1)
         return;
     uint8_t m[P2P_MAX_MSG];
     int mn = n;
     if (pt == type)
-        memcpy(m, b, (size_t)n);        // (a pause or resume: as it is, on the host's clock already)
+        memcpy(m, b, (size_t)n);        // (a pause or resume: as it is, on the host's clock already; chat has its name in it)
     else {
         m[0] = (uint8_t)from;
         memcpy(m + 1, b, (size_t)n);
@@ -662,11 +676,7 @@ static void got(int type, const uint8_t * b, int n)
         }
         break;
     case MT_CHAT:
-        if (n > 0) {
-            size_t len = (size_t)n < sizeof(M.chat_in) ? (size_t)n : sizeof(M.chat_in) - 1;
-            memcpy(M.chat_in, b, len);
-            M.chat_in[len] = 0;
-        }
+        chat_add((const char *)b, n);
         break;
     case MT_STATE:
         if (n >= 12) {
@@ -984,6 +994,9 @@ static void got_more(int li, int type, const uint8_t * b, int n)
             M.sp_n++;
         }
         break;
+    case MT_CHAT:
+        chat_add((const char *)b, n);
+        break;
     case MT_OVER:
         q->ready = false;
         break;
@@ -1219,16 +1232,30 @@ bool mp_waiting(void)
 
 void mp_send_chat(const char * text)
 {
-    if (!text || !mp_active())
+    if (!text || !text[0] || !mp_active())
         return;
+    // the name goes in the words: a build from before this shows the line as it comes
     char out[96];
-    snprintf(out, sizeof(out), "%s", text);
-    p2p_send(MT_CHAT, out, (int)strnlen(out, sizeof(out) - 1) + 1);
+    snprintf(out, sizeof(out), "%.24s: %s", p2p_my_name(), text);
+    int n = (int)strlen(out), k = n - 1;
+    while (k > 0 && (out[k] & 0xC0) == 0x80)
+        k--;
+    unsigned char lead = (unsigned char)out[k];
+    if (n - k < (lead >= 0xF0 ? 4 : lead >= 0xE0 ? 3 : lead >= 0xC0 ? 2 : 1))
+        n = k;                          // (cut to fit: no half of a letter at its end)
+    out[n] = 0;
+    bsend(MT_CHAT, out, n + 1);
+    chat_add(out, n);
 }
 
-const char * mp_chat_in(void)
+int mp_chat_count(void)
 {
-    return M.chat_in[0] ? M.chat_in : "";
+    return M.chat_n;
+}
+
+const char * mp_chat_line(int back)
+{
+    return back < 0 || back >= MP_CHAT_LINES || back >= M.chat_n ? "" : M.chat[(M.chat_n - 1 - back) % MP_CHAT_LINES];
 }
 
 void mp_choose(Song * s)

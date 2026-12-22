@@ -3188,3 +3188,11 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
 - Comparing pictures between runs: they never match to the bit (even the same program twice), and runs made at another time differ
   more. Always run the control beside the test, at the same moment.
 - Next, by gprof: wtcrowd_draw, off_screen (250 a frame), gfx_quad; texture packing while loading (stb__OptimizeColorsBlock).
+
+## 2026-12-22 (evening): online lobby (user: "mais trabalho visual, mexe no online e no modo tour")
+
+- lobby_screen crashed on entry v1102-v1148 (names[] one short after L_CHAT). _Static_assert on it now; test/online.sh (run by
+  tools/local_smoke.sh) plays a song between two copies, real time, about 70 s.
+- mp.c chat: a ring of MP_CHAT_LINES, "Name: words" in the packet (older builds show it as it comes), host forwards it (forward()).
+- Looking at the lobby: GHV_MPAUTO=host|join, GHV_MPSAY="...", GHV_MPWAIT=1 (never ready), GHV_MPPLAYERS=n. Several lobbies side by
+  side need a network each: unshare -rn bash -c 'ip link set lo up; ...'.

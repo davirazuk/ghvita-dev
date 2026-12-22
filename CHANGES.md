@@ -2,6 +2,14 @@
 
 Every change to the standalone game and to the port workspace is listed here, newest first.
 
+## 2026-12-22 — Playing online works again, and its lobby is new
+- Playing with another device crashed on every device as the lobby opened, from v1102 (20 December) on: the chat's row had no name.
+  A build with a row but no name for it doesn't compile now, and the release's test plays a whole song between two copies.
+- The lobby: the choices at the left; the song's cover, a card for each player (their colour, part, READY, distance in ms) and the last
+  things said at the right. One line says what's being waited for, and by whom; a copied song has a bar. It was one column with its
+  texts over each other. A hosted room's code stays on the screen while there's a place left.
+- Chat: every player sees every line, with who said it (only the first guest did); typed on the menus' own keyboard, so with a controller too.
+
 ## 2026-12-22 — Less work a frame, the same picture
 - The band's skeletons: bending an arm onto a guitar worked out the whole body (some 127 bones) again at each step, five times a
   hand. Only the bones that moved and those under them are now (pose_world). 480,000 poses compared: every one the same to the bit.
