@@ -325,6 +325,7 @@ static struct {
     int sus_dropped, camera, mult_seen;
     bool camera_phone, camera_tall;                  // the highway's camera is the phone's (played on the glass, on its side)
     bool big_section;                   // a chorus or a solo: the band goes harder
+    bool unstaged;                      // no venue, crowd or band loaded: a dark stage or the cover art
     float mult_pop;                     // the multiplier jumps as it goes up
     double press_t[6];                  // when each lane last went down
     double act_t;                       // when any finger last moved: held frets anchor only for a while after this
@@ -768,7 +769,8 @@ static bool song_is_wt(const Song * song)
     return song && !strncmp(song->source, "ghwt:", 5);
 }
 
-static void pick_band(const Song * song, uint32_t h)
+// unseen: nobody's drawn (a dark stage, the cover art): only who the guitarist would be, for their highway, no models
+static void pick_band(const Song * song, uint32_t h, bool unseen)
 {
     static const char * roles[4] = {"drummer", "vocalist", "guitarist", "bassist"};
     const char * taken[4] = {NULL, NULL, NULL, NULL};   // World Tour's rockers already in the band (one each)
@@ -795,7 +797,7 @@ static void pick_band(const Song * song, uint32_t h)
         G.band_alt[r] = NULL;
         G.band3d[r] = NULL;
         G.band_rise[r] = NULL;
-        if (!n)
+        if (!n || (unseen && r != 2))
             continue;
         uint32_t k = h;
         for (const char * c = roles[r]; *c; c++)
@@ -818,6 +820,13 @@ static void pick_band(const Song * song, uint32_t h)
             if ((cfg.band_pick[r][0] && strcmp(res.band_names[found[j]], cfg.band_pick[r]) == 0) ||
                 (own && strcmp(res.band_names[found[j]], cfg.rocker_moves[r]) == 0))
                 pick = found[j];            // chosen in the options (their own rocker: whose moves they have)
+        if (unseen) {
+            if (!strcmp(cfg.highway, "own")) {
+                const char * us = strchr(res.band_names[pick], '_');
+                G.highway = res_highway(us ? us + 1 : res.band_names[pick]);
+            }
+            continue;
+        }
         // (World Tour's own rockers from the disc: in 3D, in the colours the player chose for them on ROCKERS - their
         // own when nothing's chosen; they were always World Tour's own, so ROCKERS' colours never reached a song)
         bool wt = res.band_disc[pick] && !own;
@@ -1108,7 +1117,30 @@ static void pick_venue(const Song * song)
     }
     G.shots = 0;
     G.shot = 0;
-    if (res_venue(zone, &G.venue, &G.venue_lights)) {
+    G.unstaged = cfg.backdrop != 0;
+    if (G.unstaged) {
+        // Dark, or the song's cover, behind the highway: no venue, crowd or band is ever drawn, so none is loaded. They all
+        // were: 229 parts, 1024 people and 109 MB of textures behind a black screen - on the user's Vita, set just so because
+        // it crashed, most of its graphics memory. The gig's name and the guitarist's highway stay
+        G.venue_title = gig_title ? gig_title : res_venue_title(zone);
+        snprintf(G.venue_zone, sizeof(G.venue_zone), "%s", zone);
+        game_release_stage();
+        res_venue(NULL, &G.venue, &G.venue_lights);
+        G.nreal = G.ntesla = 0;
+        G.cine_real = -1;
+        G.wt = G.wt_built = false;
+        ls_load(NULL);
+        wtcrowd_free();
+        for (int r = 0; r < 4; r++) {
+            disc_drum_close(G.perf[r]);
+            G.perf[r] = NULL;
+            G.perf_rocker[r][0] = 0;
+        }
+        memset(G.band, 0, sizeof(G.band));
+        if (!cfg.no_band)
+            pick_band(song, h, true);
+        plat_log("stage: none (%s): not loaded", cfg.backdrop == 2 ? "dark" : "the cover");
+    } else if (res_venue(zone, &G.venue, &G.venue_lights)) {
         G.venue_title = gig_title ? gig_title : res_venue_title(zone);
         snprintf(G.venue_zone, sizeof(G.venue_zone), "%s", zone);
         G.venue_blur = NULL;            // never the picture out of focus: the venue's model, or its picture as it is
@@ -1208,7 +1240,7 @@ static void pick_venue(const Song * song)
         if (cfg.no_band)
             memset(G.band, 0, sizeof(G.band));
         else
-            pick_band(song, h);
+            pick_band(song, h, false);
     }
     for (int i = 0; i < 3; i++)
         G.stage_col[i] = G.light_col[i] = G.key_col[i] = 0.8f;
@@ -4897,12 +4929,12 @@ static void draw_stage(void)
 {
     // (the Vita's last step down: the dark stage whatever the setting - the show's lights, no venue, band or crowd)
     bool dark = cfg.backdrop == 2 || vita_lite >= 6;
-    if (!G.venue && cfg.backdrop == 1 && G.art) {
+    if (!G.venue && !G.unstaged && cfg.backdrop == 1 && G.art) {
         const Sprite cs = sprite_whole(G.art);
         gfx_sprite(&cs, 0, (SCREEN_H - SCREEN_W) / 2.0f - 60, SCREEN_W, SCREEN_W, RGBA(150, 150, 150, 255));
         return;
     }
-    if (!G.venue && !dark) {
+    if (!G.venue && !dark && !(G.unstaged && cfg.backdrop == 1)) {      // (the stage asked for mid-song: it comes with the next)
         draw_background(res.bg_stage, WHITE);
         return;
     }
@@ -8245,7 +8277,7 @@ bool game_start(Song * song, int part, int diff)
     pick_venue(song);
     tex_free(G.art);
     G.art = NULL;
-    if (G.venue) {
+    if (G.venue || G.unstaged) {
         char art[320];
         snprintf(art, sizeof(art), "%s/album.jpg", song->folder);
         FILE * f = fopen(art, "rb");

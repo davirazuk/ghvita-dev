@@ -734,11 +734,15 @@ bool res_venue(const char * zone, Tex ** stage, Tex ** lights)
 {
     static Tex * base, * glow;
     static char loaded[48];
-    if (!base || strcmp(loaded, zone) != 0) {
+    if (!zone || !base || strcmp(loaded, zone) != 0) {
         tex_free(base);
         tex_free(glow);
         base = glow = NULL;
         loaded[0] = 0;
+        if (!zone) {                    // (let go)
+            *stage = *lights = NULL;
+            return false;
+        }
         char path[64];
         snprintf(path, sizeof(path), "venues/%s.jpg", zone);
         base = load_tex(path, 0);

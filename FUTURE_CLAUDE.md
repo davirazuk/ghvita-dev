@@ -3161,7 +3161,8 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
   disc_bake.bin: that pack must stay byte for byte the same, or every device downloads it all again. The time saved on a real
   Vita is unmeasured. GHV_POSEALL=1: pose everybody every frame.
 - THE USER'S VITA CARD, read 2026-12-22: it ran build 1109 (before the memory work), GH HUD (hud_style 0), no_band 1, backdrop 2
-  (dark), 60 fps, offset -85, ui_style 2, no 3D venue at all: its crashes are NOT the band or the venue. No crash dump since
+  (dark), 60 fps, offset -85, ui_style 2, no 3D venue at all: but the venue, crowd and textures WERE all loaded (fixed the same day: G.unstaged in pick_venue; whether that was the crash is
+  for the next log to say). No crash dump since
   2026-12-04, so what happens since isn't a data abort that dumps. log.txt was 0 bytes: never closed, now fixed (log_write_out).
   A log that doesn't end in "(no crash)" = closed from the bubble, or a crash. Look at the Vita's own settings
   (players/<n>/settings.txt) before testing for it: they aren't the PC's.
