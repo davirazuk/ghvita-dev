@@ -2,6 +2,16 @@
 
 Every change to the standalone game and to the port workspace is listed here, newest first.
 
+## 2026-12-22
+
+- Arcade density and riff focus (B.Y.O.B./Brianstorm-style): bar scoring now favours busy, changing riff parts
+  over sparse drum fillers (ownership 1.5x for real parts, 0.2x for sub-4-hit drum bars; steeper note-change and
+  density scaling), and filler weave room tightens to 55 ms Expert / 100 ms Hard, so far more of the lead riff
+  reaches the lane instead of thin one-part bars.
+- Arcade fast taps trade hands sooner: on Expert/Hard a single-lane run faster than 80 ms (was 100 ms) now
+  alternates hand-to-hand (its mirror lane, then the other hand's spare key) instead of piling onto one key;
+  Solo Mix keeps its 130 ms threshold and 5-Lane Yellow runs stay put for Solo Mix.
+
 ## 2026-12-21
 
 - Arcade Solo Mix: a song with one charted instrument gets its own two-hand remix instead of a one-key chart - runs

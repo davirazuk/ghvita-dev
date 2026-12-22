@@ -3042,3 +3042,12 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
 - Release: CHANGES.md updated (it had been stale since 2026-11-25); local_smoke.sh passed 8 instrument runs + vocals;
   commit [release] [smoked] follows. Next: menu visual polish (New and especially OG/Classic/Tour) and fretting
   animations.
+## 2026-12-22 — Arcade density: riff ownership, tighter weave, faster tap hand-trades
+- Arcade bar scoring tuned for B.Y.O.B./Brianstorm density: real instrument bars own the section (ownership 1.5x,
+  weak drum fillers 0.2x), note-count tail and change bonus raised (n>16: 16 + (n-16)*0.45, changes*0.8), and
+  weave filler room tightened to 55 ms Expert / 100 ms Hard (was 75/140) so lead riffs stay in the lane at ~7.5+ n/s.
+- Fast one-lane taps trade hands at 80 ms on Expert/Hard (was 100 ms; Solo Mix keeps 130 ms, 5-Lane Yellow columns
+  preserved for Solo Mix) so rapid chugs/taps alternate fingers instead of mashing one key. Fixed an interim
+  edit that had dropped the single-fret/Solo guards and broken chords; restored guards, removed unused vars.
+- Built and local_smoke.sh passed (8 instrument runs + vocals) on DISPLAY=:1; commit [release] [smoked] follows,
+  release workflow publishes next build.

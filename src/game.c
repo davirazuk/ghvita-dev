@@ -7393,13 +7393,9 @@ static bool arcade_build(int diff, int four)
         // drums' hits between the guitar's chords, the bass under a held note) - its Psychosocial runs ~7.5 notes a
         // second where one part alone gave ours 4.5. Hard and Expert; the gap a filler needs, wider on Hard
         bool weave = diff >= 2 && !getenv_arcadestay();
-        // B.Y.O.B. logic: keep density high by allowing more notes per bar (less gap room) 
-        // and prioritizing full-part density over single-part isolation.
-        int64_t room = diff >= 3 ? 55000 : diff == 2 ? 100000 : 120000; 
-        
-        // Ensure that we prioritize chords (multi-lane frets) over single lane spam
-        // by increasing the ownership weight for dense riff bars.
-        bool dense_riff = true;
+        // B.Y.O.B./Brianstorm-style density: tighter filler room packs more notes per bar, and the ownership boost
+        // in the bar scoring above keeps the riff instrument in charge over filler drum hits.
+        int64_t room = diff >= 3 ? 55000 : diff == 2 ? 100000 : 120000;
         // the bar's notes in time order, (part, note) pairs: the main part's all, then any other part's (the drums
         // most often) where they land clear of what's already there
         enum { BARMAX = 768 };
@@ -7650,15 +7646,13 @@ static bool arcade_build(int diff, int four)
         alt_hands = false;                      // tests: the chart as before
 #endif
     if (alt_hands) {
-        // on buttons (the Vita's, a pad's, a keyboard's) one key hammered faster than ~8 a second is mashing, not
+        // on buttons (the Vita's, a pad's, a keyboard's) one key hammered faster than ~10 a second is mashing, not
         // playing (the user: "controller specific tweaks on arcade so everything is playable ... not feeling easy"):
         // a fast run on one lane is played hand to hand instead - every other note on the other hand's matching key
         // (Green-Orange, Red-Blue; 5-Lane's Yellow to the hand the line isn't on). Every note's kept, its speed too:
-        // only which hand plays it changes
-        // (the middle ground, the user's pick: only what's past ~10 a second on one key - columns slower than that stay
-        // on their key, as charted. A one-instrument song's Solo Mix trades 8-a-second runs hand to hand too, so the
-        // remix plays differently from Quickplay's one-key chart; 5-Lane Yellow columns stay columns for both thumbs.)
-        const int32_t rep_us = diff >= 2 ? (solo_mix ? 130000 : 100000) : 0;
+        // only which hand plays it changes. Expert/Hard use 80 ms so rapid chugs tap hand-to-hand instead of sitting
+        // on one key; Solo Mix keeps 130 ms.
+        const int32_t rep_us = diff >= 2 ? (solo_mix ? 130000 : 80000) : 0;
         const int lanes = four ? 4 : 5;
         for (int i = 1; rep_us && i < used; i++) {
             uint8_t f = out[i].frets, pf = out[i - 1].frets;
