@@ -312,6 +312,7 @@ static struct {
     bool shot_sp;                       // Star Power was on at the last look
     float fstep;                        // 60ths of a second this drawn frame stands for (2 at 30 fps, a quarter at 240)
     float ustep;                        // and this update
+    float dw_sum, dw_us, dw_last;       // the bar's travel, added up over a 60th of a second
     double fstep_t, ustep_t;            // when the last ones were
     float needle;                       // what the rock needle shows
     BandPart band_part[4];              // each member's own part of the chart
@@ -10666,7 +10667,7 @@ static bool tilt(const float accel[3])
         G.tilt_armed = true;
     float m = 0;
     for (int k = 0; k < 3; k++) {
-        G.tilt_base[k] += (a[k] - G.tilt_base[k]) * 0.015f;
+        G.tilt_base[k] += (a[k] - G.tilt_base[k]) * (1 - powf(1 - 0.015f, G.ustep));
         m += G.tilt_base[k] * G.tilt_base[k];
     }
     m = sqrtf(m);
@@ -11200,6 +11201,15 @@ static int game_tick(const Pad * pad, uint32_t pressed, const RFrame * rf)
             fprintf(stderr, "whammy t%.2f bar %.2f moved %.3f fingers %d\n", G.t, bar, dw, wn);
     }
 #endif
+    // (its travel is judged over a 60th of a second: a frame's worth at 240 fps is a quarter as far, and the bar had to be
+    // shaken four times as hard to count - and to earn Star Power)
+    G.dw_sum += dw;
+    G.dw_us += G.ustep;
+    if (G.dw_us > 0.98f) {
+        G.dw_last = G.dw_sum;
+        G.dw_sum = G.dw_us = 0;
+    }
+    dw = G.dw_last;
     if (G.autoplay) {
         bar = 0.5f + 0.5f * sinf((float)G.t * 30);
         dw = 1;
@@ -11208,11 +11218,11 @@ static int game_tick(const Pad * pad, uint32_t pressed, const RFrame * rf)
         bar = rf->bar;
         dw = rf->dw;
     }
-    G.whammy = G.whammy * 0.9f + (dw > 0.02f ? 0.35f : 0);
+    G.whammy = G.whammy * powf(0.9f, G.ustep) + (dw > 0.02f ? 0.35f * G.ustep : 0);
     if (G.whammy > 1)
         G.whammy = 1;
     // the part's own stem bends while a sustain rings
-    G.bend += ((ringing ? (bar > 1 ? 1 : bar) : 0) - G.bend) * 0.5f;
+    G.bend += ((ringing ? (bar > 1 ? 1 : bar) : 0) - G.bend) * (1 - powf(0.5f, G.ustep));
     if (!G.drums)
         audio_stem_bend(G.my_stem, G.bend > 0.003f && !cfg.no_bend && !stem_is_the_song() ? G.bend : 0);
 
@@ -12729,9 +12739,9 @@ static void battle_update(void)
             battle.form = battle.form - 0.015f < -0.08f ? -0.08f : battle.form - 0.015f;
         }
     }
-    battle.form *= 0.9995f;             // it settles back towards its level
+    battle.form *= powf(0.9995f, G.ustep);             // it settles back towards its level
     if (battle.whammy_left > 0) {
-        battle.whammy_left -= G.whammy * 0.012f;
+        battle.whammy_left -= G.whammy * 0.012f * G.ustep;
         if (battle.whammy_left <= 0 || G.t > battle.whammy_until) {
             battle.whammy_left = 0;
             popup_always("SHOOK IT OFF!");

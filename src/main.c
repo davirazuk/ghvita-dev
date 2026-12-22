@@ -75,6 +75,13 @@ enum { S_TITLE, S_MAIN, S_TOUR, S_SONGS, S_SELECT, S_PRACTICE, S_PLAY, S_PAUSE, 
 static int screen = S_TITLE;
 static double now_s, screen_t;
 static double gap_s;                // since the frame before
+
+// how many 60ths of a second that is: what a menu eases by the frame (a 240 Hz monitor's lists snapped, four times quicker)
+static float frame60(void)
+{
+    double d = gap_s * 60;
+    return d > 0.85 && d < 1.2 ? 1 : d > 6 ? 6 : d < 0 ? 0 : (float)d;
+}
 static int screen_frames;           // frames since the screen changed
 static bool overlay_on;             // the system's quick menu just came up
 static volatile bool shrink_running;    // the settings' shrink is working through the songs (menu_music stands down)
@@ -9510,7 +9517,7 @@ static void players_screen(void)
         players_from_title = false;
         return;
     }
-    scroll += (players_row - scroll) * 0.25f;
+    scroll += (players_row - scroll) * (1 - powf(0.75f, frame60()));
     gfx_begin(0, 0, 0);
     gfx_2d();
     menu_back(RGBA(110, 110, 110, 255));
@@ -10516,7 +10523,7 @@ static void rockers_screen(void)
         float want = orow < 2 ? 0 : (float)(orow - 2) * 44;
         float most = (float)OW_ROWS * 44 - 236;
         want = want > most ? most : want;
-        oscroll += (want - oscroll) * 0.3f;
+        oscroll += (want - oscroll) * (1 - powf(0.7f, frame60()));
         if (changed)
             changed_t = now_s;
     } else {
@@ -10861,6 +10868,7 @@ static void news_screen(void)
         "Hitting a note looks better: the fire starts right on the note, with livelier sparks and a cleaner flash.",
         "Effects and the band move at the right speed on screens faster than 60 fps.",
         "Star Power phrases no longer cover the whole picture in a blue haze.",
+        "The whammy bar earns Star Power as easily at 144 or 240 fps as at 60.",
         "Bare elbows no longer come through jacket sleeves, and the band takes less work to animate.",
         "Guitars and basses have their strings, from the bridge to the nut: up close their necks were bare.",
         "Hits burst into proper fire, and held notes glow in their own colour.",

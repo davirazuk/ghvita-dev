@@ -534,6 +534,7 @@ enum { SKIN_CELLS = 4096 };
 #define SKIN_IN 0.06f
 #define SKIN_OUT 0.025f
 #define SKIN_CELL 0.08f
+#define SKIN_TUCK 0.018f
 
 static void tri_normal(const B3Part * p, int t, float n[3])
 {
@@ -604,6 +605,15 @@ static bool skin_under(const B3Mesh * mesh, const int * head, const uint32_t * r
                         return true;
                 }
     return false;
+}
+
+static bool skin_no_tuck(void)
+{
+#ifdef __vita__
+    return false;
+#else
+    return getenv("GHV_NOTUCK") != NULL;    // tests: as before
+#endif
 }
 
 static void cover_skin(B3Mesh * mesh)
@@ -722,6 +732,42 @@ built:;
                 p->soft = SOFT_NONE;
         }
     }
+    // What stays but has corners under cloth: those tucked in a little. At the shoulders and round a collar a triangle half
+    // out of the shirt can't go, and bent over its covered half came through the jacket in pale shards
+    int tucked = 0;
+    for (int i = 0; i < mesh->nparts && !skin_no_tuck(); i++) {
+        B3Part * p = &mesh->parts[i];
+        uint8_t * used = p->skin && p->tc ? calloc(1, (size_t)p->vc) : NULL;
+        if (!used)
+            continue;
+        // (1: a corner of what stays; 2: of a triangle in plain sight, its middle bare - that one keeps its place, or the
+        // chest drew back from an open shirt's edge)
+        for (int t = 0; t < p->tc; t++) {
+            const uint16_t * tri = p->idx + t * 3;
+            float o[3] = {0, 0, 0}, nn[3];
+            for (int k = 0; k < 3; k++)
+                for (int c = 0; c < 3; c++)
+                    o[c] += p->v[tri[k]].p[c] / 3;
+            tri_normal(p, t, nn);
+            int u = skin_under(mesh, head, ref, next, o, nn) ? 1 : 2;
+            for (int k = 0; k < 3; k++)
+                if (used[tri[k]] < u)
+                    used[tri[k]] = (uint8_t)u;
+        }
+        for (int k = 0; k < p->vc; k++) {
+            B3Vert * v = &p->v[k];
+            // (never the hands or the head: the wrists set the hands, and a face must stay the face)
+            bool own = false;
+            for (int j = 0; j < 2; j++)
+                own |= v->w[j] >= 24 && (v->j[j] == 10 || v->j[j] == 14 || v->j[j] == 6);
+            if (used[k] != 1 || own || !skin_under(mesh, head, ref, next, v->p, v->n))
+                continue;
+            for (int c = 0; c < 3; c++)
+                v->p[c] -= v->n[c] * SKIN_TUCK;
+            tucked++;
+        }
+        free(used);
+    }
     // the corners only those had go too: they'd be posed every frame for nothing (up to a seventh of a member's). The
     // wrists' stay, drawn or not: the hands are set by them (mesh_wrist)
     int gone = 0;
@@ -754,8 +800,8 @@ built:;
     mesh->total_v -= gone;
 #ifndef __vita__
     if (getenv("GHV_SKINLOG"))
-        plat_log("skin %s: %d of %d bare-body triangles under clothes left out, %d corners of %d", load_name, dropped, total, gone,
-                 mesh->total_v + gone);
+        plat_log("skin %s: %d of %d bare-body triangles under clothes left out, %d corners of %d, %d tucked in", load_name, dropped,
+                 total, gone, mesh->total_v + gone, tucked);
 #endif
     free(head);
     free(ref);

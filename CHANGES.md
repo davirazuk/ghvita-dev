@@ -2,6 +2,13 @@
 
 Every change to the standalone game and to the port workspace is listed here, newest first.
 
+## 2026-12-22 — The whammy counts the same at any frame rate
+- The bar's travel was judged a frame at a time: at 240 fps it had to be shaken four times as hard to count, and to earn Star
+  Power. It's added up over a 60th of a second now. Its fade, the note bend, tilt's resting angle and a battle's whammy
+  attack go by the clock too, and so do the options' and players' list scrolling. At 60 fps as before.
+- Bare skin half under a shirt or jacket is tucked 18 mm in where it's covered: fewer pale shards at the shoulders when a
+  player bends over (Clive, Matty, Nick, Marcus). GHV_NOTUCK=1: as before.
+
 ## 2026-12-22 — Hitting a note looks like a hit
 - The fire starts on the frame the note is played (its picture sheet took a tenth of a second to light), jumps up and thins out,
   orange to the end. The grey copy of the note hovering over the cup is gone; the flash is smaller and shorter; one soft ring
