@@ -2,6 +2,14 @@
 
 Every change to the standalone game and to the port workspace is listed here, newest first.
 
+## 2026-12-22 — The true multiplier on the HUD; the Vita's log survives a crash
+- Guitar Hero's HUD said x4 all through Star Power while the score paid x8, and a bass's x5, x10 and x12 showed as another
+  number (or a white square and a line in the log each frame): held to the art it was thought to have since 2026-12-21. The tube
+  of the very number when the art has it (it has 8), the number written when not (nixie_tube, mult_digits, atlas_find). The co-op
+  rail had the same limit. The streak lamps know a Tour pedal's higher or lower top multiplier (mult_max).
+- The Vita's log.txt was empty after a crash or the game closed from its bubble: the file stayed open all run. A thread adds the
+  new lines every 2 s and closes the file (plat_vita.c, test/vita_log_test.c); the game never waits for the card.
+
 ## 2026-12-22 — The classic title and every fade reach the screen's edges
 - The classic style's title and loading screen had the same black bars: the wall goes on over them, its own bricks mirrored at
   each edge (res_title_art), so the logo is neither stretched nor moved. A setlist's end (GIG COMPLETE) fills the screen too.

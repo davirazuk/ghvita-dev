@@ -12,6 +12,7 @@ typedef struct Atlas Atlas;
 Atlas * atlas_load(const char * png, const char * txt, int flags);
 // a missing sprite comes back as a plain white one (and is logged)
 const Sprite * atlas_get(Atlas * a, const char * name);
+const Sprite * atlas_find(Atlas * a, const char * name);      // (NULL: not in it)
 
 enum {
     SND_MISS, SND_OVERSTRUM1, SND_OVERSTRUM2, SND_OVERSTRUM3, SND_OVERSTRUM4, SND_SP_AWARD, SND_SP_DEPLOY,

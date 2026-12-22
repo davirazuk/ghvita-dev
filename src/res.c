@@ -58,16 +58,23 @@ Atlas * atlas_load(const char * png, const char * txt, int flags)
     return a;
 }
 
+// NULL when the atlas hasn't it (atlas_get gives a white square and a line in the log, each frame it's asked)
+const Sprite * atlas_find(Atlas * a, const char * name)
+{
+    if (!a)
+        return NULL;
+    Entry key;
+    snprintf(key.name, sizeof(key.name), "%s", name);
+    Entry * e = bsearch(&key, a->entries, a->count, sizeof(Entry), by_name);
+    return e ? &e->sprite : NULL;
+}
+
 const Sprite * atlas_get(Atlas * a, const char * name)
 {
     static Sprite missing = {NULL, 0, 0, 1, 1, 4, 4};
-    if (a) {
-        Entry key;
-        snprintf(key.name, sizeof(key.name), "%s", name);
-        Entry * e = bsearch(&key, a->entries, a->count, sizeof(Entry), by_name);
-        if (e)
-            return &e->sprite;
-    }
+    const Sprite * s = atlas_find(a, name);
+    if (s)
+        return s;
     plat_log("atlas: no sprite %s", name);
     return &missing;
 }

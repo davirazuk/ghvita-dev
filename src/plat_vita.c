@@ -45,6 +45,86 @@ unsigned int _newlib_heap_size_user = 112 * 1024 * 1024;     // (the 16 MB more:
 
 static int64_t start_us;
 
+// ---- the log (LOG_TEST: this part alone, run on a PC by test/vita_log_test.c)
+// Lines wait in memory; a thread of its own puts them on the card every 2 s, opening the file, adding to it and CLOSING
+// it. It was a file kept open the whole run and flushed: the card's file system notes a file's size as it's closed, so
+// after a crash, or the game closed from the bubble, log.txt was there with nothing in it (seen on the user's card: 0
+// bytes after a run whose settings, saved 4 minutes in, were there). The game's own thread never waits for the card.
+static char log_buf[24576];
+static int log_len, log_lost;
+static pthread_mutex_t log_lock = PTHREAD_MUTEX_INITIALIZER, log_file_lock = PTHREAD_MUTEX_INITIALIZER;
+
+static void log_write_out(void)
+{
+    static char out[sizeof(log_buf)];
+    pthread_mutex_lock(&log_file_lock);
+    pthread_mutex_lock(&log_lock);
+    const int n = log_len;
+    memcpy(out, log_buf, n);
+    pthread_mutex_unlock(&log_lock);
+    if (n > 0) {
+        int done = 0;
+        SceUID f = sceIoOpen(DATA_DIR "log.txt", SCE_O_WRONLY | SCE_O_CREAT | SCE_O_APPEND, 0666);
+        if (f >= 0) {
+            done = sceIoWrite(f, out, n);
+            sceIoClose(f);
+        }
+        if (done > 0) {
+            // (what came in meanwhile, or didn't fit on the card, stays for the next time)
+            pthread_mutex_lock(&log_lock);
+            memmove(log_buf, log_buf + done, log_len - done);
+            log_len -= done;
+            pthread_mutex_unlock(&log_lock);
+        }
+    }
+    pthread_mutex_unlock(&log_file_lock);
+}
+
+static int log_thread(SceSize args, void * argp)
+{
+    (void)args, (void)argp;
+    for (;;) {
+        sceKernelDelayThread(2000000);
+        log_write_out();
+    }
+    return 0;
+}
+
+static void log_start(void)
+{
+    // above the game's workers for the moment it takes (it mostly waits for the card), under the sound; not on the
+    // game's own core
+    SceUID th = sceKernelCreateThread("log", log_thread, 90, 0x4000, 0, 0x40000, NULL);
+    if (th >= 0)
+        sceKernelStartThread(th, 0, NULL);
+}
+
+void plat_log(const char * fmt, ...)
+{
+    char line[1024];
+    va_list ap;
+    va_start(ap, fmt);
+    int n = vsnprintf(line, sizeof(line) - 1, fmt, ap);
+    va_end(ap);
+    if (n < 0)
+        return;
+    if (n > (int)sizeof(line) - 2)
+        n = (int)sizeof(line) - 2;
+    line[n++] = '\n';
+    pthread_mutex_lock(&log_lock);
+    if (log_lost && log_len + n + 48 <= (int)sizeof(log_buf)) {
+        log_len += snprintf(log_buf + log_len, 48, "log: %d lines left out\n", log_lost);
+        log_lost = 0;
+    }
+    if (log_len + n <= (int)sizeof(log_buf)) {
+        memcpy(log_buf + log_len, line, n);
+        log_len += n;
+    } else
+        log_lost++;
+    pthread_mutex_unlock(&log_lock);
+}
+// ---- the log's end
+
 void plat_wait_asset(const char * path) { (void)path; }
 bool plat_disc_pick(char * path, int size) { (void)path; (void)size; return false; }   // (the card's root is looked at)
 bool plat_disc_remove(const char * path) { return sceIoRemove(path) >= 0; }
@@ -57,9 +137,7 @@ void plat_init(void)
     // the last run's log kept beside this one's (a freeze or a crash, then a restart, wrote over what said why)
     sceIoRemove(DATA_DIR "log_prev.txt");
     sceIoRename(DATA_DIR "log.txt", DATA_DIR "log_prev.txt");
-    freopen(DATA_DIR "log.txt", "w", stdout);
-    freopen(DATA_DIR "log.txt", "a", stderr);
-    setvbuf(stdout, NULL, _IOFBF, 16384);    // (plat_log writes it out every 2 s: each line a write to the SD card was a hitch)
+    log_start();
 
     SceAppUtilInitParam init_param;
     SceAppUtilBootParam boot_param;
@@ -86,6 +164,8 @@ void plat_init(void)
 
 void plat_quit(void)
 {
+    plat_log("the game closed by itself (no crash)");
+    log_write_out();
     sceKernelExitProcess(0);
 }
 
@@ -692,6 +772,8 @@ void plat_run_updater(const char * staged, const char * app, const char * old)
         plat_log("update: the updater app wouldn't start: %08x", r);    // back to the game, which must never stop starting
         return;
     }
+    plat_log("closed for the updater (no crash)");
+    log_write_out();
     sceKernelExitProcess(0);
 }
 
@@ -809,23 +891,6 @@ void plat_set_perf(int level)
         // CPU saw late (over 20 ms), and the GPU missing its vblank under the 3D band and venue mostly isn't seen there:
         // a song could stay on eco all the way through at an unsteady 60. The 30 fps setting is the battery saver.
         clocks(444, 222, 222, 166);
-    }
-}
-
-void plat_log(const char * fmt, ...)
-{
-    va_list ap;
-    va_start(ap, fmt);
-    vprintf(fmt, ap);
-    va_end(ap);
-    printf("\n");
-    // to the card every 2 s at most (a crash loses no more than that): a write and flush a line took the SD card each
-    // time, a hitch in a song wherever the band logged a move (the user: the Vita runs the game off an SD card)
-    static uint64_t last_flush;
-    uint64_t now = sceKernelGetProcessTimeWide();
-    if (now - last_flush > 2000000) {
-        fflush(stdout);
-        last_flush = now;
     }
 }
 

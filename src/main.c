@@ -10881,6 +10881,8 @@ static void news_screen(void)
         go(S_TITLE);
 #endif
     static const char * const lines[] = {
+        "The multiplier tells the truth: Guitar Hero's HUD shows x8 in Star Power (it stayed at x4), and a bass's x5, x10 and x12.",
+        "Fades and pop-ups darken the whole screen, and the classic title fills it.",
         "Hitting a note looks better: the fire starts right on the note, with livelier sparks and a cleaner flash.",
         "The title and loading screens fill the whole screen on phones, tablets and 16:10 monitors.",
         "The band turns around like people: moving into some moves they used to fold flat as paper for a moment.",

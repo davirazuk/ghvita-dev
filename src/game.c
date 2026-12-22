@@ -654,13 +654,48 @@ static float lane_x(int lane)
     return ((G.lanes - 1) / 2.0f - display_lane(lane)) * 5.0f / G.lanes;
 }
 
-static int multiplier(void)
+// the top multiplier without Star Power: x4, a bass's x6, and what a Tour pedal adds or takes
+static int mult_max(void)
 {
     int max = (G.part_id == PART_BASS && !GF.on ? 6 : 4) + gmods.mult_bonus;
+    return max < 1 ? 1 : max;
+}
+
+static int multiplier(void)
+{
+    int max = mult_max();
     int m = 1 + G.streak / 10;
     if (m > max)
         m = max;
     return G.sp_active ? m * 2 : m;
+}
+
+// World Tour's nixie tube with this multiplier lit in it, or NULL: its art has 1 2 3 4 6 8, and 2 4 6 8 in Star Power's
+// blue. Never another number in its place: held down to 4 the HUD said x4 while Star Power paid x8
+static const Sprite * nixie_tube(int m)
+{
+    char n[32];
+    snprintf(n, sizeof(n), "hud_score_nixie_%d%c", m, G.sp_active ? 'b' : 'a');
+    return atlas_find(res.hud, n);
+}
+
+// a colour that much of the way to white
+static uint32_t mix_white(uint32_t c, float k)
+{
+    uint32_t o = c & 0xff000000u;
+    for (int b = 0; b < 24; b += 8) {
+        int v = (int)((c >> b) & 255);
+        o |= (uint32_t)(v + (int)((255 - v) * k)) << b;
+    }
+    return o;
+}
+
+// ... and the digits alone (x2 to x6, x8, x10, x12), or NULL
+static const Sprite * mult_digits(int m)
+{
+    char n[16];
+    snprintf(n, sizeof(n), "mult_x%d", m);
+    return atlas_find(res.game, n);
 }
 
 // ------------------------------------------------------------------------------------------------------ the venue
@@ -11956,7 +11991,7 @@ static void draw_rail_meter(void)
     const float S[6] = {a, -b, b, a, r0[0] - (a * w0[0] - b * w0[1]), r0[1] - (b * w0[0] + a * w0[1])};
     // the lamps: two notes of the streak each toward the next multiplier, all lit at the top one (a half-lit one for
     // an odd note); their colour the multiplier's: its own up to x2, green at x3, purple at x4, blue in Star Power
-    int m = multiplier(), max_m = G.part_id == PART_BASS && !GF.on ? 6 : 4;
+    int m = multiplier(), max_m = mult_max();
     int base = G.sp_active ? m / 2 : m;
     int lights = base >= max_m ? 10 : G.streak % 10;
     const char * suf = G.sp_active ? "_blue" : base == 3 ? "_green" : base >= 4 ? "_purple" : "";
@@ -11985,14 +12020,10 @@ static void draw_rail_meter(void)
     }
     if (m > 1) {
         // the multiplier's digits over the lamps, with their shadow; it pops as it goes up
-        char name[16];
-        int display_m = m > 6 ? 6 : m;
-        if (G.part_id != PART_BASS && display_m > 4)
-            display_m = 4;
-        snprintf(name, sizeof(name), "mult_x%d", display_m);
-        const Sprite * sp = atlas_get(res.game, name);
+        const Sprite * sp = mult_digits(m);
         if (sp) {
-            float pop = 1 + G.mult_pop * 0.45f, w = 64 * pop, h = w * sp->h / (sp->w > 0 ? sp->w : 1);
+            const float big = duo.on ? 1.7f : 1;        // (each player's highway half the size: they couldn't be read)
+            float pop = 1 + G.mult_pop * 0.45f, w = 64 * big * pop, h = w * sp->h / (sp->w > 0 ? sp->w : 1);
             float T[6], Tsh[6];
             for (int k = 0; k < 4; k++)
                 T[k] = wt_nixie[k] * pop, Tsh[k] = wt_nixie_sh[k] * pop;
@@ -13595,20 +13626,19 @@ static void draw_hud_wt(void)
     const float sx = 300 * K, sy = 650 * K + oy;
     int m = multiplier();
     {
-        int base = G.sp_active ? m / 2 : m;
         char nix[32];
-        int display_m = m > 6 ? 6 : m;
-        if (!G.sp_active && display_m > 4)
-            display_m = 4;
-        snprintf(nix, sizeof(nix), "hud_score_nixie_%d%c", display_m, G.sp_active ? 'b' : 'a');
-        if (!atlas_get(res.hud, nix))
-            snprintf(nix, sizeof(nix), "hud_score_nixie_%da", base);
-        wt_sprite(nix, sx + 70 * K, sy + 90 * K, 128 * K, 128 * K, 0, 0, 0, WHITE);
+        snprintf(nix, sizeof(nix), "hud_score_nixie_%d%c", m, G.sp_active ? 'b' : 'a');
+        const Sprite * d = nixie_tube(m) ? NULL : mult_digits(m);
+        if (nixie_tube(m))
+            wt_sprite(nix, sx + 70 * K, sy + 90 * K, 128 * K, 128 * K, 0, 0, 0, WHITE);
+        else if (d)
+            gfx_sprite(d, sx + 100 * K, sy + 154 * K - 34 * K * d->h / d->w, 68 * K, 68 * K * d->h / d->w,
+                       G.sp_active ? RGBA(170, 225, 255, 255) : WHITE);
     }
     wt_sprite("hud_score_body", sx, sy, B, B, 0, 0, 0, WHITE);
     {
         // the five lights: two notes of the streak each toward the next multiplier, all lit at the top one
-        int max = G.part_id == PART_BASS && !GF.on ? 6 : 4, run = G.streak;
+        int max = mult_max(), run = G.streak;
         int base = G.sp_active ? m / 2 : m;
         int lights = base >= max ? 10 : run % 10;
         const char * suf = G.sp_active ? "_blue" : base == 3 ? "_green" : base >= 4 ? "_purple" : "";
@@ -14537,9 +14567,6 @@ vocal_strip_done:
         // the score bar: World Tour's black leather plate with its green window (art 12..245 x 68..126 of 256x128),
         // the score in green LCD digits at its right
         int m = multiplier();
-        int display_m = m > 6 ? 6 : m;
-        if (G.part_id != PART_BASS || GF.on)
-            display_m = display_m > 4 ? 4 : display_m;
         {
             // (the user's "mix", all in World Tour's own parts so nothing clashes with its dome: its leather score plate,
             // its metal counter frame for the streak in the same green LCD, its nixie tube for the multiplier with its
@@ -14565,11 +14592,8 @@ vocal_strip_done:
             if (!duo.on) {
                 // the nixie: World Tour's tube for the multiplier (orange x2, its own colours up, blue in Star Power), on
                 // the dome's right shoulder, popping as it climbs; five bulbs under it count the streak to the next
-                int max_m = G.part_id == PART_BASS && !GF.on ? 6 : 4, base = G.sp_active ? m / 2 : m;
-                int display_m = m > max_m ? max_m : m;
-                char nn[32];
-                snprintf(nn, sizeof(nn), "hud_score_nixie_%d%c", display_m, G.sp_active ? 'b' : 'a');
-                const Sprite * nx = atlas_get(res.hud, nn);
+                int max_m = mult_max(), base = G.sp_active ? m / 2 : m;
+                const Sprite * nx = nixie_tube(m);
                 float pop = 1 + G.mult_pop * 0.22f, r = 30 * pop;
                 // (up by 28: its socket and the five bulbs' arc clear the dome's shoulder and the score plate's corner
                 // - the orange x2 sat across both)
@@ -14588,14 +14612,19 @@ vocal_strip_done:
                 if (nx && m > 1)
                     gfx_sprite(nx, mx - r, my - r, 2 * r, 2 * r, WHITE);
                 else {
-                    // x1 (or a tube the art hasn't): an unlit tube, the number dim in it
-                    const Sprite * n1 = atlas_get(res.hud, "hud_score_nixie_1a");
+                    // x1: an unlit tube, the number dim in it. What the art has no tube for (a bass's x5, x10 and x12, a Tour
+                    // pedal's): the number written, as tall as the tubes' and glowing in the same colour
+                    const Sprite * n1 = m > 1 ? NULL : atlas_find(res.hud, "hud_score_nixie_1a");
                     if (n1)
-                        gfx_sprite(n1, mx - r, my - r, 2 * r, 2 * r, m > 1 ? WHITE : RGBA(150, 150, 150, 255));
-                    if (m > 1 || !n1) {
+                        gfx_sprite(n1, mx - r, my - r, 2 * r, 2 * r, RGBA(150, 150, 150, 255));
+                    if (!n1) {
                         char mt[8];
                         snprintf(mt, sizeof(mt), "%d", m);
-                        font_draw_shadow(res.title, mt, mx, my - 18, 34, gc, ALIGN_CENTER);
+                        const float ts = (m > 9 ? 40 : 48) * pop;
+                        gfx_blend(BLEND_ADD);
+                        gfx_sprite(atlas_get(res.game, "glow"), mx - r, my - r, 2 * r, 2 * r, with_alpha(gc, 0.45f));
+                        gfx_blend(BLEND_ALPHA);
+                        font_draw_shadow(res.title, mt, mx, my - ts * 0.53f, ts, mix_white(gc, 0.45f), ALIGN_CENTER);
                     }
                 }
                 // (round glass lamps in an arc over the tube: World Tour's rail bulbs are side-on capsules and came out

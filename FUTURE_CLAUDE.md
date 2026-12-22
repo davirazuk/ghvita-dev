@@ -3160,3 +3160,10 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
 - bake.idx (bakefs.c idx_load/idx_save): keyed by GHV_BUILD and both packs' sizes and counts. Never put the index inside
   disc_bake.bin: that pack must stay byte for byte the same, or every device downloads it all again. The time saved on a real
   Vita is unmeasured. GHV_POSEALL=1: pose everybody every frame.
+- THE USER'S VITA CARD, read 2026-12-22: it ran build 1109 (before the memory work), GH HUD (hud_style 0), no_band 1, backdrop 2
+  (dark), 60 fps, offset -85, ui_style 2, no 3D venue at all: its crashes are NOT the band or the venue. No crash dump since
+  2026-12-04, so what happens since isn't a data abort that dumps. log.txt was 0 bytes: never closed, now fixed (log_write_out).
+  A log that doesn't end in "(no crash)" = closed from the bubble, or a crash. Look at the Vita's own settings
+  (players/<n>/settings.txt) before testing for it: they aren't the PC's.
+- HUD numbers: never clamp a multiplier to the art. atlas_find() is NULL for a sprite that isn't there; atlas_get() never is.
+- Two players in a test: GHV_DUO="part diff mode" (three numbers, "1 3 0").
