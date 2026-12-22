@@ -10862,6 +10862,7 @@ static void news_screen(void)
 #endif
     static const char * const lines[] = {
         "Hitting a note looks better: the fire starts right on the note, with livelier sparks and a cleaner flash.",
+        "Held notes keep burning with a living flame, and long notes end softly instead of in a square cut.",
         "Effects and the band move at the right speed on screens faster than 60 fps.",
         "Star Power phrases no longer cover the whole picture in a blue haze.",
         "The whammy bar earns Star Power as easily at 144 or 240 fps as at 60.",

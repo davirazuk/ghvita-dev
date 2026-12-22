@@ -666,6 +666,9 @@ static int multiplier(void)
 // ------------------------------------------------------------------------------------------------------ the venue
 
 // the song's band: one of each role's members, the same ones every time you play the song (YargLook's Member)
+static bool old_fx(void);
+#define HOLD_AGE 0.15                   // how old a held note's flame is kept (past the flash and the ring)
+
 // a per-frame easing step k (at 60 fps) for this drawn frame, which may stand for more than one
 static float ease(float k)
 {
@@ -10391,7 +10394,12 @@ static void update_sustains(void)
             }
             for (int l = 0; l < 6; l++)
                 if ((s->frets & (1 << l)) && (G.held & (1 << l)))
-                    G.flame_t[l] = G.t - 0.06;          // keep the flame going, on the frets really down
+                    // keep the flame going, on the frets really down: the hit plays out first (flash, ring), then it burns
+                    // (draw_flames). Put back to the hit's own moment every step, all of it hung there as if frozen
+                    if (old_fx())
+                        G.flame_t[l] = G.t - 0.06;
+                    else if (G.t - G.flame_t[l] > HOLD_AGE)
+                        G.flame_t[l] = G.t - HOLD_AGE;
         }
         s->last_q = until;
         // let go with the note still ringing: as in YARG the part goes quiet until the next hit, but it's no miss.
@@ -11616,6 +11624,8 @@ static void draw_sustains(void)
         if (z_end > Z_FAR)
             z_end = Z_FAR;
         bool dead = G.state[i] == MISSED;
+        // the last of it fades out (it was cut off square)
+        const float z_true = time_z((n->time + (double)n->len) / 1e6), tip = old_fx() ? 0.0001f : fminf(0.3f, (z_true - z_start) * 0.4f);
         for (int l = 0; l < 6; l++) {
             if (!(n->frets & (1 << l)))
                 continue;
@@ -11646,11 +11656,16 @@ static void draw_sustains(void)
                 gfx_blend(BLEND_ALPHA);
                 w *= 1.3f;
             }
-            int pieces = active ? 48 : 1;     // (a smooth wave: each piece's two ends on it, many pieces)
+            int pieces = active ? 48 : !old_fx() && z_end > z_true - tip ? 2 : 1;     // (a smooth wave: each piece's two ends on it, many pieces)
             float amp = active && !cfg.no_wobble ? 0.03f + G.whammy * 0.12f : 0;
             const Sprite * beam = atlas_get(res.game, "sustain");
             for (int s = 0; s < pieces; s++) {
                 float za = z0 + (z_end - z0) * s / pieces, zb = z0 + (z_end - z0) * (s + 1) / pieces;
+                if (pieces == 2) {
+                    const float zm = fmaxf(z0, z_true - tip);
+                    za = s ? zm : z0, zb = s ? z_end : zm;
+                }
+                const float fa = fade(za) * fminf(1, fmaxf(0, (z_true - za) / tip)), fb = fade(zb) * fminf(1, fmaxf(0, (z_true - zb) / tip));
                 // (each end on the wave: a piece shifted whole made the held line a stepped zigzag of dashes)
                 float wa = amp * sinf(za * 2.6f + t * 25), wb = amp * sinf(zb * 2.6f + t * 25);
                 gfx_tex(beam ? beam->tex : NULL);
@@ -11658,12 +11673,12 @@ static void draw_sustains(void)
                     float su0 = beam ? beam->u0 : 0, su1 = beam ? beam->u1 : 1, sv0 = beam ? beam->v0 : 0, sv1 = beam ? beam->v1 : 1;
                     const float pq[4][3] = {{x - w + wa, 0.012f, za}, {x + w + wa, 0.012f, za}, {x + w + wb, 0.012f, zb}, {x - w + wb, 0.012f, zb}};
                     const float uv[4][2] = {{su0, sv0}, {su1, sv0}, {su1, sv1}, {su0, sv1}};
-                    const uint32_t cq[4] = {with_alpha(col, fade(za)), with_alpha(col, fade(za)), with_alpha(col, fade(zb)), with_alpha(col, fade(zb))};
+                    const uint32_t cq[4] = {with_alpha(col, fa), with_alpha(col, fa), with_alpha(col, fb), with_alpha(col, fb)};
                     gfx_quad(pq, uv, cq);
                     if (core) {
                         const float h = w * 0.42f;
                         const float pc[4][3] = {{x - h + wa, 0.0125f, za}, {x + h + wa, 0.0125f, za}, {x + h + wb, 0.0125f, zb}, {x - h + wb, 0.0125f, zb}};
-                        const uint32_t ca = with_alpha(WHITE, 0.8f * fade(za)), cb = with_alpha(WHITE, 0.8f * fade(zb));
+                        const uint32_t ca = with_alpha(WHITE, 0.8f * fa), cb = with_alpha(WHITE, 0.8f * fb);
                         const uint32_t cc[4] = {ca, ca, cb, cb};
                         gfx_quad(pc, uv, cc);
                     }
@@ -12065,6 +12080,10 @@ static void draw_flames(void)
     const Sprite * flame = atlas_get(res.game, "flame");
     const Sprite * glow = atlas_get(res.game, "cup_glow");
     uint32_t fc = G.sp_active ? RGBA(120, 210, 255, 255) : RGBA(255, 190, 90, 255);
+    uint32_t holding = 0;
+    for (int k = 0; k < MAX_SUS; k++)
+        if (G.sus[k].note >= 0 && G.sus[k].lost_t < 0)
+            holding |= G.sus[k].frets;
     for (int l = 0; l < 6; l++) {
         double since = G.t - G.flame_t[l];
         if (since < 0 || since > 0.32 || cfg.fire == 2)
@@ -12074,6 +12093,12 @@ static void draw_flames(void)
         int frame = old_fx() ? (int)(since / 0.32 * 16) : 6 + (int)(since / 0.32 * 7);
         if (frame > 15)
             frame = 15;
+        bool burning = !old_fx() && (holding & (1u << l)) && since > HOLD_AGE - 0.01 && since < HOLD_AGE + 0.05;
+        if (burning) {
+            // held: the sheet's full flames over and over, each lane at its own point
+            static const uint8_t loop[6] = {8, 9, 10, 9, 8, 7};
+            frame = loop[(int)((G.t + l * 0.11) * 16 + 6000) % 6];
+        }
         float u0 = (frame % 4) * 0.25f, v0 = (frame / 4) * 0.25f;
         if (l == LANE_OPEN) {
             // the kick lights its line across: fire on every cup read as notes hit that weren't
@@ -12087,14 +12112,21 @@ static void draw_flames(void)
             // fire, not one tan all through (by the end a brown ghost over the neck): a hot tongue inside a deep orange
             // one, both orange to the last - reddened it was pink over a purple neck - and gone quickly rather than dimly
             float q = (float)since / 0.32f, a = q < 0.35f ? 1 : fmaxf(0, 1 - (q - 0.35f) / 0.45f);
+            if (burning)
+                a = 0.8f;
             // it leaps: past its height in three frames, back to it, then thinning upwards as it goes
             float up = q < 0.15f ? 0.55f + 0.65f * q / 0.15f : 1.2f - 0.2f * fminf(1, (q - 0.15f) / 0.3f), thin = 1.1f - 0.4f * q;
+            if (burning)
+                up *= 0.85f + 0.07f * sinf((float)G.t * 23 + l * 2.1f);
+            // (its foot is under the neck, nearer the lens than the cup: off the middle lane it stood outside its cup)
+            x *= 0.96f;
             ffc = with_alpha(G.sp_active ? RGBA(60, 170, 255, 255) : RGBA(255, 128, 12, 255), a);
             board(x, 0.03f, -0.42f * big * up, 1.1f * big * thin, 2.1f * big * up, flame, u0, v0, u0 + 0.25f, v0 + 0.25f, ffc);
             board(x, 0.032f, -0.33f * big * up, 0.8f * big * thin, 1.6f * big * up, flame, u0, v0, u0 + 0.25f, v0 + 0.25f,
                   with_alpha(G.sp_active ? RGBA(150, 225, 255, 255) : RGBA(255, (int)(225 - 80 * q), (int)(130 - 115 * q), 255), a * a));
         } else
             board(x, 0.03f, -0.42f * big, 1.1f * big, 2.1f * big, flame, u0, v0, u0 + 0.25f, v0 + 0.25f, ffc);
+        x = lane_x(l);
         lay(x, 0.05f, 0, 1.2f, 1.0f, glow, with_alpha(lane_colour[lane_art(l)], 1 - (float)since / 0.32f));
     }
     const Sprite * dot = atlas_get(res.game, "glow");
@@ -12133,7 +12165,14 @@ static void draw_flames(void)
         if (since >= 0 && since < 0.7) {
             float z = (float)since / 0.7f * Z_FAR, a = 1 - (float)since / 0.7f;
             uint32_t c = G.sp_active ? RGBA(120, 200, 255, 255) : RGBA(255, 210, 120, 255);
-            flat(-HALF_W, HALF_W, z - 1.4f, z + 0.3f, 0.025f, NULL, 0, 1, with_alpha(c, 0), with_alpha(c, 0.55f * a));
+            if (old_fx())
+                flat(-HALF_W, HALF_W, z - 1.4f, z + 0.3f, 0.025f, NULL, 0, 1, with_alpha(c, 0), with_alpha(c, 0.55f * a));
+            else {
+                // (a crest, soft before and behind: its front was a hard edge right across the neck, a slab over the notes)
+                a *= fminf(1, (float)since / 0.08f) * 0.38f;
+                flat(-HALF_W, HALF_W, z - 1.3f, z, 0.025f, NULL, 0, 1, with_alpha(c, 0), with_alpha(c, a));
+                flat(-HALF_W, HALF_W, z, z + 0.6f, 0.025f, NULL, 0, 1, with_alpha(c, a), with_alpha(c, 0));
+            }
         }
     }
     // a held sustain: its cup burns steady, a flicker on top

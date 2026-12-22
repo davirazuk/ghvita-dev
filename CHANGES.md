@@ -2,6 +2,12 @@
 
 Every change to the standalone game and to the port workspace is listed here, newest first.
 
+## 2026-12-22 — Held notes burn, and other highway effects
+- Holding a note set its hit back to the same instant every step: the fire, flash and ring hung there as if frozen. The hit plays
+  out once now, then a living flame burns till it's let go, and fades.
+- Long notes fade out at their end instead of a square cut; the fire stands in its cup on the side lanes too; the wave at a streak
+  milestone is a soft crest running up the neck, not a slab with a hard edge. GHV_OLDFX=1: as before.
+
 ## 2026-12-22 — Small menu tidying
 - Options' foot said "Tab" twice; it's one "Tabs" beside both keys, and on a keyboard the first key of such a pair shows as well
   (the online band screen's too). What's New lists the newest changes first.

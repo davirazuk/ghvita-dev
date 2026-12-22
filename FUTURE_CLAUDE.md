@@ -3131,6 +3131,7 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
 - Anything stepped or eased a frame goes by real time: G.ustep in game_update, G.fstep/ease() when drawing, pose_step in band3d.c
   (all exactly 1 at 60 fps). game_update runs once a drawn frame, so a bare "*= 0.9f" is 4x fast at the user's 240 fps cap.
   Test with GHV_FIXED_FPS=240 beside 60. Hit effects: draw_flames, hit_ring; film every frame for 25 after a hit.
+- A held note keeps G.flame_t at HOLD_AGE (0.15 s: past the flash and ring); draw_flames loops the flame sheet while it does.
 - Skin tuck (cover_skin, SKIN_TUCK): only corners none of whose kept triangles is in plain sight; tucking the rest drew the chest
   back from open shirts. Never the wrists or head. Still left: some shoulder skin in the deepest bends, scalp through a few wigs.
 - Skin under clothes (cover_skin): "_00" bodies by a triangle's middle, "axel_01" by its corners too (skin_edge: else notches in open
