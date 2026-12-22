@@ -3123,6 +3123,9 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
 - Vita speed: read the "frames:" part of ux0:data/ghvita/log.txt's "memory:" lines before optimizing anything more (frames_line,
   game.c). Time a frame far over its drawing: the GPU or the posing wait, not draw calls. The band: 17-45 parts a member, half
   of them with repeating texture places, so a texture atlas would not join them simply.
+- Tried and dropped (2026-12-22): joining the band's soft hair-edge pass by picture and skipping pieces under 2.5 dots: 2-3 of ~200
+  draws, no time saved on a PC, same copies. Don't guess at more of these: wait for a Vita's "frames:" line.
+- GHV_PROFILE zeroes the pose counters, so "poses a frame" in a GHV_FRAMESLOG line reads 0.0 with both on: use one.
 - Strings (strings_join, band3d.c; GHV_NOSTRINGS, GHV_GTRLOG): all of the disc's instruments share one bind space: along x, nut at
   -1.154 (bass) or ~-1.06, bridge -0.19..-0.31, across y, front to -z. B3Part.added keeps ours out of gtr_geom.
 - Anything stepped or eased a frame goes by real time: G.ustep in game_update, G.fstep/ease() when drawing, pose_step in band3d.c
