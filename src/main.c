@@ -10882,6 +10882,8 @@ static void news_screen(void)
 #endif
     static const char * const lines[] = {
         "The multiplier tells the truth: Guitar Hero's HUD shows x8 in Star Power (it stayed at x4), and a bass's x5, x10 and x12.",
+        "Three or four players: everyone has their rock meter and score by their own highway.",
+        "The HUD's corner texts no longer run over each other; the song's progress goes edge to edge.",
         "Songs on a dark stage or the cover art load less and run lighter: the venue nobody sees isn't loaded any more.",
         "Fades and pop-ups darken the whole screen, and the classic title fills it.",
         "Hitting a note looks better: the fire starts right on the note, with livelier sparks and a cleaner flash.",

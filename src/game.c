@@ -616,7 +616,8 @@ static void popup_always(const char * text);
 static void ghost_start(const Song * song, int part, int diff);
 static void ghost_track(void);
 static void ghost_finish(bool failed);
-static void draw_ghost(void);
+static void draw_ghost(float right, float * y);
+static bool st_corner(void);
 static void draw_flashes(void);
 
 // -------------------------------------------------------------------------------------------------------- helpers
@@ -7236,6 +7237,19 @@ static float hud_mid_x(void)
     return x;
 }
 
+// three or four on one device: the left edge of this player's strip of the screen, in the HUD's coordinates, and the middle
+// of what's right of their meter there (their name and messages: DUO_METER wide, the meter stands at the strip's left)
+#define DUO_METER 196
+static float hud_strip_left(void)
+{
+    return SCREEN_W / 2.0f - SCREEN_W / (2.0f * duo.players * hud_s) + 4;
+}
+
+static float hud_strip_mid(void)
+{
+    return (hud_strip_left() + DUO_METER + SCREEN_W - hud_strip_left()) / 2;
+}
+
 static float cam_eye[3];     // where the camera stands, for the HUD's lit 3D pieces
 
 
@@ -12699,7 +12713,8 @@ static void ghost_finish(bool failed)
     fclose(f);
 }
 
-static void draw_ghost(void)
+// (y: the corner's next free line, moved on past its own with Stage Tour's clock above it)
+static void draw_ghost(float right, float * y)
 {
     if (!ghost.ref_n || G.t < 0 || cfg.no_ghost)
         return;
@@ -12709,21 +12724,22 @@ static void draw_ghost(void)
     snprintf(t, sizeof(t), "GHOST %+d", d);
     if ((cfg.hud_style == 1) && !G.sing && !duo.on) {
         // (with the corner's stars box: one line under it in its own style, not a second panel down the side)
-        gfx_rect(SCREEN_W - 172, 94, 162, 24, RGBA(0, 0, 0, 90));
-        font_draw(res.ui, t, SCREEN_W - 16, 96, 18, d >= 0 ? RGBA(130, 230, 150, 255) : RGBA(255, 140, 120, 255), ALIGN_RIGHT);
+        gfx_rect(right - 172, *y, 162, 24, RGBA(0, 0, 0, 90));
+        font_draw(res.ui, t, right - 16, *y + 2, 18, d >= 0 ? RGBA(130, 230, 150, 255) : RGBA(255, 140, 120, 255), ALIGN_RIGHT);
+        *y += 32;
         return;
     }
-    font_draw_shadow(res.ui, t, SCREEN_W - 16, 214, 22, d >= 0 ? RGBA(130, 230, 150, 255) : RGBA(255, 140, 120, 255),
+    font_draw_shadow(res.ui, t, right - 16, 214, 22, d >= 0 ? RGBA(130, 230, 150, 255) : RGBA(255, 140, 120, 255),
                      ALIGN_RIGHT);
     // the race: how far through the song each run has scored, out of the best run's final score
     int best = ghost.ref[ghost.ref_n - 1] > 0 ? ghost.ref[ghost.ref_n - 1] : 1;
-    const float w = 120, x = SCREEN_W - 16 - w, y = 240;
+    const float w = 120, x = right - 16 - w, by = 240;
     float me = (float)G.score / best, them = (float)then / best;
     me = me > 1 ? 1 : me;
     them = them > 1 ? 1 : them;
-    gfx_rect(x - 2, y - 2, w + 4, 14, RGBA(0, 0, 0, 170));
-    gfx_rect(x, y, w * them, 4, RGBA(200, 200, 210, 200));
-    gfx_rect(x, y + 5, w * me, 5, d >= 0 ? RGBA(130, 230, 150, 255) : RGBA(255, 140, 120, 255));
+    gfx_rect(x - 2, by - 2, w + 4, 14, RGBA(0, 0, 0, 170));
+    gfx_rect(x, by, w * them, 4, RGBA(200, 200, 210, 200));
+    gfx_rect(x, by + 5, w * me, 5, d >= 0 ? RGBA(130, 230, 150, 255) : RGBA(255, 140, 120, 255));
 }
 
 // ----------------------------------------------------------------------------------------------------------- battle
@@ -13153,19 +13169,20 @@ static void draw_battle(void)
     }
 }
 
-static void draw_live_stats(void)
+// (right: the edge they stand against; y: the first line's, below what's in that corner already)
+static void draw_live_stats(float right, float y)
 {
     int judged = G.hits + G.misses;
     if (!cfg.live_stats || !judged)
         return;
     char t[32];
     snprintf(t, sizeof(t), "%.1f%%", G.hits * 100.0 / judged);
-    font_draw_shadow(res.ui, t, SCREEN_W - 16, 134, 26, WHITE, ALIGN_RIGHT);
+    font_draw_shadow(res.ui, t, right - 16, y, 26, WHITE, ALIGN_RIGHT);
     const Sprite * star = atlas_get(res.hud, "hud_star_on");
-    for (int i = 0, n = stars_for(G.score); i < n; i++)
-        gfx_sprite(star, SCREEN_W - 34 - i * 20, 190, 18, 18, n >= 6 ? RGBA(255, 215, 90, 255) : WHITE);
+    for (int i = 0, n = st_corner() ? 0 : stars_for(G.score); i < n; i++)      // (Stage Tour's corner has them)
+        gfx_sprite(star, right - 34 - i * 20, y + 56, 18, 18, n >= 6 ? RGBA(255, 215, 90, 255) : WHITE);
     if (!G.misses && !G.overhits)
-        font_draw_shadow(res.ui, "FC", SCREEN_W - 16, 162, 26, RGBA(255, 210, 60, 255), ALIGN_RIGHT);
+        font_draw_shadow(res.ui, "FC", right - 16, y + 28, 26, RGBA(255, 210, 60, 255), ALIGN_RIGHT);
 }
 
 // the hit window under the highway: each hit a tick, left early, right late, the old ones fading out
@@ -13356,10 +13373,35 @@ static void st_star2d(float cx, float cy, float R, uint32_t c_in, uint32_t c_out
 static void st_arc(float cx, float cy, float r0, float r1, float a0, float sweep, uint32_t c);
 static void st_digit(float x, float y, float w, float h, int d, uint32_t on);
 
+// Stage Tour's clock and stars in the top right corner
+static bool st_corner(void)
+{
+    return cfg.hud_style == 1 && !G.sing && G.song && G.song->length_ms > 0 && plat_below() <= 0 && !duo.on;
+}
+
+static void draw_fps(float right)
+{
+    if (!cfg.show_fps)
+        return;
+    // the rate drawn, and (Rate and time) the time a frame took and the cap it's meant to keep to
+    char t[64];
+    if (cfg.show_fps == 1)
+        snprintf(t, sizeof(t), "%d fps", G.fps);
+    else if (G.fps > 0 && cfg.fps_cap > 0)
+        snprintf(t, sizeof(t), "%d/%d fps  %.1f ms", G.fps, cfg.fps_cap, 1000.0 / G.fps);
+    else if (G.fps > 0)
+        snprintf(t, sizeof(t), "%d fps  %.1f ms", G.fps, 1000.0 / G.fps);
+    else
+        snprintf(t, sizeof(t), "- fps");
+    font_draw_shadow(res.ui, t, right - 10, SCREEN_H - 30, 20, WHITE, ALIGN_RIGHT);
+}
+
+static bool poster_up;                  // the gig's poster is in the top right corner this frame
+
 static void draw_song_top(void)
 {
+    poster_up = false;
     const bool upright_view = plat_below() > 0;
-    (void)upright_view;
     // song progress
     double len = G.song->length_ms / 1000.0;
     if (len > 0) {
@@ -13369,20 +13411,23 @@ static void draw_song_top(void)
             // across the top: how far in, the chart's sections as ticks, a bright head; the section you're in named
             // under its start for a moment as it begins
             const float y0 = -gfx_over_y();         // (the screen's own top)
-            gfx_rect(0, y0, SCREEN_W, 5, RGBA(0, 0, 0, 120));
-            gfx_rect_grad(0, y0, SCREEN_W * f, 5, RGBA(255, 200, 80, 210), RGBA(220, 120, 30, 210));
+            // from one edge of the screen to the other: past 16:9 on a wide one; held upright, of what's in sight - the bar's
+            // start was off the screen, so it stood empty for the song's first quarter
+            const float bx = upright_view ? PORTRAIT_CROP : -gfx_over_x(), bw = SCREEN_W - 2 * bx;
+            gfx_rect(bx, y0, bw, 5, RGBA(0, 0, 0, 120));
+            gfx_rect_grad(bx, y0, bw * f, 5, RGBA(255, 200, 80, 210), RGBA(220, 120, 30, 210));
             const Chart * ch = G.chart;
             int ns = ch ? (ch->own_sections ? ch->section_count : ch->section_count) : 0;
             const Section * secs = ch ? (ch->own_sections ? ch->own_sections : ch->sections) : NULL;
             for (int i = 0; secs && i < ns; i++) {
-                float sx = (float)(secs[i].time / 1e6 / len) * SCREEN_W;
-                if (sx > 2 && sx < SCREEN_W - 2)
-                    gfx_rect(sx, y0, 1, 7, RGBA(255, 255, 255, 110));
+                float sx = (float)(secs[i].time / 1e6 / len) * bw;
+                if (sx > 2 && sx < bw - 2)
+                    gfx_rect(bx + sx, y0, 1, 7, RGBA(255, 255, 255, 110));
             }
-            gfx_rect(SCREEN_W * f - 2, y0, 4, 7, RGBA(255, 250, 230, 240));
+            gfx_rect(bx + bw * f - 2, y0, 4, 7, RGBA(255, 250, 230, 240));
         }
     }
-    if ((cfg.hud_style == 1) && !G.sing && len > 0 && plat_below() <= 0 && !duo.on) {
+    if (st_corner()) {
         // Stage Tour's corner: the stars you're on, the next filling as you score, the time left under a bar
         int st = stars_for(G.score);
         static const double cutg[6] = {0.06, 0.12, 0.2, 0.47, 0.78, 1.15}, cutb[6] = {0.05, 0.1, 0.19, 0.47, 0.78, 1.15};
@@ -13512,7 +13557,9 @@ static void draw_song_top(void)
                     }
                 }
             }
-            if (poster && cfg.hud_style != 1) {     // (Stage Tour's HUD has its bars in that corner)
+            // (Stage Tour's HUD has its bars in that corner; practising isn't a gig, and it'd be back at every run)
+            if (poster && cfg.hud_style != 1 && !practice.on) {
+                poster_up = true;
                 float px = SCREEN_W - 196 + 560 * (1 - in) * (1 - in) * (1 - in);
                 gfx_rect(px - 5, 52 - 5, 180 + 10, 180 + 10, RGBA(0, 0, 0, (int)(170 * a)));
                 const Sprite ps = sprite_whole(poster);
@@ -14439,6 +14486,8 @@ vocal_strip_done:
         float ry = (sy < 500 ? sy : 500) - age * 16;
         if (G.t < 4.5 && !G.vocal && !game_touch_pads)
             ry -= 58;
+        else if (cfg.timing_bar)
+            ry -= 14;                   // (clear of the timing bar under it)
         if (cfg.hud_style == 1) {
             // (with Stage Tour's HUD: its clean face, smaller, on a soft dark pill, not Guitar Hero's gold title)
             float al = clamp01((0.5f - age) / 0.2f), fs = 17 * pop, w = font_width(res.ui, t2, fs) + 26;
@@ -14497,9 +14546,18 @@ vocal_strip_done:
         if (duo.on && !upright) {
             // several on one device: each one's plates in their own corner, on the outside of their highway (the
             // second's had landed in the middle of the screen, between the two)
-            bool right = duo.players <= 2 ? G.player_index == 1 : (G.player_index & 1);
+            bool right = G.player_index == 1;
             hud_x = right ? SCREEN_W - 12 - 188 : 12;
             hud_y = 413;
+            if (duo.players > 2) {
+                // three or four side by side: each one's strip is their highway's own width, and those corners are the
+                // next one's or off the screen (the first's and the last's meters were gone, the middle two lay over the
+                // notes). At their strip's left, up where the highway has narrowed away from it
+                hud_x = hud_strip_left();
+                // (the rail's found on the screen: the meter's foot there and back)
+                while (hud_y > 190 && (hud_rail_x((hud_y + 70) * hud_s + hud_oy) - hud_ox) / hud_s < hud_x + DUO_METER)
+                    hud_y -= 5;
+            }
         }
         // (held upright: in the picture's top left corner, over the stage behind the highway; the whole group fits
         // inside the visible crop and the karaoke words sit in the open right of it - PORTRAIT_LYRIC_LEFT)
@@ -14756,7 +14814,7 @@ vocal_strip_done:
         float a = (float)(G.t - G.popup_t);
         float alpha = a < 1.5f ? 1 : (2.0f - a) / 0.5f;
         float sz = (44 + (a < 0.15f ? (0.15f - a) * 80 : 0)) * (upright_view ? 0.72f : 1);
-        font_draw_shadow(res.title, G.popup, mid_x, upright_view ? 200 : 150, sz, with_alpha(RGBA(255, 225, 120, 255), alpha),
+        font_draw_shadow(res.title, G.popup, duo.on && duo.players > 2 && !wt_hud_layout() ? hud_strip_mid() : mid_x, upright_view ? 200 : 150, sz, with_alpha(RGBA(255, 225, 120, 255), alpha),
                          ALIGN_CENTER);
     }
     // a solo in progress
@@ -14785,24 +14843,40 @@ vocal_strip_done:
                 gfx_round_rect(sx_ - w / 2, 206, w, fs + 12, (fs + 12) / 2, RGBA(8, 9, 12, 170), RGBA(8, 9, 12, 170));
                 font_draw(res.ui, t, sx_, 211, fs, RGBA(255, 150, 70, 255), ALIGN_CENTER);
             } else
-                font_draw_shadow(res.title, t, upright_view ? SCREEN_W / 2 : duo.on ? mid_x : sx_, upright_view ? 250 : 210,
+                font_draw_shadow(res.title, t, upright_view ? SCREEN_W / 2 : duo.on && duo.players > 2 && !wt_hud_layout() ? hud_strip_mid() : duo.on ? mid_x : sx_,
+                                 upright_view ? 250 : duo.on && duo.players > 2 ? 200 : 210,
                                  upright_view ? 30 : 40, RGBA(255, 120, 60, 255), ALIGN_CENTER);
         }
     }
-    if (G.autoplay && !duo.on)
+    // the top right corner, a line under another: each had a height of its own, and with the lyrics or Stage Tour's clock up
+    // there they ran over them and each other
+    float cy = (cfg.hud_style == 1) && !G.sing ? (lyrics_on_top() ? 140 : 126) : lyrics_on_top() ? 62 : 12;
+    if (st_corner())
+        cy = (lyrics_on_top() ? 70 : 22) + SCREEN_H * 0.084f + 7 + 10;
+    // (while the gig's poster is there, the first seconds: none of them, they were written across it)
+    const bool corner = duo.on || !poster_up;
+    if (G.autoplay && !duo.on && corner) {
 #ifndef __vita__
         if (!getenv("GHV_NOBOTTAG"))    // (footage: autoplay without its tag)
 #endif
-            font_draw_shadow(res.ui, "BOT", right_edge - 70, (cfg.hud_style == 1) && !G.sing ? (lyrics_on_top() ? 140 : 126) : lyrics_on_top() ? 62 : 12, 24, RGBA(255, 255, 255, 200), ALIGN_LEFT);
-    if (G.replaying && !G.autoplay)
-        font_draw_shadow(res.ui, "REPLAY", right_edge - 16, G.sing ? 76 : lyrics_on_top() ? 62 : 12, 24, RGBA(255, 120, 110, 230), ALIGN_RIGHT);
+            font_draw_shadow(res.ui, "BOT", right_edge - 70, cy, 24, RGBA(255, 255, 255, 200), ALIGN_LEFT);
+        cy += 32;
+    }
+    if (G.replaying && !G.autoplay && corner) {
+        cy = G.sing ? 76 : cy;
+        font_draw_shadow(res.ui, "REPLAY", right_edge - 16, cy, 24, RGBA(255, 120, 110, 230), ALIGN_RIGHT);
+        cy += 32;
+    }
+    if (cy < 44)
+        cy = 44;
     if (practice.on) {
         char t[32];
         if (practice.ramp && (int)(practice.speed * 100 + 0.5f) < practice.target)
             snprintf(t, sizeof(t), "PRACTICE  %d%% > %d%%", (int)(practice.speed * 100 + 0.5f), practice.target);
         else
             snprintf(t, sizeof(t), "PRACTICE  %d%%", (int)(practice.speed * 100 + 0.5f));
-        font_draw_shadow(res.ui, t, right_edge - 16, 44, 22, RGBA(255, 225, 150, 255), ALIGN_RIGHT);
+        font_draw_shadow(res.ui, t, right_edge - 16, cy, 22, RGBA(255, 225, 150, 255), ALIGN_RIGHT);
+        cy += 26;
         // and where in the song you are, by the chart's section ("verse_1" reads "Verse 1")
         char sec[48];
         game_section_now(sec, sizeof(sec));
@@ -14812,15 +14886,18 @@ vocal_strip_done:
                     *c = ' ';
             if (sec[0] >= 'a' && sec[0] <= 'z')
                 sec[0] -= 32;
-            font_draw_shadow(res.ui, sec, SCREEN_W - 16, 70, 18, RGBA(220, 215, 205, 230), ALIGN_RIGHT);
+            font_draw_shadow(res.ui, sec, right_edge - 16, cy, 18, RGBA(220, 215, 205, 230), ALIGN_RIGHT);
+            cy += 24;
         }
-    } else if ((G.song_speed < 0.995f || G.song_speed > 1.005f) && !duo.on) {
+    } else if ((G.song_speed < 0.995f || G.song_speed > 1.005f) && !duo.on && corner) {
         char t[32];
         snprintf(t, sizeof(t), "SPEED  %d%%", (int)(G.song_speed * 100 + 0.5f));
-        font_draw_shadow(res.ui, t, SCREEN_W - 16, 44, 22, RGBA(255, 225, 150, 255), ALIGN_RIGHT);
+        font_draw_shadow(res.ui, t, right_edge - 16, cy, 22, RGBA(255, 225, 150, 255), ALIGN_RIGHT);
+        cy += 26;
     }
     if (!duo.on) {
-        draw_ghost();
+        if (corner)
+            draw_ghost(right_edge, &cy);
         draw_battle();
         draw_versus();
     }
@@ -14832,22 +14909,12 @@ vocal_strip_done:
         font_draw_shadow(res.ui, t, 16, 186, 20, RGBA(150, 210, 255, 255), ALIGN_LEFT);
     }
     if (!G.vocal) {
-        draw_live_stats();
+        if (corner)
+            draw_live_stats(right_edge, st_corner() || cy > 134 ? cy : 134);
         draw_timing_bar();
     }
-    if (cfg.show_fps) {
-        // the rate drawn, and (Rate and time) the time a frame took and the cap it's meant to keep to
-        char t[64];
-        if (cfg.show_fps == 1)
-            snprintf(t, sizeof(t), "%d fps", G.fps);
-        else if (G.fps > 0 && cfg.fps_cap > 0)
-            snprintf(t, sizeof(t), "%d/%d fps  %.1f ms", G.fps, cfg.fps_cap, 1000.0 / G.fps);
-        else if (G.fps > 0)
-            snprintf(t, sizeof(t), "%d fps  %.1f ms", G.fps, 1000.0 / G.fps);
-        else
-            snprintf(t, sizeof(t), "- fps");
-        font_draw_shadow(res.ui, t, SCREEN_W - 10, SCREEN_H - 30, 20, WHITE, ALIGN_RIGHT);
-    }
+    if (!duo.on)
+        draw_fps(right_edge);           // (several: once, by draw_band_top - each player had one, the others' at 0)
     draw_touch_pads();          // last: over the HUD, so a thumb's buttons are never under it
 }
 
@@ -14950,6 +15017,7 @@ static void draw_band_top(void)
             font_draw_fit(res.ui, t, 16, 12, 22, 300, RGBA(255, 225, 150, 255), ALIGN_LEFT);
         }
     }
+    draw_fps(SCREEN_W);
     if (G.song_speed < 0.995f || G.song_speed > 1.005f) {
         snprintf(t, sizeof(t), "SPEED  %d%%", (int)(G.song_speed * 100 + 0.5f));
         font_draw_shadow(res.ui, t, SCREEN_W - 16, 12, 20, RGBA(255, 225, 150, 255), ALIGN_RIGHT);
@@ -14976,9 +15044,11 @@ static void draw_band_top(void)
         else
             snprintf(t, sizeof(t), "P%d  %s %s%s", w + 1, part_name(st->part_id), diff_name(st->diff), st->autoplay ? "  BOT" : "");
         if (duo.players > 2 && !wt_hud_layout()) {
-            // three or four: over the middle of their own highway, no wider than it (from the plates' outer edges the
-            // middle two ran into each other, and the outer two were cut off at the screen's edges)
-            font_draw_fit(res.ui, t, ox + sc * SCREEN_W / 2, ty, 18 * (sc / DUO_SCALE), sc * SCREEN_W * 0.92f, tag_col[w], ALIGN_CENTER);
+            // three or four: right of their meter, over their own highway (from the plates' outer edges the middle two ran
+            // into each other, and the outer two were cut off at the screen's edges)
+            const float strip = SCREEN_W / (float)duo.players, m0 = sc * (DUO_METER + 4);
+            font_draw_fit(res.ui, t, ox + sc * SCREEN_W / 2 - strip / 2 + m0 + (strip - m0) / 2, oy + sc * 240, 18 * (sc / DUO_SCALE),
+                          strip - m0 - 6, tag_col[w], ALIGN_CENTER);
             continue;
         }
         font_draw_fit(res.ui, t, ex, ty, 18 * (sc / DUO_SCALE), 300 * sc / DUO_SCALE, tag_col[w], right ? ALIGN_RIGHT : ALIGN_LEFT);
@@ -15240,8 +15310,10 @@ static void draw_frame(void)
             // the lamps on the rail beside the board, before the board and the rope are drawn: the highway's edge
             // covers them, then the rope lies over them ("the rope ... on top of the lamps and the lamps under";
             // "on top of the highway, camera-wise and layer-wise" - the user)
-            if (!wt_hud_layout() && !G.arcade && cfg.hud_style != 1 && duo.on)     // (one player: the multiplier's badge by the dome;
-                draw_rail_meter();                                          // Stage Tour's HUD: its own meters)
+            // (one player: the multiplier's badge by the dome, or Stage Tour's dial. Several have the dome whatever the HUD
+            // style, and no badge: with Stage Tour's style, or in Arcade, their multiplier was nowhere)
+            if (!wt_hud_layout() && duo.on)
+                draw_rail_meter();
             draw_highway();
             if (G.roll_count || G.gap_count)
                 draw_zones();

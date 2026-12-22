@@ -3168,3 +3168,8 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
   (players/<n>/settings.txt) before testing for it: they aren't the PC's.
 - HUD numbers: never clamp a multiplier to the art. atlas_find() is NULL for a sprite that isn't there; atlas_get() never is.
 - Two players in a test: GHV_DUO="part diff mode" (three numbers, "1 3 0").
+- HUD corner, 2026-12-22: draw_hud keeps `cy`, the top right corner's next free line: a new line there takes it and moves it on, never
+  a height of its own. st_corner() = Stage Tour's clock is up. Three or four players: hud_strip_left/hud_strip_mid (game.c) lay out each
+  strip. hud_rail_x works in SCREEN coordinates: with several players convert with hud_s/hud_ox/hud_oy.
+- To film every mode: one song, GHV_PART / GHV_DUO="1 3 0" / GHV_DUO_MORE="0 3 1 3" / GHV_BATTLE / GHV_GOALS / GHV_ARCADE, both hud_style
+  values, 960x544 + 1560x720 + 720x1560.

@@ -2,6 +2,17 @@
 
 Every change to the standalone game and to the port workspace is listed here, newest first.
 
+## 2026-12-22 — The HUD's corners, and three or four players
+- Three or four on one device: each has their rock meter and score, at the left of their own highway's top, all at one height; their
+  name and messages right of it. The first's and the last's meters were off the screen, the middle two lay over the notes.
+- Several players with the Stage Tour HUD chosen, or in Arcade: their multiplier shows (it was nowhere). One frame rate, the true
+  one (each player had their own, at 0).
+- The top right corner's lines (BOT, REPLAY, PRACTICE and its section, SPEED, the ghost, accuracy, FC) stand under one another. With
+  the lyrics or Stage Tour's clock up there they ran over them and each other. Held upright, accuracy, FC, the section, the speed and
+  the frame rate are on the screen (they were past its edge).
+- The song's progress runs edge to edge on a wide screen; held upright its start is in sight.
+- The hit rating keeps clear of the timing bar. Nothing is written across the gig's poster, and practice has no poster.
+
 ## 2026-12-22 — A stage that isn't shown isn't loaded
 - With Options > Backdrop on Dark or the cover art, the venue's model, its crowd of 1024, the band and their textures were loaded
   all the same, and the venue's big screen drawn in 3D every frame, behind a black picture. None is now (G.unstaged): the same
