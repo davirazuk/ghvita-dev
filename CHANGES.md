@@ -2,6 +2,20 @@
 
 Every change to the standalone game and to the port workspace is listed here, newest first.
 
+## 2026-12-22 — Star Power on the stage
+- The sparklers throw streaks, white hot then gold, in place of round dots that read as beads falling.
+- The lightning keeps a least width on the screen: from the back of a big venue it was a hair.
+- The stage's light on the floor is capped by its colour's brightness and blue in Star Power: with the glow pass over it a pale
+  floor burned out white. GHV_OLDFX=1: sparklers and bolts as before.
+
+## 2026-12-22 — Venue lighting
+- The stage lights the floor before it, in the show's colours, swelling with the band and the beat (draw_spill): outdoors the
+  ground between the crowd and the stage was one dark slab, and indoors the crowd had nothing to stand out against. It's found on
+  the venue's own floor as the song loads, one draw, left out near steps, with light effects off and on a Vita running late.
+- In close shots a player takes less of the show's colour (as under a follow spot): faces went green in a green show.
+- The swept beams of a stage without World Tour cameras (Tool's) are soft at their sides; they were hard flat wedges.
+- The band's light from the rig eases by the clock (four times too fast at 240 fps). GHV_OLDFX=1: all as before; GHV_SPILL=n.
+
 ## 2026-12-22 — Held notes burn, and other highway effects
 - Holding a note set its hit back to the same instant every step: the fire, flash and ring hung there as if frozen. The hit plays
   out once now, then a living flame burns till it's let go, and fades.

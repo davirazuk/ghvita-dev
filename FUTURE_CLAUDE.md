@@ -3131,6 +3131,10 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
 - Anything stepped or eased a frame goes by real time: G.ustep in game_update, G.fstep/ease() when drawing, pose_step in band3d.c
   (all exactly 1 at 60 fps). game_update runs once a drawn frame, so a bare "*= 0.9f" is 4x fast at the user's 240 fps cap.
   Test with GHV_FIXED_FPS=240 beside 60. Hit effects: draw_flames, hit_ring; film every frame for 25 after a hit.
+- Judge anything that lights the venue in Star Power too (GHV_SPFX=1): the bloom pass runs over it and whites out pale floors.
+- Stage light on the floor (spill_find/draw_spill): the sheet must float ~0.4 m up (nearer, the depth buffer loses it at 30 m+), so
+  it's zeroed beside any step over 0.25 m. 0 pieces in hotel and newyork (no open floor there): fine.
+- Close-ups: close_up in the band's draw takes 45% off the show's tint and the rig's colour; wide shots keep the tuned values.
 - A held note keeps G.flame_t at HOLD_AGE (0.15 s: past the flash and ring); draw_flames loops the flame sheet while it does.
 - Skin tuck (cover_skin, SKIN_TUCK): only corners none of whose kept triangles is in plain sight; tucking the rest drew the chest
   back from open shirts. Never the wrists or head. Still left: some shoulder skin in the deepest bends, scalp through a few wigs.

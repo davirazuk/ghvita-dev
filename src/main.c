@@ -10862,6 +10862,8 @@ static void news_screen(void)
 #endif
     static const char * const lines[] = {
         "Hitting a note looks better: the fire starts right on the note, with livelier sparks and a cleaner flash.",
+        "Star Power on stage: real sparks from the sparklers, and lightning you can see from the back of the venue.",
+        "Venues: the stage now lights the floor and the crowd in front of it, faces keep their colour in close-ups, and light beams are softer.",
         "Held notes keep burning with a living flame, and long notes end softly instead of in a square cut.",
         "Effects and the band move at the right speed on screens faster than 60 fps.",
         "Star Power phrases no longer cover the whole picture in a blue haze.",

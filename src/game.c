@@ -1938,6 +1938,7 @@ static void draw_tesla(const Band3DDraw * cam)
 #else
     tesla_px = 1;
 #endif
+    const float thin = old_fx() ? 0 : 19;
     enum { MAXQ = 2400, SEGS = 16, FSEGS = 4, ARCS = 9 };   // (960 ran out: the last arcs were never drawn)
     static float q[MAXQ * 4][3], uv[MAXQ * 4][2];
     static uint32_t col[MAXQ * 4];
@@ -1965,7 +1966,7 @@ static void draw_tesla(const Band3DDraw * cam)
             /* and never wider on the screen than W x 30 pixels at 720 lines high: a close-up's lens a metre or */   \
             /* two from the instrument smeared each bolt into a blur across half the picture */                       \
             if (tesla_px && px_m > 0)                                                                                \
-                near_ = fminf(near_, 30 * dd_ / px_m);                                                               \
+                near_ = fmaxf(fminf(near_, 30 * dd_ / px_m), thin * dd_ / px_m);  /* (nor a hair from across a field) */ \
             if (fade_ < 0.05f)                                                                                       \
                 break;                                                                                               \
             for (int c = 0; c < 3; c++)                                                                              \
@@ -2940,10 +2941,12 @@ static bool cine_clear(int shot, int who, float side)
     return *m == 1;
 }
 
+static void spill_warm(void);
 static void cine_warm(void)
 {
     if (!G.venue3d || !G.marks)
         return;
+    spill_warm();
     for (int shot = 0; shot < CS_COUNT; shot++)
         for (int who = 0; who < 4; who++)
             for (int sd = 0; sd < 2; sd++)
@@ -4030,7 +4033,7 @@ static void draw_fx3d(void)
 #else
         enum { EACH = 44 };
 #endif
-        const float life = 1.0f, g = 9.8f;
+        const float life = old_fx() ? 1.0f : 0.75f, g = 9.8f;
         gfx_blend(BLEND_ADD);
         for (int r = 2; r <= 3; r++)
             for (int side = -1; side <= 1; side += 2) {
@@ -4042,7 +4045,7 @@ static void draw_fx3d(void)
                     double cyc = G.t / life + (h >> 8 & 1023) / 1023.0;
                     float phase = (float)fmod(cyc, 1.0), age = phase * life;
                     uint32_t k = h ^ (uint32_t)floor(cyc) * 2246822519u;
-                    float vy = 4.6f + (k >> 4 & 255) / 255.0f * 1.6f, va = (k >> 12 & 255) / 255.0f * 6.2832f;
+                    float vy = 4.6f + (k >> 4 & 255) / 255.0f * (old_fx() ? 1.6f : 2.2f), va = (k >> 12 & 255) / 255.0f * 6.2832f;
                     float vh = 0.25f + (k >> 24 & 255) / 255.0f * 0.45f;
                     float p[3] = {base[0] + cosf(va) * vh * age, base[1] + vy * age - 0.5f * g * age * age,
                                   base[2] + sinf(va) * vh * age};
@@ -4052,6 +4055,26 @@ static void draw_fx3d(void)
                     if (!fx_at(p, &x, &y, &ppm))
                         continue;
                     float a = (1 - phase * phase) * G.fountain, sz = fminf(fmaxf(1.2f, 0.018f * ppm), 7);
+                    if (!old_fx()) {
+                        // a sparkler's spark is a streak, white hot as it leaves and gold as it cools (round dots a hand
+                        // apart, they read as beads falling, not as fire)
+                        float was = fmaxf(0, age - 0.055f), xb, yb, pb;
+                        float b[3] = {base[0] + cosf(va) * vh * was, base[1] + vy * was - 0.5f * g * was * was,
+                                      base[2] + sinf(va) * vh * was};
+                        if (!fx_at(b, &xb, &yb, &pb))
+                            continue;
+                        float dx = x - xb, dy = y - yb, l = sqrtf(dx * dx + dy * dy) + 1e-3f, w = sz * 1.1f;
+                        float ux = dx / l, uy = dy / l;
+                        xb -= ux * w, yb -= uy * w, x += ux * w, y += uy * w;       // (the dot's soft ends past both)
+                        const float ps[4][3] = {{xb - uy * w, yb + ux * w, 0}, {xb + uy * w, yb - ux * w, 0},
+                                                {x + uy * w, y - ux * w, 0}, {x - uy * w, y + ux * w, 0}};
+                        const float us[4][2] = {{dot->u0, dot->v0}, {dot->u1, dot->v0}, {dot->u1, dot->v1}, {dot->u0, dot->v1}};
+                        uint32_t hot = phase < 0.25f ? RGBA(255, 250, 235, 255) : k & 1 ? RGBA(255, 205, 110, 255) : RGBA(190, 220, 255, 255);
+                        const uint32_t ch = with_alpha(hot, a), ct = with_alpha(hot, a * 0.35f), cs[4] = {ct, ct, ch, ch};
+                        gfx_tex(dot->tex);
+                        gfx_quad(ps, us, cs);
+                        continue;
+                    }
                     uint32_t col = k & 1 ? RGBA(255, 226, 160, 255) : RGBA(190, 220, 255, 255);
                     gfx_sprite(dot, x - sz * 2, y - sz * 2, sz * 4, sz * 4, with_alpha(col, a * 0.6f));
                     gfx_sprite(dot, x - sz, y - sz, sz * 2, sz * 2, with_alpha(WHITE, a));
@@ -4392,7 +4415,22 @@ static void draw_cine_back(double beat, float pulse)
                                         {tx + nx * half1, ty + ny * half1, 0}, {tx - nx * half1, ty - ny * half1, 0}};
                 const uint32_t cq[4] = {top, top, bottom, bottom};
                 gfx_tex(NULL);
-                gfx_quad(pq, uvq, cq);
+                if (old_fx()) {
+                    gfx_quad(pq, uvq, cq);
+                    continue;
+                }
+                // (haze is thickest through the middle of a beam and nothing at its sides: one flat quad was a hard-edged
+                // wedge. A wide faint pair and a narrow one, each bright along its middle)
+                for (int w = 0; w < 2; w++) {
+                    float k = w ? 0.45f : 1.35f;
+                    uint32_t mid = with_alpha(top, w ? 0.5f : 0.75f), none = with_alpha(top, 0);
+                    for (int side = -1; side <= 1; side += 2) {
+                        const float ph[4][3] = {{ox, oy, 0}, {ox + side * nx * half0 * k, oy + side * ny * half0 * k, 0},
+                                                {tx + side * nx * half1 * k, ty + side * ny * half1 * k, 0}, {tx, ty, 0}};
+                        const uint32_t ch[4] = {mid, none, none, none};
+                        gfx_quad(ph, uvq, ch);
+                    }
+                }
             }
             gfx_rect_grad(0, SCREEN_H * 0.55f, SCREEN_W, SCREEN_H * 0.45f, col3(G.key_col, 0),
                           col3(G.key_col, 0.05f + 0.07f * G.band_loud));
@@ -4570,6 +4608,126 @@ static void crowd_lights(const Band3DDraw * cam)
     gfx_blend(BLEND_ALPHA);
 }
 
+// The stage's light on the ground before it, in the show's colour, swelling with the band: outdoors the field between the
+// crowd and the stage was one dark slab. A sheet laid on the venue's own floor (found once a venue), one draw
+#ifdef __vita__
+enum { SPILL_W = 9, SPILL_D = 8 };          // (half the lines to drop as a song loads)
+#else
+enum { SPILL_W = 13, SPILL_D = 10 };        // (108 pieces: band3d_quads takes 128)
+#endif
+static struct {
+    const void * venue;
+    int quads;
+    float at[SPILL_D][SPILL_W][3], k[SPILL_D][SPILL_W];
+} spill;
+
+static void spill_find(const float lo[3], const float hi[3])
+{
+    double t0 = gfx_real_us();
+    spill.venue = G.venue3d;
+    spill.quads = 0;
+    float mid = (lo[0] + hi[0]) / 2, stage_y = lo[1];
+    for (int d = 0; d < SPILL_D; d++)
+        for (int w = 0; w < SPILL_W; w++) {
+            float u = (w - (SPILL_W - 1) / 2.0f) / ((SPILL_W - 1) / 2.0f), v = (float)d / (SPILL_D - 1);
+            float x = mid + u * (9 + 7 * v), z = hi[2] + 2 + v * 20;
+            float y = floor_under(x, z, stage_y + 0.6f, stage_y - 7);
+            float r = u * u + (v < 0.15f ? (0.15f - v) * (0.15f - v) * 44 : (v - 0.15f) * (v - 0.15f) / 0.7225f);
+            spill.at[d][w][0] = x, spill.at[d][w][1] = y + 0.4f, spill.at[d][w][2] = z;
+            spill.k[d][w] = y < stage_y - 6.5f || y > stage_y + 0.3f || r >= 1 ? 0 : (1 - r) * (1 - r);
+        }
+    // (0.4 m up: any lower, the depth buffer lost it in the floor from across a field. So nothing beside a step, a gap or a
+    // slope: the sheet went into the floor there and ended in a hard corner)
+    float k[SPILL_D][SPILL_W];
+    memcpy(k, spill.k, sizeof(k));
+    for (int d = 0; d < SPILL_D; d++)
+        for (int w = 0; w < SPILL_W; w++)
+            for (int i = 0; i < 9; i++) {
+                int dd = d + i / 3 - 1, ww = w + i % 3 - 1;
+                if (dd < 0 || ww < 0 || dd >= SPILL_D || ww >= SPILL_W)
+                    continue;
+                if (fabsf(spill.at[dd][ww][1] - spill.at[d][w][1]) > 0.25f)
+                    k[d][w] = 0;
+            }
+    // (the sheet's own rim is nothing too)
+    for (int d = 0; d < SPILL_D; d++)
+        k[d][0] = k[d][SPILL_W - 1] = 0;
+    for (int w = 0; w < SPILL_W; w++)
+        k[0][w] *= 0.3f, k[SPILL_D - 1][w] = 0;
+    memcpy(spill.k, k, sizeof(k));
+    for (int d = 0; d + 1 < SPILL_D; d++)
+        for (int w = 0; w + 1 < SPILL_W; w++)
+            spill.quads += spill.k[d][w] + spill.k[d][w + 1] + spill.k[d + 1][w] + spill.k[d + 1][w + 1] > 0;
+    plat_log("stage light on the floor: %d pieces (%.1f ms)", spill.quads, (gfx_real_us() - t0) / 1000);
+}
+
+// (as the song loads: a hundred-odd lines dropped through the venue would be a hitch in it on a Vita)
+static void spill_warm(void)
+{
+    if (cfg.light_fx || cfg.no_crowd || !venue3d_disc(G.venue3d))
+        return;
+    float lo[3] = {1e9f, 1e9f, 1e9f}, hi[3] = {-1e9f, -1e9f, -1e9f};
+    for (int r = 0; r < 4; r++) {
+        float m[3];
+        cine_mark(r, m);
+        for (int c = 0; c < 3; c++)
+            lo[c] = fminf(lo[c], m[c]), hi[c] = fmaxf(hi[c], m[c]);
+    }
+    spill_find(lo, hi);
+}
+
+static void draw_spill(const Band3DDraw * cam, const float lo[3], const float hi[3])
+{
+    if (cfg.light_fx || old_fx() || vita_lite >= 1)
+        return;
+    if (spill.venue != G.venue3d)
+        spill_find(lo, hi);
+    if (!spill.quads)
+        return;
+    static float P[(SPILL_D - 1) * (SPILL_W - 1) * 4][3], UV[(SPILL_D - 1) * (SPILL_W - 1) * 4][2];
+    static uint32_t CO[(SPILL_D - 1) * (SPILL_W - 1) * 4];
+    double q = chart_quarters(G.chart, G.t);
+    float a = 0.22f + 0.2f * G.band_loud + 0.16f * G.band_loud * expf(-(float)(q - floor(q)) * 3.5f) + (G.sp_active ? 0.08f : 0);
+    // (no more light than a pale floor takes, whatever the colour, and Star Power's stays blue: near white, with the glow pass
+    // over it, a tiled floor burned out)
+    float tone[3] = {G.key_col[0], G.key_col[1], G.key_col[2]};
+    if (G.sp_active)
+        tone[0] = 0.22f, tone[1] = 0.45f, tone[2] = 1;
+    float lum = 0.3f * tone[0] + 0.6f * tone[1] + 0.1f * tone[2];
+    a = fminf(a, 0.15f / fmaxf(lum, 0.1f));
+#ifndef __vita__
+    if (getenv("GHV_SPILL"))
+        a *= (float)atof(getenv("GHV_SPILL"));      // tests: stronger, or 0
+#endif
+    int n = 0;
+    for (int d = 0; d + 1 < SPILL_D; d++)
+        for (int w = 0; w + 1 < SPILL_W; w++) {
+            static const int o[4][2] = {{0, 0}, {0, 1}, {1, 1}, {1, 0}};
+            float sum = 0, top = -1e9f, low = 1e9f;
+            for (int i = 0; i < 4; i++) {
+                float y = spill.at[d + o[i][0]][w + o[i][1]][1];
+                sum += spill.k[d + o[i][0]][w + o[i][1]];
+                top = fmaxf(top, y), low = fminf(low, y);
+            }
+            if (sum <= 0 || top - low > 1.2f)
+                continue;           // (over a step or a pit: it'd hang in the air)
+            for (int i = 0; i < 4; i++) {
+                int dd = d + o[i][0], ww = w + o[i][1];
+                memcpy(P[n * 4 + i], spill.at[dd][ww], 12);
+                UV[n * 4 + i][0] = UV[n * 4 + i][1] = 0;
+                CO[n * 4 + i] = col3(tone, a * spill.k[dd][ww]);
+            }
+            n++;
+        }
+    if (!n)
+        return;
+    gfx_blend(BLEND_ADD);
+    band3d_quads_glow(true);
+    band3d_quads(cam, NULL, (const float (*)[3])P, (const float (*)[2])UV, CO, n);
+    band3d_quads_glow(false);
+    gfx_blend(BLEND_ALPHA);
+}
+
 static void draw_crowd3d(double beat)
 {
     if (cfg.no_crowd || !G.venue3d || !res.crowd[0])
@@ -4613,7 +4771,7 @@ static void draw_crowd3d(double beat)
             band3d_begin(false);
             // (and they jump on the beat as the song gets loud and the crowd's won over: they only played their clips)
             float bounce = (0.35f + 0.65f * G.band_loud) * (mood == 3 ? 1.0f : mood == 2 ? 0.75f : mood == 1 ? 0.4f : 0.1f);
-            { int dc0_ = gfx_draw_calls(); wtcrowd_draw(&cam, G.t, beat, mood, tint, mid, bounce); crowd_lights(&cam); dc_tally(1, gfx_draw_calls() - dc0_); }
+            { int dc0_ = gfx_draw_calls(); draw_spill(&cam, lo, hi); wtcrowd_draw(&cam, G.t, beat, mood, tint, mid, bounce); crowd_lights(&cam); dc_tally(1, gfx_draw_calls() - dc0_); }
             band3d_end();
         }
         gfx_2d();
@@ -6610,6 +6768,10 @@ static void draw_band(double beat)
                 if (getenv("GHV_BANDTW") && night)
                     tw = (float)atof(getenv("GHV_BANDTW"));
 #endif
+                // the nearer the shot, the more of the follow spot's own white: a face filling the screen under a green show
+                // was a green face. Their size on the screen says how near (a wide shot: the room's light, as it was)
+                float close_up = old_fx() ? 0 : fmaxf(0, fminf(1, (m[2] * 1.8f - 380) / 600));
+                tw *= 1 - 0.45f * close_up;
                 float spot[3];
                 for (int c = 0; c < 3; c++)
                     spot[c] = lum * ((1 - tw) + tw * G.stage_col[c] / fmaxf(wash, 0.05f));
@@ -6652,7 +6814,7 @@ static void draw_band(double beat)
                     mk[1] += 1.3f;
                     ls_light_at(mk, rc, rd);
                     // followed, not snapped: a snapshot's blend is the show's own, a cut or a seek starts afresh
-                    float k = G.t - rig_t[r] > 0.5 || G.t < rig_t[r] ? 1 : 0.3f;
+                    float k = G.t - rig_t[r] > 0.5 || G.t < rig_t[r] ? 1 : ease(0.3f);
                     rig_t[r] = G.t;
                     float mx = 0;
                     for (int c = 0; c < 3; c++) {
@@ -6660,13 +6822,13 @@ static void draw_band(double beat)
                         rig_d[r][c] += (rd[c] - rig_d[r][c]) * k;
                         mx = fmaxf(mx, rig_c[r][c]);
                     }
-                    rig_lvl[r] = k >= 1 ? mx : rig_lvl[r] + (mx - rig_lvl[r]) * 0.01f;
+                    rig_lvl[r] = k >= 1 ? mx : rig_lvl[r] + (mx - rig_lvl[r]) * ease(0.01f);
                     if (mx > 0.02f) {
                         // brighter or darker than this spot usually is (a half stop either way at most), and the
                         // lamps' colour a third of the light: a face stays a face under a purple show
                         float rel = sqrtf(mx / fmaxf(rig_lvl[r], 0.05f));
                         rel = rel < 0.75f ? 0.75f : rel > 1.25f ? 1.25f : rel;
-                        float sat = 0.3f;
+                        float sat = 0.3f * (1 - 0.45f * close_up);
                         for (int c = 0; c < 3; c++) {
                             float hue = rig_c[r][c] / mx;
                             d3.top[c] *= rel * ((1 - sat) + sat * hue);
