@@ -43,7 +43,7 @@ int main(int argc, char ** argv)
 {
     bool verbose = argc > 1 && !strcmp(argv[1], "-v");
     int bad = 0, songs = 0;
-    double all_nps = 0, all_rep = 0;
+    double all_nps = 0, all_rep = 0, all_ch = 0;
     for (int a = verbose ? 2 : 1; a < argc; a++) {
         char path[1024];
         snprintf(path, sizeof(path), "%s/notes.vhc", argv[a]);
@@ -61,10 +61,11 @@ int main(int argc, char ** argv)
             ArcChart o;
             if (!arcade_make(c, diff, lanes == 4, true, s, ns, NULL, 0, &o))
                 continue;
-            int run = 1, reps = 0, worst_run = 1, keys = 0, spam = 0, under = 0, order = 0, lane = 0;
+            int run = 1, reps = 0, chords = 0, worst_run = 1, keys = 0, spam = 0, under = 0, order = 0, lane = 0;
             double busy = 0;
             for (int i = 0; i < o.count; i++) {
                 const Note * n = &o.notes[i], * p = n - 1;
+                chords += __builtin_popcount(n->frets) > 1;
                 lane += !n->frets || n->frets >> lanes;
                 for (int k = i - 1; k >= 0 && k > i - 24; k--)      // a held key pressed again
                     under += o.notes[k].len > 0 && (int64_t)o.notes[k].time + o.notes[k].len > n->time - 40000 && (o.notes[k].frets & n->frets);
@@ -89,16 +90,17 @@ int main(int argc, char ** argv)
                 bad++;
             }
             if (v == 3) {
-                songs++, all_nps += nps, all_rep += 100.0 * reps / o.count;
+                songs++, all_nps += nps, all_rep += 100.0 * reps / o.count, all_ch += 100.0 * chords / o.count;
                 if (verbose)
-                    printf("%-60.60s %5d notes %5.2f/s %4.1f%% repeats\n", name, o.count, nps, 100.0 * reps / o.count);
+                    printf("%-60.60s %5d notes %5.2f/s %4.1f%% repeats %4.1f%% chords\n", name, o.count, nps, 100.0 * reps / o.count,
+                           100.0 * chords / o.count);
             }
             free(o.notes), free(o.src), free(o.lead), free(o.sp);
         }
         free(s);
         chart_free(c);
     }
-    printf("arcade: %d songs at Expert, %.2f notes a second, %.1f%% repeats; %d broken\n", songs, songs ? all_nps / songs : 0,
-           songs ? all_rep / songs : 0, bad);
+    printf("arcade: %d songs at Expert, %.2f notes a second, %.1f%% repeats, %.1f%% chords; %d broken\n", songs, songs ? all_nps / songs : 0,
+           songs ? all_rep / songs : 0, songs ? all_ch / songs : 0, bad);
     return bad != 0;
 }

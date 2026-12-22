@@ -10639,6 +10639,10 @@ static void news_screen(void)
         go(S_TITLE);
 #endif
     static const char * const lines[] = {
+        "Vita: the venues should run much faster and the game use far less memory. The band was sent to the graphics chip again for every piece of clothing, nine megabytes a frame; it goes once now, and is animated about twice as fast. If you turned venues off, turn them back on.",
+        "Vita: made for slow memory cards. Songs load with far fewer reads of the card, and more of them are kept whole in memory while you play. Installing the VPK by hand once also gives the game about 100 MB more memory; updating from inside the game works as before.",
+        "Arcade has its chords back, where the whole band lands together: crashes, downbeats, the first hit after a break. Fast runs stay runs, and choruses are fuller than verses.",
+        "Controller setup: choosing menu buttons no longer takes lanes away in songs (L1 and R1 stopped playing). Setups you saved before work again as they are.",
         "ARCADE's charts are made anew. The part most worth playing leads, moving round the band as the song does, and one other part or the singing fills in under it. Fast riffs are tapping patterns across both hands instead of one key hammered, and the same riff is always the same pattern, so it can be learned.",
         "In Arcade, hold a long note with one hand and tap on with the other. Chords come only as fast as hands can play them. Every song, on every difficulty, in 4 and 5 lanes.",
         "The Classic menus: a bigger main menu, and the Tour in the same leather and lettering as the rest. The New menus mark your choice in one colour everywhere.",
@@ -12186,9 +12190,10 @@ static void controllers_screen(void)
         snprintf(t, sizeof(t), "%d of %d", st + 1, ct_count);
         font_draw(res.ui, t, SCREEN_W / 2, 238, 22, RGBA(200, 200, 200, 255), ALIGN_CENTER);
         // what's been set so far, a dot each
-        for (int b = 0; b < CB_COUNT; b++) {
-            float x = SCREEN_W / 2 - (CB_COUNT - 1) * 22 + b * 44;
-            gfx_rect(x - 12, 276, 24, 24, b < ct_step ? colour[b] : RGBA(60, 60, 60, 255));
+        for (int b = 0; b < ct_count; b++) {
+            float x = SCREEN_W / 2 - (ct_count - 1) * 20 + b * 40;
+            uint32_t c = ct_pad_mode && b >= 5 ? RGBA(230, 230, 230, 255) : colour[b];
+            gfx_rect(x - 12, 276, 24, 24, b < ct_step ? c : RGBA(60, 60, 60, 255));
         }
         font_draw(res.ui, touch_only || plat_ctrl_kind(ct_dev) == 3 ? "Not on this one? Tap SKIP." : "Not on this one? Triangle (S) skips it, Circle (Esc) stops.",
                   SCREEN_W / 2, 320, 20, RGBA(190, 190, 190, 255), ALIGN_CENTER);
@@ -12676,6 +12681,10 @@ int main(void)
             static double sum, worst;
             static int n, calls, calls_worst;
             int dc = gfx_draw_calls();
+            static long long cp, cp_worst;
+            long long cb = gfx_copy_bytes();
+            cp += cb;
+            cp_worst = cb > cp_worst ? cb : cp_worst;
             calls += dc;
             calls_worst = dc > calls_worst ? dc : calls_worst;
             clock_gettime(CLOCK_MONOTONIC, &prof_ts);
@@ -12688,6 +12697,8 @@ int main(void)
                 plat_log("profile: frame %.2f ms (worst %.2f), %d draw calls (worst %d), posing %d a frame, %.2f ms each, %d verts each",
                          sum / n / 1000, worst / 1000, calls / n, calls_worst, band3d_pose_n / n,
                          band3d_pose_n ? band3d_pose_us / band3d_pose_n / 1000 : 0, band3d_pose_n ? band3d_pose_verts / band3d_pose_n : 0);
+                plat_log("profile: the Vita's GL copies %.1f MB a frame (worst %.1f)", cp / 1048576.0 / n, cp_worst / 1048576.0);
+                cp = cp_worst = 0;
                 sum = worst = 0;
                 n = calls = calls_worst = 0;
                 band3d_pose_us = 0;

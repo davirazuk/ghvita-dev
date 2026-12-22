@@ -42,7 +42,12 @@ struct Decoder {
 // others were read was a gap in the music - or the song's clock stalling (the user: "storage speed related issues ...
 // the vita is running the game on a sd card"). 64 MB of them at most at once; past that, streamed as before
 #define MEM_BUDGET (64u << 20)
-#define MEM_MAX_FILE (24u << 20)
+#define MEM_MAX_FILE (48u << 20)
+#ifdef __vita__
+#define MEM_SPARE (22u << 20)   // left of the Vita's heap for everything else once a stem is in it: past that every
+#else                           // malloc of the song's came back empty, and the game went down
+#define MEM_SPARE 0
+#endif
 static volatile size_t mem_used;
 static bool mem_on;                     // a song's stems now (dec_whole); a preview, a length check: streamed
 
@@ -93,6 +98,16 @@ static bool mem_load(Decoder * d, const char * path)
     }
     fseek(f, 0, SEEK_SET);
     d->mem = malloc((size_t)n);
+    if (d->mem && MEM_SPARE) {
+        void * spare = malloc(MEM_SPARE);
+        if (!spare) {
+            free(d->mem);
+            d->mem = NULL;
+            plat_log("audio: %ld KB streamed, the heap is short", n / 1024);
+        }
+        free(spare);
+    }
+    setvbuf(f, NULL, _IONBF, 0);        // (straight into place: newlib's own buffer is a kilobyte)
     if (!d->mem || fread(d->mem, 1, (size_t)n, f) != (size_t)n) {
         free(d->mem);
         d->mem = NULL;
@@ -364,7 +379,14 @@ Decoder * dec_open(const char * path)
     }
     if (!ok && got >= 4 && !memcmp(magic, "OggS", 4)) {
         int err;
-        d->of = op_open_file(path, &err);
+        // (streamed: read from the card in long pieces, each seek between the stems is slow there)
+        OpusFileCallbacks cb;
+        FILE * sf = op_fopen(&cb, path, "rb");
+        if (sf)
+            setvbuf(sf, NULL, _IOFBF, 128 * 1024);
+        d->of = sf ? op_open_callbacks(sf, &cb, NULL, 0, &err) : NULL;
+        if (sf && !d->of)
+            cb.close(sf);
         if (d->of) {
             d->kind = K_OPUS;
             d->rate = 48000;

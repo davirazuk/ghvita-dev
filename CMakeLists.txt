@@ -91,6 +91,9 @@ if (VITA)
     foreach(f ${SYS_FILES})
         list(APPEND VPK_FILES FILE ${CMAKE_SOURCE_DIR}/vita/${f} ${f})
     endforeach()
+    # the extended memory (109 MB more for a game): in the package's param.sfo, so it takes installing the VPK once - an
+    # update from inside the game only brings the program and the assets, and runs with the memory it had
+    set(VITA_MKSFOEX_FLAGS "${VITA_MKSFOEX_FLAGS} -d ATTRIBUTE2=12")
     vita_create_vpk(GHVita.vpk ${VITA_TITLEID} eboot.bin
         VERSION ${VITA_VERSION}
         NAME ${VITA_APP_NAME}

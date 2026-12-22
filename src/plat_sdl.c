@@ -717,6 +717,34 @@ static float trig_amount(const Dev * dv, SDL_GameControllerAxis a)
     return SDL_GameControllerGetAxis(dv->gc, a) / 32767.0f;
 }
 
+// an ordinary pad's own lane inputs, in order: L2 L1 R1 R2 Triangle (5: Cross, Star Power)
+static float pad_native(const Dev * dv, int n)
+{
+    static const SDL_GameControllerButton b[6] = {SDL_CONTROLLER_BUTTON_INVALID, SDL_CONTROLLER_BUTTON_LEFTSHOULDER,
+                                                  SDL_CONTROLLER_BUTTON_RIGHTSHOULDER, SDL_CONTROLLER_BUTTON_INVALID,
+                                                  SDL_CONTROLLER_BUTTON_Y, SDL_CONTROLLER_BUTTON_A};
+    if (n == 0 || n == 3)       // (a quarter pull is a press: said as bind_amount's half)
+        return trig_amount(dv, n ? SDL_CONTROLLER_AXIS_TRIGGERRIGHT : SDL_CONTROLLER_AXIS_TRIGGERLEFT) * 2;
+    return SDL_GameControllerGetButton(dv->gc, b[n]) || ((dv->press_gc >> b[n]) & 1) ? 1 : 0;
+}
+
+// is this bind that same input
+static bool bind_is_native(const Dev * dv, const Bind * k, int n)
+{
+    static const SDL_GameControllerButton b[6] = {SDL_CONTROLLER_BUTTON_INVALID, SDL_CONTROLLER_BUTTON_LEFTSHOULDER,
+                                                  SDL_CONTROLLER_BUTTON_RIGHTSHOULDER, SDL_CONTROLLER_BUTTON_INVALID,
+                                                  SDL_CONTROLLER_BUTTON_Y, SDL_CONTROLLER_BUTTON_A};
+    if (!k->kind)
+        return false;
+    if (k->kind == 4)
+        return n != 0 && n != 3 && k->idx == (int)b[n];
+    SDL_GameControllerButtonBind g = n == 0 || n == 3
+        ? SDL_GameControllerGetBindForAxis(dv->gc, n ? SDL_CONTROLLER_AXIS_TRIGGERRIGHT : SDL_CONTROLLER_AXIS_TRIGGERLEFT)
+        : SDL_GameControllerGetBindForButton(dv->gc, b[n]);
+    return (k->kind == 1 && g.bindType == SDL_CONTROLLER_BINDTYPE_BUTTON && g.value.button == k->idx) ||
+           (k->kind == 3 && g.bindType == SDL_CONTROLLER_BINDTYPE_AXIS && g.value.axis == k->idx);
+}
+
 // a bound axis whose rest was caught at the wrong end: the end it really rests at, pressed toward the other
 static void bind_fix_rest(const Dev * d, Bind * b)
 {
@@ -925,10 +953,13 @@ void plat_pad_set(int dev, int lane, const char * what)
         memset(&devs[dev].pad_map[lane], 0, sizeof(devs[dev].pad_map[lane]));
         return;
     }
-    // A physical input belongs to one lane/action. If it was already assigned to another target, do not let
-    // that assignment silently add it to Yellow and Orange (or another pair) at the same time.
+    // A physical input belongs to one lane/action of the song, and to one of the menus: never two lanes at once. The
+    // song's and the menus' are apart, though (Start and Select are in both): L1 is Red in a song and L in a menu, and
+    // setting the menus' L took it off Red - after the whole set-up a pad was left with two lanes of five
+#define PAD_IN_SONG(t) ((t) < 5 || (t) >= 15)
+#define PAD_IN_MENU(t) ((t) >= 5 && (t) < 17)
     for (int old = 0; old < 19; old++) {
-        if (old == lane)
+        if (old == lane || !((PAD_IN_SONG(old) && PAD_IN_SONG(lane)) || (PAD_IN_MENU(old) && PAD_IN_MENU(lane))))
             continue;
         Bind * b = &devs[dev].pad_map[old];
         if (b->kind == next.kind && b->idx == next.idx &&
@@ -1760,8 +1791,12 @@ bool plat_poll(Pad * pad)
             bool any_map = false;
             for (int b = 0; b < 19; b++)
                 any_map |= dv->pad_map[b].kind != 0;
+            // (lanes set to the very buttons they have anyway are the pad's own: 4-Lane's order comes with them)
             for (int lane = 0; lane < 5; lane++)
-                lane_preset |= dv->pad_map[lane].kind != 0;
+                lane_preset |= dv->pad_map[lane].kind != 0 && !bind_is_native(dv, &dv->pad_map[lane], lane);
+            for (int t = 15; t < 19; t++)
+                for (int lane = 0; lane < 5; lane++)
+                    lane_preset |= bind_is_native(dv, &dv->pad_map[t], lane);      // (a lane's button given to Star Power)
             if (!any_map) {
                 dv->pad_bound = false;
                 pad_remap = false;
@@ -1775,13 +1810,27 @@ bool plat_poll(Pad * pad)
             // A remapped pad keeps its own lane buttons (isolated from the native defaults) and its mapped menu/Start/
             // Select controls. Any target the player skipped still answers to the pad's ordinary default in menus, so
             // a partial remap can never lock them out of the game.
-            if (lane_preset)
+            if (lane_preset && song_keys)
                 for (int lane = 0; lane < 5; lane++) {
                     Bind wb = dv->pad_map[lane];
-                    if (bind_amount(dv, &wb) > 0.5f)
+                    float on = 0;
+                    if (wb.kind == 4 && ((dv->press_gc >> wb.idx) & 1))
+                        on = 1;                 // (pressed and let go between two frames)
+                    else if (wb.kind)
+                        on = bind_amount(dv, &wb) * (wb.kind == 3 ? 2 : 1);    // (a trigger: a quarter pull, as ever)
+                    else {
+                        // a lane never set keeps its own button, unless that one was given to something else in the song
+                        bool taken = false;
+                        for (int t = 0; t < 19; t++)
+                            taken |= PAD_IN_SONG(t) && bind_is_native(dv, &dv->pad_map[t], lane);
+                        on = taken ? 0 : pad_native(dv, lane);
+                    }
+                    if (on > 0.5f)
                         tgt->key_frets |= (uint8_t)(1u << lane);
                 }
             for (int b = 5; b < 19; b++) {
+                if (song_keys && !PAD_IN_SONG(b))
+                    continue;           // (the menus' buttons are the menus': in a song they'd be a Vita's lanes)
                 Bind wb = dv->pad_map[b];
                 if (!wb.kind || bind_amount(dv, &wb) <= 0.5f)
                     continue;
@@ -1821,10 +1870,11 @@ bool plat_poll(Pad * pad)
                 // Song defaults that are not part of the 19 remap targets: Start, Select/Star Power, strum extras and
                 // the right stick's whammy. (Mapped controls above win; unmapped ones keep working.)
                 if (!dv->pad_map[15].kind && GB(START)) tgt->buttons |= BTN_START;
-                if (!dv->pad_map[16].kind) {
-                    if (GB(BACK)) tgt->buttons |= BTN_SELECT;
-                    if (dv->kind == 0 && GB(A)) tgt->buttons |= BTN_SELECT;
-                }
+                if (!dv->pad_map[16].kind && GB(BACK)) tgt->buttons |= BTN_SELECT;
+                bool cross = false;             // (Cross is Star Power too, whatever Select is, unless it's a lane)
+                for (int t = 0; t < 19; t++)
+                    cross |= PAD_IN_SONG(t) && bind_is_native(dv, &dv->pad_map[t], 5);
+                if (dv->kind == 0 && !cross && GB(A)) tgt->buttons |= BTN_SELECT;
                 if (dv->pad_map[17].kind == 0 && (GB(DPAD_UP) || ly < -20000 || (dv->press_gc >> SDL_CONTROLLER_BUTTON_DPAD_UP & 1)))
                     tgt->key_strum |= 8;
                 if (dv->pad_map[18].kind == 0 && (GB(DPAD_DOWN) || ly > 20000 || (dv->press_gc >> SDL_CONTROLLER_BUTTON_DPAD_DOWN & 1)))
@@ -1934,6 +1984,15 @@ bool plat_poll(Pad * pad)
         dv->press_gc = 0;
 #undef GB
 #undef GP
+    }
+    if (getenv("GHV_PADLOG")) {
+        // tests: what the controllers hold down, each change of it
+        static uint32_t was_b;
+        static int was_f = -1, was_s;
+        if (pad->buttons != was_b || pad->key_frets != was_f || pad->key_strum != was_s)
+            fprintf(stderr, "pad f%d song %d frets %02x strum %02x buttons %x\n", frame_number, song_keys, pad->key_frets,
+                    pad->key_strum, pad->buttons);
+        was_b = pad->buttons, was_f = pad->key_frets, was_s = pad->key_strum;
     }
     for (int i = 0; i < MAX_TOUCH; i++)
         if (fingers[i].down && pad->ntouch < MAX_TOUCH) {

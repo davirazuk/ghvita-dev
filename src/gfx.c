@@ -4,6 +4,7 @@
 #include <string.h>
 #ifdef __vita__
 #include <vitaGL.h>
+#include <malloc.h>
 #include <psp2/gxm.h>
 #elif defined(__ANDROID__) || defined(GHV_GLES)
 // a phone's OpenGL ES 1.1: the same fixed-function calls
@@ -42,6 +43,7 @@ static int quad_count;
 static Tex * current_tex;
 static Tex * white;
 static int current_blend = -1;
+static long long copy_bytes;    // (see gfx_copy_bytes)
 static int draw_calls;
 
 // ---------------------------------------------------------------------------------------- buffers the GPU keeps
@@ -129,6 +131,30 @@ unsigned gfx_vbo(const void * data, size_t bytes, bool index)
     if (glGetError() != GL_NO_ERROR) {
         // (refused - out of memory: a buffer that isn't there drew its triangles out of whatever was, the model
         // exploded into spikes) the part from main memory instead
+        vbo_del(1, &id);
+        return 0;
+    }
+    return id;
+}
+
+// a buffer written again every few frames (a rocker's pose): room for bytes, nothing in it yet
+unsigned gfx_vbo_stream(size_t bytes)
+{
+    if (!bytes || !vbo_ready())
+        return 0;
+#ifdef __vita__
+    if (vglMemFree(VGL_MEM_ALL) < bytes + (12u << 20))
+        return 0;
+#endif
+    GLuint id = 0;
+    glGetError();
+    vbo_gen(1, &id);
+    if (!id)
+        return 0;
+    vbo_bind(GL_ARRAY_BUFFER, id);
+    vbo_data(GL_ARRAY_BUFFER, (ptrdiff_t)bytes, NULL, GL_DYNAMIC_DRAW);
+    vbo_bind(GL_ARRAY_BUFFER, 0);
+    if (glGetError() != GL_NO_ERROR) {
         vbo_del(1, &id);
         return 0;
     }
@@ -331,6 +357,15 @@ static const char * tex_from;           // (GHV_TEXLOG: which file the next pict
 long long gfx_tex_bytes(void) { return tex_bytes; }
 
 // the GPU's memory still free, in MB (the Vita's; -1 where nobody counts it)
+int gfx_heap_used_mb(void)
+{
+#ifdef __vita__
+    return (int)(mallinfo().uordblks >> 20);
+#else
+    return -1;
+#endif
+}
+
 int gfx_gpu_free_mb(void)
 {
 #ifdef __vita__
@@ -1652,9 +1687,35 @@ void gfx_flush(void)
     glTexCoordPointer(2, GL_FLOAT, sizeof(Vtx), &verts[0].u);
     glColorPointer(4, GL_UNSIGNED_BYTE, sizeof(Vtx), &verts[0].c);
     glDrawElements(GL_TRIANGLES, quad_count * 6, GL_UNSIGNED_SHORT, indices);
+#ifndef __vita__
+    copy_bytes += quad_count * (4 * 20 + 12);
+#endif
     quad_count = 0;
     draw_calls++;
 }
+
+// tests (GHV_PROFILE): what the Vita's GL copies for a frame's draws: every array that isn't in a buffer, from its start
+// to the draw's highest corner, each draw again (vitaGL's pool for it is 10.7 MB a frame)
+long long gfx_copy_bytes(void)
+{
+    long long b = copy_bytes;
+    copy_bytes = 0;
+    return b;
+}
+#ifndef __vita__
+static void copy_count(const uint16_t * idx, int n, int stride, bool idx_too)
+{
+    static int on = -1;
+    if (on < 0)
+        on = getenv("GHV_PROFILE") != NULL;
+    if (!on)
+        return;
+    int top = 0;
+    for (int i = 0; stride && i < n; i++)
+        top = idx[i] > top ? idx[i] : top;
+    copy_bytes += (long long)(top + 1) * stride + (idx_too ? n * 2 : 0);
+}
+#endif
 
 int gfx_draw_calls(void)
 {
@@ -1943,6 +2004,9 @@ void gfx_mesh(Tex * t, const float * xyz, const float * uv, int uv_stride, const
     }
 #endif
     glDrawElements(GL_TRIANGLES, n, GL_UNSIGNED_SHORT, idx);
+#ifndef __vita__
+    copy_count(idx, n, 12 + uv_stride + 4, true);
+#endif
     draw_calls++;
 #ifndef __vita__
     fl_mesh++;
@@ -1983,6 +2047,14 @@ void gfx_mesh_cull(int which)
 void gfx_mesh_vbo(const float mv[16], Tex * t, unsigned xyz_b, const float * xyz, unsigned uv_b, const float * uv,
                   int uv_stride, unsigned col_b, const uint32_t * col, unsigned idx_b, const uint16_t * idx, int n)
 {
+    gfx_mesh_vbo_at(mv, t, xyz_b, xyz, uv_b, uv, uv_stride, col_b, col, 0, idx_b, idx, n);
+}
+
+// the same, the places and colours starting at the first-th vertex of their buffers (the pointers are there already)
+void gfx_mesh_vbo_at(const float mv[16], Tex * t, unsigned xyz_b, const float * xyz, unsigned uv_b, const float * uv,
+                     int uv_stride, unsigned col_b, const uint32_t * col, size_t first, unsigned idx_b,
+                     const uint16_t * idx, int n)
+{
     if (!(xyz_b | uv_b | col_b | idx_b) || !vbo_ready()) {
         gfx_mesh_xf(mv, t, xyz, uv, uv_stride, col, idx, n);
         return;
@@ -2000,15 +2072,18 @@ void gfx_mesh_vbo(const float mv[16], Tex * t, unsigned xyz_b, const float * xyz
     glLoadMatrixf(mv);
     glBindTexture(GL_TEXTURE_2D, (t ? t : white)->id);
     vbo_bind(GL_ARRAY_BUFFER, xyz_b);
-    glVertexPointer(3, GL_FLOAT, 12, xyz_b ? NULL : xyz);
+    glVertexPointer(3, GL_FLOAT, 12, xyz_b ? (const void *)(first * 12) : (const void *)xyz);
     vbo_bind(GL_ARRAY_BUFFER, uv_b);
     glTexCoordPointer(2, GL_FLOAT, uv_stride, uv_b ? NULL : uv);
     vbo_bind(GL_ARRAY_BUFFER, col_b);
-    glColorPointer(4, GL_UNSIGNED_BYTE, 4, col_b ? NULL : col);
+    glColorPointer(4, GL_UNSIGNED_BYTE, 4, col_b ? (const void *)(first * 4) : (const void *)col);
     vbo_bind(GL_ARRAY_BUFFER, 0);
     vbo_bind(GL_ELEMENT_ARRAY_BUFFER, idx_b);
     glDrawElements(GL_TRIANGLES, n, GL_UNSIGNED_SHORT, idx_b ? NULL : idx);
     vbo_bind(GL_ELEMENT_ARRAY_BUFFER, 0);
+#ifndef __vita__
+    copy_count(idx, n, (xyz_b ? 0 : 12) + (uv_b ? 0 : uv_stride) + (col_b ? 0 : 4), !idx_b);
+#endif
     draw_calls++;
 #ifndef __vita__
     fl_mesh++;

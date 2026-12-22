@@ -19,6 +19,15 @@
 #include <stdlib.h>
 #include <string.h>
 #include <zlib.h>
+#include <pthread.h>
+#ifdef __vita__
+#include <psp2/io/fcntl.h>
+#else
+#include <fcntl.h>
+#ifndef _WIN32
+#include <unistd.h>
+#endif
+#endif
 #if defined(__vita__) || defined(GHV_BAKEFS_TEST)
 #define BAKEFS_ON 1
 #endif
@@ -211,8 +220,63 @@ int bakefs_list(const char * dir, void (*fn)(const char * name, void * user), vo
 
 // ------------------------------------------------------------------------------------------------- the streams
 #ifdef BAKEFS_ON
+// Each pack opened once and read from where asked, straight into the reader's own memory. Every file opened the 380 MB
+// pack again and came through two streams of newlib's 1 KB: twenty thousand small reads a song's loading, on an SD card
+// (the user: "the vita runs the game on" a slow one)
+static int pack_fd[2] = {-1, -1};
+static pthread_mutex_t pack_lock = PTHREAD_MUTEX_INITIALIZER;
+
+static int raw_open(const char * p)
+{
+#ifdef __vita__
+    return sceIoOpen(p, SCE_O_RDONLY, 0);
+#else
+    return open(p, O_RDONLY);
+#endif
+}
+
+static int raw_pread(int fd, void * to, int n, long at)
+{
+#ifdef __vita__
+    return sceIoPread(fd, to, (SceSize)n, at);
+#else
+    return (int)pread(fd, to, (size_t)n, at);
+#endif
+}
+
+// n bytes of a pack from at: how many came, -1 none could be read. A handle that stopped working (the Vita slept: files
+// left open don't come back) is opened again
+static int pack_read(int pack, void * to, int n, long at)
+{
+    int got = 0;
+    for (int tries = 0; got < n;) {
+        pthread_mutex_lock(&pack_lock);
+        if (pack_fd[pack] < 0)
+            pack_fd[pack] = raw_open(bake_path[pack]);
+        int fd = pack_fd[pack];
+        pthread_mutex_unlock(&pack_lock);
+        int r = fd < 0 ? -1 : raw_pread(fd, (char *)to + got, n - got, at + got);
+        if (r > 0) {
+            got += r;
+            continue;
+        }
+        if (r == 0)
+            break;
+        // (left open, not closed: another thread may be reading with it)
+        pthread_mutex_lock(&pack_lock);
+        if (pack_fd[pack] == fd)
+            pack_fd[pack] = -1;
+        pthread_mutex_unlock(&pack_lock);
+        if (++tries >= 3)
+            return got ? got : -1;
+        plat_log("bakefs: reading pack %d again (%x)", pack, (unsigned)r);
+        plat_sleep_us(20000);
+    }
+    return got;
+}
+
 typedef struct {
-    FILE * f;                   // the bake (a stored file), or NULL
+    int pack;                   // the bake it's in (a stored file)
     uint8_t * mem;              // the inflated bytes (a zlib one)
     long base, size, pos;
 } Stream;
@@ -228,9 +292,9 @@ static int s_read(void * c, char * buf, int n)
     if (s->mem)
         memcpy(buf, s->mem + s->pos, (size_t)n);
     else {
-        if (fseek(s->f, s->base + s->pos, SEEK_SET) != 0)
+        n = pack_read(s->pack, buf, n, s->base + s->pos);
+        if (n < 0)
             return -1;
-        n = (int)fread(buf, 1, (size_t)n, s->f);
     }
     s->pos += n;
     return n;
@@ -248,8 +312,6 @@ static long s_seek_to(Stream * s, long off, int whence)
 static int s_close(void * c)
 {
     Stream * s = c;
-    if (s->f)
-        fclose(s->f);
     free(s->mem);
     free(s);
     return 0;
@@ -280,21 +342,13 @@ FILE * bakefs_open(const char * rel)
         return NULL;
     s->size = e->size;
     s->base = e->off;
-    if (e->clen == e->size) {
-        s->f = __real_fopen(bake_path[e->pack], "rb");
-        if (!s->f) {
-            free(s);
-            return NULL;
-        }
-    } else {
-        FILE * f = __real_fopen(bake_path[e->pack], "rb");
+    s->pack = e->pack;
+    if (e->clen != e->size) {
         uint8_t * comp = malloc(e->clen ? e->clen : 1);
         s->mem = malloc(e->size ? e->size : 1);
         unsigned long out = e->size;
-        bool ok = f && comp && s->mem && fseek(f, e->off, SEEK_SET) == 0 && fread(comp, 1, e->clen, f) == e->clen &&
+        bool ok = comp && s->mem && pack_read(e->pack, comp, (int)e->clen, e->off) == (int)e->clen &&
                   uncompress(s->mem, &out, comp, e->clen) == Z_OK && out == e->size;
-        if (f)
-            fclose(f);
         free(comp);
         if (!ok) {
             plat_log("bakefs: %s won't inflate", rel);
@@ -311,6 +365,8 @@ FILE * bakefs_open(const char * rel)
 #endif
     if (!f)
         s_close(s);
+    else if (!s->mem)           // (big reads of the card, not a kilobyte at a time)
+        setvbuf(f, NULL, _IOFBF, e->size < 4096 ? 4096 : e->size > 65536 ? 65536 : (size_t)e->size);
     return f;
 }
 

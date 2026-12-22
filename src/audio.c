@@ -1097,7 +1097,14 @@ Sound * sound_load(const char * path)
     if (total <= 0)
         total = AUDIO_RATE * 10;
     Sound * s = calloc(1, sizeof(Sound));
-    s->pcm = malloc((total + 16) * 2 * sizeof(int16_t));
+    if (s)
+        s->pcm = malloc((total + 16) * 2 * sizeof(int16_t));
+    if (!s || !s->pcm) {        // no memory: the sound left out, not the game taken down
+        plat_log("audio: no memory for %s", path);
+        free(s);
+        dec_close(d);
+        return NULL;
+    }
     for (;;) {
         int room = (int)(total + 16 - s->frames);
         if (room <= 0)

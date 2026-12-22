@@ -79,6 +79,12 @@ struct Band3D {
     float * pose[2];
     uint32_t * col[2];
     int posed_lod[2];
+    // the pose shown, in buffers the GPU reads: written once a posing, whatever number of draws use it (vitaGL copied
+    // the whole body again for every picture on it, 9 MB a frame for the four and past its pool). Five by turns:
+    // vitaGL makes a new one if the one written was drawn from within four frames
+    unsigned st_xyz[5], st_col[5];
+    int st_cap, st_at;          // vertices each holds (-1: none to be had); the one shown
+    bool st_dirty;
     // foot lock: each foot's place last pose (planted or not), and the whole body's shift that keeps a planted one still
     float fl_prev[2][3], fl_off[3], fl_lo;     // (fl_lo: the last pose's lowest point, 1e9 none yet)
     float fl_dy;                // down onto the floor: a capture standing up on something (fl_up: since when, 0 down)
@@ -966,6 +972,15 @@ static void free_groups(B3Mesh * mesh)
     gfx_vbo_free(mesh->vb_uv_all);
     mesh->grp = NULL, mesh->pgrp = NULL, mesh->uv_all = NULL;
     mesh->ngrp = 0, mesh->vb_uv_all = 0;
+}
+
+static void pose_stream_free(Band3D * m)
+{
+    for (int i = 0; i < 5; i++) {
+        gfx_vbo_free(m->st_xyz[i]);
+        gfx_vbo_free(m->st_col[i]);
+        m->st_xyz[i] = m->st_col[i] = 0;
+    }
 }
 
 static void free_mesh(B3Mesh * mesh)
@@ -1948,6 +1963,7 @@ void band3d_free(Band3D * m)
         free(m->pose[i]);
         free(m->col[i]);
     }
+    pose_stream_free(m);
     free(m);
 }
 
@@ -2236,8 +2252,29 @@ static void upper_life(float (*M)[12], int nbones, const bool * still, const flo
     }
 }
 
+// Posing four vertices at a time (NEON on the Vita, where one at a time was the band's whole cost): GCC's and clang's own
+// vectors, so the PC runs and tests the same code (GHV_NOSIMD: one at a time, as before)
+#if (defined(__GNUC__) || defined(__clang__)) && !defined(__EMSCRIPTEN__)
+#define POSE_SIMD 1
+typedef float V4 __attribute__((vector_size(16)));
+typedef float V4u __attribute__((vector_size(16), aligned(4), may_alias));
+typedef int32_t I4 __attribute__((vector_size(16)));
+#if defined(__clang__)
+#define V4SH(a, b, i, j, k, l) __builtin_shufflevector(a, b, i, j, k, l)
+#else
+#define V4SH(a, b, i, j, k, l) __builtin_shuffle(a, b, (I4){i, j, k, l})
+#endif
+static inline V4 v4s(float f) { return (V4){f, f, f, f}; }
+static inline V4 v4max(V4 a, V4 b) { I4 m = (I4)(a > b); return (V4)((m & (I4)a) | (~m & (I4)b)); }
+static inline V4 v4min(V4 a, V4 b) { I4 m = (I4)(a < b); return (V4)((m & (I4)a) | (~m & (I4)b)); }
+
+#endif
+
 typedef struct {
     float M[256][12], LS[256][12];
+#ifdef POSE_SIMD
+    V4 T[256][4];               // M by columns, for pose_part4
+#endif
     uint8_t layered[256];
 } Scratch;
 static Scratch scratch_main, scratch_worker[2];    // pose_model runs on three threads: each its own
@@ -3266,6 +3303,94 @@ static void strum_grip(Band3D * m, const Band3DDraw * d, float (*M)[12])
         }
     }
 }
+
+#ifdef POSE_SIMD
+typedef struct {
+    V4 L[3], L2[3], E[3], Bk[3], H[3], bot[3], span[3], rimc[3], sidec[3];
+    V4 fill, lift, hemi, hemi1, side_k, spec, rim_any, rim_any1;
+    bool back, shine;
+    uint32_t ta;
+} PoseLight;
+
+// one part; T: each bone's matrix by columns. *lo the lowest point so far, fby the feet's (NULL: not wanted)
+static void pose_part4(const B3Vert * v, int vc, const V4 (*T)[4], float nscale, const PoseLight * q, float * o,
+                       uint32_t * col, float * lo, float * fby)
+{
+    const V4 zero = v4s(0), one = v4s(1), top = v4s(255), cell = v4s(CELL_H), half = v4s(0.5f), ns = v4s(nscale);
+    V4 low = v4s(*lo);
+    for (int i = 0; i < vc; i += 4, v += 4, o += 12, col += 4) {
+        const int n = vc - i < 4 ? vc - i : 4;
+        V4 P[4], N[4];
+#ifdef __arm__
+        __builtin_prefetch(v + 8);
+        __builtin_prefetch((const char *)(v + 8) + 64);
+#endif
+        for (int k = 0; k < 4; k++) {
+            if (k >= n) {
+                P[k] = P[n - 1], N[k] = N[n - 1];
+                continue;
+            }
+            const B3Vert * w = v + k;
+            const V4 p = *(const V4u *)w->p, m = *(const V4u *)w->n;    // (n's fourth: the texture place, unused)
+            const V4 * R = T[w->j[0]];
+            V4 a = R[0] * V4SH(p, p, 0, 0, 0, 0) + R[1] * V4SH(p, p, 1, 1, 1, 1) + R[2] * V4SH(p, p, 2, 2, 2, 2) + R[3];
+            if (w->w[1]) {
+                const V4 * Q = T[w->j[1]];
+                float w1 = w->w[1] * (1 / 255.0f), w2 = w->w[2] * (1 / 255.0f);
+                a = a * v4s(1 - w1 - w2) + v4s(w1) * (Q[0] * V4SH(p, p, 0, 0, 0, 0) + Q[1] * V4SH(p, p, 1, 1, 1, 1) + Q[2] * V4SH(p, p, 2, 2, 2, 2) + Q[3]);
+                if (w->w[2]) {
+                    const V4 * U = T[w->j[2]];
+                    a += v4s(w2) * (U[0] * V4SH(p, p, 0, 0, 0, 0) + U[1] * V4SH(p, p, 1, 1, 1, 1) + U[2] * V4SH(p, p, 2, 2, 2, 2) + U[3]);
+                }
+            }
+            P[k] = a;
+            N[k] = R[0] * V4SH(m, m, 0, 0, 0, 0) + R[1] * V4SH(m, m, 1, 1, 1, 1) + R[2] * V4SH(m, m, 2, 2, 2, 2);
+        }
+        for (int k = 0; k < n; k++)
+            *(V4u *)(o + k * 3) = P[k];
+        // by component: x of the four, y of the four, z of the four
+        V4 a = V4SH(N[0], N[1], 0, 4, 1, 5), b = V4SH(N[2], N[3], 0, 4, 1, 5);
+        V4 nx = V4SH(a, b, 0, 1, 4, 5) * ns, ny = V4SH(a, b, 2, 3, 6, 7) * ns;
+        V4 nz = V4SH(V4SH(N[0], N[1], 2, 6, 2, 6), V4SH(N[2], N[3], 2, 6, 2, 6), 0, 1, 4, 5) * ns;
+        V4 y = V4SH(V4SH(P[0], P[1], 1, 5, 1, 5), V4SH(P[2], P[3], 1, 5, 1, 5), 0, 1, 4, 5);
+        low = v4min(low, y);
+        if (fby)
+            for (int k = 0; k < n; k++) {
+                int jb = v[k].j[0], sd = jb == 17 || jb == 25 ? 0 : jb == 20 || jb == 26 ? 1 : -1;
+                if (sd >= 0 && o[k * 3 + 1] < fby[sd])
+                    fby[sd] = o[k * 3 + 1];
+            }
+        V4 nl = half + nx * q->L[0] + ny * q->L[1] + nz * q->L[2];
+        V4 lit = (q->fill + q->lift * nl * nl) * (q->hemi1 + q->hemi * ny);
+        V4 n2 = v4max(nx * q->L2[0] + ny * q->L2[1] + nz * q->L2[2], zero);
+        V4 side = n2 * n2 * q->side_k;
+        V4 ed = nx * q->E[0] + ny * q->E[1] + nz * q->E[2];
+        ed = one - v4max(ed, -ed);
+        V4 e2 = ed * ed, rim = e2 * e2 * ed;
+        if (q->back)
+            rim *= q->rim_any + q->rim_any1 * v4min(v4max(nx * q->Bk[0] + ny * q->Bk[1] + nz * q->Bk[2], zero), one);
+        if (q->shine) {
+            V4 h = v4max(nx * q->H[0] + ny * q->H[1] + nz * q->H[2], zero);
+            h *= h, h *= h, h *= h, h *= h;
+            lit += q->spec * h;
+        }
+        V4 g = v4min(v4max(y, zero), cell);
+        I4 c[3];
+        for (int k = 0; k < 3; k++) {
+            V4 e = lit * (q->bot[k] + q->span[k] * g) + rim * q->rimc[k] + side * q->sidec[k];
+            c[k] = __builtin_convertvector(v4min(v4max(e, zero), top), I4);
+        }
+        I4 rgb = c[0] | c[1] << 8 | c[2] << 16;
+        for (int k = 0; k < n; k++) {
+            uint32_t wa = v[k].w[3];
+            col[k] = (uint32_t)rgb[k] | (wa == 255 ? q->ta : q->ta * wa / 255) << 24;
+        }
+    }
+    for (int k = 0; k < 4; k++)
+        if (low[k] < *lo)
+            *lo = low[k];
+}
+#endif
 
 static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch * sc);
 
@@ -4977,7 +5102,55 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
     float fl_lo = 1e9f, fsy[2] = {1e9f, 1e9f};
     float fsx[2] = {0, 0}, fsz[2] = {0, 0};
     int fsn[2] = {0, 0};
-    for (int pi = 0; pi < mesh->nparts; pi++) {
+    int from = 0;
+#ifdef POSE_SIMD
+#ifndef __vita__
+    float * chk_p = NULL, chk_lo[3] = {0, 0, 0};
+    uint32_t * chk_c = NULL;
+#endif
+    static int nosimd = -1;
+    if (nosimd < 0) {
+#ifndef __vita__
+        nosimd = getenv("GHV_NOSIMD") != NULL;
+#else
+        nosimd = 0;
+#endif
+    }
+    if (!nosimd && !(fl && !fl_bones)) {
+        V4 (*T)[4] = sc->T;
+        for (int b = 0; b < m->nbones && b < 256; b++)
+            for (int k = 0; k < 4; k++)
+                T[b][k] = (V4){M[b][k], M[b][4 + k], M[b][8 + k], 0};
+        PoseLight q;
+        for (int k = 0; k < 3; k++) {
+            q.L[k] = v4s(L[k]), q.L2[k] = v4s(L2[k]), q.E[k] = v4s(E[k]), q.Bk[k] = v4s(Bk[k]), q.H[k] = v4s(H[k]);
+            q.bot[k] = v4s(bot[k]), q.span[k] = v4s(span[k]), q.rimc[k] = v4s(rimc[k]), q.sidec[k] = v4s(sidec[k]);
+        }
+        q.fill = v4s(fill), q.lift = v4s(lift), q.hemi = v4s(hemi_k), q.hemi1 = v4s(1 - hemi_k), q.side_k = v4s(side_k);
+        q.spec = v4s(spec), q.rim_any = v4s(rim_any), q.rim_any1 = v4s(1 - rim_any);
+        q.back = rim_any < 1, q.shine = spec > 0, q.ta = ta;
+        for (; from < mesh->nparts; from++) {
+            const B3Part * p = &mesh->parts[from];
+            pose_part4(p->v, p->vc, (const V4 (*)[4])T, nscale, &q, o, col, &fl_lo, fl_bones ? fby : NULL);
+            o += (size_t)p->vc * 3, col += p->vc;
+        }
+#ifndef __vita__
+        // tests: posed again one at a time, the two set side by side (GHV_SIMDCHK)
+        static int chk = -1;
+        if (chk < 0)
+            chk = getenv("GHV_SIMDCHK") != NULL;
+        if (chk) {
+            chk_p = malloc((size_t)mesh->total_v * 12), chk_c = malloc((size_t)mesh->total_v * 4);
+            memcpy(chk_p, m->pose[buf], (size_t)mesh->total_v * 12);
+            memcpy(chk_c, m->col[buf], (size_t)mesh->total_v * 4);
+            chk_lo[0] = fl_lo, chk_lo[1] = fby[0], chk_lo[2] = fby[1];
+            fl_lo = fby[0] = fby[1] = 1e9f;
+            from = 0, o = m->pose[buf], col = m->col[buf];
+        }
+#endif
+    }
+#endif
+    for (int pi = from; pi < mesh->nparts; pi++) {
         const B3Part * p = &mesh->parts[pi];
         const B3Vert * v = p->v;
         for (int i = 0; i < p->vc; i++, v++, o += 3, col++) {
@@ -5053,6 +5226,22 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
             *col = ri | gi << 8 | bi << 16 | (v->w[3] == 255 ? ta : ta * v->w[3] / 255) << 24;
         }
     }
+#if defined(POSE_SIMD) && !defined(__vita__)
+    if (chk_p) {
+        float dp = 0;
+        int dc = 0;
+        for (int i = 0; i < mesh->total_v * 3; i++)
+            dp = fmaxf(dp, fabsf(chk_p[i] - m->pose[buf][i]));
+        for (int i = 0; i < mesh->total_v * 4; i++) {
+            int e = abs((int)((uint8_t *)chk_c)[i] - (int)((uint8_t *)m->col[buf])[i]);
+            dc = e > dc ? e : dc;
+        }
+        fprintf(stderr, "simdchk %s verts %d place %.7f colour %d lowest %.7f %.7f %.7f\n", m->name, mesh->total_v, dp, dc,
+                fl ? fabsf(chk_lo[0] - fl_lo) : 0, fabsf(chk_lo[1] - fby[0]), fabsf(chk_lo[2] - fby[1]));
+        free(chk_p);
+        free(chk_c);
+    }
+#endif
     m->posed_lod[buf] = lod;
     if (fl) {
         // Foot lock. World Tour's loops wander and each frame is brought back over the member's mark: a planted foot
@@ -5785,6 +5974,34 @@ void band3d_quality(int stride, bool far_body)
     far_only = far_body;
 }
 
+static void pose_stream(Band3D * m, int nv)
+{
+    if (!m->st_cap) {
+        int cap = m->lod[0].total_v > m->lod[1].total_v ? m->lod[0].total_v : m->lod[1].total_v;
+        bool ok = cap > 0;
+        for (int i = 0; i < 5 && ok; i++) {
+            m->st_xyz[i] = gfx_vbo_stream((size_t)cap * 12);
+            m->st_col[i] = gfx_vbo_stream((size_t)cap * 4);
+            ok = m->st_xyz[i] && m->st_col[i];
+        }
+        if (!ok)
+            pose_stream_free(m);
+        m->st_cap = ok ? cap : -1;
+        m->st_dirty = true;
+    }
+    if (m->st_cap <= 0 || !m->st_dirty)
+        return;
+    if (nv > m->st_cap) {       // (a model given more vertices since: from main memory, as before)
+        pose_stream_free(m);
+        m->st_cap = -1;
+        return;
+    }
+    m->st_dirty = false;
+    m->st_at = (m->st_at + 1) % 5;
+    gfx_vbo_update(m->st_xyz[m->st_at], m->pose[m->front], (size_t)nv * 12);
+    gfx_vbo_update(m->st_col[m->st_at], m->col[m->front], (size_t)nv * 4);
+}
+
 void band3d_draw(Band3D * m, const Band3DDraw * d)
 {
     if (!m)
@@ -5792,7 +6009,7 @@ void band3d_draw(Band3D * m, const Band3DDraw * d)
     if (!m->pose[0]) {
         int cap = m->lod[0].total_v > m->lod[1].total_v ? m->lod[0].total_v : m->lod[1].total_v;
         for (int i = 0; i < 2; i++) {
-            m->pose[i] = malloc((size_t)cap * 12);
+            m->pose[i] = malloc((size_t)cap * 12 + 16);    // (the last vertex is written four floats wide)
             m->col[i] = malloc((size_t)cap * 4);
         }
     }
@@ -5808,6 +6025,7 @@ void band3d_draw(Band3D * m, const Band3DDraw * d)
     if (!reuse_pose && m->job >= 0 && __atomic_load_n(&jobs[m->job].state, __ATOMIC_ACQUIRE) == 2) {
         m->front ^= 1;
         m->posed = true;
+        m->st_dirty = true;
         __atomic_store_n(&jobs[m->job].state, 0, __ATOMIC_RELEASE);
     }
     ((Band3DDraw *)d)->stamp = plat_now_us() / 1e6;
@@ -5815,10 +6033,12 @@ void band3d_draw(Band3D * m, const Band3DDraw * d)
     // the browser has no worker threads: posed here, each frame (GHV_POSE_MAIN: a PC test build posing the same way)
     pose_model(m, d, m->front, &scratch_main);
     m->posed = true;
+    m->st_dirty = true;
 #endif
     if (!m->posed) {
         pose_model(m, d, m->front, &scratch_main);      // the first time: now, here
         m->posed = true;
+        m->st_dirty = true;
     }
 #if !defined(__EMSCRIPTEN__) && !defined(GHV_POSE_MAIN)
     if (m->job < 0)
@@ -5844,6 +6064,8 @@ void band3d_draw(Band3D * m, const Band3DDraw * d)
     camera(d, true, mv, CW);
     B3Mesh * mesh = &m->lod[m->posed_lod[m->front]];
     size_t at = 0;
+    pose_stream(m, mesh->total_v);
+    const unsigned sx = m->st_cap > 0 ? m->st_xyz[m->st_at] : 0, sc = m->st_cap > 0 ? m->st_col[m->st_at] : 0;
     static int nogroup = -1;
 #ifndef __vita__
     if (nogroup < 0)
@@ -5863,7 +6085,7 @@ void band3d_draw(Band3D * m, const Band3DDraw * d)
     }
     for (int g = 0; grouped && g < mesh->ngrp; g++) {
         const B3Group * G = &mesh->grp[g];
-        gfx_mesh_vbo(mv, G->tex, 0, m->pose[m->front], mesh->vb_uv_all, mesh->uv_all, 8, 0, m->col[m->front], G->vb_idx, G->idx, G->n);
+        gfx_mesh_vbo_at(mv, G->tex, sx, m->pose[m->front], mesh->vb_uv_all, mesh->uv_all, 8, sc, m->col[m->front], 0, G->vb_idx, G->idx, G->n);
     }
     for (int pi = 0; !grouped && pi < mesh->nparts; pi++) {
         B3Part * p = &mesh->parts[pi];
@@ -5888,7 +6110,7 @@ void band3d_draw(Band3D * m, const Band3DDraw * d)
                     m->posed_lod[m->front], pi, p->vc, p->tc, lo[0], lo[1], lo[2], hi[0], hi[1], hi[2]);
         }
 #endif
-        gfx_mesh_vbo(mv, p->tex, 0, m->pose[m->front] + at * 3, p->vb_uv, p->uv, 8, 0, m->col[m->front] + at, p->vb_idx, p->idx, p->tc * 3);
+        gfx_mesh_vbo_at(mv, p->tex, sx, m->pose[m->front] + at * 3, p->vb_uv, p->uv, 8, sc, m->col[m->front] + at, at, p->vb_idx, p->idx, p->tc * 3);
         at += (size_t)p->vc;
     }
     if (!d->far) {
@@ -5907,13 +6129,13 @@ void band3d_draw(Band3D * m, const Band3DDraw * d)
                         m->posed_lod[m->front], pi, p->vc);
 #endif
             if (whole || p->soft == SOFT_ALL)
-                gfx_mesh_vbo(mv, p->tex, 0, m->pose[m->front] + at * 3, p->vb_uv, p->uv, 8, 0, m->col[m->front] + at, p->vb_idx, p->idx, p->tc * 3);
+                gfx_mesh_vbo_at(mv, p->tex, sx, m->pose[m->front] + at * 3, p->vb_uv, p->uv, 8, sc, m->col[m->front] + at, at, p->vb_idx, p->idx, p->tc * 3);
             else if (p->soft == SOFT_SOME) {
                 if (!p->svb_tried) {
                     p->svb_tried = true;
                     p->vb_sidx = gfx_vbo(p->sidx, (size_t)p->stc * 6, true);
                 }
-                gfx_mesh_vbo(mv, p->tex, 0, m->pose[m->front] + at * 3, p->vb_uv, p->uv, 8, 0, m->col[m->front] + at, p->vb_sidx, p->sidx, p->stc * 3);
+                gfx_mesh_vbo_at(mv, p->tex, sx, m->pose[m->front] + at * 3, p->vb_uv, p->uv, 8, sc, m->col[m->front] + at, at, p->vb_sidx, p->sidx, p->stc * 3);
             }
             at += (size_t)p->vc;
         }

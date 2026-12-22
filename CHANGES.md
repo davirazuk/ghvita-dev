@@ -2,6 +2,15 @@
 
 Every change to the standalone game and to the port workspace is listed here, newest first.
 
+## 2026-12-22 — Vita memory and speed, slow cards, Arcade chords, controller setup
+- Vita: each band member's pose is uploaded once and shared by all its draws (9 MB copied a frame before, 0.3 MB now;
+  vitaGL's pool for it is 10.7 MB a frame). Posing works on four vertices at a time, about twice as fast on a PC.
+- Vita: vitaGL's pool 32 to 12 MB, the heap 96 to 112 MB, 22 MB of it kept free when songs are read into memory, missing
+  checks on sound memory added, memory use in the log every 20 s. The VPK asks for the extended memory (needs one install).
+- Slow cards: the art pack is opened once and read in large pieces; streamed songs are read 128 KB at a time.
+- Arcade: chords back where the band lands together.
+- Controllers: menu buttons and song lanes no longer take each other's inputs.
+
 ## 2026-12-22 — Classic menus and the band's hands
 - Classic main menu: a bigger list, each description inside its own wedge, the header's stray bars gone.
 - Classic has its own Tour: every Tour screen in the leather, ribbon and lettering of the other Classic menus.

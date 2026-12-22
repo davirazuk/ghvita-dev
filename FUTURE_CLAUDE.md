@@ -3078,4 +3078,22 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
 - Test with a COPY of ~/GHVita/disc: the bundled band has none of these clips and shows nothing wrong.
   GHV_ARMGAP=1 prints the gaps, GHV_JITLOG=1 the flicks, GHV_NOMOMENTS=1 makes two runs comparable; GHV_NOARMREACH=1 and
   GHV_FITWRIST=1 put the old ways back.
-- Controllers: the remap was read over and driven no further; no pad was pressed.
+- Controllers: see the next entry for the remap (its real cause was found there).
+## 2026-12-22 (Vita memory and frame rate; Arcade chords; remap)
+- The user: the Vita crashes in songs even with venues off, 20-30 fps with them on, and runs from a slow SD card. Venues must
+  stay ON. Not proven on hardware: no Vita, log or crash dump was at hand. Ask for ux0:data/ghvita/log.txt, log_prev.txt
+  and ux0:data/psp2core-*. The log has "memory:" lines every 20 s of a song now. (The card's update.txt holds a token.)
+- vitaGL copies every array that isn't in a buffer, from its start to the draw's highest index, for EVERY draw, into a pool
+  (a third of vglSetCircularPoolSize a frame); past that it allocates graphics memory mid-frame. GHV_PROFILE=1 prints
+  "the Vita's GL copies N MB a frame": it was 9 (worst 12), now 0.3. Keep it under 2. pose_stream in band3d.c: five
+  buffers by turns, because vitaGL reallocates a buffer written within 4 frames of its last use.
+- pose_part4: 4 vertices at a time with GCC/clang vectors, same code on PC and Vita. GHV_SIMDCHK=1 compares with the old
+  loop (0 difference in place, 1/255 in colour), GHV_NOSIMD=1 is the old loop. Change both together.
+- Heap 112 MB; mem_load keeps 22 MB spare. ATTRIBUTE2=12 is in param.sfo, which in-app updates do NOT replace: it takes a
+  VPK install, and the game must run without it.
+- bakefs: one handle a pack with pread, reopened when it fails (the Vita's sleep kills open files).
+- Arcade: the user loves 1115's Arcade and wanted chords kept in. pick_chords in arcade.c, about 21% of notes at Expert.
+- Remap: the wizard's menu inputs took the same inputs off the lanes. Conflicts count only within songs or within menus
+  now (plat_pad_set), and old presets with missing lanes fall back to the default button. GHV_PADLOG=1.
+- ASKED FOR NEXT: menus (phone too), then highway/notes/HUD, venue lighting and effects, animation and models; the singer
+  sometimes grips the air instead of the mic and stand. Never at the cost of frame rate.

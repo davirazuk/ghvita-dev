@@ -14417,6 +14417,14 @@ void game_draw(void)
         static int n;
         int64_t now = plat_now_us();
         static int crawl;               // frames over 120 ms in a row
+#ifdef __vita__
+        static int64_t mem_us;          // (what a crash's log is read for: the memory as the song goes)
+        if (now - mem_us > 20000000) {
+            mem_us = now;
+            plat_log("memory: %.0f s, heap %d of 112 MB used, GPU %d MB free, extras level %d", G.t, gfx_heap_used_mb(),
+                     gfx_gpu_free_mb(), vita_lite);
+        }
+#endif
         if (G.t < 0.5)
             vita_lite = 0, sum_us = 0, n = 0, crawl = 0;
         else if (last_us && now - last_us < 1000000 && !G.paused) {

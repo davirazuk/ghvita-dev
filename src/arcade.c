@@ -38,6 +38,7 @@ typedef struct {
     uint8_t want;           // the lanes it asks for
     uint8_t got;
     uint8_t avoid;          // keys it can't have: one about to be held, or only just let go
+    uint8_t add;            // a chord made of it: 1 + the lane the band's hit with it is on
     bool fill;
 } Out;
 
@@ -45,6 +46,7 @@ typedef struct {
 static const int64_t GAP[4] = {260000, 170000, 100000, 62000};      // between two notes, at least
 static const int64_t CHORD_GAP[4] = {0, 500000, 300000, 230000};    // between two chords
 static const int64_t REST_FILL[4] = {0, 1000000, 420000, 330000};   // a rest this long is another part's to fill
+static const float CHORDS[4] = {0, 0, 0.14f, 0.21f};                // the share of the notes that are chords, about
 static const float DENSE[4] = {0, 0, 5.5f, 8.5f};                   // the companion fills up to this many a second
 
 static int bits(unsigned v)
@@ -292,7 +294,7 @@ static int count_clear(const List * L, int from, const Line * l, int k, int64_t 
 }
 
 static void add_bars(const Chart * c, List * L, const Line * l, int lead, int64_t a, int64_t b, int64_t beat_us, int diff,
-                     bool holds)
+                     bool holds, float loud)
 {
     int from = L->n;
     int64_t gap = GAP[diff];
@@ -351,7 +353,7 @@ static void add_bars(const Chart * c, List * L, const Line * l, int lead, int64_
         all = n > all ? n : all;
     }
     float band = all / secs * (diff >= 3 ? 1.45f : 0.85f);
-    float aim = band < DENSE[diff] ? band : DENSE[diff];
+    float aim = (band < DENSE[diff] ? band : DENSE[diff]) * (0.90f + 0.22f * loud);     // (a verse breathes, a chorus is full)
     int room_for = (int)(aim * secs + 0.5f) - (L->n - from);
     if (room_for < 2)
         return;
@@ -402,6 +404,100 @@ static void add_bars(const Chart * c, List * L, const Line * l, int lead, int64_
                 room_for -= n;
         }
     }
+}
+
+// ---- 3. chords ----
+
+// Where the band lands together: the crash, the downbeat, two parts on one hit, the first note after a rest. Each of the
+// lead's notes is scored by what's under it, and the song's best are chords, about CHORDS of its notes. By score, not by
+// turns: a riff that comes back has its chords in the same places
+static bool pick_chords(List * L, const Line * l, const Part * const * parts, const int64_t * bar, const float * loud, int nbar,
+                        int diff)
+{
+    Out * o = L->o;
+    int n = L->n;
+    float * sc = malloc(sizeof(float) * (size_t)n);
+    if (!sc)
+        return false;
+    int64_t near = diff >= 3 ? 82000 : 150000;
+    int at = 0, own = 0;
+    for (int i = 0; i < n; i++) {
+        sc[i] = -9;
+        int64_t t = o[i].e.time, before = i ? t - o[i - 1].e.time : 4000000, after = i + 1 < n ? o[i + 1].e.time - t : 4000000;
+        while (at + 1 < nbar && bar[at + 1] <= t)
+            at++;
+        if (bits(o[i].e.frets) > 1) {
+            own++;
+            continue;
+        }
+        if (o[i].fill || before < near || after < near)
+            continue;
+        float s = loud[at], with = 0;
+        int lane = -1;
+        for (int k = 0; k < KN; k++) {
+            if (k == o[i].k || !l[k].n)
+                continue;
+            int e = first_at(&l[k], t - 12000);
+            if (e >= l[k].n || l[k].e[e].time > t + 12000)
+                continue;
+            const Ev * h = &l[k].e[e];
+            if (k == K_DRUMS)
+                s += h->accent == 2 ? 3 : h->accent == 1 ? 1.2f : h->tom ? 1 : h->frets == 1 ? 0.6f : 0.1f;
+            else
+                with += 0.9f;
+            if (lane < 0 || (k == K_DRUMS && h->accent))
+                lane = lane_of(h->frets);
+        }
+        s += with > 1.8f ? 1.8f : with;
+        s += o[i].slot == 0 ? (o[i].beat == 0 ? 1.7f : 1.0f) : o[i].slot == 2 ? 0.2f : -0.8f;
+        s += before >= 450000 ? 0.8f : 0;
+        s += o[i].e.len >= 400000 ? 0.6f : 0;
+        if (o[i].e.accent == 2)
+            s += 2.5f;                                  // (the drums lead: their own crash)
+        if (o[i].k < K_VOX && in_solo(parts[o[i].k], t - 60000, t + 60000))
+            s -= 1.2f;                                  // (a solo is a line)
+        if (before < 108000 || after < 108000)
+            s -= 0.7f;                                  // (inside a quick run: only the big ones)
+        sc[i] = s;
+        o[i].add = (uint8_t)(1 + (lane < 0 ? 4 - lane_of(o[i].e.frets) : lane));
+    }
+    // the lowest score that keeps to the share
+    float take = 1e9f;
+    for (float th = 6; th > 2.35f; th -= 0.3f) {
+        int made = 0;
+        int64_t last = -((int64_t)1 << 60);
+        for (int i = 0; i < n; i++) {
+            if (bits(o[i].e.frets) > 1)
+                last = o[i].e.time;
+            else if (sc[i] >= th && o[i].e.time - last >= CHORD_GAP[diff])
+                made++, last = o[i].e.time;
+        }
+        if (own + made > CHORDS[diff] * n && take < 1e8f)
+            break;
+        take = th;
+    }
+    int64_t last = -((int64_t)1 << 60);
+    for (int i = 0; i < n; i++) {
+        int64_t t = o[i].e.time;
+        if (bits(o[i].e.frets) > 1) {
+            last = t, o[i].add = 0;
+            continue;
+        }
+        bool yes = sc[i] >= take;
+        // in a fast run, one a beat or so: the hands come back to the run between
+        int64_t before = i ? t - o[i - 1].e.time : 4000000, after = i + 1 < n ? o[i + 1].e.time - t : 4000000;
+        int64_t gap = before < 170000 || after < 170000 ? CHORD_GAP[diff] * 9 / 5 : CHORD_GAP[diff];
+        if (t - last < gap)
+            yes = false;
+        for (int j = i + 1; yes && j < n && o[j].e.time - t < gap; j++)
+            yes = bits(o[j].e.frets) == 1 && sc[j] <= sc[i] + 0.4f;     // (a bigger hit is coming: that one)
+        if (yes)
+            last = t;
+        else
+            o[i].add = 0;
+    }
+    free(sc);
+    return true;
 }
 
 // ---- 4. lanes ----
@@ -490,7 +586,7 @@ static void ask_lanes(List * L)
     }
 }
 
-enum { CANDS = 8 };
+enum { CANDS = 12 };
 
 static int candidates(const Out * o, bool four, uint8_t * m)
 {
@@ -517,6 +613,17 @@ static int candidates(const Out * o, bool four, uint8_t * m)
                 continue;
             m[n++] = (uint8_t)(1 << x | 1 << y);
         }
+        // and a note a hand, any of them; one made here may go back to the line's own note where nothing fits
+        static const uint8_t split[4] = {1 | 8, 1 | 16, 2 | 8, 2 | 16};
+        for (int k = 0; k < 4; k++) {
+            bool had = false;
+            for (int j = 0; j < n; j++)
+                had |= m[j] == split[k];
+            if (!had)
+                m[n++] = split[k];
+        }
+        if (o->add)
+            m[n++] = (uint8_t)(1 << a), m[n++] = (uint8_t)(1 << b);
     }
     return n;
 }
@@ -548,6 +655,8 @@ static float step_cost(const Out * o, int i, uint8_t m, uint8_t p, uint8_t q)
     // what the line asks for
     float d = fabsf(middle(m) - middle(x->want));
     c += d * (x->fill ? 0.55f : 1.0f) + (m != x->want ? 0.25f : 0);
+    if (x->add && bits(m) == 1)
+        c += 6;
     if (i < 1)
         return c;
     int64_t g1 = x->e.time - o[i - 1].e.time;
@@ -690,6 +799,7 @@ bool arcade_make(const Chart * c, int diff, bool four, bool holds, const ArcSung
     bool ok = false;
     List L = {0};
     int64_t * bar = NULL;
+    float * loud = NULL;
     uint8_t * lead = NULL;
     for (int k = 0; k < K_VOX; k++) {
         parts[k] = chart_part(c, k_part[k], diff);
@@ -732,9 +842,10 @@ bool arcade_make(const Chart * c, int diff, bool four, bool holds, const ArcSung
         goto done;
     bar = malloc(sizeof(int64_t) * (size_t)(nbar + 1));
     lead = calloc((size_t)nbar, 1);
+    loud = calloc((size_t)nbar, sizeof(float));
     L.cap = total + 1;
     L.o = malloc(sizeof(Out) * (size_t)(L.cap + 1));
-    if (!bar || !lead || !L.o)
+    if (!bar || !lead || !loud || !L.o)
         goto done;
     nbar = 0;
     for (int b = 0; b < c->beat_count; b++)
@@ -759,6 +870,23 @@ bool arcade_make(const Chart * c, int diff, bool four, bool holds, const ArcSung
         }
         l[k].rate = used && secs > 0 ? n / secs : 0;
     }
+    // how full the band is in each bar, 0 to 1 against the song's own fullest (over three bars: a section, not a fill)
+    {
+        float top = 0.5f;
+        for (int b = 0; b < nbar; b++) {
+            int a = b > 0 ? b - 1 : 0, z = b + 2 < nbar ? b + 2 : nbar;
+            float v = 0;
+            for (int k = 0; k < KN; k++)
+                if (l[k].n)
+                    v += first_at(&l[k], bar[z]) - first_at(&l[k], bar[a]);
+            loud[b] = v / ((bar[z] - bar[a]) / 1e6f + 0.1f);
+            top = loud[b] > top ? loud[b] : top;
+        }
+        for (int b = 0; b < nbar; b++) {
+            float v = loud[b] / (top * 0.85f);
+            loud[b] = v > 1 ? 1 : v;
+        }
+    }
     if (!pick_leads(c, l, parts, bar, nbar, diff, lead))
         goto done;
     // two bars at a time, the lead's stretch permitting: long enough for a companion's rhythm to settle
@@ -769,7 +897,8 @@ bool arcade_make(const Chart * c, int diff, bool four, bool holds, const ArcSung
         int beats = 0;
         for (int q = 0; q < c->beat_count; q++)
             beats += c->beats[q].time - 25000 >= bar[b] && c->beats[q].time - 25000 < bar[e];
-        add_bars(c, &L, l, lead[b], bar[b], bar[e], beats ? (bar[e] - bar[b]) / beats : 500000, diff, holds);
+        add_bars(c, &L, l, lead[b], bar[b], bar[e], beats ? (bar[e] - bar[b]) / beats : 500000, diff, holds,
+                 loud[b]);
         b = e;
     }
     // room between notes: too close and the companion's goes first. A blur no hands keep up (past 15 a second, a dozen
@@ -806,17 +935,6 @@ bool arcade_make(const Chart * c, int diff, bool four, bool holds, const ArcSung
         int64_t before = i ? o->e.time - L.o[i - 1].e.time : 4000000;
         int64_t after = i + 1 < L.n ? L.o[i + 1].e.time - o->e.time : 4000000;
         int n = bits(o->e.frets);
-        // the crash (and, where the lead's slow, the snare) under the lead's own note: an accent, a note a hand
-        if (n == 1 && !o->fill && o->k != K_DRUMS && diff >= 2 && l[K_DRUMS].n && before >= 180000 && after >= 150000) {
-            int d = first_at(&l[K_DRUMS], o->e.time - 12000);
-            const Ev * h = d < l[K_DRUMS].n && l[K_DRUMS].e[d].time < o->e.time + 12000 ? &l[K_DRUMS].e[d] : NULL;
-            if (h && (h->accent == 2 || (h->accent == 1 && before >= 260000 && after >= 240000)) &&
-                o->e.time - last_chord >= CHORD_GAP[diff] * 3 / 2) {
-                int f = lane_of(o->e.frets);
-                o->e.frets |= (uint8_t)(1 << (f < 2 ? f + 3 : f > 2 ? f - 3 : h->accent == 2 ? 4 : 0));
-                n = 2;
-            }
-        }
         if (n > 1) {
             bool keep = diff > 0 && o->e.time - last_chord >= CHORD_GAP[diff] && before >= (diff >= 3 ? 125000 : 140000) &&
                         after >= (diff >= 3 ? 125000 : 140000);
@@ -837,6 +955,8 @@ bool arcade_make(const Chart * c, int diff, bool four, bool holds, const ArcSung
             }
         }
     }
+    if (diff >= 2 && !pick_chords(&L, l, parts, bar, loud, nbar, diff))
+        goto done;
     for (int i = 0; i + 1 < L.n; i++) {
         Out * o = &L.o[i];
         if (!o->e.len)
@@ -859,14 +979,26 @@ bool arcade_make(const Chart * c, int diff, bool four, bool holds, const ArcSung
             o->e.beats = (uint16_t)(o->e.beats * (double)len / o->e.len);
             o->e.len = (uint64_t)len;
         }
+        if (j > i + 1 && o->e.len)
+            o->add = 0;                                 // (one key held, the other hand's free)
         // nothing under a hold is held itself, and nothing under it is a chord
         for (int q = i + 1; q < L.n && L.o[q].e.time < o->e.time + (int64_t)o->e.len; q++) {
-            L.o[q].e.len = 0, L.o[q].e.beats = 0;
+            L.o[q].e.len = 0, L.o[q].e.beats = 0, L.o[q].add = 0;
             if (bits(L.o[q].e.frets) > 1)
                 L.o[q].e.frets = (uint8_t)(1 << top_of(L.o[q].e.frets));
         }
     }
     ask_lanes(&L);
+    // the chords' second notes, on the hand the line isn't on: after the line has its lanes, so a chug goes on through them
+    for (int i = 0; i < L.n; i++)
+        if (L.o[i].add) {
+            int f = lane_of(L.o[i].want), x = L.o[i].add - 1;
+            if (f == 2)
+                x = x == 2 ? (L.o[i].beat & 1 ? 1 : 3) : x;
+            else if (x == 2 || (x < 2) == (f < 2))
+                x = x == 2 ? (f < 2 ? 3 : 1) : 4 - x;
+            L.o[i].want |= (uint8_t)(1 << x);
+        }
     if (!lay_lanes(&L, four))
         goto done;
     out->notes = calloc((size_t)L.n + 1, sizeof(Note));
@@ -910,6 +1042,6 @@ bool arcade_make(const Chart * c, int diff, bool four, bool holds, const ArcSung
 done:
     for (int k = 0; k < KN; k++)
         free(l[k].e);
-    free(L.o), free(bar), free(lead);
+    free(L.o), free(bar), free(lead), free(loud);
     return ok;
 }

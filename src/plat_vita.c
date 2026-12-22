@@ -41,7 +41,7 @@ long long plat_free_bytes(void)
 #define DATA_DIR "ux0:data/ghvita/"
 #define AUDIO_GRAIN 512
 
-unsigned int _newlib_heap_size_user = 96 * 1024 * 1024;
+unsigned int _newlib_heap_size_user = 112 * 1024 * 1024;     // (the 16 MB more: from vitaGL's pool, below)
 
 static int64_t start_us;
 
@@ -75,6 +75,9 @@ void plat_init(void)
 
     // 2x MSAA keeps the highway's far lines and the gem rims from crawling
     sceKernelChangeThreadCpuAffinityMask(sceKernelGetThreadId(), 0x10000);      // core 0: the game's own
+    // What a frame's draws copy: vitaGL keeps 32 MB for it, three frames' worth. The band's poses go in buffers of their
+    // own now (band3d.c, pose_stream) and a frame copies half a megabyte at most
+    vglSetCircularPoolSize(12 * 1024 * 1024);
     vglInitExtended(0, SCREEN_W, SCREEN_H, 8 * 1024 * 1024, SCE_GXM_MULTISAMPLE_2X);
     vglSetupRuntimeShaderCompiler(SHARK_OPT_UNSAFE, SHARK_ENABLE, SHARK_ENABLE, SHARK_ENABLE);
     vglWaitVblankStart(GL_TRUE);
