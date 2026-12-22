@@ -6656,6 +6656,16 @@ Venue3D * venue3d_load(const char * zone)
                 memset(p->idx, 0, ib);
         }
 #endif
+        // castle's stage floor: its picture is all but white (245 of 255; no other venue has a big one like it), and under the
+        // doubled light the whole stage was one blank white shape, a third of the picture in some shots. Lit less, its
+        // stones and the lamps' colours show
+        float pale = strncmp(tex, "91badf69", 8) == 0 ? 0.55f : 1;
+#ifndef __vita__
+        if (getenv("GHV_PALE") && pale < 1)
+            pale = (float)atof(getenv("GHV_PALE"));         // tests (1: as before)
+#endif
+        for (int k = 0; k < p->vc * 3 && pale < 1; k++)
+            p->light[k] = (uint8_t)(p->light[k] * pale);
         if (tex[0]) {
             int flags = TEX_MIPMAP | (c[2] ? TEX_REPEAT : 0) | TEX_COMPRESS;
             long blob = 8 + (long)tn * 36;
