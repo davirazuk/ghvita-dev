@@ -39,6 +39,8 @@ typedef struct {
     uint8_t got;
     uint8_t avoid;          // keys it can't have: one about to be held, or only just let go
     uint8_t add;            // a chord made of it: 1 + the lane the band's hit with it is on
+    uint8_t lean;           // the lanes the same riff had where it first came (0: none, or not solved yet)
+    int twin;               // that note of it (itself: a first time)
     bool fill;
 } Out;
 
@@ -48,6 +50,8 @@ static const int64_t CHORD_GAP[4] = {0, 500000, 300000, 230000};    // between t
 static const int64_t REST_FILL[4] = {0, 1000000, 420000, 330000};   // a rest this long is another part's to fill
 static const float CHORDS[4] = {0, 0, 0.14f, 0.21f};                // the share of the notes that are chords, about
 static const float DENSE[4] = {0, 0, 5.5f, 8.5f};                   // the companion fills up to this many a second
+
+static const float LEAN = 3.5f;                                     // how much a riff keeps to its first time's lanes
 
 static int bits(unsigned v)
 {
@@ -406,6 +410,63 @@ static void add_bars(const Chart * c, List * L, const Line * l, int lead, int64_
     }
 }
 
+// ---- riffs that come back ----
+
+// Bars note for note the same (the part, the frets, the places to 12 ms) are one riff: each note told which it is of the
+// riff's first time. Its chords and lanes then follow that first time's - learnt once, it's known (chords alone had made
+// it worse: the same riff wholly the same in 62% of its bars, from 69.5%)
+static void find_twins(List * L, const int64_t * bar, int nbar)
+{
+    enum { HASH = 4096 };
+    Out * o = L->o;
+    for (int i = 0; i < L->n; i++)
+        o[i].twin = i, o[i].lean = 0;
+    int * from = malloc(sizeof(int) * (size_t)(nbar + 1)), * chain = malloc(sizeof(int) * (size_t)(nbar + 1));
+    int * head = malloc(sizeof(int) * HASH);
+    if (!from || !chain || !head) {
+        free(from), free(chain), free(head);            // (no memory: every bar its own)
+        return;
+    }
+    for (int i = 0; i < HASH; i++)
+        head[i] = -1;
+    int at = 0;
+    for (int b = 0; b <= nbar; b++) {
+        while (at < L->n && b < nbar && o[at].e.time < bar[b])
+            at++;
+        from[b] = b < nbar ? at : L->n;
+    }
+    for (int b = 0; b < nbar; b++) {
+        int n = from[b + 1] - from[b];
+        if (n < 3)
+            continue;
+        uint32_t h = 2166136261u;
+        for (int i = 0; i < n; i++) {
+            const Out * x = &o[from[b] + i];
+            h = (h ^ (uint32_t)(x->e.frets | x->k << 5 | x->fill << 8)) * 16777619u;
+        }
+        h = (h ^ (uint32_t)n) % HASH;
+        int c = head[h];
+        for (; c >= 0; c = chain[c]) {
+            if (from[c + 1] - from[c] != n)
+                continue;
+            bool same = true;
+            for (int i = 0; same && i < n; i++) {
+                const Out * x = &o[from[b] + i], * y = &o[from[c] + i];
+                int64_t d = (x->e.time - bar[b]) - (y->e.time - bar[c]);
+                same = d > -12000 && d < 12000 && x->k == y->k && x->fill == y->fill && x->e.frets == y->e.frets;
+            }
+            if (same)
+                break;
+        }
+        if (c >= 0)
+            for (int i = 0; i < n; i++)
+                o[from[b] + i].twin = from[c] + i;
+        else
+            chain[b] = head[h], head[h] = b;            // (first times only: every twin is of a first)
+    }
+    free(from), free(chain), free(head);
+}
+
 // ---- 3. chords ----
 
 // Where the band lands together: the crash, the downbeat, two parts on one hit, the first note after a rest. Each of the
@@ -460,6 +521,20 @@ static bool pick_chords(List * L, const Line * l, const Part * const * parts, co
             s -= 0.7f;                                  // (inside a quick run: only the big ones)
         sc[i] = s;
         o[i].add = (uint8_t)(1 + (lane < 0 ? 4 - lane_of(o[i].e.frets) : lane));
+    }
+    // the same riff, the same chords: scored together, by the middle of its times
+    float * sum = calloc((size_t)n * 2, sizeof(float));
+    if (sum) {
+        for (int i = 0; i < n; i++)
+            if (sc[i] > -9)
+                sum[o[i].twin * 2] += sc[i], sum[o[i].twin * 2 + 1] += 1;
+        for (int i = 0; i < n; i++)
+            if (sc[i] > -9) {
+                sc[i] = sum[o[i].twin * 2] / sum[o[i].twin * 2 + 1];
+                if (o[o[i].twin].add)
+                    o[i].add = o[o[i].twin].add;
+            }
+        free(sum);
     }
     // the lowest score that keeps to the share
     float take = 1e9f;
@@ -657,6 +732,8 @@ static float step_cost(const Out * o, int i, uint8_t m, uint8_t p, uint8_t q)
     c += d * (x->fill ? 0.55f : 1.0f) + (m != x->want ? 0.25f : 0);
     if (x->add && bits(m) == 1)
         c += 6;
+    if (x->lean && m != x->lean)
+        c += LEAN;                                      // (a riff come back: as it was, where hands can)
     if (i < 1)
         return c;
     int64_t g1 = x->e.time - o[i - 1].e.time;
@@ -926,6 +1003,7 @@ bool arcade_make(const Chart * c, int diff, bool four, bool holds, const ArcSung
     L.n = w;
     if (L.n < 8)
         goto done;
+    find_twins(&L, bar, nbar);
     // ---- 3. chords, sustains ----
     int hint = 0;
     int64_t last_chord = -((int64_t)1 << 60);
@@ -999,8 +1077,34 @@ bool arcade_make(const Chart * c, int diff, bool four, bool holds, const ArcSung
                 x = x == 2 ? (f < 2 ? 3 : 1) : 4 - x;
             L.o[i].want |= (uint8_t)(1 << x);
         }
-    if (!lay_lanes(&L, four))
-        goto done;
+    // the lanes, twice: the second time with every riff that came back leaning to what its first time was given
+    {
+        uint8_t * want = malloc((size_t)L.n);
+        int back = 0;
+        for (int i = 0; want && i < L.n; i++)
+            want[i] = L.o[i].want;
+        if (!lay_lanes(&L, four)) {
+            free(want);
+            goto done;
+        }
+        for (int i = 0; want && i < L.n; i++) {
+            int t = L.o[i].twin;
+            if (t != i && bits(L.o[t].got) == bits(want[i]))
+                L.o[i].lean = L.o[t].got, back++;
+        }
+        if (back) {
+            for (int i = 0; i < L.n; i++) {
+                if (L.o[i].twin == i)
+                    L.o[i].lean = L.o[i].got;           // (the first time itself stays put)
+                L.o[i].want = want[i], L.o[i].avoid = 0;
+            }
+            if (!lay_lanes(&L, four)) {
+                free(want);
+                goto done;
+            }
+        }
+        free(want);
+    }
     out->notes = calloc((size_t)L.n + 1, sizeof(Note));
     out->src = calloc((size_t)L.n + 1, 1);
     out->lead = calloc((size_t)L.n + 1, 1);

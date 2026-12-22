@@ -3109,3 +3109,6 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
   None of this is measured on a real Vita; ask for its log.txt before claiming a frame rate.
 - Band culling (band3d_cull, set only round the song's band3d_draw: menus never cull). GHV_CULLLOG=1 prints each member's
   skip and how many skipped vertices were in the picture (must be 0); GHV_NOBANDCULL=1 the old way.
+- Arcade riffs (arcade.c find_twins, LEAN): returning bars keep their lanes. The chords added after 1115 had made them less
+  alike (69.5% -> 62%); now 76%. Any new rule that looks at a note's surroundings (loudness, neighbours) can break this:
+  measure the share of identical bars that come out identical, as well as arcade_test.

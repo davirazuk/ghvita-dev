@@ -2,6 +2,10 @@
 
 Every change to the standalone game and to the port workspace is listed here, newest first.
 
+## 2026-12-22 — Arcade: a riff that comes back is the same riff
+- Bars note for note the same share their chords' scores, and the lanes are solved twice, the second time leaning to the lanes
+  the riff first had. Wholly the same: 62% of returning bars -> 76% (1115: 69.5%). Notes a second, chords, repeats as before.
+
 ## 2026-12-22 — Band members out of the shot aren't drawn
 - A member wholly outside the picture is posed but neither copied nor drawn: 9-17 fewer draws a frame on average (wide shots,
   the worst frames, are as before). 12,155 skips checked vertex by vertex: none was in the picture.
