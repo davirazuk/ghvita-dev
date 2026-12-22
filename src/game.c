@@ -281,6 +281,7 @@ static struct {
                                 // it every frame when a static, and the main close shot's pull-back was lost each frame)
     float cam_push;             // metres the close shot's lens is pulled back along its line, out of the one it's on
     float live_chest[4][3];     // each member's chest as last drawn (stage space): a moment walks them off their mark
+    float live_ends[4][2][3];   // and their head and hips (a cut to them is aimed from these)
     double live_t[4];           // (when: G.t, -1e9 none yet)
     float live_yaw[4];          // and which way they face (the drawing's yaw)
     // the venue's own camera shots (a venue imported from the player's disc), and the one a close shot is on (-1 none)
@@ -291,7 +292,7 @@ static struct {
     bool wt, wt_built, wtv_ok;
     WtView wtv;
     float wt_aim[3];                    // the framed member's bone now (the stage's axes; 0 0 0: not yet seen)
-    bool wt_aimed;
+    bool wt_aimed, wt_guess;            // (guess: aimed from where they were last drawn, a new shot's first frame)
     float wt_pivot[3];                  // a point on the lens's axis at their depth: what the drawing turns round
     float wt_eye[3];
     Tex * venue_blur;                   // the venue out of focus, behind a close shot (when it has no model)
@@ -2938,6 +2939,39 @@ static void member_now(int r, float out[3])
     }
 }
 
+#ifndef __vita__
+static bool old_cut_aim(void)
+{
+    static int old = -1;
+    if (old < 0)
+        old = getenv("GHV_OLDCUTAIM") != NULL;      // tests: a cut's first frame as it was
+    return old;
+}
+#else
+#define old_cut_aim() false
+#endif
+
+// A cut to one of World Tour's shots: aimed at once at the bone it's locked to. It's found as they're drawn, which is after
+// the camera's set, so every such shot's first frame looked down the line stored with it instead: a wall, a corner of the
+// room, for a sixtieth of a second at each cut
+static void wt_aim_cut(void)
+{
+    G.wt_aimed = G.wt_guess = false;
+    int r = G.wtv.a.look, b = G.wtv.a.bone;
+    if (r < 0 || r > 3 || old_cut_aim())
+        return;
+    int part = b == 3 ? 2 : b == 1 ? 1 : 0;
+    if (G.live_t[r] > G.t - 2 && G.live_t[r] <= G.t + 0.5)
+        memcpy(G.wt_aim, part == 1 ? G.live_chest[r] : G.live_ends[r][part / 2], 12);
+    else {
+        static const float high[2][3] = {{1.2f, 0.95f, 0.65f}, {1.6f, 1.3f, 1.0f}};     // (not seen lately: over their mark)
+        cine_mark(r, G.wt_aim);
+        G.wt_aim[1] += high[r != 0][part];
+    }
+    G.wt_aim[1] -= b == 2 ? 0.14f : 0;
+    G.wt_aimed = G.wt_guess = true;
+}
+
 // a member standing in the close shot's line of sight, nearer the camera than the one it's on: left out of the shot
 static bool cine_in_the_way(int r)
 {
@@ -3267,7 +3301,7 @@ static void cine_direct(double beat, bool solo)
             }
             if (now != was || G.cine_shot < 0) {
                 G.cine_fade = 1;
-                G.wt_aimed = false;
+                wt_aim_cut();
                 G.cine_t0 = beat;
 #ifndef __vita__
                 plat_log("cine: World Tour shot (note %d) on %d at %.2f, %.0f degrees%s", G.wtv.note, who, G.t, G.wtv.a.hfov,
@@ -4040,12 +4074,24 @@ static bool cine_is_close(void)
 
 // behind a close shot: the venue itself round the band through the same camera (or, where there's no model of it, its
 // picture out of focus), and the rig's lights as soft discs
+// what each of our own shots last aimed at on each member (from their mark): a cut back to it starts there, the venue behind
+// them too (it's drawn before them, and stood by the last shot's aim for a frame)
+static float shot_aim[CS_COUNT][4][3];
+static bool shot_aimed[CS_COUNT][4];
+
 static void draw_cine_back(double beat, float pulse)
 {
+    if (G.cine_fade >= 1 && !wt_track_cam() && G.cine_real < 0 && G.cine_who >= 0 && G.cine_who < 4 && !old_cut_aim() &&
+        shot_aimed[G.cine_shot][G.cine_who])
+        memcpy(G.cine_aim, shot_aim[G.cine_shot][G.cine_who], 12);
     CineCam c = cine_cam(beat);
     if (G.venue3d) {
         float at[3], lit[3];
         cine_target(at);
+#ifndef __vita__
+        if (getenv("GHV_CUTLOG"))
+            plat_log("cam t %.3f key %.4f yaw %.3f pitch %.3f dist %.2f at %.2f %.2f %.2f", G.t, G.cam_key, c.yaw, c.pitch, c.dist, at[0], at[1], at[2]);
+#endif
         Band3DDraw cam = {.cx = c.cx, .cy = c.cy, .ppm = c.ppm, .cam_yaw = c.yaw, .cam_pitch = c.pitch, .cam_dist = c.dist, .cam_roll = c.roll,
                           .pos = {-at[0], -at[1], -at[2]}};
         fx_cam = cam;
@@ -5369,6 +5415,49 @@ static void lens_clear(const Band3D * m3, Band3DDraw * d3)
     }
 }
 
+// where a member's chest, head and hips are on the stage now, for whoever asks before they're next drawn
+static void live_note(int r, const Band3D * m3, const Band3DDraw * d3, bool cine)
+{
+    // where their chest is on the stage. (It was kept in their own axes, as the model has it - half a metre from
+    // nothing - and read as a place on the stage: Star Power's bolts left from an empty spot by the stage's
+    // middle, and the shots' looks for someone standing in the lens looked for them there)
+    float own[3];
+    band3d_anchor(m3, d3, 1, own);
+#ifndef __vita__
+    static int own_chest = -1;
+    if (own_chest < 0)
+        own_chest = getenv("GHV_OWNCHEST") != NULL;     // tests: as it was
+#else
+    const int own_chest = 0;
+#endif
+    if (own_chest) {
+        memcpy(G.live_chest[r], own, sizeof(own));
+        G.live_t[r] = G.t;
+    } else if (cine && G.venue3d && (own[0] != 0 || own[1] != 0 || own[2] != 0)) {
+        float at[3], cyw = cosf(d3->yaw), syw = sinf(d3->yaw);
+        cine_target(at);
+        for (int k = 0; k < 3; k++) {
+            float * to = k == 0 ? G.live_chest[r] : G.live_ends[r][k - 1];
+            if (k)
+                band3d_anchor(m3, d3, k == 1 ? 0 : 2, own);
+            to[0] = cyw * own[0] - syw * own[2] + d3->pos[0] + at[0];
+            to[1] = own[1] + d3->pos[1] + at[1];
+            to[2] = syw * own[0] + cyw * own[2] + d3->pos[2] + at[2];
+        }
+        G.live_t[r] = G.t;
+#ifndef __vita__
+        if (getenv("GHV_CHESTLOG")) {
+            float mk[3];
+            cine_mark(r, mk);
+            plat_log("chest %d t %.2f shot %d: %.2f %.2f %.2f, %.2f across and %.2f up from their mark", r, G.t, G.cine_shot,
+                     G.live_chest[r][0], G.live_chest[r][1], G.live_chest[r][2],
+                     hypotf(G.live_chest[r][0] - mk[0], G.live_chest[r][2] - mk[2]), G.live_chest[r][1] - mk[1]);
+        }
+#endif
+    }
+    G.live_yaw[r] = d3->yaw;
+}
+
 static void draw_band(double beat)
 {
     if (!G.marks)
@@ -6279,8 +6368,8 @@ static void draw_band(double beat)
                     // frame of a cut: up to 9 m off, a blink of the band somewhere else
                     bool fixed = wt_track_cam() || (G.cine_real >= 0 && G.cine_real < G.nreal && G.real[G.cine_real].lookat < 0);
 #ifndef __vita__
-                    if (getenv("GHV_OLDCUTAIM"))
-                        fixed = false;          // tests: as it was
+                    if (old_cut_aim())
+                        fixed = false;
 #endif
                     if (fixed) {
                         float at[3];
@@ -6389,9 +6478,10 @@ static void draw_band(double beat)
 #endif
                         for (int c = 0; c < 3; c++) {
                             float want = mk2[c] + w[c];
-                            G.wt_aim[c] = G.wt_aimed ? G.wt_aim[c] + (want - G.wt_aim[c]) * wt_follow : want;
+                            G.wt_aim[c] = G.wt_aimed && !G.wt_guess ? G.wt_aim[c] + (want - G.wt_aim[c]) * wt_follow : want;
                         }
                         G.wt_aimed = true;
+                        G.wt_guess = false;
 #ifndef __vita__
                         if (getenv("GHV_AIMLOG"))
                             fprintf(stderr, "aim r%d bone%d anchor %.4f %.4f %.4f mark %.2f %.2f %.2f aim %.4f %.4f %.4f\n", r, b, bt[0], bt[1], bt[2], mk2[0], mk2[1], mk2[2], G.wt_aim[0], G.wt_aim[1], G.wt_aim[2]);
@@ -6427,6 +6517,8 @@ static void draw_band(double beat)
                     d3.pos[1] = up * 0.3f - G.cine_aim[1];       // the camera goes up with a leap: they stay in the picture
                     d3.pos[2] = -(syw * G.cine_aim[0] + cyw * G.cine_aim[2]);
                     G.cine_fade = 0;
+                    if (!real_shot)
+                        memcpy(shot_aim[G.cine_shot][r], G.cine_aim, 12), shot_aimed[G.cine_shot][r] = true;
                 }
                 if (!cine && G.venue3d) {
                     // Wide stage view: they stand on their marks, still. The old sideways/depth "patch of floor" drift
@@ -6605,8 +6697,10 @@ static void draw_band(double beat)
                     hid_shot[r] = G.cine_t0;
                     hid[r] = along > -0.3f && (along < 1.0f || (along < d3.cam_dist * 0.85f && off < 0.6f + along * 0.08f));
                 }
-                if (hid[r])
+                if (hid[r]) {
+                    live_note(r, m3, &d3, cine);        // (the next shot may be theirs)
                     continue;
+                }
             }
             // a change of what they're playing (a loop, a bar of singing, another cymbal, a moment): crossfade into it
             // over a tenth of a second. A strike within one is NOT a change - the pose eased fast drum strokes and
@@ -6653,8 +6747,10 @@ static void draw_band(double beat)
             }
             // another of the band with the lens inside them (a moment walked them into the shot's camera): left out
             // of this frame, not drawn from within
-            if (behind && band3d_lens_gap(m3, &d3) < 0.12f)
+            if (behind && band3d_lens_gap(m3, &d3) < 0.12f) {
+                live_note(r, m3, &d3, cine);
                 continue;
+            }
             band3d_begin(!(cine && G.venue3d));        // in the venue's model they share its depth
 #ifndef __vita__
             if (getenv("GHV_POSLOG"))
@@ -6670,39 +6766,7 @@ static void draw_band(double beat)
 #endif
             if (cine && G.cine_shot != CS_LINE && r == G.cine_who)
                 lens_clear(m3, &d3);
-            // where their chest is on the stage. (It was kept in their own axes, as the model has it - half a metre from
-            // nothing - and read as a place on the stage: Star Power's bolts left from an empty spot by the stage's
-            // middle, and the shots' looks for someone standing in the lens looked for them there)
-            float own[3];
-            band3d_anchor(m3, &d3, 1, own);
-#ifndef __vita__
-            static int own_chest = -1;
-            if (own_chest < 0)
-                own_chest = getenv("GHV_OWNCHEST") != NULL;     // tests: as it was
-#else
-            const int own_chest = 0;
-#endif
-            if (own_chest) {
-                memcpy(G.live_chest[r], own, sizeof(own));
-                G.live_t[r] = G.t;
-            } else if (cine && G.venue3d && (own[0] != 0 || own[1] != 0 || own[2] != 0)) {
-                float at[3], cyw = cosf(d3.yaw), syw = sinf(d3.yaw);
-                cine_target(at);
-                G.live_chest[r][0] = cyw * own[0] - syw * own[2] + d3.pos[0] + at[0];
-                G.live_chest[r][1] = own[1] + d3.pos[1] + at[1];
-                G.live_chest[r][2] = syw * own[0] + cyw * own[2] + d3.pos[2] + at[2];
-                G.live_t[r] = G.t;
-#ifndef __vita__
-                if (getenv("GHV_CHESTLOG")) {
-                    float mk[3];
-                    cine_mark(r, mk);
-                    plat_log("chest %d t %.2f shot %d: %.2f %.2f %.2f, %.2f across and %.2f up from their mark", r, G.t, G.cine_shot,
-                             G.live_chest[r][0], G.live_chest[r][1], G.live_chest[r][2],
-                             hypotf(G.live_chest[r][0] - mk[0], G.live_chest[r][2] - mk[2]), G.live_chest[r][1] - mk[1]);
-                }
-#endif
-            }
-            G.live_yaw[r] = d3.yaw;
+            live_note(r, m3, &d3, cine);
             { int dc0_ = gfx_draw_calls(); band3d_cull = true; band3d_draw(m3, &d3); band3d_cull = false; dc_tally(2, gfx_draw_calls() - dc0_); }
 #ifndef __vita__
             if (getenv("GHV_PLACELOG")) {       // tests: each member's hips and head where drawn (stage axes from the target)

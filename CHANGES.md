@@ -2,6 +2,11 @@
 
 Every change to the standalone game and to the port workspace is listed here, newest first.
 
+## 2026-12-22 — Camera cuts right from their first frame; castle's floor
+- A cut to a World Tour shot locked to a member spent its first frame aimed down the line stored with it (a wall, an empty
+  corner), then turned to them. Cuts whose second frame turns over 2 degrees, four songs: 18 of 73 -> 0. GHV_OLDCUTAIM=1: before.
+- castle's stage floor is lit less (0.55): its picture is near white and it came out as one blank shape. GHV_PALE=1: before.
+
 ## 2026-12-22 — Lightning from the instrument, lights in the crowd's hands
 - Star Power's bolts, and the glow on the instrument, leave from the player's instrument. Their chest was kept in their own axes
   and read as a place on the stage, so they all left from an empty spot by the stage's middle. The shots' checks for someone

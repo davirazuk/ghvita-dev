@@ -10855,7 +10855,7 @@ static void news_screen(void)
         "The singer's hands stay on the mic and its stand: the arm now reaches for what it is holding instead of closing on the air beside it.",
         "Arcade: a riff that comes back now comes back in the same lanes and with the same chords far more often, so what you learn the first time pays off.",
         "Star Power's lightning now leaps from your player's own instrument to the lights above (it left from an empty spot on the stage).",
-        "The crowd holds up its own camera flashes and lighters, in the venue, instead of white dots over the picture. The band no longer jumps out of place for an instant at some camera cuts, and lights piling up on a beat no longer white out the stage.",
+        "The crowd holds up its own camera flashes and lighters, in the venue, instead of white dots over the picture. Camera cuts no longer flash an empty wall or a misplaced band for an instant, and lights piling up on a beat no longer white out the stage.",
         "Songs fill the whole screen on 16:10 and 4:3 monitors: no more black strips above and below.",
         "Hits burst into proper fire, and held notes glow in their own colour.",
         "Less work for every device with the venues on: fewer pieces to draw, and quicker changes of the lights.",

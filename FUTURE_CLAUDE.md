@@ -3124,3 +3124,6 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
 - Crowd lights: crowd_lights in game.c, wtcrowd_hand picks the person. GHV_LIGHTERS=1 forces the slow-song lighters.
 - Beam stacking: venue3d_draw_beams sums the beams on a 16x9 grid, limit 0.65 (GHV_BEAMSUM; GHV_BEAMLOG=1 prints the depth).
 - Testing: GHV_SONG matches anywhere in the folder's path, so a run's tag must not hold the song's name.
+- Cuts: wt_aim_cut aims a new shot from live_note's chest/head/hips (kept for hidden members too). Check with GHV_CUTLOG=1:
+  the camera's yaw/pitch each frame; the frame after a key change must not turn by degrees. Our own shots: shot_aim.
+- Tried and dropped: a soft shoulder on every venue's light curve (barely helped castle, dimmed the rest).
