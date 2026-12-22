@@ -3112,3 +3112,5 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
 - Arcade riffs (arcade.c find_twins, LEAN): returning bars keep their lanes. The chords added after 1115 had made them less
   alike (69.5% -> 62%); now 76%. Any new rule that looks at a note's surroundings (loudness, neighbours) can break this:
   measure the share of identical bars that come out identical, as well as arcade_test.
+- Highway fx: draw_flames / draw_sustains, GHV_OLDFX=1 the look before 2026-12-22. Fire must stay orange to the end: added
+  red over the purple neck reads pink. STILL OPEN: in a song a 2560x1600 screen has black strips above and below.

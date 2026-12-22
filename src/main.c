@@ -10854,6 +10854,7 @@ static void news_screen(void)
     static const char * const lines[] = {
         "The singer's hands stay on the mic and its stand: the arm now reaches for what it is holding instead of closing on the air beside it.",
         "Arcade: a riff that comes back now comes back in the same lanes and with the same chords far more often, so what you learn the first time pays off.",
+        "Hits burst into proper fire, and held notes glow in their own colour.",
         "Less work for every device with the venues on: fewer pieces to draw, and quicker changes of the lights.",
         "Phones held upright: the menus are laid out for it. The main menu fits the screen with nothing cut off, the options show twice as many rows, the Tour, Career and calibration are big enough to read, and the buttons at the bottom match the menus.",
         "The menus' background fills the whole screen on any shape of phone or monitor (no more black bars), and the highway shown in Options no longer covers its values.",

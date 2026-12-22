@@ -2,6 +2,10 @@
 
 Every change to the standalone game and to the port workspace is listed here, newest first.
 
+## 2026-12-22 — Hit flames and held notes
+- The flame on a hit is orange fire with a hot tongue inside (was one tan, a brown ghost as it died); a held sustain keeps its
+  lane's colour with a white-hot line down it (was half white: orange came out beige). No more draw calls. GHV_OLDFX=1: before.
+
 ## 2026-12-22 — Arcade: a riff that comes back is the same riff
 - Bars note for note the same share their chords' scores, and the lanes are solved twice, the second time leaning to the lanes
   the riff first had. Wholly the same: 62% of returning bars -> 76% (1115: 69.5%). Notes a second, chords, repeats as before.

@@ -11300,6 +11300,19 @@ static void draw_highway(void)
     }
 }
 
+// tests (GHV_OLDFX): the hit flames and held sustains as they were
+static bool old_fx(void)
+{
+#ifndef __vita__
+    static int on = -1;
+    if (on < 0)
+        on = getenv("GHV_OLDFX") != NULL;
+    return on;
+#else
+    return false;
+#endif
+}
+
 static void draw_sustains(void)
 {
     const Part * p = G.part;
@@ -11335,7 +11348,13 @@ static void draw_sustains(void)
             if (dead)
                 col = RGBA(100, 100, 110, 200);
             uint32_t glow_c = col;
-            if (!dead && active)
+            bool core = !dead && active && !old_fx();
+            if (core) {
+                // held: its own colour, a little lifted, with a thin white-hot line down it (half white all over, an
+                // orange one was beige)
+                int cr = col & 0xFF, cg = col >> 8 & 0xFF, cb = col >> 16 & 0xFF;
+                col = RGBA(cr + (255 - cr) / 7, cg + (255 - cg) / 7, cb + (255 - cb) / 7, 255);
+            } else if (!dead && active)
                 col = RGBA(((col & 0xFF) + 255) / 2, (((col >> 8) & 0xFF) + 255) / 2, (((col >> 16) & 0xFF) + 255) / 2, 255);
             // whammy shakes it
             if (active) {
@@ -11362,6 +11381,13 @@ static void draw_sustains(void)
                     const float uv[4][2] = {{su0, sv0}, {su1, sv0}, {su1, sv1}, {su0, sv1}};
                     const uint32_t cq[4] = {with_alpha(col, fade(za)), with_alpha(col, fade(za)), with_alpha(col, fade(zb)), with_alpha(col, fade(zb))};
                     gfx_quad(pq, uv, cq);
+                    if (core) {
+                        const float h = w * 0.42f;
+                        const float pc[4][3] = {{x - h + wa, 0.0125f, za}, {x + h + wa, 0.0125f, za}, {x + h + wb, 0.0125f, zb}, {x - h + wb, 0.0125f, zb}};
+                        const uint32_t ca = with_alpha(WHITE, 0.8f * fade(za)), cb = with_alpha(WHITE, 0.8f * fade(zb));
+                        const uint32_t cc[4] = {ca, ca, cb, cb};
+                        gfx_quad(pc, uv, cc);
+                    }
                 }
             }
         }
@@ -11701,6 +11727,14 @@ static void draw_flames(void)
         float x = lane_x(l);
         float big = cfg.fire ? 0.6f : 1;
         uint32_t ffc = fc;
+        if (!old_fx()) {
+            // fire, not one tan all through (by the end a brown ghost over the neck): a hot tongue inside a deep orange
+            // one, both orange to the last - reddened it was pink over a purple neck - and gone quickly rather than dimly
+            float q = (float)since / 0.32f, a = q < 0.6f ? 1 : 1 - (q - 0.6f) / 0.4f;
+            ffc = with_alpha(G.sp_active ? RGBA(60, 170, 255, 255) : RGBA(255, 128, 12, 255), a);
+            board(x, 0.032f, -0.36f * big, 0.92f * big, 1.8f * big, flame, u0, v0, u0 + 0.25f, v0 + 0.25f,
+                  with_alpha(G.sp_active ? RGBA(150, 225, 255, 255) : RGBA(255, (int)(215 - 70 * q), (int)(110 - 95 * q), 255), a * a));
+        }
         board(x, 0.03f, -0.42f * big, 1.1f * big, 2.1f * big, flame, u0, v0, u0 + 0.25f, v0 + 0.25f, ffc);
         lay(x, 0.05f, 0, 1.2f, 1.0f, glow, with_alpha(lane_colour[lane_art(l)], 1 - (float)since / 0.32f));
     }
