@@ -3123,6 +3123,8 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
 - Vita speed: read the "frames:" part of ux0:data/ghvita/log.txt's "memory:" lines before optimizing anything more (frames_line,
   game.c). Time a frame far over its drawing: the GPU or the posing wait, not draw calls. The band: 17-45 parts a member, half
   of them with repeating texture places, so a texture atlas would not join them simply.
+- Strings (strings_join, band3d.c; GHV_NOSTRINGS, GHV_GTRLOG): all of the disc's instruments share one bind space: along x, nut at
+  -1.154 (bass) or ~-1.06, bridge -0.19..-0.31, across y, front to -z. B3Part.added keeps ours out of gtr_geom.
 - band3d_anchor gives a point in the member's OWN axes; G.live_chest is now the stage's (turned by yaw + d3.pos + cine_target).
   Checks: GHV_CHESTLOG=1 (distance from their mark), GHV_TESLALOG=1 (each strike's two ends), GHV_OWNCHEST=1 / GHV_OLDCUTAIM=1 as
   before. In a shot with a fixed point (wt_track_cam) place by cine_target, never by G.cine_aim: it's a shot old at a cut.

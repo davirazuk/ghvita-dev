@@ -36,6 +36,7 @@ typedef struct {
 typedef struct {
     Tex * tex;
     int vc, tc;
+    int added;                  // of those corners, the last ones ours (strings_join): not the guitar's own shape
     B3Vert * v;
     float * uv;                 // the texture places packed tight (vitaGL copies what it's given every draw)
     uint16_t * idx;
@@ -958,6 +959,127 @@ static long read_parts(B3Mesh * mesh, int nparts, int nbones, const uint8_t * d,
     return at;
 }
 
+enum { GUITAR_BODY = 112 };
+
+// A guitar's or bass's strings. World Tour's models have them only past the nut (a ribbon each, on to its peg) and at the
+// bridge (a short one each): between the two, over the board and the pickups, there were none, and close up the neck was
+// bare. Each string's two ends are joined by a ribbon of its own, put in the nut ribbons' part (its picture, so no draw
+// more). Every instrument on the disc is made in one place: along x, its nut at -1.154 (a bass) or about -1.06, the
+// bridge near -0.2 or -0.3, across it y, its front to -z. Seven hide the bridge's ribbons: there, where the others' are.
+typedef struct {
+    int part, v[2];             // the ribbon's end: its two corners, by their place across the picture
+    float x, y, z;
+} StringEnd;
+
+static int string_ends(const B3Mesh * mesh, bool nut, StringEnd * out)
+{
+    int n = 0;
+    for (int pi = 0; pi < mesh->nparts; pi++) {
+        const B3Part * p = &mesh->parts[pi];
+        if (p->vc > 24 || p->tc > 12)
+            continue;
+        for (int a = 0; a < p->vc; a++)
+            for (int b = 0; b < p->vc; b++) {
+                const B3Vert * v = &p->v[a], * w = &p->v[b];
+                float dy = fabsf(v->p[1] - w->p[1]);
+                if (v->j[0] != GUITAR_BODY || w->j[0] != GUITAR_BODY || w->uv[1] - v->uv[1] < 0.9f || dy < 0.0015f || dy > 0.0035f ||
+                    fabsf(v->p[0] - w->p[0]) > 0.0015f || fabsf(v->p[2] - w->p[2]) > 0.0015f || fabsf(v->uv[0] - w->uv[0]) > 0.3f ||
+                    (nut ? v->p[0] > -0.9f : v->p[0] < -0.6f))
+                    continue;
+                StringEnd e = {pi, {a, b}, (v->p[0] + w->p[0]) / 2, (v->p[1] + w->p[1]) / 2, (v->p[2] + w->p[2]) / 2};
+                // one a string (some are there twice, back to back): the end nearer the other
+                int k = 0;
+                while (k < n && fabsf(out[k].y - e.y) > 0.004f)
+                    k++;
+                if (k == n) {
+                    if (n == 12)
+                        return 0;
+                    out[n++] = e;
+                } else if (nut ? e.x > out[k].x : e.x < out[k].x)
+                    out[k] = e;
+            }
+    }
+    if (nut) {                  // (at the nut all of them end in line: a peg's end further on isn't one)
+        float x = -9;
+        int m = 0;
+        for (int k = 0; k < n; k++)
+            x = fmaxf(x, out[k].x);
+        for (int k = 0; k < n; k++)
+            if (out[k].x > x - 0.006f)
+                out[m++] = out[k];
+        n = m;
+    }
+    for (int i = 1; i < n; i++)
+        for (int k = i; k > 0 && out[k].y > out[k - 1].y; k--) {
+            StringEnd t = out[k];
+            out[k] = out[k - 1], out[k - 1] = t;
+        }
+    return n;
+}
+
+static void strings_join(B3Mesh * mesh)
+{
+#ifndef __vita__
+    if (getenv("GHV_NOSTRINGS"))
+        return;
+#endif
+    StringEnd nut[12], br[12];
+    int n = string_ends(mesh, true, nut), nb = string_ends(mesh, false, br);
+    if (n != 4 && n != 6)
+        return;
+    if (nb != n) {
+        static const float bass[4] = {0.4541f, 0.4340f, 0.4143f, 0.3944f};
+        static const float gtr[6] = {0.4531f, 0.4409f, 0.4306f, 0.4202f, 0.4086f, 0.3972f};
+        for (int k = 0; k < n; k++) {
+            br[k].x = n == 4 ? -0.202f : -0.311f;
+            br[k].y = n == 4 ? bass[k] : gtr[k];
+            br[k].z = n == 4 ? -0.0206f : -0.021f;
+        }
+    }
+    for (int k = 0; k < n; k++)
+        if (nut[k].part != nut[0].part || fabsf(br[k].y - nut[k].y) > 0.03f || br[k].x - nut[k].x < 0.5f)
+            return;             // (not where an instrument of the disc's is)
+    B3Part * p = &mesh->parts[nut[0].part];
+    int add = n * 4, vc = p->vc, tc = p->tc;
+    B3Vert * v = realloc(p->v, (size_t)(vc + add) * sizeof(B3Vert));
+    if (v)
+        p->v = v;
+    float * uv = realloc(p->uv, (size_t)(vc + add) * 8);
+    if (uv)
+        p->uv = uv;
+    uint16_t * idx = realloc(p->idx, (size_t)(tc + n * 2) * 6);
+    if (idx)
+        p->idx = idx;
+    if (!v || !uv || !idx)
+        return;                 // (as they were, in bigger room)
+    for (int s = 0; s < n; s++) {
+        int o = vc + s * 4;
+        B3Vert * w = v + o;
+        for (int k = 0; k < 2; k++) {
+            w[k] = v[nut[s].v[k]];
+            w[k].n[0] = w[k].n[1] = 0, w[k].n[2] = -1;
+            w[2 + k] = w[k];
+            w[2 + k].p[0] = br[s].x;
+            w[2 + k].p[1] = br[s].y + (w[k].p[1] - nut[s].y);
+            w[2 + k].p[2] = br[s].z;
+            w[2 + k].uv[0] += 72;       // (its winding, as close as the stubs')
+        }
+        // facing the front (-z)
+        bool turn = (w[1].p[0] - w[0].p[0]) * (w[2].p[1] - w[0].p[1]) - (w[1].p[1] - w[0].p[1]) * (w[2].p[0] - w[0].p[0]) > 0;
+        const uint16_t t[2][6] = {{0, 1, 2, 2, 1, 3}, {0, 2, 1, 1, 2, 3}};
+        for (int k = 0; k < 6; k++)
+            idx[(tc + s * 2) * 3 + k] = (uint16_t)(o + t[turn][k]);
+    }
+    for (int i = vc; i < vc + add; i++)
+        uv[i * 2] = v[i].uv[0], uv[i * 2 + 1] = v[i].uv[1];
+    p->vc += add, p->tc += n * 2, p->added = add;
+    mesh->total_v += add;
+#ifndef __vita__
+    if (getenv("GHV_GTRLOG"))
+        fprintf(stderr, "strings %s: %d, bridge %s\n", load_name, n, nb == n ? "its own" : "the others'");
+#endif
+}
+
 static void shared_tex_drop(Tex * t);
 
 static bool band_groups(B3Mesh * mesh);
@@ -1155,6 +1277,11 @@ Band3D * band3d_load(const char * name, int hue)
         at = read_parts(&m->lod[0], head[0], m->nbones, d, size, at, true);
         load_name[0] = 0;
         ok = at > 0;
+        if (ok) {
+            snprintf(load_name, sizeof(load_name), "%s", name);
+            strings_join(&m->lod[0]);
+            load_name[0] = 0;
+        }
     }
     size_t mb = (size_t)m->nframes * m->nbones * 12 * sizeof(float);
     if (ok && at + (long)mb <= size) {
@@ -1920,6 +2047,8 @@ Band3D * band3d_load_look(const char * moves, const char part[ROCK_KINDS][16], c
         if (any) {
             free_mesh(&m->lod[lod]);
             m->lod[lod] = out;
+            if (lod == 0)
+                strings_join(&m->lod[0]);
         } else {
             free(out.parts);
             if (lod == 1)
@@ -2719,7 +2848,7 @@ static void mat_mul34(const float D[12], const float t[12], float o[12])
     }
 }
 
-enum { RARM_BICEP = 12, RARM_PALM = 14, GUITAR_BODY = 112 };
+enum { RARM_BICEP = 12, RARM_PALM = 14 };       // (GUITAR_BODY: above strings_join)
 
 // the right hand's fingers (of 33-62, both hands'): the bones that carry a point at the right wrist along with the right
 // palm better than the left palm does
@@ -2868,7 +2997,7 @@ static void gtr_geom(Band3D * m)
     double c[3] = {0, 0, 0}, C[3][3] = {{0}};
     int n = 0;
     for (int pi = 0; pi < me->nparts; pi++)
-        for (int i = 0; i < me->parts[pi].vc; i++) {
+        for (int i = 0; i < me->parts[pi].vc - me->parts[pi].added; i++) {
             const B3Vert * v = &me->parts[pi].v[i];
             if (v->j[0] != GUITAR_BODY)
                 continue;
@@ -2886,7 +3015,7 @@ static void gtr_geom(Band3D * m)
     for (int a = 0; a < 3; a++)
         c[a] /= n;
     for (int pi = 0; pi < me->nparts; pi++)
-        for (int i = 0; i < me->parts[pi].vc; i++) {
+        for (int i = 0; i < me->parts[pi].vc - me->parts[pi].added; i++) {
             const B3Vert * v = &me->parts[pi].v[i];
             if (v->j[0] != GUITAR_BODY)
                 continue;
@@ -2928,7 +3057,7 @@ static void gtr_geom(Band3D * m)
     // the headstock's end: the further from the middle
     double tmin = 1e9, tmax = -1e9;
     for (int pi = 0; pi < me->nparts; pi++)
-        for (int i = 0; i < me->parts[pi].vc; i++) {
+        for (int i = 0; i < me->parts[pi].vc - me->parts[pi].added; i++) {
             const B3Vert * v = &me->parts[pi].v[i];
             if (v->j[0] != GUITAR_BODY)
                 continue;
@@ -2963,7 +3092,7 @@ static void gtr_geom(Band3D * m)
         break;
     bn = -1e9, wlo = 1e9, whi = -1e9, cnt = 0;
     for (int pi = 0; pi < me->nparts; pi++)
-        for (int i = 0; i < me->parts[pi].vc; i++) {
+        for (int i = 0; i < me->parts[pi].vc - me->parts[pi].added; i++) {
             const B3Vert * v = &me->parts[pi].v[i];
             if (v->j[0] != GUITAR_BODY)
                 continue;
@@ -2999,7 +3128,7 @@ static void gtr_geom(Band3D * m)
         // its ends - 2 cm slices with none, 16 cm or more of them, from a third of the way out)
         unsigned char cnt2[96] = {0};
         for (int pi = 0; pi < me->nparts; pi++)
-            for (int i = 0; i < me->parts[pi].vc; i++) {
+            for (int i = 0; i < me->parts[pi].vc - me->parts[pi].added; i++) {
                 const B3Vert * v = &me->parts[pi].v[i];
                 if (v->j[0] != GUITAR_BODY)
                     continue;
@@ -3027,7 +3156,7 @@ static void gtr_geom(Band3D * m)
         for (int k = 0; k < 80; k++)
             wl[k] = nl[k] = 1e9f, wh[k] = nh[k] = -1e9f;
         for (int pi = 0; pi < me->nparts; pi++)
-            for (int i = 0; i < me->parts[pi].vc; i++) {
+            for (int i = 0; i < me->parts[pi].vc - me->parts[pi].added; i++) {
                 const B3Vert * v = &me->parts[pi].v[i];
                 if (v->j[0] != GUITAR_BODY)
                     continue;

@@ -2,6 +2,11 @@
 
 Every change to the standalone game and to the port workspace is listed here, newest first.
 
+## 2026-12-22 — The guitars and basses have their strings
+- Up close the necks were bare: World Tour's models only have strings past the nut and a stub at the bridge. The two ends of each
+  string are joined when a model loads (six on a guitar, four on a bass), on all 50 guitarists and basses of the disc. No draw
+  calls more (they go with the stubs' picture), nothing to import again.
+
 ## 2026-12-22 — The Vita's log says where a song's time goes
 - The "memory:" line (every 20 s in a song, no more card writes than before) now ends with "frames:": ms a frame, and of that
   the drawing: venue, band, crowd, the venue's own screen, highway and the rest; draw calls; poses a frame and ms each.
