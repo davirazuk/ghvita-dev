@@ -1,5 +1,6 @@
 #include <math.h>
 #include <stdint.h>
+#include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -249,6 +250,30 @@ bool vox_exists(const char * folder)
     return f != NULL;
 }
 
+// a syllable as UTF-8: some charts' letters are single bytes (Latin-1), which showed as nothing
+static void lyric_utf8(char * out, size_t size, const char * in)
+{
+    const unsigned char * r = (const unsigned char *)in;
+    size_t k = 0;
+    while (*r && k + 4 < size) {
+        int n = *r < 0x80 ? 1 : (*r & 0xE0) == 0xC0 ? 2 : (*r & 0xF0) == 0xE0 ? 3 : (*r & 0xF8) == 0xF0 ? 4 : 0, ok = n;
+        for (int i = 1; i < n && ok; i++)
+            ok = (r[i] & 0xC0) == 0x80 ? ok : 0;
+        if (ok)
+            while (n--)
+                out[k++] = (char)*r++;
+        else if (*r >= 0x80 && *r < 0xA0) {     // (Windows' curly quotes; nothing else down there is a letter)
+            if (*r == 0x91 || *r == 0x92)
+                out[k++] = '\'';
+            r++;
+        } else {
+            out[k++] = (char)(0xC0 | *r >> 6);
+            out[k++] = (char)(0x80 | (*r++ & 0x3F));
+        }
+    }
+    out[k] = 0;
+}
+
 bool vox_load(const char * folder)
 {
     vox_free();
@@ -275,7 +300,7 @@ bool vox_load(const char * folder)
             n->len = b;
             n->pitch = c;
             const char * s = line + 1 + used;
-            snprintf(n->text, sizeof(n->text), "%s", *s == ' ' ? s + 1 : s);
+            lyric_utf8(n->text, sizeof(n->text), *s == ' ' ? s + 1 : s);
             // the charts' marks: # spoken, ^ spoken shortly, - joins the next, = a hyphen that shows, + slides. The
             // spoken ones taken out wherever they stand ("al#-" showed "al#ways" on the screen)
             {
@@ -283,6 +308,20 @@ bool vox_load(const char * folder)
                 for (char * r = n->text; *r; r++) {
                     if (strchr("#^$", *r)) {
                         n->pitch = 0;
+                        continue;
+                    }
+                    if (*r == '/' || *r == '%')
+                        continue;       // (harmony and range marks: shown, a line read "you/ got a fast/ car")
+                    if (*r == '<' || *r == '>') {
+                        *w++ = *r == '<' ? '(' : ')';   // (<pant>: what they do, not sing)
+                        continue;
+                    }
+                    if (*r == '_') {    // an apostrophe the chart's tool couldn't write (you_ve), else a space
+                        static const char * const end[] = {"ve", "re", "ll", "s", "t", "d", "m"};
+                        bool ap = false;
+                        for (int q = 0; q < 7 && !ap; q++)
+                            ap = !strncmp(r + 1, end[q], strlen(end[q])) && !isalpha((unsigned char)r[1 + strlen(end[q])]);
+                        *w++ = ap ? '\'' : ' ';
                         continue;
                     }
                     *w++ = *r;

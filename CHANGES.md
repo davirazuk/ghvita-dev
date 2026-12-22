@@ -2,6 +2,10 @@
 
 Every change to the standalone game and to the port workspace is listed here, newest first.
 
+## 2026-12-22 — Lyrics without the charts' marks
+- Marks for the charts' tools were shown in the words ("you/", "<pant>", "you_ve"): taken out, (pant), you've. Letters some charts
+  write as single bytes (e with an accent) show.
+
 ## 2026-12-22 — The band lit by the room's own lights
 - The room had World Tour's light show and the band the chart's cues' colours: a green room with a violet band in it. The band takes
   the room's now, as strong as it is there (room_light). The front light is near white (skin and hair keep their colours), the show's
