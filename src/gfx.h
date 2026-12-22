@@ -129,4 +129,7 @@ void mat_lookat(float * m, const float eye[3], const float at[3], const float up
 
 void gfx_below_begin(float below);      // draw under the picture (a phone held upright), in its own 960 x below
 void gfx_below_end(void);
-void gfx_2d_tall(float below);         // the picture and the strip under it as one 2D space
+void gfx_2d_tall(float below);
+bool gfx_window_begin(void);
+void gfx_window_end(void);
+void gfx_window_size(int * w, int * h);         // the picture and the strip under it as one 2D space

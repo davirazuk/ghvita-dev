@@ -139,12 +139,17 @@ static bool menu_views(int pass, int * x, int * y, int * w, int * h, int sc[4])
         *h = (int)vhA;
         *x = (int)((win_w - shownA) / 2 - menu_x0 * vwA / SCREEN_W);
         *y = (int)(win_h - top - vhA);
+        // (a screen shown whole is short: in the middle of what's over the pad, not up at the top edge)
+        if (menu_w > SCREEN_W * 0.92f && win_h - top - pad_h > vhA)
+            *y -= (int)((win_h - top - pad_h - vhA) * 0.4f);
         sc[0] = (int)((win_w - shownA) / 2);
         sc[1] = *y;
         sc[2] = (int)shownA + 1;
         sc[3] = *h + 1;
         return true;
     }
+    // (the picture's own foot is empty in a menu held upright, its help bar on the pad: the panel starts there)
+    vhA -= vhA * 34 / SCREEN_H;
     float avail = win_h - top - vhA - gap * 2 - pad_h;
     if (sec_w < 60 || avail < win_w * 0.15f)
         return false;

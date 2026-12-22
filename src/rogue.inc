@@ -1010,6 +1010,8 @@ static void rogue_screen(void)
                                                   "Bosses bring a debuff, the crowd turns 15% faster",
                                                   "Every song a debuff, bosses two, the crowd 30% faster",
                                                   "Bosses three debuffs, the crowd 50% faster"};
+        if (portrait_menu)
+            menu_want0 = PX + 8, menu_want1 = PX + 492;     // (held upright: the choices big, what they mean under them)
         static const char * const step_name[4] = {"Challenge", "Instrument", "Difficulty", "Signature"};
         // the steps across the top of the left column
         for (int k = 0; k < 4; k++) {

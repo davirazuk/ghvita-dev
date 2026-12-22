@@ -3097,3 +3097,6 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
   now (plat_pad_set), and old presets with missing lanes fall back to the default button. GHV_PADLOG=1.
 - ASKED FOR NEXT: menus (phone too), then highway/notes/HUD, venue lighting and effects, animation and models; the singer
   sometimes grips the air instead of the mic and stand. Never at the cost of frame rate.
+- Upright menus: main_upright() in main.c; menu_upright_foot() = where the pad starts, gfx_2d_tall(menu_below()) to draw
+  under the picture, menu_want0/1 to show a stretch big, menu_alone for no second panel. menu_ground_tall() fills any window.
+  Look at them with GHV_TOUCH=1 GHV_WINDOW=720x1560 GHV_SHOTWIN=1 (upright), 1560x720, 1280x800, both ui_style 1 and 2.

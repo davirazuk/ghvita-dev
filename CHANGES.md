@@ -2,6 +2,12 @@
 
 Every change to the standalone game and to the port workspace is listed here, newest first.
 
+## 2026-12-22 — Menus on phones and every screen shape
+- Held upright: a main menu made for it, options down to the pad, Tour set-up, Career and calibration shown big, the pad in
+  the New menus' look, the title and "What's new" over the whole screen.
+- The menus' ground covers the window whatever its shape. Highway options clear of the preview; BACK clear of the
+  Downloads tabs and the Career medals.
+
 ## 2026-12-22 — Vita memory and speed, slow cards, Arcade chords, controller setup
 - Vita: each band member's pose is uploaded once and shared by all its draws (9 MB copied a frame before, 0.3 MB now;
   vitaGL's pool for it is 10.7 MB a frame). Posing works on four vertices at a time, about twice as fast on a PC.

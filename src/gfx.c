@@ -1768,6 +1768,40 @@ void gfx_below_end(void)
 #endif
 }
 
+// the whole window, 0..1 across and down, whatever shape it is (false: the Vita, whose picture is the window)
+bool gfx_window_begin(void)
+{
+#ifndef __vita__
+    gfx_flush();
+    int vx, vy, vw, vh, fw, fh;
+    pic_view(&vx, &vy, &vw, &vh, &fw, &fh);
+    glViewport(0, 0, fw, fh);
+    glMatrixMode(GL_PROJECTION);
+    glLoadIdentity();
+    glOrtho(0, 1, 1, 0, -1, 1);
+    glMatrixMode(GL_MODELVIEW);
+    glLoadIdentity();
+    return true;
+#else
+    return false;
+#endif
+}
+
+void gfx_window_end(void)
+{
+    gfx_flush();
+    gfx_2d();
+}
+
+void gfx_window_size(int * w, int * h)
+{
+    *w = SCREEN_W, *h = SCREEN_H;
+#ifndef __vita__
+    int vx, vy, vw, vh;
+    pic_view(&vx, &vy, &vw, &vh, w, h);
+#endif
+}
+
 static float xf_s = 1, xf_ox, xf_oy;
 static float en_dx, en_s = 1;       // gfx_enter: a menu's things coming in (moved and grown about the middle)
 static int quad_a = 256;            // and their alpha, of 256 (gfx_quad's colours times it)
