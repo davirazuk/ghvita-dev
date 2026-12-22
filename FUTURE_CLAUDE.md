@@ -3100,3 +3100,6 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
 - Upright menus: main_upright() in main.c; menu_upright_foot() = where the pad starts, gfx_2d_tall(menu_below()) to draw
   under the picture, menu_want0/1 to show a stretch big, menu_alone for no second panel. menu_ground_tall() fills any window.
   Look at them with GHV_TOUCH=1 GHV_WINDOW=720x1560 GHV_SHOTWIN=1 (upright), 1560x720, 1280x800, both ui_style 1 and 2.
+- Singer's grip (band3d.c: grab_ways, arm_carry): GHV_GRABLOG=1 logs each hand's way to stand and mic, before > after;
+  GHV_NOGRAB=1 is the old way. Moves are picked at random: compare runs only with GHV_PLANSEED=<n> in both, and don't use
+  GHV_NOMOMENTS for this (it removes the moves being tested). Large right-arm jumps rose a little (126->132, 31->39).

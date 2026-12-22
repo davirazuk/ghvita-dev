@@ -3454,6 +3454,130 @@ static float rot_between(const float A[12], const float B[12])
     return acosf(x < -1 ? -1 : x > 1 ? 1 : x) * 57.29578f;
 }
 
+// an arm brought along: its hand turned about mic by mic_ang and moved by dv, the elbow and shoulder following (false:
+// it can't without folding or wringing the arm, and nothing moved)
+static bool arm_carry(Band3D * m, float (*M)[12], int side, const float mic[3], const float dv[3], const float mic_axis[3],
+                      float mic_ang, bool with_mic, double stamp)
+{
+    float hand[2][3];
+    xf(M[10], m->bcen[10], hand[0]);
+    xf(M[14], m->bcen[14], hand[1]);
+    int a = side ? RARM_BICEP : ARM_BICEP;
+    float (*j)[3];
+    if (side) {
+        if (!m->rarm_ok)
+            m->rarm_ok = arm_joints3(m, RARM_BICEP, m->rarm_j, "rarmjoints");
+        if (m->rarm_ok < 0) {
+            return false;
+        }
+        j = m->rarm_j;
+    } else {
+        if (!m->arm_ok)
+            arm_joints(m);
+        if (m->arm_ok < 0) {
+            return false;
+        }
+        j = m->arm_j;
+    }
+    // the bones that go with each part of the arm: its own, its twists (World Tour's helpers share its turn exactly),
+    // the hand's fingers (nearer this hand than the other) and the mic
+    float B0[12], F0[12], H0[12];
+    memcpy(B0, M[a], sizeof(B0));
+    memcpy(F0, M[a + 1], sizeof(F0));
+    memcpy(H0, M[a + 2], sizeof(H0));
+    int grp[128];
+    for (int b = 0; b < 128; b++) {
+        grp[b] = -1;
+        for (int g = 0; g < 3 && grp[b] < 0; g++) {
+            const float * R = g == 0 ? B0 : g == 1 ? F0 : H0;
+            if (b == a + g)
+                grp[b] = g;
+            else if (b >= 15 && b <= 32) {
+                float e = 0;
+                for (int k = 0; k < 12; k++)
+                    e += fabsf(M[b][k] - R[k]);
+                if (e < 1e-4f)
+                    grp[b] = g;
+            }
+        }
+        if (grp[b] < 0 && ((b >= 33 && b <= 62) || (b == 125 && with_mic)) && acc_ok(m, b)) {
+            float p[3], e0 = 0, e1 = 0;
+            xf(M[b], m->bcen[b], p);
+            for (int c = 0; c < 3; c++)
+                e0 += (p[c] - hand[side][c]) * (p[c] - hand[side][c]), e1 += (p[c] - hand[1 - side][c]) * (p[c] - hand[1 - side][c]);
+            if (e0 < e1 && e0 < 0.2f * 0.2f)
+                grp[b] = 2;
+        }
+    }
+    float own_elbow[3];
+    xf(F0, j[1], own_elbow);
+    // as far as the elbow takes it: the whole way, else less - the full reach folded a singer's elbow through
+    // itself (Riki: the upper arm and forearm 180 degrees apart, the skin torn at the elbow - "singer's arm is still
+    // broken"). The elbow kept within 20 degrees of the clip's own and short of 145
+    float own_ang = rot_between(B0, F0);
+    static const float tries[4] = {1, 0.7f, 0.45f, 0.25f};
+    ArmIK ik;
+    bool found = false;
+    float TR[9], Tt[3];         // the hand's move: turned about the mic by TR, then on by Tt
+    for (int ti = 0; ti < 4 && !found; ti++) {
+        const float * k = mic_axis;
+        float H1[12], a = mic_ang * tries[ti], ca = cosf(a), sa = sinf(a), tc = 1 - ca;
+        float R[9] = {tc * k[0] * k[0] + ca, tc * k[0] * k[1] - sa * k[2], tc * k[0] * k[2] + sa * k[1],
+                      tc * k[0] * k[1] + sa * k[2], tc * k[1] * k[1] + ca, tc * k[1] * k[2] - sa * k[0],
+                      tc * k[0] * k[2] - sa * k[1], tc * k[1] * k[2] + sa * k[0], tc * k[2] * k[2] + ca};
+        float t[3];
+        for (int r = 0; r < 3; r++)
+            t[r] = mic[r] + dv[r] * tries[ti] - (R[r * 3] * mic[0] + R[r * 3 + 1] * mic[1] + R[r * 3 + 2] * mic[2]);
+        for (int r = 0; r < 3; r++) {
+            for (int c = 0; c < 4; c++)
+                H1[r * 4 + c] = R[r * 3] * H0[c] + R[r * 3 + 1] * H0[4 + c] + R[r * 3 + 2] * H0[8 + c];
+            H1[r * 4 + 3] += t[r];
+        }
+        if (!arm_ik((const float (*)[3])j, B0, F0, H1, B0, &ik, own_elbow))
+            continue;
+        float Bn[12], Fn[12];
+        memcpy(Bn, B0, sizeof(Bn));
+        memcpy(Fn, F0, sizeof(Fn));
+        arm_ik_move(Bn, &ik, 0);
+        arm_ik_move(Fn, &ik, 1);
+        float ang = rot_between(Bn, Fn);
+        // and the wrist no more bent than the clip's own and 15 degrees (or 100): the hand turned to aim the mic took
+        // singers' wrists from 66-70 degrees to 93-180
+        float Hn[12];
+        memcpy(Hn, H1, sizeof(Hn));
+        arm_ik_move(Hn, &ik, 2);
+        float wr = rot_between(Fn, Hn), wr_own = rot_between(F0, H0);
+        bool wrist_ok = wr < fmaxf(wr_own + 15, 100);
+#ifndef __vita__
+        if (getenv("GHV_MICLOG"))
+            fprintf(stderr, "micik %s t%.3f try %d reach %.2f bicep %.0f elbow %.0f own %.0f\n", m->name, stamp, ti,
+                    sqrtf(dv[0] * dv[0] + dv[1] * dv[1] + dv[2] * dv[2]) * tries[ti], rot_between(B0, Bn), ang, own_ang);
+#endif
+        if (ang < 145 && ang < own_ang + 20 && wrist_ok) {
+            found = true;
+            memcpy(TR, R, sizeof(TR));
+            memcpy(Tt, t, sizeof(Tt));
+        }
+    }
+    if (!found) {
+        return false;
+    }
+    for (int b = 0; b < 128; b++)
+        if (grp[b] >= 0) {
+            if (grp[b] == 2) {
+                float o[12];
+                for (int r = 0; r < 3; r++) {
+                    for (int c = 0; c < 4; c++)
+                        o[r * 4 + c] = TR[r * 3] * M[b][c] + TR[r * 3 + 1] * M[b][4 + c] + TR[r * 3 + 2] * M[b][8 + c];
+                    o[r * 4 + 3] += Tt[r];
+                }
+                memcpy(M[b], o, sizeof(o));
+            }
+            arm_ik_move(M[b], &ik, grp[b]);
+        }
+    return true;
+}
+
 static void mic_to_mouth(Band3D * m, const Band3DDraw * d, float (*M)[12])
 {
     float w = d->mic_up > 1 ? 1 : d->mic_up;
@@ -3528,122 +3652,9 @@ static void mic_to_mouth(Band3D * m, const Band3DDraw * d, float (*M)[12])
         MICWHY(dd > 0.1f ? "far" : "there");
         return;                                 // (there already, or the move flings it far: left as it is)
     }
-    int a = side ? RARM_BICEP : ARM_BICEP;
-    float (*j)[3];
-    if (side) {
-        if (!m->rarm_ok)
-            m->rarm_ok = arm_joints3(m, RARM_BICEP, m->rarm_j, "rarmjoints");
-        if (m->rarm_ok < 0) {
-            MICWHY("no right arm joints");
-            return;
-        }
-        j = m->rarm_j;
-    } else {
-        if (!m->arm_ok)
-            arm_joints(m);
-        if (m->arm_ok < 0) {
-            MICWHY("no left arm joints");
-            return;
-        }
-        j = m->arm_j;
-    }
-    // the bones that go with each part of the arm: its own, its twists (World Tour's helpers share its turn exactly),
-    // the hand's fingers (nearer this hand than the other) and the mic
-    float B0[12], F0[12], H0[12];
-    memcpy(B0, M[a], sizeof(B0));
-    memcpy(F0, M[a + 1], sizeof(F0));
-    memcpy(H0, M[a + 2], sizeof(H0));
-    int grp[128];
-    for (int b = 0; b < 128; b++) {
-        grp[b] = -1;
-        for (int g = 0; g < 3 && grp[b] < 0; g++) {
-            const float * R = g == 0 ? B0 : g == 1 ? F0 : H0;
-            if (b == a + g)
-                grp[b] = g;
-            else if (b >= 15 && b <= 32) {
-                float e = 0;
-                for (int k = 0; k < 12; k++)
-                    e += fabsf(M[b][k] - R[k]);
-                if (e < 1e-4f)
-                    grp[b] = g;
-            }
-        }
-        if (grp[b] < 0 && ((b >= 33 && b <= 62) || b == 125) && acc_ok(m, b)) {
-            float p[3], e0 = 0, e1 = 0;
-            xf(M[b], m->bcen[b], p);
-            for (int c = 0; c < 3; c++)
-                e0 += (p[c] - hand[side][c]) * (p[c] - hand[side][c]), e1 += (p[c] - hand[1 - side][c]) * (p[c] - hand[1 - side][c]);
-            if (e0 < e1 && e0 < 0.2f * 0.2f)
-                grp[b] = 2;
-        }
-    }
-    float own_elbow[3];
-    xf(F0, j[1], own_elbow);
-    // as far as the elbow takes it: the whole way, else less - the full reach folded a singer's elbow through
-    // itself (Riki: the upper arm and forearm 180 degrees apart, the skin torn at the elbow - "singer's arm is still
-    // broken"). The elbow kept within 20 degrees of the clip's own and short of 145
-    float own_ang = rot_between(B0, F0);
-    static const float tries[4] = {1, 0.7f, 0.45f, 0.25f};
-    ArmIK ik;
-    bool found = false;
-    float TR[9], Tt[3];         // the hand's move: turned about the mic by TR, then on by Tt
-    for (int ti = 0; ti < 4 && !found; ti++) {
-        float H1[12], a = mic_ang * tries[ti], ca = cosf(a), sa = sinf(a), tc = 1 - ca, * k = mic_axis;
-        float R[9] = {tc * k[0] * k[0] + ca, tc * k[0] * k[1] - sa * k[2], tc * k[0] * k[2] + sa * k[1],
-                      tc * k[0] * k[1] + sa * k[2], tc * k[1] * k[1] + ca, tc * k[1] * k[2] - sa * k[0],
-                      tc * k[0] * k[2] - sa * k[1], tc * k[1] * k[2] + sa * k[0], tc * k[2] * k[2] + ca};
-        float t[3];
-        for (int r = 0; r < 3; r++)
-            t[r] = mic[r] + dv[r] * tries[ti] - (R[r * 3] * mic[0] + R[r * 3 + 1] * mic[1] + R[r * 3 + 2] * mic[2]);
-        for (int r = 0; r < 3; r++) {
-            for (int c = 0; c < 4; c++)
-                H1[r * 4 + c] = R[r * 3] * H0[c] + R[r * 3 + 1] * H0[4 + c] + R[r * 3 + 2] * H0[8 + c];
-            H1[r * 4 + 3] += t[r];
-        }
-        if (!arm_ik((const float (*)[3])j, B0, F0, H1, B0, &ik, own_elbow))
-            continue;
-        float Bn[12], Fn[12];
-        memcpy(Bn, B0, sizeof(Bn));
-        memcpy(Fn, F0, sizeof(Fn));
-        arm_ik_move(Bn, &ik, 0);
-        arm_ik_move(Fn, &ik, 1);
-        float ang = rot_between(Bn, Fn);
-        // and the wrist no more bent than the clip's own and 15 degrees (or 100): the hand turned to aim the mic took
-        // singers' wrists from 66-70 degrees to 93-180
-        float Hn[12];
-        memcpy(Hn, H1, sizeof(Hn));
-        arm_ik_move(Hn, &ik, 2);
-        float wr = rot_between(Fn, Hn), wr_own = rot_between(F0, H0);
-        bool wrist_ok = wr < fmaxf(wr_own + 15, 100);
-#ifndef __vita__
-        if (miclog)
-            fprintf(stderr, "micik %s t%.3f try %d reach %.2f bicep %.0f elbow %.0f own %.0f\n", m->name, d->stamp, ti,
-                    sqrtf(dd) * tries[ti], rot_between(B0, Bn), ang, own_ang);
-#endif
-        if (ang < 145 && ang < own_ang + 20 && wrist_ok) {
-            found = true;
-            memcpy(TR, R, sizeof(TR));
-            memcpy(Tt, t, sizeof(Tt));
-        }
-    }
-    if (!found) {
-        MICWHY("elbow");
-        return;
-    }
-    MICWHY("up");
-    for (int b = 0; b < 128; b++)
-        if (grp[b] >= 0) {
-            if (grp[b] == 2) {
-                float o[12];
-                for (int r = 0; r < 3; r++) {
-                    for (int c = 0; c < 4; c++)
-                        o[r * 4 + c] = TR[r * 3] * M[b][c] + TR[r * 3 + 1] * M[b][4 + c] + TR[r * 3 + 2] * M[b][8 + c];
-                    o[r * 4 + 3] += Tt[r];
-                }
-                memcpy(M[b], o, sizeof(o));
-            }
-            arm_ik_move(M[b], &ik, grp[b]);
-        }
+    int moved = arm_carry(m, M, side, mic, dv, mic_axis, mic_ang, true, d->stamp);
+    MICWHY(moved ? "up" : "elbow");
+    (void)moved;
 }
 
 // The helpers that follow a bone (World Tour's twist and shoulder helpers: a copy of the bicep, of the forearm, in all
@@ -3852,6 +3863,28 @@ static void forearm_twist(Band3D * m, float (*M)[12], double stamp)
             O[r * 4 + 3] = M[fo][r * 4] * te[0] + M[fo][r * 4 + 1] * te[1] + M[fo][r * 4 + 2] * te[2] + M[fo][r * 4 + 3];
         }
         memcpy(M[h], O, sizeof(O));
+    }
+}
+
+// how far each hand (0 left, 1 right) is from the stand's pole (base to clip) and from the mic, metres
+static void grab_ways(Band3D * m, float (*M)[12], float out[2][2])
+{
+    if (!m->bcen_ok)
+        bcen_init(m);
+    float base[3], clip[3], mic[3];
+    xf(M[122], m->bcen[122], base);
+    xf(M[124], m->bcen[124], clip);
+    xf(M[125], m->bcen[125], mic);
+    for (int h = 0; h < 2; h++) {
+        float q[3], v[3], w[3], vv = 0, vw = 0, e = 0, f = 0;
+        xf(M[h ? 14 : 10], m->bcen[h ? 14 : 10], q);
+        for (int c = 0; c < 3; c++)
+            v[c] = clip[c] - base[c], w[c] = q[c] - base[c], vv += v[c] * v[c], vw += v[c] * w[c];
+        float t = vv > 1e-6f ? vw / vv : 0;
+        t = t < 0 ? 0 : t > 1 ? 1 : t;
+        for (int c = 0; c < 3; c++)
+            e += (w[c] - v[c] * t) * (w[c] - v[c] * t), f += (q[c] - mic[c]) * (q[c] - mic[c]);
+        out[h][0] = sqrtf(e), out[h][1] = sqrtf(f);
     }
 }
 
@@ -4303,6 +4336,23 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
 #undef BODY
 #undef BODY2
 
+    // what the singer's hands hold as the move has them: how far each is from the stand and the mic, and where
+    float grab0[2][2] = {{9, 9}, {9, 9}}, grab_h[2][3], grab_s[3], grab_m[3];
+    bool grabs = m->nbones == 128 && m->stand_ok >= 0 && strstr(m->name, "vocal") && acc_ok(m, 122) && acc_ok(m, 124) && acc_ok(m, 125);
+    if (grabs) {
+        grab_ways(m, M, grab0);
+        xf(M[10], m->bcen[10], grab_h[0]);
+        xf(M[14], m->bcen[14], grab_h[1]);
+        xf(M[124], m->bcen[124], grab_s);
+        xf(M[125], m->bcen[125], grab_m);
+    }
+#ifndef __vita__
+    static int grablog = -1, nograb = -1;
+    if (grablog < 0)
+        grablog = getenv("GHV_GRABLOG") != NULL, nograb = getenv("GHV_NOGRAB") != NULL;  // tests: grab_ways before and
+    if (nograb)                                                                          // after; the hands left as before
+        grabs = false;
+#endif
     // The singer's mic stand (World Tour's bones 122 base, 123 pole, 124 clip; 125 the mic): its base held on one spot
     // and the singer placed against it as the capture has them. Each frame's body was pulled back over the mark by
     // its hips and the stand went with it - 25 m of sliding over the floor a song, the singer a third of a metre
@@ -4390,6 +4440,14 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
                 k *= k;
                 m->stand_pin[0] += (base[0] - m->stand_pin[0]) * k;
                 m->stand_pin[2] += (base[2] - m->stand_pin[2]) * k;
+            }
+            else if (grabs && fminf(fminf(grab0[0][0], grab0[1][0]), m->mic_in_stand ? fminf(grab0[0][1], grab0[1][1]) : 9) < 0.08f) {
+                // a hand on it higher up: it stays, but past an arm's stretch it is drawn along with them, slowly
+                float dx = base[0] - m->stand_pin[0], dz = base[2] - m->stand_pin[2], l = sqrtf(dx * dx + dz * dz);
+                if (l > 0.42f) {
+                    float k = (l - 0.42f) / l * 0.12f;
+                    m->stand_pin[0] += dx * k, m->stand_pin[2] += dz * k;
+                }
             }
             {
                 float dx = m->stand_pin[0] - base[0], dz = m->stand_pin[2] - base[2], l = sqrtf(dx * dx + dz * dz);
@@ -4512,7 +4570,41 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
                 }
             }
         }
+        // A hand the move has on the stand or the mic, on it: the stand is held on its spot and the body comes only a
+        // step its way, and the mic goes to the mouth, so the hand closed on the air beside them (505: five seconds of
+        // it - the user: "the singer sometimes holds the air trying to hold the mic and stand"). The arm reaches for it
+        if (grabs) {
+            float st[3], mc[3];
+            xf(M[124], m->bcen[124], st);
+            xf(M[125], m->bcen[125], mc);
+            for (int h = 0; h < 2; h++) {
+                bool on_mic = !m->mic_in_stand && grab0[h][1] < grab0[h][0];
+                float near = on_mic ? grab0[h][1] : fminf(grab0[h][0], m->mic_in_stand ? grab0[h][1] : 9);
+                float w = (0.12f - near) / 0.05f, q[3], g[3], gl = 0;   // (on it at 7 cm from the palm's middle, off by 12)
+                if (w <= 0)
+                    continue;
+                w = w > 1 ? 1 : w * w * (3 - 2 * w);
+                xf(M[h ? 14 : 10], m->bcen[h ? 14 : 10], q);
+                for (int c = 0; c < 3; c++)
+                    g[c] = grab_h[h][c] + (on_mic ? mc[c] - grab_m[c] : st[c] - grab_s[c]) - q[c], gl += g[c] * g[c];
+                gl = sqrtf(gl);
+                // (the mic turned to the mouth moves the hand on it a little: that's no gap)
+                float k = on_mic ? (gl - 0.05f) / 0.04f : gl / 0.02f;
+                w *= k < 0 ? 0 : k > 1 ? 1 : k;
+                if (gl < 0.004f || w <= 0)
+                    continue;
+                float dv[3] = {g[0] * w, g[1] * w, g[2] * w};
+                static const float none[3] = {0, 1, 0};
+                arm_carry(m, M, h, q, dv, none, 0, false, d->stamp);
+            }
+        }
 #ifndef __vita__
+        if (grablog && m->nbones >= 128 && strstr(m->name, "vocal")) {
+            float g1[2][2];
+            grab_ways(m, M, g1);
+            fprintf(stderr, "grab %s t%.3f stand %d mic_up %.2f L %.3f %.3f > %.3f %.3f R %.3f %.3f > %.3f %.3f\n", m->name, d->stamp,
+                    m->mic_in_stand, d->mic_up, grab0[0][0], grab0[0][1], g1[0][0], g1[0][1], grab0[1][0], grab0[1][1], g1[1][0], g1[1][1]);
+        }
         if (getenv("GHV_MICREL") && m->nbones >= 128 && strstr(m->name, "vocal")) {
             // tests: the mic against each hand - its turn off the hand's and its distance (held: both steady)
             if (!m->bcen_ok)

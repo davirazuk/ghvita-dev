@@ -2,6 +2,10 @@
 
 Every change to the standalone game and to the port workspace is listed here, newest first.
 
+## 2026-12-22 — The singer's grip
+- A hand a World Tour move has on the stand or the mic is brought onto it after the stand is pinned and the mic raised.
+  Same moves, old against new: hands on air 270 -> 5 poses (American Eulogy), 439 -> 17 (Crazy Train).
+
 ## 2026-12-22 — Menus on phones and every screen shape
 - Held upright: a main menu made for it, options down to the pad, Tour set-up, Career and calibration shown big, the pad in
   the New menus' look, the title and "What's new" over the whole screen.

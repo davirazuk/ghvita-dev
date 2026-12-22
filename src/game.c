@@ -1621,6 +1621,10 @@ static void plan_moments(const Song * song)
     for (const char * c = song ? song->folder : ""; *c; c++)
         h = (h ^ (uint8_t)*c) * 16777619u;
     plan_rand_state = h;
+#ifndef __vita__
+    if (getenv("GHV_PLANSEED"))         // tests: the same moves every run, to compare two of them
+        plan_rand_state = (uint32_t)atoi(getenv("GHV_PLANSEED"));
+#endif
     const Chart * c = G.chart;
     const Section * sec = c->own_sections ? c->own_sections : c->sections;
     int ns = c->section_count;

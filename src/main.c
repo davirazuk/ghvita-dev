@@ -10852,6 +10852,7 @@ static void news_screen(void)
         go(S_TITLE);
 #endif
     static const char * const lines[] = {
+        "The singer's hands stay on the mic and its stand: the arm now reaches for what it is holding instead of closing on the air beside it.",
         "Phones held upright: the menus are laid out for it. The main menu fits the screen with nothing cut off, the options show twice as many rows, the Tour, Career and calibration are big enough to read, and the buttons at the bottom match the menus.",
         "The menus' background fills the whole screen on any shape of phone or monitor (no more black bars), and the highway shown in Options no longer covers its values.",
         "Vita: the venues should run much faster and the game use far less memory. The band was sent to the graphics chip again for every piece of clothing, nine megabytes a frame; it goes once now, and is animated about twice as fast. If you turned venues off, turn them back on.",
