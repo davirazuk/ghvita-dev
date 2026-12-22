@@ -2300,6 +2300,32 @@ static float joint_between(const Band3D * m, int a, int b, float out[3], const f
     return (float)(miss / (cnt ? cnt : 1));
 }
 
+// the wrist as the skin has it: the middle of the points the forearm (or its twist helper) and the hand share. False:
+// too few of them (a glove or a cuff cut there)
+static bool mesh_wrist(const Band3D * m, int fore, int hand, float out[3])
+{
+    int help = fore == ARM_FOREARM ? 27 : 28, n = 0;
+    double c[3] = {0}, sum = 0;
+    const B3Mesh * me = &m->lod[0];
+    for (int pi = 0; pi < me->nparts; pi++)
+        for (int i = 0; i < me->parts[pi].vc; i++) {
+            const B3Vert * v = &me->parts[pi].v[i];
+            int o = v->j[0] == hand ? v->j[1] : v->j[1] == hand ? v->j[0] : -1;
+            int w = v->w[0] < v->w[1] ? v->w[0] : v->w[1];
+            if ((o != fore && o != help) || w < 24)
+                continue;
+            for (int k = 0; k < 3; k++)
+                c[k] += (double)v->p[k] * w;
+            sum += w;
+            n++;
+        }
+    if (n < 6)
+        return false;
+    for (int k = 0; k < 3; k++)
+        out[k] = (float)(c[k] / sum);
+    return true;
+}
+
 // an arm's shoulder, elbow and wrist (bicep, forearm, palm: bones a, a+1, a+2) into j; skip: bones that aren't the
 // shoulder's (the arm's own, the fingers 33-62). 1 found, -1 not
 static int arm_joints3(const Band3D * m, int a, float j[3][3], const char * tag)
@@ -2339,6 +2365,20 @@ static int arm_joints3(const Band3D * m, int a, float j[3][3], const char * tag)
     // the body in each of her song's moments and broke there, the user's "the fretting hand keeps suddenly getting slid
     // to the bottom")
     int ok = e < 0.01f && w < 0.08f && best < 0.02f ? 1 : -1;
+    // The frames' best point is not the wrist where they don't agree on one: on the women's models it came out up to
+    // 4-5 cm beside the arm's end, and the hand was joined to the forearm THERE - the hand off the side of its wrist,
+    // the wristband floating past it. The skin knows where the wrist is
+    float mw[3];
+    bool has = mesh_wrist(m, a + 1, a + 2, mw);
+    float md = has ? sqrtf((mw[0] - j[2][0]) * (mw[0] - j[2][0]) + (mw[1] - j[2][1]) * (mw[1] - j[2][1]) + (mw[2] - j[2][2]) * (mw[2] - j[2][2])) : 0;
+#ifndef __vita__
+    if (getenv("GHV_ARMLOG"))
+        fprintf(stderr, "%s %s meshwrist %d off %.4f fit %.3f %.3f %.3f mesh %.3f %.3f %.3f\n", tag, m->name, has, md, j[2][0], j[2][1], j[2][2], has ? mw[0] : 0, has ? mw[1] : 0, has ? mw[2] : 0);
+    if (getenv("GHV_FITWRIST"))
+        has = false;            // tests: the frames' point, as before
+#endif
+    if (ok > 0 && has && md < 0.12f && (w > 0.02f || md > 0.03f))      // (a fit that agrees is left alone)
+        memcpy(j[2], mw, sizeof(mw));
 #ifndef __vita__
     if (getenv("GHV_ARMLOG"))
         fprintf(stderr, "%s %s ok%d miss %.4f %.4f %.4f upper %.3f fore %.3f\n", tag, m->name, ok, best, e, w,
@@ -4802,8 +4842,39 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
                 xf(M[fo], jw, a_);
                 xf(M[ha], jw, b_);
                 float g[3] = {a_[0] - b_[0], a_[1] - b_[1], a_[2] - b_[2]}, gl = sqrtf(g[0] * g[0] + g[1] * g[1] + g[2] * g[2]);
-                if (gl < 1e-4f || gl > 0.08f)
+                // The hand is where it plays, on the neck or the strings: past a couple of centimetres it's the arm that goes to it.
+                // (Some songs' own clips end the forearm 10-15 cm short of the hand: up to 8 the hand was pulled off
+                // the neck to the arm, past 8 it was left floating - "when at the bottom their hands break")
+                float reach = 0;
+                static int noreach = -1;
+#ifndef __vita__
+                if (noreach < 0)
+                    noreach = getenv("GHV_NOARMREACH") != NULL;     // tests: as before
+#else
+                noreach = 0;
+#endif
+                if (!noreach && gl < 0.25f) {
+                    reach = (gl - (side ? 0.06f : 0.015f)) / 0.03f;     // (the strum's own few cm stay the hand's: the elbow twitched with them)
+                    reach = reach < 0 ? 0 : reach > 1 ? 1 : reach;
+                    reach = reach * reach * (3 - 2 * reach);
+                }
+                if (gl < 1e-4f || (gl > 0.08f && reach <= 0))
                     continue;               // (none, or not a gap to close: a pose torn some other way)
+                if (reach > 0) {
+                    float hp[12], bi[12];
+                    memcpy(hp, M[ha], sizeof(hp));
+                    memcpy(bi, M[fo - 1], sizeof(bi));
+                    for (int k = 0; k < 3; k++)
+                        hp[k * 4 + 3] += g[k] * (1 - reach);
+                    ArmIK ik;
+                    if (arm_ik(side ? (const float (*)[3])m->rarm_j : (const float (*)[3])m->arm_j, M[fo - 1], M[fo], hp, bi, &ik, NULL)) {
+                        arm_ik_move(M[fo - 1], &ik, 0);
+                        arm_ik_move(M[fo], &ik, 1);
+                        for (int k = 0; k < 3; k++)
+                            g[k] = ik.h1[k] - b_[k];        // (what the arm falls short by is the hand's to give)
+                    } else if (gl > 0.08f)
+                        continue;
+                }
                 if (!m->bcen_ok)
                     bcen_init(m);
                 float hc[3];

@@ -1019,14 +1019,7 @@ static void banner(const char * text)
         return;
     }
     gfx_sprite(atlas_get(res.hud, "generic_title_bg"), x - 40, 4, 540, 90, WHITE);
-    // OG title: warm red leather header with a double gold hem and a faint amber glow under the title.
-    gfx_rect(x - 44, 88, 548, 8, RGBA(48, 18, 10, 255));
-    gfx_rect(x - 40, 90, 540, 4, RGBA(132, 34, 20, 255));
-    gfx_rect(x - 34, 93, 528, 1, RGBA(255, 210, 130, 220));
-    gfx_rect(x - 34, 96, 528, 1, RGBA(92, 48, 24, 180));
-    gfx_blend(BLEND_ADD);
-    gfx_sprite(atlas_get(res.game, "glow"), x - 20, 12, 460, 70, RGBA(255, 160, 50, 18));
-    gfx_blend(BLEND_ALPHA);
+    gfx_rect(x - 40, 92, 540, 3, RGBA(210, 40, 25, 255));       // Stage Dive's red rule under the banner
     font_draw_shadow(res.title, text, x + 30, 16, 52, RGBA(255, 224, 145, 255), ALIGN_LEFT);
 }
 
@@ -1133,14 +1126,14 @@ static void draw_cover(Tex * t, float x, float y, float size)
 static void select_bar(float x, float y, float w, float h, uint32_t col)
 {
     if (ui_new()) {
-        // Stage Tour's chosen row (as the Tour's screens): a navy-violet gradient, lighter at its left, edged in light;
+        // the main menu's chosen row on every list: Stage Dive's red going dark to its right, edged in light;
         // breathing a little
         int grey = (int)(col & 255);
         float b = (0.9f + 0.1f * sinf((float)now_s * 4)) * grey / 255.0f;
         gfx_tex(NULL);
         const float q[4][3] = {{x, y, 0}, {x + w, y, 0}, {x + w, y + h, 0}, {x, y + h, 0}};
         const float uv[4][2] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
-        uint32_t l = RGBA((int)(82 * b), (int)(102 * b), (int)(150 * b), 250), r = RGBA(24, 30, 48, 250);
+        uint32_t l = RGBA((int)(156 * b), (int)(32 * b), (int)(28 * b), 250), r = RGBA(30, 18, 22, 250);
         const uint32_t cc[4] = {l, r, r, l};
         gfx_quad(q, uv, cc);
         uint32_t e = RGBA(255, 226, 190, (int)(255 * b));
@@ -2332,7 +2325,7 @@ static void main_menu(void)
     gfx_2d();
     bool stage = menu_wt_stage() && wt_stage_draw();    // (tests only: World Tour's soundcheck set)
     static const char * const what[13] = {
-        [M_QUICK] = "Play one instrument part on its own chart", [M_ARCADE] = "Arcade: mix guitar, bass, drums and vocals into a 4/5-lane rhythm chart",
+        [M_QUICK] = "Play one instrument part on its own chart", [M_ARCADE] = "The whole band in one chart, on four or five lanes",
         [M_DAILY] = "One song a day: keep the streak going", [M_TOUR] = "15 shows, pedals and bosses: one bad show ends it",
         [M_TOGETHER] = "Play with someone on another device", [M_DOWNLOAD] = "Find and add songs",
         [M_OPTIONS] = "Gameplay, controls, the look, the sound", [M_CALIBRATE] = "Line the notes up with what you hear and see",
@@ -2641,37 +2634,35 @@ static void main_menu(void)
     {
         // the list in its groups: each word in the title face, the chosen one bigger on its wedge of stage light with a
         // line under it saying what it is
-        float y = 168;
+        float y = 170;
+        const float big = 42, small = 32, rest = 42, tall = 66;    // (it filled a third of the wall's height at 26 px)
         if (open >= 0) {
             // the heading it opened from, small over the submenu
-            font_draw_shadow(res.title, top_name[sub_top[open]], 46, y - 4, 18, RGBA(255, 200, 90, 255), ALIGN_LEFT);
-            y += 26;
+            font_draw_shadow(res.title, top_name[sub_top[open]], 46, y - 6, 22, RGBA(255, 200, 90, 255), ALIGN_LEFT);
+            y += 30;
         }
         for (int k = 0; k < vn; k++) {
             const char * label = vl[k], * desc = vw[k];
             bool on = k == vat;
-            float rh = on ? 44 : 30;
+            float rh = on ? tall : rest;
             tap_item(8, y - 2, 430, rh, k - vat);
-            if (on && ui_new()) {
-                float w = fmaxf(font_width(res.ui, label, 28), font_width(res.ui, desc, 14)) + 76;
-                select_bar(0, y - 3, w, 45, WHITE);
-            } else if (on) {
-                float w = font_width(res.title, label, 32) + 104, b = 0.85f + 0.15f * sinf((float)now_s * 5);
+            if (on) {
+                // (the wedge reaches past both the word and the line under it)
+                float w = fmaxf(font_width(res.title, label, big), font_width(res.ui, desc, 16)) + 104;
+                float b = 0.85f + 0.15f * sinf((float)now_s * 5);
                 const float uvq[4][2] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
-                const float pq[4][3] = {{0, y - 3, 0}, {w, y - 3, 0}, {w - 30, y + 41, 0}, {0, y + 41, 0}};
-                uint32_t c0 = RGBA(255, 200, 60, (int)(235 * b)), c1 = RGBA(190, 25, 20, (int)(120 * b));
+                const float pq[4][3] = {{0, y - 4, 0}, {w, y - 4, 0}, {w - 40, y + 60, 0}, {0, y + 60, 0}};
+                uint32_t c0 = RGBA(214, 120, 30, (int)(240 * b)), c1 = RGBA(150, 18, 14, (int)(190 * b));
                 const uint32_t cq[4] = {c0, c1, c1, c0};
                 gfx_tex(NULL);
                 gfx_quad(pq, uvq, cq);
-                gfx_rect(0, y + 39, w - 30, 2, RGBA(255, 235, 175, 240));
+                gfx_rect(0, y - 4, 5, 64, RGBA(255, 226, 150, 255));
+                gfx_rect(0, y + 58, w - 40, 2, RGBA(255, 235, 175, 240));
             }
-            if (ui_new())       // (Stage Tour's condensed capitals)
-                font_draw(res.ui, label, on ? 50 : 46, on ? y - 2 : y, on ? 28 : 20, on ? WHITE : RGBA(196, 204, 222, 255), ALIGN_LEFT);
-            else
-                font_draw_shadow(res.title, label, on ? 50 : 46, on ? y - 4 : y, on ? 32 : 26,
-                                 on ? RGBA(255, 250, 235, 255) : RGBA(226, 204, 168, 255), ALIGN_LEFT);
+            font_draw_shadow(res.title, label, on ? 50 : 46, on ? y - 6 : y, on ? big : small,
+                             on ? RGBA(255, 250, 235, 255) : RGBA(226, 204, 168, 255), ALIGN_LEFT);
             if (on)
-                font_draw_shadow(res.ui, desc, 52, y + 24, 14, RGBA(255, 238, 205, 235), ALIGN_LEFT);
+                font_draw_shadow(res.ui, desc, 52, y + 37, 16, RGBA(255, 240, 214, 255), ALIGN_LEFT);
             if (vid[k] == M_DAILY && songs_count()) {
                 // a tick once it's done today, else the streak waiting on it
                 char d[32] = "";
@@ -2680,8 +2671,8 @@ static void main_menu(void)
                     snprintf(d, sizeof(d), "done  %d day%s", st, st == 1 ? "" : "s");
                 else if (st)
                     snprintf(d, sizeof(d), "%d day streak", st);
-                font_draw_shadow(res.ui, d, (on ? 50 + font_width(res.title, label, 32) : 46 + font_width(res.title, label, 26)) + 14,
-                                 on ? y + 4 : y + 4, 14, daily_done_today() ? RGBA(130, 230, 130, 255) : RGBA(255, 220, 150, 255), ALIGN_LEFT);
+                font_draw_shadow(res.ui, d, (on ? 50 + font_width(res.title, label, big) : 46 + font_width(res.title, label, small)) + 14,
+                                 y + 10, 16, daily_done_today() ? RGBA(130, 230, 130, 255) : RGBA(255, 220, 150, 255), ALIGN_LEFT);
             }
             y += rh + 2;
         }
@@ -10648,11 +10639,12 @@ static void news_screen(void)
         go(S_TITLE);
 #endif
     static const char * const lines[] = {
-        "ARCADE (main menu): the whole band in one chart, played on the buttons with no strum. Each stretch is whichever instrument stands out (guitar, bass, keys, drums), and the camera goes to whoever's part it is. 4-Lane: Green and Red on your left hand, Blue and Orange on your right; 5-Lane adds Yellow, for either hand. Every note is its own press, as in Guitar Flash. Its scores are kept apart from the parts' own.",
-        "Arcade charts by difficulty: Easy is one note at a time, Medium has two only on a held note, and fast runs get room between their notes on the easier levels. A song with drums only plays in Arcade too.",
-        "The band's feet stay planted (they slid across the stage), and on the longer guitars the strumming hand plays over the strings, not on the whammy bar.",
-        "The song list shows every song (World Tour's badge sat over the first two), the Get Ready screen says what Arcade is, the venue's poster has the night's bill on it, and the Options' venue picture no longer covers the band's names.",
-        "Updates come out faster.",
+        "ARCADE's charts are made anew. The part most worth playing leads, moving round the band as the song does, and one other part or the singing fills in under it. Fast riffs are tapping patterns across both hands instead of one key hammered, and the same riff is always the same pattern, so it can be learned.",
+        "In Arcade, hold a long note with one hand and tap on with the other. Chords come only as fast as hands can play them. Every song, on every difficulty, in 4 and 5 lanes.",
+        "The Classic menus: a bigger main menu, and the Tour in the same leather and lettering as the rest. The New menus mark your choice in one colour everywhere.",
+        "The band's hands stay on the neck and on their wrists in the songs that have World Tour moves of their own.",
+        "Controllers: L2 L1 R1 R2 and Triangle are the lanes from the start, no strum, and every button can be remapped in Options > Controls > Controllers.",
+        "Local Battle for two to four players, chat in the online lobby, and any song can be played in Arcade from GET READY.",
         "The band plays like a band: the drummer's sticks sit in his fists, the singer's and guitarists' World Tour moments fade in and out over half a second instead of cutting, and a slow lean and weight shift that never repeats with the loop runs under every song. They keep their marks (no sliding or teleporting), and the close cameras keep the hands and heads in the picture.",
         "The main menu is Stage Dive's alone now: its own logo, black, red and gold list and player card, on every device; World Tour's soundcheck set and logo are gone from it, and the mode that shared the game's name is TOUR.",
         "The browser plays the same band as every other device: the page's band sprites are rebuilt from each release (the numbered loops after the first six were missing), so the band no longer breaks up or vanishes in a chorus. On a PC the game draws at 60 frames a second and asks for two samples of anti-aliasing above 1080p, so the fans no longer run for frames nobody sees.",

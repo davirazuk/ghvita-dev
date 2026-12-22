@@ -3067,4 +3067,15 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
 - Simulated humans (40-45 ms jitter): full combos, 0 overhits on B.Y.O.B., Brianstorm, Vision of Division (4-Lane).
 - local_smoke.sh runs its parts side by side (SMOKE_DATA, SMOKE_VOCALS in test/smoke.sh).
 - Old Arcade bests (arcade.txt) were set on the old charts; kept as they are.
-- NEXT: the user's verdict on the new charts. Still open from their list: OG/Classic menu style polish, fretting animations.
+- NEXT: the user's verdict on the new charts.
+## 2026-12-22 (night, local) — Classic polish, the broken wrists
+- Tour in Classic: ST_CLASSIC in rogue.inc picks the colours and ST_FONT the lettering; st_back = menu_back, st_btn =
+  select_bar, the frame = panel(). New Tour screens should use those, not their own colours.
+- Broken wrists: only on songs with their own clip (disc/songsrc; American Eulogy, Everlong). Their forearm ends 8-15 cm
+  short of the hand. The gap closer pulled the hand off the neck up to 8 cm and gave up past that. Now the arm reaches the
+  hand (arm_ik in the gap closer, pose_model): fret arm from 1.5 cm, strum arm only from 6 (from 1.5 the elbow twitched
+  with every strum). mesh_wrist: the wrist from the skin where the frames' fit misses by over 2 cm.
+- Test with a COPY of ~/GHVita/disc: the bundled band has none of these clips and shows nothing wrong.
+  GHV_ARMGAP=1 prints the gaps, GHV_JITLOG=1 the flicks, GHV_NOMOMENTS=1 makes two runs comparable; GHV_NOARMREACH=1 and
+  GHV_FITWRIST=1 put the old ways back.
+- Controllers: the remap was read over and driven no further; no pad was pressed.

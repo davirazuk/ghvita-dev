@@ -2,6 +2,14 @@
 
 Every change to the standalone game and to the port workspace is listed here, newest first.
 
+## 2026-12-22 — Classic menus and the band's hands
+- Classic main menu: a bigger list, each description inside its own wedge, the header's stray bars gone.
+- Classic has its own Tour: every Tour screen in the leather, ribbon and lettering of the other Classic menus.
+- New menus: the chosen row is the main menu's red on every list and in the Tour (it was blue there).
+- The band's hands: on songs with their own World Tour moves, a hand no longer comes off its wrist or gets pulled off the
+  neck. The arm reaches for the hand.
+- "What's new" says what is new.
+
 ## 2026-12-22 — Arcade charts remade
 - Arcade's charts are made by a new charter (`src/arcade.c`): the part most worth playing leads, moving round the band on
   sections and phrases; one other part (or the singing) fills under it as a rhythm; chugs become two-hand tapping patterns
