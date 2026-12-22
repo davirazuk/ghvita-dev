@@ -2,7 +2,10 @@
 
 Every change to the standalone game and to the port workspace is listed here, newest first.
 
-## 2026-12-22
+## 2026-12-22 — Title screen fallback logo fix & wrist twist analysis
+- Fixed `res_title_new()` so it falls back to `res_title_art()` only when the blurred stage preview is unavailable, preventing double logo draws.
+- Analyzed guitarist fretting wrist-twist and forearm helper bone alignment (`guitarist_judy`), establishing exact bind vs layer joint positions and verified helper twist rotation behavior.
+- Full desktop smoke passes successfully.
 
 - Arcade density and riff focus (B.Y.O.B./Brianstorm-style): bar scoring now favours busy, changing riff parts
   over sparse drum fillers (ownership 1.5x for real parts, 0.2x for sub-4-hit drum bars; steeper note-change and
