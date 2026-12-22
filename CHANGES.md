@@ -2,6 +2,10 @@
 
 Every change to the standalone game and to the port workspace is listed here, newest first.
 
+## 2026-12-22 — Fewer venue draws
+- Small venue pieces sharing a picture are joined over a wider box. Worst frame's venue draws: bayou 197 -> 164, record store
+  108 -> 73, fairgrounds 156 -> 133, castle 103 -> 92, cathedral 169 -> 161, for 1-8% more triangles on average.
+
 ## 2026-12-22 — Venue recolouring by table
 - When the lights move, the venue's vertex colours come from three 256-entry tables: same colours (GHV_LUTCHK=1 checks every
   vertex: 0 wrong in 80 recolours of 30,068), about 1.8x faster.

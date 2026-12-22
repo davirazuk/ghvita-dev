@@ -6718,6 +6718,14 @@ Venue3D * venue3d_load(const char * zone)
 // close shot still leaves out what's off the screen.
 static void venue_merge(Venue3D * v)
 {
+    // (small pieces, up to 400 triangles joined, over a 60-unit box: next to nothing to draw off the screen, and each was a
+    // whole draw. A wider box for all of them drew up to a third more triangles for the same)
+    float side = 12.0f, wide = 60.0f;
+    int few = 400;
+#ifndef __vita__
+    if (getenv("GHV_MERGEBOX"))         // tests: the box's side, and the wider one for joined parts of few triangles
+        sscanf(getenv("GHV_MERGEBOX"), "%f,%f,%d", &side, &wide, &few);
+#endif
     int before = v->nparts, out = 0;
     bool * used = calloc((size_t)v->nparts, sizeof(bool));
     V3Part * np = calloc((size_t)v->nparts, sizeof(V3Part));
@@ -6743,9 +6751,10 @@ static void venue_merge(Venue3D * v)
                 continue;
             float l2[3], h2[3];
             bool near = true;
+            float box = tc + b->tc <= few ? wide : side;
             for (int c = 0; c < 3; c++) {
                 l2[c] = fminf(lo[c], b->lo[c]), h2[c] = fmaxf(hi[c], b->hi[c]);
-                near = near && h2[c] - l2[c] <= fmaxf(12.0f, fmaxf(hi[c] - lo[c], b->hi[c] - b->lo[c]));
+                near = near && h2[c] - l2[c] <= fmaxf(box, fmaxf(hi[c] - lo[c], b->hi[c] - b->lo[c]));
             }
             if (!near)
                 continue;
@@ -7223,6 +7232,18 @@ void venue3d_draw(Venue3D * v, const Band3DDraw * cam, const float tint[3])
     gfx_mesh_cull(0);
     gfx_blend(BLEND_ALPHA);
     gfx_mesh_state(true, 0.45f);
+#ifndef __vita__
+    static int vlog = -1;
+    if (vlog < 0)
+        vlog = getenv("GHV_VENUELOG") != NULL;          // tests: the venue's parts and triangles in the picture
+    if (vlog && !venue_bloom) {
+        int nd = 0, nt = 0, nv = 0;
+        for (int i = 0; i < v->nparts; i++)
+            if (!off_screen(mv, v->parts[i].lo, v->parts[i].hi))
+                nd++, nt += v->parts[i].tc, nv += v->parts[i].vc;
+        fprintf(stderr, "venuelog %d of %d tris %d verts %d\n", nd, v->nparts, nt, nv);
+    }
+#endif
 }
 
 // World Tour's beams (its lightshow's housings, lightshow.c): a cone each from the lamp along its beam, added on, its

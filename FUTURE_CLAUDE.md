@@ -3103,3 +3103,7 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
 - Singer's grip (band3d.c: grab_ways, arm_carry): GHV_GRABLOG=1 logs each hand's way to stand and mic, before > after;
   GHV_NOGRAB=1 is the old way. Moves are picked at random: compare runs only with GHV_PLANSEED=<n> in both, and don't use
   GHV_NOMOMENTS for this (it removes the moves being tested). Large right-arm jumps rose a little (126->132, 31->39).
+- Venue draws: venue_merge joins parts within 12 units, or 60 when the join is 400 triangles or fewer. GHV_MERGEBOX=
+  "side,wide,few" to try others, GHV_VENUELOG=1 for parts/triangles in the picture each frame, GHV_VENUE=<zone>. Tried: 24
+  units for all (bayou 31% more triangles), joining glowing parts (0-5 parts saved in nearly every venue: not worth it).
+  None of this is measured on a real Vita; ask for its log.txt before claiming a frame rate.
