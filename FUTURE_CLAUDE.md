@@ -3113,4 +3113,8 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
   alike (69.5% -> 62%); now 76%. Any new rule that looks at a note's surroundings (loudness, neighbours) can break this:
   measure the share of identical bars that come out identical, as well as arcade_test.
 - Highway fx: draw_flames / draw_sustains, GHV_OLDFX=1 the look before 2026-12-22. Fire must stay orange to the end: added
-  red over the purple neck reads pink. STILL OPEN: in a song a 2560x1600 screen has black strips above and below.
+  red over the purple neck reads pink.
+- Strips filled in songs: gfx_over(true) in game_draw (after gfx_begin), gfx_over_y() = units past the picture's top and
+  bottom (28 at 16:10, 88 at 4:3). gfx_2d and gfx_3d allow for it, full-width gfx_rect/gfx_sprite stretch by themselves; an edge
+  drawn with gfx_quad must use -gfx_over_y() itself. GHV_NOOVER=1: the strips. OPEN: wide phones (20:9) still have side
+  bars in songs, and so does a render scale under 100%.

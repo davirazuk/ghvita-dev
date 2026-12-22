@@ -2,6 +2,11 @@
 
 Every change to the standalone game and to the port workspace is listed here, newest first.
 
+## 2026-12-22 — Songs fill a 16:10 or 4:3 screen
+- The stage, crowd, band and highway go on where the black strips above and below a song were. Nothing on the highway or HUD
+  moves (the strike line's pixels are the same). 16:9 screens, the Vita, upright phones: as before; so is a render scale
+  under 100%, which keeps its strips.
+
 ## 2026-12-22 — Hit flames and held notes
 - The flame on a hit is orange fire with a hot tongue inside (was one tan, a brown ghost as it died); a held sustain keeps its
   lane's colour with a white-hot line down it (was half white: orange came out beige). No more draw calls. GHV_OLDFX=1: before.

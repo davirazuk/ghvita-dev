@@ -6884,8 +6884,8 @@ static bool off_screen(const float mv[16], const float lo[3], const float hi[3])
         float sx = X / W, sy = Y / W;
         left += sx < -40;
         right += sx > SCREEN_W + 40;
-        up += sy < -40;
-        down += sy > SCREEN_H + 40;
+        up += sy < -40 - gfx_over_y();
+        down += sy > SCREEN_H + 40 + gfx_over_y();
     }
     return behind == 8 || (behind == 0 && (left == 8 || right == 8 || up == 8 || down == 8));
 }

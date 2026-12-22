@@ -2568,15 +2568,15 @@ static void vignette(void)
     gfx_blend(BLEND_ALPHA);
     int a = G.sp_active ? 170 : 125;
     uint32_t edge = RGBA(4, 2, 10, a), none = RGBA(4, 2, 10, 0);
-    const float w = SCREEN_W, h = SCREEN_H, in = w * 0.2f;
+    const float w = SCREEN_W, t = -gfx_over_y(), h = SCREEN_H - t, in = w * 0.2f;     // (to the screen's own edges)
     const float uv[4][2] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
-    const float l[4][3] = {{0, 0, 0}, {in, 0, 0}, {in, h, 0}, {0, h, 0}};
+    const float l[4][3] = {{0, t, 0}, {in, t, 0}, {in, h, 0}, {0, h, 0}};
     const uint32_t lc[4] = {edge, none, none, edge};
     gfx_quad(l, uv, lc);
-    const float r[4][3] = {{w - in, 0, 0}, {w, 0, 0}, {w, h, 0}, {w - in, h, 0}};
+    const float r[4][3] = {{w - in, t, 0}, {w, t, 0}, {w, h, 0}, {w - in, h, 0}};
     const uint32_t rc[4] = {none, edge, edge, none};
     gfx_quad(r, uv, rc);
-    const float top[4][3] = {{0, 0, 0}, {w, 0, 0}, {w, 100, 0}, {0, 100, 0}};
+    const float top[4][3] = {{0, t, 0}, {w, t, 0}, {w, 100, 0}, {0, 100, 0}};
     const uint32_t tc[4] = {edge, edge, none, none};
     gfx_quad(top, uv, tc);
 }
@@ -3992,12 +3992,12 @@ static void draw_fx3d(void)
     if (G.fountain > 0.02f) {
         float a = G.fountain * (0.30f + 0.10f * sinf((float)G.t * 6));
         uint32_t e = with_alpha(RGBA(60, 150, 255, 255), a), n = with_alpha(RGBA(60, 150, 255, 255), 0);
-        const float w = SCREEN_W, h = SCREEN_H, in = w * 0.14f;
+        const float w = SCREEN_W, t = -gfx_over_y(), h = SCREEN_H - t, in = w * 0.14f;
         const float uv[4][2] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
         gfx_tex(NULL);
         gfx_blend(BLEND_ADD);
-        const float l[4][3] = {{0, 0, 0}, {in, 0, 0}, {in, h, 0}, {0, h, 0}}, rq[4][3] = {{w - in, 0, 0}, {w, 0, 0}, {w, h, 0}, {w - in, h, 0}};
-        const float tq[4][3] = {{0, 0, 0}, {w, 0, 0}, {w, in * 0.6f, 0}, {0, in * 0.6f, 0}};
+        const float l[4][3] = {{0, t, 0}, {in, t, 0}, {in, h, 0}, {0, h, 0}}, rq[4][3] = {{w - in, t, 0}, {w, t, 0}, {w, h, 0}, {w - in, h, 0}};
+        const float tq[4][3] = {{0, t, 0}, {w, t, 0}, {w, in * 0.6f, 0}, {0, in * 0.6f, 0}};
         const uint32_t lc[4] = {e, n, n, e}, rc[4] = {n, e, e, n}, tc[4] = {e, e, n, n};
         gfx_quad(l, uv, lc);
         gfx_quad(rq, uv, rc);
@@ -4822,7 +4822,7 @@ static void draw_stage(void)
         const float uv[4][2] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
         float g = 0.18f + 0.12f * pulse * (0.5f + 0.5f * energy);
         uint32_t top = col3(G.key_col, g), clear = col3(G.key_col, 0);
-        const float p[4][3] = {{0, 0, 0}, {SCREEN_W, 0, 0}, {SCREEN_W, SCREEN_H * 0.6f, 0}, {0, SCREEN_H * 0.6f, 0}};
+        const float t0 = -gfx_over_y(), p[4][3] = {{0, t0, 0}, {SCREEN_W, t0, 0}, {SCREEN_W, SCREEN_H * 0.6f, 0}, {0, SCREEN_H * 0.6f, 0}};
         const uint32_t c[4] = {top, top, clear, clear};
         gfx_quad(p, uv, c);
         return;
@@ -12741,17 +12741,18 @@ static void draw_song_top(void)
         if (!cfg.no_progress && !G.sing && !((cfg.hud_style == 1) && plat_below() <= 0 && !duo.on)) {   // (the corner box has the time)
             // across the top: how far in, the chart's sections as ticks, a bright head; the section you're in named
             // under its start for a moment as it begins
-            gfx_rect(0, 0, SCREEN_W, 5, RGBA(0, 0, 0, 120));
-            gfx_rect_grad(0, 0, SCREEN_W * f, 5, RGBA(255, 200, 80, 210), RGBA(220, 120, 30, 210));
+            const float y0 = -gfx_over_y();         // (the screen's own top)
+            gfx_rect(0, y0, SCREEN_W, 5, RGBA(0, 0, 0, 120));
+            gfx_rect_grad(0, y0, SCREEN_W * f, 5, RGBA(255, 200, 80, 210), RGBA(220, 120, 30, 210));
             const Chart * ch = G.chart;
             int ns = ch ? (ch->own_sections ? ch->section_count : ch->section_count) : 0;
             const Section * secs = ch ? (ch->own_sections ? ch->own_sections : ch->sections) : NULL;
             for (int i = 0; secs && i < ns; i++) {
                 float sx = (float)(secs[i].time / 1e6 / len) * SCREEN_W;
                 if (sx > 2 && sx < SCREEN_W - 2)
-                    gfx_rect(sx, 0, 1, 7, RGBA(255, 255, 255, 110));
+                    gfx_rect(sx, y0, 1, 7, RGBA(255, 255, 255, 110));
             }
-            gfx_rect(SCREEN_W * f - 2, 0, 4, 7, RGBA(255, 250, 230, 240));
+            gfx_rect(SCREEN_W * f - 2, y0, 4, 7, RGBA(255, 250, 230, 240));
         }
     }
     if ((cfg.hud_style == 1) && !G.sing && len > 0 && plat_below() <= 0 && !duo.on) {
@@ -14395,6 +14396,7 @@ static void draw_jumbotron(void)
     venue3d_feed(NULL);                 // (the screen in its own picture: its own texture, not itself)
     if (!jumbo_tex || !gfx_target_begin(jumbo_tex))
         return;
+    gfx_over_hold(true);                // (the screen's picture is its own shape)
     static __typeof__(G) keep;
     memcpy(&keep, &G, sizeof(G));
     // (the main shot's camera lives outside G: kept too, or the main picture was drawn through the screen's camera,
@@ -14432,6 +14434,7 @@ static void draw_jumbotron(void)
     }
     memcpy(&G, &keep, sizeof(G));
     wt_cam = keep_cam;
+    gfx_over_hold(false);
     gfx_target_end(jumbo_tex);
     venue3d_feed(jumbo_tex);
 }
@@ -14538,6 +14541,7 @@ void game_draw(void)
     G.fstep = du < 1 ? 1 : du > 4 ? 4 : (float)du;
     draw_jumbotron();
     gfx_begin(0, 0, 0);
+    gfx_over(true);                    // (on a 16:10 or 4:3 screen: the stage goes on where the black strips were)
     gfx_2d();
     draw_stage();
     if (cfg.venue_light < 10)
@@ -14565,12 +14569,12 @@ void game_draw(void)
         int a = (int)((40 + 90 * danger) * beat);
         gfx_tex(NULL);
         const float uv[4][2] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
-        const float w = SCREEN_W, h = SCREEN_H, in = 140;
+        const float w = SCREEN_W, t = -gfx_over_y(), h = SCREEN_H - t, in = 140;
         uint32_t e = RGBA(200, 20, 10, a), n = RGBA(200, 20, 10, 0);
-        const float l[4][3] = {{0, 0, 0}, {in, 0, 0}, {in, h, 0}, {0, h, 0}};
+        const float l[4][3] = {{0, t, 0}, {in, t, 0}, {in, h, 0}, {0, h, 0}};
         const uint32_t lc[4] = {e, n, n, e};
         gfx_quad(l, uv, lc);
-        const float r[4][3] = {{w - in, 0, 0}, {w, 0, 0}, {w, h, 0}, {w - in, h, 0}};
+        const float r[4][3] = {{w - in, t, 0}, {w, t, 0}, {w, h, 0}, {w - in, h, 0}};
         const uint32_t rc[4] = {n, e, e, n};
         gfx_quad(r, uv, rc);
     }
