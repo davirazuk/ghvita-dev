@@ -2,6 +2,10 @@
 
 Every change to the standalone game and to the port workspace is listed here, newest first.
 
+## 2026-12-22 — The title fills the screen
+- The title and the loading screen had black bars on anything not 16:9 (2560x1600, phones on their side, tablets): their ground
+  goes on to the screen's edges now (gfx_over in res_title_new), the logo and the words where they were.
+
 ## 2026-12-22 — The band turns round instead of folding flat
 - A World Tour move that faces another way than the player did was mixed in bone by bone: half way they were flat as paper and
   opened out again backwards (10 times in the first minute of two songs, twice to 1% of their depth). The two poses are faced

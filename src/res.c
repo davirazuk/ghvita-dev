@@ -1,4 +1,5 @@
 #include <dirent.h>
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -152,13 +153,20 @@ static bool new_look(void)
 
 void res_title_new(float pulse, const char * prompt)
 {
+    // on over the strips round the picture (a phone on its side, a 16:10 monitor, a tablet: they were black bars), the
+    // ground grown to cover them, the logo and the words where they are
+    gfx_over(true, true);
+    gfx_2d();
+    const float ox = gfx_over_x(), oy = gfx_over_y(), fw = SCREEN_W + 2 * ox, fh = SCREEN_H + 2 * oy;
     Tex * v = res_venue_preview_("recordstore_blur");
-    if (v)
-        gfx_sprite(&(Sprite){v, 0, 0, 1, 1, 960, 544}, 0, 0, SCREEN_W, SCREEN_H, RGBA(150, 146, 156, 255));
+    if (v) {
+        float g = fmaxf(fw / SCREEN_W, fh / SCREEN_H), w = SCREEN_W * g, h = SCREEN_H * g;
+        gfx_sprite(&(Sprite){v, 0, 0, 1, 1, 960, 544}, (SCREEN_W - w) / 2, (SCREEN_H - h) / 2, w, h, RGBA(150, 146, 156, 255));
+    }
     else
         res_title_art();
-    gfx_rect_grad(0, 0, SCREEN_W, 200, RGBA(0, 0, 0, 120), RGBA(0, 0, 0, 0));
-    gfx_rect_grad(0, 300, SCREEN_W, SCREEN_H - 300, RGBA(0, 0, 0, 0), RGBA(0, 0, 0, 200));
+    gfx_rect_grad(-ox, -oy, fw, 200 + oy, RGBA(0, 0, 0, 120), RGBA(0, 0, 0, 0));
+    gfx_rect_grad(-ox, 300, fw, SCREEN_H + oy - 300, RGBA(0, 0, 0, 0), RGBA(0, 0, 0, 200));
     if (res.logo) {
         // the logo big in the middle, a soft dark halo behind it so it stands off the stage
         if (res.game) {
@@ -167,8 +175,8 @@ void res_title_new(float pulse, const char * prompt)
         gfx_sprite(&(Sprite){res.logo, 0, 0, 1, 1, 512, 330}, SCREEN_W / 2 - 230, 52, 460, 296, WHITE);
     }
     // the foot: the menus' frame
-    gfx_rect(0, 404, SCREEN_W, 1, RGBA(52, 60, 78, 255));
-    gfx_rect(0, 405, SCREEN_W, SCREEN_H - 405, RGBA(13, 16, 23, 214));
+    gfx_rect(-ox, 404, fw, 1, RGBA(52, 60, 78, 255));
+    gfx_rect(-ox, 405, fw, SCREEN_H + oy - 405, RGBA(13, 16, 23, 214));
     if (prompt) {
         const Font * f = res.display ? res.display : res.ui;
         float w = f ? font_width(f, prompt, 34) : 0;

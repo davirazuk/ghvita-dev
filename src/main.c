@@ -10862,6 +10862,7 @@ static void news_screen(void)
 #endif
     static const char * const lines[] = {
         "Hitting a note looks better: the fire starts right on the note, with livelier sparks and a cleaner flash.",
+        "The title and loading screens fill the whole screen on phones, tablets and 16:10 monitors.",
         "The band turns around like people: moving into some moves they used to fold flat as paper for a moment.",
         "Star Power on stage: real sparks from the sparklers, and lightning you can see from the back of the venue.",
         "Venues: the stage now lights the floor and the crowd in front of it, faces keep their colour in close-ups, and light beams are softer.",
