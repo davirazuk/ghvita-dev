@@ -79,6 +79,7 @@ struct Band3D {
     float * pose[2];
     uint32_t * col[2];
     int posed_lod[2];
+    bool outside;               // wholly out of the picture as last drawn (posed half as often)
     // the pose shown, in buffers the GPU reads: written once a posing, whatever number of draws use it (vitaGL copied
     // the whole body again for every picture on it, 9 MB a frame for the four and past its pool). Five by turns:
     // vitaGL makes a new one if the one written was drawn from within four frames
@@ -6157,7 +6158,18 @@ void band3d_draw(Band3D * m, const Band3DDraw * d)
     static unsigned stride_tick;
     if (m->job == 0)
         stride_tick++;
-    bool my_turn = pose_stride <= 1 || (stride_tick + (unsigned)m->job) % (unsigned)pose_stride == 0;
+    // (and out of the picture half as often again: nobody sees them, and a cut back to them is a frame behind at most)
+    int every = pose_stride;
+    if (m->outside && band3d_cull)
+        every *= 2;
+#ifndef __vita__
+    static int full = -1;
+    if (full < 0)
+        full = getenv("GHV_POSEALL") != NULL;       // tests: everybody, as before
+    if (full)
+        every = pose_stride;
+#endif
+    bool my_turn = every <= 1 || (stride_tick + (unsigned)m->job) % (unsigned)every == 0;
     if (!reuse_pose && my_turn && m->job >= 0 && __atomic_load_n(&jobs[m->job].state, __ATOMIC_ACQUIRE) == 0) {
         jobs[m->job].d = *d;
         __atomic_store_n(&jobs[m->job].state, 1, __ATOMIC_RELEASE);
@@ -6191,7 +6203,8 @@ void band3d_draw(Band3D * m, const Band3DDraw * d)
 #else
         nocull = 0;
 #endif
-        if (!nocull && off_screen(mv, m->box[m->front], m->box[m->front] + 3))
+        m->outside = !nocull && off_screen(mv, m->box[m->front], m->box[m->front] + 3);
+        if (m->outside)
             return;
     }
     B3Mesh * mesh = &m->lod[m->posed_lod[m->front]];
