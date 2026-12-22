@@ -3131,6 +3131,9 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
 - Anything stepped or eased a frame goes by real time: G.ustep in game_update, G.fstep/ease() when drawing, pose_step in band3d.c
   (all exactly 1 at 60 fps). game_update runs once a drawn frame, so a bare "*= 0.9f" is 4x fast at the user's 240 fps cap.
   Test with GHV_FIXED_FPS=240 beside 60. Hit effects: draw_flames, hit_ring; film every frame for 25 after a hit.
+- Never mix two whole-body poses without facing_turn: matrices mixed half a turn apart are flat. GHV_FLATLOG prints how whole the
+  hips are each pose (1 good, under 0.7 visibly thin), GHV_NOTURN=1 is the old way.
+- Singer's hands on the mic and stand measured with GHV_GRABLOG: 11 of ~6600 holding poses off it (a stand yanked away, 0.2 s).
 - Judge anything that lights the venue in Star Power too (GHV_SPFX=1): the bloom pass runs over it and whites out pale floors.
 - Stage light on the floor (spill_find/draw_spill): the sheet must float ~0.4 m up (nearer, the depth buffer loses it at 30 m+), so
   it's zeroed beside any step over 0.25 m. 0 pieces in hotel and newyork (no open floor there): fine.

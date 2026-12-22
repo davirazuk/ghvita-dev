@@ -120,6 +120,7 @@ struct Band3D {
     int fret_at_lg[2], fret_at_lp[2];   //  bound axes; the mean over the layers' steps), for the alt loop's too
     int32_t * lbone;
     float * layer[2];
+    float turn_was[2];          // the last way round between two poses being mixed (facing_turn): a moment's, the ease's
     int settle;                 // frames left easing out of a teleport (pose_model_inner)
     float last_jump;            // the last frame's biggest bone move, squared (a teleport is many times it)
     float last_core;            // the same of the hips and the head
@@ -2500,6 +2501,7 @@ static inline V4 v4min(V4 a, V4 b) { I4 m = (I4)(a < b); return (V4)((m & (I4)a)
 
 typedef struct {
     float M[256][12], LS[256][12];
+    float turned[256][12];      // (a moment's pose turned to face as their own does: pose_model_inner)
 #ifdef POSE_SIMD
     V4 T[256][4];               // M by columns, for pose_part4
 #endif
@@ -4136,6 +4138,44 @@ static void grab_ways(Band3D * m, float (*M)[12], float out[2][2])
     }
 }
 
+// Two poses facing different ways can't be mixed bone by bone: half way between front and back every bone is flat, and the
+// guitarist shrank to a sheet of paper and opened out again facing the other way (Crazy Train, a moment that starts with
+// their back to the crowd). The one is turned to face as the other, the two mixed, and the mix turned the share of the
+// way: they turn round, whole. How far about the upright pose B's hips are turned from A's, the same way round as last time
+// when it's nearly all the way about (which way flips there)
+static float facing_turn(const Band3D * m, const float * A, const float * B, float * was)
+{
+    int h = m->anchor_bone[2];
+    if (h < 0 || h >= m->nbones)
+        return 0;
+    const float * a = A + h * 12, * b = B + h * 12;
+    float xx = b[0] * a[0] + b[1] * a[1] + b[2] * a[2], zz = b[8] * a[8] + b[9] * a[9] + b[10] * a[10];
+    float xz = b[0] * a[8] + b[1] * a[9] + b[2] * a[10], zx = b[8] * a[0] + b[9] * a[1] + b[10] * a[2];
+    float t = atan2f(xz - zx, xx + zz);
+    if (fabsf(t) > 2.4f && t * *was < 0)
+        t += t < 0 ? 6.2831853f : -6.2831853f;
+    *was = t;
+    return t;
+}
+
+// a pose turned by ang about the upright through its hips (not the singer's stand: it's the stage's)
+static void turn_pose(const Band3D * m, float (*M)[12], float ang)
+{
+    float p[3], c = cosf(ang), s = sinf(ang);
+    xf(M[m->anchor_bone[2]], m->anchor_at[2], p);
+    for (int b = 0; b < m->nbones; b++) {
+        if (m->stand_ok > 0 && b >= 122 && b <= 124)
+            continue;
+        float * o = M[b];
+        o[3] -= p[0], o[11] -= p[2];
+        for (int k = 0; k < 4; k++) {
+            float x = o[k], z = o[8 + k];
+            o[k] = c * x + s * z, o[8 + k] = c * z - s * x;
+        }
+        o[3] += p[0], o[11] += p[2];
+    }
+}
+
 static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch * sc)
 {
     m->pose_t = d->stamp;
@@ -4145,6 +4185,27 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
     float wb = d->wb < 0 ? 0 : d->wb > 1 ? 1 : d->wb, wa = 1 - wb;
     float w2 = d->w2 < 0 ? 0 : d->w2 > 1 ? 1 : d->w2;
     const float * A2 = frame_mats(m, d, d->alt_a, d->fa2), * B2 = frame_mats(m, d, d->alt_b, d->fb2);
+    // a moment coming in or going out: its pose faced as theirs, the mix turned after (facing_turn)
+    float turn = 0;
+    static int noturn = -1;
+#ifndef __vita__
+    if (noturn < 0)
+        noturn = getenv("GHV_NOTURN") != NULL;      // tests: mixed as they face, as before
+#else
+    noturn = 0;
+#endif
+    if (d->live && d->fb == BAND3D_LIVE && d->fa != BAND3D_LIVE && A && B == d->live && !noturn && m->nbones <= 256) {
+        turn = facing_turn(m, A, B, &m->turn_was[0]);
+        if (fabsf(turn) > 0.02f) {
+            memcpy(sc->turned, B, (size_t)m->nbones * sizeof(sc->turned[0]));
+            turn_pose(m, sc->turned, -turn);
+            if (B2 == B)
+                B2 = sc->turned[0];
+            B = sc->turned[0];
+        } else
+            turn = 0;
+    } else
+        m->turn_was[0] = 0;
     // Catmull-Rom through the frames either side (weights summing to 1): wa, wb as the pair's own, P0 and P3's beside
     const float * P0 = A, * P3 = B, * P02 = A2, * P32 = B2;
     float c0 = 0, c3 = 0, ca = wa, cb = wb;
@@ -4515,6 +4576,8 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
             for (int k = 0; k < 12; k++)
                 M[b][k] = BODY(b, k);
     }
+    if (turn != 0)
+        turn_pose(m, M, turn * wb);
     // the arm helpers' place on their arm bones as the clip has them (before any reach, lift or IK moves the arm):
     // put back on the moved arm after all posing (helpers_follow)
     float hrel[8][12];
@@ -5063,11 +5126,23 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
                     m->settle--;
                 }
                 float k = 1 - powf(keep, steps);
+                // (and turned round, not flattened, when they face another way: facing_turn)
+                float et = noturn ? 0 : facing_turn(m, m->prev[0], M[0], &m->turn_was[1]);
+                bool turns = fabsf(et) > 0.35f;
+                if (turns)
+                    turn_pose(m, M, -et);
                 for (int bn = 0; bn < m->nbones; bn++)
                     for (int q = 0; q < 12; q++)
                         M[bn][q] = m->prev[bn][q] + (M[bn][q] - m->prev[bn][q]) * k;
+                if (turns)
+                    turn_pose(m, M, et * k);
             }
 #ifndef __vita__
+            if (getenv("GHV_FLATLOG") && m->anchor_bone[2] >= 0) {      // tests: how flat the hips are (1 whole, 0 a sheet)
+                const float * h = M[m->anchor_bone[2]];
+                float vol = h[0] * (h[5] * h[10] - h[6] * h[9]) - h[1] * (h[4] * h[10] - h[6] * h[8]) + h[2] * (h[4] * h[9] - h[5] * h[8]);
+                fprintf(stderr, "flat %s t%.3f %.3f turn %.2f wb %.2f\n", m->name, d->stamp, vol, turn, wb);
+            }
             {
                 // tests (GHV_POSEJERK=<name part>): how sharply that model's bones turn this frame - the mean of each bone's
                 // second difference of place over the last three poses (metres); corners in the motion show as spikes

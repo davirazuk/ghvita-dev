@@ -2,6 +2,11 @@
 
 Every change to the standalone game and to the port workspace is listed here, newest first.
 
+## 2026-12-22 — The band turns round instead of folding flat
+- A World Tour move that faces another way than the player did was mixed in bone by bone: half way they were flat as paper and
+  opened out again backwards (10 times in the first minute of two songs, twice to 1% of their depth). The two poses are faced
+  the same way, mixed, and turned the share of the way (facing_turn, turn_pose in band3d.c); the ease after a jump too. 0 times now.
+
 ## 2026-12-22 — Star Power on the stage
 - The sparklers throw streaks, white hot then gold, in place of round dots that read as beads falling.
 - The lightning keeps a least width on the screen: from the back of a big venue it was a hair.
