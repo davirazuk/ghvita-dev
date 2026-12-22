@@ -2,6 +2,10 @@
 
 Every change to the standalone game and to the port workspace is listed here, newest first.
 
+## 2026-12-22 — Band members out of the shot aren't drawn
+- A member wholly outside the picture is posed but neither copied nor drawn: 9-17 fewer draws a frame on average (wide shots,
+  the worst frames, are as before). 12,155 skips checked vertex by vertex: none was in the picture.
+
 ## 2026-12-22 — Fewer venue draws
 - Small venue pieces sharing a picture are joined over a wider box. Worst frame's venue draws: bayou 197 -> 164, record store
   108 -> 73, fairgrounds 156 -> 133, castle 103 -> 92, cathedral 169 -> 161, for 1-8% more triangles on average.

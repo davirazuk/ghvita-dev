@@ -3107,3 +3107,5 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
   "side,wide,few" to try others, GHV_VENUELOG=1 for parts/triangles in the picture each frame, GHV_VENUE=<zone>. Tried: 24
   units for all (bayou 31% more triangles), joining glowing parts (0-5 parts saved in nearly every venue: not worth it).
   None of this is measured on a real Vita; ask for its log.txt before claiming a frame rate.
+- Band culling (band3d_cull, set only round the song's band3d_draw: menus never cull). GHV_CULLLOG=1 prints each member's
+  skip and how many skipped vertices were in the picture (must be 0); GHV_NOBANDCULL=1 the old way.

@@ -6561,7 +6561,7 @@ static void draw_band(double beat)
             band3d_anchor(m3, &d3, 1, G.live_chest[r]);
             G.live_t[r] = G.t;
             G.live_yaw[r] = d3.yaw;
-            { int dc0_ = gfx_draw_calls(); band3d_draw(m3, &d3); dc_tally(2, gfx_draw_calls() - dc0_); }
+            { int dc0_ = gfx_draw_calls(); band3d_cull = true; band3d_draw(m3, &d3); band3d_cull = false; dc_tally(2, gfx_draw_calls() - dc0_); }
 #ifndef __vita__
             if (getenv("GHV_PLACELOG")) {       // tests: each member's hips and head where drawn (stage axes from the target)
                 float hp[3], hd[3];

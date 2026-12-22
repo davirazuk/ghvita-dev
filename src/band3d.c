@@ -90,6 +90,7 @@ struct Band3D {
     float fl_dy;                // down onto the floor: a capture standing up on something (fl_up: since when, 0 down)
     double fl_up;
     bool fl_have[2];
+    float box[2][6];            // each posing's bounds (lowest and highest x y z, a hand's width over)
     float foot[2][3];           // each posing's feet: the middle of its lowest vertices, and how low (the shadow's place)
     float shadow[3];            // smoothed shadow centre (the raw foot point can pop between buffers/frames)
     double shadow_t;
@@ -3414,8 +3415,16 @@ static void pose_model(Band3D * m, const Band3DDraw * d, int buf, Scratch * sc)
         int n = m->lod[m->posed_lod[buf]].total_v;
         float lo = 1e9f, sx = 0, sz = 0;
         int c = 0;
+        float bl[3] = {1e9f, 1e9f, 1e9f}, bh[3] = {-1e9f, -1e9f, -1e9f};
         for (int i = 0; i < n; i += 4)
-            lo = P[i * 3 + 1] < lo ? P[i * 3 + 1] : lo;
+            for (int a = 0; a < 3; a++) {
+                float x = P[i * 3 + a];
+                bl[a] = x < bl[a] ? x : bl[a];
+                bh[a] = x > bh[a] ? x : bh[a];
+            }
+        lo = bl[1] < lo ? bl[1] : lo;
+        for (int a = 0; a < 3; a++)
+            m->box[buf][a] = bl[a] - 0.25f, m->box[buf][3 + a] = bh[a] + 0.25f;
         for (int i = 0; i < n; i += 4)
             if (P[i * 3 + 1] < lo + 0.12f) {
                 sx += P[i * 3];
@@ -6094,6 +6103,9 @@ static void pose_stream(Band3D * m, int nv)
     gfx_vbo_update(m->st_col[m->st_at], m->col[m->front], (size_t)nv * 4);
 }
 
+bool band3d_cull;       // (a song's stage: a member wholly out of the picture isn't sent to be drawn)
+static bool off_screen(const float mv[16], const float lo[3], const float hi[3]);
+
 void band3d_draw(Band3D * m, const Band3DDraw * d)
 {
     if (!m)
@@ -6154,6 +6166,34 @@ void band3d_draw(Band3D * m, const Band3DDraw * d)
     // the pose as the worker last left it, through this frame's camera
     float mv[16], CW[3][3];
     camera(d, true, mv, CW);
+    if (band3d_cull) {
+        // out of the shot (a close-up of another): posed on, as they may be back next cut, but neither copied nor drawn -
+        // the four were a hundred draws a frame whatever the camera had in it
+        static int nocull = -1;
+#ifndef __vita__
+        if (nocull < 0)
+            nocull = getenv("GHV_NOBANDCULL") != NULL;
+        static int clog = -1;
+        if (clog < 0)
+            clog = getenv("GHV_CULLLOG") != NULL;
+        if (clog) {
+            // tests: and how many of a skipped member's vertices would have been in the picture (none should)
+            bool off = off_screen(mv, m->box[m->front], m->box[m->front] + 3);
+            int in = 0;
+            const float * P = m->pose[m->front];
+            for (int i = 0; off && i < m->lod[m->posed_lod[m->front]].total_v; i++, P += 3) {
+                float X = mv[0] * P[0] + mv[4] * P[1] + mv[8] * P[2] + mv[12], Y = mv[1] * P[0] + mv[5] * P[1] + mv[9] * P[2] + mv[13];
+                float W = mv[3] * P[0] + mv[7] * P[1] + mv[11] * P[2] + mv[15];
+                in += W > 0.001f && X >= 0 && X <= SCREEN_W * W && Y >= 0 && Y <= SCREEN_H * W;
+            }
+            fprintf(stderr, "bandcull %s in %d off %d\n", m->name, in, off);
+        }
+#else
+        nocull = 0;
+#endif
+        if (!nocull && off_screen(mv, m->box[m->front], m->box[m->front] + 3))
+            return;
+    }
     B3Mesh * mesh = &m->lod[m->posed_lod[m->front]];
     size_t at = 0;
     pose_stream(m, mesh->total_v);
