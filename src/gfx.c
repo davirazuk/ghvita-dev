@@ -1712,6 +1712,8 @@ void gfx_end_veil(int alpha)
 void gfx_end(void)
 {
     if (end_veil > 0) {
+        if (over_x <= 0 && over_y <= 0)
+            gfx_over(true, true);       // (to the screen's edges: the ground's there too; gfx_begin takes it off)
         gfx_2d();
         gfx_blend(BLEND_ALPHA);
         gfx_rect(0, 0, SCREEN_W, SCREEN_H, (uint32_t)end_veil << 24);

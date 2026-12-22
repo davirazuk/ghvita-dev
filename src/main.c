@@ -293,6 +293,23 @@ static Tex * wt_ui(int which);
 static void wt_ui_draw(int which, float x, float y, float w, float h, uint32_t col);
 static void menu_back(uint32_t col);
 static void menu_ground_tall(uint32_t col, Tex * v);
+
+// a dim (or a fade) over a menu, to the screen's own edges: over the picture alone it left the ground at its sides, or
+// over and under it, lit (a 16:10 monitor, a phone on its side)
+static void dim_all(uint32_t col)
+{
+    const bool on = gfx_over_x() > 0 || gfx_over_y() > 0;
+    if (!on)
+        gfx_over(true, true);
+    const bool mine = !on && (gfx_over_x() > 0 || gfx_over_y() > 0);
+    if (mine)
+        gfx_2d();
+    gfx_rect(0, 0, SCREEN_W, SCREEN_H, col);
+    if (mine) {
+        gfx_over(false, false);
+        gfx_2d();
+    }
+}
 static void menu_upright_foot(float * foot);
 static float menu_below(void);
 
@@ -1404,6 +1421,8 @@ static void title_screen(void)
         gfx_end();
         return;
     }
+    gfx_over(true, true);
+    gfx_2d();
     res_title_art();
     gfx_rect_grad(0, 420, SCREEN_W, 90, RGBA(0, 0, 0, 0), RGBA(0, 0, 0, 210));
     // a phone held upright: the logo's half of the picture, as big as the width lets it be, the words under the logo
@@ -3413,7 +3432,7 @@ static void apply_kb(const char * text)
 
 static void dl_panel_draw(void)
 {
-    gfx_rect(0, 0, SCREEN_W, SCREEN_H, RGBA(6, 6, 10, 246));
+    dim_all(RGBA(6, 6, 10, 246));
     panel(110, 48, 740, 452);
     // held upright: the panel shown whole (its names and their values together; the list's place cut it in two)
     menu_want0 = 110;
@@ -3445,7 +3464,7 @@ static void dl_panel_draw(void)
 // the names a lookup found, over the panel
 static void dl_picker_draw(void)
 {
-    gfx_rect(0, 0, SCREEN_W, SCREEN_H, RGBA(6, 6, 10, 246));
+    dim_all(RGBA(6, 6, 10, 246));
     panel(130, 64, 700, 340);
     menu_want0 = 130;
     menu_want1 = 830;
@@ -3665,7 +3684,7 @@ static void kb_draw(void)
     if (ui_new()) {
         // the menus' look: a framed sheet, the field a dark well under its name, navy keys with a hairline, the one
         // you're on the menus' red bar; what Enter does said on its key (a room code isn't searched for)
-        gfx_rect(0, 0, SCREEN_W, SCREEN_H, RGBA(4, 6, 10, 225));
+        dim_all(RGBA(4, 6, 10, 225));
         gfx_rect(129, 49, 702, 452, RGBA(52, 60, 78, 255));
         gfx_rect(130, 50, 700, 450, RGBA(13, 16, 23, 250));
         section_head(kb_apply && kb_title ? kb_title : "Search", 150, 66);
@@ -3706,7 +3725,7 @@ static void kb_draw(void)
         }
         return;
     }
-    gfx_rect(0, 0, SCREEN_W, SCREEN_H, RGBA(0, 0, 0, 238));
+    dim_all(RGBA(0, 0, 0, 238));
     char t[140];
     snprintf(t, sizeof(t), "%s%s", dl_typed, fmod(now_s, 1.0) < 0.5 ? "_" : " ");
     font_draw_fit(res.ui, t, 150, 110, 32, 660, WHITE, ALIGN_LEFT);
@@ -5240,7 +5259,7 @@ static void list_menu_update(void)
 
 static void list_menu_draw(const Song * s)
 {
-    gfx_rect(0, 0, SCREEN_W, SCREEN_H, RGBA(0, 0, 0, 170));
+    dim_all(RGBA(0, 0, 0, 170));
     panel(200, 62, 560, 440);
     char rows[12][64];
     snprintf(rows[0], sizeof(rows[0]), "Sort by   %s", sort_name(cfg.sort));
@@ -5739,7 +5758,7 @@ static void song_list(void)
     if (list_menu)
         list_menu_draw(s);
     if (del_ask && s) {
-        gfx_rect(0, 0, SCREEN_W, SCREEN_H, RGBA(0, 0, 0, 200));
+        dim_all(RGBA(0, 0, 0, 200));
         font_draw(res.ui, "Delete this song from the card?", SCREEN_W / 2, 200, 34, WHITE, ALIGN_CENTER);
         font_draw_fit(res.ui, s->name, SCREEN_W / 2, 250, 30, 800, RGBA(255, 220, 140, 255), ALIGN_CENTER);
         font_draw(res.ui, touch_only ? "Tap Delete or Keep below" : "Cross delete   Circle keep", SCREEN_W / 2, 310, 26, RGBA(220, 220, 230, 255), ALIGN_CENTER);
@@ -6770,7 +6789,7 @@ static void replay_note(const char * text)
     gfx_begin(0, 0, 0);
     gfx_2d();
     menu_back(WHITE);
-    gfx_rect(0, 0, SCREEN_W, SCREEN_H, RGBA(0, 0, 0, 150));
+    dim_all(RGBA(0, 0, 0, 150));
     font_draw_shadow(res.title, text, SCREEN_W / 2, SCREEN_H / 2 - 24, 40, RGBA(255, 225, 160, 255), ALIGN_CENTER);
     gfx_end();
 }
@@ -7041,7 +7060,7 @@ static void replays_screen(void)
     gfx_begin(0, 0, 0);
     gfx_2d();
     menu_back(WHITE);
-    gfx_rect(0, 0, SCREEN_W, SCREEN_H, RGBA(0, 0, 0, 110));
+    dim_all(RGBA(0, 0, 0, 110));
     banner("REPLAYS");
     panel(60, 96, 840, 380);
     font_draw_fit(res.ui, s ? s->name : "", SCREEN_W / 2, 108, 26, 780, RGBA(255, 220, 140, 255), ALIGN_CENTER);
@@ -10004,6 +10023,7 @@ static void gigdone_screen(void)
         return;
     }
     gfx_begin(0, 0, 0);
+    gfx_over(true, true);
     gfx_2d();
     draw_background(res.bg_results, WHITE);
     gfx_rect(0, 0, SCREEN_W, SCREEN_H, RGBA(0, 0, 0, 90));
@@ -12051,7 +12071,7 @@ static void lobby_screen(void)
         font_draw_fit(res.ui, mp_chat_in(), 72, 468, 18, 820, RGBA(150, 210, 255, 255), ALIGN_LEFT);
     if (start > 0) {
         double left = start - plat_now_us() / 1e6;
-        gfx_rect(0, 0, SCREEN_W, SCREEN_H, RGBA(0, 0, 0, 170));
+        dim_all(RGBA(0, 0, 0, 170));
         snprintf(t, sizeof(t), "%d", (int)ceil(left > 0 ? left : 0));
         if (ui_new()) {
             // each second's number popping in a little large and settling, a ring round it emptying with the second
@@ -12988,7 +13008,7 @@ int main(void)
             double in = now_s - screen_t;
             if (in < 0.16 && drawn == screen && screen != S_PLAY && screen != S_PAUSE && screen != S_RESUME) {
                 gfx_2d();
-                gfx_rect(0, 0, SCREEN_W, SCREEN_H, RGBA(0, 0, 0, (int)(230 * (1 - in / 0.16))));
+                dim_all(RGBA(0, 0, 0, (int)(230 * (1 - in / 0.16))));
                 gfx_flush();
             }
         }

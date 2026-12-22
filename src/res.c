@@ -99,9 +99,28 @@ static int by_string(const void * a, const void * b)
 }
 
 // the title: Stage Dive's own logo on its menu wall (not the picture with a made-up edition's name on it)
+// (after gfx_over and gfx_2d it goes on over the strips round the picture: its own bricks mirrored at each edge, so the
+// logo in it is neither stretched nor moved)
 void res_title_art(void)
 {
+    const float ox = gfx_over_x(), oy = gfx_over_y();
+    gfx_over_hold(true);                // (the picture itself in its own place)
     draw_background(res.bg_title, WHITE);
+    Tex * t = res.bg_title;
+    if (t && (ox > 0 || oy > 0)) {
+        // the wall free of the logo: 92 dots at its left, 26 over it; a wider strip has them drawn out
+        const Sprite s = sprite_whole(t);
+        const float W = 1.0f / t->w, H = 1.0f / t->h, l = fminf(ox, 92), u = fminf(oy, 26);
+        if (ox > 0) {
+            gfx_sprite_uv(&s, -ox, 0, ox, SCREEN_H, l * W, 0, 0.5f * W, SCREEN_H * H, WHITE);
+            gfx_sprite_uv(&s, SCREEN_W, 0, ox, SCREEN_H, (SCREEN_W - 1) * W, 0, (SCREEN_W - ox) * W, SCREEN_H * H, WHITE);
+        }
+        if (oy > 0) {
+            gfx_sprite_uv(&s, 0, -oy, SCREEN_W, oy, 0, u * H, SCREEN_W * W, 0.5f * H, WHITE);
+            gfx_sprite_uv(&s, 0, SCREEN_H, SCREEN_W, oy, 0, (SCREEN_H - 1) * H, SCREEN_W * W, (SCREEN_H - oy) * H, WHITE);
+        }
+    }
+    gfx_over_hold(false);
 }
 
 // a hint for while something loads: a different one each time it's asked for a new one
@@ -214,6 +233,8 @@ void res_loading(float done, const char * text)
         plat_present();
         return;
     }
+    gfx_over(true, true);
+    gfx_2d();
     res_title_art();
     gfx_rect_grad(0, 420, SCREEN_W, 90, RGBA(0, 0, 0, 0), RGBA(0, 0, 0, 210));
     if (res.title)

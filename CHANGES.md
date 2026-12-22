@@ -2,6 +2,13 @@
 
 Every change to the standalone game and to the port workspace is listed here, newest first.
 
+## 2026-12-22 — The classic title and every fade reach the screen's edges
+- The classic style's title and loading screen had the same black bars: the wall goes on over them, its own bricks mirrored at
+  each edge (res_title_art), so the logo is neither stretched nor moved. A setlist's end (GIG COMPLETE) fills the screen too.
+- A menu fading in, and what opens over one (the list's menu, the keyboard, deleting a song, a download's names, REPLAYS, the
+  lobby's countdown), darkened only the 16:9 middle: the edges stayed lit round it. dim_all in main.c, and gfx_end's veil.
+  Nothing changes on a 16:9 screen or the Vita: the same picture, dot for dot.
+
 ## 2026-12-22 — The title fills the screen
 - The title and the loading screen had black bars on anything not 16:9 (2560x1600, phones on their side, tablets): their ground
   goes on to the screen's edges now (gfx_over in res_title_new), the logo and the words where they were.
