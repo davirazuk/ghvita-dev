@@ -699,7 +699,7 @@ static void draw_lyrics(const VPhrase * ph, int ms, float y, float size, bool li
 static void draw_note(const VNote * n, int i, int ms, const VPhrase * scale)
 {
     float x = NOW_X + (n->t - ms) / 1000.0f * PX_PER_S, w = n->len / 1000.0f * PX_PER_S;
-    if (x > SCREEN_W || x + w < 0)
+    if (x > SCREEN_W + gfx_over_x() || x + w < -gfx_over_x())       // (a wide screen's own edges)
         return;
     w = w < 4 ? 4 : w;
     if (n->perc) {
@@ -804,7 +804,7 @@ void vox_draw(double t)
     // World Tour's strip: dark glass with a teal hairline, the words on a darker band under it
     gfx_rect_grad(0, LANE_Y, SCREEN_W, LANE_H, RGBA(6, 16, 24, 190), RGBA(4, 10, 16, 170));
     gfx_rect_grad(0, LANE_Y + LANE_H, SCREEN_W, 56, RGBA(0, 0, 0, 200), RGBA(0, 0, 0, 0));
-    gfx_rect(0, LANE_Y + LANE_H - 2, SCREEN_W, 2, RGBA(70, 200, 210, 170));
+    gfx_rect(-gfx_over_x(), LANE_Y + LANE_H - 2, SCREEN_W + 2 * gfx_over_x(), 2, RGBA(70, 200, 210, 170));
 
     int cur = V.cur < V.phrase_count ? V.cur : V.phrase_count - 1;
     const VPhrase * scale = &V.phrases[cur];        // the scale holds still inside a phrase
@@ -816,7 +816,7 @@ void vox_draw(double t)
     // where each line begins
     for (int p = cur > 0 ? cur - 1 : 0; p < V.phrase_count && p < cur + 3; p++) {
         float x = NOW_X + (V.phrases[p].start - ms) / 1000.0f * PX_PER_S;
-        if (x > 0 && x < SCREEN_W)
+        if (x > -gfx_over_x() && x < SCREEN_W + gfx_over_x())
             gfx_rect(x, LANE_Y + 1, 1, LANE_H - 3, RGBA(120, 210, 220, 55));
     }
     gfx_rect(NOW_X - 3, LANE_Y + 1, 7, LANE_H - 2, RGBA(255, 255, 255, 36));

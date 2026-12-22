@@ -2,6 +2,11 @@
 
 Every change to the standalone game and to the port workspace is listed here, newest first.
 
+## 2026-12-22 — Songs fill a wide screen too
+- On a screen wider than 16:9 (a 20:9 phone on its side, a 21:9 monitor; up to about 24:9) the venue, crowd and band go on where
+  the black side bars were. Highway, HUD and touch lanes stay exactly where they are (0.00% of the highway foot's pixels moved).
+  Flat backdrops keep the bars: stretching their picture would distort it. 16:9 and the Vita as before.
+
 ## 2026-12-22 — A quicker start on the Vita; less posing
 - The bake's index is kept in the data folder (bake.idx, 92 KB) and read in one go: it was a seek and a small read for each of
   2,239 files at every start. Made again for each build, and whenever the packs or the file itself don't match.

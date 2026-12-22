@@ -1521,12 +1521,13 @@ static void pic_view(int * vx, int * vy, int * vw, int * vh, int * fw, int * fh)
 // A song's picture carried on over and under itself, on a screen taller than its 16:9 (2560 x 1600, 4:3): the same
 // places on the screen, but what's drawn past the top and bottom edges shows, where there were black strips. Units of the
 // picture each way; from game_draw to the next frame's start, so the pause's dimming covers it too
-static float over_y;
+// (and to its sides on a wider one - a phone's 20:9, a 21:9 monitor - when wide says the stage is one that goes on there)
+static float over_y, over_x;
 static bool over_held;
 
-void gfx_over(bool on)
+void gfx_over(bool on, bool wide)
 {
-    over_y = 0;
+    over_y = over_x = 0;
     over_held = false;
 #ifndef __vita__
     static int off = -1;
@@ -1536,12 +1537,17 @@ void gfx_over(bool on)
         return;
     int x, y, w, h, fw, fh;
     plat_view(&x, &y, &w, &h, &fw, &fh);
+    if (wide && w > 0 && x >= 2 && fh < h + 4 && abs(fw - w - 2 * x) <= 4) {
+        float o = (float)x * SCREEN_W / w;
+        over_x = o <= 260 ? o : 0;          // (up to 24:9; two monitors side by side keep their bars)
+        return;
+    }
     if (h < 1 || y < 2 || fw >= w + 4)
         return;
     float o = (float)y * SCREEN_H / h;
     over_y = o <= 100 && abs(fh - h - 2 * y) <= 4 ? o : 0;      // (an upright phone's is no strip: its pad is there)
 #else
-    (void)on;
+    (void)on, (void)wide;
 #endif
 }
 
@@ -1554,6 +1560,11 @@ void gfx_over_hold(bool hold)
 float gfx_over_y(void)
 {
     return over_held ? 0 : over_y;
+}
+
+float gfx_over_x(void)
+{
+    return over_held ? 0 : over_x;
 }
 
 Tex * gfx_target_new(int w, int h)
@@ -1641,7 +1652,7 @@ void gfx_tex_flip(bool on)
 void gfx_begin(float r, float g, float b)
 {
     draw_calls = 0;
-    over_y = 0;
+    over_y = over_x = 0;
     vbo_reap();
 #ifdef __vita__
     glViewport(0, 0, SCREEN_W, SCREEN_H);
@@ -1867,17 +1878,21 @@ void gfx_2d(void)
             int more = (int)(gfx_over_y() * vh / SCREEN_H + 0.5f);
             vy -= more, vh += 2 * more;
         }
+        if (gfx_over_x() > 0 && !tgt_on) {
+            int more = (int)(gfx_over_x() * vw / SCREEN_W + 0.5f);
+            vx -= more, vw += 2 * more;
+        }
         glViewport(vx, vy, vw, vh);         // (gfx_2d_tall widens it)
     }
 #endif
-    const float ov = gfx_over_y();
+    const float ov = gfx_over_y(), oh = gfx_over_x();
     glMatrixMode(GL_PROJECTION);
     glLoadIdentity();
     // (gfx_2d_xform: what's drawn at x, y lands at ox + s x, oy + s y: two players' scores each in their half)
     // (gfx_enter's on top, about the picture's middle: x lands at cx + en_s (xf_ox + xf_s x - cx) + en_dx)
     float s = xf_s * en_s, ox = SCREEN_W * 0.5f + en_s * (xf_ox - SCREEN_W * 0.5f) + en_dx,
           oy = SCREEN_H * 0.5f + en_s * (xf_oy - SCREEN_H * 0.5f);
-    glOrtho(-ox / s, (SCREEN_W - ox) / s, (SCREEN_H - oy + ov) / s, (-oy - ov) / s, -1, 1);
+    glOrtho((-ox - oh) / s, (SCREEN_W - ox + oh) / s, (SCREEN_H - oy + ov) / s, (-oy - ov) / s, -1, 1);
     glMatrixMode(GL_MODELVIEW);
     glLoadIdentity();
 }
@@ -1964,6 +1979,9 @@ void gfx_3d(const float * proj, const float * view)
     if (gfx_over_y() > 0)               // (the viewport's the taller one: the same size on the screen for it)
         for (int c = 0; c < 4; c++)
             p[c * 4 + 1] *= SCREEN_H / (SCREEN_H + 2 * gfx_over_y());
+    if (gfx_over_x() > 0)
+        for (int c = 0; c < 4; c++)
+            p[c * 4] *= SCREEN_W / (SCREEN_W + 2 * gfx_over_x());
     glLoadMatrixf(p);
     glMatrixMode(GL_MODELVIEW);
     glLoadMatrixf(view);
@@ -2210,16 +2228,21 @@ void gfx_quad(const float p[4][3], const float uv[4][2], const uint32_t c[4])
 
 // what covers the picture from side to side and reaches its top or bottom goes on over the strips there (a picture of
 // it whole - the bloom, a close-up's soft copy - has them in it already, and is stretched to match)
-static void over_rect(bool pic, float x, float * y, float w, float * h)
+static void over_rect(bool pic, float * x, float * y, float * w, float * h)
 {
-    const float ov = gfx_over_y();
-    if (ov <= 0 || w < SCREEN_W || x > SCREEN_W * 0.05f || *h < 20)      // (a thin bar's a bar, where it was put)
+    const float ov = gfx_over_y(), oh = gfx_over_x();
+    if ((ov <= 0 && oh <= 0) || *w < SCREEN_W || *x > SCREEN_W * 0.05f || *h < 20)   // (a thin bar's a bar, where it was put)
         return;
     if (pic) {
         if (*h >= SCREEN_H) {
-            float m = ov * *h / SCREEN_H;
+            float m = ov * *h / SCREEN_H, n = oh * *w / SCREEN_W;
             *y -= m, *h += 2 * m;
+            *x -= n, *w += 2 * n;
         }
+        return;
+    }
+    if (oh > 0) {
+        *x -= oh, *w += 2 * oh;
         return;
     }
     if (*y + *h >= SCREEN_H)
@@ -2231,7 +2254,7 @@ static void over_rect(bool pic, float x, float * y, float w, float * h)
 void gfx_sprite_uv(const Sprite * s, float x, float y, float w, float h, float u0, float v0, float u1, float v1,
                    uint32_t color)
 {
-    over_rect(s != NULL, x, &y, w, &h);
+    over_rect(s != NULL, &x, &y, &w, &h);
     gfx_tex(s ? s->tex : NULL);
     float su0 = s ? s->u0 + (s->u1 - s->u0) * u0 : u0, su1 = s ? s->u0 + (s->u1 - s->u0) * u1 : u1;
     float sv0 = s ? s->v0 + (s->v1 - s->v0) * v0 : v0, sv1 = s ? s->v0 + (s->v1 - s->v0) * v1 : v1;
@@ -2253,7 +2276,7 @@ void gfx_rect(float x, float y, float w, float h, uint32_t color)
 
 void gfx_rect_grad(float x, float y, float w, float h, uint32_t top, uint32_t bottom)
 {
-    over_rect(false, x, &y, w, &h);
+    over_rect(false, &x, &y, &w, &h);
     gfx_tex(NULL);
     const float p[4][3] = {{x, y, 0}, {x + w, y, 0}, {x + w, y + h, 0}, {x, y + h, 0}};
     const float uv[4][2] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};

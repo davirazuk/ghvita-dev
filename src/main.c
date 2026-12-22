@@ -10856,7 +10856,7 @@ static void news_screen(void)
         "Arcade: a riff that comes back now comes back in the same lanes and with the same chords far more often, so what you learn the first time pays off.",
         "Star Power's lightning now leaps from your player's own instrument to the lights above (it left from an empty spot on the stage).",
         "The crowd holds up its own camera flashes and lighters, in the venue, instead of white dots over the picture. Camera cuts no longer flash an empty wall or a misplaced band for an instant, and lights piling up on a beat no longer white out the stage.",
-        "Songs fill the whole screen on 16:10 and 4:3 monitors: no more black strips above and below.",
+        "Songs fill the whole screen: on phones held sideways and wide monitors the venue goes on to both edges, on 16:10 and 4:3 to the top and bottom. No more black bars.",
         "Hits burst into proper fire, and held notes glow in their own colour.",
         "Less work for every device with the venues on: fewer pieces to draw, and quicker changes of the lights.",
         "Phones held upright: the menus are laid out for it. The main menu fits the screen with nothing cut off, the options show twice as many rows, the Tour, Career and calibration are big enough to read, and the buttons at the bottom match the menus.",

@@ -3116,8 +3116,8 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
   red over the purple neck reads pink.
 - Strips filled in songs: gfx_over(true) in game_draw (after gfx_begin), gfx_over_y() = units past the picture's top and
   bottom (28 at 16:10, 88 at 4:3). gfx_2d and gfx_3d allow for it, full-width gfx_rect/gfx_sprite stretch by themselves; an edge
-  drawn with gfx_quad must use -gfx_over_y() itself. GHV_NOOVER=1: the strips. OPEN: wide phones (20:9) still have side
-  bars in songs, and so does a render scale under 100%.
+  drawn with gfx_quad must use -gfx_over_y() itself. GHV_NOOVER=1: the strips. The same at the sides of a wide
+  screen: gfx_over_x() (needs a 3D venue with its camera). OPEN: a render scale under 100% still has the bars.
 - band3d_anchor gives a point in the member's OWN axes; G.live_chest is now the stage's (turned by yaw + d3.pos + cine_target).
   Checks: GHV_CHESTLOG=1 (distance from their mark), GHV_TESLALOG=1 (each strike's two ends), GHV_OWNCHEST=1 / GHV_OLDCUTAIM=1 as
   before. In a shot with a fixed point (wt_track_cam) place by cine_target, never by G.cine_aim: it's a shot old at a cut.

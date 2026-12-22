@@ -2579,15 +2579,15 @@ static void vignette(void)
     gfx_blend(BLEND_ALPHA);
     int a = G.sp_active ? 170 : 125;
     uint32_t edge = RGBA(4, 2, 10, a), none = RGBA(4, 2, 10, 0);
-    const float w = SCREEN_W, t = -gfx_over_y(), h = SCREEN_H - t, in = w * 0.2f;     // (to the screen's own edges)
+    const float x0 = -gfx_over_x(), w = SCREEN_W - x0, t = -gfx_over_y(), h = SCREEN_H - t, in = SCREEN_W * 0.2f;     // (to the screen's own edges)
     const float uv[4][2] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
-    const float l[4][3] = {{0, t, 0}, {in, t, 0}, {in, h, 0}, {0, h, 0}};
+    const float l[4][3] = {{x0, t, 0}, {x0 + in, t, 0}, {x0 + in, h, 0}, {x0, h, 0}};
     const uint32_t lc[4] = {edge, none, none, edge};
     gfx_quad(l, uv, lc);
     const float r[4][3] = {{w - in, t, 0}, {w, t, 0}, {w, h, 0}, {w - in, h, 0}};
     const uint32_t rc[4] = {none, edge, edge, none};
     gfx_quad(r, uv, rc);
-    const float top[4][3] = {{0, t, 0}, {w, t, 0}, {w, 100, 0}, {0, 100, 0}};
+    const float top[4][3] = {{x0, t, 0}, {w, t, 0}, {w, 100, 0}, {x0, 100, 0}};
     const uint32_t tc[4] = {edge, edge, none, none};
     gfx_quad(top, uv, tc);
 }
@@ -4045,12 +4045,12 @@ static void draw_fx3d(void)
     if (G.fountain > 0.02f) {
         float a = G.fountain * (0.30f + 0.10f * sinf((float)G.t * 6));
         uint32_t e = with_alpha(RGBA(60, 150, 255, 255), a), n = with_alpha(RGBA(60, 150, 255, 255), 0);
-        const float w = SCREEN_W, t = -gfx_over_y(), h = SCREEN_H - t, in = w * 0.14f;
+        const float x0 = -gfx_over_x(), w = SCREEN_W - x0, t = -gfx_over_y(), h = SCREEN_H - t, in = SCREEN_W * 0.14f;
         const float uv[4][2] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
         gfx_tex(NULL);
         gfx_blend(BLEND_ADD);
-        const float l[4][3] = {{0, t, 0}, {in, t, 0}, {in, h, 0}, {0, h, 0}}, rq[4][3] = {{w - in, t, 0}, {w, t, 0}, {w, h, 0}, {w - in, h, 0}};
-        const float tq[4][3] = {{0, t, 0}, {w, t, 0}, {w, in * 0.6f, 0}, {0, in * 0.6f, 0}};
+        const float l[4][3] = {{x0, t, 0}, {x0 + in, t, 0}, {x0 + in, h, 0}, {x0, h, 0}}, rq[4][3] = {{w - in, t, 0}, {w, t, 0}, {w, h, 0}, {w - in, h, 0}};
+        const float tq[4][3] = {{x0, t, 0}, {w, t, 0}, {w, in * 0.6f, 0}, {x0, in * 0.6f, 0}};
         const uint32_t lc[4] = {e, n, n, e}, rc[4] = {n, e, e, n}, tc[4] = {e, e, n, n};
         gfx_quad(l, uv, lc);
         gfx_quad(rq, uv, rc);
@@ -4445,7 +4445,7 @@ static int crowd_light(const Band3DDraw * cam, const float ax[3][3], uint32_t wh
 {
     float p[3], x, y, ppm;
     if (n >= CROWD_LIGHTS || !wtcrowd_hand(who, p) || !band3d_screen(cam, p, &x, &y, &ppm) || ppm < 1 || ppm > 260 ||
-        x < -30 || x > SCREEN_W + 30 || y < -30 - gfx_over_y() || y > SCREEN_H + 30 + gfx_over_y())
+        x < -30 - gfx_over_x() || x > SCREEN_W + 30 + gfx_over_x() || y < -30 - gfx_over_y() || y > SCREEN_H + 30 + gfx_over_y())
         return n;
     float r = metres * ppm;
     r = (r < px_lo ? px_lo : r > px_hi ? px_hi : r) / ppm;
@@ -4965,7 +4965,8 @@ static void draw_stage(void)
         const float uv[4][2] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
         float g = 0.18f + 0.12f * pulse * (0.5f + 0.5f * energy);
         uint32_t top = col3(G.key_col, g), clear = col3(G.key_col, 0);
-        const float t0 = -gfx_over_y(), p[4][3] = {{0, t0, 0}, {SCREEN_W, t0, 0}, {SCREEN_W, SCREEN_H * 0.6f, 0}, {0, SCREEN_H * 0.6f, 0}};
+        const float t0 = -gfx_over_y(), x0 = -gfx_over_x(), x1 = SCREEN_W - x0;
+        const float p[4][3] = {{x0, t0, 0}, {x1, t0, 0}, {x1, SCREEN_H * 0.6f, 0}, {x0, SCREEN_H * 0.6f, 0}};
         const uint32_t c[4] = {top, top, clear, clear};
         gfx_quad(p, uv, c);
         return;
@@ -14747,7 +14748,9 @@ void game_draw(void)
     G.fstep = du < 1 ? 1 : du > 4 ? 4 : (float)du;
     draw_jumbotron();
     gfx_begin(0, 0, 0);
-    gfx_over(true);                    // (on a 16:10 or 4:3 screen: the stage goes on where the black strips were)
+    // (on a 16:10 or 4:3 screen the stage goes on where the black strips were; at the sides of a wider one too, where it's a
+    // venue seen through a camera: a flat backdrop's picture would be pulled a quarter wider)
+    gfx_over(true, G.venue3d && G.cine_shot >= 0);
     gfx_2d();
     draw_stage();
     if (cfg.venue_light < 10)
@@ -14775,9 +14778,9 @@ void game_draw(void)
         int a = (int)((40 + 90 * danger) * beat);
         gfx_tex(NULL);
         const float uv[4][2] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
-        const float w = SCREEN_W, t = -gfx_over_y(), h = SCREEN_H - t, in = 140;
+        const float x0 = -gfx_over_x(), w = SCREEN_W - x0, t = -gfx_over_y(), h = SCREEN_H - t, in = 140;
         uint32_t e = RGBA(200, 20, 10, a), n = RGBA(200, 20, 10, 0);
-        const float l[4][3] = {{0, t, 0}, {in, t, 0}, {in, h, 0}, {0, h, 0}};
+        const float l[4][3] = {{x0, t, 0}, {x0 + in, t, 0}, {x0 + in, h, 0}, {x0, h, 0}};
         const uint32_t lc[4] = {e, n, n, e};
         gfx_quad(l, uv, lc);
         const float r[4][3] = {{w - in, t, 0}, {w, t, 0}, {w, h, 0}, {w - in, h, 0}};
