@@ -2,6 +2,12 @@
 
 Every change to the standalone game and to the port workspace is listed here, newest first.
 
+## 2026-12-22 — Song names whole, the x1 tube, the last chord's flash
+- A long song name gets smaller to fit (the song's card, the gig's poster, the loading, song and result screens) before it's cut.
+- Guitar Hero's HUD: the multiplier's tube shows a faint 1 at x1; its unlit art was as dark as its glass, an empty socket.
+- The last chord's white flash (and the slow light cues') clears at once: it lay over the stage and its fire as haze for two seconds.
+- No "0 fps" in a song's first second.
+
 ## 2026-12-22 — The HUD's corners, and three or four players
 - Three or four on one device: each has their rock meter and score, at the left of their own highway's top, all at one height; their
   name and messages right of it. The first's and the last's meters were off the screen, the middle two lay over the notes.

@@ -3173,3 +3173,5 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
   strip. hud_rail_x works in SCREEN coordinates: with several players convert with hud_s/hud_ox/hud_oy.
 - To film every mode: one song, GHV_PART / GHV_DUO="1 3 0" / GHV_DUO_MORE="0 3 1 3" / GHV_BATTLE / GHV_GOALS / GHV_ARCADE, both hud_style
   values, 960x544 + 1560x720 + 720x1560.
+- font_draw_shrink (font.c): a title that may be long; font_draw_fit only cuts it. White full-screen flashes are plain alpha: long tails
+  read as haze, keep them short.

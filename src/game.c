@@ -13235,7 +13235,7 @@ static void draw_portrait_pads(float below)
     if (G.song && PORTRAIT_NAME > 0) {
         // the song's name under the chips, when the strip has room for it
         float ny = PORTRAIT_CHIPS - 4, w = SCREEN_W - 2 * PORTRAIT_CROP - 24;
-        font_draw_fit(res.title, G.song->name, PORTRAIT_CROP + 12, ny, 30, w * 0.62f, RGBA(255, 210, 90, 255), ALIGN_LEFT);
+        font_draw_shrink(res.title, G.song->name, PORTRAIT_CROP + 12, ny, 30, 0.6f, w * 0.62f, RGBA(255, 210, 90, 255), ALIGN_LEFT);
         font_draw_fit(res.ui, G.song->artist, SCREEN_W - PORTRAIT_CROP - 12, ny + 8, 20, w * 0.36f, RGBA(220, 220, 220, 255), ALIGN_RIGHT);
     }
     for (int k = 0; k < G.lanes; k++) {
@@ -13381,7 +13381,7 @@ static bool st_corner(void)
 
 static void draw_fps(float right)
 {
-    if (!cfg.show_fps)
+    if (!cfg.show_fps || !G.fps)        // (the song's first second isn't counted yet: not a "0 fps")
         return;
     // the rate drawn, and (Rate and time) the time a frame took and the cap it's meant to keep to
     char t[64];
@@ -13577,7 +13577,7 @@ static void draw_song_top(void)
                 if (uw > 112)
                     fs = fmaxf(12, fs * 112 / uw);      // (smaller to fit, not cut short)
                 font_draw_fit(res.title, up, cx, 122 + (22 - fs) * 0.5f, fs, 112, with_alpha(WHITE, a), ALIGN_CENTER);
-                font_draw_fit(res.ui, G.song->name, cx, 150, 16, 112, with_alpha(RGBA(235, 230, 220, 255), a), ALIGN_CENTER);
+                font_draw_shrink(res.ui, G.song->name, cx, 150, 16, 0.7f, 112, with_alpha(RGBA(235, 230, 220, 255), a), ALIGN_CENTER);
                 if (G.venue_title)
                     font_draw_fit(res.ui, G.venue_title, cx, 172, 12, 112, with_alpha(RGBA(200, 195, 185, 255), a), ALIGN_CENTER);
             }
@@ -13589,7 +13589,7 @@ static void draw_song_top(void)
             const Sprite art = sprite_whole(G.art);
             gfx_sprite(&art, dx + 16, 48, 96, 96, with_alpha(WHITE, a));
         }
-        font_draw_fit(res.title, G.song->name, dx + tx, 44, 52, 540 - tx, with_alpha(RGBA(255, 210, 90, 255), a), ALIGN_LEFT);
+        font_draw_shrink(res.title, G.song->name, dx + tx, 44, 52, 0.55f, 540 - tx, with_alpha(RGBA(255, 210, 90, 255), a), ALIGN_LEFT);
         font_draw_fit(res.ui, G.song->artist, dx + tx + 2, 100, 28, 540 - tx, with_alpha(WHITE, a), ALIGN_LEFT);
         char t[128];
         const char * al = G.arcade ? (G.arc_solo ? (G.lanes == 4 ? "Arcade 4-Lane Solo Mix" : "Arcade 5-Lane Solo Mix")
@@ -14445,7 +14445,7 @@ static void draw_hud(void)
         gfx_rect(SCREEN_W - 250, 40, 220, 110, RGBA(255, 255, 255, 34));
         font_draw(res.title, "PAUSE", SCREEN_W - 140, 70, 44, RGBA(240, 240, 240, 235), ALIGN_CENTER);
         if (G.song) {
-            font_draw_fit(res.title, G.song->name, 30, 40, 60, SCREEN_W - 320, RGBA(255, 210, 90, 255), ALIGN_LEFT);
+            font_draw_shrink(res.title, G.song->name, 30, 40, 60, 0.55f, SCREEN_W - 320, RGBA(255, 210, 90, 255), ALIGN_LEFT);
             font_draw_fit(res.ui, G.song->artist, 32, 110, 34, SCREEN_W - 320, RGBA(220, 220, 220, 255), ALIGN_LEFT);
         }
         char sc[32];
@@ -14709,7 +14709,14 @@ vocal_strip_done:
                     const Sprite * n1 = m > 1 ? NULL : atlas_find(res.hud, "hud_score_nixie_1a");
                     if (n1)
                         gfx_sprite(n1, mx - r, my - r, 2 * r, 2 * r, RGBA(150, 150, 150, 255));
-                    if (!n1) {
+                    if (m <= 1) {
+                        // (the art's unlit 1 is as dark as its glass: the socket looked broken. Its number faintly, as a
+                        // tube just warming)
+                        const float ts = 46 * pop;
+                        gfx_blend(BLEND_ADD);
+                        font_draw(res.title, "1", mx, my - ts * 0.53f, ts, RGBA(255, 150, 60, 105), ALIGN_CENTER);
+                        gfx_blend(BLEND_ALPHA);
+                    } else {
                         char mt[8];
                         snprintf(mt, sizeof(mt), "%d", m);
                         const float ts = (m > 9 ? 40 : 48) * pop;
@@ -15276,8 +15283,14 @@ static void draw_frame(void)
                 gfx_rect(0, 0, SCREEN_W, SCREEN_H, RGBA(255, 252, 245, cfg.flashes ? 30 : 105));
         }
         double fl = G.t - G.flare_t;
-        if (fl >= 0 && fl < G.flare_len * 3 && cfg.flashes < 2)
-            gfx_rect(0, 0, SCREEN_W, SCREEN_H, RGBA(255, 245, 225, (int)((cfg.flashes ? 35 : 120) * exp(-fl / G.flare_len))));
+        if (fl >= 0 && fl < G.flare_len * 3 && cfg.flashes < 2) {
+            // (a long one - the last chord's, a slow cue's - bursts as bright and clears at once to a faint glow: fading
+            // evenly it hung over the stage as milk for two seconds, across the finale's own fire)
+            double k = exp(-fl / G.flare_len);
+            if (G.flare_len > 0.5)
+                k = 0.82 * exp(-fl / 0.13) + 0.18 * k;
+            gfx_rect(0, 0, SCREEN_W, SCREEN_H, RGBA(255, 245, 225, (int)((cfg.flashes ? 35 : 120) * k)));
+        }
     }
     if (G.rock < 0.2f && !G.failed && !G.autoplay && G.t > 0 && cfg.flashes < 2 && !G.view_mode) {
         // about to fail: the edges of the picture pulse red, faster the closer it gets

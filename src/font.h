@@ -16,3 +16,5 @@ float font_width(Font * f, const char * text, float size);
 float font_draw_shadow(Font * f, const char * text, float x, float y, float size, uint32_t color, int align);
 // cut to fit max_w, ending in "..."
 float font_draw_fit(Font * f, const char * text, float x, float y, float size, float max_w, uint32_t color, int align);
+// smaller first when it's too wide (down to least of its size, on the same middle line), and cut short only past that
+float font_draw_shrink(Font * f, const char * text, float x, float y, float size, float least, float max_w, uint32_t color, int align);

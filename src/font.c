@@ -229,3 +229,11 @@ float font_draw_fit(Font * f, const char * text, float x, float y, float size, f
     }
     return font_draw(f, buf, x, y, size, color, align);
 }
+
+float font_draw_shrink(Font * f, const char * text, float x, float y, float size, float least, float max_w, uint32_t color, int align)
+{
+    float w = font_width(f, text, size), k = w > max_w && w > 0 ? max_w / w * 0.995f : 1;
+    if (k < least)
+        k = least;
+    return font_draw_fit(f, text, x, y + size * (1 - k) * 0.5f, size * k, max_w, color, align);
+}

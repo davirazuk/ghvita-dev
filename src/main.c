@@ -5760,7 +5760,7 @@ static void song_list(void)
     if (del_ask && s) {
         dim_all(RGBA(0, 0, 0, 200));
         font_draw(res.ui, "Delete this song from the card?", SCREEN_W / 2, 200, 34, WHITE, ALIGN_CENTER);
-        font_draw_fit(res.ui, s->name, SCREEN_W / 2, 250, 30, 800, RGBA(255, 220, 140, 255), ALIGN_CENTER);
+        font_draw_shrink(res.ui, s->name, SCREEN_W / 2, 250, 30, 0.6f, 800, RGBA(255, 220, 140, 255), ALIGN_CENTER);
         font_draw(res.ui, touch_only ? "Tap Delete or Keep below" : "Cross delete   Circle keep", SCREEN_W / 2, 310, 26, RGBA(220, 220, 230, 255), ALIGN_CENTER);
         tap_btn(0, 0, SCREEN_W, SCREEN_H - 50, BTN_CIRCLE);    // a tap anywhere else keeps it
     }
@@ -6058,7 +6058,7 @@ static void draw_select(const Song * s, bool loading)
         const float cx = 590, cy = 76, cw = 352, ch = 360;     // (its foot level with the left panel's)
         panel(cx, cy, cw, ch);
         draw_cover(art_for == sel ? art : NULL, cx + 16, cy + 16, 112);
-        font_draw_fit(TITLE_FONT, s->name, cx + 142, cy + 18, 28, cw - 156, WHITE, ALIGN_LEFT);
+        font_draw_shrink(TITLE_FONT, s->name, cx + 142, cy + 18, 28, 0.6f, cw - 156, WHITE, ALIGN_LEFT);
         font_draw_fit(res.ui, s->artist, cx + 142, cy + 54, 19, cw - 156, RGBA(255, 205, 110, 255), ALIGN_LEFT);
         if (s->album[0]) {
             snprintf(t, sizeof(t), "%s%s%s%s", s->album, s->year[0] ? " (" : "", s->year, s->year[0] ? ")" : "");
@@ -6391,7 +6391,7 @@ static void practice_screen(void)
     if (pr_top + PR_ROWS < pr_count)
         font_draw(res.ui, "more below", 304, 104 + PR_ROWS * 56 - 4, 16, RGBA(170, 170, 175, 255), ALIGN_CENTER);
     panel(608, 96, 340, 396);
-    font_draw_fit(res.title, s->name, 778, 112, 34, 300, RGBA(255, 220, 140, 255), ALIGN_CENTER);
+    font_draw_shrink(res.title, s->name, 778, 112, 34, 0.55f, 300, RGBA(255, 220, 140, 255), ALIGN_CENTER);
     snprintf(t, sizeof(t), "%s  %s", part_name(sel_part), diff_name(sel_diff));
     font_draw_fit(res.ui, t, 778, 152, 22, 300, RGBA(230, 230, 230, 255), ALIGN_CENTER);
     // the stretch: from, to, how long, how many notes
@@ -7738,7 +7738,7 @@ static void results_screen(void)
         font_draw_fit(TITLE_FONT, result.battle == 1 ? "YOU WIN!" : "RIVAL WINS", SCREEN_W / 2, 44, 48, 820,
                       result.battle == 1 ? RGBA(120, 230, 120, 255) : RGBA(255, 90, 70, 255), ALIGN_CENTER);
     else
-        font_draw_fit(TITLE_FONT, result.failed ? "SONG FAILED" : s ? s->name : "", SCREEN_W / 2, 42, 46, 820,
+        font_draw_shrink(TITLE_FONT, result.failed ? "SONG FAILED" : s ? s->name : "", SCREEN_W / 2, 42, 46, 0.55f, 820,
                       result.failed ? RGBA(255, 90, 70, 255) : ui_new() ? WHITE : RGBA(255, 220, 140, 255), ALIGN_CENTER);
     if (s) {
         // failed, the big line doesn't name the song
@@ -10884,6 +10884,7 @@ static void news_screen(void)
         "The multiplier tells the truth: Guitar Hero's HUD shows x8 in Star Power (it stayed at x4), and a bass's x5, x10 and x12.",
         "Three or four players: everyone has their rock meter and score by their own highway.",
         "The HUD's corner texts no longer run over each other; the song's progress goes edge to edge.",
+        "Long song names fit whole, and the last chord's flash no longer leaves a haze over the stage.",
         "Songs on a dark stage or the cover art load less and run lighter: the venue nobody sees isn't loaded any more.",
         "Fades and pop-ups darken the whole screen, and the classic title fills it.",
         "Hitting a note looks better: the fire starts right on the note, with livelier sparks and a cleaner flash.",
