@@ -10881,6 +10881,7 @@ static void news_screen(void)
         go(S_TITLE);
 #endif
     static const char * const lines[] = {
+        "The Tour looks better and says more: covers on the tracks, what each challenge changes, stars counting up.",
         "Playing online works again (its lobby crashed), with a new lobby: everyone's card, the song's cover and a chat.",
         "Lighter to run: the band and the light show take less work a frame, and look the same.",
         "The multiplier tells the truth: Guitar Hero's HUD shows x8 in Star Power (it stayed at x4), and a bass's x5, x10 and x12.",
@@ -12820,6 +12821,8 @@ int main(void)
     if (getenv("GHV_OUTDATED"))
         repair_check();                 // tests: Find outdated songs at start-up (then "waitdl" in GHV_SCRIPT)
 #endif
+    if (getenv("GHV_RUNVIEW"))
+        rogue_enter();                  // tests: straight to a Tour screen (see rogue_enter)
     if (getenv("GHV_ARCADE")) {
         // tests: as if from the main menu's ARCADE, GHV_ARCADE=4 or 5 lanes
         arcade_mode = true;
@@ -12891,7 +12894,7 @@ int main(void)
                 seen = atoi(line);
             fclose(sf);
         }
-        if (seen != GHV_BUILD)
+        if (seen != GHV_BUILD && !getenv("GHV_RUNVIEW"))     // (tests: a Tour screen, from the start)
             go(S_NEWS);
 #endif
     }

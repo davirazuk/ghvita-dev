@@ -12616,7 +12616,7 @@ static void draw_keys(void)
             const char * k = keymap_key_name(KM_STAR), * l1 = "No strum: just press the frets", * l2 = "Star Power";
             float wsum = font_width(res.ui, l1, 18) + 22 + fmaxf(rowh, font_width(res.ui, k, rowh * 0.62f) + rowh * 0.5f) + 6 +
                          font_width(res.ui, l2, 18);
-            float kx = SCREEN_W / 2 - wsum / 2, ky = SCREEN_H * 0.4f;     // (over the plates at 0.52)
+            float kx = SCREEN_W / 2 - wsum / 2, ky = SCREEN_H * (duo.on && duo.players > 2 ? 0.56f : 0.4f);     // (over the plates at 0.52; three or four players' stand over their highways)
             gfx_rect(kx - 12, ky - 8, wsum + 24, rowh + 16, with_alpha(RGBA(0, 0, 0, 170), a));
             font_draw_shadow(res.ui, l1, kx, ky + 3, 18, with_alpha(RGBA(255, 220, 140, 255), a), ALIGN_LEFT);
             kx += font_width(res.ui, l1, 18) + 22;
@@ -12631,7 +12631,7 @@ static void draw_keys(void)
             float wsum = 0;
             for (int q = 0; q < 3; q++)
                 wsum += fmaxf(rowh, font_width(res.ui, k3[q], rowh * 0.62f) + rowh * 0.5f) + 6 + font_width(res.ui, l3[q], 18) + (q < 2 ? 18 : 0);
-            float kx = SCREEN_W / 2 - wsum / 2, ky = SCREEN_H * 0.4f;     // (over the plates at 0.52)
+            float kx = SCREEN_W / 2 - wsum / 2, ky = SCREEN_H * (duo.on && duo.players > 2 ? 0.56f : 0.4f);     // (over the plates at 0.52; three or four players' stand over their highways)
             gfx_rect(kx - 12, ky - 8, wsum + 24, rowh + 16, with_alpha(RGBA(0, 0, 0, 170), a));
             for (int q = 0; q < 3; q++) {
                 kx += ui_keycap(k3[q], kx, ky, rowh, a) + 6;
@@ -15016,15 +15016,19 @@ static void draw_band_top(void)
     gfx_blend(BLEND_ALPHA);
     draw_song_top();
     char t[96];
-    if (duo.mode == 2) {
+    // (the song's card is there as it starts: the score comes in as the card goes, not through it)
+    const float ca = G.t >= 4.5 || G.sing ? 1 : G.t < 3.5 ? 0 : (float)(G.t - 3.5);
+    if (ca <= 0)
+        ;
+    else if (duo.mode == 2) {
         double band = 0;
         for (int w = 0; w < duo.players; w++)
             band += player_score(w);
         // (top left: the middle's the lyrics' - they ran over it)
-        gfx_rect(14, 9, 200, 46, RGBA(0, 0, 0, 150));
-        font_draw_shadow(res.ui, "BAND", 114, 11, 16, RGBA(255, 215, 120, 255), ALIGN_CENTER);
+        gfx_rect(14, 9, 200, 46, RGBA(0, 0, 0, (int)(150 * ca)));
+        font_draw_shadow(res.ui, "BAND", 114, 11, 16, with_alpha(RGBA(255, 215, 120, 255), ca), ALIGN_CENTER);
         snprintf(t, sizeof(t), "%ld", (long)band);
-        font_draw_shadow(res.title, t, 114, 25, 30, RGBA(255, 236, 190, 255), ALIGN_CENTER);
+        font_draw_shadow(res.title, t, 114, 25, 30, with_alpha(RGBA(255, 236, 190, 255), ca), ALIGN_CENTER);
     } else {
         int lead = 0;
         for (int w = 1; w < duo.players; w++)
@@ -15043,8 +15047,8 @@ static void draw_band_top(void)
             else
                 snprintf(t, sizeof(t), "PLAYER %d LEADS BY %ld", lead + 1, by);
             float tw = font_width(res.ui, t, 22);
-            gfx_rect(10, 9, (tw > 300 ? 300 : tw) + 12, 30, RGBA(0, 0, 0, 140));
-            font_draw_fit(res.ui, t, 16, 12, 22, 300, RGBA(255, 225, 150, 255), ALIGN_LEFT);
+            gfx_rect(10, 9, (tw > 300 ? 300 : tw) + 12, 30, RGBA(0, 0, 0, (int)(140 * ca)));
+            font_draw_fit(res.ui, t, 16, 12, 22, 300, with_alpha(RGBA(255, 225, 150, 255), ca), ALIGN_LEFT);
         }
     }
     draw_fps(SCREEN_W);

@@ -3196,3 +3196,7 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
 - mp.c chat: a ring of MP_CHAT_LINES, "Name: words" in the packet (older builds show it as it comes), host forwards it (forward()).
 - Looking at the lobby: GHV_MPAUTO=host|join, GHV_MPSAY="...", GHV_MPWAIT=1 (never ready), GHV_MPPLAYERS=n. Several lobbies side by
   side need a network each: unshare -rn bash -c 'ip link set lo up; ...'.
+- Tour screens (rogue.inc): GHV_RUNVIEW=N now opens a Tour screen straight from start-up with sample data (0 hub, 1 store, 2 new tour,
+  3 the end, 4 signature, 5 reward, 6 breakdown), with GHV_RUNROW, GHV_RUNSTEP (view 2), GHV_RUNBOSS, GHV_RUNWON; GHV_TOUCH=1 with a tall
+  GHV_WINDOW for a phone upright. st_in(after, took) times what comes in on a screen; st_num() writes 412,350; run_zones = the sets' venues.
+- The pedals' words (rpedal) and numbers (run_apply) are apart: change both.

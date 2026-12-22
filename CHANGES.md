@@ -2,6 +2,19 @@
 
 Every change to the standalone game and to the port workspace is listed here, newest first.
 
+## 2026-12-22 — The Tour's screens, and two pedals that lied
+- Choosing a show: each track has its cover, artist and length; at the right the cover large, the venue, the intensity in a word and
+  a number, the pedals and the items held. Half of it was empty and the names stood alone.
+- A new Tour: what each challenge changes (the crowd, the goals, the debuffs, what you start with) and your best at it; an instrument's
+  and a difficulty's lanes and a line on each.
+- The song's breakdown comes in piece by piece, the stars and the score counting up; the end shows the board it was played on.
+- Every choice on the Tour's screens can be tapped (only the three tracks could); a phone held upright shows the store's description
+  whole. The buttons no longer say "circle" to a keyboard. Classic's badges, tiles and radar are leather and gold, not blue.
+- Overdrive and Compressor do what the store says (+30% score, the crowd 18% faster; -12% score): the 20 December tuning had
+  changed the words only (it was still +35%, 30% and -15%).
+- Several players: the band's score and who leads come in once the song's card has gone, not through it; with three or four the
+  keys' names are on the highway, not over the first one's score.
+
 ## 2026-12-22 — Playing online works again, and its lobby is new
 - Playing with another device crashed on every device as the lobby opened, from v1102 (20 December) on: the chat's row had no name.
   A build with a row but no name for it doesn't compile now, and the release's test plays a whole song between two copies.
