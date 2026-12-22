@@ -2,6 +2,22 @@
 
 Every change to the standalone game and to the port workspace is listed here, newest first.
 
+## 2026-12-22 — The band lit by the room's own lights
+- The room had World Tour's light show and the band the chart's cues' colours: a green room with a violet band in it. The band takes
+  the room's now, as strong as it is there (room_light). The front light is near white (skin and hair keep their colours), the show's
+  colour is on the shadow side (Band3DDraw.fillc) and the edges, and a close shot's room goes down a little behind the player.
+  No measurable cost: 0.24 ms a pose before and after.
+
+## 2026-12-22 — What a look at every screen found
+- Buttons named as they are on what's in hand (bt()): the options said "Press X" to a keyboard, where X is Back; Square, Triangle and
+  Circle too, on calibration, controllers, the song list, the filters and the player's page.
+- Words for the Vita on a PC and a phone: the songs' and pictures' folders, "memory card", PASS THE VITA!.
+- Cancelling a name or a room code left the keyboard aimed at it: the next song search went there, and could name a new player.
+- The New menus' own lettering on the 40 or so titles still in Classic's; Practice has New's rows; the gig's end its ground.
+- Every option has its line of help (twelve had none, three were cut off). The keyboard for a name says OK, not SEARCH.
+- Drums on a PC say which key is the kick. "OUT" with three or four players is clear of their name. Classic's career medals, Practice
+  heading and face-off no longer lie over the title's ribbon and rule. The player's colour is shown, not only its number.
+
 ## 2026-12-22 — The Tour's screens, and two pedals that lied
 - Choosing a show: each track has its cover, artist and length; at the right the cover large, the venue, the intensity in a word and
   a number, the pedals and the items held. Half of it was empty and the names stood alone.

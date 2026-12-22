@@ -63,6 +63,7 @@ typedef struct {
     float top[3], bot[3];       // the light from head to toe, per channel
     float key[3];               // where the key light comes from, as the camera sees it (x right, y up, z to the camera)
     float fill;                 // how much of the light reaches the unlit side (0 hard .. 1 flat)
+    float fillc[3];             // the unlit side's colour, per channel over or under the key's (0 the same)
     float spec;                 // the key light's shine on them, in its own colour (0 none): World Tour's sheen on skin
                                 // and leather, without which they read as flat paint ("edited in")
     uint32_t tint;

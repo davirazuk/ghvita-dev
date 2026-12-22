@@ -4228,6 +4228,48 @@ static bool cine_is_close(void)
     return false;
 }
 
+// tests: the stage's light on the band as it was before 2026-12-22 (GHV_OLDLIT)
+static bool old_lit(void)
+{
+#ifndef __vita__
+    static int v = -1;
+    if (v < 0)
+        v = getenv("GHV_OLDLIT") != NULL;
+    return v;
+#else
+    return false;
+#endif
+}
+
+// the stage's light: how much reaches the shadow side, the show's colour all over them and in the shadows, the backlight,
+// the key, the shine, and how far the room goes down behind a close shot
+static float stage_k[7] = {0.34f, 0.16f, 0.9f, 2.0f, 1.12f, 0.65f, 80};
+static void stage_k_test(void)
+{
+#ifndef __vita__
+    static bool got;
+    if (!got && getenv("GHV_STAGEK"))       // tests: other values
+        sscanf(getenv("GHV_STAGEK"), "%f %f %f %f %f %f %f", &stage_k[0], &stage_k[1], &stage_k[2], &stage_k[3], &stage_k[4], &stage_k[5], &stage_k[6]);
+    got = true;
+#endif
+}
+
+// The colour the room's lit in this moment, for the band in it: World Tour's own light show where there is one. The room had
+// the show's (its snapshots) and the band the chart's cues' own colours: a green room with a violet band in it, which is
+// most of why they looked pasted on
+static void room_light(float out[3])
+{
+    float a[3] = {0, 0, 0};
+    if (ls_ready())
+        ls_ambient(a);
+    // as strong as the show's light is in the room (a dim green one hardly shows on its walls), and a third of it white at
+    // the most (a lamp's own colour, whole, made green faces of them)
+    float mx = fmaxf(a[0], fmaxf(a[1], a[2])), k = mx / 0.45f;
+    k = 0.65f * (k > 1 ? 1 : k);
+    for (int c = 0; c < 3; c++)
+        out[c] = ls_ready() ? 1 - k + k * (mx > 0.001f ? a[c] / mx : 1) : G.stage_col[c];
+}
+
 // behind a close shot: the venue itself round the band through the same camera (or, where there's no model of it, its
 // picture out of focus), and the rig's lights as soft discs
 // what each of our own shots last aimed at on each member (from their mark): a cut back to it starts there, the venue behind
@@ -4241,6 +4283,7 @@ static void draw_cine_back(double beat, float pulse)
         shot_aimed[G.cine_shot][G.cine_who])
         memcpy(G.cine_aim, shot_aim[G.cine_shot][G.cine_who], 12);
     CineCam c = cine_cam(beat);
+    stage_k_test();
     if (G.venue3d) {
         float at[3], lit[3];
         cine_target(at);
@@ -4426,6 +4469,13 @@ static void draw_cine_back(double beat, float pulse)
                                RGBA(255, 255, 255, (int)(255 * k * (r ? 0.07f : 0.11f))));
                 }
             gfx_blend(BLEND_ALPHA);
+        }
+        if (night && !old_lit() && cine_is_close()) {
+            // a close shot: the room behind them a little down, as the follow spot's exposure has it - at the same
+            // brightness as the player, they sank into it
+            const float ox = gfx_over_x(), oy = gfx_over_y();
+            gfx_blend(BLEND_ALPHA);
+            gfx_rect(-ox, -oy, SCREEN_W + 2 * ox, SCREEN_H + 2 * oy, RGBA(4, 4, 10, (int)stage_k[6]));
         }
         if (soft) {
             gfx_target_end(soft_tex);
@@ -6843,11 +6893,22 @@ static void draw_band(double beat)
                 d3.key[2] = 0.77f;
                 d3.fill = 0.46f;
                 // a follow spot's white on them, the wash only a tinge: faces stay faces under a green or a red show
-                float wash = fmaxf(G.stage_col[0], fmaxf(G.stage_col[1], G.stage_col[2])), lum = 0.55f + 0.45f * fminf(wash, 1);
+                const bool stage_lit = venue3d_disc(G.venue3d) && !old_lit();
+                float room[3], edge[3];
+                memcpy(room, G.stage_col, sizeof(room));
+                memcpy(edge, G.key_col, sizeof(edge));
+                if (stage_lit) {
+                    room_light(room);
+                    for (int c = 0; c < 3; c++)
+                        edge[c] = 0.25f * G.key_col[c] + 0.75f * room[c];     // (the cues' accent still in it)
+                }
+                float wash = fmaxf(room[0], fmaxf(room[1], room[2])), lum = 0.55f + 0.45f * fminf(wash, 1);
                 bool night = venue3d_disc(G.venue3d);      // World Tour's: half in the dark, the backlight on the edges
                 // in World Tour's own rooms they take the show's colour as the room does (at 0.2 they stood out white
                 // against a green or purple stage: "edited in"); half of it, so a face still reads as a face
-                float tw = night ? 0.45f : 0.2f;     // (0.5: skin went lavender under a purple show; 0.25 far less than WT's footage)
+                // (the show's colour is on their shadow side and their edges now, the front light near white: at 0.45 it was
+                // over all of them alike, blond hair green and skin grey)
+                float tw = stage_lit ? stage_k[1] : night ? 0.45f : 0.2f;     // (0.5: skin went lavender under a purple show; 0.25 far less than WT's footage)
 #ifndef __vita__
                 if (getenv("GHV_BANDTW") && night)
                     tw = (float)atof(getenv("GHV_BANDTW"));
@@ -6858,7 +6919,7 @@ static void draw_band(double beat)
                 tw *= 1 - 0.45f * close_up;
                 float spot[3];
                 for (int c = 0; c < 3; c++)
-                    spot[c] = lum * ((1 - tw) + tw * G.stage_col[c] / fmaxf(wash, 0.05f));
+                    spot[c] = lum * ((1 - tw) + tw * room[c] / fmaxf(wash, 0.05f));
                 if (G.miss_pulse <= 0.15f || r != me)
                     tint = col3(spot, 1);
 #ifndef __vita__
@@ -6871,15 +6932,27 @@ static void draw_band(double beat)
                     // light from below 0.6 -> 0.68: "on stage lighting too weak")
                     // (a touch warm, as a stage's tungsten key is: under the show's colour faces read grey, not skin)
                     static const float warm[3] = {0.04f, 0.01f, -0.04f};
-                    d3.top[c] = (night ? 1.04f : 1.14f) + warm[c] * flat_off + G.key_col[c] * 0.26f * show + G.tesla_flash * (c == 2 ? 0.5f : 0.3f);
+                    d3.top[c] = (night ? 1.04f : 1.14f) + warm[c] * flat_off + edge[c] * (stage_lit ? 0.12f : 0.26f) * show + G.tesla_flash * (c == 2 ? 0.5f : 0.3f);
                     d3.bot[c] = (night ? 0.68f : 0.94f) + G.tesla_flash * (c == 2 ? 0.3f : 0.15f);
-                    d3.rim[c] = G.sp_active ? 0.35f + 0.65f * G.key_col[c] * 0.3f : G.key_col[c];
+                    d3.rim[c] = G.sp_active ? 0.35f + 0.65f * edge[c] * 0.3f : edge[c];
                 }
                 // World Tour's stage: the side away from the key well down (a face half in shadow) and a shine on
                 // the lit side; at 0.36 and no shine they were evenly lit cut-outs against the room
                 d3.fill = night ? 0.45f : 0.4f;      // (0.2: half of every face black)
                 d3.spec = night ? 0.55f : 0.35f;
-                d3.rim_k = cfg.light_fx ? 0 : (night ? 1.55f : 0.9f) * (0.65f + 0.6f * on_beat * G.band_loud);
+                if (stage_lit) {
+                    // the side away from the light takes the show's colour, as strong as it was all over them
+                    float mean = (room[0] + room[1] + room[2]) / 3;
+                    d3.fill = stage_k[0];
+                    d3.spec = stage_k[5];
+                    for (int c = 0; c < 3; c++)
+                        d3.top[c] *= stage_k[4];
+                    for (int c = 0; c < 3 && mean > 0.02f; c++) {
+                        float h = stage_k[2] * (room[c] / mean - 1);
+                        d3.fillc[c] = h < -0.6f ? -0.6f : h > 1.1f ? 1.1f : h;
+                    }
+                }
+                d3.rim_k = cfg.light_fx ? 0 : (stage_lit ? stage_k[3] : night ? 1.55f : 0.9f) * (0.65f + 0.6f * on_beat * G.band_loud);
                 // lit by the venue's own rig where they stand: its lamps' colour on them and the key from where
                 // they hang (the footlights below, a spot overhead, the side washes), brighter under a lamp and
                 // darker between, as the room round them is. A fixed studio key whatever the stage did read as a
@@ -6912,7 +6985,7 @@ static void draw_band(double beat)
                         // lamps' colour a third of the light: a face stays a face under a purple show
                         float rel = sqrtf(mx / fmaxf(rig_lvl[r], 0.05f));
                         rel = rel < 0.75f ? 0.75f : rel > 1.25f ? 1.25f : rel;
-                        float sat = 0.3f * (1 - 0.45f * close_up);
+                        float sat = (stage_lit ? 0.18f : 0.3f) * (1 - 0.45f * close_up);
                         for (int c = 0; c < 3; c++) {
                             float hue = rig_c[r][c] / mx;
                             d3.top[c] *= rel * ((1 - sat) + sat * hue);
@@ -12622,21 +12695,22 @@ static void draw_keys(void)
             kx += font_width(res.ui, l1, 18) + 22;
             kx += ui_keycap(k, kx, ky, rowh, a) + 6;
             font_draw_shadow(res.ui, l2, kx, ky + 3, 18, with_alpha(WHITE, a), ALIGN_LEFT);
-        } else if (a > 0 && !G.drums) {
+        } else if (a > 0) {
             // the rest of the keys: the open note, the whammy, Star Power (nobody found the open note on Space), across
             // the middle of the highway while it's still empty
             const float rowh = 26;
-            const char * k3[3] = {keymap_key_name(KM_OPEN), keymap_key_name(KM_WHAMMY), keymap_key_name(KM_STAR)};
-            const char * l3[3] = {cfg.strum ? "open / strum" : "open", "whammy", "Star Power"};
+            const int nk = G.drums ? 2 : 3;         // (a kit: the kick, no whammy)
+            const char * k3[3] = {keymap_key_name(KM_OPEN), G.drums ? keymap_key_name(KM_STAR) : keymap_key_name(KM_WHAMMY), keymap_key_name(KM_STAR)};
+            const char * l3[3] = {G.drums ? "kick" : cfg.strum ? "open / strum" : "open", G.drums ? "Star Power" : "whammy", "Star Power"};
             float wsum = 0;
-            for (int q = 0; q < 3; q++)
-                wsum += fmaxf(rowh, font_width(res.ui, k3[q], rowh * 0.62f) + rowh * 0.5f) + 6 + font_width(res.ui, l3[q], 18) + (q < 2 ? 18 : 0);
+            for (int q = 0; q < nk; q++)
+                wsum += fmaxf(rowh, font_width(res.ui, k3[q], rowh * 0.62f) + rowh * 0.5f) + 6 + font_width(res.ui, l3[q], 18) + (q < nk - 1 ? 18 : 0);
             float kx = SCREEN_W / 2 - wsum / 2, ky = SCREEN_H * (duo.on && duo.players > 2 ? 0.56f : 0.4f);     // (over the plates at 0.52; three or four players' stand over their highways)
             gfx_rect(kx - 12, ky - 8, wsum + 24, rowh + 16, with_alpha(RGBA(0, 0, 0, 170), a));
-            for (int q = 0; q < 3; q++) {
+            for (int q = 0; q < nk; q++) {
                 kx += ui_keycap(k3[q], kx, ky, rowh, a) + 6;
                 font_draw_shadow(res.ui, l3[q], kx, ky + 3, 18, with_alpha(WHITE, a), ALIGN_LEFT);
-                kx += font_width(res.ui, l3[q], 18) + (q < 2 ? 18 : 0);
+                kx += font_width(res.ui, l3[q], 18) + (q < nk - 1 ? 18 : 0);
             }
         }
         return;
@@ -14779,11 +14853,20 @@ vocal_strip_done:
     }
     if (G.drums && G.t < 4.5) {
         // which thumb goes where
-        char hint[80];
-        snprintf(hint, sizeof(hint), "Kick: %s   Star Power: both cymbals together, or Select",
-                 cfg.drum_layout == 1 ? "R"
-                                      : cfg.drum_layout == 2 ? (G.lanes == 4 ? "R, X or Down" : "X or Down") : "R or X");
-        font_draw_shadow(res.ui, hint, SCREEN_W / 2, 164, 22, RGBA(210, 170, 255, 255), ALIGN_CENTER);
+        // (under the song's card, over the highway; a keyboard's own keys are draw_keys': it said the Vita's to a PC)
+        char hint[96];
+        float a = G.t < 3.5 ? 1 : (float)(4.5 - G.t);
+        if (game_touch_pads)
+            snprintf(hint, sizeof(hint), "Kick: the bar above the pads");
+        else
+            snprintf(hint, sizeof(hint), "Kick: %s   Star Power: both cymbals together, or Select",
+                     cfg.drum_layout == 1 ? "R"
+                                          : cfg.drum_layout == 2 ? (G.lanes == 4 ? "R, X or Down" : "X or Down") : "R or X");
+        if (game_touch_pads || !game_pc_keys || plat_pad_last()) {
+            float w = font_width(res.ui, hint, 18), y = SCREEN_H * (duo.on && duo.players > 2 ? 0.56f : 0.4f);
+            gfx_rect(SCREEN_W / 2 - w / 2 - 12, y - 6, w + 24, 34, with_alpha(RGBA(0, 0, 0, 170), a));
+            font_draw_shadow(res.ui, hint, SCREEN_W / 2, y, 18, with_alpha(WHITE, a), ALIGN_CENTER);
+        }
     }
     if (G.t < 4.5 && !G.vocal && !(G.second && net.on))
         draw_keys();                    // (not under the other device's highway: they're this keyboard's)
@@ -14811,8 +14894,9 @@ vocal_strip_done:
         if (G.out) {
             // out: what brings them back
             float k = 0.7f + 0.3f * fabsf(sinf((float)(G.t - G.out_t) * 4));
-            font_draw_shadow(res.title, "OUT", mid_x, 236, 70, with_alpha(RGBA(255, 80, 60, 255), k), ALIGN_CENTER);
-            font_draw_fit(res.ui, "A bandmate's Star Power saves you", mid_x, 312, 24, duo.on ? 520 : 700,
+            const float oy = duo.on && duo.players > 2 ? 34 : 0;     // (three or four: under their name tag)
+            font_draw_shadow(res.title, "OUT", mid_x, 236 + oy, 70, with_alpha(RGBA(255, 80, 60, 255), k), ALIGN_CENTER);
+            font_draw_fit(res.ui, "A bandmate's Star Power saves you", mid_x, 312 + oy, 24, duo.on ? 520 : 700,
                           RGBA(235, 225, 215, 255), ALIGN_CENTER);
         } else {
             // somebody else is out: Star Power saves them

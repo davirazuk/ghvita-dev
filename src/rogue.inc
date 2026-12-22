@@ -395,7 +395,7 @@ static void run_start_song(int k)
     int idx = songs_find(run.choice[k]);
     Song * s = idx >= 0 ? songs_get(idx) : NULL;
     if (!s) {
-        say("That song isn't on the card any more: dealt again");
+        say("That song isn't in the library any more: dealt again");
         run_deal();
         return;
     }
@@ -865,21 +865,7 @@ static void st_shows(float x, float y)
     }
 }
 
-// a number with its thousands apart: 412,350
-static const char * st_num(long v)
-{
-    static char buf[4][24];
-    static int at;
-    char d[24], * o = buf[at++ & 3];
-    int n = snprintf(d, sizeof(d), "%ld", v < 0 ? 0 : v), k = 0;
-    for (int i = 0; i < n; i++) {
-        if (i && (n - i) % 3 == 0)
-            o[k++] = ',';
-        o[k++] = d[i];
-    }
-    o[k] = 0;
-    return o;
-}
+#define st_num commas
 
 // when the Tour's screen last changed: what comes in on it is timed from here
 static double st_since;
@@ -1465,7 +1451,7 @@ static void rogue_screen(void)
                 if (run.stars < run_price(rpedal[pd].cost))
                     say("Not enough stars"), ui_sound(SND_UI_BACK);
                 else if (slot < 0)
-                    say("Your pedalboard's full: sell one first (Square)"), ui_sound(SND_UI_BACK);
+                    say(bt("Your pedalboard's full: sell one first ({S})")), ui_sound(SND_UI_BACK);
                 else {
                     run.stars -= run_price(rpedal[pd].cost);
                     run.pedal[slot] = pd;

@@ -1,3 +1,8 @@
+#ifdef __vita__
+#define STORAGE "the memory card"
+#else
+#define STORAGE "this device's storage"
+#endif
 #include <ctype.h>
 #include <dirent.h>
 #include <pthread.h>
@@ -1741,7 +1746,7 @@ static FILE * solid_open(void * user, const char * name)
     *slash = '/';
     FILE * f = fopen(path, "wb");
     if (!f) {
-        snprintf(o->err, o->err_size, "can't write to the memory card");
+        snprintf(o->err, o->err_size, "can't write to " STORAGE);
         o->failed = true;
     }
     return f;
@@ -1751,7 +1756,7 @@ static void solid_close(void * user, FILE * f)
 {
     SolidOut * o = user;
     if (fclose(f) != 0 && !o->failed) {
-        snprintf(o->err, o->err_size, "the memory card is full");
+        snprintf(o->err, o->err_size, STORAGE " is full");
         o->failed = true;
     }
 }
@@ -1848,14 +1853,14 @@ bool dl_extract_archive(const char * file, const char * dir, char * err, size_t 
         *slash = '/';
         FILE * out = fopen(path, "wb");
         if (!out) {
-            snprintf(err, err_size, "can't write to the memory card");
+            snprintf(err, err_size, "can't write to " STORAGE);
             ok = false;
             break;
         }
         la_ssize_t n;
         while ((n = archive_read_data(a, buf, BUFSZ)) > 0)
             if (fwrite(buf, 1, n, out) != (size_t)n) {
-                snprintf(err, err_size, "the memory card is full");
+                snprintf(err, err_size, STORAGE " is full");
                 ok = false;
                 break;
             }
@@ -1864,7 +1869,7 @@ bool dl_extract_archive(const char * file, const char * dir, char * err, size_t 
             ok = false;
         }
         if (fclose(out) != 0 && ok) {
-            snprintf(err, err_size, "the memory card is full");
+            snprintf(err, err_size, STORAGE " is full");
             ok = false;
         }
         files++;

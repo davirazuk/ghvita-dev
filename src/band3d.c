@@ -3539,7 +3539,7 @@ static void strum_grip(Band3D * m, const Band3DDraw * d, float (*M)[12])
 #ifdef POSE_SIMD
 typedef struct {
     V4 L[3], L2[3], E[3], Bk[3], H[3], bot[3], span[3], rimc[3], sidec[3];
-    V4 fill, lift, hemi, hemi1, side_k, spec, rim_any, rim_any1;
+    V4 fill, lift, hemi, hemi1, side_k, spec, rim_any, rim_any1, fillc[3];
     bool back, shine;
     uint32_t ta;
 } PoseLight;
@@ -3593,7 +3593,8 @@ static void pose_part4(const B3Vert * v, int vc, const V4 (*T)[4], float nscale,
                     fby[sd] = o[k * 3 + 1];
             }
         V4 nl = half + nx * q->L[0] + ny * q->L[1] + nz * q->L[2];
-        V4 lit = (q->fill + q->lift * nl * nl) * (q->hemi1 + q->hemi * ny);
+        V4 up = q->hemi1 + q->hemi * ny, amb = q->fill * up;
+        V4 lit = (q->fill + q->lift * nl * nl) * up;
         V4 n2 = v4max(nx * q->L2[0] + ny * q->L2[1] + nz * q->L2[2], zero);
         V4 side = n2 * n2 * q->side_k;
         V4 ed = nx * q->E[0] + ny * q->E[1] + nz * q->E[2];
@@ -3609,7 +3610,7 @@ static void pose_part4(const B3Vert * v, int vc, const V4 (*T)[4], float nscale,
         V4 g = v4min(v4max(y, zero), cell);
         I4 c[3];
         for (int k = 0; k < 3; k++) {
-            V4 e = lit * (q->bot[k] + q->span[k] * g) + rim * q->rimc[k] + side * q->sidec[k];
+            V4 e = (lit + amb * q->fillc[k]) * (q->bot[k] + q->span[k] * g) + rim * q->rimc[k] + side * q->sidec[k];
             c[k] = __builtin_convertvector(v4min(v4max(e, zero), top), I4);
         }
         I4 rgb = c[0] | c[1] << 8 | c[2] << 16;
@@ -5541,6 +5542,7 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
         for (int k = 0; k < 3; k++) {
             q.L[k] = v4s(L[k]), q.L2[k] = v4s(L2[k]), q.E[k] = v4s(E[k]), q.Bk[k] = v4s(Bk[k]), q.H[k] = v4s(H[k]);
             q.bot[k] = v4s(bot[k]), q.span[k] = v4s(span[k]), q.rimc[k] = v4s(rimc[k]), q.sidec[k] = v4s(sidec[k]);
+            q.fillc[k] = v4s(d->fillc[k]);
         }
         q.fill = v4s(fill), q.lift = v4s(lift), q.hemi = v4s(hemi_k), q.hemi1 = v4s(1 - hemi_k), q.side_k = v4s(side_k);
         q.spec = v4s(spec), q.rim_any = v4s(rim_any), q.rim_any1 = v4s(1 - rim_any);
@@ -5613,7 +5615,8 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
             o[2] = z;
             // half-lambert: the lit side full, the far side down to the fill
             float nl = 0.5f + nx * L[0] + ny * L[1] + nz * L[2];
-            float lit = (fill + lift * nl * nl) * (1 - hemi_k + hemi_k * ny);   // (under the chin, the arms: darker)
+            float up = 1 - hemi_k + hemi_k * ny, amb = fill * up;
+            float lit = (fill + lift * nl * nl) * up;   // (under the chin, the arms: darker)
             float n2 = nx * L2[0] + ny * L2[1] + nz * L2[2];
             float side = n2 > 0 ? n2 * n2 * side_k : 0;
             float g = y < 0 ? 0 : y > CELL_H ? CELL_H : y;
@@ -5635,9 +5638,9 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
                     sh = spec * nh;
                 }
             }
-            float r0 = (lit + sh) * (bot[0] + span[0] * g) + rim * rimc[0] + side * sidec[0];
-            float g0 = (lit + sh) * (bot[1] + span[1] * g) + rim * rimc[1] + side * sidec[1];
-            float b0 = (lit + sh) * (bot[2] + span[2] * g) + rim * rimc[2] + side * sidec[2];
+            float r0 = (lit + amb * d->fillc[0] + sh) * (bot[0] + span[0] * g) + rim * rimc[0] + side * sidec[0];
+            float g0 = (lit + amb * d->fillc[1] + sh) * (bot[1] + span[1] * g) + rim * rimc[1] + side * sidec[1];
+            float b0 = (lit + amb * d->fillc[2] + sh) * (bot[2] + span[2] * g) + rim * rimc[2] + side * sidec[2];
             uint32_t ri = r0 > 255 ? 255u : (uint32_t)r0, gi = g0 > 255 ? 255u : (uint32_t)g0, bi = b0 > 255 ? 255u : (uint32_t)b0;
             *col = ri | gi << 8 | bi << 16 | (v->w[3] == 255 ? ta : ta * v->w[3] / 255) << 24;
         }

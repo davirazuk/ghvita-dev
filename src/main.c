@@ -232,6 +232,63 @@ static const char * guitar_hint(const char * sprite, uint32_t * col)
     *col = WHITE;
     return NULL;                        // left/right: no guitar button for them, the words alone
 }
+// a sentence with buttons in it, each called what it is on what's being played with: {X} {O} {S} {T} {L} {R} {ST} {SE}
+// (Cross, Circle, Square, Triangle...) become a keyboard's keys, a guitar's frets, or the pad's own names. They were
+// written into the sentences as the Vita's: "Press X" on a PC, where X is Back
+static const char * bt(const char * in)
+{
+    static const struct { const char * tok; int key; const char * sprite, * pad; } b[] = {
+        {"{X}", KM_CROSS, "btn_cross", "X"}, {"{O}", KM_CIRCLE, "btn_circle", "Circle"}, {"{S}", KM_SQUARE, "btn_square", "Square"},
+        {"{T}", KM_TRIANGLE, "btn_triangle", "Triangle"}, {"{L}", KM_L, "btn_l", "L"}, {"{R}", KM_R, "btn_r", "R"},
+        {"{ST}", KM_START, "btn_start", "Start"}, {"{SE}", KM_SELECT, "btn_select", "Select"}};
+    static char buf[8][360];
+    static int at;
+    char * o = buf[at++ & 7];
+    size_t k = 0;
+    const bool guitar = guitar_plugged(), keys = kb_prompts();
+    while (*in && k < sizeof(buf[0]) - 1) {
+        const char * w = NULL;
+        for (size_t i = 0; *in == '{' && i < sizeof(b) / sizeof(b[0]) && !w; i++)
+            if (!strncmp(in, b[i].tok, strlen(b[i].tok))) {
+                uint32_t c;
+                w = guitar ? guitar_hint(b[i].sprite, &c) : keys ? keymap_key_name(b[i].key) : b[i].pad;
+                w = w ? w : b[i].pad;
+                in += strlen(b[i].tok);
+            }
+        if (w)
+            while (*w && k < sizeof(buf[0]) - 1)
+                o[k++] = *w++;
+        else
+            o[k++] = *in++;
+    }
+    o[k] = 0;
+    return o;
+}
+
+// what the player does to a row: a tap on a phone, else the button
+static const char * bt_press(const char * after)
+{
+    char t[80];
+    snprintf(t, sizeof(t), touch_only ? "Tap%s" : "Press {X}%s", after);
+    return bt(t);
+}
+
+// a number with its thousands apart: 412,350
+static const char * commas(long long v)
+{
+    static char buf[8][32];
+    static int at;
+    char d[32], * o = buf[at++ & 7];
+    int n = snprintf(d, sizeof(d), "%lld", v < 0 ? 0 : v), k = 0;
+    for (int i = 0; i < n; i++) {
+        if (i && (n - i) % 3 == 0)
+            o[k++] = ',';
+        o[k++] = d[i];
+    }
+    o[k] = 0;
+    return o;
+}
+
 // a line in the corner for a few seconds ("Added Reptilia")
 static char toast[160];
 static double toast_t = -10;
@@ -609,7 +666,7 @@ static void pad_button(float x, float y, float w, float h, const char * label, u
     if (nu)
         font_draw_fit(res.display, up, x + w / 2, y + h / 2 - size * 0.62f, size * 1.1f, w - 16, primary ? WHITE : RGBA(214, 219, 230, 255), ALIGN_CENTER);
     else
-        font_draw_fit(res.title, up, x + w / 2, y + h / 2 - size * 0.55f, size, w - 16, primary ? RGBA(255, 246, 225, 255) : RGBA(235, 220, 200, 255), ALIGN_CENTER);
+        font_draw_fit(TITLE_FONT, up, x + w / 2, y + h / 2 - size * 0.55f, size, w - 16, primary ? RGBA(255, 246, 225, 255) : RGBA(235, 220, 200, 255), ALIGN_CENTER);
     if (nav_n < 20) {
         nav[nav_n].x = x; nav[nav_n].y = y; nav[nav_n].w = w; nav[nav_n].h = h; nav[nav_n++].btn = btn;
     }
@@ -1129,7 +1186,7 @@ static void draw_rank(const Score * b, float x, float y, float size)
         return;
     const char * rk = a >= 980 && b->fc ? "S+" : a >= 950 ? "S" : a >= 900 ? "A" : a >= 800 ? "B" : a >= 700 ? "C" : "D";
     uint32_t c = rk[0] == 'S' ? RGBA(255, 214, 70, 255) : rk[0] == 'A' ? RGBA(120, 230, 130, 255) : RGBA(210, 210, 220, 255);
-    font_draw_shadow(res.title, rk, x, y, size, c, ALIGN_LEFT);
+    font_draw_shadow(TITLE_FONT, rk, x, y, size, c, ALIGN_LEFT);
 }
 
 static void draw_stars(int stars, float x, float y, float size)
@@ -1432,7 +1489,7 @@ static void title_screen(void)
         tap_item(20, 20, 490, 500, 0);
         menu_alone = true;
     }
-    font_draw_shadow(res.title, touch_only ? "TAP TO ROCK" : kb_prompts() ? "PRESS ENTER TO ROCK" : "PRESS X TO ROCK",
+    font_draw_shadow(TITLE_FONT, touch_only ? "TAP TO ROCK" : kb_prompts() ? "PRESS ENTER TO ROCK" : "PRESS X TO ROCK",
                      upright ? 255 : SCREEN_W * 0.74f, upright ? 498 : 452, upright ? 40 : 46, fade_alpha(RGBA(255, 220, 120, 255), a),
                      ALIGN_CENTER);
     gfx_end();
@@ -1471,7 +1528,7 @@ static void update_screen(void)
     menu_back(RGBA(255, 235, 215, 255));
     panel(180, 150, 600, 230);
     gfx_rect(180, 150, 600, 4, RGBA(215, 40, 25, 255));
-    font_draw_shadow(res.title, "NEW BUILD AVAILABLE", SCREEN_W / 2, 170, 40, RGBA(255, 224, 145, 255), ALIGN_CENTER);
+    font_draw_shadow(TITLE_FONT, "NEW BUILD AVAILABLE", SCREEN_W / 2, 170, 40, RGBA(255, 224, 145, 255), ALIGN_CENTER);
     snprintf(t, sizeof(t), "Guitar Hero: Stage Dive build %d", update_version());
     font_draw_shadow(res.ui, t, SCREEN_W / 2, 232, 24, RGBA(245, 225, 190, 255), ALIGN_CENTER);
     int64_t done, total;
@@ -2822,7 +2879,7 @@ static void main_menu(void)
                 gfx_sprite(glow, x - wb * 0.75f, y - 30, wb * 1.5f, big * 2.25f, RGBA(0, 0, 0, 170));
                 font_draw_shadow(fire, items[i], x, y - 8, big, WHITE, ALIGN_CENTER);
             } else
-                font_draw_shadow(res.title, items[i], x, y - (on_page ? step * 0.3f : 0), on_page ? step * 1.6f : 27, RGBA(225, 225, 225, 255), ALIGN_CENTER);
+                font_draw_shadow(TITLE_FONT, items[i], x, y - (on_page ? step * 0.3f : 0), on_page ? step * 1.6f : 27, RGBA(225, 225, 225, 255), ALIGN_CENTER);
             if (i == M_DAILY && songs_count()) {
                 char d[32] = "";
                 int st = daily_streak();
@@ -2830,7 +2887,7 @@ static void main_menu(void)
                     snprintf(d, sizeof(d), "done  %d day%s", st, st == 1 ? "" : "s");
                 else if (st)
                     snprintf(d, sizeof(d), "%d day streak", st);
-                font_draw_shadow(res.ui, d, x + font_width(on ? fire : res.title, items[i], on ? (on_page ? 58 : 40) : (on_page ? 42 : 27)) / 2 + 14,
+                font_draw_shadow(res.ui, d, x + font_width(on ? fire : TITLE_FONT, items[i], on ? (on_page ? 58 : 40) : (on_page ? 42 : 27)) / 2 + 14,
                                  y + 10, on_page ? 24 : 18,
                                  daily_done_today() ? RGBA(130, 230, 130, 255) : RGBA(255, 220, 150, 255), ALIGN_LEFT);
             }
@@ -2853,7 +2910,7 @@ static void main_menu(void)
         const float big = 42, small = 32, rest = 42, tall = 66;    // (it filled a third of the wall's height at 26 px)
         if (open >= 0) {
             // the heading it opened from, small over the submenu
-            font_draw_shadow(res.title, top_name[sub_top[open]], 46, y - 6, 22, RGBA(255, 200, 90, 255), ALIGN_LEFT);
+            font_draw_shadow(TITLE_FONT, top_name[sub_top[open]], 46, y - 6, 22, RGBA(255, 200, 90, 255), ALIGN_LEFT);
             y += 30;
         }
         for (int k = 0; k < vn; k++) {
@@ -2863,7 +2920,7 @@ static void main_menu(void)
             tap_item(8, y - 2, 430, rh, k - vat);
             if (on) {
                 // (the wedge reaches past both the word and the line under it)
-                float w = fmaxf(font_width(res.title, label, big), font_width(res.ui, desc, 16)) + 104;
+                float w = fmaxf(font_width(TITLE_FONT, label, big), font_width(res.ui, desc, 16)) + 104;
                 float b = 0.85f + 0.15f * sinf((float)now_s * 5);
                 const float uvq[4][2] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
                 const float pq[4][3] = {{0, y - 4, 0}, {w, y - 4, 0}, {w - 40, y + 60, 0}, {0, y + 60, 0}};
@@ -2874,7 +2931,7 @@ static void main_menu(void)
                 gfx_rect(0, y - 4, 5, 64, RGBA(255, 226, 150, 255));
                 gfx_rect(0, y + 58, w - 40, 2, RGBA(255, 235, 175, 240));
             }
-            font_draw_shadow(res.title, label, on ? 50 : 46, on ? y - 6 : y, on ? big : small,
+            font_draw_shadow(TITLE_FONT, label, on ? 50 : 46, on ? y - 6 : y, on ? big : small,
                              on ? RGBA(255, 250, 235, 255) : RGBA(226, 204, 168, 255), ALIGN_LEFT);
             if (on)
                 font_draw_shadow(res.ui, desc, 52, y + 37, 16, RGBA(255, 240, 214, 255), ALIGN_LEFT);
@@ -2886,7 +2943,7 @@ static void main_menu(void)
                     snprintf(d, sizeof(d), "done  %d day%s", st, st == 1 ? "" : "s");
                 else if (st)
                     snprintf(d, sizeof(d), "%d day streak", st);
-                font_draw_shadow(res.ui, d, (on ? 50 + font_width(res.title, label, big) : 46 + font_width(res.title, label, small)) + 14,
+                font_draw_shadow(res.ui, d, (on ? 50 + font_width(TITLE_FONT, label, big) : 46 + font_width(TITLE_FONT, label, small)) + 14,
                                  y + 10, 16, daily_done_today() ? RGBA(130, 230, 130, 255) : RGBA(255, 220, 150, 255), ALIGN_LEFT);
             }
             y += rh + 2;
@@ -2996,13 +3053,21 @@ static void empty_screen(void)
     menu_back(WHITE);
     banner("NO SONGS");
     panel(60, 120, 840, 330);
-    static const char * lines[] = {
+    char folder[500];
+    snprintf(folder, sizeof(folder), "%ssongs/", plat_data_dir());
+    const char * const lines[] = {
 #ifdef __ANDROID__
         "There are no songs on this phone yet.",
         "",
         "Get some with DOWNLOAD SONGS on the main menu,",
         "or copy Clone Hero song folders or .sng files to",
         "    Android/data/org.ghvita.app/files/songs/",
+        "(they're made ready the next time the game starts).",
+#elif defined(__EMSCRIPTEN__)
+        "There are no songs here yet.", "", "Get some with DOWNLOAD SONGS on the main menu.", "", "", "",
+#elif !defined(__vita__)
+        "There are no songs here yet.", "", "Get some with DOWNLOAD SONGS on the main menu,",
+        "or copy Clone Hero song folders or .sng files to", folder,
         "(they're made ready the next time the game starts).",
 #else
         "There are no songs on the memory card yet.",
@@ -3014,7 +3079,7 @@ static void empty_screen(void)
 #endif
     };
     for (int i = 0; i < 6; i++)
-        font_draw(res.ui, lines[i], 100, 160 + i * 42, 28, RGBA(235, 230, 220, 255), ALIGN_LEFT);
+        font_draw_shrink(res.ui, lines[i], 100, 160 + i * 42, 28, 0.5f, 760, lines[i] == folder ? RGBA(255, 214, 120, 255) : RGBA(235, 230, 220, 255), ALIGN_LEFT);
     static const char * help[] = {"btn_circle", "Back"};
     help_bar(help, 2);
     gfx_end();
@@ -3457,7 +3522,7 @@ static void dl_panel_draw(void)
         font_draw_fit(res.ui, v, 818, y + 9, 22, 420, c, ALIGN_RIGHT);
     }
     font_draw_shadow(res.ui,
-                     "Cross edit   Left/Right change   Square clear   Start done",
+                     bt("{X} edit   Left/Right change   {S} clear   {ST} done"),
                      SCREEN_W / 2, 104 + rows * 44 + 16, 18, RGBA(170, 170, 180, 255), ALIGN_CENTER);
 }
 
@@ -3477,7 +3542,7 @@ static void dl_picker_draw(void)
     else if (!pick_state)
         snprintf(t, sizeof(t), "No one the site knows by \"%s\"", pick_words);
     else
-        snprintf(t, sizeof(t), "%d found (Cross picks, Circle drops)", pick_state);
+        snprintf(t, sizeof(t), touch_only ? "%d found" : bt("%d found ({X} picks, {O} drops)"), pick_state);
     font_draw_fit(res.ui, t, SCREEN_W / 2, 116, 20, 640,
                   pick_state ? RGBA(190, 190, 200, 255) : RGBA(255, 150, 110, 255), ALIGN_CENTER);
     if (pick_state > 0)
@@ -3643,8 +3708,11 @@ static void kb_update(void)
     }
     if ((repeat & BTN_SQUARE) && l)
         dl_typed[l - 1] = 0;
-    if (pressed & BTN_CIRCLE)
+    if (pressed & BTN_CIRCLE) {
         dl_typing = false;
+        kb_apply = NULL;                // (left set, the next search's words went where these would have: a player's name)
+        kb_title = NULL;
+    }
     if (pressed & BTN_START) {
         ui_sound(SND_UI_SELECT);
         // the words, without spaces around them
@@ -3719,7 +3787,7 @@ static void kb_draw(void)
         if (!touch_only) {
             char h[120];
             snprintf(h, sizeof(h), kb_prompts() ? "Type on your keyboard   Enter %s   Esc cancels"
-                                                : "Cross type   Square delete   Triangle space   Start %s   Circle cancel",
+                                                : bt("{X} type   {S} delete   {T} space   {ST} %s   {O} cancel"),
                      kb_apply ? "OK" : "searches");
             font_draw(res.ui, h, SCREEN_W / 2, 470, 16, STC_INFO_DIM, ALIGN_CENTER);
         }
@@ -3739,7 +3807,9 @@ static void kb_draw(void)
             tap_key(px - 3, py - 4, 66, 62, y * 10 + x);
         }
     // the row under the letters: space, delete, search, cancel
-    static const char * const big[4] = {"SPACE", "DELETE", "SEARCH", "CANCEL"};
+    if (kb_apply && kb_title)
+        font_draw(res.ui, kb_title, 150, 78, 22, RGBA(255, 220, 140, 255), ALIGN_LEFT);
+    const char * const big[4] = {"SPACE", "DELETE", kb_apply ? "OK" : "SEARCH", "CANCEL"};   // (a name isn't searched for)
     static const float bx[4] = {150, 352, 486, 620}, bw[4] = {195, 127, 127, 127};
     for (int i = 0; i < 4; i++) {
         float py = 170 + 4 * 62;
@@ -3748,8 +3818,9 @@ static void kb_draw(void)
         tap_key(bx[i] - 3, py - 4, bw[i] + 6, 62, KEY_SPACE + i);
     }
     if (!touch_only)
-        font_draw(res.ui, kb_prompts() ? "Type on your keyboard   Enter searches   Esc cancels"
-                                       : "Cross type   Square delete   Triangle space   Start search   Circle cancel", SCREEN_W / 2, 486, 18,
+        font_draw(res.ui, kb_prompts() ? kb_apply ? "Type on your keyboard   Enter: OK   Esc cancels" : "Type on your keyboard   Enter searches   Esc cancels"
+                                       : bt(kb_apply ? "{X} type   {S} delete   {T} space   {ST} OK   {O} cancel"
+                                                     : "{X} type   {S} delete   {T} space   {ST} search   {O} cancel"), SCREEN_W / 2, 486, 18,
                   RGBA(220, 220, 230, 255), ALIGN_CENTER);
 }
 
@@ -5516,7 +5587,7 @@ static void song_list(void)
         gfx_clip_off();
         if (!n) {
             font_draw(res.ui, find_text[0] ? "NO SONG MATCHES THAT" : "NO SONGS HERE", (fx + colx) / 2, 240, 28, WHITE, ALIGN_CENTER);
-            font_draw(res.ui, find_text[0] ? (touch_only ? "Back clears the search" : "Circle clears the search") : "Select changes what's shown",
+            font_draw(res.ui, find_text[0] ? (touch_only ? "Back clears the search" : bt("{O} clears the search")) : touch_only ? "" : bt("{SE} changes what's shown"),
                       (fx + colx) / 2, 280, 18, RGBA(150, 160, 180, 255), ALIGN_CENTER);
         }
         if (s && now_s - group_t < 0.9) {
@@ -5673,7 +5744,7 @@ static void song_list(void)
         upper(up, sizeof(up), x->name);
         if (wt_list) {
             // the title in World Tour's menu face (white on the strip's red), the artist under it (dark on its white)
-            font_draw_fit(res.title, up, 82, y + 2, 28, 480, on ? WHITE : RGBA(225, 220, 210, 255), ALIGN_LEFT);
+            font_draw_fit(TITLE_FONT, up, 82, y + 2, 28, 480, on ? WHITE : RGBA(225, 220, 210, 255), ALIGN_LEFT);
             font_draw_fit(res.ui, x->artist, 84, y + 29, 20, x->best[first_part(x)][cfg.last_diff].acc ? 340 : 370,
                           on ? RGBA(40, 30, 30, 255) : RGBA(165, 160, 155, 255), ALIGN_LEFT);
         } else {
@@ -5695,7 +5766,7 @@ static void song_list(void)
     if (!n) {
         font_draw_shadow(res.ui, find_text[0] ? "No song matches that" : "No songs here", 304, 240, 30,
                          RGBA(240, 235, 225, 255), ALIGN_CENTER);
-        font_draw(res.ui, find_text[0] ? (touch_only ? "BACK clears the search" : "Circle clears the search") : "Select changes what's shown", 304, 282, 22,
+        font_draw(res.ui, find_text[0] ? (touch_only ? "BACK clears the search" : bt("{O} clears the search")) : touch_only ? "" : bt("{SE} changes what's shown"), 304, 282, 22,
                   RGBA(190, 190, 190, 255), ALIGN_CENTER);
     }
     // the heading a jump landed on
@@ -5705,7 +5776,7 @@ static void song_list(void)
         float a = now_s - group_t < 0.6 ? 1 : (float)((0.9 - (now_s - group_t)) / 0.3);
         if (g[0]) {
             gfx_rect(160, 236, 300, 84, fade_alpha(RGBA(0, 0, 0, 215), a));
-            font_draw_fit(res.title, g, 310, 250, 56, 280, fade_alpha(RGBA(255, 225, 150, 255), a), ALIGN_CENTER);
+            font_draw_fit(TITLE_FONT, g, 310, 250, 56, 280, fade_alpha(RGBA(255, 225, 150, 255), a), ALIGN_CENTER);
         }
     }
     // the details
@@ -5759,9 +5830,9 @@ static void song_list(void)
         list_menu_draw(s);
     if (del_ask && s) {
         dim_all(RGBA(0, 0, 0, 200));
-        font_draw(res.ui, "Delete this song from the card?", SCREEN_W / 2, 200, 34, WHITE, ALIGN_CENTER);
+        font_draw(res.ui, "Delete this song?", SCREEN_W / 2, 200, 34, WHITE, ALIGN_CENTER);
         font_draw_shrink(res.ui, s->name, SCREEN_W / 2, 250, 30, 0.6f, 800, RGBA(255, 220, 140, 255), ALIGN_CENTER);
-        font_draw(res.ui, touch_only ? "Tap Delete or Keep below" : "Cross delete   Circle keep", SCREEN_W / 2, 310, 26, RGBA(220, 220, 230, 255), ALIGN_CENTER);
+        font_draw(res.ui, touch_only ? "Tap Delete or Keep below" : bt("{X} delete   {O} keep"), SCREEN_W / 2, 310, 26, RGBA(220, 220, 230, 255), ALIGN_CENTER);
         tap_btn(0, 0, SCREEN_W, SCREEN_H - 50, BTN_CIRCLE);    // a tap anywhere else keeps it
     }
     if (dl_typing)
@@ -5900,7 +5971,7 @@ static void draw_select(const Song * s, bool loading)
             // a player who joined: their number, part and difficulty, co-op or versus
             gfx_card(x, slot_y, slot_w, slot_h, 8, RGBA(200, 120, 40, 245), RGBA(130, 60, 20, 245), RGBA(255, 210, 140, 220));
             snprintf(t, sizeof(t), "P%d", k + 1);
-            font_draw_shadow(res.title, t, x + 12, slot_y + 7, 24, WHITE, ALIGN_LEFT);
+            font_draw_shadow(TITLE_FONT, t, x + 12, slot_y + 7, 24, WHITE, ALIGN_LEFT);
             {
                 // their part and difficulty, and who plays it (Square changes them)
                 const char * pick = cfg.band_pick[member_for(lobby_join[k].part)];
@@ -6104,7 +6175,7 @@ static void draw_select(const Song * s, bool loading)
         font_draw_fit(res.ui, res_tip(false), SCREEN_W / 2, 512, 16, SCREEN_W - 80, STC_INFO_DIM, ALIGN_CENTER);
     } else if (loading) {
         gfx_rect(0, 480, SCREEN_W, 64, RGBA(0, 0, 0, 200));
-        font_draw_shadow(res.title, "LOADING", SCREEN_W / 2, 482, 30, RGBA(255, 220, 120, 255), ALIGN_CENTER);
+        font_draw_shadow(TITLE_FONT, "LOADING", SCREEN_W / 2, 482, 30, RGBA(255, 220, 120, 255), ALIGN_CENTER);
         font_draw(res.ui, res_tip(false), SCREEN_W / 2, 516, 17, RGBA(220, 215, 205, 255), ALIGN_CENTER);
     } else {
         const char * help[12] = {"btn_cross", "Confirm", "btn_circle", "Back", "btn_up", "Choose"};
@@ -6352,19 +6423,36 @@ static void practice_screen(void)
     banner("PRACTICE");
     char t[120];
     static const char * step_name[] = {"Pick where to start", "Pick where to end", "Set the speed"};
-    font_draw(res.ui, step_name[pr_step], 40, 76, 22, RGBA(255, 225, 150, 255), ALIGN_LEFT);
-    font_draw(res.ui, "Starts", 490, 80, 18, RGBA(170, 170, 175, 255), ALIGN_RIGHT);
+    const bool nu = ui_new();
+    const float py0 = nu ? 112 : 104, pp = nu ? 53 : 56, hy = nu ? 87 : 64;      // (New: clear of the header's line, its frame's foot)
+    font_draw(res.ui, step_name[pr_step], nu ? 30 : 40, hy, 20, RGBA(255, 225, 150, 255), ALIGN_LEFT);
+    if (pr_count > PR_ROWS) {
+        snprintf(t, sizeof(t), "%d to %d of %d", pr_top + 1, pr_top + PR_ROWS < pr_count ? pr_top + PR_ROWS : pr_count, pr_count);
+        font_draw(res.ui, t, 320, hy + 3, 16, RGBA(170, 170, 175, 255), ALIGN_CENTER);
+    }
+    font_draw(res.ui, "Starts", 490, hy + 3, nu ? 16 : 18, RGBA(170, 170, 175, 255), ALIGN_RIGHT);
     if (sel_part != PART_VOCALS)
-        font_draw(res.ui, "Notes", 572, 80, 18, RGBA(170, 170, 175, 255), ALIGN_RIGHT);
+        font_draw(res.ui, "Notes", 572, hy + 3, nu ? 16 : 18, RGBA(170, 170, 175, 255), ALIGN_RIGHT);
     for (int r = 0; r < PR_ROWS && pr_top + r < pr_count; r++) {
         int i = pr_top + r;
-        float y = 104 + r * 56;
+        float y = py0 + r * pp;
         bool on = i >= pr_from && i <= pr_to, cur = pr_step != PR_STEP_SET && i == pr_focus;
         bool dim = pr_step == PR_STEP_TO && i < pr_from;
-        gfx_sprite(atlas_get(res.hud, on ? "wor_select" : "wor_row"), 14, y, 580, 54, dim ? RGBA(255, 255, 255, 110) : WHITE);
-        if (cur)
-            font_draw_shadow(res.title, ">", 24, y + 9, 30, RGBA(255, 236, 170, 255), ALIGN_LEFT);
-        font_draw_fit(res.ui, pr[i].name, 44, y + 11, 28, 376, cur ? RGBA(255, 236, 170, 255) : on ? RGBA(240, 225, 190, 255)
+        if (nu) {
+            // the menus' rows: a dark tile, the stretch picked lit warm with a gold edge, the one you're on the red bar
+            gfx_rect(26, y, 568, 48, on ? RGBA(74, 46, 26, 235) : RGBA(0, 0, 0, dim ? 40 : 80));
+            if (cur)
+                select_bar(26, y, 568, 48, WHITE);
+            if (on)
+                gfx_rect(26, y, 3, 48, STC_TICK);
+        } else {
+            gfx_sprite(atlas_get(res.hud, on ? "wor_select" : "wor_row"), 14, y, 580, 54, dim ? RGBA(255, 255, 255, 110) : WHITE);
+            if (cur)
+                select_bar(22, y + 3, 562, 48, WHITE);      // (a ">" alone was all that told it from the rest picked)
+        }
+        if (cur && !nu)
+            font_draw_shadow(TITLE_FONT, ">", 24, y + 9, 30, RGBA(255, 236, 170, 255), ALIGN_LEFT);
+        font_draw_fit(res.ui, pr[i].name, 44, y + (nu ? 11 : 11), nu ? 23 : 28, 376, cur ? RGBA(255, 236, 170, 255) : on ? RGBA(240, 225, 190, 255)
                                                                                          : RGBA(190, 190, 195, dim ? 120 : 255),
                       ALIGN_LEFT);
         int secs = (int)pr[i].t;
@@ -6386,12 +6474,8 @@ static void practice_screen(void)
             gfx_rect(430, y + 44, 140 * f, 4, dc);
         }
     }
-    if (pr_top > 0)
-        font_draw(res.ui, "more above", 304, 92, 16, RGBA(170, 170, 175, 255), ALIGN_CENTER);
-    if (pr_top + PR_ROWS < pr_count)
-        font_draw(res.ui, "more below", 304, 104 + PR_ROWS * 56 - 4, 16, RGBA(170, 170, 175, 255), ALIGN_CENTER);
-    panel(608, 96, 340, 396);
-    font_draw_shrink(res.title, s->name, 778, 112, 34, 0.55f, 300, RGBA(255, 220, 140, 255), ALIGN_CENTER);
+    panel(608, 96, nu ? 324 : 340, nu ? 388 : 396);
+    font_draw_shrink(TITLE_FONT, s->name, 778, 112, 34, 0.55f, 300, RGBA(255, 220, 140, 255), ALIGN_CENTER);
     snprintf(t, sizeof(t), "%s  %s", part_name(sel_part), diff_name(sel_diff));
     font_draw_fit(res.ui, t, 778, 152, 22, 300, RGBA(230, 230, 230, 255), ALIGN_CENTER);
     // the stretch: from, to, how long, how many notes
@@ -6425,14 +6509,14 @@ static void practice_screen(void)
             select_bar(622, y - 4, 312, gap - 2, WHITE);
         uint32_t col = pr_step != PR_STEP_SET ? RGBA(150, 150, 150, 255) : cur ? RGBA(255, 236, 170, 255) : RGBA(220, 220, 220, 255);
         if (kinds[r] == PR_START)
-            font_draw_shadow(res.title, labels[0], 778, y - 2, gap > 36 ? 32 : 28, col, ALIGN_CENTER);
+            font_draw_shadow(TITLE_FONT, labels[0], 778, y - 2, gap > 36 ? 32 : 28, col, ALIGN_CENTER);
         else {
             font_draw(res.ui, labels[kinds[r]], 636, y + (gap - 32) / 2 + 1, 20, col, ALIGN_LEFT);
             font_draw(res.ui, vals[kinds[r]], 924, y + (gap - 32) / 2 + 1, 20, col, ALIGN_RIGHT);
         }
     }
     if (start)
-        font_draw_shadow(res.title, "LOADING", SCREEN_W / 2, 488, 36, RGBA(255, 220, 120, 255), ALIGN_CENTER);
+        font_draw_shadow(TITLE_FONT, "LOADING", SCREEN_W / 2, nu ? 502 : 488, nu ? 28 : 36, RGBA(255, 220, 120, 255), ALIGN_CENTER);
     else if (pr_step == PR_STEP_FROM) {
         static const char * help[] = {"btn_cross", "Start here", "btn_triangle", "Whole song", "btn_up", "Move", "btn_circle", "Back"};
         help_bar(help, 8);
@@ -6790,7 +6874,7 @@ static void replay_note(const char * text)
     gfx_2d();
     menu_back(WHITE);
     dim_all(RGBA(0, 0, 0, 150));
-    font_draw_shadow(res.title, text, SCREEN_W / 2, SCREEN_H / 2 - 24, 40, RGBA(255, 225, 160, 255), ALIGN_CENTER);
+    font_draw_shadow(TITLE_FONT, text, SCREEN_W / 2, SCREEN_H / 2 - 24, 40, RGBA(255, 225, 160, 255), ALIGN_CENTER);
     gfx_end();
 }
 
@@ -6810,7 +6894,7 @@ static bool start_replay(const char * path, int back)
     Song * s = idx >= 0 ? songs_get(idx) : NULL;
     if (!s) {
         replay_unload();
-        say("That song isn't on the card any more");
+        say("That song isn't in the library any more");
         return false;
     }
     stop_preview();
@@ -6987,14 +7071,14 @@ static void replay_pause_screen(void)
     gfx_2d();
     gfx_rect(0, 0, SCREEN_W, SCREEN_H, RGBA(0, 0, 0, 150));
     gfx_sprite(atlas_get(res.hud, "dialog_bg"), SCREEN_W / 2 - 210, 40, 420, 420, WHITE);
-    font_draw_shadow(res.title, "REPLAY", SCREEN_W / 2, 132, 46, RGBA(255, 150, 130, 255), ALIGN_CENTER);
+    font_draw_shadow(TITLE_FONT, "REPLAY", SCREEN_W / 2, 132, 46, RGBA(255, 150, 130, 255), ALIGN_CENTER);
     float step = n > 6 ? 29 : n > 5 ? 38 : 44, size = n > 6 ? 25 : n > 5 ? 30 : 34;
     for (int i = 0; i < n; i++) {
         float y = (n > 6 ? 174 : 186) + i * step;
         tap_item(SCREEN_W / 2 - 180, y - 4, 360, step, i - menu_index);
         if (i == menu_index)
             select_bar(SCREEN_W / 2 - 180, y - 4, 360, step - 4, WHITE);
-        font_draw_fit(res.title, rows[i], SCREEN_W / 2, y, size, 340,
+        font_draw_fit(TITLE_FONT, rows[i], SCREEN_W / 2, y, size, 340,
                       i == menu_index ? RGBA(255, 230, 150, 255) : RGBA(210, 200, 190, 255), ALIGN_CENTER);
     }
     const ReplayInfo * in = replay_info();
@@ -7457,7 +7541,7 @@ static void pause_screen(void)
     } else {
         // GHWT's stitched patch with its emblem
         gfx_sprite(atlas_get(res.hud, "dialog_bg"), PCX - 210, 40, 420, 420, WHITE);
-        font_draw_shadow(res.title, "PAUSED", PCX, 138, 46, RGBA(255, 225, 160, 255), ALIGN_CENTER);
+        font_draw_shadow(TITLE_FONT, "PAUSED", PCX, 138, 46, RGBA(255, 225, 160, 255), ALIGN_CENTER);
     }
     if (mp_round)
         font_draw_fit(res.ui, mp_they_paused ? "by the other player: either can resume" : "on both: either can resume",
@@ -7473,10 +7557,10 @@ static void pause_screen(void)
         if (i == menu_index)
             select_bar(PCX - 170, y - 4, 340, step - 4, WHITE);
         uint32_t col = i == menu_index ? RGBA(255, 230, 150, 255) : RGBA(210, 200, 190, 255);
-        if (font_width(res.title, items[i], size) > 320)
-            font_draw_fit(res.title, items[i], PCX, y, size, 320, col, ALIGN_CENTER);
+        if (font_width(TITLE_FONT, items[i], size) > 320)
+            font_draw_fit(TITLE_FONT, items[i], PCX, y, size, 320, col, ALIGN_CENTER);
         else
-            font_draw_shadow(res.title, items[i], PCX, y, size, col, ALIGN_CENTER);
+            font_draw_shadow(TITLE_FONT, items[i], PCX, y, size, col, ALIGN_CENTER);
     }
     // where in the song: the section, and a bar, on a plate of their own under the patch, clear of its stitching
     if (!ui_new())
@@ -7963,7 +8047,7 @@ static void results_screen(void)
         }
     }
     if (result_best)
-        font_draw_shadow(res.title, "NEW BEST!", 870, 148, 36, RGBA(120, 220, 255, 255), ALIGN_RIGHT);
+        font_draw_shadow(TITLE_FONT, "NEW BEST!", 870, 148, 36, RGBA(120, 220, 255, 255), ALIGN_RIGHT);
     if (result.fc || result_best || result.battle == 1) {
         // a celebration: confetti falling over the results for the first few seconds
         // (tumbling paper: each piece a thin strip turned at its own angle, flipping edge-on as it spins - its width
@@ -8008,7 +8092,7 @@ static void results_screen(void)
         if (a > 0) {
             float k = a > 1 ? 1 : a, sz = 16 * (2.2f - 1.2f * k);
             draw_medal(result_medal, 70, 54, sz);
-            font_draw_shadow(res.title, d, 96, 38, 32, fade_alpha(medal_cols[result_medal], k), ALIGN_LEFT);
+            font_draw_shadow(TITLE_FONT, d, 96, 38, 32, fade_alpha(medal_cols[result_medal], k), ALIGN_LEFT);
         }
     }
     for (int i = 0; i < result_ach_n && i < 2; i++) {
@@ -8189,13 +8273,13 @@ static void tour_screen(void)
     banner("TOUR");
     char t[120];
     snprintf(t, sizeof(t), "%d", tour_stars());
-    font_draw_shadow(res.title, t, 886, 14, 44, RGBA(255, 236, 190, 255), ALIGN_RIGHT);
+    font_draw_shadow(TITLE_FONT, t, 886, 14, 44, RGBA(255, 236, 190, 255), ALIGN_RIGHT);
     gfx_sprite(atlas_get(res.hud, "hud_star_on"), 892, 14, 42, 42, WHITE);
     font_draw_shadow(res.ui, tour_rank(), 932, 60, 24, RGBA(230, 225, 215, 255), ALIGN_RIGHT);
     // the leg and its gigs
     panel(20, 92, 396, 404);
     snprintf(t, sizeof(t), "%s  %d of %d", tour_leg_name(tour_leg), tour_leg + 1, TOUR_LEGS);
-    font_draw_fit(res.title, t, 218, 112, 32, 340, RGBA(255, 220, 140, 255), ALIGN_CENTER);
+    font_draw_fit(TITLE_FONT, t, 218, 112, 32, 340, RGBA(255, 220, 140, 255), ALIGN_CENTER);
     for (int g = 0; g < TOUR_GIGS; g++) {
         float y = 158 + g * 54;
         bool on = g == tour_gig;
@@ -8218,7 +8302,7 @@ static void tour_screen(void)
     // the setlist
     panel(432, 92, 508, 404);
     if (leg_open) {
-        font_draw_fit(res.title, res_venue_title(tour_zone(tour_leg, tour_gig)), 686, 112, 34, 450,
+        font_draw_fit(TITLE_FONT, res_venue_title(tour_zone(tour_leg, tour_gig)), 686, 112, 34, 450,
                       RGBA(255, 220, 140, 255), ALIGN_CENTER);
         for (int i = 0; i < TOUR_SET; i++) {
             float y = 162 + i * 78;
@@ -8232,7 +8316,7 @@ static void tour_screen(void)
             if (i == TOUR_ENCORE)
                 font_draw(res.ui, tour_gig == TOUR_GIGS - 1 ? "BOSS BATTLE" : "ENCORE", 900, y - 2, 18,
                           tour_gig == TOUR_GIGS - 1 ? RGBA(255, 120, 90, 255) : RGBA(255, 200, 120, 255), ALIGN_RIGHT);
-            font_draw_fit(res.ui, locked ? "???" : s ? s->name : "(no longer on the card)", 466, y, 28, 330, c,
+            font_draw_fit(res.ui, locked ? "???" : s ? s->name : "(no longer in the library)", 466, y, 28, 330, c,
                           ALIGN_LEFT);
             if (s && !locked)
                 font_draw_fit(res.ui, s->artist, 466, y + 30, 20, 330, on ? RGBA(255, 240, 215, 255) : RGBA(175, 170, 165, 255),
@@ -8509,8 +8593,8 @@ static void option_text(int i, char * name, char * value, size_t n)
     case O_SINGSP: strcpy(name, "Singing starts Star Power"); snprintf(value, n, "%s", cfg.sing_sp ? "On" : "Off"); break;
     case O_OFFSET: strcpy(name, "Audio offset"); snprintf(value, n, "%+d ms", cfg.offset_ms); break;
     case O_VOFFSET: strcpy(name, "Video offset"); snprintf(value, n, "%+d ms", cfg.video_ms); break;
-    case O_CALA: strcpy(name, "Calibrate audio"); snprintf(value, n, "Press X"); break;
-    case O_CALV: strcpy(name, "Calibrate video"); snprintf(value, n, "Press X"); break;
+    case O_CALA: strcpy(name, "Calibrate audio"); snprintf(value, n, "%s", bt_press("")); break;
+    case O_CALV: strcpy(name, "Calibrate video"); snprintf(value, n, "%s", bt_press("")); break;
     case O_CONTROLLERS: {
         int c = plat_ctrl_count(), b = 0;
         for (int i = 0; i < c; i++)
@@ -8693,9 +8777,9 @@ static void option_text(int i, char * name, char * value, size_t n)
         else if (shrink_next >= 0)
             snprintf(value, n, "%d/%d", shrink_seen, songs_count());
         else if (!shrink_seen)
-            snprintf(value, n, "Press X");
+            snprintf(value, n, "%s", bt_press(" to count"));
         else if (shrink_left)
-            snprintf(value, n, "%d of %d not, X shrinks", shrink_left, shrink_seen);
+            snprintf(value, n, "%d of %d not: %s", shrink_left, shrink_seen, bt_press(" to shrink"));
         else
             snprintf(value, n, "All %d", shrink_seen);
         break;
@@ -8708,10 +8792,10 @@ static void option_text(int i, char * name, char * value, size_t n)
         else if (nv)
             snprintf(value, n, "%d venues in", nv);
         else
-            snprintf(value, n, "%s", touch_only ? "Tap to import" : "Press X to import");
+            snprintf(value, n, "%s", bt_press(" to import"));
         break;
     }
-    case O_RESET: strcpy(name, "Reset settings"); snprintf(value, n, "%s", opt_reset_armed ? (touch_only ? "Tap again" : "Press X again") : ""); break;
+    case O_RESET: strcpy(name, "Reset settings"); snprintf(value, n, "%s", opt_reset_armed ? bt_press(" again") : bt_press("")); break;
     }
 }
 
@@ -8968,11 +9052,11 @@ static void options_screen(void)
                     : disc_venues() ? "Some venues came in; the disc image was kept." : "That isn't a World Tour Xbox 360 disc image.");
         } else
 #if defined(__vita__)
-            say("Copy the World Tour disc image (.iso) to the memory card's root (ux0:), then press X again.");
+            say(bt("Copy the World Tour disc image (.iso) to the memory card's root (ux0:), then press {X} again."));
 #elif defined(__ANDROID__)
             say("Pick the World Tour disc image (.iso) you downloaded.");
 #else
-            say("Put the World Tour disc image (.iso) in your Downloads folder, then press X again.");
+            say(bt("Put the World Tour disc image (.iso) in your Downloads folder, then press {X} again."));
 #endif
     }
     if (opt == O_RESET) {
@@ -9195,7 +9279,7 @@ static void options_screen(void)
         NULL,
         NULL,
         "On top of the song: the kit answers every pad you hit, not just in the gaps.",
-        "Tilt quickly to use Star Power: the Vita, a phone, or a guitar that senses tilt (Select always works too).",
+        "Tilt quickly to use Star Power: the Vita, a phone, or a guitar that senses tilt ({SE} always works too).",
         "The song keeps going however badly it goes.",
         "Green on the right, for left-handed players.",
         "The song's volume.",
@@ -9232,9 +9316,9 @@ static void options_screen(void)
         "The song's words along the top while a line is sung. Sing along is the mic, separately.",
         "One of your songs plays quietly in the menus.",
         "While Star Power is banked, singing a note in tune starts it, like YARG's voice-activated option.",
-        "X counts the songs whose audio isn't shrunk to Opus yet, then X shrinks them, right on this device.",
+        "Counts the songs whose audio isn't shrunk to Opus yet; once more shrinks them, right on this device.",
         "GHOST +1200: how far ahead (or behind) your best run on the chart you were at this point.",
-        "How good the computer rival is in a battle (Triangle on GET READY).",
+        "How good the computer rival is in a battle ({T} on GET READY).",
         "How early or late a note can be hit: Normal 85 ms, Strict 70, Lenient 110, Pro 55, or GH3's own 116 early / 100 late.",
         "Light drops the hit rings, Star Power glitter, smoke, band backlight, lasers and sparks, for a steadier frame rate.",
         "The song's speed. Below 100% the run isn't saved (scores, medals, the tour); practice has its own speed.",
@@ -9247,12 +9331,24 @@ static void options_screen(void)
         "One missed note and the song's over. For the brave.",
         "The rock meter falls twice as fast when you miss: keep the crowd with you.",
         [O_TAPS] = "All taps: every note played by its fret alone, no strum. HOPOs to taps: only the hammer-ons.",
-        [O_UISTYLE] = "The menus' look: New (dark panels, clean type, Stage Tour's layout with Guitar Hero's titles) or Classic (World Tour's leather and gold).",
-        [O_HUDSTYLE] = "In a song: Guitar Hero's HUD (World Tour's rock dome and tubes, the score and streak plates, the multiplier's badge) or Stage Tour's (dark plates with LCD digits, the multiplier dial, meters set in the rails, the time and the next star in the corner).",
-        [O_ARCADE] = "ARCADE is a separate mode: it combines guitar, bass, drums and keys into one chart instead of playing one instrument. The selected difficulty controls the chart. 4-Lane uses four buttons; 5-Lane adds a Yellow lane. It is no strum: press each lane directly. Scores are separate.",
-        [O_ENGINE] = "Press: every note its own press, like Guitar Flash and Stage Tour's Arcade - held frets and lifts never play a note, a button held on one hand never stops the other's, a chord's notes can land a moment apart, a stray press is an error. The game's own timing, score and Star Power. With Strum off.",
+        [O_UISTYLE] = "The menus' look: New (dark panels, clean type) or Classic (World Tour's leather and gold).",
+        [O_HUDSTYLE] = "Guitar Hero: World Tour's rock dome, score plates and multiplier. Stage Tour: LCD digits, a multiplier dial, the time and the next star.",
+        [O_ARCADE] = "Arcade plays the whole band on one chart, no strum. 4-Lane has four buttons, 5-Lane adds Yellow. It keeps its own scores.",
+        [O_ENGINE] = "Press: every note is its own press, as in Guitar Flash, and holding a fret never plays one. For Strum off; scoring stays the same.",
         "24 fps moves the notes in Guitar Flash's 24 steps a second, at any frame rate. Smooth moves them every frame.",
         [O_FPS_CAP] = "The most frames a second the game draws. Display follows the screen (with V-Sync); a cap keeps the fans down.",
+        [O_BAND3D] = "The band as 3D models, or as World Tour's old flat pictures (lighter).",
+        [O_BANDCAM] = "Close-ups cut to each member as they play. Whole stage keeps everyone in the picture.",
+        [O_PICK0] = "Who's on the drums: one of the band, your own rocker, or a different one every song.",
+        [O_PICK1] = "Who sings: one of the band, your own rocker, or a different one every song.",
+        [O_PICK2] = "Who's on the guitar: one of the band, your own rocker, or a different one every song.",
+        [O_PICK3] = "Who's on the bass: one of the band, your own rocker, or a different one every song.",
+        [O_KEEPSING] = "Your voice is kept with the replay of the song, to hear back.",
+        [O_VOICESTYLE] = "How your voice is mixed into the replay: as it is, like a studio, a big hall, or tuned.",
+        [O_STRUM] = "On: hold the frets and strum, as on a guitar. Off: pressing a fret plays the note.",
+        [O_CALA] = "Tap along to a click: it measures how late the sound reaches you and sets the audio offset.",
+        [O_CALV] = "Tap as gems cross a line: it measures how late the picture reaches you (a TV) and sets the video offset.",
+        [O_HITWIN] = "Draws the stretch of the highway where a note can be hit, to see how early or late counts.",
         [O_RSCALE] = "The picture drawn smaller and stretched to the window: much faster on old or built-in graphics, a little softer.",
         [O_VSYNC] = "Wait for the screen's refresh each frame: no tearing, but the picture never runs past the panel's rate.",
     };
@@ -9265,7 +9361,7 @@ static void options_screen(void)
     if (opt == O_CONTROLLERS)
         text = "Any guitar or controller: press each fret, the strum, Star Power and the whammy once, and it plays as a guitar.";
     if (opt == O_KEYMAP)
-        text = "The keys you play on: pick an action, press X, then press the key you want. Square clears one, Start puts every key back as it was.";
+        text = "The keys you play on: pick an action, press {X}, then press the key you want. {S} puts one back, {ST} puts every key back as it was.";
     if (opt == O_HAPTICS)
         text = "A tick under your finger for every fret pressed on the screen.";
     if (opt == O_HWLAT)
@@ -9298,6 +9394,18 @@ static void options_screen(void)
                                 " Kick R or X"
                                                : "Red Left or Down, Yellow Up or Triangle, Blue Square or Circle, Green L,"
                                 " Kick R or X";
+    text = bt(text);
+#ifndef __vita__
+    if (getenv("GHV_ABOUTLOG")) {
+        // tests: each option's help, none missing and none longer than its two lines
+        static bool said;
+        for (int o = 0; o < O_COUNT && !said; o++) {
+            const char * a = about[o] ? about[o] : "";
+            plat_log("about %d: %.1f lines \"%.40s\"", o, font_width(res.ui, a, 17) / (rw - 32), a);
+        }
+        said = true;
+    }
+#endif
     // what the option does, on up to two lines (upright: in the rows' own width, under them)
     float tw = font_width(res.ui, text, 20);
     if (up)
@@ -9476,7 +9584,7 @@ static void draw_player_face(int i, float x, float top, float w, bool lit)
         char initial[2] = {player_name(i)[0], 0};
         if (initial[0] >= 'a' && initial[0] <= 'z')
             initial[0] -= 32;
-        font_draw_shadow(res.title, initial, x, top + w * 0.16f, w * 0.68f, lit ? WHITE : RGBA(170, 170, 170, 255),
+        font_draw_shadow(TITLE_FONT, initial, x, top + w * 0.16f, w * 0.68f, lit ? WHITE : RGBA(170, 170, 170, 255),
                          ALIGN_CENTER);
     }
     if (!lit)
@@ -9529,6 +9637,7 @@ static void players_screen(void)
         }
         dl_typed[0] = 0;
         kb_apply = player_named;
+        kb_title = "The new player's name";
         kb_library = false;
         dl_typing = true;
     } else if (pressed & (BTN_CIRCLE | BTN_SELECT)) {
@@ -9545,7 +9654,7 @@ static void players_screen(void)
     if (ui_new())
         banner("WHO'S PLAYING?");
     else
-        font_draw_shadow(res.title, "WHO'S PLAYING?", SCREEN_W / 2, 50, 52, RGBA(255, 225, 150, 255), ALIGN_CENTER);
+        font_draw_shadow(TITLE_FONT, "WHO'S PLAYING?", SCREEN_W / 2, 50, 52, RGBA(255, 225, 150, 255), ALIGN_CENTER);
     // the cards in a row, the chosen one in the middle and bigger
     const float size = 170, gap = 210, cy = 270;
     for (int i = 0; i < cards; i++) {
@@ -9591,7 +9700,6 @@ static void players_screen(void)
     draw_toast();
     if (dl_typing) {
         kb_draw();
-        font_draw(res.ui, "Type a name, then Start", SCREEN_W / 2, 470, 22, RGBA(255, 220, 140, 255), ALIGN_CENTER);
     } else if (players_row < n) {
         static const char * help[] = {"btn_cross", "Play", "btn_left", "Choose", "btn_square", "Edit", "btn_triangle", "Colour",
                                       "btn_circle", "Back"};
@@ -9844,6 +9952,7 @@ static void player_edit_screen(void)
         ui_sound(SND_UI_SELECT);
         snprintf(dl_typed, sizeof(dl_typed), "%s", pe_query);
         kb_apply = pe_search;
+        kb_title = "A song, artist or album";
         kb_library = false;
         dl_typing = true;
     }
@@ -9882,6 +9991,7 @@ static void player_edit_screen(void)
         case PE_NAME:
             snprintf(dl_typed, sizeof(dl_typed), "%s", player_name(me));
             kb_apply = pe_renamed;
+            kb_title = "The player's name";
             kb_library = false;
             dl_typing = true;
             break;
@@ -9918,7 +10028,7 @@ static void player_edit_screen(void)
         }
         if (!ok)
             say(pe_row == PE_WEB && pe_web_state == 1   ? "Still downloading, a moment"
-                : pe_row == PE_WEB && pe_web_state != 2 ? "The download failed: Triangle tries another"
+                : pe_row == PE_WEB && pe_web_state != 2 ? bt("The download failed: {T} tries another")
                                                         : "That picture couldn't be used");
         else if (pe_row == PE_GH || pe_row == PE_SONGS || pe_row == PE_WEB || pe_row == PE_CARD)
             say("Picture set");
@@ -9937,10 +10047,15 @@ static void player_edit_screen(void)
     menu_back(RGBA(110, 110, 110, 255));
     banner("EDIT PLAYER");
     panel(30, 84, 560, 400);
+#ifdef __vita__
+#define PE_FILES_NAME "Picture from the card"
+#else
+#define PE_FILES_NAME "Picture from your files"
+#endif
     char vals[PE_ROWS][96];
     static const char * const labels[PE_ROWS] = {"Name", "Colour", "Title", "Guitar Hero picture", "Picture from your songs",
                                                  "Download an album cover",
-                                                 "Picture from the card", "No picture", "Delete player"};
+                                                 PE_FILES_NAME, "No picture", "Delete player"};
     snprintf(vals[PE_NAME], 96, "%s", player_name(me));
     snprintf(vals[PE_COLOR], 96, "< %d >", player_color(me) + 1);
     {
@@ -9962,10 +10077,10 @@ static void player_edit_screen(void)
     else if (pe_cover_n > 0)
         snprintf(vals[PE_WEB], 96, "< %d of %d >", pe_cv + 1, pe_cover_n);
     else
-        snprintf(vals[PE_WEB], 96, pe_search_state == 2 ? "none found: Triangle" : "X to search");
+        snprintf(vals[PE_WEB], 96, "%s", pe_search_state == 2 ? bt(touch_only ? "none found: tap" : "none found: {T}") : bt_press(" to search"));
     snprintf(vals[PE_CARD], 96, "%s", pe_file_n > 0 ? pe_files[pe_card % pe_file_n] : "none yet");
     snprintf(vals[PE_CLEAR], 96, "%s", "");
-    snprintf(vals[PE_DELETE], 96, "%s", pe_delete_armed ? "X again to delete" : "");
+    snprintf(vals[PE_DELETE], 96, "%s", pe_delete_armed ? bt_press(" again to delete") : "");
     for (int i = 0; i < PE_ROWS; i++) {
         float y = 96 + i * 43;
         bool cur = i == pe_row;
@@ -9974,6 +10089,11 @@ static void player_edit_screen(void)
             select_bar(44, y - 4, 532, 40, WHITE);
         uint32_t col = i == PE_DELETE ? RGBA(255, 140, 120, 255) : cur ? RGBA(255, 230, 150, 255) : RGBA(215, 205, 195, 255);
         font_draw_shadow(res.ui, labels[i], 60, y + 6, 24, col, ALIGN_LEFT);
+        if (i == PE_COLOR) {                    // (the colour itself: its number said nothing)
+            const uint32_t * tone = player_tones[player_color(me)];
+            gfx_rect(455, y + 7, 40, 20, RGBA(0, 0, 0, 160));
+            gfx_rect_grad(457, y + 9, 36, 16, tone[0], tone[1]);
+        }
         font_draw_fit(res.ui, vals[i], 562, y + 9, 20, 230, cur ? RGBA(255, 236, 190, 255) : RGBA(180, 180, 185, 255),
                       ALIGN_RIGHT);
     }
@@ -9993,13 +10113,20 @@ static void player_edit_screen(void)
         if (pe_row == PE_WEB && pe_cover_n > 0)
             font_draw_fit(res.ui, pe_cover_label[pe_cv], 770, 476, 16, 330, RGBA(220, 215, 205, 255), ALIGN_CENTER);
         if (pe_row == PE_CARD && pe_file_n <= 0)
-            font_draw_fit(res.ui, "Put PNG or JPEG pictures in ux0:data/ghvita/avatars", 770, 440, 16, 330,
-                          RGBA(200, 200, 205, 255), ALIGN_CENTER);
+        {
+            char where[500];
+#ifdef __vita__
+            snprintf(where, sizeof(where), "ux0:data/ghvita/avatars");
+#else
+            snprintf(where, sizeof(where), "%savatars", plat_data_dir());
+#endif
+            font_draw(res.ui, "Put PNG or JPEG pictures in", 770, 432, 16, RGBA(200, 200, 205, 255), ALIGN_CENTER);
+            font_draw_shrink(res.ui, where, 770, 454, 16, 0.6f, 340, RGBA(255, 236, 190, 255), ALIGN_CENTER);
+        }
     }
     draw_toast();
     if (dl_typing) {
         kb_draw();
-        font_draw(res.ui, dl_typing && kb_apply == pe_search ? "Type a song, artist or album, then Start" : "Type the name, then Start", SCREEN_W / 2, 470, 22, RGBA(255, 220, 140, 255), ALIGN_CENTER);
     } else if (pe_row == PE_WEB) {
         static const char * help[] = {"btn_cross", "Use it", "btn_left", "Browse", "btn_triangle", "Search", "btn_circle", "Back"};
         help_bar(help, 8);
@@ -10025,15 +10152,19 @@ static void gigdone_screen(void)
     gfx_begin(0, 0, 0);
     gfx_over(true, true);
     gfx_2d();
-    draw_background(res.bg_results, WHITE);
-    gfx_rect(0, 0, SCREEN_W, SCREEN_H, RGBA(0, 0, 0, 90));
+    if (ui_new())
+        menu_back(WHITE);
+    else {
+        draw_background(res.bg_results, WHITE);
+        gfx_rect(0, 0, SCREEN_W, SCREEN_H, RGBA(0, 0, 0, 90));
+    }
     panel(140, 40, 680, 440);
-    font_draw_shadow(res.title, "GIG COMPLETE!", SCREEN_W / 2, 58, 52, RGBA(255, 220, 140, 255), ALIGN_CENTER);
+    font_draw_shadow(TITLE_FONT, "GIG COMPLETE!", SCREEN_W / 2, 58, 52, RGBA(255, 220, 140, 255), ALIGN_CENTER);
     char t[128];
     float a = (float)((now_s - screen_t) / 1.2);
     a = a > 1 ? 1 : a;
-    snprintf(t, sizeof(t), "%d", (int)(gig.score * (1 - (1 - a) * (1 - a))));
-    font_draw_shadow(res.title, t, SCREEN_W / 2, 124, 60, WHITE, ALIGN_CENTER);
+    snprintf(t, sizeof(t), "%s", commas((long long)(gig.score * (1 - (1 - a) * (1 - a)))));
+    font_draw_shadow(TITLE_FONT, t, SCREEN_W / 2, 124, 60, WHITE, ALIGN_CENTER);
     struct { const char * k; char v[96]; } rows[5];
     rows[0].k = "Songs played";
     snprintf(rows[0].v, 96, "%d", gig.songs);
@@ -10054,6 +10185,14 @@ static void gigdone_screen(void)
     help_bar(help, 2);
     gfx_end();
 }
+
+#if defined(__vita__)
+#define PASS_IT "PASS THE VITA!"
+#elif defined(__ANDROID__)
+#define PASS_IT "PASS THE PHONE!"
+#else
+#define PASS_IT "NEXT PLAYER!"
+#endif
 
 // FACE-OFF: the hand-over (who plays next) and the verdict
 static void faceoff_screen(void)
@@ -10100,18 +10239,18 @@ static void faceoff_screen(void)
     banner("FACE-OFF");
     char t[120];
     if (faceoff == 2) {
-        font_draw_shadow(res.title, "PASS THE VITA!", SCREEN_W / 2, 96, 46, RGBA(255, 220, 140, 255), ALIGN_CENTER);
-        snprintf(t, sizeof(t), "%s scored %d. Who's taking them on?", player_name(faceoff_p[0]), faceoff_r[0].score);
+        font_draw_shadow(TITLE_FONT, PASS_IT, SCREEN_W / 2, 96, 46, RGBA(255, 220, 140, 255), ALIGN_CENTER);
+        snprintf(t, sizeof(t), "%s scored %s. Who's taking them on?", player_name(faceoff_p[0]), commas(faceoff_r[0].score));
         font_draw_fit(res.ui, t, SCREEN_W / 2, 152, 24, 820, WHITE, ALIGN_CENTER);
         draw_player_face(faceoff_pick, SCREEN_W / 2, 196, 170, true);
         snprintf(t, sizeof(t), "<  %s  >", player_name(faceoff_pick));
-        font_draw_shadow(res.title, t, SCREEN_W / 2, 378, 36, RGBA(255, 236, 190, 255), ALIGN_CENTER);
+        font_draw_shadow(TITLE_FONT, t, SCREEN_W / 2, 378, 36, RGBA(255, 236, 190, 255), ALIGN_CENTER);
         static const char * help[] = {"btn_cross", "Play", "btn_left", "Choose", "btn_circle", "Call it off"};
         help_bar(help, 6);
     } else {
         // the verdict: both cards, both scores, the winner crowned
         int win = faceoff_r[0].score == faceoff_r[1].score ? -1 : faceoff_r[0].score > faceoff_r[1].score ? 0 : 1;
-        font_draw_shadow(res.title, win < 0 ? "A DRAW!" : "WINNER!", SCREEN_W / 2, 84, 46,
+        font_draw_shadow(TITLE_FONT, win < 0 ? "A DRAW!" : "WINNER!", SCREEN_W / 2, ui_new() ? 90 : 98, 42,
                          RGBA(255, 220, 140, 255), ALIGN_CENTER);
         for (int k = 0; k < 2; k++) {
             float x = SCREEN_W / 2 + (k ? 210 : -210);
@@ -10120,15 +10259,15 @@ static void faceoff_screen(void)
             if (win == k)
                 gfx_rect(x - sz / 2 - 6, 150 - 6, sz + 12, sz + 12, RGBA(255, 210, 90, 255));
             draw_player_face(faceoff_p[k], x, 150, sz, win != 1 - k);
-            font_draw_shadow(res.title, player_name(faceoff_p[k]), x, 150 + sz + 12, 32,
+            font_draw_shadow(TITLE_FONT, player_name(faceoff_p[k]), x, 150 + sz + 12, 32,
                              win == k ? RGBA(255, 220, 140, 255) : RGBA(210, 205, 195, 255), ALIGN_CENTER);
-            snprintf(t, sizeof(t), "%d", r->score);
-            font_draw_shadow(res.title, t, x, 150 + sz + 48, 34, WHITE, ALIGN_CENTER);
+            snprintf(t, sizeof(t), "%s", commas(r->score));
+            font_draw_shadow(TITLE_FONT, t, x, 150 + sz + 48, 34, WHITE, ALIGN_CENTER);
             int pct = r->notes_total ? r->notes_hit * 100 / r->notes_total : 0;
             snprintf(t, sizeof(t), "%d%%   streak %d%s", pct, r->best_streak, r->fc ? "   FC" : "");
             font_draw(res.ui, t, x, 150 + sz + 88, 20, RGBA(210, 205, 195, 255), ALIGN_CENTER);
         }
-        font_draw_shadow(res.title, "VS", SCREEN_W / 2, 220, 40, RGBA(255, 120, 90, 255), ALIGN_CENTER);
+        font_draw_shadow(TITLE_FONT, "VS", SCREEN_W / 2, 220, 40, RGBA(255, 120, 90, 255), ALIGN_CENTER);
         static const char * help[] = {"btn_cross", "Done"};
         help_bar(help, 2);
     }
@@ -10222,9 +10361,9 @@ static void career_screen(void)
             font_draw(res.display, line, x + 18, 31, 30, medal_cols[m], ALIGN_LEFT);
             continue;
         }
-        float x = SCREEN_W / 2 - 150 + k * 120;
-        draw_medal(m, x, 64, 12);
-        font_draw_shadow(res.ui, line, x + 18, 52, 24, medal_cols[m], ALIGN_LEFT);
+        float x = SCREEN_W - 300 + k * 92 - (touch_only && !portrait_menu ? 100 : 0);     // (they lay on the title's ribbon)
+        draw_medal(m, x, 50, 12);
+        font_draw_shadow(res.ui, line, x + 18, 38, 24, medal_cols[m], ALIGN_LEFT);
     }
     int fav = 0;
     for (int i = 1; i < PART_COUNT; i++)
@@ -10239,13 +10378,13 @@ static void career_screen(void)
     rows[1].label = "Full combos";
     snprintf(rows[1].value, 48, "%d", career.full_combos);
     rows[2].label = "Notes hit";
-    snprintf(rows[2].value, 48, "%lld of %lld", career.notes_hit, career.notes_total);
+    snprintf(rows[2].value, 48, "%s of %s", commas(career.notes_hit), commas(career.notes_total));
     rows[3].label = "Accuracy";
     snprintf(rows[3].value, 48, "%.1f%%", career.notes_total ? career.notes_hit * 100.0 / career.notes_total : 0.0);
     rows[4].label = "Best streak";
-    snprintf(rows[4].value, 48, "%d", career.best_streak);
+    snprintf(rows[4].value, 48, "%s", commas(career.best_streak));
     rows[5].label = "Best score";
-    snprintf(rows[5].value, 48, "%d", career.best_score);
+    snprintf(rows[5].value, 48, "%s", commas(career.best_score));
     rows[6].label = "Time on stage";
     snprintf(rows[6].value, 48, "%lld h %02lld min", career.seconds / 3600, career.seconds / 60 % 60);
     rows[7].label = "Plays most";
@@ -10253,7 +10392,7 @@ static void career_screen(void)
     rows[8].label = "Battles won";
     snprintf(rows[8].value, 48, "%d of %d", career.battles_won, career.battles_won + career.battles_lost);
     for (int i = 0; i < 9; i++) {
-        float y = 186 + i * 29;
+        float y = 184 + i * 28;
         font_draw(res.ui, rows[i].label, 170, y, 26, RGBA(220, 210, 200, 255), ALIGN_LEFT);
         font_draw(res.ui, rows[i].value, 790, y, 26, RGBA(255, 236, 190, 255), ALIGN_RIGHT);
     }
@@ -10678,7 +10817,7 @@ static void rockers_screen(void)
         gfx_rect(x - 3, y - 3, w + 6, h + 6, on ? RGBA(255, 200, 80, 255) : RGBA(0, 0, 0, 120));
         gfx_rect(x, y, w, h, i == cnt + 1 ? RGBA(60, 34, 20, 255) : RGBA(30, 26, 34, 255));
         if (i == 0)
-            font_draw_shadow(res.title, "?", x + w / 2, y + 8, 40, on ? RGBA(255, 230, 150, 255) : RGBA(200, 195, 190, 255), ALIGN_CENTER);
+            font_draw_shadow(TITLE_FONT, "?", x + w / 2, y + 8, 40, on ? RGBA(255, 230, 150, 255) : RGBA(200, 195, 190, 255), ALIGN_CENTER);
         else if (i == cnt + 1) {
             font_draw_shadow(res.ui, "MY", x + w / 2, y + 8, 18, on ? WHITE : RGBA(230, 210, 180, 255), ALIGN_CENTER);
             font_draw_shadow(res.ui, "ROCKER", x + w / 2, y + 28, 14, on ? WHITE : RGBA(230, 210, 180, 255), ALIGN_CENTER);
@@ -10881,6 +11020,8 @@ static void news_screen(void)
         go(S_TITLE);
 #endif
     static const char * const lines[] = {
+        "The band is lit by the stage's own lights: skin and hair keep their colours, the show's is on the shadows and edges.",
+        "The menus name the right button for your keyboard, controller or guitar, and every option says what it does.",
         "The Tour looks better and says more: covers on the tracks, what each challenge changes, stars counting up.",
         "Playing online works again (its lobby crashed), with a new lobby: everyone's card, the song's cover and a chat.",
         "Lighter to run: the band and the light show take less work a frame, and look the same.",
@@ -10991,7 +11132,7 @@ static void news_screen(void)
     float band_x, band_w;
     bool upright = plat_menu_band(&band_x, &band_w) > 0;
     if (upright) {
-        font_draw_shadow(res.title, "WHAT'S NEW", SCREEN_W / 2, 22, 52, RGBA(255, 236, 200, 255), ALIGN_CENTER);
+        font_draw_shadow(TITLE_FONT, "WHAT'S NEW", SCREEN_W / 2, 22, 52, RGBA(255, 236, 200, 255), ALIGN_CENTER);
         menu_alone = true;
     } else
         banner("WHAT'S NEW IN THIS BUILD");
@@ -11174,7 +11315,7 @@ static void calibrate_screen(void)
         snprintf(how, sizeof(how), "Press %s %s", keymap_key_name(KM_CROSS),
                  video ? "as each gem crosses the line." : "on every click you hear.");
     else
-        snprintf(how, sizeof(how), "%s %s", touch_only ? "Tap the screen" : "Press X",
+        snprintf(how, sizeof(how), "%s %s", touch_only ? "Tap the screen" : bt("Press {X}"),
                  video ? "as each gem crosses the line." : "on every click you hear.");
     font_draw(res.ui, how, SCREEN_W / 2, 122, 28, RGBA(240, 235, 225, 255), ALIGN_CENTER);
     const float cx = SCREEN_W / 2, cy = 204;
@@ -11247,11 +11388,12 @@ static void calibrate_screen(void)
     font_draw(res.ui, s, SCREEN_W / 2, 366, 22, RGBA(200, 200, 200, 255), ALIGN_CENTER);
     if (done) {
         int hw = !video && cfg.hw_latency ? plat_audio_latency_ms(NULL) : 0;
-        snprintf(s, sizeof(s), touch_only ? "APPLY sets the %s offset to %+d ms" : "Triangle applies it: the %s offset becomes %+d ms",
+        snprintf(s, sizeof(s), touch_only ? "APPLY sets the %s offset to %+d ms" : bt("{T} applies it: the %s offset becomes %+d ms"),
                  video ? "video" : "audio", measured - (hw > 0 ? hw : 0));
         font_draw(res.ui, s, SCREEN_W / 2, 408, 26, RGBA(120, 220, 255, 255), ALIGN_CENTER);
     }
-    font_draw(res.ui, video ? "Square: calibrate the sound instead" : "Square: calibrate the screen instead (a TV, a slow display)",
+    font_draw(res.ui, touch_only ? (video ? "AUDIO: calibrate the sound instead" : "VIDEO: calibrate the screen instead (a TV, a slow display)")
+              : bt(video ? "{S}: calibrate the sound instead" : "{S}: calibrate the screen instead (a TV, a slow display)"),
               SCREEN_W / 2, 446, 18, RGBA(180, 180, 180, 255), ALIGN_CENTER);
     static const char * help[] = {"btn_cross", "Tap", "btn_square", "Audio / Video", "btn_triangle", "Apply", "btn_circle", "Cancel"};
     // (on a phone the screen itself is the tap: its own button would only count as the finger came off)
@@ -11598,7 +11740,7 @@ static void multi_screen(void)
             snprintf(t, sizeof(t), "%s, %d songs", peers[i].device, peers[i].songs);
             font_draw_fit(res.ui, t, 512, y + 8, 17, 170, RGBA(180, 180, 190, 255), ALIGN_RIGHT);
         } else
-            font_draw(res.ui, i == n ? (room == 1 ? "Hosting a game online (Circle: close it)" : "Host a game online...")
+            font_draw(res.ui, i == n ? (room == 1 ? touch_only ? "Hosting a game online" : bt("Hosting a game online ({O}: close it)") : "Host a game online...")
                                      : "Type a room code (or an address)...",
                       70, y + 8, 20, on ? WHITE : RGBA(200, 200, 210, 255), ALIGN_LEFT);
     }
@@ -11630,7 +11772,7 @@ static void multi_screen(void)
         // a room: its code to pass on (hosting), and how it's going
         p2p_room(code, sizeof(code));
         font_draw_fit(res.ui, room == 1 ? "Room code" : "Joining room", 578, y, 18, 324, RGBA(200, 200, 210, 255), ALIGN_LEFT);
-        font_draw_shadow(res.title, code, 578, y + 24, 52, RGBA(255, 222, 120, 255), ALIGN_LEFT);
+        font_draw_shadow(TITLE_FONT, code, 578, y + 24, 52, RGBA(255, 222, 120, 255), ALIGN_LEFT);
         y += 92;
         if (room == 1)
             y += draw_wrapped("Give this code to the others (up to three more players: a message, a call). On their PLAY "
@@ -11978,7 +12120,7 @@ static void lobby_screen(void)
     char t[200];
     if (!mp_active()) {
         panel(180, 180, 600, 160);
-        font_draw_shadow(res.title, "CONNECTION LOST", SCREEN_W / 2, 200, 40, RGBA(255, 120, 100, 255), ALIGN_CENTER);
+        font_draw_shadow(TITLE_FONT, "CONNECTION LOST", SCREEN_W / 2, 200, 40, RGBA(255, 120, 100, 255), ALIGN_CENTER);
         font_draw_fit(res.ui, "The other device left, or the network dropped.", SCREEN_W / 2, 262, 22, 560, WHITE, ALIGN_CENTER);
         static const char * help[] = {"btn_cross", "OK"};
         help_bar(help, 2);
@@ -12167,7 +12309,7 @@ static void lobby_screen(void)
             }
             font_draw(res.display, t, SCREEN_W / 2, 252 - 60 * pop, 120 * pop, RGBA(255, 226, 150, 255), ALIGN_CENTER);
         } else
-        font_draw_shadow(res.title, t, SCREEN_W / 2, 190, 120, RGBA(255, 220, 120, 255), ALIGN_CENTER);
+        font_draw_shadow(TITLE_FONT, t, SCREEN_W / 2, 190, 120, RGBA(255, 220, 120, 255), ALIGN_CENTER);
         font_draw_fit(res.ui, mp_song_name(), SCREEN_W / 2, ui_new() ? 362 : 330, 26, 820, WHITE, ALIGN_CENTER);
     }
     static const char * help[] = {"btn_cross", "Choose", "btn_left", "Change", "btn_circle", "Leave"};
@@ -12534,7 +12676,7 @@ static void controllers_screen(void)
         float pulse = 0.75f + 0.25f * sinf((float)now_s * 6);
         const char * label = ct_pad_mode ? pad_what[st] : what[st];
         uint32_t col = ct_pad_mode ? (st < 5 ? colour[st] : RGBA(230, 230, 230, 255)) : colour[st];
-        font_draw_fit(res.title, label, SCREEN_W / 2, 170, 54, 800, fade_alpha(col, pulse), ALIGN_CENTER);
+        font_draw_fit(TITLE_FONT, label, SCREEN_W / 2, 170, 54, 800, fade_alpha(col, pulse), ALIGN_CENTER);
         char t[64];
         snprintf(t, sizeof(t), "%d of %d", st + 1, ct_count);
         font_draw(res.ui, t, SCREEN_W / 2, 238, 22, RGBA(200, 200, 200, 255), ALIGN_CENTER);
@@ -12544,7 +12686,7 @@ static void controllers_screen(void)
             uint32_t c = ct_pad_mode && b >= 5 ? RGBA(230, 230, 230, 255) : colour[b];
             gfx_rect(x - 12, 276, 24, 24, b < ct_step ? c : RGBA(60, 60, 60, 255));
         }
-        font_draw(res.ui, touch_only || plat_ctrl_kind(ct_dev) == 3 ? "Not on this one? Tap SKIP." : "Not on this one? Triangle (S) skips it, Circle (Esc) stops.",
+        font_draw(res.ui, touch_only || plat_ctrl_kind(ct_dev) == 3 ? "Not on this one? Tap SKIP." : "Not on this one? On the keyboard, S skips it and Esc stops.",
                   SCREEN_W / 2, 320, 20, RGBA(190, 190, 190, 255), ALIGN_CENTER);
         // the screen's own buttons, to be tapped
         gfx_rect(250, 380, 200, 56, RGBA(70, 70, 80, 230));
@@ -12575,7 +12717,7 @@ static void controllers_screen(void)
                             : k == 2 ? "drums" : k == 3 ? "its own buttons" : "set it up to play";
             font_draw_fit(res.ui, st, 860, y + 4, 20, 260, plat_ctrl_bound(i) ? RGBA(130, 230, 140, 255) : RGBA(190, 190, 190, 255), ALIGN_RIGHT);
         }
-        font_draw_fit(res.ui, "Cross: remap pad or guitar   Square: forget custom controls",
+        font_draw_fit(res.ui, touch_only ? "Set up: remap a pad or a guitar   Forget: its custom controls" : bt("{X}: remap a pad or a guitar   {S}: forget its custom controls"),
                       SCREEN_W / 2, 432, 18, 800, RGBA(180, 180, 180, 255), ALIGN_CENTER);
     }
     static const char * help[] = {"btn_cross", "Set up", "btn_square", "Forget", "btn_circle", "Back"};
@@ -12665,7 +12807,7 @@ static void keymap_screen(void)
     panel(60, 96, 840, 380);
     for (int r = 0; r < 12 && km_top + r < KM_COUNT; r++) {
         int i = km_top + r;
-        float y = 130 + r * 28;
+        float y = 110 + r * 28;
         bool on = i == km_row;
         tap_item(80, y - 4, 800, 26, i - km_row);
         if (on)
@@ -12679,11 +12821,10 @@ static void keymap_screen(void)
     if (km_capture)
         snprintf(hint, sizeof(hint), "Press the key you want, or Esc to cancel");
     else
-        snprintf(hint, sizeof(hint), "Change: %s    Reset one: %s    Reset all: Start",
-                 keymap_key_name(KM_CROSS), keymap_key_name(KM_SQUARE));
-    font_draw_fit(res.ui, hint, SCREEN_W / 2, 490, 19, 820, RGBA(190, 185, 180, 255), ALIGN_CENTER);
-    const char * help[] = {"btn_cross", km_capture ? "Cancel" : "Change", "btn_square", "Reset", "btn_circle", "Back"};
-    help_bar(help, 6);
+        snprintf(hint, sizeof(hint), "%d to %d of %d keys", km_top + 1, km_top + 12 < KM_COUNT ? km_top + 12 : KM_COUNT, KM_COUNT);
+    font_draw_fit(res.ui, hint, SCREEN_W / 2, 449, 17, 820, RGBA(190, 185, 180, 255), ALIGN_CENTER);
+    const char * help[] = {"btn_cross", km_capture ? "Cancel" : "Change", "btn_square", "Reset one", "btn_start", "Reset all", "btn_circle", "Back"};
+    help_bar(help, km_capture ? 2 : 8);
     draw_toast();
     gfx_end();
 }
@@ -12821,6 +12962,8 @@ int main(void)
     if (getenv("GHV_OUTDATED"))
         repair_check();                 // tests: Find outdated songs at start-up (then "waitdl" in GHV_SCRIPT)
 #endif
+    if (getenv("GHV_SCREEN"))
+        go(atoi(getenv("GHV_SCREEN")));     // tests: a menu screen (its number in the S_ list) from the start
     if (getenv("GHV_RUNVIEW"))
         rogue_enter();                  // tests: straight to a Tour screen (see rogue_enter)
     if (getenv("GHV_ARCADE")) {
@@ -12894,7 +13037,7 @@ int main(void)
                 seen = atoi(line);
             fclose(sf);
         }
-        if (seen != GHV_BUILD && !getenv("GHV_RUNVIEW"))     // (tests: a Tour screen, from the start)
+        if (seen != GHV_BUILD && !getenv("GHV_RUNVIEW") && !getenv("GHV_SCREEN"))     // (tests: a Tour screen, from the start)
             go(S_NEWS);
 #endif
     }

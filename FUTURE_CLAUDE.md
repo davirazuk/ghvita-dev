@@ -3200,3 +3200,12 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
   3 the end, 4 signature, 5 reward, 6 breakdown), with GHV_RUNROW, GHV_RUNSTEP (view 2), GHV_RUNBOSS, GHV_RUNWON; GHV_TOUCH=1 with a tall
   GHV_WINDOW for a phone upright. st_in(after, took) times what comes in on a screen; st_num() writes 412,350; run_zones = the sets' venues.
 - The pedals' words (rpedal) and numbers (run_apply) are apart: change both.
+
+## 2026-12-22 (night): audit of everything (user: "fix every broken or shitty thing done by your inferiors", "visuals too", "the lighting")
+
+- Texts with buttons in them go through bt("Press {X}") (main.c); bt_press(" to search") for a row's value; commas() for numbers.
+  Never write a button's name into a string. TITLE_FONT, not res.title, on any menu screen.
+- GHV_SCREEN=n opens menu screen n of the S_ list from start-up; GHV_ABOUTLOG=1 logs each option's help and how many lines it takes.
+- Random-press runs of 18 modes under AddressSanitizer/UBSan: clean. clang --analyze: only repeats of getenv and the like.
+- Light: stage_k[] in game.c (GHV_STAGEK="fill tw fillsat rim key spec dim"), GHV_OLDLIT=1 the old way. Judge beside each other at the same
+  frame, over several rooms: skin must stay skin (user has turned down green faces, lavender skin, white cut-outs).
