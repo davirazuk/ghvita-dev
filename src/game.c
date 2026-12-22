@@ -363,6 +363,54 @@ static struct {
     int saved;                          // times they were brought back
 } G;
 
+// Where a song's frames go, for the log a slow device sends: each part's time drawing, summed until the next "frames:" line
+// (every 20 s, with the memory's: no more writes to the card than there were). The rest of a frame is the song's own work and
+// waiting for the GPU
+enum { FT_VENUE, FT_BAND, FT_CROWD, FT_SCREEN, FT_ALL, FT_N };
+static double ft_sum[FT_N];
+#define FT_TIMED(part, what)                                                                                             \
+    do {                                                                                                                 \
+        double ft0_ = gfx_real_us();                                                                                     \
+        what;                                                                                                            \
+        ft_sum[part] += gfx_real_us() - ft0_;                                                                            \
+    } while (0)
+
+static void frames_line(char * out, size_t size)
+{
+    extern volatile double band3d_pose_us;
+    extern volatile int band3d_pose_n, band3d_pose_verts;
+    static double last, span;       // (gaps over a second, a pause or a menu between songs, left out)
+    static int frames, draws, posed;
+    static double pose_was;
+    double now = gfx_real_us();
+    if (!out) {
+        if (now - last < 1000000)
+            span += now - last;
+        last = now;
+        frames++;
+        draws += gfx_draw_calls();
+        return;
+    }
+    if (!frames) {
+        snprintf(out, size, "no frames yet");
+        return;
+    }
+    double k = 1.0 / frames / 1000;
+    int pn = band3d_pose_n - posed;             // (counted on from where the last line left them: the profile's reset them)
+    double pu = band3d_pose_us - pose_was;
+    if (pn < 0 || pu < 0)
+        pn = band3d_pose_n, pu = band3d_pose_us;
+    snprintf(out, size, "frames: %.1f ms each, %.1f drawing (venue %.1f, band %.1f, crowd %.1f, its screen %.1f, highway and the rest "
+             "%.1f), %d draws; %.1f poses a frame, %.1f ms each", span * k, ft_sum[FT_ALL] * k,
+             ft_sum[FT_VENUE] * k, ft_sum[FT_BAND] * k, ft_sum[FT_CROWD] * k, ft_sum[FT_SCREEN] * k,
+             (ft_sum[FT_ALL] - ft_sum[FT_VENUE] - ft_sum[FT_BAND] - ft_sum[FT_CROWD] - ft_sum[FT_SCREEN]) * k, draws / frames,
+             (double)pn / frames, pn ? pu / pn / 1000 : 0);
+    posed = band3d_pose_n, pose_was = band3d_pose_us;
+    memset(ft_sum, 0, sizeof(ft_sum));
+    span = 0;
+    frames = draws = 0;
+}
+
 // tests (GHV_FLUSHLOG): the draw calls a frame's venue, crowd and band take
 static int dc_sum[3];
 static void dc_tally(int k, int n)
@@ -4989,9 +5037,9 @@ static void draw_stage(void)
     if (G.cine_shot >= 0) {
         // a cut to the band: only them, over the venue out of focus
         fx_cam_ok = false;
-        draw_cine_back(beat, pulse);
-        draw_band(beat);
-        draw_crowd3d(beat);
+        FT_TIMED(FT_VENUE, draw_cine_back(beat, pulse));
+        FT_TIMED(FT_BAND, draw_band(beat));
+        FT_TIMED(FT_CROWD, draw_crowd3d(beat));
         draw_fx3d();
         if (!cfg.no_vignette)
             vignette();
@@ -14654,7 +14702,15 @@ static void draw_jumbotron(void)
 #define LITE_MAX 2
 #endif
 
+static void draw_frame(void);
+
 void game_draw(void)
+{
+    FT_TIMED(FT_ALL, draw_frame());
+    frames_line(NULL, 0);
+}
+
+static void draw_frame(void)
 {
 #ifndef GHV_NO_ADAPT
     {
@@ -14665,14 +14721,25 @@ void game_draw(void)
         static int n;
         int64_t now = plat_now_us();
         static int crawl;               // frames over 120 ms in a row
+        static int64_t mem_us;          // (what a crash's log is read for: the memory as the song goes, and the time)
 #ifdef __vita__
-        static int64_t mem_us;          // (what a crash's log is read for: the memory as the song goes)
-        if (now - mem_us > 20000000) {
-            mem_us = now;
-            plat_log("memory: %.0f s, heap %d of 112 MB used, GPU %d MB free, extras level %d", G.t, gfx_heap_used_mb(),
-                     gfx_gpu_free_mb(), vita_lite);
-        }
+        const bool tell = true;
+#else
+        static int tell = -1;
+        if (tell < 0)
+            tell = getenv("GHV_FRAMESLOG") != NULL;
 #endif
+        if (tell && now - mem_us > 20000000) {
+            mem_us = now;
+            char ft[260];
+            frames_line(ft, sizeof(ft));
+#ifdef __vita__
+            plat_log("memory: %.0f s, heap %d of 112 MB used, GPU %d MB free, extras level %d; %s", G.t, gfx_heap_used_mb(),
+                     gfx_gpu_free_mb(), vita_lite, ft);
+#else
+            plat_log("memory: %.0f s, extras level %d; %s", G.t, vita_lite, ft);
+#endif
+        }
         if (G.t < 0.5)
             vita_lite = 0, sum_us = 0, n = 0, crawl = 0;
         else if (last_us && now - last_us < 1000000 && !G.paused) {
@@ -14724,6 +14791,7 @@ void game_draw(void)
         }
         last_us = now;
         band3d_quality(vita_lite >= 4 ? 2 : 1, vita_lite >= 5);
+        band3d_soft(vita_lite < 1);
     }
 #endif
 #ifndef __vita__
@@ -14746,7 +14814,7 @@ void game_draw(void)
     unsigned du = G.updates - G.updates_drawn;
     G.updates_drawn = G.updates;
     G.fstep = du < 1 ? 1 : du > 4 ? 4 : (float)du;
-    draw_jumbotron();
+    FT_TIMED(FT_SCREEN, draw_jumbotron());
     gfx_begin(0, 0, 0);
     // (on a 16:10 or 4:3 screen the stage goes on where the black strips were; at the sides of a wider one too, where it's a
     // venue seen through a camera: a flat backdrop's picture would be pulled a quarter wider)

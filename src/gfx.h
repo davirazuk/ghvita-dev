@@ -99,6 +99,7 @@ void gfx_end_veil(int alpha);         // a dark veil over the picture at gfx_end
 void gfx_quad(const float p[4][3], const float uv[4][2], const uint32_t c[4]);
 void gfx_flush(void);
 int gfx_draw_calls(void);
+double gfx_real_us(void);         // the wall clock, microseconds (plat_now_us is the test clock in tests)
 long long gfx_copy_bytes(void);
 // buffers the GPU keeps (what never changes, handed over once); 0: none could be made (draw from the arrays)
 unsigned gfx_vbo(const void * data, size_t bytes, bool index);

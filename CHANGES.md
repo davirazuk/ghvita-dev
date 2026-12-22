@@ -2,6 +2,12 @@
 
 Every change to the standalone game and to the port workspace is listed here, newest first.
 
+## 2026-12-22 — The Vita's log says where a song's time goes
+- The "memory:" line (every 20 s in a song, no more card writes than before) now ends with "frames:": ms a frame, and of that
+  the drawing: venue, band, crowd, the venue's own screen, highway and the rest; draw calls; poses a frame and ms each.
+  On a PC: GHV_FRAMESLOG=1.
+- A device already behind its frame rate (extras level 1+) skips blending the edges of the band's hair: ~10 of ~200 draws.
+
 ## 2026-12-22 — A lower render scale fills the screen as well
 - At 3/4 and Half the whole window is drawn smaller and stretched, not the picture alone: songs and the menus' ground reach the
   screen's edges as they do at Full. On 16:9 the picture may sit under a pixel from where it was.

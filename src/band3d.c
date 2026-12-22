@@ -6066,6 +6066,14 @@ void band3d_reuse(bool on)
     reuse_pose = on;
 }
 
+// a device behind its frame rate: hair's edges cut, not blended (10-odd draws of 200; a member fading in or out keeps them,
+// being drawn by them alone)
+static bool no_soft;
+void band3d_soft(bool on)
+{
+    no_soft = !on;
+}
+
 void band3d_quality(int stride, bool far_body)
 {
 #ifndef __vita__
@@ -6258,7 +6266,7 @@ void band3d_draw(Band3D * m, const Band3DDraw * d)
         gfx_mesh_vbo_at(mv, p->tex, sx, m->pose[m->front] + at * 3, p->vb_uv, p->uv, 8, sc, m->col[m->front] + at, at, p->vb_idx, p->idx, p->tc * 3);
         at += (size_t)p->vc;
     }
-    if (!d->far) {
+    if (!d->far && (!no_soft || (d->tint >> 24) != 255)) {
         // close up, the cut-out's edges again, soft: what the alpha test threw away of hair and lashes is blended in
         // over what's already there, so a strand's edge fades instead of stepping (it writes no depth: nothing behind it
         // is hidden by it)
