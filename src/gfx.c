@@ -1518,6 +1518,69 @@ Tex * tex_load_mem(const uint8_t * data, int size, int flags)
     return t;
 }
 
+// World Tour's fire is one still sheet - its colour by height, the tongues' shape in its alpha - and its shader's noise climbing through it.
+// Without the noise the lower half of every flame is a flat glow, and the castle's bonfire, sheets of it one behind another, a yellow wall. The
+// sheet with such a noise in it here, `pages` of them one under the other: each a step further up, the last leading back to the first
+static float flame_noise(float x, float y, int px, int py, uint32_t seed)      // (repeats every px across, py down)
+{
+    const int xi = (int)floorf(x), yi = (int)floorf(y);
+    float fx = x - (float)xi, fy = y - (float)yi, c[4];
+    fx = fx * fx * (3 - 2 * fx), fy = fy * fy * (3 - 2 * fy);
+    for (int k = 0; k < 4; k++) {
+        const uint32_t a = (uint32_t)(((xi + (k & 1)) % px + px) % px), b = (uint32_t)(((yi + (k >> 1)) % py + py) % py);
+        uint32_t h = (a * 374761393u + b * 668265263u) ^ seed * 2246822519u;
+        h = (h ^ h >> 13) * 1274126177u;
+        c[k] = (float)((h ^ h >> 16) & 0xffff) / 65535.0f;
+    }
+    return (c[0] * (1 - fx) + c[1] * fx) * (1 - fy) + (c[2] * (1 - fx) + c[3] * fx) * fy;
+}
+
+static uint8_t * flame_pages(const uint8_t * px, int w, int h, int n, int pages)
+{
+    uint8_t * out = malloc((size_t)n * (size_t)n * (size_t)pages * 4);
+    for (int f = 0; out && f < pages; f++)
+        for (int y = 0; y < n; y++)
+            for (int x = 0; x < n; x++) {
+                const float u = ((float)x + 0.5f) / (float)n, v = ((float)y + 0.5f) / (float)n, up = (float)f / (float)pages;
+                const float wx = flame_noise(u * 5, v * 3 + up * 3, 5, 3, 1) - 0.5f, wy = flame_noise(u * 5, v * 3 + up * 3, 5, 3, 2) - 0.5f;
+                float heat = 0, amp = 0.55f;
+                for (int o = 0; o < 3; o++, amp *= 0.5f) {
+                    const int fr = 1 << o;
+                    heat += amp * (1 - fabsf(2 * flame_noise((u * 6 + wx * 1.1f) * (float)fr, (v * 2 + up * 2 + wy * 0.5f) * (float)fr, 6 * fr, 2 * fr, 5 + (uint32_t)o) - 1));
+                }
+                // its shape, licked about; its colour a hotter or a cooler height's
+                const float su = u + wx * 0.12f, sv = v + wy * 0.10f - 0.02f;
+                const float fx = su * (float)w - 0.5f, mix = fx - floorf(fx);
+                const int sx = ((int)floorf(fx) % w + w) % w, sy = (int)(sv * (float)h), cy = (int)((v * 0.80f - (0.60f - heat) * 0.95f) * (float)h);
+                const uint8_t * a = px + (sy < 0 ? 0 : sy >= h ? h - 1 : sy) * w * 4, * c = px + ((cy < 1 ? 1 : cy > h * 15 / 16 ? h * 15 / 16 : cy) * w + sx) * 4;
+                const float k = (heat - 0.30f) / 0.42f, al = ((float)a[sx * 4 + 3] * (1 - mix) + (float)a[(sx + 1) % w * 4 + 3] * mix) * (0.12f + 0.88f * (k < 0 ? 0 : k > 1 ? 1 : k * k * (3 - 2 * k)));
+                // (each sheet over the one behind, not added to it: what's dark in it lets that through, and doesn't darken it)
+                const int m = c[0] > c[1] ? (c[0] > c[2] ? c[0] : c[2]) : c[1] > c[2] ? c[1] : c[2];
+                uint8_t * q = out + ((f * n + y) * n + x) * 4;
+                for (int i = 0; i < 3; i++)
+                    q[i] = (uint8_t)(m ? c[i] * 255 / m : 0);
+                q[3] = (uint8_t)(al * (float)m / 255 * 0.92f);
+            }
+    return out;
+}
+
+Tex * tex_flame(const uint8_t * data, int size, int flags, int * pages)
+{
+#ifdef __vita__
+    enum { N = 64, PAGES = 8 };
+#else
+    enum { N = 128, PAGES = 16 };
+#endif
+    int w, h, n;
+    uint8_t * px = stbi_load_from_memory(data, size, &w, &h, &n, 4);
+    uint8_t * all = px ? flame_pages(px, w, h, N, PAGES) : NULL;
+    stbi_image_free(px);
+    Tex * t = all ? tex_rgba(all, N, N * PAGES, flags) : NULL;
+    free(all);
+    *pages = t ? PAGES : 0;
+    return t;
+}
+
 // A 256-colour PNG (8-bit indices, PLTE + tRNS, not interlaced) as its palette (RGBA) and indices; NULL when it's
 // anything else. The band's sheets are made that way (tools/band.py), and the Vita keeps them as they are: a byte a
 // pixel instead of four

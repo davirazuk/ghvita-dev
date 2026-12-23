@@ -127,6 +127,7 @@ void band3d_quit(void);             // stops the posing workers (before the plat
 typedef struct Venue3D Venue3D;
 Venue3D * venue3d_load(const char * zone);      // NULL: none
 void venue3d_free(Venue3D * v);
+const char * venue3d_lends(const char * zone, float off[3]);     // whose cameras and lights it has: its own, or another's moved so far
 bool band3d_screen(const Band3DDraw * cam, const float p[3], float * x, float * y, float * ppm);   // a stage point on screen
 const float * venue3d_mark(const Venue3D * v, int role);        // where a member stands: 0 drummer, 1 singer, 2 guitarist, 3 bassist
 void venue3d_draw(Venue3D * v, const Band3DDraw * cam, const float tint[3]);    // cam->pos: the stage's origin from the camera's target

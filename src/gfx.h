@@ -1,5 +1,6 @@
 // Drawing: every quad goes into one batch that's drawn when the texture or blending changes (vitaGL pays per draw)
 #pragma once
+#include <stddef.h>
 #include <stdint.h>
 #include <stdbool.h>
 
@@ -34,6 +35,7 @@ typedef struct {
 void gfx_init(void);
 Tex * tex_load(const char * path, int flags);
 Tex * tex_load_mem(const uint8_t * data, int size, int flags);
+Tex * tex_flame(const uint8_t * data, int size, int flags, int * pages);     // World Tour's fire sheet with its shader's noise in it: pages of it, one under the other
 bool img_grey(const uint8_t * data, int size);     // a PNG or JPEG all grey (World Tour's flicker cards)     // a PNG or JPEG's bytes
 void gfx_load_hue(int degrees);
 void gfx_load_lift(bool on);     // the next pictures' blacks brought up a little (cloth, a black guitar): the light multiplies them, and on 0 there's none to see

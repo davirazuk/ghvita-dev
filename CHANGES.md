@@ -2,6 +2,16 @@
 
 Every change to the standalone game and to the port workspace is listed here, newest first.
 
+## 2026-12-23 — Tool's venue has a stage; fire that looks like fire
+- **Tool's venue was a band in a black void**: World Tour's is a work of art (a tunnel of carved faces eighty metres long, an eye in a clock at its end) with its band
+  38 metres under it, out of its cameras' sight. The set's brought down round the band and they stand on a round stage with the clock's works for a floor
+  (band3d.c tool_stage: made from the venue's own pictures as it loads, no new art). Its marks are metalfest's to the centimetre: metalfest's cameras and light
+  show, moved over (venue3d_lends). The eye looks about, the faces go by, the clock turns. Songs can be given it like any other venue now.
+- **The castle's fires**: World Tour's flame sheet gets its shape from a noise in its shader; without it the lower half was a flat glow, and the 18-metre bonfire behind
+  the crowd a yellow wall over a third of some shots. The sheet's made into pages with a climbing noise in it (gfx.c tex_flame), laid over each other and not added.
+- **The flame jets**: a yellow middle and orange edges, no white hole; softer right by the lens; their squares' sides no longer show as straight cuts.
+- A picture used by a venue both ways (over and over a wall, once and to its edge) was loaded again for every part past the first: 2 to 4 MB in half the venues.
+
 ## 2026-12-23 — The count-in waits for the picture
 - **A song's first notes were on the player as the picture came**: its first frame makes the stage's and the band's buffers and everybody's first pose (0.3 s on the
   emulated Vita, more on one with a card to read) while the count-in was already running. It begins once the picture's there (audio_song_lead_again); not when

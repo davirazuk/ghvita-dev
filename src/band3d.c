@@ -8247,6 +8247,143 @@ void venue3d_free(Venue3D * v)
 
 static void venue_merge(Venue3D * v);
 
+// ---------------------------------------------------------------------------------------------- a stage for Tool's venue
+// World Tour's Tool venue is a work of art and no stage: a tunnel of carved faces eighty metres long with an eye in a clock at its end. Its band
+// stands 38 metres under that, out of its two cameras' sight, and here it was a band in a void. The set's brought down round the band, the clock hanging
+// behind the drums, and they're given something to stand on: a round stage with the clock's own works for a floor, its metal for
+// the rest. Its marks are metalfest's to the centimetre, so metalfest's cameras and its light show do for it (venue3d_lends)
+static bool venue_tool(const char * zone)
+{
+#ifndef __vita__
+    if (getenv("GHV_OLDTOOL"))
+        return false;                   // tests: the band in the void
+#endif
+    return !strcmp(zone, "tool");
+}
+
+// whose cameras and lights a venue has: its own, or another's (and how far those are to be moved)
+const char * venue3d_lends(const char * zone, float off[3])
+{
+    static const char lender[] = "metalfest";
+    off[0] = off[1] = off[2] = 0;
+    if (!zone || !venue_tool(zone) || !disc_venue_dir())
+        return zone;
+    float at[2][3] = {{0}};
+    for (int i = 0; i < 2; i++) {
+        char path[600];
+        uint8_t h[56];
+        snprintf(path, sizeof(path), "%s%s.v3d", disc_venue_dir(), i ? lender : zone);
+        FILE * f = open_asset(path, "rb");
+        const bool ok = f && fread(h, sizeof(h), 1, f) == 1 && !memcmp(h, "V3D", 3);
+        if (f)
+            fclose(f);
+        if (!ok)
+            return zone;
+        memcpy(at[i], h + 8 + 12, 12);  // (the singer's mark)
+    }
+    for (int c = 0; c < 3; c++)
+        off[c] = at[0][c] - at[1][c];
+    return lender;
+}
+
+// its eye looks about, the faces go slowly by, the clock turns
+static const VMove * tool_move(int part)
+{
+    static const VMove eye = {0, 0, 1, {0, 0.045f, 0.37f, 0, 0, 0.035f, 0.23f, 1, 0, 0.5f, 0.5f}};
+    static const VMove clock = {0, 0, 1, {0, 0, 0, 0, 0, 0, 0, 0, 0.06f, 0.5f, 0.5f}};
+    static const VMove faces = {0, 0, 1, {0, 0, 0, 0, -0.012f, 0, 0, 0, 0, 0, 0}};
+    return part == 1 ? &eye : part == 4 ? &clock : part == 6 || part == 7 ? &faces : NULL;
+}
+
+// a part turned on a lathe: rings of (radius, height, light) about a place. tex: whose picture; round: laid flat on it, else round it `round` times
+static bool lathe_part(V3Part * p, const float at[3], const float (*ring)[3], int rings, const V3Part * like, float wraps)
+{
+    enum { SEG = 64 };
+    memset(p, 0, sizeof(*p));
+    p->vc = rings * (SEG + 1), p->tc = (rings - 1) * SEG * 2;
+    p->frame = -1;
+    p->tex = like->tex;
+    p->xyz = malloc((size_t)p->vc * 12), p->uv = malloc((size_t)p->vc * 8), p->light = malloc((size_t)p->vc * 3);
+    p->col = malloc((size_t)p->vc * 4), p->idx = malloc((size_t)p->tc * 6);
+    if (!p->xyz || !p->uv || !p->light || !p->col || !p->idx)
+        return false;
+    float widest = 0, along = 0;
+    for (int r = 0; r < rings; r++)
+        widest = fmaxf(widest, ring[r][0]);
+    for (int r = 0, k = 0; r < rings; r++) {
+        if (r)
+            along += hypotf(ring[r][0] - ring[r - 1][0], ring[r][1] - ring[r - 1][1]);
+        for (int s = 0; s <= SEG; s++, k++) {
+            const float a = (float)s / SEG * 6.2831853f, c = cosf(a), n = sinf(a);
+            float * v = p->xyz + k * 3;
+            v[0] = at[0] + c * ring[r][0], v[1] = at[1] + ring[r][1], v[2] = at[2] + n * ring[r][0];
+            p->uv[k * 2] = wraps > 0 ? (float)s / SEG * wraps : 0.5f + 0.47f * c * ring[r][0] / widest;
+            p->uv[k * 2 + 1] = wraps > 0 ? along * 0.35f : 0.5f + 0.47f * n * ring[r][0] / widest;
+            memset(p->light + k * 3, (int)ring[r][2], 3);
+            for (int x = 0; x < 3; x++)
+                p->lo[x] = k ? fminf(p->lo[x], v[x]) : v[x], p->hi[x] = k ? fmaxf(p->hi[x], v[x]) : v[x];
+        }
+    }
+    for (int r = 0, t = 0; r + 1 < rings; r++)
+        for (int s = 0; s < SEG; s++) {
+            const uint16_t a = (uint16_t)(r * (SEG + 1) + s), b = (uint16_t)(a + SEG + 1);
+            const uint16_t six[6] = {a, b, (uint16_t)(b + 1), a, (uint16_t)(b + 1), (uint16_t)(a + 1)};
+            memcpy(p->idx + t, six, sizeof(six));
+            t += 6;
+        }
+    return true;
+}
+
+static void tool_stage(Venue3D * v)
+{
+    if (v->nparts < 8)
+        return;
+    // the set brought down: the clock's middle over the stage's back, six and a half metres up
+    const float * drum = v->marks[0], * sing = v->marks[1];
+    const float by[3] = {drum[0] - 0.5f, sing[1] + 6.55f - 20.55f, drum[2] - 14 + 30};
+    for (int i = 0; i < v->nparts; i++) {
+        V3Part * p = &v->parts[i];
+        for (int k = 0; k < p->vc; k++)
+            for (int c = 0; c < 3; c++)
+                p->xyz[k * 3 + c] += by[c];
+        for (int c = 0; c < 3; c++)
+            p->lo[c] += by[c], p->hi[c] += by[c];
+        // (its light was World Tour's lamps down in it, the same green on all of it: by itself it's as good as black)
+        static const float up[8] = {1, 1.7f, 1, 2.6f, 2.8f, 1.6f, 3.4f, 3.0f};
+        for (int k = 0; k < p->vc; k++) {
+            const uint8_t * q = p->light + k * 3;
+            const float l = (float)(q[0] + q[1] + q[2]) / 3 * up[i & 7];
+            for (int c = 0; i < 8 && c < 3; c++)
+                p->light[k * 3 + c] = (uint8_t)fminf(255, l * 0.7f + (float)p->light[k * 3 + c] * up[i] * 0.3f);
+        }
+    }
+    V3Part * more = realloc(v->parts, (size_t)(v->nparts + 4) * sizeof(V3Part));
+    if (!more)
+        return;
+    v->parts = more;
+    static const float top[5][3] = {{0, 0, 150}, {2.5f, 0, 145}, {5, 0, 128}, {7.2f, 0, 100}, {8.6f, 0, 72}};
+    static const float body[7][3] = {{8.6f, 0, 150}, {8.8f, -0.1f, 170}, {8.8f, -0.55f, 90}, {8.1f, -0.85f, 60}, {5.5f, -1.5f, 45}, {2, -2.2f, 35}, {0.01f, -2.4f, 30}};
+    static const float riser[4][3] = {{0.01f, 0, 170}, {1.75f, 0, 150}, {1.8f, -0.05f, 185}, {1.8f, -0.62f, 80}};
+    const float mid[3] = {drum[0], sing[1] - 0.004f, drum[2] + 2.2f}, seat[3] = {drum[0], drum[1] - 0.004f, drum[2]};
+    const V3Part clock = v->parts[4], metal = v->parts[3];
+    const struct {
+        const float * at;
+        const float (*ring)[3];
+        int rings;
+        const V3Part * like;
+        float wraps;
+    } made[3] = {{mid, top, 5, &clock, 0}, {mid, body, 7, &metal, 14}, {seat, riser, 4, &metal, 5}};
+    for (int i = 0; i < 3; i++) {
+        V3Part * p = &v->parts[v->nparts];
+        const bool ok = lathe_part(p, made[i].at, made[i].ring, made[i].rings, made[i].like, made[i].wraps);
+        v->nparts++;                    // (made in part, it's let go with the rest)
+        if (!ok) {
+            p->vc = p->tc = 0;
+            return;
+        }
+    }
+}
+
 // paper falling: coloured scraps, few and scattered, on black (added on); it repeats both ways
 static Tex * confetti_tex(void)
 {
@@ -8321,10 +8458,13 @@ Venue3D * venue3d_load(const char * zone)
         tn = 0;
     // a picture of the pack loaded once, whatever number of parts use it (each loaded its own: 104 MB of a venue's
     // textures for a song, and the Vita's graphics memory ran out, 2026-12-03); venue3d_free frees each once
-    Tex ** packed = tn ? calloc((size_t)tn, sizeof(Tex *)) : NULL;
-    int * packed_flags = tn ? calloc((size_t)tn, sizeof(int)) : NULL;
+    // (once each way it's used, that is: over and over a wall, or once and to its edge. Kept only the first way it came, the other parts of a
+    // picture used both ways loaded it again each)
+    Tex ** packed = tn ? calloc((size_t)tn * 2, sizeof(Tex *)) : NULL;
+    int fire_pages = 0;
     long at = 56;
     int32_t np = 0;
+    const bool tool = venue_tool(zone);
     if (ok) {
         memcpy(&np, d + 4, 4);
         memcpy(v->marks, d + 8, 48);
@@ -8381,6 +8521,8 @@ Venue3D * venue3d_load(const char * zone)
             for (size_t m = 0; m < sizeof(vmat_moves) / sizeof(vmat_moves[0]); m++)
                 if (&vmat_zones[vmat_moves[m].zone] == vz && vmat_moves[m].part == i)
                     p->move = &vmat_moves[m];
+            if (tool && !p->move)
+                p->move = tool_move(i);
         }
         tex[16] = tex[17] = tex[18] = tex[19] = tex[20] = tex[21] = tex[22] = 0;
         int32_t c[3];
@@ -8513,14 +8655,23 @@ Venue3D * venue3d_load(const char * zone)
 #endif
                             p->flicker = p->glow = true;
                     }
-                    if (packed && packed[k] && packed_flags[k] == flags)
-                        p->tex = packed[k];
-                    else {
-                        p->tex = tex_load_mem(td + blob, (int)len, flags);
-                        if (packed && !packed[k]) {
-                            packed[k] = p->tex;
-                            packed_flags[k] = flags;
-                        }
+                    Tex ** kept = packed ? &packed[k * 2 + (flags & TEX_REPEAT ? 1 : 0)] : NULL;
+                    if (kept && *kept) {
+                        p->tex = *kept;
+                        p->arows = p->fx == 2 ? (uint8_t)fire_pages : p->arows;
+                    } else {
+#ifndef __vita__
+                        if (p->fx == 2 && !getenv("GHV_OLDFIRE"))       // (tests: the sheet alone, added on, as before)
+#else
+                        if (p->fx == 2)
+#endif
+                            p->tex = tex_flame(td + blob, (int)len, flags, &fire_pages);
+                        if (p->tex)     // (a fire's pages)
+                            p->arows = (uint8_t)fire_pages;
+                        else
+                            p->tex = tex_load_mem(td + blob, (int)len, flags);
+                        if (kept)
+                            *kept = p->tex;
                     }
                 }
                 blob += (long)len;
@@ -8548,12 +8699,13 @@ Venue3D * venue3d_load(const char * zone)
     free(d);
     free(td);
     free(packed);
-    free(packed_flags);
     if (!ok) {
         plat_log("venue3d: %s is damaged", zone);
         venue3d_free(v);
         return NULL;
     }
+    if (tool)
+        tool_stage(v);
     v->tint[0] = -1;
     if (final_light)
         v->disc = true;
@@ -9140,7 +9292,8 @@ static bool venue_fx_uv(V3Part * p)
             p->uv[k * 2] = p->uv0[k * 2] + du, p->uv[k * 2 + 1] = p->uv0[k * 2 + 1] + dv;
         return true;
     }
-    // fire: the flame sheet licking upward, wavering (Fire2D_Noise2's noise, as a few sines), 30 times a second
+    // fire: the flame sheet's pages one after another (tex_flame), wavering a little as a whole too, 30 times a second
+    const int pages = p->arows > 1 ? p->arows : 1, page = pages > 1 ? (int)((int64_t)(venue_t * 20 + (double)(p->vc % 13) * 1.7 + 1000) % pages) : 0;
     int f = (int)(venue_t * 30);
     if (f == p->frame)
         return false;
@@ -9152,7 +9305,8 @@ static bool venue_fx_uv(V3Part * p)
         // (across it wraps; up and down it stays on the sheet, whose white root would wrap onto the tips)
         float nv = v + sinf(t * 5.3f + u * 11) * 0.03f;
         p->uv[k * 2] = u + w;
-        p->uv[k * 2 + 1] = nv < 0.01f ? 0.01f : nv > 0.99f ? 0.99f : nv;
+        nv = pages > 1 ? (nv < 0.03f ? 0.03f : nv > 0.97f ? 0.97f : nv) : nv < 0.01f ? 0.01f : nv > 0.99f ? 0.99f : nv;
+        p->uv[k * 2 + 1] = ((float)page + nv) / (float)pages;
     }
     return true;
 }
@@ -9427,7 +9581,7 @@ void venue3d_draw(Venue3D * v, const Band3DDraw * cam, const float tint[3])
     // its own alpha; what's seen through from the farthest to the nearest, in the materials' own order)
     static struct { int i; float key; } seen[512];
     int nseen = 0, ref_now = -1;
-    bool opaque = false;
+    bool opaque = false, flames_over = false;
     for (int i = 0; i < v->nparts && !venue_bloom; i++) {
         const V3Part * p = &v->parts[i];
         if (p->glow || !p->alpha || nseen >= 512)
@@ -9521,7 +9675,18 @@ void venue3d_draw(Venue3D * v, const Band3DDraw * cam, const float tint[3])
             gfx_color_write(false);
         if (feed)
             gfx_tex_flip(true);
-        gfx_mesh_vbo(mv, feed ? venue_feed : own, w->vb_xyz, p->xyz, w->vb_uv, p->uv, 8, w->vb_col, p->col, w->vb_idx, p->idx,
+        const bool over = p->fx == 2 && p->arows > 1;
+        if (over != flames_over)        // (fire: each of its sheets over the one behind, not added to it: added, a few were flat yellow)
+            gfx_blend((flames_over = over) ? BLEND_ALPHA : BLEND_ADD);
+        const uint32_t * cols = p->col;
+        static uint32_t dim[1024];
+        if (over && venue_bloom && p->vc <= 1024) {
+            // (and little of it into the glow: four times over and laid on again, a flame that fills the picture was yellow whatever was in it)
+            for (int k = 0; k < p->vc; k++)
+                dim[k] = (p->col[k] >> 3 & 0x1f1f1f) | (p->col[k] & 0xff000000u);
+            cols = dim;
+        }
+        gfx_mesh_vbo(mv, feed ? venue_feed : own, w->vb_xyz, p->xyz, w->vb_uv, p->uv, 8, cols == p->col ? w->vb_col : 0, cols, w->vb_idx, p->idx,
                      p->tc * 3);
         if (feed)
             gfx_tex_flip(false);

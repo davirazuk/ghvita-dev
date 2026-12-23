@@ -1105,9 +1105,9 @@ static void pick_venue(const Song * song)
         if (f) {
             fclose(f);
             any3d[nany++] = res.venue_zones[i];
-            // a concert venue has World Tour's own cameras; the tutorial's dark rehearsal room (soundcheck) and the
-            // bare stage for Tool's songs have none - picked for a song they were a black void (the user: "some
-            // don't have nothing at all"). Only when chosen by name
+            // a concert venue has World Tour's own cameras; the tutorial's dark rehearsal room (soundcheck) has none -
+            // picked for a song it was a black void (the user: "some don't have nothing at all"). Only when chosen by
+            // name. (Tool's was the other: it has a stage of ours now, band3d.c's tool_stage)
             snprintf(have, sizeof(have), "%s%s.cam", disc_venue_dir(), res.venue_zones[i]);
             f = fopen(have, "rb");
             long len = 0;
@@ -1116,7 +1116,7 @@ static void pick_venue(const Song * song)
                 len = ftell(f);
                 fclose(f);
             }
-            if (len > 0)
+            if (len > 0 || !strcmp(res.venue_zones[i], "tool"))
                 wtz[nwt++] = res.venue_zones[i];
         }
     }
@@ -4494,8 +4494,9 @@ static void fire_make(void)
             for (int o = 0; o < OCT; o++, amp *= 0.55f, fr *= 2)
                 n += amp * (1 - fabsf(2 * fire_noise((u + wx * 0.9f) * fr + 20, (v + wy * 0.9f) * fr + 20, seed + (uint32_t)o * 11) - 1));   // (ridges: licks, not blots)
             const float r = sqrtf(u * u + v * v) + wx * 0.35f;
-            float a = (1 - r) * 1.7f;
-            a = (a < 0 ? 0 : a > 1 ? 1 : a) * (0.15f + 1.25f * n * n * 1.6f);
+            float a = (1 - r) * 1.7f, edge = (1 - sqrtf(u * u + v * v)) * 5;
+            edge = edge < 0 ? 0 : edge > 1 ? 1 : edge;          // (nothing left of it at its square's sides: they showed as straight cuts)
+            a = (a < 0 ? 0 : a > 1 ? 1 : a) * (0.15f + 1.25f * n * n * 1.6f) * edge;
             uint8_t * o = px + (y * N * 2 + x) * 4;
             o[0] = o[1] = o[2] = 255;
             o[3] = (uint8_t)(a > 1 ? 255 : a * 255);
@@ -4531,7 +4532,8 @@ enum { BILLOWS = 24, EMBERS = 16 };
 #endif
 static int jet_quads(int which, float since, float strength, float q[][4][2], float uv[][4][2], uint32_t col[][4])
 {
-    static const float heat[6][3] = {{1, 0.86f, 0.55f}, {1, 0.64f, 0.22f}, {1, 0.42f, 0.09f}, {0.84f, 0.23f, 0.04f}, {0.42f, 0.09f, 0.03f}, {0.12f, 0.03f, 0.02f}};
+    // (a dozen of them lie on each other at the nozzle, added up: any paler and the middle was a white hole, near the lens a third of the picture)
+    static const float heat[6][3] = {{1, 0.70f, 0.24f}, {1, 0.52f, 0.13f}, {1, 0.36f, 0.07f}, {0.84f, 0.22f, 0.04f}, {0.42f, 0.09f, 0.03f}, {0.12f, 0.03f, 0.02f}};
     static const float corner[4][2] = {{-1, 1}, {1, 1}, {1, -1}, {-1, -1}};
     int n = 0;
     for (int i = 0; i < BILLOWS + EMBERS; i++) {
@@ -4553,7 +4555,7 @@ static int jet_quads(int which, float since, float strength, float q[][4][2], fl
             float m[3];
             for (int d = 0; d < 3; d++)
                 m[d] = 255 * (heat[e][d] + (heat[e + 1][d] - heat[e][d]) * w);
-            c = RGBA((int)m[0], (int)m[1], (int)m[2], (int)(255 * (1 - k) * (k < 0.06f ? k / 0.06f : 1) * 0.62f * strength));
+            c = RGBA((int)m[0], (int)m[1], (int)m[2], (int)(255 * (1 - k) * (k < 0.06f ? k / 0.06f : 1) * 0.56f * strength));
             u0 = (h >> 5 & 1) * 0.5f, v0 = (h >> 13 & 1) * 0.5f, du = dv = 0.5f;
         } else {
             const float age = since - 0.05f - r1 * 0.4f, life = 0.7f + 0.8f * r4, k = age / life;
@@ -4583,7 +4585,7 @@ static void draw_jet(const float at[3], int which, float since)
     // (right by the lens it's a wall of orange over the picture: gone by then)
     if (!fx_at(at, &x0, &y0, &ppm0) || ppm0 >= 640)
         return;
-    const int n = jet_quads(which, since, ppm0 < 330 ? 1 : (640 - ppm0) / 310, f, uv, col);
+    const int n = jet_quads(which, since, ppm0 < 110 ? 1 : ppm0 < 330 ? 1 - (ppm0 - 110) / 440 : 0.5f * (640 - ppm0) / 310, f, uv, col);
     band3d_cam_axes(&fx_cam, right, up, back);
     for (int i = 0; i < n; i++)
         for (int j = 0; j < 4; j++)

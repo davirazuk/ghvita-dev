@@ -7,6 +7,7 @@
 // long each holds as counted over the 60 camera tracks of its disc (wtcam_table.inc), each cut on a beat; the venue's
 // intro shots over the count-in, its win shots after the last note.
 #include "wtcam.h"
+#include "band3d.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -68,7 +69,8 @@ bool wtcam_load(const char * zone)
     if (!zone || !zone[0])
         return false;
     char path[600];
-    snprintf(path, sizeof(path), "%s%s.cam2", disc_venue_dir(), zone);
+    float off[3];
+    snprintf(path, sizeof(path), "%s%s.cam2", disc_venue_dir(), venue3d_lends(zone, off));
     plat_wait_asset(path);      // the page's venue pack: the director's own shots come down on demand
     FILE * f = fopen(path, "r");
     if (!f)
@@ -106,8 +108,11 @@ bool wtcam_load(const char * zone)
             WtCam * c = &s->cam[s->ncam];
             if (sscanf(line + 2, "%d %f %f %f %f %f %f %f %f %f %f %d %d %f %f", &c->who, &c->eye[0], &c->eye[1], &c->eye[2],
                        &c->fwd[0], &c->fwd[1], &c->fwd[2], &c->up[0], &c->up[1], &c->up[2], &c->hfov, &c->look, &c->bone,
-                       &c->sox, &c->soy) == 15)
+                       &c->sox, &c->soy) == 15) {
+                for (int k = 0; k < 3; k++)
+                    c->eye[k] += off[k];
                 s->ncam++;
+            }
         }
     }
     fclose(f);

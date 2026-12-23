@@ -7,6 +7,7 @@
 #include <string.h>
 #include "disc.h"
 #include "lightshow.h"
+#include "band3d.h"
 #include "plat.h"
 
 enum { NL = 256, NH = 256, NS = 64, NMS = 16 };
@@ -102,7 +103,8 @@ bool ls_load(const char * zone)
     if (!vd || !zone)
         return false;
     char path[700];
-    snprintf(path, sizeof(path), "%s%s.lsh", vd, zone);
+    float off[3];
+    snprintf(path, sizeof(path), "%s%s.lsh", vd, venue3d_lends(zone, off));
     plat_wait_asset(path);      // the page's venue pack
     FILE * f = fopen(path, "r");
     if (!f)
@@ -124,7 +126,8 @@ bool ls_load(const char * zone)
             Light * L = &ls.light[ls.nl];
             if (sscanf(line + 2, "%x %d %d %f %f %f %f %f %f", &key, &a, &b, &v[0], &v[1], &v[2], &v[3], &v[4], &v[5]) == 9) {
                 L->key = key, L->type = a;
-                memcpy(L->pos, v, 12);
+                for (int k = 0; k < 3; k++)
+                    L->pos[k] = v[k] + off[k];
                 memcpy(L->dir, v + 3, 12);
                 ls.nl++;
             }
@@ -132,7 +135,8 @@ bool ls_load(const char * zone)
             House * H = &ls.house[ls.nh];
             if (sscanf(line + 2, "%x %d %f %f %f", &key, &a, &v[0], &v[1], &v[2]) == 5) {
                 H->key = key, H->kind = a;
-                memcpy(H->pos, v, 12);
+                for (int k = 0; k < 3; k++)
+                    H->pos[k] = v[k] + off[k];
                 ls.nh++;
             }
         } else if (line[0] == 'M') {
