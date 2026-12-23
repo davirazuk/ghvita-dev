@@ -2,6 +2,11 @@
 
 Every change to the standalone game and to the port workspace is listed here, newest first.
 
+## 2026-12-22 — Strobes that light the stage
+- The strobes and flares were a white sheet over the picture: a grey, milky screen on every beat of a strobe. They light what's lit now
+  (stage_flash: the picture times up to 1.6, blacks stay black), as wide as the screen.
+- A screen wider than 16:9: the stage's brightness setting, Star Power's flash and the failing song's red covered the middle only.
+
 ## 2026-12-22 — The light on the stage, New York's confetti
 - A wide shot's light is on the stage: the room goes down the further it is from the band on the screen, and they're a little brighter
   (stage_focus, one blended fan; not with Effects light, nor on a Vita running late).

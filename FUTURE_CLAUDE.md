@@ -3211,3 +3211,4 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
   frame, over several rooms: skin must stay skin (user has turned down green faces, lavender skin, white cut-outs).
 - stage_k has 9 values now: ... dim-close, dim-wide, band brighter in wide shots. A venue part that looks wrong: hide ranges with GHV_V3HIDE=lo-hi
   until it goes, GHV_V3LOG=1 names each part's texture; the .v3t pack holds the pictures (name[32], length, then the files).
+- Full-screen colour over a song: fill_all() (the whole width), a flash of light: stage_flash() - never a white alpha rect, it greys the blacks.

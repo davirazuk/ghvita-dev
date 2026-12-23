@@ -610,6 +610,12 @@ static struct {
     int streak, pct;
     float rock;
 } versus;
+// one colour over all of the screen, the sides a phone or a wide monitor has past 16:9 too (over the middle alone, the
+// darkened stage had bright bars at its sides)
+static void fill_all(uint32_t c)
+{
+    gfx_rect(-gfx_over_x(), -gfx_over_y(), SCREEN_W + 2 * gfx_over_x(), SCREEN_H + 2 * gfx_over_y(), c);
+}
 static void draw_versus(void);
 static bool shot_fits(const float (*mk)[3]);
 static void popup_always(const char * text);
@@ -2707,6 +2713,19 @@ static void draw_screens(float pulse)
 // the crowd down front, seen from behind: everyone keeps their own time, and the better it goes the higher they jump and
 // the more hands go up
 // the edges of the picture fall away, so the eye stays on the highway and the band, more under Star Power's flood
+// The stage's lights all going white for a moment (a strobe, a flare): what's lit goes brighter, up to twice, and a trace of
+// haze over it. A white sheet laid over the picture, as it was, turned the dark milky: a grey screen on every beat
+static void stage_flash(float r, float g, float b, float k)
+{
+    k = k < 0 ? 0 : k > 1 ? 1 : k;
+    const float x = -gfx_over_x(), y = -gfx_over_y(), w = SCREEN_W - 2 * x, h = SCREEN_H - 2 * y;
+    gfx_blend(BLEND_DOUBLE);
+    gfx_rect(x, y, w, h, RGBA((int)(255 * r * k), (int)(255 * g * k), (int)(255 * b * k), 255));
+    gfx_blend(BLEND_ADD);
+    gfx_rect(x, y, w, h, RGBA((int)(255 * r), (int)(255 * g), (int)(255 * b), (int)(14 * k)));
+    gfx_blend(BLEND_ALPHA);
+}
+
 static void vignette(void)
 {
     gfx_tex(NULL);
@@ -4482,7 +4501,7 @@ static void draw_cine_back(double beat, float pulse)
         } else
             bloom = false;
         // the night behind everything
-        gfx_rect_grad(0, 0, SCREEN_W, SCREEN_H, RGBA((int)(14 * lit[0]), (int)(12 * lit[1]), (int)(26 * lit[2]), 255), RGBA(4, 3, 8, 255));
+        gfx_rect_grad(-gfx_over_x(), -gfx_over_y(), SCREEN_W + 2 * gfx_over_x(), SCREEN_H + 2 * gfx_over_y(), RGBA((int)(14 * lit[0]), (int)(12 * lit[1]), (int)(26 * lit[2]), 255), RGBA(4, 3, 8, 255));
 #ifndef __vita__
         if (getenv("GHV_NEAR"))
             band3d_near((float)atof(getenv("GHV_NEAR")));       // (a test: the lens' near clip)
@@ -4623,7 +4642,7 @@ static void draw_cine_back(double beat, float pulse)
             lit[i] = fminf(1, 0.42f + 0.62f * G.stage_col[i]);
         gfx_sprite(&s, x, y, w, h, col3(lit, 1));
     } else
-        gfx_rect(0, 0, SCREEN_W, SCREEN_H, RGBA(10, 6, 18, 255));
+        fill_all(RGBA(10, 6, 18, 255));
     if (cfg.light_fx)
         return;
     // the rig's lamps, far out of focus: discs of the show's colours up where the trusses are
@@ -5359,7 +5378,7 @@ static void draw_stage(void)
     }
     if (dark || (cfg.backdrop == 1 && !G.art)) {
         // dark: a black stage, the show's key colour glowing faintly from above on the beat
-        gfx_rect(0, 0, SCREEN_W, SCREEN_H, RGBA(8, 8, 12, 255));
+        fill_all(RGBA(8, 8, 12, 255));
         gfx_tex(NULL);
         const float uv[4][2] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
         float g = 0.18f + 0.12f * pulse * (0.5f + 0.5f * energy);
@@ -5415,7 +5434,7 @@ static void draw_stage(void)
     if (G.cam_z > 1.25f) {
         // a close-up: the stage behind falls back into the dark, the one the camera's on stands out of it
         float k = fminf((G.cam_z - 1.25f) / 0.25f, 1);
-        gfx_rect(0, 0, SCREEN_W, SCREEN_H, RGBA(4, 2, 10, (int)(110 * k)));
+        fill_all(RGBA(4, 2, 10, (int)(110 * k)));
     }
     draw_band_backlight(pulse);
     draw_band_spots(pulse);
@@ -12385,12 +12404,12 @@ static void draw_held_lanes(void)
 static void sp_flash_draw(float f, float k)
 {
     if (old_fx()) {
-        gfx_rect(0, 0, SCREEN_W, SCREEN_H, RGBA(80, 160, 255, (int)(f * 70 * k)));
+        fill_all(RGBA(80, 160, 255, (int)(f * 70 * k)));
         return;
     }
     int mid = (int)(f * f * f * f * 60 * k);
     if (mid > 0)
-        gfx_rect(0, 0, SCREEN_W, SCREEN_H, RGBA(80, 160, 255, mid));
+        fill_all(RGBA(80, 160, 255, mid));
     gfx_tex(NULL);
     const float uv[4][2] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
     const float x0 = -gfx_over_x(), w = SCREEN_W - x0, t = -gfx_over_y(), h = SCREEN_H - t, in = 160;
@@ -15423,19 +15442,19 @@ static void draw_frame(void)
     gfx_2d();
     draw_stage();
     if (cfg.venue_light < 10)
-        gfx_rect(0, 0, SCREEN_W, SCREEN_H, RGBA(0, 0, 0, (10 - cfg.venue_light) * 24));
+        fill_all(RGBA(0, 0, 0, (10 - cfg.venue_light) * 24));
     {
         // the chorus comes in: three white strobes over the stage (behind the highway, so the notes stay clear)
         double since = G.t - G.strobe_t;
         if (since >= 0 && since < 0.36 && fmod(since, 0.12) < 0.05 && cfg.flashes == 0)
-            gfx_rect(0, 0, SCREEN_W, SCREEN_H, RGBA(255, 250, 240, 90));
+            stage_flash(1, 0.98f, 0.94f, 0.55f);
         // the chart's strobes: on the quarters, or the sixteenths; gentler with Flashes reduced, none with them off
         int m = G.show_mode;
         if ((m == CUE_STROBE_SLOW || m == CUE_STROBE_FAST || m == CUE_BRE) && cfg.flashes < 2 &&
             G.t > 0 && !G.sp_active) {
             double q = chart_quarters(G.chart, G.t) * (m == CUE_STROBE_SLOW || cfg.flashes ? 1 : 4);
             if (q - floor(q) < 0.22)
-                gfx_rect(0, 0, SCREEN_W, SCREEN_H, RGBA(255, 252, 245, cfg.flashes ? 30 : 105));
+                stage_flash(1, 0.99f, 0.96f, cfg.flashes ? 0.2f : 0.6f);
         }
         double fl = G.t - G.flare_t;
         if (fl >= 0 && fl < G.flare_len * 3 && cfg.flashes < 2) {
@@ -15444,7 +15463,7 @@ static void draw_frame(void)
             double k = exp(-fl / G.flare_len);
             if (G.flare_len > 0.5)
                 k = 0.82 * exp(-fl / 0.13) + 0.18 * k;
-            gfx_rect(0, 0, SCREEN_W, SCREEN_H, RGBA(255, 245, 225, (int)((cfg.flashes ? 35 : 120) * k)));
+            stage_flash(1, 0.95f, 0.85f, (float)((cfg.flashes ? 0.25f : 0.8f) * k));
         }
     }
     if (G.rock < 0.2f && !G.failed && !G.autoplay && G.t > 0 && cfg.flashes < 2 && !G.view_mode) {
@@ -15519,7 +15538,7 @@ static void draw_frame(void)
     if (G.fail_frames) {
         float f = (float)G.fail_frames / FAIL_FRAMES;
         gfx_2d();
-        gfx_rect(0, 0, SCREEN_W, SCREEN_H, RGBA(120, 10, 10, (int)(f * 170)));
+        fill_all(RGBA(120, 10, 10, (int)(f * 170)));
         font_draw_shadow(res.title, "SONG FAILED", SCREEN_W / 2, 210, 72, with_alpha(RGBA(255, 90, 70, 255), f > 0.3f ? 1 : f / 0.3f),
                          ALIGN_CENTER);
     }
