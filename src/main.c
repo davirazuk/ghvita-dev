@@ -11078,6 +11078,7 @@ static void news_screen(void)
         go(S_TITLE);
 #endif
     static const char * const lines[] = {
+        "The band moves like people: feet stay where they come down and the legs follow the body, and one move flows into the next without a jump.",
         "The rockers wear their real colours: World Tour's own paint for every piece of clothing, skin and hair. Half the band was white, grey or pale.",
         "Drum kits have brass cymbals and black shells, guitars have wooden necks, and mics and stands lost their black and white blotches.",
         "Create-a-Rocker: mixed pieces fit together, with no jagged waists, no skin through the clothes and one skin tone all over.",
@@ -12943,6 +12944,12 @@ int main(int argc, char * argv[])
 #else
 int main(void)
 {
+#endif
+#ifndef __vita__
+    if (getenv("GHV_SHOTS")) {          // (tests: a line of the log written whole, whichever thread it's from)
+        static char eb[1 << 15];
+        setvbuf(stderr, eb, _IOLBF, sizeof(eb));
+    }
 #endif
     STEP("plat_init");
     plat_init();

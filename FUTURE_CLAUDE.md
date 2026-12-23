@@ -3216,7 +3216,7 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
 ## 2026-12-22 (night, 2): THE USER'S LIST ("dont forget anything, dont leave anything undone, make sure of no mistakes")
 "continue all visuals all models all effects every hud everything improve it all and performance e tente arrumar o travamento de primeira",
 "camera too, and tons of models still bad", "animacoes tbm". In order, ticked when looked at, fixed and tested:
-- [x] 1 the Vita's crash/freeze (four causes; on the emulated Vita: the user's own still has to say)  - [x] 2 models (every rocker, close: their colours were never read)  - [ ] 3 animations  - [ ] 4 camera  - [ ] 5 light and effects
+- [x] 1 the Vita's crash/freeze (four causes; on the emulated Vita: the user's own still has to say)  - [x] 2 models (every rocker, close: their colours were never read)  - [x] 3 animations  - [ ] 4 camera  - [ ] 5 light and effects
 - [ ] 6 HUD (every one, every mode)  - [ ] 7 visuals on the Vita itself (its photographed stage is blurred)  - [ ] 8 performance
 - THE EMULATED VITA: tools/vita_emu.sh (setup, build, run). Vita3K runs the whole game. The SDK, the emulator and a card are in
   ~/.cache/ssd-tmp/vita on the user's PC. Its Vulkan on NVIDIA gives black pictures: VK_LOADER_DRIVERS_SELECT=*intel*. Vita-only code can be
@@ -3243,3 +3243,17 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
   GHV_NOMAT=1 the pictures alone, GHV_MATGAIN the painted parts' exposure (1.24).
 - tools/check_ports.sh before every push: Windows, Android and the web leave out Linux-only blocks.
 - Bug kept in mind: band3d_placed didn't turn x as camera() draws it (tests only used it).
+
+## 2026-12-22 (night, 4): the band's motion (item 3, "animacoes tbm")
+
+- FEET: bones 93 and 94 are the feet's own targets (skin matrices: M[17] = M[93] when the foot is on it); 17/20 ride the shin stiff in every clip. feet_plant
+  (band3d.c) puts the feet on them, bends the legs (leg_ik) and holds a sole that's down. m->stands: how far under the floor a model's loops stand
+  (heels), taken out by fl_dy. Joints from joint_between(1,15), (15,16), (16,93): they fit to a millimetre. HANDS may have the same (126/127): not looked at.
+- inertia(): a change of source is a spring from the pose left behind, with its speed. A SKIN MATRIX'S LAST COLUMN IS NOT WHERE THE BONE IS: use
+  xf(M[b], m->bcen[b]). Seams are found by the second difference of the hips, chest, head and hands. GHV_OLDEASE=1, GHV_NOLEGS=1, GHV_FREEELBOW=1: as before.
+- arm_carry has an ease per arm (ArmEase), pole_steady keeps an elbow's direction (ArmPole). facing_turn follows a turn all the way round.
+- HOW TO MEASURE: GHV_JITLOG (ten points of each body a pose), GHV_EASELOG (each change), GHV_SOLELOG (the point of each sole on the floor). Scripts were
+  in the scratch folder: hard kicks = change of speed over 4 m/s in a frame, and who was changing move then. Always before/after with the same songs.
+  Tests' log lines are written whole now (setvbuf in main when GHV_SHOTS is set): three threads pose.
+- GHV_SHOTDEF takes two more: "shot up yaw0 yaw1 pitch0 pitch1 dist vis sx" (metres of them in the picture, where across). The subject is mirrored to the
+  right half for the singer and the guitarist.

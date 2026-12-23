@@ -5284,6 +5284,9 @@ static void draw_stage(void)
         if (getenv("GHV_SHOTDEF") && sscanf(getenv("GHV_SHOTDEF"), "%d %f %f %f %f %f %f", &k, &c.up, &c.yaw0, &c.yaw1,
                                             &c.pitch0, &c.pitch1, &c.dist) == 7 && k >= 0 && k < CS_COUNT) {
             CineShot * t = &cine_shots[k];
+            float vis, sx;              // (and two more if they're there: how many metres of them, where across)
+            if (sscanf(getenv("GHV_SHOTDEF"), "%*d %*f %*f %*f %*f %*f %*f %f %f", &vis, &sx) == 2)
+                t->vis0 = t->vis1 = vis, t->sx = sx;
             t->up = c.up, t->yaw0 = c.yaw0, t->yaw1 = c.yaw1, t->pitch0 = c.pitch0, t->pitch1 = c.pitch1, t->dist = c.dist;
         }
     }
@@ -6701,6 +6704,8 @@ static void draw_band(double beat)
                 // and back, the user's "getting thrown off up and thrown off")
                 bool can = r && rows8 && rise && G.leap_t > 0 && !in_moment;
                 float into = can && jump_f >= 0 ? leapt / 0.16f : 2, outof = can && jump_f < 0 ? (leapt - SINGER_JUMP_S) / 0.3f : 2;
+                if (band3d_eases())         // (the body takes itself from one to the other: band3d.c's inertia())
+                    into = outof = 2;
                 if (into >= 0 && into < 1) {
                     d3.fa = bp->rest_f;
                     d3.alt_a = bp->rest_alt;

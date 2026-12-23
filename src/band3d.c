@@ -86,6 +86,29 @@ typedef struct {
     bool grp_tried;
 } B3Mesh;
 
+// how much of an arm's correction is on (a share of the whole way) and when it was last worked out: what a pose asks of
+// an arm changes from one frame to the next (the mic just near enough to a hand, an elbow just past its bend), the arm
+// never does
+typedef struct {
+    float s;
+    double t;
+} ArmEase;
+
+// which way an elbow bends, in the chest's own axes, and when that was
+typedef struct {
+    float v[3];
+    double t;
+} ArmPole;
+
+// a foot on the floor (feet_plant): held where it came down while the body goes on above it
+typedef struct {
+    bool on;
+    int by;                     // the point of its sole it stands on
+    float at[3];                // where that is held (the member's own place, the body's shift counted in)
+    float off[3], vel[3];       // how far the foot is from where the pose has it, and how that's changing
+    float was[3];               // where the pose had the point last
+} FootHold;
+
 struct Band3D {
     char name[24];              // (tests' logs)
     int nbones, nframes, alt_frames;
@@ -164,6 +187,13 @@ struct Band3D {
     // is a jump, which showed as snapping arms and a singer skipping across the stage
     float prev[256][12], root_s[3];
     bool have_prev, walking;
+    // a change of what they're playing, eased by its inertia (inertia()): the pose before the last, what the frames
+    // themselves were last, and what each bone still has of the pose left behind - how far off, and how fast it was going
+    struct Inertia {
+        float prev2[256][12], raw[2][256][3], src[256][12], off[256][12], vel[256][12];
+        float steps, w, turn, turn_v;   // the last pose's length (60ths of a second), how quick it's let go, the turn left
+        bool on, pend, have_src, have2, have_raw2, fading, was_ease;
+    } * ine;
     float centre[2];            // where the loops' hips stand on average (x, z), each frame brought back over it
     float steady[3];            // the hips' stillest point in the model's space (steady_point): what's centred
     bool centred;
@@ -176,6 +206,15 @@ struct Band3D {
     int stand_ok;               // a singer's stand (bones 122-125) found: 1, none -1, not yet looked 0
     signed char copy_of[33];    // a helper (15-32) that is a copy of another bone in all the model's own frames: that one
     int copy_ok;                // (found: 1, not yet looked 0)
+    FootHold hold[2];
+    signed char legs_ok;        // 1: its legs can be bent to hold its feet (feet_init), -1 no
+    float leg_j[2][3][3];       // the hip, the knee and the ankle of each, in the bind
+    float sole[2][5][3];        // a few points of each sole, heel to toe, and the bone each is on
+    uint8_t sole_b[2][5], sole_n[2];
+    float stands;               // how far under the floor its own loops stand (a heeled shoe: up to 9 cm)
+    double feet_t;
+    ArmPole pole_was[2];        // which way each elbow bent last (the fret arm's, the strum arm's)
+    ArmEase mic_ease[2], grab_ease[2];  // the singer's arms: the mic brought to the mouth, a hand onto the stand
     float tw_prev[2];           // the forearms' last roll (radians): the next taken the same way round
     double tw_t[2];
     bool mic_in_stand;          // (this pose: the mic in its clip, staying with the stand)
@@ -2379,6 +2418,7 @@ void band3d_free(Band3D * m)
     band3d_release(m);
     free(m->live_buf[0]);
     free(m->live_buf[1]);
+    free(m->ine);
     free_mesh(&m->lod[0]);
     free_mesh(&m->lod[1]);
     if (m->mats_own) {
@@ -2992,11 +3032,74 @@ typedef struct {
     float b0[3], shoulder[3], f0[3], e1[3], h0[3], h1[3];       // and the hand from h0 to h1
 } ArmIK;
 
+// the way an elbow bends, kept steady: near the line from the shoulder to the hand (an arm nearly straight, a pose from
+// another body) a centimetre more or less threw it from one side to the other between two frames, 8 to 16 cm. The nearer
+// that line, the more it hangs as an arm does - down, out and a little back - and it never swings round faster than an
+// arm does. off: how far off the line pe (its way, square to u) was; chest: the body's chest; was: the last way
+static void pole_steady(float pe[3], float off, const float u[3], const float * chest, float side, ArmPole * was, double stamp)
+{
+    float R[3][3], n[3], l = 0;
+    for (int c = 0; c < 3; c++) {           // the chest's axes in the pose (columns: its right-left, up, back)
+        float q = sqrtf(chest[c] * chest[c] + chest[4 + c] * chest[4 + c] + chest[8 + c] * chest[8 + c]) + 1e-9f;
+        for (int r = 0; r < 3; r++)
+            R[r][c] = chest[r * 4 + c] / q;
+    }
+    const float hang[3] = {side < 0 ? -0.45f : 0.45f, -0.8f, 0.4f};
+    for (int r = 0; r < 3; r++)
+        n[r] = R[r][0] * hang[0] + R[r][1] * hang[1] + R[r][2] * hang[2];
+    float d = n[0] * u[0] + n[1] * u[1] + n[2] * u[2];
+    for (int r = 0; r < 3; r++)
+        n[r] -= u[r] * d, l += n[r] * n[r];
+    float w = (0.09f - off) / 0.07f;
+    w = w < 0 ? 0 : w > 1 ? 1 : w * w * (3 - 2 * w);
+    if (l > 1e-4f && w > 0) {
+        float q = 0, k = w / sqrtf(l);
+        for (int r = 0; r < 3; r++)
+            pe[r] = pe[r] * (1 - w) + n[r] * k, q += pe[r] * pe[r];
+        q = sqrtf(q);
+        for (int r = 0; r < 3; r++)
+            pe[r] = q > 1e-4f ? pe[r] / q : n[r] / sqrtf(l);
+    }
+    if (was->t > 0 && stamp >= was->t && stamp - was->t < 0.2) {
+        float p[3], q = 0;
+        for (int r = 0; r < 3; r++)
+            p[r] = R[r][0] * was->v[0] + R[r][1] * was->v[1] + R[r][2] * was->v[2];
+        d = p[0] * u[0] + p[1] * u[1] + p[2] * u[2];
+        for (int r = 0; r < 3; r++)
+            p[r] -= u[r] * d, q += p[r] * p[r];
+        if (q > 0.01f) {
+            q = sqrtf(q);
+            for (int r = 0; r < 3; r++)
+                p[r] /= q;
+            float cs = p[0] * pe[0] + p[1] * pe[1] + p[2] * pe[2];
+            float sn = (p[1] * pe[2] - p[2] * pe[1]) * u[0] + (p[2] * pe[0] - p[0] * pe[2]) * u[1] + (p[0] * pe[1] - p[1] * pe[0]) * u[2];
+            float a = atan2f(sn, cs), most = 7.5f * (float)(stamp - was->t) + 1e-4f;     // (430 degrees a second)
+            if (fabsf(a) > most) {
+                a = a > 0 ? most : -most;
+                float ca = cosf(a), sa = sinf(a), x[3] = {u[1] * p[2] - u[2] * p[1], u[2] * p[0] - u[0] * p[2], u[0] * p[1] - u[1] * p[0]};
+                for (int r = 0; r < 3; r++)
+                    pe[r] = p[r] * ca + x[r] * sa;
+            }
+        }
+    }
+    for (int c = 0; c < 3; c++)
+        was->v[c] = R[0][c] * pe[0] + R[1][c] * pe[1] + R[2][c] * pe[2];
+    was->t = stamp > 0 ? stamp : 1e-6;
+}
+
+// what keeps an elbow steady (pole_steady); NULL where one isn't kept
+typedef struct {
+    const float * chest;
+    float side;                 // which side of the body the shoulder's on (its x in the bind)
+    ArmPole * was;
+    double stamp;
+} PoleKeep;
+
 // two bones' reach from the body's shoulder (bicep: the body's upper arm, j: the arm's joints in the bind) to where the
 // arm B F H has its wrist, the elbow bent the way B F H's is
 // (pole: the elbow out toward this point, not the layers' elbow; NULL: theirs)
-static bool arm_ik(const float j[3][3], const float * B, const float * F, const float * H, const float bicep[12], ArmIK * k_,
-                   const float * arm_pole)
+static bool arm_ik_kept(const float j[3][3], const float * B, const float * F, const float * H, const float bicep[12], ArmIK * k_,
+                        const float * arm_pole, const PoleKeep * keep)
 {
     float * b0 = k_->b0, * f0 = k_->f0, * h0 = k_->h0, * shoulder = k_->shoulder;
     xf(B, j[0], b0);
@@ -3053,6 +3156,10 @@ static bool arm_ik(const float j[3][3], const float * B, const float * F, const 
     for (int k = 0; k < 3; k++)
         pe[k] -= u[k] * pd;
     float pl = sqrtf(pe[0] * pe[0] + pe[1] * pe[1] + pe[2] * pe[2]);
+#ifndef __vita__
+    if (getenv("GHV_IKLOG"))
+        fprintf(stderr, "armpole L %.3f Lc %.3f off the line %.3f, bends %.3f, way %.2f %.2f %.2f\n", L, Lc, pl, hh, pe[0] / pl, pe[1] / pl, pe[2] / pl);
+#endif
     if (pl < 1e-5f) {
         // (the layers' elbow on the line: bend it the way the old bicep did)
         float q = ua[0] * u[0] + ua[1] * u[1] + ua[2] * u[2];
@@ -3063,12 +3170,34 @@ static bool arm_ik(const float j[3][3], const float * B, const float * F, const 
             return false;
     }
     for (int k = 0; k < 3; k++)
-        k_->e1[k] = shoulder[k] + u[k] * x + pe[k] / pl * hh;
+        pe[k] /= pl;
+    if (keep)
+        pole_steady(pe, pl, u, keep->chest, keep->side, keep->was, keep->stamp);
+    for (int k = 0; k < 3; k++)
+        k_->e1[k] = shoulder[k] + u[k] * x + pe[k] * hh;
     float va[3] = {k_->e1[0] - shoulder[0], k_->e1[1] - shoulder[1], k_->e1[2] - shoulder[2]};
     float vb[3] = {k_->h1[0] - k_->e1[0], k_->h1[1] - k_->e1[1], k_->h1[2] - k_->e1[2]};
     turn_between(ua, va, k_->Ra);
     turn_between(ub, vb, k_->Rb);
     return true;
+}
+
+static bool no_keep(void)
+{
+#ifdef __vita__
+    return false;
+#else
+    static int v = -1;
+    if (v < 0)
+        v = getenv("GHV_FREEELBOW") != NULL;    // tests: an elbow wherever the pose's own lies, as before
+    return v;
+#endif
+}
+
+static bool arm_ik(const float j[3][3], const float * B, const float * F, const float * H, const float bicep[12], ArmIK * k_,
+                   const float * arm_pole)
+{
+    return arm_ik_kept(j, B, F, H, bicep, k_, arm_pole, NULL);
 }
 
 // a bone of the arm's group g (0 upper arm, 1 forearm, 2 the hand) moved as the IK has it
@@ -3087,7 +3216,7 @@ static void arm_ik_move(float * o, const ArmIK * k, int g)
 // and where the body's own pose (a moment's capture, a song's loop) has the shoulder somewhere the layers' groove didn't,
 // the arm came away from it ("the guitarist's arm gets ripped off": a whole upper arm's length in solos). Two bones'
 // reach from the shoulder to where the layers want the hand, the elbow bent the way theirs is; the hand keeps its turn
-static void arm_attach(Band3D * m, float (*LS)[12], const float bicep[12], const float * fore)
+static void arm_attach(Band3D * m, float (*LS)[12], const float bicep[12], const float * fore, const float chest[12], double stamp)
 {
     if (m->lgrp_of != m->layer[0])
         arm_groups(m);
@@ -3099,7 +3228,9 @@ static void arm_attach(Band3D * m, float (*LS)[12], const float bicep[12], const
     float pole[3];
     if (fore)
         xf(fore, m->arm_j[1], pole);
-    if (!arm_ik((const float (*)[3])m->arm_j, LS[ARM_BICEP], LS[ARM_FOREARM], LS[ARM_PALM], bicep, &k, fore ? pole : NULL))
+    const PoleKeep keep = {chest, m->arm_j[0][0], &m->pole_was[0], stamp};
+    if (!arm_ik_kept((const float (*)[3])m->arm_j, LS[ARM_BICEP], LS[ARM_FOREARM], LS[ARM_PALM], bicep, &k, fore ? pole : NULL,
+                     no_keep() ? NULL : &keep))
         return;
     for (int l = 0; l < m->lbones; l++)
         if (m->lgrp[l] >= 0)
@@ -3262,7 +3393,9 @@ static void strum_arm(Band3D * m, const Band3DDraw * d, float (*M)[12])
 #else
     groovepole = 0;
 #endif
-    if (!arm_ik((const float (*)[3])m->rarm_j, S[0], S[1], S[2], M[RARM_BICEP], &ik, groovepole ? NULL : own_elbow))
+    const PoleKeep keep_ = {M[4], m->rarm_j[0][0], &m->pole_was[1], d->stamp};
+    if (!arm_ik_kept((const float (*)[3])m->rarm_j, S[0], S[1], S[2], M[RARM_BICEP], &ik, groovepole ? NULL : own_elbow,
+                     no_keep() ? NULL : &keep_))
         return;
     float w = (s->w > 1 ? 1 : s->w) * keep;
     for (int i = 0; i < n; i++) {
@@ -3883,6 +4016,276 @@ static float pose_step(const Band3D * m, double * last)
     return d > 4 ? 4 : d < 0.02 ? 0.02f : (float)d;
 }
 
+// ------------------------------------------------------------------------------------------- feet on the floor
+// World Tour's clips don't pose the feet: the foot's bones ride the shin, stiff, and where the foot is to be - and how it's
+// turned, up to 44 degrees from that - is in two bones of their own (93 and 94), the leg bent to reach them as the clip
+// plays. Never read here: every shoe was stuck to its shin, slid 10 to 40 metres a minute, and heels went 9 cm into the
+// floor. The feet are where their targets are now, and each that comes down stays where it came down (another body's
+// capture, two clips mixed: a centimetre or two of slide is left in them), its leg bending while the body goes on moving
+// over it, till the clip lifts it or it's been left too far behind: then it steps
+static const int LEG[2] = {15, 18}, FOOT[2] = {17, 20}, TOE[2] = {25, 26}, FOOT_AT[2] = {93, 94};
+
+// the feet put where their targets are (the toes as they are on the foot)
+static void feet_on_targets(float (*M)[12])
+{
+    for (int k = 0; k < 2; k++) {
+        float D[12], t[12];
+        if (!mat_carry(M[FOOT_AT[k]], M[FOOT[k]], D))
+            continue;
+        mat_mul34(D, M[TOE[k]], t);
+        memcpy(M[TOE[k]], t, sizeof(t));
+        memcpy(M[FOOT[k]], M[FOOT_AT[k]], sizeof(t));
+    }
+}
+
+// The leg's reach: from its hip to where the ankle's wanted. Short of straight by a hair, and only there eased
+static bool leg_ik(const float j[3][3], const float * B, const float * F, const float want[3], const float fwd[3], ArmIK * k_)
+{
+    float ank[3], ua[3], ub[3], d[3], u[3], pe[3];
+    xf(B, j[0], k_->b0);
+    xf(F, j[1], k_->f0);
+    xf(F, j[2], ank);
+    memcpy(k_->shoulder, k_->b0, sizeof(k_->shoulder));
+    memcpy(k_->h0, ank, sizeof(k_->h0));
+    for (int c = 0; c < 3; c++)
+        ua[c] = k_->f0[c] - k_->b0[c], ub[c] = ank[c] - k_->f0[c], d[c] = want[c] - k_->b0[c];
+    const float a = sqrtf(ua[0] * ua[0] + ua[1] * ua[1] + ua[2] * ua[2]), b = sqrtf(ub[0] * ub[0] + ub[1] * ub[1] + ub[2] * ub[2]);
+    const float L = sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+    if (a < 0.1f || b < 0.1f || L < 0.1f)
+        return false;
+    const float soft = (a + b) * 0.015f, knee = (a + b) * 0.998f - soft;
+    float Lc = L > knee ? knee + soft * (1 - expf(-(L - knee) / soft)) : L;
+    const float lo = fabsf(a - b) + 0.05f;
+    Lc = Lc < lo ? lo : Lc;
+    float pd = 0, pl = 0, fd = 0, fl = 0;
+    for (int c = 0; c < 3; c++)
+        u[c] = d[c] / L;
+    for (int c = 0; c < 3; c++)
+        pd += (k_->f0[c] - k_->b0[c]) * u[c], fd += fwd[c] * u[c];
+    float f[3];
+    for (int c = 0; c < 3; c++) {
+        pe[c] = k_->f0[c] - k_->b0[c] - u[c] * pd, f[c] = fwd[c] - u[c] * fd;
+        pl += pe[c] * pe[c], fl += f[c] * f[c];
+    }
+    pl = sqrtf(pl), fl = sqrtf(fl);
+    // (a leg nearly straight: its knee goes forward, whichever side of the line the clip's own millimetres lie)
+    float w = (0.03f - pl) / 0.025f, q = 0;
+    w = fl < 0.1f ? 0 : w < 0 ? 0 : w > 1 ? 1 : w;
+    for (int c = 0; c < 3; c++)
+        pe[c] = (pl > 1e-5f ? pe[c] / pl * (1 - w) : 0) + (fl >= 0.1f ? f[c] / fl * w : 0), q += pe[c] * pe[c];
+    if (q < 1e-6f)
+        return false;
+    q = sqrtf(q);
+    const float x = (a * a + Lc * Lc - b * b) / (2 * Lc);
+    float hh = a * a - x * x;
+    hh = hh > 0 ? sqrtf(hh) : 0;
+    float va[3], vb[3];
+    for (int c = 0; c < 3; c++) {
+        k_->e1[c] = k_->b0[c] + u[c] * x + pe[c] / q * hh;
+        k_->h1[c] = k_->b0[c] + u[c] * Lc;
+        va[c] = k_->e1[c] - k_->b0[c], vb[c] = k_->h1[c] - k_->e1[c];
+    }
+    turn_between(ua, va, k_->Ra);
+    turn_between(ub, vb, k_->Rb);
+    return true;
+}
+
+// a pose's sole: its lowest point and which that is (raw: a clip's frame, its feet not on their targets yet)
+static float sole_low(const Band3D * m, const float (*M)[12], int k, int * by, bool raw)
+{
+    float lo = 1e9f, p[3];
+    for (int i = 0; i < m->sole_n[k]; i++) {
+        xf(M[raw ? FOOT_AT[k] : m->sole_b[k][i]], m->sole[k][i], p);
+        if (p[1] < lo)
+            lo = p[1], *by = i;
+    }
+    return lo;
+}
+
+static int by_float(const void * a, const void * b)
+{
+    float x = *(const float *)a, y = *(const float *)b;
+    return x < y ? -1 : x > y;
+}
+
+static void feet_init(Band3D * m)
+{
+    m->legs_ok = -1;
+    if (m->nbones < 128 || !m->mats || m->nframes < 8 || !m->lod[0].nparts)
+        return;
+    static const int leg[2] = {15, 18}, foot[2] = {17, 20}, toe[2] = {25, 26};
+    for (int k = 0; k < 2; k++) {
+        // its joints, as the frames agree on them (the knee's a hinge: pinned along its axis half way down; the ankle where
+        // the shin and the foot's target meet)
+        float (*j)[3] = m->leg_j[k];
+        float eh = joint_between(m, 1, leg[k], j[0], NULL), ea = joint_between(m, leg[k] + 1, FOOT_AT[k], j[2], NULL);
+        float mid[3] = {(j[0][0] + j[2][0]) / 2, (j[0][1] + j[2][1]) / 2, (j[0][2] + j[2][2]) / 2};
+        float ek = joint_between(m, leg[k], leg[k] + 1, j[1], mid);
+#ifndef __vita__
+        if (getenv("GHV_FEETLOG"))
+            fprintf(stderr, "legs %s side %d fits %.3f %.3f %.3f hip %.2f %.2f %.2f knee %.2f %.2f %.2f ankle %.2f %.2f %.2f\n", m->name, k, eh, ek, ea, j[0][0],
+                    j[0][1], j[0][2], j[1][0], j[1][1], j[1][2], j[2][0], j[2][1], j[2][2]);
+#endif
+        if (eh > 0.05f || ek > 0.03f || ea > 0.05f || j[0][1] < j[1][1] + 0.2f || j[1][1] < j[2][1] + 0.2f)
+            return;
+        // its sole: the lowest corner in each fifth of its length, heel to toe
+        float z0 = 1e9f, z1 = -1e9f;
+        for (int pass = 0; pass < 2; pass++) {
+            float lo[5] = {1e9f, 1e9f, 1e9f, 1e9f, 1e9f};
+            for (int pi = 0; pi < m->lod[0].nparts; pi++) {
+                const B3Part * p = &m->lod[0].parts[pi];
+                for (int i = 0; i < p->vc; i++) {
+                    const B3Vert * v = &p->v[i];
+                    if ((v->j[0] != foot[k] && v->j[0] != toe[k]) || v->p[1] > 0.2f)
+                        continue;
+                    if (!pass) {
+                        z0 = fminf(z0, v->p[2]), z1 = fmaxf(z1, v->p[2]);
+                        continue;
+                    }
+                    int f = (int)((v->p[2] - z0) / (z1 - z0 + 1e-4f) * 5);
+                    f = f < 0 ? 0 : f > 4 ? 4 : f;
+                    if (v->p[1] < lo[f])
+                        lo[f] = v->p[1], memcpy(m->sole[k][f], v->p, 12), m->sole_b[k][f] = v->j[0];
+                }
+            }
+            if (z1 < z0 + 0.1f)
+                return;                 // (no foot of the usual kind)
+            if (pass) {
+                m->sole_n[k] = 0;
+                for (int f = 0; f < 5; f++)
+                    if (lo[f] < 1e8f) {
+                        int n = m->sole_n[k]++;
+                        memmove(m->sole[k][n], m->sole[k][f], 12);
+                        m->sole_b[k][n] = m->sole_b[k][f];
+                    }
+            }
+        }
+        if (m->sole_n[k] < 2)
+            return;
+    }
+    // the floor its own loops stand on (their lower foot, most of the time)
+    static float low[512];
+    int n = 0;
+    for (int f = 0; f < m->nframes && n < 512; f += 1 + m->nframes / 512) {
+        const float (*F)[12] = (const float (*)[12])(m->mats + (size_t)f * m->nbones * 12);
+        int by;
+        low[n++] = fminf(sole_low(m, F, 0, &by, true), sole_low(m, F, 1, &by, true));
+    }
+    qsort(low, (size_t)n, sizeof(float), by_float);
+    m->stands = low[n / 5];
+    m->stands = m->stands < -0.15f ? -0.15f : m->stands > 0.05f ? 0.05f : m->stands;
+#ifndef __vita__
+    if (getenv("GHV_FEETLOG"))
+        fprintf(stderr, "feet of %s: stands at %.3f, soles of %d and %d\n", m->name, m->stands, m->sole_n[0], m->sole_n[1]);
+#endif
+    m->legs_ok = 1;
+}
+
+// stand: they're on their feet (a drummer sits, his on the pedals: only put where they're to be)
+static void feet_plant(Band3D * m, float (*M)[12], double stamp, bool stand)
+{
+    const double gap = stamp - m->feet_t;
+    const bool fresh = m->feet_t <= 0 || gap < 0 || gap > 0.2;
+    const float st = fresh ? 1 : (float)(gap * 60);
+    if (!fresh && st < 1e-3f)
+        return;                         // (the same instant again)
+    m->feet_t = stamp > 0 ? stamp : 1e-6;
+    feet_on_targets(M);
+    float err[2] = {0, 0};
+    int held = 0;
+    for (int k = 0; k < 2; k++) {
+        FootHold * h = &m->hold[k];
+        int by = 0;
+        const float low = sole_low(m, (const float (*)[12])M, k, &by, false) - m->stands;     // (over its own floor)
+        float p[3];
+        if (h->on && !fresh) {
+            // still on the same point of it, unless another's clearly lower (heel to toe: held from there on)
+            xf(M[m->sole_b[k][h->by]], m->sole[k][h->by], p);
+            if (by != h->by && p[1] - m->stands > low + 0.012f) {
+                float q[3];
+                xf(M[m->sole_b[k][by]], m->sole[k][by], q);
+                for (int c = 0; c < 3; c++)
+                    h->at[c] = q[c] + m->fl_off[c] + h->off[c], h->was[c] = q[c] + m->fl_off[c];
+                h->by = by;
+            }
+        } else
+            h->by = by;
+        xf(M[m->sole_b[k][h->by]], m->sole[k][h->by], p);
+        float now[3] = {p[0] + m->fl_off[0], p[1] - m->stands, p[2] + m->fl_off[2]};
+        float dx = now[0] - h->was[0], dz = now[2] - h->was[2], pace = sqrtf(dx * dx + dz * dz) / st;
+        if (fresh) {
+            memset(h->off, 0, sizeof(h->off));
+            memset(h->vel, 0, sizeof(h->vel));
+            h->on = false;
+            pace = 0;
+        }
+        h->was[0] = now[0], h->was[2] = now[2];
+        float ex = h->at[0] - now[0], ez = h->at[2] - now[2], e2 = ex * ex + ez * ez;
+        if (!stand)
+            h->on = false;
+        else if (h->on && (low > 0.05f || e2 > 0.16f * 0.16f))
+            h->on = false;              // (lifted, or left too far behind: it steps)
+        else if (!h->on && low < 0.025f && pace < 0.022f && h->off[0] * h->off[0] + h->off[2] * h->off[2] < 0.03f * 0.03f) {
+            h->on = true;               // (down, and not on its way: held here)
+            h->at[0] = now[0] + h->off[0], h->at[2] = now[2] + h->off[2];
+            ex = h->off[0], ez = h->off[2];
+        }
+        if (h->on) {
+            const float to[3] = {ex, low < 0.05f ? -low : 0, ez};
+            for (int c = 0; c < 3; c++) {
+                float v = (c == 1 ? (to[1] - h->off[1]) * (1 - powf(0.75f, st)) : to[c] - h->off[c]);
+                h->vel[c] = v / st, h->off[c] += v;
+            }
+            err[0] += ex, err[1] += ez, held++;
+        } else {
+            // let go: back to where the pose has it as a spring would, off the floor while it travels (a small step)
+            const float w = 0.24f, e = expf(-w * st);
+            for (int c = 0; c < 3; c++) {
+                float j = h->vel[c] + h->off[c] * w;
+                h->off[c] = (h->off[c] + j * st) * e;
+                h->vel[c] = (h->vel[c] - j * w * st) * e;
+            }
+        }
+        float o[3] = {h->off[0], h->off[1], h->off[2]};
+        if (!h->on && stand) {
+            float l = sqrtf(o[0] * o[0] + o[2] * o[2]), up = fminf(0.05f, l * 0.45f) - (low > 0 ? low : 0);
+            o[1] = up > o[1] ? up : o[1];
+        }
+        // the leg to it
+        float ank[3], at[3], fwd[3] = {-M[1][2], -M[1][6], -M[1][10]};
+        xf(M[FOOT[k]], m->leg_j[k][2], at);
+        for (int c = 0; c < 3; c++)
+            ank[c] = at[c] + o[c];
+        ArmIK ik;
+        if (!leg_ik((const float (*)[3])m->leg_j[k], M[LEG[k]], M[LEG[k] + 1], ank, fwd, &ik))
+            continue;
+        arm_ik_move(M[LEG[k]], &ik, 0);
+        arm_ik_move(M[LEG[k] + 1], &ik, 1);
+        for (int c = 0; c < 3; c++) {
+            const float d = ik.h1[c] - at[c];       // (as near as the leg goes)
+            M[FOOT[k]][c * 4 + 3] += d, M[TOE[k]][c * 4 + 3] += d, M[FOOT_AT[k]][c * 4 + 3] += d;
+        }
+        // the skirt's and the coat's tails that hang on that thigh
+        for (int b = 108; b <= 111; b++)
+            if ((b & 1 ? 15 : 18) == LEG[k] && acc_ok(m, b))
+                arm_ik_move(M[b], &ik, 0);
+    }
+    if (!stand)
+        return;
+    // what both feet are left behind by is the body's own drift: it goes with them (legs for the sway, this for the
+    // slide), and home to its mark a little at a time - its feet follow in steps of their own
+    if (held)
+        for (int c = 0; c < 2; c++)
+            m->fl_off[c * 2] += err[c] / (float)held * (1 - powf(0.9f, st));
+    const float home = powf(held ? 0.996f : 0.96f, st);
+    m->fl_off[0] *= home, m->fl_off[2] *= home;
+    float r2 = m->fl_off[0] * m->fl_off[0] + m->fl_off[2] * m->fl_off[2];
+    if (r2 > 0.55f * 0.55f) {
+        float q = 0.55f / sqrtf(r2);
+        m->fl_off[0] *= q, m->fl_off[2] *= q;
+    }
+}
+
 static bool far_only;                   // every member drawn as their far body (the Vita running long: band3d_quality)
 
 static void pose_model(Band3D * m, const Band3DDraw * d, int buf, Scratch * sc)
@@ -3943,10 +4346,46 @@ static float rot_between(const float A[12], const float B[12])
     return acosf(x < -1 ? -1 : x > 1 ? 1 : x) * 57.29578f;
 }
 
-// an arm brought along: its hand turned about mic by mic_ang and moved by dv, the elbow and shoulder following (false:
-// it can't without folding or wringing the arm, and nothing moved)
+// the hand's move at a share k of the whole way (R its turn about mic, t what's added after), and the arm's bones for it.
+// 0: the arm can't get there; 1 it can, folded or wrung past what an arm does; 2 as an arm would
+static int arm_try(const float (*j)[3], const float B0[12], const float F0[12], const float H0[12], const float mic[3],
+                   const float dv[3], const float mic_axis[3], float mic_ang, float share, const float own_elbow[3], float R[9],
+                   float t[3], ArmIK * ik)
+{
+    const float * k = mic_axis;
+    float H1[12], a = mic_ang * share, ca = cosf(a), sa = sinf(a), tc = 1 - ca;
+    const float Q[9] = {tc * k[0] * k[0] + ca, tc * k[0] * k[1] - sa * k[2], tc * k[0] * k[2] + sa * k[1],
+                        tc * k[0] * k[1] + sa * k[2], tc * k[1] * k[1] + ca, tc * k[1] * k[2] - sa * k[0],
+                        tc * k[0] * k[2] - sa * k[1], tc * k[1] * k[2] + sa * k[0], tc * k[2] * k[2] + ca};
+    memcpy(R, Q, sizeof(Q));
+    for (int r = 0; r < 3; r++)
+        t[r] = mic[r] + dv[r] * share - (R[r * 3] * mic[0] + R[r * 3 + 1] * mic[1] + R[r * 3 + 2] * mic[2]);
+    for (int r = 0; r < 3; r++) {
+        for (int c = 0; c < 4; c++)
+            H1[r * 4 + c] = R[r * 3] * H0[c] + R[r * 3 + 1] * H0[4 + c] + R[r * 3 + 2] * H0[8 + c];
+        H1[r * 4 + 3] += t[r];
+    }
+    if (!arm_ik(j, B0, F0, H1, B0, ik, own_elbow))
+        return 0;
+    float Bn[12], Fn[12], Hn[12];
+    memcpy(Bn, B0, sizeof(Bn));
+    memcpy(Fn, F0, sizeof(Fn));
+    memcpy(Hn, H1, sizeof(Hn));
+    arm_ik_move(Bn, ik, 0);
+    arm_ik_move(Fn, ik, 1);
+    arm_ik_move(Hn, ik, 2);
+    // the elbow within 20 degrees of the clip's own and short of 145: the full reach folded a singer's elbow through
+    // itself (Riki: the upper arm and forearm 180 degrees apart, the skin torn at the elbow - "singer's arm is still
+    // broken"). And the wrist no more bent than the clip's own and 15 degrees (or 100): the hand turned to aim the mic
+    // took singers' wrists from 66-70 degrees to 93-180
+    float ang = rot_between(Bn, Fn), wr = rot_between(Fn, Hn);
+    return ang < 145 && ang < rot_between(B0, F0) + 20 && wr < fmaxf(rot_between(F0, H0) + 15, 100) ? 2 : 1;
+}
+
+// an arm brought along: its hand turned about mic by mic_ang and moved by dv, the elbow and shoulder following - as far
+// as the arm goes, and let in and out over a sixth of a second (ease; want false: on its way out). False: nothing moved
 static bool arm_carry(Band3D * m, float (*M)[12], int side, const float mic[3], const float dv[3], const float mic_axis[3],
-                      float mic_ang, bool with_mic, double stamp)
+                      float mic_ang, bool with_mic, double stamp, ArmEase * ease, bool want)
 {
     float hand[2][3];
     xf(M[10], m->bcen[10], hand[0]);
@@ -4000,57 +4439,44 @@ static bool arm_carry(Band3D * m, float (*M)[12], int side, const float mic[3], 
     }
     float own_elbow[3];
     xf(F0, j[1], own_elbow);
-    // as far as the elbow takes it: the whole way, else less - the full reach folded a singer's elbow through
-    // itself (Riki: the upper arm and forearm 180 degrees apart, the skin torn at the elbow - "singer's arm is still
-    // broken"). The elbow kept within 20 degrees of the clip's own and short of 145
-    float own_ang = rot_between(B0, F0);
-    static const float tries[4] = {1, 0.7f, 0.45f, 0.25f};
     ArmIK ik;
-    bool found = false;
     float TR[9], Tt[3];         // the hand's move: turned about the mic by TR, then on by Tt
-    for (int ti = 0; ti < 4 && !found; ti++) {
-        const float * k = mic_axis;
-        float H1[12], a = mic_ang * tries[ti], ca = cosf(a), sa = sinf(a), tc = 1 - ca;
-        float R[9] = {tc * k[0] * k[0] + ca, tc * k[0] * k[1] - sa * k[2], tc * k[0] * k[2] + sa * k[1],
-                      tc * k[0] * k[1] + sa * k[2], tc * k[1] * k[1] + ca, tc * k[1] * k[2] - sa * k[0],
-                      tc * k[0] * k[2] - sa * k[1], tc * k[1] * k[2] + sa * k[0], tc * k[2] * k[2] + ca};
-        float t[3];
-        for (int r = 0; r < 3; r++)
-            t[r] = mic[r] + dv[r] * tries[ti] - (R[r * 3] * mic[0] + R[r * 3 + 1] * mic[1] + R[r * 3 + 2] * mic[2]);
-        for (int r = 0; r < 3; r++) {
-            for (int c = 0; c < 4; c++)
-                H1[r * 4 + c] = R[r * 3] * H0[c] + R[r * 3 + 1] * H0[4 + c] + R[r * 3 + 2] * H0[8 + c];
-            H1[r * 4 + 3] += t[r];
+    // the whole way if the arm takes it, else as much of it as it does
+    float to = 0;
+    if (want) {
+        static const float tries[4] = {1, 0.7f, 0.45f, 0.25f};
+        int ti = 0;
+        while (ti < 4 && arm_try((const float (*)[3])j, B0, F0, H0, mic, dv, mic_axis, mic_ang, tries[ti], own_elbow, TR, Tt, &ik) < 2)
+            ti++;
+        to = ti < 4 ? tries[ti] : 0;
+        if (ti > 0) {           // (between that and the one before it, where it is: in steps of a quarter the arm hopped)
+            float lo = to, hi = tries[ti - 1];
+            for (int i = 0; i < 4; i++) {
+                float mid = (lo + hi) * 0.5f;
+                if (arm_try((const float (*)[3])j, B0, F0, H0, mic, dv, mic_axis, mic_ang, mid, own_elbow, TR, Tt, &ik) == 2)
+                    lo = mid;
+                else
+                    hi = mid;
+            }
+            to = lo;
         }
-        if (!arm_ik((const float (*)[3])j, B0, F0, H1, B0, &ik, own_elbow))
-            continue;
-        float Bn[12], Fn[12];
-        memcpy(Bn, B0, sizeof(Bn));
-        memcpy(Fn, F0, sizeof(Fn));
-        arm_ik_move(Bn, &ik, 0);
-        arm_ik_move(Fn, &ik, 1);
-        float ang = rot_between(Bn, Fn);
-        // and the wrist no more bent than the clip's own and 15 degrees (or 100): the hand turned to aim the mic took
-        // singers' wrists from 66-70 degrees to 93-180
-        float Hn[12];
-        memcpy(Hn, H1, sizeof(Hn));
-        arm_ik_move(Hn, &ik, 2);
-        float wr = rot_between(Fn, Hn), wr_own = rot_between(F0, H0);
-        bool wrist_ok = wr < fmaxf(wr_own + 15, 100);
+    }
+    const double dt = stamp - ease->t;
+    if (ease->t <= 0 || dt < 0 || dt > 0.25)
+        ease->s = to;           // (not worked out for a while: a cut, the song started over)
+    else {
+        const float step = (float)dt * 6;
+        ease->s += to - ease->s > step ? step : to - ease->s < -step ? -step : to - ease->s;
+    }
+    ease->t = stamp > 0 ? stamp : 1e-6;
 #ifndef __vita__
-        if (getenv("GHV_MICLOG"))
-            fprintf(stderr, "micik %s t%.3f try %d reach %.2f bicep %.0f elbow %.0f own %.0f\n", m->name, stamp, ti,
-                    sqrtf(dv[0] * dv[0] + dv[1] * dv[1] + dv[2] * dv[2]) * tries[ti], rot_between(B0, Bn), ang, own_ang);
+    if (getenv("GHV_MICLOG"))
+        fprintf(stderr, "micik %s t%.3f side %d mic %d reach %.2f wants %.2f has %.2f\n", m->name, stamp, side, with_mic,
+                sqrtf(dv[0] * dv[0] + dv[1] * dv[1] + dv[2] * dv[2]), to, ease->s);
 #endif
-        if (ang < 145 && ang < own_ang + 20 && wrist_ok) {
-            found = true;
-            memcpy(TR, R, sizeof(TR));
-            memcpy(Tt, t, sizeof(Tt));
-        }
-    }
-    if (!found) {
+    if (ease->s < 0.004f ||
+        !arm_try((const float (*)[3])j, B0, F0, H0, mic, dv, mic_axis, mic_ang, ease->s, own_elbow, TR, Tt, &ik))
         return false;
-    }
     for (int b = 0; b < 128; b++)
         if (grp[b] >= 0) {
             if (grp[b] == 2) {
@@ -4092,11 +4518,10 @@ static void mic_to_mouth(Band3D * m, const Band3DDraw * d, float (*M)[12])
     float dl = 0, dr = 0;
     for (int c = 0; c < 3; c++)
         dl += (mic[c] - hand[0][c]) * (mic[c] - hand[0][c]), dr += (mic[c] - hand[1][c]) * (mic[c] - hand[1][c]);
-    int side = dr < dl ? 1 : 0;
-    if ((side ? dr : dl) > 0.15f * 0.15f) {
+    const int nearer = dr < dl ? 1 : 0;
+    const bool in_hand = (nearer ? dr : dl) < 0.15f * 0.15f;    // (else on the stand, or thrown)
+    if (!in_hand)
         MICWHY("not in hand");
-        return;                                 // (not in a hand: on the stand, or thrown)
-    }
     // the face's way: from the head's middle (the hair behind it) to the mouth, level
     float f[3] = {mouth[0] - head[0], 0, mouth[2] - head[2]}, fl = sqrtf(f[0] * f[0] + f[2] * f[2]);
     if (fl < 1e-3f)
@@ -4106,15 +4531,30 @@ static void mic_to_mouth(Band3D * m, const Band3DDraw * d, float (*M)[12])
     // straight, it kept the clip's angle: out sideways from the hand, its head in the air beside the face)
     float tgt[3] = {mouth[0] + f[0] * 0.07f, mouth[1] - 0.06f, mouth[2] + f[2] * 0.07f};
     float dv[3] = {(tgt[0] - mic[0]) * w, (tgt[1] - mic[1]) * w, (tgt[2] - mic[2]) * w};
-    float mic_axis[3] = {0, 0, 0}, mic_ang = 0;
-    {
-        static int noaim = -1;
+    float dd = dv[0] * dv[0] + dv[1] * dv[1] + dv[2] * dv[2];
+    float reach = 0.35f;    // (further, the arm dragged the shoulder and forearm skin out - 30-40 cm stretched)
 #ifndef __vita__
-        if (noaim < 0)
-            noaim = getenv("GHV_MICNOAIM") != NULL;     // tests: the mic moved, not turned
-#else
-        noaim = 0;
+    if (getenv("GHV_MICMAX"))
+        reach = (float)atof(getenv("GHV_MICMAX"));
 #endif
+    if (dd < 0.005f * 0.005f)
+        return;                                 // (there already)
+    static int noaim = -1;
+#ifndef __vita__
+    if (noaim < 0)
+        noaim = getenv("GHV_MICNOAIM") != NULL;     // tests: the mic moved, not turned
+#else
+    noaim = 0;
+#endif
+    // the hand that has it brings it; one that just let go of it is let back to its own place (arm_carry's ease)
+    for (int i = 0; i < 2; i++) {
+        const int side = i ? 1 - nearer : nearer;
+        const bool want = side == nearer && in_hand && dd < reach * reach;     // (further, the move flings it: left as it is)
+        if (!want && (m->mic_ease[side].s < 0.004f || fabs(d->stamp - m->mic_ease[side].t) > 0.25)) {
+            m->mic_ease[side].s = 0, m->mic_ease[side].t = d->stamp;    // (from nothing, when it's wanted next)
+            continue;
+        }
+        float mic_axis[3] = {0, 0, 0}, mic_ang = 0;
         float u[3] = {mic[0] - hand[side][0], mic[1] - hand[side][1], mic[2] - hand[side][2]};
         float v[3] = {mouth[0] - tgt[0], mouth[1] - tgt[1], mouth[2] - tgt[2]};
         float ul = sqrtf(u[0] * u[0] + u[1] * u[1] + u[2] * u[2]), vl = sqrtf(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
@@ -4130,20 +4570,10 @@ static void mic_to_mouth(Band3D * m, const Band3DDraw * d, float (*M)[12])
                 mic_ang = mic_ang > 0.8f ? 0.8f : mic_ang;     // (45 degrees at most: more bent the wrist double)
             }
         }
+        bool moved = arm_carry(m, M, side, mic, dv, mic_axis, mic_ang, side == nearer, d->stamp, &m->mic_ease[side], want);
+        MICWHY(moved ? "up" : "elbow");
+        (void)moved;
     }
-    float dd = dv[0] * dv[0] + dv[1] * dv[1] + dv[2] * dv[2];
-    float reach = 0.35f;    // (further, the arm dragged the shoulder and forearm skin out - 30-40 cm stretched)
-#ifndef __vita__
-    if (getenv("GHV_MICMAX"))
-        reach = (float)atof(getenv("GHV_MICMAX"));
-#endif
-    if (dd < 0.005f * 0.005f || dd > reach * reach) {
-        MICWHY(dd > 0.1f ? "far" : "there");
-        return;                                 // (there already, or the move flings it far: left as it is)
-    }
-    int moved = arm_carry(m, M, side, mic, dv, mic_axis, mic_ang, true, d->stamp);
-    MICWHY(moved ? "up" : "elbow");
-    (void)moved;
 }
 
 // The helpers that follow a bone (World Tour's twist and shoulder helpers: a copy of the bicep, of the forearm, in all
@@ -4391,9 +4821,11 @@ static float facing_turn(const Band3D * m, const float * A, const float * B, flo
     float xx = b[0] * a[0] + b[1] * a[1] + b[2] * a[2], zz = b[8] * a[8] + b[9] * a[9] + b[10] * a[10];
     float xz = b[0] * a[8] + b[1] * a[9] + b[2] * a[10], zx = b[8] * a[0] + b[9] * a[1] + b[10] * a[2];
     float t = atan2f(xz - zx, xx + zz);
-    if (fabsf(t) > 2.4f && t * *was < 0)
-        t += t < 0 ? 6.2831853f : -6.2831853f;
-    *was = t;
+    // (on from where it was: past the back, taken the other way about only while still well behind them, it flipped as
+    // they came round - and the mix with it, most of a turn in a frame)
+    if (*was != 0)
+        t += 6.2831853f * roundf((*was - t) / 6.2831853f);
+    *was = t != 0 ? t : 1e-6f;
     return t;
 }
 
@@ -4413,6 +4845,199 @@ static void turn_pose(const Band3D * m, float (*M)[12], float ang)
         }
         o[3] += p[0], o[11] += p[2];
     }
+}
+
+bool band3d_eases(void)
+{
+#ifdef __vita__
+    return true;
+#else
+    static int v = -1;
+    if (v < 0)
+        v = getenv("GHV_OLDEASE") == NULL;      // tests: drawn toward the new pose, as before
+    return v;
+#endif
+}
+
+// A change of what they're playing - another loop, a bar, a leap, a moment - without a seam. Drawn toward the new pose by a
+// share a frame, half of the way was gone in the first sixtieth of a second: a flick at every change, and where the new
+// one stands somewhere else (a leap's clip starts 60 cm off) the whole body dragged over the floor in a few frames. Now
+// the body goes on as it was moving and settles into the new pose: what's left of the old one (how far off each bone was,
+// and how fast it was going against the new one's own motion) dies away as a spring at rest would have it. Where they
+// stand goes to the foot lock, which takes them home as their feet lift. The frames themselves are followed exactly, as
+// ever: a strike lands on its note
+static void inertia(Band3D * m, const Band3DDraw * d, float (*M)[12], bool noturn)
+{
+    struct Inertia * I = m->ine;
+    const int nb = m->nbones < 256 ? m->nbones : 256, pb = m->anchor_bone[2];
+    const double gap = d->stamp - m->prev_t;
+    const bool drums = strstr(m->name, "drummer") != NULL;
+    if (!m->bcen_ok)
+        bcen_init(m);
+    // where each bone's own flesh is (its matrix's last column isn't: that's where the floor under the bind pose goes to,
+    // thrown about by every lean of the hips - the band was walked back to marks they had never left)
+    float raw[256][3];
+    for (int b = 0; b < nb; b++)
+        xf(M[b], m->bcen[b], raw[b]);
+    if (!m->have_prev || gap < 0 || gap >= 0.2 || !I->have_src) {
+        // (the first pose, a cut, a seek: straight there)
+        memcpy(I->raw[0], raw, sizeof(float) * 3 * (size_t)nb);
+        I->have_raw2 = false;
+        memcpy(I->src, M, sizeof(float) * 12 * (size_t)nb);
+        memcpy(m->prev, M, sizeof(float) * 12 * (size_t)nb);
+        I->have_src = m->have_prev = true;
+        I->on = I->pend = I->have2 = I->fading = false;
+        I->was_ease = d->ease;
+        I->turn = I->turn_v = 0;
+        m->prev_t = d->stamp;
+        return;
+    }
+    float st = (float)(gap * 60);
+    if (st < 1e-3f)                         // (the same instant again: another look at it)
+        st = 0;
+    // two moving poses mixed (a moment coming in or going out) turn corners where they part: followed a little behind
+    const bool fading = d->ease && d->ease_keep > 0.7f && d->ease_keep < 0.75f;
+    // a seam: the frames themselves broke off - a bone not where its last two places were taking it. The hips, the chest or
+    // the head by 4.5 cm in a frame, or most of the body (the hands strike, and strum, that hard on their own)
+    float worst = 0, hands = 0;
+    int jumped = 0;
+    if (st > 0.4f && I->have_raw2 && I->steps > 0.4f)
+        for (int b = 0; b < nb && b < 128; b++) {
+            float q = 0;
+            for (int c = 0; c < 3; c++) {
+                float e = raw[b][c] - I->raw[0][b][c] - (I->raw[0][b][c] - I->raw[1][b][c]) / I->steps * st;
+                q += e * e;
+            }
+            jumped += q > 0.05f * 0.05f;
+            if (b == 1 || b == 4 || b == 6)
+                worst = q > worst ? q : worst;
+            if (b == 9 || b == 10 || b == 13 || b == 14)
+                hands = q > hands ? q : hands;
+        }
+    if (fading) {
+        // (its own easing: a third of the way a frame, from where the last frame had it)
+        float k = 1 - powf(d->ease_keep, st);
+        for (int b = 0; b < nb; b++)
+            for (int q = 0; q < 12; q++)
+                M[b][q] = I->src[b][q] + (M[b][q] - I->src[b][q]) * k;
+    }
+    // (and an arm that breaks off by itself: a singer's strikes nothing, a guitarist's strum is quick)
+    const float arm = drums ? 9 : m->stand_ok > 0 ? 0.055f : 0.085f;
+    const bool seam = worst > 0.045f * 0.045f || jumped * 2 > (nb < 128 ? nb : 128) || hands > arm * arm;
+    // (a leap, a moment, another loop: known before it shows)
+    const bool change = seam || (d->ease && !I->was_ease) || (I->fading && !fading);
+    I->was_ease = d->ease, I->fading = fading;
+    float hip[3], was[3];
+    xf(M[pb], m->bcen[pb], hip);
+    xf(m->prev[pb], m->bcen[pb], was);
+    const float hx = hip[0] - was[0], hz = hip[2] - was[2];
+    if (change && st > 0 && hx * hx + hz * hz < 1.5f * 1.5f) {          // (further: a cut)
+        float anew = 0, turn = noturn ? 0 : facing_turn(m, m->prev[0], M[0], &anew);
+        if (fabsf(turn) > 0.35f) {          // (faced another way: turned round, whole)
+            I->turn = turn, I->turn_v = 0;
+            turn_pose(m, M, -turn);
+        } else
+            I->turn = I->turn_v = 0;
+        // where they stand: left where they are, and taken home by the feet (not off a mic in its stand)
+        float rx = 0, rz = 0;
+        if (d->footlock && m->nbones == 128 && !(m->stand_ok > 0 && m->mic_in_stand)) {
+            xf(M[pb], m->bcen[pb], hip);        // (turned, maybe)
+            rx = was[0] - hip[0], rz = was[2] - hip[2];
+            float nx = m->fl_off[0] + rx, nz = m->fl_off[2] + rz, l = sqrtf(nx * nx + nz * nz), most = 0.55f;
+            if (l > most)
+                nx *= most / l, nz *= most / l;
+            rx = nx - m->fl_off[0], rz = nz - m->fl_off[2];
+            m->fl_off[0] = nx, m->fl_off[2] = nz;
+            m->fl_have[0] = m->fl_have[1] = false;
+        }
+        const bool sung = m->stand_ok > 0;
+        float far = 0, fast = 0;
+        for (int b = 0; b < nb; b++) {
+            float v[12], s2 = 0, p1[3], p2[3];
+            for (int q = 0; q < 12; q++)
+                v[q] = I->have2 && I->steps > 0.3f ? (m->prev[b][q] - I->prev2[b][q]) / I->steps : 0;
+            xf(m->prev[b], m->bcen[b], p1);
+            xf(I->prev2[b], m->bcen[b], p2);
+            for (int c = 0; c < 3 && I->have2 && I->steps > 0.3f; c++)
+                s2 += (p1[c] - p2[c]) * (p1[c] - p2[c]) / (I->steps * I->steps);
+            float cap = s2 > 0.05f * 0.05f ? 0.05f / sqrtf(s2) : 1;     // (3 m a second: a flung hand isn't thrown further)
+            const bool prop = m->still[b] || b >= 128 || (sung && b >= 122 && b <= 124);
+            for (int q = 0; q < 12; q++) {
+                v[q] *= cap;
+                float to = m->prev[b][q] + v[q] * st - (prop ? 0 : q == 3 ? rx : q == 11 ? rz : 0);
+                I->off[b][q] = to - M[b][q];
+                I->vel[b][q] = v[q];
+            }
+            if (!prop && b < 33) {          // (how far the body and its limbs have to go)
+                xf(I->off[b], m->bcen[b], p1);
+                float q = p1[0] * p1[0] + p1[1] * p1[1] + p1[2] * p1[2];
+                far = q > far ? q : far;
+                fast = s2 * cap * cap > fast ? s2 * cap * cap : fast;
+            }
+        }
+        // the further, the longer it takes: as hard a push as a body gives itself (a drum stroke is on its way, quicker)
+        const float push = drums ? 0.05f : 0.011f, most = drums ? 0.6f : 0.26f;
+        float w = fminf(sqrtf(push / fmaxf(sqrtf(far), 0.02f)), push / fmaxf(sqrtf(fast), 0.01f));
+#ifndef __vita__
+        if (getenv("GHV_EASEK"))
+            w *= (float)atof(getenv("GHV_EASEK"));
+#endif
+        I->w = w > most ? most : w < 0.13f ? 0.13f : w;
+        I->on = I->pend = true;
+    } else if (change) {
+        I->on = I->pend = false;
+        I->turn = I->turn_v = 0;
+    } else {
+        if (I->turn != 0) {
+            float j = I->turn_v + I->turn * 0.16f, e = expf(-0.16f * st);
+            I->turn = (I->turn + j * st) * e, I->turn_v = (I->turn_v - j * 0.16f * st) * e;
+            if (fabsf(I->turn) < 0.01f)
+                I->turn = 0;
+            else
+                turn_pose(m, M, -I->turn);
+        }
+        if (I->on && st > 0) {
+            float most = 0;
+            const float w = I->w, e = expf(-w * st);
+            for (int b = 0; b < nb; b++)
+                for (int q = 0; q < 12; q++) {
+                    if (I->pend)            // (how the new one moves, known now: only the difference is left over)
+                        I->vel[b][q] -= (M[b][q] - I->src[b][q]) / st;
+                    float j = I->vel[b][q] + I->off[b][q] * w;
+                    I->off[b][q] = (I->off[b][q] + j * st) * e;
+                    I->vel[b][q] = (I->vel[b][q] - j * w * st) * e;
+                    float a = fabsf(I->off[b][q]) + fabsf(I->vel[b][q]) * 4;
+                    most = a > most ? a : most;
+                }
+            I->pend = false;
+            if (most < 0.0015f)
+                I->on = false;
+        }
+    }
+    memcpy(I->src, M, sizeof(float) * 12 * (size_t)nb);
+    if (st > 0) {
+        memcpy(I->raw[1], I->raw[0], sizeof(I->raw[0]));
+        memcpy(I->raw[0], raw, sizeof(float) * 3 * (size_t)nb);
+        I->have_raw2 = true;
+    }
+    if (I->on)
+        for (int b = 0; b < nb; b++)
+            for (int q = 0; q < 12; q++)
+                M[b][q] += I->off[b][q];
+    if (st > 0) {
+        memcpy(I->prev2, m->prev, sizeof(float) * 12 * (size_t)nb);
+        I->steps = st, I->have2 = true;
+        m->prev_t = d->stamp;
+    }
+    memcpy(m->prev, M, sizeof(float) * 12 * (size_t)nb);
+#ifndef __vita__
+    static int log = -1;
+    if (log < 0)
+        log = getenv("GHV_EASELOG") != NULL;
+    if (log && change)
+        fprintf(stderr, "ease %s t%.3f fa%d seam %d core %.3f hands %.3f of %d, turn %.2f, off %.2f %.2f\n", m->name, d->stamp, d->fa, seam, sqrtf(worst), sqrtf(hands), jumped,
+                I->turn, m->fl_off[0], m->fl_off[2]);
+#endif
 }
 
 static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch * sc)
@@ -4732,11 +5357,14 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
             }
             // in a moment, the elbow out the way the capture's own is (as the strum arm's): the layers' elbow, carried
             // onto the capture's shoulder, could lie near the shoulder-to-hand line and flick side to side
-            float fo[12];
+            float fo[12], ch[12];
             for (int k = 0; k < 12; k++) {
                 fo[k] = BODY(ARM_FOREARM, k);
-                if (w2 > 0)
+                ch[k] = BODY(4, k);
+                if (w2 > 0) {
                     fo[k] = fo[k] * (1 - w2) + BODY2(ARM_FOREARM, k) * w2;
+                    ch[k] = ch[k] * (1 - w2) + BODY2(4, k) * w2;
+                }
             }
             static int fretpole = -1;
 #ifndef __vita__
@@ -4758,7 +5386,7 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
                     fprintf(stderr, "stage1 %s t%.3f %.3f %.3f %.3f\n", m->name, d->stamp, q[3], q[7], q[11]);
             }
 #endif
-            arm_attach(m, LS, bi, hd->own_w && fretpole ? fo : NULL);
+            arm_attach(m, LS, bi, hd->own_w && fretpole ? fo : NULL, ch, d->stamp);
 #ifndef __vita__
             if (getenv("GHV_FRETSTAGE") && gbn >= 0) {
                 float Cg[12], w0[3], P[12] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0}, q[12];
@@ -4817,6 +5445,13 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
     }
     if (turn != 0)
         turn_pose(m, M, turn * wb);
+#ifndef __vita__
+    static int turnlog = -1;
+    if (turnlog < 0)
+        turnlog = getenv("GHV_TURNLOG") != NULL;
+    if (turnlog && d->live)                 // tests: how far about the moment faces from the loop, and its share
+        fprintf(stderr, "turn %s t%.3f turn %.3f wb %.2f w2 %.2f\n", m->name, d->stamp, turn, wb, w2);
+#endif
     // the arm helpers' place on their arm bones as the clip has them (before any reach, lift or IK moves the arm):
     // put back on the moved arm after all posing (helpers_follow)
     float hrel[8][12];
@@ -5146,7 +5781,7 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
                     continue;
                 float dv[3] = {g[0] * w, g[1] * w, g[2] * w};
                 static const float none[3] = {0, 1, 0};
-                arm_carry(m, M, h, q, dv, none, 0, false, d->stamp);
+                arm_carry(m, M, h, q, dv, none, 0, false, d->stamp, &m->grab_ease[h], true);
             }
         }
 #ifndef __vita__
@@ -5258,7 +5893,9 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
             p[r] = R[r * 4] * a[0] + R[r * 4 + 1] * a[1] + R[r * 4 + 2] * a[2] + R[r * 4 + 3];
         upper_life(M, m->nbones, m->still, p, d->body_yaw, d->body_roll, d->body_bob);
     }
-    {
+    if (band3d_eases() && (m->ine || (m->ine = calloc(1, sizeof(*m->ine))) != NULL))
+        inertia(m, d, M, noturn != 0);
+    else {
         // eased: every bone half way to its new place each frame (about 30 ms behind: a strike still lands), and where
         // they stand on the floor much more slowly, so a loop that starts somewhere else is walked to, not jumped to
         double gap = d->stamp - m->prev_t;
@@ -5510,6 +6147,61 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
         }
 #endif
     }
+    // the feet on the floor, where they came down (not the drummer's: he sits, his feet on the pedals)
+    static int nolegs = -1;
+#ifndef __vita__
+    if (nolegs < 0)
+        nolegs = getenv("GHV_NOLEGS") != NULL;          // tests: the body shifted against its feet's slide, as before
+#else
+    nolegs = 0;
+#endif
+    if (!nolegs && m->nbones >= 128) {
+        if (!m->legs_ok) {
+            if (!m->bcen_ok)
+                bcen_init(m);
+            feet_init(m);
+            if (m->legs_ok > 0 && d->footlock)
+                m->fl_dy = -m->stands;
+        }
+        if (m->legs_ok > 0)
+            feet_plant(m, M, d->stamp, d->footlock);
+    }
+    const bool legs = d->footlock && !nolegs && m->legs_ok > 0;
+#ifndef __vita__
+    {
+        // tests: how far the point of each sole that's on the floor moved since the last pose (GHV_SOLELOG)
+        static int sl = -1;
+        if (sl < 0)
+            sl = getenv("GHV_SOLELOG") != NULL;
+        if (sl && m->nbones == 128) {
+            static struct { const Band3D * m; double t; float p[2][5][3]; } was[8];
+            int w = 0;
+            while (w < 7 && was[w].m && was[w].m != m)
+                w++;
+            if (!m->legs_ok)
+                feet_init(m);
+            if (m->legs_ok > 0) {
+                float now[2][5][3];
+                const double gap = was[w].m == m ? d->stamp - was[w].t : -1;
+                char ln[200];
+                int n = snprintf(ln, sizeof(ln), "sole %s t%.4f gap %.4f", m->name, d->stamp, gap);
+                for (int k = 0; k < 2; k++) {
+                    int by = 0;
+                    for (int i = 0; i < m->sole_n[k]; i++) {
+                        xf(M[m->sole_b[k][i]], m->sole[k][i], now[k][i]);
+                        now[k][i][0] += m->fl_off[0], now[k][i][1] += m->fl_dy, now[k][i][2] += m->fl_off[2];
+                        by = now[k][i][1] < now[k][by][1] ? i : by;
+                    }
+                    n += snprintf(ln + n, sizeof(ln) - (size_t)n, " %.4f %.4f %.4f", now[k][by][1], was[w].p[k][by][1],
+                                  hypotf(now[k][by][0] - was[w].p[k][by][0], now[k][by][2] - was[w].p[k][by][2]));
+                }
+                fprintf(stderr, "%s\n", ln);
+                was[w].m = m, was[w].t = d->stamp;
+                memcpy(was[w].p, now, sizeof(now));
+            }
+        }
+    }
+#endif
     // the light and the camera's line of sight, brought into the model's space (the light's a frame late with the
     // rest of the pose: nothing anyone sees)
     float mv[16], CW[3][3];
@@ -5716,13 +6408,14 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
             if (!m->bcen_ok)
                 bcen_init(m);
             static const int jb[10] = {1, 6, 8, 9, 10, 12, 13, 14, 112, 4};
-            fprintf(stderr, "jit %s t%.4f fa%d", m->name, d->stamp, d->fa);
+            char jb_[400];              // (one write a line: three threads pose)
+            int jn = snprintf(jb_, sizeof(jb_), "jit %s t%.4f fa%d", m->name, d->stamp, d->fa);
             for (int i = 0; i < 10; i++) {
                 float q[3];
                 xf(M[jb[i]], m->bcen[jb[i]], q);
-                fprintf(stderr, " %.4f %.4f %.4f", q[0], q[1], q[2]);
+                jn += snprintf(jb_ + jn, sizeof(jb_) - (size_t)jn, " %.4f %.4f %.4f", q[0] + m->fl_off[0], q[1] + m->fl_dy, q[2] + m->fl_off[2]);    // (as it's shown)
             }
-            fputc('\n', stderr);
+            fprintf(stderr, "%s\n", jb_);
         }
     }
 #endif
@@ -5967,11 +6660,12 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
             // Off the floor longer than any jump: a World Tour capture made standing on a riser or a wedge that isn't
             // in this venue (the bassist 1.4 m up in the air for six seconds - the user: "the guy started floating").
             // The body eased down till the feet touch, and back as the capture comes down itself
-            float want = 0;
-            if (fl_lo < 1e8f && fl_lo > 0.05f) {
+            const float level = legs ? -m->stands : 0;      // (a heel's height: its loops stand that far in the floor)
+            float want = level;
+            if (fl_lo < 1e8f && fl_lo + level > 0.05f) {
                 if (m->fl_up == 0)
                     m->fl_up = d->stamp;
-                if (d->stamp - m->fl_up > 0.7 || fl_lo > 0.6f)     // (higher than a jump lifts the pose: at once)
+                if (d->stamp - m->fl_up > 0.7 || fl_lo + level > 0.6f)     // (higher than a jump lifts the pose: at once)
                     want = -fl_lo;
             } else
                 m->fl_up = 0;
@@ -5989,8 +6683,10 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
         // a planted foot no longer creeps home (0.5% a frame was a 1 mm glide every frame at 20 cm) unless the shift is
         // past 25 cm; the way home is taken while a foot is lifted; 40 cm at most (the bassist sat at the old 25 cm
         // limit a third of the song, his feet sliding with the capture)
-        const float fl_max = fl_halves ? 0.25f : 0.40f;
-        if (planted) {
+        const float fl_max = legs ? 1 : fl_halves ? 0.25f : 0.40f;
+        if (legs)
+            ;                               // (feet_plant has it)
+        else if (planted) {
             m->fl_off[0] -= dsum[0] / planted;
             m->fl_off[2] -= dsum[1] / planted;
             float q = m->fl_off[0] * m->fl_off[0] + m->fl_off[2] * m->fl_off[2];
@@ -6005,6 +6701,7 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
         }
         // this pose's shift on (put on as they were written it was a pose late: the feet slid as before)
         const float ox = m->fl_off[0], oz = m->fl_off[2], oy = m->fl_dy;
+        const float pole = legs && m->stand_ok > 0 ? -m->stands : 0;    // (a singer in heels: the stand set that much higher)
         if (ox != 0 || oz != 0 || oy != 0) {
             float * pv = m->pose[buf];
             for (int pi = 0; pi < mesh->nparts; pi++) {
@@ -6012,8 +6709,11 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
                 for (int i = 0; i < p->vc; i++, pv += 3) {
                     // don't drag the stage props (mic stand, drum kit) with the foot-lock shift
                     int b = p->v[i].j[0];
-                    if (b >= 128 || (b >= 0 && b < 256 && m->still[b]) || (m->stand_ok > 0 && b >= 122 && b <= (m->mic_in_stand ? 125 : 124)))
+                    if (b >= 128 || (b >= 0 && b < 256 && m->still[b]) || (m->stand_ok > 0 && b >= 122 && b <= (m->mic_in_stand ? 125 : 124))) {
+                        if (b >= 123 && b <= 125)
+                            pv[1] += pole;
                         continue;
+                    }
                     pv[0] += ox;
                     pv[1] += oy;
                     pv[2] += oz;
@@ -8427,6 +9127,7 @@ void band3d_song(Band3D * m, const char * rocker, const char * song)
         m->layer[0] = lay;
     }
     m->have_prev = false;
+    m->legs_ok = 0;                 // (where these frames stand)
 #ifndef __vita__
     if (getenv("GHV_LOOPDUMP") && strstr(rocker, getenv("GHV_LOOPDUMP")) && m->nbones > 112)
         for (int f = 0; f < m->nframes; f++) {

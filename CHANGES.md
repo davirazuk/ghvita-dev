@@ -2,6 +2,20 @@
 
 Every change to the standalone game and to the port workspace is listed here, newest first.
 
+## 2026-12-22 — The band moves like people: feet on the floor, no jumps from one move to the next
+Measured over four songs and twelve players, before and after with the same moves:
+- **Feet.** World Tour's clips don't pose the feet: where each is to be, and how it's turned, is in two bones of its own, and the leg is bent to
+  reach it. Those were never read: shoes were stuck to the shins, slid over the floor and stood up to 9 cm in it. The feet go where they're meant to
+  now, and one that comes down stays where it came down, the leg bending while the body moves over it (band3d.c feet_plant). A planted sole slid 7.7 m
+  a minute, now 3.1; it stood 2 to 9 cm under the floor, now on it. The drummers' feet rest on their pedals.
+- **From one move to the next** (a loop, a leap, a moment of World Tour's) the body goes on as it was moving and settles into the new one (inertia()).
+  It used to be drawn half way there in the first sixtieth of a second, and dragged over the floor to where the new move stands. Jolts: 2.1 a minute
+  a player, now 0.4.
+- "Where they stand" was read off the wrong number (it moves when the hips lean), so the band was walked back to marks they had never left.
+- The singer's arm no longer flicks when the mic is just at the edge of the hand; a guitarist's elbow no longer flips from side to side when the arm
+  is nearly straight (11 jolts a minute for Midori, now 1.5); a turn past the back no longer spins the player round.
+- A singer in heels has the mic stand that much higher.
+
 ## 2026-12-22 — The rockers in World Tour's own colours
 World Tour paints a rocker with two things: a picture, and a material that says what to do with it. The importer read the pictures alone, so half the
 band was white, grey or pale. The materials' numbers are in the game now (src/band_mats.inc, made by tools/wt_mats.py from the player's own disc:
