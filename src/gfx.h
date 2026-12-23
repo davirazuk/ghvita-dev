@@ -23,6 +23,7 @@ typedef struct {
     int w, h;
     long long bytes;            // its share of graphics memory (gfx_tex_bytes)
     bool flip_v;                // its first row is its bottom (a picture drawn into: sprite_whole turns it up)
+    unsigned int fbo;           // the Vita: what it's drawn into through (gfx_target_begin)
 } Tex;
 
 // a region of a texture (an atlas entry); w and h in pixels
@@ -84,6 +85,7 @@ Sprite sprite_whole(Tex * t);
 Tex * gfx_target_new(int w, int h);     // w, h powers of two
 bool gfx_target_begin(Tex * t);         // then gfx_2d, the 3D, ... as for the screen
 void gfx_target_end(Tex * t);
+void gfx_target_done(Tex * t);           // it won't be drawn into again (a picture made once)
 void gfx_tex_flip(bool on);             // a target's picture drawn the right way up (texture v turned over)
 void gfx_begin(float r, float g, float b);
 void gfx_end(void);

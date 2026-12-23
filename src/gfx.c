@@ -1750,6 +1750,27 @@ Tex * tex_load_paletted(const char * path, int flags)
 #endif
 }
 
+// A picture drawn into has a framebuffer of its own on the Vita, kept for the next time: three at most, the last ones drawn into (each has a
+// depth buffer and the GPU's own memory with it). One that won't be drawn into again lets go of its own
+#ifdef __vita__
+static Tex * held[3];                   // the last drawn into first
+#endif
+void gfx_target_done(Tex * t)
+{
+#ifdef __vita__
+    for (int i = 0; i < 3 && t; i++)
+        if (held[i] == t) {
+            memmove(&held[i], &held[i + 1], (size_t)(2 - i) * sizeof(held[0]));
+            held[2] = NULL;
+            glDeleteFramebuffers(1, &t->fbo);
+            t->fbo = 0;
+            return;
+        }
+#else
+    (void)t;
+#endif
+}
+
 void tex_free(Tex * t)
 {
     if (!t)
@@ -1757,6 +1778,7 @@ void tex_free(Tex * t)
     gfx_flush();
     if (current_tex == t)
         current_tex = NULL;
+    gfx_target_done(t);
     glDeleteTextures(1, &t->id);
     tex_bytes -= t->bytes;
     free(t);
@@ -1776,9 +1798,6 @@ Sprite sprite_whole(Tex * t)
 // draw it in the screen's corner first and copy it in (OpenGL 1.1 and ES 1.1 both have the copy), the frame drawn over
 static bool tgt_on;
 static int tgt_w, tgt_h;
-#ifdef __vita__
-static GLuint tgt_fbo, tgt_fbo_tex;
-#endif
 
 static void pic_view(int * vx, int * vy, int * vw, int * vh, int * fw, int * fh)
 {
@@ -1877,13 +1896,21 @@ bool gfx_target_begin(Tex * t)
         return false;
     gfx_flush();
 #ifdef __vita__
-    if (!tgt_fbo)
-        glGenFramebuffers(1, &tgt_fbo);
-    glBindFramebuffer(GL_FRAMEBUFFER, tgt_fbo);
-    if (tgt_fbo_tex != t->id) {
-        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, t->id, 0);
-        tgt_fbo_tex = t->id;
+    // (each picture its own. One for them all had its picture changed whenever the big screen and the glow took turns, and vitaGL makes the
+    // GPU's side of it, and a depth buffer, afresh each time: seven milliseconds, five times a second, in every venue with a screen)
+    const bool made = !t->fbo;
+    if (made) {
+        gfx_target_done(held[2]);
+        glGenFramebuffers(1, &t->fbo);
     }
+    int at = 0;
+    while (at < 2 && held[at] != t)
+        at++;
+    memmove(&held[1], &held[0], (size_t)at * sizeof(held[0]));
+    held[0] = t;
+    glBindFramebuffer(GL_FRAMEBUFFER, t->fbo);
+    if (made)
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, t->id, 0);
 #endif
     tgt_on = true;
     tgt_w = t->w, tgt_h = t->h;

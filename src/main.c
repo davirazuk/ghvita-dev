@@ -1994,6 +1994,7 @@ static bool wt_stage_draw_at(bool deeper)
                 gfx_rect(0, 0, SCREEN_W, SCREEN_H, RGBA(0, 0, 0, 255));
                 wt_stage_render(k != 0);
                 gfx_target_end(t);
+                gfx_target_done(t);
                 gfx_2d();
                 snap[k] = t;
             } else {
@@ -11041,6 +11042,7 @@ static void news_screen(void)
         "The singer, the guitarist and the bassist really perform: World Tour's full captures instead of a two-second loop, nodding exactly on your song's beat.",
         "A new stage: the Tool venue. The band plays on a clockwork floor inside a tunnel of carved faces, with a giant eye watching from behind the drums.",
         "Vita: a crash some songs had since build 1169, seconds to a minute in, is fixed. Please update.",
+        "Vita: much smoother at the Metalfest and every venue with a big screen: its live picture made a stutter five times a second.",
         "Stutters are let go of sooner: a scene too heavy drops its extras within a third of a second, and doesn't try them again and again.",
         "The singer sings your song's words: the mic's at their mouth for every line, and they play to the crowd when there's nothing to sing.",
         "Fire looks like fire: the castle's great bonfire and torches have real flames, and the stage's flame jets no longer burn a white hole in the picture.",

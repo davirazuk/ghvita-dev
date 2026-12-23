@@ -3325,8 +3325,11 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
 - BONE(s, "name") instead of ske_bone in anything done every frame.
 - extras_judge (game.c) decides vita_lite from half-second windows. Change it only against made-up songs (a small C file with the function cut out of game.c, a cost per
   level and time): count the seconds of late frames, not only where it ends up. A one-off burst (shaders at a song's start) must come back to level 0 within 15 s.
+- vitaGL: glFramebufferTexture2D on a framebuffer that had another picture makes a new render target and depth buffer (8 ms on the emulator). One framebuffer a picture
+  (Tex.fbo, gfx_target_begin). Time a whole pass by its pieces with plat_now_us in a test build before blaming what it draws: the drawing was 1.5 of its 9.6 ms.
 - NEVER glBufferSubData A BUFFER WHOSE ADDRESS IS HELD (gfx_vbo_at): vitaGL gives a buffer drawn within the last 4 frames new memory on an update, and frees the old. The
-  pose worker wrote on at the old address: heap corruption, crash in the "vitaGL Garbage" thread (builds 1169-1171). pose_stream memcpys into them. HOW IT WAS FOUND: several
+  (It takes a venue with a big screen: its picture draws the band before the frame's own, a pose handed over in each, so five buffers go round in three frames.) The
+  pose worker wrote on at the old address: heap corruption, crash in the "vitaGL Garbage" thread (builds 1169-1172). pose_stream memcpys into them. HOW IT WAS FOUND: several
   emulated cards at once running the same script, and 64-byte seals after each buffer (test builds have them always now: pose_seals; `tools/vita_emu.sh hunt SONG
   "VENUE VENUE.."` runs it, and says CRASHED or SEALS). Run it before a release that touches drawing, posing or loading. ONE clean run proves nothing for memory bugs: run at least four, in several venues.
 - THE SINGER AND THE WORDS: sing_plan_make (game.c) is a cheapest path over (song bar, performance bar): disc_show_mic says how far the mic is, beat by beat (joint to

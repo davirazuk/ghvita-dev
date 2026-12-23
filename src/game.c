@@ -1047,6 +1047,7 @@ static int venue_pictures(const char * zone)
                 band3d_end();
                 gfx_2d();
                 gfx_target_end(*t);
+                gfx_target_done(*t);
             }
             memcpy(pic_marks[n], mk, sizeof(mk));
             pic_n++;
@@ -16358,6 +16359,7 @@ typedef struct {
     int level, good, wait;          // half seconds kept to; how many it takes
     int left[LITE_MAX + 1];         // how many times each had to be left
     bool eased;                     // just let go of something: half a second to see what it did, before more
+    int was;                        // how many came late in the half second before (one every twelfth frame is five a second, two or three in each)
 } Extras;
 
 static bool extras_quick(const Extras * e, long long sum, int n, int late, long long tgt)
@@ -16367,9 +16369,11 @@ static bool extras_quick(const Extras * e, long long sum, int n, int late, long 
 
 static void extras_judge(Extras * e, long long avg, int n, int late, long long tgt, int most)
 {
+    const int both = late + e->was;
     e->eased = false;
-    if (avg > tgt * 105 / 100 && (late >= 5 || (late >= 3 && avg > tgt * 138 / 100))) {
-        e->good = 0;
+    e->was = late;
+    if (avg > tgt * 105 / 100 && (both >= 5 || (late >= 3 && avg > tgt * 138 / 100))) {
+        e->good = e->was = 0;
         if (e->level < most) {
             const int times = ++e->left[e->level];
             e->wait = times >= 3 ? 48 : times == 2 ? 24 : 12;
@@ -16428,7 +16432,7 @@ static void draw_frame(void)
                 ex.left[k] = ex.left[k] >= 3 && !strcmp(was, G.venue_zone) ? 2 : 0;
             snprintf(was, sizeof(was), "%s", G.venue_zone);
             fresh = true;
-            vita_lite = 0, sum_us = 0, n = 0, late = 0, crawl = 0, ex.level = ex.good = ex.wait = 0, ex.eased = false;
+            vita_lite = 0, sum_us = 0, n = 0, late = 0, crawl = 0, ex.level = ex.good = ex.wait = ex.was = 0, ex.eased = false;
         }
         else if (last_us && now - last_us < 1000000 && !G.paused) {
             // Frames up to a second count (a gap over one pauses the song: main.c). They counted only under 200 ms, so
