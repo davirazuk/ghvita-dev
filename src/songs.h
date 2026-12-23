@@ -131,7 +131,7 @@ typedef struct {
     bool metronome;         // practice ticks along with the beat
     int song_speed;         // the song's speed in %, outside practice (below 100 the run isn't saved)
     bool light_fx;          // the lighter look: no ring, glitter, smoke, backlight or crowd flashes (for a steady frame rate)
-    int hit_window;         // 0 normal (85 ms), 1 strict (70), 2 lenient (110), 3 pro (55), 4 GH3 (116 early, 100 late)
+    int hit_window;         // 4 GH3 (116 early, 100 late; the default), 0 normal (85 ms), 1 strict (70), 2 lenient (110), 3 pro (55)
     int rival;              // battle: the rival's skill, 0 easy 1 normal 2 hard 3 brutal
     bool vanish;            // notes vanish before they reach the strikeline
     bool no_miss_sound;

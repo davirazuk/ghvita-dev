@@ -70,7 +70,7 @@ static int mp_go;                   // the main menu's ONLINE submenu: 1 host a 
 static void mp_round_over(void);
 enum { S_TITLE, S_MAIN, S_TOUR, S_SONGS, S_SELECT, S_PRACTICE, S_PLAY, S_PAUSE, S_RESUME, S_RESULTS, S_OPTIONS, S_CALIBRATE, S_EMPTY,
        S_DOWNLOAD, S_UPDATE, S_CAREER, S_NEWS, S_PLAYERS, S_PLAYER_EDIT, S_FACEOFF, S_GIGDONE, S_REPLAYS, S_ROCKERS, S_MULTI,
-       S_MLOBBY, S_MSHARE, S_CONTROLLERS, S_KEYMAP, S_DUO, S_ROGUE };
+       S_MLOBBY, S_MSHARE, S_CONTROLLERS, S_KEYMAP, S_ROGUE };
 
 static int screen = S_TITLE;
 static double now_s, screen_t;
@@ -4927,6 +4927,18 @@ static int lobby_members(int r, const char ** out, int max)
     return n;
 }
 
+// how a free seat is taken: its device by name, and its button
+static const char * join_words(int seat)
+{
+    static char t[96];
+    const char * n = plat_seat_name(seat);
+    if (!strcmp(n, "the keyboard"))
+        snprintf(t, sizeof(t), "Keyboard: %s to join", plat_key_name(cfg.key_sc[KM_CROSS]));
+    else
+        snprintf(t, sizeof(t), "%s", strstr(n, "PS") || strstr(n, "DualS") || strstr(n, "Sony") || strstr(n, "Wireless Controller") ? "Press X to join" : "Press A to join");
+    return t;
+}
+
 static void lobby_pick_member(int k)
 {
     const char * m[256];
@@ -6000,9 +6012,9 @@ static void draw_select(const Song * s, bool loading)
             snprintf(t, sizeof(t), "%s  -  %s", who, duo_mode == 2 ? "co-op" : duo_mode == 1 ? "battle" : "versus");
             font_draw_fit(res.ui, t, x + 50, slot_y + 21, 13, slot_w - 58, STC_INFO, ALIGN_LEFT);
         } else {
-            bool can = !tour_on && !rogue_on && plat_player_count() > k;
+            bool can = !tour_on && !rogue_on && plat_seat_there(k);
             float pulse = 0.55f + 0.45f * (0.5f + 0.5f * sinf((float)now_s * 2.5f + k));
-            font_draw_fit(res.ui, can ? "Press A / X to join" : tour_on || rogue_on ? "Solo on a tour" : "Plug in a controller to join",
+            font_draw_fit(res.ui, can ? join_words(k) : tour_on || rogue_on ? "Solo on a tour" : "Plug in a controller to join",
                           x + slot_w / 2, slot_y + 12, can ? 16 : 14, slot_w - 20,
                           can ? RGBA(230, 232, 240, (int)(255 * pulse)) : RGBA(120, 126, 140, 255), ALIGN_CENTER);
         }
@@ -6033,11 +6045,11 @@ static void draw_select(const Song * s, bool loading)
                           slot_w - 60, RGBA(255, 230, 200, 255), ALIGN_LEFT);
         } else {
             // free: how to take it (a controller of its own; the band isn't on a Tour)
-            bool can = !tour_on && !rogue_on && plat_player_count() > k;     // (a seat: the keyboard's counts too)
+            bool can = !tour_on && !rogue_on && plat_seat_there(k);          // (a seat: the keyboard's counts too)
             gfx_card(x, slot_y, slot_w, slot_h, 8, RGBA(20, 20, 26, 170), RGBA(10, 10, 14, 170), RGBA(255, 255, 255, can ? 60 : 30));
             if (can) {
                 float pulse = 0.7f + 0.3f * sinf((float)now_s * 3 + k);
-                font_draw_fit(res.ui, "Press A / X to join", x + slot_w / 2, slot_y + 11, 17, slot_w - 20,
+                font_draw_fit(res.ui, join_words(k), x + slot_w / 2, slot_y + 11, 17, slot_w - 20,
                               RGBA(230, 230, 240, (int)(255 * pulse)), ALIGN_CENTER);
             } else
                 font_draw_fit(res.ui, tour_on || rogue_on ? "Solo on a tour" : "Plug in a controller to join", x + slot_w / 2, slot_y + 12,
@@ -6633,7 +6645,7 @@ static void lobby_joins(const Song * s)
                 bool first = true;
                 for (int k = 1; k < 4; k++)
                     first &= !lobby_join[k].in;
-                lobby_join[p].in = true, lobby_join[p].part = pick, lobby_join[p].diff = sel_diff;
+                lobby_join[p].in = true, lobby_join[p].part = pick, lobby_join[p].diff = nearest_diff(pick, sel_diff);
                 if (first)
                     duo_mode = 2;               // (a band: co-op, Guitar Hero's)
                 snprintf(t, sizeof(t), "Player %d joined", p + 1);
@@ -6655,10 +6667,16 @@ static void lobby_joins(const Song * s)
                 if (parts[k] == lobby_join[p].part)
                     at = k;
             lobby_join[p].part = parts[(at + (hit & BTN_UP ? np - 1 : 1)) % np];
+            lobby_join[p].diff = nearest_diff(lobby_join[p].part, lobby_join[p].diff);
             ui_sound(SND_UI_MOVE);
         }
         if (hit & (BTN_LEFT | BTN_RIGHT)) {
-            lobby_join[p].diff = (lobby_join[p].diff + (hit & BTN_LEFT ? 3 : 1)) % 4;
+            // (to the next one this part is charted at: it went to ones the song hasn't)
+            for (int k = 0; k < 4; k++) {
+                lobby_join[p].diff = (lobby_join[p].diff + (hit & BTN_LEFT ? 3 : 1)) % 4;
+                if (sel_diffs[lobby_join[p].part] & (1 << lobby_join[p].diff))
+                    break;
+            }
             ui_sound(SND_UI_MOVE);
         }
         if (hit & BTN_TRIANGLE) {
@@ -6692,6 +6710,12 @@ static bool lobby_band_arm(void)
         n += lobby_join[k].in;
     if (!n)
         return false;
+    // (the song's players are who joined, in order, wherever they sit: 1, 2 and 4 are its three. A seat nobody joined from is player 1's too)
+    int8_t who[4] = {0, 0, 0, 0};
+    for (int k = 1, at = 1; k < 4; k++)
+        if (lobby_join[k].in)
+            who[k] = (int8_t)at++;
+    plat_seats_play(who);
     int first = lobby_join[1].in ? 1 : lobby_join[2].in ? 2 : 3;
     duo_part = lobby_join[first].part, duo_diff = lobby_join[first].diff;
     duo_count = n + 1;
@@ -11599,15 +11623,15 @@ static void duo_begin(void)
         return;
     }
     if (quad_armed) {
-        // Quad/three-player lobby: keep one stable controller seat per extra player. Do not silently renumber
-        // joined slots when SDL has controllers connected in a different order.
-        plat_players(4);
         static const int more0[] = {PART_BASS, PART_DRUMS};
         int more[2] = {more0[0], more0[1]}, mdiff[2] = {duo_diff, duo_diff}, nmore = 2;
-        if (lobby_join[1].in) {
-            // (from the lobby: the third and fourth who joined, their own parts and difficulties)
+        int first = 0;
+        for (int k = 3; k > 0; k--)
+            first = lobby_join[k].in ? k : first;
+        if (first) {
+            // (from the lobby: whoever else joined, their own parts and difficulties)
             nmore = 0;
-            for (int k = 2; k < 4; k++)
+            for (int k = first + 1; k < 4; k++)
                 if (lobby_join[k].in)
                     more[nmore] = lobby_join[k].part, mdiff[nmore++] = lobby_join[k].diff;
         }
@@ -11620,102 +11644,6 @@ static void duo_begin(void)
                 say(k ? "Player 4 has nothing to play in this song" : "Player 3 has nothing to play in this song");
         }
     }
-}
-
-static void duo_screen(void)
-{
-    enum { D_COUNT, D_MODE, D_PART, D_DIFF, D_GO, D_ROWS };
-    static const int parts[] = {PART_GUITAR, PART_BASS, PART_DRUMS, PART_RHYTHM, PART_KEYS, PART_COOP};
-    static int row;
-    int ctrls = plat_player_devices();
-    if (repeat & BTN_UP) {
-        row = (row + D_ROWS - 1) % D_ROWS;
-        ui_sound(SND_UI_MOVE);
-    }
-    if (repeat & BTN_DOWN) {
-        row = (row + 1) % D_ROWS;
-        ui_sound(SND_UI_MOVE);
-    }
-    int lr = (repeat & BTN_RIGHT ? 1 : 0) - (repeat & BTN_LEFT ? 1 : 0);
-    if ((pressed & BTN_CROSS) && row < D_GO)
-        lr = 1;
-    if (lr) {
-        ui_sound(SND_UI_MOVE);
-        if (row == D_COUNT)
-            duo_count = duo_count == 2 ? 3 : duo_count == 3 ? 4 : 2;
-        else if (row == D_MODE)
-            duo_mode = lr > 0 ? (duo_mode == 2 ? 0 : duo_mode == 0 ? 1 : 2) : (duo_mode == 2 ? 1 : duo_mode == 1 ? 0 : 2);
-        else if (row == D_PART) {
-            int at = 0;
-            for (int i = 0; i < 6; i++)
-                if (parts[i] == duo_part)
-                    at = i;
-            duo_part = parts[(at + lr + 6) % 6];
-        } else if (row == D_DIFF)
-            duo_diff = (duo_diff + lr + 4) % 4;
-    }
-    if ((pressed & BTN_CROSS) && row == D_GO) {
-        if (ctrls < duo_count - 1) {
-            ui_sound(SND_UI_BACK);
-            int missing = duo_count - 1 - ctrls;
-            char msg[160];
-            snprintf(msg, sizeof(msg), missing == 1 ? "Player %d needs a controller or guitar first" : "Players %d and beyond need controllers or guitars first",
-                     2 + ctrls);
-            say(msg);
-        } else {
-            ui_sound(SND_UI_SELECT);
-            duo_armed = true; quad_armed = duo_count >= 3;
-            go(songs_count() ? S_SONGS : S_EMPTY);
-            return;
-        }
-    }
-    if (pressed & BTN_CIRCLE) {
-        ui_sound(SND_UI_BACK);
-        duo_armed = quad_armed = false;
-        go(S_MULTI);
-        return;
-    }
-    menu_music();
-    gfx_begin(0, 0, 0);
-    gfx_2d();
-    menu_back(WHITE);
-    banner("PLAY TOGETHER ON THIS DEVICE");
-    panel(40, 104, 500, 300);
-    const char * labels[D_ROWS] = {"Players", "How", "Player 2 plays", "Player 2's difficulty", "PICK THE SONG"};
-    for (int i = 0; i < D_ROWS; i++) {
-        float y = 122 + i * 62;
-        bool on = i == row;
-        if (on)
-            select_bar(48, y - 4, 484, 54, WHITE);
-        tap_pick(48, y - 4, 484, 54, i - row);
-        font_draw(res.ui, labels[i], 66, y + 8, 24, on ? RGBA(255, 230, 150, 255) : RGBA(225, 215, 200, 255), ALIGN_LEFT);
-        char v[48] = "";
-        if (i == D_COUNT)
-            snprintf(v, sizeof(v), "< %d players >", duo_count);
-        else if (i == D_MODE)
-            snprintf(v, sizeof(v), "< %s >", duo_mode == 2 ? "Co-op (a band)" : duo_mode == 1 ? "Battle" : "Versus");
-        else if (i == D_PART)
-            snprintf(v, sizeof(v), "< %s >", part_name(duo_part));
-        else if (i == D_DIFF)
-            snprintf(v, sizeof(v), "< %s >", diff_name(duo_diff));
-        font_draw_fit(res.ui, v, 516, y + 8, 24, 250, WHITE, ALIGN_RIGHT);
-    }
-    panel(560, 104, 360, 300);
-    char t[200];
-    float y = 120;
-    y += draw_wrapped(duo_mode == 2 ? "Co-op: one band, one Rock meter between you (you fail together), one Star Power bar (either one's phrases fill it, either one sets it off for both), the scores added up."
-                      : duo_mode == 1 ? "Battle: Star Power phrases become attacks - Star Power throws them at the other player (lefty flip, blackout, a broken string...). Empty their meter to win; both standing at the end, the higher score wins."
-                                    : "Versus: two highways side by side, the higher score wins; nobody fails out.",
-                      578, y, 18, 324, 6, RGBA(225, 225, 230, 255)) + 12;
-    snprintf(t, sizeof(t), "Player 1: this device's own buttons, keyboard or screen%s. Player 2: %s.",
-             ctrls >= 2 ? " (or the first controller)" : "",
-             ctrls >= 1 ? plat_ctrl_name(ctrls >= 2 ? 1 : 0) : "plug in a controller or a guitar");
-    draw_wrapped(t, 578, y, 18, 324, 6, ctrls >= 1 ? RGBA(255, 236, 190, 255) : RGBA(255, 160, 140, 255));
-    draw_wrapped("Next: the song, and Player 1's part and difficulty, as for one player.", 60, 420, 18, 840, 2, RGBA(200, 200, 210, 255));
-    static const char * help[] = {"btn_up", "Choose", "btn_left", "Change", "btn_cross", "OK", "btn_circle", "Back"};
-    help_bar(help, 8);
-    draw_toast();
-    gfx_end();
 }
 
 static void multi_screen(void)
@@ -12935,7 +12863,6 @@ static void run_screen(void)
     case S_MULTI: multi_screen(); break;
     case S_MLOBBY: lobby_screen(); break;
     case S_MSHARE: share_screen(); break;
-    case S_DUO: duo_screen(); break;
     case S_CONTROLLERS: controllers_screen(); break;
     case S_KEYMAP: keymap_screen(); break;
     case S_PLAY: play_screen(); break;
@@ -13093,7 +13020,7 @@ int main(void)
             game_set_autoplay(autoplay);
             int dp, dd, dm;
             if (getenv("GHV_DUO") && sscanf(getenv("GHV_DUO"), "%d %d %d", &dp, &dd, &dm) == 3) {
-                plat_players(2);            // tests: a second player on this device (part, difficulty, mode)
+                plat_seats_open(true);      // tests: a second player on this device (part, difficulty, mode)
                 duo_mode = dm == 2 ? 2 : dm == 1 ? 1 : 0;
                 duo_armed = game_duo_start(dp, dd, dm); quad_armed = false;
                 if (getenv("GHV_DUO_HUMAN"))
@@ -13104,7 +13031,6 @@ int main(void)
                     int got = sscanf(getenv("GHV_DUO_MORE"), "%d %d %d %d", &mp[0], &md[0], &mp[1], &md[1]);
                     for (int k = 0; k < got / 2; k++)
                         if (mp[k] >= 0 && game_duo_add(mp[k], md[k]))
-                            plat_players(3 + k);
                     game_duo_autoplay(!getenv("GHV_DUO_HUMAN"));
                 }
             }
@@ -13167,23 +13093,15 @@ int main(void)
                 plat_log("input: last %d (controllers %d), touch pads %d", was = plat_input_last(), plat_ctrl_count(), game_touch_pads);
         }
 #endif
-        // (in menus every controller drives them; on GET READY each its own player, to join the band)
-        // Player 1 is whoever got here: on a PC's keyboard, the keyboard - and then any controller joins, as player 2 on
-        // (one controller beside the keyboard never could: it counted as player 1's own, the user's "connect
-        // controller to join ... not working"); on a controller, that one, and the others join. Fixed as GET READY
-        // comes up, so a controller pressing to join doesn't take player 1's place
+        // (in menus every device drives them; on GET READY each its own seat, to join from; in a song each its player. The seats are dealt
+        // as GET READY comes up with nobody joined, and kept while anybody is: a results screen passed by player 2 didn't make them player 1)
         {
-            static int kb_seat, seats = 1, was_screen = -1;
-            if (screen == S_SELECT && was_screen != S_SELECT)
-                kb_seat = game_pc_keys && !plat_pad_last() ? 1 : 0;
+            static int was_screen = -1;
+            const bool local = !tour_on && !rogue_on;
+            if (screen == S_SELECT && was_screen != S_SELECT && !lobby_join[1].in && !lobby_join[2].in && !lobby_join[3].in)
+                plat_seats_open(!touch_only);
             was_screen = screen;
-            int here = plat_player_devices() + kb_seat;
-            here = here > 4 ? 4 : here;
-            if (screen == S_SELECT)
-                seats = here;
-            // (in a song every one of the band, not two: the third and fourth players' controllers were read as no one)
-            plat_players(game_duo_on() && screen == S_PLAY ? (seats > duo_count ? seats : duo_count > 2 ? duo_count : 2)
-                         : screen == S_SELECT && !tour_on && !rogue_on && here >= 2 ? here : 1);
+            plat_seats(screen == S_PLAY && game_duo_on() ? 2 : screen == S_SELECT && local ? 1 : 0);
         }
         {
             float pbx, pbw;

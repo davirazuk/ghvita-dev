@@ -25,12 +25,13 @@
 #include "whammybar.h"
 #include "cues.h"
 
-// seconds early or late a note can still be hit: Normal is Warriors of Rock-ish lenient; Options can widen or narrow it
-// the hit window either way: Normal 85 ms, Strict 70, Lenient 110, Pro 55
+// seconds early or late a note can still be hit: Guitar Hero 3's own by default (below); Options can widen or narrow it
+// the others, either way: Normal 85 ms, Strict 70, Lenient 110, Pro 55
 // a finger on glass is less exact than a button, and the screen reports it a little late: a third wider for touch
 // the Tour's pedals and bosses, on the song being played (game_set_mods): neutral everywhere else
 GameMods gmods = {1, 1, 1, 1, 1, 0, false, 0, 1, 1};
-#define WINDOW (gmods.window_k * (cfg.hit_window == 1 ? 0.070 : cfg.hit_window == 2 ? 0.110 : cfg.hit_window == 3 ? 0.055 : cfg.hit_window == 4 ? 0.100 : 0.085) * (game_touch_pads ? 1.35 : 1.0))
+#define WINDOW_K (gmods.window_k * (game_touch_pads ? 1.35 : 1.0))
+#define WINDOW (WINDOW_K * (cfg.hit_window == 1 ? 0.070 : cfg.hit_window == 2 ? 0.110 : cfg.hit_window == 3 ? 0.055 : cfg.hit_window == 4 ? 0.100 : 0.085))
 extern bool game_touch_pads;
 // strummed this frame: the Strum option, or a guitar controller in the player's hands (its frets want the strum)
 static bool strum_now;
@@ -56,8 +57,9 @@ static int vita_lite;
 static bool strum_judged;           // this frame's strum (or hammer-on) played its note already: the judge mustn't again
 // Guitar Hero 3's own (read from GH3.exe): 116 ms early, 100 late, hammer-ons and pull-offs 83 either way. Every window
 // ends late at half the way to the next note, as in GH: a late press on a fast run is that run's next note, not this one
-#define WIN_EARLY (cfg.hit_window == 4 ? 0.116 : WINDOW)
-#define HOPO_WIN (cfg.hit_window == 4 ? 0.083 : WINDOW)
+// (a pedal's or a finger's share on all three: the early side and the hammer-ons were left as they are, whatever the pedal said)
+#define WIN_EARLY (cfg.hit_window == 4 ? 0.116 * WINDOW_K : WINDOW)
+#define HOPO_WIN (cfg.hit_window == 4 ? 0.083 * WINDOW_K : WINDOW)
 #define CHORD_SPREAD 0.08               // a chord's keys pressed this close together count as one hit
 #define RATE_PERFECT 0.025              // a hit this close to its note is Perfect, then Great, then Good
 #define RATE_GREAT 0.050
@@ -14937,13 +14939,14 @@ static void draw_timing_bar(void)
         return;
     const float cx = SCREEN_W / 2, y = SCREEN_H - 16, half = 120;
     gfx_rect(cx - half, y, half * 2, 4, RGBA(0, 0, 0, 170));
-    gfx_rect(cx - half * 0.32f, y, half * 0.64f, 4, RGBA(70, 200, 90, 200));    // within 30 ms
+    const float ok = 0.030f / (float)fmax(WINDOW, WIN_EARLY) * half;
+    gfx_rect(cx - ok, y, ok * 2, 4, RGBA(70, 200, 90, 200));    // within 30 ms
     gfx_rect(cx - 1, y - 6, 2, 16, WHITE);
     int n = G.hit_log_n < HIT_LOG ? G.hit_log_n : HIT_LOG;
     for (int k = 1; k <= n; k++) {
         float off = G.hit_log[(G.hit_log_n - k) % HIT_LOG], d = fabsf(off);
         uint32_t c = d < 0.03f ? RGBA(120, 240, 140, 255) : d < 0.06f ? RGBA(250, 215, 90, 255) : RGBA(250, 130, 60, 255);
-        gfx_rect(cx + off / (float)WINDOW * half - 1.5f, y - 5, 3, 14, fade_alpha(c, k == 1 ? 1 : 0.75f * (1 - (float)k / HIT_LOG)));
+        gfx_rect(cx + off / (float)fmax(WINDOW, WIN_EARLY) * half - 1.5f, y - 5, 3, 14, fade_alpha(c, k == 1 ? 1 : 0.75f * (1 - (float)k / HIT_LOG)));
     }
 }
 

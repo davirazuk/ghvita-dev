@@ -105,6 +105,16 @@ typedef struct {
     double t;
 } ArmPole;
 
+// an arm as it was drawn last: how far round from its natural way its elbow was, and past that to be clear of the body, and how fast each was
+// changing; the upper arm's roll (radians); when
+typedef struct {
+    float own, own_v, clear, clear_v, roll;
+    double t;
+    bool set;
+} ElbowWas;
+#define TRUNK_N 18
+#define TRUNK_Y 0.96f
+
 // a foot on the floor (feet_plant): held where it came down while the body goes on above it
 typedef struct {
     bool on;
@@ -235,6 +245,12 @@ struct Band3D {
     float stands;               // how far under the floor its own loops stand (a heeled shoe: up to 9 cm)
     double feet_t;
     ArmPole pole_was[2];        // which way each elbow bent last (the fret arm's, the strum arm's)
+    ElbowWas elbow[2];          // each arm as it was drawn last (arms_set)
+    // the trunk an arm must keep out of: a stack of ellipses in the bind, one each 3 cm from TRUNK_Y up (its middle, x and z, and its half
+    // widths), and the heights between which each of its bones (hips 1, belly 2 and 3, chest 4) has it (trunk_ok: 1 found, -1 not)
+    float trunk[TRUNK_N][4], trunk_y[4][2];
+    int trunk_ok;
+    uint8_t arm_rides[8];       // the forearm each of the bones 104-111 rides on (a cuff, a band of spikes; 0: neither)
     ArmEase mic_ease[2], grab_ease[2];  // the singer's arms: the mic brought to the mouth, a hand onto the stand
     float tw_prev[2];           // the forearms' last roll (radians): the next taken the same way round
     double tw_t[2];
@@ -4954,6 +4970,553 @@ static void forearm_twist(Band3D * m, float (*M)[12], double stamp)
     }
 }
 
+static float dot3(const float a[3], const float b[3]) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
+
+static void cross3(const float a[3], const float b[3], float o[3])
+{
+    o[0] = a[1] * b[2] - a[2] * b[1], o[1] = a[2] * b[0] - a[0] * b[2], o[2] = a[0] * b[1] - a[1] * b[0];
+}
+
+static float unit3(float v[3])
+{
+    const float l = sqrtf(dot3(v, v));
+    for (int k = 0; k < 3 && l > 1e-9f; k++)
+        v[k] /= l;
+    return l;
+}
+
+static void grab_ways(Band3D * m, float (*M)[12], float out[2][2]);
+
+// ---- the arms' last word ----
+// A pose is a mix of a performer's capture, the chart's hands on the neck and on the strings, sticks, a mic: each step moves an arm its own
+// way, by the shortest turn that gets the hand there. The hands ended up right and the arms between them and the body didn't: elbows bent
+// off their crease (46 degrees on a fret arm as a rule, 110 at worst), upper arms off their shoulders by up to a third of a metre (the women
+// guitarists'), and elbows inside the body half the time - "the arms are a bit broken and go insiide the body sometimes" (the user).
+// So last of all, whatever came before, each arm is made again between its shoulder and its hand: on the body's own shoulder, the elbow a
+// hinge with its crease where it bends, bent the way the pose had it if that was an elbow's way at all, otherwise the way World Tour's
+// players bend theirs (out, down and back: the good clips' fret elbows are all within 9 degrees of it), swung clear of the body if it's in it.
+// The hand isn't moved, unless the arm is too short for it. GHV_OLDARMS=1: as before
+static void bind_trunk(Band3D * m)
+{
+    // (from the skin that hangs on the trunk: the middle 94 in 100 of each slice's width and depth, a coat's tails and a dress held in)
+    static uint16_t hx[TRUNK_N][100], hz[TRUNK_N][100];
+    uint16_t hy[4][80];
+    int n[TRUNK_N] = {0}, nb[4] = {0};
+    memset(hx, 0, sizeof(hx)), memset(hz, 0, sizeof(hz)), memset(hy, 0, sizeof(hy));
+    const B3Mesh * me = &m->lod[0];
+    for (int pi = 0; pi < me->nparts; pi++)
+        for (int i = 0; i < me->parts[pi].vc; i++) {
+            const B3Vert * v = &me->parts[pi].v[i];
+            const int b = v->j[0];
+            if (!((b >= 1 && b <= 4) || (b >= 29 && b <= 32)))
+                continue;
+            if (b <= 4) {
+                const int y = (int)((v->p[1] - 0.9f) * 100);
+                if (y >= 0 && y < 80)
+                    hy[b - 1][y]++, nb[b - 1]++;
+            }
+            const int x = (int)((v->p[0] + 0.5f) * 100), z = (int)((v->p[2] + 0.5f) * 100);
+            if (x < 0 || x > 99 || z < 0 || z > 99)
+                continue;
+            const float at = (v->p[1] - TRUNK_Y) / 0.03f;
+            for (int k = (int)ceilf(at - 1); k <= (int)floorf(at + 1); k++)
+                if (k >= 0 && k < TRUNK_N)
+                    hx[k][x]++, hz[k][z]++, n[k]++;
+        }
+    int first = -1;
+    for (int k = 0; k < TRUNK_N; k++) {
+        if (n[k] < 8) {
+            if (first >= 0)
+                memcpy(m->trunk[k], m->trunk[k - 1], sizeof(m->trunk[k]));
+            continue;
+        }
+        float lo[2] = {0}, hi[2] = {0};
+        for (int a = 0; a < 2; a++) {
+            const uint16_t * h = a ? hz[k] : hx[k];
+            int c = 0;
+            for (int i = 0; i < 100; i++) {
+                if (c <= n[k] * 0.03f)
+                    lo[a] = i / 100.0f - 0.5f;
+                c += h[i];
+                if (c <= n[k] * 0.97f)
+                    hi[a] = (i + 1) / 100.0f - 0.5f;
+            }
+        }
+        const bool low = TRUNK_Y + k * 0.03f < 1.12f;
+        m->trunk[k][0] = (lo[0] + hi[0]) / 2, m->trunk[k][1] = (lo[1] + hi[1]) / 2;
+        m->trunk[k][2] = fminf(low ? 0.18f : 0.19f, fmaxf(0.06f, (hi[0] - lo[0]) / 2));
+        m->trunk[k][3] = fminf(low ? 0.145f : 0.15f, fmaxf(0.05f, (hi[1] - lo[1]) / 2));
+        if (first < 0) {
+            first = k;
+            for (int q = 0; q < k; q++)
+                memcpy(m->trunk[q], m->trunk[k], sizeof(m->trunk[q]));
+        }
+    }
+    float mid[4];
+    int was = -1;
+    for (int b = 0; b < 4; b++) {
+        m->trunk_y[b][0] = 1, m->trunk_y[b][1] = -1;        // (none of it)
+        if (!nb[b])
+            continue;
+        int c = 0, y = 0;
+        while (y < 79 && (c += hy[b][y]) * 2 < nb[b])
+            y++;
+        mid[b] = 0.9f + (y + 0.5f) / 100;
+        m->trunk_y[b][0] = was < 0 ? 0 : (mid[was] + mid[b]) / 2 - 0.02f, m->trunk_y[b][1] = 9;
+        if (was >= 0)
+            m->trunk_y[was][1] = (mid[was] + mid[b]) / 2 + 0.02f;
+        was = b;
+    }
+    m->trunk_ok = first >= 0 && was >= 0 ? 1 : -1;
+    // what they wear on a forearm that isn't its skin: as far from it in one frame as in another
+    memset(m->arm_rides, 0, sizeof(m->arm_rides));
+    for (int b = 104; b <= 111 && m->nframes > 2; b++)
+        for (int side = 0; side < 2 && acc_ok(m, b) && !m->arm_rides[b - 104]; side++) {
+            const int fo = side ? RARM_BICEP + 1 : ARM_FOREARM;
+            float r0[12], r1[12], e = 0;
+            for (int f = 0; f < 3 && e < 0.02f; f++) {
+                const float * F = m->mats + (size_t)(f * (m->nframes - 1) / 2) * (size_t)m->nbones * 12;
+                if (!rel34(F + fo * 12, F + b * 12, f ? r1 : r0))
+                    e = 1;
+                for (int k = 0; k < 12 && f; k++)
+                    e += fabsf(r1[k] - r0[k]);
+            }
+            if (e < 0.02f)
+                m->arm_rides[b - 104] = (uint8_t)fo;
+        }
+}
+
+// how deep in the trunk a ball of radius r at p is, metres (0: clear of it), and the way out of it (or NULL)
+static float in_trunk(const Band3D * m, float (*M)[12], const float p[3], float r, float out[3])
+{
+    float most = 0;
+    for (int b = 1; b <= 4; b++) {
+        const float * A = M[b], d[3] = {p[0] - A[3], p[1] - A[7], p[2] - A[11]}, * y = m->trunk_y[b - 1];
+        const float s2 = A[1] * A[1] + A[5] * A[5] + A[9] * A[9], qy = (A[1] * d[0] + A[5] * d[1] + A[9] * d[2]) / s2;
+        if (qy < y[0] || qy > y[1] || qy < TRUNK_Y - 0.02f || qy > 1.5f)
+            continue;
+        const float at = fmaxf(0, fminf(TRUNK_N - 1.001f, (qy - TRUNK_Y) / 0.03f)), w = at - floorf(at);
+        const float * e0 = m->trunk[(int)at], * e1 = m->trunk[(int)at + 1];
+        const float rx = e0[2] + (e1[2] - e0[2]) * w + r, rz = e0[3] + (e1[3] - e0[3]) * w + r;
+        const float ex = ((A[0] * d[0] + A[4] * d[1] + A[8] * d[2]) / s2 - e0[0] - (e1[0] - e0[0]) * w) / rx;
+        const float ez = ((A[2] * d[0] + A[6] * d[1] + A[10] * d[2]) / s2 - e0[1] - (e1[1] - e0[1]) * w) / rz;
+        const float rho = sqrtf(ex * ex + ez * ez);
+        if (rho >= 1)
+            continue;
+        const float g = sqrtf(ex * ex / (rx * rx) + ez * ez / (rz * rz)), deep = g > 1e-4f ? (1 - rho) * rho / g : fminf(rx, rz);
+        if (deep <= most)
+            continue;
+        most = deep;
+        if (out) {
+            const float gx = ex / rx, gz = ez / rz;
+            for (int k = 0; k < 3; k++)
+                out[k] = A[k * 4] * gx + A[k * 4 + 2] * gz;
+            unit3(out);
+        }
+    }
+    return most;
+}
+
+// what's wrong with an elbow at E between a shoulder S and a wrist W: how much of the arm is in the body (square centimetres, five times over:
+// a swing of the elbow is cheaper than being in it at all)
+static float elbow_cost(const Band3D * m, float (*M)[12], const float S[3], const float E[3], const float W[3])
+{
+    static const float at[4][3] = {{1, 0, 0.052f}, {0.8f, 0.35f, 0.047f}, {0.5f, 0.7f, 0.04f}, {0.6f, -0.35f, 0.055f}};    // its weight, how far on toward the wrist (- the shoulder), the arm's radius there
+    float c = 0;
+    for (int i = 0; i < 4; i++) {
+        const float k = fabsf(at[i][1]), * to = at[i][1] < 0 ? S : W;
+        const float p[3] = {E[0] + (to[0] - E[0]) * k, E[1] + (to[1] - E[1]) * k, E[2] + (to[2] - E[2]) * k};
+        const float deep = (in_trunk(m, M, p, at[i][2], NULL) - 0.004f) * 100;
+        c += deep > 0 ? 5 * at[i][0] * deep * deep : 0;
+    }
+    return c;
+}
+
+static float smooth01(float x, float a, float b)
+{
+    x = (x - a) / (b - a);
+    x = x < 0 ? 0 : x > 1 ? 1 : x;
+    return x * x * (3 - 2 * x);
+}
+
+// a, b, a x b as the columns of R (a and b square to each other, a unit long each)
+static void frame3(const float a[3], const float b[3], float R[9])
+{
+    float c[3];
+    cross3(a, b, c);
+    for (int r = 0; r < 3; r++)
+        R[r * 3] = a[r], R[r * 3 + 1] = b[r], R[r * 3 + 2] = c[r];
+}
+
+// a limb bone set: the bind's way d and crease h onto d1 and h1, k as long along it, kc across; the bind's point j at the point to
+static void limb_set(float * o, const float d[3], const float h[3], const float d1[3], const float h1[3], float k, float kc, const float j[3], const float to[3])
+{
+    float A[9], B[9];
+    frame3(d, h, A), frame3(d1, h1, B);
+    for (int r = 0; r < 3; r++) {
+        for (int c = 0; c < 3; c++)
+            o[r * 4 + c] = B[r * 3] * A[c * 3] * k + (B[r * 3 + 1] * A[c * 3 + 1] + B[r * 3 + 2] * A[c * 3 + 2]) * kc;
+        o[r * 4 + 3] = to[r] - o[r * 4] * j[0] - o[r * 4 + 1] * j[1] - o[r * 4 + 2] * j[2];
+    }
+}
+
+// the turn of X against B about the axis a of B's own space, radians (the twist of a swing and a twist)
+static float roll_about(const float * B, const float * X, const float a[3])
+{
+    float R[9];         // B^T X, their sizes out of it
+    for (int c = 0; c < 3; c++) {
+        const float n = 1 / (sqrtf(X[c] * X[c] + X[4 + c] * X[4 + c] + X[8 + c] * X[8 + c]) + 1e-9f);
+        for (int r = 0; r < 3; r++) {
+            const float nb = sqrtf(B[r] * B[r] + B[4 + r] * B[4 + r] + B[8 + r] * B[8 + r]) + 1e-9f;
+            R[r * 3 + c] = (B[r] * X[c] + B[4 + r] * X[4 + c] + B[8 + r] * X[8 + c]) * n / nb;
+        }
+    }
+    const float v = (R[7] - R[5]) * a[0] + (R[2] - R[6]) * a[1] + (R[3] - R[1]) * a[2], w = 1 + R[0] + R[4] + R[8];
+    return fabsf(v) < 1e-6f && fabsf(w) < 1e-6f ? 0 : 2 * atan2f(v, w);
+}
+
+// a hand moved by g, with its fingers and the mic it has
+static void hand_shift(const Band3D * m, float (*M)[12], int side, const float g[3])
+{
+    const int pa = side ? RARM_PALM : ARM_PALM, f0 = side ? 48 : 33;
+    bool mic = false;
+    if (m->nbones == 128 && acc_ok(m, 125) && strstr(m->name, "vocal")) {
+        float mc[3], hc[2][3], e[2];
+        xf(M[125], m->bcen[125], mc);
+        for (int h = 0; h < 2; h++) {
+            const int b = h ? RARM_PALM : ARM_PALM;
+            xf(M[b], m->bcen[b], hc[h]);
+            e[h] = (mc[0] - hc[h][0]) * (mc[0] - hc[h][0]) + (mc[1] - hc[h][1]) * (mc[1] - hc[h][1]) + (mc[2] - hc[h][2]) * (mc[2] - hc[h][2]);
+        }
+        mic = !m->mic_in_stand && e[side] < 0.12f * 0.12f && e[side] <= e[!side];
+    }
+    for (int b = f0 - 1; b < f0 + 15; b++) {
+        float * o = M[b < f0 ? pa : b];
+        o[3] += g[0], o[7] += g[1], o[11] += g[2];
+    }
+    if (mic)
+        M[125][3] += g[0], M[125][7] += g[1], M[125][11] += g[2];
+}
+
+static bool old_arms(void)
+{
+#ifndef __vita__
+    static int v = -1;
+    if (v < 0)
+        v = getenv("GHV_OLDARMS") != NULL;
+    return v;
+#else
+    return false;
+#endif
+}
+
+// x brought to 'to' as a weight on a damped spring is, w a second its pace: it starts and stops softly, whatever the frame's length
+static float spring_to(float * x, float * v, float to, float w, float dt)
+{
+    const float y = *x - to, k = (*v + w * y) * dt, e = expf(-w * dt);
+    *x = to + (y + k) * e;
+    *v = (*v - w * k) * e;
+    return *x;
+}
+
+// the way World Tour's players bend an elbow (out, down and back in the chest's axes C) across the line u from the shoulder to the hand
+static void elbow_natural(const float C[3][3], float sg, const float u[3], float n[3])
+{
+    for (int k = 0; k < 3; k++)
+        n[k] = C[0][k] * 0.45f * sg - C[1][k] * 0.75f + C[2][k] * 0.45f;
+    const float nu = dot3(n, u);
+    for (int k = 0; k < 3; k++)
+        n[k] -= u[k] * nu;
+    if (unit3(n) < 0.05f) {
+        cross3(u, C[0], n);
+        unit3(n);
+    }
+}
+
+// a hand that holds nothing, brought out of the body till it and the forearm to it are clear (S the shoulder, a and b the arm's two lengths,
+// palm the palm's middle from the wrist W): 15 cm of it at most
+static void hand_clear(const Band3D * m, float (*M)[12], const float C[3][3], float sg, const float S[3], float a, float b, const float palm[3], float W[3])
+{
+    const float W0[3] = {W[0], W[1], W[2]};
+    for (int round = 0; round < 3; round++) {
+        float u[3] = {W[0] - S[0], W[1] - S[1], W[2] - S[2]}, n[3], E[3], out[3] = {0, 0, 0}, by = 0;
+        const float L = fminf(fmaxf(unit3(u), fabsf(a - b) + 0.02f), (a + b) * 0.998f), x = (a * a + L * L - b * b) / (2 * L), hh = sqrtf(fmaxf(1e-8f, a * a - x * x));
+        elbow_natural(C, sg, u, n);
+        for (int k = 0; k < 3; k++)
+            E[k] = S[k] + u[k] * x + n[k] * hh;
+        static const float at[4][3] = {{1, 0.035f, 1}, {1, 0.04f, 1}, {0.7f, 0.035f, 0.7f}, {0.4f, 0.04f, 0.6f}};      // how far down the forearm, its radius, how much of the hand's move it gets
+        for (int i = 0; i < 4; i++) {
+            float p[3], o[3];
+            for (int k = 0; k < 3; k++)
+                p[k] = E[k] + (W[k] - E[k]) * at[i][0] + (i == 1 ? palm[k] : 0);
+            const float deep = in_trunk(m, M, p, at[i][1], o) / at[i][2];
+            if (deep > by)
+                by = deep, memcpy(out, o, sizeof(out));
+        }
+        if (by < 0.002f)
+            break;
+        for (int k = 0; k < 3; k++)
+            W[k] += out[k] * by;
+    }
+    float d[3] = {W[0] - W0[0], W[1] - W0[1], W[2] - W0[2]};
+    const float l = unit3(d);
+    for (int k = 0; k < 3; k++)
+        W[k] = W0[k] + d[k] * fminf(l, 0.15f);
+}
+
+// charted: the chart has the fret hand (the layers' arm); sticks: a drummer's arms (drum_sticks)
+static void arms_set(Band3D * m, float (*M)[12], double stamp, bool charted, bool sticks)
+{
+    if (old_arms() || m->nbones < 128 || !m->mats)
+        return;
+    if (!m->arm_ok)
+        arm_joints(m);
+    if (!m->rarm_ok)
+        m->rarm_ok = arm_joints3(m, RARM_BICEP, m->rarm_j, "rarmjoints");
+    if (!m->bcen_ok)
+        bcen_init(m);
+    if (!m->trunk_ok)
+        bind_trunk(m);
+    if (m->trunk_ok < 0)
+        return;
+    // a singer's hands that hold nothing (how far each is from the stand and from the mic)
+    float hold[2][2] = {{0, 0}, {0, 0}};
+    if (m->nbones == 128 && strstr(m->name, "vocal") && acc_ok(m, 122) && acc_ok(m, 124) && acc_ok(m, 125))
+        grab_ways(m, M, hold);
+    float C[3][3];                      // the chest's axes in the pose (rows here: its right-left, up, back)
+    for (int c = 0; c < 3; c++) {
+        C[c][0] = M[4][c], C[c][1] = M[4][4 + c], C[c][2] = M[4][8 + c];
+        unit3(C[c]);
+    }
+    for (int side = 0; side < 2; side++) {
+        if ((side ? m->rarm_ok : m->arm_ok) <= 0)
+            continue;
+        const float (*j)[3] = side ? (const float (*)[3])m->rarm_j : (const float (*)[3])m->arm_j, sg = side ? 1 : -1;
+        const int bi = side ? RARM_BICEP : ARM_BICEP, fo = bi + 1, pa = bi + 2, cl = bi - 1;
+        ElbowWas * was = &m->elbow[side];
+        // the arm as it's modelled: the upper arm's way, the forearm's, how long each is, and the crease (across the arm, in the body's own plane)
+        float d[3], f[3], h[3] = {0.7071f, -0.7071f * -sg, 0}, hf[3];
+        for (int k = 0; k < 3; k++)
+            d[k] = j[1][k] - j[0][k], f[k] = j[2][k] - j[1][k];
+        float a = unit3(d), b = unit3(f);
+        if (a < 0.1f || b < 0.1f)
+            continue;
+        const float hd = dot3(h, d);
+        for (int k = 0; k < 3; k++)
+            h[k] -= d[k] * hd;
+        unit3(h);
+        const float hq = dot3(h, f);
+        for (int k = 0; k < 3; k++)
+            hf[k] = h[k] - f[k] * hq;
+        unit3(hf);
+        // the sizes the pose has them at (a rocker's own build), held to what a build can be
+        float ka[2], kc[2];
+        for (int g = 0; g < 2; g++) {
+            const float * B = M[bi + g], * w = g ? f : d, v[3] = {B[0] * w[0] + B[1] * w[1] + B[2] * w[2], B[4] * w[0] + B[5] * w[1] + B[6] * w[2], B[8] * w[0] + B[9] * w[1] + B[10] * w[2]};
+            const float l = sqrtf(dot3(v, v));
+            const float det = B[0] * (B[5] * B[10] - B[6] * B[9]) - B[1] * (B[4] * B[10] - B[6] * B[8]) + B[2] * (B[4] * B[9] - B[5] * B[8]);
+            ka[g] = l < 0.85f || l > 1.15f ? 1 : l;
+            const float c2 = det / (l > 1e-6f ? l : 1);
+            kc[g] = c2 > 0.72f && c2 < 1.32f ? sqrtf(c2) : 1;
+        }
+        a *= ka[0], b *= ka[1];
+        // the shoulder: the body's, a little off it as some of their clips slide it (past 6 cm it was torn off)
+        float S0[3], S[3], sd[3], W[3], was_w[3], E0[3], u[3];
+        xf(M[cl], j[0], S0);
+        xf(M[bi], j[0], sd);
+        for (int k = 0; k < 3; k++)
+            sd[k] -= S0[k];
+        const float keep = 1 - smooth01(sqrtf(dot3(sd, sd)), 0.025f, 0.06f);
+        for (int k = 0; k < 3; k++)
+            S[k] = S0[k] + sd[k] * keep;
+        xf(M[pa], j[2], W);
+        memcpy(was_w, W, sizeof(W));
+        // a hand that holds nothing isn't in the body either
+        if (hold[side][0] > 0.10f && hold[side][1] > 0.14f) {
+            float palm[3];
+            xf(M[pa], m->bcen[pa], palm);
+            for (int k = 0; k < 3; k++)
+                palm[k] -= W[k];
+            hand_clear(m, M, (const float (*)[3])C, sg, S, a, b, palm, W);
+        }
+        // out of reach: the shoulder goes with it 3 cm, the arm gives 8 parts in 100, the rest the hand gives
+        for (int k = 0; k < 3; k++)
+            u[k] = W[k] - S[k];
+        float L = unit3(u), full = (a + b) * 0.998f, give = 1;
+        if (L < 1e-3f)
+            continue;
+        if (L > full) {
+            const float s = fminf(L - full, 0.03f);
+            for (int k = 0; k < 3; k++)
+                S[k] += u[k] * s;
+            L -= s;
+            give = fminf(1.08f, fmaxf(1, L / full));
+            L = fminf(L, full * give);
+            a *= give, b *= give;
+        }
+        L = fmaxf(L, fabsf(a - b) * 1.02f + 0.02f);
+        const float x = (a * a + L * L - b * b) / (2 * L), hh = sqrtf(fmaxf(1e-8f, a * a - x * x));
+        // the natural way for this elbow (across the line from the shoulder to the wrist), and round from it
+        float n[3], q[3];
+        for (int k = 0; k < 3; k++)
+            W[k] = S[k] + u[k] * L;
+        elbow_natural((const float (*)[3])C, sg, u, n);
+        cross3(u, n, q);
+        // the pose's own: as far as its forearm did swing in the elbow's plane, off the line at all, and not backwards
+        float p[3], pu = 0, own = 0;
+        xf(M[fo], j[1], E0);
+        for (int k = 0; k < 3; k++)
+            p[k] = E0[k] - S[k], pu += p[k] * u[k];
+        for (int k = 0; k < 3; k++)
+            p[k] -= u[k] * pu;
+        const float off = unit3(p);
+        if (off > 1e-4f) {
+            const float * B = M[bi], * F = M[fo];
+            float g[3], hw[3], sidew = 0;
+            for (int r = 0; r < 3; r++)
+                g[r] = F[r * 4] * f[0] + F[r * 4 + 1] * f[1] + F[r * 4 + 2] * f[2], hw[r] = B[r * 4] * h[0] + B[r * 4 + 1] * h[1] + B[r * 4 + 2] * h[2];
+            unit3(g), unit3(hw);
+            sidew = fabsf(dot3(g, hw));        // (the sine of how far sideways the forearm goes: 0 on a hinge)
+            own = atan2f(dot3(p, q), dot3(p, n));
+            // (the chart's fret arm: never, its elbow is the layers' and an attach's; the sticks' arms were solved with theirs in mind)
+            const float w = (charted && !side ? 0 : sticks ? 1 : 1 - smooth01(sidew, 0.2f, 0.57f)) * smooth01(off, 0.02f, 0.07f) * (1 - smooth01(fabsf(own), 1.22f, 2.27f));
+            const float ab = fabsf(own), lim = 0.785f, soft = 0.436f;         // (45 degrees round as it is, 70 at most)
+            own = (own < 0 ? -1 : 1) * (ab < lim ? ab : lim + soft * tanhf((ab - lim) / soft)) * w;
+        }
+        // clear of the body: the least swing that does it
+        float E[3], way[3], clear = 0;
+        const double dt = stamp - was->t;
+        const bool on = was->set && dt >= 0 && dt < 0.25;
+        #define ELBOW_AT(z) do { const float c_ = cosf(z), s_ = sinf(z); for (int k = 0; k < 3; k++) way[k] = n[k] * c_ + q[k] * s_, E[k] = S[k] + u[k] * x + way[k] * hh; } while (0)
+        if (on && (charted || (!sticks && hold[0][0] == 0)))        // (a guitarist's: what's trusted of it comes and goes with the moves)
+            own = spring_to(&was->own, &was->own_v, own, 18, (float)dt);
+        else
+            was->own = own, was->own_v = 0;
+        ELBOW_AT(own);
+        if (elbow_cost(m, M, S, E, W) > 0.05f) {
+            enum { TRY = 13, MIDDLE = TRY / 2 };
+            const float step = 0.2618f;             // (15 degrees)
+            float cost[TRY];
+            int best = -1;
+            for (int i = 0; i < TRY; i++) {
+                const float z = (i - MIDDLE) * step, t = z * 5.73f, t2 = on ? (z - was->clear) * 5.73f : 0;
+                cost[i] = 1e9f;
+                if (fabsf(own + z) > 2.0f)
+                    continue;
+                ELBOW_AT(own + z);
+                cost[i] = elbow_cost(m, M, S, E, W) + 0.12f * t * t + 0.1f * t2 * t2;
+                best = best < 0 || cost[i] < cost[best] ? i : best;
+            }
+            if (best >= 0) {
+                clear = (best - MIDDLE) * step;
+                if (best > 0 && best < TRY - 1 && cost[best - 1] < 1e8f && cost[best + 1] < 1e8f) {
+                    const float e = cost[best - 1] - 2 * cost[best] + cost[best + 1];
+                    clear += e > 1e-6f ? step / 2 * (cost[best - 1] - cost[best + 1]) / e : 0;
+                }
+            }
+        }
+#ifndef __vita__
+        if (getenv("GHV_ELBOWLOG") && strstr(m->name, getenv("GHV_ELBOWLOG")))     // tests: an elbow's own way, what clears the body, and what it was
+            fprintf(stderr, "elbow %s %c t%.3f own %.0f clear %.0f was %.0f on %d cost %.1f\n", m->name, side ? 'R' : 'L', stamp, own * 57.3f, clear * 57.3f, was->clear * 57.3f, on, elbow_cost(m, M, S, E, W));
+#endif
+        if (on)
+            clear = spring_to(&was->clear, &was->clear_v, clear, fabsf(clear) > fabsf(was->clear) ? 26 : 14, (float)dt);     // (out of it quicker than back)
+        else
+            was->clear = clear, was->clear_v = 0;
+        ELBOW_AT(own + clear);
+        #undef ELBOW_AT
+        // the two bones, creased where they bend
+        float d1[3], f1[3], h1[3], rides[8][12];
+        cross3(way, u, h1);
+        int nr = 0, rb[8];
+        for (int k = 0; k < 3; k++)
+            d1[k] = E[k] - S[k], f1[k] = W[k] - E[k];
+        unit3(d1), unit3(f1), unit3(h1);
+        for (int bn = 104; bn <= 111 && nr < 8; bn++)            // (what else they wear on the forearm goes with it)
+            if (m->arm_rides[bn - 104] == fo && rel34(M[fo], M[bn], rides[nr]))
+                rb[nr++] = bn;
+        limb_set(M[bi], d, h, d1, h1, ka[0] * give, kc[0], j[0], S);
+        limb_set(M[fo], f, hf, f1, h1, ka[1] * give, kc[1], j[1], E);
+        for (int i = 0; i < nr; i++)
+            mat_mul34(M[fo], rides[i], M[rb[i]]);
+        const float g[3] = {W[0] - was_w[0], W[1] - was_w[1], W[2] - was_w[2]};
+        if (dot3(g, g) > 1e-10f)
+            hand_shift(m, M, side, g);
+        float roll = roll_about(M[cl], M[bi], d);
+        if (on)
+            roll += 6.2831853f * roundf((was->roll - roll) / 6.2831853f);
+        was->roll = roll, was->t = stamp, was->set = true;
+    }
+}
+
+// The upper arm's roll shared out as the forearm's is (forearm_twist): World Tour's skeleton has two helpers up each upper arm (21 and 23 on the
+// left, 22 and 24) that its runtime turns back by part of the roll; the frames carry them as copies, and all of it, up to 115 degrees, fell on
+// the shoulder's skin, wrung like a towel. The top one keeps a fifth of the roll, the middle one a little over half
+static void shoulder_twist(Band3D * m, float (*M)[12], double stamp)
+{
+    if (old_arms() || m->nbones < 128 || m->trunk_ok <= 0)
+        return;
+    for (int side = 0; side < 2; side++) {
+        const ElbowWas * was = &m->elbow[side];
+        if ((side ? m->rarm_ok : m->arm_ok) <= 0 || !was->set || was->t != stamp)
+            continue;
+        const float (*j)[3] = side ? (const float (*)[3])m->rarm_j : (const float (*)[3])m->arm_j;
+        const int bi = side ? RARM_BICEP : ARM_BICEP;
+        float a[3] = {j[1][0] - j[0][0], j[1][1] - j[0][1], j[1][2] - j[0][2]};
+        unit3(a);
+        const float roll = was->roll > 2.4f ? 2.4f : was->roll < -2.4f ? -2.4f : was->roll;
+        for (int g = 0; g < 2; g++) {
+            const int hb = (side ? 22 : 21) + g * 2;
+            float rel[12], T[12], X[12];
+            if (!rel34(M[bi], M[hb], rel))
+                continue;
+            const float t = -roll * (g ? 0.45f : 0.8f), c = cosf(t), s = sinf(t), v = 1 - c;
+            const float R[9] = {v * a[0] * a[0] + c, v * a[0] * a[1] - s * a[2], v * a[0] * a[2] + s * a[1], v * a[0] * a[1] + s * a[2], v * a[1] * a[1] + c,
+                                v * a[1] * a[2] - s * a[0], v * a[0] * a[2] - s * a[1], v * a[1] * a[2] + s * a[0], v * a[2] * a[2] + c};
+            for (int r = 0; r < 3; r++) {
+                for (int k = 0; k < 3; k++)
+                    T[r * 4 + k] = R[r * 3 + k];
+                T[r * 4 + 3] = j[0][r] - R[r * 3] * j[0][0] - R[r * 3 + 1] * j[0][1] - R[r * 3 + 2] * j[0][2];
+            }
+            mat_mul34(T, rel, X);
+            mat_mul34(M[bi], X, M[hb]);
+        }
+    }
+}
+
+#ifndef __vita__
+// tests (GHV_POSEDUMP=file): every pose as it's drawn, for the kit's own eyes (arms.py: which arm's inside which body). A record:
+// the model's name (32 bytes), its time (double), bones, what it is (1 a move of its own, 2 the kit's hands), the matrices
+static void pose_dump(const Band3D * m, const Band3DDraw * d, float (*M)[12])
+{
+    static FILE * f;
+    static int on = -1;
+    if (on < 0) {
+        const char * p = getenv("GHV_POSEDUMP");
+        f = p ? fopen(p, "wb") : NULL;
+        on = f != NULL;
+    }
+    if (!on || m->nbones < 128 || m->nbones > 134)
+        return;
+    static float every = -1;            // (GHV_POSEEVERY: one each so many seconds, not all of them)
+    if (every < 0)
+        every = getenv("GHV_POSEEVERY") ? (float)atof(getenv("GHV_POSEEVERY")) : 0;
+    static struct { const Band3D * m; double t; } was[8];
+    int w = 0;
+    while (w < 7 && was[w].m && was[w].m != m)
+        w++;
+    if (every > 0 && was[w].m == m && d->stamp >= was[w].t && d->stamp - was[w].t < every)
+        return;
+    was[w].m = m, was[w].t = d->stamp;
+    struct { char name[32]; double t; int32_t n, what; float M[134][12]; } r;
+    memset(r.name, 0, sizeof(r.name));
+    snprintf(r.name, sizeof(r.name), "%s", m->name);
+    r.t = d->stamp, r.n = m->nbones, r.what = (d->live != NULL && d->fb == BAND3D_LIVE) | (d->sticks > 0) << 1;
+    memcpy(r.M, M, sizeof(float) * 12 * (size_t)m->nbones);
+    fwrite(&r, 48 + sizeof(float) * 12 * (size_t)m->nbones, 1, f);      // (one write a record: three threads pose)
+}
+#endif
+
 // how far each hand (0 left, 1 right) is from the stand's pole (base to clip) and from the mic, metres
 static void grab_ways(Band3D * m, float (*M)[12], float out[2][2])
 {
@@ -5385,21 +5948,6 @@ static void cymbals_swing(const Band3DDraw * d, float (*M)[12])
     }
     memcpy(M[133], M[128], sizeof(M[0]));
     M[133][11] -= 0.014f * d->thump;
-}
-
-static float dot3(const float a[3], const float b[3]) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
-
-static void cross3(const float a[3], const float b[3], float o[3])
-{
-    o[0] = a[1] * b[2] - a[2] * b[1], o[1] = a[2] * b[0] - a[0] * b[2], o[2] = a[0] * b[1] - a[1] * b[0];
-}
-
-static float unit3(float v[3])
-{
-    const float l = sqrtf(dot3(v, v));
-    for (int k = 0; k < 3 && l > 1e-9f; k++)
-        v[k] /= l;
-    return l;
 }
 
 // a drummer's hands and the sticks in them, from the model: the fingers' roots, the thumb, and the stick, which every frame holds the same way
@@ -7401,9 +7949,12 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
         }
     }
 #endif
+    arms_set(m, M, d->stamp, m->lbones > 0 && hd->ga >= 0 && !nolayer, d->sticks > 0);
     helpers_follow(m, M, hrel_ok ? (const float (*)[12])hrel : NULL);
+    shoulder_twist(m, M, d->stamp);
     forearm_twist(m, M, d->stamp);
 #ifndef __vita__
+    pose_dump(m, d, M);
     static int squash = -1;
     if (squash < 0)
         squash = getenv("GHV_SQUASHLOG") != NULL;

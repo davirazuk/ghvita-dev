@@ -491,13 +491,19 @@ void plat_ctrl_restore(int dev)
     vctrl_load();
 }
 
-// two or more players on the Vita (plat_players): the controllers on the other ports are the other players'
-static int players = 1;
+// the players' seats (see plat.h): the Vita's own buttons are one, each controller paired with it another. (With one controller there was never a
+// second player: only the controllers were counted, and one isn't two)
+static int seat_mode, vseat[5], vlast;      // (vlast: the port last pressed, 0 the Vita's own)
+static int8_t seat_who[4] = {0, 1, 2, 3};
 static Pad extra_pad[3];
 
-void plat_players(int n)
+// a PlayStation TV has no buttons of its own: its first controller answers on port 0 as well as on 1
+static bool vita_tv(void)
 {
-    players = n < 1 ? 1 : n > 4 ? 4 : n;
+    static int v = -1;
+    if (v < 0)
+        v = sceKernelGetModel() == SCE_KERNEL_MODEL_VITATV;
+    return v;
 }
 
 bool plat_pad_last(void)
@@ -505,27 +511,83 @@ bool plat_pad_last(void)
     return true;
 }
 
-int plat_player_count(void)
+bool plat_seat_there(int s)
 {
-    return players;
+    for (int p = 0; p < 5; p++)
+        if (vp[p].on && vseat[p] == s)
+            return true;
+    return false;
 }
 
-int plat_player_devices(void)
+static void seat_give(int p)
 {
-    int n = 0;
+    vseat[p] = -1;
+    for (int k = 1; k < 4 && vseat[p] < 0; k++) {
+        bool taken = false;
+        for (int q = 0; q < 5; q++)
+            taken |= q != p && vp[q].on && vseat[q] == k;
+        if (!taken)
+            vseat[p] = k;
+    }
+}
+
+void plat_seats_open(bool own_joins)
+{
+    (void)own_joins;
+    const int first = vita_tv() ? (vlast > 0 ? vlast : 1) : vlast;
+    for (int p = 0; p < 5; p++)
+        vseat[p] = p == first ? 0 : -1;
     for (int p = 1; p < 5; p++)
-        n += vp[p].on;
-    return n;
+        if (p != first && vp[p].on)
+            seat_give(p);
+    if (vita_tv())
+        vseat[0] = vseat[1];
+    else if (first)
+        seat_give(0);
+    if (vseat[0] < 0)
+        vseat[0] = 0;
+    for (int k = 0; k < 4; k++)
+        seat_who[k] = (int8_t)k;
+}
+
+void plat_seats(int mode)
+{
+    seat_mode = mode;
+}
+
+void plat_seats_play(const int8_t who[4])
+{
+    memcpy(seat_who, who, sizeof(seat_who));
+}
+
+const char * plat_seat_name(int s)
+{
+    static char t[24];
+    for (int p = 0; p < 5; p++)
+        if (vp[p].on && vseat[p] == s) {
+            if (!p && !vita_tv())
+                return "the Vita's own buttons";
+            snprintf(t, sizeof(t), "controller %d", p ? p : 1);
+            return t;
+        }
+    return "";
+}
+
+static int seat_player(int s)
+{
+    return seat_mode == 0 || s < 0 ? 0 : seat_mode == 1 ? s : seat_who[s];
 }
 
 bool plat_poll_player(int p, Pad * out)
 {
-    if (p < 1 || p >= players) {
+    bool there = false;
+    for (int k = 0; k < 4 && p > 0 && p < 4; k++)
+        there |= plat_seat_there(k) && seat_player(k) == p;
+    if (there)
+        *out = extra_pad[p - 1];
+    else
         memset(out, 0, sizeof(*out));
-        return false;
-    }
-    *out = extra_pad[p - 1];
-    return true;
+    return there;
 }
 
 bool plat_poll(Pad * pad)
@@ -549,23 +611,17 @@ bool plat_poll(Pad * pad)
                     n += vp[q].on || !q;
                 vnew = n;               // a new one: the game offers to set it up
             }
+            const bool came = on && !vp[p].on;
             vp[p].on = on;
+            if (came && seat_mode && (vseat[p] < 0 || vseat[p] > 3))
+                seat_give(p);           // (one that went and came back is on its port again, and in its seat)
         }
     }
     vp[0].on = true;
-    int ext = plat_player_devices(), nth = 0;
     for (int p = 0; p < 5; p++) {
         if (!vp[p].on)
             continue;
-        // with others playing: each controller (the external ports in order) the last players', the Vita's own the first's
-        pad = own_pad;
-        if (p > 0 && players > 1) {
-            int who = players - ext + nth;
-            who = who < 0 ? 0 : who >= players ? players - 1 : who;
-            if (who)
-                pad = &extra_pad[who - 1];
-        }
-        nth += p > 0;
+        pad = seat_player(vseat[p]) ? &extra_pad[seat_player(vseat[p]) - 1] : own_pad;     // (its player's)
         memset(&vp[p].now, 0, sizeof(vp[p].now));
         if (p == 0)
             sceCtrlPeekBufferPositive(0, &vp[0].now, 1);
@@ -574,6 +630,8 @@ bool plat_poll(Pad * pad)
         if (vquiet && p != 0)
             continue;                   // being set up: nothing to the game (the Vita's own still navigate)
         const SceCtrlData * c = &vp[p].now;
+        if (c->buttons)
+            vlast = p;
         if (vp[p].bound && !(vquiet && p == 0)) {
             // set up as a guitar: in a song its frets, strum, Star Power and whammy; in a menu the strum moves, green
             // picks, red backs. The Vita's own buttons so set up play only as set up in a song

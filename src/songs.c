@@ -1038,6 +1038,7 @@ void config_defaults(void)
     cfg.hw_latency = true;      // (a settings file from before it was: on only where no offset was calibrated)
     cfg.haptics = 1;            // (a phone's light tick on each fret: there's nothing under the finger to feel otherwise)
     cfg.song_speed = 100;
+    cfg.hit_window = 4;         // (Guitar Hero 3's own)
     cfg.frame_rate = 60;
     cfg.fps_cap = 60;
     cfg.render_scale = 100;
@@ -1072,7 +1073,7 @@ void config_load(void)
     config_defaults();
     int look = 0, notes_look = 0, old_flash = 0, defaults2 = 0, ratings3 = 0, menus2 = 0;
     bool flat = false;   // notes_look: settings saved since notes face you by default
-    bool hw_latency_said = false, pics2 = false, pics3 = false, hw_axel = false, hw_own = false;
+    bool hw_latency_said = false, window_gh3 = false, pics2 = false, pics3 = false, hw_axel = false, hw_own = false;
     char path[400];
     snprintf(path, sizeof(path), "%ssettings.txt", player_dir());
     FILE * f = fopen(path, "r");
@@ -1243,6 +1244,8 @@ void config_load(void)
             pics3 = true;
         else if (strcmp(k, "hw_axel") == 0)
             hw_axel = true;
+        else if (strcmp(k, "window_gh3") == 0)
+            window_gh3 = true;
         else if (strcmp(k, "hw_own") == 0)
             hw_own = true;
         else if (strcmp(k, "stage_only") == 0)
@@ -1334,6 +1337,9 @@ void config_load(void)
             if (cfg.key_sc[a] <= 0)
                 cfg.key_sc[a] = def[a];
     }
+    // the timing window's default was Normal: Guitar Hero 3's now, once (one picked after that stays, Normal too)
+    if (!window_gh3 && cfg.hit_window == 0)
+        cfg.hit_window = 4;
     // notes lying on the neck were the default before: a file from then gets them facing you, once; after that it's
     // whatever the player picked
     cfg.flat_notes = notes_look ? flat : false;
@@ -1420,7 +1426,7 @@ static void config_save_now(void)
     fprintf(f, "touch_hands = %d\ndefaults2 = 1\nratings3 = 1\nmenus2 = 1\nstrum = %d\n", cfg.touch_frets, cfg.strum);
     fprintf(f, "double_kick = %d\nfive_pads = %d\neasy_sustains = %d\nno_count_in = %d\nstage_screens = %d\nno_progress = %d\ncup_skin = %d\n", cfg.double_kick, cfg.five_pads, cfg.easy_sustains,
             cfg.no_count_in, cfg.stage_screens, cfg.no_progress, cfg.cup_skin);
-    fprintf(f, "no_ghost = %d\nnotes_look = 1\nrival = %d\nhit_window = %d\nlight_fx = %d\nmetronome = %d\nsong_speed = %d\n", cfg.no_ghost, cfg.rival, cfg.hit_window,
+    fprintf(f, "no_ghost = %d\nnotes_look = 1\nrival = %d\nhit_window = %d\nwindow_gh3 = 1\nlight_fx = %d\nmetronome = %d\nsong_speed = %d\n", cfg.no_ghost, cfg.rival, cfg.hit_window,
             cfg.light_fx, cfg.metronome, cfg.song_speed);
     fprintf(f, "still_camera = %d\nframe_rate = %d\nfps_cap = %d\nvsync = %d\nrender_scale = %d\nstage_whole = %d\n", cfg.still_camera, cfg.frame_rate, cfg.fps_cap, cfg.vsync ? 1 : 0, cfg.render_scale, cfg.stage_whole);
     fprintf(f, "taps = %d\n", cfg.taps);

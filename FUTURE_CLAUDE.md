@@ -3370,19 +3370,45 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
 - [x] 3. "proper singer animation transition" (see THE SINGER'S TRANSITIONS below)
 - [x] 4. "fucked drummer animations" (see THE DRUMMER below)
 - [x] 5. "proper alive venues" (see VENUES THAT LIVE below; the crowd in time)
+- THEN, the same evening, in this order:
+- [ ] 6. "also some broken arms, like,the arms are a bit broken and go insiide the body sometimes" (see THE ARMS below)
+- [ ] 6b. "also local mode dont work proper" (first after the arms: it's broken, not ugly)
+      - [x] on one device: seats (plat.h). With two controllers both were player 2's; a keyboard could never join; a Vita or a phone with one controller had no second player
+      - [x] "and alsoo the multiplayer on the same network dont really work well but yea": the user's PC has a firewall (ufw, in: DROP), which lets in only answers: the others' hellos and
+            their tries to join never got in. sweep() and greet() (p2p.c): hello straight to each address, which is what the firewall needs to let the answer in. The song itself keeps
+            time: two copies over a made-up bad Wi-Fi (12 ms +-8, 2 in 100 lost) within 10 ms all song. Tests: the scratch lan/ns.sh (two copies of p2p.c alone, one behind an nft
+            firewall, in network namespaces: unshare -Urn, no root) and the kit's lan2.sh TAG "delay 12ms 8ms loss 2%" MODE (two whole games there)
+- [ ] 6c. "OU cade os otro modo do online que eu pedi" (asked on 12-20 too: "wheres all the modes and shi"): there are three, Versus, Battle, Co-op. To make, online and on one
+      device alike: Face-Off, Pro Face-Off and Guitar Hero 5's party modes (Momentum, Perfectionist, Elimination, Do or Die, Streakers)
+- [ ] 7. "then work on hud and menus afterwards" (the Stage Tour HUD isn't redesigned without renders the user picks from; what they turned down stays down)
+      - [ ] "what is the above 120thingy that says everyframe and lighter hat is that and yea fix the two fps settings and other shi in the settings": one fps setting, not two that need
+            explaining (the frame limit and cfg.stage_whole); go through every setting: a name and a hint anyone understands, none that repeats another
+- [ ] 8. "shadows", and "animations and the guys still dont feel like part of the background and shi and their shadows too" (after v1179's room_k: not enough). Beside real World
+      Tour footage: what sits them on that stage (cast shadows on the floor and on each other's gear, the light's side, the haze between, the colours, how their feet take weight)
+- [x] 9. "ALSO make guitar hero 3 timing window default": config_defaults and, once, saved settings that still had the old default (window_gh3 = 1 in the file)
+- [ ] 10. "crowd andn screen take a look at real world tour gameplay BUUT you cant make performance that much worse the vita must still get 60 and my pc 240": the crowd and the
+      play screen (and the stage's own screens) beside real World Tour footage; measured before and after on the emulated Vita and at 2560x1600
 - Vertex light only (no shaders on the Vita's fixed pipeline). Things turned down stay down: no lavender skin, no green faces, no milky veil, no loud claps, no full rail.
 - assets/raw/*.rgba are PACKED in the releases ("RGZ1", tools/rawpack.c, by release.yml after everything else that touches them). A tool that wants their pixels unpacks first.
-- HE PLAYS ON THIS PC WHILE YOU WORK: his game is GHVita/update/linux/GHVita/GHVita under prime-run, 2560x1600 at 240 Hz, no V-Sync. "cade meus frame": four hidden test games had
-  the graphics card at 100%, and hours of them had warmed the laptop until its own gaming-thermal-guard held the card at 1200 of 3105 MHz. The kit's gentle.sh runs a test last in
-  line and stops it the moment his game opens; two at a time at most.
+- THE USER PLAYS ON THIS PC WHILE YOU WORK: their game is GHVita/update/linux/GHVita/GHVita under prime-run, 2560x1600 at 240 Hz, no V-Sync. "cade meus frame": four hidden test
+  games had the graphics card at 100%, and hours of them had warmed the laptop until its own gaming-thermal-guard held the card at 1200 of 3105 MHz. The kit's gentle.sh runs a test
+  last in line and stops it the moment their game opens; two at a time at most. While it's open: nothing on the graphics card and everything else on the two low-power cores
+  (taskset -c 20,21 nice -n 19); the kit's cold.sh runs the game itself that way, with no graphics card, and arms.sh with nothing drawn at all (12 s for 700 frames).
 - A FAST SCREEN: stage_every (game.c), gfx_keep / gfx_show_kept (gfx.c): the stage every second frame at 240, its last picture between. GHV_STAGEEVERY=n; cfg.stage_whole.
-  Measured at 2560x1600 on his RTX (Misery at the ballpark, no limit, the same 2535 MHz): 276 a second before, 306 with it (4x anti-aliasing); 326 and 337 with the 2x his full
+  Measured at 2560x1600 on the user's RTX (Misery at the ballpark, no limit, the same 2535 MHz): 276 a second before, 306 with it (4x anti-aliasing); 326 and 337 with the 2x their full
   screen has. The ceiling there, ~345 a second, isn't the drawing: hardly any stage at 1200 MHz gives as many. It's the picture's way from the NVIDIA card to the Intel one's screen.
 - MEASURING FRAMES THERE: the kit's fpsc.sh TAG BIN CAP SECONDS + fpsc.py: the card's clock beside each second, as the laptop's thermal guard moves it between 1200 and 2535 MHz from
   one run to the next (three runs read 251, 233 and 239 and meant nothing). Look at the game's log for "can't load" first: nine runs of mine were of a game with no art at all, the
   assets' folder spelt wrong, and I had written their numbers here.
 - STRAIGHT CUTS: the kit's seams.py SHOT.. finds a column or a row where the brightness steps by the same amount over a long stretch: a picture laid over the scene whose edge doesn't
   fade. It found the jets' smoke (the "haze" strip has straight ends: gfx_sprite_soft).
+- THE ARMS (item 6), done: two causes. (1) disc_band.inc two_bone_at: World Tour's clips turn the upper arm and leave the elbow to the reach; the plane to bend in was read from how
+  the elbow is modelled, and the women's is dead straight: read from rounding, their elbows went anywhere (their chests). Bends on its crease now (+z an elbow, -z a knee).
+  GHV_ANYELBOW=1 as before. (2) every step moved an arm by the shortest turn that got the hand there. arms_set (band3d.c), last of all: shoulder on the body, elbow a hinge, its own way if
+  it's an elbow's, else the natural one (out .45, down .75, back .45 of the chest: good clips are within 3-30 degrees of it), swung clear of the trunk (bind_trunk's ellipses).
+  shoulder_twist: the upper arm's roll shared by its helpers. GHV_OLDARMS=1 as before; GHV_ELBOWLOG=name. The shipped loops (.b3d) of the women still have the bad elbows: arms_set mends them.
+- SEEING WITHOUT A GRAPHICS CARD: GHV_POSEDUMP=file (every pose's matrices; GHV_POSEEVERY=.1) and the scratch arms/: arms.py (which skin is inside which body), joints.py, jerk.py (twitches),
+  see.py / body.py / pair.py (poses drawn in software, a colour a bone), fix2.py (the pass in Python). A vertex's w[3] is its alpha, not a weight: read as one, every pose came out halved.
 - THE DRUMMER (item 4), done: band3d.h's Band3DStick / sticks / cymbal, band3d.c's kit_piece (where each piece is), kit_hands, stick_solve, drum_sticks, kit_cymbals;
   game.c's kit_deal, kit_stroke, kit_sticks, kit_ring. GHV_OLDDRUM=1 as before; GHV_STICKLOG=1 (each hand's target and tip), GHV_TIPLOG=1 (the tips whoever moves them), GHV_KITLOG=1
   (the strokes dealt, the hands' state each frame). The kit's drum.sh films him alone from above, tips.py and all22.sh measure. All 22 have the same kit in the same place, and every

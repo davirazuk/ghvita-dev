@@ -90,13 +90,16 @@ int plat_key_last(void);                  // a key pressed since the last call, 
 const char * plat_key_name(int sc);       // what it's called on this device ("A", "Left Shift", "Space")
 void plat_keys_default(int * dst, int n); // this device's own binding for each action
 bool plat_poll(Pad * pad);
-// two or more playing on one device: the controllers go to the other players instead of joining the first's pad (the
-// device's own buttons, its keyboard and screen stay the first's; with as many controllers as players, the first is the
-// first player's too). 1: off, all of them one pad
-void plat_players(int n);
-int plat_player_devices(void);
-bool plat_pad_last(void);               // a controller (not the keyboard) was the last thing pressed
-int plat_player_count(void);            // players on this device now (plat_players' n)          // controllers there are (each other player needs one)
+// Several playing on one device: each has a seat, 0 to 3, and what they play with is theirs while they're there.
+// plat_seats_open: who has what, worked out afresh - the device last pressed is player 1's, the others follow as they're plugged in, the device's
+// own keys last (own_joins false: those are always player 1's: a phone's screen). plat_seats: 0 every device is player 1's (the menus), 1 each
+// its own seat's (GET READY, to join from), 2 each the player its seat is in the song (plat_seats_play's: seat -> player)
+void plat_seats_open(bool own_joins);
+void plat_seats(int mode);
+void plat_seats_play(const int8_t who[4]);
+bool plat_seat_there(int seat);             // something to play with is there
+const char * plat_seat_name(int seat);      // what it is ("the keyboard", a controller's name)
+bool plat_pad_last(void);                   // a controller (not the keyboard) was the last thing pressed
 bool plat_poll_player(int p, Pad * pad);    // player p's pad this frame (p >= 1; false: none)
 void plat_swap(void);
 // where the 960x544 picture sits in the window (pixels, from the bottom left), and the window's size (not the Vita's)

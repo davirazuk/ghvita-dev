@@ -1501,7 +1501,11 @@ static void qfrom_dirs(const float a0[3], const float b0[3], float q[4])
 // b0 and b1 turned so b2's joint reaches the target, the bend kept in its own plane
 // (the places of the pose are right when it begins, and the three bones' when it ends: theirs alone are worked out again on the way. The
 // whole body was, twenty-nine times a pose)
-static void two_bone_at(BPose * p, int b0, int b1, int b2, const float target[3])
+// crease: which way the middle joint folds about its own z, +1 an elbow, -1 a knee. World Tour's clips turn the upper arm and leave the
+// bend to this; the men's elbows are modelled 3 degrees bent, and the plane to bend in was read from that. The women's are modelled dead
+// straight: theirs was read from rounding, and their elbows went any way at all, into their own chests as a rule - "the arms are a bit
+// broken and go insiide the body" (the user)
+static void two_bone_at(BPose * p, int b0, int b1, int b2, const float target[3], float crease)
 {
     if (b0 < 0 || b1 < 0 || b2 < 0)
         return;
@@ -1516,8 +1520,18 @@ static void two_bone_at(BPose * p, int b0, int b1, int b2, const float target[3]
     dist = fminf(fmaxf(dist, fabsf(a - b) + 1e-4f), a + b - 1e-4f);
     float n[3] = {-es[1] * ex[2] + es[2] * ex[1], -es[2] * ex[0] + es[0] * ex[2], -es[0] * ex[1] + es[1] * ex[0]};
     float ln = sqrtf(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
-    if (ln < 1e-6f)
-        n[0] = 0, n[1] = 0, n[2] = 1, ln = 1;
+    static int noise = -1;
+#ifndef __vita__
+    if (noise < 0)
+        noise = getenv("GHV_ANYELBOW") != NULL;         // tests: from rounding, as before
+#else
+    noise = 0;
+#endif
+    if (ln < (noise ? 1e-6f : 0.02f * a * b)) {
+        const float z[3] = {0, 0, crease};
+        qrot(p->wq[b1], z, n);
+        ln = 1;
+    }
     for (int k = 0; k < 3; k++)
         n[k] /= ln;
     float cur = acosf(fmaxf(-1, fminf(1, (es[0] * ex[0] + es[1] * ex[1] + es[2] * ex[2]) / (a * b))));
@@ -1534,12 +1548,6 @@ static void two_bone_at(BPose * p, int b0, int b1, int b2, const float target[3]
     qmul(qs, p->wq[b0], nq);
     set_world_rot(p, b0, nq);
     bone_world(p, b0), bone_world(p, b1), bone_world(p, b2);
-}
-
-static void two_bone(BPose * p, int b0, int b1, int b2, const float target[3])
-{
-    pose_world(p);
-    two_bone_at(p, b0, b1, b2, target);
 }
 
 // a vector (x, y, z) or one number for all three
@@ -2888,7 +2896,23 @@ static void reach(BPose * p, const BSke * s, const char * hand_target)
                     for (int k = 0; k < 3; k++)
                         at[k] = p->wt[sh][k] + dx[k] * (R / dd);
             }
-            two_bone_at(p, sh, mid, hand, at);
+#ifndef __vita__
+            const bool say = !leg && getenv("GHV_REACHLOG") && sh >= 0;
+            float s0[3], e0[3], x0[3], qb0[4], qf0[4];
+            if (say)
+                memcpy(s0, p->wt[sh], 12), memcpy(e0, p->wt[mid], 12), memcpy(x0, p->wt[hand], 12), memcpy(qb0, p->lq[sh], 16), memcpy(qf0, p->lq[mid], 16);
+#endif
+            two_bone_at(p, sh, mid, hand, at, leg ? -1.0f : 1.0f);
+#ifndef __vita__
+            if (say)
+                fprintf(stderr, "reach %s %c upper %.3f shape %d | S %.3f %.3f %.3f E %.3f %.3f %.3f X %.3f %.3f %.3f to %.3f %.3f %.3f | now E %.3f %.3f %.3f X %.3f %.3f %.3f | fore local %.2f %.2f %.2f %.2f now %.2f %.2f %.2f %.2f\n",
+                        hand_target, i ? 'R' : 'L', s->t[mid][0], bshape.on, s0[0], s0[1], s0[2], e0[0], e0[1], e0[2], x0[0], x0[1], x0[2], at[0], at[1], at[2], p->wt[mid][0], p->wt[mid][1], p->wt[mid][2],
+                        p->wt[hand][0], p->wt[hand][1], p->wt[hand][2], qf0[0], qf0[1], qf0[2], qf0[3], p->lq[mid][0], p->lq[mid][1], p->lq[mid][2], p->lq[mid][3]);
+            if (say)
+                fprintf(stderr, "reachq %s %c upper %.3f | upper arm's turn %.3f %.3f %.3f %.3f the skeleton's %.3f %.3f %.3f %.3f | place %.3f %.3f %.3f its %.3f %.3f %.3f | collar %.3f %.3f %.3f %.3f its %.3f %.3f %.3f %.3f\n", hand_target, i ? 'R' : 'L', s->t[mid][0],
+                        qb0[0], qb0[1], qb0[2], qb0[3], s->q[sh][0], s->q[sh][1], s->q[sh][2], s->q[sh][3], p->lt[sh][0], p->lt[sh][1], p->lt[sh][2], s->t[sh][0], s->t[sh][1], s->t[sh][2],
+                        p->lq[s->parent[sh]][0], p->lq[s->parent[sh]][1], p->lq[s->parent[sh]][2], p->lq[s->parent[sh]][3], s->q[s->parent[sh]][0], s->q[s->parent[sh]][1], s->q[s->parent[sh]][2], s->q[s->parent[sh]][3]);
+#endif
             if (shrink) {
                 // the stick nearest this hand's old target (the root's children: the clip moves them) moved as the hand was
                 float d[3] = {p->wt[hand][0] - was[0], p->wt[hand][1] - was[1], p->wt[hand][2] - was[2]};
@@ -2911,6 +2935,27 @@ static void reach(BPose * p, const BSke * s, const char * hand_target)
                     for (int k = 0; k < 3; k++)
                         p->lt[best][k] += ld[k];
                     bone_world(p, best);
+                }
+            }
+            if (!leg && slave && grip_turn) {
+                // a singer's mic goes with the hand on it: where her arm is shorter than the performer's was, the hand stopped short of its
+                // target and the mic went on without it, up to 25 cm beside an empty hand (the women, a head shorter in the arm). Not one
+                // that's in the stand's clip: that stays, and she comes to it
+                const int mic = BONE(s, "bone_mic_microphone"), clip = mic >= 0 ? s->parent[mic] : -1;      // (the stand's clip)
+                float g[3], gl = 0, to = 0, in = 1;
+                for (int k = 0; k < 3; k++) {
+                    g[k] = p->wt[hand][k] - was[k], gl += g[k] * g[k];
+                    to += mic >= 0 ? (p->wt[mic][k] - was[k]) * (p->wt[mic][k] - was[k]) : 9;
+                }
+                if (mic >= 0 && clip >= 0) {
+                    in = 0;
+                    for (int k = 0; k < 3; k++)
+                        in += (p->wt[mic][k] - p->wt[clip][k]) * (p->wt[mic][k] - p->wt[clip][k]);
+                }
+                if (mic >= 0 && gl > 0.005f * 0.005f && to < 0.12f * 0.12f && in > 0.12f * 0.12f) {
+                    const float m1[3] = {p->wt[mic][0] + g[0], p->wt[mic][1] + g[1], p->wt[mic][2] + g[2]};
+                    set_world_pos(p, mic, m1);
+                    bone_world(p, mic);
                 }
             }
             if (!leg && guitar) {
@@ -2980,7 +3025,7 @@ static void reach_strum(BPose * p, const BSke * s, const float off[3])
     float o[3];
     qrot(p->wq[gb], off, o);
     float at[3] = {p->wt[t][0] + o[0], p->wt[t][1] + o[1], p->wt[t][2] + o[2]};
-    two_bone_at(p, b0, b1, b2, at);
+    two_bone_at(p, b0, b1, b2, at, 1);
     set_world_pos(p, b2, at);
     bone_world(p, b2);
     set_world_rot(p, b2, p->wq[t]);

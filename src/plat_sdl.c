@@ -353,10 +353,12 @@ typedef struct {
     uint32_t at_lo[16], at_hi[16];  // frames each axis has sat at its low end and its high end (where a trigger rests)
     int16_t rest_ry;                // a 360 guitar's tilt as it rests
     int tilt_btn;                   // a known guitar's tilt switch (Star Power when it's up); -1 none
+    int seat;                       // whose it is with others playing here (plat_seats_open): 0 player 1's; -1 nobody's
 } Dev;
 #define MAX_DEV 8
 static Dev devs[MAX_DEV];
 static SDL_Joystick * vjoy;         // tests (GHV_VJOY): a virtual joystick the script plays
+static SDL_Joystick * vpads[4];     // tests (GHV_VPADS=n): as many pads, "vpad <n> press|release <button..>" in the script; "vpad <n> out|in"
 static int ndev;
 static bool ctrl_quiet;
 static int ctrl_new = -1;
@@ -547,12 +549,108 @@ static bool hw_key(SDL_Keycode k)
            k != SDLK_AUDIOPREV && k != SDLK_UNKNOWN;
 }
 
-// the keyboard or a controller, whichever was pressed last (the keyboard till a controller's pressed)
+// the keyboard or a controller, whichever was pressed last (the keyboard till a controller's pressed), and which controller
 static bool pad_last;
+static SDL_JoystickID pad_last_id = -1;
 
 bool plat_pad_last(void)
 {
     return pad_last;
+}
+
+// ---- the players' seats on this device ----
+// In the menus every device drives them. From GET READY on each has a seat: the one that brought GET READY up is player 1's, every other can
+// join from its own, the keyboard too when player 1 has a controller. A seat stays its device's while anybody who joined is there, whatever's
+// plugged in or out: one that went and came back sits where it sat. (Controllers used to be dealt out by their order in the list, from player 2
+// on: with two of them, both were player 2's and nobody had player 1. "local mode dont work proper" - the user)
+static int seat_mode;                   // plat_seats
+static int own_seat;                    // the keyboard's
+static int8_t seat_who[4] = {0, 1, 2, 3};       // which player each seat is in a song
+static struct { char guid[40]; int seat; } seat_lost[4];    // devices that went with a seat of theirs
+static int seat_lost_n;
+
+static bool seat_taken(int s)
+{
+    for (int i = 0; i < ndev; i++)
+        if (devs[i].seat == s)
+            return true;
+    return own_seat == s;
+}
+
+// a device's seat: the one it had, one somebody else's left empty, or the first free from player 2's on
+static void seat_give(Dev * d)
+{
+    d->seat = -1;
+    if (dev_sensor(d->js))
+        return;
+    for (int same = 1; same >= 0; same--)
+        for (int i = 0; i < seat_lost_n; i++)
+            if ((!same || !strcmp(seat_lost[i].guid, d->guid)) && (!seat_taken(seat_lost[i].seat) || seat_lost[i].seat == 0)) {
+                d->seat = seat_lost[i].seat;
+                seat_lost[i] = seat_lost[--seat_lost_n];
+                return;
+            }
+    for (int k = 1; k < 4 && d->seat < 0; k++)
+        if (!seat_taken(k))
+            d->seat = k;
+}
+
+void plat_seats_open(bool own_joins)
+{
+    Dev * first = NULL;
+    seat_lost_n = 0;
+    own_seat = 0;
+    for (int i = 0; i < ndev; i++) {
+        devs[i].seat = -1;
+        if (pad_last && devs[i].id == pad_last_id && !dev_sensor(devs[i].js))
+            first = &devs[i];
+    }
+    if (first) {
+        first->seat = 0;
+        own_seat = own_joins ? -1 : 0;
+    }
+    for (int i = 0; i < ndev; i++)
+        if (&devs[i] != first)
+            seat_give(&devs[i]);
+    for (int k = 1; k < 4 && own_seat < 0; k++)
+        if (!seat_taken(k))
+            own_seat = k;
+    if (own_seat < 0)
+        own_seat = 0;                   // (four controllers: the keyboard is player 1's as well)
+    for (int k = 0; k < 4; k++) {
+        seat_who[k] = (int8_t)k;
+        if (plat_seat_there(k))
+            plat_log("seats: player %d has %s", k + 1, plat_seat_name(k));
+    }
+}
+
+void plat_seats(int mode)
+{
+    seat_mode = mode;
+}
+
+void plat_seats_play(const int8_t who[4])
+{
+    memcpy(seat_who, who, sizeof(seat_who));
+}
+
+bool plat_seat_there(int s)
+{
+    return seat_taken(s);
+}
+
+const char * plat_seat_name(int s)
+{
+    for (int i = 0; i < ndev; i++)
+        if (devs[i].seat == s)
+            return devs[i].name;
+    return own_seat == s ? "the keyboard" : "";
+}
+
+// the player a seat's presses go to now
+static int seat_player(int s)
+{
+    return seat_mode == 0 || s < 0 ? 0 : seat_mode == 1 ? s : seat_who[s];
 }
 
 int plat_input_last(void)
@@ -582,6 +680,7 @@ static void dev_add(int index)
         }
     Dev * d = &devs[ndev];
     memset(d, 0, sizeof(*d));
+    d->seat = -1;
     d->js = js;
     d->id = id;
     if (SDL_IsGameController(index))
@@ -642,6 +741,8 @@ static void dev_add(int index)
                 plat_log("controller: %04x:%04x played with its known guitar layout", vid, pid);
             }
     }
+    if (seat_mode)
+        seat_give(d);
     ndev++;
     if (!d->bound && !d->gc)
         ctrl_new = ndev - 1;            // nothing knows it: the game offers to set it up
@@ -656,6 +757,10 @@ static void dev_remove(SDL_JoystickID id)
             if (devs[i].gc)
                 SDL_GameControllerClose(devs[i].gc);
             SDL_JoystickClose(devs[i].js);
+            if (devs[i].seat >= 0 && seat_lost_n < 4) {
+                snprintf(seat_lost[seat_lost_n].guid, sizeof(seat_lost[0].guid), "%s", devs[i].guid);
+                seat_lost[seat_lost_n++].seat = devs[i].seat;
+            }
             devs[i] = devs[--ndev];
             if (ctrl_new == ndev)
                 ctrl_new = -1;
@@ -1106,6 +1211,38 @@ static uint32_t button_named(const char * s)
     return 0;
 }
 
+#if !defined(__ANDROID__)
+// tests: a virtual pad plugged in or pulled out
+static void vpad_plug(int i, bool in)
+{
+    if (i < 0 || i > 3 || in == (vpads[i] != NULL))
+        return;
+    if (!in) {
+        SDL_JoystickID id = SDL_JoystickInstanceID(vpads[i]);
+        SDL_JoystickClose(vpads[i]);
+        vpads[i] = NULL;
+        for (int k = 0; k < SDL_NumJoysticks(); k++)
+            if (SDL_JoystickGetDeviceInstanceID(k) == id)
+                SDL_JoystickDetachVirtual(k);
+        return;
+    }
+    int vi = SDL_JoystickAttachVirtual(SDL_JOYSTICK_TYPE_GAMECONTROLLER, SDL_CONTROLLER_AXIS_MAX, SDL_CONTROLLER_BUTTON_MAX, 0);
+    vpads[i] = vi >= 0 ? SDL_JoystickOpen(vi) : NULL;
+}
+
+static void vpad_press(int i, uint32_t b, bool down)
+{
+    static const struct { uint32_t bit; int button; } m[] = {
+        {BTN_UP, SDL_CONTROLLER_BUTTON_DPAD_UP}, {BTN_DOWN, SDL_CONTROLLER_BUTTON_DPAD_DOWN}, {BTN_LEFT, SDL_CONTROLLER_BUTTON_DPAD_LEFT},
+        {BTN_RIGHT, SDL_CONTROLLER_BUTTON_DPAD_RIGHT}, {BTN_CROSS, SDL_CONTROLLER_BUTTON_A}, {BTN_CIRCLE, SDL_CONTROLLER_BUTTON_B},
+        {BTN_SQUARE, SDL_CONTROLLER_BUTTON_X}, {BTN_TRIANGLE, SDL_CONTROLLER_BUTTON_Y}, {BTN_L, SDL_CONTROLLER_BUTTON_LEFTSHOULDER},
+        {BTN_R, SDL_CONTROLLER_BUTTON_RIGHTSHOULDER}, {BTN_START, SDL_CONTROLLER_BUTTON_START}, {BTN_SELECT, SDL_CONTROLLER_BUTTON_BACK}};
+    for (size_t k = 0; k < sizeof(m) / sizeof(m[0]) && i >= 0 && i < 4 && vpads[i]; k++)
+        if (b & m[k].bit)
+            SDL_JoystickSetVirtualButton(vpads[i], m[k].button, down);
+}
+#endif
+
 static void load_script(const char * path)
 {
     FILE * f = fopen(path, "r");
@@ -1143,6 +1280,12 @@ static void load_script(const char * path)
                 l.buttons = tok ? (uint32_t)atoi(tok) : 0;      // which finger (0 the first)
             } else if (strcmp(l.what, "unfinger") == 0) {
                 l.buttons = (uint32_t)atoi(tok);
+            } else if (strcmp(l.what, "vpad") == 0) {
+                l.x = atof(tok);
+                tok = strtok(NULL, " \t\r\n");
+                snprintf(l.name, sizeof(l.name), "%s", tok ? tok : "");
+                while ((tok = strtok(NULL, " \t\r\n")))
+                    l.buttons |= button_named(tok);
             } else if (strcmp(l.what, "vjoy") == 0) {
                 // tests: the virtual joystick's input ("b3 1", "h0 1", "a2 32767")
                 snprintf(l.name, sizeof(l.name), "%s", tok);
@@ -1307,11 +1450,13 @@ void plat_init(void)
 #ifdef _WIN32
     SDL_SetMainReady();             // main() is the game's own, not SDL2main's
 #endif
-    if (getenv("GHV_VJOY"))
+    if (getenv("GHV_VJOY") || getenv("GHV_VPADS"))
         SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");   // (tests: the window is hidden, so unfocused)
     SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_TIMER | SDL_INIT_GAMECONTROLLER);
     haptic_open();
 #if !defined(__ANDROID__)
+    for (int i = 0; getenv("GHV_VPADS") && i < atoi(getenv("GHV_VPADS")) && i < 4; i++)
+        vpad_plug(i, true);
     if ((e = getenv("GHV_VJOY"))) {
         // tests: a joystick nothing knows (12 buttons, 4 axes, a hat), its input from the script's "vjoy" lines;
         // GHV_VJOY=gc is the same as a controller SDL recognises (a pad, 15 buttons, 6 axes)
@@ -1522,38 +1667,19 @@ int64_t plat_now_us(void)
     return (int64_t)(SDL_GetPerformanceCounter() * 1000000.0 / SDL_GetPerformanceFrequency()) - start_us + skew;
 }
 
-// two or more players on this device (plat_players): the other players' pads, as this frame's plat_poll left them
-static int players = 1;
-static Pad extra_pad[3];
-
-void plat_players(int n)
-{
-    players = n < 1 ? 1 : n > 4 ? 4 : n;
-}
-
-int plat_player_devices(void)
-{
-    return ndev;
-}
-
-int plat_player_count(void)
-{
-    return players;
-}
+static Pad extra_pad[3];               // players 2 to 4 of this device: their pads, as this frame's plat_poll left them
 
 bool plat_poll_player(int p, Pad * out)
 {
-    if (p < 1 || p >= players) {
+    // (false where no device is theirs: an all-zero pad isn't somebody there with nothing pressed)
+    bool there = false;
+    for (int k = 0; k < 4 && p > 0 && p < 4; k++)
+        there |= plat_seat_there(k) && seat_player(k) == p;
+    if (there)
+        *out = extra_pad[p - 1];
+    else
         memset(out, 0, sizeof(*out));
-        return false;
-    }
-    // A slot is real only when a controller is actually assigned to it. The all-zero pad from a keyboard or
-    // an absent device must not make a lobby player appear to hold/start press another player's button.
-    *out = extra_pad[p - 1];
-    int dev_offset = p - 1;
-    if (dev_offset >= ndev)
-        memset(out, 0, sizeof(*out));
-    return dev_offset < ndev;
+    return there;
 }
 
 // a key from the settings can be unbound or stale: never index the state with a bad scancode
@@ -1627,13 +1753,13 @@ bool plat_poll(Pad * pad)
             esc_key = true;
         // the last thing played on: the screen, or a controller/keyboard (a phone's pads go while it's those)
         if (ev.type == SDL_FINGERDOWN)
-            input_last = 1;
+            input_last = 1, pad_last = false;
         if (ev.type == SDL_KEYDOWN && !ev.key.repeat && !typing && hw_key(ev.key.keysym.sym))
             input_last = 2, pad_last = false;
         if (ev.type == SDL_JOYBUTTONDOWN || ev.type == SDL_CONTROLLERBUTTONDOWN || ev.type == SDL_JOYHATMOTION) {
             SDL_JoystickID w = ev.type == SDL_JOYBUTTONDOWN ? ev.jbutton.which : ev.type == SDL_JOYHATMOTION ? ev.jhat.which : ev.cbutton.which;
             if (!dev_sensor(SDL_JoystickFromInstanceID(w)))
-                input_last = 2, pad_last = true;
+                input_last = 2, pad_last = true, pad_last_id = w;
         }
         if (ev.type == SDL_JOYDEVICEADDED) {
             int was = ndev;
@@ -1689,6 +1815,7 @@ bool plat_poll(Pad * pad)
         }
     }
     const Uint8 * k = SDL_GetKeyboardState(NULL);
+    Pad * const kb = seat_player(own_seat) ? &extra_pad[seat_player(own_seat) - 1] : pad;      // (whoever the keyboard is)
     static const struct { int action; uint32_t bit; } keys[] = {
         {KM_UP, BTN_UP}, {KM_DOWN, BTN_DOWN}, {KM_LEFT, BTN_LEFT},
         {KM_RIGHT, BTN_RIGHT}, {KM_CROSS, BTN_CROSS}, {KM_CIRCLE, BTN_CIRCLE},
@@ -1703,7 +1830,7 @@ bool plat_poll(Pad * pad)
         if (song_keys && keys[i].action != KM_START && keys[i].action != KM_SELECT)
             continue;                   // in a song the keyboard is frets and the strum (Start pauses, Select Star Power)
         if (key_down(k, cfg.key_sc[keys[i].action]))
-            pad->buttons |= keys[i].bit;
+            kb->buttons |= keys[i].bit;
     }
     if (song_keys && !typing) {
         // the frets as the keyboard plays them: one hand on A S D F G, or two on A S and J K L; the open note's own key
@@ -1714,17 +1841,17 @@ bool plat_poll(Pad * pad)
             {KM_YELLOW, 2, 2}, {KM_YELLOW2, 2, 2}, {KM_BLUE2, 3, 2}, {KM_ORANGE2, 4, 2}};
         for (size_t i = 0; i < sizeof(fk) / sizeof(fk[0]); i++)
             if ((fk[i].layout < 0 || fk[i].layout == key_layout) && key_down(k, cfg.key_sc[fk[i].action]))
-                pad->key_frets |= (uint8_t)(1u << fk[i].lane);
-        pad->key_strum = (key_down(k, cfg.key_sc[KM_STRUM_UP]) ? 1 : 0) |
-                         (key_down(k, cfg.key_sc[KM_STRUM_DOWN]) ? 2 : 0) |
-                         (key_down(k, cfg.key_sc[KM_OPEN]) ? 4 : 0);
+                kb->key_frets |= (uint8_t)(1u << fk[i].lane);
+        kb->key_strum = (key_down(k, cfg.key_sc[KM_STRUM_UP]) ? 1 : 0) |
+                        (key_down(k, cfg.key_sc[KM_STRUM_DOWN]) ? 2 : 0) |
+                        (key_down(k, cfg.key_sc[KM_OPEN]) ? 4 : 0);
         if (key_down(k, cfg.key_sc[KM_STAR]))
-            pad->buttons |= BTN_SELECT;     // Star Power
+            kb->buttons |= BTN_SELECT;      // Star Power
         // the whammy, held. A key can't move as a bar does, so held it works the bar up and down five times a second
         if (key_down(k, cfg.key_sc[KM_WHAMMY])) {
             float w = 0.55f + 0.45f * sinf((float)(SDL_GetTicks() % 100000) / 1000.0f * 6.2832f * 5);
-            if (w > fabsf(pad->rx))
-                pad->rx = w;
+            if (w > fabsf(kb->rx))
+                kb->rx = w;
         }
     }
     if (back_key) {
@@ -1740,7 +1867,7 @@ bool plat_poll(Pad * pad)
     } else
         wheel_gap = false;
     if (esc_key) {
-        pad->buttons |= song_keys ? BTN_START : BTN_CIRCLE;
+        kb->buttons |= song_keys ? BTN_START : BTN_CIRCLE;
         esc_key = false;
     }
     // game controllers: a device set up here plays as it was set up; else an ordinary pad plays L2 L1 R1 R2 Triangle on
@@ -1749,13 +1876,7 @@ bool plat_poll(Pad * pad)
     // the pad as a pad
     for (int i = 0; i < ndev && !typing && !ctrl_quiet; i++) {
         Dev * dv = &devs[i];
-        // two or more playing on this device: the controllers are the other players' (the last ones the last players;
-        // with as many controllers as players, the first is the first player's, beside the keyboard and the screen)
-        // Stable seats: player 1 keeps the keyboard/main pad, extra controllers stay in physical connection order.
-        // The previous end-count calculation shifts controller 1 into player 2 or 3 as devices are added/removed.
-        int who = i + 1;
-        if (who >= players)
-            who = players - 1;
+        const int who = seat_player(dv->seat);
         Pad * tgt = who ? &extra_pad[who - 1] : pad;
         {
             int na = SDL_JoystickNumAxes(dv->js);
@@ -1772,7 +1893,7 @@ bool plat_poll(Pad * pad)
             int nb = SDL_JoystickNumButtons(dv->js);
             for (int b = 0; b < nb && b < 32; b++)
                 if (SDL_JoystickGetButton(dv->js, b))
-                    input_last = 2, pad_last = true;
+                    input_last = 2, pad_last = true, pad_last_id = dv->id;
         }
         if (dv->bound && (dv->kind == 1 || dv->kind == 2 || !dv->gc)) {
             bound_poll(dv, tgt);
@@ -1996,7 +2117,7 @@ bool plat_poll(Pad * pad)
         static uint32_t was_b;
         static int was_f = -1, was_s;
         if (pad->buttons != was_b || pad->key_frets != was_f || pad->key_strum != was_s)
-            fprintf(stderr, "pad f%d song %d frets %02x strum %02x buttons %x\n", frame_number, song_keys, pad->key_frets,
+            fprintf(stderr, "pad f%d song %d frets %02x strum %02x buttons %x\n", (int)frame_number, song_keys, pad->key_frets,
                     pad->key_strum, pad->buttons);
         was_b = pad->buttons, was_f = pad->key_frets, was_s = pad->key_strum;
     }
@@ -2040,6 +2161,15 @@ bool plat_poll(Pad * pad)
         }
         else if (strcmp(l->what, "bar") == 0)
             script_bar = (float)l->x;
+#if !defined(__ANDROID__)
+        else if (strcmp(l->what, "vpad") == 0) {
+            const int n = (int)l->x - 1;
+            if (!strcmp(l->name, "in") || !strcmp(l->name, "out"))
+                vpad_plug(n, l->name[0] == 'i');
+            else
+                vpad_press(n, l->buttons, !strcmp(l->name, "press"));
+        }
+#endif
         else if (strcmp(l->what, "vjoy") == 0 && vjoy) {
             int i = atoi(l->name + 1);
             if (l->name[0] == 'b')

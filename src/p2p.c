@@ -107,7 +107,12 @@ static struct {
     char name[32];
     P2PPeer peers[16];
     uint32_t peer_id[16];       // each one's run (one heard at two addresses, a LAN's and loopback, is still one)
+    double peer_told[16];       // when each was last answered (greet)
     double hello_t;
+    // the network's addresses gone through one by one (sweep): this device's networks, which one and which address of it is next, and when
+    uint32_t sweep_net[8];
+    int sweep_nets, sweep_n, sweep_host, sweeps;
+    double sweep_t;
     bool hosting;
     Link L[P2P_LINKS];          // L[0] the one the old calls (p2p_send ...) talk to; a host's others after it
     int max_links;              // how many guests a host takes (1 unless p2p_set_max: more players)
@@ -360,6 +365,10 @@ static int my_networks(uint32_t * ip, uint32_t * bcast, int max, bool * hot)
                                         !strncmp(f->ifa_name, "swlan", 5));
             if (wifi != (pass == 0))
                 continue;
+            // (a virtual machine's or a container's own little network: nobody to play with there)
+            if (f->ifa_name && (!strncmp(f->ifa_name, "docker", 6) || !strncmp(f->ifa_name, "br-", 3) || !strncmp(f->ifa_name, "veth", 4) ||
+                                !strncmp(f->ifa_name, "virbr", 5)) && !getenv("GHV_P2P_VETH"))
+                continue;
             uint32_t a = ((struct sockaddr_in *)f->ifa_addr)->sin_addr.s_addr;
             uint32_t k = f->ifa_netmask ? ((struct sockaddr_in *)f->ifa_netmask)->sin_addr.s_addr : htonl(0xffffff00);
             ip[n] = a;
@@ -371,11 +380,8 @@ static int my_networks(uint32_t * ip, uint32_t * bcast, int max, bool * hot)
     return n;
 }
 
-static void say_hello(void)
+static int hello_packet(uint8_t * pkt)
 {
-    if (relay_only())
-        return;
-    uint8_t pkt[HEAD + 64];
     pkt[0] = 'G';
     pkt[1] = 'V';
     pkt[2] = 1;
@@ -384,28 +390,93 @@ static void say_hello(void)
     memset(pkt + 8, 0, 12);
     who_am_i(pkt + HEAD);
     put32(pkt + HEAD + 52, (uint32_t)my_songs);
+    return HEAD + 58;
+}
+
+static void say_hello(void)
+{
+    if (relay_only())
+        return;
+    uint8_t pkt[HEAD + 64];
+    const int len = hello_packet(pkt);
     // the whole network's broadcast and each of this device's networks' own (Windows with two adapters sends the
     // first only out of one; a phone giving a hotspot has the hotspot's network as well as its own)
     uint32_t ip[8], bc[8];
     bool hot[8];
     int nets = my_networks(ip, bc, 8, hot);
     for (int k = 0; k < 4; k++) {
-        send_to(INADDR_BROADCAST, (uint16_t)(P2P_PORT + k), pkt, HEAD + 58);
-        for (int i = 0; i < nets; i++) {
-            send_to(bc[i], (uint16_t)(P2P_PORT + k), pkt, HEAD + 58);
-            // A phone's own hotspot (ap0/swlan0) often won't carry a subnet broadcast to the device tethered to it.
-            // Sweep the usual /24 so a tethered Vita or console still gets the hello.
-            if (hot[i] && (bc[i] & htonl(0xff)) == htonl(0xff)) {
-                uint32_t base = bc[i] & htonl(0xffffff00);
-                for (uint32_t h = htonl(1); h <= htonl(254); h = htonl(ntohl(h) + 1))
-                    send_to(base | h, (uint16_t)(P2P_PORT + k), pkt, HEAD + 58);
-            }
-        }
+        send_to(INADDR_BROADCAST, (uint16_t)(P2P_PORT + k), pkt, len);
+        for (int i = 0; i < nets; i++)
+            send_to(bc[i], (uint16_t)(P2P_PORT + k), pkt, len);
 #ifndef __vita__
         if (getenv("GHV_P2P_LOOPBACK"))     // tests: two copies on one machine
-            send_to(htonl(0x7f000001), (uint16_t)(P2P_PORT + k), pkt, HEAD + 58);
+            send_to(htonl(0x7f000001), (uint16_t)(P2P_PORT + k), pkt, len);
 #endif
     }
+}
+
+// Hello to every address of this device's network, one after another. A broadcast isn't enough to be found by: a PC's firewall (ufw on many a
+// Linux, Windows' own) lets in only answers to what the PC itself has sent, and nothing answers a broadcast. The others saw the PC, the PC
+// never saw them, and joining it went nowhere ("the multiplayer on the same network dont really work well" - the user, whose PC has one).
+// Told hello straight, a device's own packets are that answer. Wi-Fi loses broadcasts besides - it never sends one again - and a phone's
+// hotspot won't carry them. A network's 254 in a second and a half; again and again for the first quarter of a minute, then every 12 seconds
+static void sweep(double t)
+{
+    if (relay_only() || t < P.sweep_t)
+        return;
+    if (P.sweep_host == 0) {
+        uint32_t ip[8], bc[8];
+        bool hot[8];
+        const int nets = my_networks(ip, bc, 8, hot);
+        P.sweep_nets = 0;
+        for (int i = 0; i < nets; i++) {
+            const uint32_t net = ntohl(ip[i]) & 0xffffff00u;       // (a bigger network's: the part this device is in)
+            bool had = bc[i] == ip[i];                              // (a network of one address: a tunnel's end)
+            for (int k = 0; k < P.sweep_nets; k++)
+                had |= P.sweep_net[k] == net;
+            if (!had)
+                P.sweep_net[P.sweep_nets++] = net;
+        }
+        P.sweep_n = 0, P.sweep_host = 1;
+    }
+    uint8_t pkt[HEAD + 64];
+    const int len = hello_packet(pkt);
+    if (P.sweep_t < t - 0.1)
+        P.sweep_t = t - 0.1;                // (a frame that took long: not all it missed at once)
+    for (int k = 0; k < 24 && P.sweep_n < P.sweep_nets && P.sweep_t <= t; k++) {
+        send_to(htonl(P.sweep_net[P.sweep_n] | (uint32_t)P.sweep_host), P2P_PORT, pkt, len);
+#ifdef __vita__
+        P.sweep_t += 0.012;                 // (its socket calls are costly: two a frame)
+#else
+        P.sweep_t += 0.006;
+#endif
+        if (++P.sweep_host > 254)
+            P.sweep_host = 1, P.sweep_n++;
+    }
+    if (P.sweep_n >= P.sweep_nets) {
+        P.sweep_host = 0;
+        P.sweep_t = t + (P.sweeps++ < 6 ? 2.5 : 12);
+    }
+}
+
+// a device heard is told hello back, straight to it, once a second: it's heard for sure, and the way in through this one's firewall stays open
+static void greet(int at, uint32_t ip, uint16_t port, double t)
+{
+    if (relay_only() || t - P.peer_told[at] < 1)
+        return;
+    P.peer_told[at] = t;
+    uint8_t pkt[HEAD + 64];
+    send_to(ip, port, pkt, hello_packet(pkt));
+}
+
+// waiting for somebody, or hosting with room for more
+static bool looking(void)
+{
+    int in = 0;
+    for (int li = 0; li < P2P_LINKS; li++)
+        in += P.L[li].state == P2P_CONNECTED;
+    const int st = P.L[0].state;
+    return st == P2P_IDLE || st == P2P_CONNECTING || st == P2P_LOST || (P.hosting && in < P.max_links);
 }
 
 // a link's buffers (a guest's one link at the socket's opening; a host's others when a second or third guest comes)
@@ -484,6 +555,7 @@ bool p2p_open(const char * name)
     C->state = P2P_IDLE;
     P.me_id = (uint32_t)(plat_now_us() * 977) ^ (uint32_t)rand() << 8 ^ P.port;
     P.hello_t = -10;
+    P.sweep_t = 0, P.sweep_host = P.sweeps = 0;
     memset(P.peers, 0, sizeof(P.peers));
     memset(P.peer_id, 0, sizeof(P.peer_id));
     plat_log("p2p: open on port %d", P.port);
@@ -602,7 +674,7 @@ int p2p_peers(P2PPeer * out, int max)
     int n = 0;
     double t = now_s();
     for (int i = 0; i < 16 && n < max; i++)
-        if (P.peers[i].seen > 0 && t - P.peers[i].seen < 5)
+        if (P.peers[i].seen > 0 && t - P.peers[i].seen < 7)
             out[n++] = P.peers[i];
     return n;
 }
@@ -752,7 +824,7 @@ static void got_msg(uint32_t seq, const uint8_t * body, int blen)
     }
 }
 
-static void got_hello(uint32_t from_ip, const uint8_t * p, int len, uint32_t id)
+static void got_hello(uint32_t from_ip, uint16_t from_port, const uint8_t * p, int len, uint32_t id)
 {
     if (len < 58 || id == P.me_id)
         return;
@@ -779,8 +851,12 @@ static void got_hello(uint32_t from_ip, const uint8_t * p, int len, uint32_t id)
         w->ip = from_ip;
         w->port = port;
     }
+    if (P.peer_id[at] != id)
+        P.peer_told[at] = -10;
     P.peer_id[at] = id;
     w->seen = t;
+    if (looking())
+        greet(at, from_ip, from_port, t);
 }
 
 // ---- the internet: STUN (RFC 5389). A public server says what address and port this socket's packets come from once
@@ -972,7 +1048,7 @@ static void take_packet_in(const uint8_t * pkt, int n, uint32_t fip, uint16_t fp
     const uint8_t * body = pkt + HEAD;
     int blen = n - HEAD;
     if (kind == K_HELLO) {
-        got_hello(fip, body, blen, id);
+        got_hello(fip, fport, body, blen, id);
         return;
     }
     if (kind == K_PUNCH)
@@ -1450,13 +1526,12 @@ void p2p_poll(void)
             }
     C = &P.L[0];
     // hello while waiting for someone, and while a host has room for more (a third player finds it so)
-    int in = 0;
-    for (int li = 0; li < P2P_LINKS; li++)
-        in += P.L[li].state == P2P_CONNECTED;
-    bool room_for_more = P.hosting && in < P.max_links;
-    if ((C->state == P2P_IDLE || C->state == P2P_CONNECTING || C->state == P2P_LOST || room_for_more) && t - P.hello_t > 1) {
-        P.hello_t = t;
-        say_hello();
+    if (looking()) {
+        if (t - P.hello_t > 1) {
+            P.hello_t = t;
+            say_hello();
+        }
+        sweep(t);
     }
     stun_ask(t);
 }
