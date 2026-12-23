@@ -142,6 +142,8 @@ typedef struct {
     // a guitarist's or a bassist's performances (G.show): where they are in each, in its beats, how many of them a beat of the song is
     // (0: not begun), how far over to the heavier one, and when that was
     double show_k[2], show_t;
+    double show_was[2];                 // (a singer on the way from another place in it, show_in of the way: sing_plan)
+    float show_in[2];
     float show_s[2], show_to;
     int groove_was;                     // a guitarist's groove step last frame
     double wrap_until;                  // their loop just came round: eased till then
@@ -1781,6 +1783,99 @@ static bool plan_together(int32_t t)
     return false;
 }
 
+// A singer's performance was made to another song: they sing into the mic and hold it out to the crowd, or let it hang, where that one's words had it, and in
+// ours a quarter of the sung time it was away from their mouth (four tenths in one). Which bar of it they're in at each of the song's, then: on from one to the
+// next as it was made, and now and then a step to another place in it (both on the beat, the one mixed into the other), so the mic's at their mouth where
+// there are words and the rest falls where there are none. The cheapest way through the whole song: a sung bar without the mic costs a bar, a step about half
+#define SING_BARS 1024
+static struct {
+    int n[2], bars[2];                  // the song's bars planned (0: none), and the performance's own
+    int16_t at[2][SING_BARS];           // the performance's bar at each
+    float s[2];                         // its beats for each of the song's, as planned
+} sing_plan;
+
+// how many of a performance's beats go by for each of the song's
+static float show_speed(float made, double bpm, float s, float over, float under)
+{
+    while (bpm * s > made * over)
+        s *= 0.5f;
+    while (bpm * s < made * under)
+        s *= 2;
+    return s;
+}
+
+static void sing_plan_make(float bpm)
+{
+    memset(&sing_plan, 0, sizeof(sing_plan));
+#ifndef __vita__
+    if (getenv("GHV_NOSINGPLAN"))
+        return;                         // tests: as it was made, whatever the words
+#endif
+    const double end = vox_end();
+    if (end <= 0 || bpm < 20)
+        return;
+    for (int k = 0; k < 2; k++) {
+        static float away[256];
+        const int beats = disc_show_mic(G.show[1][k], away, 256), B = beats / 4;
+        if (B < 4)
+            continue;
+        const float s = show_speed(disc_show_bpm(G.show[1][k]), bpm, 1, 1.42f, 0.71f);
+        const int S = (int)fmin(SING_BARS, ceil(chart_quarters(G.chart, end + 4) * s / 4) + 1);
+        float * cost = malloc((size_t)B * 2 * sizeof(float));
+        int16_t * from = malloc((size_t)S * (size_t)B * sizeof(int16_t));
+        if (S < 2 || !cost || !from) {
+            free(cost);
+            free(from);
+            continue;
+        }
+        double t = 0;
+        for (int j = 0; j < S; j++) {
+            // how much of this bar is sung (its time by the chart's own beats: found going up from the last bar's)
+            float sung = 0;
+            const double t0 = t, q1 = (j + 1) * 4 / s;
+            double lo = t0, hi = t0 + 30;
+            for (int i = 0; i < 24; i++) {
+                const double mid = (lo + hi) / 2;
+                if (chart_quarters(G.chart, mid) < q1)
+                    lo = mid;
+                else
+                    hi = mid;
+            }
+            t = hi;
+            for (int e = 0; e < 8; e++)
+                sung += vox_busy(t0 + (t - t0) * e / 8, t0 + (t - t0) * (e + 1) / 8) / 8.0f;
+            float * now = cost + (j & 1) * B, * was = cost + (~j & 1) * B;
+            int best = 0;
+            for (int c = 1; c < B && j; c++)
+                best = was[c] < was[best] ? c : best;
+            for (int c = 0; c < B; c++) {
+                float a = 0;
+                for (int b = 0; b < 4; b++)
+                    a += away[c * 4 + b] / 4;
+                const int on = (c + B - 1) % B;
+                const bool step = j && was[best] + 0.45f < was[on];
+                from[j * B + c] = (int16_t)(step ? best : on);
+                now[c] = sung * a + 0.1f * (1 - sung) * (1 - a) + (!j ? 0 : step ? was[best] + 0.45f : was[on]);
+            }
+        }
+        const float * last = cost + ((S - 1) & 1) * B;
+        int c = 0, steps = 0;
+        for (int i = 1; i < B; i++)
+            c = last[i] < last[c] ? i : c;
+        const float total = last[c];
+        for (int j = S - 1; j >= 0; j--) {
+            sing_plan.at[k][j] = (int16_t)c;
+            const int b = from[j * B + c];
+            steps += j && b != (c + B - 1) % B;
+            c = b;
+        }
+        sing_plan.n[k] = S, sing_plan.bars[k] = B, sing_plan.s[k] = s;
+        plat_log("singer: performance %d planned to the words: %d of its bars over %d, %d steps, %.1f bars' worth away", k, B, S, steps, total);
+        free(cost);
+        free(from);
+    }
+}
+
 // The singer's, the guitarist's and the bassist's performances for this song: World Tour's own for its songs, else ones made to its tempo and as hard as it's
 // played (how many notes a second). A second, harder one for the big sections
 static void shows_open(const Song * song)
@@ -1814,6 +1909,7 @@ static void shows_open(const Song * song)
     for (int r = first; r < 4; r++) {
         BandPart * bp = &G.band_part[r];
         bp->show_s[0] = bp->show_s[1] = bp->show_to = 0;
+        bp->show_in[0] = bp->show_in[1] = 1;
         if (!G.perf_rocker[r][0] || !G.band3d[r])
             continue;
         // (the song again: they have them already. Another song's band is picked afresh, and these let go of)
@@ -1824,6 +1920,7 @@ static void shows_open(const Song * song)
         for (int k = 0; k < 2; k++)
             bp->show_k[k] = 4.0 * ((h >> (r * 4 + k * 3)) % 24);     // (not every song from the same bar of it)
     }
+    sing_plan_make(bpm);
 #ifndef __vita__
     plat_log("shows: %.0f bpm, %.1f notes a second: heat %d", bpm, nps, heat);
 #endif
@@ -1843,14 +1940,25 @@ static void show_tick(int r, double beat, double bpm, bool heavy)
         const bool fresh = s <= 0 || cut;
         if (fresh)
             s = 1;
-        const float over = fresh ? 1.42f : 1.7f, under = fresh ? 0.71f : 0.58f;     // (once begun, not back and forth at an edge)
-        while (bpm * s > made * over)
-            s *= 0.5f;
-        while (bpm * s < made * under)
-            s *= 2;
+        s = show_speed(made, bpm, s, fresh ? 1.42f : 1.7f, fresh ? 0.71f : 0.58f);      // (once begun, not back and forth at an edge)
         bp->show_s[k] = s;
-        const double go = cut ? 0 : dt * bpm / 60 * s, off = remainder(beat * s - (bp->show_k[k] + go), 4), most = fresh ? 4 : dt * 0.6;
+        const double go = cut ? 0 : dt * bpm / 60 * s, most = fresh ? 4 : dt * 0.6;
+        double off = remainder(beat * s - (bp->show_k[k] + go), 4);
+        if (r == 1 && sing_plan.n[k] && s == sing_plan.s[k]) {
+            // (the singer: where the words want them, half a beat before the bar, a phrase begins early)
+            const int j = (int)floor((beat * s + 0.5) / 4), at = j < 0 ? 0 : j >= sing_plan.n[k] ? sing_plan.n[k] - 1 : j;
+            const double round_ = 4.0 * sing_plan.bars[k], want = 4.0 * (sing_plan.at[k][at] + j - at) + beat * s - 4.0 * j;
+            off = remainder(want - (bp->show_k[k] + go), round_);
+            if (fabs(off) > 1.5) {
+                bp->show_was[k] = bp->show_k[k];
+                bp->show_in[k] = fresh ? 1 : 0;
+                bp->show_k[k] += off;
+                off = 0;
+            }
+        }
         bp->show_k[k] += go + (off > most ? most : off < -most ? -most : off);
+        bp->show_was[k] += go;
+        bp->show_in[k] = fminf(1, bp->show_in[k] + (float)dt / fmaxf(0.55f, fminf(1.1f, 75 / (float)bpm)));
     }
     const float step = cut ? 1 : (float)dt / 0.8f, d = (heavy && G.show[r][1] ? 1 : 0) - bp->show_to;
     bp->show_to += d > step ? step : d < -step ? -step : d;
@@ -2005,6 +2113,22 @@ static void plan_moments(const Song * song)
                 if (getenv("GHV_ALOFT"))
                     aloft = false;      // tests: as planned
 #endif
+                // (and none of the singer's that has the mic away from their mouth while there are words: their performance is moving all through
+                // the song, a moment isn't needed for that any more)
+                if (r == 1 && G.show[1][0] && !aloft) {
+                    int sung = 0, off = 0;
+                    const double len = plan_out[r][i].len_ms / 1000.0 / plan_out[r][i].rate;
+                    for (int e = 0; e < 16; e++) {
+                        const double in = len * (e + 0.5) / 16, at = plan_out[r][i].at + in;
+                        const float d = vox_busy(at - 0.05, at + 0.05) ? disc_perf_mic(G.perf[r], i, in) : -1;
+                        sung += d >= 0, off += d > 0.47f;
+                    }
+                    aloft = sung > 1 && off * 4 > sung;
+#ifndef __vita__
+                    if (getenv("GHV_PLANLOG"))
+                        plat_log("plan: singer's moment at %.2f: %d of 16 sung, %d without the mic%s", plan_out[r][i].at, sung, off, aloft ? ": left out" : "");
+#endif
+                }
                 if (!aloft)
                     plan_out[r][keep++] = plan_out[r][i];
             }
@@ -7152,7 +7276,8 @@ static void draw_band(double beat)
                 show_tick(r, beat + BAND_LEAD * bpm / 60, bpm > 1 ? bpm : 120, wild_now);
             if (r >= 1 && (pf || shown) && jump_f < 0 && (G.t > 0 || shown) && (!pf || disc_drum_bones(pf) <= band3d_bones(m3))) {
                 float * live = band3d_live(m3), to = bp->show_to;
-                float w = !live ? 0 : shown ? disc_show_pose(G.show[r], bp->show_k, to * to * (3 - 2 * to), G.t > 0 ? pf : NULL, G.t + BAND_LEAD, live)
+                const DiscShowAt sat = {{bp->show_k[0], bp->show_k[1]}, {bp->show_was[0], bp->show_was[1]}, {bp->show_in[0], bp->show_in[1]}, to * to * (3 - 2 * to)};
+                float w = !live ? 0 : shown ? disc_show_pose(G.show[r], &sat, G.t > 0 ? pf : NULL, G.t + BAND_LEAD, live)
                                             : disc_perf_pose(pf, G.t + BAND_LEAD, live);
                 if (w > 0) {
 #ifndef __vita__

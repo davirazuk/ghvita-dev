@@ -2,6 +2,13 @@
 
 Every change to the standalone game and to the port workspace is listed here, newest first.
 
+## 2026-12-23 — The singer sings your song's words
+- Their performance was made to another song: the mic went out to the crowd, or down, where that one's words had it, and in ours up to a third of the sung time it was
+  away from their mouth. The whole song's planned as it loads (game.c sing_plan): which bar of the performance they're in at each of the song's, going on from one to the
+  next as it was made and now and then stepping to another place in it, on the beat, so the mic's at their mouth where there are words and the gestures fall where
+  there are none. Of six songs' sung time with the mic over 36 cm from the head, 7.9% -> 4.6%; most of what's left is World Tour's own direction for its own songs.
+- A singer's moment (another song's) that has the mic away over the words is left out.
+
 ## 2026-12-23 — Tool's venue has a stage; fire that looks like fire
 - **Tool's venue was a band in a black void**: World Tour's is a work of art (a tunnel of carved faces eighty metres long, an eye in a clock at its end) with its band
   38 metres under it, out of its cameras' sight. The set's brought down round the band and they stand on a round stage with the clock's works for a floor

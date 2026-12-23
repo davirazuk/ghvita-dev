@@ -11080,6 +11080,7 @@ static void news_screen(void)
     static const char * const lines[] = {
         "The singer, the guitarist and the bassist really perform: World Tour's full captures instead of a two-second loop, nodding exactly on your song's beat.",
         "A new stage: the Tool venue. The band plays on a clockwork floor inside a tunnel of carved faces, with a giant eye watching from behind the drums.",
+        "The singer sings your song's words: the mic's at their mouth for every line, and they play to the crowd when there's nothing to sing.",
         "Fire looks like fire: the castle's great bonfire and torches have real flames, and the stage's flame jets no longer burn a white hole in the picture.",
         "Lighter to run, on the Vita most of all: the band takes a third less work and the picture is the same.",
         "A song's count-in waits for the stage to be ready, so the first notes no longer come rushing in, most of all on the Vita.",

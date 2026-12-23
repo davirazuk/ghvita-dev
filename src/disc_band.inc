@@ -4918,6 +4918,79 @@ static void show_local(DiscShow * w, double beat, BPose * p)
     }
 }
 
+// how far apart two bones are at a frame of a clip. Only what each stands on is worked out (a whole pose for each of five hundred was a tenth of a
+// second of the Vita's loading)
+static float clip_apart(const BSke * s, const BClip * c, float f, int b0, int b1)
+{
+    static BPose p;
+    float at[2][3];
+    p.s = s;
+    for (int k = 0; k < 2; k++) {
+        const int bone = k ? b1 : b0;
+        for (int b = bone; b >= 0; b = s->parent[b]) {
+            memcpy(p.lq[b], s->q[b], 16), memcpy(p.lt[b], s->t[b], 12);
+            float t[3];
+            if (clip_rot(c, b, f, p.lq[b]))
+                qnorm_near(p.lq[b]);
+            if (clip_pos(c, b, f, t))
+                for (int i = 0; i < 3; i++)
+                    p.lt[b][i] = (c->flags & 0x40) ? t[i] : s->t[b][i] + t[i];
+        }
+        bone_up(&p, bone);
+        memcpy(at[k], p.wt[bone], 12);
+    }
+    const float x = at[0][0] - at[1][0], y = at[0][1] - at[1][1], z = at[0][2] - at[1][2];
+    return sqrtf(x * x + y * y + z * z);
+}
+
+// how far a singer's mic is from their head in a moment, `in` seconds into it (metres; at their mouth it's a third of one). -1: it can't be told
+float disc_perf_mic(const DiscDrum * dd, int i, double in)
+{
+    if (!dd || dd->role != 1 || i < 0 || i >= dd->n)
+        return -1;
+    const int mic = BONE(&dd->s, "bone_mic_microphone"), head = BONE(&dd->s, "bone_head");
+    const float f = (float)((dd->from[i] + in) * 60 * dd->rate[i]), nf = (float)clip_frames(&dd->c[i]);
+    return mic < 0 || head < 0 ? -1 : clip_apart(&dd->s, &dd->c[i], f < nf ? f : nf, mic, head);
+}
+
+static int by_size(const void * a, const void * b)
+{
+    const float x = *(const float *)a, y = *(const float *)b;
+    return x < y ? -1 : x > y;
+}
+
+// How far a singer has the mic from their mouth over a performance, a beat at a time from its first bar's first: 0 as near as when they sing ..
+// 1 held out to the crowd, or hanging. How many beats (0: not a singer's, or it can't be told)
+int disc_show_mic(const DiscShow * w, float * away, int most)
+{
+    enum { EACH = 3, MOST = 240 };
+    static float d[MOST * EACH], sorted[MOST * EACH];
+    if (!w || w->role != 1)
+        return 0;
+    const int bones[2] = {BONE(&w->s, "bone_mic_microphone"), BONE(&w->s, "bone_head")};
+    int n = (int)lroundf(w->len * w->is->bpm / 3600);
+    n = n > MOST ? MOST : n > most ? most : n;
+    if (bones[0] < 0 || bones[1] < 0 || n < 8)
+        return 0;
+    for (int i = 0; i < n * EACH; i++) {
+        double u = fmod(((double)i + 0.5) / EACH * 3600.0 / w->is->bpm + w->is->low * 3600.0 / w->is->bpm, w->len);
+        const float f = w->fade + (float)(u < 0 ? u + w->len : u);
+        d[i] = sorted[i] = clip_apart(&w->s, &w->c, f, bones[0], bones[1]);
+    }
+    qsort(sorted, (size_t)(n * EACH), sizeof(float), by_size);
+    const float near = sorted[n * EACH / 6];
+#ifndef __vita__
+    if (getenv("GHV_PLANLOG"))
+        plat_log("mic: %08x near %.3f, half %.3f, most %.3f", (unsigned)w->is->key, near, sorted[n * EACH / 2], sorted[n * EACH - 1]);
+#endif
+    for (int b = 0; b < n; b++) {
+        away[b] = 0;
+        for (int e = 0; e < EACH; e++)
+            away[b] += fminf(1, fmaxf(0, (d[b * EACH + e] - near - 0.07f) / 0.10f)) / EACH;
+    }
+    return n;
+}
+
 // A singer's moments at the stand their performance is at: its foot where theirs is, as each begins and as it ends (they were placed by the
 // hips, and the stand slid a metre over the floor on the way into every one). A moment with the mic off its stand and that somewhere
 // else on World Tour's stage: placed by the hips as ever, and the stand left where it is
@@ -4986,7 +5059,19 @@ static void stand_stays(const BPose * a, BPose * b)
 // second one coming in over the first (a long solo with a short moment in it: one in six of World Tour's follow on so; the long one
 // vanished the moment the short began and came back at full strength when it ended - the user: "they cut the animations in the middle
 // and teleport"). How much of the pose is theirs: all of it with a performance, else the moments' share over the loop
-float disc_show_pose(DiscShow * const show[2], const double beat[2], float to, DiscDrum * dd, double t, float * mats)
+// (on the way from one place in a performance to another, which has the mic where the words want it: both, mixed)
+static void show_from(DiscShow * w, const DiscShowAt * at, int k, BPose * p)
+{
+    show_local(w, at->beat[k], p);
+    if (at->in[k] < 0.999f) {
+        static BPose old;
+        const float x = at->in[k] < 0 ? 0 : at->in[k];
+        show_local(w, at->was[k], &old);
+        pose_mix(p, &old, 1 - x * x * (3 - 2 * x));
+    }
+}
+
+float disc_show_pose(DiscShow * const show[2], const DiscShowAt * at, DiscDrum * dd, double t, float * mats)
 {
     static BPose p, q;
     const BSke * s = NULL;
@@ -5012,11 +5097,12 @@ float disc_show_pose(DiscShow * const show[2], const double beat[2], float to, D
         }
     }
     if (show && (show[0] || show[1]) && wt[1] < 0.999f && wt[0] < 0.999f) {
+        const float to = at->to;
         const int one = !show[0] || (show[1] && to >= 0.999f);
         s = &show[one]->s, soff = show[one]->soff, role = show[one]->role;
-        show_local(show[one], beat[one], &p);
+        show_from(show[one], at, one, &p);
         if (!one && show[1] && to > 0.001f) {
-            show_local(show[1], beat[1], &q);
+            show_from(show[1], at, 1, &q);
             pose_mix(&p, &q, to);
         }
         w = 1;
@@ -5042,7 +5128,7 @@ float disc_show_pose(DiscShow * const show[2], const double beat[2], float to, D
 
 float disc_perf_pose(DiscDrum * dd, double t, float * mats)
 {
-    return disc_show_pose(NULL, NULL, 0, dd, t, mats);
+    return disc_show_pose(NULL, NULL, dd, t, mats);
 }
 
 bool disc_drum_pose(DiscDrum * dd, double t, float * mats)

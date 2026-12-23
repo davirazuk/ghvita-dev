@@ -3323,6 +3323,9 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
 - B3Group has two lists: solid (alpha >= 250 all over, from the same masks as the soft pass) and cut. GHV_NOSOLID=1: all tested and mixed, as before.
 - getenv is a macro in plat.h: a literal name is looked up once each place. Never set the environment while the game runs.
 - BONE(s, "name") instead of ske_bone in anything done every frame.
+- THE SINGER AND THE WORDS: sing_plan_make (game.c) is a cheapest path over (song bar, performance bar): disc_show_mic says how far the mic is, beat by beat (joint to
+  joint 0.33 m = at the mouth, over 0.47 away), vox_busy what's sung. show_was/show_in: the way from the old place to the new. GHV_NOSINGPLAN=1 as it was made. World Tour's
+  own songs keep the moments the disc gives them, mic away or not.
 - LOOKING OVER THE VENUES: the scratch kit's aud.sh/aud.py (its idea: `60 waitsong` and five shots at the same frames in six venues at a time, one sheet). A part that looks
   wrong: hide ranges in parallel (GHV_V3HIDE=lo-hi) and measure what you're after in the picture. Tool: tool.sh; GHV_OLDTOOL=1 the void, GHV_OLDFIRE=1 the sheet alone.
 - The emulated Vita takes its venue from players/1/settings.txt (venue = tool), not from GHV_VENUE.

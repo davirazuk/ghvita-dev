@@ -79,9 +79,17 @@ DiscShow * disc_show_open(const char * rocker, int role, const char * song, uint
 void disc_show_close(DiscShow * w);
 uint32_t disc_show_key(const DiscShow * w);
 float disc_show_bpm(const DiscShow * w);     // the tempo it was made to
-// what they're doing at t, whole: show[0] at its own beat[0], on the way to show[1] by `to` (0..1), a moment of theirs (dd) over it. How much of the
-// pose is theirs (as disc_perf_pose: 1 with a performance)
-float disc_show_pose(DiscShow * const show[2], const double beat[2], float to, DiscDrum * dd, double t, float * mats);
+float disc_perf_mic(const DiscDrum * dd, int i, double in);         // how far a singer's mic is from their head, so long into a moment (metres)
+int disc_show_mic(const DiscShow * w, float * away, int most);      // how far a singer has the mic from their mouth (0..1), beat by beat
+// where they are in their two: each at its own beat, or on the way there (in, 0..1) from another place in it (was); and how far from the first to the
+// second (to)
+typedef struct {
+    double beat[2], was[2];
+    float in[2], to;
+} DiscShowAt;
+// what they're doing at t, whole: their performances (none: NULL), a moment of theirs (dd) over it. How much of the pose is theirs (as disc_perf_pose: 1
+// with a performance)
+float disc_show_pose(DiscShow * const show[2], const DiscShowAt * at, DiscDrum * dd, double t, float * mats);
 // World Tour's jumps for Star Power and the choruses: which 0 the three's together, 1 and 2 each one's own (NULL: none).
 // disc_leap_go starts it at a time (disc_perf_pose then poses it)
 DiscDrum * disc_leap_open(const char * rocker, int role, int which);
