@@ -108,10 +108,20 @@ static uint32_t shade(uint32_t base, const float tint[3], float lift)
     return o;
 }
 
-void wtcrowd_draw(const Band3DDraw * cam, double t, double beat, int mood, const float tint[3], const float stage[3], float bounce)
+void wtcrowd_draw(const Band3DDraw * cam, double t, double beat, double beat_len, int mood, const float tint[3], const float stage[3], float bounce)
 {
     if (!C.ok)
         return;
+    // Their clips go round in the song's beats, a whole number of them each, so arms go up and come down with it. (Each ran at its own second or two from
+    // its own start: a floor of people none of whom heard the music.) Won over, they start on the beat, give or take a tenth; else anywhere in it
+    float per_beat[MAXM];
+    bool in_time = true;
+#ifndef __vita__
+    static int own = -1;
+    if (own < 0)
+        own = getenv("GHV_CROWDFREE") != NULL;          // tests: as they were
+    in_time = !own;
+#endif
     float right[3], up[3], back[3];
     band3d_cam_axes(cam, right, up, back);
     float rl = sqrtf(right[0] * right[0] + right[2] * right[2]) + 1e-6f, rx = right[0] / rl, rz = right[2] / rl;
@@ -122,6 +132,15 @@ void wtcrowd_draw(const Band3DDraw * cam, double t, double beat, int mood, const
     static uint32_t CO[MAXQ * 4];
     int n = 0;
     mood = mood < 0 ? 0 : mood >= C.moods ? C.moods - 1 : mood;
+    for (int m = 0; m < MAXM; m++) {
+        const float per = C.per[m][mood] > 0 ? C.per[m][mood] : 1;
+        per_beat[m] = 1 / fmaxf(1, floorf(per / (float)fmax(beat_len, 0.2) + 0.5f));
+    }
+    // (and lean with it from side to side, over two beats, each a little after the last)
+    const float lean = in_time ? 0.012f + 0.05f * bounce : 0;
+    double two = beat * 0.25;
+    two -= (double)(int)two;
+    const float ls = sinf((float)two * 6.2831853f), lc = cosf((float)two * 6.2831853f);
     float aw = (float)(C.cols * C.cw), ah = 64;
     while (ah < C.rows * C.ch)
         ah *= 2;
@@ -150,6 +169,10 @@ void wtcrowd_draw(const Band3DDraw * cam, double t, double beat, int mood, const
         // its clip's bounce, each member its own way into it
         float per = C.per[q->model][mood] > 0 ? C.per[q->model][mood] : 1;
         double u = t / per + q->phase;
+        if (in_time) {
+            const float pb = per_beat[q->model], ph = q->phase / pb, whole = (float)(int)ph;     // (which of its beats they're on, and how far into it)
+            u = beat * pb + (mood >= 2 ? whole + (ph - whole) * 0.14f : ph) * pb;
+        }
         u -= (double)(int)u;            // (fmod's a loop over the bits of a double on the Vita, 130 of them a frame)
         u += u < 0 ? 1 : 0;
         int fr = (int)((float)u * C.frames) % C.frames;
@@ -168,7 +191,8 @@ void wtcrowd_draw(const Band3DDraw * cam, double t, double beat, int mood, const
             hop = bounce * 0.09f * 16 * hh / (5 - 4 * hh);
         }
         float y0 = q->y0 + hop, y1 = q->y1 + hop;
-        const float c4[4][3] = {{q->p[0] - rx * q->hw, y1, q->p[2] - rz * q->hw}, {q->p[0] + rx * q->hw, y1, q->p[2] + rz * q->hw},
+        const float over = lean * (ls + (0.6f * q->phase - 0.3f) * lc), tx_ = rx * over, tz_ = rz * over;       // (sin(a + d) for a small d)
+        const float c4[4][3] = {{q->p[0] - rx * q->hw + tx_, y1, q->p[2] - rz * q->hw + tz_}, {q->p[0] + rx * q->hw + tx_, y1, q->p[2] + rz * q->hw + tz_},
                                 {q->p[0] + rx * q->hw, y0, q->p[2] + rz * q->hw}, {q->p[0] - rx * q->hw, y0, q->p[2] - rz * q->hw}};
         const float uq[4][2] = {{u0, v0}, {u1, v0}, {u1, v1}, {u0, v1}};
         for (int v = 0; v < 4; v++) {

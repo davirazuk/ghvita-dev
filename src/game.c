@@ -136,6 +136,9 @@ typedef struct {
     double show_was[2];                 // (a singer on the way from another place in it, show_in of the way: sing_plan)
     float show_in[2];
     float show_s[2], show_to;
+    float show_goal, show_best;         // which of the two they're on or on the way to; how alike the two are at the best beat for it so far,
+    int show_look;                      // which that is, and how many have been looked at
+    double show_look_at, show_when;
     int groove_was;                     // a guitarist's groove step last frame
     double wrap_until;                  // their loop just came round: eased till then
     float ease_keep;                    // the ease running (band3d's ease_keep)
@@ -289,6 +292,7 @@ static struct {
     float cam_push;             // metres the close shot's lens is pulled back along its line, out of the one it's on
     float live_chest[4][3];     // each member's chest as last drawn (stage space): a moment walks them off their mark
     float live_ends[4][2][3];   // and their head and hips (a cut to them is aimed from these)
+    float live_pick[4][3];      // the picking hand's (the drummer's: his toms and ride; and live_palm his snare and hi-hat)
     float live_palm[4][3];      // and the fret hand's (0, 0, 0: none)
     double live_t[4];           // (when: G.t, -1e9 none yet)
     float live_yaw[4];          // and which way they face (band3d_facing)
@@ -1296,11 +1300,12 @@ static void party(void)
 // both ends (degrees; a negative pitch looks up at them), how far the camera stands (the nearer, the more the lens
 // bends), and where on the screen the target lands (sx on the left: mirrored for whoever is on the right)
 typedef struct {
-    int anchor;                 // what it looks at: 0 the head, 1 the chest, 2 the pelvis
+    int anchor;                 // what it looks at: 0 the head, 1 the chest, 2 the pelvis, 3 the fret hand, 4 the picking hand (the drummer's: 3 his
+                                // snare and hi-hat, 4 his toms and ride)
     float up;                   // and this far above it (metres)
     float vis0, vis1, yaw0, yaw1, pitch0, pitch1, dist, sx, sy;
 } CineShot;
-enum { CS_MEDIUM, CS_HERO, CS_FACE, CS_NECK, CS_DRUMS, CS_LINE, CS_WAIST, CS_FRET, CS_COUNT };
+enum { CS_MEDIUM, CS_HERO, CS_FACE, CS_NECK, CS_DRUMS, CS_LINE, CS_WAIST, CS_FRET, CS_PICK, CS_PLAY, CS_COUNT };
 static CineShot cine_shots[CS_COUNT] = {   // not const: GHV_SHOTDEF (tests) retunes one
     // Framings from the real World Tour camera QBs (z_studio_cameras.txt): FOV and stand-off turned into metres of
     // height at the subject. Only the band's close shots change; the highway keeps its own camera.
@@ -1316,6 +1321,8 @@ static CineShot cine_shots[CS_COUNT] = {   // not const: GHV_SHOTDEF (tests) ret
     [CS_LINE] = {2, 0.25f, 5.0f, 4.5f, 10, -6, -8, -6, 8.0f, 0.50f, 0.27f},         // the whole band strung across
     [CS_WAIST] = {1, -0.10f, 1.82f, 1.64f, 61, 40, -15, -11, 1.90f, 0.25f, 0.46f},  // bassist_closeup (a bit wider and lower than the QB: at 1.68 m with the chest 40% down a hunched guitarist's head left the top of the picture)
     [CS_FRET] = {3, 0.0f, 0.66f, 0.56f, 24, 36, 16, 19, 1.55f, 0.70f, 0.40f},       // the fret hand at work (beside the board's gems): from the front and above, down onto the neck (from -48..-34 and below, the lens saw the legs and the guitar's back, the hand behind the highway - swept on solos, 2026-12-13)
+    [CS_PICK] = {1, 0.02f, 1.58f, 1.38f, 30, 20, -3, -2, 2.20f, 0.25f, 0.40f},      // (the guitars': cine_axe)
+    [CS_PLAY] = {1, 0.02f, 1.58f, 1.38f, 30, 20, -3, -2, 2.20f, 0.25f, 0.40f},
 };
 
 // Whoever plays a guitar, by our own shots. They all play right-handed: on the left of the picture the face, the body and
@@ -1328,11 +1335,47 @@ static CineShot cine_axe[CS_COUNT] = {
     [CS_HERO] = {2, 0.0f, 2.20f, 2.00f, -34, -20, -19, -16, 2.60f, 0.30f, 0.46f},
     [CS_NECK] = {1, -0.06f, 1.18f, 1.06f, -24, -6, -8, -1, 2.20f, 0.36f, 0.40f},    // the face, the whole guitar and both hands
     [CS_WAIST] = {1, -0.10f, 1.70f, 1.52f, 2, -14, -14, -10, 1.90f, 0.31f, 0.46f},
-    [CS_FRET] = {3, 0.0f, 0.68f, 0.60f, -14, 8, 5, 10, 1.50f, 0.30f, 0.40f},       // the hands at work
+    // the hands at work, close ("eu quero closes nos instrumentos e nas maos"): the fret hand along the neck, the picking hand over the strings; then
+    // both of them and the face, from a little below
+    [CS_FRET] = {3, 0.0f, 0.49f, 0.43f, -26, -12, 1, 7, 1.50f, 0.25f, 0.33f},
+    [CS_PICK] = {4, 0.0f, 0.60f, 0.53f, -12, 6, 5, 0, 1.50f, 0.25f, 0.33f},
+    [CS_PLAY] = {1, -0.04f, 1.28f, 1.14f, -38, -27, -8, -3, 1.80f, 0.30f, 0.42f},
 };
+
+// The drummer, six ways by turns, always from the side he's turned to (his hi-hat's: from the other he was a profile against the wall behind the kit, and
+// one time in five the picture was that): in front, from above onto his hands and the heads, over the hi-hat; and every other one close on the sticks. Angles swept, 2026-12-23
+enum { KIT_SHOTS = 6 };
+static CineShot cine_kit[KIT_SHOTS] = {
+    {0, 0.06f, 1.75f, 1.58f, 46, 34, 23, 19, 3.2f, 0.27f, 0.34f},
+    {4, 0.00f, 1.02f, 0.90f, 54, 42, 35, 31, 2.4f, 0.26f, 0.33f},       // (both sticks over the toms)
+    {0, 0.00f, 1.85f, 1.65f, 16, 28, 27, 22, 3.3f, 0.29f, 0.36f},
+    {3, 0.00f, 0.98f, 0.86f, 124, 110, 38, 34, 2.4f, 0.26f, 0.33f},     // (over his shoulder, onto the snare)
+    {0, 0.05f, 1.66f, 1.50f, 68, 56, 17, 13, 3.0f, 0.27f, 0.34f},
+    {4, 0.00f, 1.00f, 0.88f, 102, 90, 25, 21, 2.4f, 0.26f, 0.33f},      // (along the toms from his side)
+};
+
+// (the bassist's: across the stage and turned the other way, to the middle of it - from the guitarist's side it was their back)
+static CineShot cine_bass_play = {1, -0.04f, 1.28f, 1.14f, 36, 25, 2, 6, 1.80f, 0.30f, 0.42f};
+
+// whoever plays a guitar, close, by turns: the fret hand, both hands and the face, the picking hand, the face and the neck
+static int cine_hands(int turn)
+{
+    static const int8_t by[4] = {CS_FRET, CS_PLAY, CS_PICK, CS_NECK};
+    return by[turn & 3];
+}
+
+// (the hands another way, every other time: the fret hand from above, the picking hand along the strings from the tail. From the body's side the
+// forearm was in the way)
+static CineShot cine_axe2[2] = {{3, 0.0f, 0.51f, 0.45f, -30, -16, 28, 23, 1.50f, 0.25f, 0.33f}, {4, 0.0f, 0.62f, 0.54f, -60, -44, 11, 5, 1.50f, 0.25f, 0.33f}};
 
 static inline const CineShot * cine_def(int shot, int who)
 {
+    if (who >= 2 && (shot == CS_FRET || shot == CS_PICK) && ((int)floor(G.cine_t0 / 4) & 1))
+        return &cine_axe2[shot == CS_PICK];
+    if (shot == CS_PLAY && who == 3)
+        return &cine_bass_play;
+    if (shot == CS_DRUMS && who == 0)
+        return &cine_kit[((int)floor(G.cine_t0 / 4) % KIT_SHOTS + KIT_SHOTS) % KIT_SHOTS];
     return who >= 2 && cine_axe[shot].dist > 0 ? &cine_axe[shot] : &cine_shots[shot];
 }
 
@@ -1652,7 +1695,7 @@ static bool plan_put(int r, const DiscMoment * m, double at, float rate)
     }
     if (!plan_fits(r, at, len))
         return false;
-    plan_out[r][plan_cnt[r]++] = (DiscPlan){at, m->key, rate, m->len_ms};
+    plan_out[r][plan_cnt[r]++] = (DiscPlan){at, m->key, rate, m->len_ms, false};
     memmove(&plan_recent[r][1], &plan_recent[r][0], sizeof(plan_recent[r][0]) * 5);
     plan_recent[r][0] = m->key;
 #ifndef __vita__
@@ -1746,8 +1789,8 @@ static bool plan_together(int32_t t)
         if (!free_all)
             continue;           // (another of them: one with the singer, mid-line, failed every together moment)
         for (int r = 1; r < 4; r++)
-            if (part[r])
-                plan_put(r, part[r], at, rate);
+            if (part[r] && plan_put(r, part[r], at, rate))
+                plan_out[r][plan_cnt[r] - 1].together = true;
         return true;
     }
     return false;
@@ -1774,6 +1817,21 @@ static float show_speed(float made, double bpm, float s, float over, float under
     return s;
 }
 
+// tests (GHV_ANYSTEP): a step to any other place, as dear as any other; the harder performance at once, wherever they are in it
+static bool any_step(void)
+{
+#ifdef __vita__
+    return false;
+#else
+    static int v = -1;
+    if (v < 0)
+        v = getenv("GHV_ANYSTEP") != NULL;
+    return v;
+#endif
+}
+
+static int member_hidden[4];            // frames each has been out of the picture
+
 static void sing_plan_make(float bpm)
 {
     memset(&sing_plan, 0, sizeof(sing_plan));
@@ -1793,11 +1851,20 @@ static void sing_plan_make(float bpm)
         const int S = (int)fmin(SING_BARS, ceil(chart_quarters(G.chart, end + 4) * s / 4) + 1);
         float * cost = malloc((size_t)B * 2 * sizeof(float));
         int16_t * from = malloc((size_t)S * (size_t)B * sizeof(int16_t));
-        if (S < 2 || !cost || !from) {
-            free(cost);
-            free(from);
+        // what a step costs, from a bar's end to another's start (they're made half a beat before it): a little, and as much more as the two poses
+        // are unlike. (It was the same for any: she went from arms up at one end of the stage to a crouch at the other)
+        float * shape = malloc((size_t)B * SHOW_SHAPE * sizeof(float)), * step = malloc((size_t)B * (size_t)B * sizeof(float));
+        if (S < 2 || !cost || !from || !shape || !step) {
+            free(cost), free(from), free(shape), free(step);
             continue;
         }
+        for (int b = 0; b < B; b++)
+            disc_show_shape(G.show[1][k], 4 * b - 0.5, shape + b * SHOW_SHAPE);
+        for (int b = 0; b < B; b++)
+            for (int c = 0; c < B; c++) {
+                const int e = (b + 1) % B;
+                step[b * B + c] = e == c ? 0 : any_step() ? 0.45f : 0.2f + 1.3f * disc_show_apart(shape + e * SHOW_SHAPE, shape + c * SHOW_SHAPE);
+            }
         double t = 0;
         for (int j = 0; j < S; j++) {
             // how much of this bar is sung (its time by the chart's own beats: found going up from the last bar's)
@@ -1815,17 +1882,15 @@ static void sing_plan_make(float bpm)
             for (int e = 0; e < 8; e++)
                 sung += vox_busy(t0 + (t - t0) * e / 8, t0 + (t - t0) * (e + 1) / 8) / 8.0f;
             float * now = cost + (j & 1) * B, * was = cost + (~j & 1) * B;
-            int best = 0;
-            for (int c = 1; c < B && j; c++)
-                best = was[c] < was[best] ? c : best;
             for (int c = 0; c < B; c++) {
                 float a = 0;
                 for (int b = 0; b < 4; b++)
                     a += away[c * 4 + b] / 4;
-                const int on = (c + B - 1) % B;
-                const bool step = j && was[best] + 0.45f < was[on];
-                from[j * B + c] = (int16_t)(step ? best : on);
-                now[c] = sung * a + 0.1f * (1 - sung) * (1 - a) + (!j ? 0 : step ? was[best] + 0.45f : was[on]);
+                int best = (c + B - 1) % B;             // (on from the bar before it)
+                for (int b = 0; b < B && j; b++)
+                    best = was[b] + step[b * B + c] < was[best] + step[best * B + c] ? b : best;
+                from[j * B + c] = (int16_t)best;
+                now[c] = sung * a + 0.1f * (1 - sung) * (1 - a) + (j ? was[best] + step[best * B + c] : 0);
             }
         }
         const float * last = cost + ((S - 1) & 1) * B;
@@ -1833,16 +1898,18 @@ static void sing_plan_make(float bpm)
         for (int i = 1; i < B; i++)
             c = last[i] < last[c] ? i : c;
         const float total = last[c];
+        float apart = 0;
         for (int j = S - 1; j >= 0; j--) {
             sing_plan.at[k][j] = (int16_t)c;
             const int b = from[j * B + c];
-            steps += j && b != (c + B - 1) % B;
+            if (j && b != (c + B - 1) % B)
+                steps++, apart += disc_show_apart(shape + (b + 1) % B * SHOW_SHAPE, shape + c * SHOW_SHAPE);
             c = b;
         }
         sing_plan.n[k] = S, sing_plan.bars[k] = B, sing_plan.s[k] = s;
-        plat_log("singer: performance %d planned to the words: %d of its bars over %d, %d steps, %.1f bars' worth away", k, B, S, steps, total);
-        free(cost);
-        free(from);
+        plat_log("singer: performance %d planned to the words: %d of its bars over %d, %d steps between poses %.0f cm apart, %.1f bars' worth away", k, B, S, steps,
+                 steps ? apart * 100 / steps : 0, total);
+        free(cost), free(from), free(shape), free(step);
     }
 }
 
@@ -1920,6 +1987,10 @@ static void show_tick(int r, double beat, double bpm, bool heavy)
             const double round_ = 4.0 * sing_plan.bars[k], want = 4.0 * (sing_plan.at[k][at] + j - at) + beat * s - 4.0 * j;
             off = remainder(want - (bp->show_k[k] + go), round_);
             if (fabs(off) > 1.5) {
+#ifndef __vita__
+                if (getenv("GHV_SINGLOG"))
+                    fprintf(stderr, "singstep t%.4f clock %.4f performance %d from %.2f to %.2f shown %.2f\n", G.t, plat_now_us() / 1e6, k, bp->show_k[k], bp->show_k[k] + off, bp->show_to);
+#endif
                 bp->show_was[k] = bp->show_k[k];
                 bp->show_in[k] = fresh ? 1 : 0;
                 bp->show_k[k] += off;
@@ -1928,11 +1999,32 @@ static void show_tick(int r, double beat, double bpm, bool heavy)
         }
         bp->show_k[k] += go + (off > most ? most : off < -most ? -most : off);
         bp->show_was[k] += go;
-        bp->show_in[k] = fminf(1, bp->show_in[k] + (float)dt / fmaxf(0.55f, fminf(1.1f, 75 / (float)bpm)));
+        bp->show_in[k] = cut ? 1 : fminf(1, bp->show_in[k] + (float)dt / fmaxf(0.55f, fminf(1.1f, 75 / (float)bpm)));     // (nothing to come from at a song's start)
     }
-    const float step = cut ? 1 : (float)dt / 0.8f, d = (heavy && G.show[r][1] ? 1 : 0) - bp->show_to;
+    // to the harder one and back: over on whichever of the next few beats has the two most alike (one looked at a frame)
+    enum { AHEAD = 5 };
+    const float goal = heavy && G.show[r][1] ? 1 : 0;
+    if (cut || any_step() || !G.show[r][0] || !G.show[r][1])
+        bp->show_goal = goal, bp->show_look = 0;
+    else if (goal == bp->show_goal)
+        bp->show_look = 0;
+    else if (bp->show_look < AHEAD) {
+        float a[SHOW_SHAPE], b[SHOW_SHAPE];
+        const int i = bp->show_look++;
+        if (i == 0)
+            bp->show_look_at = ceil(beat), bp->show_best = 1e9f;
+        disc_show_shape(G.show[r][0], bp->show_k[0] + (bp->show_look_at + i - beat) * bp->show_s[0], a);
+        disc_show_shape(G.show[r][1], bp->show_k[1] + (bp->show_look_at + i - beat) * bp->show_s[1], b);
+        const float d = disc_show_apart(a, b) + 0.02f * i;
+        if (d < bp->show_best)
+            bp->show_best = d, bp->show_when = bp->show_look_at + i;
+    } else if (beat >= bp->show_when - 0.4 * bpm / 60)
+        bp->show_goal = goal;                   // (half way over on that beat)
+    const float step = cut ? 1 : (float)dt / 0.8f, d = bp->show_goal - bp->show_to;
     bp->show_to += d > step ? step : d < -step ? -step : d;
 #ifndef __vita__
+    if (r == 1 && getenv("GHV_SINGLOG"))
+        fprintf(stderr, "singshow t%.4f clock %.4f to %.3f in %.2f %.2f\n", G.t, plat_now_us() / 1e6, bp->show_to, bp->show_in[0], bp->show_in[1]);
     if (getenv("GHV_SHOWLOG"))          // tests: the song's beat, and theirs
         fprintf(stderr, "show r%d t%.4f beat %.4f at %.3f x%.1f, %.3f x%.1f, to %.2f\n", r, G.t, beat, bp->show_k[0], bp->show_s[0], bp->show_k[1], bp->show_s[1], bp->show_to);
 #endif
@@ -3442,7 +3534,7 @@ static bool cine_clear_now(int shot, int who, float side)
 static bool wt_track_cam(void)
 {
     return G.wt && G.wtv_ok && G.cine_shot != CS_DRUMS && G.cine_shot != CS_FRET && G.cine_shot != CS_NECK &&
-           G.cine_shot != CS_FACE;     // (the singer's close-up in place of one of its shots: ours, not its lens)
+           G.cine_shot != CS_PICK && G.cine_shot != CS_PLAY && G.cine_shot != CS_FACE;     // (the singer's close-up in place of one of its shots: ours, not its lens)
 }
 
 // where a member's chest is now: as last drawn (a moment can walk them metres off their mark), else over their mark
@@ -3774,15 +3866,17 @@ static void cine_direct(double beat, bool solo)
                 // all of it on the soloist (the track's shots in between went to the drummer and the crowd in the
                 // middle of the solo): the fret hand close, then the neck and the player, by turns
                 bool ours = true;
-                int sshot = sp == 0 ? CS_DRUMS : sp == 1 ? CS_FACE : ((slot - G.cine_solo0) & 1) ? CS_NECK : CS_FRET;
-                if (sshot == CS_FRET && !band3d_has_hands(G.band3d[sp]))
+                int sshot = sp == 0 ? CS_DRUMS : sp == 1 ? CS_FACE : cine_hands(slot - G.cine_solo0);
+                if (cine_def(sshot, sp)->anchor > 2 && sp >= 2 && !band3d_has_hands(G.band3d[sp]))
                     sshot = CS_NECK;
                 static int fallback_slot = -1;
-                if (sshot == CS_FRET && G.cine_shot == CS_FRET && G.fret_bad_t > 0 && G.t >= G.fret_bad_t && G.t - G.fret_bad_t < 0.1)
+                const bool on_hand = sshot == CS_FRET || sshot == CS_PICK;
+                if (on_hand && G.cine_shot == sshot && G.fret_bad_t > 0 && G.t >= G.fret_bad_t && G.t - G.fret_bad_t < 0.1)
                     fallback_slot = slot;
-                if (sshot == CS_FRET && fallback_slot == slot) {
+                if (on_hand && fallback_slot == slot) {
+                    const int was_on = sshot;
                     sshot = CS_NECK;
-                    if (G.cine_shot == CS_FRET) {
+                    if (G.cine_shot == was_on) {
                         G.cine_fade = 1;            // (a cut to it)
                         G.cine_t0 = beat;
 #ifndef __vita__
@@ -3807,8 +3901,8 @@ static void cine_direct(double beat, bool solo)
                     G.cine_len = 8;
                     G.cine_who = sp;
                     G.cine_real = -1;
-                    G.cine_side = sp >= 2 ? -1 : 1;
-                    if (sp >= 2 && !cine_clear(sshot, sp, -1) && cine_clear(sshot, sp, 1))
+                    G.cine_side = sp != 1 ? -1 : 1;
+                    if (sp != 1 && !cine_clear(sshot, sp, -1) && cine_clear(sshot, sp, 1))
                         G.cine_side = 1;        // (an amp in the way: from their other side)
                     return;
                 }
@@ -3915,13 +4009,13 @@ static void cine_direct(double beat, bool solo)
             } else if (on >= 2 && fov >= 5 && fov <= 30 && G.band3d[on] && band3d_has_hands(G.band3d[on]))
                 // (only where the fret hand is tracked: else it aimed at the chest - the bassist's torso at point blank,
                 // her bass off the picture.) By turns, the hands at work and the player with the whole guitar
-                shot = tight++ & 1 ? CS_NECK : CS_FRET;
+                shot = cine_hands(tight++);
             else if (wt_own && on >= 0)
                 ;
             else if (on == 0 && fov >= 5 && fov <= 60)
                 shot = CS_DRUMS;
             else if (on >= 2 && fov >= 5 && fov <= 47)
-                shot = CS_NECK;     // the wider ones: the hand and the chest together
+                shot = tight++ & 1 ? CS_NECK : CS_PLAY;     // the wider ones: the hand and the chest together
             else if (on < 0 && !wt_placed_sees_band()) {
                 // a shot placed in the world with none of the band in it (scifi's guitar-solo camera looks across the
                 // back of the stage, where World Tour's soloist walks and ours doesn't): a close-up of the player
@@ -3953,8 +4047,8 @@ static void cine_direct(double beat, bool solo)
                 G.cine_len = 8;          // (the procedural close-ups ease over a few beats of their own)
             G.cine_who = who;
             G.cine_real = -1;
-            G.cine_side = who >= 2 ? -1 : 1;
-            if (who >= 2 && shot != CS_MEDIUM && !cine_clear(shot, who, -1) && cine_clear(shot, who, 1))
+            G.cine_side = who != 1 ? -1 : 1;
+            if (who != 1 && shot != CS_MEDIUM && !cine_clear(shot, who, -1) && cine_clear(shot, who, 1))
                 G.cine_side = 1;        // (an amp in the way: from their other side)
             wt_frame();
             (void)solo;
@@ -4012,31 +4106,31 @@ static void cine_direct(double beat, bool solo)
         who = me;
         cut = true;
     } else if (solo && !was_solo) {
-        shot = me == 0 ? CS_DRUMS : me == 1 ? CS_FACE : (slot & 1) ? CS_FRET : CS_NECK;
+        shot = me == 0 ? CS_DRUMS : me == 1 ? CS_FACE : cine_hands(slot);
         who = me;
         cut = true;
     } else if (!solo && (star = cine_star()) >= 0 && star != was_star && beat - G.cine_t0 >= 2) {
         // someone else's moment: straight to them, the shot that shows what they're doing
         who = star;
-        shot = star == 0 ? CS_DRUMS : star == 1 ? CS_FACE : (slot & 1) ? CS_NECK : CS_FRET;
+        shot = star == 0 ? CS_DRUMS : star == 1 ? CS_FACE : cine_hands(slot);
         cut = true;
     } else if (slot != G.cine_slot && beat - G.cine_t0 >= per * 0.5) {     // not straight after a cut Star Power made
         cut = true;
         int other = me == 2 ? 3 : 2;            // the other guitar
         if (solo) {
-            static const int mine[4] = {CS_WAIST, CS_HERO, CS_FRET, CS_MEDIUM};
+            static const int mine[4] = {CS_FRET, CS_PLAY, CS_PICK, CS_HERO};
             shot = mine[slot & 3];
             who = me;
         } else if ((star = cine_star()) >= 0) {
             // their moment goes on: they keep the camera, the shots changing
-            static const int theirs[4] = {CS_NECK, CS_HERO, CS_FRET, CS_MEDIUM};
+            static const int theirs[4] = {CS_FRET, CS_PLAY, CS_PICK, CS_HERO};
             who = star;
             shot = star == 0 ? ((slot & 1) ? CS_DRUMS : -1) : star == 1 ? ((slot & 1) ? CS_FACE : CS_MEDIUM) : theirs[slot & 3];
         } else {
             // a round of twelve shots; the big sections lean on the low and the wide ones
-            static const int8_t round_shot[12] = {-1, CS_MEDIUM, CS_FACE, CS_HERO, CS_DRUMS, CS_WAIST, CS_LINE, CS_FACE,
-                                                  -1, CS_FRET, CS_NECK, CS_HERO};
-            static const int8_t round_who[12] = {0, 4, 1, 5, 0, 4, 1, 1, 0, 5, 4, 4};   // 4: you, 5: the other guitar
+            static const int8_t round_shot[12] = {-1, CS_PLAY, CS_FACE, CS_FRET, CS_DRUMS, CS_WAIST, CS_LINE, CS_PICK,
+                                                  CS_DRUMS, CS_FRET, CS_FACE, CS_HERO};
+            static const int8_t round_who[12] = {0, 4, 1, 5, 0, 4, 1, 4, 0, 4, 1, 5};   // 4: you, 5: the other guitar
             static int turn;
             int k = turn++ % 12;                // the round in order: everybody gets their shot
             shot = round_shot[k];
@@ -4050,7 +4144,7 @@ static void cine_direct(double beat, bool solo)
 #endif
             if (busy >= 0 && shot != -1 && shot != CS_LINE) {
                 who = busy;
-                shot = busy == 0 ? CS_DRUMS : busy == 1 ? ((k & 2) ? CS_FACE : CS_MEDIUM) : ((k & 2) ? CS_NECK : CS_WAIST);
+                shot = busy == 0 ? CS_DRUMS : busy == 1 ? ((k & 2) ? CS_FACE : CS_MEDIUM) : cine_hands(k / 2);
             }
             if (G.big_section && shot == CS_MEDIUM)
                 shot = CS_HERO;
@@ -4090,7 +4184,7 @@ static void cine_direct(double beat, bool solo)
             shot = shot < 0 ? -1 : CS_DRUMS;
         else if (shot == CS_DRUMS)
             shot = CS_MEDIUM;
-        if (who == 1 && (shot == CS_NECK || shot == CS_WAIST || shot == CS_FRET))
+        if (who == 1 && (shot == CS_NECK || shot == CS_WAIST || shot == CS_FRET || shot == CS_PICK || shot == CS_PLAY))
             shot = CS_MEDIUM;
     }
     if (shot == G.cine_shot && who == G.cine_who && shot >= 0 && slot != G.cine_slot && !solo)
@@ -4104,7 +4198,7 @@ static void cine_direct(double beat, bool solo)
     // the venue's own shots of them, when it has them (imported from the disc): a close one for the close shots, a
     // wider one for the low and the waist shots, in turn. The fret hand and the drummer's face are our own shots:
     // the venue's close cameras frame the body, and some of the drum cameras stand inside the kit
-    if (real < 0 && shot >= 0 && shot != CS_LINE && shot != CS_FRET && shot != CS_DRUMS && G.nreal) {
+    if (real < 0 && shot >= 0 && shot != CS_LINE && shot != CS_FRET && shot != CS_PICK && shot != CS_PLAY && shot != CS_DRUMS && G.nreal) {
         static int turn[4];
         bool wide = shot == CS_HERO || shot == CS_WAIST;
         for (int pass = 0; pass < 2 && real < 0; pass++) {
@@ -4283,8 +4377,8 @@ static CineCam cine_cam_raw(double beat)
         // held upright only the picture's middle is on the screen: everyone framed in it, the whole band pulled back
         // till it fits across
         // (a guitarist a little to the right: the rock meter's over the left corner, on their face)
-        sx = G.cine_who >= 2 && G.cine_shot != CS_LINE && G.cine_shot != CS_FRET ? 0.58f : 0.5f;
-        if (G.cine_shot == CS_LINE || (G.cine_who >= 2 && G.cine_shot != CS_FRET))
+        sx = G.cine_who >= 2 && G.cine_shot != CS_LINE && cs->anchor < 3 ? 0.58f : 0.5f;
+        if (G.cine_shot == CS_LINE || (G.cine_who >= 2 && cs->anchor < 3))
             c.ppm /= 1.35f;             // (a guitarist's face with the guitar, too)
     }
     float kick = cfg.flashes < 2 ? G.kick : 0;
@@ -4303,7 +4397,7 @@ static CineCam cine_cam_raw(double beat)
 // (The shot of the hands at work is of the hands: cine_axe has them in the clear)
 static void cine_frame(CineCam * c, double key)
 {
-    if (G.fr.off || !G.venue3d || plat_below() > 0 || duo.on || G.cine_shot == CS_FRET)
+    if (G.fr.off || !G.venue3d || plat_below() > 0 || duo.on || (G.cine_shot >= 0 && cine_def(G.cine_shot, G.cine_who)->anchor > 2))
         return;
 #ifndef __vita__
     static int off = -1;
@@ -4954,7 +5048,7 @@ static void draw_fx3d(void)
 // a shot close on someone (the room behind them then out of focus)
 static bool cine_is_close(void)
 {
-    if (G.cine_shot == CS_DRUMS || G.cine_shot == CS_FRET || G.cine_shot == CS_NECK || G.cine_shot == CS_FACE)
+    if (G.cine_shot == CS_DRUMS || G.cine_shot == CS_FRET || G.cine_shot == CS_NECK || G.cine_shot == CS_PICK || G.cine_shot == CS_PLAY || G.cine_shot == CS_FACE)
         return true;
     if (G.wt && G.wtv_ok && wt_track_cam()) {
         float u = G.wtv.u < 0 ? 0 : G.wtv.u > 1 ? 1 : G.wtv.u;
@@ -5054,11 +5148,13 @@ static void stage_focus(const Band3DDraw * cam)
 
 // behind a close shot: the venue itself round the band through the same camera (or, where there's no model of it, its
 // picture out of focus), and the rig's lights as soft discs
-// where one of our own shots looks on the member it's on, from where their head, chest, hips and fret hand are (p; palm:
-// they have one). The stage's axes, from their mark
-static void shot_aim(int shot, int r, const float p[4][3], bool palm, float at[3])
+// where one of our own shots looks on the member it's on, from where their head, chest, hips and hands are (p; all zero: they
+// have none). The stage's axes, from their mark
+static void shot_aim(int shot, int r, const float p[5][3], float at[3])
 {
     const CineShot * cs = cine_def(shot, r);
+    const float * hand = p[cs->anchor > 3 ? 4 : 3];
+    const bool palm = hand[0] != 0 || hand[1] != 0 || hand[2] != 0;
     // the singer's chest shots aim at the head: arms up and leaning back, a chest-centred frame cut the top of the head off
     const bool head = r == 1 && cs->anchor == 1;
     memcpy(at, p[head ? 0 : cs->anchor > 2 ? 1 : cs->anchor], 12);
@@ -5074,10 +5170,10 @@ static void shot_aim(int shot, int r, const float p[4][3], bool palm, float at[3
         if (p[0][1] - at[1] > room)
             at[1] = p[0][1] - room;
     }
-    if (shot == CS_FRET && r >= 2 && palm) {
-        // the fretboard shot: right on the fretting hand, the way World Tour cuts in on the board
-        memcpy(at, p[3], 12);
-        at[1] += 0.03f;
+    if (cs->anchor > 2 && palm) {
+        // right on the hand, the way World Tour cuts in on the board, or on the drums
+        memcpy(at, hand, 12);
+        at[1] += cs->up;
     }
 }
 
@@ -5091,13 +5187,18 @@ static void own_aim(void)
     if (!G.venue3d || wt_track_cam() || G.cine_real >= 0 || r < 0 || r > 3 || G.cine_shot < 0 || G.cine_shot == CS_LINE ||
         old_cut_aim() || G.live_t[r] < G.t - 0.5 || G.live_t[r] > G.t + 0.5)
         return;
-    float mk[3], p[4][3];
+    float mk[3], p[5][3];
     cine_mark(r, mk);
     for (int c = 0; c < 3; c++) {
         p[0][c] = G.live_ends[r][0][c] - mk[c], p[1][c] = G.live_chest[r][c] - mk[c];
-        p[2][c] = G.live_ends[r][1][c] - mk[c], p[3][c] = G.live_palm[r][c] - mk[c];
+        p[2][c] = G.live_ends[r][1][c] - mk[c];
+        p[3][c] = p[4][c] = 0;
     }
-    const float * q = G.live_palm[r];
+    for (int h = 0; h < 2; h++) {
+        const float * q = h ? G.live_pick[r] : G.live_palm[r];
+        for (int c = 0; c < 3 && (q[0] != 0 || q[1] != 0 || q[2] != 0); c++)
+            p[3 + h][c] = q[c] - mk[c];
+    }
     float at[3];
     if (r) {
         // The camera's round where they face (a moment turns the guitarist to the drummer: his back, and the guitar behind
@@ -5121,7 +5222,7 @@ static void own_aim(void)
         }
     } else
         G.cine_face = 0;
-    shot_aim(G.cine_shot, r, (const float (*)[3])p, q[0] != 0 || q[1] != 0 || q[2] != 0, at);
+    shot_aim(G.cine_shot, r, (const float (*)[3])p, at);
     for (int c = 0; c < 3; c++)
         G.cine_aim[c] = G.cine_fade >= 1 ? at[c] : G.cine_aim[c] + (at[c] - G.cine_aim[c]) * ease(0.06f);
     G.aim_set = true;
@@ -5142,6 +5243,8 @@ static bool pasted(void)
 
 // how much of its light the room keeps under what's laid over it this frame (a close shot's is taken down): the band goes with it
 static float room_over = 1;
+static double stage_beat = 0.5;          // how long a beat is now (draw_band's)
+static float kit_thump(double beat, double beat_len);
 static struct { bool on; float yaw, pitch; } smoke_front;
 
 // the smoke's colour, layer i of it (in Star Power the rig's nearly white, and so was this: grey milk over the whole stage, its blacks gone. A deep blue then)
@@ -5349,6 +5452,7 @@ static void draw_cine_back(double beat, float pulse)
 #endif
         band3d_begin(true);
         venue3d_time(G.t);
+        venue3d_kick(kit_thump(beat, stage_beat));
         { int dc0_ = gfx_draw_calls(); venue3d_draw(G.venue3d, &cam, lit); dc_tally(0, gfx_draw_calls() - dc0_); }
         cine_beams(&cam);
         draw_tesla(&cam);
@@ -5806,7 +5910,7 @@ static void draw_crowd3d(double beat)
             band3d_begin(false);
             // (and they jump on the beat as the song gets loud and the crowd's won over: they only played their clips)
             float bounce = (0.35f + 0.65f * G.band_loud) * (mood == 3 ? 1.0f : mood == 2 ? 0.75f : mood == 1 ? 0.4f : 0.1f);
-            { int dc0_ = gfx_draw_calls(); draw_spill(&cam, lo, hi); wtcrowd_draw(&cam, G.t, beat, mood, tint, mid, bounce); crowd_lights(&cam); dc_tally(1, gfx_draw_calls() - dc0_); }
+            { int dc0_ = gfx_draw_calls(); draw_spill(&cam, lo, hi); wtcrowd_draw(&cam, G.t, beat, stage_beat, mood, tint, mid, bounce); crowd_lights(&cam); dc_tally(1, gfx_draw_calls() - dc0_); }
             band3d_end();
         }
         gfx_2d();
@@ -6129,9 +6233,44 @@ static void draw_stage(void)
             t->up = c.up, t->yaw0 = c.yaw0, t->yaw1 = c.yaw1, t->pitch0 = c.pitch0, t->pitch1 = c.pitch1, t->dist = c.dist;
         }
     }
-    if (getenv("GHV_CINE")) {           // tests: this shot on this member, held ("shot who"), -1: the stage
+    // tests: a file of shots, a line each: from which second of the song, the shot, on whom, then as GHV_SHOTDEF (up yaw pitch dist vis sx, and if they're there the anchor and sy). A score of angles
+    // looked at in one go (each used to be a game of its own)
+    static struct { float t, up, yaw, pitch, dist, vis, sx, sy; int shot, who, anchor; } sweep[128];
+    static int nsweep = -1, at_sweep = -1;
+    if (nsweep < 0) {
+        nsweep = 0;
+        FILE * f = getenv("GHV_SHOTFILE") ? fopen(getenv("GHV_SHOTFILE"), "r") : NULL;
+        char ln[200];
+        while (f && nsweep < 128 && fgets(ln, sizeof(ln), f)) {
+            const int n = sscanf(ln, "%f %d %d %f %f %f %f %f %f %d %f", &sweep[nsweep].t, &sweep[nsweep].shot, &sweep[nsweep].who, &sweep[nsweep].up, &sweep[nsweep].yaw, &sweep[nsweep].pitch,
+                                 &sweep[nsweep].dist, &sweep[nsweep].vis, &sweep[nsweep].sx, &sweep[nsweep].anchor, &sweep[nsweep].sy);
+            sweep[nsweep].anchor = n < 10 ? -1 : sweep[nsweep].anchor, sweep[nsweep].sy = n < 11 ? 0 : sweep[nsweep].sy;
+            nsweep += n >= 9;
+        }
+        if (f)
+            fclose(f);
+    }
+    int now_sweep = -1;
+    while (now_sweep + 1 < nsweep && sweep[now_sweep + 1].t <= G.t)
+        now_sweep++;
+    if (now_sweep >= 0 && now_sweep != at_sweep) {
+        at_sweep = now_sweep;
+        CineShot * t = (CineShot *)cine_def(sweep[now_sweep].shot, sweep[now_sweep].who);
+        t->up = sweep[now_sweep].up, t->yaw0 = t->yaw1 = sweep[now_sweep].yaw, t->pitch0 = t->pitch1 = sweep[now_sweep].pitch, t->dist = sweep[now_sweep].dist;
+        t->vis0 = t->vis1 = sweep[now_sweep].vis, t->sx = sweep[now_sweep].sx;
+        t->anchor = sweep[now_sweep].anchor < 0 ? t->anchor : sweep[now_sweep].anchor, t->sy = sweep[now_sweep].sy > 0 ? sweep[now_sweep].sy : t->sy;
+        const CineShot one = *t;                // (whichever of its turns it's on)
+        for (int i = 0; i < KIT_SHOTS && sweep[now_sweep].who == 0; i++)
+            cine_kit[i] = one;
+        if (sweep[now_sweep].who >= 2 && (sweep[now_sweep].shot == CS_FRET || sweep[now_sweep].shot == CS_PICK))
+            cine_axe2[sweep[now_sweep].shot == CS_PICK] = cine_axe[sweep[now_sweep].shot] = one;
+    }
+    if (getenv("GHV_CINE") || now_sweep >= 0) {         // tests: this shot on this member, held ("shot who"), -1: the stage
         int cs = -1, cw = 2;
-        sscanf(getenv("GHV_CINE"), "%d %d", &cs, &cw);
+        if (now_sweep >= 0)
+            cs = sweep[now_sweep].shot, cw = sweep[now_sweep].who;
+        else
+            sscanf(getenv("GHV_CINE"), "%d %d", &cs, &cw);
         if (cs != G.cine_shot || cw != G.cine_who) {
             G.cine_t0 = beat;
             G.cine_len = 8;
@@ -6356,6 +6495,8 @@ static struct {
     int n, at[2];                   // each hand's next, looked for from here on
     double t;                       // when they were last asked for
     float w;                        // how much of his arms is these strokes
+    float * kick;                   // when the bass drum's struck
+    int nkick, kick_at;
 } kit;
 
 static uint8_t drum_frets(const Note * n);
@@ -6424,6 +6565,7 @@ static void kit_deal(void)
         float t;
     } Step;
     free(kit.hit);
+    free(kit.kick);
     memset(&kit, 0, sizeof(kit));
     const Part * p = NULL;
     for (int d = 3; d >= 0 && !p; d--)
@@ -6436,9 +6578,12 @@ static void kit_deal(void)
         return;
     }
     bool plain = true, five = false;            // (no note says tom or cymbal; World Tour's five pads)
+    kit.kick = malloc((size_t)p->note_count * sizeof(float));
     for (int i = 0; i < p->note_count; i++) {
         plain &= (p->notes[i].flags & (NOTE_TOM_Y | NOTE_TOM_B | NOTE_TOM_G)) == 0;
         five |= (drum_frets(&p->notes[i]) & 0x10) != 0;
+        if (kit.kick && (drum_frets(&p->notes[i]) & FRET_OPEN))
+            kit.kick[kit.nkick++] = (float)(p->notes[i].time / 1e6);
     }
     KitWay way[WAYS] = {{0, {-9, -9}, {KIT_READY, KIT_READY}}};
     int ways = 1, steps = 0;
@@ -6546,6 +6691,21 @@ static void kit_deal(void)
         for (int i = 0; i < kit.n; i++)
             plat_log("kithit %.3f %c %d %d", kit.hit[i].t, kit.hit[i].hand ? 'R' : 'L', kit.hit[i].piece, kit.hit[i].hard);
 #endif
+}
+
+// the bass drum: 1 as it's struck, a sixteenth of a second later a third of that. With none charted, on one and three
+static float kit_thump(double beat, double beat_len)
+{
+    double s;
+    if (kit.nkick) {
+        if (kit.kick_at > 0 && kit.kick[kit.kick_at - 1] > G.t)
+            kit.kick_at = 0;                    // (the song gone back)
+        while (kit.kick_at < kit.nkick && kit.kick[kit.kick_at] <= G.t)
+            kit.kick_at++;
+        s = kit.kick_at ? G.t - kit.kick[kit.kick_at - 1] : 9;
+    } else
+        s = G.t > 0 ? (beat - floor(beat / 2) * 2) * beat_len : 9;
+    return s < 0 ? 0 : s < 0.012 ? (float)(s / 0.012) : expf(-(float)(s - 0.012) / 0.06f);
 }
 
 static float kit_ease(double x)
@@ -7005,14 +7165,16 @@ static void live_note(int r, const Band3D * m3, const Band3DDraw * d3, bool cine
             to[1] = own[1] + d3->pos[1] + at[1];
             to[2] = syw * own[0] + cyw * own[2] + d3->pos[2] + at[2];
         }
-        float * to = G.live_palm[r];
-        band3d_anchor(m3, d3, 3, own);
-        if (r >= 2 && (own[0] != 0 || own[1] != 0 || own[2] != 0)) {
-            to[0] = cyw * own[0] - syw * own[2] + d3->pos[0] + at[0];
-            to[1] = own[1] + d3->pos[1] + at[1];
-            to[2] = syw * own[0] + cyw * own[2] + d3->pos[2] + at[2];
-        } else
-            to[0] = to[1] = to[2] = 0;
+        for (int h = 0; h < 2; h++) {
+            float * to = h ? G.live_pick[r] : G.live_palm[r];
+            band3d_anchor(m3, d3, 3 + h, own);
+            if (r != 1 && (own[0] != 0 || own[1] != 0 || own[2] != 0)) {
+                to[0] = cyw * own[0] - syw * own[2] + d3->pos[0] + at[0];
+                to[1] = own[1] + d3->pos[1] + at[1];
+                to[2] = syw * own[0] + cyw * own[2] + d3->pos[2] + at[2];
+            } else
+                to[0] = to[1] = to[2] = 0;
+        }
         G.live_t[r] = G.t;
 #ifndef __vita__
         if (getenv("GHV_CHESTLOG")) {
@@ -7065,6 +7227,7 @@ static void draw_band(double beat)
             speed *= 2;
     }
     double phase = beat > 0 ? fmod(beat * speed, 4) / 4 : 0, beat_len = 60 / (bpm > 1 ? bpm : 120);
+    stage_beat = beat_len;
     // they move to the song: how loud it is now, on the beat, more as the crowd comes round; Star Power and streaks
     // make everybody jump, and whoever plays your part answers each hit and flinches at each miss
     float pi = 3.14159265f, on_beat = fabsf(sinf((float)(beat * speed) * pi));
@@ -7483,6 +7646,7 @@ static void draw_band(double beat)
                 kit.w = kit.w < 0 ? 0 : kit.w > 1 ? 1 : kit.w;
                 d3.sticks = kit_ease(kit.w);
                 kit_ring(G.t + BAND_LEAD, d3.cymbal);
+                d3.thump = kit_thump(beat, beat_len);
 #ifndef __vita__
                 if (getenv("GHV_KITLOG"))
                     plat_log("kit t %.3f clock %.4f on %d (perf %d jump %d playing %d) w %.2f | L %d>%d %.2f lift %.2f | R %d>%d %.2f lift %.2f | loop %d", G.t, plat_now_us() / 1e6, on, perf, jump_f, playing, kit.w, d3.stick[0].from, d3.stick[0].to,
@@ -7707,7 +7871,7 @@ static void draw_band(double beat)
                 show_tick(r, beat + BAND_LEAD * bpm / 60, bpm > 1 ? bpm : 120, wild_now);
             if (r >= 1 && (pf || shown) && jump_f < 0 && (G.t > 0 || shown) && (!pf || disc_drum_bones(pf) <= band3d_bones(m3))) {
                 float * live = band3d_live(m3), to = bp->show_to;
-                const DiscShowAt sat = {{bp->show_k[0], bp->show_k[1]}, {bp->show_was[0], bp->show_was[1]}, {bp->show_in[0], bp->show_in[1]}, to * to * (3 - 2 * to)};
+                const DiscShowAt sat = {{bp->show_k[0], bp->show_k[1]}, {bp->show_was[0], bp->show_was[1]}, {bp->show_in[0], bp->show_in[1]}, to * to * (3 - 2 * to), member_hidden[r] > 2};
                 float w = !live ? 0 : shown ? disc_show_pose(G.show[r], &sat, G.t > 0 ? pf : NULL, G.t + BAND_LEAD, live)
                                             : disc_perf_pose(pf, G.t + BAND_LEAD, live);
                 if (w > 0) {
@@ -8025,14 +8189,16 @@ static void draw_band(double beat)
                 } else {
                     // the camera's on their head (or chest, or hips), following it loosely as an operator would
                     const float cyw = cosf(d3.yaw), syw = sinf(d3.yaw);
-                    float at[3], p[4][3];
-                    for (int k = 0; k < 4; k++) {
+                    float at[3], p[5][3];
+                    for (int k = 0; k < 5; k++) {
                         float o[3];
                         band3d_anchor(m3, &d3, k, o);
                         p[k][0] = cyw * o[0] - syw * o[2], p[k][1] = o[1], p[k][2] = syw * o[0] + cyw * o[2];
                     }
                     const bool palm = r >= 2 && (p[3][0] != 0 || p[3][1] != 0 || p[3][2] != 0);
-                    shot_aim(G.cine_shot, r, (const float (*)[3])p, palm, at);
+                    shot_aim(G.cine_shot, r, (const float (*)[3])p, at);
+                    if (G.cine_shot == CS_PICK && r >= 2 && p[4][1] > p[1][1] + 0.05f)
+                        G.fret_bad_t = G.t;             // (the picking hand up in the air)
                     if (G.cine_shot == CS_FRET && palm) {
                         // the hand off the neck's work: up over the head (the guitar raised) - the lens eases after it, and
                         // the picture was legs and a skirt. Told to the solo's director, which goes to the neck shot for
@@ -8428,6 +8594,15 @@ static void draw_band(double beat)
             if (cine && G.cine_shot != CS_LINE && r == G.cine_who)
                 lens_clear(m3, &d3);
             live_note(r, m3, &d3, cine);
+            {
+                // (out of the picture a few frames: what a change of performance kept them from their own place by is given back then)
+                const float * mk = G.venue3d ? venue3d_mark(G.venue3d, r) : NULL;
+                float at[3], x, y, ppm;
+                for (int c = 0; mk && c < 3; c++)
+                    at[c] = mk[c] + (c == 1 ? 1.1f : 0);
+                const bool in = !mk || (fx_at(at, &x, &y, &ppm) && x > -160 - 1.3f * ppm && x < SCREEN_W + 160 + 1.3f * ppm);
+                member_hidden[r] = in ? 0 : member_hidden[r] + 1;
+            }
             { int dc0_ = gfx_draw_calls(); band3d_cull = true; band3d_draw(m3, &d3); band3d_cull = false; dc_tally(2, gfx_draw_calls() - dc0_); }
 #ifndef __vita__
             if (getenv("GHV_PLACELOG")) {       // tests: each member's hips and head where drawn (stage axes from the target)

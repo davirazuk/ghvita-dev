@@ -189,7 +189,7 @@ struct Band3D {
     // and the tip of the stick in it from the wrist, along those (kit_ok: 1 found, -1 not, 0 not looked yet)
     float kit_ax[2][3][3], kit_tip[2][3];
     int kit_ok;
-    bool cymbals;               // his cymbals are bones of their own, 129 to 132 (kit_cymbals)
+    bool cymbals;               // his cymbals are bones of their own, 129 to 132, and the bass drum's front skin 133 (kit_cymbals)
     // the spine's joints, each bone's on the one below (2-4), the neck's (5) and the head's (6), the same way (unsquash)
     float head_j[5][3];
     int head_ok;
@@ -1294,6 +1294,9 @@ static int kit_cymbals(B3Mesh * mesh)
     for (int i = 0; i < mesh->nparts; i++)
         for (int k = 0; k < mesh->parts[i].vc; k++) {
             B3Vert * v = &mesh->parts[i].v[k];
+            // (the bass drum's front skin: flat, five centimetres in from its hoop)
+            if (v->j[0] == 128 && fabsf(v->p[2] + 1.11f) < 0.012f && (v->p[0] + 0.035f) * (v->p[0] + 0.035f) + (v->p[1] - 0.325f) * (v->p[1] - 0.325f) < 0.33f * 0.33f)
+                v->j[0] = 133;
             for (int c = 0; c < 4 && v->j[0] == 128; c++) {
                 const float d[3] = {v->p[0] - kit_cymbal[c].at[0], v->p[1] - kit_cymbal[c].at[1], v->p[2] - kit_cymbal[c].at[2]}, * n = kit_cymbal[c].up;
                 const float h = d[0] * n[0] + d[1] * n[1] + d[2] * n[2], r2 = d[0] * d[0] + d[1] * d[1] + d[2] * d[2] - h * h;
@@ -2570,6 +2573,12 @@ void band3d_anchor(const Band3D * m, const Band3DDraw * d, int which, float out[
     float ls[3] = {0, 0, 0};
     if (m && d)
         lock_shift(m, d, ls);
+    if ((which == 3 || which == 4) && m && m->nbones > 128) {
+        // the drummer's: between his snare and his hi-hat, and between his toms and his ride (the kit stands where it stands)
+        static const float at[2][3] = {{-0.47f, 0.86f, -0.42f}, {0.12f, 0.90f, -0.58f}};
+        out[0] = band_flip() ? -at[which - 3][0] : at[which - 3][0], out[1] = at[which - 3][1], out[2] = -at[which - 3][2];
+        return;
+    }
     if (which == 3 || which == 4) {     // the fret hand's palm, as last posed (0, 0, 0: not yet, or no guitar), or the other
         const float * h = which == 3 ? m->palm_now : m->strum_now;
         const bool has = h[0] != 0 || h[1] != 0 || h[2] != 0;
@@ -5374,6 +5383,8 @@ static void cymbals_swing(const Band3DDraw * d, float (*M)[12])
         if (d->cymbal[c] != 0)
             arm_move(M[129 + c], R, at, at);
     }
+    memcpy(M[133], M[128], sizeof(M[0]));
+    M[133][11] -= 0.014f * d->thump;
 }
 
 static float dot3(const float a[3], const float b[3]) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
@@ -5777,12 +5788,12 @@ static void fret_fit(Band3D * m, float (*M)[12])
         low = fminf(low, -J[f][3][2] - neck_at(m, NECK_FACE, J[f][3][0]));
     for (int f = 0; f < 4; f++) {
         const float * tip = J[f][3];
-        const float over = -tip[2] - neck_at(m, NECK_FACE, tip[0]) - low, l = 0.95f * (sqrtf((J[f][1][0] - J[f][0][0]) * (J[f][1][0] - J[f][0][0]) + (J[f][1][1] - J[f][0][1]) * (J[f][1][1] - J[f][0][1]) + (J[f][1][2] - J[f][0][2]) * (J[f][1][2] - J[f][0][2])) +
+        const float over = -tip[2] - neck_at(m, NECK_FACE, tip[0]) - low, l = 0.88f * (sqrtf((J[f][1][0] - J[f][0][0]) * (J[f][1][0] - J[f][0][0]) + (J[f][1][1] - J[f][0][1]) * (J[f][1][1] - J[f][0][1]) + (J[f][1][2] - J[f][0][2]) * (J[f][1][2] - J[f][0][2])) +
                               sqrtf((J[f][2][0] - J[f][1][0]) * (J[f][2][0] - J[f][1][0]) + (J[f][2][1] - J[f][1][1]) * (J[f][2][1] - J[f][1][1]) + (J[f][2][2] - J[f][1][2]) * (J[f][2][2] - J[f][1][2])) +
                               sqrtf((tip[0] - J[f][2][0]) * (tip[0] - J[f][2][0]) + (tip[1] - J[f][2][1]) * (tip[1] - J[f][2][1]) + (tip[2] - J[f][2][2]) * (tip[2] - J[f][2][2])));
         const float edge = neck_at(m, NECK_HALF, tip[0]) - 0.004f, mid = neck_at(m, NECK_MID, tip[0]);
         float to[3] = {tip[0], fminf(fmaxf(tip[1], mid - edge), mid + edge), 0};
-        for (int it = 0; it < 8; it++) {                // (further across than it reaches: nearer)
+        for (int it = 0; it < 8; it++) {                // (further across than it reaches with a bend in it - straight, its middle joint's in the wood: nearer)
             to[2] = -(neck_at(m, NECK_FACE, to[0]) + m->dig_r[f] - 0.002f + fminf(0.016f, 0.3f * over));
             const float e[3] = {to[0] - J[f][0][0], to[1] - J[f][0][1], to[2] - J[f][0][2]};
             if (dot3(e, e) <= l * l)
@@ -7355,6 +7366,24 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
     if (m->nfing == 15 && m->lbones > 0 && (hd->ga >= 0 || hd->fingers) && !nolayer && fret_fits(m))
         fret_fit(m, M);
 #ifndef __vita__
+    {
+        static int sl = -1;             // tests (GHV_SINGLOG): the singer's joints, pose by pose
+        if (sl < 0)
+            sl = getenv("GHV_SINGLOG") != NULL;
+        if (sl && m->nbones == 128 && strstr(m->name, "vocalist")) {
+            static const uint8_t b[12] = {1, 4, 6, 9, 10, 13, 14, 16, 17, 19, 20, 125};
+            char ln[700];
+            int o = snprintf(ln, sizeof(ln), "sing %s t%.4f live %d wb %.2f w2 %.2f", m->name, d->stamp, d->live != NULL && d->fb == BAND3D_LIVE, d->wb, d->w2);
+            if (!m->bcen_ok)
+                bcen_init(m);
+            for (int i = 0; i < 12; i++) {
+                float p[3];
+                xf(M[b[i]], m->bcen[b[i]], p);
+                o += snprintf(ln + o, sizeof(ln) - (size_t)o, " %.4f %.4f %.4f", p[0], p[1], p[2]);
+            }
+            fprintf(stderr, "%s\n", ln);
+        }
+    }
     if (m->nbones == 128 && m->nfing == 15 && getenv("GHV_FRETLOG"))
         fret_log(m, d, M, "fret");
 #endif
@@ -7507,7 +7536,7 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
     }
     if (!nosimd && !(fl && !fl_bones)) {
         V4 (*T)[4] = sc->T;
-        for (int b = 0; b < m->nbones + (m->cymbals ? 4 : 0) && b < 256; b++)
+        for (int b = 0; b < m->nbones + (m->cymbals ? 5 : 0) && b < 256; b++)
             for (int k = 0; k < 4; k++)
                 T[b][k] = (V4){M[b][k], M[b][4 + k], M[b][8 + k], 0};
         if (legs && !chk) {
@@ -8967,6 +8996,8 @@ typedef struct {
     uint8_t * amb;              // how much of the room's ambient light each vertex takes (its surface's colour; 128 all of it)
     const VMove * move;
     float * xyz0;               // (what sways: where it hangs at rest)
+    uint8_t live;               // it turns, hangs or floats: which of the venue's live[], and one (0: it stands still)
+    uint8_t * piece;            // several of them in one part: each corner's (NULL: all of it is `live`)
     uint8_t * light;            // its own light, red green blue (grey where the file has one level)
     uint32_t * col;
     uint16_t * idx;
@@ -9005,6 +9036,12 @@ struct Venue3D {
     bool disc;                  // the player's own disc's (its own colours a vertex): World Tour's night grade
     struct { uint16_t part, corner; } near[4][NEAR_N];      // what's round each member's mark (venue3d_around), nnear of them
     int nnear[4];
+    // what moves of its scenery (venue_enliven): how, about where, and where that has it now
+    struct {
+        uint8_t kind;
+        float at[3], axis[3], c[3], hz, far, phase, M[12];
+    } live[40];
+    int nlive;
 };
 
 void venue3d_free(Venue3D * v)
@@ -9025,6 +9062,7 @@ void venue3d_free(Venue3D * v)
         free(v->parts[i].uv);
         free(v->parts[i].uv0);
         free(v->parts[i].xyz0);
+        free(v->parts[i].piece);
         free(v->parts[i].amb);
         free(v->parts[i].runs);
         free(v->parts[i].light);
@@ -9044,6 +9082,299 @@ void venue3d_free(Venue3D * v)
     free(v->occ);
     free(v->parts);
     free(v);
+}
+
+// ---------------------------------------------------------------------------------------------- a venue's own life
+// World Tour's venues came off the disc as scenery: the big wheel stood still over the fair, the fans hung dead over the swamp's bar, the boats sat
+// in the harbour as if it were concrete. Here's what turns, hangs or floats, by its parts; where, from the middle of the band's marks (none: its own
+// middle, or its top for what hangs)
+enum { LIVE_AS_ABOVE, LIVE_SPIN, LIVE_HANG, LIVE_FLOAT, LIVE_CAR, LIVE_CONE, LIVE_EACH };     // (each: every separate shape in its parts spins about its own middle)
+typedef struct {
+    const char * zone;
+    uint16_t of, from, to;      // how many parts the venue has (made otherwise, it's left alone), and which these are
+    uint8_t kind;
+    float axis[3], hz, far;     // the line it turns about; how often; how far (radians; a cone, metres)
+    bool placed;
+    float at[3];
+} VLive;
+static const VLive venue_life[] = {
+    // the swamp's bar and the hotel: the fans
+    {"bayou", 375, 134, 134, LIVE_SPIN, {0, 1, 0}, 0.62f, 0, false, {0}},
+    {"bayou", 375, 187, 187, LIVE_SPIN, {0, 1, 0}, 0.71f, 0, false, {0}},
+    {"hotel", 266, 160, 160, LIVE_SPIN, {0, 1, 0}, 0.65f, 0, false, {0}},
+    // the fair's wheel, and its cars, upright all the way round (two parts each)
+    {"fairgrounds", 271, 93, 96, LIVE_SPIN, {0, 0, 1}, 0.022f, 0, true, {-15.02f, 7.53f, -5.96f}},
+    {"fairgrounds", 271, 198, 221, LIVE_CAR, {0, 0, 1}, 0.022f, 0.05f, true, {-15.02f, 7.53f, -5.96f}},
+    // the harbour's boats
+    {"harbor", 314, 250, 254, LIVE_FLOAT, {0, 0, 0}, 0.21f, 0.060f, false, {0}},
+    {"harbor", 314, 297, 301, LIVE_FLOAT, {0, 0, 0}, 0.18f, 0.055f, false, {0}},
+    {"harbor", 314, 137, 140, LIVE_FLOAT, {0, 0, 0}, 0.24f, 0.065f, false, {0}},
+    {"harbor", 314, 255, 263, LIVE_FLOAT, {0, 0, 0}, 0.13f, 0.022f, false, {0}},
+    {"harbor", 314, 294, 294, LIVE_AS_ABOVE, {0}, 0, 0, false, {0}},
+    {"harbor", 314, 310, 311, LIVE_AS_ABOVE, {0}, 0, 0, false, {0}},
+    // chandeliers: goth's three with their candles, the cathedral's with all its bones
+    {"goth", 178, 65, 65, LIVE_HANG, {0, 0, 0}, 0.27f, 0.020f, true, {-3.7f, 6.2f, 7.6f}},
+    {"goth", 178, 67, 67, LIVE_AS_ABOVE, {0}, 0, 0, false, {0}},
+    {"goth", 178, 108, 108, LIVE_HANG, {0, 0, 0}, 0.25f, 0.022f, true, {3.4f, 6.2f, 7.6f}},
+    {"goth", 178, 110, 110, LIVE_AS_ABOVE, {0}, 0, 0, false, {0}},
+    {"goth", 178, 111, 111, LIVE_HANG, {0, 0, 0}, 0.29f, 0.018f, true, {0, 6.2f, 14.8f}},
+    {"goth", 178, 113, 113, LIVE_AS_ABOVE, {0}, 0, 0, false, {0}},
+    {"cathedral", 243, 35, 42, LIVE_HANG, {0, 0, 0}, 0.19f, 0.020f, true, {-1.97f, 9.8f, 2.79f}},
+    {"cathedral", 243, 184, 207, LIVE_AS_ABOVE, {0}, 0, 0, false, {0}},
+    // the carrier's two jet engines at the front of the stage; the laboratory's globes; the new year's ball
+    {"military", 251, 112, 112, LIVE_SPIN, {-0.005f, 0.429f, 0.903f}, 0.9f, 0, false, {0}},
+    {"military", 251, 113, 113, LIVE_SPIN, {-0.005f, 0.429f, 0.903f}, -0.9f, 0, false, {0}},
+    {"scifi", 224, 190, 190, LIVE_SPIN, {0, 1, 0}, 0.05f, 0, false, {0}},
+    {"scifi", 224, 189, 189, LIVE_SPIN, {0, 1, 0}, -0.05f, 0, false, {0}},
+    {"scifi", 224, 117, 117, LIVE_SPIN, {0, 1, 0}, 0.12f, 0, false, {0}},
+    {"scifi", 224, 6, 6, LIVE_SPIN, {0, 1, 0}, -0.12f, 0, false, {0}},
+    {"newyork", 202, 189, 189, LIVE_SPIN, {0, 1, 0}, 0.08f, 0, false, {0}},
+    // the ballpark's four great flowers, two pictures' worth in two parts
+    {"ballpark", 229, 47, 48, LIVE_EACH, {-0.215f, -0.022f, 0.976f}, 0.055f, 0, false, {0}},
+    // loudspeakers: their cones out with the bass drum
+    {"ballpark", 229, 12, 15, LIVE_CONE, {-0.21f, 0.13f, 0.97f}, 0, 0.030f, false, {0}},
+    {"hob", 300, 210, 210, LIVE_CONE, {0, 0, 1}, 0, 0.022f, false, {0}},
+    {"hob", 300, 212, 212, LIVE_AS_ABOVE, {0}, 0, 0, false, {0}},
+    {"hob", 300, 214, 214, LIVE_AS_ABOVE, {0}, 0, 0, false, {0}},
+    {"hob", 300, 216, 216, LIVE_AS_ABOVE, {0}, 0, 0, false, {0}},
+    {"hob", 300, 221, 222, LIVE_AS_ABOVE, {0}, 0, 0, false, {0}},
+    {"fairgrounds", 271, 172, 174, LIVE_CONE, {0, 0, 1}, 0, 0.025f, false, {0}},
+    {"fairgrounds", 271, 176, 176, LIVE_AS_ABOVE, {0}, 0, 0, false, {0}},
+    {"fairgrounds", 271, 190, 193, LIVE_AS_ABOVE, {0}, 0, 0, false, {0}},
+    {"recordstore", 165, 13, 15, LIVE_CONE, {0, 0, 1}, 0, 0.022f, false, {0}},
+    {"recordstore", 165, 26, 29, LIVE_AS_ABOVE, {0}, 0, 0, false, {0}},
+    {"metalfest", 201, 20, 69, LIVE_CONE, {0, -0.07f, 1}, 0, 0.035f, false, {0}},
+    {"newyork", 202, 30, 32, LIVE_CONE, {0, 0, 1}, 0, 0.030f, false, {0}},
+    {"newyork", 202, 34, 54, LIVE_AS_ABOVE, {0}, 0, 0, false, {0}},
+    {"castle", 214, 54, 54, LIVE_CONE, {0, 0, 1}, 0, 0.025f, false, {0}},
+    {"castle", 214, 56, 57, LIVE_AS_ABOVE, {0}, 0, 0, false, {0}},
+    {"castle", 214, 79, 79, LIVE_AS_ABOVE, {0}, 0, 0, false, {0}},
+    {"cathedral", 243, 48, 48, LIVE_CONE, {0, 0, 1}, 0, 0.025f, false, {0}},
+    {"cathedral", 243, 52, 53, LIVE_AS_ABOVE, {0}, 0, 0, false, {0}},
+    {"cathedral", 243, 55, 55, LIVE_AS_ABOVE, {0}, 0, 0, false, {0}},
+    {"cathedral", 243, 61, 64, LIVE_AS_ABOVE, {0}, 0, 0, false, {0}},
+    {"bayou", 375, 80, 87, LIVE_CONE, {0, 0, 1}, 0, 0.022f, false, {0}},
+};
+
+static float venue_kick;                // the bass drum just struck: 1, and dying away
+
+void venue3d_kick(float k)
+{
+    venue_kick = k;
+}
+
+static bool venue_still(void)
+{
+#ifdef __vita__
+    return false;
+#else
+    static int v = -1;
+    if (v < 0)
+        v = getenv("GHV_STILLVENUE") != NULL;   // tests: the scenery as it was, nothing of it moving
+    return v;
+#endif
+}
+
+// which shape a corner's of, by the lowest one it's been joined to
+static int shape_of(int * of, int x)
+{
+    while (of[x] != x) {
+        of[x] = of[of[x]];
+        x = of[x];
+    }
+    return x;
+}
+
+// the separate shapes of a few parts (corners in the one place are one), each a thing that moves by itself: a corner of each says whose it is
+static void live_each(Venue3D * v, const VLive * l)
+{
+    int n = 0, k = 0;
+    for (int i = l->from; i <= l->to; i++)
+        n += v->parts[i].vc;
+    int * of = malloc((size_t)n * sizeof(int));
+    const float ** at = malloc((size_t)n * sizeof(float *));
+    for (int i = l->from; i <= l->to && of && at; i++)
+        for (int q = 0; q < v->parts[i].vc; q++, k++)
+            of[k] = k, at[k] = v->parts[i].xyz + q * 3;
+    for (int a = 0; a < n && of && at; a++)
+        for (int b = a + 1; b < n; b++)
+            if (fabsf(at[a][0] - at[b][0]) < 0.003f && fabsf(at[a][1] - at[b][1]) < 0.003f && fabsf(at[a][2] - at[b][2]) < 0.003f)
+                of[shape_of(of, b)] = shape_of(of, a);
+    k = 0;
+    for (int i = l->from; i <= l->to && of && at; k += v->parts[i].vc, i++)
+        for (int t = 0; t < v->parts[i].tc; t++) {
+            const uint16_t * q = v->parts[i].idx + t * 3;
+            of[shape_of(of, k + q[1])] = shape_of(of, k + q[0]), of[shape_of(of, k + q[2])] = shape_of(of, k + q[0]);
+        }
+    // (their middles, then each part's corners told whose they are)
+    const int first = v->nlive;
+    int root[16], shapes = 0;
+    for (int a = 0; a < n && of && at; a++) {
+        const int r = shape_of(of, a);
+        int s = 0;
+        while (s < shapes && root[s] != r)
+            s++;
+        if (s == shapes) {
+            if (shapes == 16 || v->nlive >= (int)(sizeof(v->live) / sizeof(v->live[0])))
+                continue;
+            root[shapes++] = r;
+            memset(&v->live[v->nlive], 0, sizeof(v->live[0]));
+            v->live[v->nlive].kind = LIVE_SPIN, v->live[v->nlive].hz = (s & 1 ? -1 : 1) * l->hz * (1 + 0.17f * (float)s);
+            memcpy(v->live[v->nlive].axis, l->axis, sizeof(l->axis));
+            v->nlive++;
+        }
+    }
+    for (int s = 0; s < shapes; s++) {
+        double sum[3] = {0};
+        int m = 0;
+        for (int a = 0; a < n; a++)
+            if (shape_of(of, a) == root[s]) {
+                for (int c = 0; c < 3; c++)
+                    sum[c] += at[a][c];
+                m++;
+            }
+        for (int c = 0; c < 3; c++)
+            v->live[first + s].at[c] = v->live[first + s].c[c] = (float)(sum[c] / m);
+    }
+    k = 0;
+    for (int i = l->from; i <= l->to && shapes; k += v->parts[i].vc, i++) {
+        V3Part * p = &v->parts[i];
+        p->piece = p->xyz0 ? NULL : malloc((size_t)p->vc);
+        p->xyz0 = p->xyz0 ? p->xyz0 : malloc((size_t)p->vc * 12);
+        if (!p->piece || !p->xyz0) {
+            free(p->piece);
+            p->piece = NULL;
+            continue;
+        }
+        memcpy(p->xyz0, p->xyz, (size_t)p->vc * 12);
+        p->live = (uint8_t)(first + 1);
+        for (int q = 0; q < p->vc; q++) {
+            p->piece[q] = (uint8_t)(first + 1);
+            for (int s = 0; s < shapes; s++)
+                if (shape_of(of, k + q) == root[s])
+                    p->piece[q] = (uint8_t)(first + s + 1);
+        }
+        for (int c = 0; c < 3; c++)
+            p->lo[c] -= 0.4f, p->hi[c] += 0.4f;
+    }
+    free(of);
+    free(at);
+}
+
+// the parts that move marked (before the still ones that share a picture are joined: those of a kind that move are joined with each other)
+static void venue_enliven(Venue3D * v, const char * zone, int parts)
+{
+    if (!v->disc || venue_still())
+        return;
+    float mid[3];
+    for (int c = 0; c < 3; c++)
+        mid[c] = (v->marks[0][c] + v->marks[1][c] + v->marks[2][c] + v->marks[3][c]) / 4;
+    int kind = LIVE_AS_ABOVE;           // (the last entry's that says one)
+    for (size_t e = 0; e < sizeof(venue_life) / sizeof(venue_life[0]); e++) {
+        const VLive * l = &venue_life[e];
+        if (strcmp(l->zone, zone) || (l->of && l->of != parts) || l->to >= parts)
+            continue;
+        kind = l->kind == LIVE_AS_ABOVE ? kind : l->kind;
+#ifdef __vita__
+        if (kind == LIVE_CONE)
+            continue;                   // (three more draws, for a finger's breadth)
+#endif
+        if (l->kind == LIVE_EACH) {
+            live_each(v, l);
+            continue;
+        }
+        const int each = l->kind == LIVE_CAR ? 2 : l->to - l->from + 1;
+        for (int at = l->from; at + each - 1 <= l->to; at += each) {
+            if (l->kind != LIVE_AS_ABOVE) {
+                if (v->nlive >= (int)(sizeof(v->live) / sizeof(v->live[0])))
+                    return;
+                memset(&v->live[v->nlive], 0, sizeof(v->live[0]));
+                v->live[v->nlive].kind = l->kind;
+                v->live[v->nlive].hz = l->hz, v->live[v->nlive].far = l->far, v->live[v->nlive].phase = (float)(v->nlive * 137 % 360) * 0.0174533f;
+                memcpy(v->live[v->nlive].axis, l->axis, sizeof(l->axis));
+                // their middle: what they turn about, unless it's said
+                double sum[3] = {0};
+                float hi = -1e9f;
+                int n = 0;
+                for (int i = at; i < at + each; i++)
+                    for (int k = 0; k < v->parts[i].vc; k++, n++) {
+                        for (int c = 0; c < 3; c++)
+                            sum[c] += v->parts[i].xyz[k * 3 + c];
+                        hi = fmaxf(hi, v->parts[i].xyz[k * 3 + 1]);
+                    }
+                for (int c = 0; c < 3; c++) {
+                    v->live[v->nlive].c[c] = (float)(sum[c] / (n ? n : 1));
+                    v->live[v->nlive].at[c] = l->placed ? mid[c] + l->at[c] : v->live[v->nlive].c[c];
+                }
+                if (l->kind == LIVE_CAR)
+                    v->live[v->nlive].c[1] = hi;        // (it hangs from its top)
+                v->nlive++;
+            }
+            if (!v->nlive)
+                break;
+            const int k = v->nlive - 1;
+            for (int i = at; i < at + each; i++) {
+                V3Part * p = &v->parts[i];
+                if (p->xyz0 || p->fx == 3 || p->fx == 4)
+                    continue;
+                p->live = (uint8_t)(k + 1);
+                // the box it can be in: turned about its place, all the way round; else a little past where it is
+                if (v->live[k].kind == LIVE_SPIN || v->live[k].kind == LIVE_CAR) {
+                    float r = 0;
+                    for (int q = 0; q < p->vc; q++)
+                        r = fmaxf(r, sqrtf((p->xyz[q * 3] - v->live[k].at[0]) * (p->xyz[q * 3] - v->live[k].at[0]) + (p->xyz[q * 3 + 1] - v->live[k].at[1]) * (p->xyz[q * 3 + 1] - v->live[k].at[1]) +
+                                           (p->xyz[q * 3 + 2] - v->live[k].at[2]) * (p->xyz[q * 3 + 2] - v->live[k].at[2])));
+                    for (int c = 0; c < 3; c++)
+                        p->lo[c] = v->live[k].at[c] - r, p->hi[c] = v->live[k].at[c] + r;
+                } else
+                    for (int c = 0; c < 3; c++)
+                        p->lo[c] -= 0.4f, p->hi[c] += 0.4f;
+            }
+        }
+    }
+    if (v->nlive)
+        plat_log("venue3d: %d things of %s's move", v->nlive, zone);
+}
+
+// a turn by an angle about a line through a point, then a shift
+static void live_turn(float M[12], const float at[3], const float ax[3], float a, const float by[3])
+{
+    const float c = cosf(a), s = sinf(a), o = 1 - c, x = ax[0], y = ax[1], z = ax[2];
+    const float R[9] = {c + x * x * o, x * y * o - z * s, x * z * o + y * s, y * x * o + z * s, c + y * y * o, y * z * o - x * s, z * x * o - y * s, z * y * o + x * s, c + z * z * o};
+    for (int r = 0; r < 3; r++) {
+        for (int k = 0; k < 3; k++)
+            M[r * 4 + k] = R[r * 3 + k];
+        M[r * 4 + 3] = at[r] + by[r] - (R[r * 3] * at[0] + R[r * 3 + 1] * at[1] + R[r * 3 + 2] * at[2]);
+    }
+}
+
+// where each of them is now
+static void venue_live(Venue3D * v, double now)
+{
+    static const float none[3] = {0, 0, 0};
+    const float two = 6.2831853f;
+    for (int k = 0; k < v->nlive; k++) {
+        const float * at = v->live[k].at, * ax = v->live[k].axis, hz = v->live[k].hz, far = v->live[k].far, ph = v->live[k].phase;
+        const float turn = (float)fmod(now * hz, 1) * two;
+        float * M = v->live[k].M;
+        if (v->live[k].kind == LIVE_SPIN)
+            live_turn(M, at, ax, turn, none);
+        else if (v->live[k].kind == LIVE_CAR) {
+            // (its hook round the axle, itself upright but for a swing)
+            const float * c = v->live[k].c, dx = c[0] - at[0], dy = c[1] - at[1], cs = cosf(turn), sn = sinf(turn);
+            const float by[3] = {dx * cs - dy * sn - dx, dx * sn + dy * cs - dy, 0};
+            live_turn(M, c, ax, far * sinf((float)fmod(now * 0.31, 1) * two + ph), by);
+        } else if (v->live[k].kind == LIVE_CONE) {
+            const float by[3] = {ax[0] * far * venue_kick, ax[1] * far * venue_kick, ax[2] * far * venue_kick};
+            live_turn(M, at, ax, 0, by);
+        } else {
+            // hanging or afloat: two slow swings across each other, never quite in step; a boat's keel goes up and down with them
+            const float a = far * sinf(turn + ph), b = far * 0.7f * sinf((float)fmod(now * hz * 0.83, 1) * two + ph * 2.3f), l = sqrtf(a * a + b * b);
+            const float line[3] = {l > 1e-6f ? a / l : 1, 0, l > 1e-6f ? b / l : 0};
+            const float by[3] = {0, v->live[k].kind == LIVE_FLOAT ? 0.045f * sinf((float)fmod(now * hz * 1.27, 1) * two + ph) : 0, 0};
+            live_turn(M, at, line, l, by);
+        }
+    }
 }
 
 static void venue_merge(Venue3D * v);
@@ -9569,6 +9900,30 @@ Venue3D * venue3d_load(const char * zone)
         if (getenv("GHV_PALE") && pale < 1)
             pale = (float)atof(getenv("GHV_PALE"));         // tests (1: as before)
 #endif
+        // the ballpark's lava lamps: the wax is a picture of a round blob going up them, and under the doubled light it was a flat blue (or red) with no
+        // roundness left. Lit by the lamp's foot, brightest there
+        const bool wax = strncmp(tex, "51bdf9c4", 8) == 0 || strncmp(tex, "51c180e4", 8) == 0;
+        for (int k = 0; k < p->vc && wax; k++) {
+            const float up = (p->xyz[k * 3 + 1] - p->lo[1]) / fmaxf(p->hi[1] - p->lo[1], 0.01f), l = 118 - 52 * up;
+            for (int c = 0; c < 3; c++)
+                p->light[k * 3 + c] = (uint8_t)l;
+        }
+        if (wax && p->amb)
+            memset(p->amb, 40, (size_t)p->vc);
+        // (and their glass: a black picture added on, World Tour's shine on it its shader's. A glow of the wax's colour, and a streak of light down it)
+        const bool glass = strncmp(tex, "dec273cb", 8) == 0 && p->glow;
+        if (glass) {
+            const float mx = (p->lo[0] + p->hi[0]) / 2, mz = (p->lo[2] + p->hi[2]) / 2;
+            const bool red = p->mat && p->mat->r > p->mat->b;
+            for (int k = 0; k < p->vc; k++) {
+                const float a = atan2f(p->xyz[k * 3] - mx, p->xyz[k * 3 + 2] - mz), s = expf(-(a + 0.7f) * (a + 0.7f) / 0.09f) + 0.5f * expf(-(a - 1.1f) * (a - 1.1f) / 0.04f);
+                const float own[3] = {red ? 40 : 8, 14, red ? 12 : 46};
+                for (int c = 0; c < 3; c++)
+                    p->light[k * 3 + c] = (uint8_t)fminf(255, own[c] + 58 * s);
+            }
+            static const uint8_t white[4] = {255, 255, 255, 255};
+            p->tex = tex_rgba(white, 1, 1, 0);
+        }
         for (int k = 0; k < p->vc * 3 && pale < 1; k++)
             p->light[k] = (uint8_t)(p->light[k] * pale);
         if (p->fx == 4) {
@@ -9578,7 +9933,7 @@ Venue3D * venue3d_load(const char * zone)
             if (!p->tex)
                 p->tex = confetti_tex();
             memset(p->light, 105, (size_t)p->vc * 3);
-        } else if (tex[0]) {
+        } else if (tex[0] && !glass) {
             int flags = TEX_MIPMAP | (c[2] || (p->move && p->move->kind == 1) ? TEX_REPEAT : 0) | TEX_COMPRESS;
             const int k = vpics_find(&pics, tex);
             if (k >= 0) {
@@ -9672,6 +10027,7 @@ Venue3D * venue3d_load(const char * zone)
             for (int k = 0; k < p->vc * 3; k++)
                 p->light[k] = p->light[k] < 176 ? 176 : p->light[k];
     }
+    venue_enliven(v, zone, np);
 #ifndef __vita__
     venue_shade(v, zone);
     if (!getenv("GHV_NOMERGE"))
@@ -9792,7 +10148,7 @@ static void part_split(V3Part * p, const float mid[3])
 
 static bool part_shaded(const V3Part * p)
 {
-    return p->mat && !p->glow && !p->alpha && !p->fx && !p->move;
+    return p->mat && !p->glow && !p->alpha && !p->fx && !p->move && !p->live;
 }
 
 static float venue3d_hit(const Venue3D * v, const float from[3], const float to[3], float near, bool any);
@@ -9963,20 +10319,25 @@ static void venue_merge(Venue3D * v)
             continue;
         used[i] = true;
         V3Part * a = &v->parts[i];
-        bool solo = a->fx || a->glow || a->alpha || a->move;
+        bool solo = a->fx || a->glow || a->alpha || a->move || a->piece;
         int grp[1024], ng = 0, vc = a->vc, tc = a->tc;
+        bool cars = false;
         float lo[3], hi[3];
         memcpy(lo, a->lo, 12);
         memcpy(hi, a->hi, 12);
         grp[ng++] = i;
         for (int j = i + 1; !solo && j < v->nparts; j++) {
             V3Part * b = &v->parts[j];
-            if (used[j] || b->fx || b->glow || b->alpha || b->move || b->tex != a->tex || b->one_sided != a->one_sided || vc + b->vc > 65535 ||
+            if (used[j] || b->fx || b->glow || b->alpha || b->move || b->piece || b->tex != a->tex || b->one_sided != a->one_sided || vc + b->vc > 65535 ||
                 !a->mat != !b->mat || (a->mat && a->mat->ref != b->mat->ref) || !a->amb != !b->amb)
                 continue;
+            // (what moves only with what moves as it does, or the wheel's cars one with another)
+            if (a->live != b->live && !(a->live && b->live && v->live[a->live - 1].kind == LIVE_CAR && v->live[b->live - 1].kind == LIVE_CAR))
+                continue;
+            cars |= a->live != b->live;
             float l2[3], h2[3];
             bool near = true;
-            float box = tc + b->tc <= few ? wide : side;
+            float box = tc + b->tc <= few || a->live ? wide : side;
             for (int c = 0; c < 3; c++) {
                 l2[c] = fminf(lo[c], b->lo[c]), h2[c] = fmaxf(hi[c], b->hi[c]);
                 near = near && h2[c] - l2[c] <= fmaxf(box, fmaxf(hi[c] - lo[c], b->hi[c] - b->lo[c]));
@@ -10003,7 +10364,11 @@ static void venue_merge(Venue3D * v)
         m.col = malloc((size_t)vc * 4);
         m.idx = malloc((size_t)tc * 6);
         m.amb = a->amb ? malloc((size_t)vc) : NULL;
-        if (!m.xyz || !m.uv || !m.light || !m.col || !m.idx) {
+        m.piece = cars ? malloc((size_t)vc) : NULL;
+        m.xyz0 = cars ? malloc((size_t)vc * 12) : NULL;
+        if (!m.xyz || !m.uv || !m.light || !m.col || !m.idx || (cars && (!m.piece || !m.xyz0))) {
+            free(m.piece);
+            free(m.xyz0);
             free(m.amb);
             free(m.xyz);
             free(m.uv);
@@ -10020,6 +10385,10 @@ static void venue_merge(Venue3D * v)
         for (int g = 0; g < ng; g++) {
             V3Part * b = &v->parts[grp[g]];
             memcpy(m.xyz + vo * 3, b->xyz, (size_t)b->vc * 12);
+            if (cars) {
+                memcpy(m.xyz0 + vo * 3, b->xyz, (size_t)b->vc * 12);
+                memset(m.piece + vo, b->live, (size_t)b->vc);
+            }
             memcpy(m.uv + vo * 2, b->uv, (size_t)b->vc * 8);
             memcpy(m.light + vo * 3, b->light, (size_t)b->vc * 3);
             memcpy(m.col + vo, b->col, (size_t)b->vc * 4);
@@ -10169,8 +10538,17 @@ bool venue3d_has_feed(const Venue3D * v)
 
 // World Tour's own movements, as its vertex programs work them out (Wibble: a picture running, swinging or turning; Wibble_Pos:
 // a cloth's free end swaying; Wibble_Pos_Advanced: a banner, two waves along it from where it's held). True: its places moved
-static bool venue_sway(V3Part * p, const float right[3], const float up[3])
+static bool venue_sway(const Venue3D * v, V3Part * p, const float right[3], const float up[3])
 {
+    if (p->piece && p->xyz0) {
+        // the wheel's cars: each corner with its own
+        for (int i = 0; i < p->vc; i++) {
+            const float * M = v->live[p->piece[i] - 1].M, * a = p->xyz0 + i * 3;
+            for (int r = 0; r < 3; r++)
+                p->xyz[i * 3 + r] = M[r * 4] * a[0] + M[r * 4 + 1] * a[1] + M[r * 4 + 2] * a[2] + M[r * 4 + 3];
+        }
+        return true;
+    }
     if (!p->move || p->move->kind < 2 || !p->xyz0)
         return false;
     if (p->move->kind == 4) {
@@ -10318,7 +10696,7 @@ void venue3d_bloom(bool on)
 // flicker
 static bool venue_occluder(const V3Part * p)
 {
-    return !p->glow && !p->alpha && !p->fx && !p->flicker && p->vc > 0;
+    return !p->glow && !p->alpha && !p->fx && !p->flicker && !p->live && p->vc > 0;
 }
 
 // The glow pass (bloom: the venue into a 256 x 128 picture, blurred) drew every part of the room - a hundred and more
@@ -10394,6 +10772,8 @@ void venue3d_draw(Venue3D * v, const Band3DDraw * cam, const float tint[3])
 {
     if (!v)
         return;
+    if (!venue_bloom)
+        venue_live(v, venue_t);
 #ifndef __vita__
     if (getenv("GHV_GLOWLIT"))
         venue_glow_full = 0;            // tests: glowing parts lit as the room is, as they were
@@ -10613,6 +10993,8 @@ void venue3d_draw(Venue3D * v, const Band3DDraw * cam, const float tint[3])
         V3Part * w = &v->parts[i];
         if (off_screen(mv, w->lo, w->hi))
             continue;                   // nothing of it in the picture (a close shot sees a corner of the venue)
+        if (venue_bloom && w->live && !p->glow && !p->fx)
+            continue;                   // (nor does what moves hide the glow behind it: a draw more each)
 #ifndef __vita__
         if (lo > 0 || hi < (1 << 30)) {
             static int said[512];
@@ -10632,7 +11014,7 @@ void venue3d_draw(Venue3D * v, const Band3DDraw * cam, const float tint[3])
             gfx_vbo_update(w->vb_col, w->col, (size_t)w->vc * 4);
             w->vb_col_old = false;
         }
-        if (!venue_bloom && venue_sway(w, CW[0], CW[1]) && w->vb_xyz)
+        if (!venue_bloom && venue_sway(v, w, CW[0], CW[1]) && w->vb_xyz)
             gfx_vbo_update(w->vb_xyz, w->xyz, (size_t)w->vc * 12);
         if (venue_fx_uv(w) && w->vb_uv)
             gfx_vbo_update(w->vb_uv, w->uv, (size_t)w->vc * 8);
@@ -10677,7 +11059,19 @@ void venue3d_draw(Venue3D * v, const Band3DDraw * cam, const float tint[3])
                 dim[k] = (p->col[k] >> 3 & 0x1f1f1f) | (p->col[k] & 0xff000000u);
             cols = dim;
         }
-        gfx_mesh_vbo(mv, feed ? venue_feed : own, w->vb_xyz, p->xyz, w->vb_uv, p->uv, 8, cols == p->col ? w->vb_col : 0, cols, w->vb_idx, p->idx,
+        // (what moves whole: where it is now)
+        float own_mv[16];
+        const float * at_mv = mv;
+        if (w->live && !w->piece) {
+            const float * L = v->live[w->live - 1].M;
+            for (int r = 0; r < 4; r++) {
+                for (int k = 0; k < 3; k++)
+                    own_mv[k * 4 + r] = mv[r] * L[k] + mv[4 + r] * L[4 + k] + mv[8 + r] * L[8 + k];
+                own_mv[12 + r] = mv[r] * L[3] + mv[4 + r] * L[7] + mv[8 + r] * L[11] + mv[12 + r];
+            }
+            at_mv = own_mv;
+        }
+        gfx_mesh_vbo(at_mv, feed ? venue_feed : own, w->vb_xyz, p->xyz, w->vb_uv, p->uv, 8, cols == p->col ? w->vb_col : 0, cols, w->vb_idx, p->idx,
                      p->tc * 3);
         if (feed)
             gfx_tex_flip(false);
@@ -10952,8 +11346,8 @@ static float venue3d_hit(const Venue3D * v, const float from[3], const float to[
     float d[3] = {to[0] - from[0], to[1] - from[1], to[2] - from[2]};
     for (int i = 0; i < v->nparts; i++) {
         V3Part * p = &v->parts[i];
-        if (p->mat && (p->glow || (any && p->alpha)))
-            continue;                   // (a beam of light stops nothing, nor does a window what looks through it)
+        if (p->live || (p->mat && (p->glow || (any && p->alpha))))
+            continue;                   // (a beam of light stops nothing, nor what's never in the one place, nor does a window what looks through it)
         // the box first (the part of the line the triangles are judged on)
         if (!line_box(from, d, p->lo, p->hi, near, 0.9f))
             continue;

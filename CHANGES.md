@@ -2,6 +2,23 @@
 
 Every change to the standalone game and to the port workspace is listed here, newest first.
 
+## 2026-12-23 — Close-ups on the instruments and the hands
+- The camera cuts in on the fret hand, on the picking hand over the strings, and on the drummer's sticks as they land (three ways), by turns with both hands and the face together, the
+  faces and the wide shots (CS_FRET, CS_PICK, CS_PLAY, cine_kit). The old close shot of a guitarist was two thirds of a metre round his hands: past the highway, a chest with no head.
+- The drummer's always seen from the side he's turned to: from the other he was a profile against the wall behind him, one picture in five.
+- The ballpark's lava lamps have their glass and a glow in it; their wax was a flat blue.
+
+## 2026-12-23 — Venues that live; a singer who doesn't slide
+- The disc's venues came as scenery. Now the fair's big wheel turns with its cars upright, the fans turn over the swamp's bar and the hotel, the harbour's boats float, goth's and
+  the cathedral's chandeliers swing a little, the carrier's jet engines turn at the front of the stage, and the laboratory's globes and the new year's ball go round. On a PC, a
+  phone and in the browser the loudspeakers' cones beat with the bass drum. What moves is drawn from where it is (venue_life, venue_live): no corner is worked out again but the wheel's cars'.
+- The ballpark's four great flowers turn, each about its own middle, and the bass drum's front skin beats.
+- The crowd's clips go round in the song's beats and start on them once it's won over, and they lean with it: each person ran at a second or two of their own before.
+- A singer going from one place in a performance to another, to the harder one, or into a moment and out was carried across the stage by the mix of the two poses, half a metre to a
+  metre of sliding feet. What the change of shares moves the hips by is taken out (disc_show_pose, Carry) and given back as they move, or while they're out of the picture. The
+  steps themselves go between poses that are alike (sing_plan_make: what a step costs now grows with how far apart the two are), and the harder performance comes in on whichever of the
+  next five beats has the two most alike. The guitarist and the bassist too.
+
 ## 2026-12-23 — The drummer hits his drums; the fret hand holds the neck
 - The drummer's arms play the song's own part, a stroke for every note: his sticks went by the hi-hat 16 cm off, the ride 22 to 32, the toms 42, the floor tom 63, in the loops
   and in World Tour's captures of whole songs alike. Now a stick's tip lands within 7 mm of its place on all 22 of them (0.0 cm at the middle). The part is dealt to the two hands once a

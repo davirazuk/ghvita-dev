@@ -3365,11 +3365,11 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
             bright and shi"): their light no stronger than what's round them; measure their brightness against the room's right behind them, shot by shot
             - [x] venue3d_around + room_k (game.c): their light follows the place's; smoke_front. GHV_PASTED=1 as before, GHV_ROOMK="1.25 0.85 0.7 0.6", GHV_ROOMLOG=1, GHV_HIDEBAND=1 (the
               same shots without them: the kit's room.sh / room.py compare the two)
-      - [ ] proper close-ups
+      - [x] proper close-ups ("eu quero closes nos instrumentos e nas maos", 2026-12-23): see CLOSE-UPS below
 - [x] 2. "broken hands" (the fret hand: see THE HANDS below; the picking hand, the bass and the singer's mic hand looked at close and left)
-- [ ] 3. "proper singer animation transition"
+- [x] 3. "proper singer animation transition" (see THE SINGER'S TRANSITIONS below)
 - [x] 4. "fucked drummer animations" (see THE DRUMMER below)
-- [ ] 5. "proper alive venues"
+- [x] 5. "proper alive venues" (see VENUES THAT LIVE below; the crowd in time)
 - Vertex light only (no shaders on the Vita's fixed pipeline). Things turned down stay down: no lavender skin, no green faces, no milky veil, no loud claps, no full rail.
 - assets/raw/*.rgba are PACKED in the releases ("RGZ1", tools/rawpack.c, by release.yml after everything else that touches them). A tool that wants their pixels unpacks first.
 - HE PLAYS ON THIS PC WHILE YOU WORK: his game is GHVita/update/linux/GHVita/GHVita under prime-run, 2560x1600 at 240 Hz, no V-Sync. "cade meus frame": four hidden test games had
@@ -3390,3 +3390,15 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
 - THE HANDS (item 2): fret_fit, neck_measure, fret_joints (band3d.c). GHV_OLDFRET=1 as before, GHV_FRETLOG=1 every joint against the neck; the kit's hand.sh, frets.py, allfret.sh.
   gtr_geom's axes and board_* are of the whole instrument, 16 degrees round from the neck: don't measure a hand against them. Every disc instrument is made in one place: along x,
   headstock at -x, across it y (middle .4235), front to -z.
+- THE SINGER'S TRANSITIONS (item 3): disc_band.inc's Carry, show_from, disc_show_shape / disc_show_apart; game.c's sing_plan_make (step[] = .2 + 1.3 * how far apart), show_tick
+  (show_goal, show_look). GHV_SLIDE=1: the mixes sliding as before; GHV_ANYSTEP=1: any step as dear as any other; GHV_SINGLOG=1: every joint pose by pose, each step, what's carried.
+  A moment with somebody else (DiscPlan.together), one at the stand, and World Tour's own for its songs still go to their marks. Before: a step moved the hips .5 to 1 m and each
+  joint .25 to .35 m; between the likest poses .1 to .2 and .15 to .2 (28 performances, measured from the clips).
+- VENUES THAT LIVE (item 5): band3d.c's venue_life (a table: zone, its part count, which parts, how they move), venue_enliven (before the merge), venue_live. GHV_STILLVENUE=1 as
+  before. To find a part's number without a graphics card: the drawings of a .v3d on the processor alone (a second for four venues) - load the parts, sort the triangles by depth, fill
+  them flat, write each part's number where it is. Loudspeaker cones are parts of 2 to 8 round shapes of a size, 504 triangles on most.
+  Not on the Vita: the cones (up to three more draws). The crowd's beat: wtcrowd.c, GHV_CROWDFREE=1 as before.
+- CLOSE-UPS: cine_axe / cine_axe2 (a guitar's or a bass's, every other time the second), cine_kit (the drummer's six by turns), cine_hands (the order). An anchor of 3 or 4 is the fret hand
+  or the picking hand (the drummer's: his snare and hi-hat, his toms and ride). To choose an angle: GHV_SHOTFILE=file, a line each "second shot who up yaw pitch dist vis sx anchor sy", and the
+  kit's angles.sh lays a score of them side by side out of ONE game (each used to be a game of its own). own.sh: 24 moments of the game's own camera.
+- WHILE HE PLAYS, on the processor too: taskset -c 20,21 (the two low-power cores). Ten seconds of gcc on a quick one passed 94 degrees and his guard cut his graphics card for a minute.

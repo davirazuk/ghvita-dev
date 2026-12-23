@@ -68,6 +68,7 @@ typedef struct {
     uint32_t key;
     float rate;
     int32_t len_ms;
+    bool together;              // with another member: on their marks for it
 } DiscPlan;
 DiscDrum * disc_perf_plan(const char * rocker, int role, const DiscPlan * plan, int n);
 void disc_perf_stand(DiscDrum * dd);    // a singer's moments brought to the stand their performance (below) is at
@@ -86,7 +87,13 @@ int disc_show_mic(const DiscShow * w, float * away, int most);      // how far a
 typedef struct {
     double beat[2], was[2];
     float in[2], to;
+    bool hidden;                // out of the picture
 } DiscShowAt;
+// a pose of a performance, at a beat of it, for how alike two are: where the head, the elbows, the hands, the feet and the instrument or the stand are
+// from under the hips (metres). disc_show_apart: how far each is, on average, from the other's
+#define SHOW_SHAPE 33
+void disc_show_shape(DiscShow * w, double beat, float * shape);
+float disc_show_apart(const float * a, const float * b);
 // what they're doing at t, whole: their performances (none: NULL), a moment of theirs (dd) over it. How much of the pose is theirs (as disc_perf_pose: 1
 // with a performance)
 float disc_show_pose(DiscShow * const show[2], const DiscShowAt * at, DiscDrum * dd, double t, float * mats);

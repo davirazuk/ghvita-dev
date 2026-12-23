@@ -96,6 +96,7 @@ typedef struct {
     Band3DStick stick[2];       // the drummer's: his left, his right
     float sticks;               // how much of his arms is those (0: the pose's own)
     float cymbal[4];            // his cymbals still swinging from a stroke, their edge on his side down this far (radians): the hi-hat, the ride, the right crash, the left
+    float thump;                // and his bass drum's front skin, just struck (0..1)
     double stamp;               // band3d_draw's own: when this was asked for (seconds)
     const float * live;         // a pose made this frame (band3d_live): the frame BAND3D_LIVE
     bool footlock;              // a planted foot held where it stands (the loops' pull back to the mark slid them)
@@ -154,6 +155,7 @@ void venue3d_ambient(const float amb[3]);     // an ambient light added to the v
 // on, venue3d_draw draws the solid venue as depth alone and only its lights (beams, fires, flipbook signs, screens)
 void venue3d_bloom(bool on);
 void venue3d_time(double t);                 // the song's time (the venue's flipbooks and fires)
+void venue3d_kick(float k);                  // the bass drum: 1 as it's struck, and dying away (the loudspeakers' cones)
 void band3d_near(float metres);                // the lens' near clip (0.6 m)
 void venue3d_feed(Tex * t);                     // the jumbotron's live picture (NULL: the screen's own)
 bool venue3d_has_feed(const Venue3D * v);       // a World Tour jumbotron in it
