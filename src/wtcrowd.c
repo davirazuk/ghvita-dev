@@ -149,15 +149,24 @@ void wtcrowd_draw(const Band3DDraw * cam, double t, double beat, int mood, const
         int view = C.views > 1 && (-dx * sx + -dz * sz) < 0 ? 1 : 0;
         // its clip's bounce, each member its own way into it
         float per = C.per[q->model][mood] > 0 ? C.per[q->model][mood] : 1;
-        float u = (float)fmod(t / per + q->phase, 1.0);
-        int fr = (int)(u * C.frames) % C.frames;
+        double u = t / per + q->phase;
+        u -= (double)(int)u;            // (fmod's a loop over the bits of a double on the Vita, 130 of them a frame)
+        u += u < 0 ? 1 : 0;
+        int fr = (int)((float)u * C.frames) % C.frames;
         int cell = ((q->model * C.views + view) * C.moods + mood) * C.frames + fr;
         float cu = (float)((cell % C.cols) * C.cw), cv = (float)((cell / C.cols) * C.ch);
         float u0 = (cu + q->uv[0] * C.cw) / aw, u1 = (cu + q->uv[2] * C.cw) / aw;
         float v0 = (cv + q->uv[1] * C.ch) / ah, v1 = (cv + q->uv[3] * C.ch) / ah;
         uint32_t ct = shade(q->top, tint, 0.25f), cb = shade(q->bot, tint, 0.2f);
         // a hop on the beat, each one a little before or after the next (a whole floor jumping at once is a machine)
-        float hop = bounce > 0 ? bounce * 0.09f * fabsf(sinf((float)((beat + q->phase * 0.3) * 3.14159265))) : 0;
+        float hop = 0;
+        if (bounce > 0) {
+            // (|sin(pi b)| by Bhaskara's fraction: within two thousandths of it)
+            double b = beat + q->phase * 0.3;
+            b -= (double)(int)b;
+            const float h = (float)(b < 0 ? b + 1 : b), hh = h * (1 - h);
+            hop = bounce * 0.09f * 16 * hh / (5 - 4 * hh);
+        }
         float y0 = q->y0 + hop, y1 = q->y1 + hop;
         const float c4[4][3] = {{q->p[0] - rx * q->hw, y1, q->p[2] - rz * q->hw}, {q->p[0] + rx * q->hw, y1, q->p[2] + rz * q->hw},
                                 {q->p[0] + rx * q->hw, y0, q->p[2] + rz * q->hw}, {q->p[0] - rx * q->hw, y0, q->p[2] - rz * q->hw}};

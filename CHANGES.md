@@ -2,6 +2,17 @@
 
 Every change to the standalone game and to the port workspace is listed here, newest first.
 
+## 2026-12-23 — Lighter, most of all on the Vita (the same picture)
+- **The band's corners**: posed and lit by hand-written NEON on the Vita (src/pose_neon.inc), checked corner by corner against the old loop: 283 -> about 150 of its
+  processor's cycles each by its timing model, 12,600 corners a member. Written straight into the memory the GPU reads (600 KB a frame were copied by the main
+  thread); the shift that keeps the feet still goes in with the bones, and a pass over every corner whose answer was thrown away is gone.
+- **What's solid is drawn as solid**: nine tenths of a member's triangles were tested against their picture's alpha and mixed like hair, so a tile renderer's GPU
+  (the Vita's, most phones') painted every layer behind them too.
+- **The main thread's work a frame**, 930 -> 800 thousand instructions of the game's own, and 520 -> 65 thousand in the C library's: 881 sines and cosines a frame
+  (always the same angles), 127 names printed out to look a bone or a sprite up, 270 searches through the environment for tests' switches, the light beams worked
+  out twice, each box out of the picture tested by its eight corners. The Vita's 2D pieces are sent once, not three times.
+- On the emulated Vita: a pose 6.5 -> 4.1 ms, a frame's drawing 3.7 -> 2.9 ms.
+
 ## 2026-12-23 — A small update from any version
 - A Vita more than eight releases behind was sent the whole game, 615 MB, for 3 MB of changes. Every old release whose art is still the same gets its own small
   update now, back to v1066 (tools/release.py).

@@ -2070,6 +2070,16 @@ bool plat_poll(Pad * pad)
                 break;
             }
         }
+        else if (strcmp(l->what, "waitsong") == 0) {
+            // a song's loading takes real time too: the fixed clock stands still until it's begun, so that two runs' frames are the same moments
+            double game_time(void);
+            if (game_time() == 0) {
+                script_pos--;
+                frame_number--;
+                SDL_Delay(2);
+                break;
+            }
+        }
         else if (strcmp(l->what, "quit") == 0)
             return false;
     }

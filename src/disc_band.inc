@@ -804,6 +804,40 @@ static int ske_bone(const BSke * s, const char * name)
     return -1;
 }
 
+// The same for a pose worked out every frame: the name's hash kept, and looked for first where it was the last time (sixty of these a
+// frame, most of them printed into a buffer from their pieces before)
+typedef struct {
+    uint32_t key;
+    int at;
+} BoneAt;
+
+static int bone_kept(const BSke * s, const char * name, BoneAt * b)
+{
+    if (!b->key)
+        b->key = qb(name);
+    const uint32_t k = b->key;
+    const int was = __atomic_load_n(&b->at, __ATOMIC_RELAXED);
+    if (was < s->n && s->name[was] == k)
+        return was;
+    for (int i = 0; i < s->n; i++)
+        if (s->name[i] == k) {
+            __atomic_store_n(&b->at, i, __ATOMIC_RELAXED);
+            return i;
+        }
+    return -1;
+}
+#define BONE(s, name) __extension__({ static BoneAt kept_; bone_kept(s, "" name, &kept_); })
+
+// both sides' limbs: [leg][right] the three joints
+enum { LIMB_ROOT, LIMB_MID, LIMB_END };
+static int limb_bone(const BSke * s, int leg, int right, int joint)
+{
+    static const char * const nm[2][2][3] = {{{"bone_bicep_l", "bone_forearm_l", "bone_palm_l"}, {"bone_bicep_r", "bone_forearm_r", "bone_palm_r"}},
+                                             {{"bone_thigh_l", "bone_knee_l", "bone_ankle_l"}, {"bone_thigh_r", "bone_knee_r", "bone_ankle_r"}}};
+    static BoneAt kept[2][2][3];
+    return bone_kept(s, nm[leg][right][joint], &kept[leg][right][joint]);
+}
+
 // a part's accessory skeleton (desc's acc_skeleton, a "GZ" packed .ske of the whole body in cas_acc_bones) laid on
 // the rocker's own: the bones the desc lists (acc_bones) as that skeleton has them, hung from its bones
 static void acc_overlay(Disc * d, BSke * rs, QV desc)
@@ -1236,6 +1270,18 @@ static void qnorm(float q[4])
         q[i] *= l;
 }
 
+// one a hair off already (two unit turns multiplied): the root's first step is all of it, no division nor square root
+static inline void qnorm_near(float q[4])
+{
+    const float l2 = q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3], l = 1.5f - 0.5f * l2;
+    if (l2 < 0.99f || l2 > 1.01f) {
+        qnorm(q);
+        return;
+    }
+    for (int i = 0; i < 4; i++)
+        q[i] *= l;
+}
+
 static void pose_bind(BPose * p, const BSke * s)
 {
     p->s = s;
@@ -1258,7 +1304,7 @@ static void pose_clip(BPose * p, const BClip * c, float f, bool diff)
                 memcpy(p->lq[b], o, 16);
             } else
                 memcpy(p->lq[b], q, 16);
-            qnorm(p->lq[b]);
+            qnorm_near(p->lq[b]);
         }
         if (clip_pos(c, b, f, t)) {
             for (int k = 0; k < 3; k++)
@@ -1337,7 +1383,7 @@ static inline void bone_world(BPose * p, int i)
         return;
     }
     qmul(p->wq[pa], lq, p->wq[i]);
-    qnorm(p->wq[i]);
+    qnorm_near(p->wq[i]);
     float r[3];
     qrot(p->wq[pa], lt, r);
     for (int k = 0; k < 3; k++)
@@ -2379,7 +2425,7 @@ static bool verts_on(const BOuts * o, int b, float out[3])
 
 static bool write_face(FILE * f, const BOuts * o, const BSke * s)
 {
-    int jaw = ske_bone(s, "Bone_Jaw"), head = ske_bone(s, "Bone_Head"), el = ske_bone(s, "Bone_Eye_L"), er = ske_bone(s, "Bone_Eye_R");
+    int jaw = BONE(s, "Bone_Jaw"), head = BONE(s, "Bone_Head"), el = BONE(s, "Bone_Eye_L"), er = BONE(s, "Bone_Eye_R");
     if (jaw < 0 || head < 0 || el < 0 || er < 0)
         return true;                    // (no face to move: nothing more written)
     float J[3], L[3], R[3], axis[3], chin[3];
@@ -2392,7 +2438,7 @@ static bool write_face(FILE * f, const BOuts * o, const BSke * s)
     len = sqrtf(len) + 1e-9f;
     for (int k = 0; k < 3; k++)
         axis[k] /= len;
-    int lm = ske_bone(s, "Bone_Lip_Lower_Mid");
+    int lm = BONE(s, "Bone_Lip_Lower_Mid");
     if (lm >= 0)
         joint_at(s, lm, chin);
     else
@@ -2812,29 +2858,26 @@ static bool arm_cap = false;
 
 static void reach(BPose * p, const BSke * s, const char * hand_target)
 {
-    static const char * const side[2] = {"l", "r"};
+    const bool guitar = strstr(hand_target, "guitar") != NULL, slave = strstr(hand_target, "slave") != NULL;
+    const int apart[4] = {BONE(s, "bone_ik_hand_slave_l"), BONE(s, "bone_ik_hand_slave_r"), BONE(s, "bone_ik_foot_slave_l"), BONE(s, "bone_ik_foot_slave_r")};
+    const int hand_at[2] = {guitar ? BONE(s, "bone_ik_hand_guitar_l") : apart[0], guitar ? BONE(s, "bone_ik_hand_guitar_r") : apart[1]};
     pose_world(p);                      // (once: each limb leaves its own bones' places right, and the others' weren't touched)
     for (int leg = 0; leg < 2; leg++)
         for (int i = 0; i < 2; i++) {
-            char b0[32], b1[32], b2[32], tg[48];
-            snprintf(b0, sizeof(b0), leg ? "bone_thigh_%s" : "bone_bicep_%s", side[i]);
-            snprintf(b1, sizeof(b1), leg ? "bone_knee_%s" : "bone_forearm_%s", side[i]);
-            snprintf(b2, sizeof(b2), leg ? "bone_ankle_%s" : "bone_palm_%s", side[i]);
-            snprintf(tg, sizeof(tg), leg ? "bone_ik_foot_slave_%s" : "%s%s", leg ? side[i] : hand_target, side[i]);
-            int t = ske_bone(s, tg);
+            const int t = leg ? apart[2 + i] : hand_at[i];
             if (t < 0)
                 continue;
             float at[3], was[3];
             memcpy(at, p->wt[t], 12);
             memcpy(was, at, 12);
-            int sh = ske_bone(s, b0);
-            bool shrink = !leg && arm_cap && sh >= 0 && strstr(hand_target, "slave");
+            const int sh = limb_bone(s, leg, i, LIMB_ROOT), mid = limb_bone(s, leg, i, LIMB_MID), hand = limb_bone(s, leg, i, LIMB_END);
+            bool shrink = !leg && arm_cap && sh >= 0 && slave;
             if (shrink) {
                 // her arm's own length (bicep to elbow, elbow to wrist); a target past it comes back onto it, the
                 // ones within it keep the clip's own bend
                 float R = 0;
                 for (int q = 0; q < 2; q++) {
-                    const float * t = s->t[q == 0 ? ske_bone(s, b0) : ske_bone(s, b1)];
+                    const float * t = s->t[q == 0 ? sh : mid];
                     if (t)
                         R += sqrtf(t[0] * t[0] + t[1] * t[1] + t[2] * t[2]);
                 }
@@ -2845,20 +2888,19 @@ static void reach(BPose * p, const BSke * s, const char * hand_target)
                     for (int k = 0; k < 3; k++)
                         at[k] = p->wt[sh][k] + dx[k] * (R / dd);
             }
-            const int hand = ske_bone(s, b2);
-            two_bone_at(p, ske_bone(s, b0), ske_bone(s, b1), hand, at);
+            two_bone_at(p, sh, mid, hand, at);
             if (shrink) {
                 // the stick nearest this hand's old target (the root's children: the clip moves them) moved as the hand was
                 float d[3] = {p->wt[hand][0] - was[0], p->wt[hand][1] - was[1], p->wt[hand][2] - was[2]};
                 int best = -1;
                 float bd = 0.35f * 0.35f;
+                const int pelvis = BONE(s, "bone_pelvis");
                 for (int b = 1; b < s->n; b++) {
-                    if (s->parent[b] != 0 || b == t || b == ske_bone(s, "bone_pelvis"))
+                    if (s->parent[b] != 0 || b == t || b == pelvis)
                         continue;
                     float e0 = p->wt[b][0] - was[0], e1 = p->wt[b][1] - was[1], e2 = p->wt[b][2] - was[2];
                     float dd = e0 * e0 + e1 * e1 + e2 * e2;
-                    bool other_target = b == ske_bone(s, "bone_ik_hand_slave_l") || b == ske_bone(s, "bone_ik_hand_slave_r") ||
-                                        b == ske_bone(s, "bone_ik_foot_slave_l") || b == ske_bone(s, "bone_ik_foot_slave_r");
+                    bool other_target = b == apart[0] || b == apart[1] || b == apart[2] || b == apart[3];
                     if (!other_target && dd < bd)
                         bd = dd, best = b;
                 }
@@ -2871,13 +2913,13 @@ static void reach(BPose * p, const BSke * s, const char * hand_target)
                     bone_world(p, best);
                 }
             }
-            if (!leg && strstr(hand_target, "guitar")) {
+            if (!leg && guitar) {
                 // the hand on its target, not merely as near as the arm reaches (see set_world_pos); the singer's
                 // hands are left to the clip's own reach (the slave targets are at the stand, not at the mic)
                 set_world_pos(p, hand, at);
                 bone_world(p, hand);
             }
-            if (!leg && (strstr(hand_target, "guitar") || (strstr(hand_target, "slave") && (grip_turn || drum_grip)))) {
+            if (!leg && (guitar || (slave && (grip_turn || drum_grip)))) {
                 // and the hand turned as its target is (World Tour's IK carries the hand's turn: the fret hand, left as
                 // the clip had it, faced away from the neck once the arm had moved, its fingers curling off the board)
                 set_world_rot(p, hand, p->wq[t]);
@@ -2891,7 +2933,7 @@ static void reach(BPose * p, const BSke * s, const char * hand_target)
 // goes a fifth of the way along it, over the pickups, lifted onto the strings.
 static bool strum_offset(const BSke * s, const BOuts * o, float off[3])
 {
-    int gb = ske_bone(s, "bone_guitar_body"), t = ske_bone(s, "bone_ik_hand_guitar_r");
+    int gb = BONE(s, "bone_guitar_body"), t = BONE(s, "bone_ik_hand_guitar_r");
     if (gb < 0 || t < 0)
         return false;
     float mn = 1e30f, mx = -1e30f;
@@ -2930,8 +2972,8 @@ static bool strum_offset(const BSke * s, const BOuts * o, float off[3])
 // the strum hand on that place (the fret hand is the IK target's own, the target bone moving along the neck)
 static void reach_strum(BPose * p, const BSke * s, const float off[3])
 {
-    int t = ske_bone(s, "bone_ik_hand_guitar_r"), gb = ske_bone(s, "bone_guitar_body");
-    int b0 = ske_bone(s, "bone_bicep_r"), b1 = ske_bone(s, "bone_forearm_r"), b2 = ske_bone(s, "bone_palm_r");
+    int t = BONE(s, "bone_ik_hand_guitar_r"), gb = BONE(s, "bone_guitar_body");
+    int b0 = BONE(s, "bone_bicep_r"), b1 = BONE(s, "bone_forearm_r"), b2 = BONE(s, "bone_palm_r");
     if (t < 0 || gb < 0 || b0 < 0 || b1 < 0 || b2 < 0)
         return;
     pose_world(p);
@@ -2950,9 +2992,9 @@ static void reach_strum(BPose * p, const BSke * s, const float off[3])
 // mic (singing at the stand) grips it there
 static void mic_in_hand(BPose * p, const BSke * s)
 {
-    int mic = ske_bone(s, "bone_mic_microphone"), hd = ske_bone(s, "bone_head");
-    int sl[2] = {ske_bone(s, "bone_ik_hand_slave_l"), ske_bone(s, "bone_ik_hand_slave_r")};
-    int pm[2] = {ske_bone(s, "bone_palm_l"), ske_bone(s, "bone_palm_r")};
+    int mic = BONE(s, "bone_mic_microphone"), hd = BONE(s, "bone_head");
+    int sl[2] = {BONE(s, "bone_ik_hand_slave_l"), BONE(s, "bone_ik_hand_slave_r")};
+    int pm[2] = {BONE(s, "bone_palm_l"), BONE(s, "bone_palm_r")};
     bool old = mic < 0 || hd < 0 || sl[0] < 0 || sl[1] < 0 || pm[0] < 0 || pm[1] < 0;
     // (tried 2026-11-29: World Tour's singing clips hang the hands at the sides and carry the mic themselves, so the
     // mic hung on a hand fell to the hip. Kept for tests: GHV_HANDMIC)
@@ -3003,7 +3045,7 @@ static void mic_in_hand(BPose * p, const BSke * s)
 // (from loop_start's, the mic dropped to the chest for a while in the middle of the sung lines)
 static int mouth_start(const BClip * c, const BSke * s, int span, int dflt)
 {
-    int mic = ske_bone(s, "bone_mic_microphone"), hd = ske_bone(s, "bone_head"), n = clip_frames(c), best = dflt;
+    int mic = BONE(s, "bone_mic_microphone"), hd = BONE(s, "bone_head"), n = clip_frames(c), best = dflt;
     if (mic < 0 || hd < 0 || n < span + 2)
         return dflt;
     static BPose p;
@@ -3021,7 +3063,7 @@ static int mouth_start(const BClip * c, const BSke * s, int span, int dflt)
         }
         // and it must loop: the pose at its end near its start (head, hands, mic), or it jumps each time round
         float seam = 0, a[4][3];
-        int sb[4] = {hd, mic, ske_bone(s, "bone_palm_l"), ske_bone(s, "bone_palm_r")};
+        int sb[4] = {hd, mic, BONE(s, "bone_palm_l"), BONE(s, "bone_palm_r")};
         for (int e = 0; e < 2; e++) {
             pose_bind(&p, s);
             pose_clip(&p, c, (float)(st + e * span), false);
@@ -3070,7 +3112,7 @@ static int lowest_hand(const BSke * s, const BClip * c, const char * side, int f
 // move the bar by (its loop, from its start, wrapping round)
 static int snare_shift(const BSke * s, const BClip * c, int st, int span)
 {
-    int t = ske_bone(s, "bone_ik_hand_slave_l");
+    int t = BONE(s, "bone_ik_hand_slave_l");
     if (t < 0 || span < 16)
         return 0;
     static BPose p;
@@ -3545,19 +3587,14 @@ static void song_anims_read(Disc * d)
 // short (a few percent over the arm's length is World Tour's own: the hand placing takes that)
 static void fit_guitar(BPose * p, const BSke * s)
 {
-    static const char * const side[2] = {"l", "r"};
-    int gb = ske_bone(s, "bone_guitar_body");
+    int gb = BONE(s, "bone_guitar_body");
     if (gb < 0)
         return;
     pose_world(p);
     float worst = 0, dir[3] = {0, 0, 0};
     for (int i = 0; i < 2; i++) {
-        char n0[32], n1[32], n2[32], nt[48];
-        snprintf(n0, sizeof(n0), "bone_bicep_%s", side[i]);
-        snprintf(n1, sizeof(n1), "bone_forearm_%s", side[i]);
-        snprintf(n2, sizeof(n2), "bone_palm_%s", side[i]);
-        snprintf(nt, sizeof(nt), "bone_ik_hand_guitar_%s", side[i]);
-        int b0 = ske_bone(s, n0), b1 = ske_bone(s, n1), b2 = ske_bone(s, n2), t = ske_bone(s, nt);
+        const int b0 = limb_bone(s, 0, i, LIMB_ROOT), b1 = limb_bone(s, 0, i, LIMB_MID), b2 = limb_bone(s, 0, i, LIMB_END);
+        const int t = i ? BONE(s, "bone_ik_hand_guitar_r") : BONE(s, "bone_ik_hand_guitar_l");
         if (b0 < 0 || b1 < 0 || b2 < 0 || t < 0)
             continue;
         float len, d[3], dl = 0;
@@ -3606,7 +3643,7 @@ static bool guitar_frames(const BSke * s, const BClip * loop, const BClip * stru
     static BPose p;
     static float fm[BBONES][12];
     static const float sg[3] = {-1, 1, -1};
-    int st = loop_start(loop, s, SPAN), ir = ske_bone(s, "bone_ik_hand_guitar_r"), fup = 0, fdown = 0;
+    int st = loop_start(loop, s, SPAN), ir = BONE(s, "bone_ik_hand_guitar_r"), fup = 0, fdown = 0;
     float yup = -1e9f, ydown = 1e9f;
     for (int f = 0; f <= clip_frames(strum) && ir >= 0; f++) {
         pose_bind(&p, s);
@@ -4048,7 +4085,7 @@ static void solo_log(BPose * p, const BSke * s, double t, float f, const char * 
     static const char * const side[2] = {"l", "r"};
     pose_world(p);
     fprintf(stderr, "solo %s t%.3f f%.1f", tag, t, f);
-    int gb = ske_bone(s, "bone_guitar_body");
+    int gb = BONE(s, "bone_guitar_body");
     for (int i = 0; i < 2; i++) {
         char n[48];
         snprintf(n, sizeof(n), "bone_bicep_%s", side[i]);
@@ -4183,7 +4220,7 @@ static DiscDrum * perf_finish(DiscDrum * dd, const char * rocker, const char * s
         ok = clip_file(dir, keys[i], &dd->c[i], role != 0);
     // A moment of two or three together (GSB_...) is in the stage's space, each where World Tour's stage had them (the
     // bassist's pelvis 3 m off): taken from where it starts, so each starts it on their own mark and moves from there
-    int pel = ok && role ? ske_bone(&dd->s, "bone_pelvis") : -1;
+    int pel = ok && role ? BONE(&dd->s, "bone_pelvis") : -1;
     dd->pel = pel;
     dd->own = song != NULL;
     if (pel >= 0) {
@@ -4479,7 +4516,7 @@ static void perf_local(DiscDrum * dd, int i, float f, BPose * p)
 static void pose_mix(BPose * a, BPose * b, float w)
 {
     const BSke * s = a->s;
-    const int gb = ske_bone(s, "bone_guitar_body"), hang = ske_bone(s, "bone_stomach_upper");
+    const int gb = BONE(s, "bone_guitar_body"), hang = BONE(s, "bone_stomach_upper");
     const bool g = gb >= 0 && hang >= 0 && s->parent[gb] == 0;
     float rq[2][4], rt[2][3];
     for (int k = 0; k < 2 && g; k++) {
@@ -4805,8 +4842,8 @@ DiscShow * disc_show_open(const char * rocker, int role, const char * song, uint
         free(b);
     } else
         ok = false;
-    w->pel = ok ? ske_bone(&w->s, "bone_pelvis") : -1;
-    w->stand = ok && role == 1 ? ske_bone(&w->s, "bone_mic_stand") : -1;
+    w->pel = ok ? BONE(&w->s, "bone_pelvis") : -1;
+    w->stand = ok && role == 1 ? BONE(&w->s, "bone_mic_stand") : -1;
     const float bar = ok ? 4 * 3600.0f / w->is->bpm : 1;
     w->fade = bar / 2;
     w->len = ok ? floorf((clip_frames(&w->c) - 2 - w->fade) / bar) * bar : 0;
@@ -4888,7 +4925,7 @@ void disc_perf_stand(DiscDrum * dd)
 {
     if (!dd || dd->role != 1 || dd->pel < 0)
         return;
-    const int sb = ske_bone(&dd->s, "bone_mic_stand");
+    const int sb = BONE(&dd->s, "bone_mic_stand");
     static BPose p;
     for (int i = 0; i < dd->n && sb >= 0; i++) {
         const float f0 = dd->from[i] * 60 * dd->rate[i], nf = (float)clip_frames(&dd->c[i]);
@@ -4914,7 +4951,7 @@ void disc_perf_stand(DiscDrum * dd)
 static void stand_stays(const BPose * a, BPose * b)
 {
     const BSke * s = b->s;
-    const int st = ske_bone(s, "bone_mic_stand"), mic = ske_bone(s, "bone_mic_microphone");
+    const int st = BONE(s, "bone_mic_stand"), mic = BONE(s, "bone_mic_microphone");
     if (st < 0 || mic < 0)
         return;
     bone_up(b, mic);
@@ -5119,7 +5156,7 @@ static bool build_rocker(Disc * d, const BWho * w, const char * dir, BSke ske[4]
         int idx[4] = {93, 94, 112, 113};
         for (int k = 0; k < 4; k++)
             fprintf(stderr, "lenlog bone %d parent %d (palm_l %d palm_r %d slave_l %d slave_r %d)\n", idx[k], rs.parent[idx[k]],
-                    ske_bone(&rs, "bone_palm_l"), ske_bone(&rs, "bone_palm_r"), ske_bone(&rs, "bone_ik_hand_slave_l"), ske_bone(&rs, "bone_ik_hand_slave_r"));
+                    BONE(&rs, "bone_palm_l"), BONE(&rs, "bone_palm_r"), BONE(&rs, "bone_ik_hand_slave_l"), BONE(&rs, "bone_ik_hand_slave_r"));
         const char * nm[3] = {"bone_bicep_r", "bone_forearm_r", "bone_palm_r"};
         for (int k = 0; k < 3; k++) {
             int a1 = ske_bone(ms, nm[k]), b1 = ske_bone(&rs, nm[k]);
@@ -5150,7 +5187,7 @@ static bool build_rocker(Disc * d, const BWho * w, const char * dir, BSke ske[4]
         // (a woman at the kit plays Andy's clips, which move the hips from the skeleton's own rest: the female rest
         // stands 8 cm taller, and she hovered over the stool, legs straight down to the pedals - the user: "pandora is
         // fucked". The clip's hips where they were made, on the male rest: she sits on the stool)
-        int pm = ske_bone(&ske[2], "bone_pelvis"), pf = ske_bone(&rs, "bone_pelvis");
+        int pm = BONE(&ske[2], "bone_pelvis"), pf = BONE(&rs, "bone_pelvis");
         if (pm >= 0 && pf >= 0)
             memcpy(rs.t[pf], ske[2].t[pm], 12);
     }
@@ -5244,7 +5281,7 @@ static bool build_rocker(Disc * d, const BWho * w, const char * dir, BSke ske[4]
     lay.n = 0, lay.m = NULL, lay.nf = 0;
     const int span = 144;           // a bar at 100 bpm, at 60 frames a second
     if (ok && w->role >= 2) {
-        int st = loop_start(&cl[0], s, span), ir = ske_bone(s, "bone_ik_hand_guitar_r"), fup = 0, fdown = 0;
+        int st = loop_start(&cl[0], s, span), ir = BONE(s, "bone_ik_hand_guitar_r"), fup = 0, fdown = 0;
         float yup = -1e9f, ydown = 1e9f;
         // the strum's two ends: where its hand is highest and lowest
         for (int f = 0; f <= clip_frames(&cl[1]) && ir >= 0; f++) {
@@ -5260,7 +5297,7 @@ static bool build_rocker(Disc * d, const BWho * w, const char * dir, BSke ske[4]
         float sf[3] = {(float)fup, (float)(fup + fdown) / 2, (float)fdown};
         // the fret hand along the neck: World Tour's own fret poses (frets 1, 6, 11 and 16, difference clips on the
         // neck's fret place); the frames hold it at the 6th, the layers move it, the arm reaching it again
-        int fpb = ske_bone(s, "BONE_GUITAR_FRET_POS");
+        int fpb = BONE(s, "BONE_GUITAR_FRET_POS");
         lay.m = fpb >= 0 ? malloc(sizeof(*lay.m) * STEPS) : NULL;
         static const int frets[LFRETS] = {1, 6, 11, 16};
         float fz[LFRETS][3];
@@ -5331,7 +5368,7 @@ static bool build_rocker(Disc * d, const BWho * w, const char * dir, BSke ske[4]
         // the fingers, as GH has them (green the index, red the middle, yellow the ring, blue the little one): for
         // each of the 16 sets, the fingers down from the clip that brings each down (World Tour's roll3_1..4), the rest
         // lifted (its empty hand), the thumb as the furthest finger down has it
-        int palm = ske_bone(s, "Bone_Palm_L");
+        int palm = BONE(s, "Bone_Palm_L");
         static const char * const fbase[5] = {"Bone_Hand_Index_Base_L", "Bone_Hand_Middle_Base_L", "Bone_Hand_Ring_Base_L",
                                               "Bone_Hand_Pinkey_Base_L", "Bone_Hand_Thumb_Base_L"};
         int fbi[5];
@@ -5414,7 +5451,7 @@ static bool build_rocker(Disc * d, const BWho * w, const char * dir, BSke ske[4]
         // (the head and neck through every stroke as the hi-hat groove holds them where its loop starts: each stroke
         // is a different clip, its head turned its own way, and going drum to drum the head snapped side to side - the
         // user: "she did not drum correctly")
-        int neck = ske_bone(s, "bone_neck"), head_st = loop_start(&cl[1], s, span);
+        int neck = BONE(s, "bone_neck"), head_st = loop_start(&cl[1], s, span);
         for (int row = 0; row < 6; row++) {
             int land = lowest_hand(s, &cl[row], hand[row], 60, span / 2);
             for (int k = 0; k < 8; k++) {
@@ -5446,7 +5483,7 @@ static bool build_rocker(Disc * d, const BWho * w, const char * dir, BSke ske[4]
                 }
                 plat_log("disc band: %s: idle loop %d frames from %d of %d (off by %.3f)", name, idle_len, idle_st, n6, best);
                 if (getenv("GHV_SHAPELOG")) {
-                    int pel = ske_bone(s, "bone_pelvis"), an = ske_bone(s, "bone_ankle_l"), rt = 0;
+                    int pel = BONE(s, "bone_pelvis"), an = BONE(s, "bone_ankle_l"), rt = 0;
                     BPose q;
                     pose_bind(&q, s);
                     pose_world(&q);

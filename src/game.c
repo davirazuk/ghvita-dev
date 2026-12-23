@@ -397,11 +397,11 @@ static double ft_sum[FT_N];
 
 static void frames_line(char * out, size_t size)
 {
-    extern volatile double band3d_pose_us;
+    extern volatile double band3d_pose_us, band3d_corner_us;
     extern volatile int band3d_pose_n, band3d_pose_verts;
     static double last, span;       // (gaps over a second, a pause or a menu between songs, left out)
     static int frames, draws, posed;
-    static double pose_was;
+    static double pose_was, corner_was;
     double now = gfx_real_us();
     if (!out) {
         if (now - last < 1000000)
@@ -421,11 +421,11 @@ static void frames_line(char * out, size_t size)
     if (pn < 0 || pu < 0)
         pn = band3d_pose_n, pu = band3d_pose_us;
     snprintf(out, size, "frames: %.1f ms each, %.1f drawing (venue %.1f, band %.1f, crowd %.1f, its screen %.1f, highway and the rest "
-             "%.1f), %d draws; %.1f poses a frame, %.1f ms each", span * k, ft_sum[FT_ALL] * k,
+             "%.1f), %d draws; %.1f poses a frame, %.2f ms each (%.2f its corners)", span * k, ft_sum[FT_ALL] * k,
              ft_sum[FT_VENUE] * k, ft_sum[FT_BAND] * k, ft_sum[FT_CROWD] * k, ft_sum[FT_SCREEN] * k,
              (ft_sum[FT_ALL] - ft_sum[FT_VENUE] - ft_sum[FT_BAND] - ft_sum[FT_CROWD] - ft_sum[FT_SCREEN]) * k, draws / frames,
-             (double)pn / frames, pn ? pu / pn / 1000 : 0);
-    posed = band3d_pose_n, pose_was = band3d_pose_us;
+             (double)pn / frames, pn ? pu / pn / 1000 : 0, pn ? (band3d_corner_us - corner_was) / pn / 1000 : 0);
+    posed = band3d_pose_n, pose_was = band3d_pose_us, corner_was = band3d_corner_us;
     memset(ft_sum, 0, sizeof(ft_sum));
     span = 0;
     frames = draws = 0;

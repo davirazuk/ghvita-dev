@@ -70,10 +70,17 @@ const Sprite * atlas_find(Atlas * a, const char * name)
 {
     if (!a)
         return NULL;
-    Entry key;
-    snprintf(key.name, sizeof(key.name), "%s", name);
-    Entry * e = bsearch(&key, a->entries, a->count, sizeof(Entry), by_name);
-    return e ? &e->sprite : NULL;
+    // (by halves, the name as it's given: printed into a key first, forty times a frame, it cost more than the search)
+    for (int lo = 0, hi = (int)a->count - 1; lo <= hi;) {
+        const int mid = (lo + hi) / 2, c = strcmp(name, a->entries[mid].name);
+        if (!c)
+            return &a->entries[mid].sprite;
+        if (c < 0)
+            hi = mid - 1;
+        else
+            lo = mid + 1;
+    }
+    return NULL;
 }
 
 const Sprite * atlas_get(Atlas * a, const char * name)

@@ -2,6 +2,25 @@
 #pragma once
 #include <stdint.h>
 #include <stdbool.h>
+#include <stdlib.h>
+
+// The tests' switches (GHV_...) are asked for all over, every frame: each place looks its own up once and keeps the answer (it was 270 searches
+// through the whole environment a frame, a sixth of the main thread's own work). Nothing sets one while the game runs
+#ifndef __vita__
+#define getenv(name) __extension__({                                                                                     \
+        static char * kept_;                                                                                             \
+        static bool asked_;                                                                                              \
+        char * it_;                                                                                                      \
+        if (!__builtin_constant_p(name))                                                                                 \
+            it_ = (getenv)(name);                                                                                        \
+        else {                                                                                                           \
+            if (!asked_)                                                                                                 \
+                kept_ = (getenv)(name), asked_ = true;                                                                   \
+            it_ = kept_;                                                                                                 \
+        }                                                                                                                \
+        it_;                                                                                                             \
+    })
+#endif
 
 #define SCREEN_W 960
 #define SCREEN_H 544

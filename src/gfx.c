@@ -37,7 +37,14 @@ typedef struct {
     uint32_t c;
 } Vtx;
 
+#ifdef __vita__
+// vitaGL copies each array it's given from its first number to its last, and goes through every index for the highest: one array of all three was
+// copied three times a draw. Each its own here, tight, and drawn as its own quads
+static float q_xyz[MAX_QUADS * 4][3], q_uv[MAX_QUADS * 4][2];
+static uint32_t q_col[MAX_QUADS * 4];
+#else
 static Vtx verts[MAX_QUADS * 4];
+#endif
 static uint16_t indices[MAX_QUADS * 6];
 static int quad_count;
 static Tex * current_tex;
@@ -159,6 +166,25 @@ unsigned gfx_vbo_stream(size_t bytes)
         return 0;
     }
     return id;
+}
+
+// where a stream's buffer is, to write straight into (the Vita: the GPU reads the same memory; never while one of the last three frames is
+// drawn from it). NULL elsewhere: gfx_vbo_update sends it
+void * gfx_vbo_at(unsigned id)
+{
+#ifdef __vita__
+    if (!id)
+        return NULL;
+    vbo_bind(GL_ARRAY_BUFFER, id);
+    void * at = glMapBuffer(GL_ARRAY_BUFFER, GL_WRITE_ONLY);
+    if (at)
+        glUnmapBuffer(GL_ARRAY_BUFFER);
+    vbo_bind(GL_ARRAY_BUFFER, 0);
+    return at;
+#else
+    (void)id;
+    return NULL;
+#endif
 }
 
 void gfx_vbo_update(unsigned id, const void * data, size_t bytes)
@@ -1928,12 +1954,17 @@ void gfx_flush(void)
     if (quad_count == 0)
         return;
     glBindTexture(GL_TEXTURE_2D, (current_tex ? current_tex : white)->id);
+#ifdef __vita__
+    glVertexPointer(3, GL_FLOAT, 12, q_xyz);
+    glTexCoordPointer(2, GL_FLOAT, 8, q_uv);
+    glColorPointer(4, GL_UNSIGNED_BYTE, 4, q_col);
+    glDrawArrays(GL_QUADS, 0, quad_count * 4);
+#else
     glVertexPointer(3, GL_FLOAT, sizeof(Vtx), &verts[0].x);
     glTexCoordPointer(2, GL_FLOAT, sizeof(Vtx), &verts[0].u);
     glColorPointer(4, GL_UNSIGNED_BYTE, sizeof(Vtx), &verts[0].c);
     glDrawElements(GL_TRIANGLES, quad_count * 6, GL_UNSIGNED_SHORT, indices);
-#ifndef __vita__
-    copy_bytes += quad_count * (4 * 20 + 12);
+    copy_bytes += quad_count * 4 * 24;
 #endif
     quad_count = 0;
     draw_calls++;
@@ -2422,6 +2453,16 @@ void gfx_quad(const float p[4][3], const float uv[4][2], const uint32_t c[4])
 {
     if (quad_count == MAX_QUADS)
         gfx_flush();
+#ifdef __vita__
+    // (its quads are cut from their second corner to their fourth: a corner on, that's from our first to our third, as before)
+    const int at = quad_count * 4;
+    for (int i = 0; i < 4; i++) {
+        const int k = at + ((i + 3) & 3);
+        q_xyz[k][0] = p[i][0], q_xyz[k][1] = p[i][1], q_xyz[k][2] = p[i][2];
+        q_uv[k][0] = uv[i][0], q_uv[k][1] = uv[i][1];
+        q_col[k] = quad_a == 256 ? c[i] : (c[i] & 0x00ffffffu) | ((((c[i] >> 24) * (unsigned)quad_a) >> 8) << 24);
+    }
+#else
     Vtx * v = &verts[quad_count * 4];
     for (int i = 0; i < 4; i++) {
         v[i].x = p[i][0];
@@ -2431,6 +2472,7 @@ void gfx_quad(const float p[4][3], const float uv[4][2], const uint32_t c[4])
         v[i].v = uv[i][1];
         v[i].c = quad_a == 256 ? c[i] : (c[i] & 0x00ffffffu) | ((((c[i] >> 24) * (unsigned)quad_a) >> 8) << 24);
     }
+#endif
     quad_count++;
 }
 
@@ -2515,16 +2557,20 @@ void gfx_round_rect(float x, float y, float w, float h, float r, uint32_t top, u
     gfx_rect_grad(x, y + r, w, h - 2 * r, lerp_col(top, bottom, r / h), lerp_col(top, bottom, 1 - r / h));
     gfx_rect_grad(x + r, y, w - 2 * r, r, top, lerp_col(top, bottom, r / h));
     gfx_rect_grad(x + r, y + h - r, w - 2 * r, r, lerp_col(top, bottom, 1 - r / h), bottom);
-    // the corners: quarter fans
-    const int seg = 6;
+    // the corners: quarter fans, six steps each, two to a quad (the angles are always the same twenty-four: worked out once. They
+    // were four hundred sines and cosines a frame in a song's HUD)
+    static float ac[24], as[24];
+    if (as[6] == 0)
+        for (int k = 0; k < 24; k++)
+            ac[k] = cosf(k * 0.26179939f), as[k] = sinf(k * 0.26179939f);
     for (int c = 0; c < 4; c++) {
         float cx = c == 0 || c == 3 ? x + r : x + w - r, cy = c < 2 ? y + r : y + h - r;
-        float a0 = c == 0 ? 3.14159265f : c == 1 ? 4.71238898f : c == 2 ? 0 : 1.57079633f;
+        const int a0 = c == 0 ? 12 : c == 1 ? 18 : c == 2 ? 0 : 6;
         uint32_t col = lerp_col(top, bottom, (cy - y) / h);
-        for (int k = 0; k < seg; k++) {
-            float t0 = a0 + k * 1.57079633f / seg, t1 = a0 + (k + 1) * 1.57079633f / seg;
-            const float p[4][3] = {{cx, cy, 0}, {cx + cosf(t0) * r, cy + sinf(t0) * r, 0}, {cx + cosf(t1) * r, cy + sinf(t1) * r, 0}, {cx, cy, 0}};
-            const uint32_t cc[4] = {col, col, col, col};
+        const uint32_t cc[4] = {col, col, col, col};
+        for (int k = 0; k < 6; k += 2) {
+            const int i = a0 + k, j = i + 1, l = (i + 2) % 24;
+            const float p[4][3] = {{cx, cy, 0}, {cx + ac[i] * r, cy + as[i] * r, 0}, {cx + ac[j] * r, cy + as[j] * r, 0}, {cx + ac[l] * r, cy + as[l] * r, 0}};
             gfx_quad(p, uv, cc);
         }
     }

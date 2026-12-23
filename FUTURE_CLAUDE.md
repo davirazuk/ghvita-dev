@@ -3217,7 +3217,7 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
 "continue all visuals all models all effects every hud everything improve it all and performance e tente arrumar o travamento de primeira",
 "camera too, and tons of models still bad", "animacoes tbm". In order, ticked when looked at, fixed and tested:
 - [x] 1 the Vita's crash/freeze (four causes; on the emulated Vita: the user's own still has to say)  - [x] 2 models (every rocker, close: their colours were never read)  - [x] 3 animations  - [x] 4 camera  - [x] 5 light and effects
-- [x] 6 HUD (every one, every mode)  - [x] 7 visuals on the Vita itself (same picture as the PC's, side by side)  - [ ] 8 performance (extras come back: done)
+- [x] 6 HUD (every one, every mode)  - [x] 7 visuals on the Vita itself (same picture as the PC's, side by side)  - [x] 8 performance (extras come back; the band's corners in NEON; solid parts as solid; the main thread's waste)
 - THE EMULATED VITA: tools/vita_emu.sh (setup, build, run). Vita3K runs the whole game. The SDK, the emulator and a card are in
   ~/.cache/ssd-tmp/vita on the user's PC. Its Vulkan on NVIDIA gives black pictures: VK_LOADER_DRIVERS_SELECT=*intel*. Vita-only code can be
   compiled and tried here now: never push it unseen again.
@@ -3310,6 +3310,19 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
 - MEASURE: GHV_JITLOG + GHV_SHOWLOG, each pose matched with the last "show" line before it (their clocks differ), folded over the beat: lowest at 0.0 +- 0.05.
   Second differences only between consecutive stamps. The band is drawn twice a frame where a venue has a big screen (metalfest): take one pass (shot, who).
 - GHV_NOSHOW=1 the short loops, GHV_NOMOMENTS=1 the performance alone, GHV_SINGBARS=1 the singer a loop a bar, GHV_NOLIFT=1 the pictures' own black.
+### Performance (item 8), 2026-12-23
+- HOW TO MEASURE WITHOUT A VITA: (1) the log's "frames:" line now splits a pose in bones and corners; the emulator is slow at NEON, so only compare it with itself.
+  (2) llvm-mca -mtriple=thumbv7-none-eabihf -mcpu=cortex-a9 on the loop's assembly from the Vita's own gcc: cycles a corner. (3) instructions a frame, function by
+  function, on the PC: a preloaded perf_event_open sampler (no perf installed), two runs of 700 and 3700 frames, one taken from the other. (4) who calls sinf,
+  snprintf, getenv: the same, by wrapping them in a preloaded library and counting return addresses.
+- EQUAL RUNS: build with -DGHV_POSE_MAIN, GHV_PLANSEED=7, and "60 waitsong" first in the script (the fixed clock waits for the song): two versions' pictures can be
+  taken one from the other. What's left between two runs of one version is under a pixel.
+- src/pose_neon.inc is pose_part4 by hand, only for GCC on 32-bit ARM: CHANGE BOTH. To check it: pose each part both ways in the emulated Vita and compare.
+- On the Vita a pose goes straight into the GPU's memory (Job.to, gfx_vbo_at): never read it back (uncached: hundreds of times slower). What pose_model needs of it
+  is gathered on the way (NeonBox).
+- B3Group has two lists: solid (alpha >= 250 all over, from the same masks as the soft pass) and cut. GHV_NOSOLID=1: all tested and mixed, as before.
+- getenv is a macro in plat.h: a literal name is looked up once each place. Never set the environment while the game runs.
+- BONE(s, "name") instead of ske_bone in anything done every frame.
 - RELEASES: release.py makes update-from-<N>.zip for up to 70 old releases (their manifest.txt compared, 60 MB at most each; the same zip copied). The user's own Vita was on 1109.
 - EXTRAS (vita_lite): extras_judge is a pure function: copy it into a C file with made-up frame times to test it (nothing on a PC slows down on demand). With the screen's sync
   no frame is ever shorter than the screen's: never wait for that.
