@@ -48,19 +48,9 @@ static bool guitar_plugged(void)
     return false;
 }
 
-// a controller or guitar is plugged in: the lanes and prompts name its buttons, not the keyboard's keys
-static bool controller_plugged(void)
-{
-    int n = plat_ctrl_count();
-    for (int i = 0; i < n; i++)
-        if (plat_ctrl_kind(i) != 3)
-            return true;
-    return false;
-}
 // Vita: the extras let go one by one when frames run long (2 s over 17.5 ms on average): 1 the jumbotron's live
 // picture, 2 World Tour's crowd every other frame, 3 no crowd. Back to 0 each song
 static int vita_lite;
-
 
 static bool strum_judged;           // this frame's strum (or hammer-on) played its note already: the judge mustn't again
 // Guitar Hero 3's own (read from GH3.exe): 116 ms early, 100 late, hammer-ons and pull-offs 83 either way. Every window
@@ -214,8 +204,6 @@ static struct {
     Range * arc_sp;             // (Arcade: the Star Power phrases that still have notes in them)
     uint8_t * arc_src;
     uint8_t * arc_lead;         // (the part that has the chart there, whoever the note itself is from)
-    int call_part;          // Arcade: the part the chart just moved to, and when (the callout card)
-    double call_t, call_end;
     // looks
     bool drums;                 // every gem struck on its own, 4 or 5 pads and the kick
     int freestyle;                      // hits in the gaps, this song
@@ -400,7 +388,7 @@ static double ft_sum[FT_N];
 static void frames_line(char * out, size_t size)
 {
     extern volatile double band3d_pose_us, band3d_corner_us;
-    extern volatile int band3d_pose_n, band3d_pose_verts;
+    extern volatile int band3d_pose_n;
     static double last, span;       // (gaps over a second, a pause or a menu between songs, left out)
     static int frames, draws, posed;
     static double pose_was, corner_was;
@@ -814,7 +802,6 @@ static void leaps_close(int r)
     G.leaping[r] = NULL;
     shows_close(r);
 }
-
 
 // unseen: nobody's drawn (a dark stage, the cover art): only who the guitarist would be, for their highway, no models
 static void pick_band(const Song * song, uint32_t h, bool unseen)
@@ -1523,10 +1510,10 @@ static void moment_group(const char * name, char * group, size_t gl, char * who)
     snprintf(tmp, sizeof(tmp), "%s", us + 1);
     size_t tl = strlen(tmp);
     if (tl > 2 && tmp[1] == '_' && strchr("gsb", tmp[0]))
-        snprintf(group, gl, "%s_%s", who, tmp + 2);
+        snprintf(group, gl, "%.*s_%s", (int)(us - name), name, tmp + 2);
     else if (tl > 2 && tmp[tl - 2] == '_' && strchr("gsb", tmp[tl - 1])) {
         tmp[tl - 2] = 0;
-        snprintf(group, gl, "%s_%s", who, tmp);
+        snprintf(group, gl, "%.*s_%s", (int)(us - name), name, tmp);
     }
 }
 
@@ -2602,7 +2589,6 @@ static void cine_beams(const Band3DDraw * cam)
                            (const float (*)[3])bc, nb < 256 ? nb : 256);
     }
 }
-
 
 // where the song's structure puts the show: every chorus in the same warm colours, every verse in the same cool ones.
 // A new chorus sets the jets off, when the crowd is with you. False: the chart names no sections
@@ -4734,6 +4720,16 @@ static void draw_jet_flat(float x, float y, float ppm, int which, float since)
     }
 }
 
+// tests: Star Power's stage as it was, under a pale veil
+static bool sp_old_veil(void)
+{
+#ifndef __vita__
+    return getenv("GHV_OLDSPVEIL") != NULL;
+#else
+    return false;
+#endif
+}
+
 static void draw_fx3d(void)
 {
     if (!G.venue3d || !fx_cam_ok || cfg.light_fx)
@@ -5260,7 +5256,7 @@ static void draw_cine_back(double beat, float pulse)
             // brightness as the player, they sank into it
             const float ox = gfx_over_x(), oy = gfx_over_y();
             gfx_blend(BLEND_ALPHA);
-            gfx_rect(-ox, -oy, SCREEN_W + 2 * ox, SCREEN_H + 2 * oy, RGBA(4, 4, 10, (int)stage_k[6]));
+            gfx_rect(-ox, -oy, SCREEN_W + 2 * ox, SCREEN_H + 2 * oy, RGBA(4, 4, 10, (int)(stage_k[6] + (sp_old_veil() ? 0 : 14 * G.fountain))));
         }
         else if (night && !old_lit() && !cfg.light_fx && vita_lite < 1)
             stage_focus(&cam);
@@ -5345,8 +5341,12 @@ static void draw_cine_back(double beat, float pulse)
                     float w = SCREEN_W * (1.1f + 0.25f * i), h = SCREEN_H * (0.8f + 0.2f * i);
                     float x = SCREEN_W * (0.5f + 0.28f * sinf((float)G.t * (0.07f + 0.03f * i) + i * 2.1f)) - c.yaw * 400;
                     float y = SCREEN_H * (0.42f + 0.1f * i) - c.pitch * 300;
-                    float a = 0.15f + 0.08f * G.band_loud + (G.sp_active ? 0.05f : 0);
-                    gfx_sprite(dot, x - w / 2, y - h / 2, w, h, col3(i == 1 ? G.light_col : G.key_col, a));
+                    // (in Star Power the rig's nearly white, and so was this: grey milk over the whole stage, its blacks gone. A deep blue then, and thinner)
+                    static const float deep[3] = {0.07f, 0.22f, 0.62f};
+                    const float * lit = i == 1 ? G.light_col : G.key_col, f = sp_old_veil() ? 0 : 0.8f * G.fountain;
+                    const float c3[3] = {lit[0] + (deep[0] - lit[0]) * f, lit[1] + (deep[1] - lit[1]) * f, lit[2] + (deep[2] - lit[2]) * f};
+                    float a = sp_old_veil() ? 0.15f + 0.08f * G.band_loud + (G.sp_active ? 0.05f : 0) : (0.15f + 0.08f * G.band_loud) * (1 - 0.45f * G.fountain);
+                    gfx_sprite(dot, x - w / 2, y - h / 2, w, h, col3(c3, a));
                 }
             }
             gfx_blend(BLEND_ALPHA);
@@ -6332,7 +6332,9 @@ static int drum_groove(BandPart * b, double beat_len, bool whole)
         crash += ((fr & 8) && !(n->flags & NOTE_TOM_G)) || (fr & 16);
         other += ((fr & 2) && (n->flags & NOTE_TOM_Y)) || ((fr & 4) && (n->flags & NOTE_TOM_B)) || (fr & 8) || (fr & 16);
     }
-    int was = b->drum_groove;
+#ifndef __vita__
+    const int was = b->drum_groove;
+#endif
     if (whole) {
         // World Tour's whole loops for all of it (a bake with the crash's and the toms'): the cymbal or drum the
         // part's on most, a crash counted twice (one a bar is that bar's); only the snare and kick: as it was
@@ -8135,7 +8137,6 @@ static float duo_meter_y(int who);
 
 static float cam_eye[3];     // where the camera stands, for the HUD's lit 3D pieces
 
-
 static void setup_camera(void)
 {
     // World Tour's, then lower and nearer for bigger gems, then high up to read further ahead
@@ -8415,7 +8416,6 @@ static void free_song(void)
     G.arc_sp = NULL;
     G.arc_notes = NULL;
     G.arc_src = NULL;
-    G.call_t = 0;
     G.arcade = false;
     G.arc_solo = false;
     G.lanes = LANES;
@@ -8821,41 +8821,6 @@ const char * game_goal_text(int k, char * t, int size)
 static int stars_for(double score);
 
 // the run's goals down the right, live: a bar each, DONE! once met, red once it can't be
-// Arcade's callout: a dark rounded card sliding down at the highway's top, a disc in the part's colour with its
-// letter, the part's name, a bar running out as its stretch of the chart goes by
-static void draw_arc_call(void)
-{
-    if (!G.arcade || G.call_t <= 0)
-        return;
-    double age = G.t - G.call_t, len = G.call_end - G.call_t;
-    if (len < 1.5)
-        len = 1.5;
-    if (age < 0 || age > len + 0.3)
-        return;
-    static const char * const name[PART_COUNT] = {"GUITAR", "BASS", "RHYTHM", "GUITAR", "KEYS", "DRUMS", "VOCALS"};
-    static const uint32_t col[PART_COUNT] = {RGBA(240, 90, 60, 255), RGBA(80, 170, 255, 255), RGBA(240, 160, 50, 255),
-                                              RGBA(240, 90, 60, 255), RGBA(190, 120, 255, 255), RGBA(250, 210, 60, 255),
-                                              RGBA(90, 220, 130, 255)};
-    float in = (float)(age / 0.25), out = (float)((len + 0.3 - age) / 0.3);
-    float a = in < 1 ? in : 1;
-    if (out < a)
-        a = out < 0 ? 0 : out;
-    float e = 1 - (1 - a) * (1 - a);
-    uint32_t c = col[G.call_part];
-    float w = 172, h = 40, x = SCREEN_W / 2.0f - w / 2, y = 64 - (1 - e) * 24;   // (under the lyrics)
-    int al = (int)(255 * a);
-    gfx_card(x, y, w, h, 10, RGBA(26, 26, 32, (int)(235 * a)), RGBA(12, 12, 16, (int)(235 * a)), with_alpha(c, 0.55f * a));
-    gfx_round_rect(x + 8, y + 7, 26, 26, 13, with_alpha(c, a), RGBA((c & 255) / 2, (c >> 8 & 255) / 2, (c >> 16 & 255) / 2, al));
-    char l[2] = {name[G.call_part][0], 0};
-    font_draw(res.title, l, x + 21, y + 9, 20, RGBA(255, 255, 255, al), ALIGN_CENTER);
-    font_draw(res.title, name[G.call_part], x + 44, y + 7, 22, RGBA(245, 245, 250, al), ALIGN_LEFT);
-    float left = 1 - (float)(age / len);
-    if (left < 0)
-        left = 0;
-    gfx_round_rect(x + 44, y + h - 9, w - 56, 4, 2, RGBA(255, 255, 255, (int)(40 * a)), RGBA(255, 255, 255, (int)(40 * a)));
-    gfx_round_rect(x + 44, y + h - 9, (w - 56) * left, 4, 2, with_alpha(c, a), with_alpha(c, a));
-}
-
 static void draw_run_goal(void)
 {
     if (!rgoal.n || G.sing || duo.on || plat_below() > 0)
@@ -10636,18 +10601,6 @@ static void miss_note(int i)
 static void hit_note(int i)
 {
     arcade_stem(i);
-    if (G.arcade && G.arc_lead && i + 1 < G.part->note_count && G.arc_lead[i + 1] != G.arc_lead[i] &&
-        G.part->notes[i + 1].time - G.part->notes[i].time < 4000000) {
-        // (a hand-over, the next notes all the new part's: not each woven-in note)
-        // the chart about to move to another of the band: say which
-        // (a callout card at the highway's top, not a shout: how long it's theirs on a bar)
-        int k = i + 1, src = G.arc_lead[i + 1];
-        while (k + 1 < G.part->note_count && G.arc_lead[k + 1] == src)
-            k++;
-        G.call_part = src % PART_COUNT;
-        G.call_t = G.t;
-        G.call_end = G.part->notes[k].time / 1e6;
-    }
     G.last_hit_t = G.t;
     const Note * n = &G.part->notes[i];
     G.state[i] = HIT;
@@ -11624,13 +11577,14 @@ static void update_sustains(void)
                 }
             }
             for (int l = 0; l < 6; l++)
-                if ((s->frets & (1 << l)) && (G.held & (1 << l)))
+                if ((s->frets & (1 << l)) && (G.held & (1 << l))) {
                     // keep the flame going, on the frets really down: the hit plays out first (flash, ring), then it burns
                     // (draw_flames). Put back to the hit's own moment every step, all of it hung there as if frozen
                     if (old_fx())
                         G.flame_t[l] = G.t - 0.06;
                     else if (G.t - G.flame_t[l] > HOLD_AGE)
                         G.flame_t[l] = G.t - HOLD_AGE;
+                }
         }
         s->last_q = until;
         // let go with the note still ringing: as in YARG the part goes quiet until the next hit, but it's no miss.
@@ -12557,7 +12511,6 @@ static int game_tick(const Pad * pad, uint32_t pressed, const RFrame * rf)
     G.miss_pulse *= powf(0.9f, us);
     G.cheer *= powf(0.985f, us);
 
-
     if (practice.on) {
         // the end of the stretch: how it went, and again
         if (G.t > practice.to + 0.6 || audio_song_finished()) {
@@ -12743,7 +12696,6 @@ static void draw_rail_lightning(void)
     #undef RAIL_STROKE
     gfx_blend(BLEND_ALPHA);
 }
-
 
 static void draw_highway(void)
 {

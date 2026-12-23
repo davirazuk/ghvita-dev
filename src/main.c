@@ -197,14 +197,6 @@ static bool plat_pad_last_(void)
     return plat_pad_last();
 }
 
-static bool controller_plugged(void)
-{
-    int n = plat_ctrl_count();
-    for (int i = 0; i < n; i++)
-        if (plat_ctrl_kind(i) != 3)
-            return true;
-    return false;
-}
 // a guitar is plugged in (or a controller set up as one): a pad's A/B/X/Y glyphs mean nothing on it, so the menus
 // name its own frets and strum
 static bool guitar_plugged(void)
@@ -1497,7 +1489,6 @@ static void title_screen(void)
 
 // ----------------------------------------------------------------------------------------------------- main menu
 
-static void tour_enter(void);
 static void rogue_enter(void);
 
 // a new build on GitHub: one press and it's in, or it asks again next time
@@ -8213,27 +8204,6 @@ static int first_unplayed(void)
     return 0;
 }
 
-static void tour_enter(void)
-{
-    if (!songs_count()) {
-        go(S_EMPTY);
-        return;
-    }
-    tour_on = true;
-    tour_in_set = false;
-    // the furthest leg that's open, at the first gig left to play
-    tour_leg = 0;
-    while (tour_leg + 1 < TOUR_LEGS && tour_leg_open(tour_leg + 1))
-        tour_leg++;
-    tour_gig = 0;
-    while (tour_gig + 1 < TOUR_GIGS && tour_gig_done(tour_leg, tour_gig))
-        tour_gig++;
-    tour_shown = -1;
-    tour_look();
-    game_force_venue(tour_zone(tour_leg, tour_gig));
-    go(S_TOUR);
-}
-
 // a song went by: what it changed is said on the next screen
 static void tour_played(void)
 {
@@ -8574,15 +8544,6 @@ static bool opt_visible(int o)
         return false;           // (a browser can't read an 8 GB file it wasn't handed)
 #endif
     return MIC_OPTIONS || (o != O_SING && o != O_SINGDIFF && o != O_SINGSP);
-}
-
-static int opt_tab_count(void)
-{
-    int n = 0;
-    while (opt_list[opt_tab][n] >= 0)
-        if (opt_visible(opt_list[opt_tab][n]))
-            n++;
-    return n;
 }
 
 static int opt_tab_items(int * out)
@@ -9487,7 +9448,6 @@ static void options_screen(void)
 
 // --------------------------------------------------------------------------------------------------------- players
 // who's playing: Select on the main menu. Each has their own scores, favourites, settings, career, tour and streak.
-
 
 static void player_reload(void)
 {
@@ -11080,6 +11040,7 @@ static void news_screen(void)
     static const char * const lines[] = {
         "The singer, the guitarist and the bassist really perform: World Tour's full captures instead of a two-second loop, nodding exactly on your song's beat.",
         "A new stage: the Tool venue. The band plays on a clockwork floor inside a tunnel of carved faces, with a giant eye watching from behind the drums.",
+        "Vita: a crash some songs had since build 1169, seconds to a minute in, is fixed. Please update.",
         "The singer sings your song's words: the mic's at their mouth for every line, and they play to the crowd when there's nothing to sing.",
         "Fire looks like fire: the castle's great bonfire and torches have real flames, and the stage's flame jets no longer burn a white hole in the picture.",
         "Lighter to run, on the Vita most of all: the band takes a third less work and the picture is the same.",

@@ -3323,6 +3323,10 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
 - B3Group has two lists: solid (alpha >= 250 all over, from the same masks as the soft pass) and cut. GHV_NOSOLID=1: all tested and mixed, as before.
 - getenv is a macro in plat.h: a literal name is looked up once each place. Never set the environment while the game runs.
 - BONE(s, "name") instead of ske_bone in anything done every frame.
+- NEVER glBufferSubData A BUFFER WHOSE ADDRESS IS HELD (gfx_vbo_at): vitaGL gives a buffer drawn within the last 4 frames new memory on an update, and frees the old. The
+  pose worker wrote on at the old address: heap corruption, crash in the "vitaGL Garbage" thread (builds 1169-1171). pose_stream memcpys into them. HOW IT WAS FOUND: several
+  emulated cards at once running the same script (a loop over vt2.sh with a copy of the card each), 64-byte seals after each buffer, and gfx_vbo_at compared with the kept
+  address. ONE clean run proves nothing for memory bugs: run at least four, in several venues.
 - THE SINGER AND THE WORDS: sing_plan_make (game.c) is a cheapest path over (song bar, performance bar): disc_show_mic says how far the mic is, beat by beat (joint to
   joint 0.33 m = at the mouth, over 0.47 away), vox_busy what's sung. show_was/show_in: the way from the old place to the new. GHV_NOSINGPLAN=1 as it was made. World Tour's
   own songs keep the moments the disc gives them, mic away or not.

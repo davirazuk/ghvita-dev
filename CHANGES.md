@@ -2,6 +2,13 @@
 
 Every change to the standalone game and to the port workspace is listed here, newest first.
 
+## 2026-12-23 — Vita: a crash in builds 1169 to 1171, fixed
+- Since build 1169 the band's poses are written straight into the graphics memory (lighter). When one was handed over the old way instead (a member just back in the picture,
+  a drummer standing up), vitaGL could move that buffer elsewhere, and the next poses went on being written at its old place, by then another picture's or model's memory:
+  some songs in some venues ended in a crash after ten seconds to a minute. Those are copied straight in as well now; nothing moves. Found on the emulated Vita (Holy Wars
+  at the Metalfest: 7 of 11 runs crashed, none since).
+- Star Power's stage isn't under a grey veil: its smoke is a thin deep blue instead of the rig's white, so blacks stay black.
+
 ## 2026-12-23 — The singer sings your song's words
 - Their performance was made to another song: the mic went out to the crowd, or down, where that one's words had it, and in ours up to a third of the sung time it was
   away from their mouth. The whole song's planned as it loads (game.c sing_plan): which bar of the performance they're in at each of the song's, going on from one to the

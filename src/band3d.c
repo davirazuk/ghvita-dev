@@ -7722,6 +7722,13 @@ static void pose_stream(Band3D * m, int nv)
     }
     m->st_dirty = false;
     m->st_at = (m->st_at + 1) % 5;
+    if (m->st_px[m->st_at]) {
+        // (never through GL where the worker writes straight into them: an update of a buffer drawn in the last four frames gives it other
+        // memory, and the worker went on writing at the old place, by then somebody else's: the Vita crashed in vitaGL's free, some songs in)
+        memcpy(m->st_px[m->st_at], m->pose[m->front], (size_t)nv * 12);
+        memcpy(m->st_pc[m->st_at], m->col[m->front], (size_t)nv * 4);
+        return;
+    }
     gfx_vbo_update(m->st_xyz[m->st_at], m->pose[m->front], (size_t)nv * 12);
     gfx_vbo_update(m->st_col[m->st_at], m->col[m->front], (size_t)nv * 4);
 }
