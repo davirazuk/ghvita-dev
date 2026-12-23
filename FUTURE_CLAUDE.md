@@ -3366,9 +3366,9 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
             - [x] venue3d_around + room_k (game.c): their light follows the place's; smoke_front. GHV_PASTED=1 as before, GHV_ROOMK="1.25 0.85 0.7 0.6", GHV_ROOMLOG=1, GHV_HIDEBAND=1 (the
               same shots without them: the kit's room.sh / room.py compare the two)
       - [ ] proper close-ups
-- [ ] 2. "broken hands"
+- [x] 2. "broken hands" (the fret hand: see THE HANDS below; the picking hand, the bass and the singer's mic hand looked at close and left)
 - [ ] 3. "proper singer animation transition"
-- [ ] 4. "fucked drummer animations"
+- [x] 4. "fucked drummer animations" (see THE DRUMMER below)
 - [ ] 5. "proper alive venues"
 - Vertex light only (no shaders on the Vita's fixed pipeline). Things turned down stay down: no lavender skin, no green faces, no milky veil, no loud claps, no full rail.
 - assets/raw/*.rgba are PACKED in the releases ("RGZ1", tools/rawpack.c, by release.yml after everything else that touches them). A tool that wants their pixels unpacks first.
@@ -3383,6 +3383,10 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
   assets' folder spelt wrong, and I had written their numbers here.
 - STRAIGHT CUTS: the kit's seams.py SHOT.. finds a column or a row where the brightness steps by the same amount over a long stretch: a picture laid over the scene whose edge doesn't
   fade. It found the jets' smoke (the "haze" strip has straight ends: gfx_sprite_soft).
-- THE DRUMMER (item 4), measured: the sticks' tips (bone 112/113, the y = 0.38 end in the bind) never come nearer than 16-26 cm to the hi-hat, 22-31 the ride, 42-48 the toms,
-  36-53 the crash in the bake's strokes and loops. All 22 have the same kit; tops: snare -.33 .71 -.40, hi-hat -.63 1.00 -.40, toms -.25 .89 -.69 and .17 .89 -.67, floor .27 .68 -.41,
-  ride .43 .98 -.46, crashes .23 1.21 -.73 and -.47 1.18 -.72. Plan: each hand by IK to the piece each note is on, the body from the loops.
+- THE DRUMMER (item 4), done: band3d.h's Band3DStick / sticks / cymbal, band3d.c's kit_piece (where each piece is), kit_hands, stick_solve, drum_sticks, kit_cymbals;
+  game.c's kit_deal, kit_stroke, kit_sticks, kit_ring. GHV_OLDDRUM=1 as before; GHV_STICKLOG=1 (each hand's target and tip), GHV_TIPLOG=1 (the tips whoever moves them), GHV_KITLOG=1
+  (the strokes dealt, the hands' state each frame). The kit's drum.sh films him alone from above, tips.py and all22.sh measure. All 22 have the same kit in the same place, and every
+  frame holds the stick the same way in the hand (0 to 5 degrees): the hand, its fingers and the stick are one piece.
+- THE HANDS (item 2): fret_fit, neck_measure, fret_joints (band3d.c). GHV_OLDFRET=1 as before, GHV_FRETLOG=1 every joint against the neck; the kit's hand.sh, frets.py, allfret.sh.
+  gtr_geom's axes and board_* are of the whole instrument, 16 degrees round from the neck: don't measure a hand against them. Every disc instrument is made in one place: along x,
+  headstock at -x, across it y (middle .4235), front to -z.

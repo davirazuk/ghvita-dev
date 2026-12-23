@@ -46,6 +46,15 @@ typedef struct Band3DStrum {
     int fp, fn, fp2, fn2;
 } Band3DStrum;
 
+// The drummer's sticks, a stroke for every note of his part (band3d.c's kit_piece: where each piece is): the captured
+// loops play a bar of their own, whatever the song's, and their sticks never came nearer to the hi-hat than 16 cm
+enum { KIT_SNARE, KIT_HAT, KIT_TOM1, KIT_TOM2, KIT_FLOOR, KIT_RIDE, KIT_CRASH_R, KIT_CRASH_L, KIT_READY, KIT_PIECES };
+typedef struct Band3DStick {
+    int from, to;               // the piece it left, the one it's on its way to
+    float go;                   // how far along (0..1)
+    float lift;                 // off the head: 0 on it, 1 a whole wind-up
+} Band3DStick;
+
 typedef struct {
     bool alt_a, alt_b;          // which frames: the main loop's or the wilder one's
     int fa, fb;                 // two frames, blended: fb by wb
@@ -84,6 +93,9 @@ typedef struct {
     float blink;                // the eyes this far shut, 0..1
     Band3DHands hands;          // the guitar's fret hand, driven by the chart (ga < 0: as the frames have it)
     Band3DStrum strum;          // a moment's strum arm, driven by the chart (w 0: the moment's own)
+    Band3DStick stick[2];       // the drummer's: his left, his right
+    float sticks;               // how much of his arms is those (0: the pose's own)
+    float cymbal[4];            // his cymbals still swinging from a stroke, their edge on his side down this far (radians): the hi-hat, the ride, the right crash, the left
     double stamp;               // band3d_draw's own: when this was asked for (seconds)
     const float * live;         // a pose made this frame (band3d_live): the frame BAND3D_LIVE
     bool footlock;              // a planted foot held where it stands (the loops' pull back to the mark slid them)

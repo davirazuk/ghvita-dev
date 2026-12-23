@@ -158,6 +158,12 @@ struct Band3D {
     int lbones, lg, lp, lc;
     int gtr_ok;                 // the guitar's neck found (gtr_geom): 1, -1 none
     float gtr_c[3], gtr_n[3], gtr_w[3], board_n, board_wlo, board_whi;
+    // the neck itself (neck_measure), straight lines along it: its middle across, half its width, its face, its back, each a + b * x
+    float neck[4][2];
+    int neck_ok;                // 1 found, -1 not, 0 not looked yet
+    // the fret hand's fingers as bound (fret_joints): each one's root, its two joints and the middle of its tip's pad, and how thick it is there
+    float dig_j[5][4][3], dig_r[5];
+    int dig_ok;                 // 1 found, -1 not, 0 not looked yet
     float gtr_u[3], gtr_t0, gtr_t1;     // the long axis (to the headstock) and the mesh's ends along it
     float gtr_nut, pick_sh;     // where the headstock starts along it (0: not found); the pick hand's shift up toward the neck, eased  // bound axes: the fretboard's face and width
     float fret_at[2][16][3];    // where the fret hand's wrist sits on the guitar for each place along the neck (guitar's
@@ -179,6 +185,11 @@ struct Band3D {
     // the strum arm's the same (bicep_r 12, forearm_r 13, palm_r 14: rarm_ok as arm_ok) and the right hand's fingers
     float rarm_j[3][3];
     int rarm_ok;
+    // the drummer's hands (kit_hands): each hand's own axes as bound - the way its knuckles are from the wrist, the thumb's side, the back of it -
+    // and the tip of the stick in it from the wrist, along those (kit_ok: 1 found, -1 not, 0 not looked yet)
+    float kit_ax[2][3][3], kit_tip[2][3];
+    int kit_ok;
+    bool cymbals;               // his cymbals are bones of their own, 129 to 132 (kit_cymbals)
     // the spine's joints, each bone's on the one below (2-4), the neck's (5) and the head's (6), the same way (unsquash)
     float head_j[5][3];
     int head_ok;
@@ -1268,6 +1279,31 @@ static long read_parts(B3Mesh * mesh, int nparts, int nbones, const uint8_t * d,
     return at;
 }
 
+// The drummer's cymbals, World Tour's kit's: the hi-hat (its upper one), the ride, the right crash, the left. Where each hangs, the way it faces, how
+// wide. Every drummer's kit is one shape in one place, a single bone's; these are given one each, to swing from a stroke
+static const struct {
+    float at[3], up[3], r;
+} kit_cymbal[4] = {{{-0.736f, 0.987f, -0.466f}, {0, 1, 0}, 0.185f},
+                   {{0.541f, 0.997f, -0.534f}, {-0.237f, 0.970f, 0.052f}, 0.268f},
+                   {{0.250f, 1.229f, -0.886f}, {-0.138f, 0.980f, 0.142f}, 0.236f},
+                   {{-0.561f, 1.240f, -0.856f}, {0.177f, 0.921f, 0.347f}, 0.236f}};
+
+static int kit_cymbals(B3Mesh * mesh)
+{
+    int found = 0;
+    for (int i = 0; i < mesh->nparts; i++)
+        for (int k = 0; k < mesh->parts[i].vc; k++) {
+            B3Vert * v = &mesh->parts[i].v[k];
+            for (int c = 0; c < 4 && v->j[0] == 128; c++) {
+                const float d[3] = {v->p[0] - kit_cymbal[c].at[0], v->p[1] - kit_cymbal[c].at[1], v->p[2] - kit_cymbal[c].at[2]}, * n = kit_cymbal[c].up;
+                const float h = d[0] * n[0] + d[1] * n[1] + d[2] * n[2], r2 = d[0] * d[0] + d[1] * d[1] + d[2] * d[2] - h * h;
+                if (h > -0.006f && h < 0.05f && r2 < kit_cymbal[c].r * kit_cymbal[c].r)
+                    v->j[0] = (uint8_t)(129 + c), found++;
+            }
+        }
+    return found;
+}
+
 enum { GUITAR_BODY = 112 };
 
 // A guitar's or bass's strings. World Tour's models have them only past the nut (a ribbon each, on to its peg) and at the
@@ -1756,6 +1792,10 @@ Band3D * band3d_load(const char * name, int hue)
         load_name[0] = 0;
     }
     free(d);
+    if (m->nbones == 129) {
+        m->cymbals = kit_cymbals(&m->lod[0]) > 0;
+        kit_cymbals(&m->lod[1]);
+    }
     gfx_load_hue(0);
     // the wilder loop, when there is one
     snprintf(path, sizeof(path), "%sband3d/alt/%s.b3a", plat_asset_dir(), name);
@@ -2950,7 +2990,7 @@ static bool mesh_wrist(const Band3D * m, int fore, int hand, float out[3])
 // shoulder's (the arm's own, the fingers 33-62). 1 found, -1 not
 static int arm_joints3(const Band3D * m, int a, float j[3][3], const char * tag)
 {
-    if (m->nbones != 128 || !m->mats || m->nframes < 8)
+    if (m->nbones < 128 || m->nbones > 129 || !m->mats || m->nframes < 8)      // (129: a drummer, with his kit)
         return -1;
     // the shoulder: the bicep's parent isn't known here; the bone it agrees with best that isn't the arm's own
     float best = 1e9f;
@@ -2984,7 +3024,8 @@ static int arm_joints3(const Band3D * m, int a, float j[3][3], const char * tag)
     // (and to 8: Pandora's fret wrist came out 6.7 cm off, every fix on her fret arm off with it - her hand slid down to
     // the body in each of her song's moments and broke there, the user's "the fretting hand keeps suddenly getting slid
     // to the bottom")
-    int ok = e < 0.01f && w < 0.08f && best < 0.02f ? 1 : -1;
+    // (a drummer's shoulders to 5: they slide as they play, 2 to 3.5 cm of it, and drum_sticks reads the shoulder's place anew in every pose)
+    int ok = e < 0.01f && w < 0.08f && best < (m->nbones > 128 ? 0.05f : 0.02f) ? 1 : -1;
     // The frames' best point is not the wrist where they don't agree on one: on the women's models it came out up to
     // 4-5 cm beside the arm's end, and the hand was joined to the forearm THERE - the hand off the side of its wrist,
     // the wristband floating past it. The skin knows where the wrist is
@@ -5300,6 +5341,661 @@ static void unsquash(Band3D * m, float (*M)[12], const float * clean)
             memcpy(M[b], M[HEAD], sizeof(M[b]));        // (the hair, as pose_model_inner has it on the head)
 }
 
+// The drummer's kit, World Tour's, the same for all 22 of them: where a stick lands on each piece, his left one's and his right one's (metres, as
+// he sits: x to his right, z behind him), measured on its mesh: a drum's head well in from the rim, a cymbal's edge on his side. Then how the
+// arm comes to it: the hand turned to its little finger's side, bent back at the wrist, the thumb's side up (degrees), and the elbow out to the
+// side and down from the shoulder
+typedef struct {
+    float at[2][3], dev, ext, roll, out, down;
+} KitPiece;
+static const KitPiece kit_piece[KIT_PIECES] = {
+    [KIT_SNARE] = {{{-0.365f, 0.714f, -0.40f}, {-0.285f, 0.714f, -0.41f}}, 26, 2, 22, 0.55f, 1.0f},
+    [KIT_HAT] = {{{-0.63f, 0.997f, -0.40f}, {-0.595f, 0.997f, -0.46f}}, 26, -6, 38, 1.0f, 0.55f},
+    [KIT_TOM1] = {{{-0.29f, 0.89f, -0.69f}, {-0.21f, 0.89f, -0.69f}}, 28, -8, 20, 1.0f, 0.5f},
+    [KIT_TOM2] = {{{0.12f, 0.89f, -0.67f}, {0.20f, 0.89f, -0.67f}}, 28, -8, 20, 1.0f, 0.5f},
+    [KIT_FLOOR] = {{{0.22f, 0.681f, -0.42f}, {0.29f, 0.681f, -0.40f}}, 26, 2, 22, 0.55f, 1.0f},
+    [KIT_RIDE] = {{{0.39f, 0.986f, -0.49f}, {0.43f, 0.986f, -0.46f}}, 26, -6, 38, 1.0f, 0.55f},
+    [KIT_CRASH_R] = {{{0.18f, 1.215f, -0.73f}, {0.23f, 1.215f, -0.73f}}, 34, -8, 30, 1.0f, 0.5f},
+    [KIT_CRASH_L] = {{{-0.47f, 1.181f, -0.72f}, {-0.43f, 1.181f, -0.73f}}, 34, -8, 30, 1.0f, 0.5f},
+    [KIT_READY] = {{{-0.44f, 0.80f, -0.31f}, {-0.16f, 0.80f, -0.33f}}, 24, 4, 22, 0.5f, 1.0f},
+};
+
+static void arm_move(float * o, const float R[9], const float from[3], const float to[3]);
+
+// each cymbal's bone: hung from its middle, tipped at him as far as the stroke has it swinging
+static void cymbals_swing(const Band3DDraw * d, float (*M)[12])
+{
+    for (int c = 0; c < 4; c++) {
+        // (about the level line across his way to it: the edge on his side, where the stick lands, goes down)
+        const float * at = kit_cymbal[c].at, his[2] = {-0.13f - at[0], 0.1f - at[2]}, l = sqrtf(his[0] * his[0] + his[1] * his[1]);
+        const float x = his[1] / l, z = -his[0] / l, cs = cosf(d->cymbal[c]), sn = sinf(d->cymbal[c]), o = 1 - cs;
+        const float R[9] = {cs + x * x * o, -z * sn, x * z * o, z * sn, cs, -x * sn, x * z * o, x * sn, cs + z * z * o};
+        memcpy(M[129 + c], M[128], sizeof(M[0]));
+        if (d->cymbal[c] != 0)
+            arm_move(M[129 + c], R, at, at);
+    }
+}
+
+static float dot3(const float a[3], const float b[3]) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
+
+static void cross3(const float a[3], const float b[3], float o[3])
+{
+    o[0] = a[1] * b[2] - a[2] * b[1], o[1] = a[2] * b[0] - a[0] * b[2], o[2] = a[0] * b[1] - a[1] * b[0];
+}
+
+static float unit3(float v[3])
+{
+    const float l = sqrtf(dot3(v, v));
+    for (int k = 0; k < 3 && l > 1e-9f; k++)
+        v[k] /= l;
+    return l;
+}
+
+// a drummer's hands and the sticks in them, from the model: the fingers' roots, the thumb, and the stick, which every frame holds the same way
+static void kit_hands(Band3D * m)
+{
+    enum { STICK = 112, FRAME = 3 };            // (his left's, then his right's; a frame with both sticks in hand)
+    m->kit_ok = -1;
+    if (m->nbones < 129 || !m->mats || m->nframes <= FRAME)
+        return;
+    if (!m->arm_ok)
+        arm_joints(m);
+    if (!m->rarm_ok)
+        m->rarm_ok = arm_joints3(m, RARM_BICEP, m->rarm_j, "rarmjoints");
+    if (m->arm_ok < 0 || m->rarm_ok < 0)
+        return;
+    if (!m->bcen_ok)
+        bcen_init(m);
+    for (int h = 0; h < 2; h++) {
+        const int root = h ? 36 : 33, palm = h ? RARM_PALM : ARM_PALM;
+        const float * w = h ? m->rarm_j[2] : m->arm_j[2], * thumb = m->bcen[root + 24];
+        float kn[3] = {0}, (*ax)[3] = m->kit_ax[h];
+        for (int i = 0; i < 4; i++)
+            for (int k = 0; k < 3; k++)
+                kn[k] += m->bcen[root + 6 * i][k] / 4;
+        for (int k = 0; k < 3; k++)
+            ax[0][k] = kn[k] - w[k], ax[1][k] = m->bcen[root][k] - m->bcen[root + 18][k];
+        if (unit3(ax[0]) < 0.02f)
+            return;
+        const float along = dot3(ax[1], ax[0]);
+        for (int k = 0; k < 3; k++)
+            ax[1][k] -= along * ax[0][k];
+        if (unit3(ax[1]) < 0.01f)
+            return;
+        const float out[3] = {thumb[0] - kn[0], thumb[1] - kn[1], thumb[2] - kn[2]};
+        if (dot3(out, ax[1]) < 0)
+            for (int k = 0; k < 3; k++)
+                ax[1][k] = -ax[1][k];
+        cross3(ax[0], ax[1], ax[2]);
+        // the stick's two ends as bound, brought into the hand's space by a frame that holds it
+        float lo[3] = {0, 1e9f, 0}, hi[3] = {0, -1e9f, 0}, in_hand[12];
+        const B3Mesh * me = &m->lod[0];
+        for (int pi = 0; pi < me->nparts; pi++)
+            for (int i = 0; i < me->parts[pi].vc; i++) {
+                const B3Vert * v = &me->parts[pi].v[i];
+                if (v->j[0] != STICK + h)
+                    continue;
+                if (v->p[1] < lo[1])
+                    memcpy(lo, v->p, sizeof(lo));
+                if (v->p[1] > hi[1])
+                    memcpy(hi, v->p, sizeof(hi));
+            }
+        const float * F = m->mats + (size_t)FRAME * m->nbones * 12;
+        if (hi[1] < lo[1] + 0.05f || !rel34(F + palm * 12, F + (STICK + h) * 12, in_hand))
+            return;
+        float a[3], b[3];
+        xf(in_hand, lo, a);
+        xf(in_hand, hi, b);
+        for (int k = 0; k < 3; k++)
+            a[k] -= w[k], b[k] -= w[k];
+        const float * tip = dot3(a, a) > dot3(b, b) ? a : b, * butt = tip == a ? b : a;
+        // the back of the hand's away from the stick, where it passes under the knuckles
+        const float s[3] = {tip[0] - butt[0], tip[1] - butt[1], tip[2] - butt[2]}, kw[3] = {kn[0] - w[0], kn[1] - w[1], kn[2] - w[2]};
+        const float to[3] = {kw[0] - butt[0], kw[1] - butt[1], kw[2] - butt[2]};
+        float f = dot3(to, s) / fmaxf(dot3(s, s), 1e-9f), un[3];
+        f = f < 0 ? 0 : f > 1 ? 1 : f;
+        for (int k = 0; k < 3; k++)
+            un[k] = butt[k] + s[k] * f - kw[k];
+        if (dot3(un, ax[2]) > 0)
+            for (int k = 0; k < 3; k++)
+                ax[2][k] = -ax[2][k];
+        for (int k = 0; k < 3; k++)
+            m->kit_tip[h][k] = dot3(tip, ax[k]);
+#ifndef __vita__
+        if (getenv("GHV_STICKLOG"))
+            fprintf(stderr, "kithand %s %c tip %.3f ahead %.3f to the thumb %.3f to the back\n", m->name, h ? 'R' : 'L', m->kit_tip[h][0], m->kit_tip[h][1], m->kit_tip[h][2]);
+#endif
+    }
+    m->kit_ok = 1;
+}
+
+// A hand of the drummer's at a point of the kit. The forearm, the hand and the stick are one long bone from the elbow to the stick's tip, and two
+// bones' reach puts that tip where it lands: the wrist keeps a drummer's bend whatever he plays (put there by itself, with the stick as the loops
+// have it, it bent 45 to 113 degrees). The wind-up's then the wrist bent back and the forearm lifted from the elbow
+typedef struct {
+    float t[3], dev, ext, roll, out, down, lift;        // where the tip lands and how the arm comes to it (KitPiece); the wind-up
+    float S[3], a, b, sc;                               // the shoulder; the upper arm's length, the forearm's; the hand's size
+} StickArm;
+
+// what's ahead, inward and up of the forearm, for a hand set on it like this: the hand's axes, and the stick's tip from the wrist
+static void stick_grip(const Band3D * m, int h, const StickArm * A, float wrist, float ax[3][3], float tip[3])
+{
+    const float rad = 0.01745329f, cd = cosf(A->dev * rad), sd = sinf(A->dev * rad), ce = cosf((A->ext + wrist) * rad), se = sinf((A->ext + wrist) * rad),
+                cr = cosf(A->roll * rad), sr = sinf(A->roll * rad);
+    const float own[3][3] = {{cd, -sd, 0}, {sd, cd, 0}, {0, 0, 1}};
+    for (int i = 0; i < 3; i++) {
+        const float v[3] = {own[i][0] * ce - own[i][2] * se, own[i][1], own[i][0] * se + own[i][2] * ce};
+        // (rolled about the forearm: the thumb's side, which is inward, up)
+        ax[i][0] = v[0], ax[i][1] = v[1] * cr - v[2] * sr, ax[i][2] = v[1] * sr + v[2] * cr;
+    }
+    for (int k = 0; k < 3; k++)
+        tip[k] = (m->kit_tip[h][0] * ax[0][k] + m->kit_tip[h][1] * ax[1][k] + m->kit_tip[h][2] * ax[2][k]) * A->sc;
+}
+
+static float stick_reach(const Band3D * m, int h, const StickArm * A)
+{
+    float ax[3][3], c[3];
+    stick_grip(m, h, A, 0, ax, c);
+    return A->a + sqrtf((A->b + c[0]) * (A->b + c[0]) + c[1] * c[1] + c[2] * c[2]);
+}
+
+// the elbow E, and the hand's matrix H
+static void stick_solve(const Band3D * m, int h, const StickArm * A, float E[3], float H[12])
+{
+    const float sg = h ? 1.0f : -1.0f;
+    float ax[3][3], c[3];
+    stick_grip(m, h, A, 0, ax, c);
+    const float v[3] = {A->b + c[0], c[1], c[2]}, L = sqrtf(dot3(v, v));
+    float u[3] = {A->t[0] - A->S[0], A->t[1] - A->S[1], A->t[2] - A->S[2]}, D = unit3(u);
+    const float most = (A->a + L) * 0.995f, least = fabsf(L - A->a) * 1.02f;
+    D = D > most ? most : D < least ? least : D;
+    const float x = (A->a * A->a - L * L + D * D) / (2 * D), hh = sqrtf(fmaxf(0, A->a * A->a - x * x));
+    float pole[3] = {sg * A->out, -A->down, 0.3f};
+    const float along = dot3(pole, u);
+    for (int k = 0; k < 3; k++)
+        pole[k] -= along * u[k];
+    unit3(pole);
+    for (int k = 0; k < 3; k++)
+        E[k] = A->S[k] + u[k] * x + pole[k] * hh;
+    // the forearm's height and heading that put the tip there, its sideways axis level
+    const float to[3] = {A->S[0] + u[0] * D - E[0], A->S[1] + u[1] * D - E[1], A->S[2] + u[2] * D - E[2]};
+    const float k_ = sqrtf(v[0] * v[0] + v[2] * v[2]);
+    float s = to[1] / fmaxf(k_, 1e-6f);
+    s = s < -1 ? -1 : s > 1 ? 1 : s;
+    const float high = asinf(s) - atan2f(v[2], v[0]), ahead = v[0] * cosf(high) - v[2] * sinf(high);
+    const float az = atan2f(to[0], -to[2]) - atan2f(-sg * v[1], ahead);
+    // (the wind-up: the forearm up to 14 degrees from the elbow, the wrist back 50)
+    const float up = high + 14 * 0.01745329f * A->lift, cu = cosf(up), su = sinf(up), ca = cosf(az), sa = sinf(az);
+    const float fa[3] = {sa * cu, su, -ca * cu}, in[3] = {-sg * ca, 0, -sg * sa}, n[3] = {-sa * su, cu, ca * su};
+    stick_grip(m, h, A, 50 * A->lift, ax, c);
+    // the hand: its own axes onto those, from the wrist
+    const float * w = h ? m->rarm_j[2] : m->arm_j[2];
+    memset(H, 0, 12 * sizeof(float));
+    for (int i = 0; i < 3; i++) {
+        float d[3];
+        for (int k = 0; k < 3; k++)
+            d[k] = (fa[k] * ax[i][0] + in[k] * ax[i][1] + n[k] * ax[i][2]) * A->sc;
+        for (int r = 0; r < 3; r++)
+            for (int k = 0; k < 3; k++)
+                H[r * 4 + k] += d[r] * m->kit_ax[h][i][k];
+    }
+    for (int r = 0; r < 3; r++)
+        H[r * 4 + 3] = E[r] + fa[r] * A->b - (H[r * 4] * w[0] + H[r * 4 + 1] * w[1] + H[r * 4 + 2] * w[2]);
+}
+
+// The neck as it is. World Tour makes every guitar and bass in one place: along x with the headstock at -x, across it y, its front to -z, the neck
+// the same on all of them. Cut across every two centimetres from the nut to the body, and lines drawn through the cuts. (gtr_geom's axes come from
+// the whole instrument's spread, 16 degrees round from the neck's on most, its width and depth those of whatever lies along it, a horn of the body
+// too: 12 cm by 8, where a neck is 5 by 2. A hand fitted to that had its fingers 4 cm over the strings and its thumb through the fretboard)
+enum { NECK_MID = 0, NECK_HALF, NECK_FACE, NECK_BACK };
+
+static float neck_at(const Band3D * m, int what, float x) { return m->neck[what][0] + m->neck[what][1] * x; }
+
+static void neck_measure(Band3D * m)
+{
+    enum { CUTS = 24 };
+    m->neck_ok = -1;
+    const B3Mesh * me = &m->lod[0];
+    float lo[CUTS][2], hi[CUTS][2];             // each cut's ends: across (y), and out of the front (-z)
+    for (int k = 0; k < CUTS; k++)
+        lo[k][0] = lo[k][1] = 1e9f, hi[k][0] = hi[k][1] = -1e9f;
+    for (int pi = 0; pi < me->nparts; pi++) {
+        const B3Part * p = &me->parts[pi];
+        for (int i = 0; i + 2 < p->tc * 3; i += 3) {
+            const B3Vert * v[3] = {&p->v[p->idx[i]], &p->v[p->idx[i + 1]], &p->v[p->idx[i + 2]]};
+            if (v[0]->j[0] != GUITAR_BODY || v[1]->j[0] != GUITAR_BODY || v[2]->j[0] != GUITAR_BODY)
+                continue;
+            for (int k = 0; k < CUTS; k++) {
+                const float x = -1.05f + 0.02f * k;
+                for (int c = 0; c < 3; c++) {
+                    const float * a = v[c]->p, * b = v[(c + 1) % 3]->p;
+                    if ((a[0] - x) * (b[0] - x) >= 0)
+                        continue;
+                    const float f = (x - a[0]) / (b[0] - a[0]), y = a[1] + (b[1] - a[1]) * f, z = -(a[2] + (b[2] - a[2]) * f);
+                    lo[k][0] = fminf(lo[k][0], y), hi[k][0] = fmaxf(hi[k][0], y);
+                    lo[k][1] = fminf(lo[k][1], z), hi[k][1] = fmaxf(hi[k][1], z);
+                }
+            }
+        }
+    }
+    double S = 0, Sx = 0, Sxx = 0, Y[4] = {0}, Yx[4] = {0};
+    for (int k = 0; k < CUTS; k++) {
+        const float wide = hi[k][0] - lo[k][0], thick = hi[k][1] - lo[k][1];
+        if (wide < 0.035f || wide > 0.075f || thick < 0.008f || thick > 0.035f)
+            continue;                           // (the body, from somewhere on)
+        const double x = -1.05 + 0.02 * k, y[4] = {(hi[k][0] + lo[k][0]) / 2, wide / 2, hi[k][1], lo[k][1]};
+        S += 1, Sx += x, Sxx += x * x;
+        for (int i = 0; i < 4; i++)
+            Y[i] += y[i], Yx[i] += y[i] * x;
+    }
+    const double det = S * Sxx - Sx * Sx;
+    if (S >= 6 && fabs(det) > 1e-9) {
+        for (int i = 0; i < 4; i++) {
+            m->neck[i][1] = (float)((S * Yx[i] - Sx * Y[i]) / det);
+            m->neck[i][0] = (float)((Y[i] - m->neck[i][1] * Sx) / S);
+        }
+        m->neck_ok = 1;
+    }
+#ifndef __vita__
+    if (getenv("GHV_GTRLOG")) {
+        fprintf(stderr, "neck %s: %.0f cuts%s", m->name, S, m->neck_ok < 0 ? ": none" : "");
+        for (int k = 0; k < 2 && m->neck_ok > 0; k++) {
+            const float x = k ? -0.7f : -1.0f;
+            fprintf(stderr, "; at %.1f %.1f cm wide about %.3f, face %.1f back %.1f mm", x, neck_at(m, NECK_HALF, x) * 200, neck_at(m, NECK_MID, x), neck_at(m, NECK_FACE, x) * 1000, neck_at(m, NECK_BACK, x) * 1000);
+        }
+        fprintf(stderr, "\n");
+    }
+#endif
+}
+
+// where two bones meet, by the skin they share (weighted by how evenly): false when they share too little to tell
+static bool mesh_joint(const Band3D * m, int a, int b, float out[3])
+{
+    double c[3] = {0}, sum = 0;
+    int n = 0;
+    const B3Mesh * me = &m->lod[0];
+    for (int pi = 0; pi < me->nparts; pi++)
+        for (int i = 0; i < me->parts[pi].vc; i++) {
+            const B3Vert * v = &me->parts[pi].v[i];
+            const int w = v->w[0] < v->w[1] ? v->w[0] : v->w[1];
+            if (w < 16 || !((v->j[0] == a && v->j[1] == b) || (v->j[0] == b && v->j[1] == a)))
+                continue;
+            for (int k = 0; k < 3; k++)
+                c[k] += (double)v->p[k] * w;
+            sum += w, n++;
+        }
+    for (int k = 0; k < 3 && n; k++)
+        out[k] = (float)(c[k] / sum);
+    return n >= 4;
+}
+
+// the fret hand's fingers, from its skin
+static void fret_joints(Band3D * m)
+{
+    m->dig_ok = -1;
+    if (m->nbones != 128)
+        return;
+    if (!m->bcen_ok)
+        bcen_init(m);
+    const B3Mesh * me = &m->lod[0];
+    for (int f = 0; f < 5; f++) {
+        const int b = 33 + 6 * f;
+        float (*j)[3] = m->dig_j[f];
+        const bool has = mesh_joint(m, ARM_PALM, b, j[0]) & mesh_joint(m, b, b + 1, j[1]) & mesh_joint(m, b + 1, b + 2, j[2]);
+        // its tip: how far its last bone's skin goes on from the last joint, and how far out from that line
+        float d[3] = {m->bcen[b + 2][0] - j[2][0], m->bcen[b + 2][1] - j[2][1], m->bcen[b + 2][2] - j[2][2]}, far_ = 0;
+        const float l = sqrtf(dot3(d, d));
+        double out = 0;
+        int n = 0;
+        for (int k = 0; k < 3 && l > 1e-6f; k++)
+            d[k] /= l;
+        for (int pi = 0; pi < me->nparts; pi++)
+            for (int i = 0; i < me->parts[pi].vc; i++) {
+                const B3Vert * v = &me->parts[pi].v[i];
+                if (v->j[0] != b + 2)
+                    continue;
+                const float e[3] = {v->p[0] - j[2][0], v->p[1] - j[2][1], v->p[2] - j[2][2]}, a = dot3(e, d);
+                far_ = fmaxf(far_, a);
+                out += sqrtf(fmaxf(0, dot3(e, e) - a * a)), n++;
+            }
+        if (!has || n < 4 || l < 1e-3f || far_ < 0.006f) {
+#ifndef __vita__
+            if (getenv("GHV_GTRLOG"))
+                fprintf(stderr, "digit %s %d: not found (joints %d, %d points, %.3f long)\n", m->name, f, has, n, far_);
+#endif
+            return;
+        }
+        m->dig_r[f] = fminf((float)(out / n), far_ * 0.6f);
+        for (int k = 0; k < 3; k++)
+            j[3][k] = j[2][k] + d[k] * (far_ - m->dig_r[f]);
+#ifndef __vita__
+        if (getenv("GHV_GTRLOG")) {
+            float s[3];
+            for (int i = 0; i < 3; i++)
+                s[i] = sqrtf((j[i + 1][0] - j[i][0]) * (j[i + 1][0] - j[i][0]) + (j[i + 1][1] - j[i][1]) * (j[i + 1][1] - j[i][1]) + (j[i + 1][2] - j[i][2]) * (j[i + 1][2] - j[i][2]));
+            fprintf(stderr, "digit %s %d: %.1f + %.1f + %.1f cm, %.1f mm thick\n", m->name, f, s[0] * 100, s[1] * 100, s[2] * 100, m->dig_r[f] * 2000);
+        }
+#endif
+    }
+    m->dig_ok = 1;
+}
+
+// A finger from its root to a point, bent as fingers are (its last joint half as far as the middle one), its knuckles out over the neck: where its two
+// joints go. All in the guitar's own space
+static void finger_reach(const float j[4][3], const float to[3], float n1[3], float n2[3])
+{
+    float l[3], e1[3], e2[3] = {0, 0, -1};
+    for (int i = 0; i < 3; i++) {
+        const float v[3] = {j[i + 1][0] - j[i][0], j[i + 1][1] - j[i][1], j[i + 1][2] - j[i][2]};
+        l[i] = sqrtf(dot3(v, v));
+    }
+    for (int k = 0; k < 3; k++)
+        e1[k] = to[k] - j[0][k];
+    const float want = unit3(e1);
+    // how far it bends for its tip to be that far off (nearer the more it's bent)
+    float lo = 0, hi = 2.1f, x = 0, y = 0;
+    for (int it = 0; it < 12; it++) {
+        const float a = (lo + hi) / 2;
+        x = l[0] + l[1] * cosf(a) + l[2] * cosf(1.5f * a), y = l[1] * sinf(a) + l[2] * sinf(1.5f * a);
+        if (x * x + y * y > want * want)
+            lo = a;
+        else
+            hi = a;
+    }
+    const float bend = (lo + hi) / 2, tilt = atan2f(y, x), ct = cosf(tilt), st = sinf(tilt), d = dot3(e2, e1);
+    for (int k = 0; k < 3; k++)
+        e2[k] -= d * e1[k];
+    unit3(e2);
+    // (curled towards the neck, the first bone tilted out by as much as the rest comes back in)
+    const float x2 = l[0] + l[1] * cosf(bend), y2 = -l[1] * sinf(bend);
+    for (int k = 0; k < 3; k++) {
+        n1[k] = j[0][k] + l[0] * (ct * e1[k] + st * e2[k]);
+        n2[k] = j[0][k] + (x2 * ct - y2 * st) * e1[k] + (x2 * st + y2 * ct) * e2[k];
+    }
+}
+
+// a bone turned so that a point of it goes from a to a2 with the one b going to b2
+static void bone_to(float * o, const float a[3], const float b[3], const float a2[3], const float b2[3])
+{
+    float R[9];
+    const float u[3] = {b[0] - a[0], b[1] - a[1], b[2] - a[2]}, v[3] = {b2[0] - a2[0], b2[1] - a2[1], b2[2] - a2[2]};
+    turn_between(u, v, R);
+    arm_move(o, R, a, a2);
+}
+
+static float step_in(float x, float a, float b)         // 0 at a, 1 at b, eased
+{
+    const float v = (x - a) / (b - a), c = v < 0 ? 0 : v > 1 ? 1 : v;
+    return c * c * (3 - 2 * c);
+}
+
+static bool fret_fits(Band3D * m)
+{
+    static int off = -1;
+#ifndef __vita__
+    if (off < 0)
+        off = getenv("GHV_OLDFRET") != NULL;            // tests: the hand as it was fitted to gtr_geom's neck
+#else
+    off = 0;
+#endif
+    if (off || m->nbones != 128 || m->nfing != 15)
+        return false;
+    if (!m->neck_ok)
+        neck_measure(m);
+    if (!m->dig_ok)
+        fret_joints(m);
+    return m->neck_ok > 0 && m->dig_ok > 0;
+}
+
+// The fret hand on the neck itself, finger by finger, the pose made: the finger the notes ask for down on the strings, the others just over them, none
+// past the board's edge or in the wood, the thumb along the back. (The palm's where the arm brings it: a finger's shape made for a palm two
+// centimetres from there hung in the air, or the thumb came out through the fretboard: the user, "broken hands")
+static void fret_fit(Band3D * m, float (*M)[12])
+{
+    static const float I3[12] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0};
+    const float * G = M[GUITAR_BODY];
+    float inv[12], J[5][4][3], W[5][4][3];              // the joints in the guitar's space, and the world's
+    if (!rel34(G, I3, inv))
+        return;
+    float across = 0, out = 0, along = 0;
+    for (int f = 0; f < 5; f++)
+        for (int i = 0; i < 4; i++) {
+            xf(M[33 + 6 * f + (i > 2 ? 2 : i)], m->dig_j[f][i], W[f][i]);
+            xf(inv, W[f][i], J[f][i]);
+        }
+    for (int f = 0; f < 4; f++) {
+        const float x = J[f][0][0];
+        across += (J[f][0][1] - neck_at(m, NECK_MID, x)) / neck_at(m, NECK_HALF, x) / 4, out += (-J[f][0][2] - neck_at(m, NECK_FACE, x)) / 4, along += x / 4;
+    }
+    // (a hand that's off the neck, thrown in the air or slapping the body, is left as it is)
+    const float on = step_in(across, -4.6f, -3.4f) * (1 - step_in(across, -1.0f, -0.3f)) * step_in(out, -0.085f, -0.06f) * (1 - step_in(out, 0.03f, 0.055f)) *
+                     step_in(along, -1.30f, -1.22f) * (1 - step_in(along, -0.48f, -0.40f));
+    if (on < 0.01f)
+        return;
+    float low = 1e9f;
+    for (int f = 0; f < 4; f++)
+        low = fminf(low, -J[f][3][2] - neck_at(m, NECK_FACE, J[f][3][0]));
+    for (int f = 0; f < 4; f++) {
+        const float * tip = J[f][3];
+        const float over = -tip[2] - neck_at(m, NECK_FACE, tip[0]) - low, l = 0.95f * (sqrtf((J[f][1][0] - J[f][0][0]) * (J[f][1][0] - J[f][0][0]) + (J[f][1][1] - J[f][0][1]) * (J[f][1][1] - J[f][0][1]) + (J[f][1][2] - J[f][0][2]) * (J[f][1][2] - J[f][0][2])) +
+                              sqrtf((J[f][2][0] - J[f][1][0]) * (J[f][2][0] - J[f][1][0]) + (J[f][2][1] - J[f][1][1]) * (J[f][2][1] - J[f][1][1]) + (J[f][2][2] - J[f][1][2]) * (J[f][2][2] - J[f][1][2])) +
+                              sqrtf((tip[0] - J[f][2][0]) * (tip[0] - J[f][2][0]) + (tip[1] - J[f][2][1]) * (tip[1] - J[f][2][1]) + (tip[2] - J[f][2][2]) * (tip[2] - J[f][2][2])));
+        const float edge = neck_at(m, NECK_HALF, tip[0]) - 0.004f, mid = neck_at(m, NECK_MID, tip[0]);
+        float to[3] = {tip[0], fminf(fmaxf(tip[1], mid - edge), mid + edge), 0};
+        for (int it = 0; it < 8; it++) {                // (further across than it reaches: nearer)
+            to[2] = -(neck_at(m, NECK_FACE, to[0]) + m->dig_r[f] - 0.002f + fminf(0.016f, 0.3f * over));
+            const float e[3] = {to[0] - J[f][0][0], to[1] - J[f][0][1], to[2] - J[f][0][2]};
+            if (dot3(e, e) <= l * l)
+                break;
+            to[0] += (J[f][0][0] - to[0]) * 0.15f, to[1] += (J[f][0][1] - to[1]) * 0.15f;
+        }
+        for (int k = 0; k < 3; k++)
+            to[k] = tip[k] + (to[k] - tip[k]) * on;
+        float n1[3], n2[3], w1[3], w2[3], w3[3];
+        finger_reach((const float (*)[3])J[f], to, n1, n2);
+        for (int k = 0; k < 3; k++)
+            n1[k] = J[f][1][k] + (n1[k] - J[f][1][k]) * on, n2[k] = J[f][2][k] + (n2[k] - J[f][2][k]) * on;
+        xf(G, n1, w1);
+        xf(G, n2, w2);
+        xf(G, to, w3);
+        const int b = 33 + 6 * f;
+        bone_to(M[b], W[f][0], W[f][1], W[f][0], w1);
+        bone_to(M[b + 1], W[f][1], W[f][2], w1, w2);
+        bone_to(M[b + 2], W[f][2], W[f][3], w2, w3);
+    }
+    // the thumb, whole, turned about its root till its pad's on the back (and the joint before it no deeper)
+    {
+        const float * r = J[4][0], * tip = J[4][3], pad = 0.85f * m->dig_r[4];
+        float d[3] = {tip[0] - r[0], tip[1] - r[1], tip[2] - r[2]}, more = 0;
+        const float D = sqrtf(dot3(d, d)), flat = sqrtf(d[0] * d[0] + d[1] * d[1]);
+        for (int it = 0; it < 2 && flat > 1e-4f; it++) {
+            float dn = neck_at(m, NECK_BACK, tip[0]) - pad + r[2] - more;            // (out of the front from its root)
+            dn = dn > 0.8f * D ? 0.8f * D : dn < -0.8f * D ? -0.8f * D : dn;
+            const float k = sqrtf(D * D - dn * dn) / flat, to[3] = {r[0] + d[0] * k, r[1] + d[1] * k, r[2] - dn};
+            float mid[3], R[9], wt[3];
+            const float want[3] = {tip[0] + (to[0] - tip[0]) * on, tip[1] + (to[1] - tip[1]) * on, tip[2] + (to[2] - tip[2]) * on};
+            xf(G, want, wt);
+            const float u[3] = {W[4][3][0] - W[4][0][0], W[4][3][1] - W[4][0][1], W[4][3][2] - W[4][0][2]}, v[3] = {wt[0] - W[4][0][0], wt[1] - W[4][0][1], wt[2] - W[4][0][2]};
+            turn_between(u, v, R);
+            for (int c = 0; c < 3; c++) {
+                const float * a = W[4][2], * o = W[4][0];
+                mid[c] = o[c] + R[c * 3] * (a[0] - o[0]) + R[c * 3 + 1] * (a[1] - o[1]) + R[c * 3 + 2] * (a[2] - o[2]);
+            }
+            float g[3];
+            xf(inv, mid, g);
+            const float deep = -g[2] - (neck_at(m, NECK_BACK, g[0]) - pad);
+            if (it == 0 && deep > 0.001f) {
+                more = deep * 1.6f;
+                continue;
+            }
+            for (int b = 57; b < 60; b++)
+                arm_move(M[b], R, W[4][0], W[4][0]);
+            break;
+        }
+    }
+}
+
+// tests: the fret hand's joints and tips against the neck, pose by pose (cm: across it, 0 to its width, and out from its face, below 0 inside it)
+static void fret_log(Band3D * m, const Band3DDraw * d, float (*M)[12], const char * when)
+{
+    if (!m->neck_ok)
+        neck_measure(m);
+    if (!m->dig_ok)
+        fret_joints(m);
+    if (m->neck_ok < 0 || m->dig_ok < 0)
+        return;
+    char ln[900];
+    int o = snprintf(ln, sizeof(ln), "%s %s t%.3f |", when, m->name, d->stamp);
+    for (int f = 0; f < 5; f++)
+        for (int i = 0; i < 4; i++) {
+            float p[3], P[12] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0}, q[12];
+            xf(M[33 + 6 * f + (i > 2 ? 2 : i)], m->dig_j[f][i], p);
+            P[3] = p[0], P[7] = p[1], P[11] = p[2];
+            if (!rel34(M[GUITAR_BODY], P, q))
+                return;
+            // (across: -1 one edge, 1 the other; out: above the face, and past the back)
+            const float x = q[3], n = -q[11];
+            o += snprintf(ln + o, sizeof(ln) - (size_t)o, " %.2f,%.1f,%.1f%s", (q[7] - neck_at(m, NECK_MID, x)) / neck_at(m, NECK_HALF, x), (n - neck_at(m, NECK_FACE, x)) * 100, (n - neck_at(m, NECK_BACK, x)) * 100, i == 3 ? " /" : "");
+        }
+    fprintf(stderr, "%s\n", ln);
+}
+
+static float mat_size(const float * M)
+{
+    return cbrtf(fabsf(M[0] * (M[5] * M[10] - M[6] * M[9]) - M[1] * (M[4] * M[10] - M[6] * M[8]) + M[2] * (M[4] * M[9] - M[5] * M[8])));
+}
+
+// a hand on the way from one place to another: between the two, its axes made square again
+static void hand_between(const float P[12], const float Q[12], const float w[3], float k, float o[12])
+{
+    float a[3], b[3], c[3][3];
+    xf(P, w, a);
+    xf(Q, w, b);
+    const float sp = mat_size(P), sq = mat_size(Q), sc = sp + (sq - sp) * k;
+    for (int i = 0; i < 3; i++)
+        for (int r = 0; r < 3; r++)
+            c[i][r] = P[r * 4 + i] / fmaxf(sp, 1e-6f) * (1 - k) + Q[r * 4 + i] / fmaxf(sq, 1e-6f) * k;
+    unit3(c[0]);
+    const float d = dot3(c[1], c[0]);
+    for (int r = 0; r < 3; r++)
+        c[1][r] -= d * c[0][r];
+    unit3(c[1]);
+    cross3(c[0], c[1], c[2]);
+    for (int r = 0; r < 3; r++) {
+        for (int i = 0; i < 3; i++)
+            o[r * 4 + i] = c[i][r] * sc;
+        o[r * 4 + 3] = a[r] + (b[r] - a[r]) * k - (o[r * 4] * w[0] + o[r * 4 + 1] * w[1] + o[r * 4 + 2] * w[2]);
+    }
+}
+
+static void drum_sticks(Band3D * m, const Band3DDraw * d, float (*M)[12])
+{
+    if (!m->kit_ok)
+        kit_hands(m);
+    if (m->kit_ok < 0)
+        return;
+    StickArm A[2];
+    float lean[3] = {0};
+    for (int h = 0; h < 2; h++) {
+        const Band3DStick * s = &d->stick[h];
+        const KitPiece * p = &kit_piece[s->from], * q = &kit_piece[s->to];
+        const float k = s->go;
+        static const int8_t cymbal[KIT_PIECES] = {[KIT_SNARE] = -1, [KIT_HAT] = 0, [KIT_TOM1] = -1, [KIT_TOM2] = -1, [KIT_FLOOR] = -1,
+                                                  [KIT_RIDE] = 1, [KIT_CRASH_R] = 2, [KIT_CRASH_L] = 3, [KIT_READY] = -1};
+        const int c0 = cymbal[s->from], c1 = cymbal[s->to];
+        const float (*j)[3] = h ? (const float (*)[3])m->rarm_j : (const float (*)[3])m->arm_j;
+        const int bi = h ? RARM_BICEP : ARM_BICEP;
+        float far_ = 0, e[3], w[3], e2[3];
+        for (int c = 0; c < 3; c++) {
+            const float g = q->at[h][c] - p->at[h][c];
+            A[h].t[c] = p->at[h][c] + g * k;
+            far_ += g * g;
+        }
+        A[h].t[1] += 4 * k * (1 - k) * 0.22f * sqrtf(far_);         // (over whatever's between)
+        A[h].t[1] -= 0.17f * ((c0 >= 0 ? sinf(d->cymbal[c0]) * (1 - k) : 0) + (c1 >= 0 ? sinf(d->cymbal[c1]) * k : 0));     // (a cymbal still swinging)
+        A[h].dev = p->dev + (q->dev - p->dev) * k, A[h].ext = p->ext + (q->ext - p->ext) * k, A[h].roll = p->roll + (q->roll - p->roll) * k;
+        A[h].out = p->out + (q->out - p->out) * k, A[h].down = p->down + (q->down - p->down) * k, A[h].lift = s->lift;
+        xf(M[bi], j[0], A[h].S);
+        xf(M[bi], j[1], e);
+        xf(M[bi + 1], j[1], e2);
+        xf(M[bi + 1], j[2], w);
+        A[h].a = sqrtf((e[0] - A[h].S[0]) * (e[0] - A[h].S[0]) + (e[1] - A[h].S[1]) * (e[1] - A[h].S[1]) + (e[2] - A[h].S[2]) * (e[2] - A[h].S[2]));
+        A[h].b = sqrtf((w[0] - e2[0]) * (w[0] - e2[0]) + (w[1] - e2[1]) * (w[1] - e2[1]) + (w[2] - e2[2]) * (w[2] - e2[2]));
+        A[h].sc = mat_size(M[bi + 2]);
+        // out of an easy reach: the body goes with it
+        float u[3] = {A[h].t[0] - A[h].S[0], A[h].t[1] - A[h].S[1], A[h].t[2] - A[h].S[2]};
+        const float D = unit3(u), over = D - 0.93f * stick_reach(m, h, &A[h]);
+        for (int c = 0; c < 3 && over > 0; c++)
+            lean[c] += u[c] * over;
+    }
+    const float ll = sqrtf(dot3(lean, lean));
+    if (ll > 1e-4f) {
+        // a turn about the hips that takes the shoulders that way, 18 cm at most
+        float hip[3], r[3], ax[3], R[9];
+        xf(M[1], m->bcen[1], hip);
+        const float go = fminf(ll, 0.18f) / ll * d->sticks;
+        for (int c = 0; c < 3; c++)
+            r[c] = (A[0].S[c] + A[1].S[c]) / 2 - hip[c], lean[c] *= go;
+        cross3(r, lean, ax);
+        const float an = unit3(ax) / fmaxf(dot3(r, r), 1e-3f), cs = cosf(an), sn = sinf(an), o = 1 - cs;
+        const float T[9] = {cs + ax[0] * ax[0] * o, ax[0] * ax[1] * o - ax[2] * sn, ax[0] * ax[2] * o + ax[1] * sn,
+                            ax[1] * ax[0] * o + ax[2] * sn, cs + ax[1] * ax[1] * o, ax[1] * ax[2] * o - ax[0] * sn,
+                            ax[2] * ax[0] * o - ax[1] * sn, ax[2] * ax[1] * o + ax[0] * sn, cs + ax[2] * ax[2] * o};
+        memcpy(R, T, sizeof(R));
+        for (int b = 2; b < 128; b++) {
+            const int k = wt_bone_kind(b);
+            if (k != ROCK_LEGS && k != ROCK_FEET)
+                arm_move(M[b], R, hip, hip);
+        }
+        for (int h = 0; h < 2; h++)
+            xf(M[h ? RARM_BICEP : ARM_BICEP], h ? m->rarm_j[0] : m->arm_j[0], A[h].S);
+    }
+    for (int h = 0; h < 2; h++) {
+        const float (*j)[3] = h ? (const float (*)[3])m->rarm_j : (const float (*)[3])m->arm_j;
+        const int bi = h ? RARM_BICEP : ARM_BICEP, pa = bi + 2;
+        float E[3], H[12], D[12], up[12];
+        stick_solve(m, h, &A[h], E, H);
+        if (d->sticks < 1) {
+            float own[3], mix[12];
+            xf(M[bi + 1], j[1], own);
+            hand_between(M[pa], H, j[2], d->sticks, mix);
+            memcpy(H, mix, sizeof(H));
+            for (int c = 0; c < 3; c++)
+                E[c] = own[c] + (E[c] - own[c]) * d->sticks;
+        }
+        ArmIK ik;
+        memcpy(up, M[bi], sizeof(up));
+        if (!mat_carry(H, M[pa], D) || !arm_ik(j, M[bi], M[bi + 1], H, up, &ik, E))
+            continue;
+        arm_ik_move(M[bi], &ik, 0);
+        arm_ik_move(M[bi + 1], &ik, 1);
+        // the hand, its fingers and its stick, held as they are
+        for (int i = -2; i < 15; i++) {
+            const int b = i == -2 ? pa : i == -1 ? 112 + h : (h ? 36 : 33) + i / 3 * 6 + i % 3;
+            float was[12];
+            memcpy(was, M[b], sizeof(was));
+            mat_mul34(D, was, M[b]);
+            arm_ik_move(M[b], &ik, 2);
+        }
+#ifndef __vita__
+        static int log = -1;
+        if (log < 0)
+            log = getenv("GHV_STICKLOG") != NULL;
+        if (log) {
+            const float * w = j[2];
+            float tip[3], q[3], tw[3];
+            for (int c = 0; c < 3; c++)
+                q[c] = w[c] + m->kit_ax[h][0][c] * m->kit_tip[h][0] + m->kit_ax[h][1][c] * m->kit_tip[h][1] + m->kit_ax[h][2][c] * m->kit_tip[h][2];
+            xf(M[pa], q, tip);
+            xf(M[pa], w, tw);
+            fprintf(stderr, "stick %s %c t%.4f %d>%d go %.2f lift %.2f tip %.3f %.3f %.3f of %.3f %.3f %.3f wrist %.3f %.3f %.3f elbow %.3f %.3f %.3f shoulder %.3f %.3f %.3f lean %.3f w %.2f\n", m->name, h ? 'R' : 'L',
+                    d->stamp, d->stick[h].from, d->stick[h].to, d->stick[h].go, d->stick[h].lift, tip[0], tip[1], tip[2], A[h].t[0], A[h].t[1], A[h].t[2], tw[0], tw[1], tw[2],
+                    ik.e1[0], ik.e1[1], ik.e1[2], ik.shoulder[0], ik.shoulder[1], ik.shoulder[2], ll, d->sticks);
+        }
+#endif
+    }
+}
+
 static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch * sc)
 {
     m->pose_t = d->stamp;
@@ -5536,7 +6232,7 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
 #else
         nofingfit = 0;
 #endif
-        if (!nofingfit && gbn >= 0 && !layered[gbn] && layered[m->palm] && m->nfing == 15 && m->fing_pose) {
+        if (!nofingfit && gbn >= 0 && !layered[gbn] && layered[m->palm] && m->nfing == 15 && m->fing_pose && !fret_fits(m)) {
             if (!m->gtr_ok)
                 gtr_geom(m);
             if (m->gtr_ok > 0) {
@@ -5719,7 +6415,7 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
     // put back on the moved arm after all posing (helpers_follow)
     float hrel[8][12];
     bool hrel_ok = false;
-    if (m->nbones == 128) {
+    if (m->nbones == 128 || d->sticks > 0) {
         hrel_ok = true;
         for (int i = 0; i < 8; i++) {
             int h = helper_pair[i][0], sb = helper_pair[i][1];
@@ -6652,6 +7348,30 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
                 }
             }
     }
+    if (d->sticks > 0)
+        drum_sticks(m, d, M);
+    if (m->cymbals)
+        cymbals_swing(d, M);
+    if (m->nfing == 15 && m->lbones > 0 && (hd->ga >= 0 || hd->fingers) && !nolayer && fret_fits(m))
+        fret_fit(m, M);
+#ifndef __vita__
+    if (m->nbones == 128 && m->nfing == 15 && getenv("GHV_FRETLOG"))
+        fret_log(m, d, M, "fret");
+#endif
+#ifndef __vita__
+    if (m->nbones > 128 && getenv("GHV_TIPLOG")) {      // tests: where the drummer's sticks are, whoever moves them
+        if (!m->kit_ok)
+            kit_hands(m);
+        for (int h = 0; h < 2 && m->kit_ok > 0; h++) {
+            const float * w = h ? m->rarm_j[2] : m->arm_j[2];
+            float q[3], tip[3];
+            for (int c = 0; c < 3; c++)
+                q[c] = w[c] + m->kit_ax[h][0][c] * m->kit_tip[h][0] + m->kit_ax[h][1][c] * m->kit_tip[h][1] + m->kit_ax[h][2][c] * m->kit_tip[h][2];
+            xf(M[h ? RARM_PALM : ARM_PALM], q, tip);
+            fprintf(stderr, "tip %s %c t%.4f %.3f %.3f %.3f live %d w %.2f\n", m->name, h ? 'R' : 'L', d->stamp, tip[0], tip[1], tip[2], d->live != NULL && d->fb == BAND3D_LIVE, d->sticks);
+        }
+    }
+#endif
     helpers_follow(m, M, hrel_ok ? (const float (*)[12])hrel : NULL);
     forearm_twist(m, M, d->stamp);
 #ifndef __vita__
@@ -6787,7 +7507,7 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
     }
     if (!nosimd && !(fl && !fl_bones)) {
         V4 (*T)[4] = sc->T;
-        for (int b = 0; b < m->nbones && b < 256; b++)
+        for (int b = 0; b < m->nbones + (m->cymbals ? 4 : 0) && b < 256; b++)
             for (int k = 0; k < 4; k++)
                 T[b][k] = (V4){M[b][k], M[b][4 + k], M[b][8 + k], 0};
         if (legs && !chk) {

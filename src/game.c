@@ -6344,6 +6344,299 @@ static int kit_pads(const Note * n)
     return f | (n->frets & 16);
 }
 
+// The drummer's hands, a stroke for every note of the song's drums (its hardest part, which is what's heard, whatever the player plays): dealt out to
+// the two of them once, as the song starts. The hi-hat's his left hand's and the ride his right's, so his arms never cross; the snare is the free
+// one's; a run quicker than a hand plays goes hand to hand
+typedef struct {
+    float t;
+    uint8_t hand, piece, hard;      // (hard: 100 a full stroke)
+} KitHit;
+static struct {
+    KitHit * hit;
+    int n, at[2];                   // each hand's next, looked for from here on
+    double t;                       // when they were last asked for
+    float w;                        // how much of his arms is these strokes
+} kit;
+
+static uint8_t drum_frets(const Note * n);
+
+static bool kit_off(void)
+{
+#ifdef __vita__
+    return false;
+#else
+    static int v = -1;
+    if (v < 0)
+        v = getenv("GHV_OLDDRUM") != NULL;      // tests: the loops' own hands, as before
+    return v;
+#endif
+}
+
+// how many notes of a lane there are within a second of the i-th, and the quickest two of them follow each other in
+static int kit_run(const Part * p, int i, int lane, double * quick)
+{
+    int n = 0, a = i;
+    double was = -1e9;
+    while (a > 0 && p->notes[i].time - p->notes[a - 1].time < 1000000)
+        a--;
+    *quick = 1e9;
+    for (; a < p->note_count && p->notes[a].time - p->notes[i].time < 1000000; a++)
+        if (p->notes[a].frets & lane) {
+            const double t = p->notes[a].time / 1e6;
+            *quick = fmin(*quick, t - was), was = t, n++;
+        }
+    return n;
+}
+
+// a way of playing the part as far as some note: what it's cost, and where and when each hand last landed
+typedef struct {
+    float cost, t[2];
+    uint8_t on[2];
+} KitWay;
+
+// what it costs a hand to land on a piece then: how fast it has to cross to it, a stroke too soon after its last, a piece that's the other hand's,
+// an arm across the other's
+static float kit_cost(const KitWay * w, int h, int piece, float t)
+{
+    // where each piece is (metres: across, up, away from him: band3d.c's kit_piece), and whose it is
+    static const float at[KIT_PIECES][3] = {[KIT_SNARE] = {-0.33f, 0.71f, 0.40f}, [KIT_HAT] = {-0.62f, 1.0f, 0.42f}, [KIT_TOM1] = {-0.25f, 0.89f, 0.69f},
+                                            [KIT_TOM2] = {0.16f, 0.89f, 0.67f}, [KIT_FLOOR] = {0.26f, 0.68f, 0.41f}, [KIT_RIDE] = {0.42f, 0.99f, 0.47f},
+                                            [KIT_CRASH_R] = {0.21f, 1.21f, 0.73f}, [KIT_CRASH_L] = {-0.46f, 1.18f, 0.72f}, [KIT_READY] = {-0.30f, 0.8f, 0.32f}};
+    static const float own[2][KIT_PIECES] = {{[KIT_TOM2] = 0.35f, [KIT_FLOOR] = 0.8f, [KIT_CRASH_R] = 1.5f, [KIT_RIDE] = 3},
+                                             {[KIT_SNARE] = 0.1f, [KIT_TOM1] = 0.25f, [KIT_HAT] = 0.9f, [KIT_CRASH_L] = 1.5f}};
+    const float * a = at[w->on[h]], * b = at[piece], dt = t - w->t[h];
+    const float d2 = (a[0] - b[0]) * (a[0] - b[0]) + (a[1] - b[1]) * (a[1] - b[1]) + (a[2] - b[2]) * (a[2] - b[2]), s = fmaxf(dt, 0.05f);
+    float c = own[h][piece] + fminf(8, 0.10f * d2 / (s * s)) + (dt < 0.09f ? 6 : dt < 0.13f ? 1.6f : dt < 0.18f ? 0.5f : 0);
+    const float across = b[0] - at[w->on[!h]][0];
+    if (t - w->t[!h] < 0.5f && (h ? across < -0.04f : across > 0.04f))
+        c += 1.6f;
+    return c;
+}
+
+static void kit_deal(void)
+{
+    enum { WAYS = 10, CHOICES = 4 };            // (the best few ways kept from note to note)
+    static const uint8_t hard[KIT_PIECES] = {[KIT_HAT] = 55, [KIT_CRASH_L] = 100, [KIT_SNARE] = 95, [KIT_TOM1] = 88,
+                                             [KIT_TOM2] = 88, [KIT_CRASH_R] = 100, [KIT_FLOOR] = 90, [KIT_RIDE] = 50};
+    typedef struct {
+        int8_t to[CHOICES][2];                  // what each hand lands on (-1: neither)
+        uint8_t n, from[WAYS], how[WAYS];
+        float t;
+    } Step;
+    free(kit.hit);
+    memset(&kit, 0, sizeof(kit));
+    const Part * p = NULL;
+    for (int d = 3; d >= 0 && !p; d--)
+        p = chart_part(G.chart, PART_DRUMS, d);
+    if (!p || !p->note_count)
+        return;
+    Step * step = malloc((size_t)p->note_count * sizeof(Step));
+    if (!step || !(kit.hit = malloc((size_t)p->note_count * 2 * sizeof(KitHit)))) {
+        free(step);
+        return;
+    }
+    bool plain = true, five = false;            // (no note says tom or cymbal; World Tour's five pads)
+    for (int i = 0; i < p->note_count; i++) {
+        plain &= (p->notes[i].flags & (NOTE_TOM_Y | NOTE_TOM_B | NOTE_TOM_G)) == 0;
+        five |= (drum_frets(&p->notes[i]) & 0x10) != 0;
+    }
+    KitWay way[WAYS] = {{0, {-9, -9}, {KIT_READY, KIT_READY}}};
+    int ways = 1, steps = 0;
+    for (int i = 0; i < p->note_count; i++) {
+        const Note * n = &p->notes[i];
+        const int f = drum_frets(n) & 0x1f;
+        double quick;
+        int on[5], k = 0;
+        bool rack = false, crash = false;       // (a rack tom or a crash of the two there are)
+        if (f & 1)
+            on[k++] = KIT_SNARE;
+        if (f & 2)
+            on[k++] = n->flags & NOTE_TOM_Y ? KIT_TOM1 : KIT_HAT;
+        if (f & 4) {
+            const bool tom = (n->flags & NOTE_TOM_B) || five || (plain && !(kit_run(p, i, 4, &quick) >= 4 && quick > 0.16));
+            rack = tom && plain;
+            on[k++] = tom ? KIT_TOM2 : KIT_RIDE;
+        }
+        if (f & 8) {
+            const int run = kit_run(p, i, 8, &quick);
+            on[k++] = n->flags & NOTE_TOM_G ? KIT_FLOOR : plain && !five && run >= 3 && quick < 0.22 ? KIT_FLOOR
+                      : five && run >= 4 && quick > 0.16 ? KIT_RIDE : KIT_CRASH_R;
+            crash = on[k - 1] == KIT_CRASH_R;
+        }
+        if (f & 16)
+            on[k++] = KIT_FLOOR;
+        if (!k)
+            continue;
+        // the ways this one can be played
+        Step * st = &step[steps];
+        int choices = 0;
+        st->t = (float)(n->time / 1e6);
+        if (k == 1) {
+            const int q = on[0];
+#define CHOICE(l, r) (st->to[choices][0] = (int8_t)(l), st->to[choices][1] = (int8_t)(r), choices++)
+            CHOICE(crash ? KIT_CRASH_L : rack ? KIT_TOM1 : q, -1);
+            CHOICE(-1, q);
+            if (rack)
+                CHOICE(-1, KIT_TOM1), CHOICE(KIT_TOM2, -1);
+        } else {
+            // two at once: the one further to his left is his left hand's (across: the hi-hat, the snare, a rack tom, a crash, the floor tom, the ride)
+            static const uint8_t place[KIT_PIECES] = {[KIT_HAT] = 0, [KIT_CRASH_L] = 1, [KIT_SNARE] = 2, [KIT_TOM1] = 3, [KIT_TOM2] = 4,
+                                                      [KIT_CRASH_R] = 5, [KIT_FLOOR] = 6, [KIT_RIDE] = 7};
+            int lo = on[0], hi = on[0];
+            for (int q = 1; q < k; q++) {
+                lo = place[on[q]] < place[lo] ? on[q] : lo;
+                hi = place[on[q]] > place[hi] ? on[q] : hi;
+            }
+            CHOICE(lo, hi);
+            if (crash && hi == KIT_CRASH_R && lo != KIT_HAT)
+                CHOICE(KIT_CRASH_L, lo);        // the crash on the other side
+            else if (crash && hi != KIT_CRASH_R)
+                CHOICE(KIT_CRASH_L, hi);
+#undef CHOICE
+        }
+        // each kept way with each of those; the best few go on
+        KitWay out[WAYS];
+        int kept = 0;
+        for (int w = 0; w < ways; w++)
+            for (int c = 0; c < choices; c++) {
+                KitWay x = way[w];
+                for (int h = 0; h < 2; h++)
+                    if (st->to[c][h] >= 0)
+                        x.cost += kit_cost(&way[w], h, st->to[c][h], st->t);
+                for (int h = 0; h < 2; h++)
+                    if (st->to[c][h] >= 0)
+                        x.on[h] = (uint8_t)st->to[c][h], x.t[h] = st->t;
+                int at = kept;
+                bool worse = false;
+                for (int o = 0; o < kept && !worse; o++)
+                    worse = out[o].on[0] == x.on[0] && out[o].on[1] == x.on[1] && out[o].t[0] == x.t[0] && out[o].t[1] == x.t[1] && out[o].cost <= x.cost;
+                if (worse || (kept == WAYS && x.cost >= out[WAYS - 1].cost))
+                    continue;
+                if (kept == WAYS)
+                    at = WAYS - 1;
+                else
+                    kept++;
+                for (; at > 0 && out[at - 1].cost > x.cost; at--)
+                    out[at] = out[at - 1], st->from[at] = st->from[at - 1], st->how[at] = st->how[at - 1];
+                out[at] = x, st->from[at] = (uint8_t)w, st->how[at] = (uint8_t)c;
+            }
+        memcpy(way, out, sizeof(way));
+        ways = kept;
+        for (int w = ways - 1; w >= 0; w--)
+            way[w].cost -= way[0].cost;         // (a long song's sum would lose its small change)
+        steps++;
+    }
+    // back from the end along the best of them, then the strokes in order
+    for (int i = steps - 1, w = 0; i >= 0; i--) {
+        const int how = step[i].how[w];
+        w = step[i].from[w];
+        step[i].n = (uint8_t)how;
+    }
+    float was = -9;
+    for (int i = 0; i < steps; i++) {
+        const int8_t * to = step[i].to[step[i].n];
+        for (int h = 0; h < 2; h++)
+            if (to[h] >= 0)
+                kit.hit[kit.n++] = (KitHit){step[i].t, (uint8_t)h, (uint8_t)to[h], (uint8_t)(hard[to[h]] * (step[i].t - was < 0.13f ? 0.7f : 1))};     // (lighter in a roll)
+        was = step[i].t;
+    }
+    free(step);
+#ifndef __vita__
+    if (getenv("GHV_KITLOG"))
+        for (int i = 0; i < kit.n; i++)
+            plat_log("kithit %.3f %c %d %d", kit.hit[i].t, kit.hit[i].hand ? 'R' : 'L', kit.hit[i].piece, kit.hit[i].hard);
+#endif
+}
+
+static float kit_ease(double x)
+{
+    const float v = x < 0 ? 0 : x > 1 ? 1 : (float)x;
+    return v * v * (3 - 2 * v);
+}
+
+// one hand between the stroke it made (t0, on p0) and the one it's to make (t1, on p1): off the head as the stick bounces, across to the next piece,
+// wound up as far as there's time for, and down onto it, fastest as it lands
+static void kit_stroke(Band3DStick * s, double now, double t0, int p0, float h0, double t1, int p1, float h1)
+{
+    const double since = now - t0, left = t1 - now, gap = t1 - t0;
+    const double down = fmin(0.08, fmax(0.04, 0.32 * gap));
+    s->from = p0, s->to = p1;
+    if (gap > 1.5) {
+        // nothing for a while: back over the snare meanwhile
+        const double back = fmin(0.7, gap * 0.4);
+        if (left > back + 0.1) {
+            s->to = KIT_READY;
+            s->go = kit_ease((since - 0.2) / 0.6);
+        } else {
+            s->from = KIT_READY;
+            s->go = kit_ease((back - left) / (back - down));
+        }
+    } else {
+        // (a quick one across the kit has all the time there is, down to the stroke's own end)
+        const double from = fmax(gap < 0.3 ? 0.015 : 0.04, gap - 0.5), to = gap - down * (gap < 0.3 ? 0.35 : 1);
+        s->go = p0 == p1 ? 1 : kit_ease((since - from) / fmax(to - from, 0.02));
+    }
+    const float top = h1 * fminf(1, 0.22f + 1.7f * (float)fmin(gap, 9)), rest = fminf(top, 0.3f * h0 + 0.05f);
+    if (left < down) {
+        const float x = (float)(left / down);
+        s->lift = x < 0 ? 0 : top * (1 - (1 - x) * (1 - x));
+    } else {
+        // (the bounce: up at once, slowing)
+        const float x = (float)fmin(1, since / fmin(0.12, 0.4 * gap)), up = kit_ease(1 - (left - down) / fmin(0.24, 0.5 * gap));
+        s->lift = since < 0.008 ? 0 : rest * (1 - (1 - x) * (1 - x)) + (top - rest) * up;
+    }
+}
+
+// his cymbals swinging from the strokes of the last few seconds (band3d.h's cymbal: the hi-hat, the ride, the right crash, the left): a crash goes
+// over and back a few times, a ride a little, the hi-hat shivers
+static void kit_ring(double now, float out[4])
+{
+    static const struct { int8_t of; float far_, fades, hz; } ring[KIT_PIECES] = {
+        [KIT_SNARE] = {-1, 0, 1, 0}, [KIT_HAT] = {0, 0.03f, 0.10f, 6}, [KIT_TOM1] = {-1, 0, 1, 0}, [KIT_TOM2] = {-1, 0, 1, 0}, [KIT_FLOOR] = {-1, 0, 1, 0},
+        [KIT_RIDE] = {1, 0.075f, 0.45f, 2.2f}, [KIT_CRASH_R] = {2, 0.27f, 0.75f, 1.5f}, [KIT_CRASH_L] = {3, 0.27f, 0.75f, 1.6f}, [KIT_READY] = {-1, 0, 1, 0}};
+    memset(out, 0, 4 * sizeof(float));
+    int i = kit.n ? (kit.at[0] < kit.at[1] ? kit.at[0] : kit.at[1]) : 0;
+    while (i < kit.n && kit.hit[i].t <= now)
+        i++;
+    for (i--; i >= 0 && now - kit.hit[i].t < 3; i--) {
+        const int p = kit.hit[i].piece, c = ring[p].of;
+        const float s = (float)(now - kit.hit[i].t);
+        if (c >= 0 && s < ring[p].fades * 4)
+            out[c] += ring[p].far_ * kit.hit[i].hard * 0.01f * expf(-s / ring[p].fades) * sinf(6.2831853f * ring[p].hz * s);
+    }
+    for (int c = 0; c < 4; c++)
+        out[c] = out[c] < -0.35f ? -0.35f : out[c] > 0.35f ? 0.35f : out[c];
+}
+
+// both his sticks now, and whether he's playing: by the song's notes, or with no drums charted keeping time on the hi-hat, the snare on two and four
+static bool kit_sticks(double beat, double beat_len, Band3DStick st[2])
+{
+    const double now = G.t + BAND_LEAD, never = 1e6;
+    if (!kit.n) {
+        const double b = beat + BAND_LEAD / beat_len, l = floor(b * 2) / 2, r = floor((b - 1) / 2) * 2 + 1;
+        kit_stroke(&st[0], b * beat_len, l * beat_len, KIT_HAT, 0.55f, (l + 0.5) * beat_len, KIT_HAT, fmod(l, 1) != 0 ? 0.65f : 0.45f);
+        kit_stroke(&st[1], b * beat_len, r * beat_len, KIT_SNARE, 0.95f, (r + 2) * beat_len, KIT_SNARE, 0.95f);
+        return true;
+    }
+    bool busy = false;
+    if (now < kit.t)
+        kit.at[0] = kit.at[1] = 0;              // (the song gone back)
+    kit.t = now;
+    for (int h = 0; h < 2; h++) {
+        int a = kit.at[h], b;
+        while (a < kit.n && (kit.hit[a].hand != h || kit.hit[a].t <= now))
+            a++;
+        kit.at[h] = a;
+        for (b = a - 1; b >= 0 && kit.hit[b].hand != h; b--)
+            ;
+        const KitHit * was = b >= 0 ? &kit.hit[b] : NULL, * next = a < kit.n ? &kit.hit[a] : NULL;
+        const double t0 = was ? was->t : now - never, t1 = next ? next->t : now + never;
+        kit_stroke(&st[h], now, t0, was ? was->piece : KIT_READY, was ? was->hard / 100.0f : 0.3f, t1, next ? next->piece : KIT_READY, next ? next->hard / 100.0f : 0.3f);
+        busy |= now - t0 < 1.5 * beat_len || t1 - now < 1.2 * beat_len;
+    }
+    return busy;
+}
+
 // the cell a member's on: the arm comes down to land on the next stroke, rebounds, and holds until the one after
 // guitars and bass (tools/band.py GROOVE, STRUMS): the body grooves through its 4-beat loop in 16 steps, locked to
 // the song's beat; each step has 3 frames of a strum (ready, struck, through) the chart drives. Between their parts
@@ -6465,7 +6758,8 @@ static int drum_groove(BandPart * b, double beat_len, bool whole)
             b->drum_groove = 0;
         // a fill - toms and crashes with the hi-hat and ride quiet - is played stroke by stroke on its notes: a loop
         // there swung at its own drums and held the sticks up over the bar's end (Hangar 18's fills: "not hitting")
-        if (tom + floor_tom + crash >= 2 && hh + ride <= 1 && !getenv_strokeold())
+        // (with his hands on the notes themselves, kit_sticks, the loop's only his body)
+        if (tom + floor_tom + crash >= 2 && hh + ride <= 1 && !getenv_strokeold() && kit_off())
             b->drum_groove = -1;
     } else if (other)
         b->drum_groove = -1;
@@ -7177,6 +7471,24 @@ static void draw_band(double beat)
             }
             if (r == 0)
                 bp->drum_last = f;
+            if (r == 0 && !kit_off()) {
+                // his arms: on every note, over whatever the loop has them do
+                static double was;
+                // (World Tour's captures of him too: the body's theirs, but their sticks went by the snare 17 cm off, the ride 32, the floor
+                // tom 63. Where the part's silent the capture has its arms: a stick twirled, a hand in the air)
+                const bool on = kit_sticks(beat, beat_len, d3.stick) && jump_f < 0 && (playing || perf) && G.t > -beat_len;
+                const float step = (float)fmin(fmax(G.t - was, 0), 0.1) / 0.35f;
+                was = G.t;
+                kit.w += on ? step : -step;
+                kit.w = kit.w < 0 ? 0 : kit.w > 1 ? 1 : kit.w;
+                d3.sticks = kit_ease(kit.w);
+                kit_ring(G.t + BAND_LEAD, d3.cymbal);
+#ifndef __vita__
+                if (getenv("GHV_KITLOG"))
+                    plat_log("kit t %.3f clock %.4f on %d (perf %d jump %d playing %d) w %.2f | L %d>%d %.2f lift %.2f | R %d>%d %.2f lift %.2f | loop %d", G.t, plat_now_us() / 1e6, on, perf, jump_f, playing, kit.w, d3.stick[0].from, d3.stick[0].to,
+                             d3.stick[0].go, d3.stick[0].lift, d3.stick[1].from, d3.stick[1].to, d3.stick[1].go, d3.stick[1].lift, groove);
+#endif
+            }
 #ifndef __vita__
             if (r == 0 && getenv("GHV_DRUMFLOG"))
                 plat_log("drumf %.3f f %d cell %d fa %d fb %d wb %.2f groove %d perf %d jump %d", G.t, f, bp->cell, d3.fa,
@@ -8075,6 +8387,8 @@ static void draw_band(double beat)
                 bp->anim_src = src;
                 bp->ease_until = G.t + 0.10;
                 bp->ease_keep = 0;
+                if (r == 0 && d3.sticks > 0.5f)         // (his strokes land whatever the body does: it can take its time)
+                    bp->ease_until = G.t + 0.35, bp->ease_keep = 0.86f;
             }
             d3.ease = G.t < bp->ease_until;
             d3.ease_keep = bp->ease_keep;
@@ -8756,6 +9070,7 @@ static void reset_play(void)
     if (getenv("GHV_BASSMIME") && G.band_part[3].part && G.band_part[3].part == G.band_part[2].part)
         G.band_part[3].part = NULL;
 #endif
+    kit_deal();
     shows_open(G.song);
     plan_moments(G.song);
     if (G.show[1][0]) {

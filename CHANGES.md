@@ -2,6 +2,17 @@
 
 Every change to the standalone game and to the port workspace is listed here, newest first.
 
+## 2026-12-23 — The drummer hits his drums; the fret hand holds the neck
+- The drummer's arms play the song's own part, a stroke for every note: his sticks went by the hi-hat 16 cm off, the ride 22 to 32, the toms 42, the floor tom 63, in the loops
+  and in World Tour's captures of whole songs alike. Now a stick's tip lands within 7 mm of its place on all 22 of them (0.0 cm at the middle). The part is dealt to the two hands once a
+  song (kit_deal: the best way of playing it, by how far and fast each hand has to go, whose piece it is and whose arm would cross the other), each stroke winds up as far as there's
+  time for, bounces and crosses to the next (kit_stroke), and the arm comes to it by its reach, forearm, hand and stick as one (drum_sticks). The body stays World Tour's; it leans
+  for a crash out of reach. With no drums charted: the hi-hat, the snare on two and four.
+- His cymbals are bones of their own and swing when they're hit: a crash goes over and back, the ride a little, the hi-hat shivers. No corner nor draw more.
+- The fret hand: fingers down on the strings, the ones not playing just over them, the thumb along the back of the neck. It was fitted to a neck read 12 cm wide and 8 deep (a horn of
+  the body with it; the true one is 5 by 2), which had the fingers 4 cm over the strings and the thumb out through the fretboard. The neck's measured by cutting across it now
+  (neck_measure), and each finger reaches from its own root (fret_fit).
+
 ## 2026-12-23 — The band stands in the place it's in; lightning that's lightning; even frames at 240
 - The band was lit by the show alone, a white spot as strong in a dark corner as under the rig, twice as bright as the room behind them in a close shot, and the coloured smoke
   was only behind them: they looked pasted on. Now what's round each of them says how much light there is and of what colour (venue3d_around: 96 corners of the walls, the boards
