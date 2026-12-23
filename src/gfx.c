@@ -794,6 +794,22 @@ static void alpha_mask_take(const uint8_t * px, int w, int h)
 }
 
 
+#ifdef __vita__
+// vitaGL's collector (its gxm.c): what's let go of waits four frames before it's freed, for the GPU to be done with it
+extern void drain_garbage_collector(void);
+#endif
+
+// All that's waiting to be freed, freed now. No frames go by while a song loads: the menus' stage, 60 MB of it, was still
+// there beside the song's own venue and band. Between frames
+void gfx_tidy(void)
+{
+    vbo_reap();
+#ifdef __vita__
+    glFinish();
+    drain_garbage_collector();
+#endif
+}
+
 // ------------------------------------------------------------------------------------------- the texture cache
 // The band's and the venues' pictures (TEX_COMPRESS) kept on the card ready for the GPU: DXT1 (opaque) / DXT5 (alpha),
 // every mip level, and the alpha mask the band asks for. The first load decodes the PNG and compresses it; every load
@@ -933,22 +949,6 @@ static uint8_t * dxt_level(const uint8_t * px, int w, int h, bool alpha, uint32_
         }
     *out_size = (uint32_t)((size_t)bw * bh * bs);
     return out;
-}
-
-#ifdef __vita__
-// vitaGL's collector (its gxm.c): what's let go of waits four frames before it's freed, for the GPU to be done with it
-extern void drain_garbage_collector(void);
-#endif
-
-// All that's waiting to be freed, freed now. No frames go by while a song loads: the menus' stage, 60 MB of it, was still
-// there beside the song's own venue and band. Between frames
-void gfx_tidy(void)
-{
-    vbo_reap();
-#ifdef __vita__
-    glFinish();
-    drain_garbage_collector();
-#endif
 }
 
 #ifdef __vita__

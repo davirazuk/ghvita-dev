@@ -45,7 +45,7 @@ static void * th_run(void * a)
     t.fn(t.arg);
     return NULL;
 }
-void plat_thread(const char * name, int (*fn)(void * arg), void * arg, int core)
+bool plat_thread(const char * name, int (*fn)(void * arg), void * arg, int core)
 {
     (void)name, (void)core;
     Th * t = malloc(sizeof(Th));
@@ -53,6 +53,7 @@ void plat_thread(const char * name, int (*fn)(void * arg), void * arg, int core)
     pthread_t id;
     pthread_create(&id, NULL, th_run, t);
     pthread_detach(id);
+    return true;
 }
 
 void dl_mkdirs(const char * path)

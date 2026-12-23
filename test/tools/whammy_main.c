@@ -11,7 +11,7 @@ bool dec_seek(Decoder * d, int64_t t) { (void)d; (void)t; return false; }
 int64_t dec_length(const Decoder * d) { (void)d; return 0; }
 int64_t plat_now_us(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec * 1000000ll + t.tv_nsec / 1000; }
 void plat_sleep_us(int us) { (void)us; }
-void plat_thread(const char * n, int (*fn)(void *), void * a, int core) { (void)n; (void)fn; (void)a; (void)core; }
+bool plat_thread(const char * n, int (*fn)(void *), void * a, int core) { (void)n; (void)fn; (void)a; (void)core; return true; }
 void plat_audio_start(void (*m)(int16_t *, int), void (*s)(int64_t, int64_t)) { (void)m; (void)s; }
 void plat_log(const char * f, ...) { (void)f; }
 

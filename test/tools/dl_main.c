@@ -29,11 +29,12 @@ int64_t plat_now_us(void)
     return (int64_t)t.tv_sec * 1000000 + t.tv_nsec / 1000;
 }
 bool audio_song_active(void) { return false; }
-void plat_thread(const char * name, int (*fn)(void * arg), void * arg, int core)
+bool plat_thread(const char * name, int (*fn)(void * arg), void * arg, int core)
 {
     pthread_t t;
     pthread_create(&t, NULL, (void * (*)(void *))fn, arg);
     pthread_detach(t);
+    return true;
 }
 void plat_log(const char * fmt, ...)
 {
