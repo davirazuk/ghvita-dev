@@ -3216,7 +3216,7 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
 ## 2026-12-22 (night, 2): THE USER'S LIST ("dont forget anything, dont leave anything undone, make sure of no mistakes")
 "continue all visuals all models all effects every hud everything improve it all and performance e tente arrumar o travamento de primeira",
 "camera too, and tons of models still bad", "animacoes tbm". In order, ticked when looked at, fixed and tested:
-- [x] 1 the Vita's crash/freeze (four causes; on the emulated Vita: the user's own still has to say)  - [ ] 2 models (every rocker, close)  - [ ] 3 animations  - [ ] 4 camera  - [ ] 5 light and effects
+- [x] 1 the Vita's crash/freeze (four causes; on the emulated Vita: the user's own still has to say)  - [x] 2 models (every rocker, close: their colours were never read)  - [ ] 3 animations  - [ ] 4 camera  - [ ] 5 light and effects
 - [ ] 6 HUD (every one, every mode)  - [ ] 7 visuals on the Vita itself (its photographed stage is blurred)  - [ ] 8 performance
 - THE EMULATED VITA: tools/vita_emu.sh (setup, build, run). Vita3K runs the whole game. The SDK, the emulator and a card are in
   ~/.cache/ssd-tmp/vita on the user's PC. Its Vulkan on NVIDIA gives black pictures: VK_LOADER_DRIVERS_SELECT=*intel*. Vita-only code can be
@@ -3225,3 +3225,21 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
   swaps (drain_garbage_collector); past its pools it eats newlib's heap before draining. newlib: no stdio locks, 256 thread slots, never freed
   unless vitasdk_delete_thread_reent. The user's card: extended memory (ATTRIBUTE2 12): 96 + 200 + 26 MB for pictures.
 - Memory refused on purpose (PC): scratch mc/memcap.c, linked with --wrap=malloc,calloc,realloc,free: GHV_MEMFAIL=N (one in N), GHV_MEMFROM=s.
+
+## 2026-12-22 (night, 3): the rockers' materials (item 2, "tons of models still bad")
+
+- THE DISC'S SHADERS CAN BE READ. DATA/FXFILES/MaterialLibrary.bin.xen holds every shader with its constants' names and its Xenos microcode; a 90-line
+  disassembler gave SkinShader's and HairShader's exact formulas. SkinShader's rows: 0 MaterialColor, 1 TransitionColor, 2 DarkColor, 3 width, 4 position,
+  5 bumpiness, 6 specular power, 7 specular colour, 8 EdgeColor, 9 EdgePower, 10 EdgeAmount (with an environment map 8-10 are its, the edge 11-13).
+  Colour = picture x MaterialColor; light x (white where N.L > position, Dark below, Transition where it turns, smoothstep over width); towards the
+  outline the colour goes to EdgeColor. Pass1 shaders lay a second picture over (tattoos, prints): NOT done, it needs pictures we don't ship.
+- src/band_mats.inc is made by tools/wt_mats.py (its head says how) from `GHV_MATDUMP=1 GHV_SHINEFIRST=1 GHV_DISC_ZONES=none ghvdisc DATA ISO`: 98 models x
+  parts -> record, corner count, picture mending | category << 8. RE-RUN IT whenever assets/disc/band3d is baked again (it refuses a model that differs).
+- NO NEW ART WENT INTO THE REPO (it's public, rule 4): numbers only. Don't re-bake pictures for this; mend them at load (gfx_load_mend).
+- Skin tone: chosen_materials.skin in the preset, onto the six materials in CAS_Body's list (TONED in wt_mats.py). Colour table: color_lookup_table's
+  diffuse / transition / dark / edge.
+- The official photographs of 21 rockers are in cas_ui.pak (photo_<name>, 64 x 64): the ground truth for colours. Look at them on the user's PC only.
+- The viewer: GHV_MODELS="vocalist_ozzy,custom" GHV_MODELVIEWS="yaw up ppm [anchor]" (anchor 0 head, 1 chest, 2 pelvis: centred on it), 12 frames a view.
+  GHV_NOMAT=1 the pictures alone, GHV_MATGAIN the painted parts' exposure (1.24).
+- tools/check_ports.sh before every push: Windows, Android and the web leave out Linux-only blocks.
+- Bug kept in mind: band3d_placed didn't turn x as camera() draws it (tests only used it).

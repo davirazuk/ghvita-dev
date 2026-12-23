@@ -33,6 +33,19 @@ typedef struct {
     uint8_t j[4], w[4];         // two bones and their weights; w[3] the vertex's own alpha
 } B3Vert;
 
+// World Tour's own material for a part (tools/wt_mats.py): its pictures are half of what it's painted with - a white
+// blouse is purple by its material's colour, skin goes warm in the shade by its material's ramp. As the disc's
+// SkinShader has it: the picture times f, the light times a ramp (white on the lit side, tr where it turns, dk past
+// it), and towards the outline the picture times eg instead
+#include "band_mats.inc"
+typedef struct {
+    float f[3], tr[3], dk[3], eg[3];
+    float pos, iw;              // where the light turns (N.L) and one over how softly
+    float n1, ea, eb;           // the outline: how square on it's still the picture's own colour, and the curve to it
+    float sp;                   // its shine
+    uint8_t kind;               // 0 none (as its picture is), 1 cloth, 2 skin, 3 hair, 4 an instrument
+} PartMat;
+
 typedef struct {
     Tex * tex;
     int vc, tc;
@@ -49,6 +62,7 @@ typedef struct {
     unsigned vb_sidx;
     bool skin_edge;             // (its triangles go only where covered to their corners)
     bool skin;                  // a World Tour body's bare skin (its picture "wt_?<rocker>_00"), under the clothes
+    PartMat mat;                // what World Tour paints it with, put on as it's lit
 } B3Part;
 
 
@@ -241,7 +255,7 @@ static void * read_all(const char * path, long * size)
 
 // the hair dye and the instrument's colour (degrees) for the model being loaded, and the textures of its own that are
 // all hair, or all instrument (from the atlas's .hair and .inst "all" lines, read by band3d_load)
-static int load_dye, load_inst;
+static int load_dye, load_inst, load_hue;
 static char load_name[24];      // tests (GHV_BAND_HIDE): the model being read
 static char alone_hair[8][40], alone_inst[8][40];
 static int alone_n, alone_in;
@@ -904,6 +918,120 @@ static int wt_places(const B3Part * p, const char * tex, int kind, int * rects, 
     return n;
 }
 
+// the material's numbers as pose_part4 wants them
+static void mat_set(PartMat * m, const uint8_t * r)
+{
+    memset(m, 0, sizeof(*m));
+    bool own = true;            // (nothing in it but the picture as it is: lit as before)
+    for (int k = 0; k < 3; k++) {
+        m->f[k] = r[k] / 127.5f, m->tr[k] = r[3 + k] / 255.0f, m->dk[k] = r[6 + k] / 255.0f, m->eg[k] = r[9 + k] / 127.5f;
+        own &= r[k] >= 126 && r[k] <= 129 && r[3 + k] > 252 && r[6 + k] > 252;
+    }
+    if (r[17] == 4 && own)
+        return;
+    if (r[17] != 4) {
+        // (World Tour's lamps go past white and its shine maps add to it: the same colours under this light alone came
+        // out a stop down, and a dark-clothed band went into a dark stage)
+        float gain = 1.24f;
+#ifndef __vita__
+        if (getenv("GHV_MATGAIN"))
+            gain = (float)atof(getenv("GHV_MATGAIN"));
+#endif
+        for (int k = 0; k < 3; k++)
+            m->f[k] *= gain, m->eg[k] *= gain;
+    }
+    m->pos = r[12] / 100.0f;
+    m->iw = 100.0f / (r[13] ? r[13] : 1);
+    // the outline, as the shader has it: smoothstep(1.797 (0.592 (n.v)^p + 0.083)), its power by a curve through three
+    // of its places (no pow per corner)
+    float p = r[14] > 2 ? r[14] / 50.0f : 0.04f, h = powf(0.5f, p);
+    m->n1 = 1 / powf(0.7998f, 1 / p);
+    m->eb = 0.851f * (2 - 4 * h);
+    m->ea = 0.851f - m->eb;
+    // (no shine map here to say where: about what one lets through)
+    m->sp = r[15] / 200.0f * (r[17] == 2 ? 0.45f : r[17] == 3 ? 0.8f : 0.7f);
+    m->kind = r[17];
+}
+
+// the part's material by the model's name and its place in it, when it has as many corners as the disc's (vc 0: the far
+// body, fewer). None: a model of another make. Back: the number of its picture's mending (wt_pic, from 1; 0 none), and
+// above it (<< 8) what of a rocker it is (a ROCK_ kind from 1; 0 not known: by its bones)
+static int mat_find(const char * name, int part, int vc, PartMat * m)
+{
+    memset(m, 0, sizeof(*m));
+#ifndef __vita__
+    if (getenv("GHV_NOMAT"))
+        return 0;               // tests: the pictures alone, as before
+#endif
+    size_t n = strcspn(name, "~");
+    for (size_t i = 0; i < sizeof(wt_mat_model) / sizeof(wt_mat_model[0]); i++) {
+        if (strncmp(wt_mat_model[i].name, name, n) || wt_mat_model[i].name[n] || part >= wt_mat_model[i].n)
+            continue;
+        const uint16_t * p = wt_mat_part[wt_mat_model[i].first + part];
+        if (vc && vc != p[1])
+            return 0;
+        if (p[0])
+            mat_set(m, wt_mat_rec[p[0] - 1]);
+        return p[2];
+    }
+    return 0;
+}
+
+static void mat_mend(int pic)
+{
+    pic &= 255;
+    if (pic > 0)
+        gfx_load_mend(wt_pic[pic - 1].mean, wt_pic_region + wt_pic[pic - 1].first, wt_pic[pic - 1].n);
+    else
+        gfx_load_mend(NULL, NULL, 0);
+}
+
+// and in the colours a player chose: the clothes turned round the wheel (degrees), a dyed hair's own dye instead
+static void mat_colour(PartMat * m, int degrees, bool dyed)
+{
+    if (m->kind == 3 && dyed) {
+        for (int k = 0; k < 3; k++)
+            m->f[k] = m->eg[k] = 1;
+        return;
+    }
+    if (m->kind != 1 || !degrees)
+        return;
+    // (gfx.c's turn_hue: a rotation about the grey axis)
+    float a = (float)degrees * 3.14159265f / 180, c = cosf(a), s = sinf(a);
+    const float M[9] = {0.299f + 0.701f * c + 0.168f * s, 0.587f - 0.587f * c + 0.330f * s, 0.114f - 0.114f * c - 0.497f * s,
+                        0.299f - 0.299f * c - 0.328f * s, 0.587f + 0.413f * c + 0.035f * s, 0.114f - 0.114f * c + 0.292f * s,
+                        0.299f - 0.300f * c + 1.250f * s, 0.587f - 0.588f * c - 1.050f * s, 0.114f + 0.886f * c - 0.203f * s};
+    float * v[4] = {m->f, m->tr, m->dk, m->eg};
+    for (int i = 0; i < 4; i++) {
+        float o[3];
+        for (int k = 0; k < 3; k++)
+            o[k] = fmaxf(0, M[k * 3] * v[i][0] + M[k * 3 + 1] * v[i][1] + M[k * 3 + 2] * v[i][2]);
+        memcpy(v[i], o, sizeof(o));
+    }
+}
+
+// a created rocker's part, in the colours they were given (look_texture has put them on the picture)
+static void mat_look(PartMat * m, int kind, const int col[ROCK_KINDS])
+{
+    if (m->kind == 2) {
+        if (col[ROCK_HEAD] > 0)     // (a skin tone: the picture's in it already)
+            for (int k = 0; k < 3; k++)
+                m->f[k] = 1, m->eg[k] = fminf(m->eg[k], 1.2f);
+    } else if (m->kind == 3 || kind == ROCK_HAIR)
+        mat_colour(m, 0, col[ROCK_HAIR] > 0);
+    else if (kind != ROCK_HEAD && col[kind] >= 1 && col[kind] <= 8)
+        mat_colour(m, col[kind] * 40, false);
+    else if (kind != ROCK_HEAD && col[kind] >= 9 && m->kind == 1)
+        for (int k = 0; k < 2; k++) {
+            // (black, white: the cloth's own colour gone as the picture's is)
+            float * v = k ? m->eg : m->f, l = v[0] * 0.3f + v[1] * 0.59f + v[2] * 0.11f;
+            for (int c = 0; c < 3; c++) {
+                float q = v[c] * 0.15f + l * 0.85f;
+                v[c] = col[kind] == 9 ? fminf(q, 1) : 1 - (1 - fminf(q, 1)) * 0.28f;
+            }
+        }
+}
+
 static bool getenv_hairswing(void)
 {
 #ifndef __vita__
@@ -947,6 +1075,11 @@ static long read_parts(B3Mesh * mesh, int nparts, int nbones, const uint8_t * d,
             p->skin = false;    // tests: as before
 #endif
         p->skin_edge = p->skin && strstr(tex, "axel_01");
+        int mend = 0;
+        if (!strncmp(tex, "wt_", 3)) {
+            mend = mat_find(load_name, i, strchr(load_name, '~') ? 0 : p->vc, &p->mat);
+            mat_colour(&p->mat, load_hue, load_dye > 0);
+        }
         size_t vb = (size_t)p->vc * sizeof(B3Vert), ib = (size_t)p->tc * 6;
         if (p->vc <= 0 || p->vc > 65535 || p->tc <= 0 || at + (long)(vb + ib) > size)
             return -1;
@@ -991,6 +1124,8 @@ static long read_parts(B3Mesh * mesh, int nparts, int nbones, const uint8_t * d,
             snprintf(path, sizeof(path), "%s%s.png", model_tex, tex);
             uint8_t * cover = cover_mask(p, tex);
             gfx_load_cover(cover, COVER_N, COVER_N);
+            if (mend & 255)
+                mat_mend(mend);
 #ifndef __vita__
             if (getenv("GHV_COVERLOG") && load_name[0]) {
                 int nc = 0;
@@ -1011,6 +1146,7 @@ static long read_parts(B3Mesh * mesh, int nparts, int nbones, const uint8_t * d,
             }
             p->tex = st ? st->t : NULL;
             gfx_load_cover(NULL, 0, 0);
+            mat_mend(0);
             free(cover);
             if (st)
                 soft_triangles(p, st->amask, st->amw, st->amh, st->aw, st->ah);
@@ -1052,6 +1188,18 @@ static long read_parts(B3Mesh * mesh, int nparts, int nbones, const uint8_t * d,
         }
 #endif
         mesh->total_v += p->vc;
+    }
+    // World Tour's drum kits come with a pair of sticks of their own, left as they were made - on end on the floor behind
+    // every drummer (theirs are in their hands): the small part on the kit's bone that stands there goes
+    for (int i = 0; i < nparts && nbones == 129; i++) {
+        B3Part * p = &mesh->parts[i];
+        bool there = p->vc <= 400;
+        for (int k = 0; k < p->vc && there; k++) {
+            const B3Vert * v = &p->v[k];
+            there = v->j[0] == 128 && fabsf(v->p[0]) < 0.14f && v->p[1] > -0.02f && v->p[1] < 0.42f && v->p[2] > 0.46f && v->p[2] < 0.54f;
+        }
+        if (there)
+            p->tc = p->stc = 0;
     }
     cover_skin(mesh);
     return at;
@@ -1351,6 +1499,7 @@ Band3D * band3d_load(const char * name, int hue)
     load_inst = hue / 10000 % 9 * 40;
     load_dye = hue / 1000 % 10;
     hue %= 1000;
+    load_hue = hue;
     alone_n = alone_in = 0;
     read_alone(name, "_atlas");
     read_alone(name, "_far");
@@ -1590,6 +1739,8 @@ typedef struct {
     char dir[600];              // the folder its texture is in
     int vc, tc;
     bool wraps;
+    int mend;                   // its picture's mending, and what of a rocker it is (mat_find)
+    PartMat mat;
     B3Vert * v;
     uint16_t * idx;
 } RawPart;
@@ -1745,8 +1896,18 @@ static bool wt_kinds(const char * name, Kinds * k)
         for (int i = 0; i < n; i++) {
             k->tc[l][i] = rp[i].tc;
             k->kinds[l][i] = malloc((size_t)rp[i].tc + 1);
-            if (k->kinds[l][i])
+            if (k->kinds[l][i]) {
+                // what World Tour says it is: by the bones alone a jacket's hem was the trousers', and a mane's ends the
+                // shirt's they hang over (another's hair came along with his vest)
+                int is = rp[i].mend >> 8;
                 wt_part_kinds(rp[i].v, rp[i].vc, rp[i].idx, rp[i].tc, k->kinds[l][i]);
+                if (is >= 1 && is <= ROCK_KINDS)
+                    memset(k->kinds[l][i], is - 1, (size_t)rp[i].tc);
+                else if (rp[i].mat.kind == 3)       // (a talent's own hair, all one with them)
+                    for (int t = 0; t < rp[i].tc; t++)
+                        if (k->kinds[l][i][t] != ROCK_HEAD)
+                            k->kinds[l][i][t] = ROCK_HAIR;
+            }
             free(rp[i].v);
             free(rp[i].idx);
         }
@@ -1859,6 +2020,8 @@ static int read_raw(const char * name, int lod, RawPart * out, int max)
         int32_t c[3];
         memcpy(c, d + at + 32, 12);
         at += 44;
+        if (!strncmp(p->tex, "wt_", 3))
+            p->mend = mat_find(name, i, lod ? 0 : c[0], &p->mat);
         size_t vb = (size_t)c[0] * sizeof(B3Vert), ib = (size_t)c[1] * 6;
         if (c[0] <= 0 || c[0] > 65535 || c[1] <= 0 || at + (long)(vb + ib) > size)
             break;
@@ -1911,15 +2074,23 @@ static void aff_mul(const float a[12], const float b[12], float o[12])
 
 // a part's picture: the stretch of its texture its triangles use, on a canvas a power of two each way (for mipmaps),
 // in the kind's colours; its texture places moved onto it. Its texture whole when it wraps
-static Tex * look_texture(const RawPart * rp, B3Vert * v, int vc, int kind, const int col[ROCK_KINDS], bool mip,
+// (part: which of its triangles are opaque all over, once its texture places are the canvas's)
+static Tex * look_texture(const RawPart * rp, B3Part * part, int kind, const int col[ROCK_KINDS], bool mip,
                           uint8_t ** px_cache, int * cw, int * ch)
 {
+    B3Vert * v = part->v;
+    const int vc = part->vc;
     char path[512];
     if (!*px_cache) {
         snprintf(path, sizeof(path), "%s%s.png", rp->dir[0] ? rp->dir : model_tex, rp->tex);
         *px_cache = gfx_load_pixels(path, cw, ch);
         if (!*px_cache)
             return NULL;
+        if (rp->mend & 255) {
+            mat_mend(rp->mend);
+            gfx_mend(*px_cache, *cw, *ch);
+            mat_mend(0);
+        }
     }
     int W = *cw, H = *ch, x0 = 0, y0 = 0, x1 = W, y1 = H;
     if (!rp->wraps) {
@@ -1967,12 +2138,16 @@ static Tex * look_texture(const RawPart * rp, B3Vert * v, int vc, int kind, cons
     if (kind != ROCK_HAIR && kind != ROCK_INST)
         gfx_recolour(out, pw, ph, RECOLOUR_SKIN, col[ROCK_HEAD]);
     Tex * t = tex_rgba(out, pw, ph, (mip ? TEX_MIPMAP : 0) | (rp->wraps ? TEX_REPEAT : 0));
-    free(out);
     if (!rp->wraps)
         for (int k = 0; k < vc; k++) {
             v[k].uv[0] = (v[k].uv[0] * W - x0) / pw;
             v[k].uv[1] = (v[k].uv[1] * H - y0) / ph;
         }
+    int mw = 0, mh = 0;
+    uint8_t * mask = gfx_alpha_mask(out, pw, ph, &mw, &mh);
+    soft_triangles(part, mask, mw, mh, pw, ph);
+    free(mask);
+    free(out);
     return t;
 }
 
@@ -2131,7 +2306,13 @@ Band3D * band3d_load_look(const char * moves, const char part[ROCK_KINDS][16], c
                     free(remap);
                     q->vc = vc;
                     q->tc = tc;
-                    q->tex = p->tex[0] ? look_texture(p, q->v, vc, kind, col, lod == 0, &px, &pw, &ph) : NULL;
+                    q->tex = p->tex[0] ? look_texture(p, q, kind, col, lod == 0, &px, &pw, &ph) : NULL;
+                    q->mat = p->mat;
+                    mat_look(&q->mat, kind, col);
+                    // World Tour's bare bodies under the clothes, as read_parts knows them (cover_skin, below)
+                    size_t tl = strlen(p->tex);
+                    q->skin = !strncmp(p->tex, "wt_", 3) && tl > 6 && (strstr(p->tex, "casey_00") || strstr(p->tex, "axel_00") || strstr(p->tex, "axel_01"));
+                    q->skin_edge = q->skin && strstr(p->tex, "axel_01");
                     q->uv = malloc((size_t)vc * 8);
                     if (q->uv)
                         for (int i = 0; i < vc; i++) {
@@ -2159,6 +2340,8 @@ Band3D * band3d_load_look(const char * moves, const char part[ROCK_KINDS][16], c
         if (any) {
             free_mesh(&m->lod[lod]);
             m->lod[lod] = out;
+            // (the skin under somebody else's trousers came through them)
+            cover_skin(&m->lod[lod]);
             if (lod == 0)
                 strings_join(&m->lod[0]);
         } else {
@@ -2166,6 +2349,18 @@ Band3D * band3d_load_look(const char * moves, const char part[ROCK_KINDS][16], c
             if (lod == 1)
                 free_mesh(&m->lod[1]);  // (no far body of these parts: the whole one always)
         }
+    }
+    // (one skin on all of them: the arms that come with a top were in its owner's)
+    {
+        PartMat skin = {0};
+        const char * hs = part[ROCK_HEAD][0] && band3d_has_kinds(part[ROCK_HEAD]) ? part[ROCK_HEAD] : moves;
+        for (int i = 0; i < 24 && skin.kind != 2; i++)
+            mat_find(hs, i, 0, &skin);
+        mat_look(&skin, ROCK_HEAD, col);
+        for (int l = 0; l < 2 && skin.kind == 2; l++)
+            for (int i = 0; i < m->lod[l].nparts; i++)
+                if (m->lod[l].parts[i].mat.kind == 2)
+                    m->lod[l].parts[i].mat = skin;
     }
     free_kinds(&base);
     snprintf(m->name, sizeof(m->name), "rocker");
@@ -2378,6 +2573,8 @@ bool band3d_placed(const Band3D * m, const Band3DDraw * d, int which, float out[
     float p[3];
     for (int r = 0; r < 3; r++)
         p[r] = B[r * 4] * a[0] + B[r * 4 + 1] * a[1] + B[r * 4 + 2] * a[2] + B[r * 4 + 3];
+    if (band_flip())
+        p[0] = -p[0];           // (the stage's frame from the model's, as camera() draws it)
     float cy = cosf(d->yaw), sy = sinf(d->yaw);
     out[0] = cy * p[0] + sy * p[2] + d->pos[0];
     out[1] = p[1] + d->pos[1];
@@ -2510,6 +2707,7 @@ typedef int32_t I4 __attribute__((vector_size(16)));
 static inline V4 v4s(float f) { return (V4){f, f, f, f}; }
 static inline V4 v4max(V4 a, V4 b) { I4 m = (I4)(a > b); return (V4)((m & (I4)a) | (~m & (I4)b)); }
 static inline V4 v4min(V4 a, V4 b) { I4 m = (I4)(a < b); return (V4)((m & (I4)a) | (~m & (I4)b)); }
+static inline V4 v4sel(I4 m, V4 a, V4 b) { return (V4)((m & (I4)a) | (~m & (I4)b)); }
 
 #endif
 
@@ -3558,10 +3756,19 @@ typedef struct {
     uint32_t ta;
 } PoseLight;
 
-// one part; T: each bone's matrix by columns. *lo the lowest point so far, fby the feet's (NULL: not wanted)
-static void pose_part4(const B3Vert * v, int vc, const V4 (*T)[4], float nscale, const PoseLight * q, float * o,
-                       uint32_t * col, float * lo, float * fby)
+// one part; T: each bone's matrix by columns. *lo the lowest point so far, fby the feet's (NULL: not wanted); mat what
+// it's painted with (kind 0: its picture as it is)
+static void pose_part4(const B3Vert * v, int vc, const V4 (*T)[4], float nscale, const PoseLight * q, const PartMat * mat,
+                       float * o, uint32_t * col, float * lo, float * fby)
 {
+    const bool paint = mat->kind != 0;
+    const V4 two = v4s(2), three = v4s(3), mpos = v4s(1 + mat->pos), miw = v4s(mat->iw), mn1 = v4s(mat->n1), mea = v4s(mat->ea),
+             meb = v4s(mat->eb), mx0 = v4s(0.149f), msp = v4s(mat->sp);
+    V4 mtr[3], mup[3], mdn[3], meg[3], mfe[3];
+    for (int k = 0; k < 3; k++) {
+        mtr[k] = v4s(mat->tr[k]), mup[k] = v4s(1 - mat->tr[k]), mdn[k] = v4s(mat->dk[k] - mat->tr[k]);
+        meg[k] = v4s(mat->eg[k]), mfe[k] = v4s(mat->f[k] - mat->eg[k]);
+    }
     const V4 zero = v4s(0), one = v4s(1), top = v4s(255), cell = v4s(CELL_H), half = v4s(0.5f), ns = v4s(nscale);
     V4 low = v4s(*lo);
     for (int i = 0; i < vc; i += 4, v += 4, o += 12, col += 4) {
@@ -3616,17 +3823,34 @@ static void pose_part4(const B3Vert * v, int vc, const V4 (*T)[4], float nscale,
         V4 e2 = ed * ed, rim = e2 * e2 * ed;
         if (q->back)
             rim *= q->rim_any + q->rim_any1 * v4min(v4max(nx * q->Bk[0] + ny * q->Bk[1] + nz * q->Bk[2], zero), one);
+        V4 sh = zero;
         if (q->shine) {
             V4 h = v4max(nx * q->H[0] + ny * q->H[1] + nz * q->H[2], zero);
             h *= h, h *= h, h *= h, h *= h;
-            lit += q->spec * h;
+            sh = q->spec * h;
         }
         V4 g = v4min(v4max(y, zero), cell);
         I4 c[3];
-        for (int k = 0; k < 3; k++) {
-            V4 e = (lit + amb * q->fillc[k]) * (q->bot[k] + q->span[k] * g) + rim * q->rimc[k] + side * q->sidec[k];
-            c[k] = __builtin_convertvector(v4min(v4max(e, zero), top), I4);
-        }
+        if (paint) {
+            // World Tour's SkinShader (mat_set): the light's ramp from where the key turns, the outline's colour
+            V4 t = nl + nl - mpos;
+            const I4 day = (I4)(t > zero);
+            t = v4min(v4max(t, -t) * miw, one);
+            t = t * t * (three - two * t);
+            V4 u = v4min((one - ed) * mn1, one), f = mx0 + u * (mea + meb * u);
+            f = f * f * (three - two * f);
+            const V4 shine = sh * msp;
+            for (int k = 0; k < 3; k++) {
+                const V4 ramp = mtr[k] + t * v4sel(day, mup[k], mdn[k]), alb = meg[k] + f * mfe[k];
+                V4 e = ((lit + amb * q->fillc[k]) * ramp * alb + shine) * (q->bot[k] + q->span[k] * g) +
+                       (rim * q->rimc[k] + side * q->sidec[k]) * alb;
+                c[k] = __builtin_convertvector(v4min(v4max(e, zero), top), I4);
+            }
+        } else
+            for (int k = 0; k < 3; k++) {
+                V4 e = (lit + sh + amb * q->fillc[k]) * (q->bot[k] + q->span[k] * g) + rim * q->rimc[k] + side * q->sidec[k];
+                c[k] = __builtin_convertvector(v4min(v4max(e, zero), top), I4);
+            }
         I4 rgb = c[0] | c[1] << 8 | c[2] << 16;
         for (int k = 0; k < n; k++) {
             uint32_t wa = v[k].w[3];
@@ -5563,7 +5787,7 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
         q.back = rim_any < 1, q.shine = spec > 0, q.ta = ta;
         for (; from < mesh->nparts; from++) {
             const B3Part * p = &mesh->parts[from];
-            pose_part4(p->v, p->vc, (const V4 (*)[4])T, nscale, &q, o, col, &fl_lo, fl_bones ? fby : NULL);
+            pose_part4(p->v, p->vc, (const V4 (*)[4])T, nscale, &q, &p->mat, o, col, &fl_lo, fl_bones ? fby : NULL);
             o += (size_t)p->vc * 3, col += p->vc;
         }
 #ifndef __vita__
@@ -5652,10 +5876,27 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
                     sh = spec * nh;
                 }
             }
-            float r0 = (lit + amb * d->fillc[0] + sh) * (bot[0] + span[0] * g) + rim * rimc[0] + side * sidec[0];
-            float g0 = (lit + amb * d->fillc[1] + sh) * (bot[1] + span[1] * g) + rim * rimc[1] + side * sidec[1];
-            float b0 = (lit + amb * d->fillc[2] + sh) * (bot[2] + span[2] * g) + rim * rimc[2] + side * sidec[2];
-            uint32_t ri = r0 > 255 ? 255u : (uint32_t)r0, gi = g0 > 255 ? 255u : (uint32_t)g0, bi = b0 > 255 ? 255u : (uint32_t)b0;
+            float e0[3];
+            if (p->mat.kind) {
+                // (as pose_part4 has it)
+                const PartMat * mt = &p->mat;
+                float t = 2 * nl - 1 - mt->pos, u = (1 - edge) * mt->n1;
+                const bool day = t > 0;
+                t = fabsf(t) * mt->iw;
+                t = t > 1 ? 1 : t;
+                t = t * t * (3 - 2 * t);
+                u = u > 1 ? 1 : u;
+                float f = 0.149f + u * (mt->ea + mt->eb * u);
+                f = f * f * (3 - 2 * f);
+                for (int k = 0; k < 3; k++) {
+                    float ramp = mt->tr[k] + t * (day ? 1 - mt->tr[k] : mt->dk[k] - mt->tr[k]), alb = mt->eg[k] + f * (mt->f[k] - mt->eg[k]);
+                    e0[k] = ((lit + amb * d->fillc[k]) * ramp * alb + sh * mt->sp) * (bot[k] + span[k] * g) +
+                            (rim * rimc[k] + side * sidec[k]) * alb;
+                }
+            } else
+                for (int k = 0; k < 3; k++)
+                    e0[k] = (lit + amb * d->fillc[k] + sh) * (bot[k] + span[k] * g) + rim * rimc[k] + side * sidec[k];
+            uint32_t ri = e0[0] > 255 ? 255u : (uint32_t)e0[0], gi = e0[1] > 255 ? 255u : (uint32_t)e0[1], bi = e0[2] > 255 ? 255u : (uint32_t)e0[2];
             *col = ri | gi << 8 | bi << 16 | (v->w[3] == 255 ? ta : ta * v->w[3] / 255) << 24;
         }
     }

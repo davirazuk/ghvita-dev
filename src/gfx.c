@@ -543,6 +543,71 @@ void gfx_load_cover(const uint8_t * mask, int mw, int mh)
     }
 }
 
+// The next picture is a shine map standing where the colour's should: the importer took the wrong one of a drum kit's, a
+// mic stand's, a guitar neck's pictures (World Tour's own material has the colour first there), and that's how the
+// band ships. Its regions brought to the colour's averages: cymbals gold, shells black, necks wood. mean: what the wrong
+// one averages - a device's own later import has the right one, left alone. A region: x0 y0 x1 y1 (over 255), what it
+// should average, its contrast (over 100). NULL: nothing to mend
+static const uint8_t * mend_mean, (* mend_reg)[8];
+static int mend_n;
+
+void gfx_load_mend(const uint8_t mean[3], const uint8_t (*regions)[8], int n)
+{
+    mend_mean = n > 0 ? mean : NULL;
+    mend_reg = regions;
+    mend_n = n;
+    cover_key = 0;              // (never on a picture that's covered: skin's)
+    if (mend_mean) {
+        uint32_t k = 2166136261u;
+        for (int i = 0; i < n * 8; i++)
+            k = (k ^ regions[i / 8][i % 8]) * 16777619u;
+        cover_key = 1 + (int)(k % 255);
+    }
+}
+
+void gfx_mend(uint8_t * px, int w, int h)
+{
+    if (!mend_mean || !px || w < 1 || h < 1)
+        return;
+    double m[3] = {0};
+    long n = 0;
+    for (size_t i = 0; i < (size_t)w * h; i++)
+        if (px[i * 4 + 3] > 128) {
+            for (int c = 0; c < 3; c++)
+                m[c] += px[i * 4 + c];
+            n++;
+        }
+    for (int c = 0; c < 3; c++)
+        if (!n || fabs(m[c] / n - mend_mean[c]) > 8)
+            return;
+    for (int r = 0; r < mend_n; r++) {
+        const uint8_t * q = mend_reg[r];
+        int x0 = q[0] * w / 255, y0 = q[1] * h / 255, x1 = q[2] * w / 255, y1 = q[3] * h / 255;
+        double a[3] = {0};
+        long k = 0;
+        for (int y = y0; y < y1; y++)
+            for (int x = x0; x < x1; x++) {
+                const uint8_t * p = px + ((size_t)y * w + x) * 4;
+                if (p[0] + p[1] + p[2] > 753 && mend_n > 1)
+                    continue;           // (an atlas's white, round what's on it)
+                a[0] += p[0], a[1] += p[1], a[2] += p[2], k++;
+            }
+        for (int c = 0; c < 3; c++)
+            a[c] = k ? a[c] / k : 255;
+        float con[3];
+        for (int c = 0; c < 3; c++)     // (its light and shade as strong against the new average as against the old)
+            con[c] = q[7] / 100.0f * fminf(2, q[4 + c] / fmaxf((float)a[c], 1));
+        for (int y = y0; y < y1; y++)
+            for (int x = x0; x < x1; x++) {
+                uint8_t * p = px + ((size_t)y * w + x) * 4;
+                for (int c = 0; c < 3; c++) {
+                    float v = q[4 + c] + (p[c] - (float)a[c]) * con[c];
+                    p[c] = (uint8_t)(v < 0 ? 0 : v > 255 ? 255 : v);
+                }
+            }
+    }
+}
+
 // the covered places' skin as cloth: a dark grey top, the skin's own light and shade kept
 static void cover_skin(uint8_t * px, int w, int h)
 {
@@ -771,10 +836,8 @@ void gfx_load_alpha_mask(uint8_t ** mask, int * mw, int * mh, int * w, int * h)
         *mask = NULL;
 }
 
-static void alpha_mask_take(const uint8_t * px, int w, int h)
+uint8_t * gfx_alpha_mask(const uint8_t * px, int w, int h, int * mw_, int * mh_)
 {
-    if (!amask_out)
-        return;
     int mw = (w + 7) / 8, mh = (h + 7) / 8;
     uint8_t * m = calloc((size_t)mw * mh, 1);
     if (m)
@@ -785,6 +848,16 @@ static void alpha_mask_take(const uint8_t * px, int w, int h)
                 if (row[x * 4 + 3] < 250)
                     mrow[x / 8] = 1;
         }
+    *mw_ = mw, *mh_ = mh;
+    return m;
+}
+
+static void alpha_mask_take(const uint8_t * px, int w, int h)
+{
+    if (!amask_out)
+        return;
+    int mw, mh;
+    uint8_t * m = gfx_alpha_mask(px, w, h, &mw, &mh);
     *amask_out = m;
     *amask_dims[0] = mw;
     *amask_dims[1] = mh;
@@ -1222,7 +1295,8 @@ static Tex * texcache_load(const uint8_t * data, size_t len, int flags, bool col
         gfx_load_alpha_mask(&mask, &mdims[0], &mdims[1], &mdims[2], &mdims[3]);
         alpha_mask_take(px, w, h);
     }
-    if (colour && (load_hue || hair_dye || inst_hue || cover_mask)) {
+    if (colour && (load_hue || hair_dye || inst_hue || cover_mask || mend_mean)) {
+        gfx_mend(px, w, h);
         uint8_t * pm = part_mask(w, h);
         if (load_hue)
             turn_hue(px, w, h, pm, PART_REST, load_hue);
@@ -1314,7 +1388,7 @@ static Tex * tex_load_inner(const char * path, int flags)
 #ifdef __EMSCRIPTEN__
     plat_wait_asset(path);              // the browser: the band's textures come down with their models, on demand
 #endif
-    bool change = load_hue || hair_dye || inst_hue || cover_mask;
+    bool change = load_hue || hair_dye || inst_hue || cover_mask || mend_mean;
     tex_from = path;
     uint8_t * px = change ? NULL : load_raw(path, &w, &h);
     if (px) {
@@ -1331,6 +1405,7 @@ static Tex * tex_load_inner(const char * path, int flags)
     }
     alpha_mask_take(px, w, h);
     if (change) {
+        gfx_mend(px, w, h);
         uint8_t * mask = part_mask(w, h);
         if (load_hue)
             turn_hue(px, w, h, mask, PART_REST, load_hue);

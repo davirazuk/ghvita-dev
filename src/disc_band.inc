@@ -556,13 +556,31 @@ static bool btex_normal(const BTex * t)
 typedef struct {
     uint32_t key, shader, tex[8];
     int ntex;
-    float c2[8][4];
+    float c2[16][4];            // its shader's constants, a row each (tools/wt_mats.py names them)
     int nc2;
 } BMat;
 
-// a material's picture: its colour slot (after the normal map), else the first there is; never a normal map
+static bool mat_shine_first;    // tests, tools/wt_mats.py: as the shipped bake was made, the shine's picture taken first
+// the shaders whose first picture is the colour (EnvMask_D_N_S_2ChkBox, D_S_3ChkBox_Pass0, Env_D_N_S_Decal_3ChkBox,
+// D_3ChkBox_Pass0, D_N_S_4ChkBox: instruments, stands, the kit), the shine's after it: the skins' and
+// D_N_S_1SeperateChnl have the normal map first, the colour second
+static bool colour_first(uint32_t shader)
+{
+    return shader == 0xF4E6DB51u || shader == 0x67AA2AE2u || shader == 0x078B2497u || shader == 0xE0AB9772u || shader == 0x1F7A935Au;
+}
+
+// a material's picture: its colour slot, else the first there is; never a normal map
 static BTex * mat_picture(Disc * d, const BMat * mat, DImg * dict, int nd, uint32_t * src)
 {
+    // (the kit's, the stands' and the mics' shine maps were taken for their colour: grey cymbals and shells)
+    if (mat && mat->ntex && colour_first(mat->shader) && !mat_shine_first) {
+        BTex * t = btex_get(d, mat->tex[0], dict, nd);
+        if (t && t->w >= 16 && !btex_normal(t)) {
+            if (src)
+                *src = mat->tex[0];
+            return t;
+        }
+    }
     for (int pass = 0; mat && pass < 2; pass++)
         for (int k = pass ? 0 : 1; k < mat->ntex; k++) {
             BTex * t = btex_get(d, mat->tex[k], dict, nd);
@@ -626,7 +644,7 @@ static bool skin_parse(const uint8_t * d, uint32_t size, BSkin * s)
         uint32_t nt = be32(d + p + 0x88), ot = be32(d + p + 0x8C), n2 = be32(d + p + 0x80), o2 = be32(d + p + 0x84);
         for (uint32_t k = 0; k < nt && k < 8 && p + ot + 4 * k + 4 <= size; k++)
             m->tex[m->ntex++] = be32(d + p + ot + 4 * k);
-        for (uint32_t k = 0; k < n2 && k < 8 && p + o2 + 16 * k + 16 <= size; k++, m->nc2++)
+        for (uint32_t k = 0; k < n2 && k < 16 && p + o2 + 16 * k + 16 <= size; k++, m->nc2++)
             for (int c = 0; c < 4; c++)
                 m->c2[k][c] = bef(d + p + o2 + 16 * k + 4 * c);
         uint32_t step = be32(d + p + 0x94);
@@ -2017,6 +2035,79 @@ static void rocker_part(Disc * d, const char * mesh, QV app, QV desc, const char
                 for (int c = 0; c < 3; c++)
                     tint[c] = fminf(4, tint[c] / mean);
         }
+#ifndef __vita__
+        // tools/wt_mats.py: what World Tour paints this part with (GHV_MATDUMP): the look, the part's place in it, its
+        // size, its shader and constants, the colour chosen for it, and the tint already in the picture written here
+        if (getenv("GHV_MATDUMP")) {
+            char b[2600];
+            int n = snprintf(b, sizeof(b), "matdump %s %d %s %d %d %08x %08x tint %d %.4f %.4f %.4f flat %d", tag, outs->n, bn, m->nv, m->nt,
+                             mat ? mat->key : 0, mat ? mat->shader : 0, tinted, tint[0], tint[1], tint[2], px == flat);
+            uint32_t ck = 0;
+            for (int i = 0; mat && i < 4; i++) {
+                char kn[16];
+                snprintf(kn, sizeof(kn), "material%d", i + 1);
+                QV cv = qv_get(chosen, kn);
+                if (cv.t && ((all_mats && i == 0) || (!all_mats && i < qv_count(named) && qv_key(qv_at(named, i)) == mat->key)))
+                    ck = all_mats && hair_shade(qv_key(cv)) ? hair_shade(qv_key(cv)) : qv_key(cv);
+            }
+            QV ce = ck ? qv_get_d(qv_section(qb("color_lookup_table")), ck, 0) : (QV){0};
+            static const char * const cn[4] = {"diffuse", "transition", "dark", "edge"};
+            for (int i = 0; i < 4; i++) {
+                QV c = ck ? qv_get_d(ce, qb(cn[i]), 0) : (QV){0};
+                if (qv_count(c) >= 3)
+                    n += snprintf(b + n, sizeof(b) - (size_t)n, " %s %d,%d,%d", cn[i], (int)qv_key(qv_at(c, 0)), (int)qv_key(qv_at(c, 1)), (int)qv_key(qv_at(c, 2)));
+            }
+            double sum[4] = {0};
+            long cnt = 0;
+            for (long i = 0; px && i < (long)pw * ph; i++)
+                if (px[i * 4 + 3] > 128) {
+                    for (int c = 0; c < 3; c++)
+                        sum[c] += px[i * 4 + c] / 255.0;
+                    cnt++;
+                }
+ // the kit's atlas has a dozen things on it, each its own colour; anything else is one
+            BTex * own = mat && mat->ntex && colour_first(mat->shader) ? btex_get(d, mat->tex[0], dict, nd) : NULL;
+            BTex * got = own ? mat_picture(d, mat, dict, nd, NULL) : NULL;
+            if (own && got && own != got && px == got->rgba && !btex_normal(own)) {
+                static const float kit[][4] = {{0, 0.09f, 0.51f, 0.505f}, {0.08f, 0, 0.51f, 0.09f}, {0.695f, 0, 1, 0.31f}, {0.44f, 0.4f, 0.57f, 0.505f},
+                                               {0.745f, 0.395f, 1, 0.505f}, {0, 0.6f, 0.395f, 1}, {0.41f, 0.655f, 0.745f, 1}, {0.745f, 0.93f, 1, 1}};
+                static const float stand[][4] = {{0, 0, 0.755f, 0.25f}, {0, 0.25f, 0.4f, 0.57f}, {0.4f, 0.25f, 0.755f, 0.57f}, {0, 0.57f, 0.52f, 1},
+                                                 {0.52f, 0.57f, 0.755f, 1}, {0.755f, 0, 1, 1}};
+                static const float whole[1][4] = {{0, 0, 1, 1}};
+                bool is_kit = mat->key == 0x8A17B6C6u || mat->key == 0x7B006BBCu, is_stand = mat->key == 0xFBC3C053u;
+                const float (*rc)[4] = is_kit ? kit : is_stand ? stand : whole;
+                int nr = is_kit ? 8 : is_stand ? 6 : 1;
+                n += snprintf(b + n, sizeof(b) - (size_t)n, " fix %d", nr);
+                for (int r = 0; r < nr; r++) {
+                    double st[2][5];
+                    memset(st, 0, sizeof(st));
+                    for (int w2 = 0; w2 < 2; w2++) {
+                        const BTex * t = w2 ? own : got;
+                        long cn = 0;
+                        for (int y = (int)(rc[r][1] * t->h); y < (int)(rc[r][3] * t->h); y++)
+                            for (int x = (int)(rc[r][0] * t->w); x < (int)(rc[r][2] * t->w); x++) {
+                                const uint8_t * q = t->rgba + ((size_t)y * t->w + x) * 4;
+                                double l = (q[0] * 0.3 + q[1] * 0.59 + q[2] * 0.11) / 255;
+                                if (is_kit && l > 0.985)
+                                    continue;           // (the atlas's white background round the discs)
+                                for (int c = 0; c < 3; c++)
+                                    st[w2][c] += q[c] / 255.0;
+                                st[w2][3] += l, st[w2][4] += l * l, cn++;
+                            }
+                        for (int c = 0; cn && c < 5; c++)
+                            st[w2][c] /= cn;
+                        st[w2][4] = sqrt(fmax(0, st[w2][4] - st[w2][3] * st[w2][3]));
+                    }
+                    n += snprintf(b + n, sizeof(b) - (size_t)n, " %.3f,%.3f,%.3f,%.3f:%.3f,%.3f,%.3f,%.3f:%.3f,%.3f,%.3f,%.3f", rc[r][0], rc[r][1], rc[r][2], rc[r][3],
+                                  st[0][0], st[0][1], st[0][2], st[0][4], st[1][0], st[1][1], st[1][2], st[1][4]);
+                }
+            }
+            n += snprintf(b + n, sizeof(b) - (size_t)n, " mean %.3f,%.3f,%.3f c", cnt ? sum[0] / cnt : 0, cnt ? sum[1] / cnt : 0, cnt ? sum[2] / cnt : 0);
+            for (int i = 0; mat && i < mat->nc2; i++)
+                n += snprintf(b + n, sizeof(b) - (size_t)n, " %.3f,%.3f,%.3f", mat->c2[i][0], mat->c2[i][1], mat->c2[i][2]);
+            plat_log("%s", b);
+        }
+#endif
         int same = -1;
         for (int k = 0; k < nwritten && same < 0; k++)
             if (written[k].src == src && src && !memcmp(written[k].tint, tint, sizeof(tint)))
@@ -4388,6 +4479,23 @@ static bool build_rocker(Disc * d, const BWho * w, const char * dir, BSke ske[4]
         body = full;
         bdesc = cas_desc(qb("CAS_Full_Body"), qv_key(qv_get(full, "desc_id")));
     }
+#ifndef __vita__
+    mat_shine_first = getenv("GHV_SHINEFIRST") != NULL;
+    if (getenv("GHV_MATDUMP")) {        // tools/wt_mats.py: the rocker's skin tone
+        QV sk = qv_get(qv_get(body, "chosen_materials"), "skin");
+        QV ce = sk.t ? qv_get_d(qv_section(qb("color_lookup_table")), qv_key(sk), 0) : (QV){0};
+        static const char * const cn[4] = {"diffuse", "transition", "dark", "edge"};
+        char b[200];
+        int n = snprintf(b, sizeof(b), "matskin %s", tag);
+        for (int i = 0; i < 4 && sk.t; i++) {
+            QV c = qv_get_d(ce, qb(cn[i]), 0);
+            if (qv_count(c) >= 3)
+                n += snprintf(b + n, sizeof(b) - (size_t)n, " %s %d,%d,%d", cn[i], (int)qv_key(qv_at(c, 0)), (int)qv_key(qv_at(c, 1)), (int)qv_key(qv_at(c, 2)));
+        }
+        if (sk.t)
+            plat_log("%s ", b);
+    }
+#endif
     const char * bmesh = qv_str(qv_get(bdesc, "mesh"));
     bool female = whole ? qv_num(qv_get(bdesc, "is_female"), 0) != 0 : bmesh && strstr(bmesh, "emale");
     // every part's texture swaps (the body's other head, CAS_Eyes' colour, CAS_*_Age's older face...): replace / with

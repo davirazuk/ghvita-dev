@@ -2,6 +2,25 @@
 
 Every change to the standalone game and to the port workspace is listed here, newest first.
 
+## 2026-12-22 — The rockers in World Tour's own colours
+World Tour paints a rocker with two things: a picture, and a material that says what to do with it. The importer read the pictures alone, so half the
+band was white, grey or pale. The materials' numbers are in the game now (src/band_mats.inc, made by tools/wt_mats.py from the player's own disc:
+colours and strengths, no pictures), and are put on as the band is lit: nothing to import again, a small update.
+- **Clothes, skin and hair** have their colours: Midori's purple and green, Pandora's purple dress, black leather, denim, brown hair where it was
+  orange, skin with blood in it (every rocker's own tone). All 98 rockers, 2,619 pieces, each matched to the disc's.
+- **Lit by the disc's own shader** (its microcode read: SkinShader): the light side, the turn and the shade each have a colour, so skin goes warm in
+  the shade and not grey; the outline takes the cloth's edge colour; leather shines, wool doesn't.
+- **Drum kits, mics, stands, necks**: the importer had taken the shine's picture for the colour's. Cymbals are brass, shells black, drumheads cream,
+  necks and headstocks wood, pickguards black; mics and stands lost their black and white blotches. Mended as they load (gfx_mend); a device's own
+  import takes the right picture now.
+- The pair of drumsticks standing on the floor behind every drummer is gone (the kit's own spare pair), and the ones in their hands are wood.
+- **Create-a-Rocker**: pieces are sorted by World Tour's own names for them, not guessed from the bones: no more jagged waists or somebody else's hair
+  with a vest; the skin under the clothes no longer comes through them; one skin tone on the whole body.
+
+## 2026-12-22 — Windows, Android and the web build again
+- Build 1156's crash fixes called a function (gfx_tidy) that stood inside a Linux and Vita block: those three stayed on 1155. tools/check_ports.sh
+  builds and links the code as they see it, before a push.
+
 ## 2026-12-22 — The Vita's crashes and freezes in songs: four causes, found and fixed
 Found by running the Vita's own program on an emulated Vita (tools/vita_emu.sh), with the settings and the song on the user's card.
 - **Pictures sent while they moved.** A compressed picture was sent a level at a time; vitaGL has the transfer unit write each in the

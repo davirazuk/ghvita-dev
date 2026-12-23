@@ -1770,6 +1770,9 @@ static bool daily_finished(const Song * s)
 // one of the band on a menu screen as they'll be on the stage: playing Stage Dive's loop, turning a little, a pool of
 // light and their shadow under them. cx, cy: where a point 1.02 m up them lands; ppm: pixels a metre (the drummer and
 // kit a little smaller); turn: how far they swing round (radians)
+#ifndef __vita__
+static int menu_rocker_on = -1;     // tests (models_test): the picture centred on this anchor of theirs
+#endif
 static void menu_rocker(int r, const char * name, int look, float cx, float cy, float ppm, float turn, float yaw0)
 {
     Band3D * model = name ? res_menu_band3d(r, name, look) : NULL;     // (the menus' own: never the song's band's)
@@ -1838,6 +1841,15 @@ static void menu_rocker(int r, const char * name, int look, float cx, float cy, 
         band3d_begin(true);
         band3d_quad(&floor_cam, fp, glow->tex, uv, lc);
         band3d_quad(&floor_cam, sp, glow->tex, uv, sc);
+#ifndef __vita__
+        float at[3];
+        if (menu_rocker_on >= 0 && band3d_placed(model, &d, menu_rocker_on, at)) {
+            // (as last posed: a view's twelve frames bring it there)
+            for (int k = 0; k < 3; k++)
+                d.pos[k] -= at[k];
+            d.cx = SCREEN_W / 2, d.cy = SCREEN_H / 2;
+        }
+#endif
         band3d_draw(model, &d);
         band3d_end();
         gfx_2d();
@@ -1877,7 +1889,8 @@ static bool models_test(void)
             if (!strncmp(name, roles[k], strlen(roles[k])))
                 r = k;
         float yaw = 0, up = 1, ppm = 260;
-        sscanf(v, "%f %f %f", &yaw, &up, &ppm);
+        menu_rocker_on = -1;
+        sscanf(v, "%f %f %f %d", &yaw, &up, &ppm, &menu_rocker_on);
         float k = r ? 1 : 0.714f;
         menu_rocker(r, name, 0, SCREEN_W / 2, SCREEN_H / 2 + (up - (r ? 1.02f : 0.75f)) * ppm * k, ppm, 0, yaw * 0.0174533f);
     }
@@ -11065,6 +11078,9 @@ static void news_screen(void)
         go(S_TITLE);
 #endif
     static const char * const lines[] = {
+        "The rockers wear their real colours: World Tour's own paint for every piece of clothing, skin and hair. Half the band was white, grey or pale.",
+        "Drum kits have brass cymbals and black shells, guitars have wooden necks, and mics and stands lost their black and white blotches.",
+        "Create-a-Rocker: mixed pieces fit together, with no jagged waists, no skin through the clothes and one skin tone all over.",
         "Vita: the crashes and freezes in songs are fixed. Four separate causes were found and mended; please update.",
         "Strobe lights light up the stage instead of turning the screen grey.",
         "Wide shots put the light on the stage, and New York's confetti falls in colour instead of standing as white noise.",
