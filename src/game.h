@@ -34,7 +34,26 @@ typedef struct {
     int perfects, greats, goods;    // the hits by timing: within 25 ms, 50 ms, the rest of the window
     int accuracy_x10;               // Perfect 100%, Great 70%, Good 40%, a miss 0, over every note: in tenths of a percent
     char rank[3];                   // S+ S A B C D, F when failed
+    // several players: the way they played against each other (PM_*), and who came where, the winner first (places_n 0: alone)
+    int party, places_n;
+    struct {
+        char name[24];
+        bool me;                    // this device's first player
+        int player, place;          // whose it is (0 the first), 1 for the winner (level ones share it)
+        long score, points;         // the mode's points (Streakers, Perfectionist, Do or Die)
+        int lives, part, diff, pct, streak;
+    } places[4];
 } Result;
+
+// the ways of playing with others, online and on one device
+enum { PM_VERSUS, PM_BATTLE, PM_COOP, PM_FACEOFF, PM_PRO, PM_STREAK, PM_PERFECT, PM_DIE, PM_ELIM, PM_MOMENTUM, PM_COUNT };
+const char * party_name(int mode);
+const char * party_how(int mode);       // its rules, a line or two
+// after game_start and every other player (game_duo_start / game_duo_add, game_net_join): order[w] each one's place in the turns, the same on
+// every device (NULL: as they sit). False: a plain race (a mode of the first three; a singer among them)
+bool game_party_start(int mode, const int * order);
+void game_party_stop(void);
+void game_places(Result * r);           // who came where, into the result (it can be asked again as the last scores come in)
 
 enum { GAME_PLAYING, GAME_DONE, GAME_FAILED, GAME_PAUSE };
 

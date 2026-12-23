@@ -203,6 +203,7 @@ static struct {
     int my_stem;
     int sp_lost;                // Star Power phrases broken so far
     int sp_notes_hit;           // notes hit inside Star Power phrases
+    int dealt_away;             // Face-Off: notes that were the others' turns
     double score_nosp;          // the score made outside Star Power
     bool arcade;                // Arcade: the notes are arc_notes, each from the band's part arc_src[] says
     bool arc_solo;              // Arcade built from one charted instrument: its two-hand Solo Mix
@@ -6713,7 +6714,7 @@ static void kit_deal(void)
                     out[at] = out[at - 1], st->from[at] = st->from[at - 1], st->how[at] = st->how[at - 1];
                 out[at] = x, st->from[at] = (uint8_t)w, st->how[at] = (uint8_t)c;
             }
-        memcpy(way, out, sizeof(way));
+        memcpy(way, out, (size_t)kept * sizeof(way[0]));
         ways = kept;
         for (int w = ways - 1; w >= 0; w--)
             way[w].cost -= way[0].cost;         // (a long song's sum would lose its small change)
@@ -9141,7 +9142,7 @@ static void reset_judging(void)
 {
     const Part * p = G.part;
     G.out = false;
-    G.saved = 0;
+    G.saved = G.dealt_away = 0;
     memset(G.state, PENDING, p->note_count + 1);
     memset(G.got, 0, p->note_count + 1);
     if (G.got_t)
@@ -9778,6 +9779,7 @@ static bool part_tables(int part)      // false: no memory for them
 
 void game_duo_stop(void)
 {
+    game_party_stop();
     net.on = false;
     net.out_n = 0;
     memset(rem, 0, sizeof(rem));
@@ -10688,6 +10690,12 @@ bool game_net_frame_out(RFrame * f)
 }
 
 static int game_tick(const Pad * pad, uint32_t pressed, const RFrame * rf);
+static bool party_on(void);             // party.inc
+static bool party_over(void);
+static void party_step(void);
+static void party_places(Result * r);
+static bool party_mine(int i);
+static void draw_party_out(float mid, float y);
 
 // whose highway player slot w is (-1 none: a player of this device)
 static int rem_at(int w)
@@ -10742,7 +10750,8 @@ static void net_tick(int w)
     double until = G.t - delay;
     bool out = r == 0 ? versus.out : r > 0 && rem[r].out;
     duo_swap(w);
-    G.out = out;                        // (out or saved as their device has it)
+    if (!party_on())
+        G.out = out;                    // (out or saved as their device has it; a party's, by its rules, here as there)
     static const Pad none;
     for (int steps = 0; ni->n && ni->q[ni->head].t <= until && steps < 240; steps++) {
         RFrame f = ni->q[ni->head];
@@ -10758,6 +10767,7 @@ static void net_tick(int w)
         f.flags &= ~(RF_SP | RF_SPON);
         f.level = 0;
         game_tick(&none, 0, &f);
+        party_step();
     }
     if (ni->n && until > G.t)
         G.t = until;                    // (drawn moving smoothly between their frames)
@@ -10897,7 +10907,7 @@ Result game_result(void)
     r.score = (int)G.score;
     r.stars = stars_for(G.score);
     r.notes_hit = G.hits;
-    r.notes_total = G.vocal ? vox_phrases() : G.part ? G.part->note_count : 0;
+    r.notes_total = G.vocal ? vox_phrases() : G.part ? G.part->note_count - G.dealt_away : 0;
     r.best_streak = G.best_streak;
     r.overhits = G.overhits;
     r.misses = G.misses;
@@ -10953,7 +10963,7 @@ Result game_result(void)
     int got[RESULT_STRIP] = {0}, all[RESULT_STRIP] = {0};
     double first = p->notes[0].time, span = p->notes[p->note_count - 1].time - first;
     for (int i = 0; span > 0 && i < p->note_count; i++) {
-        if (G.state[i] == PENDING)
+        if (G.state[i] == PENDING || !party_mine(i))
             continue;
         int b = (int)((p->notes[i].time - first) / span * (RESULT_STRIP - 1));
         all[b]++;
@@ -10969,7 +10979,7 @@ Result game_result(void)
         double end = k + 1 < c->section_count ? c->sections[k + 1].time : 1e15;
         int n = 0, hit = 0;
         for (; i < p->note_count && p->notes[i].time < end; i++)
-            if (G.state[i] != PENDING && p->notes[i].time >= c->sections[k].time) {
+            if (G.state[i] != PENDING && p->notes[i].time >= c->sections[k].time && party_mine(i)) {
                 n++;
                 hit += G.state[i] == HIT;
             }
@@ -12805,6 +12815,7 @@ int game_update(const Pad * pad_in, uint32_t pressed)
         int r = game_tick(pad, pressed, NULL);
         if (r == GAME_PAUSE)
             return r;
+        party_step();
         for (int w = 1; w < duo.players; w++) {
             if (net.on && nin[w].on) {
                 net_tick(w);            // (another device's player: their frames, not a pad here)
@@ -12812,6 +12823,7 @@ int game_update(const Pad * pad_in, uint32_t pressed)
             }
             duo_swap(w);
             int rw = game_tick(&duo.pad[w - 1], duo.pressed[w - 1], NULL);
+            party_step();
             duo_swap(w);
             duo.pressed[w - 1] = 0;
             if (rw == GAME_PAUSE)
@@ -12820,7 +12832,7 @@ int game_update(const Pad * pad_in, uint32_t pressed)
         if (duo_battle_on())
             duo_battle_pass();
         duo_share();
-        return r;
+        return party_over() ? GAME_DONE : r;
     }
     if (!G.replaying)
         return game_tick(pad, pressed, NULL);
@@ -12846,6 +12858,23 @@ int game_update(const Pad * pad_in, uint32_t pressed)
 }
 
 // one frame of the song: the pad's, or a replay's frame (rf: its time and what was held, struck, whammied and sung)
+// tests (GHV_BOTSLIP="2 10 25 40"): how many notes in a hundred each player's bot lets go by, always the same ones
+static bool bot_slips(int i)
+{
+#ifndef __vita__
+    static int pc[DUO_MAX] = {-1};
+    if (pc[0] < 0) {
+        memset(pc, 0, sizeof(pc));
+        if (getenv("GHV_BOTSLIP"))
+            sscanf(getenv("GHV_BOTSLIP"), "%d %d %d %d", &pc[0], &pc[1], &pc[2], &pc[3]);
+    }
+    return pc[G.player_index] && (((uint32_t)i * 2654435761u + (uint32_t)G.player_index * 7919u) >> 9) % 100 < (uint32_t)pc[G.player_index];
+#else
+    (void)i;
+    return false;
+#endif
+}
+
 static int game_tick(const Pad * pad, uint32_t pressed, const RFrame * rf)
 {
     G.t = rf ? rf->t : audio_song_time() - game_audio_offset_ms() / 1000.0;
@@ -12994,7 +13023,7 @@ static int game_tick(const Pad * pad, uint32_t pressed, const RFrame * rf)
         held = lanes_pressed = 0;
         const Part * p = G.part;
         for (int i = G.first; i < p->note_count && p->notes[i].time / 1e6 <= G.t; i++)
-            if (G.state[i] == PENDING)
+            if (G.state[i] == PENDING && !bot_slips(i))
                 lanes_pressed |= p->notes[i].frets & FRET_OPEN ? 1 << LANE_OPEN : p->notes[i].frets;
         held = lanes_pressed;
         for (int k = 0; k < MAX_SUS; k++)
@@ -16640,6 +16669,8 @@ vocal_strip_done:
             }
         }
     }
+    if (party_on() && G.out && !G.failed && !G.view_mode)
+        draw_party_out(mid_x, 236 + (duo.players > 2 ? 34 : 0));
     // messages
     if (G.popup[0] && G.t - G.popup_t < 2.0 && !(cfg.hud_style == 1)) {      // (Stage Tour's HUD has none)
         float a = (float)(G.t - G.popup_t);
@@ -16852,6 +16883,8 @@ static double player_score(int w)
     return r == 0 ? (double)versus.score : r > 0 ? (double)rem[r].score : duo_state(w)->score;
 }
 
+#include "party.inc"
+
 static void draw_band_top(void)
 {
     gfx_2d();
@@ -16875,6 +16908,9 @@ static void draw_band_top(void)
         // (top left: the middle's the lyrics' - they ran over it)
         if (ca >= 1)
             duel_plate(14, ty0, 220, 28, "BAND", (long)band, false);
+    } else if (party_on()) {
+        if (ca >= 1)
+            draw_party_top(ty0);
     } else {
         int lead = 0;
         for (int w = 1; w < duo.players; w++)
@@ -16926,6 +16962,14 @@ static void draw_band_top(void)
                      part_name(st->part_id), diff_name(st->diff));
         else
             snprintf(t, sizeof(t), "P%d  %s %s%s", w + 1, part_name(st->part_id), diff_name(st->diff), st->autoplay ? "  BOT" : "");
+        char pt[32];
+        party_tag(w, pt, sizeof(pt));
+        if (pt[0] && G.t > 5) {             // (who and what they play first, then how it's going for them)
+            if (net.on)
+                snprintf(t, sizeof(t), "%.23s   %s", !w ? "YOU" : rem_at(w) > 0 ? rem[rem_at(w)].name : versus.name, pt);
+            else
+                snprintf(t, sizeof(t), "P%d   %s", w + 1, pt);
+        }
         if ((duo.players > 2 || duo_st()) && !wt_hud_layout()) {
             // three or four: over their meter, in the middle of their strip (from the plates' outer edges the middle two ran
             // into each other, and the outer two were cut off at the screen's edges)

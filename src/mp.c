@@ -6,6 +6,7 @@
 #include <string.h>
 #include <sys/stat.h>
 #include "dl.h"
+#include "game.h"
 #include "mp.h"
 #include "p2p.h"
 #include "plat.h"
@@ -557,6 +558,15 @@ static void forward(int from, int type, const uint8_t * b, int n)
     }
 }
 
+// the host's mode, told again as somebody's build says what it can play (till then it was one that every build can)
+static void mode_again(void)
+{
+    if (!p2p_hosting())
+        return;
+    uint8_t m = (uint8_t)mp_mode();
+    bsend(MT_MODE, &m, 1);
+}
+
 static int from_link;            // the link what got() is handling came in on (a host's guests; 0 otherwise)
 
 static void got(int type, const uint8_t * b, int n)
@@ -706,7 +716,7 @@ static void got(int type, const uint8_t * b, int n)
         break;
     case MT_MODE:
         if (n >= 1 && !p2p_hosting())
-            M.mode = b[0] % 3;
+            M.mode = b[0] < PM_COUNT ? b[0] : 0;
         break;
     case MT_ATTACK:
         if (n >= 1 && M.atk_n < 8)
@@ -731,8 +741,10 @@ static void got(int type, const uint8_t * b, int n)
         }
         break;
     case MT_CAPS:
-        if (n >= 1)
+        if (n >= 1) {
             M.their_caps = b[0];
+            mode_again();
+        }
         break;
     case MT_FFRAMES:
     case MT_FRAMES:
@@ -906,8 +918,10 @@ static void got_more(int li, int type, const uint8_t * b, int n)
     forward(p, type, b, n);
     switch (type) {
     case MT_CAPS:
-        if (n >= 1)
+        if (n >= 1) {
             LK[li].caps = b[0];
+            mode_again();
+        }
         break;
     case MT_PICK:
         if (n >= 2)
@@ -1012,7 +1026,7 @@ static void got_more(int li, int type, const uint8_t * b, int n)
 // a guest just in on link li (a second or third): told what the first was told on connecting
 static void greet(int li)
 {
-    uint8_t caps = 3, m = (uint8_t)M.mode, b[500];
+    uint8_t caps = 4, m = (uint8_t)mp_mode(), b[500];      // (4: the party's modes)
     p2p_link_send(li, MT_CAPS, &caps, 1);
     p2p_link_send(li, MT_MODE, &m, 1);
     if (M.key[0])
@@ -1124,14 +1138,14 @@ void mp_poll(void)
         if (st == P2P_CONNECTED) {
             M.my_part = M.my_part < 0 ? 0 : M.my_part;
             M.their_caps = 0;
-            uint8_t caps = 3;           // 1: frames the quick way; 2: more than two players (the roster); 3: the load handshake
+            uint8_t caps = 4;           // 1: frames the quick way; 2: more than two players (the roster); 3: the load handshake; 4: the party's modes
 #if !defined(__vita__) && !defined(__EMSCRIPTEN__)
             if (!getenv("GHV_NOCAPS"))      // tests: acting as a build from before MT_CAPS
 #endif
                 p2p_send(MT_CAPS, &caps, 1);
             send_pick();
             if (p2p_hosting()) {
-                uint8_t m = (uint8_t)M.mode;
+                uint8_t m = (uint8_t)mp_mode();
                 p2p_send(MT_MODE, &m, 1);
             }
         }
@@ -1485,15 +1499,26 @@ void mp_set_mode(int mode)
 {
     if (!p2p_hosting() && mp_active())
         return;                         // (the host chooses)
-    M.mode = (mode % 3 + 3) % 3;             // (a battle of three or four is all against all)
+    const int n = mp_modes();
+    M.mode = (mode % n + n) % n;             // (a battle of three or four is all against all)
     uint8_t m = (uint8_t)M.mode;
     if (mp_active())
         bsend(MT_MODE, &m, 1);
 }
 
+// how many ways of playing everybody here knows: an older build has the first three
+int mp_modes(void)
+{
+    bool all = !mp_active() || M.their_caps >= 4;
+    for (int i = 1; i < P2P_LINKS && all; i++)
+        all = !p2p_link_on(i) || LK[i].caps >= 4;
+    return all ? PM_COUNT : PM_FACEOFF;
+}
+
 int mp_mode(void)
 {
-    return M.mode;
+    // (somebody with an older build came in after it was chosen: a race, as they'll have it)
+    return M.mode < mp_modes() || !p2p_hosting() ? M.mode : PM_VERSUS;
 }
 
 void mp_send_attack(int a)

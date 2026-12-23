@@ -45,6 +45,7 @@ void mp_load_took(double s);            // how long this device took to load the
 // score; out of the meter plays on while the other has some). The host chooses
 void mp_set_mode(int mode);
 int mp_mode(void);
+int mp_modes(void);                     // how many of them everybody here can play
 void mp_send_attack(int a);
 int mp_attack_in(void);                 // an attack from them (-1 none)
 bool mp_am_ready(void);

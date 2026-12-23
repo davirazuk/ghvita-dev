@@ -2,6 +2,31 @@
 
 Every change to the standalone game and to the port workspace is listed here, newest first.
 
+## 2026-12-23 — Seven more ways to play against each other
+- Online and on one device alike, two to four players (src/party.inc). Face-Off: the song's stretches are dealt out in turns, the last is everybody's. Pro Face-Off: everybody on the
+  same part and difficulty. Streakers: every 10 in a row pay, longer streaks more. Perfectionist: each stretch goes to the best share of notes hit. Do or Die: three misses and you sit
+  out till the next stretch. Elimination: the lowest score of each round is out (two players: three lives each), and the song ends with the last one standing. Momentum: a good run
+  brings harder notes, misses ease them.
+- On GET READY the mode is a row of its own for player 1, with its rules beside it; a joined player's Triangle still changes it. In the online lobby the host picks; somebody with an
+  older version keeps the first three for everyone.
+- In the song: the mode, the stretch and how far through it at the top left, each player's points, lives or turn over their highway, what's just been decided under the words.
+- The results tell who came where, last to first (L or R for your own run). With three or four racing on one device the winner was worked out from all the others' scores added up.
+
+## 2026-12-23 — Arms that are arms; seats for everyone; found through a firewall
+- The women's elbows bend where an elbow does. World Tour's clips turn the upper arm and leave the bend to the hand's reach; which way to bend was read from how each skeleton's
+  elbow is modelled, 3 degrees bent on the men and dead straight on the women, whose elbows came from rounding instead: 67 to 80 degrees off as a rule, into their own chests
+  (disc_band.inc, two_bone_at).
+- Every arm is made again last of all, between its shoulder and its hand (arms_set): the shoulder on the body (the women guitarists' was up to a third of a metre off it), the elbow a
+  hinge (fret arms were 46 degrees off theirs, 110 at worst), bent the way World Tour's players bend theirs and swung clear of the trunk. A guitarist's fret elbow was in their
+  body 48% of the time and is 2%, a bassist's 32% and 1%. The upper arm's roll is shared with the shoulder's helper bones, as the forearm's is with its own: the shoulder's skin
+  no longer wrings.
+- A singer with shorter arms than the performer's has the mic in her hand; it stayed where the performer's had been, up to 25 cm beside an empty hand.
+- Several players on one device: each device has a seat (plat_seats_open). With two controllers, both were player 2's and nobody had player 1. A keyboard can join when player 1 has a
+  controller, a Vita or a phone with one controller has a second player at last, a controller that drops out comes back to its own seat, and who joins only picks what the song has.
+- ONLINE on the same network: a PC's firewall lets in nothing it didn't ask for, so it never saw the others and nobody could join it. Hello goes straight to each address too now, which
+  opens the way for the answer (p2p.c, sweep and greet).
+- Guitar Hero 3's timing window (116 ms early, 100 late, 83 for hammer-ons) is the default, once for those who had the old one; a pedal's or a touch screen's share counts on all of it.
+
 ## 2026-12-23 — Close-ups on the instruments and the hands
 - The camera cuts in on the fret hand, on the picking hand over the strings, and on the drummer's sticks as they land (three ways), by turns with both hands and the face together, the
   faces and the wide shots (CS_FRET, CS_PICK, CS_PLAY, cine_kit). The old close shot of a guitarist was two thirds of a metre round his hands: past the highway, a chest with no head.

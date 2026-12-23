@@ -4883,9 +4883,10 @@ static int member_for(int part)
 }
 
 static bool tour_on;                // (defined with the tour, further down)
+static bool rogue_on;
 // the lobby's steps and READY's rows
 enum { LS_PART, LS_DIFF, LS_READY, LS_MEMBER, LS_MODS };
-enum { LI_ROCK, LI_MEMBER, LI_MODS, LI_PRACTICE, LI_BATTLE, LI_FACEOFF, LI_ARCADE };
+enum { LI_ROCK, LI_MEMBER, LI_MODS, LI_PRACTICE, LI_BATTLE, LI_FACEOFF, LI_ARCADE, LI_HOW };
 static int lobby_step, lobby_idx;
 
 // the song's parts that have a chart, in the band's order (out may be NULL: just the count)
@@ -4947,18 +4948,28 @@ static void lobby_pick_member(int k)
         snprintf(cfg.band_pick[r], sizeof(cfg.band_pick[r]), "%s", m[k]);
 }
 
+// somebody else is on this device, and may play this
+static bool lobby_joined(void)
+{
+    return (lobby_join[1].in || lobby_join[2].in || lobby_join[3].in) && !tour_on && !rogue_on;
+}
+
 static int lobby_ready_item(const Song * s, int k)
 {
     (void)s;
-    int items[8], n = 0;
+    int items[9], n = 0;
+    const bool more = lobby_joined();
     items[n++] = LI_ROCK;
+    if (more)
+        items[n++] = LI_HOW;            // (how they play together: only a joined player's Triangle changed it, said nowhere player 1 looks)
     items[n++] = LI_MEMBER;
     items[n++] = LI_MODS;
     if (!arcade_mode) {
-        items[n++] = LI_PRACTICE;
-        if (sel_part != PART_VOCALS && !tour_on)
+        if (!more)
+            items[n++] = LI_PRACTICE;
+        if (sel_part != PART_VOCALS && !tour_on && !more)
             items[n++] = LI_BATTLE;
-        if (player_count() > 1 && !tour_on)
+        if (player_count() > 1 && !tour_on && !more)
             items[n++] = LI_FACEOFF;
         if (!tour_on)
             items[n++] = LI_ARCADE;     // (this song in Arcade: the daily one too - the user, "why cant i play the daily
@@ -6009,7 +6020,7 @@ static void draw_select(const Song * s, bool loading)
             const char * who = pick[0] ? (res_band_title(pick) ? res_band_title(pick) : pick) : "The song's own";
             snprintf(t, sizeof(t), "%s  %s", part_name(lobby_join[k].part), diff_name(lobby_join[k].diff));
             font_draw_fit(res.ui, t, x + 50, slot_y + 3, 16, slot_w - 58, WHITE, ALIGN_LEFT);
-            snprintf(t, sizeof(t), "%s  -  %s", who, duo_mode == 2 ? "co-op" : duo_mode == 1 ? "battle" : "versus");
+            snprintf(t, sizeof(t), "%s  -  %s", who, plat_seat_name(k));
             font_draw_fit(res.ui, t, x + 50, slot_y + 21, 13, slot_w - 58, STC_INFO, ALIGN_LEFT);
         } else {
             bool can = !tour_on && !rogue_on && plat_seat_there(k);
@@ -6041,7 +6052,8 @@ static void draw_select(const Song * s, bool loading)
                 snprintf(t, sizeof(t), "%s  %s  -  %s", part_name(lobby_join[k].part), diff_name(lobby_join[k].diff), who);
             }
             font_draw_fit(res.ui, t, x + 52, slot_y + 4, 16, slot_w - 60, WHITE, ALIGN_LEFT);
-            font_draw_fit(res.ui, duo_mode == 2 ? "Co-op   Y: versus   Square: rocker" : duo_mode == 1 ? "Battle   Y: co-op   Square: rocker" : "Versus   Y: battle   Square: rocker", x + 52, slot_y + 21, 13,
+            snprintf(t, sizeof(t), "%s   Y: mode   Square: rocker", party_name(duo_mode));
+            font_draw_fit(res.ui, t, x + 52, slot_y + 21, 13,
                           slot_w - 60, RGBA(255, 230, 200, 255), ALIGN_LEFT);
         } else {
             // free: how to take it (a controller of its own; the band isn't on a Tour)
@@ -6126,8 +6138,11 @@ static void draw_select(const Song * s, bool loading)
             snprintf(label, sizeof(label), "%s", diff_name(k));
             dim = !(sel_diffs[sel_part] & (1 << k));
         } else if (lobby_step == LS_READY) {
-            static const char * const items[7] = {"Rock!", "Band Member", "Modifiers", "Practice", "Battle", "Face-off", "Play in Arcade"};
-            snprintf(label, sizeof(label), "%s", items[lobby_ready_item(s, k)]);
+            static const char * const items[8] = {"Rock!", "Band Member", "Modifiers", "Practice", "Battle", "Take turns", "Play in Arcade", "Mode"};
+            const int it = lobby_ready_item(s, k);
+            snprintf(label, sizeof(label), "%s", items[it]);
+            if (it == LI_HOW)
+                snprintf(value, sizeof(value), on ? "< %s >" : "%s", party_name(duo_mode));
         } else if (lobby_step == LS_MEMBER) {
             const char * nmz = k < nm ? mem[k] : "";
             snprintf(label, sizeof(label), "%s", !nmz[0] ? "Random each song" : res_band_title(nmz) ? res_band_title(nmz) : nmz);
@@ -6161,7 +6176,7 @@ static void draw_select(const Song * s, bool loading)
             font_draw_fit(res.ui, label, ppx + 20, y + 3, 19, value[0] || stars >= 0 ? pw - 130 : pw - 40,
                           on ? RGBA(24, 14, 4, 255) : dim ? RGBA(95, 92, 88, 255) : RGBA(232, 232, 238, 255), ALIGN_LEFT);
         if (value[0])
-            font_draw_fit(res.ui, value, ppx + pw - 20, y + 3, 19, 100, on ? (ui_new() ? WHITE : RGBA(24, 14, 4, 255)) : RGBA(255, 210, 120, 255),
+            font_draw_fit(res.ui, value, ppx + pw - 20, y + 3, 19, lobby_step == LS_READY ? 170 : 100, on ? (ui_new() ? WHITE : RGBA(24, 14, 4, 255)) : RGBA(255, 210, 120, 255),
                           ALIGN_RIGHT);
         else if (stars > 0)
             draw_stars(stars, ppx + pw - 20 - 5 * 14 * 0.92f, y + 5, 14);
@@ -6186,6 +6201,21 @@ static void draw_select(const Song * s, bool loading)
     }
     font_draw_fit(res.ui, t, ppx + pw / 2, ppy + ph - 20, 14, pw - 24,
                   cfg.song_speed < 100 ? RGBA(255, 160, 90, 255) : RGBA(255, 215, 140, 255), ALIGN_CENTER);
+    if (lobby_joined()) {
+        // between the two: how they're about to play, and who's in
+        const float mx = 330, my = 236, mw = 248, mh = 200;
+        panel(mx, my, mw, mh);
+        font_draw_fit(TITLE_FONT, party_name(duo_mode), mx + mw / 2, my + 10, 28, mw - 24, RGBA(255, 214, 110, 255), ALIGN_CENTER);
+        gfx_rect(mx + 14, my + 44, mw - 28, 1, RGBA(255, 255, 255, 40));
+        float hy = my + 54;
+        hy += draw_wrapped(party_how(duo_mode), mx + 16, hy, 16, mw - 32, 6, RGBA(222, 226, 236, 255));
+        if (duo_mode >= PM_FACEOFF && sel_part == PART_VOCALS)
+            draw_wrapped("With a singer it's a plain race.", mx + 16, hy + 6, 15, mw - 32, 2, RGBA(255, 170, 120, 255));
+        else if (duo_mode == PM_PRO) {
+            snprintf(t, sizeof(t), "Everybody: %s %s", part_name(sel_part), diff_name(sel_diff));
+            draw_wrapped(t, mx + 16, hy + 6, 15, mw - 32, 2, STC_INFO);
+        }
+    }
     // the song's card at the right: its cover, name, who by, your bests on each difficulty, the chart's tiers
     {
         const float cx = 590, cy = 76, cw = 352, ch = 360;     // (its foot level with the left panel's)
@@ -6680,7 +6710,7 @@ static void lobby_joins(const Song * s)
             ui_sound(SND_UI_MOVE);
         }
         if (hit & BTN_TRIANGLE) {
-            duo_mode = duo_mode == 2 ? 0 : duo_mode == 0 ? 1 : 2;      // co-op, versus, battle
+            duo_mode = (duo_mode + 1) % PM_COUNT;
             ui_sound(SND_UI_MOVE);
         }
         if (hit & BTN_SQUARE) {
@@ -6717,6 +6747,9 @@ static bool lobby_band_arm(void)
             who[k] = (int8_t)at++;
     plat_seats_play(who);
     int first = lobby_join[1].in ? 1 : lobby_join[2].in ? 2 : 3;
+    if (duo_mode == PM_PRO && sel_part != PART_VOCALS)          // (everybody on what player 1 plays)
+        for (int k = 1; k < 4; k++)
+            lobby_join[k].part = sel_part, lobby_join[k].diff = sel_diff;
     duo_part = lobby_join[first].part, duo_diff = lobby_join[first].diff;
     duo_count = n + 1;
     duo_armed = true, quad_armed = n >= 2;
@@ -6770,6 +6803,11 @@ static void select_screen(void)
         cfg.song_speed = clampi(cfg.song_speed + (repeat & BTN_L ? -5 : 5), 50, 150);
         if (cfg.song_speed != was)
             ui_sound(SND_UI_MOVE);
+    }
+    if (lobby_step == LS_READY && lobby_ready_item(s, lobby_idx) == LI_HOW && ((repeat & (BTN_LEFT | BTN_RIGHT)) || (pressed & BTN_CROSS))) {
+        duo_mode = (duo_mode + (repeat & BTN_LEFT ? PM_COUNT - 1 : 1)) % PM_COUNT;
+        ui_sound(SND_UI_MOVE);
+        pressed &= ~BTN_CROSS;
     }
     if (lobby_step == LS_MODS && (repeat & (BTN_LEFT | BTN_RIGHT))) {
         lobby_change(LR_MODS + lobby_idx, repeat & BTN_LEFT ? -1 : 1);
@@ -7266,6 +7304,8 @@ static void replays_screen(void)
     gfx_end();
 }
 
+static bool results_table;          // the results are on who came where (several players), not on this one's own run
+
 static void finish_song(int how)
 {
     result = game_result();
@@ -7279,14 +7319,25 @@ static void finish_song(int how)
         snprintf(result.rival_name, sizeof(result.rival_name), "Player 2");
         result.rival_score = band > result.score ? (int)(band - result.score) : r2.score;
         result.rival_pct = r2.notes_total ? r2.notes_hit * 100 / r2.notes_total : 0;
-        result.versus = duo_mode == 2 ? 4 : result.score > r2.score ? 1 : result.score < r2.score ? 2 : 3;
+        game_places(&result);
+        if (duo_mode != PM_COOP && duo_mode != PM_BATTLE && result.places_n) {
+            // (against the best of the others, by what this way of playing counts: with three or four it was all their scores together)
+            const int o = result.places[0].me;
+            result.versus = result.places[1].place == 1 ? 3 : result.places[0].me ? 1 : 2;
+            snprintf(result.rival_name, sizeof(result.rival_name), "%s", result.places[o].name);
+            result.rival_score = (int)result.places[o].score;
+            result.rival_pct = result.places[o].pct;
+        } else
+            result.versus = duo_mode == 2 ? 4 : result.score > r2.score ? 1 : result.score < r2.score ? 2 : 3;
         if (duo_mode == 1) {
             // a battle: the one left standing (theirs emptied: result.battle 1), else the higher score
             result.versus = result.failed || result.battle == 2 ? 2 : result.battle == 1 ? 1 : result.versus;
             result.battle = 0;          // (shown as the players' win, not the computer rival's)
         }
         result.knockout = true;         // (decided here: no word to wait for)
-    }
+    } else if (mp_round && game_net_on() && mp_mode() != PM_COOP && mp_mode() != PM_BATTLE)
+        game_places(&result);
+    results_table = result.places_n > 1 && result.versus != 4 && (result.party >= PM_FACEOFF || result.places_n > 2);
     section_title(result.worst);
     {
         // the run, kept to watch again
@@ -7780,6 +7831,46 @@ static bool results_can_practice(void)
     return !tour_on && setlist_at < 0 && !practicing && result.worst[0] && result.worst_pct < 100;
 }
 
+// who came where: the winner on top, what the mode counts big at the right, how each of them played under it
+static void draw_places(const Song * s)
+{
+    static const uint32_t medal[4] = {RGBA(255, 208, 70, 255), RGBA(206, 214, 228, 255), RGBA(214, 142, 84, 255), RGBA(120, 126, 142, 255)};
+    char t[160];
+    snprintf(t, sizeof(t), "%s   -   %s", party_name(result.party < 0 ? 0 : result.party), s ? s->name : "");
+    font_draw_fit(res.ui, t, SCREEN_W / 2, 100, 20, 820, ui_new() ? STC_INFO : RGBA(230, 225, 215, 255), ALIGN_CENTER);
+    const int n = result.places_n;
+    const float h = n > 3 ? 74 : 84, top = 142 + (4 - n) * 24;
+    menu_want0 = 100, menu_want1 = 860;
+    for (int i = 0; i < n; i++) {
+        float a = (float)((now_s - screen_t - 0.15 - (n - 1 - i) * 0.22) / 0.35);      // (the last first, the winner on the last beat)
+        if (a <= 0)
+            continue;
+        a = a > 1 ? 1 : a;
+        const float e = 1 - (1 - a) * (1 - a) * (1 - a), x = 110 - 30 * (1 - e), y = top + i * (h + 8), w = 740;
+        const __typeof__(result.places[0]) * p = &result.places[i];
+        const uint32_t c = medal[(p->place - 1) & 3];
+        gfx_round_rect(x, y, w, h, 7, fade_alpha(p->me ? RGBA(74, 30, 34, 240) : RGBA(30, 35, 48, 240), e), fade_alpha(p->me ? RGBA(40, 16, 20, 240) : RGBA(18, 21, 30, 240), e));
+        gfx_rect(x, y + 6, 5, h - 12, fade_alpha(c, e));
+        snprintf(t, sizeof(t), "%d", p->place);
+        font_draw(TITLE_FONT, t, x + 46, y + h / 2 - 27, 52, fade_alpha(c, e), ALIGN_CENTER);
+        font_draw_fit(TITLE_FONT, p->name, x + 92, y + h / 2 - 32, 32, 330, fade_alpha(WHITE, e), ALIGN_LEFT);
+        snprintf(t, sizeof(t), "%s %s      %d%% of notes      best streak %d", part_name(p->part), diff_name(p->diff), p->pct, p->streak);
+        font_draw_fit(res.ui, t, x + 92, y + h / 2 + 6, 17, 400, fade_alpha(RGBA(190, 198, 214, 255), e), ALIGN_LEFT);
+        const bool pts = result.party == PM_STREAK || result.party == PM_PERFECT || result.party == PM_DIE;
+        const char * unit = pts ? "points" : "score";
+        if (result.party == PM_ELIM && p->place == 1)
+            snprintf(t, sizeof(t), "LAST STANDING"), unit = "";
+        else if (result.party == PM_ELIM)
+            snprintf(t, sizeof(t), "OUT"), unit = "";
+        else
+            snprintf(t, sizeof(t), "%s", commas((long long)((pts ? p->points : p->score) * e)));
+        font_draw_fit(TITLE_FONT, t, x + w - 22, y + h / 2 - (unit[0] ? 32 : 20), 38, 230, fade_alpha(p->place == 1 ? RGBA(255, 226, 130, 255) : WHITE, e), ALIGN_RIGHT);
+        if (pts)
+            snprintf(t, sizeof(t), "points   (%s)", commas(p->score)), unit = t;
+        font_draw_fit(res.ui, unit, x + w - 22, y + h / 2 + 10, 15, 230, fade_alpha(RGBA(170, 178, 196, 255), e), ALIGN_RIGHT);
+    }
+}
+
 static void results_screen(void)
 {
     Song * s = songs_get(sel);
@@ -7845,7 +7936,10 @@ static void results_screen(void)
         go(pr_count ? S_PRACTICE : S_SELECT);
         return;
     }
-    if ((pressed & (BTN_L | BTN_R | BTN_SELECT)) && hist_n >= (hist_has_this ? 2 : 1)) {
+    if ((pressed & (BTN_L | BTN_R)) && result.places_n > 1) {
+        ui_sound(SND_UI_MOVE);
+        results_table = !results_table;
+    } else if ((pressed & (BTN_L | BTN_R | BTN_SELECT)) && hist_n >= (hist_has_this ? 2 : 1)) {
         ui_sound(SND_UI_MOVE);
         results_history = !results_history;
     }
@@ -7898,6 +7992,15 @@ static void results_screen(void)
     else
         font_draw_shrink(TITLE_FONT, result.failed ? "SONG FAILED" : s ? s->name : "", SCREEN_W / 2, 42, 46, 0.55f, 820,
                       result.failed ? RGBA(255, 90, 70, 255) : ui_new() ? WHITE : RGBA(255, 220, 140, 255), ALIGN_CENTER);
+    if (results_table) {
+        draw_places(s);
+        static const char * const th[] = {"btn_cross", "Continue", "btn_l", "Your run"};
+        static const char * const th2[] = {"btn_cross", "Continue", "btn_triangle", "Again", "btn_l", "Your run"};
+        help_bar(mp_round ? th : th2, mp_round ? 4 : 6);
+        draw_toast();
+        gfx_end();
+        return;
+    }
     if (s) {
         // failed, the big line doesn't name the song
         char who[200];
@@ -11073,6 +11176,11 @@ static void news_screen(void)
         go(S_TITLE);
 #endif
     static const char * const lines[] = {
+        "Arms bend like arms: elbows stay out of the body, shoulders stay on it, and the mic stays in the singer's hand.",
+        "Two to four players on one device: each controller is its own player, the keyboard too. Two controllers used to be both player 2.",
+        "Seven new ways to play each other, online and on one device: Face-Off, Pro Face-Off, Streakers, Perfectionist, Do or Die, Elimination and Momentum.",
+        "ONLINE finds the devices on your Wi-Fi even with a firewall on: a PC with one saw nobody, and nobody could join it.",
+        "The timing window is Guitar Hero 3's now. Options > Timing window has the others.",
         "The singer, the guitarist and the bassist really perform: World Tour's full captures instead of a two-second loop, nodding exactly on your song's beat.",
         "A new stage: the Tool venue. The band plays on a clockwork floor inside a tunnel of carved faces, with a giant eye watching from behind the drums.",
         "Vita: a crash some songs had since build 1169, seconds to a minute in, is fixed. Please update.",
@@ -11644,6 +11752,8 @@ static void duo_begin(void)
                 say(k ? "Player 4 has nothing to play in this song" : "Player 3 has nothing to play in this song");
         }
     }
+    if (!game_party_start(duo_mode, NULL) && duo_mode >= PM_FACEOFF)
+        say("With a singer it's a plain race: the higher score wins");
 }
 
 static void multi_screen(void)
@@ -11862,7 +11972,7 @@ static void mp_step_part(Song * s, int d, int * part, int * diff)
 
 #if !defined(__vita__) && !defined(__EMSCRIPTEN__)
 // Tests: two (or more) copies playing together on one machine, hidden, with nothing pressed (GHV_MPAUTO=host|join,
-// GHV_P2P_LOOPBACK=1 so they hear each other, GHV_MPSONG a folder name's part, GHV_PART/GHV_DIFF, GHV_MPMODE 0/1/2,
+// GHV_P2P_LOOPBACK=1 so they hear each other, GHV_MPSONG a folder name's part, GHV_PART/GHV_DIFF, GHV_MPMODE 0..9,
 // GHV_AUTOPLAY=1). The host waits; a guest connects to the first copy it hears; the host picks; both get ready
 static void mp_auto(void)
 {
@@ -11933,7 +12043,7 @@ static void mp_auto(void)
         role = 2;                       // (in the room: a guest as any other)
     static bool picked;
     int want_n = getenv("GHV_MPPLAYERS") ? atoi(getenv("GHV_MPPLAYERS")) : 2;
-    if (role == 1 && !picked && mp_players() >= want_n) {
+    if (role == 1 && !picked && mp_players() >= want_n && (!getenv("GHV_MPMODE") || atoi(getenv("GHV_MPMODE")) < mp_modes())) {
         const char * want = getenv("GHV_MPSONG");
         for (int i = 0; want && i < songs_count(); i++)
             if (strstr(songs_get(i)->folder, want)) {
@@ -11995,6 +12105,17 @@ static void lobby_screen(void)
         }
     }
     bool host = p2p_hosting();
+    if (s && mp_mode() >= PM_FACEOFF) {
+        // no singers in these (no notes to count), and a Pro Face-Off is on what the host plays
+        int hp = -1, hd = -1;
+        if (mp_mode() == PM_PRO && !host)
+            mp_player_pick(0, &hp, &hd);
+        if (hp >= 0 && hp != PART_VOCALS && (sel_diffs[hp] & (1 << (hd < 0 ? 0 : hd))))
+            part = hp, diff = hd;
+        for (int k = 0; k < PART_COUNT && part == PART_VOCALS; k++)
+            if (k != PART_VOCALS && sel_diffs[k])
+                part = k, diff = nearest_diff(k, diff);
+    }
     double start = mp_start_at();
     enum { L_SONG, L_MODE, L_PART, L_DIFF, L_READY, L_SHARE, L_CHAT, L_LEAVE, L_ROWS };
     if (dl_typing && (start > 0 || !mp_active())) {
@@ -12074,7 +12195,7 @@ static void lobby_screen(void)
     if (start > 0 && s) {
         int idx = songs_find(s->folder);
         game_versus(p2p_other());
-        game_versus_mode(mp_mode());
+        game_versus_mode(mp_mode() < PM_FACEOFF ? mp_mode() : PM_VERSUS);      // (those are races, with rules of their own: game_party_start)
         if (mp_mode() == 1)
             game_battle(-1);            // (its rival is the other device's player: game_versus_mode)
         double load0 = plat_now_us() / 1e6;
@@ -12086,7 +12207,7 @@ static void lobby_screen(void)
                 // each other player's highway beside this one's (not in a battle, nor for a singer): "them" of two
                 // players first, then the rest in the host's order
                 mp_rn = 0;
-                int th = p2p_hosting() ? 1 : 0;
+                int order[4] = {mp_me(), 0, 0, 0}, th = p2p_hosting() ? 1 : 0;
                 for (int k = -1; k < mp_players() && mp_rn < 3; k++) {
                     int p = k < 0 ? th : k;
                     if ((k >= 0 && p == th) || p == mp_me() || !mp_player_on(p))
@@ -12094,9 +12215,12 @@ static void lobby_screen(void)
                     int tp, td;
                     mp_player_pick(p, &tp, &td);
                     mp_rp[mp_rn] = p;
-                    game_net_join(mp_rn, mp_player_name(p), tp >= 0 && td >= 0 ? tp : PART_VOCALS, td, mp_mode());
+                    const int slot = game_net_join(mp_rn, mp_player_name(p), tp >= 0 && td >= 0 ? tp : PART_VOCALS, td, mp_mode());
+                    if (slot > 0 && slot < 4)
+                        order[slot] = p;
                     mp_rn++;
                 }
+                game_party_start(mp_mode(), order);
                 game_net_fast(mp_fast());
             }
             if (mp_handshake()) {
@@ -12149,11 +12273,6 @@ static void lobby_screen(void)
     thumb_loads = 0;
     if (portrait_menu)
         menu_want0 = 28, menu_want1 = 480;      // (held upright: the choices big, everyone and the chat under them)
-    static const char * const modes[3] = {"Versus", "Battle", "Co-op"};
-    static const char * const mode_how[3] = {
-        "A race: the higher score wins.",
-        "Star Power phrases become attacks thrown at the others. Empty their meters to win.",
-        "One band, one score. If one of you runs out of meter, the other carries you."};
     static const char * const names[] = {"Song", "Mode", "Your part", "Difficulty", "Ready", "Share songs", "Say something", "Leave"};
     _Static_assert(sizeof(names) / sizeof(names[0]) == L_ROWS, "a name for every row");
     const uint32_t dim = ui_new() ? RGBA(150, 156, 172, 255) : RGBA(190, 168, 138, 255), good = RGBA(130, 235, 130, 255);
@@ -12175,7 +12294,7 @@ static void lobby_screen(void)
         if (i == L_SONG)
             snprintf(t, sizeof(t), "%s", mp_song_name()[0] ? mp_song_name() : host ? "Choose one" : "The host is choosing...");
         else if (i == L_MODE)
-            snprintf(t, sizeof(t), host && !me_ready ? "<  %s  >" : "%s", modes[mp_mode()]);
+            snprintf(t, sizeof(t), host && !me_ready ? "<  %s  >" : "%s", party_name(mp_mode()));
         else if (i == L_PART)
             snprintf(t, sizeof(t), !s ? "-" : me_ready ? "%s" : "<  %s  >", part_name(part));
         else if (i == L_DIFF)
@@ -12186,7 +12305,10 @@ static void lobby_screen(void)
         }
         font_draw_fit(res.ui, t, 456, y + 6, 19, 270, c, ALIGN_RIGHT);
     }
-    draw_wrapped(mode_how[mp_mode()], 44, 408, 15, 420, 2, dim);
+    if (host && mp_row == L_MODE && mp_modes() < PM_COUNT)
+        draw_wrapped("Somebody here has an older version of the game: the other modes come back once they've updated.", 44, 408, 15, 420, 2, RGBA(255, 190, 120, 255));
+    else
+        draw_wrapped(party_how(mp_mode()), 44, 408, 15, 420, 2, dim);
     // one line on what's going on: a word just said, a song on its way, or who's being waited for
     {
         char in[96] = "", out[96] = "", who[200] = "";
@@ -12238,7 +12360,7 @@ static void lobby_screen(void)
             snprintf(t, sizeof(t), "%d:%02d", s->length_ms / 60000, s->length_ms / 1000 % 60);
             font_draw(res.ui, t, rx + 120, 176, 16, dim, ALIGN_LEFT);
         }
-        font_draw(res.ui, modes[mp_mode()], rx + rw - 14, 176, 16, dim, ALIGN_RIGHT);
+        font_draw(res.ui, party_name(mp_mode()), rx + rw - 14, 176, 16, dim, ALIGN_RIGHT);
     } else {
         font_draw(ui_new() ? res.display : res.title, "NO SONG YET", rx + 120, 122, 28, WHITE, ALIGN_LEFT);
         font_draw_fit(res.ui, host ? "Pick one: whoever hasn't it gets it" : "The host picks it", rx + 120, 158, 17, rw - 134, dim, ALIGN_LEFT);
@@ -12510,7 +12632,12 @@ static void mp_frame(void)
                     if (any)
                         result.rival_score = (int)others;
                 }
-                if (result.versus && result.versus != 4 && !result.knockout)
+                if (result.places_n > 1 && result.versus != 4) {
+                    game_places(&result);       // (their last scores are in what it goes by)
+                    result.versus = result.places[1].place == 1 ? 3 : result.places[0].me ? 1 : 2;
+                    if (result.versus == 2)
+                        snprintf(result.rival_name, sizeof(result.rival_name), "%s", result.places[0].name);
+                } else if (result.versus && result.versus != 4 && !result.knockout)
                     result.versus = result.score > result.rival_score ? 1 : result.score < result.rival_score ? 2 : 3;
                 if (result.battle && !result.knockout)
                     result.battle = result.score >= th->score ? 1 : 2;
@@ -13021,7 +13148,7 @@ int main(void)
             int dp, dd, dm;
             if (getenv("GHV_DUO") && sscanf(getenv("GHV_DUO"), "%d %d %d", &dp, &dd, &dm) == 3) {
                 plat_seats_open(true);      // tests: a second player on this device (part, difficulty, mode)
-                duo_mode = dm == 2 ? 2 : dm == 1 ? 1 : 0;
+                duo_mode = dm < 0 || dm >= PM_COUNT ? 0 : dm;
                 duo_armed = game_duo_start(dp, dd, dm); quad_armed = false;
                 if (getenv("GHV_DUO_HUMAN"))
                     game_duo_autoplay(false);   // tests: the second player's played by the script (a virtual guitar)
@@ -13033,6 +13160,7 @@ int main(void)
                         if (mp[k] >= 0 && game_duo_add(mp[k], md[k]))
                     game_duo_autoplay(!getenv("GHV_DUO_HUMAN"));
                 }
+                game_party_start(dm, NULL);
             }
             go(S_PLAY);
         } else {

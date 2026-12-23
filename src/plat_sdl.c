@@ -15,6 +15,12 @@
 //                     (a slow device's frames, e.g. 12 for a browser on software GL)
 //   GHV_SHOTS=dir     where shots go (PPM files)
 //   GHV_DATA=dir      the data folder (default ./data/), GHV_ASSETS=dir the assets (default ./assets/)
+#if defined(__linux__) && !defined(_GNU_SOURCE)
+#define _GNU_SOURCE             // (RTLD_DEFAULT)
+#endif
+#if defined(__linux__) && !defined(__ANDROID__) && !defined(__EMSCRIPTEN__)
+#include <dlfcn.h>
+#endif
 #ifdef __ANDROID__
 #include <SDL.h>
 #else
@@ -2134,6 +2140,23 @@ bool plat_poll(Pad * pad)
         pad->ntouch = 1;
         to_screen((float)mx / (lw > 0 ? lw : 1), (float)my / (lh > 0 ? lh : 1), &pad->touch_x[0], &pad->touch_y[0]);
     }
+#if defined(__linux__) && !defined(__ANDROID__) && !defined(__EMSCRIPTEN__)
+    {
+        // tests: with the kit's nodraw.so preloaded nothing's drawn but the frames just before a picture's taken (no graphics card, two slow cores)
+        static int * blind;
+        static bool looked;
+        if (!looked)
+            looked = true, blind = script_count ? dlsym(RTLD_DEFAULT, "nodraw_on") : NULL;
+        if (blind) {
+            *blind = 1;
+            for (int i = script_pos; i < script_count && script[i].frame <= frame_number + 4; i++)
+                if (!strcmp(script[i].what, "shot"))
+                    *blind = 0;
+            if (pending_shot[0])
+                *blind = 0;
+        }
+    }
+#endif
     // the script
     while (script_pos < script_count && script[script_pos].frame <= frame_number) {
         ScriptLine * l = &script[script_pos++];

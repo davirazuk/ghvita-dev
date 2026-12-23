@@ -3378,8 +3378,11 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
             their tries to join never got in. sweep() and greet() (p2p.c): hello straight to each address, which is what the firewall needs to let the answer in. The song itself keeps
             time: two copies over a made-up bad Wi-Fi (12 ms +-8, 2 in 100 lost) within 10 ms all song. Tests: the scratch lan/ns.sh (two copies of p2p.c alone, one behind an nft
             firewall, in network namespaces: unshare -Urn, no root) and the kit's lan2.sh TAG "delay 12ms 8ms loss 2%" MODE (two whole games there)
-- [ ] 6c. "OU cade os otro modo do online que eu pedi" (asked on 12-20 too: "wheres all the modes and shi"): there are three, Versus, Battle, Co-op. To make, online and on one
-      device alike: Face-Off, Pro Face-Off and Guitar Hero 5's party modes (Momentum, Perfectionist, Elimination, Do or Die, Streakers)
+- [x] 6c. "OU cade os otro modo do online que eu pedi" (asked on 12-20 too: "wheres all the modes and shi"): Face-Off, Pro Face-Off, Streakers, Perfectionist, Do or Die,
+      Elimination, Momentum (src/party.inc, PM_* in game.h), online and on one device alike, two to four players. The rules read each player's own judged notes at the same moments of
+      the song, so nothing more goes over the network and every device agrees (checked over a made-up bad Wi-Fi). Older builds know the first three: MT_CAPS 4, mp_modes(). The results
+      show who came where (draw_places). Tests: GHV_DUO="part diff mode" with mode 0..9, GHV_DUO_MORE, GHV_BOTSLIP="2 10 25 40" (notes in a hundred each bot misses), the kit's pty.sh /
+      ptyshot.sh / lan2.sh. A singer has no notes to count: a plain race then
 - [ ] 7. "then work on hud and menus afterwards" (the Stage Tour HUD isn't redesigned without renders the user picks from; what they turned down stays down)
       - [ ] "what is the above 120thingy that says everyframe and lighter hat is that and yea fix the two fps settings and other shi in the settings": one fps setting, not two that need
             explaining (the frame limit and cfg.stage_whole); go through every setting: a name and a hint anyone understands, none that repeats another
