@@ -140,7 +140,7 @@ FRONT = -175
 used = {}
 for line in open(D + 'songs.txt'):
     s, r, g, k = line.split()[:4]
-    if r in '23':
+    if r in '123':
         used.setdefault(int(k, 16), set()).add((int(r), int(g)))
 # how hard they go: what they were playing to (The Joker; Are You Gonna Go My Way, Dammit, Hot for Teacher; Bulls on Parade, Stillborn)
 heat = {'joker': 0, 'areyou': 1, 'damnit': 1, 'dammit': 1, 'hot': 1, 'demolition': 1, 'bulls': 2, 'stillborn': 2}

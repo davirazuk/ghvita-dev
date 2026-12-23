@@ -70,7 +70,8 @@ typedef struct {
     int32_t len_ms;
 } DiscPlan;
 DiscDrum * disc_perf_plan(const char * rocker, int role, const DiscPlan * plan, int n);
-// What a guitarist (role 2) or a bassist (3) does all song long: one of World Tour's captures, 55 seconds round, on the song's beat. The one
+void disc_perf_stand(DiscDrum * dd);    // a singer's moments brought to the stand their performance (below) is at
+// What a singer (role 1), a guitarist (2) or a bassist (3) does all song long: one of World Tour's captures, 55 seconds round, on the song's beat. The one
 // that suits a song: World Tour's own for its songs (song: its name; NULL another's), or made to its tempo, as hard as it wants (heat 0
 // easy .. 2 heavy), another for another song (pick), not the one beside them (not_this: its key). NULL: this import has none
 typedef struct DiscShow DiscShow;

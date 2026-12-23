@@ -11078,7 +11078,7 @@ static void news_screen(void)
         go(S_TITLE);
 #endif
     static const char * const lines[] = {
-        "The guitarist and the bassist really perform: World Tour's full captures instead of a two-second loop, nodding exactly on your song's beat.",
+        "The singer, the guitarist and the bassist really perform: World Tour's full captures instead of a two-second loop, nodding exactly on your song's beat.",
         "The band keeps its shape: heads and arms no longer stretch or swell when one move turns into another.",
         "Star Power and choruses: the band really jumps, all together, with World Tour's own jump.",
         "Playing together: taller highways, Stage Tour's HUD for everyone, the pitch strip for whoever sings, and battles you can follow.",
@@ -11090,7 +11090,7 @@ static void news_screen(void)
         "The rockers wear their real colours: World Tour's own paint for every piece of clothing, skin and hair. Half the band was white, grey or pale.",
         "Drum kits have brass cymbals and black shells, guitars have wooden necks, and mics and stands lost their black and white blotches.",
         "Create-a-Rocker: mixed pieces fit together, with no jagged waists, no skin through the clothes and one skin tone all over.",
-        "Vita: the crashes and freezes in songs are fixed. Four separate causes were found and mended; please update.",
+        "Vita: the crashes and freezes in songs are fixed. Four separate causes were found and mended. With the stage or the band turned off, Triangle here turns them back on.",
         "Strobe lights light up the stage instead of turning the screen grey.",
         "Wide shots put the light on the stage, and New York's confetti falls in colour instead of standing as white noise.",
         "The band is lit by the stage's own lights: skin and hair keep their colours, the show's is on the shadows and edges.",
@@ -11242,10 +11242,29 @@ static void news_screen(void)
     bottom = y + scroll;
     if (bottom - scroll > 488 && !upright)       // (more below: the panel's foot fading out, not a line cut in half)
         gfx_rect_grad(px + 1, 448, pw - 2, 40, RGBA(20, 24, 33, 0), RGBA(20, 24, 33, 255));
-    if (!upright)                       // (upright, the pad's OK under it says it)
-        font_draw_shadow(res.ui, "X  continue", SCREEN_W / 2, 504, 20, RGBA(180, 220, 255, 255), ALIGN_CENTER);
+    // A Vita with its stage or its band turned off, as people had it while songs crashed there: one button puts them back
+#ifdef __vita__
+    const bool vita = true;
+#else
+    static int as_vita = -1;
+    if (as_vita < 0)
+        as_vita = getenv("GHV_STAGEASK") != NULL;       // tests: as the Vita has it
+    const bool vita = as_vita;
+#endif
+    const bool dark = vita && (cfg.backdrop || cfg.no_band);
+    if (!upright) {                     // (upright, the pad's OK under it says it)
+        const char * items[] = {"btn_cross", "Continue", "btn_triangle", "Turn the stage and the band back on"};
+        help_bar(items, dark ? 4 : 2);
+    }
     draw_toast();
     gfx_end();
+    if (dark && (pressed & BTN_TRIANGLE)) {
+        cfg.backdrop = 0;
+        cfg.no_band = cfg.band_pictures = false;
+        cfg.light_fx = cfg.still_camera = false;
+        config_save();
+        say("The stage and the band are on (Options > Stage)");
+    }
     if (pressed & (BTN_CROSS | BTN_CIRCLE)) {
         char path[400];
         snprintf(path, sizeof(path), "%sseen.txt", plat_data_dir());

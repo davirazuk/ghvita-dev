@@ -2,6 +2,15 @@
 
 Every change to the standalone game and to the port workspace is listed here, newest first.
 
+## 2026-12-23 — The singer performs too
+- **The singer** has World Tour's captures of singing now, whole and on the beat: a hand on the mic and one on the stand, leaning over it, carrying it, an arm in the
+  air. They had two and a half seconds of their own on and on, and every move since had been patched by hand: the mic brought to the mouth, put back in the
+  hand, the stand held on its spot. It turns out the captures have all of that right, when singer, mic and stand are left together as they are.
+- Their other moves start and end at the same stand (it slid a metre over the floor on the way into each), or leave it where it is with the mic in the hand.
+  Measured over three songs: 75 seams smoothed over before, 6 now; the mic at the mouth and in the hand as captured.
+- With a performance to play, everyone's separate moves come less often: one now and then, not half the song.
+- **Vita:** What's New has a button that turns the stage and the band back on, for whoever had turned them off while songs crashed.
+
 ## 2026-12-23 — The band plays the whole song
 - **The guitarist and the bassist perform.** World Tour gives each a capture of about a minute for a song. We had been playing 2.4 seconds of it, at whatever speed
   made that a bar, over and over: half as fast again in a quick song, off the beat, and it didn't join up. Now it's all of it, at its own pace, round again

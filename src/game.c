@@ -1781,7 +1781,7 @@ static bool plan_together(int32_t t)
     return false;
 }
 
-// The guitarist's and the bassist's performances for this song: World Tour's own for its songs, else ones made to its tempo and as hard as it's
+// The singer's, the guitarist's and the bassist's performances for this song: World Tour's own for its songs, else ones made to its tempo and as hard as it's
 // played (how many notes a second). A second, harder one for the big sections
 static void shows_open(const Song * song)
 {
@@ -1806,7 +1806,12 @@ static void shows_open(const Song * song)
     for (const char * c = song->name; *c; c++)
         h = (h ^ (uint8_t)*c) * 16777619u;
     const char * own = song_is_wt(song) ? song->source + 5 : NULL;
-    for (int r = 2; r < 4; r++) {
+    int first = 1;
+#ifndef __vita__
+    if (getenv("GHV_NOSINGSHOW"))
+        first = 2;                      // tests: the singer's short loops, the mic in the hand
+#endif
+    for (int r = first; r < 4; r++) {
         BandPart * bp = &G.band_part[r];
         bp->show_s[0] = bp->show_s[1] = bp->show_to = 0;
         if (!G.perf_rocker[r][0] || !G.band3d[r])
@@ -1970,6 +1975,8 @@ static void plan_moments(const Song * song)
                     const DiscPlan * o = &plan_out[r][plan_cnt[r] - 1];
                     double len = o->len_ms / 1000.0 / o->rate;
                     t = o->at + len + 3 + 0.6 * len + plan_rand() % 3;
+                    if (G.show[r][0])
+                        t += 7 + plan_rand() % 8;       // (their performance is the song's: a moment now and then)
                 } else
                     t += 2;
             }
@@ -7138,7 +7145,7 @@ static void draw_band(double beat)
                 pre_strum.spline = false;       // tests: the moment's strum arm between steps in straight lines
 #endif
             DiscDrum * pf = G.leaping[r] && disc_perf_busy(G.leaping[r], G.t + BAND_LEAD, G.t + BAND_LEAD) ? G.leaping[r] : G.perf[r];
-            const bool shown = r >= 2 && G.show[r][0];
+            const bool shown = r >= 1 && G.show[r][0];
             if (shown)
                 show_tick(r, beat + BAND_LEAD * bpm / 60, bpm > 1 ? bpm : 120, wild_now);
             if (r >= 1 && (pf || shown) && jump_f < 0 && (G.t > 0 || shown) && (!pf || disc_drum_bones(pf) <= band3d_bones(m3))) {
@@ -7150,7 +7157,10 @@ static void draw_band(double beat)
                     if (getenv("GHV_PERFLOG"))      // tests: a moment in and out (its weight over the own loop)
                         fprintf(stderr, "moment r%d t%.3f w%.2f\n", r, G.t, w);
 #endif
-                    band3d_live_done(m3, live, pf ? disc_drum_bones(pf) : 128);
+                    if (r == 1 && shown)
+                        d3.mic_own = true;      // (the capture whole: singer, mic and stand together where they are)
+                    else
+                        band3d_live_done(m3, live, pf ? disc_drum_bones(pf) : 128);
                     d3.live = live;
                     if (w >= 0.999f)
                         d3.fa = BAND3D_LIVE;
@@ -8462,6 +8472,11 @@ static void reset_play(void)
 #endif
     shows_open(G.song);
     plan_moments(G.song);
+    if (G.show[1][0]) {
+        disc_perf_stand(G.perf[1]);
+        for (int k = 0; k < LEAPS; k++)
+            disc_perf_stand(G.leap[1][k]);
+    }
     set_my_stem(1);
     audio_song_fade(1, 0);
     G.song_speed = practice.on ? practice.speed : (cfg.song_speed >= 50 && cfg.song_speed <= 150 ? cfg.song_speed : 100) / 100.0f;

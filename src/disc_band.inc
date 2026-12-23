@@ -4013,6 +4013,8 @@ struct DiscDrum {
     float tail[PERF_CUES];                      // seconds added at its end: its last as much again, slowed to a stop
     float from[PERF_CUES];                      // seconds into the clip it's played from (a leap: from the crouch before it)
     float fade_in, fade_out;                    // how long it takes them in and out of it (0: by its length)
+    bool at_stand[PERF_CUES];                   // a singer's: brought to the stand of their performance (disc_perf_stand)
+    bool stands;                                // and that's been done: one that isn't leaves the stand where it is
 };
 
 static bool clip_file(const char * dir, uint32_t key, BClip * c, bool cut)
@@ -4629,12 +4631,16 @@ static const ShowInfo show_info[] = {
 #include "disc_shows.inc"
 };
 
+#define STAND_AHEAD 0.38f                // a singer's stand is this far before their mark
+
 struct DiscShow {
     BSke s;
+    int role;
     BClip c;
     const ShowInfo * is;
     float soff[3], base[2], mid[2];     // (the strum's offset; the pelvis at rest, and where it stands on the whole)
     float face[4];                      // turned to face the front, as they stand on the whole
+    int stand;                          // a singer's mic stand (-1 none)
     int pel;
     float len, fade;                    // the stretch that goes round, whole bars of it, and what its end's mixed into its start over (frames)
 };
@@ -4748,7 +4754,7 @@ static void show_frame(const DiscShow * w, float f, BPose * p)
 DiscShow * disc_show_open(const char * rocker, int role, const char * song, uint32_t pick, float bpm, int heat, uint32_t not_this)
 {
     const char * dir = disc_band_dir();
-    if (!dir || !rocker || role < 2 || role > 3)
+    if (!dir || !rocker || role < 1 || role > 3)
         return NULL;
     DiscShow * w = calloc(1, sizeof(DiscShow));
     if (!w)
@@ -4771,6 +4777,7 @@ DiscShow * disc_show_open(const char * rocker, int role, const char * song, uint
             memset(w->soff, 0, sizeof(w->soff));
         fclose(rf);
     }
+    w->role = role;
     const uint32_t key = ok ? show_choose(dir, role, female, song, pick, bpm, heat, not_this) : 0;
     for (size_t i = 0; key && i < sizeof(show_info) / sizeof(show_info[0]); i++)
         if (show_info[i].key == key)
@@ -4799,6 +4806,7 @@ DiscShow * disc_show_open(const char * rocker, int role, const char * song, uint
     } else
         ok = false;
     w->pel = ok ? ske_bone(&w->s, "bone_pelvis") : -1;
+    w->stand = ok && role == 1 ? ske_bone(&w->s, "bone_mic_stand") : -1;
     const float bar = ok ? 4 * 3600.0f / w->is->bpm : 1;
     w->fade = bar / 2;
     w->len = ok ? floorf((clip_frames(&w->c) - 2 - w->fade) / bar) * bar : 0;
@@ -4808,7 +4816,7 @@ DiscShow * disc_show_open(const char * rocker, int role, const char * song, uint
     }
     long keys = 0;
     for (int i = 0; i < BBONES; i++) {
-        if ((i >= 95 && i <= 111) || i >= 122) {        // (the hair, the tails: theirs hang; the singer's mic)
+        if ((i >= 95 && i <= 111) || (i >= 122 && role != 1)) {     // (the hair, the tails: theirs hang; the singer's mic)
             free(w->c.rk[i]), free(w->c.tk[i]);
             w->c.rk[i] = w->c.tk[i] = NULL;
             w->c.nr[i] = w->c.nt[i] = 0;
@@ -4831,6 +4839,25 @@ DiscShow * disc_show_open(const char * rocker, int role, const char * song, uint
         w->mid[0] += p.wt[w->pel][0], w->mid[1] += p.wt[w->pel][2];
     }
     w->mid[0] /= m, w->mid[1] /= m;
+    if (w->stand >= 0) {
+        // (a singer by their stand: its foot where it stands the most of the time - the frame nearest all the others. One performance's and
+        // the next's stand in the same place, and nobody pushes it across the floor on the way from one to the other)
+        float at[64][2], least = 1e9f;
+        int n = 0, best = 0;
+        for (float f = w->fade; f < w->fade + w->len && n < 64; f += w->len / 60, n++) {
+            show_frame(w, f, &p);
+            bone_up(&p, w->stand);
+            at[n][0] = p.wt[w->stand][0], at[n][1] = p.wt[w->stand][2];
+        }
+        for (int i = 0; i < n; i++) {
+            float sum = 0;
+            for (int j = 0; j < n; j++)
+                sum += hypotf(at[i][0] - at[j][0], at[i][1] - at[j][1]);
+            if (sum < least)
+                least = sum, best = i;
+        }
+        w->mid[0] = at[best][0], w->mid[1] = at[best][1] - STAND_AHEAD;
+    }
     plat_log("disc band: %s performs %08x: %d bpm (the song %.0f), heat %d, %.0f s round, %ld keys", rocker, (unsigned)key, w->is->bpm, bpm,
              w->is->heat, w->len / 60, keys);
     return w;
@@ -4844,14 +4871,78 @@ static void show_local(DiscShow * w, double beat, BPose * p)
         u += w->len;
     const float f = w->fade + (float)u, k = ((float)u - (w->len - w->fade)) / w->fade;
     show_frame(w, f, p);
-    pose_mark(p, w->pel, w->base, w->mid[0] - w->base[0], w->mid[1] - w->base[1], true);
+    pose_mark(p, w->pel, w->base, w->mid[0] - w->base[0], w->mid[1] - w->base[1], w->role != 1);
     if (k > 0) {
         // round again: its last half bar over the half bar before where it starts, both on the beat
         static BPose q;
         show_frame(w, f - w->len, &q);
-        pose_mark(&q, w->pel, w->base, w->mid[0] - w->base[0], w->mid[1] - w->base[1], true);
+        pose_mark(&q, w->pel, w->base, w->mid[0] - w->base[0], w->mid[1] - w->base[1], w->role != 1);
         pose_mix(p, &q, k * k * (3 - 2 * k));
     }
+}
+
+// A singer's moments at the stand their performance is at: its foot where theirs is, as each begins and as it ends (they were placed by the
+// hips, and the stand slid a metre over the floor on the way into every one). A moment with the mic off its stand and that somewhere
+// else on World Tour's stage: placed by the hips as ever, and the stand left where it is
+void disc_perf_stand(DiscDrum * dd)
+{
+    if (!dd || dd->role != 1 || dd->pel < 0)
+        return;
+    const int sb = ske_bone(&dd->s, "bone_mic_stand");
+    static BPose p;
+    for (int i = 0; i < dd->n && sb >= 0; i++) {
+        const float f0 = dd->from[i] * 60 * dd->rate[i], nf = (float)clip_frames(&dd->c[i]);
+        const float f[2] = {f0, dd->from[i] > 0 ? fminf(nf, f0 + (float)dd->len[i] * 60 * dd->rate[i]) : nf};
+        float at[2][2];
+        for (int e = 0; e < 2; e++) {
+            pose_bind(&p, &dd->s);
+            pose_clip(&p, &dd->c[i], f[e], false);
+            bone_up(&p, dd->pel), bone_up(&p, sb);
+            at[e][0] = p.wt[sb][0], at[e][1] = p.wt[sb][2];
+            if (!e)
+                dd->at_stand[i] = hypotf(at[0][0] - p.wt[dd->pel][0], at[0][1] - p.wt[dd->pel][2]) < 1.1f;
+        }
+        for (int e = 0; e < 2 && dd->at_stand[i]; e++) {
+            float * o = e ? dd->off_end[i] : dd->off[i];
+            o[0] = at[e][0] - dd->base[0], o[1] = at[e][1] - dd->base[1] - STAND_AHEAD;
+        }
+    }
+    dd->stands = sb >= 0;
+}
+
+// the stand of the first pose in the second too (its mic as the second has it: in the hand)
+static void stand_stays(const BPose * a, BPose * b)
+{
+    const BSke * s = b->s;
+    const int st = ske_bone(s, "bone_mic_stand"), mic = ske_bone(s, "bone_mic_microphone");
+    if (st < 0 || mic < 0)
+        return;
+    bone_up(b, mic);
+    float at[3], q[4];
+    memcpy(at, b->wt[mic], sizeof(at));
+    memcpy(q, b->wq[mic], sizeof(q));
+    for (int i = s->parent[mic]; i >= st; i = s->parent[i]) {
+        memcpy(b->lq[i], a->lq[i], sizeof(b->lq[i]));
+        memcpy(b->lt[i], a->lt[i], sizeof(b->lt[i]));
+        if (i == st)
+            break;
+    }
+    // (the foot's place is the stage's: under each one's own root)
+    float r[3], c[4], d[3];
+    bone_up(b, 0);
+    const float * w0 = a->lt[0];
+    qrot(a->lq[0], a->lt[st], r);
+    for (int k = 0; k < 3; k++)
+        d[k] = w0[k] + r[k] - b->wt[0][k];
+    qconj(b->wq[0], c);
+    qrot(c, d, b->lt[st]);
+    float wq[4];
+    qmul(a->lq[0], a->lq[st], wq);
+    qmul(c, wq, b->lq[st]);
+    qnorm(b->lq[st]);
+    bone_up(b, s->parent[mic]);
+    set_world_pos(b, mic, at);
+    set_world_rot(b, mic, q);
 }
 
 // Everything a member's doing at t: their performance of the song (one, or on the way to another), and the moment going over it, or a
@@ -4885,7 +4976,7 @@ float disc_show_pose(DiscShow * const show[2], const double beat[2], float to, D
     }
     if (show && (show[0] || show[1]) && wt[1] < 0.999f && wt[0] < 0.999f) {
         const int one = !show[0] || (show[1] && to >= 0.999f);
-        s = &show[one]->s, soff = show[one]->soff;
+        s = &show[one]->s, soff = show[one]->soff, role = show[one]->role;
         show_local(show[one], beat[one], &p);
         if (!one && show[1] && to > 0.001f) {
             show_local(show[1], beat[1], &q);
@@ -4897,8 +4988,11 @@ float disc_show_pose(DiscShow * const show[2], const double beat[2], float to, D
         if (going[k] < 0)
             continue;
         perf_local(dd, going[k], fr[k], s ? &q : &p);
-        if (s)
+        if (s) {
+            if (dd->stands && !dd->at_stand[going[k]])
+                stand_stays(&p, &q);
             pose_mix(&p, &q, wt[k]);
+        }
         w += (1 - w) * wt[k];
         s = &dd->s, soff = dd->soff, role = dd->role;
     }

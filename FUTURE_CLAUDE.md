@@ -3310,4 +3310,7 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
 - MEASURE: GHV_JITLOG + GHV_SHOWLOG, each pose matched with the last "show" line before it (their clocks differ), folded over the beat: lowest at 0.0 +- 0.05.
   Second differences only between consecutive stamps. The band is drawn twice a frame where a venue has a big screen (metalfest): take one pass (shot, who).
 - GHV_NOSHOW=1 the short loops, GHV_NOMOMENTS=1 the performance alone, GHV_SINGBARS=1 the singer a loop a bar, GHV_NOLIFT=1 the pictures' own black.
-- Not done: singers have no performance of their own (their own clip isn't in the import, and the songs' singing clips are for a mic on its stand).
+- SINGERS: Sing_<singer>_<song>_<bpm>. The mic is a third of a metre before the head's joint in every one, the hands are its children's IK targets: singer, mic and stand must
+  be left together (Band3DDraw.mic_own: no stand pin, no grips, no mic_to_mouth; band3d_live_done skipped). Placed by the stand's foot (STAND_AHEAD), not the hips;
+  disc_perf_stand puts the moments at the same foot, stand_stays leaves it alone for a handheld one. The old way is only for a band without the disc's clips.
+  GHV_NOSINGSHOW=1. Measure with GHV_JITLOG (a singer's last two points are the mic and the stand's foot).

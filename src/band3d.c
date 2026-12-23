@@ -4996,7 +4996,7 @@ static void inertia(Band3D * m, const Band3DDraw * d, float (*M)[12], bool notur
             I->turn = I->turn_v = 0;
         // where they stand: left where they are, and taken home by the feet (not off a mic in its stand)
         float rx = 0, rz = 0;
-        if (d->footlock && m->nbones == 128 && !(m->stand_ok > 0 && m->mic_in_stand)) {
+        if (d->footlock && m->nbones == 128 && !d->mic_own && !(m->stand_ok > 0 && m->mic_in_stand)) {
             xf(M[pb], m->bcen[pb], hip);        // (turned, maybe)
             rx = was[0] - hip[0], rz = was[2] - hip[2];
             float nx = m->fl_off[0] + rx, nz = m->fl_off[2] + rz, l = sqrtf(nx * nx + nz * nz), most = 0.55f;
@@ -5743,7 +5743,9 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
     // and the singer placed against it as the capture has them. Each frame's body was pulled back over the mark by
     // its hips and the stand went with it - 25 m of sliding over the floor a song, the singer a third of a metre
     // from a mic left in the stand (the user: "the microphone stands still slides", "the biggest issue is the vocalist")
-    if (m->nbones >= 128 && m->mats && m->stand_ok >= 0) {
+    if (d->mic_own)
+        grabs = false;
+    if (m->nbones >= 128 && m->mats && m->stand_ok >= 0 && !d->mic_own) {
         if (!m->stand_ok) {
             if (!m->bcen_ok)
                 bcen_init(m);
@@ -5871,7 +5873,7 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
 #else
         nogrip = 0;
 #endif
-        if (!nogrip && m->nbones >= 128 && strstr(m->name, "vocal") && m->mats && m->nframes > 0) {
+        if (!nogrip && !d->mic_own && m->nbones >= 128 && strstr(m->name, "vocal") && m->mats && m->nframes > 0) {
             if (!m->bcen_ok)
                 bcen_init(m);
             if (!m->mic_grip_done) {
@@ -5929,7 +5931,7 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
                 }
             }
         }
-        if (!nomic && d->mic_up > 0.01f) {
+        if (!nomic && !d->mic_own && d->mic_up > 0.01f) {
             if (!m->bcen_ok)
                 bcen_init(m);
             mic_to_mouth(m, d, M);
@@ -6629,7 +6631,8 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
         if (jl && m->nbones == 128) {
             if (!m->bcen_ok)
                 bcen_init(m);
-            static const int jb[10] = {1, 6, 8, 9, 10, 12, 13, 14, 112, 4};
+            static const int jb2[2][10] = {{1, 6, 8, 9, 10, 12, 13, 14, 112, 4}, {1, 6, 8, 9, 10, 12, 13, 14, 125, 122}};     // (a singer's: the mic and the stand's foot)
+            const int * jb = jb2[strstr(m->name, "vocal") != NULL];
             char jb_[400];              // (one write a line: three threads pose)
             int jn = snprintf(jb_, sizeof(jb_), "jit %s t%.4f fa%d", m->name, d->stamp, d->fa);
             for (int i = 0; i < 10; i++) {
