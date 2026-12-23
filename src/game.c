@@ -270,6 +270,11 @@ static struct {
     char perf_rocker[4][64];            // the World Tour rocker each member is (moments for a song not World Tour's)
     DiscDrum * perf[4];                 // each member's own performance in this song (World Tour's: the drummer's
                                         // whole-song capture, the others' moments), or NULL
+    // World Tour's jumps for its own rockers (Star Power, a chorus): theirs, the one they're in, the leap last seen, how many
+    #define LEAPS 3
+    DiscDrum * leap[4][LEAPS], * leaping[4];
+    double leap_seen[4];
+    int leap_n[4];
     // the 3D band's director: a cut to one of them as Guitar Hero's camera has them (cine_shot >= 0), or the whole
     // stage (-1); who it's on, the beat it cut on and how many beats it holds, which side of the board they're on
     int cine_shot, cine_who, cine_slot;
@@ -493,6 +498,7 @@ static struct {
 } rem[DUO_MAX];
 static int rem_n;
 
+static bool strip_on(void);
 static __typeof__(G) * duo_state(int who)
 {
     return who <= 0 ? &G : &G_extra[who - 1];
@@ -784,6 +790,15 @@ static bool song_is_wt(const Song * song)
     return song && !strncmp(song->source, "ghwt:", 5);
 }
 
+static void leaps_close(int r)
+{
+    for (int k = 0; k < LEAPS; k++) {
+        disc_drum_close(G.leap[r][k]);
+        G.leap[r][k] = NULL;
+    }
+    G.leaping[r] = NULL;
+}
+
 // unseen: nobody's drawn (a dark stage, the cover art): only who the guitarist would be, for their highway, no models
 static void pick_band(const Song * song, uint32_t h, bool unseen)
 {
@@ -847,6 +862,7 @@ static void pick_band(const Song * song, uint32_t h, bool unseen)
         bool wt = res.band_disc[pick] && !own;
         G.band3d[r] = cfg.band_pictures && !wt ? NULL : res_band3d(r, own ? "custom" : res.band_names[pick], band_look(r));
         {
+            leaps_close(r);
             disc_drum_close(G.perf[r]);
             G.perf[r] = NULL;
             G.perf_rocker[r][0] = 0;
@@ -887,6 +903,10 @@ static void pick_band(const Song * song, uint32_t h, bool unseen)
             G.band_alt[r] = res_band_alt(r);
         }
         G.band_rise[r] = res.band_has_rise[pick] ? res.band_rise[pick] : NULL;
+        // (World Tour's own: its jumps, from the disc)
+        for (int k = 0; k < LEAPS; k++)
+            if (G.perf_rocker[r][0] && r >= 1)
+                G.leap[r][k] = disc_leap_open(res.band_names[pick], r, k);
     }
     (void)song;
 }
@@ -1147,6 +1167,7 @@ static void pick_venue(const Song * song)
         ls_load(NULL);
         wtcrowd_free();
         for (int r = 0; r < 4; r++) {
+            leaps_close(r);
             disc_drum_close(G.perf[r]);
             G.perf[r] = NULL;
             G.perf_rocker[r][0] = 0;
@@ -4018,7 +4039,7 @@ static void cine_frame(CineCam * c, double key)
     if (G.fr.key != key || G.fr.t != G.t) {
         const bool cut = G.fr.key != key || G.t < G.fr.t || G.t - G.fr.t > 0.5;
         const float board = G.vocal ? SCREEN_H : 232;           // (where the highway's far end begins; a singer's has none)
-        const float top = G.vocal ? 96 : 40, right = cfg.hud_style == 1 && !G.vocal ? 700 : SCREEN_W - 120;
+        const float top = strip_on() ? 96 : 40, right = cfg.hud_style == 1 ? 700 : SCREEN_W - 120;
         float at[3];
         cine_target(at);
         const Band3DDraw cam = {.cx = c->cx, .cy = c->cy, .ppm = c->ppm, .cam_yaw = c->yaw, .cam_pitch = c->pitch, .cam_dist = c->dist, .cam_roll = c->roll};
@@ -6539,12 +6560,26 @@ static void draw_band(double beat)
         // (not out of a moment of theirs: the jump took the pose over in one frame, the moment back in one frame after -
         // a crouching singer popped up 26 cm at Star Power. They go on with their own move)
         bool in_moment = r >= 1 && G.perf[r] && G.band3d[r] && G.leap_t > 0 && disc_perf_busy(G.perf[r], G.leap_t + BAND_LEAD - 0.1,
-                                                                                                    G.leap_t + BAND_LEAD + SINGER_JUMP_S + 0.5);
+                                                                                                    G.leap_t + BAND_LEAD + 1.85 + 0.5);
 #ifndef __vita__
         if (getenv("GHV_JUMPOVERMOMENT"))
             in_moment = false;      // tests: the jump over the moment, as before
 #endif
-        if (r && rows8 && rise && G.leap_t > 0 && leapt > 0 && leapt < SINGER_JUMP_S && !in_moment) {
+        // World Tour's own rockers jump as World Tour's do (disc_leap_open): the three of them together, then each their own way,
+        // turn about. Not a singer with words to sing before they'd land
+        const bool from_disc = G.perf_rocker[r][0] != 0;
+        if (from_disc && G.leap_t > 0 && G.leap_seen[r] != G.leap_t) {
+            G.leap_seen[r] = G.leap_t;
+            int n = G.leap_n[r]++, have = 0;
+            while (have < LEAPS && G.leap[r][have])
+                have++;
+            G.leaping[r] = NULL;
+            if (r && have && !in_moment && G.t - G.leap_t < 0.3 && !(r == 1 && vox_busy(G.leap_t - 0.1, G.leap_t + 1.4))) {
+                G.leaping[r] = G.leap[r][n % 2 && have > 1 ? 1 + n / 2 % (have - 1) : 0];
+                disc_leap_go(G.leaping[r], G.t + BAND_LEAD);
+            }
+        }
+        if (r && rows8 && rise && !from_disc && G.leap_t > 0 && leapt > 0 && leapt < SINGER_JUMP_S && !in_moment) {
             float kf = leapt / SINGER_JUMP_S * 16;
             int k = (int)kf;
             k = k > 15 ? 15 : k;
@@ -6999,15 +7034,16 @@ static void draw_band(double beat)
             if (getenv("GHV_STRUMLINEAR"))
                 pre_strum.spline = false;       // tests: the moment's strum arm between steps in straight lines
 #endif
-            if (r >= 1 && G.perf[r] && jump_f < 0 && G.t > 0 && disc_drum_bones(G.perf[r]) <= band3d_bones(m3)) {
+            DiscDrum * pf = G.leaping[r] && disc_perf_busy(G.leaping[r], G.t + BAND_LEAD, G.t + BAND_LEAD) ? G.leaping[r] : G.perf[r];
+            if (r >= 1 && pf && jump_f < 0 && G.t > 0 && disc_drum_bones(pf) <= band3d_bones(m3)) {
                 float * live = band3d_live(m3);
-                float w = live ? disc_perf_pose(G.perf[r], G.t + BAND_LEAD, live) : 0;
+                float w = live ? disc_perf_pose(pf, G.t + BAND_LEAD, live) : 0;
                 if (w > 0) {
 #ifndef __vita__
                     if (getenv("GHV_PERFLOG"))      // tests: a moment in and out (its weight over the own loop)
                         fprintf(stderr, "moment r%d t%.3f w%.2f\n", r, G.t, w);
 #endif
-                    band3d_live_done(m3, live, disc_drum_bones(G.perf[r]));
+                    band3d_live_done(m3, live, disc_drum_bones(pf));
                     d3.live = live;
                     if (w >= 0.999f)
                         d3.fa = BAND3D_LIVE;
@@ -7199,7 +7235,7 @@ static void draw_band(double beat)
                 // (and not out of one they never made: a moment of theirs kept them out of the jump, and the way out
                 // of it still pulled them from its last frame back to their pose - thrown a metre across the stage
                 // and back, the user's "getting thrown off up and thrown off")
-                bool can = r && rows8 && rise && G.leap_t > 0 && !in_moment;
+                bool can = r && rows8 && rise && !from_disc && G.leap_t > 0 && !in_moment;
                 float into = can && jump_f >= 0 ? leapt / 0.16f : 2, outof = can && jump_f < 0 ? (leapt - SINGER_JUMP_S) / 0.3f : 2;
                 if (band3d_eases())         // (the body takes itself from one to the other: band3d.c's inertia())
                     into = outof = 2;
@@ -7849,18 +7885,9 @@ static float hud_mid_x(void)
     return x;
 }
 
-// three or four on one device: the left edge of this player's strip of the screen, in the HUD's coordinates, and the middle
-// of what's right of their meter there (their name and messages: DUO_METER wide, the meter stands at the strip's left)
-#define DUO_METER 196
-static float hud_strip_left(void)
-{
-    return SCREEN_W / 2.0f - SCREEN_W / (2.0f * duo.players * hud_s) + 4;
-}
-
-static float hud_strip_mid(void)
-{
-    return (hud_strip_left() + DUO_METER + SCREEN_W - hud_strip_left()) / 2;
-}
+// three or four on one device: each one's meter stands over the far end of their own highway, in the middle of their strip.
+// Its score plate's top, in the HUD's coordinates
+static float duo_meter_y(int who);
 
 static float cam_eye[3];     // where the camera stands, for the HUD's lit 3D pieces
 
@@ -8254,6 +8281,8 @@ static void reset_play(void)
     G.wt_built = false;
     G.sp_on_t = -100;
     G.leap_t = -100;
+    for (int r = 0; r < 4; r++)
+        G.leaping[r] = NULL, G.leap_seen[r] = -100, G.leap_n[r] = 0;
     G.cam_snap = true;
     G.fountain = G.laser = 0;
     G.crash_t = -100;
@@ -8662,7 +8691,59 @@ static bool lyrics_on_top(void)
     return (!cfg.no_lyrics || G.sing) && G.view_mode < 2 && vox_has_lyrics();
 }
 
+// the pitch strip's across the top: somebody on this device is singing, whichever of them. (With several, only the first
+// player's was shown: a second one had nothing to sing to but the words)
+static int rem_at(int w);
+static bool strip_on(void)
+{
+    if (G.sing)
+        return true;
+    for (int w = 1; duo.on && w < duo.players; w++)
+        if (duo_state(w)->sing && rem_at(w) < 0)
+            return true;
+    return false;
+}
+
+// several on this device with Stage Tour's HUD: each one's highway carries its own, as one player's does
+static bool duo_st(void)
+{
+    return duo.on && cfg.hud_style == 1 && plat_below() <= 0;
+}
+
+// how much bigger their plates are for their highway's size than one player's (or their numbers are too small to read), and
+// where a singer's cluster of them starts down their HUD (it ends 26 off its bottom)
+#define ST_VOX_PH 25.0f
+#define ST_VOX_MH 11.0f
+#define ST_VOX_GAP 6.0f
+static float st_size(void)
+{
+    return !duo.on ? 1 : duo.players > 2 ? 1.32f : 1.2f;
+}
+
+static float st_vox_top(void)
+{
+    return SCREEN_H - 26 - (2 * (ST_VOX_PH + ST_VOX_MH) * st_size() + 3 * ST_VOX_GAP);
+}
+
 // what stands in the top right corner starts lower: under the lyrics, or a phone's pause button when it's on its side
+// how much of the picture's top a duel's bar takes (a battle, another device's player): the words and the corner go under it
+static float duel_top(void)
+{
+    if (plat_below() > 0 || G.view_mode)
+        return 0;
+    if (duo.on)                         // (several here: the bar's for two against each other)
+        return duo_battle_on() && duo.players == 2 ? 40 : 0;
+    return battle.on ? 40 : !versus.on ? 0 : versus.mode == 2 ? 66 : 40;
+}
+
+// and on a phone held upright, how far down the right of the picture it reaches (it's under the words there)
+static float duel_low(void)
+{
+    if (plat_below() <= 0 || G.view_mode || duo.on || (!battle.on && !versus.on))
+        return 0;
+    return battle.on || versus.mode != 2 ? 126 : 94 + 17 * (rem_n > 1 ? rem_n + 1 : 2);
+}
+
 static bool corner_low(void)
 {
     return lyrics_on_top() || (game_touch_pads && plat_below() <= 0);
@@ -9187,6 +9268,18 @@ void game_versus_mode(int mode)
 {
     versus.mode = mode;
 }
+
+#ifndef __vita__
+// tests (GHV_VERSUS=mode): another device's player, made up, for how the HUD tells it
+void game_versus_test(int mode)
+{
+    game_versus("Somebody Else");
+    versus.mode = mode;
+    versus.score = 18250;
+    versus.streak = 34;
+    versus.rock = 0.7f;
+}
+#endif
 
 int game_battle_fired(void)
 {
@@ -12649,7 +12742,8 @@ static void wt_affine(const Sprite * sp, const float T[6], float w, float h, con
     gfx_quad(p, uv, cc);
 }
 
-static void draw_rail_meter(void)
+// (digits: only them, after the board is drawn - bigger for several players' small highways, its edge cut them in half)
+static void draw_rail_meter(bool digits)
 {
     // World Tour's screen to ours: its near lamp's middle onto the rail at z 0.84, its far one's at 1.93
     const float w0[2] = {874.5f, 565.3f}, w1[2] = {835.1f, 500.8f};
@@ -12687,8 +12781,9 @@ static void draw_rail_meter(void)
     if (getenv("GHV_LAMPK"))
         lamp_k = (float)atof(getenv("GHV_LAMPK"));
 #endif
-    wt_affine(atlas_get(res.hud, "multi_light_seat"), wt_seat, 32, 128, S, WHITE);
-    for (int i = 0; i < 5; i++) {
+    if (!digits)
+        wt_affine(atlas_get(res.hud, "multi_light_seat"), wt_seat, 32, 128, S, WHITE);
+    for (int i = 0; !digits && i < 5; i++) {
         int lit = lights > 1 && i < lights / 2 ? 2 : (lights & 1) && i == lights / 2 ? 1 : 0;
         char n[40];
         snprintf(n, sizeof(n), "hud_score_light_%d%s", lit, lit ? suf : "");
@@ -12702,7 +12797,7 @@ static void draw_rail_meter(void)
         T[4] = cx - (T[0] * 10 + T[1] * 10), T[5] = cy - (T[2] * 10 + T[3] * 10);
         wt_affine(atlas_get(res.hud, n), T, 20, 20, S, WHITE);
     }
-    if (m > 1) {
+    if (digits && m > 1) {
         // the multiplier's digits over the lamps, with their shadow; it pops as it goes up
         const Sprite * sp = mult_digits(m);
         if (sp) {
@@ -13195,13 +13290,15 @@ static void draw_keys(void)
         if (a > 0 && !G.drums) {
             float x, y;
             project(0, 0, 0, &x, &y);
+            hud_local(&x, &y);
             font_draw_shadow(res.ui, G.arcade ? "Frets only, no strum   Select: Star Power" : "Frets + strum   Select: Star Power",
                              SCREEN_W / 2, y + 30, 22,
                              with_alpha(WHITE, a), ALIGN_CENTER);
         }
         return;
     }
-    if (game_pc_keys && !plat_pad_last()) {
+    // (several on this device: the keyboard's the first one's, the others each have a controller)
+    if (game_pc_keys && !plat_pad_last() && !G.second) {
         // a PC: the keyboard's fret keys under the lanes (played on it last: a controller plugged in but not in use
         // showed its buttons over the keys being pressed) (a plugged-in controller: the buttons, below)
         static const int fk1[5] = {KM_GREEN, KM_RED, KM_YELLOW, KM_BLUE, KM_ORANGE};
@@ -13215,6 +13312,7 @@ static void draw_keys(void)
                 src = arc4[src];        // (4-Lane: A S | K L)
             float x, y;
             project(lane_x(lane), 0, 0, &x, &y);
+            hud_local(&x, &y);          // (their own highway's: they stood somewhere else on the screen, or off it)
             if (G.arcade && src == 2 && !cfg.strum && cfg.touch_frets == 1) {
                 // 5-Lane's Yellow with two hands: either hand's inside key (one hand alone keeps A S D F G)
                 char two[24];
@@ -13266,6 +13364,7 @@ static void draw_keys(void)
         int src = lefty_now() ? G.lanes - 1 - lane : lane;
         float x, y;
         project(lane_x(lane), 0, 0, &x, &y);
+        hud_local(&x, &y);
         uint32_t b = play_buttons(src);
 #ifndef __vita__
         if (game_pc_keys && !G.drums) {
@@ -13694,6 +13793,81 @@ static void battle_update(void)
     G.speed += (want - G.speed) * (1 - powf(0.9f, G.ustep));
 }
 
+static void st_flat_plate(float l, float top, float w, float ph);
+static void st_number(float right, float y, float dw, float dh, long v, int places, uint32_t on);
+
+// Two sides across the top: each one's name and score on a plate, the bar pushed between them. (The names were loose words at
+// the bar's ends, the rival's score and streak in small print under theirs, and the song's words lay over the bar.) note: a
+// word about them; hot: the split glows (a battle: it's a fight, not a race)
+// Stage Tour's lamps laid along (its highway's two meters, for whoever has no highway): the crowd's (kind 0) red, yellow and
+// green, Star Power's (1) blue, (2) while it's on
+static void lamp_meter(float l, float t, float w, float h, float level, int kind, int n)
+{
+    gfx_round_rect(l - 1, t - 2, w + 2, h + 4, 4, RGBA(62, 65, 74, 252), RGBA(46, 48, 56, 252));
+    gfx_rect(l + 1, t, w - 2, h, RGBA(8, 9, 12, 255));
+    for (int i = 0; i < n; i++) {
+        const float k = (i + 0.5f) / n, x = l + 2 + (w - 4) * i / n, sw = (w - 4) / n - 1.2f;
+        const uint32_t c = kind ? (kind > 1 ? RGBA(205, 246, 255, 255) : RGBA(72, 208, 232, 255)) :
+                           k < 0.4f ? RGBA(236, 44, 66, 255) : k < 0.6f ? RGBA(248, 186, 40, 255) : RGBA(74, 204, 86, 255);
+        const int cr = c & 255, cg = c >> 8 & 255, cb = c >> 16 & 255;
+        if (level * n > i + 0.5f)
+            gfx_rect_grad(x, t + 1, sw, h - 2, RGBA(cr + (255 - cr) / 5, cg + (255 - cg) / 5, cb + (255 - cb) / 5, 255), RGBA(cr * 84 / 100, cg * 84 / 100, cb * 84 / 100, 255));
+        else
+            gfx_rect(x, t + 1, sw, h - 2, RGBA(cr * 12 / 100 + 7, cg * 12 / 100 + 7, cb * 12 / 100 + 9, 255));
+    }
+}
+
+static void duel_bar(float x, float y, float w, float h, float split, bool hot)
+{
+    static const uint32_t col[2][2] = {{RGBA(96, 206, 255, 255), RGBA(34, 120, 205, 255)}, {RGBA(255, 104, 82, 255), RGBA(190, 38, 34, 255)}};
+    split = split < 0.03f ? 0.03f : split > 0.97f ? 0.97f : split;
+    // (in a dark well, lit from above, quarters marked)
+    gfx_round_rect(x - 4, y - 4, w + 8, h + 8, 5, RGBA(12, 13, 17, 235), RGBA(24, 26, 32, 235));
+    gfx_rect_grad(x, y, w * split, h, col[0][0], col[0][1]);
+    gfx_rect_grad(x + w * split, y, w * (1 - split), h, col[1][0], col[1][1]);
+    gfx_rect(x, y, w, 2, RGBA(255, 255, 255, 60));
+    for (int k = 1; k < 4; k++)
+        gfx_rect(x + w * k / 4 - 0.5f, y, 1, h, RGBA(0, 0, 0, 90));
+    if (hot) {
+        const Sprite * dot = atlas_get(res.stage, "dot");
+        const float g = (20 + 4 * sinf((float)G.t * 11)) * h / 12;
+        gfx_blend(BLEND_ADD);
+        gfx_sprite(dot, x + w * split - g, y + h / 2 - g, g * 2, g * 2, RGBA(255, 226, 170, 200));
+        gfx_blend(BLEND_ALPHA);
+    }
+    gfx_round_rect(x + w * split - 2, y - 5, 4, h + 10, 2, WHITE, RGBA(210, 214, 222, 255));
+}
+
+static void duel_plate(float l, float y, float w, float h, const char * name, long score, bool them)
+{
+    const float dh = h * 0.56f;
+    st_flat_plate(l, y, w, h);
+    st_number(l + w - 10, y + (h - dh) / 2, dh * 0.5f, dh, score, 6, RGBA(242, 246, 252, 255));
+    font_draw_fit(res.ui, name, l + 10, y + (h - 18) / 2, h * 0.6f, w - 34 - dh * 0.5f * 7, them ? RGBA(255, 172, 154, 255) : RGBA(160, 222, 255, 255),
+                  ALIGN_LEFT);
+}
+
+static void draw_duel(float split, const char * me, long mine, const char * name, long score, const char * note, bool hot)
+{
+    const uint32_t nc = hot ? RGBA(255, 214, 96, 255) : RGBA(205, 208, 216, 255);
+    if (plat_below() > 0) {
+        // (a phone held upright: the picture's sides are off the screen, and its top left is the rock meter's with this one's
+        // score. The rival's plate and the bar go right of it, under the words)
+        const float l = PORTRAIT_LYRIC_LEFT, w = PORTRAIT_LYRIC_RIGHT - l, y = 62;
+        duel_plate(l, y, w, 26, name, score, true);
+        duel_bar(l + 4, y + 35, w - 8, 9, split, hot);
+        if (note[0])
+            font_draw_shadow(res.ui, note, l + w - 2, y + 48, 14, nc, ALIGN_RIGHT);
+        return;
+    }
+    const float y = strip_on() ? 112 : 6, ph = 28, pw = 190, w = 330, x = (SCREEN_W - w) / 2, h = 12;
+    duel_bar(x, y + (ph - h) / 2, w, h, split, hot);
+    duel_plate(x - 10 - pw, y, pw, ph, me, mine, false);
+    duel_plate(x + w + 10, y, pw, ph, name, score, true);
+    if (note[0])
+        font_draw_shadow(res.ui, note, x + w + 20, y + ph + 3, 15, nc, ALIGN_LEFT);      // (its left end: the clock's right of it)
+}
+
 // against another device: the tug of war across the top (as a battle's), their name and score beside it
 #define MP4_HUD 4               // the band HUD's players at most (the same as the game's)
 static void draw_versus(void)
@@ -13703,9 +13877,6 @@ static void draw_versus(void)
     if (versus.mode == 2) {
         // a band: one score, and each player's meter under it (a singer's screen has no highways, but the band's
         // other players - and their own words for their scores - are still everyone's)
-        char t[64];
-        snprintf(t, sizeof(t), "BAND  %ld", game_band_score());
-        font_draw_shadow(res.ui, t, SCREEN_W / 2, 6, 22, RGBA(255, 230, 150, 255), ALIGN_CENTER);
         const char * nm[MP4_HUD] = {"YOU"};
         float rk[MP4_HUD] = {G.rock};
         int n = 1;
@@ -13722,38 +13893,114 @@ static void draw_versus(void)
             rk[1] = versus.failed ? 0 : versus.rock;
             n = 2;
         }
-        const float gap = 10, y = 34, h = 8;
-        float w = n > 1 ? (SCREEN_W - 80 - gap * (n - 1)) / n : 150;
-        if (w > 190)
-            w = 190;
-        float x0 = (SCREEN_W - (w * n + gap * (n - 1))) / 2;
-        static const uint32_t nc[MP4_HUD] = {RGBA(150, 215, 255, 255), RGBA(255, 200, 160, 255),
-                                             RGBA(170, 255, 160, 255), RGBA(255, 225, 130, 255)};
+        static const uint32_t nc[MP4_HUD] = {RGBA(160, 222, 255, 255), RGBA(255, 200, 160, 255), RGBA(170, 255, 160, 255),
+                                             RGBA(255, 225, 130, 255)};
+        if (plat_below() > 0) {
+            // (a phone held upright: right of the rock meter, under the words, a line each)
+            const float l = PORTRAIT_LYRIC_LEFT, w = PORTRAIT_LYRIC_RIGHT - l;
+            duel_plate(l, 60, w, 24, "BAND", game_band_score(), false);
+            for (int k = 0; k < n; k++) {
+                const float y = 90 + 17 * k;
+                font_draw_fit(res.ui, nm[k], l + 2, y - 4, 14, w * 0.42f, nc[k], ALIGN_LEFT);
+                lamp_meter(l + w * 0.46f, y + 1, w * 0.54f, 8, rk[k], 0, 20);
+            }
+            return;
+        }
+        // the band's score, and under it each one's name and meter on a plate. (Singing: under the pitch strip and its words.
+        // They were behind it, not to be seen)
+        const float y = G.sing || G.vocal ? 114 : 5, gap = 8, w = n > 2 ? 172 : 200, x0 = (SCREEN_W - (w * n + gap * (n - 1))) / 2;
+        duel_plate(SCREEN_W / 2 - 110, y, 220, 27, "BAND", game_band_score(), false);
         for (int k = 0; k < n; k++) {
-            float x = x0 + k * (w + gap), r = rk[k] < 0 ? 0 : rk[k] > 1 ? 1 : rk[k];
-            gfx_rect(x - 2, y - 2, w + 4, h + 4, RGBA(0, 0, 0, 200));
-            gfx_rect(x, y, w * r, h, r < 0.25f ? RGBA(235, 70, 55, 255) : r < 0.5f ? RGBA(240, 200, 60, 255)
-                                                                         : RGBA(90, 220, 110, 255));
-            font_draw_fit(res.ui, nm[k], x + w / 2, y + 14, 16, w + gap, nc[k], ALIGN_CENTER);
+            const float x = x0 + k * (w + gap);
+            st_flat_plate(x, y + 31, w, 22);
+            font_draw_fit(res.ui, nm[k], x + 9, y + 34, 14, w * 0.4f, nc[k], ALIGN_LEFT);
+            lamp_meter(x + w * 0.46f, y + 38, w * 0.54f - 9, 8, rk[k], 0, 20);
         }
         return;
     }
-    const float w = 360, x = (SCREEN_W - w) / 2, y = 12, h = 12;
     long mine = (long)G.score;
-    float split = mine + versus.score > 0 ? (float)mine / (float)(mine + versus.score) : 0.5f;
-    gfx_rect(x - 3, y - 3, w + 6, h + 6, RGBA(0, 0, 0, 200));
-    gfx_rect(x, y, w * split, h, RGBA(70, 190, 255, 255));
-    gfx_rect(x + w * split, y, w * (1 - split), h, RGBA(235, 70, 55, 255));
-    gfx_rect(x + w * split - 2, y - 4, 4, h + 8, WHITE);
-    char t[64];
-    font_draw_shadow(res.ui, "YOU", x - 10, y - 3, 18, RGBA(150, 215, 255, 255), ALIGN_RIGHT);
-    font_draw_fit(res.ui, versus.name, x + w + 10, y - 3, 18, 150, RGBA(255, 160, 140, 255), ALIGN_LEFT);
-    snprintf(t, sizeof(t), "%ld%s", versus.score, versus.done ? "  done" : "");
-    font_draw_shadow(res.ui, t, x + w + 10, y + 16, 16, WHITE, ALIGN_LEFT);
-    if (versus.streak >= 10) {
+    char t[32] = "";
+    if (versus.streak >= 10 && !versus.done)
         snprintf(t, sizeof(t), "%d streak", versus.streak);
-        font_draw_shadow(res.ui, t, x + w + 10, y + 33, 14, RGBA(200, 200, 210, 255), ALIGN_LEFT);
+    draw_duel(mine + versus.score > 0 ? (float)mine / (float)(mine + versus.score) : 0.5f, "YOU", (long)G.shown_score, versus.name,
+              versus.score, versus.done ? "done" : t, false);
+}
+
+static float duo_name_y(int who);
+static float duo_far_y(int who);
+static void duo_slot(int who, float * s, float * ox);
+static void duo_hud_xf(int who, float * s, float * x, float * y);
+
+// A battle on the highway of whoever it's happening to: the attack on its way to them, the dead fret, the whammy to shake off,
+// what they hold. In the screen's coordinates, proj_now theirs. (Several on this device saw none of it: attacks came out of
+// nowhere, a fret went dead with nothing to say which, and what they held was nowhere)
+static void draw_battle_me(void)
+{
+    if (!battle.on || G.view_mode)
+        return;
+    const int n = duo.on ? duo.players : 1;
+    const bool up = plat_below() > 0;       // (a phone held upright: the picture's sides are off the screen, its top is full)
+    float k = 1, mid = SCREEN_W / 2, held_y = 0, warn_y = up ? 146 : G.sing ? 150 : 96, shake_y = up ? 186 : warn_y + 36,
+          maxw = up ? SCREEN_W - 2 * PORTRAIT_CROP - 30 : 640;
+    if (n > 1) {
+        float ox;
+        const float far = duo_far_y(G.player_index);
+        duo_slot(G.player_index, &k, &ox);
+        mid = SCREEN_W * (ox + 1) / 2;
+        held_y = (n > 2 || duo_st() ? duo_name_y(G.player_index) : far) - 32;
+        warn_y = held_y - 32;
+        shake_y = far + 50;
+        maxw = SCREEN_W / (float)n - 20;
     }
+    char t[64];
+    int held[3] = {battle.mine[0], battle.mine[1], battle.mine[2]}, held_n = battle.mine_n, coming = battle.warn_t > 0 ? battle.warn_atk : -1;
+#ifndef __vita__
+    if (getenv("GHV_BATTLESHOW"))       // tests: three in hand and one on its way, all the time
+        held[0] = ATK_BROKEN, held[1] = ATK_WHAMMY, held[2] = ATK_LEFTY, held_n = 3, coming = ATK_DOUBLE;
+#endif
+    if (coming >= 0) {
+        // the rival's attack on its way: a second's warning
+        snprintf(t, sizeof(t), "INCOMING: %s", atk_names[coming]);
+        const float sz = n > 1 ? 21 : up ? 22 : 28;
+        float w = font_width(res.title, t, sz) + 28;
+        w = w > maxw + 12 ? maxw + 12 : w;
+        gfx_round_rect(mid - w / 2, warn_y, w, sz + 5, 6, RGBA(206, 52, 40, 235), RGBA(146, 22, 20, 235));
+        gfx_round_rect(mid - w / 2 + 1.5f, warn_y + 1.5f, w - 3, sz + 2, 5, RGBA(58, 8, 9, 240), RGBA(34, 5, 6, 240));
+        font_draw_fit(res.title, t, mid, warn_y + 2, sz, w - 20, RGBA(255, 128, 104, 255), ALIGN_CENTER);
+    }
+    // the GH3 attacks on you: the dead fret marked on its cup, the whammy to shake off
+    if (battle.broken_lane >= 0 && !G.vocal) {
+        float sx, sy, kk = 0.75f + 0.25f * sinf((float)G.t * 12);
+        project(lane_x(battle.broken_lane), 0, 0, &sx, &sy);
+        gfx_rect(sx - 30 * k, sy - 40 * k, 60 * k, 46 * k, RGBA(0, 0, 0, 150));
+        font_draw_shadow(res.title, "X", sx, sy - 44 * k, 64 * k, RGBA(255, 60, 40, (int)(255 * kk)), ALIGN_CENTER);
+        snprintf(t, sizeof(t), "TAP IT x%d", battle.broken_left);
+        font_draw_shadow(res.ui, t, sx, sy - 44 * k - (n > 1 ? 14 : 20), n > 1 ? 15 : 18, RGBA(255, 206, 196, 255), ALIGN_CENTER);
+    }
+    if (battle.whammy_left > 0)
+        font_draw_fit(res.title, n > 1 ? "WHAMMY IT OFF!" : "WHAMMY TO SHAKE IT OFF!", mid, shake_y, n > 1 ? 22 : 26, maxw * (n > 1 ? 0.7f : 1),
+                      RGBA(255, 210, 90, (int)(170 + 85 * sinf((float)G.t * 10))), ALIGN_CENTER);
+    if (!held_n)
+        return;
+    // the attacks in hand, the next one lit
+    const uint32_t lit = RGBA(255, 214, 96, 255), dim = RGBA(196, 199, 208, 255);
+    if (n > 1) {
+        if (held_n > 1)
+            snprintf(t, sizeof(t), "%s  +%d", atk_names[held[0]], held_n - 1);
+        else
+            snprintf(t, sizeof(t), "%s", atk_names[held[0]]);
+        float w = font_width(res.ui, t, 17) + 24;
+        w = w > maxw ? maxw : w;
+        st_flat_plate(mid - w / 2, held_y, w, 26);
+        font_draw_fit(res.ui, t, mid, held_y + 4, 17, w - 16, lit, ALIGN_CENTER);
+        return;
+    }
+    const float x = up ? PORTRAIT_CROP + 10 : 12, y = up ? 196 : !G.sing ? 150 : G.vocal ? 206 : 240, w = up ? 128 : 204, h = up ? 23 : 28;
+    for (int i = held_n - 1; i >= 0; i--) {
+        st_flat_plate(x, y + i * (h + 4), w, h);
+        font_draw_fit(res.ui, atk_names[held[i]], x + 12, y + i * (h + 4) + (h - 18) / 2, up ? 14 : 18, w - 24, i ? dim : lit, ALIGN_LEFT);
+    }
+    font_draw_shadow(res.ui, up ? "Star Power: attack" : "Star Power button: attack", x + 2, y - 20, up ? 13 : 15, RGBA(214, 217, 226, 255), ALIGN_LEFT);
 }
 
 static void draw_battle(void)
@@ -13761,49 +14008,10 @@ static void draw_battle(void)
     if (!battle.on)
         return;
     // the tug of war across the top: your meter against the rival's, the split where they meet
-    const float w = 420, x = (SCREEN_W - w) / 2, y = 12, h = 14;
     float me = G.rock < 0 ? 0 : G.rock, them = battle.rock < 0 ? 0 : battle.rock;
-    float split = me + them > 0.001f ? me / (me + them) : 0.5f;
-    gfx_rect(x - 3, y - 3, w + 6, h + 6, RGBA(0, 0, 0, 200));
-    gfx_rect(x, y, w * split, h, RGBA(70, 190, 255, 255));
-    gfx_rect(x + w * split, y, w * (1 - split), h, RGBA(235, 70, 55, 255));
-    gfx_rect(x + w * split - 2, y - 4, 4, h + 8, WHITE);
-    char t[48];
-    font_draw_shadow(res.ui, "YOU", x - 10, y - 2, 18, RGBA(150, 215, 255, 255), ALIGN_RIGHT);
-    font_draw_shadow(res.ui, rem_n > 1 ? "THE FIELD" : battle.name, x + w + 10, y - 2, 18,
-                     RGBA(255, 160, 140, 255), ALIGN_LEFT);
-    snprintf(t, sizeof(t), "%ld", battle.score);
-    font_draw_shadow(res.ui, t, x + w + 10, y + 18, 16, WHITE, ALIGN_LEFT);
-    if (G.t < battle.rival_hit_until)
-        font_draw_shadow(res.ui, "HIT!", x + w + 10, y + 36, 16, RGBA(255, 210, 90, 255), ALIGN_LEFT);
-    if (battle.warn_t > 0) {
-        // the rival's attack on its way: a second's warning
-        char w[48];
-        snprintf(w, sizeof(w), "INCOMING: %s", atk_names[battle.warn_atk]);
-        font_draw_shadow(res.title, w, SCREEN_W / 2, 96, 30, RGBA(255, 110, 90, 255), ALIGN_CENTER);
-    }
-    // the GH3 attacks on you: the dead fret marked on its cup, the whammy to shake off
-    if (battle.broken_lane >= 0 && !G.vocal) {
-        float sx, sy;
-        project(lane_x(battle.broken_lane), 0, 0, &sx, &sy);
-        float k = 0.75f + 0.25f * sinf((float)G.t * 12);
-        gfx_rect(sx - 30, sy - 40, 60, 46, RGBA(0, 0, 0, 150));
-        font_draw_shadow(res.title, "X", sx, sy - 44, 64, RGBA(255, 60, 40, (int)(255 * k)), ALIGN_CENTER);
-        char t[32];
-        snprintf(t, sizeof(t), "TAP IT x%d", battle.broken_left);
-        font_draw_shadow(res.ui, t, sx, sy + 14, 18, RGBA(255, 200, 190, 255), ALIGN_CENTER);
-    }
-    if (battle.whammy_left > 0)
-        font_draw_shadow(res.title, "WHAMMY TO SHAKE IT OFF!", SCREEN_W / 2, 130, 26,
-                         RGBA(255, 210, 90, (int)(170 + 85 * sinf((float)G.t * 10))), ALIGN_CENTER);
-    // the attacks in hand, the next one lit
-    if (battle.mine_n) {
-        gfx_rect(8, 198, 196, 30 + battle.mine_n * 22, RGBA(0, 0, 0, 150));
-        font_draw_shadow(res.ui, "ATTACK: Star Power button", 16, 204, 15, RGBA(200, 200, 210, 255), ALIGN_LEFT);
-        for (int i = 0; i < battle.mine_n; i++)
-            font_draw_shadow(res.ui, atk_names[battle.mine[i]], 16, 224 + i * 22, 18,
-                             i ? RGBA(200, 200, 200, 255) : RGBA(255, 210, 90, 255), ALIGN_LEFT);
-    }
+    draw_duel(me + them > 0.001f ? me / (me + them) : 0.5f, "YOU", (long)G.shown_score, rem_n > 1 ? "THE FIELD" : battle.name,
+              battle.score, G.t < battle.rival_hit_until ? "HIT!" : "", true);
+    draw_battle_me();
 }
 
 // (right: the edge they stand against; y: the first line's, below what's in that corner already)
@@ -14005,7 +14213,6 @@ static float hud_rail_x(float y)
 
 // the song across the top (how far in) and its card at the start: one for the screen, even with several playing
 static void st_quad(const float q[4][2], uint32_t c0, uint32_t c1);
-static void st_flat_plate(float l, float top, float w, float ph);
 static void st_star2d(float cx, float cy, float R, uint32_t c_in, uint32_t c_out);
 static void st_arc(float cx, float cy, float r0, float r1, float a0, float sweep, uint32_t c);
 static void st_digit(float x, float y, float w, float h, int d, uint32_t on);
@@ -14013,7 +14220,13 @@ static void st_digit(float x, float y, float w, float h, int d, uint32_t on);
 // Stage Tour's clock and stars in the top right corner
 static bool st_corner(void)
 {
-    return cfg.hud_style == 1 && !G.sing && G.song && G.song->length_ms > 0 && plat_below() <= 0 && !duo.on;
+    return cfg.hud_style == 1 && G.song && G.song->length_ms > 0 && plat_below() <= 0 && !duo.on;
+}
+
+// where its first plate goes: under the singer's strip, the song's words, a duel's bar
+static float st_corner_top(void)
+{
+    return strip_on() ? 80 + (duel_top() > 40 ? 94 : duel_top() > 0 ? 66 : 0) : (corner_low() ? 70 : 22) + (duel_top() > 0 ? (corner_low() ? duel_top() : 34) : 0);
 }
 
 static void draw_fps(float right)
@@ -14044,7 +14257,7 @@ static void draw_song_top(void)
     if (len > 0) {
         float f = (float)(G.t / len);
         f = f < 0 ? 0 : f > 1 ? 1 : f;
-        if (!cfg.no_progress && !G.sing && !((cfg.hud_style == 1) && plat_below() <= 0 && !duo.on)) {   // (the corner box has the time)
+        if (!cfg.no_progress && !strip_on() && !(cfg.hud_style == 1 && plat_below() <= 0)) {   // (the corner box has the time)
             // across the top: how far in, the chart's sections as ticks, a bright head; the section you're in named
             // under its start for a moment as it begins
             const float y0 = -gfx_over_y();         // (the screen's own top)
@@ -14064,8 +14277,9 @@ static void draw_song_top(void)
             gfx_rect(bx + bw * f - 2, y0, 4, 7, RGBA(255, 250, 230, 240));
         }
     }
-    if (st_corner()) {
-        // Stage Tour's corner: the stars you're on, the next filling as you score, the time left under a bar
+    if (st_corner() || (duo_st() && len > 0)) {
+        // Stage Tour's corner: the stars you're on, the next filling as you score, the time left under a bar (several on this
+        // device: the time alone, the stars are each one's own)
         int st = stars_for(G.score);
         static const double cutg[6] = {0.06, 0.12, 0.2, 0.47, 0.78, 1.15}, cutb[6] = {0.05, 0.1, 0.19, 0.47, 0.78, 1.15};
         const double * cut = G.part_id == PART_BASS ? cutb : cutg;
@@ -14086,7 +14300,7 @@ static void draw_song_top(void)
         // "the top right hud is just overall ugly"): the time left in the same LCD, the song's run along its foot;
         // under it the stars, each lit gold as it's earned, the next one filling as the score climbs
         const float ph = SCREEN_H * 0.042f, pw = SCREEN_W * 0.2f, r_edge = SCREEN_W - 20, gap = 7;
-        float top = corner_low() ? 70 : 22, l = r_edge - pw;
+        float top = st_corner_top(), l = r_edge - pw;
         float f = (float)(G.t / len);
         f = f < 0 ? 0 : f > 1 ? 1 : f;
         st_flat_plate(l, top, pw, ph);
@@ -14126,8 +14340,9 @@ static void draw_song_top(void)
         }
         // the stars
         float t2 = top + ph + gap;
-        st_flat_plate(l, t2, pw, ph);
-        {
+        if (!duo.on)
+            st_flat_plate(l, t2, pw, ph);
+        if (!duo.on) {
             float cy = t2 + ph / 2, R = ph * 0.36f, x0 = l + ph * 0.62f, stepx = (pw - ph * 1.0f) / 5;
             for (int k = 0; k < 5; k++) {
                 float cx = x0 + k * stepx;
@@ -14152,7 +14367,7 @@ static void draw_song_top(void)
     draw_run_items();
     // held upright only the picture's middle shows: what goes by its sides goes by the screen's
     // the song's card at the start
-    if (G.t < 4.5 && !G.sing && upright_view) {
+    if (G.t < 4.5 && !strip_on() && upright_view) {
         // held upright the song's name is under the picture already: the card is the part and the venue, small
         float a = G.t < 3.5 ? 1 : (float)(4.5 - G.t);
         a = a > 1 ? 1 : a;
@@ -14167,7 +14382,7 @@ static void draw_song_top(void)
         float w = SCREEN_W - 2 * PORTRAIT_CROP;
         gfx_rect(PORTRAIT_CROP, 232, w, 34, RGBA(0, 0, 0, (int)(170 * a)));
         font_draw_fit(res.ui, t, SCREEN_W / 2, 238, 20, w - 16, with_alpha(RGBA(230, 230, 230, 255), a), ALIGN_CENTER);
-    } else if (G.t < 4.5 && !G.sing) {
+    } else if (G.t < 4.5 && !strip_on()) {
         // the song's card slides in from the left, the cover beside the name, and fades out as the notes arrive
         float a = G.t < 3.5 ? 1 : (float)(4.5 - G.t);
         if (a > 1)
@@ -14842,26 +15057,9 @@ static void st_star2d(float cx, float cy, float R, uint32_t c_in, uint32_t c_out
     }
 }
 
-static void st_plate(float ex, float cy, float pw, float ph, float lean, int icon, long v)
+// a plate's icon: a gold trophy (score) or a teal note with its little wave (streak)
+static void st_icon(float ix, float iy, float u, int icon)
 {
-    // Stage Tour's plate (its footage, side by side at the same size): rounded, a thin light-grey edge, a dark glossy
-    // body - a shade lighter in its top half, a faint sheen along the top - the digits on the body itself (no window);
-    // its right end slanted as the rail, which is drawn over it (the joint)
-    float top = cy - ph / 2, bot = cy + ph / 2, l = ex - pw, rr = ph * 0.22f, e = 2.0f;
-    float cut = ex - ph * 0.8f;     // (rounded to here; past it the slanted end)
-    gfx_round_rect(l - e, top - e, cut - l + e + rr, ph + 2 * e, rr + e, RGBA(132, 137, 148, 245), RGBA(98, 102, 112, 245));
-    const float ed[4][2] = {{cut, top - e}, {ex + lean + e, top - e}, {ex + e, bot + e}, {cut, bot + e}};
-    st_quad(ed, RGBA(132, 137, 148, 245), RGBA(98, 102, 112, 245));
-    gfx_round_rect(l, top, cut - l + rr, ph / 2, rr, RGBA(50, 52, 59, 250), RGBA(42, 44, 50, 250));
-    gfx_round_rect(l, top + ph / 2 - rr, cut - l + rr, ph / 2 + rr, rr, RGBA(34, 35, 40, 250), RGBA(26, 27, 31, 250));
-    gfx_rect(l + rr, top + ph / 2 - rr, cut - l, rr, RGBA(34, 35, 40, 250));
-    const float hi_[4][2] = {{cut, top}, {ex + lean, top}, {ex + lean / 2, top + ph / 2}, {cut, top + ph / 2}};
-    st_quad(hi_, RGBA(50, 52, 59, 250), RGBA(42, 44, 50, 250));
-    const float lo_[4][2] = {{cut, top + ph / 2}, {ex + lean / 2, top + ph / 2}, {ex, bot}, {cut, bot}};
-    st_quad(lo_, RGBA(34, 35, 40, 250), RGBA(26, 27, 31, 250));
-    gfx_rect(l + rr, top + 1, ex - l - rr, 1, RGBA(255, 255, 255, 26));       // (the sheen)
-    // the icon at the left: a gold trophy (score) or a teal note with its little wave (streak)
-    float ix = l + ph * 0.62f, iy = cy, u = ph * 0.055f;
     if (!icon) {
         uint32_t g = RGBA(250, 200, 60, 255);
         gfx_round_rect(ix - 4 * u, iy - 5.5f * u, 8 * u, 6 * u, 2.5f * u, g, RGBA(220, 160, 30, 255));
@@ -14888,9 +15086,97 @@ static void st_plate(float ex, float cy, float pw, float ph, float lean, int ico
             st_quad(q, c, c);
         }
     }
+}
+
+static void st_plate(float ex, float cy, float pw, float ph, float lean, int icon, long v)
+{
+    // Stage Tour's plate (its footage, side by side at the same size): rounded, a thin light-grey edge, a dark glossy
+    // body - a shade lighter in its top half, a faint sheen along the top - the digits on the body itself (no window);
+    // its right end slanted as the rail, which is drawn over it (the joint)
+    float top = cy - ph / 2, bot = cy + ph / 2, l = ex - pw, rr = ph * 0.22f, e = 2.0f;
+    float cut = ex - ph * 0.8f;     // (rounded to here; past it the slanted end)
+    gfx_round_rect(l - e, top - e, cut - l + e + rr, ph + 2 * e, rr + e, RGBA(132, 137, 148, 245), RGBA(98, 102, 112, 245));
+    const float ed[4][2] = {{cut, top - e}, {ex + lean + e, top - e}, {ex + e, bot + e}, {cut, bot + e}};
+    st_quad(ed, RGBA(132, 137, 148, 245), RGBA(98, 102, 112, 245));
+    gfx_round_rect(l, top, cut - l + rr, ph / 2, rr, RGBA(50, 52, 59, 250), RGBA(42, 44, 50, 250));
+    gfx_round_rect(l, top + ph / 2 - rr, cut - l + rr, ph / 2 + rr, rr, RGBA(34, 35, 40, 250), RGBA(26, 27, 31, 250));
+    gfx_rect(l + rr, top + ph / 2 - rr, cut - l, rr, RGBA(34, 35, 40, 250));
+    const float hi_[4][2] = {{cut, top}, {ex + lean, top}, {ex + lean / 2, top + ph / 2}, {cut, top + ph / 2}};
+    st_quad(hi_, RGBA(50, 52, 59, 250), RGBA(42, 44, 50, 250));
+    const float lo_[4][2] = {{cut, top + ph / 2}, {ex + lean / 2, top + ph / 2}, {ex, bot}, {cut, bot}};
+    st_quad(lo_, RGBA(34, 35, 40, 250), RGBA(26, 27, 31, 250));
+    gfx_rect(l + rr, top + 1, ex - l - rr, 1, RGBA(255, 255, 255, 26));       // (the sheen)
+    st_icon(l + ph * 0.62f, cy, ph * 0.055f, icon);
     // the number, its unlit 8s faint on the body
     float dh = ph * 0.62f, dw = dh * 0.5f;
     st_number(ex - ph * 0.5f, cy - dh / 2, dw, dh, v, 8, RGBA(242, 246, 252, 255));
+}
+
+static void st_dial_bezel(float cx, float cy, float bez)
+{
+    // (Stage Tour's, close up: a thick glossy black bezel, a thin light rim round its outside)
+    st_arc_lit(cx, cy, bez, bez + 1.5f, 0, 6.2832f, RGBA(150, 155, 166, 250), RGBA(70, 73, 82, 250));
+    st_arc_lit(cx, cy, 0, bez, 0, 6.2832f, RGBA(52, 55, 62, 252), RGBA(16, 17, 20, 252));
+}
+
+// the dial's face: a ring of segments filling toward the next multiplier in that one's colour, the LCD in the
+// current one's (its footage: 1x white, 2x lime, 3x pink, 4x blue; Star Power its own blue-white - not orange, the user: "why star power shi orange")
+static void st_dial_face(float cx, float cy, float r, int m)
+{
+    static const uint32_t mc[5] = {RGBA(230, 234, 240, 255), RGBA(205, 236, 60, 255), RGBA(238, 52, 140, 255),
+                                   RGBA(104, 178, 232, 255), RGBA(150, 232, 255, 255)};   // (Star Power: its blue-white; 4x Stage Tour's powder blue)
+    int base = G.sp_active ? m / 2 : m;
+    base = base < 1 ? 1 : base > 4 ? 4 : base;
+    uint32_t digit_c = G.sp_active ? mc[4] : mc[base - 1], ring_c = G.sp_active ? mc[4] : mc[base < 4 ? base : 3];
+    if (G.streak == 0 && !G.sp_active)
+        digit_c = RGBA(196, 200, 208, 255);
+    else {
+        // (the lit digit a good deal lighter than the ring, so the 4 reads over its unlit 8)
+        uint32_t d = 0xff000000u;
+        for (int b = 0; b < 24; b += 8) {
+            int v = (digit_c >> b) & 255;
+            d |= (uint32_t)(v + (255 - v) * 40 / 100) << b;
+        }
+        digit_c = d;
+    }
+    // (Stage Tour's ring, close up: thinner than the bezel, a soft powder colour lit from above, the segments parted by
+    // fine dark lines - not a solid bright wheel)
+    st_arc(cx, cy, r * 0.68f, r * 1.0f, 0, 6.2832f, RGBA(14, 18, 26, 255));
+    int per = 10, into = base >= 4 ? per : G.streak % per;
+    const int segs = 12;
+    int lit = base >= 4 ? segs : into * segs / per;
+    uint32_t ring_top = 0;
+    for (int b = 0; b < 24; b += 8) {
+        int v = (ring_c >> b) & 255;
+        ring_top |= (uint32_t)(v + (255 - v) * 30 / 100) << b;
+    }
+    ring_top |= 0xff000000u;
+    uint32_t ring_bot = (ring_c & 0xff000000u) | (((ring_c & 0xfefefe) >> 1) + ((ring_c & 0xfcfcfc) >> 2));   // (three quarters)
+    for (int k = 0; k < segs; k++) {
+        float a0 = -1.5708f + (k + 0.035f) * 6.2832f / segs;
+        if (k < lit)
+            st_arc_lit(cx, cy, r * 0.7f, r * 0.98f, a0, 6.2832f / segs * 0.93f, ring_top, ring_bot);
+        else
+            st_arc_lit(cx, cy, r * 0.7f, r * 0.98f, a0, 6.2832f / segs * 0.93f, RGBA(50, 56, 68, 255), RGBA(30, 34, 42, 255));
+    }
+    // the inner bevel: a silver ring, bright on its top, dark at its foot; then the black face
+    st_arc_lit(cx, cy, r * 0.58f, r * 0.69f, 0, 6.2832f, RGBA(196, 202, 214, 255), RGBA(48, 51, 58, 255));
+    st_arc(cx, cy, 0, r * 0.58f, 0, 6.2832f, RGBA(10, 11, 14, 255));
+    char t[8];
+    snprintf(t, sizeof(t), "%d", m);
+    float dh = r * 0.62f, dw = dh * 0.52f, tot = (float)strlen(t) * dw * 1.3f + dh * 0.5f, x0 = cx - tot / 2;
+    for (int c = 0; t[c]; c++) {
+        st_digit(x0 + c * dw * 1.3f, cy - dh / 2, dw, dh, 8, RGBA(255, 255, 255, 11));
+        st_digit(x0 + c * dw * 1.3f, cy - dh / 2, dw, dh, t[c] - '0', digit_c);
+    }
+    {
+        // the x in the LCD's own strokes, as tall as the digit's lower half
+        float xs = dh * 0.5f, xx = x0 + strlen(t) * dw * 1.3f + xs * 0.1f, xy = cy - dh / 2 + dh * 0.42f, th = dw * 0.11f;
+        const float d1[4][2] = {{xx, xy + th}, {xx + th, xy}, {xx + xs, xy + xs - th}, {xx + xs - th, xy + xs}};
+        const float d2[4][2] = {{xx + xs - th, xy}, {xx + xs, xy + th}, {xx + th, xy + xs}, {xx, xy + xs - th}};
+        st_quad(d1, digit_c, digit_c);
+        st_quad(d2, digit_c, digit_c);
+    }
 }
 
 // Stage Tour's HUD, laid out from its own footage (measured against the highway: the plates' right ends just off the
@@ -14947,8 +15233,10 @@ static void draw_hud_st(void)
     #define EDGE_X(Y) (oy1 < oy0 - 1 ? ox0 + (ox1 - ox0) * (oy0 - (Y)) / (oy0 - oy1) : ox0)
     #define IN_X(Y) (iy1 < iy0 - 1 ? ix0 + (ix1 - ix0) * (iy0 - (Y)) / (iy0 - iy1) : ix0)
     float slope = oy1 < oy0 - 1 ? (ox1 - ox0) / (oy0 - oy1) : 0;     // (x across per y up, along the rail)
-    const float pw = SCREEN_W * 0.145f, ph = SCREEN_H * 0.04f, pgap = SCREEN_H * 0.006f;
-    float ymt = SCREEN_H * 0.65f;
+    // (several: a size up for their highway's, or the numbers are too small to read)
+    const float pk = st_size();
+    const float pw0 = SCREEN_W * 0.145f * pk, ph = SCREEN_H * 0.04f * pk, pgap = SCREEN_H * 0.006f;
+    float ymt = SCREEN_H * (duo.on ? 0.56f : 0.65f);        // (several: their highways are taller for their width)
     if (ymt > oy0 - ph * 3)
         ymt = oy0 - ph * 3;              // (a strikeline set high: the meter keeps some length)
     // the meters' top: just under the streak plate, as the footage has Stage Power's
@@ -14959,26 +15247,39 @@ static void draw_hud_st(void)
     float py[2];
     py[1] = ymt - ph / 2 - pgap * 0.5f;
     py[0] = py[1] - ph - pgap;
+    // (as wide as the screen leaves them: the first of four stands at its left edge)
+    float pw[2], edge = 5, edge_y = 0;
+    hud_local(&edge, &edge_y);
+    for (int row = 0; row < 2; row++) {
+        const float ex = row ? EDGE_X(py[row] + ph / 2) + 8 : IN_X(py[row] + ph / 2) - 2, w = pw0 - (row ? ph * 0.6f : 0);
+        pw[row] = duo.on && ex - w < edge ? ex - edge : w;
+    }
     double gap = G.score - G.shown_score;
     G.shown_score = gap < 1 ? G.score : G.shown_score + gap * 0.25 + 1;
     // the plates first: their right ends run in under the rail, which is drawn over them - that's the joint (Stage
     // Tour's plates grow out of its rail; nothing floats)
     for (int row = 1; st_shadow_on() && row >= 0; row--) {
         float ex = row ? EDGE_X(py[row] + ph / 2) + 8 : IN_X(py[row] + ph / 2) - 2;
-        st_plate_shadow(ex, py[row], pw - (row ? ph * 0.6f : 0), ph, slope * ph);
+        st_plate_shadow(ex, py[row], pw[row], ph, slope * ph);
     }
     for (int row = 1; row >= 0; row--) {
         // (Stage Tour's: the streak plate's slanted end on the meter's frame, the score plate's - over the meter's top -
         // running on to the board's own edge; no spine between them, the user found it "weird")
         float ex = row ? EDGE_X(py[row] + ph / 2) + 8 : IN_X(py[row] + ph / 2) - 2;
-        st_plate(ex, py[row], pw - (row ? ph * 0.6f : 0), ph, slope * ph, row, row ? (long)G.streak : (long)G.shown_score);
+        st_plate(ex, py[row], pw[row], ph, slope * ph, row, row ? (long)G.streak : (long)G.shown_score);
     }
     // the dial's bezel and the bridge joining it to the rail, under the rail too
     int m = multiplier();
-    float r = SCREEN_W * 0.0265f, cy = ymt + r * 0.95f;
+    float r = SCREEN_W * 0.0265f * pk, cy = ymt + r * 0.95f;
     if (cy > oy0 - r)
         cy = oy0 - r * 1.2f;
     float bez = r * 1.2f, cx = EDGE_X(cy + bez * 0.5f) - bez - 1;     // (beside the rail: its edge leans out lower down, the dial lay over the meter)
+    if (duo.on && cx - bez < edge) {
+        const float room = cx + bez - edge;     // (the first of four, at the screen's edge: as big as fits)
+        bez = room / 2;
+        r = bez / 1.2f;
+        cx = edge + bez;
+    }
     {
         // (a short dark neck from the bezel's lower right into the rail: its stub, as Stage Tour's dial has)
         float ra = EDGE_X(cy + r * 0.55f) + 14;     // (into the meter's frame)
@@ -14990,75 +15291,48 @@ static void draw_hud_st(void)
                 st_arc(cx + sd * 0.6f, cy + sd, 0, bez + 1.5f + k * r * 0.05f, 0, 6.2832f, RGBA(0, 0, 0, 34));
         }
         st_quad(br, RGBA(36, 38, 44, 252), RGBA(28, 29, 34, 252));
-        // (Stage Tour's, close up: a thick glossy black bezel, a thin light rim round its outside)
-        st_arc_lit(cx, cy, bez, bez + 1.5f, 0, 6.2832f, RGBA(150, 155, 166, 250), RGBA(70, 73, 82, 250));
-        st_arc_lit(cx, cy, 0, bez, 0, 6.2832f, RGBA(52, 55, 62, 252), RGBA(16, 17, 20, 252));
+        st_dial_bezel(cx, cy, bez);
     }
     // the rails, the whole highway's length: Stage Tour's board is framed both sides, the meters set low in the frame
     st_spine_z = -1;     // (no spine: the plates sit on the frame and the board's edge, as Stage Tour's)
     st_rail(flipped ? 1 : -1, zvis, zrock, G.rock, true, false);
     st_spine_z = -1;
     st_rail(flipped ? -1 : 1, zvis, zm, G.sp < 0 ? 0 : G.sp > 1 ? 1 : G.sp, false, G.sp_active);
-    // the dial's face: a ring of segments filling toward the next multiplier in that one's colour, the LCD in the
-    // current one's (its footage: 1x white, 2x lime, 3x pink, 4x blue; Star Power its own blue-white - not orange, the user: "why star power shi orange")
-    {
-        static const uint32_t mc[5] = {RGBA(230, 234, 240, 255), RGBA(205, 236, 60, 255), RGBA(238, 52, 140, 255),
-                                       RGBA(104, 178, 232, 255), RGBA(150, 232, 255, 255)};   // (Star Power: its blue-white; 4x Stage Tour's powder blue)
-        int base = G.sp_active ? m / 2 : m;
-        base = base < 1 ? 1 : base > 4 ? 4 : base;
-        uint32_t digit_c = G.sp_active ? mc[4] : mc[base - 1], ring_c = G.sp_active ? mc[4] : mc[base < 4 ? base : 3];
-        if (G.streak == 0 && !G.sp_active)
-            digit_c = RGBA(196, 200, 208, 255);
-        else {
-            // (the lit digit a good deal lighter than the ring, so the 4 reads over its unlit 8)
-            uint32_t d = 0xff000000u;
-            for (int b = 0; b < 24; b += 8) {
-                int v = (digit_c >> b) & 255;
-                d |= (uint32_t)(v + (255 - v) * 40 / 100) << b;
-            }
-            digit_c = d;
-        }
-        // (Stage Tour's ring, close up: thinner than the bezel, a soft powder colour lit from above, the segments parted by
-        // fine dark lines - not a solid bright wheel)
-        st_arc(cx, cy, r * 0.68f, r * 1.0f, 0, 6.2832f, RGBA(14, 18, 26, 255));
-        int per = 10, into = base >= 4 ? per : G.streak % per;
-        const int segs = 12;
-        int lit = base >= 4 ? segs : into * segs / per;
-        uint32_t ring_top = 0;
-        for (int b = 0; b < 24; b += 8) {
-            int v = (ring_c >> b) & 255;
-            ring_top |= (uint32_t)(v + (255 - v) * 30 / 100) << b;
-        }
-        ring_top |= 0xff000000u;
-        uint32_t ring_bot = (ring_c & 0xff000000u) | (((ring_c & 0xfefefe) >> 1) + ((ring_c & 0xfcfcfc) >> 2));   // (three quarters)
-        for (int k = 0; k < segs; k++) {
-            float a0 = -1.5708f + (k + 0.035f) * 6.2832f / segs;
-            if (k < lit)
-                st_arc_lit(cx, cy, r * 0.7f, r * 0.98f, a0, 6.2832f / segs * 0.93f, ring_top, ring_bot);
-            else
-                st_arc_lit(cx, cy, r * 0.7f, r * 0.98f, a0, 6.2832f / segs * 0.93f, RGBA(50, 56, 68, 255), RGBA(30, 34, 42, 255));
-        }
-        // the inner bevel: a silver ring, bright on its top, dark at its foot; then the black face
-        st_arc_lit(cx, cy, r * 0.58f, r * 0.69f, 0, 6.2832f, RGBA(196, 202, 214, 255), RGBA(48, 51, 58, 255));
-        st_arc(cx, cy, 0, r * 0.58f, 0, 6.2832f, RGBA(10, 11, 14, 255));
-        char t[8];
-        snprintf(t, sizeof(t), "%d", m);
-        float dh = r * 0.62f, dw = dh * 0.52f, tot = (float)strlen(t) * dw * 1.3f + dh * 0.5f, x0 = cx - tot / 2;
-        for (int c = 0; t[c]; c++) {
-            st_digit(x0 + c * dw * 1.3f, cy - dh / 2, dw, dh, 8, RGBA(255, 255, 255, 11));
-            st_digit(x0 + c * dw * 1.3f, cy - dh / 2, dw, dh, t[c] - '0', digit_c);
-        }
-        {
-            // the x in the LCD's own strokes, as tall as the digit's lower half
-            float xs = dh * 0.5f, xx = x0 + strlen(t) * dw * 1.3f + xs * 0.1f, xy = cy - dh / 2 + dh * 0.42f, th = dw * 0.11f;
-            const float d1[4][2] = {{xx, xy + th}, {xx + th, xy}, {xx + xs, xy + xs - th}, {xx + xs - th, xy + xs}};
-            const float d2[4][2] = {{xx + xs - th, xy}, {xx + xs, xy + th}, {xx + th, xy + xs}, {xx, xy + xs - th}};
-            st_quad(d1, digit_c, digit_c);
-            st_quad(d2, digit_c, digit_c);
-        }
-    }
+    st_dial_face(cx, cy, r, m);
     #undef EDGE_X
     #undef IN_X
+}
+
+// Stage Tour's for a singer, who has no highway to build it on: the same pieces in the corner - the dial, the score and the
+// phrases on their plates beside it, the crowd's meter and Star Power's along their foot. (They had the classic dome and its
+// tubes whichever HUD was picked)
+static void draw_hud_st_vox(void)
+{
+    const float pk = st_size(), r = SCREEN_W * 0.034f * pk, bez = r * 1.2f, ph = ST_VOX_PH * pk, pw = SCREEN_W * 0.17f * pk, gap = ST_VOX_GAP, mh = ST_VOX_MH * pk;
+    // (several on this device: in the middle of their strip, where the others have their highways)
+    const float cx = (duo.on ? hud_mid_x() - (2 * bez + 8 + pw) / 2 : 24) + bez, l = cx + bez + 8;
+    float y = st_vox_top();
+    if (game_touch_pads)
+        y -= 70;                        // (the thumbs' corner)
+    const float cy = y + ph + gap / 2 + (gap + mh) * 0.5f;
+    double d = G.score - G.shown_score;
+    G.shown_score = d < 1 ? G.score : G.shown_score + d * 0.25 + 1;
+    for (int k = 4; st_shadow_on() && k >= 0; k--) {
+        const uint32_t c = RGBA(0, 0, 0, 34);
+        st_arc(cx + r * 0.1f, cy + r * 0.16f, 0, bez + 1.5f + k * r * 0.05f, 0, 6.2832f, c);
+        gfx_round_rect(l - k * 1.4f + 3, y - k * 1.4f + 4, pw + k * 2.8f, 2 * ph + 3 * gap + 2 * mh + k * 2.8f, 8, c, c);
+    }
+    for (int row = 0; row < 2; row++) {
+        const float t = y + row * (ph + gap), dh = ph * 0.62f;
+        st_flat_plate(l, t, pw, ph);
+        st_icon(l + ph * 0.62f, t + ph / 2, ph * 0.055f, row);
+        st_number(l + pw - ph * 0.45f, t + (ph - dh) / 2, dh * 0.5f, dh, row ? (long)G.streak : (long)G.shown_score, 8, RGBA(242, 246, 252, 255));
+    }
+    // the meters: the highway's lamps, laid along
+    for (int row = 0; row < 2; row++)
+        lamp_meter(l, y + 2 * (ph + gap) + row * (mh + gap), pw, mh, row ? (float)G.sp : G.rock, row ? 1 + G.sp_active : 0, 30);
+    st_dial_bezel(cx, cy, bez);
+    st_dial_face(cx, cy, r, multiplier());
 }
 
 static void draw_hud(void)
@@ -15127,15 +15401,17 @@ vocal_strip_done:
             ry -= 14;                   // (clear of the timing bar under it)
         if (cfg.hud_style == 1) {
             // (with Stage Tour's HUD: its clean face, smaller, on a soft dark pill, not Guitar Hero's gold title)
-            float al = clamp01((0.5f - age) / 0.2f), fs = 17 * pop, w = font_width(res.ui, t2, fs) + 26;
+            float al = clamp01((0.5f - age) / 0.2f), fs = (duo.on ? 11.5f / hud_s : 17) * pop, w = font_width(res.ui, t2, fs) + 26;    // (several: as big on the screen, whatever their highway's size)
             gfx_round_rect(sx - w / 2, ry - 2, w, fs + 8, (fs + 8) / 2, RGBA(8, 9, 12, (int)(150 * al)), RGBA(8, 9, 12, (int)(150 * al)));
             font_draw(res.ui, t2, sx, ry + 1, fs, with_alpha(rc[G.rate_kind], al), ALIGN_CENTER);
         } else
-            font_draw_shadow(res.title, t2, sx, ry, 25 * pop, with_alpha(rc[G.rate_kind], clamp01((0.5f - age) / 0.2f)),
+            font_draw_shadow(res.title, t2, sx, ry, (duo.on ? 16 / hud_s : 25) * pop, with_alpha(rc[G.rate_kind], clamp01((0.5f - age) / 0.2f)),
                              ALIGN_CENTER);
     }
-    if ((cfg.hud_style == 1) && !duo.on && plat_below() <= 0 && !G.vocal)
+    if (cfg.hud_style == 1 && plat_below() <= 0 && !G.vocal)
         draw_hud_st();                  // (Arcade, or Options > Highway > HUD: Stage Tour's)
+    else if (cfg.hud_style == 1 && plat_below() <= 0)
+        draw_hud_st_vox();
     else if (wt_hud_layout())
         draw_hud_wt();
     else {
@@ -15189,11 +15465,9 @@ vocal_strip_done:
             if (duo.players > 2) {
                 // three or four side by side: each one's strip is their highway's own width, and those corners are the
                 // next one's or off the screen (the first's and the last's meters were gone, the middle two lay over the
-                // notes). At their strip's left, up where the highway has narrowed away from it
-                hud_x = hud_strip_left();
-                // (the rail's found on the screen: the meter's foot there and back)
-                while (hud_y > 190 && (hud_rail_x((hud_y + 70) * hud_s + hud_oy) - hud_ox) / hud_s < hud_x + DUO_METER)
-                    hud_y -= 5;
+                // notes). Over their highway's far end, as wide as it is there
+                hud_x = SCREEN_W / 2.0f - 94;
+                hud_y = duo_meter_y(G.player_index);
             }
         }
         // (held upright: in the picture's top left corner, over the stage behind the highway; the whole group fits
@@ -15468,7 +15742,7 @@ vocal_strip_done:
         float a = (float)(G.t - G.popup_t);
         float alpha = a < 1.5f ? 1 : (2.0f - a) / 0.5f;
         float sz = (44 + (a < 0.15f ? (0.15f - a) * 80 : 0)) * (upright_view ? 0.72f : 1);
-        font_draw_shadow(res.title, G.popup, duo.on && duo.players > 2 && !wt_hud_layout() ? hud_strip_mid() : mid_x, upright_view ? 200 : 150, sz, with_alpha(RGBA(255, 225, 120, 255), alpha),
+        font_draw_shadow(res.title, G.popup, mid_x, upright_view ? 200 : 150, sz, with_alpha(RGBA(255, 225, 120, 255), alpha),
                          ALIGN_CENTER);
     }
     // a solo in progress
@@ -15497,7 +15771,7 @@ vocal_strip_done:
                 gfx_round_rect(sx_ - w / 2, 206, w, fs + 12, (fs + 12) / 2, RGBA(8, 9, 12, 170), RGBA(8, 9, 12, 170));
                 font_draw(res.ui, t, sx_, 211, fs, RGBA(255, 150, 70, 255), ALIGN_CENTER);
             } else
-                font_draw_shadow(res.title, t, upright_view ? SCREEN_W / 2 : duo.on && duo.players > 2 && !wt_hud_layout() ? hud_strip_mid() : duo.on ? mid_x : sx_,
+                font_draw_shadow(res.title, t, upright_view ? SCREEN_W / 2 : duo.on ? mid_x : sx_,
                                  upright_view ? 250 : duo.on && duo.players > 2 ? 200 : 210,
                                  upright_view ? 30 : 40, RGBA(255, 120, 60, 255), ALIGN_CENTER);
         }
@@ -15505,8 +15779,12 @@ vocal_strip_done:
     // the top right corner, a line under another: each had a height of its own, and with the lyrics or Stage Tour's clock up
     // there they ran over them and each other
     float cy = G.vocal && game_touch_pads && !upright_view ? 126 : corner_low() ? 62 : 12;    // (singing: that button's lower)
+    if (duel_low() > cy)
+        cy = duel_low();
+    if (G.sing && cy < 78)
+        cy = 78;                        // (under the pitch strip, which lay over them)
     if (st_corner())
-        cy = (corner_low() ? 70 : 22) + SCREEN_H * 0.084f + 7 + 10;
+        cy = st_corner_top() + SCREEN_H * 0.084f + 7 + 10;
     // (while the gig's poster is there, the first seconds: none of them, they were written across it)
     const bool corner = duo.on || !poster_up;
     if (G.autoplay && !duo.on && corner) {
@@ -15517,7 +15795,6 @@ vocal_strip_done:
         cy += 32;
     }
     if (G.replaying && !G.autoplay && corner) {
-        cy = G.sing && cy < 76 ? 76 : cy;
         font_draw_shadow(res.ui, "REPLAY", right_edge - 16, cy, 24, RGBA(255, 120, 110, 230), ALIGN_RIGHT);
         cy += 32;
     }
@@ -15575,6 +15852,7 @@ vocal_strip_done:
 // two on one device: a highway's projection made smaller and put in its player's half of the screen (its strikeline
 // still at the bottom)
 #define DUO_SCALE 0.62f
+#define DUO_TALL 1.36f
 // several on one device, as World Tour's band has them: the highways side by side in one row along the bottom, each
 // one's own meter and score round its own (two by two, the top row's highway ran into the bottom one's and the meters
 // sat over the band)
@@ -15590,18 +15868,27 @@ static void duo_slot(int who, float * s, float * ox)
     }
 }
 
+static void duo_proj_to(const float * P, int who, float * out)
+{
+    float s, ox;
+    duo_slot(who, &s, &ox);
+    // taller than it's wide, as World Tour's band has them: seen from a little higher up. As small in height as in width they
+    // took the screen's lowest third, and the notes came out of the far end already on top of each other
+    float sy = s * DUO_TALL;
+    sy = sy > 1 ? 1 : sy;
+    const float oy = -(1 - sy);
+    for (int c = 0; c < 4; c++) {
+        out[c * 4 + 0] = s * P[c * 4 + 0] + ox * P[c * 4 + 3];
+        out[c * 4 + 1] = sy * P[c * 4 + 1] + oy * P[c * 4 + 3];
+        out[c * 4 + 2] = P[c * 4 + 2];
+        out[c * 4 + 3] = P[c * 4 + 3];
+    }
+}
+
 static const float * duo_proj(const float * P, int who)
 {
     static float out[DUO_MAX][16];
-    float s, ox;
-    duo_slot(who, &s, &ox);
-    float oy = -(1 - s);
-    for (int c = 0; c < 4; c++) {
-        out[who][c * 4 + 0] = s * P[c * 4 + 0] + ox * P[c * 4 + 3];
-        out[who][c * 4 + 1] = s * P[c * 4 + 1] + oy * P[c * 4 + 3];
-        out[who][c * 4 + 2] = P[c * 4 + 2];
-        out[who][c * 4 + 3] = P[c * 4 + 3];
-    }
+    duo_proj_to(P, who, out[who]);
     return out[who];
 }
 
@@ -15625,6 +15912,34 @@ static void duo_hud_xf(int who, float * s, float * x, float * y)
         *x = who ? SCREEN_W * (1 - *s) : 0;
 }
 
+// where a player's highway ends at its far end, down the screen
+static float duo_far_y(int who)
+{
+    float x, y, m[16];
+    const float * was = proj_now;
+    duo_proj_to(G.proj, who, m);        // (its own: what's being drawn may be reeling under an attack)
+    proj_now = m;
+    project(0, 0, Z_FAR, &x, &y);
+    proj_now = was;
+    return y;
+}
+
+static float duo_meter_y(int who)
+{
+    float s, ox, oy;
+    duo_hud_xf(who, &s, &ox, &oy);
+    return (duo_far_y(who) - oy) / s - 80;
+}
+
+// where a player's name goes, its top on the screen: over their meter (the old one: three or four), over their highway's far end
+// (Stage Tour's: its meters are in the rails), over a singer's cluster at the bottom
+static float duo_name_y(int who)
+{
+    float s, ox, oy;
+    duo_hud_xf(who, &s, &ox, &oy);
+    return !duo_st() ? oy + s * (duo_meter_y(who) - 172) : (who == G.player_index ? G.vocal : duo_state(who)->vocal) ? oy + s * st_vox_top() - 26 : duo_far_y(who) - 24;
+}
+
 // several playing on one device: what's the screen's, not one player's. The song's progress and card once; in co-op
 // the band's one score, in a race who's ahead; over each one's plates who they are and what they play
 // a player's score as the screen tells it: the other device's own word for theirs (its live score), the rest as here
@@ -15640,19 +15955,23 @@ static void draw_band_top(void)
     gfx_blend(BLEND_ALPHA);
     draw_song_top();
     char t[96];
+    // (under a singer's strip)
+    const float ty0 = strip_on() ? 80 : 9;
     // (the song's card is there as it starts: the score comes in as the card goes, not through it)
-    const float ca = G.t >= 4.5 || G.sing ? 1 : G.t < 3.5 ? 0 : (float)(G.t - 3.5);
+    const float ca = G.t >= 4.5 || strip_on() ? 1 : G.t < 3.5 ? 0 : (float)(G.t - 3.5);
     if (ca <= 0)
         ;
-    else if (duo.mode == 2) {
+    else if (duel_top() > 0) {
+        const float a = fmaxf(duo_state(0)->rock, 0), b = fmaxf(duo_state(1)->rock, 0);
+        draw_duel(a + b > 0.001f ? a / (a + b) : 0.5f, "PLAYER 1", (long)duo_state(0)->shown_score, "PLAYER 2", (long)duo_state(1)->shown_score, "",
+                  true);
+    } else if (duo.mode == 2) {
         double band = 0;
         for (int w = 0; w < duo.players; w++)
             band += player_score(w);
         // (top left: the middle's the lyrics' - they ran over it)
-        gfx_rect(14, 9, 200, 46, RGBA(0, 0, 0, (int)(150 * ca)));
-        font_draw_shadow(res.ui, "BAND", 114, 11, 16, with_alpha(RGBA(255, 215, 120, 255), ca), ALIGN_CENTER);
-        snprintf(t, sizeof(t), "%ld", (long)band);
-        font_draw_shadow(res.title, t, 114, 25, 30, with_alpha(RGBA(255, 236, 190, 255), ca), ALIGN_CENTER);
+        if (ca >= 1)
+            duel_plate(14, ty0, 220, 28, "BAND", (long)band, false);
     } else {
         int lead = 0;
         for (int w = 1; w < duo.players; w++)
@@ -15670,15 +15989,18 @@ static void draw_band_top(void)
                 snprintf(t, sizeof(t), "YOU LEAD BY %ld", by);
             else
                 snprintf(t, sizeof(t), "PLAYER %d LEADS BY %ld", lead + 1, by);
-            float tw = font_width(res.ui, t, 22);
-            gfx_rect(10, 9, (tw > 300 ? 300 : tw) + 12, 30, RGBA(0, 0, 0, (int)(140 * ca)));
-            font_draw_fit(res.ui, t, 16, 12, 22, 300, with_alpha(RGBA(255, 225, 150, 255), ca), ALIGN_LEFT);
+            float tw = font_width(res.ui, t, 18);
+            tw = tw > 300 ? 300 : tw;
+            if (ca >= 1) {
+                st_flat_plate(14, ty0, tw + 24, 28);
+                font_draw_fit(res.ui, t, 26, ty0 + 5, 18, 300, RGBA(255, 225, 150, 255), ALIGN_LEFT);
+            }
         }
     }
     draw_fps(SCREEN_W);
     if (G.song_speed < 0.995f || G.song_speed > 1.005f) {
         snprintf(t, sizeof(t), "SPEED  %d%%", (int)(G.song_speed * 100 + 0.5f));
-        font_draw_shadow(res.ui, t, SCREEN_W - 16, 12, 20, RGBA(255, 225, 150, 255), ALIGN_RIGHT);
+        font_draw_shadow(res.ui, t, SCREEN_W - 16, duo_st() ? st_corner_top() + 32 : corner_low() ? 62 : 12, 20, RGBA(255, 225, 150, 255), ALIGN_RIGHT);
     }
     // each player's name tag over their own plates: who, what part, and the bot when it's playing it
     static const uint32_t tag_col[4] = {RGBA(150, 215, 255, 255), RGBA(255, 170, 150, 255), RGBA(170, 255, 160, 255),
@@ -15701,12 +16023,12 @@ static void draw_band_top(void)
                      part_name(st->part_id), diff_name(st->diff));
         else
             snprintf(t, sizeof(t), "P%d  %s %s%s", w + 1, part_name(st->part_id), diff_name(st->diff), st->autoplay ? "  BOT" : "");
-        if (duo.players > 2 && !wt_hud_layout()) {
-            // three or four: right of their meter, over their own highway (from the plates' outer edges the middle two ran
+        if ((duo.players > 2 || duo_st()) && !wt_hud_layout()) {
+            // three or four: over their meter, in the middle of their strip (from the plates' outer edges the middle two ran
             // into each other, and the outer two were cut off at the screen's edges)
-            const float strip = SCREEN_W / (float)duo.players, m0 = sc * (DUO_METER + 4);
-            font_draw_fit(res.ui, t, ox + sc * SCREEN_W / 2 - strip / 2 + m0 + (strip - m0) / 2, oy + sc * 240, 18 * (sc / DUO_SCALE),
-                          strip - m0 - 6, tag_col[w], ALIGN_CENTER);
+            float ss, sx;
+            duo_slot(w, &ss, &sx);
+            font_draw_fit(res.ui, t, SCREEN_W * (sx + 1) / 2, duo_name_y(w), 18, SCREEN_W / (float)duo.players - 16, tag_col[w], ALIGN_CENTER);
             continue;
         }
         font_draw_fit(res.ui, t, ex, ty, 18 * (sc / DUO_SCALE), 300 * sc / DUO_SCALE, tag_col[w], right ? ALIGN_RIGHT : ALIGN_LEFT);
@@ -15975,11 +16297,13 @@ static void draw_frame(void)
             // the lamps on the rail beside the board, before the board and the rope are drawn: the highway's edge
             // covers them, then the rope lies over them ("the rope ... on top of the lamps and the lamps under";
             // "on top of the highway, camera-wise and layer-wise" - the user)
-            // (one player: the multiplier's badge by the dome, or Stage Tour's dial. Several have the dome whatever the HUD
-            // style, and no badge: with Stage Tour's style, or in Arcade, their multiplier was nowhere)
-            if (!wt_hud_layout() && duo.on)
-                draw_rail_meter();
+            // (one player: the multiplier's badge by the dome. Stage Tour's: its dial, several players' too)
+            const bool lamps = duo.on && !wt_hud_layout() && !duo_st();
+            if (lamps)
+                draw_rail_meter(false);
             draw_highway();
+            if (lamps)
+                draw_rail_meter(true);
             if (G.roll_count || G.gap_count)
                 draw_zones();
             draw_held_lanes();
@@ -15996,6 +16320,8 @@ static void draw_frame(void)
         }
         if (!G.view_mode) {
             if (duo.on) {
+                if (G.vocal)        // (a singer has no highway: their strip's, all the same)
+                    proj_now = duo_proj(G.proj, who);
                 duo_hud_xf(who, &hud_s, &hud_ox, &hud_oy);
                 gfx_2d_xform(hud_s, hud_ox, hud_oy);
                 gfx_2d();
@@ -16006,6 +16332,8 @@ static void draw_frame(void)
                 hud_ox = hud_oy = 0;
                 gfx_2d_xform(1, 0, 0);
                 gfx_2d();
+                if (duo_battle_on())
+                    draw_battle_me();
             }
         }
         if (who)
@@ -16020,10 +16348,12 @@ static void draw_frame(void)
         font_draw_shadow(res.title, "SONG FAILED", SCREEN_W / 2, 210, 72, with_alpha(RGBA(255, 90, 70, 255), f > 0.3f ? 1 : f / 0.3f),
                          ALIGN_CENTER);
     }
-    if (G.sing && !G.view_mode)
+    if (strip_on() && !G.view_mode)
         vox_draw(G.t + cfg.video_ms / 1000.0);
-    else if ((!cfg.no_lyrics || G.sing) && G.view_mode < 2)
+    else if ((!cfg.no_lyrics || G.sing) && G.view_mode < 2) {
+        vox_lyrics_down(duel_top());
         vox_lyrics(G.t);
+    }
 #ifndef __vita__
     if (getenv("GHV_JTSHOW") && jumbo_tex) {
         const Sprite js = sprite_whole(jumbo_tex);    // tests: the jumbotron's picture in the corner

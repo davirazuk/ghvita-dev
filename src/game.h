@@ -73,6 +73,7 @@ double game_time(void);                         // where the song is, seconds
 void game_versus(const char * name);
 void game_versus_update(int score, int streak, float rock, int pct, bool done);
 void game_versus_mode(int mode);        // 0 versus (a race of scores), 1 battle (Star Power phrases are attacks), 2 co-op
+void game_versus_test(int mode);         // tests (not the Vita): a made-up one
 void game_versus_failed(bool failed);   // the other one's out of the song
 int game_battle_fired(void);            // an attack thrown at the other device's player, to send (-1 none)
 void game_battle_attack(int a);         // an attack from them: it lands here a second after its warning

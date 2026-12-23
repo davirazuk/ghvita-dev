@@ -3217,7 +3217,7 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
 "continue all visuals all models all effects every hud everything improve it all and performance e tente arrumar o travamento de primeira",
 "camera too, and tons of models still bad", "animacoes tbm". In order, ticked when looked at, fixed and tested:
 - [x] 1 the Vita's crash/freeze (four causes; on the emulated Vita: the user's own still has to say)  - [x] 2 models (every rocker, close: their colours were never read)  - [x] 3 animations  - [x] 4 camera  - [x] 5 light and effects
-- [ ] 6 HUD (every one, every mode)  - [ ] 7 visuals on the Vita itself (its photographed stage is blurred)  - [ ] 8 performance
+- [x] 6 HUD (every one, every mode)  - [ ] 7 visuals on the Vita itself (its photographed stage is blurred)  - [ ] 8 performance
 - THE EMULATED VITA: tools/vita_emu.sh (setup, build, run). Vita3K runs the whole game. The SDK, the emulator and a card are in
   ~/.cache/ssd-tmp/vita on the user's PC. Its Vulkan on NVIDIA gives black pictures: VK_LOADER_DRIVERS_SELECT=*intel*. Vita-only code can be
   compiled and tried here now: never push it unseen again.
@@ -3285,3 +3285,17 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
 - backdrop = 2 in the settings is "Dark" (no stage at all): that's what the user's own Vita has, with no_band and light_fx off. The 3D stage holds 60 fps
   on the emulated Vita now: say so.
 - Next: items 6 (every HUD), 7 (the Vita's own picture), 8 (performance).
+
+### The HUDs (item 6), 2026-12-23: done
+- HOW TO SEE THEM ALL: the scratch kit's huds.sh (its idea: 16 runs side by side, one frame of each: guitar bass drums vocals duo duodrums duovox faceoff quad
+  battle goals arcade4 arcade5 touch upright wide). Switches: GHV_DUO="part diff mode" (mode 1 = a battle on one device, 2 co-op), GHV_DUO_MORE="part diff
+  part diff", GHV_BATTLE=1, GHV_ATTACK=n, GHV_BATTLESHOW=1 (three in hand and one coming, all the time), GHV_VERSUS=mode (a made-up online player).
+- Who's across the top: strip_on() (somebody HERE sings), duel_top()/duel_low() (a duel's bar), st_corner_top(), corner_low(). A new line up there goes
+  through them. draw_battle_me and duo names are in SCREEN coordinates, after each one's HUD (gfx_2d_xform(1,0,0)); inside draw_hud everything projected
+  must go through hud_local().
+- duo_proj_to: DUO_TALL (highways taller than wide). duo_st(): several with Stage Tour's HUD.
+
+### Bones between two poses (found while looking at the HUDs), 2026-12-23
+- NEVER MIX MATRICES OF TWO POSES AND SHOW THEM: unsquash() (band3d.c) after every mix. inertia() carries a matrix on past the first pose: a head swelled to 5x.
+  GHV_SQUASHLOG=1: each bone's volume against its captured pose (1 = a real turn); GHV_NOUNSQUASH=1 as before.
+- The jump: disc_leap_open (gsb_*_jump01, then clapjump01 / g_jump01), G.leap/leaping; GHV_LEAPLOG.

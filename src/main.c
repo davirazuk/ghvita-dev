@@ -11078,6 +11078,9 @@ static void news_screen(void)
         go(S_TITLE);
 #endif
     static const char * const lines[] = {
+        "The band keeps its shape: heads and arms no longer stretch or swell when one move turns into another.",
+        "Star Power and choruses: the band really jumps, all together, with World Tour's own jump.",
+        "Playing together: taller highways, Stage Tour's HUD for everyone, the pitch strip for whoever sings, and battles you can follow.",
         "Flame jets are real fire: they billow, throw embers and light up the stage and the band.",
         "The venues look like World Tour's: real colours and light on every surface, glass you can see through, and banners, water, signs and smoke that move.",
         "The camera frames the band properly: faces, hands and whole guitars in the picture, clear of the notes and the clock.",
@@ -13068,6 +13071,10 @@ int main(void)
         int diff = getenv("GHV_DIFF") ? atoi(getenv("GHV_DIFF")) : 3;
         if (getenv("GHV_BATTLE"))
             game_battle(-1);        // tests: a battle (GHV_BATTLE=1)
+#ifndef __vita__
+        if (getenv("GHV_VERSUS"))
+            game_versus_test(atoi(getenv("GHV_VERSUS")));       // tests: a made-up player on another device (the mode)
+#endif
         if (s && getenv("GHV_PRACTICE")) {
             // tests: the song's practice menu (GHV_PRACTICE=1), to drive with GHV_SCRIPT
             sel_part = part, sel_diff = diff;
@@ -13136,7 +13143,8 @@ int main(void)
         last_buttons = pad.buttons;
         update_repeat();
         menu_touch();
-        plat_portrait_song(screen == S_PLAY || screen == S_PAUSE || screen == S_RESUME);
+        // (several on a phone held upright, on controllers: the whole picture - each side of it cut off, so was each side's player)
+        plat_portrait_song((screen == S_PLAY || screen == S_PAUSE || screen == S_RESUME) && !(game_duo_on() && !game_touch_pads));
         plat_portrait_full((screen == S_PLAY || screen == S_RESUME) && game_vocal_part());     // (paused: the menu zoomed, in reach)
         plat_song_keys(screen == S_PLAY);
         plat_key_frets(game_arcade() ? (cfg.strum || cfg.touch_frets != 1 ? 0 : 2)

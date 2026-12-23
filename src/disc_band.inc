@@ -3961,6 +3961,8 @@ struct DiscDrum {
     float base[2];
     float rate[PERF_CUES];                      // played this much faster than its own song had it (1: as it was)
     float tail[PERF_CUES];                      // seconds added at its end: its last as much again, slowed to a stop
+    float from[PERF_CUES];                      // seconds into the clip it's played from (a leap: from the crouch before it)
+    float fade_in, fade_out;                    // how long it takes them in and out of it (0: by its length)
 };
 
 static bool clip_file(const char * dir, uint32_t key, BClip * c, bool cut)
@@ -4235,6 +4237,94 @@ int disc_moments(int role, DiscMoment * out, int max)
     return n;
 }
 
+// how far off the floor a clip has them, a sample every two frames of it (the lower foot's lower end over where it's lowest)
+static int feet_up(DiscDrum * dd, int i, float * up, int max)
+{
+    static const char * const nm[4] = {"bone_ankle_l", "bone_ankle_r", "bone_toe_l", "bone_toe_r"};
+    int b[4], n = 0, nf = clip_frames(&dd->c[i]);
+    for (int k = 0; k < 4; k++)
+        b[k] = ske_bone(&dd->s, nm[k]);
+    static BPose p;
+    float lo[4] = {1e9f, 1e9f, 1e9f, 1e9f};
+    for (int pass = 0; pass < 2; pass++)
+        for (n = 0; n * 2 <= nf && n < max; n++) {
+            pose_bind(&p, &dd->s);
+            pose_clip(&p, &dd->c[i], (float)(n * 2), false);
+            pose_world(&p);
+            float least = 1e9f;
+            for (int k = 0; k < 4; k++)
+                if (b[k] >= 0) {
+                    if (!pass)
+                        lo[k] = fminf(lo[k], p.wt[b[k]][1]);
+                    else
+                        least = fminf(least, p.wt[b[k]][1] - lo[k]);
+                }
+            up[n] = least < 1e8f ? least : 0;
+        }
+    return n;
+}
+
+// Star Power's leap, and a chorus's: World Tour's own jumps, cut from the songs' moments to the jump itself - the crouch, up, and
+// landed. The first (which 0) is the three of them jumping together, all from one capture, so they go up as one; the others
+// each one's own. (It was a bar of the groove squeezed into 0.86 s and lifted: their heads whipped from side to side, 70
+// degrees a frame, their legs walking in the air.) Started by disc_leap_go. NULL: this import hasn't got that one
+DiscDrum * disc_leap_open(const char * rocker, int role, int which)
+{
+    static const char * const nm[4][3] = {{NULL}, {"gsb_s_jump01", "gsb_s_clapjump01"}, {"gsb_g_jump01", "g_jump01", "gsb_g_clapjump01"}, {"gsb_b_jump01"}};
+    if (role < 1 || role > 3 || which < 0 || which > 2 || !nm[role][which])
+        return NULL;
+    enum { MOVES = 400, SAMPLES = 700 };
+    DiscMoment * all = malloc(sizeof(DiscMoment) * MOVES);
+    int n = all ? disc_moments(role, all, MOVES) : 0;
+    DiscDrum * dd = NULL;
+    const float before = 0.6f, after = 1.25f;       // (seconds of it either side of its highest)
+    for (int i = 0; i < n && !dd; i++) {
+        if (strcmp(all[i].name, nm[role][which]) || all[i].len_ms < 2500)
+            continue;
+        const DiscPlan p = {.at = 1e9, .key = all[i].key, .rate = 1, .len_ms = all[i].len_ms};
+        dd = disc_perf_plan(rocker, role, &p, 1);
+        if (!dd)
+            continue;
+        static float up[SAMPLES];
+        int ns = feet_up(dd, 0, up, SAMPLES), top = 0;
+        for (int k = 1; k < ns; k++)
+            if (up[k] > up[top])
+                top = k;
+        const float at = top / 30.0f, len = clip_frames(&dd->c[0]) / 60.0f;
+#ifndef __vita__
+        if (getenv("GHV_LEAPLOG"))
+            fprintf(stderr, "leap %s: %.2f m at %.2f of %.2f s\n", nm[role][which], up[top], at, len);
+#endif
+        if (up[top] < 0.35f || at < before + 0.05f || at + after > len) {
+            disc_drum_close(dd);        // (another song's cut of it has more round the jump)
+            dd = NULL;
+            continue;
+        }
+        dd->from[0] = at - before;
+        dd->len[0] = before + after;
+        dd->tail[0] = 0;
+        dd->fade_in = 0.22f, dd->fade_out = 0.5f;
+        // (their mark: where they are as it starts, and as it ends)
+        for (int e = 0; e < 2 && dd->pel >= 0; e++) {
+            static BPose q;
+            pose_bind(&q, &dd->s);
+            pose_clip(&q, &dd->c[0], (at + (e ? after : -before)) * 60, false);
+            pose_world(&q);
+            float * o = e ? dd->off_end[0] : dd->off[0];
+            o[0] = q.wt[dd->pel][0] - dd->base[0];
+            o[1] = q.wt[dd->pel][2] - dd->base[1];
+        }
+    }
+    free(all);
+    return dd;
+}
+
+void disc_leap_go(DiscDrum * dd, double t)
+{
+    if (dd)
+        dd->at[0] = t;
+}
+
 DiscDrum * disc_drum_open(const char * rocker, const char * song)
 {
     return disc_perf_open(rocker, song, 0);
@@ -4257,7 +4347,7 @@ static float perf_pose_one(DiscDrum * dd, int i, double t, float * mats)
             into = from + D * (2 * u - u * u);
         }
     }
-    float f = (float)(into * 60 * dd->rate[i]), w = 1;
+    float f = (float)((into + dd->from[i]) * 60 * dd->rate[i]), w = 1;
     into = t - dd->at[i];       // (the fade by the time that passes)
     int nf = clip_frames(&dd->c[i]);
     if (dd->len[i] < 0) {
@@ -4275,6 +4365,8 @@ static float perf_pose_one(DiscDrum * dd, int i, double t, float * mats)
         fade = fade < 0.12f ? 0.12f : fade;
         // (going out over its slowed tail: the whole second of it)
         float fade_out = dd->tail[i] > 0 ? (float)(2 * dd->tail[i]) : fade;
+        if (dd->fade_in > 0)
+            fade = dd->fade_in, fade_out = dd->fade_out;
         w = (float)fmin(1.0, fmin(into / fade, left / fade_out));
         w = w * w * (3 - 2 * w);              // eased, not a straight ramp
         if (w <= 0.001f)
@@ -4322,7 +4414,8 @@ static float perf_pose_one(DiscDrum * dd, int i, double t, float * mats)
     static const float sg[3] = {-1, 1, -1};
     // (and to its end's: what it travelled spread over it, so it ends where it began - a walk away and a slide back to
     // the mark in the quarter second out was a jump: the user, "no teleporting")
-    float pg = nf > 0 ? fminf(1, fmaxf(0, f / nf)) : 0;
+    float f0 = dd->from[i] * 60 * dd->rate[i], f1 = dd->from[i] > 0 ? f0 + (float)dd->len[i] * 60 * dd->rate[i] : nf;
+    float pg = f1 > f0 ? fminf(1, fmaxf(0, (f - f0) / (f1 - f0))) : 0;
     float o[3] = {dd->off[i][0] + (dd->off_end[i][0] - dd->off[i][0]) * pg, 0, dd->off[i][1] + (dd->off_end[i][1] - dd->off[i][1]) * pg};
     // and kept near their mark on the way: World Tour's captures walk its own players across its own stage (a solo
     // to the front edge, a bassist over to the drummer, two of them back to back on the other's side), metres from

@@ -2,6 +2,20 @@
 
 Every change to the standalone game and to the port workspace is listed here, newest first.
 
+## 2026-12-23 — Every HUD in every mode, and heads that keep their shape
+- **Heads and limbs.** At every change of move, and at every end of a guitarist's or a bassist's loop (every bar or two), the band's bones were pressed flat
+  or swollen, a head to five times its size: two poses were mixed as numbers, and carried on past the first by its speed. They're turned now, the spine,
+  neck and head on their own joints (band3d.c unsquash). Measured over three songs: a misshapen head in one frame in fifteen before, none now.
+- **The jump** at Star Power and at a chorus is World Tour's own capture of the three of them jumping together (then each one's own, turn about), from the crouch
+  to the landing. It was a bar of the groove squeezed into 0.86 s and lifted (disc_leap_open).
+- **Singing** in Stage Tour's HUD has its own cluster (dial, plates, the two meters laid along) and the clock and stars; it had the old dome.
+- **Two to four players** have taller highways and, in Stage Tour's style, its whole HUD on each one's. Meters and names no longer cover the notes, the
+  multiplier isn't cut by the board, the names of the keys stand under each one's own frets (their pads' for the others), and a second player who sings has the
+  pitch strip (they only had the words). On a phone held upright with controllers the whole picture shows.
+- **Battles.** One bar across the top with both names and scores; the words go under it. Two to four on one device had nothing of the battle on the screen: now
+  each has the attack coming, the dead string, the whammy to shake off and what they hold on their own highway.
+- **Online.** The band's score and meters on plates, clear of the singer's strip (they were behind it), and laid out for a phone held upright.
+
 ## 2026-12-23 — Real fire, and soft shadows in the venues
 - **The jets** (a chorus, Star Power, a hundred notes) are fire now: billows thrown up from the nozzle that slow, swell and cool from white to a dull red,
   embers over the top, in the stage's own depth, and their light on the band, the floor and the walls. They were the hit flames' 64-pixel cartoon

@@ -784,6 +784,33 @@ bool vox_has_lyrics(void)
     return V.phrase_count && V.notes;
 }
 
+// the dark behind the words: across the middle, where they are, and gone at both sides (the whole width of it lay over what
+// stands in the corners: the clock and stars, a duel's plates)
+static void words_shade(float y, float h, int a)
+{
+    static const float at[4] = {120, 270, SCREEN_W - 270, SCREEN_W - 120}, k[4] = {0, 1, 1, 0};
+    const float uv[4][2] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}}, in = y > 0 && y < LANE_Y + LANE_H ? 12 : 0;
+    gfx_tex(NULL);
+    for (int i = 0; i < 3; i++) {
+        const uint32_t l = RGBA(0, 0, 0, (int)(a * k[i])), r = RGBA(0, 0, 0, (int)(a * k[i + 1])), n = RGBA(0, 0, 0, 0);
+        const float p[4][3] = {{at[i], y, 0}, {at[i + 1], y, 0}, {at[i + 1], y + h, 0}, {at[i], y + h, 0}};
+        const uint32_t c[4] = {l, r, n, n};
+        gfx_quad(p, uv, c);
+        if (in > 0) {
+            const float q[4][3] = {{at[i], y - in, 0}, {at[i + 1], y - in, 0}, {at[i + 1], y, 0}, {at[i], y, 0}};
+            const uint32_t d[4] = {n, n, r, l};
+            gfx_quad(q, uv, d);
+        }
+    }
+}
+
+static float lyrics_down;
+
+void vox_lyrics_down(float px)
+{
+    lyrics_down = px;
+}
+
 void vox_lyrics(double t)
 {
     if (!V.phrase_count || !V.notes)
@@ -807,10 +834,11 @@ void vox_lyrics(double t)
             draw_lyrics_in(&V.phrases[cur + 1], -1, 32, 15, false, cx, maxw);
         return;
     }
-    gfx_rect_grad(0, 0, SCREEN_W, 60, RGBA(0, 0, 0, 190), RGBA(0, 0, 0, 0));
-    draw_lyrics(&V.phrases[cur], ms, 6, LYRIC, true);
+    const float dy = lyrics_down;
+    words_shade(dy, 60, 190);
+    draw_lyrics(&V.phrases[cur], ms, 6 + dy, LYRIC, true);
     if (cur + 1 < V.phrase_count && V.phrases[cur + 1].start - V.phrases[cur].end < 1500)
-        draw_lyrics(&V.phrases[cur + 1], -1, 32, 15, false);
+        draw_lyrics(&V.phrases[cur + 1], -1, 32 + dy, 15, false);
 }
 
 // the words big, for the strip under the picture on a phone held upright: the line now and the next one
@@ -842,7 +870,7 @@ void vox_draw(double t)
     gfx_blend(BLEND_ALPHA);
     // World Tour's strip: dark glass with a teal hairline, the words on a darker band under it
     gfx_rect_grad(0, LANE_Y, SCREEN_W, LANE_H, RGBA(6, 16, 24, 190), RGBA(4, 10, 16, 170));
-    gfx_rect_grad(0, LANE_Y + LANE_H, SCREEN_W, 56, RGBA(0, 0, 0, 200), RGBA(0, 0, 0, 0));
+    words_shade(LANE_Y + LANE_H, 56, 200);
     gfx_rect(-gfx_over_x(), LANE_Y + LANE_H - 2, SCREEN_W + 2 * gfx_over_x(), 2, RGBA(70, 200, 210, 170));
 
     int cur = V.cur < V.phrase_count ? V.cur : V.phrase_count - 1;

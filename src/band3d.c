@@ -172,6 +172,9 @@ struct Band3D {
     // the strum arm's the same (bicep_r 12, forearm_r 13, palm_r 14: rarm_ok as arm_ok) and the right hand's fingers
     float rarm_j[3][3];
     int rarm_ok;
+    // the spine's joints, each bone's on the one below (2-4), the neck's (5) and the head's (6), the same way (unsquash)
+    float head_j[5][3];
+    int head_ok;
     uint8_t rfing[32];
     int nrfing;
     bool rfing_done;
@@ -5085,6 +5088,147 @@ static void inertia(Band3D * m, const Band3DDraw * d, float (*M)[12], bool notur
 #endif
 }
 
+// the turn a 3 x 3 is nearest (its polar part, by Newton's halving). False: flat past telling
+static bool nearest_turn(const float X[9], float Q[9])
+{
+    memcpy(Q, X, 9 * sizeof(float));
+    for (int it = 0; it < 14; it++) {
+        const float C[9] = {Q[4] * Q[8] - Q[5] * Q[7], Q[5] * Q[6] - Q[3] * Q[8], Q[3] * Q[7] - Q[4] * Q[6],
+                            Q[2] * Q[7] - Q[1] * Q[8], Q[0] * Q[8] - Q[2] * Q[6], Q[1] * Q[6] - Q[0] * Q[7],
+                            Q[1] * Q[5] - Q[2] * Q[4], Q[2] * Q[3] - Q[0] * Q[5], Q[0] * Q[4] - Q[1] * Q[3]};
+        const float det = Q[0] * C[0] + Q[1] * C[1] + Q[2] * C[2];
+        if (det < 1e-3f)
+            return false;
+        float moved = 0;
+        for (int k = 0; k < 9; k++) {
+            const float q = 0.5f * (Q[k] + C[k] / det);
+            moved += fabsf(q - Q[k]);
+            Q[k] = q;
+        }
+        if (moved < 1e-3f)
+            break;
+    }
+    return true;
+}
+
+static float vol3(const float * q)
+{
+    return q[0] * (q[5] * q[10] - q[6] * q[9]) - q[1] * (q[4] * q[10] - q[6] * q[8]) + q[2] * (q[4] * q[9] - q[5] * q[8]);
+}
+
+// How far bone b, as mixed, is from a turn of the same bone in a pose as it was captured (S), and that bone turned the way the
+// mix has it (N, its 3 x 3): false, near enough a turn already
+static bool bone_turned(const float * mixed, const float * S, float N[12])
+{
+    const float R[12] = {S[0], S[1], S[2], 0, S[4], S[5], S[6], 0, S[8], S[9], S[10], 0};
+    static const float I[12] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0};
+    float inv[12], X[9], Q[9];
+    if (!rel34(R, I, inv))
+        return false;
+    for (int r = 0; r < 3; r++)
+        for (int c = 0; c < 3; c++)
+            X[r * 3 + c] = mixed[r * 4] * inv[c] + mixed[r * 4 + 1] * inv[4 + c] + mixed[r * 4 + 2] * inv[8 + c];
+    float off = 0;
+    for (int i = 0; i < 3; i++)
+        for (int j = i; j < 3; j++) {
+            const float d = X[i] * X[j] + X[3 + i] * X[3 + j] + X[6 + i] * X[6 + j] - (i == j);
+            off = fmaxf(off, fabsf(d));
+        }
+    if (off < 0.05f)
+        return false;
+    if (!nearest_turn(X, Q))
+        for (int k = 0; k < 9; k++)
+            Q[k] = k % 4 == 0;
+    for (int r = 0; r < 3; r++) {
+        for (int c = 0; c < 3; c++)
+            N[r * 4 + c] = Q[r * 3] * S[c] + Q[r * 3 + 1] * S[4 + c] + Q[r * 3 + 2] * S[8 + c];
+        N[r * 4 + 3] = 0;
+    }
+    return true;
+}
+
+// Bones between two poses turned far apart. Mixed a number at a time a bone isn't turned halfway: it's pressed flat between them
+// (120 degrees apart, half its size one way and whole the other), and carried on past the first at the speed it was turning
+// (inertia) it swells, a head to five times its size. Every change of move in a headbanging song went through both: long
+// narrow faces, thick necks, arms like ribbons. Each is turned instead, as far as the mix has it: the spine, the neck and the
+// head on their own joints, the face and the hair with the head, any other about its own flesh's middle.
+// clean: a pose as it was captured, no mix (the one the mix is nearest)
+static void unsquash(Band3D * m, float (*M)[12], const float * clean)
+{
+    enum { PELVIS = 1, CHEST = 4, NECK = 5, HEAD = 6 };
+    if (m->nbones < 128 || !clean || !m->mats)
+        return;
+#ifndef __vita__
+    static int off = -1;
+    if (off < 0)
+        off = getenv("GHV_NOUNSQUASH") != NULL;     // tests: as mixed
+    if (off)
+        return;
+#endif
+    if (!m->bcen_ok)
+        bcen_init(m);
+    if (!m->head_ok) {
+        // (their joints: the spine's three on the bone below, the neck's on the chest, the head's on the neck)
+        m->head_ok = 1;
+        for (int b = PELVIS + 1; b <= HEAD; b++) {
+            float * j = m->head_j[b - PELVIS - 1];
+            const float miss = joint_between(m, b - 1, b, j, NULL);
+            if (!(miss < 0.03f))
+                m->head_ok = b > CHEST ? -1 : m->head_ok, j[0] = j[1] = j[2] = 0;
+        }
+    }
+    float N[12], was[12];
+    memcpy(was, M[HEAD], sizeof(was));
+    bool below = false;                 // (one under it moved: it goes with it)
+    for (int b = 0; b < 128; b++) {
+        if ((b >= 63 && b <= 92) || (b >= 95 && b <= 103))
+            continue;                   // (the face, the hair)
+        const float * S = clean + b * 12, * j = NULL;
+        const bool spine = b > PELVIS && b <= HEAD;
+        const bool turned = bone_turned(M[b], S, N);
+        if (spine) {
+            j = m->head_j[b - PELVIS - 1];
+            if ((j[0] == 0 && j[1] == 0 && j[2] == 0) || (b > CHEST && m->head_ok < 0))
+                j = NULL;
+        }
+        if (!turned && !(j && below))
+            continue;
+        if (!turned)
+            memcpy(N, M[b], sizeof(N));
+        float at[3];
+        if (j)
+            xf(M[b - 1], j, at);        // (where what it stands on has its joint)
+        else {
+            j = m->bcen[b];
+            if (j[0] == 0 && j[1] == 0 && j[2] == 0)
+                continue;               // (no flesh of its own: nothing to see, a mark others are placed by)
+            xf(M[b], j, at);
+        }
+        for (int r = 0; r < 3; r++)
+            N[r * 4 + 3] = at[r] - (N[r * 4] * j[0] + N[r * 4 + 1] * j[1] + N[r * 4 + 2] * j[2]);
+        memcpy(M[b], N, sizeof(N));
+        below = spine || b == PELVIS;
+    }
+    const bool same = !memcmp(was, M[HEAD], sizeof(was));
+    // the face with the head: as the mix has it on the mixed one, or (that one far from a head) as the clean pose does
+    const float v = vol3(was) / fmaxf(1e-6f, vol3(clean + HEAD * 12)), k = fmaxf(0, fminf(1, (0.35f - fabsf(v - 1)) / 0.2f));
+    for (int b = 63; b <= 92; b++) {
+        float q[12], qc[12], o[12];
+        if (same && fabsf(vol3(M[b]) - vol3(clean + b * 12)) < 0.1f * fabsf(vol3(clean + b * 12)))
+            continue;                   // (the head was no worse for it: an eye that swung round, maybe)
+        if (!rel34(clean + HEAD * 12, clean + b * 12, qc))
+            continue;
+        if (!same && k > 0 && rel34(was, M[b], q))
+            for (int i = 0; i < 12; i++)
+                qc[i] += (q[i] - qc[i]) * k;
+        mat_mul34(M[HEAD], qc, o);
+        memcpy(M[b], o, sizeof(o));
+    }
+    if (!same && !getenv_hairswing())
+        for (int b = 95; b <= 103; b++)
+            memcpy(M[b], M[HEAD], sizeof(M[b]));        // (the hair, as pose_model_inner has it on the head)
+}
+
 static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch * sc)
 {
     m->pose_t = d->stamp;
@@ -5490,6 +5634,9 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
     }
     if (turn != 0)
         turn_pose(m, M, turn * wb);
+    // (the pose the mix is nearest: one as it was captured, no mix itself)
+    const float * most = w2 >= 0.5f ? (cb >= 0.5f ? B2 : A2) : cb >= 0.5f ? B : A;
+    unsquash(m, M, most);
 #ifndef __vita__
     static int turnlog = -1;
     if (turnlog < 0)
@@ -5938,9 +6085,10 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
             p[r] = R[r * 4] * a[0] + R[r * 4 + 1] * a[1] + R[r * 4 + 2] * a[2] + R[r * 4 + 3];
         upper_life(M, m->nbones, m->still, p, d->body_yaw, d->body_roll, d->body_bob);
     }
-    if (band3d_eases() && (m->ine || (m->ine = calloc(1, sizeof(*m->ine))) != NULL))
+    if (band3d_eases() && (m->ine || (m->ine = calloc(1, sizeof(*m->ine))) != NULL)) {
         inertia(m, d, M, noturn != 0);
-    else {
+        unsquash(m, M, most);      // (what it eases with is a mix too)
+    } else {
         // eased: every bone half way to its new place each frame (about 30 ms behind: a strike still lands), and where
         // they stand on the floor much more slowly, so a loop that starts somewhere else is walked to, not jumped to
         double gap = d->stamp - m->prev_t;
@@ -6416,6 +6564,27 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
     helpers_follow(m, M, hrel_ok ? (const float (*)[12])hrel : NULL);
     forearm_twist(m, M, d->stamp);
 #ifndef __vita__
+    static int squash = -1;
+    if (squash < 0)
+        squash = getenv("GHV_SQUASHLOG") != NULL;
+    if (squash && m->mats) {
+        // tests: the bones a mix of two poses has pressed flat (a matrix halfway between two turned far apart isn't a turn: its
+        // volume over the bone's own, 1 for a real one); the head against the chest, down and aside; what's mixed
+        char ln[2600];                  // (one write a line: three threads pose)
+        int o_ = snprintf(ln, sizeof(ln), "squash %s t%.3f wb%.2f w2%.2f live%d:", m->name, d->stamp, wb, w2, d->live != NULL && d->fb == BAND3D_LIVE);
+        if (m->nbones >= 128) {
+            float q[12];
+            if (rel34(M[4], M[6], q))
+                o_ += snprintf(ln + o_, sizeof(ln) - (size_t)o_, " [fa%d/%d fb%d/%d head %.0f %.0f]", d->fa, d->alt_a, d->fb, d->alt_b,
+                               asinf(fmaxf(-1, fminf(1, q[6]))) * 57.3f, atan2f(q[2], q[10]) * 57.3f);
+        }
+        for (int b = 0; b < m->nbones && b < 128 && o_ < (int)sizeof(ln) - 20; b++) {
+            const float v = vol3(M[b]) / fmaxf(1e-6f, vol3(most + b * 12));
+            if (v < 0.85f || v > 1.18f)
+                o_ += snprintf(ln + o_, sizeof(ln) - (size_t)o_, " %d:%.2f", b, v);
+        }
+        fprintf(stderr, "%s\n", ln);
+    }
     {
         // tests: each arm's joints as the bones either side put them (apart: a broken arm), and the elbow's real bend
         // (GHV_ARMGAP: "armgap <model> t L elbow_gap wrist_gap bend R elbow_gap wrist_gap bend", metres and degrees)

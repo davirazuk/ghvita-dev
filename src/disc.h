@@ -70,5 +70,9 @@ typedef struct {
     int32_t len_ms;
 } DiscPlan;
 DiscDrum * disc_perf_plan(const char * rocker, int role, const DiscPlan * plan, int n);
+// World Tour's jumps for Star Power and the choruses: which 0 the three's together, 1 and 2 each one's own (NULL: none).
+// disc_leap_go starts it at a time (disc_perf_pose then poses it)
+DiscDrum * disc_leap_open(const char * rocker, int role, int which);
+void disc_leap_go(DiscDrum * dd, double t);
 bool disc_song_frames(const char * rocker, const char * song, int role, bool female, int nbones, int nframes,
                       const int32_t * lbone, int nl, float * mats, float * lay);
