@@ -101,28 +101,42 @@ if not os.path.exists(updater_vpk):
     sys.exit('the build made no updater VPK')
 up = [vpk, updater_vpk, out + '/update-full.zip', out + '/manifest.txt']
 open(out + '/manifest.txt', 'w').write(''.join(line(p) for p in sorted(files)))
-# A Vita can be several releases behind: it asks for update-from-<its own build>.zip, so ship a delta for each of
-# the last few versions, not just the newest one. Otherwise a device that skipped a release never finds its delta.
-tags = []
-for k in range(n - 1, max(0, n - 9), -1):
-    t = f'v{k}'
-    if subprocess.run(['gh', 'release', 'view', t, '--json', 'tagName'],
-                      capture_output=True, text=True).returncode == 0:
-        tags.append(t)
-for last in tags:
+# A Vita can be many releases behind: it asks for update-from-<its own build>.zip, so there's a delta for every old release that still has its
+# manifest, not the last few: one that skipped a couple of weeks was sent the whole game, 615 MB over its Wi-Fi, for 3 MB of changes (the art
+# hardly moves; the program does). Only when it's small: past a quarter of the whole, the whole is what it takes. Most are the same
+# files, packed once
+import concurrent.futures
+SMALL = 60 * 1048576
+listed = subprocess.run(['gh', 'release', 'list', '--limit', '100', '--exclude-drafts', '--json', 'tagName', '-q',
+                         '[.[].tagName | select(test("^v[0-9]+$"))] | .[]'], capture_output=True, text=True).stdout.split()
+tags = sorted({t for t in listed if int(t[1:]) < n}, key=lambda t: -int(t[1:]))[:80]
+def manifest_of(t):
     d = tempfile.mkdtemp()
-    if subprocess.run(['gh', 'release', 'download', last, '-p', 'manifest.txt', '-D', d],
-                      capture_output=True, text=True).returncode:
+    for attempt in range(2):
+        if subprocess.run(['gh', 'release', 'download', t, '-p', 'manifest.txt', '-D', d, '--clobber'],
+                          capture_output=True, text=True).returncode == 0 and os.path.exists(d + '/manifest.txt'):
+            had = {}
+            for l in open(d + '/manifest.txt'):
+                s, c, p = l.rstrip('\n').split(' ', 2); had[p] = (int(s), int(c, 16))
+            return had
+    return None
+with concurrent.futures.ThreadPoolExecutor(8) as pool:
+    manifests = list(pool.map(manifest_of, tags))
+packed, older = {}, []             # (older: past the last eight, sent after the release is out)
+for last, had in zip(tags, manifests):
+    if had is None:
         continue
-    if not os.path.exists(d + '/manifest.txt'):
+    changed = tuple(sorted(p for p in files if had.get(p) != files[p]))
+    size = sum(files[p][0] for p in changed)
+    print(f'{len(changed)} of {len(files)} files changed since {last}, {size / 1048576:.1f} MB')
+    if not changed or size > SMALL:
         continue
-    had = {}
-    for l in open(d + '/manifest.txt'):
-        s, c, p = l.rstrip('\n').split(' ', 2); had[p] = (int(s), int(c, 16))
-    changed = [p for p in files if had.get(p) != files[p]]
-    print(f'{len(changed)} of {len(files)} files changed since {last}')
-    if changed:
-        pack(f'{out}/update-from-{last[1:]}.zip', changed); up.append(f'{out}/update-from-{last[1:]}.zip')
+    path = f'{out}/update-from-{last[1:]}.zip'
+    if changed in packed:
+        shutil.copyfile(packed[changed], path)
+    else:
+        pack(path, changed); packed[changed] = path
+    (up if int(last[1:]) >= n - 9 else older).append(path)
 for p in up:
     print('%8.1f MB %s' % (os.path.getsize(p) / 1048576, os.path.basename(p)))
 if a.dry:
@@ -147,6 +161,14 @@ for attempt in range(4):
 else:
     sys.exit('the release could not be made')
 print('released', tag)
+# the older ones' small updates a few at a time (GitHub takes 80 new files a minute); one that doesn't go up costs that Vita the whole
+# download, never the release
+for k in range(0, len(older), 10):
+    sent = subprocess.run(['gh', 'release', 'upload', tag, '--clobber', *older[k:k + 10]], capture_output=True, text=True)
+    if sent.returncode:
+        print('older small updates not sent:', sent.stderr.strip()[-400:])
+    time.sleep(12)
+print(len(older), 'older small updates')
 
 # Every device updates from its own channel on the public repo: the Vita from this release (mirrored), the PC from
 # the "linux"/"windows" pre-releases, the phone from "android". A host with the toolchains makes them all here, so a

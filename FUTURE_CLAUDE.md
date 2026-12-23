@@ -3310,6 +3310,7 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
 - MEASURE: GHV_JITLOG + GHV_SHOWLOG, each pose matched with the last "show" line before it (their clocks differ), folded over the beat: lowest at 0.0 +- 0.05.
   Second differences only between consecutive stamps. The band is drawn twice a frame where a venue has a big screen (metalfest): take one pass (shot, who).
 - GHV_NOSHOW=1 the short loops, GHV_NOMOMENTS=1 the performance alone, GHV_SINGBARS=1 the singer a loop a bar, GHV_NOLIFT=1 the pictures' own black.
+- RELEASES: release.py makes update-from-<N>.zip for up to 70 old releases (their manifest.txt compared, 60 MB at most each; the same zip copied). The user's own Vita was on 1109.
 - EXTRAS (vita_lite): extras_judge is a pure function: copy it into a C file with made-up frame times to test it (nothing on a PC slows down on demand). With the screen's sync
   no frame is ever shorter than the screen's: never wait for that.
 - SINGERS: Sing_<singer>_<song>_<bpm>. The mic is a third of a metre before the head's joint in every one, the hands are its children's IK targets: singer, mic and stand must

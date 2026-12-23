@@ -2,6 +2,10 @@
 
 Every change to the standalone game and to the port workspace is listed here, newest first.
 
+## 2026-12-23 — A small update from any version
+- A Vita more than eight releases behind was sent the whole game, 615 MB, for 3 MB of changes. Every old release whose art is still the same gets its own small
+  update now, back to v1066 (tools/release.py).
+
 ## 2026-12-23 — The stage comes back
 - **After a stutter, the bloom, the crowd and at worst the whole stage were gone until the song's end**: they came back only for frames quicker than the screen's
   own, which a synced screen never gives (the Vita, phones, most PCs). They come back a step at a time after a few seconds that keep up, and a step that

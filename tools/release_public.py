@@ -5,7 +5,7 @@
 # on a fresh machine with nothing imported from a disc.
 # Usage: tools/release_public.py [vN]   (default: the dev repo's latest)
 # PUB_TOKEN (a token that can write to davirazuk/ghvita) is used when set; otherwise gh's own login is.
-import os, subprocess, sys, tempfile, zipfile
+import os, subprocess, sys, tempfile, time, zipfile
 PRIV, PUB = 'davirazuk/ghvita-dev', 'davirazuk/ghvita'
 env = dict(os.environ)
 if os.environ.get('PUB_TOKEN'):
@@ -48,7 +48,18 @@ for f in sorted(os.listdir(src)):
     out.append(q)
 notes = gh('release', 'view', tag, '-R', PRIV, '--json', 'body', '-q', '.body')
 subprocess.run(['gh', 'release', 'delete', tag, '-R', PUB, '--yes'], capture_output=True)
-gh('release', 'create', tag, '-R', PUB, '--title', f'Stage Dive build {tag[1:]}', '--notes', notes or tag, '--latest', *out)
+# the small updates of builds past the last eight go up after the release is out, a few at a time (GitHub takes 80 new files a minute)
+def build_of(q):
+    f = os.path.basename(q)
+    return int(f[12:-4]) if f.startswith('update-from-') and f[12:-4].isdigit() else None
+older = sorted((q for q in out if build_of(q) is not None and build_of(q) < int(tag[1:]) - 9), key=build_of, reverse=True)
+gh('release', 'create', tag, '-R', PUB, '--title', f'Stage Dive build {tag[1:]}', '--notes', notes or tag, '--latest',
+   *(q for q in out if q not in older))
+for k in range(0, len(older), 10):
+    sent = subprocess.run(['gh', 'release', 'upload', tag, '-R', PUB, '--clobber', *older[k:k + 10]], env=env, capture_output=True, text=True)
+    if sent.returncode:
+        print('older small updates not sent:', sent.stderr.strip()[-400:], file=sys.stderr)
+    time.sleep(12)
 for q in out:
     print('%8.1f MB %s' % (os.path.getsize(q) / 1048576, os.path.basename(q)))
 print('public', tag)
