@@ -1844,6 +1844,48 @@ static void menu_rocker(int r, const char * name, int look, float cx, float cy, 
     }
 }
 
+#ifndef __vita__
+// tests: GHV_MODELS="vocalist_ozzy,guitarist_axel": one after another, GHV_MODELVIEWS of them each ("yaw up ppm;..": turned
+// by that many degrees, that height in the middle of the picture, a metre so many pixels), twelve frames a view
+static bool models_test(void)
+{
+    static const char * list, * views;
+    static int frame = -1;
+    if (frame < 0) {
+        list = getenv("GHV_MODELS");
+        views = getenv("GHV_MODELVIEWS") ? getenv("GHV_MODELVIEWS") : "0 0.95 260;90 0.95 260;180 0.95 260;270 0.95 260;15 1.62 1100;0 1.05 700";
+    }
+    if (!list)
+        return false;
+    frame++;
+    int nv = 1, at = frame / 12;
+    for (const char * c = views; *c; c++)
+        nv += *c == ';';
+    const char * nm = list, * v = views;
+    for (int k = 0; k < at / nv && nm; k++)
+        nm = strchr(nm, ',') ? strchr(nm, ',') + 1 : NULL;
+    for (int k = 0; k < at % nv && v; k++)
+        v = strchr(v, ';') ? strchr(v, ';') + 1 : NULL;
+    gfx_begin(0.16f, 0.17f, 0.2f);
+    gfx_2d();
+    if (nm && v) {
+        static const char * roles[4] = {"drummer", "vocalist", "guitarist", "bassist"};
+        char name[32];
+        snprintf(name, sizeof(name), "%.*s", (int)strcspn(nm, ","), nm);
+        int r = 1;
+        for (int k = 0; k < 4; k++)
+            if (!strncmp(name, roles[k], strlen(roles[k])))
+                r = k;
+        float yaw = 0, up = 1, ppm = 260;
+        sscanf(v, "%f %f %f", &yaw, &up, &ppm);
+        float k = r ? 1 : 0.714f;
+        menu_rocker(r, name, 0, SCREEN_W / 2, SCREEN_H / 2 + (up - (r ? 1.02f : 0.75f)) * ppm * k, ppm, 0, yaw * 0.0174533f);
+    }
+    gfx_end();
+    return true;
+}
+#endif
+
 // World Tour's main menu is its soundcheck stage seen through ui_mainmenu_camera (menu_cameras.qb), the list over it.
 // From the player's disc (disc/venue3d/soundcheck.*, imported with the venues); NULL: none there, the old backdrop.
 // Kept while the menus are up; let go when a song starts (the song's venue needs the memory).
@@ -5057,8 +5099,11 @@ static void view_build(void)
 {
     int n = songs_count();
     if (n > view_cap) {
-        view_cap = n + 256;
-        view = realloc(view, view_cap * sizeof(int));
+        int * more = realloc(view, (size_t)(n + 256) * sizeof(int));
+        if (more)
+            view = more, view_cap = n + 256;
+        else
+            n = view_cap;               // (what fits)
     }
     view_n = 0;
     int near = 0;
@@ -11020,6 +11065,7 @@ static void news_screen(void)
         go(S_TITLE);
 #endif
     static const char * const lines[] = {
+        "Vita: the crashes and freezes in songs are fixed. Four separate causes were found and mended; please update.",
         "Strobe lights light up the stage instead of turning the screen grey.",
         "Wide shots put the light on the stage, and New York's confetti falls in colour instead of standing as white noise.",
         "The band is lit by the stage's own lights: skin and hair keep their colours, the show's is on the shadows and edges.",
@@ -13140,6 +13186,9 @@ int main(void)
                 bool menu = screen != S_PLAY && screen != S_PAUSE && screen != S_RESUME;
                 gfx_end_veil(menu && since < 0.2 ? (int)(110 * (1 - since / 0.2)) : 0);
             }
+#ifndef __vita__
+            if (!models_test())             // (tests: GHV_MODELS)
+#endif
             run_screen();
             gfx_enter(0, 1, 1, false);      // (a menu coming in: only as far as its own frame)
             gfx_end_veil(0);

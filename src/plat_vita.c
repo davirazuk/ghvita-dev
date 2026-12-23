@@ -29,7 +29,25 @@
 #include <string.h>
 #include <stdarg.h>
 #include <psp2/io/devctl.h>
+#include <vitasdk/utils.h>
 #include "plat.h"
+
+// The Vita's C library is built for programs of one thread: every lock in its stdio is an empty word (newlib's
+// sys/lock.h without _RETARGETABLE_LOCKING). Two threads opening a file in the same instant - a decoder and the loader,
+// the sounds and the menus - were given the same FILE: one read the other's file, both freed its buffer, and the heap
+// went, and the game some time after. The lock it's missing, round the one thing they share: taking a free FILE
+static SceKernelLwMutexWork files_lock;
+static bool files_on;
+FILE * __real___sfp(struct _reent * r);
+FILE * __wrap___sfp(struct _reent * r)
+{
+    if (!files_on)
+        return __real___sfp(r);
+    sceKernelLockLwMutex(&files_lock, 1, NULL);
+    FILE * f = __real___sfp(r);
+    sceKernelUnlockLwMutex(&files_lock, 1);
+    return f;
+}
 
 long long plat_free_bytes(void)
 {
@@ -42,6 +60,7 @@ long long plat_free_bytes(void)
 #define AUDIO_GRAIN 512
 
 unsigned int _newlib_heap_size_user = 112 * 1024 * 1024;     // (the 16 MB more: from vitaGL's pool, below)
+unsigned int sceUserMainThreadStackSize = 1024 * 1024;       // (256 KB otherwise, over which nothing says a word)
 
 static int64_t start_us;
 
@@ -122,6 +141,9 @@ void plat_log(const char * fmt, ...)
     } else
         log_lost++;
     pthread_mutex_unlock(&log_lock);
+#ifdef GHV_VITATEST
+    log_write_out();            // (tests: every line on the card before the next thing happens)
+#endif
 }
 // ---- the log's end
 
@@ -129,8 +151,13 @@ void plat_wait_asset(const char * path) { (void)path; }
 bool plat_disc_pick(char * path, int size) { (void)path; (void)size; return false; }   // (the card's root is looked at)
 bool plat_disc_remove(const char * path) { return sceIoRemove(path) >= 0; }
 
+#ifdef GHV_VITATEST
+#include "../test/vita_test.inc"
+#endif
+
 void plat_init(void)
 {
+    files_on = sceKernelCreateLwMutex(&files_lock, "files", 2 /* the same thread again */, 0, NULL) >= 0;     // (before any thread)
     sceIoMkdir("ux0:data", 0777);
     sceIoMkdir(DATA_DIR, 0777);
     sceIoMkdir(DATA_DIR "songs", 0777);
@@ -138,6 +165,9 @@ void plat_init(void)
     sceIoRemove(DATA_DIR "log_prev.txt");
     sceIoRename(DATA_DIR "log.txt", DATA_DIR "log_prev.txt");
     log_start();
+#ifdef GHV_VITATEST
+    vtest_load();
+#endif
 
     SceAppUtilInitParam init_param;
     SceAppUtilBootParam boot_param;
@@ -159,6 +189,10 @@ void plat_init(void)
     vglInitExtended(0, SCREEN_W, SCREEN_H, 8 * 1024 * 1024, SCE_GXM_MULTISAMPLE_2X);
     vglSetupRuntimeShaderCompiler(SHARK_OPT_UNSAFE, SHARK_ENABLE, SHARK_ENABLE, SHARK_ENABLE);
     vglWaitVblankStart(GL_TRUE);
+#ifdef GHV_VITATEST
+    vtest_memory("after vitaGL");
+    vtest_files();
+#endif
     start_us = sceKernelGetProcessTimeWide();
 }
 
@@ -584,6 +618,9 @@ bool plat_poll(Pad * pad)
     }
 
     pad = own_pad;
+#ifdef GHV_VITATEST
+    vtest_poll(pad);
+#endif
     SceTouchData touch;
     memset(&touch, 0, sizeof(touch));
     sceTouchPeek(SCE_TOUCH_PORT_FRONT, &touch, 1);
@@ -709,6 +746,9 @@ void plat_vsync(bool on)
 
 void plat_swap(void)
 {
+#ifdef GHV_VITATEST
+    vtest_swap();
+#endif
     int64_t before = sceKernelGetProcessTimeWide();
     if (half_rate) {
         // two refreshes on from the last drawn frame (no more than two waits: a slow frame doesn't fall further behind)
@@ -779,7 +819,23 @@ void plat_run_updater(const char * staged, const char * app, const char * old)
 
 static void (*audio_mix)(int16_t * out, int frames);
 static void (*audio_started)(int64_t frame, int64_t when_us);
-static int audio_port;
+static int audio_port = -1;
+
+// The game's own port (48 kHz, the only rate it takes), the background music's if there's none. It was the background
+// music's: the system mutes and takes that one for the music player, and a player kept going behind the game by a plugin
+// (MusicPremium) holds on to it
+static int audio_open(void)
+{
+    static const int kind[2] = {SCE_AUDIO_OUT_PORT_TYPE_MAIN, SCE_AUDIO_OUT_PORT_TYPE_BGM};
+    int port = -1;
+    for (int k = 0; k < 2 && port < 0; k++)
+        port = sceAudioOutOpenPort(kind[k], AUDIO_GRAIN, AUDIO_RATE, SCE_AUDIO_OUT_MODE_STEREO);
+    if (port >= 0) {
+        int vol[2] = {SCE_AUDIO_VOLUME_0DB, SCE_AUDIO_VOLUME_0DB};
+        sceAudioOutSetVolume(port, SCE_AUDIO_VOLUME_FLAG_L_CH | SCE_AUDIO_VOLUME_FLAG_R_CH, vol);
+    }
+    return port;
+}
 
 static int audio_thread(SceSize args, void * argp)
 {
@@ -787,12 +843,35 @@ static int audio_thread(SceSize args, void * argp)
     (void)argp;
     static int16_t buf[2][AUDIO_GRAIN * 2];
     int64_t frames = 0;
-    int which = 0;
+    int which = 0, bad = 0;
     for (;;) {
         audio_mix(buf[which], AUDIO_GRAIN);
         // returns once the port has taken this buffer, which is when the one before it has finished playing:
         // this one starts now
-        sceAudioOutOutput(audio_port, buf[which]);
+        int r = audio_port;
+#ifdef GHV_VITATEST
+        if (test_audio_fail)
+            r = -1;
+        else
+#endif
+        if (r >= 0)
+            r = sceAudioOutOutput(audio_port, buf[which]);
+        if (r < 0) {
+            // No port, or it's gone: a buffer's time is slept instead, so the song goes on in silence. It answered at once and
+            // was asked again at once, by the most urgent thread there is: the song ran out in a second, and the whole
+            // game stood still behind it for good (the decoders, the band and the mixer's lock all wait on this one)
+            sceKernelDelayThread(AUDIO_GRAIN * 1000000 / AUDIO_RATE);
+            if (++bad == 1)
+                plat_log("audio: the port won't take a buffer (%08x), trying to get one back", r);
+            if (bad % 90 == 0) {        // (about once a second)
+                if (audio_port >= 0)
+                    sceAudioOutReleasePort(audio_port);
+                audio_port = audio_open();
+            }
+        } else if (bad) {
+            plat_log("audio: the sound's back after %d buffers", bad);
+            bad = 0;
+        }
         if (audio_started)
             audio_started(frames, plat_now_us());
         frames += AUDIO_GRAIN;
@@ -801,20 +880,33 @@ static int audio_thread(SceSize args, void * argp)
     return 0;
 }
 
+// A thread, with a smaller stack where there's no memory for the one asked for: < 0 none at all
+static SceUID thread_new(const char * name, SceKernelThreadEntry fn, int prio, int stack, int cores)
+{
+    SceUID th = -1;
+    for (int st = stack; st >= 0x8000; st /= 2) {
+        th = sceKernelCreateThread(name, fn, prio, st, 0, cores, NULL);
+        if (th >= 0) {
+            if (st != stack)
+                plat_log("thread %s: %d KB of stack, no memory for %d", name, st >> 10, stack >> 10);
+            return th;
+        }
+    }
+    plat_log("thread %s: can't be made (%08x)", name, th);
+    return th;
+}
+
 void plat_audio_start(void (*mix)(int16_t * out, int frames), void (*started)(int64_t frame, int64_t when_us))
 {
     audio_mix = mix;
     audio_started = started;
-    audio_port = sceAudioOutOpenPort(SCE_AUDIO_OUT_PORT_TYPE_BGM, AUDIO_GRAIN, AUDIO_RATE, SCE_AUDIO_OUT_MODE_STEREO);
-    if (audio_port < 0) {
-        plat_log("audio: can't open the port (%08x)", audio_port);
-        return;
-    }
-    int vol[2] = {SCE_AUDIO_VOLUME_0DB, SCE_AUDIO_VOLUME_0DB};
-    sceAudioOutSetVolume(audio_port, SCE_AUDIO_VOLUME_FLAG_L_CH | SCE_AUDIO_VOLUME_FLAG_R_CH, vol);
+    audio_port = audio_open();
+    if (audio_port < 0)
+        plat_log("audio: can't open a port (%08x), trying again as it goes", audio_port);
     // the highest user priority, on its own core
-    SceUID th = sceKernelCreateThread("audio", audio_thread, 64, 0x10000, 0, 0x20000 /* core 1 */, NULL);
-    sceKernelStartThread(th, 0, NULL);
+    SceUID th = thread_new("audio", audio_thread, 64, 0x10000, 0x20000 /* core 1 */);
+    if (th >= 0)
+        sceKernelStartThread(th, 0, NULL);
 }
 
 typedef struct {
@@ -827,11 +919,12 @@ static int thread_entry(SceSize args, void * argp)
     ThreadStart * ts = (ThreadStart *)argp;
     (void)args;
     int r = ts->fn(ts->arg);
+    vitasdk_delete_thread_reent(0);     // (its place in the C library's table of threads: 256 of them, never given back)
     sceKernelExitDeleteThread(r);       // a one-off (the sound loader) leaves nothing behind
     return r;
 }
 
-void plat_thread(const char * name, int (*fn)(void * arg), void * arg, int core)
+bool plat_thread(const char * name, int (*fn)(void * arg), void * arg, int core)
 {
     ThreadStart ts = {fn, arg};
     // the arguments are copied onto the new thread's stack
@@ -840,8 +933,8 @@ void plat_thread(const char * name, int (*fn)(void * arg), void * arg, int core)
     // downloading). Now below everything, and the game's thread is kept on core 0, which no worker uses
     int prio = core == PLAT_BACKGROUND ? 185 : core == PLAT_SIDE ? 96 : 80,
         cores = core == PLAT_BACKGROUND ? 0x60000 : core == 1 ? 0x20000 : 0x40000;
-    SceUID th = sceKernelCreateThread(name, thread_entry, prio, 0x40000, 0, cores, NULL);
-    sceKernelStartThread(th, sizeof(ts), &ts);
+    SceUID th = thread_new(name, thread_entry, prio, 0x40000, cores);
+    return th >= 0 && sceKernelStartThread(th, sizeof(ts), &ts) >= 0;
 }
 
 int plat_mic_open(int grain, int rate)

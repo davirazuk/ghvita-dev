@@ -2516,7 +2516,7 @@ void plat_audio_start(void (*mix)(int16_t * out, int frames), void (*started)(in
     SDL_PauseAudioDevice(dev, 0);
 }
 
-void plat_thread(const char * name, int (*fn)(void * arg), void * arg, int core)
+bool plat_thread(const char * name, int (*fn)(void * arg), void * arg, int core)
 {
 #ifdef __EMSCRIPTEN__
     // WebAssembly here has no pthreads (GitHub Pages cannot send the COOP/COEP headers SharedArrayBuffer needs).
@@ -2527,12 +2527,14 @@ void plat_thread(const char * name, int (*fn)(void * arg), void * arg, int core)
     for (size_t i = 0; i < sizeof(now) / sizeof(now[0]); i++)
         if (strcmp(name, now[i]) == 0) {
             fn(arg);
-            return;
+            return true;
         }
+    return true;
 #else
     SDL_Thread * t = SDL_CreateThread(fn, name, arg);
     (void)core;
     SDL_DetachThread(t);
+    return t != NULL;
 #endif
 }
 

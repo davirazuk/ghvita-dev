@@ -41,13 +41,17 @@ Font * font_load(const char * png, const char * fnt)
         return NULL;
     }
     Font * font = calloc(1, sizeof(Font));
+    if (!font) {
+        fclose(f);
+        return NULL;
+    }
     font->size = h[0];
     font->line = h[1];
     font->ascent = h[2];
     font->squeeze = h[3] ? h[3] / 1000.0f : 1;
     font->count = count;
     font->glyphs = calloc(count, sizeof(Glyph));
-    if (fread(font->glyphs, sizeof(Glyph), count, f) != count)
+    if (!font->glyphs || fread(font->glyphs, sizeof(Glyph), count, f) != count)
         font->count = 0;
     fclose(f);
     font->tex = tex_load(png, TEX_MIPMAP);

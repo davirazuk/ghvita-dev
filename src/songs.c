@@ -109,6 +109,19 @@ static void sort_key(char * out, size_t size, const char * in)
     out[i] = 0;
 }
 
+// room for one more; false: no memory for it (the songs so far stay)
+static bool songs_grow(void)
+{
+    Song * more = realloc(songs, (size_t)(cap ? cap * 2 : 256) * sizeof(Song));
+    if (!more) {
+        plat_log("songs: no memory past %d", count);
+        return false;
+    }
+    songs = more;
+    cap = cap ? cap * 2 : 256;
+    return true;
+}
+
 static bool load_song(const char * folder)
 {
     char path[400];
@@ -121,8 +134,8 @@ static bool load_song(const char * folder)
     if (!f)
         return false;
     if (count == cap) {
-        cap = cap ? cap * 2 : 256;
-        songs = realloc(songs, cap * sizeof(Song));
+        if (!songs_grow())
+            return false;
     }
     Song * s = &songs[count];
     memset(s, 0, sizeof(*s));
@@ -403,8 +416,8 @@ static void scan_entry(const char * dir, const char * name, bool is_dir, long st
     const Song * known = is_dir ? lib_find(path, stamp) : NULL;
     if (known) {
         if (count == cap) {
-            cap = cap ? cap * 2 : 256;
-            songs = realloc(songs, cap * sizeof(Song));
+            if (!songs_grow())
+                return;
         }
         songs[count++] = *known;
         if (scan_progress && count % 250 == 0)
@@ -470,8 +483,11 @@ static void scan_dir(const char * dir, int depth)
         if (e->d_name[0] == '.')
             continue;
         if (n == cap_names) {
+            Entry * more = realloc(names, (size_t)(cap_names ? cap_names * 2 : 64) * sizeof(*names));
+            if (!more)
+                break;
+            names = more;
             cap_names = cap_names ? cap_names * 2 : 64;
-            names = realloc(names, cap_names * sizeof(*names));
         }
         Entry * en = &names[n++];
         snprintf(en->name, sizeof(en->name), "%s", e->d_name);

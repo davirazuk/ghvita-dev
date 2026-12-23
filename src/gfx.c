@@ -232,6 +232,8 @@ static uint8_t * half_size(const uint8_t * src, int w, int h)
 {
     int w2 = w / 2, h2 = h / 2;
     uint8_t * dst = malloc((size_t)w2 * h2 * 4);
+    if (!dst)
+        return NULL;                    // (whoever asked stops at the level before)
     for (int y = 0; y < h2; y++) {
         const uint8_t * r0 = src + (size_t)y * 2 * w * 4, * r1 = r0 + (size_t)w * 4;
         uint8_t * d = dst + (size_t)y * w2 * 4;
@@ -309,9 +311,11 @@ static void upload_mipmaps(const uint8_t * px, int w, int h)
         else {
             int nw = w > 1 ? w / 2 : 1, nh = h > 1 ? h / 2 : 1;
             next = malloc((size_t)nw * nh * 4);
-            for (int i = 0; i < nw * nh; i++)
+            for (int i = 0; next && i < nw * nh; i++)
                 memcpy(next + i * 4, cur + (size_t)i * 2 * 4, 4);
         }
+        if (!next)
+            break;
         w = w > 1 ? w / 2 : 1;
         h = h > 1 ? h / 2 : 1;
         level++;
@@ -326,6 +330,8 @@ static void upload_mipmaps(const uint8_t * px, int w, int h)
 #endif
     while (w > 1 && h > 1) {
         uint8_t * next = half_size(cur, w, h);
+        if (!next)
+            break;
         w /= 2;
         h /= 2;
         level++;
@@ -378,6 +384,8 @@ int gfx_gpu_free_mb(void)
 Tex * tex_rgba(const uint8_t * px, int w, int h, int flags)
 {
     Tex * t = calloc(1, sizeof(Tex));
+    if (!t)
+        return NULL;
     t->w = w;
     t->h = h;
     glGenTextures(1, &t->id);
@@ -927,6 +935,72 @@ static uint8_t * dxt_level(const uint8_t * px, int w, int h, bool alpha, uint32_
     return out;
 }
 
+#ifdef __vita__
+// vitaGL's collector (its gxm.c): what's let go of waits four frames before it's freed, for the GPU to be done with it
+extern void drain_garbage_collector(void);
+#endif
+
+// All that's waiting to be freed, freed now. No frames go by while a song loads: the menus' stage, 60 MB of it, was still
+// there beside the song's own venue and band. Between frames
+void gfx_tidy(void)
+{
+    vbo_reap();
+#ifdef __vita__
+    glFinish();
+    drain_garbage_collector();
+#endif
+}
+
+#ifdef __vita__
+// every other bit of v, from the lowest, together
+static inline uint32_t every_other(uint32_t v)
+{
+    v &= 0x55555555;
+    v = (v | v >> 1) & 0x33333333;
+    v = (v | v >> 2) & 0x0F0F0F0F;
+    v = (v | v >> 4) & 0x00FF00FF;
+    return (v | v >> 8) & 0x0000FFFF;
+}
+
+// a level's blocks in the order the GPU reads them (Morton's: a row's bit, a column's bit, and so on; an oblong level is
+// squares side by side)
+static void dxt_swizzle(uint8_t * to, const uint8_t * from, int bw, int bh, int bs)
+{
+    const int side = bw < bh ? bw : bh;
+    const uint32_t n = (uint32_t)side * side;
+    for (int ty = 0; ty < bh; ty += side)
+        for (int tx = 0; tx < bw; tx += side)
+            for (uint32_t i = 0; i < n; i++, to += bs)
+                memcpy(to, from + ((size_t)(ty + every_other(i)) * bw + tx + every_other(i >> 1)) * bs, bs == 16 ? 16 : 8);
+}
+
+// The levels put together in one block of the GPU's memory and handed over whole. Sent a level at a time
+// (glCompressedTexImage2D), vitaGL has the transfer unit write each in the background, and grows the texture for the next
+// one meanwhile: the block moves, the old one is freed and given to somebody else while it's still being written to. Its
+// heap came out damaged, and the game went down or froze somewhere else, never twice in the same place: the Vita's
+// crashes in songs, from 2026-12-05 to the 22nd (caught on an emulated Vita). It also kept a second copy of every
+// picture until four frames had gone by, and none do while a song loads
+static bool dxt_send(int w, int h, bool alpha, int first, int upto, uint8_t ** lv, const uint32_t * ls)
+{
+    size_t total = 0;
+    for (int l = first; l < upto; l++)
+        total += ls[l];
+    uint8_t * mem = vglForceAlloc((uint32_t)total, GL_TRUE);
+    if (!mem)
+        return false;
+    uint8_t * at = mem;
+    const int bs = alpha ? 16 : 8;
+    for (int l = first; l < upto; l++) {
+        const int lw = w >> l > 0 ? w >> l : 1, lh = h >> l > 0 ? h >> l : 1;
+        dxt_swizzle(at, lv[l], (lw + 3) / 4, (lh + 3) / 4, bs);
+        at += ls[l];
+    }
+    vglSetupTexture(GL_TEXTURE_2D, mem, alpha ? SCE_GXM_TEXTURE_FORMAT_UBC3_ABGR : SCE_GXM_TEXTURE_FORMAT_UBC1_ABGR,
+                    SCE_GXM_TEXTURE_SWIZZLED_ARBITRARY, w >> first, h >> first, upto - first);
+    return true;
+}
+#endif
+
 static Tex * dxt_upload(int w, int h, bool alpha, int levels, uint8_t ** lv, const uint32_t * ls, int flags)
 {
     Tex * t = calloc(1, sizeof(Tex));
@@ -938,16 +1012,15 @@ static Tex * dxt_upload(int w, int h, bool alpha, int levels, uint8_t ** lv, con
 #ifdef __vita__
     // Short of GPU memory (a big venue and the band on one song): the largest level(s) left out rather than an
     // allocation past the end of it, which is what brought the Vita down loading 3D songs.
-    // And the mip levels only with room for the chain twice over: vitaGL grows a compressed texture's buffer a level
-    // at a time, and where it can't grow it in place it allocates a new one beside the old and copies, without
-    // checking that allocation - with the memory short or in pieces it copied into nothing (the Vita crashes of
-    // 12-03 and 12-04: texcache_load > dxt_upload > glCompressedTexImage2D > gpu_alloc_compressed_texture, data
-    // abort in memcpy). One level alone is allocated once, and checked
     {
         long long need = 0;
         for (int l = 0; l < levels; l++)
             need += ls[l];
         long long have = (long long)vglMemFree(VGL_MEM_ALL);
+        if (need + (12ll << 20) > have) {
+            gfx_tidy();
+            have = (long long)vglMemFree(VGL_MEM_ALL);
+        }
         while (first < levels - 1 && need + (6ll << 20) > have) {
             need -= ls[first];
             first++;
@@ -959,12 +1032,6 @@ static Tex * dxt_upload(int w, int h, bool alpha, int levels, uint8_t ** lv, con
         }
         if (first)
             plat_log("gfx: low GPU memory, %dx%d texture at 1/%d size", w, h, 1 << first);
-        if (levels - first > 1 && need * 2 + (16ll << 20) > have) {
-            upto = first + 1;
-            static int told;
-            if (told++ < 8)
-                plat_log("gfx: %dx%d texture without its mip levels (%lld KB graphics memory free)", w, h, have >> 10);
-        }
     }
 #endif
     glGenTextures(1, &t->id);
@@ -980,6 +1047,18 @@ static Tex * dxt_upload(int w, int h, bool alpha, int levels, uint8_t ** lv, con
 #endif
     GLenum fmt = alpha ? GL_COMPRESSED_RGBA_S3TC_DXT5_EXT : GL_COMPRESSED_RGB_S3TC_DXT1_EXT;
     long long bytes = 0;
+#ifdef __vita__
+    (void)fmt;
+    for (int l = first; l < upto; l++)
+        bytes += ls[l];
+    current_tex = NULL;
+    if (!dxt_send(w, h, alpha, first, upto, lv, ls)) {
+        plat_log("gfx: no GPU memory for a %dx%d texture (%lld KB)", w, h, bytes >> 10);
+        glDeleteTextures(1, &t->id);
+        free(t);
+        return NULL;
+    }
+#else
     glGetError();
     for (int l = first; l < upto; l++) {
         int lw = w >> l, lh = h >> l;
@@ -992,6 +1071,7 @@ static Tex * dxt_upload(int w, int h, bool alpha, int levels, uint8_t ** lv, con
         free(t);
         return NULL;
     }
+#endif
     t->bytes = bytes;
     tex_bytes += bytes;
     return t;
@@ -1423,6 +1503,10 @@ Tex * tex_load_paletted(const char * path, int flags)
     memcpy(buf + sizeof(pal), idx, n);
     free(idx);
     Tex * t = calloc(1, sizeof(Tex));
+    if (!t) {
+        free(buf);
+        return NULL;
+    }
     t->w = w;
     t->h = h;
     glGenTextures(1, &t->id);

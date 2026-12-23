@@ -2,6 +2,21 @@
 
 Every change to the standalone game and to the port workspace is listed here, newest first.
 
+## 2026-12-22 — The Vita's crashes and freezes in songs: four causes, found and fixed
+Found by running the Vita's own program on an emulated Vita (tools/vita_emu.sh), with the settings and the song on the user's card.
+- **Pictures sent while they moved.** A compressed picture was sent a level at a time; vitaGL has the transfer unit write each in the
+  background and moves the picture for the next one meanwhile, so the unit went on writing into memory already given to something else. The
+  heap came out damaged and the game fell or froze later, somewhere else each time. Loading the 3D stage fell 5 times of 5 on the emulated
+  Vita; the levels are put together and handed over whole now (gfx.c dxt_send): none since. It also took twice the memory while loading.
+- **Two files opened at once.** The Vita's C library is built with no locks: two threads opening a file in the same instant got the same
+  FILE. In a test of four threads 3 runs of 10 fell or read another file's bytes; with the lock it was missing (plat_vita.c __wrap___sfp), none.
+- **The sound's port refusing.** The game used the background music's port, which the system takes for the music player; when it answered with an
+  error the most urgent thread of all asked again at once, for ever, and everything stood still. It's the game's own port now, and with no
+  port the song goes on in silence while it asks for one again.
+- **No memory.** Some thirty places wrote into memory they hadn't been given. Refused at random, the game fell in 9 runs of 12; now in none of 32.
+- Also: what the menus' 3D held is freed before a song's loads (vitaGL kept it four frames, and none go by while loading); the online lobby
+  used half of the main thread's stack; a thread that can't be made no longer leaves the game waiting for it.
+
 ## 2026-12-22 — Strobes that light the stage
 - The strobes and flares were a white sheet over the picture: a grey, milky screen on every beat of a strobe. They light what's lit now
   (stage_flash: the picture times up to 1.6, blacks stay black), as wide as the screen.

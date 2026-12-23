@@ -1238,6 +1238,10 @@ static bool read_layers(Band3D * m, const uint8_t * d, long size, long at, const
         m->lp = n[2];
         m->lc = n[3];
         m->lbone = malloc(lb);
+        if (!m->lbone) {
+            m->lbones = 0;
+            return false;
+        }
         memcpy(m->lbone, d + at, lb);
         for (int i = 0; i < m->lbones; i++)
             if (m->lbone[i] < 0 || m->lbone[i] >= m->nbones)
@@ -1245,6 +1249,8 @@ static bool read_layers(Band3D * m, const uint8_t * d, long size, long at, const
     } else if (n[0] != m->lbones || n[1] != m->lg || n[2] != m->lp || n[3] != m->lc || memcmp(m->lbone, d + at, lb) != 0)
         return true;            // not the main loop's layout: the wilder loop goes without
     m->layer[which] = malloc(mb);
+    if (!m->layer[which])
+        return which != 0;              // (the wilder loop goes without; the main one can't)
     memcpy(m->layer[which], d + at + lb, mb);
     return true;
 }
@@ -1359,6 +1365,11 @@ Band3D * band3d_load(const char * name, int hue)
         return NULL;
     }
     Band3D * m = calloc(1, sizeof(Band3D));
+    if (!m) {
+        free(d);
+        gfx_load_hue(0);
+        return NULL;
+    }
     m->job = -1;
     snprintf(m->name, sizeof(m->name), "%s", name);
     int32_t head[7] = {0};
@@ -1382,8 +1393,7 @@ Band3D * band3d_load(const char * name, int hue)
         }
     }
     size_t mb = (size_t)m->nframes * m->nbones * 12 * sizeof(float);
-    if (ok && at + (long)mb <= size) {
-        m->mats = malloc(mb);
+    if (ok && at + (long)mb <= size && (m->mats = malloc(mb)) != NULL) {
         memcpy(m->mats, d + at, mb);
         ok = read_layers(m, d, size, at + (long)mb, head + 3, 0);
         // the camera's anchors come last
@@ -1412,8 +1422,11 @@ Band3D * band3d_load(const char * name, int hue)
                 m->nfing = fh[1];
                 m->fing = malloc(ib);
                 m->fing_pose = malloc(pb);
-                memcpy(m->fing, d + fa + 12, ib);
-                memcpy(m->fing_pose, d + fa + 12 + ib, pb);
+                if (m->fing && m->fing_pose) {
+                    memcpy(m->fing, d + fa + 12, ib);
+                    memcpy(m->fing_pose, d + fa + 12 + ib, pb);
+                } else
+                    m->nfing = 0;
                 for (int i = 0; i < m->nfing; i++)
                     if (m->fing[i] < 0 || m->fing[i] >= m->nbones)
                         m->nfing = 0;
@@ -1535,8 +1548,7 @@ Band3D * band3d_load(const char * name, int hue)
     if (d && size >= 28 && memcmp(d, "B3A2", 4) == 0) {
         memcpy(head, d + 4, 24);
         size_t ab = (size_t)head[1] * head[0] * 12 * sizeof(float);
-        if (head[0] == m->nbones && head[1] > 0 && 28 + (long)ab <= size) {
-            m->alt = malloc(ab);
+        if (head[0] == m->nbones && head[1] > 0 && 28 + (long)ab <= size && (m->alt = malloc(ab)) != NULL) {
             memcpy(m->alt, d + 28, ab);
             m->alt_frames = head[1];
             if (m->centred) {
@@ -1788,7 +1800,9 @@ static bool read_kinds(const char * name, Kinds * k)
             if (ok) {
                 k->tc[l][i] = tc;
                 k->kinds[l][i] = malloc((size_t)tc + 1);
-                memcpy(k->kinds[l][i], d + at, (size_t)tc);
+                ok = k->kinds[l][i] != NULL;
+                if (ok)
+                    memcpy(k->kinds[l][i], d + at, (size_t)tc);
                 at += tc;
             }
         }
@@ -6159,7 +6173,11 @@ void band3d_release(Band3D * m)
 {
     if (!m || m->job < 0)
         return;
-    for (int st; (st = __atomic_load_n(&jobs[m->job].state, __ATOMIC_ACQUIRE)) == 1 || st == 3;)
+    // (asked for and not begun: taken back. Waited for, a worker that never came - no memory for its thread - was
+    // waited for for ever)
+    int asked = 1;
+    __atomic_compare_exchange_n(&jobs[m->job].state, &asked, 0, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE);
+    while (__atomic_load_n(&jobs[m->job].state, __ATOMIC_ACQUIRE) == 3)
         plat_sleep_us(200);
     __atomic_store_n(&jobs[m->job].state, 0, __ATOMIC_RELEASE);
     jobs[m->job].m = NULL;
@@ -6957,7 +6975,8 @@ Venue3D * venue3d_load(const char * zone)
     }
     if (ok) {
         v->parts = calloc((size_t)np, sizeof(V3Part));
-        v->nparts = np;
+        ok = v->parts != NULL;
+        v->nparts = ok ? np : 0;
     }
     for (int i = 0; ok && i < np; i++) {
         V3Part * p = &v->parts[i];

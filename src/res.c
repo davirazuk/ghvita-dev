@@ -36,6 +36,10 @@ Atlas * atlas_load(const char * png, const char * txt, int flags)
         return NULL;
     }
     Atlas * a = calloc(1, sizeof(Atlas));
+    if (!a) {
+        fclose(f);
+        return NULL;
+    }
     a->tex = tex_load(png, flags);
     int cap = 0;
     char line[256];
@@ -45,8 +49,11 @@ Atlas * atlas_load(const char * png, const char * txt, int flags)
         if (sscanf(line, "%39s %d %d %d %d", e.name, &x, &y, &w, &h) != 5)
             continue;
         if (a->count == cap) {
+            Entry * more = realloc(a->entries, (size_t)(cap ? cap * 2 : 128) * sizeof(Entry));
+            if (!more)
+                break;
+            a->entries = more;
             cap = cap ? cap * 2 : 128;
-            a->entries = realloc(a->entries, cap * sizeof(Entry));
         }
         float iw = a->tex ? 1.0f / a->tex->w : 0, ih = a->tex ? 1.0f / a->tex->h : 0;
         Sprite s = {a->tex, x * iw, y * ih, (x + w) * iw, (y + h) * ih, w, h};
@@ -407,7 +414,8 @@ void res_load(void)
     // the menus' own sounds now, the rest on a thread
     for (int i = SND_UI_MOVE; i <= SND_UI_BACK; i++)
         res.snd[i] = load_sound(sound_names[i]);
-    plat_thread("sounds", load_sounds, NULL, 2);
+    if (!plat_thread("sounds", load_sounds, NULL, 2))
+        load_sounds(NULL);              // (waited for before a song: here and now, then)
     // the highways on offer: "own" (the guitarist's, as World Tour has it), assets/hw_<name>.png and the ones the
     // disc import made (data/disc/hw/hw_<who>.png)
     snprintf(res.highway_names[res.highway_count++], 32, "own");

@@ -764,6 +764,7 @@ void game_release_stage(void)
         G.band3d[r] = NULL;
         res_band3d(r, NULL, 0);
     }
+    gfx_tidy();
 }
 
 // a World Tour song (its own performance script and loops); GHV_ASCUSTOM: tests, played as any other song would be
@@ -8283,7 +8284,7 @@ static void arcade_stem(int i)
 
 // a player's part's tables: each note's state, the phrases and solos each note is in, the score with no multiplier (for
 // the stars), the song's end
-static void part_tables(int part)
+static bool part_tables(int part)      // false: no memory for them
 {
     const Part * p = G.part;
     G.state = malloc(p->note_count + 1);
@@ -8293,6 +8294,10 @@ static void part_tables(int part)
     G.phrase_ok = calloc(p->sp_count + 1, sizeof(bool));
     G.solo = malloc((p->note_count + 1) * sizeof(int16_t));
     G.solo_hit = calloc(p->solo_count + 1, sizeof(int));
+    if (!G.state || !G.got || !G.got_t || !G.phrase || !G.phrase_ok || !G.solo || !G.solo_hit) {
+        plat_log("game: no memory for the part's notes");
+        return false;
+    }
     G.base_score = 0;
     G.last_note_end = 0;
     for (int i = 0; i < p->note_count; i++) {
@@ -8314,6 +8319,7 @@ static void part_tables(int part)
         if (end > G.last_note_end)
             G.last_note_end = end;
     }
+    return true;
 }
 
 void game_duo_stop(void)
@@ -8351,6 +8357,7 @@ bool game_start(Song * song, int part, int diff)
 {
     if (game_before_load)
         game_before_load();
+    gfx_tidy();                         // (the menus' stage gone for good before the song's comes)
     game_duo_stop();
 #ifndef __vita__
     if (getenv("GHV_SLOWLOAD"))         // tests: a device that takes this long to load a song (ms), as a Vita does
@@ -8419,7 +8426,10 @@ bool game_start(Song * song, int part, int diff)
     battle.base_speed = 0;      // the highway speed is read afresh
     ghost_start(song, part, diff);
     const Part * p = G.part;
-    part_tables(part);
+    if (!part_tables(part)) {
+        free_song();
+        return false;
+    }
     if (G.sing) {
         G.base_score += vox_base_score();
         G.last_note_end = fmax(G.last_note_end, vox_end());
@@ -8975,7 +8985,10 @@ static bool duo_add_player(int who, int part, int diff)
         vox_part.diff = diff;
         G.part = &vox_part;
         G.beat_best = G.song->best[part][diff].score;
-        part_tables(part);
+        if (!part_tables(part)) {
+            duo_swap(who);
+            return false;
+        }
         G.my_stem = G.song->stem_count > 1 ? G.song->part_stem[PART_VOCALS] : -1;
         G.drum_stem_count = 0;
         G.vox_stem = G.song->stem_count > 1 ? G.song->part_stem[PART_VOCALS] : -1;
@@ -8999,7 +9012,10 @@ static bool duo_add_player(int who, int part, int diff)
     else
         find_tremolos();
     G.beat_best = G.song ? G.song->best[part][diff].score : 0;
-    part_tables(part);
+    if (!part_tables(part)) {
+        duo_swap(who);
+        return false;
+    }
     G.my_stem = G.song && G.song->stem_count > 1 ? G.song->part_stem[part] : -1;
     G.drum_stem_count = 0;
     for (int i = 0; G.drums && G.song && i < G.song->stem_count; i++)
@@ -10192,7 +10208,7 @@ static bool after_tremolo(int lane)
     const Part * p = G.part;
     uint8_t bit = lane == LANE_OPEN ? FRET_OPEN : 1 << lane;
     for (int i = G.first - 1; i >= 0 && G.t - p->notes[i].time / 1e6 < SPAM_AFTER; i--)
-        if (G.roll[i] && (p->notes[i].frets & bit))
+        if (G.roll && G.roll[i] && (p->notes[i].frets & bit))
             return true;
     return false;
 }

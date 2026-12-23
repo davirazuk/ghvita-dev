@@ -39,9 +39,13 @@ if (VITA)
     # linker puts .init_array/.fini_array at 0x81380000 by default, right in that gap, so move them (and .data,
     # which follows) past it. 0x81480000: the code reached 0x813bf140 on 2026-12-04 and 0x813c0000 left 3.7 KB, under the
     # 5.5 KB the tool needs (every Vita release failed); this leaves 768 KB more for the code to grow into.
-    # --wrap=fopen: the World Tour bake read in place (src/bakefs.c)
-    set_target_properties(ghvita PROPERTIES LINK_FLAGS "-Wl,--section-start=.init_array=0x81480000 -Wl,--wrap=fopen")
+    # --wrap=fopen: the World Tour bake read in place (src/bakefs.c); --wrap=__sfp: the lock newlib hasn't (src/plat_vita.c)
+    set_target_properties(ghvita PROPERTIES LINK_FLAGS "-Wl,--section-start=.init_array=0x81480000 -Wl,--wrap=fopen -Wl,--wrap=__sfp")
     target_include_directories(ghvita PRIVATE $ENV{VITASDK}/arm-vita-eabi/include/opus)
+    if (GHV_VITATEST)       # the emulated Vita's own tests (test/vita_test.inc): a script of buttons, pictures of the screen
+        set_property(SOURCE src/plat_vita.c APPEND PROPERTY COMPILE_DEFINITIONS GHV_VITATEST)
+        set_target_properties(ghvita PROPERTIES LINK_FLAGS "-Wl,--section-start=.init_array=0x81480000 -Wl,--wrap=fopen -Wl,--wrap=__sfp -Wl,--wrap=sceClibMspaceCreate -Wl,--wrap=sceClibMspaceMalloc -Wl,--wrap=sceClibMspaceCalloc -Wl,--wrap=sceClibMspaceMemalign -Wl,--wrap=sceClibMspaceRealloc -Wl,--wrap=sceClibMspaceFree -Wl,--wrap=sceClibMspaceMallocStats -Wl,--wrap=sceClibMemcpy -Wl,--wrap=sceDmacMemcpy -Wl,--wrap=sceClibMemset -Wl,--wrap=glCompressedTexImage2D -Wl,--wrap=sceGxmTransferCopy")
+    endif()
     # curl on mbedTLS (vdpm's curl-mbedtls): the plain curl package is built on OpenSSL, and the builds made with it
     # (62 to 72) look not to reach GitHub from a Vita, where the mbedTLS ones always have
     target_link_libraries(ghvita

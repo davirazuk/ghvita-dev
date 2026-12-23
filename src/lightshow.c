@@ -80,6 +80,20 @@ static void qrot3(const float q[4], const float v[3], float o[3])
     o[2] = v[2] + w * t[2] + (x * t[1] - y * t[0]);
 }
 
+// two lists of the same length made longer; false: no memory, both as they were
+static bool grow(void ** a, void ** b, int cap, size_t as, size_t bs)
+{
+    void * x = realloc(*a, (size_t)cap * as);
+    if (!x)
+        return false;
+    *a = x;
+    x = realloc(*b, (size_t)cap * bs);
+    if (!x)
+        return false;
+    *b = x;
+    return true;
+}
+
 bool ls_load(const char * zone)
 {
     snaps_free();
@@ -150,9 +164,9 @@ bool ls_load(const char * zone)
             if (sscanf(line + 2, "%d %f %f %f %f %f %f", &a, &v[0], &v[1], &v[2], &v[3], &v[4], &v[5]) != 7 || a < 0 || a >= ls.nl)
                 continue;
             if (s->nl == cap_l) {
+                if (!grow((void **)&s->li, (void **)&s->l, cap_l ? cap_l * 2 : 32, sizeof(short), sizeof(LSet)))
+                    continue;
                 cap_l = cap_l ? cap_l * 2 : 32;
-                s->li = realloc(s->li, (size_t)cap_l * sizeof(short));
-                s->l = realloc(s->l, (size_t)cap_l * sizeof(LSet));
             }
             LSet * o = &s->l[s->nl];
             for (int c = 0; c < 3; c++)
@@ -164,9 +178,9 @@ bool ls_load(const char * zone)
                        &v[7], &v[8], &v[9], &v[10], &v[11], &v[12]) != 14 || a < 0 || a >= ls.nh)
                 continue;
             if (s->nh == cap_h) {
+                if (!grow((void **)&s->hi, (void **)&s->h, cap_h ? cap_h * 2 : 32, sizeof(short), sizeof(HSet)))
+                    continue;
                 cap_h = cap_h ? cap_h * 2 : 32;
-                s->hi = realloc(s->hi, (size_t)cap_h * sizeof(short));
-                s->h = realloc(s->h, (size_t)cap_h * sizeof(HSet));
             }
             HSet * o = &s->h[s->nh];
             memcpy(o->pos, v, 12);
@@ -476,9 +490,9 @@ static bool sn_try(const char * dir, const char * want_title, const char * want_
         unsigned t, note, len;
         if (line[0] == 'c' && sscanf(line + 2, "%u %u %u", &t, &note, &len) == 3) {
             if (sn.nc == ccap) {
+                if (!grow((void **)&sn.ct, (void **)&sn.cnote, ccap ? ccap * 2 : 256, 4, 1))
+                    continue;
                 ccap = ccap ? ccap * 2 : 256;
-                sn.ct = realloc(sn.ct, (size_t)ccap * 4);
-                sn.cnote = realloc(sn.cnote, (size_t)ccap);
             }
             sn.ct[sn.nc] = t, sn.cnote[sn.nc++] = (uint8_t)note;
             continue;
@@ -486,9 +500,9 @@ static bool sn_try(const char * dir, const char * want_title, const char * want_
         if (line[0] != 'l' || sscanf(line + 2, "%u %u %u", &t, &note, &len) != 3)
             continue;
         if (sn.n == cap) {
+            if (!grow((void **)&sn.t, (void **)&sn.note, cap ? cap * 2 : 512, 4, 1))
+                continue;
             cap = cap ? cap * 2 : 512;
-            sn.t = realloc(sn.t, (size_t)cap * 4);
-            sn.note = realloc(sn.note, (size_t)cap);
         }
         sn.t[sn.n] = t, sn.note[sn.n++] = (uint8_t)note;
     }

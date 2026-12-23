@@ -748,7 +748,9 @@ static bool song_load(const char * dir, const char * const * stems, int count)
         char path[600];
         // pack.py's stems are named without the .ogg; a Clone Hero song's keep their own files
         snprintf(path, sizeof(path), "%s/%s%s", dir, stems[i], strchr(stems[i], '.') ? "" : ".ogg");
-        st->dec = dec_open(path);
+        if (!st->ring)                  // (no memory for it as the game started: again)
+            st->ring = malloc(RING_FRAMES * 2 * sizeof(int16_t));
+        st->dec = st->ring ? dec_open(path) : NULL;
         st->open = st->dec != NULL;
         if (st->open)
             opened++;

@@ -1028,7 +1028,9 @@ static void greet(int li)
 // guests that know more than two
 static void host_roster(double now)
 {
-    Pl was[MP_PLAYERS];
+    // (off the stack: 132 KB of them, each frame, half of all the stack a Vita's main thread has)
+    static Pl was[MP_PLAYERS];
+    static __typeof__(LK[0]) was_lk[P2P_LINKS];
     uint32_t was_id[P2P_LINKS];
     bool changed = false;
     for (int li = 0; li < P2P_LINKS; li++)
@@ -1037,7 +1039,6 @@ static void host_roster(double now)
         memcpy(was, PL, sizeof(was));
         for (int li = 0; li < P2P_LINKS; li++)
             was_id[li] = LK[li].id;
-        __typeof__(LK[0]) was_lk[P2P_LINKS];
         memcpy(was_lk, LK, sizeof(was_lk));
         for (int li = 0; li < P2P_LINKS; li++) {
             uint32_t id = p2p_link_id(li);

@@ -69,6 +69,7 @@ void gfx_recolour(uint8_t * px, int w, int h, int how, int value);
 void tex_free(Tex * t);
 long long gfx_tex_bytes(void);
 int gfx_heap_used_mb(void);        // (the Vita: main memory in use of its 112 MB, -1 elsewhere)
+void gfx_tidy(void);               // what's been let go of, freed now and not some frames on (before a load; between frames)
 int gfx_gpu_free_mb(void);         // the GPU memory still free (MB; the Vita, -1 elsewhere)
 Sprite sprite_whole(Tex * t);
 

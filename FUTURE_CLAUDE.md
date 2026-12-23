@@ -3212,3 +3212,16 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
 - stage_k has 9 values now: ... dim-close, dim-wide, band brighter in wide shots. A venue part that looks wrong: hide ranges with GHV_V3HIDE=lo-hi
   until it goes, GHV_V3LOG=1 names each part's texture; the .v3t pack holds the pictures (name[32], length, then the files).
 - Full-screen colour over a song: fill_all() (the whole width), a flash of light: stage_flash() - never a white alpha rect, it greys the blacks.
+
+## 2026-12-22 (night, 2): THE USER'S LIST ("dont forget anything, dont leave anything undone, make sure of no mistakes")
+"continue all visuals all models all effects every hud everything improve it all and performance e tente arrumar o travamento de primeira",
+"camera too, and tons of models still bad", "animacoes tbm". In order, ticked when looked at, fixed and tested:
+- [x] 1 the Vita's crash/freeze (four causes; on the emulated Vita: the user's own still has to say)  - [ ] 2 models (every rocker, close)  - [ ] 3 animations  - [ ] 4 camera  - [ ] 5 light and effects
+- [ ] 6 HUD (every one, every mode)  - [ ] 7 visuals on the Vita itself (its photographed stage is blurred)  - [ ] 8 performance
+- THE EMULATED VITA: tools/vita_emu.sh (setup, build, run). Vita3K runs the whole game. The SDK, the emulator and a card are in
+  ~/.cache/ssd-tmp/vita on the user's PC. Its Vulkan on NVIDIA gives black pictures: VK_LOADER_DRIVERS_SELECT=*intel*. Vita-only code can be
+  compiled and tried here now: never push it unseen again.
+- vitaGL (packaged r1574, built with NO_DEBUG): glGetError never says out of memory; sceGxmTransferCopy is asynchronous; freed things wait four
+  swaps (drain_garbage_collector); past its pools it eats newlib's heap before draining. newlib: no stdio locks, 256 thread slots, never freed
+  unless vitasdk_delete_thread_reent. The user's card: extended memory (ATTRIBUTE2 12): 96 + 200 + 26 MB for pictures.
+- Memory refused on purpose (PC): scratch mc/memcap.c, linked with --wrap=malloc,calloc,realloc,free: GHV_MEMFAIL=N (one in N), GHV_MEMFROM=s.

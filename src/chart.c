@@ -29,6 +29,10 @@ Chart * chart_load(const char * path)
     if (!d)
         return NULL;
     Chart * c = calloc(1, sizeof(Chart));
+    if (!c) {
+        free(d);
+        return NULL;
+    }
     c->blob = d;
     uint32_t h[6];
     if (size < 28 || memcmp(d, "VHC1", 4) != 0)
@@ -49,6 +53,8 @@ Chart * chart_load(const char * path)
     TAKE(c->beats, c->beat_count, BeatLine)
     TAKE(c->sections, c->section_count, Section)
     c->parts = calloc(c->part_count ? c->part_count : 1, sizeof(Part));
+    if (!c->parts)
+        goto bad;
     for (int i = 0; i < c->part_count; i++) {
         if (o + 16 > size)
             goto bad;

@@ -148,7 +148,7 @@ void plat_mic_close(int port);
 #define PLAT_BACKGROUND 0
 // PLAT_SIDE: core 2 just below the audio decoder there (the band's second posing worker)
 #define PLAT_SIDE 3
-void plat_thread(const char * name, int (*fn)(void * arg), void * arg, int core);
+bool plat_thread(const char * name, int (*fn)(void * arg), void * arg, int core);     // false: there's no memory for one
 void plat_sleep_us(int us);
 // 0: light (menus), 1: full speed (a song)
 void plat_set_perf(int level);
