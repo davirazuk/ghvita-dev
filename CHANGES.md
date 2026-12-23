@@ -2,6 +2,13 @@
 
 Every change to the standalone game and to the port workspace is listed here, newest first.
 
+## 2026-12-23 — Stutters let go of sooner, and not tried over and over
+- The extras (the big screen's live picture, the glow, the crowd..) are let go within a third of a second of a scene running long, not after one or two; and one the device
+  couldn't keep three times isn't gone back to in that song (once more in the next at the same venue). It was tried at 6, 12, 24, 48.. seconds, with a second's stutter each
+  time: in a made-up four minute song too heavy with everything on, 4.2 seconds of late frames before, 0.5 now. Back on after six good seconds, then two more a step.
+- The frame rate shown doesn't count the song's loading ("1 fps" for its first second).
+- Test builds for the emulated Vita seal the band's buffers, and tools/vita_emu.sh hunt plays a song in many venues, four at once, to find memory bugs.
+
 ## 2026-12-23 — Vita: a crash in builds 1169 to 1171, fixed
 - Since build 1169 the band's poses are written straight into the graphics memory (lighter). When one was handed over the old way instead (a member just back in the picture,
   a drummer standing up), vitaGL could move that buffer elsewhere, and the next poses went on being written at its old place, by then another picture's or model's memory:

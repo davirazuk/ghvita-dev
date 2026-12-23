@@ -169,7 +169,8 @@ unsigned gfx_vbo_stream(size_t bytes)
 }
 
 // where a stream's buffer is, to write straight into (the Vita: the GPU reads the same memory; never while one of the last three frames is
-// drawn from it). NULL elsewhere: gfx_vbo_update sends it
+// drawn from it). NULL elsewhere: gfx_vbo_update sends it. Asked once, as it's made, and never updated through GL after: vitaGL gives a buffer
+// drawn in the last four frames new memory on an update, or on being asked again, and the old place is somebody else's
 void * gfx_vbo_at(unsigned id)
 {
 #ifdef __vita__

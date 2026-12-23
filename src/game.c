@@ -249,7 +249,7 @@ static struct {
     int touch_ids[MAX_TOUCH], touch_count;
     double last_note_end;
     int solo_index;
-    double fps_t;
+    double fps_t, fps_last;
     int fps_frames, fps;
     // the venue and its light show
     Tex * venue, * venue_lights;
@@ -16349,37 +16349,42 @@ void game_draw(void)
     }
 }
 
-// The extras' level after a second of frames: avg of them (us), late the ones over a quarter longer than tgt. Down at once when the second was
-// slow all through (one hitch, a card's read, isn't: it dropped a level for the rest of the song); back up a step after some seconds
-// that kept to the screen's own rate. (It waited for frames quicker than the screen, which a screen's sync never gives: a stutter once and
-// the bloom, the crowd, at worst the whole stage were gone until the song's end.) A step up that didn't hold: twice as long till
-// the next try
+// The extras' level, asked every half second of frames, or as soon as five of them came late (a scene too heavy is let go in a third of a second:
+// a stutter in a song is worse than a jumbotron gone dark). avg of them in us, late the ones over a quarter longer than tgt. One or two
+// long ones alone, a card's read, aren't it. Back up a step after six seconds that kept to the screen's rate, and on after two more each; a
+// level that had to be left again is waited for longer, and after the third time not gone back to in that song (and in the next one at the same
+// venue it's tried once): it was tried over and over, a second's stutter each time
 typedef struct {
-    int level, good, wait;          // seconds kept to; how many it takes
-    int since;                      // seconds since the last step up (0: none)
+    int level, good, wait;          // half seconds kept to; how many it takes
+    int left[LITE_MAX + 1];         // how many times each had to be left
+    bool eased;                     // just let go of something: half a second to see what it did, before more
 } Extras;
 
-static void extras_judge(Extras * e, long long avg, int late, long long tgt, int most)
+static bool extras_quick(const Extras * e, long long sum, int n, int late, long long tgt)
 {
-    if (e->wait < 6)
-        e->wait = 6;
-    e->since += e->since > 0;
-    if (avg > tgt * 105 / 100 && (late >= 5 || avg > tgt * 138 / 100)) {
+    return !e->eased && late >= 5 && sum > n * tgt * 117 / 100;
+}
+
+static void extras_judge(Extras * e, long long avg, int n, int late, long long tgt, int most)
+{
+    e->eased = false;
+    if (avg > tgt * 105 / 100 && (late >= 5 || (late >= 3 && avg > tgt * 138 / 100))) {
         e->good = 0;
         if (e->level < most) {
-            int by = avg > tgt * 138 / 100 ? 3 : avg > tgt * 117 / 100 ? 2 : 1;
-            if (e->since && e->since <= 9)      // (the step up didn't hold: back to where it did)
-                e->wait = e->wait * 2 > 96 ? 96 : e->wait * 2, by = 1;
-            // (still long: the next step, a second at a time, down to the band's)
-            e->level = by <= e->level ? e->level + 1 : by;
+            const int times = ++e->left[e->level];
+            e->wait = times >= 3 ? 48 : times == 2 ? 24 : 12;
+            e->level += n < 30 ? 1 : avg > tgt * 2 ? 3 : avg > tgt * 3 / 2 ? 2 : 1;
             e->level = e->level > most ? most : e->level;
+            e->eased = true;
         }
         return;
     }
-    if (e->level > 0 && (avg < tgt * 93 / 100 || (avg < tgt * 102 / 100 && ++e->good >= e->wait))) {
+    if (avg < tgt * 102 / 100)
+        e->good += avg < tgt * 93 / 100 ? 6 : 1;    // (with time to spare: sooner)
+    if (e->level > 0 && e->good >= (e->wait ? e->wait : 12) && e->left[e->level - 1] < 3) {
         e->level--;
         e->good = 0;
-        e->since = 1;
+        e->wait = e->level > 0 && e->left[e->level - 1] > 1 ? 24 : 4;
     }
 }
 
@@ -16393,6 +16398,7 @@ static void draw_frame(void)
         static int64_t last_us, sum_us;
         static int n, late;
         static Extras ex;
+        static bool fresh;              // the song's start: already begun anew
         int64_t now = plat_now_us();
         static int crawl;               // frames over 120 ms in a row
         static int64_t mem_us;          // (what a crash's log is read for: the memory as the song goes, and the time)
@@ -16415,7 +16421,15 @@ static void draw_frame(void)
 #endif
         }
         if (G.t < 0.5)
-            vita_lite = 0, sum_us = 0, n = 0, late = 0, crawl = 0, memset(&ex, 0, sizeof(ex));
+        {
+            // (what this venue couldn't have in the last song gets one more try, not three)
+            static char was[24];
+            for (int k = 0; k <= LITE_MAX && !fresh; k++)
+                ex.left[k] = ex.left[k] >= 3 && !strcmp(was, G.venue_zone) ? 2 : 0;
+            snprintf(was, sizeof(was), "%s", G.venue_zone);
+            fresh = true;
+            vita_lite = 0, sum_us = 0, n = 0, late = 0, crawl = 0, ex.level = ex.good = ex.wait = 0, ex.eased = false;
+        }
         else if (last_us && now - last_us < 1000000 && !G.paused) {
             // Frames up to a second count (a gap over one pauses the song: main.c). They counted only under 200 ms, so
             // a song that sank into 0.2-0.9 s frames never shed anything and played on unseen until it failed (the
@@ -16434,12 +16448,17 @@ static void draw_frame(void)
             }
             sum_us += dt;
             late += dt > tgt * 5 / 4;
-            if (++n >= 60) {
+            fresh = false;
+#ifdef __EMSCRIPTEN__
+            const int span = 60;        // (the picture's size first: a second to judge it)
+#else
+            const int span = 30;
+#endif
+            if (++n >= span || (span == 30 && extras_quick(&ex, sum_us, n, late, tgt))) {
                 long long avg = sum_us / n;
                 static int spare;           // seconds in a row with time to spare (the browser's picture back up)
                 spare = avg < tgt * 80 / 100 && vita_lite == 0 ? spare + 1 : 0;
-                // (one second to judge: the jumbotron out first, then the crowd, rather than two seconds a step
-                // while the song is already stuttering)
+                // (the jumbotron out first, then the crowd)
                 if (avg > tgt * 110 / 100 && plat_web_res(-1)) {
                     // the browser: fewer pixels first (its picture 1280 -> 960 wide), the look kept; the extras only
                     // once it's at the game's own size
@@ -16449,7 +16468,7 @@ static void draw_frame(void)
                     spare = 0;
                 } else {
                     ex.level = vita_lite;
-                    extras_judge(&ex, avg, late, tgt, LITE_MAX);
+                    extras_judge(&ex, avg, n, late, tgt, LITE_MAX);
                     if (ex.level != vita_lite)
                         plat_log("perf: frames %lld us on average, %d late, extras %s to level %d; GPU memory free %d MB", avg, late,
                                  ex.level > vita_lite ? "down" : "back up", ex.level, gfx_gpu_free_mb());
@@ -16473,10 +16492,14 @@ static void draw_frame(void)
     if (G.camera != cfg.camera || G.camera_tall != (plat_below() > 0) || false)
         setup_camera();         // changed from the pause menu, or the phone turned
     // the frame rate (the frames drawn), and how many updates this frame covers: what moves by the frame moves this much
-    G.fps_frames++;
     double now = plat_now_us() / 1e6;
+    if (now - G.fps_last > 0.5)         // (the song's loading, a pause: counted in, a song came up saying "1 fps")
+        G.fps_frames = 0, G.fps_t = now;
+    else
+        G.fps_frames++;
+    G.fps_last = now;
     if (now - G.fps_t >= 1) {
-        G.fps = G.fps_frames;
+        G.fps = (int)(G.fps_frames / (now - G.fps_t) + 0.5);
         G.fps_frames = 0;
         G.fps_t = now;
     }

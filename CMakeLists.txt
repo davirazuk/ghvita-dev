@@ -43,7 +43,7 @@ if (VITA)
     set_target_properties(ghvita PROPERTIES LINK_FLAGS "-Wl,--section-start=.init_array=0x81480000 -Wl,--wrap=fopen -Wl,--wrap=__sfp")
     target_include_directories(ghvita PRIVATE $ENV{VITASDK}/arm-vita-eabi/include/opus)
     if (GHV_VITATEST)       # the emulated Vita's own tests (test/vita_test.inc): a script of buttons, pictures of the screen
-        set_property(SOURCE src/plat_vita.c APPEND PROPERTY COMPILE_DEFINITIONS GHV_VITATEST)
+        set_property(SOURCE src/plat_vita.c src/band3d.c APPEND PROPERTY COMPILE_DEFINITIONS GHV_VITATEST)
         set_target_properties(ghvita PROPERTIES LINK_FLAGS "-Wl,--section-start=.init_array=0x81480000 -Wl,--wrap=fopen -Wl,--wrap=__sfp -Wl,--wrap=sceClibMspaceCreate -Wl,--wrap=sceClibMspaceMalloc -Wl,--wrap=sceClibMspaceCalloc -Wl,--wrap=sceClibMspaceMemalign -Wl,--wrap=sceClibMspaceRealloc -Wl,--wrap=sceClibMspaceFree -Wl,--wrap=sceClibMspaceMallocStats -Wl,--wrap=sceClibMemcpy -Wl,--wrap=sceDmacMemcpy -Wl,--wrap=sceClibMemset -Wl,--wrap=glCompressedTexImage2D -Wl,--wrap=sceGxmTransferCopy")
     endif()
     # curl on mbedTLS (vdpm's curl-mbedtls): the plain curl package is built on OpenSSL, and the builds made with it

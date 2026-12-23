@@ -7692,14 +7692,36 @@ void band3d_quality(int stride, bool far_body)
     far_only = far_body;
 }
 
+#ifdef GHV_VITATEST
+// test builds: a seal after each of a member's buffers. Whatever breaks one says so in the log, instead of a crash somewhere else ten seconds on
+enum { SEAL = 64 };
+static void pose_seals(Band3D * m, bool set)
+{
+    static int told;
+    for (int i = 0; i < 5; i++) {
+        if (!m->st_px[i])
+            continue;
+        uint8_t * e[2] = {(uint8_t *)m->st_px[i] + (size_t)m->st_cap * 12, (uint8_t *)m->st_pc[i] + (size_t)m->st_cap * 4};
+        for (int k = 0; k < 2; k++)
+            for (int b = 0; b < SEAL; b++) {
+                if (!set && e[k][b] != 0xA5 && told++ < 20)
+                    plat_log("test: SEAL BROKEN: %s's buffer %d, its %s, byte %d", m->name, i, k ? "colours" : "corners", b);
+                e[k][b] = 0xA5;
+            }
+    }
+}
+#else
+enum { SEAL = 0 };
+#endif
+
 static void pose_stream(Band3D * m, int nv)
 {
     if (!m->st_cap) {
         int cap = m->lod[0].total_v > m->lod[1].total_v ? m->lod[0].total_v : m->lod[1].total_v;
         bool ok = cap > 0;
         for (int i = 0; i < 5 && ok; i++) {
-            m->st_xyz[i] = gfx_vbo_stream((size_t)cap * 12);
-            m->st_col[i] = gfx_vbo_stream((size_t)cap * 4);
+            m->st_xyz[i] = gfx_vbo_stream((size_t)cap * 12 + SEAL);
+            m->st_col[i] = gfx_vbo_stream((size_t)cap * 4 + SEAL);
             ok = m->st_xyz[i] && m->st_col[i];
             m->st_px[i] = gfx_vbo_at(m->st_xyz[i]), m->st_pc[i] = gfx_vbo_at(m->st_col[i]);
             if (!m->st_px[i] || !m->st_pc[i])
@@ -7709,7 +7731,15 @@ static void pose_stream(Band3D * m, int nv)
             pose_stream_free(m);
         m->st_cap = ok ? cap : -1;
         m->st_dirty = true;
+#ifdef GHV_VITATEST
+        if (ok)
+            pose_seals(m, true);
+#endif
     }
+#ifdef GHV_VITATEST
+    if (m->st_cap > 0)
+        pose_seals(m, false);
+#endif
     if (m->st_cap <= 0 || !m->st_dirty)
         return;
     if (nv > m->st_cap) {       // (a model given more vertices since: from main memory, as before)

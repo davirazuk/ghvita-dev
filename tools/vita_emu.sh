@@ -3,6 +3,8 @@
 #   tools/vita_emu.sh setup [DIR]                         the VitaSDK, the emulator and the newest release's art (2.5 GB)
 #   tools/vita_emu.sh build [DIR]                         this tree's Vita program with the test hooks (test/vita_test.inc)
 #   tools/vita_emu.sh run TAG SCRIPT SECONDS [DIR]        a run on a card of its own: DIR/runs/TAG/pref/ux0/data/ghvita
+#   tools/vita_emu.sh hunt SONG "VENUE VENUE .." [DIR]    memory bugs: a song 23 seconds in each venue, four cards at once; which ones didn't
+#                                                         reach the end, or broke a seal (one good run proves nothing: several, in several venues)
 # SCRIPT: GHV_NAME=value lines (the PC's test switches that aren't PC only), and "<frame> press cross", "<frame> release
 # cross", "<frame> shot name", "<frame> audiofail now", "<frame> quit". After: log.txt there, shots/*.png.
 # What it's good for: the Vita's own code paths, threads, the C library, vitaGL's memory (counted), bad pointers (the
@@ -23,7 +25,7 @@ setup)
     echo "put a Vita's libshacccg.suprx in $D/pref/ur0/data, and songs in $D/pref/ux0/data/ghvita/songs";;
 build)
     D=${1:-$HOME/.cache/ghvita-vita}; export VITASDK=$D/sdk PATH=$D/sdk/bin:$PATH
-    cmake -S "$R" -B "$D/bt" -G Ninja -DCMAKE_TOOLCHAIN_FILE="$VITASDK/share/vita.toolchain.cmake" -DGHV_VITATEST=ON >/dev/null
+    cmake -S "$R" -B "$D/bt" -G Ninja -DCMAKE_TOOLCHAIN_FILE="$VITASDK/share/vita.toolchain.cmake" -DGHV_VITATEST=ON -DGHV_BUILD=9999 >/dev/null   # (newer than any release: it'd update itself halfway through a test)
     ninja -C "$D/bt" eboot.bin-self;;
 run)
     T=$1 S=$2 SEC=$3 D=${4:-$HOME/.cache/ghvita-vita}; P=$D/runs/$T
@@ -42,5 +44,17 @@ for f in glob.glob(sys.argv[1]+'/*.raw'):
     b=open(f,'rb').read(); Image.frombytes('RGBA',(960,544),b).convert('RGB').save(f[:-4]+'.png')
 P
     tail -5 "$G/log.txt"; sed 's/\x1b\[[0-9;]*m//g' "$P/run.log" | grep -aoE 'Invalid (read|write) at .*pc 0x[0-9a-f]+\)' | sort | uniq -c | head || true;;
-*) sed -n 2,12p "$0"; exit 1;;
+hunt)
+    SONG=$1 V=$2 D=${3:-$HOME/.cache/ghvita-vita}; n=0
+    printf 'GHV_SONG=%s\nGHV_AUTOPLAY=1\nGHV_PART=0\nGHV_DIFF=3\n1400 quit now\n' "$SONG" > "$D/hunt.txt"
+    for v in $V; do
+        n=$((n % 4 + 1)); [ $n = 1 ] && wait
+        (P=$D/runs/hunt$n; [ -d "$P" ] || { mkdir -p "$P/pref"; cp -r --reflink=auto "$D/pref/." "$P/pref/"; }
+         G=$P/pref/ux0/data/ghvita; for f in "$G"/players/*/settings.txt "$G"/settings.txt; do
+             [ -f "$f" ] && { sed -i '/^venue = /d' "$f"; echo "venue = $v" >> "$f"; }; done
+         "$0" run hunt$n "$D/hunt.txt" 45 "$D" > /dev/null 2>&1 || true
+         E=$(tail -1 "$G/log.txt" | cut -c1-90); B=$(grep -c 'SEAL BROKEN' "$G/log.txt" || true)
+         case "$E" in *"the end at"*) [ "$B" = 0 ] && echo "ok       $SONG, $v" || echo "SEALS    $SONG, $v: $B broken";; *) echo "CRASHED  $SONG, $v: $E";; esac) &
+    done; wait;;
+*) sed -n 2,14p "$0"; exit 1;;
 esac
