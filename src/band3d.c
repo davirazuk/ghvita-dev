@@ -6876,6 +6876,36 @@ void venue3d_free(Venue3D * v)
 
 static void venue_merge(Venue3D * v);
 
+// paper falling: coloured scraps, few and scattered, on black (added on); it repeats both ways
+static Tex * confetti_tex(void)
+{
+    enum { N = 256, SCRAPS = 330 };
+    static const uint8_t c[7][3] = {{255, 214, 90}, {255, 90, 80}, {90, 170, 255}, {255, 255, 255}, {255, 120, 200}, {110, 230, 130}, {255, 170, 70}};
+    uint8_t * px = calloc(N * N, 4);
+    if (!px)
+        return NULL;
+    for (int i = 0; i < N * N; i++)
+        px[i * 4 + 3] = 255;
+    uint32_t r = 20090101;
+    for (int k = 0; k < SCRAPS; k++) {
+        r = r * 1664525u + 1013904223u;
+        int x = r >> 8 & (N - 1), y = r >> 17 & (N - 1);
+        r = r * 1664525u + 1013904223u;
+        // (each turned its own way as it falls: some broad, some edge-on and dimmer)
+        int w = 1 + (r >> 10 & 1), h = 2 + (r >> 12 & 1), shade = 120 + (int)(r >> 16 & 127);
+        const uint8_t * q = c[(r >> 24) % 7];
+        for (int dy = 0; dy < h; dy++)
+            for (int dx = 0; dx < w; dx++) {
+                uint8_t * o = px + (((y + dy) & (N - 1)) * N + ((x + dx) & (N - 1))) * 4;
+                for (int a = 0; a < 3; a++)
+                    o[a] = (uint8_t)(q[a] * shade / 255);
+            }
+    }
+    Tex * t = tex_rgba(px, N, N, TEX_MIPMAP | TEX_REPEAT);
+    free(px);
+    return t;
+}
+
 Venue3D * venue3d_load(const char * zone)
 {
     char path[512], vdir[512];
@@ -6944,6 +6974,10 @@ Venue3D * venue3d_load(const char * zone)
         if (p->fx > 3 || (p->fx == 1 && (!p->acols || !p->arows || !p->afps)))
             p->fx = 0;
         p->glow |= p->fx == 2;          // (fire: added on, like the beams)
+        // New York's New Year confetti: four cards of white specks on black, its own light an eighth. It has nothing to
+        // say it moves, so it stood still at a neon tube's brightness: a wall of television snow over the city
+        if (!p->fx && p->glow && strncmp(tex, "7ecf043b", 8) == 0)
+            p->fx = 4;
         if (p->fx == 3)
             plat_log("venue3d: part %d is the jumbotron (%d triangles)", i, p->tc);
         p->frame = -1;
@@ -7007,7 +7041,14 @@ Venue3D * venue3d_load(const char * zone)
 #endif
         for (int k = 0; k < p->vc * 3 && pale < 1; k++)
             p->light[k] = (uint8_t)(p->light[k] * pale);
-        if (tex[0]) {
+        if (p->fx == 4) {
+            for (int j = 0; j < i && !p->tex; j++)
+                if (v->parts[j].fx == 4)
+                    p->tex = v->parts[j].tex;       // (one picture for the four cards; venue3d_free frees it once)
+            if (!p->tex)
+                p->tex = confetti_tex();
+            memset(p->light, 105, (size_t)p->vc * 3);
+        } else if (tex[0]) {
             int flags = TEX_MIPMAP | (c[2] ? TEX_REPEAT : 0) | TEX_COMPRESS;
             long blob = 8 + (long)tn * 36;
             for (int k = 0; k < tn && !p->tex; k++) {
@@ -7290,6 +7331,17 @@ static bool venue_fx_uv(V3Part * p)
         float su = 1.0f / p->acols, sv = 1.0f / p->arows, ou = (f % p->acols) * su, ov = (f / p->acols) * sv;
         for (int k = 0; k < p->vc; k++)
             p->uv[k * 2] = ou + p->uv0[k * 2] * su, p->uv[k * 2 + 1] = ov + p->uv0[k * 2 + 1] * sv;
+        return true;
+    }
+    if (p->fx == 4) {
+        // falling, and drifting a little one way and the other (the picture wraps)
+        // (down, whichever way up the card has its picture)
+        float up = 0;
+        for (int k = 1; k < p->vc; k++)
+            up += (p->uv0[k * 2 + 1] - p->uv0[1]) * (p->xyz[k * 3 + 1] - p->xyz[1]);
+        float dv = (up > 0 ? 1 : -1) * (float)fmod(venue_t * 0.11, 1), du = 0.03f * sinf((float)venue_t * 0.7f);
+        for (int k = 0; k < p->vc; k++)
+            p->uv[k * 2] = p->uv0[k * 2] + du, p->uv[k * 2 + 1] = p->uv0[k * 2 + 1] + dv;
         return true;
     }
     // fire: the flame sheet licking upward, wavering (Fire2D_Noise2's noise, as a few sines), 30 times a second
@@ -7608,6 +7660,8 @@ void venue3d_draw(Venue3D * v, const Band3DDraw * cam, const float tint[3])
 #else
         fxbloom = 0;
 #endif
+        if (venue_bloom && p->fx == 4)
+            continue;                   // (paper: it doesn't light itself)
         bool dark = venue_bloom && ((!p->glow && !p->fx) || p->flicker || (p->fx == 1 && !p->glow && !fxbloom));
         if (dark)
             gfx_color_write(false);

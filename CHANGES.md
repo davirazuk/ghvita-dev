@@ -2,6 +2,12 @@
 
 Every change to the standalone game and to the port workspace is listed here, newest first.
 
+## 2026-12-22 — The light on the stage, New York's confetti
+- A wide shot's light is on the stage: the room goes down the further it is from the band on the screen, and they're a little brighter
+  (stage_focus, one blended fan; not with Effects light, nor on a Vita running late).
+- New York: the New Year confetti stood still at a neon tube's brightness, white walls like television snow over the city. It falls,
+  in colours, few and scattered (V3Part.fx 4, a picture made here).
+
 ## 2026-12-22 — The song list
 - Long names get smaller to fit before they're cut; Classic's stitched panel is clear of the covers and names it ran over.
 

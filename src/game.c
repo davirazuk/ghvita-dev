@@ -4242,14 +4242,16 @@ static bool old_lit(void)
 }
 
 // the stage's light: how much reaches the shadow side, the show's colour all over them and in the shadows, the backlight,
-// the key, the shine, and how far the room goes down behind a close shot
-static float stage_k[7] = {0.34f, 0.16f, 0.9f, 2.0f, 1.12f, 0.65f, 80};
+// the key, the shine, how far the room goes down behind a close shot and away from the stage in a wide one, and how much
+// brighter the band is in that
+static float stage_k[9] = {0.34f, 0.16f, 0.9f, 2.0f, 1.12f, 0.65f, 80, 112, 0.22f};
 static void stage_k_test(void)
 {
 #ifndef __vita__
     static bool got;
     if (!got && getenv("GHV_STAGEK"))       // tests: other values
-        sscanf(getenv("GHV_STAGEK"), "%f %f %f %f %f %f %f", &stage_k[0], &stage_k[1], &stage_k[2], &stage_k[3], &stage_k[4], &stage_k[5], &stage_k[6]);
+        sscanf(getenv("GHV_STAGEK"), "%f %f %f %f %f %f %f %f %f", &stage_k[0], &stage_k[1], &stage_k[2], &stage_k[3], &stage_k[4], &stage_k[5], &stage_k[6],
+               &stage_k[7], &stage_k[8]);
     got = true;
 #endif
 }
@@ -4268,6 +4270,46 @@ static void room_light(float out[3])
     k = 0.65f * (k > 1 ? 1 : k);
     for (int c = 0; c < 3; c++)
         out[c] = ls_ready() ? 1 - k + k * (mx > 0.001f ? a[c] / mx : 1) : G.stage_col[c];
+}
+
+// A wide shot: the light's on the stage. The room goes down the further it is from the band on the screen, so they're where
+// the eye goes (everything was lit alike, and four small figures were lost in it); the crowd and the band are drawn after
+static void stage_focus(const Band3DDraw * cam)
+{
+    float x0 = 1e9f, x1 = -1e9f, y0 = 1e9f, y1 = -1e9f;
+    for (int r = 0; r < 4; r++) {
+        float mk[3], x, y, ppm;
+        cine_mark(r, mk);
+        for (int h = 0; h < 2; h++) {
+            float p[3] = {mk[0], mk[1] + (h ? 2.6f : 0), mk[2]};
+            if (!band3d_screen(cam, p, &x, &y, &ppm))
+                return;                 // (the lens is among them: no stage to point at)
+            x0 = fminf(x0, x), x1 = fmaxf(x1, x), y0 = fminf(y0, y), y1 = fmaxf(y1, y);
+        }
+    }
+    const float ox = gfx_over_x(), oy = gfx_over_y();
+    if (x1 < 40 || x0 > SCREEN_W - 40 || y1 < 20 || y0 > SCREEN_H - 20 || x1 - x0 > SCREEN_W * 0.8f)
+        return;
+    // an ellipse left as it is round them, going down to its full dark outside
+    const float cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, rx = (x1 - x0) * 0.62f + 70, ry = (y1 - y0) * 0.6f + 70;
+    const int dark = (int)stage_k[7];
+    const uint32_t in = RGBA(3, 3, 9, 0), mid = RGBA(3, 3, 9, dark * 6 / 10), out = RGBA(3, 3, 9, dark);
+    const float uv[4][2] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}}, far = SCREEN_W + SCREEN_H + ox + oy;
+    gfx_blend(BLEND_ALPHA);
+    gfx_tex(NULL);
+    enum { N = 24 };
+    for (int i = 0; i < N; i++) {
+        float a0 = i * 6.2831853f / N, a1 = (i + 1) * 6.2831853f / N, c0 = cosf(a0), s0 = sinf(a0), c1 = cosf(a1), s1 = sinf(a1);
+        const float k[4] = {1, 1.9f, 3.0f, 3.0f};
+        const uint32_t c[4] = {in, mid, out, out};
+        for (int b = 0; b < 3; b++) {
+            const float e = b == 2 ? far : 0;       // (the last ring on past the screen's edges)
+            const float q[4][3] = {{cx + c0 * rx * k[b], cy + s0 * ry * k[b], 0}, {cx + c0 * (rx * k[b + 1] + e), cy + s0 * (ry * k[b + 1] + e), 0},
+                                   {cx + c1 * (rx * k[b + 1] + e), cy + s1 * (ry * k[b + 1] + e), 0}, {cx + c1 * rx * k[b], cy + s1 * ry * k[b], 0}};
+            const uint32_t cc[4] = {c[b], c[b + 1], c[b + 1], c[b]};
+            gfx_quad(q, uv, cc);
+        }
+    }
 }
 
 // behind a close shot: the venue itself round the band through the same camera (or, where there's no model of it, its
@@ -4477,6 +4519,8 @@ static void draw_cine_back(double beat, float pulse)
             gfx_blend(BLEND_ALPHA);
             gfx_rect(-ox, -oy, SCREEN_W + 2 * ox, SCREEN_H + 2 * oy, RGBA(4, 4, 10, (int)stage_k[6]));
         }
+        else if (night && !old_lit() && !cfg.light_fx && vita_lite < 1)
+            stage_focus(&cam);
         if (soft) {
             gfx_target_end(soft_tex);
             gfx_2d();
@@ -6946,7 +6990,7 @@ static void draw_band(double beat)
                     d3.fill = stage_k[0];
                     d3.spec = stage_k[5];
                     for (int c = 0; c < 3; c++)
-                        d3.top[c] *= stage_k[4];
+                        d3.top[c] *= stage_k[4] * (1 + stage_k[8] * (1 - close_up)), d3.bot[c] *= 1 + stage_k[8] * (1 - close_up);
                     for (int c = 0; c < 3 && mean > 0.02f; c++) {
                         float h = stage_k[2] * (room[c] / mean - 1);
                         d3.fillc[c] = h < -0.6f ? -0.6f : h > 1.1f ? 1.1f : h;

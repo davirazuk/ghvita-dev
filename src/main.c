@@ -11020,6 +11020,7 @@ static void news_screen(void)
         go(S_TITLE);
 #endif
     static const char * const lines[] = {
+        "Wide shots put the light on the stage, and New York's confetti falls in colour instead of standing as white noise.",
         "The band is lit by the stage's own lights: skin and hair keep their colours, the show's is on the shadows and edges.",
         "The menus name the right button for your keyboard, controller or guitar, and every option says what it does.",
         "The Tour looks better and says more: covers on the tracks, what each challenge changes, stars counting up.",
