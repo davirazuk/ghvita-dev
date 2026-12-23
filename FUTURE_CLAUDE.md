@@ -3354,3 +3354,8 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
   be left together (Band3DDraw.mic_own: no stand pin, no grips, no mic_to_mouth; band3d_live_done skipped). Placed by the stand's foot (STAND_AHEAD), not the hips;
   disc_perf_stand puts the moments at the same foot, stand_stays leaves it alone for a handheld one. The old way is only for a band without the disc's clips.
   GHV_NOSINGSHOW=1. Measure with GHV_JITLOG (a singer's last two points are the mic and the stand's foot).
+
+### ASKED FOR NEXT (2026-12-23): "lighting and the lightning and shading, but after all the shi you're doing and gonna do"
+- The stage's lighting, the lightning (the Tesla bolts, Star Power's rail lightning) and the shading of the rockers and the venues. Look first, side by side, in several
+  venues; vertex light only (no shaders on the Vita's fixed pipeline), nothing slower on the Vita. Things turned down before stay down: no lavender skin, no green faces, no milky veil.
+- assets/raw/*.rgba are PACKED in the releases ("RGZ1", tools/rawpack.c, by release.yml after everything else that touches them). A tool that wants their pixels unpacks first.

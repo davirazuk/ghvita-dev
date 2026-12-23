@@ -511,6 +511,48 @@ rgba:
 
 // The game's own pictures as tools/rawtex.py lays them out in assets/raw/: reading those is several times quicker than
 // decoding them on the Vita. Without them (or for any other picture) it decodes as usual
+// (packed, tools/rawpack.c: LZ4's blocks. The bytes made, -1 for ones that make no sense)
+static long unlz4(const uint8_t * s, size_t n, uint8_t * d, size_t cap)
+{
+    const uint8_t * const e = s + n;
+    uint8_t * o = d, * const oe = d + cap;
+    while (s < e) {
+        const unsigned t = *s++;
+        size_t l = t >> 4;
+        for (unsigned b = l == 15 ? 255 : 0; b == 255; l += b) {
+            if (s >= e)
+                return -1;
+            b = *s++;
+        }
+        if (l > (size_t)(e - s) || l > (size_t)(oe - o))
+            return -1;
+        memcpy(o, s, l);
+        o += l, s += l;
+        if (s >= e)
+            break;                      // (the last has nothing to repeat)
+        if (e - s < 2)
+            return -1;
+        const size_t off = s[0] | s[1] << 8;
+        s += 2;
+        l = t & 15;
+        for (unsigned b = l == 15 ? 255 : 0; b == 255; l += b) {
+            if (s >= e)
+                return -1;
+            b = *s++;
+        }
+        l += 4;
+        if (!off || off > (size_t)(o - d) || l > (size_t)(oe - o))
+            return -1;
+        // (a run repeats itself: what's there so far twice over, and so on)
+        for (size_t have = off; l;) {
+            const size_t c = have < l ? have : l;
+            memcpy(o, o - have, c);
+            o += c, l -= c, have += c;
+        }
+    }
+    return o - d;
+}
+
 static uint8_t * load_raw(const char * path, int * w, int * h)
 {
     char raw[400];
@@ -524,10 +566,21 @@ static uint8_t * load_raw(const char * path, int * w, int * h)
         return NULL;
     uint32_t head[2];
     uint8_t * px = NULL;
-    if (fread(head, sizeof(head), 1, f) == 1 && head[0] && head[1] && head[0] <= 4096 && head[1] <= 4096) {
-        size_t size = (size_t)head[0] * head[1] * 4;
+    // ("RGZ1", then width, height, how many bytes, and those, packed; or width and height and the pixels as they are)
+    uint32_t more[2] = {0, 0};
+    bool ok = fread(head, sizeof(head), 1, f) == 1;
+    const bool packed = ok && !memcmp(head, "RGZ1", 4);
+    if (packed) {
+        ok = fread(more, sizeof(more), 1, f) == 1;
+        head[0] = head[1], head[1] = more[0];
+    }
+    if (ok && head[0] && head[1] && head[0] <= 4096 && head[1] <= 4096) {
+        const size_t size = (size_t)head[0] * head[1] * 4;
         px = malloc(size);
-        if (px && fread(px, 1, size, f) != size) {
+        uint8_t * in = packed && more[1] <= size + size / 255 + 64 ? malloc(more[1] + 1) : NULL;
+        ok = px && (packed ? in && fread(in, 1, more[1], f) == more[1] && unlz4(in, more[1], px, size) == (long)size : fread(px, 1, size, f) == size);
+        free(in);
+        if (!ok) {
             free(px);
             px = NULL;
         }

@@ -2,6 +2,11 @@
 
 Every change to the standalone game and to the port workspace is listed here, newest first.
 
+## 2026-12-23 — Vita: the game starts with a ninth of the reading
+- The start-up pictures (assets/raw: the fonts, the HUD, the backgrounds) were plain pixels, 61 MB read off the card before the title came up. Packed in place now, 7 MB
+  (tools/rawpack.c, LZ4's block format, unpacked at about the speed memory's copied); the update puts them over the old ones: 54 MB of the card back as well. The game reads
+  both kinds. (Not measured on a real Vita: on the emulator, whose card is a fast disk, the start takes as long as before.)
+
 ## 2026-12-23 — Vita: songs load with a quarter of the reading
 - A song's loading read 42 to 52 megabytes of World Tour's bake off the card; it reads 12 now, everything after the first time in a venue. All of a venue's pictures (7 to 17 MB)
   and each of the band's were read only to work out what the cache calls them: the bake's index knows that (a file's crc), and a venue's are noted beside the cache (<zone>.ids).

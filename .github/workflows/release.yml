@@ -126,6 +126,11 @@ jobs:
         run: |
           python3 tools/lampsync.py assets/game.png assets/game.txt tools/lampsrc
 
+      - name: The start-up pictures packed (61 MB read off the Vita's card before the title came up, 7 packed)
+        run: |
+          # (the ones the last release brought are packed already and left alone; the game reads both kinds)
+          gcc -O2 -o /tmp/rawpack tools/rawpack.c && /tmp/rawpack assets/raw/*.rgba
+
       # The 3D band and the venues' models are baked here from the source art (the PC that used to is gone): when the
       # last release's art hasn't this bake (assets/band3d/bake.txt), or has no venues, or the commit says [bake]
       - name: The 3D band and the venues, baked from the source art
