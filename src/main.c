@@ -11078,6 +11078,7 @@ static void news_screen(void)
         go(S_TITLE);
 #endif
     static const char * const lines[] = {
+        "The camera frames the band properly: faces, hands and whole guitars in the picture, clear of the notes and the clock.",
         "The band moves like people: feet stay where they come down and the legs follow the body, and one move flows into the next without a jump.",
         "The rockers wear their real colours: World Tour's own paint for every piece of clothing, skin and hair. Half the band was white, grey or pale.",
         "Drum kits have brass cymbals and black shells, guitars have wooden necks, and mics and stands lost their black and white blotches.",

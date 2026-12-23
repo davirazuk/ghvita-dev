@@ -3257,3 +3257,11 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
   Tests' log lines are written whole now (setvbuf in main when GHV_SHOTS is set): three threads pose.
 - GHV_SHOTDEF takes two more: "shot up yaw0 yaw1 pitch0 pitch1 dist vis sx" (metres of them in the picture, where across). The subject is mirrored to the
   right half for the singer and the guitarist.
+
+### Camera (item 4), 2026-12-23: committed locally, NOT pushed
+- Done and filmed on the PC in hob, metalfest, newyork, harbor, ballpark, bayou, castle, cathedral. Ports check and local smoke passed.
+- Before pushing: Vita build and a run on the emulated Vita (3D stage on), then push main; v1159 (3ee51cb) is out on every platform.
+- Still to look at: castle's guitarist from behind her shoulder (World Tour's own shot, over 30 degrees), bayou's last shot (singer low on the left),
+  the bass hands' close-up when the hand leaves the neck, solos, 1560x720 and the upright phone, ASan.
+- Switches: GHV_NOFRAME, GHV_NOAIMLOCK, GHV_FRAMINGLOG, GHV_FACELOG, GHV_CINE="shot who" with GHV_SHOTDEF and GHV_SIDE.
+- Then items 5 (light and effects), 6 (every HUD), 7 (the Vita's photographed stage), 8 (performance).

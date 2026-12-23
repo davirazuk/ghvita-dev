@@ -2479,14 +2479,34 @@ static const float * frame_mats(const Band3D * m, const Band3DDraw * d, bool alt
 // from the feet, x to the audience's right when it faces them, z toward the audience)
 static bool band_flip(void);
 
+// What the floor's lock has shifted the whole body by, as it's drawn (the stage's axes, unturned). The cameras aimed at,
+// and the lens kept clear of, where the frames had them, and a planted foot has them up to half a metre from there: a
+// close shot of a hand without the hand, a singer's face on the picture's edge
+static void lock_shift(const Band3D * m, const Band3DDraw * d, float o[3])
+{
+#ifndef __vita__
+    static int off = -1;
+    if (off < 0)
+        off = getenv("GHV_NOAIMLOCK") != NULL;      // tests: as it was
+#else
+    const int off = 0;
+#endif
+    const bool on = d->footlock && !off;
+    o[0] = !on ? 0 : band_flip() ? -m->fl_off[0] : m->fl_off[0];
+    o[1] = on ? m->fl_dy : 0;
+    o[2] = on ? -m->fl_off[2] : 0;
+}
+
 void band3d_anchor(const Band3D * m, const Band3DDraw * d, int which, float out[3])
 {
-    if (which == 3) {                   // the fret hand's palm, as last posed (0, 0, 0: not yet, or no guitar)
-        memcpy(out, m->palm_now, sizeof(m->palm_now));
-        return;
-    }
-    if (which == 4) {                   // the other hand's (tests)
-        memcpy(out, m->strum_now, sizeof(m->strum_now));
+    float ls[3] = {0, 0, 0};
+    if (m && d)
+        lock_shift(m, d, ls);
+    if (which == 3 || which == 4) {     // the fret hand's palm, as last posed (0, 0, 0: not yet, or no guitar), or the other
+        const float * h = which == 3 ? m->palm_now : m->strum_now;
+        const bool has = h[0] != 0 || h[1] != 0 || h[2] != 0;
+        for (int c = 0; c < 3; c++)
+            out[c] = has ? h[c] + ls[c] : 0;
         return;
     }
     which = which < 0 ? 0 : which > 2 ? 2 : which;
@@ -2497,6 +2517,16 @@ void band3d_anchor(const Band3D * m, const Band3DDraw * d, int which, float out[
     }
     int b = m->anchor_bone[which];
     b = b < 0 || b >= m->nbones ? 0 : b;
+    if (m->have_prev && fabs(d->stamp - m->prev_t) < 0.1 && !(m->nbones > 256)) {
+        // as they were drawn a frame ago: on the way from one loop to the next the frames are already somewhere else
+        const float * P = m->prev[b], * a = m->anchor_at[which];
+        for (int r = 0; r < 3; r++)
+            out[r] = P[r * 4] * a[0] + P[r * 4 + 1] * a[1] + P[r * 4 + 2] * a[2] + P[r * 4 + 3];
+        out[0] = (band_flip() ? -out[0] : out[0]) + ls[0];
+        out[1] += ls[1];
+        out[2] = -out[2] + ls[2];
+        return;
+    }
     const float * A = frame_mats(m, d, d->alt_a, d->fa), * B = frame_mats(m, d, d->alt_b, d->fb);
     if (!A || !B) {
         out[0] = out[1] = out[2] = 0;
@@ -2509,11 +2539,10 @@ void band3d_anchor(const Band3D * m, const Band3DDraw * d, int which, float out[
     for (int r = 0; r < 3; r++)
         v[r] = (A[r * 4] * wa + B[r * 4] * wb) * p[0] + (A[r * 4 + 1] * wa + B[r * 4 + 1] * wb) * p[1] +
                (A[r * 4 + 2] * wa + B[r * 4 + 2] * wb) * p[2] + A[r * 4 + 3] * wa + B[r * 4 + 3] * wb;
-    out[0] = v[0];
-    out[1] = v[1];
-    out[2] = -v[2];
-    if (band_flip())
-        out[0] = -v[0];                 // (the stage's frame from the model's: x turned too, as camera() draws it)
+    // (the stage's frame from the model's: x turned too, as camera() draws it)
+    out[0] = (band_flip() ? -v[0] : v[0]) + ls[0];
+    out[1] = v[1] + ls[1];
+    out[2] = -v[2] + ls[2];
 }
 
 // The camera. The model (facing -z) on the stage (x to the audience's right, y up, z toward the audience), turned by
@@ -2615,10 +2644,25 @@ bool band3d_placed(const Band3D * m, const Band3DDraw * d, int which, float out[
         p[r] = B[r * 4] * a[0] + B[r * 4 + 1] * a[1] + B[r * 4 + 2] * a[2] + B[r * 4 + 3];
     if (band_flip())
         p[0] = -p[0];           // (the stage's frame from the model's, as camera() draws it)
-    float cy = cosf(d->yaw), sy = sinf(d->yaw);
+    float ls[3], cy = cosf(d->yaw), sy = sinf(d->yaw);
+    lock_shift(m, d, ls);
+    p[0] += ls[0], p[1] += ls[1], p[2] -= ls[2];
     out[0] = cy * p[0] + sy * p[2] + d->pos[0];
     out[1] = p[1] + d->pos[1];
     out[2] = sy * p[0] - cy * p[2] + d->pos[2];
+    return true;
+}
+
+bool band3d_facing(const Band3D * m, const Band3DDraw * d, float * yaw)
+{
+    if (!m || !d || !m->have_prev || m->nbones < 2)
+        return false;
+    const float * H = m->prev[1];               // (the hips: forward is their -z)
+    float x = band_flip() ? H[2] : -H[2], z = H[10];
+    if (x * x + z * z < 1e-4f)
+        return false;                           // (flat on their back)
+    float cy = cosf(d->yaw), sy = sinf(d->yaw);
+    *yaw = atan2f(cy * x - sy * z, sy * x + cy * z);
     return true;
 }
 
@@ -2641,6 +2685,7 @@ float band3d_lens_gap(const Band3D * m, const Band3DDraw * d)
             T[r] = C[r][0] * d->pos[0] + C[r][1] * d->pos[1] + C[r][2] * d->pos[2];
         // (the roll turns x and y about the line of sight: no change to any distance from the lens)
     }
+    const float ls[3] = {d->footlock ? m->fl_off[0] : 0, d->footlock ? m->fl_dy : 0, d->footlock ? m->fl_off[2] : 0};
     for (int w = 0; w < 3; w++) {
         int b = m->anchor_bone[w];
         if (b < 0 || b >= m->nbones)
@@ -2648,7 +2693,7 @@ float band3d_lens_gap(const Band3D * m, const Band3DDraw * d)
         const float * B = m->prev[b], * a = m->anchor_at[w];
         float p[3];
         for (int r = 0; r < 3; r++)
-            p[r] = B[r * 4] * a[0] + B[r * 4 + 1] * a[1] + B[r * 4 + 2] * a[2] + B[r * 4 + 3];
+            p[r] = B[r * 4] * a[0] + B[r * 4 + 1] * a[1] + B[r * 4 + 2] * a[2] + B[r * 4 + 3] + ls[r];
         for (int r = 0; r < 3; r++)       // into the camera's axes, the lens at (0, 0, D)
             q[w][r] = CW[r][0] * p[0] + CW[r][1] * p[1] + CW[r][2] * p[2] + T[r] - (r == 2 ? D : 0);
     }

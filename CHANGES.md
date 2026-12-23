@@ -2,6 +2,18 @@
 
 Every change to the standalone game and to the port workspace is listed here, newest first.
 
+## 2026-12-23 — The camera frames the band for this game's picture
+Filmed in eight venues (48 frames each), before and after:
+- **Aim.** The cameras aimed at, and kept the lens clear of, where a clip has the body, not where the floor's lock has shifted it (up to half a metre):
+  hands out of their close-up, a singer's face on the picture's edge (band3d.c lock_shift, band3d_anchor). The aim is in the stage's axes and worked
+  out before anything's drawn: whoever turned slid over the floor round it, and a cut's first frame stood by the last shot's aim (own_aim).
+- **Guitar and bass close-ups** (cine_axe): the player on the left, the neck crossing over the highway's far end, both hands in the clear. The tight shot
+  of the hands stays, by turns with one that has the face and the whole guitar.
+- **Framing** (cine_frame): heads kept in the picture and clear of the clock and the highway, the band in wide shots drawn in and above the board's end.
+  Settled at each cut and held.
+- **Facing** (band3d_facing): our close-ups stand in front of whoever they're on, where the venue leaves room (cine_open); a shot from behind is told by
+  the hips, the clip's own turns included. A shot put in place of World Tour's holds till the next cut.
+
 ## 2026-12-22 — The band moves like people: feet on the floor, no jumps from one move to the next
 Measured over four songs and twelve players, before and after with the same moves:
 - **Feet.** World Tour's clips don't pose the feet: where each is to be, and how it's turned, is in two bones of its own, and the leg is bent to

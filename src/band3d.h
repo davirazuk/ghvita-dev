@@ -102,6 +102,9 @@ void band3d_live_done(Band3D * m, float * mats, int posed_bones);
 
 void band3d_anchor(const Band3D * m, const Band3DDraw * d, int which, float out[3]);    // 0 head, 1 chest, 2 pelvis
 bool band3d_placed(const Band3D * m, const Band3DDraw * d, int which, float out[3]);   // last pose's anchor, stage axes from the target
+// which way they face on the stage, by the hips as last posed (radians, 0 the audience, + to the stage's x): the clip's
+// own turns with the drawing's. False: not posed yet
+bool band3d_facing(const Band3D * m, const Band3DDraw * d, float * yaw);
 float band3d_lens_gap(const Band3D * m, const Band3DDraw * d);   // metres from the lens to the body as last posed (<0 inside)
 void band3d_begin(bool clear);
 // a flat thing on the stage through a camera (the stage's axes, metres from the camera's target): the floor, a shadow
