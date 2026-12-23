@@ -65,6 +65,8 @@ jobs:
           A=$D/usr/share/ghvita/assets
           rm -rf $A/disc
           cp -a assets/disc $A/disc
+          # the venues' soft shadows (not in the Vita's package this art comes from)
+          [ ! -d assets/venue_shade ] || { rm -rf $A/venue_shade; cp -a assets/venue_shade $A/venue_shade; }
           test -f $A/disc/import.txt
           python3 tools/disc_bake.py
           cp assets/disc_bake.bin $A/disc_bake.bin

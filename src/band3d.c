@@ -7937,6 +7937,10 @@ static Tex * confetti_tex(void)
     return t;
 }
 
+#ifndef __vita__
+static void venue_shade(Venue3D * v, const char * zone);
+#endif
+
 Venue3D * venue3d_load(const char * zone)
 {
     char path[512], vdir[512];
@@ -8241,11 +8245,267 @@ Venue3D * venue3d_load(const char * zone)
                 p->light[k] = p->light[k] < 176 ? 176 : p->light[k];
     }
 #ifndef __vita__
+    venue_shade(v, zone);
     if (!getenv("GHV_NOMERGE"))
 #endif
         venue_merge(v);
     return v;
 }
+
+#ifndef __vita__
+// ---- how open each place is to the room's light (tools/venue_shade.sh). Not on the Vita: a fifth more vertices
+// World Tour's own light maps are its art and aren't here. This is worked out from the venue's shape alone, by casting rays from
+// each vertex: how much of what's over it is near something else. The dark under the amps and in the corners, where a stage
+// stands on its floor. Kept a nibble a vertex in assets/venue_shade/<zone>.vsh
+
+// A floor or a wall made of two triangles can't be darker anywhere than at its corners: near the stage no edge is left longer
+// than this, and about the band's own feet than half of it (an amp's shadow is that wide). An edge is cut in two by its ends
+// alone, so whatever shares it is cut the same and nothing opens between them
+#define SPLIT_EDGE 1.5f
+#define SPLIT_NEAR 0.7f
+
+static bool split_long(const float * a, const float * b, const float mid[3])
+{
+    const float d[3] = {b[0] - a[0], b[1] - a[1], b[2] - a[2]};
+    const float x = (a[0] + b[0]) * 0.5f - mid[0], y = (a[1] + b[1]) * 0.5f - mid[1], z = (a[2] + b[2]) * 0.5f - mid[2];
+    const bool near = x > -5.5f && x < 5.5f && y > -1.2f && y < 1.2f && z > -5 && z < 5;
+    const float most = near ? SPLIT_NEAR : SPLIT_EDGE;
+    return d[0] * d[0] + d[1] * d[1] + d[2] * d[2] > most * most && x > -9 && x < 9 && y > -2.5f && y < 5 && z > -9 && z < 10;
+}
+
+static void part_split(V3Part * p, const float mid[3])
+{
+    for (int round = 0; round < 7; round++) {
+        int cuts = 0;
+        for (int t = 0; t < p->tc; t++)
+            for (int e = 0; e < 3; e++)
+                cuts += split_long(p->xyz + p->idx[t * 3 + e] * 3, p->xyz + p->idx[t * 3 + (e + 1) % 3] * 3, mid);
+        if (!cuts || p->vc + cuts > 60000)
+            return;
+        // (every cut makes a triangle more; an edge two of the part's triangles share is cut once)
+        int size = 64;
+        while (size < cuts * 3)
+            size *= 2;
+        uint32_t * key = calloc((size_t)size, 4);
+        uint16_t * val = malloc((size_t)size * 2), * idx = malloc((size_t)(p->tc + cuts) * 6);
+        float * xyz = realloc(p->xyz, (size_t)(p->vc + cuts) * 12);
+        p->xyz = xyz ? xyz : p->xyz;
+        float * uv = realloc(p->uv, (size_t)(p->vc + cuts) * 8);
+        p->uv = uv ? uv : p->uv;
+        uint8_t * light = realloc(p->light, (size_t)(p->vc + cuts) * 3), * amb = p->amb ? realloc(p->amb, (size_t)(p->vc + cuts)) : NULL;
+        p->light = light ? light : p->light;
+        p->amb = amb ? amb : p->amb;
+        uint32_t * col = realloc(p->col, (size_t)(p->vc + cuts) * 4);
+        p->col = col ? col : p->col;
+        if (!key || !val || !idx || !xyz || !uv || !light || !col || (p->amb && !amb)) {
+            free(key);
+            free(val);
+            free(idx);
+            return;
+        }
+        int nt = 0;
+        for (int t = 0; t < p->tc; t++) {
+            const uint16_t v[3] = {p->idx[t * 3], p->idx[t * 3 + 1], p->idx[t * 3 + 2]};
+            int m[3], n = 0;
+            for (int e = 0; e < 3; e++) {
+                const int a = v[e], b = v[(e + 1) % 3];
+                m[e] = -1;
+                if (a == b || !split_long(xyz + a * 3, xyz + b * 3, mid))
+                    continue;
+                const uint32_t k = ((uint32_t)(a < b ? a : b) << 16 | (uint32_t)(a < b ? b : a)) + 1;
+                uint32_t h = (k * 2654435761u) & (uint32_t)(size - 1);
+                while (key[h] && key[h] != k)
+                    h = (h + 1) & (uint32_t)(size - 1);
+                if (!key[h]) {
+                    const int c = p->vc++;
+                    key[h] = k, val[h] = (uint16_t)c;
+                    for (int q = 0; q < 3; q++) {
+                        xyz[c * 3 + q] = (xyz[a * 3 + q] + xyz[b * 3 + q]) * 0.5f;
+                        light[c * 3 + q] = (uint8_t)((light[a * 3 + q] + light[b * 3 + q] + 1) / 2);
+                    }
+                    uv[c * 2] = (uv[a * 2] + uv[b * 2]) * 0.5f, uv[c * 2 + 1] = (uv[a * 2 + 1] + uv[b * 2 + 1]) * 0.5f;
+                    col[c] = col[a];
+                    if (amb)
+                        amb[c] = (uint8_t)((amb[a] + amb[b] + 1) / 2);
+                }
+                m[e] = val[h];
+                n++;
+            }
+#define TRI(x, y, z) (idx[nt * 3] = (uint16_t)(x), idx[nt * 3 + 1] = (uint16_t)(y), idx[nt * 3 + 2] = (uint16_t)(z), nt++)
+            if (n == 0)
+                TRI(v[0], v[1], v[2]);
+            else if (n == 3) {
+                TRI(v[0], m[0], m[2]);
+                TRI(m[0], v[1], m[1]);
+                TRI(m[2], m[1], v[2]);
+                TRI(m[0], m[1], m[2]);
+            } else {
+                // turned so that the first edge is cut and, with two, the second too
+                int e = n == 1 ? (m[0] >= 0 ? 0 : m[1] >= 0 ? 1 : 2) : (m[0] < 0 ? 1 : m[1] < 0 ? 2 : 0);
+                const int a = v[e], b = v[(e + 1) % 3], c = v[(e + 2) % 3], ab = m[e], bc = m[(e + 1) % 3];
+                TRI(ab, b, n == 1 ? c : bc);
+                if (n == 1)
+                    TRI(a, ab, c);
+                else {
+                    TRI(a, ab, bc);
+                    TRI(a, bc, c);
+                }
+            }
+#undef TRI
+        }
+        free(key);
+        free(val);
+        free(p->idx);
+        p->idx = idx;
+        p->tc = nt;
+    }
+}
+
+static bool part_shaded(const V3Part * p)
+{
+    return p->mat && !p->glow && !p->alpha && !p->fx && !p->move;
+}
+
+static float venue3d_hit(const Venue3D * v, const float from[3], const float to[3], float near, bool any);
+
+// tools/venue_shade.sh: the shading worked out and written down (a minute a venue)
+static void venue_shade_bake(Venue3D * v, const char * zone, const char * dir, const float mid[3])
+{
+    enum { RAYS = 64 };
+    const float FAR = 2.4f;
+    long total = 0;
+    for (int i = 0; i < v->nparts; i++)
+        total += v->parts[i].vc;
+    uint8_t * out = malloc((size_t)total);
+    float dirs[RAYS][3];
+    for (int r = 0; r < RAYS; r++) {        // (over the pole, as many as the light that comes from there)
+        const float u = (r + 0.5f) / RAYS, a = r * 2.3999632f, s = sqrtf(u);
+        dirs[r][0] = s * cosf(a), dirs[r][1] = s * sinf(a), dirs[r][2] = sqrtf(1 - u);
+    }
+    // which way a one-sided face looks by its winding: the floor about the band looks up
+    double up = 0;
+    for (int i = 0; i < v->nparts; i++)
+        for (int t = 0; t < v->parts[i].tc && v->parts[i].one_sided; t++) {
+            const V3Part * p = &v->parts[i];
+            const float * a = p->xyz + p->idx[t * 3] * 3, * b = p->xyz + p->idx[t * 3 + 1] * 3, * c = p->xyz + p->idx[t * 3 + 2] * 3;
+            const float ny = (b[2] - a[2]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[2] - a[2]);
+            if (fabsf(a[1] - mid[1]) < 0.4f && fabsf(a[0] - mid[0]) < 8 && fabsf(a[2] - mid[2]) < 6)
+                up += ny;
+        }
+    const float face = up < 0 ? -1 : 1;
+    long at = 0, done = 0;
+    for (int i = 0; i < v->nparts; i++) {
+        const V3Part * p = &v->parts[i];
+        float (*nrm)[3] = calloc((size_t)p->vc, 12);
+        for (int t = 0; t < p->tc; t++) {
+            const float * a = p->xyz + p->idx[t * 3] * 3, * b = p->xyz + p->idx[t * 3 + 1] * 3, * c = p->xyz + p->idx[t * 3 + 2] * 3;
+            const float e[3] = {b[0] - a[0], b[1] - a[1], b[2] - a[2]}, f[3] = {c[0] - a[0], c[1] - a[1], c[2] - a[2]};
+            const float n[3] = {e[1] * f[2] - e[2] * f[1], e[2] * f[0] - e[0] * f[2], e[0] * f[1] - e[1] * f[0]};
+            for (int k = 0; k < 3; k++)
+                for (int q = 0; q < 3; q++)
+                    nrm[p->idx[t * 3 + k]][q] += n[q] * face;
+        }
+        for (int k = 0; k < p->vc; k++, at++) {
+            const float * P = p->xyz + k * 3;
+            float * n = nrm[k], l = sqrtf(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
+            out[at] = 15;
+            if (!part_shaded(p) || l < 1e-9f || fabsf(P[0] - mid[0]) > 14 || P[2] - mid[2] < -14 || P[2] - mid[2] > 16 || P[1] - mid[1] > 8)
+                continue;
+            for (int q = 0; q < 3; q++)
+                n[q] /= l;
+            const float h[3] = {fabsf(n[1]) < 0.9f ? 0 : 1, fabsf(n[1]) < 0.9f ? 1 : 0, 0};
+            float t1[3] = {h[1] * n[2] - h[2] * n[1], h[2] * n[0] - h[0] * n[2], h[0] * n[1] - h[1] * n[0]};
+            l = sqrtf(t1[0] * t1[0] + t1[1] * t1[1] + t1[2] * t1[2]);
+            for (int q = 0; q < 3; q++)
+                t1[q] /= l;
+            const float t2[3] = {n[1] * t1[2] - n[2] * t1[1], n[2] * t1[0] - n[0] * t1[2], n[0] * t1[1] - n[1] * t1[0]};
+            float best = 0;
+            for (int side = 0; side < (p->one_sided ? 1 : 2); side++) {
+                const float sg = side ? -1 : 1;
+                float open = 0;
+                for (int r = 0; r < RAYS; r++) {
+                    float from[3], to[3];
+                    for (int q = 0; q < 3; q++) {
+                        const float w = t1[q] * dirs[r][0] + t2[q] * dirs[r][1] + n[q] * sg * dirs[r][2];
+                        from[q] = P[q] + n[q] * sg * 0.03f;
+                        to[q] = from[q] + w * FAR / 0.9f;       // (it looks along nine tenths of the way)
+                    }
+                    const float k1 = venue3d_hit(v, from, to, 0.004f, false);
+                    open += k1 >= 0.9f ? 1 : k1 / 0.9f;
+                }
+                best = fmaxf(best, open / RAYS);
+            }
+            out[at] = (uint8_t)(best * 15 + 0.5f);
+            done++;
+        }
+        free(nrm);
+    }
+    char path[600];
+    snprintf(path, sizeof(path), "%s/%s.vsh", dir, zone);
+    FILE * f = fopen(path, "wb");
+    if (f) {
+        const int32_t n = (int32_t)total;
+        fwrite("VSH1", 4, 1, f);
+        fwrite(&n, 4, 1, f);
+        for (long k = 0; k < total; k += 2) {
+            const uint8_t b = (uint8_t)(out[k] | (k + 1 < total ? out[k + 1] : 15) << 4);
+            fwrite(&b, 1, 1, f);
+        }
+        fclose(f);
+    }
+    fprintf(stderr, "shade: %s, %ld vertices, %ld worked out, one-sided faces look %s\n", zone, total, done, face < 0 ? "back" : "forward");
+    free(out);
+}
+
+static void venue_shade(Venue3D * v, const char * zone)
+{
+    float mid[3] = {0, 0, 0};
+    for (int r = 0; r < 4; r++)
+        for (int c = 0; c < 3; c++)
+            mid[c] += v->marks[r][c] / 4;
+    if (getenv("GHV_NOSHADE"))
+        return;                         // tests: as it was
+    char path[600];
+    long size = 0;
+    snprintf(path, sizeof(path), "%svenue_shade/%s.vsh", plat_asset_dir(), zone);
+    if (getenv("GHV_SHADEDIR"))
+        snprintf(path, sizeof(path), "%s/%s.vsh", getenv("GHV_SHADEDIR"), zone);
+    uint8_t * d = read_all(path, &size);
+    if (!d && !getenv("GHV_SHADEBAKE"))
+        return;                         // (the browser's edition, a venue of another game: as it is, not cut up for nothing)
+    long was = 0, now = 0, verts = 0;
+    for (int i = 0; i < v->nparts; i++) {
+        V3Part * p = &v->parts[i];
+        was += p->tc;
+        if (part_shaded(p))
+            part_split(p, mid);
+        now += p->tc, verts += p->vc;
+    }
+    if (getenv("GHV_SHADEBAKE"))
+        venue_shade_bake(v, zone, getenv("GHV_SHADEBAKE"), mid);
+    int32_t n = 0;
+    if (d && size >= 8)
+        memcpy(&n, d + 4, 4);
+    const bool ok = d && size >= 8 + (n + 1) / 2 && memcmp(d, "VSH1", 4) == 0 && n == verts;
+    plat_log("venue3d: %ld triangles cut into %ld, shading %s", was, now, ok ? "on" : "none");
+    long at = 0;
+    for (int i = 0; ok && i < v->nparts; i++) {
+        V3Part * p = &v->parts[i];
+        for (int k = 0; k < p->vc; k++, at++) {
+            const int o = d[8 + at / 2] >> (at & 1 ? 4 : 0) & 15;
+            if (o == 15)
+                continue;
+            // (open: as it was. A corner takes a third of it, under an amp two thirds)
+            const float x = o / 15.0f, to = 0.1f + 0.9f * x * (1.5f - 0.5f * x);
+            for (int c = 0; c < 3; c++)
+                p->light[k * 3 + c] = (uint8_t)(p->light[k * 3 + c] * to);
+            if (p->amb)
+                p->amb[k] = (uint8_t)(p->amb[k] * to);
+        }
+    }
+    free(d);
+}
+#endif
 
 // The solid parts that share a picture and its sides, near one another, joined into one: World Tour's venues come in a
 // hundred or more pieces, each its own draw, and on the Vita each draw is its own setup. What's seen through, what
@@ -9173,6 +9433,8 @@ static float venue3d_hit(const Venue3D * v, const float from[3], const float to[
     float d[3] = {to[0] - from[0], to[1] - from[1], to[2] - from[2]};
     for (int i = 0; i < v->nparts; i++) {
         V3Part * p = &v->parts[i];
+        if (p->mat && (p->glow || (any && p->alpha)))
+            continue;                   // (a beam of light stops nothing, nor does a window what looks through it)
         // the box first (the part of the line the triangles are judged on)
         if (!line_box(from, d, p->lo, p->hi, near, 0.9f))
             continue;

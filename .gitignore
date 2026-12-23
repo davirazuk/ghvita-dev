@@ -21,6 +21,7 @@ assets/*
 !assets/font_display.fnt
 # the songs the game comes with: original, made by tools/mkstarter.py
 !assets/starter/
+!assets/venue_shade/
 vita/sce_sys/**/*.png
 
 # screenshots

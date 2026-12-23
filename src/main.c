@@ -11078,6 +11078,7 @@ static void news_screen(void)
         go(S_TITLE);
 #endif
     static const char * const lines[] = {
+        "Flame jets are real fire: they billow, throw embers and light up the stage and the band.",
         "The venues look like World Tour's: real colours and light on every surface, glass you can see through, and banners, water, signs and smoke that move.",
         "The camera frames the band properly: faces, hands and whole guitars in the picture, clear of the notes and the clock.",
         "Vita: the guitarists play right-handed, as everywhere else. They were drawn mirrored.",

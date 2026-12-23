@@ -3216,7 +3216,7 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
 ## 2026-12-22 (night, 2): THE USER'S LIST ("dont forget anything, dont leave anything undone, make sure of no mistakes")
 "continue all visuals all models all effects every hud everything improve it all and performance e tente arrumar o travamento de primeira",
 "camera too, and tons of models still bad", "animacoes tbm". In order, ticked when looked at, fixed and tested:
-- [x] 1 the Vita's crash/freeze (four causes; on the emulated Vita: the user's own still has to say)  - [x] 2 models (every rocker, close: their colours were never read)  - [x] 3 animations  - [x] 4 camera  - [ ] 5 light and effects
+- [x] 1 the Vita's crash/freeze (four causes; on the emulated Vita: the user's own still has to say)  - [x] 2 models (every rocker, close: their colours were never read)  - [x] 3 animations  - [x] 4 camera  - [x] 5 light and effects
 - [ ] 6 HUD (every one, every mode)  - [ ] 7 visuals on the Vita itself (its photographed stage is blurred)  - [ ] 8 performance
 - THE EMULATED VITA: tools/vita_emu.sh (setup, build, run). Vita3K runs the whole game. The SDK, the emulator and a card are in
   ~/.cache/ssd-tmp/vita on the user's PC. Its Vulkan on NVIDIA gives black pictures: VK_LOADER_DRIVERS_SELECT=*intel*. Vita-only code can be
@@ -3276,4 +3276,12 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
   gfx_mesh_opaque. mat_pow 0.55 = how far surfaces stand apart; 0.5 the darkest, 0.6 / the picture's own lightness the lightest.
 - Not done: the second and third pictures of 230 surfaces (Pass1/Pass2: decals laid over by a mask) aren't in the pack, nor the masks of the running ones.
 - Tests: GHV_NOVMAT=1 as before, GHV_VPOW=x; before/after sheets by the scratch kit's vab.sh. Films: ~8 s a venue.
-- Next: our own soft shadows (ambient occlusion worked out from the geometry, not the disc's), then items 6, 7, 8.
+
+### Fire and soft shadows (item 5, the rest), 2026-12-23: done
+- venue_shade (band3d.c, not on the Vita): part_split cuts long edges (SPLIT_EDGE 1.5 m, SPLIT_NEAR 0.7 m about the band), then assets/venue_shade/<zone>.vsh
+  has a nibble a vertex. Its vertex count must match: RE-RUN tools/venue_shade.sh (2 min) if a venue is baked again, or the split, part_shaded or the
+  materials' modes change; the log says "shading on" or "none". The folder isn't in the Vita's package, so each device workflow copies it.
+- Fire: jet_quads (metres in the jet's own plane) for both stages; GHV_FXTEST=1 sets them off every 2 s (PC only).
+- backdrop = 2 in the settings is "Dark" (no stage at all): that's what the user's own Vita has, with no_band and light_fx off. The 3D stage holds 60 fps
+  on the emulated Vita now: say so.
+- Next: items 6 (every HUD), 7 (the Vita's own picture), 8 (performance).

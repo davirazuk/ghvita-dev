@@ -2438,9 +2438,13 @@ static void stage_point(float * x, float * y)
 }
 
 // the jets along the front of the stage, either side of whoever stands there
+static Tex * fire_tex;
+static void fire_make(void);
+static void draw_jet_flat(float x, float y, float ppm, int which, float since);
+
 static void draw_pyro(void)
 {
-    const float length = 0.55f;
+    const float length = 2.2f;
     double since = G.t - G.pyro_t;
     if (since >= 0 && since < 3.5 && G.marks && !cfg.light_fx) {
         // after the jets, smoke rolls out across the front of the stage and thins away
@@ -2495,17 +2499,18 @@ static void draw_pyro(void)
     }
     if (since < 0 || since >= length || !G.marks)
         return;
-    const Sprite * flame = atlas_get(res.game, "flame");
-    int frame = (int)(since / length * 16);
-    float u0 = (frame % 4) * 0.25f, v0 = (frame / 4) * 0.25f;
+    if (!fire_tex)
+        fire_make();
+    if (!fire_tex)
+        return;
     gfx_blend(BLEND_ADD);
     for (int r = 2; r <= 3; r++)
         for (int side = -1; side <= 1; side += 2) {
             float m[3];
             member_spot(r, m);
-            float x = m[0] + side * m[2] * 0.75f, y = m[1], w = 64 * m[2] / 110;
+            float x = m[0] + side * m[2] * 0.75f, y = m[1];
             stage_point(&x, &y);
-            gfx_sprite_uv(flame, x - w / 2, y - w * 2.6f, w, w * 2.6f, u0, v0, u0 + 0.25f, v0 + 0.25f, WHITE);
+            draw_jet_flat(x, y, m[2] * 0.72f * G.cam_z, r * 2 + side, (float)since);
         }
     gfx_blend(BLEND_ALPHA);
 }
@@ -4329,10 +4334,164 @@ static bool fx_at(const float p[3], float * x, float * y, float * ppm)
     return fx_cam_ok && band3d_screen(&fx_cam, p, x, y, ppm) && *ppm > 1 && *ppm < 4000;
 }
 
+// Four billows of fire, white, for the jets to colour: noise folded over itself in a soft round edge. Made once, at the first
+// song's start. (The jets were the hit flames' little cartoon flame, 64 pixels of it, stretched to three metres: a beige smear)
+#define FIRE_DOT 6
+static float fire_dot;                  // half that spot's side in the picture
+
+static float fire_noise(float x, float y, uint32_t seed)
+{
+    const int xi = (int)floorf(x), yi = (int)floorf(y);
+    float f[2] = {x - xi, y - yi}, v[4];
+    for (int k = 0; k < 4; k++) {
+        uint32_t h = (uint32_t)(xi + (k & 1)) * 374761393u + (uint32_t)(yi + (k >> 1)) * 668265263u + seed * 2246822519u;
+        h = (h ^ h >> 13) * 1274126177u;
+        v[k] = ((h ^ h >> 16) & 1023) / 1023.0f;
+    }
+    f[0] *= f[0] * (3 - 2 * f[0]), f[1] *= f[1] * (3 - 2 * f[1]);
+    const float a = v[0] + (v[1] - v[0]) * f[0], b = v[2] + (v[3] - v[2]) * f[0];
+    return a + (b - a) * f[1];
+}
+
+static void fire_make(void)
+{
+#ifdef __vita__
+    enum { N = 64, OCT = 3 };
+#else
+    enum { N = 128, OCT = 5 };
+#endif
+    uint8_t * px = malloc(N * 2 * N * 2 * 4);
+    if (!px)
+        return;
+    for (int y = 0; y < N * 2; y++)
+        for (int x = 0; x < N * 2; x++) {
+            const uint32_t seed = (uint32_t)(x / N + y / N * 2) + 7;
+            const float u = (x % N + 0.5f) / N * 2 - 1, v = (y % N + 0.5f) / N * 2 - 1;
+            const float wx = fire_noise(u * 1.7f + 9, v * 1.7f + 3, seed) - 0.5f, wy = fire_noise(u * 1.7f + 4, v * 1.7f + 8, seed + 50) - 0.5f;
+            float n = 0, amp = 0.5f, fr = 2.4f;
+            for (int o = 0; o < OCT; o++, amp *= 0.55f, fr *= 2)
+                n += amp * (1 - fabsf(2 * fire_noise((u + wx * 0.9f) * fr + 20, (v + wy * 0.9f) * fr + 20, seed + (uint32_t)o * 11) - 1));   // (ridges: licks, not blots)
+            const float r = sqrtf(u * u + v * v) + wx * 0.35f;
+            float a = (1 - r) * 1.7f;
+            a = (a < 0 ? 0 : a > 1 ? 1 : a) * (0.15f + 1.25f * n * n * 1.6f);
+            uint8_t * o = px + (y * N * 2 + x) * 4;
+            o[0] = o[1] = o[2] = 255;
+            o[3] = (uint8_t)(a > 1 ? 255 : a * 255);
+        }
+    // (an ember's soft spot, where the four's empty corners meet)
+    for (int y = -FIRE_DOT; y < FIRE_DOT; y++)
+        for (int x = -FIRE_DOT; x < FIRE_DOT; x++) {
+            const float a = 1 - sqrtf((x + 0.5f) * (x + 0.5f) + (y + 0.5f) * (y + 0.5f)) / FIRE_DOT;
+            px[((N + y) * N * 2 + N + x) * 4 + 3] = (uint8_t)(a > 0 ? 255 * a * (2 - a) : 0);
+        }
+    fire_dot = (float)FIRE_DOT / (N * 2);
+    fire_tex = tex_rgba(px, N * 2, N * 2, TEX_MIPMAP);
+    free(px);
+}
+
+// how strongly the jets light the stage this moment (0 to 1)
+static float pyro_light(void)
+{
+    const float since = (float)(G.t - G.pyro_t);
+    if (since < 0 || since > 1.3f || cfg.light_fx || cfg.flashes >= 2)
+        return 0;
+    const float k = since < 0.12f ? since / 0.12f : since < 0.55f ? 1 : (1.3f - since) / 0.75f;
+    return k * (0.86f + 0.14f * sinf(since * 53) * sinf(since * 31));
+}
+
+// One jet, from its nozzle: fuel thrown up for half a second, each billow slowing, swelling and cooling as it goes - white,
+// yellow, orange, a dull red - and embers over the top. In metres across and up from the nozzle: where each of a quad's
+// corners is, its place in the picture and its colour. How many quads
+#ifdef __vita__
+enum { BILLOWS = 12, EMBERS = 6 };
+#else
+enum { BILLOWS = 24, EMBERS = 16 };
+#endif
+static int jet_quads(int which, float since, float strength, float q[][4][2], float uv[][4][2], uint32_t col[][4])
+{
+    static const float heat[6][3] = {{1, 0.86f, 0.55f}, {1, 0.64f, 0.22f}, {1, 0.42f, 0.09f}, {0.84f, 0.23f, 0.04f}, {0.42f, 0.09f, 0.03f}, {0.12f, 0.03f, 0.02f}};
+    static const float corner[4][2] = {{-1, 1}, {1, 1}, {1, -1}, {-1, -1}};
+    int n = 0;
+    for (int i = 0; i < BILLOWS + EMBERS; i++) {
+        uint32_t h = (uint32_t)(i + 1) * 2654435761u ^ (uint32_t)(which * 7 + 3) * 40503u ^ (uint32_t)(int64_t)(G.pyro_t * 60) * 2246822519u;
+        h = (h ^ h >> 15) * 1274126177u;
+        const float r1 = (h & 255) / 255.0f, r2 = (h >> 8 & 255) / 255.0f, r3 = (h >> 16 & 255) / 255.0f, r4 = (h >> 24) / 255.0f;
+        float at[2], cs, sn, u0, v0, du, dv;
+        uint32_t c;
+        if (i < BILLOWS) {
+            const float born = (float)i / BILLOWS * 0.55f, life = 0.42f + 0.34f * r1, age = since - born;
+            if (age < 0 || age > life)
+                continue;
+            const float k = age / life, rad = (0.16f + 0.62f * powf(k, 0.75f)) * (0.8f + 0.4f * r4), turn = r4 * 6.28f + (r2 - 0.5f) * 5 * age;
+            at[0] = (0.10f + 0.75f * age) * (r3 - 0.5f);
+            at[1] = 0.12f + (10.5f + 3 * r2) / 3.4f * (1 - expf(-3.4f * age)) + at[0] * 0.2f;
+            cs = cosf(turn) * rad, sn = sinf(turn) * rad;
+            const float t = k * 5, w = t - floorf(t);
+            const int e = t >= 5 ? 4 : (int)t;
+            float m[3];
+            for (int d = 0; d < 3; d++)
+                m[d] = 255 * (heat[e][d] + (heat[e + 1][d] - heat[e][d]) * w);
+            c = RGBA((int)m[0], (int)m[1], (int)m[2], (int)(255 * (1 - k) * (k < 0.06f ? k / 0.06f : 1) * 0.62f * strength));
+            u0 = (h >> 5 & 1) * 0.5f, v0 = (h >> 13 & 1) * 0.5f, du = dv = 0.5f;
+        } else {
+            const float age = since - 0.05f - r1 * 0.4f, life = 0.7f + 0.8f * r4, k = age / life;
+            at[0] = (0.5f + 1.3f * r2) * age * (2 * r3 - 1), at[1] = 0.15f + (7.5f + 2.5f * r4) * age - 4.9f * age * age;
+            if (age < 0 || age > life || at[1] < 0.1f)
+                continue;
+            cs = 0.022f + 0.016f * r2, sn = 0;
+            c = RGBA(255, (int)(220 - 130 * k), (int)(130 - 110 * k), (int)(255 * (1 - k) * strength));
+            u0 = v0 = 0.5f - fire_dot, du = dv = 2 * fire_dot;
+        }
+        for (int j = 0; j < 4; j++) {
+            const float x = corner[j][0], y = corner[j][1];
+            q[n][j][0] = at[0] + x * cs - y * sn, q[n][j][1] = at[1] + x * sn + y * (i < BILLOWS ? cs : cs * 1.7f);
+            uv[n][j][0] = u0 + (x * 0.5f + 0.5f) * du, uv[n][j][1] = v0 + (0.5f - y * 0.5f) * dv;
+            col[n][j] = c;
+        }
+        n++;
+    }
+    return n;
+}
+
+// in the venue, in the stage's own depth: whoever stands in front of it covers it
+static void draw_jet(const float at[3], int which, float since)
+{
+    float x0, y0, ppm0, f[BILLOWS + EMBERS][4][2], uv[BILLOWS + EMBERS][4][2], q[BILLOWS + EMBERS][4][3], right[3], up[3], back[3];
+    uint32_t col[BILLOWS + EMBERS][4];
+    // (right by the lens it's a wall of orange over the picture: gone by then)
+    if (!fx_at(at, &x0, &y0, &ppm0) || ppm0 >= 640)
+        return;
+    const int n = jet_quads(which, since, ppm0 < 330 ? 1 : (640 - ppm0) / 310, f, uv, col);
+    band3d_cam_axes(&fx_cam, right, up, back);
+    for (int i = 0; i < n; i++)
+        for (int j = 0; j < 4; j++)
+            for (int d = 0; d < 3; d++)         // (up is up: seen from above, it still stands)
+                q[i][j][d] = at[d] + right[d] * f[i][j][0] + (d == 1 ? f[i][j][1] : 0);
+    if (n)
+        band3d_quads(&fx_cam, fire_tex, (const float (*)[3])q, (const float (*)[2])uv, (const uint32_t *)col, n);
+}
+
+// and on a picture of a stage
+static void draw_jet_flat(float x, float y, float ppm, int which, float since)
+{
+    float f[BILLOWS + EMBERS][4][2], uv[BILLOWS + EMBERS][4][2];
+    uint32_t col[BILLOWS + EMBERS][4];
+    const int n = jet_quads(which, since, 1, f, uv, col);
+    gfx_tex(fire_tex);
+    for (int i = 0; i < n; i++) {
+        float p[4][3];
+        for (int j = 0; j < 4; j++)
+            p[j][0] = x + f[i][j][0] * ppm, p[j][1] = y - f[i][j][1] * ppm, p[j][2] = 0;
+        gfx_quad(p, uv[i], col[i]);
+    }
+}
+
 static void draw_fx3d(void)
 {
     if (!G.venue3d || !fx_cam_ok || cfg.light_fx)
         return;
+    if (!fire_tex)
+        fire_make();
     const float * mk[4];
     for (int r = 0; r < 4; r++)
         mk[r] = venue3d_mark(G.venue3d, r);
@@ -4384,7 +4543,8 @@ static void draw_fx3d(void)
                     float x, y, ppm;
                     if (!fx_at(p, &x, &y, &ppm))
                         continue;
-                    float a = (1 - phase * phase) * G.fountain, sz = fminf(fmaxf(1.2f, 0.018f * ppm), 7);
+                    // (by the lens they're long streaks across the picture, rain more than sparks: gone by then)
+                    float a = (1 - phase * phase) * G.fountain * (ppm < 280 ? 1 : ppm > 620 ? 0 : (620 - ppm) / 340), sz = fminf(fmaxf(1.2f, 0.018f * ppm), 7);
                     if (!old_fx()) {
                         // a sparkler's spark is a streak, white hot as it leaves and gold as it cools (round dots a hand
                         // apart, they read as beads falling, not as fire)
@@ -4438,22 +4598,26 @@ static void draw_fx3d(void)
             float a = 0.45f * (1 - k) * fminf(1, (float)(since - 0.25) / 0.4f);
             gfx_sprite(haze, x - w / 2, y - h / 2, w, h, with_alpha(col3(G.stage_col, 1), a));
         }
-        const float length = 0.9f;
-        if (since < length) {
-            const Sprite * flame = atlas_get(res.game, "flame");
-            int frame = (int)(since / length * 16);
-            float u0 = (frame % 4) * 0.25f, v0 = (frame / 4) * 0.25f;
+        if (since < 2.2) {
+            // the heat lights the floor round each jet
+            const float glow = pyro_light();
             gfx_blend(BLEND_ADD);
-            for (int j = 0; j < 4; j++) {
+            for (int j = 0; j < 4 && glow > 0; j++) {
                 float x, y, ppm;
-                bool seen = fx_at(jet[j], &x, &y, &ppm);
-                if (!seen)
+                if (!fx_at(jet[j], &x, &y, &ppm))
                     continue;
-                float w = 1.1f * ppm, h = 3.2f * ppm;
-                gfx_sprite_uv(flame, x - w / 2, y - h, w, h, u0, v0, u0 + 0.25f, v0 + 0.25f, RGBA(255, 170, 80, 255));
-                gfx_sprite_uv(flame, x - w * 0.35f, y - h * 0.8f, w * 0.7f, h * 0.8f, u0, v0, u0 + 0.25f, v0 + 0.25f, RGBA(255, 230, 170, 255));
-                // the heat lights the floor round the jet
-                gfx_sprite(dot, x - w * 1.5f, y - w * 0.4f, w * 3, w * 0.8f, with_alpha(RGBA(255, 150, 60, 255), 0.5f * (1 - (float)since / length)));
+                float w = 1.6f * ppm;
+                gfx_sprite(dot, x - w, y - w * 0.28f, w * 2, w * 0.56f, with_alpha(RGBA(255, 150, 60, 255), 0.5f * glow));
+            }
+            if (fire_tex) {
+                gfx_flush();
+                band3d_begin(false);
+                band3d_quads_glow(true);
+                for (int j = 0; j < 4; j++)
+                    draw_jet(jet[j], j, (float)since);
+                band3d_quads_glow(false);
+                band3d_end();
+                gfx_2d();
             }
             gfx_blend(BLEND_ALPHA);
         }
@@ -4732,8 +4896,11 @@ static void draw_cine_back(double beat, float pulse)
                 amb[i] *= ak, lit[i] = lk;
             // a Star Power strike's light thrown over the room
             static const float bolt[3] = {0.30f, 0.42f, 0.75f};
+            // and the jets', warm, over everything near them
+            static const float fire[3] = {0.46f, 0.21f, 0.06f};
+            const float burn = pyro_light() * 0.75f;
             for (int i = 0; i < 3; i++)
-                amb[i] += bolt[i] * G.tesla_flash * 0.6f;
+                amb[i] += bolt[i] * G.tesla_flash * 0.6f + fire[i] * burn;
             venue3d_ambient(amb);
         } else {
             static const float none[3] = {0, 0, 0};
@@ -7284,13 +7451,14 @@ static void draw_band(double beat)
 #else
                 const float flat_off = 1;
 #endif
+                const float burn = pyro_light();       // (the jets' fire, from the stage's front: up from below)
                 for (int c = 0; c < 3; c++) {
                     // (World Tour: the band bright against its dark room; the show's colour on them 0.16 -> 0.26, the
                     // light from below 0.6 -> 0.68: "on stage lighting too weak")
                     // (a touch warm, as a stage's tungsten key is: under the show's colour faces read grey, not skin)
                     static const float warm[3] = {0.04f, 0.01f, -0.04f};
-                    d3.top[c] = (night ? 1.04f : 1.14f) + warm[c] * flat_off + edge[c] * (stage_lit ? 0.12f : 0.26f) * show + G.tesla_flash * (c == 2 ? 0.5f : 0.3f);
-                    d3.bot[c] = (night ? 0.68f : 0.94f) + G.tesla_flash * (c == 2 ? 0.3f : 0.15f);
+                    d3.top[c] = (night ? 1.04f : 1.14f) + warm[c] * flat_off + edge[c] * (stage_lit ? 0.12f : 0.26f) * show + G.tesla_flash * (c == 2 ? 0.5f : 0.3f) + burn * (c == 0 ? 0.30f : c == 1 ? 0.13f : 0.03f);
+                    d3.bot[c] = (night ? 0.68f : 0.94f) + G.tesla_flash * (c == 2 ? 0.3f : 0.15f) + burn * (c == 0 ? 0.62f : c == 1 ? 0.27f : 0.07f);
                     d3.rim[c] = G.sp_active ? 0.35f + 0.65f * edge[c] * 0.3f : edge[c];
                 }
                 // World Tour's stage: the side away from the key well down (a face half in shadow) and a shine on

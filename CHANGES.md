@@ -2,6 +2,15 @@
 
 Every change to the standalone game and to the port workspace is listed here, newest first.
 
+## 2026-12-23 — Real fire, and soft shadows in the venues
+- **The jets** (a chorus, Star Power, a hundred notes) are fire now: billows thrown up from the nozzle that slow, swell and cool from white to a dull red,
+  embers over the top, in the stage's own depth, and their light on the band, the floor and the walls. They were the hit flames' 64-pixel cartoon
+  flame stretched to three metres. The pictures are made by the game itself (game.c fire_make, jet_quads). The pictured stage has the same.
+- **Soft shadows** in the corners, under the amps, where a stage stands on its floor: how open every place is, worked out from the venue's shape by our own
+  rays (tools/venue_shade.sh, assets/venue_shade/), with the floors about the band cut finer to hold them. Not World Tour's light maps, which are its
+  art. Not on the Vita: a fifth more vertices. The browser's edition goes without them too.
+- Star Power's sparks fade by the lens, where they were streaks of rain across a close shot.
+
 ## 2026-12-23 — The venues are made of what World Tour made them of
 Every surface was solid, in its picture's bare colours and cut at the same alpha: the byte taken for its blending is how many constants its shader has.
 What the disc's materials say is now a table of numbers (src/venue_mats.inc, tools/venue_mats.py): 4,244 surfaces in 19 venues.

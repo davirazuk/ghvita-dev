@@ -87,6 +87,8 @@ if (VITA)
         COMMAND ${CMAKE_COMMAND} -E copy "${UPDATER_VPK_OUT}" GHVitaUpdater.vpk)
     # everything in assets/ goes in the package under assets/
     file(GLOB_RECURSE ASSET_FILES RELATIVE ${CMAKE_SOURCE_DIR} CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/assets/*)
+    # (the venues' soft shadows: the Vita draws them without, a fifth fewer vertices)
+    list(FILTER ASSET_FILES EXCLUDE REGEX "^assets/venue_shade/")
     set(VPK_FILES)
     foreach(f ${ASSET_FILES})
         list(APPEND VPK_FILES FILE ${CMAKE_SOURCE_DIR}/${f} ${f})
