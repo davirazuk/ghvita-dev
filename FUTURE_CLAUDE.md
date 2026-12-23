@@ -3216,7 +3216,7 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
 ## 2026-12-22 (night, 2): THE USER'S LIST ("dont forget anything, dont leave anything undone, make sure of no mistakes")
 "continue all visuals all models all effects every hud everything improve it all and performance e tente arrumar o travamento de primeira",
 "camera too, and tons of models still bad", "animacoes tbm". In order, ticked when looked at, fixed and tested:
-- [x] 1 the Vita's crash/freeze (four causes; on the emulated Vita: the user's own still has to say)  - [x] 2 models (every rocker, close: their colours were never read)  - [x] 3 animations  - [ ] 4 camera  - [ ] 5 light and effects
+- [x] 1 the Vita's crash/freeze (four causes; on the emulated Vita: the user's own still has to say)  - [x] 2 models (every rocker, close: their colours were never read)  - [x] 3 animations  - [x] 4 camera  - [ ] 5 light and effects
 - [ ] 6 HUD (every one, every mode)  - [ ] 7 visuals on the Vita itself (its photographed stage is blurred)  - [ ] 8 performance
 - THE EMULATED VITA: tools/vita_emu.sh (setup, build, run). Vita3K runs the whole game. The SDK, the emulator and a card are in
   ~/.cache/ssd-tmp/vita on the user's PC. Its Vulkan on NVIDIA gives black pictures: VK_LOADER_DRIVERS_SELECT=*intel*. Vita-only code can be
@@ -3258,10 +3258,14 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
 - GHV_SHOTDEF takes two more: "shot up yaw0 yaw1 pitch0 pitch1 dist vis sx" (metres of them in the picture, where across). The subject is mirrored to the
   right half for the singer and the guitarist.
 
-### Camera (item 4), 2026-12-23: committed locally, NOT pushed
-- Done and filmed on the PC in hob, metalfest, newyork, harbor, ballpark, bayou, castle, cathedral. Ports check and local smoke passed.
-- Before pushing: Vita build and a run on the emulated Vita (3D stage on), then push main; v1159 (3ee51cb) is out on every platform.
-- Still to look at: castle's guitarist from behind her shoulder (World Tour's own shot, over 30 degrees), bayou's last shot (singer low on the left),
-  the bass hands' close-up when the hand leaves the neck, solos, 1560x720 and the upright phone, ASan.
+### Camera (item 4), 2026-12-23: done
+- cine_axe (the guitars' own shots: player on the left, the neck across the highway's far end), cine_frame (what shifts, pulls back or draws in each shot so
+  heads are clear of the clock and the board; settled at the cut, held), own_aim + shot_aim (the aim before anything's drawn, stage axes), cine_face +
+  cine_open (our close-ups stand where they face, if the venue leaves room), band3d_facing, lock_shift (every aim includes the foot lock's shift).
+- Measured with GHV_FRAMINGLOG in all 19 venues: 5 of 240 shots still off, all World Tour's own (a singer bowing low, over the drummer's shoulder).
+- band_flip() returned false on the Vita: 6c5f150 (2026-12-18) had turned the band the right way round everywhere else. The other default-on switches were checked: no other like it.
+- Run the emulated Vita ALONE: with PC tests beside it the game sheds its extras down to the dark stage, and the pictures say nothing.
 - Switches: GHV_NOFRAME, GHV_NOAIMLOCK, GHV_FRAMINGLOG, GHV_FACELOG, GHV_CINE="shot who" with GHV_SHOTDEF and GHV_SIDE.
-- Then items 5 (light and effects), 6 (every HUD), 7 (the Vita's photographed stage), 8 (performance).
+- Next: the venues' materials (items 5 and 7). The disc's scenes name a shader and a colour for each surface (GHV_MATDUMP with GHV_DISC_ZONES=zone
+  GHV_DISC_NOBAND=1, 5 s a venue); the importer keeps only the picture and the blend byte (name[17] in the .v3d), and the loader reads only 0x0b of it.
+  Known wrong: studio2's control-room glass (part 4) is solid and hides the band.

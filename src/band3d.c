@@ -2561,7 +2561,7 @@ void band3d_near(float m)
 static bool band_flip(void)
 {
 #ifdef __vita__
-    return false;
+    return true;                // (it was left mirrored here alone: left-handed guitarists on the Vita)
 #else
     // World Tour's models drawn as they are, right-handed: the model's frame to the stage's was a mirror (z alone
     // turned), so every guitarist played left-handed and the kick drum's EVANS read backwards. x turned as well now

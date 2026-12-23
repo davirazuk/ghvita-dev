@@ -3,7 +3,7 @@
 Every change to the standalone game and to the port workspace is listed here, newest first.
 
 ## 2026-12-23 — The camera frames the band for this game's picture
-Filmed in eight venues (48 frames each), before and after:
+Filmed and measured in all nineteen venues (428 shots: heads cut, behind the clock or the notes, seen from behind), before and after:
 - **Aim.** The cameras aimed at, and kept the lens clear of, where a clip has the body, not where the floor's lock has shifted it (up to half a metre):
   hands out of their close-up, a singer's face on the picture's edge (band3d.c lock_shift, band3d_anchor). The aim is in the stage's axes and worked
   out before anything's drawn: whoever turned slid over the floor round it, and a cut's first frame stood by the last shot's aim (own_aim).
@@ -12,7 +12,9 @@ Filmed in eight venues (48 frames each), before and after:
 - **Framing** (cine_frame): heads kept in the picture and clear of the clock and the highway, the band in wide shots drawn in and above the board's end.
   Settled at each cut and held.
 - **Facing** (band3d_facing): our close-ups stand in front of whoever they're on, where the venue leaves room (cine_open); a shot from behind is told by
-  the hips, the clip's own turns included. A shot put in place of World Tour's holds till the next cut.
+  the hips, the clip's own turns included, and the same person is filmed from in front instead. A shot put in place of World Tour's holds till the next cut.
+- **The Vita's band was still mirrored**: every guitarist left-handed, the logos on the kits backwards. It was put right on the other platforms on
+  2026-12-18 (6c5f150) and left out on the Vita alone (band_flip).
 
 ## 2026-12-22 — The band moves like people: feet on the floor, no jumps from one move to the next
 Measured over four songs and twelve players, before and after with the same moves:

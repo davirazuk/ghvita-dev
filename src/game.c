@@ -3559,7 +3559,10 @@ static void cine_direct(double beat, bool solo)
                 // behind the kit are World Tour's own on purpose
                 if (on >= 1 && !inside && G.live_t[on] > G.t - 2) {
                     float y = G.live_yaw[on], l = sqrtf(dx * dx + dz * dz);
-                    if (l > 1e-3f && l < 5 && (-dx * sinf(y) - dz * cosf(y)) / l < -0.05f)
+                    // (close by the lens, or by its zoom: castle's guitarist from behind her shoulder, from 6 m)
+                    const float tall = 1.8f * SCREEN_W / (2 * (l > 0.1f ? l : 0.1f) * tanf(fmaxf(G.wtv.a.hfov, 2) * 0.5f * 3.14159265f / 180));
+                    // (a singer's profile is a good shot; whoever plays a guitar has it hidden from there)
+                    if (l > 1e-3f && (l < 5 || tall > 330) && (-dx * sinf(y) - dz * cosf(y)) / l < (on >= 2 ? 0.2f : -0.05f))
                         behind = true;
                 }
 #ifndef __vita__
@@ -3588,14 +3591,18 @@ static void cine_direct(double beat, bool solo)
                 who = held_who;
             } else if (behind) {
                 // turned away (a moment turned them to the drummer, or to where World Tour's camera stood in its own
-                // song): another of the band, facing us, instead of their back
-                who = on == 1 ? 2 : 1;
-                if (!G.band[who] || !G.band3d[who])
-                    who = on == 2 ? 3 : 2;
+                // song): them from in front, if there's room to stand there, else another of the band who faces us
+                const float f = remainderf(G.live_yaw[on], 6.2831853f);
+                who = on;
+                if (fabsf(f) > 1.9f || !cine_open_at(on, f < -1.4f ? -1.4f : f > 1.4f ? 1.4f : f)) {
+                    who = on == 1 ? 2 : 1;
+                    if (!G.band[who] || !G.band3d[who])
+                        who = on == 2 ? 3 : 2;
+                }
                 shot = who == 1 ? CS_FACE : CS_NECK;
 #ifndef __vita__
                 if (now != was)
-                    plat_log("cine: World Tour's shot (note %d) sees %d from behind: a close-up of %d", G.wtv.note, on, who);
+                    plat_log("cine: World Tour's shot (note %d) sees %d from behind: our close-up of %d", G.wtv.note, on, who);
 #endif
             } else if (inside) {
                 shot = on == 0 ? CS_DRUMS : on == 1 ? CS_FACE : CS_NECK;
@@ -3973,9 +3980,10 @@ static CineCam cine_cam_raw(double beat)
     if (plat_below() > 0 && !G.vocal) {
         // held upright only the picture's middle is on the screen: everyone framed in it, the whole band pulled back
         // till it fits across
-        sx = 0.5f;
-        if (G.cine_shot == CS_LINE)
-            c.ppm /= 1.35f;
+        // (a guitarist a little to the right: the rock meter's over the left corner, on their face)
+        sx = G.cine_who >= 2 && G.cine_shot != CS_LINE && G.cine_shot != CS_FRET ? 0.58f : 0.5f;
+        if (G.cine_shot == CS_LINE || (G.cine_who >= 2 && G.cine_shot != CS_FRET))
+            c.ppm /= 1.35f;             // (a guitarist's face with the guitar, too)
     }
     float kick = cfg.flashes < 2 ? G.kick : 0;
     c.cx = SCREEN_W * sx + sinf(t * 0.83f) * 3 + sinf(t * 61) * 7 * kick;
@@ -4045,9 +4053,10 @@ static void cine_frame(CineCam * c, double key)
         float dx = 0, dy = 0, s = 1;
         if (big >= 0) {
             // one of them, close: the head in the picture, clear of the clock and the board
-            const float face = 0.13f * p[big].ppm, span = p[big].hy - p[big].ty;
+            // (what has to be in it: whoever plays a guitar down to the hips, the hands and the guitar; a singer's face)
+            const float face = 0.13f * p[big].ppm, span = big >= 2 ? p[big].hy - p[big].ty : 0.45f * p[big].ppm;
             const float need = top - p[big].ty;
-            if (need > 60 && span > 1) {
+            if (need > (!cut && G.fr.s < 0.97f ? 15 : 60) && span > 1) {
                 // a body without its head: far enough back for the head, the hands and the guitar at once above the board
                 s = (board + 60 - top) / span;
                 s = s > 1 ? 1 : s < 0.5f ? 0.5f : s;
@@ -4058,7 +4067,9 @@ static void cine_frame(CineCam * c, double key)
             else if (fy + face * s > board + 20 && fx > 330 && fx < 630)
                 dy = -fminf(fy + face * s - board - 20, ty - top);      // (a face behind the notes: up, as far as there's room)
             const float side = fminf(face * s, 90) + 12, hi = fy + dy - face * s < 124 ? right : SCREEN_W - 60;
-            if (fx > hi - side)
+            if (fy + dy > board + 20 && fx > 330 && fx < 630)
+                dx = fx < 480 ? 330 - side * 0.5f - fx : 630 + side * 0.5f - fx;        // (no room left over it: beside the board)
+            else if (fx > hi - side)
                 dx = hi - side - fx;
             else if (fx < 60 + side)
                 dx = 60 + side - fx;
@@ -4105,8 +4116,21 @@ static void cine_frame(CineCam * c, double key)
         if (log < 0)
             log = getenv("GHV_FRAMINGLOG") != NULL;
         if (log)
-            fprintf(stderr, "framing t%.2f shot %d who %d big %d%s: %.0f %.0f x%.2f, at %.0f %.0f x%.2f\n", G.t, G.cine_shot,
-                    G.cine_who, big, cut ? " cut" : G.fr.go ? " go" : "", dx, dy, s, G.fr.dx, G.fr.dy, G.fr.s);
+{
+            // (where that leaves them: the head of whoever it's of, its size, and how much they face the lens; or how many
+            // are in the stage's picture)
+            float hx = 0, hy = 0, ty = 0, front = 1;
+            int seen = 0;
+            for (int r = 0; r < 4; r++) {
+                float x = c->cx + G.fr.dx + (p[r].x - c->cx) * G.fr.s, y = c->cy + G.fr.dy + (p[r].y - c->cy) * G.fr.s;
+                seen += p[r].on && x > 0 && x < SCREEN_W && y > 0 && y < SCREEN_H && !(y > board && x > 330 && x < 630);
+                if (r == big)
+                    hx = x, hy = y, ty = c->cy + G.fr.dy + (p[r].ty - c->cy) * G.fr.s, front = cosf(c->yaw - G.live_yaw[r]);
+            }
+            fprintf(stderr, "framing t%.2f shot %d who %d big %d%s: %.0f %.0f x%.2f, at %.0f %.0f x%.2f; note %d head %.0f %.0f top %.0f front %.2f seen %d\n",
+                    G.t, G.cine_shot, G.cine_who, big, cut ? " cut" : G.fr.go ? " go" : "", dx, dy, s, G.fr.dx, G.fr.dy, G.fr.s,
+                    G.wtv_ok && ours == false ? G.wtv.note : -1, hx, hy, ty, front, seen);
+        }
 #endif
     }
     c->cx += G.fr.dx;
