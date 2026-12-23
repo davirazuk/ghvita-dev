@@ -58,6 +58,7 @@ void gfx_mesh(Tex * t, const float * xyz, const float * uv, int uv_stride, const
 void gfx_mesh_xf(const float mv[16], Tex * t, const float * xyz, const float * uv, int uv_stride, const uint32_t * col,
                  const uint16_t * idx, int n);
 void gfx_mesh_state(bool depth_write, float alpha_ref);
+void gfx_mesh_opaque(bool on);                 // what's drawn next covers what's behind it: no cut, no blending
 void gfx_mesh_depth(bool test);
 void gfx_mesh_cull(int which);    // 0 both sides, 1 leave out clockwise faces, 2 anticlockwise
 void gfx_mesh_end(void);

@@ -2,6 +2,18 @@
 
 Every change to the standalone game and to the port workspace is listed here, newest first.
 
+## 2026-12-23 — The venues are made of what World Tour made them of
+Every surface was solid, in its picture's bare colours and cut at the same alpha: the byte taken for its blending is how many constants its shader has.
+What the disc's materials say is now a table of numbers (src/venue_mats.inc, tools/venue_mats.py): 4,244 surfaces in 19 venues.
+- **Colour and light.** Each surface has its material's colour and how light its light map is, all together (one value a colour: no picture was added). The
+  room's ambient light takes the surface's colour too, instead of greying everything alike. A venue is as bright as it was, all together; no pale surface
+  is a blank white shape any more (castle's floor, harbor's lanterns).
+- **Glass and glow.** What's seen through is, from the farthest to the nearest, and what adds its light does: the studio's control-room window was a grey
+  wall in front of the band in three shots a minute. Lamps' flares face the lens. The big screen no longer blooms into a white hole (scifi).
+- **Movement.** 173 of them move as World Tour has them: castle's banners in the wind, harbor's flags, the hotel's water, New York's signs, the frathouse's
+  fan, candle smoke. They stood still.
+- Four surfaces in five aren't cut at all, so the Vita's GPU draws only what's in front of them. (Emulated Vita: 60 fps in harbor, extras all on.)
+
 ## 2026-12-23 — The camera frames the band for this game's picture
 Filmed and measured in all nineteen venues (428 shots: heads cut, behind the clock or the notes, seen from behind), before and after:
 - **Aim.** The cameras aimed at, and kept the lens clear of, where a clip has the body, not where the floor's lock has shifted it (up to half a metre):

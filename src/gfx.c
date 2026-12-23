@@ -2285,6 +2285,19 @@ void gfx_mesh_state(bool depth_write, float alpha_ref)
     glAlphaFunc(GL_GREATER, alpha_ref);
 }
 
+// Nothing seen through them: no cut by the picture's alpha and no blending (a tile renderer's GPU, the Vita's, then draws
+// only what's in front; a cut keeps it from knowing). Off again before anything else is drawn
+void gfx_mesh_opaque(bool on)
+{
+    if (on) {
+        glDisable(GL_ALPHA_TEST);
+        glDisable(GL_BLEND);
+    } else {
+        glEnable(GL_ALPHA_TEST);
+        glEnable(GL_BLEND);
+    }
+}
+
 // whether the meshes drawn next are tested against the depth buffer
 void gfx_mesh_depth(bool test)
 {

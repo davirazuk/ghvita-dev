@@ -3266,6 +3266,14 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
 - band_flip() returned false on the Vita: 6c5f150 (2026-12-18) had turned the band the right way round everywhere else. The other default-on switches were checked: no other like it.
 - Run the emulated Vita ALONE: with PC tests beside it the game sheds its extras down to the dark stage, and the pictures say nothing.
 - Switches: GHV_NOFRAME, GHV_NOAIMLOCK, GHV_FRAMINGLOG, GHV_FACELOG, GHV_CINE="shot who" with GHV_SHOTDEF and GHV_SIDE.
-- Next: the venues' materials (items 5 and 7). The disc's scenes name a shader and a colour for each surface (GHV_MATDUMP with GHV_DISC_ZONES=zone
-  GHV_DISC_NOBAND=1, 5 s a venue); the importer keeps only the picture and the blend byte (name[17] in the .v3d), and the loader reads only 0x0b of it.
-  Known wrong: studio2's control-room glass (part 4) is solid and hides the band.
+
+### The venues' materials (item 5, first half), 2026-12-23: done
+- src/venue_mats.inc from tools/venue_mats.py (its head says what each word of a material is). VMat a part, in the importer's own order: the same table does
+  for a venue a device imported itself. The dump needs `partlm` lines (a light map's mean over a part), which only a private copy of src/disc.c prints:
+  ~/.cache/ssd-tmp/wt/src2/disc.c (ghvdisc2; vm.py and vz2/ beside it). Re-run only if a venue is baked again.
+- THE LIGHT MAPS THEMSELVES ARE THE DISC'S ART: never add them, nor a value a vertex sampled from them. A mean a surface is the line drawn.
+- band3d.c: V3Part.mat / .move / .amb, venue_sway (cloth, banners, cards facing the lens), venue_fx_uv (runs), the passes P_SOLID/P_CUT/P_SEEN/P_GLOW,
+  gfx_mesh_opaque. mat_pow 0.55 = how far surfaces stand apart; 0.5 the darkest, 0.6 / the picture's own lightness the lightest.
+- Not done: the second and third pictures of 230 surfaces (Pass1/Pass2: decals laid over by a mask) aren't in the pack, nor the masks of the running ones.
+- Tests: GHV_NOVMAT=1 as before, GHV_VPOW=x; before/after sheets by the scratch kit's vab.sh. Films: ~8 s a venue.
+- Next: our own soft shadows (ambient occlusion worked out from the geometry, not the disc's), then items 6, 7, 8.

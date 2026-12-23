@@ -7800,10 +7800,35 @@ typedef struct {
     uint8_t l[4];
 } V3Vert;
 
+// World Tour's own materials for them, by the order of their parts (tools/venue_mats.py)
+typedef struct {
+    uint8_t r, g, b, a;         // the colour its picture is multiplied by (its square root, 128 is 1) and its opacity (255)
+    uint8_t ref, mode, order;   // the alpha it's cut at (0 not cut); 0 solid, 1 its light added, 2 blended, + 4 lit by the
+                                // room; when it's drawn
+    uint8_t white;              // how light its picture is, all together
+} VMat;
+typedef struct {
+    const char * zone;
+    int n;
+    float mean;                 // how bright its lit surfaces are, all together
+    const VMat * of;            // each part's material
+} VMZone;
+typedef struct {
+    uint8_t zone;
+    uint16_t part;
+    uint8_t kind;               // 1 its picture runs or turns, 2 it sways, 3 a banner in the wind, 4 a card facing the lens
+    float k[23];
+} VMove;
+#include "venue_mats.inc"
+
 typedef struct {
     Tex * tex;
     int vc, tc;
     float * xyz, * uv;
+    const VMat * mat;           // World Tour's material (NULL: a venue the table doesn't know)
+    uint8_t * amb;              // how much of the room's ambient light each vertex takes (its surface's colour; 128 all of it)
+    const VMove * move;
+    float * xyz0;               // (what sways: where it hangs at rest)
     uint8_t * light;            // its own light, red green blue (grey where the file has one level)
     uint32_t * col;
     uint16_t * idx;
@@ -7858,6 +7883,8 @@ void venue3d_free(Venue3D * v)
         free(v->parts[i].xyz);
         free(v->parts[i].uv);
         free(v->parts[i].uv0);
+        free(v->parts[i].xyz0);
+        free(v->parts[i].amb);
         free(v->parts[i].runs);
         free(v->parts[i].light);
         free(v->parts[i].col);
@@ -7964,6 +7991,21 @@ Venue3D * venue3d_load(const char * zone)
         ok = v->parts != NULL;
         v->nparts = ok ? np : 0;
     }
+    const VMZone * vz = NULL;
+    for (size_t z = 0; z < sizeof(vmat_zones) / sizeof(vmat_zones[0]); z++)
+        if (strcmp(vmat_zones[z].zone, zone) == 0 && vmat_zones[z].n == np)
+            vz = &vmat_zones[z];
+#ifndef __vita__
+    if (getenv("GHV_NOVMAT"))
+        vz = NULL;                      // tests: every surface solid, in its picture's bare colours, as before
+#endif
+    // World Tour's surfaces differ thirty times in how light they are, under lights as strong: here a venue is as light as it
+    // was, all together, and they stand apart by this power of that
+    float mat_pow = 0.55f;
+#ifndef __vita__
+    if (getenv("GHV_VPOW"))
+        mat_pow = (float)atof(getenv("GHV_VPOW"));
+#endif
     for (int i = 0; ok && i < np; i++) {
         V3Part * p = &v->parts[i];
         if (at + 44 > size) {
@@ -7986,6 +8028,16 @@ Venue3D * venue3d_load(const char * zone)
         if (p->fx == 3)
             plat_log("venue3d: part %d is the jumbotron (%d triangles)", i, p->tc);
         p->frame = -1;
+        if (vz && p->fx != 3 && p->fx != 4) {
+            p->mat = &vz->of[i];
+            // (fire stays added on: its flames' noise is its shader's, and blended they're brown cards)
+            const int mode = p->mat->mode & 3;
+            p->glow = mode == 1 || p->fx == 2;
+            p->alpha = p->glow || mode != 2 ? 0 : p->mat->a ? p->mat->a : 1;
+            for (size_t m = 0; m < sizeof(vmat_moves) / sizeof(vmat_moves[0]); m++)
+                if (&vmat_zones[vmat_moves[m].zone] == vz && vmat_moves[m].part == i)
+                    p->move = &vmat_moves[m];
+        }
         tex[16] = tex[17] = tex[18] = tex[19] = tex[20] = tex[21] = tex[22] = 0;
         int32_t c[3];
         memcpy(c, d + at + 32, 12);
@@ -8006,6 +8058,26 @@ Venue3D * venue3d_load(const char * zone)
             ok = false;
             break;
         }
+        // its material's colour: what's lit by the room set against the venue's own middle, what isn't as it says
+        float mc[3] = {1, 1, 1};
+        if (p->mat) {
+            float lum = 0;
+            for (int c = 0; c < 3; c++) {
+                float x = (&p->mat->r)[c] / 128.0f;
+                mc[c] = x * x;
+                lum += mc[c] / 3;
+            }
+            if (p->mat->mode & 4) {
+                // (nor so light that a pale picture's a blank white shape: castle's floor, a third of some shots)
+                const float n = fmaxf(lum, 0.02f) / fmaxf(vz->mean, 0.02f), most = fminf(2.0f, 0.6f * 255 / fmaxf(p->mat->white, 25));
+                const float to = fminf(fmaxf(powf(n, mat_pow), 0.5f), most);     // (nor left in the dark)
+                for (int c = 0; c < 3; c++)
+                    mc[c] *= to / fmaxf(lum, 0.02f);
+            }
+            p->amb = malloc((size_t)p->vc);
+            if (p->amb)
+                memset(p->amb, (int)fminf(255, (mc[0] + mc[1] + mc[2]) / 3 * 128), (size_t)p->vc);
+        }
         const V3Vert * src = (const V3Vert *)(d + at);
         for (int k = 0; k < p->vc; k++) {
             V3Vert one;
@@ -8021,8 +8093,34 @@ Venue3D * venue3d_load(const char * zone)
             // one level (the game's own venues), or the disc's own colour after it (World Tour's baked light)
             bool rgb = one.l[1] | one.l[2] | one.l[3];
             v->disc = v->disc || rgb;
-            for (int c = 0; c < 3; c++)
-                p->light[k * 3 + c] = rgb ? one.l[1 + c] : one.l[0];
+            float dim = 1;
+            if (p->mat && p->glow && !(p->mat->mode & 4)) {
+                // (what lights itself: its own colour, without the dark the importer put over the room with the distance
+                // from the band - src/disc.c, DIM_BASE and DIM_BAND)
+                float d2 = 0;
+                for (int a = 0; a < 3; a++) {
+                    const float x = one.p[a] - (v->marks[0][a] + v->marks[1][a] + v->marks[2][a] + v->marks[3][a]) / 4;
+                    d2 += x * x;
+                }
+                d2 /= 13.0f * 13.0f;
+                dim = 0.12f + 0.22f / (1 + d2 * d2);
+            }
+            for (int c = 0; c < 3; c++) {
+                float l = fminf((rgb ? one.l[1 + c] : one.l[0]) / dim, dim < 1 ? 255 : 1e9f) * mc[c];
+                p->light[k * 3 + c] = l > 255 ? 255 : (uint8_t)l;
+            }
+        }
+        if (p->move && p->move->kind > 1) {
+            // (the box it sways in)
+            const float * k = p->move->k;
+            const float far = p->move->kind == 2 ? fabsf(k[2]) + fabsf(k[5]) + fabsf(k[6]) :
+                              p->move->kind == 3 ? fabsf(k[7]) + fabsf(k[16]) + 0.1f :
+                              fmaxf(p->hi[0] - p->lo[0], fmaxf(p->hi[1] - p->lo[1], p->hi[2] - p->lo[2]));
+            for (int a = 0; a < 3; a++)
+                p->lo[a] -= far, p->hi[a] += far;
+            p->xyz0 = malloc((size_t)p->vc * 12);
+            if (p->xyz0)
+                memcpy(p->xyz0, p->xyz, (size_t)p->vc * 12);
         }
         memcpy(p->idx, d + at + vb, ib);
         for (int k = 0; k < p->tc * 3; k++)
@@ -8039,7 +8137,7 @@ Venue3D * venue3d_load(const char * zone)
         // castle's stage floor: its picture is all but white (245 of 255; no other venue has a big one like it), and under the
         // doubled light the whole stage was one blank white shape, a third of the picture in some shots. Lit less, its
         // stones and the lamps' colours show
-        float pale = strncmp(tex, "91badf69", 8) == 0 ? 0.55f : 1;
+        float pale = !p->mat && strncmp(tex, "91badf69", 8) == 0 ? 0.55f : 1;     // (its material's own colour says so)
 #ifndef __vita__
         if (getenv("GHV_PALE") && pale < 1)
             pale = (float)atof(getenv("GHV_PALE"));         // tests (1: as before)
@@ -8054,7 +8152,7 @@ Venue3D * venue3d_load(const char * zone)
                 p->tex = confetti_tex();
             memset(p->light, 105, (size_t)p->vc * 3);
         } else if (tex[0]) {
-            int flags = TEX_MIPMAP | (c[2] ? TEX_REPEAT : 0) | TEX_COMPRESS;
+            int flags = TEX_MIPMAP | (c[2] || (p->move && p->move->kind == 1) ? TEX_REPEAT : 0) | TEX_COMPRESS;
             long blob = 8 + (long)tn * 36;
             for (int k = 0; k < tn && !p->tex; k++) {
                 uint32_t len;
@@ -8176,7 +8274,7 @@ static void venue_merge(Venue3D * v)
             continue;
         used[i] = true;
         V3Part * a = &v->parts[i];
-        bool solo = a->fx || a->glow || a->alpha;
+        bool solo = a->fx || a->glow || a->alpha || a->move;
         int grp[1024], ng = 0, vc = a->vc, tc = a->tc;
         float lo[3], hi[3];
         memcpy(lo, a->lo, 12);
@@ -8184,7 +8282,8 @@ static void venue_merge(Venue3D * v)
         grp[ng++] = i;
         for (int j = i + 1; !solo && j < v->nparts; j++) {
             V3Part * b = &v->parts[j];
-            if (used[j] || b->fx || b->glow || b->alpha || b->tex != a->tex || b->one_sided != a->one_sided || vc + b->vc > 65535)
+            if (used[j] || b->fx || b->glow || b->alpha || b->move || b->tex != a->tex || b->one_sided != a->one_sided || vc + b->vc > 65535 ||
+                !a->mat != !b->mat || (a->mat && a->mat->ref != b->mat->ref) || !a->amb != !b->amb)
                 continue;
             float l2[3], h2[3];
             bool near = true;
@@ -8214,7 +8313,9 @@ static void venue_merge(Venue3D * v)
         m.light = malloc((size_t)vc * 3);
         m.col = malloc((size_t)vc * 4);
         m.idx = malloc((size_t)tc * 6);
+        m.amb = a->amb ? malloc((size_t)vc) : NULL;
         if (!m.xyz || !m.uv || !m.light || !m.col || !m.idx) {
+            free(m.amb);
             free(m.xyz);
             free(m.uv);
             free(m.light);
@@ -8233,6 +8334,11 @@ static void venue_merge(Venue3D * v)
             memcpy(m.uv + vo * 2, b->uv, (size_t)b->vc * 8);
             memcpy(m.light + vo * 3, b->light, (size_t)b->vc * 3);
             memcpy(m.col + vo, b->col, (size_t)b->vc * 4);
+            if (m.amb && b->amb)
+                memcpy(m.amb + vo, b->amb, (size_t)b->vc);
+            else if (m.amb)
+                memset(m.amb + vo, 128, (size_t)b->vc);
+            free(b->amb);
             for (int k = 0; k < b->tc * 3; k++)
                 m.idx[to * 3 + k] = (uint16_t)(b->idx[k] + vo);
             vo += b->vc;
@@ -8316,16 +8422,99 @@ bool venue3d_has_feed(const Venue3D * v)
     return false;
 }
 
+// World Tour's own movements, as its vertex programs work them out (Wibble: a picture running, swinging or turning; Wibble_Pos:
+// a cloth's free end swaying; Wibble_Pos_Advanced: a banner, two waves along it from where it's held). True: its places moved
+static bool venue_sway(V3Part * p, const float right[3], const float up[3])
+{
+    if (!p->move || p->move->kind < 2 || !p->xyz0)
+        return false;
+    if (p->move->kind == 4) {
+        // cards (a lamp's flare, a sign): each turned about its middle to face the lens, its own up the picture's
+        for (int q = 0; q + 3 < p->vc; q += 4) {
+            const float * a = p->xyz0 + q * 3;
+            float m[3], w[3], lo = 1e9f;
+            int low = 0, high = 0;
+            for (int c = 0; c < 3; c++)
+                m[c] = (a[c] + a[3 + c] + a[6 + c] + a[9 + c]) * 0.25f;
+            for (int i = 0; i < 4; i++) {
+                low = a[i * 3 + 1] < a[low * 3 + 1] ? i : low, high = a[i * 3 + 1] > a[high * 3 + 1] ? i : high;
+                lo = fminf(lo, a[i * 3 + 1]);
+            }
+            // (across it on the floor: from its first corner to the one farthest off along the ground)
+            float best = 0;
+            w[0] = 1, w[1] = 0, w[2] = 0;
+            for (int i = 0; i < 4; i++)
+                for (int j = i + 1; j < 4; j++) {
+                    const float x = a[j * 3] - a[i * 3], z = a[j * 3 + 2] - a[i * 3 + 2], l = x * x + z * z;
+                    if (l > best && fabsf(a[j * 3 + 1] - a[i * 3 + 1]) < 0.3f * (a[high * 3 + 1] - lo) + 0.01f)
+                        best = l, w[0] = x, w[2] = z;
+                }
+            const float l = sqrtf(w[0] * w[0] + w[2] * w[2]);
+            if (l < 1e-5f)
+                continue;
+            w[0] /= l, w[2] /= l;
+            // (which way round its picture is stays as the card has it: across goes to the side it was on)
+            const float s = w[0] * right[0] + w[2] * right[2] < 0 ? -1 : 1;
+            for (int i = 0; i < 4; i++) {
+                const float * b = a + i * 3;
+                const float x = ((b[0] - m[0]) * w[0] + (b[2] - m[2]) * w[2]) * s, y = b[1] - m[1];
+                for (int c = 0; c < 3; c++)
+                    p->xyz[(q + i) * 3 + c] = m[c] + right[c] * x + up[c] * y;
+            }
+        }
+        return true;
+    }
+    const float * k = p->move->k, t = (float)fmod(venue_t, 3600);
+    for (int i = 0; i < p->vc; i++) {
+        const float * a = p->xyz0 + i * 3;
+        float * o = p->xyz + i * 3;
+        if (p->move->kind == 2) {
+            // (x and z frequency, how far, the heights it's held and free at, x and z bias)
+            float w = k[4] != k[3] ? (a[1] - k[3]) / (k[4] - k[3]) : 0;
+            w = w < 0 ? 0 : w > 1 ? 1 : w;
+            w *= w * (3 - 2 * w);
+            o[0] = a[0] + w * (sinf(k[0] * t + a[0]) * k[2] + k[5]);
+            o[1] = a[1];
+            o[2] = a[2] + w * (sinf(k[1] * t - a[2]) * k[2] + k[6]);
+        } else {
+            // (direction, phase, frequency, how far, bias; the same again; and from where to where it's let go)
+            float w = (a[0] * k[18] + a[1] * k[19] + a[2] * k[20] - k[21]) / (k[22] != k[21] ? k[22] - k[21] : 1);
+            w = w < 0 ? 0 : w > 1 ? 1 : w;
+            w *= w * (3 - 2 * w);
+            const float s1 = w * (sinf(k[6] * t + a[0] * k[3] + a[1] * k[4] + a[2] * k[5]) * k[7] + k[8]);
+            const float s2 = w * (sinf(k[15] * t + a[0] * k[12] + a[1] * k[13] + a[2] * k[14]) * k[16] + k[17]);
+            for (int c = 0; c < 3; c++)
+                o[c] = a[c] + k[c] * s1 + k[9 + c] * s2;
+        }
+    }
+    return true;
+}
+
 // a flipbook's frame, or a fire's flicker: its UVs moved (on the CPU: these are a few small meshes)
 static bool venue_fx_uv(V3Part * p)
 {
-    if (!p->fx || p->fx == 3)
+    const bool runs = p->move && p->move->kind == 1;
+    if ((!p->fx || p->fx == 3) && !runs)
         return false;
     if (!p->uv0) {
         p->uv0 = malloc((size_t)p->vc * 8);
         if (!p->uv0)
             return false;
         memcpy(p->uv0, p->uv, (size_t)p->vc * 8);
+    }
+    if (runs) {
+        // (velocity, how far it swings, how often, from where, for u and then v; then its turning, and about what)
+        const float * k = p->move->k;
+        const double t = venue_t;
+        const float du = (float)fmod(k[0] * t, 1) + k[1] * sinf((float)fmod(k[2] * t, 6.2831853) + k[3]);
+        const float dv = (float)fmod(k[4] * t, 1) + k[5] * sinf((float)fmod(k[6] * t, 6.2831853) + k[7]);
+        const float a = (float)fmod(k[8] * t, 6.2831853), c = cosf(a), n = sinf(a);
+        for (int i = 0; i < p->vc; i++) {
+            const float u = p->uv0[i * 2] - k[9], v = p->uv0[i * 2 + 1] - k[10];
+            p->uv[i * 2] = u * c + v * n + k[9] + du;
+            p->uv[i * 2 + 1] = v * c - u * n + k[10] + dv;
+        }
+        return true;
     }
     if (p->fx == 1) {
         int n = p->acols * p->arows, f = (int)(venue_t * p->afps) % n;
@@ -8509,10 +8698,11 @@ void venue3d_draw(Venue3D * v, const Band3DDraw * cam, const float tint[3])
         // a vertex's colour channel depends on its own light byte and nothing else of the vertex: worked out once for each
         // of the 256 (and again for the flicker cards), then looked up (worked out per vertex, the whole venue's every
         // time the lights moved, it was the Vita's to do up to ten times a second)
-        static uint32_t lut[2][3][256];
+        static uint32_t lut[3][3][256];         // (the last without the ambient light, unshifted)
         for (int c = 0; c < 3; c++)
             for (int x = 0; x < 256; x++) {
                 int y = (curve[x] * t[c] >> 8) + am[c], fy = y * flicker_k >> 8;
+                lut[2][c][x] = (uint32_t)(y - am[c]);
                 lut[0][c][x] = (uint32_t)(y > 255 ? 255 : y) << (8 * c);
                 lut[1][c][x] = (uint32_t)(fy > 255 ? 255 : fy) << (8 * c);
             }
@@ -8534,13 +8724,36 @@ void venue3d_draw(Venue3D * v, const Band3DDraw * cam, const float tint[3])
                 // singer in New York's close-ups - the user: "flat backgrounds")
                 uint32_t full = p->flicker ? (uint32_t)(255 * flicker_k >> 8) : 255;
                 full = full > 255 ? 255 : full;
-                full = full | full << 8 | full << 16 | al;
-                for (int k = 0; k < p->vc; k++)
-                    o[k] = full;
+                if (p->mat) {
+                    // in its material's colour and its vertices', at two thirds of the strength: World Tour's picture holds
+                    // more light than this one
+                    for (int k = 0; k < p->vc; k++, l += 3) {
+                        uint32_t c4 = al;
+                        for (int c = 0; c < 3; c++) {
+                            const uint32_t x = l[c] * full / 255 * p->mat->a / 255 * 2 / 3;
+                            c4 |= (x > 255 ? 255 : x) << (8 * c);
+                        }
+                        o[k] = c4;
+                    }
+                } else {
+                    full = full | full << 8 | full << 16 | al;
+                    for (int k = 0; k < p->vc; k++)
+                        o[k] = full;
+                }
             } else {
                 const uint32_t (*q)[256] = (const uint32_t (*)[256])lut[p->flicker ? 1 : 0];
-                for (int k = 0; k < p->vc; k++, l += 3)
-                    o[k] = q[0][l[0]] | q[1][l[1]] | q[2][l[2]] | al;
+                if (p->amb && !p->flicker && (am[0] | am[1] | am[2])) {
+                    // (the ambient light in the surface's own colour, as World Tour's: the same on everything, it greyed
+                    // the dark wood and the black amps)
+                    const uint32_t (*b)[256] = (const uint32_t (*)[256])lut[2];
+                    for (int k = 0; k < p->vc; k++, l += 3) {
+                        const int m = p->amb[k];
+                        uint32_t c0 = b[0][l[0]] + (uint32_t)(am[0] * m >> 7), c1 = b[1][l[1]] + (uint32_t)(am[1] * m >> 7), c2 = b[2][l[2]] + (uint32_t)(am[2] * m >> 7);
+                        o[k] = (c0 > 255 ? 255 : c0) | (c1 > 255 ? 255 : c1) << 8 | (c2 > 255 ? 255 : c2) << 16 | al;
+                    }
+                } else
+                    for (int k = 0; k < p->vc; k++, l += 3)
+                        o[k] = q[0][l[0]] | q[1][l[1]] | q[2][l[2]] | al;
             }
             p->vb_col_old = true;
         }
@@ -8583,7 +8796,7 @@ void venue3d_draw(Venue3D * v, const Band3DDraw * cam, const float tint[3])
         sscanf(getenv("GHV_V3ONLY"), "%d %d", &lo, &hi);
 #endif
     bool culling = false;
-    int in_pass = 0;
+    int in_pass = -1;
     // the glow pass: the room's occluders as their few big meshes (colour off), the parts left drawn one by one below
     static int occ_off = -1;
 #ifndef __vita__
@@ -8606,18 +8819,49 @@ void venue3d_draw(Venue3D * v, const Band3DDraw * cam, const float tint[3])
         }
         gfx_color_write(true);
     }
-    // the solid venue, then what's seen through (a screen's overlay), then the beams of light over it (added on, drawn
+    // the solid venue, then what's seen through (a window, a screen's overlay), then the beams of light over it (added on, drawn
     // last); the last two leave the depth alone
-    for (int pass = 0; pass < 3; pass++)
-    for (int i = 0; i < v->nparts; i++) {
+    // (what World Tour's material says is solid first, nothing of it cut or mixed; then what's cut out of its picture, each at
+    // its own alpha; what's seen through from the farthest to the nearest, in the materials' own order)
+    static struct { int i; float key; } seen[512];
+    int nseen = 0, ref_now = -1;
+    bool opaque = false;
+    for (int i = 0; i < v->nparts && !venue_bloom; i++) {
         const V3Part * p = &v->parts[i];
-        int its = p->glow ? 2 : p->alpha ? 1 : 0;
+        if (p->glow || !p->alpha || nseen >= 512)
+            continue;
+        const float c[3] = {(p->lo[0] + p->hi[0]) * 0.5f, (p->lo[1] + p->hi[1]) * 0.5f, (p->lo[2] + p->hi[2]) * 0.5f};
+        const float far = mv[3] * c[0] + mv[7] * c[1] + mv[11] * c[2] + mv[15];
+        const float key = (p->mat ? p->mat->order : 0) * 1e4f - far;
+        int at = nseen++;
+        for (; at > 0 && seen[at - 1].key > key; at--)
+            seen[at] = seen[at - 1];
+        seen[at].i = i, seen[at].key = key;
+    }
+    enum { P_SOLID, P_CUT, P_SEEN, P_GLOW, P_N };
+    for (int pass = 0; pass < P_N; pass++)
+    for (int at = 0; at < (pass == P_SEEN ? nseen : v->nparts); at++) {
+        const int i = pass == P_SEEN ? seen[at].i : at;
+        const V3Part * p = &v->parts[i];
+        const bool own_cut = p->mat && !p->fx;     // (flipbooks, the jumbotron, a venue without the table: cut as ever)
+        const int its = p->glow ? P_GLOW : p->alpha ? P_SEEN : own_cut && p->mat->ref == 0 ? P_SOLID : P_CUT;
         if (i < lo || i > hi || its != pass || (occ_joined && venue_occluder(p)))
             continue;
         if (pass != in_pass) {
             in_pass = pass;
-            gfx_blend(pass == 2 ? BLEND_ADD : BLEND_ALPHA);
-            gfx_mesh_state(false, 0.004f);
+            if (opaque)
+                gfx_mesh_opaque((opaque = false));
+            if (pass >= P_SEEN) {
+                gfx_blend(pass == P_GLOW ? BLEND_ADD : BLEND_ALPHA);
+                gfx_mesh_state(false, 0.004f);
+            }
+        }
+        if (pass == P_SOLID && !opaque)
+            gfx_mesh_opaque((opaque = true));
+        if (pass == P_CUT) {
+            const int ref = own_cut ? p->mat->ref : 115;
+            if (ref != ref_now)
+                gfx_mesh_state(true, (ref_now = ref) / 255.0f);
         }
         V3Part * w = &v->parts[i];
         if (off_screen(mv, w->lo, w->hi))
@@ -8641,6 +8885,8 @@ void venue3d_draw(Venue3D * v, const Band3DDraw * cam, const float tint[3])
             gfx_vbo_update(w->vb_col, w->col, (size_t)w->vc * 4);
             w->vb_col_old = false;
         }
+        if (!venue_bloom && venue_sway(w, CW[0], CW[1]) && w->vb_xyz)
+            gfx_vbo_update(w->vb_xyz, w->xyz, (size_t)w->vc * 12);
         if (venue_fx_uv(w) && w->vb_uv)
             gfx_vbo_update(w->vb_uv, w->uv, (size_t)w->vc * 8);
         // the disc's front faces wind anticlockwise on the screen here
@@ -8667,7 +8913,8 @@ void venue3d_draw(Venue3D * v, const Band3DDraw * cam, const float tint[3])
 #endif
         if (venue_bloom && p->fx == 4)
             continue;                   // (paper: it doesn't light itself)
-        bool dark = venue_bloom && ((!p->glow && !p->fx) || p->flicker || (p->fx == 1 && !p->glow && !fxbloom));
+        // (nor the big screen: a picture too - four times over, scifi's was a white hole behind the drummer)
+        bool dark = venue_bloom && ((!p->glow && !p->fx) || p->flicker || ((p->fx == 1 || p->fx == 3) && !p->glow && !fxbloom));
         if (dark)
             gfx_color_write(false);
         if (feed)
@@ -8679,6 +8926,8 @@ void venue3d_draw(Venue3D * v, const Band3DDraw * cam, const float tint[3])
         if (dark)
             gfx_color_write(true);
     }
+    if (opaque)
+        gfx_mesh_opaque(false);
     gfx_mesh_cull(0);
     gfx_blend(BLEND_ALPHA);
     gfx_mesh_state(true, 0.45f);
