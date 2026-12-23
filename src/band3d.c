@@ -19,12 +19,15 @@
 #include <stdlib.h>
 #include <string.h>
 #include "band3d.h"
+#include "bakefs.h"
 #include "disc.h"
 #include "gfx.h"
 #include "plat.h"
 #include "dl.h"
 #include <dirent.h>
 #include <sys/stat.h>
+#include <zlib.h>
+#undef FAR                      // (zlib's, for the 16-bit compilers)
 
 #define CELL_H 2.13f            // the light's fall from head to toe is over this many metres
 
@@ -265,16 +268,15 @@ static void model_dirs(const char * name)
 {
     const char * dd = disc_band_dir();
     char p[700];
-    FILE * f = NULL;
+    bool there = false;
     if (dd) {
         snprintf(p, sizeof(p), "%s%s.b3d", dd, name);
 #ifdef __EMSCRIPTEN__
         plat_wait_asset(p);     // the model's pack: it comes down before the file is looked for
 #endif
-        f = fopen(p, "rb");
+        there = bakefs_there(p);
     }
-    if (f) {
-        fclose(f);
+    if (there) {
         snprintf(model_dir, sizeof(model_dir), "%s", dd);
         snprintf(model_tex, sizeof(model_tex), "%s", dd);
     } else {
@@ -890,6 +892,8 @@ static bool png_size(const char * path, int * w, int * h)
     {
     FILE * f = open_asset(path, "rb");
     uint8_t b[24];
+    if (f)
+        setvbuf(f, NULL, _IOFBF, 256);      // (the bake's files read 64 KB at a time: four megabytes off the card for a band's sizes)
     bool ok = f && fread(b, 1, 24, f) == 24 && !memcmp(b + 1, "PNG", 3);
     if (f)
         fclose(f);
@@ -2037,14 +2041,15 @@ bool band3d_has_kinds(const char * name)
     char path[800];
     snprintf(path, sizeof(path), "%sband3d/%s.b3k", plat_asset_dir(), name);
     FILE * f = open_asset(path, "rb");
-    if (!f && disc_band_dir()) {
-        // World Tour's rockers: their kinds come from their own parts (wt_kinds)
-        snprintf(path, sizeof(path), "%s%s.b3d", disc_band_dir(), name);
-        f = fopen(path, "rb");
-    }
-    if (f)
+    if (f) {
         fclose(f);
-    return f != NULL;
+        return true;
+    }
+    if (!disc_band_dir())
+        return false;
+    // World Tour's rockers: their kinds come from their own parts (wt_kinds)
+    snprintf(path, sizeof(path), "%s%s.b3d", disc_band_dir(), name);
+    return bakefs_there(path);
 }
 
 
@@ -8455,6 +8460,148 @@ static Tex * confetti_tex(void)
 static void venue_shade(Venue3D * v, const char * zone);
 #endif
 
+// A venue's pictures, packed in one file of seven to seventeen megabytes ("V3T1", how many, then each one's name, 32, and length, 4; then their
+// bytes): the table read, and a picture itself only if the cache hasn't got it ready made. The cache knows one by its bytes' crc32, and all of the
+// file was read off the Vita's card each song to work them out: they're kept beside the cache (<zone>.ids) once known
+typedef struct {
+    FILE * f;
+    uint8_t * table;
+    int n;
+    long * at;                  // where each one's bytes are, and one past the last
+    struct { uint32_t crc; uint8_t known, grey; } * id;     // known: 1 its crc, 2 whether it's grey all over
+    bool news;
+    char ids[600];
+    uint32_t key[3];            // the file's: how long it is, its crc32 (its time where it isn't the bake's), how many pictures
+    uint8_t * bytes;            // the last one read
+    int have;
+} VPics;
+
+static void vpics_open(VPics * v, const char * path, const char * zone)
+{
+    memset(v, 0, sizeof(*v));
+    v->have = -1;
+    uint8_t h[8];
+    if (!(v->f = open_asset(path, "rb")))
+        return;
+    int32_t n = 0;
+    if (fread(h, 1, 8, v->f) == 8 && !memcmp(h, "V3T1", 4))
+        memcpy(&n, h + 4, 4);
+    if (n <= 0 || n > 4096 || !(v->table = malloc((size_t)n * 36)) || !(v->at = malloc((size_t)(n + 1) * sizeof(long))) ||
+        !(v->id = calloc((size_t)n, sizeof(*v->id))) || fread(v->table, 36, (size_t)n, v->f) != (size_t)n)
+        return;
+    fseek(v->f, 0, SEEK_END);
+    const long size = ftell(v->f);
+    v->at[0] = 8 + (long)n * 36;
+    for (int k = 0; k < n; k++) {
+        uint32_t len;
+        memcpy(&len, v->table + k * 36 + 32, 4);
+        if (len > (uint32_t)size || v->at[k] + (long)len > size)
+            break;              // (cut short: the ones before it)
+        v->at[k + 1] = v->at[k] + (long)len;
+        v->n = k + 1;
+    }
+    v->key[0] = (uint32_t)size, v->key[2] = (uint32_t)n;
+    uint32_t bs;
+    if (!bakefs_id(path, &bs, &v->key[1])) {
+        struct stat st;
+        v->key[1] = stat(path, &st) == 0 ? (uint32_t)st.st_mtime : 0;
+    }
+    char name[80];
+    snprintf(name, sizeof(name), "%s.ids", zone);
+    if (!tex_cache_path(v->ids, sizeof(v->ids), name))
+        v->ids[0] = 0;
+    FILE * f = v->ids[0] ? fopen(v->ids, "rb") : NULL;
+    if (f) {
+        uint32_t k[4];
+        uint8_t * r = malloc((size_t)n * 5 + 4);
+        // ("PIDS", the file's three numbers, each picture's crc and what's known, and a crc of all that)
+        uint32_t sum;
+        if (r && fread(k, 4, 4, f) == 4 && k[0] == 0x53444950u && !memcmp(k + 1, v->key, 12) && fread(r, 1, (size_t)n * 5 + 4, f) == (size_t)n * 5 + 4 &&
+            (memcpy(&sum, r + n * 5, 4), sum == (uint32_t)crc32(0, r, (uInt)(n * 5))))
+            for (int i = 0; i < n; i++) {
+                memcpy(&v->id[i].crc, r + i * 5, 4);
+                v->id[i].known = r[i * 5 + 4] & 3, v->id[i].grey = r[i * 5 + 4] >> 2 & 1;
+            }
+        free(r);
+        fclose(f);
+    }
+}
+
+static int vpics_find(const VPics * v, const char * tex)
+{
+    for (int k = 0; k < v->n; k++)
+        if (strncmp((const char *)v->table + k * 36, tex, 32) == 0)
+            return k;
+    return -1;
+}
+
+static int vpics_len(const VPics * v, int k)
+{
+    return (int)(v->at[k + 1] - v->at[k]);
+}
+
+static const uint8_t * vpics_bytes(VPics * v, int k)
+{
+    if (v->have == k)
+        return v->bytes;
+    const size_t len = (size_t)vpics_len(v, k);
+    free(v->bytes);
+    v->have = -1;
+    v->bytes = malloc(len ? len : 1);
+    if (!v->bytes || fseek(v->f, v->at[k], SEEK_SET) != 0 || fread(v->bytes, 1, len, v->f) != len)
+        return NULL;
+    v->have = k;
+    if (!(v->id[k].known & 1)) {
+        v->id[k].crc = (uint32_t)crc32(0, v->bytes, (uInt)len);
+        v->id[k].known |= 1;
+        v->news = true;
+    }
+    return v->bytes;
+}
+
+static bool vpics_grey(VPics * v, int k)
+{
+    if (!(v->id[k].known & 2)) {
+        const uint8_t * b = vpics_bytes(v, k);
+        v->id[k].grey = b && img_grey(b, vpics_len(v, k));
+        v->id[k].known |= 2;
+        v->news = true;
+    }
+    return v->id[k].grey;
+}
+
+static Tex * vpics_tex(VPics * v, int k, int flags)
+{
+    Tex * t = v->id[k].known & 1 ? tex_cached(v->id[k].crc, vpics_len(v, k), flags) : NULL;
+    const uint8_t * b = t ? NULL : vpics_bytes(v, k);
+    return t ? t : b ? tex_load_mem(b, vpics_len(v, k), flags) : NULL;
+}
+
+static void vpics_close(VPics * v)
+{
+    const uint32_t n = v->key[2];
+    uint8_t * r = v->news && v->ids[0] ? malloc((size_t)n * 5 + 4) : NULL;
+    if (r) {
+        for (uint32_t i = 0; i < n; i++) {
+            memcpy(r + i * 5, &v->id[i].crc, 4);
+            r[i * 5 + 4] = (uint8_t)(v->id[i].known | v->id[i].grey << 2);
+        }
+        const uint32_t sum = (uint32_t)crc32(0, r, (uInt)(n * 5)), k[4] = {0x53444950u, v->key[0], v->key[1], v->key[2]};
+        memcpy(r + n * 5, &sum, 4);
+        FILE * f = fopen(v->ids, "wb");
+        bool ok = f && fwrite(k, 4, 4, f) == 4 && fwrite(r, 1, (size_t)n * 5 + 4, f) == (size_t)n * 5 + 4;
+        if (f && (fclose(f) != 0 || !ok))
+            remove(v->ids);
+    }
+    free(r);
+    if (v->f)
+        fclose(v->f);
+    free(v->table);
+    free(v->at);
+    free(v->id);
+    free(v->bytes);
+}
+
 Venue3D * venue3d_load(const char * zone)
 {
     char path[512], vdir[512];
@@ -8485,14 +8632,10 @@ Venue3D * venue3d_load(const char * zone)
     bool ok = size >= 56 && (memcmp(d, "V3D1", 4) == 0 || memcmp(d, "V3D2", 4) == 0);
     bool final_light = size >= 4 && memcmp(d, "V3D2", 4) == 0;
     // its textures, packed beside it (<zone>.v3t); without the pack, loose in venue3d/tex as they first were
-    long tsize = 0;
     snprintf(path, sizeof(path), "%s%s.v3t", vdir, zone);
-    uint8_t * td = read_all(path, &tsize);
-    int32_t tn = 0;
-    if (td && tsize >= 8 && memcmp(td, "V3T1", 4) == 0)
-        memcpy(&tn, td + 4, 4);
-    if (tn < 0 || tn > 4096 || 8 + (long)tn * 36 > tsize)
-        tn = 0;
+    VPics pics;
+    vpics_open(&pics, path, zone);
+    const int tn = pics.n;
     // a picture of the pack loaded once, whatever number of parts use it (each loaded its own: 104 MB of a venue's
     // textures for a song, and the Vita's graphics memory ran out, 2026-12-03); venue3d_free frees each once
     // (once each way it's used, that is: over and over a wall, or once and to its edge. Kept only the first way it came, the other parts of a
@@ -8676,42 +8819,37 @@ Venue3D * venue3d_load(const char * zone)
             memset(p->light, 105, (size_t)p->vc * 3);
         } else if (tex[0]) {
             int flags = TEX_MIPMAP | (c[2] || (p->move && p->move->kind == 1) ? TEX_REPEAT : 0) | TEX_COMPRESS;
-            long blob = 8 + (long)tn * 36;
-            for (int k = 0; k < tn && !p->tex; k++) {
-                uint32_t len;
-                memcpy(&len, td + 8 + k * 36 + 32, 4);
-                if (blob + (long)len > tsize)
-                    break;
-                if (strncmp((const char *)td + 8 + k * 36, tex, 32) == 0) {
-                    // World Tour's flicker cards (fx 1, its blend 4, a picture of grey squares in turn): a light
-                    // going on what's behind - over New York's windows, goth's and harbor's lamps. Drawn as a solid
-                    // self-lit card they were flat white walls (the user's New York: "panels flat white")
-                    if (p->fx == 1 && img_grey(td + blob, (int)len)) {
+            const int k = vpics_find(&pics, tex);
+            if (k >= 0) {
+                // World Tour's flicker cards (fx 1, its blend 4, a picture of grey squares in turn): a light
+                // going on what's behind - over New York's windows, goth's and harbor's lamps. Drawn as a solid
+                // self-lit card they were flat white walls (the user's New York: "panels flat white")
+                if (p->fx == 1 && vpics_grey(&pics, k)) {
 #ifndef __vita__
-                        if (!getenv("GHV_NOFLICKERADD"))
+                    if (!getenv("GHV_NOFLICKERADD"))
 #endif
-                            p->flicker = p->glow = true;
-                    }
-                    Tex ** kept = packed ? &packed[k * 2 + (flags & TEX_REPEAT ? 1 : 0)] : NULL;
-                    if (kept && *kept) {
-                        p->tex = *kept;
-                        p->arows = p->fx == 2 ? (uint8_t)fire_pages : p->arows;
-                    } else {
-#ifndef __vita__
-                        if (p->fx == 2 && !getenv("GHV_OLDFIRE"))       // (tests: the sheet alone, added on, as before)
-#else
-                        if (p->fx == 2)
-#endif
-                            p->tex = tex_flame(td + blob, (int)len, flags, &fire_pages);
-                        if (p->tex)     // (a fire's pages)
-                            p->arows = (uint8_t)fire_pages;
-                        else
-                            p->tex = tex_load_mem(td + blob, (int)len, flags);
-                        if (kept)
-                            *kept = p->tex;
-                    }
+                        p->flicker = p->glow = true;
                 }
-                blob += (long)len;
+                Tex ** kept = packed ? &packed[k * 2 + (flags & TEX_REPEAT ? 1 : 0)] : NULL;
+                if (kept && *kept) {
+                    p->tex = *kept;
+                    p->arows = p->fx == 2 ? (uint8_t)fire_pages : p->arows;
+                } else {
+#ifndef __vita__
+                    const bool fire = p->fx == 2 && !getenv("GHV_OLDFIRE");     // (tests: the sheet alone, added on, as before)
+#else
+                    const bool fire = p->fx == 2;
+#endif
+                    const uint8_t * sheet = fire ? vpics_bytes(&pics, k) : NULL;
+                    if (sheet)
+                        p->tex = tex_flame(sheet, vpics_len(&pics, k), flags, &fire_pages);
+                    if (p->tex)     // (a fire's pages)
+                        p->arows = (uint8_t)fire_pages;
+                    else
+                        p->tex = vpics_tex(&pics, k, flags);
+                    if (kept)
+                        *kept = p->tex;
+                }
             }
             if (!p->tex && !tn) {
                 snprintf(path, sizeof(path), "%svenue3d/tex/%s.png", plat_asset_dir(), tex);
@@ -8734,7 +8872,7 @@ Venue3D * venue3d_load(const char * zone)
 #endif
     }
     free(d);
-    free(td);
+    vpics_close(&pics);
     free(packed);
     if (!ok) {
         plat_log("venue3d: %s is damaged", zone);

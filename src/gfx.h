@@ -36,6 +36,8 @@ typedef struct {
 void gfx_init(void);
 Tex * tex_load(const char * path, int flags);
 Tex * tex_load_mem(const uint8_t * data, int size, int flags);
+Tex * tex_cached(uint32_t crc, int size, int flags);        // out of the cache by its bytes' crc32, NULL not there
+bool tex_cache_path(char * out, size_t size, const char * name);
 Tex * tex_flame(const uint8_t * data, int size, int flags, int * pages);     // World Tour's fire sheet with its shader's noise in it: pages of it, one under the other
 bool img_grey(const uint8_t * data, int size);     // a PNG or JPEG all grey (World Tour's flicker cards)     // a PNG or JPEG's bytes
 void gfx_load_hue(int degrees);

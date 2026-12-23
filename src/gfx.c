@@ -22,6 +22,7 @@
 #define GL_TEXTURE_MAX_LEVEL 0x813D
 #endif
 #include "gfx.h"
+#include "bakefs.h"
 #include "plat.h"
 #include <pthread.h>
 #define STBI_ONLY_PNG
@@ -1206,11 +1207,10 @@ static Tex * dxt_upload(int w, int h, bool alpha, int levels, uint8_t ** lv, con
 }
 
 // the cache's name for a picture's bytes, as they'll be coloured and used
-static void texcache_name(char * out, size_t size, const uint8_t * data, size_t len, int flags)
+static void texcache_name(char * out, size_t size, uint32_t crc, size_t len, int flags)
 {
     char dir[480];
     texcache_dir(dir, sizeof(dir));
-    uint32_t crc = (uint32_t)crc32(0L, data, (uInt)len);
     snprintf(out, size, "%s%08x_%x_%x_%x.gtc", dir, (unsigned)crc, (unsigned)len, (unsigned)(flags & (TEX_MIPMAP | TEX_REPEAT | TEX_NEAREST)),
              (unsigned)gfx_load_state());
 }
@@ -1330,7 +1330,7 @@ static Tex * texcache_load(const uint8_t * data, size_t len, int flags, bool col
         return NULL;
     texcache_prune();
     char name[600];
-    texcache_name(name, sizeof(name), data, len, flags);
+    texcache_name(name, sizeof(name), (uint32_t)crc32(0L, data, (uInt)len), len, flags);
     Tex * t = texcache_read(name, flags);
     if (t)
         return t;
@@ -1434,6 +1434,16 @@ static Tex * tex_load_inner(const char * path, int flags)
 #ifdef __EMSCRIPTEN__
         plat_wait_asset(path);
 #endif
+        // (one of the bake's: named without reading it. A song read ten megabytes of the band's pictures off the Vita's card for their names)
+        uint32_t size, crc;
+        if (bakefs_id(path, &size, &crc)) {
+            char name[600];
+            texcache_prune();
+            texcache_name(name, sizeof(name), crc, size, flags);
+            Tex * t = texcache_read(name, flags);
+            if (t)
+                return t;
+        }
         size_t len;
         uint8_t * data = read_file_all(path, &len);
         Tex * t = data ? texcache_load(data, len, flags, true) : NULL;
@@ -1499,6 +1509,36 @@ bool img_grey(const uint8_t * data, int size)
     }
     stbi_image_free(px);
     return grey;
+}
+
+// the same picture out of the cache by what it is (its bytes' crc32 and how many), NULL not there: what tex_load_mem would have found, without the bytes
+Tex * tex_cached(uint32_t crc, int size, int flags)
+{
+#ifdef TEXCACHE
+    if (texcache_on() && (flags & TEX_COMPRESS)) {
+        char name[600];
+        texcache_prune();
+        texcache_name(name, sizeof(name), crc, (size_t)size, flags);
+        return texcache_read(name, flags);
+    }
+#endif
+    (void)crc, (void)size, (void)flags;
+    return NULL;
+}
+
+// where the cache keeps something of ours by that name; false: there's no cache here
+bool tex_cache_path(char * out, size_t size, const char * name)
+{
+#ifdef TEXCACHE
+    if (texcache_on()) {
+        char dir[480];
+        texcache_dir(dir, sizeof(dir));
+        snprintf(out, size, "%s%s", dir, name);
+        return true;
+    }
+#endif
+    (void)out, (void)size, (void)name;
+    return false;
 }
 
 Tex * tex_load_mem(const uint8_t * data, int size, int flags)

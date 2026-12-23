@@ -2,6 +2,14 @@
 
 Every change to the standalone game and to the port workspace is listed here, newest first.
 
+## 2026-12-23 — Vita: songs load with a quarter of the reading
+- A song's loading read 42 to 52 megabytes of World Tour's bake off the card; it reads 12 now, everything after the first time in a venue. All of a venue's pictures (7 to 17 MB)
+  and each of the band's were read only to work out what the cache calls them: the bake's index knows that (a file's crc), and a venue's are noted beside the cache (<zone>.ids).
+- A file looked for in the package that isn't there is looked for in the folder's list, read once: 626 searches of the card in vain for a song, 78 now.
+- The Rockers screen came up after inflating all 98 models, one after another, to see which there are: the index says. On the emulated Vita 0.4 s instead of 1.9; and it looked for
+  seven pictures that aren't there, three files each, every frame it was up.
+- Every player fits on "Who's playing?" (the third of four was cut by the screen's edge).
+
 ## 2026-12-23 — Stutters let go of sooner, and not tried over and over
 - The extras (the big screen's live picture, the glow, the crowd..) are let go within a third of a second of a scene running long, not after one or two; and one the device
   couldn't keep three times isn't gone back to in that song (once more in the next at the same venue). It was tried at 6, 12, 24, 48.. seconds, with a second's stutter each

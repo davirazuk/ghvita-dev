@@ -1734,12 +1734,23 @@ static const char * const zones[] = {"ballpark", "bayou", "castle", "cathedral",
                                      "harbor", "hob", "hotel", "metalfest", "military", "newyork", "recordstore",
                                      "scifi", "studio", "studio2", "tool"};
 
-static char venue_dir[512];
+
+static bool venue_dir_stale;        // the copy on the card changed (dropped, imported): look again
 
 const char * disc_venue_dir(void)
 {
     // A player's own import stays in data; the same World Tour bake shipped with the game lives in assets. Either
     // one is the real thing, so a device without an ISO still gets the disc's venues and camera shots.
+    // (found once, kept, as disc_band_dir's: a song's loading asked a hundred times, a file looked for on the Vita's card each time)
+    static char venue_dir[512], found[512];
+    static double last_miss = -100;
+    if (venue_dir_stale)
+        found[0] = 0, last_miss = -100, venue_dir_stale = false;
+    if (found[0])
+        return found;
+    const double now = plat_now_us() / 1e6;
+    if (now - last_miss < 5)
+        return NULL;
     const char * dirs[2] = { plat_data_dir(), plat_asset_dir() };
     for (int i = 0; i < 2; i++) {
         snprintf(venue_dir, sizeof(venue_dir), "%sdisc/venue3d/", dirs[i]);
@@ -1751,9 +1762,11 @@ const char * disc_venue_dir(void)
         FILE * f = fopen(done, "r");
         if (f) {
             fclose(f);
-            return venue_dir;
+            memcpy(found, venue_dir, sizeof(found));
+            return found;
         }
     }
+    last_miss = now;
     return NULL;
 }
 
@@ -1890,7 +1903,7 @@ static void drop_unpacked_copy(void)
         dl_remove_tree(d);
     }
     remove(sp);
-    band_dir_stale = true;
+    band_dir_stale = venue_dir_stale = true;
     plat_log("disc: the unpacked copy (import %d) removed: the bake (import %d) is read in place", have, bake);
 }
 
@@ -2163,6 +2176,7 @@ bool disc_import(const char * iso, void (*progress)(float done, const char * wha
             fprintf(f, "%d\n", made);
             fclose(f);
         }
+        venue_dir_stale = true;
     }
     if (made == nz && band) {
         char p[600];

@@ -3325,6 +3325,11 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
 - BONE(s, "name") instead of ske_bone in anything done every frame.
 - extras_judge (game.c) decides vita_lite from half-second windows. Change it only against made-up songs (a small C file with the function cut out of game.c, a cost per
   level and time): count the seconds of late frames, not only where it ends up. A one-off burst (shaders at a song's start) must come back to level 0 within 15 s.
+- READING THE CARD: bakefs_there / bakefs_size / bakefs_id (bakefs.h) say if a file's there, how big, and its crc32, without opening it: opening a compressed one of the bake
+  reads and inflates it whole. Never fopen to see if something's there. tex_cached(crc, size, flags) is the cache by a picture's crc; VPics (band3d.c) is a venue's .v3t read by
+  the piece. HOW TO COUNT: a PC build with -DGHV_BAKEFS_TEST=ON, GHV_BAKEFS=1 GHV_BAKELOG=1, a data folder without disc/ but with tmp/ kept between two runs: "MB read of the
+  packs so far"; and the emulator's run.log has every open and every miss with the time (Opening file / Missing file).
+- The emulator goes down by itself when its log is flooded (thousands of missing files a second): a crash with no word in the game's log may be that.
 - vitaGL: glFramebufferTexture2D on a framebuffer that had another picture makes a new render target and depth buffer (8 ms on the emulator). One framebuffer a picture
   (Tex.fbo, gfx_target_begin). Time a whole pass by its pieces with plat_now_us in a test build before blaming what it draws: the drawing was 1.5 of its 9.6 ms.
 - NEVER glBufferSubData A BUFFER WHOSE ADDRESS IS HELD (gfx_vbo_at): vitaGL gives a buffer drawn within the last 4 frames new memory on an update, and frees the old. The

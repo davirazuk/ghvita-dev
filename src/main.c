@@ -9674,13 +9674,20 @@ static void players_screen(void)
         banner("WHO'S PLAYING?");
     else
         font_draw_shadow(TITLE_FONT, "WHO'S PLAYING?", SCREEN_W / 2, 50, 52, RGBA(255, 225, 150, 255), ALIGN_CENTER);
-    // the cards in a row, the chosen one in the middle and bigger
-    const float size = 170, gap = 210, cy = 270;
+    // the cards in a row, the chosen one bigger: all of them, as big as fits, and past six a row of six that moves on with it (the chosen one
+    // was kept in the middle: five cards came out half a screen empty and the third cut by its edge)
+    const int shown = cards < 6 ? cards : 6;
+    const float wide = SCREEN_W - 80, gap = wide / shown < 210 ? wide / shown : 210, size = gap * 0.81f, cy = 270;
+    static float row_at = -1;
+    const int first = players_row - 3 < 0 ? 0 : players_row - 3 > cards - shown ? cards - shown : players_row - 3;
+    row_at = row_at < 0 || screen_frames < 2 ? first : row_at + (first - row_at) * (1 - powf(0.75f, frame60()));
+    if (first > 0)
+        font_draw_shadow(res.ui, "<", 24, cy - 18, 34, RGBA(255, 210, 90, 255), ALIGN_CENTER);
+    if (first + shown < cards)
+        font_draw_shadow(res.ui, ">", SCREEN_W - 24, cy - 18, 34, RGBA(255, 210, 90, 255), ALIGN_CENTER);
     for (int i = 0; i < cards; i++) {
-        // (all of them fitting: the row centred, not the chosen one - two cards sat right of the middle)
-        float base = cards * gap <= SCREEN_W - 80 ? (cards - 1) / 2.0f : scroll;
-        float x = SCREEN_W / 2 + (i - base) * gap;
-        if (x < -size || x > SCREEN_W + size)
+        const float x = SCREEN_W / 2 + (i - row_at - (shown - 1) / 2.0f) * gap;
+        if (x < 40 || x > SCREEN_W - 40)
             continue;
         float d = fabsf(i - scroll), grow = d < 1 ? 1 + 0.18f * (1 - d) : 1;
         float w = size * grow, top = cy - w / 2;
@@ -11042,6 +11049,7 @@ static void news_screen(void)
         "The singer, the guitarist and the bassist really perform: World Tour's full captures instead of a two-second loop, nodding exactly on your song's beat.",
         "A new stage: the Tool venue. The band plays on a clockwork floor inside a tunnel of carved faces, with a giant eye watching from behind the drums.",
         "Vita: a crash some songs had since build 1169, seconds to a minute in, is fixed. Please update.",
+        "Vita: songs load much quicker after the first time in a venue: a quarter of the reading off the card. The Rockers screen opens at once.",
         "Vita: much smoother at the Metalfest and every venue with a big screen: its live picture made a stutter five times a second.",
         "Stutters are let go of sooner: a scene too heavy drops its extras within a third of a second, and doesn't try them again and again.",
         "The singer sings your song's words: the mic's at their mouth for every line, and they play to the crowd when there's nothing to sing.",

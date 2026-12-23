@@ -765,9 +765,7 @@ bool res_venue(const char * zone, Tex ** stage, Tex ** lights)
             // a World Tour venue only the disc's model shows (no picture was made of it): the night behind it
             char have[600];
             snprintf(have, sizeof(have), "%s%s.v3d", disc_venue_dir(), zone);
-            FILE * m = fopen(have, "rb");
-            if (m) {
-                fclose(m);
+            if (bakefs_there(have)) {
                 static const uint8_t night[4] = {8, 6, 14, 255};
                 base = tex_rgba(night, 1, 1, 0);
             }
@@ -885,11 +883,23 @@ Tex * res_band_thumb(const char * name)
     for (int i = 0; i < 4; i++)
         if (cache[i] && strcmp(names[i], name) == 0)
             return cache[i];
+    // (one that isn't there is looked for once: the Rockers screen asked for seven a frame, three files each, off the Vita's card)
+    static uint32_t missing[256];
+    static int nmissing;
+    uint32_t h = 2166136261u;
+    for (const char * c = name; *c; c++)
+        h = (h ^ (uint8_t)*c) * 16777619u;
+    for (int i = 0; i < nmissing; i++)
+        if (missing[i] == h)
+            return NULL;
     char path[64];
     snprintf(path, sizeof(path), "band/thumb/%s.png", name);
     Tex * t = load_tex(path, 0);
-    if (!t)
+    if (!t) {
+        if (nmissing < 256)
+            missing[nmissing++] = h;
         return NULL;
+    }
     tex_free(cache[next]);
     cache[next] = t;
     snprintf(names[next], sizeof(names[next]), "%s", name);

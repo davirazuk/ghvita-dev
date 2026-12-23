@@ -6,6 +6,7 @@
 #include <strings.h>
 #include <sys/stat.h>
 #include <time.h>
+#include "bakefs.h"
 #include "arcade.h"
 #include "game.h"
 #include "player.h"
@@ -747,10 +748,7 @@ static bool band_sheet_there(int i)
     if (!there[i]) {
         char path[400];
         snprintf(path, sizeof(path), "%sband/%s.png", plat_asset_dir(), res.band_names[i]);
-        FILE * f = fopen(path, "rb");
-        there[i] = f ? 1 : -1;
-        if (f)
-            fclose(f);
+        there[i] = bakefs_there(path) ? 1 : -1;
     }
     return there[i] > 0;
 }
@@ -962,10 +960,8 @@ static int venue_pictures(const char * zone)
         return 0;
     char have[600];
     snprintf(have, sizeof(have), "%s%s.v3d", disc_venue_dir(), zone);
-    FILE * f = fopen(have, "rb");
-    if (!f)
+    if (!bakefs_there(have))
         return 0;
-    fclose(f);
     int64_t t0 = plat_now_us();
     Venue3D * v = venue3d_load(zone);
     // World Tour has no shot of the whole band (its wide ones leave someone out): the pictures' own four, as the old
@@ -1091,22 +1087,13 @@ static void pick_venue(const Song * song)
     for (int i = 0; i < res.venue_count && nany < 64 && disc_venue_dir(); i++) {   // (pictures too: made from them)
         char have[600];
         snprintf(have, sizeof(have), "%s%s.v3d", disc_venue_dir(), res.venue_zones[i]);
-        FILE * f = fopen(have, "rb");
-        if (f) {
-            fclose(f);
+        if (bakefs_there(have)) {
             any3d[nany++] = res.venue_zones[i];
             // a concert venue has World Tour's own cameras; the tutorial's dark rehearsal room (soundcheck) has none -
             // picked for a song it was a black void (the user: "some don't have nothing at all"). Only when chosen by
             // name. (Tool's was the other: it has a stage of ours now, band3d.c's tool_stage)
             snprintf(have, sizeof(have), "%s%s.cam", disc_venue_dir(), res.venue_zones[i]);
-            f = fopen(have, "rb");
-            long len = 0;
-            if (f) {
-                fseek(f, 0, SEEK_END);
-                len = ftell(f);
-                fclose(f);
-            }
-            if (len > 0 || !strcmp(res.venue_zones[i], "tool"))
+            if (bakefs_size(have) > 0 || !strcmp(res.venue_zones[i], "tool"))
                 wtz[nwt++] = res.venue_zones[i];
         }
     }
@@ -1203,20 +1190,15 @@ static void pick_venue(const Song * song)
                 kept = NULL;
                 // only the player's own disc's model: the shipped ones (an old bake, turned and thinned to holes)
                 // broke up into shards behind a close shot. Without the disc the venue's picture is behind the band
-                char have[600];
-                FILE * f = NULL;
-                if (disc_venue_dir()) {
+                char have[600] = "";
+                if (disc_venue_dir())
                     snprintf(have, sizeof(have), "%s%s.v3d", disc_venue_dir(), zone);
-                    f = fopen(have, "rb");
-                }
 #ifndef __vita__
                 if (getenv("GHV_SHIPPED3D"))
                     kept = venue3d_load(zone);  // tests: the shipped model as it was
 #endif
-                if (f) {
-                    fclose(f);
+                if (have[0] && bakefs_there(have))
                     kept = venue3d_load(zone);
-                }
                 snprintf(kept_zone, sizeof(kept_venue_zone), "%s", zone);
             }
             kept_venue = kept;

@@ -20,6 +20,8 @@
 #include <string.h>
 #include <zlib.h>
 #include <pthread.h>
+#include <dirent.h>
+#include <errno.h>
 #ifdef __vita__
 #include <psp2/io/fcntl.h>
 #else
@@ -34,7 +36,7 @@
 
 typedef struct {
     char * name;                // relative to disc/, e.g. "band3d/band.txt"
-    uint32_t size, clen;
+    uint32_t size, clen, crc;   // (crc: the whole file's, as crc32 has it)
     long off;
     int pack;                   // 0 disc_bake.bin, 1 disc_bake2.bin
 } BakeEntry;
@@ -117,7 +119,7 @@ static bool read_pack(int pack, BakeEntry ** e, uint32_t * n, uint32_t * cap)
         }
         nm[nl] = 0;
         at += 14 + nl;
-        (*e)[first + got] = (BakeEntry){nm, size, clen, at, pack};
+        (*e)[first + got] = (BakeEntry){nm, size, clen, le32(r + 6), at, pack};
         at += clen;
         if (fseek(f, at, SEEK_SET) != 0) {
             got++;
@@ -138,9 +140,9 @@ static bool read_pack(int pack, BakeEntry ** e, uint32_t * n, uint32_t * cap)
 // The index kept in the data folder once made (bake.idx), and read back in one go. The packs hold each file's name beside its
 // bytes: finding them all is a seek and a small read for each of 2,200 files, all over 400 MB, at every start - on a Vita's
 // slow card. It holds for the build and the packs it was made from (their sizes and counts), and is made again otherwise.
-// "GHVIDX01", build, then each pack's size and count, entries, the entries' bytes, their crc; an entry: u16 name length,
-// u8 pack, u32 size, stored length, offset, the name
-enum { IDX_HEAD = 8 + 4 + 16 + 12, IDX_ENT = 15 };
+// "GHVIDX02", build, then each pack's size and count, entries, the entries' bytes, their crc; an entry: u16 name length,
+// u8 pack, u32 size, stored length, offset, the file's crc, the name
+enum { IDX_HEAD = 8 + 4 + 16 + 12, IDX_ENT = 19 };
 #ifndef GHV_BUILD
 #define GHV_BUILD 0
 #endif
@@ -150,7 +152,7 @@ static void wr32(uint8_t * p, uint32_t v) { p[0] = v, p[1] = v >> 8, p[2] = v >>
 // the header's part that says what it was made from
 static void idx_key(uint8_t k[28])
 {
-    memcpy(k, "GHVIDX01", 8);
+    memcpy(k, "GHVIDX02", 8);
     wr32(k + 8, GHV_BUILD);
     for (int i = 0; i < 2; i++) {
         uint8_t h[12] = {0};
@@ -189,7 +191,7 @@ static bool idx_load(const char * path, const uint8_t key[28])
         uint32_t nl = r[0] | r[1] << 8;
         if (!nl || at + IDX_ENT + nl > bytes || r[2] > 1)
             break;
-        e[w] = (BakeEntry){(char *)r, le32(r + 3), le32(r + 7), (long)le32(r + 11), r[2]};
+        e[w] = (BakeEntry){(char *)r, le32(r + 3), le32(r + 7), le32(r + 15), (long)le32(r + 11), r[2]};
         memmove(r, r + IDX_ENT, nl);
         r[nl] = 0;
         at += IDX_ENT + nl;
@@ -217,7 +219,7 @@ static void idx_save(const char * path, const uint8_t key[28])
         size_t nl = strlen(e->name);
         uint8_t * r = d + at;
         r[0] = (uint8_t)nl, r[1] = (uint8_t)(nl >> 8), r[2] = (uint8_t)e->pack;
-        wr32(r + 3, e->size), wr32(r + 7, e->clen), wr32(r + 11, (uint32_t)e->off);
+        wr32(r + 3, e->size), wr32(r + 7, e->clen), wr32(r + 11, (uint32_t)e->off), wr32(r + 15, e->crc);
         memcpy(r + IDX_ENT, e->name, nl);
         at += IDX_ENT + nl;
     }
@@ -278,7 +280,7 @@ static const BakeEntry * find(const char * rel)
     load_index();
     if (nents <= 0)
         return NULL;
-    BakeEntry key = {(char *)rel, 0, 0, 0};
+    BakeEntry key = {.name = (char *)rel};
     return bsearch(&key, ents, (size_t)nents, sizeof(*ents), by_name);
 }
 
@@ -368,6 +370,11 @@ static int pack_read(int pack, void * to, int n, long at)
         int r = fd < 0 ? -1 : raw_pread(fd, (char *)to + got, n - got, at + got);
         if (r > 0) {
             got += r;
+#ifdef GHV_BAKEFS_TEST
+            static long long all, told;
+            if ((all += r) - told > 1 << 20 && getenv("GHV_BAKELOG"))
+                fprintf(stderr, "bakefs: %.1f MB read of the packs so far\n", (told = all) / 1e6);
+#endif
             continue;
         }
         if (r == 0)
@@ -489,25 +496,120 @@ FILE * bakefs_open(const char * rel)
 #endif
 
 #ifdef BAKEFS_ON
-// every fopen: a read of <assets>/disc/<file> comes out of the bake when the bake has it
-FILE * __wrap_fopen(const char * path, const char * mode)
+// A folder of the package's, once something looked for in it wasn't there: its names, read once. The package doesn't change while the game runs,
+// and a song's loading looked for three hundred files it hasn't (a picture's masks, most of them), each a search through the Vita's card
+typedef struct {
+    char dir[160];
+    uint32_t * names;           // hashes, sorted
+    int n;
+} Listed;
+static Listed listed[32];
+static int nlisted;
+static pthread_mutex_t listed_lock = PTHREAD_MUTEX_INITIALIZER;
+
+static uint32_t name_hash(const char * s)
 {
-    static char pre[600];
-    static size_t pl;
+    uint32_t h = 2166136261u;
+    for (; *s; s++)
+        h = (h ^ (uint8_t)(*s >= 'A' && *s <= 'Z' ? *s + 32 : *s)) * 16777619u;
+    return h;
+}
+
+static int by_hash(const void * a, const void * b)
+{
+    const uint32_t x = *(const uint32_t *)a, y = *(const uint32_t *)b;
+    return x < y ? -1 : x > y;
+}
+
+static const Listed * listed_find(const char * path, size_t dl)
+{
+    for (int i = 0; i < nlisted; i++)
+        if (!strncmp(listed[i].dir, path, dl) && !listed[i].dir[dl])
+            return &listed[i];
+    return NULL;
+}
+
+// false: it isn't there, for certain
+static bool may_be_there(const char * path)
+{
+    const char * slash = strrchr(path, '/');
+    if (!slash || (size_t)(slash - path) >= sizeof(listed[0].dir))
+        return true;
+    const uint32_t h = name_hash(slash + 1);
+    pthread_mutex_lock(&listed_lock);
+    const Listed * l = listed_find(path, (size_t)(slash - path));
+    const bool there = !l || (l->n && bsearch(&h, l->names, (size_t)l->n, sizeof(h), by_hash));
+    pthread_mutex_unlock(&listed_lock);
+    return there;
+}
+
+// something wasn't there: what is
+static void list_folder(const char * path)
+{
+    const char * slash = strrchr(path, '/');
+    if (!slash || (size_t)(slash - path) >= sizeof(listed[0].dir))
+        return;
+    pthread_mutex_lock(&listed_lock);
+    if (nlisted < 32 && !listed_find(path, (size_t)(slash - path))) {
+        Listed l = {{0}, NULL, 0};
+        int cap = 0;
+        memcpy(l.dir, path, (size_t)(slash - path));
+        errno = 0;
+        DIR * d = opendir(l.dir);
+        bool ok = d || errno == ENOENT || errno == ENOTDIR;     // (the folder itself isn't there, the second is how the Vita says it: nothing's in it)
+        for (struct dirent * e; d && ok && (e = readdir(d));) {
+            if (l.n == cap) {
+                uint32_t * nn = realloc(l.names, (size_t)(cap = cap ? cap * 2 : 128) * sizeof(*nn));
+                if (!nn) {
+                    ok = false;
+                    break;
+                }
+                l.names = nn;
+            }
+            l.names[l.n++] = name_hash(e->d_name);
+        }
+        if (d)
+            closedir(d);
+        if (ok) {
+            if (l.n)
+                qsort(l.names, (size_t)l.n, sizeof(l.names[0]), by_hash);
+            listed[nlisted++] = l;
+        } else
+            free(l.names);
+    }
+    pthread_mutex_unlock(&listed_lock);
+}
+
+static char pre[600];               // <assets>/disc/
+static size_t pl;
+
+// path's place in the bake, NULL not in it (what: the name it was looked for by, for the tests' log)
+static const BakeEntry * in_bake(const char * path, char * what, size_t size)
+{
     if (!pl) {
         snprintf(pre, sizeof(pre), "%sdisc/", plat_asset_dir());
         pl = strlen(pre);
     }
-    if (mode[0] == 'r' && !strchr(mode, '+') && !strncmp(path, pre, pl) && bakefs_active()) {
-        // "venue3d/../songshow/index.txt" (the light show finds its folder from the venues'): as the bake names it
-        char rel[600];
-        snprintf(rel, sizeof(rel), "%s", path + pl);
-        for (char * up; (up = strstr(rel, "/../"));) {
-            char * seg = up;
-            while (seg > rel && seg[-1] != '/')
-                seg--;
-            memmove(seg, up + 4, strlen(up + 4) + 1);
-        }
+    what[0] = 0;
+    if (strncmp(path, pre, pl) || !bakefs_active())
+        return NULL;
+    // "venue3d/../songshow/index.txt" (the light show finds its folder from the venues'): as the bake names it
+    snprintf(what, size, "%s", path + pl);
+    for (char * up; (up = strstr(what, "/../"));) {
+        char * seg = up;
+        while (seg > what && seg[-1] != '/')
+            seg--;
+        memmove(seg, up + 4, strlen(up + 4) + 1);
+    }
+    return find(what);
+}
+
+// every fopen: a read of <assets>/disc/<file> comes out of the bake when the bake has it
+FILE * __wrap_fopen(const char * path, const char * mode)
+{
+    char rel[600];
+    const BakeEntry * e = mode[0] == 'r' && !strchr(mode, '+') ? in_bake(path, rel, sizeof(rel)) : NULL;
+    if (e) {
         FILE * f = bakefs_open(rel);
 #ifdef GHV_BAKEFS_TEST
         if (f && getenv("GHV_BAKELOG"))
@@ -515,12 +617,17 @@ FILE * __wrap_fopen(const char * path, const char * mode)
 #endif
         if (f)
             return f;
-#ifdef GHV_BAKEFS_TEST
-        if (getenv("GHV_BAKELOG"))
-            fprintf(stderr, "bakefs: no %s\n", rel);
-#endif
     }
-    return __real_fopen(path, mode);
+    if (mode[0] != 'r' || strchr(mode, '+') || strncmp(path, pre, pl - 5))      // (<assets>/, without its disc/)
+        return __real_fopen(path, mode);
+    if (!may_be_there(path)) {
+        errno = ENOENT;
+        return NULL;
+    }
+    FILE * f = __real_fopen(path, mode);
+    if (!f)
+        list_folder(path);
+    return f;
 }
 #endif
 
@@ -533,3 +640,50 @@ FILE * __wrap_fopen64(const char * path, const char * mode)
     return f ? f : __real_fopen64(path, mode);
 }
 #endif
+
+// a file's size without opening it (-1: there's none): known from the index where it's in the bake. Opened to see, a compressed one is read and
+// inflated whole: the Rockers screen did it to ninety-eight models, one after another, before it came up
+long bakefs_size(const char * path)
+{
+#ifdef BAKEFS_ON
+    char rel[600];
+    const BakeEntry * e = in_bake(path, rel, sizeof(rel));
+    if (e)
+        return (long)e->size;
+#endif
+    FILE * f = fopen(path, "rb");
+    if (!f)
+        return -1;
+    fseek(f, 0, SEEK_END);
+    const long n = ftell(f);
+    fclose(f);
+    return n;
+}
+
+// a file of the bake's size and crc32, known without reading it (false: it isn't in the bake)
+bool bakefs_id(const char * path, uint32_t * size, uint32_t * crc)
+{
+#ifdef BAKEFS_ON
+    char rel[600];
+    const BakeEntry * e = in_bake(path, rel, sizeof(rel));
+    if (e)
+        *size = e->size, *crc = e->crc;
+    return e != NULL;
+#else
+    (void)path, (void)size, (void)crc;
+    return false;
+#endif
+}
+
+bool bakefs_there(const char * path)
+{
+#ifdef BAKEFS_ON
+    char rel[600];
+    if (in_bake(path, rel, sizeof(rel)))
+        return true;
+#endif
+    FILE * f = fopen(path, "rb");
+    if (f)
+        fclose(f);
+    return f != NULL;
+}
