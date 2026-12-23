@@ -8368,6 +8368,10 @@ static void reset_judging(void)
     G.strum_pend_t = -100;
 }
 
+static double sync_zero;                // song time 0 on this device's clock (0: not playing to a schedule)
+static int lead_hold;                   // frames still to draw before a song's count-in begins (game_draw)
+static double lead_from;                // where in the song it leads to
+
 static void reset_play(void)
 {
     reset_judging();
@@ -8483,6 +8487,7 @@ static void reset_play(void)
     audio_song_speed(G.song_speed);
     battle_reset();
     audio_song_play(from, G.lead_in);
+    lead_hold = 3, lead_from = from;
     if (G.sing) {
         // singing the part: the recorded singer stays as a guide. Over an instrument, they're heard as they are
         if (G.vox_stem >= 0 && G.vocal)
@@ -8516,7 +8521,6 @@ bool game_vocal_part(void)
 }
 
 // playing together (game_sync, co-op's Star Power): reset by each song
-static double sync_zero;                // song time 0 on this device's clock (0: not playing to a schedule)
 static float sync_k = 1;                // the audio's speed as nudged to catch up (1: as it is)
 static struct { int kind[16]; float amt[16]; int n; } coop_in, coop_out;
 
@@ -9020,6 +9024,7 @@ void (*game_before_load)(void);         // main.c: the menus' own 3D let go befo
 
 bool game_start(Song * song, int part, int diff)
 {
+    const double load0 = gfx_real_us();     // (how long each part of a song's loading takes: the log's)
     if (game_before_load)
         game_before_load();
     gfx_tidy();                         // (the menus' stage gone for good before the song's comes)
@@ -9107,6 +9112,7 @@ bool game_start(Song * song, int part, int diff)
         free_song();
         return false;
     }
+    const double load1 = gfx_real_us();
     // a lone stem is the whole song, whatever it's called: a miss or the whammy would take all of it
     G.my_stem = song->stem_count > 1 ? song->part_stem[part] : -1;
     // drums often come as a few stems: a miss quiets all of them
@@ -9125,6 +9131,7 @@ bool game_start(Song * song, int part, int diff)
     G.speed = (4.0 + cfg.speed * 0.8) * (gmods.speed_k > 0.2f ? gmods.speed_k : 1);   // (the Tour's Hyperspeed)
     G.highway = res_highway(strcmp(cfg.highway, "own") ? cfg.highway : "judy");   // ("own": the guitarist's, once picked)
     pick_venue(song);
+    const double load2 = gfx_real_us();
     tex_free(G.art);
     G.art = NULL;
     if (G.venue || G.unstaged) {
@@ -9141,8 +9148,8 @@ bool game_start(Song * song, int part, int diff)
     cine_warm();                // the close shots' views of the venue, now and not at each cut
     plat_set_perf(1);
     reset_play();
-    plat_log("game: %s - %s, %s %s, %d notes, %d phrases, lead-in %.2f s", song->artist, song->name,
-             part_name(part), diff_name(diff), p->note_count, p->sp_count, G.lead_in);
+    plat_log("game: %s - %s, %s %s, %d notes, %d phrases, lead-in %.2f s; loaded in %.1f s (chart and sound %.1f, stage and band %.1f)", song->artist, song->name,
+             part_name(part), diff_name(diff), p->note_count, p->sp_count, G.lead_in, (gfx_real_us() - load0) / 1e6, (load1 - load0) / 1e6, (load2 - load1) / 1e6);
     return true;
 }
 
@@ -16252,6 +16259,15 @@ void game_draw(void)
 {
     FT_TIMED(FT_ALL, draw_frame());
     frames_line(NULL, 0);
+    // A song's first frame makes the venue's and the band's buffers and everybody's first pose: a quarter of a second on the emulated Vita, more
+    // on one with a card to read, and the count-in ran meanwhile - the picture came with the first notes nearly there. It begins once the
+    // picture has. (Playing to a schedule, with another device: the schedule's)
+    if (lead_hold > 0 && !G.paused) {
+        if (lead_hold-- == 3)
+            plat_log("count-in: from the top again at %.2f, the picture's there now", audio_song_time());
+        if (sync_zero <= 0 && !audio_song_lead_again(G.lead_in))
+            audio_song_play(lead_from, G.lead_in);
+    }
 }
 
 // The extras' level after a second of frames: avg of them (us), late the ones over a quarter longer than tgt. Down at once when the second was

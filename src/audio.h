@@ -18,6 +18,7 @@ bool audio_song_load(const char * dir, const char * const * stems, int count);
 void audio_song_unload(void);
 // starts at from seconds into the audio, after lead_in seconds of silence (the song's time runs from from - lead_in)
 void audio_song_play(double from, double lead_in);
+bool audio_song_lead_again(double lead_in);      // its silent lead-in from the top, while it's still in it; false: it's playing
 // a song list preview: the decode thread opens the stems and starts them at from seconds, fading in to volume
 // (audio_song_time() is far below zero until it has); audio_song_unload() or a load drops one not started yet
 void audio_preview(const char * dir, const char * const * stems, int count, double from, float volume, float fade_in);

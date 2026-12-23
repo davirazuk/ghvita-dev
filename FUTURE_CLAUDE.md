@@ -3323,6 +3323,9 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
 - B3Group has two lists: solid (alpha >= 250 all over, from the same masks as the soft pass) and cut. GHV_NOSOLID=1: all tested and mixed, as before.
 - getenv is a macro in plat.h: a literal name is looked up once each place. Never set the environment while the game runs.
 - BONE(s, "name") instead of ske_bone in anything done every frame.
+- lead_hold (game.c): the first three frames of a song put its lead-in back to its top. Scripts by frame number are three frames later than they were.
+- TRIED AND TAKEN BACK: moving the members' marks so that their performances' way clears monitor wedges and steps. They step onto something 9-30 cm high about 1% of
+  the time in 5 of 19 venues; moved, a singer went over a stage's edge instead (feet held to the floor put them up to 0.4 m off the capture's way).
 - RELEASES: release.py makes update-from-<N>.zip for up to 70 old releases (their manifest.txt compared, 60 MB at most each; the same zip copied). The user's own Vita was on 1109.
 - EXTRAS (vita_lite): extras_judge is a pure function: copy it into a C file with made-up frame times to test it (nothing on a PC slows down on demand). With the screen's sync
   no frame is ever shorter than the screen's: never wait for that.

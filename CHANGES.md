@@ -2,6 +2,11 @@
 
 Every change to the standalone game and to the port workspace is listed here, newest first.
 
+## 2026-12-23 — The count-in waits for the picture
+- **A song's first notes were on the player as the picture came**: its first frame makes the stage's and the band's buffers and everybody's first pose (0.3 s on the
+  emulated Vita, more on one with a card to read) while the count-in was already running. It begins once the picture's there (audio_song_lead_again); not when
+  playing with another device, which keeps to the schedule. The log says how long each part of a song's loading took.
+
 ## 2026-12-23 — Lighter, most of all on the Vita (the same picture)
 - **The band's corners**: posed and lit by hand-written NEON on the Vita (src/pose_neon.inc), checked corner by corner against the old loop: 283 -> about 150 of its
   processor's cycles each by its timing model, 12,600 corners a member. Written straight into the memory the GPU reads (600 KB a frame were copied by the main

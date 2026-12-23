@@ -823,6 +823,23 @@ static void song_play(double from, double lead_in)
     pthread_mutex_unlock(&mix_lock);
 }
 
+// The silence before a song begun again, while it's still in it (the picture's first frame took a while to make). False: the song's playing
+bool audio_song_lead_again(double lead_in)
+{
+    pthread_mutex_lock(&mix_lock);
+    const bool in = song_active && song_playing && song_frame < ring_start;
+    if (in) {
+        anchor_jumps++;
+        song_frame = ring_start - (int64_t)(lead_in * AUDIO_RATE);
+        anchor_frame = song_frame;
+        anchor_from_output = false;
+        anchor_us = plat_now_us();
+        last_time = -1e9;
+    }
+    pthread_mutex_unlock(&mix_lock);
+    return in;
+}
+
 void audio_song_unload(void)
 {
     pthread_mutex_lock(&load_lock);
