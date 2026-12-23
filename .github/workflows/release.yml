@@ -26,8 +26,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 120         # (60: a slow Ubuntu mirror spent 38 of them on apt, and the release was cut off)
     env:
-      # a PAT: the repository's own token has had release creation refused (HTTP 403)
-      GH_TOKEN: ${{ secrets.RELEASE_TOKEN || github.token }}
+      # the workflow's own (contents: write above). RELEASE_TOKEN, a saved key, stood here since the workflow's was once refused a release (403, 2026-12-01: a commit
+      # that itself changes a workflow is); it stopped working on 2026-12-23 (401) and took every release with it. So: a change to these files goes in a commit of
+      # its own, without [release]
+      GH_TOKEN: ${{ github.token }}
       VITASDK: /usr/local/vitasdk
     steps:
       - uses: actions/checkout@v4
