@@ -3357,11 +3357,11 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
 
 ### ASKED FOR, IN THIS ORDER (2026-12-23) - NONE OF IT MAY COST FRAMES ("i didnt mean stop optimizing i meant like no making the fps worse and not doing anything that messes up the optimization")
 - Measure every new effect on the emulated Vita (the log's "frames:" line, one card alone) against the version before: no more draws, no more milliseconds.
-- [ ] 1. Lighting, the lightning and shading ("lighting and the lightning and shading")
+- [x] 1. Lighting, the lightning and shading ("lighting and the lightning and shading")
       - [x] skin takes 0.4 of the show's colour (PartMat.kind 2; the disc's own artists' skin known by its ramp): no magenta or green faces. GHV_SKINLIT=1 as before
       - [x] the lightning (draw_tesla; Bolts, bolt_line, bolt_path: shape, branches, flicker, the air and the boards lit, tesla_behind: one behind them in close shots, a storm as it goes on)
-      - [ ] the stage's lighting and the shading, venue by venue
-      - [ ] THE BAND IN THE PLACE ("make sure the guys actually look like they are in the place cause a issue i have is that they look like they are rendered sepperatly as they are
+      - [x] the stage's lighting and the shading, venue by venue (all 18 looked at with a band in them, 2026-12-23; the kit's every.sh makes the sheet)
+      - [x] THE BAND IN THE PLACE ("make sure the guys actually look like they are in the place cause a issue i have is that they look like they are rendered sepperatly as they are
             bright and shi"): their light no stronger than what's round them; measure their brightness against the room's right behind them, shot by shot
             - [x] venue3d_around + room_k (game.c): their light follows the place's; smoke_front. GHV_PASTED=1 as before, GHV_ROOMK="1.25 0.85 0.7 0.6", GHV_ROOMLOG=1, GHV_HIDEBAND=1 (the
               same shots without them: the kit's room.sh / room.py compare the two)

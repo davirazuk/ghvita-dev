@@ -5,6 +5,7 @@ Every change to the standalone game and to the port workspace is listed here, ne
 ## 2026-12-23 — Close-ups on the instruments and the hands
 - The camera cuts in on the fret hand, on the picking hand over the strings, and on the drummer's sticks as they land (three ways), by turns with both hands and the face together, the
   faces and the wide shots (CS_FRET, CS_PICK, CS_PLAY, cine_kit). The old close shot of a guitarist was two thirds of a metre round his hands: past the highway, a chest with no head.
+- The lens keeps up with the hand it's on, and goes to both hands and the face when it's lost it (a guitar thrown up); nobody's back in a close shot: whoever of the others faces us.
 - The drummer's always seen from the side he's turned to: from the other he was a profile against the wall behind him, one picture in five.
 - The ballpark's lava lamps have their glass and a glow in it; their wax was a flat blue.
 
