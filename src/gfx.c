@@ -523,9 +523,37 @@ void gfx_load_hue(int degrees)
 static int hair_dye, inst_hue;
 static const uint8_t * cover_mask;
 static int cover_w, cover_h, cover_key;
+static bool load_lift;
 int gfx_load_state(void)
 {
-    return load_hue | hair_dye << 9 | inst_hue << 13 | cover_key << 22;
+    return load_hue | hair_dye << 9 | inst_hue << 13 | cover_key << 22 | (load_lift ? 1 << 30 : 0);
+}
+
+void gfx_load_lift(bool on)
+{
+    load_lift = on;
+#ifndef __vita__
+    if (getenv("GHV_NOLIFT"))
+        load_lift = false;              // tests: the pictures' own black
+#endif
+}
+
+// Black that light can fall on. World Tour's leather, feathers and black guitars are pure black in their pictures and get their shape from the
+// shine laid over it; ours multiplies the picture by the light, and nothing times anything is a hole in the picture. Only the darkest: from a
+// quarter up a colour's as it was
+static void lift_black(uint8_t * px, int w, int h)
+{
+    if (!load_lift)
+        return;
+    for (int i = 0; i < w * h; i++) {
+        uint8_t * p = px + i * 4;
+        const int m = p[0] > p[1] ? (p[0] > p[2] ? p[0] : p[2]) : p[1] > p[2] ? p[1] : p[2];
+        if (m >= 64)
+            continue;
+        const int k = (64 - m) * (64 - m) * 30 / 4096;
+        for (int c = 0; c < 3; c++)
+            p[c] = (uint8_t)(p[c] + k + (c == 2 ? k / 8 : 0));
+    }
 }
 
 // (one picture can be covered differently by each part on it: the mask's own key, so each gets its own copy)
@@ -1306,6 +1334,8 @@ static Tex * texcache_load(const uint8_t * data, size_t len, int flags, bool col
         cover_skin(px, w, h);
         free(pm);
     }
+    if (colour)
+        lift_black(px, w, h);
     t = texcache_make(name, px, w, h, flags, mask, mdims[0], mdims[1]);
     stbi_image_free(px);
     if (want) {
@@ -1393,6 +1423,7 @@ static Tex * tex_load_inner(const char * path, int flags)
     uint8_t * px = change ? NULL : load_raw(path, &w, &h);
     if (px) {
         alpha_mask_take(px, w, h);
+        lift_black(px, w, h);
         Tex * t = tex_rgba(px, w, h, flags);
         free(px);
         return t;
@@ -1415,6 +1446,7 @@ static Tex * tex_load_inner(const char * path, int flags)
         cover_skin(px, w, h);
         free(mask);
     }
+    lift_black(px, w, h);
     Tex * t = tex_rgba(px, w, h, flags);
     stbi_image_free(px);
     tex_from = NULL;

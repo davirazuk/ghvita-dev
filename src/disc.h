@@ -70,6 +70,17 @@ typedef struct {
     int32_t len_ms;
 } DiscPlan;
 DiscDrum * disc_perf_plan(const char * rocker, int role, const DiscPlan * plan, int n);
+// What a guitarist (role 2) or a bassist (3) does all song long: one of World Tour's captures, 55 seconds round, on the song's beat. The one
+// that suits a song: World Tour's own for its songs (song: its name; NULL another's), or made to its tempo, as hard as it wants (heat 0
+// easy .. 2 heavy), another for another song (pick), not the one beside them (not_this: its key). NULL: this import has none
+typedef struct DiscShow DiscShow;
+DiscShow * disc_show_open(const char * rocker, int role, const char * song, uint32_t pick, float bpm, int heat, uint32_t not_this);
+void disc_show_close(DiscShow * w);
+uint32_t disc_show_key(const DiscShow * w);
+float disc_show_bpm(const DiscShow * w);     // the tempo it was made to
+// what they're doing at t, whole: show[0] at its own beat[0], on the way to show[1] by `to` (0..1), a moment of theirs (dd) over it. How much of the
+// pose is theirs (as disc_perf_pose: 1 with a performance)
+float disc_show_pose(DiscShow * const show[2], const double beat[2], float to, DiscDrum * dd, double t, float * mats);
 // World Tour's jumps for Star Power and the choruses: which 0 the three's together, 1 and 2 each one's own (NULL: none).
 // disc_leap_go starts it at a time (disc_perf_pose then poses it)
 DiscDrum * disc_leap_open(const char * rocker, int role, int which);

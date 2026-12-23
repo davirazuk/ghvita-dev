@@ -3299,3 +3299,15 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
 - NEVER MIX MATRICES OF TWO POSES AND SHOW THEM: unsquash() (band3d.c) after every mix. inertia() carries a matrix on past the first pose: a head swelled to 5x.
   GHV_SQUASHLOG=1: each bone's volume against its captured pose (1 = a real turn); GHV_NOUNSQUASH=1 as before.
 - The jump: disc_leap_open (gsb_*_jump01, then clapjump01 / g_jump01), G.leap/leaping; GHV_LEAPLOG.
+
+### The performances, 2026-12-23
+- songs.txt's clips are 45-63 s captures (Guit_<player>_<song they played to>_<bpm>), 60 frames a second, made to a click at that bpm. src/disc_shows.inc (tools/show_beats.py,
+  needs dbg.pak for the names): bpm, heat 0-2, whose, where in the beat the head is lowest, swing, facing, how much with the back turned. Numbers only.
+- disc_show_open/pose (disc_band.inc), G.show[role][usual, harder], shows_open and show_tick (game.c): show_k is where they are in the clip's beats, led to the song's
+  (chart_quarters) by up to 0.6 of a beat a second. The loop is whole bars; its last half bar is mixed into the half bar before its start.
+- A performance is a "moment" that never ends: the strum arm and the fret hand are the chart's as in a moment (d3.strum, own_w). The short loops' frames (mats) are still
+  what those arms are taken from. disc_perf_pose mixes in the bones' own axes now (pose_mix), then hands (pose_done).
+- MEASURE: GHV_JITLOG + GHV_SHOWLOG, each pose matched with the last "show" line before it (their clocks differ), folded over the beat: lowest at 0.0 +- 0.05.
+  Second differences only between consecutive stamps. The band is drawn twice a frame where a venue has a big screen (metalfest): take one pass (shot, who).
+- GHV_NOSHOW=1 the short loops, GHV_NOMOMENTS=1 the performance alone, GHV_SINGBARS=1 the singer a loop a bar, GHV_NOLIFT=1 the pictures' own black.
+- Not done: singers have no performance of their own (their own clip isn't in the import, and the songs' singing clips are for a mic on its stand).

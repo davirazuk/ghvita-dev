@@ -11078,6 +11078,7 @@ static void news_screen(void)
         go(S_TITLE);
 #endif
     static const char * const lines[] = {
+        "The guitarist and the bassist really perform: World Tour's full captures instead of a two-second loop, nodding exactly on your song's beat.",
         "The band keeps its shape: heads and arms no longer stretch or swell when one move turns into another.",
         "Star Power and choruses: the band really jumps, all together, with World Tour's own jump.",
         "Playing together: taller highways, Stage Tour's HUD for everyone, the pitch strip for whoever sings, and battles you can follow.",

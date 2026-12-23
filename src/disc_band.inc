@@ -873,7 +873,30 @@ typedef struct {
     int nb;
     BKey * rk[BBONES], * tk[BBONES];
     int nr[BBONES], nt[BBONES];
+    uint16_t ar[BBONES], at[BBONES];    // the key each track was last read at: the next frame's is that one or the one after
 } BClip;
+
+// the first key at f or after (k[0].f < f): near where it was last found, or looked for (a performance has thousands)
+static int key_at(const BKey * k, int n, float f, uint16_t * last)
+{
+    int i = *last;
+    if (i >= 1 && i < n && k[i - 1].f < f) {
+        if (k[i].f >= f)
+            return i;
+        if (i + 1 < n && k[i + 1].f >= f)
+            return *last = (uint16_t)(i + 1);
+    }
+    i = 1;
+    for (int hi = n; i < hi;) {
+        int mid = (i + hi) / 2;
+        if (k[mid].f < f)
+            i = mid + 1;
+        else
+            hi = mid;
+    }
+    *last = (uint16_t)(i < 65535 ? i : 0);
+    return i;
+}
 
 static void clip_free(BClip * c)
 {
@@ -1151,18 +1174,12 @@ static bool clip_rot(const BClip * c, int b, float f, float q[4])
     if (b >= c->nb || !c->nr[b])
         return false;
     const BKey * k = c->rk[b];
-    int n = c->nr[b], i = 1;
+    int n = c->nr[b];
     if (f <= k[0].f || n == 1) {
         memcpy(q, k[0].v, 16);
         return true;
     }
-    for (int hi = n; i < hi;) {         // the first key at f or after (a full song's clip has thousands)
-        int mid = (i + hi) / 2;
-        if (k[mid].f < f)
-            i = mid + 1;
-        else
-            hi = mid;
-    }
+    const int i = key_at(k, n, f, (uint16_t *)&c->ar[b]);
     if (i >= n) {
         memcpy(q, k[n - 1].v, 16);
         return true;
@@ -1186,18 +1203,12 @@ static bool clip_pos(const BClip * c, int b, float f, float v[3])
     if (b >= c->nb || !c->nt[b])
         return false;
     const BKey * k = c->tk[b];
-    int n = c->nt[b], i = 1;
+    int n = c->nt[b];
     if (f <= k[0].f || n == 1) {
         memcpy(v, k[0].v, 12);
         return true;
     }
-    for (int hi = n; i < hi;) {         // the first key at f or after (a full song's clip has thousands)
-        int mid = (i + hi) / 2;
-        if (k[mid].f < f)
-            i = mid + 1;
-        else
-            hi = mid;
-    }
+    const int i = key_at(k, n, f, (uint16_t *)&c->at[b]);
     if (i >= n) {
         memcpy(v, k[n - 1].v, 12);
         return true;
@@ -1293,40 +1304,68 @@ static void shape_clear(void)
 
 // Only the bones whose own place changed since the last time, and those under them: bending an arm onto a guitar asks for
 // the pose five times over, and four fifths of the work was the legs, the face and the other hand again
+static inline bool bone_same(const float * q0, const float * q1, const float * t0, const float * t1)
+{
+    // (seven words looked at in place: two calls of memcmp for each of 128 bones, sixteen times a pose, were a third of it)
+    uint32_t a[7], b[7], d = 0;
+    memcpy(a, q0, 16), memcpy(a + 4, t0, 12), memcpy(b, q1, 16), memcpy(b + 4, t1, 12);
+    for (int i = 0; i < 7; i++)
+        d |= a[i] ^ b[i];
+    return d == 0;
+}
+
+// bone i where its parent has it now (the parent's own place is right)
+static inline void bone_world(BPose * p, int i)
+{
+    const int pa = p->s->parent[i];
+    float lq[4], lt[3];
+    memcpy(lq, p->lq[i], 16);
+    memcpy(lt, p->lt[i], 12);
+    if (bshape.on) {
+        qmul(p->lq[i], bshape.dq[i], lq);
+        qnorm(lq);
+        for (int k = 0; k < 3; k++) {
+            lt[k] += bshape.dt[i][k];
+            // the parent's handed-down scale stretches the way to this joint
+            lt[k] *= pa >= 0 && pa < i ? bshape.ws[pa][k] : 1;
+            bshape.ws[i][k] = (pa >= 0 && pa < i ? bshape.ws[pa][k] : 1) * (bshape.keep[i] ? 1 : bshape.sc[i][k]);
+        }
+    }
+    if (pa < 0 || pa >= i) {
+        memcpy(p->wq[i], lq, 16);
+        memcpy(p->wt[i], lt, 12);
+        return;
+    }
+    qmul(p->wq[pa], lq, p->wq[i]);
+    qnorm(p->wq[i]);
+    float r[3];
+    qrot(p->wq[pa], lt, r);
+    for (int k = 0; k < 3; k++)
+        p->wt[i][k] = p->wt[pa][k] + r[k];
+}
+
+// one bone's place and nobody else's: it and what it stands on, up from the root (what's under it isn't brought along till pose_world,
+// which sees it changed: hq and ht are left as they were)
+static void bone_up(BPose * p, int b)
+{
+    int up[16], n = 0;
+    for (; b >= 0 && n < 16; b = p->s->parent[b])
+        up[n++] = b;
+    while (n)
+        bone_world(p, up[--n]);
+}
+
 static void pose_world_do(BPose * p, bool all)
 {
     uint8_t redo[BBONES];
     for (int i = 0; i < p->s->n; i++) {
         int pa = p->s->parent[i];
-        redo[i] = all || (pa >= 0 && pa < i && redo[pa]) || memcmp(p->hq[i], p->lq[i], 16) || memcmp(p->ht[i], p->lt[i], 12);
+        redo[i] = all || (pa >= 0 && pa < i && redo[pa]) || !bone_same(p->hq[i], p->lq[i], p->ht[i], p->lt[i]);
         if (!redo[i])
             continue;
         memcpy(p->hq[i], p->lq[i], 16);
         memcpy(p->ht[i], p->lt[i], 12);
-        float lq[4], lt[3];
-        memcpy(lq, p->lq[i], 16);
-        memcpy(lt, p->lt[i], 12);
-        if (bshape.on) {
-            qmul(p->lq[i], bshape.dq[i], lq);
-            qnorm(lq);
-            for (int k = 0; k < 3; k++) {
-                lt[k] += bshape.dt[i][k];
-                // the parent's handed-down scale stretches the way to this joint
-                lt[k] *= pa >= 0 && pa < i ? bshape.ws[pa][k] : 1;
-                bshape.ws[i][k] = (pa >= 0 && pa < i ? bshape.ws[pa][k] : 1) * (bshape.keep[i] ? 1 : bshape.sc[i][k]);
-            }
-        }
-        if (pa < 0 || pa >= i) {
-            memcpy(p->wq[i], lq, 16);
-            memcpy(p->wt[i], lt, 12);
-            continue;
-        }
-        qmul(p->wq[pa], lq, p->wq[i]);
-        qnorm(p->wq[i]);
-        float r[3];
-        qrot(p->wq[pa], lt, r);
-        for (int k = 0; k < 3; k++)
-            p->wt[i][k] = p->wt[pa][k] + r[k];
+        bone_world(p, i);
     }
 }
 
@@ -1414,11 +1453,12 @@ static void qfrom_dirs(const float a0[3], const float b0[3], float q[4])
 }
 
 // b0 and b1 turned so b2's joint reaches the target, the bend kept in its own plane
-static void two_bone(BPose * p, int b0, int b1, int b2, const float target[3])
+// (the places of the pose are right when it begins, and the three bones' when it ends: theirs alone are worked out again on the way. The
+// whole body was, twenty-nine times a pose)
+static void two_bone_at(BPose * p, int b0, int b1, int b2, const float target[3])
 {
     if (b0 < 0 || b1 < 0 || b2 < 0)
         return;
-    pose_world(p);
     float S[3], E[3], X[3], es[3], ex[3], st[3];
     memcpy(S, p->wt[b0], 12), memcpy(E, p->wt[b1], 12), memcpy(X, p->wt[b2], 12);
     for (int k = 0; k < 3; k++)
@@ -1439,7 +1479,7 @@ static void two_bone(BPose * p, int b0, int b1, int b2, const float target[3])
     float ang = want - cur, s2 = sinf(-ang / 2), qa[4] = {n[0] * s2, n[1] * s2, n[2] * s2, cosf(-ang / 2)}, nq[4];
     qmul(qa, p->wq[b1], nq);
     set_world_rot(p, b1, nq);
-    pose_world(p);
+    bone_world(p, b1), bone_world(p, b2);
     float sx[3];
     for (int k = 0; k < 3; k++)
         sx[k] = p->wt[b2][k] - S[k];
@@ -1447,6 +1487,13 @@ static void two_bone(BPose * p, int b0, int b1, int b2, const float target[3])
     qfrom_dirs(sx, st, qs);
     qmul(qs, p->wq[b0], nq);
     set_world_rot(p, b0, nq);
+    bone_world(p, b0), bone_world(p, b1), bone_world(p, b2);
+}
+
+static void two_bone(BPose * p, int b0, int b1, int b2, const float target[3])
+{
+    pose_world(p);
+    two_bone_at(p, b0, b1, b2, target);
 }
 
 // a vector (x, y, z) or one number for all three
@@ -1634,6 +1681,11 @@ static void pose_skin(BPose * p, float (*out)[12])
 {
     pose_world(p);
     for (int i = 0; i < p->s->n; i++) {
+        const int pa = p->s->parent[i];
+        if (!bshape.on && pa >= 0 && pa < i && bone_same(p->lq[i], p->s->q[i], p->lt[i], p->s->t[i])) {
+            memcpy(out[i], out[pa], sizeof(out[i]));        // (as it hangs on what it's on: the same matrix. A third of them, the face)
+            continue;
+        }
         const float * q = p->wq[i];
         float x = q[0], y = q[1], z = q[2], w = q[3];
         float R[9] = {1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w),
@@ -2761,6 +2813,7 @@ static bool arm_cap = false;
 static void reach(BPose * p, const BSke * s, const char * hand_target)
 {
     static const char * const side[2] = {"l", "r"};
+    pose_world(p);                      // (once: each limb leaves its own bones' places right, and the others' weren't touched)
     for (int leg = 0; leg < 2; leg++)
         for (int i = 0; i < 2; i++) {
             char b0[32], b1[32], b2[32], tg[48];
@@ -2772,7 +2825,6 @@ static void reach(BPose * p, const BSke * s, const char * hand_target)
             if (t < 0)
                 continue;
             float at[3], was[3];
-            pose_world(p);
             memcpy(at, p->wt[t], 12);
             memcpy(was, at, 12);
             int sh = ske_bone(s, b0);
@@ -2793,12 +2845,11 @@ static void reach(BPose * p, const BSke * s, const char * hand_target)
                     for (int k = 0; k < 3; k++)
                         at[k] = p->wt[sh][k] + dx[k] * (R / dd);
             }
-            two_bone(p, ske_bone(s, b0), ske_bone(s, b1), ske_bone(s, b2), at);
+            const int hand = ske_bone(s, b2);
+            two_bone_at(p, ske_bone(s, b0), ske_bone(s, b1), hand, at);
             if (shrink) {
                 // the stick nearest this hand's old target (the root's children: the clip moves them) moved as the hand was
-                pose_world(p);
-                int hb = ske_bone(s, b2);
-                float d[3] = {p->wt[hb][0] - was[0], p->wt[hb][1] - was[1], p->wt[hb][2] - was[2]};
+                float d[3] = {p->wt[hand][0] - was[0], p->wt[hand][1] - was[1], p->wt[hand][2] - was[2]};
                 int best = -1;
                 float bd = 0.35f * 0.35f;
                 for (int b = 1; b < s->n; b++) {
@@ -2817,20 +2868,20 @@ static void reach(BPose * p, const BSke * s, const char * hand_target)
                     qrot(inv, d, ld);
                     for (int k = 0; k < 3; k++)
                         p->lt[best][k] += ld[k];
+                    bone_world(p, best);
                 }
             }
             if (!leg && strstr(hand_target, "guitar")) {
                 // the hand on its target, not merely as near as the arm reaches (see set_world_pos); the singer's
                 // hands are left to the clip's own reach (the slave targets are at the stand, not at the mic)
-                int hand = ske_bone(s, b2);
-                pose_world(p);
                 set_world_pos(p, hand, at);
+                bone_world(p, hand);
             }
             if (!leg && (strstr(hand_target, "guitar") || (strstr(hand_target, "slave") && (grip_turn || drum_grip)))) {
                 // and the hand turned as its target is (World Tour's IK carries the hand's turn: the fret hand, left as
                 // the clip had it, faced away from the neck once the arm had moved, its fingers curling off the board)
-                pose_world(p);
-                set_world_rot(p, ske_bone(s, b2), p->wq[t]);
+                set_world_rot(p, hand, p->wq[t]);
+                bone_world(p, hand);
             }
         }
 }
@@ -2887,10 +2938,9 @@ static void reach_strum(BPose * p, const BSke * s, const float off[3])
     float o[3];
     qrot(p->wq[gb], off, o);
     float at[3] = {p->wt[t][0] + o[0], p->wt[t][1] + o[1], p->wt[t][2] + o[2]};
-    two_bone(p, b0, b1, b2, at);
-    pose_world(p);
+    two_bone_at(p, b0, b1, b2, at);
     set_world_pos(p, b2, at);
-    pose_world(p);
+    bone_world(p, b2);
     set_world_rot(p, b2, p->wq[t]);
 }
 
@@ -4335,7 +4385,8 @@ int disc_drum_bones(const DiscDrum * dd)
     return dd ? dd->s.n : 0;
 }
 
-static float perf_pose_one(DiscDrum * dd, int i, double t, float * mats)
+// how much of a cue shows at t (0: it isn't going), and where in its clip it is (frames)
+static float perf_weight(const DiscDrum * dd, int i, double t, float * frame)
 {
     double into = t - dd->at[i];
     if (dd->tail[i] > 0 && dd->len[i] >= 0) {
@@ -4348,6 +4399,7 @@ static float perf_pose_one(DiscDrum * dd, int i, double t, float * mats)
         }
     }
     float f = (float)((into + dd->from[i]) * 60 * dd->rate[i]), w = 1;
+    *frame = f;
     into = t - dd->at[i];       // (the fade by the time that passes)
     int nf = clip_frames(&dd->c[i]);
     if (dd->len[i] < 0) {
@@ -4376,12 +4428,96 @@ static float perf_pose_one(DiscDrum * dd, int i, double t, float * mats)
     if (getenv("GHV_PERFFLOG"))         // tests: which cue, where in its clip, and its travel
         fprintf(stderr, "perf role%d t%.3f cue%d f%.1f nf%d len%.2f\n", dd->role, t, i, f, nf, dd->len[i]);
 #endif
-    static BPose p;
+    return w;
+}
+
+// a pose carried over the floor so it stands on its mark: from (ox, oz), and whatever's more than a step from there eased off (roam).
+// World Tour's captures walk its own players across its own stage (a solo to the front edge, a bassist over to the drummer, two of
+// them back to back on the other's side), metres from where this band stands - into the kit, into the singer, off the front. What it
+// travels is let through as it is up to about 0.6 m (a step, a lunge, a stomp), eased off to at most 1.1 m: they still move, but round
+// their own spot (the user: "smarter positioning")
+static void pose_mark(BPose * p, int pel, const float base[2], float ox, float oz, bool roam)
+{
+    if (pel >= 0 && pel < p->s->n && roam) {
+        static int roam_off = -1;
+        if (roam_off < 0)
+            roam_off = getenv("GHV_NOMOMENTROAM") != NULL;
+        const float MOMENT_ROAM = 1.1f;
+        bone_up(p, pel);
+        float ex = p->wt[pel][0] - base[0] - ox, ez = p->wt[pel][2] - base[1] - oz;
+        float el = sqrtf(ex * ex + ez * ez);
+        if (!roam_off && el > 0.6f) {
+            float keep = 0.6f + (MOMENT_ROAM - 0.6f) * tanhf((el - 0.6f) / (MOMENT_ROAM - 0.6f));
+            float k = 1 - keep / el;
+            ox += ex * k;
+            oz += ez * k;
+        }
+    }
+    // (the root's: everything stands on it)
+    p->lt[0][0] -= ox;
+    p->lt[0][2] -= oz;
+}
+
+static void perf_local(DiscDrum * dd, int i, float f, BPose * p)
+{
+    int nf = clip_frames(&dd->c[i]);
+    pose_bind(p, &dd->s);
+    pose_clip(p, &dd->c[i], f < nf ? f : (float)nf, false);
+    // (a moment from its start's place, and to its end's: what it travelled spread over it, so it ends where it began - a walk away and
+    // a slide back to the mark in the quarter second out was a jump: the user, "no teleporting")
+    float f0 = dd->from[i] * 60 * dd->rate[i], f1 = dd->from[i] > 0 ? f0 + (float)dd->len[i] * 60 * dd->rate[i] : nf;
+    float pg = f1 > f0 ? fminf(1, fmaxf(0, (f - f0) / (f1 - f0))) : 0;
+    // (a World Tour song's own: placed for its stage already, no roam to ease off)
+    pose_mark(p, dd->pel, dd->base, dd->off[i][0] + (dd->off_end[i][0] - dd->off[i][0]) * pg, dd->off[i][1] + (dd->off_end[i][1] - dd->off[i][1]) * pg,
+              !dd->own);
+}
+
+// Two poses mixed into the first, w of the way to the second: each bone turned from where its parent has it, so no head or arm is
+// pressed flat between them. The guitar as it hangs on the body (its bone's the stage's, and the body turning would have left it)
+static void pose_mix(BPose * a, BPose * b, float w)
+{
+    const BSke * s = a->s;
+    const int gb = ske_bone(s, "bone_guitar_body"), hang = ske_bone(s, "bone_stomach_upper");
+    const bool g = gb >= 0 && hang >= 0 && s->parent[gb] == 0;
+    float rq[2][4], rt[2][3];
+    for (int k = 0; k < 2 && g; k++) {
+        BPose * p = k ? b : a;
+        float c[4], d[3];
+        bone_up(p, hang), bone_up(p, gb);
+        qconj(p->wq[hang], c);
+        qmul(c, p->wq[gb], rq[k]);
+        for (int i = 0; i < 3; i++)
+            d[i] = p->wt[gb][i] - p->wt[hang][i];
+        qrot(c, d, rt[k]);
+    }
+#define TURN_TO(P, Q) do { float d_ = 0; for (int c_ = 0; c_ < 4; c_++) d_ += (P)[c_] * (Q)[c_]; const float s_ = d_ < 0 ? -w : w; \
+        for (int c_ = 0; c_ < 4; c_++) (P)[c_] = (P)[c_] * (1 - w) + (Q)[c_] * s_; qnorm(P); } while (0)
+    for (int i = 0; i < s->n; i++) {
+        TURN_TO(a->lq[i], b->lq[i]);
+        for (int c = 0; c < 3; c++)
+            a->lt[i][c] += (b->lt[i][c] - a->lt[i][c]) * w;
+    }
+    if (g) {
+        TURN_TO(rq[0], rq[1]);
+        float r[3], at[3], q[4];
+        for (int c = 0; c < 3; c++)
+            rt[0][c] += (rt[1][c] - rt[0][c]) * w;
+        bone_up(a, hang);
+        qrot(a->wq[hang], rt[0], r);
+        for (int c = 0; c < 3; c++)
+            at[c] = a->wt[hang][c] + r[c];
+        qmul(a->wq[hang], rq[0], q);
+        set_world_pos(a, gb, at);
+        set_world_rot(a, gb, q);
+    }
+#undef TURN_TO
+}
+
+// a pose once it's whole: the hair as it hangs, the hands on what they hold; its bones as the model has them (turned to face -z)
+static void pose_done(BPose * p, const BSke * s, int role, const float soff[3], double t, float f, float * mats)
+{
     static float out[BBONES][12];
-    arm_cap = dd->arm_cap;
-    pose_bind(&p, &dd->s);
-    pose_clip(&p, &dd->c[i], f < nf ? f : (float)nf, false);
-    if (dd->role == 0) {
+    if (role == 0) {
         // (the hair as the capture has it, as his own frames from World Tour's other drum clips: the same performer's)
         // the palms carried round as their IK targets are, as World Tour's own BandAnimator.Solve does it: the sticks
         // are skinned to the palms, and left unturned they pointed out through the wrist
@@ -4389,62 +4525,37 @@ static float perf_pose_one(DiscDrum * dd, int i, double t, float * mats)
         if (nogrip < 0)
             nogrip = getenv("GHV_NOGRIP") != NULL;
         drum_grip = !nogrip;
-        reach(&p, &dd->s, "bone_ik_hand_slave_");
+        reach(p, s, "bone_ik_hand_slave_");
         drum_grip = false;
     }
-    else if (dd->role == 1) {
-        keep_hair(&p, &dd->s);
-        mic_in_hand(&p, &dd->s);
+    else if (role == 1) {
+        keep_hair(p, s);
+        mic_in_hand(p, s);
     } else {
-        keep_hair(&p, &dd->s);
+        keep_hair(p, s);
 #ifndef __vita__
         if (getenv("GHV_SOLOLOG"))
-            solo_log(&p, &dd->s, t, f, "pre");
+            solo_log(p, s, t, f, "pre");
 #endif
-        fit_guitar(&p, &dd->s);
-        reach(&p, &dd->s, "bone_ik_hand_guitar_");
-        reach_strum(&p, &dd->s, dd->soff);
+        fit_guitar(p, s);
+        reach(p, s, "bone_ik_hand_guitar_");
+        reach_strum(p, s, soff);
 #ifndef __vita__
         if (getenv("GHV_SOLOLOG"))
-            solo_log(&p, &dd->s, t, f, "post");
+            solo_log(p, s, t, f, "post");
 #endif
     }
-    pose_skin(&p, out);
-    // turned to face -z, as the model's frames are (R M R, R = diag(-1, 1, -1)); a moment from its start's place
+    (void)t, (void)f;
+    pose_skin(p, out);
+    // turned to face -z, as the model's frames are (R M R, R = diag(-1, 1, -1))
     static const float sg[3] = {-1, 1, -1};
-    // (and to its end's: what it travelled spread over it, so it ends where it began - a walk away and a slide back to
-    // the mark in the quarter second out was a jump: the user, "no teleporting")
-    float f0 = dd->from[i] * 60 * dd->rate[i], f1 = dd->from[i] > 0 ? f0 + (float)dd->len[i] * 60 * dd->rate[i] : nf;
-    float pg = f1 > f0 ? fminf(1, fmaxf(0, (f - f0) / (f1 - f0))) : 0;
-    float o[3] = {dd->off[i][0] + (dd->off_end[i][0] - dd->off[i][0]) * pg, 0, dd->off[i][1] + (dd->off_end[i][1] - dd->off[i][1]) * pg};
-    // and kept near their mark on the way: World Tour's captures walk its own players across its own stage (a solo
-    // to the front edge, a bassist over to the drummer, two of them back to back on the other's side), metres from
-    // where this band stands - into the kit, into the singer, off the front. What it travels from its line is let
-    // through as it is up to about 0.6 m (a step, a lunge, a stomp), eased off to at most MOMENT_ROAM: they still
-    // move, but round their own spot (the user: "smarter positioning")
-    if (!dd->own && dd->pel >= 0 && dd->pel < p.s->n) {    // (a World Tour song's own: placed for its stage already)
-        static int roam_off = -1;
-        if (roam_off < 0)
-            roam_off = getenv("GHV_NOMOMENTROAM") != NULL;
-        const float MOMENT_ROAM = 1.1f;
-        float ex = p.wt[dd->pel][0] - dd->base[0] - o[0], ez = p.wt[dd->pel][2] - dd->base[1] - o[2];
-        float el = sqrtf(ex * ex + ez * ez);
-        if (!roam_off && el > 0.6f) {
-            float keep = 0.6f + (MOMENT_ROAM - 0.6f) * tanhf((el - 0.6f) / (MOMENT_ROAM - 0.6f));
-            float k = 1 - keep / el;
-            o[0] += ex * k;
-            o[2] += ez * k;
-        }
-    }
-    for (int bn = 0; bn < dd->s.n; bn++)
+    for (int bn = 0; bn < s->n; bn++)
         for (int r = 0; r < 3; r++) {
             for (int c = 0; c < 3; c++)
                 mats[bn * 12 + r * 4 + c] = sg[r] * out[bn][r * 4 + c] * sg[c];
-            mats[bn * 12 + r * 4 + 3] = sg[r] * (out[bn][r * 4 + 3] - o[r]);
+            mats[bn * 12 + r * 4 + 3] = sg[r] * out[bn][r * 4 + 3];
         }
-    return w;
 }
-
 
 // a cue going at t (started, not yet over)
 static bool perf_on(const DiscDrum * dd, int i, double t)
@@ -4504,35 +4615,303 @@ bool disc_perf_busy(const DiscDrum * dd, double t0, double t1)
     return false;
 }
 
-float disc_perf_pose(DiscDrum * dd, double t, float * mats)
+// ------------------------------------------------------------------- the whole song on stage
+// What World Tour's guitarists and bassists do all song long: one capture of about 55 seconds, from end to end and round again. (Ours was
+// 2.4 seconds of it, played at whatever speed made that a bar, over and over: hurried, off the beat, and it didn't join up.) They were
+// made to a click (disc_shows.inc), so they're played on the song's beat, the head going down where the beat falls
+typedef struct {
+    uint32_t key;
+    uint8_t bpm, heat, who;
+    float low, swing;
+    int8_t turn, away;
+} ShowInfo;
+static const ShowInfo show_info[] = {
+#include "disc_shows.inc"
+};
+
+struct DiscShow {
+    BSke s;
+    BClip c;
+    const ShowInfo * is;
+    float soff[3], base[2], mid[2];     // (the strum's offset; the pelvis at rest, and where it stands on the whole)
+    float face[4];                      // turned to face the front, as they stand on the whole
+    int pel;
+    float len, fade;                    // the stretch that goes round, whole bars of it, and what its end's mixed into its start over (frames)
+};
+
+// a track without the keys the ones either side already give (half a degree, 2 mm): a performance's a fraction of the memory
+static void track_thin(BKey ** kp, int * np, bool rot)
 {
-    if (!dd || t < dd->at[0])
-        return 0;
-    // the latest started that's still going (a long one can be under a short one that's over)
-    int i = dd->n - 1;
-    while (i > 0 && !perf_on(dd, i, t))
-        i--;
-    float w = perf_pose_one(dd, i, t, mats);
-    // One coming in or going out over another still going (a long solo with a short moment in it: one in six of World
-    // Tour's follow on so): from that one, not from the loop. The long one vanished the moment the short began and
-    // came back at full strength when it ended (the user: "they cut the animations in the middle and teleport")
-    if (w < 0.999f) {
-        int j = i - 1;
-        while (j >= 0 && !perf_on(dd, j, t))
-            j--;
-        static float under[BBONES * 12];
-        float wj = j >= 0 && dd->s.n <= BBONES ? perf_pose_one(dd, j, t, under) : 0;
-#ifndef __vita__
-        if (getenv("GHV_NOMOMENTSTACK"))
-            wj = 0;                     // tests: the old cut
+    BKey * k = *kp;
+    const int n = *np, nc = rot ? 4 : 3;
+    int nk = 1, p = 0;                  // (kept so far, at the front; the last of them, where it was)
+    if (n < 3)
+        return;
+    for (int q = 1; q < n; q++) {
+        bool skip = q + 1 < n && q - p < 40;
+        for (int m = p + 1; skip && m <= q; m++) {
+            const BKey * a = &k[p], * b = &k[q + 1], * x = &k[m];
+            const float t = (x->f - a->f) / fmaxf(1e-6f, b->f - a->f);
+            float ab = 0, vx = 0, d = 0, v[4];
+            for (int c = 0; c < nc; c++)
+                ab += a->v[c] * b->v[c];
+            for (int c = 0; c < nc; c++) {
+                v[c] = a->v[c] * (1 - t) + (rot && ab < 0 ? -t : t) * b->v[c];
+                vx += v[c] * x->v[c];
+            }
+            for (int c = 0; c < nc; c++) {
+                const float e = v[c] - (rot && vx < 0 ? -x->v[c] : x->v[c]);
+                d += e * e;
+            }
+            skip = d < (rot ? 0.0045f * 0.0045f : 0.002f * 0.002f);
+        }
+        if (!skip)
+            k[nk++] = k[q], p = q;      // (never written past where it's read: nk <= q)
+    }
+    BKey * r = realloc(k, (size_t)nk * sizeof(BKey));
+    *kp = r ? r : k;
+    *np = nk;
+}
+
+void disc_show_close(DiscShow * w)
+{
+    if (!w)
+        return;
+    clip_free(&w->c);
+    free(w);
+}
+
+// which of the performances the import has for this role (and a man's or a woman's build) suits a song: made to its tempo, or to half or
+// twice it, near enough that nobody's hurried; as hard as it wants (heat); not one spent with their back to the crowd; World Tour's own choice when it's one of its songs. Another
+// song, another one: pick is the song's number. not_this: what the one beside them has
+static uint32_t show_choose(const char * dir, int role, int female, const char * song, uint32_t pick, float bpm, int heat, uint32_t not_this)
+{
+    char path[800], line[200];
+    snprintf(path, sizeof(path), "%ssong/songs.txt", dir);
+#ifdef __EMSCRIPTEN__
+    plat_wait_asset(path);
 #endif
-        if (wj > 0.001f) {
-            for (int k = 0; k < dd->s.n * 12; k++)
-                mats[k] = under[k] + (mats[k] - under[k]) * w;
-            w = wj + (1 - wj) * w;
+    FILE * f = fopen(path, "r");
+    if (!f)
+        return 0;
+    uint32_t best = 0;
+    float least = 1e9f;
+    while (fgets(line, sizeof(line), f)) {
+        char nm[100];
+        int r = 0, g = 0;
+        unsigned k = 0;
+        if (sscanf(line, "%99s %d %d %x", nm, &r, &g, &k) != 4 || r != role || g != female)
+            continue;
+        const ShowInfo * is = NULL;
+        for (size_t i = 0; i < sizeof(show_info) / sizeof(show_info[0]) && !is; i++)
+            if (show_info[i].key == k)
+                is = &show_info[i];
+        if (!is)
+            continue;
+        const float l = log2f(fmaxf(30, bpm) / is->bpm), whole = roundf(l);
+        uint32_t h = (k ^ pick) * 2654435761u;
+        h ^= h >> 15;
+        float cost = 4 * fabsf(l - whole) + (whole != 0 ? 0.15f : 0) + 0.4f * fabsf((float)(heat - is->heat)) + 0.35f * (h & 1023) / 1023.0f + 0.03f * is->away;
+        if (song && !strcmp(nm, song))
+            cost -= 0.6f;
+        if (k == not_this)
+            cost += 0.8f;
+        if (cost < least)
+            least = cost, best = k;
+    }
+    fclose(f);
+    return best;
+}
+
+uint32_t disc_show_key(const DiscShow * w)
+{
+    return w ? w->is->key : 0;
+}
+
+float disc_show_bpm(const DiscShow * w)
+{
+    return w ? w->is->bpm : 120;
+}
+
+// a performance's frame, faced to the front
+static void show_frame(const DiscShow * w, float f, BPose * p)
+{
+    pose_bind(p, &w->s);
+    pose_clip(p, &w->c, f, false);
+    float q[4], t[3];
+    qmul(w->face, p->lq[0], q);
+    qrot(w->face, p->lt[0], t);
+    memcpy(p->lq[0], q, sizeof(q));
+    memcpy(p->lt[0], t, sizeof(t));
+}
+
+DiscShow * disc_show_open(const char * rocker, int role, const char * song, uint32_t pick, float bpm, int heat, uint32_t not_this)
+{
+    const char * dir = disc_band_dir();
+    if (!dir || !rocker || role < 2 || role > 3)
+        return NULL;
+    DiscShow * w = calloc(1, sizeof(DiscShow));
+    if (!w)
+        return NULL;
+    char path[800];
+    int female = 0;
+    snprintf(path, sizeof(path), "%ssong/%s.rig", dir, rocker);
+#ifdef __EMSCRIPTEN__
+    plat_wait_asset(path);
+#endif
+    bool ok = false;
+    FILE * rf = fopen(path, "rb");
+    if (rf) {
+        char mg[4];
+        int32_t h[3];
+        ok = fread(mg, 4, 1, rf) == 1 && !memcmp(mg, "RIG1", 4) && fread(h, 12, 1, rf) == 1 && h[0] == (int32_t)sizeof(BSke) &&
+             fread(&w->s, sizeof(BSke), 1, rf) == 1 && fseek(rf, 48 + 8, SEEK_CUR) == 0;
+        female = ok && h[2] != 0;
+        if (ok && fread(w->soff, 12, 1, rf) != 1)
+            memset(w->soff, 0, sizeof(w->soff));
+        fclose(rf);
+    }
+    const uint32_t key = ok ? show_choose(dir, role, female, song, pick, bpm, heat, not_this) : 0;
+    for (size_t i = 0; key && i < sizeof(show_info) / sizeof(show_info[0]); i++)
+        if (show_info[i].key == key)
+            w->is = &show_info[i];
+    if (w->is) {
+        snprintf(path, sizeof(path), "%ssong/clips/%08x.ska", dir, (unsigned)key);
+#ifdef __EMSCRIPTEN__
+        plat_wait_asset(path);
+#endif
+        long n = 0;
+        FILE * f = fopen(path, "rb");
+        uint8_t * b = NULL;
+        if (f) {
+            fseek(f, 0, SEEK_END);
+            n = ftell(f);
+            fseek(f, 0, SEEK_SET);
+            b = n > 0 ? malloc((size_t)n) : NULL;
+            if (b && fread(b, 1, (size_t)n, f) != (size_t)n) {
+                free(b);
+                b = NULL;
+            }
+            fclose(f);
+        }
+        ok = b && clip_parse(b, (uint32_t)n, &w->c);
+        free(b);
+    } else
+        ok = false;
+    w->pel = ok ? ske_bone(&w->s, "bone_pelvis") : -1;
+    const float bar = ok ? 4 * 3600.0f / w->is->bpm : 1;
+    w->fade = bar / 2;
+    w->len = ok ? floorf((clip_frames(&w->c) - 2 - w->fade) / bar) * bar : 0;
+    if (!ok || w->pel < 0 || w->len < bar * 2) {
+        disc_show_close(w);
+        return NULL;
+    }
+    long keys = 0;
+    for (int i = 0; i < BBONES; i++) {
+        if ((i >= 95 && i <= 111) || i >= 122) {        // (the hair, the tails: theirs hang; the singer's mic)
+            free(w->c.rk[i]), free(w->c.tk[i]);
+            w->c.rk[i] = w->c.tk[i] = NULL;
+            w->c.nr[i] = w->c.nt[i] = 0;
+        }
+        track_thin(&w->c.rk[i], &w->c.nr[i], true);
+        track_thin(&w->c.tk[i], &w->c.nt[i], false);
+        keys += w->c.nr[i] + w->c.nt[i];
+    }
+    static BPose p;
+    pose_bind(&p, &w->s);
+    pose_world(&p);
+    w->base[0] = p.wt[w->pel][0], w->base[1] = p.wt[w->pel][2];
+    // (up to a tenth of a turn aside is how they stand; more, and they're turned back)
+    const float off = w->is->turn, a = -(off - (off > 12 ? 12 : off < -12 ? -12 : off)) * 3.14159265f / 360;
+    w->face[0] = w->face[2] = 0, w->face[1] = sinf(a), w->face[3] = cosf(a);
+    int m = 0;
+    for (float f = w->fade; f < w->fade + w->len; f += 60, m++) {
+        show_frame(w, f, &p);
+        bone_up(&p, w->pel);
+        w->mid[0] += p.wt[w->pel][0], w->mid[1] += p.wt[w->pel][2];
+    }
+    w->mid[0] /= m, w->mid[1] /= m;
+    plat_log("disc band: %s performs %08x: %d bpm (the song %.0f), heat %d, %.0f s round, %ld keys", rocker, (unsigned)key, w->is->bpm, bpm,
+             w->is->heat, w->len / 60, keys);
+    return w;
+}
+
+// a performance at its own beat (whole ones fall on the song's)
+static void show_local(DiscShow * w, double beat, BPose * p)
+{
+    double u = fmod((beat + w->is->low) * 3600.0 / w->is->bpm, w->len);
+    if (u < 0)
+        u += w->len;
+    const float f = w->fade + (float)u, k = ((float)u - (w->len - w->fade)) / w->fade;
+    show_frame(w, f, p);
+    pose_mark(p, w->pel, w->base, w->mid[0] - w->base[0], w->mid[1] - w->base[1], true);
+    if (k > 0) {
+        // round again: its last half bar over the half bar before where it starts, both on the beat
+        static BPose q;
+        show_frame(w, f - w->len, &q);
+        pose_mark(&q, w->pel, w->base, w->mid[0] - w->base[0], w->mid[1] - w->base[1], true);
+        pose_mix(p, &q, k * k * (3 - 2 * k));
+    }
+}
+
+// Everything a member's doing at t: their performance of the song (one, or on the way to another), and the moment going over it, or a
+// second one coming in over the first (a long solo with a short moment in it: one in six of World Tour's follow on so; the long one
+// vanished the moment the short began and came back at full strength when it ended - the user: "they cut the animations in the middle
+// and teleport"). How much of the pose is theirs: all of it with a performance, else the moments' share over the loop
+float disc_show_pose(DiscShow * const show[2], const double beat[2], float to, DiscDrum * dd, double t, float * mats)
+{
+    static BPose p, q;
+    const BSke * s = NULL;
+    const float * soff = NULL;
+    int role = 2, going[2] = {-1, -1};
+    float w = 0, fr[2] = {0, 0}, wt[2] = {0, 0};
+    if (dd && dd->n && t >= dd->at[0]) {
+        // (the latest started that's still going, and the one under it)
+        int i = dd->n - 1;
+        for (int k = 1; k >= 0 && i >= 0; k--, i--) {
+            while (i >= 0 && !perf_on(dd, i, t))
+                i--;
+            if (i < 0)
+                break;
+            wt[k] = perf_weight(dd, i, t, &fr[k]);
+            going[k] = wt[k] > 0 ? i : -1;
+            if (wt[k] >= 0.999f)
+                break;
+#ifndef __vita__
+            if (getenv("GHV_NOMOMENTSTACK"))
+                break;                  // tests: the old cut
+#endif
         }
     }
+    if (show && (show[0] || show[1]) && wt[1] < 0.999f && wt[0] < 0.999f) {
+        const int one = !show[0] || (show[1] && to >= 0.999f);
+        s = &show[one]->s, soff = show[one]->soff;
+        show_local(show[one], beat[one], &p);
+        if (!one && show[1] && to > 0.001f) {
+            show_local(show[1], beat[1], &q);
+            pose_mix(&p, &q, to);
+        }
+        w = 1;
+    }
+    for (int k = 0; k < 2; k++) {
+        if (going[k] < 0)
+            continue;
+        perf_local(dd, going[k], fr[k], s ? &q : &p);
+        if (s)
+            pose_mix(&p, &q, wt[k]);
+        w += (1 - w) * wt[k];
+        s = &dd->s, soff = dd->soff, role = dd->role;
+    }
+    if (!s)
+        return 0;
+    arm_cap = dd ? dd->arm_cap : false;
+    pose_done(&p, s, role, soff, t, fr[1], mats);
     return w;
+}
+
+float disc_perf_pose(DiscDrum * dd, double t, float * mats)
+{
+    return disc_show_pose(NULL, NULL, 0, dd, t, mats);
 }
 
 bool disc_drum_pose(DiscDrum * dd, double t, float * mats)

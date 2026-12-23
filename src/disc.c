@@ -463,12 +463,14 @@ static uint8_t * disc_unpacked(Disc * d, const char * path, uint32_t * out_size)
 // ----------------------------------------------------------------------------------------------------- paks
 static uint32_t qb(const char * s)
 {
+    // (half a byte at a time: a bit at a time, finding the bones by their names was a quarter of posing the band)
+    static const uint32_t half[16] = {0x00000000u, 0x1DB71064u, 0x3B6E20C8u, 0x26D930ACu, 0x76DC4190u, 0x6B6B51F4u, 0x4DB26158u, 0x5005713Cu,
+                                      0xEDB88320u, 0xF00F9344u, 0xD6D6A3E8u, 0xCB61B38Cu, 0x9B64C2B0u, 0x86D3D2D4u, 0xA00AE278u, 0xBDBDF21Cu};
     uint32_t c = 0xFFFFFFFFu;
     for (; *s; s++) {
-        char ch = *s >= 'A' && *s <= 'Z' ? *s + 32 : *s;
-        c ^= (uint8_t)ch;
-        for (int k = 0; k < 8; k++)
-            c = c & 1 ? (c >> 1) ^ 0xEDB88320u : c >> 1;
+        const uint8_t ch = (uint8_t)(*s >= 'A' && *s <= 'Z' ? *s + 32 : *s);
+        c = half[(c ^ ch) & 15] ^ (c >> 4);
+        c = half[(c ^ (ch >> 4)) & 15] ^ (c >> 4);
     }
     return c;
 }

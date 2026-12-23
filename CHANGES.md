@@ -2,6 +2,21 @@
 
 Every change to the standalone game and to the port workspace is listed here, newest first.
 
+## 2026-12-23 — The band plays the whole song
+- **The guitarist and the bassist perform.** World Tour gives each a capture of about a minute for a song. We had been playing 2.4 seconds of it, at whatever speed
+  made that a bar, over and over: half as fast again in a quick song, off the beat, and it didn't join up. Now it's all of it, at its own pace, round again
+  over half a bar (disc_band.inc disc_show_*).
+- **On the beat.** The captures were made to a click, and their names say which (75, 100, 120, 150): measured, every head goes down at just that rate from end to end.
+  So each is played to the song's own beats, tempo changes and all, and the heads go down on it (measured in ten songs: within 0.05 of a beat). A song of
+  yours gets one made to its tempo and as hard as it's played, another for another song; its choruses, solos and Star Power a harder one.
+- **Moves flow into each other.** What they were doing and what they do next are mixed bone by bone, each turned from where its parent has it, and the
+  hands put on the guitar after. Seams to be smoothed over in a song and a quarter: 295 before, 11 now.
+- **The singers** move at the speed they were captured at (a third slower in a quick song).
+- A real jump goes to its full height: at 60 cm the floor lock pulled them down a hand's width in one frame.
+- **Black that light falls on.** Leather, feathers and black guitars were holes in the picture: pure black in their textures, which the light multiplies.
+- The band picked at random never has somebody the player already chose for another part.
+- **Lighter.** Posing one from a capture took 41 microseconds here and takes 25: the whole body was worked out again 29 times to bend two arms.
+
 ## 2026-12-23 — Every HUD in every mode, and heads that keep their shape
 - **Heads and limbs.** At every change of move, and at every end of a guitarist's or a bassist's loop (every bar or two), the band's bones were pressed flat
   or swollen, a head to five times its size: two poses were mixed as numbers, and carried on past the first by its speed. They're turned now, the spine,

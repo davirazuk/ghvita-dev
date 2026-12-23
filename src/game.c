@@ -139,6 +139,10 @@ typedef struct {
     double stem_heard;                  // when their own track was last heard (no chart of theirs: band_playing)
     double ease_until;
     int sing_was;                       // the singer's bar last frame (-1 none): the next one in turn runs on unbroken
+    // a guitarist's or a bassist's performances (G.show): where they are in each, in its beats, how many of them a beat of the song is
+    // (0: not begun), how far over to the heavier one, and when that was
+    double show_k[2], show_t;
+    float show_s[2], show_to;
     int groove_was;                     // a guitarist's groove step last frame
     double wrap_until;                  // their loop just came round: eased till then
     float ease_keep;                    // the ease running (band3d's ease_keep)
@@ -275,6 +279,7 @@ static struct {
     DiscDrum * leap[4][LEAPS], * leaping[4];
     double leap_seen[4];
     int leap_n[4];
+    DiscShow * show[4][2];              // what a guitarist and a bassist do all song long (World Tour's captures): the usual, the big sections'
     // the 3D band's director: a cut to one of them as Guitar Hero's camera has them (cine_shot >= 0), or the whole
     // stage (-1); who it's on, the beat it cut on and how many beats it holds, which side of the board they're on
     int cine_shot, cine_who, cine_slot;
@@ -790,6 +795,14 @@ static bool song_is_wt(const Song * song)
     return song && !strncmp(song->source, "ghwt:", 5);
 }
 
+static void shows_close(int r)
+{
+    for (int k = 0; k < 2; k++) {
+        disc_show_close(G.show[r][k]);
+        G.show[r][k] = NULL;
+    }
+}
+
 static void leaps_close(int r)
 {
     for (int k = 0; k < LEAPS; k++) {
@@ -797,7 +810,9 @@ static void leaps_close(int r)
         G.leap[r][k] = NULL;
     }
     G.leaping[r] = NULL;
+    shows_close(r);
 }
+
 
 // unseen: nobody's drawn (a dark stage, the cover art): only who the guitarist would be, for their highway, no models
 static void pick_band(const Song * song, uint32_t h, bool unseen)
@@ -814,6 +829,11 @@ static void pick_band(const Song * song, uint32_t h, bool unseen)
                     snprintf(cfg.band_pick[r], sizeof(cfg.band_pick[r]), "%s", b[r]);
     }
 #endif
+    // (the ones the player chose first: whoever's picked at random isn't one of them over again, two Izzys on a stage)
+    for (int r = 0; r < 4; r++)
+        for (int i = 0; i < res.band_count && cfg.band_pick[r][0]; i++)
+            if (res.band_disc[i] && !strcmp(res.band_names[i], cfg.band_pick[r]))
+                taken[r] = strchr(res.band_names[i], '_');
     for (int r = 0; r < 4; r++) {
         int found[BAND_MAX];
         int n = 0;
@@ -837,13 +857,13 @@ static void pick_band(const Song * song, uint32_t h, bool unseen)
         for (int j = 0; j < n && res.band_disc[pick]; j++) {
             const char * who = strchr(res.band_names[pick], '_');
             bool dup = false;
-            for (int q = 0; q < r && who; q++)
-                dup = dup || (taken[q] && !strcmp(taken[q], who));
+            for (int q = 0; q < 4 && who; q++)
+                dup = dup || (q != r && taken[q] && !strcmp(taken[q], who));
             if (!dup)
                 break;
             pick = found[(k + j + 1) % n];
         }
-        if (res.band_disc[pick])
+        if (res.band_disc[pick] && !cfg.band_pick[r][0])
             taken[r] = strchr(res.band_names[pick], '_');
         bool own = !strcmp(cfg.band_pick[r], "custom") && cfg.rocker_moves[r][0];
         for (int j = 0; j < n; j++)
@@ -1759,6 +1779,80 @@ static bool plan_together(int32_t t)
         return true;
     }
     return false;
+}
+
+// The guitarist's and the bassist's performances for this song: World Tour's own for its songs, else ones made to its tempo and as hard as it's
+// played (how many notes a second). A second, harder one for the big sections
+static void shows_open(const Song * song)
+{
+    const Part * most = NULL;
+    for (int p = 0; G.chart && p < PART_VOCALS; p++) {
+        const Part * q = p == PART_DRUMS || p == PART_KEYS ? NULL : chart_part(G.chart, p, 3);
+        most = q && (!most || q->note_count > most->note_count) ? q : most;
+    }
+#ifndef __vita__
+    if (getenv("GHV_NOSHOW"))
+        return;                         // tests: the short loops, as before
+#endif
+    if (!song || !most || most->note_count < 8)
+        return;
+    const double t0 = most->notes[0].time / 1e6, t1 = most->notes[most->note_count - 1].time / 1e6;
+    if (t1 - t0 < 5)
+        return;
+    const float bpm = (float)((chart_quarters(G.chart, t1) - chart_quarters(G.chart, t0)) * 60 / (t1 - t0));
+    const float nps = (float)(most->note_count / (t1 - t0));
+    const int heat = nps < 2.8f ? 0 : nps < 5 ? 1 : 2;
+    uint32_t h = 2166136261u;
+    for (const char * c = song->name; *c; c++)
+        h = (h ^ (uint8_t)*c) * 16777619u;
+    const char * own = song_is_wt(song) ? song->source + 5 : NULL;
+    for (int r = 2; r < 4; r++) {
+        BandPart * bp = &G.band_part[r];
+        bp->show_s[0] = bp->show_s[1] = bp->show_to = 0;
+        if (!G.perf_rocker[r][0] || !G.band3d[r])
+            continue;
+        // (the song again: they have them already. Another song's band is picked afresh, and these let go of)
+        if (!G.show[r][0])
+            G.show[r][0] = disc_show_open(G.perf_rocker[r], r, own, h + r * 7919u, bpm, heat, r == 3 ? disc_show_key(G.show[2][0]) : 0);
+        if (G.show[r][0] && !G.show[r][1])
+            G.show[r][1] = disc_show_open(G.perf_rocker[r], r, NULL, h + r * 7919u + 1, bpm, heat < 2 ? heat + 1 : 2, disc_show_key(G.show[r][0]));
+        for (int k = 0; k < 2; k++)
+            bp->show_k[k] = 4.0 * ((h >> (r * 4 + k * 3)) % 24);     // (not every song from the same bar of it)
+    }
+#ifndef __vita__
+    plat_log("shows: %.0f bpm, %.1f notes a second: heat %d", bpm, nps, heat);
+#endif
+}
+
+// Where they are in them now: a beat of it for each of the song's (for every two, a fast song; two, a slow one), a bar's first on a bar's
+// first. Taken there smoothly as the tempo changes; heavy: on the way to the harder one
+static void show_tick(int r, double beat, double bpm, bool heavy)
+{
+    BandPart * bp = &G.band_part[r];
+    const double dt = G.t - bp->show_t;
+    bp->show_t = G.t;
+    const bool cut = dt < 0 || dt > 0.3;
+    for (int k = 0; k < 2 && G.show[r][k]; k++) {
+        const float made = disc_show_bpm(G.show[r][k]);
+        float s = bp->show_s[k];
+        const bool fresh = s <= 0 || cut;
+        if (fresh)
+            s = 1;
+        const float over = fresh ? 1.42f : 1.7f, under = fresh ? 0.71f : 0.58f;     // (once begun, not back and forth at an edge)
+        while (bpm * s > made * over)
+            s *= 0.5f;
+        while (bpm * s < made * under)
+            s *= 2;
+        bp->show_s[k] = s;
+        const double go = cut ? 0 : dt * bpm / 60 * s, off = remainder(beat * s - (bp->show_k[k] + go), 4), most = fresh ? 4 : dt * 0.6;
+        bp->show_k[k] += go + (off > most ? most : off < -most ? -most : off);
+    }
+    const float step = cut ? 1 : (float)dt / 0.8f, d = (heavy && G.show[r][1] ? 1 : 0) - bp->show_to;
+    bp->show_to += d > step ? step : d < -step ? -step : d;
+#ifndef __vita__
+    if (getenv("GHV_SHOWLOG"))          // tests: the song's beat, and theirs
+        fprintf(stderr, "show r%d t%.4f beat %.4f at %.3f x%.1f, %.3f x%.1f, to %.2f\n", r, G.t, beat, bp->show_k[0], bp->show_s[0], bp->show_k[1], bp->show_s[1], bp->show_to);
+#endif
 }
 
 static void plan_moments(const Song * song)
@@ -6941,10 +7035,19 @@ static void draw_band(double beat)
                     // the two loops (the mic down, 16 frames a bar; singing, 32) mixed by where the mic is, each between
                     // its frames as far as the time is: frame by frame, she moved six to thirteen times a second and
                     // stood still between
-                    double p16 = phase * 16, p32 = phase * 32;
+                    // (World Tour's singers at the speed they were captured at: a loop's 2.4 seconds of one, whatever the song's bar
+                    // is. At a bar a loop they went half as fast again in a quick song)
+                    double bars = beat > 0 ? beat * speed / 4 : 0, ph = phase;
+                    if (from_disc && G.t > 0)
+                        bars = G.t / 2.4, ph = bars - floor(bars);
+#ifndef __vita__
+                    if (getenv("GHV_SINGBARS"))
+                        bars = beat > 0 ? beat * speed / 4 : 0, ph = phase;     // tests: as before
+#endif
+                    double p16 = ph * 16, p32 = ph * 32;
                     int i16 = (int)p16 % 16, i32 = (int)p32 % 32;
                     // the bar she's on, of the song's own few (else the one bar over and over)
-                    int nb = alt3 ? 1 : band3d_sing_bars(m3), bar = beat > 0 ? (int)fmod(floor(beat * speed / 4), nb) : 0;
+                    int nb = alt3 ? 1 : band3d_sing_bars(m3), bar = (int)fmod(floor(bars), nb);
                     sing_bar = bar;
                     // the mic-down loop coming round: its last frame isn't its first (an elbow 73 degrees off: every
                     // singer's arm snapped there each bar) - followed over a third of a second, as the guitars' wraps
@@ -7035,15 +7138,19 @@ static void draw_band(double beat)
                 pre_strum.spline = false;       // tests: the moment's strum arm between steps in straight lines
 #endif
             DiscDrum * pf = G.leaping[r] && disc_perf_busy(G.leaping[r], G.t + BAND_LEAD, G.t + BAND_LEAD) ? G.leaping[r] : G.perf[r];
-            if (r >= 1 && pf && jump_f < 0 && G.t > 0 && disc_drum_bones(pf) <= band3d_bones(m3)) {
-                float * live = band3d_live(m3);
-                float w = live ? disc_perf_pose(pf, G.t + BAND_LEAD, live) : 0;
+            const bool shown = r >= 2 && G.show[r][0];
+            if (shown)
+                show_tick(r, beat + BAND_LEAD * bpm / 60, bpm > 1 ? bpm : 120, wild_now);
+            if (r >= 1 && (pf || shown) && jump_f < 0 && (G.t > 0 || shown) && (!pf || disc_drum_bones(pf) <= band3d_bones(m3))) {
+                float * live = band3d_live(m3), to = bp->show_to;
+                float w = !live ? 0 : shown ? disc_show_pose(G.show[r], bp->show_k, to * to * (3 - 2 * to), G.t > 0 ? pf : NULL, G.t + BAND_LEAD, live)
+                                            : disc_perf_pose(pf, G.t + BAND_LEAD, live);
                 if (w > 0) {
 #ifndef __vita__
                     if (getenv("GHV_PERFLOG"))      // tests: a moment in and out (its weight over the own loop)
                         fprintf(stderr, "moment r%d t%.3f w%.2f\n", r, G.t, w);
 #endif
-                    band3d_live_done(m3, live, disc_drum_bones(pf));
+                    band3d_live_done(m3, live, pf ? disc_drum_bones(pf) : 128);
                     d3.live = live;
                     if (w >= 0.999f)
                         d3.fa = BAND3D_LIVE;
@@ -8353,6 +8460,7 @@ static void reset_play(void)
     if (getenv("GHV_BASSMIME") && G.band_part[3].part && G.band_part[3].part == G.band_part[2].part)
         G.band_part[3].part = NULL;
 #endif
+    shows_open(G.song);
     plan_moments(G.song);
     set_my_stem(1);
     audio_song_fade(1, 0);

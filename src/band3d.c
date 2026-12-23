@@ -1176,6 +1176,13 @@ static long read_parts(B3Mesh * mesh, int nparts, int nbones, const uint8_t * d,
                 plat_log("cover %s:%d %s %d texels", load_name, i, tex, nc);
             }
 #endif
+            {
+                // (cloth and instruments; not the eyes, whose pupils are black)
+                int face = 0;
+                for (int k = 0; k < p->vc; k++)
+                    face += p->v[k].j[0] >= 63 && p->v[k].j[0] <= 92;
+                gfx_load_lift((p->mat.kind == 1 || p->mat.kind == 4 || mend >> 8 == ROCK_INST + 1) && face * 2 < p->vc);
+            }
             SharedTex * st = shared_tex(path, (mipmaps ? TEX_MIPMAP : 0) | (c[2] ? TEX_REPEAT : 0) | TEX_COMPRESS);
             if (!st) {
                 // short of graphics memory (the Vita), or a picture the cache got wrong: once more, plainly
@@ -1187,6 +1194,7 @@ static long read_parts(B3Mesh * mesh, int nparts, int nbones, const uint8_t * d,
                     plat_log("band3d: %s's picture %s didn't load", load_name, tex);
             }
             p->tex = st ? st->t : NULL;
+            gfx_load_lift(false);
             gfx_load_cover(NULL, 0, 0);
             mat_mend(0);
             free(cover);
@@ -6879,7 +6887,8 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
             if (fl_lo < 1e8f && fl_lo + level > 0.05f) {
                 if (m->fl_up == 0)
                     m->fl_up = d->stamp;
-                if (d->stamp - m->fl_up > 0.7 || fl_lo + level > 0.6f)     // (higher than a jump lifts the pose: at once)
+                if (d->stamp - m->fl_up > 0.7 || fl_lo + level > 1.1f)     // (higher than any jump: at once. World Tour's own go to 0.9 m;
+                                                                            // at 0.6 they were pulled down a hand's width at the top, in a frame)
                     want = -fl_lo;
             } else
                 m->fl_up = 0;
