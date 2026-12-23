@@ -24,6 +24,7 @@ typedef struct {
     long long bytes;            // its share of graphics memory (gfx_tex_bytes)
     bool flip_v;                // its first row is its bottom (a picture drawn into: sprite_whole turns it up)
     unsigned int fbo;           // the Vita: what it's drawn into through (gfx_target_begin)
+    uint8_t mean[3];            // its colour, all of it together
 } Tex;
 
 // a region of a texture (an atlas entry); w and h in pixels
@@ -88,6 +89,8 @@ Tex * gfx_target_new(int w, int h);     // w, h powers of two
 bool gfx_target_begin(Tex * t);         // then gfx_2d, the 3D, ... as for the screen
 void gfx_target_end(Tex * t);
 void gfx_target_done(Tex * t);           // it won't be drawn into again (a picture made once)
+bool gfx_keep(void);                    // the screen as drawn so far, kept (a PC), and put back in a later frame
+bool gfx_show_kept(void);
 void gfx_tex_flip(bool on);             // a target's picture drawn the right way up (texture v turned over)
 void gfx_begin(float r, float g, float b);
 void gfx_end(void);
@@ -129,6 +132,7 @@ void gfx_mesh_vbo(const float mv[16], Tex * t, unsigned xyz_b, const float * xyz
 void gfx_sprite(const Sprite * s, float x, float y, float w, float h, uint32_t color);
 void gfx_sprite_uv(const Sprite * s, float x, float y, float w, float h, float u0, float v0, float u1, float v1,
                    uint32_t color);
+void gfx_sprite_soft(const Sprite * s, float x, float y, float w, float h, uint32_t color);        // its sides thin away to nothing
 void gfx_rect(float x, float y, float w, float h, uint32_t color);
 void gfx_rect_grad(float x, float y, float w, float h, uint32_t top, uint32_t bottom);
 void gfx_round_rect(float x, float y, float w, float h, float r, uint32_t top, uint32_t bottom);

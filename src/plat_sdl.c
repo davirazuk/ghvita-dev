@@ -30,6 +30,7 @@
 #else
 #include <GL/gl.h>
 #endif
+#include <errno.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -2273,13 +2274,51 @@ void plat_swap(void)
     if (cap > 0 && !fixed_clock) {
         // paced from the moment this frame's swap came back: the interval is the cap's, so a vsync already waiting
         // another 16 ms is not waited on again (a 60 Hz panel showed 30 fps that way)
-        static double last_ms;
-        double now = now_ms(), want = 1000.0 / cap;
-        double gone = last_ms > 0 ? now - last_ms : want;
-        if (gone < want)
-            SDL_Delay((Uint32)(want - gone));
-        last_ms = now_ms();
+        // (to when the next one's due, not so long after the last: waits in whole milliseconds, and each one's error handed on, 240 a second's 4.17 ms
+        // came out 4 or 5 by turns)
+        static double due;
+        const double now = now_ms(), want = 1000.0 / cap;
+        due += want;
+        if (due < now || due > now + want * 2)
+            due = now;                  // (late, or the first: from here on)
+#ifdef __linux__
+        else {
+            struct timespec t;
+            clock_gettime(CLOCK_MONOTONIC, &t);
+            t.tv_nsec += (long)((due - now) * 1e6);
+            while (t.tv_nsec >= 1000000000L)
+                t.tv_nsec -= 1000000000L, t.tv_sec++;
+            while (clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &t, NULL) == EINTR)
+                ;
+        }
+#else
+        else if (due - now >= 1)
+            SDL_Delay((Uint32)(due - now));
+#endif
     }
+}
+
+// how many frames a second are being drawn for: the cap, or the screen's own rate (0: as many as come)
+int plat_frame_goal(void)
+{
+#ifdef __EMSCRIPTEN__
+    return 60;
+#else
+    static int hz = -1;
+    static double asked;
+    const double now = now_ms();
+    if (fixed_clock)
+        return 60;                      // (tests: a frame a sixtieth, however quick they come)
+    if (hz < 0 || now - asked > 2000) {     // (the window may have gone to another screen)
+        SDL_DisplayMode m;
+        asked = now;
+        const int d = window ? SDL_GetWindowDisplayIndex(window) : -1;
+        hz = d >= 0 && SDL_GetCurrentDisplayMode(d, &m) == 0 ? m.refresh_rate : 0;
+    }
+    const char * e = getenv("GHV_FPS");
+    const int cap = e ? atoi(e) : cfg.fps_cap;
+    return cfg.vsync && hz > 0 ? (cap > 0 && cap < hz ? cap : hz) : cap;
+#endif
 }
 
 static void frame_passed(void)

@@ -414,6 +414,15 @@ Tex * tex_rgba(const uint8_t * px, int w, int h, int flags)
     Tex * t = calloc(1, sizeof(Tex));
     if (!t)
         return NULL;
+    {
+        // (a few hundred of its pixels will do)
+        uint32_t sum[3] = {0, 0, 0}, n = 0, every = (uint32_t)(w * h) / 331 + 1;
+        for (uint32_t i = 0; i < (uint32_t)(w * h); i += every, n++)
+            for (int k = 0; k < 3; k++)
+                sum[k] += px[i * 4 + (uint32_t)k];
+        for (int k = 0; k < 3 && n; k++)
+            t->mean[k] = (uint8_t)(sum[k] / n);
+    }
     t->w = w;
     t->h = h;
     glGenTextures(1, &t->id);
@@ -1183,11 +1192,33 @@ static bool dxt_send(int w, int h, bool alpha, int first, int upto, uint8_t ** l
 }
 #endif
 
+// a picture's colour, all of it together, from its smallest level's blocks (sixteen texels each, two colours and where between them each is)
+static void dxt_mean(const uint8_t * b, uint32_t size, bool alpha, uint8_t mean[3])
+{
+    const uint32_t bs = alpha ? 16 : 8;
+    uint32_t sum[3] = {0, 0, 0}, n = 0;
+    for (uint32_t at = 0; at + bs <= size && n < 32; at += bs, n++) {
+        const uint8_t * c = b + at + (alpha ? 8 : 0);
+        const int c0 = c[0] | c[1] << 8, c1 = c[2] | c[3] << 8;
+        int far = 0;                        // how far from the first to the second, in sixths a texel
+        for (int i = 0; i < 16; i++) {
+            static const uint8_t step[2][4] = {{0, 6, 2, 4}, {0, 6, 3, 0}};
+            far += step[!alpha && c0 <= c1][c[4 + i / 4] >> (i % 4 * 2) & 3];
+        }
+        const int a[3] = {(c0 >> 11) * 255 / 31, (c0 >> 5 & 63) * 255 / 63, (c0 & 31) * 255 / 31}, z[3] = {(c1 >> 11) * 255 / 31, (c1 >> 5 & 63) * 255 / 63, (c1 & 31) * 255 / 31};
+        for (int k = 0; k < 3; k++)
+            sum[k] += (uint32_t)((a[k] * (96 - far) + z[k] * far) / 96);
+    }
+    for (int k = 0; k < 3; k++)
+        mean[k] = (uint8_t)(n ? sum[k] / n : 128);
+}
+
 static Tex * dxt_upload(int w, int h, bool alpha, int levels, uint8_t ** lv, const uint32_t * ls, int flags)
 {
     Tex * t = calloc(1, sizeof(Tex));
     if (!t)
         return NULL;
+    dxt_mean(lv[levels - 1], ls[levels - 1], alpha, t->mean);
     t->w = w;
     t->h = h;
     int first = 0, upto = levels;      // the levels uploaded: first .. upto-1
@@ -2039,6 +2070,79 @@ void gfx_target_end(Tex * t)
     tgt_on = false;
 }
 
+// The screen as it's drawn so far (a song's stage, before the highway goes over it), kept, and put back in a frame that draws only what goes over it.
+// A PC's: the Vita, a phone and a browser draw as many frames as their screen shows. False: nothing was kept
+#if !defined(__vita__) && !defined(GHV_ES) && !defined(__EMSCRIPTEN__)
+static GLuint kept_tex;
+static int kept_w, kept_h;
+static bool kept_no;
+#endif
+bool gfx_keep(void)
+{
+#if !defined(__vita__) && !defined(GHV_ES) && !defined(__EMSCRIPTEN__)
+    int x, y, w, h, fw, fh, ps[4];
+    if (kept_no || tgt_on || plat_pass_scissor(ps))
+        return false;
+    gfx_flush();
+    pic_view(&x, &y, &w, &h, &fw, &fh);
+    if (fw < 1 || fh < 1)
+        return false;
+    glGetError();
+    if (!kept_tex)
+        glGenTextures(1, &kept_tex);
+    glBindTexture(GL_TEXTURE_2D, kept_tex);
+    if (kept_w != fw || kept_h != fh) {
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB, fw, fh, 0, GL_RGB, GL_UNSIGNED_BYTE, NULL);
+        kept_w = fw, kept_h = fh;
+    }
+    glDisable(GL_SCISSOR_TEST);
+    glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, 0, fw, fh);
+    current_tex = NULL;
+    if (glGetError() != GL_NO_ERROR) {
+        plat_log("gfx: the screen can't be kept here (%d x %d): every frame drawn whole", fw, fh);
+        kept_no = true, kept_w = kept_h = 0;
+        return false;
+    }
+    return true;
+#else
+    return false;
+#endif
+}
+
+// (gfx_begin and gfx_over first, as for a frame drawn whole)
+bool gfx_show_kept(void)
+{
+#if !defined(__vita__) && !defined(GHV_ES) && !defined(__EMSCRIPTEN__)
+    int x, y, w, h, fw, fh, ps[4];
+    pic_view(&x, &y, &w, &h, &fw, &fh);
+    if (kept_no || !kept_w || kept_w != fw || kept_h != fh || tgt_on || plat_pass_scissor(ps))
+        return false;
+    gfx_flush();
+    glViewport(0, 0, fw, fh);
+    glMatrixMode(GL_PROJECTION);
+    glLoadIdentity();
+    glMatrixMode(GL_MODELVIEW);
+    glLoadIdentity();
+    gfx_blend(BLEND_ALPHA);
+    Tex t = {0};
+    t.id = kept_tex, t.w = fw, t.h = fh;
+    gfx_tex(&t);
+    const float q[4][3] = {{-1, 1, 0}, {1, 1, 0}, {1, -1, 0}, {-1, -1, 0}}, uv[4][2] = {{0, 1}, {1, 1}, {1, 0}, {0, 0}};
+    const uint32_t c[4] = {0xffffffffu, 0xffffffffu, 0xffffffffu, 0xffffffffu};
+    gfx_quad(q, uv, c);
+    gfx_flush();
+    current_tex = NULL;
+    gfx_2d();
+    return true;
+#else
+    return false;
+#endif
+}
+
 // a target's picture as the screen's picture is read (its first row the bottom): turned the right way up
 void gfx_tex_flip(bool on)
 {
@@ -2701,6 +2805,27 @@ void gfx_sprite_uv(const Sprite * s, float x, float y, float w, float h, float u
 void gfx_sprite(const Sprite * s, float x, float y, float w, float h, uint32_t color)
 {
     gfx_sprite_uv(s, x, y, w, h, 0, 0, 1, 1, color);
+}
+
+// a picture whose sides thin away to nothing: the mist is a strip that repeats, and its ends are straight cuts
+void gfx_sprite_soft(const Sprite * s, float x, float y, float w, float h, uint32_t color)
+{
+    enum { PARTS = 6 };
+    if (!s)
+        return;
+    over_rect(true, &x, &y, &w, &h);
+    gfx_tex(s->tex);
+    uint32_t c[PARTS + 1];
+    for (int i = 0; i <= PARTS; i++) {
+        const float d = 1 - fabsf(i * 2.0f / PARTS - 1);        // 0 at either end, 1 in the middle
+        c[i] = (color & 0xffffff) | (uint32_t)((color >> 24) * d * d * (3 - 2 * d) + 0.5f) << 24;
+    }
+    for (int i = 0; i < PARTS; i++) {
+        const float a = (float)i / PARTS, b = (float)(i + 1) / PARTS, us = s->u1 - s->u0;
+        const float p[4][3] = {{x + w * a, y, 0}, {x + w * b, y, 0}, {x + w * b, y + h, 0}, {x + w * a, y + h, 0}};
+        const float uv[4][2] = {{s->u0 + us * a, s->v0}, {s->u0 + us * b, s->v0}, {s->u0 + us * b, s->v1}, {s->u0 + us * a, s->v1}};
+        gfx_quad(p, uv, (const uint32_t[4]){c[i], c[i + 1], c[i + 1], c[i]});
+    }
 }
 
 void gfx_rect(float x, float y, float w, float h, uint32_t color)

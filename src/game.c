@@ -2137,6 +2137,181 @@ static float tesla_rand(uint32_t k)
     return (tesla_hash(k) & 0xffffff) / (float)0xffffff;
 }
 
+// A bolt's drawing: soft ribbons facing the lens and round glows, gathered and sent together
+typedef struct {
+    float (*q)[3], (*uv)[2];
+    uint32_t * col;
+    int n, most;
+    float eye[3], up[3];
+    float px_m;                 // pixels a metre at a metre's distance, for 720 lines
+    const Sprite * glow;
+} Bolts;
+
+static uint32_t bolt_mix(uint32_t a, uint32_t b, float u)
+{
+    uint32_t o = 0;
+    for (int k = 0; k < 32; k += 8) {
+        const float x = (float)(a >> k & 255), y = (float)(b >> k & 255);
+        o |= (uint32_t)(x + (y - x) * u + 0.5f) << k;
+    }
+    return o;
+}
+
+// how wide something of w metres is drawn d metres from the lens: no bigger on the screen than from 6 m, nor than 30 pixels a metre, nor (a line)
+// under 19: a bolt by the lens whited out half the picture, one across a field was a hair
+static float bolt_wide(const Bolts * b, float d, bool line)
+{
+    const float near = fminf(1, d / 6), k = b->px_m > 0 ? d / b->px_m : 0;
+    return b->px_m <= 0 ? near : line ? fmaxf(fminf(near, 30 * k), 19 * k) : fminf(near, 30 * k);
+}
+
+static void bolt_quad(Bolts * b, const float c[4][3], bool round, uint32_t c0, uint32_t c1)
+{
+    if (b->n >= b->most)
+        return;
+    const Sprite * g = b->glow;
+    const float vm = (g->v0 + g->v1) * 0.5f;
+    memcpy(b->q + b->n * 4, c, sizeof(float) * 12);
+    for (int k = 0; k < 4; k++) {
+        b->uv[b->n * 4 + k][0] = k == 0 || k == 3 ? g->u0 : g->u1;
+        b->uv[b->n * 4 + k][1] = !round ? vm : k < 2 ? g->v0 : g->v1;
+        b->col[b->n * 4 + k] = k < 2 ? c0 : c1;
+    }
+    b->n++;
+}
+
+// a line through n points (every step-th of them) as one ribbon, w0 metres wide and coloured c0 at its start, w1 and c1 at its end. Its two sides are
+// worked out at each point, not for each stretch: the stretches' own ends didn't meet, and a bolt was a row of chips
+static void bolt_line(Bolts * b, const float (*p)[3], int n, int step, float w0, float w1, uint32_t c0, uint32_t c1)
+{
+    float was[2][3] = {{0}};
+    uint32_t wc = 0;
+    for (int i = 0; i < n; i += step) {
+        const float * a = p[i >= step ? i - step : 0], * z = p[i + step < n ? i + step : n - 1], u = i / (float)(n - 1);
+        float d[3], v[3], sd[3];
+        for (int c = 0; c < 3; c++)
+            d[c] = z[c] - a[c], v[c] = p[i][c] - b->eye[c];
+        sd[0] = d[1] * v[2] - d[2] * v[1], sd[1] = d[2] * v[0] - d[0] * v[2], sd[2] = d[0] * v[1] - d[1] * v[0];
+        const float l = sqrtf(sd[0] * sd[0] + sd[1] * sd[1] + sd[2] * sd[2]), far = sqrtf(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+        const float h = l > 1e-6f ? (w0 + (w1 - w0) * u) * bolt_wide(b, far, true) * 0.5f / l : 0, fade_ = fminf(1, far / 3);
+        const uint32_t co = bolt_mix(c0, c1, u), cc = (co & 0xffffffu) | (uint32_t)((co >> 24) * fade_) << 24;
+        float now[2][3];
+        for (int c = 0; c < 3; c++)
+            now[0][c] = p[i][c] - sd[c] * h, now[1][c] = p[i][c] + sd[c] * h;
+        if (i > 0) {
+            const float q[4][3] = {{was[0][0], was[0][1], was[0][2]}, {was[1][0], was[1][1], was[1][2]}, {now[1][0], now[1][1], now[1][2]}, {now[0][0], now[0][1], now[0][2]}};
+            bolt_quad(b, q, false, wc, cc);
+        }
+        memcpy(was, now, sizeof(was));
+        wc = cc;
+    }
+}
+
+static void bolt_glow(Bolts * b, const float at[3], float size, uint32_t c)
+{
+    float v[3] = {at[0] - b->eye[0], at[1] - b->eye[1], at[2] - b->eye[2]};
+    const float far = sqrtf(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+    if (far < 0.2f)
+        return;
+    float rt[3] = {b->up[1] * v[2] - b->up[2] * v[1], b->up[2] * v[0] - b->up[0] * v[2], b->up[0] * v[1] - b->up[1] * v[0]};
+    const float h = size * bolt_wide(b, far, false) * 0.5f, l = sqrtf(rt[0] * rt[0] + rt[1] * rt[1] + rt[2] * rt[2]);
+    if (l < 1e-6f)
+        return;
+    float q[4][3];
+    for (int c = 0; c < 3; c++) {
+        const float x = rt[c] / l * h, y = b->up[c] * h;
+        q[0][c] = at[c] - x - y, q[1][c] = at[c] + x - y, q[2][c] = at[c] + x + y, q[3][c] = at[c] - x + y;
+    }
+    const uint32_t cc = (c & 0xffffffu) | (uint32_t)((c >> 24) * fminf(1, far / 3)) << 24;
+    bolt_quad(b, q, true, cc, cc);
+}
+
+// Lightning's shape from a to z, n points (a power of two, and one): each stretch's middle pushed aside, a little over half as far each time, small
+// kinks on bigger ones. seed: the way it struck; live: how it's writhing just now, a third as much. ax, ay: two ways across it
+static void bolt_path(float (*p)[3], int n, const float a[3], const float z[3], float amp, uint32_t seed, uint32_t live, const float ax[3], const float ay[3])
+{
+    memcpy(p[0], a, 12), memcpy(p[n - 1], z, 12);
+    for (int step = (n - 1) / 2; step >= 1; step /= 2, amp *= 0.58f)
+        for (int j = step; j < n - 1; j += step * 2) {
+            const uint32_t h = seed + (uint32_t)j * 2654435761u, g = live + (uint32_t)j * 40503u;
+            const float x = (tesla_rand(h) - 0.5f) * 2 + (tesla_rand(g) - 0.5f) * 0.66f, y = (tesla_rand(h ^ 0x9e3779b9u) - 0.5f) * 2 + (tesla_rand(g ^ 0x51edu) - 0.5f) * 0.66f;
+            for (int c = 0; c < 3; c++)
+                p[j][c] = (p[j - step][c] + p[j + step][c]) * 0.5f + (ax[c] * x + ay[c] * y) * amp;
+        }
+}
+
+static void bolt_across(const float a[3], const float z[3], float ax[3], float ay[3], float * len)
+{
+    const float d[3] = {z[0] - a[0], z[1] - a[1], z[2] - a[2]};
+    const float l = sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+    float al = sqrtf(d[0] * d[0] + d[2] * d[2]);
+    ax[0] = al > 1e-4f ? -d[2] / al : 1, ax[1] = 0, ax[2] = al > 1e-4f ? d[0] / al : 0;
+    ay[0] = d[1] * ax[2] - d[2] * ax[1], ay[1] = d[2] * ax[0] - d[0] * ax[2], ay[2] = d[0] * ax[1] - d[1] * ax[0];
+    for (int c = 0; c < 3; c++)
+        ay[c] /= l > 1e-4f ? l : 1;
+    *len = l;
+}
+
+// how bright a strike is so long after it hit: it strikes again down the same way three times in a sixth of a second, as lightning does, the dark
+// between them; with Flashes reduced once, and dying evenly
+static float bolt_flicker(float age, bool calm)
+{
+    if (calm)
+        return expf(-age / 0.09f);
+    return age < 0.045f ? 1 : age < 0.075f ? 0.22f : age < 0.12f ? 0.9f : age < 0.15f ? 0.2f : age < 0.19f ? 0.65f : 0.65f * expf(-(age - 0.19f) / 0.05f);
+}
+
+// The stage as a strike behind the band needs it: its lamps, the band's middle, the drummer's end of it and which way that is; and the lens
+typedef struct {
+    const float (*nodes)[3];
+    int nn;
+    float mid[3], deep, back_way, eye[3], f[3], rt[3];
+    bool close;
+} TeslaStage;
+
+// A strike down the back of the stage, from up among the lamps to the boards, somewhere the picture shows: in a close shot past whoever it's on, to one
+// side of them, as far off as the stage goes that way. Settled once as it hits (the lens moves on meanwhile: it isn't to jump about with it)
+static bool tesla_behind(const Band3DDraw * cam, const TeslaStage * g, uint32_t id, float from[3], float to[3])
+{
+    static struct { uint32_t id; bool ok; float a[3], z[3]; } kept[8];
+    const int slot = (int)(tesla_hash(id) & 7);
+    if (kept[slot].id == id) {
+        memcpy(from, kept[slot].a, 12), memcpy(to, kept[slot].z, 12);
+        return kept[slot].ok;
+    }
+    bool ok = false;
+    for (int go = 0; go < 14 && !ok; go++) {
+        const uint32_t h = tesla_hash(id * 71u + (uint32_t)go * 9973u);
+        float x0, z0;
+        if (g->close && go < 6) {
+            // (half of the picture's width, as so many metres at a metre off)
+            const float half = SCREEN_W * 0.5f / fmaxf(cam->ppm * cam->cam_dist, 1), off = ((h & 1) ? 1 : -1) * (0.34f + 0.5f * tesla_rand(h + 5)) * half;
+            const float dx = g->f[0] + g->rt[0] * off, dz = g->f[2] + g->rt[2] * off;
+            float t = cam->cam_dist + 6.5f;
+            const float wall = g->deep + g->back_way * 1.4f, tz = dz * g->back_way > 0.05f ? (wall - g->eye[2]) / dz : t, tx = fabsf(dx) > 0.05f ? (g->mid[0] + (dx > 0 ? 7.5f : -7.5f) - g->eye[0]) / dx : t;
+            t = fminf(t, fminf(tz > 0 ? tz : t, tx > 0 ? tx : t));
+            if (t < cam->cam_dist + 1.2f)
+                continue;           // (that way the stage ends at their back)
+            x0 = g->eye[0] + dx * t, z0 = g->eye[2] + dz * t;
+        } else {
+            const float * lamp = g->nodes[h % (uint32_t)g->nn];
+            x0 = g->mid[0] + (lamp[0] - g->mid[0]) * 0.8f + (tesla_rand(h + 4) - 0.5f) * 2, z0 = g->deep + g->back_way * (0.6f + 1.2f * tesla_rand(h + 1));
+        }
+        from[0] = x0 + (tesla_rand(h + 2) - 0.5f) * 1.6f, from[1] = g->mid[1] + 5 + tesla_rand(h + 6), from[2] = z0;
+        to[0] = x0 + (tesla_rand(h + 7) - 0.5f) * 1.2f, to[1] = g->mid[1] + 0.05f, to[2] = z0 + (tesla_rand(h + 3) - 0.5f);
+        // (some of it in the picture: looked at up its length)
+        for (int k = 1; k < 8 && !ok; k++) {
+            float at[3], x, y, ppm;
+            for (int c = 0; c < 3; c++)
+                at[c] = from[c] + (to[c] - from[c]) * k / 8.0f;
+            ok = band3d_screen(cam, at, &x, &y, &ppm) && x > 40 && x < SCREEN_W - 40 && y > 30 && y < SCREEN_H * 0.6f;
+        }
+    }
+    kept[slot].id = id, kept[slot].ok = ok;
+    memcpy(kept[slot].a, from, 12), memcpy(kept[slot].z, to, 12);
+    return ok;
+}
+
 static void draw_tesla(const Band3DDraw * cam)
 {
 #ifndef __vita__
@@ -2238,130 +2413,69 @@ static void draw_tesla(const Band3DDraw * cam)
         rt[0] = 1, rt[2] = 0, rl = 1;
     rt[0] /= rl, rt[2] /= rl;
     float cup[3] = {rt[1] * f[2] - rt[2] * f[1], rt[2] * f[0] - rt[0] * f[2], rt[0] * f[1] - rt[1] * f[0]};
-    static int tesla_near = -1;
-#ifndef __vita__
-    if (tesla_near < 0)
-        tesla_near = getenv("GHV_TESLABIG") == NULL;      // tests: the bolts' size by the lens as before
+    // (the Vita's CPU makes every corner: half the points and the branches there, and three strikes at once at most - what the bolts before cost)
+#ifdef __vita__
+    enum { MAXQ = 420, SEGS = 16, FSEGS = 4, CSEGS = 4, ARCS = 8, MOST = 3, FORKS = 2 };
 #else
-    tesla_near = 1;
+    enum { MAXQ = 1100, SEGS = 32, FSEGS = 8, CSEGS = 8, ARCS = 12, MOST = 8, FORKS = 5 };
 #endif
-    // pixels a metre at the target's distance, for 720 lines (the bolts' widths kept to a size on the screen)
-    float px_m = cam->ppm * cam->cam_dist * 720.0f / SCREEN_H;
-    static int tesla_px = -1;
-#ifndef __vita__
-    if (tesla_px < 0)
-        tesla_px = getenv("GHV_TESLAWIDE") == NULL;       // tests: widths in metres only, as before
-#else
-    tesla_px = 1;
-#endif
-    const float thin = old_fx() ? 0 : 19;
-    enum { MAXQ = 2400, SEGS = 16, FSEGS = 4, ARCS = 9 };   // (960 ran out: the last arcs were never drawn)
     static float q[MAXQ * 4][3], uv[MAXQ * 4][2];
     static uint32_t col[MAXQ * 4];
-    int nq = 0;
-    float um = (glow->u0 + glow->u1) * 0.5f, vm = (glow->v0 + glow->v1) * 0.5f;
-    // a strip from a to b, w wide, facing the lens; V0..V1 down its length (vm, vm: soft across only; v0, v1: a glow)
-    #define TESLA_QUAD(A, B, W, C, V0, V1)                                                                           \
-        do {                                                                                                         \
-            if (nq >= MAXQ)                                                                                          \
-                break;                                                                                               \
-            float d_[3], v_[3], s_[3];                                                                               \
-            for (int c = 0; c < 3; c++)                                                                              \
-                d_[c] = (B)[c] - (A)[c], v_[c] = (A)[c] - eye[c];                                                    \
-            s_[0] = d_[1] * v_[2] - d_[2] * v_[1], s_[1] = d_[2] * v_[0] - d_[0] * v_[2], s_[2] = d_[0] * v_[1] - d_[1] * v_[0]; \
-            float l_ = sqrtf(s_[0] * s_[0] + s_[1] * s_[1] + s_[2] * s_[2]);                                         \
-            if (l_ < 1e-6f)                                                                                          \
-                break;                                                                                               \
-            /* near the lens no bigger on the screen than from 6 m, and fading in the last 3 m: a bolt or glow by */ \
-            /* the camera in a close shot whited out half the screen (the user: "the lightning is all fucked") */      \
-            float m_[3], dd_;                                                                                        \
-            for (int c = 0; c < 3; c++)                                                                              \
-                m_[c] = ((A)[c] + (B)[c]) * 0.5f - eye[c];                                                           \
-            dd_ = sqrtf(m_[0] * m_[0] + m_[1] * m_[1] + m_[2] * m_[2]);                                              \
-            float near_ = tesla_near ? fminf(1, dd_ / 6) : 1, fade_ = tesla_near ? fminf(1, dd_ / 3) : 1;            \
-            /* and never wider on the screen than W x 30 pixels at 720 lines high: a close-up's lens a metre or */   \
-            /* two from the instrument smeared each bolt into a blur across half the picture */                       \
-            if (tesla_px && px_m > 0)                                                                                \
-                near_ = fmaxf(fminf(near_, 30 * dd_ / px_m), thin * dd_ / px_m);  /* (nor a hair from across a field) */ \
-            if (fade_ < 0.05f)                                                                                       \
-                break;                                                                                               \
-            for (int c = 0; c < 3; c++)                                                                              \
-                s_[c] *= (W) * near_ * 0.5f / l_;                                                                    \
-            for (int c = 0; c < 3; c++) {                                                                            \
-                q[nq * 4][c] = (A)[c] - s_[c], q[nq * 4 + 1][c] = (A)[c] + s_[c];                                    \
-                q[nq * 4 + 2][c] = (B)[c] + s_[c], q[nq * 4 + 3][c] = (B)[c] - s_[c];                                \
-            }                                                                                                        \
-            uv[nq * 4][0] = glow->u0, uv[nq * 4 + 1][0] = glow->u1, uv[nq * 4 + 2][0] = glow->u1, uv[nq * 4 + 3][0] = glow->u0; \
-            uv[nq * 4][1] = uv[nq * 4 + 1][1] = (V0), uv[nq * 4 + 2][1] = uv[nq * 4 + 3][1] = (V1);                  \
-            uint32_t c_ = (C);                                                                                       \
-            if (fade_ < 1)                                                                                           \
-                c_ = (c_ & 0xffffffu) | (uint32_t)((c_ >> 24) * fade_) << 24;                                        \
-            for (int k_ = 0; k_ < 4; k_++)                                                                           \
-                col[nq * 4 + k_] = c_;                                                                               \
-            nq++;                                                                                                    \
-        } while (0)
-    #define TESLA_STRIP(A, B, W, C) TESLA_QUAD(A, B, W, C, vm, vm)
-    // a round glow of size S at P, facing the lens
-    #define TESLA_GLOW(P, S, C)                                                                                      \
-        do {                                                                                                         \
-            float a_[3], b_[3], g_[3];                                                                               \
-            for (int c = 0; c < 3; c++)                                                                              \
-                g_[c] = (P)[c] - eye[c];                                                                             \
-            float gd_ = sqrtf(g_[0] * g_[0] + g_[1] * g_[1] + g_[2] * g_[2]), gs_ = tesla_near ? fminf(1, gd_ / 6) : 1; \
-            if (tesla_px && px_m > 0)                                                                                \
-                gs_ = fminf(gs_, 30 * gd_ / px_m);   /* (round: its height shrunk as its width is) */                \
-            for (int c = 0; c < 3; c++)                                                                              \
-                a_[c] = (P)[c] - cup[c] * (S) * gs_ * 0.5f, b_[c] = (P)[c] + cup[c] * (S) * gs_ * 0.5f;              \
-            TESLA_QUAD(a_, b_, S, C, glow->v0, glow->v1);                                                            \
-        } while (0)
-    // Strikes on the beat (reworked: the user, "rework the lightning and its behavior"). Before, three to five arcs off
-    // the player and one off each of the others stood lit all the time (never under half bright), struck afresh every
-    // 0.3-1.1 s whatever the music: the picture was a white tangle. Now one bolt off the instrument on every beat, two on
-    // the bar's first, and one off another of the band on it too: each a flash that's gone in a fifth of a second, the
-    // dark between them. In a close shot no bolt crosses the picture: arcs crawl over the instrument instead
-    uint32_t flick = (uint32_t)(G.t * 20);
-    float flash_k = cfg.flashes >= 2 ? 0 : cfg.flashes ? 0.5f : 1;
-    double bq = G.t > 0 ? chart_quarters(G.chart, G.t) : G.t * 2;
+    Bolts bo = {q, uv, col, 0, MAXQ, {eye[0], eye[1], eye[2]}, {cup[0], cup[1], cup[2]}, cam->ppm * cam->cam_dist * 720.0f / SCREEN_H, glow};
+    // Struck on the beat (the user: "rework the lightning and its behavior", then "lighting and the lightning"): one off the instrument every beat, two on a
+    // bar's first and one off another of the band; and one down the back of the stage, behind whoever the shot's on, from a lamp to the boards. The
+    // instrument crackles between them. Lit for good, as it once was, it was a white tangle; a thread fading out, as it then was, nobody saw it
+    const uint32_t live = (uint32_t)(G.t * 30);
+    const bool calm = cfg.flashes != 0;
+    const float flash_k = cfg.flashes >= 2 ? 0 : cfg.flashes ? 0.5f : 1;
+    const double bq = G.t > 0 ? chart_quarters(G.chart, G.t) : G.t * 2;
     float spb = 0.5f;
     {
         double b2 = G.t > 0 ? chart_quarters(G.chart, G.t + 0.1) : (G.t + 0.1) * 2;
         if (b2 - bq > 1e-3)
             spb = (float)(0.1 / (b2 - bq));
     }
-    bool close = G.cine_shot >= 0 && G.cine_shot != CS_LINE && cam->cam_dist < 4.0f;
+    const bool close = G.cine_shot >= 0 && G.cine_shot != CS_LINE && cam->cam_dist < 4.0f;
     typedef struct {
         float from[3], to[3], gain, age;
         uint32_t id;
-        bool crawl;
+        bool crawl, back;
     } Strike;
     Strike st[ARCS];
     int ns = 0, others[3], no = 0;
     for (int o = 0; o < 4; o++)
         if (o != r && G.band[o] && G.band3d[o])
             others[no++] = o;
-    float beat_age = (float)((bq - floor(bq)) * spb);
-    for (int back = 0; back < 2 && !close; back++) {
-        double bb = floor(bq) - back;
-        float age = (float)((bq - bb) * spb);
-        if (age > 0.35f)
+    const float beat_age = (float)((bq - floor(bq)) * spb);
+    TeslaStage ts = {nodes, nn, {0, 0, 0}, venue3d_mark(G.venue3d, 0)[2], 1, {eye[0], eye[1], eye[2]}, {f[0], f[1], f[2]}, {rt[0], rt[1], rt[2]}, close};
+    float * const mid = ts.mid;
+    for (int k = 0; k < 4; k++)
+        for (int c = 0; c < 3; c++)
+            mid[c] += venue3d_mark(G.venue3d, k)[c] / 4;
+    ts.back_way = ts.deep < mid[2] ? -1 : 1;
+    for (int back = 0; back < 2; back++) {
+        const double bb = floor(bq) - back;
+        const float age = (float)((bq - bb) * spb);
+        if (age > 0.36f)
             continue;
-        int bi = (int)bb;
-        bool down = ((bi % 4) + 4) % 4 == 0;
-        int narc = down ? 2 : 1, extra = down && no && vita_lite < 2 ? 1 : 0;
-        for (int k2 = 0; k2 < narc + extra && ns < ARCS; k2++) {
+        const int bi = (int)bb;
+        const bool down = ((bi % 4) + 4) % 4 == 0;
+        const int narc = close ? 0 : down ? 2 : 1, extra = !close && down && no && vita_lite < 2 ? 1 : 0, behind = down && MOST > 3 ? 2 : 1;
+        for (int k2 = 0; k2 < narc + extra + behind && ns < MOST; k2++) {
             Strike * sk = &st[ns];
+            sk->age = age, sk->id = (uint32_t)bi * 8u + (uint32_t)k2, sk->crawl = false, sk->back = k2 >= narc + extra, sk->gain = 1;
+            if (sk->back) {
+                sk->gain = 0.9f;
+                ns += tesla_behind(cam, &ts, sk->id, sk->from, sk->to);
+                continue;
+            }
             if (k2 >= narc) {
-                int o = others[tesla_hash((uint32_t)bi * 13u + 5u) % (uint32_t)no];
+                const int o = others[tesla_hash((uint32_t)bi * 13u + 5u) % (uint32_t)no];
                 member_now(o, sk->from);
                 sk->from[1] += inst_dy[o];
                 sk->gain = 0.85f;
-            } else {
+            } else
                 memcpy(sk->from, from, 12);
-                sk->gain = 1;
-            }
-            sk->age = age;
-            sk->id = (uint32_t)bi * 8u + (uint32_t)k2;
-            sk->crawl = false;
             // to one of the four lamps nearest it, 1.5 to 9 m off, whose bolt doesn't pass by the lens
             int cand[4], nc = 0;
             float cd[4];
@@ -2393,24 +2507,33 @@ static void draw_tesla(const Band3DDraw * cam)
             ns++;
         }
     }
-    if (close) {
-        // arcs over the instrument: three at a time, each a twelfth of a second, out and up a hand's length or two;
-        // the beat's a brighter one
-        for (int c2 = 0; c2 < 3 && ns < ARCS; c2++) {
-            double slot = floor(G.t * 12 + c2 / 3.0);
-            uint32_t id = (uint32_t)slot * 3u + (uint32_t)c2 + 0x1234u;
-            Strike * sk = &st[ns++];
-            float th = tesla_rand(id) * 6.2831853f, up = 0.2f + 0.8f * tesla_rand(id ^ 0x5bd1u), rr = sqrtf(1 - up * up * 0.6f);
-            float dir[3] = {rr * cosf(th), up, rr * sinf(th)}, l = 0.18f + 0.3f * tesla_rand(id ^ 0x77u);
-            float dl = sqrtf(dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2]);
-            memcpy(sk->from, from, 12);
-            for (int c = 0; c < 3; c++)
-                sk->to[c] = from[c] + dir[c] / dl * l;
-            sk->age = (float)((G.t * 12 + c2 / 3.0 - slot) / 12);
-            sk->gain = 0.55f + 0.45f * expf(-beat_age / 0.12f);
-            sk->id = id;
-            sk->crawl = true;
-        }
+    // Star Power goes on: a storm of them, one after another over the whole stage for half a second
+    const float storm = (float)(G.t - G.sp_on_t);
+    for (int k2 = 0; k2 < 7 && storm >= 0 && storm < 0.95f && ns < MOST; k2++) {
+        const float age = storm - k2 * 0.085f;
+        if (age < 0 || age > 0.36f)
+            continue;
+        Strike * sk = &st[ns];
+        sk->age = age, sk->id = 0x51000u + (uint32_t)k2 + (uint32_t)(G.sp_on_t * 16) * 16u, sk->crawl = false, sk->back = true, sk->gain = 1;
+        if (tesla_behind(cam, &ts, sk->id, sk->from, sk->to))
+            ns++;
+    }
+    // arcs over the instrument: three at a time, each a twelfth of a second, out and up a hand's length or two (an arm's in a wide shot); the beat's
+    // a brighter one
+    for (int c2 = 0; c2 < 3 && ns < ARCS; c2++) {
+        const double slot = floor(G.t * 12 + c2 / 3.0);
+        const uint32_t id = (uint32_t)slot * 3u + (uint32_t)c2 + 0x1234u;
+        Strike * sk = &st[ns++];
+        const float th = tesla_rand(id) * 6.2831853f, up = 0.2f + 0.8f * tesla_rand(id ^ 0x5bd1u), rr = sqrtf(1 - up * up * 0.6f);
+        const float dir[3] = {rr * cosf(th), up, rr * sinf(th)}, l = (0.18f + 0.3f * tesla_rand(id ^ 0x77u)) * (close ? 1 : 2.2f);
+        const float dl = sqrtf(dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2]);
+        memcpy(sk->from, from, 12);
+        for (int c = 0; c < 3; c++)
+            sk->to[c] = from[c] + dir[c] / dl * l;
+        sk->age = (float)((G.t * 12 + c2 / 3.0 - slot) / 12);
+        sk->gain = 0.55f + 0.45f * expf(-beat_age / 0.12f);
+        sk->id = id;
+        sk->crawl = true, sk->back = false;
     }
 #ifndef __vita__
     if (getenv("GHV_TESLALOG"))
@@ -2418,94 +2541,62 @@ static void draw_tesla(const Band3DDraw * cam)
             float x0 = 0, y0 = 0, x1 = 0, y1 = 0, pp;
             band3d_screen(cam, st[a].from, &x0, &y0, &pp);
             band3d_screen(cam, st[a].to, &x1, &y1, &pp);
-            plat_log("strike %.3f id %u age %.3f: %.2f %.2f %.2f (%.0f %.0f) -> %.2f %.2f %.2f (%.0f %.0f)", G.t, st[a].id, st[a].age,
+            plat_log("strike %.3f id %u age %.3f%s: %.2f %.2f %.2f (%.0f %.0f) -> %.2f %.2f %.2f (%.0f %.0f)", G.t, st[a].id, st[a].age, st[a].back ? " back" : st[a].crawl ? " crawl" : "",
                      st[a].from[0], st[a].from[1], st[a].from[2], x0, y0, st[a].to[0], st[a].to[1], st[a].to[2], x1, y1);
         }
 #endif
     float flash_now = 0;
+    const int forks = vita_lite < 1 ? FORKS : 2;
     for (int a = 0; a < ns; a++) {
-        const float * from_a = st[a].from, * to = st[a].to;
-        float d[3] = {to[0] - from_a[0], to[1] - from_a[1], to[2] - from_a[2]};
-        float len = sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
-        if (len < 0.1f)
+        const Strike * sk = &st[a];
+        float ax[3], ay[3], len;
+        bolt_across(sk->from, sk->to, ax, ay, &len);
+        const float env = sk->crawl ? 1 - sk->age * 12 * 0.6f : bolt_flicker(sk->age, calm), k = fminf(1, env * sk->gain);
+        if (len < 0.1f || k < 0.04f)
             continue;
-        uint32_t seed = (flick * 131u + st[a].id * 7u) * 977u;
-        float age = st[a].age;
-        // the strike's light: the flash, held a few frames, then gone in about a fifth of a second (it flickers)
-        float env = age < 0.035f ? 1 : expf(-(age - 0.035f) / 0.07f), fl = 0.8f + 0.2f * tesla_rand(seed ^ 0xabcdu);
-        if (st[a].crawl)
-            env = 1 - age * 12 * 0.6f;
-        if (env < 0.05f)
+        const uint32_t seed = tesla_hash(sk->id * 977u + 31u), wr = live * 7919u + sk->id;
+        float p[SEGS + 1][3];
+        if (sk->crawl) {
+            bolt_path(p, CSEGS + 1, sk->from, sk->to, 0.16f * len, seed, wr, ax, ay);
+            bolt_line(&bo, (const float (*)[3])p, CSEGS + 1, 1, 0.26f, 0.1f, RGBA(80, 130, 255, (int)(170 * k)), RGBA(80, 130, 255, (int)(60 * k)));
+            bolt_line(&bo, (const float (*)[3])p, CSEGS + 1, 1, 0.09f, 0.04f, RGBA(235, 244, 255, (int)(255 * k)), RGBA(200, 225, 255, (int)(140 * k)));
             continue;
-        float k = env * fl * st[a].gain, wide = (st[a].crawl ? 0.45f : 1) * (1 + 0.6f * flash_k * expf(-age / 0.05f));
-        if (!st[a].crawl)
-            flash_now = fmaxf(flash_now, flash_k * st[a].gain * env);
-        // two axes across the bolt for its kinks
-        float ax[3] = {-d[2], 0, d[0]}, al = sqrtf(ax[0] * ax[0] + ax[2] * ax[2]);
-        if (al < 1e-4f)
-            ax[0] = 1, ax[2] = 0, al = 1;
-        for (int c = 0; c < 3; c++)
-            ax[c] /= al;
-        float ay[3] = {d[1] * ax[2] - d[2] * ax[1], d[2] * ax[0] - d[0] * ax[2], d[0] * ax[1] - d[1] * ax[0]};
-        for (int c = 0; c < 3; c++)
-            ay[c] /= len;
-        // lightning's shape: each stretch's middle pushed aside, half as far each time (midpoint displacement),
-        // small kinks on bigger ones; the ends held at the instrument and the node
-        float pts[SEGS + 1][3];
-        for (int c = 0; c < 3; c++)
-            pts[0][c] = from_a[c], pts[SEGS][c] = to[c];
-        float amp = fminf(0.09f * len, 0.7f);
-        for (int step = SEGS / 2; step >= 1; step /= 2, amp *= 0.55f)
-            for (int j = step; j < SEGS; j += step * 2) {
-                uint32_t h = seed + (uint32_t)j * 2654435761u;
-                float jx = (tesla_rand(h) - 0.5f) * 2, jy = (tesla_rand(h ^ 0x9e3779b9u) - 0.5f) * 2;
-                for (int c = 0; c < 3; c++)
-                    pts[j][c] = (pts[j - step][c] + pts[j + step][c]) * 0.5f + (ax[c] * jx + ay[c] * jy) * amp;
-            }
-        for (int j = 0; j < SEGS; j++) {
-            TESLA_STRIP(pts[j], pts[j + 1], 0.55f * wide, RGBA(70, 120, 255, (int)fminf(255, 190 * k)));    // the blue glow round it
-            TESLA_STRIP(pts[j], pts[j + 1], 0.24f * wide, RGBA(160, 205, 255, (int)fminf(255, 255 * k)));   // its bright sheath
-            TESLA_STRIP(pts[j], pts[j + 1], 0.1f, RGBA(255, 255, 255, (int)fminf(255, 255 * fminf(1, k + 0.4f))));   // the core
         }
-        // forks: two short branches off the bolt's middle stretches, thinner, reaching on the bolt's way and aside
-        for (int fk = 0; fk < 2; fk++) {
-            uint32_t h = seed ^ (0x3c6ef372u * (uint32_t)(fk + 1));
-            int at = 3 + (int)(tesla_rand(h) * (SEGS - 7));
-            float flen = len * (0.12f + 0.16f * tesla_rand(h + 1));
-            float side = (tesla_rand(h + 2) - 0.5f) * 1.6f, lift = (tesla_rand(h + 3) - 0.5f) * 1.2f;
-            float fp[FSEGS + 1][3];
-            memcpy(fp[0], pts[at], 12);
-            float dir[3];
+        flash_now = fmaxf(flash_now, flash_k * sk->gain * env * (sk->back ? 0.6f : 1));
+        bolt_path(p, SEGS + 1, sk->from, sk->to, fminf(0.13f * len, 0.95f), seed, wr, ax, ay);
+        const float big = 1 + 0.5f * flash_k * expf(-sk->age / 0.05f);
+        // the air round it, lit: three wide faint glows along it
+        for (int g = 0; g < 3; g++)
+            bolt_glow(&bo, p[SEGS * (2 * g + 1) / 6], fminf(4.2f, 1.2f + len * 0.5f), RGBA(46, 86, 255, (int)(58 * k * flash_k)));
+        bolt_line(&bo, (const float (*)[3])p, SEGS + 1, 2, 0.75f * big, 0.6f * big, RGBA(56, 104, 255, (int)(165 * k)), RGBA(56, 104, 255, (int)(140 * k)));     // its glow
+        bolt_line(&bo, (const float (*)[3])p, SEGS + 1, 1, 0.26f * big, 0.2f * big, RGBA(140, 190, 255, (int)(235 * k)), RGBA(140, 190, 255, (int)(215 * k)));     // its sheath
+        bolt_line(&bo, (const float (*)[3])p, SEGS + 1, 1, 0.11f, 0.085f, RGBA(255, 255, 255, (int)(255 * fminf(1, k + 0.25f))), RGBA(255, 255, 255, (int)(255 * fminf(1, k + 0.2f))));
+        // its branches: off its kinks, the way it goes and aside, thinning to nothing
+        for (int fk = 0; fk < forks; fk++) {
+            const uint32_t h = seed ^ (0x3c6ef372u * (uint32_t)(fk + 1));
+            const int at = 2 + (int)(tesla_rand(h) * (SEGS - 8));
+            const float flen = len * (0.1f + 0.24f * tesla_rand(h + 1)), side = (tesla_rand(h + 2) - 0.5f) * 2.6f, lift = (tesla_rand(h + 3) - 0.5f) * 1.6f;
+            float fp[FSEGS + 1][3], dir[3], tip[3], fx[3], fy[3], fl;
             for (int c = 0; c < 3; c++)
-                dir[c] = d[c] / len + ax[c] * side + ay[c] * lift;
-            float dl = sqrtf(dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2]);
+                dir[c] = (sk->to[c] - sk->from[c]) / len + ax[c] * side + ay[c] * lift;
+            const float dl = sqrtf(dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2]);
             for (int c = 0; c < 3; c++)
-                fp[FSEGS][c] = fp[0][c] + dir[c] / dl * flen;
-            float fa = flen * 0.18f;
-            for (int j = 1; j < FSEGS; j++) {
-                uint32_t hh = h + (uint32_t)j * 2654435761u;
-                float jx = (tesla_rand(hh) - 0.5f) * 2, jy = (tesla_rand(hh ^ 0x9e3779b9u) - 0.5f) * 2;
-                for (int c = 0; c < 3; c++)
-                    fp[j][c] = fp[0][c] + (fp[FSEGS][c] - fp[0][c]) * j / (float)FSEGS + (ax[c] * jx + ay[c] * jy) * fa;
-            }
-            for (int j = 0; j < FSEGS; j++) {
-                float tip = 1 - j / (float)FSEGS * 0.6f;
-                TESLA_STRIP(fp[j], fp[j + 1], 0.3f, RGBA(70, 120, 255, (int)fminf(255, 160 * k * tip)));
-                TESLA_STRIP(fp[j], fp[j + 1], 0.07f, RGBA(225, 238, 255, (int)fminf(255, 235 * k * tip)));
-            }
+                tip[c] = p[at][c] + dir[c] / dl * flen;
+            bolt_across(p[at], tip, fx, fy, &fl);
+            bolt_path(fp, FSEGS + 1, p[at], tip, 0.15f * flen, h, wr ^ h, fx, fy);
+            bolt_line(&bo, (const float (*)[3])fp, FSEGS + 1, 2, 0.4f, 0.1f, RGBA(56, 104, 255, (int)(130 * k)), RGBA(56, 104, 255, 0));
+            bolt_line(&bo, (const float (*)[3])fp, FSEGS + 1, 1, 0.1f, 0.03f, RGBA(225, 238, 255, (int)(240 * k)), RGBA(170, 205, 255, (int)(50 * k)));
         }
-        // where it lands, the node lit; where it leaves, the instrument
-        if (!st[a].crawl) {
-            float nf = (0.5f + 0.5f * flash_k * expf(-age / 0.08f)) * fl * env;
-            TESLA_GLOW(to, 1.2f + 1.0f * flash_k * expf(-age / 0.08f), RGBA(120, 170, 255, (int)fminf(255, 230 * nf)));
-            TESLA_GLOW(to, 0.3f, RGBA(255, 255, 255, (int)fminf(255, 230 * nf)));
-        }
+        // where it lands, and the boards lit under it or under whoever it leaves
+        bolt_glow(&bo, sk->to, (sk->back ? 1.0f : 1.3f) * big, RGBA(120, 170, 255, (int)(230 * k)));
+        bolt_glow(&bo, sk->to, 0.35f, RGBA(255, 255, 255, (int)(240 * k)));
+        const float fy_ = mid[1] + 0.03f, fr = sk->back ? 1.3f : 1.5f, * on = sk->back ? sk->to : sk->from;
+        const float pool[4][3] = {{on[0] - fr, fy_, on[2] - fr}, {on[0] + fr, fy_, on[2] - fr}, {on[0] + fr, fy_, on[2] + fr}, {on[0] - fr, fy_, on[2] + fr}};
+        const uint32_t pc = RGBA(80, 130, 255, (int)(150 * k * flash_k));
+        bolt_quad(&bo, pool, true, pc, pc);
     }
     // the instrument charged: a glow that swells on each beat and settles between (small in a close shot)
-    {
-        float pulse = 0.35f + 0.65f * expf(-beat_age / 0.12f);
-        TESLA_GLOW(from, close ? 0.45f : 0.9f, RGBA(110, 160, 255, (int)(170 * pulse * (0.8f + 0.2f * tesla_rand(flick)))));
-    }
+    bolt_glow(&bo, from, close ? 0.45f : 1.0f, RGBA(110, 160, 255, (int)(170 * (0.35f + 0.65f * expf(-beat_age / 0.12f)) * (0.8f + 0.2f * tesla_rand(live)))));
     // each strike lights the room for an instant (blue-white), the next frame's venue and band (G.tesla_flash)
     G.tesla_flash = flash_now;
     // the sparks off the instrument: streaks flying out, each 0.2 s
@@ -2516,32 +2607,23 @@ static void draw_tesla(const Band3DDraw * cam)
             continue;
         uint32_t h = (uint32_t)(born * 24) * 2654435761u;
         float th = tesla_rand(h) * 6.2831853f, z = tesla_rand(h ^ 0x5bd1e995u) * 2 - 1, rr = sqrtf(1 - z * z);
-        float dir[3] = {rr * cosf(th), z, rr * sinf(th)}, v = 4 + 0.5f * tesla_rand(h + 1);
-        float head[3], tail[3];
+        float dir[3] = {rr * cosf(th), z, rr * sinf(th)}, v = 4 + 0.5f * tesla_rand(h + 1), sp_[2][3];
         for (int c = 0; c < 3; c++)
-            head[c] = from[c] + dir[c] * v * age, tail[c] = head[c] - dir[c] * 0.35f;
+            sp_[1][c] = from[c] + dir[c] * v * age, sp_[0][c] = sp_[1][c] - dir[c] * 0.35f;
         int fa = (int)(255 * (1 - age / 0.2f) * (0.25f + 0.75f * expf(-beat_age / 0.15f)));    // (a burst on the beat)
-        TESLA_STRIP(tail, head, 0.06f, RGBA(200, 225, 255, fa));
+        bolt_line(&bo, (const float (*)[3])sp_, 2, 1, 0.02f, 0.06f, RGBA(150, 190, 255, fa / 3), RGBA(215, 232, 255, fa));
     }
-    #undef TESLA_GLOW
-    #undef TESLA_QUAD
-    #undef TESLA_STRIP
-    (void)um;
-    if (!nq)
+    if (!bo.n)
         return;
 #ifndef __vita__
     if (getenv("GHV_TESLALOG") && tlog % 60 == 2)
-        plat_log("tesla: %d strips (of %d), %d strikes", nq, MAXQ, ns);
+        plat_log("tesla: %d strips (of %d), %d strikes", bo.n, MAXQ, ns);
 #endif
     gfx_blend(BLEND_ADD);
-    bool soft = true;
-#ifndef __vita__
-    soft = !getenv("GHV_TESLAHARD");      // tests: cut and depth-written as before
-#endif
-    band3d_quads_glow(soft);
-    for (int at = 0; at < nq; at += 120)
+    band3d_quads_glow(true);
+    for (int at = 0; at < bo.n; at += 120)
         band3d_quads(cam, glow->tex, (const float (*)[3])q + at * 4, (const float (*)[2])uv + at * 4, col + at * 4,
-                     nq - at < 120 ? nq - at : 120);
+                     bo.n - at < 120 ? bo.n - at : 120);
     band3d_quads_glow(false);
     gfx_blend(BLEND_ALPHA);
 }
@@ -2669,7 +2751,7 @@ static void draw_pyro(void)
             float x = -120 + j * 260 + sinf((float)since * 0.6f + j) * 40 + (j & 1 ? 1 : -1) * k * 90;
             float y = 330 - k * 60 - (j % 3) * 18, w = 420 + k * 260, h = 120 + k * 70;
             uint32_t c = col3(G.stage_col, 1);
-            gfx_sprite(haze, x - w / 2, y - h / 2, w, h, with_alpha(c, 0.5f * (1 - k) * (k < 0.1f ? k / 0.1f : 1)));
+            gfx_sprite_soft(haze, x - w / 2, y - h / 2, w, h, with_alpha(c, 0.5f * (1 - k) * (k < 0.1f ? k / 0.1f : 1)));
         }
     }
     // Star Power: fountains of sparks either side of the guitarists, as long as it lasts. Each spark is worked out from the
@@ -4821,9 +4903,10 @@ static void draw_fx3d(void)
             float p[3] = {jet[j][0], jet[j][1] + 0.6f + k * 1.4f, jet[j][2]}, x, y, ppm;
             if (!fx_at(p, &x, &y, &ppm))
                 continue;
-            float w = (2.2f + k * 2.5f) * ppm, h = w * 0.55f;
-            float a = 0.45f * (1 - k) * fminf(1, (float)(since - 0.25) / 0.4f);
-            gfx_sprite(haze, x - w / 2, y - h / 2, w, h, with_alpha(col3(G.stage_col, 1), a));
+            float w = (3.0f + k * 3.4f) * ppm, h = w * 0.42f;           // (its sides thin away: wider, for as much of it to be seen)
+            // (one between the lens and whoever a close shot's on: a breath of it, not a wall)
+            float a = 0.5f * (1 - k) * fminf(1, (float)(since - 0.25) / 0.4f) * (1 - 0.6f * fminf(1, fmaxf(0, (w - 700) / 900)));
+            gfx_sprite_soft(haze, x - w / 2, y - h / 2, w, h, with_alpha(col3(G.stage_col, 1), a));
         }
         if (since < 2.2) {
             // the heat lights the floor round each jet
@@ -4897,11 +4980,15 @@ static bool old_lit(void)
 // the stage's light: how much reaches the shadow side, the show's colour all over them and in the shadows, the backlight,
 // the key, the shine, how far the room goes down behind a close shot and away from the stage in a wide one, and how much
 // brighter the band is in that
+// the band's light against the place's (theirs over it, their feet's of that; how much of their shadow side's colour is the walls', how much the smoke's)
+static float room_k[4] = {1.25f, 0.85f, 0.7f, 0.6f};
 static float stage_k[9] = {0.34f, 0.16f, 0.9f, 2.0f, 1.12f, 0.65f, 80, 112, 0.22f};
 static void stage_k_test(void)
 {
 #ifndef __vita__
     static bool got;
+    if (!got && getenv("GHV_ROOMK"))        // tests: other values
+        sscanf(getenv("GHV_ROOMK"), "%f %f %f %f", &room_k[0], &room_k[1], &room_k[2], &room_k[3]);
     if (!got && getenv("GHV_STAGEK"))       // tests: other values
         sscanf(getenv("GHV_STAGEK"), "%f %f %f %f %f %f %f %f %f", &stage_k[0], &stage_k[1], &stage_k[2], &stage_k[3], &stage_k[4], &stage_k[5], &stage_k[6],
                &stage_k[7], &stage_k[8]);
@@ -5040,8 +5127,59 @@ static void own_aim(void)
     G.aim_set = true;
 }
 
+// tests: the band lit and smoked as it was, whatever the place round them
+static bool pasted(void)
+{
+#ifndef __vita__
+    static int on = -1;
+    if (on < 0)
+        on = getenv("GHV_PASTED") != NULL;
+    return on;
+#else
+    return false;
+#endif
+}
+
+// how much of its light the room keeps under what's laid over it this frame (a close shot's is taken down): the band goes with it
+static float room_over = 1;
+static struct { bool on; float yaw, pitch; } smoke_front;
+
+// the smoke's colour, layer i of it (in Star Power the rig's nearly white, and so was this: grey milk over the whole stage, its blacks gone. A deep blue then)
+static void smoke_colour(int i, float out[3])
+{
+    static const float deep[3] = {0.07f, 0.22f, 0.62f};
+    const float * lit = i == 1 ? G.light_col : G.key_col, f = sp_old_veil() ? 0 : 0.8f * G.fountain;
+    for (int c = 0; c < 3; c++)
+        out[c] = lit[c] + (deep[c] - lit[c]) * f;
+}
+
+static void smoke_layer(int i, float yaw, float pitch, const Sprite * dot, float k)
+{
+    const float w = SCREEN_W * (1.1f + 0.25f * i), h = SCREEN_H * (0.8f + 0.2f * i);
+    const float x = SCREEN_W * (0.5f + 0.28f * sinf((float)G.t * (0.07f + 0.03f * i) + i * 2.1f)) - yaw * 400;
+    const float y = SCREEN_H * (0.42f + 0.1f * i) - pitch * 300;
+    const float a = sp_old_veil() ? 0.15f + 0.08f * G.band_loud + (G.sp_active ? 0.05f : 0) : (0.15f + 0.08f * G.band_loud) * (1 - 0.45f * G.fountain);
+    float col[3];
+    smoke_colour(i, col);
+    gfx_sprite(dot, x - w / 2, y - h / 2, w, h, col3(col, a * k));
+}
+
+// the smoke's last layer, over the band
+static void draw_smoke_front(void)
+{
+    const Sprite * dot = atlas_get(res.stage, "dot");
+    if (!smoke_front.on || !dot)
+        return;
+    smoke_front.on = false;
+    gfx_2d();
+    gfx_blend(BLEND_ADD);
+    smoke_layer(2, smoke_front.yaw, smoke_front.pitch, dot, 0.5f);
+    gfx_blend(BLEND_ALPHA);
+}
+
 static void draw_cine_back(double beat, float pulse)
 {
+    room_over = 1, smoke_front.on = false;
     own_aim();
     CineCam c = cine_cam(beat);
     stage_k_test();
@@ -5127,7 +5265,7 @@ static void draw_cine_back(double beat, float pulse)
             static const float fire[3] = {0.46f, 0.21f, 0.06f};
             const float burn = pyro_light() * 0.75f;
             for (int i = 0; i < 3; i++)
-                amb[i] += bolt[i] * G.tesla_flash * 0.6f + fire[i] * burn;
+                amb[i] += bolt[i] * G.tesla_flash * 1.1f + fire[i] * burn;
             venue3d_ambient(amb);
         } else {
             static const float none[3] = {0, 0, 0};
@@ -5239,7 +5377,9 @@ static void draw_cine_back(double beat, float pulse)
             // brightness as the player, they sank into it
             const float ox = gfx_over_x(), oy = gfx_over_y();
             gfx_blend(BLEND_ALPHA);
-            gfx_rect(-ox, -oy, SCREEN_W + 2 * ox, SCREEN_H + 2 * oy, RGBA(4, 4, 10, (int)(stage_k[6] + (sp_old_veil() ? 0 : 14 * G.fountain))));
+            const float dark = (pasted() ? stage_k[6] : 46) + (sp_old_veil() ? 0 : 14 * G.fountain);
+            gfx_rect(-ox, -oy, SCREEN_W + 2 * ox, SCREEN_H + 2 * oy, RGBA(4, 4, 10, (int)dark));
+            room_over = 1 - dark / 255;
         }
         else if (night && !old_lit() && !cfg.light_fx && vita_lite < 1)
             stage_focus(&cam);
@@ -5319,18 +5459,11 @@ static void draw_cine_back(double beat, float pulse)
             gfx_rect_grad(0, SCREEN_H * 0.55f, SCREEN_W, SCREEN_H * 0.45f, col3(G.key_col, 0),
                           col3(G.key_col, 0.05f + 0.07f * G.band_loud));
             if (night) {
-                // World Tour's smoke: the stage's haze lit by the rig behind them, in the show's colours, drifting
-                for (int i = 0; i < 3; i++) {
-                    float w = SCREEN_W * (1.1f + 0.25f * i), h = SCREEN_H * (0.8f + 0.2f * i);
-                    float x = SCREEN_W * (0.5f + 0.28f * sinf((float)G.t * (0.07f + 0.03f * i) + i * 2.1f)) - c.yaw * 400;
-                    float y = SCREEN_H * (0.42f + 0.1f * i) - c.pitch * 300;
-                    // (in Star Power the rig's nearly white, and so was this: grey milk over the whole stage, its blacks gone. A deep blue then, and thinner)
-                    static const float deep[3] = {0.07f, 0.22f, 0.62f};
-                    const float * lit = i == 1 ? G.light_col : G.key_col, f = sp_old_veil() ? 0 : 0.8f * G.fountain;
-                    const float c3[3] = {lit[0] + (deep[0] - lit[0]) * f, lit[1] + (deep[1] - lit[1]) * f, lit[2] + (deep[2] - lit[2]) * f};
-                    float a = sp_old_veil() ? 0.15f + 0.08f * G.band_loud + (G.sp_active ? 0.05f : 0) : (0.15f + 0.08f * G.band_loud) * (1 - 0.45f * G.fountain);
-                    gfx_sprite(dot, x - w / 2, y - h / 2, w, h, col3(c3, a));
-                }
+                // World Tour's smoke: the stage's haze lit by the rig behind them, in the show's colours, drifting. Two of its three layers behind the
+                // band, the last in front of them (draw_band's done): they stand in it
+                for (int i = 0; i < (pasted() ? 3 : 2); i++)
+                    smoke_layer(i, c.yaw, c.pitch, dot, 1);
+                smoke_front.on = !pasted(), smoke_front.yaw = c.yaw, smoke_front.pitch = c.pitch;
             }
             gfx_blend(BLEND_ALPHA);
         }
@@ -6121,6 +6254,7 @@ static void draw_stage(void)
         fx_cam_ok = false;
         FT_TIMED(FT_VENUE, draw_cine_back(beat, pulse));
         FT_TIMED(FT_BAND, draw_band(beat));
+        draw_smoke_front();
         FT_TIMED(FT_CROWD, draw_crowd3d(beat));
         draw_fx3d();
         if (!cfg.no_vignette)
@@ -7730,6 +7864,15 @@ static void draw_band(double beat)
                 // the lit side; at 0.36 and no shine they were evenly lit cut-outs against the room
                 d3.fill = night ? 0.45f : 0.4f;      // (0.2: half of every face black)
                 d3.spec = night ? 0.55f : 0.35f;
+#ifndef __vita__
+                if (getenv("GHV_ROOMLOG") && ((int)(G.t * 60)) % 30 == 0) {
+                    float li[3], ba[3], mk[3], rc[3], rd[3];
+                    cine_mark(r, mk), mk[1] += 1.3f;
+                    ls_light_at(mk, rc, rd);
+                    venue3d_around(G.venue3d, r, li, ba);
+                    fprintf(stderr, "room t%.2f r%d light %.2f %.2f %.2f back %.2f %.2f %.2f lamps %.2f %.2f %.2f top %.2f %.2f %.2f wash %.2f close %.2f\n", G.t, r, li[0], li[1], li[2], ba[0], ba[1], ba[2], rc[0], rc[1], rc[2], d3.top[0], d3.top[1], d3.top[2], wash, close_up);
+                }
+#endif
                 if (stage_lit) {
                     // the side away from the light takes the show's colour, as strong as it was all over them
                     float mean = (room[0] + room[1] + room[2]) / 3;
@@ -7808,6 +7951,35 @@ static void draw_band(double beat)
                                     rig_c[r][0], rig_c[r][1], rig_c[r][2], rig_lvl[r], rel, d3.key[0], d3.key[1], d3.key[2]);
 #endif
                     }
+                }
+                // And no brighter than the place they're in. All that above was worked out from the show alone, the same white in a dark red corner as under
+                // the rig: they stood out of a close shot twice as bright as the curtain behind them (the user: "they look like they are rendered separately
+                // as they are bright"). What's round them says how much light there is (venue3d_around), and a spot on them is a quarter over it; their shadow
+                // side takes what comes back off the boards and the walls, and the smoke's colour, not the room's average
+                float light[3], back[3], smoke[2][3];
+                if (stage_lit && !pasted() && venue3d_around(G.venue3d, r, light, back)) {
+                    static const float grey[3] = {0.3f, 0.59f, 0.11f};
+                    static float down[4] = {1, 1, 1, 1};
+                    static double down_t[4] = {-1e9, -1e9, -1e9, -1e9};
+                    float lum_r = 0, mine = 0;
+                    for (int c = 0; c < 3; c++)
+                        lum_r += grey[c] * light[c], mine += grey[c] * d3.top[c];
+                    // (small in a wide shot, a little more of it: the eye's to find them)
+                    float want = room_k[0] * (1 + 0.3f * (1 - close_up)) * lum_r * room_over / fmaxf(mine, 0.2f);
+                    want = want < 0.42f ? 0.42f : want > 1 ? 1 : want;
+                    down[r] += (want - down[r]) * (fabs(G.t - down_t[r]) > 0.3 ? 1 : ease(0.2f));
+                    down_t[r] = G.t;
+                    smoke_colour(0, smoke[0]), smoke_colour(1, smoke[1]);
+                    const float bm = (back[0] + back[1] + back[2]) / 3;
+                    float sm = 0, sk[3];
+                    for (int c = 0; c < 3; c++)
+                        sk[c] = 0.65f * smoke[0][c] + 0.35f * smoke[1][c], sm += sk[c] / 3;
+                    for (int c = 0; c < 3; c++) {
+                        d3.top[c] *= down[r], d3.bot[c] *= down[r] * room_k[1];
+                        const float h = room_k[2] * (bm > 0.01f ? back[c] / bm - 1 : 0) + room_k[3] * (sm > 0.02f ? sk[c] / sm - 1 : 0);
+                        d3.fillc[c] = h < -0.6f ? -0.6f : h > 1.1f ? 1.1f : h;
+                    }
+                    d3.rim_k *= 0.45f + 0.55f * down[r], d3.spec *= 0.4f + 0.6f * down[r];
                 }
             } else {
                 // on their mark in the venue's picture, seen as the picture was taken: from far off, 15 degrees down
@@ -16374,6 +16546,41 @@ static void extras_judge(Extras * e, long long avg, int n, int late, long long t
     }
 }
 
+// On a screen of 144, 165 or 240 pictures a second the stage is drawn at half that or less and its last picture put behind the highway in between: the
+// notes, the highway and the scores are what the quick frames are for, and the stage, most of a frame's drawing, was drawn over again for each (the
+// user, at 240 on a laptop that slows itself down as it warms: "cade meus frames"). 120 a second where the frames asked for come, and fewer,
+// down to 60, where they don't. Back: a stage every so many frames; 1 as ever
+static int stage_every(void)
+{
+#if defined(__vita__) || defined(__EMSCRIPTEN__)
+    return 1;
+#else
+    static int every = 1, short_of;
+    static double judged;
+    static const Chart * song;
+    const int goal = plat_frame_goal() > 0 ? plat_frame_goal() : G.fps;
+#ifndef __vita__
+    if (getenv("GHV_STAGEEVERY"))
+        return atoi(getenv("GHV_STAGEEVERY"));      // tests
+#endif
+    if (cfg.stage_whole || goal < 140 || G.view_mode)
+        return 1;
+    const int least = goal / 120 > 1 ? goal / 120 : goal >= 140 ? 2 : 1, most = goal / 60;
+    if (song != G.chart || every < least)
+        song = G.chart, every = least, short_of = 0, judged = G.fps_t;
+    // (once a second, on the second's frames as counted: two in a row short of what's asked for, and the stage gives up some more of its own)
+    if (G.fps_t != judged) {
+        judged = G.fps_t;
+        short_of = G.fps > 0 && G.fps < goal * 93 / 100 ? short_of + 1 : 0;
+        if (short_of >= 2 && every < most && G.fps / (every + 1) >= 58)
+            every++, short_of = 0;
+        else if (every > least && G.fps > 0 && G.fps / every < 50)
+            every--;                    // (never a slide show: under 50 it's drawn oftener again)
+    }
+    return every;
+#endif
+}
+
 static void draw_frame(void)
 {
 #ifndef GHV_NO_ADAPT
@@ -16491,14 +16698,32 @@ static void draw_frame(void)
     }
     z_far = cfg.hw_length == 0 ? 8.5f : cfg.hw_length == 2 ? 14.5f : 11.0f;
     G.fstep = real_step(&G.fstep_t);
-    FT_TIMED(FT_SCREEN, draw_jumbotron());
+    const int every = stage_every();
+    static int since_stage;
+    static double stage_step_t;
+    bool stage_now = every <= 1 || ++since_stage >= every || G.paused;
+    const float step_now = G.fstep;
+    if (stage_now) {
+        const float st = real_step(&stage_step_t);
+        G.fstep = every > 1 ? st : step_now;        // (what's on it moves by its own frames)
+        FT_TIMED(FT_SCREEN, draw_jumbotron());
+    }
     gfx_begin(0, 0, 0);
     // (on a 16:10 or 4:3 screen the stage goes on where the black strips were; at the sides of a wider one too, where it's a
     // venue seen through a camera: a flat backdrop's picture would be pulled a quarter wider)
     // (the dark stage and the cover have no camera to fit: they fill any of them)
     gfx_over(true, G.unstaged ? cfg.backdrop != 0 : G.venue3d && G.cine_shot >= 0);
     gfx_2d();
-    draw_stage();
+    if (!stage_now && !gfx_show_kept())
+        stage_now = true;               // (the window's another size, the first of them: whole)
+    if (stage_now) {
+        draw_stage();
+        since_stage = 0;
+        if (every > 1 && !gfx_keep())
+            since_stage = every;
+        gfx_2d();
+    }
+    G.fstep = step_now;
     if (cfg.venue_light < 10)
         fill_all(RGBA(0, 0, 0, (10 - cfg.venue_light) * 24));
     {

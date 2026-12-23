@@ -2,6 +2,18 @@
 
 Every change to the standalone game and to the port workspace is listed here, newest first.
 
+## 2026-12-23 — The band stands in the place it's in; lightning that's lightning; even frames at 240
+- The band was lit by the show alone, a white spot as strong in a dark corner as under the rig, twice as bright as the room behind them in a close shot, and the coloured smoke
+  was only behind them: they looked pasted on. Now what's round each of them says how much light there is and of what colour (venue3d_around: 96 corners of the walls, the boards
+  and the amps, chosen once as the venue loads), a spot on them is a quarter over it, their shadow side takes what comes back off the walls and the smoke's colour, and the last of
+  the smoke's three layers is in front of them. On the emulated Vita not a millisecond more, nor a draw.
+- Skin takes under half of the show's colour that clothes and hair take: no more magenta or green faces under a magenta or a green rig (the disc's own artists' too).
+- Star Power's lightning: jagged with branches, striking three times down the same way as lightning does, the air and the boards lit under it, one behind whoever a close shot's on,
+  and a storm of them as it goes on.
+- A PC at 144, 165 or 240 frames a second: the stage is drawn at up to 120 of them and the notes at every one (Options > Graphics, "Stage above 120 fps"), and the frames come
+  evenly: waits were whole milliseconds, and 240 a second came out at 251. At 2560x1600 on the same graphics card at the same clock, no limit: 276 before, 306 now.
+- The smoke of a chorus's jets was a strip with straight ends: in a close shot, a grey rectangle cut across whoever it was on. Its sides thin away now, there and on the old stage.
+
 ## 2026-12-23 — Vita: the game starts with a ninth of the reading
 - The start-up pictures (assets/raw: the fonts, the HUD, the backgrounds) were plain pixels, 61 MB read off the card before the title came up. Packed in place now, 7 MB
   (tools/rawpack.c, LZ4's block format, unpacked at about the speed memory's copied); the update puts them over the old ones: 54 MB of the card back as well. The game reads

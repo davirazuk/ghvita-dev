@@ -1133,6 +1133,8 @@ void config_load(void)
             cfg.fps_cap = n == 0 || (n >= 30 && n <= 240) ? n : 60;
         else if (strcmp(k, "vsync") == 0)
             cfg.vsync = n != 0;
+        else if (strcmp(k, "stage_whole") == 0)
+            cfg.stage_whole = n != 0;
         else if (strcmp(k, "gem_style") == 0)
             old_flash |= (n == 1) << 0;     // the old Flash note style: its rules carry over as the engine
         else if (strcmp(k, "flash_rules") == 0)
@@ -1420,7 +1422,7 @@ static void config_save_now(void)
             cfg.no_count_in, cfg.stage_screens, cfg.no_progress, cfg.cup_skin);
     fprintf(f, "no_ghost = %d\nnotes_look = 1\nrival = %d\nhit_window = %d\nlight_fx = %d\nmetronome = %d\nsong_speed = %d\n", cfg.no_ghost, cfg.rival, cfg.hit_window,
             cfg.light_fx, cfg.metronome, cfg.song_speed);
-    fprintf(f, "still_camera = %d\nframe_rate = %d\nfps_cap = %d\nvsync = %d\nrender_scale = %d\n", cfg.still_camera, cfg.frame_rate, cfg.fps_cap, cfg.vsync ? 1 : 0, cfg.render_scale);
+    fprintf(f, "still_camera = %d\nframe_rate = %d\nfps_cap = %d\nvsync = %d\nrender_scale = %d\nstage_whole = %d\n", cfg.still_camera, cfg.frame_rate, cfg.fps_cap, cfg.vsync ? 1 : 0, cfg.render_scale, cfg.stage_whole);
     fprintf(f, "taps = %d\n", cfg.taps);
     fprintf(f, "arcade = %d\n", cfg.arcade);
     fprintf(f, "ui_style = %d\nhud_style = %d\n", cfg.ui_style, cfg.hud_style);

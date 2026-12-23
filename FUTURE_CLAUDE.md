@@ -3355,7 +3355,34 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
   disc_perf_stand puts the moments at the same foot, stand_stays leaves it alone for a handheld one. The old way is only for a band without the disc's clips.
   GHV_NOSINGSHOW=1. Measure with GHV_JITLOG (a singer's last two points are the mic and the stand's foot).
 
-### ASKED FOR NEXT (2026-12-23): "lighting and the lightning and shading, but after all the shi you're doing and gonna do"
-- The stage's lighting, the lightning (the Tesla bolts, Star Power's rail lightning) and the shading of the rockers and the venues. Look first, side by side, in several
-  venues; vertex light only (no shaders on the Vita's fixed pipeline), nothing slower on the Vita. Things turned down before stay down: no lavender skin, no green faces, no milky veil.
+### ASKED FOR, IN THIS ORDER (2026-12-23) - NONE OF IT MAY COST FRAMES ("i didnt mean stop optimizing i meant like no making the fps worse and not doing anything that messes up the optimization")
+- Measure every new effect on the emulated Vita (the log's "frames:" line, one card alone) against the version before: no more draws, no more milliseconds.
+- [ ] 1. Lighting, the lightning and shading ("lighting and the lightning and shading")
+      - [x] skin takes 0.4 of the show's colour (PartMat.kind 2; the disc's own artists' skin known by its ramp): no magenta or green faces. GHV_SKINLIT=1 as before
+      - [x] the lightning (draw_tesla; Bolts, bolt_line, bolt_path: shape, branches, flicker, the air and the boards lit, tesla_behind: one behind them in close shots, a storm as it goes on)
+      - [ ] the stage's lighting and the shading, venue by venue
+      - [ ] THE BAND IN THE PLACE ("make sure the guys actually look like they are in the place cause a issue i have is that they look like they are rendered sepperatly as they are
+            bright and shi"): their light no stronger than what's round them; measure their brightness against the room's right behind them, shot by shot
+            - [x] venue3d_around + room_k (game.c): their light follows the place's; smoke_front. GHV_PASTED=1 as before, GHV_ROOMK="1.25 0.85 0.7 0.6", GHV_ROOMLOG=1, GHV_HIDEBAND=1 (the
+              same shots without them: the kit's room.sh / room.py compare the two)
+      - [ ] proper close-ups
+- [ ] 2. "broken hands"
+- [ ] 3. "proper singer animation transition"
+- [ ] 4. "fucked drummer animations"
+- [ ] 5. "proper alive venues"
+- Vertex light only (no shaders on the Vita's fixed pipeline). Things turned down stay down: no lavender skin, no green faces, no milky veil, no loud claps, no full rail.
 - assets/raw/*.rgba are PACKED in the releases ("RGZ1", tools/rawpack.c, by release.yml after everything else that touches them). A tool that wants their pixels unpacks first.
+- HE PLAYS ON THIS PC WHILE YOU WORK: his game is GHVita/update/linux/GHVita/GHVita under prime-run, 2560x1600 at 240 Hz, no V-Sync. "cade meus frame": four hidden test games had
+  the graphics card at 100%, and hours of them had warmed the laptop until its own gaming-thermal-guard held the card at 1200 of 3105 MHz. The kit's gentle.sh runs a test last in
+  line and stops it the moment his game opens; two at a time at most.
+- A FAST SCREEN: stage_every (game.c), gfx_keep / gfx_show_kept (gfx.c): the stage every second frame at 240, its last picture between. GHV_STAGEEVERY=n; cfg.stage_whole.
+  Measured at 2560x1600 on his RTX (Misery at the ballpark, no limit, the same 2535 MHz): 276 a second before, 306 with it (4x anti-aliasing); 326 and 337 with the 2x his full
+  screen has. The ceiling there, ~345 a second, isn't the drawing: hardly any stage at 1200 MHz gives as many. It's the picture's way from the NVIDIA card to the Intel one's screen.
+- MEASURING FRAMES THERE: the kit's fpsc.sh TAG BIN CAP SECONDS + fpsc.py: the card's clock beside each second, as the laptop's thermal guard moves it between 1200 and 2535 MHz from
+  one run to the next (three runs read 251, 233 and 239 and meant nothing). Look at the game's log for "can't load" first: nine runs of mine were of a game with no art at all, the
+  assets' folder spelt wrong, and I had written their numbers here.
+- STRAIGHT CUTS: the kit's seams.py SHOT.. finds a column or a row where the brightness steps by the same amount over a long stretch: a picture laid over the scene whose edge doesn't
+  fade. It found the jets' smoke (the "haze" strip has straight ends: gfx_sprite_soft).
+- THE DRUMMER (item 4), measured: the sticks' tips (bone 112/113, the y = 0.38 end in the bind) never come nearer than 16-26 cm to the hi-hat, 22-31 the ride, 42-48 the toms,
+  36-53 the crash in the bake's strokes and loops. All 22 have the same kit; tops: snare -.33 .71 -.40, hi-hat -.63 1.00 -.40, toms -.25 .89 -.69 and .17 .89 -.67, floor .27 .68 -.41,
+  ride .43 .98 -.46, crashes .23 1.21 -.73 and -.47 1.18 -.72. Plan: each hand by IK to the piece each note is on, the body from the loops.

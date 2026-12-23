@@ -980,6 +980,10 @@ static void mat_set(PartMat * m, const uint8_t * r)
     }
     if (r[17] == 4 && own)
         return;
+    // (the disc's own artists' skin is painted with a cloth's shader: known by its ramp, white to a warm brown, on a picture left about as it is)
+    const bool skin = r[17] == 2 || (r[17] == 1 && r[3] >= 235 && r[4] >= 190 && r[3] - r[5] >= 14 && r[3] - r[5] <= 60 && r[6] >= 184 && r[7] >= 150 &&
+                                     r[6] - r[8] >= 30 && r[6] - r[8] <= 75 && abs(r[0] - r[2]) <= 8);
+    const int kind = skin ? 2 : r[17];
     if (r[17] != 4) {
         // (World Tour's lamps go past white and its shine maps add to it: the same colours under this light alone came
         // out a stop down, and a dark-clothed band went into a dark stage)
@@ -1000,8 +1004,8 @@ static void mat_set(PartMat * m, const uint8_t * r)
     m->eb = 0.851f * (2 - 4 * h);
     m->ea = 0.851f - m->eb;
     // (no shine map here to say where: about what one lets through)
-    m->sp = r[15] / 200.0f * (r[17] == 2 ? 0.45f : r[17] == 3 ? 0.8f : 0.7f);
-    m->kind = r[17];
+    m->sp = r[15] / 200.0f * (kind == 2 ? 0.45f : kind == 3 ? 0.8f : 0.7f);
+    m->kind = (uint8_t)kind;
 }
 
 // the part's material by the model's name and its place in it, when it has as many corners as the disc's (vc 0: the far
@@ -6531,6 +6535,24 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
         rimc[0] = rimc[1] = rimc[2] = 0;
 #endif
     }
+    // their skin's own share of the show's colour, under half of what their clothes and hair take: under a magenta rig a singer's face was magenta,
+    // under a green one a drummer's was green, whatever else was done to the light on all of them
+    float skin_k = 0.4f, bot2[3], span2[3], rimc2[3], sidec2[3], fillc2[3];
+#ifndef __vita__
+    if (getenv("GHV_SKINLIT"))
+        skin_k = (float)atof(getenv("GHV_SKINLIT"));        // tests (1: as the rest)
+#endif
+    {
+        float hi[3], lo = 0, up = 0, ri = 0, si = 0;
+        for (int ch = 0; ch < 3; ch++)
+            hi[ch] = bot[ch] + span[ch] * CELL_H, lo += bot[ch] / 3, up += hi[ch] / 3, ri += rimc[ch] / 3, si += sidec[ch] / 3;
+        for (int ch = 0; ch < 3; ch++) {
+            bot2[ch] = lo + (bot[ch] - lo) * skin_k;
+            span2[ch] = (up + (hi[ch] - up) * skin_k - bot2[ch]) / CELL_H;
+            rimc2[ch] = ri + (rimc[ch] - ri) * (0.3f + 0.7f * skin_k), sidec2[ch] = si + (sidec[ch] - si) * skin_k;
+            fillc2[ch] = d->fillc[ch] * skin_k;
+        }
+    }
     uint32_t ta = d->tint >> 24;
     int lod = (d->far || far_only) && m->lod[1].nparts ? 1 : 0;
     if (lod) {
@@ -6788,11 +6810,15 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
         q.fill = v4s(fill), q.lift = v4s(lift), q.hemi = v4s(hemi_k), q.hemi1 = v4s(1 - hemi_k), q.side_k = v4s(side_k);
         q.spec = v4s(spec), q.rim_any = v4s(rim_any), q.rim_any1 = v4s(1 - rim_any);
         q.back = rim_any < 1, q.shine = spec > 0, q.ta = ta;
+        PoseLight qs = q;               // (their skin's)
+        for (int k = 0; k < 3; k++)
+            qs.bot[k] = v4s(bot2[k]), qs.span[k] = v4s(span2[k]), qs.rimc[k] = v4s(rimc2[k]), qs.sidec[k] = v4s(sidec2[k]), qs.fillc[k] = v4s(fillc2[k]);
 #ifdef POSE_NEON
         if (!fl || legs) {              // (without legs the feet's own lowest points are wanted: below)
-            NeonLight nq;
+            NeonLight nl_[2];           // (the second their skin's)
             const float a4[4] = {fill, lift, hemi_k, 1 - hemi_k};
-            neon_light(&nq, L, L2, E, Bk, H, nscale, a4, side_k, spec, rim_any, bot, span, rimc, sidec, d->fillc, ta);
+            neon_light(&nl_[0], L, L2, E, Bk, H, nscale, a4, side_k, spec, rim_any, bot, span, rimc, sidec, d->fillc, ta);
+            neon_light(&nl_[1], L, L2, E, Bk, H, nscale, a4, side_k, spec, rim_any, bot2, span2, rimc2, sidec2, fillc2, ta);
             NeonBox nb;
             neon_box(&nb, m->foot[buf ^ 1][1] + 0.12f);
             for (; from < mesh->nparts; from++) {
@@ -6802,8 +6828,9 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
                     for (int i = 0; i < p->vc && p->own_a < 0; i++)
                         p->own_a = p->v[i].w[3] != 255 ? 1 : -1;
                 }
-                neon_mat(&nq, &p->mat);
-                pose_part_neon(p->v, p->vc, (const float32x4_t (*)[4])T, &nq, p->own_a > 0, o, col, &fl_lo, &nb);
+                NeonLight * nq = &nl_[p->mat.kind == 2];
+                neon_mat(nq, &p->mat);
+                pose_part_neon(p->v, p->vc, (const float32x4_t (*)[4])T, nq, p->own_a > 0, o, col, &fl_lo, &nb);
                 o += (size_t)p->vc * 3, col += p->vc;
             }
             neon_box_out(&nb, sc->box, sc->feet);
@@ -6811,7 +6838,7 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
 #endif
         for (; from < mesh->nparts; from++) {
             const B3Part * p = &mesh->parts[from];
-            pose_part4(p->v, p->vc, (const V4 (*)[4])T, nscale, &q, &p->mat, o, col, &fl_lo, fl_bones ? fby : NULL);
+            pose_part4(p->v, p->vc, (const V4 (*)[4])T, nscale, p->mat.kind == 2 ? &qs : &q, &p->mat, o, col, &fl_lo, fl_bones ? fby : NULL);
             o += (size_t)p->vc * 3, col += p->vc;
         }
         fl_lo -= put[1], fby[0] -= put[1], fby[1] -= put[1];
@@ -6831,6 +6858,8 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
     for (int pi = from; pi < mesh->nparts; pi++) {
         const B3Part * p = &mesh->parts[pi];
         const B3Vert * v = p->v;
+        const bool sk = p->mat.kind == 2;
+        const float * bt = sk ? bot2 : bot, * sp_ = sk ? span2 : span, * rc = sk ? rimc2 : rimc, * sc_ = sk ? sidec2 : sidec, * fc = sk ? fillc2 : d->fillc;
         for (int i = 0; i < p->vc; i++, v++, o += 3, col++) {
             const float * R = M[v->j[0]];
             float px = v->p[0], py = v->p[1], pz = v->p[2];
@@ -6912,12 +6941,12 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
                 f = f * f * (3 - 2 * f);
                 for (int k = 0; k < 3; k++) {
                     float ramp = mt->tr[k] + t * (day ? 1 - mt->tr[k] : mt->dk[k] - mt->tr[k]), alb = mt->eg[k] + f * (mt->f[k] - mt->eg[k]);
-                    e0[k] = ((lit + amb * d->fillc[k]) * ramp * alb + sh * mt->sp) * (bot[k] + span[k] * g) +
-                            (rim * rimc[k] + side * sidec[k]) * alb;
+                    e0[k] = ((lit + amb * fc[k]) * ramp * alb + sh * mt->sp) * (bt[k] + sp_[k] * g) +
+                            (rim * rc[k] + side * sc_[k]) * alb;
                 }
             } else
                 for (int k = 0; k < 3; k++)
-                    e0[k] = (lit + amb * d->fillc[k] + sh) * (bot[k] + span[k] * g) + rim * rimc[k] + side * sidec[k];
+                    e0[k] = (lit + amb * fc[k] + sh) * (bt[k] + sp_[k] * g) + rim * rc[k] + side * sc_[k];
             uint32_t ri = e0[0] > 255 ? 255u : (uint32_t)e0[0], gi = e0[1] > 255 ? 255u : (uint32_t)e0[1], bi = e0[2] > 255 ? 255u : (uint32_t)e0[2];
             *col = ri | gi << 8 | bi << 16 | (v->w[3] == 255 ? ta : ta * v->w[3] / 255) << 24;
         }
@@ -7888,6 +7917,13 @@ void band3d_draw(Band3D * m, const Band3DDraw * d)
     B3Mesh * mesh = &m->lod[m->posed_lod[m->front]];
     size_t at = 0;
     pose_stream(m, mesh->total_v);
+#ifndef __vita__
+    static int hidden = -1;
+    if (hidden < 0)
+        hidden = getenv("GHV_HIDEBAND") != NULL;        // tests: posed and lit, not drawn (the room behind them, to compare)
+    if (hidden)
+        return;
+#endif
     const unsigned sx = m->st_cap > 0 ? m->st_xyz[m->st_at] : 0, sc = m->st_cap > 0 ? m->st_col[m->st_at] : 0;
     static int nogroup = -1;
 #ifndef __vita__
@@ -8237,6 +8273,7 @@ typedef struct {
     bool one_sided;
 } V3Occ;
 
+enum { NEAR_N = 96 };
 struct Venue3D {
     int nparts;
     V3Part * parts;
@@ -8246,6 +8283,8 @@ struct Venue3D {
     float marks[4][3];
     float tint[3];              // what col was last made for
     bool disc;                  // the player's own disc's (its own colours a vertex): World Tour's night grade
+    struct { uint16_t part, corner; } near[4][NEAR_N];      // what's round each member's mark (venue3d_around), nnear of them
+    int nnear[4];
 };
 
 void venue3d_free(Venue3D * v)
@@ -8459,6 +8498,8 @@ static Tex * confetti_tex(void)
 #ifndef __vita__
 static void venue_shade(Venue3D * v, const char * zone);
 #endif
+
+static void venue_near(Venue3D * v);
 
 // A venue's pictures, packed in one file of seven to seventeen megabytes ("V3T1", how many, then each one's name, 32, and length, 4; then their
 // bytes): the table read, and a picture itself only if the cache hasn't got it ready made. The cache knows one by its bytes' crc32, and all of the
@@ -8916,6 +8957,7 @@ Venue3D * venue3d_load(const char * zone)
     if (!getenv("GHV_NOMERGE"))
 #endif
         venue_merge(v);
+    venue_near(v);                  // (the parts as they'll be drawn)
     return v;
 }
 
@@ -9293,6 +9335,60 @@ bool venue3d_disc(const Venue3D * v)
 const float * venue3d_mark(const Venue3D * v, int role)
 {
     return v->marks[role & 3];
+}
+
+// What's round a member's mark: corners of the walls, the boards and the amps, taken by how much of what they see each is (its size, how near, how
+// square on). Chosen once, as the venue's loaded; their colours then say how much light there is where the member stands, and of what colour
+static void venue_near(Venue3D * v)
+{
+    float all[4] = {0, 0, 0, 0}, step[4], at[4], run[4] = {0, 0, 0, 0};
+    uint32_t rs = 77;
+    for (int pass = 0; pass < 2; pass++) {
+        for (int i = 0; i < v->nparts; i++) {
+            const V3Part * p = &v->parts[i];
+            if (p->glow || p->fx || p->alpha || !p->tex || p->vc > 65535)
+                continue;
+            for (int t = i & 1; t < p->tc; t += 2) {        // (every other triangle)
+                const uint16_t * id = p->idx + t * 3;
+                const float * a = p->xyz + id[0] * 3, * b = p->xyz + id[1] * 3, * c = p->xyz + id[2] * 3;
+                const float u[3] = {b[0] - a[0], b[1] - a[1], b[2] - a[2]}, w[3] = {c[0] - a[0], c[1] - a[1], c[2] - a[2]};
+                const float n[3] = {u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]};      // (as long as twice its size)
+                for (int r = 0; r < 4; r++) {
+                    const float d[3] = {v->marks[r][0] - a[0], v->marks[r][1] + 1.2f - a[1], v->marks[r][2] - a[2]}, dd = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
+                    if (dd > 81 || dd < 0.04f)
+                        continue;
+                    // (no one triangle more than a tenth of a metre from them is: the boards at their feet would be all there was)
+                    const float see = fabsf(n[0] * d[0] + n[1] * d[1] + n[2] * d[2]) / sqrtf(dd) / (dd + 2);
+                    if (!pass)
+                        all[r] += see;
+                    else
+                        for (run[r] += see; run[r] > at[r] && v->nnear[r] < NEAR_N; at[r] += step[r])
+                            v->near[r][v->nnear[r]].part = (uint16_t)i, v->near[r][v->nnear[r]++].corner = id[(rs = rs * 1103515245u + 12345u) >> 16 & 1 ? 1 : 0];
+                }
+            }
+        }
+        for (int r = 0; r < 4; r++)
+            step[r] = all[r] / NEAR_N, at[r] = step[r] * 0.5f;
+    }
+}
+
+// the light on what's round a member's mark now (light: 1 is a white picture shown white), and what comes back off it, in its own colours (back)
+bool venue3d_around(const Venue3D * v, int role, float light[3], float back[3])
+{
+    const int n = v ? v->nnear[role & 3] : 0;
+    for (int k = 0; k < 3; k++)
+        light[k] = back[k] = 0;
+    for (int i = 0; i < n; i++) {
+        const V3Part * p = &v->parts[v->near[role & 3][i].part];
+        const uint32_t c = p->col[v->near[role & 3][i].corner];
+        for (int k = 0; k < 3; k++) {
+            const float x = (float)(c >> (k * 8) & 255) / 255;
+            light[k] += x, back[k] += x * (p->tex ? p->tex->mean[k] / 255.0f : 0.4f);
+        }
+    }
+    for (int k = 0; k < 3 && n; k++)
+        light[k] /= (float)n, back[k] /= (float)n;
+    return n >= 16;
 }
 
 // the venue through a camera: cam->pos is where the stage's origin (the floor under the drummer) is from what the

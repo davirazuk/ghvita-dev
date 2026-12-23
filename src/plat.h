@@ -181,6 +181,7 @@ int plat_battery(bool * charging);      // % of charge left, -1 where there's no
 void plat_log(const char * fmt, ...) __attribute__((format(printf, 1, 2)));
 // the browser: the picture's pixels a step down (dir < 0) or up; false when it can't (other platforms: always)
 bool plat_web_res(int dir);
+int plat_frame_goal(void);              // how many frames a second are being drawn for (the cap or the screen's own rate; 0: as many as come)
 void plat_haptic(float strength, int ms);  // a phone's vibration: strength 0..1 for ms milliseconds (elsewhere nothing)
 // the network, started on first use: false (and why) when there's no connection
 bool plat_net_up(char * err, int err_size);

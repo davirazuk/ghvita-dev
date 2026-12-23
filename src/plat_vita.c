@@ -1247,6 +1247,11 @@ void plat_keys_default(int * dst, int n)
         dst[i] = 0;
 }
 
+int plat_frame_goal(void)
+{
+    return 60;
+}
+
 bool plat_web_res(int dir)
 {
     (void)dir;

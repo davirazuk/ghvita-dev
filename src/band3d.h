@@ -132,6 +132,7 @@ bool band3d_screen(const Band3DDraw * cam, const float p[3], float * x, float * 
 const float * venue3d_mark(const Venue3D * v, int role);        // where a member stands: 0 drummer, 1 singer, 2 guitarist, 3 bassist
 void venue3d_draw(Venue3D * v, const Band3DDraw * cam, const float tint[3]);    // cam->pos: the stage's origin from the camera's target
 bool venue3d_disc(const Venue3D * v);           // from the player's own World Tour disc (graded as World Tour's night)
+bool venue3d_around(const Venue3D * v, int role, float light[3], float back[3]);     // the light on what's round a member's mark, and off it
 bool venue3d_blocked(const Venue3D * v, const float from[3], const float to[3]);   // the venue's in the way between two places
 float venue3d_floor(const Venue3D * v, float x, float z, float top, float bottom);   // the first thing under a place, -1e9 none
 void venue3d_draw_beams(const Band3DDraw * cam, const float (*pos)[3], const float (*dir)[3], const float (*rad)[3],

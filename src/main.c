@@ -8392,7 +8392,7 @@ enum { O_SPEED, O_HIGHWAY, O_VENUE, O_BAND, O_SING, O_SINGDIFF, O_OFFSET, O_LAYO
        O_CAMERA, O_HWALPHA, O_VLIGHT, O_FLASH, O_POPUPS, O_TIMING, O_LIVE, O_VANISH, O_MISSSND, O_REAR, O_BEND, O_COUNTDOWN,
        O_RESET, O_FIVEPADS, O_DOUBLEKICK, O_EASYSUS, O_COUNTIN, O_SCREENS, O_PROGRESS, O_CUPS, O_AUTOREPRESS, O_FLATNOTES, O_NOTESIZE, O_WOBBLE, O_FIRE, O_CROWDHANDS, O_VIGNETTE, O_LYRICS, O_MENUMUSIC, O_SINGSP, O_SHRINKCHECK, O_GHOST, O_RIVAL, O_WINDOW, O_LIGHTFX, O_SONGSPEED,
        O_FRAMERATE, O_STILLCAM, O_PRESET,
-       O_BACKDROP, O_RATINGS, O_HWLEN, O_SUDDEN, O_HARDROCK, O_TAPS, O_ARCADE, O_UISTYLE, O_HUDSTYLE, O_ENGINE, O_STEPS, O_PICK0, O_PICK1, O_PICK2, O_PICK3, O_BAND3D, O_BANDCAM, O_KEEPSING, O_VOICESTYLE, O_TOUCHFRETS, O_STRUM, O_VOFFSET, O_CALA, O_CALV, O_HITWIN, O_HAPTICS, O_CONTROLLERS, O_SHRINKNEW, O_HWLAT, O_KEYMAP, O_DISC, O_FPS_CAP, O_VSYNC, O_RSCALE, O_COUNT };
+       O_BACKDROP, O_RATINGS, O_HWLEN, O_SUDDEN, O_HARDROCK, O_TAPS, O_ARCADE, O_UISTYLE, O_HUDSTYLE, O_ENGINE, O_STEPS, O_PICK0, O_PICK1, O_PICK2, O_PICK3, O_BAND3D, O_BANDCAM, O_KEEPSING, O_VOICESTYLE, O_TOUCHFRETS, O_STRUM, O_VOFFSET, O_CALA, O_CALV, O_HITWIN, O_HAPTICS, O_CONTROLLERS, O_SHRINKNEW, O_HWLAT, O_KEYMAP, O_DISC, O_FPS_CAP, O_VSYNC, O_RSCALE, O_STAGERATE, O_COUNT };
 
 // the options by subject, L and R between them
 enum { OPT_TABS = 11, OPT_TAB_MAX = 24 };
@@ -8405,7 +8405,7 @@ static const int opt_tabs[OPT_TABS][OPT_TAB_MAX + 1] = {
     {O_HUDSTYLE, O_UISTYLE, O_LYRICS, O_POPUPS, O_RATINGS, O_TIMING, O_HITWIN, O_LIVE, O_PROGRESS, O_FPS, -1},
     {O_HIGHWAY, O_HWALPHA, O_HWLEN, O_CAMERA, O_FLATNOTES, O_NOTESIZE, O_CUPS, O_WOBBLE, O_FIRE, -1},
     {O_VENUE, O_VLIGHT, O_STILLCAM, O_BACKDROP, O_BAND, O_BAND3D, O_BANDCAM, O_PICK0, O_PICK1, O_PICK2, O_PICK3, O_CROWDHANDS, O_SCREENS, O_LIGHTFX, O_FLASH, O_VIGNETTE, -1},
-    {O_PRESET, O_FRAMERATE, O_FPS_CAP, O_VSYNC, O_RSCALE, -1},
+    {O_PRESET, O_FRAMERATE, O_FPS_CAP, O_VSYNC, O_RSCALE, O_STAGERATE, -1},
     {O_MUSIC, O_SFX, O_CROWD, O_MENUMUSIC, O_COUNTIN, O_DRUMHITS, O_MISSSND, O_BEND, -1},
     {O_SING, O_SINGDIFF, O_SINGSP, O_VOICESTYLE, O_KEEPSING, -1},
     {O_DISC, O_SHRINKNEW, O_SHRINKCHECK, -1}
@@ -8431,8 +8431,8 @@ static void opt_list_make(bool phone)
             if (o == O_KEYMAP && !game_pc_keys)
                 continue;               // only a PC plays on its keyboard
 #if defined(__vita__) || defined(__ANDROID__) || defined(__EMSCRIPTEN__) || defined(GHV_GLES)
-            if (o == O_RSCALE)
-                continue;               // (a PC's: its window drawn smaller and stretched)
+            if (o == O_RSCALE || o == O_STAGERATE)
+                continue;               // (a PC's: its window drawn smaller and stretched; a screen quicker than theirs)
 #endif
 
             opt_list[t][k++] = o;
@@ -8671,6 +8671,7 @@ static void option_text(int i, char * name, char * value, size_t n)
             snprintf(value, n, "%d fps", cfg.fps_cap);
         break;
     case O_VSYNC: strcpy(name, "V-Sync"); snprintf(value, n, "%s", cfg.vsync ? "On" : "Off"); break;
+    case O_STAGERATE: strcpy(name, "Stage above 120 fps"); snprintf(value, n, "%s", cfg.stage_whole ? "Every frame" : "Lighter"); break;
     case O_RSCALE:
         strcpy(name, "Resolution");
         snprintf(value, n, "%s", cfg.render_scale >= 100 ? "Full" : cfg.render_scale >= 75 ? "3/4" : "Half");
@@ -8910,6 +8911,7 @@ static void change_option(int i, int d)
         cfg.render_scale = d < 0 ? (cfg.render_scale >= 100 ? 75 : cfg.render_scale >= 75 ? 50 : 100)
                                  : (cfg.render_scale >= 100 ? 50 : cfg.render_scale >= 75 ? 100 : 75);
         break;
+    case O_STAGERATE: cfg.stage_whole = !cfg.stage_whole; break;
     case O_VSYNC:
         cfg.vsync = !cfg.vsync;
         plat_vsync(cfg.vsync);
@@ -9370,6 +9372,7 @@ static void options_screen(void)
         [O_CALV] = "Tap as gems cross a line: it measures how late the picture reaches you (a TV) and sets the video offset.",
         [O_HITWIN] = "Draws the stretch of the highway where a note can be hit, to see how early or late counts.",
         [O_RSCALE] = "The picture drawn smaller and stretched to the window: much faster on old or built-in graphics, a little softer.",
+        [O_STAGERATE] = "On a fast screen: Lighter draws the stage at up to 120 a second and the notes at every frame. Cooler, and more frames.",
         [O_VSYNC] = "Wait for the screen's refresh each frame: no tearing, but the picture never runs past the panel's rate.",
     };
     char line[160];
@@ -11049,6 +11052,9 @@ static void news_screen(void)
         "The singer, the guitarist and the bassist really perform: World Tour's full captures instead of a two-second loop, nodding exactly on your song's beat.",
         "A new stage: the Tool venue. The band plays on a clockwork floor inside a tunnel of carved faces, with a giant eye watching from behind the drums.",
         "Vita: a crash some songs had since build 1169, seconds to a minute in, is fixed. Please update.",
+        "The band is in the place now: lit as the walls and the boards round them are, and standing in the smoke. They looked pasted on.",
+        "Skin stays skin under a magenta or a green rig, and Star Power's lightning cracks, branches and lights the stage.",
+        "PC: even frames at 144, 165 and 240 a second. The stage takes half of them, the notes all of them (Options > Graphics).",
         "Vita: the game starts with a ninth of the reading off the card, and songs load with a quarter of it after the first time in a venue. The Rockers screen opens at once.",
         "Vita: much smoother at the Metalfest and every venue with a big screen: its live picture made a stutter five times a second.",
         "Stutters are let go of sooner: a scene too heavy drops its extras within a third of a second, and doesn't try them again and again.",
