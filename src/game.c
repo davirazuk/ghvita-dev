@@ -3494,6 +3494,35 @@ static void cine_warm(void)
                 cine_clear(shot, who, sd ? 1 : -1);
 }
 
+// a close shot of a guitarist's hand that's gone from it (own_aim)
+static bool hand_lost(int shot, int who)
+{
+    return who >= 2 && shot >= 0 && cine_def(shot, who)->anchor > 2 && G.fret_bad_t > 0 && G.t >= G.fret_bad_t && G.t - G.fret_bad_t < 0.1;
+}
+
+// a close shot about to be cut to, of somebody who's their back to us (a moment turned them to the drummer): the picture was their hair. Whoever of the others
+// faces this way instead, in a shot of theirs
+static void cine_turned(int * shot, int * who)
+{
+    static int turn;
+    if (*who < 1 || *who > 3 || *shot < 0 || *shot == CS_LINE || *shot == CS_HERO)
+        return;
+    for (int k = 0; k < 4; k++) {
+        const int r = k ? (*who + k) & 3 : *who;
+        if (!G.band[r] || !G.band3d[r] || (k && !G.band_part[r].on))
+            continue;
+        const bool known = G.live_t[r] > G.t - 1 && G.live_t[r] <= G.t + 0.5;
+        const float away = r && known ? fabsf(remainderf(G.live_yaw[r], 6.2831853f)) : 0;
+        const int s = !k ? *shot : r == 0 ? CS_DRUMS : r == 1 ? CS_FACE : cine_hands(turn);
+        // (their hands want them facing us: from the side it's the back of a neck and a thumb)
+        if (away > (r >= 2 && cine_def(s, r)->anchor > 2 ? 0.95f : 1.75f))
+            continue;
+        turn += k > 0;
+        *who = r, *shot = s;
+        return;
+    }
+}
+
 static bool cine_clear_now(int shot, int who, float side)
 {
     const CineShot * cs = cine_def(shot, who);
@@ -3983,6 +4012,11 @@ static void cine_direct(double beat, bool solo)
                 behind = G.t - back_t > 0.8;
             }
             if (held >= 0) {
+                if (hand_lost(held, held_who)) {
+                    held = CS_PLAY;             // (both hands and the face: a cut to it)
+                    G.cine_fade = 1;
+                    G.cine_t0 = beat;
+                }
                 shot = held;
                 who = held_who;
             } else if (behind) {
@@ -4031,6 +4065,7 @@ static void cine_direct(double beat, bool solo)
 #endif
             }
             if (shot != CS_MEDIUM && held < 0) {
+                cine_turned(&shot, &who);
                 held = shot, held_who = who;
                 if (now == was) {
                     // (in the middle of World Tour's shot: they turned, or walked into its lens. A cut, straight onto them)
@@ -4168,6 +4203,8 @@ static void cine_direct(double beat, bool solo)
     was_sp = G.sp_active;
     was_solo = solo;
     was_star = cine_star();
+    if (!cut && G.cine_shot >= 0 && hand_lost(G.cine_shot, G.cine_who))
+        shot = CS_PLAY, who = G.cine_who, cut = true;
     if (!cut)
         return;
 #ifndef __vita__
@@ -4179,6 +4216,7 @@ static void cine_direct(double beat, bool solo)
             who = me;
         if (!G.band[who] || !G.band3d[who])
             shot = -1;
+        cine_turned(&shot, &who);
         // each to the shots that suit them
         if (who == 0)
             shot = shot < 0 ? -1 : CS_DRUMS;
@@ -5223,8 +5261,16 @@ static void own_aim(void)
     } else
         G.cine_face = 0;
     shot_aim(G.cine_shot, r, (const float (*)[3])p, at);
-    for (int c = 0; c < 3; c++)
-        G.cine_aim[c] = G.cine_fade >= 1 ? at[c] : G.cine_aim[c] + (at[c] - G.cine_aim[c]) * ease(0.06f);
+    // (close on a hand, quicker after it; and lost even so - the guitar thrown up - it's time for another shot: hand_lost)
+    const CineShot * now = cine_def(G.cine_shot, r);
+    const float follow = ease(now->anchor > 2 ? 0.26f : 0.06f);
+    float off = 0;
+    for (int c = 0; c < 3; c++) {
+        G.cine_aim[c] = G.cine_fade >= 1 ? at[c] : G.cine_aim[c] + (at[c] - G.cine_aim[c]) * follow;
+        off += (at[c] - G.cine_aim[c]) * (at[c] - G.cine_aim[c]);
+    }
+    if (now->anchor > 2 && r >= 2 && off > 0.30f * 0.30f * now->vis1 * now->vis1)
+        G.fret_bad_t = G.t;
     G.aim_set = true;
 }
 
