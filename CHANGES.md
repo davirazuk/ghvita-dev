@@ -2,6 +2,11 @@
 
 Every change to the standalone game and to the port workspace is listed here, newest first.
 
+## 2026-12-23 — The stage comes back
+- **After a stutter, the bloom, the crowd and at worst the whole stage were gone until the song's end**: they came back only for frames quicker than the screen's
+  own, which a synced screen never gives (the Vita, phones, most PCs). They come back a step at a time after a few seconds that keep up, and a step that
+  doesn't hold is tried again later and later. One slow frame (a read from the card) no longer takes anything away (game.c extras_judge).
+
 ## 2026-12-23 — The singer performs too
 - **The singer** has World Tour's captures of singing now, whole and on the beat: a hand on the mic and one on the stand, leaning over it, carrying it, an arm in the
   air. They had two and a half seconds of their own on and on, and every move since had been patched by hand: the mic brought to the mouth, put back in the

@@ -11079,6 +11079,7 @@ static void news_screen(void)
 #endif
     static const char * const lines[] = {
         "The singer, the guitarist and the bassist really perform: World Tour's full captures instead of a two-second loop, nodding exactly on your song's beat.",
+        "After a stutter the lights, the crowd and the stage come back in seconds. They used to stay off until the song's end, most of all on the Vita.",
         "The band keeps its shape: heads and arms no longer stretch or swell when one move turns into another.",
         "Star Power and choruses: the band really jumps, all together, with World Tour's own jump.",
         "Playing together: taller highways, Stage Tour's HUD for everyone, the pitch strip for whoever sings, and battles you can follow.",

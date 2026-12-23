@@ -3217,7 +3217,7 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
 "continue all visuals all models all effects every hud everything improve it all and performance e tente arrumar o travamento de primeira",
 "camera too, and tons of models still bad", "animacoes tbm". In order, ticked when looked at, fixed and tested:
 - [x] 1 the Vita's crash/freeze (four causes; on the emulated Vita: the user's own still has to say)  - [x] 2 models (every rocker, close: their colours were never read)  - [x] 3 animations  - [x] 4 camera  - [x] 5 light and effects
-- [x] 6 HUD (every one, every mode)  - [ ] 7 visuals on the Vita itself (its photographed stage is blurred)  - [ ] 8 performance
+- [x] 6 HUD (every one, every mode)  - [x] 7 visuals on the Vita itself (same picture as the PC's, side by side)  - [ ] 8 performance (extras come back: done)
 - THE EMULATED VITA: tools/vita_emu.sh (setup, build, run). Vita3K runs the whole game. The SDK, the emulator and a card are in
   ~/.cache/ssd-tmp/vita on the user's PC. Its Vulkan on NVIDIA gives black pictures: VK_LOADER_DRIVERS_SELECT=*intel*. Vita-only code can be
   compiled and tried here now: never push it unseen again.
@@ -3310,6 +3310,8 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
 - MEASURE: GHV_JITLOG + GHV_SHOWLOG, each pose matched with the last "show" line before it (their clocks differ), folded over the beat: lowest at 0.0 +- 0.05.
   Second differences only between consecutive stamps. The band is drawn twice a frame where a venue has a big screen (metalfest): take one pass (shot, who).
 - GHV_NOSHOW=1 the short loops, GHV_NOMOMENTS=1 the performance alone, GHV_SINGBARS=1 the singer a loop a bar, GHV_NOLIFT=1 the pictures' own black.
+- EXTRAS (vita_lite): extras_judge is a pure function: copy it into a C file with made-up frame times to test it (nothing on a PC slows down on demand). With the screen's sync
+  no frame is ever shorter than the screen's: never wait for that.
 - SINGERS: Sing_<singer>_<song>_<bpm>. The mic is a third of a metre before the head's joint in every one, the hands are its children's IK targets: singer, mic and stand must
   be left together (Band3DDraw.mic_own: no stand pin, no grips, no mic_to_mouth; band3d_live_done skipped). Placed by the stand's foot (STAND_AHEAD), not the hips;
   disc_perf_stand puts the moments at the same foot, stand_stays leaves it alone for a handheld one. The old way is only for a band without the disc's clips.

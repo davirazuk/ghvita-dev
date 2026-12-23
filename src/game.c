@@ -16254,6 +16254,40 @@ void game_draw(void)
     frames_line(NULL, 0);
 }
 
+// The extras' level after a second of frames: avg of them (us), late the ones over a quarter longer than tgt. Down at once when the second was
+// slow all through (one hitch, a card's read, isn't: it dropped a level for the rest of the song); back up a step after some seconds
+// that kept to the screen's own rate. (It waited for frames quicker than the screen, which a screen's sync never gives: a stutter once and
+// the bloom, the crowd, at worst the whole stage were gone until the song's end.) A step up that didn't hold: twice as long till
+// the next try
+typedef struct {
+    int level, good, wait;          // seconds kept to; how many it takes
+    int since;                      // seconds since the last step up (0: none)
+} Extras;
+
+static void extras_judge(Extras * e, long long avg, int late, long long tgt, int most)
+{
+    if (e->wait < 6)
+        e->wait = 6;
+    e->since += e->since > 0;
+    if (avg > tgt * 105 / 100 && (late >= 5 || avg > tgt * 138 / 100)) {
+        e->good = 0;
+        if (e->level < most) {
+            int by = avg > tgt * 138 / 100 ? 3 : avg > tgt * 117 / 100 ? 2 : 1;
+            if (e->since && e->since <= 9)      // (the step up didn't hold: back to where it did)
+                e->wait = e->wait * 2 > 96 ? 96 : e->wait * 2, by = 1;
+            // (still long: the next step, a second at a time, down to the band's)
+            e->level = by <= e->level ? e->level + 1 : by;
+            e->level = e->level > most ? most : e->level;
+        }
+        return;
+    }
+    if (e->level > 0 && (avg < tgt * 93 / 100 || (avg < tgt * 102 / 100 && ++e->good >= e->wait))) {
+        e->level--;
+        e->good = 0;
+        e->since = 1;
+    }
+}
+
 static void draw_frame(void)
 {
 #ifndef GHV_NO_ADAPT
@@ -16262,7 +16296,8 @@ static void draw_frame(void)
         // against the frame rate chosen (the 30 fps setting is no reason to shed anything)
         const long long tgt = cfg.frame_rate == 30 ? 33333 : 16667;
         static int64_t last_us, sum_us;
-        static int n;
+        static int n, late;
+        static Extras ex;
         int64_t now = plat_now_us();
         static int crawl;               // frames over 120 ms in a row
         static int64_t mem_us;          // (what a crash's log is read for: the memory as the song goes, and the time)
@@ -16285,7 +16320,7 @@ static void draw_frame(void)
 #endif
         }
         if (G.t < 0.5)
-            vita_lite = 0, sum_us = 0, n = 0, crawl = 0;
+            vita_lite = 0, sum_us = 0, n = 0, late = 0, crawl = 0, memset(&ex, 0, sizeof(ex));
         else if (last_us && now - last_us < 1000000 && !G.paused) {
             // Frames up to a second count (a gap over one pauses the song: main.c). They counted only under 200 ms, so
             // a song that sank into 0.2-0.9 s frames never shed anything and played on unseen until it failed (the
@@ -16297,11 +16332,13 @@ static void draw_frame(void)
                     ;
                 vita_lite = LITE_MAX;
                 sum_us = 0;
-                n = 0;
+                n = late = 0;
+                ex.good = 0;
                 plat_log("perf: frames crawling (%lld ms), extras down to level %d; GPU memory free %d MB", (long long)(dt / 1000),
                          vita_lite, gfx_gpu_free_mb());
             }
             sum_us += dt;
+            late += dt > tgt * 5 / 4;
             if (++n >= 60) {
                 long long avg = sum_us / n;
                 static int spare;           // seconds in a row with time to spare (the browser's picture back up)
@@ -16315,22 +16352,16 @@ static void draw_frame(void)
                     n = 0;
                 } else if (spare >= 8 && plat_web_res(1)) {
                     spare = 0;
-                } else if (avg > tgt * 105 / 100 && vita_lite < LITE_MAX) {
-                    int next = avg > tgt * 138 / 100 ? 3 : avg > tgt * 117 / 100 ? 2 : 1;
-                    if (next <= vita_lite)
-                        next = vita_lite + 1;   // (still long: the next step, a second at a time, down to the band's)
-                    next = next > LITE_MAX ? LITE_MAX : next;
-                    if (next > vita_lite) {
-                        vita_lite = next;
-                        plat_log("perf: frames %lld us on average, extras down to level %d; GPU memory free %d MB", avg, vita_lite,
-                                 gfx_gpu_free_mb());
-                    }
-                } else if (avg < tgt * 93 / 100 && vita_lite > 0) {
-                    vita_lite--;
-                    plat_log("perf: frames %lld us on average, extras back up to level %d", avg, vita_lite);
+                } else {
+                    ex.level = vita_lite;
+                    extras_judge(&ex, avg, late, tgt, LITE_MAX);
+                    if (ex.level != vita_lite)
+                        plat_log("perf: frames %lld us on average, %d late, extras %s to level %d; GPU memory free %d MB", avg, late,
+                                 ex.level > vita_lite ? "down" : "back up", ex.level, gfx_gpu_free_mb());
+                    vita_lite = ex.level;
                 }
                 sum_us = 0;
-                n = 0;
+                n = late = 0;
             }
         }
         last_us = now;
