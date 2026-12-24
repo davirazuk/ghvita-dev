@@ -4,9 +4,11 @@
 //   2. what's under it: one companion for a stretch, not a note from everybody - its hits in the lead's gaps, up to a
 //      density that follows the band's own; a lead's rest filled by a whole run of whoever plays there
 //   3. chords: the lead's own where hands can play them, and the crash on the lead's accents
-//   4. lanes: the lead's line as charted, a chug turned into a pattern that goes round the lanes by its place in the beat
-//      (the same riff comes out the same each time), then the cheapest way for two hands to play it (Viterbi again): no
-//      hammering one key, no hand doing a run by itself
+//   4. lanes: what sounds the same is on the same key. The lead's line as charted; a note repeated too fast for one finger
+//      shares with two more keys, the same two for four bars and none that's another sound's; what's under it on the hand
+//      that's free, the snare always the one key. A riff that comes back comes back as it was, with a note or two of it
+//      changed too. Then the cheapest way for two hands to play it (Viterbi again): no hammering one key, no hand doing a
+//      run by itself. test/arcade_sense.c measures it
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -38,10 +40,13 @@ typedef struct {
     uint8_t want;           // the lanes it asks for
     uint8_t got;
     uint8_t avoid;          // keys it can't have: one about to be held, or only just let go
+    uint8_t pal;            // the two keys its repeats share with it for these bars (mates: the first, the second << 4)
+    uint8_t other;          // keys that are another sound's just here: not for a note its own fingers push off its own
     uint8_t add;            // a chord made of it: 1 + the lane the band's hit with it is on
     uint8_t lean;           // the lanes the same riff had where it first came (0: none, or not solved yet)
     int twin;               // that note of it (itself: a first time)
     bool fill;
+    bool rest;              // a fill that has a rest of the lead's to itself: a line of its own, both hands'
 } Out;
 
 // by difficulty
@@ -265,7 +270,7 @@ static bool clear_at(const List * L, int from, int64_t t, int64_t room)
     return true;
 }
 
-static void put(List * L, int from, const Ev * e, int k, int lead, bool fill)
+static void put(List * L, int from, const Ev * e, int k, int lead, bool fill, bool rest)
 {
     if (L->n >= L->cap)
         return;
@@ -277,7 +282,7 @@ static void put(List * L, int from, const Ev * e, int k, int lead, bool fill)
     L->o[at].e = *e;
     L->o[at].k = (uint8_t)k;
     L->o[at].lead = (uint8_t)lead;
-    L->o[at].fill = fill;
+    L->o[at].fill = fill, L->o[at].rest = rest;
     L->n++;
 }
 
@@ -303,7 +308,7 @@ static void add_bars(const Chart * c, List * L, const Line * l, int lead, int64_
     int from = L->n;
     int64_t gap = GAP[diff];
     for (int i = first_at(&l[lead], a); i < l[lead].n && l[lead].e[i].time < b; i++)
-        put(L, L->n, &l[lead].e[i], lead, lead, false);
+        put(L, L->n, &l[lead].e[i], lead, lead, false, false);
     if (diff < 1)
         return;
     int64_t room = diff >= 3 ? 70000 : diff == 2 ? 115000 : 240000;
@@ -340,7 +345,7 @@ static void add_bars(const Chart * c, List * L, const Line * l, int lead, int64_
             continue;
         for (int i = first_at(&l[best], edge[g * 2]); i < l[best].n && l[best].e[i].time < edge[g * 2 + 1]; i++)
             if (clear_at(L, from, l[best].e[i].time, room))
-                put(L, from, &l[best].e[i], best, lead, true);
+                put(L, from, &l[best].e[i], best, lead, true, true);
     }
     free(edge);
     if (diff < 2)
@@ -398,7 +403,7 @@ static void add_bars(const Chart * c, List * L, const Line * l, int lead, int64_
                 if (rank != pass || !good_fill(e, comp, false) || !clear_at(L, from, e->time, room))
                     continue;
                 if (write)
-                    put(L, from, e, comp, lead, true);
+                    put(L, from, e, comp, lead, true, false);
                 else
                     n++;
             }
@@ -458,11 +463,51 @@ static void find_twins(List * L, const int64_t * bar, int nbar)
             if (same)
                 break;
         }
-        if (c >= 0)
+        if (c >= 0) {
             for (int i = 0; i < n; i++)
                 o[from[b] + i].twin = from[c] + i;
-        else
-            chain[b] = head[h], head[h] = b;            // (first times only: every twin is of a first)
+            continue;
+        }
+        // none note for note. One with a note or two changed, a bar's end turned another way, is that riff still: what's the same of it (two thirds and
+        // more) follows its first time, the nearest one back that has the most of it
+        int most = 0, which = -1;
+        for (int d = b - 1, seen = 0; d >= 0 && seen < 48; d--) {
+            const int dn = from[d + 1] - from[d];
+            if (dn < 3 || o[from[d]].twin != from[d])
+                continue;                               // (a first time)
+            seen++;
+            const int big = n > dn ? n : dn;
+            if ((n < dn ? n : dn) * 3 < big * 2 || (n < dn ? n : dn) <= most)
+                continue;
+            int hit = 0;
+            for (int i = 0, j = 0; i < n && j < dn;) {
+                const Out * x = &o[from[b] + i], * y = &o[from[d] + j];
+                const int64_t df = (x->e.time - bar[b]) - (y->e.time - bar[d]);
+                if (df > 12000)
+                    j++;
+                else if (df < -12000)
+                    i++;
+                else
+                    hit += x->k == y->k && x->fill == y->fill && x->e.frets == y->e.frets, i++, j++;
+            }
+            if (hit * 3 >= big * 2 && hit > most)
+                most = hit, which = d;
+        }
+        for (int i = 0, j = 0; which >= 0 && i < n && j < from[which + 1] - from[which];) {
+            Out * x = &o[from[b] + i];
+            const Out * y = &o[from[which] + j];
+            const int64_t df = (x->e.time - bar[b]) - (y->e.time - bar[which]);
+            if (df > 12000)
+                j++;
+            else if (df < -12000)
+                i++;
+            else {
+                if (x->k == y->k && x->fill == y->fill && x->e.frets == y->e.frets)
+                    x->twin = y->twin;                  // (that note's own first time)
+                i++, j++;
+            }
+        }
+        chain[b] = head[h], head[h] = b;
     }
     free(from), free(chain), free(head);
 }
@@ -577,32 +622,134 @@ static bool pick_chords(List * L, const Line * l, const Part * const * parts, co
 
 // ---- 4. lanes ----
 
-// which lanes a chug on lane f goes through, by its place in the beat
-static int chug_lane(int f, int slot, int beat, int64_t gap)
+// A repeated note's other two keys, where hands need to share it: the other hand's first, and the ones the riff's other sounds have least to do with (use: how
+// much each key's used round here). A riff on one low note with an accent over it went Green, Yellow, Red for the same note, or onto the accent's own key
+static void mates(int f, const float * use, bool four, int out[2])
 {
-    static const int8_t mirror[5] = {4, 3, 2, 1, 0}, mate[5] = {1, 0, 1, 4, 3};
-    int m = mirror[f], f2 = mate[f], m2 = mate[m];
-    if (f == 2)
-        m = beat & 1 ? 1 : 3, f2 = 2, m2 = beat & 1 ? 3 : 1;
-    bool odd = beat & 1;
-    if (slot >= 4)                                      // triplets: round the lanes
-        return slot == 4 ? (odd ? m2 : m) : f2;
-    if (gap < 140000) {                                 // hand to hand
-        const int even_[4] = {f, m, f2, m2}, odd_[4] = {f, m2, f2, m};
-        return odd ? odd_[slot] : even_[slot];
+    out[0] = out[1] = f;
+    for (int n = 0; n < 2; n++) {
+        float best = 1e9f;
+        for (int l = 0; l < 5; l++) {
+            if (l == f || (four && l == 2) || (n && l == out[0]))
+                continue;
+            const bool same = f != 2 && l != 2 && (f < 2) == (l < 2);
+            const float c = use[l] + (same ? 1.6f : l == 2 && f != 2 ? 0.8f : 0) + 0.12f * abs(l - (f < 2 ? 3 : f > 2 ? 1 : 3));
+            if (c < best)
+                best = c, out[n] = l;
+        }
     }
-    if (gap < 215000)                                   // a rocking eighth
-        return slot == 0 ? f : slot == 2 ? (odd ? m : f2 == f ? m : f2) : slot == 1 ? m : m2;
-    // slow enough to double: two here, two on the next
-    return odd ? (f2 == f ? m : f2) : f;
 }
 
-static void ask_lanes(List * L)
+// Which hand a companion has: the one the lead isn't on, four bars at a time, and the one it had unless the lead has clearly come over to it. 1 the left, 2 the
+// right. (It was judged at each hit from the notes round it: the same snare went from one side to the other and back)
+static void take_sides(const List * L, const int64_t * bar, int nbar, uint8_t * side)
+{
+    const Out * o = L->o;
+    int now = 0;
+    uint8_t who = 255;
+    for (int i = 0, b = 0; i < L->n;) {
+        while (b + 1 < nbar && bar[b + 1] <= o[i].e.time)
+            b++;
+        const int z = b + 4 < nbar ? b + 4 : nbar;
+        const uint8_t lead = o[i].lead;
+        int j = i, left = 0, right = 0;
+        for (; j < L->n && o[j].e.time < bar[z] && o[j].lead == lead; j++)
+            if (!o[j].fill)
+                left += lane_of(o[j].e.frets) < 2, right += top_of(o[j].e.frets) > 2;
+        j = j == i ? i + 1 : j;
+        if (!now || lead != who)
+            now = right > left ? 1 : 2;
+        else if (now == 1 ? left > right * 3 / 2 + 2 : right > left * 3 / 2 + 2)
+            now = 3 - now;
+        who = lead;
+        memset(side + i, now, (size_t)(j - i));
+        i = j;
+    }
+}
+
+// the lane a note asks for before anything's done about repeats: what it sounds like, on the board there is
+static uint8_t base_lane(const Out * o, int side, bool held, bool four, bool low)
+{
+    const uint8_t f = o->e.frets;
+    if (bits(f) != 1)
+        return f;
+    int l = lane_of(f);
+    const bool one = o->fill && (!o->rest || held);
+    if (o->k == K_DRUMS) {
+        // the kit, the same way round whether it's under the lead or by itself: the snare the inner key of its hand, the hi-hat in the middle, the kick outside.
+        // Under the lead one hand has all of it
+        int w = l == 1 ? 1 : l == 2 ? (four ? 0 : 2) : l == 0 || one ? 0 : l;
+        if (four && l == 2 && !one)
+            w = 3;
+        if (o->fill && side == 2)
+            w = 4 - w;
+        return (uint8_t)(1 << w);
+    }
+    if (one) {
+        // another's line, squeezed into one hand: up still goes up
+        const int w = four ? l > 1 : l < 2 ? 0 : l == 2 ? 1 : 2;
+        return (uint8_t)(1 << (side == 1 ? w : four ? 3 + w : 2 + w));
+    }
+    if (four && l == 2)
+        l = low ? 1 : 3;                                // (no Yellow: with whichever of its neighbours the line has less of)
+    return (uint8_t)(1 << l);
+}
+
+static bool ask_lanes(List * L, const int64_t * bar, int nbar, bool four)
 {
     Out * o = L->o;
-    // the lead's side of the board over a stretch, so its companion gets the other hand
-    for (int i = 0; i < L->n; i++)
-        o[i].want = o[i].e.frets;
+    uint8_t * side = malloc((size_t)L->n);
+    int hold = -1;
+    int * prev = malloc(sizeof(int) * 2 * (size_t)L->n), * next = prev ? prev + L->n : NULL;
+    if (!side || !prev) {
+        free(side), free(prev);
+        return false;
+    }
+    take_sides(L, bar, nbar, side);
+    for (int i = 0, b = 0; i < L->n;) {
+        // (four bars of one lead: where its Yellows go on four lanes)
+        while (b + 1 < nbar && bar[b + 1] <= o[i].e.time)
+            b++;
+        const int z = b + 4 < nbar ? b + 4 : nbar;
+        int j = i, red = 0, blue = 0, was = 0;
+        for (; j < L->n && o[j].e.time < bar[z] && o[j].lead == o[i].lead; j++) {
+            if (o[j].fill)
+                continue;
+            // (how often the line steps between Yellow and each of its neighbours: the one it steps to more has to be another key)
+            red += (was | o[j].e.frets) == 6, blue += (was | o[j].e.frets) == 12;
+            was = o[j].e.frets;
+        }
+        j = j == i ? i + 1 : j;
+        for (int q = i; q < j; q++) {
+            // (under a note held out: the hand that isn't holding it)
+            if (hold >= 0 && o[hold].e.time + (int64_t)o[hold].e.len <= o[q].e.time)
+                hold = -1;
+            const bool held = hold >= 0 && o[q].fill;
+            o[q].want = base_lane(&o[q], held ? lane_of(o[hold].want) <= 2 ? 2 : 1 : side[q], held, four, red < blue);
+            if (o[q].e.len > 0 && q + 1 < L->n && o[q].e.time + (int64_t)o[q].e.len > o[q + 1].e.time)
+                hold = q;
+        }
+        // and each sound's two mates for these bars: the same ones whenever it repeats, by how much the rest of what's played uses each key
+        float all[5] = {0}, own[KN][5][5] = {{{0}}};
+        for (int q = i; q < j; q++)
+            for (int l = 0; l < 5; l++)
+                if (o[q].want >> l & 1) {
+                    all[l] += 1;
+                    if (bits(o[q].e.frets) == 1)
+                        own[o[q].k][lane_of(o[q].e.frets)][l] += 1;
+                }
+        for (int q = i; q < j; q++) {
+            if (bits(o[q].want) != 1)
+                continue;
+            float use[5];
+            int m[2];
+            for (int l = 0; l < 5; l++)
+                use[l] = 6 * (all[l] - own[o[q].k][lane_of(o[q].e.frets)][l]) / (j - i);
+            mates(lane_of(o[q].want), use, four, m);
+            o[q].pal = (uint8_t)(m[0] | m[1] << 4);
+        }
+        i = j;
+    }
     // a chord strummed over and over leans to the next shape on the odd beats
     for (int i = 2; i < L->n; i++)
         if (bits(o[i].e.frets) == 2 && o[i - 1].e.frets == o[i].e.frets && o[i].e.time - o[i - 1].e.time < 330000 &&
@@ -610,55 +757,79 @@ static void ask_lanes(List * L)
             uint8_t f = o[i].e.frets;
             o[i].want = f & 16 ? (uint8_t)(f >> 1) : (uint8_t)(f << 1);
         }
-    // runs of one note from one part, wherever another's notes fall between
+    // runs of one note from one part, wherever another's notes fall between (a companion has one hand: none of it here)
     int last[KN];
     for (int k = 0; k < KN; k++)
         last[k] = -1;
-    int * prev = malloc(sizeof(int) * 2 * (size_t)L->n), * next = prev ? prev + L->n : NULL;
-    if (!prev)
-        return;
     for (int i = 0; i < L->n; i++)
         next[i] = -1;
     for (int i = 0; i < L->n; i++) {
         int k = o[i].k;
+        if (o[i].fill && !o[i].rest)
+            continue;
         prev[i] = last[k];
         if (last[k] >= 0)
             next[last[k]] = i;
         last[k] = i;
     }
     for (int i = 0; i < L->n; i++) {
-        if (bits(o[i].e.frets) != 1 || (prev[i] >= 0 && o[prev[i]].e.frets == o[i].e.frets &&
-                                        o[i].e.time - o[prev[i]].e.time < 330000))
+        if ((o[i].fill && !o[i].rest) || bits(o[i].e.frets) != 1 ||
+            (prev[i] >= 0 && o[prev[i]].e.frets == o[i].e.frets && o[i].e.time - o[prev[i]].e.time < 330000))
             continue;                                   // (not where a run starts)
         int n = 1, j = i;
         while (next[j] >= 0 && o[next[j]].e.frets == o[i].e.frets && o[next[j]].e.time - o[j].e.time < 330000)
             j = next[j], n++;
-        if (n < 3 && !(n == 2 && o[next[i]].e.time - o[i].e.time < 140000))
+        if (n < 3 && !(n == 2 && o[next[i]].e.time - o[i].e.time < 200000))
             continue;                                   // (two quick ones trade hands as well)
-        for (int q = i, p = -1; q >= 0; p = q, q = q == j ? -1 : next[q]) {
-            int64_t g = p >= 0 ? o[q].e.time - o[p].e.time : o[next[q]].e.time - o[q].e.time;
-            o[q].want = (uint8_t)(1 << chug_lane(lane_of(o[i].e.frets), o[q].slot, o[q].beat, g));
+        const int f = lane_of(o[i].want), m[2] = {o[i].pal & 15, o[i].pal >> 4};
+        // with a note of it on a beat, the beats (and halves, where there are sixteenths) are its own key's; without, every other one from its first
+        bool beat = false;
+        for (int q = i;; q = next[q]) {
+            beat |= o[q].slot == 0;
+            if (q == j)
+                break;
+        }
+        int64_t home = o[i].e.time - 1000000;           // when its own key was last struck
+        int idx = 0;
+        for (int q = i, p = -1; q >= 0; p = q, q = q == j ? -1 : next[q], idx++) {
+            const int64_t g = p >= 0 ? o[q].e.time - o[p].e.time : o[next[q]].e.time - o[q].e.time;
+            const int sl = o[q].slot;
+            bool own;
+            if (g >= 330000 || (p >= 0 && q - p > 1 && o[q].e.time - home >= 165000))
+                own = true;                             // (slow; or somebody's in between, on the other hand: they take turns as it is)
+            else if (!beat || n == 2)
+                own = !(idx & 1);
+            else if (sl == 0)
+                own = true;
+            else if (sl == 2) {
+                // (its half: with a sixteenth either side it's the roll's, else from hand to hand)
+                const bool quick = (p >= 0 && g < 160000) || (q != j && o[next[q]].e.time - o[q].e.time < 160000);
+                own = quick && o[q].e.time - home >= 130000;
+            } else
+                own = false;
+            const int w = own ? f : m[sl == 3 || sl == 5];
+            o[q].want = (uint8_t)(1 << w);
+            if (own)
+                home = o[q].e.time;
         }
     }
-    free(prev);
-    // a companion's hits: kept to the hand the lead isn't on, each piece its own lane there
+    // whose the keys round each note are, when they aren't its own sound's
     for (int i = 0; i < L->n; i++) {
-        if (!o[i].fill || bits(o[i].want) != 1)
-            continue;
-        int side = 0;
-        bool lead_near = false;
-        for (int j = i - 1; j >= 0 && o[i].e.time - o[j].e.time < 700000; j--)
-            if (!o[j].fill)
-                side += (lane_of(o[j].want) > 2) - (top_of(o[j].want) < 2), lead_near = true;
-        for (int j = i + 1; j < L->n && o[j].e.time - o[i].e.time < 700000; j++)
-            if (!o[j].fill)
-                side += (lane_of(o[j].want) > 2) - (top_of(o[j].want) < 2), lead_near = true;
-        int w = lane_of(o[i].want);
-        if (lead_near && side < 0 && w < 2)
-            o[i].want = (uint8_t)(1 << (4 - w));
-        else if (lead_near && side > 0 && w > 2)
-            o[i].want = (uint8_t)(1 << (4 - w));
+        uint8_t mine = o[i].want, theirs = 0;
+        for (int way = -1; way <= 1; way += 2)
+            for (int q = i + way; q >= 0 && q < L->n && llabs((long long)o[q].e.time - o[i].e.time) < 1000000; q += way)
+                if (o[q].k == o[i].k && o[q].e.frets != o[i].e.frets)
+                    theirs |= o[q].want;
+                else if (o[q].k == o[i].k)
+                    mine |= o[q].want;
+        o[i].other = theirs & (uint8_t)~mine;
     }
+    // a riff that came back asks for what it asked for the first time
+    for (int i = 0; i < L->n; i++)
+        if (o[i].twin != i && bits(o[o[i].twin].want) == bits(o[i].want))
+            o[i].want = o[o[i].twin].want;
+    free(prev), free(side);
+    return true;
 }
 
 enum { CANDS = 12 };
@@ -729,7 +900,9 @@ static float step_cost(const Out * o, int i, uint8_t m, uint8_t p, uint8_t q)
     const Out * x = &o[i];
     // what the line asks for
     float d = fabsf(middle(m) - middle(x->want));
-    c += d * (x->fill ? 0.55f : 1.0f) + (m != x->want ? 0.25f : 0);
+    c += d * (x->fill && !x->rest ? 0.8f : 1.0f) + (m != x->want ? 0.9f : 0);
+    if (m != x->want && (m & x->other))
+        c += 1.6f;
     if (x->add && bits(m) == 1)
         c += 6;
     if (x->lean && m != x->lean)
@@ -1066,16 +1239,24 @@ bool arcade_make(const Chart * c, int diff, bool four, bool holds, const ArcSung
                 L.o[q].e.frets = (uint8_t)(1 << top_of(L.o[q].e.frets));
         }
     }
-    ask_lanes(&L);
-    // the chords' second notes, on the hand the line isn't on: after the line has its lanes, so a chug goes on through them
+    if (!ask_lanes(&L, bar, nbar, four))
+        goto done;
+    // the chords' second notes, on the hand the line isn't on: the crash its outer key, anything else the inner one, and not a key that hand has only just had or
+    // is about to
     for (int i = 0; i < L.n; i++)
         if (L.o[i].add) {
-            int f = lane_of(L.o[i].want), x = L.o[i].add - 1;
-            if (f == 2)
-                x = x == 2 ? (L.o[i].beat & 1 ? 1 : 3) : x;
-            else if (x == 2 || (x < 2) == (f < 2))
-                x = x == 2 ? (f < 2 ? 3 : 1) : 4 - x;
-            L.o[i].want |= (uint8_t)(1 << x);
+            const int f = lane_of(L.o[i].want), x = L.o[i].add - 1;
+            const bool right = f < 2 || (f == 2 && x > 2);
+            int w = right ? x == 4 ? 4 : 3 : x == 4 ? 0 : 1;
+            uint8_t busy = 0;
+            if (i && L.o[i].e.time - L.o[i - 1].e.time < 200000)
+                busy |= L.o[i - 1].want;
+            if (i + 1 < L.n && L.o[i + 1].e.time - L.o[i].e.time < 200000)
+                busy |= L.o[i + 1].want;
+            const int other = right ? 7 - w : 1 - w;
+            if ((busy >> w & 1) && !(busy >> other & 1))
+                w = other;
+            L.o[i].want |= (uint8_t)(1 << w);
         }
     // the lanes, twice: the second time with every riff that came back leaning to what its first time was given
     {
@@ -1087,15 +1268,27 @@ bool arcade_make(const Chart * c, int diff, bool four, bool holds, const ArcSung
             free(want);
             goto done;
         }
-        for (int i = 0; want && i < L.n; i++) {
-            int t = L.o[i].twin;
-            if (t != i && bits(L.o[t].got) == bits(want[i]))
-                L.o[i].lean = L.o[t].got, back++;
+        // (by vote: each time it comes says where the note fell, and what the most of them say it leans to. Its first time alone decided, whatever that one was
+        // squeezed by)
+        uint8_t * say = want ? calloc((size_t)L.n * 2, 1) : NULL;
+        for (int i = 0; say && i < L.n; i++) {
+            const int t = L.o[i].twin;
+            uint8_t * v = say + t * 2;                  // (whose turn it is, and by how many)
+            if (v[1] == 0)
+                v[0] = L.o[i].got, v[1] = 1;
+            else if (v[0] == L.o[i].got)
+                v[1] += v[1] < 255;
+            else
+                v[1]--;
         }
+        for (int i = 0; say && i < L.n; i++) {
+            const int t = L.o[i].twin;
+            if (t != i && bits(say[t * 2]) == bits(want[i]))
+                L.o[i].lean = say[t * 2], L.o[t].lean = say[t * 2], back++;
+        }
+        free(say);
         if (back) {
             for (int i = 0; i < L.n; i++) {
-                if (L.o[i].twin == i)
-                    L.o[i].lean = L.o[i].got;           // (the first time itself stays put)
                 L.o[i].want = want[i], L.o[i].avoid = 0;
             }
             if (!lay_lanes(&L, four)) {

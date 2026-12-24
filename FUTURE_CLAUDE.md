@@ -3392,9 +3392,11 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
 - [x] 9. "ALSO make guitar hero 3 timing window default": config_defaults and, once, saved settings that still had the old default (window_gh3 = 1 in the file)
 - [x] 10. "crowd andn screen take a look at real world tour gameplay BUUT you cant make performance that much worse the vita must still get 60 and my pc 240": the crowd, the light and
       the stage's own screens beside real World Tour footage (see WORLD TOUR'S LIGHT); the play screen's HUD is item 7's
-- [ ] 11. "also improve the arcade algorithm to make more sense,its fun like this i love it but it could make alittlemore sense" (2026-12-23): keep the feel (they love it: density,
+- [x] 11. "also improve the arcade algorithm to make more sense,its fun like this i love it but it could make alittlemore sense" (2026-12-23): keep the feel (they love it: density,
       tapping, chords, everybody's best parts), make the lanes follow what's heard. Measured first: a drum's piece keeps its lane through a stretch, a repeated note keeps to two keys, up is
-      up, a riff that comes back with a note changed is still that riff
+      up, a riff that comes back with a note changed is still that riff. "i just want arcade to make sense so my friend stops complaining placement doesnt make sense sometimes": done in
+      arcade.c (take_sides, base_lane, mates, ask_lanes; Out.pal, .other, .rest; riffs lean by vote). test/arcade_sense.c: on its own key, on another sound's key, how riffs come back
+- [ ] 12. "and also release everything then improve hud and continue visual shi" (2026-12-23), in that order
 - WORLD TOUR'S LIGHT (items 8 and 10), done 2026-12-23. What was wrong: the painted light of a venue was always on in full, whatever the show's lamps did.
       - lightshow.c: Light.of (light_groups.inc: LS_ROOM, LS_BAND, LS_DRUMMER.., LS_CROWD, LS_THING, by the name's checksum; tools/light_groups.py makes it from a dump of the zones'
         "lfx" node arrays: class LevelLight, lightgroup, type, vertexlight), ls_cone (hotspot and field), ls_on (what reaches a member, by where it comes from), ls_ambient_of,

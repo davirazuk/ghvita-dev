@@ -11200,6 +11200,7 @@ static void news_screen(void)
         go(S_TITLE);
 #endif
     static const char * const lines[] = {
+        "Arcade makes more sense: what sounds the same is on the same key, drums keep their side, and riffs come back the way you learnt them.",
         "The stages are lit like World Tour's: every lamp of the show lights the walls, the floor and the band from where it hangs, and the rest is dark.",
         "The band has real shadows: their own bodies, arms and guitars on the floor and the steps, left behind when they jump.",
         "The whole crowd is there: up to a thousand people a venue, as in World Tour. The game drew 128 of them.",

@@ -2,6 +2,16 @@
 
 Every change to the standalone game and to the port workspace is listed here, newest first.
 
+## 2026-12-23 — Arcade: what sounds the same is on the same key
+- Same speed, same chords, same turns between the instruments; where the notes go is new (src/arcade.c). A note repeated too fast for one finger shares with two more keys, the same two
+  for four bars and none that another sound of the riff is on: it went over four keys by a pattern of its own. Its beats and halves are its own key's. Where a drum plays between the
+  repeats, they stay where they are: the hands take turns as it is.
+- What's under the lead stays on the free hand, chosen four bars at a time: the snare its inner key, the rest of the kit outside. The same snare went from one side to the other and back.
+- A riff that comes back with a note or two changed is still that riff, and falls as it mostly does, not as it did the first time.
+- On four lanes a Yellow goes to whichever neighbour the riff doesn't step to. A chord's second note keeps off the key that hand has just had.
+- Over 602 songs: four-bar stretches with over a fifth of the lead on some other sound's key, 1279 before and 739 now, the rest being one note at a speed no two hands keep on fewer keys.
+  Nothing two hands can't play. test/arcade_sense.c measures it.
+
 ## 2026-12-23 — World Tour's light, the band's real shadows, the whole crowd
 - The stages are lit by World Tour's own lamps. Each lamp of a venue's show says what it lights (src/light_groups.inc, read off the disc's records): the room, the band, one of them, the
   crowd. The room's light its walls and floor, corner by corner, each in its own cone and reach and in its colour of the moment; what no lamp reaches is dark. Every room was lit alike
