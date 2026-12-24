@@ -3969,6 +3969,26 @@ static void grip_init(Band3D * m)
 static float rot_between(const float A[12], const float B[12]);
 static float pose_step(const Band3D * m, double * last);
 
+#ifndef __vita__
+// tests (GHV_PICKTIP): the pick's point in the guitar's own space: across the strings (0 their middle, 0.028 the outer ones) and out from them
+static void pick_log(const Band3D * m, const Band3DDraw * d, float (*M)[12], const char * when)
+{
+    static int on = -1;
+    if (on < 0)
+        on = getenv("GHV_PICKTIP") != NULL;
+    if (!on || m->hold_ok <= 0)
+        return;
+    float tip[3], T[12] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0}, g[12];
+    xf(M[RARM_PALM], m->hold_tip, tip);
+    T[3] = tip[0], T[7] = tip[1], T[11] = tip[2];
+    if (rel34(M[GUITAR_BODY], T, g))
+        fprintf(stderr, "picktip %s %s t%.3f stroke %.2f across %.3f out %.3f along %.3f on %.2f\n", when, m->name, d->stamp, d->stroke, g[7] - 0.425f, -0.022f - g[11], g[3], m->pick_on);
+}
+#define PICKTIP(w_) pick_log(m, d, M, w_)
+#else
+#define PICKTIP(w_) do { } while (0)
+#endif
+
 static void pick_spot(Band3D * m, const Band3DDraw * d, float (*M)[12])
 {
     static int off = -1;
@@ -4019,12 +4039,13 @@ static void pick_spot(Band3D * m, const Band3DDraw * d, float (*M)[12])
             T[3] = tip[0], T[7] = tip[1], T[11] = tip[2];
             if (rel34(M[GUITAR_BODY], T, g)) {
                 const float st = d->stroke > 1 ? 1 : d->stroke < -1 ? -1 : d->stroke;
-                to[1] = 0.425f - 0.035f * st - g[7], to[2] = -0.024f - g[11];
+                to[1] = 0.413f - 0.031f * st - g[7], to[2] = -0.024f - g[11];
                 on = to[1] * to[1] + to[2] * to[2] < 0.22f * 0.22f;
             }
         }
     }
     m->pick_sh += (want - m->pick_sh) * (1 - powf(1 - 0.15f, pose_step(m, &m->pick_t)));
+    to[1] -= m->gtr_u[1] * m->pick_sh, to[2] -= m->gtr_u[2] * m->pick_sh;       // (that way's 16 degrees off the strings: it took the hand up from them)
     m->pick_on += (on - m->pick_on) * (1 - powf(1 - 0.12f, pose_step(m, &m->pick_on_t)));
     if (m->pick_sh < 0.002f && (on == 0 || m->pick_on < 0.004f))
         return;
@@ -4062,6 +4083,7 @@ static void pick_spot(Band3D * m, const Band3DDraw * d, float (*M)[12])
         o[3] += v[0], o[7] += v[1], o[11] += v[2];
         arm_ik_move(o, &ik, 2);
     }
+    PICKTIP("spot");
 }
 
 static void strum_grip(Band3D * m, const Band3DDraw * d, float (*M)[12])
