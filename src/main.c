@@ -6020,8 +6020,9 @@ static void draw_select(const Song * s, bool loading)
             const char * who = pick[0] ? (res_band_title(pick) ? res_band_title(pick) : pick) : "The song's own";
             snprintf(t, sizeof(t), "%s  %s", part_name(lobby_join[k].part), diff_name(lobby_join[k].diff));
             font_draw_fit(res.ui, t, x + 50, slot_y + 3, 16, slot_w - 58, WHITE, ALIGN_LEFT);
-            snprintf(t, sizeof(t), "%s  -  %s", who, plat_seat_name(k));
-            font_draw_fit(res.ui, t, x + 50, slot_y + 21, 13, slot_w - 58, STC_INFO, ALIGN_LEFT);
+            const bool here = plat_seat_there(k);
+            snprintf(t, sizeof(t), "%s  -  %s", who, here ? plat_seat_name(k) : "unplugged");
+            font_draw_fit(res.ui, t, x + 50, slot_y + 21, 13, slot_w - 58, here ? STC_INFO : RGBA(255, 110, 90, 255), ALIGN_LEFT);
         } else {
             bool can = !tour_on && !rogue_on && plat_seat_there(k);
             float pulse = 0.55f + 0.45f * (0.5f + 0.5f * sinf((float)now_s * 2.5f + k));
@@ -6665,13 +6666,15 @@ static void lobby_joins(const Song * s)
         char t[80];
         if (!lobby_join[p].in) {
             if (hit & (BTN_CROSS | BTN_START)) {
-                // in: a part P1 isn't on if there is one, P1's difficulty
-                int pick = parts[0];
-                for (int k = 0; k < np; k++)
-                    if (parts[k] != sel_part) {
-                        pick = parts[k];
-                        break;
-                    }
+                // in: the part the fewest are on (the third player got the second's bass), P1's difficulty
+                int pick = parts[0], least = 9;
+                for (int k = 0; k < np; k++) {
+                    int on = parts[k] == sel_part;
+                    for (int q = 1; q < 4; q++)
+                        on += lobby_join[q].in && lobby_join[q].part == parts[k];
+                    if (on < least)
+                        least = on, pick = parts[k];
+                }
                 bool first = true;
                 for (int k = 1; k < 4; k++)
                     first &= !lobby_join[k].in;
@@ -8498,11 +8501,12 @@ static void tour_screen(void)
 // the graphics presets: 0 Full, 1 Balanced, 2 Battery; 3 when the settings match none of them
 static int graphics_preset(void)
 {
-    if (cfg.frame_rate != 30 && !cfg.still_camera && !cfg.light_fx && cfg.fire == 0)
+    const bool slow = cfg.frame_rate == 30, wide = cfg.still_camera || cfg.stage_only;
+    if (!slow && !wide && !cfg.light_fx && cfg.fire == 0)
         return 0;
-    if (cfg.frame_rate != 30 && !cfg.still_camera && cfg.light_fx && cfg.fire == 1)
+    if (!slow && !wide && cfg.light_fx && cfg.fire == 1)
         return 1;
-    if (cfg.frame_rate == 30 && cfg.still_camera && cfg.light_fx && cfg.fire == 1)
+    if (slow && wide && cfg.light_fx && cfg.fire == 1)
         return 2;
     return 3;
 }
@@ -8510,7 +8514,7 @@ static int graphics_preset(void)
 static void set_graphics_preset(int p)
 {
     cfg.frame_rate = p == 2 ? 30 : 60;
-    cfg.still_camera = p == 2;
+    cfg.still_camera = cfg.stage_only = p == 2;
     cfg.light_fx = p != 0;
     cfg.fire = p == 0 ? 0 : 1;
 }
@@ -8525,14 +8529,17 @@ enum { O_SPEED, O_HIGHWAY, O_VENUE, O_BAND, O_SING, O_SINGDIFF, O_OFFSET, O_LAYO
 enum { OPT_TABS = 11, OPT_TAB_MAX = 24 };
 static const char * opt_tab_names[OPT_TABS] = {"GAMEPLAY", "MODIFIERS", "CALIBRATION", "CONTROLS", "HUD & MENUS", "HIGHWAY", "STAGE", "GRAPHICS", "SOUND", "SINGING", "LIBRARY"};
 static const int opt_tabs[OPT_TABS][OPT_TAB_MAX + 1] = {
-    {O_SPEED, O_SONGSPEED, O_ENGINE, O_WINDOW, O_STEPS, O_ARCADE, O_TAPS, O_EASYSUS, O_AUTOREPRESS, O_COUNTDOWN, O_GHOST, O_RIVAL, O_RESET, -1},
+    {O_SPEED, O_SONGSPEED, O_WINDOW, O_ENGINE, O_ARCADE, O_TAPS, O_EASYSUS, O_AUTOREPRESS, O_COUNTDOWN, O_GHOST, O_RIVAL, O_RESET, -1},
     {O_NOFAIL, O_SUDDEN, O_HARDROCK, O_VANISH, -1},
     {O_CALA, O_CALV, O_OFFSET, O_VOFFSET, O_HWLAT, -1},
     {O_CONTROLLERS, O_KEYMAP, O_STRUM, O_TOUCHFRETS, O_LAYOUT, O_HAPTICS, O_LEFTY, O_TILT, O_REAR, O_DRUMKEYS, O_FIVEPADS, O_DOUBLEKICK, -1},
     {O_HUDSTYLE, O_UISTYLE, O_LYRICS, O_POPUPS, O_RATINGS, O_TIMING, O_HITWIN, O_LIVE, O_PROGRESS, O_FPS, -1},
-    {O_HIGHWAY, O_HWALPHA, O_HWLEN, O_CAMERA, O_FLATNOTES, O_NOTESIZE, O_CUPS, O_WOBBLE, O_FIRE, -1},
-    {O_VENUE, O_VLIGHT, O_STILLCAM, O_BACKDROP, O_BAND, O_BAND3D, O_BANDCAM, O_PICK0, O_PICK1, O_PICK2, O_PICK3, O_CROWDHANDS, O_SCREENS, O_LIGHTFX, O_FLASH, O_VIGNETTE, -1},
-    {O_PRESET, O_FRAMERATE, O_FPS_CAP, O_VSYNC, O_RSCALE, O_STAGERATE, -1},
+    {O_HIGHWAY, O_HWALPHA, O_HWLEN, O_CAMERA, O_FLATNOTES, O_NOTESIZE, O_STEPS, O_CUPS, O_WOBBLE, O_FIRE, -1},
+    // (one row each for the camera and the band: there were two, that asked for the same thing or only meant something together)
+    {O_VENUE, O_BACKDROP, O_VLIGHT, O_STILLCAM, O_BAND, O_PICK0, O_PICK1, O_PICK2, O_PICK3, O_CROWDHANDS, O_SCREENS, O_FLASH, O_VIGNETTE, -1},
+    // (and for the frame rate: where the device has one of its own to follow it's O_FPS_CAP, else O_FRAMERATE. Both were shown, "Frame rate 60 fps" over
+    // "Frame cap 240 fps")
+    {O_PRESET, O_FRAMERATE, O_FPS_CAP, O_VSYNC, O_RSCALE, O_LIGHTFX, O_STAGERATE, -1},
     {O_MUSIC, O_SFX, O_CROWD, O_MENUMUSIC, O_COUNTIN, O_DRUMHITS, O_MISSSND, O_BEND, -1},
     {O_SING, O_SINGDIFF, O_SINGSP, O_VOICESTYLE, O_KEEPSING, -1},
     {O_DISC, O_SHRINKNEW, O_SHRINKCHECK, -1}
@@ -8558,8 +8565,15 @@ static void opt_list_make(bool phone)
             if (o == O_KEYMAP && !game_pc_keys)
                 continue;               // only a PC plays on its keyboard
 #if defined(__vita__) || defined(__ANDROID__) || defined(__EMSCRIPTEN__) || defined(GHV_GLES)
-            if (o == O_RSCALE || o == O_STAGERATE)
-                continue;               // (a PC's: its window drawn smaller and stretched; a screen quicker than theirs)
+            if (o == O_RSCALE || o == O_STAGERATE || o == O_VSYNC)
+                continue;               // (a PC's: its window drawn smaller and stretched; a screen quicker than theirs; nothing waits for the screen but there)
+#endif
+#if defined(__vita__) || defined(__EMSCRIPTEN__)
+            if (o == O_FPS_CAP)
+                continue;               // (60 of them, or every other one)
+#else
+            if (o == O_FRAMERATE)
+                continue;
 #endif
 
             opt_list[t][k++] = o;
@@ -8714,7 +8728,7 @@ static void option_text(int i, char * name, char * value, size_t n)
                                  : strcmp(cfg.venue, "classic") == 0 ? "None (plain stage)"
                                  : res_venue_title(cfg.venue));
         break;
-    case O_BAND: strcpy(name, "Band on stage"); snprintf(value, n, "%s", cfg.no_band ? "Off" : "On"); break;
+    case O_BAND: strcpy(name, "Band on stage"); snprintf(value, n, "%s", cfg.no_band ? "Off" : cfg.band_pictures ? "Old pictures" : "On"); break;
     case O_BAND3D: strcpy(name, "Band models"); snprintf(value, n, "%s", cfg.band_pictures ? "Pictures" : "3D models"); break;
     case O_BANDCAM: strcpy(name, "Band camera"); snprintf(value, n, "%s", cfg.band_pictures ? "-" : cfg.stage_only ? "Whole stage" : "Close-ups"); break;
     case O_PICK0: case O_PICK1: case O_PICK2: case O_PICK3: {
@@ -8760,7 +8774,7 @@ static void option_text(int i, char * name, char * value, size_t n)
     case O_HWLAT: {
         bool est = false;
         int hw = plat_audio_latency_ms(&est);
-        strcpy(name, "Apply hardware latency");
+        strcpy(name, "Add the speakers' own delay");
         if (hw < 0)
             snprintf(value, n, "%s (unknown)", cfg.hw_latency ? "On" : "Off");
         else
@@ -8788,17 +8802,21 @@ static void option_text(int i, char * name, char * value, size_t n)
     case O_CROWD: strcpy(name, "Crowd volume"); snprintf(value, n, "%d", cfg.crowd_vol); break;
     case O_FPS:
         strcpy(name, "Show frame rate");
-        snprintf(value, n, "%s", cfg.show_fps <= 0 ? "Off" : cfg.show_fps == 1 ? "Frame rate" : "Rate and time");
+        snprintf(value, n, "%s", cfg.show_fps <= 0 ? "Off" : cfg.show_fps == 1 ? "On" : "On, with ms");
         break;
     case O_FPS_CAP:
-        strcpy(name, "Frame cap");
-        if (cfg.fps_cap <= 0)
-            snprintf(value, n, "%s", cfg.vsync ? "Display (vsync)" : "Off");
-        else
+        strcpy(name, "Frame rate");
+        if (cfg.frame_rate == 30)
+            strcpy(value, "30 fps");
+        else if (cfg.fps_cap > 0)
             snprintf(value, n, "%d fps", cfg.fps_cap);
+        else if (cfg.vsync && plat_frame_goal() > 0)
+            snprintf(value, n, "The screen's (%d)", plat_frame_goal());
+        else
+            snprintf(value, n, "%s", cfg.vsync ? "The screen's" : "No limit");
         break;
     case O_VSYNC: strcpy(name, "V-Sync"); snprintf(value, n, "%s", cfg.vsync ? "On" : "Off"); break;
-    case O_STAGERATE: strcpy(name, "Stage above 120 fps"); snprintf(value, n, "%s", cfg.stage_whole ? "Every frame" : "Lighter"); break;
+    case O_STAGERATE: strcpy(name, "Stage frame rate"); snprintf(value, n, "%s", cfg.stage_whole ? "As fast as the notes" : "120 fps at most"); break;
     case O_RSCALE:
         strcpy(name, "Resolution");
         snprintf(value, n, "%s", cfg.render_scale >= 100 ? "Full" : cfg.render_scale >= 75 ? "3/4" : "Half");
@@ -8821,9 +8839,9 @@ static void option_text(int i, char * name, char * value, size_t n)
     case O_TIMING: strcpy(name, "Timing bar"); snprintf(value, n, "%s", cfg.timing_bar ? "On" : "Off"); break;
     case O_HITWIN: strcpy(name, "Show hit windows"); snprintf(value, n, "%s", cfg.hit_windows ? "On" : "Off"); break;
     case O_LIVE: strcpy(name, "Live accuracy"); snprintf(value, n, "%s", cfg.live_stats ? "On" : "Off"); break;
-    case O_LIGHTFX: strcpy(name, "Light effects"); snprintf(value, n, "%s", cfg.light_fx ? "Light" : "Full"); break;
+    case O_LIGHTFX: strcpy(name, "Effects"); snprintf(value, n, "%s", cfg.light_fx ? "Fewer" : "All"); break;
     case O_FRAMERATE: strcpy(name, "Frame rate"); snprintf(value, n, "%d fps", cfg.frame_rate == 30 ? 30 : 60); break;
-    case O_STILLCAM: strcpy(name, "Venue camera"); snprintf(value, n, "%s", cfg.still_camera ? "Wide shot only" : "Cuts between shots"); break;
+    case O_STILLCAM: strcpy(name, "Camera"); snprintf(value, n, "%s", cfg.still_camera || cfg.stage_only ? "Whole stage" : "Cuts and close-ups"); break;
     case O_BACKDROP: {
         static const char * const bn[3] = {"Venue and band", "Song's cover art", "Dark"};
         strcpy(name, "Song background");
@@ -8848,7 +8866,7 @@ static void option_text(int i, char * name, char * value, size_t n)
     case O_UISTYLE: strcpy(name, "Menu style"); snprintf(value, n, "%s", cfg.ui_style == 2 ? "New" : "Classic"); break;
     case O_HUDSTYLE: strcpy(name, "HUD style"); snprintf(value, n, "%s", cfg.hud_style ? "Stage Tour" : "Guitar Hero"); break;
     case O_ARCADE: strcpy(name, "Arcade lanes"); snprintf(value, n, "%s", cfg.arcade == 2 ? "5-Lane" : "4-Lane"); break;
-    case O_ENGINE: strcpy(name, "Hit engine"); snprintf(value, n, "%s", cfg.engine ? "Press (like Flash)" : "Stage Dive"); break;
+    case O_ENGINE: strcpy(name, "Fret presses"); snprintf(value, n, "%s", cfg.engine ? "One a note (Flash)" : "Guitar Hero"); break;
     case O_STEPS: strcpy(name, "Note motion"); snprintf(value, n, "%s", cfg.note_steps ? "24 fps (Flash)" : "Smooth"); break;
     case O_PRESET: {
         static const char * const pn[] = {"Full", "Balanced", "Battery", "Custom"};
@@ -8902,13 +8920,13 @@ static void option_text(int i, char * name, char * value, size_t n)
         snprintf(value, n, "%s", cfg.touch_frets == 1 ? "Two hands (A S / J K L)" : "One hand (A S D F G)");
         break;
     case O_FIVEPADS: strcpy(name, "Drum pads"); snprintf(value, n, "%s", cfg.five_pads ? "Five, as Stage Dive" : "As charted"); break;
-    case O_SCREENS: strcpy(name, "Stage screens"); snprintf(value, n, "%s", cfg.stage_screens ? "On" : "Off"); break;
-    case O_AUTOREPRESS: strcpy(name, "Auto re-press"); snprintf(value, n, "%s", cfg.auto_repress ? "On" : "Off"); break;
+    case O_SCREENS: strcpy(name, "Cover art screens"); snprintf(value, n, "%s", cfg.stage_screens ? "On" : "Off"); break;
+    case O_AUTOREPRESS: strcpy(name, "Held frets play again"); snprintf(value, n, "%s", cfg.auto_repress ? "On" : "Off"); break;
     case O_FLATNOTES: strcpy(name, "Note angle"); snprintf(value, n, "%s", cfg.flat_notes ? "On the neck" : "Facing you"); break;
     case O_NOTESIZE: strcpy(name, "Note size"); snprintf(value, n, "%s", cfg.note_size == 0 ? "Small" : cfg.note_size == 1 ? "Normal" : "Big"); break;
     case O_WOBBLE: strcpy(name, "Sustain wobble"); snprintf(value, n, "%s", cfg.no_wobble ? "Off" : "On"); break;
     case O_FIRE: strcpy(name, "Hit fire"); snprintf(value, n, "%s", cfg.fire == 0 ? "Full" : cfg.fire == 1 ? "Small" : "Off"); break;
-    case O_CROWDHANDS: strcpy(name, "Crowd hands"); snprintf(value, n, "%s", cfg.no_crowd ? "Off" : "On"); break;
+    case O_CROWDHANDS: strcpy(name, "Crowd"); snprintf(value, n, "%s", cfg.no_crowd ? "Off" : "On"); break;
     case O_VIGNETTE: strcpy(name, "Dark edges"); snprintf(value, n, "%s", cfg.no_vignette ? "Off" : "On"); break;
     case O_LYRICS: strcpy(name, "Lyrics"); snprintf(value, n, "%s", cfg.no_lyrics ? "Off" : "On"); break;
     case O_MENUMUSIC: strcpy(name, "Menu music"); snprintf(value, n, "%s", cfg.no_menu_music ? "Off" : "On"); break;
@@ -8981,7 +8999,11 @@ static void change_option(int i, int d)
                                                      : res.venue_zones[cur - 3]);
         break;
     }
-    case O_BAND: cfg.no_band = !cfg.no_band; break;
+    case O_BAND: {
+        const int now = cfg.no_band ? 2 : cfg.band_pictures ? 1 : 0, to = (now + (d < 0 ? 2 : 1)) % 3;
+        cfg.no_band = to == 2, cfg.band_pictures = to == 1;
+        break;
+    }
     case O_BAND3D: cfg.band_pictures = !cfg.band_pictures; break;
     case O_BANDCAM: cfg.stage_only = !cfg.stage_only; break;
     case O_PICK0: case O_PICK1: case O_PICK2: case O_PICK3: {
@@ -9025,13 +9047,17 @@ static void change_option(int i, int d)
     case O_FPS: cfg.show_fps = (cfg.show_fps + d + 3) % 3; break;
     case O_FPS_CAP: {
         // the display's own rate, or a cap: the game doesn't need a 165 Hz panel's frames (the user: the fans)
-        static const int caps[] = {0, 30, 60, 90, 120, 144, 240};
-        int i = 0;
-        for (int k = 0; k < (int)(sizeof(caps) / sizeof(caps[0])); k++)
-            if (caps[k] == cfg.fps_cap)
-                i = k;
-        i = (i + (d < 0 ? -1 : 1) + (int)(sizeof(caps) / sizeof(caps[0]))) % (int)(sizeof(caps) / sizeof(caps[0]));
-        cfg.fps_cap = caps[i];
+        // (30 is every other frame of 60 left undrawn, the buttons still read at each)
+        static const int caps[] = {30, 60, 90, 120, 144, 165, 240, 360, 0};
+        const int many = (int)(sizeof(caps) / sizeof(caps[0])), now = cfg.frame_rate == 30 ? 30 : cfg.fps_cap;
+        int i = 1;
+        for (int k = 0; k < many; k++)
+            if (caps[k] == now || (now > 0 && caps[k] > 0 && caps[k] <= now))
+                i = k;                  // (one from the settings file between two of them: the one under it)
+        i = (i + (d < 0 ? -1 : 1) + many) % many;
+        cfg.frame_rate = caps[i] == 30 ? 30 : 60;
+        if (caps[i] != 30)
+            cfg.fps_cap = caps[i];
         break;
     }
     case O_RSCALE:
@@ -9056,7 +9082,7 @@ static void change_option(int i, int d)
     case O_WINDOW: cfg.hit_window = (cfg.hit_window + d + 5) % 5; break;
     case O_LIGHTFX: cfg.light_fx = !cfg.light_fx; break;
     case O_FRAMERATE: cfg.frame_rate = cfg.frame_rate == 30 ? 60 : 30; break;
-    case O_STILLCAM: cfg.still_camera = !cfg.still_camera; break;
+    case O_STILLCAM: cfg.still_camera = cfg.stage_only = !(cfg.still_camera || cfg.stage_only); break;
     case O_BACKDROP: cfg.backdrop = (cfg.backdrop + d + 3) % 3; break;
     case O_RATINGS: cfg.hit_ratings = (cfg.hit_ratings + d + 3) % 3; break;
     case O_HWLEN: cfg.hw_length = (cfg.hw_length + d + 3) % 3; break;
@@ -9460,7 +9486,7 @@ static void options_screen(void)
         "How big the notes are.",
         "Held notes shake on the highway.",
         "The flames when you hit a note.",
-        "Stage Dive's hands at the foot of the picture.",
+        "The audience in front of the stage.",
         "Darkens the edges of the picture to keep your eye on the highway.",
         "The song's words along the top while a line is sung. Sing along is the mic, separately.",
         "One of your songs plays quietly in the menus.",
@@ -9469,11 +9495,11 @@ static void options_screen(void)
         "GHOST +1200: how far ahead (or behind) your best run on the chart you were at this point.",
         "How good the computer rival is in a battle ({T} on GET READY).",
         "How early or late a note can be hit: Normal 85 ms, Strict 70, Lenient 110, Pro 55, or GH3's own 116 early / 100 late.",
-        "Light drops the hit rings, Star Power glitter, smoke, band backlight, lasers and sparks, for a steadier frame rate.",
+        "Fewer: no hit rings, Star Power glitter, smoke, back light on the band, lasers or sparks. For a steadier frame rate.",
         "The song's speed. Below 100% the run isn't saved (scores, medals, the tour); practice has its own speed.",
         "30 fps draws every other frame and saves power; your buttons are still read 60 times a second, so timing stays exact.",
-        "Cuts between each venue's four camera angles with the song, or keeps the wide shot (loads quicker, less memory).",
-        "Full: everything. Balanced: lighter effects at 60 fps. Battery: 30 fps, wide shot only, lighter effects.",
+        "Cuts from shot to shot and close up on whoever's playing, or stays back with the whole stage in the picture (loads quicker too).",
+        "Full: everything. Balanced: fewer effects. Battery: fewer effects, 30 fps and the whole stage in one shot.",
         "Behind the highway: the venue with the band, the song's cover art, or plain dark.",
         "PERFECT (25 ms), GREAT (50 ms) or GOOD over the strikeline as you hit. With ms adds how early (-) or late (+).",
         "How far up the highway you can see the notes coming. Long gives more time to read fast songs.",
@@ -9483,11 +9509,9 @@ static void options_screen(void)
         [O_UISTYLE] = "The menus' look: New (dark panels, clean type) or Classic (World Tour's leather and gold).",
         [O_HUDSTYLE] = "Guitar Hero: World Tour's rock dome, score plates and multiplier. Stage Tour: LCD digits, a multiplier dial, the time and the next star.",
         [O_ARCADE] = "Arcade plays the whole band on one chart, no strum. 4-Lane has four buttons, 5-Lane adds Yellow. It keeps its own scores.",
-        [O_ENGINE] = "Press: every note is its own press, as in Guitar Flash, and holding a fret never plays one. For Strum off; scoring stays the same.",
+        [O_ENGINE] = "With Strum off. Guitar Hero: a fret held down plays a hammer-on it fits. One a note: every note is its own press, as in Guitar Flash.",
         "24 fps moves the notes in Guitar Flash's 24 steps a second, at any frame rate. Smooth moves them every frame.",
-        [O_FPS_CAP] = "The most frames a second the game draws. Display follows the screen (with V-Sync); a cap keeps the fans down.",
-        [O_BAND3D] = "The band as 3D models, or as World Tour's old flat pictures (lighter).",
-        [O_BANDCAM] = "Close-ups cut to each member as they play. Whole stage keeps everyone in the picture.",
+        [O_FPS_CAP] = "How many times a second the game draws. More is smoother; fewer keeps the device cool and quiet, and saves battery.",
         [O_PICK0] = "Who's on the drums: one of the band, your own rocker, or a different one every song.",
         [O_PICK1] = "Who sings: one of the band, your own rocker, or a different one every song.",
         [O_PICK2] = "Who's on the guitar: one of the band, your own rocker, or a different one every song.",
@@ -9499,8 +9523,8 @@ static void options_screen(void)
         [O_CALV] = "Tap as gems cross a line: it measures how late the picture reaches you (a TV) and sets the video offset.",
         [O_HITWIN] = "Draws the stretch of the highway where a note can be hit, to see how early or late counts.",
         [O_RSCALE] = "The picture drawn smaller and stretched to the window: much faster on old or built-in graphics, a little softer.",
-        [O_STAGERATE] = "On a fast screen: Lighter draws the stage at up to 120 a second and the notes at every frame. Cooler, and more frames.",
-        [O_VSYNC] = "Wait for the screen's refresh each frame: no tearing, but the picture never runs past the panel's rate.",
+        [O_STAGERATE] = "For a frame rate over 120: the stage and band drawn 120 times a second at most, the notes at every frame. Cooler and quieter, and you won't see it.",
+        [O_VSYNC] = "Waits for the screen before each frame: no tearing, and never more frames than the screen can show.",
     };
     char line[160];
     const char * text = opt >= 0 && opt < O_COUNT && about[opt] ? about[opt] : "";   // a gap in the table: no help, no crash
@@ -11285,7 +11309,7 @@ static void news_screen(void)
         "Fingers that move like fingers: each joint of a guitarist's or bassist's fret hand only bends the way a finger bends, within its reach (the old way turned the joints any way at all, the \"broken fingers\"), the fingertip's pad on the string. The close-up from the neck now looks at the fret hand, so you see it play.",
         "Held upright, STAR POWER is a button that's always there (lit when it's ready) and works with your other fingers on the frets; it and PAUSE answer where they're drawn on every phone (on 16:9 phones the taps were tested over the picture). On its side, the corners reach into the black bars.",
         "Whammy on phones: rub the finger that holds a long note up and down. On a PC keyboard: hold H, ; or ' (Space is the open note, Shift Star Power: shown at the start of a song).",
-        "Apply hardware latency (Options, Game), as Clone Hero has it: the delay your device reports for its sound (its speaker, Bluetooth headphones) is added to the audio offset by itself, and follows when you switch outputs.",
+        "Add the speakers' own delay (Options, Calibration), as Clone Hero has it: the delay your device reports for its sound (its speaker, Bluetooth headphones) is added to the audio offset by itself, and follows when you switch outputs.",
         "Vibration on phones uses the phone's own crisp click effects, a heavy click when Star Power goes on.",
         "Storage: phones deleted none of the updates they downloaded (each is the whole game, 140 MB); now they do, and old art from earlier builds is cleared. The Vita clears the files an update replaced once the new build starts, replays are capped, and songs' audio is shrunk in the background while the game is left alone in a menu (every song still downloads and plays either way).",
         "Downloads are faster, the Vita's most: each connection keeps far more in flight (a site an ocean away was held to a couple of hundred KB a second), writes reach the card in long runs, and the Vita runs at full speed while it downloads. A new song plays as soon as it's in: its audio isn't re-encoded first any more (that took a Vita minutes a song and made the menus lag; Options, Library turns it back on).",

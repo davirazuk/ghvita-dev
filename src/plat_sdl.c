@@ -1191,6 +1191,8 @@ typedef struct {
 static ScriptLine * script;
 static int script_count, script_pos;
 static uint32_t script_buttons;
+static Uint8 script_keys[SDL_NUM_SCANCODES];     // ("key Z down": the keyboard itself, not a button of player 1's)
+static bool script_typed;
 static char pending_shot[128];          // taken from the next frame, before it's shown
 static bool script_touch;
 static float script_bar;
@@ -1292,6 +1294,10 @@ static void load_script(const char * path)
                 snprintf(l.name, sizeof(l.name), "%s", tok ? tok : "");
                 while ((tok = strtok(NULL, " \t\r\n")))
                     l.buttons |= button_named(tok);
+            } else if (strcmp(l.what, "key") == 0) {
+                snprintf(l.name, sizeof(l.name), "%s", tok);
+                tok = strtok(NULL, " \t\r\n");
+                l.x = tok && !strcmp(tok, "down");
             } else if (strcmp(l.what, "vjoy") == 0) {
                 // tests: the virtual joystick's input ("b3 1", "h0 1", "a2 32767")
                 snprintf(l.name, sizeof(l.name), "%s", tok);
@@ -1820,7 +1826,14 @@ bool plat_poll(Pad * pad)
                 text_result = -1;
         }
     }
-    const Uint8 * k = SDL_GetKeyboardState(NULL);
+    int nk = 0;
+    const Uint8 * k = SDL_GetKeyboardState(&nk);
+    if (script_typed) {
+        static Uint8 both[SDL_NUM_SCANCODES];
+        for (int i = 0; i < SDL_NUM_SCANCODES; i++)
+            both[i] = (i < nk && k[i]) || script_keys[i];
+        k = both;
+    }
     Pad * const kb = seat_player(own_seat) ? &extra_pad[seat_player(own_seat) - 1] : pad;      // (whoever the keyboard is)
     static const struct { int action; uint32_t bit; } keys[] = {
         {KM_UP, BTN_UP}, {KM_DOWN, BTN_DOWN}, {KM_LEFT, BTN_LEFT},
@@ -2184,6 +2197,8 @@ bool plat_poll(Pad * pad)
         }
         else if (strcmp(l->what, "bar") == 0)
             script_bar = (float)l->x;
+        else if (strcmp(l->what, "key") == 0)
+            script_keys[SDL_GetScancodeFromName(l->name)] = l->x > 0, script_typed = true;
 #if !defined(__ANDROID__)
         else if (strcmp(l->what, "vpad") == 0) {
             const int n = (int)l->x - 1;
@@ -2423,7 +2438,7 @@ void plat_swap(void)
     static int env_cap = -1;
     if (env_cap == -1)
         env_cap = getenv("GHV_FPS") ? atoi(getenv("GHV_FPS")) + 1 : 0;      // +1: 0 would mean "no override"
-    int cap = env_cap ? env_cap - 1 : cfg.fps_cap;
+    int cap = env_cap ? env_cap - 1 : cfg.frame_rate == 30 ? 60 : cfg.fps_cap;       // (30: every other one of 60 left undrawn)
     if (cap > 0 && !fixed_clock) {
         // paced from the moment this frame's swap came back: the interval is the cap's, so a vsync already waiting
         // another 16 ms is not waited on again (a 60 Hz panel showed 30 fps that way)
@@ -2469,7 +2484,7 @@ int plat_frame_goal(void)
         hz = d >= 0 && SDL_GetCurrentDisplayMode(d, &m) == 0 ? m.refresh_rate : 0;
     }
     const char * e = getenv("GHV_FPS");
-    const int cap = e ? atoi(e) : cfg.fps_cap;
+    const int cap = e ? atoi(e) : cfg.frame_rate == 30 ? 60 : cfg.fps_cap;
     return cfg.vsync && hz > 0 ? (cap > 0 && cap < hz ? cap : hz) : cap;
 #endif
 }

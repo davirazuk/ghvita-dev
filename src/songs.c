@@ -1130,8 +1130,11 @@ void config_load(void)
             cfg.frame_rate = n == 30 ? 30 : 60;
         else if (strcmp(k, "render_scale") == 0)
             cfg.render_scale = n == 50 || n == 75 ? n : 100;
-        else if (strcmp(k, "fps_cap") == 0)
-            cfg.fps_cap = n == 0 || (n >= 30 && n <= 240) ? n : 60;
+        else if (strcmp(k, "fps_cap") == 0) {
+            cfg.fps_cap = n == 0 || (n > 30 && n <= 500) ? n : 60;
+            if (n == 30)
+                cfg.frame_rate = 30;        // (from when that was a cap of its own)
+        }
         else if (strcmp(k, "vsync") == 0)
             cfg.vsync = n != 0;
         else if (strcmp(k, "stage_whole") == 0)
