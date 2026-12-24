@@ -8,6 +8,7 @@ Every change to the standalone game and to the port workspace is listed here, ne
 - The Guitar Hero HUD is World Tour's again: the multiplier and its lamps on the board's right rail (`rail_lamps`), the streak in orange, the meter's window not neon, messages small. Multipliers the art has no
   digits for (a bass, a Tour pedal) are written there.
 - Picture mode: the venue's photographs are 2048 x 1024 (1024 x 512 on the Vita; they were 512 x 256, a blur behind a sharp band), taken in full light, and the show's lights don't sink them.
+- Online: a song a device has twice is the same one on both (`look_for_pick`: the same folder, else the nearest in length, sent with the pick).
 - The dark behind the lyrics starts at the screen's own top: on a 16:10 one it began part of the way down, in a line.
 - The crowd's near rows: the stage's light on heads and shoulders, gone by the legs (they were flat black cut-outs).
 

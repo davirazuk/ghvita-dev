@@ -58,6 +58,7 @@ static struct {
     int was;                    // p2p's state last frame
     // the lobby
     char key[96], name[96], artist[96], charter[96];
+    int length_ms;              // (0: not told, an older build)
     char my_folder[256];        // this device's copy of the pick ("" none)
     int my_part, my_diff, their_part, their_diff;
     bool me_ready, they_ready, they_have, asked;
@@ -314,6 +315,29 @@ static void look_for_pick(void)
 {
     M.my_folder[0] = 0;
     int i = find_local(M.artist, M.name, M.charter);
+    // (a library can have it twice, a live one or one cut short with no charter to tell them by: the same folder, else the nearest in length. The first found
+    // it was: Crazy Train of 5:03 on one device and of 5:00 on the other)
+    if (i >= 0) {
+        char a_[128], n_[128], c_[128], x[128], base[96];
+        match_key(a_, sizeof(a_), M.artist), match_key(n_, sizeof(n_), M.name), match_key(c_, sizeof(c_), M.charter);
+        int best = 0x7fffffff;
+        for (int k = 0; k < songs_count(); k++) {
+            const Song * s = songs_get(k);
+            match_key(x, sizeof(x), s->artist);
+            if (strcmp(x, a_))
+                continue;
+            match_key(x, sizeof(x), s->name);
+            if (strcmp(x, n_))
+                continue;
+            match_key(x, sizeof(x), s->charter);
+            if (c_[0] && strcmp(x, c_))
+                continue;
+            base_name(s->folder, base, sizeof(base));
+            const int off = !strcmp(base, M.key) ? -1 : M.length_ms > 0 ? abs(s->length_ms - M.length_ms) : 0x7ffffffe;
+            if (off < best)
+                best = off, i = k;
+        }
+    }
     if (i >= 0)
         snprintf(M.my_folder, sizeof(M.my_folder), "%s", songs_get(i)->folder);
 }
@@ -666,6 +690,10 @@ static void got(int type, const uint8_t * b, int n)
         snprintf(M.name, sizeof(M.name), "%.95s", name);
         snprintf(M.artist, sizeof(M.artist), "%.95s", artist);
         snprintf(M.charter, sizeof(M.charter), "%.95s", charter);
+        {
+            const char * end = (const char *)b + n, * ln = charter + strnlen(charter, charter < end && charter[0] ? (size_t)(end - charter) : 0) + 1;
+            M.length_ms = charter >= (const char *)b && charter < end && ln < end ? atoi(ln) : 0;
+        }
         look_for_pick();
         if (!M.my_folder[0] && safe_name(M.key)) {
             mp_get(M.key);              // not here: the host sends it
@@ -920,6 +948,7 @@ static int lobby_msg(uint8_t * b)
     n += snprintf((char *)b + n, 100, "%s", M.name) + 1;
     n += snprintf((char *)b + n, 100, "%s", M.artist) + 1;
     n += snprintf((char *)b + n, 96, "%s", M.charter) + 1;
+    n += snprintf((char *)b + n, 16, "%d", M.length_ms) + 1;       // (an older build reads four strings and stops)
     return n;
 }
 
@@ -1319,6 +1348,7 @@ void mp_choose(Song * s)
     snprintf(M.name, sizeof(M.name), "%s", s->name);
     snprintf(M.artist, sizeof(M.artist), "%s", s->artist);
     snprintf(M.charter, sizeof(M.charter), "%s", s->charter);
+    M.length_ms = s->length_ms;
     snprintf(M.my_folder, sizeof(M.my_folder), "%s", s->folder);
     uint8_t b[500];
     bsend(MT_LOBBY, b, lobby_msg(b));
