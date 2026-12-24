@@ -553,6 +553,8 @@ void res_band_list(void)
     }
     if (f)
         fclose(f);
+    res.drawn_count = res.band_count < 24 ? res.band_count : 24;
+    memcpy(res.drawn_names, res.band_names, sizeof(res.drawn_names[0]) * (size_t)res.drawn_count);
     // World Tour's own rockers from the player's disc take the roles they play: the game's own for those go
     const char * bd = disc_band_dir();
     if (bd) {

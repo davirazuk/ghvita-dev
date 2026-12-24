@@ -21,6 +21,8 @@ Every change to the standalone game and to the port workspace is listed here, ne
   drummers did after the last hit of six songs it filmed whole. The jets, the flash and the venue's win shots come with the chord, not when it's stopped ringing (up to seven seconds later).
 - A part silent for three and a half seconds or more: they stand and look about (a third performance, the stillest World Tour has for them), the drummer sits it out as The Kill's does. No
   solo, kick or jam is planned over a silence. They banged their heads and kicked to nothing, and the drummer nodded two beats over and over. Tests: GHV_NOREST=1, GHV_NOENDING=1, GHV_ENDING=n.
+- Options > Band on stage > "Cardboard, as at first": the game's first look, the drawn band on a picture of the venue. With World Tour's rockers there the option ("Old pictures") had stood
+  them up instead. The ink's readable now, and the drummer's up on a riser instead of behind the highway.
 - In Arcade everybody on the stage plays their own part. The guitarist played the whole mix: the drummer's strokes and the singer's words too. Star Power's lightning leaves whoever has the notes.
 - Haze along the strongest beams, in the lamps' colours, thickest where they cross (PC, Android). It and the glow's spread are worked out in a small picture: the glow was laid over the screen
   thirteen times, now once. The stage costs the card less than before with the haze in it (the ballpark 2.8 ms, it was 3.6).

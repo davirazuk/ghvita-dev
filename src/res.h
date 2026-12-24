@@ -54,6 +54,8 @@ typedef struct {
     char band_names[BAND_MAX][BAND_NAME];
     float band_rise[BAND_MAX][16];            // a sheet's Star Power jump: height off the floor per frame (band/rise.txt)
     bool band_has_rise[BAND_MAX];
+    char drawn_names[24][BAND_NAME];          // the drawn band's (assets/band), whoever's on offer in 3D
+    int drawn_count;
     bool band_disc[BAND_MAX];                 // World Tour's own rocker, from the player's disc (always 3D)
 } Res;
 

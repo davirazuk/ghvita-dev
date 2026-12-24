@@ -996,6 +996,31 @@ static void pick_band(const Song * song, uint32_t h, bool unseen)
             }
             continue;
         }
+        // the game's first look: the drawn band, cut out of card, on a picture of the stage. (With World Tour's rockers there its option stood them up instead, in
+        // 3D. "bring back the og picture mode" - the user)
+        if (cfg.band_pictures) {
+            int can[24], nc = 0;
+            for (int i = 0; i < res.drawn_count; i++) {
+                char path[400];
+                snprintf(path, sizeof(path), "%sband/%s.png", plat_asset_dir(), res.drawn_names[i]);
+                if (!strncmp(res.drawn_names[i], roles[r], len) && bakefs_there(path))
+                    can[nc++] = i;
+            }
+            if (nc) {
+                leaps_close(r);
+                disc_drum_close(G.perf[r]);
+                G.perf[r] = NULL;
+                G.perf_rocker[r][0] = 0;
+                G.band3d[r] = res_band3d(r, NULL, 0);
+                G.band[r] = res_band_sheet(r, res.drawn_names[can[(k >> 7) % (uint32_t)nc]]);
+                G.band_alt[r] = res_band_alt(r);
+                if (r == 2 && !strcmp(cfg.highway, "own")) {
+                    const char * us = strchr(res.band_names[pick], '_');
+                    G.highway = res_highway(us ? us + 1 : res.band_names[pick]);
+                }
+                continue;
+            }
+        }
         // (World Tour's own rockers from the disc: in 3D, in the colours the player chose for them on ROCKERS - their
         // own when nothing's chosen; they were always World Tour's own, so ROCKERS' colours never reached a song)
         bool wt = res.band_disc[pick] && !own;
@@ -1578,6 +1603,8 @@ static void member_spot(int r, float m[3])
         m[1] = fmaxf(G.marks[0][1] + 24, 262);
         m[2] = G.marks[0][2] * 1.25f;
     }
+    if (r == 0 && cfg.band_pictures)
+        m[1] -= 0.7f * m[2], m[2] *= 1.15f;     // (up on a riser: only the drummer's hair showed over the board)
     if (r < 2)
         return;
     m[0] = r == 3 ? fmaxf(m[0] + 34, 244) : fminf(m[0], 850);
@@ -8259,7 +8286,7 @@ static void draw_band(double beat)
     int me = member_me();
     float lit[3];
     for (int i = 0; i < 3; i++)
-        lit[i] = 0.2f + G.stage_col[i] * 1.05f;
+        lit[i] = G.band3d[0] || G.band3d[2] ? 0.2f + G.stage_col[i] * 1.05f : 0.58f + G.stage_col[i] * 0.72f;       // (the drawn ones are inked dark: in the room's light alone they were shapes)
     uint32_t col = col3(lit, 1);
     // their shadows on the floor, and a pool of light under whoever the camera's on
     const Sprite * dot = atlas_get(res.stage, "dot");
