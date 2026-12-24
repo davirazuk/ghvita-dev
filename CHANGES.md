@@ -2,6 +2,15 @@
 
 Every change to the standalone game and to the port workspace is listed here, newest first.
 
+## 2026-12-23 — The menus come alive; whole cymbals
+- The new menus' ground was the venue's picture dimmed to near black. Now it's lit, drifts, and soft beams swing over it with dust floating through them; the sheets over it are dark
+  glass, their headers lit from the left. A light passes over whatever's chosen. Every screen, on every device (the Vita with fewer specks; Effects > Fewer leaves them out). Classic is
+  as it was.
+- The main menu's right side shows what's chosen: PLAY the last song and the day's (their covers never loaded there, and a long title was cut), ONLINE the ten ways to play together,
+  each explained in turn, YOUR BAND the four of them playing (their names on the Vita), DOWNLOAD SONGS the library and the last five in, SETTINGS how it's set, CAREER how it's gone.
+- A straight line ran across every hi-hat and crash: the kit's picture gets its colours box by box (src/band_mats.inc) and the top of the cymbal had been brought to a brighter gold of
+  its own. It's the rest of the box before it now (contrast 0; tools/wt_mats.py writes it so).
+
 ## 2026-12-23 — One frame rate, and the stage as fast as the PC can draw it
 - Options > Graphics has no "Stage frame rate" any more (it asked whether, over 120 fps, the stage should be drawn 120 times a second or as often as the notes). The game decides: on
   a PC the graphics card's own clock is read (GL_TIME_ELAPSED, never waited for) and the processor's work timed, and the stage is in every frame while both have a quarter of their

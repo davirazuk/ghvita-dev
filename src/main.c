@@ -1097,6 +1097,40 @@ static bool ui_new(void)
     return cfg.ui_style == 2 || tour_flat;           // (0 and 1: Classic - the new look was turned down: "you messed up even more")
 }
 
+static void grad_across(float x, float y, float w, float h, uint32_t left, uint32_t right)
+{
+    const float q[4][3] = {{x, y, 0}, {x + w, y, 0}, {x + w, y + h, 0}, {x, y + h, 0}}, uv[4][2] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
+    const uint32_t c[4] = {left, right, right, left};
+    gfx_tex(NULL);
+    gfx_quad(q, uv, c);
+}
+
+// the new menus' sheet: dark glass over the stage, lit along its top edge; head: how tall its header is (0 none), a warm light on it from the left and
+// a gold line under it running out to the right
+static void stm_sheet(float x, float y, float w, float h, float head)
+{
+    gfx_rect_grad(x - 1, y - 1, 1, h + 2, RGBA(104, 116, 146, 255), RGBA(38, 44, 58, 255));
+    gfx_rect_grad(x + w, y - 1, 1, h + 2, RGBA(104, 116, 146, 255), RGBA(38, 44, 58, 255));
+    gfx_rect(x, y - 1, w, 1, RGBA(104, 116, 146, 255));
+    gfx_rect(x, y + h, w, 1, RGBA(38, 44, 58, 255));
+    gfx_rect_grad(x, y, w, h, RGBA(20, 25, 38, 204), RGBA(9, 11, 18, 228));
+    gfx_rect(x, y, w, 1, RGBA(255, 255, 255, 26));
+    if (head > 0) {
+        grad_across(x, y + 1, w * 0.6f, head - 1, RGBA(150, 34, 26, 86), RGBA(150, 34, 26, 0));
+        gfx_rect(x, y + head, w, 1, RGBA(46, 53, 69, 255));
+        grad_across(x, y + head, w * 0.6f, 1, RGBA(255, 186, 64, 190), RGBA(255, 186, 64, 0));
+    }
+}
+
+// a header's gold tick, a little light round it
+static void stm_tick(float x, float y, float h)
+{
+    gfx_blend(BLEND_ADD);
+    gfx_sprite(atlas_get(res.game, "glow"), x + 1.5f - h * 0.55f, y - h * 0.3f, h * 1.1f, h * 1.6f, RGBA(255, 150, 40, 70));
+    gfx_blend(BLEND_ALPHA);
+    gfx_rect(x, y, 3, h, STC_TICK);
+}
+
 static void banner(const char * text)
 {
     // (held upright, at the left of what's on the screen: an options page's title was cut to "NS")
@@ -1109,13 +1143,11 @@ static void banner(const char * text)
         // - the gold tick, the title in condensed capitals - and a hairline under
         char up[96];
         upper(up, sizeof(up), text);
-        if (!portrait_menu) {
-            gfx_rect(x + 11, 11, SCREEN_W - 22, SCREEN_H - 54, RGBA(52, 60, 78, 255));
-            gfx_rect(x + 12, 12, SCREEN_W - 24, SCREEN_H - 56, RGBA(13, 16, 23, 226));
-            gfx_rect(x + 12, 80, SCREEN_W - 24, 1, RGBA(46, 53, 69, 255));
-        } else
+        if (!portrait_menu)
+            stm_sheet(x + 12, 12, SCREEN_W - 24, SCREEN_H - 56, 68);
+        else
             gfx_rect(x + 24, 80, SCREEN_W - 48, 1, RGBA(80, 92, 118, 255));
-        gfx_rect(x + 26, 32, 3, 28, STC_TICK);
+        stm_tick(x + 26, 32, 28);
         font_draw(res.display, up, x + 38, 25, 40, RGBA(245, 247, 255, 255), ALIGN_LEFT);
         return;
     }
@@ -1224,6 +1256,23 @@ static void draw_cover(Tex * t, float x, float y, float size)
 
 // a panel of GHWT's stitched leather
 // the menus' highlight on the chosen row: Stage Dive's bar, breathing, a soft glow sweeping along it
+static void stm_sheen(float x, float y, float w, float h, float k)
+{
+    // (every few seconds, and never past the thing's own ends)
+    const float p = (float)fmod(now_s, 3.6) / 0.9f, band = h * 1.4f, at = x - band + (w + 2 * band) * p * p * (3 - 2 * p);
+    if (p >= 1 || cfg.light_fx)
+        return;
+    gfx_blend(BLEND_ADD);
+    for (int e = 0; e < 2; e++) {
+        const float a = e ? at : at - band, a2 = a < x ? x : a, b2 = a + band > x + w ? x + w : a + band;
+        if (b2 <= a2)
+            continue;
+        const float ka = (a2 - a) / band, kb = (b2 - a) / band;
+        grad_across(a2, y, b2 - a2, h, RGBA(255, 206, 160, (int)(62 * k * (e ? 1 - ka : ka))), RGBA(255, 206, 160, (int)(62 * k * (e ? 1 - kb : kb))));
+    }
+    gfx_blend(BLEND_ALPHA);
+}
+
 static void select_bar(float x, float y, float w, float h, uint32_t col)
 {
     if (ui_new()) {
@@ -1237,6 +1286,7 @@ static void select_bar(float x, float y, float w, float h, uint32_t col)
         uint32_t l = RGBA((int)(156 * b), (int)(32 * b), (int)(28 * b), 250), r = RGBA(30, 18, 22, 250);
         const uint32_t cc[4] = {l, r, r, l};
         gfx_quad(q, uv, cc);
+        stm_sheen(x, y, w, h, grey / 255.0f);
         uint32_t e = RGBA(255, 226, 190, (int)(255 * b));
         gfx_rect(x, y, w, 1, e), gfx_rect(x, y + h - 1, w, 1, e), gfx_rect(x, y, 1, h, e), gfx_rect(x + w - 1, y, 1, h, e);
         return;
@@ -1268,9 +1318,11 @@ static void panel(float x, float y, float w, float h)
 {
     if (ui_new()) {
         // a section of the frame (as Stage Tour's screens split theirs): a hairline round a shade lighter than the frame
-        gfx_rect(x - 1, y - 1, w + 2, h + 2, RGBA(46, 53, 69, 255));
-        gfx_rect(x, y, w, h, RGBA(20, 24, 33, 245));
-        gfx_rect(x, y, w, 1, RGBA(255, 255, 255, 14));
+        gfx_rect(x - 1, y - 1, w + 2, 1, RGBA(62, 71, 92, 255)), gfx_rect(x - 1, y + h, w + 2, 1, RGBA(36, 42, 56, 255));
+        gfx_rect_grad(x - 1, y, 1, h, RGBA(62, 71, 92, 255), RGBA(36, 42, 56, 255));
+        gfx_rect_grad(x + w, y, 1, h, RGBA(62, 71, 92, 255), RGBA(36, 42, 56, 255));
+        gfx_rect_grad(x, y, w, h, RGBA(27, 32, 45, 226), RGBA(17, 20, 29, 238));
+        gfx_rect(x, y, w, 1, RGBA(255, 255, 255, 18));
         return;
     }
     Tex * wt = wt_ui(WTUI_BOX);
@@ -1628,6 +1680,7 @@ static void open_select(const Song * s);
 static void draw_player_face(int i, float x, float top, float w, bool lit);
 static void faceoff_screen(void);
 static Tex * thumb_get(const Song * s);
+static int thumb_loads;             // covers read this frame (thumb_get reads one)
 static void gigdone_screen(void);
 static void player_switch(int i);
 static const char * player_title_text(void);
@@ -2205,6 +2258,60 @@ static float menu_below(void)
     return plat_menu_band(&x, &w);
 }
 
+// The new menus' ground: the stage out of focus with a show's light on it, and none of it still - the picture drifts, soft beams swing over it from
+// above, dust floats through them. (It was dimmed to near black and stood there: every screen a slab on nothing.) W x H: what the whole of it is in
+// the units drawn in, asp its shape; u0 v0 u1 v1: the part of the picture that covers it; k: how lit, 0..1
+static void stage_ground(Tex * v, float u0, float v0, float u1, float v1, float W, float H, float asp, float k)
+{
+    const float t = (float)fmod(now_s, 3600), us = u1 - u0, vs = v1 - v0;
+    const float dx = 0.03f + 0.022f * sinf(t * 0.071f), dy = 0.03f + 0.018f * sinf(t * 0.053f + 1);
+    #define LIT(R, G, B, A) RGBA((int)((R) * k), (int)((G) * k), (int)((B) * k), A)
+    gfx_sprite(&(Sprite){v, u0 + us * dx, v0 + vs * dy, u1 - us * (0.06f - dx), v1 - vs * (0.06f - dy), W, H}, 0, 0, W, H, LIT(150, 150, 164, 255));
+    gfx_rect(0, 0, W, H, RGBA(8, 11, 22, 84));
+    gfx_rect_grad(0, 0, W, H * 0.3f, RGBA(0, 0, 0, 110), RGBA(0, 0, 0, 0));
+    gfx_rect_grad(0, H * 0.55f, W, H * 0.45f, RGBA(0, 0, 0, 0), RGBA(4, 5, 12, 176));
+    #undef LIT
+    static const struct { float at, lean, sway, slow, phase; uint8_t c[3]; } beam[5] = {
+        {0.10f, 0.42f, 0.20f, 0.23f, 0.0f, {255, 150, 62}}, {0.34f, 0.10f, 0.26f, 0.17f, 2.1f, {222, 44, 38}}, {0.56f, -0.06f, 0.24f, 0.20f, 4.0f, {70, 112, 235}},
+        {0.78f, -0.20f, 0.22f, 0.26f, 1.2f, {150, 66, 216}}, {0.97f, -0.44f, 0.18f, 0.19f, 3.1f, {255, 120, 52}}};
+    static const float fall[4] = {1, 0.52f, 0.2f, 0}, uv[4][2] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
+    const int beams = cfg.light_fx ? 3 : 5;
+    #define AT(X, Y) {(X) / asp * W, (Y) * H, 0}
+    gfx_blend(BLEND_ADD);
+    gfx_tex(NULL);
+    for (int b = 0; b < beams; b++) {
+        const float a = beam[b].lean + beam[b].sway * sinf(t * beam[b].slow + beam[b].phase), sn = sinf(a), cs = cosf(a);
+        const float ox = beam[b].at * asp, oy = -0.05f, on = (0.72f + 0.28f * sinf(t * 0.37f + b * 1.7f)) * k;
+        const uint32_t c = RGBA(beam[b].c[0], beam[b].c[1], beam[b].c[2], 0);
+        for (int g = 0; g < 3; g++) {
+            const float d0 = g * 0.42f, d1 = d0 + 0.42f, w0 = 0.016f + 0.115f * d0, w1 = 0.016f + 0.115f * d1;
+            const float x0 = ox + sn * d0, y0 = oy + cs * d0, x1 = ox + sn * d1, y1 = oy + cs * d1;
+            const uint32_t c0 = c | (uint32_t)(92 * on * fall[g]) << 24, c1 = c | (uint32_t)(92 * on * fall[g + 1]) << 24;
+            for (int e = -1; e <= 1; e += 2) {
+                const float q[4][3] = {AT(x0, y0), AT(x0 + cs * w0 * e, y0 - sn * w0 * e), AT(x1 + cs * w1 * e, y1 - sn * w1 * e), AT(x1, y1)};
+                const uint32_t cc[4] = {c0, c, c, c1};
+                gfx_quad(q, uv, cc);
+            }
+        }
+    }
+    const Sprite * glow = atlas_get(res.game, "glow");
+    #ifdef __vita__
+    const int motes = cfg.light_fx ? 0 : 12;
+    #else
+    const int motes = cfg.light_fx ? 0 : 34;
+    #endif
+    for (int i = 0; glow && i < motes; i++) {
+        const float h0 = (float)((i * 7919 + 13) % 997) / 997, h1 = (float)((i * 6131 + 271) % 991) / 991, h2 = (float)((i * 4177 + 97) % 983) / 983;
+        float y = h1 - t * (0.006f + 0.012f * h2);
+        y -= floorf(y);
+        const float x = h0 * asp + 0.03f * sinf(t * (0.15f + 0.2f * h2) + i), r = 0.004f + 0.009f * h2 * h2, tw = 0.5f + 0.5f * sinf(t * (0.5f + h0) + i * 2.4f);
+        const float a = k * (0.18f + 0.5f * tw) * fminf(1, fminf(y, 1 - y) * 8);
+        gfx_sprite(glow, (x - r) / asp * W, (y - r) * H, 2 * r / asp * W, 2 * r * H, RGBA(255, 214, 160, (int)(190 * a)));
+    }
+    #undef AT
+    gfx_blend(BLEND_ALPHA);
+}
+
 // the menus' ground over a tall window (0..1 both ways): the picture's middle, as tall as the window
 static void menu_ground_tall(uint32_t col, Tex * v)
 {
@@ -2228,6 +2335,10 @@ static void menu_ground_tall(uint32_t col, Tex * v)
         if (part > 1)
             tall = 1 / part, part = 1;
         float u = v == res.bg_menu ? 960.0f / v->w : 1, w = v == res.bg_menu ? 544.0f / v->h : 1;
+        if (ui_new() && k) {
+            stage_ground(v, u * (0.5f - part / 2), w * (0.5f - tall / 2), u * (0.5f + part / 2), w * (0.5f + tall / 2), 1, 1, (float)ww / wh, k / 255.0f);
+            return;
+        }
         gfx_sprite(&(Sprite){v, u * (0.5f - part / 2), w * (0.5f - tall / 2), u * (0.5f + part / 2), w * (0.5f + tall / 2), 1, 1}, 0, 0, 1, 1,
                    ui_new() ? RGBA(96 * k / 255, 96 * k / 255, 104 * k / 255, 255) : RGBA(150 * k / 255, 142 * k / 255, 138 * k / 255, 255));
         if (!ui_new()) {
@@ -2272,10 +2383,7 @@ static void menu_back_draw(uint32_t col)
             if (!v)
                 v = res_venue_preview(zone);
             if (v) {
-                gfx_sprite(&(Sprite){v, 0, 0, 1, 1, 960, 544}, 0, 0, SCREEN_W, SCREEN_H, RGBA(96 * k / 255, 96 * k / 255, 104 * k / 255, 255));
-                gfx_rect(0, 0, SCREEN_W, SCREEN_H, RGBA(8, 12, 22, 110));
-                gfx_rect_grad(0, 0, SCREEN_W, 140, RGBA(0, 0, 0, 150), RGBA(0, 0, 0, 0));
-                gfx_rect_grad(0, SCREEN_H - 170, SCREEN_W, 170, RGBA(0, 0, 0, 0), RGBA(4, 6, 12, 205));
+                stage_ground(v, 0, 0, 1, 1, SCREEN_W, SCREEN_H, (float)SCREEN_W / SCREEN_H, k / 255.0f);
                 return;
             }
         }
@@ -2317,15 +2425,13 @@ static void menu_back_draw(uint32_t col)
 static int first_part(const Song * s);
 static void stm_frame(float x, float y, float w, float h, const char * title)
 {
-    gfx_rect(x - 1, y - 1, w + 2, h + 2, RGBA(52, 60, 78, 255));
-    gfx_rect(x, y, w, h, RGBA(13, 16, 23, 222));
+    stm_sheet(x, y, w, h, title ? 52 : 0);
     if (!title)
         return;
     char up[96];
     upper(up, sizeof(up), title);
-    gfx_rect(x + 14, y + 15, 3, 24, STC_TICK);
+    stm_tick(x + 14, y + 15, 24);
     font_draw(res.display, up, x + 26, y + 9, 32, RGBA(246, 248, 255, 255), ALIGN_LEFT);
-    gfx_rect(x, y + 52, w, 1, RGBA(46, 53, 69, 255));
 }
 
 // Stage Tour's button: a dark box with a hairline round it, its word centred in condensed capitals; the chosen one a
@@ -2364,6 +2470,7 @@ static void stm_button(float x, float y, float w, float h, const char * text, bo
         gfx_tex(NULL);
         gfx_quad(q, uv, cc);
         gfx_rect_grad(x + 1, y + 1, w - 2, h / 2, RGBA(255, 255, 255, 30), RGBA(255, 255, 255, 4));
+        stm_sheen(x, y, w, h, 1);
         uint32_t e = STC_EDGE;
         gfx_rect(x, y, w, 1, e), gfx_rect(x, y + h - 1, w, 1, e), gfx_rect(x, y, 1, h, e), gfx_rect(x + w - 1, y, 1, h, e);
         gfx_rect(x + 6, y + 7, 3, h - 14, STC_TICK);
@@ -2379,13 +2486,170 @@ static void stm_button(float x, float y, float w, float h, const char * text, bo
                   ALIGN_CENTER);
 }
 
+// a card on the main menu's right side: a section of the sheet with a title and its tick
+static void side_card(float x, float y, float w, float h, const char * title)
+{
+    panel(x, y, w, h);
+    if (title) {
+        stm_tick(x + 12, y + 14, 14);
+        font_draw(res.display, title, x + 22, y + 11, 19, RGBA(220, 224, 234, 255), ALIGN_LEFT);
+    }
+}
+
+// a title in the display face: on one line, a little smaller if that's all it takes, or on two (it was cut: "DEMOLITION MA..."). Back: how tall it came out
+static float title_lines(const char * text, float x, float y, float size, float w, uint32_t c)
+{
+    char up[128];
+    upper(up, sizeof(up), text);
+    const float tw = font_width(res.display, up, size), s2 = size * 0.86f;
+    size_t cut = 0;
+    for (size_t i = 0; tw * 0.8f > w && up[i]; i++)
+        if (up[i] == ' ') {
+            up[i] = 0;
+            const bool fits = font_width(res.display, up, s2) <= w;
+            up[i] = ' ';
+            if (!fits)
+                break;
+            cut = i;
+        }
+    if (!cut) {
+        font_draw_shrink(res.display, up, x, y, size, 0.7f, w, c, ALIGN_LEFT);
+        return size;
+    }
+    up[cut] = 0;
+    font_draw(res.display, up, x, y, s2, c, ALIGN_LEFT);
+    font_draw_shrink(res.display, up + cut + 1, x, y + s2 * 0.98f, s2, 0.7f, w, c, ALIGN_LEFT);
+    return s2 * 2;
+}
+
+// names and what they're at, in two columns
+typedef struct { char name[64], value[64]; } SideRow;
+static void side_rows(float x, float y, float w, float h, const char * title, const SideRow * r, int n)
+{
+    side_card(x, y, w, h, title);
+    const int per = (n + 1) / 2;
+    const float cw = (w - 28 - 28) / 2, rh = (h - 46) / (per > 0 ? per : 1);
+    gfx_rect(x + w / 2, y + 42, 1, h - 56, RGBA(52, 60, 78, 255));
+    for (int i = 0; i < n; i++) {
+        const float rx = x + 14 + (i / per) * (cw + 28), ry = y + 38 + (i % per) * rh + (rh - 15) / 2;
+        const float vw = font_draw_fit(res.ui, r[i].value, rx + cw, ry, 14, cw * 0.6f, RGBA(236, 239, 246, 255), ALIGN_RIGHT);
+        (void)vw;
+        font_draw_fit(res.ui, r[i].name, rx, ry, 14, cw - fminf(font_width(res.ui, r[i].value, 14), cw * 0.6f) - 8, RGBA(170, 178, 196, 255), ALIGN_LEFT);
+    }
+}
+
+// ONLINE: every way there is to play together, each in turn lit and explained
+static void side_modes(float x, float y, float w, float h)
+{
+    side_card(x, y, w, h, "TEN WAYS TO PLAY TOGETHER");
+    static double from;
+    if (screen_frames < 2 || from > now_s)
+        from = now_s;
+    const int at = (int)((now_s - from) / 4) % PM_COUNT;
+    float cx = x + 14, cy = y + 40;
+    for (int i = 0; i < PM_COUNT; i++) {
+        char up[40];
+        upper(up, sizeof(up), party_name(i));
+        const float iw = font_width(res.display, up, 18.5f) + 18;
+        if (cx + iw > x + w - 12)
+            cx = x + 14, cy += 34;
+        const bool on = i == at;
+        gfx_rect(cx, cy, iw, 28, on ? STC_EDGE : RGBA(56, 63, 80, 255));
+        if (on)
+            grad_across(cx + 1, cy + 1, iw - 2, 26, STC_SEL_L, RGBA(86, 24, 26, 255));
+        else
+            gfx_rect_grad(cx + 1, cy + 1, iw - 2, 26, RGBA(28, 32, 43, 255), RGBA(18, 21, 29, 255));
+        font_draw(res.display, up, cx + 9, cy + 5, 18.5f, on ? WHITE : RGBA(200, 205, 216, 255), ALIGN_LEFT);
+        cx += iw + 7;
+    }
+    const float k = (float)fmin(1, fmod(now_s - from, 4) / 0.3);
+    draw_wrapped(party_how(at), x + 14, cy + 40, 16, w - 28, 2, RGBA(226, 230, 240, (int)(255 * k)));
+}
+
+// YOUR BAND: the four of them, as they'll stand on the stage
+static void side_band(float x, float y, float w, float h, double since)
+{
+    static const char * const roles[4] = {"drummer", "vocalist", "guitarist", "bassist"}, * const what[4] = {"Drums", "Vocals", "Guitar", "Bass"};
+    static const int across[4] = {2, 1, 0, 3};
+    side_card(x, y, w, h, NULL);
+    const float cw = (w - 20) / 4, ppm = (h - 48) / 1.86f, feet = y + h - 40;
+    for (int k = 0; k < 4; k++) {
+        const int r = across[k];
+        const char * pick = cfg.band_pick[r], * who = !pick[0] || !strcmp(pick, "song") ? NULL : pick;
+        const char * name = !strcmp(pick, "custom") ? cfg.rocker_name[r] : who ? res_band_title(who) ? res_band_title(who) : who : "The song's own";
+        for (int i = 0; i < res.band_count && !who; i++)
+            if (strncmp(res.band_names[i], roles[r], strlen(roles[r])) == 0)
+                who = res.band_names[i];
+        const float cx = x + 10 + cw * (k + 0.5f);
+#ifndef __vita__
+        // (loaded one after another, once the choice has rested here: going past it down the list costs nothing)
+        if (since > 0.3 + 0.12 * k)
+            menu_rocker(r, who, band_look(r), cx, feet - 1.02f * ppm, ppm, 0.3f, r == 2 ? 0.25f : r == 3 ? -0.25f : 0);
+#else
+        (void)since, (void)feet, (void)who;
+        font_draw(res.display, what[r], cx, y + h / 2 - 14, 26, RGBA(120, 130, 152, 255), ALIGN_CENTER);
+#endif
+        font_draw_fit(res.ui, name, cx, y + h - 34, 13, cw - 8, WHITE, ALIGN_CENTER);
+        font_draw(res.ui, what[r], cx, y + h - 18, 11, STC_INFO_DIM, ALIGN_CENTER);
+    }
+}
+
+// DOWNLOAD SONGS: how many there are, and the last ones to come in
+static void side_library(float x, float y, float w, float h)
+{
+    static int newest[5], many;
+    static double looked;
+    static long long room = -1;
+    if (screen_frames < 2 || now_s - looked > 3 || looked > now_s) {
+        looked = now_s, many = 0, room = plat_free_bytes();
+        for (int i = 0; i < songs_count(); i++) {
+            int at = many < 5 ? many : 5;
+            while (at > 0 && songs_get(newest[at - 1])->added < songs_get(i)->added)
+                at--;
+            if (at >= 5)
+                continue;
+            many += many < 5;
+            for (int k = many - 1; k > at; k--)
+                newest[k] = newest[k - 1];
+            newest[at] = i;
+        }
+    }
+    const float lw = 128, gap = 18, rx = x + lw + gap, rw = w - lw - gap, cov = fminf((rw - 28 - 4 * 8) / 5, h - 84);
+    char t[64];
+    side_card(x, y, lw, h, "LIBRARY");
+    snprintf(t, sizeof(t), "%d", songs_count());
+    font_draw_shrink(res.display, t, x + lw / 2, y + 48, 58, 0.5f, lw - 20, WHITE, ALIGN_CENTER);
+    font_draw(res.ui, songs_count() == 1 ? "song" : "songs", x + lw / 2, y + 108, 15, STC_INFO, ALIGN_CENTER);
+    if (room >= 0) {
+        snprintf(t, sizeof(t), room >= (1LL << 30) ? "%.0f GB free" : "%.0f MB free", room >= (1LL << 30) ? room / 1073741824.0 : room / 1048576.0);
+        font_draw_fit(res.ui, t, x + lw / 2, y + h - 26, 13, lw - 16, RGBA(170, 178, 196, 255), ALIGN_CENTER);
+    }
+    side_card(rx, y, rw, h, "JUST IN");
+    if (!many)
+        font_draw_fit(res.ui, "Nothing here yet: find some songs", rx + 14, y + 46, 15, rw - 28, RGBA(170, 178, 196, 255), ALIGN_LEFT);
+    for (int k = 0; k < many; k++) {
+        const Song * so = songs_get(newest[k]);
+        if (!so)
+            continue;
+        const float cx = rx + 14 + k * ((rw - 28 - 5 * cov) / 4 + cov), cy = y + 42;
+        Tex * th = thumb_get(so);
+        gfx_rect(cx - 1, cy - 1, cov + 2, cov + 2, RGBA(60, 68, 86, 255));
+        if (th)
+            gfx_sprite(&(Sprite){th, 0, 0, 1, 1, cov, cov}, cx, cy, cov, cov, WHITE);
+        else
+            draw_cover(NULL, cx, cy, cov);
+        draw_wrapped(so->name, cx, cy + cov + 6, 12, cov + 4, 2, RGBA(226, 230, 240, 255));
+        font_draw_fit(res.ui, so->artist, cx, cy + cov + 36, 11, cov + 2, STC_INFO_DIM, ALIGN_LEFT);
+    }
+}
+
+static void side_settings(float x, float y, float w, float h);
+static void side_career(float x, float y, float w, float h);
+
 // The main menu's cards (New): a song's (0 the last played, 1 today's) and who's playing
 static void main_card(int card, float x, float y, float cw, float cards_h)
 {
-    gfx_rect(x - 1, y - 1, cw + 2, cards_h + 2, RGBA(52, 60, 78, 255));
-    gfx_rect_grad(x, y, cw, cards_h, RGBA(24, 28, 38, 250), RGBA(17, 20, 28, 250));
-    gfx_rect(x + 12, y + 14, 3, 14, STC_TICK);
-    font_draw(res.display, card ? "DAILY SONG" : "LAST PLAYED", x + 22, y + 11, 19, RGBA(220, 224, 234, 255), ALIGN_LEFT);
+    side_card(x, y, cw, cards_h, card ? "DAILY SONG" : "LAST PLAYED");
     int si = card ? (songs_count() ? daily_pick() : -1) : (cfg.last_song[0] ? songs_find(cfg.last_song) : -1);
     const Song * cs = si >= 0 ? songs_get(si) : NULL;
     float cov = cards_h - 56, ty = y + 40;
@@ -2405,10 +2669,8 @@ static void main_card(int card, float x, float y, float cw, float cards_h)
         gfx_sprite(&(Sprite){th, 0, 0, 1, 1, cov, cov}, x + 14, ty, cov, cov, WHITE);
     else
         draw_cover(NULL, x + 14, ty, cov);
-    float tx = x + 14 + cov + 12, tw = cw - cov - 40;
-    char nu[128];
-    upper(nu, sizeof(nu), cs->name);
-    font_draw_fit(res.display, nu, tx, ty - 2, 22, tw, WHITE, ALIGN_LEFT);
+    float tx = x + 14 + cov + 12, tw = cw - cov - 38;
+    ty += title_lines(cs->name, tx, ty - 2, 23, tw, WHITE) - 22;       // (what's under it goes down with a title of two lines)
     font_draw_fit(res.ui, cs->artist, tx, ty + 22, 14, tw, STC_INFO_DIM, ALIGN_LEFT);
     const Score * bs = &cs->best[first_part(cs)][cfg.last_diff];
     char line[64];
@@ -2426,8 +2688,7 @@ static void main_card(int card, float x, float y, float cw, float cards_h)
 
 static void main_who(float x, float y, float w, float h)
 {
-    gfx_rect(x - 1, y - 1, w + 2, h + 2, RGBA(52, 60, 78, 255));
-    gfx_rect_grad(x, y, w, h, RGBA(24, 28, 38, 250), RGBA(17, 20, 28, 250));
+    side_card(x, y, w, h, NULL);
     int me = player_current();
     draw_player_face(me, x + 14 + 28, y + 12, 56, true);
     font_draw_fit(res.display, player_name(me), x + 84, y + 10, 28, 200, WHITE, ALIGN_LEFT);
@@ -2814,9 +3075,34 @@ static void main_menu(void)
             }
         }
         // two song cards: the last one played and today's
+        // (and, for what isn't a song: the ways to play together, the band, what's come in, how it's set, how it's gone)
+        thumb_loads = 0;                // (a cover a frame may be read, as in the song list: nothing set it back here, and there never were any)
         const float pc_h = 80, cards_y = c0 + 104, cards_h = c1 - pc_h - pad - cards_y, cw = (rw - pad) / 2;
-        for (int card = 0; card < 2; card++)
-            main_card(card, rx0 + card * (cw + pad), cards_y, cw, cards_h);
+        const int on = open < 0 ? vat : sub_top[open];
+        static int on_was = -1;
+        static double on_t;
+        const int side = on == T_BAND && open >= 0 && menu_index == M_CAREER ? 100 : on;
+        if (side != on_was || screen_frames == 0)
+            on_was = side, on_t = now_s;
+        const float sk = (float)((now_s - on_t) / 0.25);
+        const bool settling = now_s - screen_t > 0.4 && sk < 1;      // (the screen's own coming in has done)
+        if (settling)
+            gfx_enter(16 * (1 - sk) * (1 - sk), 1, 0.2f + 0.8f * sk, true);
+        if (side == T_ONLINE)
+            side_modes(rx0, cards_y, rw, cards_h);
+        else if (side == T_BAND)
+            side_band(rx0, cards_y, rw, cards_h, now_s - on_t);
+        else if (side == T_DOWNLOAD)
+            side_library(rx0, cards_y, rw, cards_h);
+        else if (side == T_SETTINGS)
+            side_settings(rx0, cards_y, rw, cards_h);
+        else if (side == 100)
+            side_career(rx0, cards_y, rw, cards_h);
+        else
+            for (int card = 0; card < 2; card++)
+                main_card(card, rx0 + card * (cw + pad), cards_y, cw, cards_h);
+        if (settling)
+            gfx_enter(0, 1, 1, true);
         main_who(rx0, c1 - pc_h, rw, pc_h);
         {
             char b[200];
@@ -4370,7 +4656,6 @@ static struct {
     Tex * tex;              // NULL: the song has no cover (still remembered, so it isn't looked for again)
     double used;
 } thumbs[THUMBS];
-static int thumb_loads;     // loaded this frame
 
 static Tex * thumb_get(const Song * s)
 {
@@ -7723,8 +8008,7 @@ static void pause_screen(void)
     if (ui_new()) {
         // the song's card: its cover, its name, what's being played, and how it's going
         const float cx = 528, cy = 92, cw = 400, ch = pcy + 70 - 92;
-        gfx_rect(cx - 1, cy - 1, cw + 2, ch + 2, RGBA(52, 60, 78, 255));
-        gfx_rect(cx, cy, cw, ch, RGBA(13, 16, 23, 236));
+        stm_sheet(cx, cy, cw, ch, 0);
         Song * ps = songs_get(sel);
         if (ps && art_for != sel)
             load_art(ps);               // (a song started straight from a test or a setlist: its cover now)
@@ -7974,8 +8258,7 @@ static void results_screen(void)
     menu_back(WHITE);                   // (each style's own ground, as every other menu)
     if (ui_new()) {
         // the menus' frame round the screen (a loose panel sat apart from every other screen)
-        gfx_rect(11, 11, SCREEN_W - 22, SCREEN_H - 54, RGBA(52, 60, 78, 255));
-        gfx_rect(12, 12, SCREEN_W - 24, SCREEN_H - 56, RGBA(13, 16, 23, 226));
+        stm_sheet(12, 12, SCREEN_W - 24, SCREEN_H - 56, 0);
     } else
         panel(40, 30, 880, 470);
     if (result.versus) {
@@ -8962,6 +9245,42 @@ static void option_text(int i, char * name, char * value, size_t n)
     }
     case O_RESET: strcpy(name, "Reset settings"); snprintf(value, n, "%s", opt_reset_armed ? bt_press(" again") : bt_press("")); break;
     }
+}
+
+// SETTINGS on the main menu: the ones that change how it plays, as they are now
+static void side_settings(float x, float y, float w, float h)
+{
+#if defined(__vita__) || defined(__EMSCRIPTEN__)
+    static const int show[6] = {O_SPEED, O_WINDOW, O_ENGINE, O_HUDSTYLE, O_FRAMERATE, O_VENUE};
+#else
+    static const int show[6] = {O_SPEED, O_WINDOW, O_ENGINE, O_HUDSTYLE, O_FPS_CAP, O_VENUE};
+#endif
+    SideRow r[8];
+    int n = 0;
+    for (int i = 0; i < 6; i++) {
+        char name[128] = "", value[256] = "";
+        option_text(show[i], name, value, sizeof(value));
+        snprintf(r[n].name, sizeof(r[n].name), "%.63s", name), snprintf(r[n].value, sizeof(r[n].value), "%.63s", value);
+        n++;
+    }
+    snprintf(r[n].name, sizeof(r[n].name), "Sound offset"), snprintf(r[n++].value, 64, "%+d ms", cfg.offset_ms);
+    snprintf(r[n].name, sizeof(r[n].name), "Picture offset"), snprintf(r[n++].value, 64, "%+d ms", cfg.video_ms);
+    side_rows(x, y, w, h, "HOW IT'S SET", r, n);
+}
+
+// CAREER on the main menu
+static void side_career(float x, float y, float w, float h)
+{
+    SideRow r[8] = {{"Songs finished", ""}, {"Full combos", ""}, {"Notes hit", ""}, {"Accuracy", ""}, {"Best streak", ""}, {"Best score", ""}, {"Time on stage", ""}, {"Battles won", ""}};
+    snprintf(r[0].value, 64, "%d", career.finished);
+    snprintf(r[1].value, 64, "%d", career.full_combos);
+    snprintf(r[2].value, 64, "%s", commas(career.notes_hit));
+    snprintf(r[3].value, 64, "%.1f%%", career.notes_total ? career.notes_hit * 100.0 / career.notes_total : 0.0);
+    snprintf(r[4].value, 64, "%s", commas(career.best_streak));
+    snprintf(r[5].value, 64, "%s", commas(career.best_score));
+    snprintf(r[6].value, 64, "%lld h %02lld min", career.seconds / 3600, career.seconds / 60 % 60);
+    snprintf(r[7].value, 64, "%d of %d", career.battles_won, career.battles_won + career.battles_lost);
+    side_rows(x, y, w, h, "YOUR CAREER", r, 8);
 }
 
 static int clampi(int v, int lo, int hi)
@@ -11197,6 +11516,7 @@ static void news_screen(void)
         go(S_TITLE);
 #endif
     static const char * const lines[] = {
+        "The menus come alive: the stage's lights swing behind them, and the main menu shows your band, your newest songs and all ten ways to play together.",
         "The HUD answers back: the dial flares as your multiplier goes up, the crowd's meter beats red when you're losing them, and Star Power shines when it's ready.",
         "Arcade makes more sense: what sounds the same is on the same key, drums keep their side, and riffs come back the way you learnt them.",
         "The stages are lit like World Tour's: every lamp of the show lights the walls, the floor and the band from where it hangs, and the rest is dark.",

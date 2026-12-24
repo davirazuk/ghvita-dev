@@ -984,8 +984,7 @@ static void rogue_screen(void)
     // (the frame round the screen as banner()'s; what's in it starts under the header's hairline at 80)
     const float PX = 16, PY = 32, PW = SCREEN_W - 32, PH = 469;
     if (cfg.ui_style == 2) {
-        gfx_rect(11, 11, SCREEN_W - 22, SCREEN_H - 54, RGBA(52, 60, 78, 255));
-        gfx_rect(12, 12, SCREEN_W - 24, SCREEN_H - 56, RGBA(13, 16, 23, 226));
+        stm_sheet(12, 12, SCREEN_W - 24, SCREEN_H - 56, 0);
     } else
         panel(20, 80, SCREEN_W - 40, 418);
     if (run.view == 2 || run.view == 4) {
