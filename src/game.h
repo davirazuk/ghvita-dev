@@ -41,19 +41,15 @@ typedef struct {
         char name[24];
         bool me;                    // this device's first player
         int player, place;          // whose it is (0 the first), 1 for the winner (level ones share it)
-        long score, points;         // the mode's points (Streakers, Perfectionist, Do or Die)
-        int lives, part, diff, pct, streak;
+        long score;
+        int part, diff, pct, streak;
     } places[4];
 } Result;
 
 // the ways of playing with others, online and on one device
-enum { PM_VERSUS, PM_BATTLE, PM_COOP, PM_FACEOFF, PM_PRO, PM_STREAK, PM_PERFECT, PM_DIE, PM_ELIM, PM_MOMENTUM, PM_COUNT };
+enum { PM_VERSUS, PM_BATTLE, PM_COOP, PM_COUNT };
 const char * party_name(int mode);
 const char * party_how(int mode);       // its rules, a line or two
-// after game_start and every other player (game_duo_start / game_duo_add, game_net_join): order[w] each one's place in the turns, the same on
-// every device (NULL: as they sit). False: a plain race (a mode of the first three; a singer among them)
-bool game_party_start(int mode, const int * order);
-void game_party_stop(void);
 void game_places(Result * r);           // who came where, into the result (it can be asked again as the last scores come in)
 
 enum { GAME_PLAYING, GAME_DONE, GAME_FAILED, GAME_PAUSE };
@@ -114,6 +110,7 @@ void game_versus_out(bool out);         // co-op with another device: the other 
 // playing together: song time 0 at this moment (this device's clock, plat_now_us's seconds): the song's put there now,
 // and kept there (a device that loaded slower, or stalled, catches up). 0: off
 void game_sync(double zero);
+void game_sync_shift(double by);        // that moment, moved a little (the other device's clock is known better as they play)
 // Two playing on this device, a controller each: after game_start (the first player's), the second's part and
 // difficulty; mode 0 versus (a race of scores), 2 co-op (a band: one Rock meter, one Star Power bar). false: it can't
 // (vocals are the first player's: the mic's one). Their highway's beside the first's; game_duo_pad each frame

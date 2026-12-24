@@ -204,7 +204,9 @@ struct Band3D {
     // and the tip of the stick in it from the wrist, along those (kit_ok: 1 found, -1 not, 0 not looked yet)
     float kit_ax[2][3][3], kit_tip[2][3];
     int kit_ok;
-    bool cymbals;               // his cymbals are bones of their own, 129 to 132, and the bass drum's front skin 133 (kit_cymbals)
+    bool cymbals;               // his cymbals are bones of their own, 129 to 132, the bass drum's front skin 133, its pedal's plate 134 and beater 135 (kit_cymbals)
+    int kick_ok;                // his right leg's joints found (kick_foot): 1, -1 none
+    float kick_j[3][3], kick_ball[3], kick_ref[12];     // hip, knee, ankle; the ball of the foot; the foot as it rests on the pedal
     // the spine's joints, each bone's on the one below (2-4), the neck's (5) and the head's (6), the same way (unsquash)
     float head_j[5][3];
     int head_ok;
@@ -1316,6 +1318,11 @@ static int kit_cymbals(B3Mesh * mesh)
         for (int k = 0; k < mesh->parts[i].vc; k++) {
             B3Vert * v = &mesh->parts[i].v[k];
             // (the bass drum's front skin: flat, five centimetres in from its hoop)
+            // (the pedal under his right foot, and what it swings at the drum)
+            if (v->j[0] == 128 && v->p[0] > -0.10f && v->p[0] < 0.04f && v->p[1] > 0.008f && v->p[1] < 0.085f && v->p[2] > -0.68f && v->p[2] < -0.47f)
+                v->j[0] = 134;
+            else if (v->j[0] == 128 && fabsf(v->p[0] + 0.036f) < 0.016f && v->p[1] > 0.1685f && v->p[1] < 0.26f && v->p[2] > -0.702f && v->p[2] < -0.60f)
+                v->j[0] = 135;
             if (v->j[0] == 128 && fabsf(v->p[2] + 1.11f) < 0.012f && (v->p[0] + 0.035f) * (v->p[0] + 0.035f) + (v->p[1] - 0.325f) * (v->p[1] - 0.325f) < 0.33f * 0.33f)
                 v->j[0] = 133;
             for (int c = 0; c < 4 && v->j[0] == 128; c++) {
@@ -6062,6 +6069,14 @@ static void cymbals_swing(const Band3DDraw * d, float (*M)[12])
     }
     memcpy(M[133], M[128], sizeof(M[0]));
     M[133][11] -= 0.014f * d->thump;
+    // the pedal goes down under the foot, and the beater over onto the drum with it
+    const float press = d->sticks * (1 - fminf(1, d->kick / 0.35f));
+    static const float hinge[2][3] = {{0, 0.024f, -0.475f}, {0, 0.160f, -0.700f}}, far_[2] = {-0.20f, -0.83f};
+    for (int k = 0; k < 2; k++) {
+        const float cs = cosf(far_[k] * press), sn = sinf(far_[k] * press), R[9] = {1, 0, 0, 0, cs, -sn, 0, sn, cs};
+        memcpy(M[134 + k], M[128], sizeof(M[0]));
+        arm_move(M[134 + k], R, hinge[k], hinge[k]);
+    }
 }
 
 // a drummer's hands and the sticks in them, from the model: the fingers' roots, the thumb, and the stick, which every frame holds the same way
@@ -6667,6 +6682,116 @@ static void drum_sticks(Band3D * m, const Band3DDraw * d, float (*M)[12])
         }
 #endif
     }
+}
+
+// His right leg, from the model: the hip, the knee, the ankle and the ball of the foot, and the foot as it rests on the pedal - of all his loops' frames, the one
+// with the ball of it nearest the plate and the rest of it where it usually is
+static void kick_foot(Band3D * m)
+{
+    enum { THIGH = 18, FOOT = 20, TOES = 26 };
+    m->kick_ok = -1;
+    if (m->nbones != 129 || !m->mats || m->nframes < 8)
+        return;
+    float (*j)[3] = m->kick_j;
+    // (hinges, the ankle and the toes: anywhere along their axis fits, so there where the skin has them - the points one side and the other share, or with none
+    // shared, a boot's, by the middle of the foot. One that never bends in any loop is wherever it's put)
+    if (!m->bcen_ok)
+        bcen_init(m);
+    float skin[2][3];
+    static const float by[2][3] = {{0, 0.04f, 0.045f}, {0, -0.012f, 0.03f}};
+    for (int k = 0; k < 2; k++)
+        if (!mesh_wrist(m, k ? FOOT : THIGH + 1, k ? TOES : FOOT, skin[k]))
+            for (int c = 0; c < 3; c++)
+                skin[k][c] = m->bcen[k ? TOES : FOOT][c] + by[k][c];
+    float e0 = joint_between(m, THIGH, 1, j[0], NULL), e2 = joint_between(m, THIGH + 1, FOOT, j[2], skin[0]), e3 = joint_between(m, FOOT, TOES, m->kick_ball, skin[1]);
+#ifndef __vita__
+    if (getenv("GHV_ARMLOG"))
+        fprintf(stderr, "legmiss %s hip %.4f ankle %.4f ball %.4f, by the skin %.3f %.3f %.3f and %.3f %.3f %.3f\n", m->name, e0, e2, e3, skin[0][0], skin[0][1], skin[0][2], skin[1][0],
+                skin[1][1], skin[1][2]);
+#endif
+    if (e2 > 1e8f)
+        memcpy(j[2], skin[0], sizeof(skin[0])), e2 = 0;
+    if (e3 > 1e8f)
+        memcpy(m->kick_ball, skin[1], sizeof(skin[1])), e3 = 0;
+    if (e0 > 0.02f || e2 > 0.02f || e3 > 0.02f)
+        return;
+    const float mid[3] = {(j[0][0] + j[2][0]) / 2, (j[0][1] + j[2][1]) / 2, (j[0][2] + j[2][2]) / 2};
+    if (joint_between(m, THIGH, THIGH + 1, j[1], mid) > 0.02f)
+        return;
+    float a[3], b[3], ma[3] = {0}, mb[3] = {0}, best = 1e9f;
+    for (int pass = 0; pass < 2; pass++)
+        for (int f = 0; f < m->nframes; f++) {
+            const float * F = m->mats + ((size_t)f * m->nbones + FOOT) * 12;
+            xf(F, j[2], a), xf(F, m->kick_ball, b);
+            if (!pass) {
+                for (int c = 0; c < 3; c++)
+                    ma[c] += a[c] / m->nframes, mb[c] += b[c] / m->nframes;
+                continue;
+            }
+            const float off = 2 * fabsf(b[1] - 0.074f) + fabsf(a[1] - ma[1]) + fabsf(b[0] - mb[0]) + fabsf(b[2] - mb[2]) + fabsf(a[0] - ma[0]) + fabsf(a[2] - ma[2]);
+            if (off < best)
+                best = off, memcpy(m->kick_ref, F, sizeof(m->kick_ref));
+        }
+    m->kick_ok = best < 0.4f ? 1 : -1;
+#ifndef __vita__
+    if (getenv("GHV_ARMLOG"))
+        fprintf(stderr, "legjoints %s ok%d hip %.3f %.3f %.3f knee %.3f %.3f %.3f ankle %.3f %.3f %.3f ball %.3f %.3f %.3f best %.3f\n", m->name, m->kick_ok, j[0][0], j[0][1], j[0][2], j[1][0],
+                j[1][1], j[1][2], j[2][0], j[2][1], j[2][2], m->kick_ball[0], m->kick_ball[1], m->kick_ball[2], best);
+#endif
+}
+
+// his foot on the bass drum's pedal, by the song's kicks (d->kick): World Tour's loops have it there, going up and down to a time of their own
+static void drum_kick(Band3D * m, const Band3DDraw * d, float (*M)[12])
+{
+    enum { THIGH = 18, FOOT = 20, TOES = 26, HELPER = 32 };          // (the helper: the thigh's own, moves with it)
+    if (!m->kick_ok)
+        kick_foot(m);
+    if (m->kick_ok < 0)
+        return;
+    const float L = d->kick < 0 ? 0 : d->kick > 1 ? 1 : d->kick, up = (L - 0.35f) / 0.65f, down = 1 - L / 0.35f;
+    const float ball = L < 0.35f ? -0.022f * down : 0.028f * up, heel = L < 0.35f ? -0.026f * down : 0.075f * up;
+    float A[3], B[3], to[3], v0[3], v1[3], ax[3], H[12], mix[12], knee[3], D[12], was[12];
+    xf(m->kick_ref, m->kick_j[2], A), xf(m->kick_ref, m->kick_ball, B);
+    for (int c = 0; c < 3; c++)
+        v0[c] = B[c] - A[c], to[c] = A[c] + (c == 1 ? heel : 0);
+    const float ll = dot3(v0, v0), flat = sqrtf(v0[0] * v0[0] + v0[2] * v0[2]) + 1e-6f, y = v0[1] + ball - heel, k = sqrtf(fmaxf(ll - y * y, 1e-6f)) / flat;
+    v1[0] = v0[0] * k, v1[1] = y, v1[2] = v0[2] * k;
+    cross3(v0, v1, ax);
+    const float sn = unit3(ax) / fmaxf(ll, 1e-6f), cs = dot3(v0, v1) / fmaxf(ll, 1e-6f), o = 1 - cs;
+    const float T[9] = {cs + ax[0] * ax[0] * o, ax[0] * ax[1] * o - ax[2] * sn, ax[0] * ax[2] * o + ax[1] * sn, ax[1] * ax[0] * o + ax[2] * sn, cs + ax[1] * ax[1] * o,
+                        ax[1] * ax[2] * o - ax[0] * sn, ax[2] * ax[0] * o - ax[1] * sn, ax[2] * ax[1] * o + ax[0] * sn, cs + ax[2] * ax[2] * o};
+    memcpy(H, m->kick_ref, sizeof(H));
+    arm_move(H, T, A, to);
+    if (d->sticks < 1) {
+        hand_between(M[FOOT], H, m->kick_j[2], d->sticks, mix);
+        memcpy(H, mix, sizeof(H));
+    }
+    ArmIK ik;
+    float thigh[12];
+    memcpy(thigh, M[THIGH], sizeof(thigh));
+    xf(M[THIGH + 1], m->kick_j[1], knee);
+    if (!mat_carry(H, M[FOOT], D) || !arm_ik((const float (*)[3])m->kick_j, M[THIGH], M[THIGH + 1], H, thigh, &ik, knee))
+        return;
+    arm_ik_move(M[THIGH], &ik, 0);
+    arm_ik_move(M[HELPER], &ik, 0);
+    arm_ik_move(M[THIGH + 1], &ik, 1);
+    for (int i = 0; i < 2; i++) {
+        const int b = i ? TOES : FOOT;
+        memcpy(was, M[b], sizeof(was));
+        mat_mul34(D, was, M[b]);
+        arm_ik_move(M[b], &ik, 2);
+    }
+#ifndef __vita__
+    static int log = -1;
+    if (log < 0)
+        log = getenv("GHV_KICKLOG") != NULL;
+    if (log) {
+        xf(M[FOOT], m->kick_j[2], A), xf(M[FOOT], m->kick_ball, B), xf(M[THIGH], m->kick_j[1], knee), xf(M[THIGH + 1], m->kick_j[1], v0), xf(M[THIGH + 1], m->kick_j[2], v1);
+        fprintf(stderr, "kick %s t%.4f lift %.2f w %.2f ankle %.3f %.3f %.3f ball %.3f %.3f %.3f knee %.3f %.3f %.3f apart %.4f %.4f\n", m->name, d->stamp, L, d->sticks, A[0], A[1], A[2], B[0], B[1], B[2],
+                knee[0], knee[1], knee[2], sqrtf((knee[0] - v0[0]) * (knee[0] - v0[0]) + (knee[1] - v0[1]) * (knee[1] - v0[1]) + (knee[2] - v0[2]) * (knee[2] - v0[2])),
+                sqrtf((A[0] - v1[0]) * (A[0] - v1[0]) + (A[1] - v1[1]) * (A[1] - v1[1]) + (A[2] - v1[2]) * (A[2] - v1[2])));
+    }
+#endif
 }
 
 static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch * sc)
@@ -8026,8 +8151,10 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
                 }
             }
     }
-    if (d->sticks > 0)
+    if (d->sticks > 0) {
         drum_sticks(m, d, M);
+        drum_kick(m, d, M);
+    }
     if (m->cymbals)
         cymbals_swing(d, M);
     if (m->nfing == 15 && m->lbones > 0 && (hd->ga >= 0 || hd->fingers) && !nolayer && fret_fits(m))
@@ -8207,7 +8334,7 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
     }
     if (!nosimd && !(fl && !fl_bones)) {
         V4 (*T)[4] = sc->T;
-        for (int b = 0; b < m->nbones + (m->cymbals ? 5 : 0) && b < 256; b++)
+        for (int b = 0; b < m->nbones + (m->cymbals ? 7 : 0) && b < 256; b++)
             for (int k = 0; k < 4; k++)
                 T[b][k] = (V4){M[b][k], M[b][4 + k], M[b][8 + k], 0};
         if (legs && !chk) {

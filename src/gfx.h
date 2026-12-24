@@ -101,6 +101,15 @@ void gfx_target_end(Tex * t);
 void gfx_target_done(Tex * t);           // it won't be drawn into again (a picture made once)
 bool gfx_keep(void);                    // the screen as drawn so far, kept (a PC), and put back in a later frame
 bool gfx_show_kept(void);
+// Graphics' 75% or 50%: what's drawn so far stretched over the window, and the rest of the frame at the window's own size (from_kept: gfx_keep's picture
+// goes under it). gfx_sharp_fits: whether the card has the time - have, a frame's (ms); stage, what's drawn small either way - by its own clock, where
+// gfx_clock's 1 is the part it's about
+bool gfx_sharp(bool from_kept);
+typedef struct {
+    bool on;
+    int n;
+} GfxSharp;
+bool gfx_sharp_fits(GfxSharp * s, float have, float stage);
 Tex * gfx_snapshot(int w);              // the window as drawn so far, w texels across, soft: a new picture (NULL: it can't be read here, as on the Vita)
 void gfx_clock(int what);               // a PC's graphics card timed: from here on it's the stage (0), the rest of the picture (1), or the frame's done (-1)
 float gfx_clock_ms(int what);           // how long it's been taking over either, in milliseconds (-1: it can't say)

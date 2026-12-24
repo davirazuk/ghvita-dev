@@ -45,7 +45,6 @@ void mp_load_took(double s);            // how long this device took to load the
 // score; out of the meter plays on while the other has some). The host chooses
 void mp_set_mode(int mode);
 int mp_mode(void);
-int mp_modes(void);                     // how many of them everybody here can play
 void mp_send_attack(int a);
 int mp_attack_in(void);                 // an attack from them (-1 none)
 bool mp_am_ready(void);
@@ -56,6 +55,7 @@ double mp_start_at(void);
 void mp_started(void);                  // the song's begun here (the start time is used up)
 bool mp_handshake(void);                // every device here waits for the others to load (all of them build 1080 or later)
 void mp_loaded(void);                   // this one has the song loaded: tell the host
+double mp_clock_off(void);              // how far the host's clock is ahead of this one's, as known now (0 on the host)
 double mp_go_at(void);                  // the host's GO (0: not yet) - the song's run-up starts then, on every device
 bool mp_waiting(void);                  // loaded, waiting for the others
 void mp_send_chat(const char * text);   // lobby text (UTF-8, fixed 95-byte packet)

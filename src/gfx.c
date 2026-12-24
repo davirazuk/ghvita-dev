@@ -2376,6 +2376,107 @@ float gfx_clock_ms(int what)
 #endif
 }
 
+#if !defined(__vita__) && !defined(GHV_ES) && !defined(__EMSCRIPTEN__)
+// a picture w x h of tw x th over the whole window
+static void whole_window(GLuint id, int w, int h, int tw, int th, int fw, int fh)
+{
+    glViewport(0, 0, fw, fh);
+    glMatrixMode(GL_PROJECTION);
+    glLoadIdentity();
+    glMatrixMode(GL_MODELVIEW);
+    glLoadIdentity();
+    gfx_blend(BLEND_ALPHA);
+    Tex t = {0};
+    t.id = id, t.w = tw, t.h = th;
+    gfx_tex(&t);
+    const float u = (float)w / tw, v = (float)h / th;
+    const float q[4][3] = {{-1, 1, 0}, {1, 1, 0}, {1, -1, 0}, {-1, -1, 0}}, uv[4][2] = {{0, v}, {u, v}, {u, 0}, {0, 0}};
+    const uint32_t c[4] = {0xffffffffu, 0xffffffffu, 0xffffffffu, 0xffffffffu};
+    gfx_quad(q, uv, c);
+    gfx_flush();
+    current_tex = NULL;
+}
+#endif
+
+// What's drawn so far - the stage, at Graphics' 75% or 50% - stretched over the window now, and the rest of the frame at the window's own size: the
+// highway and the HUD sharp over it. (All of it was drawn small and stretched at the end: with the user's half, "top left hud is still ugly as heel".) from_kept:
+// it's the picture gfx_keep has that goes under them. False: nothing to stretch, or it can't be here
+bool gfx_sharp(bool from_kept)
+{
+#if !defined(__vita__) && !defined(GHV_ES) && !defined(__EMSCRIPTEN__)
+    static GLuint tex;
+    static int tw, th;
+    static bool no;
+    int x, y, w, h, fw, fh, ps[4];
+    if (no || tgt_on || plat_render_scale() >= 0.99f || plat_pass_scissor(ps))
+        return false;
+    pic_view(&x, &y, &w, &h, &fw, &fh);
+    if (fw < 1 || fh < 1 || (from_kept && (kept_no || kept_w != fw || kept_h != fh)))
+        return false;
+    gfx_flush();
+    const int sw = fw, sh = fh;
+    if (from_kept) {
+        glBindTexture(GL_TEXTURE_2D, kept_tex);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    } else {
+        glGetError();
+        if (!tex)
+            glGenTextures(1, &tex);
+        glBindTexture(GL_TEXTURE_2D, tex);
+        if (tw != sw || th != sh) {
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB, sw, sh, 0, GL_RGB, GL_UNSIGNED_BYTE, NULL);
+            tw = sw, th = sh;
+        }
+        glDisable(GL_SCISSOR_TEST);
+        glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, 0, sw, sh);
+        if (glGetError() != GL_NO_ERROR) {
+            no = true, tw = th = 0;     // (stretched at the end, as ever)
+            current_tex = NULL;
+            return false;
+        }
+    }
+    current_tex = NULL;
+    plat_render_whole(true);
+    pic_view(&x, &y, &w, &h, &fw, &fh);
+    whole_window(from_kept ? kept_tex : tex, sw, sh, sw, sh, fw, fh);
+    gfx_2d();
+    return true;
+#else
+    (void)from_kept;
+    return false;
+#endif
+}
+
+bool gfx_sharp_fits(GfxSharp * s, float have, float stage)
+{
+#if !defined(__vita__) && !defined(GHV_ES) && !defined(__EMSCRIPTEN__)
+    const float rs = plat_render_scale(), rest = gfx_clock_ms(1);
+    static int never = -1;
+    if (never < 0)
+        never = getenv("GHV_NOSHARP") ? 1 : getenv("GHV_SHARP") ? 2 : 0;    // tests: all of it small, as before; whatever the clock says
+    if (never == 2)
+        return s->on = rs < 0.99f;
+    if (never || rs >= 0.99f || rest < 0 || stage < 0)
+        return s->on = false;               // (a card without a clock: an old one)
+    s->n++;
+    const bool was = s->on;
+    if (was && s->n > 90 && stage + rest > have * 0.85f)
+        s->on = false, s->n = -5000;        // (it was too much after all: not again for a while)
+    else if (!was && s->n > 45 && stage + rest / (rs * rs) < have * 0.6f)
+        s->on = true, s->n = 0;
+    if (was != s->on)
+        plat_log("gfx: over the %d%% stage, the rest at %s: %.2f + %.2f ms of the card's, of %.2f", (int)(rs * 100 + 0.5f), s->on ? "the window's own size" : "that too", stage, rest, have);
+    return s->on;
+#else
+    (void)s, (void)have, (void)stage;
+    return false;
+#endif
+}
+
 // (gfx_begin and gfx_over first, as for a frame drawn whole)
 bool gfx_show_kept(void)
 {
@@ -2385,20 +2486,7 @@ bool gfx_show_kept(void)
     if (kept_no || !kept_w || kept_w != fw || kept_h != fh || tgt_on || plat_pass_scissor(ps))
         return false;
     gfx_flush();
-    glViewport(0, 0, fw, fh);
-    glMatrixMode(GL_PROJECTION);
-    glLoadIdentity();
-    glMatrixMode(GL_MODELVIEW);
-    glLoadIdentity();
-    gfx_blend(BLEND_ALPHA);
-    Tex t = {0};
-    t.id = kept_tex, t.w = fw, t.h = fh;
-    gfx_tex(&t);
-    const float q[4][3] = {{-1, 1, 0}, {1, 1, 0}, {1, -1, 0}, {-1, -1, 0}}, uv[4][2] = {{0, 1}, {1, 1}, {1, 0}, {0, 0}};
-    const uint32_t c[4] = {0xffffffffu, 0xffffffffu, 0xffffffffu, 0xffffffffu};
-    gfx_quad(q, uv, c);
-    gfx_flush();
-    current_tex = NULL;
+    whole_window(kept_tex, fw, fh, fw, fh, fw, fh);
     gfx_2d();
     return true;
 #else

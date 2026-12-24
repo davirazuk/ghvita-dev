@@ -99,6 +99,7 @@ typedef struct {
     Band3DStick stick[2];       // the drummer's: his left, his right
     float sticks;               // how much of his arms is those (0: the pose's own)
     float cymbal[4];            // his cymbals still swinging from a stroke, their edge on his side down this far (radians): the hi-hat, the ride, the right crash, the left
+    float kick;                 // his foot over the bass drum's pedal: 0 down on it, 0.35 at rest, 1 drawn up for the next
     float thump;                // and his bass drum's front skin, just struck (0..1)
     double stamp;               // band3d_draw's own: when this was asked for (seconds)
     const float * live;         // a pose made this frame (band3d_live): the frame BAND3D_LIVE

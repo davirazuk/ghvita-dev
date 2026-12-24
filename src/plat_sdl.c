@@ -2308,7 +2308,9 @@ void plat_skip_frame(void)
 
 // Resolution (Options > Graphics): the picture drawn at 75% or 50% of its size in the window's corner, then stretched
 // over its place as the frame is shown - a quarter of the pixels to fill at half, for old or built-in graphics (the
-// user: "i want this running on pentiums"). A PC's landscape window only
+// user: "i want this running on pentiums"). A PC's landscape window only. (In a song the stretch comes as the stage is
+// done, and the highway and the HUD go over it at the window's own size, on a card that has the time: gfx_sharp)
+static bool stretched;
 float plat_render_scale(void)
 {
 #if defined(GHV_ES) || defined(__EMSCRIPTEN__)
@@ -2318,10 +2320,16 @@ float plat_render_scale(void)
     if (env == -2)
         env = getenv("GHV_RSCALE") ? atoi(getenv("GHV_RSCALE")) : -1;     // tests: a scale in %
     int pc = env > 0 ? env : cfg.render_scale;
-    if (pc >= 100 || pc < 25 || win_h > win_w)
+    if (pc >= 100 || pc < 25 || win_h > win_w || stretched)
         return 1;
     return pc / 100.0f;
 #endif
+}
+
+// the rest of this frame is the window's own size (what was drawn smaller has been stretched over it)
+void plat_render_whole(bool on)
+{
+    stretched = on;
 }
 
 #ifndef GL_CLAMP_TO_EDGE
@@ -2422,6 +2430,7 @@ static void swap_and_wait(void)
     dl_pump();                  // the song search and its downloads, where there are no worker threads
 #endif
     upscale_frame();
+    stretched = false;
     if (pending_shot[0]) {
         if (getenv("GHV_HANDLOG"))
             fprintf(stderr, "shot %s\n", pending_shot);

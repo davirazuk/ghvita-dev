@@ -59,6 +59,7 @@ bool p2p_relayed(void);                            // connected through the rela
 // more than two players: a host takes up to `guests` (1-3) guests, each on a link (0..P2P_LINKS-1); the calls above
 // talk to link 0. A guest has link 0 only. A link's id stays the same while it's connected (the players told apart by it)
 void p2p_set_max(int guests);
+void p2p_set_busy(bool on);             // a song's on: nobody else is looked for
 bool p2p_link_on(int i);
 uint32_t p2p_link_id(int i);               // 0: none
 int p2p_link_caps(int i);                  // its build's P2P_CAPS (0: an older one: two players only)

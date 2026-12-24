@@ -10,7 +10,7 @@ typedef struct {
     double t;                   // the song's time that frame (G.t)
     uint8_t held, pressed;      // lanes (bits as game.c's), after the touch screen, lefty and the bot
     uint8_t flags;              // RF_*
-    uint8_t pad_;
+    uint8_t seq;                // (played together: the frames' numbers, 1..255 and round, to know when one's been lost. 0 in a replay)
     float bar, dw;              // the whammy's depth and how much it moved
     float pitch, level;         // what the microphone heard (MIDI, -1 nothing; loudness), when singing
 } RFrame;

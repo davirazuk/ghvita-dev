@@ -3402,7 +3402,24 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
 - [x] 13. "i still dont understand the same as the notes fps stage thingy" / "just get rid of it and make it the best one" (2026-12-23): the setting's gone. stage_every() in game.c puts the
       stage in every frame while gfx_clock (the card's own timer) and plat_frame_busy say a quarter of a frame is to spare, and steps back before a frame's lost. GHV_STAGELOG=1.
 - [ ] 14. "also improve the mneu", "make everyything goood ... animations shading menus hud ... effects and lightning ... hihgway hud all", "camera too yaay, also optimizing and bug
-      hunting" (2026-12-23), "no makinworse". Menus: the layout of the new style is theirs (no rocker in the main menu's middle): only what's in it and behind it gets better.
+      hunting", "oh and crowd too i guess" (2026-12-23), "no makinworse". Menus: the layout of the new style is theirs (no rocker in the main menu's middle): only what's in it and
+      behind it gets better. Done: menus, results, lightning, the drummer's angles, cymbals.
+- [x] 15. "also issue with the hand close ups causeit dont properly follows the guitarist movement" (2026-12-23): band3d_guitar, own_aim (the lens rides on the instrument). Measured by the
+      kit's follow.sh / follow.py.
+- [ ] 16. "improve the meters on hud like the rail shi and yea all the other shitoo and shi and look at more world tour recordings and shi also better animations and effects too without
+      lowering fps", "and the drummer foot too" (2026-12-23). Meters: st_housing (measured on their own Stage Tour recording, ~/Videos/stagetour-rec); GHV_FLATMETER=1 as before.
+      Foot: drum_kick / kit_foot (GHV_KICKLOG=1, the kit's kick.sh). Air: cine_air. Real World Tour to compare with: the scratch wt/kill.mp4 is The Kill in the castle from 56.82 s on
+      (found by its streak counter); the kit's same.sh films ours at the same sixteen moments, air.py counts the coloured light in both.
+      In the same batch: "oh and aniimations when idle and end of songs pretty fuckd", "and make sure animations dont fuck on arcade" (everyone plays their OWN part of the chart in Arcade: member_me
+      follows whose notes they are, band_part never G.part there), "top left hud is still ugly as heel" (they play at 2560x1600 with Graphics at 50%: the highway and the HUD were drawn half size too).
+- [ ] 17. THEN RELEASE, "oh and when you finish get everythin in the sd2vita" (2026-12-23: the card they plug in here, /run/media/<user>/VITASD - they asked, so writing the game to it is fine now), then
+      "singer animation after before the new picture mode" (2026-12-23).
+- [ ] 18. THEN "after you do and release all, bring back the og picture mode but better and yea arcade mode whoooohooo" (2026-12-23): the first look of the game - the venue a picture, the
+      band drawn on it (cfg.band_pictures, cfg.backdrop, res_venue_shot, res_band_sheet are what's left of it) - as a choice again, and better than it was.
+- [ ] 20. (goes first, with 16) "remove esses modo novo que se fez , eles sao uma merda" (2026-12-24, after I had listed the ten online modes): the seven party modes go, Versus, Battle and Co-op stay.
+      NEVER bring them back. "arruma as highway que fica esticadaca no online", "a do outro player trava as vezes", "melhore a sincronizacao dos dois players".
+- [ ] 21. "revise todos os pedais do tour e faz mais coisa tbm dps" (2026-12-24): every pedal of the Tour looked at: does it do what it says, is it worth picking.
+- [ ] 19. "also does the ggaame have online arcade and tour?" (2026-12-23): it hasn't (both are for one player at one device). Told them so and that both are coming after the release.
 - WORLD TOUR'S LIGHT (items 8 and 10), done 2026-12-23. What was wrong: the painted light of a venue was always on in full, whatever the show's lamps did.
       - lightshow.c: Light.of (light_groups.inc: LS_ROOM, LS_BAND, LS_DRUMMER.., LS_CROWD, LS_THING, by the name's checksum; tools/light_groups.py makes it from a dump of the zones'
         "lfx" node arrays: class LevelLight, lightgroup, type, vertexlight), ls_cone (hotspot and field), ls_on (what reaches a member, by where it comes from), ls_ambient_of,

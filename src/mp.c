@@ -41,7 +41,7 @@ enum { MT_LOBBY = 10, MT_PICK, MT_READY, MT_START, MT_STATE, MT_OVER, MT_MODE, M
 #define FR_BYTES 16
 #define FR_OUT 600
 #define FR_IN 4096
-#define FR_RECENT 12            // frames each quick message carries (0.2 s at 60: a lost one is in the next ones)
+#define FR_RECENT 18            // frames each quick message carries (0.3 s of them: a lost one is in the next ones)
 static struct {
     RFrame out[FR_OUT];
     int out_n;
@@ -512,6 +512,13 @@ static void song_in(int type, const uint8_t * b, int n)
 // ------------------------------------------------------------------------------------------------------ the lobby
 static void frames_unpack(const uint8_t * b, int n, int p)
 {
+#ifndef __vita__
+    if (getenv("GHV_NETLOG") && n >= FR_BYTES) {        // tests: each message of frames as it comes
+        double t0, t1;
+        memcpy(&t0, b, 8), memcpy(&t1, b + (n / FR_BYTES - 1) * FR_BYTES, 8);
+        fprintf(stderr, "netmsg %.4f frames %d from %.4f to %.4f\n", plat_now_us() / 1e6, n / FR_BYTES, t0, t1);
+    }
+#endif
     for (int i = 0; i + FR_BYTES <= n; i += FR_BYTES) {
         RFrame f;
         memset(&f, 0, sizeof(f));
@@ -522,6 +529,7 @@ static void frames_unpack(const uint8_t * b, int n, int p)
         f.bar = b[i + 11] / 100.0f;
         f.dw = b[i + 12] / 255.0f;
         f.level = b[i + 13] / 255.0f;
+        f.seq = b[i + 14];
         f.pitch = -1;
         if (p < 0) {
             if (F.in_n < FR_IN)
@@ -825,7 +833,8 @@ static void frame_pack(const RFrame * f, uint8_t * o)
     o[11] = (uint8_t)(bar * 100 + 0.5f);
     o[12] = (uint8_t)(dw * 255 + 0.5f);
     o[13] = (uint8_t)(sp * 255 + 0.5f);
-    o[14] = o[15] = 0;
+    o[14] = f->seq;             // (0 from an older build)
+    o[15] = 0;
 }
 
 bool mp_fast(void)
@@ -1130,6 +1139,7 @@ void mp_poll(void)
     if (!p2p_is_open())
         return;
     p2p_set_songs(songs_count());
+    p2p_set_busy(M.start_at != 0);      // (from the start agreed to the song's end)
     p2p_poll();
     int st = p2p_state();
     if (st != M.was) {
@@ -1138,7 +1148,7 @@ void mp_poll(void)
         if (st == P2P_CONNECTED) {
             M.my_part = M.my_part < 0 ? 0 : M.my_part;
             M.their_caps = 0;
-            uint8_t caps = 4;           // 1: frames the quick way; 2: more than two players (the roster); 3: the load handshake; 4: the party's modes
+            uint8_t caps = 3;           // 1: frames the quick way; 2: more than two players (the roster); 3: the load handshake (4 was seven more modes: gone)
 #if !defined(__vita__) && !defined(__EMSCRIPTEN__)
             if (!getenv("GHV_NOCAPS"))      // tests: acting as a build from before MT_CAPS
 #endif
@@ -1233,6 +1243,12 @@ void mp_loaded(void)
     M.wait_t = plat_now_us() / 1e6;
     if (!p2p_hosting())
         p2p_send(MT_LOADED, NULL, 0);
+}
+
+// how far the host's clock is ahead of this one's, as well as it's known now (0: this is the host)
+double mp_clock_off(void)
+{
+    return p2p_hosting() ? 0 : p2p_clock() - plat_now_us() / 1e6;
 }
 
 double mp_go_at(void)
@@ -1499,26 +1515,15 @@ void mp_set_mode(int mode)
 {
     if (!p2p_hosting() && mp_active())
         return;                         // (the host chooses)
-    const int n = mp_modes();
-    M.mode = (mode % n + n) % n;             // (a battle of three or four is all against all)
+    M.mode = (mode % PM_COUNT + PM_COUNT) % PM_COUNT;           // (a battle of three or four is all against all)
     uint8_t m = (uint8_t)M.mode;
     if (mp_active())
         bsend(MT_MODE, &m, 1);
 }
 
-// how many ways of playing everybody here knows: an older build has the first three
-int mp_modes(void)
-{
-    bool all = !mp_active() || M.their_caps >= 4;
-    for (int i = 1; i < P2P_LINKS && all; i++)
-        all = !p2p_link_on(i) || LK[i].caps >= 4;
-    return all ? PM_COUNT : PM_FACEOFF;
-}
-
 int mp_mode(void)
 {
-    // (somebody with an older build came in after it was chosen: a race, as they'll have it)
-    return M.mode < mp_modes() || !p2p_hosting() ? M.mode : PM_VERSUS;
+    return M.mode < PM_COUNT ? M.mode : PM_VERSUS;
 }
 
 void mp_send_attack(int a)

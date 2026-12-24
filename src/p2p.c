@@ -2,6 +2,7 @@
 // a sequence number, and what's been received of the other way (the next one expected, and a bit for each of the 32
 // after it). A message that matters is kept until the other side has it and sent again after a while without word;
 // they're handed on in order.
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -116,6 +117,7 @@ static struct {
     bool hosting;
     Link L[P2P_LINKS];          // L[0] the one the old calls (p2p_send ...) talk to; a host's others after it
     int max_links;              // how many guests a host takes (1 unless p2p_set_max: more players)
+    bool busy;                  // in a song (p2p_set_busy)
     // this device as the internet sees it (a STUN server's answer): the code another device types to reach it
     int stun;                   // 0 not asked, 1 asking, 2 known, 3 no answer
     double stun_t, stun_began;
@@ -228,6 +230,49 @@ static void nat_sent(uint32_t ip, uint16_t port)
 }
 #endif
 
+// tests (GHV_P2P_BAD="60 40 3": ms on the way, up to so many more, and how many in a hundred lost): a poor connection. pkt NULL: what's due goes
+static bool bad_line(const struct sockaddr_in * to, const uint8_t * pkt, int len)
+{
+#if !defined(__vita__) && !defined(__EMSCRIPTEN__)
+    enum { WAITING = 4096 };
+    static float ms = -1, more, lost;
+    static struct { double due; struct sockaddr_in to; int len; uint8_t b[HEAD + 3 + P2P_MAX_MSG + 16]; } * q;
+    if (ms < 0) {
+        ms = 0;
+        if (getenv("GHV_P2P_BAD") && sscanf(getenv("GHV_P2P_BAD"), "%f %f %f", &ms, &more, &lost) >= 1)
+            q = calloc(WAITING, sizeof(*q));
+    }
+    if (!q)
+        return false;
+    const double t = now_s();
+    if (!pkt) {
+        for (int i = 0; i < WAITING; i++)
+            if (q[i].len && q[i].due <= t) {
+                sendto(P.s, (const char *)q[i].b, q[i].len, 0, (struct sockaddr *)&q[i].to, sizeof(q[i].to));
+                q[i].len = 0;
+            }
+        return true;
+    }
+    if (len > (int)sizeof(q[0].b) || rand() % 1000 < lost * 10)
+        return true;
+    // (now and then a spell of a tenth of a second when nothing gets through, as a radio link has)
+    static double stuck;
+    if (more > 0 && rand() % 2500 == 0)
+        stuck = t + 0.12;
+    for (int i = 0; i < WAITING; i++)
+        if (!q[i].len) {
+            q[i].due = fmax(stuck, t + (ms + more * (rand() % 1000) / 1000.0f * (rand() % 1000) / 1000.0f) / 1000);
+            q[i].to = *to, q[i].len = len;
+            memcpy(q[i].b, pkt, (size_t)len);
+            break;
+        }
+    return true;
+#else
+    (void)to, (void)pkt, (void)len;
+    return false;
+#endif
+}
+
 static void send_to(uint32_t ip, uint16_t port, const uint8_t * pkt, int len)
 {
     if (ip == RELAY_IP) {
@@ -249,7 +294,8 @@ static void send_to(uint32_t ip, uint16_t port, const uint8_t * pkt, int len)
     a.sin_family = AF_INET;
     a.sin_addr.s_addr = ip;
     a.sin_port = htons(port);
-    sendto(P.s, (const char *)pkt, len, 0, (struct sockaddr *)&a, sizeof(a));
+    if (!bad_line(&a, pkt, len))
+        sendto(P.s, (const char *)pkt, len, 0, (struct sockaddr *)&a, sizeof(a));
 }
 
 // what's been received of the other way: the next one expected, and which of the 32 after it are in
@@ -448,7 +494,7 @@ static void sweep(double t)
 #ifdef __vita__
         P.sweep_t += 0.012;                 // (its socket calls are costly: two a frame)
 #else
-        P.sweep_t += 0.006;
+        P.sweep_t += P.L[0].state == P2P_CONNECTED ? 0.024 : 0.006;     // (somebody's here already: what's said to them goes first)
 #endif
         if (++P.sweep_host > 254)
             P.sweep_host = 1, P.sweep_n++;
@@ -476,7 +522,15 @@ static bool looking(void)
     for (int li = 0; li < P2P_LINKS; li++)
         in += P.L[li].state == P2P_CONNECTED;
     const int st = P.L[0].state;
-    return st == P2P_IDLE || st == P2P_CONNECTING || st == P2P_LOST || (P.hosting && in < P.max_links);
+    return st == P2P_IDLE || st == P2P_CONNECTING || st == P2P_LOST || (P.hosting && in < P.max_links && !P.busy);
+}
+
+// a song's on with whoever's here: nobody's looked for till it's over. The calls to a network's 254 addresses went on all through it, and the ones nobody's
+// at wait in the socket for an answer that doesn't come: it filled, and for a second and a half in every four the host's own playing couldn't get out ("a do
+// outro player trava as vezes" - the user)
+void p2p_set_busy(bool on)
+{
+    P.busy = on;
 }
 
 // a link's buffers (a guest's one link at the socket's opening; a host's others when a second or third guest comes)
@@ -529,6 +583,13 @@ bool p2p_open(const char * name)
         return false;
     int on = 1;
     setsockopt(P.s, SOL_SOCKET, SO_BROADCAST, (const char *)&on, sizeof(on));
+#ifndef __vita__
+    {
+        int room = 1 << 20;             // (as much as the system gives: sweep's calls wait in it)
+        setsockopt(P.s, SOL_SOCKET, SO_SNDBUF, (const char *)&room, sizeof(room));
+        setsockopt(P.s, SOL_SOCKET, SO_RCVBUF, (const char *)&room, sizeof(room));
+    }
+#endif
     bool bound = false;
     for (int k = 0; k < 4 && !bound; k++) {
         struct sockaddr_in a;
@@ -1400,6 +1461,7 @@ void p2p_poll(void)
         return;
     double t = now_s();
     room_poll(t);
+    bad_line(NULL, NULL, 0);
     uint8_t pkt[HEAD + 3 + P2P_MAX_MSG + 16];
 #ifdef __vita__
     const int budget_max = 96;  // a Vita's socket calls are costly; 600 a frame starved the game on busy links

@@ -105,6 +105,7 @@ void plat_swap(void);
 // where the 960x544 picture sits in the window (pixels, from the bottom left), and the window's size (not the Vita's)
 void plat_view(int * x, int * y, int * w, int * h, int * full_w, int * full_h);
 float plat_render_scale(void);     // the picture drawn this much smaller than plat_view's and stretched at the swap (1: as it is)
+void plat_render_whole(bool on);    // (that's been done: the rest of this frame is drawn at plat_view's own size)
 // a phone held upright: the screen under the picture, in the game's units (960 across); 0 otherwise. A finger there
 // comes in with y past SCREEN_H
 float plat_below(void);
