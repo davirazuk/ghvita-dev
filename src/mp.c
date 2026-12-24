@@ -1,6 +1,7 @@
 // Playing together and sharing songs (mp.h), on p2p.h's connection. Main thread only: mp_poll runs every frame.
 #include <ctype.h>
 #include <dirent.h>
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -232,6 +233,17 @@ static int find_key(const char * key)
 }
 
 // a name sent over that's fit to be a file's or folder's here
+static char asked_for[64][96];      // the songs asked of them: no other is taken
+static int asked_n;
+
+static bool was_asked(const char * key)
+{
+    for (int i = 0; i < asked_n && i < 64; i++)
+        if (!strcmp(asked_for[i], key))
+            return true;
+    return false;
+}
+
 static bool safe_name(const char * s)
 {
     return s[0] && s[0] != '.' && !strchr(s, '/') && !strchr(s, '\\') && !strstr(s, "..") && strlen(s) < 120;
@@ -464,7 +476,7 @@ static void song_in(int type, const uint8_t * b, int n)
     if (type == MT_SONG_BEGIN) {
         const char * key = (const char *)b;
         size_t kl = strnlen(key, (size_t)n);
-        if (kl >= (size_t)n || !safe_name(key))
+        if (kl >= (size_t)n || !safe_name(key) || !was_asked(key))
             return;
         const char * name = key + kl + 1;
         size_t nl = strnlen(name, (size_t)n - kl - 1);
@@ -623,6 +635,12 @@ static void mode_again(void)
         tour_again();
 }
 
+// a part or difficulty from the net: one there is, or -1
+static int pick_in(uint8_t v, int count)
+{
+    return v < count ? v : -1;
+}
+
 static int from_link;            // the link what got() is handling came in on (a host's guests; 0 otherwise)
 
 static void got(int type, const uint8_t * b, int n)
@@ -638,8 +656,8 @@ static void got(int type, const uint8_t * b, int n)
                 const uint8_t * e = b + 2 + i * 51;
                 snprintf(PL[i].name, sizeof(PL[i].name), "%.31s", (const char *)e);
                 snprintf(PL[i].device, sizeof(PL[i].device), "%.15s", (const char *)e + 32);
-                PL[i].part = e[48] == 255 ? -1 : e[48];
-                PL[i].diff = e[49] == 255 ? -1 : e[49];
+                PL[i].part = pick_in(e[48], PART_COUNT);
+                PL[i].diff = pick_in(e[49], DIFF_COUNT);
                 PL[i].ready = e[50] & 1;
                 PL[i].have = e[50] & 2;
             }
@@ -655,7 +673,7 @@ static void got(int type, const uint8_t * b, int n)
     case MT_PPICK:
         // another guest's part, passed on by the host (the player first)
         if (n >= 3 && b[0] < MP_PLAYERS)
-            PL[b[0]].part = b[1], PL[b[0]].diff = b[2];
+            PL[b[0]].part = pick_in(b[1], PART_COUNT), PL[b[0]].diff = pick_in(b[2], DIFF_COUNT);
         break;
     case MT_PSTATE:
         if (n >= 13 && b[0] < MP_PLAYERS) {
@@ -677,7 +695,7 @@ static void got(int type, const uint8_t * b, int n)
         if (n >= 6 && M.sp_n < 16) {
             M.sp_kind[M.sp_n] = b[1];
             memcpy(&M.sp_amt[M.sp_n], b + 2, 4);
-            M.sp_n++;
+            M.sp_n += isfinite(M.sp_amt[M.sp_n]) != 0;
         }
         break;
     case MT_LOBBY: {
@@ -714,8 +732,8 @@ static void got(int type, const uint8_t * b, int n)
     }
     case MT_PICK:
         if (n >= 2) {
-            M.their_part = b[0];
-            M.their_diff = b[1];
+            M.their_part = pick_in(b[0], PART_COUNT);
+            M.their_diff = pick_in(b[1], DIFF_COUNT);
         }
         break;
     case MT_READY:
@@ -794,6 +812,8 @@ static void got(int type, const uint8_t * b, int n)
     case MT_PAUSE:
         if (n >= 8) {
             memcpy(&M.pause_t, b, 8);
+            if (!isfinite(M.pause_t))
+                break;
             M.pause_in = true;
             M.resume_in = false;
         }
@@ -823,7 +843,7 @@ static void got(int type, const uint8_t * b, int n)
         if (n >= 5 && M.sp_n < 16) {
             M.sp_kind[M.sp_n] = b[0];
             memcpy(&M.sp_amt[M.sp_n], b + 1, 4);
-            M.sp_n++;
+            M.sp_n += isfinite(M.sp_amt[M.sp_n]) != 0;
         }
         break;
     case MT_LIST_REQ:
@@ -996,7 +1016,7 @@ static void got_more(int li, int type, const uint8_t * b, int n)
         break;
     case MT_PICK:
         if (n >= 2)
-            q->part = b[0], q->diff = b[1];
+            q->part = pick_in(b[0], PART_COUNT), q->diff = pick_in(b[1], DIFF_COUNT);
         break;
     case MT_LOADED:
         LK[li].loaded = true;
@@ -1043,14 +1063,14 @@ static void got_more(int li, int type, const uint8_t * b, int n)
         break;
     case MT_PPICK:
         if (n >= 3 && b[0] < MP_PLAYERS)
-            PL[b[0]].part = b[1], PL[b[0]].diff = b[2];
+            PL[b[0]].part = pick_in(b[1], PART_COUNT), PL[b[0]].diff = pick_in(b[2], DIFF_COUNT);
         break;
     case MT_PSP:
         // co-op's Star Power from another guest, passed on (the number, kind, amount)
         if (n >= 6 && M.sp_n < 16) {
             M.sp_kind[M.sp_n] = b[1];
             memcpy(&M.sp_amt[M.sp_n], b + 2, 4);
-            M.sp_n++;
+            M.sp_n += isfinite(M.sp_amt[M.sp_n]) != 0;
         }
         break;
     case MT_ATTACK:
@@ -1060,6 +1080,8 @@ static void got_more(int li, int type, const uint8_t * b, int n)
     case MT_PAUSE:
         if (n >= 8) {
             memcpy(&M.pause_t, b, 8);
+            if (!isfinite(M.pause_t))
+                break;
             M.pause_in = true;
             M.resume_in = false;
         }
@@ -1076,7 +1098,7 @@ static void got_more(int li, int type, const uint8_t * b, int n)
         if (n >= 5 && M.sp_n < 16) {
             M.sp_kind[M.sp_n] = b[0];
             memcpy(&M.sp_amt[M.sp_n], b + 1, 4);
-            M.sp_n++;
+            M.sp_n += isfinite(M.sp_amt[M.sp_n]) != 0;
         }
         break;
     case MT_PEDAL:
@@ -1228,15 +1250,15 @@ void mp_poll(void)
     }
     if (st != P2P_CONNECTED)
         return;
-    uint8_t b[P2P_MAX_MSG];
+    uint8_t b[P2P_MAX_MSG + 8];         // (noughts after what's come: a string sent without its own end stops there)
     int type, n;
     from_link = 0;
-    for (int k = 0; k < 800 && (n = p2p_recv(&type, b, sizeof(b))) >= 0; k++)
-        got(type, b, n);
+    for (int k = 0; k < 800 && (n = p2p_recv(&type, b, P2P_MAX_MSG)) >= 0; k++)
+        memset(b + n, 0, 8), got(type, b, n);
     if (p2p_hosting()) {
         for (int li = 1; li < P2P_LINKS; li++)
-            for (int k = 0; k < 800 && (n = p2p_link_recv(li, &type, b, sizeof(b))) >= 0; k++)
-                got_more(li, type, b, n);
+            for (int k = 0; k < 800 && (n = p2p_link_recv(li, &type, b, P2P_MAX_MSG)) >= 0; k++)
+                memset(b + n, 0, 8), got_more(li, type, b, n);
         host_roster(plat_now_us() / 1e6);
         p2p_set_max(P2P_LINKS);
     }
@@ -1247,8 +1269,8 @@ void mp_poll(void)
         // sharing songs: what was just queued out now, not a frame later, and the other's acknowledgements and
         // pieces taken in again (the link turned over twice a frame: about twice as fast)
         p2p_poll();
-        for (int k = 0; k < 800 && p2p_state() == P2P_CONNECTED && (n = p2p_recv(&type, b, sizeof(b))) >= 0; k++)
-            got(type, b, n);
+        for (int k = 0; k < 800 && p2p_state() == P2P_CONNECTED && (n = p2p_recv(&type, b, P2P_MAX_MSG)) >= 0; k++)
+            memset(b + n, 0, 8), got(type, b, n);
         feed_out();
         p2p_poll();
     }
@@ -1553,6 +1575,8 @@ bool mp_list_done(void)
 
 void mp_get(const char * key)
 {
+    if (!was_asked(key))
+        snprintf(asked_for[asked_n++ % 64], sizeof(asked_for[0]), "%s", key);
     p2p_send(MT_GET, key, (int)strlen(key) + 1);
 }
 

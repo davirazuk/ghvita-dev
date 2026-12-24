@@ -428,7 +428,8 @@ bool replay_load(const char * path)
     ReplayHead h;
     bool ok = fread(&h, sizeof(h), 1, f) == 1 && memcmp(h.magic, MAGIC, 4) == 0 && h.version == VERSION &&
               h.cfg_size > 0 && h.cfg_size < 65536 && h.frame_size == sizeof(RFrame) && h.info.frames > 0 &&
-              h.info.frames < 10000000 && h.info.voice_n >= 0 && h.info.voice_n < VOICE_RATE * 3600;
+              h.info.frames < 10000000 && h.info.voice_n >= 0 && h.info.voice_n < VOICE_RATE * 3600 &&
+              h.info.part >= 0 && h.info.part < PART_COUNT && h.info.diff >= 0 && h.info.diff < DIFF_COUNT;
     if (!ok)
         plat_log("replay: %s is from another version, or damaged", path);
     if (ok) {

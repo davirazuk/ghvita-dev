@@ -244,7 +244,7 @@ const char * json_str(const Json * j, const char * def, char * buf, size_t size)
     if (j->type == J_STR)
         return j->str;
     if (j->type == J_NUM) {
-        if (j->num == (long long)j->num)
+        if (j->num > -9e18 && j->num < 9e18 && j->num == (long long)j->num)
             snprintf(buf, size, "%lld", (long long)j->num);
         else
             snprintf(buf, size, "%g", j->num);

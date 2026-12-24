@@ -75,6 +75,13 @@ static char * trim(char * s)
     return s;
 }
 
+// a time in a .chart, in ticks: none beyond what a song could have (days), however many digits are written
+static int32_t tick_in(const char * v)
+{
+    const long long t = atoll(v);
+    return t < 0 ? 0 : t > 1 << 28 ? 1 << 28 : (int32_t)t;
+}
+
 static bool all_digits(const char * s)
 {
     if (!*s)
@@ -628,14 +635,14 @@ static bool parse_chart(char * text, Parsed * P)
                 q++;
             q[strcspn(q, "\"")] = 0;
             double r = strtod(q, NULL);
-            P->res = r >= 1 ? (int)r : 192;
+            P->res = r >= 1 && r <= 100000 ? (int)r : 192;
         }
     }
     for (int i = 0; i < lines.n; i++) {
         ChartLine * c = &lines.v[i];
         if (!all_digits(c->key))
             continue;
-        int32_t tick = (int32_t)atol(c->key);
+        int32_t tick = tick_in(c->key);
         char v[256];
         snprintf(v, sizeof(v), "%s", c->value);
         char * parts[4] = {0};
@@ -695,7 +702,7 @@ static bool parse_chart(char * text, Parsed * P)
                 ChartLine * c = &lines.v[i];
                 if (strcmp(c->section, sec) != 0 || !all_digits(c->key))
                     continue;
-                int32_t tick = (int32_t)atol(c->key);
+                int32_t tick = tick_in(c->key);
                 char v[256];
                 snprintf(v, sizeof(v), "%s", c->value);
                 char * parts[4] = {0};
@@ -833,9 +840,10 @@ static bool parse_mid(const uint8_t * d, size_t n, const Source * src, Parsed * 
         VEC(Pair) dyn = {0};        // .mid drums: tick, and pitch * 2 + 1 if soft
         bool bad = false, fail = false;
         while (o < end && !bad) {
-            tick += (int32_t)vlq(d, end, &o, &bad);
-            if (bad || o >= end)
+            const int32_t step = (int32_t)vlq(d, end, &o, &bad);
+            if (bad || o >= end || step < 0 || step > (1 << 28) - tick)     // (days on: not a song's)
                 break;
+            tick += step;
             uint8_t b = d[o];
             if (b == 0xFF) {
                 if (o + 1 >= end)
@@ -1114,6 +1122,7 @@ static bool parse_mid(const uint8_t * d, size_t n, const Source * src, Parsed * 
             free(texts.v[i].text);
         FREE(texts);
         FREE(sysex);
+        FREE(dyn);
     }
     return true;
 }

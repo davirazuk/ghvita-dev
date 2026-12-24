@@ -12,6 +12,10 @@ static void * read_file(const char * path, long * size)
     fseek(f, 0, SEEK_END);
     long n = ftell(f);
     fseek(f, 0, SEEK_SET);
+    if (n < 0) {                        // (a size that can't be told: read as nothing, not as four billion bytes into one)
+        fclose(f);
+        return NULL;
+    }
     void * data = malloc(n > 0 ? n : 1);
     if (data && fread(data, 1, n, f) != (size_t)n) {
         free(data);
@@ -45,13 +49,16 @@ Chart * chart_load(const char * path)
     c->part_count = h[4];
     c->length_ms = h[5];
     long o = 28;
+// (a count that isn't one - a damaged card's, a file cut short - is nothing to go by: less than none went back over what's before it, and crashed)
 #define TAKE(ptr, count, type) \
-    if (o + (long)(count) * (long)sizeof(type) > size) goto bad; \
+    if ((long)(count) < 0 || (long)(count) > (size - o) / (long)sizeof(type)) goto bad; \
     ptr = (const type *)(d + o); \
     o += (long)(count) * (long)sizeof(type);
     TAKE(c->tempo, c->tempo_count, TempoPoint)
     TAKE(c->beats, c->beat_count, BeatLine)
     TAKE(c->sections, c->section_count, Section)
+    if (c->part_count < 0 || c->part_count > (size - o) / 16)
+        goto bad;
     c->parts = calloc(c->part_count ? c->part_count : 1, sizeof(Part));
     if (!c->parts)
         goto bad;
@@ -62,6 +69,8 @@ Chart * chart_load(const char * path)
         uint32_t counts[3];
         p->part = d[o];
         p->diff = d[o + 1];
+        if (p->part >= PART_COUNT || p->diff >= DIFF_COUNT)
+            goto bad;
         memcpy(counts, d + o + 4, sizeof(counts));
         o += 16;
         p->note_count = counts[0];
@@ -72,6 +81,12 @@ Chart * chart_load(const char * path)
         TAKE(p->solos, p->solo_count, Range)
     }
 #undef TAKE
+    for (int i = 0; i < c->tempo_count; i++)
+        if (c->tempo[i].us_per_quarter <= 0)
+            goto bad;                   // (divided by)
+    for (int i = 0; i < c->section_count; i++)
+        if (!memchr(c->sections[i].name, 0, sizeof(c->sections[i].name)))
+            goto bad;                   // (a name with no end)
     // cues ride with the sections, marked by a leading \1: apart, the sections are only the song's own
     int ncue = 0;
     for (int i = 0; i < c->section_count; i++)

@@ -3487,3 +3487,7 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
 - His chest shows the back's part of wt_dtravis_01.png and his back the chest's ("Can I Say", the boombox), mirrored halves. Not cover_skin (GHV_SKINALL: the same). skin_load (disc_band.inc ~674)
   reads only the FIRST UV set of each mesh: his body's likely wants another. To do: log how many sets each mesh of his has (fl >> 16), draw with the second, then re-import and re-bake
   (disc_bake*.bin ship to everybody: compare every other rocker before and after).
+
+## Fuzzing (test/fuzz/run.sh [SECONDS], needs clang)
+Four harnesses: chart.c (song.ini + .chart/.mid through songconv, and .vhc), messages.c (mp.c whole, p2p stubbed), packets.c (p2p.c whole, every socket call stubbed), json.c. Run it after touching
+songconv.c, chart.c, mp.c, p2p.c or json.c. When adding one, look at its coverage (`-runs=0 -print_coverage=1`): packets.c said "clean" for a million runs while never once connected.

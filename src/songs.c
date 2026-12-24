@@ -257,6 +257,21 @@ static void lib_free(void)
     lib_n = 0;
 }
 
+// one song's page of the library file, as it could have been written (a card gone bad hands back anything, and the names and numbers here are
+// used as they are: it crashed at every start till the file was deleted)
+static bool lib_sane(const Song * s)
+{
+#define ENDS(f) (memchr(s->f, 0, sizeof(s->f)) != NULL)
+    bool ok = ENDS(folder) && ENDS(name) && ENDS(artist) && ENDS(album) && ENDS(genre) && ENDS(year) && ENDS(charter) && ENDS(sort_name) &&
+              ENDS(sort_artist) && ENDS(source) && s->folder[0] && s->stem_count >= 0 && s->stem_count <= MAX_STEMS;
+    for (int i = 0; ok && i < s->stem_count; i++)
+        ok = ENDS(stems[i]);
+#undef ENDS
+    for (int i = 0; ok && i < PART_COUNT; i++)
+        ok = s->part_stem[i] >= -1 && s->part_stem[i] < s->stem_count;
+    return ok;
+}
+
 static void lib_load(void)
 {
     char path[400];
@@ -282,7 +297,11 @@ static void lib_load(void)
         lib_mask = slots - 1;
         memset(lib_slots, -1, slots * sizeof(int));
         for (int i = 0; i < n; i++) {
-            lib[i].folder[sizeof(lib[i].folder) - 1] = 0;
+            if (!lib_sane(&lib[i])) {
+                plat_log("songs: the library file is damaged: every song read again");
+                lib_free();
+                break;
+            }
             uint32_t at = folder_hash(lib[i].folder) & lib_mask;
             while (lib_slots[at] >= 0)
                 at = (at + 1) & lib_mask;

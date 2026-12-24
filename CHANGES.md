@@ -2,6 +2,14 @@
 
 Every change to the standalone game and to the port workspace is listed here, newest first.
 
+## 2026-12-24 — Damaged files and bad packets no longer crash it
+- Found with fuzzers, now in `test/fuzz` (`run.sh`): garbage at the charts, the online messages, raw packets and JSON.
+- `chart_load`: a count below nothing in a damaged `notes.vhc` went back past its own check and crashed (on the Vita a big one wrapped too). Each must now fit in what's left of the file.
+- `library.bin` damaged crashed at every start till it was deleted: it's checked (`lib_sane`) and made again. A replay's part and difficulty too.
+- Online: a message always ends in noughts (a name sent without its end was read past the packet), parts and difficulties are ones there are, amounts and times are numbers, and only songs
+  that were asked for are taken (`was_asked`).
+- Converting a `.mid` lost a little memory each song (`dyn`); times and resolutions no song has are bounded.
+
 ## 2026-12-24 — Strumming, no jumps, menus that melt into each other
 - Chords are strummed from the elbow (18 cm from end to end, off the strings in an arc past the outer ones), single notes picked (7 cm): every note was the one small twitch. `Band3DDraw.swing`.
 - Jumps, found by logging every joint of everybody through whole songs (jump.py): a singer's mic stand went 1 to 4 metres away while a move had all of them (`disc_show_pose`: the performance wasn't

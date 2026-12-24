@@ -4760,7 +4760,7 @@ static void covers_poll(void)
         fseek(f, 0, SEEK_END);
         long sz = ftell(f);
         fseek(f, 0, SEEK_SET);
-        tried = malloc((size_t)sz + 2);
+        tried = sz >= 0 ? malloc((size_t)sz + 2) : NULL;
         if (tried) {
             tn = fread(tried + 1, 1, (size_t)sz, f);
             tried[0] = '\n';
