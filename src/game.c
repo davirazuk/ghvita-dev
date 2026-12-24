@@ -15032,6 +15032,14 @@ static void st_number(float right, float y, float dw, float dh, long v, int plac
 // What the HUD answers to: the multiplier up or lost, Star Power come to the half it takes, a star. Song time, so a pause holds it
 static void hud_events(void)
 {
+#ifndef __vita__
+    if (getenv("GHV_METERS")) {         // tests: "crowd star-power" held there, to see them
+        float a = 0, b = 0;
+        int on = 1;
+        if (sscanf(getenv("GHV_METERS"), "%f %f %d", &a, &b, &on) >= 2)
+            G.rock = a, G.sp = b, G.sp_active = G.sp_active && on;     // (a third, 0: kept from being used)
+    }
+#endif
     const int all = multiplier(), m = G.sp_active ? all / 2 : all;
     const bool ready = !G.sp_active && G.sp >= 0.5f;
     if (!G.ev.fresh || G.t < G.ev.t || G.t > G.ev.t + 1) {     // (the song's start, a jump in it)
@@ -16634,14 +16642,6 @@ static void draw_hud_st(void)
         float ex = row ? EDGE_X(py[row] + ph / 2) + 8 : IN_X(py[row] + ph / 2) - 2;
         st_plate(ex, py[row], pw[row], ph, slope * ph, row, row ? (long)G.streak : (long)G.shown_score);
     }
-#ifndef __vita__
-    if (getenv("GHV_METERS")) {         // tests: "crowd star-power" held there, to see them
-        float a = 0, b = 0;
-        int on = 1;
-        if (sscanf(getenv("GHV_METERS"), "%f %f %d", &a, &b, &on) >= 2)
-            G.rock = a, G.sp = b, G.sp_active = G.sp_active && on;     // (a third, 0: kept from being used)
-    }
-#endif
     hud_events();
     // the dial's bezel and the bridge joining it to the rail, under the rail too
     int m = multiplier();

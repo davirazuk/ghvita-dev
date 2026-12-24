@@ -262,10 +262,16 @@ void wtcrowd_draw(const Band3DDraw * cam, double beat, double beat_len, int mood
                 const float ax_ = q->p[0] - stage[0], az_ = q->p[2] - stage[2], off_ = sqrtf(ax_ * ax_ + az_ * az_);
                 const float lit_ = off_ < 5 ? 1.15f : off_ > 24 ? 0.3f : 1.15f - 0.85f * (off_ - 5) / 19;    // (less of it the further back they stand)
                 float (*r)[3] = RP + nr * 4;
+                // (heads, shoulders and raised hands: it's gone by the chest. All the way down it was a line drawn round their legs)
+                const float far_ = 0.4f / fmaxf(b1 - b0, 0.01f), f_ = far_ < 1 ? far_ : 1, end_ = far_ > 1 ? 1 - 1 / far_ : 0;
                 for (int v = 0; v < 4; v++) {
-                    r[v][0] = o[v][0] - back[0] * 0.02f + rx * by, r[v][1] = o[v][1] + up_, r[v][2] = o[v][2] - back[2] * 0.02f + rz * by;
-                    RUV[nr * 4 + v][0] = uv[v][0], RUV[nr * 4 + v][1] = uv[v][1];
-                    const float k_ = lit_ * (v < 2 ? 255 : 8);          // (heads, shoulders and hands: nothing round the legs)
+                    const int up__ = 3 - v;         // (the corner over a lower one: 1 over 2, 0 over 3)
+                    const float t_ = v < 2 ? 0 : 1 - f_;
+                    r[v][0] = o[v][0] + (o[up__][0] - o[v][0]) * t_ - back[0] * 0.02f + rx * by;
+                    r[v][1] = o[v][1] + (o[up__][1] - o[v][1]) * t_ + up_;
+                    r[v][2] = o[v][2] + (o[up__][2] - o[v][2]) * t_ - back[2] * 0.02f + rz * by;
+                    RUV[nr * 4 + v][0] = uv[v][0], RUV[nr * 4 + v][1] = uv[v][1] + (uv[up__][1] - uv[v][1]) * t_;
+                    const float k_ = lit_ * 255 * (v < 2 ? 1 : end_);
                     RC[nr * 4 + v] = 0xff000000u | (uint32_t)(rim[0] * k_) | (uint32_t)(rim[1] * k_) << 8 | (uint32_t)(rim[2] * k_) << 16;
                 }
                 nr++;
