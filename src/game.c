@@ -1453,6 +1453,7 @@ static void pick_venue(const Song * song)
 }
 
 static void draw_band(double beat);
+static void freeze_watch_crowd(void);
 static void cine_direct(double beat, bool solo);
 static uint32_t with_alpha(uint32_t c, float a);
 static uint32_t col3(const float c[3], float a);
@@ -7189,6 +7190,8 @@ static void draw_crowd3d(double beat)
                 look.fine = (jumbo_on ? 0.4f : 1) * (float)wh / SCREEN_H * (cfg.render_scale < 100 && cfg.render_scale > 0 ? cfg.render_scale / 100.0f : 1);
             }
             { int dc0_ = gfx_draw_calls(); draw_spill(&cam, lo, hi); wtcrowd_draw(&cam, beat, stage_beat, mood, all, front, mid, bounce, most, jumbo_on, &look); crowd_lights(&cam); dc_tally(1, gfx_draw_calls() - dc0_); }
+            if (!jumbo_on && crowd3d_ready())
+                freeze_watch_crowd();
             band3d_end();
         }
         gfx_2d();
@@ -8549,6 +8552,107 @@ static void live_note(int r, const Band3D * m3, const Band3DDraw * d3, bool cine
     }
 #endif
 }
+
+// Somebody on the stage who stops moving is noted down, on a PC: who, when, in what, in <data>/tmp/freezes.txt ("animations freeze sometimes still" - the user, and nobody did in ten
+// whole songs of tests). A few numbers looked at ten times a second; nothing of it is sent anywhere
+#if !defined(__vita__) && !defined(GHV_ES) && !defined(__EMSCRIPTEN__)
+#include <time.h>
+#ifndef GHV_BUILD
+#define GHV_BUILD 0
+#endif
+static void freeze_write(const char * who, double from, double secs, const char * how)
+{
+    static int notes;
+    if (++notes > 300)
+        return;
+    char p[700], when[32] = "";
+    snprintf(p, sizeof(p), "%stmp/freezes.txt", plat_data_dir());
+    FILE * f = fopen(p, "a");
+    if (!f)
+        return;
+    if (ftell(f) > 200000) {            // (an old one: begun again)
+        fclose(f);
+        if (!(f = fopen(p, "w")))
+            return;
+    }
+    const time_t now = time(NULL);
+    strftime(when, sizeof(when), "%d/%m %H:%M:%S", localtime(&now));
+    fprintf(f, "%s build %d | %s, %s, %.2f to %.2f s of it (%.2f s) | %s\n", when, GHV_BUILD, G.song ? G.song->name : "?", G.venue_zone, from, from + secs, secs, who);
+    fprintf(f, "      %s; shot %d of %d, note %d; %d fps, extras %d, stage at %d%%\n", how, G.cine_shot, G.cine_who, G.wtv_ok ? G.wtv.note : -1, G.fps, vita_lite, cfg.render_scale);
+    fclose(f);
+}
+
+static void freeze_watch(int r, const Band3D * m)
+{
+    static struct { const Band3D * m; float p[5][3]; double at, since; unsigned poses, poses0; bool still; } w[4];
+    float x, y, ppm;
+    if (G.paused || G.view_mode || jumbo_on || !fx_cam_ok || !band3d_screen(&fx_cam, G.live_chest[r], &x, &y, &ppm) || ppm < 22 || x < 20 || x > SCREEN_W - 20 || y < 0 || y > SCREEN_H) {
+        w[r].m = NULL;
+        return;
+    }
+    unsigned poses;
+    const int job = band3d_pose_state(m, &poses);
+    if (w[r].m != m || G.t < w[r].at || G.t - w[r].at > 0.5) {
+        w[r].still = false, w[r].since = -1e9;
+    } else if (G.t - w[r].at < 0.1)
+        return;
+    const float * now[5] = {G.live_chest[r], G.live_ends[r][0], G.live_ends[r][1], G.live_palm[r], G.live_pick[r]};
+    float most = 0;
+    for (int i = 0; i < 5; i++)
+        for (int c = 0; c < 3; c++)
+            most = fmaxf(most, fabsf(now[i][c] - w[r].p[i][c]));
+    const bool still = w[r].m == m && most < 0.004f;
+    static int say = -1;
+    if (say < 0)
+        say = getenv("GHV_FREEZELOG") != NULL;
+    if (say)
+        fprintf(stderr, "watch r%d t%.2f moved %.4f still %d for %.2f, %u poses, %.0f px a metre\n", r, G.t, most, still, w[r].still ? G.t - w[r].since : 0, poses, ppm);
+    if (still && !w[r].still)
+        w[r].since = w[r].at, w[r].poses0 = w[r].poses;
+    if (!still && w[r].still && w[r].at - w[r].since > 0.75) {
+        static const char * const role[4] = {"the drummer", "the singer", "the guitarist", "the bassist"};
+        char how[160];
+        snprintf(how, sizeof(how), "%u poses drawn meanwhile (job %d), part %s, waiting %.2f, performance %s", w[r].poses - w[r].poses0, job, G.band_part[r].on ? "playing" : "silent", G.band_part[r].rest,
+                 G.show[r][0] ? "whole" : G.perf[r] ? "moments" : "none");
+        freeze_write(role[r], w[r].since, w[r].at - w[r].since, how);
+    }
+    w[r].still = still, w[r].m = m, w[r].at = G.t, w[r].poses = poses;
+    for (int i = 0; i < 5; i++)
+        memcpy(w[r].p[i], now[i], 12);
+}
+
+// (and the crowd as a whole, while it's in the picture; and the game itself)
+static void freeze_watch_crowd(void)
+{
+    static unsigned was, drawn_was;
+    static double at = -1e9, seen = -1e9;
+    unsigned drawn;
+    const unsigned now = crowd3d_moves(&drawn);
+    if (drawn == drawn_was)
+        return;                         // (none of them in the picture)
+    drawn_was = drawn;
+    if (now != was || G.paused || G.t < at || G.t - seen > 0.3) {
+        if (now != was && !G.paused && seen - at > 0.5 && G.t - seen < 0.3)
+            freeze_write("the crowd", at, seen - at, "no new pose of any of them");
+        was = now, at = G.t;
+    }
+    seen = G.t;
+}
+
+static void freeze_watch_frame(void)
+{
+    static int64_t was;
+    static double t;
+    const int64_t now = plat_now_us();
+    if (was && G.t > 1 && G.t > t && G.t - t < 3 && !G.paused && now - was > 250000 && now - was < 5000000)
+        freeze_write("the whole game", t, (now - was) / 1e6, "one frame took that long");
+    was = now, t = G.t;
+}
+#else
+static void freeze_watch(int r, const Band3D * m) { (void)r, (void)m; }
+static void freeze_watch_crowd(void) { }
+static void freeze_watch_frame(void) { }
+#endif
 
 static void draw_band(double beat)
 {
@@ -9939,6 +10043,8 @@ static void draw_band(double beat)
             if (cine && G.cine_shot != CS_LINE && r == G.cine_who)
                 lens_clear(m3, &d3);
             live_note(r, m3, &d3, cine);
+            if (cine)
+                freeze_watch(r, m3);
             {
                 // (out of the picture a few frames: what a change of performance kept them from their own place by is given back then)
                 const float * mk = G.venue3d ? venue3d_mark(G.venue3d, r) : NULL;
@@ -18947,6 +19053,7 @@ Tex * game_last_stage(void)
 
 static void draw_frame(void)
 {
+    freeze_watch_frame();
 #ifndef GHV_NO_ADAPT
     {
         // Every device, not only the Vita: a phone, a slow PC or the browser at 20 fps kept every extra. Judged

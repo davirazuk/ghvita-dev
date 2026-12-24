@@ -4,6 +4,7 @@
 void crowd3d_prepare(void) { }
 bool crowd3d_load(void) { return false; }
 bool crowd3d_ready(void) { return false; }
+unsigned crowd3d_moves(unsigned * drawn) { *drawn = 0; return 0; }
 void crowd3d_free(void) { }
 void crowd3d_meet(CrowdOne * who) { (void)who; }
 void crowd3d_draw(const float mv[16], const float eye[3], const CrowdOne * const * who, const float * px, int n, const CrowdLook * look) { (void)mv, (void)eye, (void)who, (void)px, (void)n, (void)look; }
@@ -1813,6 +1814,13 @@ static int poses_thread(void * arg)
     return 0;
 }
 
+static unsigned moved, drawn_;
+unsigned crowd3d_moves(unsigned * drawn)
+{
+    *drawn = drawn_;
+    return moved;
+}
+
 static void poses(const CrowdLook * look)
 {
     if (C.posed && look->beat == C.asked)
@@ -1826,7 +1834,7 @@ static void poses(const CrowdLook * look)
     } else {
         pthread_mutex_lock(&band_of.lock);
         if (band_of.state == 3)
-            C.shown = !C.shown, C.fresh = true, band_of.state = 0;
+            C.shown = !C.shown, C.fresh = true, band_of.state = 0, moved++;
         if (band_of.state == 0) {
             band_of.look = *look;
             band_of.look.beat += step > 0 && step < 0.12 ? step : 0;        // (seen a frame from now)
@@ -1895,6 +1903,7 @@ void crowd3d_draw(const float mv[16], const float eye[3], const CrowdOne * const
     n = n > MOST ? MOST : n;
     gfx_flush();
     poses(look);
+    drawn_++;
     for (int i = 0; i < n; i++) {
         // (a couple of dozen whole, a hundred or so nearly: the rest are as big as a thumbnail)
         const float tall = px[i] * look->fine;

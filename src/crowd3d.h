@@ -29,6 +29,7 @@ typedef struct {
 void crowd3d_prepare(void);     // in the menus: the people begun in the background, if they haven't been made yet (once: kept in a file after)
 bool crowd3d_load(void);        // them read and sent to the graphics card; false: not here
 bool crowd3d_ready(void);
+unsigned crowd3d_moves(unsigned * drawn);       // how many times their poses have been made anew, and how many times any of them has been drawn (the freeze notes)
 void crowd3d_free(void);
 void crowd3d_meet(CrowdOne * who);      // once, when where they stand is set: who that is
 // those n, the nearest first, px how tall each is in the picture (lines of 544); mv: the stage's metres to the screen (band3d_cam_matrix); between band3d_begin and band3d_end

@@ -9694,6 +9694,12 @@ void band3d_end(void)
 static bool reuse_pose;
 static int pose_stride = 1;             // a member posed every this many frames (the Vita running long: 2)
 
+int band3d_pose_state(const Band3D * m, unsigned * poses)
+{
+    *poses = m ? m->fz_n : 0;
+    return m && m->job >= 0 ? __atomic_load_n(&jobs[m->job].state, __ATOMIC_ACQUIRE) : -1;
+}
+
 void band3d_reuse(bool on)
 {
     reuse_pose = on;
@@ -9869,6 +9875,13 @@ void band3d_draw(Band3D * m, const Band3DDraw * d)
         every = pose_stride;
 #endif
     bool my_turn = every <= 1 || (m->turn + (unsigned)m->job) % (unsigned)every == 0;
+#ifndef __vita__
+    static int stop = -1;
+    if (stop < 0)
+        stop = getenv("GHV_STOPPOSE") ? atoi(getenv("GHV_STOPPOSE")) : 0;      // tests: whoever has this slot, stopped (1 on) for two seconds of every ten
+    if (stop == m->job + 1 && fmod(d->stamp, 10) < 2)
+        my_turn = false;
+#endif
     if (!reuse_pose && my_turn && m->job >= 0 && __atomic_load_n(&jobs[m->job].state, __ATOMIC_ACQUIRE) == 0) {
         jobs[m->job].d = *d;
         // (the next of its five buffers, not drawn from for four frames)

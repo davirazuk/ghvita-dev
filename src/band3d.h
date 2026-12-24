@@ -156,6 +156,8 @@ void band3d_shadow(const Band3D * m, const Band3DDraw * d, uint32_t col, float r
 // a second look at the band in the same frame (the jumbotron's): the pose and its light as the main view asked for them,
 // no new one asked (one asked for the screen's camera lit the stage's view from the wrong side)
 void band3d_reuse(bool on);
+// how many poses of theirs have been drawn, and where the next one is: 0 not asked for, 1 asked, 2 made, 3 being made (-1: no worker's)
+int band3d_pose_state(const Band3D * m, unsigned * poses);
 void band3d_end(void);
 void band3d_quit(void);             // stops the posing workers (before the platform shuts down)
 

@@ -2404,7 +2404,10 @@ void gfx_clock(int what)
                     continue;
                 clk.get(clk.id[k][i], CLOCK_RESULT, &ns);
                 clk.out[k][i] = false;
-                clk.ms[k] = clk.ms[k] < 0 ? ns * 1e-6f : clk.ms[k] + (ns * 1e-6f - clk.ms[k]) * 0.12f;
+                // (one frame that took twenty times the rest - a model's pictures sent to the card as a menu opened - is no reason to call it slow: the menus went
+                // to half their size for half a minute after each)
+                const float one = clk.ms[k] < 0 ? ns * 1e-6f : fminf(ns * 1e-6f, clk.ms[k] * 2 + 0.5f);
+                clk.ms[k] = clk.ms[k] < 0 ? one : clk.ms[k] + (one - clk.ms[k]) * 0.12f;
             }
         return;
     }

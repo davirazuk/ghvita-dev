@@ -1823,7 +1823,42 @@ static bool daily_finished(const Song * s)
 #ifndef __vita__
 static int menu_rocker_on = -1;     // tests (models_test): the picture centred on this anchor of theirs
 #endif
+// how they're shown where they're being dressed: up on a round stage of their own under three spots, and the part that's being changed close (up: how high on them the lens looks)
+// follow: what of theirs is kept in the middle (0 the head, 1 the chest, 2 the hips, 5 their guitar; -1 where they stand), and quickly the lens goes there (0..1)
+typedef struct { float up, ink[3]; int follow; float quick; } RockerShow;
+
+static void rocker_stage(float cx, float feet, float ppm, const float ink[3])
+{
+    // (what's behind them: the light on the back wall, the spots' three cones coming down on them, each swinging a little)
+    const Sprite * glow = atlas_get(res.game, "glow");
+    const float t = (float)now_s, top = -gfx_over_y() - 20;
+    #define INK(k, a) RGBA((int)(255 * fminf(1, ink[0] * (k))), (int)(255 * fminf(1, ink[1] * (k))), (int)(255 * fminf(1, ink[2] * (k))), (int)(255 * (a)))
+    gfx_blend(BLEND_ADD);
+    gfx_sprite(glow, cx - 330, 262 - 330, 660, 660, INK(1, 0.42f));
+    gfx_sprite(glow, cx - 190, 230 - 210, 380, 420, INK(1.3f, 0.30f));
+    gfx_tex(NULL);
+    static const float uv[4][2] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
+    for (int i = 0; i < 3; i++) {
+        const float from = cx + (i - 1) * 210, to = cx + (i - 1) * 26 + sinf(t * (0.5f + 0.13f * i) + i * 2.1f) * 34, wide = 78 + 10 * i, a = (i == 1 ? 0.20f : 0.26f) * (0.88f + 0.12f * sinf(t * 1.3f + i));
+        const uint32_t c0 = i == 1 ? RGBA(255, 244, 224, (int)(255 * a)) : INK(1.15f, a), none = c0 & 0xffffffu;
+        // (soft at both its sides: two halves, bright along the middle)
+        const float l[4][3] = {{from - 10, top, 0}, {from, top, 0}, {to, feet, 0}, {to - wide, feet, 0}}, q[4][3] = {{from, top, 0}, {from + 10, top, 0}, {to + wide, feet, 0}, {to, feet, 0}};
+        const uint32_t low = (c0 & 0xffffffu) | (uint32_t)((c0 >> 24) * 0.45f) << 24, cl[4] = {none, c0, low, none}, cq[4] = {c0, none, none, low};
+        gfx_quad(l, uv, cl);
+        gfx_quad(q, uv, cq);
+    }
+    (void)ppm;
+    gfx_blend(BLEND_ALPHA);
+    #undef INK
+}
+
+static void menu_rocker_shown(int r, const char * name, int look, float cx, float cy, float ppm, float turn, float yaw0, const RockerShow * show);
 static void menu_rocker(int r, const char * name, int look, float cx, float cy, float ppm, float turn, float yaw0)
+{
+    menu_rocker_shown(r, name, look, cx, cy, ppm, turn, yaw0, NULL);
+}
+
+static void menu_rocker_shown(int r, const char * name, int look, float cx, float cy, float ppm, float turn, float yaw0, const RockerShow * show)
 {
     Band3D * model = name ? res_menu_band3d(r, name, look) : NULL;     // (the menus' own: never the song's band's)
     if (!model)
@@ -1877,6 +1912,28 @@ static void menu_rocker(int r, const char * name, int look, float cx, float cy, 
         d.rim[1] = 0.62f;
         d.rim[2] = 0.25f;
         d.rim_k = 0.5f;
+        if (show) {
+            // under their own spots: the key warm and strong from the front, both edges lit from behind in the colour of the light on the wall
+            static const float key[3] = {1.62f, 1.55f, 1.42f};
+            for (int c = 0; c < 3; c++)
+                d.top[c] = key[c], d.bot[c] = 1.02f, d.rim[c] = 0.35f + 0.75f * show->ink[c];
+            d.key[0] = -0.42f, d.key[1] = 0.52f, d.key[2] = 0.74f;
+            d.fill = 0.46f, d.spec = 0.75f, d.rim_k = 1.5f;
+            // (they sway and the singer stands beside the stand: kept in the middle by where that part of them is, followed loosely)
+            static float to[2];
+            float at[3], want[2] = {0, show->up - 1.02f}, a[3], b[3], n[3];
+            if (show->follow == 5 && r >= 2 && band3d_guitar(model, &d, a, b, n)) {
+                const float cy_ = cosf(d.yaw), sy_ = sinf(d.yaw), x = a[0] * 0.65f + b[0] * 0.35f, z = a[2] * 0.65f + b[2] * 0.35f;
+                want[0] = cy_ * x - sy_ * z, want[1] = a[1] * 0.65f + b[1] * 0.35f - 1.02f;
+            } else if (show->follow >= 0 && show->follow < 3 && band3d_placed(model, &d, show->follow, at)) {
+                want[0] = at[0];
+                if (!show->follow)
+                    want[1] = at[1] - 0.02f;
+            }
+            for (int k = 0; k < 2; k++)
+                to[k] += (want[k] - to[k]) * show->quick;
+            d.cx -= to[0] * d.ppm, d.cy += to[1] * d.ppm;
+        }
         // a pool of light and their shadow on the floor under them
         const Sprite * glow = atlas_get(res.game, "glow");
         float fy = d.pos[1], rad = r ? 0.75f : 1.6f;
@@ -1889,6 +1946,26 @@ static void menu_rocker(int r, const char * name, int look, float cx, float cy, 
         Band3DDraw floor_cam = d;       // the floor's corners are given from the camera's target already
         memset(floor_cam.pos, 0, sizeof(floor_cam.pos));
         band3d_begin(true);
+        if (show) {
+            // the round stage: its top, a bright ring at its edge, its side
+            enum { N = 48 };
+            const float R = r ? 0.92f : 1.75f, h = 0.10f, y = fy - 0.004f;
+            for (int k = 0; k < N; k++) {
+                const float a = k * 6.2831853f / N, b = (k + 1) * 6.2831853f / N, ca = cosf(a), sa = sinf(a), cb = cosf(b), sb = sinf(b);
+                const float disc[4][3] = {{0, y, 0}, {ca * R, y, sa * R}, {cb * R, y, sb * R}, {0, y, 0}}, ring[4][3] = {{ca * R * 0.955f, y + 0.002f, sa * R * 0.955f}, {ca * R, y + 0.002f, sa * R}, {cb * R, y + 0.002f, sb * R}, {cb * R * 0.955f, y + 0.002f, sb * R * 0.955f}};
+                const float side[4][3] = {{ca * R, y, sa * R}, {ca * R, y - h, sa * R}, {cb * R, y - h, sb * R}, {cb * R, y, sb * R}};
+                const float lit = 0.75f + 0.25f * sa;
+                #define SHADE(g, k_) RGBA((int)(255 * fminf(1, (g) + show->ink[0] * (k_))), (int)(255 * fminf(1, (g) + show->ink[1] * (k_))), (int)(255 * fminf(1, (g) + show->ink[2] * (k_))), 255)
+                const uint32_t mid = SHADE(0.20f, 0.10f), out = SHADE(0.07f, 0.05f), edge = SHADE(0.30f * lit, 0.70f * lit), dark = SHADE(0.03f, 0.10f), brim = SHADE(0.08f, 0.32f);
+                const uint32_t cd[4] = {mid, out, out, mid}, cr[4] = {edge, edge, edge, edge}, cs[4] = {brim, dark, dark, brim};
+                #undef SHADE
+                const float cuv[4][2] = {{(glow->u0 + glow->u1) / 2, (glow->v0 + glow->v1) / 2}, {(glow->u0 + glow->u1) / 2, (glow->v0 + glow->v1) / 2}, {(glow->u0 + glow->u1) / 2, (glow->v0 + glow->v1) / 2}, {(glow->u0 + glow->u1) / 2, (glow->v0 + glow->v1) / 2}};
+                band3d_quad(&floor_cam, disc, glow->tex, cuv, cd);
+                band3d_quad(&floor_cam, ring, glow->tex, cuv, cr);
+                if (sa > -0.2f)
+                    band3d_quad(&floor_cam, side, glow->tex, cuv, cs);
+            }
+        }
         band3d_quad(&floor_cam, fp, glow->tex, uv, lc);
         band3d_quad(&floor_cam, sp, glow->tex, uv, sc);
 #ifndef __vita__
@@ -11479,8 +11556,32 @@ static void rockers_screen(void)
             tap_pick(48, row_y[i], 464, row_h[i] - 4, i - row);
     }
     // the one being dressed, playing, and what the row's on
-    if (shown_name[r][0])
-        menu_rocker(r, shown_name[r], shown_look[r], 735, 262, 190, dragging ? 0 : 0.35f, spin);
+    if (shown_name[r][0]) {
+        // the lens on what the row's about: their head for the hair, their shoes for the shoes; the whole of them otherwise
+        static const float ink[4][3] = {{0.25f, 0.85f, 0.45f}, {1.0f, 0.30f, 0.62f}, {1.0f, 0.55f, 0.15f}, {0.25f, 0.55f, 1.0f}};
+        static const struct { float up, ppm; } part[ROCK_KINDS] = {{1.56f, 520}, {1.60f, 480}, {1.24f, 330}, {1.10f, 330}, {0.58f, 330}, {0.16f, 470}, {1.06f, 330}};
+        // (the drummer sits: all of it lower, and the kit's in the way of his legs)
+        static const struct { float up, ppm; } seat[ROCK_KINDS] = {{1.20f, 620}, {1.24f, 580}, {0.98f, 430}, {0.92f, 400}, {0.62f, 330}, {0.40f, 330}, {0.70f, 262}};
+        int kind = -1;
+        if (own && orow >= OW_PART0 && orow < OW_BUTTONS)
+            kind = (orow - OW_PART0) % ROCK_KINDS;
+        else if (!own && row == RK_HAIR)
+            kind = ROCK_HAIR;
+        else if (!own && row == RK_INST)
+            kind = ROCK_INST;
+        const float full = r ? 208 : 236, want_up = kind < 0 ? r ? 0.99f : 0.76f : r ? part[kind].up : seat[kind].up, want_ppm = kind < 0 ? full : r ? part[kind].ppm : seat[kind].ppm / 0.9f;
+        static float up, zoom;
+        static int for_tab = -1;
+        const float ease_ = for_tab == tab && zoom > 0 ? 1 - expf(-dt * 7) : 1;
+        for_tab = tab;
+        up += (want_up - up) * ease_, zoom += (want_ppm - zoom) * ease_;
+        static const int8_t follow[ROCK_KINDS] = {0, 0, 1, 1, 2, 2, 5};
+        const RockerShow show = {up, {ink[r][0], ink[r][1], ink[r][2]}, kind < 0 || r == 0 ? -1 : r == 1 && kind == ROCK_INST ? -1 : follow[kind], ease_ >= 1 ? 1 : 1 - expf(-dt * 5)};
+        gfx_clip(530, 86, 402, 398);
+        rocker_stage(735, 470, zoom, ink[r]);
+        menu_rocker_shown(r, shown_name[r], shown_look[r], 735, 276, zoom, dragging ? 0 : 0.35f, spin, &show);
+        gfx_clip_off();
+    }
     char cap[96];
     if (own) {
         char mv[32];
@@ -11509,7 +11610,8 @@ static void rockers_screen(void)
         case RK_RANDOM: snprintf(cap, sizeof(cap), "A look made up for them"); break;
         default: snprintf(cap, sizeof(cap), "Clothes, hair and %s as they came", r == 0 ? "kit" : r == 1 ? "mic" : r == 2 ? "guitar" : "bass"); break;
         }
-    font_draw_fit(res.ui, cap, 735, 448, 22, 400, RGBA(255, 236, 200, 255), ALIGN_CENTER);
+    gfx_rect_grad(530, 424, 402, 60, RGBA(6, 8, 14, 0), RGBA(6, 8, 14, 235));
+    font_draw_fit(res.ui, cap, 735, 450, 22, 380, RGBA(255, 236, 200, 255), ALIGN_CENTER);
     if (touch_only || touch_used)
         font_draw(res.ui, "drag them round", 735, 474, 17, RGBA(200, 200, 205, 200), ALIGN_CENTER);
     // held upright: the rows big, the one being dressed under them

@@ -3508,4 +3508,14 @@ songs in one session, menus between them, on the build with worker threads (buil
       the stars, in the Guitar Hero one the multiplier and its lamps. Everything hangs on a rail now. READ WHICH PROFILE IS PLAYING (players.txt's first line: 0 is ~/GHVita itself, 1 players/1) before looking at a HUD.
 - [x] H. "i think guitar isnt animated when im on bass", "animations on guitar only charts and arcade one instrument charts": backing.c
 - [ ] I. "and other shi camera whooohoool" (the camera, after the above)
+- [ ] J. "animations freeze sometimes still" (v1234, 14:33): a repeat, so before everything else. Not in ordinary playing (two songs, 170 s each, worker threads on: nobody still)
+- [ ] K. "oh and make sure optimizing to like shitty 32 bit devices andn other bullshit phones" + "i want every device being able to get 60 fps, like if the vita can anything can including browser and
+      shi" + "reminder that some devices have shitty storage like the vita running the game on an sd card but dont forget nothin". The plan:
+      1. a weak device starts on the Vita's own budget and gets more only with time to spare (phones and browsers start with everything and cut back after they've stuttered);
+      2. the browser: the vector posing is off there (POSE_SIMD, band3d.c) and it has one thread; 3. phones: 32-bit pictures for every texture, the picture at the screen's full size;
+      4. storage: count every read a song and a venue make, on the Vita most of all (new files of mine: crowd3d's 13 MB is a PC's only; freezes.txt too).
+      The phone's own drawing runs on this PC: cmake -DGHV_GLES=ON with Khronos' GLES headers and a shim over SDL_GL_GetProcAddress (Arch has no libGLESv1_CM); the kit's es.sh holds it to a slow core.
+- State of the rest (2026-12-24, 15:00): I (camera: src/ownshots.c), D (src/stagefx.c, lightning on the instruments, every neck measured) and E (the lens in gfx.c) are DONE IN THE TREE, not released; F: the
+      rockers' round stage and the lens on what's changed are in, their FACES (made once from the models, kept in a file) are not; C: nothing yet. Then: all checks, release, What's New, CHANGES, the
+      Vita's card, the phone when it's unlocked, cleaning up.
 - Always: PC 240, Vita 60, measured before and after.
