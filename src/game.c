@@ -1088,6 +1088,11 @@ void game_force_venue(const char * zone)
 // lamps light it, and its lights alone (what lights itself, as the bloom has it), which the stage tints with the show's
 // colour as it always tinted the pictures' glow. The band's marks are the model's own, where the shot's lens puts them.
 // The model is let go again: the song plays on the pictures
+#ifdef __vita__
+#define PIC_W 1024
+#else
+#define PIC_W 2048                      // (512 it was: spread over a screen five times as wide, a blur behind a sharp band)
+#endif
 static Tex * pic_tex[VENUE_SHOTS], * pic_glow[VENUE_SHOTS];
 static float pic_marks[VENUE_SHOTS][4][3];
 static char pic_zone[48];
@@ -1181,7 +1186,7 @@ static int venue_pictures(const char * zone)
             int n = pic_n;
             for (int k = 0; k < 2; k++) {
                 Tex ** t = k ? &pic_glow[n] : &pic_tex[n];
-                if (!*t && (*t = gfx_target_new(512, 256)))
+                if (!*t && (*t = gfx_target_new(PIC_W >> k, PIC_W >> (k + 1))))
                     (*t)->flip_v = true;
                 if (!*t || !gfx_target_begin(*t)) {
                     venue3d_free(v);
@@ -1190,7 +1195,7 @@ static int venue_pictures(const char * zone)
                 gfx_2d();
                 if (!k)
                     gfx_rect_grad(0, 0, SCREEN_W, SCREEN_H, RGBA(14, 12, 26, 255), RGBA(4, 3, 8, 255));
-                static const float amb[3] = {0.16f, 0.14f, 0.2f}, lit[3] = {0.8f, 0.76f, 0.86f};
+                static const float amb[3] = {0.30f, 0.27f, 0.34f}, lit[3] = {1.28f, 1.22f, 1.32f};      // (as bright as it goes: the show's lights only ever take from it)
                 venue3d_ambient(amb);
                 band3d_begin(true);
                 venue3d_time(0);
@@ -7389,7 +7394,14 @@ static void draw_stage(void)
             draw_flashes();
         return;
     }
-    stage_layer(G.venue, col3(G.stage_col, 1));
+    if (cfg.band_pictures) {
+        // (the drawn band's stage never falls to the dark the lights leave a real one in: it's a picture, to be seen)
+        float c[3];
+        for (int i = 0; i < 3; i++)
+            c[i] = fminf(1, 0.30f + 0.85f * G.stage_col[i]);
+        stage_layer(G.venue, col3(c, 1));
+    } else
+        stage_layer(G.venue, col3(G.stage_col, 1));
     // a whole screen of blending: not when it would add nothing
     if (G.venue_lights && fmaxf(G.light_col[0], fmaxf(G.light_col[1], G.light_col[2])) > 0.02f) {
         gfx_blend(BLEND_ADD);
