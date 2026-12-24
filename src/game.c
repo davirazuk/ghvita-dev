@@ -3027,6 +3027,24 @@ static void cine_beams(const Band3DDraw * cam)
     }
 }
 
+// the bloom's light spread round what gives it: its thickness (40 of 1280: 30 px here) as two rings of taps round it, added on
+static void bloom_spread(Tex * t)
+{
+    const Sprite bs = {t, 0, 1, 1, 0, t->w, t->h};      // (a target's first row: the bottom)
+    float k = 0.6f;
+#ifndef __vita__
+    if (getenv("GHV_BLOOMK"))
+        k = (float)atof(getenv("GHV_BLOOMK"));
+#endif
+    gfx_blend(BLEND_ADD);
+    gfx_sprite(&bs, 0, 0, SCREEN_W, SCREEN_H, RGBA(255, 255, 255, (int)(255 * k * 0.4f)));
+    for (int r = 0; r < 2; r++)
+        for (int a = 0; a < 6; a++) {
+            const float ang = (a + r * 0.5f) * 1.0472f, d = r ? 26 : 12;
+            gfx_sprite(&bs, cosf(ang) * d, sinf(ang) * d, SCREEN_W, SCREEN_H, RGBA(255, 255, 255, (int)(255 * k * (r ? 0.07f : 0.11f))));
+        }
+}
+
 static bool jumbo_on;                   // the big screen's own picture's being drawn (draw_jumbotron)
 // The air the beams go through. World Tour's stages are full of it: at the same sixteen seconds of the same song in the same castle, a fifth of its picture is
 // bright colour with nothing in it but light, and up to half of it on a hit; ours had a cone from each lamp and black between. Banks of haze hang along the
@@ -3100,7 +3118,7 @@ static void cine_air(const Band3DDraw * cam)
         const float top = fmaxf(0.01f, fmaxf(bank[k].c[0], fmaxf(bank[k].c[1], bank[k].c[2]))), s = fminf(1, bank[k].w * 1.5f) / top;
         for (int j = 0; j < PUFFS; j++, m++) {
             const float a = j * 2.51f + k + t * (0.045f + 0.02f * j) * (k & 1 ? 1 : -1), off = bank[k].r * (j ? 0.55f : 0.1f), r = bank[k].r * (0.72f + 0.22f * sinf(k * 1.7f + j * 2.3f + t * 0.11f) + (j ? 0 : 0.5f));
-            const float al = much * 0.16f * (0.72f + 0.28f * sinf(t * (0.21f + 0.05f * j) + k * 2.1f + j * 1.3f));
+            const float al = much * 0.20f * (0.72f + 0.28f * sinf(t * (0.21f + 0.05f * j) + k * 2.1f + j * 1.3f));
             const uint32_t c = RGBA((int)(255 * bank[k].c[0] * s), (int)(255 * bank[k].c[1] * s), (int)(255 * bank[k].c[2] * s), (int)(255 * fminf(0.5f, al)));
             for (int v = 0; v < 4; v++) {
                 const float x = cosf(a) * off + (v == 0 || v == 3 ? -r : r), y = sinf(a) * off * 0.6f + (v < 2 ? r : -r);
@@ -4786,7 +4804,7 @@ static CineCam cine_cam_raw(double beat)
         return c;
     }
     const CineShot * cs = cine_def(G.cine_shot, G.cine_who);
-    float u = (float)((beat - G.cine_t0) / G.cine_len);
+    float u = G.cine_len > 0 ? (float)((beat - G.cine_t0) / G.cine_len) : 1;        // (a shot nobody gave a length: 0 / 0, and a lens nowhere)
     u = u < 0 ? 0 : u > 1 ? 1 : u;
     u = u * (2 - u);                    // the move slows into its end
     float side = G.cine_side;
@@ -6260,10 +6278,38 @@ static void draw_cine_back(double beat, float pulse)
             if (!spb)
                 gfx_rect(0, 0, SCREEN_W, SCREEN_H, WHITE);
             gfx_blend(BLEND_ALPHA);
+            // the haze in the beams, into this small picture: it's soft all through, and over the whole of a big one it was half as much again as
+            // everything else on the stage. The walls hide it as they do the light (their depth's still here)
+            band3d_begin(false);
+            cine_air(&cam);
+            band3d_end();
+            gfx_2d();
             gfx_target_end(bloom_tex);
             gfx_2d();
         } else
             bloom = false;
+        // and its spread worked out small too: thirteen layers of it, each over all of the screen, are one
+        static Tex * spread_tex;
+        static bool spread_failed;
+        bool spread = bloom && !spread_failed;
+        if (spread && !spread_tex && !(spread_tex = gfx_target_new(256, 128)))
+            spread_failed = true, spread = false;
+#ifndef __vita__
+        if (getenv("GHV_NOSPREAD"))
+            spread = false;             // tests: each over the screen, as before
+#endif
+        if (spread && gfx_target_begin(spread_tex)) {
+            gfx_over_hold(true);
+            gfx_2d();
+            gfx_blend(BLEND_ALPHA);
+            gfx_rect(0, 0, SCREEN_W, SCREEN_H, RGBA(0, 0, 0, 255));
+            bloom_spread(bloom_tex);
+            gfx_blend(BLEND_ALPHA);
+            gfx_target_end(spread_tex);
+            gfx_over_hold(false);
+            gfx_2d();
+        } else
+            spread = false;
         // the night behind everything
         gfx_rect_grad(-gfx_over_x(), -gfx_over_y(), SCREEN_W + 2 * gfx_over_x(), SCREEN_H + 2 * gfx_over_y(), RGBA((int)(14 * lit[0]), (int)(12 * lit[1]), (int)(26 * lit[2]), 255), RGBA(4, 3, 8, 255));
 #ifndef __vita__
@@ -6275,26 +6321,16 @@ static void draw_cine_back(double beat, float pulse)
         venue3d_kick(kit_thump(beat, stage_beat));
         { int dc0_ = gfx_draw_calls(); venue3d_draw(G.venue3d, &cam, lit); dc_tally(0, gfx_draw_calls() - dc0_); }
         cine_beams(&cam);
-        cine_air(&cam);
         draw_tesla(&cam);
         band3d_end();
         gfx_2d();
         if (bloom) {
-            // spread: its thickness (40 of 1280: 30 px here) as two rings of taps round it, added on
-            const Sprite bs = {bloom_tex, 0, 1, 1, 0, bloom_tex->w, bloom_tex->h};    // (a target's first row: the bottom)
-            float k = 0.6f;
-#ifndef __vita__
-            if (getenv("GHV_BLOOMK"))
-                k = (float)atof(getenv("GHV_BLOOMK"));
-#endif
-            gfx_blend(BLEND_ADD);
-            gfx_sprite(&bs, 0, 0, SCREEN_W, SCREEN_H, RGBA(255, 255, 255, (int)(255 * k * 0.4f)));
-            for (int r = 0; r < 2; r++)
-                for (int a = 0; a < 6; a++) {
-                    float ang = (a + r * 0.5f) * 1.0472f, d = r ? 26 : 12;
-                    gfx_sprite(&bs, cosf(ang) * d, sinf(ang) * d, SCREEN_W, SCREEN_H,
-                               RGBA(255, 255, 255, (int)(255 * k * (r ? 0.07f : 0.11f))));
-                }
+            if (spread) {
+                const Sprite bs = {spread_tex, 0, 1, 1, 0, spread_tex->w, spread_tex->h};
+                gfx_blend(BLEND_ADD);
+                gfx_sprite(&bs, 0, 0, SCREEN_W, SCREEN_H, WHITE);
+            } else
+                bloom_spread(bloom_tex);
             gfx_blend(BLEND_ALPHA);
         }
         if (night && !old_lit() && cine_is_close()) {

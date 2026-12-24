@@ -12485,6 +12485,9 @@ void venue3d_draw_beams(const Band3DDraw * cam, const float (*pos)[3], const flo
     }
     float mv[16], CW[3][3];
     camera(cam, false, mv, CW);
+    for (int k = 0; k < 16; k++)
+        if (!isfinite(mv[k]))
+            return;                     // (a lens nowhere: nothing to work out, and the grid below is found by it)
     bool same = n == was_n && !memcmp(mv, was_mv, sizeof(mv));
     for (int b = 0; b < n; b++) {
         float in[12];
