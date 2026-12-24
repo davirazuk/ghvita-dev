@@ -220,7 +220,7 @@ struct Band3D {
     uint8_t grip_bone[32];      // the pick hand's bone mirroring each fret-hand finger
     int grip_thumb;             // the thumb's chain (of the fingers' threes): not gripped
     unsigned turn;              // how many times it's been drawn (band3d_draw: whose turn it is to be posed)
-    int fz_front;               // tests: GHV_FREEZELOG
+    unsigned fz_front, fz_n;    // tests: GHV_FREEZELOG (how many poses of them have come to the front, and that at the last look)
     double fz_t, fz_said;
     int hold_ok;                // the pick held (pick_hold): 1 worked out, -1 can't be
     float hold_j[5][4][3], hold_to[5][4][3], hold_tip[3];       // the pick hand's joints as bound, and holding it; the pick's point
@@ -9631,7 +9631,7 @@ void band3d_draw(Band3D * m, const Band3DDraw * d)
     }
     // the worker's last posing to the front, and this frame's asked for (drawn next frame: a frame late, unseen)
     if (!reuse_pose && m->job >= 0 && __atomic_load_n(&jobs[m->job].state, __ATOMIC_ACQUIRE) == 2) {
-        m->front ^= 1;
+        m->front ^= 1, m->fz_n++;
         m->posed = true;
         m->st_dirty = !jobs[m->job].to;
         if (jobs[m->job].to)
@@ -9664,7 +9664,7 @@ void band3d_draw(Band3D * m, const Band3DDraw * d)
     m->turn++;
     if (m->job < 0 && !reuse_pose && m->turn % (unsigned)pose_stride == 0) {
         pose_model(m, d, m->front ^ 1, &scratch_main);      // (no slot at all: here, now, rather than never)
-        m->front ^= 1;
+        m->front ^= 1, m->fz_n++;
         m->st_dirty = true;
     }
     // (and out of the picture half as often again: nobody sees them, and a cut back to them is a frame behind at most)
@@ -9726,8 +9726,8 @@ void band3d_draw(Band3D * m, const Band3DDraw * d)
         if (fz < 0)
             fz = getenv("GHV_FREEZELOG") != NULL;
         if (fz) {
-            if (m->front != m->fz_front || !m->fz_t)
-                m->fz_front = m->front, m->fz_t = d->stamp;
+            if (m->fz_n != m->fz_front || !m->fz_t)
+                m->fz_front = m->fz_n, m->fz_t = d->stamp;
             else if (d->stamp - m->fz_t > 0.1 && d->stamp > m->fz_said + 0.25) {
                 fprintf(stderr, "frozen %s for %.2f s at %.2f: job %d state %d, outside %d\n", m->name, d->stamp - m->fz_t, d->stamp, m->job, m->job >= 0 ? jobs[m->job].state : -1, m->outside);
                 m->fz_said = d->stamp;
