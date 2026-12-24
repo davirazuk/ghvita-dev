@@ -831,15 +831,6 @@ static void board_tick(void)
     #undef AT_IT
 }
 
-// World Tour's nixie tube with this multiplier lit in it, or NULL: its art has 1 2 3 4 6 8, and 2 4 6 8 in Star Power's
-// blue. Never another number in its place: held down to 4 the HUD said x4 while Star Power paid x8
-static const Sprite * nixie_tube(int m)
-{
-    char n[32];
-    snprintf(n, sizeof(n), "hud_score_nixie_%d%c", m, G.sp_active ? 'b' : 'a');
-    return atlas_find(res.hud, n);
-}
-
 // a colour that much of the way to white
 static uint32_t mix_white(uint32_t c, float k)
 {
@@ -849,14 +840,6 @@ static uint32_t mix_white(uint32_t c, float k)
         o |= (uint32_t)(v + (int)((255 - v) * k)) << b;
     }
     return o;
-}
-
-// ... and the digits alone (x2 to x6, x8, x10, x12), or NULL
-static const Sprite * mult_digits(int m)
-{
-    char n[16];
-    snprintf(n, sizeof(n), "mult_x%d", m);
-    return atlas_find(res.game, n);
 }
 
 // ------------------------------------------------------------------------------------------------------ the venue
@@ -9890,7 +9873,6 @@ static float hud_mid_x(void)
 
 // three or four on one device: each one's meter stands over the far end of their own highway, in the middle of their strip.
 // Its score plate's top, in the HUD's coordinates
-static float duo_meter_y(int who);
 
 static float cam_eye[3];     // where the camera stands, for the HUD's lit 3D pieces
 
@@ -14940,145 +14922,6 @@ static void draw_cups(bool caps)
     }
 }
 
-// The multiplier and its streak lamps on the highway's right rail, as World Tour draws them: its own sprites, laid
-// out by its own HUD description (z_in_game's uidesc_player_mult_1g: the twisted gold seat turned -25 degrees, five
-// 20 px lamps on it at 1.3 .. 0.9 of their size from the near one up, rotated 180 in a container turned -11, the
-// multiplier's digits over them; all in its 1280 x 720 screen, composed here into one transform each). Its lamps sit
-// right on the rail: put to our screen (x 0.75) the near one's middle is our rail's at z 0.84, the far one's at 1.93
-// (within 4 px), so the group is fitted to those two points of the rail and follows it whatever the camera or the
-// highway's size (several on one device)
-static const float wt_seat[6] = {0.8972f, 0.4184f, -0.4184f, 0.8972f, 806.1188f, 488.5073f};    // 32 x 128
-static const float wt_lamp[5][6] = {                                                                // 20 x 20 each
-    {-1.4037f, -0.2729f, 0.2729f, -1.4037f, 891.2704f, 576.6491f},
-    {-1.2957f, -0.2519f, 0.2519f, -1.2957f, 879.8263f, 557.2025f},
-    {-1.1878f, -0.2309f, 0.2309f, -1.1878f, 867.8984f, 539.7126f},
-    {-1.0798f, -0.2099f, 0.2099f, -1.0798f, 857.1735f, 523.2013f},
-    {-0.9718f, -0.1889f, 0.1889f, -0.9718f, 846.7155f, 508.5936f},
-};
-static const float wt_nixie[6] = {1, 0, 0, 1, 809.4998f, 447.5201f};                              // 64 x 64
-static const float wt_nixie_sh[6] = {0.9962f, 0.0872f, -0.0872f, 0.9962f, 803.2498f, 451.2701f};  // its shadow
-
-// a sprite w x h through the transform T (x' = T0 x + T1 y + T4, y' = T2 x + T3 y + T5), then S (the same kind)
-static void wt_affine(const Sprite * sp, const float T[6], float w, float h, const float S[6], uint32_t c)
-{
-    if (!sp)
-        return;
-    const float lx[4] = {0, w, w, 0}, ly[4] = {0, 0, h, h};
-    float p[4][3];
-    for (int i = 0; i < 4; i++) {
-        float x = T[0] * lx[i] + T[1] * ly[i] + T[4], y = T[2] * lx[i] + T[3] * ly[i] + T[5];
-        p[i][0] = S[0] * x + S[1] * y + S[4];
-        p[i][1] = S[2] * x + S[3] * y + S[5];
-        p[i][2] = 0;
-    }
-    const float uv[4][2] = {{sp->u0, sp->v0}, {sp->u1, sp->v0}, {sp->u1, sp->v1}, {sp->u0, sp->v1}};
-    const uint32_t cc[4] = {c, c, c, c};
-    gfx_tex(sp->tex);
-    gfx_quad(p, uv, cc);
-}
-
-// World Tour's own place for the multiplier, the original HUD's: on the board's rail. (Alone it was a purple tube stuck on the meter's shoulder: "the og hud
-// is horrible too" - the user)
-static bool wt_hud_layout(void);
-static bool gh_hung(void);
-static bool rail_lamps(void)
-{
-    return !wt_hud_layout() && !gh_hung() && !duo_st() && !G.vocal && (duo.on || (cfg.hud_style != 1 && plat_below() <= 0));
-}
-
-// (digits: only them, after the board is drawn - bigger for several players' small highways, its edge cut them in half)
-static void draw_rail_meter(bool digits)
-{
-    // World Tour's screen to ours: its near lamp's middle onto the rail at z 0.84, its far one's at 1.93
-    const float w0[2] = {874.5f, 565.3f}, w1[2] = {835.1f, 500.8f};
-    float r0[2], r1[2];
-    // (World Tour's own: small bulbs right on the rail. Bigger, glowing ones off the edge were "even worse" - the user)
-    // (their middles just outside the board's edge, on the rail itself as in its footage: on the edge they sat half
-    // over the board - the user: "ta no lugar errado")
-    float out = 0.14f;          // (the board now covers their inner edge; the user: "the lamps are properly placed")
-#ifndef __vita__
-    if (getenv("GHV_LAMPOUT"))
-        out = (float)atof(getenv("GHV_LAMPOUT"));
-#endif
-    project(-HALF_W - out, 0, 0.84f, &r0[0], &r0[1]);
-    project(-HALF_W - out, 0, 1.93f, &r1[0], &r1[1]);
-    float dx = w1[0] - w0[0], dy = w1[1] - w0[1], ex = r1[0] - r0[0], ey = r1[1] - r0[1];
-    float d2 = dx * dx + dy * dy;
-    if (d2 < 1)
-        return;
-    float a = (ex * dx + ey * dy) / d2, b = (ey * dx - ex * dy) / d2;     // scale x rotation
-    float sc = sqrtf(a * a + b * b);
-    if (sc < 0.2f || sc > 3 || r0[1] < 0 || r0[1] > SCREEN_H * 1.5f)
-        return;                         // (a camera that doesn't see the rail's near end)
-    const float S[6] = {a, -b, b, a, r0[0] - (a * w0[0] - b * w0[1]), r0[1] - (b * w0[0] + a * w0[1])};
-    // the lamps: two notes of the streak each toward the next multiplier, all lit at the top one (a half-lit one for
-    // an odd note); their colour the multiplier's: its own up to x2, green at x3, purple at x4, blue in Star Power
-    int m = multiplier(), max_m = mult_max();
-    int base = G.sp_active ? m / 2 : m;
-    int lights = base >= max_m ? 10 : G.streak % 10;
-    const char * suf = G.sp_active ? "_blue" : base == 3 ? "_green" : base >= 4 ? "_purple" : "";
-    gfx_2d_xform(1, 0, 0);
-    gfx_2d();
-    gfx_blend(BLEND_ALPHA);
-    float lamp_k = 0.7f;            // (set beside its footage: 0.55 too small, 1 hid the strip)
-#ifndef __vita__
-    if (getenv("GHV_LAMPK"))
-        lamp_k = (float)atof(getenv("GHV_LAMPK"));
-#endif
-    if (!digits)
-        wt_affine(atlas_get(res.hud, "multi_light_seat"), wt_seat, 32, 128, S, WHITE);
-    for (int i = 0; !digits && i < 5; i++) {
-        int lit = lights > 1 && i < lights / 2 ? 2 : (lights & 1) && i == lights / 2 ? 1 : 0;
-        char n[40];
-        snprintf(n, sizeof(n), "hud_score_light_%d%s", lit, lit ? suf : "");
-        // each bulb 0.7 the size its transform gives, round the same middle: whole, they were 28 px of World
-        // Tour's 1280 a step of 19 - overlapping, hiding the brass strip they sit in (its footage: ~13 px bulbs, the
-        // gold showing round each - the user: "the lamps on the highway are still a bit bad")
-        float T[6];
-        for (int k = 0; k < 4; k++)
-            T[k] = wt_lamp[i][k] * lamp_k;
-        float cx = wt_lamp[i][0] * 10 + wt_lamp[i][1] * 10 + wt_lamp[i][4], cy = wt_lamp[i][2] * 10 + wt_lamp[i][3] * 10 + wt_lamp[i][5];
-        T[4] = cx - (T[0] * 10 + T[1] * 10), T[5] = cy - (T[2] * 10 + T[3] * 10);
-        wt_affine(atlas_get(res.hud, n), T, 20, 20, S, WHITE);
-    }
-    if (digits && m > 1) {
-        // the multiplier's digits over the lamps, with their shadow; it pops as it goes up
-        const Sprite * sp = mult_digits(m);
-        if (!sp) {
-            // (what the art has no digits for, a bass's x5 or a Tour pedal's x14: written, the same size and place)
-            char t[8];
-            snprintf(t, sizeof(t), "x%d", m);
-            const float x = wt_nixie[4] + 32, y = wt_nixie[5] + 32, fs = 34 * sc * (duo.on ? 1.7f : 1) * (1 + G.mult_pop * 0.3f);
-            font_draw_shadow(res.title, t, S[0] * x + S[1] * y + S[4], S[2] * x + S[3] * y + S[5] - fs * 0.55f, fs, G.sp_active ? RGBA(170, 225, 255, 255) : RGBA(246, 240, 226, 255), ALIGN_CENTER);
-        }
-        if (sp) {
-            const float big = duo.on ? 1.7f : 1;        // (each player's highway half the size: they couldn't be read)
-            float pop = 1 + G.mult_pop * 0.45f, w = 64 * big * pop, h = w * sp->h / (sp->w > 0 ? sp->w : 1);
-            float T[6], Tsh[6];
-            for (int k = 0; k < 4; k++)
-                T[k] = wt_nixie[k] * pop, Tsh[k] = wt_nixie_sh[k] * pop;
-            // (grown about the digits' middle)
-            T[4] = wt_nixie[4] + 32 - w / 2, T[5] = wt_nixie[5] + 32 - h / 2;
-            Tsh[4] = wt_nixie_sh[4] + 32 - w / 2, Tsh[5] = wt_nixie_sh[5] + 32 - h / 2;
-            for (int k = 0; k < 4; k++)
-                T[k] /= pop, Tsh[k] /= pop;
-            if (G.mult_pop > 0.05f) {
-                // a burst of light behind them as it goes up, in the multiplier's colour
-                uint32_t bc = G.sp_active ? RGBA(95, 225, 255, 255) : m >= 4 ? RGBA(255, 130, 225, 255)
-                            : m == 3 ? RGBA(90, 245, 110, 255) : RGBA(255, 200, 90, 255);
-                float g = 150 * G.mult_pop;
-                const float Tg[6] = {1, 0, 0, 1, wt_nixie[4] + 32 - g / 2, wt_nixie[5] + 32 - g / 2};
-                gfx_blend(BLEND_ADD);
-                wt_affine(atlas_get(res.game, "glow"), Tg, g, g, S, with_alpha(bc, G.mult_pop));
-                gfx_blend(BLEND_ALPHA);
-            }
-            wt_affine(sp, Tsh, w, h, S, RGBA(0, 0, 0, 200));
-            wt_affine(sp, T, w, h, S, G.sp_active ? RGBA(170, 225, 255, 255) : WHITE);
-        }
-    }
-    gfx_3d(proj_now ? proj_now : G.proj, G.view);
-}
-
 // a note or cup lying on the neck: the art's foot nearest you, so the perspective turns it as it does the lanes. Off in
 // Options, they stand facing you
 static void lay(float x, float y, float z, float w, float d, const Sprite * s, uint32_t c)
@@ -15483,22 +15326,6 @@ static void hud_at(const char * name, float x0, float y0, float kx, float ky, fl
                    uint32_t c)
 {
     gfx_sprite(atlas_get(res.hud, name), x0 + x * kx, y0 + y * ky, w * kx, h * ky, c);
-}
-
-// a number on an LCD, right-aligned in `cells` cells; the empty cells show their unlit segments
-static void lcd(const char * which, long value, int cells, float right, float y, float h, uint32_t tint)
-{
-    const Sprite * s = atlas_get(res.game, which);
-    char buf[24];
-    snprintf(buf, sizeof(buf), "%*ld", cells, value);
-    int n = (int)strlen(buf);
-    float cell = 1.0f / 11, w = h * 64.0f / 112, x = right - n * w;
-    for (int i = 0; i < n; i++) {
-        if (buf[i] == ' ')
-            continue;
-        float u0 = (buf[i] - '0') * cell;
-        gfx_sprite_uv(s, x + i * w, y, w, h, u0, 0, u0 + cell, 1, tint);
-    }
 }
 
 // GHWT's solo HUD: left of the highway the ROCK dome, the Star Power tubes round its top and the score and streak
@@ -16282,7 +16109,7 @@ static void draw_battle_me(void)
         const float far = duo_far_y(G.player_index);
         duo_slot(G.player_index, &k, &ox);
         mid = SCREEN_W * (ox + 1) / 2;
-        held_y = (n > 2 || duo_st() ? duo_name_y(G.player_index) : far) - 32;
+        held_y = duo_name_y(G.player_index) - 32;
         warn_y = held_y - 32;
         shake_y = far + 50;
         maxw = SCREEN_W / (float)n - 20;
@@ -16524,45 +16351,6 @@ static void draw_touch_pads(void)
     }
 }
 
-// where the highway's left rail is on the screen at a height (its outermost there, the near end included): the HUD
-// keeps to the left of it
-static float hud_rail_x(float y)
-{
-    float px = SCREEN_W, py = SCREEN_H * 2;
-    for (float z = -1.0f; z <= z_far; z += 0.25f) {
-        float x, yy, x2, y2;
-        project(-HALF_W * 1.05f, 0, z, &x, &yy);
-        project(HALF_W * 1.05f, 0, z, &x2, &y2);
-        if (x2 < x)
-            x = x2;                     // whichever rail is on the left (the camera has the world's x turned round)
-        if (yy <= y) {
-            // between this step and the last (nearer, lower on the screen)
-            if (py > yy + 0.01f && py < SCREEN_H * 2)
-                return x + (px - x) * (y - yy) / (py - yy);
-            return x;
-        }
-        px = x;
-        py = yy;
-    }
-    return px;
-}
-
-// the same for the HUD being drawn, in its own coordinates (several on one device: each one's is smaller), either side
-static float hud_side_x(float y, bool right)
-{
-    float edge = right ? -1e9f : 1e9f;
-    for (float z = -1.0f; z <= z_far; z += 0.25f)
-        for (int s = -1; s < 2; s += 2) {
-            float x, yy;
-            project(s * HALF_W * 1.05f, 0, z, &x, &yy);
-            hud_local(&x, &yy);
-            if (yy <= y)
-                edge = right ? fmaxf(edge, x) : fminf(edge, x);
-        }
-    return edge;
-}
-static float duo_hud_y[DUO_MAX] = {413, 413, 413, 413};     // (where each one's plates ended up)
-
 // the song across the top (how far in) and its card at the start: one for the screen, even with several playing
 static void st_quad(const float q[4][2], uint32_t c0, uint32_t c1);
 static void st_star2d(float cx, float cy, float R, uint32_t c_in, uint32_t c_out);
@@ -16601,7 +16389,7 @@ static void draw_fps(float right)
         snprintf(t, sizeof(t), "%d fps  %.1f ms", G.fps, 1000.0 / G.fps);
     else
         snprintf(t, sizeof(t), "- fps");
-    if (cfg.hud_style == 1 && plat_below() <= 0)        // (small, out of the way: it's not part of the show)
+    if (plat_below() <= 0)      // (small, out of the way: it's not part of the show)
         font_draw(res.ui, t, right - 10, SCREEN_H - 22, 13, RGBA(255, 255, 255, 150), ALIGN_RIGHT);
     else
         font_draw_shadow(res.ui, t, right - 10, SCREEN_H - 30, 20, WHITE, ALIGN_RIGHT);
@@ -16816,176 +16604,6 @@ static void draw_song_top(void)
         else
             snprintf(t, sizeof(t), "%s  %s", al, diff_name(G.diff));
         font_draw_fit(res.ui, t, dx + tx + 2, 126, 20, 540 - tx, with_alpha(RGBA(200, 200, 200, 255), a), ALIGN_LEFT);
-    }
-}
-
-// World Tour's own HUD, as its career_hud_2d_elements lay it out (DATA/COMPRESSED/PAK/qb: positions in 1280x720 / 0.7,
-// every element's texture, offset, anchor and order; the meter's and the lights' rules from its scripts): the score
-// panel (the multiplier's nixie tube, the five streak lights, the score) left of the highway, the note-streak counter
-// under it, the ROCK dome with its six Star Power tubes right of it. Checked against World Tour itself (rendered from
-// the player's own disc). The sprites are the game's hud atlas (World Tour's own art)
-static bool wt_hud_layout(void)
-{
-    // World Tour's own gameplay footage (ghwt-ref: the rock dome over the score and streak plates against the
-    // highway's left rail, the multiplier and its lamps down the right rail) over the disc's career_hud_2d_elements
-    // table, which no gameplay frame shows (it put the dome right of the highway, the score far left)
-#ifndef __vita__
-    if (getenv("GHV_HUDCAREER"))
-        return plat_below() <= 0 && !G.vocal && !(game_touch_pads && cfg.touch_frets == 2);  // tests: that table
-#endif
-    return false;
-}
-
-static void wt_sprite(const char * name, float x, float y, float w, float h, float px, float py, float rot, uint32_t c)
-{
-    // (px, py): the pivot as a fraction of the sprite (World Tour's just: 0 left / top .. 1 right / bottom)
-    const Sprite * sp = atlas_get(res.hud, name);
-    if (!sp)
-        return;
-    if (rot == 0)
-        gfx_sprite(sp, x - px * w, y - py * h, w, h, c);
-    else
-        sprite_rot(sp, x, y, w, h, px * sp->w, py * sp->h, rot, c);
-}
-
-static void draw_hud_wt(void)
-{
-    const float K = 0.75f * 0.7f, oy = (SCREEN_H - 720 * 0.75f) / 2, pi = 3.14159265f, t = (float)G.t;
-    // ---- the rock meter: container rock_pos (1260, 692)
-    const float rx = 1260 * K, ry = 692 * K + oy;
-    float h = band_rock();
-    G.needle += (h - G.needle) * ease(0.1f);
-    float ang = G.needle * 84 - 42;                     // degrees: +42 full, -42 empty [the meter's script]
-    const float T1 = 14, T2 = 31.5f;
-    float green = 0, yellow = 0;
-    int light;
-    if (ang > 0)
-        green = fminf(ang / T1, 1), yellow = 1, light = ang < T1 ? 1 : 2;
-    else
-        yellow = ang > -T1 ? (T1 + ang) / T1 : 0, light = ang > -T1 ? 1 : 0;
-    uint32_t red = WHITE;
-    if (ang <= -T2 && !G.failed) {
-        // in danger the red face pulses dark and back
-        float p = fmodf(t * 1000, 1300), v = 225;
-        if (p < 800) {
-            float q = fmodf(p, 400);
-            v = q < 200 ? 225 * (1 - q / 200) : 225 * (q - 200) / 200;
-        }
-        red = RGBA((int)v, (int)v, (int)v, 255);
-    }
-    bool sp_on = G.sp_active, ready = !G.sp_active && G.sp >= 0.5f;
-    if (ready) {
-        // Star Power ready: the big blue glow behind the dome pulses
-        float p = fmodf(t, 2), u = p < 1 ? p : p - 1;
-        float g = p < 1 ? 1 - u * u : u * (2 - u);
-        gfx_blend(BLEND_ADD);
-        wt_sprite("hud_star_power_ready_glow", rx - 50 * K, ry - 100 * K, 350 * K, 350 * K, 0, 0, 0,
-                  fade_alpha(RGBA(95, 205, 255, 255), g));
-        gfx_blend(BLEND_ALPHA);
-    }
-    // the six tubes round the dome, filled a sixth of the meter each: three small, three big
-    static const float bulb_rot[6] = {-47.5f, -33, -18.5f, 0, 21, 42};
-    for (int k = 0; k < 6; k++) {
-        float bs = k >= 3 ? 1.0f : 0.7f, a = bulb_rot[k] * pi / 180, c = cosf(a), sn = sinf(a);
-        float bx = rx + 128 * K, by = ry + 128 * K;
-        float tx = bx - (-160 * K) * sn, ty = by + (-160 * K) * c;        // (0, -160) turned with the bulb
-        wt_sprite("hud_rock_tube", tx, ty, 64 * bs * K, 128 * bs * K, 0.5f, 0.5f, a, WHITE);
-        float fill = clamp01(G.sp * 6 - k);
-        if (fill > 0) {
-            float off = (k >= 3 ? 32 : 40) * K;
-            float fx = tx - off * sn, fy = ty + off * c;
-            gfx_blend(BLEND_ADD);
-            wt_sprite(sp_on ? "hud_rock_tube_glow_fill_b" : "hud_rock_tube_glow_fill", fx, fy, 64 * bs * K * 0.56f,
-                      16 * bs * 3 * fill * K, 0.5f, 1, a, WHITE);
-            wt_sprite(sp_on ? "hud_rock_tube_glow_full_b" : "hud_rock_tube_glow_full", tx, ty, 64 * bs * K, 128 * bs * K, 0.5f,
-                      0.5f, a, fade_alpha(WHITE, fill * (sp_on ? 0.85f + 0.15f * sinf(t * 6) : 1)));
-            gfx_blend(BLEND_ALPHA);
-        }
-    }
-    const float B = 256 * K;
-    wt_sprite("hud_rock_bg_red", rx, ry, B, B, 0, 0, 0, red);
-    if (yellow > 0)
-        wt_sprite("hud_rock_bg_yellow", rx, ry, B, B, 0, 0, 0, fade_alpha(WHITE, yellow));
-    if (green > 0)
-        wt_sprite("hud_rock_bg_green", rx, ry, B, B, 0, 0, 0, fade_alpha(WHITE, green));
-    wt_sprite("hud_rock_lights_all", rx, ry, B, 128 * K, 0, 0, 0, WHITE);
-    if (light == 2)
-        wt_sprite("hud_rock_lights_green", rx + 128 * K, ry, 128 * K, 128 * K, 0, 0, 0, WHITE);
-    else if (light == 1)
-        wt_sprite("hud_rock_lights_yellow", rx + 128 * K, ry, 128 * K, 128 * K, 0.5f, 0, 0, WHITE);
-    else
-        wt_sprite("hud_rock_lights_red", rx, ry, 128 * K, 128 * K, 0, 0, 0, WHITE);
-    float shake = ang <= -T2 && !G.failed ? sinf(t * 47) * 1.5f : 0;
-    wt_sprite("hud_rock_needle", rx + 132 * K, ry + 165 * K, 16 * K, 128 * K, 0.75f, 0.875f, (ang + shake) * pi / 180, WHITE);
-    wt_sprite("hud_rock_body", rx, ry, B, B, 0, 0, 0, WHITE);
-
-    // ---- the score panel: container score_pos (300, 650)
-    const float sx = 300 * K, sy = 650 * K + oy;
-    int m = multiplier();
-    {
-        char nix[32];
-        snprintf(nix, sizeof(nix), "hud_score_nixie_%d%c", m, G.sp_active ? 'b' : 'a');
-        const Sprite * d = nixie_tube(m) ? NULL : mult_digits(m);
-        if (nixie_tube(m))
-            wt_sprite(nix, sx + 70 * K, sy + 90 * K, 128 * K, 128 * K, 0, 0, 0, WHITE);
-        else if (d)
-            gfx_sprite(d, sx + 100 * K, sy + 154 * K - 34 * K * d->h / d->w, 68 * K, 68 * K * d->h / d->w,
-                       G.sp_active ? RGBA(170, 225, 255, 255) : WHITE);
-    }
-    wt_sprite("hud_score_body", sx, sy, B, B, 0, 0, 0, WHITE);
-    {
-        // the five lights: two notes of the streak each toward the next multiplier, all lit at the top one
-        int max = mult_max(), run = G.streak;
-        int base = G.sp_active ? m / 2 : m;
-        int lights = base >= max ? 10 : run % 10;
-        const char * suf = G.sp_active ? "_blue" : base == 3 ? "_green" : base >= 4 ? "_purple" : "";
-        int full = lights / 2;
-        for (int i = 0; i < 5; i++) {
-            char n[40];
-            float ly = sy + (200 - 30 * i) * K;
-            int lit = lights > 1 && i < full ? 2 : lights > 1 && (lights & 1) && i == full ? 1 : 0;
-            snprintf(n, sizeof(n), "hud_score_light_%d%s", lit, lit ? suf : "");
-            wt_sprite(n, sx, ly, 32 * K, 32 * K, 0, 0, 0, WHITE);
-        }
-    }
-    {
-        // the score, right and bottom at (222, 70), with its shadow; it rolls up rather than jumping
-        double gap = G.score - G.shown_score;
-        G.shown_score = gap < 1 ? G.score : G.shown_score + gap * 0.25 + 1;
-        char sc[24];
-        snprintf(sc, sizeof(sc), "%ld", (long)G.shown_score);
-        float size = 30 * K / 0.7f * 0.95f, w = font_width(res.title, sc, size), lim = 175 * K;
-        if (w > lim)
-            size *= lim / w;
-        float tx = sx + 222 * K, ty = sy + 70 * K - size;
-        font_draw(res.title, sc, tx + 2, ty + 2, size, RGBA(0, 0, 0, 255), ALIGN_RIGHT);
-        font_draw(res.title, sc, tx, ty, size, WHITE, ALIGN_RIGHT);
-    }
-    if (G.mult_pop > 0.02f && G.sp_active) {
-        // the flash as Star Power comes on
-        gfx_blend(BLEND_ADD);
-        float k = 1 + 4 * (1 - G.mult_pop);
-        wt_sprite("hud_score_flash", sx + 128 * K, sy + 128 * K, 128 * K * k, 128 * K * k, 0.5f, 0.5f, 0,
-                  fade_alpha(WHITE, G.mult_pop));
-        gfx_blend(BLEND_ALPHA);
-    }
-    // ---- the note-streak counter: container counter_pos (330, 810); four dials, the ones dark on light
-    const float cx = 330 * K, cy = 810 * K + oy;
-    gfx_rect(cx + 20 * K, cy + 44 * K, 200 * K, 52 * K, RGBA(10, 10, 14, 235));
-    wt_sprite("hud_counter_body", cx - 2 * K, cy, B, 128 * K, 0, 0, 0, WHITE);
-    {
-        int st = G.streak > 9999 ? 9999 : G.streak;
-        for (int i = 1; i <= 4; i++) {
-            int dgt = st % 10;
-            st /= 10;
-            float dx = cx + (222 - 37 * i) * K, size = 24 * K / 0.7f;
-            if (i == 1)
-                gfx_rect(dx - 15 * K, cy + 46 * K, 30 * K, 48 * K, RGBA(230, 230, 230, 255));
-            char d[4];
-            snprintf(d, sizeof(d), "%d", dgt);
-            font_draw(res.title, d, dx, cy + 78 * K - size / 2, size, i == 1 ? RGBA(15, 15, 70, 255) : RGBA(230, 230, 230, 230),
-                      ALIGN_CENTER);
-        }
     }
 }
 
@@ -18061,6 +17679,19 @@ static void draw_hud_st(void)
     #undef BAR_X
 }
 
+// two posts of steel from the screen's foot up to there, for what a singer's strip has on it
+static void hud_posts(float x0, float x1, float from)
+{
+    float ex = 0, foot = SCREEN_H + gfx_over_y();
+    hud_local(&ex, &foot);
+    for (int k = 0; k < 2; k++) {
+        const float x = k ? x1 : x0;
+        gfx_rect(x - 5.5f, from, 11, foot - from + 2, RGBA(12, 12, 15, 230));
+        gfx_rect(x - 4.5f, from, 9, foot - from + 2, RGBA(62, 64, 72, 255));
+        gfx_rect(x - 4.5f, from, 1.2f, foot - from + 2, RGBA(128, 130, 136, 255));
+    }
+}
+
 // Stage Tour's for a singer, who has no highway to build it on: the same pieces in the corner - the dial, the score and the
 // phrases on their plates beside it, the crowd's meter and Star Power's along their foot. (They had the classic dome and its
 // tubes whichever HUD was picked)
@@ -18080,6 +17711,11 @@ static void draw_hud_st_vox(void)
         st_arc(cx + r * 0.1f, cy + r * 0.16f, 0, bez + 1.5f + k * r * 0.05f, 0, 6.2832f, c);
         gfx_round_rect(l - k * 1.4f + 3, y - k * 1.4f + 4, pw + k * 2.8f, 2 * ph + 3 * gap + 2 * mh + k * 2.8f, 8, c, c);
     }
+    // (held by something: a steel arm from the screen's edge, or on two posts up from its foot)
+    if (duo.on)
+        hud_posts(cx, l + pw * 0.72f, cy);
+    else
+        st_flat_plate(-gfx_over_x() - 8, cy - bez * 0.22f, cx + gfx_over_x() + 8, bez * 0.44f);
     for (int row = 0; row < 2; row++) {
         const float t = y + row * (ph + gap), dh = ph * 0.62f;
         st_flat_plate(l, t, pw, ph);
@@ -18099,46 +17735,109 @@ static void draw_hud_st_vox(void)
 // "the og hud is horrible too", "the two shits on the right are hanging not properly". It isn't to be put back)
 static bool gh_hung(void)
 {
-    return cfg.hud_style != 1 && plat_below() <= 0 && !G.vocal && !duo.on && !(game_touch_pads && cfg.touch_frets == 2) && !wt_hud_layout();
+    return cfg.hud_style != 1 && plat_below() <= 0 && !G.vocal && (duo.on || !(game_touch_pads && cfg.touch_frets == 2));
 }
 
-// where they hang: [0] the left's, [1] the right's, the upper one first; how far up the board that is. False: no highway to speak of
-static bool gh_places(StHung h[2][2], float * top_z)
+// The plates, the upper ones first: l the left's (the score, the streak and, where there's nothing on the right, the multiplier with its lamps), r the right's. x0: how far left they
+// can be seen. top_z: how far up the board they reach. rail: they hang on it; else they're one block, for a singer or a phone's corner
+enum { GH_MOST = 3 };
+typedef struct { StHung l[GH_MOST], r[2]; int nl, nr, left; bool rail; float x0, top_z; } GhHud;
+static const float gh_ph[GH_MOST] = {0.058f, 0.046f, 0.046f}, gh_pw[GH_MOST] = {0.166f, 0.142f, 0.142f};
+#define GH_GAP 0.0045f
+
+// where they hang. False: no highway to speak of
+static bool gh_places(GhHud * g)
 {
     float ix[2], iy[2], fx[2], fy[2], bx[2], by[2], gx[2], gy[2], lx, ly;
     project(-HALF_W, 0, 0, &lx, &ly);
     float rx, ry;
     project(HALF_W, 0, 0, &rx, &ry);
-    const float left = lx > rx ? 1 : -1, zf = 12;
+    g->left = lx > rx ? 1 : -1;
+    const float zf = 12;
     if (fabsf(rx - lx) < 60)
         return false;
     for (int k = 0; k < 2; k++) {
-        const float side = k ? -left : left;
+        const float side = k ? -g->left : g->left;
         st_pt(side * HALF_W, 0, &ix[k], &iy[k]), st_pt(side * HALF_W, zf, &fx[k], &fy[k]);
         st_pt(side * (HALF_W + ST_HANG), 0, &bx[k], &by[k]), st_pt(side * (HALF_W + ST_HANG), zf, &gx[k], &gy[k]);
     }
     if (fy[0] > iy[0] - 40)
         return false;
-    const float ph[2] = {SCREEN_H * 0.058f, SCREEN_H * 0.046f}, w[2] = {SCREEN_W * 0.166f, SCREEN_W * 0.142f}, foot = fminf(SCREEN_H * 0.835f, iy[0] - SCREEN_H * 0.02f);
-    const float py[2] = {foot - ph[1] - SCREEN_H * 0.0045f - ph[0], foot - ph[1]};
-    for (int k = 0; k < 2; k++)
-        for (int row = 0; row < 2; row++) {
-            #define AT(X0, Y0, X1, Y1, Y) ((X0) + ((X1) - (X0)) * ((Y0) - (Y)) / ((Y0) - (Y1)))
-            const float ex = AT(ix[k], iy[k], fx[k], fy[k], py[row]), s_ = k ? 1 : -1;
-            h[k][row] = (StHung){s_, ex + s_ * w[row], ex, AT(bx[k], by[k], gx[k], gy[k], py[row]), AT(bx[k], by[k], gx[k], gy[k], py[row] + ph[row]), py[row], ph[row]};
-            #undef AT
+    #define AT(X0, Y0, X1, Y1, Y) ((X0) + ((X1) - (X0)) * ((Y0) - (Y)) / ((Y0) - (Y1)))
+    const float pk = st_size(), gap = SCREEN_H * GH_GAP * pk;
+    float ph[GH_MOST], w[GH_MOST], py[GH_MOST], foot = fminf(SCREEN_H * 0.835f, iy[0] - SCREEN_H * 0.02f), short_of = 0, ey = 0;
+    for (int k = 0; k < GH_MOST; k++)
+        ph[k] = SCREEN_H * gh_ph[k] * pk, w[k] = SCREEN_W * gh_pw[k] * pk * (duo.on && duo.players > 2 ? 0.80f : 1);        // (three or four: closer in, or they'd be up over the names)
+    g->nl = duo.on ? 3 : 2, g->nr = duo.on ? 0 : 2, g->rail = true;
+    g->x0 = duo.on ? 5 : -1e9f;
+    if (duo.on)
+        hud_local(&g->x0, &ey);
+    // several: all of it on the left, and up the board to where it fits between two highways and the first's between the screen's edge and it: the same height for all of them
+    float apart = 0, first = 0;
+    if (duo.on) {
+        float s0, o0, s1, o1, o;
+        duo_slot(0, &s0, &o0), duo_slot(1, &s1, &o1), duo_slot(G.player_index, &s1, &o);
+        apart = SCREEN_W * (o1 - o0) / 2 / fmaxf(hud_s, 0.1f), first = SCREEN_W * (o - o0) / 2 / fmaxf(hud_s, 0.1f);
+    }
+    for (;; foot -= 4) {
+        float y = foot;
+        short_of = 0;
+        for (int row = g->nl - 1; row >= 0; row--) {
+            py[row] = y - ph[row];
+            const float edge = fmaxf(g->x0 + first, AT(bx[1], by[1], gx[1], gy[1], y) - apart + 8);
+            short_of = fmaxf(short_of, edge + w[row] - AT(ix[0], iy[0], fx[0], fy[0], py[row]));
+            y = py[row] - gap;
         }
-    *top_z = st_z_at(left * HALF_W, py[0] + 1.5f, Z_FAR);
+        if (!duo.on || short_of <= 0 || foot < SCREEN_H * 0.5f)
+            break;
+    }
+    for (int row = 0; duo.on && row < g->nl; row++)
+        w[row] = fmaxf(w[row] - short_of, 70);
+    for (int k = 0; k < 2; k++)
+        for (int row = 0; row < (k ? g->nr : g->nl); row++) {
+            const float ex = AT(ix[k], iy[k], fx[k], fy[k], py[row]), s_ = k ? 1 : -1;
+            const StHung h = {s_, ex + s_ * w[row], ex, AT(bx[k], by[k], gx[k], gy[k], py[row]), AT(bx[k], by[k], gx[k], gy[k], py[row] + ph[row]), py[row], ph[row]};
+            *(k ? &g->r[row] : &g->l[row]) = h;
+        }
+    #undef AT
+    g->top_z = st_z_at(g->left * HALF_W, py[0] + 1.5f, Z_FAR);
     return true;
 }
 
-static void gh_rails(const StHung h[2][2], float top_z)
+// One block of them where there's no rail: from l (off the screen's edge, for them to come out of it), w wide, its foot there
+static float gh_block_high(float pk)
 {
-    for (int k = 0; k < 4; k++)
-        st_hung_shadow(&h[k >> 1][k & 1]);
+    return SCREEN_H * (gh_ph[0] + gh_ph[1] + gh_ph[2] + 2 * GH_GAP) * pk;
+}
+
+static void gh_block(GhHud * g, float l, float w, float foot, float pk)
+{
+    g->nl = 3, g->nr = 0, g->rail = false, g->x0 = -gfx_over_x();
+    for (int row = 2; row >= 0; row--) {
+        const float ph = SCREEN_H * gh_ph[row] * pk, top = foot - ph;
+        g->l[row] = (StHung){-1, l, l + w, l + w, l + w, top, ph};
+        foot = top - SCREEN_H * GH_GAP * pk;
+    }
+}
+
+// (a singer's, several on this device: in the middle of their strip, on two posts that come up from the screen's foot. How far down it ends, how wide; and the top of its dome's tubes)
+#define GH_VOX_FOOT (SCREEN_H - 20.0f)
+#define GH_VOX_W (SCREEN_W * 0.20f)
+static float gh_vox_top(void)
+{
+    return GH_VOX_FOOT - gh_block_high(st_size()) - 129 * GH_VOX_W * st_size() * 0.86f / 188;
+}
+
+static void gh_rails(const GhHud * g)
+{
+    for (int k = 0; k < g->nl; k++)
+        st_hung_shadow(&g->l[k]);
+    for (int k = 0; k < g->nr; k++)
+        st_hung_shadow(&g->r[k]);
     for (int side = -1; side < 2; side += 2) {
-        st_hang(side * HALF_W, side, Z_NEAR, top_z);
-        st_bar(side * HALF_W, side, Z_NEAR + 0.01f, top_z);
+        if (side == g->left || g->nr)
+            st_hang(side * HALF_W, side, Z_NEAR, g->top_z);
+        st_bar(side * HALF_W, side, Z_NEAR + 0.01f, g->top_z);
     }
 }
 
@@ -18153,68 +17852,92 @@ static void gh_glass(const StHung * h, uint32_t top, uint32_t foot)
     st_edge(p, n, 0, 0, -0.2f, 0.9f, RGBA(8, 8, 9, 255), RGBA(20, 20, 22, 255), RGBA(92, 94, 99, 255), false);
 }
 
-static void gh_plates(const StHung h[2][2])
+// the multiplier, dh tall, its middle at x: in its own colour, popping as it goes up
+static void gh_mult(float x, float mid, float dh, int m, uint32_t c)
 {
-    const int m = multiplier(), base = G.sp_active ? m / 2 : m, max_m = mult_max();
+    dh *= 1 + G.mult_pop * 0.22f;
+    const float dw = dh * 0.54f, st = dw * 1.36f;
+    if (m > 1 || G.mult_pop > 0.02f) {
+        gfx_blend(BLEND_ADD);
+        st_halo(x, mid, dh * 2.3f, with_alpha(c, 0.16f + 0.40f * G.mult_pop));
+        gfx_blend(BLEND_ALPHA);
+    }
+    char t[8];
+    snprintf(t, sizeof(t), "%d", m);
+    const int n = (int)strlen(t);
+    const float xw = dw * 0.42f, all = n * st + 2 * xw;
+    float at = x - all / 2;
+    for (int k = 0; k < n; k++, at += st)
+        st_digit(at, mid - dh / 2, dw, dh, t[k] - '0', c);
+    // (the x: two strokes)
+    const float mx = at + xw, my = mid + dh * 0.14f, hx = xw * 0.9f, hy = dh * 0.26f;
+    st_line(mx - hx, my - hy, mx + hx, my + hy, dh * 0.105f, c);
+    st_line(mx - hx, my + hy, mx + hx, my - hy, dh * 0.105f, c);
+}
+
+// ten lamps from x0 to x1, a note each, to the next multiplier: in the colour it'll be
+static void gh_lamps(float x0, float x1, float mid, float most, uint32_t now, int base)
+{
+    const int max_m = mult_max(), lit = base >= max_m ? 10 : G.streak % 10;
+    const uint32_t next = G.sp_active || base >= max_m ? now : base == 1 ? RGBA(255, 178, 66, 255) : base == 2 ? RGBA(112, 240, 120, 255) : RGBA(214, 122, 255, 255);
+    // (where they'd be too small to see, five of them, two notes each: the last one half lit for the odd one)
+    const int each = fabsf(x1 - x0) < 80 ? 2 : 1, many = 10 / each;
+    const float step = (x1 - x0) / (many - 1), r = fminf(fabsf(step) * 0.36f, most);
+    for (int k = 0; k < many; k++) {
+        const float x = x0 + k * step;
+        st_arc_lit(x, mid, 0, r * 1.28f, 0, 6.2832f, RGBA(118, 120, 126, 255), RGBA(48, 49, 53, 255));
+        const float on = lit >= (k + 1) * each ? 1 : lit > k * each ? 0.5f : 0;
+        if (on < 1)
+            st_arc_lit(x, mid, 0, r, 0, 6.2832f, RGBA(34, 34, 38, 255), RGBA(18, 18, 21, 255));
+        if (on > 0) {
+            st_arc_lit(x, mid, 0, r, 0, 6.2832f, with_alpha(mix_white(next, 0.55f), on), with_alpha(next, on));
+            gfx_blend(BLEND_ADD);
+            st_halo(x, mid, r * 3.0f, with_alpha(next, (k == (lit - 1) / each && base < max_m ? 0.75f : 0.38f) * on));
+            gfx_blend(BLEND_ALPHA);
+        }
+    }
+}
+
+static void gh_plates(const GhHud * g)
+{
+    const int m = multiplier(), base = G.sp_active ? m / 2 : m;
     const double gap = G.score - G.shown_score;
     G.shown_score = gap < 1 ? G.score : G.shown_score + gap * 0.25 + 1;
-    for (int k = 0; k < 4; k++)
-        st_hung(&h[k >> 1][k & 1]);
+    for (int k = g->nl - 1; k >= 0; k--)
+        if (g->rail)
+            st_hung(&g->l[k]);
+        else
+            st_flat_plate(g->l[k].l, g->l[k].top, g->l[k].ct - g->l[k].l, g->l[k].ph);
+    for (int k = 0; k < g->nr; k++)
+        st_hung(&g->r[k]);
     // the score in World Tour's green, the streak in its orange
     for (int row = 0; row < 2; row++) {
-        const StHung * p = &h[0][row];
+        const StHung * p = &g->l[row];
         gh_glass(p, row ? RGBA(20, 11, 5, 255) : RGBA(7, 17, 8, 255), row ? RGBA(9, 5, 3, 255) : RGBA(3, 8, 4, 255));
         const float dh = p->ph * 0.50f, dw = dh * 0.54f, mid = p->top + p->ph * 0.5f, right = (p->ct + p->cb) / 2 - p->ph * 0.62f;
-        const int fit = (int)((right - p->l - p->ph * 0.35f) / (dw * 1.42f));
+        const int fit = (int)((right - fmaxf(p->l, g->x0) - p->ph * 0.35f) / (dw * 1.42f));
         st_number(right, mid - dh / 2, dw, dh, row ? (long)G.streak : (long)G.shown_score, fit > 9 ? 9 : fit < 5 ? 5 : fit, row ? RGBA(255, 176, 70, 255) : RGBA(196, 255, 122, 255));
     }
     if (G.mult_pop > 0.02f) {
-        const StHung * p = &h[0][0];
+        const StHung * p = &g->l[0];
         gfx_blend(BLEND_ADD);
         st_halo((p->l + p->ct) / 2, p->top + p->ph / 2, (p->ct - p->l) * 0.55f, with_alpha(G.sp_active ? RGBA(120, 210, 255, 255) : RGBA(150, 255, 120, 255), 0.30f * G.mult_pop));
         gfx_blend(BLEND_ALPHA);
     }
-    // the multiplier in its own colour: amber, green, purple, Star Power's blue
+    // the multiplier: amber, green, purple, Star Power's blue; and its lamps, on the right rail a plate each, else the two in one
     const uint32_t c = G.sp_active ? RGBA(120, 215, 255, 255) : base >= 4 ? RGBA(214, 122, 255, 255) : base == 3 ? RGBA(112, 240, 120, 255) : base == 2 ? RGBA(255, 178, 66, 255) : RGBA(150, 152, 158, 255);
-    {
-        const StHung * p = &h[1][0];
+    if (g->nr) {
+        const StHung * p = &g->r[0], * q = &g->r[1];
         gh_glass(p, RGBA(15, 14, 19, 255), RGBA(7, 7, 10, 255));
-        const float mid = p->top + p->ph * 0.5f, x = ((p->ct + p->cb) / 2 + p->ph * 0.40f + p->l - p->ph * 0.17f) / 2, pop = 1 + G.mult_pop * 0.22f, dh = p->ph * 0.64f * pop, dw = dh * 0.54f, st = dw * 1.40f;
-        if (m > 1 || G.mult_pop > 0.02f) {
-            gfx_blend(BLEND_ADD);
-            st_halo(x, mid, p->ph * 1.5f, with_alpha(c, 0.16f + 0.40f * G.mult_pop));
-            gfx_blend(BLEND_ALPHA);
-        }
-        char t[8];
-        snprintf(t, sizeof(t), "%d", m);
-        const int n = (int)strlen(t);
-        const float xw = dw * 0.42f, all = n * st + 2 * xw;
-        float at = x - all / 2;
-        for (int k = 0; k < n; k++, at += st)
-            st_digit(at, mid - dh / 2, dw, dh, t[k] - '0', c);
-        // (the x: two strokes)
-        const float mx = at + xw, my = mid + dh * 0.14f, hx = xw * 0.9f, hy = dh * 0.26f;
-        st_line(mx - hx, my - hy, mx + hx, my + hy, dh * 0.105f, c);
-        st_line(mx - hx, my + hy, mx + hx, my - hy, dh * 0.105f, c);
-    }
-    // ten lamps, a note each, to the next multiplier: in the colour it'll be
-    {
-        const StHung * p = &h[1][1];
-        gh_glass(p, RGBA(13, 13, 16, 255), RGBA(7, 7, 9, 255));
-        const int lit = base >= max_m ? 10 : G.streak % 10;
-        const uint32_t next = G.sp_active ? c : base >= max_m ? c : base == 1 ? RGBA(255, 178, 66, 255) : base == 2 ? RGBA(112, 240, 120, 255) : RGBA(214, 122, 255, 255);
-        const float mid = p->top + p->ph * 0.5f, x0 = (p->ct + p->cb) / 2 + p->ph * 0.72f, x1 = p->l - p->ph * 0.50f, step = (x1 - x0) / 9, r = fminf(step * 0.36f, p->ph * 0.20f);
-        for (int k = 0; k < 10; k++) {
-            const float x = x0 + k * step;
-            st_arc_lit(x, mid, 0, r * 1.28f, 0, 6.2832f, RGBA(118, 120, 126, 255), RGBA(48, 49, 53, 255));
-            if (k < lit) {
-                st_arc_lit(x, mid, 0, r, 0, 6.2832f, mix_white(next, 0.55f), next);
-                gfx_blend(BLEND_ADD);
-                st_halo(x, mid, r * 3.0f, with_alpha(next, k == lit - 1 && base < max_m ? 0.75f : 0.38f));
-                gfx_blend(BLEND_ALPHA);
-            } else
-                st_arc_lit(x, mid, 0, r, 0, 6.2832f, RGBA(34, 34, 38, 255), RGBA(18, 18, 21, 255));
-        }
+        gh_mult(((p->ct + p->cb) / 2 + p->ph * 0.40f + p->l - p->ph * 0.17f) / 2, p->top + p->ph * 0.5f, p->ph * 0.64f, m, c);
+        gh_glass(q, RGBA(13, 13, 16, 255), RGBA(7, 7, 9, 255));
+        gh_lamps((q->ct + q->cb) / 2 + q->ph * 0.72f, q->l - q->ph * 0.50f, q->top + q->ph * 0.5f, q->ph * 0.20f, c, base);
+    } else {
+        const StHung * p = &g->l[2];
+        const float l = fmaxf(p->l, g->x0), mid = p->top + p->ph * 0.5f;
+        gh_glass(p, RGBA(14, 14, 18, 255), RGBA(7, 7, 10, 255));
+        gh_mult(l + p->ph * (m > 9 ? 1.28f : 1.02f), mid, p->ph * 0.58f, m, c);
+        gh_lamps(l + p->ph * (m > 9 ? 2.4f : 2.05f), (p->ct + p->cb) / 2 - p->ph * 0.72f, mid, p->ph * 0.20f, c, base);
     }
 }
 
@@ -18260,7 +17983,7 @@ vocal_strip_done:
     float t = (float)G.t;
     // where this player's words go across: the screen's middle, or with several on one device their highway's
     const float mid_x = duo.on && !G.vocal ? hud_mid_x() : SCREEN_W / 2.0f;
-    if (cfg.hit_ratings && !wt_hud_layout() && !G.vocal && !G.paused && G.t - G.rate_t < 0.5 && G.t - G.rate_t >= 0) {
+    if (cfg.hit_ratings && !G.vocal && !G.paused && G.t - G.rate_t < 0.5 && G.t - G.rate_t >= 0) {
         // the last hit's rating just below the strikeline, where it never covers a note on its way in
         static const char * const rn[4] = {"PERFECT", "GREAT", "GOOD", "MISS"};
         float age = (float)(G.t - G.rate_t), sx, sy;
@@ -18297,87 +18020,34 @@ vocal_strip_done:
         draw_hud_st();                  // (Arcade, or Options > Highway > HUD: Stage Tour's)
     else if (cfg.hud_style == 1 && plat_below() <= 0)
         draw_hud_st_vox();
-    else if (wt_hud_layout())
-        draw_hud_wt();
     else {
-        // laid out as World Tour's solo HUD (footage in ~/.cache/ghv-work/lampref): the score bar, the streak counter
-        // under it, both a little wider than the dome, which sits on the bar
-        // (placed as World Tour's footage has it: against the highway's left rail, the plates tucked just under it)
-        // touch pads along the bottom (Fingers) or the left thumb's buttons in its corner (Thumbs): the group goes up out of
-        // their way
-        // held upright (a phone in portrait) the group sits in the strip under the picture, left of the song's name: the
-        // picture's sides are off the screen there and it would cover the highway. With the thumbs' buttons in the bottom
-        // corners it goes up out of their way; the finger layouts draw nothing over it
+        // hung on the highway's rails; a singer's comes out of the screen's edge (several on this device: up from its foot); a phone's thumbs have the bottom corners, theirs is at the top;
+        // held upright it's in the picture's top left corner, inside what's seen of it, and the words sit in the open right of it (PORTRAIT_LYRIC_LEFT)
         const float below = plat_below();
         const bool upright = below > 0 && !G.vocal;
         if (upright)
             gfx_2d_tall(below);
-        const float lift = 0;
-        // on its side the group keeps clear of the highway whatever the camera: where it sits by World Tour's if the
-        // highway's left rail leaves room there, else against the screen's edge, else up the screen where the rail has
-        // narrowed away from it
-        float hud_x = 72, hud_y = 413 - lift, gs = 1, top_z = 0;
-        StHung hung[2][2];
-        const bool on_rails = gh_hung() && gh_places(hung, &top_z);
-        if (on_rails) {
-            gh_rails((const StHung (*)[2])hung, top_z);
-            const float wide = hung[0][0].ct - hung[0][0].l;
-            gs = wide * 0.86f / 188;                                // (the dome a little narrower than the plate it stands on)
-            hud_x = hung[0][0].l + wide * 0.07f, hud_y = hung[0][0].top;
-            gfx_2d_scale(hud_x, hud_y, gs);
-        } else if (!upright && game_touch_pads && cfg.touch_frets == 2) {
-            hud_x = 4;                          // thumbs: the bottom corners are theirs, the group goes to the top
-            hud_y = 122;
-        } else if (!upright && !G.vocal && !duo.on) {
-            // World Tour's footage: the group at 0.83 of the art's size, the plates' right end a few pixels off the
-            // highway's left rail (bars 126..280 of 960, rail 287), the score plate's top at 415
-            gs = 0.83f;
-            hud_y = 415;
-            float rail = hud_rail_x(hud_y + 40 * gs);
-            hud_x = rail - 7 - 188 * gs;
-            if (hud_x < 4) {
-                hud_x = 4;
-                while (hud_y > 170 && hud_rail_x(hud_y + 40 * gs) < hud_x + 188 * gs + 7)
-                    hud_y -= 10;
-            }
-            // drawn at full size about (hud_x, hud_y), scaled down onto the spot
-            gfx_2d_scale(hud_x, hud_y, gs);
-        } else if (!upright && !G.vocal) {      // (singing: no highway to keep clear of)
-            const float need = 188 + 8;         // the plates' width and a gap
-            if (hud_rail_x(hud_y + 70) < hud_x + need)
-                hud_x = 4;
-            while (hud_y > 170 && hud_rail_x(hud_y + 70) < hud_x + need)
-                hud_y -= 10;
-        }
-        if (duo.on && !upright) {
-            // several on one device: each one's plates in their own corner, on the outside of their highway (the
-            // second's had landed in the middle of the screen, between the two)
-            bool right = G.player_index == 1;
-            hud_x = right ? SCREEN_W - 12 - 188 : 12;
-            hud_y = 413;
-            // (up beside where the highway has narrowed away from it: over its outer buttons, it was)
-            while (duo.players == 2 && hud_y > 190 && (right ? hud_side_x(hud_y + 70, true) > hud_x - 6 : hud_side_x(hud_y + 70, false) < hud_x + 188 + 6))
-                hud_y -= 8;
-            duo_hud_y[G.player_index & 3] = hud_y;
-            if (duo.players > 2) {
-                // three or four side by side: each one's strip is their highway's own width, and those corners are the
-                // next one's or off the screen (the first's and the last's meters were gone, the middle two lay over the
-                // notes). Over their highway's far end, as wide as it is there
-                hud_x = SCREEN_W / 2.0f - 94;
-                hud_y = duo_meter_y(G.player_index);
-            }
-        }
-        // (held upright: in the picture's top left corner, over the stage behind the highway; the whole group fits
-        // inside the visible crop and the karaoke words sit in the open right of it - PORTRAIT_LYRIC_LEFT)
-        const float bar_x = upright ? PORTRAIT_HUD_X : hud_x, bar_w = 188,
-                    bar_y = upright ? PORTRAIT_HUD_Y : hud_y, bar_h = 36;  // the score bar's leather
-        if (upright)
+        GhHud g;
+        if (upright) {
             gfx_2d_scale(PORTRAIT_CROP + 2, 0, PORTRAIT_HUD_S);
-        const float cnt_w = 174;
-        const float k = 0.78f, ks = k / 0.6f;                                // the dome's 256x256 texture (World Tour's: about 0.7 of the plate's width)
+            gh_block(&g, PORTRAIT_HUD_X - 15, 218, PORTRAIT_HUD_Y + gh_block_high(1), 1);
+        } else if (gh_hung() && gh_places(&g))
+            gh_rails(&g);
+        else if (G.vocal && duo.on) {
+            const float w = GH_VOX_W * st_size(), l = hud_mid_x() - w / 2;
+            hud_posts(l + w * 0.2f, l + w * 0.8f, GH_VOX_FOOT - 6);
+            gh_block(&g, l, w, GH_VOX_FOOT, st_size());
+            g.x0 = l;
+        } else {
+            const float l = -gfx_over_x() - 8, top = G.vocal ? GH_VOX_FOOT - 6 - (game_touch_pads ? 70 : 0) - gh_block_high(1) : 122;
+            gh_block(&g, l, GH_VOX_W + 8, top + gh_block_high(1), 1);
+        }
+        // the dome stands on the upper plate, a little narrower than it
+        const float x0_ = fmaxf(g.l[0].l, g.x0), wide = g.l[0].ct - x0_, q = wide * 0.86f / 188, bar_x = x0_ + wide * 0.07f, bar_w = 188 * q, bar_y = g.l[0].top;
+        const float k = 0.78f * q, ks = k / 0.6f;                            // the dome's 256x256 texture (World Tour's: about 0.7 of the plate's width)
         // World Tour's plate covers the dome's lower part, the cut through its ROCK: art rows 0..150 of 256 show
         const float CUT = 150;
-        const float dx = bar_x + bar_w / 2 - 128 * k, dy = bar_y + 6 - CUT * k;
+        const float dx = bar_x + bar_w / 2 - 128 * k, dy = bar_y + 6 * q - CUT * k;
         const float cx = dx + 129 * k, cy = dy + 124 * k;   // the centre of the dome's arc
         const float pi = 3.14159265f;
         // six tubes stand round the dome, lit as the meter fills: orange, blue once Star Power can be used
@@ -18395,7 +18065,7 @@ vocal_strip_done:
         for (int i = 0; i < 6; i++) {
             float th = (129 - i * 15.6f) * pi / 180, r = 52 * ks;
             float x = cx + r * cosf(th), y = cy - r * sinf(th), rot = pi / 2 - th;
-            const float tw = 21 / 0.83f, tl = 40 / 0.83f;    // World Tour's footage: tall glass tubes standing off the rim
+            const float tw = 21 / 0.83f * q, tl = 40 / 0.83f * q;    // World Tour's footage: tall glass tubes standing off the rim
             sprite_rot(tube, x, y, tw, tl, tube->w / 2.0f, (float)tube->h, rot, WHITE);
             float fill = clamp01(G.sp * 6 - i) * pulse;
             if (fill > 0) {
@@ -18463,106 +18133,9 @@ vocal_strip_done:
             gfx_blend(BLEND_ALPHA);
         }
         sprite_rot(needle, dx + 128 * k, dy + 172 * k, 13 * k, 84 * k, needle->w / 2.0f, (float)needle->h, swing, WHITE);
-        // the plates over the dome's foot and the needle's pivot, as World Tour lays them (the needle had crossed the score)
-        // the score bar: World Tour's black leather plate with its green window (art 12..245 x 68..126 of 256x128),
-        // the score in green LCD digits at its right
-        int m = multiplier();
-        if (on_rails) {
-            gfx_2d();
-            gh_plates((const StHung (*)[2])hung);
-        } else {
-            // (the user's "mix", all in World Tour's own parts so nothing clashes with its dome: its leather score plate,
-            // its metal counter frame for the streak in the same green LCD, its nixie tube for the multiplier with its
-            // bulbs counting the streak to the next)
-            const float sx = bar_w / 233, sy = bar_h / 58;
-            hud_at("hud_rm_solo_bottom", bar_x - 12 * sx, bar_y - 68 * sy, sx, sy, 0, 0, 256, 128, WHITE);
-            const float cnt_h = 30, cx0 = bar_x + (bar_w - cnt_w) / 2, cnt_y = bar_y + bar_h + 1, fx = cnt_w / 172, fy = cnt_h / 79;
-            gfx_rect(cx0 + 8 * fx, cnt_y + 6 * fy, cnt_w - 16 * fx, cnt_h - 14 * fy, RGBA(3, 5, 3, 250));
-            hud_at("hud_counter_body", cx0 - 49 * fx, cnt_y - 36 * fy, fx, fy, 0, 0, 256, 128, WHITE);
-            double gap = G.score - G.shown_score;
-            G.shown_score = gap < 1 ? G.score : G.shown_score + gap * 0.25 + 1;
-            lcd("lcd_green", (long)G.shown_score, 7, bar_x + bar_w - 13, bar_y + 6, 24, RGBA(225, 245, 160, 255));
-            gfx_blend(BLEND_ADD);     // and paler, as the footage's are
-            lcd("lcd_green", (long)G.shown_score, 7, bar_x + bar_w - 13, bar_y + 6, 24, RGBA(105, 95, 60, 255));
-            gfx_blend(BLEND_ALPHA);
-            lcd("lcd_orange", G.streak, 5, cx0 + cnt_w - 16 * fx, cnt_y + 7 * fy + 1, 16, WHITE);
-            if (G.mult_pop > 0.02f) {
-                gfx_blend(BLEND_ADD);
-                gfx_sprite(atlas_get(res.game, "glow"), bar_x - 10, bar_y - 14, bar_w + 20, bar_h + 28,
-                           with_alpha(G.sp_active ? RGBA(120, 210, 255, 255) : RGBA(150, 255, 120, 255), 0.45f * G.mult_pop));
-                gfx_blend(BLEND_ALPHA);
-            }
-            if (!duo.on && !rail_lamps()) {
-                // the nixie: World Tour's tube for the multiplier (orange x2, its own colours up, blue in Star Power), on
-                // the dome's right shoulder, popping as it climbs; five bulbs under it count the streak to the next
-                int max_m = mult_max(), base = G.sp_active ? m / 2 : m;
-                const Sprite * nx = nixie_tube(m);
-                float pop = 1 + G.mult_pop * 0.22f, r = 30 * pop;
-                // (up by 28: its socket and the five bulbs' arc clear the dome's shoulder and the score plate's corner
-                // - the orange x2 sat across both)
-                float mx = bar_x + bar_w + 8, my = bar_y - 58;
-                uint32_t gc = G.sp_active ? RGBA(90, 200, 255, 255) : base >= 4 ? RGBA(210, 90, 255, 255)
-                            : base == 3 ? RGBA(90, 230, 110, 255) : RGBA(255, 160, 50, 255);
-                if (base > 1 || G.sp_active) {
-                    gfx_blend(BLEND_ADD);
-                    gfx_sprite(atlas_get(res.game, "glow"), mx - r * 2.1f, my - r * 2.1f, r * 4.2f, r * 4.2f,
-                               with_alpha(gc, 0.18f + 0.35f * G.mult_pop));
-                    gfx_blend(BLEND_ALPHA);
-                }
-                // its socket: a dark ring in the dome's chrome
-                gfx_round_rect(mx - r - 3, my - r - 3, 2 * r + 6, 2 * r + 6, r + 3, RGBA(200, 192, 170, 255), RGBA(70, 64, 54, 255));
-                gfx_round_rect(mx - r - 1, my - r - 1, 2 * r + 2, 2 * r + 2, r + 1, RGBA(8, 8, 8, 255), RGBA(8, 8, 8, 255));
-                if (nx && m > 1)
-                    gfx_sprite(nx, mx - r, my - r, 2 * r, 2 * r, WHITE);
-                else {
-                    // x1: an unlit tube, the number dim in it. What the art has no tube for (a bass's x5, x10 and x12, a Tour
-                    // pedal's): the number written, as tall as the tubes' and glowing in the same colour
-                    const Sprite * n1 = m > 1 ? NULL : atlas_find(res.hud, "hud_score_nixie_1a");
-                    if (n1)
-                        gfx_sprite(n1, mx - r, my - r, 2 * r, 2 * r, RGBA(150, 150, 150, 255));
-                    if (m <= 1) {
-                        // (the art's unlit 1 is as dark as its glass: the socket looked broken. Its number faintly, as a
-                        // tube just warming)
-                        const float ts = 46 * pop;
-                        gfx_blend(BLEND_ADD);
-                        font_draw(res.title, "1", mx, my - ts * 0.53f, ts, RGBA(255, 150, 60, 105), ALIGN_CENTER);
-                        gfx_blend(BLEND_ALPHA);
-                    } else {
-                        char mt[8];
-                        snprintf(mt, sizeof(mt), "%d", m);
-                        const float ts = (m > 9 ? 40 : 48) * pop;
-                        gfx_blend(BLEND_ADD);
-                        gfx_sprite(atlas_get(res.game, "glow"), mx - r, my - r, 2 * r, 2 * r, with_alpha(gc, 0.45f));
-                        gfx_blend(BLEND_ALPHA);
-                        font_draw_shadow(res.title, mt, mx, my - ts * 0.53f, ts, mix_white(gc, 0.45f), ALIGN_CENTER);
-                    }
-                }
-                // (round glass lamps in an arc over the tube: World Tour's rail bulbs are side-on capsules and came out
-                // as broken brown pills here - the user: "an issue on the lamps in the multiplier")
-                int lit = base >= max_m ? 10 : G.streak % 10;
-                uint32_t lc = G.sp_active ? RGBA(110, 210, 255, 255) : base == 3 ? RGBA(110, 240, 120, 255)
-                            : base >= 4 ? RGBA(220, 120, 255, 255) : RGBA(255, 170, 60, 255);
-                const Sprite * glw = atlas_get(res.game, "glow");
-                for (int b = 0; b < 5; b++) {
-                    float on = lit > 1 && b < lit / 2 ? 1 : (lit & 1) && b == lit / 2 ? 0.5f : 0;
-                    float a = -2.45f + b * 0.45f, lr = r + 11;
-                    float lx = mx + cosf(a) * lr, ly = my + sinf(a) * lr, lrad = 5.5f;
-                    gfx_round_rect(lx - lrad - 1.5f, ly - lrad - 1.5f, 2 * lrad + 3, 2 * lrad + 3, lrad + 1.5f, RGBA(196, 188, 166, 255),
-                                   RGBA(70, 64, 54, 255));         // (its chrome socket)
-                    if (on > 0) {
-                        gfx_blend(BLEND_ADD);
-                        gfx_sprite(glw, lx - 14, ly - 14, 28, 28, with_alpha(lc, 0.55f * on));
-                        gfx_blend(BLEND_ALPHA);
-                        gfx_round_rect(lx - lrad, ly - lrad, 2 * lrad, 2 * lrad, lrad, with_alpha(RGBA(255, 255, 255, 255), on),
-                                       with_alpha(lc, 0.6f + 0.4f * on));
-                    } else
-                        gfx_round_rect(lx - lrad, ly - lrad, 2 * lrad, 2 * lrad, lrad, RGBA(70, 66, 60, 255), RGBA(28, 26, 24, 255));
-                    gfx_round_rect(lx - lrad * 0.5f, ly - lrad * 0.7f, lrad * 0.6f, lrad * 0.45f, lrad * 0.22f, RGBA(255, 255, 255, 150),
-                                   RGBA(255, 255, 255, 40));      // (the glass's highlight)
-                }
-            }
-        }
-        if (upright || gs != 1)
+        // the plates over the dome's foot and the needle's pivot
+        gh_plates(&g);
+        if (upright)
             gfx_2d();
     }
     if (G.drums && G.t < 4.5) {
@@ -18764,7 +18337,7 @@ static void duo_slot(int who, float * s, float * ox)
         *ox = who ? 0.49f : -0.455f;                // (each one's meters stand at its left: a little to the right of the middle of its half)
     } else {
         *s = n == 3 ? 0.58f : 0.47f;
-        *ox = -1 + (2 * who + 1) / (float)n;
+        *ox = -1 + (2 * who + 1) / (float)n + (n == 3 ? 0.045f : 0.040f);      // (a little to the right, as two are: their plates are at its left)
     }
 }
 
@@ -18790,19 +18363,11 @@ static const float * duo_proj(const float * P, int who)
     return out[who];
 }
 
-// where a player's HUD goes with several on one device: its scale and its top left corner on the screen. World Tour's
-// is centred on their highway (a little smaller than it with three or four: the meter and the score stay over their
-// own); the old one stands at the outer edge
+// where a player's HUD goes with several on one device: its scale and its top left corner on the screen
 static void duo_hud_xf(int who, float * s, float * x, float * y)
 {
     float hs, ox;
     duo_slot(who, &hs, &ox);
-    if (wt_hud_layout()) {
-        *s = duo.players > 2 ? hs * 0.8f : hs;
-        *x = SCREEN_W * (ox + 1) / 2 - SCREEN_W * *s / 2;
-        *y = SCREEN_H * (1 - *s);
-        return;
-    }
     *s = hs;
     *y = SCREEN_H * (1 - *s);
     *x = SCREEN_W * (ox + 1) / 2 - SCREEN_W * *s / 2;
@@ -18822,20 +18387,14 @@ static float duo_far_y(int who)
     return y;
 }
 
-static float duo_meter_y(int who)
-{
-    float s, ox, oy;
-    duo_hud_xf(who, &s, &ox, &oy);
-    return (duo_far_y(who) - oy) / s - 80;
-}
-
-// where a player's name goes, its top on the screen: over their meter (the old one: three or four), over their highway's far end
-// (Stage Tour's: its meters are in the rails), over a singer's cluster at the bottom
+// where a player's name goes, its top on the screen: over their highway's far end, over a singer's cluster at the bottom
 static float duo_name_y(int who)
 {
     float s, ox, oy;
     duo_hud_xf(who, &s, &ox, &oy);
-    return !duo_st() ? oy + s * (duo_meter_y(who) - 172) : (who == G.player_index ? G.vocal : duo_state(who)->vocal) ? oy + s * st_vox_top() - 26 : duo_far_y(who) - 24;
+    if (!(who == G.player_index ? G.vocal : duo_state(who)->vocal))
+        return duo_far_y(who) - 24;
+    return cfg.hud_style == 1 ? oy + s * st_vox_top() - 26 : oy + s * gh_vox_top() - 24;
 }
 
 // several playing on one device: what's the screen's, not one player's. The song's progress and card once; in co-op
@@ -18907,31 +18466,16 @@ static void draw_band_top(void)
                                         RGBA(255, 225, 130, 255)};
     for (int w = 0; w < duo.players; w++) {
         const __typeof__(G) * st = duo_state(w);
-        float sc, ox, oy;
-        duo_hud_xf(w, &sc, &ox, &oy);
-        bool right = duo.players <= 2 ? w == 1 : (w & 1);
-        // (the plates' outer edge, as draw_hud puts them; the tag runs inward from it)
-        float ex = right ? ox + sc * (SCREEN_W - 12) : ox + sc * 12, ty = oy + sc * (duo_hud_y[w & 3] - 158);
-        if (wt_hud_layout()) {
-            // over World Tour's score panel, from its left edge
-            right = false;
-            ex = ox + sc * 300 * 0.525f;
-            ty = oy + sc * (650 * 0.525f - 4) - 18 * (sc / DUO_SCALE);
-        }
         if (net.on)
             snprintf(t, sizeof(t), "%.23s  %s %s", !w ? "YOU" : rem_at(w) > 0 ? rem[rem_at(w)].name : versus.name,
                      st->arcade ? st->lanes == 4 ? "4-Lane" : "5-Lane" : part_name(st->part_id), diff_name(st->diff));
         else
             snprintf(t, sizeof(t), "P%d  %s %s%s", w + 1, st->arcade ? st->lanes == 4 ? "4-Lane" : "5-Lane" : part_name(st->part_id), diff_name(st->diff), st->autoplay ? "  BOT" : "");
-        if ((duo.players > 2 || duo_st()) && !wt_hud_layout()) {
-            // three or four: over their meter, in the middle of their strip (from the plates' outer edges the middle two ran
-            // into each other, and the outer two were cut off at the screen's edges)
-            float ss, sx;
-            duo_slot(w, &ss, &sx);
-            font_draw_fit(res.ui, t, SCREEN_W * (sx + 1) / 2, duo_name_y(w), 18, SCREEN_W / (float)duo.players - 16, tag_col[w], ALIGN_CENTER);
-            continue;
-        }
-        font_draw_fit(res.ui, t, ex, ty, 18 * (sc / DUO_SCALE), 300 * sc / DUO_SCALE, tag_col[w], right ? ALIGN_RIGHT : ALIGN_LEFT);
+        // over their highway, in the middle of their strip (from the plates' outer edges the middle two ran into each other, and the outer two were cut off at the
+        // screen's edges)
+        float ss, sx;
+        duo_slot(w, &ss, &sx);
+        font_draw_fit(res.ui, t, SCREEN_W * (sx + 1) / 2, duo_name_y(w), 18, SCREEN_W / (float)duo.players - 16, tag_col[w], ALIGN_CENTER);
     }
 }
 
@@ -19376,12 +18920,7 @@ static void draw_frame(void)
             // covers them, then the rope lies over them ("the rope ... on top of the lamps and the lamps under";
             // "on top of the highway, camera-wise and layer-wise" - the user)
             // (Stage Tour's: its dial, several players' too)
-            const bool lamps = rail_lamps();
-            if (lamps)
-                draw_rail_meter(false);
             draw_highway();
-            if (lamps)
-                draw_rail_meter(true);
             if (G.roll_count || G.gap_count)
                 draw_zones();
             draw_held_lanes();

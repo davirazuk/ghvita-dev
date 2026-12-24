@@ -10,7 +10,9 @@ Every change to the standalone game and to the port workspace is listed here, ne
   keep the pictures. Tests: GHV_FLATCROWD=1 (as before), GHV_CROWDLOG=1, GHV_CROWDL="all key least"; `test/crowd_view.c` draws the bodies and the moves without the game.
 - **Stage Tour's HUD**: a real steel rail on both sides, a quarter of a lane wide, and the plates clipped on to it by a hook (`st_hung`): the score and streak on the left, the time and the stars on the
   right (they were two boxes in the air). A singer's and several players' come out of the screen's edge.
-- **The Guitar Hero HUD** isn't World Tour's any more (`gh_plates`): its dome, green and orange digits, on the same rails; the multiplier and ten streak lamps hang on the right one (they floated beside the board).
+- **The Guitar Hero HUD** isn't World Tour's any more (`gh_plates`): its dome, green and orange digits, on the same rails; the multiplier and ten streak lamps hang on the right one (they floated beside the board). Several players' have it all on their left
+  rail (score, streak, multiplier with its lamps, the dome on top), at one height, up the board to where there's room between two highways; a singer's comes out of the screen's edge or stands on two posts.
+  World Tour's own pieces (the leather plate, the nixie, the bulbs beside the board, the "career" layout) are out of the code.
 - **Menus**: no picture out of focus behind them - the stage, sharp, its light down (`gfx_picture` keeps the one a song ended on). One gives way to the next in 0.13 s over a still of itself; each frame had been
   mixed with the mix before, and what moved left a smear for half a second.
 - **Parts for whoever the chart has none for** (src/backing.c): with one guitar charted the drummer went round two beats and the bassist copied the lead. A bass of the chords' roots, a beat with fills and crashes
