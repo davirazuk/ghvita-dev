@@ -158,7 +158,7 @@ void wtcrowd_draw(const Band3DDraw * cam, double beat, double beat_len, int mood
     int nr = 0;
     float rim[3], rl_ = fmaxf(0.05f, fmaxf(from_stage[0], fmaxf(from_stage[1], from_stage[2])));
     for (int c = 0; c < 3; c++)                         // (its hue, and a trace of its strength: in World Tour's own recordings they're shapes with no line round them)
-        rim[c] = fminf(0.2f, 0.02f + 0.3f * rl_) * (0.2f + 0.8f * from_stage[c] / rl_);
+        rim[c] = fminf(0.34f, 0.03f + 0.42f * rl_) * (0.12f + 0.88f * from_stage[c] / rl_);
     most = most > MAXQ ? MAXQ : most;
     mood = mood < 0 ? 0 : mood >= C.moods ? C.moods - 1 : mood;
     // a change of heart goes round them in a couple of beats, each in their own moment (a thousand people changed what they were doing in one frame)
@@ -187,7 +187,7 @@ void wtcrowd_draw(const Band3DDraw * cam, double beat, double beat_len, int mood
         for (int c = 0; c < 3; c++) {
             const float near = s / 7.0f;
             lit[0][s][c] = (int)(256 * fminf(1.6f, (all[c] + 0.85f * from_stage[c]) * (1 - 0.6f * near)));
-            lit[1][s][c] = (int)(256 * fminf(1.6f, (0.75f * all[c] + 0.32f * from_stage[c]) * (1 - 0.86f * near)));
+            lit[1][s][c] = (int)(256 * fminf(1.6f, (0.62f * all[c] + 0.75f * from_stage[c]) * (1 - 0.60f * near)));
         }
     // nobody stood across the line to who the shot is on: the band's own shots from the floor (the whole band in a line, House of Blues) looked at the backs
     // of the front rows. Measured in 3D, so World Tour's shots over the crowd, heads low in the picture, keep their heads
@@ -278,7 +278,8 @@ void wtcrowd_draw(const Band3DDraw * cam, double beat, double beat_len, int mood
             const int * L = lit[view][size <= 0 ? 0 : size >= 7 ? 7 : (int)size];
             uint32_t ct = 0xff000000u, cb = 0xff000000u;
             for (int c = 0; c < 3; c++) {
-                const int t = (q->top[c] + 10) * L[c] >> 8, m = (q->bot[c] + 10) * L[c] >> 8;
+                // (seen from behind the stage's light is on their heads and shoulders, and gone by their legs)
+                const int t = (q->top[c] + 10) * L[c] >> 8, m = (q->bot[c] + 10) * L[c] >> (view ? 11 : 8);
                 ct |= (uint32_t)(t > 255 ? 255 : t) << (8 * c), cb |= (uint32_t)(m > 255 ? 255 : m) << (8 * c);
             }
             CO[at * 4] = CO[at * 4 + 1] = ct, CO[at * 4 + 2] = CO[at * 4 + 3] = cb;

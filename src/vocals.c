@@ -803,6 +803,8 @@ static void words_shade(float y, float h, int a)
 {
     static const float at[4] = {120, 270, SCREEN_W - 270, SCREEN_W - 120}, k[4] = {0, 1, 1, 0};
     const float uv[4][2] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}}, in = y > 0 && y < LANE_Y + LANE_H ? 12 : 0;
+    if (y <= 0)
+        h += gfx_over_y() - y, y = -gfx_over_y();           // (from the screen's own top: on one taller than 16:9 it began part of the way down, in a line across the picture)
     gfx_tex(NULL);
     for (int i = 0; i < 3; i++) {
         const uint32_t l = RGBA(0, 0, 0, (int)(a * k[i])), r = RGBA(0, 0, 0, (int)(a * k[i + 1])), n = RGBA(0, 0, 0, 0);

@@ -2,6 +2,14 @@
 
 Every change to the standalone game and to the port workspace is listed here, newest first.
 
+## 2026-12-24 — The rail behind the plates, World Tour's own HUD as it was, the crowd in the light
+- Stage Tour's HUD: the left rail goes on up behind the score and streak plates (`st_hang`), which are cut along its outer side and clip over it with their tab, as its recordings at four times their
+  size have it. (They hung over the board, the rail stopping at the meter.) Not up the board past them.
+- The Guitar Hero HUD is World Tour's again: the multiplier and its lamps on the board's right rail (`rail_lamps`), the streak in orange, the meter's window not neon, messages small. Multipliers the art has no
+  digits for (a bass, a Tour pedal) are written there.
+- The dark behind the lyrics starts at the screen's own top: on a 16:10 one it began part of the way down, in a line.
+- The crowd's near rows: the stage's light on heads and shoulders, gone by the legs (they were flat black cut-outs).
+
 ## 2026-12-24 — Arcade and Tour online, and the guitarists' hands
 - ONLINE has a Tour (MT_CAPS 6): five shows, each on a stage of its own, the songs dealt from the host's library from easy to hard (Song on the lobby's list: another one), everybody's scores added
   up by the host (`mt_count`, `mp_tour_set`) and the winner told after the fifth. No pedals in it: what a pedal does is one device's, and the other's highway here wouldn't match.

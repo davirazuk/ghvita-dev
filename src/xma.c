@@ -90,7 +90,7 @@ static inline unsigned get_bits1(GB * g)
 static inline int get_sbits(GB * g, int n)
 {
     int v = (int)get_bits(g, n);
-    return v << (32 - n) >> (32 - n);
+    return (int)((unsigned)v << (32 - n)) >> (32 - n);
 }
 
 static inline int bits_count(const GB * g)
