@@ -1407,6 +1407,21 @@ static int cine_hands(int turn)
 // forearm was in the way)
 static CineShot cine_axe2[2] = {{3, 0.0f, 0.51f, 0.45f, -30, -16, 28, 23, 1.50f, 0.25f, 0.33f}, {4, 0.0f, 0.62f, 0.54f, -60, -44, 11, 5, 1.50f, 0.25f, 0.33f}};
 
+// Which of the drummer's six it is now: the next in turn with nothing between it and him, from the side he's turned to. (One answer was kept for all of
+// them, the first one's: where a chain hung in its way the drummer was always shot from the other side, a mirror of angles made for this one, and half
+// of those saw the back of a head, right behind the highway)
+static bool kit_clear[KIT_SHOTS] = {true, true, true, true, true, true};
+static int kit_shot_now(void)
+{
+    const int i = ((int)floor(G.cine_t0 / 4) % KIT_SHOTS + KIT_SHOTS) % KIT_SHOTS;
+    if (G.cine_side > 0)
+        return i % 4 ? 0 : 2;           // (none is: the ones in front, from the other side)
+    for (int k = 0; k < KIT_SHOTS; k++)
+        if (kit_clear[(i + k) % KIT_SHOTS])
+            return (i + k) % KIT_SHOTS;
+    return i;
+}
+
 static inline const CineShot * cine_def(int shot, int who)
 {
     if (who >= 2 && (shot == CS_FRET || shot == CS_PICK) && ((int)floor(G.cine_t0 / 4) & 1))
@@ -1414,7 +1429,7 @@ static inline const CineShot * cine_def(int shot, int who)
     if (shot == CS_PLAY && who == 3)
         return &cine_bass_play;
     if (shot == CS_DRUMS && who == 0)
-        return &cine_kit[((int)floor(G.cine_t0 / 4) % KIT_SHOTS + KIT_SHOTS) % KIT_SHOTS];
+        return &cine_kit[kit_shot_now()];
     return who >= 2 && cine_axe[shot].dist > 0 ? &cine_axe[shot] : &cine_shots[shot];
 }
 
@@ -3469,6 +3484,7 @@ static void cine_target(float at[3]);
 
 // whether a shot's camera, at both ends of its move, sees who it's on past the venue
 static bool cine_clear_now(int shot, int who, float side);
+static bool cine_view_clear(const CineShot * cs, int shot, int who, float side);
 
 // the answer for each shot, member and side, worked out once for the venue (cine_warm, as the song loads): a cut
 // took up to a few milliseconds on a PC, many more on a Vita, and showed as a stutter at the cut
@@ -3480,6 +3496,12 @@ static bool cine_clear(int shot, int who, float side)
     if (cine_memo_for != (const void *)G.venue3d) {
         memset(cine_memo, -1, sizeof(cine_memo));
         cine_memo_for = G.venue3d;
+    }
+    if (shot == CS_DRUMS && who == 0 && side < 0) {
+        bool any = false;
+        for (int i = 0; i < KIT_SHOTS; i++)
+            any |= kit_clear[i];
+        return any;
     }
     int8_t * m = &cine_memo[shot][who & 3][side > 0];
     if (*m < 0)
@@ -3523,6 +3545,11 @@ static bool cine_open_at(int r, float yaw)
 static void spill_warm(void);
 static void cine_warm(void)
 {
+    for (int i = 0; i < KIT_SHOTS; i++)
+        kit_clear[i] = !G.venue3d || !G.marks || cine_view_clear(&cine_kit[i], CS_DRUMS, 0, -1);
+#ifndef __vita__
+    plat_log("cine: the drummer's six from his side: %d %d %d %d %d %d", kit_clear[0], kit_clear[1], kit_clear[2], kit_clear[3], kit_clear[4], kit_clear[5]);
+#endif
     if (!G.venue3d || !G.marks)
         return;
     spill_warm();
@@ -3564,7 +3591,11 @@ static void cine_turned(int * shot, int * who)
 
 static bool cine_clear_now(int shot, int who, float side)
 {
-    const CineShot * cs = cine_def(shot, who);
+    return cine_view_clear(shot == CS_DRUMS && who == 0 ? &cine_kit[0] : cine_def(shot, who), shot, who, side);
+}
+
+static bool cine_view_clear(const CineShot * cs, int shot, int who, float side)
+{
     float at[3], rad = 3.14159265f / 180;
     if (shot == CS_LINE) {
         float g[3], b[3];
