@@ -2851,13 +2851,15 @@ void gfx_mesh_xf(const float mv[16], Tex * t, const float * xyz, const float * u
 
 // (a mixed edge has what was there before it in it: with the nearest drawn first that was the floor, a bright line round every head in a crowd. On an
 // anti-aliased screen an edge covers as many of a pixel's samples as it's opaque)
-void gfx_mesh_cutout(bool on)
+// (small ones only: a big one's edge is a wide soft band there, and the graphics card fills it with a stipple)
+void gfx_mesh_cutout(bool on, bool small)
 {
 #if !defined(__vita__) && !defined(GHV_ES) && !defined(__EMSCRIPTEN__)
     static GLint samples = -1;
     if (samples < 0)
         glGetIntegerv(0x80A9, &samples);        // (GL_SAMPLES)
-    if (samples > 1) {
+    (void)small;
+    if (samples > 1 && (small || !on)) {
         if (on)
             glEnable(0x809E), glAlphaFunc(GL_GREATER, 0.12f);       // (GL_SAMPLE_ALPHA_TO_COVERAGE)
         else
@@ -2868,6 +2870,22 @@ void gfx_mesh_cutout(bool on)
         glDisable(GL_BLEND);
     else
         glEnable(GL_BLEND);
+}
+
+bool gfx_mesh_outline(bool on)
+{
+#if !defined(__vita__) && !defined(__EMSCRIPTEN__)
+    glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, on ? 0x8570 : GL_MODULATE);     // (GL_COMBINE)
+    if (on) {
+        glTexEnvi(GL_TEXTURE_ENV, 0x8571, GL_REPLACE);          // (GL_COMBINE_RGB: the colour, GL_SRC0_RGB: the corners')
+        glTexEnvi(GL_TEXTURE_ENV, 0x8580, 0x8577);
+        glTexEnvi(GL_TEXTURE_ENV, 0x8590, GL_SRC_COLOR);
+    }
+    return true;
+#else
+    (void)on;
+    return false;
+#endif
 }
 
 void gfx_mesh_bias(bool on)

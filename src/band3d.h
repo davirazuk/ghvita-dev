@@ -128,7 +128,7 @@ void band3d_begin(bool clear);
 void band3d_quad(const Band3DDraw * cam, const float p[4][3], Tex * tex, const float uv[4][2], const uint32_t col[4]);
 void band3d_quads(const Band3DDraw * cam, Tex * tex, const float (*p)[3], const float (*uv)[2], const uint32_t * col, int n);
 #define BAND3D_CROWD 1200
-void band3d_crowd(const Band3DDraw * cam, Tex * tex, const float (*p)[3], const float (*uv)[2], const uint32_t * col, int n);    // the same for a floor of people (that many)
+void band3d_crowd(const Band3DDraw * cam, Tex * tex, const float (*p)[3], const float (*uv)[2], const uint32_t * col, int n, bool small);    // the same for a floor of people (that many)
 void band3d_quads_glow(bool on);  // the quads drawn next are light added on: soft edges kept, no depth written
 void band3d_cam_axes(const Band3DDraw * cam, float right[3], float up[3], float back[3]);  // before a member (clear: the depth buffer cleared)
 extern bool band3d_cull;        // set round a song's band3d_draw: a member out of the picture is skipped

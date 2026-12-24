@@ -136,6 +136,21 @@ void wtcrowd_draw(const Band3DDraw * cam, double beat, double beat_len, int mood
         eye[c] = -cam->pos[c] + back[c] * D;
     static float P[MAXQ * 4][3], UV[MAXQ * 4][2];
     static uint32_t CO[MAXQ * 4];
+    // whoever's between the lens and the stage has its light round their edges: the same shape again a line behind them, a little up, in the show's colour (a front
+    // row was one flat black cut-out)
+#if defined(__vita__) || defined(__EMSCRIPTEN__)
+    enum { RIMS = 1 };
+    const bool rims = false;
+#else
+    enum { RIMS = 320 };
+    const bool rims = true;
+#endif
+    static float RP[RIMS * 4][3], RUV[RIMS * 4][2];
+    static uint32_t RC[RIMS * 4];
+    int nr = 0;
+    float rim[3], rl_ = fmaxf(0.05f, fmaxf(from_stage[0], fmaxf(from_stage[1], from_stage[2])));
+    for (int c = 0; c < 3; c++)                         // (its hue, and no more than a third of its strength)
+        rim[c] = fminf(0.5f, 0.05f + 0.8f * rl_) * (0.2f + 0.8f * from_stage[c] / rl_);
     most = most > MAXQ ? MAXQ : most;
     mood = mood < 0 ? 0 : mood >= C.moods ? C.moods - 1 : mood;
     for (int m = 0; m < MAXM; m++) {
@@ -159,7 +174,7 @@ void wtcrowd_draw(const Band3DDraw * cam, double beat, double beat_len, int mood
         for (int c = 0; c < 3; c++) {
             const float near = s / 7.0f;
             lit[0][s][c] = (int)(256 * fminf(1.6f, (all[c] + 0.85f * from_stage[c]) * (1 - 0.6f * near)));
-            lit[1][s][c] = (int)(256 * fminf(1.6f, (0.75f * all[c] + 0.16f * from_stage[c]) * (1 - 0.8f * near)));
+            lit[1][s][c] = (int)(256 * fminf(1.6f, (0.75f * all[c] + 0.32f * from_stage[c]) * (1 - 0.86f * near)));
         }
     // nobody stood across the line to who the shot is on: the band's own shots from the floor (the whole band in a line, House of Blues) looked at the backs
     // of the front rows. Measured in 3D, so World Tour's shots over the crowd, heads low in the picture, keep their heads
@@ -173,7 +188,8 @@ void wtcrowd_draw(const Band3DDraw * cam, double beat, double beat_len, int mood
     const bool cut = !shot->keep || mv > 1.2f || tn < 0.97f;
     memcpy(shot->eye, eye, sizeof(eye)), memcpy(shot->back, back, sizeof(back));
     const int step = back[2] > 0 ? -1 : 1;              // (looking at the stage: the last row's the nearest)
-    int n = 0;
+    // (the big ones from the front of the arrays, the small ones from the back: a draw each, their edges are made another way)
+    int n = 0, big = 0;
     for (int pass = cut ? 0 : 1; pass < 2; pass++) {
         const int keep = pass ? shot->keep : 256;
         int seen = 0;
@@ -225,7 +241,8 @@ void wtcrowd_draw(const Band3DDraw * cam, double beat, double beat_len, int mood
             }
             const float y1 = q->y1 + hop - tall * (b0 - q->uv[1]) * q->iv, y0 = q->y1 + hop - tall * (b1 - q->uv[1]) * q->iv;
             const float over = lean * (ls + (0.6f * q->phase - 0.3f) * lc), tx_ = rx * over, tz_ = rz * over;       // (sin(a + d) for a small d)
-            float (*o)[3] = P + n * 4, (*uv)[2] = UV + n * 4;
+            const int at = 2 * half >= 95 ? big++ : MAXQ - 1 - (n - big);
+            float (*o)[3] = P + at * 4, (*uv)[2] = UV + at * 4;
             o[0][0] = q->p[0] + rx * w0 + tx_, o[0][1] = y1, o[0][2] = q->p[2] + rz * w0 + tz_;
             o[1][0] = q->p[0] + rx * w1 + tx_, o[1][1] = y1, o[1][2] = q->p[2] + rz * w1 + tz_;
             o[2][0] = q->p[0] + rx * w1, o[2][1] = y0, o[2][2] = q->p[2] + rz * w1;
@@ -239,7 +256,20 @@ void wtcrowd_draw(const Band3DDraw * cam, double beat, double beat_len, int mood
                 const int t = (q->top[c] + 10) * L[c] >> 8, m = (q->bot[c] + 10) * L[c] >> 8;
                 ct |= (uint32_t)(t > 255 ? 255 : t) << (8 * c), cb |= (uint32_t)(m > 255 ? 255 : m) << (8 * c);
             }
-            CO[n * 4] = CO[n * 4 + 1] = ct, CO[n * 4 + 2] = CO[n * 4 + 3] = cb;
+            CO[at * 4] = CO[at * 4 + 1] = ct, CO[at * 4 + 2] = CO[at * 4 + 3] = cb;
+            if (rims && view && nr < RIMS && 2 * half >= 44) {
+                const float up_ = 1.5f / px, by = 0.7f / px * (q->rank & 1 ? 1 : -1);     // (a pixel and a half of it, whatever their size)
+                const float ax_ = q->p[0] - stage[0], az_ = q->p[2] - stage[2], off_ = sqrtf(ax_ * ax_ + az_ * az_);
+                const float lit_ = off_ < 5 ? 1.15f : off_ > 24 ? 0.3f : 1.15f - 0.85f * (off_ - 5) / 19;    // (less of it the further back they stand)
+                float (*r)[3] = RP + nr * 4;
+                for (int v = 0; v < 4; v++) {
+                    r[v][0] = o[v][0] - back[0] * 0.02f + rx * by, r[v][1] = o[v][1] + up_, r[v][2] = o[v][2] - back[2] * 0.02f + rz * by;
+                    RUV[nr * 4 + v][0] = uv[v][0], RUV[nr * 4 + v][1] = uv[v][1];
+                    const float k_ = lit_ * (v < 2 ? 255 : 8);          // (heads, shoulders and hands: nothing round the legs)
+                    RC[nr * 4 + v] = 0xff000000u | (uint32_t)(rim[0] * k_) | (uint32_t)(rim[1] * k_) << 8 | (uint32_t)(rim[2] * k_) << 16;
+                }
+                nr++;
+            }
             n++;
         }
         if (!pass)
@@ -252,8 +282,16 @@ void wtcrowd_draw(const Band3DDraw * cam, double beat, double beat_len, int mood
     if (say && cut)
         fprintf(stderr, "crowd %d: %d of %d drawn, keeping %d of 256\n", view_n, n, C.n, shot->keep);
 #endif
-    if (n)
-        band3d_crowd(cam, C.tex, (const float (*)[3])P, (const float (*)[2])UV, CO, n);
+    if (big)
+        band3d_crowd(cam, C.tex, (const float (*)[3])P, (const float (*)[2])UV, CO, big, false);
+    if (nr && gfx_mesh_outline(true)) {
+        band3d_crowd(cam, C.tex, (const float (*)[3])RP, (const float (*)[2])RUV, RC, nr, false);
+        gfx_mesh_outline(false);
+    }
+    if (n > big) {
+        const int at = (MAXQ - (n - big)) * 4;
+        band3d_crowd(cam, C.tex, (const float (*)[3])(P + at), (const float (*)[2])(UV + at), CO + at, n - big, true);
+    }
 }
 
 bool wtcrowd_hand(uint32_t n, float p[3])

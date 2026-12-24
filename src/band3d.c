@@ -9683,7 +9683,7 @@ void band3d_quads(const Band3DDraw * cam, Tex * tex, const float (*p)[3], const 
         gfx_mesh_state(true, 0.45f);
 }
 
-void band3d_crowd(const Band3DDraw * cam, Tex * tex, const float (*p)[3], const float (*uv)[2], const uint32_t * col, int n)
+void band3d_crowd(const Band3DDraw * cam, Tex * tex, const float (*p)[3], const float (*uv)[2], const uint32_t * col, int n, bool small)
 {
     static uint16_t idx[BAND3D_CROWD * 6];
     if (!idx[1])
@@ -9700,9 +9700,9 @@ void band3d_crowd(const Band3DDraw * cam, Tex * tex, const float (*p)[3], const 
     gfx_mesh_cull(0);                   // (turned to the lens, whichever way round)
     gfx_mesh_state(true, 0.5f);
     gfx_mesh_depth(true);
-    gfx_mesh_cutout(true);
+    gfx_mesh_cutout(true, small);
     gfx_mesh_xf(mv, tex, &p[0][0], &uv[0][0], 8, col, idx, n * 6);
-    gfx_mesh_cutout(false);
+    gfx_mesh_cutout(false, small);
     gfx_mesh_state(true, 0.45f);
 }
 
