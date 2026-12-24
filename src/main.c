@@ -1107,13 +1107,14 @@ static void grad_across(float x, float y, float w, float h, uint32_t left, uint3
 
 // the new menus' sheet: dark glass over the stage, lit along its top edge; head: how tall its header is (0 none), a warm light on it from the left and
 // a gold line under it running out to the right
+static float sheet_k = 1;            // how solid the next ones are
 static void stm_sheet(float x, float y, float w, float h, float head)
 {
     gfx_rect_grad(x - 1, y - 1, 1, h + 2, RGBA(104, 116, 146, 255), RGBA(38, 44, 58, 255));
     gfx_rect_grad(x + w, y - 1, 1, h + 2, RGBA(104, 116, 146, 255), RGBA(38, 44, 58, 255));
     gfx_rect(x, y - 1, w, 1, RGBA(104, 116, 146, 255));
     gfx_rect(x, y + h, w, 1, RGBA(38, 44, 58, 255));
-    gfx_rect_grad(x, y, w, h, RGBA(20, 25, 38, 204), RGBA(9, 11, 18, 228));
+    gfx_rect_grad(x, y, w, h, RGBA(20, 25, 38, (int)(204 * sheet_k)), RGBA(9, 11, 18, (int)(228 * sheet_k)));
     gfx_rect(x, y, w, 1, RGBA(255, 255, 255, 26));
     if (head > 0) {
         grad_across(x, y + 1, w * 0.6f, head - 1, RGBA(150, 34, 26, 86), RGBA(150, 34, 26, 0));
@@ -2261,15 +2262,16 @@ static float menu_below(void)
 // The new menus' ground: the stage out of focus with a show's light on it, and none of it still - the picture drifts, soft beams swing over it from
 // above, dust floats through them. (It was dimmed to near black and stood there: every screen a slab on nothing.) W x H: what the whole of it is in
 // the units drawn in, asp its shape; u0 v0 u1 v1: the part of the picture that covers it; k: how lit, 0..1
-static void stage_ground(Tex * v, float u0, float v0, float u1, float v1, float W, float H, float asp, float k)
+// last: it's the stage the last song ended on (game_last_stage), with its own light on it: not dimmed as a picture of an empty one is
+static void stage_ground(Tex * v, float u0, float v0, float u1, float v1, float W, float H, float asp, float k, bool last)
 {
     const float t = (float)fmod(now_s, 3600), us = u1 - u0, vs = v1 - v0;
     const float dx = 0.03f + 0.022f * sinf(t * 0.071f), dy = 0.03f + 0.018f * sinf(t * 0.053f + 1);
     #define LIT(R, G, B, A) RGBA((int)((R) * k), (int)((G) * k), (int)((B) * k), A)
-    gfx_sprite(&(Sprite){v, u0 + us * dx, v0 + vs * dy, u1 - us * (0.06f - dx), v1 - vs * (0.06f - dy), W, H}, 0, 0, W, H, LIT(150, 150, 164, 255));
-    gfx_rect(0, 0, W, H, RGBA(8, 11, 22, 84));
+    gfx_sprite(&(Sprite){v, u0 + us * dx, v0 + vs * dy, u1 - us * (0.06f - dx), v1 - vs * (0.06f - dy), W, H}, 0, 0, W, H, last ? LIT(255, 255, 255, 255) : LIT(150, 150, 164, 255));
+    gfx_rect(0, 0, W, H, RGBA(8, 11, 22, last ? 30 : 84));
     gfx_rect_grad(0, 0, W, H * 0.3f, RGBA(0, 0, 0, 110), RGBA(0, 0, 0, 0));
-    gfx_rect_grad(0, H * 0.55f, W, H * 0.45f, RGBA(0, 0, 0, 0), RGBA(4, 5, 12, 176));
+    gfx_rect_grad(0, H * 0.55f, W, H * 0.45f, RGBA(0, 0, 0, 0), RGBA(4, 5, 12, last ? 130 : 176));
     #undef LIT
     static const struct { float at, lean, sway, slow, phase; uint8_t c[3]; } beam[5] = {
         {0.10f, 0.42f, 0.20f, 0.23f, 0.0f, {255, 150, 62}}, {0.34f, 0.10f, 0.26f, 0.17f, 2.1f, {222, 44, 38}}, {0.56f, -0.06f, 0.24f, 0.20f, 4.0f, {70, 112, 235}},
@@ -2281,7 +2283,7 @@ static void stage_ground(Tex * v, float u0, float v0, float u1, float v1, float 
     gfx_tex(NULL);
     for (int b = 0; b < beams; b++) {
         const float a = beam[b].lean + beam[b].sway * sinf(t * beam[b].slow + beam[b].phase), sn = sinf(a), cs = cosf(a);
-        const float ox = beam[b].at * asp, oy = -0.05f, on = (0.72f + 0.28f * sinf(t * 0.37f + b * 1.7f)) * k;
+        const float ox = beam[b].at * asp, oy = -0.05f, on = (0.72f + 0.28f * sinf(t * 0.37f + b * 1.7f)) * k * (last ? 0.7f : 1);
         const uint32_t c = RGBA(beam[b].c[0], beam[b].c[1], beam[b].c[2], 0);
         for (int g = 0; g < 3; g++) {
             const float d0 = g * 0.42f, d1 = d0 + 0.42f, w0 = 0.016f + 0.115f * d0, w1 = 0.016f + 0.115f * d1;
@@ -2316,7 +2318,8 @@ static void stage_ground(Tex * v, float u0, float v0, float u1, float v1, float 
 static void menu_ground_tall(uint32_t col, Tex * v)
 {
     int k = (int)(col & 255);
-    if (v) {
+    Tex * last = !v && ui_new() ? game_last_stage() : NULL;
+    if (v || last) {
     } else if (ui_new()) {
         const char * zone = strcmp(cfg.venue, "song") && strcmp(cfg.venue, "random") && strcmp(cfg.venue, "classic") ? cfg.venue : "recordstore";
         char zb[40];
@@ -2327,6 +2330,12 @@ static void menu_ground_tall(uint32_t col, Tex * v)
     } else
         v = res.bg_menu;
     gfx_rect(0, 0, 1, 1, RGBA(12 * k / 255, 16 * k / 255, 26 * k / 255, 255));
+    if (last && k) {
+        int ww, wh;
+        gfx_window_size(&ww, &wh);
+        stage_ground(last, 0, 0, 1, 1, 1, 1, (float)ww / wh, k / 255.0f, true);     // (the whole window's, as it was)
+        return;
+    }
     if (v) {
         int ww, wh;
         gfx_window_size(&ww, &wh);
@@ -2336,7 +2345,7 @@ static void menu_ground_tall(uint32_t col, Tex * v)
             tall = 1 / part, part = 1;
         float u = v == res.bg_menu ? 960.0f / v->w : 1, w = v == res.bg_menu ? 544.0f / v->h : 1;
         if (ui_new() && k) {
-            stage_ground(v, u * (0.5f - part / 2), w * (0.5f - tall / 2), u * (0.5f + part / 2), w * (0.5f + tall / 2), 1, 1, (float)ww / wh, k / 255.0f);
+            stage_ground(v, u * (0.5f - part / 2), w * (0.5f - tall / 2), u * (0.5f + part / 2), w * (0.5f + tall / 2), 1, 1, (float)ww / wh, k / 255.0f, false);
             return;
         }
         gfx_sprite(&(Sprite){v, u * (0.5f - part / 2), w * (0.5f - tall / 2), u * (0.5f + part / 2), w * (0.5f + tall / 2), 1, 1}, 0, 0, 1, 1,
@@ -2379,11 +2388,11 @@ static void menu_back_draw(uint32_t col)
             const char * zone = strcmp(cfg.venue, "song") && strcmp(cfg.venue, "random") && strcmp(cfg.venue, "classic") ? cfg.venue : "recordstore";
             char zb[40];
             snprintf(zb, sizeof(zb), "%s_blur", zone);
-            Tex * v = res_venue_preview(zb);
+            Tex * last = game_last_stage(), * v = last ? last : res_venue_preview(zb);
             if (!v)
                 v = res_venue_preview(zone);
             if (v) {
-                stage_ground(v, 0, 0, 1, 1, SCREEN_W, SCREEN_H, (float)SCREEN_W / SCREEN_H, k / 255.0f);
+                stage_ground(v, 0, 0, 1, 1, SCREEN_W, SCREEN_H, (float)SCREEN_W / SCREEN_H, k / 255.0f, v == last);
                 return;
             }
         }
@@ -8258,7 +8267,9 @@ static void results_screen(void)
     menu_back(WHITE);                   // (each style's own ground, as every other menu)
     if (ui_new()) {
         // the menus' frame round the screen (a loose panel sat apart from every other screen)
+        sheet_k = game_last_stage() ? 0.52f : 1;
         stm_sheet(12, 12, SCREEN_W - 24, SCREEN_H - 56, 0);
+        sheet_k = 1;
     } else
         panel(40, 30, 880, 470);
     if (result.versus) {
@@ -11516,7 +11527,7 @@ static void news_screen(void)
         go(S_TITLE);
 #endif
     static const char * const lines[] = {
-        "The menus come alive: the stage's lights swing behind them, and the main menu shows your band, your newest songs and all ten ways to play together.",
+        "The menus come alive: your last show is behind them, lights swinging, and the main menu shows your band, your newest songs and all ten ways to play together.",
         "The HUD answers back: the dial flares as your multiplier goes up, the crowd's meter beats red when you're losing them, and Star Power shines when it's ready.",
         "Arcade makes more sense: what sounds the same is on the same key, drums keep their side, and riffs come back the way you learnt them.",
         "The stages are lit like World Tour's: every lamp of the show lights the walls, the floor and the band from where it hangs, and the rest is dark.",

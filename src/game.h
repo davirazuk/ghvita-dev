@@ -1,6 +1,7 @@
 // Playing a song: judging the buttons against the chart, GH scoring, Star Power, the rock meter, and drawing the
 // highway and the HUD
 #pragma once
+#include "gfx.h"
 #include <stdbool.h>
 #include "songs.h"
 #include "plat.h"
@@ -167,6 +168,7 @@ void game_stop(void);
 Result game_result(void);
 // test builds: the bot plays every note on time
 void game_set_autoplay(bool on);
+Tex * game_last_stage(void);                // the stage as the last song ended on it, small and out of focus (NULL: none yet, or the Vita)
 bool game_start_replay(Song * song);            // the loaded replay (replay_load) from the top
 bool game_replay_song_vocals(int level);        // 2 full, 1 low, 0 off; false: not a track of its own
 float game_my_voice_volume(void);        // cfg.voice_level as a volume

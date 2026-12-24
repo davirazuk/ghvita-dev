@@ -2235,6 +2235,71 @@ bool gfx_keep(void)
 #endif
 }
 
+// The window as it's drawn so far, small and out of focus: each texel the average of what it covers, then spread over its neighbours. Read back from the
+// card, which waits for it: for a moment nobody plays in (the end of a song)
+Tex * gfx_snapshot(int w)
+{
+#if defined(__vita__)
+    (void)w;
+    return NULL;
+#else
+    int x, y, vw, vh, fw, fh;
+    gfx_flush();
+    pic_view(&x, &y, &vw, &vh, &fw, &fh);
+    if (fw < 16 || fh < 16 || tgt_on)
+        return NULL;
+    w = w > fw ? fw : w;
+    const int h = (int)((long long)w * fh / fw) > 8 ? (int)((long long)w * fh / fw) : 8;
+    uint8_t * all = malloc((size_t)fw * fh * 4), * out = malloc((size_t)w * h * 4);
+    uint16_t * a = malloc((size_t)w * h * 3 * sizeof(*a)), * b = malloc((size_t)w * h * 3 * sizeof(*b));
+    Tex * t = NULL;
+    if (all && out && a && b) {
+        glPixelStorei(GL_PACK_ALIGNMENT, 1);
+        glReadPixels(0, 0, fw, fh, GL_RGBA, GL_UNSIGNED_BYTE, all);
+        for (int j = 0; j < h; j++) {
+            const int y0 = (int)((long long)j * fh / h), y1 = (int)((long long)(j + 1) * fh / h);
+            for (int i = 0; i < w; i++) {
+                const int x0 = (int)((long long)i * fw / w), x1 = (int)((long long)(i + 1) * fw / w);
+                uint32_t sum[3] = {0}, n = 0;
+                for (int v = y0; v < y1; v++)
+                    for (int u = x0; u < x1; u++, n++) {
+                        const uint8_t * p = all + ((size_t)(fh - 1 - v) * fw + u) * 4;
+                        sum[0] += p[0], sum[1] += p[1], sum[2] += p[2];
+                    }
+                for (int c = 0; c < 3; c++)
+                    a[((size_t)j * w + i) * 3 + c] = (uint16_t)(n ? sum[c] * 64u / n : 0);
+            }
+        }
+        // (across, then down: a triangle nine texels wide)
+        for (int pass = 0; pass < 2; pass++) {
+            const int down = pass & 1, len = down ? h : w;
+            for (int j = 0; j < h; j++)
+                for (int i = 0; i < w; i++)
+                    for (int c = 0; c < 3; c++) {
+                        uint32_t sum = 0;
+                        for (int k = -4; k <= 4; k++) {
+                            int at = (down ? j : i) + k;
+                            at = at < 0 ? 0 : at >= len ? len - 1 : at;
+                            sum += (uint32_t)(5 - (k < 0 ? -k : k)) * a[(down ? (size_t)at * w + i : (size_t)j * w + at) * 3 + c];
+                        }
+                        b[((size_t)j * w + i) * 3 + c] = (uint16_t)(sum / 25);
+                    }
+            uint16_t * z = a;
+            a = b, b = z;
+        }
+        for (size_t i = 0; i < (size_t)w * h; i++) {
+            for (int c = 0; c < 3; c++)
+                out[i * 4 + c] = (uint8_t)(a[i * 3 + c] / 64);
+            out[i * 4 + 3] = 255;
+        }
+        t = tex_rgba(out, w, h, 0);
+        current_tex = NULL;
+    }
+    free(all), free(out), free(a), free(b);
+    return t;
+#endif
+}
+
 // The graphics card's own clock over the stage and over the rest of a frame: its answers come some frames late and are never waited for
 #ifdef TARGET_FB
 enum { CLOCK_RING = 8, CLOCK_ELAPSED = 0x88BF, CLOCK_RESULT = 0x8866, CLOCK_READY = 0x8867 };

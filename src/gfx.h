@@ -101,6 +101,7 @@ void gfx_target_end(Tex * t);
 void gfx_target_done(Tex * t);           // it won't be drawn into again (a picture made once)
 bool gfx_keep(void);                    // the screen as drawn so far, kept (a PC), and put back in a later frame
 bool gfx_show_kept(void);
+Tex * gfx_snapshot(int w);              // the window as drawn so far, w texels across, soft: a new picture (NULL: it can't be read here, as on the Vita)
 void gfx_clock(int what);               // a PC's graphics card timed: from here on it's the stage (0), the rest of the picture (1), or the frame's done (-1)
 float gfx_clock_ms(int what);           // how long it's been taking over either, in milliseconds (-1: it can't say)
 void gfx_tex_flip(bool on);             // a target's picture drawn the right way up (texture v turned over)

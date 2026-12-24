@@ -2,6 +2,14 @@
 
 Every change to the standalone game and to the port workspace is listed here, newest first.
 
+## 2026-12-23 — Your last show behind the results; clean lightning; the drummer's face
+- The stage as a song ends on it - your band, its lights - is kept, small and out of focus (gfx_snapshot), and it's what the results stand on, and the menus after them. The Vita can't
+  read its screen back: it keeps the venue's picture.
+- The lightning off the highway's edges: each bolt is one ribbon turned to the lens. Drawn a stretch at a time, every bend had a dark wedge out of its glow. A strike holds its shape,
+  wriggling, and strikes again another way 0.07 s later (a new shape every frame was a white fizz), with a light where it leaves the rail and lands.
+- The drummer's six close-ups are each checked for what's in their way. One answer, the first's, stood for all: in the science lab a chain hung in front of that one, and the drummer was
+  always shot from the other side, a mirror of angles made for this one - the back of a head behind the highway.
+
 ## 2026-12-23 — The menus come alive; whole cymbals
 - The new menus' ground was the venue's picture dimmed to near black. Now it's lit, drifts, and soft beams swing over it with dust floating through them; the sheets over it are dark
   glass, their headers lit from the left. A light passes over whatever's chosen. Every screen, on every device (the Vita with fewer specks; Effects > Fewer leaves them out). Classic is

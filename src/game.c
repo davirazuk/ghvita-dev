@@ -287,6 +287,7 @@ static struct {
     char venue_zone[24];                // its zone (the poster on the song's card)
     bool replaying;                     // a replay plays: the frames come from it, not the pad
     int replay_last;                    // what its last frame came to
+    bool snapped;                       // the stage at the song's end has been kept (last_stage)
     struct { int m, stars; bool ready, fresh; double t, up, lost, full, star; } ev;     // what the HUD answers to, and when it last did (hud_events)
     int view_mode;                      // 0 all, 1 the stage and the lyrics, 2 the stage alone (a replay's clean view)
     Tex * band[4];                      // drummer, vocalist, guitarist, bassist
@@ -9507,7 +9508,7 @@ static void reset_judging(void)
     G.rock = G.needle = GF.on ? 29 / 60.0f : 0.5f;     // Flash's meter starts at 29 of its 60
     G.sp_active = G.sp_ready_told = false;
     G.sp_last_q = -1;
-    G.failed = G.done = G.paused = false;
+    G.failed = G.done = G.paused = G.snapped = false;
     G.fail_frames = 0;
     G.count_done = 0;
     for (int i = 0; i < SPARKS; i++)
@@ -17688,6 +17689,12 @@ static int stage_every(void)
 #endif
 }
 
+static Tex * last_stage;
+Tex * game_last_stage(void)
+{
+    return last_stage;
+}
+
 static void draw_frame(void)
 {
 #ifndef GHV_NO_ADAPT
@@ -17842,6 +17849,14 @@ static void draw_frame(void)
     }
     if (stage_timed)
         gfx_clock(1);
+    if ((G.done || G.failed) && stage_now && !G.snapped && G.venue3d && !G.unstaged && plat_below() <= 0) {
+        // the last chord's stage, for the results to stand on and the menus after them
+        G.snapped = true;
+        Tex * t = gfx_snapshot(480);
+        if (t)
+            tex_free(last_stage), last_stage = t;
+        gfx_2d();
+    }
     G.fstep = step_now;
     if (cfg.venue_light < 10)
         fill_all(RGBA(0, 0, 0, (10 - cfg.venue_light) * 24));
