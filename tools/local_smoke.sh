@@ -14,7 +14,7 @@ nice build-pc/arcade_test test/songs/* "$HOME"/GHVita/songs/*
 # the parts side by side, each with a data folder of its own
 run() {
     GHV_HIDDEN=1 SDL_VIDEODRIVER=x11 SDL_AUDIODRIVER=dummy __NV_PRIME_RENDER_OFFLOAD=1 __GLX_VENDOR_LIBRARY_NAME=nvidia \
-        SMOKE_DATA="data_$1" SMOKE_PARTS="$2" SMOKE_VOCALS="$3" \
+        SMOKE_BUILT=1 SMOKE_DATA="data_$1" SMOKE_PARTS="$2" SMOKE_VOCALS="$3" \
         systemd-run --user --scope -q -p MemoryMax=4G timeout 900 bash test/smoke.sh
 }
 pids=()

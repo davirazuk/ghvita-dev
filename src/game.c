@@ -5434,7 +5434,7 @@ static void shade_picture(void)
     if (!shade.tex) {
         int x, y, w, h, fw = 0, fh = 0;
         plat_view(&x, &y, &w, &h, &fw, &fh);
-        const bool big = fw >= 1024 && fh >= 512;
+        const bool big = gfx_target_any_size() || (fw >= 1024 && fh >= 512);
         shade.shape = big || (fw >= 512 && fh >= 256) ? gfx_target_new(big ? 1024 : 512, big ? 512 : 256) : NULL;
         shade.tex = shade.shape ? gfx_target_new(512, 256) : NULL;
         if (!shade.tex) {

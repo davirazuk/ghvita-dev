@@ -9,7 +9,8 @@ root=..
 # CMakeLists' PCDEPS has the -dev packages' headers a machine without them lacks; let it pick (overriding it with
 # /usr/include made a fresh build fail where the system has the libraries but not all their headers)
 [ -f $root/build-pc/build.ninja ] || cmake -S $root -B $root/build-pc -G Ninja >/dev/null
-out=$(ninja -C $root/build-pc 2>&1) || { echo "$out" | grep -E "error|FAILED" | head -20; echo "smoke: desktop build failed"; exit 1; }
+# (SMOKE_BUILT: whoever starts several of these at once has built it already. Four builds of one folder in the same moment tripped over its log)
+[ -n "${SMOKE_BUILT:-}" ] || out=$(ninja -C $root/build-pc 2>&1) || { echo "$out" | grep -E "error|FAILED" | head -20; echo "smoke: desktop build failed"; exit 1; }
 [ -d songs ] && ls songs | grep -q "Test Song Vocals" || python3 $root/tools/mktestsong.py songs --count 2 >/dev/null
 # (SMOKE_DATA: a data folder of its own, so parts can run side by side; SMOKE_VOCALS=0: without the vocals' run)
 D=${SMOKE_DATA:-data}

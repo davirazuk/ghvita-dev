@@ -1898,7 +1898,7 @@ static struct {
     GLuint now;                 // the one being drawn into (0: the screen's corner)
 } fbs;
 
-static GLuint target_fb(Tex * t)
+static bool target_fbs(void)
 {
     if (!fbs.have) {
         fbs.have = -1;
@@ -1919,7 +1919,12 @@ static GLuint target_fb(Tex * t)
             fbs.have = 1;
         }
     }
-    if (fbs.have < 0)
+    return fbs.have > 0;
+}
+
+static GLuint target_fb(Tex * t)
+{
+    if (!target_fbs())
         return 0;
     int at = 0;
     while (at < FB_SIZES && fbs.of[at].fb && (fbs.of[at].w != t->w || fbs.of[at].h != t->h))
@@ -2099,6 +2104,17 @@ Tex * gfx_target_new(int w, int h)
     }
 #endif
     return t;
+}
+
+bool gfx_target_any_size(void)
+{
+#ifdef TARGET_FB
+    return target_fbs();
+#elif defined(__vita__)
+    return true;
+#else
+    return false;
+#endif
 }
 
 bool gfx_target_begin(Tex * t)

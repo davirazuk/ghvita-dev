@@ -93,6 +93,7 @@ Sprite sprite_whole(Tex * t);
 
 // a second camera's view drawn into a texture (before the frame: gfx_begin's frame is drawn over the PC's corner)
 Tex * gfx_target_new(int w, int h);     // w, h powers of two
+bool gfx_target_any_size(void);         // one can be larger than the window (not when it's drawn in the screen's corner)
 bool gfx_target_begin(Tex * t);         // then gfx_2d, the 3D, ... as for the screen
 void gfx_target_end(Tex * t);
 void gfx_target_done(Tex * t);           // it won't be drawn into again (a picture made once)

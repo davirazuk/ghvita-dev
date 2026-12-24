@@ -11200,6 +11200,11 @@ static void news_screen(void)
         go(S_TITLE);
 #endif
     static const char * const lines[] = {
+        "The stages are lit like World Tour's: every lamp of the show lights the walls, the floor and the band from where it hangs, and the rest is dark.",
+        "The band has real shadows: their own bodies, arms and guitars on the floor and the steps, left behind when they jump.",
+        "The whole crowd is there: up to a thousand people a venue, as in World Tour. The game drew 128 of them.",
+        "Signs, screens, windows and skies shine with their own light: New York's Times Square is switched on.",
+        "Options say what they mean: one Frame rate, one Camera, one Band on stage, in plain words.",
         "Arms bend like arms: elbows stay out of the body, shoulders stay on it, and the mic stays in the singer's hand.",
         "Two to four players on one device: each controller is its own player, the keyboard too. Two controllers used to be both player 2.",
         "Seven new ways to play each other, online and on one device: Face-Off, Pro Face-Off, Streakers, Perfectionist, Do or Die, Elimination and Momentum.",

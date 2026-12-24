@@ -3371,8 +3371,8 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
 - [x] 4. "fucked drummer animations" (see THE DRUMMER below)
 - [x] 5. "proper alive venues" (see VENUES THAT LIVE below; the crowd in time)
 - THEN, the same evening, in this order:
-- [ ] 6. "also some broken arms, like,the arms are a bit broken and go insiide the body sometimes" (see THE ARMS below)
-- [ ] 6b. "also local mode dont work proper" (first after the arms: it's broken, not ugly)
+- [x] 6. "also some broken arms, like,the arms are a bit broken and go insiide the body sometimes" (see THE ARMS below)
+- [x] 6b. "also local mode dont work proper" (first after the arms: it's broken, not ugly)
       - [x] on one device: seats (plat.h). With two controllers both were player 2's; a keyboard could never join; a Vita or a phone with one controller had no second player
       - [x] "and alsoo the multiplayer on the same network dont really work well but yea": the user's PC has a firewall (ufw, in: DROP), which lets in only answers: the others' hellos and
             their tries to join never got in. sweep() and greet() (p2p.c): hello straight to each address, which is what the firewall needs to let the answer in. The song itself keeps
@@ -3384,13 +3384,32 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
       show who came where (draw_places). Tests: GHV_DUO="part diff mode" with mode 0..9, GHV_DUO_MORE, GHV_BOTSLIP="2 10 25 40" (notes in a hundred each bot misses), the kit's pty.sh /
       ptyshot.sh / lan2.sh. A singer has no notes to count: a plain race then
 - [ ] 7. "then work on hud and menus afterwards" (the Stage Tour HUD isn't redesigned without renders the user picks from; what they turned down stays down)
-      - [ ] "what is the above 120thingy that says everyframe and lighter hat is that and yea fix the two fps settings and other shi in the settings": one fps setting, not two that need
-            explaining (the frame limit and cfg.stage_whole); go through every setting: a name and a hint anyone understands, none that repeats another
-- [ ] 8. "shadows", and "animations and the guys still dont feel like part of the background and shi and their shadows too" (after v1179's room_k: not enough). Beside real World
+      - [x] "what is the above 120thingy that says everyframe and lighter hat is that and yea fix the two fps settings and other shi in the settings": O_FPS_CAP is "Frame rate" on a PC and
+            Android (30 is cfg.frame_rate 30, every other frame of 60), O_FRAMERATE on the Vita and the web; Camera sets still_camera and stage_only together; Band on stage is
+            no_band and band_pictures; the kit's optsheet.sh OUT makes a sheet of every page
+- [x] 8. "shadows", and "animations and the guys still dont feel like part of the background and shi and their shadows too" (after v1179's room_k: not enough). Beside real World
       Tour footage: what sits them on that stage (cast shadows on the floor and on each other's gear, the light's side, the haze between, the colours, how their feet take weight)
 - [x] 9. "ALSO make guitar hero 3 timing window default": config_defaults and, once, saved settings that still had the old default (window_gh3 = 1 in the file)
-- [ ] 10. "crowd andn screen take a look at real world tour gameplay BUUT you cant make performance that much worse the vita must still get 60 and my pc 240": the crowd and the
-      play screen (and the stage's own screens) beside real World Tour footage; measured before and after on the emulated Vita and at 2560x1600
+- [x] 10. "crowd andn screen take a look at real world tour gameplay BUUT you cant make performance that much worse the vita must still get 60 and my pc 240": the crowd, the light and
+      the stage's own screens beside real World Tour footage (see WORLD TOUR'S LIGHT); the play screen's HUD is item 7's
+- [ ] 11. "also improve the arcade algorithm to make more sense,its fun like this i love it but it could make alittlemore sense" (2026-12-23): keep the feel (they love it: density,
+      tapping, chords, everybody's best parts), make the lanes follow what's heard. Measured first: a drum's piece keeps its lane through a stretch, a repeated note keeps to two keys, up is
+      up, a riff that comes back with a note changed is still that riff
+- WORLD TOUR'S LIGHT (items 8 and 10), done 2026-12-23. What was wrong: the painted light of a venue was always on in full, whatever the show's lamps did.
+      - lightshow.c: Light.of (light_groups.inc: LS_ROOM, LS_BAND, LS_DRUMMER.., LS_CROWD, LS_THING, by the name's checksum; tools/light_groups.py makes it from a dump of the zones'
+        "lfx" node arrays: class LevelLight, lightgroup, type, vertexlight), ls_cone (hotspot and field), ls_on (what reaches a member, by where it comes from), ls_ambient_of,
+        ls_aimed_at (the crowd's light from the stage), ls_behind (where the shadows' lamp is), ls_snap_light (a look's own numbers).
+      - band3d.c: venue3d_lamps (each part keeps up to eight lamps' reach on its corners, in planes), lamp_light.inc (eight corners at a time: NEON, SSE2, plain, the same to the bit:
+        GHV_LAMPCHK=1), lamp_part when it's drawn; venue_self_lit (materials with no "lit by the room": GHV_OWNK="0.5 0.8 1"); GHV_NOLAMPS=1 as before.
+      - game.c: room_lamp_light, room_expose (one exposure a room, one a look: the log says "exposed by"), GHV_RIGK="0.05 0.6 0.45 1 0.2 1.5", GHV_ROOMWANT=0.13; rig_on (the band's key,
+        side and backlight, the stage's; GHV_RIGLOG=1), room_k[0] 1.75: how much lighter than what's round them the band is.
+      - shadows: a PC's: shade_picture (band3d_shade into 1024 x 512, softened into 512 x 256) laid by venue3d_shade inside venue3d_draw, after what's solid, before what's seen through;
+        GHV_NOSHADE=1 the ovals, with GHV_LIMBS=1 the others' (band3d_shade_limbs, from pose_joints), GHV_SHADEK=0..1, GHV_SHADELOG=1.
+      - the crowd: wtcrowd.c, one draw, nearest first, cut out clean (gfx_mesh_cutout: a mixed edge had the floor in it), crowd_boxes.inc (tools/crowd_boxes.py); how many: `most` in
+        draw_crowd3d; GHV_CROWDK="0.6 0.5 0.02", GHV_CROWDLOG=1.
+      - gfx.c target_fb: a PC's small pictures in framebuffers of their own (GHV_NOFBO=1 as before): each in the screen's corner resolved the whole 4x screen, 5% of a frame at 2560 x 1600.
+      - looking: the kit's lk.sh TAG VENUE "FRAMES" ENV.., expo.sh ZONE.. (exposures), feed.sh (live screens), the scratch light/ and wt/ (lum.py: how dark a picture is; the footage's median is
+        .05 to .14, ours .08 to .28).
 - Vertex light only (no shaders on the Vita's fixed pipeline). Things turned down stay down: no lavender skin, no green faces, no milky veil, no loud claps, no full rail.
 - assets/raw/*.rgba are PACKED in the releases ("RGZ1", tools/rawpack.c, by release.yml after everything else that touches them). A tool that wants their pixels unpacks first.
 - THE USER PLAYS ON THIS PC WHILE YOU WORK: their game is GHVita/update/linux/GHVita/GHVita under prime-run, 2560x1600 at 240 Hz, no V-Sync. "cade meus frame": four hidden test
@@ -3430,4 +3449,4 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
 - CLOSE-UPS: cine_axe / cine_axe2 (a guitar's or a bass's, every other time the second), cine_kit (the drummer's six by turns), cine_hands (the order). An anchor of 3 or 4 is the fret hand
   or the picking hand (the drummer's: his snare and hi-hat, his toms and ride). To choose an angle: GHV_SHOTFILE=file, a line each "second shot who up yaw pitch dist vis sx anchor sy", and the
   kit's angles.sh lays a score of them side by side out of ONE game (each used to be a game of its own). own.sh: 24 moments of the game's own camera.
-- WHILE HE PLAYS, on the processor too: taskset -c 20,21 (the two low-power cores). Ten seconds of gcc on a quick one passed 94 degrees and his guard cut his graphics card for a minute.
+- WHILE THE USER PLAYS, on the processor too: taskset -c 20,21 (the two low-power cores). Ten seconds of gcc on a quick one passed 94 degrees and their guard cut the graphics card for a minute.

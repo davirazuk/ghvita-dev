@@ -2,6 +2,23 @@
 
 Every change to the standalone game and to the port workspace is listed here, newest first.
 
+## 2026-12-23 — World Tour's light, the band's real shadows, the whole crowd
+- The stages are lit by World Tour's own lamps. Each lamp of a venue's show says what it lights (src/light_groups.inc, read off the disc's records): the room, the band, one of them, the
+  crowd. The room's light its walls and floor, corner by corner, each in its own cone and reach and in its colour of the moment; what no lamp reaches is dark. Every room was lit alike
+  from wall to wall, twice to four times as bright as in the footage. Each room's exposure is set once from its whole show, and a dim look is lifted a little.
+- The band's light is the stage's: the lamps where each of them stands, the front ones their key, the ones behind on their edges. It was the camera's: every cut lit them anew.
+- They cast shadows, theirs and not an oval: the posed bodies seen from the lamps behind them, laid on the venue's own floors and steps. A leap leaves its shadow behind. On the Vita,
+  phones and in the browser they're made of the limbs, about a hundred triangles each.
+- What World Tour's materials say lights itself has its own light, whatever the show does: New York's signs and windows, skies and skylines, stained glass, the big screens. They went
+  dark with the room.
+- The whole crowd. A venue has up to a thousand people (840 in the castle) and 128 were drawn, the first ones in the file the lens could see. All of them on a PC, a share of them spread
+  over the floor elsewhere, each no bigger than the box they're in, lit by World Tour's crowd lights: faces and hands from the stage, dark shapes from among them.
+- None of it costs frames: a venue's corners are lit eight at a time and only when they're in the picture; a PC draws its small pictures (the bloom, the big screen, the shadows) in
+  buffers of their own instead of the screen's corner. The emulated Vita: 3.5 to 3.8 ms a frame before and after. The PC: the same within a hundredth.
+- Options: one Frame rate (there were "Frame rate" and "Frame cap"), one Camera, one Band on stage, and names that say what they do: "Crowd hands" took the whole audience away, "Stage
+  above 120 fps: Lighter" told nobody anything. Each only where it does something: the Vita had a V-Sync.
+- A third or fourth player gets an instrument nobody has; a seat whose controller is out says so.
+
 ## 2026-12-23 — Seven more ways to play against each other
 - Online and on one device alike, two to four players (src/party.inc). Face-Off: the song's stretches are dealt out in turns, the last is everybody's. Pro Face-Off: everybody on the
   same part and difficulty. Streakers: every 10 in a row pay, longer streaks more. Perfectionist: each stretch goes to the best share of notes hit. Do or Die: three misses and you sit
