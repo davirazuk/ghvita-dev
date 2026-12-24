@@ -84,7 +84,10 @@ def fixes(p):
         # is a camouflage no pole has)
         con = min(con, 0.5 if kit and i in (0, 1, 2) else 0.3 if n == 6 else 1)
         b = lambda x, s: max(0, min(255, int(round(x * s))))
-        out.append(tuple([b(x, 255) for x in rect] + [b(o * t, 255) for o, t in zip(own[:3], baked)] + [b(max(con, 0.2), 100)]))
+        row = [b(x, 255) for x in rect] + [b(o * t, 255) for o, t in zip(own[:3], baked)] + [b(max(con, 0.2), 100)]
+        if kit and i == 1:              # (the big cymbal's top: the rest of the region before it, src/gfx.c's gfx_mend)
+            row[4:] = list(out[0][4:7]) + [0]
+        out.append(tuple(row))
     # what the wrong one averages, as it was written: how it's told from the right one
     return tuple(max(0, min(255, int(round(m2 * t * 255)))) for m2, t in zip(p['mean'], baked)), tuple(out)
 

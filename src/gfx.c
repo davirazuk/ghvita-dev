@@ -665,7 +665,8 @@ void gfx_load_cover(const uint8_t * mask, int mw, int mh)
 // mic stand's, a guitar neck's pictures (World Tour's own material has the colour first there), and that's how the
 // band ships. Its regions brought to the colour's averages: cymbals gold, shells black, necks wood. mean: what the wrong
 // one averages - a device's own later import has the right one, left alone. A region: x0 y0 x1 y1 (over 255), what it
-// should average, its contrast (over 100). NULL: nothing to mend
+// should average, its contrast (over 100; 0: the rest of the thing in the region before, turned as that one was - the cymbal's top fifth was brought to an
+// average of its own, and a straight line ran across every hi-hat, crash and ride). NULL: nothing to mend
 static const uint8_t * mend_mean, (* mend_reg)[8];
 static int mend_n;
 
@@ -698,22 +699,25 @@ void gfx_mend(uint8_t * px, int w, int h)
     for (int c = 0; c < 3; c++)
         if (!n || fabs(m[c] / n - mend_mean[c]) > 8)
             return;
+    double a[3] = {0};
+    float con[3] = {0};
     for (int r = 0; r < mend_n; r++) {
         const uint8_t * q = mend_reg[r];
+        const bool same = r && !q[7];
         int x0 = q[0] * w / 255, y0 = q[1] * h / 255, x1 = q[2] * w / 255, y1 = q[3] * h / 255;
-        double a[3] = {0};
         long k = 0;
-        for (int y = y0; y < y1; y++)
+        for (int c = 0; c < 3 && !same; c++)
+            a[c] = 0;
+        for (int y = y0; y < y1 && !same; y++)
             for (int x = x0; x < x1; x++) {
                 const uint8_t * p = px + ((size_t)y * w + x) * 4;
                 if (p[0] + p[1] + p[2] > 753 && mend_n > 1)
                     continue;           // (an atlas's white, round what's on it)
                 a[0] += p[0], a[1] += p[1], a[2] += p[2], k++;
             }
-        for (int c = 0; c < 3; c++)
+        for (int c = 0; c < 3 && !same; c++)
             a[c] = k ? a[c] / k : 255;
-        float con[3];
-        for (int c = 0; c < 3; c++)     // (its light and shade as strong against the new average as against the old)
+        for (int c = 0; c < 3 && !same; c++)    // (its light and shade as strong against the new average as against the old)
             con[c] = q[7] / 100.0f * fminf(2, q[4 + c] / fmaxf((float)a[c], 1));
         for (int y = y0; y < y1; y++)
             for (int x = x0; x < x1; x++) {
