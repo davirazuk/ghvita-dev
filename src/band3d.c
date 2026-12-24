@@ -82,6 +82,7 @@ typedef struct {
 typedef struct {
     B3Part * parts;
     int nparts, total_v;
+    float str_nut[3], str_br[3], str_half;      // the strings' middle at the nut and at the bridge, and how far from it the outer ones are
     int pick_part, pick_v;      // the pick: its part and one (0: none), its first corner (strings_join)
     // the parts drawn a picture at a time (band_groups): every part's texture places in one array, a group a picture
     float * uv_all;
@@ -113,6 +114,7 @@ typedef struct {
 // changing; the upper arm's roll (radians); when
 typedef struct {
     float own, own_v, clear, clear_v, roll;
+    float push[3], way[3];      // the hand's push out of the body, and the elbow's way off the line from the shoulder to the hand (the chest's axes)
     double t;
     bool set;
 } ElbowWas;
@@ -217,6 +219,9 @@ struct Band3D {
     int grip_ok, grip_pose;     // the pick hand's grip in a moment: 1 found, -1 none (grip_init)
     uint8_t grip_bone[32];      // the pick hand's bone mirroring each fret-hand finger
     int grip_thumb;             // the thumb's chain (of the fingers' threes): not gripped
+    unsigned turn;              // how many times it's been drawn (band3d_draw: whose turn it is to be posed)
+    int fz_front;               // tests: GHV_FREEZELOG
+    double fz_t, fz_said;
     int hold_ok;                // the pick held (pick_hold): 1 worked out, -1 can't be
     float hold_j[5][4][3], hold_to[5][4][3], hold_tip[3];       // the pick hand's joints as bound, and holding it; the pick's point
     float pick_on;              // how much it's on the strings (eased), and when that was worked out
@@ -1420,6 +1425,16 @@ static void strings_join(B3Mesh * mesh)
     for (int k = 0; k < n; k++)
         if (nut[k].part != nut[0].part || fabsf(br[k].y - nut[k].y) > 0.03f || br[k].x - nut[k].x < 0.5f)
             return;             // (not where an instrument of the disc's is)
+    for (int k = 0; k < n; k++) {
+        mesh->str_nut[0] += nut[k].x / n, mesh->str_nut[1] += nut[k].y / n, mesh->str_nut[2] += nut[k].z / n;
+        mesh->str_br[0] += br[k].x / n, mesh->str_br[1] += br[k].y / n, mesh->str_br[2] += br[k].z / n;
+    }
+    mesh->str_half = fabsf(br[0].y - br[n - 1].y) / 2;
+#ifndef __vita__
+    if (getenv("GHV_GTRLOG"))
+        fprintf(stderr, "strings %s: nut %.3f %.3f %.3f, bridge %.3f %.3f %.3f, half %.3f\n", load_name, mesh->str_nut[0], mesh->str_nut[1], mesh->str_nut[2], mesh->str_br[0], mesh->str_br[1], mesh->str_br[2],
+                mesh->str_half);
+#endif
     B3Part * p = &mesh->parts[nut[0].part];
     const int pk = n == 6 ? 4 : 0;      // (and a guitarist's pick, put in the hand by pick_hold)
     int add = n * 4 + pk, vc = p->vc, tc = p->tc;
@@ -4039,8 +4054,15 @@ static void pick_spot(Band3D * m, const Band3DDraw * d, float (*M)[12])
             T[3] = tip[0], T[7] = tip[1], T[11] = tip[2];
             if (rel34(M[GUITAR_BODY], T, g)) {
                 const float st = d->stroke > 1 ? 1 : d->stroke < -1 ? -1 : d->stroke;
-                to[1] = 0.413f - 0.031f * st - g[7], to[2] = -0.024f - g[11];
-                on = to[1] * to[1] + to[2] * to[2] < 0.22f * 0.22f;
+                // (where this one's strings are, there along them)
+                const B3Mesh * me = &m->lod[0];
+                const float run = me->str_br[0] - me->str_nut[0], al = run > 0.2f ? (g[3] - me->str_nut[0]) / run : 1;
+                const float sy = me->str_nut[1] + (me->str_br[1] - me->str_nut[1]) * al, sz = me->str_nut[2] + (me->str_br[2] - me->str_nut[2]) * al;
+                const float half = me->str_half > 0 ? me->str_half : 0.028f, across = -0.004f - fmaxf(d->swing, 0.034f) * st;
+                // (past the outer strings it comes up off them, in an arc)
+                const float past = fmaxf(0, fabsf(across) - half - 0.004f), up = fminf(0.04f, past * 0.42f);
+                to[1] = sy + across - g[7], to[2] = sz - 0.002f - up - g[11];
+                on = to[1] * to[1] + to[2] * to[2] < 0.28f * 0.28f;
             }
         }
     }
@@ -5518,6 +5540,10 @@ static void arms_set(Band3D * m, float (*M)[12], double stamp, bool charted, boo
         xf(M[pa], j[2], W);
         memcpy(was_w, W, sizeof(W));
         // a hand that holds nothing isn't in the body either
+        const double since = stamp - was->t;
+        const bool lately = was->set && since >= 0 && since < 0.25;
+        float push[3] = {0, 0, 0}, W1[3];
+        memcpy(W1, W, sizeof(W1));
         if (hold[side][0] > 0.10f && hold[side][1] > 0.14f) {
             float palm[3];
             xf(M[pa], m->bcen[pa], palm);
@@ -5525,6 +5551,13 @@ static void arms_set(Band3D * m, float (*M)[12], double stamp, bool charted, boo
                 palm[k] -= W[k];
             hand_clear(m, M, (const float (*)[3])C, sg, S, a, b, palm, W);
         }
+        // (in and out of it over a few frames: from one to the next the hand was up to 15 cm somewhere else)
+        for (int c = 0; c < 3; c++)
+            push[c] = (W[0] - W1[0]) * C[c][0] + (W[1] - W1[1]) * C[c][1] + (W[2] - W1[2]) * C[c][2];
+        for (int c = 0; c < 3; c++)
+            was->push[c] = lately ? was->push[c] + (push[c] - was->push[c]) * (1 - expf(-(float)since * 16)) : push[c];
+        for (int k = 0; k < 3; k++)
+            W[k] = W1[k] + was->push[0] * C[0][k] + was->push[1] * C[1][k] + was->push[2] * C[2][k];
         // out of reach: the shoulder goes with it 3 cm, the arm gives 8 parts in 100, the rest the hand gives
         for (int k = 0; k < 3; k++)
             u[k] = W[k] - S[k];
@@ -5574,7 +5607,7 @@ static void arms_set(Band3D * m, float (*M)[12], double stamp, bool charted, boo
         const double dt = stamp - was->t;
         const bool on = was->set && dt >= 0 && dt < 0.25;
         #define ELBOW_AT(z) do { const float c_ = cosf(z), s_ = sinf(z); for (int k = 0; k < 3; k++) way[k] = n[k] * c_ + q[k] * s_, E[k] = S[k] + u[k] * x + way[k] * hh; } while (0)
-        if (on && (charted || (!sticks && hold[0][0] == 0)))        // (a guitarist's: what's trusted of it comes and goes with the moves)
+        if (on && !sticks)          // (what's trusted of it comes and goes with the moves)
             own = spring_to(&was->own, &was->own_v, own, 18, (float)dt);
         else
             was->own = own, was->own_v = 0;
@@ -5610,6 +5643,29 @@ static void arms_set(Band3D * m, float (*M)[12], double stamp, bool charted, boo
         else
             was->clear = clear, was->clear_v = 0;
         ELBOW_AT(own + clear);
+        {
+            // and never round faster than an arm goes: the natural way itself turns over where the hand crosses in front of the shoulder
+            float w0[3] = {0, 0, 0};
+            for (int k = 0; on && k < 3; k++)
+                w0[k] = was->way[0] * C[0][k] + was->way[1] * C[1][k] + was->way[2] * C[2][k];
+            const float al = dot3(w0, u);
+            for (int k = 0; k < 3; k++)
+                w0[k] -= al * u[k];
+            if (on && unit3(w0) > 0.2f) {
+                float cr[3];
+                cross3(w0, way, cr);
+                const float an = atan2f(dot3(cr, u), dot3(w0, way)), most = (sticks ? 16 : 9) * (float)dt;
+                if (fabsf(an) > most) {
+                    const float z = an < 0 ? -most : most, c_ = cosf(z), s_ = sinf(z);
+                    float side_[3];
+                    cross3(u, w0, side_);
+                    for (int k = 0; k < 3; k++)
+                        way[k] = w0[k] * c_ + side_[k] * s_, E[k] = S[k] + u[k] * x + way[k] * hh;
+                }
+            }
+            for (int c = 0; c < 3; c++)
+                was->way[c] = dot3(way, C[c]);
+        }
         #undef ELBOW_AT
         // the two bones, creased where they bend
         float d1[3], f1[3], h1[3], rides[8][12];
@@ -6695,7 +6751,7 @@ static void pick_hold(Band3D * m, const Band3DDraw * d, float (*M)[12])
     if (unit3(ax) < 0.05f)
         return;
     cross3(ax, tip, go);
-    const float st = d->stroke > 1 ? 1 : d->stroke < -1 ? -1 : d->stroke, an = 0.24f * st * (go[1] < 0 ? 1 : -1), c = cosf(an), s = sinf(an), t = 1 - c;
+    const float st = d->stroke > 1 ? 1 : d->stroke < -1 ? -1 : d->stroke, an = (0.20f + 3.4f * fmaxf(0, d->swing - 0.036f)) * st * (go[1] < 0 ? 1 : -1), c = cosf(an), s = sinf(an), t = 1 - c;
     const float Q[9] = {t * ax[0] * ax[0] + c, t * ax[0] * ax[1] - s * ax[2], t * ax[0] * ax[2] + s * ax[1],
                         t * ax[0] * ax[1] + s * ax[2], t * ax[1] * ax[1] + c, t * ax[1] * ax[2] - s * ax[0],
                         t * ax[0] * ax[2] - s * ax[1], t * ax[1] * ax[2] + s * ax[0], t * ax[2] * ax[2] + c};
@@ -8300,7 +8356,10 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
                 noreach = 0;
 #endif
                 if (!noreach && gl < 0.25f) {
-                    reach = (gl - (side ? 0.06f : 0.015f)) / 0.03f;     // (the strum's own few cm stay the hand's: the elbow twitched with them)
+                    // (the strum's own few cm stay the hand's: the elbow twitched with them. Not with a pick on the strings: that stays there, the arm comes to it. Pulled back to
+                    // the forearm, the shorter armed - Casey, Judy - strummed the air three centimetres out: "the strumming on mine is still fucked" - the user)
+                    const float on_ = side ? m->pick_on : 0;
+                    reach = (gl - (side ? 0.06f - 0.059f * on_ : 0.015f)) / (0.03f - 0.024f * on_);
                     reach = reach < 0 ? 0 : reach > 1 ? 1 : reach;
                     reach = reach * reach * (3 - 2 * reach);
                 }
@@ -8388,6 +8447,7 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
 #endif
     arms_set(m, M, d->stamp, m->lbones > 0 && hd->ga >= 0 && !nolayer, d->sticks > 0);
     helpers_follow(m, M, hrel_ok ? (const float (*)[12])hrel : NULL);
+    PICKTIP("end");
     shoulder_twist(m, M, d->stamp);
     forearm_twist(m, M, d->stamp);
 #ifndef __vita__
@@ -8446,7 +8506,7 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
         static int jl = -1;
         if (jl < 0)
             jl = getenv("GHV_JITLOG") != NULL;
-        if (jl && m->nbones == 128) {
+        if (jl && m->nbones >= 128) {
             if (!m->bcen_ok)
                 bcen_init(m);
             static const int jb2[2][10] = {{1, 6, 8, 9, 10, 12, 13, 14, 112, 4}, {1, 6, 8, 9, 10, 12, 13, 14, 125, 122}};     // (a singer's: the mic and the stand's foot)
@@ -9153,7 +9213,7 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
     }
 }
 
-// The worker: four slots (one a member). The main thread puts a model and how it's to be posed in a free slot (1),
+// The worker: a slot a member, the song's four and the menus' four (sharing four, whoever got none was posed once and stood like a statue). The main thread puts a model and how it's to be posed in a free slot (1),
 // the worker poses it into its back buffer (2), the main thread swaps it to the front when it next draws it (0)
 typedef struct {
     Band3D * m;
@@ -9162,7 +9222,8 @@ typedef struct {
     int to;                     // which of its stream's buffers it goes straight into, from 1 (0: its back one in main memory, sent after)
 } Job;
 
-static Job jobs[4];
+enum { JOBS = 10 };
+static Job jobs[JOBS];
 static bool worker_on;
 static int worker_stop, workers_live;   // __atomic: the game quitting (the workers ran on into SDL shut down and crashed)
 
@@ -9176,7 +9237,7 @@ static int worker(void * arg)
     __atomic_add_fetch(&workers_live, 1, __ATOMIC_ACQ_REL);
     while (!__atomic_load_n(&worker_stop, __ATOMIC_ACQUIRE)) {
         bool did = false;
-        for (int i = 0; i < 4; i++) {
+        for (int i = 0; i < JOBS; i++) {
             int expect = 1;
             if (__atomic_compare_exchange_n(&jobs[i].state, &expect, 3, false, __ATOMIC_ACQUIRE, __ATOMIC_RELAXED)) {
                 Band3D * m = jobs[i].m;
@@ -9591,7 +9652,7 @@ void band3d_draw(Band3D * m, const Band3DDraw * d)
     }
 #if !defined(__EMSCRIPTEN__) && !defined(GHV_POSE_MAIN)
     if (m->job < 0)
-        for (int i = 0; i < 4; i++)
+        for (int i = 0; i < JOBS; i++)
             if (!jobs[i].m) {
                 jobs[i].m = m;
                 m->job = i;
@@ -9599,9 +9660,13 @@ void band3d_draw(Band3D * m, const Band3DDraw * d)
             }
     // (every pose_stride-th frame each, the members staggered: half the posing when frames run long, a member's
     // moves at 30 a second - World Tour's own capture rate)
-    static unsigned stride_tick;
-    if (m->job == 0)
-        stride_tick++;
+    // (each counts its own: by one member's, everybody waited for one who might not be drawn)
+    m->turn++;
+    if (m->job < 0 && !reuse_pose && m->turn % (unsigned)pose_stride == 0) {
+        pose_model(m, d, m->front ^ 1, &scratch_main);      // (no slot at all: here, now, rather than never)
+        m->front ^= 1;
+        m->st_dirty = true;
+    }
     // (and out of the picture half as often again: nobody sees them, and a cut back to them is a frame behind at most)
     int every = pose_stride;
     if (m->outside && band3d_cull)
@@ -9613,7 +9678,7 @@ void band3d_draw(Band3D * m, const Band3DDraw * d)
     if (full)
         every = pose_stride;
 #endif
-    bool my_turn = every <= 1 || (stride_tick + (unsigned)m->job) % (unsigned)every == 0;
+    bool my_turn = every <= 1 || (m->turn + (unsigned)m->job) % (unsigned)every == 0;
     if (!reuse_pose && my_turn && m->job >= 0 && __atomic_load_n(&jobs[m->job].state, __ATOMIC_ACQUIRE) == 0) {
         jobs[m->job].d = *d;
         // (the next of its five buffers, not drawn from for four frames)
@@ -9654,6 +9719,22 @@ void band3d_draw(Band3D * m, const Band3DDraw * d)
         if (m->outside)
             return;
     }
+#ifndef __vita__
+    {
+        // tests (GHV_FREEZELOG): somebody in the picture whose pose is old: they stand frozen
+        static int fz = -1;
+        if (fz < 0)
+            fz = getenv("GHV_FREEZELOG") != NULL;
+        if (fz) {
+            if (m->front != m->fz_front || !m->fz_t)
+                m->fz_front = m->front, m->fz_t = d->stamp;
+            else if (d->stamp - m->fz_t > 0.1 && d->stamp > m->fz_said + 0.25) {
+                fprintf(stderr, "frozen %s for %.2f s at %.2f: job %d state %d, outside %d\n", m->name, d->stamp - m->fz_t, d->stamp, m->job, m->job >= 0 ? jobs[m->job].state : -1, m->outside);
+                m->fz_said = d->stamp;
+            }
+        }
+    }
+#endif
     B3Mesh * mesh = &m->lod[m->posed_lod[m->front]];
     size_t at = 0;
     pose_stream(m, mesh->total_v);

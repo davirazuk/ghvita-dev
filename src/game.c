@@ -142,6 +142,7 @@ typedef struct {
     float turn;                 // walking, a standee shows its edge a little
     // the 3D band's strum hand: 0 above the strings, 2 through them; where it's going; the stroke it last began
     float strum_pos, strum_goal, strum_vel;
+    float swing, swing_to;      // how wide the pick hand swings (metres), and what it's on its way to
     double strum_for, strum_last;
     // the 3D drummer: the frame a stroke began from (another drum's stroke ended somewhere else: he snapped there), and
     // the frame shown last
@@ -8799,10 +8800,14 @@ static void draw_band(double beat)
                 if (bp->part && playing) {
                     if (bp->hit_t < 1e8 && G.t > bp->hit_t - 0.03 - BAND_LEAD && bp->strum_for != bp->hit_t && !missed) {
                         bool quick = bp->hit_t - bp->strum_last < 0.28;
+                        const double was_last = bp->strum_last;
                         goal = quick && goal > STRUM_UP ? STRUM_UP : STRUM_DOWN;
+                        bp->swing_to = frets_count(bp->hit_frets) > 1 ? 0.092f : 0.036f;       // (chords swung through, notes picked: all of them were the one small twitch)
+                        if (quick && bp->hit_t - was_last < 0.13)
+                            bp->swing_to = fminf(bp->swing_to, 0.045f);     // (nobody swings that wide that fast)
                         bp->strum_for = bp->strum_last = bp->hit_t;
                     } else if (G.t - bp->strum_last > 0.24 && !(G.t < bp->held - 0.05 && bp->hit_t - G.t > 0.3)) {
-                        goal = STRUM_REST;                  // back over the strings, ready for the next
+                        goal = bp->swing > 0.06f ? STRUM_UP : STRUM_REST;       // back over the strings, ready for the next (a strummer's hand up, a picker's at them)
                         rate = slow;
                     }
                 } else if (!bp->part && playing) {
@@ -8827,7 +8832,8 @@ static void draw_band(double beat)
                     // it. At a fixed speed it set off and stopped dead, reversed in a frame: the arm ticked at every
                     // note (the user's "the strum arm is wiggling"). Stiff enough to cross in ~60 ms for a strum, softer
                     // back to rest
-                    float om = rate == slow ? 14.0f : 38.0f, h = G.fstep / 60 / 4;
+                    const float wide = (bp->swing - 0.036f) / 0.056f;
+                    float om = rate == slow ? 14.0f - 4 * wide : 38.0f - 8 * wide, h = G.fstep / 60 / 4;
                     for (int it = 0; it < 4; it++) {
                         float acc = om * om * (goal - bp->strum_pos) - 2 * om * bp->strum_vel;
                         bp->strum_vel += acc * h;
@@ -8865,6 +8871,9 @@ static void draw_band(double beat)
                 d3.fb2 = d3.fb + 1;
                 d3.w2 = bp->strum_pos - (float)s0;
                 d3.stroke = (bp->strum_pos - 1.65f) / 0.35f;
+                bp->swing_to = bp->swing_to > 0 ? bp->swing_to : 0.036f;
+                bp->swing += (bp->swing_to - bp->swing) * (1 - expf(-(bp->swing_to > bp->swing ? 22 : 9) * G.fstep / 60));
+                d3.swing = bp->swing;
                 // the groove's steps on a curve (straight from step to step, it moved like a robot)
                 d3.spline = true;
                 d3.fp = ((st + ns - 1) % ns) * 3 + s0;

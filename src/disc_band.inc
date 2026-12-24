@@ -4667,9 +4667,23 @@ static void perf_local(DiscDrum * dd, int i, float f, BPose * p)
 
 // Two poses mixed into the first, w of the way to the second: each bone turned from where its parent has it, so no head or arm is
 // pressed flat between them. The guitar as it hangs on the body (its bone's the stage's, and the body turning would have left it)
-static void pose_mix(BPose * a, BPose * b, float w)
+// The way round each bone goes from the one pose to the other, kept while a mix lasts: both move, and where they come to stand half a turn apart the shorter way
+// round became the other one from a frame to the next - an elbow flung round its arm in five frames, twenty centimetres each (Ozzy's, several times a song)
+typedef struct {
+    double t;
+    int key;
+    int8_t way[BBONES + 1];
+} MixWay;
+static MixWay mix_way[4][13];           // (a member's: 0..3 disc_show_pose's own, 4..6 a performance round again, 7..9 the one it's leaving, 10..12 from the one to the other)
+
+static void pose_mix(BPose * a, BPose * b, float w, MixWay * m, double t, int key)
 {
     const BSke * s = a->s;
+    if (m) {
+        if (m->key != key || t < m->t || t - m->t > 0.12)
+            memset(m->way, 0, sizeof(m->way));
+        m->t = t, m->key = key;
+    }
     const int gb = BONE(s, "bone_guitar_body"), hang = BONE(s, "bone_stomach_upper");
     const bool g = gb >= 0 && hang >= 0 && s->parent[gb] == 0;
     float rq[2][4], rt[2][3];
@@ -4683,15 +4697,18 @@ static void pose_mix(BPose * a, BPose * b, float w)
             d[i] = p->wt[gb][i] - p->wt[hang][i];
         qrot(c, d, rt[k]);
     }
-#define TURN_TO(P, Q) do { float d_ = 0; for (int c_ = 0; c_ < 4; c_++) d_ += (P)[c_] * (Q)[c_]; const float s_ = d_ < 0 ? -w : w; \
+#define TURN_TO(P, Q, B) do { float d_ = 0; for (int c_ = 0; c_ < 4; c_++) d_ += (P)[c_] * (Q)[c_]; int8_t y_ = d_ < 0 ? -1 : 1; \
+        if (m && m->way[B] && d_ * m->way[B] > -0.55f) y_ = m->way[B]; \
+        if (m) m->way[B] = y_; \
+        const float s_ = y_ * w; \
         for (int c_ = 0; c_ < 4; c_++) (P)[c_] = (P)[c_] * (1 - w) + (Q)[c_] * s_; qnorm(P); } while (0)
     for (int i = 0; i < s->n; i++) {
-        TURN_TO(a->lq[i], b->lq[i]);
+        TURN_TO(a->lq[i], b->lq[i], i);
         for (int c = 0; c < 3; c++)
             a->lt[i][c] += (b->lt[i][c] - a->lt[i][c]) * w;
     }
     if (g) {
-        TURN_TO(rq[0], rq[1]);
+        TURN_TO(rq[0], rq[1], BBONES);
         float r[3], at[3], q[4];
         for (int c = 0; c < 3; c++)
             rt[0][c] += (rt[1][c] - rt[0][c]) * w;
@@ -5127,7 +5144,7 @@ static void hips_xz(BPose * p, int pel, float o[2])
 }
 
 // a performance at its own beat (whole ones fall on the song's). slid: how far that mix has moved the hips since it was at `was` (NULL: not asked)
-static void show_local_from(DiscShow * w, double beat, double was, BPose * p, float * slid)
+static void show_local_from(DiscShow * w, double beat, double was, BPose * p, float * slid, int lane)
 {
     float f, f0;
     const float k = show_round(w, beat, &f);
@@ -5145,13 +5162,13 @@ static void show_local_from(DiscShow * w, double beat, double was, BPose * p, fl
             for (int c = 0; c < 2 && k >= k0; c++)
                 slid[c] = (b[c] - a[c]) * (k * k * (3 - 2 * k) - k0 * k0 * (3 - 2 * k0));
         }
-        pose_mix(p, &q, k * k * (3 - 2 * k));
+        pose_mix(p, &q, k * k * (3 - 2 * k), lane < 0 ? NULL : &mix_way[w->role & 3][lane], beat, 0);
     }
 }
 
 static void show_local(DiscShow * w, double beat, BPose * p)
 {
-    show_local_from(w, beat, beat, p, NULL);
+    show_local_from(w, beat, beat, p, NULL, -1);
 }
 
 // how far apart two bones are at a frame of a clip. Only what each stands on is worked out (a whole pose for each of five hundred was a tenth of a
@@ -5342,12 +5359,12 @@ static void show_from(DiscShow * w, const DiscShowAt * at, int k, BPose * p, con
 {
     const float in = at->in[k] < 0 ? 0 : at->in[k], was = in < c->in[k] ? 0 : c->in[k];     // (less than it was: another begun)
     slid[0] = slid[1] = 0;
-    show_local_from(w, at->beat[k], cut ? at->beat[k] : c->beat[k], p, slid);
+    show_local_from(w, at->beat[k], cut ? at->beat[k] : c->beat[k], p, slid, 4 + k);
     if (in < 0.999f || (was < 0.999f && !cut)) {
         static BPose old;
         const float x = in * in * (3 - 2 * in), x0 = was * was * (3 - 2 * was);
         float round_[2] = {0, 0};
-        show_local_from(w, at->was[k], cut ? at->was[k] : in < c->in[k] ? c->beat[k] : c->was[k], &old, round_);
+        show_local_from(w, at->was[k], cut ? at->was[k] : in < c->in[k] ? c->beat[k] : c->was[k], &old, round_, 7 + k);
         if (!cut && w->pel >= 0) {
             float a[2], b[2];
             hips_xz(&old, w->pel, a), hips_xz(p, w->pel, b);
@@ -5355,7 +5372,7 @@ static void show_from(DiscShow * w, const DiscShowAt * at, int k, BPose * p, con
                 slid[i] = slid[i] * x + round_[i] * (1 - x) + (b[i] - a[i]) * (x - x0);
         }
         if (in < 0.999f)
-            pose_mix(p, &old, 1 - x);
+            pose_mix(p, &old, 1 - x, &mix_way[w->role & 3][10 + k], at->beat[k], (int)floor((at->beat[k] - at->was[k]) * 4 + 0.5));
     }
 }
 
@@ -5395,7 +5412,12 @@ float disc_show_pose(DiscShow * const show[3], const DiscShowAt * at, DiscDrum *
 #endif
         }
     }
-    if (shown && wt[1] < 0.999f && wt[0] < 0.999f) {
+    // (a move with the stand somewhere else on World Tour's stage: this one's is where the performance has it, however much of the move there is. All of it, and
+    // the performance wasn't posed at all: the stand was three metres off for as long as it lasted)
+    bool stand = false;
+    for (int k = 0; k < 2 && dd && dd->stands; k++)
+        stand = stand || (going[k] >= 0 && !dd->at_stand[going[k]]);
+    if (shown && ((wt[1] < 0.999f && wt[0] < 0.999f) || stand)) {
         const float to = at->to, rest = show[2] ? at->rest : 0;
         const int one = rest >= 0.999f ? 2 : !show[0] || (show[1] && to >= 0.999f);
         s = &show[one]->s, soff = show[one]->soff, role = show[one]->role, pel = show[one]->pel;
@@ -5408,7 +5430,7 @@ float disc_show_pose(DiscShow * const show[3], const DiscShowAt * at, DiscDrum *
                 hips_xz(&p, pel, a), hips_xz(&q, pel, b);
             for (int k = 0; k < 2; k++)
                 slid[k] = slid[k] * (1 - rest) + more[k] * rest + (cut ? 0 : (rest - c->rest) * (b[k] - a[k]));
-            pose_mix(&p, &q, rest);
+            pose_mix(&p, &q, rest, &mix_way[role & 3][0], t, 0);
         }
         if (!one && show[1] && to > 0.001f) {
             float more[2], a[2] = {0, 0}, b[2] = {0, 0};
@@ -5417,7 +5439,7 @@ float disc_show_pose(DiscShow * const show[3], const DiscShowAt * at, DiscDrum *
                 hips_xz(&p, pel, a), hips_xz(&q, pel, b);
             for (int k = 0; k < 2; k++)
                 slid[k] = slid[k] * (1 - to) + more[k] * to + (cut ? 0 : (to - c->to) * (b[k] - a[k]));
-            pose_mix(&p, &q, to);
+            pose_mix(&p, &q, to, &mix_way[role & 3][1], t, 0);
         }
         w = 1;
     }
@@ -5438,7 +5460,7 @@ float disc_show_pose(DiscShow * const show[3], const DiscShowAt * at, DiscDrum *
                     slid[o] = slid[o] * (1 - wt[k]) + (wt[k] - was) * (b[o] - a[o]);
             } else
                 slid[0] *= 1 - wt[k], slid[1] *= 1 - wt[k];
-            pose_mix(&p, &q, wt[k]);
+            pose_mix(&p, &q, wt[k], &mix_way[role & 3][2 + k], t, going[k]);
         }
         w += (1 - w) * wt[k];
         s = &dd->s, soff = dd->soff, role = dd->role, pel = dd->pel;
