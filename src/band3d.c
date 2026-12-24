@@ -4825,7 +4825,13 @@ static void mic_to_mouth(Band3D * m, const Band3DDraw * d, float (*M)[12])
     for (int c = 0; c < 3; c++)
         dl += (mic[c] - hand[0][c]) * (mic[c] - hand[0][c]), dr += (mic[c] - hand[1][c]) * (mic[c] - hand[1][c]);
     const int nearer = dr < dl ? 1 : 0;
-    const bool in_hand = (nearer ? dr : dl) < 0.15f * 0.15f;    // (else on the stand, or thrown)
+    bool in_hand = (nearer ? dr : dl) < 0.15f * 0.15f;    // (else on the stand, or thrown)
+    if (d->mic_own && acc_ok(m, 124)) {
+        // (a hand on a mic that's in its stand: the stand would be left without it)
+        float clip[3];
+        xf(M[124], m->bcen[124], clip);
+        in_hand = in_hand && (mic[0] - clip[0]) * (mic[0] - clip[0]) + (mic[1] - clip[1]) * (mic[1] - clip[1]) + (mic[2] - clip[2]) * (mic[2] - clip[2]) > 0.12f * 0.12f;
+    }
     if (!in_hand)
         MICWHY("not in hand");
     // the face's way: from the head's middle (the hair behind it) to the mouth, level
@@ -4836,9 +4842,15 @@ static void mic_to_mouth(Band3D * m, const Band3DDraw * d, float (*M)[12])
     // the mic just in front of the mouth and a little under it, pointing up at it as a singer holds one (moved there
     // straight, it kept the clip's angle: out sideways from the hand, its head in the air beside the face)
     float tgt[3] = {mouth[0] + f[0] * 0.07f, mouth[1] - 0.06f, mouth[2] + f[2] * 0.07f};
+    if (d->mic_own) {
+        // a whole performance, made to another song's words: its mic is where it was for those. As it is while it's near the mouth, and only what's
+        // over that brought back (Hayley sang The Kill with it 30 cm from her face)
+        const float far_ = sqrtf((tgt[0] - mic[0]) * (tgt[0] - mic[0]) + (tgt[1] - mic[1]) * (tgt[1] - mic[1]) + (tgt[2] - mic[2]) * (tgt[2] - mic[2]));
+        w *= far_ > 0.05f ? 1 - 0.05f / far_ : 0;
+    }
     float dv[3] = {(tgt[0] - mic[0]) * w, (tgt[1] - mic[1]) * w, (tgt[2] - mic[2]) * w};
     float dd = dv[0] * dv[0] + dv[1] * dv[1] + dv[2] * dv[2];
-    float reach = 0.35f;    // (further, the arm dragged the shoulder and forearm skin out - 30-40 cm stretched)
+    float reach = d->mic_own ? 0.45f : 0.35f;    // (further, the arm dragged the shoulder and forearm skin out - 30-40 cm stretched)
 #ifndef __vita__
     if (getenv("GHV_MICMAX"))
         reach = (float)atof(getenv("GHV_MICMAX"));
@@ -7488,7 +7500,7 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
                 }
             }
         }
-        if (!nomic && !d->mic_own && d->mic_up > 0.01f) {
+        if (!nomic && d->mic_up > 0.01f) {
             if (!m->bcen_ok)
                 bcen_init(m);
             mic_to_mouth(m, d, M);
