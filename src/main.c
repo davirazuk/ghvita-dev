@@ -14002,7 +14002,12 @@ int main(void)
                 // there. The frame it's chosen in draws nothing: the old one whole)
                 if (mix_ok && in < 0.4)
                     gfx_menu_over(drawn != screen || in <= 0 ? 1 : expf(-(float)fmin(gap_s, 0.1) / 0.052f));
+#if defined(GHV_ES) || defined(__EMSCRIPTEN__)
+                // (a phone's graphics pay dearly for reading their own picture back: only with something held down, about to choose, or melting already)
+                mix_ok = (pad.ntouch > 0 || pad.buttons || in < 0.4) && gfx_menu_keep();
+#else
                 mix_ok = gfx_menu_keep();
+#endif
             }
         }
         take_downloads();
