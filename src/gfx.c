@@ -9,8 +9,9 @@
 #elif defined(__ANDROID__) || defined(GHV_GLES)
 // a phone's OpenGL ES 1.1: the same fixed-function calls
 #include <GLES/gl.h>
-#define GHV_ES 1
 #define glOrtho glOrthof
+#elif defined(__EMSCRIPTEN__)
+#include "gl_web.h"         // (tools/web: those same calls, straight onto WebGL)
 #else
 #include <GL/gl.h>
 #endif
@@ -64,7 +65,7 @@ static int draw_calls;
 #define GL_STATIC_DRAW 0x88E4
 #define GL_DYNAMIC_DRAW 0x88E8
 #endif
-#if defined(__vita__) || defined(GHV_ES)
+#if defined(__vita__) || defined(GHV_ES) || defined(__EMSCRIPTEN__)
 #define vbo_gen glGenBuffers
 #define vbo_bind glBindBuffer
 #define vbo_data glBufferData
@@ -90,12 +91,6 @@ static VboSub vbo_sub;
 static VboDel vbo_del;
 static bool vbo_ready(void)
 {
-#ifdef __EMSCRIPTEN__
-    // The browser: Emscripten's legacy GL emulation mixes a buffer's attributes and a plain array's wrongly - WebGL
-    // turned those draws down ("Indexed vertex fetch requires 32 vertices, but attribs only supply 1") and the venue,
-    // the instruments and Axel's neck never showed. Plain arrays only, as everything else draws there.
-    return false;
-#endif
     static int tried;
     if (!tried) {
         tried = 1;
@@ -233,6 +228,9 @@ static void vbo_reap(void)
 
 void gfx_init(void)
 {
+#ifdef __EMSCRIPTEN__
+    wg_init();
+#endif
     for (int i = 0; i < MAX_QUADS; i++) {
         indices[i * 6 + 0] = i * 4 + 0;
         indices[i * 6 + 1] = i * 4 + 1;
@@ -1878,6 +1876,78 @@ Tex * tex_load_paletted(const char * path, int flags)
 #endif
 }
 
+// A phone's and a browser's pictures drawn into have framebuffers of their own too: in the screen's corner and copied out, as before, a phone's graphics (which
+// work on the screen a tile at a time) put the whole of it away and fetched it back for each. fb_make 0: not here, the corner then
+#ifdef GHV_ES
+#define SMALL_FB 1
+static struct {
+    int have;                   // 1 there, -1 not, 0 not looked yet
+    void (GL_APIENTRY * gen)(GLsizei, GLuint *);
+    void (GL_APIENTRY * bind)(GLenum, GLuint);
+    void (GL_APIENTRY * del)(GLsizei, const GLuint *);
+    void (GL_APIENTRY * tex)(GLenum, GLenum, GLenum, GLuint, GLint);
+    GLenum (GL_APIENTRY * check)(GLenum);
+    void (GL_APIENTRY * rgen)(GLsizei, GLuint *);
+    void (GL_APIENTRY * rbind)(GLenum, GLuint);
+    void (GL_APIENTRY * rstore)(GLenum, GLenum, GLsizei, GLsizei);
+    void (GL_APIENTRY * rput)(GLenum, GLenum, GLenum, GLuint);
+    struct { int w, h; GLuint rb; } deep[8];
+} oes;
+
+static unsigned fb_make(unsigned tex, int w, int h)
+{
+    if (!oes.have) {
+        const struct { void ** to; const char * name; } want[] = {
+            {(void **)&oes.gen, "glGenFramebuffersOES"}, {(void **)&oes.bind, "glBindFramebufferOES"}, {(void **)&oes.del, "glDeleteFramebuffersOES"},
+            {(void **)&oes.tex, "glFramebufferTexture2DOES"}, {(void **)&oes.check, "glCheckFramebufferStatusOES"}, {(void **)&oes.rgen, "glGenRenderbuffersOES"},
+            {(void **)&oes.rbind, "glBindRenderbufferOES"}, {(void **)&oes.rstore, "glRenderbufferStorageOES"}, {(void **)&oes.rput, "glFramebufferRenderbufferOES"}};
+        // (the names may be given out where the driver hasn't got them: what it says it has goes)
+        const char * has = (const char *)glGetString(GL_EXTENSIONS);
+        bool all = has && strstr(has, "GL_OES_framebuffer_object") && !getenv("GHV_NOFBO");
+        for (size_t i = 0; i < sizeof(want) / sizeof(want[0]) && all; i++)
+            all = (*want[i].to = plat_gl_proc(want[i].name)) != NULL;
+        oes.have = all ? 1 : -1;
+        plat_log("gfx: framebuffers of their own %s", all ? "here" : "not here");
+    }
+    if (oes.have < 0)
+        return 0;
+    enum { FB = 0x8D40, RB = 0x8D41, COLOUR = 0x8CE0, DEPTH = 0x8D00, WHOLE = 0x8CD5, DEPTH16 = 0x81A5 };
+    int at = 0;
+    while (at < 8 && oes.deep[at].rb && (oes.deep[at].w != w || oes.deep[at].h != h))
+        at++;
+    if (at == 8)
+        return 0;
+    if (!oes.deep[at].rb) {
+        oes.rgen(1, &oes.deep[at].rb);
+        oes.rbind(RB, oes.deep[at].rb);
+        oes.rstore(RB, DEPTH16, w, h);
+        oes.rbind(RB, 0);
+        oes.deep[at].w = w, oes.deep[at].h = h;
+    }
+    GLuint fb = 0;
+    oes.gen(1, &fb);
+    oes.bind(FB, fb);
+    oes.tex(FB, COLOUR, GL_TEXTURE_2D, tex, 0);
+    oes.rput(FB, DEPTH, RB, oes.deep[at].rb);
+    const bool ok = oes.check(FB) == WHOLE;
+    oes.bind(FB, 0);
+    if (!ok) {
+        plat_log("gfx: no framebuffer for a %d x %d picture", w, h);
+        oes.del(1, &fb);
+        return 0;
+    }
+    return fb;
+}
+
+static void fb_on(unsigned fb) { oes.bind(0x8D40, fb); }
+static void fb_free(unsigned fb) { GLuint f = fb; oes.del(1, &f); }
+#elif defined(__EMSCRIPTEN__)
+#define SMALL_FB 1
+#define fb_make wg_target
+#define fb_on wg_target_on
+#define fb_free wg_target_free
+#endif
+
 #if !defined(__vita__) && !defined(GHV_ES) && !defined(__EMSCRIPTEN__)
 // A PC's pictures are drawn in a framebuffer of their own size, as anti-aliased as the screen, and put together from there. In the screen's corner and
 // copied out, as before (still so where OpenGL has none), each had the card put the whole anti-aliased screen together first: at 2560 x 1600 a twentieth
@@ -1986,6 +2056,9 @@ void gfx_target_done(Tex * t)
 #elif defined(TARGET_FB)
     if (t && t->fbo)
         fbs.del(1, &t->fbo), t->fbo = 0;
+#elif defined(SMALL_FB)
+    if (t && t->fbo)
+        fb_free(t->fbo), t->fbo = 0;
 #else
     (void)t;
 #endif
@@ -2012,12 +2085,17 @@ Sprite sprite_whole(Tex * t)
     return s;
 }
 
+static int quad_a = 256;            // and their alpha, of 256 (gfx_quad's colours times it)
 // ------------------------------------------------------------------------------------ drawing into a picture
 // A second camera's view drawn into a texture (World Tour's jumbotron). The Vita draws it into the texture itself
 // (vitaGL's framebuffer objects; its copy from the screen reads the pixels back and stalls the GPU), a PC into a framebuffer of its own (target_fb); a phone, and a
 // PC without them, draw it in the screen's corner first and copy it in (OpenGL 1.1 and ES 1.1 both have the copy), the frame drawn over
 static bool tgt_on;
 static int tgt_w, tgt_h;
+#ifdef SMALL_FB
+static bool no_fb;                      // (this device won't have a picture drawn into: the corner, and copied)
+static struct { Tex * t; float k; bool on; } small;     // the stage in a picture of its own, smaller than the screen (gfx_small)
+#endif
 
 static void pic_view(int * vx, int * vy, int * vw, int * vh, int * fw, int * fh)
 {
@@ -2028,6 +2106,10 @@ static void pic_view(int * vx, int * vy, int * vw, int * vh, int * fw, int * fh)
 #ifndef __vita__
     plat_view(vx, vy, vw, vh, fw, fh);
     float rs = plat_render_scale();
+#ifdef SMALL_FB
+    if (small.on)
+        rs = small.k;
+#endif
     if (rs < 0.99f) {
         // the whole window drawn smaller in its own corner, stretched over it at the swap (plat_sdl's upscale): what's past
         // the picture's edges too, where a song goes on over the strips
@@ -2147,6 +2229,13 @@ bool gfx_target_begin(Tex * t)
     if ((fbs.now = target_fb(t)))
         fbs.bind(FB, fbs.now);
 #endif
+#ifdef SMALL_FB
+    if (!t->fbo && !no_fb)
+        no_fb = !(t->fbo = fb_make(t->id, t->w, t->h));
+    if (t->fbo)
+        fb_on(t->fbo);
+    current_tex = NULL;
+#endif
     tgt_on = true;
     tgt_w = t->w, tgt_h = t->h;
     glDisable(GL_SCISSOR_TEST);
@@ -2168,6 +2257,14 @@ void gfx_target_end(Tex * t)
         fbs.blit(0, 0, t->w, t->h, 0, 0, t->w, t->h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
         fbs.bind(FB, 0);
         fbs.now = 0;
+        current_tex = NULL;
+        tgt_on = false;
+        return;
+    }
+#endif
+#ifdef SMALL_FB
+    if (t->fbo) {
+        fb_on(small.on ? small.t->fbo : 0);
         current_tex = NULL;
         tgt_on = false;
         return;
@@ -2639,6 +2736,75 @@ bool gfx_sharp_fits(GfxSharp * s, float have, float stage)
 #endif
 }
 
+// A phone's or a browser's stage, on a device behind its time: drawn `lines` high in a picture of its own instead of the screen's height, laid over the screen when
+// it's done, and the highway and the HUD sharp over it (gfx_small_done). After gfx_begin and gfx_over. False: as ever, at the screen's own size
+bool gfx_small(int lines)
+{
+#ifdef SMALL_FB
+    int x, y, w, h, fw, fh, ps[4];
+    if (small.on || tgt_on || no_fb || plat_pass_scissor(ps))
+        return false;
+    pic_view(&x, &y, &w, &h, &fw, &fh);
+    if (lines < 64 || fh < 64 || fh > fw || lines * 20 > fh * 19)
+        return false;
+    // (whole pixels both ways, and a multiple of four: the picture's own edges fall on them)
+    const int sh = lines & ~3, sw = (int)((float)fw * sh / fh + 3) & ~3;
+    if (small.t && (small.t->w != sw || small.t->h != sh))
+        tex_free(small.t), small.t = NULL;
+    if (!small.t && (small.t = gfx_target_new(sw, sh)) && !(small.t->fbo = fb_make(small.t->id, sw, sh))) {
+        tex_free(small.t), small.t = NULL;
+        no_fb = true;
+    }
+    if (!small.t)
+        return false;
+    gfx_flush();
+    fb_on(small.t->fbo);
+    small.k = (float)sh / fh, small.on = true;
+    current_tex = NULL;
+    glDisable(GL_SCISSOR_TEST);
+    glViewport(0, 0, sw, sh);
+    glClearColor(0, 0, 0, 1);
+    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+    gfx_2d();
+    return true;
+#else
+    (void)lines;
+    return false;
+#endif
+}
+
+void gfx_small_done(void)
+{
+#ifdef SMALL_FB
+    if (!small.on)
+        return;
+    gfx_flush();
+    small.on = false;
+    fb_on(0);
+    current_tex = NULL;
+    // over all of the window, corner to corner, whatever part of it is the picture's
+    int x, y, w, h, fw, fh;
+    pic_view(&x, &y, &w, &h, &fw, &fh);
+    glViewport(0, 0, fw, fh);
+    glMatrixMode(GL_PROJECTION);
+    glLoadIdentity();
+    glOrtho(0, fw, 0, fh, -1, 1);
+    glMatrixMode(GL_MODELVIEW);
+    glLoadIdentity();
+    glDisable(GL_BLEND);
+    gfx_tex(small.t);
+    const float p[4][3] = {{0, 0, 0}, {(float)fw, 0, 0}, {(float)fw, (float)fh, 0}, {0, (float)fh, 0}}, uv[4][2] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
+    const uint32_t c[4] = {WHITE, WHITE, WHITE, WHITE};
+    const int a = quad_a;
+    quad_a = 256;
+    gfx_quad(p, uv, c);
+    quad_a = a;
+    gfx_flush();
+    glEnable(GL_BLEND);
+    gfx_2d();
+#endif
+}
+
 // (gfx_begin and gfx_over first, as for a frame drawn whole)
 bool gfx_show_kept(void)
 {
@@ -2692,6 +2858,9 @@ void gfx_begin(float r, float g, float b)
 {
     draw_calls = 0;
     over_y = over_x = 0;
+#ifdef __EMSCRIPTEN__
+    wg_frame();
+#endif
     vbo_reap();
 #ifdef __vita__
     glViewport(0, 0, SCREEN_W, SCREEN_H);
@@ -2779,6 +2948,8 @@ void gfx_flush(void)
     glTexCoordPointer(2, GL_FLOAT, 8, q_uv);
     glColorPointer(4, GL_UNSIGNED_BYTE, 4, q_col);
     glDrawArrays(GL_QUADS, 0, quad_count * 4);
+#elif defined(__EMSCRIPTEN__)
+    wg_quads(verts, quad_count);
 #else
     glVertexPointer(3, GL_FLOAT, sizeof(Vtx), &verts[0].x);
     glTexCoordPointer(2, GL_FLOAT, sizeof(Vtx), &verts[0].u);
@@ -2900,7 +3071,6 @@ void gfx_window_size(int * w, int * h)
 
 static float xf_s = 1, xf_ox, xf_oy;
 static float en_dx, en_s = 1;       // gfx_enter: a menu's things coming in (moved and grown about the middle)
-static int quad_a = 256;            // and their alpha, of 256 (gfx_quad's colours times it)
 
 void gfx_enter(float dx, float s, float alpha, bool apply)
 {
@@ -3122,36 +3292,6 @@ void gfx_mesh(Tex * t, const float * xyz, const float * uv, int uv_stride, const
     glVertexPointer(3, GL_FLOAT, 12, xyz);
     glTexCoordPointer(2, GL_FLOAT, uv_stride, uv);
     glColorPointer(4, GL_UNSIGNED_BYTE, 4, col);
-#ifdef __EMSCRIPTEN__
-    // the browser's GL emulation copies separate client arrays for as many vertices as there are indices, not up to
-    // the highest index: a short list over a long vertex array (the soft pass's few hair edges) took the rest from
-    // whatever was drawn before - black and white wedges across the band. Padded out with empty triangles
-    {
-        int top = 0;
-        for (int i = 0; i < n; i++)
-            if (idx[i] > top)
-                top = idx[i];
-        if (n > 0 && top + 1 > n) {
-            static uint16_t * pad;
-            static int pad_cap;
-            int need = (top + 3) / 3 * 3;
-            if (need > pad_cap) {
-                uint16_t * q = realloc(pad, (size_t)need * 2);
-                if (q) {
-                    pad = q;
-                    pad_cap = need;
-                }
-            }
-            if (need <= pad_cap) {
-                memcpy(pad, idx, (size_t)n * 2);
-                for (int i = n; i < need; i++)
-                    pad[i] = (uint16_t)top;     // (top, top, top: nothing drawn)
-                idx = pad;
-                n = need;
-            }
-        }
-    }
-#endif
     glDrawElements(GL_TRIANGLES, n, GL_UNSIGNED_SHORT, idx);
 #ifndef __vita__
     copy_count(idx, n, 12 + uv_stride + 4, true);

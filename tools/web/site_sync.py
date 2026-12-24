@@ -28,6 +28,8 @@ from update_page import matching, replace_group  # noqa: E402
 
 EXTRA = ["calib.ogg"]           # (Calibrate audio's clicks: the browser's calibration played silence)
 SKIP_DISC = {"band3d", "songsrc"}
+# the game itself, with and without vectors: ghvita.js (tools/web/pick.js) asks for one of them. The workflow carries ghvita.js and ghvita.wasm by name
+GAME = ["ghvita_simd.js", "ghvita_simd.wasm", "ghvita_plain.js", "ghvita_plain.wasm"]
 OLD_ROUTE = '(n.indexOf("/venue3d/")>=0||n.indexOf("/disc/ui/")>=0)'
 NEW_ROUTE = '(n.indexOf("/assets/disc/")>=0||n.indexOf("/assets/calib.ogg")>=0)'
 
@@ -186,6 +188,13 @@ def main(argv=None):
     for p in band + venue:
         shutil.move(os.path.join(tmp, p["u"]), os.path.join(site, p["u"]))
     shutil.rmtree(tmp, ignore_errors=True)
+    build = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "build-web")
+    game = [n for n in GAME if os.path.exists(os.path.join(build, n))]
+    if game and len(game) != len(GAME):
+        raise SystemExit("half of the game's versions: " + ", ".join(game))
+    for n in game:
+        shutil.copyfile(os.path.join(build, n), os.path.join(site, n))
+    print("the game: " + (", ".join(game) if game else "as the workflow left it"))
     leftover = [n for n in named if not os.path.exists(os.path.join(site, n))]
     if leftover:
         raise SystemExit("the page names packs that aren't there: %s" % leftover[:5])

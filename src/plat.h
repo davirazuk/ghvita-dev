@@ -4,6 +4,12 @@
 #include <stdbool.h>
 #include <stdlib.h>
 
+// A phone (or -DGHV_GLES on the desktop, to test the same path): OpenGL ES 1.1 and a phone's budget. Said here, for every file: it was only
+// said in gfx.c and plat_sdl.c, so the game itself never knew and gave phones what a PC gets (a crowd of 1024, every effect, the PC's shadows)
+#if defined(__ANDROID__) || defined(GHV_GLES)
+#define GHV_ES 1
+#endif
+
 // The tests' switches (GHV_...) are asked for all over, every frame: each place looks its own up once and keeps the answer (it was 270 searches
 // through the whole environment a frame, a sixth of the main thread's own work). Nothing sets one while the game runs
 #ifndef __vita__
@@ -102,9 +108,11 @@ const char * plat_seat_name(int seat);      // what it is ("the keyboard", a con
 bool plat_pad_last(void);                   // a controller (not the keyboard) was the last thing pressed
 bool plat_poll_player(int p, Pad * pad);    // player p's pad this frame (p >= 1; false: none)
 void plat_swap(void);
+bool plat_web_rested(void);          // the browser: it's had its thread back since this was last asked
 // where the 960x544 picture sits in the window (pixels, from the bottom left), and the window's size (not the Vita's)
 void plat_view(int * x, int * y, int * w, int * h, int * full_w, int * full_h);
 float plat_render_scale(void);     // the picture drawn this much smaller than plat_view's and stretched at the swap (1: as it is)
+void plat_render_auto(int percent);  // no bigger than this % of the window for now, whatever the setting (a PC behind its frames)
 void plat_render_whole(bool on);    // (that's been done: the rest of this frame is drawn at plat_view's own size)
 // a phone held upright: the screen under the picture, in the game's units (960 across); 0 otherwise. A finger there
 // comes in with y past SCREEN_H

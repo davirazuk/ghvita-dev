@@ -3027,7 +3027,7 @@ static void upper_life(float (*M)[12], int nbones, const bool * still, const flo
 
 // Posing four vertices at a time (NEON on the Vita, where one at a time was the band's whole cost): GCC's and clang's own
 // vectors, so the PC runs and tests the same code (GHV_NOSIMD: one at a time, as before)
-#if (defined(__GNUC__) || defined(__clang__)) && !defined(__EMSCRIPTEN__)
+#if (defined(__GNUC__) || defined(__clang__)) && (!defined(__EMSCRIPTEN__) || defined(__wasm_simd128__))
 #define POSE_SIMD 1
 typedef float V4 __attribute__((vector_size(16)));
 typedef float V4u __attribute__((vector_size(16), aligned(4), may_alias));
@@ -9835,8 +9835,22 @@ void band3d_draw(Band3D * m, const Band3DDraw * d)
         __atomic_store_n(&jobs[m->job].state, 0, __ATOMIC_RELEASE);
     }
     ((Band3DDraw *)d)->stamp = plat_now_us() / 1e6;
-#if defined(__EMSCRIPTEN__) || defined(GHV_POSE_MAIN)
-    // the browser has no worker threads: posed here, each frame (GHV_POSE_MAIN: a PC test build posing the same way)
+#ifdef __EMSCRIPTEN__
+    // the browser has no worker threads: posed here. In turns where frames run long (pose_stride), one out of the picture every fourth frame, and in the big
+    // screen's own view of them as they are already (all four, every frame, twice with a big screen, was most of what a frame cost there)
+    {
+        static unsigned nth;
+        if (!m->posed)
+            m->turn = nth++;
+        const unsigned every = (unsigned)pose_stride * (m->outside && band3d_cull ? 4 : 1);
+        if (!m->posed || (!reuse_pose && ++m->turn % every == 0)) {
+            pose_model(m, d, m->front, &scratch_main);
+            m->posed = true;
+            m->st_dirty = true;
+        }
+    }
+#elif defined(GHV_POSE_MAIN)
+    // (a PC test build: here, each frame)
     pose_model(m, d, m->front, &scratch_main);
     m->posed = true;
     m->st_dirty = true;

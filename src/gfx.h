@@ -104,6 +104,9 @@ void gfx_menu_cut(void);                // the next one's coming: the last kept 
 void gfx_menu_over(float a);            // and laid over this one, a of it
 bool gfx_keep(void);                    // the screen as drawn so far, kept (a PC), and put back in a later frame
 bool gfx_show_kept(void);
+bool gfx_small(int lines);              // a phone's or a browser's stage from here on this many lines high, in a picture of its own
+void gfx_small_done(void);              // laid over the screen; what follows at the screen's own size
+
 // Graphics' 75% or 50%: what's drawn so far stretched over the window, and the rest of the frame at the window's own size (from_kept: gfx_keep's picture
 // goes under it). gfx_sharp_fits: whether the card has the time - have, a frame's (ms); stage, what's drawn small either way - by its own clock, where
 // gfx_clock's 1 is the part it's about

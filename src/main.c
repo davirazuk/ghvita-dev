@@ -13898,7 +13898,8 @@ int main(void)
     for (;;) {
 #ifdef __EMSCRIPTEN__
         STEP("loop_top");
-        emscripten_sleep(1);   // give the browser back its main thread every frame
+        if (!plat_web_rested())
+            emscripten_sleep(1);        // (the browser gets its thread back every time round: at the frame's end, or here)
         STEP("loop_woke");
 #endif
         if (!plat_poll(&pad))

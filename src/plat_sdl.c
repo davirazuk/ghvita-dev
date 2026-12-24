@@ -32,7 +32,8 @@
 #if defined(__ANDROID__) || defined(GHV_GLES)
 // a phone (or GHV_GLES on the desktop, to test the same path): OpenGL ES 1.1, the screen whatever shape it is, fingers
 #include <GLES/gl.h>
-#define GHV_ES 1
+#elif defined(__EMSCRIPTEN__)
+#include "gl_web.h"
 #else
 #include <GL/gl.h>
 #endif
@@ -1498,7 +1499,12 @@ void plat_init(void)
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 1);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 1);
-#elif !defined(__EMSCRIPTEN__)
+#elif defined(__EMSCRIPTEN__)
+    // (WebGL 2, and the first where a browser hasn't got it)
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
+#else
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 2);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 1);
 #endif
@@ -1597,7 +1603,27 @@ void plat_init(void)
     });
     plat_log("page: the picture %dx%d", ww, wh);
 #endif
+#ifdef __EMSCRIPTEN__
+    // (a laptop with two graphics cards: the quick one, where the browser lets a page ask)
+    EM_ASM({
+        var c = Module['canvas'] || document.getElementById('canvas');
+        if (c && !c.__ghAsk) {
+            var ask = c.__ghAsk = c.getContext;
+            c.getContext = function (kind, how) {
+                how = how || {};
+                how.powerPreference = 'high-performance';
+                return ask.call(c, kind, how);
+            };
+        }
+    });
+#endif
     context = SDL_GL_CreateContext(window);
+#ifdef __EMSCRIPTEN__
+    if (!context) {
+        SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 2);
+        context = SDL_GL_CreateContext(window);
+    }
+#endif
 #ifndef __EMSCRIPTEN__
     if (!context && msaa) {
         plat_log("no anti-aliased context (%s): a plain one", SDL_GetError());
@@ -2266,17 +2292,83 @@ bool plat_poll(Pad * pad)
 
 static void frame_passed(void);
 
-static bool half_rate;
-static double half_t;                   // when the last frame was drawn
-
 static double now_ms(void)
 {
     return SDL_GetPerformanceCounter() * 1000.0 / SDL_GetPerformanceFrequency();
 }
 
+static bool half_rate;
+static double half_t;                   // when the last frame was drawn
+
+#ifdef __EMSCRIPTEN__
+// The browser shows a picture at each refresh of the screen, and says when. The frame's end waited on timers: SDL's swap (0 ms), the frame cap and the
+// main loop's own (1 ms), and a browser makes any timer set from another at least 4 ms long. Up to 12 of a frame's 16.7 ms went on waiting, on every device,
+// and what was drawn came between two refreshes as often as on one. One wait a frame, on the refresh itself; a page nobody's looking at has none, so a
+// quarter of a second then (its downloads go on)
+EM_ASYNC_JS(int, web_refresh, (int late), {
+    return await new Promise(function (go) {
+        if (late) {
+            var c = Module.__ghSoon;
+            if (!c) {
+                c = Module.__ghSoon = new MessageChannel();
+                c.port1.onmessage = function () {
+                    var f = c.go;
+                    c.go = null;
+                    if (f)
+                        f(1);
+                };
+            }
+            c.go = go;
+            c.port2.postMessage(0);
+            return;
+        }
+        var t = setTimeout(end, 250), said = false;
+        function end() {
+            if (said)
+                return;
+            said = true;
+            clearTimeout(t);
+            go(1);
+        }
+        requestAnimationFrame(end);
+    });
+});
+static bool web_rested;                 // (the browser's had its thread back since the main loop last asked)
+static double web_due;
+
+bool plat_web_rested(void)
+{
+    const bool r = web_rested;
+    web_rested = false;
+    return r;
+}
+
+// till the refresh nearest to when the next frame's due (a screen of 144 a second shows more than are drawn)
+static void web_pace(double every)
+{
+    // (late already: on with the next at once, the browser gets this one up when it can. Held for the next refresh, 17 ms of work came out 30 a second)
+    if (web_due > 0 && now_ms() > web_due + 1.5)
+        web_refresh(1);
+    else
+        do
+            web_refresh(0);
+        while (now_ms() < web_due - 3);
+    web_rested = true;
+    web_due += every;
+    if (web_due < now_ms() || web_due > now_ms() + 2 * every)
+        web_due = now_ms() + every;
+}
+#endif
+
+
 // wait till ms after the last drawn frame
 static void wait_until(double ms)
 {
+#ifdef __EMSCRIPTEN__
+    web_due = half_t + ms;
+    web_pace(ms);
+    return;
+#endif
     double left = half_t + ms - now_ms();
     if (left > 0 && left < 50)
         SDL_Delay((Uint32)left);
@@ -2301,8 +2393,13 @@ void plat_skip_frame(void)
     // a shot asked for now waits for the next frame drawn
     if (half_rate && !fixed_clock)
         wait_until(1000.0 / 60);
+#ifdef __EMSCRIPTEN__
+    else
+        web_pace(1000.0 / 60);
+#else
     else if (!fixed_clock)
         SDL_Delay(16);
+#endif
     frame_passed();
 }
 
@@ -2311,6 +2408,12 @@ void plat_skip_frame(void)
 // user: "i want this running on pentiums"). A PC's landscape window only. (In a song the stretch comes as the stage is
 // done, and the highway and the HUD go over it at the window's own size, on a card that has the time: gfx_sharp)
 static bool stretched;
+static int auto_scale = 100;
+void plat_render_auto(int percent)      // (a PC whose graphics are behind: no bigger than this, whatever the setting)
+{
+    auto_scale = percent;
+}
+
 float plat_render_scale(void)
 {
 #if defined(GHV_ES) || defined(__EMSCRIPTEN__)
@@ -2319,7 +2422,7 @@ float plat_render_scale(void)
     static int env = -2;
     if (env == -2)
         env = getenv("GHV_RSCALE") ? atoi(getenv("GHV_RSCALE")) : -1;     // tests: a scale in %
-    int pc = env > 0 ? env : cfg.render_scale;
+    int pc = env > 0 ? env : cfg.render_scale < auto_scale ? cfg.render_scale : auto_scale;
     if (pc >= 100 || pc < 25 || win_h > win_w || stretched)
         return 1;
     return pc / 100.0f;
@@ -2416,6 +2519,10 @@ float plat_frame_busy(void)
 static void swap_and_wait(void);
 void plat_swap(void)
 {
+#ifdef __EMSCRIPTEN__
+    audio_pump();
+    dl_pump();                  // the song search and its downloads, where there are no worker threads
+#endif
     const double now = now_ms();
     frame_work = frame_from > 0 ? now - frame_from : 0;
     swap_and_wait();
@@ -2426,8 +2533,6 @@ static void swap_and_wait(void)
 {
 #ifdef __EMSCRIPTEN__
     EM_ASM({ window.__ghFrames = (window.__ghFrames||0) + 1; });
-    audio_pump();
-    dl_pump();                  // the song search and its downloads, where there are no worker threads
 #endif
     upscale_frame();
     stretched = false;
@@ -2452,7 +2557,9 @@ static void swap_and_wait(void)
         if (next > now)
             SDL_Delay((Uint32)(next - now));
     }
+#ifndef __EMSCRIPTEN__
     SDL_GL_SwapWindow(window);
+#endif
     frame_passed();
     // A frame cap of our own, whatever the panel does. Vsync alone follows the display: on a 165 or 240 Hz laptop
     // panel the Vita's 60 fps game was drawn as fast as the screen refreshed, and the CPU and GPU of a menu or a
@@ -2463,6 +2570,12 @@ static void swap_and_wait(void)
     if (env_cap == -1)
         env_cap = getenv("GHV_FPS") ? atoi(getenv("GHV_FPS")) + 1 : 0;      // +1: 0 would mean "no override"
     int cap = env_cap ? env_cap - 1 : cfg.frame_rate == 30 ? 60 : cfg.fps_cap;       // (30: every other one of 60 left undrawn)
+#ifdef __EMSCRIPTEN__
+    // (the browser puts the picture up itself, at the refresh)
+    if (!web_rested || !half_rate)
+        web_pace(cap > 0 ? 1000.0 / cap : 1);
+    return;
+#endif
     if (cap > 0 && !fixed_clock) {
         // paced from the moment this frame's swap came back: the interval is the cap's, so a vsync already waiting
         // another 16 ms is not waited on again (a 60 Hz panel showed 30 fps that way)

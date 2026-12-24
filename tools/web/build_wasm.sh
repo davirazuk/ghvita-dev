@@ -64,17 +64,30 @@ fi
 CF="-O2 $OPUSF -I$ROOT/src -I$ROOT/src/ext/include -I$ROOT/tools/web -I$INC $PORTS -DGHV_BUILD=$BUILD -Wno-everything"
 # the ports build once, on their own, before the parallel compile
 emcc $CF -c "$ROOT/src/plat_sdl.c" -o "$OBJ/plat_sdl.o"
-pids=()
-for f in $SRCS tools/web/net_web.c tools/web/web_zip.c tools/web/stubs.c; do
-    emcc $CF -c "$ROOT/$f" -o "$OBJ/$(basename "$f" .c).o" & pids+=($!)
-    if (( ${#pids[@]} >= $(nproc) )); then wait "${pids[0]}"; pids=("${pids[@]:1}"); fi
-done
-for p in "${pids[@]}"; do wait "$p"; done
 LIBS=""
 [ -n "$OPUSF" ] && LIBS="$OPUS_LIB"
-emcc "$OBJ"/*.o $LIBS -o "$OUT/ghvita.js" $PORTS -O2 \
-    -sLEGACY_GL_EMULATION=1 -sGL_UNSAFE_OPTS=0 -sASYNCIFY=1 -sASYNCIFY_STACK_SIZE=262144 -sFETCH=1 \
+# Two of them: one that works four numbers at a time (WebAssembly's vectors, in every browser since the spring of 2023), and one for a browser older
+# than that. The page asks for ghvita.js, as ever: a few lines that see which this browser can have (tools/web/pick.js)
+build_one() {           # name, compiler flags
+    local name=$1 cf="$CF $2" o="$OBJ/$1" pids=() f p
+    mkdir -p "$o"
+    rm -f "$o"/*.o
+    for f in $SRCS src/plat_sdl.c tools/web/net_web.c tools/web/web_zip.c tools/web/stubs.c tools/web/gl_web.c; do
+        # (the band's posing as every other device compiles it: android/app/jni/CMakeLists.txt)
+        local more=""; case "$f" in src/band3d.c|src/aec.c) more="-O3 -ffast-math";; esac
+        emcc $cf $more -c "$ROOT/$f" -o "$o/$(basename "$f" .c).o" & pids+=($!)
+        if (( ${#pids[@]} >= $(nproc) )); then wait "${pids[0]}"; pids=("${pids[@]:1}"); fi
+    done
+    for p in "${pids[@]}"; do wait "$p"; done
+    emcc "$o"/*.o $LIBS -o "$OUT/$name.js" $PORTS -O2 $2 \
+    -sMIN_WEBGL_VERSION=1 -sMAX_WEBGL_VERSION=2 -sGL_TRACK_ERRORS=0 -sASYNCIFY=1 -sASYNCIFY_STACK_SIZE=262144 -sFETCH=1 \
     -sALLOW_MEMORY_GROWTH=1 -sINITIAL_MEMORY=268435456 -sSTACK_SIZE=4194304 \
     -sFORCE_FILESYSTEM=1 -lidbfs.js -sEXPORTED_RUNTIME_METHODS=FS,ENV,UTF8ToString,addRunDependency,removeRunDependency,FS_createPath,FS_createDataFile,FS_createPreloadedFile,FS_unlink \
     -sENVIRONMENT=web -sEXIT_RUNTIME=0
-echo "built $OUT/ghvita.js + ghvita.wasm (build $BUILD)"
+}
+build_one ghvita_simd "-msimd128"
+build_one ghvita_plain ""
+cp "$ROOT/tools/web/pick.js" "$OUT/ghvita.js"
+# (the page's workflow carries ghvita.wasm along by name: the plain one's, for a page whose browser kept an older ghvita.js)
+cp "$OUT/ghvita_plain.wasm" "$OUT/ghvita.wasm"
+echo "built $OUT/ghvita.js, with and without vectors (build $BUILD)"

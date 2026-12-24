@@ -56,6 +56,9 @@ static bool guitar_plugged(void)
 // Vita: the extras let go one by one when frames run long (2 s over 17.5 ms on average): 1 the jumbotron's live
 // picture, 2 World Tour's crowd every other frame, 3 no crowd. Back to 0 each song
 static int vita_lite;
+#ifndef __vita__
+static void lite_keep(void);
+#endif
 
 static bool strum_judged;           // this frame's strum (or hammer-on) played its note already: the judge mustn't again
 // The show's lamps on the room's own walls and floor (venue3d_lamps)
@@ -7177,9 +7180,9 @@ static void draw_crowd3d(double beat)
 #ifdef __vita__
             const int most = jumbo_on ? 60 : vita_lite >= 1 ? 160 : 280;
 #elif defined(GHV_ES) || defined(__EMSCRIPTEN__)
-            const int most = jumbo_on ? 100 : vita_lite >= 1 ? 250 : 600;
+            const int most = jumbo_on ? 100 : vita_lite >= 3 ? 120 : vita_lite >= 1 ? 250 : 600;
 #else
-            const int most = jumbo_on ? 250 : vita_lite >= 2 ? 300 : vita_lite >= 1 ? 600 : BAND3D_CROWD;      // (a small PC short of time: fewer, spread out)
+            const int most = jumbo_on ? 250 : vita_lite >= 3 ? 150 : vita_lite >= 2 ? 300 : vita_lite >= 1 ? 600 : BAND3D_CROWD;      // (a small PC short of time: fewer, spread out)
 #endif
             // (and they jump on the beat as the song gets loud and the crowd's won over: they only played their clips)
             float bounce = (0.35f + 0.65f * G.band_loud) * (mood == 3 ? 1.0f : mood == 2 ? 0.75f : mood == 1 ? 0.4f : 0.1f);
@@ -8601,15 +8604,11 @@ static void freeze_watch(int r, const Band3D * m)
     for (int i = 0; i < 5; i++)
         for (int c = 0; c < 3; c++)
             most = fmaxf(most, fabsf(now[i][c] - w[r].p[i][c]));
-    const bool still = w[r].m == m && most < 0.004f;
-    static int say = -1;
-    if (say < 0)
-        say = getenv("GHV_FREEZELOG") != NULL;
-    if (say)
-        fprintf(stderr, "watch r%d t%.2f moved %.4f still %d for %.2f, %u poses, %.0f px a metre\n", r, G.t, most, still, w[r].still ? G.t - w[r].since : 0, poses, ppm);
+    // (no pose of theirs drawn since the last look, or the ones drawn all alike)
+    const bool still = w[r].m == m && (most < 0.004f || (job >= 0 && poses == w[r].poses));
     if (still && !w[r].still)
         w[r].since = w[r].at, w[r].poses0 = w[r].poses;
-    if (!still && w[r].still && w[r].at - w[r].since > 0.75) {
+    if (!still && w[r].still && w[r].at - w[r].since > (w[r].poses - w[r].poses0 < 3 ? 0.25 : 0.75)) {
         static const char * const role[4] = {"the drummer", "the singer", "the guitarist", "the bassist"};
         char how[160];
         snprintf(how, sizeof(how), "%u poses drawn meanwhile (job %d), part %s, waiting %.2f, performance %s", w[r].poses - w[r].poses0, job, G.band_part[r].on ? "playing" : "silent", G.band_part[r].rest,
@@ -11486,6 +11485,9 @@ void game_restart(void)
 
 void game_stop(void)
 {
+#ifndef __vita__
+    lite_keep();
+#endif
     game_duo_stop();
     if (battle.on && battle.base_speed > 0)
         G.speed = battle.base_speed;
@@ -18924,12 +18926,56 @@ static void draw_jumbotron(void)
     venue3d_feed(jumbo_tex);
 }
 
-// the most extras shed: the Vita down to no crowd (3); elsewhere bloom and the jumbotron's live picture only (2)
-#ifdef __vita__
-#define LITE_MAX 6              // (4: the band posed every other frame; 5: their far bodies; 6: the dark stage, the
-                                // highway alone - "i want you to be SURE it will run 60")
-#else
-#define LITE_MAX 2
+// The extras shed, a step at a time, on every device. 1: the bloom's spread, the jumbotron's live picture, half the crowd; 2: the bloom; 3: the Vita's crowd (elsewhere it
+// thins out), the paper and the fire; 4: the band posed every other frame; 5: their far bodies; 6: the dark stage, the highway alone ("i want you to be SURE it will run
+// 60"). It stopped at 2 everywhere but on the Vita, so an old phone or a slow laptop's browser played on at 25 with all of it. And where it's the graphics that are
+// short, the stage is drawn smaller from the second step on, the highway and the HUD as sharp as ever over it
+#define LITE_MAX 6
+static bool lite_fill;          // (it's the graphics, not the processor, that can't keep up)
+
+#ifndef __vita__
+// Where a device settled in the last song is where the next one begins: each began with everything on, and stuttered its way down again
+static int lite_frames[LITE_MAX + 1];
+static int lite_kept(int set)
+{
+    static int kept = -1;
+    char p[600];
+    snprintf(p, sizeof(p), "%stmp/pace.txt", plat_data_dir());
+    if (kept < 0) {
+        kept = 0;
+        FILE * f = getenv("GHV_FIXED") ? NULL : fopen(p, "r");
+        int v = 0, g = 0;
+        if (f && fscanf(f, "%d %d", &v, &g) >= 1)
+            kept = v < 0 ? 0 : v > LITE_MAX - 1 ? LITE_MAX - 1 : v, lite_fill = g != 0;
+        if (f)
+            fclose(f);
+    }
+    if (set >= 0 && set != kept) {
+        kept = set > LITE_MAX - 1 ? LITE_MAX - 1 : set;
+        snprintf(p, sizeof(p), "%stmp", plat_data_dir());
+        mkdir(p, 0777);
+        snprintf(p, sizeof(p), "%stmp/pace.txt", plat_data_dir());
+        FILE * f = fopen(p, "w");
+        if (f)
+            fprintf(f, "%d %d\n", kept, lite_fill), fclose(f);
+        plat_log("perf: the next song starts at extras level %d", kept);
+    }
+    return kept;
+}
+
+// a song's over, or left: the level most of it was played at
+static void lite_keep(void)
+{
+    int most = 0, all = 0;
+    for (int k = 0; k <= LITE_MAX; k++) {
+        all += lite_frames[k];
+        if (lite_frames[k] > lite_frames[most])
+            most = k;
+    }
+    if (all > 1200)
+        lite_kept(most);
+    memset(lite_frames, 0, sizeof(lite_frames));
+}
 #endif
 
 static void draw_frame(void);
@@ -18959,6 +19005,7 @@ typedef struct {
     int left[LITE_MAX + 1];         // how many times each had to be left
     bool eased;                     // just let go of something: half a second to see what it did, before more
     int was;                        // how many came late in the half second before (one every twelfth frame is five a second, two or three in each)
+    int slow;                       // half seconds in a row with every frame a little long (a browser's, or a PC's with no refresh to wait for: 52 a second, none of them "late")
 } Extras;
 
 static bool extras_quick(const Extras * e, long long sum, int n, int late, long long tgt)
@@ -18971,8 +19018,9 @@ static void extras_judge(Extras * e, long long avg, int n, int late, long long t
     const int both = late + e->was;
     e->eased = false;
     e->was = late;
-    if (avg > tgt * 105 / 100 && (both >= 5 || (late >= 3 && avg > tgt * 138 / 100))) {
-        e->good = e->was = 0;
+    e->slow = avg > tgt * 107 / 100 ? e->slow + 1 : 0;
+    if (avg > tgt * 105 / 100 && (both >= 5 || (late >= 3 && avg > tgt * 138 / 100) || e->slow >= 2)) {
+        e->good = e->was = e->slow = 0;
         if (e->level < most) {
             const int times = ++e->left[e->level];
             e->wait = times >= 3 ? 48 : times == 2 ? 24 : 12;
@@ -19010,7 +19058,7 @@ static int stage_every(void)
     if (getenv("GHV_STAGEEVERY"))
         return atoi(getenv("GHV_STAGEEVERY"));      // tests
     const bool quick = goal >= 140 && !G.view_mode;
-    stage_timed = quick || cfg.render_scale < 100;      // (that: gfx_sharp_fits asks)
+    stage_timed = quick || plat_render_scale() < 0.99f;     // (that: gfx_sharp_fits asks)
     if (!quick)
         return 1;
     const int least = goal / 120 > 1 ? goal / 120 : 2, most = goal / 60, was = every;
@@ -19063,6 +19111,9 @@ static void draw_frame(void)
         static int n, late;
         static Extras ex;
         static bool fresh;              // the song's start: already begun anew
+#ifndef __vita__
+        static double work;             // the processor's part of these frames
+#endif
         int64_t now = plat_now_us();
         static int crawl;               // frames over 120 ms in a row
         static int64_t mem_us;          // (what a crash's log is read for: the memory as the song goes, and the time)
@@ -19092,7 +19143,12 @@ static void draw_frame(void)
                 ex.left[k] = ex.left[k] >= 3 && !strcmp(was, G.venue_zone) ? 2 : 0;
             snprintf(was, sizeof(was), "%s", G.venue_zone);
             fresh = true;
-            vita_lite = 0, sum_us = 0, n = 0, late = 0, crawl = 0, ex.level = ex.good = ex.wait = ex.was = 0, ex.eased = false;
+#ifdef __vita__
+            vita_lite = 0;
+#else
+            vita_lite = lite_kept(-1), work = 0;
+#endif
+            sum_us = 0, n = 0, late = 0, crawl = 0, ex.level = vita_lite, ex.good = ex.wait = ex.was = ex.slow = 0, ex.eased = false;
         }
         else if (last_us && now - last_us < 1000000 && !G.paused) {
             // Frames up to a second count (a gap over one pauses the song: main.c). They counted only under 200 ms, so
@@ -19113,17 +19169,25 @@ static void draw_frame(void)
             sum_us += dt;
             late += dt > tgt * 5 / 4;
             fresh = false;
-#ifdef __EMSCRIPTEN__
-            const int span = 60;        // (the picture's size first: a second to judge it)
-#else
-            const int span = 30;
+            int most = LITE_MAX;
+#ifndef __vita__
+            work += plat_frame_busy() * 1000;
+            lite_frames[vita_lite]++;
 #endif
-            if (++n >= span || (span == 30 && extras_quick(&ex, sum_us, n, late, tgt))) {
+            if (++n >= 30 || extras_quick(&ex, sum_us, n, late, tgt)) {
                 long long avg = sum_us / n;
+#ifndef __vita__
+                // (which of the two is short: a browser's and a phone's graphics work on their own, and the processor waits for them only at the frame's end)
+                if (avg > tgt * 105 / 100)
+                    lite_fill = work / n < avg * 0.7;
+                work = 0;
+                if (avg < tgt * 118 / 100)
+                    most = LITE_MAX - 1;                    // (50 a second with the band there, rather than 60 without)
+#endif
                 static int spare;           // seconds in a row with time to spare (the browser's picture back up)
                 spare = avg < tgt * 80 / 100 && vita_lite == 0 ? spare + 1 : 0;
                 // (the jumbotron out first, then the crowd)
-                if (avg > tgt * 110 / 100 && plat_web_res(-1)) {
+                if (avg > tgt * 110 / 100 && lite_fill && plat_web_res(-1)) {
                     // the browser: fewer pixels first (its picture 1280 -> 960 wide), the look kept; the extras only
                     // once it's at the game's own size
                     sum_us = 0;
@@ -19132,7 +19196,7 @@ static void draw_frame(void)
                     spare = 0;
                 } else {
                     ex.level = vita_lite;
-                    extras_judge(&ex, avg, n, late, tgt, LITE_MAX);
+                    extras_judge(&ex, avg, n, late, tgt, vita_lite > most ? vita_lite : most);
                     if (ex.level != vita_lite)
                         plat_log("perf: frames %lld us on average, %d late, extras %s to level %d; GPU memory free %d MB", avg, late,
                                  ex.level > vita_lite ? "down" : "back up", ex.level, gfx_gpu_free_mb());
@@ -19143,6 +19207,13 @@ static void draw_frame(void)
             }
         }
         last_us = now;
+#ifndef __vita__
+        if (getenv("GHV_LITE"))         // tests: held at a step ("3"; "3f": it's the graphics that are short)
+            vita_lite = atoi(getenv("GHV_LITE")), lite_fill = strchr(getenv("GHV_LITE"), 'f') != NULL;
+#endif
+#if !defined(__vita__) && !defined(GHV_ES) && !defined(__EMSCRIPTEN__)
+        plat_render_auto(!lite_fill || vita_lite < 3 ? 100 : vita_lite == 3 ? 75 : 50);
+#endif
         band3d_quality(vita_lite >= 4 ? 2 : 1, vita_lite >= 5);
         band3d_soft(vita_lite < 1);
     }
@@ -19209,7 +19280,16 @@ static void draw_frame(void)
     if (stage_now) {
         if (stage_timed)
             gfx_clock(0);
+#if defined(GHV_ES) || defined(__EMSCRIPTEN__)
+        // (as many lines as the Vita has, or fewer, whatever the screen: a phone's 1080 are four times the filling)
+        static const short lines[LITE_MAX + 1] = {0, 0, 640, 480, 432, 400, 0};
+        const bool small = lite_fill && lines[vita_lite] && gfx_small(lines[vita_lite]);
         draw_stage();
+        if (small)
+            gfx_small_done();
+#else
+        draw_stage();
+#endif
         since_stage = 0;
         kept = every > 1 && gfx_keep();
         if (every > 1 && !kept)
