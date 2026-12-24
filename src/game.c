@@ -55,6 +55,23 @@ static bool guitar_plugged(void)
 static int vita_lite;
 
 static bool strum_judged;           // this frame's strum (or hammer-on) played its note already: the judge mustn't again
+// The show's lamps on the room's own walls and floor (venue3d_lamps)
+#define ROOM_LAMPS 64
+static LsLamp room_lamp[ROOM_LAMPS];
+static int room_lamps_n;
+static float room_gain = 1;             // this room's exposure (room_expose)
+
+// The band's shadows, theirs and not an oval: their bodies as posed, seen from the lamps behind them, drawn into a picture of the stage's floor and laid on
+// the venue's own floors and steps (venue3d_shade), an arm, a guitar and a mic stand in it (the user: "animations and the guys still dont feel like part of
+// the background and their shadows too"). A PC's: the others keep the oval
+static struct {
+    Tex * shape, * tex;         // their shapes, and those with soft edges
+    bool failed, made, on;
+    ShadeBox box;
+    const Venue3D * of;
+    struct { Band3D * m; float at[3], yaw; double t; } who[4];     // where each was last drawn
+    float back[4];              // how much of the light on each comes from behind them
+} shade;
 // Guitar Hero 3's own (read from GH3.exe): 116 ms early, 100 late, hammer-ons and pull-offs 83 either way. Every window
 // ends late at half the way to the next note, as in GH: a late press on a fast run is that run's next note, not this one
 // (a pedal's or a finger's share on all three: the early side and the hammer-ons were left as they are, whatever the pedal said)
@@ -1063,10 +1080,13 @@ static int venue_pictures(const char * zone)
     return pic_n;
 }
 
+static void room_expose(void);
+static void stage_k_test(void);
 static void pick_venue(const Song * song)
 {
     G.venue = G.venue_lights = G.venue_blur = NULL;
     G.venue3d = NULL;
+    memset(shade.who, 0, sizeof(shade.who)), shade.of = NULL;
     G.cine_shot = -1;
     G.cine_real = -1;
     G.cine_slot = -1000;
@@ -1230,6 +1250,11 @@ static void pick_venue(const Song * song)
             }
             if (!(G.venue3d && ls_load(zone)))
                 ls_load(NULL);          // (none: the game's own lighting)
+            if (G.venue3d) {
+                room_lamps_n = ls_world_lights(room_lamp, ROOM_LAMPS);
+                venue3d_lamps(G.venue3d, room_lamp, ls_ready() && venue3d_disc(G.venue3d) ? room_lamps_n : 0);
+                stage_k_test(), room_expose();
+            }
             if (!(G.venue3d && wtcrowd_load(zone)))
                 wtcrowd_free();         // (none: the game's own crowd)
 #ifndef __vita__
@@ -5116,7 +5141,12 @@ static bool old_lit(void)
 // the key, the shine, how far the room goes down behind a close shot and away from the stage in a wide one, and how much
 // brighter the band is in that
 // the band's light against the place's (theirs over it, their feet's of that; how much of their shadow side's colour is the walls', how much the smoke's)
-static float room_k[4] = {1.25f, 0.85f, 0.7f, 0.6f};
+static float room_k[4] = {1.75f, 0.85f, 0.7f, 0.6f};
+
+// What colour each of the room's lamps is now, and how much of the room's painted light the show's own dim one on everything lets through (rig_k: that at none
+// of it, for a unit of it, and at the most; the lamps' strength; what's left of the flat wash that stood in for all of this; how much deeper the paint's darks)
+static float rig_k[6] = {0.05f, 0.6f, 0.45f, 1.0f, 0.2f, 1.5f};
+static float room_want = 0.13f;         // how light a stage looks, in its show's middle look (room_expose)
 static float stage_k[9] = {0.34f, 0.16f, 0.9f, 2.0f, 1.12f, 0.65f, 80, 112, 0.22f};
 static void stage_k_test(void)
 {
@@ -5124,11 +5154,77 @@ static void stage_k_test(void)
     static bool got;
     if (!got && getenv("GHV_ROOMK"))        // tests: other values
         sscanf(getenv("GHV_ROOMK"), "%f %f %f %f", &room_k[0], &room_k[1], &room_k[2], &room_k[3]);
+    if (!got && getenv("GHV_RIGK"))
+        sscanf(getenv("GHV_RIGK"), "%f %f %f %f %f %f", &rig_k[0], &rig_k[1], &rig_k[2], &rig_k[3], &rig_k[4], &rig_k[5]);
+    if (!got && getenv("GHV_ROOMWANT"))
+        room_want = (float)atof(getenv("GHV_ROOMWANT"));
     if (!got && getenv("GHV_STAGEK"))       // tests: other values
         sscanf(getenv("GHV_STAGEK"), "%f %f %f %f %f %f %f %f %f", &stage_k[0], &stage_k[1], &stage_k[2], &stage_k[3], &stage_k[4], &stage_k[5], &stage_k[6],
                &stage_k[7], &stage_k[8]);
     got = true;
 #endif
+}
+
+static void room_every(const float a[3], float every[3])
+{
+    const float mx = fmaxf(a[0], fmaxf(a[1], a[2])) * rig_k[1], hold = mx > rig_k[2] ? rig_k[2] / mx : 1;
+    for (int c = 0; c < 3; c++)
+        every[c] = rig_k[0] + rig_k[1] * a[c] * hold;
+}
+
+// Each room's exposure, once: how light its own show leaves the stage round the band, all its looks one after another, and what brings the middle one of
+// them to what World Tour's footage has. New York's stage and Tool's hardly showed, goth's was white, by the same numbers
+static void room_expose(void)
+{
+    enum { MANY = 64 };
+    float m[MANY];
+    int n = 0;
+    room_gain = 1;
+    const int amb = ls_ambient_light(LS_ROOM);
+    for (int s = 0; venue3d_lamps_on(G.venue3d) && s < ls_snaps() && n < MANY; s++) {
+        float col[ROOM_LAMPS][3], a[3], every[3];
+        for (int i = 0; i < room_lamps_n; i++) {
+            ls_snap_light(s, room_lamp[i].light, col[i]);
+            for (int c = 0; c < 3; c++)
+                col[i][c] *= rig_k[3];
+        }
+        if (!ls_snap_light(s, amb, a))
+            continue;                   // (one of the crowd's or the cameras' own)
+        room_every(a, every);
+        const float x = venue3d_lamp_mean(G.venue3d, (const float (*)[3])col, every, rig_k[5]);
+        int at = n++;
+        for (; at > 0 && m[at - 1] > x; at--)
+            m[at] = m[at - 1];
+        m[at] = x;
+    }
+    if (!n || m[n / 2] < 0.01f)
+        return;
+    const float g = powf(room_want / m[n / 2], 0.75f);
+    room_gain = g < 0.75f ? 0.75f : g > 2.2f ? 2.2f : g;
+    plat_log("lightshow: %.3f of light off the stage in the middle one of its %d looks (%.3f to %.3f): exposed by %.2f", m[n / 2], n, m[0], m[n - 1], room_gain);
+}
+
+static void room_lamp_light(float amb[3], float lit[3])
+{
+    if (!venue3d_lamps_on(G.venue3d))
+        return;
+    float col[ROOM_LAMPS][3], a[3], every[3];
+    for (int i = 0; i < room_lamps_n; i++) {
+        float pos[3], a0, a1;
+        int type;
+        if (!ls_light(room_lamp[i].light, pos, col[i], &a0, &a1, &type))
+            col[i][0] = col[i][1] = col[i][2] = 0;
+        for (int c = 0; c < 3; c++)
+            col[i][c] *= rig_k[3];
+    }
+    ls_ambient(a);
+    room_every(a, every);
+    for (int c = 0; c < 3; c++) {
+        amb[c] *= rig_k[4], lit[c] = 1, every[c] *= room_gain;
+        for (int i = 0; i < room_lamps_n; i++)
+            col[i][c] *= room_gain;
+    }
+    venue3d_lamp_light(G.venue3d, (const float (*)[3])col, every, rig_k[5]);
 }
 
 // The colour the room's lit in this moment, for the band in it: World Tour's own light show where there is one. The room had
@@ -5145,6 +5241,200 @@ static void room_light(float out[3])
     k = 0.65f * (k > 1 ? 1 : k);
     for (int c = 0; c < 3; c++)
         out[c] = ls_ready() ? 1 - k + k * (mx > 0.001f ? a[c] / mx : 1) : G.stage_col[c];
+}
+
+// Two ways as one, w of the second; unit long
+static void way_mix(const float a[3], const float b[3], float w, float out[3])
+{
+    float l = 0;
+    for (int c = 0; c < 3; c++)
+        out[c] = a[c] * (1 - w) + b[c] * w, l += out[c] * out[c];
+    l = l > 1e-8f ? 1 / sqrtf(l) : 0;
+    for (int c = 0; c < 3; c++)
+        out[c] *= l;
+}
+
+// The band's light is the stage's: World Tour's own lamps where each of them stands. The ones on the crowd's side are their key, the ones behind them rim
+// their edges and light the side the key isn't on, in their own colours, and all of it stays where it hangs whatever the camera does. The key was the
+// camera's (up and to one side of the lens): every cut lit them anew, from the front, wherever the lamps were (the user: "the guys still dont feel like
+// part of the background")
+static void rig_on(int r, Band3DDraw * d, bool stage_lit, float close_up)
+{
+    // where each kind comes from with no lamp to say (and a share of it with one): the key from over the middle of the crowd, so a guitarist at either end
+    // is lit across the body; the second light from behind on the outside
+    static const float front[4][3] = {{-0.30f, 0.62f, 0.72f}, {0.32f, 0.60f, 0.73f}, {-0.44f, 0.56f, 0.70f}, {0.44f, 0.56f, 0.70f}}, top[3] = {0, 0.62f, -0.78f};
+    static struct { LsOn on; float lvl; double t; } was[4];
+    const int out = front[r][0] < 0 ? 2 : 1;            // (which of the two behind them is on the outside)
+    const float side[3] = {out == 2 ? 0.78f : -0.78f, 0.35f, -0.52f};
+    float mk[3];
+    cine_mark(r, mk);
+    mk[1] += 1.3f;
+    LsOn on, * o = &was[r].on;
+    ls_on(r, mk, &on);
+    // followed, not snapped: a snapshot's blend is the show's own, a cut or a seek starts afresh
+    const bool fresh = G.t - was[r].t > 0.5 || G.t < was[r].t;
+    const float k = fresh ? 1 : ease(0.3f);
+    for (size_t i = 0; i < sizeof(on) / sizeof(float); i++)
+        ((float *)o)[i] += (((const float *)&on)[i] - ((float *)o)[i]) * k;
+    was[r].t = G.t;
+    // the ways, the stage's
+    float key[3], sd[3], bk[3], back[3] = {0, 0, 0}, bd[3] = {0, 0, 0}, lb[2];
+    for (int i = 0; i < 2; i++) {
+        const float * c = o->from[1 + i].col;
+        lb[i] = 0.3f * c[0] + 0.59f * c[1] + 0.11f * c[2];
+        for (int q = 0; q < 3; q++)
+            back[q] += c[q], bd[q] += o->from[1 + i].dir[q] * lb[i];
+    }
+    for (int q = 0; q < 3; q++)
+        bd[q] /= fmaxf(lb[0] + lb[1], 1e-4f);
+    way_mix(front[r], o->from[0].dir, 0.55f, key);
+    way_mix(side, o->from[out].dir, 0.5f, sd);
+    way_mix(top, bd, 0.5f, bk);
+    // as the camera sees them. One behind them sees what the back lamps light: those are the key there, and the front ones the rim
+    float ax[3][3], v[3][3];
+    band3d_cam_axes(d, ax[0], ax[1], ax[2]);
+    float s = (key[0] * ax[2][0] + key[1] * ax[2][1] + key[2] * ax[2][2] + 0.35f) / 0.5f;
+    s = s < 0 ? 0 : s > 1 ? 1 : s * s * (3 - 2 * s);
+    float w[3][3];
+    way_mix(bk, key, s, w[0]);
+    way_mix(key, sd, s, w[1]);
+    way_mix(key, bk, s, w[2]);
+    for (int i = 0; i < 3; i++)
+        for (int q = 0; q < 3; q++)
+            v[i][q] = w[i][0] * ax[q][0] + w[i][1] * ax[q][1] + w[i][2] * ax[q][2];
+    memcpy(d->key, v[0], sizeof(d->key)), memcpy(d->side, v[1], sizeof(d->side)), memcpy(d->behind, v[2], sizeof(d->behind));
+    // brighter or darker than this spot usually is (a half stop either way at most), and the lamps' colour a share of the light: a face stays a face
+    // under a purple show
+    float mx = 0, bx = 0, hue[3];
+    for (int q = 0; q < 3; q++)
+        hue[q] = o->amb[q] + o->from[0].col[q] + 0.3f * back[q], mx = fmaxf(mx, hue[q]), bx = fmaxf(bx, back[q]);
+    was[r].lvl = fresh ? mx : was[r].lvl + (mx - was[r].lvl) * ease(0.01f);
+    if (mx > 0.02f) {
+        float rel = sqrtf(mx / fmaxf(was[r].lvl, 0.05f));
+        rel = rel < 0.75f ? 0.75f : rel > 1.25f ? 1.25f : rel;
+        const float sat = (stage_lit ? 0.24f : 0.3f) * (1 - 0.45f * close_up);
+        for (int q = 0; q < 3; q++)
+            d->top[q] *= rel * ((1 - sat) + sat * hue[q] / mx), d->bot[q] *= (0.5f + 0.5f * rel) * (1 + 0.35f * o->low) * ((1 - sat) + sat * hue[q] / mx);
+    }
+    // the edges in the back lamps' own colour, and as strong as they are against the rest
+    const float lf = 0.3f * (hue[0] - 0.3f * back[0]) + 0.59f * (hue[1] - 0.3f * back[1]) + 0.11f * (hue[2] - 0.3f * back[2]), all = lb[0] + lb[1];
+    if (bx > 0.02f && !G.sp_active)
+        for (int q = 0; q < 3; q++)
+            d->rim[q] = 0.25f * d->rim[q] + 0.75f * back[q] / bx;
+    d->rim_k *= 0.6f + 0.8f * all / (all + lf + 0.1f);
+    shade.back[r] = all / (all + lf + 0.1f);
+#ifndef __vita__
+    if (getenv("GHV_RIGLOG"))
+        fprintf(stderr, "rig r%d t%.2f front %.2f %.2f %.2f back %.2f %.2f %.2f lvl %.2f key %.2f %.2f %.2f seen %.2f %.2f %.2f low %.2f rim %.2f\n", r, G.t, hue[0],
+                hue[1], hue[2], back[0], back[1], back[2], was[r].lvl, key[0], key[1], key[2], d->key[0], d->key[1], d->key[2], o->low, d->rim_k);
+#endif
+}
+
+static void shade_note(int r, Band3D * m, const Band3DDraw * d)
+{
+    if (!fx_cam_ok)
+        return;
+    shade.who[r].m = m, shade.who[r].yaw = d->yaw, shade.who[r].t = G.t;
+    for (int c = 0; c < 3; c++)
+        shade.who[r].at[c] = d->pos[c] - fx_cam.pos[c];
+}
+
+static void shade_picture(void)
+{
+    shade.on = false;
+#if !defined(__vita__) && !defined(GHV_ES) && !defined(__EMSCRIPTEN__)
+    static int off = -1;
+    if (off < 0)
+        off = getenv("GHV_NOSHADE") != NULL;        // tests: the ovals, as before
+    if (!venue3d_disc(G.venue3d) || shade.failed || off || vita_lite > 1) {
+        venue3d_shade(G.venue3d, NULL, NULL);
+        return;
+    }
+    if (shade.of != G.venue3d) {
+        // the lamp: World Tour's own back light of this room, never so low that a shadow's longer than its body, a little to one side always
+        ShadeBox * b = &shade.box;
+        float u[3];
+        if (!ls_behind(u))
+            u[0] = 0.3f, u[1] = 0.8f, u[2] = -0.45f;
+        float wx = u[0] / fmaxf(u[1], 0.2f), wz = u[2] / fmaxf(u[1], 0.2f);
+        if (fabsf(wx) < 0.3f)
+            wx = wx < 0 ? -0.3f : 0.3f;
+        const float l = sqrtf(wx * wx + wz * wz), want = l < 0.5f ? 0.5f : l > 0.75f ? 0.75f : l;
+        b->way[0] = wx * want / l, b->way[1] = wz * want / l;
+        // the piece of floor: round their marks, and where the light throws them (2.3 m of them)
+        float x0 = 1e9f, x1 = -1e9f, z0 = 1e9f, z1 = -1e9f;
+        b->y = 1e9f;
+        for (int r = 0; r < 4; r++) {
+            float mk[3];
+            cine_mark(r, mk);
+            x0 = fminf(x0, mk[0]), x1 = fmaxf(x1, mk[0]), z0 = fminf(z0, mk[2]), z1 = fmaxf(z1, mk[2]), b->y = fminf(b->y, mk[1]);
+        }
+        const float m = 1.7f, tx = -2.3f * b->way[0], tz = -2.3f * b->way[1];
+        b->x0 = x0 - m + fminf(tx, 0), b->z0 = z0 - m + fminf(tz, 0);
+        b->w = x1 + m + fmaxf(tx, 0) - b->x0, b->d = z1 + m + fmaxf(tz, 0) - b->z0;
+        shade.made = venue3d_shade_make(G.venue3d, b);
+        shade.of = G.venue3d;
+#ifndef __vita__
+        if (getenv("GHV_SHADELOG"))
+            plat_log("shade: %.1f x %.1f m from %.1f %.1f, thrown %.2f %.2f a metre", b->w, b->d, b->x0, b->z0, -b->way[0], -b->way[1]);
+#endif
+    }
+    if (!shade.made)
+        return;
+    if (!shade.tex) {
+        int x, y, w, h, fw = 0, fh = 0;
+        plat_view(&x, &y, &w, &h, &fw, &fh);
+        const bool big = fw >= 1024 && fh >= 512;
+        shade.shape = big || (fw >= 512 && fh >= 256) ? gfx_target_new(big ? 1024 : 512, big ? 512 : 256) : NULL;
+        shade.tex = shade.shape ? gfx_target_new(512, 256) : NULL;
+        if (!shade.tex) {
+            tex_free(shade.shape);
+            shade.shape = NULL, shade.failed = true;
+            return;
+        }
+    }
+    if (gfx_target_begin(shade.shape)) {              // (not while the big screen's own picture is being made: last frame's there)
+        gfx_2d();
+        gfx_blend(BLEND_ALPHA);
+        band3d_begin(true);
+        for (int r = 0; r < 4; r++)
+            if (shade.who[r].m && shade.who[r].m == G.band3d[r] && fabs(G.t - shade.who[r].t) < 0.5)
+                band3d_shade(shade.who[r].m, shade.who[r].at, shade.who[r].yaw, &shade.box);
+        band3d_end();
+        gfx_target_end(shade.shape);
+        // soft at its edges: the mean of it five times, 3 cm aside (what a lamp a hand across, up in the truss, leaves of a chest's edge). Here, small: laid on
+        // the floor five times over it was a twentieth of a frame
+        if (gfx_target_begin(shade.tex)) {
+            static const float off[5][2] = {{0, 0}, {-1, -0.35f}, {0.35f, -1}, {1, 0.35f}, {-0.35f, 1}};
+            const Sprite s = {shade.shape, 0, 1, 1, 0, shade.shape->w, shade.shape->h};     // (a target's first row is its bottom)
+            gfx_2d();
+            gfx_blend(BLEND_ADD);
+            for (int i = 0; i < 5; i++)
+                gfx_sprite(&s, off[i][0] * 0.03f / shade.box.w * SCREEN_W, off[i][1] * 0.03f / shade.box.d * SCREEN_H, SCREEN_W, SCREEN_H, RGBA(51, 51, 51, 255));
+            gfx_blend(BLEND_ALPHA);
+            // (its last pixels black: past its edge the floor has them)
+            const uint32_t k = RGBA(0, 0, 0, 255);
+            gfx_rect(0, 0, SCREEN_W, 6, k), gfx_rect(0, SCREEN_H - 6, SCREEN_W, 6, k), gfx_rect(0, 0, 6, SCREEN_H, k), gfx_rect(SCREEN_W - 6, 0, 6, SCREEN_H, k);
+            gfx_target_end(shade.tex);
+        }
+        gfx_2d();
+    }
+    // as deep as the light behind them is strong; what's left in it is the light all round, the show's colour
+    float back = 0, a[3], mx = 0, k[3];
+    for (int r = 0; r < 4; r++)
+        back += shade.back[r] / 4;
+    ls_ambient(a);
+    for (int c = 0; c < 3; c++)
+        mx = fmaxf(mx, a[c]);
+    for (int c = 0; c < 3; c++)
+        k[c] = (0.5f + 0.35f * back) * (1 - (mx > 0.02f ? 0.25f * a[c] / mx : 0));
+#ifndef __vita__
+    if (getenv("GHV_SHADEK"))
+        k[0] = k[1] = k[2] = (float)atof(getenv("GHV_SHADEK"));     // tests
+#endif
+    venue3d_shade(G.venue3d, shade.tex, k);
+    shade.on = true;
+#endif
 }
 
 // A wide shot: the light's on the stage. The room goes down the further it is from the band on the screen, so they're where
@@ -5411,6 +5701,7 @@ static void draw_cine_back(double beat, float pulse)
             }
             for (int i = 0; night && i < 3; i++)
                 amb[i] *= ak, lit[i] = lk;
+            room_lamp_light(amb, lit);
             // a Star Power strike's light thrown over the room
             static const float bolt[3] = {0.30f, 0.42f, 0.75f};
             // and the jets', warm, over everything near them
@@ -5423,6 +5714,7 @@ static void draw_cine_back(double beat, float pulse)
             static const float none[3] = {0, 0, 0};
             venue3d_ambient(none);
         }
+        shade_picture();
         // a close shot: the room behind them out of focus and its lights glowing, as World Tour's lens has it. The
         // venue is drawn at half the screen's size into a picture (fewer pixels than drawing it sharp: cheaper, the
         // Vita too), laid over the screen softened, its bright parts spread a little further
@@ -8393,9 +8685,11 @@ static void draw_band(double beat)
                 d3.spec = night ? 0.55f : 0.35f;
 #ifndef __vita__
                 if (getenv("GHV_ROOMLOG") && ((int)(G.t * 60)) % 30 == 0) {
-                    float li[3], ba[3], mk[3], rc[3], rd[3];
+                    float li[3], ba[3], mk[3];
+                    LsOn on;
                     cine_mark(r, mk), mk[1] += 1.3f;
-                    ls_light_at(mk, rc, rd);
+                    ls_on(r, mk, &on);
+                    const float * rc = on.from[0].col;
                     venue3d_around(G.venue3d, r, li, ba);
                     fprintf(stderr, "room t%.2f r%d light %.2f %.2f %.2f back %.2f %.2f %.2f lamps %.2f %.2f %.2f top %.2f %.2f %.2f wash %.2f close %.2f\n", G.t, r, li[0], li[1], li[2], ba[0], ba[1], ba[2], rc[0], rc[1], rc[2], d3.top[0], d3.top[1], d3.top[2], wash, close_up);
                 }
@@ -8413,72 +8707,9 @@ static void draw_band(double beat)
                     }
                 }
                 d3.rim_k = cfg.light_fx ? 0 : (stage_lit ? stage_k[3] : night ? 1.55f : 0.9f) * (0.65f + 0.6f * on_beat * G.band_loud);
-                // lit by the venue's own rig where they stand: its lamps' colour on them and the key from where
-                // they hang (the footlights below, a spot overhead, the side washes), brighter under a lamp and
-                // darker between, as the room round them is. A fixed studio key whatever the stage did read as a
-                // band pasted on the picture (the user: "they seem like they are just being rendered on a flat
-                // background ... they don't feel like they're part of the venue")
-#ifndef __vita__
-                bool rig_lit = !getenv("GHV_NORIGLIT");
-#else
-                const bool rig_lit = true;
-#endif
-                if (night && rig_lit && ls_ready()) {
-                    static float rig_c[4][3], rig_d[4][3], rig_lvl[4];
-                    static double rig_t[4] = {-1e9, -1e9, -1e9, -1e9};
-                    float mk[3], rc[3], rd[3];
-                    cine_mark(r, mk);
-                    mk[1] += 1.3f;
-                    ls_light_at(mk, rc, rd);
-                    // followed, not snapped: a snapshot's blend is the show's own, a cut or a seek starts afresh
-                    float k = G.t - rig_t[r] > 0.5 || G.t < rig_t[r] ? 1 : ease(0.3f);
-                    rig_t[r] = G.t;
-                    float mx = 0;
-                    for (int c = 0; c < 3; c++) {
-                        rig_c[r][c] += (rc[c] - rig_c[r][c]) * k;
-                        rig_d[r][c] += (rd[c] - rig_d[r][c]) * k;
-                        mx = fmaxf(mx, rig_c[r][c]);
-                    }
-                    rig_lvl[r] = k >= 1 ? mx : rig_lvl[r] + (mx - rig_lvl[r]) * ease(0.01f);
-                    if (mx > 0.02f) {
-                        // brighter or darker than this spot usually is (a half stop either way at most), and the
-                        // lamps' colour a third of the light: a face stays a face under a purple show
-                        float rel = sqrtf(mx / fmaxf(rig_lvl[r], 0.05f));
-                        rel = rel < 0.75f ? 0.75f : rel > 1.25f ? 1.25f : rel;
-                        float sat = (stage_lit ? 0.18f : 0.3f) * (1 - 0.45f * close_up);
-                        for (int c = 0; c < 3; c++) {
-                            float hue = rig_c[r][c] / mx;
-                            d3.top[c] *= rel * ((1 - sat) + sat * hue);
-                            d3.bot[c] *= 0.5f + 0.5f * rel;
-                        }
-                        float rt[3], upv[3], bk[3];
-                        band3d_cam_axes(&d3, rt, upv, bk);
-                        float kc[3] = {rig_d[r][0] * rt[0] + rig_d[r][1] * rt[1] + rig_d[r][2] * rt[2],
-                                       rig_d[r][0] * upv[0] + rig_d[r][1] * upv[1] + rig_d[r][2] * upv[2],
-                                       rig_d[r][0] * bk[0] + rig_d[r][1] * bk[1] + rig_d[r][2] * bk[2]};
-                        if (kc[2] < 0) {
-                            // most of it from behind them: their edges lit in the lamps' colour, the key as it was
-                            float b = fminf(1, -kc[2] * 1.5f);
-                            for (int c = 0; c < 3; c++)
-                                d3.rim[c] = d3.rim[c] * (1 - b) + (rig_c[r][c] / mx) * b;
-                            d3.rim_k *= 1 + 0.4f * b;
-                        } else {
-                            // the key turned toward the lamps, kept in front enough that a face isn't lost
-                            for (int c = 0; c < 3; c++)
-                                d3.key[c] = d3.key[c] * 0.4f + kc[c] * 0.6f;
-                            if (d3.key[2] < 0.35f)
-                                d3.key[2] = 0.35f;
-                            float kl = sqrtf(d3.key[0] * d3.key[0] + d3.key[1] * d3.key[1] + d3.key[2] * d3.key[2]);
-                            for (int c = 0; c < 3; c++)
-                                d3.key[c] /= kl;
-                        }
-#ifndef __vita__
-                        if (getenv("GHV_RIGLOG"))
-                            fprintf(stderr, "rig r%d t%.2f col %.2f %.2f %.2f lvl %.2f rel %.2f key %.2f %.2f %.2f\n", r, G.t,
-                                    rig_c[r][0], rig_c[r][1], rig_c[r][2], rig_lvl[r], rel, d3.key[0], d3.key[1], d3.key[2]);
-#endif
-                    }
-                }
+                // lit by the venue's own rig where they stand
+                if (night)
+                    rig_on(r, &d3, stage_lit, close_up);
                 // And no brighter than the place they're in. All that above was worked out from the show alone, the same white in a dark red corner as under
                 // the rig: they stood out of a close shot twice as bright as the curtain behind them (the user: "they look like they are rendered separately
                 // as they are bright"). What's round them says how much light there is (venue3d_around), and a spot on them is a quarter over it; their shadow
@@ -8493,7 +8724,7 @@ static void draw_band(double beat)
                         lum_r += grey[c] * light[c], mine += grey[c] * d3.top[c];
                     // (small in a wide shot, a little more of it: the eye's to find them)
                     float want = room_k[0] * (1 + 0.3f * (1 - close_up)) * lum_r * room_over / fmaxf(mine, 0.2f);
-                    want = want < 0.42f ? 0.42f : want > 1 ? 1 : want;
+                    want = want < 0.5f ? 0.5f : want > 1 ? 1 : want;
                     down[r] += (want - down[r]) * (fabs(G.t - down_t[r]) > 0.3 ? 1 : ease(0.2f));
                     down_t[r] = G.t;
                     smoke_colour(0, smoke[0]), smoke_colour(1, smoke[1]);
@@ -8664,7 +8895,12 @@ static void draw_band(double beat)
             if (cine && G.venue3d) {
                 // their shadow on the venue's floor under their feet: World Tour's players stand in a soft dark pool,
                 // not pasted over the room (the kit's own is wider)
-                band3d_shadow(m3, &d3, RGBA(3, 2, 8, 190), r ? 0.55f : 1.35f, r ? 0.42f : 0.95f);
+                // (with their real one on the floor, only what the floor under them loses of the light all round)
+                shade_note(r, m3, &d3);
+                if (shade.on)
+                    band3d_shadow(m3, &d3, RGBA(3, 2, 8, 105), r ? 0.42f : 1.2f, r ? 0.32f : 0.85f);
+                else
+                    band3d_shadow(m3, &d3, RGBA(3, 2, 8, 190), r ? 0.55f : 1.35f, r ? 0.42f : 0.95f);
             }
             band3d_end();
             continue;

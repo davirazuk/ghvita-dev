@@ -3,6 +3,7 @@
 #pragma once
 #include <stdbool.h>
 #include <stdint.h>
+#include "lightshow.h"
 #include "gfx.h"
 
 typedef struct Band3D Band3D;
@@ -72,6 +73,8 @@ typedef struct {
     float cam_roll;             // the picture turned about the line of sight (radians: World Tour's tilted shots)
     float top[3], bot[3];       // the light from head to toe, per channel
     float key[3];               // where the key light comes from, as the camera sees it (x right, y up, z to the camera)
+    float side[3], behind[3];   // and the second light's, and the backlight's that rims their edges (as the camera sees them; all 0: opposite the key, and
+                                // from straight behind)
     float fill;                 // how much of the light reaches the unlit side (0 hard .. 1 flat)
     float fillc[3];             // the unlit side's colour, per channel over or under the key's (0 the same)
     float spec;                 // the key light's shine on them, in its own colour (0 none): World Tour's sheen on skin
@@ -128,6 +131,13 @@ void band3d_quads_glow(bool on);  // the quads drawn next are light added on: so
 void band3d_cam_axes(const Band3DDraw * cam, float right[3], float up[3], float back[3]);  // before a member (clear: the depth buffer cleared)
 extern bool band3d_cull;        // set round a song's band3d_draw: a member out of the picture is skipped
 void band3d_draw(Band3D * m, const Band3DDraw * d);
+// The band's own shadows. A picture of a piece of the stage's floor as the lamp behind them sees it: from (x0, z0), w x d metres of it at height y; way:
+// how far aside of itself (x, z) the lamp has whatever's a metre up
+typedef struct {
+    float x0, z0, w, d, y, way[2];
+} ShadeBox;
+// a member's shape as last posed drawn into it (between gfx_target_begin, gfx_2d, band3d_begin and their ends): at, yaw: where they stand on the stage
+void band3d_shade(Band3D * m, const float at[3], float yaw, const ShadeBox * b);
 // their shadow on the floor under their feet as last posed (after band3d_draw; rad x deep metres)
 void band3d_shadow(const Band3D * m, const Band3DDraw * d, uint32_t col, float rad, float deep);
 // a second look at the band in the same frame (the jumbotron's): the pose and its light as the main view asked for them,
@@ -145,8 +155,16 @@ bool band3d_screen(const Band3DDraw * cam, const float p[3], float * x, float * 
 const float * venue3d_mark(const Venue3D * v, int role);        // where a member stands: 0 drummer, 1 singer, 2 guitarist, 3 bassist
 void venue3d_draw(Venue3D * v, const Band3DDraw * cam, const float tint[3]);    // cam->pos: the stage's origin from the camera's target
 bool venue3d_disc(const Venue3D * v);           // from the player's own World Tour disc (graded as World Tour's night)
+bool venue3d_shade_make(Venue3D * v, const ShadeBox * b);        // its floors and steps there, to lay that picture on (once a venue; false: none)
+void venue3d_shade(Venue3D * v, Tex * t, const float k[3]);      // the next venue3d_draw lays t on them, taking this much of the light (NULL: nothing laid)
 bool venue3d_around(const Venue3D * v, int role, float light[3], float back[3]);     // the light on what's round a member's mark, and off it
 bool venue3d_blocked(const Venue3D * v, const float from[3], const float to[3]);   // the venue's in the way between two places
+// the show's lamps on the venue's own walls and floor: where they hang, once it's loaded (n 0: none, its own light as it is); then each frame their
+// colours (x intensity) and the show's light on everything (every: 1 the venue's own light whole)
+void venue3d_lamps(Venue3D * v, const LsLamp * lamps, int n);
+bool venue3d_lamps_on(const Venue3D * v);
+float venue3d_lamp_mean(const Venue3D * v, const float (*col)[3], const float every[3], float deep);   // how light what's round the band would look, 1 a white wall in full light
+void venue3d_lamp_light(Venue3D * v, const float (*col)[3], const float every[3], float deep);     // deep: the painted light's darks, 1 as they are
 float venue3d_floor(const Venue3D * v, float x, float z, float top, float bottom);   // the first thing under a place, -1e9 none
 void venue3d_draw_beams(const Band3DDraw * cam, const float (*pos)[3], const float (*dir)[3], const float (*rad)[3],
                         const float (*col)[3], int n);

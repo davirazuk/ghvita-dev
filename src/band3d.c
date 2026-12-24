@@ -89,6 +89,9 @@ typedef struct {
     int ngrp;
     uint8_t * pgrp;
     bool grp_tried;
+    unsigned vb_all;            // every triangle of theirs in one list (band3d_shade), all of them
+    uint16_t * all;
+    int nall;
 } B3Mesh;
 
 // how much of an arm's correction is on (a share of the whole way) and when it was last worked out: what a pose asks of
@@ -1460,6 +1463,9 @@ static void free_groups(B3Mesh * mesh)
     free(mesh->pgrp);
     free(mesh->uv_all);
     gfx_vbo_free(mesh->vb_uv_all);
+    gfx_vbo_free(mesh->vb_all);
+    free(mesh->all);
+    mesh->vb_all = 0, mesh->all = NULL, mesh->nall = 0;
     mesh->grp = NULL, mesh->pgrp = NULL, mesh->uv_all = NULL;
     mesh->ngrp = 0, mesh->vb_uv_all = 0;
 }
@@ -7746,6 +7752,9 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
         float l2v[3] = {-Lv[0] / ll, 0.35f, -0.35f}, l2 = sqrtf(l2v[0] * l2v[0] + l2v[1] * l2v[1] + l2v[2] * l2v[2]);
         if (fabsf(l2v[0]) < 0.3f)
             l2v[0] = 0.8f, l2 = sqrtf(0.64f + 0.35f * 0.35f * 2);
+        const float own = sqrtf(d->side[0] * d->side[0] + d->side[1] * d->side[1] + d->side[2] * d->side[2]);
+        if (own > 0.1f)
+            memcpy(l2v, d->side, sizeof(l2v)), l2 = own;
         for (int j = 0; j < 3; j++)
             L2[j] = (l2v[0] * CW[0][j] + l2v[1] * CW[1][j] + l2v[2] * CW[2][j]) / l2;
     }
@@ -7753,7 +7762,9 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
     // (an arm pointed at the lens is edge-on all round: the whole limb glowed the show's colour, white-lavender)
     float Bk[3];
     {
-        const float bv[3] = {0, 0.62f, -0.78f};
+        float bv[3] = {0, 0.62f, -0.78f}, own = sqrtf(d->behind[0] * d->behind[0] + d->behind[1] * d->behind[1] + d->behind[2] * d->behind[2]);
+        for (int j = 0; j < 3 && own > 0.1f; j++)
+            bv[j] = d->behind[j] / own;
         for (int j = 0; j < 3; j++)
             Bk[j] = bv[0] * CW[0][j] + bv[1] * CW[1][j] + bv[2] * CW[2][j];
     }
@@ -9391,6 +9402,52 @@ static bool band_groups(B3Mesh * mesh)
     return true;
 }
 
+void band3d_shade(Band3D * m, const float at[3], float yaw, const ShadeBox * b)
+{
+    if (!m || !m->posed)
+        return;
+    B3Mesh * mesh = &m->lod[m->posed_lod[m->front]];
+    if (!mesh->ngrp)
+        return;                         // (not drawn yet)
+    if (!mesh->all) {
+        int n = 0;
+        for (int g = 0; g < mesh->ngrp; g++)
+            n += mesh->grp[g].n + mesh->grp[g].nc;
+        if (!n || !(mesh->all = malloc((size_t)n * 2)))
+            return;
+        for (int g = 0; g < mesh->ngrp; g++) {
+            memcpy(mesh->all + mesh->nall, mesh->grp[g].idx, (size_t)mesh->grp[g].n * 2), mesh->nall += mesh->grp[g].n;
+            memcpy(mesh->all + mesh->nall, mesh->grp[g].cut, (size_t)mesh->grp[g].nc * 2), mesh->nall += mesh->grp[g].nc;
+        }
+        mesh->vb_all = gfx_vbo(mesh->all, (size_t)n * 2, true);
+    }
+    // from the floor up: what's lowest is nearest, and darkest (a shadow's sharp and deep at the feet, and thins away toward the head)
+    static Tex * ramp;
+    if (!ramp) {
+        uint8_t px[32][4];
+        for (int i = 0; i < 32; i++) {
+            const float h = i / 31.0f;
+            px[i][0] = px[i][1] = px[i][2] = (uint8_t)(255 * (1 - 0.5f * h)), px[i][3] = 255;
+        }
+        if (!(ramp = tex_rgba(&px[0][0], 32, 1, 0)))
+            return;
+    }
+    pose_stream(m, mesh->total_v);
+    float cy, sy;
+    turn_sc(yaw, &sy, &cy);
+    const float fx = band_flip() ? -1 : 1;
+    const float W[3][3] = {{cy * fx, 0, sy}, {0, 1, 0}, {sy * fx, 0, -cy}};     // (camera()'s own)
+    const float sx = SCREEN_W / b->w, sz = SCREEN_H / b->d;
+    float mv[16];
+    for (int c = 0; c < 4; c++) {
+        const float x = c < 3 ? W[0][c] : at[0] - b->x0, y = c < 3 ? W[1][c] : at[1] - b->y, z = c < 3 ? W[2][c] : at[2] - b->z0;
+        mv[c * 4] = (x - b->way[0] * y) * sx, mv[c * 4 + 1] = (z - b->way[1] * y) * sz;
+        mv[c * 4 + 2] = y * 0.25f - (c < 3 ? 0 : 0.5f), mv[c * 4 + 3] = c == 3;
+    }
+    const bool vb = m->st_cap > 0;
+    gfx_mesh_shape(mv, ramp, 0, 2.0f, vb ? m->st_xyz[m->st_at] : 0, m->pose[m->front], 0, mesh->vb_all, mesh->all, mesh->nall);
+}
+
 // a soft shadow on the floor under their feet as last posed (rad across, deep front to back, metres), through the
 // model's own camera; behind anything nearer, writing no depth. After band3d_draw
 void band3d_shadow(const Band3D * m, const Band3DDraw * d, uint32_t col, float rad, float deep)
@@ -9550,6 +9607,7 @@ typedef struct {
     uint8_t live;               // it turns, hangs or floats: which of the venue's live[], and one (0: it stands still)
     uint8_t * piece;            // several of them in one part: each corner's (NULL: all of it is `live`)
     uint8_t * light;            // its own light, red green blue (grey where the file has one level)
+    uint8_t * lamp;             // the three of the show's lamps that light each corner most, and how much of each (0..255); NULL: none reaches it
     uint32_t * col;
     uint16_t * idx;
     float lo[3], hi[3];         // its box: a line that misses it misses its triangles
@@ -9575,13 +9633,26 @@ typedef struct {
     bool one_sided;
 } V3Occ;
 
+// The venue's floors the band's shadows fall on (venue3d_shade_make), and the picture of them to lay there
+enum { SHADE_TRIS = 6000 };
+typedef struct {
+    int n;                      // corners, three a triangle
+    float * xyz, * uv;
+    uint16_t * idx;
+    unsigned vb_xyz, vb_uv, vb_idx;
+    Tex * tex;
+    float k[3];
+} ShadeSet;
+
 enum { NEAR_N = 96 };
 struct Venue3D {
+    ShadeSet * shade;
     int nparts;
     V3Part * parts;
     V3Occ * occ;
     int nocc;
     bool occ_built;
+    struct LampSet * rig;       // the show's lamps on its walls and floor (venue3d_lamps; NULL: none)
     float marks[4][3];
     float tint[3];              // what col was last made for
     bool disc;                  // the player's own disc's (its own colours a vertex): World Tour's night grade
@@ -9617,8 +9688,19 @@ void venue3d_free(Venue3D * v)
         free(v->parts[i].amb);
         free(v->parts[i].runs);
         free(v->parts[i].light);
+        free(v->parts[i].lamp);
         free(v->parts[i].col);
         free(v->parts[i].idx);
+    }
+    free(v->rig);
+    if (v->shade) {
+        gfx_vbo_free(v->shade->vb_xyz);
+        gfx_vbo_free(v->shade->vb_uv);
+        gfx_vbo_free(v->shade->vb_idx);
+        free(v->shade->xyz);
+        free(v->shade->uv);
+        free(v->shade->idx);
+        free(v->shade);
     }
     for (int i = 0; i < v->nocc; i++) {
         gfx_vbo_free(v->occ[i].vb_xyz);
@@ -11231,6 +11313,155 @@ static bool venue_fx_uv(V3Part * p)
     return true;
 }
 
+// ---- the show's lamps on the venue itself ----
+// World Tour's rooms are dark but where a lamp reaches: its engine lights a venue's corners by the show's lamps that say so (their "vertexlight"), ten
+// to twenty of them, each a few metres' reach, and what the artists painted into the corners only shows by that light and by the show's dim one on
+// everything. Here the painted light was on in full all the time: every room lit alike from wall to wall, twice to four times as bright as in the
+// footage, with nothing dark for the band to stand out of ("the guys still dont feel like part of the background" - the user).
+// Each corner's three strongest lamps are found once; their colours are all that changes. GHV_NOLAMPS=1: as before
+#define LAMPS 64
+struct LampSet { int n, col[LAMPS][3], every[3], was[LAMPS][3], ewas[3]; float deep; bool on; };
+
+void venue3d_lamps(Venue3D * v, const LsLamp * lamps, int n)
+{
+    if (!v)
+        return;
+    if (!v->rig && !(v->rig = calloc(1, sizeof(*v->rig))))
+        return;
+    v->rig->n = n = n > LAMPS ? LAMPS : n;
+    v->rig->on = false;
+#ifndef __vita__
+    if (getenv("GHV_NOLAMPS"))
+        n = 0;
+#endif
+    v->rig->on = n > 0;
+    long lit = 0, all = 0;
+    for (int i = 0; i < v->nparts; i++) {
+        V3Part * p = &v->parts[i];
+        free(p->lamp);
+        p->lamp = NULL;
+        all += p->vc;
+        if (!n || p->glow || p->fx || p->flicker || !p->vc)
+            continue;
+        float * nm = calloc((size_t)p->vc * 3, sizeof(float));
+        uint8_t * w = calloc((size_t)p->vc, 6);
+        if (!nm || !w) {
+            free(nm), free(w);
+            continue;
+        }
+        for (int t = 0; t < p->tc; t++) {
+            const uint16_t * q = p->idx + t * 3;
+            const float * a = p->xyz + q[0] * 3, * b = p->xyz + q[1] * 3, * c = p->xyz + q[2] * 3;
+            const float e[3] = {b[0] - a[0], b[1] - a[1], b[2] - a[2]}, f[3] = {c[0] - a[0], c[1] - a[1], c[2] - a[2]};
+            float x[3];
+            cross3(e, f, x);
+            for (int k = 0; k < 3; k++)
+                for (int d = 0; d < 3; d++)
+                    nm[q[k] * 3 + d] += x[d];
+        }
+        bool any = false;
+        for (int k = 0; k < p->vc; k++) {
+            const float * P = p->xyz + k * 3;
+            float N[3] = {nm[k * 3], nm[k * 3 + 1], nm[k * 3 + 2]}, best[3] = {0, 0, 0}, much[3] = {0, 0, 0};
+            int who[3] = {0, 0, 0};
+            unit3(N);
+            for (int q = 0; q < n; q++) {
+                const LsLamp * L = &lamps[q];
+                float u[3], g = 1;
+                if (L->type == 3)
+                    for (int c = 0; c < 3; c++)
+                        u[c] = -L->dir[c];
+                else {
+                    for (int c = 0; c < 3; c++)
+                        u[c] = L->pos[c] - P[c];
+                    const float d = unit3(u);
+                    g = d <= L->a0 ? 1 : d >= L->a1 ? 0 : (L->a1 - d) / (L->a1 - L->a0);
+                    if (g > 0 && L->type == 1)          // (a spot: inside its cone, softly out of it)
+                        g *= ls_cone(-dot3(u, L->dir), L->hot, L->field);
+                }
+                if (g <= 0)
+                    continue;
+                g *= 0.3f + 0.7f * fabsf(dot3(u, N));   // (a wall's either side: which way its corners go round isn't told)
+                const float s = g * (0.2f + L->power);
+                for (int j = 0; j < 3; j++)
+                    if (s > best[j]) {
+                        for (int z = 2; z > j; z--)
+                            best[z] = best[z - 1], much[z] = much[z - 1], who[z] = who[z - 1];
+                        best[j] = s, much[j] = g, who[j] = q;
+                        break;
+                    }
+            }
+            for (int j = 0; j < 3; j++) {
+                w[k * 6 + j] = (uint8_t)who[j], w[k * 6 + 3 + j] = (uint8_t)(much[j] * 255);
+                any |= w[k * 6 + 3 + j] > 2;
+            }
+        }
+        free(nm);
+        if (any)
+            p->lamp = w, lit += p->vc;
+        else
+            free(w);
+    }
+    memset(v->rig->was, -1, sizeof(v->rig->was));
+    v->tint[0] = -9;                    // (every corner's colour again)
+    if (n)
+        plat_log("venue3d: %d lamps on its walls and floor: %ld of %ld corners in their reach", n, lit, all);
+}
+
+bool venue3d_lamps_on(const Venue3D * v)
+{
+    return v && v->rig && v->rig->on;
+}
+
+void venue3d_lamp_light(Venue3D * v, const float (*col)[3], const float every[3], float deep)
+{
+    if (!v || !v->rig || !v->rig->on)
+        return;
+    for (int i = 0; i < v->rig->n; i++)
+        for (int c = 0; c < 3; c++)
+            v->rig->col[i][c] = (int)(fminf(4, col[i][c]) * 256);
+    v->rig->deep = deep;
+    for (int c = 0; c < 3; c++)
+        v->rig->every[c] = (int)(every[c] * 256);
+}
+
+float venue3d_lamp_mean(const Venue3D * v, const float (*col)[3], const float every[3], float deep)
+{
+    if (!v || !v->rig)
+        return 0;
+    static const float grey[3] = {0.3f, 0.59f, 0.11f};
+    double sum = 0;
+    int n = 0;
+    for (int r = 0; r < 4; r++)
+        for (int i = 0; i < v->nnear[r]; i++, n++) {
+            const V3Part * p = &v->parts[v->near[r][i].part];
+            const uint8_t * l = p->light + v->near[r][i].corner * 3, * w = p->lamp ? p->lamp + v->near[r][i].corner * 6 : NULL;
+            for (int c = 0; c < 3; c++) {
+                float by = every[c];
+                for (int j = 0; j < 3 && w; j++)
+                    by += col[w[j]][c] * w[3 + j] / 255.0f;
+                by = by > 1 ? 1 + (by - 1) * 0.25f : by;
+                sum += grey[c] * fminf(1, powf(l[c] / 255.0f, deep) * 2 * by) * (p->tex ? p->tex->mean[c] / 255.0f : 0.4f);
+            }
+        }
+    return n ? (float)(sum / n) : 0;
+}
+
+// how far the lamps' light has gone from what the corners were last coloured by, 1 as all the light there is
+static float lamps_moved(const struct LampSet * r)
+{
+    int most = 0;
+    for (int c = 0; c < 3; c++) {
+        const int e = abs(r->every[c] - r->ewas[c]) * 2;
+        most = e > most ? e : most;
+        for (int i = 0; i < r->n; i++) {
+            const int d = abs(r->col[i][c] - r->was[i][c]);
+            most = d > most ? d : most;
+        }
+    }
+    return most / 256.0f;
+}
+
 void venue3d_ambient(const float amb[3])
 {
     memcpy(venue_amb, amb, sizeof(venue_amb));
@@ -11319,6 +11550,74 @@ static void venue_occluders(Venue3D * v)
     plat_log("venue3d: the glow pass's occluders in %d meshes", v->nocc);
 }
 
+bool venue3d_shade_make(Venue3D * v, const ShadeBox * b)
+{
+    if (!v || v->shade)
+        return v && v->shade->n > 0;
+    ShadeSet * s = v->shade = calloc(1, sizeof(*s));
+    if (!s)
+        return false;
+    float lo = 1e9f, hi = -1e9f;
+    for (int r = 0; r < 4; r++)
+        lo = fminf(lo, v->marks[r][1]), hi = fmaxf(hi, v->marks[r][1]);
+    const float un = 1 / sqrtf(1 + b->way[0] * b->way[0] + b->way[1] * b->way[1]), u[3] = {b->way[0] * un, un, b->way[1] * un};
+    for (int pass = 0; pass < 2; pass++) {
+        int n = 0;
+        for (int i = 0; i < v->nparts; i++) {
+            const V3Part * p = &v->parts[i];
+            if (p->live || p->piece || p->glow || p->alpha || p->fx || p->flicker || (p->move && p->xyz0) || p->lo[1] > hi + 0.35f || p->hi[1] < lo - 1.8f)
+                continue;
+            for (int t = 0; t < p->tc && n < SHADE_TRIS; t++) {
+                const float * q[3];
+                float y0 = 1e9f, y1 = -1e9f, x0 = 1e9f, x1 = -1e9f, z0 = 1e9f, z1 = -1e9f, st[3][2];
+                for (int k = 0; k < 3; k++) {
+                    q[k] = p->xyz + p->idx[t * 3 + k] * 3;
+                    st[k][0] = (q[k][0] - b->way[0] * (q[k][1] - b->y) - b->x0) / b->w, st[k][1] = (q[k][2] - b->way[1] * (q[k][1] - b->y) - b->z0) / b->d;
+                    y0 = fminf(y0, q[k][1]), y1 = fmaxf(y1, q[k][1]);
+                    x0 = fminf(x0, st[k][0]), x1 = fmaxf(x1, st[k][0]), z0 = fminf(z0, st[k][1]), z1 = fmaxf(z1, st[k][1]);
+                }
+                if (y1 > hi + 0.35f || y0 < lo - 1.8f || x1 < 0 || x0 > 1 || z1 < 0 || z0 > 1)
+                    continue;
+                // (a floor, a step: up, and toward the lamp)
+                const float e[3] = {q[1][0] - q[0][0], q[1][1] - q[0][1], q[1][2] - q[0][2]}, f[3] = {q[2][0] - q[0][0], q[2][1] - q[0][1], q[2][2] - q[0][2]};
+                float m[3] = {e[1] * f[2] - e[2] * f[1], e[2] * f[0] - e[0] * f[2], e[0] * f[1] - e[1] * f[0]};
+                const float l = sqrtf(m[0] * m[0] + m[1] * m[1] + m[2] * m[2]) * (m[1] < 0 ? -1 : 1);
+                if (fabsf(l) < 1e-7f || m[1] / l < 0.5f || (m[0] * u[0] + m[1] * u[1] + m[2] * u[2]) / l < 0.25f)
+                    continue;
+                for (int k = 0; k < 3 && pass; k++) {
+                    const int at = n * 3 + k;
+                    memcpy(s->xyz + at * 3, q[k], 12);
+                    s->uv[at * 2] = st[k][0], s->uv[at * 2 + 1] = 1 - st[k][1];
+                    s->idx[at] = (uint16_t)at;
+                }
+                n++;
+            }
+        }
+        if (!n)
+            return false;
+        if (!pass) {
+            s->n = n * 3;
+            s->xyz = malloc((size_t)s->n * 12), s->uv = malloc((size_t)s->n * 8), s->idx = malloc((size_t)s->n * 2);
+            if (!s->xyz || !s->uv || !s->idx) {
+                s->n = 0;
+                return false;
+            }
+        }
+    }
+    s->vb_xyz = gfx_vbo(s->xyz, (size_t)s->n * 12, false), s->vb_uv = gfx_vbo(s->uv, (size_t)s->n * 8, false), s->vb_idx = gfx_vbo(s->idx, (size_t)s->n * 2, true);
+    plat_log("venue3d: the band's shadows fall on %d of its triangles", s->n / 3);
+    return true;
+}
+
+void venue3d_shade(Venue3D * v, Tex * t, const float k[3])
+{
+    if (!v || !v->shade)
+        return;
+    v->shade->tex = v->shade->n ? t : NULL;
+    for (int c = 0; c < 3 && t; c++)
+        v->shade->k[c] = fminf(0.95f, k[c]);
+}
+
 void venue3d_draw(Venue3D * v, const Band3DDraw * cam, const float tint[3])
 {
     if (!v)
@@ -11338,6 +11637,11 @@ void venue3d_draw(Venue3D * v, const Band3DDraw * cam, const float tint[3])
     float da = fabsf(venue_amb[0] - amb_was[0]) + fabsf(venue_amb[1] - amb_was[1]) + fabsf(venue_amb[2] - amb_was[2]);
     // (the ambient light: at most ten times a second, every vertex's colour being renewed for it)
     bool amb_due = da > 0.03f && (fabs(venue_t - amb_t) > 0.1 || da > 0.3f);
+    struct LampSet * const rig = v->rig && v->rig->on ? v->rig : NULL;
+    if (rig) {
+        const float moved = lamps_moved(rig);
+        amb_due |= moved > 0.04f && (fabs(venue_t - amb_t) > 0.1 || moved > 0.6f);
+    }
     if (fabsf(tint[0] - v->tint[0]) + fabsf(tint[1] - v->tint[1]) + fabsf(tint[2] - v->tint[2]) > 0.05f || amb_due) {
         amb_t = venue_t;
 #ifndef __vita__
@@ -11356,6 +11660,11 @@ void venue3d_draw(Venue3D * v, const Band3DDraw * cam, const float tint[3])
         int t[3], am[3];
         for (int c = 0; c < 3; c++)
             t[c] = (int)(tint[c] * 256), am[c] = (int)(venue_amb[c] * 255);
+        if (rig) {
+            for (int c = 0; c < 3; c++)
+                t[c] = t[c] * rig->every[c] >> 8;
+            memcpy(rig->was, rig->col, sizeof(rig->was)), memcpy(rig->ewas, rig->every, sizeof(rig->ewas));
+        }
         // the baked light as World Tour's engine takes it: its vertex colours are Neversoft's, 128 = full light and
         // above it brighter (a fifth of every venue's parts go past 128), so the light is doubled. The old curve
         // (x^1.7 * 1.5) left a 128 at 46%: every venue half as bright as World Tour's footage, murky and grey
@@ -11366,6 +11675,8 @@ void venue3d_draw(Venue3D * v, const Band3DDraw * cam, const float tint[3])
         if (getenv("GHV_VCURVE"))
             sscanf(getenv("GHV_VCURVE"), "%f %f", &g, &kk);
 #endif
+        if (rig)
+            g = rig->deep;              // (under the show's lamps its own darks are deeper, as in World Tour's picture)
         if (g != cg || kk != ck) {
             cg = g, ck = kk;
             for (int x = 0; x < 256; x++) {
@@ -11417,6 +11728,20 @@ void venue3d_draw(Venue3D * v, const Band3DDraw * cam, const float tint[3])
                     full = full | full << 8 | full << 16 | al;
                     for (int k = 0; k < p->vc; k++)
                         o[k] = full;
+                }
+            } else if (rig && p->lamp) {
+                // (its own light by the show's on everything and by its lamps')
+                const uint8_t * w = p->lamp;
+                for (int k = 0; k < p->vc; k++, l += 3, w += 6) {
+                    const int * a = rig->col[w[0]], * b = rig->col[w[1]], * d = rig->col[w[2]], m = p->amb ? p->amb[k] : 128;
+                    uint32_t c4 = al;
+                    for (int c = 0; c < 3; c++) {
+                        int by = t[c] + ((a[c] * w[3] + b[c] * w[4] + d[c] * w[5]) >> 8);
+                        by = by > 256 ? 256 + ((by - 256) >> 2) : by;       // (lamps over lamps: past full light a quarter of it, or a stage is one white floor)
+                        const uint32_t x = (uint32_t)(curve[l[c]] * by >> 8) + (uint32_t)(am[c] * m >> 7);
+                        c4 |= (x > 255 ? 255 : x) << (8 * c);
+                    }
+                    o[k] = c4;
                 }
             } else {
                 const uint32_t (*q)[256] = (const uint32_t (*)[256])lut[p->flicker ? 1 : 0];
@@ -11517,7 +11842,22 @@ void venue3d_draw(Venue3D * v, const Band3DDraw * cam, const float tint[3])
         seen[at].i = i, seen[at].key = key;
     }
     enum { P_SOLID, P_CUT, P_SEEN, P_GLOW, P_N };
-    for (int pass = 0; pass < P_N; pass++)
+    for (int pass = 0; pass < P_N; pass++) {
+    if (pass == P_SEEN && v->shade && v->shade->tex && !venue_bloom) {
+        // the band's shadows, over what's solid and under what's seen through
+        const ShadeSet * s = v->shade;
+        if (opaque)
+            gfx_mesh_opaque((opaque = false));
+        if (culling)
+            gfx_mesh_cull((culling = false));
+        gfx_blend(BLEND_SHADE);
+        gfx_mesh_state(false, 0);
+        gfx_mesh_bias(true);
+        gfx_mesh_flat(mv, s->tex, RGBA((int)(s->k[0] * 255), (int)(s->k[1] * 255), (int)(s->k[2] * 255), 255), s->vb_xyz, s->xyz, s->vb_uv, s->uv, s->vb_idx, s->idx, s->n);
+        gfx_mesh_bias(false);
+        gfx_blend(BLEND_ALPHA);
+        in_pass = -1;
+    }
     for (int at = 0; at < (pass == P_SEEN ? nseen : v->nparts); at++) {
         const int i = pass == P_SEEN ? seen[at].i : at;
         const V3Part * p = &v->parts[i];
@@ -11628,6 +11968,7 @@ void venue3d_draw(Venue3D * v, const Band3DDraw * cam, const float tint[3])
             gfx_tex_flip(false);
         if (dark)
             gfx_color_write(true);
+    }
     }
     if (opaque)
         gfx_mesh_opaque(false);

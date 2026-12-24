@@ -9,14 +9,33 @@
 #include "lightshow.h"
 #include "band3d.h"
 #include "plat.h"
+#include "light_groups.inc"
 
 enum { NL = 256, NH = 256, NS = 64, NMS = 16 };
 
 typedef struct {
     uint32_t key;
     int type;                   // 0 point, 1 spot, 2 ambient, 3 dir
+    bool world;                 // World Tour's "vertexlight": it lights the venue's own walls and floor, corner by corner (the others only who stands in it)
+    uint8_t of;                 // what it lights: LS_ROOM, LS_BAND, ... (light_groups.inc)
     float pos[3], dir[3];
 } Light;
+
+// what a lamp of World Tour's lights, by its name's checksum (one the table hasn't: the room)
+static uint8_t group_of(uint32_t key)
+{
+    int lo = 0, hi = (int)(sizeof(light_groups) / sizeof(light_groups[0])) - 1;
+    while (lo <= hi) {
+        const int m = (lo + hi) / 2;
+        if (light_groups[m].key == key)
+            return light_groups[m].of;
+        if (light_groups[m].key < key)
+            lo = m + 1;
+        else
+            hi = m - 1;
+    }
+    return LS_ROOM;
+}
 
 typedef struct {
     uint32_t key;
@@ -27,6 +46,7 @@ typedef struct {
 // one light's or housing's settings in a snapshot
 typedef struct {
     float col[3], inten, a0, a1;
+    float hot, field;           // a spot's cone, whole angles in degrees: full light within the first, none past the second (0: not said)
 } LSet;
 
 typedef struct {
@@ -125,7 +145,7 @@ bool ls_load(const char * zone)
         if (line[0] == 'L' && ls.nl < NL) {
             Light * L = &ls.light[ls.nl];
             if (sscanf(line + 2, "%x %d %d %f %f %f %f %f %f", &key, &a, &b, &v[0], &v[1], &v[2], &v[3], &v[4], &v[5]) == 9) {
-                L->key = key, L->type = a;
+                L->key = key, L->type = a, L->world = b != 0, L->of = group_of(key);
                 for (int k = 0; k < 3; k++)
                     L->pos[k] = v[k] + off[k];
                 memcpy(L->dir, v + 3, 12);
@@ -165,7 +185,8 @@ bool ls_load(const char * zone)
             s->key = key;
             cap_l = cap_h = 0;
         } else if (line[0] == 'l' && s) {
-            if (sscanf(line + 2, "%d %f %f %f %f %f %f", &a, &v[0], &v[1], &v[2], &v[3], &v[4], &v[5]) != 7 || a < 0 || a >= ls.nl)
+            v[6] = v[7] = 0;
+            if (sscanf(line + 2, "%d %f %f %f %f %f %f %f %f", &a, &v[0], &v[1], &v[2], &v[3], &v[4], &v[5], &v[6], &v[7]) < 7 || a < 0 || a >= ls.nl)
                 continue;
             if (s->nl == cap_l) {
                 if (!grow((void **)&s->li, (void **)&s->l, cap_l ? cap_l * 2 : 32, sizeof(short), sizeof(LSet)))
@@ -175,7 +196,7 @@ bool ls_load(const char * zone)
             LSet * o = &s->l[s->nl];
             for (int c = 0; c < 3; c++)
                 o->col[c] = v[c] / 255;
-            o->inten = v[3], o->a0 = v[4], o->a1 = v[5];
+            o->inten = v[3], o->a0 = v[4], o->a1 = v[5], o->hot = v[6], o->field = v[7];
             s->li[s->nl++] = (short)a;
         } else if (line[0] == 'h' && s) {
             if (sscanf(line + 2, "%d %f %f %f %f %f %f %f %f %f %f %f %f %f", &a, &v[0], &v[1], &v[2], &v[3], &v[4], &v[5], &v[6],
@@ -305,6 +326,7 @@ static void blend(double t)
         o->inten = (a->inten + (b->inten - a->inten) * k) * (ls.light[i].type == 2 ? 1 : dark);
         o->a0 = a->a0 + (b->a0 - a->a0) * k;
         o->a1 = a->a1 + (b->a1 - a->a1) * k;
+        o->hot = a->hot + (b->hot - a->hot) * k, o->field = a->field + (b->field - a->field) * k;
     }
     ls.nbeams = 0;
     for (int i = 0; i < ls.nh; i++) {
@@ -348,63 +370,169 @@ int ls_beams(const LsBeam ** out)
     return ls.ok ? ls.nbeams : 0;
 }
 
-void ls_ambient(float out[3])
+// (each venue has one for the room, one for the band and one for the crowd, very different: asked for one it hasn't, the room's)
+int ls_ambient_light(int what)
 {
-    out[0] = out[1] = out[2] = 0;
-    for (int i = 0; ls.ok && i < ls.nl; i++)
-        if (ls.light[i].type == 2 && ls.lon[i]) {
-            for (int c = 0; c < 3; c++)
-                out[c] = ls.lnow[i].col[c] * ls.lnow[i].inten;
-            return;
+    for (int pass = 0; pass < 3; pass++)
+        for (int i = 0; ls.ok && i < ls.nl; i++) {
+            const int of = ls.light[i].of;
+            if (ls.light[i].type == 2 && (pass == 2 || of == (!pass ? what : what > LS_BAND && what < LS_CROWD ? LS_BAND : LS_ROOM)))
+                return i;
         }
+    return -1;
 }
 
-// the rig's light reaching a point (the venue's metres): its point lights and spots by their falloff (full to
-// attenstart, none past attenend; a spot only inside its cone), its directional ones whole. col: their colour x
-// intensity summed; dir: toward where most of it comes from (unit; 0 0 0 when none). The ambient light isn't in it
-void ls_light_at(const float p[3], float col[3], float dir[3])
+void ls_ambient_of(int what, float out[3])
 {
-    col[0] = col[1] = col[2] = 0;
-    float d3[3] = {0, 0, 0};
+    const int i = ls_ambient_light(what);
+    for (int c = 0; c < 3; c++)
+        out[c] = i >= 0 && ls.lon[i] ? ls.lnow[i].col[c] * ls.lnow[i].inten : 0;
+}
+
+void ls_ambient(float out[3])
+{
+    ls_ambient_of(LS_ROOM, out);
+}
+
+// how much of a spot's light there is off its line (cs: the cosine of how far), softly out of its cone; one that doesn't say its cone: a wide one
+float ls_cone(float cs, float hot, float field)
+{
+    float in = 0.87f, out = 0.5f;
+    if (field > 1) {
+        // (half a degree from the full light to none in most: a hard edge a floor's corners can't draw. A fifth of the cone, inside and out)
+        const float f = field * 0.5f * 1.15f, h = fminf(hot * 0.5f, field * 0.5f * 0.75f);
+        in = cosf(h * 0.0174533f), out = cosf(f * 0.0174533f);
+    }
+    const float k = (cs - out) / fmaxf(1e-4f, in - out);
+    return k <= 0 ? 0 : k >= 1 ? 1 : k * k * (3 - 2 * k);
+}
+
+// how much of light i there is at a point (the venue's metres) and the unit way toward it: a point light and a spot by their falloff (full to
+// attenstart, none past attenend; a spot only inside its cone), a directional one whole
+static float light_at(int i, const float p[3], float v[3])
+{
+    const Light * L = &ls.light[i];
+    const LSet * s = &ls.lnow[i];
+    if (!ls.lon[i] || L->type == 2 || s->inten <= 0)
+        return 0;
+    if (L->type == 3) {
+        for (int c = 0; c < 3; c++)
+            v[c] = -L->dir[c];
+        return 1;
+    }
+    for (int c = 0; c < 3; c++)
+        v[c] = L->pos[c] - p[c];
+    const float d = sqrtf(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+    if (d < 1e-3f || d >= s->a1)
+        return 0;
+    for (int c = 0; c < 3; c++)
+        v[c] /= d;
+    const float w = d <= s->a0 ? 1 : (s->a1 - d) / (s->a1 - s->a0);
+    return L->type == 1 ? w * ls_cone(-(v[0] * L->dir[0] + v[1] * L->dir[1] + v[2] * L->dir[2]), s->hot, s->field) : w;
+}
+
+void ls_on(int who, const float p[3], LsOn * o)
+{
+    memset(o, 0, sizeof(*o));
+    ls_ambient_of(LS_DRUMMER + who, o->amb);
+    float lum[3] = {0, 0, 0}, low = 0;
     for (int i = 0; ls.ok && i < ls.nl; i++) {
-        const Light * L = &ls.light[i];
-        const LSet * s = &ls.lnow[i];
-        if (!ls.lon[i] || L->type == 2 || s->inten <= 0)
-            continue;
-        float w, v[3];
-        if (L->type == 3) {
-            w = 1;
-            for (int c = 0; c < 3; c++)
-                v[c] = -L->dir[c];
-        } else {
-            for (int c = 0; c < 3; c++)
-                v[c] = L->pos[c] - p[c];
-            float d = sqrtf(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
-            if (d < 1e-3f)
-                continue;
-            for (int c = 0; c < 3; c++)
-                v[c] /= d;
-            w = d <= s->a0 ? 1 : d >= s->a1 || s->a1 <= s->a0 ? 0 : (s->a1 - d) / (s->a1 - s->a0);
-            if (L->type == 1) {
-                float cs = -(v[0] * L->dir[0] + v[1] * L->dir[1] + v[2] * L->dir[2]);
-                float k = (cs - 0.5f) / 0.37f;
-                k = k < 0 ? 0 : k > 1 ? 1 : k;
-                w *= k * k * (3 - 2 * k);
-            }
-        }
+        const int of = ls.light[i].of;
+        float v[3];
+        if (of != LS_ROOM && of != LS_BAND && of != LS_DRUMMER + who)
+            continue;                   // (somebody else's, the crowd's, a thing's)
+        const float w = light_at(i, p, v);
         if (w <= 0)
             continue;
-        float lum = 0;
-        for (int c = 0; c < 3; c++) {
-            col[c] += s->col[c] * s->inten * w;
-            lum += s->col[c] * s->inten * w;
+        // from the crowd's side of them, or from behind: from the left or from the right (one level with them is some of both)
+        float f = (v[2] + 0.25f) * 2;
+        f = f < 0 ? 0 : f > 1 ? 1 : f;
+        const float part[3] = {f, (1 - f) * (v[0] < 0), (1 - f) * (v[0] >= 0)};
+        const float * c = ls.lnow[i].col, in = ls.lnow[i].inten * w, l = (0.3f * c[0] + 0.59f * c[1] + 0.11f * c[2]) * in;
+        for (int k = 0; k < 3; k++) {
+            lum[k] += l * part[k];
+            for (int q = 0; q < 3; q++)
+                o->from[k].col[q] += c[q] * in * part[k], o->from[k].dir[q] += v[q] * l * part[k];
         }
-        for (int c = 0; c < 3; c++)
-            d3[c] += v[c] * lum;
+        low += v[1] < -0.1f ? l : 0;
     }
-    float l = sqrtf(d3[0] * d3[0] + d3[1] * d3[1] + d3[2] * d3[2]);
+    for (int k = 0; k < 3; k++)
+        for (int q = 0; q < 3 && lum[k] > 0; q++)
+            o->from[k].dir[q] /= lum[k];
+    const float all = lum[0] + lum[1] + lum[2];
+    o->low = all > 0 ? low / all : 0;
+}
+
+// the lamps that light the venue itself, up to max: which of its lights each is (ls_light), where it hangs, which way it points, its kind, how far it
+// reaches (full to a0, none past a1: the middle of what the snapshots set) and how strong it usually is
+static int fcmp(const void * a, const void * b)
+{
+    const float x = *(const float *)a, y = *(const float *)b;
+    return x < y ? -1 : x > y;
+}
+
+int ls_world_lights(LsLamp * out, int max)
+{
+    int n = 0;
+    for (int i = 0; ls.ok && i < ls.nl && n < max; i++) {
+        const Light * L = &ls.light[i];
+        if (!L->world || L->type == 2 || (L->of != LS_ROOM && L->of != LS_THING))
+            continue;
+        float a[5][NS];
+        int k = 0;
+        for (int s = 0; s < ls.ns; s++)
+            for (int q = 0; q < ls.snap[s].nl; q++) {
+                const LSet * o = &ls.snap[s].l[q];
+                if (ls.snap[s].li[q] != i || o->inten <= 0 || k >= NS)
+                    continue;
+                a[3][k] = o->hot, a[4][k] = o->field;
+                a[0][k] = o->a0, a[1][k] = o->a1, a[2][k++] = o->inten * fmaxf(o->col[0], fmaxf(o->col[1], o->col[2]));
+            }
+        if (!k)
+            continue;                   // (never lit)
+        for (int c = 0; c < 5; c++)
+            qsort(a[c], (size_t)k, sizeof(float), fcmp);
+        LsLamp * o = &out[n++];
+        o->light = i, o->type = L->type, o->a0 = a[0][k / 2], o->a1 = a[1][k / 2], o->power = a[2][k / 2], o->hot = a[3][k / 2], o->field = a[4][k / 2];
+        memcpy(o->pos, L->pos, 12), memcpy(o->dir, L->dir, 12);
+    }
+    return n;
+}
+
+// where the light behind the band comes from, all the show's snapshots together: the lamps that point down and at the crowd
+bool ls_behind(float out[3])
+{
+    float d[3] = {0, 0, 0};
+    for (int s = 0; ls.ok && s < ls.ns; s++)
+        for (int q = 0; q < ls.snap[s].nl; q++) {
+            const Light * L = &ls.light[ls.snap[s].li[q]];
+            const LSet * o = &ls.snap[s].l[q];
+            if ((L->type != 1 && L->type != 3) || L->of >= LS_CROWD || L->dir[1] > -0.1f || L->dir[2] < 0.1f)
+                continue;
+            for (int c = 0; c < 3; c++)
+                d[c] -= L->dir[c] * o->inten * fmaxf(o->col[0], fmaxf(o->col[1], o->col[2]));
+        }
+    const float l = sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
     for (int c = 0; c < 3; c++)
-        dir[c] = l > 1e-6f ? d3[c] / l : 0;
+        out[c] = l > 0.01f ? d[c] / l : 0;
+    return l > 0.01f;
+}
+
+int ls_snaps(void)
+{
+    return ls.ok ? ls.ns : 0;
+}
+
+bool ls_snap_light(int s, int light, float col[3])
+{
+    for (int q = 0; s >= 0 && s < ls.ns && q < ls.snap[s].nl; q++)
+        if (ls.snap[s].li[q] == light) {
+            for (int c = 0; c < 3; c++)
+                col[c] = ls.snap[s].l[q].col[c] * ls.snap[s].l[q].inten;
+            return true;
+        }
+    col[0] = col[1] = col[2] = 0;
+    return false;
 }
 
 int ls_light_count(void)

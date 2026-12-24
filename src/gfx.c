@@ -1874,6 +1874,90 @@ Tex * tex_load_paletted(const char * path, int flags)
 #endif
 }
 
+#if !defined(__vita__) && !defined(GHV_ES) && !defined(__EMSCRIPTEN__)
+// A PC's pictures are drawn in a framebuffer of their own size, as anti-aliased as the screen, and put together from there. In the screen's corner and
+// copied out, as before (still so where OpenGL has none), each had the card put the whole anti-aliased screen together first: at 2560 x 1600 a twentieth
+// of a frame a picture, and a song draws two to four of them
+#define TARGET_FB 1
+enum { FB = 0x8D40, FB_READ = 0x8CA8, FB_DRAW = 0x8CA9, FB_RB = 0x8D41, FB_COLOUR = 0x8CE0, FB_DEPTH = 0x8D00, FB_WHOLE = 0x8CD5, FB_SIZES = 6 };
+static struct {
+    int have;                   // 1 there, -1 not, 0 not looked yet
+    GLint samples;
+    void (APIENTRY * gen)(GLsizei, GLuint *);
+    void (APIENTRY * bind)(GLenum, GLuint);
+    void (APIENTRY * del)(GLsizei, const GLuint *);
+    void (APIENTRY * tex)(GLenum, GLenum, GLenum, GLuint, GLint);
+    GLenum (APIENTRY * check)(GLenum);
+    void (APIENTRY * rgen)(GLsizei, GLuint *);
+    void (APIENTRY * rbind)(GLenum, GLuint);
+    void (APIENTRY * rdel)(GLsizei, const GLuint *);
+    void (APIENTRY * rstore)(GLenum, GLsizei, GLenum, GLsizei, GLsizei);
+    void (APIENTRY * rput)(GLenum, GLenum, GLenum, GLuint);
+    void (APIENTRY * blit)(GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLbitfield, GLenum);
+    struct { int w, h; GLuint fb, rb[2]; } of[FB_SIZES];
+    GLuint now;                 // the one being drawn into (0: the screen's corner)
+} fbs;
+
+static GLuint target_fb(Tex * t)
+{
+    if (!fbs.have) {
+        fbs.have = -1;
+        const struct { void ** to; const char * name; } want[] = {
+            {(void **)&fbs.gen, "glGenFramebuffers"}, {(void **)&fbs.bind, "glBindFramebuffer"}, {(void **)&fbs.del, "glDeleteFramebuffers"},
+            {(void **)&fbs.tex, "glFramebufferTexture2D"}, {(void **)&fbs.check, "glCheckFramebufferStatus"}, {(void **)&fbs.rgen, "glGenRenderbuffers"},
+            {(void **)&fbs.rbind, "glBindRenderbuffer"}, {(void **)&fbs.rdel, "glDeleteRenderbuffers"}, {(void **)&fbs.rstore, "glRenderbufferStorageMultisample"},
+            {(void **)&fbs.rput, "glFramebufferRenderbuffer"}, {(void **)&fbs.blit, "glBlitFramebuffer"}};
+        bool all = !getenv("GHV_NOFBO");            // tests: in the corner, as before
+        for (size_t i = 0; i < sizeof(want) / sizeof(want[0]) && all; i++)
+            all = (*want[i].to = plat_gl_proc(want[i].name)) != NULL;
+        if (all) {
+            GLint most = 0;
+            glGetIntegerv(0x80A9, &fbs.samples);    // (GL_SAMPLES: the screen's own)
+            glGetIntegerv(0x8D57, &most);           // (GL_MAX_SAMPLES)
+            fbs.samples = fbs.samples > 4 ? 4 : fbs.samples < 0 ? 0 : fbs.samples;
+            fbs.samples = fbs.samples > most ? most : fbs.samples;
+            fbs.have = 1;
+        }
+    }
+    if (fbs.have < 0)
+        return 0;
+    int at = 0;
+    while (at < FB_SIZES && fbs.of[at].fb && (fbs.of[at].w != t->w || fbs.of[at].h != t->h))
+        at++;
+    if (at == FB_SIZES)
+        return 0;
+    __typeof__(fbs.of[0]) * o = &fbs.of[at];
+    bool ok = true;
+    if (!o->fb) {
+        fbs.gen(1, &o->fb);
+        fbs.rgen(2, o->rb);
+        fbs.bind(FB, o->fb);
+        for (int i = 0; i < 2; i++) {
+            fbs.rbind(FB_RB, o->rb[i]);
+            fbs.rstore(FB_RB, fbs.samples, i ? 0x81A6 : 0x8058, t->w, t->h);        // (GL_DEPTH_COMPONENT24, GL_RGBA8)
+            fbs.rput(FB, i ? FB_DEPTH : FB_COLOUR, FB_RB, o->rb[i]);
+        }
+        fbs.rbind(FB_RB, 0);
+        o->w = t->w, o->h = t->h;
+        ok = fbs.check(FB) == FB_WHOLE;
+    }
+    if (ok && !t->fbo) {
+        fbs.gen(1, &t->fbo);
+        fbs.bind(FB, t->fbo);
+        fbs.tex(FB, FB_COLOUR, GL_TEXTURE_2D, t->id, 0);
+        ok = fbs.check(FB) == FB_WHOLE;
+    }
+    if (!ok) {
+        // (a driver that has them and won't make one: the corner for good)
+        plat_log("gfx: no framebuffer of its own for a %d x %d picture", t->w, t->h);
+        fbs.bind(FB, 0);
+        fbs.have = -1;
+        return 0;
+    }
+    return o->fb;
+}
+#endif
+
 // A picture drawn into has a framebuffer of its own on the Vita, kept for the next time: three at most, the last ones drawn into (each has a
 // depth buffer and the GPU's own memory with it). One that won't be drawn into again lets go of its own
 #ifdef __vita__
@@ -1890,6 +1974,9 @@ void gfx_target_done(Tex * t)
             t->fbo = 0;
             return;
         }
+#elif defined(TARGET_FB)
+    if (t && t->fbo)
+        fbs.del(1, &t->fbo), t->fbo = 0;
 #else
     (void)t;
 #endif
@@ -1918,8 +2005,8 @@ Sprite sprite_whole(Tex * t)
 
 // ------------------------------------------------------------------------------------ drawing into a picture
 // A second camera's view drawn into a texture (World Tour's jumbotron). The Vita draws it into the texture itself
-// (vitaGL's framebuffer objects; its copy from the screen reads the pixels back and stalls the GPU); a PC and a phone
-// draw it in the screen's corner first and copy it in (OpenGL 1.1 and ES 1.1 both have the copy), the frame drawn over
+// (vitaGL's framebuffer objects; its copy from the screen reads the pixels back and stalls the GPU), a PC into a framebuffer of its own (target_fb); a phone, and a
+// PC without them, draw it in the screen's corner first and copy it in (OpenGL 1.1 and ES 1.1 both have the copy), the frame drawn over
 static bool tgt_on;
 static int tgt_w, tgt_h;
 
@@ -2036,6 +2123,10 @@ bool gfx_target_begin(Tex * t)
     if (made)
         glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, t->id, 0);
 #endif
+#ifdef TARGET_FB
+    if ((fbs.now = target_fb(t)))
+        fbs.bind(FB, fbs.now);
+#endif
     tgt_on = true;
     tgt_w = t->w, tgt_h = t->h;
     glDisable(GL_SCISSOR_TEST);
@@ -2051,6 +2142,17 @@ void gfx_target_end(Tex * t)
         return;
     gfx_flush();
     glDisable(GL_SCISSOR_TEST);
+#ifdef TARGET_FB
+    if (fbs.now) {
+        fbs.bind(FB_READ, fbs.now), fbs.bind(FB_DRAW, t->fbo);
+        fbs.blit(0, 0, t->w, t->h, 0, 0, t->w, t->h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+        fbs.bind(FB, 0);
+        fbs.now = 0;
+        current_tex = NULL;
+        tgt_on = false;
+        return;
+    }
+#endif
 #ifdef __vita__
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
     glViewport(0, 0, SCREEN_W, SCREEN_H);
@@ -2515,6 +2617,8 @@ void gfx_blend(int mode)
         glBlendFunc(GL_SRC_ALPHA, GL_ONE);
     else if (mode == BLEND_DOUBLE)
         glBlendFunc(GL_DST_COLOR, GL_ONE);
+    else if (mode == BLEND_SHADE)
+        glBlendFunc(GL_ZERO, GL_ONE_MINUS_SRC_COLOR);
     else
         glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 }
@@ -2727,6 +2831,65 @@ void gfx_mesh_xf(const float mv[16], Tex * t, const float * xyz, const float * u
     glLoadMatrixf(mv);
     gfx_mesh(t, xyz, uv, uv_stride, col, idx, n);
     glLoadIdentity();
+}
+
+void gfx_mesh_bias(bool on)
+{
+    if (on) {
+        glPolygonOffset(-1, -2);
+        glEnable(GL_POLYGON_OFFSET_FILL);
+    } else
+        glDisable(GL_POLYGON_OFFSET_FILL);
+}
+
+// one draw in one colour: its places and its texture's (uv, stride bytes apart), no colour of its own a corner
+static void mesh_plain(const float mv[16], Tex * t, uint32_t c, unsigned xyz_b, const void * xyz, unsigned uv_b, const void * uv, int uv_stride, unsigned idx_b,
+                       const uint16_t * idx, int n)
+{
+    glMatrixMode(GL_MODELVIEW);
+    glLoadMatrixf(mv);
+    glBindTexture(GL_TEXTURE_2D, (t ? t : white)->id);
+    glDisableClientState(GL_COLOR_ARRAY);
+    glColor4f((c & 255) / 255.0f, (c >> 8 & 255) / 255.0f, (c >> 16 & 255) / 255.0f, (c >> 24) / 255.0f);
+    const bool bufs = vbo_ready();
+    if (bufs)
+        vbo_bind(GL_ARRAY_BUFFER, xyz_b);
+    glVertexPointer(3, GL_FLOAT, 12, xyz);
+    if (bufs)
+        vbo_bind(GL_ARRAY_BUFFER, uv_b);
+    glTexCoordPointer(2, GL_FLOAT, uv_stride, uv);
+    if (bufs) {
+        vbo_bind(GL_ARRAY_BUFFER, 0);
+        vbo_bind(GL_ELEMENT_ARRAY_BUFFER, idx_b);
+    }
+    glDrawElements(GL_TRIANGLES, n, GL_UNSIGNED_SHORT, idx_b ? NULL : idx);
+    if (bufs)
+        vbo_bind(GL_ELEMENT_ARRAY_BUFFER, 0);
+    glEnableClientState(GL_COLOR_ARRAY);
+    draw_calls++;
+#ifndef __vita__
+    fl_mesh++;
+#endif
+    current_tex = NULL;
+    glLoadIdentity();
+}
+
+void gfx_mesh_shape(const float mv[16], Tex * ramp, float lo, float hi, unsigned xyz_b, const float * xyz, size_t first, unsigned idx_b, const uint16_t * idx, int n)
+{
+    // (the places are the texture's too, from their second number on: across the ramp by the height, up and down its middle)
+    const float k = 1 / fmaxf(hi - lo, 0.01f), m[16] = {k, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, -lo * k, 0.5f, 0, 1};
+    glMatrixMode(GL_TEXTURE);
+    glLoadMatrixf(m);
+    const char * at = xyz_b ? (const char *)(first * 12) : (const char *)xyz;
+    mesh_plain(mv, ramp, WHITE, xyz_b, at, xyz_b, at + 4, 12, idx_b, idx, n);
+    glMatrixMode(GL_TEXTURE);
+    glLoadIdentity();
+    glMatrixMode(GL_MODELVIEW);
+}
+
+void gfx_mesh_flat(const float mv[16], Tex * t, uint32_t col, unsigned xyz_b, const float * xyz, unsigned uv_b, const float * uv, unsigned idx_b, const uint16_t * idx, int n)
+{
+    mesh_plain(mv, t, col, xyz_b, xyz_b ? NULL : (const void *)xyz, uv_b, uv_b ? NULL : (const void *)uv, 8, idx_b, idx, n);
 }
 
 void gfx_mesh_end(void)

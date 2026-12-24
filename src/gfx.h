@@ -16,14 +16,15 @@ static inline uint32_t fade_alpha(uint32_t c, float a)
 }
 
 enum { TEX_MIPMAP = 1, TEX_REPEAT = 2, TEX_NEAREST = 4, TEX_COMPRESS = 8 };   // COMPRESS: the Vita GPU's DXT (else as RGBA)
-enum { BLEND_ALPHA, BLEND_ADD, BLEND_DOUBLE };   // (DOUBLE: what's there times (1 + what's drawn): white doubles it)
+enum { BLEND_ALPHA, BLEND_ADD, BLEND_DOUBLE, BLEND_SHADE };   // (DOUBLE: what's there times (1 + what's drawn): white doubles it. SHADE: times (1 - what's
+                                                               // drawn): white leaves nothing)
 
 typedef struct {
     unsigned int id;
     int w, h;
     long long bytes;            // its share of graphics memory (gfx_tex_bytes)
     bool flip_v;                // its first row is its bottom (a picture drawn into: sprite_whole turns it up)
-    unsigned int fbo;           // the Vita: what it's drawn into through (gfx_target_begin)
+    unsigned int fbo;           // what it's drawn into through (gfx_target_begin; the Vita, and a PC that has them)
     uint8_t mean[3];            // its colour, all of it together
 } Tex;
 
@@ -68,6 +69,11 @@ void gfx_mesh_state(bool depth_write, float alpha_ref);
 void gfx_mesh_opaque(bool on);                 // what's drawn next covers what's behind it: no cut, no blending
 void gfx_mesh_depth(bool test);
 void gfx_mesh_cull(int which);    // 0 both sides, 1 leave out clockwise faces, 2 anticlockwise
+void gfx_mesh_bias(bool on);        // the meshes drawn next win over what's at their very depth (a shadow on a floor)
+// a mesh's shape and no more, for a shadow: painted by how high each corner is (its own y, lo to hi) from ramp's first pixel to its last
+void gfx_mesh_shape(const float mv[16], Tex * ramp, float lo, float hi, unsigned xyz_b, const float * xyz, size_t first, unsigned idx_b, const uint16_t * idx, int n);
+// a mesh in one colour, all of it (its arrays in buffers, or not: as gfx_mesh_vbo)
+void gfx_mesh_flat(const float mv[16], Tex * t, uint32_t col, unsigned xyz_b, const float * xyz, unsigned uv_b, const float * uv, unsigned idx_b, const uint16_t * idx, int n);
 void gfx_mesh_end(void);
 Tex * tex_load_paletted(const char * path, int flags);   // a 256-colour PNG kept paletted on the Vita (else as tex_load)
 Tex * tex_rgba(const uint8_t * px, int w, int h, int flags);
