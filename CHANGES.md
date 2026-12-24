@@ -2,7 +2,10 @@
 
 Every change to the standalone game and to the port workspace is listed here, newest first.
 
-## 2026-12-24 — Arcade online, and the guitarists' hands
+## 2026-12-24 — Arcade and Tour online, and the guitarists' hands
+- ONLINE has a Tour (MT_CAPS 6): five shows, each on a stage of its own, the songs dealt from the host's library from easy to hard (Song on the lobby's list: another one), everybody's scores added
+  up by the host (`mt_count`, `mp_tour_set`) and the winner told after the fifth. No pedals in it: what a pedal does is one device's, and the other's highway here wouldn't match.
+  `test/online_tour.sh` plays it with two copies and checks the sums; the smoke test runs its first show.
 - A guitarist's pick hand holds a pick (`pick_hold`, band3d.c): the first finger bent, the thumb on its side, the rest folded, a pick between them (four corners added with the strings), the hand turned
   with the forearm through each stroke. Its point is brought onto the strings (`pick_spot`): the captures' hand strummed ten centimetres in front of them.
 - The fret hand's fingers go down with the notes they play and come up off the strings otherwise (`fret_fit`): all four lay at one height.

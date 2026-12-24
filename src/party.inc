@@ -6,6 +6,7 @@ static const struct { const char * name, * how; } party_modes[PM_COUNT] = {
     {"Battle", "Star Power phrases become attacks thrown at the others. Empty their meters to win."},
     {"Co-op", "One band, one score. If one of you runs out of meter, the other carries you."},
     {"Arcade", "The whole band on one highway, no strum: everyone gets the song's best bits. The higher score wins."},
+    {"Tour", "Five shows on five stages, each harder than the last. Your scores add up: the most after the fifth wins."},
 };
 
 const char * party_name(int mode) { return party_modes[mode < 0 || mode >= PM_COUNT ? 0 : mode].name; }

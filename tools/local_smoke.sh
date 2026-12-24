@@ -28,5 +28,8 @@ GHV_HIDDEN=1 SDL_VIDEODRIVER=x11 __NV_PRIME_RENDER_OFFLOAD=1 __GLX_VENDOR_LIBRAR
 ok=1
 for p in "${pids[@]}"; do wait "$p" || ok=0; done
 rm -rf test/data_a test/data_b test/data_c test/data_d
+# (after them: copies on one machine find each other, the two pairs would get mixed up)
+GHV_HIDDEN=1 SDL_VIDEODRIVER=x11 __NV_PRIME_RENDER_OFFLOAD=1 __GLX_VENDOR_LIBRARY_NAME=nvidia \
+    systemd-run --user --scope -q -p MemoryMax=4G timeout 420 bash test/online_tour.sh 1 || ok=0
 [ $ok = 1 ] || { echo "smoke test FAILED"; exit 1; }
 echo "smoke test passed: commit with [release] [smoked]"

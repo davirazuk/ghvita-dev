@@ -23,6 +23,7 @@ enum { MT_LOBBY = 10, MT_PICK, MT_READY, MT_START, MT_STATE, MT_OVER, MT_MODE, M
        // caps 3: the start waits for every device to have loaded the song (a Vita takes longer and came in with the
        // first notes gone - the user: "online doesnt wait for the vita to load"): each says MT_LOADED, then the host's GO
        MT_LOADED = 40, MT_GO = 41, MT_CHAT = 42,
+       MT_TOUR = 43,            // (caps 6) a Tour together: the show, then everyone's points
 
        MT_LIST_REQ = 20, MT_LIST, MT_LIST_END, MT_GET, MT_SONG_BEGIN, MT_FILE_BEGIN, MT_FILE_DATA, MT_FILE_END, MT_SONG_END,
        MT_SONG_FAIL };
@@ -566,6 +567,18 @@ static void forward(int from, int type, const uint8_t * b, int n)
     }
 }
 
+static int tour_show;
+static int32_t tour_tot[MP_PLAYERS];
+
+static void tour_again(void)
+{
+    uint8_t b[1 + sizeof(tour_tot)];
+    b[0] = (uint8_t)tour_show;
+    memcpy(b + 1, tour_tot, sizeof(tour_tot));
+    if (p2p_hosting() && mp_active())
+        bsend(MT_TOUR, b, sizeof(b));
+}
+
 // the host's mode, told again as somebody's build says what it can play (till then it was one that every build can)
 static void mode_again(void)
 {
@@ -573,6 +586,8 @@ static void mode_again(void)
         return;
     uint8_t m = (uint8_t)mp_mode();
     bsend(MT_MODE, &m, 1);
+    if (m == PM_TOUR)
+        tour_again();
 }
 
 static int from_link;            // the link what got() is handling came in on (a host's guests; 0 otherwise)
@@ -725,6 +740,12 @@ static void got(int type, const uint8_t * b, int n)
     case MT_MODE:
         if (n >= 1 && !p2p_hosting())
             M.mode = b[0] < PM_COUNT ? b[0] : 0;
+        break;
+    case MT_TOUR:
+        if (n >= (int)(1 + sizeof(tour_tot)) && !p2p_hosting()) {
+            tour_show = b[0];
+            memcpy(tour_tot, b + 1, sizeof(tour_tot));
+        }
         break;
     case MT_ATTACK:
         if (n >= 1 && M.atk_n < 8)
@@ -1035,7 +1056,7 @@ static void got_more(int li, int type, const uint8_t * b, int n)
 // a guest just in on link li (a second or third): told what the first was told on connecting
 static void greet(int li)
 {
-    uint8_t caps = 5, m = (uint8_t)mp_mode(), b[500];
+    uint8_t caps = 6, m = (uint8_t)mp_mode(), b[500];
     p2p_link_send(li, MT_CAPS, &caps, 1);
     p2p_link_send(li, MT_MODE, &m, 1);
     if (M.key[0])
@@ -1148,7 +1169,7 @@ void mp_poll(void)
         if (st == P2P_CONNECTED) {
             M.my_part = M.my_part < 0 ? 0 : M.my_part;
             M.their_caps = 0;
-            uint8_t caps = 5;           // 1: frames the quick way; 2: more than two players (the roster); 3: the load handshake (4 was seven more modes: gone); 5: Arcade
+            uint8_t caps = 6;           // 1: frames the quick way; 2: more than two players (the roster); 3: the load handshake (4 was seven more modes: gone); 5: Arcade; 6: Tour
 #if !defined(__vita__) && !defined(__EMSCRIPTEN__)
             if (!getenv("GHV_NOCAPS"))      // tests: acting as a build from before MT_CAPS
 #endif
@@ -1515,29 +1536,44 @@ void mp_set_mode(int mode)
 {
     if (!p2p_hosting() && mp_active())
         return;                         // (the host chooses)
-    const int back = mode < M.mode ? 1 : 0;
+    const int step = mode < M.mode ? PM_COUNT - 1 : 1;
     mode = (mode % PM_COUNT + PM_COUNT) % PM_COUNT;             // (a battle of three or four is all against all)
-    if (mode == PM_ARCADE && mp_active() && !mp_arcade_can())
-        mode = back ? PM_ARCADE - 1 : PM_VERSUS;                // (somebody's build hasn't it: passed over)
+    while (!mp_mode_can(mode))
+        mode = (mode + step) % PM_COUNT;                        // (somebody's build hasn't it: passed over)
     M.mode = mode;
     uint8_t m = (uint8_t)M.mode;
     if (mp_active())
         bsend(MT_MODE, &m, 1);
 }
 
-bool mp_arcade_can(void)
+bool mp_mode_can(int mode)
 {
-    if (!mp_active() || !p2p_hosting())
+    const int need = mode == PM_ARCADE ? 5 : mode == PM_TOUR ? 6 : 0;
+    if (!need || !mp_active() || !p2p_hosting())
         return true;                    // (a guest plays what the host says)
     for (int li = 0; li < MP_PLAYERS - 1; li++)
-        if (p2p_link_on(li) && (li ? LK[li].caps : M.their_caps) < 5)
+        if (p2p_link_on(li) && (li ? LK[li].caps : M.their_caps) < need)
             return false;
     return true;
 }
 
+void mp_tour_set(int show, const int32_t tot[MP_PLAYERS])
+{
+    tour_show = show;
+    memcpy(tour_tot, tot, sizeof(tour_tot));
+    tour_again();
+}
+
+int mp_tour(int32_t tot[MP_PLAYERS])
+{
+    if (tot)
+        memcpy(tot, tour_tot, sizeof(tour_tot));
+    return tour_show;
+}
+
 int mp_mode(void)
 {
-    if (M.mode == PM_ARCADE && !mp_arcade_can())
+    if (!mp_mode_can(M.mode))
         return PM_VERSUS;               // (an older build has come in)
     return M.mode < PM_COUNT ? M.mode : PM_VERSUS;
 }

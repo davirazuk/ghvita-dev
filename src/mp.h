@@ -45,7 +45,10 @@ void mp_load_took(double s);            // how long this device took to load the
 // score; out of the meter plays on while the other has some). The host chooses
 void mp_set_mode(int mode);
 int mp_mode(void);
-bool mp_arcade_can(void);              // every device here has Arcade together (build caps 5)
+bool mp_mode_can(int mode);             // every device here has it (Arcade: build caps 5, Tour 6)
+// a Tour together: the show it's at (1.., one past the last: over; 0 none) and everyone's points so far. The host's to say
+void mp_tour_set(int show, const int32_t tot[MP_PLAYERS]);
+int mp_tour(int32_t tot[MP_PLAYERS]);
 void mp_send_attack(int a);
 int mp_attack_in(void);                 // an attack from them (-1 none)
 bool mp_am_ready(void);
