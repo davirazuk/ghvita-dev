@@ -2,6 +2,13 @@
 
 Every change to the standalone game and to the port workspace is listed here, newest first.
 
+## 2026-12-23 — A HUD that answers; the front rows in the stage's light
+- Stage Tour's HUD, the same pieces in the same places, reacts: the dial lights up in its new colour and throws a ring of it when the multiplier goes up, and shakes red when it's lost;
+  the crowd's lamps and its mark beat red with the song when they're turning on you; Star Power's meter has the half it takes marked, a shine runs up it and its star beats once it's
+  there to be used, and its last lamps blink as it runs out; a star earned pops in the corner. Tests: GHV_METERS="crowd star-power [0]".
+- The people between the lens and the stage have its light round their heads, shoulders and hands, in the show's colour, less of it the further back they stand (PC, Android). Close ones
+  are cut clean: the graphics card's anti-aliasing stippled their edges.
+
 ## 2026-12-23 — Arcade: what sounds the same is on the same key
 - Same speed, same chords, same turns between the instruments; where the notes go is new (src/arcade.c). A note repeated too fast for one finger shares with two more keys, the same two
   for four bars and none that another sound of the riff is on: it went over four keys by a pattern of its own. Its beats and halves are its own key's. Where a drum plays between the

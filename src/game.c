@@ -287,6 +287,7 @@ static struct {
     char venue_zone[24];                // its zone (the poster on the song's card)
     bool replaying;                     // a replay plays: the frames come from it, not the pad
     int replay_last;                    // what its last frame came to
+    struct { int m, stars; bool ready, fresh; double t, up, lost, full, star; } ev;     // what the HUD answers to, and when it last did (hud_events)
     int view_mode;                      // 0 all, 1 the stage and the lyrics, 2 the stage alone (a replay's clean view)
     Tex * band[4];                      // drummer, vocalist, guitarist, bassist
     Tex * band_alt[4];                  // their wilder loops, for the big sections (NULL: none)
@@ -15450,6 +15451,40 @@ static void st_star2d(float cx, float cy, float R, uint32_t c_in, uint32_t c_out
 static void st_arc(float cx, float cy, float r0, float r1, float a0, float sweep, uint32_t c);
 static void st_digit(float x, float y, float w, float h, int d, uint32_t on);
 
+// What the HUD answers to: the multiplier up or lost, Star Power come to the half it takes, a star. Song time, so a pause holds it
+static void hud_events(void)
+{
+    const int all = multiplier(), m = G.sp_active ? all / 2 : all;
+    const bool ready = !G.sp_active && G.sp >= 0.5f;
+    if (!G.ev.fresh || G.t < G.ev.t || G.t > G.ev.t + 1) {     // (the song's start, a jump in it)
+        G.ev.m = m, G.ev.ready = ready, G.ev.up = G.ev.lost = G.ev.full = -9, G.ev.fresh = true;
+        if (G.t < 1)
+            G.ev.stars = 0, G.ev.star = -9;
+    }
+    G.ev.t = G.t;
+    if (m > G.ev.m)
+        G.ev.up = G.t;
+    else if (m < G.ev.m && G.ev.m > 1)
+        G.ev.lost = G.t;
+    if (ready && !G.ev.ready)
+        G.ev.full = G.t;
+    G.ev.m = m, G.ev.ready = ready;
+}
+
+// how far through something that began at t and takes `takes` seconds: 0 at its start .. 1 done
+static float ev_at(double t, float takes)
+{
+    const float k = (float)(G.t - t) / takes;
+    return k < 0 || k > 1 ? 1 : k;
+}
+
+// the song's beat, 1 on it and falling away
+static float hud_beat(float fall)
+{
+    const double q = G.t > 0 ? chart_quarters(G.chart, G.t) : 0;
+    return expf(-(float)(q - floor(q)) * fall);
+}
+
 // Stage Tour's clock and stars in the top right corner
 static bool st_corner(void)
 {
@@ -15577,9 +15612,23 @@ static void draw_song_top(void)
             st_flat_plate(l, t2, pw, ph);
         if (!duo.on) {
             float cy = t2 + ph / 2, R = ph * 0.36f, x0 = l + ph * 0.62f, stepx = (pw - ph * 1.0f) / 5;
+            if (st > G.ev.stars)
+                G.ev.star = G.t;
+            G.ev.stars = st;
+            const float pop = ev_at(G.ev.star, 0.7f), R0 = R;
+            if (pop < 1) {
+                // (its light first, thrown out behind it; all of them for the sixth, the gold)
+                gfx_blend(BLEND_ADD);
+                for (int k = st >= 6 ? 0 : st - 1; k < (st >= 6 ? 5 : st) && k >= 0; k++) {
+                    const float g_ = R0 * (1 + 2.4f * pop * (2 - pop));
+                    st_star2d(x0 + k * stepx, cy, g_, RGBA(255, 226, 130, (int)(170 * (1 - pop) * (1 - pop))), RGBA(255, 170, 40, 0));
+                }
+                gfx_blend(BLEND_ALPHA);
+            }
             for (int k = 0; k < 5; k++) {
                 float cx = x0 + k * stepx;
                 bool gold = st >= 6;
+                R = R0 * (pop < 1 && (gold || k == st - 1) ? 1 + 0.55f * sinf(3.14159f * fminf(1, pop * 1.6f)) * (1 - pop) : 1);
                 if (k < st || gold) {
                     if (gold)
                         st_star2d(cx, cy, R, RGBA(255, 255, 235, 255), RGBA(255, 210, 90, 255));
@@ -16110,6 +16159,10 @@ static void st_rail(float side, float ztop, float zmeter, float level, bool rock
     // between them (thick gaps and a border read as a barcode in a box), each flat and bright with a soft lighter top;
     // an unlit one its own colour, very dim, as a real LED off
     const int n = railmode == 1 && mstyle == 2 ? 12 : 30;
+    // (the crowd turning: what's left of its lamps beats with the song. Star Power there to be used: a shine runs up them, over and over; burning down to its
+    // last, they blink)
+    const bool bad = rock && level < 0.22f && G.t > 1, full = !rock && !sp_on && level >= 0.5f;
+    const float beat_ = bad || (sp_on && level < 0.14f) ? hud_beat(3.2f) : 0, run_ = full ? fmodf((float)G.t, 1.3f) / 1.3f * 1.5f - 0.2f : -9;
     for (int i = 0; !(railmode == 1 && mstyle == 1) && i < n; i++) {
         float gapk = 0.09f;
         float f0 = (i + gapk) / n, f1 = (i + 1 - gapk) / n, k = (i + 0.5f) / n;
@@ -16120,6 +16173,11 @@ static void st_rail(float side, float ztop, float zmeter, float level, bool rock
             c = sp_on ? RGBA(205, 246, 255, 255) : RGBA(72, 208, 232, 255);     // (Star Power's own blue-white while on, not orange)
         bool on = level * n > i + 0.5f;
         int cr = c & 255, cg = (c >> 8) & 255, cb = (c >> 16) & 255;
+        if (on && (beat_ > 0 || full)) {
+            const float d_ = (k - run_) * 9, w_ = full ? 0.75f * expf(-d_ * d_) : 0, dim = beat_ > 0 ? 0.5f + 0.5f * beat_ : 1, white = beat_ > 0 ? 0.45f * beat_ : w_;
+            cr = (int)((cr + (255 - cr) * white) * dim), cg = (int)((cg + (255 - cg) * white) * dim), cb = (int)((cb + (255 - cb) * white) * dim);
+            c = RGBA(cr, cg, cb, 255);
+        }
         float za = mz0 + (mz1 - mz0) * f0, zb = mz0 + (mz1 - mz0) * f1, zm_ = (za + zb) / 2;
         float x0 = w0 + 0.004f, x1 = w1 - 0.004f;
         if (!on) {
@@ -16146,6 +16204,13 @@ static void st_rail(float side, float ztop, float zmeter, float level, bool rock
         st_wquad(w0, w1, mz0, zt, gc, gc);
         gfx_blend(BLEND_ALPHA);
     }
+    if (!rock && !sp_on) {
+        // the half it takes: a fine line across, and a notch in the frame on the board's side
+        const float zh = mz0 + (mz1 - mz0) * 0.5f, t_ = (mz1 - mz0) * 0.006f;
+        const uint32_t c = level >= 0.5f ? RGBA(235, 252, 255, 235) : RGBA(150, 214, 236, 170);
+        st_wquad(w0, w1, zh - t_, zh + t_, c, c);
+        st_wquad(side < 0 ? w1 : w0 - 0.045f, side < 0 ? w1 + 0.045f : w0, zh - t_ * 2.2f, zh + t_ * 2.2f, c, c);
+    }
     // the slot: a shadow under its far lip, a light line along its near one (sunk into the frame, not painted on it)
     st_wquad(w0, w1, sz1 - (sz1 - sz0) * 0.14f, sz1, RGBA(0, 0, 0, 0), RGBA(0, 0, 0, 120));
     st_wquad(w0, w1, sz0, sz0 + 0.012f, RGBA(140, 146, 160, 120), RGBA(140, 146, 160, 120));
@@ -16161,9 +16226,13 @@ static void st_rail(float side, float ztop, float zmeter, float level, bool rock
     }
     float xc = (w0 + w1) / 2, zc = (sz0 + sz1) / 2, U = fminf((w1 - w0) * 0.95f, (sz1 - sz0) * 0.55f), Z = 1.6f;   // (Z: drawn longer up the board, as their decal is, against its foreshortening)
     if (rock) {
-        uint32_t ic = RGBA(92, 218, 240, 255), back = RGBA(52, 158, 184, 255), dark = RGBA(8, 18, 24, 255);
+        uint32_t ic = RGBA(92, 218, 240, 255), back = RGBA(52, 158, 184, 255), dark = RGBA(8, 18, 24, 255), glow = RGBA(60, 190, 230, 80);
+        if (bad) {                      // (against you: red, and on the beat)
+            const int v = (int)(145 + 110 * beat_);
+            ic = RGBA(v, v / 5, v / 4, 255), back = RGBA(v * 2 / 3, v / 8, v / 7, 255), glow = RGBA(255, 50, 50, (int)(50 + 130 * beat_));
+        }
         gfx_blend(BLEND_ADD);
-        st_bdisc(xc, zc, U * 0.62f, U * Z * 0.62f, -1, 1, RGBA(60, 190, 230, 80), RGBA(60, 190, 230, 0));
+        st_bdisc(xc, zc, U * (bad ? 0.62f + 0.3f * beat_ : 0.62f), U * Z * (bad ? 0.62f + 0.3f * beat_ : 0.62f), -1, 1, glow, glow & 0xffffffu);
         gfx_blend(BLEND_ALPHA);
         // the two behind: shoulders (a half-oval) and a head each
         for (int k = -1; k <= 1; k += 2) {
@@ -16189,10 +16258,17 @@ static void st_rail(float side, float ztop, float zmeter, float level, bool rock
         uint32_t lit_in = sp_on ? RGBA(255, 255, 255, 255) : RGBA(220, 250, 255, 255), lit_out = sp_on ? RGBA(150, 230, 255, 255) : RGBA(64, 196, 236, 255);
         uint32_t c_in = MIXC(RGBA(58, 72, 88, 255), lit_in, fill), c_out = MIXC(RGBA(34, 44, 56, 255), lit_out, fill);
         #undef MIXC
-        float R = U * 0.5f, r_ = R * 0.44f;
+        // (there to be used, it beats with the song; and as it comes to its half, a burst)
+        const float pulse_ = ready ? hud_beat(3) : 0, burst = ev_at(G.ev.full, 0.6f);
+        float R = U * (0.5f + (sp_on ? 0.03f : 0.06f) * pulse_), r_ = R * 0.44f;
         if (ready) {
             gfx_blend(BLEND_ADD);
-            st_bdisc(xc, zc, U * 0.75f, U * Z * 0.75f, -1, 1, RGBA(70, 190, 255, sp_on ? 150 : 100), RGBA(70, 190, 255, 0));
+            const float g_ = 0.75f + 0.2f * pulse_;
+            st_bdisc(xc, zc, U * g_, U * Z * g_, -1, 1, RGBA(70, 190, 255, (int)((sp_on ? 150 : 90) + 80 * pulse_)), RGBA(70, 190, 255, 0));
+            if (burst < 1) {
+                const float b_ = 0.6f + 1.9f * burst * (2 - burst);
+                st_bdisc(xc, zc, U * b_, U * Z * b_, -1, 1, RGBA(190, 240, 255, (int)(230 * (1 - burst))), RGBA(80, 200, 255, 0));
+            }
             gfx_blend(BLEND_ALPHA);
         }
         float cxs, cys;
@@ -16360,6 +16436,7 @@ static void st_dial_face(float cx, float cy, float r, int m)
                                    RGBA(104, 178, 232, 255), RGBA(150, 232, 255, 255)};   // (Star Power: its blue-white; 4x Stage Tour's powder blue)
     int base = G.sp_active ? m / 2 : m;
     base = base < 1 ? 1 : base > 4 ? 4 : base;
+    const float up = ev_at(G.ev.up, 0.45f), lost = ev_at(G.ev.lost, 0.5f);
     uint32_t digit_c = G.sp_active ? mc[4] : mc[base - 1], ring_c = G.sp_active ? mc[4] : mc[base < 4 ? base : 3];
     if (G.streak == 0 && !G.sp_active)
         digit_c = RGBA(196, 200, 208, 255);
@@ -16391,6 +16468,18 @@ static void st_dial_face(float cx, float cy, float r, int m)
             st_arc_lit(cx, cy, r * 0.7f, r * 0.98f, a0, 6.2832f / segs * 0.93f, ring_top, ring_bot);
         else
             st_arc_lit(cx, cy, r * 0.7f, r * 0.98f, a0, 6.2832f / segs * 0.93f, RGBA(50, 56, 68, 255), RGBA(30, 34, 42, 255));
+    }
+    if (up < 1 || lost < 1) {
+        // (up: its new colour thrown out as a ring of light; lost: the ring red, dying down)
+        const float k = up < 1 ? up : lost, a = (1 - k) * (1 - k);
+        const uint32_t c = up < 1 ? (G.sp_active ? mc[4] : mc[base - 1]) & 0xffffffu : 0x2838e8u;      // (red, as the crowd's meter)
+        gfx_blend(BLEND_ADD);
+        if (up < 1) {
+            const float r1 = r * (1.05f + 0.75f * k * (2 - k));
+            st_arc(cx, cy, r1 - r * 0.16f * (1 - k), r1, 0, 6.2832f, c | (uint32_t)(230 * a) << 24);
+        }
+        st_arc(cx, cy, r * 0.7f, r * 0.98f, 0, 6.2832f, c | (uint32_t)((up < 1 ? 150 : 215) * a) << 24);
+        gfx_blend(BLEND_ALPHA);
     }
     // the inner bevel: a silver ring, bright on its top, dark at its foot; then the black face
     st_arc_lit(cx, cy, r * 0.58f, r * 0.69f, 0, 6.2832f, RGBA(196, 202, 214, 255), RGBA(48, 51, 58, 255));
@@ -16501,6 +16590,15 @@ static void draw_hud_st(void)
         float ex = row ? EDGE_X(py[row] + ph / 2) + 8 : IN_X(py[row] + ph / 2) - 2;
         st_plate(ex, py[row], pw[row], ph, slope * ph, row, row ? (long)G.streak : (long)G.shown_score);
     }
+#ifndef __vita__
+    if (getenv("GHV_METERS")) {         // tests: "crowd star-power" held there, to see them
+        float a = 0, b = 0;
+        int on = 1;
+        if (sscanf(getenv("GHV_METERS"), "%f %f %d", &a, &b, &on) >= 2)
+            G.rock = a, G.sp = b, G.sp_active = G.sp_active && on;     // (a third, 0: kept from being used)
+    }
+#endif
+    hud_events();
     // the dial's bezel and the bridge joining it to the rail, under the rail too
     int m = multiplier();
     float r = SCREEN_W * 0.0265f * pk, cy = ymt + r * 0.95f;
@@ -16531,7 +16629,11 @@ static void draw_hud_st(void)
     st_rail(flipped ? 1 : -1, zvis, zrock, G.rock, true, false);
     st_spine_z = -1;
     st_rail(flipped ? -1 : 1, zvis, zm, G.sp < 0 ? 0 : G.sp > 1 ? 1 : G.sp, false, G.sp_active);
-    st_dial_face(cx, cy, r, m);
+    {
+        // (it kicks as the multiplier goes up, and shakes when it's lost)
+        const float up = ev_at(G.ev.up, 0.32f), lost = ev_at(G.ev.lost, 0.4f), k = 1 + 0.15f * sinf(up * 3.14159f) * (1 - up * 0.5f);
+        st_dial_face(cx + (lost < 1 ? sinf(lost * 38) * r * 0.09f * (1 - lost) : 0), cy, up < 1 ? r * k : r, m);
+    }
     #undef EDGE_X
     #undef IN_X
 }
