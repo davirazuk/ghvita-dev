@@ -9761,7 +9761,10 @@ typedef struct {
     uint8_t live;               // it turns, hangs or floats: which of the venue's live[], and one (0: it stands still)
     uint8_t * piece;            // several of them in one part: each corner's (NULL: all of it is `live`)
     uint8_t * light;            // its own light, red green blue (grey where the file has one level)
-    uint8_t * lamp;             // the three of the show's lamps that light each corner most, and how much of each (0..255); NULL: none reaches it
+    uint8_t * lamp;             // lit by the show's lamps: planes of lstride bytes, its painted light in red, green and blue, how much of the ambient it
+    int lstride;                // takes, then how much of each of its lamps (lamp_of, nlamp of them) reaches each corner. NULL: not by them
+    uint8_t nlamp, lamp_of[8];
+    unsigned lit_as;            // which of the venue's lights its colours were last made for (Venue3D's lit_now; 0 none yet)
     uint32_t * col;
     uint16_t * idx;
     float lo[3], hi[3];         // its box: a line that misses it misses its triangles
@@ -9807,6 +9810,8 @@ struct Venue3D {
     int nocc;
     bool occ_built;
     struct LampSet * rig;       // the show's lamps on its walls and floor (venue3d_lamps; NULL: none)
+    unsigned lit_now;           // one more each time the lamps have moved
+    struct { unsigned as; float light[3], back[3]; } round[4];  // venue3d_around's, and the lights they're of
     float marks[4][3];
     float tint[3];              // what col was last made for
     bool disc;                  // the player's own disc's (its own colours a vertex): World Tour's night grade
@@ -11248,25 +11253,6 @@ static void venue_near(Venue3D * v)
     }
 }
 
-// the light on what's round a member's mark now (light: 1 is a white picture shown white), and what comes back off it, in its own colours (back)
-bool venue3d_around(const Venue3D * v, int role, float light[3], float back[3])
-{
-    const int n = v ? v->nnear[role & 3] : 0;
-    for (int k = 0; k < 3; k++)
-        light[k] = back[k] = 0;
-    for (int i = 0; i < n; i++) {
-        const V3Part * p = &v->parts[v->near[role & 3][i].part];
-        const uint32_t c = p->col[v->near[role & 3][i].corner];
-        for (int k = 0; k < 3; k++) {
-            const float x = (float)(c >> (k * 8) & 255) / 255;
-            light[k] += x, back[k] += x * (p->tex ? p->tex->mean[k] / 255.0f : 0.4f);
-        }
-    }
-    for (int k = 0; k < 3 && n; k++)
-        light[k] /= (float)n, back[k] /= (float)n;
-    return n >= 16;
-}
-
 // the venue through a camera: cam->pos is where the stage's origin (the floor under the drummer) is from what the
 // camera looks at. Writes the depth: the band drawn after it stands in it
 // whether a box (the part's own axes) is wholly outside the picture through mv: every corner past the same edge, or
@@ -11479,32 +11465,43 @@ static bool venue_self_lit(const V3Part * p)
 // everything. Here the painted light was on in full all the time: every room lit alike from wall to wall, twice to four times as bright as in the
 // footage, with nothing dark for the band to stand out of ("the guys still dont feel like part of the background" - the user).
 // Each corner's three strongest lamps are found once; their colours are all that changes. GHV_NOLAMPS=1: as before
+#include "lamp_light.inc"
 #define LAMPS 64
-struct LampSet { int n, col[LAMPS][3], every[3], was[LAMPS][3], ewas[3]; float deep; bool on; };
+struct LampSet {
+    int n, col[LAMPS][3], every[3], was[LAMPS][3], ewas[3];
+    // as the corners were last lit (lamp_light.inc's numbers)
+    uint8_t col8[LAMPS][3], amb8[3];
+    uint16_t every16[3];
+    bool on;
+};
 
-void venue3d_lamps(Venue3D * v, const LsLamp * lamps, int n)
+void venue3d_lamps(Venue3D * v, const LsLamp * lamps, int n, float deep)
 {
     if (!v)
         return;
     if (!v->rig && !(v->rig = calloc(1, sizeof(*v->rig))))
         return;
-    v->rig->n = n = n > LAMPS ? LAMPS : n;
-    v->rig->on = false;
 #ifndef __vita__
     if (getenv("GHV_NOLAMPS"))
         n = 0;
 #endif
+    v->rig->n = n = n > LAMPS ? LAMPS : n;
     v->rig->on = n > 0;
-    long lit = 0, all = 0;
+    // the painted light: Neversoft's colours, 128 = full, so doubled; its darks deeper under the lamps, as in World Tour's picture
+    uint8_t curve[256];
+    for (int x = 0; x < 256; x++)
+        curve[x] = (uint8_t)fminf(255, powf(x / 255.0f, deep) * 2 * 255);
+    long lit = 0, all = 0, planes = 0;
     for (int i = 0; i < v->nparts; i++) {
         V3Part * p = &v->parts[i];
         free(p->lamp);
-        p->lamp = NULL;
+        p->lamp = NULL, p->nlamp = 0, p->lit_as = 0;
         all += p->vc;
-        if (!n || p->glow || p->fx || p->flicker || !p->vc || venue_self_lit(p))
+        if (!n || p->glow || p->flicker || !p->vc || venue_self_lit(p))
             continue;
+        const int st = (p->vc + 7) & ~7;
         float * nm = calloc((size_t)p->vc * 3, sizeof(float));
-        uint8_t * w = calloc((size_t)p->vc, 6);
+        uint8_t * w = calloc((size_t)st, (size_t)n);
         if (!nm || !w) {
             free(nm), free(w);
             continue;
@@ -11519,11 +11516,10 @@ void venue3d_lamps(Venue3D * v, const LsLamp * lamps, int n)
                 for (int d = 0; d < 3; d++)
                     nm[q[k] * 3 + d] += x[d];
         }
-        bool any = false;
+        float much[LAMPS] = {0};
         for (int k = 0; k < p->vc; k++) {
             const float * P = p->xyz + k * 3;
-            float N[3] = {nm[k * 3], nm[k * 3 + 1], nm[k * 3 + 2]}, best[3] = {0, 0, 0}, much[3] = {0, 0, 0};
-            int who[3] = {0, 0, 0};
+            float N[3] = {nm[k * 3], nm[k * 3 + 1], nm[k * 3 + 2]};
             unit3(N);
             for (int q = 0; q < n; q++) {
                 const LsLamp * L = &lamps[q];
@@ -11542,30 +11538,124 @@ void venue3d_lamps(Venue3D * v, const LsLamp * lamps, int n)
                 if (g <= 0)
                     continue;
                 g *= 0.3f + 0.7f * fabsf(dot3(u, N));   // (a wall's either side: which way its corners go round isn't told)
-                const float s = g * (0.2f + L->power);
-                for (int j = 0; j < 3; j++)
-                    if (s > best[j]) {
-                        for (int z = 2; z > j; z--)
-                            best[z] = best[z - 1], much[z] = much[z - 1], who[z] = who[z - 1];
-                        best[j] = s, much[j] = g, who[j] = q;
-                        break;
-                    }
-            }
-            for (int j = 0; j < 3; j++) {
-                w[k * 6 + j] = (uint8_t)who[j], w[k * 6 + 3 + j] = (uint8_t)(much[j] * 255);
-                any |= w[k * 6 + 3 + j] > 2;
+                w[(size_t)q * st + k] = (uint8_t)(g * 255);
+                much[q] += g * (0.2f + L->power);
             }
         }
         free(nm);
-        if (any)
-            p->lamp = w, lit += p->vc;
-        else
-            free(w);
+        // the ones that matter to it, eight at the most, the strongest first
+        for (int j = 0; j < 8; j++) {
+            int best = -1;
+            for (int q = 0; q < n; q++)
+                if (much[q] > 0.01f * p->vc && (best < 0 || much[q] > much[best]))
+                    best = q;
+            if (best < 0)
+                break;
+            p->lamp_of[p->nlamp++] = (uint8_t)best, much[best] = 0;
+        }
+        if ((p->lamp = malloc((size_t)st * (4 + p->nlamp)))) {
+            p->lstride = st;
+            for (int k = 0; k < st; k++) {
+                const int q = k < p->vc ? k : p->vc - 1;
+                for (int c = 0; c < 3; c++)
+                    p->lamp[c * st + k] = curve[p->light[q * 3 + c]];
+                p->lamp[3 * st + k] = p->amb ? p->amb[q] : 128;
+            }
+            for (int j = 0; j < p->nlamp; j++)
+                memcpy(p->lamp + (size_t)(4 + j) * st, w + (size_t)p->lamp_of[j] * st, (size_t)st);
+            // (eight at a time: room for the last of them)
+            uint32_t * more = realloc(p->col, (size_t)st * 4);
+            if (more)
+                p->col = more;
+            else
+                free(p->lamp), p->lamp = NULL;
+            lit += p->nlamp ? p->vc : 0, planes += p->nlamp * (long)p->vc;
+        }
+        free(w);
     }
     memset(v->rig->was, -1, sizeof(v->rig->was));
     v->tint[0] = -9;                    // (every corner's colour again)
+    v->lit_now = 1;
     if (n)
-        plat_log("venue3d: %d lamps on its walls and floor: %ld of %ld corners in their reach", n, lit, all);
+        plat_log("venue3d: %d lamps on its walls and floor: %ld of %ld corners in their reach, %.1f lamps each", n, lit, all, lit ? (float)planes / lit : 0);
+}
+
+// a part's corners in the light there is now
+static void lamp_part(const Venue3D * v, V3Part * p)
+{
+    const struct LampSet * r = v->rig;
+    const uint8_t * w[8];
+    uint8_t col[8][3];
+    int k = 0;
+    for (int j = 0; j < p->nlamp; j++) {
+        const uint8_t * c = r->col8[p->lamp_of[j]];
+        if (c[0] | c[1] | c[2])         // (off now)
+            w[k] = p->lamp + (size_t)(4 + j) * p->lstride, memcpy(col[k++], c, 3);
+    }
+    const uint32_t alpha = p->alpha ? p->alpha : 255;
+    lamp_corners(p->col, p->vc, p->lamp, p->lstride, w, k, p->lamp + (size_t)3 * p->lstride, (const uint8_t (*)[3])col, r->every16, r->amb8, alpha);
+#ifndef __vita__
+    static int chk = -1;
+    if (chk < 0)
+        chk = getenv("GHV_LAMPCHK") != NULL;            // tests: against the plain way
+    if (chk) {
+        uint32_t * o = malloc((size_t)p->lstride * 4);
+        if (o) {
+            lamp_corners_plain(o, p->vc, p->lamp, p->lstride, w, k, p->lamp + (size_t)3 * p->lstride, (const uint8_t (*)[3])col, r->every16, r->amb8, alpha);
+            static long parts, bad;
+            parts++, bad += memcmp(o, p->col, (size_t)p->vc * 4) != 0;
+            if (parts % 2000 == 0)
+                plat_log("lampchk: %ld parts lit, %ld not as the plain way has them", parts, bad);
+            free(o);
+        }
+    }
+#endif
+    p->lit_as = v->lit_now, p->vb_col_old = true;
+}
+
+// how light one corner is in it, 0..1
+static void lamp_corner(const Venue3D * v, const V3Part * p, int i, float out[3])
+{
+    const struct LampSet * r = v->rig;
+    for (int c = 0; c < 3; c++) {
+        float by = r->every16[c] / (float)LAMP_FULL;
+        for (int j = 0; j < p->nlamp; j++)
+            by += r->col8[p->lamp_of[j]][c] / 64.0f * p->lamp[(size_t)(4 + j) * p->lstride + i] / 255.0f;
+        by = by > 1 ? 1 + (by - 1) * 0.25f : by;
+        out[c] = fminf(1, p->lamp[(size_t)c * p->lstride + i] / 255.0f * by + r->amb8[c] / 255.0f * p->lamp[(size_t)3 * p->lstride + i] / 128.0f);
+    }
+}
+
+// the light on what's round a member's mark now (light: 1 is a white picture shown white), and what comes back off it, in its own colours (back)
+bool venue3d_around(const Venue3D * v, int role, float light[3], float back[3])
+{
+    const int n = v ? v->nnear[role & 3] : 0;
+    const bool rig = v && v->rig && v->rig->on;
+    if (rig && n && v->round[role & 3].as == v->lit_now) {
+        memcpy(light, v->round[role & 3].light, 12), memcpy(back, v->round[role & 3].back, 12);
+        return n >= 16;                 // (the lamps haven't moved since)
+    }
+    for (int k = 0; k < 3; k++)
+        light[k] = back[k] = 0;
+    for (int i = 0; i < n; i++) {
+        const V3Part * p = &v->parts[v->near[role & 3][i].part];
+        const uint32_t c = p->col[v->near[role & 3][i].corner];
+        float now[3];
+        if (rig && p->lamp)             // (its colours are only made when it's in the picture)
+            lamp_corner(v, p, v->near[role & 3][i].corner, now);
+        for (int k = 0; k < 3; k++) {
+            const float x = rig && p->lamp ? now[k] : (float)(c >> (k * 8) & 255) / 255;
+            light[k] += x, back[k] += x * (p->tex ? p->tex->mean[k] / 255.0f : 0.4f);
+        }
+    }
+    for (int k = 0; k < 3 && n; k++)
+        light[k] /= (float)n, back[k] /= (float)n;
+    if (rig && n) {
+        Venue3D * k = (Venue3D *)v;
+        memcpy(k->round[role & 3].light, light, 12), memcpy(k->round[role & 3].back, back, 12);
+        k->round[role & 3].as = v->lit_now;
+    }
+    return n >= 16;
 }
 
 bool venue3d_lamps_on(const Venue3D * v)
@@ -11573,19 +11663,18 @@ bool venue3d_lamps_on(const Venue3D * v)
     return v && v->rig && v->rig->on;
 }
 
-void venue3d_lamp_light(Venue3D * v, const float (*col)[3], const float every[3], float deep)
+void venue3d_lamp_light(Venue3D * v, const float (*col)[3], const float every[3])
 {
     if (!v || !v->rig || !v->rig->on)
         return;
     for (int i = 0; i < v->rig->n; i++)
         for (int c = 0; c < 3; c++)
-            v->rig->col[i][c] = (int)(fminf(4, col[i][c]) * 256);
-    v->rig->deep = deep;
+            v->rig->col[i][c] = (int)(fminf(3.98f, col[i][c]) * 256);
     for (int c = 0; c < 3; c++)
         v->rig->every[c] = (int)(every[c] * 256);
 }
 
-float venue3d_lamp_mean(const Venue3D * v, const float (*col)[3], const float every[3], float deep)
+float venue3d_lamp_mean(const Venue3D * v, const float (*col)[3], const float every[3])
 {
     if (!v || !v->rig)
         return 0;
@@ -11595,13 +11684,13 @@ float venue3d_lamp_mean(const Venue3D * v, const float (*col)[3], const float ev
     for (int r = 0; r < 4; r++)
         for (int i = 0; i < v->nnear[r]; i++, n++) {
             const V3Part * p = &v->parts[v->near[r][i].part];
-            const uint8_t * l = p->light + v->near[r][i].corner * 3, * w = p->lamp ? p->lamp + v->near[r][i].corner * 6 : NULL;
+            const int at = v->near[r][i].corner;
             for (int c = 0; c < 3; c++) {
                 float by = every[c];
-                for (int j = 0; j < 3 && w; j++)
-                    by += col[w[j]][c] * w[3 + j] / 255.0f;
+                for (int j = 0; j < p->nlamp && p->lamp; j++)
+                    by += col[p->lamp_of[j]][c] * p->lamp[(size_t)(4 + j) * p->lstride + at] / 255.0f;
                 by = by > 1 ? 1 + (by - 1) * 0.25f : by;
-                sum += grey[c] * fminf(1, powf(l[c] / 255.0f, deep) * 2 * by) * (p->tex ? p->tex->mean[c] / 255.0f : 0.4f);
+                sum += grey[c] * fminf(1, (p->lamp ? p->lamp[(size_t)c * p->lstride + at] / 255.0f : p->light[at * 3 + c] / 128.0f) * by) * (p->tex ? p->tex->mean[c] / 255.0f : 0.4f);
             }
         }
     return n ? (float)(sum / n) : 0;
@@ -11800,7 +11889,13 @@ void venue3d_draw(Venue3D * v, const Band3DDraw * cam, const float tint[3])
     struct LampSet * const rig = v->rig && v->rig->on ? v->rig : NULL;
     if (rig) {
         const float moved = lamps_moved(rig);
-        amb_due |= moved > 0.04f && (fabs(venue_t - amb_t) > 0.1 || moved > 0.6f);
+        // (only what's in the picture is relit, eight corners at a time: a PC does it on every other frame of its 60)
+#ifdef __vita__
+        const double often = 0.08;
+#else
+        const double often = 0.03;
+#endif
+        amb_due |= moved > 0.02f && (fabs(venue_t - amb_t) > often || moved > 0.6f);
     }
     if (fabsf(tint[0] - v->tint[0]) + fabsf(tint[1] - v->tint[1]) + fabsf(tint[2] - v->tint[2]) > 0.05f || amb_due) {
         amb_t = venue_t;
@@ -11821,9 +11916,15 @@ void venue3d_draw(Venue3D * v, const Band3DDraw * cam, const float tint[3])
         for (int c = 0; c < 3; c++)
             t[c] = (int)(tint[c] * 256), am[c] = (int)(venue_amb[c] * 255);
         if (rig) {
-            for (int c = 0; c < 3; c++)
+            for (int c = 0; c < 3; c++) {
                 t[c] = t[c] * rig->every[c] >> 8;
+                rig->every16[c] = (uint16_t)(t[c] * LAMP_FULL / 256 > 65535 ? 65535 : t[c] * LAMP_FULL / 256);
+                rig->amb8[c] = (uint8_t)(am[c] < 0 ? 0 : am[c] > 255 ? 255 : am[c]);
+                for (int i = 0; i < rig->n; i++)
+                    rig->col8[i][c] = (uint8_t)(rig->col[i][c] < 0 ? 0 : rig->col[i][c] / 4 > 255 ? 255 : rig->col[i][c] / 4);
+            }
             memcpy(rig->was, rig->col, sizeof(rig->was)), memcpy(rig->ewas, rig->every, sizeof(rig->ewas));
+            v->lit_now++;
         }
         // the baked light as World Tour's engine takes it: its vertex colours are Neversoft's, 128 = full light and
         // above it brighter (a fifth of every venue's parts go past 128), so the light is doubled. The old curve
@@ -11835,8 +11936,6 @@ void venue3d_draw(Venue3D * v, const Band3DDraw * cam, const float tint[3])
         if (getenv("GHV_VCURVE"))
             sscanf(getenv("GHV_VCURVE"), "%f %f", &g, &kk);
 #endif
-        if (rig)
-            g = rig->deep;              // (under the show's lamps its own darks are deeper, as in World Tour's picture)
         if (g != cg || kk != ck) {
             cg = g, ck = kk;
             for (int x = 0; x < 256; x++) {
@@ -11872,6 +11971,11 @@ void venue3d_draw(Venue3D * v, const Band3DDraw * cam, const float tint[3])
             uint32_t al = (uint32_t)(p->alpha ? p->alpha : 255) << 24;
             const uint8_t * l = p->light;
             uint32_t * o = p->col;
+            if (rig && p->lamp)
+                continue;               // (as it's drawn: lamp_part)
+            if (rig && p->lit_as && ((p->glow && !p->fx && venue_glow_full) || (!p->flicker && venue_self_lit(p))))
+                continue;               // (its own light: it's what it was)
+            p->lit_as = 1;
             if (p->glow && !p->fx && venue_glow_full) {
                 // (what lights itself - the neon tubes - at its own brightness, not the room's; a flicker card's light is
                 // a haze on what's behind: added at the room's full light it piled up to a white wall right behind the
@@ -11901,20 +12005,6 @@ void venue3d_draw(Venue3D * v, const Band3DDraw * cam, const float tint[3])
                     uint32_t c4 = al;
                     for (int c = 0; c < 3; c++) {
                         const uint32_t x = (uint32_t)((l[c] > 127 ? 255 : l[c] * 2) * own >> 8);
-                        c4 |= (x > 255 ? 255 : x) << (8 * c);
-                    }
-                    o[k] = c4;
-                }
-            } else if (rig && p->lamp) {
-                // (its own light by the show's on everything and by its lamps')
-                const uint8_t * w = p->lamp;
-                for (int k = 0; k < p->vc; k++, l += 3, w += 6) {
-                    const int * a = rig->col[w[0]], * b = rig->col[w[1]], * d = rig->col[w[2]], m = p->amb ? p->amb[k] : 128;
-                    uint32_t c4 = al;
-                    for (int c = 0; c < 3; c++) {
-                        int by = t[c] + ((a[c] * w[3] + b[c] * w[4] + d[c] * w[5]) >> 8);
-                        by = by > 256 ? 256 + ((by - 256) >> 2) : by;       // (lamps over lamps: past full light a quarter of it, or a stage is one white floor)
-                        const uint32_t x = (uint32_t)(curve[l[c]] * by >> 8) + (uint32_t)(am[c] * m >> 7);
                         c4 |= (x > 255 ? 255 : x) << (8 * c);
                     }
                     o[k] = c4;
@@ -12070,6 +12160,8 @@ void venue3d_draw(Venue3D * v, const Band3DDraw * cam, const float tint[3])
                          p->vc, p->vc ? p->col[0] : 0, p->vc ? p->light[0] : 0, p->vc ? p->light[1] : 0, p->vc ? p->light[2] : 0);
         }
 #endif
+        if (rig && w->lamp && w->lit_as != v->lit_now && !venue_bloom)
+            lamp_part(v, w);
         if (!w->vb_tried) {
             w->vb_tried = true;
             w->vb_xyz = gfx_vbo(w->xyz, (size_t)w->vc * 12, false);

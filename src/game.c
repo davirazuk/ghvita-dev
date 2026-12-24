@@ -61,6 +61,10 @@ static LsLamp room_lamp[ROOM_LAMPS];
 static int room_lamps_n;
 static float room_gain = 1;             // this room's exposure (room_expose)
 static float room_look[64];             // and each of its looks' own on top, 1 the middle one's
+// What colour each of the room's lamps is now, and how much of the room's painted light the show's own dim one on everything lets through (rig_k: that at none
+// of it, for a unit of it, and at the most; the lamps' strength; what's left of the flat wash that stood in for all of this; how much deeper the paint's darks)
+static float rig_k[6] = {0.05f, 0.6f, 0.45f, 1.0f, 0.2f, 1.5f};
+static float room_want = 0.13f;         // how light a stage looks, in its show's middle look (room_expose)
 
 // The band's shadows, theirs and not an oval: their bodies as posed, seen from the lamps behind them, drawn into a picture of the stage's floor and laid on
 // the venue's own floors and steps (venue3d_shade), an arm, a guitar and a mic stand in it (the user: "animations and the guys still dont feel like part of
@@ -1255,8 +1259,9 @@ static void pick_venue(const Song * song)
                 ls_load(NULL);          // (none: the game's own lighting)
             if (G.venue3d) {
                 room_lamps_n = ls_world_lights(room_lamp, ROOM_LAMPS);
-                venue3d_lamps(G.venue3d, room_lamp, ls_ready() && venue3d_disc(G.venue3d) ? room_lamps_n : 0);
-                stage_k_test(), room_expose();
+                stage_k_test();
+                venue3d_lamps(G.venue3d, room_lamp, ls_ready() && venue3d_disc(G.venue3d) ? room_lamps_n : 0, rig_k[5]);
+                room_expose();
                 if (venue3d_disc(G.venue3d))
                     shade_setup();
             }
@@ -5148,10 +5153,6 @@ static bool old_lit(void)
 // the band's light against the place's (theirs over it, their feet's of that; how much of their shadow side's colour is the walls', how much the smoke's)
 static float room_k[4] = {1.75f, 0.85f, 0.7f, 0.6f};
 
-// What colour each of the room's lamps is now, and how much of the room's painted light the show's own dim one on everything lets through (rig_k: that at none
-// of it, for a unit of it, and at the most; the lamps' strength; what's left of the flat wash that stood in for all of this; how much deeper the paint's darks)
-static float rig_k[6] = {0.05f, 0.6f, 0.45f, 1.0f, 0.2f, 1.5f};
-static float room_want = 0.13f;         // how light a stage looks, in its show's middle look (room_expose)
 static float stage_k[9] = {0.34f, 0.16f, 0.9f, 2.0f, 1.12f, 0.65f, 80, 84, 0.22f};
 static void stage_k_test(void)
 {
@@ -5198,7 +5199,7 @@ static void room_expose(void)
         if (!ls_snap_light(s, amb, a))
             continue;                   // (one of the crowd's or the cameras' own)
         room_every(a, every);
-        const float x = venue3d_lamp_mean(G.venue3d, (const float (*)[3])col, every, rig_k[5]);
+        const float x = venue3d_lamp_mean(G.venue3d, (const float (*)[3])col, every);
         int at = n++;
         for (; at > 0 && m[at - 1] > x; at--)
             m[at] = m[at - 1], of[at] = of[at - 1];
@@ -5238,7 +5239,7 @@ static void room_lamp_light(float amb[3], float lit[3])
         for (int i = 0; i < room_lamps_n; i++)
             col[i][c] *= gain;
     }
-    venue3d_lamp_light(G.venue3d, (const float (*)[3])col, every, rig_k[5]);
+    venue3d_lamp_light(G.venue3d, (const float (*)[3])col, every);
 }
 
 // The colour the room's lit in this moment, for the band in it: World Tour's own light show where there is one. The room had

@@ -167,10 +167,10 @@ bool venue3d_around(const Venue3D * v, int role, float light[3], float back[3]);
 bool venue3d_blocked(const Venue3D * v, const float from[3], const float to[3]);   // the venue's in the way between two places
 // the show's lamps on the venue's own walls and floor: where they hang, once it's loaded (n 0: none, its own light as it is); then each frame their
 // colours (x intensity) and the show's light on everything (every: 1 the venue's own light whole)
-void venue3d_lamps(Venue3D * v, const LsLamp * lamps, int n);
+void venue3d_lamps(Venue3D * v, const LsLamp * lamps, int n, float deep);       // deep: how much deeper the painted light's darks are under them, 1 as they are
 bool venue3d_lamps_on(const Venue3D * v);
-float venue3d_lamp_mean(const Venue3D * v, const float (*col)[3], const float every[3], float deep);   // how light what's round the band would look, 1 a white wall in full light
-void venue3d_lamp_light(Venue3D * v, const float (*col)[3], const float every[3], float deep);     // deep: the painted light's darks, 1 as they are
+float venue3d_lamp_mean(const Venue3D * v, const float (*col)[3], const float every[3]);   // how light what's round the band would look, 1 a white wall in full light
+void venue3d_lamp_light(Venue3D * v, const float (*col)[3], const float every[3]);
 float venue3d_floor(const Venue3D * v, float x, float z, float top, float bottom);   // the first thing under a place, -1e9 none
 void venue3d_draw_beams(const Band3DDraw * cam, const float (*pos)[3], const float (*dir)[3], const float (*rad)[3],
                         const float (*col)[3], int n);
