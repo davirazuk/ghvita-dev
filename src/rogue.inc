@@ -404,6 +404,34 @@ static void run_before_save(Config * c)
     c->song_speed = run_cfg.song_speed, c->sudden_death = run_cfg.sudden_death, c->nofail = run_cfg.nofail;
 }
 
+// what a pedal does to a song (what pedal_say says)
+static void pedal_mods(GameMods * m_, int pd, int lv)
+{
+    GameMods m = *m_;
+    const float v = pedal_v(pd, lv);
+    switch (pd) {
+    case PD_OVERDRIVE: m.sp_more += v, m.sp_drain *= 1.2f; break;
+    case PD_COMPRESSOR: m.rock_loss_k *= 1 - v, m.rock_gain_k *= 0.75f; break;
+    case PD_FUZZ: m.sp_gain_k *= 1 + v, m.window_k *= 0.9f; break;
+    case PD_WAH: m.wah = v; break;
+    case PD_DELAY: m.echo = v, m.rock_loss_k *= 1.1f; break;
+    case PD_CHORUS: m.chord = v, m.lone = 0.1f; break;
+    case PD_TUNER: m.window_k *= 1 + v, m.score_k *= 0.85f; break;
+    case PD_GATE: m.overhit_safe = true, m.score_k *= 1 + v; break;
+    case PD_PHASER: m.sp_drain /= 1 + v, m.rock_loss_k *= 1.15f; break;
+    case PD_OCTAVE: m.octave = v, m.rock_loss_k *= 1.5f; break;
+    case PD_REVERB: m.soft_miss = true, m.rock_loss_k *= 1 - v; break;
+    case PD_MUFF: m.score_k *= 1 + v; break;
+    case PD_TALKBOX: m.phrase_pay = v; break;
+    case PD_LOOPER: m.loop = (int)v, m.rock_loss_k *= 1.15f; break;
+    case PD_METRONOME: m.window_k *= 1 + v; break;
+    case PD_SUSTAINER: m.ring_on = true, m.sus_k *= 1 + v; break;
+    case PD_BOOSTER: m.finale = v; break;
+    case PD_FEEDBACK: m.feedback = v, m.rock_loss_k *= 2; break;
+    }
+    *m_ = m;
+}
+
 // the pedals on the song about to be played, the Tour Size's crowd and the debuffs' settings
 static void run_apply(void)
 {
@@ -414,27 +442,7 @@ static void run_apply(void)
         const int pd = run.pedal[k];
         if (pd < 0 || pd >= RP_COUNT)
             continue;
-        const float v = pedal_v(pd, run.plevel[k]);
-        switch (pd) {                   // (what pedal_say says)
-        case PD_OVERDRIVE: m.sp_more += v, m.sp_drain *= 1.2f; break;
-        case PD_COMPRESSOR: m.rock_loss_k *= 1 - v, m.rock_gain_k *= 0.75f; break;
-        case PD_FUZZ: m.sp_gain_k *= 1 + v, m.window_k *= 0.9f; break;
-        case PD_WAH: m.wah = v; break;
-        case PD_DELAY: m.echo = v, m.rock_loss_k *= 1.1f; break;
-        case PD_CHORUS: m.chord = v, m.lone = 0.1f; break;
-        case PD_TUNER: m.window_k *= 1 + v, m.score_k *= 0.85f; break;
-        case PD_GATE: m.overhit_safe = true, m.score_k *= 1 + v; break;
-        case PD_PHASER: m.sp_drain /= 1 + v, m.rock_loss_k *= 1.15f; break;
-        case PD_OCTAVE: m.octave = v, m.rock_loss_k *= 1.5f; break;
-        case PD_REVERB: m.soft_miss = true, m.rock_loss_k *= 1 - v; break;
-        case PD_MUFF: m.score_k *= 1 + v; break;
-        case PD_TALKBOX: m.phrase_pay = v; break;
-        case PD_LOOPER: m.loop = (int)v, m.rock_loss_k *= 1.15f; break;
-        case PD_METRONOME: m.window_k *= 1 + v; break;
-        case PD_SUSTAINER: m.ring_on = true, m.sus_k *= 1 + v; break;
-        case PD_BOOSTER: m.finale = v; break;
-        case PD_FEEDBACK: m.feedback = v, m.rock_loss_k *= 2; break;
-        }
+        pedal_mods(&m, pd, run.plevel[k]);
     }
     if (run.hype)
         m.sp_start = 1;

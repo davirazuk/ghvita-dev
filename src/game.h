@@ -84,6 +84,7 @@ typedef struct {
 // the Tour's pedals by number (rogue.inc's table; the song lights each as it does something)
 enum { PD_OVERDRIVE, PD_COMPRESSOR, PD_FUZZ, PD_WAH, PD_DELAY, PD_CHORUS, PD_TUNER, PD_GATE, PD_PHASER, PD_OCTAVE, PD_REVERB, PD_MUFF, PD_TALKBOX,
        PD_LOOPER, PD_METRONOME, PD_SUSTAINER, PD_BOOSTER, PD_FEEDBACK, PD_COUNT };
+void game_net_mods(int r, const GameMods * m);  // another device's player's (after game_net_join)
 void game_set_mods(const GameMods * m);
 void game_crowd_refill(void);                   // the crowd meter back at full (a Tour run's Second Wind)
 // a Tour run's Crowd Goals on the next song (n 0: none): kind 0 streak, 1 notes, 2 phrases, 3 Star Power notes,

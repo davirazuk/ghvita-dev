@@ -161,6 +161,7 @@ static double sel_t;
 static Tex * art;
 static int art_for = -1, preview_for = -1;
 // part and difficulty
+static bool mt_pedal_on;                // (a Tour together: this show's played with a pedal: its scores aren't the song's own)
 static int sel_part, sel_diff;
 static int want_diff;               // the difficulty last picked (a part without it gets the nearest)
 static uint8_t sel_diffs[PART_COUNT];   // the difficulties each part of the chosen song has, a bit each
@@ -7644,7 +7645,7 @@ static void finish_song(int how)
     // practice: a practised stretch, or a slowed song, would otherwise go down as the chart's best
     result_slowed = !practicing && game_song_speed() < 0.995f ? (int)(game_song_speed() * 100 + 0.5f) : 0;
     result_faster = !practicing && game_song_speed() > 1.005f ? (int)(game_song_speed() * 100 + 0.5f) : 0;
-    bool counts = !autoplay && !practicing && !result_slowed && !game_arcade() && !rogue_on;   // (a run's pedals: its own)
+    bool counts = !autoplay && !practicing && !result_slowed && !game_arcade() && !rogue_on && !(mp_round && mt_pedal_on);   // (a run's pedals: its own)
     if (setlist_at >= 0 && !tour_on) {
         gig.songs++;
         gig.score += result.failed ? 0 : result.score;
@@ -11543,7 +11544,7 @@ static void news_screen(void)
         "Songs end like a show: the band finishes on the last chord, the jets go off with it, and the singer waves goodbye.",
         "The Guitar Hero HUD is World Tour's again, the multiplier and its lamps on the board; Stage Tour's hangs on its rail. The crowd catches the stage's light.",
         "ONLINE has Arcade: everybody plays the whole band's notes with no strum, on four lanes or five. Everyone needs this version.",
-        "And a Tour together: five shows on five stages, each harder than the last, the scores adding up to one winner.",
+        "And a Tour together: five shows on five stages, each harder than the last, a pedal each, the scores adding up to one winner.",
         "The guitarists hold a pick and it crosses the strings on every strum; each finger of the other hand goes down with its note.",
         "The first look of the game is back: a drawn band cut out of card on a picture of the stage. Options > Band on stage > Cardboard, as at first.",
         "Nobody plays to silence: while their part rests the band stands and looks around, and the drummer sits it out.",
@@ -12097,6 +12098,9 @@ static void mp_round_over(void)
     mt_wait = mp_mode() == PM_TOUR, mt_since = now_s;
     mp_send_state(&st);
     mp_song_over();
+    game_set_mods(NULL);
+    game_set_run_items(NULL, 0, NULL, NULL, 0);
+    mt_pedal_on = false;
     game_versus(NULL);
 }
 
@@ -12528,6 +12532,26 @@ static void mt_deal(int show)
     mp_choose(pick[at >= got ? got - 1 : at]);
 }
 
+// the pedal each takes into a show, better as the tour goes on (none, unless they pick one)
+static int mt_pedal = -1;
+static int mt_level(int show)
+{
+    return show >= 5 ? 3 : show >= 3 ? 2 : 1;
+}
+
+static bool mt_fits(int pd, int part)
+{
+    return pd < 0 || (pd < RP_COUNT && (rpedal[pd].who & (part == PART_DRUMS ? 2 : part == PART_VOCALS ? 4 : 1)));
+}
+
+static GameMods mt_mods(int pd, int show)
+{
+    GameMods m = {1, 1, 1, 1, 1, 0, false, 0, 1, 1, 1};
+    if (pd >= 0 && pd < RP_COUNT)
+        pedal_mods(&m, pd, mt_level(show));
+    return m;
+}
+
 static void mt_begin(void)
 {
     const int32_t none[MP_PLAYERS] = {0};
@@ -12628,7 +12652,14 @@ static void lobby_screen(void)
     static int mt_show_was;
     if (mt_show != mt_show_was)
         mt_show_was = mt_show, mt_wait = false;
-    const bool mt_over = mt_show > MT_SHOWS;
+    const bool mt_over = mt_show > MT_SHOWS, mt_board = mt_show && !mt_over && mp_pedals_can();
+    if (!mt_fits(mt_pedal, part))
+        mt_pedal = -1;
+#ifndef __vita__
+    if (getenv("GHV_TOURPEDAL"))
+        mt_pedal = atoi(getenv("GHV_TOURPEDAL"));       // tests: this one
+#endif
+    mp_pedal(mt_board ? mt_pedal : -1);
     bool host = p2p_hosting();
     double start = mp_start_at();
     enum { L_SONG, L_MODE, L_PART, L_DIFF, L_READY, L_SHARE, L_CHAT, L_LEAVE, L_ROWS };
@@ -12654,7 +12685,11 @@ static void lobby_screen(void)
         } else if (lr && mp_row == L_MODE && !host)
             mp_say("The host chooses the mode");
         if (lr && s && !mp_am_ready()) {
-            if (mp_row == L_PART)
+            if (mp_row == L_SHARE && mt_board)
+                do
+                    mt_pedal = (mt_pedal + 1 + lr + RP_COUNT + 1) % (RP_COUNT + 1) - 1;
+                while (!mt_fits(mt_pedal, part));
+            else if (mp_row == L_PART)
                 mp_step_part(s, lr, &part, &diff);
             else if (mp_row == L_DIFF)
                 for (int k = 0; k < DIFF_COUNT; k++) {
@@ -12686,6 +12721,8 @@ static void lobby_screen(void)
                     mp_say(host ? "Pick a song first" : "Waiting for the song");
                 else
                     mp_ready(!mp_am_ready());
+            } else if (mp_row == L_SHARE && mt_board) {
+                mp_say("Left and right: another pedal");
             } else if (mp_row == L_SHARE) {
                 mp_list_sel = mp_list_top = 0;
                 mp_ask_list();
@@ -12729,6 +12766,13 @@ static void lobby_screen(void)
         game_set_arcade(arc ? part == 1 ? 2 : 1 : 0);
         if (mt_show)
             game_force_venue(mt_stage(mt_show));
+        {
+            const GameMods mine = mt_mods(mt_board ? mt_pedal : -1, mt_show);
+            game_set_mods(mt_board && mt_pedal >= 0 ? &mine : NULL);
+            game_set_goals(0, NULL, NULL, NULL, NULL);
+            game_set_run_items(mt_board && mt_pedal >= 0 ? &mt_pedal : NULL, mt_board && mt_pedal >= 0 ? 1 : 0, NULL, NULL, 0);
+            mt_pedal_on = mt_board && mt_pedal >= 0;
+        }
         const bool began = idx >= 0 && game_start(s, part, diff);
         if (mt_show)
             game_force_venue(NULL);
@@ -12749,6 +12793,10 @@ static void lobby_screen(void)
                     mp_player_pick(p, &tp, &td);
                     mp_rp[mp_rn] = p;
                     game_net_join(mp_rn, mp_player_name(p), tp >= 0 && td >= 0 ? tp : PART_VOCALS, td, mp_mode());
+                    if (mt_board) {
+                        const GameMods theirs = mt_mods(mp_player_pedal(p), mt_show);
+                        game_net_mods(mp_rn, &theirs);
+                    }
                     mp_rn++;
                 }
                 game_net_fast(mp_fast());
@@ -12818,7 +12866,7 @@ static void lobby_screen(void)
         float y = 106 + i * 37;
         bool on = i == mp_row;
         tap_item(40, y, 428, 33, i - mp_row);
-        font_draw(res.ui, i == L_PART && mp_mode() == PM_ARCADE ? "Your lanes" : names[i], 56, y + 5, 20, on ? WHITE : RGBA(212, 214, 224, 255), ALIGN_LEFT);
+        font_draw(res.ui, i == L_PART && mp_mode() == PM_ARCADE ? "Your lanes" : i == L_SHARE && mt_board ? "Pedal" : names[i], 56, y + 5, 20, on ? WHITE : RGBA(212, 214, 224, 255), ALIGN_LEFT);
         t[0] = 0;
         uint32_t c = on ? RGBA(255, 236, 190, 255) : STC_INFO;
         if (i == L_SONG)
@@ -12829,13 +12877,25 @@ static void lobby_screen(void)
             snprintf(t, sizeof(t), !s ? "-" : me_ready ? "%s" : "<  %s  >", mp_part_name(part));
         else if (i == L_DIFF)
             snprintf(t, sizeof(t), !s ? "-" : me_ready ? "%s" : "<  %s  >", diff_name(diff));
+        else if (i == L_SHARE && mt_board)
+            snprintf(t, sizeof(t), me_ready ? "%s" : "<  %s  >", mt_pedal < 0 ? "None" : rpedal[mt_pedal].name);
         else if (i == L_READY) {
             snprintf(t, sizeof(t), "%s", me_ready ? "READY" : "Not yet");
             c = me_ready ? good : c;
         }
         font_draw_fit(res.ui, t, 456, y + 6, 19, 270, c, ALIGN_RIGHT);
     }
-    draw_wrapped(party_how(mp_mode()), 44, 408, 15, 420, 2, dim);
+    if (mt_board && mp_row == L_SHARE) {
+        char say_[260];
+        if (mt_pedal < 0)
+            snprintf(say_, sizeof(say_), "A pedal for this show, better as the tour goes on: level %d now.", mt_level(mt_show));
+        else {
+            const char * down = pedal_down(mt_pedal, mt_level(mt_show));
+            snprintf(say_, sizeof(say_), "Level %d: %s%s%s", mt_level(mt_show), pedal_up(mt_pedal, mt_level(mt_show)), down[0] ? "; but " : "", down);
+        }
+        draw_wrapped(say_, 44, 408, 15, 420, 2, STC_INFO);
+    } else
+        draw_wrapped(party_how(mp_mode()), 44, 408, 15, 420, 2, dim);
     // one line on what's going on: a word just said, a song on its way, or who's being waited for
     {
         char in[96] = "", out[96] = "", who[200] = "";

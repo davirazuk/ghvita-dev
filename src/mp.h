@@ -49,6 +49,10 @@ bool mp_mode_can(int mode);             // every device here has it (Arcade: bui
 // a Tour together: the show it's at (1.., one past the last: over; 0 none) and everyone's points so far. The host's to say
 void mp_tour_set(int show, const int32_t tot[MP_PLAYERS]);
 int mp_tour(int32_t tot[MP_PLAYERS]);
+// each one's pedal for the show (-1 none), told to everybody; can: whether everybody here can play with them (caps 7)
+void mp_pedal(int pd);
+int mp_player_pedal(int p);
+bool mp_pedals_can(void);
 void mp_send_attack(int a);
 int mp_attack_in(void);                 // an attack from them (-1 none)
 bool mp_am_ready(void);

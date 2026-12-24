@@ -547,10 +547,13 @@ static __typeof__(G) * duo_state(int who)
 
 static void battle_swap(int who);
 
+static void pedals_swap(int who);
+
 static void duo_swap(int who)
 {
     if (who <= 0)
         return;
+    pedals_swap(who);
     static __typeof__(G) t;
     memcpy(&t, &G, sizeof(G));
     memcpy(&G, &G_extra[who - 1], sizeof(G));
@@ -733,6 +736,17 @@ static struct {
     double t0, t1;                      // the part's first and last notes
     struct { double t, pts, pts_t; float on; } fx[PD_COUNT];        // when each last did something, what it made, and whether it's at it all along
 } pedals_;
+
+// everybody else's: what their pedals do and where they are in it, there while it's their turn (duo_swap)
+static GameMods mods_x[DUO_MAX - 1];
+static __typeof__(pedals_) pedals_x[DUO_MAX - 1];
+static void pedals_swap(int who)
+{
+    static __typeof__(pedals_) t;
+    const GameMods g = gmods;
+    gmods = mods_x[who - 1], mods_x[who - 1] = g;
+    memcpy(&t, &pedals_, sizeof(t)), memcpy(&pedals_, &pedals_x[who - 1], sizeof(t)), memcpy(&pedals_x[who - 1], &t, sizeof(t));
+}
 
 static void pedal_lit(int pd, double pts)
 {
@@ -10686,7 +10700,7 @@ static void st_flat_plate(float l, float top, float w, float ph);
 static void st_halo(float x, float y, float r, uint32_t c);
 static void draw_run_items(void)
 {
-    if ((!ritems.np && !ritems.nc) || G.sing || duo.on || plat_below() > 0)
+    if ((!ritems.np && !ritems.nc) || G.sing || (duo.on && !net.on) || plat_below() > 0)
         return;
     float a = G.t < 0.5 ? (float)(G.t / 0.5) : 1;
     a = a < 0 ? 0 : a;
@@ -10735,6 +10749,12 @@ static void draw_run_items(void)
 void game_crowd_refill(void)
 {
     G.rock = G.needle = 1;
+}
+
+void game_net_mods(int r, const GameMods * m)
+{
+    if (r >= 0 && r < DUO_MAX && rem[r].slot > 0 && m)
+        mods_x[rem[r].slot - 1] = *m;
 }
 
 void game_set_mods(const GameMods * m)
@@ -11508,6 +11528,8 @@ static bool duo_add_player(int who, int part, int diff)
     if (part != PART_VOCALS && (!p || !p->note_count))
         return false;
     memcpy(&G_extra[who - 1], &G, sizeof(G));
+    mods_x[who - 1] = (GameMods){1, 1, 1, 1, 1, 0, false, 0, 1, 1, 1};
+    memset(&pedals_x[who - 1], 0, sizeof(pedals_x[0]));
     duo_swap(who);
     G.second = true;
     G.player_index = who;

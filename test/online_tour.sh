@@ -1,5 +1,5 @@
 #!/bin/bash
-# Two copies play a Tour together, its first two shows: the points must add up the same on both, and the next show be dealt.
+# Two copies play a Tour together, its first two shows: a pedal each: the points must add up the same on both, and the next show be dealt.
 set -u
 cd "$(dirname "$0")"
 root=..; bin=${GHV_BIN:-$root/build-pc/ghvita}; shows=${1:-2}
@@ -10,7 +10,7 @@ for i in 0 1; do
     logs+=("$(mktemp)")
     role=host; [ $i = 1 ] && role=join
     SDL_AUDIODRIVER=dummy GHV_DATA=data_ot$i/ GHV_ASSETS=${GHV_ASSETS:-$root/assets/} GHV_SHOTS=shots/ GHV_AUTOPLAY=1 GHV_P2P_LOOPBACK=1 GHV_P2P_PORT=${PORT:-} \
-        GHV_WINDOW=960x544 GHV_MPAUTO=$role GHV_MPSONG="Test Song 1" GHV_MPMODE=4 GHV_MPLOOP=1 GHV_TOURSHORT=1 \
+        GHV_WINDOW=960x544 GHV_MPAUTO=$role GHV_MPSONG="Test Song 1" GHV_MPMODE=4 GHV_MPLOOP=1 GHV_TOURSHORT=1 GHV_TOURPEDAL=$((i * 11)) \
         GHV_PART=0 GHV_DIFF=$((3 - i)) timeout 400 $bin >"${logs[$i]}" 2>&1 &
     pids+=($!)
     sleep 1

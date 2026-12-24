@@ -2,6 +2,10 @@
 
 Every change to the standalone game and to the port workspace is listed here, newest first.
 
+## 2026-12-24 — Pedals in the Tour online
+- Each player picks a pedal for a show (the lobby's Share songs is Pedal in a Tour), better as it goes on: level 1, 2 from the third show, 3 in the fifth. Told to everybody (MT_PEDAL, caps 7), and
+  worked out on each device for every player: what a pedal does and where it's at are swapped with the player (`pedals_swap` in `duo_swap`). Scores with one aren't the song's own.
+
 ## 2026-12-24 — The rail behind the plates, World Tour's own HUD as it was, the crowd in the light
 - Stage Tour's HUD: the left rail goes on up behind the score and streak plates (`st_hang`), which are cut along its outer side and clip over it with their tab, as its recordings at four times their
   size have it. (They hung over the board, the rail stopping at the meter.) Not up the board past them.

@@ -23,6 +23,7 @@ enum { MT_LOBBY = 10, MT_PICK, MT_READY, MT_START, MT_STATE, MT_OVER, MT_MODE, M
        // caps 3: the start waits for every device to have loaded the song (a Vita takes longer and came in with the
        // first notes gone - the user: "online doesnt wait for the vita to load"): each says MT_LOADED, then the host's GO
        MT_LOADED = 40, MT_GO = 41, MT_CHAT = 42,
+       MT_PEDAL = 44,           // (caps 7) a player's number, their pedal + 1
        MT_TOUR = 43,            // (caps 6) a Tour together: the show, then everyone's points
 
        MT_LIST_REQ = 20, MT_LIST, MT_LIST_END, MT_GET, MT_SONG_BEGIN, MT_FILE_BEGIN, MT_FILE_DATA, MT_FILE_END, MT_SONG_END,
@@ -278,8 +279,10 @@ static void lobby_reset(void)
     M.their_part = M.their_diff = -1;
 }
 
+static int8_t pedal_of[MP_PLAYERS];     // each one's in a Tour (+ 1: 0 none)
 static void link_reset(void)
 {
+    memset(pedal_of, 0, sizeof(pedal_of));
     lobby_reset();
     M.chat_n = 0;
     M.list_n = 0;
@@ -569,7 +572,7 @@ static void forward(int from, int type, const uint8_t * b, int n)
 {
     int pt = type == MT_FRAMES ? MT_PFRAMES : type == MT_FFRAMES ? MT_PFFRAMES : type == MT_STATE ? MT_PSTATE
              : type == MT_SP ? MT_PSP : type == MT_PICK ? MT_PPICK
-             : (type == MT_ATTACK || type == MT_PAUSE || type == MT_RESUME || type == MT_CHAT) ? type : 0;
+             : (type == MT_ATTACK || type == MT_PAUSE || type == MT_RESUME || type == MT_CHAT || type == MT_PEDAL) ? type : 0;
     if (!pt || n > P2P_MAX_MSG - 1)
         return;
     uint8_t m[P2P_MAX_MSG];
@@ -589,6 +592,12 @@ static void forward(int from, int type, const uint8_t * b, int n)
         else
             p2p_link_send(li, pt, m, mn);
     }
+}
+
+static void pedal_in(const uint8_t * b, int n)
+{
+    if (n >= 2 && b[0] < MP_PLAYERS)
+        pedal_of[b[0]] = (int8_t)b[1];
 }
 
 static int tour_show;
@@ -735,6 +744,9 @@ static void got(int type, const uint8_t * b, int n)
             memcpy(&theirs, b, 8);
             M.go_at = theirs - (p2p_clock() - plat_now_us() / 1e6);
         }
+        break;
+    case MT_PEDAL:
+        pedal_in(b, n);
         break;
     case MT_CHAT:
         chat_add((const char *)b, n);
@@ -1067,6 +1079,9 @@ static void got_more(int li, int type, const uint8_t * b, int n)
             M.sp_n++;
         }
         break;
+    case MT_PEDAL:
+        pedal_in(b, n);
+        break;
     case MT_CHAT:
         chat_add((const char *)b, n);
         break;
@@ -1085,7 +1100,7 @@ static void got_more(int li, int type, const uint8_t * b, int n)
 // a guest just in on link li (a second or third): told what the first was told on connecting
 static void greet(int li)
 {
-    uint8_t caps = 6, m = (uint8_t)mp_mode(), b[500];
+    uint8_t caps = 7, m = (uint8_t)mp_mode(), b[500];
     p2p_link_send(li, MT_CAPS, &caps, 1);
     p2p_link_send(li, MT_MODE, &m, 1);
     if (M.key[0])
@@ -1198,7 +1213,7 @@ void mp_poll(void)
         if (st == P2P_CONNECTED) {
             M.my_part = M.my_part < 0 ? 0 : M.my_part;
             M.their_caps = 0;
-            uint8_t caps = 6;           // 1: frames the quick way; 2: more than two players (the roster); 3: the load handshake (4 was seven more modes: gone); 5: Arcade; 6: Tour
+            uint8_t caps = 7;           // 1: frames the quick way; 2: more than two players (the roster); 3: the load handshake (4 was seven more modes: gone); 5: Arcade; 6: Tour; 7: its pedals
 #if !defined(__vita__) && !defined(__EMSCRIPTEN__)
             if (!getenv("GHV_NOCAPS"))      // tests: acting as a build from before MT_CAPS
 #endif
@@ -1578,13 +1593,35 @@ void mp_set_mode(int mode)
 
 bool mp_mode_can(int mode)
 {
-    const int need = mode == PM_ARCADE ? 5 : mode == PM_TOUR ? 6 : 0;
+    const int need = mode == PM_ARCADE ? 5 : mode == PM_TOUR ? 7 : 0;      // (6 had it with no pedals: an odd match of the two)
     if (!need || !mp_active() || !p2p_hosting())
         return true;                    // (a guest plays what the host says)
     for (int li = 0; li < MP_PLAYERS - 1; li++)
         if (p2p_link_on(li) && (li ? LK[li].caps : M.their_caps) < need)
             return false;
     return true;
+}
+
+void mp_pedal(int pd)
+{
+    static double told;
+    const int me = mp_me() < 0 ? 0 : mp_me();
+    const double now = plat_now_us() / 1e6;
+    if (!mp_active() || me >= MP_PLAYERS || (pedal_of[me] == pd + 1 && now - told < 2))
+        return;                         // (again every two seconds: somebody may have come in)
+    told = now, pedal_of[me] = (int8_t)(pd + 1);
+    const uint8_t b[2] = {(uint8_t)me, (uint8_t)(pd + 1)};
+    bsend(MT_PEDAL, b, 2);
+}
+
+int mp_player_pedal(int p)
+{
+    return p >= 0 && p < MP_PLAYERS ? pedal_of[p] - 1 : -1;
+}
+
+bool mp_pedals_can(void)
+{
+    return p2p_hosting() ? mp_mode_can(PM_TOUR) : M.their_caps >= 7;
 }
 
 void mp_tour_set(int show, const int32_t tot[MP_PLAYERS])
