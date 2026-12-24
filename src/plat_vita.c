@@ -4,6 +4,7 @@
 #include <psp2/kernel/processmgr.h>
 #include <psp2/kernel/threadmgr.h>
 #include <psp2/kernel/clib.h>
+#include <psp2/kernel/sysmem.h>      // (sceKernelGetModel: some versions of the SDK have it along with another, some not)
 #include <psp2/ctrl.h>
 #include <psp2/touch.h>
 #include <psp2/motion.h>
