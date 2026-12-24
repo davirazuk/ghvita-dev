@@ -2,6 +2,14 @@
 
 Every change to the standalone game and to the port workspace is listed here, newest first.
 
+## 2026-12-23 — Hand close-ups that stay on the guitar
+- The lens of a hand's close-up rides on the instrument (band3d_guitar: a point by the pickups, the nut, the way it faces), glides along the neck to where the hand is, and turns with
+  whoever's playing. It chased the hand itself, three frames behind: the guitar slid through the picture by most of its height every second (now 0.37 of it, was 0.90; one frame in ten
+  0.93, was 2.25). A guitar turned away from it, or thrown up, is another shot's.
+- Every close-up asks where they were last drawn. The drawing's time wasn't on that question yet, so it was answered with where their loop had them: somewhere else all through a blend
+  from one move to the next. And whoever had been out of the picture had their hands and guitar where they were last seen, seconds ago: the first frame of a cut to them looked there,
+  up to a picture's height off. Tests: GHV_FOLLOWLOG=1, GHV_OLDRIDE=1 (as before), GHV_RIDE="hand body".
+
 ## 2026-12-23 — Your last show behind the results; clean lightning; the drummer's face
 - The stage as a song ends on it - your band, its lights - is kept, small and out of focus (gfx_snapshot), and it's what the results stand on, and the menus after them. The Vita can't
   read its screen back: it keeps the venue's picture.

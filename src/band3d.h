@@ -117,6 +117,8 @@ int band3d_bones(const Band3D * m);
 float * band3d_live(Band3D * m);
 void band3d_live_done(Band3D * m, float * mats, int posed_bones);
 
+// their guitar or bass as last posed, in the anchors' axes: a point on it by the pickups, another at the nut, and which way its strings face (a unit). False: none
+bool band3d_guitar(const Band3D * m, const Band3DDraw * d, float body[3], float nut[3], float front[3]);
 void band3d_anchor(const Band3D * m, const Band3DDraw * d, int which, float out[3]);    // 0 head, 1 chest, 2 pelvis
 bool band3d_placed(const Band3D * m, const Band3DDraw * d, int which, float out[3]);   // last pose's anchor, stage axes from the target
 // which way they face on the stage, by the hips as last posed (radians, 0 the audience, + to the stage's x): the clip's

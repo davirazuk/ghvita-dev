@@ -2592,6 +2592,59 @@ static void lock_shift(const Band3D * m, const Band3DDraw * d, float o[3])
     o[2] = on ? -m->fl_off[2] : 0;
 }
 
+static void gtr_geom(Band3D * m);
+static void bcen_init(Band3D * m);
+
+// a bone where it is now: as they were drawn a frame ago, or for whoever's been out of the picture a while, as what they're doing has it. (Their hands and their
+// guitar were left where they were last seen, seconds ago: a cut to them looked there for a frame, a metre off)
+static bool bone_now(const Band3D * m, const Band3DDraw * d, int b, float o[12])
+{
+    if (b < 0 || b >= m->nbones)
+        return false;
+    if (m->have_prev && fabs(d->stamp - m->prev_t) < 0.1) {
+        memcpy(o, m->prev[b], 12 * sizeof(float));
+        return true;
+    }
+    if ((!m->mats || m->nframes <= 0) && !(d->live && (d->fa == BAND3D_LIVE || d->fb == BAND3D_LIVE)))
+        return false;
+    const float * A = frame_mats(m, d, d->alt_a, d->fa), * B = frame_mats(m, d, d->alt_b, d->fb);
+    if (!A || !B)
+        return false;
+    const float wb = d->wb < 0 ? 0 : d->wb > 1 ? 1 : d->wb;
+    for (int k = 0; k < 12; k++)
+        o[k] = A[b * 12 + k] * (1 - wb) + B[b * 12 + k] * wb;
+    return true;
+}
+
+bool band3d_guitar(const Band3D * model, const Band3DDraw * d, float body[3], float nut[3], float front[3])
+{
+    Band3D * m = (Band3D *)model;           // (its instrument's measured the first time it's asked for)
+    float P[12];
+    if (!m || !d || m->nbones != 128 || !bone_now(m, d, GUITAR_BODY, P))
+        return false;
+    if (!m->gtr_ok)
+        gtr_geom(m);
+    if (m->gtr_ok <= 0)
+        return false;
+    float ls[3];
+    lock_shift(m, d, ls);
+    const float fx = band_flip() ? -1 : 1, len = m->gtr_t1 - m->gtr_t0;
+    const float t[2] = {m->gtr_t0 + 0.24f * len, m->gtr_nut > 0 ? m->gtr_nut : m->gtr_t0 + 0.8f * len};
+    for (int k = 0; k < 2; k++) {
+        float q[3], o[3];
+        for (int c = 0; c < 3; c++)
+            q[c] = m->gtr_c[c] + m->gtr_u[c] * t[k];
+        for (int r = 0; r < 3; r++)
+            o[r] = P[r * 4] * q[0] + P[r * 4 + 1] * q[1] + P[r * 4 + 2] * q[2] + P[r * 4 + 3];
+        float * to = k ? nut : body;
+        to[0] = fx * o[0] + ls[0], to[1] = o[1] + ls[1], to[2] = -o[2] + ls[2];
+    }
+    for (int r = 0; r < 3; r++)
+        front[r] = P[r * 4] * m->gtr_n[0] + P[r * 4 + 1] * m->gtr_n[1] + P[r * 4 + 2] * m->gtr_n[2];
+    front[0] *= fx, front[2] = -front[2];
+    return true;
+}
+
 void band3d_anchor(const Band3D * m, const Band3DDraw * d, int which, float out[3])
 {
     float ls[3] = {0, 0, 0};
@@ -2606,6 +2659,14 @@ void band3d_anchor(const Band3D * m, const Band3DDraw * d, int which, float out[
     if (which == 3 || which == 4) {     // the fret hand's palm, as last posed (0, 0, 0: not yet, or no guitar), or the other
         const float * h = which == 3 ? m->palm_now : m->strum_now;
         const bool has = h[0] != 0 || h[1] != 0 || h[2] != 0;
+        float P[12];
+        if (has && d && m->bcen_ok && !(m->have_prev && fabs(d->stamp - m->prev_t) < 0.1) && bone_now(m, d, which == 3 ? 10 : 14, P)) {
+            const float * q = m->bcen[which == 3 ? 10 : 14];
+            for (int r = 0; r < 3; r++)
+                out[r] = P[r * 4] * q[0] + P[r * 4 + 1] * q[1] + P[r * 4 + 2] * q[2] + P[r * 4 + 3];
+            out[0] = (band_flip() ? -out[0] : out[0]) + ls[0], out[1] += ls[1], out[2] = -out[2] + ls[2];
+            return;
+        }
         for (int c = 0; c < 3; c++)
             out[c] = has ? h[c] + ls[c] : 0;
         return;
