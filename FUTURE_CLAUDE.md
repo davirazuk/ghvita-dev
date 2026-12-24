@@ -3416,6 +3416,7 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
       IS THE RAIL. st_bar: a metal bar from the meters' feet down off the screen. What they threw out before (2026-12, "you brought back the shit rails") was a rail UP the board, past the meters: still out.
 - [ ] 17. THEN RELEASE, "oh and when you finish get everythin in the sd2vita" (2026-12-23: the card they plug in here, /run/media/<user>/VITASD - they asked, so writing the game to it is fine now), then
       "singer animation after before the new picture mode" (2026-12-23).
+- [x] 18a. (2026-12-24) Singer: World Tour's whole performances skipped `mic_to_mouth` (d3.mic_own), so they sang other songs' words with the mic away: now brought back past 5 cm, never out of its stand.
 - [x] 18. (2026-12-24: res.drawn_names, pick_band) THEN "after you do and release all, bring back the og picture mode but better and yea arcade mode whoooohooo" (2026-12-23): the first look of the game - the venue a picture, the
       band drawn on it (cfg.band_pictures, cfg.backdrop, res_venue_shot, res_band_sheet are what's left of it) - as a choice again, and better than it was.
 - [x] 20. (goes first, with 16) "remove esses modo novo que se fez , eles sao uma merda" (2026-12-24, after I had listed the ten online modes): the seven party modes go, Versus, Battle and Co-op stay.
