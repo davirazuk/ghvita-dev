@@ -3727,6 +3727,75 @@ static int getenv_neckold(void)
 #endif
 }
 
+// The neck by the instrument's shape and not by its corners: cut across every couple of centimetres, triangle by triangle, it's the long stretch a hand's breadth wide or less
+// between the body and the pegs. (Many a neck is one long box, with no corner between its two ends: seventeen of the fifty-one had none that could be found, fourteen of the basses
+// among them, and with no neck known no finger was ever put on it.) out: how high its face is, its two edges, where the pegs begin
+static bool neck_cuts(const Band3D * m, const double c[3], const double u[3], const double nn[3], const double ww[3], double tmin, double tmax, double out[4])
+{
+    enum { CUTS = 80 };
+    const B3Mesh * me = &m->lod[0];
+    const double step = (tmax - tmin) / CUTS;
+    float wl[CUTS], wh[CUTS], nh[CUTS];
+    for (int k = 0; k < CUTS; k++)
+        wl[k] = 1e9f, wh[k] = nh[k] = -1e9f;
+    for (int pi = 0; pi < me->nparts; pi++) {
+        const B3Part * p = &me->parts[pi];
+        for (int i = 0; i < p->tc; i++) {
+            double t[3], w[3], n[3];
+            bool his = true;
+            for (int k = 0; k < 3 && his; k++) {
+                const B3Vert * v = &p->v[p->idx[i * 3 + k]];
+                his = v->j[0] == GUITAR_BODY;
+                const double d[3] = {v->p[0] - c[0], v->p[1] - c[1], v->p[2] - c[2]};
+                t[k] = d[0] * u[0] + d[1] * u[1] + d[2] * u[2], w[k] = d[0] * ww[0] + d[1] * ww[1] + d[2] * ww[2], n[k] = d[0] * nn[0] + d[1] * nn[1] + d[2] * nn[2];
+            }
+            for (int k = 0; k < 3 && his; k++) {
+                const int b = (k + 1) % 3;
+                const double lo = fmin(t[k], t[b]), hi = fmax(t[k], t[b]);
+                int at = (int)ceil((lo - tmin) / step - 0.5);
+                for (at = at < 0 ? 0 : at; at < CUTS && tmin + (at + 0.5) * step <= hi && hi - lo > 1e-6; at++) {
+                    const double x = (tmin + (at + 0.5) * step - t[k]) / (t[b] - t[k]), q = w[k] + (w[b] - w[k]) * x, h = n[k] + (n[b] - n[k]) * x;
+                    wl[at] = fminf(wl[at], (float)q), wh[at] = fmaxf(wh[at], (float)q), nh[at] = fmaxf(nh[at], (float)h);
+                }
+            }
+        }
+    }
+    // the longest stretch of it as narrow as a neck, on the pegs' side of the middle
+    int best = 0, from = 0;
+    for (int k = 0, run = 0; k < CUTS; k++) {
+        const bool thin = wh[k] > wl[k] && wh[k] - wl[k] > 0.025f && wh[k] - wl[k] < 0.105f;
+        run = thin ? run + 1 : 0;
+        if (run > best && tmin + (k + 0.5) * step > 0)
+            best = run, from = k - run + 1;
+    }
+    if (best * step < 0.22)
+        return false;
+    // its middle's edges and face: the middle one of each, over its inner three quarters
+    float a[CUTS], b[CUTS], h[CUTS];
+    int cnt = 0;
+    for (int k = from + best / 8; k < from + best * 3 / 4 || !cnt; k++) {
+        int i = cnt++;
+        for (; i > 0 && a[i - 1] > wl[k]; i--)
+            a[i] = a[i - 1];
+        a[i] = wl[k];
+        for (i = cnt - 1; i > 0 && b[i - 1] > wh[k]; i--)
+            b[i] = b[i - 1];
+        b[i] = wh[k];
+        for (i = cnt - 1; i > 0 && h[i - 1] > nh[k]; i--)
+            h[i] = h[i - 1];
+        h[i] = nh[k];
+    }
+    out[0] = h[cnt / 2], out[1] = a[cnt / 2], out[2] = b[cnt / 2];
+    // where the pegs begin: where it widens again past two thirds of the way, or as far out as most have it
+    out[3] = tmin + 0.80 * (tmax - tmin);
+    for (int k = (int)(CUTS * 0.72); k < (int)(CUTS * 0.90); k++)
+        if (wh[k] - wl[k] > 1.22f * (out[2] - out[1])) {
+            out[3] = tmin + k * step;
+            break;
+        }
+    return true;
+}
+
 static void gtr_geom(Band3D * m)
 {
     m->gtr_ok = -1;
@@ -3851,7 +3920,18 @@ static void gtr_geom(Band3D * m)
         break;
     cnt = 0;
     }
-    if (cnt < 8 || whi - wlo > 0.12 || whi - wlo < 0.02) {
+    // by its shape; by its corners only if that finds none
+    double cut[4] = {0, 0, 0, 0};
+    bool cuts = neck_cuts(m, c, u, nn, ww, tmin, tmax, cut);
+#ifndef __vita__
+    if (getenv("GHV_GTRLOG") && cuts)
+        fprintf(stderr, "gtrcuts %s board %.3f width %.3f..%.3f pegs %.3f of %.3f..%.3f\n", m->name, cut[0], cut[1], cut[2], cut[3], tmin, tmax);
+    if (getenv("GHV_NOCUTS"))
+        cuts = false;                   // tests: by its corners alone, as before
+#endif
+    if (cuts)
+        bn = cut[0], wlo = cut[1], whi = cut[2];
+    else if (cnt < 8 || whi - wlo > 0.12 || whi - wlo < 0.02) {
 #ifndef __vita__
         if (getenv("GHV_GTRLOG"))
             fprintf(stderr, "gtrgeom %s no neck: %d points, width %.3f, length %.3f..%.3f\n", m->name, cnt, whi - wlo, tmin, tmax);
@@ -3889,6 +3969,8 @@ static void gtr_geom(Band3D * m)
         // (a headstock starts 0.72-0.9 of the way out: anything else is the shape misread - Nick's at 0.54)
         if (m->gtr_nut && ((m->gtr_nut - tmin) / (tmax - tmin) < 0.72 || (m->gtr_nut - tmin) / (tmax - tmin) > 0.9))
             m->gtr_nut = 0;
+        if (cuts && !m->gtr_nut)
+            m->gtr_nut = (float)cut[3];
     }
 #ifndef __vita__
     if (getenv("GHV_GTRPROF")) {
@@ -3918,8 +4000,8 @@ static void gtr_geom(Band3D * m)
     m->gtr_ok = 1;
 #ifndef __vita__
     if (getenv("GHV_GTRLOG"))
-        fprintf(stderr, "gtrgeom %s neck %.3f..%.3f board %.3f width %.3f..%.3f (%d)\n", m->name, tmax * 0.42, tmax * 0.8, bn, wlo,
-                whi, cnt);
+        fprintf(stderr, "gtrgeom %s neck %.3f..%.3f board %.3f width %.3f..%.3f (%d) nut %.2f\n", m->name, tmax * 0.42, tmax * 0.8, bn, wlo,
+                whi, cnt, (m->gtr_nut - tmin) / (tmax - tmin));
 #endif
 }
 

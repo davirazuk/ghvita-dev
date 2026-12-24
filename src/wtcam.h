@@ -22,7 +22,21 @@ typedef struct {
     float drift[3];             // and its eye's wander (metres, in the camera's axes)
     bool crowdoff;
     int note;                   // the camera note the shot came from (tests' logs)
+    int cut;                    // which cut of the song's this is (another number: another shot)
+    bool own;                   // one of our own
+    float roll;                 // and its tilt (radians)
 } WtView;
+
+// a shot of our own beside the venue's (ownshots.c): the lens on a curve through three places
+enum { OWN_WIDE, OWN_GUITAR, OWN_BASS, OWN_SINGER, OWN_DRUMS, OWN_CROWD };
+typedef struct {
+    uint8_t kind;               // what it can stand in for
+    int8_t look, bone;          // who it's of and where on them (as WtCam's); -1: the place at[]
+    float eye[3][3], at[2][3];  // where it is as it starts, half way and at its end; what it looks at first and last
+    float sox[2], soy[2], hfov[2], roll[2];     // first and last (roll: degrees)
+} OwnShot;
+void own_eye(const OwnShot * s, float t, float out[3]);
+void wtcam_own(const OwnShot * s, int n);       // the venue's, before wtcam_song (0: none)
 
 bool wtcam_load(const char * zone);     // false: no World Tour shots for it (not a disc venue)
 bool wtcam_ready(void);

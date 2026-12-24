@@ -108,6 +108,9 @@ bool gfx_show_kept(void);
 // goes under it). gfx_sharp_fits: whether the card has the time - have, a frame's (ms); stage, what's drawn small either way - by its own clock, where
 // gfx_clock's 1 is the part it's about
 bool gfx_sharp(bool from_kept);
+bool gfx_through_lens(bool from_kept);  // the same at the size it was drawn, for its contrast alone (gfx_lens)
+void gfx_lens(bool on);                 // whether the stage goes through the lens when it's laid over the window (gfx_sharp, gfx_show_kept)
+bool gfx_lens_on(void);                 // and it can here
 typedef struct {
     bool on;
     int n;

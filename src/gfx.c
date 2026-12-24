@@ -2429,9 +2429,100 @@ float gfx_clock_ms(int what)
 }
 
 #if !defined(__vita__) && !defined(GHV_ES) && !defined(__EMSCRIPTEN__)
+// The stage as a lens has it, done where its picture's laid over the window anyway: its lights brighter and its darks held down (measured beside World Tour's own footage of the same
+// room: ours was a fifth darker in its lights, no darker in its darks - a grey picture), the brightest eased in with their colour kept; and at 75% or 50% enlarged by a cubic
+// curve instead of a straight line, which is as sharp again. OpenGL 2: without it the picture's laid as it is
+enum { S_FRAGMENT = 0x8B30, S_VERTEX = 0x8B31, S_COMPILED = 0x8B81, S_LINKED = 0x8B82 };
+static struct {
+    int have;                   // 0 not looked, 1 there, -1 not
+    GLuint prog;
+    GLint u_size, u_k;
+    GLuint (APIENTRY * shader)(GLenum);
+    void (APIENTRY * source)(GLuint, GLsizei, const char * const *, const GLint *);
+    void (APIENTRY * compile)(GLuint);
+    void (APIENTRY * shader_is)(GLuint, GLenum, GLint *);
+    GLuint (APIENTRY * program)(void);
+    void (APIENTRY * attach)(GLuint, GLuint);
+    void (APIENTRY * link)(GLuint);
+    void (APIENTRY * program_is)(GLuint, GLenum, GLint *);
+    void (APIENTRY * use)(GLuint);
+    GLint (APIENTRY * where)(GLuint, const char *);
+    void (APIENTRY * set4)(GLint, GLfloat, GLfloat, GLfloat, GLfloat);
+} lens;
+static float lens_k[4] = {1.45f, 0.035f, 1.05f, 0.50f};         // the gain, how far up the darks are held, the colour, where the bright ones start to ease
+static bool lens_off;
+
+static const char * const lens_vertex = "#version 120\nvarying vec2 uv;\nvoid main() { uv = gl_MultiTexCoord0.xy; gl_Position = gl_Vertex; }\n";
+static const char * const lens_fragment =
+    "#version 120\n"
+    "uniform sampler2D t; uniform vec4 size; uniform vec4 k; varying vec2 uv;\n"
+    "vec3 at(float x, float y) { return texture2D(t, vec2(x, y)).rgb; }\n"
+    "void main() {\n"
+    "  vec3 c;\n"
+    "  if (size.z > 0.5) {\n"
+    "    vec2 p = uv * size.xy, q = floor(p - 0.5) + 0.5, f = p - q;\n"
+    "    vec2 a = f * (-0.5 + f * (1.0 - 0.5 * f)), b = 1.0 + f * f * (-2.5 + 1.5 * f), d = f * (0.5 + f * (2.0 - 1.5 * f)), e = f * f * (-0.5 + 0.5 * f);\n"
+    "    vec2 m = b + d, x0 = (q - 1.0) / size.xy, x1 = (q + d / m) / size.xy, x2 = (q + 2.0) / size.xy;\n"
+    "    c = at(x1.x, x0.y) * m.x * a.y + at(x0.x, x1.y) * a.x * m.y + at(x1.x, x1.y) * m.x * m.y + at(x2.x, x1.y) * e.x * m.y + at(x1.x, x2.y) * m.x * e.y;\n"
+    "    c = max(c / (m.x * a.y + a.x * m.y + m.x * m.y + e.x * m.y + m.x * e.y), 0.0);\n"
+    "  } else c = texture2D(t, uv).rgb;\n"
+    "  float l = dot(c, vec3(0.299, 0.587, 0.114));\n"
+    "  c = max(l + (c - l) * k.z, 0.0) * k.x;\n"
+    "  c = c * c / (c + k.y);\n"
+    "  float top = max(c.r, max(c.g, c.b));\n"
+    "  if (top > k.w) c *= (k.w + (1.0 - k.w) * (1.0 - exp(-(top - k.w) / (1.0 - k.w)))) / top;\n"
+    // (the darks brought down are few steps apart: broken up, or they'd show as rings)
+    "  gl_FragColor = vec4(c + (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) / 255.0, 1.0);\n"
+    "}\n";
+
+static bool lens_ready(void)
+{
+    if (lens.have)
+        return lens.have > 0;
+    lens.have = -1;
+    if (getenv("GHV_NOLENS"))           // tests: the stage's picture as it's drawn
+        return false;
+    if (getenv("GHV_LENS"))
+        sscanf(getenv("GHV_LENS"), "%f %f %f %f", &lens_k[0], &lens_k[1], &lens_k[2], &lens_k[3]);
+    const char * v = (const char *)glGetString(GL_VERSION);
+    const struct { void ** to; const char * name; } want[] = {
+        {(void **)&lens.shader, "glCreateShader"}, {(void **)&lens.source, "glShaderSource"}, {(void **)&lens.compile, "glCompileShader"}, {(void **)&lens.shader_is, "glGetShaderiv"},
+        {(void **)&lens.program, "glCreateProgram"}, {(void **)&lens.attach, "glAttachShader"}, {(void **)&lens.link, "glLinkProgram"}, {(void **)&lens.program_is, "glGetProgramiv"},
+        {(void **)&lens.use, "glUseProgram"}, {(void **)&lens.where, "glGetUniformLocation"}, {(void **)&lens.set4, "glUniform4f"}};
+    bool all = v && atof(v) >= 2.0;
+    for (size_t i = 0; i < sizeof(want) / sizeof(want[0]) && all; i++)
+        all = (*want[i].to = plat_gl_proc(want[i].name)) != NULL;
+    if (!all)
+        return false;
+    const char * const src[2] = {lens_vertex, lens_fragment};
+    lens.prog = lens.program();
+    for (int i = 0; i < 2; i++) {
+        const GLuint s = lens.shader(i ? S_FRAGMENT : S_VERTEX);
+        GLint ok = 0;
+        lens.source(s, 1, &src[i], NULL), lens.compile(s), lens.shader_is(s, S_COMPILED, &ok);
+        if (!ok)
+            return false;
+        lens.attach(lens.prog, s);
+    }
+    GLint ok = 0;
+    lens.link(lens.prog), lens.program_is(lens.prog, S_LINKED, &ok);
+    if (!ok)
+        return false;
+    lens.u_size = lens.where(lens.prog, "size"), lens.u_k = lens.where(lens.prog, "k");
+    lens.have = 1;
+    return true;
+}
+
 // a picture w x h of tw x th over the whole window
 static void whole_window(GLuint id, int w, int h, int tw, int th, int fw, int fh)
 {
+    const bool through = !lens_off && lens_ready();
+    if (through) {
+        lens.use(lens.prog);
+        lens.set4(lens.u_size, (float)tw, (float)th, w < fw * 0.99f ? 1.0f : 0.0f, 0);
+        lens.set4(lens.u_k, lens_k[0], lens_k[1], lens_k[2], lens_k[3]);
+        glDisable(GL_BLEND);
+    }
     glViewport(0, 0, fw, fh);
     glMatrixMode(GL_PROJECTION);
     glLoadIdentity();
@@ -2447,20 +2538,21 @@ static void whole_window(GLuint id, int w, int h, int tw, int th, int fw, int fh
     gfx_quad(q, uv, c);
     gfx_flush();
     current_tex = NULL;
+    if (through) {
+        glEnable(GL_BLEND);
+        lens.use(0);
+    }
 }
 #endif
 
-// What's drawn so far - the stage, at Graphics' 75% or 50% - stretched over the window now, and the rest of the frame at the window's own size: the
-// highway and the HUD sharp over it. (All of it was drawn small and stretched at the end: with the user's half, "top left hud is still ugly as heel".) from_kept:
-// it's the picture gfx_keep has that goes under them. False: nothing to stretch, or it can't be here
-bool gfx_sharp(bool from_kept)
+static bool stage_over(bool from_kept, bool whole)
 {
 #if !defined(__vita__) && !defined(GHV_ES) && !defined(__EMSCRIPTEN__)
     static GLuint tex;
     static int tw, th;
     static bool no;
     int x, y, w, h, fw, fh, ps[4];
-    if (no || tgt_on || plat_render_scale() >= 0.99f || plat_pass_scissor(ps))
+    if (no || tgt_on || (whole && plat_render_scale() >= 0.99f) || plat_pass_scissor(ps) || (!whole && (lens_off || !lens_ready())))
         return false;
     pic_view(&x, &y, &w, &h, &fw, &fh);
     if (fw < 1 || fh < 1 || (from_kept && (kept_no || kept_w != fw || kept_h != fh)))
@@ -2492,15 +2584,30 @@ bool gfx_sharp(bool from_kept)
         }
     }
     current_tex = NULL;
-    plat_render_whole(true);
+    if (whole)
+        plat_render_whole(true);
     pic_view(&x, &y, &w, &h, &fw, &fh);
     whole_window(from_kept ? kept_tex : tex, sw, sh, sw, sh, fw, fh);
     gfx_2d();
     return true;
 #else
-    (void)from_kept;
+    (void)from_kept, (void)whole;
     return false;
 #endif
+}
+
+// What's drawn so far - the stage, at Graphics' 75% or 50% - stretched over the window now, and the rest of the frame at the window's own size: the
+// highway and the HUD sharp over it. (All of it was drawn small and stretched at the end: with the user's half, "top left hud is still ugly as heel".) from_kept:
+// it's the picture gfx_keep has that goes under them. False: nothing to stretch, or it can't be here
+bool gfx_sharp(bool from_kept)
+{
+    return stage_over(from_kept, true);
+}
+
+// the same at the stage's own size, for the lens alone
+bool gfx_through_lens(bool from_kept)
+{
+    return stage_over(from_kept, false);
 }
 
 bool gfx_sharp_fits(GfxSharp * s, float have, float stage)
@@ -2557,6 +2664,25 @@ void gfx_tex_flip(bool on)
         glScalef(1, -1, 1);
     }
     glMatrixMode(GL_MODELVIEW);
+}
+
+// whether the stage goes through the lens here (a PC's): where it doesn't, its lights are made as much stronger themselves
+void gfx_lens(bool on)
+{
+#if !defined(__vita__) && !defined(GHV_ES) && !defined(__EMSCRIPTEN__)
+    lens_off = !on;
+#else
+    (void)on;
+#endif
+}
+
+bool gfx_lens_on(void)
+{
+#if !defined(__vita__) && !defined(GHV_ES) && !defined(__EMSCRIPTEN__)
+    return !lens_off && lens_ready();
+#else
+    return false;
+#endif
 }
 
 void gfx_begin(float r, float g, float b)

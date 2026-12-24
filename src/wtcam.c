@@ -46,6 +46,17 @@ typedef struct {
 static Cut * cuts;
 static int ncuts;
 
+// ours, after the venue's: a cut's shot from OWN_BASE on is one of them
+enum { OWN_BASE = 1000, OWN_MOST = 24 };
+static OwnShot own[OWN_MOST];
+static int nown, own_last[OWN_MOST];    // (the cut each was last in: none comes back before the others have had their turn)
+
+void wtcam_own(const OwnShot * s, int n)
+{
+    nown = n < OWN_MOST ? n : OWN_MOST;
+    memcpy(own, s, (size_t)nown * sizeof(OwnShot));
+}
+
 static uint32_t qbk(const char * s)
 {
     char low[96];
@@ -63,6 +74,7 @@ bool wtcam_ready(void)
 bool wtcam_load(const char * zone)
 {
     memset(&W, 0, sizeof(W));
+    nown = 0;
     free(cuts);
     cuts = NULL;
     ncuts = 0;
@@ -190,8 +202,64 @@ static float rndf(void)
 // random; an array the venue lacks, or one with none of them: the main array
 static int me;                   // the player's member (a "single" shot is of them)
 
+// One of ours for that camera note, or none: half of the wide ones, a good third of the close, and nearly all of the crowd's (World Tour's look at a crowd that isn't there)
+static int pick_own(int note)
+{
+    int kind = -1;
+    float share = 0;
+    switch (note) {
+    case 8: case 9: case 10: case 11: kind = OWN_GUITAR, share = 0.42f; break;
+    case 13: case 14: case 15: case 16: kind = OWN_SINGER, share = 0.34f; break;
+    case 18: case 19: case 20: case 21: kind = OWN_BASS, share = 0.42f; break;
+    case 23: case 24: case 25: case 26: kind = OWN_DRUMS, share = 0.34f; break;
+    case 28: case 29: case 30: case 31: case 45: case 46: kind = OWN_WIDE, share = 0.5f; break;
+    case 43: kind = OWN_CROWD, share = 0.85f; break;
+    }
+    // (one of the wide ones in five looks out at the crowd over somebody's shoulder)
+    const float r = rndf();
+    if (kind < 0 || r >= share)
+        return -1;
+    if (kind == OWN_WIDE && r < 0.10f)
+        kind = OWN_CROWD;
+    for (int pass = 0; pass < 2; pass++) {
+        int best = -1;
+        for (int i = 0; i < nown; i++)
+            if (own[i].kind == kind && (best < 0 || own_last[i] < own_last[best] || (own_last[i] == own_last[best] && (rnd() & 1))))
+                best = i;
+        if (best >= 0) {
+            own_last[best] = ncuts + 1;
+            return OWN_BASE + best;
+        }
+        if (kind != OWN_CROWD)
+            break;
+        kind = OWN_WIDE;
+    }
+    return -1;
+}
+
+static uint32_t type_of(int s)
+{
+    return s >= OWN_BASE ? 0 : W.shot[s].type;
+}
+
+static uint32_t name_of(int s)
+{
+    return s >= OWN_BASE ? 0 : W.shot[s].name;
+}
+
 static int pick_shot(int note, uint32_t last_type, uint32_t last_name)
 {
+#ifndef __vita__
+    if (nown && getenv("GHV_OWNALL")) {     // tests: ours alone, one after another
+        static int turn;
+        return OWN_BASE + turn++ % nown;
+    }
+#endif
+    if (nown) {
+        const int o = pick_own(note);
+        if (o >= 0)
+            return o;
+    }
     const char * sfx;
     uint32_t name, type;
     note_target(note, &sfx, &name, &type);
@@ -363,6 +431,7 @@ void wtcam_song(const Chart * c, uint32_t seed, const Range * solos, int nsolos,
     if (!W.nshot || !c)
         return;
     rng = seed ? seed : 1;
+    memset(own_last, 0, sizeof(own_last));
     int32_t end = c->length_ms > 0 ? c->length_ms : (int32_t)(last_note * 1000) + 10000;
     int cap = end / 700 + 20;
     cuts = calloc((size_t)cap, sizeof(Cut));
@@ -412,7 +481,7 @@ void wtcam_song(const Chart * c, uint32_t seed, const Range * solos, int nsolos,
         int s = pick_shot(note, last_type, last_name);
         if (s < 0)
             break;
-        last_type = W.shot[s].type, last_name = W.shot[s].name;
+        last_type = type_of(s), last_name = name_of(s);
         cuts[ncuts++] = (Cut){t, stop - t, (int16_t)s, (uint8_t)note};
         t = stop;
     }
@@ -427,13 +496,14 @@ void wtcam_song_own(const uint32_t * at, const uint8_t * notes, int n, double la
         return;
     int32_t last = (int32_t)(last_note * 1000), intro_len = ncuts && cuts[0].start_ms < 0 ? cuts[0].len_ms : 0;
     Cut first = cuts[0];
-    Cut * own = calloc((size_t)n + 8, sizeof(Cut));
-    if (!own)
+    Cut * cut = calloc((size_t)n + 8, sizeof(Cut));
+    if (!cut)
         return;
     int k = 0;
     uint32_t last_type = 0, last_name = 0;
+    memset(own_last, 0, sizeof(own_last));
     if (intro_len)
-        own[k++] = first;
+        cut[k++] = first;
     for (int i = 0; i < n; i++) {
         int note = notes[i];
         if (note < 3)
@@ -448,34 +518,34 @@ void wtcam_song_own(const uint32_t * at, const uint8_t * notes, int n, double la
         int s = pick_shot(note, last_type, last_name);
         if (s < 0)
             continue;
-        if (k && own[k - 1].start_ms + own[k - 1].len_ms > t)
-            own[k - 1].len_ms = t - own[k - 1].start_ms;
-        if (k && own[k - 1].len_ms <= 0)
+        if (k && cut[k - 1].start_ms + cut[k - 1].len_ms > t)
+            cut[k - 1].len_ms = t - cut[k - 1].start_ms;
+        if (k && cut[k - 1].len_ms <= 0)
             k--;
-        last_type = W.shot[s].type, last_name = W.shot[s].name;
+        last_type = type_of(s), last_name = name_of(s);
 #ifndef __vita__
         if (getenv("GHV_CAMLOG")) {
             int arr = -1;
             for (int q = 0; q < W.narr; q++)
-                if (s >= W.first[q] && s < W.first[q] + W.count[q])
+                if (s < OWN_BASE && s >= W.first[q] && s < W.first[q] + W.count[q])
                     arr = q;
-            plat_log("wtcut %6d note %2d shot %2d in %s", t, note, s, arr >= 0 ? W.sfx[arr] : "?");
+            plat_log("wtcut %6d note %2d shot %2d in %s", t, note, s, arr >= 0 ? W.sfx[arr] : s >= OWN_BASE ? "ours" : "?");
         }
 #endif
-        own[k++] = (Cut){t, 1 << 30, (int16_t)s, (uint8_t)note};
+        cut[k++] = (Cut){t, 1 << 30, (int16_t)s, (uint8_t)note};
     }
     if (last > 0 && k && pick_from("win") >= 0) {
         int32_t t = last + 500;
-        if (own[k - 1].start_ms < t)
-            own[k - 1].len_ms = t - own[k - 1].start_ms;
-        k += ending_cuts(own + k, t, (int32_t)(rings_till * 1000), 1 << 30);
+        if (cut[k - 1].start_ms < t)
+            cut[k - 1].len_ms = t - cut[k - 1].start_ms;
+        k += ending_cuts(cut + k, t, (int32_t)(rings_till * 1000), 1 << 30);
     }
     if (k < 2) {
-        free(own);
+        free(cut);
         return;
     }
     free(cuts);
-    cuts = own;
+    cuts = cut;
     ncuts = k;
     plat_log("wtcam: the song's own %d cuts", ncuts);
 }
@@ -495,6 +565,37 @@ static float wave(double t, float base, const float * mult, int n, float phase)
     return s / (float)n;
 }
 
+// one of ours now: along its way as fast as the shot is long (a long one doesn't crawl: it's there after six seconds and drifts), its tilt in its up
+static void own_view(const OwnShot * s, double t, float secs, float len, WtView * out)
+{
+    const float over = len > 6 || len <= 0 ? 6 : len < 1.2f ? 1.2f : len;
+    float u = secs / over;
+    u = u < 0 ? 0 : u > 1 ? 1 : u;
+    u = u * (1.25f - 0.25f * u * u) / 1.0f;                     // (slowing a little into its end)
+    u = u > 1 ? 1 : u;
+    WtCam * c = &out->a;
+    own_eye(s, u, c->eye);
+    c->who = c->look = s->look, c->bone = s->bone;
+    c->hfov = s->hfov[0] + (s->hfov[1] - s->hfov[0]) * u;
+    c->sox = s->sox[0] + (s->sox[1] - s->sox[0]) * u, c->soy = s->soy[0] + (s->soy[1] - s->soy[0]) * u;
+    // (its line of sight: at the place, or about where they are - wt_frame turns it to where they really are)
+    float f[3], l = 0;
+    for (int i = 0; i < 3; i++)
+        f[i] = s->at[0][i] + (s->at[1][i] - s->at[0][i]) * u - c->eye[i], l += f[i] * f[i];
+    l = 1 / sqrtf(l > 1e-8f ? l : 1e-8f);
+    for (int i = 0; i < 3; i++)
+        c->fwd[i] = f[i] * l;
+    out->roll = (s->roll[0] + (s->roll[1] - s->roll[0]) * u) * 0.0174533f;
+    c->up[1] = 1;
+    out->b = *c;
+    out->u = 0, out->fov_scale = 1, out->own = true;
+    static const float m134[3] = {1, 3, 4}, m116[2] = {1, 16};
+    out->shake[0] = 0.0040f * wave(t, 0.013f, m134, 3, 0.7f);
+    out->shake[1] = 0.0045f * wave(t, 0.017f, m134, 3, 1.9f);
+    out->drift[0] = 0.03f * wave(t, 0.0023f, m116, 2, 2.3f);
+    out->drift[1] = 0.02f * wave(t, 0.0023f, m116, 2, 4.1f);
+}
+
 bool wtcam_view(double t, WtView * out)
 {
     if (!ncuts)
@@ -509,9 +610,15 @@ bool wtcam_view(double t, WtView * out)
             hi = m - 1;
     }
     const Cut * c = &cuts[lo];
-    const Shot * s = &W.shot[c->shot];
     float secs = (float)(ms - c->start_ms) / 1000.0f, len = c->len_ms / 1000.0f;
     memset(out, 0, sizeof(*out));
+    out->cut = lo + 1;
+    if (c->shot >= OWN_BASE) {
+        own_view(&own[c->shot - OWN_BASE], t, secs, len, out);
+        out->note = c->note;
+        return true;
+    }
+    const Shot * s = &W.shot[c->shot];
     out->a = s->cam[0];
     out->b = s->ncam > 1 ? s->cam[1] : s->cam[0];
     out->fov_scale = 1;
