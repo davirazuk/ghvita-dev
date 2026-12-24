@@ -43,6 +43,10 @@ bool disc_songs_any(void);              // songs have come in from the image
 // skeleton's bones (disc_drum_bones) into mats, 12 floats each; false before it starts or past its end
 typedef struct DiscDrum DiscDrum;
 DiscDrum * disc_drum_open(const char * rocker, const char * song);
+enum { DRUM_ENDINGS = 6 };
+DiscDrum * disc_drum_wait(const char * rocker);          // how one of World Tour's sits a silence out: its time 0 is the last hit before it, 26 s of it
+DiscDrum * disc_drum_ending(const char * rocker, int which, double last);       // how one of World Tour's ends a song, from its last hit on
+double disc_perf_end(const DiscDrum * dd);
 int disc_drum_bones(const DiscDrum * dd);
 bool disc_drum_pose(DiscDrum * dd, double t, float * mats);
 void disc_drum_close(DiscDrum * dd);
@@ -71,6 +75,9 @@ typedef struct {
     bool together;              // with another member: on their marks for it
 } DiscPlan;
 DiscDrum * disc_perf_plan(const char * rocker, int role, const DiscPlan * plan, int n);
+void disc_perf_quick(DiscDrum * dd, float in);          // each of them there in that long
+void disc_perf_from(DiscDrum * dd, float s);
+bool disc_perf_more(DiscDrum * dd, const DiscPlan * p, float in);        // one more after them: a song's ending
 void disc_perf_stand(DiscDrum * dd);    // a singer's moments brought to the stand their performance (below) is at
 // What a singer (role 1), a guitarist (2) or a bassist (3) does all song long: one of World Tour's captures, 55 seconds round, on the song's beat. The one
 // that suits a song: World Tour's own for its songs (song: its name; NULL another's), or made to its tempo, as hard as it wants (heat 0
@@ -84,11 +91,13 @@ float disc_perf_mic(const DiscDrum * dd, int i, double in);         // how far a
 int disc_show_mic(const DiscShow * w, float * away, int most);      // how far a singer has the mic from their mouth (0..1), beat by beat
 // where they are in their two: each at its own beat, or on the way there (in, 0..1) from another place in it (was); and how far from the first to the
 // second (to)
+// (the third, where there is one, how they wait while their part's silent: rest, how far on the way there)
 typedef struct {
-    double beat[2], was[2];
-    float in[2], to;
+    double beat[3], was[3];
+    float in[3], to, rest;
     bool hidden;                // out of the picture
 } DiscShowAt;
+DiscShow * disc_show_calm(const char * rocker, int role, float bpm, uint32_t not_this);
 // a pose of a performance, at a beat of it, for how alike two are: where the head, the elbows, the hands, the feet and the instrument or the stand are
 // from under the hips (metres). disc_show_apart: how far each is, on average, from the other's
 #define SHOW_SHAPE 33
@@ -96,7 +105,7 @@ void disc_show_shape(DiscShow * w, double beat, float * shape);
 float disc_show_apart(const float * a, const float * b);
 // what they're doing at t, whole: their performances (none: NULL), a moment of theirs (dd) over it. How much of the pose is theirs (as disc_perf_pose: 1
 // with a performance)
-float disc_show_pose(DiscShow * const show[2], const DiscShowAt * at, DiscDrum * dd, double t, float * mats);
+float disc_show_pose(DiscShow * const show[3], const DiscShowAt * at, DiscDrum * dd, double t, float * mats);
 // World Tour's jumps for Star Power and the choruses: which 0 the three's together, 1 and 2 each one's own (NULL: none).
 // disc_leap_go starts it at a time (disc_perf_pose then poses it)
 DiscDrum * disc_leap_open(const char * rocker, int role, int which);

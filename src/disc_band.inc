@@ -4095,6 +4095,7 @@ struct DiscDrum {
     float tail[PERF_CUES];                      // seconds added at its end: its last as much again, slowed to a stop
     float from[PERF_CUES];                      // seconds into the clip it's played from (a leap: from the crouch before it)
     float fade_in, fade_out;                    // how long it takes them in and out of it (0: by its length)
+    float quick[PERF_CUES];                     // one that's to be there at once: how long in (0: the others' time)
     bool at_stand[PERF_CUES];                   // a singer's: brought to the stand of their performance (disc_perf_stand)
     bool together[PERF_CUES];                   // DiscPlan's
     bool stands;                                // and that's been done: one that isn't leaves the stand where it is
@@ -4340,6 +4341,44 @@ DiscDrum * disc_perf_plan(const char * rocker, int role, const DiscPlan * plan, 
     return perf_finish(dd, rocker, NULL, keys, role);
 }
 
+void disc_perf_quick(DiscDrum * dd, float in)
+{
+    for (int i = 0; dd && i < dd->n; i++)
+        dd->quick[i] = in;
+}
+
+// the last of them, from so many seconds into its clip
+void disc_perf_from(DiscDrum * dd, float s)
+{
+    if (dd && dd->n)
+        dd->from[dd->n - 1] = s;
+}
+
+// one more, after all of them (a song's ending). in: how long it takes them into it. False: this import hasn't its clip, or there's a later one
+bool disc_perf_more(DiscDrum * dd, const DiscPlan * p, float in)
+{
+    const char * dir = disc_band_dir();
+    if (!dir || !dd || !p || dd->role < 1 || dd->n >= PERF_CUES || p->rate <= 0 || p->len_ms <= 0 || (dd->n && dd->at[dd->n - 1] > p->at))
+        return false;
+    const int i = dd->n;
+    if (!clip_file(dir, p->key, &dd->c[i], true))
+        return false;
+    dd->at[i] = p->at, dd->rate[i] = p->rate, dd->len[i] = p->len_ms / 1000.0 / p->rate;
+    dd->together[i] = p->together, dd->at_stand[i] = false, dd->from[i] = dd->tail[i] = 0, dd->quick[i] = in;
+    if (dd->pel >= 0) {
+        static BPose q;
+        for (int e = 0; e < 2; e++) {
+            pose_bind(&q, &dd->s);
+            pose_clip(&q, &dd->c[i], e ? (float)clip_frames(&dd->c[i]) : 0, false);
+            pose_world(&q);
+            float * o = e ? dd->off_end[i] : dd->off[i];
+            o[0] = q.wt[dd->pel][0] - dd->base[0], o[1] = q.wt[dd->pel][2] - dd->base[1];
+        }
+    }
+    dd->n++;
+    return true;
+}
+
 int disc_moments(int role, DiscMoment * out, int max)
 {
     const char * dir = disc_band_dir();
@@ -4466,6 +4505,72 @@ DiscDrum * disc_drum_open(const char * rocker, const char * song)
     return disc_perf_open(rocker, song, 0);
 }
 
+// How a drummer ends a song: World Tour filmed its drummer through whole songs, and some go on for seconds after the last hit. That much of one of them,
+// its last hit when this song's is (last). NULL: this import hasn't got it
+DiscDrum * disc_drum_wait(const char * rocker)
+{
+    return disc_drum_ending(rocker, DRUM_ENDINGS, 0);
+}
+
+DiscDrum * disc_drum_ending(const char * rocker, int which, double last)
+{
+    static const struct { const char * song; float hit; } of[DRUM_ENDINGS + 1] = {{"overkill", 286.738f}, {"floaton", 197.287f}, {"onearmedscissor", 226.093f},
+                                                                                 {"satchboogie", 189.886f}, {"souldoubt", 166.215f}, {"freakonaleash", 249.270f},
+                                                                                 {"thekill", 214.424f}};       // (his part's over 27 s before the song: how he waits)
+    const char * dir = disc_band_dir();
+    if (!dir || !rocker || which < 0 || which > DRUM_ENDINGS)
+        return NULL;
+    char path[800], line[200], nm[80];
+    snprintf(path, sizeof(path), "%ssong/drums.txt", dir);
+#ifdef __EMSCRIPTEN__
+    plat_wait_asset(path);
+#endif
+    FILE * f = fopen(path, "r");
+    int ms = -1, t;
+    uint32_t keys[PERF_CUES] = {0};
+    unsigned k;
+    while (f && fgets(line, sizeof(line), f))
+        if (sscanf(line, "%79s %d %x", nm, &t, &k) == 3 && !strcmp(nm, of[which].song) && t > ms)
+            ms = t, keys[0] = k;                // (its last piece)
+    if (f)
+        fclose(f);
+    if (ms < 0 || of[which].hit < ms / 1000.0f)
+        return NULL;
+    DiscDrum * dd = calloc(1, sizeof(DiscDrum));
+    if (!dd)
+        return NULL;
+    dd->n = 1, dd->len[0] = -1;
+    dd->at[0] = last - (of[which].hit - ms / 1000.0);
+    dd = perf_finish(dd, rocker, of[which].song, keys, 0);
+    if (dd) {
+        // (only what's shown of it: from a second before the hit on)
+        const float from = (float)((of[which].hit - ms / 1000.0 - 1) * 60);
+        for (int i = 0; i < BBONES; i++)
+            for (int e = 0; e < 2; e++) {
+                BKey ** kp = e ? &dd->c[0].tk[i] : &dd->c[0].rk[i];
+                int * n = e ? &dd->c[0].nt[i] : &dd->c[0].nr[i], drop = 0;
+                while (drop + 1 < *n && (*kp)[drop + 1].f <= from)
+                    drop++;
+                if (drop) {
+                    memmove(*kp, *kp + drop, sizeof(BKey) * (size_t)(*n - drop));
+                    *n -= drop;
+                    BKey * less = realloc(*kp, sizeof(BKey) * (size_t)*n);
+                    *kp = less ? less : *kp;
+                }
+            }
+    }
+    return dd;
+}
+
+// when the last of their moments, or a drummer's performance, is over
+double disc_perf_end(const DiscDrum * dd)
+{
+    double t = -1e9;
+    for (int i = 0; dd && i < dd->n; i++)
+        t = fmax(t, dd->at[i] + (dd->len[i] >= 0 ? dd->len[i] : clip_frames(&dd->c[i]) / 60.0 / dd->rate[i]));
+    return t;
+}
+
 int disc_drum_bones(const DiscDrum * dd)
 {
     return dd ? dd->s.n : 0;
@@ -4505,6 +4610,8 @@ static float perf_weight(const DiscDrum * dd, int i, double t, float * frame)
         float fade_out = dd->tail[i] > 0 ? (float)(2 * dd->tail[i]) : fade;
         if (dd->fade_in > 0)
             fade = dd->fade_in, fade_out = dd->fade_out;
+        if (dd->quick[i] > 0)
+            fade = dd->quick[i];
         w = (float)fmin(1.0, fmin(into / fade, left / fade_out));
         w = w * w * (3 - 2 * w);              // eased, not a straight ramp
         if (w <= 0.001f)
@@ -4835,7 +4942,53 @@ static void show_frame(const DiscShow * w, float f, BPose * p)
     memcpy(p->lt[0], t, sizeof(t));
 }
 
+static DiscShow * show_open(const char * rocker, int role, const char * song, uint32_t pick, float bpm, int heat, uint32_t not_this, bool calm);
+
 DiscShow * disc_show_open(const char * rocker, int role, const char * song, uint32_t pick, float bpm, int heat, uint32_t not_this)
+{
+    return show_open(rocker, role, song, pick, bpm, heat, not_this, false);
+}
+
+// How they wait while their part's silent: the stillest of World Tour's performances there are for them (The Joker's: the head goes four millimetres with the
+// beat, against five and ten centimetres in the rest), a dozen bars of it. not_this: what the one beside them waits in
+DiscShow * disc_show_calm(const char * rocker, int role, float bpm, uint32_t not_this)
+{
+    return show_open(rocker, role, NULL, 0, bpm, 0, not_this, true);
+}
+
+// (the stillest first; the singers' by how far from their mouth they have the mic besides)
+static uint32_t show_choose_calm(const char * dir, int role, int female, uint32_t not_this)
+{
+    static const uint32_t g_[] = {0xfdda79a8u, 0xc33371d7u, 0xcfec1b2au, 0x780dd605u, 0xc1574924u, 0xc3f6174bu, 0x6c946317u}, b_[] = {0x8ff5b6a3u, 0xc1574924u, 0xb936442bu, 0xf794bbacu, 0xfdda79a8u, 0xcfec1b2au},
+                          s_[] = {0xc434eb96u, 0x7cf8912cu, 0x6e3d231du, 0x8e442353u};
+    const uint32_t * want = role == 1 ? s_ : role == 2 ? g_ : b_;
+    const int n = role == 1 ? 4 : role == 2 ? 7 : 6;
+    char path[800], line[200];
+    snprintf(path, sizeof(path), "%ssong/songs.txt", dir);
+#ifdef __EMSCRIPTEN__
+    plat_wait_asset(path);
+#endif
+    FILE * f = fopen(path, "r");
+    int best = n;
+    while (f && fgets(line, sizeof(line), f)) {
+        int r = 0, g = 0;
+        unsigned k = 0;
+        if (sscanf(line, "%*s %d %d %x", &r, &g, &k) != 3 || r != role || g != female || k == not_this)
+            continue;
+        for (int i = 0; i < best; i++)
+            if (want[i] == k)
+                best = i;
+    }
+    if (f)
+        fclose(f);
+#ifndef __vita__
+    if (getenv("GHV_CALM") && role == atoi(getenv("GHV_CALM")))
+        return (uint32_t)strtoul(strchr(getenv("GHV_CALM"), ' ') + 1, NULL, 16);        // tests: this one ("role key")
+#endif
+    return best < n ? want[best] : 0;
+}
+
+static DiscShow * show_open(const char * rocker, int role, const char * song, uint32_t pick, float bpm, int heat, uint32_t not_this, bool calm)
 {
     const char * dir = disc_band_dir();
     if (!dir || !rocker || role < 1 || role > 3)
@@ -4862,7 +5015,7 @@ DiscShow * disc_show_open(const char * rocker, int role, const char * song, uint
         fclose(rf);
     }
     w->role = role;
-    const uint32_t key = ok ? show_choose(dir, role, female, song, pick, bpm, heat, not_this) : 0;
+    const uint32_t key = !ok ? 0 : calm ? show_choose_calm(dir, role, female, not_this) : show_choose(dir, role, female, song, pick, bpm, heat, not_this);
     for (size_t i = 0; key && i < sizeof(show_info) / sizeof(show_info[0]); i++)
         if (show_info[i].key == key)
             w->is = &show_info[i];
@@ -4894,6 +5047,16 @@ DiscShow * disc_show_open(const char * rocker, int role, const char * song, uint
     const float bar = ok ? 4 * 3600.0f / w->is->bpm : 1;
     w->fade = bar / 2;
     w->len = ok ? floorf((clip_frames(&w->c) - 2 - w->fade) / bar) * bar : 0;
+    if (calm && w->len > 12 * bar) {
+        w->len = 12 * bar;              // (half a minute: nobody waits longer than that at a time, and it's kept in memory for each of them)
+        for (int i = 0; ok && i < BBONES; i++)
+            for (int e = 0; e < 2; e++) {
+                const BKey * k = e ? w->c.tk[i] : w->c.rk[i];
+                int * n = e ? &w->c.nt[i] : &w->c.nr[i];
+                while (*n > 2 && k[*n - 2].f > w->len + w->fade + 2)
+                    --*n;
+            }
+    }
     if (!ok || w->pel < 0 || w->len < bar * 2) {
         disc_show_close(w);
         return NULL;
@@ -5162,8 +5325,8 @@ float disc_show_apart(const float * a, const float * b)
 // they're out of the picture
 typedef struct {
     double t;                   // when they were last posed (0: never)
-    double beat[2], was[2];     // their beats then
-    float in[2], to, w[2];      // the shares, and of which moments
+    double beat[3], was[3];     // their beats then
+    float in[3], to, rest, w[2];    // the shares, and of which moments
     int going[2];
     float off[2], at[2];        // how far from their own place they're kept; where the mix had the hips
 } Carry;
@@ -5196,7 +5359,7 @@ static void show_from(DiscShow * w, const DiscShowAt * at, int k, BPose * p, con
     }
 }
 
-float disc_show_pose(DiscShow * const show[2], const DiscShowAt * at, DiscDrum * dd, double t, float * mats)
+float disc_show_pose(DiscShow * const show[3], const DiscShowAt * at, DiscDrum * dd, double t, float * mats)
 {
     static BPose p, q;
     const BSke * s = NULL;
@@ -5233,10 +5396,20 @@ float disc_show_pose(DiscShow * const show[2], const DiscShowAt * at, DiscDrum *
         }
     }
     if (shown && wt[1] < 0.999f && wt[0] < 0.999f) {
-        const float to = at->to;
-        const int one = !show[0] || (show[1] && to >= 0.999f);
+        const float to = at->to, rest = show[2] ? at->rest : 0;
+        const int one = rest >= 0.999f ? 2 : !show[0] || (show[1] && to >= 0.999f);
         s = &show[one]->s, soff = show[one]->soff, role = show[one]->role, pel = show[one]->pel;
         show_from(show[one], at, one, &p, c, cut, slid);
+        if (one != 2 && rest > 0.001f && !(!one && show[1] && to > 0.001f)) {
+            // their part's silent, or just about to be: on the way to how they wait, or from it
+            float more[2], a[2] = {0, 0}, b[2] = {0, 0};
+            show_from(show[2], at, 2, &q, c, cut, more);
+            if (!cut && pel >= 0)
+                hips_xz(&p, pel, a), hips_xz(&q, pel, b);
+            for (int k = 0; k < 2; k++)
+                slid[k] = slid[k] * (1 - rest) + more[k] * rest + (cut ? 0 : (rest - c->rest) * (b[k] - a[k]));
+            pose_mix(&p, &q, rest);
+        }
         if (!one && show[1] && to > 0.001f) {
             float more[2], a[2] = {0, 0}, b[2] = {0, 0};
             show_from(show[1], at, 1, &q, c, cut, more);
@@ -5294,8 +5467,8 @@ float disc_show_pose(DiscShow * const show[2], const DiscShowAt * at, DiscDrum *
     }
     c->t = t;
     if (at) {
-        c->to = at->to;
-        for (int k = 0; k < 2; k++)
+        c->to = at->to, c->rest = at->rest;
+        for (int k = 0; k < 3; k++)
             c->in[k] = at->in[k], c->beat[k] = at->beat[k], c->was[k] = at->was[k];
     }
     for (int k = 0; k < 2; k++)

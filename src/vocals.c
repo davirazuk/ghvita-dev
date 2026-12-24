@@ -577,6 +577,19 @@ bool vox_singing(double t)
 }
 
 // a note sung anywhere in t0..t1 (no vocals: false)
+void vox_gap(double t, double * since, double * till)
+{
+    *since = *till = 1e9;
+    for (int i = 0; i < V.note_count; i++) {
+        const double a = V.notes[i].t / 1000.0, b = a + V.notes[i].len / 1000.0;
+        if (a > t) {
+            *till = a - t;
+            break;
+        }
+        *since = fmin(*since, fmax(0, t - b));
+    }
+}
+
 bool vox_busy(double t0, double t1)
 {
     for (int i = 0; i < V.note_count; i++)

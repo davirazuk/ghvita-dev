@@ -157,10 +157,12 @@ typedef struct {
     int sing_was;                       // the singer's bar last frame (-1 none): the next one in turn runs on unbroken
     // a guitarist's or a bassist's performances (G.show): where they are in each, in its beats, how many of them a beat of the song is
     // (0: not begun), how far over to the heavier one, and when that was
-    double show_k[2], show_t;
-    double show_was[2];                 // (a singer on the way from another place in it, show_in of the way: sing_plan)
-    float show_in[2];
-    float show_s[2], show_to;
+    double show_k[3], show_t;
+    double show_was[3];                 // (a singer on the way from another place in it, show_in of the way: sing_plan)
+    float show_in[3];
+    float show_s[3], show_to;
+    float rest;                         // their part's silent, and will be a while: how far on the way into how they wait (the third performance)
+    double rest_t, rest_pos, quiet;     // (when that was last looked at; how far into the drummer's waiting; how long nothing's been heard of one without a chart)
     float show_goal, show_best;         // which of the two they're on or on the way to; how alike the two are at the best beat for it so far,
     int show_look;                      // which that is, and how many have been looked at
     double show_look_at, show_when;
@@ -301,7 +303,7 @@ static struct {
     DiscDrum * leap[4][LEAPS], * leaping[4];
     double leap_seen[4];
     int leap_n[4];
-    DiscShow * show[4][2];              // what a guitarist and a bassist do all song long (World Tour's captures): the usual, the big sections'
+    DiscShow * show[4][3];              // what a guitarist and a bassist do all song long (World Tour's captures): the usual, the big sections'
     // the 3D band's director: a cut to one of them as Guitar Hero's camera has them (cine_shot >= 0), or the whole
     // stage (-1); who it's on, the beat it cut on and how many beats it holds, which side of the board they're on
     int cine_shot, cine_who, cine_slot;
@@ -361,6 +363,9 @@ static struct {
     BandPart band_part[4];              // each member's own part of the chart
     float stage_col[3], light_col[3];   // what the stage and its lights are tinted now (they glide to the show's)
     double show_t;
+    double end_at, ending_at[4];        // the song's last chord, and when each of them starts how they end it (plan_ending; 0 not)
+    DiscDrum * drum_end;                // (the drummer's: World Tour's own after the last hit of one of its songs)
+    DiscDrum * drum_wait;               // and how he sits a silence out
     struct { float x, y, z, vx, vy, vz, life; uint32_t col; } spark[SPARKS];
     int spark_next;
     int count_done;
@@ -383,7 +388,7 @@ static struct {
     float key_col[3];                   // the lights' colour at full strength
     Tex * art;                          // the song's cover, for the stage's screens
     double party_t;                     // when the confetti last came down
-    bool end_party;
+    bool end_party, end_clap;
     double sp_on_t;                     // when Star Power last went on: the band spins round with it
     double leap_t;                      // when the band last leapt: Star Power going on, or a chorus slamming in
     double intro_end;                   // the camera's on the drummer for the count-in, and pulls back from here
@@ -825,7 +830,7 @@ static bool song_is_wt(const Song * song)
 
 static void shows_close(int r)
 {
-    for (int k = 0; k < 2; k++) {
+    for (int k = 0; k < 3; k++) {
         disc_show_close(G.show[r][k]);
         G.show[r][k] = NULL;
     }
@@ -839,6 +844,10 @@ static void leaps_close(int r)
     }
     G.leaping[r] = NULL;
     shows_close(r);
+    if (r == 0) {
+        disc_drum_close(G.drum_end), disc_drum_close(G.drum_wait);
+        G.drum_end = G.drum_wait = NULL;
+    }
 }
 
 // unseen: nobody's drawn (a dark stage, the cover art): only who the guitarist would be, for their highway, no models
@@ -1732,9 +1741,12 @@ static bool vox_quiet_only(void)
 #endif
 }
 
+static double part_silence(const Part * p, double t0, double t1);
 static bool plan_put(int r, const DiscMoment * m, double at, float rate)
 {
     double len = m->len_ms / 1000.0 / rate;
+    if (r >= 2 && part_silence(G.band_part[r].part, at, at + len) > fmax(1.6, 0.35 * len))
+        return false;                   // (a solo, a kick, a jam: not while they've nothing to play)
     if (plan_cnt[r] >= PLAN_MAX || !plan_free(r, at, len) || at + len > G.last_note_end + 2 || at < 1)
         return false;
     // the singer's moments (another song's, made to its words: mic away, crouching, kicking) only where nobody sings
@@ -2008,8 +2020,8 @@ static void shows_open(const Song * song)
 #endif
     for (int r = first; r < 4; r++) {
         BandPart * bp = &G.band_part[r];
-        bp->show_s[0] = bp->show_s[1] = bp->show_to = 0;
-        bp->show_in[0] = bp->show_in[1] = 1;
+        bp->show_s[0] = bp->show_s[1] = bp->show_s[2] = bp->show_to = 0;
+        bp->show_in[0] = bp->show_in[1] = bp->show_in[2] = 1;
         if (!G.perf_rocker[r][0] || !G.band3d[r])
             continue;
         // (the song again: they have them already. Another song's band is picked afresh, and these let go of)
@@ -2017,7 +2029,12 @@ static void shows_open(const Song * song)
             G.show[r][0] = disc_show_open(G.perf_rocker[r], r, own, h + r * 7919u, bpm, heat, r == 3 ? disc_show_key(G.show[2][0]) : 0);
         if (G.show[r][0] && !G.show[r][1])
             G.show[r][1] = disc_show_open(G.perf_rocker[r], r, NULL, h + r * 7919u + 1, bpm, heat < 2 ? heat + 1 : 2, disc_show_key(G.show[r][0]));
-        for (int k = 0; k < 2; k++)
+#ifndef __vita__
+        if (!getenv("GHV_NOREST"))      // tests: at it all through their silences, as before
+#endif
+        if (G.show[r][0] && !G.show[r][2])
+            G.show[r][2] = disc_show_calm(G.perf_rocker[r], r, bpm, r == 3 ? disc_show_key(G.show[2][2]) : 0);
+        for (int k = 0; k < 3; k++)
             bp->show_k[k] = 4.0 * ((h >> (r * 4 + k * 3)) % 24);     // (not every song from the same bar of it)
     }
     sing_plan_make(bpm);
@@ -2034,7 +2051,9 @@ static void show_tick(int r, double beat, double bpm, bool heavy)
     const double dt = G.t - bp->show_t;
     bp->show_t = G.t;
     const bool cut = dt < 0 || dt > 0.3;
-    for (int k = 0; k < 2 && G.show[r][k]; k++) {
+    for (int k = 0; k < 3; k++) {
+        if (!G.show[r][k])
+            continue;
         const float made = disc_show_bpm(G.show[r][k]);
         float s = bp->show_s[k];
         const bool fresh = s <= 0 || cut;
@@ -2044,7 +2063,7 @@ static void show_tick(int r, double beat, double bpm, bool heavy)
         bp->show_s[k] = s;
         const double go = cut ? 0 : dt * bpm / 60 * s, most = fresh ? 4 : dt * 0.6;
         double off = remainder(beat * s - (bp->show_k[k] + go), 4);
-        if (r == 1 && sing_plan.n[k] && s == sing_plan.s[k]) {
+        if (r == 1 && k < 2 && sing_plan.n[k] && s == sing_plan.s[k]) {
             // (the singer: where the words want them, half a beat before the bar, a phrase begins early)
             const int j = (int)floor((beat * s + 0.5) / 4), at = j < 0 ? 0 : j >= sing_plan.n[k] ? sing_plan.n[k] - 1 : j;
             const double round_ = 4.0 * sing_plan.bars[k], want = 4.0 * (sing_plan.at[k][at] + j - at) + beat * s - 4.0 * j;
@@ -2091,6 +2110,57 @@ static void show_tick(int r, double beat, double bpm, bool heavy)
     if (getenv("GHV_SHOWLOG"))          // tests: the song's beat, and theirs
         fprintf(stderr, "show r%d t%.4f beat %.4f at %.3f x%.1f, %.3f x%.1f, to %.2f\n", r, G.t, beat, bp->show_k[0], bp->show_s[0], bp->show_k[1], bp->show_s[1], bp->show_to);
 #endif
+}
+
+// How far on the way into waiting a member is. Their part's silent, and not about to come in: a silence of three and a half seconds or more (two and a
+// half for a drummer), known ahead from the chart. They rocked on right through it - jumped, kicked, banged their heads and played nothing; the drummer
+// nodded the same two beats over and over ("aniimations when idle ... pretty fuckd" - the user)
+static void rest_tick(int r, bool playing)
+{
+    BandPart * bp = &G.band_part[r];
+    const double dt = G.t - bp->rest_t;
+    const bool cut = dt < 0 || dt > 0.5;
+    bp->rest_t = G.t;
+    double since = 0, till = 0;
+    bool known = true;
+    if (r == 1 && G.song && G.song->instrumental && !G.vocal)
+        since = till = 1e9;
+    else if (r == 1 ? vox_end() > 0 : bp->part != NULL) {
+        if (r == 1)
+            vox_gap(G.t, &since, &till);
+        else {
+            since = G.t - bp->held;
+            till = bp->next < bp->part->note_count ? bp->part->notes[bp->next].time / 1e6 - G.t : 1e9;
+        }
+    } else
+        known = false;
+    if (!known) {
+        // (no chart of theirs to look ahead in: by what's heard of them)
+        bp->quiet = playing || cut ? 0 : bp->quiet + dt;
+        since = bp->quiet, till = bp->quiet > 2.5 ? 10 : 0;
+    }
+    bool rest = since > (r ? 0.9 : 0.55) && till > (r ? 0.75 : 0.95) && since + till > (r ? 3.5 : 2.5);
+    if (r == 0 && G.t < 0 && till + G.t < 5)
+        rest = false;                   // (he counts it in)
+    const float step = cut ? 1 : (float)dt / (rest ? r ? 1.1f : 0.8f : 0.7f), d = (rest ? 1 : 0) - bp->rest;
+    bp->rest += d > step ? step : d < -step ? -step : d;
+    if (bp->rest > 0 && !cut)
+        bp->rest_pos += dt;
+}
+
+// the longest a part's silent between two moments of the song
+static double part_silence(const Part * p, double t0, double t1)
+{
+    double most = 0, over = t0;
+    for (int i = 0; p && i < p->note_count; i++) {
+        const double a = p->notes[i].time / 1e6, b = a + p->notes[i].len / 1e6;
+        if (a >= t1)
+            break;
+        if (a > over)
+            most = fmax(most, a - over);
+        over = fmax(over, b);
+    }
+    return p ? fmax(most, t1 - over) : 0;
 }
 
 static void plan_moments(const Song * song)
@@ -2264,6 +2334,127 @@ static void plan_moments(const Song * song)
             }
         }
         plat_log("band: member %d gets %d of World Tour's moments in this song", r, G.perf[r] ? plan_cnt[r] : 0);
+    }
+}
+
+// How a song ends. World Tour has endings of its own, and its songs say where they go: the guitarist's and the singer's gs_endstrum begins on the last chord
+// (Dammit, Band on the Run), the three's gsb_finish two thirds of a second before it (Rebel Yell), the singer's wave goodbye 1.2 s before (On the Road
+// Again). They were in nobody else's song: the last chord rang and everybody went on playing the song's loop, strumming nothing and banging their heads, till
+// the picture went dark ("aniimations when idle and end of songs pretty fuckd" - the user)
+static double last_chord(void)
+{
+    double at[4] = {-1, -1, -1, -1}, last = -1;
+    for (int r = 0; r < 4; r++) {
+        const Part * p = r == 1 ? NULL : G.band_part[r].part;
+        if (p && p->note_count)
+            at[r] = p->notes[p->note_count - 1].time / 1e6, last = fmax(last, at[r]);
+    }
+    const double g_ = fmax(at[2], at[3]);
+    return g_ > 0 && last - g_ < 8 ? g_ : last;         // (the guitars' chord, not the roll of the drums under it)
+}
+
+// when the song's over on the stage: the last chord's been struck, however long it rings on (the crowd's applause waits for that)
+static double show_over(void)
+{
+    return G.end_at > 0 && G.end_at + 0.2 < G.last_note_end ? G.end_at + 0.2 : G.last_note_end;
+}
+
+static void plan_ending(const Song * song)
+{
+    static const struct { const char * nm[4]; float before[4]; } ways[3] = {
+        {{NULL, "gs_endstrum01_s", "gsb_g_finish01", "gsb_b_finish01"}, {0, 0, 0.67f, 0.67f}},     // (Rebel Yell's singer runs to the drums: into them, here)
+        {{NULL, "gs_endstrum01_s", "gs_endstrum01_g", "gsb_b_finish01"}, {0, 0, 0, 0.67f}},
+        {{NULL, "s_endwave01", "gs_endstrum01_g", "gsb_b_finish01"}, {0, 1.24f, 0, 0.67f}},
+    };
+    G.end_at = 0;
+    for (int r = 0; r < 4; r++)
+        G.ending_at[r] = 0;
+    disc_drum_close(G.drum_end);
+    G.drum_end = NULL;
+    if (!G.drum_wait && G.perf_rocker[0][0] && G.band3d[0] && !G.perf[0]
+#ifndef __vita__
+        && !getenv("GHV_NOREST")
+#endif
+    )
+        G.drum_wait = disc_drum_wait(G.perf_rocker[0]);
+    const double T = G.chart ? last_chord() : -1;
+    if (T < 5 || !song)
+        return;
+    G.end_at = T;
+    uint32_t h = 2166136261u;
+    for (const char * c = song->folder; *c; c++)
+        h = (h ^ (uint8_t)*c) * 16777619u;
+    int way = (int)(h >> 7) % 3;
+#ifndef __vita__
+    if (getenv("GHV_NOENDING"))
+        return;                         // tests: as before
+    if (getenv("GHV_ENDING"))
+        way = atoi(getenv("GHV_ENDING")) % 3;
+#endif
+    enum { MOVES = 500 };
+    DiscMoment * all = malloc(sizeof(DiscMoment) * MOVES);
+    for (int r = 1; r < 4 && all; r++) {
+        if (!G.perf_rocker[r][0] || !G.band3d[r])
+            continue;
+        const Part * mine = r == 1 ? NULL : G.band_part[r].part;
+        if (mine && mine->note_count && T - mine->notes[mine->note_count - 1].time / 1e6 > 2.2)
+            continue;                   // (their part was over long before: they've been waiting, and wait on)
+        // (their own song's script has them doing something already)
+        if (G.perf[r] && disc_perf_busy(G.perf[r], T + 0.6, T + 0.8))
+            continue;
+        double at = T - ways[way].before[r];
+        const char * nm = ways[way].nm[r];
+        if (r == 1 && vox_busy(at - 0.1, G.last_note_end + 4)) {
+            // the singer has words over the last chord: when they're out
+            double e = at;
+            while (e < G.last_note_end + 6 && vox_busy(e, e + 60))
+                e += 0.25;
+            at = e + 0.1, nm = "s_endwave01";
+        }
+        const int n = disc_moments(r, all, MOVES);
+        const DiscMoment * m = NULL;
+        for (int i = 0; i < n; i++)
+            if (!strcmp(all[i].name, nm) && (!m || all[i].len_ms > m->len_ms))
+                m = &all[i];            // (the longest cut of it there is)
+        if (!m)
+            continue;
+        const DiscPlan p = {at, m->key, 1, m->len_ms, false};
+        const float in = 0.3f;
+        const double over = at + m->len_ms / 1000.0;
+        bool on = false;
+        if (G.perf[r])
+            on = disc_perf_more(G.perf[r], &p, in);
+        else if ((G.perf[r] = disc_perf_plan(G.perf_rocker[r], r, &p, 1)) != NULL)
+            on = true, disc_perf_quick(G.perf[r], in);
+        if (on) {
+            G.ending_at[r] = at;
+            plat_log("band: member %d ends it with %s at %.2f, the last chord at %.2f", r, nm, at, T);
+            // (a short one: and then they stand and look at the crowd, as the long one ends - not back into the song's loop)
+            const DiscMoment * more = NULL;
+            for (int i = 0; i < n && over < G.last_note_end + 4.5; i++)
+                if (!strcmp(all[i].name, r == 1 ? "gs_endstrum01_s" : r == 2 ? "gs_endstrum01_g" : "gsb_b_finish01") && (!more || all[i].len_ms > more->len_ms))
+                    more = &all[i];
+            if (more && more->len_ms > 7000) {
+                const DiscPlan q = {over - 0.8, more->key, 1, more->len_ms - 3000, false};
+                if (disc_perf_more(G.perf[r], &q, 0.8f))
+                    disc_perf_from(G.perf[r], 3);
+            }
+        }
+    }
+    free(all);
+    const Part * dp = G.band_part[0].part;
+    if (G.perf_rocker[0][0] && G.band3d[0] && dp && dp->note_count) {
+        const double hit = dp->notes[dp->note_count - 1].time / 1e6, own = disc_perf_end(G.perf[0]);
+        int which = (int)((h >> 11) % DRUM_ENDINGS);
+#ifndef __vita__
+        if (getenv("GHV_DRUMEND"))
+            which = atoi(getenv("GHV_DRUMEND")) % DRUM_ENDINGS;
+#endif
+        // (a World Tour song he was filmed in: his own, if it goes on long enough past the song)
+        if (own < G.last_note_end + 3.5 && (G.drum_end = disc_drum_ending(G.perf_rocker[0], which, hit)) != NULL) {
+            G.ending_at[0] = fmax(hit + 0.03, own - 0.4);
+            plat_log("band: the drummer ends it from %.2f, the last hit at %.2f", G.ending_at[0], hit);
+        }
     }
 }
 
@@ -4065,7 +4256,7 @@ static void cine_direct(double beat, bool solo)
                 wtcam_busy(who, who ? n : 0);
                 free(who);
             }
-            wtcam_song(G.chart, seed, mp ? mp->solos : NULL, mp ? mp->solo_count : 0, G.intro_end, G.last_note_end,
+            wtcam_song(G.chart, seed, mp ? mp->solos : NULL, mp ? mp->solo_count : 0, G.intro_end, show_over(), G.last_note_end,
                        member_me());
             // a World Tour song: its own cuts
             ls_song_for(G.song);
@@ -4073,7 +4264,7 @@ static void cine_direct(double beat, bool solo)
             const uint8_t * cn;
             int nc = ls_song_cams(&ct, &cn);
             if (nc && !G.arcade)        // (Arcade's own cuts follow its chart round the band, not the song's)
-                wtcam_song_own(ct, cn, nc, G.last_note_end);
+                wtcam_song_own(ct, cn, nc, show_over(), G.last_note_end);
         }
         int was = G.wtv_ok ? G.wtv.note * 1000 + (int)(G.wtv.a.eye[0] * 10) : -1;
         G.wtv_ok = wtcam_view(G.t, &G.wtv);
@@ -4326,7 +4517,7 @@ static void cine_direct(double beat, bool solo)
     double bps = G.t > 0 ? chart_quarters(G.chart, G.t + 0.5) - chart_quarters(G.chart, G.t) : 1;
     int per = bps * 2 > 0.1 && 8 / (bps * 2) > 4.5 ? 4 : 8;
     int me = member_me(), slot = (int)floor(beat / per);
-    bool over = G.t > G.last_note_end && G.last_note_end > 0;
+    bool over = G.t > show_over() + (G.end_at > 0 ? 0.4 : 0) && G.last_note_end > 0;
     int shot = G.cine_shot, who = G.cine_who;
     bool cut = false;
     static bool was_sp, was_solo;
@@ -6990,7 +7181,8 @@ static void draw_stage(void)
     G.cam_x = G.cam_tx + sinf((float)G.t * 0.23f) * 13 + sinf((float)G.t * 61) * 9 * kick;
     G.cam_y = G.cam_ty + sinf((float)G.t * 0.17f + 1) * 6 + sinf((float)G.t * 47 + 2) * 6 * kick;
     G.kick *= powf(0.9f, G.fstep);
-    if (G.t > G.last_note_end && G.t > 0 && !G.end_party) {
+    if (G.t > (G.end_at > 0 ? fmin(G.end_at, G.last_note_end) : G.last_note_end) && G.t > 0 && !G.end_party) {
+        // (on the last chord, as they finish on it: when it had stopped ringing, up to seven seconds after)
         G.end_party = true;
         party();
         if (G.rock >= 0.5f && !G.failed) {
@@ -7002,6 +7194,9 @@ static void draw_stage(void)
             G.kick = 0.6f;
             G.cheer = 1;
         }
+    }
+    if (G.t > G.last_note_end && G.t > 0 && !G.end_clap) {
+        G.end_clap = true;
         sound_play(res.snd[SND_APPLAUSE], cfg.crowd_vol * 0.1f, false);
     }
     if (dark || (cfg.backdrop == 1 && !G.art)) {
@@ -8016,6 +8211,7 @@ static void draw_band(double beat)
         // (a member with a chart plays it whatever the music's level: with the music turned down, or a quiet part, the
         // drummer sat idle through the notes)
         bool playing = band_playing(r, beat_len) && (G.band_loud > 0.03f || (r != 1 && G.band_part[r].part));
+        rest_tick(r, playing);
         bp->on = playing;
 #ifndef __vita__
         if (playing != bp->was)
@@ -8065,6 +8261,7 @@ static void draw_band(double beat)
         // a crouching singer popped up 26 cm at Star Power. They go on with their own move)
         bool in_moment = r >= 1 && G.perf[r] && G.band3d[r] && G.leap_t > 0 && disc_perf_busy(G.perf[r], G.leap_t + BAND_LEAD - 0.1,
                                                                                                     G.leap_t + BAND_LEAD + 1.85 + 0.5);
+        in_moment = in_moment || (r >= 2 && bp->rest > 0.3f);       // (nor one who's waiting for their part: it's the players who jump)
 #ifndef __vita__
         if (getenv("GHV_JUMPOVERMOMENT"))
             in_moment = false;      // tests: the jump over the moment, as before
@@ -8279,6 +8476,7 @@ static void draw_band(double beat)
             // the drummer's own performance in this song (World Tour's motion capture of the whole song): him as World
             // Tour has him, the song's time, every frame (the grooves and strokes are for the songs without one)
             bool perf = false;
+            float waiting = 0;
 #ifndef __vita__
             static int noperf = -1;                 // tests: the generated grooves, to see the hands they author
             if (noperf < 0)
@@ -8295,6 +8493,35 @@ static void draw_band(double beat)
                     d3.wb = 0;
                     perf = true;
                 }
+            }
+            // the song's last hit struck: what World Tour's drummer does then, out of whatever this one was at
+            float ending = r == 0 && G.drum_end && G.ending_at[0] > 0 && jump_f < 0 && disc_drum_bones(G.drum_end) <= band3d_bones(m3)
+                               ? clamp01((float)(G.t + BAND_LEAD - G.ending_at[0]) / 0.45f) : 0;
+            // or a silence long enough to wait in: what one of World Tour's does then, there and back again
+            if (r == 0 && ending <= 0 && !perf && G.drum_wait && bp->rest > 0 && jump_f < 0 && disc_drum_bones(G.drum_wait) <= band3d_bones(m3)) {
+                const double L = 24.5, u = fmod(bp->rest_pos + 0.5, 2 * L);
+                float * live = band3d_live(m3);
+                if (live && disc_drum_pose(G.drum_wait, 1.0 + (u < L ? u : 2 * L - u), live)) {
+                    band3d_live_done(m3, live, disc_drum_bones(G.drum_wait));
+                    d3.live = live;
+                    waiting = bp->rest * bp->rest * (3 - 2 * bp->rest);
+                }
+            }
+            if (ending > 0) {
+                static float then[128 * 12];
+                float * live = band3d_live(m3);
+                const int nb = disc_drum_bones(G.drum_end);
+                ending = ending * ending * (3 - 2 * ending);
+                if (live && nb <= 128 && disc_drum_pose(G.drum_end, G.t + BAND_LEAD, then)) {
+                    const bool from_own = perf && ending < 1;           // (his own capture's still in there: from that)
+                    for (int i = 0; i < nb * 12; i++)
+                        live[i] = from_own ? live[i] + (then[i] - live[i]) * ending : then[i];
+                    band3d_live_done(m3, live, nb);
+                    d3.live = live;
+                    if (from_own)
+                        ending = 1;
+                } else
+                    ending = 0;
             }
             int groove = !perf && r == 0 && jump_f < 0 && f < 48 && f == bp->cell && band3d_frames(m3, false) >= 128
                              ? drum_groove(bp, beat_len, band3d_frames(m3, false) >= 224) : -1;
@@ -8369,6 +8596,15 @@ static void draw_band(double beat)
                 d3.fa = jump_f >= 0 ? jump_f + jo : f;
                 d3.fb = next_f + (jump_f >= 0 ? jo : 0);
                 d3.wb = f_frac;
+            }
+            if (ending > 0 || waiting > 0) {
+                const float w_ = ending > 0 ? ending : waiting;
+                if (w_ >= 1)
+                    d3.fa = BAND3D_LIVE;
+                d3.fb = BAND3D_LIVE;
+                d3.wb = w_ >= 1 ? 0 : w_;
+                d3.w2 = 0;
+                d3.spline = d3.alt_b = false;
             }
             if (r >= 2 && jump_f < 0 && f < 48) {
                 // the strum hand: a stroke for every note, begun a moment early so it crosses the strings on it. Notes
@@ -8576,7 +8812,9 @@ static void draw_band(double beat)
                 show_tick(r, beat + BAND_LEAD * bpm / 60, bpm > 1 ? bpm : 120, wild_now);
             if (r >= 1 && (pf || shown) && jump_f < 0 && (G.t > 0 || shown) && (!pf || disc_drum_bones(pf) <= band3d_bones(m3))) {
                 float * live = band3d_live(m3), to = bp->show_to;
-                const DiscShowAt sat = {{bp->show_k[0], bp->show_k[1]}, {bp->show_was[0], bp->show_was[1]}, {bp->show_in[0], bp->show_in[1]}, to * to * (3 - 2 * to), member_hidden[r] > 2};
+                const float rs = bp->rest * bp->rest * (3 - 2 * bp->rest);
+                const DiscShowAt sat = {{bp->show_k[0], bp->show_k[1], bp->show_k[2]}, {bp->show_was[0], bp->show_was[1], bp->show_was[2]},
+                                        {bp->show_in[0], bp->show_in[1], bp->show_in[2]}, to * to * (3 - 2 * to), rs, member_hidden[r] > 2};
                 float w = !live ? 0 : shown ? disc_show_pose(G.show[r], &sat, G.t > 0 ? pf : NULL, G.t + BAND_LEAD, live)
                                             : disc_perf_pose(pf, G.t + BAND_LEAD, live);
                 if (w > 0) {
@@ -9823,7 +10061,7 @@ static void reset_play(void)
     G.free_t = -100;
     G.pyro_t = -100;
     G.party_t = -100;
-    G.end_party = false;
+    G.end_party = G.end_clap = false;
     G.cam_z = G.cam_tz = 1.04f;
     G.cam_tx = G.cam_ty = 0;
     G.focus = -1;
@@ -9906,6 +10144,7 @@ static void reset_play(void)
     kit_deal();
     shows_open(G.song);
     plan_moments(G.song);
+    plan_ending(G.song);
     if (G.show[1][0]) {
         disc_perf_stand(G.perf[1]);
         for (int k = 0; k < LEAPS; k++)

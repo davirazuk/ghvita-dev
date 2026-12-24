@@ -333,7 +333,27 @@ static bool in_ranges(const Range * r, int n, int32_t ms)
     return false;
 }
 
-void wtcam_song(const Chart * c, uint32_t seed, const Range * solos, int nsolos, double intro_end, double last_note,
+// The song's end from the last chord on (t, ms): the venue's win shots, World Tour's own for it; under a chord that rings on for long, someone close in between.
+// How many cuts it put in
+static int ending_cuts(Cut * to, int32_t t, int32_t rings_till, int32_t end)
+{
+    int sw = pick_from("win"), n = 0;
+    if (sw < 0)
+        sw = pick_shot(28, 0, 0);
+    if (rings_till - t > 5500) {
+        const int near_ = pick_shot(rnd() & 1 ? 13 : 8, 0, 0);
+        if (near_ >= 0) {
+            to[n++] = (Cut){t, 4600, (int16_t)sw, 0};
+            to[n++] = (Cut){t + 4600, 3400, (int16_t)near_, 0};
+            t += 8000;
+            sw = pick_from("win") >= 0 ? pick_from("win") : sw;
+        }
+    }
+    to[n++] = (Cut){t, end - t, (int16_t)sw, 0};
+    return n;
+}
+
+void wtcam_song(const Chart * c, uint32_t seed, const Range * solos, int nsolos, double intro_end, double last_note, double rings_till,
                 int player)
 {
     me = player & 3;
@@ -344,7 +364,7 @@ void wtcam_song(const Chart * c, uint32_t seed, const Range * solos, int nsolos,
         return;
     rng = seed ? seed : 1;
     int32_t end = c->length_ms > 0 ? c->length_ms : (int32_t)(last_note * 1000) + 10000;
-    int cap = end / 700 + 16;
+    int cap = end / 700 + 20;
     cuts = calloc((size_t)cap, sizeof(Cut));
     if (!cuts)
         return;
@@ -363,10 +383,7 @@ void wtcam_song(const Chart * c, uint32_t seed, const Range * solos, int nsolos,
     while (t < end && ncuts < cap) {
         if (last > 0 && t >= last + 500) {
             // the song's over: the venue's win shots, held to the end
-            int sw = pick_from("win");
-            if (sw < 0)
-                sw = pick_shot(28, last_type, last_name);
-            cuts[ncuts++] = (Cut){t, end + 60000 - t, (int16_t)sw, 0};
+            ncuts += ending_cuts(cuts + ncuts, t, (int32_t)(rings_till * 1000), end + 60000);
             break;
         }
         int bz = busy_at && t >= 0 && t / 500 < busy_n ? busy_at[t / 500] : -1;
@@ -402,7 +419,7 @@ void wtcam_song(const Chart * c, uint32_t seed, const Range * solos, int nsolos,
     plat_log("wtcam: %d cuts for the song", ncuts);
 }
 
-void wtcam_song_own(const uint32_t * at, const uint8_t * notes, int n, double last_note)
+void wtcam_song_own(const uint32_t * at, const uint8_t * notes, int n, double last_note, double rings_till)
 {
     // a World Tour song's own cuts (its <song>_cameras_notes): each camera note picks its kind of shot from the
     // venue's, held till the next; the venue's intro before the first, its win shots once the song's over
@@ -410,7 +427,7 @@ void wtcam_song_own(const uint32_t * at, const uint8_t * notes, int n, double la
         return;
     int32_t last = (int32_t)(last_note * 1000), intro_len = ncuts && cuts[0].start_ms < 0 ? cuts[0].len_ms : 0;
     Cut first = cuts[0];
-    Cut * own = calloc((size_t)n + 4, sizeof(Cut));
+    Cut * own = calloc((size_t)n + 8, sizeof(Cut));
     if (!own)
         return;
     int k = 0;
@@ -447,14 +464,11 @@ void wtcam_song_own(const uint32_t * at, const uint8_t * notes, int n, double la
 #endif
         own[k++] = (Cut){t, 1 << 30, (int16_t)s, (uint8_t)note};
     }
-    if (last > 0 && k) {
-        int sw = pick_from("win");
-        if (sw >= 0) {
-            int32_t t = last + 500;
-            if (own[k - 1].start_ms < t)
-                own[k - 1].len_ms = t - own[k - 1].start_ms;
-            own[k++] = (Cut){t, 1 << 30, (int16_t)sw, 0};
-        }
+    if (last > 0 && k && pick_from("win") >= 0) {
+        int32_t t = last + 500;
+        if (own[k - 1].start_ms < t)
+            own[k - 1].len_ms = t - own[k - 1].start_ms;
+        k += ending_cuts(own + k, t, (int32_t)(rings_till * 1000), 1 << 30);
     }
     if (k < 2) {
         free(own);

@@ -13,6 +13,7 @@ void vox_seek(double t);
 void vox_lyrics(double t);                    // the phrases before t are over, unsung and ungraded
 bool vox_has_lyrics(void);                   // the song has words to show (the HUD's top keeps clear of them)
 void vox_autoplay(bool on);
+void vox_gap(double t, double * since, double * till);      // how long since the last of the words was over, and till the next (1e9: none)
 bool vox_busy(double t0, double t1);        // a note sung anywhere between (a singer's moment kept off the words)
 bool vox_singing(double t);                 // in a phrase at time t (no vocals: true)
 float vox_mouth(double t);                  // the singer's mouth on the sung notes, 0 shut..1 wide (no vocals: -1)
