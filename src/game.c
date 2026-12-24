@@ -16188,7 +16188,10 @@ static void draw_fps(float right)
         snprintf(t, sizeof(t), "%d fps  %.1f ms", G.fps, 1000.0 / G.fps);
     else
         snprintf(t, sizeof(t), "- fps");
-    font_draw_shadow(res.ui, t, right - 10, SCREEN_H - 30, 20, WHITE, ALIGN_RIGHT);
+    if (cfg.hud_style == 1 && plat_below() <= 0)        // (small, out of the way: it's not part of the show)
+        font_draw(res.ui, t, right - 10, SCREEN_H - 22, 13, RGBA(255, 255, 255, 150), ALIGN_RIGHT);
+    else
+        font_draw_shadow(res.ui, t, right - 10, SCREEN_H - 30, 20, WHITE, ALIGN_RIGHT);
 }
 
 static bool poster_up;                  // the gig's poster is in the top right corner this frame
@@ -16740,21 +16743,24 @@ static void st_face(const float q[4][3], uint32_t c0, uint32_t c1, uint32_t c2, 
 // well's, outer and inner; z0, z1: along it; far_: how far the far end's slant runs
 static void st_housing(float out, float in, float w0, float w1, float z0, float z1, float far_)
 {
-    const float d = in > out ? 1 : -1, near_z = z0 - 0.52f, step = z0 - 0.10f, deep = -0.17f;     // (d: toward the board)
-    // the ends' top faces: out to where the slant starts, then in to the board's edge
-    const uint32_t f0 = RGBA(94, 97, 105, 255), f1 = RGBA(72, 75, 83, 255), dark = RGBA(56, 61, 77, 255), deepc = RGBA(27, 30, 40, 255);
-    const float under[2][4][3] = {{{out, 0, step}, {in, 0, near_z}, {in, deep, near_z}, {out, deep, step}}, {{out, 0, z0}, {out, 0, step}, {out, deep, step}, {out, deep, z0}}};
-    st_face(under[1], dark, dark, deepc, deepc);
-    st_face(under[0], RGBA(68, 74, 92, 255), dark, deepc, deepc);
+    const float d = in > out ? 1 : -1, step = z0 - 0.055f, near_z = z0 - 0.215f, deep = -0.21f;     // (d: toward the board)
+    const uint32_t f0 = RGBA(94, 97, 105, 255), f1 = RGBA(72, 75, 83, 255);
+    // Its foot, by the buttons: a short lip past the well, cut in to the board's edge, and the thick front of the block under it. (It ran on half as long again
+    // as the button row, a pale spike hanging off the board with nothing under it: "if I said the hud isn't done, the hud isn't done (the bottom one)")
+    // (the front's foot runs in to the board's own edge, further down it: nothing hangs under the board)
+    const float under[2][4][3] = {{{out, 0, z0 + 0.5f}, {out, 0, step}, {out, deep, step}, {out, deep, z0 + 0.5f}},
+                                  {{out, 0, step}, {in, 0, near_z}, {in, 0, near_z - 0.155f}, {out, deep, step}}};
+    st_face(under[0], RGBA(46, 49, 60, 255), RGBA(46, 49, 60, 255), RGBA(20, 21, 27, 255), RGBA(20, 21, 27, 255));
+    st_face(under[1], RGBA(66, 70, 85, 255), RGBA(50, 53, 66, 255), RGBA(22, 23, 30, 255), RGBA(28, 30, 38, 255));
     const float foot[2][4][3] = {{{out, 0, z0}, {in, 0, z0}, {in, 0, step}, {out, 0, step}}, {{out, 0, step}, {in, 0, step}, {in, 0, near_z}, {in, 0, near_z}}};
     st_face(foot[0], f0, f1, f1, f0);
     st_face(foot[1], f0, f1, f1, f1);
     const float top[4][3] = {{out, 0, z1}, {in, 0, z1}, {in, 0, z1 + far_}, {in, 0, z1 + far_}};
     st_face(top, f0, f1, f1, f1);
     // the slants' edges, lit
-    const float e = 0.016f * d, lit[2][4][3] = {{{out, 0, step}, {out + e, 0, step + 0.035f}, {in, 0, near_z + 0.055f}, {in, 0, near_z}},
+    const float e = 0.016f * d, lit[2][4][3] = {{{out, 0, step}, {out + e, 0, step + 0.022f}, {in, 0, near_z + 0.026f}, {in, 0, near_z}},
                                                 {{out, 0, z1}, {out + e, 0, z1 - 0.01f}, {in, 0, z1 + far_ - 0.05f}, {in, 0, z1 + far_}}};
-    st_face(lit[0], RGBA(178, 183, 194, 255), RGBA(150, 155, 166, 255), RGBA(110, 114, 124, 255), RGBA(120, 124, 134, 255));
+    st_face(lit[0], RGBA(150, 154, 164, 255), RGBA(118, 122, 131, 255), RGBA(92, 95, 104, 255), RGBA(108, 112, 121, 255));
     st_face(lit[1], RGBA(168, 173, 184, 255), RGBA(150, 155, 166, 255), RGBA(104, 108, 118, 255), RGBA(110, 114, 124, 255));
     const float side_[4][3] = {{out, 0, step}, {out, 0, z0}, {out + e, 0, z0}, {out + e, 0, step}};
     st_face(side_, RGBA(178, 183, 194, 255), RGBA(178, 183, 194, 255), RGBA(160, 165, 176, 255), RGBA(160, 165, 176, 255));
@@ -16772,6 +16778,11 @@ static void st_housing(float out, float in, float w0, float w1, float z0, float 
         const float q[4][3] = {{A + (B - A) * a, 0, z0}, {A + (B - A) * b, 0, z0}, {A + (B - A) * b, 0, z1}, {A + (B - A) * a, 0, z1}};
         st_face(q, cu, cv, cv, cu);
     }
+    // the ridge goes on across the well's near end (its two sides stopped short there, in stubs), a seam under it
+    const float ra = out + (w0 - out) * 0.72f, rb = w1 + (in - w1) * 0.34f;
+    const float across[2][4][3] = {{{ra, 0, z0 - 0.012f}, {rb, 0, z0 - 0.012f}, {rb, 0, z0}, {ra, 0, z0}}, {{ra, 0, z0}, {rb, 0, z0}, {rb, 0, z0 + 0.027f}, {ra, 0, z0 + 0.027f}}};
+    st_face(across[0], RGBA(44, 46, 54, 255), RGBA(44, 46, 54, 255), RGBA(44, 46, 54, 255), RGBA(44, 46, 54, 255));
+    st_face(across[1], RGBA(128, 132, 141, 255), RGBA(112, 116, 125, 255), RGBA(146, 150, 160, 255), RGBA(160, 164, 174, 255));
 }
 
 // the well's corners rounded: the ridge's colour over what's past an arc in each of its four
@@ -16851,7 +16862,8 @@ static void st_rail(float side, float ztop, float zmeter, float level, bool rock
     #undef RAIL_STRIP
     // the well: across the middle of the frame
     float w0 = lo + ST_RAIL_W * (side < 0 ? 0.2f : 0.1f), w1 = hi - ST_RAIL_W * (side < 0 ? 0.1f : 0.2f), rim = 0.016f;   // (nearer the board)
-    float mz0 = 0.5f, mz1 = zmeter, sz0 = -0.12f, sz1 = 0.38f, zmeter_max = ztop;
+    // (the mark's cell short, as Stage Tour's: half a metre of black under the lamps, a quarter now, and the lamps come down to it)
+    const float mz0 = 0.275f, mz1 = zmeter, sz0 = 0.0f, sz1 = 0.245f, zmeter_max = ztop;
     bool solid = false;                 // (in its housing)
     if (railmode == 1) {
         // Stage Tour's way (its footage, close up): no rail up the board, but a slim dark frame round each meter and the
@@ -16888,7 +16900,15 @@ static void st_rail(float side, float ztop, float zmeter, float level, bool rock
             const float far_ = fminf(0.62f, fmaxf(0, zmeter_max - fz1));
             st_housing(side < 0 ? fx0 - 0.012f : fx1 + 0.012f, side < 0 ? fx1 : fx0, side < 0 ? w0 : w1, side < 0 ? w1 : w0, sz0 - 0.045f, mz1 + 0.045f, far_);
             st_wquad(w0, w1, sz0 - 0.02f, mz1 + 0.02f, RGBA(11, 12, 15, 255), RGBA(11, 12, 15, 255));
-            st_wquad(w0, w1, sz0 - 0.02f, sz1, RGBA(13, 15, 19, 255), RGBA(20, 22, 27, 255));
+            {
+                // (the cell's own light: the crowd's teal, red when they're against you; Star Power's once there's enough of it)
+                const bool lit_ = rock || sp_on || level >= 0.5f;
+                const uint32_t dk = !lit_ ? RGBA(14, 15, 19, 255) : rock && lamps_bad(level) ? RGBA(34, 10, 13, 255) : RGBA(12, 30, 38, 255);
+                const uint32_t br = !lit_ ? RGBA(22, 24, 30, 255) : rock && lamps_bad(level) ? RGBA(66, 16, 20, 255) : RGBA(22, 58, 70, 255);
+                st_wquad(w0, w1, sz0 - 0.02f, (sz0 + sz1) / 2, dk, br);
+                st_wquad(w0, w1, (sz0 + sz1) / 2, sz1, br, dk);
+                st_wquad(w0, w1, sz1 + 0.004f, mz0 - 0.004f, RGBA(92, 95, 104, 255), RGBA(66, 69, 77, 255));       // (the bar of the frame between it and the lamps)
+            }
         } else {
             float ft = fz1, fz2 = run ? zmeter_max : fz1 + 0.9f > zmeter_max ? zmeter_max : fz1 + 0.9f;
             if (run) {
@@ -17031,7 +17051,7 @@ static void st_rail(float side, float ztop, float zmeter, float level, bool rock
         if (fabsf(bx - ax) < 6)
             return;
     }
-    float xc = (w0 + w1) / 2, zc = (sz0 + sz1) / 2, U = fminf((w1 - w0) * 0.95f, (sz1 - sz0) * 0.55f), Z = 1.6f;   // (Z: drawn longer up the board, as their decal is, against its foreshortening)
+    float xc = (w0 + w1) / 2, zc = (sz0 + sz1) / 2, U = fminf((w1 - w0) * 0.80f, (sz1 - sz0) * 1.02f), Z = rock ? 1.55f : 1.15f;   // (Z: drawn longer up the board, as their decal is, against its foreshortening)
     if (rock) {
         uint32_t ic = RGBA(92, 218, 240, 255), back = RGBA(52, 158, 184, 255), dark = RGBA(8, 18, 24, 255), glow = RGBA(60, 190, 230, 80);
         if (bad) {                      // (against you: red, and on the beat)
@@ -17081,13 +17101,21 @@ static void st_rail(float side, float ztop, float zmeter, float level, bool rock
         float cxs, cys;
         st_pt(xc, zc, &cxs, &cys);
         const float uv[4][2] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
+        float across, up_[2], q0[2], q1[2];
+        st_pt(xc - 0.05f, zc, &q0[0], &q0[1]), st_pt(xc + 0.05f, zc, &q1[0], &q1[1]);
+        across = (q1[0] - q0[0]) / 0.1f;
+        st_pt(xc, zc - 0.05f, &q0[0], &q0[1]), st_pt(xc, zc + 0.05f, &q1[0], &q1[1]);
+        up_[0] = (q1[0] - q0[0]) / 0.1f * Z, up_[1] = (q1[1] - q0[1]) / 0.1f * Z;
         gfx_tex(NULL);
         for (int k = 0; k < 5; k++) {
             float at = 1.5708f + k * 1.2566f, al = at - 0.6283f, ar = at + 0.6283f;
             float tip[2], il[2], ir[2];
-            st_pt(xc + cosf(at) * R, zc + sinf(at) * R * Z, &tip[0], &tip[1]);
-            st_pt(xc + cosf(al) * r_, zc + sinf(al) * r_ * Z, &il[0], &il[1]);
-            st_pt(xc + cosf(ar) * r_, zc + sinf(ar) * r_ * Z, &ir[0], &ir[1]);
+            // (foreshortened with the board, but standing up on it: leaned over with the rail's slope it was a bent star)
+            #define STAR(A, L, O) do { O[0] = cxs + cosf(A) * (L) * across + sinf(A) * (L) * up_[0] * 0.25f; O[1] = cys + sinf(A) * (L) * up_[1]; } while (0)
+            STAR(at, R, tip);
+            STAR(al, r_, il);
+            STAR(ar, r_, ir);
+            #undef STAR
             uint32_t mid = RGBA(((c_in & 255) + (c_out & 255)) / 2, (((c_in >> 8) & 255) + ((c_out >> 8) & 255)) / 2,
                                 (((c_in >> 16) & 255) + ((c_out >> 16) & 255)) / 2, 255);
             const float q[4][3] = {{cxs, cys, 0}, {il[0], il[1], 0}, {tip[0], tip[1], 0}, {ir[0], ir[1], 0}};
@@ -17617,10 +17645,25 @@ vocal_strip_done:
         else if (cfg.timing_bar)
             ry -= 14;                   // (clear of the timing bar under it)
         if (cfg.hud_style == 1) {
-            // (with Stage Tour's HUD: its clean face, smaller, on a soft dark pill, not Guitar Hero's gold title)
-            float al = clamp01((0.5f - age) / 0.2f), fs = (duo.on ? 11.5f / hud_s : 17) * pop, w = font_width(res.ui, t2, fs) + 26;    // (several: as big on the screen, whatever their highway's size)
-            gfx_round_rect(sx - w / 2, ry - 2, w, fs + 8, (fs + 8) / 2, RGBA(8, 9, 12, (int)(150 * al)), RGBA(8, 9, 12, (int)(150 * al)));
-            font_draw(res.ui, t2, sx, ry + 1, fs, with_alpha(rc[G.rate_kind], al), ALIGN_CENTER);
+            // (with Stage Tour's HUD: a small word in its own face, spaced out, under the buttons - no box, no count: the streak's on its plate. It was a fat
+            // pill with "PERFECT x171" in yellow, the biggest thing by the buttons)
+            static const uint32_t soft[4] = {RGBA(255, 232, 150, 255), RGBA(150, 238, 172, 255), RGBA(206, 210, 218, 255), RGBA(255, 104, 88, 255)};
+            const float al = clamp01((0.42f - age) / 0.2f), fs = (duo.on ? 11.0f / hud_s : 14.5f) * (age < 0.05f ? 1.12f - age * 2.4f : 1), gap = fs * 0.16f;
+            Font * const face = res.display ? res.display : res.ui;
+            char word[32], one[2] = "";
+            snprintf(word, sizeof(word), "%s", rn[G.rate_kind]);
+            if (cfg.hit_ratings == 2)
+                snprintf(word, sizeof(word), "%s", t2);
+            float w = -gap;
+            for (const char * c = word; *c; c++)
+                one[0] = *c, w += font_width(face, one, fs) + gap;
+            float x = sx - w / 2, y = (sy < 500 ? sy : 500) + (G.t < 4.5 && !game_touch_pads ? -58 : cfg.timing_bar ? -14 : 2);
+            for (const char * c = word; *c; c++) {
+                one[0] = *c;
+                font_draw(face, one, x + fs * 0.05f, y + fs * 0.09f, fs, with_alpha(RGBA(0, 0, 0, 230), al), ALIGN_LEFT);
+                font_draw(face, one, x, y, fs, with_alpha(soft[G.rate_kind], al), ALIGN_LEFT);
+                x += font_width(face, one, fs) + gap;
+            }
         } else
             font_draw_shadow(res.title, t2, sx, ry, (duo.on ? 16 / hud_s : 25) * pop, with_alpha(rc[G.rate_kind], clamp01((0.5f - age) / 0.2f)),
                              ALIGN_CENTER);
