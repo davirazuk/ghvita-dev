@@ -8523,7 +8523,7 @@ enum { O_SPEED, O_HIGHWAY, O_VENUE, O_BAND, O_SING, O_SINGDIFF, O_OFFSET, O_LAYO
        O_CAMERA, O_HWALPHA, O_VLIGHT, O_FLASH, O_POPUPS, O_TIMING, O_LIVE, O_VANISH, O_MISSSND, O_REAR, O_BEND, O_COUNTDOWN,
        O_RESET, O_FIVEPADS, O_DOUBLEKICK, O_EASYSUS, O_COUNTIN, O_SCREENS, O_PROGRESS, O_CUPS, O_AUTOREPRESS, O_FLATNOTES, O_NOTESIZE, O_WOBBLE, O_FIRE, O_CROWDHANDS, O_VIGNETTE, O_LYRICS, O_MENUMUSIC, O_SINGSP, O_SHRINKCHECK, O_GHOST, O_RIVAL, O_WINDOW, O_LIGHTFX, O_SONGSPEED,
        O_FRAMERATE, O_STILLCAM, O_PRESET,
-       O_BACKDROP, O_RATINGS, O_HWLEN, O_SUDDEN, O_HARDROCK, O_TAPS, O_ARCADE, O_UISTYLE, O_HUDSTYLE, O_ENGINE, O_STEPS, O_PICK0, O_PICK1, O_PICK2, O_PICK3, O_BAND3D, O_BANDCAM, O_KEEPSING, O_VOICESTYLE, O_TOUCHFRETS, O_STRUM, O_VOFFSET, O_CALA, O_CALV, O_HITWIN, O_HAPTICS, O_CONTROLLERS, O_SHRINKNEW, O_HWLAT, O_KEYMAP, O_DISC, O_FPS_CAP, O_VSYNC, O_RSCALE, O_STAGERATE, O_COUNT };
+       O_BACKDROP, O_RATINGS, O_HWLEN, O_SUDDEN, O_HARDROCK, O_TAPS, O_ARCADE, O_UISTYLE, O_HUDSTYLE, O_ENGINE, O_STEPS, O_PICK0, O_PICK1, O_PICK2, O_PICK3, O_BAND3D, O_BANDCAM, O_KEEPSING, O_VOICESTYLE, O_TOUCHFRETS, O_STRUM, O_VOFFSET, O_CALA, O_CALV, O_HITWIN, O_HAPTICS, O_CONTROLLERS, O_SHRINKNEW, O_HWLAT, O_KEYMAP, O_DISC, O_FPS_CAP, O_VSYNC, O_RSCALE, O_COUNT };
 
 // the options by subject, L and R between them
 enum { OPT_TABS = 11, OPT_TAB_MAX = 24 };
@@ -8539,7 +8539,7 @@ static const int opt_tabs[OPT_TABS][OPT_TAB_MAX + 1] = {
     {O_VENUE, O_BACKDROP, O_VLIGHT, O_STILLCAM, O_BAND, O_PICK0, O_PICK1, O_PICK2, O_PICK3, O_CROWDHANDS, O_SCREENS, O_FLASH, O_VIGNETTE, -1},
     // (and for the frame rate: where the device has one of its own to follow it's O_FPS_CAP, else O_FRAMERATE. Both were shown, "Frame rate 60 fps" over
     // "Frame cap 240 fps")
-    {O_PRESET, O_FRAMERATE, O_FPS_CAP, O_VSYNC, O_RSCALE, O_LIGHTFX, O_STAGERATE, -1},
+    {O_PRESET, O_FRAMERATE, O_FPS_CAP, O_VSYNC, O_RSCALE, O_LIGHTFX, -1},
     {O_MUSIC, O_SFX, O_CROWD, O_MENUMUSIC, O_COUNTIN, O_DRUMHITS, O_MISSSND, O_BEND, -1},
     {O_SING, O_SINGDIFF, O_SINGSP, O_VOICESTYLE, O_KEEPSING, -1},
     {O_DISC, O_SHRINKNEW, O_SHRINKCHECK, -1}
@@ -8565,7 +8565,7 @@ static void opt_list_make(bool phone)
             if (o == O_KEYMAP && !game_pc_keys)
                 continue;               // only a PC plays on its keyboard
 #if defined(__vita__) || defined(__ANDROID__) || defined(__EMSCRIPTEN__) || defined(GHV_GLES)
-            if (o == O_RSCALE || o == O_STAGERATE || o == O_VSYNC)
+            if (o == O_RSCALE || o == O_VSYNC)
                 continue;               // (a PC's: its window drawn smaller and stretched; a screen quicker than theirs; nothing waits for the screen but there)
 #endif
 #if defined(__vita__) || defined(__EMSCRIPTEN__)
@@ -8816,7 +8816,6 @@ static void option_text(int i, char * name, char * value, size_t n)
             snprintf(value, n, "%s", cfg.vsync ? "The screen's" : "No limit");
         break;
     case O_VSYNC: strcpy(name, "V-Sync"); snprintf(value, n, "%s", cfg.vsync ? "On" : "Off"); break;
-    case O_STAGERATE: strcpy(name, "Stage frame rate"); snprintf(value, n, "%s", cfg.stage_whole ? "As fast as the notes" : "120 fps at most"); break;
     case O_RSCALE:
         strcpy(name, "Resolution");
         snprintf(value, n, "%s", cfg.render_scale >= 100 ? "Full" : cfg.render_scale >= 75 ? "3/4" : "Half");
@@ -9064,7 +9063,6 @@ static void change_option(int i, int d)
         cfg.render_scale = d < 0 ? (cfg.render_scale >= 100 ? 75 : cfg.render_scale >= 75 ? 50 : 100)
                                  : (cfg.render_scale >= 100 ? 50 : cfg.render_scale >= 75 ? 100 : 75);
         break;
-    case O_STAGERATE: cfg.stage_whole = !cfg.stage_whole; break;
     case O_VSYNC:
         cfg.vsync = !cfg.vsync;
         plat_vsync(cfg.vsync);
@@ -9523,7 +9521,6 @@ static void options_screen(void)
         [O_CALV] = "Tap as gems cross a line: it measures how late the picture reaches you (a TV) and sets the video offset.",
         [O_HITWIN] = "Draws the stretch of the highway where a note can be hit, to see how early or late counts.",
         [O_RSCALE] = "The picture drawn smaller and stretched to the window: much faster on old or built-in graphics, a little softer.",
-        [O_STAGERATE] = "For a frame rate over 120: the stage and band drawn 120 times a second at most, the notes at every frame. Cooler and quieter, and you won't see it.",
         [O_VSYNC] = "Waits for the screen before each frame: no tearing, and never more frames than the screen can show.",
     };
     char line[160];
@@ -11206,7 +11203,7 @@ static void news_screen(void)
         "The band has real shadows: their own bodies, arms and guitars on the floor and the steps, left behind when they jump.",
         "The whole crowd is there: up to a thousand people a venue, as in World Tour. The game drew 128 of them.",
         "Signs, screens, windows and skies shine with their own light: New York's Times Square is switched on.",
-        "Options say what they mean: one Frame rate, one Camera, one Band on stage, in plain words.",
+        "Options say what they mean: one Frame rate, one Camera, one Band on stage, in plain words. The stage keeps up with your frame rate by itself.",
         "Arms bend like arms: elbows stay out of the body, shoulders stay on it, and the mic stays in the singer's hand.",
         "Two to four players on one device: each controller is its own player, the keyboard too. Two controllers used to be both player 2.",
         "Seven new ways to play each other, online and on one device: Face-Off, Pro Face-Off, Streakers, Perfectionist, Do or Die, Elimination and Momentum.",

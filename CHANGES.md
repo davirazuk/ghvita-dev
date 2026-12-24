@@ -2,10 +2,17 @@
 
 Every change to the standalone game and to the port workspace is listed here, newest first.
 
+## 2026-12-23 — One frame rate, and the stage as fast as the PC can draw it
+- Options > Graphics has no "Stage frame rate" any more (it asked whether, over 120 fps, the stage should be drawn 120 times a second or as often as the notes). The game decides: on
+  a PC the graphics card's own clock is read (GL_TIME_ELAPSED, never waited for) and the processor's work timed, and the stage is in every frame while both have a quarter of their
+  time to spare. The moment a heavier picture would cost a frame it goes back to 120, and where the frames asked for don't come, fewer, as before. `stage_whole` in settings.txt is
+  ignored. Tests: GHV_STAGELOG=1, GHV_STAGEEVERY=n.
+
 ## 2026-12-23 — A HUD that answers; the front rows in the stage's light
 - Stage Tour's HUD, the same pieces in the same places, reacts: the dial lights up in its new colour and throws a ring of it when the multiplier goes up, and shakes red when it's lost;
   the crowd's lamps and its mark beat red with the song when they're turning on you; Star Power's meter has the half it takes marked, a shine runs up it and its star beats once it's
-  there to be used, and its last lamps blink as it runs out; a star earned pops in the corner. Tests: GHV_METERS="crowd star-power [0]".
+  there to be used, and its last lamps blink as it runs out; a star earned pops in the corner. The singer's HUD, laid along, does the same. With Screen flashes off the lamps are
+  lit and still. Tests: GHV_METERS="crowd star-power [0]".
 - The people between the lens and the stage have its light round their heads, shoulders and hands, in the show's colour, less of it the further back they stand (PC, Android). Close ones
   are cut clean: the graphics card's anti-aliasing stippled their edges.
 

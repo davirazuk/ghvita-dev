@@ -15029,27 +15029,103 @@ static void battle_update(void)
 static void st_flat_plate(float l, float top, float w, float ph);
 static void st_number(float right, float y, float dw, float dh, long v, int places, uint32_t on);
 
-// Two sides across the top: each one's name and score on a plate, the bar pushed between them. (The names were loose words at
-// the bar's ends, the rival's score and streak in small print under theirs, and the song's words lay over the bar.) note: a
-// word about them; hot: the split glows (a battle: it's a fight, not a race)
+// What the HUD answers to: the multiplier up or lost, Star Power come to the half it takes, a star. Song time, so a pause holds it
+static void hud_events(void)
+{
+    const int all = multiplier(), m = G.sp_active ? all / 2 : all;
+    const bool ready = !G.sp_active && G.sp >= 0.5f;
+    if (!G.ev.fresh || G.t < G.ev.t || G.t > G.ev.t + 1) {     // (the song's start, a jump in it)
+        G.ev.m = m, G.ev.ready = ready, G.ev.up = G.ev.lost = G.ev.full = -9, G.ev.fresh = true;
+        if (G.t < 1)
+            G.ev.stars = 0, G.ev.star = -9;
+    }
+    G.ev.t = G.t;
+    if (m > G.ev.m)
+        G.ev.up = G.t;
+    else if (m < G.ev.m && G.ev.m > 1)
+        G.ev.lost = G.t;
+    if (ready && !G.ev.ready)
+        G.ev.full = G.t;
+    G.ev.m = m, G.ev.ready = ready;
+}
+
+// how far through something that began at t and takes `takes` seconds: 0 at its start .. 1 done
+static float ev_at(double t, float takes)
+{
+    const float k = (float)(G.t - t) / takes;
+    return k < 0 || k > 1 ? 1 : k;
+}
+
+// the song's beat, 1 on it and falling away
+static float hud_beat(float fall)
+{
+    if (cfg.flashes >= 2)
+        return 0.6f;                    // (Screen flashes off: lit, and still)
+    const double q = G.t > 0 ? chart_quarters(G.chart, G.t) : 0;
+    return expf(-(float)(q - floor(q)) * fall);
+}
+
+// Stage Tour's clock and stars in the top right corner
+// What a meter's lit lamps do. The crowd turning: what's left of them beats with the song. Star Power there to be used: a shine runs up them, over
+// and over; burning down to its last, they blink. (kind: 0 the crowd's, 1 Star Power's, 2 Star Power's while it's on)
+typedef struct {
+    float beat, run;                    // (0 and under: nothing doing)
+} Lamps;
+
+static bool lamps_bad(float level)
+{
+    return level < 0.22f && G.t > 1;
+}
+
+static Lamps lamps_now(int kind, float level)
+{
+    Lamps l = {0, -9};
+    if (kind == 0 ? lamps_bad(level) : kind == 2 && level < 0.14f)
+        l.beat = hud_beat(3.2f) + 0.001f;
+    else if (kind == 1 && level >= 0.5f)
+        l.run = fmodf((float)fmax(G.t, 0), 1.3f) / 1.3f * 1.5f - 0.2f;
+    return l;
+}
+
+static uint32_t lamp_lit(Lamps l, uint32_t c, float at)
+{
+    if (l.beat <= 0 && l.run < -1)
+        return c;
+    const float d = (at - l.run) * 9, white = l.beat > 0 ? 0.45f * l.beat : 0.75f * expf(-d * d), dim = l.beat > 0 ? 0.5f + 0.5f * l.beat : 1;
+    uint32_t o = 0xff000000u;
+    for (int b = 0; b < 24; b += 8) {
+        const float v = (float)(c >> b & 255);
+        o |= (uint32_t)((v + (255 - v) * white) * dim) << b;
+    }
+    return o;
+}
+
 // Stage Tour's lamps laid along (its highway's two meters, for whoever has no highway): the crowd's (kind 0) red, yellow and
 // green, Star Power's (1) blue, (2) while it's on
 static void lamp_meter(float l, float t, float w, float h, float level, int kind, int n)
 {
+    const Lamps ls = lamps_now(kind, level);
     gfx_round_rect(l - 1, t - 2, w + 2, h + 4, 4, RGBA(62, 65, 74, 252), RGBA(46, 48, 56, 252));
     gfx_rect(l + 1, t, w - 2, h, RGBA(8, 9, 12, 255));
     for (int i = 0; i < n; i++) {
         const float k = (i + 0.5f) / n, x = l + 2 + (w - 4) * i / n, sw = (w - 4) / n - 1.2f;
-        const uint32_t c = kind ? (kind > 1 ? RGBA(205, 246, 255, 255) : RGBA(72, 208, 232, 255)) :
+        uint32_t c = kind ? (kind > 1 ? RGBA(205, 246, 255, 255) : RGBA(72, 208, 232, 255)) :
                            k < 0.4f ? RGBA(236, 44, 66, 255) : k < 0.6f ? RGBA(248, 186, 40, 255) : RGBA(74, 204, 86, 255);
+        if (level * n > i + 0.5f)
+            c = lamp_lit(ls, c, k);
         const int cr = c & 255, cg = c >> 8 & 255, cb = c >> 16 & 255;
         if (level * n > i + 0.5f)
             gfx_rect_grad(x, t + 1, sw, h - 2, RGBA(cr + (255 - cr) / 5, cg + (255 - cg) / 5, cb + (255 - cb) / 5, 255), RGBA(cr * 84 / 100, cg * 84 / 100, cb * 84 / 100, 255));
         else
             gfx_rect(x, t + 1, sw, h - 2, RGBA(cr * 12 / 100 + 7, cg * 12 / 100 + 7, cb * 12 / 100 + 9, 255));
     }
+    if (kind == 1 && w > 90)            // (the half it takes)
+        gfx_rect(l + w / 2 - 0.75f, t - 1, 1.5f, h + 2, level >= 0.5f ? RGBA(235, 252, 255, 235) : RGBA(150, 214, 236, 170));
 }
 
+// Two sides across the top: each one's name and score on a plate, the bar pushed between them. (The names were loose words at
+// the bar's ends, the rival's score and streak in small print under theirs, and the song's words lay over the bar.) note: a
+// word about them; hot: the split glows (a battle: it's a fight, not a race)
 static void duel_bar(float x, float y, float w, float h, float split, bool hot)
 {
     static const uint32_t col[2][2] = {{RGBA(96, 206, 255, 255), RGBA(34, 120, 205, 255)}, {RGBA(255, 104, 82, 255), RGBA(190, 38, 34, 255)}};
@@ -15451,41 +15527,6 @@ static void st_star2d(float cx, float cy, float R, uint32_t c_in, uint32_t c_out
 static void st_arc(float cx, float cy, float r0, float r1, float a0, float sweep, uint32_t c);
 static void st_digit(float x, float y, float w, float h, int d, uint32_t on);
 
-// What the HUD answers to: the multiplier up or lost, Star Power come to the half it takes, a star. Song time, so a pause holds it
-static void hud_events(void)
-{
-    const int all = multiplier(), m = G.sp_active ? all / 2 : all;
-    const bool ready = !G.sp_active && G.sp >= 0.5f;
-    if (!G.ev.fresh || G.t < G.ev.t || G.t > G.ev.t + 1) {     // (the song's start, a jump in it)
-        G.ev.m = m, G.ev.ready = ready, G.ev.up = G.ev.lost = G.ev.full = -9, G.ev.fresh = true;
-        if (G.t < 1)
-            G.ev.stars = 0, G.ev.star = -9;
-    }
-    G.ev.t = G.t;
-    if (m > G.ev.m)
-        G.ev.up = G.t;
-    else if (m < G.ev.m && G.ev.m > 1)
-        G.ev.lost = G.t;
-    if (ready && !G.ev.ready)
-        G.ev.full = G.t;
-    G.ev.m = m, G.ev.ready = ready;
-}
-
-// how far through something that began at t and takes `takes` seconds: 0 at its start .. 1 done
-static float ev_at(double t, float takes)
-{
-    const float k = (float)(G.t - t) / takes;
-    return k < 0 || k > 1 ? 1 : k;
-}
-
-// the song's beat, 1 on it and falling away
-static float hud_beat(float fall)
-{
-    const double q = G.t > 0 ? chart_quarters(G.chart, G.t) : 0;
-    return expf(-(float)(q - floor(q)) * fall);
-}
-
-// Stage Tour's clock and stars in the top right corner
 static bool st_corner(void)
 {
     return cfg.hud_style == 1 && G.song && G.song->length_ms > 0 && plat_below() <= 0 && !duo.on;
@@ -16159,10 +16200,8 @@ static void st_rail(float side, float ztop, float zmeter, float level, bool rock
     // between them (thick gaps and a border read as a barcode in a box), each flat and bright with a soft lighter top;
     // an unlit one its own colour, very dim, as a real LED off
     const int n = railmode == 1 && mstyle == 2 ? 12 : 30;
-    // (the crowd turning: what's left of its lamps beats with the song. Star Power there to be used: a shine runs up them, over and over; burning down to its
-    // last, they blink)
-    const bool bad = rock && level < 0.22f && G.t > 1, full = !rock && !sp_on && level >= 0.5f;
-    const float beat_ = bad || (sp_on && level < 0.14f) ? hud_beat(3.2f) : 0, run_ = full ? fmodf((float)G.t, 1.3f) / 1.3f * 1.5f - 0.2f : -9;
+    const bool bad = rock && lamps_bad(level);
+    const Lamps ls = lamps_now(rock ? 0 : 1 + sp_on, level);
     for (int i = 0; !(railmode == 1 && mstyle == 1) && i < n; i++) {
         float gapk = 0.09f;
         float f0 = (i + gapk) / n, f1 = (i + 1 - gapk) / n, k = (i + 0.5f) / n;
@@ -16172,12 +16211,9 @@ static void st_rail(float side, float ztop, float zmeter, float level, bool rock
         else
             c = sp_on ? RGBA(205, 246, 255, 255) : RGBA(72, 208, 232, 255);     // (Star Power's own blue-white while on, not orange)
         bool on = level * n > i + 0.5f;
+        if (on)
+            c = lamp_lit(ls, c, k);
         int cr = c & 255, cg = (c >> 8) & 255, cb = (c >> 16) & 255;
-        if (on && (beat_ > 0 || full)) {
-            const float d_ = (k - run_) * 9, w_ = full ? 0.75f * expf(-d_ * d_) : 0, dim = beat_ > 0 ? 0.5f + 0.5f * beat_ : 1, white = beat_ > 0 ? 0.45f * beat_ : w_;
-            cr = (int)((cr + (255 - cr) * white) * dim), cg = (int)((cg + (255 - cg) * white) * dim), cb = (int)((cb + (255 - cb) * white) * dim);
-            c = RGBA(cr, cg, cb, 255);
-        }
         float za = mz0 + (mz1 - mz0) * f0, zb = mz0 + (mz1 - mz0) * f1, zm_ = (za + zb) / 2;
         float x0 = w0 + 0.004f, x1 = w1 - 0.004f;
         if (!on) {
@@ -16228,11 +16264,11 @@ static void st_rail(float side, float ztop, float zmeter, float level, bool rock
     if (rock) {
         uint32_t ic = RGBA(92, 218, 240, 255), back = RGBA(52, 158, 184, 255), dark = RGBA(8, 18, 24, 255), glow = RGBA(60, 190, 230, 80);
         if (bad) {                      // (against you: red, and on the beat)
-            const int v = (int)(145 + 110 * beat_);
-            ic = RGBA(v, v / 5, v / 4, 255), back = RGBA(v * 2 / 3, v / 8, v / 7, 255), glow = RGBA(255, 50, 50, (int)(50 + 130 * beat_));
+            const int v = (int)(145 + 110 * ls.beat);
+            ic = RGBA(v, v / 5, v / 4, 255), back = RGBA(v * 2 / 3, v / 8, v / 7, 255), glow = RGBA(255, 50, 50, (int)(50 + 130 * ls.beat));
         }
         gfx_blend(BLEND_ADD);
-        st_bdisc(xc, zc, U * (bad ? 0.62f + 0.3f * beat_ : 0.62f), U * Z * (bad ? 0.62f + 0.3f * beat_ : 0.62f), -1, 1, glow, glow & 0xffffffu);
+        st_bdisc(xc, zc, U * (bad ? 0.62f + 0.3f * ls.beat : 0.62f), U * Z * (bad ? 0.62f + 0.3f * ls.beat : 0.62f), -1, 1, glow, glow & 0xffffffu);
         gfx_blend(BLEND_ALPHA);
         // the two behind: shoulders (a half-oval) and a head each
         for (int k = -1; k <= 1; k += 2) {
@@ -16426,6 +16462,14 @@ static void st_dial_bezel(float cx, float cy, float bez)
     // (Stage Tour's, close up: a thick glossy black bezel, a thin light rim round its outside)
     st_arc_lit(cx, cy, bez, bez + 1.5f, 0, 6.2832f, RGBA(150, 155, 166, 250), RGBA(70, 73, 82, 250));
     st_arc_lit(cx, cy, 0, bez, 0, 6.2832f, RGBA(52, 55, 62, 252), RGBA(16, 17, 20, 252));
+}
+
+// the dial, and what it answers to: it kicks as the multiplier goes up, and shakes when it's lost
+static void st_dial_face(float cx, float cy, float r, int m);
+static void st_dial(float cx, float cy, float r, int m)
+{
+    const float up = ev_at(G.ev.up, 0.32f), lost = ev_at(G.ev.lost, 0.4f);
+    st_dial_face(cx + (lost < 1 ? sinf(lost * 38) * r * 0.09f * (1 - lost) : 0), cy, up < 1 ? r * (1 + 0.15f * sinf(up * 3.14159f) * (1 - up * 0.5f)) : r, m);
 }
 
 // the dial's face: a ring of segments filling toward the next multiplier in that one's colour, the LCD in the
@@ -16629,11 +16673,7 @@ static void draw_hud_st(void)
     st_rail(flipped ? 1 : -1, zvis, zrock, G.rock, true, false);
     st_spine_z = -1;
     st_rail(flipped ? -1 : 1, zvis, zm, G.sp < 0 ? 0 : G.sp > 1 ? 1 : G.sp, false, G.sp_active);
-    {
-        // (it kicks as the multiplier goes up, and shakes when it's lost)
-        const float up = ev_at(G.ev.up, 0.32f), lost = ev_at(G.ev.lost, 0.4f), k = 1 + 0.15f * sinf(up * 3.14159f) * (1 - up * 0.5f);
-        st_dial_face(cx + (lost < 1 ? sinf(lost * 38) * r * 0.09f * (1 - lost) : 0), cy, up < 1 ? r * k : r, m);
-    }
+    st_dial(cx, cy, r, m);
     #undef EDGE_X
     #undef IN_X
 }
@@ -16667,7 +16707,8 @@ static void draw_hud_st_vox(void)
     for (int row = 0; row < 2; row++)
         lamp_meter(l, y + 2 * (ph + gap) + row * (mh + gap), pw, mh, row ? (float)G.sp : G.rock, row ? 1 + G.sp_active : 0, 30);
     st_dial_bezel(cx, cy, bez);
-    st_dial_face(cx, cy, r, multiplier());
+    hud_events();
+    st_dial(cx, cy, r, multiplier());
 }
 
 static void draw_hud(void)
@@ -17534,36 +17575,54 @@ static void extras_judge(Extras * e, long long avg, int n, int late, long long t
     }
 }
 
-// On a screen of 144, 165 or 240 pictures a second the stage is drawn at half that or less and its last picture put behind the highway in between: the
-// notes, the highway and the scores are what the quick frames are for, and the stage, most of a frame's drawing, was drawn over again for each (the
-// user, at 240 on a laptop that slows itself down as it warms: "cade meus frames"). 120 a second where the frames asked for come, and fewer,
-// down to 60, where they don't. Back: a stage every so many frames; 1 as ever
+// On a screen of 144, 165 or 240 pictures a second the stage, most of a frame's drawing, isn't always drawn again for each: its last picture is put
+// behind the highway in between, and the notes, the highway and the scores have all the quick frames (the user, at 240 on a laptop that slows itself
+// down as it warms: "cade meus frames"). It's in every one of them where the graphics card and the processor both have a quarter of their time to
+// spare; as soon as a heavier picture would cost a frame, back to 120 a second, and where the frames asked for don't come, fewer, down to 60. (There
+// was a setting for it that nobody understood: "just get rid of it and make it the best one".) Back: a stage every so many frames; 1 all of them
+static bool stage_timed;                // the two are being timed
+static float stage_work;                // the processor's time over a frame with the stage in it (ms)
 static int stage_every(void)
 {
 #if defined(__vita__) || defined(__EMSCRIPTEN__)
     return 1;
 #else
-    static int every = 1, short_of;
-    static double judged;
+    static int every = 1, short_of, room;
+    static double judged, not_before;
     static const Chart * song;
     const int goal = plat_frame_goal() > 0 ? plat_frame_goal() : G.fps;
-#ifndef __vita__
     if (getenv("GHV_STAGEEVERY"))
         return atoi(getenv("GHV_STAGEEVERY"));      // tests
-#endif
-    if (cfg.stage_whole || goal < 140 || G.view_mode)
+    stage_timed = goal >= 140 && !G.view_mode;
+    if (!stage_timed)
         return 1;
-    const int least = goal / 120 > 1 ? goal / 120 : goal >= 140 ? 2 : 1, most = goal / 60;
-    if (song != G.chart || every < least)
-        song = G.chart, every = least, short_of = 0, judged = G.fps_t;
+    const int least = goal / 120 > 1 ? goal / 120 : 2, most = goal / 60, was = every;
+    if (song != G.chart || (every < least && every != 1))
+        song = G.chart, every = least, short_of = room = 0, judged = G.fps_t, not_before = 0;
+    const float have = 1000.0f / goal, stage = gfx_clock_ms(0), rest = gfx_clock_ms(1), card = stage < 0 || rest < 0 ? 1000 : stage + rest;
+    const float need = card > stage_work ? card : stage_work;
+    if (every == 1 && need > have * 0.93f)
+        every = least, room = 0, not_before = G.fps_t + 12;
     // (once a second, on the second's frames as counted: two in a row short of what's asked for, and the stage gives up some more of its own)
     if (G.fps_t != judged) {
         judged = G.fps_t;
+        const bool all = G.fps >= goal * 97 / 100;
+        room = every == least && all && need < have * 0.75f && G.fps_t >= not_before ? room + 1 : 0;
         short_of = G.fps > 0 && G.fps < goal * 93 / 100 ? short_of + 1 : 0;
-        if (short_of >= 2 && every < most && G.fps / (every + 1) >= 58)
+        if (every == 1) {
+            if (G.fps > 0 && !all)
+                every = least, short_of = 0, not_before = G.fps_t + 30;
+        } else if (room >= 2)
+            every = 1, room = 0;
+        else if (short_of >= 2 && every < most && G.fps / (every + 1) >= 58)
             every++, short_of = 0;
         else if (every > least && G.fps > 0 && G.fps / every < 50)
             every--;                    // (never a slide show: under 50 it's drawn oftener again)
+        static int tell = -1;
+        if (tell < 0)
+            tell = getenv("GHV_STAGELOG") != NULL;
+        if (tell || was != every)
+            plat_log("stage: %.0f s, one every %d frames of %d (%d a second): the card %.2f + %.2f ms, the processor %.2f, of %.2f", G.t, every, goal, G.fps, stage, rest, stage_work, have);
     }
     return every;
 #endif
@@ -17686,11 +17745,18 @@ static void draw_frame(void)
     }
     z_far = cfg.hw_length == 0 ? 8.5f : cfg.hw_length == 2 ? 14.5f : 11.0f;
     G.fstep = real_step(&G.fstep_t);
+    static bool had_stage;
+#if !defined(__vita__) && !defined(__EMSCRIPTEN__)
+    if (had_stage)
+        stage_work += (plat_frame_busy() - stage_work) * (stage_work > 0 ? 0.12f : 1);
+#endif
     const int every = stage_every();
     static int since_stage;
     static double stage_step_t;
     bool stage_now = every <= 1 || ++since_stage >= every || G.paused;
     const float step_now = G.fstep;
+    if (stage_timed)
+        gfx_clock(stage_now ? 0 : 1);
     if (stage_now) {
         const float st = real_step(&stage_step_t);
         G.fstep = every > 1 ? st : step_now;        // (what's on it moves by its own frames)
@@ -17704,13 +17770,18 @@ static void draw_frame(void)
     gfx_2d();
     if (!stage_now && !gfx_show_kept())
         stage_now = true;               // (the window's another size, the first of them: whole)
+    had_stage = stage_now;
     if (stage_now) {
+        if (stage_timed)
+            gfx_clock(0);
         draw_stage();
         since_stage = 0;
         if (every > 1 && !gfx_keep())
             since_stage = every;
         gfx_2d();
     }
+    if (stage_timed)
+        gfx_clock(1);
     G.fstep = step_now;
     if (cfg.venue_light < 10)
         fill_all(RGBA(0, 0, 0, (10 - cfg.venue_light) * 24));
@@ -17833,4 +17904,6 @@ static void draw_frame(void)
     }
 #endif
     gfx_end();
+    if (stage_timed)
+        gfx_clock(-1);
 }

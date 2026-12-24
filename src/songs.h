@@ -104,7 +104,6 @@ typedef struct {
     int render_scale;       // a PC's picture drawn at this % of the window and stretched (100, 75, 50: old graphics)
     int fps_cap;            // frames a second drawn at most: 0 the display's own rate (vsync), else 30..240
     bool vsync;             // wait for the display's refresh
-    bool stage_whole;       // a fast screen: the stage drawn again for every frame too (game.c, stage_every)
     bool no_band;           // no band on the venue's stage (saves its four sheets and draws)
     bool band_pictures;     // the band as the old picture sheets, not the 3D models
     bool stage_only;        // the 3D band always seen from the whole stage: none of the camera's cuts to its members

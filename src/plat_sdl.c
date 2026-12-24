@@ -2399,7 +2399,22 @@ static void upscale_frame(void)
 #endif
 }
 
+static double frame_from, frame_work;
+float plat_frame_busy(void)
+{
+    return (float)frame_work;
+}
+
+static void swap_and_wait(void);
 void plat_swap(void)
+{
+    const double now = now_ms();
+    frame_work = frame_from > 0 ? now - frame_from : 0;
+    swap_and_wait();
+    frame_from = now_ms();
+}
+
+static void swap_and_wait(void)
 {
 #ifdef __EMSCRIPTEN__
     EM_ASM({ window.__ghFrames = (window.__ghFrames||0) + 1; });

@@ -2231,6 +2231,82 @@ bool gfx_keep(void)
 #endif
 }
 
+// The graphics card's own clock over the stage and over the rest of a frame: its answers come some frames late and are never waited for
+#ifdef TARGET_FB
+enum { CLOCK_RING = 8, CLOCK_ELAPSED = 0x88BF, CLOCK_RESULT = 0x8866, CLOCK_READY = 0x8867 };
+static struct {
+    int have;                   // 1 there, -1 not, 0 not looked yet
+    void (APIENTRY * gen)(GLsizei, GLuint *);
+    void (APIENTRY * begin)(GLenum, GLuint);
+    void (APIENTRY * end)(GLenum);
+    void (APIENTRY * get)(GLuint, GLenum, GLuint *);
+    GLuint id[2][CLOCK_RING];
+    bool out[2][CLOCK_RING];    // (asked, not answered yet)
+    int at[2], on;              // (on: what's being timed, 1 more than it; 0 nothing)
+    float ms[2];
+} clk;
+#endif
+
+void gfx_clock(int what)
+{
+#ifdef TARGET_FB
+    if (!clk.have) {
+        clk.have = -1, clk.ms[0] = clk.ms[1] = -1;
+        const struct { void ** to; const char * name; } want[] = {{(void **)&clk.gen, "glGenQueries"}, {(void **)&clk.begin, "glBeginQuery"},
+                                                                  {(void **)&clk.end, "glEndQuery"}, {(void **)&clk.get, "glGetQueryObjectuiv"}};
+        bool all = true;
+        for (size_t i = 0; i < sizeof(want) / sizeof(want[0]) && all; i++)
+            all = (*want[i].to = plat_gl_proc(want[i].name)) != NULL;
+        if (all) {
+            gfx_flush();
+            while (glGetError() != GL_NO_ERROR)
+                ;
+            clk.gen(2 * CLOCK_RING, clk.id[0]);
+            clk.begin(CLOCK_ELAPSED, clk.id[0][0]);
+            clk.end(CLOCK_ELAPSED);
+            clk.have = glGetError() == GL_NO_ERROR ? 1 : -1;        // (queries of old, that count pixels and tell no time)
+        }
+    }
+    if (clk.have < 0 || clk.on == what + 1)
+        return;
+    gfx_flush();
+    if (clk.on)
+        clk.end(CLOCK_ELAPSED);
+    clk.on = 0;
+    if (what < 0) {
+        for (int k = 0; k < 2; k++)
+            for (int i = 0; i < CLOCK_RING; i++) {
+                GLuint ok = 0, ns = 0;
+                if (clk.out[k][i])
+                    clk.get(clk.id[k][i], CLOCK_READY, &ok);
+                if (!ok)
+                    continue;
+                clk.get(clk.id[k][i], CLOCK_RESULT, &ns);
+                clk.out[k][i] = false;
+                clk.ms[k] = clk.ms[k] < 0 ? ns * 1e-6f : clk.ms[k] + (ns * 1e-6f - clk.ms[k]) * 0.12f;
+            }
+        return;
+    }
+    const int i = clk.at[what];
+    if (clk.out[what][i])
+        return;                         // (the card's that many frames behind: this one goes untimed)
+    clk.begin(CLOCK_ELAPSED, clk.id[what][i]);
+    clk.out[what][i] = true, clk.at[what] = (i + 1) % CLOCK_RING, clk.on = what + 1;
+#else
+    (void)what;
+#endif
+}
+
+float gfx_clock_ms(int what)
+{
+#ifdef TARGET_FB
+    return clk.have > 0 ? clk.ms[what] : -1;
+#else
+    (void)what;
+    return -1;
+#endif
+}
+
 // (gfx_begin and gfx_over first, as for a frame drawn whole)
 bool gfx_show_kept(void)
 {
