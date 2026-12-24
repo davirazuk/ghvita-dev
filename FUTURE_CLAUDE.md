@@ -3491,3 +3491,7 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
 ## Fuzzing (test/fuzz/run.sh [SECONDS], needs clang)
 Four harnesses: chart.c (song.ini + .chart/.mid through songconv, and .vhc), messages.c (mp.c whole, p2p stubbed), packets.c (p2p.c whole, every socket call stubbed), json.c. Run it after touching
 songconv.c, chart.c, mp.c, p2p.c or json.c. When adding one, look at its coverage (`-runs=0 -print_coverage=1`): packets.c said "clean" for a million runs while never once connected.
+
+## Frozen people (GHV_FREEZELOG)
+Shown for v1222: after a song, whoever stood in the menus was still for 55 s on end (`job -1`: the band's four and the menus' shared four worker slots). None since `JOBS` has room for all. Check with several
+songs in one session, menus between them, on the build with worker threads (build-pc; det-new poses on the main thread and can't show it).
