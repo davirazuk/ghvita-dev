@@ -6423,7 +6423,8 @@ static void draw_select(const Song * s, bool loading)
     const char * mem[256];
     int nm = lobby_step == LS_MEMBER ? lobby_members(member_for(sel_part), mem, 256) : 0;
     int parts[PART_COUNT];
-    lobby_parts(s, parts);
+    for (int k = lobby_parts(s, parts); k < PART_COUNT; k++)
+        parts[k] = sel_part;            // (a song with no part charted at all: the bests card read whatever was there)
     if (ui_new()) {
         // the rows' backgrounds, then the highlight gliding to the choice (it jumped); a slot of its own each step
         for (int k = top; k < n && k < top + rows; k++)
@@ -11550,6 +11551,7 @@ static void news_screen(void)
         "The HUD is made over in steel: a solid rail down both sides, sharp digits, a cleaner multiplier. With Resolution at Half, the notes and the HUD keep your screen's full size.",
         "ONLINE: the other player's highway moves with yours and never freezes, the two songs stay together, and nobody's highway is stretched any more.",
         "Songs end like a show: the band finishes on the last chord, the jets go off with it, and the singer waves goodbye.",
+        "Damaged song files and bad online messages no longer crash the game; a damaged library makes itself again.",
         "Guitarists strum chords with the whole arm and pick single notes; singers' arms and mic stands no longer jump.",
         "One menu melts into the next, no more black flashes. Star Power strikes whoever's in the picture.",
         "The Guitar Hero HUD is World Tour's again, the multiplier and its lamps on the board; Stage Tour's hangs on its rail. The crowd catches the stage's light.",

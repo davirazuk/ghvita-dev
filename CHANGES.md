@@ -2,6 +2,12 @@
 
 Every change to the standalone game and to the port workspace is listed here, newest first.
 
+## 2026-12-24 — The last big hops: arms past the shoulder, the mic from hand to hand
+- A hand passing its own shoulder turned the arm's line right over and the whole arm was on the other side the next frame (37 cm): the upper arm and the forearm each turn no faster than an arm can
+  (`turn_most`, 14 and 20 radians a second), the hand after them. 5 cm at most since, in two songs of Ozzy's.
+- The mic hopped 13 cm where the nearer hand became the other one: it travels (`mic_pass`).
+- The song's card on the instrument screen read whatever was in memory for a song with no part charted.
+
 ## 2026-12-24 — Damaged files and bad packets no longer crash it
 - Found with fuzzers, now in `test/fuzz` (`run.sh`): garbage at the charts, the online messages, raw packets and JSON.
 - `chart_load`: a count below nothing in a damaged `notes.vhc` went back past its own check and crashed (on the Vita a big one wrapped too). Each must now fit in what's left of the file.

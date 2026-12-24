@@ -117,6 +117,7 @@ typedef struct {
     float push[3], way[3];      // the hand's push out of the body, and the elbow's way off the line from the shoulder to the hand (the chest's axes)
     double t;
     bool set;
+    float at[2][3];             // which way the upper arm and the forearm went (the chest's axes)
 } ElbowWas;
 #define TRUNK_N 18
 #define TRUNK_Y 0.96f
@@ -268,6 +269,9 @@ struct Band3D {
     float trunk[TRUNK_N][4], trunk_y[4][2];
     int trunk_ok;
     uint8_t arm_rides[8];       // the forearm each of the bones 104-111 rides on (a cuff, a band of spikes; 0: neither)
+    float mic_was[3], mic_v[3], mic_off[3];     // the mic as it was last, how it moved and what it's still off by (the chest's axes: mic_pass)
+    double mic_t;
+    int mic_rest;               // frames till another hop can be one
     ArmEase mic_ease[2], grab_ease[2];  // the singer's arms: the mic brought to the mouth, a hand onto the stand
     float tw_prev[2];           // the forearms' last roll (radians): the next taken the same way round
     double tw_t[2];
@@ -5473,6 +5477,65 @@ static void hand_clear(const Band3D * m, float (*M)[12], const float C[3][3], fl
 }
 
 // charted: the chart has the fret hand (the layers' arm); sticks: a drummer's arms (drum_sticks)
+// A singer's mic goes from hand to hand, it isn't in the one and then in the other: which hand has it is whichever is nearer, frame by frame, and it hopped
+// 13 cm. What a frame has it off from where it was going is kept, and let go of over a tenth of a second
+static void mic_pass(Band3D * m, float (*M)[12], double stamp)
+{
+    if (m->nbones != 128 || !m->bcen_ok || !acc_ok(m, 125) || !acc_ok(m, 4) || !strstr(m->name, "vocal"))
+        return;
+    float C[3][3], p[3], w[3], at[3];
+    for (int c = 0; c < 3; c++) {
+        C[c][0] = M[4][c], C[c][1] = M[4][4 + c], C[c][2] = M[4][8 + c];
+        unit3(C[c]);
+    }
+    xf(M[125], m->bcen[125], p);
+    xf(M[4], m->bcen[4], w);
+    for (int k = 0; k < 3; k++)
+        w[k] = p[k] - w[k];
+    for (int c = 0; c < 3; c++)
+        at[c] = dot3(w, C[c]);
+    const float dt = (float)(stamp - m->mic_t);
+    if (m->mic_t && dt > 0 && dt < 0.1f) {
+        float off[3], n = 0;
+        for (int c = 0; c < 3; c++)
+            off[c] = m->mic_was[c] + m->mic_v[c] * dt - at[c], n += off[c] * off[c];
+        const float keep = expf(-dt * 22);
+        // (further: thrown, or another move. And one alone: its speed's learnt again after it)
+        const bool hop = m->mic_rest <= 0 && n > 0.05f * 0.05f && n < 0.4f * 0.4f;
+        m->mic_rest = hop ? 6 : m->mic_rest - (m->mic_rest > 0);
+        for (int c = 0; c < 3; c++) {
+            m->mic_off[c] = hop ? m->mic_off[c] + off[c] : m->mic_off[c] * keep;
+            m->mic_v[c] = hop ? 0 : (at[c] - m->mic_was[c]) / dt;
+        }
+        n = dot3(m->mic_off, m->mic_off);
+        if (n > 0.4f * 0.4f)
+            memset(m->mic_off, 0, sizeof(m->mic_off));
+        else if (n > 1e-6f)
+            for (int k = 0; k < 3; k++)
+                M[125][k * 4 + 3] += m->mic_off[0] * C[0][k] + m->mic_off[1] * C[1][k] + m->mic_off[2] * C[2][k];
+    } else
+        memset(m->mic_off, 0, sizeof(m->mic_off)), memset(m->mic_v, 0, sizeof(m->mic_v));
+    memcpy(m->mic_was, at, sizeof(at));
+    m->mic_t = stamp;
+}
+
+// a way (unit) no more than so many radians round from what it was, that kept in the chest's axes; true: it was held back
+static bool turn_most(float v[3], const float was[3], const float C[3][3], float most)
+{
+    float w[3], cr[3];
+    for (int k = 0; k < 3; k++)
+        w[k] = was[0] * C[0][k] + was[1] * C[1][k] + was[2] * C[2][k];
+    cross3(w, v, cr);
+    const float an = atan2f(sqrtf(dot3(cr, cr)), dot3(w, v));
+    if (an <= most || an > 3.1f)
+        return false;
+    const float s0 = sinf(an - most) / sinf(an), s1 = sinf(most) / sinf(an);
+    for (int k = 0; k < 3; k++)
+        v[k] = w[k] * s0 + v[k] * s1;
+    unit3(v);
+    return true;
+}
+
 static void arms_set(Band3D * m, float (*M)[12], double stamp, bool charted, bool sticks)
 {
     if (old_arms() || m->nbones < 128 || !m->mats)
@@ -5663,8 +5726,34 @@ static void arms_set(Band3D * m, float (*M)[12], double stamp, bool charted, boo
                         way[k] = w0[k] * c_ + side_[k] * s_, E[k] = S[k] + u[k] * x + way[k] * hh;
                 }
             }
+            // ... nor the upper arm itself: a hand passing its own shoulder turns the line from the one to the other right over, and the arm was on the
+            // other side the next frame, 37 cm away. The two bones go as fast as an arm can, the hand after them
+            float e1[2][3];
+            for (int k = 0; k < 3; k++)
+                e1[0][k] = E[k] - S[k], e1[1][k] = W[k] - E[k];
+            const float el = unit3(e1[0]);
+            if (unit3(e1[1]) > 0.05f && el > 0.05f && on && !sticks && !(charted && !side)) {
+                bool held = turn_most(e1[0], was->at[0], (const float (*)[3])C, 14 * (float)dt);
+                if (held)
+                    for (int k = 0; k < 3; k++)
+                        E[k] = S[k] + e1[0][k] * el, e1[1][k] = W[k] - E[k];
+                unit3(e1[1]);
+                held |= turn_most(e1[1], was->at[1], (const float (*)[3])C, 20 * (float)dt);
+                if (held) {
+                    for (int k = 0; k < 3; k++)
+                        W[k] = E[k] + e1[1][k] * b, u[k] = W[k] - S[k];
+                    if (unit3(u) > 1e-3f) {
+                        const float ew = dot3(e1[0], u);
+                        float w2[3];
+                        for (int k = 0; k < 3; k++)
+                            w2[k] = e1[0][k] - u[k] * ew;
+                        if (unit3(w2) > 1e-2f)
+                            memcpy(way, w2, sizeof(way));
+                    }
+                }
+            }
             for (int c = 0; c < 3; c++)
-                was->way[c] = dot3(way, C[c]);
+                was->way[c] = dot3(way, C[c]), was->at[0][c] = dot3(e1[0], C[c]), was->at[1][c] = dot3(e1[1], C[c]);
         }
         #undef ELBOW_AT
         // the two bones, creased where they bend
@@ -8446,6 +8535,7 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
     }
 #endif
     arms_set(m, M, d->stamp, m->lbones > 0 && hd->ga >= 0 && !nolayer, d->sticks > 0);
+    mic_pass(m, M, d->stamp);
     helpers_follow(m, M, hrel_ok ? (const float (*)[12])hrel : NULL);
     PICKTIP("end");
     shoulder_twist(m, M, d->stamp);
