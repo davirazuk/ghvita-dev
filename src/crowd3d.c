@@ -34,6 +34,9 @@ bool crowd3d_hand(const CrowdOne * who, float p[3]) { (void)who, (void)p; return
 #ifdef __GNUC__
 #pragma GCC diagnostic pop
 #endif
+// (windows.h has these two as words of its own, for nothing: the Windows build of v1234 fell over a "near")
+#undef near
+#undef far
 
 // ------------------------------------------------------------------------------------------------------ who they are
 // The rockers who look like somebody at a concert, and how often each is one of them (out of the others of their sort). The drummers' bodies: no guitar on them
