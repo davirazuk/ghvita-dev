@@ -2,7 +2,10 @@
 
 Every change to the standalone game and to the port workspace is listed here, newest first.
 
-## 2026-12-24 — Arcade online
+## 2026-12-24 — Arcade online, and the guitarists' hands
+- A guitarist's pick hand holds a pick (`pick_hold`, band3d.c): the first finger bent, the thumb on its side, the rest folded, a pick between them (four corners added with the strings), the hand turned
+  with the forearm through each stroke. Its point is brought onto the strings (`pick_spot`): the captures' hand strummed ten centimetres in front of them.
+- The fret hand's fingers go down with the notes they play and come up off the strings otherwise (`fret_fit`): all four lay at one height.
 - ONLINE has a fourth mode, Arcade: everybody plays the whole band's chart with no strum, four lanes or five as each likes, the higher score wins. Each device makes everyone's chart itself
   (`game_arcade_together`, `arcade_from`: the same starting part and the same held notes whatever it's played on), so the other's highway is drawn as they play it. The host is offered it only when
   every build in the room has it (MT_CAPS 5).

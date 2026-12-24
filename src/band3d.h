@@ -95,6 +95,7 @@ typedef struct {
     float body_bob;             // and lifted this far on the beat (metres: the knees give, the feet stay down)
     float blink;                // the eyes this far shut, 0..1
     Band3DHands hands;          // the guitar's fret hand, driven by the chart (ga < 0: as the frames have it)
+    float stroke;               // where the pick is in its stroke: -1 above the strings .. 1 under them
     Band3DStrum strum;          // a moment's strum arm, driven by the chart (w 0: the moment's own)
     Band3DStick stick[2];       // the drummer's: his left, his right
     float sticks;               // how much of his arms is those (0: the pose's own)

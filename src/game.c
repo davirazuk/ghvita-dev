@@ -8838,6 +8838,7 @@ static void draw_band(double beat)
                 d3.fa2 = d3.fa + 1;
                 d3.fb2 = d3.fb + 1;
                 d3.w2 = bp->strum_pos - (float)s0;
+                d3.stroke = (bp->strum_pos - 1.65f) / 0.35f;
                 // the groove's steps on a curve (straight from step to step, it moved like a robot)
                 d3.spline = true;
                 d3.fp = ((st + ns - 1) % ns) * 3 + s0;

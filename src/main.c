@@ -11541,6 +11541,8 @@ static void news_screen(void)
         "The HUD is made over in steel: a solid rail down both sides, sharp digits, a cleaner multiplier. With Resolution at Half, the notes and the HUD keep your screen's full size.",
         "ONLINE: the other player's highway moves with yours and never freezes, the two songs stay together, and nobody's highway is stretched any more.",
         "Songs end like a show: the band finishes on the last chord, the jets go off with it, and the singer waves goodbye.",
+        "ONLINE has Arcade: everybody plays the whole band's notes with no strum, on four lanes or five. Everyone needs this version.",
+        "The guitarists hold a pick and it crosses the strings on every strum; each finger of the other hand goes down with its note.",
         "The first look of the game is back: a drawn band cut out of card on a picture of the stage. Options > Band on stage > Cardboard, as at first.",
         "Nobody plays to silence: while their part rests the band stands and looks around, and the drummer sits it out.",
         "TOUR: all eighteen pedals made over. Each does something of its own, lights up as it does it, and grows stronger with its level.",
