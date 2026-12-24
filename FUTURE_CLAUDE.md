@@ -3482,3 +3482,8 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
   or the picking hand (the drummer's: his snare and hi-hat, his toms and ride). To choose an angle: GHV_SHOTFILE=file, a line each "second shot who up yaw pitch dist vis sx anchor sy", and the
   kit's angles.sh lays a score of them side by side out of ONE game (each used to be a game of its own). own.sh: 24 moments of the game's own camera.
 - WHILE THE USER PLAYS, on the processor too: taskset -c 20,21 (the two low-power cores). Ten seconds of gcc on a quick one passed 94 degrees and their guard cut the graphics card for a minute.
+
+## 2026-12-24: TRAVIS WEARS HIS TATTOOS BACK TO FRONT (found, not fixed)
+- His chest shows the back's part of wt_dtravis_01.png and his back the chest's ("Can I Say", the boombox), mirrored halves. Not cover_skin (GHV_SKINALL: the same). skin_load (disc_band.inc ~674)
+  reads only the FIRST UV set of each mesh: his body's likely wants another. To do: log how many sets each mesh of his has (fl >> 16), draw with the second, then re-import and re-bake
+  (disc_bake*.bin ship to everybody: compare every other rocker before and after).
