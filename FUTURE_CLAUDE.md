@@ -3396,7 +3396,13 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
       tapping, chords, everybody's best parts), make the lanes follow what's heard. Measured first: a drum's piece keeps its lane through a stretch, a repeated note keeps to two keys, up is
       up, a riff that comes back with a note changed is still that riff. "i just want arcade to make sense so my friend stops complaining placement doesnt make sense sometimes": done in
       arcade.c (take_sides, base_lane, mates, ask_lanes; Out.pal, .other, .rest; riffs lean by vote). test/arcade_sense.c: on its own key, on another sound's key, how riffs come back
-- [ ] 12. "and also release everything then improve hud and continue visual shi" (2026-12-23), in that order
+- [x] 12. "and also release everything then improve hud and continue visual shi" (2026-12-23), in that order: v1191 (light, crowd, modes), then this one (Arcade, the HUD). HUD: hud_events
+      in game.c notes the multiplier going up or being lost, Star Power reaching its half and a star (G.ev, each player's own); st_dial, lamps_now/lamp_lit and the corner's stars read
+      it. Nothing moved or changed shape. GHV_METERS="crowd star-power [0]" holds the meters for a picture; the kit's hudlook.sh takes them.
+- [x] 13. "i still dont understand the same as the notes fps stage thingy" / "just get rid of it and make it the best one" (2026-12-23): the setting's gone. stage_every() in game.c puts the
+      stage in every frame while gfx_clock (the card's own timer) and plat_frame_busy say a quarter of a frame is to spare, and steps back before a frame's lost. GHV_STAGELOG=1.
+- [ ] 14. "also improve the mneu", "make everyything goood ... animations shading menus hud ... effects and lightning ... hihgway hud all", "camera too yaay, also optimizing and bug
+      hunting" (2026-12-23), "no makinworse". Menus: the layout of the new style is theirs (no rocker in the main menu's middle): only what's in it and behind it gets better.
 - WORLD TOUR'S LIGHT (items 8 and 10), done 2026-12-23. What was wrong: the painted light of a venue was always on in full, whatever the show's lamps did.
       - lightshow.c: Light.of (light_groups.inc: LS_ROOM, LS_BAND, LS_DRUMMER.., LS_CROWD, LS_THING, by the name's checksum; tools/light_groups.py makes it from a dump of the zones'
         "lfx" node arrays: class LevelLight, lightgroup, type, vertexlight), ls_cone (hotspot and field), ls_on (what reaches a member, by where it comes from), ls_ambient_of,
