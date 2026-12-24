@@ -17,6 +17,7 @@
 #include "res.h"
 #include "disc.h"
 #include "ownshots.h"
+#include "stagefx.h"
 #include "wtcam.h"
 #include "lightshow.h"
 #include "wtcrowd.h"
@@ -385,6 +386,8 @@ static struct {
     int hit_log_n;
     int section, section_pal;           // the chart's section now, and its colours
     double pyro_t;                      // when the jets along the stage last went off
+    double paper_t, rocket_t, gas_t;    // and the paper, the fireworks, the gas (stagefx.c)
+    int big_n;                          // how many of the song's big moments there have been (they take turns)
     float cam_x, cam_y, cam_z;          // the camera's drift
     float cam_tx, cam_ty, cam_tz;       // where it's gliding, before the drift
     int focus;                          // the member it's closing in on (-1: the whole stage)
@@ -1455,6 +1458,24 @@ static uint32_t with_alpha(uint32_t c, float a);
 static uint32_t col3(const float c[3], float a);
 static void sprite_rot(const Sprite * s, float x, float y, float w, float h, float px, float py, float angle,
                        uint32_t col);
+
+// A big moment of the song's: the jets of fire by turns with the gas, and every other one fireworks too, where the stage is in the open; paper: over the band and the crowd as well
+static void stage_big(bool paper)
+{
+    const int n = G.big_n++;
+#ifdef __vita__
+    G.pyro_t = G.t;                 // (the gas is big soft shapes one over another: what its GPU is slowest at)
+#else
+    if (n % 2 == 1)
+        G.gas_t = G.t;
+    else
+        G.pyro_t = G.t;
+#endif
+    if (n % 2 == 1 && G.t - G.rocket_t > 14)
+        G.rocket_t = G.t;
+    if (paper && G.t - G.paper_t > 12)
+        G.paper_t = G.t;
+}
 
 static void party(void)
 {
@@ -3423,7 +3444,7 @@ static bool update_section(void)
         static const int cool[] = {1, 3, 4}, warm[] = {0, 2, 5};
         G.section_pal = (big ? warm : cool)[h % 3];
         if (strstr(low, "chorus") && G.rock >= 0.5f) {
-            G.pyro_t = G.t;
+            stage_big(false);
             G.strobe_t = G.t;
             G.cheer = 1;            // the band leaps as the chorus hits
             if (G.t - G.leap_t > 20) {     // a chart splitting a chorus in parts: not a leap each
@@ -4028,7 +4049,7 @@ static void run_cues(void)
             G.cue_step = 0;
         else if (!strcmp(n, "bonusfx")) {
             if (!late && G.rock >= 0.4f) {
-                G.pyro_t = G.t;
+                stage_big(false);
                 party();
             }
         } else if (!strncmp(n, "flare", 5)) {
@@ -4136,6 +4157,17 @@ static void own_shots_find(void)
     wtcam_own(s, n);
 }
 
+static StagePlace stage_place;          // what stagefx.c wants to know of this venue
+static void stage_place_find(void)
+{
+    float mk[4][3];
+    for (int r = 0; r < 4; r++)
+        cine_mark(r, mk[r]);
+    stagefx_place(&stage_place, G.venue3d, (const float (*)[3])mk);
+    if (!strcmp(G.venue_zone, "tool"))
+        stage_place.nsky = stage_place.nout = 0;        // (what's over that one is no sky)
+}
+
 static void cine_warm(void)
 {
     for (int i = 0; i < KIT_SHOTS; i++)
@@ -4148,6 +4180,7 @@ static void cine_warm(void)
     spill_warm();
     cine_open_find();
     own_shots_find();
+    stage_place_find();
     for (int shot = 0; shot < CS_COUNT; shot++)
         for (int who = 0; who < 4; who++)
             for (int sd = 0; sd < 2; sd++)
@@ -5630,6 +5663,7 @@ static bool sp_old_veil(void)
 #endif
 }
 
+static bool stage_fx(const Band3DDraw * cam, StageFx * f);
 static void draw_fx3d(void)
 {
     if (!G.venue3d || !fx_cam_ok || cfg.light_fx)
@@ -5651,6 +5685,30 @@ static void draw_fx3d(void)
     const float rt[3] = {fw[2], 0, -fw[0]};
     const Sprite * dot = atlas_get(res.stage, "dot");
     bool sp = G.sp_active;
+#ifndef __vita__
+    static int show_all = -1;
+    if (show_all < 0)
+        show_all = getenv("GHV_SHOWFX") ? atoi(getenv("GHV_SHOWFX")) : 0;       // tests: the paper (1), the fireworks (2), the gas (4) over and over
+    if (show_all & 1 && G.t - G.paper_t > 13)
+        G.paper_t = G.t;
+    if (show_all & 2 && G.t - G.rocket_t > 7)
+        G.rocket_t = G.t;
+    if (show_all & 4 && G.t - G.gas_t > 3)
+        G.gas_t = G.t;
+#endif
+    {
+        const double paper = G.t - G.paper_t, rocket = G.t - G.rocket_t, gas = G.t - G.gas_t;
+        StageFx fx;
+        if (((paper >= 0 && paper < 12) || (rocket >= 0 && rocket < 7) || (gas >= 0 && gas < 2)) && stage_fx(&fx_cam, &fx)) {
+            gfx_flush();
+            band3d_begin(false);
+            stagefx_rockets(&fx, rocket, (uint32_t)(G.rocket_t * 8));
+            stagefx_gas(&fx, gas);
+            stagefx_paper(&fx, paper);
+            band3d_end();
+            gfx_2d();
+        }
+    }
 #ifndef __vita__
     if (getenv("GHV_FXTEST")) {     // tests: Star Power on, the jets every 4 s
         sp = true;
@@ -6416,6 +6474,30 @@ static void draw_smoke_front(void)
     gfx_blend(BLEND_ALPHA);
 }
 
+// (those of stagefx.c, as things are)
+static bool stage_fx(const Band3DDraw * cam, StageFx * f)
+{
+#ifndef __vita__
+    static int off = -1;
+    if (off < 0)
+        off = getenv("GHV_NOSTAGEFX") != NULL;      // tests: none of them
+    if (off)
+        return false;
+#endif
+    if (!G.venue3d || cfg.light_fx || stage_place.of != G.venue3d || vita_lite > 2)
+        return false;
+    memset(f, 0, sizeof(*f));
+    f->cam = cam, f->at = &stage_place, f->t = G.t, f->calm = cfg.flashes != 0;
+    f->dot = atlas_get(res.stage, "dot"), f->paper = atlas_get(res.stage, "confetti"), f->smoke = f->dot;
+    memcpy(f->air, G.stage_col, sizeof(f->air));
+#if defined(__vita__) || defined(GHV_ES) || defined(__EMSCRIPTEN__)
+    f->small = true;
+#else
+    f->small = vita_lite > 0;
+#endif
+    return true;
+}
+
 static void draw_cine_back(double beat, float pulse)
 {
     room_over = 1, smoke_front.on = false;
@@ -6621,6 +6703,14 @@ static void draw_cine_back(double beat, float pulse)
         venue3d_kick(kit_thump(beat, stage_beat));
         { int dc0_ = gfx_draw_calls(); venue3d_draw(G.venue3d, &cam, lit); dc_tally(0, gfx_draw_calls() - dc0_); }
         cine_beams(&cam);
+        {
+            // (the lamps themselves, in the lens)
+            const LsBeam * bm;
+            StageFx fx;
+            const int nb = ls_ready() && !jumbo_on ? ls_beams(&bm) : 0;
+            if (nb && stage_fx(&cam, &fx))
+                stagefx_glare(&fx, bm, nb, 0.8f + 0.35f * G.band_loud);
+        }
         draw_tesla(&cam);
         band3d_end();
         gfx_2d();
@@ -7537,8 +7627,8 @@ static void draw_stage(void)
         G.end_party = true;
         party();
         if (G.rock >= 0.5f && !G.failed) {
-            // a song played well goes out with the jets and the lights hit white
-            G.pyro_t = G.t;
+            // a song played well goes out with everything there is, and the lights hit white
+            G.pyro_t = G.paper_t = G.rocket_t = G.t;
             G.strobe_t = G.t;
             G.flare_t = G.t;
             G.flare_len = 0.8;
@@ -10439,7 +10529,8 @@ static void reset_play(void)
     G.run_told = false;
     G.free_hits = 0;
     G.free_t = -100;
-    G.pyro_t = -100;
+    G.pyro_t = G.paper_t = G.rocket_t = G.gas_t = -100;
+    G.big_n = 0;
     G.party_t = -100;
     G.end_party = G.end_clap = false;
     G.cam_z = G.cam_tz = 1.04f;
@@ -12747,7 +12838,7 @@ static void hit_note(int i)
         popup(t);
         G.wave_t = G.t;
         if (G.streak % 100 == 0 && G.rock >= 0.5f && G.t - G.pyro_t > 6)
-            G.pyro_t = G.t;     // and the jets go up along the stage (songs without World Tour's cues hardly saw them)
+            stage_big(true);    // and the jets go up along the stage (songs without World Tour's cues hardly saw them), with paper over all of it
         // a streak achievement earned right now: said now, not only at the results
         const char * id = G.streak == 100 ? "streak100" : G.streak == 500 ? "streak500" : G.streak == 1000 ? "streak1000" : NULL;
         if (id && !G.autoplay && !practice.on && !achieve_has_id(id)) {
@@ -13343,6 +13434,8 @@ static void activate_sp(void)
     G.sp_last_q = chart_quarters(G.chart, G.t);
     G.sp_flash = 1;
     G.pyro_t = G.t;
+    if (G.t - G.rocket_t > 14)
+        G.rocket_t = G.t;       // (where there's a sky for them)
     party();
     popup("STAR POWER!");
     if (cfg.haptics && game_touch_pads)
