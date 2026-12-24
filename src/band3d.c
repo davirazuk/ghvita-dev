@@ -1080,6 +1080,17 @@ static int mat_find(const char * name, int part, int vc, PartMat * m)
     return 0;
 }
 
+// what World Tour paints a part of a rocker with, for whoever draws them another way (crowd3d.c): the colour its picture is multiplied by, and what it is
+// (1 cloth, 2 skin, 3 hair, 4 metal; 0: as its picture is)
+int band3d_part_paint(const char * name, int part, float f[3])
+{
+    PartMat m;
+    mat_find(name, part, 0, &m);
+    for (int c = 0; c < 3; c++)
+        f[c] = m.kind ? m.f[c] : 1;
+    return m.kind;
+}
+
 static void mat_mend(int pic)
 {
     pic &= 255;
@@ -2840,6 +2851,13 @@ static void camera(const Band3DDraw * d, bool model, float mv[16], float CW[3][3
     mv[13] = -k * T[1] + d->cy * w0;
     mv[14] = -za + zb / D + za / D * T[2];
     mv[15] = w0;
+}
+
+// the camera as a matrix: the stage's metres to the screen's pixels (times how far they are)
+void band3d_cam_matrix(const Band3DDraw * cam, float mv[16])
+{
+    float CW[3][3];
+    camera(cam, false, mv, CW);
 }
 
 // where a point of the stage lands on screen through the camera (cam->pos: the stage's origin from the target), and

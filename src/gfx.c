@@ -2200,8 +2200,8 @@ static int kept_w, kept_h;
 static bool kept_no;
 #endif
 #ifndef __vita__
-static GLuint menu_tex;
-static int menu_w, menu_h;
+static GLuint menu_tex[2];             // the screen as it was last, and as it was before the menu changed
+static int menu_w[2], menu_h[2], menu_at;
 static bool menu_no;
 #endif
 bool gfx_menu_keep(void)
@@ -2215,23 +2215,23 @@ bool gfx_menu_keep(void)
     if (fw < 1 || fh < 1)
         return false;
     glGetError();
-    if (!menu_tex)
-        glGenTextures(1, &menu_tex);
-    glBindTexture(GL_TEXTURE_2D, menu_tex);
-    if (menu_w != fw || menu_h != fh) {
+    if (!menu_tex[menu_at])
+        glGenTextures(1, &menu_tex[menu_at]);
+    glBindTexture(GL_TEXTURE_2D, menu_tex[menu_at]);
+    if (menu_w[menu_at] != fw || menu_h[menu_at] != fh) {
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
         glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB, fw, fh, 0, GL_RGB, GL_UNSIGNED_BYTE, NULL);
-        menu_w = fw, menu_h = fh;
+        menu_w[menu_at] = fw, menu_h[menu_at] = fh;
     }
     glDisable(GL_SCISSOR_TEST);
     glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, 0, fw, fh);
     current_tex = NULL;
     if (glGetError() != GL_NO_ERROR) {
         plat_log("gfx: the menus' screen can't be kept here (%d x %d)", fw, fh);
-        menu_no = true, menu_w = menu_h = 0;
+        menu_no = true, menu_w[0] = menu_w[1] = 0;
         return false;
     }
     return true;
@@ -2240,10 +2240,19 @@ bool gfx_menu_keep(void)
 #endif
 }
 
+// the menu's changing: what was kept last is what it changes from, as it was, till it changes again
+void gfx_menu_cut(void)
+{
+#ifndef __vita__
+    menu_at ^= 1;
+#endif
+}
+
 void gfx_menu_over(float a)
 {
 #ifndef __vita__
-    if (!menu_w || a <= 0)
+    const int old = menu_at ^ 1;
+    if (!menu_w[old] || a <= 0)
         return;
     if (over_x <= 0 && over_y <= 0)
         gfx_over(true, true);
@@ -2257,10 +2266,10 @@ void gfx_menu_over(float a)
     const float l = -gfx_over_x(), t = -gfx_over_y(), r = SCREEN_W - l, b = SCREEN_H - t;
     const uint32_t c = RGBA(255, 255, 255, (int)(255 * (a > 1 ? 1 : a)));
     gfx_flush();
-    glBindTexture(GL_TEXTURE_2D, menu_tex);
-    current_tex = NULL;
     static Tex shown;
-    shown.id = menu_tex, shown.w = menu_w, shown.h = menu_h;
+    if (menu_w[old] != fw || menu_h[old] != fh)
+        return;                         // (the window's another size since)
+    shown.id = menu_tex[old], shown.w = menu_w[old], shown.h = menu_h[old];
     gfx_tex(&shown);
     const float p[4][3] = {{l, t, 0}, {r, t, 0}, {r, b, 0}, {l, b, 0}}, uv[4][2] = {{u0, v0}, {u1, v0}, {u1, v1}, {u0, v1}};
     const uint32_t cc[4] = {c, c, c, c};
@@ -2308,12 +2317,10 @@ bool gfx_keep(void)
 #endif
 }
 
-// The window as it's drawn so far, small and out of focus: each texel the average of what it covers, then spread over its neighbours. Read back from the
-// card, which waits for it: for a moment nobody plays in (the end of a song)
-Tex * gfx_snapshot(int w)
+// The window as it's drawn so far, as it is: a picture of its own, made on the graphics card (its first row is its bottom). NULL: not here
+Tex * gfx_picture(void)
 {
-#if defined(__vita__)
-    (void)w;
+#ifdef __vita__
     return NULL;
 #else
     int x, y, vw, vh, fw, fh;
@@ -2321,54 +2328,26 @@ Tex * gfx_snapshot(int w)
     pic_view(&x, &y, &vw, &vh, &fw, &fh);
     if (fw < 16 || fh < 16 || tgt_on)
         return NULL;
-    w = w > fw ? fw : w;
-    const int h = (int)((long long)w * fh / fw) > 8 ? (int)((long long)w * fh / fw) : 8;
-    uint8_t * all = malloc((size_t)fw * fh * 4), * out = malloc((size_t)w * h * 4);
-    uint16_t * a = malloc((size_t)w * h * 3 * sizeof(*a)), * b = malloc((size_t)w * h * 3 * sizeof(*b));
-    Tex * t = NULL;
-    if (all && out && a && b) {
-        glPixelStorei(GL_PACK_ALIGNMENT, 1);
-        glReadPixels(0, 0, fw, fh, GL_RGBA, GL_UNSIGNED_BYTE, all);
-        for (int j = 0; j < h; j++) {
-            const int y0 = (int)((long long)j * fh / h), y1 = (int)((long long)(j + 1) * fh / h);
-            for (int i = 0; i < w; i++) {
-                const int x0 = (int)((long long)i * fw / w), x1 = (int)((long long)(i + 1) * fw / w);
-                uint32_t sum[3] = {0}, n = 0;
-                for (int v = y0; v < y1; v++)
-                    for (int u = x0; u < x1; u++, n++) {
-                        const uint8_t * p = all + ((size_t)(fh - 1 - v) * fw + u) * 4;
-                        sum[0] += p[0], sum[1] += p[1], sum[2] += p[2];
-                    }
-                for (int c = 0; c < 3; c++)
-                    a[((size_t)j * w + i) * 3 + c] = (uint16_t)(n ? sum[c] * 64u / n : 0);
-            }
-        }
-        // (across, then down: a triangle nine texels wide)
-        for (int pass = 0; pass < 2; pass++) {
-            const int down = pass & 1, len = down ? h : w;
-            for (int j = 0; j < h; j++)
-                for (int i = 0; i < w; i++)
-                    for (int c = 0; c < 3; c++) {
-                        uint32_t sum = 0;
-                        for (int k = -4; k <= 4; k++) {
-                            int at = (down ? j : i) + k;
-                            at = at < 0 ? 0 : at >= len ? len - 1 : at;
-                            sum += (uint32_t)(5 - (k < 0 ? -k : k)) * a[(down ? (size_t)at * w + i : (size_t)j * w + at) * 3 + c];
-                        }
-                        b[((size_t)j * w + i) * 3 + c] = (uint16_t)(sum / 25);
-                    }
-            uint16_t * z = a;
-            a = b, b = z;
-        }
-        for (size_t i = 0; i < (size_t)w * h; i++) {
-            for (int c = 0; c < 3; c++)
-                out[i * 4 + c] = (uint8_t)(a[i * 3 + c] / 64);
-            out[i * 4 + 3] = 255;
-        }
-        t = tex_rgba(out, w, h, 0);
-        current_tex = NULL;
+    Tex * t = calloc(1, sizeof(Tex));
+    if (!t)
+        return NULL;
+    glGetError();
+    glGenTextures(1, &t->id);
+    glBindTexture(GL_TEXTURE_2D, t->id);
+    current_tex = NULL;
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB, fw, fh, 0, GL_RGB, GL_UNSIGNED_BYTE, NULL);
+    glDisable(GL_SCISSOR_TEST);
+    glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, 0, fw, fh);
+    t->w = fw, t->h = fh, t->flip_v = true, t->bytes = (long long)fw * fh * 4;
+    tex_bytes += t->bytes;
+    if (glGetError() != GL_NO_ERROR) {
+        tex_free(t);
+        return NULL;
     }
-    free(all), free(out), free(a), free(b);
     return t;
 #endif
 }

@@ -22,6 +22,7 @@ typedef struct {
     float phase;
 } Q;
 
+static CrowdOne one_[MAXQ];             // the same, as people (crowd3d.c)
 static struct {
     bool ok;
     int n;
@@ -34,7 +35,8 @@ static struct {
     const int8_t (*way)[8][2];  // and how it moves from one of its pictures to the next (crowd_moves.inc)
     int mood, mood_was;         // what they're feeling, what they were, and since which beat
     double mood_at;
-    bool had_mood;
+    bool had_mood, ones;
+    float ones_at[3];           // (the stage they were turned to)
     struct { float eye[3], back[3]; int keep; } shot[2];        // the shot each view had last, and how many of them it draws, of 256
 } C;
 
@@ -114,8 +116,61 @@ bool wtcrowd_load(const char * zone)
 #endif
     C.tex = C.n && C.cols > 0 && C.frames > 0 ? tex_load(path, flags) : NULL;
     C.ok = C.tex != NULL;
+    if (C.ok)
+        crowd3d_load();
     plat_log("wtcrowd: %s: %d in the crowd%s", zone, C.n, C.ok ? "" : " (no pictures)");
     return C.ok;
+}
+
+// Each of them as somebody who stands there: their feet where the picture's were, as tall, turned to the stage (nobody quite the same way)
+static void ones_make(const float stage[3])
+{
+    if (C.ones && !memcmp(C.ones_at, stage, sizeof(C.ones_at)))
+        return;
+    for (int i = 0; i < C.n; i++) {
+        const Q * q = &C.q[i];
+        CrowdOne * o = &one_[i];
+        const float tall = q->y1 - q->y0, dx = stage[0] - q->p[0], dz = stage[2] - q->p[2];
+        const uint32_t h = (uint32_t)(i + 7) * 2654435761u ^ (uint32_t)(int)(q->p[0] * 97) * 40503u ^ (uint32_t)(int)(q->p[2] * 89) * 30011u;
+        // (the cell's a camera's picture of them, 2.594 m of it, their feet .8855 of the way down)
+        o->p[0] = q->p[0], o->p[1] = q->y1 - tall * (0.8855f - q->uv[1]) * q->iv, o->p[2] = q->p[2];
+        o->size = tall * q->iv / 2.594f;
+        o->yaw = atan2f(-dx, -dz) + ((h >> 7 & 255) / 255.0f - 0.5f) * 0.7f;
+        o->id = h, o->woman = q->model % 6 >= 4 || (h >> 16) % 5 == 0;
+        crowd3d_meet(o);
+    }
+    memcpy(C.ones_at, stage, sizeof(C.ones_at)), C.ones = true;
+}
+
+static void ones_draw(const Band3DDraw * cam, const CrowdLook * look, const float right[3], const float up[3], const float back[3], const float eye[3], float k, int most)
+{
+    static const CrowdOne * see[MAXQ];
+    static float tall[MAXQ];
+    float mv[16];
+    int n = 0;
+    ones_make(look->stage);
+    // (nobody between the lens and who the shot is on)
+    const float to[3] = {-cam->pos[0] - eye[0], -cam->pos[1] - eye[1], -cam->pos[2] - eye[2]}, tl = sqrtf(to[0] * to[0] + to[2] * to[2]) + 1e-6f, tx = to[0] / tl, tz = to[2] / tl;
+    const float mx = SCREEN_W + gfx_over_x(), my = SCREEN_H + gfx_over_y(), lx = -gfx_over_x(), ly = -gfx_over_y();
+    const int step = back[2] > 0 ? -1 : 1;
+    for (int i = step > 0 ? 0 : C.n - 1; i >= 0 && i < C.n && n < most; i += step) {
+        const CrowdOne * o = &one_[i];
+        const float dx = o->p[0] - eye[0], dz = o->p[2] - eye[2], dy = o->p[1] + o->size - eye[1], far = -(dx * back[0] + dy * back[1] + dz * back[2]);
+        if (far < 1.5f)
+            continue;
+        const float px = k / far, X = cam->cx + (dx * right[0] + dy * right[1] + dz * right[2]) * px, Y = cam->cy - (dx * up[0] + dy * up[1] + dz * up[2]) * px, r = 1.45f * o->size * px;
+        if (X + r < lx || X - r > mx || Y + r < ly || Y - r > my)
+            continue;
+        // (whoever's bigger than the picture stands to one side of it: an arm of theirs went across the whole of it)
+        if (px * o->size > 330 && fabsf(X - (lx + mx) / 2) < (mx - lx) * (px * o->size > 620 ? 0.36f : 0.25f))
+            continue;
+        const float along = dx * tx + dz * tz, off = fabsf(dx * tz - dz * tx);
+        if (along > 0 && along < tl - 0.4f && off < 0.42f * o->size + 0.05f * along && eye[1] + to[1] * along / tl < o->p[1] + 2.0f * o->size)
+            continue;
+        see[n] = o, tall[n++] = 1.8f * o->size * px;
+    }
+    band3d_cam_matrix(cam, mv);
+    crowd3d_draw(mv, eye, see, tall, n, look);
 }
 
 bool wtcrowd_ready(void)
@@ -129,7 +184,7 @@ bool wtcrowd_ready(void)
 // Their light is World Tour's too: a dim one all round, and a strong one from the stage, onto the fronts they turn to it. So from the stage they're faces
 // and hands, and from among them the dark shapes between the lens and the light
 void wtcrowd_draw(const Band3DDraw * cam, double beat, double beat_len, int mood, const float all[3], const float from_stage[3], const float stage[3], float bounce, int most,
-                  int view_n)
+                  int view_n, const CrowdLook * look)
 {
     if (!C.ok)
         return;
@@ -142,6 +197,10 @@ void wtcrowd_draw(const Band3DDraw * cam, double beat, double beat_len, int mood
     const float D = cam->cam_dist > 0.5f ? cam->cam_dist : 0.5f, k = cam->ppm * D;
     for (int c = 0; c < 3; c++)
         eye[c] = -cam->pos[c] + back[c] * D;
+    if (look && crowd3d_ready()) {
+        ones_draw(cam, look, right, up, back, eye, k, most);
+        return;
+    }
     static float P[MAXQ * 4][3], UV[MAXQ * 4][2];
     static uint32_t CO[MAXQ * 4];
     // whoever's between the lens and the stage has its light round their edges: the same shape again a line behind them, a little up, in the show's colour (a front
@@ -330,6 +389,13 @@ bool wtcrowd_hand(uint32_t n, float p[3])
 {
     if (!C.ok || C.n < 1)
         return false;
+    if (C.ones && crowd3d_ready()) {
+        // (somebody who has a hand up)
+        for (uint32_t j = 0; j < 8; j++)
+            if (crowd3d_hand(&one_[(n + j * 7919u) % (uint32_t)C.n], p))
+                return true;
+        return false;
+    }
     const Q * q = &C.q[n % (uint32_t)C.n];
     p[0] = q->p[0], p[1] = q->y0 + (q->y1 - q->y0) * 0.86f, p[2] = q->p[2];
     return true;

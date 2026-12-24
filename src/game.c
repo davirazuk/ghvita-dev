@@ -8,6 +8,7 @@
 #include <time.h>
 #include "bakefs.h"
 #include "arcade.h"
+#include "backing.h"
 #include "game.h"
 #include "player.h"
 #include "achieve.h"
@@ -6913,8 +6914,17 @@ static void draw_crowd3d(double beat)
             sscanf(getenv("GHV_CROWDK"), "%f %f %f", &crowd_k[0], &crowd_k[1], &crowd_k[2]);
 #endif
         const float burn = pyro_light() * 0.5f;
+        // (and how they are where they're people: crowd3d.h. Their light as the show has it, not a picture's share of it)
+        CrowdLook look = {.beat = beat, .beat_len = stage_beat, .mood = mood, .stage = {mid[0], mid[1], mid[2]}, .half = fmaxf(2, (hi[0] - lo[0]) / 2 + 1)};
+        static float crowd_l[3] = {0.80f, 0.85f, 0.05f};
+#ifndef __vita__
+        if (getenv("GHV_CROWDL"))
+            sscanf(getenv("GHV_CROWDL"), "%f %f %f", &crowd_l[0], &crowd_l[1], &crowd_l[2]);
+#endif
         static const float bolt[3] = {0.30f, 0.42f, 0.75f}, fire[3] = {0.8f, 0.36f, 0.1f};
         for (int i = 0; i < 3; i++) {
+            look.all[i] = crowd_l[2] + crowd_l[0] * fminf(0.7f, all[i]), look.key[i] = crowd_l[1] * fminf(1.6f, front[i]) * (0.75f + 0.25f * pulse_now);
+            look.flash[i] = bolt[i] * G.tesla_flash * 1.3f + fire[i] * burn * 1.4f;
             all[i] = crowd_k[2] + crowd_k[0] * fminf(0.6f, all[i]) + bolt[i] * G.tesla_flash * 0.5f;
             front[i] = crowd_k[1] * fminf(1.4f, front[i]) * (0.7f + 0.3f * pulse_now) + bolt[i] * G.tesla_flash * 0.8f + fire[i] * burn;
         }
@@ -6934,11 +6944,17 @@ static void draw_crowd3d(double beat)
 #elif defined(GHV_ES) || defined(__EMSCRIPTEN__)
             const int most = jumbo_on ? 100 : vita_lite >= 1 ? 250 : 600;
 #else
-            const int most = jumbo_on ? 250 : BAND3D_CROWD;
+            const int most = jumbo_on ? 250 : vita_lite >= 2 ? 300 : vita_lite >= 1 ? 600 : BAND3D_CROWD;      // (a small PC short of time: fewer, spread out)
 #endif
             // (and they jump on the beat as the song gets loud and the crowd's won over: they only played their clips)
             float bounce = (0.35f + 0.65f * G.band_loud) * (mood == 3 ? 1.0f : mood == 2 ? 0.75f : mood == 1 ? 0.4f : 0.1f);
-            { int dc0_ = gfx_draw_calls(); draw_spill(&cam, lo, hi); wtcrowd_draw(&cam, beat, stage_beat, mood, all, front, mid, bounce, most, jumbo_on); crowd_lights(&cam); dc_tally(1, gfx_draw_calls() - dc0_); }
+            look.go = bounce, look.slow = stage_beat > 0.63f && G.t > 2;
+            {
+                int ww, wh;
+                gfx_window_size(&ww, &wh);
+                look.fine = (jumbo_on ? 0.4f : 1) * (float)wh / SCREEN_H * (cfg.render_scale < 100 && cfg.render_scale > 0 ? cfg.render_scale / 100.0f : 1);
+            }
+            { int dc0_ = gfx_draw_calls(); draw_spill(&cam, lo, hi); wtcrowd_draw(&cam, beat, stage_beat, mood, all, front, mid, bounce, most, jumbo_on, &look); crowd_lights(&cam); dc_tally(1, gfx_draw_calls() - dc0_); }
             band3d_end();
         }
         gfx_2d();
@@ -7609,6 +7625,8 @@ static void kit_deal(void)
     const Part * p = NULL;
     for (int d = 3; d >= 0 && !p; d--)
         p = chart_part(G.chart, PART_DRUMS, d);
+    if (!p)
+        p = G.band_part[0].part;        // (made for him: backing.h)
     if (!p || !p->note_count)
         return;
     Step * step = malloc((size_t)p->note_count * sizeof(Step));
@@ -10338,8 +10356,11 @@ static void reset_play(void)
     // have it), a guitar only as co-op. Whoever you are on the stage plays what you play
     // (no part of their own: the nearest that's there - a bassist with no bass line follows the rhythm or lead
     // guitar's, as a bass most often does, rather than miming eighths through the silences)
-    static const int band_parts[4][5] = {{PART_DRUMS, -1}, {-1}, {PART_GUITAR, PART_COOP, PART_RHYTHM, PART_KEYS, -1},
-                                         {PART_BASS, PART_RHYTHM, PART_GUITAR, PART_KEYS, -1}};
+    // (and where there's nothing nearer than somebody else's: one made for them out of what there is - backing.h. The bassist played the lead's solo beside him, note for
+    // note; a drummer and a guitarist with no chart had nothing)
+    static const int band_parts[4][5] = {{PART_DRUMS, -1}, {-1}, {PART_GUITAR, PART_COOP, PART_RHYTHM, PART_KEYS, -1}, {PART_BASS, PART_RHYTHM, -1}},
+                     band_own[4] = {PART_DRUMS, -1, PART_GUITAR, PART_BASS};
+    static Part * made[4];
     int me = member_me();
     for (int r = 0; r < 4; r++) {
         memset(&G.band_part[r], 0, sizeof(G.band_part[r]));
@@ -10350,13 +10371,17 @@ static void reset_play(void)
         for (int k = 0; r != 1 && !G.band_part[r].part && band_parts[r][k] >= 0; k++)
             for (int d = 3; d >= 0 && !G.band_part[r].part; d--)
                 G.band_part[r].part = chart_part(G.chart, band_parts[r][k], d);
-    }
-    // two on one part (no bass line but a rhythm part the guitarist took): the bass follows it too - its rhythm is the
-    // song's, where the old eighths were nobody's (GHV_BASSMIME: the old way)
+        backing_free(made[r]);
+        made[r] = NULL;
+        if (r == 3 && G.band_part[3].part && G.band_part[3].part == G.band_part[2].part)
+            G.band_part[3].part = NULL;         // (a rhythm part the guitarist has: not the two of them on one)
+        if (r != 1 && !G.band_part[r].part)
+            G.band_part[r].part = made[r] = backing_part(G.chart, band_own[r]);
 #ifndef __vita__
-    if (getenv("GHV_BASSMIME") && G.band_part[3].part && G.band_part[3].part == G.band_part[2].part)
-        G.band_part[3].part = NULL;
+        if (made[r])
+            plat_log("band: nothing charted for member %d: %d notes made for them", r, made[r]->note_count);
 #endif
+    }
     kit_deal();
     shows_open(G.song);
     plan_moments(G.song);
@@ -10583,14 +10608,16 @@ const char * game_goal_text(int k, char * t, int size)
 static int stars_for(double score);
 
 // the run's goals down the right, live: a bar each, DONE! once met, red once it can't be
+static bool gh_hung(void);
 static void draw_run_goal(void)
 {
     if (!rgoal.n || G.sing || duo.on || plat_below() > 0)
         return;
     // (Stage Tour's: rounded dark cards on the right, the goal in the middle, a gold bar and how far along; done, a blue
     // strip across its foot reading DONE!)
-    const float w = 250, x = SCREEN_W - w - 14;
-    float y = 330 - rgoal.n * 36;
+    // (clear of what hangs on the highway's right rail)
+    const float w = 212, x = SCREEN_W - w - 10;
+    float y = (gh_hung() ? 282 : 330) - rgoal.n * 36;
     if (rgoal.where[0])
         font_draw_shadow(res.ui, rgoal.where, x + w, y - 22, 15, RGBA(220, 215, 205, 255), ALIGN_RIGHT);
     for (int k = 0; k < rgoal.n; k++) {
@@ -14953,9 +14980,10 @@ static void wt_affine(const Sprite * sp, const float T[6], float w, float h, con
 // World Tour's own place for the multiplier, the original HUD's: on the board's rail. (Alone it was a purple tube stuck on the meter's shoulder: "the og hud
 // is horrible too" - the user)
 static bool wt_hud_layout(void);
+static bool gh_hung(void);
 static bool rail_lamps(void)
 {
-    return !wt_hud_layout() && !duo_st() && !G.vocal && (duo.on || (cfg.hud_style != 1 && plat_below() <= 0));
+    return !wt_hud_layout() && !gh_hung() && !duo_st() && !G.vocal && (duo.on || (cfg.hud_style != 1 && plat_below() <= 0));
 }
 
 // (digits: only them, after the board is drawn - bigger for several players' small highways, its edge cut them in half)
@@ -16541,6 +16569,13 @@ static void st_star2d(float cx, float cy, float R, uint32_t c_in, uint32_t c_out
 static void st_arc(float cx, float cy, float r0, float r1, float a0, float sweep, uint32_t c);
 static void st_digit(float x, float y, float w, float h, int d, uint32_t on);
 
+// the clock and the stars are on the right rail, as the score and the streak are on the left one (a singer has no rail, and several players' are too small: theirs are at the screen's edge)
+static bool st_corner(void);
+static bool st_on_rail(void)
+{
+    return st_corner() && !G.vocal;
+}
+
 static bool st_corner(void)
 {
     return cfg.hud_style == 1 && G.song && G.song->length_ms > 0 && plat_below() <= 0 && !duo.on;
@@ -16574,6 +16609,76 @@ static void draw_fps(float right)
 
 static bool poster_up;                  // the gig's poster is in the top right corner this frame
 
+// what the clock and the stars are made of, wherever they hang: the clock's face; mm:ss in the LCD's digits (its width back); five stars in a row, each gold as it's earned, the next one
+// filling as the score climbs
+static void st_clock(float cx, float cy, float r)
+{
+    const uint32_t c = RGBA(80, 200, 235, 255);
+    st_arc(cx, cy, r * 0.74f, r, 0, 6.2832f, c);
+    const float h1[4][2] = {{cx - 0.7f, cy}, {cx + 0.7f, cy}, {cx + 0.7f, cy - r * 0.62f}, {cx - 0.7f, cy - r * 0.62f}};
+    const float h2[4][2] = {{cx, cy - 0.7f}, {cx + r * 0.5f, cy - 0.7f}, {cx + r * 0.5f, cy + 0.7f}, {cx, cy + 0.7f}};
+    st_quad(h1, c, c);
+    st_quad(h2, c, c);
+}
+
+static float st_time(float x, float y, float dw, float dh, int left)
+{
+    const float step = dw * 1.42f, x0 = x;
+    left = left < 0 ? 0 : left > 5999 ? 5999 : left;
+    const int dg[4] = {left / 600, left / 60 % 10, left % 60 / 10, left % 10};
+    for (int k = 0; k < 4; k++, x += step) {
+        if (k == 2) {
+            gfx_rect(x + dw * 0.08f, y + dh * 0.27f, dw * 0.2f, dw * 0.2f, RGBA(242, 246, 252, 255));
+            gfx_rect(x + dw * 0.03f, y + dh * 0.65f, dw * 0.2f, dw * 0.2f, RGBA(242, 246, 252, 255));
+            x += dw * 0.55f;
+        }
+        st_digit(x, y, dw, dh, dg[k], RGBA(246, 247, 248, 255));
+    }
+    return x - step + dw - x0;
+}
+
+static int st_stars(float * part)
+{
+    static const double cutg[6] = {0.06, 0.12, 0.2, 0.47, 0.78, 1.15}, cutb[6] = {0.05, 0.1, 0.19, 0.47, 0.78, 1.15};
+    const double * cut = G.part_id == PART_BASS ? cutb : cutg;
+    const int st = stars_for(G.score);
+    *part = 0;
+    if (st < 5 && G.base_score > 0) {
+        const double lo = st ? cut[st - 1] * G.base_score : 0, hi = cut[st] * G.base_score;
+        *part = hi > lo ? clamp01((float)((G.score - lo) / (hi - lo))) : 0;
+    }
+    return st;
+}
+
+static void st_stars_row(float x0, float stepx, float cy, float R0)
+{
+    float part;
+    const int st = st_stars(&part);
+    if (st > G.ev.stars)
+        G.ev.star = G.t;
+    G.ev.stars = st;
+    const float pop = ev_at(G.ev.star, 0.7f);
+    if (pop < 1) {
+        // (a new one's light first, thrown out behind it; all of them for the sixth, the gold)
+        gfx_blend(BLEND_ADD);
+        for (int k = st >= 6 ? 0 : st - 1; k < (st >= 6 ? 5 : st) && k >= 0; k++)
+            st_star2d(x0 + k * stepx, cy, R0 * (1 + 2.4f * pop * (2 - pop)), RGBA(255, 226, 130, (int)(170 * (1 - pop) * (1 - pop))), RGBA(255, 170, 40, 0));
+        gfx_blend(BLEND_ALPHA);
+    }
+    for (int k = 0; k < 5; k++) {
+        const float cx = x0 + k * stepx;
+        const bool gold = st >= 6;
+        const float R = R0 * (pop < 1 && (gold || k == st - 1) ? 1 + 0.55f * sinf(3.14159f * fminf(1, pop * 1.6f)) * (1 - pop) : 1);
+        if (k < st || gold) {
+            st_star2d(cx, cy, R, gold ? RGBA(255, 255, 235, 255) : RGBA(255, 236, 160, 255), gold ? RGBA(255, 210, 90, 255) : RGBA(240, 168, 40, 255));
+            continue;
+        }
+        st_star2d(cx, cy, R, RGBA(27, 27, 27, 255), RGBA(18, 18, 19, 255));      // (pressed into the plate, as the digits' unlit strokes)
+        if (k == st && part > 0.02f)        // (the one being earned: its light coming up with the score)
+            st_star2d(cx, cy, R, RGBA(255, 236, 160, (int)(255 * part)), RGBA(240, 168, 40, (int)(255 * part)));
+    }
+}
+
 static void draw_song_top(void)
 {
     poster_up = false;
@@ -16603,103 +16708,23 @@ static void draw_song_top(void)
             gfx_rect(bx + bw * f - 2, y0, 4, 7, RGBA(255, 250, 230, 240));
         }
     }
-    if (st_corner() || (duo_st() && len > 0)) {
-        // Stage Tour's corner: the stars you're on, the next filling as you score, the time left under a bar (several on this
-        // device: the time alone, the stars are each one's own)
-        int st = stars_for(G.score);
-        static const double cutg[6] = {0.06, 0.12, 0.2, 0.47, 0.78, 1.15}, cutb[6] = {0.05, 0.1, 0.19, 0.47, 0.78, 1.15};
-        const double * cut = G.part_id == PART_BASS ? cutb : cutg;
-        float part = 0;
-        if (st < 5 && G.base_score > 0) {
-            double lo = st ? cut[st - 1] * G.base_score : 0, hi = cut[st] * G.base_score;
-            part = hi > lo ? (float)((G.score - lo) / (hi - lo)) : 0;
-            part = part < 0 ? 0 : part > 1 ? 1 : part;
-        }
-        // (Stage Tour's: a dark rounded panel, the song's time as a cyan bar and what's left of it, the next star as a gold
-        // bar, a star and how many you have)
-        // (Stage Tour's: no box, two bars floating - the song's time cyan, the next star gold - a marker on each, the
-        // time left at the right of the first, a star and the count by the second)
-        // (Stage Tour's, close up: shorter square bars set a little lower; the song's time a dark track in a glowing cyan
-        // outline, its fill pale cyan; the next star's a gold bar glowing; on each a small hourglass marker, not a knob;
-        // the time in a light face over at the right, a glowing star and the count by the gold bar)
-        // Two plates as the score's and the streak's on the left (the bars over the stage read as stuck on - the user:
-        // "the top right hud is just overall ugly"): the time left in the same LCD, the song's run along its foot;
-        // under it the stars, each lit gold as it's earned, the next one filling as the score climbs
-        const float ph = SCREEN_H * 0.042f, pw = SCREEN_W * 0.2f, r_edge = SCREEN_W - 20, gap = 7;
-        float top = st_corner_top(), l = r_edge - pw;
-        float f = (float)(G.t / len);
-        f = f < 0 ? 0 : f > 1 ? 1 : f;
-        st_flat_plate(l, top, pw, ph);
+    if ((st_corner() && !st_on_rail()) || (duo_st() && len > 0)) {
+        // (no rail to hang on - a singer, several players here: the two plates come in from the screen's own edge, their far end past it. Set down in the open they hung in the air)
+        const float ph = SCREEN_H * 0.042f, pw = SCREEN_W * 0.195f, edge_ = SCREEN_W + (gfx_over_x() > 0 ? gfx_over_x() : 0), gap = 6, top = st_corner_top(), l = edge_ - pw, in = ph * 0.5f;
+        st_flat_plate(l, top, pw + 8, ph);
+        st_clock(l + ph * 0.62f, top + ph / 2, ph * 0.3f);
+        const float dh = ph * 0.56f, dw = dh * 0.5f, tw = dw * (3 * 1.42f + 1.55f);
+        st_time(edge_ - in - tw, top + ph / 2 - dh / 2, dw, dh, (int)(len - (G.t > 0 ? G.t : 0) + 0.5));
         {
-            // a clock: its face's ring and two hands, teal as the streak's note
-            float cx = l + ph * 0.62f, cy = top + ph / 2, r = ph * 0.3f;
-            uint32_t c = RGBA(80, 200, 235, 255);
-            st_arc(cx, cy, r * 0.74f, r, 0, 6.2832f, c);
-            const float h1[4][2] = {{cx - 0.7f, cy}, {cx + 0.7f, cy}, {cx + 0.7f, cy - r * 0.62f}, {cx - 0.7f, cy - r * 0.62f}};
-            const float h2[4][2] = {{cx, cy - 0.7f}, {cx + r * 0.5f, cy - 0.7f}, {cx + r * 0.5f, cy + 0.7f}, {cx, cy + 0.7f}};
-            st_quad(h1, c, c);
-            st_quad(h2, c, c);
-        }
-        int left = (int)(len - (G.t > 0 ? G.t : 0) + 0.5);
-        left = left < 0 ? 0 : left > 5999 ? 5999 : left;
-        {
-            // mm:ss in the LCD's digits, the unlit 8s behind
-            float dh = ph * 0.62f, dw = dh * 0.5f, step = dw * 1.32f, y = top + ph / 2 - dh / 2;
-            int dg[4] = {left / 600, left / 60 % 10, left % 60 / 10, left % 10};
-            float x = r_edge - ph * 0.5f - 4 * step - dw * 0.6f;
-            for (int k = 0; k < 4; k++) {
-                if (k == 2) {
-                    gfx_rect(x + dw * 0.15f, y + dh * 0.28f, dw * 0.2f, dw * 0.2f, RGBA(242, 246, 252, 255));
-                    gfx_rect(x + dw * 0.1f, y + dh * 0.66f, dw * 0.2f, dw * 0.2f, RGBA(242, 246, 252, 255));
-                    x += dw * 0.6f;
-                }
-                st_digit(x, y, dw, dh, dg[k], RGBA(246, 247, 248, 255));
-                x += step;
-            }
-        }
-        // the song's run: a fine line along the plate's foot
-        {
-            float x0 = l + ph * 1.15f, x1 = r_edge - ph * 0.35f, y = top + ph - 3.5f;
+            // the song's run: a fine line along the plate's foot
+            const float x0 = l + ph * 1.15f, x1 = edge_ - in, y = top + ph - 3.5f;
             gfx_rect(x0, y, x1 - x0, 2, RGBA(255, 255, 255, 22));
-            gfx_rect(x0, y, (x1 - x0) * f, 2, RGBA(96, 214, 248, 255));
+            gfx_rect(x0, y, (x1 - x0) * clamp01((float)(G.t / len)), 2, RGBA(96, 214, 248, 255));
         }
-        // the stars
-        float t2 = top + ph + gap;
-        if (!duo.on)
-            st_flat_plate(l, t2, pw, ph);
         if (!duo.on) {
-            float cy = t2 + ph / 2, R = ph * 0.36f, x0 = l + ph * 0.72f, stepx = (pw - ph * 1.44f) / 4;
-            if (st > G.ev.stars)
-                G.ev.star = G.t;
-            G.ev.stars = st;
-            const float pop = ev_at(G.ev.star, 0.7f), R0 = R;
-            if (pop < 1) {
-                // (its light first, thrown out behind it; all of them for the sixth, the gold)
-                gfx_blend(BLEND_ADD);
-                for (int k = st >= 6 ? 0 : st - 1; k < (st >= 6 ? 5 : st) && k >= 0; k++) {
-                    const float g_ = R0 * (1 + 2.4f * pop * (2 - pop));
-                    st_star2d(x0 + k * stepx, cy, g_, RGBA(255, 226, 130, (int)(170 * (1 - pop) * (1 - pop))), RGBA(255, 170, 40, 0));
-                }
-                gfx_blend(BLEND_ALPHA);
-            }
-            for (int k = 0; k < 5; k++) {
-                float cx = x0 + k * stepx;
-                bool gold = st >= 6;
-                R = R0 * (pop < 1 && (gold || k == st - 1) ? 1 + 0.55f * sinf(3.14159f * fminf(1, pop * 1.6f)) * (1 - pop) : 1);
-                if (k < st || gold) {
-                    if (gold)
-                        st_star2d(cx, cy, R, RGBA(255, 255, 235, 255), RGBA(255, 210, 90, 255));
-                    else
-                        st_star2d(cx, cy, R, RGBA(255, 236, 160, 255), RGBA(240, 168, 40, 255));
-                } else {
-                    st_star2d(cx, cy, R, RGBA(27, 27, 27, 255), RGBA(18, 18, 19, 255));      // (pressed into the plate, as the digits' unlit strokes)
-                    if (k == st && part > 0.02f) {
-                        // the one being earned: its light coming up with the score
-                        int a = (int)(255 * part);
-                        st_star2d(cx, cy, R, RGBA(255, 236, 160, a), RGBA(240, 168, 40, a));
-                    }
-                }
-            }
+            const float t2 = top + ph + gap;
+            st_flat_plate(l, t2, pw + 8, ph);
+            st_stars_row(l + ph * 0.72f, (pw - in - ph * 1.1f) / 4, t2 + ph / 2, ph * 0.36f);
         }
     }
     draw_run_goal();
@@ -17123,16 +17148,18 @@ static void st_face(const float q[4][3], uint32_t c0, uint32_t c1, uint32_t c2, 
 // seam and a slate bevel onto the board, the last two on up beside the meter (Stage Tour's, four times its size). It stopped dead at the meters' feet, a thin white line
 // from there on ("o hud de baixo ... o rail claude" - the user). Not up the board past the meters: that they had, and threw out
 #define ST_BAR 0.118f                    // how far out from the board's edge
-#define ST_HANG 0.165f                   // ... and behind the plates that hang on it
+#define ST_HANG 0.250f                   // ... and above the meter, where the plates clip on to it (a quarter of a lane: measured on Stage Tour's own)
 static void st_hang(float e, float side, float from, float to)
 {
-    static const struct { float a, b; uint8_t c0[3], c1[3]; } o_[3] = {{0.012f, 0.148f, {62, 63, 67}, {72, 73, 77}}, {0.148f, ST_HANG, {72, 73, 77}, {58, 59, 62}},
-                                                                       {ST_HANG, ST_HANG + 0.012f, {11, 12, 12}, {11, 12, 12}}};
+    // one flat bar of steel: a light outer edge, the face, a dark line outside it; past the upper plate it runs out into the board's edge
+    static const struct { float a, b; uint8_t c0[3], c1[3]; } o_[3] = {{0.012f, ST_HANG - 0.022f, {55, 56, 60}, {67, 68, 72}}, {ST_HANG - 0.022f, ST_HANG, {104, 105, 110}, {84, 85, 90}},
+                                                                       {ST_HANG, ST_HANG + 0.016f, {11, 12, 12}, {11, 12, 12}}};
     for (int k = 0; k < 3; k++) {
         const float xa = e + side * o_[k].a, xb = e + side * o_[k].b;
-        const uint32_t ca = RGBA(o_[k].c0[0], o_[k].c0[1], o_[k].c0[2], 255), cb = RGBA(o_[k].c1[0], o_[k].c1[1], o_[k].c1[2], k == 2 ? 150 : 255);
-        const float q[4][3] = {{xa, 0, from}, {xb, 0, from}, {xb, 0, to}, {xa, 0, to}};
+        const uint32_t ca = RGBA(o_[k].c0[0], o_[k].c0[1], o_[k].c0[2], 255), cb = RGBA(o_[k].c1[0], o_[k].c1[1], o_[k].c1[2], k == 2 ? 170 : 255);
+        const float q[4][3] = {{xa, 0, from}, {xb, 0, from}, {xb, 0, to}, {xa, 0, to}}, f[4][3] = {{xa, 0, to}, {xb, 0, to}, {xb, 0, to + 0.7f}, {xa, 0, to + 0.7f}};
         st_face(q, ca, cb, cb, ca);
+        st_face(f, ca, cb, cb & 0xffffffu, ca & 0xffffffu);
     }
 }
 
@@ -17759,37 +17786,48 @@ static void st_icon(float ix, float iy, float u, int icon)
     }
 }
 
-// Stage Tour's plate against the board: its right end cut along the board's edge, its top running on into a tab that grips it. l: its left; top, ph: down the page; ex: where
-// the board's edge is at its top, and lean: how much further left at each unit down
-// ex: the board's edge at its top; ct, cb: the rail's outer side at its top and foot, where the plate's cut
-static void st_plate(float l, float top, float ph, float ex, float ct, float cb, float lean, int icon, long v, int places)
+// A plate that hangs on a rail, as Stage Tour's do: its end cut along the rail's outer side, and a hook of the same steel from its top over the rail to the board's edge.
+// s: which rail (-1 the left's, 1 the right's: the same, the other way round). w: how wide; top, ph: down the page; ex: the board's edge at its top; ct, cb: the rail's outer side at
+// the plate's top and at its foot. (The hook and the cut were one outline with a corner turned inwards: its edge came out as a lump of melted metal, and on the right there was
+// nothing at all to hang on, two boxes in the air. "The two shits on the right are hanging not properly" - the user)
+typedef struct { float s, l, ex, ct, cb, top, ph; } StHung;
+static int st_hung_face(const StHung * h, float (*p)[2])
 {
-    const float bot = top + ph, th = ph * 0.33f, r = ph * 0.17f, sl = ph * 0.03f, off = 1.6f, hook = 1.4f;        // (the tab ends on the board's edge: over it, it covered the notes)
-    #define X_AT(Y) (ct + (cb - ct) * ((Y) - top) / ph)
-    const float xt = ex - off + hook;
-    const float v_[6][2] = {{l, top}, {xt, top}, {xt - th * lean * 0.4f, top + th}, {X_AT(top + th), top + th + 0.4f}, {X_AT(bot), bot}, {l + sl, bot}}, rr[6] = {r, r * 1.1f, 0.6f, 1.6f, r * 1.2f, r};
-    float p[ST_PATH][2], q[ST_PATH][2];
-    const int n = st_path(v_, rr, 6, p);
-    {
-        // (its shadow is the body's: round the tab's inner corner it folded over itself in black scratches)
-        const float b_[4][2] = {{l, top}, {xt, top}, {X_AT(bot), bot}, {l + sl, bot}}, br_[4] = {r, r, r * 1.2f, r};
-        const int k = st_path(b_, br_, 4, q);
-        st_steel(q, k, ph);
-    }
-    // the face, its slanted end without the tab; then the tab, the frame's own steel
-    const float xs = X_AT(top) - ph * 0.04f;
-    const float body[4][2] = {{l, top}, {X_AT(top), top}, {X_AT(bot), bot}, {l + sl, bot}}, bnr[4] = {r, 0, r * 1.2f, r};
-    int m = st_path(body, bnr, 4, q);
-    st_fill(q, m, ST_FACE_TOP, ST_FACE_FOOT);
-    const float tab[4][2] = {{xs - 0.2f, top}, {xt, top}, {xt - th * lean * 0.4f, top + th}, {xs - 0.2f, top + th}}, tr[4] = {0, r * 1.1f, 0.6f, 0};
-    m = st_path(tab, tr, 4, q);
-    st_fill(q, m, RGBA(74, 77, 88, 255), RGBA(52, 54, 63, 255));
+    const float bot = h->top + h->ph, r = h->ph * 0.17f, sl = h->ph * 0.03f, cut = h->s * 1.1f;       // (a line of the dark between it and the rail)
+    const float v[4][2] = {{h->l, h->top}, {h->ct + cut, h->top}, {h->cb + cut, bot}, {h->l - h->s * sl, bot}}, rr[4] = {r, 0, r * 0.7f, r};
+    if (h->s < 0)
+        return st_path(v, rr, 4, p);
+    const float m[4][2] = {{v[1][0], v[1][1]}, {v[0][0], v[0][1]}, {v[3][0], v[3][1]}, {v[2][0], v[2][1]}}, mr[4] = {rr[1], rr[0], rr[3], rr[2]};      // (still clockwise)
+    return st_path(m, mr, 4, p);
+}
+
+static void st_hung_shadow(const StHung * h)        // (before the rails: they aren't in it)
+{
+    float p[ST_PATH][2];
+    const int n = st_hung_face(h, p);
+    st_steel(p, n, h->ph);
+}
+
+static void st_hung(const StHung * h)
+{
+    float p[ST_PATH][2];
+    // the hook first: a tongue off the plate's top, as thick as a quarter of it, its end rounded; then the plate over its root, and the two made one
+    const float th = h->ph * 0.27f, r = h->ph * 0.15f, end = h->ex - h->s * 0.3f, root = h->ct + h->s * h->ph * 0.35f, lean = (h->cb - h->ct) / h->ph;
+    const float a[4][2] = {{root, h->top}, {end, h->top}, {end + lean * th, h->top + th}, {root, h->top + th}}, ar[4] = {0, r, r * 0.6f, 0};
+    const float b[4][2] = {{a[1][0], a[1][1]}, {a[0][0], a[0][1]}, {a[3][0], a[3][1]}, {a[2][0], a[2][1]}}, br[4] = {ar[1], 0, 0, ar[2]};
+    int n = h->s < 0 ? st_path(a, ar, 4, p) : st_path(b, br, 4, p);
+    const uint32_t d = RGBA(12, 12, 15, 230);
+    st_edge(p, n, 0, 0, -0.2f, 1.2f, d, d, d, true);
+    st_fill(p, n, RGBA(78, 81, 91, 255), RGBA(56, 58, 67, 255));
+    st_edge(p, n, 0, 0, -1.1f, 0.1f, RGBA(168, 170, 175, 255), RGBA(128, 130, 136, 255), RGBA(112, 114, 120, 255), false);
+    n = st_hung_face(h, p);
+    st_edge(p, n, 0, 0, -0.2f, 1.1f, d, d, d, true);
+    st_fill(p, n, ST_FACE_TOP, ST_FACE_FOOT);
     st_steel_edge(p, n);
-    #undef X_AT
-    st_icon(l + ph * (icon ? 0.64f : 0.6f), top + ph * 0.5f, ph * 0.0275f, icon);
-    // the number: as far in from the slant at its foot as Stage Tour's
-    const float dh = ph * 0.53f, dw = ph * 0.285f;
-    st_number((ct + cb) / 2 - ph * 0.42f, top + ph * 0.5f - dh / 2, dw, dh, v, places, RGBA(246, 247, 248, 255));
+    // (over the cut's own edge where the hook leaves it: its steel, between the light lines above and below)
+    const float c0 = h->ct + h->s * 4.2f, k0 = h->top + 1.15f, k1 = h->top + th - 1.0f, x0 = h->ct - h->s * 2.4f;
+    const float q[4][2] = {{c0, k0}, {x0, k0}, {x0 + lean * (k1 - k0), k1}, {c0 + lean * (k1 - k0), k1}};
+    st_quad(q, RGBA(66, 68, 76, 255), RGBA(54, 56, 64, 255));
 }
 
 // the dial's body: a short black cylinder, its side seen on the left, a silver line round its face
@@ -17922,7 +17960,6 @@ static void draw_hud_st(void)
     st_pt(inner + (flipped ? ST_HANG : -ST_HANG), zvis, &bx1, &by1);
     #define BAR_X(Y) (by1 < by0 - 1 ? bx0 + (bx1 - bx0) * (by0 - (Y)) / (by0 - by1) : bx0)
     #define IN_X(Y) (iy1 < iy0 - 1 ? ix0 + (ix1 - ix0) * (iy0 - (Y)) / (iy0 - iy1) : ix0)
-    float slope = oy1 < oy0 - 1 ? (ox1 - ox0) / (oy0 - oy1) : 0;     // (x across per y up, along the rail)
     // (several: a size up for their highway's, or the numbers are too small to read)
     const float pk = st_size();
     // (their heights as the board's perspective has them: the nearer one's the taller)
@@ -17940,23 +17977,63 @@ static void draw_hud_st(void)
     float py[2];
     py[1] = ymt - SCREEN_H * 0.0115f * pk - ph[1];
     py[0] = py[1] - pgap - ph[0];
-    st_plates_z = st_z_at(inner, py[0] + 1.5f, zvis);
-    st_spine_z = -1;     // (no spine: the plates sit on the board's edge, as the user has it: "weird")
-    st_rail(flipped ? 1 : -1, zvis, zrock, G.rock, true, false);
-    st_spine_z = st_plates_z = -1;
-    st_rail(flipped ? -1 : 1, zvis, zm, G.sp < 0 ? 0 : G.sp > 1 ? 1 : G.sp, false, G.sp_active);
-    double gap = G.score - G.shown_score;
-    G.shown_score = gap < 1 ? G.score : G.shown_score + gap * 0.25 + 1;
-    // the plates: the streak's over the meter's top, the score's over that, each cut along the board's edge and gripping it
+    const float plates_z = st_z_at(inner, py[0] + 1.5f, zvis);
+    // (the right rail's edges: the left's across the board's middle)
+    float cx0, cy0, dx0, dy0;
+    st_pt(-inner, 0, &cx0, &cy0), st_pt(-inner, zvis, &dx0, &dy0);
+    float ex0, ey0, fx0, fy0;
+    st_pt(-inner + (flipped ? -ST_HANG : ST_HANG), 0, &ex0, &ey0), st_pt(-inner + (flipped ? -ST_HANG : ST_HANG), zvis, &fx0, &fy0);
+    #define RIN_X(Y) (dy0 < cy0 - 1 ? cx0 + (dx0 - cx0) * (cy0 - (Y)) / (cy0 - dy0) : cx0)
+    #define RBAR_X(Y) (fy0 < ey0 - 1 ? ex0 + (fx0 - ex0) * (ey0 - (Y)) / (ey0 - fy0) : ex0)
+    const bool right = st_on_rail();
     // (as wide as the screen leaves them: the first of four stands at its left edge)
     float edge = 5, edge_y = 0;
     hud_local(&edge, &edge_y);
-    for (int row = 1; row >= 0; row--) {
-        const float ex = IN_X(py[row]), w = pw0[row];
-        const float l = duo.on && ex - w < edge ? edge : ex - w;
-        const int most = row ? 8 : 10, fit = (int)((BAR_X(py[row] + ph[row] / 2) - l - ph[row] * 1.47f) / (ph[row] * 0.405f));
-        st_plate(l, py[row], ph[row], ex, BAR_X(py[row]), BAR_X(py[row] + ph[row]), slope, row, row ? (long)G.streak : (long)G.shown_score, fit < most ? (fit < 5 ? 5 : fit) : most);
+    StHung hung[2][2];
+    for (int row = 0; row < 2; row++) {
+        const float ex = IN_X(py[row]), rx_ = RIN_X(py[row]), w = pw0[row], l = duo.on && ex - w < edge ? edge : ex - w;
+        hung[0][row] = (StHung){-1, l, ex, BAR_X(py[row]), BAR_X(py[row] + ph[row]), py[row], ph[row]};
+        hung[1][row] = (StHung){1, rx_ + w, rx_, RBAR_X(py[row]), RBAR_X(py[row] + ph[row]), py[row], ph[row]};
     }
+    for (int k = 0; k < (right ? 4 : 2); k++)
+        st_hung_shadow(&hung[k >> 1][k & 1]);
+    st_spine_z = -1;     // (no spine: the plates sit on the board's edge, as the user has it: "weird")
+    st_plates_z = plates_z;
+    st_rail(flipped ? 1 : -1, zvis, zrock, G.rock, true, false);
+    st_plates_z = right ? plates_z : -1;
+    st_rail(flipped ? -1 : 1, zvis, zm, G.sp < 0 ? 0 : G.sp > 1 ? 1 : G.sp, false, G.sp_active);
+    st_spine_z = st_plates_z = -1;
+    double gap = G.score - G.shown_score;
+    G.shown_score = gap < 1 ? G.score : G.shown_score + gap * 0.25 + 1;
+    // the plates, clipped on to the rails: the score over the streak on the left, the time over the stars on the right
+    for (int row = 1; row >= 0; row--) {
+        const StHung * h = &hung[0][row];
+        st_hung(h);
+        const float mid = h->top + h->ph * 0.5f, cut = (h->ct + h->cb) / 2, dh = h->ph * 0.53f, dw = h->ph * 0.285f;
+        const int most = row ? 8 : 10, fit = (int)((cut - h->l - h->ph * 1.47f) / (h->ph * 0.405f));
+        st_icon(h->l + h->ph * (row ? 0.64f : 0.6f), mid, h->ph * 0.0275f, row);
+        st_number(cut - h->ph * 0.42f, mid - dh / 2, dw, dh, row ? (long)G.streak : (long)G.shown_score, fit < most ? (fit < 5 ? 5 : fit) : most, RGBA(246, 247, 248, 255));
+    }
+    for (int row = 1; row >= 0 && right; row--) {
+        const StHung * h = &hung[1][row];
+        st_hung(h);
+        const float mid = h->top + h->ph * 0.5f, cut = (h->ct + h->cb) / 2 + h->ph * 0.42f, end = h->l - h->ph * 0.6f;
+        if (!row) {
+            // the time left, how far in, and the clock at the plate's outer end
+            const double len = G.song->length_ms / 1000.0;
+            const float dh = h->ph * 0.53f, dw = h->ph * 0.285f, x0 = cut + st_time(cut, mid - dh / 2, dw, dh, (int)(len - (G.t > 0 ? G.t : 0) + 0.5)) + h->ph * 0.42f, x1 = end - h->ph * 0.62f;
+            if (x1 > x0 + 8) {
+                const float f = clamp01((float)(G.t / len));
+                gfx_rect(x0, mid - 1.6f, x1 - x0, 3.2f, RGBA(18, 19, 21, 255));
+                gfx_rect(x0, mid - 1.6f, (x1 - x0) * f, 3.2f, RGBA(96, 214, 248, 255));
+                gfx_rect(x0 + (x1 - x0) * f - 0.8f, mid - 3.4f, 1.6f, 6.8f, RGBA(214, 244, 255, 255));
+            }
+            st_clock(end, mid, h->ph * 0.30f);
+        } else
+            st_stars_row(cut + h->ph * 0.10f, (h->l - h->ph * 0.55f - cut - h->ph * 0.10f) / 4, mid, h->ph * 0.33f);
+    }
+    #undef RIN_X
+    #undef RBAR_X
     hud_events();
     // the dial: clear under the plates, beside the meter, on a stub off its frame
     const int m = multiplier();
@@ -18015,6 +18092,130 @@ static void draw_hud_st_vox(void)
     st_dial_bezel(cx, cy, bez);
     hud_events();
     st_dial(cx, cy, r, multiplier());
+}
+
+// ---- the original HUD, on the same steel as the other: World Tour's dome and its colours, but every piece of it held by something. The score and the streak hang on the left rail with
+// the dome standing on them; the multiplier and the lamps that count to the next on the right one. (World Tour's own had the multiplier and its bulbs beside the board, on nothing:
+// "the og hud is horrible too", "the two shits on the right are hanging not properly". It isn't to be put back)
+static bool gh_hung(void)
+{
+    return cfg.hud_style != 1 && plat_below() <= 0 && !G.vocal && !duo.on && !(game_touch_pads && cfg.touch_frets == 2) && !wt_hud_layout();
+}
+
+// where they hang: [0] the left's, [1] the right's, the upper one first; how far up the board that is. False: no highway to speak of
+static bool gh_places(StHung h[2][2], float * top_z)
+{
+    float ix[2], iy[2], fx[2], fy[2], bx[2], by[2], gx[2], gy[2], lx, ly;
+    project(-HALF_W, 0, 0, &lx, &ly);
+    float rx, ry;
+    project(HALF_W, 0, 0, &rx, &ry);
+    const float left = lx > rx ? 1 : -1, zf = 12;
+    if (fabsf(rx - lx) < 60)
+        return false;
+    for (int k = 0; k < 2; k++) {
+        const float side = k ? -left : left;
+        st_pt(side * HALF_W, 0, &ix[k], &iy[k]), st_pt(side * HALF_W, zf, &fx[k], &fy[k]);
+        st_pt(side * (HALF_W + ST_HANG), 0, &bx[k], &by[k]), st_pt(side * (HALF_W + ST_HANG), zf, &gx[k], &gy[k]);
+    }
+    if (fy[0] > iy[0] - 40)
+        return false;
+    const float ph[2] = {SCREEN_H * 0.058f, SCREEN_H * 0.046f}, w[2] = {SCREEN_W * 0.166f, SCREEN_W * 0.142f}, foot = fminf(SCREEN_H * 0.835f, iy[0] - SCREEN_H * 0.02f);
+    const float py[2] = {foot - ph[1] - SCREEN_H * 0.0045f - ph[0], foot - ph[1]};
+    for (int k = 0; k < 2; k++)
+        for (int row = 0; row < 2; row++) {
+            #define AT(X0, Y0, X1, Y1, Y) ((X0) + ((X1) - (X0)) * ((Y0) - (Y)) / ((Y0) - (Y1)))
+            const float ex = AT(ix[k], iy[k], fx[k], fy[k], py[row]), s_ = k ? 1 : -1;
+            h[k][row] = (StHung){s_, ex + s_ * w[row], ex, AT(bx[k], by[k], gx[k], gy[k], py[row]), AT(bx[k], by[k], gx[k], gy[k], py[row] + ph[row]), py[row], ph[row]};
+            #undef AT
+        }
+    *top_z = st_z_at(left * HALF_W, py[0] + 1.5f, Z_FAR);
+    return true;
+}
+
+static void gh_rails(const StHung h[2][2], float top_z)
+{
+    for (int k = 0; k < 4; k++)
+        st_hung_shadow(&h[k >> 1][k & 1]);
+    for (int side = -1; side < 2; side += 2) {
+        st_hang(side * HALF_W, side, Z_NEAR, top_z);
+        st_bar(side * HALF_W, side, Z_NEAR + 0.01f, top_z);
+    }
+}
+
+// the dark glass in a plate, for its light to be on: from its outer end to its cut
+static void gh_glass(const StHung * h, uint32_t top, uint32_t foot)
+{
+    const float in = h->ph * 0.15f, y0 = h->top + in, y1 = h->top + h->ph - in, lean = (h->cb - h->ct) / h->ph, a = h->l - h->s * h->ph * 0.17f, c = h->ct + h->s * h->ph * 0.40f, r = h->ph * 0.12f;
+    const float v[4][2] = {{a, y0}, {c + lean * in, y0}, {c + lean * (h->ph - in), y1}, {a, y1}}, m[4][2] = {{v[1][0], y0}, {a, y0}, {a, y1}, {v[2][0], y1}}, rr[4] = {r, r, r, r};
+    float p[ST_PATH][2];
+    const int n = st_path(h->s < 0 ? v : m, rr, 4, p);
+    st_fill(p, n, top, foot);
+    st_edge(p, n, 0, 0, -0.2f, 0.9f, RGBA(8, 8, 9, 255), RGBA(20, 20, 22, 255), RGBA(92, 94, 99, 255), false);
+}
+
+static void gh_plates(const StHung h[2][2])
+{
+    const int m = multiplier(), base = G.sp_active ? m / 2 : m, max_m = mult_max();
+    const double gap = G.score - G.shown_score;
+    G.shown_score = gap < 1 ? G.score : G.shown_score + gap * 0.25 + 1;
+    for (int k = 0; k < 4; k++)
+        st_hung(&h[k >> 1][k & 1]);
+    // the score in World Tour's green, the streak in its orange
+    for (int row = 0; row < 2; row++) {
+        const StHung * p = &h[0][row];
+        gh_glass(p, row ? RGBA(20, 11, 5, 255) : RGBA(7, 17, 8, 255), row ? RGBA(9, 5, 3, 255) : RGBA(3, 8, 4, 255));
+        const float dh = p->ph * 0.50f, dw = dh * 0.54f, mid = p->top + p->ph * 0.5f, right = (p->ct + p->cb) / 2 - p->ph * 0.62f;
+        const int fit = (int)((right - p->l - p->ph * 0.35f) / (dw * 1.42f));
+        st_number(right, mid - dh / 2, dw, dh, row ? (long)G.streak : (long)G.shown_score, fit > 9 ? 9 : fit < 5 ? 5 : fit, row ? RGBA(255, 176, 70, 255) : RGBA(196, 255, 122, 255));
+    }
+    if (G.mult_pop > 0.02f) {
+        const StHung * p = &h[0][0];
+        gfx_blend(BLEND_ADD);
+        st_halo((p->l + p->ct) / 2, p->top + p->ph / 2, (p->ct - p->l) * 0.55f, with_alpha(G.sp_active ? RGBA(120, 210, 255, 255) : RGBA(150, 255, 120, 255), 0.30f * G.mult_pop));
+        gfx_blend(BLEND_ALPHA);
+    }
+    // the multiplier in its own colour: amber, green, purple, Star Power's blue
+    const uint32_t c = G.sp_active ? RGBA(120, 215, 255, 255) : base >= 4 ? RGBA(214, 122, 255, 255) : base == 3 ? RGBA(112, 240, 120, 255) : base == 2 ? RGBA(255, 178, 66, 255) : RGBA(150, 152, 158, 255);
+    {
+        const StHung * p = &h[1][0];
+        gh_glass(p, RGBA(15, 14, 19, 255), RGBA(7, 7, 10, 255));
+        const float mid = p->top + p->ph * 0.5f, x = ((p->ct + p->cb) / 2 + p->ph * 0.40f + p->l - p->ph * 0.17f) / 2, pop = 1 + G.mult_pop * 0.22f, dh = p->ph * 0.64f * pop, dw = dh * 0.54f, st = dw * 1.40f;
+        if (m > 1 || G.mult_pop > 0.02f) {
+            gfx_blend(BLEND_ADD);
+            st_halo(x, mid, p->ph * 1.5f, with_alpha(c, 0.16f + 0.40f * G.mult_pop));
+            gfx_blend(BLEND_ALPHA);
+        }
+        char t[8];
+        snprintf(t, sizeof(t), "%d", m);
+        const int n = (int)strlen(t);
+        const float xw = dw * 0.42f, all = n * st + 2 * xw;
+        float at = x - all / 2;
+        for (int k = 0; k < n; k++, at += st)
+            st_digit(at, mid - dh / 2, dw, dh, t[k] - '0', c);
+        // (the x: two strokes)
+        const float mx = at + xw, my = mid + dh * 0.14f, hx = xw * 0.9f, hy = dh * 0.26f;
+        st_line(mx - hx, my - hy, mx + hx, my + hy, dh * 0.105f, c);
+        st_line(mx - hx, my + hy, mx + hx, my - hy, dh * 0.105f, c);
+    }
+    // ten lamps, a note each, to the next multiplier: in the colour it'll be
+    {
+        const StHung * p = &h[1][1];
+        gh_glass(p, RGBA(13, 13, 16, 255), RGBA(7, 7, 9, 255));
+        const int lit = base >= max_m ? 10 : G.streak % 10;
+        const uint32_t next = G.sp_active ? c : base >= max_m ? c : base == 1 ? RGBA(255, 178, 66, 255) : base == 2 ? RGBA(112, 240, 120, 255) : RGBA(214, 122, 255, 255);
+        const float mid = p->top + p->ph * 0.5f, x0 = (p->ct + p->cb) / 2 + p->ph * 0.72f, x1 = p->l - p->ph * 0.50f, step = (x1 - x0) / 9, r = fminf(step * 0.36f, p->ph * 0.20f);
+        for (int k = 0; k < 10; k++) {
+            const float x = x0 + k * step;
+            st_arc_lit(x, mid, 0, r * 1.28f, 0, 6.2832f, RGBA(118, 120, 126, 255), RGBA(48, 49, 53, 255));
+            if (k < lit) {
+                st_arc_lit(x, mid, 0, r, 0, 6.2832f, mix_white(next, 0.55f), next);
+                gfx_blend(BLEND_ADD);
+                st_halo(x, mid, r * 3.0f, with_alpha(next, k == lit - 1 && base < max_m ? 0.75f : 0.38f));
+                gfx_blend(BLEND_ALPHA);
+            } else
+                st_arc_lit(x, mid, 0, r, 0, 6.2832f, RGBA(34, 34, 38, 255), RGBA(18, 18, 21, 255));
+        }
+    }
 }
 
 static void draw_hud(void)
@@ -18115,8 +18316,16 @@ vocal_strip_done:
         // on its side the group keeps clear of the highway whatever the camera: where it sits by World Tour's if the
         // highway's left rail leaves room there, else against the screen's edge, else up the screen where the rail has
         // narrowed away from it
-        float hud_x = 72, hud_y = 413 - lift, gs = 1;
-        if (!upright && game_touch_pads && cfg.touch_frets == 2) {
+        float hud_x = 72, hud_y = 413 - lift, gs = 1, top_z = 0;
+        StHung hung[2][2];
+        const bool on_rails = gh_hung() && gh_places(hung, &top_z);
+        if (on_rails) {
+            gh_rails((const StHung (*)[2])hung, top_z);
+            const float wide = hung[0][0].ct - hung[0][0].l;
+            gs = wide * 0.86f / 188;                                // (the dome a little narrower than the plate it stands on)
+            hud_x = hung[0][0].l + wide * 0.07f, hud_y = hung[0][0].top;
+            gfx_2d_scale(hud_x, hud_y, gs);
+        } else if (!upright && game_touch_pads && cfg.touch_frets == 2) {
             hud_x = 4;                          // thumbs: the bottom corners are theirs, the group goes to the top
             hud_y = 122;
         } else if (!upright && !G.vocal && !duo.on) {
@@ -18258,7 +18467,10 @@ vocal_strip_done:
         // the score bar: World Tour's black leather plate with its green window (art 12..245 x 68..126 of 256x128),
         // the score in green LCD digits at its right
         int m = multiplier();
-        {
+        if (on_rails) {
+            gfx_2d();
+            gh_plates((const StHung (*)[2])hung);
+        } else {
             // (the user's "mix", all in World Tour's own parts so nothing clashes with its dome: its leather score plate,
             // its metal counter frame for the streak in the same green LCD, its nixie tube for the multiplier with its
             // bulbs counting the streak to the next)
@@ -18472,7 +18684,7 @@ vocal_strip_done:
         cy = duel_low();
     if (G.sing && cy < 78)
         cy = 78;                        // (under the pitch strip, which lay over them)
-    if (st_corner())
+    if (st_corner() && !st_on_rail())
         cy = st_corner_top() + SCREEN_H * 0.084f + 7 + 10;
     // (while the gig's poster is there, the first seconds: none of them, they were written across it)
     const bool corner = duo.on || !poster_up;
@@ -18530,7 +18742,7 @@ vocal_strip_done:
     }
     if (!G.vocal) {
         if (corner)
-            draw_live_stats(right_edge, st_corner() || cy > 134 ? cy : 134);
+            draw_live_stats(right_edge, (st_corner() && !st_on_rail()) || cy > 134 ? cy : 134);
         draw_timing_bar();
     }
     if (!duo.on)
@@ -19097,7 +19309,7 @@ static void draw_frame(void)
     if ((G.done || G.failed) && stage_now && !G.snapped && G.venue3d && !G.unstaged && plat_below() <= 0) {
         // the last chord's stage, for the results to stand on and the menus after them
         G.snapped = true;
-        Tex * t = gfx_snapshot(480);
+        Tex * t = gfx_picture();
         if (t)
             tex_free(last_stage), last_stage = t;
         gfx_2d();

@@ -1,0 +1,37 @@
+// The audience in three dimensions: people, not pictures of people. Each is one of the rockers' own far bodies (they ship with the game) in other colours, in
+// a move of ours - nodding, a fist on the beat, clapping over the head, jumping - posed and lit by the graphics card, a few draws for all of them. A PC's
+// (OpenGL 3.3): the Vita, phones and browsers keep wtcrowd's pictures, and so does a PC that can't
+#pragma once
+#include <stdbool.h>
+#include <stdint.h>
+
+typedef struct {
+    float p[3], size;           // where their feet are, and how big (1: as the band)
+    float yaw;                  // which way they face (radians round; 0: down -z, the stage's way from the floor)
+    uint32_t id;                // who: their body, their colours and their moves (any number, but always theirs)
+    bool woman;
+    uint8_t body, pose;         // (crowd3d_meet's)
+    uint32_t guest[12];
+} CrowdOne;
+
+typedef struct {
+    double beat;
+    float beat_len;             // seconds
+    int mood;                   // 0 bad, 1 normal, 2 good, 3 Star Power
+    float go;                   // how loud the band is and how far they're won over (0..1): how much they move
+    bool slow;                  // a slow song: arms in the air, lights in their hands
+    float all[3], key[3];       // the light all round them, and the stage's
+    float stage[3], half;       // the middle of the stage, and half its width: where that comes from
+    float flash[3];             // lightning's and fire's, from the stage too
+    float fine;                 // the picture's real lines for each of the 544 it's laid out in
+} CrowdLook;
+
+void crowd3d_prepare(void);     // in the menus: the people begun in the background, if they haven't been made yet (once: kept in a file after)
+bool crowd3d_load(void);        // them read and sent to the graphics card; false: not here
+bool crowd3d_ready(void);
+void crowd3d_free(void);
+void crowd3d_meet(CrowdOne * who);      // once, when where they stand is set: who that is
+// those n, the nearest first, px how tall each is in the picture (lines of 544); mv: the stage's metres to the screen (band3d_cam_matrix); between band3d_begin and band3d_end
+void crowd3d_draw(const float mv[16], const float eye[3], const CrowdOne * const * who, const float * px, int n, const CrowdLook * look);
+// where the hand that one of them holds up is now (after a draw); false: they hold none up
+bool crowd3d_hand(const CrowdOne * who, float p[3]);

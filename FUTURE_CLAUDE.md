@@ -3495,3 +3495,17 @@ songconv.c, chart.c, mp.c, p2p.c or json.c. When adding one, look at its coverag
 ## Frozen people (GHV_FREEZELOG)
 Shown for v1222: after a song, whoever stood in the menus was still for 55 s on end (`job -1`: the band's four and the menus' shared four worker slots). None since `JOBS` has room for all. Check with several
 songs in one session, menus between them, on the build with worker threads (build-pc; det-new poses on the main thread and can't show it).
+
+## 2026-12-24, midday: WHAT THEY ASKED FOR NOW (their words; tick when released AND measured)
+- [x] A. "You didn't make yhe crowd visual changes i asked for" ("crowd andn screen take a look at real world tour gameplay", "and the crowd too"): three lines of lighting had been called done. The
+      people are pictures 48 x 96 pixels, stretched over hundreds. Real ones on a PC: src/crowd3d.c (the shipped rockers' far bodies, my own moves, posed and lit by the graphics card).
+- [x] B. "why did you make the shitty og hud again": "the og hud is horrible too" had been answered by putting World Tour's own back. The Guitar Hero style is to be GOOD, not faithful. Don't restore it again.
+- [ ] C. "And do more venue,animation,model work"
+- [ ] D. "Effects too and fretting everythin"
+- [ ] E. "And lightning could be better remember to not mess up the performance and optimizing"
+- [ ] F. "Yea also improve the customization after" (after the others: the rockers' own making, YOUR BAND)
+- [x] G. "bro this blur on the menus is weird and you didnt fix the hud thing i said still ( the rail) THE TWO SHITS ON THE RIGHTT ARE HANGING NOT PROPERLY". The two on the right: in Stage Tour's HUD the time and
+      the stars, in the Guitar Hero one the multiplier and its lamps. Everything hangs on a rail now. READ WHICH PROFILE IS PLAYING (players.txt's first line: 0 is ~/GHVita itself, 1 players/1) before looking at a HUD.
+- [x] H. "i think guitar isnt animated when im on bass", "animations on guitar only charts and arcade one instrument charts": backing.c
+- [ ] I. "and other shi camera whooohoool" (the camera, after the above)
+- Always: PC 240, Vita 60, measured before and after.

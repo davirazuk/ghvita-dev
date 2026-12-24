@@ -2,6 +2,20 @@
 
 Every change to the standalone game and to the port workspace is listed here, newest first.
 
+## 2026-12-24 — A crowd of people; every piece of the HUD on its rail; no blur in the menus; parts for whoever has none
+- **The crowd is people, on a PC** (src/crowd3d.c, OpenGL 3.3). They were pictures 48 by 96 pixels. Now: fourteen of the shipped rockers' far bodies (nothing new ships), made at the first start on the
+  player's machine and kept in `tmp/crowd3d_2.bin`; top, trousers, hair and skin each in their own colours; sixteen moves of ours on the beat (nodding, fists, horns, clapping overhead, waving, jumping,
+  headbanging, a light held up; arms crossed and shouting when it goes badly), 68 dancers' poses on a thread, posed and lit by the graphics card in the show's own light: faces from the stage, dark shapes
+  with a lit edge from among them. Four sizes of each (`people_coarse`, the least-missed edge goes first). Up to 1024 of them: 0.065 ms of the processor, 0.2 of the card. The Vita, phones and browsers
+  keep the pictures. Tests: GHV_FLATCROWD=1 (as before), GHV_CROWDLOG=1, GHV_CROWDL="all key least"; `test/crowd_view.c` draws the bodies and the moves without the game.
+- **Stage Tour's HUD**: a real steel rail on both sides, a quarter of a lane wide, and the plates clipped on to it by a hook (`st_hung`): the score and streak on the left, the time and the stars on the
+  right (they were two boxes in the air). A singer's and several players' come out of the screen's edge.
+- **The Guitar Hero HUD** isn't World Tour's any more (`gh_plates`): its dome, green and orange digits, on the same rails; the multiplier and ten streak lamps hang on the right one (they floated beside the board).
+- **Menus**: no picture out of focus behind them - the stage, sharp, its light down (`gfx_picture` keeps the one a song ended on). One gives way to the next in 0.13 s over a still of itself; each frame had been
+  mixed with the mix before, and what moved left a smear for half a second.
+- **Parts for whoever the chart has none for** (src/backing.c): with one guitar charted the drummer went round two beats and the bassist copied the lead. A bass of the chords' roots, a beat with fills and crashes
+  that follows the lead, a guitar over a bass or over drums. For the stage alone: never played or scored. `test/backing_test.c` over a library.
+
 ## 2026-12-24 — The last big hops: arms past the shoulder, the mic from hand to hand
 - A hand passing its own shoulder turned the arm's line right over and the whole arm was on the other side the next frame (37 cm): the upper arm and the forearm each turn no faster than an arm can
   (`turn_most`, 14 and 20 radians a second), the hand after them. 5 cm at most since, in two songs of Ozzy's.

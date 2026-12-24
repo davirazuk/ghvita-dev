@@ -100,6 +100,7 @@ bool gfx_target_begin(Tex * t);         // then gfx_2d, the 3D, ... as for the s
 void gfx_target_end(Tex * t);
 void gfx_target_done(Tex * t);           // it won't be drawn into again (a picture made once)
 bool gfx_menu_keep(void);               // the whole screen as it is, for the next menu to come in over (false: not here, the Vita)
+void gfx_menu_cut(void);                // the next one's coming: the last kept is what it comes in over
 void gfx_menu_over(float a);            // and laid over this one, a of it
 bool gfx_keep(void);                    // the screen as drawn so far, kept (a PC), and put back in a later frame
 bool gfx_show_kept(void);
@@ -112,7 +113,7 @@ typedef struct {
     int n;
 } GfxSharp;
 bool gfx_sharp_fits(GfxSharp * s, float have, float stage);
-Tex * gfx_snapshot(int w);              // the window as drawn so far, w texels across, soft: a new picture (NULL: it can't be read here, as on the Vita)
+Tex * gfx_picture(void);                // the window as drawn so far: a new picture, its first row its bottom (NULL: not here, as on the Vita)
 void gfx_clock(int what);               // a PC's graphics card timed: from here on it's the stage (0), the rest of the picture (1), or the frame's done (-1)
 float gfx_clock_ms(int what);           // how long it's been taking over either, in milliseconds (-1: it can't say)
 void gfx_tex_flip(bool on);             // a target's picture drawn the right way up (texture v turned over)

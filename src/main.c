@@ -31,6 +31,7 @@
 #include "net.h"
 #include "achieve.h"
 #include "tour.h"
+#include "crowd3d.h"
 #include "career.h"
 #include "chart.h"
 #include "game.h"
@@ -299,6 +300,7 @@ static double outro_t = -1;          // the song's done: when its closing moment
 static int enter_dir = 1;
 static double mix_t = -9;              // when what's on a menu last changed whole (another screen, tab or step): the one before melts into it (menu_mix)
 static bool mix_ok;                     // the menu before was kept to do that with
+#define MIX_S 0.13                      // how long that takes
 static int screen_depth(int s);
 static int screen_before = -1;      // the screen before this one (the main menu opens a submenu coming back, not from the title)
 
@@ -2263,7 +2265,7 @@ static float menu_below(void)
     return plat_menu_band(&x, &w);
 }
 
-// The new menus' ground: the stage out of focus with a show's light on it, and none of it still - the picture drifts, soft beams swing over it from
+// The new menus' ground: the stage, its light turned down, with a show's light on it, and none of it still - the picture drifts, soft beams swing over it from
 // above, dust floats through them. (It was dimmed to near black and stood there: every screen a slab on nothing.) W x H: what the whole of it is in
 // the units drawn in, asp its shape; u0 v0 u1 v1: the part of the picture that covers it; k: how lit, 0..1
 // last: it's the stage the last song ended on (game_last_stage), with its own light on it: not dimmed as a picture of an empty one is
@@ -2272,10 +2274,10 @@ static void stage_ground(Tex * v, float u0, float v0, float u1, float v1, float 
     const float t = (float)fmod(now_s, 3600), us = u1 - u0, vs = v1 - v0;
     const float dx = 0.03f + 0.022f * sinf(t * 0.071f), dy = 0.03f + 0.018f * sinf(t * 0.053f + 1);
     #define LIT(R, G, B, A) RGBA((int)((R) * k), (int)((G) * k), (int)((B) * k), A)
-    gfx_sprite(&(Sprite){v, u0 + us * dx, v0 + vs * dy, u1 - us * (0.06f - dx), v1 - vs * (0.06f - dy), W, H}, 0, 0, W, H, last ? LIT(255, 255, 255, 255) : LIT(150, 150, 164, 255));
-    gfx_rect(0, 0, W, H, RGBA(8, 11, 22, last ? 30 : 84));
+    gfx_sprite(&(Sprite){v, u0 + us * dx, v0 + vs * dy, u1 - us * (0.06f - dx), v1 - vs * (0.06f - dy), W, H}, 0, 0, W, H, last ? LIT(168, 166, 172, 255) : LIT(112, 111, 124, 255));
+    gfx_rect(0, 0, W, H, RGBA(8, 11, 22, 84));
     gfx_rect_grad(0, 0, W, H * 0.3f, RGBA(0, 0, 0, 110), RGBA(0, 0, 0, 0));
-    gfx_rect_grad(0, H * 0.55f, W, H * 0.45f, RGBA(0, 0, 0, 0), RGBA(4, 5, 12, last ? 130 : 176));
+    gfx_rect_grad(0, H * 0.55f, W, H * 0.45f, RGBA(0, 0, 0, 0), RGBA(4, 5, 12, 176));
     #undef LIT
     static const struct { float at, lean, sway, slow, phase; uint8_t c[3]; } beam[5] = {
         {0.10f, 0.42f, 0.20f, 0.23f, 0.0f, {255, 150, 62}}, {0.34f, 0.10f, 0.26f, 0.17f, 2.1f, {222, 44, 38}}, {0.56f, -0.06f, 0.24f, 0.20f, 4.0f, {70, 112, 235}},
@@ -2326,18 +2328,14 @@ static void menu_ground_tall(uint32_t col, Tex * v)
     if (v || last) {
     } else if (ui_new()) {
         const char * zone = strcmp(cfg.venue, "song") && strcmp(cfg.venue, "random") && strcmp(cfg.venue, "classic") ? cfg.venue : "recordstore";
-        char zb[40];
-        snprintf(zb, sizeof(zb), "%s_blur", zone);
-        v = res_venue_preview(zb);
-        if (!v)
-            v = res_venue_preview(zone);
+        v = res_venue_preview(zone);
     } else
         v = res.bg_menu;
     gfx_rect(0, 0, 1, 1, RGBA(12 * k / 255, 16 * k / 255, 26 * k / 255, 255));
     if (last && k) {
         int ww, wh;
         gfx_window_size(&ww, &wh);
-        stage_ground(last, 0, 0, 1, 1, 1, 1, (float)ww / wh, k / 255.0f, true);     // (the whole window's, as it was)
+        stage_ground(last, 0, 1, 1, 0, 1, 1, (float)ww / wh, k / 255.0f, true);     // (the whole window's, as it was)
         return;
     }
     if (v) {
@@ -2386,17 +2384,13 @@ static void menu_back_draw(uint32_t col)
     }
     if (ui_new()) {
         int k = (int)(col & 255);
-        // the stage, out of focus and dimmed (as GET READY's): the game's own venue behind its menus, not a print (the
+        // the stage, sharp and dimmed (as GET READY's): the game's own venue behind its menus, not a print (the
         // user didn't take to the paisley); the frames over it carry the look
         {
             const char * zone = strcmp(cfg.venue, "song") && strcmp(cfg.venue, "random") && strcmp(cfg.venue, "classic") ? cfg.venue : "recordstore";
-            char zb[40];
-            snprintf(zb, sizeof(zb), "%s_blur", zone);
-            Tex * last = game_last_stage(), * v = last ? last : res_venue_preview(zb);
-            if (!v)
-                v = res_venue_preview(zone);
+            Tex * last = game_last_stage(), * v = last ? last : res_venue_preview(zone);
             if (v) {
-                stage_ground(v, 0, 0, 1, 1, SCREEN_W, SCREEN_H, (float)SCREEN_W / SCREEN_H, k / 255.0f, v == last);
+                stage_ground(v, 0, v == last, 1, v != last, SCREEN_W, SCREEN_H, (float)SCREEN_W / SCREEN_H, k / 255.0f, v == last);
                 return;
             }
         }
@@ -6267,14 +6261,9 @@ static void draw_select(const Song * s, bool loading)
         const char * zone = tour_on ? tour_zone(tour_leg, tour_gig)
                             : strcmp(cfg.venue, "song") && strcmp(cfg.venue, "random") && strcmp(cfg.venue, "classic") ? cfg.venue
                                                                                                                     : "recordstore";
-        // (its out-of-focus picture: the sharp one was a busy wall of posters behind the menu; Stage Tour's lobby is a
-        // calm stage under its lights)
-        char zb[40];
-        snprintf(zb, sizeof(zb), "%s_blur", zone);
+        // (sharp, its light turned down so it's behind the menu and not in it: out of focus it was a smear - "this blur on the menus is weird")
         bool live_set = lobby_live_set() && wt_stage_draw_at(true);
-        Tex * v = live_set ? NULL : res_venue_preview(zb);
-        if (!v)
-            v = res_venue_preview(zone);
+        Tex * v = live_set ? NULL : res_venue_preview(zone);
         float tall = 0;
         if (touch_only)
             menu_upright_foot(&tall);
@@ -6284,7 +6273,7 @@ static void draw_select(const Song * s, bool loading)
             menu_ground_tall(WHITE, v);      // (the whole screen's, not the picture's strip of it)
             gfx_window_end();
         } else if (v)
-            gfx_sprite(&(Sprite){v, 0, 0, 1, 1, 960, 544}, 0, 0, SCREEN_W, SCREEN_H, RGBA(165, 160, 168, 255));
+            gfx_sprite(&(Sprite){v, 0, 0, 1, 1, 960, 544}, 0, 0, SCREEN_W, SCREEN_H, RGBA(112, 109, 118, 255));
         else if (!live_set)
             menu_back(RGBA(150, 150, 150, 255));
         if (tall <= 0) {
@@ -8287,7 +8276,7 @@ static void results_screen(void)
     menu_back(WHITE);                   // (each style's own ground, as every other menu)
     if (ui_new()) {
         // the menus' frame round the screen (a loose panel sat apart from every other screen)
-        sheet_k = game_last_stage() ? 0.52f : 1;
+        sheet_k = game_last_stage() ? 0.84f : 1;        // (over a sharp picture the words want a ground of their own)
         stm_sheet(12, 12, SCREEN_W - 24, SCREEN_H - 56, 0);
         sheet_k = 1;
     } else
@@ -11551,10 +11540,12 @@ static void news_screen(void)
         "The HUD is made over in steel: a solid rail down both sides, sharp digits, a cleaner multiplier. With Resolution at Half, the notes and the HUD keep your screen's full size.",
         "ONLINE: the other player's highway moves with yours and never freezes, the two songs stay together, and nobody's highway is stretched any more.",
         "Songs end like a show: the band finishes on the last chord, the jets go off with it, and the singer waves goodbye.",
+        "The crowd is alive: hundreds of real 3D people dancing, clapping and jumping to the beat, each in their own way, lit by the show (on a PC).",
+        "Everything on the HUD hangs on a steel rail, on both sides, and the Guitar Hero HUD is all new. The menus are sharp: no more blur.",
+        "Songs with only one instrument charted have a whole band playing: the drummer, the bassist and the guitarist all get real parts.",
         "Damaged song files and bad online messages no longer crash the game; a damaged library makes itself again.",
         "Guitarists strum chords with the whole arm and pick single notes; singers' arms and mic stands no longer jump.",
         "One menu melts into the next, no more black flashes. Star Power strikes whoever's in the picture.",
-        "The Guitar Hero HUD is World Tour's again, the multiplier and its lamps on the board; Stage Tour's hangs on its rail. The crowd catches the stage's light.",
         "ONLINE has Arcade: everybody plays the whole band's notes with no strum, on four lanes or five. Everyone needs this version.",
         "And a Tour together: five shows on five stages, each harder than the last, a pedal each, the scores adding up to one winner.",
         "The guitarists hold a pick and it crosses the strings on every strum; each finger of the other hand goes down with its note.",
@@ -13992,26 +13983,33 @@ int main(void)
                 menu_focus(true);
             draw_menu_pad(touch_only && !song && drawn == screen);
         }
-        // One menu melts into the next: the last of the one before kept, and laid over what's come, less and less of it. (Three fades out of black lay over each
-        // other here, the picture gone dark at every step: "some menu transitions are broken" - the user.) Not into a song, nor out of one
+        // One menu gives way to the next in a tenth of a second: a picture of the last one, still, fading over the new. (First it was three fades out of black at every
+        // step; then each frame mixed with the mix before it, and all that moved left a smear for half a second: "this blur on the menus is weird" - the user.) Not into a
+        // song, nor out of one
         {
             const bool menu = screen != S_PLAY && screen != S_PAUSE && screen != S_RESUME;
             const double in = now_s - mix_t;
+            static double cut_at = -99;
             if (!menu)
                 mix_ok = false;
             else {
-                // (each frame over the one before it, a share that dies away: pressed on through three of them quickly, it still only ever melts on from what's
-                // there. The frame it's chosen in draws nothing: the old one whole)
-                if (mix_ok && in < 0.4)
-                    gfx_menu_over(drawn != screen || in <= 0 ? 1 : expf(-(float)fmin(gap_s, 0.1) / 0.052f));
+                if (mix_ok && cut_at != mix_t)
+                    gfx_menu_cut(), cut_at = mix_t;
+                if (mix_ok && in < MIX_S) {
+                    // (the frame it's chosen in draws nothing: the old one whole)
+                    const float t = drawn != screen || in <= 0 ? 0 : (float)(in / MIX_S);
+                    gfx_menu_over((1 - t) * (1 - t));
+                }
 #if defined(GHV_ES) || defined(__EMSCRIPTEN__)
-                // (a phone's graphics pay dearly for reading their own picture back: only with something held down, about to choose, or melting already)
+                // (a phone's graphics pay dearly for reading their own picture back: only with something held down, about to choose, or giving way already)
                 mix_ok = (pad.ntouch > 0 || pad.buttons || in < 0.4) && gfx_menu_keep();
 #else
                 mix_ok = gfx_menu_keep();
 #endif
             }
         }
+        if (screen != S_PLAY)
+            crowd3d_prepare();          // (the crowd's people made in the background, the first time: a second or two)
         take_downloads();
         plat_busy(dl_jobs_active() > 0 || (shrink_running && !idle_list));
         {

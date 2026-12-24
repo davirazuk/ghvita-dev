@@ -198,10 +198,10 @@ void res_title_new(float pulse, const char * prompt)
     gfx_over(true, true);
     gfx_2d();
     const float ox = gfx_over_x(), oy = gfx_over_y(), fw = SCREEN_W + 2 * ox, fh = SCREEN_H + 2 * oy;
-    Tex * v = res_venue_preview_("recordstore_blur");
+    Tex * v = res_venue_preview_("recordstore");
     if (v) {
         float g = fmaxf(fw / SCREEN_W, fh / SCREEN_H), w = SCREEN_W * g, h = SCREEN_H * g;
-        gfx_sprite(&(Sprite){v, 0, 0, 1, 1, 960, 544}, (SCREEN_W - w) / 2, (SCREEN_H - h) / 2, w, h, RGBA(150, 146, 156, 255));
+        gfx_sprite(&(Sprite){v, 0, 0, 1, 1, 960, 544}, (SCREEN_W - w) / 2, (SCREEN_H - h) / 2, w, h, RGBA(116, 113, 122, 255));
     }
     else
         res_title_art();
