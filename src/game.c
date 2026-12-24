@@ -10350,6 +10350,8 @@ static struct { int kind[16]; float amt[16]; int n; } coop_in, coop_out;
 
 // Arcade (the modifier): the whole band in one chart, played on buttons with no strum. arcade.c makes it; here it's given
 // the song's singing and takes the part's place
+static bool arc_together;              // every device's player in Arcade (game_arcade_together)
+
 static bool arcade_build(int diff, int four)
 {
     ArcSung * sung = NULL;
@@ -10375,6 +10377,7 @@ static bool arcade_build(int diff, int four)
     if (getenv("GHV_ARCNOHOLD"))
         holds = false;                          // tests: every sustain let go for the next note
 #endif
+    holds = holds || arc_together;              // (each device makes everyone's: the same one, whatever it's played on)
     ArcChart a;
     bool ok = arcade_make(G.chart, diff, four != 0, holds, sung, n, G.part->sp, G.part->sp_count, &a);
     free(sung);
@@ -10384,13 +10387,14 @@ static bool arcade_build(int diff, int four)
     G.arc_src = a.src;
     G.arc_lead = a.lead;
     G.arc_sp = a.sp;
-    static Part ap;
-    ap = *G.part;
-    ap.notes = a.notes;
-    ap.note_count = a.count;
-    ap.sp = a.sp;
-    ap.sp_count = a.sp_count;
-    G.part = &ap;
+    static Part aps[DUO_MAX];
+    Part * ap = &aps[G.player_index >= 0 && G.player_index < DUO_MAX ? G.player_index : 0];
+    *ap = *G.part;
+    ap->notes = a.notes;
+    ap->note_count = a.count;
+    ap->sp = a.sp;
+    ap->sp_count = a.sp_count;
+    G.part = ap;
     G.arcade = true;
     G.arc_solo = a.solo;
     int per[PART_COUNT] = {0}, chords = 0;
@@ -10738,6 +10742,23 @@ bool game_arcade_solo(void)
 
 // the main menu's ARCADE: the songs from it start as Arcade, 1: 4-Lane, 2: 5-Lane (0: as charted)
 static int arc_want;
+
+void game_arcade_together(bool on)
+{
+    arc_together = on;
+}
+
+// which part Arcade starts from (its Star Power phrases): the first there of these, on every device alike
+static int arcade_from(const Chart * c, int diff)
+{
+    static const int order[] = {PART_GUITAR, PART_RHYTHM, PART_KEYS, PART_BASS, PART_COOP, PART_DRUMS};
+    for (int k = 0; k < 6; k++) {
+        const Part * p = chart_part(c, order[k], diff);
+        if (p && p->note_count)
+            return order[k];
+    }
+    return PART_GUITAR;
+}
 void game_set_arcade(int lanes)
 {
     arc_want = lanes < 0 ? 0 : lanes > 2 ? 2 : lanes;
@@ -10751,8 +10772,8 @@ int game_arcade_lanes(void)
 // in Arcade a miss mutes the stem of the part the note came from
 static void arcade_stem(int i)
 {
-    if (!G.arcade || !G.arc_src || !G.song || G.song->stem_count < 2)
-        return;
+    if (!G.arcade || !G.arc_src || !G.song || G.song->stem_count < 2 || G.second)
+        return;                         // (another's Arcade beside this one's: the sound is this one's to mute)
     int st = G.song->part_stem[G.arc_src[i]];
     if (st == G.my_stem)
         return;
@@ -10823,6 +10844,10 @@ void game_duo_stop(void)
         free(G.phrase_ok);
         free(G.solo);
         free(G.solo_hit);
+        free(G.arc_notes);
+        free(G.arc_src);
+        free(G.arc_lead);
+        free(G.arc_sp);
         duo_swap(w);
         memset(&G_extra[w - 1], 0, sizeof(G_extra[w - 1]));
     }
@@ -10860,6 +10885,8 @@ bool game_start(Song * song, int part, int diff)
     for (int i = 0; getenv("GHV_CUELOG") && i < G.chart->cue_count; i++)
         plat_log("cue %.3f %s", G.chart->cues[i].time / 1e6, G.chart->cues[i].name);
 #endif
+    if (arc_together && arc_want)
+        part = arcade_from(G.chart, diff);
     static Part vox_part;
     G.vocal = part == PART_VOCALS && vox_load(song->folder);
     G.sing = G.vocal || (cfg.sing_along && vox_load(song->folder));
@@ -11461,6 +11488,9 @@ static bool duo_add_player(int who, int part, int diff)
         if (used)
             return false;
     }
+    const int arc_l = arc_together && G.arcade ? (part == 1 ? 5 : 4) : 0;      // (Arcade together: the "part" says how many lanes)
+    if (arc_l)
+        part = arcade_from(G.chart, diff);
     const Part * p = part == PART_VOCALS ? NULL : chart_part(G.chart, part, diff);
     if (part != PART_VOCALS && (!p || !p->note_count))
         return false;
@@ -11478,6 +11508,10 @@ static bool duo_add_player(int who, int part, int diff)
     G.roll = NULL;
     G.roll_mate = NULL;
     G.roll_count = G.gap_count = 0;
+    G.arcade = G.arc_solo = false;
+    G.arc_notes = NULL;
+    G.arc_src = G.arc_lead = NULL;
+    G.arc_sp = NULL;
     G.vocal = G.sing = part == PART_VOCALS;
     G.crowd_voice = -1;
     if (part == PART_VOCALS) {
@@ -11511,7 +11545,13 @@ static bool duo_add_player(int who, int part, int diff)
         plat_log("duo: player %d sings", who + 1);
         return true;
     }
-    if (part == PART_DRUMS)
+    if (arc_l) {
+        if (!arcade_build(diff, arc_l == 4)) {
+            duo_swap(who);
+            return false;
+        }
+        G.lanes = arc_l;
+    } else if (part == PART_DRUMS)
         split_drums();
     else
         find_tremolos();
@@ -11520,7 +11560,7 @@ static bool duo_add_player(int who, int part, int diff)
         duo_swap(who);
         return false;
     }
-    G.my_stem = G.song && G.song->stem_count > 1 ? G.song->part_stem[part] : -1;
+    G.my_stem = !arc_l && G.song && G.song->stem_count > 1 ? G.song->part_stem[part] : -1;
     G.drum_stem_count = 0;
     for (int i = 0; G.drums && G.song && i < G.song->stem_count; i++)
         if (!strncmp(G.song->stems[i], "drums", 5))
@@ -18574,9 +18614,9 @@ static void draw_band_top(void)
         }
         if (net.on)
             snprintf(t, sizeof(t), "%.23s  %s %s", !w ? "YOU" : rem_at(w) > 0 ? rem[rem_at(w)].name : versus.name,
-                     part_name(st->part_id), diff_name(st->diff));
+                     st->arcade ? st->lanes == 4 ? "4-Lane" : "5-Lane" : part_name(st->part_id), diff_name(st->diff));
         else
-            snprintf(t, sizeof(t), "P%d  %s %s%s", w + 1, part_name(st->part_id), diff_name(st->diff), st->autoplay ? "  BOT" : "");
+            snprintf(t, sizeof(t), "P%d  %s %s%s", w + 1, st->arcade ? st->lanes == 4 ? "4-Lane" : "5-Lane" : part_name(st->part_id), diff_name(st->diff), st->autoplay ? "  BOT" : "");
         if ((duo.players > 2 || duo_st()) && !wt_hud_layout()) {
             // three or four: over their meter, in the middle of their strip (from the plates' outer edges the middle two ran
             // into each other, and the outer two were cut off at the screen's edges)

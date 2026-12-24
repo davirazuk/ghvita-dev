@@ -44,11 +44,12 @@ typedef struct {
         int player, place;          // whose it is (0 the first), 1 for the winner (level ones share it)
         long score;
         int part, diff, pct, streak;
+        int lanes;                  // (Arcade: 4 or 5; 0 not)
     } places[4];
 } Result;
 
 // the ways of playing with others, online and on one device
-enum { PM_VERSUS, PM_BATTLE, PM_COOP, PM_COUNT };
+enum { PM_VERSUS, PM_BATTLE, PM_COOP, PM_ARCADE, PM_COUNT, PM_LOCAL = PM_ARCADE };     // (PM_LOCAL: how many there are on one device: Arcade together is ONLINE's)
 const char * party_name(int mode);
 const char * party_how(int mode);       // its rules, a line or two
 void game_places(Result * r);           // who came where, into the result (it can be asked again as the last scores come in)
@@ -95,6 +96,7 @@ void game_set_run_items(const int * pedals, int np, const int * cons, const int 
 int game_goals_met(void);                       // which were met, a bit each
 const char * game_goal_text(int k, char * t, int size);
 bool game_arcade(void);                         // this song is played as Arcade (the whole band's chart)
+void game_arcade_together(bool on);             // the next song: Arcade for every device's player, their "part" 0 four lanes, 1 five
 bool game_arcade_solo(void);                    // ... and it is a one-instrument Solo Mix chart
 void game_set_arcade(int lanes);                // songs started from now on: 0 as charted, 1 Arcade 4-Lane, 2 5-Lane
 int game_arcade_lanes(void);                    // the song playing: 0 not Arcade, else its lanes (4 or 5)

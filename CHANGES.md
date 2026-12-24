@@ -2,6 +2,11 @@
 
 Every change to the standalone game and to the port workspace is listed here, newest first.
 
+## 2026-12-24 — Arcade online
+- ONLINE has a fourth mode, Arcade: everybody plays the whole band's chart with no strum, four lanes or five as each likes, the higher score wins. Each device makes everyone's chart itself
+  (`game_arcade_together`, `arcade_from`: the same starting part and the same held notes whatever it's played on), so the other's highway is drawn as they play it. The host is offered it only when
+  every build in the room has it (MT_CAPS 5).
+
 ## 2026-12-24 — A HUD of steel; online that keeps up; how a song ends
 - Stage Tour's HUD built as its own is (its recordings at 2560x1600, four times their size): the score and the streak on plates of matte steel in a thin edge lit from above, cut along the
   board and gripping it with a tab; upright digits with a point at the thousands, their unlit strokes pressed into the plate (they were lighter than it, a row of grey 8s); the dial a black

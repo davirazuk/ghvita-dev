@@ -45,6 +45,7 @@ void mp_load_took(double s);            // how long this device took to load the
 // score; out of the meter plays on while the other has some). The host chooses
 void mp_set_mode(int mode);
 int mp_mode(void);
+bool mp_arcade_can(void);              // every device here has Arcade together (build caps 5)
 void mp_send_attack(int a);
 int mp_attack_in(void);                 // an attack from them (-1 none)
 bool mp_am_ready(void);

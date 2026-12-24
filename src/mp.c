@@ -1035,7 +1035,7 @@ static void got_more(int li, int type, const uint8_t * b, int n)
 // a guest just in on link li (a second or third): told what the first was told on connecting
 static void greet(int li)
 {
-    uint8_t caps = 4, m = (uint8_t)mp_mode(), b[500];      // (4: the party's modes)
+    uint8_t caps = 5, m = (uint8_t)mp_mode(), b[500];
     p2p_link_send(li, MT_CAPS, &caps, 1);
     p2p_link_send(li, MT_MODE, &m, 1);
     if (M.key[0])
@@ -1148,7 +1148,7 @@ void mp_poll(void)
         if (st == P2P_CONNECTED) {
             M.my_part = M.my_part < 0 ? 0 : M.my_part;
             M.their_caps = 0;
-            uint8_t caps = 3;           // 1: frames the quick way; 2: more than two players (the roster); 3: the load handshake (4 was seven more modes: gone)
+            uint8_t caps = 5;           // 1: frames the quick way; 2: more than two players (the roster); 3: the load handshake (4 was seven more modes: gone); 5: Arcade
 #if !defined(__vita__) && !defined(__EMSCRIPTEN__)
             if (!getenv("GHV_NOCAPS"))      // tests: acting as a build from before MT_CAPS
 #endif
@@ -1515,14 +1515,30 @@ void mp_set_mode(int mode)
 {
     if (!p2p_hosting() && mp_active())
         return;                         // (the host chooses)
-    M.mode = (mode % PM_COUNT + PM_COUNT) % PM_COUNT;           // (a battle of three or four is all against all)
+    const int back = mode < M.mode ? 1 : 0;
+    mode = (mode % PM_COUNT + PM_COUNT) % PM_COUNT;             // (a battle of three or four is all against all)
+    if (mode == PM_ARCADE && mp_active() && !mp_arcade_can())
+        mode = back ? PM_ARCADE - 1 : PM_VERSUS;                // (somebody's build hasn't it: passed over)
+    M.mode = mode;
     uint8_t m = (uint8_t)M.mode;
     if (mp_active())
         bsend(MT_MODE, &m, 1);
 }
 
+bool mp_arcade_can(void)
+{
+    if (!mp_active() || !p2p_hosting())
+        return true;                    // (a guest plays what the host says)
+    for (int li = 0; li < MP_PLAYERS - 1; li++)
+        if (p2p_link_on(li) && (li ? LK[li].caps : M.their_caps) < 5)
+            return false;
+    return true;
+}
+
 int mp_mode(void)
 {
+    if (M.mode == PM_ARCADE && !mp_arcade_can())
+        return PM_VERSUS;               // (an older build has come in)
     return M.mode < PM_COUNT ? M.mode : PM_VERSUS;
 }
 

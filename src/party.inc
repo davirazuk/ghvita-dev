@@ -5,6 +5,7 @@ static const struct { const char * name, * how; } party_modes[PM_COUNT] = {
     {"Versus", "A race: the higher score wins."},
     {"Battle", "Star Power phrases become attacks thrown at the others. Empty their meters to win."},
     {"Co-op", "One band, one score. If one of you runs out of meter, the other carries you."},
+    {"Arcade", "The whole band on one highway, no strum: everyone gets the song's best bits. The higher score wins."},
 };
 
 const char * party_name(int mode) { return party_modes[mode < 0 || mode >= PM_COUNT ? 0 : mode].name; }
@@ -15,7 +16,7 @@ void game_places(Result * r)
 {
     if (!duo.on)
         return;
-    r->party = PM_VERSUS;
+    r->party = G.arcade && net.on ? PM_ARCADE : PM_VERSUS;
     const int n = duo.players;
     int at[DUO_MAX];
     double sc[DUO_MAX];
@@ -38,6 +39,7 @@ void game_places(Result * r)
             snprintf(r->places[i].name, sizeof(r->places[i].name), "Player %d", w + 1);
         r->places[i].score = (long)sc[w];
         r->places[i].part = s->part_id;
+        r->places[i].lanes = s->arcade ? s->lanes : 0;
         r->places[i].diff = s->diff;
         r->places[i].pct = s->hits + s->misses ? s->hits * 100 / (s->hits + s->misses) : 0;
         r->places[i].streak = s->best_streak;

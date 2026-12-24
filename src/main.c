@@ -7001,7 +7001,7 @@ static void lobby_joins(const Song * s)
             ui_sound(SND_UI_MOVE);
         }
         if (hit & BTN_TRIANGLE) {
-            duo_mode = (duo_mode + 1) % PM_COUNT;
+            duo_mode = (duo_mode + 1) % PM_LOCAL;
             ui_sound(SND_UI_MOVE);
         }
         if (hit & BTN_SQUARE) {
@@ -7093,7 +7093,7 @@ static void select_screen(void)
             ui_sound(SND_UI_MOVE);
     }
     if (lobby_step == LS_READY && lobby_ready_item(s, lobby_idx) == LI_HOW && ((repeat & (BTN_LEFT | BTN_RIGHT)) || (pressed & BTN_CROSS))) {
-        duo_mode = (duo_mode + (repeat & BTN_LEFT ? PM_COUNT - 1 : 1)) % PM_COUNT;
+        duo_mode = (duo_mode + (repeat & BTN_LEFT ? PM_LOCAL - 1 : 1)) % PM_LOCAL;
         ui_sound(SND_UI_MOVE);
         pressed &= ~BTN_CROSS;
     }
@@ -8171,7 +8171,7 @@ static void draw_places(const Song * s)
         snprintf(t, sizeof(t), "%d", p->place);
         font_draw(TITLE_FONT, t, x + 46, y + h / 2 - 27, 52, fade_alpha(c, e), ALIGN_CENTER);
         font_draw_fit(TITLE_FONT, p->name, x + 92, y + h / 2 - 32, 32, 330, fade_alpha(WHITE, e), ALIGN_LEFT);
-        snprintf(t, sizeof(t), "%s %s      %d%% of notes      best streak %d", part_name(p->part), diff_name(p->diff), p->pct, p->streak);
+        snprintf(t, sizeof(t), "%s %s      %d%% of notes      best streak %d", p->lanes ? (p->lanes == 4 ? "4-Lane" : "5-Lane") : part_name(p->part), diff_name(p->diff), p->pct, p->streak);
         font_draw_fit(res.ui, t, x + 92, y + h / 2 + 6, 17, 400, fade_alpha(RGBA(190, 198, 214, 255), e), ALIGN_LEFT);
         font_draw_fit(TITLE_FONT, commas((long long)(p->score * e)), x + w - 22, y + h / 2 - 32, 38, 230, fade_alpha(p->place == 1 ? RGBA(255, 226, 130, 255) : WHITE, e), ALIGN_RIGHT);
         font_draw_fit(res.ui, "score", x + w - 22, y + h / 2 + 10, 15, 230, fade_alpha(RGBA(170, 178, 196, 255), e), ALIGN_RIGHT);
@@ -12328,10 +12328,33 @@ static void multi_screen(void)
 }
 
 // the part and difficulty rows: what the song has (sel_diffs), stepped through
+// Arcade together: the lobby's "part" is how many lanes (0 four, 1 five), its difficulties any part's
+static int mp_diffs(int part)
+{
+    if (mp_mode() != PM_ARCADE)
+        return sel_diffs[part];
+    int all = 0;
+    for (int p = 0; p < PART_COUNT; p++)
+        all |= p == PART_VOCALS ? 0 : sel_diffs[p];
+    return all;
+}
+
+static const char * mp_part_name(int part)
+{
+    return mp_mode() == PM_ARCADE ? (part == 1 ? "5-Lane" : "4-Lane") : part_name(part);
+}
+
 static void mp_step_part(Song * s, int d, int * part, int * diff)
 {
     if (!s)
         return;
+    if (mp_mode() == PM_ARCADE) {
+        *part = (*part == 1) ^ (d != 0);
+        for (int k = DIFF_COUNT - 1; k >= 0 && !(mp_diffs(0) & 1 << *diff); k--)
+            if (mp_diffs(0) & 1 << k)
+                *diff = k;
+        return;
+    }
     for (int k = 0; k < PART_COUNT; k++) {
         *part = (*part + d + PART_COUNT) % PART_COUNT;
         if (sel_diffs[*part])
@@ -12418,7 +12441,7 @@ static void mp_auto(void)
         role = 2;                       // (in the room: a guest as any other)
     static bool picked;
     int want_n = getenv("GHV_MPPLAYERS") ? atoi(getenv("GHV_MPPLAYERS")) : 2;
-    if (role == 1 && !picked && mp_players() >= want_n) {
+    if (role == 1 && !picked && mp_players() >= want_n && (atoi(getenv("GHV_MPMODE") ? getenv("GHV_MPMODE") : "0") != PM_ARCADE || mp_arcade_can())) {
         const char * want = getenv("GHV_MPSONG");
         for (int i = 0; want && i < songs_count(); i++)
             if (strstr(songs_get(i)->folder, want)) {
@@ -12474,11 +12497,27 @@ static void lobby_screen(void)
         mp_diffs_for = s;
         if (s) {
             read_diffs(s);
-            if (!sel_diffs[part])
+            if (mp_mode() != PM_ARCADE && !sel_diffs[part])
                 mp_step_part(s, 1, &part, &diff);
             mp_step_part(s, 0, &part, &diff);
         }
     }
+    // (into Arcade or out of it: what was picked was an instrument, and is lanes, or the other way)
+    static int mode_was, part_was;
+    if ((mp_mode() == PM_ARCADE) != (mode_was == PM_ARCADE) && mp_start_at() <= 0) {
+        if (mp_mode() == PM_ARCADE) {
+            part_was = part;
+            part = cfg.arcade == 2 ? 1 : 0;
+        } else
+            part = part_was;
+        if (s) {
+            if (mp_mode() != PM_ARCADE && !sel_diffs[part])
+                mp_step_part(s, 1, &part, &diff);
+            mp_step_part(s, 0, &part, &diff);
+        }
+        mp_ready(false);                // (it isn't what they said yes to)
+    }
+    mode_was = mp_mode();
     bool host = p2p_hosting();
     double start = mp_start_at();
     enum { L_SONG, L_MODE, L_PART, L_DIFF, L_READY, L_SHARE, L_CHAT, L_LEAVE, L_ROWS };
@@ -12509,7 +12548,7 @@ static void lobby_screen(void)
             else if (mp_row == L_DIFF)
                 for (int k = 0; k < DIFF_COUNT; k++) {
                     diff = (diff + lr + DIFF_COUNT) % DIFF_COUNT;
-                    if (sel_diffs[part] & 1 << diff)
+                    if (mp_diffs(part) & 1 << diff)
                         break;
                 }
             ui_sound(SND_UI_MOVE);
@@ -12563,6 +12602,9 @@ static void lobby_screen(void)
         if (mp_mode() == 1)
             game_battle(-1);            // (its rival is the other device's player: game_versus_mode)
         double load0 = plat_now_us() / 1e6;
+        const bool arc = mp_mode() == PM_ARCADE;
+        game_arcade_together(arc);
+        game_set_arcade(arc ? part == 1 ? 2 : 1 : 0);
         if (idx >= 0 && game_start(s, part, diff)) {
             sel = idx;
             mp_load_took(plat_now_us() / 1e6 - load0);
@@ -12649,7 +12691,7 @@ static void lobby_screen(void)
         float y = 106 + i * 37;
         bool on = i == mp_row;
         tap_item(40, y, 428, 33, i - mp_row);
-        font_draw(res.ui, names[i], 56, y + 5, 20, on ? WHITE : RGBA(212, 214, 224, 255), ALIGN_LEFT);
+        font_draw(res.ui, i == L_PART && mp_mode() == PM_ARCADE ? "Your lanes" : names[i], 56, y + 5, 20, on ? WHITE : RGBA(212, 214, 224, 255), ALIGN_LEFT);
         t[0] = 0;
         uint32_t c = on ? RGBA(255, 236, 190, 255) : STC_INFO;
         if (i == L_SONG)
@@ -12657,7 +12699,7 @@ static void lobby_screen(void)
         else if (i == L_MODE)
             snprintf(t, sizeof(t), host && !me_ready ? "<  %s  >" : "%s", party_name(mp_mode()));
         else if (i == L_PART)
-            snprintf(t, sizeof(t), !s ? "-" : me_ready ? "%s" : "<  %s  >", part_name(part));
+            snprintf(t, sizeof(t), !s ? "-" : me_ready ? "%s" : "<  %s  >", mp_part_name(part));
         else if (i == L_DIFF)
             snprintf(t, sizeof(t), !s ? "-" : me_ready ? "%s" : "<  %s  >", diff_name(diff));
         else if (i == L_READY) {
@@ -12744,7 +12786,7 @@ static void lobby_screen(void)
         gfx_rect(x, y + h - 2, w, 2, rd ? good : RGBA(255, 255, 255, 18));
         font_draw_fit(res.ui, mp_player_name(p), x + 14, y + 6, 19, w - 82, WHITE, ALIGN_LEFT);
         if (s && pp >= 0 && pp < PART_COUNT && pd >= 0 && pd < DIFF_COUNT)
-            snprintf(t, sizeof(t), "%s, %s", part_name(pp), diff_name(pd));
+            snprintf(t, sizeof(t), "%s, %s", mp_part_name(pp), diff_name(pd));
         else
             snprintf(t, sizeof(t), "%s", me ? "This device" : host ? p2p_link_device(p - 1) : p == 0 ? p2p_other_device() : "Here");
         font_draw_fit(res.ui, t, x + 14, y + 34, 15, w - 82, STC_INFO, ALIGN_LEFT);
@@ -13326,6 +13368,7 @@ static void keymap_screen(void)
 static void run_screen(void)
 {
     game_set_arcade(arcade_mode ? (cfg.arcade == 2 ? 2 : 1) : 0);   // (read as a song starts)
+    game_arcade_together(false);
     switch (screen) {
     case S_TITLE: title_screen(); break;
     case S_MAIN: main_menu(); break;
@@ -13508,7 +13551,7 @@ int main(void)
             int dp, dd, dm;
             if (getenv("GHV_DUO") && sscanf(getenv("GHV_DUO"), "%d %d %d", &dp, &dd, &dm) == 3) {
                 plat_seats_open(true);      // tests: a second player on this device (part, difficulty, mode)
-                duo_mode = dm < 0 || dm >= PM_COUNT ? 0 : dm;
+                duo_mode = dm < 0 || dm >= PM_LOCAL ? 0 : dm;
                 duo_armed = game_duo_start(dp, dd, dm); quad_armed = false;
                 if (getenv("GHV_DUO_HUMAN"))
                     game_duo_autoplay(false);   // tests: the second player's played by the script (a virtual guitar)
