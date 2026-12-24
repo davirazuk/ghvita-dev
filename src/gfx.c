@@ -2199,6 +2199,79 @@ static GLuint kept_tex;
 static int kept_w, kept_h;
 static bool kept_no;
 #endif
+#ifndef __vita__
+static GLuint menu_tex;
+static int menu_w, menu_h;
+static bool menu_no;
+#endif
+bool gfx_menu_keep(void)
+{
+#ifndef __vita__
+    int x, y, w, h, fw, fh;
+    if (menu_no || tgt_on)
+        return false;
+    gfx_flush();
+    pic_view(&x, &y, &w, &h, &fw, &fh);
+    if (fw < 1 || fh < 1)
+        return false;
+    glGetError();
+    if (!menu_tex)
+        glGenTextures(1, &menu_tex);
+    glBindTexture(GL_TEXTURE_2D, menu_tex);
+    if (menu_w != fw || menu_h != fh) {
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB, fw, fh, 0, GL_RGB, GL_UNSIGNED_BYTE, NULL);
+        menu_w = fw, menu_h = fh;
+    }
+    glDisable(GL_SCISSOR_TEST);
+    glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, 0, fw, fh);
+    current_tex = NULL;
+    if (glGetError() != GL_NO_ERROR) {
+        plat_log("gfx: the menus' screen can't be kept here (%d x %d)", fw, fh);
+        menu_no = true, menu_w = menu_h = 0;
+        return false;
+    }
+    return true;
+#else
+    return false;
+#endif
+}
+
+void gfx_menu_over(float a)
+{
+#ifndef __vita__
+    if (!menu_w || a <= 0)
+        return;
+    if (over_x <= 0 && over_y <= 0)
+        gfx_over(true, true);
+    gfx_2d();
+    gfx_blend(BLEND_ALPHA);
+    int x, y, w, h, fw, fh;
+    pic_view(&x, &y, &w, &h, &fw, &fh);
+    const int my = (int)(gfx_over_y() * h / SCREEN_H + 0.5f), mx = (int)(gfx_over_x() * w / SCREEN_W + 0.5f);
+    y -= my, h += 2 * my, x -= mx, w += 2 * mx;
+    const float u0 = (float)x / fw, u1 = (float)(x + w) / fw, v0 = (float)(y + h) / fh, v1 = (float)y / fh;
+    const float l = -gfx_over_x(), t = -gfx_over_y(), r = SCREEN_W - l, b = SCREEN_H - t;
+    const uint32_t c = RGBA(255, 255, 255, (int)(255 * (a > 1 ? 1 : a)));
+    gfx_flush();
+    glBindTexture(GL_TEXTURE_2D, menu_tex);
+    current_tex = NULL;
+    static Tex shown;
+    shown.id = menu_tex, shown.w = menu_w, shown.h = menu_h;
+    gfx_tex(&shown);
+    const float p[4][3] = {{l, t, 0}, {r, t, 0}, {r, b, 0}, {l, b, 0}}, uv[4][2] = {{u0, v0}, {u1, v0}, {u1, v1}, {u0, v1}};
+    const uint32_t cc[4] = {c, c, c, c};
+    gfx_quad(p, uv, cc);
+    gfx_flush();
+    gfx_tex(NULL);
+#else
+    (void)a;
+#endif
+}
+
 bool gfx_keep(void)
 {
 #if !defined(__vita__) && !defined(GHV_ES) && !defined(__EMSCRIPTEN__)

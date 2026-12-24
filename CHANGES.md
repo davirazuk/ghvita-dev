@@ -2,6 +2,16 @@
 
 Every change to the standalone game and to the port workspace is listed here, newest first.
 
+## 2026-12-24 — Strumming, no jumps, menus that melt into each other
+- Chords are strummed from the elbow (18 cm from end to end, off the strings in an arc past the outer ones), single notes picked (7 cm): every note was the one small twitch. `Band3DDraw.swing`.
+- Jumps, found by logging every joint of everybody through whole songs (jump.py): a singer's mic stand went 1 to 4 metres away while a move had all of them (`disc_show_pose`: the performance wasn't
+  posed, so there was no stand to keep); a bone's way round turned over in the middle of a mix of two poses (`MixWay`); the push that keeps a hand out of the body came and went in a frame, and a singer's
+  elbow wasn't on a spring nor held to how fast an arm goes (`arms_set`).
+- The band's worker threads have a slot for everybody (`JOBS`): the song's four and the menus' four shared four, and whoever had none was posed once and stood like a statue. Whose turn it is no longer
+  hangs on one member being drawn.
+- Menus: three fades out of black lay over each other at every step. The last menu now melts into the next (`gfx_menu_keep`, `gfx_menu_over`), tabs and steps too. Not on the Vita: there they fade in.
+- Star Power's lightning strikes whoever the picture's of as it goes on and on each bar's first beat close up, and is three times as wide behind them there.
+
 ## 2026-12-24 — Pedals in the Tour online
 - Each player picks a pedal for a show (the lobby's Share songs is Pedal in a Tour), better as it goes on: level 1, 2 from the third show, 3 in the fifth. Told to everybody (MT_PEDAL, caps 7), and
   worked out on each device for every player: what a pedal does and where it's at are swapped with the player (`pedals_swap` in `duo_swap`). Scores with one aren't the song's own.

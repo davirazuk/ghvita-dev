@@ -99,6 +99,8 @@ bool gfx_target_any_size(void);         // one can be larger than the window (no
 bool gfx_target_begin(Tex * t);         // then gfx_2d, the 3D, ... as for the screen
 void gfx_target_end(Tex * t);
 void gfx_target_done(Tex * t);           // it won't be drawn into again (a picture made once)
+bool gfx_menu_keep(void);               // the whole screen as it is, for the next menu to come in over (false: not here, the Vita)
+void gfx_menu_over(float a);            // and laid over this one, a of it
 bool gfx_keep(void);                    // the screen as drawn so far, kept (a PC), and put back in a later frame
 bool gfx_show_kept(void);
 // Graphics' 75% or 50%: what's drawn so far stretched over the window, and the rest of the frame at the window's own size (from_kept: gfx_keep's picture

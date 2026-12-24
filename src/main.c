@@ -297,6 +297,8 @@ static double outro_t = -1;          // the song's done: when its closing moment
 
 // a menu coming on: the direction it came from (1 deeper: from the right, -1 back out: from the left)
 static int enter_dir = 1;
+static double mix_t = -9;              // when what's on a menu last changed whole (another screen, tab or step): the one before melts into it (menu_mix)
+static bool mix_ok;                     // the menu before was kept to do that with
 static int screen_depth(int s);
 static int screen_before = -1;      // the screen before this one (the main menu opens a submenu coming back, not from the title)
 
@@ -310,7 +312,7 @@ static void go(int s)
         outro_t = -1;           // a song's closing moment never carries over
     songs_flush();              // tier estimates made on the last screen go into the library file
     screen = s;
-    screen_t = now_s;
+    screen_t = mix_t = now_s;
     screen_frames = 0;
     menu_index = 0;
 }
@@ -2243,7 +2245,8 @@ static void menu_back(uint32_t col)
         return;
     }
     float e = 1 - (float)((1 - t) * (1 - t) * (1 - t));      // ease out
-    gfx_enter(enter_dir * 42 * (1 - e), 0.975f + 0.025f * e, 0.15f + 0.85f * e, true);
+    // (melting in over the last menu: whole, not each thing by itself, its panels see-through one over the other)
+    gfx_enter(enter_dir * 30 * (1 - e), 0.985f + 0.015f * e, mix_ok ? 1 : 0.45f + 0.55f * e, true);
 }
 
 // held upright: how far down the picture's own units go to the pad (0: not held upright)
@@ -3030,6 +3033,8 @@ static void main_menu(void)
             // chosen one's glow flares a moment as the choice moves onto it)
             static double anim_t, pop_t;
             static int anim_open = -2, pop_at = -1;
+            if (screen_frames > 0 && open != anim_open)
+                mix_t = now_s;
             if (screen_frames == 0 || open != anim_open)
                 anim_t = now_s, anim_open = open;
             if (vat != pop_at)
@@ -5290,6 +5295,8 @@ static int lobby_count(const Song * s)
 // to a step, the cursor on what's picked there
 static void lobby_go(const Song * s, int step)
 {
+    if (lobby_step != step)
+        mix_t = now_s;
     lobby_step = step;
     lobby_idx = 0;
     if (step == LS_PART) {
@@ -9531,6 +9538,7 @@ static void options_screen(void)
 {
     if (pressed & (BTN_L | BTN_R)) {
         opt_tab = (opt_tab + (pressed & BTN_L ? OPT_TABS - 1 : 1)) % OPT_TABS;
+        mix_t = now_s;
         menu_index = opt_top = 0;
         opt_reset_armed = false;
         ui_sound(SND_UI_MOVE);
@@ -11542,6 +11550,8 @@ static void news_screen(void)
         "The HUD is made over in steel: a solid rail down both sides, sharp digits, a cleaner multiplier. With Resolution at Half, the notes and the HUD keep your screen's full size.",
         "ONLINE: the other player's highway moves with yours and never freezes, the two songs stay together, and nobody's highway is stretched any more.",
         "Songs end like a show: the band finishes on the last chord, the jets go off with it, and the singer waves goodbye.",
+        "Guitarists strum chords with the whole arm and pick single notes; singers' arms and mic stands no longer jump.",
+        "One menu melts into the next, no more black flashes. Star Power strikes whoever's in the picture.",
         "The Guitar Hero HUD is World Tour's again, the multiplier and its lamps on the board; Stage Tour's hangs on its rail. The crowd catches the stage's light.",
         "ONLINE has Arcade: everybody plays the whole band's notes with no strum, on four lanes or five. Everyone needs this version.",
         "And a Tour together: five shows on five stages, each harder than the last, a pedal each, the scores adding up to one winner.",
@@ -13876,7 +13886,7 @@ int main(void)
                 // a menu screen fading up from dark as it comes on (a fifth of a second; not a song, not the pause)
                 double since = now_s - screen_t;
                 bool menu = screen != S_PLAY && screen != S_PAUSE && screen != S_RESUME;
-                gfx_end_veil(menu && since < 0.2 ? (int)(110 * (1 - since / 0.2)) : 0);
+                gfx_end_veil(menu && since < 0.2 && !mix_ok ? (int)(110 * (1 - since / 0.2)) : 0);
             }
 #if !defined(__vita__) && !defined(__EMSCRIPTEN__)
             // the menus at the screen's own size under Graphics' 75% or 50% too, their words sharp, where the card has the time (the song: its own)
@@ -13980,13 +13990,19 @@ int main(void)
                 menu_focus(true);
             draw_menu_pad(touch_only && !song && drawn == screen);
         }
-        // a menu comes in out of black, quickly, rather than cutting (not the song and its pause: those stay instant)
+        // One menu melts into the next: the last of the one before kept, and laid over what's come, less and less of it. (Three fades out of black lay over each
+        // other here, the picture gone dark at every step: "some menu transitions are broken" - the user.) Not into a song, nor out of one
         {
-            double in = now_s - screen_t;
-            if (in < 0.16 && drawn == screen && screen != S_PLAY && screen != S_PAUSE && screen != S_RESUME) {
-                gfx_2d();
-                dim_all(RGBA(0, 0, 0, (int)(230 * (1 - in / 0.16))));
-                gfx_flush();
+            const bool menu = screen != S_PLAY && screen != S_PAUSE && screen != S_RESUME;
+            const double in = now_s - mix_t;
+            if (!menu)
+                mix_ok = false;
+            else {
+                // (each frame over the one before it, a share that dies away: pressed on through three of them quickly, it still only ever melts on from what's
+                // there. The frame it's chosen in draws nothing: the old one whole)
+                if (mix_ok && in < 0.4)
+                    gfx_menu_over(drawn != screen || in <= 0 ? 1 : expf(-(float)fmin(gap_s, 0.1) / 0.052f));
+                mix_ok = gfx_menu_keep();
             }
         }
         take_downloads();

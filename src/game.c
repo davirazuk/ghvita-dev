@@ -2647,6 +2647,7 @@ typedef struct {
     float eye[3], up[3];
     float px_m;                 // pixels a metre at a metre's distance, for 720 lines
     const Sprite * glow;
+    float wide;                 // how much wider than they'd be (a close shot's: 0 as they are)
 } Bolts;
 
 static uint32_t bolt_mix(uint32_t a, uint32_t b, float u)
@@ -2664,7 +2665,8 @@ static uint32_t bolt_mix(uint32_t a, uint32_t b, float u)
 static float bolt_wide(const Bolts * b, float d, bool line)
 {
     const float near = fminf(1, d / 6), k = b->px_m > 0 ? d / b->px_m : 0;
-    return b->px_m <= 0 ? near : line ? fmaxf(fminf(near, 30 * k), 19 * k) : fminf(near, 30 * k);
+    const float w = b->px_m <= 0 ? near : line ? fmaxf(fminf(near, 30 * k), 19 * k) : fminf(near, 30 * k);
+    return b->wide > 0 ? fmaxf(w, fminf(w * b->wide, 62 * k)) : w;       // (by the lens not much of it: a slab with a square end)
 }
 
 static void bolt_quad(Bolts * b, const float c[4][3], bool round, uint32_t c0, uint32_t c1)
@@ -2942,8 +2944,9 @@ static void draw_tesla(const Band3DDraw * cam)
         float from[3], to[3], gain, age;
         uint32_t id;
         bool crawl, back;
+        float wide;
     } Strike;
-    Strike st[ARCS];
+    Strike st[ARCS] = {0};
     int ns = 0, others[3], no = 0;
     for (int o = 0; o < 4; o++)
         if (o != r && G.band[o] && G.band3d[o])
@@ -2962,12 +2965,12 @@ static void draw_tesla(const Band3DDraw * cam)
             continue;
         const int bi = (int)bb;
         const bool down = ((bi % 4) + 4) % 4 == 0;
-        const int narc = close ? 0 : down ? 2 : 1, extra = !close && down && no && vita_lite < 2 ? 1 : 0, behind = down && MOST > 3 ? 2 : 1;
+        const int narc = close ? 0 : down ? 2 : 1, extra = !close && down && no && vita_lite < 2 ? 1 : 0, behind = (down || close) && MOST > 3 ? 2 : 1;
         for (int k2 = 0; k2 < narc + extra + behind && ns < MOST; k2++) {
             Strike * sk = &st[ns];
             sk->age = age, sk->id = (uint32_t)bi * 8u + (uint32_t)k2, sk->crawl = false, sk->back = k2 >= narc + extra, sk->gain = 1;
             if (sk->back) {
-                sk->gain = 0.9f;
+                sk->gain = 1, sk->wide = close ? 3.0f : 1;
                 ns += tesla_behind(cam, &ts, sk->id, sk->from, sk->to);
                 continue;
             }
@@ -3011,12 +3014,32 @@ static void draw_tesla(const Band3DDraw * cam)
     }
     // Star Power goes on: a storm of them, one after another over the whole stage for half a second
     const float storm = (float)(G.t - G.sp_on_t);
+    // ... and the first of them down on whoever the picture's of, the size of it; again on each bar's first beat while a close shot has them. (A thread somewhere
+    // behind the drummer was all there was to see of it going off: "lightning is not cool enough" - the user)
+    {
+        const int on = G.cine_shot >= 0 && G.cine_shot != CS_LINE ? G.cine_who : r;
+        const bool first = storm >= 0 && storm < 0.62f, bar = close && ((int)floor(bq) % 4 + 4) % 4 == 0 && beat_age < 0.36f && storm >= 0.62f;
+        if ((first || bar) && on >= 0 && on < 4 && G.band[on] && ns < ARCS - 3) {
+            Strike * sk = &st[ns++];
+            const uint32_t id = first ? 0x77000u + (uint32_t)(G.sp_on_t * 16) : 0x78000u + (uint32_t)floor(bq);
+            member_now(on, sk->to);
+            sk->to[1] += inst_dy[on] + 0.05f;
+            const float sg_ = tesla_hash(id) & 64 ? 1 : -1, side = sg_ * (close ? 1.5f + 0.7f * tesla_rand(id) : 1.7f * tesla_rand(id));      // (past their head, not behind it)
+            for (int c = 0; c < 3; c += 2)
+                sk->from[c] = sk->to[c] + rt[c] * side - f[c] * (close ? 0.35f : 0);
+            sk->from[1] = sk->to[1] + (close ? 3.2f : 5.5f);
+            sk->id = id, sk->crawl = false, sk->back = false;
+            // (it hits, and hits again: once more after a fifth of a second as it goes on)
+            sk->age = first ? storm < 0.21f ? storm : storm - 0.21f : beat_age;
+            sk->gain = first ? 1.25f : 0.95f, sk->wide = first ? close ? 4.2f : 2.2f : 2.8f;
+        }
+    }
     for (int k2 = 0; k2 < 7 && storm >= 0 && storm < 0.95f && ns < MOST; k2++) {
         const float age = storm - k2 * 0.085f;
         if (age < 0 || age > 0.36f)
             continue;
         Strike * sk = &st[ns];
-        sk->age = age, sk->id = 0x51000u + (uint32_t)k2 + (uint32_t)(G.sp_on_t * 16) * 16u, sk->crawl = false, sk->back = true, sk->gain = 1;
+        sk->age = age, sk->id = 0x51000u + (uint32_t)k2 + (uint32_t)(G.sp_on_t * 16) * 16u, sk->crawl = false, sk->back = true, sk->gain = 1, sk->wide = close ? 3.2f : 1.25f;
         if (tesla_behind(cam, &ts, sk->id, sk->from, sk->to))
             ns++;
     }
@@ -3057,6 +3080,7 @@ static void draw_tesla(const Band3DDraw * cam)
         if (len < 0.1f || k < 0.04f)
             continue;
         const uint32_t seed = tesla_hash(sk->id * 977u + 31u), wr = live * 7919u + sk->id;
+        bo.wide = sk->wide;
         float p[SEGS + 1][3];
         if (sk->crawl) {
             bolt_path(p, CSEGS + 1, sk->from, sk->to, 0.16f * len, seed, wr, ax, ay);
@@ -3097,6 +3121,7 @@ static void draw_tesla(const Band3DDraw * cam)
         const uint32_t pc = RGBA(80, 130, 255, (int)(150 * k * flash_k));
         bolt_quad(&bo, pool, true, pc, pc);
     }
+    bo.wide = 0;
     // the instrument charged: a glow that swells on each beat and settles between (small in a close shot)
     bolt_glow(&bo, from, close ? 0.45f : 1.0f, RGBA(110, 160, 255, (int)(170 * (0.35f + 0.65f * expf(-beat_age / 0.12f)) * (0.8f + 0.2f * tesla_rand(live)))));
     // each strike lights the room for an instant (blue-white), the next frame's venue and band (G.tesla_flash)
