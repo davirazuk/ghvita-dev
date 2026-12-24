@@ -22,6 +22,7 @@ typedef struct {
     int worst_pct;
     int played_s;               // how long the song ran
     int misses;
+    float worth;                // the score against the chart's own (five stars are 0.78 of it, the gold one 1.15)
     const char * weak_pad;      // drums: the pad hit least, NULL if none
     int weak_pct;
     int vox_points;             // singing along: the voice's share of the score
@@ -66,7 +67,22 @@ typedef struct {
     float sp_start;             // Star Power the song starts with (0..1)
     float sus_k;                // sustains' score
     float speed_k;              // the highway's speed (Hyperspeed: past the setting's own top)
+    // what a pedal does of its own (0, false: it's not on the board)
+    float sp_drain;             // how fast Star Power runs out (1)
+    float sp_more;              // Overdrive: Star Power's multiplier over the usual two
+    float wah;                  // held notes pay so many times as much whammied, half left alone
+    float echo;                 // Delay: this much of a hit's points again, half a beat on
+    float chord, lone;          // Chorus: chords pay so much more, single notes so much less
+    float octave;               // so much more from the fiftieth note in a row on
+    float feedback;             // so much more for each Perfect in a row, up to fifty
+    float finale;               // Booster: the song's last quarter pays so much more, its first half as much
+    float phrase_pay;           // Talk Box: a finished Star Power phrase's points, times the multiplier
+    int loop;                   // Looper: every 25 in a row this many of the last notes pay again
+    bool soft_miss, ring_on;    // Reverb: a miss takes the multiplier down a step; Sustainer: held notes go on when let go of
 } GameMods;
+// the Tour's pedals by number (rogue.inc's table; the song lights each as it does something)
+enum { PD_OVERDRIVE, PD_COMPRESSOR, PD_FUZZ, PD_WAH, PD_DELAY, PD_CHORUS, PD_TUNER, PD_GATE, PD_PHASER, PD_OCTAVE, PD_REVERB, PD_MUFF, PD_TALKBOX,
+       PD_LOOPER, PD_METRONOME, PD_SUSTAINER, PD_BOOSTER, PD_FEEDBACK, PD_COUNT };
 void game_set_mods(const GameMods * m);
 void game_crowd_refill(void);                   // the crowd meter back at full (a Tour run's Second Wind)
 // a Tour run's Crowd Goals on the next song (n 0: none): kind 0 streak, 1 notes, 2 phrases, 3 Star Power notes,

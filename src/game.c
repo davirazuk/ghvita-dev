@@ -29,7 +29,7 @@
 // the others, either way: Normal 85 ms, Strict 70, Lenient 110, Pro 55
 // a finger on glass is less exact than a button, and the screen reports it a little late: a third wider for touch
 // the Tour's pedals and bosses, on the song being played (game_set_mods): neutral everywhere else
-GameMods gmods = {1, 1, 1, 1, 1, 0, false, 0, 1, 1};
+GameMods gmods = {1, 1, 1, 1, 1, 0, false, 0, 1, 1, 1};
 #define WINDOW_K (gmods.window_k * (game_touch_pads ? 1.35 : 1.0))
 #define WINDOW (WINDOW_K * (cfg.hit_window == 1 ? 0.070 : cfg.hit_window == 2 ? 0.110 : cfg.hit_window == 3 ? 0.055 : cfg.hit_window == 4 ? 0.100 : 0.085))
 extern bool game_touch_pads;
@@ -723,13 +723,96 @@ static int mult_max(void)
     return max < 1 ? 1 : max;
 }
 
+// ---- the Tour's pedals at work in a song. (They were numbers on the score and the meter, and some weren't even that: nothing of them reached a held note,
+// and a singer had none at all. "revise todos os pedais do tour" - the user)
+static struct {
+    struct { double due, pts; } echo[24];
+    int echo_n;
+    double last[16];                    // the last notes' points, for the Looper
+    int last_n, keep;                   // (keep: the notes' worth of multiplier a miss left standing, the Reverb's)
+    double t0, t1;                      // the part's first and last notes
+    struct { double t, pts, pts_t; float on; } fx[PD_COUNT];        // when each last did something, what it made, and whether it's at it all along
+} pedals_;
+
+static void pedal_lit(int pd, double pts)
+{
+    if (G.t < pedals_.fx[pd].t)
+        pedals_.fx[pd].t = -1e9;
+    pedals_.fx[pd].t = G.t;
+    if (pts > 0) {
+        pedals_.fx[pd].pts = G.t - pedals_.fx[pd].pts_t < 0.7 ? pedals_.fx[pd].pts + pts : pts;
+        pedals_.fx[pd].pts_t = G.t;
+    }
+}
+
+static int mult_steps(void)
+{
+    const int max = mult_max(), m = 1 + (G.streak + pedals_.keep) / 10;
+    return m > max ? max : m;
+}
+
 static int multiplier(void)
 {
-    int max = mult_max();
-    int m = 1 + G.streak / 10;
-    if (m > max)
-        m = max;
-    return G.sp_active ? m * 2 : m;
+    const int m = mult_steps();
+    return G.sp_active ? (int)lroundf(m * (2 + gmods.sp_more)) : m;
+}
+
+// how far through the part a moment is (0 its first note, 1 its last)
+static double board_at(double when)
+{
+    return pedals_.t1 > pedals_.t0 + 1 ? (when - pedals_.t0) / (pedals_.t1 - pedals_.t0) : 0.5;
+}
+
+// what any points are worth just now
+static double board_k(void)
+{
+    double k = gmods.score_k;
+    if (gmods.octave > 0 && G.streak >= 50)
+        k *= 1 + gmods.octave;
+    if (gmods.feedback > 0)
+        k *= 1 + gmods.feedback * (G.perfect_run < 50 ? G.perfect_run : 50);
+    if (gmods.finale > 0) {
+        const double f = board_at(G.t);
+        k *= f >= 0.75 ? 1 + gmods.finale : f < 0.25 ? 0.5 : 1;
+    }
+    return k;
+}
+
+// points made, and what the Delay sends back of them
+static void board_paid(double pts)
+{
+    if (gmods.echo > 0 && pedals_.echo_n < 24) {
+        const double q = chart_quarters(G.chart, G.t + 0.5) - chart_quarters(G.chart, G.t), half = q > 0.05 ? 0.25 / q : 0.25;
+        pedals_.echo[pedals_.echo_n].due = G.t + (half > 0.6 ? 0.6 : half);
+        pedals_.echo[pedals_.echo_n++].pts = pts * gmods.echo;
+    }
+}
+
+// a streak lost: the Reverb leaves the multiplier a step down from where it was
+static void board_broke(void)
+{
+    const int m = mult_steps();
+    pedals_.keep = gmods.soft_miss && m >= 3 ? (m - 2) * 10 : 0;
+    if (pedals_.keep)
+        pedal_lit(PD_REVERB, 0);
+}
+
+static void board_tick(void)
+{
+    for (int i = 0; i < pedals_.echo_n;)
+        if (pedals_.echo[i].due <= G.t) {
+            G.score += pedals_.echo[i].pts;
+            pedal_lit(PD_DELAY, pedals_.echo[i].pts);
+            pedals_.echo[i] = pedals_.echo[--pedals_.echo_n];
+        } else
+            i++;
+    #define AT_IT(PD, C) pedals_.fx[PD].on += ((C) ? 1 - pedals_.fx[PD].on : -pedals_.fx[PD].on) * 0.2f
+    AT_IT(PD_OVERDRIVE, G.sp_active);
+    AT_IT(PD_PHASER, G.sp_active);
+    AT_IT(PD_OCTAVE, G.streak >= 50);
+    AT_IT(PD_BOOSTER, board_at(G.t) >= 0.75 && G.t < pedals_.t1 + 1);
+    pedals_.fx[PD_FEEDBACK].on = G.perfect_run < 50 ? G.perfect_run / 50.0f : 1;
+    #undef AT_IT
 }
 
 // World Tour's nixie tube with this multiplier lit in it, or NULL: its art has 1 2 3 4 6 8, and 2 4 6 8 in Star Power's
@@ -10025,6 +10108,15 @@ static void reset_judging(void)
     G.out = false;
     G.saved = 0;
     G.ahead = G.known = 0;
+    if (!G.second) {
+        memset(&pedals_, 0, sizeof(pedals_));
+        for (int k = 0; k < PD_COUNT; k++)
+            pedals_.fx[k].t = pedals_.fx[k].pts_t = -1e9;
+        if (p && p->note_count)
+            pedals_.t0 = p->notes[0].time / 1e6, pedals_.t1 = p->notes[p->note_count - 1].time / 1e6;
+        else
+            pedals_.t1 = vox_end();
+    }
     memset(G.state, PENDING, p->note_count + 1);
     memset(G.got, 0, p->note_count + 1);
     if (G.got_t)
@@ -10546,6 +10638,8 @@ static bool corner_low(void)
     return lyrics_on_top() || (game_touch_pads && plat_below() <= 0);
 }
 
+static void st_flat_plate(float l, float top, float w, float ph);
+static void st_halo(float x, float y, float r, uint32_t c);
 static void draw_run_items(void)
 {
     if ((!ritems.np && !ritems.nc) || G.sing || duo.on || plat_below() > 0)
@@ -10554,19 +10648,38 @@ static void draw_run_items(void)
     a = a < 0 ? 0 : a;
     const float all = a;
     a = clamp01((float)(G.t - 4.1) / 0.5f);     // (the pedals once the song's card has gone: they were under it)
-    const float ts = 56, gap = 8;
+    const float ts = 50, gap = 10;
     float x0 = SCREEN_W / 2.0f - (ritems.np * ts + (ritems.np - 1) * gap) / 2;
     for (int k = 0; k < ritems.np; k++) {
-        float x = x0 + k * (ts + gap), y = lyrics_on_top() ? 62 : 10;
-        gfx_round_rect(x, y, ts, ts, 9, RGBA(16, 18, 24, (int)(150 * a)), RGBA(10, 11, 15, (int)(170 * a)));
-        run_icon(ritems.pedal[k], x + 6, y + 6, ts - 12, with_alpha(WHITE, a));
+        const float x = x0 + k * (ts + gap), y = lyrics_on_top() ? 62 : 10;
+        const int pd = ritems.pedal[k];
+        // its light: on while it's at work all along, flaring as it does something
+        const float age = pd >= 0 && pd < PD_COUNT ? (float)(G.t - pedals_.fx[pd].t) : 1e9f, hit = age >= 0 && age < 0.45f ? 1 - age / 0.45f : 0;
+        const float lit = pd >= 0 && pd < PD_COUNT ? fmaxf(hit, 0.55f * pedals_.fx[pd].on) : 0, grow = 3.5f * hit * hit;
+        if (lit > 0.02f && a > 0) {
+            gfx_blend(BLEND_ADD);
+            st_halo(x + ts / 2, y + ts / 2, ts * (0.95f + 0.25f * hit), RGBA(90, 205, 255, (int)(150 * lit * a)));
+            gfx_blend(BLEND_ALPHA);
+        }
+        st_flat_plate(x - grow, y - grow, ts + 2 * grow, ts + 2 * grow);
+        run_icon(pd, x + 6 - grow * 0.6f, y + 6 - grow * 0.6f, ts - 12 + grow * 1.2f, with_alpha(pd < 0 ? RGBA(120, 124, 132, 120) : WHITE, a * (0.72f + 0.28f * (lit > 0.4f ? 1 : lit / 0.4f))));
+        if (pd >= 0)            // (its lamp, as a pedal has)
+            gfx_round_rect(x + ts - 10, y + 5, 5, 5, 2.5f, lit > 0.05f ? RGBA(120, 235, 255, (int)(255 * a)) : RGBA(44, 50, 58, (int)(255 * a)), lit > 0.05f ? RGBA(60, 190, 240, (int)(255 * a)) : RGBA(26, 30, 36, (int)(255 * a)));
+        // what it has just made
+        const float since = pd >= 0 && pd < PD_COUNT ? (float)(G.t - pedals_.fx[pd].pts_t) : 1e9f;
+        if (since >= 0 && since < 1.1f && pedals_.fx[pd].pts >= 1) {
+            char t[24];
+            snprintf(t, sizeof(t), "+%ld", (long)(pedals_.fx[pd].pts + 0.5));
+            font_draw_shadow(res.ui, t, x + ts / 2, y + ts + 4 + grow, 14, with_alpha(RGBA(150, 235, 255, 255), a * (since > 0.8f ? (1.1f - since) / 0.3f : 1)), ALIGN_CENTER);
+        }
     }
     a = all;
-    const float cs = 52;
+    const float cs = 46;
     for (int k = 0; k < ritems.nc; k++) {
-        float x = 14, y = SCREEN_H * 0.34f + k * (cs + 10);
-        gfx_round_rect(x, y, cs, cs, 9, RGBA(16, 18, 24, (int)(150 * a)), RGBA(10, 11, 15, (int)(170 * a)));
-        run_icon(18 + ritems.cons[k], x + 6, y + 6, cs - 12, with_alpha(WHITE, a));
+        const float x = 14, y = SCREEN_H * 0.34f + k * (cs + 10);
+        if (a > 0.5f)
+            st_flat_plate(x, y, cs, cs);
+        run_icon(PD_COUNT + ritems.cons[k], x + 5, y + 5, cs - 10, with_alpha(WHITE, a));
         if (ritems.cons_n[k] > 1) {
             char t[8];
             snprintf(t, sizeof(t), "x%d", ritems.cons_n[k]);
@@ -10582,7 +10695,7 @@ void game_crowd_refill(void)
 
 void game_set_mods(const GameMods * m)
 {
-    static const GameMods none = {1, 1, 1, 1, 1, 0, false, 0, 1, 1};
+    static const GameMods none = {1, 1, 1, 1, 1, 0, false, 0, 1, 1, 1};
     gmods = m ? *m : none;
 }
 
@@ -11815,6 +11928,7 @@ Result game_result(void)
     r.best_streak = G.best_streak;
     r.overhits = G.overhits;
     r.misses = G.misses;
+    r.worth = G.base_score > 0 ? (float)(G.score / G.base_score) : 0;
     r.perfects = G.perfects;
     r.greats = G.greats;
     r.goods = G.goods;
@@ -12105,6 +12219,8 @@ static void rock_change(float d)
     if (d < 0 && cfg.hard_rock)
         d *= 2;                         // Hard Rock: the crowd turns twice as fast
     d *= d < 0 ? gmods.rock_loss_k : gmods.rock_gain_k;     // (the Tour's pedals)
+    if (d < 0 && gmods.rock_loss_k < 0.95f)
+        pedal_lit(PD_COMPRESSOR, 0);
     G.rock += d;
     if (G.rock > 1)
         G.rock = 1;
@@ -12160,6 +12276,7 @@ static void set_my_stem(float volume)
 
 static void break_streak(void)
 {
+    board_broke();
     G.streak = 0;
     set_my_stem(0);
 }
@@ -12211,6 +12328,8 @@ static void miss_note(int i)
         // in Star Power the crowd's with you: a miss costs half, as in GH
         rock_change(-loss[G.diff] * (G.roll && G.roll[i] ? 0.25f : G.drums ? 0.5f : 1) * (G.sp_active ? 0.5f : 1));
     if (G.phrase[i] >= 0 && G.phrase_ok[G.phrase[i]]) {
+        if (gmods.phrase_pay > 0 && G.phrase_ok[G.phrase[i]])
+            rock_change(-0.05f);        // (the Talk Box's other side)
         G.sp_lost += G.phrase_ok[G.phrase[i]] ? 1 : 0;      // (a Tour goal's "every phrase": lost as it goes)
         G.phrase_ok[G.phrase[i]] = false;
     }
@@ -12269,10 +12388,36 @@ static void hit_note(int i)
         }
     }
     {
-        double add = 50 * frets_count(n->frets) * multiplier() * gmods.score_k;
+        double add = 50 * frets_count(n->frets) * multiplier() * board_k();
+        if (gmods.chord > 0) {
+            // (on drums each gem is a note of its own: two at once)
+            const bool two = frets_count(n->frets) > 1 || (i > 0 && n->time - G.part->notes[i - 1].time < 3000) ||
+                             (i + 1 < G.part->note_count && G.part->notes[i + 1].time - n->time < 3000);
+            const double more = add * (two ? gmods.chord : -gmods.lone);
+            add += more;
+            if (two)
+                pedal_lit(PD_CHORUS, more);
+        }
         G.score += add;
         if (!G.sp_active)
             G.score_nosp += add;            // (a Tour goal: score without Star Power)
+        board_paid(add);
+        if (gmods.loop > 0) {
+            pedals_.last[pedals_.last_n++ % 16] = add;
+            if (G.streak % 25 == 0) {
+                double again = 0;
+                for (int k = 1; k <= gmods.loop && k <= pedals_.last_n && k <= 16; k++)
+                    again += pedals_.last[(pedals_.last_n - k) % 16];
+                G.score += again;
+                pedal_lit(PD_LOOPER, again);
+            }
+        }
+        if (gmods.window_k > 1.01f) {
+            // (one that only the wider window let through)
+            const double off_ = fabs(G.t - n->time / 1e6);
+            if (off_ > WINDOW / gmods.window_k)
+                pedal_lit(PD_TUNER, 0), pedal_lit(PD_METRONOME, 0);
+        }
         if (G.phrase && G.phrase[i] >= 0)
             G.sp_notes_hit++;               // (and notes hit in Star Power phrases)
     }
@@ -12323,6 +12468,14 @@ static void hit_note(int i)
         G.sp += 0.25f * gmods.sp_gain_k;
         if (G.sp > 1)
             G.sp = 1;
+        if (gmods.sp_gain_k > 1.01f)
+            pedal_lit(PD_FUZZ, 0);
+        if (gmods.phrase_pay > 0) {
+            const double pay = gmods.phrase_pay * multiplier();
+            G.score += pay;
+            pedal_lit(PD_TALKBOX, pay);
+            rock_change(0.06f);
+        }
         G.sp_hit++;
         G.sp_flash = 1;
         sound_play(res.snd[SND_SP_AWARD], 0.8f, false);
@@ -12348,6 +12501,8 @@ static void hit_note(int i)
 
 static void overhit(void)
 {
+    if (gmods.overhit_safe && !game_touch_pads)
+        pedal_lit(PD_GATE, 0);
     if (game_touch_pads || gmods.overhit_safe)
         return;                 // on a touch screen a stray tap costs nothing: fingers rest on glass, slide, brush
     // presses in a long gap don't count against the player
@@ -12376,6 +12531,7 @@ static void overhit(void)
         return;
     }
     G.overhits++;
+    board_broke();
     G.streak = 0;           // the song keeps your part: only a missed note takes it away, as YARG has it
     rock_change(-0.02f);
     G.miss_flash = 0.7f;
@@ -13179,14 +13335,23 @@ static void update_sustains(void)
             s->lost_t = G.t;
         if (!held && G.t - s->lost_t < SUS_SLACK)
             held = true;
+        if (!held && gmods.ring_on)
+            held = true, pedals_.fx[PD_SUSTAINER].t = G.t;        // (the Sustainer: it goes on by itself)
         double until = G.t < s->end ? q : chart_quarters(G.chart, s->end);
         double dq = until - s->last_q;
         if (dq > 0 && held && !G.out) {
-            G.score += 25 * dq * multiplier() * gmods.sus_k;
+            double pay = 25 * dq * multiplier() * gmods.sus_k * board_k();
+            if (gmods.wah > 0) {
+                const bool wah_ = G.whammy > 0.2f;
+                if (wah_)
+                    pedal_lit(PD_WAH, pay * (gmods.wah - 1));
+                pay *= wah_ ? gmods.wah : 0.5f;
+            }
+            G.score += pay;
             if (s->sp && G.whammy > 0.2f) {
                 bool was_ready = G.sp >= 0.5f;
-                G.sp += (float)dq * SP_PER_QUARTER;
-                G.sp_from_bar += (float)dq * SP_PER_QUARTER;
+                G.sp += (float)dq * SP_PER_QUARTER * gmods.sp_gain_k;
+                G.sp_from_bar += (float)dq * SP_PER_QUARTER * gmods.sp_gain_k;
                 if (G.sp > 1)
                     G.sp = 1;
                 if (!was_ready && G.sp >= 0.5f && !G.sp_active) {
@@ -13514,12 +13679,18 @@ static void update_vocals(void)
         return;
     static const char * const words[5] = {"AWFUL", "MESSY", "OK", "STRONG", "AWESOME!"};
     int w = grade >= 1 ? 4 : grade >= 0.8f ? 3 : grade >= 0.6f ? 2 : grade >= 0.1f ? 1 : 0;
-    int mult = (1 + G.vox_run / 2 > 4 ? 4 : 1 + G.vox_run / 2) * (G.vocal && G.sp_active ? 2 : 1);
+    int mult = (1 + G.vox_run / 2 > 4 ? 4 : 1 + G.vox_run / 2) * (G.vocal && G.sp_active ? 2 + (int)gmods.sp_more : 1);
+    if (G.vocal)
+        points *= (float)board_k();     // (the Tour's pedals: a singer had them on the board and nothing of them in the song)
     G.score += points * mult;
     G.vox_points += points * mult;
     G.vox_graded++;
     G.vox_good += grade >= 0.8f;
-    G.vox_run = grade >= 0.8f ? G.vox_run + 1 : 0;
+    if (G.vocal && points > 0)
+        board_paid(points * mult);
+    if (grade < 0.8f && G.vocal && gmods.soft_miss && G.vox_run >= 4)
+        pedal_lit(PD_REVERB, 0);
+    G.vox_run = grade >= 0.8f ? G.vox_run + 1 : G.vocal && gmods.soft_miss ? (G.vox_run > 8 ? 8 : G.vox_run) / 2 * 2 - 2 > 0 ? (G.vox_run > 8 ? 8 : G.vox_run) / 2 * 2 - 2 : 0 : 0;
     if (!G.vocal) {
         // singing along: the instrument keeps the meter and the streak, the voice only adds its points
         // the singer's word shows even with popups off: with two playing, it's the singer's only feedback
@@ -13533,7 +13704,13 @@ static void update_vocals(void)
     // the mic has no Star Power notes: strong phrases fill the meter
     if (grade >= 0.8f) {
         bool was_ready = G.sp >= 0.5f;
-        G.sp = G.sp > 0.875f ? 1 : G.sp + 0.125f;
+        G.sp = fminf(1, G.sp + 0.125f * gmods.sp_gain_k);
+        if (gmods.phrase_pay > 0) {
+            const double pay = gmods.phrase_pay * 0.5f * mult;      // (a singer has twice as many phrases to finish)
+            G.score += pay;
+            pedal_lit(PD_TALKBOX, pay);
+            rock_change(0.03f);
+        }
         if (!was_ready && G.sp >= 0.5f && !G.sp_active)
             sound_play(res.snd[SND_SP_READY], 0.7f, false);
     }
@@ -14109,10 +14286,12 @@ static int game_tick(const Pad * pad, uint32_t pressed, const RFrame * rf)
         strum_judged = false;
         update_sustains();
     }
+    if (!G.second)
+        board_tick();
 
     // Star Power drains a meter in 32 quarter notes (Flash's by the clock)
     if (G.sp_active && GF.on) {
-        G.sp -= GF.sp_rate * (float)fmax(0, G.t - GF.last_t);
+        G.sp -= GF.sp_rate * (float)fmax(0, G.t - GF.last_t) * gmods.sp_drain;
         G.sp_last_q = chart_quarters(G.chart, G.t);
         if (G.sp <= 0) {
             G.sp = 0;
@@ -14122,7 +14301,7 @@ static int game_tick(const Pad * pad, uint32_t pressed, const RFrame * rf)
     } else if (G.sp_active) {
         double q = chart_quarters(G.chart, G.t);
         if (q > G.sp_last_q)
-            G.sp -= (float)(q - G.sp_last_q) * SP_PER_QUARTER;
+            G.sp -= (float)(q - G.sp_last_q) * SP_PER_QUARTER * gmods.sp_drain;
         G.sp_last_q = q;
         if (G.sp <= 0) {
             G.sp = 0;
@@ -14202,6 +14381,8 @@ static uint32_t board_col(float z, float lift)
 // the rails: silver, glowing blue with Star Power ready or on, red on a miss. Drawn after the board (so they are whole,
 // not half covered by its edge) and after the multiplier's lamps (game_draw draws those first: the rope lies over them,
 // "on top of the lamps and the lamps under" - the user). Moved a little inwards ("moved like half an inch to the left")
+static double bar_seen = -1e9;          // when Stage Tour's bar was last drawn along the board's edges, and how far up it goes (st_bar)
+static float bar_top;
 static void draw_rails(void)
 {
     const Sprite * rail = atlas_get(res.game, "rail");
@@ -14214,9 +14395,19 @@ static void draw_rails(void)
         int k = (int)(G.miss_flash * (cfg.flashes ? 80 : 200));
         rc = RGBA(225, 225 - k, 235 - k, 255);
     }
+    // (where Stage Tour's bar is - from the screen's foot to its meters' tops - that's the board's edge: the old line under it showed through as a white
+    // stripe. Its colours go on the bar's bevel: st_bar)
+    const float from = G.t - bar_seen < 0.2 && G.t >= bar_seen && !G.vocal ? bar_top : Z_NEAR;
     for (int side = -1; side <= 1; side += 2) {
         float x = side * (HALF_W - 0.03f);
-        strip(x - 0.07f, x + 0.07f, 0.01f, rail, rc);
+        if (from <= Z_NEAR)
+            strip(x - 0.07f, x + 0.07f, 0.01f, rail, rc);
+        else
+            for (int i = 0; i < 5; i++) {
+                const float z0 = i ? Z_FAR * (0.5f + 0.1f * i) : from, z1 = Z_FAR * (0.6f + 0.1f * i);
+                if (z1 > from)
+                    flat(x - 0.07f, x + 0.07f, fmaxf(z0, from), z1, 0.01f, rail, 0, 1, with_alpha(rc, i ? fade(fmaxf(z0, from)) : 1), with_alpha(rc, i ? fade(z1) : 1));
+            }
     }
 }
 
@@ -16777,24 +16968,58 @@ static void st_face(const float q[4][3], uint32_t c0, uint32_t c1, uint32_t c2, 
 // a grey face, a raised ridge round the well, the same again thinner on the board's side - cut off on the slant at both ends into that edge, its thickness
 // seen under the near one. (It was a thin flat outline, sliced off at the foot and fading out at the top.) out, in: its outer and inner sides; w0, w1: the
 // well's, outer and inner; z0, z1: along it; far_: how far the far end's slant runs
-static void st_housing(float out, float in, float w0, float w1, float z0, float z1, float far_)
+// The rail under the meters: a bar of the housing's own metal along the board's edge, from its foot down off the screen - a light outer edge, the face, a dark
+// seam and a slate bevel onto the board, the last two on up beside the meter (Stage Tour's, four times its size). It stopped dead at the meters' feet, a thin white line
+// from there on ("o hud de baixo ... o rail claude" - the user). Not up the board past the meters: that they had, and threw out
+#define ST_BAR 0.15f                    // how far out from the board's edge
+static void st_bar(float e, float side, float foot, float top)
 {
-    const float d = in > out ? 1 : -1, step = z0 - 0.055f, near_z = z0 - 0.215f, deep = -0.21f;     // (d: toward the board)
+    static const struct { float a, b; uint8_t c0[3], c1[3]; } o_[3] = {{0.012f, 0.128f, {62, 65, 72}, {88, 91, 98}}, {0.128f, ST_BAR, {172, 176, 185}, {126, 130, 139}},
+                                                                       {ST_BAR, ST_BAR + 0.012f, {10, 11, 14}, {10, 11, 14}}};
+    const float z0 = Z_NEAR;
+    for (int k = 0; k < 3; k++) {
+        const float xa = e + side * o_[k].a, xb = e + side * o_[k].b;
+        const uint32_t ca = RGBA(o_[k].c0[0], o_[k].c0[1], o_[k].c0[2], 255), cb = RGBA(o_[k].c1[0], o_[k].c1[1], o_[k].c1[2], k == 2 ? 150 : 255);
+        const float q[4][3] = {{xa, 0, z0}, {xb, 0, z0}, {xb, 0, foot}, {xa, 0, foot}};
+        st_face(q, ca, cb, cb, ca);
+    }
+    bar_seen = G.t, bar_top = top;
+    // the seam and the bevel: beside the meter too, gone a little past its top. The bevel's lit blue with Star Power to use or on, red for a miss, as the
+    // board's old edge was
+    static const struct { float a, b; uint8_t c0[3], c1[3]; } i_[2] = {{0.012f, -0.004f, {12, 13, 16}, {12, 13, 16}}, {-0.004f, -0.060f, {66, 73, 95}, {38, 42, 55}}};
+    const float blue = G.sp_active ? 1 : G.sp >= 0.5f ? 0.45f + 0.25f * hud_beat(3) : 0, red = cfg.flashes < 2 && G.miss_flash > 0.05f ? G.miss_flash * (cfg.flashes ? 0.4f : 1) : 0;
+    for (int k = 0; k < 2; k++) {
+        const float xa = e + side * i_[k].a, xb = e + side * i_[k].b;
+        uint32_t ca = RGBA(i_[k].c0[0], i_[k].c0[1], i_[k].c0[2], 255), cb = RGBA(i_[k].c1[0], i_[k].c1[1], i_[k].c1[2], 255);
+        if (k) {
+            ca = st_mix(st_mix(ca, RGBA(110, 210, 255, 255), blue), RGBA(240, 60, 50, 255), red);
+            cb = st_mix(st_mix(cb, RGBA(40, 120, 190, 255), blue), RGBA(130, 24, 24, 255), red);
+        }
+        const float q[4][3] = {{xa, 0, z0}, {xb, 0, z0}, {xb, 0, top}, {xa, 0, top}}, f[4][3] = {{xa, 0, top}, {xb, 0, top}, {xb, 0, top + 0.5f}, {xa, 0, top + 0.5f}};
+        st_face(q, ca, cb, cb, ca);
+        st_face(f, ca, cb, cb & 0xffffffu, ca & 0xffffffu);
+    }
+}
+
+// bar: the rail's outer edge, that the foot's cut in to
+static void st_housing(float out, float in, float bar, float w0, float w1, float z0, float z1, float far_)
+{
+    const float d = in > out ? 1 : -1, step = z0 - 0.055f, near_z = z0 - 0.175f, deep = -0.21f;     // (d: toward the board)
     const uint32_t f0 = RGBA(94, 97, 105, 255), f1 = RGBA(72, 75, 83, 255);
     // Its foot, by the buttons: a short lip past the well, cut in to the board's edge, and the thick front of the block under it. (It ran on half as long again
     // as the button row, a pale spike hanging off the board with nothing under it: "if I said the hud isn't done, the hud isn't done (the bottom one)")
     // (the front's foot runs in to the board's own edge, further down it: nothing hangs under the board)
     const float under[2][4][3] = {{{out, 0, z0 + 0.5f}, {out, 0, step}, {out, deep, step}, {out, deep, z0 + 0.5f}},
-                                  {{out, 0, step}, {in, 0, near_z}, {in, 0, near_z - 0.155f}, {out, deep, step}}};
+                                  {{out, 0, step}, {bar, 0, near_z}, {bar, 0, near_z - 0.155f}, {out, deep, step}}};
     st_face(under[0], RGBA(46, 49, 60, 255), RGBA(46, 49, 60, 255), RGBA(20, 21, 27, 255), RGBA(20, 21, 27, 255));
     st_face(under[1], RGBA(66, 70, 85, 255), RGBA(50, 53, 66, 255), RGBA(22, 23, 30, 255), RGBA(28, 30, 38, 255));
-    const float foot[2][4][3] = {{{out, 0, z0}, {in, 0, z0}, {in, 0, step}, {out, 0, step}}, {{out, 0, step}, {in, 0, step}, {in, 0, near_z}, {in, 0, near_z}}};
+    const float foot[2][4][3] = {{{out, 0, z0}, {in, 0, z0}, {in, 0, step}, {out, 0, step}}, {{out, 0, step}, {in, 0, step}, {in, 0, near_z}, {bar, 0, near_z}}};
     st_face(foot[0], f0, f1, f1, f0);
     st_face(foot[1], f0, f1, f1, f1);
     const float top[4][3] = {{out, 0, z1}, {in, 0, z1}, {in, 0, z1 + far_}, {in, 0, z1 + far_}};
     st_face(top, f0, f1, f1, f1);
     // the slants' edges, lit
-    const float e = 0.016f * d, lit[2][4][3] = {{{out, 0, step}, {out + e, 0, step + 0.022f}, {in, 0, near_z + 0.026f}, {in, 0, near_z}},
+    const float e = 0.016f * d, lit[2][4][3] = {{{out, 0, step}, {out + e, 0, step + 0.022f}, {bar + e, 0, near_z + 0.024f}, {bar, 0, near_z}},
                                                 {{out, 0, z1}, {out + e, 0, z1 - 0.01f}, {in, 0, z1 + far_ - 0.05f}, {in, 0, z1 + far_}}};
     st_face(lit[0], RGBA(150, 154, 164, 255), RGBA(118, 122, 131, 255), RGBA(92, 95, 104, 255), RGBA(108, 112, 121, 255));
     st_face(lit[1], RGBA(168, 173, 184, 255), RGBA(150, 155, 166, 255), RGBA(104, 108, 118, 255), RGBA(110, 114, 124, 255));
@@ -16934,7 +17159,8 @@ static void st_rail(float side, float ztop, float zmeter, float level, bool rock
         }
         if (!flat_) {
             const float far_ = fminf(0.62f, fmaxf(0, zmeter_max - fz1));
-            st_housing(side < 0 ? fx0 - 0.012f : fx1 + 0.012f, side < 0 ? fx1 : fx0, side < 0 ? w0 : w1, side < 0 ? w1 : w0, sz0 - 0.045f, mz1 + 0.045f, far_);
+            st_housing(side < 0 ? fx0 - 0.012f : fx1 + 0.012f, side < 0 ? fx1 : fx0, e + side * ST_BAR, side < 0 ? w0 : w1, side < 0 ? w1 : w0, sz0 - 0.045f, mz1 + 0.045f, far_);
+            st_bar(e, side, sz0 - 0.045f - 0.17f, mz1 + 0.045f);
             st_wquad(w0, w1, sz0 - 0.02f, mz1 + 0.02f, RGBA(11, 12, 15, 255), RGBA(11, 12, 15, 255));
             {
                 // (the cell's own light: the crowd's teal, red when they're against you; Star Power's once there's enough of it)

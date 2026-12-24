@@ -7,29 +7,106 @@
 // (Stage Tour's own, its reviews: too easy at the start, too few modifiers, dull early effects, no drums or vocals.)
 
 enum { RP_COUNT = 18, RC_COUNT = 4, RD_COUNT = 6, RUN_SLOTS = 4, RUN_SETS = 5 };
+// Each pedal: its price, who it does anything for (1 frets, 2 drums, 4 a voice: the rest are never offered one of no use to them) and how much of what it gives
+// at each of its three levels. The numbers are here once: what the store says (pedal_say) and what a song gets (run_apply) are both made of them. (They were
+// "+30% score", "+20% score", "+70% score": numbers nobody could feel, some of them not even applied, one worse than another in every way for more stars, and
+// a level was the same ten per cent whatever it was on. "revise todos os pedais do tour" - the user)
 static const struct {
-    const char * name, * up, * down;
-    int cost;
+    const char * name;
+    int cost, who;
+    float v[3];
 } rpedal[RP_COUNT] = {
-    {"Overdrive", "+30% score", "the crowd turns 18% faster", 16},
-    {"Compressor", "misses cost half as much crowd", "-12% score", 14},
-    {"Fuzz", "Star Power fills 60% faster", "a 10% tighter timing window", 14},
-    {"Wah", "the multiplier goes one higher", "misses cost double", 18},
-    {"Delay", "every song starts with half a Star Power bar", "-10% score", 12},
-    {"Chorus", "held notes score triple", "hits win the crowd 40% slower", 12},
-    {"Tuner", "a 25% wider timing window", "-20% score", 14},
-    {"Noise Gate", "stray presses never break the streak", "-10% score", 12},
-    {"Phaser", "hits win the crowd twice as fast", "Star Power fills half as fast", 12},
-    {"Octave", "+70% score", "the multiplier tops out one lower", 18},
-    {"Reverb", "misses cost 25% less crowd", "", 20},
-    {"Big Muff", "+20% score", "", 20},
-    {"Talk Box", "Star Power fills 30% faster", "", 18},
-    {"Looper", "+1 multiplier", "the crowd turns 20% faster", 16},
-    {"Metronome", "a 15% wider timing window", "-5% score", 10},
-    {"Sustainer", "held notes score double, Star Power fills 20% faster", "", 18},
-    {"Booster", "hits win the crowd 50% faster", "-5% score", 12},
-    {"Feedback", "double score", "the crowd turns twice as fast", 22},
+    {"Overdrive", 16, 7, {1, 2, 3}},                    // Star Power's multiplier over the usual two
+    {"Compressor", 14, 7, {0.50f, 0.60f, 0.70f}},       // this much less of the crowd lost
+    {"Fuzz", 14, 3, {0.60f, 0.85f, 1.10f}},             // Star Power so much faster
+    {"Wah", 14, 1, {4, 5, 6}},                          // whammied, held notes pay so many times
+    {"Delay", 16, 7, {0.25f, 0.35f, 0.45f}},            // the echo's share
+    {"Chorus", 14, 3, {1.00f, 1.35f, 1.70f}},           // chords so much more
+    {"Tuner", 14, 3, {0.25f, 0.35f, 0.45f}},            // the window so much wider
+    {"Noise Gate", 10, 3, {-0.05f, 0, 0.05f}},          // the score that goes with it
+    {"Phaser", 14, 7, {0.60f, 0.80f, 1.00f}},           // Star Power so much longer
+    {"Octave", 18, 3, {1.00f, 1.35f, 1.70f}},           // from the fiftieth note on so much more
+    {"Reverb", 20, 7, {0, 0.15f, 0.30f}},               // besides the step: less of the crowd lost
+    {"Big Muff", 20, 7, {0.25f, 0.35f, 0.45f}},         // more score
+    {"Talk Box", 16, 7, {1000, 1400, 1800}},            // a phrase's points
+    {"Looper", 16, 3, {8, 11, 14}},                     // how many notes it plays back
+    {"Metronome", 14, 3, {0.15f, 0.20f, 0.25f}},        // the window so much wider
+    {"Sustainer", 14, 1, {0, 0.25f, 0.50f}},            // held notes so much more, besides ringing on
+    {"Booster", 16, 7, {2.0f, 2.7f, 3.4f}},             // the last quarter so much more
+    {"Feedback", 20, 3, {0.020f, 0.027f, 0.034f}},      // each Perfect in a row so much more
 };
+
+static float pedal_v(int pd, int lv)
+{
+    return rpedal[pd].v[lv < 1 ? 0 : lv > 3 ? 2 : lv - 1];
+}
+
+// what a pedal does at a level, and what it takes for it ("": nothing)
+static void pedal_say(int pd, int lv, char up[140], char down[80])
+{
+    const float v = pedal_v(pd, lv);
+    const int pc = (int)lroundf(fabsf(v) * 100);
+    down[0] = 0;
+    #define UP(...) snprintf(up, 140, __VA_ARGS__)
+    #define DOWN(...) snprintf(down, 80, __VA_ARGS__)
+    switch (pd) {
+    case PD_OVERDRIVE: UP("Star Power pays x%d instead of x2", 2 + (int)v), DOWN("it runs out 20%% sooner"); break;
+    case PD_COMPRESSOR: UP("misses cost %d%% less crowd", pc), DOWN("hits win 25%% less of it"); break;
+    case PD_FUZZ: UP("Star Power fills %d%% faster", pc), DOWN("a 10%% tighter timing window"); break;
+    case PD_WAH: UP("whammy a held note and it pays x%d", (int)v), DOWN("left alone it pays half"); break;
+    case PD_DELAY: UP("every hit echoes half a beat later: %d%% of its points again", pc), DOWN("misses cost 10%% more crowd"); break;
+    case PD_CHORUS: UP("chords pay %d%% more", pc), DOWN("single notes pay 10%% less"); break;
+    case PD_TUNER: UP("a %d%% wider timing window", pc), DOWN("-15%% score"); break;
+    case PD_GATE:
+        if (v > 0)
+            UP("stray presses never break the streak, and +%d%% score", pc);
+        else
+            UP("stray presses never break the streak");
+        if (v < 0)
+            DOWN("-%d%% score", pc);
+        break;
+    case PD_PHASER: UP("Star Power lasts %d%% longer", pc), DOWN("it fills 25%% slower"); break;
+    case PD_OCTAVE:
+        if (lv <= 1)
+            UP("from the 50th note in a row everything pays double");
+        else
+            UP("from the 50th note in a row everything pays x%.2f", 1 + v);
+        DOWN("misses cost 50%% more crowd");
+        break;
+    case PD_REVERB:
+        if (v > 0)
+            UP("a miss takes the multiplier down one step, not to x1, and costs %d%% less crowd", pc);
+        else
+            UP("a miss takes the multiplier down one step, not to x1");
+        break;
+    case PD_MUFF: UP("+%d%% score, all song", pc); break;
+    case PD_TALKBOX: UP("a finished Star Power phrase pays %d x your multiplier and lifts the crowd", (int)v), DOWN("a broken one drops it"); break;
+    case PD_LOOPER: UP("every 25 notes in a row the last %d pay again", (int)v), DOWN("misses cost 15%% more crowd"); break;
+    case PD_METRONOME: UP("a %d%% wider timing window", pc); break;
+    case PD_SUSTAINER:
+        if (v > 0)
+            UP("held notes ring on when you let go, and pay %d%% more", pc);
+        else
+            UP("held notes ring on when you let go");
+        break;
+    case PD_BOOSTER: UP("the song's last quarter pays x%.1f", 1 + v), DOWN("its first quarter pays half"); break;
+    default: UP("each Perfect in a row adds %.1f%% score, up to %d%%", v * 100, (int)lroundf(v * 5000)), DOWN("misses cost twice the crowd"); break;
+    }
+    #undef UP
+    #undef DOWN
+}
+static const char * pedal_up(int pd, int lv)
+{
+    static char up[140], down[80];
+    pedal_say(pd, lv, up, down);
+    return up;
+}
+static const char * pedal_down(int pd, int lv)
+{
+    static char up[140], down[80];
+    pedal_say(pd, lv, up, down);
+    return down;
+}
 static const struct {
     const char * name, * what;
     int cost;
@@ -50,7 +127,7 @@ static struct {
     int stars, earned, best_score;
     long score_total;           // every song's score on the run
     int pedal[RUN_SLOTS];       // -1 empty; [0] the Signature, never sold
-    int plevel[RUN_SLOTS];      // each pedal's level, 1..3 (0 read as 1): +10% score and crowd a level past the first
+    int plevel[RUN_SLOTS];      // each pedal's level, 1..3 (0 read as 1): more of what it does
     int cons[RC_COUNT];         // how many of each
     char choice[3][200];        // the three tracks offered (folders)
     int debuff[3], ndebuff;     // this song's
@@ -218,6 +295,13 @@ static int run_price(int base)
     return base * (100 + run.set * 15) / 100;
 }
 
+// a pedal that does something for who the run's played as
+static bool pedal_fits(int pd)
+{
+    const int who = run.arcade ? 1 : run.part == PART_DRUMS ? 2 : run.part == PART_VOCALS ? 4 : 1;
+    return (rpedal[pd].who & who) != 0;
+}
+
 static bool run_owns(int pd)
 {
     for (int k = 0; k < RUN_SLOTS; k++)
@@ -300,17 +384,12 @@ static void run_goal_text(int k, char * t, size_t n)
 static void run_restock(void)
 {
     for (int k = 0; k < 3; k++) {
-        int pd, tries = 0;
-        do
-            pd = (int)(run_rand() % RP_COUNT);
-        while ((run_owns(pd) || (k > 0 && pd == run.offer[0]) || (k > 1 && pd == run.offer[1])) && ++tries < 50);
-        if (run_owns(pd) || (k > 0 && pd == run.offer[0]) || (k > 1 && pd == run.offer[1])) {
-            pd = -1;
-            for (int q = 0; q < RP_COUNT && pd < 0; q++)
-                if (!run_owns(q) && (k == 0 || q != run.offer[0]) && (k < 2 || q != run.offer[1]))
-                    pd = q;
-        }
-        run.offer[k] = pd >= 0 ? pd : (int)(run_rand() % RP_COUNT);
+        // (one of those that are of use to them, not on the board, not beside it on the shelf already)
+        int can[RP_COUNT], n = 0;
+        for (int q = 0; q < RP_COUNT; q++)
+            if (pedal_fits(q) && !run_owns(q) && (k < 1 || q != run.offer[0]) && (k < 2 || q != run.offer[1]))
+                can[n++] = q;
+        run.offer[k] = n ? can[run_rand() % (uint32_t)n] : -1;
     }
     run.offer_cons = (int)(run_rand() % RC_COUNT);
 }
@@ -327,36 +406,35 @@ static void run_before_save(Config * c)
 // the pedals on the song about to be played, the Tour Size's crowd and the debuffs' settings
 static void run_apply(void)
 {
-    GameMods m = {1, 1, 1, 1, 1, 0, false, 0, 1, 1};
+    GameMods m = {1, 1, 1, 1, 1, 0, false, 0, 1, 1, 1};
     static const float drain[4] = {1.0f, 1.15f, 1.3f, 1.5f};
     m.rock_loss_k = drain[run.size];
-    for (int k = 0; k < RUN_SLOTS; k++)
-        switch (run.pedal[k]) {
-        case 0: m.score_k *= 1.3f, m.rock_loss_k *= 1.18f; break;     // (these numbers are the ones the store says)
-        case 1: m.rock_loss_k *= 0.5f, m.score_k *= 0.88f; break;
-        case 2: m.sp_gain_k *= 1.6f, m.window_k *= 0.9f; break;
-        case 3: m.mult_bonus += 1, m.rock_loss_k *= 2; break;
-        case 4: m.sp_start = m.sp_start > 0.5f ? m.sp_start : 0.5f, m.score_k *= 0.9f; break;
-        case 5: m.sus_k *= 3, m.rock_gain_k *= 0.6f; break;
-        case 6: m.window_k *= 1.25f, m.score_k *= 0.8f; break;
-        case 7: m.overhit_safe = true, m.score_k *= 0.9f; break;
-        case 8: m.rock_gain_k *= 2, m.sp_gain_k *= 0.5f; break;
-        case 9: m.score_k *= 1.7f, m.mult_bonus -= 1; break;
-        case 10: m.rock_loss_k *= 0.75f; break;
-        case 11: m.score_k *= 1.2f; break;
-        case 12: m.sp_gain_k *= 1.3f; break;
-        case 13: m.mult_bonus += 1, m.rock_loss_k *= 1.2f; break;
-        case 14: m.window_k *= 1.15f, m.score_k *= 0.95f; break;
-        case 15: m.sus_k *= 2, m.sp_gain_k *= 1.2f; break;
-        case 16: m.rock_gain_k *= 1.5f, m.score_k *= 0.95f; break;
-        case 17: m.score_k *= 2, m.rock_loss_k *= 2; break;
-        default: break;
+    for (int k = 0; k < RUN_SLOTS; k++) {
+        const int pd = run.pedal[k];
+        if (pd < 0 || pd >= RP_COUNT)
+            continue;
+        const float v = pedal_v(pd, run.plevel[k]);
+        switch (pd) {                   // (what pedal_say says)
+        case PD_OVERDRIVE: m.sp_more += v, m.sp_drain *= 1.2f; break;
+        case PD_COMPRESSOR: m.rock_loss_k *= 1 - v, m.rock_gain_k *= 0.75f; break;
+        case PD_FUZZ: m.sp_gain_k *= 1 + v, m.window_k *= 0.9f; break;
+        case PD_WAH: m.wah = v; break;
+        case PD_DELAY: m.echo = v, m.rock_loss_k *= 1.1f; break;
+        case PD_CHORUS: m.chord = v, m.lone = 0.1f; break;
+        case PD_TUNER: m.window_k *= 1 + v, m.score_k *= 0.85f; break;
+        case PD_GATE: m.overhit_safe = true, m.score_k *= 1 + v; break;
+        case PD_PHASER: m.sp_drain /= 1 + v, m.sp_gain_k *= 0.75f; break;
+        case PD_OCTAVE: m.octave = v, m.rock_loss_k *= 1.5f; break;
+        case PD_REVERB: m.soft_miss = true, m.rock_loss_k *= 1 - v; break;
+        case PD_MUFF: m.score_k *= 1 + v; break;
+        case PD_TALKBOX: m.phrase_pay = v; break;
+        case PD_LOOPER: m.loop = (int)v, m.rock_loss_k *= 1.15f; break;
+        case PD_METRONOME: m.window_k *= 1 + v; break;
+        case PD_SUSTAINER: m.ring_on = true, m.sus_k *= 1 + v; break;
+        case PD_BOOSTER: m.finale = v; break;
+        case PD_FEEDBACK: m.feedback = v, m.rock_loss_k *= 2; break;
         }
-    for (int k = 0; k < RUN_SLOTS; k++)
-        if (run.pedal[k] >= 0 && run.plevel[k] > 1) {
-            float up = 1 + 0.1f * (run.plevel[k] - 1);
-            m.score_k *= up, m.rock_gain_k *= up;
-        }
+    }
     if (run.hype)
         m.sp_start = 1;
     for (int k = 0; k < run.ndebuff; k++)
@@ -486,7 +564,10 @@ static void run_after(const Result * r)
         return;
     }
     // Stage Tour's sums: the performance (two a star), five a goal met
+    // (and past the gold one a star for each quarter more: a board that makes points is worth something to somebody who has five stars anyway)
     int perf = r->failed ? 0 : (r->stars > 5 ? 5 : r->stars) * 2 + (r->stars >= 6 ? 2 : 0);
+    if (!r->failed && r->worth > 1.4f)
+        perf += r->worth > 2.65f ? 6 : (int)((r->worth - 1.15f) / 0.25f);
     int goals = r->failed ? 0 : __builtin_popcount(met_mask & 7);
     int boss = r->failed ? 0 : run.ndebuff * 2;          // (each debuff survived: two stars)
     run.stars += perf + goals * 5 + boss;
@@ -523,7 +604,7 @@ static void run_after(const Result * r)
         int tries = 0;
         do
             run.reward_pedal = (int)(run_rand() % RP_COUNT);
-        while (run_owns(run.reward_pedal) && ++tries < 40);
+        while ((run_owns(run.reward_pedal) || !pedal_fits(run.reward_pedal)) && ++tries < 200);
         run.view = 5;
     }
     run.res_next_view = run.view;
@@ -946,7 +1027,7 @@ static void st_inventory(float x, float y, float w)
         char nm[64];
         snprintf(nm, sizeof(nm), "%s%s", tup(rpedal[pd].name), run.plevel[k] >= 3 ? "  III" : run.plevel[k] == 2 ? "  II" : "");
         font_draw_fit(res.ui, nm, x + 66, py + 2, 17, w - 80, k == 0 ? RGBA(255, 215, 120, 255) : ST_ROW, ALIGN_LEFT);
-        font_draw_fit(res.ui, k == 0 ? "Signature" : rpedal[pd].up, x + 66, py + 22, 12, w - 80, ST_DIM, ALIGN_LEFT);
+        font_draw_fit(res.ui, pedal_up(pd, run.plevel[k]), x + 66, py + 22, 12, w - 80, ST_DIM, ALIGN_LEFT);
     }
     // the consumables held: their tiles in a row, how many on each
     float cy = y + 40 + RUN_SLOTS * 48 + 10, cx = x + 30;
@@ -1020,7 +1101,7 @@ static void rogue_screen(void)
                     int pd;
                     do
                         pd = (int)(run_rand() % RP_COUNT);
-                    while ((k > 0 && pd == run.sig[0]) || (k > 1 && pd == run.sig[1]));
+                    while (!pedal_fits(pd) || (k > 0 && pd == run.sig[0]) || (k > 1 && pd == run.sig[1]));
                     run.sig[k] = pd;
                 }
                 run.view = 4, run.row = 0;
@@ -1118,7 +1199,8 @@ static void rogue_screen(void)
                 int pd = run.sig[run.row % 3];
                 run_badge(cx, y + 90, 56, pd);
                 font_draw(ST_FONT, tup(rpedal[pd].name), cx, y + 168, 26, WHITE, ALIGN_CENTER);
-                snprintf(t, sizeof(t), "%s%s%s", rpedal[pd].up, rpedal[pd].down[0] ? ", but " : "", rpedal[pd].down);
+                snprintf(t, sizeof(t), "%s%s%s", pedal_up(pd, 1), pedal_down(pd, 1)[0] ? ", but " : "", pedal_down(pd, 1));
+                t[0] = (char)toupper((unsigned char)t[0]);
                 st_wrap(t, cx, y + 206, 17, PW - 560, WHITE);
                 font_draw(res.ui, "Kept the whole tour, never sold", cx, y + 270, 15, RGBA(255, 210, 120, 255), ALIGN_CENTER);
             } else {
@@ -1382,8 +1464,8 @@ static void rogue_screen(void)
             const char * what = run.row == 0 ? NULL : run.row == 1 ? "Stars to spend in the store" : rcons[0].what;
             if (run.row == 0) {
                 run_badge(cx, PY + 170, 56, run.reward_pedal);
-                snprintf(t, sizeof(t), "%s%s%s", rpedal[run.reward_pedal].up, rpedal[run.reward_pedal].down[0] ? ", but " : "",
-                         rpedal[run.reward_pedal].down);
+                snprintf(t, sizeof(t), "%s%s%s", pedal_up(run.reward_pedal, 1), pedal_down(run.reward_pedal, 1)[0] ? ", but " : "", pedal_down(run.reward_pedal, 1));
+                t[0] = (char)toupper((unsigned char)t[0]);
                 st_wrap(t, cx, PY + 260, 17, PW - 620, WHITE);
             } else {
                 if (run.row == 1)
@@ -1553,7 +1635,7 @@ static void rogue_screen(void)
             if (run.row < 3 && run.offer[run.row] >= 0) {
                 int pd = run.offer[run.row];
                 run_badge(cx, PY + 170, 48, pd);
-                name = rpedal[pd].name, good = rpedal[pd].up, bad = rpedal[pd].down[0] ? rpedal[pd].down : NULL;
+                name = rpedal[pd].name, good = pedal_up(pd, 1), bad = pedal_down(pd, 1)[0] ? pedal_down(pd, 1) : NULL;
                 kind = "PEDAL  -  STAYS ON YOUR BOARD ALL TOUR";
             } else if (run.row == 3 && run.offer_cons >= 0) {
                 run_cons_badge(cx, PY + 170, 48, run.offer_cons);
@@ -1568,8 +1650,8 @@ static void rogue_screen(void)
                 run_badge(cx, PY + 170, 48, run.pedal[up_slot]);
                 snprintf(nb, sizeof(nb), "%s  %s > %s", rpedal[run.pedal[up_slot]].name, roman[lv], roman[lv + 1]);
                 name = nb, kind = "UPGRADE A PEDAL YOU HAVE";
-                snprintf(gb, sizeof(gb), "+10%% score and +10%% crowd won on every song, on top of what it does");
-                good = gb;
+                good = pedal_up(run.pedal[up_slot], lv + 1);
+                bad = pedal_down(run.pedal[up_slot], lv + 1)[0] ? pedal_down(run.pedal[up_slot], lv + 1) : NULL;
                 note = "Your lowest pedal is upgraded first; level III is the top";
             } else if (run.row == 5) {
                 name = "All maxed", kind = "UPGRADE", note = "Every pedal you have is at level III";
