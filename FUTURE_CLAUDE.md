@@ -3412,13 +3412,18 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
       (found by its streak counter); the kit's same.sh films ours at the same sixteen moments, air.py counts the coloured light in both.
       In the same batch: "oh and aniimations when idle and end of songs pretty fuckd", "and make sure animations dont fuck on arcade" (everyone plays their OWN part of the chart in Arcade: member_me
       follows whose notes they are, band_part never G.part there), "top left hud is still ugly as heel" (they play at 2560x1600 with Graphics at 50%: the highway and the HUD were drawn half size too).
+      "O hud claude o hud de baixo ... o rail claude" (2026-12-24, after "if I said the hood isn't done, the hood isn't done (the bottom one)", which I took for the meters' feet and the rating): THE BOTTOM HUD
+      IS THE RAIL. st_bar: a metal bar from the meters' feet down off the screen. What they threw out before (2026-12, "you brought back the shit rails") was a rail UP the board, past the meters: still out.
 - [ ] 17. THEN RELEASE, "oh and when you finish get everythin in the sd2vita" (2026-12-23: the card they plug in here, /run/media/<user>/VITASD - they asked, so writing the game to it is fine now), then
       "singer animation after before the new picture mode" (2026-12-23).
 - [ ] 18. THEN "after you do and release all, bring back the og picture mode but better and yea arcade mode whoooohooo" (2026-12-23): the first look of the game - the venue a picture, the
       band drawn on it (cfg.band_pictures, cfg.backdrop, res_venue_shot, res_band_sheet are what's left of it) - as a choice again, and better than it was.
-- [ ] 20. (goes first, with 16) "remove esses modo novo que se fez , eles sao uma merda" (2026-12-24, after I had listed the ten online modes): the seven party modes go, Versus, Battle and Co-op stay.
+- [x] 20. (goes first, with 16) "remove esses modo novo que se fez , eles sao uma merda" (2026-12-24, after I had listed the ten online modes): the seven party modes go, Versus, Battle and Co-op stay.
       NEVER bring them back. "arruma as highway que fica esticadaca no online", "a do outro player trava as vezes", "melhore a sincronizacao dos dois players".
-- [ ] 21. "revise todos os pedais do tour e faz mais coisa tbm dps" (2026-12-24): every pedal of the Tour looked at: does it do what it says, is it worth picking.
+- [x] 21. "revise todos os pedais do tour e faz mais coisa tbm dps" (2026-12-24): every pedal of the Tour looked at: does it do what it says, is it worth picking.
+      How it's done (2026-12-24): party.inc has three modes, MT_CAPS says 3 (4 was "knows the party modes"). net_tick: the other's highway goes by this song (G.ahead in draw_now), what they did by
+      theirs (G.known, note_z). p2p_set_busy: no calling round the network in a song. RFrame.seq numbers the frames. Two copies on a poor line: the kit's net2.sh / net2.py (GHV_P2P_BAD, GHV_NETLOG).
+      Pedals: rogue.inc rpedal/pedal_v/pedal_say/run_apply + game.c pedals_/board_*; measured one by one with the kit's pedals.sh (GHV_PEDALS="id:level").
 - [ ] 19. "also does the ggaame have online arcade and tour?" (2026-12-23): it hasn't (both are for one player at one device). Told them so and that both are coming after the release.
 - WORLD TOUR'S LIGHT (items 8 and 10), done 2026-12-23. What was wrong: the painted light of a venue was always on in full, whatever the show's lamps did.
       - lightshow.c: Light.of (light_groups.inc: LS_ROOM, LS_BAND, LS_DRUMMER.., LS_CROWD, LS_THING, by the name's checksum; tools/light_groups.py makes it from a dump of the zones'

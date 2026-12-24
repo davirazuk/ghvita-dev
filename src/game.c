@@ -14397,7 +14397,7 @@ static void draw_rails(void)
     }
     // (where Stage Tour's bar is - from the screen's foot to its meters' tops - that's the board's edge: the old line under it showed through as a white
     // stripe. Its colours go on the bar's bevel: st_bar)
-    const float from = G.t - bar_seen < 0.2 && G.t >= bar_seen && !G.vocal ? bar_top : Z_NEAR;
+    const float from = plat_now_us() / 1e6 - bar_seen < 0.2 && !G.vocal ? bar_top : Z_NEAR;        // (by the clock: several players' songs aren't at one moment)
     for (int side = -1; side <= 1; side += 2) {
         float x = side * (HALF_W - 0.03f);
         if (from <= Z_NEAR)
@@ -16944,7 +16944,7 @@ static void st_wquad(float x0, float x1, float z0, float z1, uint32_t c_near, ui
 // camera: a gunmetal frame from under the keys up to `ztop` (it holds the meter, nothing more: above it the board runs
 // on bare), a light lip outside, the meter set in it as thin bars lit to `level` (the crowd's colours, or Stage Power's
 // teal), an empty dark slot at its foot
-#define ST_RAIL_W 0.42f
+#define ST_RAIL_W 0.37f
 // a corner of the meters' housing, y over the board (under it: its thickness)
 static void st_pt3(float x, float y, float z, float p[3])
 {
@@ -16983,7 +16983,7 @@ static void st_bar(float e, float side, float foot, float top)
         const float q[4][3] = {{xa, 0, z0}, {xb, 0, z0}, {xb, 0, foot}, {xa, 0, foot}};
         st_face(q, ca, cb, cb, ca);
     }
-    bar_seen = G.t, bar_top = top;
+    bar_seen = plat_now_us() / 1e6, bar_top = top;
     // the seam and the bevel: beside the meter too, gone a little past its top. The bevel's lit blue with Star Power to use or on, red for a miss, as the
     // board's old edge was
     static const struct { float a, b; uint8_t c0[3], c1[3]; } i_[2] = {{0.012f, -0.004f, {12, 13, 16}, {12, 13, 16}}, {-0.004f, -0.060f, {66, 73, 95}, {38, 42, 55}}};
@@ -17122,7 +17122,7 @@ static void st_rail(float side, float ztop, float zmeter, float level, bool rock
     }
     #undef RAIL_STRIP
     // the well: across the middle of the frame
-    float w0 = lo + ST_RAIL_W * (side < 0 ? 0.2f : 0.1f), w1 = hi - ST_RAIL_W * (side < 0 ? 0.1f : 0.2f), rim = 0.016f;   // (nearer the board)
+    float w0 = lo + ST_RAIL_W * (side < 0 ? 0.24f : 0.13f), w1 = hi - ST_RAIL_W * (side < 0 ? 0.13f : 0.24f), rim = 0.016f;   // (nearer the board)
     // (the mark's cell short, as Stage Tour's: half a metre of black under the lamps, a quarter now, and the lamps come down to it)
     const float mz0 = 0.275f, mz1 = zmeter, sz0 = 0.0f, sz1 = 0.245f, zmeter_max = ztop;
     bool solid = false;                 // (in its housing)
@@ -17600,13 +17600,18 @@ static void st_icon(float ix, float iy, float u, int icon)
 // the board's edge is at its top, and lean: how much further left at each unit down
 static void st_plate(float l, float top, float ph, float ex, float lean, int icon, long v, int places)
 {
-    const float bot = top + ph, th = ph * 0.33f, r = ph * 0.17f, sl = ph * 0.03f, off = 1.6f, hook = 3.4f;
+    const float bot = top + ph, th = ph * 0.33f, r = ph * 0.17f, sl = ph * 0.03f, off = 1.6f, hook = 1.4f;        // (the tab ends on the board's edge: over it, it covered the notes)
     #define X_AT(Y) (ex - ((Y) - top) * lean - off)
     const float xt = X_AT(top) + hook;
     const float v_[6][2] = {{l, top}, {xt, top}, {xt - th * lean * 0.4f, top + th}, {X_AT(top + th), top + th + 0.4f}, {X_AT(bot), bot}, {l + sl, bot}}, rr[6] = {r, r * 1.1f, 0.6f, 1.6f, r * 1.2f, r};
     float p[ST_PATH][2], q[ST_PATH][2];
     const int n = st_path(v_, rr, 6, p);
-    st_steel(p, n, ph);
+    {
+        // (its shadow is the body's: round the tab's inner corner it folded over itself in black scratches)
+        const float b_[4][2] = {{l, top}, {X_AT(top), top}, {X_AT(bot), bot}, {l + sl, bot}}, br_[4] = {r, r, r * 1.2f, r};
+        const int k = st_path(b_, br_, 4, q);
+        st_steel(q, k, ph);
+    }
     // the face, its slanted end without the tab; then the tab, the frame's own steel
     const float xs = X_AT(top) - ph * 0.12f;
     const float body[4][2] = {{l, top}, {xs, top}, {X_AT(bot), bot}, {l + sl, bot}}, bnr[4] = {r, 0, r * 1.2f, r};
@@ -17685,12 +17690,12 @@ static void st_dial_face(float cx, float cy, float r, int m)
     st_arc_lit(cx, cy, 0, r * 0.60f, 0, 6.2832f, RGBA(30, 30, 31, 255), RGBA(47, 47, 48, 255));
     char t[8];
     snprintf(t, sizeof(t), "%d", m);
-    const float dh = r * 0.80f, dw = r * 0.40f, xw = r * 0.12f, gap = r * 0.085f, tot = (float)strlen(t) * (dw + gap) + 2 * xw;
+    const float k_ = m >= 10 ? 0.74f : 1, dh = r * 0.80f * k_, dw = r * 0.40f * k_, xw = r * 0.12f * k_, gap = r * 0.085f * k_, tot = (float)strlen(t) * (dw + gap) + 2 * xw;
     float x0 = cx - tot / 2;
     for (int c = 0; t[c]; c++, x0 += dw + gap)
         st_digit(x0, cy - dh / 2, dw, dh, t[c] - '0', digit_c);
     // the x: four strokes, wide at the corners and thin in the middle
-    const float mx = x0 + xw, yh = r * 0.19f, g = r * 0.014f;
+    const float mx = x0 + xw, yh = r * 0.19f * k_, g = r * 0.014f;
     for (int k = 0; k < 4; k++) {
         const float sx_ = k & 1 ? 1 : -1, sy_ = k & 2 ? 1 : -1;
         const float q[4][2] = {{mx + sx_ * xw, cy + sy_ * yh}, {mx + sx_ * g, cy + sy_ * yh * 0.34f}, {mx + sx_ * g, cy + sy_ * g}, {mx + sx_ * xw * 0.96f, cy + sy_ * yh * 0.4f}};
@@ -17756,7 +17761,7 @@ static void draw_hud_st(void)
     const float pk = st_size();
     // (their heights as the board's perspective has them: the nearer one's the taller)
     const float ph[2] = {SCREEN_H * 0.0425f * pk, SCREEN_H * 0.0480f * pk}, pw0[2] = {SCREEN_W * 0.150f * pk, SCREEN_W * 0.130f * pk}, pgap = SCREEN_H * 0.0042f * pk;
-    float ymt = SCREEN_H * (duo.on && duo.players > 2 ? 0.58f : 0.65f);       // (three or four: seen from higher up, longer)
+    float ymt = SCREEN_H * (duo.on && duo.players > 2 ? 0.58f : 0.639f);       // (three or four: seen from higher up, longer)
     if (ymt > oy0 - ph[0] * 3)
         ymt = oy0 - ph[0] * 3;              // (a strikeline set high: the meter keeps some length)
     // the meters' top: just under the streak plate, as the footage has Stage Power's
@@ -17787,14 +17792,15 @@ static void draw_hud_st(void)
     hud_events();
     // the dial: clear under the plates, beside the meter, on a stub off its frame
     const int m = multiplier();
-    float r = SCREEN_W * 0.0255f * pk, bez = r * 1.235f, cy = ymt + bez * 1.0f;
+    float r = SCREEN_W * 0.0247f * pk, bez = r * 1.185f, cy = ymt + bez * 1.03f;
     if (cy > oy0 - r)
         cy = oy0 - r * 1.2f;
-    float cx = EDGE_X(cy + bez * 0.62f) - bez * 1.0f - 1.5f * pk;     // (beside the rail: its edge leans out lower down, the dial lay over the meter)
+    // (tucked in against the meter, its left inside the plates' - measured on Stage Tour's: it stood off on its own, out past them)
+    float cx = EDGE_X(cy) - bez - 7.5f * pk;
     if (duo.on && cx - bez < edge) {
         const float room = cx + bez - edge;     // (the first of four, at the screen's edge: as big as fits)
         bez = room / 2;
-        r = bez / 1.235f;
+        r = bez / 1.185f;
         cx = edge + bez;
     }
     {

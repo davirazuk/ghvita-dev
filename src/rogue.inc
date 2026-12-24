@@ -65,7 +65,8 @@ static void pedal_say(int pd, int lv, char up[140], char down[80])
         if (v < 0)
             DOWN("-%d%% score", pc);
         break;
-    case PD_PHASER: UP("Star Power lasts %d%% longer", pc), DOWN("it fills 25%% slower"); break;
+    // (it filled a quarter slower: in a song of two phrases it never came to the half it takes, and the pedal cost a fifth of the score)
+    case PD_PHASER: UP("Star Power lasts %d%% longer", pc), DOWN("misses cost 15%% more crowd"); break;
     case PD_OCTAVE:
         if (lv <= 1)
             UP("from the 50th note in a row everything pays double");
@@ -423,7 +424,7 @@ static void run_apply(void)
         case PD_CHORUS: m.chord = v, m.lone = 0.1f; break;
         case PD_TUNER: m.window_k *= 1 + v, m.score_k *= 0.85f; break;
         case PD_GATE: m.overhit_safe = true, m.score_k *= 1 + v; break;
-        case PD_PHASER: m.sp_drain /= 1 + v, m.sp_gain_k *= 0.75f; break;
+        case PD_PHASER: m.sp_drain /= 1 + v, m.rock_loss_k *= 1.15f; break;
         case PD_OCTAVE: m.octave = v, m.rock_loss_k *= 1.5f; break;
         case PD_REVERB: m.soft_miss = true, m.rock_loss_k *= 1 - v; break;
         case PD_MUFF: m.score_k *= 1 + v; break;
@@ -454,6 +455,23 @@ static void run_apply(void)
         default: cfg.hard_rock = true; break;     // (a saved run's old Sudden Death: Hard Rock instead)
         }
 }
+
+#ifndef __vita__
+// tests (GHV_PEDALS="9:1 3:2": a pedal and its level): the next song with these on the board
+static void run_test_board(const char * s, int part)
+{
+    int n = 0, pd, lv, at = 0;
+    for (int k = 0; k < RUN_SLOTS; k++)
+        run.pedal[k] = -1, run.plevel[k] = 0;
+    for (int got; n < RUN_SLOTS && sscanf(s, "%d:%d%n", &pd, &lv, &got) == 2; s += got, n++)
+        if (pd >= 0 && pd < RP_COUNT) {
+            run.pedal[at] = pd, run.plevel[at++] = lv;
+            plat_log("pedal: %s %d: %s%s%s", rpedal[pd].name, lv, pedal_up(pd, lv), pedal_down(pd, lv)[0] ? "; but " : "", pedal_down(pd, lv));
+        }
+    run.part = part;
+    run_apply();
+}
+#endif
 
 // after the song (or leaving it): the player's own settings back, no pedals on what comes next
 static void run_unapply(void)

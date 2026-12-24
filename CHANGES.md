@@ -2,6 +2,37 @@
 
 Every change to the standalone game and to the port workspace is listed here, newest first.
 
+## 2026-12-24 — A HUD of steel; online that keeps up; how a song ends
+- Stage Tour's HUD built as its own is (its recordings at 2560x1600, four times their size): the score and the streak on plates of matte steel in a thin edge lit from above, cut along the
+  board and gripping it with a tab; upright digits with a point at the thousands, their unlit strokes pressed into the plate (they were lighter than it, a row of grey 8s); the dial a black
+  cylinder clear under them, ten segments, one a note; the meters in a solid housing with a short foot, their marks in small lit cells; and under them the rail, a bar of the same metal
+  down to the screen's foot, its bevel blue with Star Power, red for a miss. The hit rating is a small word without a box. Tests: GHV_FLATMETER=1.
+- Options > Graphics > Resolution at 3/4 or Half is the stage's: the highway, the notes and the HUD are drawn over it at the window's own size, and so are the menus, where the graphics
+  card's own clock says it has the time (0.16 ms a frame at 2560x1600 on the card this was made on). All of it was drawn small and stretched. Tests: GHV_NOSHARP=1, GHV_SHARP=1.
+- Online, another device's highway scrolls on this device's song, level with this one's. It went by what had come in of theirs, a moment behind: it stood still when a frame was late, went
+  back and jumped on. What they play shows as soon as it's here; a note that gets to their line first waits on its button for the word of it.
+- A host with room for more went on calling the 254 addresses of its network all through a song. The unanswered ones filled its socket, and for a second and a half in every four its own
+  playing didn't get out. Nobody's looked for during a song now, and the socket has more room.
+- Frames are numbered, so a lost one is waited for (0.3 s at most) instead of played round, which showed hits as misses; 60 a second go and whatever changes, a quarter of what a PC at 240
+  sent. The song's start follows the other clock as it's known better, 3 ms a second at most, and differences over 8 ms are closed. Tests: GHV_P2P_BAD="delay jitter loss", GHV_NETLOG=1.
+- Two, three and four highways in their true proportions. They were pulled a third taller, notes and all. Two are bigger instead; three and four are seen from a little higher up.
+- Face-Off, Pro Face-Off, Streakers, Perfectionist, Do or Die, Elimination and Momentum are gone, on one device and online. With somebody on the last version a room has the three that stay.
+- The end of a song is played: World Tour's own endings (gsb_finish, gs_endstrum, the singer's wave) on the last chord, timed as its songs have them, in any song; the drummer does what its
+  drummers did after the last hit of six songs it filmed whole. The jets, the flash and the venue's win shots come with the chord, not when it's stopped ringing (up to seven seconds later).
+- A part silent for three and a half seconds or more: they stand and look about (a third performance, the stillest World Tour has for them), the drummer sits it out as The Kill's does. No
+  solo, kick or jam is planned over a silence. They banged their heads and kicked to nothing, and the drummer nodded two beats over and over. Tests: GHV_NOREST=1, GHV_NOENDING=1, GHV_ENDING=n.
+- In Arcade everybody on the stage plays their own part. The guitarist played the whole mix: the drummer's strokes and the singer's words too. Star Power's lightning leaves whoever has the notes.
+- Haze along the strongest beams, in the lamps' colours, thickest where they cross (PC, Android). It and the glow's spread are worked out in a small picture: the glow was laid over the screen
+  thirteen times, now once. The stage costs the card less than before with the haze in it (the ballpark 2.8 ms, it was 3.6).
+- The people of World Tour's crowds slide from one of their eight pictures to the next, arms and all (tools/crowd_moves.py), and a change of mood goes round them over two beats.
+- The drummer's foot is on the pedal and the pedal's beater swings with every kick.
+- Tour: the eighteen pedals made over (src/rogue.inc). One table has their numbers for the store's words and for the song. Overdrive's Star Power pays x3, the Wah pays whammied notes four
+  times, the Delay echoes a quarter of every hit half a beat later, the Looper plays the last eight notes back every 25 in a row, the Reverb takes a miss's multiplier down one step, the
+  Booster triples the last quarter, the Feedback adds 2% for each Perfect in a row, and so on. They reach held notes and a singer's phrases, which they never did. A level makes the pedal's
+  own effect stronger (it was ten per cent of score whatever it was). Only those of use to the instrument are offered. On the board across the screen each lights up as it works, with the points
+  it's just made. A score past the gold star's is worth up to six stars more. Tests: GHV_PEDALS="id:level ..".
+- A camera shot that was never given a length divided nothing by nothing and lost the lens, which could take the game down.
+
 ## 2026-12-23 — Hand close-ups that stay on the guitar
 - The lens of a hand's close-up rides on the instrument (band3d_guitar: a point by the pickups, the nut, the way it faces), glides along the neck to where the hand is, and turns with
   whoever's playing. It chased the hand itself, three frames behind: the guitar slid through the picture by most of its height every second (now 0.37 of it, was 0.90; one frame in ten

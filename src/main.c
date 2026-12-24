@@ -7664,6 +7664,10 @@ static void finish_song(int how)
         run_after(&result);             // stars, the goal, the store (or the run's end)
         rogue_back = true;
     }
+#ifndef __vita__
+    if (getenv("GHV_PEDALS"))
+        plat_log("worth: %.3f of the chart's own, perfects %d", result.worth, result.perfects);
+#endif
     plat_log("result: %s, score %d, %d stars, %d/%d notes, best streak %d, %d/%d phrases, %d overhits%s; hits %+d ms "
              "on average, spread %d", how == GAME_DONE ? "done" : "failed", result.score, result.stars,
              result.notes_hit, result.notes_total, result.best_streak, result.sp_hit, result.sp_total, result.overhits,
@@ -11534,7 +11538,14 @@ static void news_screen(void)
         go(S_TITLE);
 #endif
     static const char * const lines[] = {
-        "The menus come alive: your last show is behind them, lights swinging, and the main menu shows your band, your newest songs and all ten ways to play together.",
+        "The HUD is made over in steel: a solid rail down both sides, sharp digits, a cleaner multiplier. With Resolution at Half, the notes and the HUD keep your screen's full size.",
+        "ONLINE: the other player's highway moves with yours and never freezes, the two songs stay together, and nobody's highway is stretched any more.",
+        "Songs end like a show: the band finishes on the last chord, the jets go off with it, and the singer waves goodbye.",
+        "Nobody plays to silence: while their part rests the band stands and looks around, and the drummer sits it out.",
+        "TOUR: all eighteen pedals made over. Each does something of its own, lights up as it does it, and grows stronger with its level.",
+        "The seven party modes are gone. Versus, Battle and Co-op stay, online and on one device.",
+        "Light hangs in the air along the beams, the crowd moves smoothly, and the drummer's foot works the pedal.",
+        "The menus come alive: your last show is behind them, lights swinging, and the main menu shows your band and your newest songs.",
         "The HUD answers back: the dial flares as your multiplier goes up, the crowd's meter beats red when you're losing them, and Star Power shines when it's ready.",
         "Arcade makes more sense: what sounds the same is on the same key, drums keep their side, and riffs come back the way you learnt them.",
         "The stages are lit like World Tour's: every lamp of the show lights the walls, the floor and the band from where it hangs, and the rest is dark.",
@@ -11544,7 +11555,6 @@ static void news_screen(void)
         "Options say what they mean: one Frame rate, one Camera, one Band on stage, in plain words. The stage keeps up with your frame rate by itself.",
         "Arms bend like arms: elbows stay out of the body, shoulders stay on it, and the mic stays in the singer's hand.",
         "Two to four players on one device: each controller is its own player, the keyboard too. Two controllers used to be both player 2.",
-        "Seven new ways to play each other, online and on one device: Face-Off, Pro Face-Off, Streakers, Perfectionist, Do or Die, Elimination and Momentum.",
         "ONLINE finds the devices on your Wi-Fi even with a firewall on: a PC with one saw nobody, and nobody could join it.",
         "The timing window is Guitar Hero 3's now. Options > Timing window has the others.",
         "The singer, the guitarist and the bassist really perform: World Tour's full captures instead of a two-second loop, nodding exactly on your song's beat.",
@@ -13490,8 +13500,10 @@ int main(void)
             sel_part = part, sel_diff = diff;
             read_sections(s);
             go(S_PRACTICE);
-        } else if (s && game_start(s, part, diff)) {
+        } else if (s && (getenv("GHV_PEDALS") ? run_test_board(getenv("GHV_PEDALS"), part) : (void)0, game_start(s, part, diff))) {
             game_set_autoplay(autoplay);
+            if (getenv("GHV_PEDALS"))
+                game_set_run_items(run.pedal, RUN_SLOTS, NULL, NULL, 0);
             int dp, dd, dm;
             if (getenv("GHV_DUO") && sscanf(getenv("GHV_DUO"), "%d %d %d", &dp, &dd, &dm) == 3) {
                 plat_seats_open(true);      // tests: a second player on this device (part, difficulty, mode)
