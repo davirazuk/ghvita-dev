@@ -152,6 +152,8 @@ struct Band3D {
     double fl_up;
     bool fl_have[2];
     float box[2][6];            // each posing's bounds (lowest and highest x y z, a hand's width over)
+    float joint[2][20][3];      // and its joints (pose_joints: J_*), those of them it has
+    uint8_t joint_ok[2];
     float foot[2][3];           // each posing's feet: the middle of its lowest vertices, and how low (the shadow's place)
     float shadow[3];            // smoothed shadow centre (the raw foot point can pop between buffers/frames)
     double shadow_t;
@@ -4472,6 +4474,51 @@ static void feet_plant(Band3D * m, float (*M)[12], double stamp, bool stand)
 
 static bool far_only;                   // every member drawn as their far body (the Vita running long: band3d_quality)
 
+// Where a pose has their joints, for the shadow made of them (band3d_shade_limbs): each leg's hip, knee, ankle and toe; pelvis, chest, head; each arm's
+// shoulder, elbow and wrist; the guitar's end, the middle of it and its head
+enum { J_LEG = 0, J_TRUNK = 8, J_ARM = 11, J_GUITAR = 17, JO_LEGS = 1, JO_TRUNK = 2, JO_ARMS = 4, JO_GUITAR = 8 };
+static void pose_joints(Band3D * m, const float (*M)[12], int buf, bool legs)
+{
+    float (*J)[3] = m->joint[buf];
+    uint8_t ok = 0;
+    if (m->nbones >= 128 && m->legs_ok > 0) {
+        ok |= JO_LEGS;
+        for (int k = 0; k < 2; k++) {
+            xf(M[LEG[k]], m->leg_j[k][0], J[J_LEG + k * 4]), xf(M[LEG[k]], m->leg_j[k][1], J[J_LEG + k * 4 + 1]), xf(M[FOOT[k]], m->leg_j[k][2], J[J_LEG + k * 4 + 2]);
+            const int toe = m->sole_n[k] - 1;
+            xf(M[m->sole_b[k][toe]], m->sole[k][toe], J[J_LEG + k * 4 + 3]);
+        }
+    }
+    if (m->anchor_bone[0] >= 0 && m->anchor_bone[1] >= 0 && m->anchor_bone[2] >= 0) {
+        ok |= JO_TRUNK;
+        for (int k = 0; k < 3; k++)
+            xf(M[m->anchor_bone[2 - k]], m->anchor_at[2 - k], J[J_TRUNK + k]);
+    }
+    if (m->arm_ok > 0 && m->rarm_ok > 0) {
+        ok |= JO_ARMS;
+        for (int k = 0; k < 2; k++) {
+            const int b = k ? RARM_BICEP : ARM_BICEP;
+            const float (*j)[3] = k ? (const float (*)[3])m->rarm_j : (const float (*)[3])m->arm_j;
+            xf(M[b], j[0], J[J_ARM + k * 3]), xf(M[b + 1], j[1], J[J_ARM + k * 3 + 1]), xf(M[b + 1], j[2], J[J_ARM + k * 3 + 2]);
+        }
+    }
+    if (m->nbones == 128 && m->bcen_ok && m->gtr_t1 > m->gtr_t0 + 0.3f) {
+        ok |= JO_GUITAR;
+        const float * c = m->bcen[GUITAR_BODY], at = c[0] * m->gtr_u[0] + c[1] * m->gtr_u[1] + c[2] * m->gtr_u[2];
+        const float t[3] = {m->gtr_t0 + 0.12f, m->gtr_t0 + 0.32f, m->gtr_t1};
+        for (int k = 0; k < 3; k++) {
+            float q[3];
+            for (int a = 0; a < 3; a++)
+                q[a] = c[a] + m->gtr_u[a] * (t[k] - at);
+            xf(M[GUITAR_BODY], q, J[J_GUITAR + k]);
+        }
+    }
+    // (where the feet have them: feet_plant)
+    for (int i = 0; i < 20 && legs; i++)
+        J[i][0] += m->fl_off[0], J[i][1] += m->fl_dy, J[i][2] += m->fl_off[2];
+    m->joint_ok[buf] = ok;
+}
+
 static void pose_model(Band3D * m, const Band3DDraw * d, int buf, Scratch * sc)
 {
     double t0 = real_us();
@@ -8078,6 +8125,7 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
     int from = 0;
     float put[3] = {0, 0, 0};           // of the shift, what went in with the bones
     const float pole = legs && m->stand_ok > 0 ? -m->stands : 0;        // (a singer in heels: the stand set that much higher)
+    pose_joints(m, (const float (*)[12])M, buf, legs);
 #ifdef POSE_SIMD
     static int chk = -1;
 #ifndef __vita__
@@ -9448,6 +9496,89 @@ void band3d_shade(Band3D * m, const float at[3], float yaw, const ShadeBox * b)
     gfx_mesh_shape(mv, ramp, 0, 2.0f, vb ? m->st_xyz[m->st_at] : 0, m->pose[m->front], 0, mesh->vb_all, mesh->all, mesh->nall);
 }
 
+// one limb of it: n joints (already on the floor: x, z, and how high they were), soft along both sides and at its ends
+static void shade_strip(const float (*p)[3], const float * r, int n, float y, float deep, const float dir[2], const float from[2], float edge, float ** xyz, uint32_t ** col,
+                        int * nv, uint16_t ** idx, int * ni)
+{
+    float d[2] = {0, 1};
+    const int v0 = *nv;
+    uint16_t * t = *idx;
+    for (int i = 0; i < n; i++) {
+        const float * a = p[i ? i - 1 : 0], * b = p[i < n - 1 ? i + 1 : n - 1];
+        const float x = b[0] - a[0], z = b[2] - a[2], l = sqrtf(x * x + z * z);
+        if (l > 0.02f)
+            d[0] = x / l, d[1] = z / l;
+        // (further off the floor: wider and fainter; past the stage's edge: none)
+        const float w = r[i] + 0.03f + 0.05f * p[i][1], past = (p[i][0] - from[0]) * dir[0] + (p[i][2] - from[1]) * dir[1] - edge;
+        float k = deep * (1 - 0.2f * p[i][1]) * (past < 0 ? 1 : past > 0.5f ? 0 : 1 - past * 2);
+        const uint32_t none = RGBA(3, 2, 8, 0), c = RGBA(3, 2, 8, (int)(255 * (k < 0 ? 0 : k)));
+        if (!i || i == n - 1) {         // (its end: a point past it, faded to nothing)
+            const float e = i ? w : -w;
+            float * o = *xyz;
+            o[0] = p[i][0] + d[0] * e, o[1] = y, o[2] = p[i][2] + d[1] * e, *xyz += 3, *(*col)++ = none, ++*nv;
+        }
+        static const float across[4] = {-1, -0.4f, 0.4f, 1};
+        for (int k_ = 0; k_ < 4; k_++) {
+            float * o = *xyz;
+            o[0] = p[i][0] - d[1] * w * across[k_], o[1] = y, o[2] = p[i][2] + d[0] * w * across[k_], *xyz += 3;
+            *(*col)++ = k_ == 1 || k_ == 2 ? c : none, ++*nv;
+        }
+    }
+    // (their numbers: the first end, its four across, the next four ..., the last four after the last end)
+    const int last = v0 + 1 + (n - 1) * 4;          // the far end's point
+#define ROW(i) (v0 + 1 + (i) * 4 + ((i) == n - 1))
+    for (int k = 0; k < 3; k++) {
+        *t++ = (uint16_t)v0, *t++ = (uint16_t)(ROW(0) + k), *t++ = (uint16_t)(ROW(0) + k + 1);
+        *t++ = (uint16_t)last, *t++ = (uint16_t)(ROW(n - 1) + k + 1), *t++ = (uint16_t)(ROW(n - 1) + k);
+        for (int i = 0; i < n - 1; i++) {
+            const int a = ROW(i) + k, b = ROW(i + 1) + k;
+            *t++ = (uint16_t)a, *t++ = (uint16_t)b, *t++ = (uint16_t)(b + 1), *t++ = (uint16_t)a, *t++ = (uint16_t)(b + 1), *t++ = (uint16_t)(a + 1);
+        }
+    }
+#undef ROW
+    *ni += (int)(t - *idx), *idx = t;
+}
+
+bool band3d_shade_limbs(const Band3D * m, const Band3DDraw * d, const float way[2], float floor, float edge, float deep)
+{
+    if (!m || !m->posed || (m->joint_ok[m->front] & (JO_LEGS | JO_TRUNK)) != (JO_LEGS | JO_TRUNK))
+        return false;
+    const uint8_t ok = m->joint_ok[m->front];
+    // each joint on the floor where the lamp behind them throws it
+    float cy, sy, P[20][3];
+    turn_sc(d->yaw, &sy, &cy);
+    const float fx = band_flip() ? -1 : 1;
+    for (int i = 0; i < 20; i++) {
+        const float * q = m->joint[m->front][i];
+        const float h = fmaxf(0, d->pos[1] + q[1] - floor);
+        P[i][0] = d->pos[0] + cy * fx * q[0] + sy * q[2] - way[0] * h, P[i][1] = h, P[i][2] = d->pos[2] + sy * fx * q[0] - cy * q[2] - way[1] * h;
+    }
+    static const struct { uint8_t at, n, need; float r[4]; } limb[6] = {
+        {J_LEG, 4, JO_LEGS, {0.08f, 0.06f, 0.05f, 0.045f}}, {J_LEG + 4, 4, JO_LEGS, {0.08f, 0.06f, 0.05f, 0.045f}}, {J_TRUNK, 3, JO_TRUNK, {0.14f, 0.16f, 0.10f}},
+        {J_ARM, 3, JO_ARMS, {0.055f, 0.045f, 0.045f}}, {J_ARM + 3, 3, JO_ARMS, {0.055f, 0.045f, 0.045f}}, {J_GUITAR, 3, JO_GUITAR, {0.12f, 0.15f, 0.03f}}};
+    float xyz[96 * 3], * x = xyz;
+    uint32_t col[96], * c = col;
+    uint16_t idx[400], * t = idx;
+    int nv = 0, ni = 0;
+    const float l = sqrtf(way[0] * way[0] + way[1] * way[1]), dir[2] = {l > 0 ? -way[0] / l : 0, l > 0 ? -way[1] / l : 1}, from[2] = {d->pos[0], d->pos[2]};
+    for (int i = 0; i < 6; i++)
+        if ((ok & limb[i].need) == limb[i].need)
+            shade_strip((const float (*)[3])(P + limb[i].at), limb[i].r, limb[i].n, floor + 0.025f, deep, dir, from, edge, &x, &c, &nv, &t, &ni);
+    Band3DDraw cam = *d;
+    cam.pos[0] = cam.pos[1] = cam.pos[2] = 0;       // (they're from the camera's target already)
+    float mv[16], CW[3][3];
+    camera(&cam, false, mv, CW);
+    static const float uv[96 * 2];
+    gfx_mesh_cull(0);
+    gfx_mesh_state(false, 0.004f);
+    gfx_mesh_depth(true);
+    gfx_mesh_bias(true);
+    gfx_mesh_xf(mv, NULL, xyz, uv, 8, col, idx, ni);
+    gfx_mesh_bias(false);
+    gfx_mesh_state(true, 0.45f);
+    return true;
+}
+
 // a soft shadow on the floor under their feet as last posed (rad across, deep front to back, metres), through the
 // model's own camera; behind anything nearer, writing no depth. After band3d_draw
 void band3d_shadow(const Band3D * m, const Band3DDraw * d, uint32_t col, float rad, float deep)
@@ -9550,6 +9681,29 @@ void band3d_quads(const Band3DDraw * cam, Tex * tex, const float (*p)[3], const 
     gfx_mesh_depth(true);
     if (quads_glow)
         gfx_mesh_state(true, 0.45f);
+}
+
+void band3d_crowd(const Band3DDraw * cam, Tex * tex, const float (*p)[3], const float (*uv)[2], const uint32_t * col, int n)
+{
+    static uint16_t idx[BAND3D_CROWD * 6];
+    if (!idx[1])
+        for (int q = 0; q < BAND3D_CROWD; q++) {
+            static const uint8_t k[6] = {0, 1, 2, 0, 2, 3};
+            for (int i = 0; i < 6; i++)
+                idx[q * 6 + i] = (uint16_t)(q * 4 + k[i]);
+        }
+    n = n > BAND3D_CROWD ? BAND3D_CROWD : n;
+    if (n <= 0)
+        return;
+    float mv[16], CW[3][3];
+    camera(cam, false, mv, CW);
+    gfx_mesh_cull(0);                   // (turned to the lens, whichever way round)
+    gfx_mesh_state(true, 0.5f);
+    gfx_mesh_depth(true);
+    gfx_mesh_cutout(true);
+    gfx_mesh_xf(mv, tex, &p[0][0], &uv[0][0], 8, col, idx, n * 6);
+    gfx_mesh_cutout(false);
+    gfx_mesh_state(true, 0.45f);
 }
 
 void band3d_quads_glow(bool on)
@@ -10485,7 +10639,7 @@ Venue3D * venue3d_load(const char * zone)
             bool rgb = one.l[1] | one.l[2] | one.l[3];
             v->disc = v->disc || rgb;
             float dim = 1;
-            if (p->mat && p->glow && !(p->mat->mode & 4)) {
+            if (p->mat && !(p->mat->mode & 4)) {
                 // (what lights itself: its own colour, without the dark the importer put over the room with the distance
                 // from the band - src/disc.c, DIM_BASE and DIM_BAND)
                 float d2 = 0;
@@ -11313,6 +11467,12 @@ static bool venue_fx_uv(V3Part * p)
     return true;
 }
 
+// a part no lamp of the room's lights: World Tour's material has it light itself (a sign, a screen, a stained glass window, the sky, a city's skyline)
+static bool venue_self_lit(const V3Part * p)
+{
+    return p->fx == 3 || (p->mat ? !(p->mat->mode & 4) : p->fx == 1);
+}
+
 // ---- the show's lamps on the venue itself ----
 // World Tour's rooms are dark but where a lamp reaches: its engine lights a venue's corners by the show's lamps that say so (their "vertexlight"), ten
 // to twenty of them, each a few metres' reach, and what the artists painted into the corners only shows by that light and by the show's dim one on
@@ -11341,7 +11501,7 @@ void venue3d_lamps(Venue3D * v, const LsLamp * lamps, int n)
         free(p->lamp);
         p->lamp = NULL;
         all += p->vc;
-        if (!n || p->glow || p->fx || p->flicker || !p->vc)
+        if (!n || p->glow || p->fx || p->flicker || !p->vc || venue_self_lit(p))
             continue;
         float * nm = calloc((size_t)p->vc * 3, sizeof(float));
         uint8_t * w = calloc((size_t)p->vc, 6);
@@ -11702,6 +11862,11 @@ void venue3d_draw(Venue3D * v, const Band3DDraw * cam, const float tint[3])
         struct timespec lt0, lt1;
         clock_gettime(CLOCK_MONOTONIC, &lt0);
 #endif
+        static float own_k[3] = {0.5f, 0.8f, 1};        // what lights itself: painted, a moving picture, the big screen
+#ifndef __vita__
+        if (getenv("GHV_OWNK"))
+            sscanf(getenv("GHV_OWNK"), "%f %f %f", &own_k[0], &own_k[1], &own_k[2]);
+#endif
         for (int i = 0; i < v->nparts; i++) {
             V3Part * p = &v->parts[i];
             uint32_t al = (uint32_t)(p->alpha ? p->alpha : 255) << 24;
@@ -11728,6 +11893,17 @@ void venue3d_draw(Venue3D * v, const Band3DDraw * cam, const float tint[3])
                     full = full | full << 8 | full << 16 | al;
                     for (int k = 0; k < p->vc; k++)
                         o[k] = full;
+                }
+            } else if (rig && !p->flicker && venue_self_lit(p)) {
+                // (its own light, whatever the show's doing: a moving picture's a screen, a little brighter than what's painted)
+                const int own = (int)(256 * (p->fx == 3 ? own_k[2] : p->fx ? own_k[1] : own_k[0]));
+                for (int k = 0; k < p->vc; k++, l += 3) {
+                    uint32_t c4 = al;
+                    for (int c = 0; c < 3; c++) {
+                        const uint32_t x = (uint32_t)((l[c] > 127 ? 255 : l[c] * 2) * own >> 8);
+                        c4 |= (x > 255 ? 255 : x) << (8 * c);
+                    }
+                    o[k] = c4;
                 }
             } else if (rig && p->lamp) {
                 // (its own light by the show's on everything and by its lamps')

@@ -29,9 +29,11 @@ int ls_housings(float (*out)[3], int max);
 enum { LS_ROOM, LS_BAND, LS_DRUMMER, LS_VOCALIST, LS_GUITARIST, LS_BASSIST, LS_CROWD, LS_THING };
 void ls_ambient(float out[3]);
 void ls_ambient_of(int what, float out[3]);
+void ls_aimed_at(int what, float out[3]);      // the lamps with no place of their own that light it from one side (the crowd's: the stage's)
 int ls_ambient_light(int what);                 // which of its lights that is (-1: none)
 // a light's colour x intensity and falloff now (index as the file lists them); false: off or none
 int ls_light_count(void);
+int ls_snap_now(void);                          // which look it's in, or on its way to (-1: no show)
 int ls_snaps(void);                             // how many looks its show has, and what a light is in one: its colour x intensity (false: off in it)
 bool ls_snap_light(int s, int light, float col[3]);
 typedef struct {

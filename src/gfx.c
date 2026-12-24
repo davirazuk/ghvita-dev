@@ -2833,6 +2833,27 @@ void gfx_mesh_xf(const float mv[16], Tex * t, const float * xyz, const float * u
     glLoadIdentity();
 }
 
+// (a mixed edge has what was there before it in it: with the nearest drawn first that was the floor, a bright line round every head in a crowd. On an
+// anti-aliased screen an edge covers as many of a pixel's samples as it's opaque)
+void gfx_mesh_cutout(bool on)
+{
+#if !defined(__vita__) && !defined(GHV_ES) && !defined(__EMSCRIPTEN__)
+    static GLint samples = -1;
+    if (samples < 0)
+        glGetIntegerv(0x80A9, &samples);        // (GL_SAMPLES)
+    if (samples > 1) {
+        if (on)
+            glEnable(0x809E), glAlphaFunc(GL_GREATER, 0.12f);       // (GL_SAMPLE_ALPHA_TO_COVERAGE)
+        else
+            glDisable(0x809E);
+    }
+#endif
+    if (on)
+        glDisable(GL_BLEND);
+    else
+        glEnable(GL_BLEND);
+}
+
 void gfx_mesh_bias(bool on)
 {
     if (on) {

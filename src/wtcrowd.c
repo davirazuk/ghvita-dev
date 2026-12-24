@@ -9,13 +9,15 @@
 #include "disc.h"
 #include "plat.h"
 #include "wtcrowd.h"
+#include "crowd_boxes.inc"
 
-enum { MAXQ = 1200, MAXM = 8, MOODS = 4 };
+enum { MAXQ = BAND3D_CROWD, MAXM = 8, MOODS = 4 };
 
 typedef struct {
     float p[3], hw, y0, y1, uv[4];
-    uint32_t top, bot;          // baked colour (rgb, 0..255 each)
-    uint8_t model;
+    float iu, iv;               // one over how much of its cell it shows, across and down
+    uint8_t top[3], bot[3];     // baked colour
+    uint8_t model, rank;        // rank: who's left out first when there's room for fewer (any order that isn't theirs)
     float phase;
 } Q;
 
@@ -27,7 +29,15 @@ static struct {
     float per[MAXM][MOODS];
     Tex * tex;
     char zone[32];
+    const uint8_t (*box)[4];    // the part of its cell each clip's in (crowd_boxes.inc)
+    struct { float eye[3], back[3]; int keep; } shot[2];        // the shot each view had last, and how many of them it draws, of 256
 } C;
+
+static int by_z(const void * a, const void * b)
+{
+    const float x = ((const Q *)a)->p[2], y = ((const Q *)b)->p[2];
+    return x < y ? -1 : x > y;
+}
 
 void wtcrowd_free(void)
 {
@@ -75,18 +85,26 @@ bool wtcrowd_load(const char * zone)
         // the atlas' slots: three across, two down (crowd1..3 above, 4..6 below)
         int m = (slot / 4) * 3 + slot % 4;
         q->model = (uint8_t)(m < MAXM ? m : 0);
-        q->top = q->bot = 0;
-        for (int c = 0; c < 3; c++) {
-            q->top |= (uint32_t)(t[c] * 255) << (8 * c);
-            q->bot |= (uint32_t)(b[c] * 255) << (8 * c);
-        }
+        for (int c = 0; c < 3; c++)
+            q->top[c] = (uint8_t)(fminf(1, t[c]) * 255), q->bot[c] = (uint8_t)(fminf(1, b[c]) * 255);
+        q->iu = 1 / fmaxf(0.01f, q->uv[2] - q->uv[0]), q->iv = 1 / fmaxf(0.01f, q->uv[3] - q->uv[1]);
         uint32_t h = (uint32_t)(C.n + 13) * 2654435761u;
         q->phase = (h >> 8 & 1023) / 1024.0f;
+        q->rank = (uint8_t)(h >> 20);
         C.n++;
     }
     fclose(f);
+    qsort(C.q, (size_t)C.n, sizeof(Q), by_z);           // (from the stage out: drawn from the lens out, whichever side it's on)
+    for (size_t i = 0; i < sizeof(crowd_boxes) / sizeof(crowd_boxes[0]); i++)
+        if (!strcmp(zone, crowd_boxes[i].zone) && C.cw == 48 && C.ch == 96 && C.views == 2 && C.moods == 4)
+            C.box = crowd_boxes[i].box;
     snprintf(path, sizeof(path), "%s%s_crowd.png", vd, zone);
-    C.tex = C.n && C.cols > 0 && C.frames > 0 ? tex_load(path, 0) : NULL;
+#if defined(__vita__) || defined(__EMSCRIPTEN__)
+    const int flags = 0;
+#else
+    const int flags = TEX_MIPMAP;       // (a thousand of them twenty pixels high: their arms came and went)
+#endif
+    C.tex = C.n && C.cols > 0 && C.frames > 0 ? tex_load(path, flags) : NULL;
     C.ok = C.tex != NULL;
     plat_log("wtcrowd: %s: %d in the crowd%s", zone, C.n, C.ok ? "" : " (no pictures)");
     return C.ok;
@@ -97,113 +115,145 @@ bool wtcrowd_ready(void)
     return C.ok;
 }
 
-static uint32_t shade(uint32_t base, const float tint[3], float lift)
-{
-    uint32_t o = 0xFF000000u;
-    for (int c = 0; c < 3; c++) {
-        float v = ((base >> (8 * c)) & 255) / 255.0f * tint[c] + lift * tint[c];
-        int x = (int)(v * 255);
-        o |= (uint32_t)(x > 255 ? 255 : x < 0 ? 0 : x) << (8 * c);
-    }
-    return o;
-}
-
-void wtcrowd_draw(const Band3DDraw * cam, double t, double beat, double beat_len, int mood, const float tint[3], const float stage[3], float bounce)
+// World Tour's audience is a floor of people. Its files have up to a thousand of them a venue (840 in the castle), and 128 were drawn, the first in the file
+// the lens could see: the rest of every hall stood empty (the user: "crowd andn screen take a look at real world tour gameplay"). All of them now, or a
+// device's share of them spread over the whole floor, in one draw, no more of each than the box they're in.
+// Their light is World Tour's too: a dim one all round, and a strong one from the stage, onto the fronts they turn to it. So from the stage they're faces
+// and hands, and from among them the dark shapes between the lens and the light
+void wtcrowd_draw(const Band3DDraw * cam, double beat, double beat_len, int mood, const float all[3], const float from_stage[3], const float stage[3], float bounce, int most,
+                  int view_n)
 {
     if (!C.ok)
         return;
     // Their clips go round in the song's beats, a whole number of them each, so arms go up and come down with it. (Each ran at its own second or two from
     // its own start: a floor of people none of whom heard the music.) Won over, they start on the beat, give or take a tenth; else anywhere in it
     float per_beat[MAXM];
-    bool in_time = true;
-#ifndef __vita__
-    static int own = -1;
-    if (own < 0)
-        own = getenv("GHV_CROWDFREE") != NULL;          // tests: as they were
-    in_time = !own;
-#endif
-    float right[3], up[3], back[3];
+    float right[3], up[3], back[3], eye[3];
     band3d_cam_axes(cam, right, up, back);
-    float rl = sqrtf(right[0] * right[0] + right[2] * right[2]) + 1e-6f, rx = right[0] / rl, rz = right[2] / rl;
-    float eye[3];
+    const float rl = sqrtf(right[0] * right[0] + right[2] * right[2]) + 1e-6f, rx = right[0] / rl, rz = right[2] / rl;
+    const float D = cam->cam_dist > 0.5f ? cam->cam_dist : 0.5f, k = cam->ppm * D;
     for (int c = 0; c < 3; c++)
-        eye[c] = -cam->pos[c] + back[c] * cam->cam_dist;
+        eye[c] = -cam->pos[c] + back[c] * D;
     static float P[MAXQ * 4][3], UV[MAXQ * 4][2];
     static uint32_t CO[MAXQ * 4];
-    int n = 0;
+    most = most > MAXQ ? MAXQ : most;
     mood = mood < 0 ? 0 : mood >= C.moods ? C.moods - 1 : mood;
     for (int m = 0; m < MAXM; m++) {
         const float per = C.per[m][mood] > 0 ? C.per[m][mood] : 1;
         per_beat[m] = 1 / fmaxf(1, floorf(per / (float)fmax(beat_len, 0.2) + 0.5f));
     }
     // (and lean with it from side to side, over two beats, each a little after the last)
-    const float lean = in_time ? 0.012f + 0.05f * bounce : 0;
+    const float lean = 0.012f + 0.05f * bounce;
     double two = beat * 0.25;
     two -= (double)(int)two;
     const float ls = sinf((float)two * 6.2831853f), lc = cosf((float)two * 6.2831853f);
-    float aw = (float)(C.cols * C.cw), ah = 64;
+    const float aw = 1.0f / (float)(C.cols * C.cw), iw = 1.0f / (float)C.cw, ih = 1.0f / (float)C.ch;
+    float ah = 64;
     while (ah < C.rows * C.ch)
         ah *= 2;
-    for (int i = 0; i < C.n; i++) {
-        const Q * q = &C.q[i];
-        // ahead of the lens only
-        float dx = q->p[0] - eye[0], dz = q->p[2] - eye[2];
-        if (dx * -back[0] + dz * -back[2] < 1.2f)
-            continue;                   // (at the lens: one billboard filled the picture)
-        {
-            // nobody stood across the line to who the shot is on: the band's own shots from the floor (the whole band
-            // in a line, House of Blues) looked at the backs of the front rows. Measured in 3D, so World Tour's shots
-            // over the crowd, heads low in the picture, keep their heads
-            float tx = -cam->pos[0] - eye[0], ty = -cam->pos[1] - eye[1], tz = -cam->pos[2] - eye[2];
-            float tl = sqrtf(tx * tx + ty * ty + tz * tz) + 1e-6f;
-            float cy = (q->y0 + q->y1) * 0.5f - eye[1];
-            float along = (dx * tx + cy * ty + dz * tz) / tl;
-            float px = dx - tx / tl * along, py = cy - ty / tl * along, pz = dz - tz / tl * along;
-            float off = sqrtf(px * px + py * py + pz * pz), half = (q->y1 - q->y0) * 0.5f;
-            if (along > 0 && along < tl - 0.5f && off < half + 0.25f)
+    ah = 1 / ah;
+    // the light on them by which side of them is seen and how big they are in the picture (eight sizes: the nearest go dark. They're pictures a hundred
+    // pixels high, and lit, at the lens, they were shop dummies), of 256
+    int lit[2][8][3];
+    for (int s = 0; s < 8; s++)
+        for (int c = 0; c < 3; c++) {
+            const float near = s / 7.0f;
+            lit[0][s][c] = (int)(256 * fminf(1.6f, (all[c] + 0.85f * from_stage[c]) * (1 - 0.6f * near)));
+            lit[1][s][c] = (int)(256 * fminf(1.6f, (0.75f * all[c] + 0.16f * from_stage[c]) * (1 - 0.8f * near)));
+        }
+    // nobody stood across the line to who the shot is on: the band's own shots from the floor (the whole band in a line, House of Blues) looked at the backs
+    // of the front rows. Measured in 3D, so World Tour's shots over the crowd, heads low in the picture, keep their heads
+    const float tx = -cam->pos[0] - eye[0], ty = -cam->pos[1] - eye[1], tz = -cam->pos[2] - eye[2], tl = sqrtf(tx * tx + ty * ty + tz * tz) + 1e-6f;
+    const float ux = tx / tl, uy = ty / tl, uz = tz / tl;
+    const float mx = SCREEN_W + gfx_over_x() + 20, my = SCREEN_H + gfx_over_y() + 20, lx = -gfx_over_x() - 20, ly = -gfx_over_y() - 20;
+    __typeof__(C.shot[0]) * shot = &C.shot[view_n & 1];
+    // (a shot's own share of them, kept while it lasts: worked out anew as it moved, people came and went)
+    const float mv = fabsf(eye[0] - shot->eye[0]) + fabsf(eye[1] - shot->eye[1]) + fabsf(eye[2] - shot->eye[2]),
+                tn = back[0] * shot->back[0] + back[1] * shot->back[1] + back[2] * shot->back[2];
+    const bool cut = !shot->keep || mv > 1.2f || tn < 0.97f;
+    memcpy(shot->eye, eye, sizeof(eye)), memcpy(shot->back, back, sizeof(back));
+    const int step = back[2] > 0 ? -1 : 1;              // (looking at the stage: the last row's the nearest)
+    int n = 0;
+    for (int pass = cut ? 0 : 1; pass < 2; pass++) {
+        const int keep = pass ? shot->keep : 256;
+        int seen = 0;
+        for (int i = step > 0 ? 0 : C.n - 1; i >= 0 && i < C.n; i += step) {
+            const Q * q = &C.q[i];
+            if (q->rank >= keep)
                 continue;
+            const float dx = q->p[0] - eye[0], dz = q->p[2] - eye[2], tall = q->y1 - q->y0, dy = q->y0 + tall * 0.5f - eye[1];
+            const float far = -(dx * back[0] + dy * back[1] + dz * back[2]);
+            if (far < 1.3f)
+                continue;               // (behind the lens, or at it: one filled the picture)
+            const float px = k / far, X = cam->cx + (dx * right[0] + dy * right[1] + dz * right[2]) * px, Y = cam->cy - (dx * up[0] + dy * up[1] + dz * up[2]) * px;
+            const float half = tall * 0.5f * px;
+            if (X + half < lx || X - half > mx || Y + half < ly || Y - half > my)
+                continue;
+            const float along = dx * ux + dy * uy + dz * uz;
+            if (along > 0 && along < tl - 0.5f) {
+                const float ox = dx - ux * along, oy = dy - uy * along, oz = dz - uz * along, r = tall * 0.5f + 0.25f;
+                if (ox * ox + oy * oy + oz * oz < r * r)
+                    continue;
+            }
+            seen++;
+            if (!pass)
+                continue;
+            if (n >= most)
+                break;
+            // seen from the front (they face the stage) or from behind
+            const int view = C.views > 1 && dx * (stage[0] - q->p[0]) + dz * (stage[2] - q->p[2]) > 0 ? 1 : 0;
+            // its clip's bounce, each member its own way into it
+            const float pb = per_beat[q->model], ph = q->phase / pb, whole = (float)(int)ph;        // (which of its beats they're on, and how far into it)
+            double u = beat * pb + (mood >= 2 ? whole + (ph - whole) * 0.14f : ph) * pb;
+            u -= (double)(int)u;        // (fmod's a loop over the bits of a double on the Vita)
+            u += u < 0 ? 1 : 0;
+            const int clip = (q->model * C.views + view) * C.moods + mood, cell = clip * C.frames + (int)((float)u * C.frames) % C.frames;
+            const float cu = (float)((cell % C.cols) * C.cw), cv = (float)((cell / C.cols) * C.ch);
+            // the box they're in, of the part of the cell this one shows
+            static const uint8_t any[4] = {4, 11, 44, 87};
+            const uint8_t * b = C.box && clip < 48 ? C.box[clip] : any;
+            const float a0 = fmaxf(q->uv[0], b[0] * iw), a1 = fminf(q->uv[2], b[2] * iw), b0 = fmaxf(q->uv[1], b[1] * ih), b1 = fminf(q->uv[3], b[3] * ih);
+            const float w0 = q->hw * (2 * (a0 - q->uv[0]) * q->iu - 1), w1 = q->hw * (2 * (a1 - q->uv[0]) * q->iu - 1);
+            // a hop on the beat, each one a little before or after the next (a whole floor jumping at once is a machine)
+            float hop = 0;
+            if (bounce > 0) {
+                // (|sin(pi b)| by Bhaskara's fraction: within two thousandths of it)
+                double t = beat + q->phase * 0.3;
+                t -= (double)(int)t;
+                const float h = (float)(t < 0 ? t + 1 : t), hh = h * (1 - h);
+                hop = bounce * 0.09f * 16 * hh / (5 - 4 * hh);
+            }
+            const float y1 = q->y1 + hop - tall * (b0 - q->uv[1]) * q->iv, y0 = q->y1 + hop - tall * (b1 - q->uv[1]) * q->iv;
+            const float over = lean * (ls + (0.6f * q->phase - 0.3f) * lc), tx_ = rx * over, tz_ = rz * over;       // (sin(a + d) for a small d)
+            float (*o)[3] = P + n * 4, (*uv)[2] = UV + n * 4;
+            o[0][0] = q->p[0] + rx * w0 + tx_, o[0][1] = y1, o[0][2] = q->p[2] + rz * w0 + tz_;
+            o[1][0] = q->p[0] + rx * w1 + tx_, o[1][1] = y1, o[1][2] = q->p[2] + rz * w1 + tz_;
+            o[2][0] = q->p[0] + rx * w1, o[2][1] = y0, o[2][2] = q->p[2] + rz * w1;
+            o[3][0] = q->p[0] + rx * w0, o[3][1] = y0, o[3][2] = q->p[2] + rz * w0;
+            const float u0 = (cu + a0 * C.cw) * aw, u1 = (cu + a1 * C.cw) * aw, v0 = (cv + b0 * C.ch) * ah, v1 = (cv + b1 * C.ch) * ah;
+            uv[0][0] = uv[3][0] = u0, uv[1][0] = uv[2][0] = u1, uv[0][1] = uv[1][1] = v0, uv[2][1] = uv[3][1] = v1;
+            const float size = (2 * half - 70) * (7 / 200.0f);
+            const int * L = lit[view][size <= 0 ? 0 : size >= 7 ? 7 : (int)size];
+            uint32_t ct = 0xff000000u, cb = 0xff000000u;
+            for (int c = 0; c < 3; c++) {
+                const int t = (q->top[c] + 10) * L[c] >> 8, m = (q->bot[c] + 10) * L[c] >> 8;
+                ct |= (uint32_t)(t > 255 ? 255 : t) << (8 * c), cb |= (uint32_t)(m > 255 ? 255 : m) << (8 * c);
+            }
+            CO[n * 4] = CO[n * 4 + 1] = ct, CO[n * 4 + 2] = CO[n * 4 + 3] = cb;
+            n++;
         }
-        // seen from the front (they face the stage) or from behind
-        float sx = stage[0] - q->p[0], sz = stage[2] - q->p[2];
-        int view = C.views > 1 && (-dx * sx + -dz * sz) < 0 ? 1 : 0;
-        // its clip's bounce, each member its own way into it
-        float per = C.per[q->model][mood] > 0 ? C.per[q->model][mood] : 1;
-        double u = t / per + q->phase;
-        if (in_time) {
-            const float pb = per_beat[q->model], ph = q->phase / pb, whole = (float)(int)ph;     // (which of its beats they're on, and how far into it)
-            u = beat * pb + (mood >= 2 ? whole + (ph - whole) * 0.14f : ph) * pb;
-        }
-        u -= (double)(int)u;            // (fmod's a loop over the bits of a double on the Vita, 130 of them a frame)
-        u += u < 0 ? 1 : 0;
-        int fr = (int)((float)u * C.frames) % C.frames;
-        int cell = ((q->model * C.views + view) * C.moods + mood) * C.frames + fr;
-        float cu = (float)((cell % C.cols) * C.cw), cv = (float)((cell / C.cols) * C.ch);
-        float u0 = (cu + q->uv[0] * C.cw) / aw, u1 = (cu + q->uv[2] * C.cw) / aw;
-        float v0 = (cv + q->uv[1] * C.ch) / ah, v1 = (cv + q->uv[3] * C.ch) / ah;
-        uint32_t ct = shade(q->top, tint, 0.25f), cb = shade(q->bot, tint, 0.2f);
-        // a hop on the beat, each one a little before or after the next (a whole floor jumping at once is a machine)
-        float hop = 0;
-        if (bounce > 0) {
-            // (|sin(pi b)| by Bhaskara's fraction: within two thousandths of it)
-            double b = beat + q->phase * 0.3;
-            b -= (double)(int)b;
-            const float h = (float)(b < 0 ? b + 1 : b), hh = h * (1 - h);
-            hop = bounce * 0.09f * 16 * hh / (5 - 4 * hh);
-        }
-        float y0 = q->y0 + hop, y1 = q->y1 + hop;
-        const float over = lean * (ls + (0.6f * q->phase - 0.3f) * lc), tx_ = rx * over, tz_ = rz * over;       // (sin(a + d) for a small d)
-        const float c4[4][3] = {{q->p[0] - rx * q->hw + tx_, y1, q->p[2] - rz * q->hw + tz_}, {q->p[0] + rx * q->hw + tx_, y1, q->p[2] + rz * q->hw + tz_},
-                                {q->p[0] + rx * q->hw, y0, q->p[2] + rz * q->hw}, {q->p[0] - rx * q->hw, y0, q->p[2] - rz * q->hw}};
-        const float uq[4][2] = {{u0, v0}, {u1, v0}, {u1, v1}, {u0, v1}};
-        for (int v = 0; v < 4; v++) {
-            memcpy(P[n * 4 + v], c4[v], 12);
-            memcpy(UV[n * 4 + v], uq[v], 8);
-            CO[n * 4 + v] = v < 2 ? ct : cb;
-        }
-        n++;
+        if (!pass)
+            shot->keep = seen <= most ? 256 : 256 * most / seen < 1 ? 1 : 256 * most / seen;
     }
+#ifndef __vita__
+    static int say = -1;
+    if (say < 0)
+        say = getenv("GHV_CROWDLOG") != NULL;
+    if (say && cut)
+        fprintf(stderr, "crowd %d: %d of %d drawn, keeping %d of 256\n", view_n, n, C.n, shot->keep);
+#endif
     if (n)
-        band3d_quads(cam, C.tex, (const float (*)[3])P, (const float (*)[2])UV, CO, n);
+        band3d_crowd(cam, C.tex, (const float (*)[3])P, (const float (*)[2])UV, CO, n);
 }
 
 bool wtcrowd_hand(uint32_t n, float p[3])

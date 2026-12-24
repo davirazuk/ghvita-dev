@@ -69,6 +69,7 @@ void gfx_mesh_state(bool depth_write, float alpha_ref);
 void gfx_mesh_opaque(bool on);                 // what's drawn next covers what's behind it: no cut, no blending
 void gfx_mesh_depth(bool test);
 void gfx_mesh_cull(int which);    // 0 both sides, 1 leave out clockwise faces, 2 anticlockwise
+void gfx_mesh_cutout(bool on);     // the meshes drawn next are cut out of their pictures, nothing mixed: the nearest can go first
 void gfx_mesh_bias(bool on);        // the meshes drawn next win over what's at their very depth (a shadow on a floor)
 // a mesh's shape and no more, for a shadow: painted by how high each corner is (its own y, lo to hi) from ramp's first pixel to its last
 void gfx_mesh_shape(const float mv[16], Tex * ramp, float lo, float hi, unsigned xyz_b, const float * xyz, size_t first, unsigned idx_b, const uint16_t * idx, int n);

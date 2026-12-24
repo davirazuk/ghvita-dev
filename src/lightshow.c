@@ -76,6 +76,7 @@ static struct {
     double blend_t, blend_len;
     int mood_now, step_now, quality_now, at[LS_MOODS];
     bool strobe_dark;
+    int snap_now;               // the snapshot last played
     LsBeam beams[NH];
     int nbeams;
 } ls;
@@ -243,6 +244,7 @@ bool ls_ready(void)
 static void play(int snap, double t)
 {
     const Snap * s = &ls.snap[snap];
+    ls.snap_now = snap;
     memcpy(ls.lfrom, ls.lnow, sizeof(ls.lfrom));
     memcpy(ls.hfrom, ls.hnow, sizeof(ls.hfrom));
     for (int i = 0; i < s->nl; i++) {
@@ -371,6 +373,15 @@ int ls_beams(const LsBeam ** out)
 }
 
 // (each venue has one for the room, one for the band and one for the crowd, very different: asked for one it hasn't, the room's)
+void ls_aimed_at(int what, float out[3])
+{
+    out[0] = out[1] = out[2] = 0;
+    for (int i = 0; ls.ok && i < ls.nl; i++)
+        if (ls.light[i].of == what && ls.light[i].type == 3 && ls.lon[i])
+            for (int c = 0; c < 3; c++)
+                out[c] += ls.lnow[i].col[c] * ls.lnow[i].inten;
+}
+
 int ls_ambient_light(int what)
 {
     for (int pass = 0; pass < 3; pass++)
@@ -516,6 +527,11 @@ bool ls_behind(float out[3])
     for (int c = 0; c < 3; c++)
         out[c] = l > 0.01f ? d[c] / l : 0;
     return l > 0.01f;
+}
+
+int ls_snap_now(void)
+{
+    return ls.ok ? ls.snap_now : -1;
 }
 
 int ls_snaps(void)

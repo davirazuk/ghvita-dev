@@ -127,6 +127,8 @@ void band3d_begin(bool clear);
 // a flat thing on the stage through a camera (the stage's axes, metres from the camera's target): the floor, a shadow
 void band3d_quad(const Band3DDraw * cam, const float p[4][3], Tex * tex, const float uv[4][2], const uint32_t col[4]);
 void band3d_quads(const Band3DDraw * cam, Tex * tex, const float (*p)[3], const float (*uv)[2], const uint32_t * col, int n);
+#define BAND3D_CROWD 1200
+void band3d_crowd(const Band3DDraw * cam, Tex * tex, const float (*p)[3], const float (*uv)[2], const uint32_t * col, int n);    // the same for a floor of people (that many)
 void band3d_quads_glow(bool on);  // the quads drawn next are light added on: soft edges kept, no depth written
 void band3d_cam_axes(const Band3DDraw * cam, float right[3], float up[3], float back[3]);  // before a member (clear: the depth buffer cleared)
 extern bool band3d_cull;        // set round a song's band3d_draw: a member out of the picture is skipped
@@ -138,6 +140,10 @@ typedef struct {
 } ShadeBox;
 // a member's shape as last posed drawn into it (between gfx_target_begin, gfx_2d, band3d_begin and their ends): at, yaw: where they stand on the stage
 void band3d_shade(Band3D * m, const float at[3], float yaw, const ShadeBox * b);
+// The same without a picture, for who can't draw the band twice: their legs, trunk, arms and guitar laid on the floor as soft strips, in one draw (after
+// band3d_draw, through the same d). floor: its height, from the camera's target as d->pos; edge: how far off their mark the way it falls it ends. false: a
+// model with no such bones
+bool band3d_shade_limbs(const Band3D * m, const Band3DDraw * d, const float way[2], float floor, float edge, float deep);
 // their shadow on the floor under their feet as last posed (after band3d_draw; rad x deep metres)
 void band3d_shadow(const Band3D * m, const Band3DDraw * d, uint32_t col, float rad, float deep);
 // a second look at the band in the same frame (the jumbotron's): the pose and its light as the main view asked for them,

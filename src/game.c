@@ -60,17 +60,19 @@ static bool strum_judged;           // this frame's strum (or hammer-on) played 
 static LsLamp room_lamp[ROOM_LAMPS];
 static int room_lamps_n;
 static float room_gain = 1;             // this room's exposure (room_expose)
+static float room_look[64];             // and each of its looks' own on top, 1 the middle one's
 
 // The band's shadows, theirs and not an oval: their bodies as posed, seen from the lamps behind them, drawn into a picture of the stage's floor and laid on
 // the venue's own floors and steps (venue3d_shade), an arm, a guitar and a mic stand in it (the user: "animations and the guys still dont feel like part of
 // the background and their shadows too"). A PC's: the others keep the oval
 static struct {
     Tex * shape, * tex;         // their shapes, and those with soft edges
-    bool failed, made, on;
+    bool failed, looked, made, on;
     ShadeBox box;
     const Venue3D * of;
     struct { Band3D * m; float at[3], yaw; double t; } who[4];     // where each was last drawn
     float back[4];              // how much of the light on each comes from behind them
+    float edge[4];              // how far off each one's mark, the way their shadow falls, the floor goes on
 } shade;
 // Guitar Hero 3's own (read from GH3.exe): 116 ms early, 100 late, hammer-ons and pull-offs 83 either way. Every window
 // ends late at half the way to the next note, as in GH: a late press on a fast run is that run's next note, not this one
@@ -1082,6 +1084,7 @@ static int venue_pictures(const char * zone)
 
 static void room_expose(void);
 static void stage_k_test(void);
+static void shade_setup(void);
 static void pick_venue(const Song * song)
 {
     G.venue = G.venue_lights = G.venue_blur = NULL;
@@ -1254,6 +1257,8 @@ static void pick_venue(const Song * song)
                 room_lamps_n = ls_world_lights(room_lamp, ROOM_LAMPS);
                 venue3d_lamps(G.venue3d, room_lamp, ls_ready() && venue3d_disc(G.venue3d) ? room_lamps_n : 0);
                 stage_k_test(), room_expose();
+                if (venue3d_disc(G.venue3d))
+                    shade_setup();
             }
             if (!(G.venue3d && wtcrowd_load(zone)))
                 wtcrowd_free();         // (none: the game's own crowd)
@@ -5147,7 +5152,7 @@ static float room_k[4] = {1.75f, 0.85f, 0.7f, 0.6f};
 // of it, for a unit of it, and at the most; the lamps' strength; what's left of the flat wash that stood in for all of this; how much deeper the paint's darks)
 static float rig_k[6] = {0.05f, 0.6f, 0.45f, 1.0f, 0.2f, 1.5f};
 static float room_want = 0.13f;         // how light a stage looks, in its show's middle look (room_expose)
-static float stage_k[9] = {0.34f, 0.16f, 0.9f, 2.0f, 1.12f, 0.65f, 80, 112, 0.22f};
+static float stage_k[9] = {0.34f, 0.16f, 0.9f, 2.0f, 1.12f, 0.65f, 80, 84, 0.22f};
 static void stage_k_test(void)
 {
 #ifndef __vita__
@@ -5178,8 +5183,10 @@ static void room_expose(void)
 {
     enum { MANY = 64 };
     float m[MANY];
-    int n = 0;
+    int n = 0, of[MANY];
     room_gain = 1;
+    for (int i = 0; i < 64; i++)
+        room_look[i] = 1;
     const int amb = ls_ambient_light(LS_ROOM);
     for (int s = 0; venue3d_lamps_on(G.venue3d) && s < ls_snaps() && n < MANY; s++) {
         float col[ROOM_LAMPS][3], a[3], every[3];
@@ -5194,13 +5201,16 @@ static void room_expose(void)
         const float x = venue3d_lamp_mean(G.venue3d, (const float (*)[3])col, every, rig_k[5]);
         int at = n++;
         for (; at > 0 && m[at - 1] > x; at--)
-            m[at] = m[at - 1];
-        m[at] = x;
+            m[at] = m[at - 1], of[at] = of[at - 1];
+        m[at] = x, of[at] = s;
     }
     if (!n || m[n / 2] < 0.01f)
         return;
     const float g = powf(room_want / m[n / 2], 0.75f);
     room_gain = g < 0.75f ? 0.75f : g > 2.2f ? 2.2f : g;
+    // (a dim look lifted a little and a glaring one held: still the show's own dark and light, and nobody lost in it)
+    for (int i = 0; i < n; i++)
+        room_look[of[i]] = fmaxf(0.85f, fminf(1.6f, powf(m[n / 2] / fmaxf(m[i], 0.004f), 0.4f)));
     plat_log("lightshow: %.3f of light off the stage in the middle one of its %d looks (%.3f to %.3f): exposed by %.2f", m[n / 2], n, m[0], m[n - 1], room_gain);
 }
 
@@ -5219,10 +5229,14 @@ static void room_lamp_light(float amb[3], float lit[3])
     }
     ls_ambient(a);
     room_every(a, every);
+    static float look = 1;
+    const int now = ls_snap_now();
+    look += ((now >= 0 && now < 64 ? room_look[now] : 1) - look) * ease(0.25f);
+    const float gain = room_gain * look;
     for (int c = 0; c < 3; c++) {
-        amb[c] *= rig_k[4], lit[c] = 1, every[c] *= room_gain;
+        amb[c] *= rig_k[4], lit[c] = 1, every[c] *= gain;
         for (int i = 0; i < room_lamps_n; i++)
-            col[i][c] *= room_gain;
+            col[i][c] *= gain;
     }
     venue3d_lamp_light(G.venue3d, (const float (*)[3])col, every, rig_k[5]);
 }
@@ -5339,46 +5353,81 @@ static void shade_note(int r, Band3D * m, const Band3DDraw * d)
         shade.who[r].at[c] = d->pos[c] - fx_cam.pos[c];
 }
 
+// Theirs where there's no picture of them (the Vita, a phone, the browser): made of their limbs
+static bool shade_limbs(int r, const Band3D * m, const Band3DDraw * d)
+{
+#ifndef __vita__
+    static int no = -1;
+    if (no < 0)
+        no = getenv("GHV_NOSHADE") && !getenv("GHV_LIMBS");
+    if (no)
+        return false;
+#endif
+    if (shade.of != G.venue3d || !fx_cam_ok)
+        return false;
+    float mk[3];
+    cine_mark(r, mk);
+    return band3d_shade_limbs(m, d, shade.box.way, mk[1] + fx_cam.pos[1], shade.edge[r], 0.34f + 0.14f * shade.back[r]);
+}
+
+// Which way this room's shadows fall, and on what: once a venue
+static void shade_setup(void)
+{
+    if (shade.of == G.venue3d || !G.venue3d)
+        return;
+    shade.of = G.venue3d;
+    // the lamp: World Tour's own back light of this room, never so low that a shadow's longer than its body, a little to one side always
+    ShadeBox * b = &shade.box;
+    float u[3];
+    if (!ls_behind(u))
+        u[0] = 0.3f, u[1] = 0.8f, u[2] = -0.45f;
+    float wx = u[0] / fmaxf(u[1], 0.2f), wz = u[2] / fmaxf(u[1], 0.2f);
+    if (fabsf(wx) < 0.3f)
+        wx = wx < 0 ? -0.3f : 0.3f;
+    const float l = sqrtf(wx * wx + wz * wz), want = l < 0.5f ? 0.5f : l > 0.75f ? 0.75f : l;
+    b->way[0] = wx * want / l, b->way[1] = wz * want / l;
+    // the piece of floor: round their marks, and where the light throws them (2.3 m of them)
+    float x0 = 1e9f, x1 = -1e9f, z0 = 1e9f, z1 = -1e9f;
+    b->y = 1e9f;
+    for (int r = 0; r < 4; r++) {
+        float mk[3];
+        cine_mark(r, mk);
+        x0 = fminf(x0, mk[0]), x1 = fmaxf(x1, mk[0]), z0 = fminf(z0, mk[2]), z1 = fmaxf(z1, mk[2]), b->y = fminf(b->y, mk[1]);
+        // (and how far it's the same floor: a shadow without a picture is laid flat, and hung in the air past the stage's edge)
+        shade.edge[r] = 0.35f;
+        for (int i = 1; i < 9 && r; i++) {
+            const float t = i * 0.35f, y = venue3d_floor(G.venue3d, mk[0] - b->way[0] / want * t, mk[2] - b->way[1] / want * t, mk[1] + 0.6f, mk[1] - 0.8f);
+            if (fabsf(y - mk[1]) > 0.12f)
+                break;
+            shade.edge[r] = t + 0.35f;
+        }
+    }
+    const float m = 1.7f, tx = -2.3f * b->way[0], tz = -2.3f * b->way[1];
+    b->x0 = x0 - m + fminf(tx, 0), b->z0 = z0 - m + fminf(tz, 0);
+    b->w = x1 + m + fmaxf(tx, 0) - b->x0, b->d = z1 + m + fmaxf(tz, 0) - b->z0;
+#ifndef __vita__
+    if (getenv("GHV_SHADELOG"))
+        plat_log("shade: %.1f x %.1f m from %.1f %.1f, thrown %.2f %.2f a metre; floor for %.2f %.2f %.2f m", b->w, b->d, b->x0, b->z0, -b->way[0], -b->way[1],
+                 shade.edge[1], shade.edge[2], shade.edge[3]);
+#endif
+    shade.looked = shade.made = false;
+}
+
 static void shade_picture(void)
 {
     shade.on = false;
+    if (venue3d_disc(G.venue3d))
+        shade_setup();
 #if !defined(__vita__) && !defined(GHV_ES) && !defined(__EMSCRIPTEN__)
     static int off = -1;
     if (off < 0)
-        off = getenv("GHV_NOSHADE") != NULL;        // tests: the ovals, as before
+        off = getenv("GHV_NOSHADE") != NULL;        // tests: the ovals, as before, or (GHV_LIMBS too) the Vita's
     if (!venue3d_disc(G.venue3d) || shade.failed || off || vita_lite > 1) {
         venue3d_shade(G.venue3d, NULL, NULL);
         return;
     }
-    if (shade.of != G.venue3d) {
-        // the lamp: World Tour's own back light of this room, never so low that a shadow's longer than its body, a little to one side always
-        ShadeBox * b = &shade.box;
-        float u[3];
-        if (!ls_behind(u))
-            u[0] = 0.3f, u[1] = 0.8f, u[2] = -0.45f;
-        float wx = u[0] / fmaxf(u[1], 0.2f), wz = u[2] / fmaxf(u[1], 0.2f);
-        if (fabsf(wx) < 0.3f)
-            wx = wx < 0 ? -0.3f : 0.3f;
-        const float l = sqrtf(wx * wx + wz * wz), want = l < 0.5f ? 0.5f : l > 0.75f ? 0.75f : l;
-        b->way[0] = wx * want / l, b->way[1] = wz * want / l;
-        // the piece of floor: round their marks, and where the light throws them (2.3 m of them)
-        float x0 = 1e9f, x1 = -1e9f, z0 = 1e9f, z1 = -1e9f;
-        b->y = 1e9f;
-        for (int r = 0; r < 4; r++) {
-            float mk[3];
-            cine_mark(r, mk);
-            x0 = fminf(x0, mk[0]), x1 = fmaxf(x1, mk[0]), z0 = fminf(z0, mk[2]), z1 = fmaxf(z1, mk[2]), b->y = fminf(b->y, mk[1]);
-        }
-        const float m = 1.7f, tx = -2.3f * b->way[0], tz = -2.3f * b->way[1];
-        b->x0 = x0 - m + fminf(tx, 0), b->z0 = z0 - m + fminf(tz, 0);
-        b->w = x1 + m + fmaxf(tx, 0) - b->x0, b->d = z1 + m + fmaxf(tz, 0) - b->z0;
-        shade.made = venue3d_shade_make(G.venue3d, b);
-        shade.of = G.venue3d;
-#ifndef __vita__
-        if (getenv("GHV_SHADELOG"))
-            plat_log("shade: %.1f x %.1f m from %.1f %.1f, thrown %.2f %.2f a metre", b->w, b->d, b->x0, b->z0, -b->way[0], -b->way[1]);
-#endif
-    }
+    if (!shade.looked)
+        shade.looked = true, shade.made = venue3d_shade_make(G.venue3d, &shade.box);
     if (!shade.made)
         return;
     if (!shade.tex) {
@@ -6208,8 +6257,10 @@ static void draw_spill(const Band3DDraw * cam, const float lo[3], const float hi
     gfx_blend(BLEND_ALPHA);
 }
 
+static bool jumbo_on;                   // (the big screen's own picture is being drawn)
 static void draw_crowd3d(double beat)
 {
+    const float pulse_now = expf(-(float)(beat - floor(beat)) * 4) * G.band_loud;
     if (cfg.no_crowd || !G.venue3d || !res.crowd[0])
         return;
     float lo[3] = {1e9f, 1e9f, 1e9f}, hi[3] = {-1e9f, -1e9f, -1e9f};
@@ -6227,18 +6278,22 @@ static void draw_crowd3d(double beat)
         Band3DDraw cam = {.cx = c.cx, .cy = c.cy, .ppm = c.ppm, .cam_yaw = c.yaw, .cam_pitch = c.pitch, .cam_dist = c.dist, .cam_roll = c.roll,
                           .pos = {-at[0], -at[1], -at[2]}};
         int mood = G.sp_active ? 3 : G.rock < 0.33f ? 0 : G.rock > 0.66f ? 2 : 1;
-        float tint[3], amb[3] = {0, 0, 0}, mid[3] = {(lo[0] + hi[0]) / 2, lo[1], (lo[2] + hi[2]) / 2};
+        float all[3] = {0.12f, 0.12f, 0.2f}, front[3], mid[3] = {(lo[0] + hi[0]) / 2, lo[1], (lo[2] + hi[2]) / 2};
+        memcpy(front, G.stage_col, sizeof(front));
         if (ls_ready())
-            ls_ambient(amb);
-        float cb = 0.03f, cs = 0.08f, ca = 0.03f;     // (silhouettes: 0.16/0.3/0.12 still lit the near ones beige)
+            ls_ambient_of(LS_CROWD, all), ls_aimed_at(LS_CROWD, front);
+        // (World Tour's own numbers, at a half: its pictures of them are lit already)
+        static float crowd_k[3] = {0.6f, 0.5f, 0.02f};
 #ifndef __vita__
         if (getenv("GHV_CROWDK"))
-            sscanf(getenv("GHV_CROWDK"), "%f %f %f", &cb, &cs, &ca);
+            sscanf(getenv("GHV_CROWDK"), "%f %f %f", &crowd_k[0], &crowd_k[1], &crowd_k[2]);
 #endif
-        for (int i = 0; i < 3; i++)
-            // (lit as the room round them is - which in World Tour's footage is near dark: silhouettes against the
-            // stage, the show's colour on them. 0.42 + 0.35 had them lit grey dummies)
-            tint[i] = fminf(1.1f, cb + cs * G.stage_col[i] + ca * amb[i]);
+        const float burn = pyro_light() * 0.5f;
+        static const float bolt[3] = {0.30f, 0.42f, 0.75f}, fire[3] = {0.8f, 0.36f, 0.1f};
+        for (int i = 0; i < 3; i++) {
+            all[i] = crowd_k[2] + crowd_k[0] * fminf(0.6f, all[i]) + bolt[i] * G.tesla_flash * 0.5f;
+            front[i] = crowd_k[1] * fminf(1.4f, front[i]) * (0.7f + 0.3f * pulse_now) + bolt[i] * G.tesla_flash * 0.8f + fire[i] * burn;
+        }
         static unsigned crowd_n;
 #ifdef __vita__
         const bool crowd_now = vita_lite < 3 && (vita_lite < 2 || (++crowd_n & 1));
@@ -6249,9 +6304,17 @@ static void draw_crowd3d(double beat)
 #endif
         if (crowd_now) {
             band3d_begin(false);
+            // how many: all there are, or what the device draws in its time (each costs a small GPU its box twice over); the big screen's picture fewer
+#ifdef __vita__
+            const int most = jumbo_on ? 60 : vita_lite >= 1 ? 160 : 280;
+#elif defined(GHV_ES) || defined(__EMSCRIPTEN__)
+            const int most = jumbo_on ? 100 : vita_lite >= 1 ? 250 : 600;
+#else
+            const int most = jumbo_on ? 250 : BAND3D_CROWD;
+#endif
             // (and they jump on the beat as the song gets loud and the crowd's won over: they only played their clips)
             float bounce = (0.35f + 0.65f * G.band_loud) * (mood == 3 ? 1.0f : mood == 2 ? 0.75f : mood == 1 ? 0.4f : 0.1f);
-            { int dc0_ = gfx_draw_calls(); draw_spill(&cam, lo, hi); wtcrowd_draw(&cam, G.t, beat, stage_beat, mood, tint, mid, bounce); crowd_lights(&cam); dc_tally(1, gfx_draw_calls() - dc0_); }
+            { int dc0_ = gfx_draw_calls(); draw_spill(&cam, lo, hi); wtcrowd_draw(&cam, beat, stage_beat, mood, all, front, mid, bounce, most, jumbo_on); crowd_lights(&cam); dc_tally(1, gfx_draw_calls() - dc0_); }
             band3d_end();
         }
         gfx_2d();
@@ -8724,7 +8787,8 @@ static void draw_band(double beat)
                         lum_r += grey[c] * light[c], mine += grey[c] * d3.top[c];
                     // (small in a wide shot, a little more of it: the eye's to find them)
                     float want = room_k[0] * (1 + 0.3f * (1 - close_up)) * lum_r * room_over / fmaxf(mine, 0.2f);
-                    want = want < 0.5f ? 0.5f : want > 1 ? 1 : want;
+                    const float least = 0.5f + 0.12f * (1 - close_up);
+                    want = want < least ? least : want > 1 ? 1 : want;
                     down[r] += (want - down[r]) * (fabs(G.t - down_t[r]) > 0.3 ? 1 : ease(0.2f));
                     down_t[r] = G.t;
                     smoke_colour(0, smoke[0]), smoke_colour(1, smoke[1]);
@@ -8899,7 +8963,7 @@ static void draw_band(double beat)
                 shade_note(r, m3, &d3);
                 if (shade.on)
                     band3d_shadow(m3, &d3, RGBA(3, 2, 8, 105), r ? 0.42f : 1.2f, r ? 0.32f : 0.85f);
-                else
+                else if (!r || !shade_limbs(r, m3, &d3))
                     band3d_shadow(m3, &d3, RGBA(3, 2, 8, 190), r ? 0.55f : 1.35f, r ? 0.42f : 0.95f);
             }
             band3d_end();
@@ -17285,7 +17349,9 @@ static void draw_jumbotron(void)
     band3d_reuse(true);
     draw_band(beat);
     band3d_reuse(false);
+    jumbo_on = true;
     draw_crowd3d(beat);
+    jumbo_on = false;
     gfx_flush();
     if (G.wt_aimed) {
         memcpy(jt_aim, G.wt_aim, sizeof(jt_aim));
