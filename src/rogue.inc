@@ -456,7 +456,6 @@ static void run_apply(void)
         }
 }
 
-#ifndef __vita__
 // tests (GHV_PEDALS="9:1 3:2": a pedal and its level): the next song with these on the board
 static void run_test_board(const char * s, int part)
 {
@@ -471,7 +470,6 @@ static void run_test_board(const char * s, int part)
     run.part = part;
     run_apply();
 }
-#endif
 
 // after the song (or leaving it): the player's own settings back, no pedals on what comes next
 static void run_unapply(void)
@@ -584,7 +582,7 @@ static void run_after(const Result * r)
     // Stage Tour's sums: the performance (two a star), five a goal met
     // (and past the gold one a star for each quarter more: a board that makes points is worth something to somebody who has five stars anyway)
     int perf = r->failed ? 0 : (r->stars > 5 ? 5 : r->stars) * 2 + (r->stars >= 6 ? 2 : 0);
-    if (!r->failed && r->worth > 1.4f)
+    if (!r->failed && r->worth > 1.4f && (run.arcade || run.part != PART_VOCALS))       // (a singer's score isn't measured by the chart's)
         perf += r->worth > 2.65f ? 6 : (int)((r->worth - 1.15f) / 0.25f);
     int goals = r->failed ? 0 : __builtin_popcount(met_mask & 7);
     int boss = r->failed ? 0 : run.ndebuff * 2;          // (each debuff survived: two stars)

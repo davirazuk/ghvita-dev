@@ -16971,11 +16971,11 @@ static void st_face(const float q[4][3], uint32_t c0, uint32_t c1, uint32_t c2, 
 // The rail under the meters: a bar of the housing's own metal along the board's edge, from its foot down off the screen - a light outer edge, the face, a dark
 // seam and a slate bevel onto the board, the last two on up beside the meter (Stage Tour's, four times its size). It stopped dead at the meters' feet, a thin white line
 // from there on ("o hud de baixo ... o rail claude" - the user). Not up the board past the meters: that they had, and threw out
-#define ST_BAR 0.15f                    // how far out from the board's edge
+#define ST_BAR 0.118f                    // how far out from the board's edge
 static void st_bar(float e, float side, float foot, float top)
 {
-    static const struct { float a, b; uint8_t c0[3], c1[3]; } o_[3] = {{0.012f, 0.128f, {62, 65, 72}, {88, 91, 98}}, {0.128f, ST_BAR, {172, 176, 185}, {126, 130, 139}},
-                                                                       {ST_BAR, ST_BAR + 0.012f, {10, 11, 14}, {10, 11, 14}}};
+    static const struct { float a, b; uint8_t c0[3], c1[3]; } o_[3] = {{0.012f, 0.102f, {57, 58, 60}, {80, 81, 84}}, {0.102f, ST_BAR, {122, 123, 127}, {94, 95, 98}},
+                                                                       {ST_BAR, ST_BAR + 0.012f, {11, 12, 12}, {11, 12, 12}}};
     const float z0 = Z_NEAR;
     for (int k = 0; k < 3; k++) {
         const float xa = e + side * o_[k].a, xb = e + side * o_[k].b;
@@ -17005,14 +17005,14 @@ static void st_bar(float e, float side, float foot, float top)
 static void st_housing(float out, float in, float bar, float w0, float w1, float z0, float z1, float far_)
 {
     const float d = in > out ? 1 : -1, step = z0 - 0.055f, near_z = z0 - 0.175f, deep = -0.21f;     // (d: toward the board)
-    const uint32_t f0 = RGBA(94, 97, 105, 255), f1 = RGBA(72, 75, 83, 255);
+    const uint32_t f0 = RGBA(86, 86, 89, 255), f1 = RGBA(66, 67, 69, 255);
     // Its foot, by the buttons: a short lip past the well, cut in to the board's edge, and the thick front of the block under it. (It ran on half as long again
     // as the button row, a pale spike hanging off the board with nothing under it: "if I said the hud isn't done, the hud isn't done (the bottom one)")
     // (the front's foot runs in to the board's own edge, further down it: nothing hangs under the board)
     const float under[2][4][3] = {{{out, 0, z0 + 0.5f}, {out, 0, step}, {out, deep, step}, {out, deep, z0 + 0.5f}},
                                   {{out, 0, step}, {bar, 0, near_z}, {bar, 0, near_z - 0.155f}, {out, deep, step}}};
-    st_face(under[0], RGBA(46, 49, 60, 255), RGBA(46, 49, 60, 255), RGBA(20, 21, 27, 255), RGBA(20, 21, 27, 255));
-    st_face(under[1], RGBA(66, 70, 85, 255), RGBA(50, 53, 66, 255), RGBA(22, 23, 30, 255), RGBA(28, 30, 38, 255));
+    st_face(under[0], RGBA(45, 45, 47, 255), RGBA(45, 45, 47, 255), RGBA(22, 23, 23, 255), RGBA(22, 23, 23, 255));
+    st_face(under[1], RGBA(64, 65, 67, 255), RGBA(49, 49, 51, 255), RGBA(25, 25, 26, 255), RGBA(32, 32, 33, 255));
     const float foot[2][4][3] = {{{out, 0, z0}, {in, 0, z0}, {in, 0, step}, {out, 0, step}}, {{out, 0, step}, {in, 0, step}, {in, 0, near_z}, {bar, 0, near_z}}};
     st_face(foot[0], f0, f1, f1, f0);
     st_face(foot[1], f0, f1, f1, f1);
@@ -17021,16 +17021,16 @@ static void st_housing(float out, float in, float bar, float w0, float w1, float
     // the slants' edges, lit
     const float e = 0.016f * d, lit[2][4][3] = {{{out, 0, step}, {out + e, 0, step + 0.022f}, {bar + e, 0, near_z + 0.024f}, {bar, 0, near_z}},
                                                 {{out, 0, z1}, {out + e, 0, z1 - 0.01f}, {in, 0, z1 + far_ - 0.05f}, {in, 0, z1 + far_}}};
-    st_face(lit[0], RGBA(150, 154, 164, 255), RGBA(118, 122, 131, 255), RGBA(92, 95, 104, 255), RGBA(108, 112, 121, 255));
-    st_face(lit[1], RGBA(168, 173, 184, 255), RGBA(150, 155, 166, 255), RGBA(104, 108, 118, 255), RGBA(110, 114, 124, 255));
+    st_face(lit[0], RGBA(109, 110, 114, 255), RGBA(89, 90, 93, 255), RGBA(84, 85, 88, 255), RGBA(99, 100, 103, 255));
+    st_face(lit[1], RGBA(120, 121, 126, 255), RGBA(109, 110, 114, 255), RGBA(95, 96, 100, 255), RGBA(101, 102, 105, 255));
     const float side_[4][3] = {{out, 0, step}, {out, 0, z0}, {out + e, 0, z0}, {out + e, 0, step}};
-    st_face(side_, RGBA(178, 183, 194, 255), RGBA(178, 183, 194, 255), RGBA(160, 165, 176, 255), RGBA(160, 165, 176, 255));
+    st_face(side_, RGBA(126, 128, 132, 255), RGBA(126, 128, 132, 255), RGBA(115, 117, 121, 255), RGBA(115, 117, 121, 255));
     // across its middle, from the outside in: how far from the outer side (of what's outside the well), and what it is
-    static const struct { float a, b; uint8_t c0[3], c1[3]; } o_[5] = {{0, 0.20f, {182, 187, 198}, {164, 169, 180}}, {0.20f, 0.30f, {34, 36, 43}, {40, 42, 50}},
-                                                                       {0.30f, 0.72f, {98, 101, 109}, {82, 85, 93}}, {0.72f, 0.94f, {160, 164, 174}, {128, 132, 141}},
-                                                                       {0.94f, 1, {10, 11, 14}, {10, 11, 14}}};
-    static const struct { float a, b; uint8_t c0[3], c1[3]; } i_[4] = {{0, 0.08f, {10, 11, 14}, {10, 11, 14}}, {0.08f, 0.34f, {118, 122, 131}, {98, 101, 110}},
-                                                                       {0.34f, 0.86f, {78, 81, 89}, {62, 65, 73}}, {0.86f, 1, {24, 26, 33}, {24, 26, 33}}};
+    static const struct { float a, b; uint8_t c0[3], c1[3]; } o_[5] = {{0, 0.20f, {129, 130, 135}, {118, 119, 123}}, {0.20f, 0.30f, {37, 37, 39}, {43, 44, 45}},
+                                                                       {0.30f, 0.72f, {89, 90, 93}, {75, 76, 79}}, {0.72f, 0.94f, {115, 116, 120}, {95, 96, 99}},
+                                                                       {0.94f, 1, {11, 12, 12}, {11, 12, 12}}};
+    static const struct { float a, b; uint8_t c0[3], c1[3]; } i_[4] = {{0, 0.08f, {11, 12, 12}, {11, 12, 12}}, {0.08f, 0.34f, {89, 90, 93}, {89, 90, 93}},
+                                                                       {0.34f, 0.86f, {72, 72, 75}, {58, 58, 60}}, {0.86f, 1, {27, 28, 28}, {27, 28, 28}}};
     for (int k = 0; k < 9; k++) {
         const bool outer = k < 5;
         const float A = outer ? out : w1, B = outer ? w0 : in, a = outer ? o_[k].a : i_[k - 5].a, b = outer ? o_[k].b : i_[k - 5].b;
@@ -17042,8 +17042,8 @@ static void st_housing(float out, float in, float bar, float w0, float w1, float
     // the ridge goes on across the well's near end (its two sides stopped short there, in stubs), a seam under it
     const float ra = out + (w0 - out) * 0.72f, rb = w1 + (in - w1) * 0.34f;
     const float across[2][4][3] = {{{ra, 0, z0 - 0.012f}, {rb, 0, z0 - 0.012f}, {rb, 0, z0}, {ra, 0, z0}}, {{ra, 0, z0}, {rb, 0, z0}, {rb, 0, z0 + 0.027f}, {ra, 0, z0 + 0.027f}}};
-    st_face(across[0], RGBA(44, 46, 54, 255), RGBA(44, 46, 54, 255), RGBA(44, 46, 54, 255), RGBA(44, 46, 54, 255));
-    st_face(across[1], RGBA(128, 132, 141, 255), RGBA(112, 116, 125, 255), RGBA(146, 150, 160, 255), RGBA(160, 164, 174, 255));
+    st_face(across[0], RGBA(42, 42, 44, 255), RGBA(42, 42, 44, 255), RGBA(42, 42, 44, 255), RGBA(42, 42, 44, 255));
+    st_face(across[1], RGBA(95, 96, 99, 255), RGBA(102, 103, 107, 255), RGBA(106, 107, 111, 255), RGBA(115, 116, 120, 255));
 }
 
 // the well's corners rounded: the ridge's colour over what's past an arc in each of its four
@@ -17052,7 +17052,7 @@ static void st_well_corners(float w0, float w1, float z0, float z1)
     const float rx = fabsf(w1 - w0) * 0.2f;
     for (int k = 0; k < 4; k++) {
         const float x = k & 1 ? w1 : w0, z = k & 2 ? z1 : z0, dx = (k & 1 ? -1 : 1) * (w1 > w0 ? rx : -rx), dz = (k & 2 ? -1 : 1) * 0.085f;
-        const uint32_t c = k & 2 ? RGBA(120, 124, 133, 255) : RGBA(150, 154, 164, 255);
+        const uint32_t c = k & 2 ? RGBA(90, 91, 94, 255) : RGBA(109, 110, 114, 255);
         for (int i = 0; i < 3; i++) {
             const float a = i * 1.5708f / 3, b = (i + 1) * 1.5708f / 3;
             const float q[4][3] = {{x, 0, z}, {x + dx * (1 - sinf(a)), 0, z + dz * (1 - cosf(a))}, {x + dx * (1 - sinf(b)), 0, z + dz * (1 - cosf(b))}, {x, 0, z}};
@@ -17242,22 +17242,22 @@ static void st_rail(float side, float ztop, float zmeter, float level, bool rock
     // the lamps (Stage Tour's, close up): about thirty, filling the well edge to edge with only a fine dark line
     // between them (thick gaps and a border read as a barcode in a box), each flat and bright with a soft lighter top;
     // an unlit one its own colour, very dim, as a real LED off
-    const int n = railmode == 1 && mstyle == 2 ? 12 : 30;
+    const int n = railmode == 1 && mstyle == 2 ? 12 : 42;       // (as fine as Stage Tour's: thirty read as blocks)
     const bool bad = rock && lamps_bad(level);
     const Lamps ls = lamps_now(rock ? 0 : 1 + sp_on, level);
     for (int i = 0; !(railmode == 1 && mstyle == 1) && i < n; i++) {
-        float gapk = 0.09f;
+        float gapk = 0.12f;
         float f0 = (i + gapk) / n, f1 = (i + 1 - gapk) / n, k = (i + 0.5f) / n;
         uint32_t c;
         if (rock)       // (red, yellow, green: the teal over them in the footage is the Tour's energy-tank boost)
-            c = k < 0.4f ? RGBA(236, 44, 66, 255) : k < 0.6f ? RGBA(248, 186, 40, 255) : RGBA(74, 204, 86, 255);
+            c = k < 0.4f ? RGBA(222, 26, 74, 255) : k < 0.6f ? RGBA(236, 184, 72, 255) : RGBA(38, 172, 78, 255);
         else
             c = sp_on ? RGBA(205, 246, 255, 255) : RGBA(72, 208, 232, 255);     // (Star Power's own blue-white while on, not orange)
         bool on = level * n > i + 0.5f;
         if (on)
             c = lamp_lit(ls, c, k);
         int cr = c & 255, cg = (c >> 8) & 255, cb = (c >> 16) & 255;
-        float za = mz0 + (mz1 - mz0) * f0, zb = mz0 + (mz1 - mz0) * f1, zm_ = (za + zb) / 2;
+        float za = mz0 + (mz1 - mz0) * f0, zb = mz0 + (mz1 - mz0) * f1;
         float x0 = w0 + 0.004f, x1 = w1 - 0.004f;
         if (!on) {
             uint32_t d = RGBA(cr * 12 / 100 + 7, cg * 12 / 100 + 7, cb * 12 / 100 + 9, 255), d1 = d;
@@ -17266,12 +17266,8 @@ static void st_rail(float side, float ztop, float zmeter, float level, bool rock
             st_wquad(x0, x1, za, zb, d, d1);
             continue;
         }
-        uint32_t lo_ = RGBA(cr * 88 / 100, cg * 88 / 100, cb * 88 / 100, 255);
-        uint32_t hi2 = RGBA(cr + (255 - cr) * 16 / 100, cg + (255 - cg) * 16 / 100, cb + (255 - cb) * 16 / 100, 255);
-        st_wquad(x0, x1, za, zm_, lo_, c);
-        st_wquad(x0, x1, zm_, zb, c, hi2);
-        float zl = zb - (zb - za) * 0.16f;
-        st_wquad(x0 + 0.006f, x1 - 0.006f, zl, zb, RGBA(255, 255, 255, 40), RGBA(255, 255, 255, 80));
+        // (flat, a breath lighter at its far edge: a gloss on each made them toys)
+        st_wquad(x0, x1, za, zb, c, RGBA(cr + (255 - cr) * 12 / 100, cg + (255 - cg) * 12 / 100, cb + (255 - cb) * 12 / 100, 255));
     }
     if (lvc > 0.01f && !(railmode == 1 && mstyle == 1)) {
         // the lit lamps' own faint light on the frame round them (lamps, not paint): soft, a few percent
