@@ -3855,9 +3855,24 @@ static void own_shots_find(void)
         OwnStage g = {.v = G.venue3d, .people = crowd3d_ready() && wtcrowd_ready(), .seed = 2166136261u};
         for (const char * k = G.song ? G.song->name : ""; *k; k++)
             g.seed = (g.seed ^ (uint8_t)*k) * 16777619u;
-        for (int r = 0; r < 4; r++)
+        float mid[3] = {0, 0, 0}, front = -1e9f;
+        for (int r = 0; r < 4; r++) {
             cine_mark(r, g.mark[r]), g.on[r] = G.band[r] && G.band3d[r];
+            for (int c = 0; c < 3; c++)
+                mid[c] += g.mark[r][c] / 4;
+            front = fmaxf(front, g.mark[r][2]);
+        }
         n = ownshots_make(&g, s, 24);
+        // (no looking out at the crowd where it isn't at the stage: Hong Kong's is on boats across the water, and the picture was an empty deck)
+        const int by = wtcrowd_ready() ? wtcrowd_near(mid, front, 9) : 0;
+        if (by < 30) {
+            int k = 0;
+            for (int i = 0; i < n; i++)
+                if (s[i].kind != OWN_CROWD)
+                    s[k++] = s[i];
+            n = k;
+        }
+        plat_log("shots: %d of ours, %d of the crowd at the stage", n, by);
     }
     wtcam_own(s, n);
 }
@@ -6933,6 +6948,7 @@ static void draw_crowd3d(double beat)
             float bounce = (0.35f + 0.65f * G.band_loud) * (mood == 3 ? 1.0f : mood == 2 ? 0.75f : mood == 1 ? 0.4f : 0.1f);
             look.go = bounce, look.slow = stage_beat > 0.63f && G.t > 2;
             crowd_minds(&look, beat);
+            look.venue = G.venue3d;
             {
                 int ww, wh;
                 gfx_window_size(&ww, &wh);

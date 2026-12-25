@@ -173,6 +173,9 @@ Venue3D * venue3d_load(const char * zone);      // NULL: none
 void venue3d_free(Venue3D * v);
 const char * venue3d_lends(const char * zone, float off[3]);     // whose cameras and lights it has: its own, or another's moved so far
 bool band3d_screen(const Band3DDraw * cam, const float p[3], float * x, float * y, float * ppm);   // a stage point on screen
+// whoever stands on something of the venue's that's afloat: which of them (from 1; 0 dry land), and where that has the place now (after venue3d_time)
+int venue3d_afloat(const Venue3D * v, const float p[3]);
+void venue3d_aboard(const Venue3D * v, int which, const float p[3], float out[3]);
 const float * venue3d_mark(const Venue3D * v, int role);        // where a member stands: 0 drummer, 1 singer, 2 guitarist, 3 bassist
 void venue3d_draw(Venue3D * v, const Band3DDraw * cam, const float tint[3]);    // cam->pos: the stage's origin from the camera's target
 bool venue3d_disc(const Venue3D * v);           // from the player's own World Tour disc (graded as World Tour's night)

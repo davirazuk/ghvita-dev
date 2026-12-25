@@ -15,3 +15,4 @@ void wtcrowd_draw(const Band3DDraw * cam, double beat, double beat_len, int mood
                   int view_n, const CrowdLook * look);        // look: how they are where they're people and not pictures (crowd3d.h)
 // where one of them holds a camera up (any n: taken round the crowd); false: no crowd
 bool wtcrowd_hand(uint32_t n, float p[3]);
+int wtcrowd_near(const float mid[3], float front, float deep);    // how many stand that near the front of the stage

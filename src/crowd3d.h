@@ -10,6 +10,7 @@ typedef struct {
     float yaw;                  // which way they face (radians round; 0: down -z, the stage's way from the floor)
     uint32_t id;                // who: their body, their colours and their moves (any number, but always theirs)
     bool woman;
+    uint8_t ride;               // the boat they're on (venue3d_afloat; 0 none)
     uint8_t body, pose;         // (crowd3d_meet's)
     uint32_t guest[12];
 } CrowdOne;
@@ -27,6 +28,7 @@ typedef struct {
     float stage[3], half;       // the middle of the stage, and half its width: where that comes from
     float flash[3];             // lightning's and fire's, from the stage too
     float fine;                 // the picture's real lines for each of the 544 it's laid out in
+    const struct Venue3D * venue;       // what they're standing in
 } CrowdLook;
 
 void crowd3d_prepare(void);     // in the menus: the people begun in the background, if they haven't been made yet (once: kept in a file after)

@@ -37,6 +37,7 @@ static struct {
     double mood_at;
     bool had_mood, ones;
     float ones_at[3];           // (the stage they were turned to)
+    bool riders;                // (some of them are on boats)
     struct { float eye[3], back[3]; int keep; } shot[2];        // the shot each view had last, and how many of them it draws, of 256
 } C;
 
@@ -123,7 +124,7 @@ bool wtcrowd_load(const char * zone)
 }
 
 // Each of them as somebody who stands there: their feet where the picture's were, as tall, turned to the stage (nobody quite the same way)
-static void ones_make(const float stage[3])
+static void ones_make(const float stage[3], const struct Venue3D * venue)
 {
     if (C.ones && !memcmp(C.ones_at, stage, sizeof(C.ones_at)))
         return;
@@ -137,6 +138,8 @@ static void ones_make(const float stage[3])
         o->size = tall * q->iv / 2.594f;
         o->yaw = atan2f(-dx, -dz) + ((h >> 7 & 255) / 255.0f - 0.5f) * 0.7f;
         o->id = h, o->woman = q->model % 6 >= 4 || (h >> 16) % 5 == 0;
+        o->ride = venue ? (uint8_t)venue3d_afloat(venue, o->p) : 0;
+        C.riders |= o->ride != 0;
         crowd3d_meet(o);
     }
     memcpy(C.ones_at, stage, sizeof(C.ones_at)), C.ones = true;
@@ -148,7 +151,14 @@ static void ones_draw(const Band3DDraw * cam, const CrowdLook * look, const floa
     static float tall[MAXQ];
     float mv[16];
     int n = 0;
-    ones_make(look->stage);
+    ones_make(look->stage, look->venue);
+    // (whoever's on a boat goes up and down with it: it rocked under them, and they stood where they were, in the air by turns and in the deck)
+    for (int i = 0; C.riders && look->venue && i < C.n; i++)
+        if (one_[i].ride) {
+            float now[3];
+            venue3d_aboard(look->venue, one_[i].ride, one_[i].p, now);
+            memcpy(one_[i].guest, now, sizeof(now));
+        }
     // (nobody between the lens and who the shot is on)
     const float to[3] = {-cam->pos[0] - eye[0], -cam->pos[1] - eye[1], -cam->pos[2] - eye[2]}, tl = sqrtf(to[0] * to[0] + to[2] * to[2]) + 1e-6f, tx = to[0] / tl, tz = to[2] / tl;
     const float mx = SCREEN_W + gfx_over_x(), my = SCREEN_H + gfx_over_y(), lx = -gfx_over_x(), ly = -gfx_over_y();
@@ -399,4 +409,15 @@ bool wtcrowd_hand(uint32_t n, float p[3])
     const Q * q = &C.q[n % (uint32_t)C.n];
     p[0] = q->p[0], p[1] = q->y0 + (q->y1 - q->y0) * 0.86f, p[2] = q->p[2];
     return true;
+}
+
+// how many of them stand within so far of the front of the stage (its middle at their feet; the crowd's toward z)
+int wtcrowd_near(const float mid[3], float front, float deep)
+{
+    int n = 0;
+    for (int i = 0; C.ok && i < C.n; i++) {
+        const float x = C.q[i].p[0] - mid[0], z = C.q[i].p[2] - front;
+        n += z > -1 && z < deep && fabsf(x) < 7;
+    }
+    return n;
 }

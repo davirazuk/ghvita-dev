@@ -11232,6 +11232,50 @@ static void venue_live(Venue3D * v, double now)
     }
 }
 
+int venue3d_afloat(const Venue3D * v, const float p[3])
+{
+    // (each thing's box, off its corners: worked out once a venue. The smallest that has the place in it: a sampan beside a ship is inside the ship's)
+    static const Venue3D * of;
+    static float box[56][6];
+    if (!v || v->nlive <= 0)
+        return 0;
+    if (of != v) {
+        of = v;
+        for (int k = 0; k < 56; k++)
+            for (int c = 0; c < 3; c++)
+                box[k][c] = 1e9f, box[k][3 + c] = -1e9f;
+        for (int i = 0; i < v->nparts; i++) {
+            const V3Part * q = &v->parts[i];
+            for (int n = 0; (q->live || q->piece) && n < q->vc; n++) {
+                const int k = (q->piece ? q->piece[n] : q->live) - 1;
+                if (k < 0 || k >= v->nlive)
+                    continue;
+                for (int c = 0; c < 3; c++)
+                    box[k][c] = fminf(box[k][c], q->xyz[n * 3 + c]), box[k][3 + c] = fmaxf(box[k][3 + c], q->xyz[n * 3 + c]);
+            }
+        }
+    }
+    int best = 0;
+    float size = 1e9f;
+    for (int k = 0; k < v->nlive; k++) {
+        const float * b = box[k], a = (b[3] - b[0]) * (b[5] - b[2]);
+        if (v->live[k].kind == LIVE_FLOAT && a > 0 && a < size && p[0] > b[0] - 0.2f && p[0] < b[3] + 0.2f && p[2] > b[2] - 0.2f && p[2] < b[5] + 0.2f && p[1] > b[1] - 0.3f && p[1] < b[4] + 0.5f)
+            size = a, best = k + 1;
+    }
+    return best;
+}
+
+void venue3d_aboard(const Venue3D * v, int which, const float p[3], float out[3])
+{
+    if (which < 1 || which > v->nlive) {
+        memcpy(out, p, 12);
+        return;
+    }
+    const float * M = v->live[which - 1].M;
+    for (int r = 0; r < 3; r++)
+        out[r] = M[r * 4] * p[0] + M[r * 4 + 1] * p[1] + M[r * 4 + 2] * p[2] + M[r * 4 + 3];
+}
+
 static void venue_merge(Venue3D * v);
 
 // ---------------------------------------------------------------------------------------------- a stage for Tool's venue
