@@ -3527,12 +3527,13 @@ songs in one session, menus between them, on the build with worker threads (buil
 - [x] R. "also yea some venues arent their proper venues" (~21:50): the tour's gigs were half of them named after other games' stages (Cairo, London, Paris, Carhenge, Stone...), which aren't on World
       Tour's disc, and one of its own stood in for each under the other's name: Cairo was Hong Kong's harbour (Q's "flying boats"). Now every gig is where it says, and Options offers only what's there.
       RELEASED in v1249.
-- [ ] S. "and yea do all shi fix all shi make it all very good i want great alive and cool backgrounds with good performancee" (~21:52): C, with the venues' own life (the tree's living venues), the light, the crowd.
+- [x] S. "and yea do all shi fix all shi make it all very good i want great alive and cool backgrounds with good performancee" (~21:52): C, with the venues' own life (the tree's living venues), the light, the crowd.
 - WHERE IT STOPPED (2026-12-24, ~23:10, usage limit): fd993f0 (phones) is released. The batch after it is on the local branch wip-venues (ambient.c, the crowd's faces and clothes, castle's floor, Travis,
       the browser's setting): looked at, 240 fps on the PC in four venues, 60 in the browser, NOT YET through smoke, ports, ASan and the emulated Vita, and NOT RELEASED. Do those, release it, tick C and S;
       then V, then T. For V nothing's been measured yet: a slow disk can be had with strace -f -e inject=openat,read:delay_enter=N; the Vita's own log.txt is on its card (data/ghvita).
-- [ ] W. THEIR NEXT FIVE (2026-12-25, just after midnight, to be done BEFORE V and T: "add something to the list before the shit"):
-      (W1-W5 DONE 2026-12-25, see CHANGES.md of that day; released: see below.)
+- [x] W. THEIR NEXT FIVE (2026-12-25, just after midnight, to be done BEFORE V and T: "add something to the list before the shit"):
+      (W1-W5 DONE and RELEASED 2026-12-25 with Y's importing, C, S, AC and AD, ~03:45: see CHANGES.md of that day. Checked: smoke, all ports, two memory-checked runs of 40 s of a song each, the emulated
+      Vita 16.7 ms a frame, 6.2 of them drawing (5.6 before), 240 fps on the PC in castle and metalfest.)
       W1. "the animation transitions are fucked. Like the singer just teleports to the next animation and shit" (they've been playing v1243 to v1251). FIRST.
       W2. "fix the crowd cause ther animations are weird as hell too".
       W3. "ALSO per song star power shi like look at tesla coil / not per song per vvenue sorry i misspoke": each VENUE its own Star Power show, as World Tour's lab has its Tesla coil. Look at what the
@@ -3548,7 +3549,7 @@ songs in one session, menus between them, on the build with worker threads (buil
       too) through every animation there is: each performance (first, harder, calm), every moment, the leaps, the endings, the drummer's grooves, strokes and waiting, both hands on each instrument,
       the crowd's moves; watched from many frames, and measured (hands off the neck, limbs through bodies, feet through floors, bones that snap); what's wrong is fixed and released before V.
 - [ ] Y. "And in the way, don't forget to fix every known issue and every issue you find along the way. And please fix the permanent song importing thing." (2026-12-25, ~01:20)
-      - The importing: FOUND AND FIXED (not released yet). assets/disc had a songs.txt of one line and a half-made song (songsrc/aggro) in it since b0d762e; every update's bake was written over the
+      - The importing: FOUND, FIXED, RELEASED 2026-12-25. assets/disc had a songs.txt of one line and a half-made song (songsrc/aggro) in it since b0d762e; every update's bake was written over the
         device's own list of the disc's songs that are made, so all 87 were imported again from the first after every update, a song every 14 s while in the menus only, the song list going to its top
         and starting its music again at each. Now: those two are never unpacked, the songs in the library count as made (disc_songs_have), a whole image is remembered (disc/songs_whole.txt), a finished song
         leaves the list where it was; and one of the disc's songs in two folders shows once (twins_out).
@@ -3564,7 +3565,7 @@ songs in one session, menus between them, on the build with worker threads (buil
         played. The kit's go lets two run now, the rest stand still. In the game: a pose asked for and not begun in 60 ms is made on the spot (pose_take), and freezes.txt says what the workers had.
 - [x] AC. "also theres this issue with the instrument cclose ups i ccant describe and i think screenshots wont show it cause its on motion" (2026-12-25, ~02:50, playing v1251 at 240 fps, 2560x1600). BEFORE AB.
       Not in stills: measure how the instrument moves in the picture from frame to frame at 240 a second (the lens and the pose on different clocks? the follow swimming? the hand and strings shaking?).
-      FOUND AND FIXED (2026-12-25, not released yet): the lens rode on the instrument, so in the two tight hand shots (half a metre high) the whole ROOM swung round a guitar nailed to the screen: 60 to 110
+      FOUND, FIXED, RELEASED 2026-12-25: the lens rode on the instrument, so in the two tight hand shots (half a metre high) the whole ROOM swung round a guitar nailed to the screen: 60 to 110
       pixels of a 1600-high picture twice a second, 700 to 1200 px/s, against 10 to 30 in every other shot. Now whoever's hands it is stays where they were at the cut, swaying a third as much (src/game.c
       still_step/still_put), and the lens is on that point: 1 px. Their feet aren't in these pictures. And the lens is aimed by the pose that's shown (band3d.c kept_bone, band3d_take), not by whichever a
       worker had got to. To measure it: GHV_LENSLOG=1 + the kit's room.py and hops.py (every kind of shot), GHV_FOLLOWLOG=1 + GHV_FIXED_FPS=240 + swim2.py (one shot held).
@@ -3576,6 +3577,10 @@ songs in one session, menus between them, on the build with worker threads (buil
 - [ ] AB. "also better highway and note effects btw" (2026-12-25, ~02:50): the highway itself (its surface, rails, strings, strikeline, Star Power on it) and what a note does (hit flames, sparks, the sustain's
       burn, misses, Star Power notes, combos). After the batch with W and Y is out, BEFORE V. Look at World Tour's own first, at their size (2560x1600, Stage Tour's HUD). Not: the rail up the board past
       the meters, stretched highways, orange Star Power, boxes floating off the rails. No frames lost by it, on the Vita either.
+      NOT THE NOTES THEMSELVES: shown a sheet of new ones (round 3D gems, chrome, new cups) they said "I hate those gems" (2026-12-25, ~03:50). The notes and the cups keep the look they have; it's the effects.
+      Then: "Just the cups could be IMPROVED not redesigned and gems too iguess": the same shapes, colours and look, only sharp (the art's 128 x 64, drawn 210 wide at 2560 x 1600) and cleaner. Nothing new.
+      And: "Aren't the cups and shit animated on actual Guitar Hero?" They are: a hit throws the button's head up out of its cup on its neck and it sinks back, it's lit while the fret's held, and stays up,
+      trembling, through a held note. The same cups, moving so.
 - [ ] Z. ONE OF THE LAST THINGS (2026-12-25, ~01:45): "check every setting, see if they're supposed to be there, see if anything's missing. Add a translations, like add the Portuguese and shit, and also
       add a first boot configuration shit. But like, do this like for last, like one of the last things you do." So after X and V, before T (the card gets it all).
 - [ ] V. The optimizing (after every other item is done AND released, and X): nothing visible may change. Slow storage first (a Vita's SD card, SD2Vita): the start, the menus, the song list's covers, a song's
@@ -3589,7 +3594,7 @@ songs in one session, menus between them, on the build with worker threads (buil
 - [x] M. "improve fretting and strumming and the hud is better but still kinda weird and yea" (2026-12-24, ~20:55, playing v1234 or v1243): FIRST NOW. The hands, both of them; and look at the HUD as they
       have it (2560x1600, Stage Tour's style, their own songs), not at my own small pictures of it.
       RELEASED in v1249: the picking hand aslant and strumming from the wrist, fingers on their own string, chords that move the hand; the HUD's housing, rail and dial drawn again.
-- [ ] C. "And do more venue,animation,model work"
+- [x] C. "And do more venue,animation,model work"
 - [x] D. "Effects too and fretting everythin"
 - [x] E. "And lightning could be better remember to not mess up the performance and optimizing"
 - [x] F. "Yea also improve the customization after" (after the others: the rockers' own making, YOUR BAND)
