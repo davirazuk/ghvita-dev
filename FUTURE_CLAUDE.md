@@ -3553,6 +3553,15 @@ songs in one session, menus between them, on the build with worker threads (buil
         and starting its music again at each. Now: those two are never unpacked, the songs in the library count as made (disc_songs_have), a whole image is remembered (disc/songs_whole.txt), a finished song
         leaves the list where it was; and one of the disc's songs in two folders shows once (twins_out).
       - every other known issue, and what's found on the way: here, ticked as they go.
+      - [x] a leg came off its hip by 17 cm for three frames when a leap began (one speed limit for a whole body now, inertia()); knees popped as a held foot let go (Midori's 22 times in 40 s; FootHold.air);
+        World Tour songs' own moments began in plain view (they keep to the cuts now: 77 of 80).
+      - [ ] ONLY THE STORED POSES HAVE A ROCKER'S OWN BUILD (found 2026-12-25 by xcheck.py: a drummer waited 7% smaller than he played). CAS_Physique and the face sliders (shape_build) are applied when the
+        models are made; every LIVE pose (disc_perf, disc_show: nearly the whole song) is on World Tour's plain skeleton: Lars without his belly (pelvis 1.5, chest 1.35), Axel and Marcus without their chests
+        (1.4, 1.26), Aaron, Midori and Rina 7% too tall, Hayley 10%. And the face bones are laid on the head as they are (band3d.c, "The face as the model's own"), so no slider shows at all. To do: the
+        build on each live skeleton (per skeleton, not one global), the faces from it, looked at rocker by rocker; and what it costs the Vita.
+- [ ] AB. "also better highway and note effects btw" (2026-12-25, ~02:50): the highway itself (its surface, rails, strings, strikeline, Star Power on it) and what a note does (hit flames, sparks, the sustain's
+      burn, misses, Star Power notes, combos). After the batch with W and Y is out, BEFORE V. Look at World Tour's own first, at their size (2560x1600, Stage Tour's HUD). Not: the rail up the board past
+      the meters, stretched highways, orange Star Power, boxes floating off the rails. No frames lost by it, on the Vita either.
 - [ ] Z. ONE OF THE LAST THINGS (2026-12-25, ~01:45): "check every setting, see if they're supposed to be there, see if anything's missing. Add a translations, like add the Portuguese and shit, and also
       add a first boot configuration shit. But like, do this like for last, like one of the last things you do." So after X and V, before T (the card gets it all).
 - [ ] V. The optimizing (after every other item is done AND released, and X): nothing visible may change. Slow storage first (a Vita's SD card, SD2Vita): the start, the menus, the song list's covers, a song's

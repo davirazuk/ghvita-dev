@@ -4994,11 +4994,11 @@ static void feet_plant(Band3D * m, float (*M)[12], double stamp, bool stand)
         }
         float o[3] = {h->off[0], h->off[1], h->off[2]};
         if (!h->on && stand) {
-            // (up over a tenth of a second: it was 5 cm off the floor from one frame to the next, and the knee jerked)
+            // (up over a tenth of a second, from wherever it was held: it was 5 cm off the floor from one frame to the next, and the knee jerked)
             h->air += st;
             const float rise = h->air >= 6 ? 1 : h->air / 6;
-            float l = sqrtf(o[0] * o[0] + o[2] * o[2]), up = (fminf(0.05f, l * 0.45f) - (low > 0 ? low : 0)) * rise * rise * (3 - 2 * rise);
-            o[1] = up > o[1] ? up : o[1];
+            float l = sqrtf(o[0] * o[0] + o[2] * o[2]), up = fminf(0.05f, l * 0.45f) - (low > 0 ? low : 0);
+            o[1] += (up > o[1] ? up - o[1] : 0) * rise * rise * (3 - 2 * rise);
         }
         // the leg to it
         float ank[3], at[3], fwd[3] = {-M[1][2], -M[1][6], -M[1][10]};

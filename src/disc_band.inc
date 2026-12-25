@@ -4636,6 +4636,17 @@ static bool perf_cuts(DiscDrum * dd, double t, int now, double next)
     return any;
 }
 
+// whether one's to begin or be over at a cut now
+bool disc_perf_turn(const DiscDrum * dd, double t)
+{
+    for (int i = 0; dd && i < dd->n; i++) {
+        const double into = t - dd->at[i], left = dd->len[i] - into;
+        if (dd->len[i] >= 0 && into >= 0 && left > -KEEP_OVER && !dd->out[i] && dd->quick[i] <= 0 && (dd->in[i] < 2 || left < fmin(1.25, dd->len[i] / 3)))
+            return true;
+    }
+    return false;
+}
+
 static float perf_weight(const DiscDrum * dd, int i, double t, float * frame)
 {
     double into = t - dd->at[i];

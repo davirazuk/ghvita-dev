@@ -10073,6 +10073,9 @@ static void draw_band(double beat)
                 // (and in a second)
                 anew = show_tick(r, beat + BAND_LEAD * bpm / 60, bpm > 1 ? bpm : 120, wild_now, G.sp_active || hard_at(r, G.t + 0.9)) || anew;
             }
+            // (before the camera's aimed at a cut: only whoever changes is posed)
+            if (band_dry && !anew && !(r >= 1 && shown && G.t > 0 && disc_perf_turn(pf, G.t + BAND_LEAD)) && !(bp->anew_t > 0 && G.t - bp->anew_t < 0.15))
+                continue;
             if (r >= 1 && (pf || shown) && jump_f < 0 && (G.t > 0 || shown) && (!pf || disc_drum_bones(pf) <= band3d_bones(m3))) {
                 float * live = band3d_live(m3), to = bp->show_to;
                 const float rs = bp->rest * bp->rest * (3 - 2 * bp->rest);

@@ -113,6 +113,7 @@ typedef struct {
     int now;                    // the picture's just cut (1), or they're out of it (2): what's to change changes at once
     double next;                // and in how many seconds it cuts next
 } DiscShowAt;
+bool disc_perf_turn(const DiscDrum * dd, double t);     // one of theirs begins or is over, if the picture cuts now
 bool disc_perf_when(const DiscDrum * dd, int i, double * at, double * len);     // a moment of theirs: when, and how long (seconds)
 DiscShow * disc_show_calm(const char * rocker, int role, float bpm, uint32_t not_this);
 // a pose of a performance, at a beat of it, for how alike two are: where the head, the elbows, the hands, the feet and the instrument or the stand are
