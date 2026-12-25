@@ -189,6 +189,7 @@ static bool calib_fresh, calib_start_video;   // the menu asked for the audio or
 static int calib_from = S_MAIN;               // and which screen to hand back to when it's done
 static int controllers_from = 10;   // (S_OPTIONS)
 static void setup_begin(bool one);
+static bool setup_trying(void);
 static void songs_again(void);
 // a controller or guitar is plugged in (the Vita's own buttons don't count): the menus name its buttons, not a keyboard
 // the prompts show the keyboard's keys: a PC played on its keyboard last (a controller plugged in but not in use showed
@@ -1947,10 +1948,16 @@ static void menu_rocker_shown(int r, const char * name, int look, float cx, floa
         Band3DDraw d = {0};
         d.hands.ga = -1;
         if (r >= 2) {
-            int st = (int)(phase * 16) % 16, hit = fmod(beats, 1) < 0.18 ? 1 : fmod(beats, 1) < 0.36 ? 2 : 0;
-            d.fa = st * 3 + hit;
-            d.fb = ((st + 1) % 16) * 3 + hit;
+            // (strumming as in a song: down on the beat and up between, the pick on the strings. The clip's own arm went from pose to pose three times a beat a hand's breadth out in front of them: on
+            // the women, whom it wasn't made for, it hung in the air)
+            const int st = (int)(phase * 16) % 16;
+            const float s_ = sinf((float)fmod(beats, 1) * 6.2831853f), stroke = s_ * (1.3f - 0.3f * s_ * s_);
+            d.fa = st * 3 + 1, d.fb = ((st + 1) % 16) * 3 + 1;
             d.wb = (float)fmod(phase * 16, 1);
+            d.fa2 = d.fa + 1, d.fb2 = d.fb + 1, d.w2 = 0.65f + 0.35f * stroke;
+            d.spline = true;
+            d.fp = ((st + 15) % 16) * 3 + 1, d.fn = ((st + 2) % 16) * 3 + 1, d.fp2 = d.fp + 1, d.fn2 = d.fn + 1;
+            d.stroke = fabsf(stroke) < 0.01f ? 0.01f : stroke, d.swing = 0.066f;
             if (band3d_has_hands(model)) {
                 d.hands.ga = st;
                 d.hands.gb = (st + 1) % 16;
@@ -2047,7 +2054,9 @@ static void menu_rocker_shown(int r, const char * name, int look, float cx, floa
         band3d_quad(&floor_cam, fp, glow->tex, uv, lc);
         band3d_quad(&floor_cam, sp, glow->tex, uv, sc);
 #ifndef __vita__
-        float at[3];
+        float at[3], way[3];
+        if (menu_rocker_on == 0 && getenv("GHV_MODELFACE") && band3d_looking(model, &d, way))
+            d.yaw += atan2f(way[0], way[2]) - yaw0;     // (the head seen from in front, however they stand)
         if (menu_rocker_on >= 0 && band3d_placed(model, &d, menu_rocker_on, at)) {
             // (as last posed: a view's twelve frames bring it there)
             for (int k = 0; k < 3; k++)
@@ -2475,6 +2484,13 @@ static void stage_ground(Tex * v, float u0, float v0, float u1, float v1, float 
     gfx_blend(BLEND_ALPHA);
 }
 
+// a venue's picture behind the menus; of one that has none (Tool's), another's
+static Tex * ground_pic(const char * zone)
+{
+    Tex * v = res_venue_preview(zone);
+    return v ? v : res_venue_preview("recordstore");
+}
+
 // the menus' ground over a tall window (0..1 both ways): the picture's middle, as tall as the window
 static void menu_ground_tall(uint32_t col, Tex * v)
 {
@@ -2483,7 +2499,7 @@ static void menu_ground_tall(uint32_t col, Tex * v)
     if (v || last) {
     } else if (ui_new()) {
         const char * zone = strcmp(cfg.venue, "song") && strcmp(cfg.venue, "random") && strcmp(cfg.venue, "classic") ? cfg.venue : "recordstore";
-        v = res_venue_preview(zone);
+        v = ground_pic(zone);
     } else
         v = res.bg_menu;
     gfx_rect(0, 0, 1, 1, RGBA(12 * k / 255, 16 * k / 255, 26 * k / 255, 255));
@@ -2543,7 +2559,7 @@ static void menu_back_draw(uint32_t col)
         // user didn't take to the paisley); the frames over it carry the look
         {
             const char * zone = strcmp(cfg.venue, "song") && strcmp(cfg.venue, "random") && strcmp(cfg.venue, "classic") ? cfg.venue : "recordstore";
-            Tex * last = game_last_stage(), * v = last ? last : res_venue_preview(zone);
+            Tex * last = game_last_stage(), * v = last ? last : ground_pic(zone);
             if (v) {
                 stage_ground(v, 0, v == last, 1, v != last, SCREEN_W, SCREEN_H, (float)SCREEN_W / SCREEN_H, k / 255.0f, v == last);
                 return;
@@ -6716,7 +6732,7 @@ static void draw_select(const Song * s, bool loading)
                                                                                                                     : "recordstore";
         // (sharp, its light turned down so it's behind the menu and not in it: out of focus it was a smear - "this blur on the menus is weird")
         bool live_set = lobby_live_set() && wt_stage_draw_at(true);
-        Tex * v = live_set ? NULL : res_venue_preview(zone);
+        Tex * v = live_set ? NULL : ground_pic(zone);
         float tall = 0;
         if (touch_only)
             menu_upright_foot(&tall);
@@ -12479,6 +12495,12 @@ static void news_screen(void)
         go(S_TITLE);
 #endif
     static const char * const lines[] = {
+        "Every note has its own strum. With notes a third of a second apart, the guitarist's hand stood still on four in every ten. It holds a pick now, too.",
+        "Guitars and basses rest against whoever plays them, both hands on them. The women's hung in the air in front, and so did half the bassists'.",
+        "The drummers have their own faces at last. None of them did, and their teeth stuck out of their mouths as they played.",
+        "The crowd fills the whole floor and stands on it. An alley ran through it from the camera to the stage, its back and sides were bare, and everybody floated a hand above the ground.",
+        "A note's fire burns down on its cup instead of floating away, and a held note keeps its own colour.",
+        "The first start lets you try your frets, shows you more, and ends with a first song. Options > General asks it all again.",
         "The fire of a note hit is really here: it had been left out of every release since it was made, and a hit was a white square.",
         "The camera starts every shot where it should. One cut in six began off its place, and slid there for a second or two.",
         "Travis has his own sleeves, neck and collar, and nobody's eyes roll up till only the white is left.",
@@ -14873,7 +14895,7 @@ int main(void)
         }
         // (several on a phone held upright, on controllers: the whole picture - each side of it cut off, so was each side's player)
         plat_portrait_song((screen == S_PLAY || screen == S_PAUSE || screen == S_RESUME) && !(game_duo_on() && !game_touch_pads));
-        plat_song_keys(screen == S_PLAY);
+        plat_song_keys(screen == S_PLAY || setup_trying());
         plat_key_frets(game_arcade() ? (cfg.strum || cfg.touch_frets != 1 ? 0 : 2)
                                      : (cfg.strum || cfg.touch_frets != 1 ? 0 : 1));
         // a phone with a controller or a keyboard on it: those play, the on-screen pads go (a touch brings them back)

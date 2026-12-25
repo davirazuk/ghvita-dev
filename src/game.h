@@ -158,6 +158,8 @@ void game_force_venue(const char * zone);
 extern bool game_touch_pads;
 extern bool game_pc_keys;        // a PC's keyboard: keys are named, not the Vita's buttons
 float ui_keycap(const char * label, float x, float y, float h, float alpha);
+uint32_t game_try_frets(const Pad * pad);           // the frets held on whatever's played, as a song reads them (the first setup's try of them); plat_song_keys on
+void game_fret_hint(int lane, float x, float y, float size);        // and what plays that one: its key's or its button's picture, its top at y
 // the next game_start is practice: from..to seconds over and over at speed (0.5..1), and nothing counts
 void game_practice(double from, double to, float speed);
 float game_song_speed(void);    // the music's speed this run: 1 normal

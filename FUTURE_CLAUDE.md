@@ -3619,6 +3619,15 @@ songs in one session, menus between them, on the build with worker threads (buil
 - [x] T. "after all and the fixes for everybroken stuff i said put it all on the sd" (~21:55): when N, O, P, Q, R, S and M are released: the Vita's card, if it's in the PC (the kit's card.sh BUILD).
       DONE 2026-12-25: build 1277 on the card (read back, 1604 files), and the words of 22 World Tour songs on it (the kit's cardwords.sh: worked out here from their disc's image, put over the card's own only where that
       was still as copied off it). The next version reaches it by the game's own updater, or the kit's card.sh BUILD.
+- [x] AB. "Oh, just get updates working somehow else, and do the other shit, because I know there's missing stuff probably, and um improve the make sure the fire isn't fucked, and yeah, also improve the first time
+      setting shit." and, playing v1277 on the phone: "there's this one guy, his jaw is broken ... even when he's playing ... I think it's Aaron", "some weird empty crowd spaces", "do some more performance optimizing and
+      shit, and bug fixes", "improve strumming/picking and some characters, especially female, don't hold the stuff right", "After you're done, get everything on the SD card and on my phone too, the songs, everything."
+      (2026-12-25, afternoon.) DONE: CHANGES.md "Hands that play, faces for the drummers, a full floor; the page updates itself".
+      WHAT THIS ONE TAUGHT: they were right every time and I had measured the wrong thing before. The strumming: each stroke I'd looked at was fine, and four notes in ten had none; `GHV_PICKTIP=1` logs every note and where
+      the pick is (the kit's st.sh + strum.py: notes without a stroke, and how far off each is). The jaw: `nbones == 128` shut every drummer (129: his kit) out of the face code; look for others like it. The crowd: two rules
+      meant to keep it out of the way cut an alley through it; `GHV_CROWDWHY=1` (kit's why2.py: from above, who's left out and why). The instruments: `GHV_HUGLOG=1` (kit's hugall.sh: everybody's gap, menus and song).
+      `GHV_MOUTH="open smile strain brow"`, `GHV_MODELS` + `GHV_MODELVIEWS` + `GHV_MODELFACE=1` (the kit's mv.sh, faces.sh): all 97 rockers' faces or hands on a sheet in seconds. DO THAT BEFORE SAYING A ROCKER IS FINE.
+      THE WEB PAGE updates itself now, with no key (tools/web/page_update.yml says how; page-build.txt on it says which build is live). A deploy key for it was refused by the permission check: it isn't needed.
 - [x] U. "oh and phone mode too needs work" (~22:05): the game on a phone: upright (its pad under the picture) and on its side (buttons over it), menus, the HUD there, speed. Look at pictures of each with
       the kit's eslook.sh first (GHV_TOUCH, GHV_VPADS, GHV_PHONECAM).
       DONE 2026-12-24 (fd993f0, the build after v1249): see CHANGES.md "A phone held in the hand". To look: the kit's esscr.sh TAG "SCREEN NUMBERS", esrun.sh TAG "TOUR VIEWS", estouch.sh TAG VENUE SONG FRAMES (TAPS=, WIN=720x1600).

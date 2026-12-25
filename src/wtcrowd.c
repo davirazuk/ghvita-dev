@@ -6,11 +6,14 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include "disc.h"
 #include "plat.h"
 #include "wtcrowd.h"
+#include "wtcam.h"
 #include "crowd_boxes.inc"
 #include "crowd_moves.inc"
+#include "crowd_fill.inc"
 
 enum { MAXQ = BAND3D_CROWD, MAXM = 8, MOODS = 4 };
 
@@ -19,13 +22,15 @@ typedef struct {
     float iu, iv;               // one over how much of its cell it shows, across and down
     uint8_t top[3], bot[3];     // baked colour
     uint8_t model, rank;        // rank: who's left out first when there's room for fewer (any order that isn't theirs)
+    uint16_t nth;               // which of World Tour's they are, as its file has them
     float phase;
 } Q;
 
 static CrowdOne one_[MAXQ];             // the same, as people (crowd3d.c)
 static struct {
     bool ok;
-    int n;
+    int n, own;                 // (own: how many of them World Tour stood there)
+    bool grounded;              // their feet are on the ground: crowd_fill.inc knew where it is
     Q q[MAXQ];
     int cols, rows, cw, ch, frames, views, moods;
     float per[MAXM][MOODS];
@@ -45,6 +50,54 @@ static int by_z(const void * a, const void * b)
 {
     const float x = ((const Q *)a)->p[2], y = ((const Q *)b)->p[2];
     return x < y ? -1 : x > y;
+}
+
+// the places World Tour left bare (crowd_fill.inc): each somebody like those round them, the first to be left out where there's room for fewer
+static void fill(const char * zone)
+{
+    const int own = C.own;
+#ifndef __vita__
+    if (getenv("GHV_CROWDFILL"))        // (the tool's own look)
+        return;
+#endif
+    for (size_t i = 0; i < sizeof(crowd_fills) / sizeof(crowd_fills[0]); i++) {
+        if (strcmp(zone, crowd_fills[i].zone) || crowd_fills[i].own != own)
+            continue;
+        // (the ground under those of World Tour's, worked out once and for all: seven thousand questions of a venue's triangles were a tenth of a second of a Vita's loading)
+        for (int j = 0; j < own; j++) {
+            const float by = crowd_fills[i].ground[C.q[j].nth] * 0.01f;
+            C.q[j].y0 += by, C.q[j].y1 += by;
+        }
+        C.grounded = true;
+#ifndef __vita__
+        if (getenv("GHV_NOFILLCROWD"))  // (tests: World Tour's alone)
+            return;
+#endif
+        for (int k = 0; k < crowd_fills[i].n && C.n < MAXQ; k++) {
+            const int16_t * a = crowd_fills[i].at[k];
+            const float x = a[0] * 0.01f, y = a[1] * 0.01f, z = a[2] * 0.01f;
+            const uint32_t h = (uint32_t)(k + 5) * 2654435761u;
+            int by = 0, like = (int)((h >> 9) % (uint32_t)own);
+            float best = 1e9f;
+            for (int j = 0; j < own; j++) {
+                const float dx = C.q[j].p[0] - x, dz = C.q[j].p[2] - z, d = dx * dx + dz * dz;
+                if (d < best)
+                    best = d, by = j;
+            }
+            Q * q = &C.q[C.n];
+            *q = C.q[like];
+            // (as tall as those they're with, in their light)
+            const float tall = C.q[by].y1 - C.q[by].y0, was = q->y1 - q->y0;
+            q->hw *= tall / was;
+            q->p[0] = x, q->p[1] = C.q[by].p[1], q->p[2] = z;
+            q->y1 = y + tall * (0.8855f - q->uv[1]) * q->iv, q->y0 = q->y1 - tall;
+            memcpy(q->top, C.q[by].top, 3), memcpy(q->bot, C.q[by].bot, 3);
+            q->phase = (h >> 8 & 1023) / 1024.0f;
+            q->rank = (uint8_t)(200 + (h >> 20) % 56);
+            C.n++;
+        }
+        return;
+    }
 }
 
 void wtcrowd_free(void)
@@ -99,9 +152,14 @@ bool wtcrowd_load(const char * zone)
         uint32_t h = (uint32_t)(C.n + 13) * 2654435761u;
         q->phase = (h >> 8 & 1023) / 1024.0f;
         q->rank = (uint8_t)(h >> 20);
+        // (ours have a tenth of their picture empty under their shoes, and World Tour's quads go a little into the floor: every crowd stood a hand over the ground. wtcrowd_ground has the rest)
+        q->y0 -= 0.13f, q->y1 -= 0.13f;
+        q->nth = (uint16_t)C.n;
         C.n++;
     }
     fclose(f);
+    C.own = C.n;
+    fill(zone);
     qsort(C.q, (size_t)C.n, sizeof(Q), by_z);           // (from the stage out: drawn from the lens out, whichever side it's on)
     for (size_t i = 0; i < sizeof(crowd_boxes) / sizeof(crowd_boxes[0]); i++)
         if (!strcmp(zone, crowd_boxes[i].zone) && C.cw == 48 && C.ch == 96 && C.views == 2 && C.moods == 4)
@@ -123,6 +181,34 @@ bool wtcrowd_load(const char * zone)
     return C.ok;
 }
 
+// where somebody's feet are: that far down their picture
+static inline float feet_of(const Q * q)
+{
+    return q->y1 - (q->y1 - q->y0) * (0.8855f - q->uv[1]) * q->iv;
+}
+
+// The ground they stand on where it isn't flat: their feet on it, if it's no further off than a step (World Tour's own stand over a field's hollows, and knee deep in its humps)
+void wtcrowd_ground(const struct Venue3D * v)
+{
+    if (!C.ok || !v || C.grounded)
+        return;
+#ifndef __vita__
+    if (getenv("GHV_CROWDFILL"))
+        return;
+#endif
+    int n = 0;
+    float most = 0;
+    for (int i = 0; i < C.n; i++) {
+        Q * q = &C.q[i];
+        const float y = feet_of(q), f = venue3d_ground(v, q->p[0], q->p[2], y + 0.55f, y - 0.7f), by = f - y;
+        if (fabsf(by) < 0.03f || fabsf(by) > 0.55f)
+            continue;
+        q->y0 += by, q->y1 += by, n++, most = fmaxf(most, fabsf(by));
+    }
+    C.ones = false;
+    plat_log("wtcrowd: %d of them set down on the ground (%.2f at most)", n, most);
+}
+
 // Each of them as somebody who stands there: their feet where the picture's were, as tall, turned to the stage (nobody quite the same way)
 static void ones_make(const float stage[3], const struct Venue3D * venue)
 {
@@ -134,7 +220,7 @@ static void ones_make(const float stage[3], const struct Venue3D * venue)
         const float tall = q->y1 - q->y0, dx = stage[0] - q->p[0], dz = stage[2] - q->p[2];
         const uint32_t h = (uint32_t)(i + 7) * 2654435761u ^ (uint32_t)(int)(q->p[0] * 97) * 40503u ^ (uint32_t)(int)(q->p[2] * 89) * 30011u;
         // (the cell's a camera's picture of them, 2.594 m of it, their feet .8855 of the way down)
-        o->p[0] = q->p[0], o->p[1] = q->y1 - tall * (0.8855f - q->uv[1]) * q->iv, o->p[2] = q->p[2];
+        o->p[0] = q->p[0], o->p[1] = feet_of(q), o->p[2] = q->p[2];
         o->size = tall * q->iv / 2.594f;
         o->yaw = atan2f(-dx, -dz) + ((h >> 7 & 255) / 255.0f - 0.5f) * 0.7f;
         o->id = h, o->woman = q->model % 6 >= 4 || (h >> 16) % 5 == 0;
@@ -143,6 +229,22 @@ static void ones_make(const float stage[3], const struct Venue3D * venue)
         crowd3d_meet(o);
     }
     memcpy(C.ones_at, stage, sizeof(C.ones_at)), C.ones = true;
+}
+
+// Who'd stand before whoever the shot is on: their head or their hands across the line from the lens to that one's chest, no wider than the two of them are. It went to where the lens
+// is aimed (the floor, often) and as wide as a door, and a straight alley ran through the floor of people from the lens to the stage: "weird empty crowd spaces" - the user
+typedef struct { float x, y, z, ux, uz, up, l; } Sight;
+
+static Sight sight_of(const float eye[3], const float to[3])
+{
+    const float x = to[0] - eye[0], z = to[2] - eye[2], l = sqrtf(x * x + z * z) + 1e-6f;
+    return (Sight){eye[0], eye[1], eye[2], x / l, z / l, (to[1] - eye[1]) / l, l};
+}
+
+static inline bool in_the_way(const Sight * s, float x, float feet, float z, float size)
+{
+    const float dx = x - s->x, dz = z - s->z, along = dx * s->ux + dz * s->uz, off = fabsf(dx * s->uz - dz * s->ux);
+    return along > 0 && along < s->l - 0.4f && off < 0.34f * size + 0.30f * along / s->l && s->y + s->up * along < feet + 1.95f * size;
 }
 
 static void ones_draw(const Band3DDraw * cam, const CrowdLook * look, const float right[3], const float up[3], const float back[3], const float eye[3], float k, int most)
@@ -159,10 +261,21 @@ static void ones_draw(const Band3DDraw * cam, const CrowdLook * look, const floa
             venue3d_aboard(look->venue, one_[i].ride, one_[i].p, now);
             memcpy(one_[i].guest, now, sizeof(now));
         }
-    // (nobody between the lens and who the shot is on)
-    const float to[3] = {-cam->pos[0] - eye[0], -cam->pos[1] - eye[1], -cam->pos[2] - eye[2]}, tl = sqrtf(to[0] * to[0] + to[2] * to[2]) + 1e-6f, tx = to[0] / tl, tz = to[2] / tl;
+    const Sight way = sight_of(eye, look->guard);
     const float mx = SCREEN_W + gfx_over_x(), my = SCREEN_H + gfx_over_y(), lx = -gfx_over_x(), ly = -gfx_over_y();
     const int step = back[2] > 0 ? -1 : 1;
+#ifndef __vita__
+    static int why = -1;                // tests: GHV_CROWDWHY=seconds, once that far into the pictures: everybody in view, and which rule left them out
+    if (why < 0)
+        why = getenv("GHV_CROWDWHY") != NULL;
+    static int why_f;
+    const bool say_why = why > 0 && ++why_f % 40 == 0;
+    if (say_why)
+        fprintf(stderr, "why eye %.2f %.2f %.2f to %.2f %.2f %.2f screen %.0f %.0f %.0f %.0f k %.0f\n", eye[0], eye[1], eye[2], look->guard[0] - eye[0], look->guard[1] - eye[1], look->guard[2] - eye[2], lx, ly, mx, my, k);
+#define WHY(r) do { if (say_why) fprintf(stderr, "why %d at %.2f %.2f %.2f on screen %.0f %.0f px %.0f far %.1f\n", r, o->p[0], o->p[1], o->p[2], X, Y, px * o->size, far); } while (0)
+#else
+#define WHY(r) (void)0
+#endif
     for (int i = step > 0 ? 0 : C.n - 1; i >= 0 && i < C.n && n < most; i += step) {
         const CrowdOne * o = &one_[i];
         const float dx = o->p[0] - eye[0], dz = o->p[2] - eye[2], dy = o->p[1] + o->size - eye[1], far = -(dx * back[0] + dy * back[1] + dz * back[2]);
@@ -172,11 +285,15 @@ static void ones_draw(const Band3DDraw * cam, const CrowdLook * look, const floa
         if (X + r < lx || X - r > mx || Y + r < ly || Y - r > my)
             continue;
         // (whoever's bigger than the picture stands to one side of it: an arm of theirs went across the whole of it)
-        if (px * o->size > 330 && fabsf(X - (lx + mx) / 2) < (mx - lx) * (px * o->size > 620 ? 0.36f : 0.25f))
+        if (px * o->size > 330 && fabsf(X - (lx + mx) / 2) < (mx - lx) * (px * o->size > 620 ? 0.36f : 0.25f)) {
+            WHY(1);
             continue;
-        const float along = dx * tx + dz * tz, off = fabsf(dx * tz - dz * tx);
-        if (along > 0 && along < tl - 0.4f && off < 0.42f * o->size + 0.05f * along && eye[1] + to[1] * along / tl < o->p[1] + 2.0f * o->size)
+        }
+        if (in_the_way(&way, o->p[0], o->p[1], o->p[2], o->size)) {
+            WHY(2);
             continue;
+        }
+        WHY(0);
         see[n] = o, tall[n++] = 1.8f * o->size * px;
     }
     band3d_cam_matrix(cam, mv);
@@ -258,10 +375,8 @@ void wtcrowd_draw(const Band3DDraw * cam, double beat, double beat_len, int mood
             lit[0][s][c] = (int)(256 * fminf(1.6f, (all[c] + 0.85f * from_stage[c]) * (1 - 0.6f * near)));
             lit[1][s][c] = (int)(256 * fminf(1.6f, (0.62f * all[c] + 0.75f * from_stage[c]) * (1 - 0.60f * near)));
         }
-    // nobody stood across the line to who the shot is on: the band's own shots from the floor (the whole band in a line, House of Blues) looked at the backs
-    // of the front rows. Measured in 3D, so World Tour's shots over the crowd, heads low in the picture, keep their heads
-    const float tx = -cam->pos[0] - eye[0], ty = -cam->pos[1] - eye[1], tz = -cam->pos[2] - eye[2], tl = sqrtf(tx * tx + ty * ty + tz * tz) + 1e-6f;
-    const float ux = tx / tl, uy = ty / tl, uz = tz / tl;
+    const float aim[3] = {-cam->pos[0], -cam->pos[1], -cam->pos[2]};
+    const Sight way = sight_of(eye, look ? look->guard : aim);
     const float mx = SCREEN_W + gfx_over_x() + 20, my = SCREEN_H + gfx_over_y() + 20, lx = -gfx_over_x() - 20, ly = -gfx_over_y() - 20;
     __typeof__(C.shot[0]) * shot = &C.shot[view_n & 1];
     // (a shot's own share of them, kept while it lasts: worked out anew as it moved, people came and went)
@@ -272,6 +387,10 @@ void wtcrowd_draw(const Band3DDraw * cam, double beat, double beat_len, int mood
     const int step = back[2] > 0 ? -1 : 1;              // (looking at the stage: the last row's the nearest)
     // (the big ones from the front of the arrays, the small ones from the back: a draw each, their edges are made another way)
     int n = 0, big = 0;
+#ifndef __vita__
+    if (!view_n && getenv("GHV_CROWDWHY"))
+        fprintf(stderr, "why eye %.2f %.2f %.2f to %.2f %.2f %.2f screen %.0f %.0f %.0f %.0f k %.0f\n", eye[0], eye[1], eye[2], way.ux * way.l, way.up * way.l, way.uz * way.l, lx, ly, mx, my, k);
+#endif
     for (int pass = cut ? 0 : 1; pass < 2; pass++) {
         const int keep = pass ? shot->keep : 256;
         int seen = 0;
@@ -287,12 +406,17 @@ void wtcrowd_draw(const Band3DDraw * cam, double beat, double beat_len, int mood
             const float half = tall * 0.5f * px;
             if (X + half < lx || X - half > mx || Y + half < ly || Y - half > my)
                 continue;
-            const float along = dx * ux + dy * uy + dz * uz;
-            if (along > 0 && along < tl - 0.5f) {
-                const float ox = dx - ux * along, oy = dy - uy * along, oz = dz - uz * along, r = tall * 0.5f + 0.25f;
-                if (ox * ox + oy * oy + oz * oz < r * r)
-                    continue;
+            if (in_the_way(&way, q->p[0], feet_of(q), q->p[2], tall * q->iv / 2.594f)) {
+#ifndef __vita__
+                if (pass && !view_n && getenv("GHV_CROWDWHY"))
+                    fprintf(stderr, "why 2 at %.2f %.2f %.2f on screen %.0f %.0f px %.0f far %.1f\n", q->p[0], q->y0, q->p[2], X, Y, 2 * half, far);
+#endif
+                continue;
             }
+#ifndef __vita__
+            if (pass && !view_n && getenv("GHV_CROWDWHY"))
+                fprintf(stderr, "why 0 at %.2f %.2f %.2f on screen %.0f %.0f px %.0f far %.1f\n", q->p[0], q->y0, q->p[2], X, Y, 2 * half, far);
+#endif
             seen++;
             if (!pass)
                 continue;
@@ -421,3 +545,142 @@ int wtcrowd_near(const float mid[3], float front, float deep)
     }
     return n;
 }
+
+#ifndef __vita__
+// tools/crowd_fill.sh: where more of them could stand. World Tour left its floors of people bare where none of its own lenses looked - a hole round each place one stood, nobody at the back or past
+// the ends of the rows - and ours look there, a phone held upright most of all. Every place an arm's length or more from anybody, on the same floor as whoever's nearest, with nothing over it, nothing
+// between them and nobody's lens in it, that some lens of the venue's sees. Written as src/crowd_fill.inc has them (centimetres)
+void wtcrowd_fill_find(const struct Venue3D * v, const float (*mark)[3], const char * out)
+{
+    enum { MOST = 3000, CAMS = 1600 };
+    static float at[MAXQ + MOST][3], worth[MAXQ + MOST];
+    static WtCam cam[CAMS];
+    int n = 0, nc = 0;
+    float lo[2] = {1e9f, 1e9f}, hi[2] = {-1e9f, -1e9f};
+    // how far each of World Tour's is off the ground; where that's nothing like it is for those round them (a gap between two planks, a cable) it's theirs
+    static float off[MAXQ], by[MAXQ];
+    for (int i = 0; i < C.own; i++) {
+        const float y = feet_of(&C.q[i]), g = venue3d_ground(v, C.q[i].p[0], C.q[i].p[2], y + 0.55f, y - 0.7f) - y;
+        off[i] = fabsf(g) > 0.55f ? 9 : g;
+    }
+    for (int i = 0; i < C.own; i++) {
+        float near[9][2];
+        int m = 0;
+        for (int j = 0; j < C.own; j++) {
+            const float dx = C.q[j].p[0] - C.q[i].p[0], dz = C.q[j].p[2] - C.q[i].p[2], d = dx * dx + dz * dz;
+            if (j == i || off[j] > 8 || d > 9 || fabsf(C.q[j].p[1] - C.q[i].p[1]) > 0.5f)
+                continue;
+            int k = m < 9 ? m++ : 9;
+            for (; k > 0 && near[k - 1][0] > d; k--)
+                if (k < 9)
+                    near[k][0] = near[k - 1][0], near[k][1] = near[k - 1][1];
+            if (k < 9)
+                near[k][0] = d, near[k][1] = off[j];
+        }
+        for (int a = 0; a < m; a++)     // (the middle one of them)
+            for (int b = a + 1; b < m; b++)
+                if (near[b][1] < near[a][1]) {
+                    const float t = near[a][1];
+                    near[a][1] = near[b][1], near[b][1] = t;
+                }
+        const float mid = m ? near[m / 2][1] : 0;
+        by[i] = off[i] > 8 || (m >= 3 && fabsf(off[i] - mid) > 0.12f) ? mid : off[i];
+    }
+    for (; n < C.n && n < C.own; n++) {
+        const Q * q = &C.q[n];
+        at[n][0] = q->p[0], at[n][1] = feet_of(q) + by[n], at[n][2] = q->p[2];
+        for (int c = 0; c < 2; c++)
+            lo[c] = fminf(lo[c], at[n][c * 2]), hi[c] = fmaxf(hi[c], at[n][c * 2]);
+    }
+    while (nc < CAMS && wtcam_shot(nc, &cam[nc]))
+        nc++;
+    const int had = n;
+    if (getenv("GHV_CROWDFILLLOG")) {           // (how the floor is under those who stand there already)
+        int none = 0, h[9] = {0};
+        for (int i = 0; i < had; i++) {
+            const float f = venue3d_ground(v, at[i][0], at[i][2], at[i][1] + 2.2f, at[i][1] - 1.5f), d = f - at[i][1];
+            if (f < -1e8f)
+                none++;
+            else
+                h[d < -0.6f ? 0 : d < -0.3f ? 1 : d < -0.15f ? 2 : d < -0.05f ? 3 : d < 0.05f ? 4 : d < 0.15f ? 5 : d < 0.3f ? 6 : d < 0.6f ? 7 : 8]++;
+        }
+        const clock_t t0 = clock();
+        for (int i = 0; i < had; i++) {
+            const Q * q = &C.q[i];
+            const float f = venue3d_ground(v, q->p[0], q->p[2], at[i][1] + 1.2f, at[i][1] - 1.5f);
+            if (i % 60 == 0 && getenv("GHV_QUADS"))
+                fprintf(stderr, "quad %s floor %.2f bottom %+.2f feet %+.2f top %+.2f tall %.2f uv %.2f..%.2f size %.2f\n", C.zone, f, q->y0 - f, at[i][1] - f, q->y1 - f, q->y1 - q->y0, q->uv[1], q->uv[3],
+                        (q->y1 - q->y0) * q->iv / 2.594f);
+        }
+        plat_log("crowd fill: %s: %d floors in %.2f ms", C.zone, had, (double)(clock() - t0) * 1e3 / CLOCKS_PER_SEC);
+        plat_log("crowd fill: %s: floor under them: none %d, lower %d %d %d %d, the same %d, higher %d %d %d %d", C.zone, none, h[0], h[1], h[2], h[3], h[4], h[5], h[6], h[7], h[8]);
+    }
+    uint32_t seed = 40503;
+    #define RND() ((seed = seed * 1664525u + 1013904223u) >> 8 & 0xffff) / 65535.0f
+    // outwards from who's there: a ring of places round each, and round each of those (four times over)
+    for (int from = 0, turn = 0; turn < 7; turn++) {
+        const int to = n;
+        for (int i = turn ? from : 0; i < to && n < had + MOST; i++)
+            for (int k = 0; k < 10 && n < had + MOST; k++) {
+                const float back = at[i][2] - lo[1], gap = back < 9 ? 0.95f : back < 18 ? 1.15f : 1.45f;
+                const float a = (k + RND()) * 0.6283f, r = gap * (1.02f + 0.35f * RND()), x = at[i][0] + cosf(a) * r, z = at[i][2] + sinf(a) * r, y = at[i][1];
+                if (x < lo[0] - 5 || x > hi[0] + 5 || z < lo[1] || z > hi[1] + 8)
+                    continue;
+                bool ok = true;
+                for (int j = 0; j < n && ok; j++) {
+                    const float dx = at[j][0] - x, dz = at[j][2] - z;
+                    ok = dx * dx + dz * dz > gap * gap;
+                }
+                for (int m = 0; m < 4 && ok; m++)
+                    ok = hypotf(mark[m][0] - x, mark[m][2] - z) > 3.6f;
+                // its floor, and the same all round their feet
+                float f = ok ? venue3d_ground(v, x, z, y + 2.2f, y - 0.7f) : -1e9f;
+                ok = ok && fabsf(f - y) < 0.30f;
+                for (int m = 0; m < 6 && ok; m++) {
+                    const float g = venue3d_ground(v, x + cosf(m * 1.0472f) * 0.34f, z + sinf(m * 1.0472f) * 0.34f, y + 2.2f, y - 0.7f);
+                    ok = fabsf(g - f) < 0.16f;
+                }
+                for (int m = 0; m < 3 && ok; m++) {
+                    const float h = m == 0 ? 0.35f : m == 1 ? 1.0f : 1.7f, p0[3] = {at[i][0], at[i][1] + h, at[i][2]}, p1[3] = {x, f + h, z};
+                    ok = !venue3d_blocked(v, p0, p1);
+                }
+                if (!ok)
+                    continue;
+                // who sees them (an upright phone looks as wide as World Tour does, and a lot further down)
+                float w = 0;
+                for (int c = 0; c < nc && ok; c++) {
+                    const float d[3] = {x - cam[c].eye[0], f + 1.2f - cam[c].eye[1], z - cam[c].eye[2]}, far = sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+                    if (hypotf(d[0], d[2]) < 2.0f && fabsf(d[1]) < 1.6f)
+                        ok = false;     // (standing on it)
+                    const float * F = cam[c].fwd, fl = hypotf(F[0], F[2]) + 1e-4f, along = (d[0] * F[0] + d[2] * F[2]) / fl, side = fabsf(d[0] * F[2] - d[2] * F[0]) / fl;
+                    const float down = atan2f(-d[1], fmaxf(along, 0.01f)) + asinf(fmaxf(-1, fminf(1, F[1])));
+                    if (along < 1.5f || far > 45 || side > along * tanf(cam[c].hfov * 0.00873f) + 0.5f || down > 0.85f || down < -0.6f)
+                        continue;
+                    const float p1[3] = {x, f + 1.5f, z};
+                    if (!venue3d_blocked(v, cam[c].eye, p1))
+                        w += 1 / (4 + far * far);
+                }
+                if (!ok || w <= 0)
+                    continue;
+                at[n][0] = x, at[n][1] = f, at[n][2] = z, worth[n] = w, n++;
+            }
+        from = to;
+    }
+    #undef RND
+    FILE * o = fopen(out, "a");
+    if (!o)
+        return;
+    fprintf(o, "Z %s %d %d\nG", C.zone, C.own, n - had);
+    for (int k = 0; k < C.own; k++) {
+        int j = 0;
+        while (j < had - 1 && C.q[j].nth != k)
+            j++;
+        fprintf(o, " %d", (int)lroundf(by[j] * 100));
+    }
+    fputc('\n', o);
+    for (int i = had; i < n; i++)
+        fprintf(o, "%d %d %d %.5f\n", (int)lroundf(at[i][0] * 100), (int)lroundf(at[i][1] * 100), (int)lroundf(at[i][2] * 100), worth[i]);
+    fclose(o);
+    plat_log("crowd fill: %s: %d more places than its %d, %d lenses", C.zone, n - had, C.own, nc);
+}
+#endif

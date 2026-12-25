@@ -198,14 +198,7 @@ public class GHVitaActivity extends SDLActivity {
     private String readToken() throws Exception {
         java.io.File f = new java.io.File(getExternalFilesDir(null), "update.txt");
         if (!f.exists()) {
-            // the one the build baked in (the repository's ANDROID_UPDATE_TOKEN secret)
-            try {
-                InputStream in = getAssets().open("ghv/update_token");
-                String t = readAll(in).trim();
-                return t.isEmpty() ? null : t;
-            } catch (java.io.IOException e) {
-                return null;
-            }
+            return null;                // (asked as anyone)
         }
         java.io.BufferedReader r = new java.io.BufferedReader(new java.io.FileReader(f));
         String t = r.readLine();
@@ -346,20 +339,6 @@ public class GHVitaActivity extends SDLActivity {
             // (no token: asked as anyone, which a public repository answers)
             java.net.HttpURLConnection rc = open(API, token, "application/vnd.github+json");
             int code = rc.getResponseCode();
-            if (code == 401 || code == 403 || code == 404) {
-                // an old token in update.txt: the one built into the app instead
-                String baked = null;
-                try {
-                    baked = readAll(getAssets().open("ghv/update_token")).trim();
-                } catch (java.io.IOException e) {
-                    baked = null;
-                }
-                if (baked != null && !baked.isEmpty() && !baked.equals(token)) {
-                    token = baked;
-                    rc = open(API, token, "application/vnd.github+json");
-                    code = rc.getResponseCode();
-                }
-            }
             if ((code == 401 || code == 403 || code == 404) && token != null) {
                 token = null;                   // refused: asked without one (a public repository answers)
                 rc = open(API, token, "application/vnd.github+json");

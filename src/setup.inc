@@ -1,7 +1,7 @@
-// The first start's questions (main.c): the language, what's played on, how it looks, how hard, how much of the show, sound and picture in time. One a page, each answered with one press, the
-// best guess chosen already; back goes back. Again from Options > General. A game from before them is asked its language once, where the device's isn't English
+// The first start's questions (main.c): the language, what's played on (and a try of it), how it looks, how hard, how much of the show, sound and picture in time, and a first song. One a page, each
+// answered with one press, the best guess chosen already; back goes back. Again from Options > General. A game from before them is asked its language once, where the device's isn't English
 
-enum { SU_LANG, SU_PLAY, SU_LOOK, SU_HARD, SU_SHOW, SU_SYNC, SU_DONE, SU_PAGES };
+enum { SU_LANG, SU_PLAY, SU_TRY, SU_LOOK, SU_HARD, SU_SHOW, SU_SYNC, SU_DONE, SU_PAGES };
 enum { SU_ROWS = 6 };
 typedef struct { char name[64], say[200]; int val; } SetupRow;
 
@@ -9,6 +9,19 @@ static int su_page, su_after = S_MAIN;
 static bool su_one;                     // only the language
 static bool su_guitar;                  // a guitar's what they play: its buttons to be told next
 static double su_t;
+#define SU_TAP 20                       // (the try's own buttons on a touch screen: these bits of pressed, a fret each)
+static struct {
+    unsigned was, done;                 // the frets down last time; those that have been played
+    bool strum_was;
+    double hit[5], end;                 // when each was last played; when the last of them was (0: not yet)
+} su_try;
+static int su_song = -1;                // the song the last page offers
+
+// the page's frets being tried: keys, a controller and a guitar are read as they are in a song
+static bool setup_trying(void)
+{
+    return screen == S_SETUP && su_page == SU_TRY;
+}
 
 static void setup_begin(bool one)
 {
@@ -23,13 +36,30 @@ static bool su_has(int page)
     if (page == SU_SHOW)
         return false;                   // (they see to it themselves)
 #endif
+    if (page == SU_TRY && su_one)
+        return false;
     return !su_one || page == SU_LANG;
 }
 
 static const char * su_title(int page)
 {
-    static const char * const t[SU_PAGES] = {"YOUR LANGUAGE", "WHAT DO YOU PLAY ON?", "HOW SHOULD IT LOOK?", "HOW GOOD ARE YOU?", "HOW MUCH OF THE SHOW?", "SOUND AND PICTURE IN TIME", "YOU'RE READY TO ROCK"};
+    static const char * const t[SU_PAGES] = {"YOUR LANGUAGE", "WHAT DO YOU PLAY ON?", "TRY IT", "HOW SHOULD IT LOOK?", "HOW GOOD ARE YOU?", "HOW MUCH OF THE SHOW?", "SOUND AND PICTURE IN TIME", "YOU'RE READY TO ROCK"};
     return t[page];
+}
+
+// a song to start with: a known length, a guitar, the easiest there is of them (never the same way twice by its name: nobody's first is always the first of the list)
+static int su_first_song(void)
+{
+    int best = -1, bw = 1 << 30;
+    for (int i = 0; i < songs_count(); i++) {
+        const Song * g = songs_get(i);
+        if (!g || !(g->parts & 1 << PART_GUITAR) || g->length_ms < 90000 || g->length_ms > 330000)
+            continue;
+        const int hard = g->diff[PART_GUITAR] < 0 ? 3 : g->diff[PART_GUITAR], w = hard * 4000 + (g->length_ms > 240000 ? 2500 : 0) - (g->plays > 0 ? 3000 : 0) + (int)(g->name[0] * 131u % 997);
+        if (w < bw)
+            bw = w, best = i;
+    }
+    return best;
 }
 
 static int su_add(SetupRow * r, int n, int val, const char * name, const char * say)
@@ -97,10 +127,19 @@ static int su_rows(int page, SetupRow * r, int * at)
         n = su_add(r, n, 1, "Later", "It's under Options, Calibration. Worth it with a TV or wireless headphones.");
         *at = 0;
         break;
+    case SU_TRY:
+        break;                          // (nothing to choose: the frets themselves)
     default:
-        n = su_add(r, n, 0, "Let's play", "Everything here can be changed under Options, any time.");
+        if (su_song >= 0 && su_song < songs_count()) {
+            const Song * g = songs_get(su_song);
+            char say_[200];
+            snprintf(say_, sizeof(say_), "%s - %s", g->artist, g->name);
+            n = su_add(r, n, 2, "Play a first song", "");
+            snprintf(r[n - 1].say, sizeof(r[n - 1].say), "%s", say_);
+        }
         n = su_add(r, n, 1, "Get songs", "Thousands of them, free, made by players.");
-        *at = songs_count() ? 0 : 1;
+        n = su_add(r, n, 0, su_song >= 0 ? "Look around" : "Let's play", "Everything here can be changed under Options, any time.");
+        *at = 0;
         break;
     }
     return n;
@@ -145,37 +184,103 @@ static void su_gem(int lane, float x, float y, float w)
     gfx_sprite(atlas_get(res.game, nm), x - w / 2, y - w * 0.25f, w, w * 0.5f, WHITE);
 }
 
-// a small highway running off: its lanes' notes (a bit a lane, the farthest first)
-static void su_board(float x, float top, float bot, float wide, const uint8_t * notes, int n)
+// a cup, its head out of it by so much, and the fire a hit leaves on it (age: how long ago, seconds; the game's own film of it: tools/hwfx.py)
+static void su_cup(int lane, float x, float y, float w, float out)
 {
-    const float wn = wide / 2, wf = wide * 0.19f;
+    char nm[32];
+    snprintf(nm, sizeof(nm), "%s_%d", cfg.cup_skin ? "cupdeep" : "cup", lane);
+    const Sprite * s = atlas_get(res.game, nm);
+    gfx_sprite_uv(s, x - w / 2, y - w * 0.17f, w, w * 0.36f, 0, 0.27f, 1, 1, WHITE);
+    if (out > 0.01f) {
+        snprintf(nm, sizeof(nm), "cap_%d", lane);
+        gfx_sprite(atlas_get(res.game, nm), x - w * 0.45f, y - w * (0.24f + 0.10f * out), w * 0.9f, w * 0.44f, WHITE);
+    }
+}
+
+static void su_fire(int lane, float x, float y, float w, float age)
+{
+    const Sprite * s = atlas_get(res.fx, lane & 1 ? "fire_b" : "fire_a");
+    if (!s || !s->tex || age < 0 || age > 0.34f)
+        return;
+    const float at = 1.6f + age / 0.34f * 13.4f, f = at - floorf(at), fw = w * 1.35f, fh = fw * 1.55f;
+    gfx_blend(BLEND_ADD);
+    for (int k = 0; k < 2; k++) {
+        const int i = (int)at + k;
+        if (i > 15)
+            break;
+        const float u = (i % 8) / 8.0f, v = i / 8 * 0.5f, a = k ? f : 1 - f;
+        gfx_sprite_uv(s, x - fw / 2, y - fh * 0.93f, fw, fh, u + 0.002f, v + 0.002f, u + 0.123f, v + 0.498f, RGBA(255, 255, 255, (int)(235 * a)));
+    }
+    gfx_blend(BLEND_ALPHA);
+}
+
+static float su_out(float age)
+{
+    const float up = age < 0 || age > 0.2f ? 0 : age < 0.04f ? 1 : 1 - (age - 0.04f) / 0.16f;
+    return up * up * (3 - 2 * up);
+}
+
+// A small highway, as the big one is: the board coming at you, its notes a bit a lane, one row after another for ever, each hit as it's at the cups and gone in fire. top, bot: where on the page it's
+// from and to; wide: how wide it is where it ends; hit: rather than notes, the frets as somebody plays them (when each was last, NULL: the notes)
+static void su_board(float x, float top, float bot, float wide, const uint8_t * notes, int n, const double * hit, unsigned down)
+{
+    const float r = 0.36f, line = bot - (bot - top) * 0.13f, half_at = wide / 2 * 0.93f, van = (top - line * r) / (1 - r), far_ = 1 / r - 1;     // (how much narrower at its far end; where it'd end)
+    #define SU_AT(d) (1 / (1 + (d) * far_))       // (d: 0 at the cups, 1 at the far end, less than 0 nearer)
+    #define SU_Y(k) (van + (line - van) * (k))
     Tex * hw = res_highway_preview(strcmp(cfg.highway, "own") ? cfg.highway : "axel");
-    const float p[4][3] = {{x - wf, top, 0}, {x + wf, top, 0}, {x + wn, bot, 0}, {x - wn, bot, 0}}, uv[4][2] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
-    const uint32_t far_ = hw ? RGBA(150, 150, 150, 60) : RGBA(18, 18, 26, 80), near_ = hw ? RGBA(200, 200, 200, 255) : RGBA(26, 26, 36, 255), c[4] = {far_, far_, near_, near_};
-    gfx_tex(hw);
-    gfx_quad(p, uv, c);
+    const double t = now_s - su_t, per = 0.42;
+    const float ahead = 2.1f, go = (float)fmod(t / ahead, 1);
+    const float near_d = -0.105f;
+    enum { CUTS = 14 };
+    for (int i = 0; i < CUTS; i++) {
+        const float d0 = near_d + (1 - near_d) * i / CUTS, d1 = near_d + (1 - near_d) * (i + 1) / CUTS, k0 = SU_AT(d0), k1 = SU_AT(d1);
+        const float v0 = 1 - (d0 + go), v1 = 1 - (d1 + go), h0 = half_at * k0, h1 = half_at * k1;
+        const float l0 = fminf(1, (1 - d0) * 1.7f), l1 = fminf(1, (1 - d1) * 1.7f);
+        const int g = hw ? 205 : 30;
+        const float p[4][3] = {{x - h1, SU_Y(k1), 0}, {x + h1, SU_Y(k1), 0}, {x + h0, SU_Y(k0), 0}, {x - h0, SU_Y(k0), 0}};
+        const float vb = floorf(v1), uv[4][2] = {{0, v1 - vb}, {1, v1 - vb}, {1, v0 - vb}, {0, v0 - vb}};
+        const uint32_t c0 = RGBA(g, g, g, (int)(255 * l0)), c1 = RGBA(g, g, g, (int)(255 * l1)), c[4] = {c1, c1, c0, c0};
+        gfx_tex(hw);
+        gfx_quad(p, uv, c);
+    }
     gfx_tex(NULL);
+    const float kn = SU_AT(near_d), kf = SU_AT(1), none[4][2] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
     for (int e = 0; e <= 5; e++) {
         // the rails, and the strings between
-        const float s = e / 2.5f - 1, th = e % 5 ? 0.6f : 2;
-        const uint32_t a = RGBA(225, 228, 240, 40), b = RGBA(225, 228, 240, e % 5 ? 90 : 255), rc[4] = {a, a, b, b};
-        const float r[4][3] = {{x + s * wf - th * 0.4f, top, 0}, {x + s * wf + th * 0.4f, top, 0}, {x + s * wn + th, bot, 0}, {x + s * wn - th, bot, 0}};
-        gfx_quad(r, uv, rc);
+        const float q = e / 2.5f - 1, th = e % 5 ? 0.7f : 3.2f;
+        const uint32_t a = RGBA(225, 228, 240, 0), b = e % 5 ? RGBA(225, 228, 240, 120) : RGBA(196, 202, 218, 255), rc[4] = {a, a, b, b};
+        const float at = e % 5 ? 0 : q * 3;
+        const float rp[4][3] = {{x + q * half_at * kf - th * 0.4f, SU_Y(kf), 0}, {x + q * half_at * kf + th * 0.4f, SU_Y(kf), 0}, {x + q * half_at * kn + at + th, SU_Y(kn), 0}, {x + q * half_at * kn + at - th, SU_Y(kn), 0}};
+        gfx_quad(rp, none, rc);
     }
-    const float line = 0.86f;
-    for (int l = 0; l < 5; l++) {
-        const float half = wf + (wn - wf) * line, gw = half * 0.4f;
-        su_gem(l, x - half + half * 2 * (l + 0.5f) / 5, top + (bot - top) * line, gw * 0.98f);
+    const float lw = half_at * 0.4f, cw = lw * 1.02f;
+    float age[5];
+    for (int l = 0; l < 5; l++)
+        age[l] = hit ? (float)(now_s - hit[l]) : 9;
+    const int now_row = (int)floor(t / per);
+    for (int j = now_row; notes && !hit && j >= 0 && j > now_row - 2; j--)
+        for (int l = 0; l < 5; l++)
+            if (notes[j % n] >> l & 1)
+                age[l] = fminf(age[l], (float)(t - j * per));
+    #define SU_X(l, k) (x + ((l) - 2) * lw * (k))
+    for (int l = 0; l < 5; l++)
+        su_cup(l, SU_X(l, 1), line, cw, fmaxf(su_out(age[l]), down >> l & 1 ? 0.45f : 0));
+    // (the furthest first)
+    for (int j = now_row + (int)(ahead / per) + 1; notes && j > now_row; j--) {
+        const float d = (float)((j * per - t) / ahead);
+        if (d <= 0 || d >= 1)
+            continue;
+        const float k = SU_AT(d);
+        for (int l = 0; l < 5; l++)
+            if (notes[j % n] >> l & 1)
+                su_gem(l, SU_X(l, k), SU_Y(k), cw * k);
     }
-    gfx_rect(x - (wf + (wn - wf) * line), top + (bot - top) * line + wide * 0.045f, (wf + (wn - wf) * line) * 2, 2, RGBA(235, 235, 245, 150));
-    // (coming down it, nearer and nearer together the further off they are)
-    const float roll = (float)fmod((now_s - su_t) * 0.5, 1);
-    for (int i = 0; i < n; i++) {
-        const float d = (i + roll) / n, z = line * d * d * 0.92f + 0.03f, half = wf + (wn - wf) * z;
-        for (int l = 0; l < 5 && z < line - 0.03f; l++)
-            if (notes[(i + (int)((now_s - su_t) * 0.5) * (n - 1)) % n] >> l & 1)
-                su_gem(l, x - half + half * 2 * (l + 0.5f) / 5, top + (bot - top) * z, half * 0.4f);
-    }
+    for (int l = 0; l < 5; l++)
+        su_fire(l, SU_X(l, 1), line - cw * 0.02f, cw, age[l]);
+    gfx_tex(NULL);
+    #undef SU_X
+    #undef SU_AT
+    #undef SU_Y
 }
 
 // a key's cap or a button, lit in its fret's colour
@@ -233,9 +338,9 @@ static void su_picture(int page, int val, float x, float y, float w, float h)
     }
     case SU_LOOK: {
         static const uint8_t some[6] = {1, 4, 2, 8, 16, 5};
-        su_board(cx, y + 24, y + h - 20, w * 0.56f, some, 6);
+        su_board(cx, y + 14, y + h - 6, fminf(w * 0.60f, h * 0.62f), some, 6, NULL, 0);
         gfx_tex(NULL);
-        const float L = cx - w * 0.29f, R = cx + w * 0.29f, by = y + h * 0.42f;
+        const float L = cx - w * 0.29f, R = cx + w * 0.29f, by = y + h * 0.40f;
         if (val) {
             // Stage Tour's: two steel boxes a side on the rail, the dial on its arm, the meters in the rails
             for (int s = 0; s < 2; s++)
@@ -263,7 +368,7 @@ static void su_picture(int page, int val, float x, float y, float w, float h)
     case SU_HARD: {
         static const uint8_t notes[4][8] = {{1, 0, 2, 0, 4, 0, 2, 0}, {1, 2, 0, 8, 4, 0, 3, 0}, {3, 8, 4, 16, 0, 12, 2, 1}, {1, 2, 4, 9, 24, 8, 20, 6}};
         static const int many[4] = {6, 7, 8, 8};
-        su_board(cx, y + 24, y + h - 20, w * 0.74f, notes[val & 3], many[val & 3]);
+        su_board(cx, y + 14, y + h - 6, fminf(w * 0.86f, h * 0.98f), notes[val & 3], many[val & 3], NULL, 0);
         break;
     }
     case SU_SHOW: {
@@ -297,6 +402,16 @@ static void su_picture(int page, int val, float x, float y, float w, float h)
         break;
     }
     default:
+        if (val == 2 && su_song >= 0 && su_song < songs_count()) {
+            // the song it offers: its sleeve
+            Tex * sleeve = thumb_get(songs_get(su_song));
+            const float z = fminf(w, h) * 0.72f;
+            gfx_rect(cx - z / 2 - 3, cy - z / 2 - 3, z + 6, z + 6, RGBA(0, 0, 0, 170));
+            if (sleeve) {
+                gfx_sprite(&(Sprite){sleeve, 0, 0, 1, 1, 256, 256}, cx - z / 2, cy - z / 2, z, z, WHITE);
+                break;
+            }
+        }
         if (res.logo)
             gfx_sprite(&(Sprite){res.logo, 0, 0, 1, 1, 512, 330}, cx - w * 0.46f, cy - w * 0.46f * 330 / 512, w * 0.92f, w * 0.92f * 330 / 512, WHITE);
         break;
@@ -310,11 +425,126 @@ static void setup_done(void)
     config_save();
 }
 
+// on to the next page that's asked here, or back to the one before
+static void su_step(int way)
+{
+    do
+        su_page += way;
+    while (su_page > 0 && su_page < SU_PAGES && !su_has(su_page));
+    if (su_page == SU_TRY)
+        memset(&su_try, 0, sizeof(su_try)), su_try.was = 0x1f;     // (what's down as it comes up was the last page's answer)
+    if (su_page == SU_DONE)
+        su_song = su_first_song();
+    su_t = now_s;
+}
+
+// a page's title, and how far along it is
+static void su_head(bool up)
+{
+    banner(su_title(su_page));
+    int pages = 0, here = 0;
+    for (int p = 0; p < SU_PAGES; p++)
+        if (su_has(p))
+            here = p == su_page ? pages : here, pages++;
+    for (int p = 0; p < pages && pages > 1; p++) {
+        const float dx = (up ? 700 : 920) - (pages - p) * 22;
+        gfx_rect(dx, up ? 70 : 44, 16, 4, p == here ? RGBA(255, 210, 90, 255) : p < here ? RGBA(200, 60, 40, 255) : RGBA(90, 98, 120, 255));
+    }
+}
+
+// What they've said they play on, played: each fret once, its cup lit and burning as it is in a song. A set of keys nobody told them, a controller read as another one or a guitar with its frets crossed
+// was found out in the middle of the first song
+static void su_try_screen(void)
+{
+    const bool up = portrait_menu, taps = touch_only && plat_input_last() != 2 && !guitar_plugged(), strums = !taps && (cfg.strum || guitar_plugged());
+    const unsigned down = taps ? pressed >> SU_TAP & 0x1f : game_try_frets(&pad);
+    const bool strum = pad.key_strum || (pad.buttons & (BTN_DOWN | BTN_CROSS));
+    const unsigned fresh = taps ? down : strums ? (strum && !su_try.strum_was ? down : 0) : down & ~su_try.was;
+    su_try.was = down, su_try.strum_was = strum;
+    menu_music();
+    if (fresh) {
+        for (int l = 0; l < 5; l++)
+            if (fresh >> l & 1)
+                su_try.hit[l] = now_s;
+        su_try.done |= fresh;
+        ui_sound(SND_UI_MOVE);
+        if (cfg.haptics)
+            plat_haptic(0.4f, 14);
+        if (su_try.done == 0x1f && !su_try.end)
+            su_try.end = now_s, ui_sound(SND_STAR);
+    }
+    if ((pressed & BTN_START) || (taps && (pressed & BTN_CROSS)) || (su_try.end && now_s - su_try.end > 1.7)) {
+        ui_sound(SND_UI_SELECT);
+        su_step(1);
+        return;
+    }
+    if ((pressed & BTN_SELECT) || (taps && (pressed & BTN_CIRCLE))) {
+        ui_sound(SND_UI_BACK);
+        su_step(-1);
+        return;
+    }
+    gfx_begin(0, 0, 0);
+    gfx_2d();
+    menu_back(RGBA(150, 150, 150, 255));
+    su_head(up);
+    float foot = 474;
+    if (up) {
+        menu_alone = true, menu_want0 = 257, menu_want1 = 703;
+        menu_upright_foot(&foot);
+        foot = foot < 474 ? 474 : foot - 8;
+        gfx_2d_tall(menu_below());
+    }
+    const float x = up ? 262 : 32, w = up ? 436 : 896, cx = x + w / 2, top = up ? 214 : 116, bot = foot - (up ? 54 : 46), wide = up ? 400 : 470;
+    panel(x, 104, w, foot - 104);
+    const char * what = su_try.end ? "That's it. You've got it." : taps ? "Tap each of the five." : strums ? "Hold each fret and strum." : "Press each of the five frets.";
+    const char * tip = su_try.end ? "" : now_s - su_t > 14 && !su_try.done ? "Nothing lighting up? Its buttons can be set under Options, Controllers." : strums ? "The colour lights as you hold it, and burns as you strum." : "Each one lights and burns, as it will when you play its note.";
+    if (up) {
+        font_draw_fit(res.ui, what, cx, 118, 29, w - 30, su_try.end ? RGBA(255, 220, 120, 255) : RGBA(255, 240, 210, 255), ALIGN_CENTER);
+        draw_wrapped(tip, x + 24, 158, 18, w - 48, 2, RGBA(196, 194, 204, 255));
+    } else {
+        draw_wrapped(what, x + 26, 132, 29, 250, 3, su_try.end ? RGBA(255, 220, 120, 255) : RGBA(255, 240, 210, 255));
+        draw_wrapped(tip, x + 26, 232, 18, 236, 5, RGBA(188, 186, 198, 255));
+        // those that have been, at the right
+        for (int l = 0; l < 5; l++) {
+            const float y = 146 + l * 50, gx = x + w - 96;
+            gfx_rect(gx - 50, y - 20, 124, 40, su_try.done >> l & 1 ? RGBA(255, 220, 140, 26) : RGBA(0, 0, 0, 70));
+            su_gem(l, gx - 18, y + 2, 46);
+            if (su_try.done >> l & 1) {
+                // (a tick)
+                const float p[2][4][3] = {{{gx + 20, y - 1, 0}, {gx + 24, y - 5, 0}, {gx + 32, y + 5, 0}, {gx + 31, y + 11, 0}}, {{gx + 31, y + 11, 0}, {gx + 28, y + 6, 0}, {gx + 47, y - 13, 0}, {gx + 51, y - 9, 0}}}, uv[4][2] = {{0}};
+                const uint32_t c[4] = {RGBA(120, 230, 110, 255), RGBA(120, 230, 110, 255), RGBA(120, 230, 110, 255), RGBA(120, 230, 110, 255)};
+                gfx_tex(NULL);
+                gfx_quad(p[0], uv, c);
+                gfx_quad(p[1], uv, c);
+            }
+        }
+    }
+    su_board(cx, top, bot, wide, NULL, 0, su_try.hit, su_try.was);
+    const float line = bot - (bot - top) * 0.13f, lw = wide * 0.93f * 0.2f;
+    for (int l = 0; l < 5; l++) {
+        const float gx = cx + (l - 2) * lw;
+        if (taps)
+            tap_btn(gx - lw / 2, line - lw * 1.4f, lw, lw * 2.2f, 1u << (SU_TAP + l));
+        else if (!guitar_plugged())
+            game_fret_hint(l, gx, line + lw * 0.42f, up ? 30 : 32);
+    }
+    static const char * const h1[] = {"btn_start", "Next", "btn_select", "Back"}, * const h2[] = {"btn_cross", "Next", "btn_circle", "Back"};
+    if (up)
+        gfx_2d();
+    help_bar(taps ? h2 : h1, 4);
+    gfx_end();
+}
+
 static void setup_screen(void)
 {
+    static int page_was = -1, was;
+    if (su_page == SU_TRY) {
+        page_was = -1;
+        su_try_screen();
+        return;
+    }
     SetupRow r[SU_ROWS];
     int at, n = su_rows(su_page, r, &at);
-    static int page_was = -1, was;
     if (page_was != su_page || screen_frames == 0) {
         page_was = su_page;
         menu_index = was = at;
@@ -333,13 +563,16 @@ static void setup_screen(void)
         const int val = r[menu_index].val, page = su_page;
         ui_sound(SND_UI_SELECT);
         su_answer(page, val);
-        do
-            su_page++;
-        while (su_page < SU_PAGES && !su_has(su_page));
+        su_step(1);
         if (page == SU_DONE || su_page >= SU_PAGES) {
             setup_done();
-            go(page != SU_DONE ? su_after : val == 1 ? S_DOWNLOAD : S_MAIN);
             su_page = SU_LANG, page_was = -1;
+            if (page == SU_DONE && val == 2 && su_song >= 0 && su_song < songs_count()) {
+                sel = su_song;
+                open_select(songs_get(sel));
+                return;
+            }
+            go(page != SU_DONE ? su_after : val == 1 ? S_DOWNLOAD : S_MAIN);
             return;
         }
         config_save();
@@ -353,6 +586,8 @@ static void setup_screen(void)
             go(S_CALIBRATE);
             return;
         }
+        if (su_page == SU_TRY)
+            return;
         n = su_rows(su_page, r, &at);
         page_was = su_page, menu_index = was = at, mix_t = now_s;
     } else if (pressed & BTN_CIRCLE) {
@@ -366,9 +601,9 @@ static void setup_screen(void)
             return;
         }
         ui_sound(SND_UI_BACK);
-        do
-            su_page--;
-        while (su_page > 0 && !su_has(su_page));
+        su_step(-1);
+        if (su_page == SU_TRY)
+            return;
         n = su_rows(su_page, r, &at);
         page_was = su_page, menu_index = was = at, mix_t = now_s;
     }
@@ -376,24 +611,16 @@ static void setup_screen(void)
     gfx_2d();
     menu_back(RGBA(150, 150, 150, 255));
     const bool up = portrait_menu;
-    banner(su_title(su_page));
+    su_head(up);
     float foot = 474;
     if (up) {
-        // (held upright: the answers alone, across the screen)
+        // (held upright: the answers across the screen, and what they're about under them)
         menu_alone = true, menu_want0 = 257, menu_want1 = 703;
         menu_upright_foot(&foot);
-        foot = foot < 474 ? 474 : foot;
+        foot = foot < 474 ? 474 : foot - 8;
+        gfx_2d_tall(menu_below());
     }
-    const float x = up ? 262 : 32, w = up ? 436 : 540, y0 = up ? 104 : 104;
-    // how far along
-    int pages = 0, here = 0;
-    for (int p = 0; p < SU_PAGES; p++)
-        if (su_has(p))
-            here = p == su_page ? pages : here, pages++;
-    for (int p = 0; p < pages && pages > 1; p++) {
-        const float dx = (up ? 700 : 920) - (pages - p) * 22;
-        gfx_rect(dx, up ? 70 : 44, 16, 4, p == here ? RGBA(255, 210, 90, 255) : p < here ? RGBA(200, 60, 40, 255) : RGBA(90, 98, 120, 255));
-    }
+    const float x = up ? 262 : 32, w = up ? 436 : 540, y0 = 104;
     const float each = su_page == SU_LANG ? 54 : n > 3 ? 82 : 96;
     for (int i = 0; i < n; i++) {
         const float y = y0 + i * (each + 6);
@@ -409,13 +636,16 @@ static void setup_screen(void)
         if (r[i].say[0])
             draw_wrapped(r[i].say, x + 20, y + 40, 17, w - 40, 2, on ? RGBA(238, 222, 200, 255) : RGBA(170, 170, 178, 255));
     }
-    if (!up) {
-        panel(592, 104, 336, 366);
-        gfx_clip(592, 104, 336, 366);
-        su_picture(su_page, r[menu_index].val, 592, 104, 336, 366);
+    const float px = up ? x : 592, py = up ? y0 + n * (each + 6) + 4 : 104, pw = up ? w : 336, ph = up ? foot - py - 6 : 366;
+    if (ph > 90) {
+        panel(px, py, pw, ph);
+        gfx_clip(px, py, pw, ph);
+        su_picture(su_page, r[menu_index].val, px, py, pw, ph);
         gfx_clip_off();
     }
     static const char * const help[] = {"btn_cross", "Choose", "btn_circle", "Back"};
+    if (up)
+        gfx_2d();
     help_bar(help, su_page == SU_LANG && !cfg.setup ? 2 : 4);
     gfx_end();
 }

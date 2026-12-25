@@ -940,8 +940,9 @@ Tex * res_venue_preview(const char * zone)
     static char name[SLOTS][48];
     static uint32_t used[SLOTS], clock_;
     clock_++;
+    // (one that isn't there - Tool's never was - is as good as known: it was looked for on the card again every frame of every menu, twice)
     for (int i = 0; i < SLOTS; i++)
-        if (tex[i] && !strcmp(name[i], zone)) {
+        if (name[i][0] && !strcmp(name[i], zone)) {
             used[i] = clock_;
             return tex[i];
         }
@@ -977,8 +978,8 @@ Tex * res_venue_blur(const char * zone)
         loaded[0] = 0;
         return NULL;
     }
-    if (tex && strcmp(loaded, zone) == 0)
-        return tex;
+    if (strcmp(loaded, zone) == 0)
+        return tex;                     // (or none: looked for once)
     tex_free(tex);
     char path[96];
     snprintf(path, sizeof(path), "venues/%s_blur.jpg", zone);

@@ -2,9 +2,28 @@
 
 Every change to the standalone game and to the port workspace is listed here, newest first.
 
-## Next
-- The loading screen's tip is in the game's own letters from the first (it was in the stand-in's till World Tour's had been loaded, last of all).
-- The web page: its few words in the visitor's language, and its download button gone 25 seconds in (it lay over the menus' titles and the songs; GET THE GAME is in the main menu).
+## 2026-12-25 — Hands that play, faces for the drummers, a full floor; the page updates itself
+- **The strokes** (game.c, the strum hand): every note its own, planned by when the next one is. A stroke was "down" unless the last was under 0.28 s before, and the hand went back up 0.24 s after one: with notes
+  0.3 s apart (Breaking the Habit, 200 beats a minute) it was still down as the next came, and stood still: 91 of its first 215 notes. Quick ones go down and up, slower ones all down with the hand back over the strings
+  between and clear of them (`Band3DDraw.lift`), one after a rest is lifted for. 0 without a stroke now, on guitar and bass.
+- The pick hand holds a pick: closed, its fingers together (`pick_hold`). It was a rake over the strings. Zakk's, the skeleton's and the robot's hands hold too: they're of rigid pieces, and no joint was found (`rigid_joint`).
+- **Instruments held** (`hold_close`): World Tour's captures hang one where it was on whoever they're of. As they're posed: how far its back is from what's behind it (their front in a hundred places, its outline and back
+  in 24 slices), and it and both hands are brought in by that. It was 8 to 12 cm out in front of the women's (18 at times) and of half the bassists', 1 to 6 on the other men.
+- The menus' rockers strum, the pick on the strings (their hand went from pose to pose three times a beat, 10 cm out in front).
+- **The drummers' faces**: a drummer has 129 bones (the last's his kit) and everything about faces asked for 128: none had a face of his own, eyes that look or lips that go with the jaw, and their teeth hung out of
+  their mouths (`faced`). The back teeth aren't drawn (a bar across an open mouth seen from the side) and the front ones are under the lips' shade (`teeth_back`; found by their shape in every head).
+- **The crowd.** Nobody was to stand between the lens and "who the shot is on", but the line went to where the lens is aimed (the floor, often), as wide as a door and whatever their height: a straight alley from the lens
+  to the stage, 60 to 90 people. It goes to that one's chest now, and only heads and hands that reach it step aside. Their feet are on the ground: every crowd was 13 cm over it (`venue3d_ground`: `venue3d_floor`
+  answers a ninth of the way too low). And the floor World Tour left bare, round its own lenses, at the back and past the rows' ends, has people: 1,310 places in 14 venues, found by the game itself
+  (`tools/crowd_fill.sh` -> `src/crowd_fill.inc`), the first to be left out where a device draws fewer. PC 517 -> 523 frames a second at AT&T Park, the Vita 16.7 ms a frame as before.
+- **The hits' fire** is eaten away from its tips and goes out on its cup (tools/hwfx.py); it came off the cup half way and floated. A held note keeps its own colour and ends in a point (it was a white line as thick as half
+  of it, cut off square).
+- **The first start**: a page to try the frets on (each lights and burns; with a strum, on the strum), a small highway that's played, a picture on phones held upright too, and a first song to finish with.
+- A venue without a picture (Tool) was looked for on the card twice a frame in every menu.
+- **The web page updates itself, without a key**: web.yml puts the finished page's files in davirazuk/ghvita's "web" pre-release (`tools/web/page_bundle.py`), and the page's own repository takes them (`tools/web/page_update.yml`,
+  there as .github/workflows/update.yml: four times an hour, every file's hash checked, and it waits till the site is up with it).
+- The updater's key, public and long dead, is out of the tree and of the packages: updates are asked for as anyone.
+- The loading screen's tip is in the game's own letters from the first; the web page's words are in the visitor's language, and its download button is gone 25 seconds in.
 
 ## 2026-12-25 — The fire of a hit, for everybody
 - The hits' fire (assets/hwfx*, v1270) had never been in a release: assets/ isn't in git but for what's added by hand, a release takes the last one's art, and nobody had it but the PC it was made on. A hit was a white

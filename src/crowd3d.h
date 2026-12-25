@@ -29,6 +29,7 @@ typedef struct {
     float flash[3];             // lightning's and fire's, from the stage too
     float fine;                 // the picture's real lines for each of the 544 it's laid out in
     const struct Venue3D * venue;       // what they're standing in
+    float guard[3];             // the chest of whoever the shot is on: nobody's head or hands stand before it
 } CrowdLook;
 
 void crowd3d_prepare(void);     // in the menus: the people begun in the background, if they haven't been made yet (once: kept in a file after)

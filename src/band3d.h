@@ -108,6 +108,7 @@ typedef struct {
     Band3DHands hands;          // the guitar's fret hand, driven by the chart (ga < 0: as the frames have it)
     float stroke;               // where the pick is in its stroke: -1 above the strings .. 1 under them
     float swing;                // and how far that is from their middle (metres): a chord's strummed from the elbow, a note's picked
+    float lift;                 // and how far off the strings the hand is: 0 at them, 1 going back over them for the next
     Band3DStrum strum;          // a moment's strum arm, driven by the chart (w 0: the moment's own)
     Band3DStick stick[2];       // the drummer's: his left, his right
     float sticks;               // how much of his arms is those (0: the pose's own)
@@ -145,7 +146,7 @@ void band3d_begin(bool clear);
 // a flat thing on the stage through a camera (the stage's axes, metres from the camera's target): the floor, a shadow
 void band3d_quad(const Band3DDraw * cam, const float p[4][3], Tex * tex, const float uv[4][2], const uint32_t col[4]);
 void band3d_quads(const Band3DDraw * cam, Tex * tex, const float (*p)[3], const float (*uv)[2], const uint32_t * col, int n);
-#define BAND3D_CROWD 1200
+#define BAND3D_CROWD 1400
 void band3d_crowd(const Band3DDraw * cam, Tex * tex, const float (*p)[3], const float (*uv)[2], const uint32_t * col, int n, bool small);    // the same for a floor of people (that many)
 void band3d_quads_glow(bool on);  // the quads drawn next are light added on: soft edges kept, no depth written
 void band3d_cam_matrix(const Band3DDraw * cam, float mv[16]);
@@ -202,6 +203,7 @@ bool venue3d_lamps_on(const Venue3D * v);
 float venue3d_lamp_mean(const Venue3D * v, const float (*col)[3], const float every[3]);   // how light what's round the band would look, 1 a white wall in full light
 void venue3d_lamp_light(Venue3D * v, const float (*col)[3], const float every[3]);
 float venue3d_floor(const Venue3D * v, float x, float z, float top, float bottom);   // the first thing under a place, -1e9 none
+float venue3d_ground(const Venue3D * v, float x, float z, float top, float bottom);  // the same to the millimetre (that one's a little low, and what uses it was set up on that)
 void venue3d_draw_beams(const Band3DDraw * cam, const float (*pos)[3], const float (*dir)[3], const float (*rad)[3],
                         const float (*col)[3], int n);
 void venue3d_ambient(const float amb[3]);     // an ambient light added to the venue's own (0: none)

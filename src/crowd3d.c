@@ -1558,7 +1558,7 @@ static const char * const fragment_src =
     "  o = vec4(sqrt(c), 1.0);\n"
     "}\n";
 
-enum { SLOTS_M = 40, SLOTS_W = 28, SLOTS = SLOTS_M + SLOTS_W, MOST = 1100 };
+enum { SLOTS_M = 40, SLOTS_W = 28, SLOTS = SLOTS_M + SLOTS_W, MOST = 1400 };
 #define C3_FILE "crowd3d_5.bin"
 
 typedef struct {

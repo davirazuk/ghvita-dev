@@ -161,6 +161,7 @@ typedef struct {
     // the 3D band's strum hand: 0 above the strings, 2 through them; where it's going; the stroke it last began
     float strum_pos, strum_goal, strum_vel;
     float swing, swing_to;      // how wide the pick hand swings (metres), and what it's on its way to
+    float pick_off;             // how far the hand is off the strings, 0 on them .. 1 on its way back over them
     double strum_for, strum_last;
     // the 3D drummer: the frame a stroke began from (another drum's stroke ended somewhere else: he snapped there), and
     // the frame shown last
@@ -1630,7 +1631,9 @@ static void pick_venue(const Song * song)
                 if (venue3d_disc(G.venue3d))
                     shade_setup();
             }
-            if (!(G.venue3d && wtcrowd_load(zone)))
+            if (G.venue3d && wtcrowd_load(zone))
+                wtcrowd_ground(G.venue3d);
+            else
                 wtcrowd_free();         // (none: the game's own crowd)
 #ifndef __vita__
             if (getenv("GHV_OLDCAM"))
@@ -4230,6 +4233,14 @@ static void own_shots_find(void)
 {
     static OwnShot s[24];
     int n = 0;
+#ifndef __vita__
+    if (getenv("GHV_CROWDFILL") && G.venue3d && wtcrowd_ready()) {      // tools/crowd_fill.sh
+        float mk[4][3];
+        for (int r = 0; r < 4; r++)
+            cine_mark(r, mk[r]);
+        wtcrowd_fill_find(G.venue3d, (const float (*)[3])mk, getenv("GHV_CROWDFILL"));
+    }
+#endif
     if (G.wt && G.venue3d && G.marks
 #ifndef __vita__
         && !getenv("GHV_NOOWNSHOTS")        // tests: World Tour's alone, as before
@@ -5774,7 +5785,7 @@ static const float * test_eye(void)
     static int on = -1;
     if (on < 0)
         on = getenv("GHV_EYE") && sscanf(getenv("GHV_EYE"), "%f %f %f %f %f %f %f", &e[0], &e[1], &e[2], &e[3], &e[4], &e[5], &e[6]) == 7;
-    // (GHV_PORTRAIT="who, how far off, how much round them (degrees), how high over their head, which part (0 the head, 1 the hips), how many degrees across": the lens in front of somebody,
+    // (GHV_PORTRAIT="who, how far off, how much round them (degrees), how high over their head, which part (0 the head, 1 the hips, 2 the picking hand, 3 the fretting one), how many degrees across": the lens in front of somebody,
     // wherever they go)
     static float q[6];
     static int por = -1;
@@ -5782,7 +5793,7 @@ static const float * test_eye(void)
         por = getenv("GHV_PORTRAIT") && sscanf(getenv("GHV_PORTRAIT"), "%f %f %f %f %f %f", &q[0], &q[1], &q[2], &q[3], &q[4], &q[5]) == 6;
     const int r = por > 0 ? (int)q[0] & 3 : 0;
     if (por > 0 && G.live_ends[r][0][1] > 0.3f) {
-        const float * h = G.live_ends[r][q[4] > 0.5f], * f = G.live_face[r];
+        const float * h = q[4] > 2.5f ? G.live_palm[r] : q[4] > 1.5f ? G.live_pick[r] : G.live_ends[r][q[4] > 0.5f], * f = G.live_face[r];
         const float to = (q[4] < 0.5f && (f[0] != 0 || f[2] != 0) ? atan2f(f[0], f[2]) : G.live_yaw[r]) + q[2] * 0.0174533f;
         e[0] = h[0] + sinf(to) * q[1], e[1] = h[1] + q[3], e[2] = h[2] + cosf(to) * q[1];
         memcpy(e + 3, h, 12), e[6] = q[5];
@@ -8233,7 +8244,7 @@ static void draw_crowd3d(double beat)
 #ifdef __vita__
             const int most = jumbo_on ? 60 : vita_lite >= 1 ? 160 : 280;
 #elif defined(GHV_ES) || defined(__EMSCRIPTEN__)
-            const int most = jumbo_on ? 100 : vita_lite >= 3 ? 120 : vita_lite >= 1 ? 250 : 600;
+            const int most = jumbo_on ? 100 : vita_lite >= 3 ? 120 : vita_lite >= 1 ? 250 : 800;
 #else
             const int most = jumbo_on ? 250 : vita_lite >= 3 ? 150 : vita_lite >= 2 ? 300 : vita_lite >= 1 ? 600 : BAND3D_CROWD;      // (a small PC short of time: fewer, spread out)
 #endif
@@ -8242,6 +8253,13 @@ static void draw_crowd3d(double beat)
             look.go = bounce, look.slow = stage_beat > 0.63f && G.t > 2;
             crowd_minds(&look, beat);
             look.venue = G.venue3d;
+            {
+                const int on = G.focus >= 0 && G.focus < 4 ? G.focus : 1;
+                const float * mk = venue3d_mark(G.venue3d, on);
+                const bool fresh = G.band[on] && G.live_t[on] > G.t - 0.6 && G.live_t[on] <= G.t + 0.1 && G.live_chest[on][1] != 0;
+                for (int i = 0; i < 3; i++)
+                    look.guard[i] = fresh ? G.live_chest[on][i] : mk[i] + (i == 1 ? on ? 1.25f : 0.95f : 0);
+            }
             {
                 int ww, wh;
                 gfx_window_size(&ww, &wh);
@@ -10157,6 +10175,13 @@ static void draw_band(double beat)
             // (when it's asked for: band3d_draw stamps it too, but where they were last drawn is asked before that (band3d_anchor), and without it the
             // answer was where their loop has them - somewhere else all through a blend from one move to the next, and the lens went there)
             d3.stamp = old_ride() ? 0 : band3d_clock(m3);
+#ifndef __vita__
+            static int clocklog = -1;
+            if (clocklog < 0)
+                clocklog = getenv("GHV_PICKTIP") != NULL;
+            if (clocklog && r >= 2)
+                fprintf(stderr, "pickclock%d %.4f %.4f\n", r, (double)d3.stamp, G.t);
+#endif
             int spline_fa = -1, spline_fb = -1;     // (the curve only for the pair it was set for)
             d3.footlock = r >= 1;                   // (the drummer sits: his feet are on the pedals)
 #ifndef __vita__
@@ -10401,25 +10426,55 @@ static void draw_band(double beat)
                     fast = 2 / 0.055f;
                 }
 #endif
+#ifndef __vita__
+                static int notelog = -1;
+                if (notelog < 0)
+                    notelog = getenv("GHV_PICKTIP") != NULL;        // tests: beside the pick's place, each note it's for
+                static const Part * told[4];
+                if (notelog && bp->part && told[r] != bp->part) {
+                    told[r] = bp->part;
+                    double last = -9;
+                    for (int i = 0; i < bp->part->note_count; i++)
+                        if (band_strikes(r, &bp->part->notes[i], last))
+                            last = bp->part->notes[i].time / 1e6, fprintf(stderr, "picknote r%d %.4f frets %d\n", r, last, bp->part->notes[i].frets);
+                }
+#endif
+                float stiff = 0, off = 1;       // (the spring that takes it there, 0: as below; how far off the strings meanwhile)
                 if (bp->part && playing) {
-                    if (bp->hit_t < 1e8 && G.t > bp->hit_t - 0.03 - BAND_LEAD && bp->strum_for != bp->hit_t && !missed) {
-                        bool quick = bp->hit_t - bp->strum_last < 0.28;
-                        const double was_last = bp->strum_last;
-                        goal = quick && goal > STRUM_UP ? STRUM_UP : STRUM_DOWN;
+                    // Every note its own stroke, planned by when the next one is. Down on each, it was, and back once a quarter of a second had gone by: with the notes 0.3 s apart (a riff at 200
+                    // beats a minute) the hand was still down when the next came, and down again was no stroke at all: four notes in ten of Breaking the Habit went by with the hand still ("the
+                    // strumming on mine is still fucked", "improve strumming/picking" - the user). Quick ones are picked down and up. Slower, they're all struck down, the hand back up over the strings
+                    // between, clear of them, as it is on whoever plays one. With time to spare it rests where it ended, and is lifted for the next
+                    const bool next = bp->hit_t < 1e8 && bp->strum_for != bp->hit_t;
+                    const double due = bp->hit_t - 0.03 - BAND_LEAD, gap = bp->hit_t - bp->strum_last, since = G.t - bp->strum_last;
+                    if (next && G.t > due && !missed) {
+                        goal = bp->strum_pos > 1.65f ? STRUM_UP : STRUM_DOWN;       // (across them to the other side, wherever it is)
                         bp->swing_to = frets_count(bp->hit_frets) > 1 ? 0.092f : 0.036f;       // (chords swung through, notes picked: all of them were the one small twitch)
-                        if (quick && bp->hit_t - was_last < 0.13)
+                        if (gap < 0.13)
                             bp->swing_to = fminf(bp->swing_to, 0.045f);     // (nobody swings that wide that fast)
                         bp->strum_for = bp->strum_last = bp->hit_t;
-                    } else if (G.t - bp->strum_last > 0.24 && !(G.t < bp->held - 0.05 && bp->hit_t - G.t > 0.3)) {
+                        off = 0;
+                    } else if (r == 3 || (next && gap < 0.21)) {
+                        off = 0;                // (a bassist's two fingers take turns, and a quick run's down and up: nowhere to go back to)
+                    } else if (next && gap < 0.75) {
+                        off = since < 0.05 ? 0 : 1;
+                        if (since > 0.3 * gap)
+                            goal = STRUM_UP, stiff = fminf(36, fmaxf(12, 5 / (float)(0.7 * gap - 0.065)));
+                    } else if (next && G.t > due - 0.20) {
+                        goal = STRUM_UP, stiff = 24;
+                    } else if (since > 0.24 && !(G.t < bp->held - 0.05 && bp->hit_t - G.t > 0.3)) {
                         goal = bp->swing > 0.06f ? STRUM_UP : STRUM_REST;       // back over the strings, ready for the next (a strummer's hand up, a picker's at them)
                         rate = slow;
-                    }
+                    } else if (since < 0.10)
+                        off = 0;
                 } else if (!bp->part && playing) {
                     goal = fmod(phase * 8, 1) < 0.5 ? STRUM_DOWN : STRUM_UP;   // no chart for them: eighths, down and up
+                    off = 0;
                 } else {
                     goal = STRUM_REST;
                     rate = slow;
                 }
+                bp->pick_off += (off - bp->pick_off) * (1 - expf(-26 * G.fstep / 60));
                 bp->strum_goal = goal;
                 static int linstrum = -1;
 #ifndef __vita__
@@ -10437,7 +10492,7 @@ static void draw_band(double beat)
                     // note (the user's "the strum arm is wiggling"). Stiff enough to cross in ~60 ms for a strum, softer
                     // back to rest
                     const float wide = (bp->swing - 0.036f) / 0.056f;
-                    float om = rate == slow ? 14.0f - 4 * wide : 38.0f - 8 * wide, h = G.fstep / 60 / 4;
+                    float om = stiff > 0 ? stiff : rate == slow ? 14.0f - 4 * wide : 38.0f - 8 * wide, h = G.fstep / 60 / 4;
                     for (int it = 0; it < 4; it++) {
                         float acc = om * om * (goal - bp->strum_pos) - 2 * om * bp->strum_vel;
                         bp->strum_vel += acc * h;
@@ -10474,7 +10529,11 @@ static void draw_band(double beat)
                 d3.fa2 = d3.fa + 1;
                 d3.fb2 = d3.fb + 1;
                 d3.w2 = bp->strum_pos - (float)s0;
-                d3.stroke = (bp->strum_pos - 1.65f) / 0.35f;
+                d3.stroke = (bp->strum_pos - 1.65f) / 0.35f, d3.lift = bp->pick_off;
+#ifndef __vita__
+                if (notelog)
+                    fprintf(stderr, "strumpos r%d %.4f pos %.3f goal %.2f\n", r, G.t, bp->strum_pos, goal);
+#endif
                 bp->swing_to = bp->swing_to > 0 ? bp->swing_to : 0.036f;
                 bp->swing += (bp->swing_to - bp->swing) * (1 - expf(-(bp->swing_to > bp->swing ? 22 : 9) * G.fstep / 60));
                 d3.swing = bp->swing;
@@ -16607,7 +16666,7 @@ static void draw_sustains(void)
             bool core = !dead && active;
             if (core) {
                 // held: its own colour, a little lifted, with a thin white-hot line down it (half white all over, an
-                // orange one was beige)
+                // orange one was beige; and with a line as thick as half of it and a white current on that, any of them was a white worm wriggling out of its cup)
                 int cr = col & 0xFF, cg = col >> 8 & 0xFF, cb = col >> 16 & 0xFF;
                 col = RGBA(cr + (255 - cr) / 7, cg + (255 - cg) / 7, cb + (255 - cb) / 7, 255);
             } else if (!dead && active)
@@ -16637,15 +16696,17 @@ static void draw_sustains(void)
                 float wa = amp * sinf(za * 2.6f + t * 25), wb = amp * sinf(zb * 2.6f + t * 25);
                 gfx_tex(beam ? beam->tex : NULL);
                 {
+                    // (held, it draws in to a point at its end: fading, a white one was still white till it was cut off)
+                    const float na = core ? sqrtf(fminf(1, fmaxf(0, (z_true - za) / 0.7f))) : 1, nb = core ? sqrtf(fminf(1, fmaxf(0, (z_true - zb) / 0.7f))) : 1;
                     float su0 = beam ? beam->u0 : 0, su1 = beam ? beam->u1 : 1, sv0 = beam ? beam->v0 : 0, sv1 = beam ? beam->v1 : 1;
-                    const float pq[4][3] = {{x - w + wa, 0.012f, za}, {x + w + wa, 0.012f, za}, {x + w + wb, 0.012f, zb}, {x - w + wb, 0.012f, zb}};
+                    const float pq[4][3] = {{x - w * na + wa, 0.012f, za}, {x + w * na + wa, 0.012f, za}, {x + w * nb + wb, 0.012f, zb}, {x - w * nb + wb, 0.012f, zb}};
                     const float uv[4][2] = {{su0, sv0}, {su1, sv0}, {su1, sv1}, {su0, sv1}};
                     const uint32_t cq[4] = {with_alpha(col, fa), with_alpha(col, fa), with_alpha(col, fb), with_alpha(col, fb)};
                     gfx_quad(pq, uv, cq);
                     if (core) {
-                        const float h = w * 0.42f;
-                        const float pc[4][3] = {{x - h + wa, 0.0125f, za}, {x + h + wa, 0.0125f, za}, {x + h + wb, 0.0125f, zb}, {x - h + wb, 0.0125f, zb}};
-                        const uint32_t ca = with_alpha(WHITE, 0.8f * fa), cb = with_alpha(WHITE, 0.8f * fb);
+                        const float h = w * 0.26f;
+                        const float pc[4][3] = {{x - h * na + wa, 0.0125f, za}, {x + h * na + wa, 0.0125f, za}, {x + h * nb + wb, 0.0125f, zb}, {x - h * nb + wb, 0.0125f, zb}};
+                        const uint32_t ca = with_alpha(WHITE, 0.72f * fa), cb = with_alpha(WHITE, 0.72f * fb);
                         const uint32_t cc[4] = {ca, ca, cb, cb};
                         gfx_quad(pc, uv, cc);
                     }
@@ -16653,18 +16714,19 @@ static void draw_sustains(void)
             }
             if (core && current) {
                 // (and a current runs down it into the cup)
-                const float wide = w * 1.9f, cv = current->v1 - current->v0, a = 0.62f + 0.38f * G.whammy;
-                const uint32_t cur = tint_mix(col, WHITE, 0.55f);
+                const float wide = w * 1.9f, cv = current->v1 - current->v0, a = 0.40f + 0.34f * G.whammy;
+                const uint32_t cur = tint_mix(col, WHITE, 0.18f + 0.22f * G.whammy);
                 gfx_blend(BLEND_ADD);
                 gfx_tex(current->tex);
                 // (it goes round every four and a half metres of the neck: cut where it does, so there's no seam)
                 for (float za = z0, v = z0 * 0.22f + t * 1.5f, next; za < z_end - 1e-3f; za = next) {
                     const float f0 = v - floorf(v), left = (1 - f0) / 0.22f;
-                    next = fminf(z_end, za + 0.42f);
+                    next = fminf(z_end, za + fminf(0.42f, fmaxf(0.05f, (z_end - za) * 0.3f)));        // (finer to its point)
                     if (left < next - za)
                         next = za + fmaxf(left, 1e-3f);
                     const float f1 = fminf(1, f0 + (next - za) * 0.22f), wa = amp * sinf(za * 2.6f + t * 25), wb = amp * sinf(next * 2.6f + t * 25);
-                    const float pc[4][3] = {{x - wide + wa, 0.013f, za}, {x + wide + wa, 0.013f, za}, {x + wide + wb, 0.013f, next}, {x - wide + wb, 0.013f, next}};
+                    const float na = sqrtf(fminf(1, fmaxf(0, (z_true - za) / 0.7f))), nb = sqrtf(fminf(1, fmaxf(0, (z_true - next) / 0.7f)));
+                    const float pc[4][3] = {{x - wide * na + wa, 0.013f, za}, {x + wide * na + wa, 0.013f, za}, {x + wide * nb + wb, 0.013f, next}, {x - wide * nb + wb, 0.013f, next}};
                     const float uc[4][2] = {{current->u0, current->v0 + cv * f0}, {current->u1, current->v0 + cv * f0}, {current->u1, current->v0 + cv * f1}, {current->u0, current->v0 + cv * f1}};
                     const uint32_t ka = with_alpha(cur, a * fade(za) * fminf(1, fmaxf(0, (z_true - za) / tip))), kb = with_alpha(cur, a * fade(next) * fminf(1, fmaxf(0, (z_true - next) / tip))), cc[4] = {ka, ka, kb, kb};
                     gfx_quad(pc, uc, cc);
@@ -17113,6 +17175,41 @@ static void draw_keys(void)
                 break;
             }
     }
+}
+
+uint32_t game_try_frets(const Pad * pad)
+{
+    uint32_t f = pad->key_frets & 0x1f;
+    for (int l = 0; l < 5; l++)
+        if (pad->buttons & lane_buttons(l))
+            f |= 1u << l;
+    return f;
+}
+
+void game_fret_hint(int lane, float x, float y, float size)
+{
+    if (game_pc_keys && !plat_pad_last()) {
+        static const int fk[2][5] = {{KM_GREEN, KM_RED, KM_YELLOW, KM_BLUE, KM_ORANGE}, {KM_GREEN, KM_RED, KM_YELLOW2, KM_BLUE2, KM_ORANGE2}};
+        ui_keycap(keymap_key_name(fk[!cfg.strum && cfg.touch_frets == 1][lane]), x - size / 2, y, size, 1);
+        return;
+    }
+#ifndef __vita__
+    if (game_pc_keys) {
+        static const char * const tags[5] = {"L2", "L1", "", "R1", "R2"};
+        if (lane == 2)
+            gfx_sprite(atlas_get(res.hud, "btn_triangle"), x - size / 2, y, size, size, WHITE);
+        else
+            pad_tag_glyph(tags[lane], x, y, size, 1);
+        return;
+    }
+#endif
+    static const struct { uint32_t button; const char * name; } keys[] = {{BTN_L, "btn_l"}, {BTN_R, "btn_r"}, {BTN_LEFT, "btn_left"}, {BTN_UP, "btn_up"}, {BTN_RIGHT, "btn_right"},
+        {BTN_DOWN, "btn_down"}, {BTN_TRIANGLE, "btn_triangle"}, {BTN_SQUARE, "btn_square"}, {BTN_CIRCLE, "btn_circle"}, {BTN_CROSS, "btn_cross"}};
+    for (size_t k = 0; k < sizeof(keys) / sizeof(keys[0]); k++)
+        if (lane_buttons(lane) & keys[k].button) {
+            gfx_sprite(atlas_get(res.hud, keys[k].name), x - size / 2, y, size, size, WHITE);
+            return;
+        }
 }
 
 // percent of the notes so far, and a mark while nothing's gone wrong

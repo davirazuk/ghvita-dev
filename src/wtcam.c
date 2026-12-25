@@ -833,3 +833,16 @@ bool wtcam_feed(double t, WtView * out)
     }
     return false;
 }
+
+#ifndef __vita__
+bool wtcam_shot(int i, WtCam * out)
+{
+    for (int s = 0; s < W.nshot; s++)
+        for (int c = 0; c < W.shot[s].ncam; c++)
+            if (i-- == 0) {
+                *out = W.shot[s].cam[c];
+                return true;
+            }
+    return false;
+}
+#endif

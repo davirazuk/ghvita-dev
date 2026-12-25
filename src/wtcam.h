@@ -39,6 +39,7 @@ void own_eye(const OwnShot * s, float t, float out[3]);
 void wtcam_own(const OwnShot * s, int n);       // the venue's, before wtcam_song (0: none)
 
 bool wtcam_load(const char * zone);     // false: no World Tour shots for it (not a disc venue)
+bool wtcam_shot(int i, WtCam * out);    // tools: every lens it has for the venue, one after another; false: no more
 bool wtcam_ready(void);
 // the song's camera track, made the way World Tour's songs are cut, from the chart's beats; seed: the song's hash
 // (the same song is always filmed the same: replays too). solo: the player's solos (may be NULL)

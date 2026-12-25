@@ -231,6 +231,7 @@ struct Band3D {
     unsigned fz_front, fz_n;    // tests: GHV_FREEZELOG (how many poses of them have come to the front, and that at the last look)
     double fz_t, fz_said;
     int hold_ok;                // the pick held (pick_hold): 1 worked out, -1 can't be
+    struct Hug * hug;           // the instrument against them (hold_close)
     float hold_n[3], hold_e[3];
     float hold_j[5][4][3], hold_to[5][4][3], hold_tip[3];       // the pick hand's joints as bound, and holding it; the pick's point
     float pick_on;              // how much it's on the strings (eased), and when that was worked out
@@ -1883,8 +1884,16 @@ static void mark_loop(Band3D * m, float * mats, int nframes, float * lay, float 
         lay2[i * 12 + 3] -= ox, lay2[i * 12 + 11] -= oz;
 }
 
-static void face_find(Band3D * m), own_face_find(Band3D * m), mouth_dark(Band3D * m), bcen_init(Band3D * m);
+static void face_find(Band3D * m), own_face_find(Band3D * m), mouth_dark(Band3D * m), teeth_back(Band3D * m), bcen_init(Band3D * m);
+
+// Whoever has World Tour's face: its bones are where everybody's are (63 to 92). A drummer has a bone more than the others, the 129th, his kit; asked for exactly 128, none of them had a face of their own,
+// eyes that look, or lips that go with the jaw: the teeth came out of the mouth ("the guy with the broken jaw... even when he's playing" - the user)
+static inline bool faced(const Band3D * m)
+{
+    return m->nbones == 128 || m->nbones == 129;
+}
 static float unit3(float v[3]), smooth01(float x, float a, float b);
+static float dot3(const float a[3], const float b[3]);
 
 Band3D * band3d_load(const char * name, int hue)
 {
@@ -2035,9 +2044,10 @@ Band3D * band3d_load(const char * name, int hue)
     if (!m->bcen_ok)
         bcen_init(m);
     mouth_dark(m);
+    teeth_back(m);
     disc_build_note(m->name, m->mats, m->nbones, m->nframes);
 #ifndef __vita__
-    if (getenv("GHV_FACEBONES") && m->nbones == 128) {      // tests: where the skin on each bone of the face is, from the head's joint
+    if (getenv("GHV_FACEBONES") && faced(m)) {      // tests: where the skin on each bone of the face is, from the head's joint
         for (int b = 63; b < 104; b++) {
             double c[3] = {0, 0, 0}, w = 0;
             int n = 0;
@@ -2803,6 +2813,7 @@ void band3d_free(Band3D * m)
     free(m->live_buf[0]);
     free(m->live_buf[1]);
     free(m->ine);
+    free(m->hug);
     free_mesh(&m->lod[0]);
     free_mesh(&m->lod[1]);
     if (m->mats_own) {
@@ -3309,7 +3320,7 @@ static void mat_mul34(const float D[12], const float t[12], float o[12])
 static void own_face_find(Band3D * m)
 {
     float inv[12];
-    if (m->nbones != 128 || !m->nhead || !m->mats || m->nframes < 1 || !mat_inv(m->mats + m->head * 12, inv))
+    if (!faced(m) || !m->nhead || !m->mats || m->nframes < 1 || !mat_inv(m->mats + m->head * 12, inv))
         return;
     float most = 0, F[FACE_N][12];
     for (int i = 0; i < FACE_N; i++) {
@@ -3328,7 +3339,7 @@ static void own_face_find(Band3D * m)
 static void face_find(Band3D * m)
 {
     int n[2] = {0, 0}, lips = 0;
-    for (int i = 0; m->nbones == 128 && m->nhead && i < m->lod[0].nparts; i++)
+    for (int i = 0; faced(m) && m->nhead && i < m->lod[0].nparts; i++)
         for (int v = 0; v < m->lod[0].parts[i].vc; v++) {
             const int b = m->lod[0].parts[i].v[v].j[0];
             n[0] += b == FB_EYE, n[1] += b == FB_EYE + 1, lips += b >= FB_LOW_CORNER && b < FB_NOSE;
@@ -3385,6 +3396,85 @@ static void mouth_dark(Band3D * m)
                     if (unit3(n) > 1e-3f)
                         memcpy(v->n, n, sizeof(n));
                 }
+    }
+}
+
+// The back teeth. A row of World Tour's goes 55 mm into the head, and from the side the far one stood across the open mouth like a bar, or shone in the corner of it like a fang. Shut away with the mouth
+// closed and in the dark of it open, nobody has any use for them: what's further in than the fourth tooth isn't drawn. A row is known by its shape: a piece of the mouth's own that starts behind the lips and
+// goes back down both sides with nothing in the middle (the tongue and the palate have something there). The triangles stay in the list, of no size: whatever counts them counts the same
+static void teeth_back(Band3D * m)
+{
+    static float deep = 0.018f, lipped = 0.5f;
+#ifndef __vita__
+    if (getenv("GHV_TEETH"))                    // tests: how far in the rows are drawn (1: all of them), how much under the lips
+        sscanf(getenv("GHV_TEETH"), "%f %f", &deep, &lipped);
+#endif
+    if (!m->face_ok || !m->bcen_ok || !m->njaw)
+        return;
+    const float * cl = m->bcen[FB_CORNER], * cr = m->bcen[FB_CORNER + 1], * up = m->bcen[FB_UP_MID], * lo = m->bcen[FB_LOW_MID];
+    const float cx = (cl[0] + cr[0]) / 2, half = fabsf(cl[0] - cr[0]) / 2, y0 = lo[1] - 0.03f, y1 = up[1] + 0.03f, lips = fminf(up[2], lo[2]);
+    for (int pi = 0; pi < m->lod[0].nparts; pi++) {
+        B3Part * p = &m->lod[0].parts[pi];
+        int face = 0;
+        for (int i = 0; i < p->vc; i++)
+            face += p->v[i].j[0] == m->head || (p->v[i].j[0] >= FACE_LO && p->v[i].j[0] < FACE_LO + FACE_N);
+        if (p->vc < 60 || p->vc > 1200 || face < p->vc * 9 / 10)
+            continue;
+        // (the pieces it's made of: corners joined by its triangles)
+        uint16_t * of = malloc(sizeof(uint16_t) * p->vc);
+        if (!of)
+            return;
+        for (int i = 0; i < p->vc; i++)
+            of[i] = i;
+        #define TOP(a) while (of[a] != a) a = of[a] = of[of[a]]
+        for (int t = 0; t < p->tc; t++)
+            for (int k = 1; k < 3; k++) {
+                uint16_t a = p->idx[t * 3], b = p->idx[t * 3 + k];
+                TOP(a);
+                TOP(b);
+                of[a > b ? a : b] = a > b ? b : a;
+            }
+        for (int i = 0; i < p->vc; i++) {
+            uint16_t a = i;
+            TOP(a);
+            of[i] = a;
+        }
+        #undef TOP
+        for (int r = 0; r < p->vc; r++) {
+            if (of[r] != r)
+                continue;
+            float z0 = 1e9f, z1 = -1e9f, mid = -1e9f;
+            int n = 0;
+            bool in = true;
+            for (int i = r; i < p->vc && in; i++) {
+                if (of[i] != r)
+                    continue;
+                const float * q = p->v[i].p;
+                in = q[1] >= y0 && q[1] <= y1 && fabsf(q[0] - cx) <= half * 1.7f && q[2] >= lips - 0.004f;
+                n++, z0 = fminf(z0, q[2]), z1 = fmaxf(z1, q[2]);
+                if (fabsf(q[0] - cx) < 0.006f)
+                    mid = fmaxf(mid, q[2]);
+            }
+            if (!in || n < 30 || mid < z0 || mid > z0 + 0.018f || z1 < z0 + 0.03f)
+                continue;
+            // (and the front ones are under the lips: lit like a nose they were brighter than the face round them)
+            for (int i = r; i < p->vc; i++) {
+                static const float in[3] = {0, -0.6f, 0.8f};
+                if (of[i] != r)
+                    continue;
+                float n_[3];
+                for (int c = 0; c < 3; c++)
+                    n_[c] = p->v[i].n[c] * (1 - lipped) + in[c] * lipped;
+                if (unit3(n_) > 1e-3f)
+                    memcpy(p->v[i].n, n_, sizeof(n_));
+            }
+            for (int t = 0; t < p->tc; t++) {
+                uint16_t * x = p->idx + t * 3;
+                if (of[x[0]] == r && p->v[x[0]].p[2] > z0 + deep && p->v[x[1]].p[2] > z0 + deep && p->v[x[2]].p[2] > z0 + deep)
+                    x[1] = x[2] = x[0];
+            }
+        }
+        free(of);
     }
 }
 
@@ -4566,8 +4656,11 @@ static void grip_init(Band3D * m)
         m->rfing_done = true;
         rarm_fingers(m);
     }
-    if (!acc_ok(m, m->palm) || !acc_ok(m, RARM_PALM) || m->nrfing < m->nfing)
+    if (!acc_ok(m, m->palm) || !acc_ok(m, RARM_PALM))
         return;
+    if (m->nrfing < m->nfing)           // (the robot's were taken for bits of its arm: World Tour's own bones for them)
+        for (m->nrfing = 0; m->nrfing < m->nfing; m->nrfing++)
+            m->rfing[m->nrfing] = m->fing[m->nrfing] + 3;
     float a = 0.5f * (m->bcen[m->palm][0] + m->bcen[RARM_PALM][0]);     // the body's middle, across
     unsigned used = 0;
     for (int i = 0; i < m->nfing; i++) {
@@ -4580,8 +4673,14 @@ static void grip_init(Band3D * m)
             if (!(used & (1u << j)) && e < best)
                 best = e, bj = j;
         }
-        if (bj < 0 || best > 0.02f * 0.02f)
-            return;
+        // (a hand that isn't its other one's mirror - the robot's: World Tour's own bone for that finger, three after the fret hand's)
+        const int own = m->fing[i] + 3;
+        if (bj < 0 || best > 0.02f * 0.02f) {
+            if (own < 36 || own > 62 || !acc_ok(m, own))
+                return;
+            m->grip_bone[i] = (uint8_t)own;
+            continue;
+        }
         used |= 1u << bj;
         m->grip_bone[i] = m->rfing[bj];
     }
@@ -4716,7 +4815,7 @@ static void pick_spot(Band3D * m, const Band3DDraw * d, float (*M)[12])
                 const float half = me->str_half > 0 ? me->str_half : 0.028f, across = bass ? half * 0.45f - 0.006f * st : -0.004f - fmaxf(d->swing, 0.034f) * st;
                 // (past the outer strings it comes up off them, in an arc)
                 const float past = fmaxf(0, fabsf(across) - half - 0.004f), up = fminf(0.04f, past * 0.42f);
-                to[1] = sy + across - g[7], to[2] = sz - 0.002f - up - g[11];
+                to[1] = sy + across - g[7], to[2] = sz - 0.002f - up - (bass ? 0 : 0.012f * d->lift) - g[11];
                 on = to[1] * to[1] + to[2] * to[2] < 0.28f * 0.28f;
                 // (and along them: a hand's breadth from the bridge for single notes, between the pickups for a strum. The captures' is up at the neck's end)
                 if (run > 0.2f) {
@@ -4768,6 +4867,187 @@ static void pick_spot(Band3D * m, const Band3DDraw * d, float (*M)[12])
         arm_ik_move(o, &ik, 2);
     }
     PICKTIP("spot");
+}
+
+// Their instrument against them. World Tour's captures hang it where it was on whoever they're of, and its people come in all sizes: it was a hand's breadth out in front of the women's bellies and of
+// half the bassists', both hands with it ("some characters, especially female, don't hold the stuff right" - the user). As they're posed: how far its back is from what's behind it, and it and the two
+// hands on it brought in by that (or out, where it's in somebody's belly), the arms after them. Not one held up in the air, or swung round: that's no further than it's meant to be
+enum { HUG_K = 24, HUG_AT = 112 };
+struct Hug {
+    int ok, n;
+    struct { float p[3], w[3]; uint8_t j[3]; } at[HUG_AT];      // the front of them, a place every few centimetres
+    float t0, step, lo[HUG_K], hi[HUG_K], back[HUG_K];          // the instrument's outline and its back, slice by slice from its tail end
+    float in;
+    double t;
+};
+
+static void hug_init(Band3D * m, struct Hug * h)
+{
+    enum { NX = 12, NY = 13 };
+    const B3Vert * best[NX * NY] = {0};
+    h->ok = -1;
+    // (every one of them lies the same way as it's made: along x, its tail end the far one, its strings to -z)
+    const B3Mesh * me = &m->lod[0];
+    float x0 = 1e9f, x1 = -1e9f;
+    for (int pi = 0; pi < me->nparts; pi++)
+        for (int i = 0; i < me->parts[pi].vc - me->parts[pi].added; i++)
+            if (me->parts[pi].v[i].j[0] == GUITAR_BODY)
+                x0 = fminf(x0, me->parts[pi].v[i].p[0]), x1 = fmaxf(x1, me->parts[pi].v[i].p[0]);
+    if (x1 - x0 < 0.5f)
+        return;
+    h->t0 = x1 - 0.40f * (x1 - x0), h->step = (x1 - h->t0) / HUG_K;         // (its body, not its neck)
+    for (int k = 0; k < HUG_K; k++)
+        h->lo[k] = h->back[k] = 1e9f, h->hi[k] = -1e9f;
+    for (int pi = 0; pi < me->nparts; pi++)
+        for (int i = 0; i < me->parts[pi].vc - me->parts[pi].added; i++) {
+            const B3Vert * v = &me->parts[pi].v[i];
+            const int b = v->j[0];
+            if (b == GUITAR_BODY) {
+                const int k = v->p[0] < h->t0 ? -1 : (int)((v->p[0] - h->t0) / h->step);
+                if (k >= 0 && k < HUG_K)
+                    h->lo[k] = fminf(h->lo[k], v->p[1]), h->hi[k] = fmaxf(h->hi[k], v->p[1]), h->back[k] = fminf(h->back[k], -v->p[2]);
+            } else if (((b >= 1 && b <= 4) || b == 15 || b == 18 || (b >= 29 && b <= 32)) && v->n[2] < -0.25f) {
+                const int x = (int)((v->p[0] + 0.24f) / 0.04f), y = (int)((v->p[1] - 0.70f) / 0.05f);
+                if (v->p[0] > -0.24f && x < NX && v->p[1] > 0.70f && y < NY && (!best[y * NX + x] || v->p[2] < best[y * NX + x]->p[2]))
+                    best[y * NX + x] = v;
+            }
+        }
+    // (a slice with no corner in it, and a back that's a corner or two: as those beside them)
+    float lo[HUG_K], hi[HUG_K], bk[HUG_K];
+    for (int k = 0; k < HUG_K; k++) {
+        lo[k] = bk[k] = 1e9f, hi[k] = -1e9f;
+        for (int j = k - 2; j <= k + 2; j++)
+            if (j >= 0 && j < HUG_K && h->lo[j] < 1e8f)
+                lo[k] = fminf(lo[k], h->lo[j]), hi[k] = fmaxf(hi[k], h->hi[j]), bk[k] = fminf(bk[k], h->back[j]);
+        if (lo[k] > 1e8f)
+            return;
+    }
+    memcpy(h->lo, lo, sizeof(lo)), memcpy(h->hi, hi, sizeof(hi)), memcpy(h->back, bk, sizeof(bk));
+    for (int i = 0; i < NX * NY && h->n < HUG_AT; i++)
+        if (best[i]) {
+            const B3Vert * v = best[i];
+            memcpy(h->at[h->n].p, v->p, 12);
+            for (int k = 0; k < 3; k++)
+                h->at[h->n].j[k] = v->j[k] < m->nbones ? v->j[k] : 0;
+            h->at[h->n].w[1] = v->w[1] / 255.0f, h->at[h->n].w[2] = v->w[2] / 255.0f, h->at[h->n].w[0] = 1 - h->at[h->n].w[1] - h->at[h->n].w[2];
+            h->n++;
+        }
+    h->ok = h->n >= 12 ? 1 : -1;
+}
+
+static void hold_close(Band3D * m, const Band3DDraw * d, float (*M)[12])
+{
+    static int off = -1;
+#ifndef __vita__
+    if (off < 0)
+        off = getenv("GHV_NOHUG") != NULL;              // tests: the instrument where the captures hang it
+#else
+    off = 0;
+#endif
+    if (off || m->nbones != 128 || !(strstr(m->name, "guitarist") || strstr(m->name, "bassist")))
+        return;
+    if (!m->bcen_ok)
+        bcen_init(m);
+    if (!m->arm_ok)
+        arm_joints(m);
+    if (!m->rarm_ok)
+        m->rarm_ok = arm_joints3(m, RARM_BICEP, m->rarm_j, "rarmjoints");
+    if (!m->rfing_done) {
+        m->rfing_done = true;
+        rarm_fingers(m);
+    }
+    if (m->arm_ok <= 0 || m->rarm_ok <= 0)
+        return;
+    struct Hug * h = m->hug;
+    if (!h) {
+        if (!(h = m->hug = calloc(1, sizeof(*h))))
+            return;
+        hug_init(m, h);
+    }
+    static const float I3[12] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0};
+    float inv[12];
+    if (h->ok <= 0 || !rel34(M[GUITAR_BODY], I3, inv))
+        return;
+#ifndef __vita__
+    static int all_ = -1;
+    if (all_ < 0)
+        all_ = getenv("GHV_HUGALL") != NULL;            // tests: every place's own
+#endif
+    float gap = 1e9f;
+    for (int i = 0; i < h->n; i++) {
+        float p[3] = {0, 0, 0}, g[3];
+        for (int k = 0; k < 3; k++)
+            if (h->at[i].w[k] > 0.01f) {
+                float q[3];
+                xf(M[h->at[i].j[k]], h->at[i].p, q);
+                for (int c = 0; c < 3; c++)
+                    p[c] += q[c] * h->at[i].w[k];
+            }
+        xf(inv, p, g);
+        const float w = g[1];
+        const int k = g[0] < h->t0 ? -1 : (int)((g[0] - h->t0) / h->step);
+        if (k >= 0 && k < HUG_K && w > h->lo[k] - 0.005f && w < h->hi[k] + 0.005f) {
+#ifndef __vita__
+            if (all_)
+                fprintf(stderr, "hugat %s t%.3f bone %d at %.2f %.2f %.2f slice %d across %.3f gap %.3f\n", m->name, d->stamp, h->at[i].j[0], h->at[i].p[0], h->at[i].p[1], h->at[i].p[2], k, w,
+                        h->back[k] + g[2]);
+#endif
+            gap = fminf(gap, h->back[k] + g[2]);
+        }
+    }
+    const float want = gap > 1e8f ? 0 : gap > 0.006f ? fminf(0.15f, (gap - 0.006f) * (1 - smooth01(gap, 0.17f, 0.26f))) : gap < 0 ? fmaxf(-0.04f, gap) : 0;
+    const double dt = d->stamp - h->t;
+    h->t = d->stamp;
+    h->in += (want - h->in) * (dt < 0 || dt > 0.4 ? 1 : 1 - expf(-(float)dt * 6));
+#ifndef __vita__
+    static int say = -1;
+    if (say < 0)
+        say = getenv("GHV_HUGLOG") != NULL;
+    if (say)
+        fprintf(stderr, "hug %s t%.3f gap %.3f want %.3f in %.3f\n", m->name, d->stamp, gap > 1e8f ? -9.0f : gap, want, h->in);
+#endif
+    if (fabsf(h->in) < 0.002f)
+        return;
+    const float * G = M[GUITAR_BODY];
+    float n[3] = {-G[2], -G[6], -G[10]};
+    if (unit3(n) < 0.05f)
+        return;
+    // as far as both arms can follow
+    for (int go = 0; go < 3; go++) {
+        const float by = -h->in * (1 - go * 0.35f), v[3] = {n[0] * by, n[1] * by, n[2] * by};
+        ArmIK ik[2];
+        float N[2][3][12];
+        bool ok = true;
+        for (int s = 0; s < 2 && ok; s++) {
+            const int B = s ? RARM_BICEP : ARM_BICEP;
+            const float (*j)[3] = s ? (const float (*)[3])m->rarm_j : (const float (*)[3])m->arm_j;
+            float elbow[3];
+            for (int k = 0; k < 3; k++)
+                memcpy(N[s][k], M[B + k], sizeof(N[s][k]));
+            N[s][2][3] += v[0], N[s][2][7] += v[1], N[s][2][11] += v[2];
+            xf(M[B + 1], j[1], elbow);
+            ok = arm_ik(j, M[B], M[B + 1], N[s][2], M[B], &ik[s], elbow);
+            if (ok) {
+                for (int k = 0; k < 3; k++)
+                    arm_ik_move(N[s][k], &ik[s], k);
+                ok = rot_between(N[s][0], N[s][1]) <= 150;
+            }
+        }
+        if (!ok)
+            continue;
+        for (int b = GUITAR_BODY; b < GUITAR_BODY + 10; b++)
+            M[b][3] += v[0], M[b][7] += v[1], M[b][11] += v[2];
+        for (int s = 0; s < 2; s++) {
+            for (int k = 0; k < 3; k++)
+                memcpy(M[(s ? RARM_BICEP : ARM_BICEP) + k], N[s][k], sizeof(N[s][k]));
+            for (int i = 0; i < (s ? m->nrfing : m->nfing); i++) {
+                float * o = M[s ? m->rfing[i] : m->fing[i]];
+                o[3] += v[0], o[7] += v[1], o[11] += v[2];
+                arm_ik_move(o, &ik[s], 2);
+            }
+        }
+        return;
+    }
 }
 
 static void strum_grip(Band3D * m, const Band3DDraw * d, float (*M)[12])
@@ -7362,6 +7642,48 @@ static bool mesh_joint(const Band3D * m, int a, int b, float out[3])
     return n >= 4;
 }
 
+// and of two rigid pieces (Zakk's cut-off gloves, the skeleton's bones, the robot's metal: no skin bends over both, so none of the three had hands that hold anything): where they meet, half way
+// between the end of each that's nearest the other
+static bool rigid_joint(const Band3D * m, int a, int b, float out[3])
+{
+    if (!acc_ok(m, a) || !acc_ok(m, b))
+        return false;
+    const B3Mesh * me = &m->lod[0];
+    float d[3] = {m->bcen[a][0] - m->bcen[b][0], m->bcen[a][1] - m->bcen[b][1], m->bcen[a][2] - m->bcen[b][2]};
+    if (unit3(d) < 0.004f)
+        return false;
+    float end[2][3];
+    for (int side = 0; side < 2; side++) {
+        const int of = side ? a : b;
+        float top = -1e9f;
+        // (the palm's end there is the one by this finger, not all along the knuckles)
+        #define TOWARD(v) (side ? -hypotf(hypotf((v)->p[0] - end[0][0], (v)->p[1] - end[0][1]), (v)->p[2] - end[0][2]) : dot3((v)->p, d))
+        for (int pi = 0; pi < me->nparts; pi++)
+            for (int i = 0; i < me->parts[pi].vc; i++)
+                if (me->parts[pi].v[i].j[0] == of)
+                    top = fmaxf(top, TOWARD(&me->parts[pi].v[i]));
+        double c[3] = {0};
+        int n = 0;
+        for (int pi = 0; pi < me->nparts; pi++)
+            for (int i = 0; i < me->parts[pi].vc; i++) {
+                const B3Vert * v = &me->parts[pi].v[i];
+                if (v->j[0] == of && TOWARD(v) > top - 0.004f) {
+                    for (int k = 0; k < 3; k++)
+                        c[k] += v->p[k];
+                    n++;
+                }
+            }
+        #undef TOWARD
+        if (!n)
+            return false;
+        for (int k = 0; k < 3; k++)
+            end[side][k] = (float)(c[k] / n);
+    }
+    for (int k = 0; k < 3; k++)
+        out[k] = (end[0][k] + end[1][k]) / 2;
+    return true;
+}
+
 // the fret hand's fingers, from its skin
 static void fret_joints(Band3D * m)
 {
@@ -7371,10 +7693,15 @@ static void fret_joints(Band3D * m)
     if (!m->bcen_ok)
         bcen_init(m);
     const B3Mesh * me = &m->lod[0];
+    unsigned lost = 0;
     for (int f = 0; f < 5; f++) {
         const int b = 33 + 6 * f;
         float (*j)[3] = m->dig_j[f];
-        const bool has = mesh_joint(m, ARM_PALM, b, j[0]) & mesh_joint(m, b, b + 1, j[1]) & mesh_joint(m, b + 1, b + 2, j[2]);
+        bool has = true;
+        for (int i = 0; i < 3; i++) {
+            const int from = i ? b + i - 1 : ARM_PALM;
+            has = (mesh_joint(m, from, b + i, j[i]) || rigid_joint(m, from, b + i, j[i])) && has;
+        }
         // its tip: how far its last bone's skin goes on from the last joint, and how far out from that line
         float d[3] = {m->bcen[b + 2][0] - j[2][0], m->bcen[b + 2][1] - j[2][1], m->bcen[b + 2][2] - j[2][2]}, far_ = 0;
         const float l = sqrtf(dot3(d, d));
@@ -7396,7 +7723,8 @@ static void fret_joints(Band3D * m)
             if (getenv("GHV_GTRLOG"))
                 fprintf(stderr, "digit %s %d: not found (joints %d, %d points, %.3f long)\n", m->name, f, has, n, far_);
 #endif
-            return;
+            lost |= 1u << f;
+            continue;
         }
         m->dig_r[f] = fminf((float)(out / n), far_ * 0.6f);
         for (int k = 0; k < 3; k++)
@@ -7410,6 +7738,16 @@ static void fret_joints(Band3D * m)
         }
 #endif
     }
+    // (one of the two middle ones that lacks a piece, as the skeleton's: between those beside it)
+    if (lost & (1 | 8 | 16) || (lost & 6) == 6)
+        return;
+    for (int f = 1; f < 3; f++)
+        if (lost >> f & 1) {
+            m->dig_r[f] = (m->dig_r[f - 1] + m->dig_r[f + 1]) / 2;
+            for (int i = 0; i < 4; i++)
+                for (int k = 0; k < 3; k++)
+                    m->dig_j[f][i][k] = (m->dig_j[f - 1][i][k] + m->dig_j[f + 1][i][k]) / 2;
+        }
     m->dig_ok = 1;
 }
 
@@ -7619,15 +7957,24 @@ static void pick_hold(Band3D * m, const Band3DDraw * d, float (*M)[12])
                     n[0] = -n[0], n[1] = -n[1], n[2] = -n[2];
             }
         // (the first finger curled under the thumb, the other three easy, each a little more closed than the one before: clenched, they were four stubs)
+        // (and, a pick in them, the fingers together: from the band's own distance they were a rake lying on the strings)
         static const float bends[2][4][3] = {{{36, 96, 132}, {48, 118, 164}, {54, 128, 178}, {52, 120, 168}}, {{26, 62, 86}, {28, 66, 92}, {38, 88, 124}, {44, 98, 138}}};
+        static const float shut[4][3] = {{56, 128, 170}, {68, 146, 192}, {72, 152, 198}, {68, 146, 190}};
         const float (*bend)[3] = bends[bass];
+        float tight = bass ? 0 : 0.9f, among = 0;
+#ifndef __vita__
+        if (getenv("GHV_TIGHT"))
+            tight = (float)atof(getenv("GHV_TIGHT"));
+#endif
+        for (int f = 0; f < 4; f++)
+            among += dot3(J[f][0], side) / 4;
         for (int f = 0; f < 4; f++) {
             memcpy(H[f][0], J[f][0], sizeof(H[f][0]));
             for (int i = 0; i < 3; i++) {
                 const float v[3] = {J[f][i + 1][0] - J[f][i][0], J[f][i + 1][1] - J[f][i][1], J[f][i + 1][2] - J[f][i][2]};
-                const float l = sqrtf(dot3(v, v)), a = bend[f][i] * 0.0174533f;
+                const float l = sqrtf(dot3(v, v)), a = (bend[f][i] + (shut[f][i] - bend[f][i]) * tight) * 0.0174533f, in = (among - dot3(J[f][0], side)) * (bass ? 0.04f : 0.13f) * (tight > 0 || bass);
                 for (int k = 0; k < 3; k++)
-                    H[f][i + 1][k] = H[f][i][k] + l * (cosf(a) * e[k] + sinf(a) * n[k]);
+                    H[f][i + 1][k] = H[f][i][k] + l * (cosf(a) * e[k] + sinf(a) * n[k]) + in * side[k];
             }
         }
         // the thumb turned whole about its root, its end to the first finger's side
@@ -8859,6 +9206,17 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
             for (int b = 63; b <= 92; b++)
                 memcpy(M[b], M[m->head], sizeof(M[b]));
     }
+#ifndef __vita__
+    static float held[4] = {-2};            // tests: GHV_MOUTH="open smile strain brow", every face held like that
+    if (held[0] < -1) {
+        held[0] = -1;
+        if (getenv("GHV_MOUTH"))
+            sscanf(getenv("GHV_MOUTH"), "%f %f %f %f", &held[0], &held[1], &held[2], &held[3]);
+    }
+    Band3DDraw held_d;
+    if (held[0] >= 0)
+        held_d = *d, held_d.mouth = held[0], held_d.smile = held[1], held_d.strain = held[2], held_d.brow = held[3], d = &held_d;
+#endif
     if (m->njaw && d->mouth > 0.01f)       // the mouth open by d->mouth: the jaw turned about its joint
         turn_bones(M, m->jaw, m->jaw_at, m->jaw_bones, m->njaw, d->mouth * 0.32f);
     for (int i = 0; i < m->nlid && d->blink > 0.01f && m->nhead; i++)   // a blink: each upper lid down over its eye
@@ -9411,6 +9769,7 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
     }
     if (m->cymbals)
         cymbals_swing(d, M);
+    hold_close(m, d, M);
     if (m->nfing == 15 && m->lbones > 0 && (hd->ga >= 0 || hd->fingers) && !nolayer && fret_fits(m))
         fret_fit(m, d, M);
 #ifndef __vita__
@@ -14457,6 +14816,13 @@ float venue3d_floor(const Venue3D * v, float x, float z, float top, float bottom
     // (k / 0.9, in steps of a 512th: where halving the way nine times with venue3d_blocked found it, ten times the work;
     // the crowd and the light on the floor were set up on that)
     return k < 0.9f ? bottom + floorf((1 - k / 0.9f) * 512) / 512 * (top - bottom) : -1e9f;
+}
+
+// and exactly (venue3d_floor's is up to a ninth of the way too low): what somebody's feet are put on
+float venue3d_ground(const Venue3D * v, float x, float z, float top, float bottom)
+{
+    const float from[3] = {x, top, z}, to[3] = {x, bottom - (top - bottom) * 0.112f, z}, k = venue3d_hit(v, from, to, 0.0005f, false);
+    return k < 0.9f ? top - k * (top - to[1]) : -1e9f;
 }
 
 // ------------------------------------------------------------------------------- a song's posed loop, kept

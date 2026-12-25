@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 # hwfx.py : draws assets/hwfx.png and hwfx_s.png (half the size: a hand-held's, a phone's, a browser's) and their .txt, what a note does on the highway (src/hitfx.inc). All of it worked out here, no
 # picture of anybody's in it. usage: hwfx.py [OUT] (assets/)
-# The fire: tongues that leap, torn by noise racing up through them. A burst (a note hit: it leaps in three pictures, stands, comes off the cup and is gone) and a steady one that goes round
+# The fire: tongues that leap, torn by noise racing up through them. A burst (a note hit: it leaps in three pictures, stands, is eaten away from its tips down and goes out on the cup) and a steady one that
+# goes round. (It came off the cup as it went: half of its time it was a flame with a point under it, floating over the neck)
 import os, sys
 import numpy as np
 from PIL import Image
@@ -18,8 +19,8 @@ def fbm(k,x,y,o=4):
     for i in range(o): v=v+a*(N[(k+i)%8](x*2**i+7.3*i,y*2**i+3.1*i)-0.5); a*=0.55
     return v
 def ss(a,b,x): q=np.clip((x-a)/(b-a),0,1); return q*q*(3-2*q)
-def picture(t,tall,off,hot,ph,tongues):
-    # t: seconds. tall: how high; off: how far it's come off the cup; hot: how bright
+def picture(t,tall,off,hot,ph,tongues,gone=0):
+    # t: seconds. tall: how high; off: how far it's come off the cup; hot: how bright; gone: how much of it is eaten away
     up=t*4.2                                                    # (how fast it races up, in its own height)
     wx=0.30*fbm(0,X*1.9+ph,Y*2.5-up*1.15,3)*(0.10+1.55*Y)+0.12*fbm(2,X*4.6+ph,Y*5.0-up*1.7,3)*(0.20+1.2*Y); wy=0.12*fbm(4,X*3.4-ph,Y*3.2-up*1.3,3)
     x=X+wx*1.9; y=(Y+wy*np.clip(Y*4,0,1)-off)/max(tall,1e-3)
@@ -32,7 +33,7 @@ def picture(t,tall,off,hot,ph,tongues):
     if off>0: d*=ss(0,0.45,y+0.02)
     # torn: holes and edges eaten out of it, more the higher
     e=0.5+1.0*fbm(1,X*4.2+ph*2,Y*3.2-up*1.5,4); e2=0.5+1.0*fbm(5,X*9.0-ph,Y*5.8-up*2.0,3); yc=np.clip(y,0,1.2)
-    body=np.clip(d*1.30-(0.20+0.66*yc)*(0.60*e+0.40*e2),0,1)
+    body=np.clip(d*1.30-(0.20+0.66*yc+gone*(0.25+1.5*yc))*(0.60*e+0.40*e2),0,1)
     # how hot it is there: a small heart low down, streaks running up, cooler to the edges and the tips
     core=np.clip(d*1.9-0.62,0,1)**1.3*np.exp(-np.clip(yc-0.06,0,2)/0.26)
     T=ss(0.0,0.30,body)*(0.16+0.52*body+0.80*core)*(0.45+1.15*(0.55*e+0.45*e2))
@@ -41,8 +42,8 @@ def film_burst(seed,n=16,secs=0.36):
     rng=np.random.default_rng(seed); tg=[(0.0,0.42,1.0,0.3)]+[(s*(0.12+0.08*rng.random()),0.29+0.07*rng.random(),0.52+0.26*rng.random(),rng.random()*6) for s in (-1,1)]+[((rng.random()-0.5)*0.22,0.24,0.86,rng.random()*6),((rng.random()-0.5)*0.30,0.24,0.40,rng.random()*6)]
     o=[]
     for i in range(n):
-        q=(i+0.35)/n; t=q*secs; tall=(0.46+0.50*(1-np.exp(-q/0.09)))*(1-0.12*q); off=0.70*max(0,q-0.34)**1.2; hot=1.10*(1-ss(0.36,1.0,q))**1.1
-        o.append(picture(t+seed*0.37,tall,off,hot,seed*1.7,tg))
+        q=(i+0.35)/n; t=q*secs; tall=(0.46+0.50*(1-np.exp(-q/0.09)))*(1-0.42*ss(0.34,1.0,q)); hot=1.10*(1-ss(0.50,1.02,q)**1.3)
+        o.append(picture(t+seed*0.37,tall,0,hot,seed*1.7,tg,0.85*ss(0.30,0.98,q)))
     return np.array(o)
 def film_steady(seed,n=16,secs=0.62):
     # (goes round: two of itself, a turn apart, one coming as the other goes)
