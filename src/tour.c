@@ -12,14 +12,16 @@ static const struct {
     const char * name;
     const char * zones[TOUR_GIGS];
 } legs[TOUR_LEGS] = {
-    {"The Local Scene", {"frathouse", "goth", "recordstore", "hob", "subway"}},
-    {"On the Road", {"fairgrounds", "bayou", "hotel", "nashville", "neworleans"}},
-    {"Making Noise", {"harbor", "cathedral", "military", "starwood", "studio"}},
-    {"Big in America", {"ballpark", "newyork", "forum", "meadowlands", "dragrace"}},
-    {"Europe", {"london", "paris", "dublin", "norway", "donnington"}},
-    {"Around the World", {"tushino", "cairo", "carhenge", "stone", "s_stage"}},
-    {"Festival Season", {"metalfest", "justice", "mop", "studio2", "freakshow"}},
-    {"Out of This World", {"castle", "icecave", "lhc", "scifi", "space"}},
+    // (stages of World Tour's own disc and no others: half of these were other games', which there's nothing of but a name, and another place stood in for each
+    // - "Cairo" was Hong Kong's harbour, boats and all: "some venues arent their proper venues" - the user. The gigs keep their numbers: nobody's stars go anywhere)
+    {"The Local Scene", {"frathouse", "goth", "recordstore", "hob", "studio"}},
+    {"On the Road", {"fairgrounds", "bayou", "hotel", "cathedral", "military"}},
+    {"Making Noise", {"harbor", "frathouse", "hob", "goth", "newyork"}},
+    {"Big in America", {"ballpark", "recordstore", "fairgrounds", "bayou", "metalfest"}},
+    {"Far from Home", {"castle", "cathedral", "harbor", "hotel", "scifi"}},
+    {"Around the World", {"newyork", "military", "goth", "tool", "hob"}},
+    {"Festival Season", {"metalfest", "ballpark", "castle", "fairgrounds", "harbor"}},
+    {"Out of This World", {"cathedral", "scifi", "tool", "castle", "newyork"}},
 };
 
 static const struct {

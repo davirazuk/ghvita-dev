@@ -289,6 +289,10 @@ struct Band3D {
     int nlid;                   // the upper eyelids, for a blink: each one's bone, how far it shuts, the eye's centre and axis
     int32_t lid_bone[2];
     float lid_shut[2], lid_at[2][6];
+    bool face_ok, eyes_ok;      // World Tour's face bones, with skin on them (a robot has none)
+    float gz[2], ez[2];         // where the head and the eyes have got to on their way to what they look at (radians round, and up)
+    double gz_t;
+    double asked_t;             // when the stage's own view last asked for them (the big screen's goes by it)
     int palm, nfing;
     int32_t * fing;
     float * fing_pose;          // 16 x nfing x 12
@@ -1675,6 +1679,8 @@ static void mark_loop(Band3D * m, float * mats, int nframes, float * lay, float 
         lay2[i * 12 + 3] -= ox, lay2[i * 12 + 11] -= oz;
 }
 
+static void face_find(Band3D * m);
+
 Band3D * band3d_load(const char * name, int hue)
 {
     // hue: the clothes' turn in degrees, plus 1000 times the hair's dye, plus 10000 times the instrument's colour (40
@@ -1819,6 +1825,26 @@ Band3D * band3d_load(const char * name, int hue)
         gfx_load_hue(0);
         return NULL;
     }
+    face_find(m);
+#ifndef __vita__
+    if (getenv("GHV_FACEBONES") && m->nbones == 128) {      // tests: where the skin on each bone of the face is, from the head's joint
+        for (int b = 63; b < 104; b++) {
+            double c[3] = {0, 0, 0}, w = 0;
+            int n = 0;
+            for (int i = 0; i < m->lod[0].nparts; i++)
+                for (int v = 0; v < m->lod[0].parts[i].vc; v++) {
+                    const B3Vert * q = &m->lod[0].parts[i].v[v];
+                    const float k = q->j[0] == b ? 1 - (q->w[1] + q->w[2]) / 255.0f : q->j[1] == b ? q->w[1] / 255.0f : q->j[2] == b ? q->w[2] / 255.0f : 0;
+                    if (k > 0.02f)
+                        for (int e = 0; e < 3; e++)
+                            c[e] += q->p[e] * k;
+                    w += k > 0.02f ? k : 0, n += k > 0.02f;
+                }
+            fprintf(stderr, "facebone %s %d n %d w %.1f at %.4f %.4f %.4f%s%s\n", m->name, b, n, w, w > 0 ? c[0] / w - m->head_at[0] : 0, w > 0 ? c[1] / w - m->head_at[1] : 0, w > 0 ? c[2] / w - m->head_at[2] : 0,
+                    b == m->jaw ? " jaw" : "", b == m->lid_bone[0] || b == m->lid_bone[1] ? " lid" : "");
+        }
+    }
+#endif
     // On their mark: some of World Tour's singing loops wander 85 cm across the stage and back, 26 cm in a single frame,
     // and the mic-down loop stands somewhere else again: the singer flicked left and right. Every frame is brought back
     // over the loops' middle, keeping half the sway (the guitars' fret-hand layers are made from their frames, so
@@ -2989,6 +3015,160 @@ static void turn_bones(float (*M)[12], int on, const float at[6], const int32_t 
             q[r * 4 + 3] += p[r] - (R[r][0] * p[0] + R[r][1] * p[1] + R[r][2] * p[2]);
         }
         memcpy(o, q, sizeof(q));
+    }
+}
+
+// ---- what they look at, and their face. World Tour's rig has two eyes that turn, brows, cheeks, lids and a mouth of twelve bones; its clips' face is a default
+// one's (below: thrown away), and with none of it moving they played like masks, their heads drifting two degrees about nothing ("the band members seem kinda dead
+// and lifeless they just move around and do their animations" - the user). The bones by number, as every one of them has them (GHV_FACEBONES prints them)
+enum { FB_EYE = 64, FB_LID = 66, FB_CORNER = 68, FB_LOW_MID = 70, FB_UP_MID = 71, FB_BROW = 72, FB_BROW_MID = 74, FB_BROW_IN = 75, FB_CHEEK = 77, FB_CHEEK_UP = 79, FB_LID_LOW = 81,
+       FB_LOW_CORNER = 83, FB_LOW = 85, FB_UP_CORNER = 87, FB_UP = 89, FB_NOSE = 91 };
+
+static void face_find(Band3D * m)
+{
+    int n[2] = {0, 0}, lips = 0;
+    for (int i = 0; m->nbones == 128 && m->nhead && i < m->lod[0].nparts; i++)
+        for (int v = 0; v < m->lod[0].parts[i].vc; v++) {
+            const int b = m->lod[0].parts[i].v[v].j[0];
+            n[0] += b == FB_EYE, n[1] += b == FB_EYE + 1, lips += b >= FB_LOW_CORNER && b < FB_NOSE;
+        }
+    m->face_ok = lips > 20, m->eyes_ok = n[0] > 10 && n[1] > 10 && m->nlid == 2;
+}
+
+static float ang_wrap(float a)
+{
+    while (a > 3.14159265f)
+        a -= 6.2831853f;
+    while (a < -3.14159265f)
+        a += 6.2831853f;
+    return a;
+}
+
+// a bone moved a little, in the face's own axes (its front is -z): out from its middle, up, back
+static void face_by(const Band3D * m, float (*M)[12], int b, float side, float out, float up, float back)
+{
+    const float * R = M[m->head], d[3] = {side * out, up, back};
+    for (int r = 0; r < 3; r++)
+        M[b][r * 4 + 3] += R[r * 4] * d[0] + R[r * 4 + 1] * d[1] + R[r * 4 + 2] * d[2];
+}
+
+static void face_set(const Band3D * m, const Band3DDraw * d, float (*M)[12])
+{
+    const float a = fmaxf(0, fminf(1, d->smile)), g = fmaxf(0, fminf(1, d->strain)), w = fmaxf(-0.6f, fminf(1, d->brow));
+    if (!m->face_ok || a + g + fabsf(w) < 0.02f)
+        return;
+    for (int k = 0; k < 2; k++) {
+        const float s = k ? 1 : -1;
+        face_by(m, M, FB_CORNER + k, s, 0.0040f * a + 0.0028f * g, 0.0050f * a - 0.0006f * g, 0.0032f * a + 0.0015f * g);
+        face_by(m, M, FB_LOW_CORNER + k, s, 0.0032f * a + 0.0020f * g, 0.0032f * a - 0.0016f * g, 0.0016f * a);
+        face_by(m, M, FB_UP_CORNER + k, s, 0.0032f * a + 0.0018f * g, 0.0042f * a + 0.0012f * g, 0.0016f * a);
+        face_by(m, M, FB_LOW + k, s, 0.0010f * a, 0.0002f * a - 0.0018f * g, 0.0004f * a);
+        face_by(m, M, FB_UP + k, s, 0.0010f * a, 0.0012f * a + 0.0026f * g, 0.0004f * a);
+        face_by(m, M, FB_CHEEK_UP + k, s, 0, 0.0032f * a + 0.0012f * g, -0.0008f * a);
+        face_by(m, M, FB_CHEEK + k, s, 0.0010f * a, 0.0020f * a, 0);
+        face_by(m, M, FB_LID_LOW + k, s, 0, 0.0010f * a + 0.0013f * g, 0);
+        face_by(m, M, FB_BROW + k, s, 0, 0.0056f * w + 0.0006f * g, 0);
+        face_by(m, M, FB_BROW_IN + k, s, -0.0014f * g, 0.0056f * w - 0.0036f * g, 0);
+    }
+    face_by(m, M, FB_BROW_MID, 0, 0, 0.0050f * w - 0.0042f * g, -0.0005f * g);
+    face_by(m, M, FB_UP_MID, 0, 0, 0.0008f * a + 0.0024f * g, 0);
+    face_by(m, M, FB_LOW_MID, 0, 0, -0.0018f * g, 0);
+    face_by(m, M, FB_NOSE, 0, 0, 0.0008f * g, 0);
+}
+
+// The head and the eyes to what they look at: the neck a third of the way and the head the rest, no further round than a neck goes from where the chest faces, over whatever the clip's
+// head is doing (its nods and bangs stay in it); the eyes there first and the last of the way. Never still: they jump a degree or two, two or three times a second
+static void look_to(Band3D * m, const Band3DDraw * d, float (*M)[12])
+{
+    if (!m->nhead || m->nbones < 128)
+        return;
+    const double now = d->stamp;
+    const float dt = (float)(now - m->gz_t);
+    const bool cut = dt < 0 || dt > 0.4f;
+    m->gz_t = now;
+    float f[3], g[3], H[3], t[3] = {0, 0, 1}, fl = 0, gl = 0, tl = 0;
+    const float * R = M[m->head], * C = M[4], k = fmaxf(0, fminf(1, d->look_k));
+    for (int r = 0; r < 3; r++) {
+        H[r] = R[r * 4] * m->head_at[0] + R[r * 4 + 1] * m->head_at[1] + R[r * 4 + 2] * m->head_at[2] + R[r * 4 + 3];
+        f[r] = -R[r * 4 + 2], g[r] = -C[r * 4 + 2], fl += f[r] * f[r], gl += g[r] * g[r];
+    }
+    fl = 1 / (sqrtf(fl) + 1e-9f), gl = 1 / (sqrtf(gl) + 1e-9f);
+    for (int r = 0; r < 3; r++)
+        f[r] *= fl, g[r] *= gl, t[r] = d->look[r] - H[r], tl += t[r] * t[r];
+    tl = sqrtf(tl);
+    float want[2] = {0, 0};
+    const bool on = k > 0.01f && tl > 0.12f;
+    if (on) {
+        for (int r = 0; r < 3; r++)
+            t[r] /= tl;
+        const float round_ = atan2f(g[0], g[2]), rel = ang_wrap(atan2f(t[0], t[2]) - round_), to = round_ + fmaxf(-1.12f, fminf(1.12f, rel));
+        // (somebody bent double, or looking straight up or down: which way round they face means nothing)
+        const float flat = fminf(1, fmaxf(0, (1 - fabsf(f[1]) - 0.12f) / 0.25f));
+        want[0] = ang_wrap(to - atan2f(f[0], f[2])) * k * flat;
+        want[1] = fmaxf(-0.62f, fminf(0.50f, asinf(fmaxf(-1, fminf(1, t[1]))) - asinf(fmaxf(-1, fminf(1, f[1]))))) * k * 0.75f;
+        want[0] = fmaxf(-1.5f, fminf(1.5f, want[0]));
+    }
+    for (int i = 0; i < 2; i++) {
+        const float ease = cut ? 1 : 1 - expf(-dt / (on ? 0.13f : 0.28f)), most = cut ? 9 : 6.0f * dt, go = (want[i] - m->gz[i]) * ease;
+        m->gz[i] += go > most ? most : go < -most ? -most : go;
+    }
+    static int no = -1;
+#ifndef __vita__
+    if (no < 0)
+        no = getenv("GHV_NOLOOK") != NULL;      // tests: heads as the clips have them, as before
+#else
+    no = 0;
+#endif
+    if (no)
+        return;
+    if (fabsf(m->gz[0]) > 0.004f || fabsf(m->gz[1]) > 0.004f) {
+        int32_t up_[161];
+        int n = 0;
+        if (!m->bcen_ok)
+            bcen_init(m);
+        up_[n++] = 5;
+        for (int i = 0; i < m->nhead && n < 161; i++)
+            up_[n++] = m->head_bones[i];
+        // (axes in the bone's own space: the world's up; and across the way they face)
+        for (int part = 0; part < 2; part++) {
+            const int b = part ? m->head : 5;
+            const float * Q = M[b], share = part ? 0.66f : 0.34f, * at = part ? m->head_at : m->bcen[5];
+            float ax[6] = {at[0], at[1], at[2], Q[4], Q[5], Q[6]};
+            turn_bones(M, b, ax, part ? m->head_bones : up_, part ? m->nhead : n, m->gz[0] * share);
+            const float a = atan2f(-M[m->head][2], -M[m->head][10]), rt[3] = {-cosf(a), 0, sinf(a)};       // (f x up)
+            Q = M[b];
+            for (int c = 0; c < 3; c++)
+                ax[3 + c] = Q[c] * rt[0] + Q[4 + c] * rt[1] + Q[8 + c] * rt[2];
+            turn_bones(M, b, ax, part ? m->head_bones : up_, part ? m->nhead : n, m->gz[1] * share);
+        }
+    }
+    if (!m->eyes_ok)
+        return;
+    // the eyes, from where the head is now
+    R = M[m->head];
+    float e[2] = {0, 0}, up[3], rt[3], fw[3];
+    for (int r = 0; r < 3; r++)
+        up[r] = R[r * 4 + 1], rt[r] = R[r * 4], fw[r] = -R[r * 4 + 2];
+    if (on) {
+        const float x = t[0] * rt[0] + t[1] * rt[1] + t[2] * rt[2], y = t[0] * up[0] + t[1] * up[1] + t[2] * up[2], z = t[0] * fw[0] + t[1] * fw[1] + t[2] * fw[2];
+        e[0] = atan2f(x, fmaxf(z, 0.05f)), e[1] = atan2f(y, sqrtf(x * x + z * z) + 1e-6f);
+    }
+    const uint32_t h = (uint32_t)(int64_t)floor(now * 2.6 + m->job * 0.37 + 0.4 * sin(now * 1.3 + m->job)) * 2654435761u + (uint32_t)m->job * 977u;
+    e[0] += (((h >> 9) & 255) / 255.0f - 0.5f) * 0.07f, e[1] += (((h >> 17) & 255) / 255.0f - 0.5f) * 0.045f;
+    for (int i = 0; i < 2; i++) {
+        const float most = i ? 0.30f : 0.42f;
+        e[i] = e[i] > most ? most : e[i] < -most ? -most : e[i];
+        m->ez[i] += (e[i] - m->ez[i]) * (cut ? 1 : 1 - expf(-dt / 0.022f));
+    }
+    for (int k2 = 0; k2 < 2; k2++) {
+        // (turned about its own middle, as the lid over it is; to its right: about its up, backwards. The lid goes down with it)
+        const float * c = m->lid_at[k2];
+        const float yaw[6] = {c[0], c[1], c[2], 0, 1, 0}, pit[6] = {c[0], c[1], c[2], 1, 0, 0};
+        const int32_t eye = m->lid_bone[k2] == FB_LID ? FB_EYE : FB_EYE + 1;
+        turn_bones(M, m->head, yaw, &eye, 1, -m->ez[0]);
+        turn_bones(M, m->head, pit, &eye, 1, m->ez[1]);
+        const float shut = (m->ez[1] < 0 ? -m->ez[1] / 0.30f * 0.42f : -m->ez[1] / 0.30f * 0.10f) + 0.20f * fminf(1, d->strain) + 0.08f * fminf(1, d->smile) - 0.12f * fmaxf(0, fminf(1, d->brow));
+        turn_bones(M, m->head, m->lid_at[k2], &m->lid_bone[k2], 1, fminf(shut, 1 - d->blink) * m->lid_shut[k2]);
     }
 }
 
@@ -4306,8 +4486,8 @@ static void strum_grip(Band3D * m, const Band3DDraw * d, float (*M)[12])
 #ifdef POSE_SIMD
 typedef struct {
     V4 L[3], L2[3], E[3], Bk[3], H[3], bot[3], span[3], rimc[3], sidec[3];
-    V4 fill, lift, hemi, hemi1, side_k, spec, rim_any, rim_any1, fillc[3];
-    bool back, shine;
+    V4 fill, lift, hemi, hemi1, side_k, spec, rim_any, rim_any1, fillc[3], Z[3], zc[3];
+    bool back, shine, zap;
     uint32_t ta;
 } PoseLight;
 
@@ -4384,6 +4564,12 @@ static void pose_part4(const B3Vert * v, int vc, const V4 (*T)[4], float nscale,
             h *= h, h *= h, h *= h, h *= h;
             sh = q->spec * h;
         }
+        // (a flash close by: on what's turned its way, hardest along the edges there)
+        V4 zp = zero;
+        if (q->zap) {
+            zp = v4min(v4max(nx * q->Z[0] + ny * q->Z[1] + nz * q->Z[2] + v4s(0.18f), zero), one);
+            zp = zp * (v4s(0.62f) * zp + v4s(1.1f) * e2);
+        }
         V4 g = v4min(v4max(y, zero), cell);
         I4 c[3];
         if (paint) {
@@ -4398,12 +4584,12 @@ static void pose_part4(const B3Vert * v, int vc, const V4 (*T)[4], float nscale,
             for (int k = 0; k < 3; k++) {
                 const V4 ramp = mtr[k] + t * v4sel(day, mup[k], mdn[k]), alb = meg[k] + f * mfe[k];
                 V4 e = ((lit + amb * q->fillc[k]) * ramp * alb + shine) * (q->bot[k] + q->span[k] * g) +
-                       (rim * q->rimc[k] + side * q->sidec[k]) * alb;
+                       (rim * q->rimc[k] + side * q->sidec[k] + zp * q->zc[k]) * alb;
                 c[k] = __builtin_convertvector(v4min(v4max(e, zero), top), I4);
             }
         } else
             for (int k = 0; k < 3; k++) {
-                V4 e = (lit + sh + amb * q->fillc[k]) * (q->bot[k] + q->span[k] * g) + rim * q->rimc[k] + side * q->sidec[k];
+                V4 e = (lit + sh + amb * q->fillc[k]) * (q->bot[k] + q->span[k] * g) + rim * q->rimc[k] + side * q->sidec[k] + zp * q->zc[k];
                 c[k] = __builtin_convertvector(v4min(v4max(e, zero), top), I4);
             }
         I4 rgb = c[0] | c[1] << 8 | c[2] << 16;
@@ -8060,6 +8246,7 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
         turn_bones(M, m->jaw, m->jaw_at, m->jaw_bones, m->njaw, d->mouth * 0.32f);
     for (int i = 0; i < m->nlid && d->blink > 0.01f && m->nhead; i++)   // a blink: each upper lid down over its eye
         turn_bones(M, m->head, m->lid_at[i], &m->lid_bone[i], 1, d->blink * m->lid_shut[i]);
+    face_set(m, d, M);
     if (m->nhead && fabsf(d->nod) > 1e-4f)  // the head nodding to the music (the jaw, the hair and hats with it)
         turn_bones(M, m->head, m->head_at, m->head_bones, m->nhead, d->nod);
     if (m->nhead && (fabsf(d->headyaw) > 1e-4f || fabsf(d->headroll) > 1e-4f)) {
@@ -8079,6 +8266,7 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
             turn_bones(M, m->head, at, m->head_bones, m->nhead, d->headroll);
         }
     }
+    look_to(m, d, M);
     if (m->anchor_bone[2] >= 0 && (fabsf(d->body_yaw) > 1e-4f || fabsf(d->body_roll) > 1e-4f || fabsf(d->body_bob) > 1e-4f)) {
         // their weight coming off one leg and onto the other, and the knees giving on the beat: the clip is a four-bar
         // loop, and this is the part of the performance that is never the same twice
@@ -8488,6 +8676,15 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
             fillc2[ch] = d->fillc[ch] * skin_k;
         }
     }
+    // a flash's way, in the model's space (none: its colour is nothing)
+    // (their skin's half as deep in its colour, as the rest of the light on it is)
+    float Z[3] = {0, 0, 0}, zapc[3] = {d->zapc[0] * 255, d->zapc[1] * 255, d->zapc[2] * 255}, zapc2[3];
+    for (int k = 0; k < 3; k++)
+        zapc2[k] = 0.5f * zapc[k] + (zapc[0] + zapc[1] + zapc[2]) / 6;
+    const float zl = sqrtf(d->zap[0] * d->zap[0] + d->zap[1] * d->zap[1] + d->zap[2] * d->zap[2]);
+    const bool zapped = zl > 1e-3f && zapc[0] + zapc[1] + zapc[2] > 3;
+    for (int j = 0; j < 3 && zapped; j++)
+        Z[j] = (d->zap[0] * CW[0][j] + d->zap[1] * CW[1][j] + d->zap[2] * CW[2][j]) / zl;
     uint32_t ta = d->tint >> 24;
     int lod = (d->far || far_only) && m->lod[1].nparts ? 1 : 0;
     if (lod) {
@@ -8793,18 +8990,29 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
         for (int k = 0; k < 3; k++) {
             q.L[k] = v4s(L[k]), q.L2[k] = v4s(L2[k]), q.E[k] = v4s(E[k]), q.Bk[k] = v4s(Bk[k]), q.H[k] = v4s(H[k]);
             q.bot[k] = v4s(bot[k]), q.span[k] = v4s(span[k]), q.rimc[k] = v4s(rimc[k]), q.sidec[k] = v4s(sidec[k]);
-            q.fillc[k] = v4s(d->fillc[k]);
+            q.fillc[k] = v4s(d->fillc[k]), q.Z[k] = v4s(Z[k]), q.zc[k] = v4s(zapc[k]);
         }
+        q.zap = zapped;
         q.fill = v4s(fill), q.lift = v4s(lift), q.hemi = v4s(hemi_k), q.hemi1 = v4s(1 - hemi_k), q.side_k = v4s(side_k);
         q.spec = v4s(spec), q.rim_any = v4s(rim_any), q.rim_any1 = v4s(1 - rim_any);
         q.back = rim_any < 1, q.shine = spec > 0, q.ta = ta;
         PoseLight qs = q;               // (their skin's)
         for (int k = 0; k < 3; k++)
-            qs.bot[k] = v4s(bot2[k]), qs.span[k] = v4s(span2[k]), qs.rimc[k] = v4s(rimc2[k]), qs.sidec[k] = v4s(sidec2[k]), qs.fillc[k] = v4s(fillc2[k]);
+            qs.bot[k] = v4s(bot2[k]), qs.span[k] = v4s(span2[k]), qs.rimc[k] = v4s(rimc2[k]), qs.sidec[k] = v4s(sidec2[k]), qs.fillc[k] = v4s(fillc2[k]), qs.zc[k] = v4s(zapc2[k]);
 #ifdef POSE_NEON
         if (!fl || legs) {              // (without legs the feet's own lowest points are wanted: below)
             NeonLight nl_[2];           // (the second their skin's)
             const float a4[4] = {fill, lift, hemi_k, 1 - hemi_k};
+            if (zapped) {
+                // (no light more than it has: the flash takes the second one's place while it's the stronger)
+                const float zk = (zapc[0] + zapc[1] + zapc[2]) / 3, sk_ = (sidec[0] + sidec[1] + sidec[2]) / 3 * side_k, w = zk / (zk + sk_ + 1e-3f);
+                float l = 0;
+                for (int k = 0; k < 3; k++)
+                    L2[k] += (Z[k] - L2[k]) * w, l += L2[k] * L2[k];
+                l = l > 1e-6f ? 1 / sqrtf(l) : 0;
+                for (int k = 0; k < 3; k++)
+                    L2[k] *= l, sidec[k] += zapc[k] / side_k * 0.8f, sidec2[k] += zapc2[k] / side_k * 0.8f;
+            }
             neon_light(&nl_[0], L, L2, E, Bk, H, nscale, a4, side_k, spec, rim_any, bot, span, rimc, sidec, d->fillc, ta);
             neon_light(&nl_[1], L, L2, E, Bk, H, nscale, a4, side_k, spec, rim_any, bot2, span2, rimc2, sidec2, fillc2, ta);
             NeonBox nb;
@@ -8847,7 +9055,7 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
         const B3Part * p = &mesh->parts[pi];
         const B3Vert * v = p->v;
         const bool sk = p->mat.kind == 2;
-        const float * bt = sk ? bot2 : bot, * sp_ = sk ? span2 : span, * rc = sk ? rimc2 : rimc, * sc_ = sk ? sidec2 : sidec, * fc = sk ? fillc2 : d->fillc;
+        const float * bt = sk ? bot2 : bot, * sp_ = sk ? span2 : span, * rc = sk ? rimc2 : rimc, * sc_ = sk ? sidec2 : sidec, * fc = sk ? fillc2 : d->fillc, * zc_ = sk ? zapc2 : zapc;
         for (int i = 0; i < p->vc; i++, v++, o += 3, col++) {
             const float * R = M[v->j[0]];
             float px = v->p[0], py = v->p[1], pz = v->p[2];
@@ -8904,7 +9112,12 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
             }
             // (a backlight only rims the outline, as World Tour's does: broader, it lit wrinkled cloth facing the
             // lens in blotches of the show's colour)
-            float sh = 0;
+            float sh = 0, zp = 0;
+            if (zapped) {
+                zp = nx * Z[0] + ny * Z[1] + nz * Z[2] + 0.18f;
+                zp = zp < 0 ? 0 : zp > 1 ? 1 : zp;
+                zp = zp * (0.62f * zp + 1.1f * e2);
+            }
             if (spec > 0) {
                 float nh = nx * H[0] + ny * H[1] + nz * H[2];
                 if (nh > 0) {
@@ -8930,11 +9143,11 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
                 for (int k = 0; k < 3; k++) {
                     float ramp = mt->tr[k] + t * (day ? 1 - mt->tr[k] : mt->dk[k] - mt->tr[k]), alb = mt->eg[k] + f * (mt->f[k] - mt->eg[k]);
                     e0[k] = ((lit + amb * fc[k]) * ramp * alb + sh * mt->sp) * (bt[k] + sp_[k] * g) +
-                            (rim * rc[k] + side * sc_[k]) * alb;
+                            (rim * rc[k] + side * sc_[k] + zp * zc_[k]) * alb;
                 }
             } else
                 for (int k = 0; k < 3; k++)
-                    e0[k] = (lit + amb * fc[k] + sh) * (bt[k] + sp_[k] * g) + rim * rc[k] + side * sc_[k];
+                    e0[k] = (lit + amb * fc[k] + sh) * (bt[k] + sp_[k] * g) + rim * rc[k] + side * sc_[k] + zp * zc_[k];
             uint32_t ri = e0[0] > 255 ? 255u : (uint32_t)e0[0], gi = e0[1] > 255 ? 255u : (uint32_t)e0[1], bi = e0[2] > 255 ? 255u : (uint32_t)e0[2];
             *col = ri | gi << 8 | bi << 16 | (v->w[3] == 255 ? ta : ta * v->w[3] / 255) << 24;
         }
@@ -9825,6 +10038,14 @@ void band3d_draw(Band3D * m, const Band3DDraw * d)
         plat_thread("band3d", worker, (void *)(intptr_t)0, 1);
         plat_thread("band3d2", worker, (void *)(intptr_t)1, PLAT_SIDE);
     }
+    // (the big screen shows them as the stage's view has them this frame. Whom that one leaves out altogether - somebody by the lens, hidden for the length of a shot - the screen asks for
+    // itself. Freezing on the screen is what the user's own game wrote down, tmp/freezes.txt, six of six: see m->turn below)
+    const double now_t = plat_now_us() / 1e6;
+    if (!reuse_pose)
+        m->asked_t = now_t;
+    const bool reuse_was = reuse_pose;
+    if (reuse_pose && now_t - m->asked_t > 0.05)
+        reuse_pose = false;
     // the worker's last posing to the front, and this frame's asked for (drawn next frame: a frame late, unseen)
     if (!reuse_pose && m->job >= 0 && __atomic_load_n(&jobs[m->job].state, __ATOMIC_ACQUIRE) == 2) {
         m->front ^= 1, m->fz_n++;
@@ -9870,8 +10091,9 @@ void band3d_draw(Band3D * m, const Band3DDraw * d)
             }
     // (every pose_stride-th frame each, the members staggered: half the posing when frames run long, a member's
     // moves at 30 a second - World Tour's own capture rate)
-    // (each counts its own: by one member's, everybody waited for one who might not be drawn)
-    m->turn++;
+    // (each counts its own: by one member's, everybody waited for one who might not be drawn. And by the views that can ask: the big screen's counted too, two a frame, so whoever was off
+    // the stage's picture - every other turn theirs - had theirs always fall to the screen's, which asks for nothing: they stood on it frozen till the next cut)
+    m->turn += !reuse_pose;
     if (m->job < 0 && !reuse_pose && m->turn % (unsigned)pose_stride == 0) {
         pose_model(m, d, m->front ^ 1, &scratch_main);      // (no slot at all: here, now, rather than never)
         m->front ^= 1, m->fz_n++;
@@ -9904,6 +10126,7 @@ void band3d_draw(Band3D * m, const Band3DDraw * d)
         __atomic_store_n(&jobs[m->job].state, 1, __ATOMIC_RELEASE);
     }
 #endif
+    reuse_pose = reuse_was;
     // the pose as the worker last left it, through this frame's camera
     float mv[16], CW[3][3];
     camera(d, true, mv, CW);
@@ -10500,8 +10723,10 @@ struct Venue3D {
     struct {
         uint8_t kind;
         float at[3], axis[3], c[3], hz, far, phase, M[12];
-    } live[40];
+    } live[56];
     int nlive;
+    VMove own[16];              // (and the cloths World Tour left still: LIVE_CLOTH)
+    int nown;
 };
 
 void venue3d_free(Venue3D * v)
@@ -10559,7 +10784,10 @@ void venue3d_free(Venue3D * v)
 // World Tour's venues came off the disc as scenery: the big wheel stood still over the fair, the fans hung dead over the swamp's bar, the boats sat
 // in the harbour as if it were concrete. Here's what turns, hangs or floats, by its parts; where, from the middle of the band's marks (none: its own
 // middle, or its top for what hangs)
-enum { LIVE_AS_ABOVE, LIVE_SPIN, LIVE_HANG, LIVE_FLOAT, LIVE_CAR, LIVE_CONE, LIVE_EACH };     // (each: every separate shape in its parts spins about its own middle)
+enum { LIVE_AS_ABOVE, LIVE_SPIN, LIVE_HANG, LIVE_FLOAT, LIVE_CAR, LIVE_CONE, LIVE_EACH,       // (each: every separate shape in its parts spins about its own middle)
+       LIVE_CUP,                // carried round a ride's middle (at), spinning about its own as it goes: far times for each time round
+       LIVE_SWIM,               // each part a fish: up and down a tank along the axis, far to each side of its middle, turning at the ends
+       LIVE_CLOTH };            // each part a cloth held at its top, its foot swaying (hz, far metres); axis x 1: a line held at its ends, all of it
 typedef struct {
     const char * zone;
     uint16_t of, from, to;      // how many parts the venue has (made otherwise, it's left alone), and which these are
@@ -10576,6 +10804,53 @@ static const VLive venue_life[] = {
     // the fair's wheel, and its cars, upright all the way round (two parts each)
     {"fairgrounds", 271, 93, 96, LIVE_SPIN, {0, 0, 1}, 0.022f, 0, true, {-15.02f, 7.53f, -5.96f}},
     {"fairgrounds", 271, 198, 221, LIVE_CAR, {0, 0, 1}, 0.022f, 0.05f, true, {-15.02f, 7.53f, -5.96f}},
+    // and its teacups, that stood with their riders in them: the ride goes round, and each cup about itself
+    {"fairgrounds", 271, 109, 110, LIVE_SPIN, {0, 1, 0}, 0.050f, 0, true, {-20.56f, 0, 13.90f}},
+    {"fairgrounds", 271, 103, 105, LIVE_CUP, {0, 1, 0}, 0.050f, 2.6f, true, {-20.56f, 0, 13.90f}},
+    {"fairgrounds", 271, 106, 107, LIVE_CUP, {0, 1, 0}, 0.050f, -3.4f, true, {-20.56f, 0, 13.90f}},
+    {"fairgrounds", 271, 108, 108, LIVE_CUP, {0, 1, 0}, 0.050f, 1.7f, true, {-20.56f, 0, 13.90f}},
+    {"fairgrounds", 271, 229, 231, LIVE_CUP, {0, 1, 0}, 0.050f, -2.9f, true, {-20.56f, 0, 13.90f}},
+    {"fairgrounds", 271, 232, 232, LIVE_CUP, {0, 1, 0}, 0.050f, 2.2f, true, {-20.56f, 0, 13.90f}},
+    {"fairgrounds", 271, 233, 234, LIVE_CUP, {0, 1, 0}, 0.050f, 3.7f, true, {-20.56f, 0, 13.90f}},
+    {"fairgrounds", 271, 235, 235, LIVE_CUP, {0, 1, 0}, 0.050f, -1.9f, true, {-20.56f, 0, 13.90f}},
+    {"fairgrounds", 271, 236, 236, LIVE_CUP, {0, 1, 0}, 0.050f, 2.4f, true, {-20.56f, 0, 13.90f}},
+    {"fairgrounds", 271, 237, 237, LIVE_CUP, {0, 1, 0}, 0.050f, -2.1f, true, {-20.56f, 0, 13.90f}},
+    // the hotel's fish, in their tank, and one in a bowl
+    {"hotel", 266, 142, 152, LIVE_SWIM, {0.743f, 0, -0.669f}, 0.045f, 1.40f, true, {3.77f, 1.55f, 7.60f}},
+    {"hotel", 266, 80, 80, LIVE_SWIM, {0, 0, 1}, 0.070f, 0.07f, true, {-4.06f, 1.16f, -4.60f}},
+    // the harbour's paper lanterns, on their strings
+    {"harbor", 314, 118, 120, LIVE_HANG, {0, 0, 0}, 0.31f, 0.055f, true, {-5.24f, 4.9f, 1.66f}},
+    {"harbor", 314, 121, 123, LIVE_HANG, {0, 0, 0}, 0.28f, 0.050f, true, {5.05f, 6.5f, 1.66f}},
+    {"harbor", 314, 126, 126, LIVE_HANG, {0, 0, 0}, 0.36f, 0.090f, true, {0.32f, 4.15f, 0.91f}},
+    {"harbor", 314, 127, 127, LIVE_HANG, {0, 0, 0}, 0.33f, 0.090f, true, {2.46f, 4.7f, 0.91f}},
+    // cloth: curtains, drapes, banners, tents and tarpaulins; pennants and cables along their lines
+    {"castle", 214, 23, 23, LIVE_CLOTH, {0, 0, 0}, 0.19f, 0.090f, false, {0}},
+    {"castle", 214, 75, 75, LIVE_CLOTH, {0, 0, 0}, 0.24f, 0.070f, false, {0}},
+    {"castle", 214, 77, 77, LIVE_CLOTH, {0, 0, 0}, 0.21f, 0.060f, false, {0}},
+    {"castle", 214, 83, 83, LIVE_CLOTH, {0, 0, 0}, 0.26f, 0.070f, false, {0}},
+    {"castle", 214, 208, 208, LIVE_CLOTH, {0, 0, 0}, 0.21f, 0.060f, false, {0}},
+    {"goth", 178, 86, 88, LIVE_CLOTH, {0, 0, 0}, 0.16f, 0.055f, false, {0}},
+    {"cathedral", 243, 232, 232, LIVE_CLOTH, {0, 0, 0}, 0.20f, 0.090f, false, {0}},
+    {"metalfest", 201, 179, 179, LIVE_CLOTH, {0, 0, 0}, 0.23f, 0.220f, false, {0}},
+    {"metalfest", 201, 182, 182, LIVE_CLOTH, {0, 0, 0}, 0.23f, 0.220f, false, {0}},
+    {"metalfest", 201, 79, 79, LIVE_CLOTH, {0, 0, 0}, 0.27f, 0.080f, false, {0}},
+    {"metalfest", 201, 5, 5, LIVE_CLOTH, {1, 0, 0}, 0.30f, 0.050f, false, {0}},
+    {"metalfest", 201, 98, 98, LIVE_CLOTH, {1, 0, 0}, 0.30f, 0.050f, false, {0}},
+    {"fairgrounds", 271, 141, 142, LIVE_CLOTH, {1, 0, 0}, 0.55f, 0.090f, false, {0}},
+    {"fairgrounds", 271, 157, 157, LIVE_CLOTH, {1, 0, 0}, 0.55f, 0.090f, false, {0}},
+    {"fairgrounds", 271, 160, 160, LIVE_CLOTH, {1, 0, 0}, 0.55f, 0.090f, false, {0}},
+    {"military", 251, 214, 214, LIVE_CLOTH, {1, 0, 0}, 0.60f, 0.080f, false, {0}},
+    {"military", 251, 216, 216, LIVE_CLOTH, {1, 0, 0}, 0.60f, 0.080f, false, {0}},
+    {"hob", 300, 53, 54, LIVE_CLOTH, {0, 0, 0}, 0.17f, 0.050f, false, {0}},
+    {"hob", 300, 84, 85, LIVE_CLOTH, {0, 0, 0}, 0.17f, 0.050f, false, {0}},
+    {"hob", 300, 128, 129, LIVE_CLOTH, {0, 0, 0}, 0.17f, 0.050f, false, {0}},
+    {"hob", 300, 134, 134, LIVE_CLOTH, {0, 0, 0}, 0.17f, 0.050f, false, {0}},
+    {"bayou", 375, 5, 5, LIVE_CLOTH, {0, 0, 0}, 0.20f, 0.060f, false, {0}},
+    {"bayou", 375, 68, 68, LIVE_CLOTH, {0, 0, 0}, 0.20f, 0.060f, false, {0}},
+    {"harbor", 314, 112, 112, LIVE_CLOTH, {0, 0, 0}, 0.26f, 0.050f, false, {0}},
+    {"harbor", 314, 116, 116, LIVE_CLOTH, {0, 0, 0}, 0.26f, 0.050f, false, {0}},
+    {"ballpark", 229, 187, 187, LIVE_CLOTH, {0, 0, 0}, 0.24f, 0.080f, false, {0}},
+    {"ballpark", 229, 191, 191, LIVE_CLOTH, {0, 0, 0}, 0.24f, 0.080f, false, {0}},
     // the harbour's boats
     {"harbor", 314, 250, 254, LIVE_FLOAT, {0, 0, 0}, 0.21f, 0.060f, false, {0}},
     {"harbor", 314, 297, 301, LIVE_FLOAT, {0, 0, 0}, 0.18f, 0.055f, false, {0}},
@@ -10740,21 +11015,42 @@ static void venue_enliven(Venue3D * v, const char * zone, int parts)
     float mid[3];
     for (int c = 0; c < 3; c++)
         mid[c] = (v->marks[0][c] + v->marks[1][c] + v->marks[2][c] + v->marks[3][c]) / 4;
-    int kind = LIVE_AS_ABOVE;           // (the last entry's that says one)
+    int kind = LIVE_AS_ABOVE, cloths = 0;       // (kind: the last entry's that says one)
     for (size_t e = 0; e < sizeof(venue_life) / sizeof(venue_life[0]); e++) {
         const VLive * l = &venue_life[e];
         if (strcmp(l->zone, zone) || (l->of && l->of != parts) || l->to >= parts)
             continue;
         kind = l->kind == LIVE_AS_ABOVE ? kind : l->kind;
 #ifdef __vita__
-        if (kind == LIVE_CONE)
-            continue;                   // (three more draws, for a finger's breadth)
+        if (kind == LIVE_CONE || kind >= LIVE_CUP)
+            continue;                   // (three more draws, for a finger's breadth; a dozen or two for a ride at the back, and corners sent again each frame)
 #endif
+        if (l->kind == LIVE_CLOTH) {
+            for (int i = l->from; i <= l->to; i++) {
+                V3Part * p = &v->parts[i];
+                if (p->move || p->live || p->xyz0 || p->fx || p->glow || v->nown >= (int)(sizeof(v->own) / sizeof(v->own[0])))
+                    continue;
+                if (!(p->xyz0 = malloc((size_t)p->vc * 12)))
+                    continue;
+                memcpy(p->xyz0, p->xyz, (size_t)p->vc * 12);
+                VMove * m = &v->own[v->nown++];
+                memset(m, 0, sizeof(*m));
+                m->kind = 2;            // (World Tour's own way with a cloth's free end: venue_sway)
+                const float w = 6.2831853f * l->hz * (1 + 0.06f * (float)(i % 5));
+                m->k[0] = w, m->k[1] = w * 0.83f, m->k[2] = l->far;
+                m->k[3] = p->hi[1] + (l->axis[0] > 0 ? 1 : 0), m->k[4] = l->axis[0] > 0 ? p->hi[1] + 0.01f : p->lo[1];
+                p->move = m;
+                for (int c = 0; c < 3; c++)
+                    p->lo[c] -= l->far, p->hi[c] += l->far;
+                cloths++;
+            }
+            continue;
+        }
         if (l->kind == LIVE_EACH) {
             live_each(v, l);
             continue;
         }
-        const int each = l->kind == LIVE_CAR ? 2 : l->to - l->from + 1;
+        const int each = l->kind == LIVE_CAR ? 2 : l->kind == LIVE_SWIM ? 1 : l->to - l->from + 1;
         for (int at = l->from; at + each - 1 <= l->to; at += each) {
             if (l->kind != LIVE_AS_ABOVE) {
                 if (v->nlive >= (int)(sizeof(v->live) / sizeof(v->live[0])))
@@ -10779,6 +11075,11 @@ static void venue_enliven(Venue3D * v, const char * zone, int parts)
                 }
                 if (l->kind == LIVE_CAR)
                     v->live[v->nlive].c[1] = hi;        // (it hangs from its top)
+                if (l->kind == LIVE_CUP || l->kind == LIVE_SWIM)        // (the cup's own middle, not its riders')
+                    for (int c = 0; c < 3; c++)
+                        v->live[v->nlive].c[c] = (v->parts[at].lo[c] + v->parts[at].hi[c]) / 2;
+                if (l->kind == LIVE_SWIM)               // (no two as quick)
+                    v->live[v->nlive].hz *= 0.65f + 0.75f * (float)((at * 37) % 11) / 10;
                 v->nlive++;
             }
             if (!v->nlive)
@@ -10789,22 +11090,26 @@ static void venue_enliven(Venue3D * v, const char * zone, int parts)
                 if (p->xyz0 || p->fx == 3 || p->fx == 4)
                     continue;
                 p->live = (uint8_t)(k + 1);
+                if (v->live[k].kind == LIVE_SWIM)
+                    p->one_sided = false;               // (seen going both ways)
                 // the box it can be in: turned about its place, all the way round; else a little past where it is
-                if (v->live[k].kind == LIVE_SPIN || v->live[k].kind == LIVE_CAR) {
+                if (v->live[k].kind == LIVE_SPIN || v->live[k].kind == LIVE_CAR || v->live[k].kind == LIVE_CUP) {
                     float r = 0;
                     for (int q = 0; q < p->vc; q++)
                         r = fmaxf(r, sqrtf((p->xyz[q * 3] - v->live[k].at[0]) * (p->xyz[q * 3] - v->live[k].at[0]) + (p->xyz[q * 3 + 1] - v->live[k].at[1]) * (p->xyz[q * 3 + 1] - v->live[k].at[1]) +
                                            (p->xyz[q * 3 + 2] - v->live[k].at[2]) * (p->xyz[q * 3 + 2] - v->live[k].at[2])));
                     for (int c = 0; c < 3; c++)
                         p->lo[c] = v->live[k].at[c] - r, p->hi[c] = v->live[k].at[c] + r;
-                } else
+                } else {
+                    const float r = v->live[k].kind == LIVE_SWIM ? 2 * l->far + 0.3f : 0.4f;
                     for (int c = 0; c < 3; c++)
-                        p->lo[c] -= 0.4f, p->hi[c] += 0.4f;
+                        p->lo[c] -= r, p->hi[c] += r;
+                }
             }
         }
     }
-    if (v->nlive)
-        plat_log("venue3d: %d things of %s's move", v->nlive, zone);
+    if (v->nlive || cloths)
+        plat_log("venue3d: %d things of %s's move, %d cloths sway", v->nlive, zone, cloths);
 }
 
 // a turn by an angle about a line through a point, then a shift
@@ -10835,6 +11140,21 @@ static void venue_live(Venue3D * v, double now)
             const float * c = v->live[k].c, dx = c[0] - at[0], dy = c[1] - at[1], cs = cosf(turn), sn = sinf(turn);
             const float by[3] = {dx * cs - dy * sn - dx, dx * sn + dy * cs - dy, 0};
             live_turn(M, c, ax, far * sinf((float)fmod(now * 0.31, 1) * two + ph), by);
+        } else if (v->live[k].kind == LIVE_CUP) {
+            // round the ride's middle on the floor, and about its own, a little quicker and slower as it's pulled round
+            const float * c = v->live[k].c, dx = c[0] - at[0], dz = c[2] - at[2], cs = cosf(turn), sn = sinf(turn);
+            const float by[3] = {dx * cs + dz * sn - dx, 0, dz * cs - dx * sn - dz};
+            const float own = turn * 1 + (float)fmod(now * hz * far, 1) * two + 0.9f * sinf((float)fmod(now * hz * 2, 1) * two + ph);
+            live_turn(M, c, ax, own, by);
+        } else if (v->live[k].kind == LIVE_SWIM) {
+            // along the tank and back, slowing to turn at each end; it noses up and down on the way
+            const float * c = v->live[k].c, w = (float)fmod(now * hz, 1) * two + ph, s = sinf(w), go = cosf(w);
+            const float along = (c[0] - at[0]) * ax[0] + (c[2] - at[2]) * ax[2];
+            const float bob = 0.045f * sinf((float)fmod(now * hz * 3.7, 1) * two + ph * 3) * (far > 0.3f ? 1 : 0.2f);
+            const float by[3] = {ax[0] * (far * s - along), bob, ax[2] * (far * s - along)}, up[3] = {0, 1, 0};
+            // (they're modelled facing along z: turned to the tank's own line, and right round in a fifth of the way when they turn back)
+            const float line = atan2f(ax[0], ax[2]), k2 = go * 5 < -1 ? -1 : go * 5 > 1 ? 1 : go * 5;
+            live_turn(M, c, up, line + (1 - k2) * 1.5707963f, by);
         } else if (v->live[k].kind == LIVE_CONE) {
             const float by[3] = {ax[0] * far * venue_kick, ax[1] * far * venue_kick, ax[2] * far * venue_kick};
             live_turn(M, at, ax, 0, by);

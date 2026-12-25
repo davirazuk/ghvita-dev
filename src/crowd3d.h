@@ -20,6 +20,9 @@ typedef struct {
     int mood;                   // 0 bad, 1 normal, 2 good, 3 Star Power
     float go;                   // how loud the band is and how far they're won over (0..1): how much they move
     bool slow;                  // a slow song: arms in the air, lights in their hands
+    bool big;                   // a chorus: most of them at the same thing, together
+    double cheer;               // the beat something happened at that they shout about (a solo's end, Star Power, the last chord ...; -1e9: nothing yet)
+    float star[3];              // whom they're looking at (whoever's singing, or soloing)
     float all[3], key[3];       // the light all round them, and the stage's
     float stage[3], half;       // the middle of the stage, and half its width: where that comes from
     float flash[3];             // lightning's and fire's, from the stage too

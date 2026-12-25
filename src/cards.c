@@ -29,6 +29,12 @@ static struct {
 } card[4];
 
 static bool none;
+static int lite;
+
+void cards_lite(int step)
+{
+    lite = step;
+}
 
 bool cards_can(void)
 {
@@ -77,7 +83,7 @@ void cards_draw(int r, Band3D * m, const Band3DDraw * d, double t)
         return;
     // (a thirtieth of a second each, a member on from the next so two of them never come in one frame at 60)
     const double since = t - card[r].t;
-    if (card[r].there && since >= 0 && since < 1.0 / 30 - 0.004)
+    if (card[r].there && since >= 0 && since < 1.0 / (lite >= 3 ? 12 : lite >= 1 ? 20 : 30) - 0.004)
         return;
     if (!gfx_target_begin(card[r].pic))
         return;
@@ -244,7 +250,7 @@ static uint32_t col(const float c[3], float k, float a)
 
 void cards_shadow(int r, const CardHold * h, float x, float y, float ppm)
 {
-    if (!card[r].pic || !card[r].there)
+    if (!card[r].pic || !card[r].there || lite >= 3)
         return;
     // its own shape laid on the floor behind it, thrown a little aside; it draws away and thins as the card leaves the floor
     CardHold f = *h;
@@ -267,7 +273,7 @@ void cards_put(int r, const CardHold * h, float x, float y, float ppm, const flo
     for (int c = 0; c < 3; c++)
         lit[c] = light[c], bc[c] = board[c] * (0.25f + 0.75f * light[c]);
     // the lamps behind it, round its edge
-    if (glow_k > 0.01f) {
+    if (glow_k > 0.01f && lite < 2) {
         gfx_blend(BLEND_ADD);
         const uint32_t g = col(glow, 1, glow_k);
         const float d = 0.030f * ppm;
@@ -279,9 +285,9 @@ void cards_put(int r, const CardHold * h, float x, float y, float ppm, const flo
     // the board's thickness, seen past its right and lower edges: dark in the middle of it, where the corrugations are
     const float thick = fmaxf(0.032f * ppm, 2.0f);
 #ifdef __vita__
-    enum { LAYERS = 2, ROUND = 4 };
+    const int LAYERS = lite >= 2 ? 1 : 2, ROUND = 4;
 #else
-    enum { LAYERS = 4, ROUND = 8 };
+    const int LAYERS = lite >= 2 ? 1 : 4, ROUND = lite >= 2 ? 4 : 8;
 #endif
     for (int i = LAYERS; i > 0; i--) {
         const float k = (float)i / LAYERS, shade = i == LAYERS ? 0.62f : i & 1 ? 0.92f : 0.70f;

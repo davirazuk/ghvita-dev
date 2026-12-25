@@ -1046,6 +1046,29 @@ const char * res_venue_title(const char * zone)
     return zone;
 }
 
+// The list has the names of other games' stages too, from when a venue was a picture: with World Tour's there as models those are played somewhere else
+bool res_venue_there(const char * zone)
+{
+    static int8_t there[48];            // (0 not looked)
+    static int any;
+    const char * vd = disc_venue_dir();
+    if (!vd)
+        return true;
+    if (!any) {
+        any = -1;
+        for (int i = 0; i < res.venue_count && i < 48; i++) {
+            char have[600];
+            snprintf(have, sizeof(have), "%s%s.v3d", vd, res.venue_zones[i]);
+            there[i] = bakefs_size(have) > 0 ? 1 : -1;
+            any = there[i] > 0 ? 1 : any;
+        }
+    }
+    for (int i = 0; i < res.venue_count && i < 48 && any > 0; i++)
+        if (!strcmp(res.venue_zones[i], zone))
+            return there[i] > 0;
+    return any < 0;
+}
+
 void ui_sound(int which)
 {
     sound_play(res.snd[which], 0.6f, false);

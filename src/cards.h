@@ -30,6 +30,7 @@ typedef struct {
 bool cards_can(void);           // a figure can be drawn into a picture of its own here
 void cards_song(void);          // a song begins: they all lie flat
 void cards_free(void);          // their pictures let go
+void cards_lite(int step);      // the device is behind its time (game.c's steps): drawn again less often, then with fewer edges
 const CardHold * cards_move(int r, const CardSong * s);     // r: 0 the drummer .. 3 the bassist
 
 // r's model as d has it (its pose, its light; not its camera) drawn into the card's picture, if that's due

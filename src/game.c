@@ -17,6 +17,7 @@
 #include "res.h"
 #include "disc.h"
 #include "ownshots.h"
+#include "alive.h"
 #include "stagefx.h"
 #include "cards.h"
 #include "wtcam.h"
@@ -2860,15 +2861,6 @@ static void bolt_across(const float a[3], const float z[3], float ax[3], float a
     *len = l;
 }
 
-// how bright a strike is so long after it hit: it strikes again down the same way three times in a sixth of a second, as lightning does, the dark
-// between them; with Flashes reduced once, and dying evenly
-static float bolt_flicker(float age, bool calm)
-{
-    if (calm)
-        return expf(-age / 0.09f);
-    return age < 0.045f ? 1 : age < 0.075f ? 0.22f : age < 0.12f ? 0.9f : age < 0.15f ? 0.2f : age < 0.19f ? 0.65f : 0.65f * expf(-(age - 0.19f) / 0.05f);
-}
-
 // The stage as a strike behind the band needs it: its lamps, the band's middle, the drummer's end of it and which way that is; and the lens
 typedef struct {
     const float (*nodes)[3];
@@ -2923,9 +2915,9 @@ static bool tesla_behind(const Band3DDraw * cam, const TeslaStage * g, uint32_t 
 // What of it is on whoever the picture's of, kept till the band's drawn: over them, not behind their backs. (All of it went down before them: the arcs over a guitar were hidden by
 // the guitar.) at: where they were when it was worked out, which is where they stood a frame ago
 #ifdef __vita__
-enum { OVERQ = 150 };
+enum { OVERQ = 190 };
 #else
-enum { OVERQ = 520 };
+enum { OVERQ = 1400 };
 #endif
 static struct {
     float q[OVERQ * 4][3], uv[OVERQ * 4][2], at[3];
@@ -2943,419 +2935,7 @@ static void tesla_where(int r, float at[3])
         member_now(r, at);
 }
 
-static bool jumbo_on;
-static void draw_tesla(const Band3DDraw * cam)
-{
-    if (!jumbo_on)
-        tesla_over.n = 0;
-#ifndef __vita__
-    static int tlog;
-    if (getenv("GHV_TESLALOG") && tlog++ % 60 == 0)
-        plat_log("tesla: sp %d nodes %d venue %d band %d", G.sp_active, G.ntesla, G.venue3d != NULL, G.band[member_me()] != NULL);
-#endif
-    bool off = false;
-#ifndef __vita__
-    off = getenv("GHV_NOTESLA") != NULL;     // tests: no Star Power lightning
-#endif
-    if (!G.sp_active || !G.venue3d || off) {
-        G.tesla_flash = 0;
-        return;
-    }
-    const Sprite * glow = atlas_get(res.game, "glow");
-    if (!glow)
-        return;
-    int r = member_me();
-    if (!G.band[r])
-        return;
-    // where the bolts strike: the venue's own Tesla nodes, or (a venue without any: most of them, and every custom
-    // song's stage - the user: "on stage lightning is too weak and not enough") points of the rig over the stage, along
-    // the truss above the band and out over its front
-    float made[8][3];
-    const float (*nodes)[3] = (const float (*)[3])G.tesla;
-    int nn = G.ntesla;
-    // World Tour's Tesla nodes are the same ten points in every venue (half on the floor at the band's feet, half 13 m
-    // up in the dark): the bolts went into the floor and off into nothing - the user: "the lightning is weak on the
-    // background and misplaced". The venue's own lighting rig over the stage instead: its lamps, where the bolts
-    // strike and show (GHV_TESLANODES=1: the nodes as before)
-    static float rig[16][3];
-    static int nrig = -1;
-    static const Venue3D * rig_for;
-    if (rig_for != G.venue3d) {
-        rig_for = G.venue3d, nrig = 0;
-        float hs[256][3], mid[3] = {0, 0, 0};
-        int nh = ls_housings(hs, 256);
-        for (int k = 0; k < 4; k++)
-            for (int c = 0; c < 3; c++)
-                mid[c] += venue3d_mark(G.venue3d, k)[c] / 4;
-        // the lamps 2.5 to 10 m over the stage and within 12 m of the band, spread out: every other one by distance
-        for (int i = 0; i < nh && nrig < 16; i++) {
-            float dx = hs[i][0] - mid[0], dy = hs[i][1] - mid[1], dz = hs[i][2] - mid[2];
-            if (dy < 2.5f || dy > 10 || dx * dx + dz * dz > 12 * 12)
-                continue;
-            bool near = false;
-            for (int j = 0; j < nrig && !near; j++) {
-                float ex = rig[j][0] - hs[i][0], ey = rig[j][1] - hs[i][1], ez = rig[j][2] - hs[i][2];
-                near = ex * ex + ey * ey + ez * ez < 1.2f * 1.2f;
-            }
-            if (!near)
-                memcpy(rig[nrig++], hs[i], 12);
-        }
-#ifndef __vita__
-        plat_log("tesla: %d of the rig's %d lamps to strike", nrig, nh);
-        if (getenv("GHV_TESLANODES"))
-            nrig = 0;
-#endif
-    }
-    if (nrig >= 3) {
-        nodes = (const float (*)[3])rig;
-        nn = nrig;
-    }
-    if (nn <= 0) {
-        float g[3], b[3], dk[3];
-        memcpy(g, venue3d_mark(G.venue3d, 2), 12);
-        memcpy(b, venue3d_mark(G.venue3d, 3), 12);
-        memcpy(dk, venue3d_mark(G.venue3d, 0), 12);
-        float top = fmaxf(fmaxf(g[1], b[1]), dk[1]) + 5.2f;
-        for (int i = 0; i < 8; i++) {
-            float u = (i & 3) / 3.0f;
-            float x = b[0] + (g[0] - b[0]) * (u * 1.4f - 0.2f), z = (i < 4 ? dk[2] - 0.6f : (g[2] + b[2]) * 0.5f + 1.2f);
-            made[i][0] = x;
-            made[i][1] = top + (i < 4 ? 0.4f : -0.6f);
-            made[i][2] = z;
-        }
-        nodes = (const float (*)[3])made;
-        nn = 8;
-    }
-    // from the instrument as they are now (a moment walks them off their mark): their chest as last drawn, then down to
-    // the guitar's body, the drummer's hands, up to the singer's mic
-    float from[3];
-    member_now(r, from);
-    static const float inst_dy[4] = {-0.25f, 0.28f, -0.32f, -0.32f};
-    from[1] += inst_dy[r];
-#ifndef __vita__
-    if (getenv("GHV_TESLALOG") && tlog % 60 == 1)
-        plat_log("tesla: %d nodes, from %.2f %.2f %.2f, first %.2f %.2f %.2f", G.ntesla, from[0], from[1], from[2], G.tesla[0][0],
-                 G.tesla[0][1], G.tesla[0][2]);
-#endif
-    // the lens, for strips that face it, and its up for the glows
-    float cp = cosf(cam->cam_pitch), sp = sinf(cam->cam_pitch), cy = cosf(cam->cam_yaw), sy = sinf(cam->cam_yaw);
-    float f[3] = {-sy * cp, -sp, -cy * cp}, eye[3];
-    for (int c = 0; c < 3; c++)
-        eye[c] = -cam->pos[c] - f[c] * cam->cam_dist;
-    float rt[3] = {-f[2], 0, f[0]}, rl = sqrtf(rt[0] * rt[0] + rt[2] * rt[2]);
-    if (rl < 1e-4f)
-        rt[0] = 1, rt[2] = 0, rl = 1;
-    rt[0] /= rl, rt[2] /= rl;
-    float cup[3] = {rt[1] * f[2] - rt[2] * f[1], rt[2] * f[0] - rt[0] * f[2], rt[0] * f[1] - rt[1] * f[0]};
-    // (the Vita's CPU makes every corner: half the points and the branches there, and three strikes at once at most - what the bolts before cost)
-#ifdef __vita__
-    enum { MAXQ = 440, SEGS = 16, FSEGS = 4, CSEGS = 4, ARCS = 11, MOST = 3, FORKS = 2, VEINS = 3, OVER = 3 };
-#else
-    enum { MAXQ = 1500, SEGS = 32, FSEGS = 8, CSEGS = 8, ARCS = 26, MOST = 8, FORKS = 5, VEINS = 7, OVER = 7 };
-#endif
-    static float q[MAXQ * 4][3], uv[MAXQ * 4][2];
-    static uint32_t col[MAXQ * 4];
-    Bolts bo = {q, uv, col, 0, MAXQ, {eye[0], eye[1], eye[2]}, {cup[0], cup[1], cup[2]}, cam->ppm * cam->cam_dist * 720.0f / SCREEN_H, glow}, ov = bo;
-    ov.q = tesla_over.q, ov.uv = tesla_over.uv, ov.col = tesla_over.col, ov.most = OVERQ;
-    // Struck on the beat (the user: "rework the lightning and its behavior", then "lighting and the lightning"): one off the instrument every beat, two on a
-    // bar's first and one off another of the band; and one down the back of the stage, behind whoever the shot's on, from a lamp to the boards. The
-    // instrument crackles between them. Lit for good, as it once was, it was a white tangle; a thread fading out, as it then was, nobody saw it
-    const uint32_t live = (uint32_t)(G.t * 30);
-    const bool calm = cfg.flashes != 0;
-    const float flash_k = cfg.flashes >= 2 ? 0 : cfg.flashes ? 0.5f : 1;
-    const double bq = G.t > 0 ? chart_quarters(G.chart, G.t) : G.t * 2;
-    float spb = 0.5f;
-    {
-        double b2 = G.t > 0 ? chart_quarters(G.chart, G.t + 0.1) : (G.t + 0.1) * 2;
-        if (b2 - bq > 1e-3)
-            spb = (float)(0.1 / (b2 - bq));
-    }
-    const bool close = G.cine_shot >= 0 && G.cine_shot != CS_LINE && cam->cam_dist < 4.0f;
-    typedef struct {
-        float from[3], to[3], gain, age;
-        uint32_t id;
-        bool crawl, back, vein, hit;
-        float wide;
-    } Strike;
-    Strike st[ARCS] = {0};
-    int ns = 0, others[3], no = 0;
-    for (int o = 0; o < 4; o++)
-        if (o != r && G.band[o] && G.band3d[o])
-            others[no++] = o;
-    const float beat_age = (float)((bq - floor(bq)) * spb);
-    TeslaStage ts = {nodes, nn, {0, 0, 0}, venue3d_mark(G.venue3d, 0)[2], 1, {eye[0], eye[1], eye[2]}, {f[0], f[1], f[2]}, {rt[0], rt[1], rt[2]}, close};
-    float * const mid = ts.mid;
-    for (int k = 0; k < 4; k++)
-        for (int c = 0; c < 3; c++)
-            mid[c] += venue3d_mark(G.venue3d, k)[c] / 4;
-    ts.back_way = ts.deep < mid[2] ? -1 : 1;
-    for (int back = 0; back < 2; back++) {
-        const double bb = floor(bq) - back;
-        const float age = (float)((bq - bb) * spb);
-        if (age > 0.36f)
-            continue;
-        const int bi = (int)bb;
-        const bool down = ((bi % 4) + 4) % 4 == 0;
-        const int narc = close ? 0 : down ? 2 : 1, extra = !close && down && no && vita_lite < 2 ? 1 : 0, behind = (down || close) && MOST > 3 ? 2 : 1;
-        for (int k2 = 0; k2 < narc + extra + behind && ns < MOST; k2++) {
-            Strike * sk = &st[ns];
-            sk->age = age, sk->id = (uint32_t)bi * 8u + (uint32_t)k2, sk->crawl = false, sk->back = k2 >= narc + extra, sk->gain = 1;
-            if (sk->back) {
-                sk->gain = 1, sk->wide = close ? 3.0f : 1;
-                ns += tesla_behind(cam, &ts, sk->id, sk->from, sk->to);
-                continue;
-            }
-            if (k2 >= narc) {
-                const int o = others[tesla_hash((uint32_t)bi * 13u + 5u) % (uint32_t)no];
-                member_now(o, sk->from);
-                sk->from[1] += inst_dy[o];
-                sk->gain = 0.85f;
-            } else
-                memcpy(sk->from, from, 12);
-            // to one of the four lamps nearest it, 1.5 to 9 m off, whose bolt doesn't pass by the lens
-            int cand[4], nc = 0;
-            float cd[4];
-            for (int i = 0; i < nn; i++) {
-                float v[3] = {nodes[i][0] - sk->from[0], nodes[i][1] - sk->from[1], nodes[i][2] - sk->from[2]};
-                float l = sqrtf(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
-                if (l < 1.5f || l > 9)
-                    continue;
-                float w[3] = {eye[0] - sk->from[0], eye[1] - sk->from[1], eye[2] - sk->from[2]};
-                float t = (w[0] * v[0] + w[1] * v[1] + w[2] * v[2]) / (l * l);
-                t = t < 0 ? 0 : t > 1 ? 1 : t;
-                float e[3] = {w[0] - v[0] * t, w[1] - v[1] * t, w[2] - v[2] * t};
-                if (e[0] * e[0] + e[1] * e[1] + e[2] * e[2] < 1.2f * 1.2f)
-                    continue;
-                int k;
-                if (nc < 4)
-                    k = nc++;
-                else if (l >= cd[3])
-                    continue;
-                else
-                    k = 3;
-                for (; k > 0 && cd[k - 1] > l; k--)
-                    cand[k] = cand[k - 1], cd[k] = cd[k - 1];
-                cand[k] = i, cd[k] = l;
-            }
-            if (!nc)
-                continue;
-            memcpy(sk->to, nodes[cand[tesla_hash(sk->id * 31u + 977u) % (uint32_t)nc]], 12);
-            ns++;
-        }
-    }
-    // Star Power goes on: a storm of them, one after another over the whole stage for half a second
-    const float storm = (float)(G.t - G.sp_on_t);
-    // ... and the first of them down on whoever the picture's of, the size of it; again on each bar's first beat while a close shot has them. (A thread somewhere
-    // behind the drummer was all there was to see of it going off: "lightning is not cool enough" - the user)
-    {
-        const int on = G.cine_shot >= 0 && G.cine_shot != CS_LINE ? G.cine_who : r;
-        // (every other beat: with a wall or the floor behind them a close shot had nothing else of it for seconds)
-        const bool first = storm >= 0 && storm < 0.62f, bar = close && ((int)floor(bq) % 2 + 2) % 2 == 0 && beat_age < 0.36f && storm >= 0.62f;
-        if ((first || bar) && on >= 0 && on < 4 && G.band[on] && ns < ARCS - OVER - VEINS) {
-            Strike * sk = &st[ns++];
-            const uint32_t id = first ? 0x77000u + (uint32_t)(G.sp_on_t * 16) : 0x78000u + (uint32_t)floor(bq);
-            member_now(on, sk->to);
-            sk->to[1] += inst_dy[on] + 0.05f;
-            const float sg_ = tesla_hash(id) & 64 ? 1 : -1, side = sg_ * (close ? 1.5f + 0.7f * tesla_rand(id) : 1.7f * tesla_rand(id));      // (past their head, not behind it)
-            for (int c = 0; c < 3; c += 2)
-                sk->from[c] = sk->to[c] + rt[c] * side - f[c] * (close ? 0.35f : 0);
-            sk->from[1] = sk->to[1] + (close ? 3.2f : 5.5f);
-            sk->id = id, sk->crawl = false, sk->back = false, sk->hit = true;
-            // (it hits, and hits again: once more after a fifth of a second as it goes on)
-            sk->age = first ? storm < 0.21f ? storm : storm - 0.21f : beat_age;
-            sk->gain = first ? 1.25f : 0.95f, sk->wide = first ? close ? 4.2f : 2.2f : 2.8f;
-        }
-    }
-    for (int k2 = 0; k2 < 7 && storm >= 0 && storm < 0.95f && ns < MOST; k2++) {
-        const float age = storm - k2 * 0.085f;
-        if (age < 0 || age > 0.36f)
-            continue;
-        Strike * sk = &st[ns];
-        sk->age = age, sk->id = 0x51000u + (uint32_t)k2 + (uint32_t)(G.sp_on_t * 16) * 16u, sk->crawl = false, sk->back = true, sk->gain = 1, sk->wide = close ? 3.2f : 1.25f;
-        if (tesla_behind(cam, &ts, sk->id, sk->from, sk->to))
-            ns++;
-    }
-    // Arcs over the instrument of whoever the picture's of, each a twelfth of a second. A guitar's run along its strings from the body to the pegs, and jump off the neck; the
-    // drums' and a singer's out and up from their hands, a hand's length or two (an arm's in a wide shot). The beat's are the brighter ones
-    int on_it = r;
-    if (G.cine_shot >= 0 && G.cine_shot != CS_LINE && G.cine_who >= 0 && G.cine_who < 4 && G.band[G.cine_who] && G.live_t[G.cine_who] > G.t - 0.5 && G.live_t[G.cine_who] <= G.t + 0.5) {
-        float x, y, big = 0;            // (near, or through a long lens from afar)
-        if (close || (band3d_screen(cam, G.live_chest[G.cine_who], &x, &y, &big) && big > 130))
-            on_it = G.cine_who;
-    }
-    const float (*gtr)[3] = on_it >= 2 && G.live_gtr_ok[on_it] ? (const float (*)[3])G.live_gtr[on_it] : NULL;
-    if (on_it != r) {
-        member_now(on_it, from);
-        from[1] += inst_dy[on_it];
-    }
-    for (int c2 = 0; c2 < (gtr ? OVER : 3) && ns < ARCS - VEINS; c2++) {
-        const double slot = floor(G.t * 12 + c2 / 3.0);
-        const uint32_t id = (uint32_t)slot * 5u + (uint32_t)c2 + 0x1234u;
-        Strike * sk = &st[ns++];
-        const float th = tesla_rand(id) * 6.2831853f, up = 0.2f + 0.8f * tesla_rand(id ^ 0x5bd1u), rr = sqrtf(1 - up * up * 0.6f);
-        const float dir[3] = {rr * cosf(th), up, rr * sinf(th)}, l = (0.18f + 0.3f * tesla_rand(id ^ 0x77u)) * (close ? 1 : 2.2f);
-        const float dl = sqrtf(dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2]);
-        if (gtr) {
-            // (g[0] the body, g[1] the pegs, g[2] the way its face is turned: a finger's breadth off the strings)
-            const bool along = (c2 & 1) == 0;
-            const float u0 = along ? 0.55f * tesla_rand(id ^ 0x91u) - 0.05f : 0.1f + 0.85f * tesla_rand(id ^ 0x91u), u1 = along ? fminf(1.06f, u0 + 0.35f + 0.4f * tesla_rand(id ^ 0x3fu)) : u0;
-            for (int c = 0; c < 3; c++) {
-                sk->from[c] = gtr[0][c] + (gtr[1][c] - gtr[0][c]) * u0 + gtr[2][c] * 0.05f;
-                sk->to[c] = along ? gtr[0][c] + (gtr[1][c] - gtr[0][c]) * u1 + gtr[2][c] * 0.06f : sk->from[c] + (0.55f * dir[c] / dl + 0.75f * gtr[2][c]) * l;       // (out from them)
-            }
-        } else {
-            memcpy(sk->from, from, 12);
-            for (int c = 0; c < 3; c++)
-                sk->to[c] = from[c] + dir[c] / dl * l;
-        }
-        sk->age = (float)((G.t * 12 + c2 / 3.0 - slot) / 12);
-        sk->gain = 0.55f + 0.45f * expf(-beat_age / 0.12f);
-        sk->id = id, sk->wide = close ? 3.0f : 1.4f;
-        sk->crawl = true, sk->back = false, sk->vein = false;
-    }
-    // and over the boards from under their feet, on the beat: the charge running off into the floor
-    {
-        const float grow = fminf(1, beat_age / 0.07f), dies = expf(-fmaxf(0, beat_age - 0.07f) / 0.11f), * mk = venue3d_mark(G.venue3d, on_it);
-        for (int k2 = 0; k2 < VEINS && ns < ARCS && dies > 0.08f; k2++) {
-            const uint32_t id = (uint32_t)floor(bq) * 11u + (uint32_t)k2 + 0x9100u;
-            const float th = (k2 + 0.7f * tesla_rand(id)) * 6.2831853f / VEINS, l = (0.7f + 1.5f * tesla_rand(id ^ 0x2du)) * grow;
-            Strike * sk = &st[ns++];
-            member_now(on_it, sk->from);
-            sk->from[1] = mk[1] + 0.03f;
-            sk->to[0] = sk->from[0] + cosf(th) * l, sk->to[1] = sk->from[1], sk->to[2] = sk->from[2] + sinf(th) * l;
-            sk->id = id, sk->age = 0, sk->gain = 0.95f * dies, sk->wide = close ? 3.0f : 1.8f;
-            sk->crawl = true, sk->back = false, sk->vein = true;
-        }
-    }
-#ifndef __vita__
-    if (getenv("GHV_TESLALOG") && gtr) {
-        float x[5], y[5], pp;
-        band3d_screen(cam, gtr[0], &x[0], &y[0], &pp), band3d_screen(cam, gtr[1], &x[1], &y[1], &pp), band3d_screen(cam, G.live_palm[on_it], &x[2], &y[2], &pp);
-        band3d_screen(cam, G.live_pick[on_it], &x[3], &y[3], &pp), band3d_screen(cam, G.live_chest[on_it], &x[4], &y[4], &pp);
-        plat_log("gtr %.3f on %d: body %.0f %.0f nut %.0f %.0f palm %.0f %.0f pick %.0f %.0f chest %.0f %.0f; faces %.2f %.2f %.2f", G.t, on_it, x[0], y[0], x[1], y[1], x[2], y[2], x[3], y[3], x[4], y[4], gtr[2][0], gtr[2][1], gtr[2][2]);
-    }
-#endif
-#ifndef __vita__
-    if (getenv("GHV_TESLALOG"))
-        for (int a = 0; a < ns; a++) {
-            float x0 = 0, y0 = 0, x1 = 0, y1 = 0, pp;
-            band3d_screen(cam, st[a].from, &x0, &y0, &pp);
-            band3d_screen(cam, st[a].to, &x1, &y1, &pp);
-            plat_log("strike %.3f id %u age %.3f%s: %.2f %.2f %.2f (%.0f %.0f) -> %.2f %.2f %.2f (%.0f %.0f)", G.t, st[a].id, st[a].age, st[a].back ? " back" : st[a].crawl ? " crawl" : "",
-                     st[a].from[0], st[a].from[1], st[a].from[2], x0, y0, st[a].to[0], st[a].to[1], st[a].to[2], x1, y1);
-        }
-#endif
-    float flash_now = 0;
-    const int forks = vita_lite < 1 ? FORKS : 2;
-    for (int a = 0; a < ns; a++) {
-        const Strike * sk = &st[a];
-        float ax[3], ay[3], len;
-        bolt_across(sk->from, sk->to, ax, ay, &len);
-        const float env = sk->crawl ? 1 - sk->age * 12 * 0.6f : bolt_flicker(sk->age, calm), k = fminf(1, env * sk->gain);
-        if (len < 0.1f || k < 0.04f)
-            continue;
-        const uint32_t seed = tesla_hash(sk->id * 977u + 31u), wr = live * 7919u + sk->id;
-        Bolts * const to = (sk->crawl && !sk->vein) || sk->hit ? &ov : &bo;         // (over them, or behind)
-        to->wide = sk->wide;
-        float p[SEGS + 1][3];
-        if (sk->vein) {
-            // (flat on the floor, its far end thin and dim)
-            const float fl_[3] = {-(sk->to[2] - sk->from[2]) / len, 0, (sk->to[0] - sk->from[0]) / len}, none[3] = {0, 0, 0};
-            bolt_path(p, CSEGS + 1, sk->from, sk->to, 0.20f * len, seed, wr, fl_, none);
-            bolt_line(to, (const float (*)[3])p, CSEGS + 1, 1, 0.34f, 0.10f, RGBA(60, 112, 255, (int)(150 * k)), RGBA(60, 112, 255, 0));
-            bolt_line(to, (const float (*)[3])p, CSEGS + 1, 1, 0.10f, 0.03f, RGBA(225, 240, 255, (int)(240 * k)), RGBA(150, 195, 255, (int)(40 * k)));
-            continue;
-        }
-        if (sk->crawl) {
-            // (and its flicker on whoever it's on)
-            flash_now = fmaxf(flash_now, flash_k * (close ? 0.30f : 0.12f) * k * tesla_rand(live * 31u + 7u));
-            bolt_path(p, CSEGS + 1, sk->from, sk->to, (gtr ? 0.09f : 0.16f) * len, seed, wr, ax, ay);
-            const float fat = close ? 1.5f : 1.1f;
-            bolt_line(to, (const float (*)[3])p, CSEGS + 1, 1, 0.46f * fat, 0.22f * fat, RGBA(70, 122, 255, (int)(235 * k)), RGBA(70, 122, 255, (int)(110 * k)));
-            bolt_line(to, (const float (*)[3])p, CSEGS + 1, 1, 0.13f * fat, 0.06f * fat, RGBA(240, 247, 255, (int)(255 * fminf(1, k * 1.4f))), RGBA(205, 228, 255, (int)(200 * k)));
-            continue;
-        }
-        flash_now = fmaxf(flash_now, flash_k * sk->gain * env * (sk->back ? 0.6f : 1));
-        bolt_path(p, SEGS + 1, sk->from, sk->to, fminf(0.13f * len, 0.95f), seed, wr, ax, ay);
-        const float big = 1 + 0.5f * flash_k * expf(-sk->age / 0.05f);
-        // the air round it, lit: three wide faint glows along it
-        for (int g = 0; g < 3; g++)
-            bolt_glow(to, p[SEGS * (2 * g + 1) / 6], fminf(4.2f, 1.2f + len * 0.5f), RGBA(46, 86, 255, (int)(58 * k * flash_k)));
-        bolt_line(to, (const float (*)[3])p, SEGS + 1, 2, 0.75f * big, 0.6f * big, RGBA(56, 104, 255, (int)(165 * k)), RGBA(56, 104, 255, (int)(140 * k)));     // its glow
-        bolt_line(to, (const float (*)[3])p, SEGS + 1, 1, 0.26f * big, 0.2f * big, RGBA(140, 190, 255, (int)(235 * k)), RGBA(140, 190, 255, (int)(215 * k)));     // its sheath
-        bolt_line(to, (const float (*)[3])p, SEGS + 1, 1, 0.11f, 0.085f, RGBA(255, 255, 255, (int)(255 * fminf(1, k + 0.25f))), RGBA(255, 255, 255, (int)(255 * fminf(1, k + 0.2f))));
-        // its branches: off its kinks, the way it goes and aside, thinning to nothing
-        for (int fk = 0; fk < forks; fk++) {
-            const uint32_t h = seed ^ (0x3c6ef372u * (uint32_t)(fk + 1));
-            const int at = 2 + (int)(tesla_rand(h) * (SEGS - 8));
-            const float flen = len * (0.1f + 0.24f * tesla_rand(h + 1)), side = (tesla_rand(h + 2) - 0.5f) * 2.6f, lift = (tesla_rand(h + 3) - 0.5f) * 1.6f;
-            float fp[FSEGS + 1][3], dir[3], tip[3], fx[3], fy[3], fl;
-            for (int c = 0; c < 3; c++)
-                dir[c] = (sk->to[c] - sk->from[c]) / len + ax[c] * side + ay[c] * lift;
-            const float dl = sqrtf(dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2]);
-            for (int c = 0; c < 3; c++)
-                tip[c] = p[at][c] + dir[c] / dl * flen;
-            bolt_across(p[at], tip, fx, fy, &fl);
-            bolt_path(fp, FSEGS + 1, p[at], tip, 0.15f * flen, h, wr ^ h, fx, fy);
-            bolt_line(to, (const float (*)[3])fp, FSEGS + 1, 2, 0.4f, 0.1f, RGBA(56, 104, 255, (int)(130 * k)), RGBA(56, 104, 255, 0));
-            bolt_line(to, (const float (*)[3])fp, FSEGS + 1, 1, 0.1f, 0.03f, RGBA(225, 238, 255, (int)(240 * k)), RGBA(170, 205, 255, (int)(50 * k)));
-        }
-        // where it lands, and the boards lit under it or under whoever it leaves
-        bolt_glow(to, sk->to, (sk->back ? 1.0f : 1.3f) * big, RGBA(120, 170, 255, (int)(230 * k)));
-        bolt_glow(to, sk->to, 0.35f, RGBA(255, 255, 255, (int)(240 * k)));
-        const float fy_ = mid[1] + 0.03f, fr = sk->back ? 1.3f : 1.5f, * on = sk->back ? sk->to : sk->from;
-        const float pool[4][3] = {{on[0] - fr, fy_, on[2] - fr}, {on[0] + fr, fy_, on[2] - fr}, {on[0] + fr, fy_, on[2] + fr}, {on[0] - fr, fy_, on[2] + fr}};
-        const uint32_t pc = RGBA(80, 130, 255, (int)(150 * k * flash_k));
-        bolt_quad(to, pool, true, pc, pc);
-    }
-    ov.wide = 0;
-    // the instrument charged: a glow that swells on each beat and settles between (small in a close shot)
-    bolt_glow(&ov, from, close ? 0.45f : 1.0f, RGBA(110, 160, 255, (int)(170 * (0.35f + 0.65f * expf(-beat_age / 0.12f)) * (0.8f + 0.2f * tesla_rand(live)))));
-    // (and a guitar's: the beat's charge runs up its neck in a fifth of a second, and it glows after it)
-    if (gtr) {
-        const float run = beat_age / 0.20f, glow_ = expf(-beat_age / 0.18f);
-        ov.wide = close ? 2.2f : 1.5f;
-        for (int k = 0; k < 4; k++) {
-            const float u = k < 3 ? 0.1f + 0.4f * k : fminf(run, 1.05f);
-            float at[3];
-            for (int c = 0; c < 3; c++)
-                at[c] = gtr[0][c] + (gtr[1][c] - gtr[0][c]) * u + gtr[2][c] * 0.05f;
-            bolt_glow(&ov, at, k < 3 ? close ? 1.7f : 1.0f : close ? 1.5f : 1.0f, k < 3 ? RGBA(60, 112, 255, (int)(150 * (0.25f + 0.75f * glow_))) : RGBA(190, 220, 255, (int)(230 * (run < 1.05f ? 1 : 0))));
-        }
-    }
-    ov.wide = 0;
-    // each strike lights the room for an instant (blue-white), the next frame's venue and band (G.tesla_flash)
-    G.tesla_flash = flash_now;
-    // the sparks off the instrument: streaks flying out, each 0.2 s
-    for (int k = 0; k < 6; k++) {
-        double born = floor(G.t * 24) / 24 - k / 24.0;
-        float age = (float)(G.t - born);
-        if (age < 0 || age > 0.2f)
-            continue;
-        uint32_t h = (uint32_t)(born * 24) * 2654435761u;
-        float th = tesla_rand(h) * 6.2831853f, z = tesla_rand(h ^ 0x5bd1e995u) * 2 - 1, rr = sqrtf(1 - z * z);
-        float dir[3] = {rr * cosf(th), z, rr * sinf(th)}, v = 4 + 0.5f * tesla_rand(h + 1), sp_[2][3];
-        for (int c = 0; c < 3; c++)
-            sp_[1][c] = from[c] + dir[c] * v * age, sp_[0][c] = sp_[1][c] - dir[c] * 0.35f;
-        int fa = (int)(255 * (1 - age / 0.2f) * (0.25f + 0.75f * expf(-beat_age / 0.15f)));    // (a burst on the beat)
-        bolt_line(&ov, (const float (*)[3])sp_, 2, 1, 0.02f, 0.06f, RGBA(150, 190, 255, fa / 3), RGBA(215, 232, 255, fa));
-    }
-    tesla_over.n = jumbo_on ? 0 : ov.n, tesla_over.on = on_it, tesla_over.glow = glow;
-    tesla_where(on_it, tesla_over.at);
-    if (!bo.n)
-        return;
-#ifndef __vita__
-    if (getenv("GHV_TESLALOG") && tlog % 60 == 2)
-        plat_log("tesla: %d strips (of %d), %d strikes", bo.n, MAXQ, ns);
-#endif
-    gfx_blend(BLEND_ADD);
-    band3d_quads_glow(true);
-    for (int at = 0; at < bo.n; at += 120)
-        band3d_quads(cam, glow->tex, (const float (*)[3])q + at * 4, (const float (*)[2])uv + at * 4, col + at * 4,
-                     bo.n - at < 120 ? bo.n - at : 120);
-    band3d_quads_glow(false);
-    gfx_blend(BLEND_ALPHA);
-}
+#include "tesla.inc"
 
 // the light show's beams, added on
 static void cine_beams(const Band3DDraw * cam)
@@ -5684,7 +5264,7 @@ static float pyro_light(void)
     if (since < 0 || since > 1.3f || cfg.light_fx || cfg.flashes >= 2)
         return 0;
     const float k = since < 0.12f ? since / 0.12f : since < 0.55f ? 1 : (1.3f - since) / 0.75f;
-    return k * (0.86f + 0.14f * sinf(since * 53) * sinf(since * 31));
+    return k * (0.94f + 0.06f * sinf(since * 23) * sinf(since * 14));
 }
 
 // One jet, from its nozzle: fuel thrown up for half a second, each billow slowing, swelling and cooling as it goes - white,
@@ -6657,6 +6237,7 @@ static void draw_cine_back(double beat, float pulse)
             int q = G.rock < 0.33f ? 0 : G.rock < 0.66f ? 1 : 2;
             int own_m, own_step;
             bool own_strobe;
+            ls_pace(stage_beat);
             if (ls_song_at(G.t, &own_m, &own_step, &own_strobe)) {
                 // the song is one of World Tour's: its own show, note for note
                 ls_update(G.t, own_m, own_step, q);
@@ -6711,6 +6292,23 @@ static void draw_cine_back(double beat, float pulse)
             for (int i = 0; i < 3; i++)
                 amb[i] += bolt[i] * G.tesla_flash * 1.1f + fire[i] * burn;
             venue3d_ambient(amb);
+#ifndef __vita__
+            if (getenv("GHV_LIGHTLOG")) {       // tests: the room's light, frame by frame (what comes and goes within a few of them is a blink)
+                const LsBeam * bm;
+                const int nb = ls_beams(&bm);
+                float bl = 0, ll = 0;
+                for (int i = 0; i < nb; i++)
+                    bl += bm[i].col[0] + bm[i].col[1] + bm[i].col[2];
+                for (int i = 0; i < ls_light_count(); i++) {
+                    float p_[3], c_[3], a0_, a1_;
+                    int ty_;
+                    if (ls_light(i, p_, c_, &a0_, &a1_, &ty_))
+                        ll += c_[0] + c_[1] + c_[2];
+                }
+                fprintf(stderr, "light %.4f room %.3f beams %.3f lamps %.3f bolt %.3f fire %.3f snap %d mood %d strobe %.3f flare %.3f\n", G.t, amb[0] + amb[1] + amb[2], bl, ll, G.tesla_flash, pyro_light(), ls_snap_now(),
+                        G.show_mode, G.t - G.strobe_t < 0.36 ? 1.0 : 0.0, G.t - G.flare_t < 3 ? 1.0 : 0.0);
+            }
+#endif
         } else {
             static const float none[3] = {0, 0, 0};
             venue3d_ambient(none);
@@ -7239,6 +6837,32 @@ static void draw_spill(const Band3DDraw * cam, const float lo[3], const float hi
 }
 
 static bool jumbo_on;                   // (the big screen's own picture is being drawn)
+// What they've seen and whom they're looking at: something worth a shout (the first chord, a chorus, a solo beginning and its end, Star Power, whatever brings the paper down, the last
+// chord), and whoever's singing or soloing
+static void crowd_minds(CrowdLook * look, double beat)
+{
+    static double cheer = -1e9, at_t = -1e9, party;
+    static bool big, star, solo, over;
+    if (G.t < at_t || G.t > at_t + 3)
+        cheer = -1e9, big = G.big_section, star = G.sp_active, solo = false, over = false, party = G.party_t;
+    at_t = G.t;
+    bool solo_now = false;
+    int who = G.band_part[1].mic > 0.4f && G.band[1] ? 1 : member_me();
+    for (int r = 0; r < 4; r++)
+        if (G.band[r] && band_soloing(r))
+            solo_now = true, who = r;
+    const bool over_now = G.last_note_end > 0 && G.t > G.last_note_end;
+    if (((G.big_section && !big) || (G.sp_active && !star) || solo_now != solo || (over_now && !over) || G.party_t > party + 0.1) && beat - cheer > 6)
+        cheer = beat;
+    if (over_now && !over)
+        cheer = beat;
+    big = G.big_section, star = G.sp_active, solo = solo_now, over = over_now, party = G.party_t;
+    look->big = G.big_section && G.rock > 0.5f, look->cheer = cheer;
+    const float * mk = venue3d_mark(G.venue3d, who);
+    const bool live = G.live_t[who] > G.t - 1 && G.live_t[who] <= G.t + 0.5 && (G.live_chest[who][0] != 0 || G.live_chest[who][2] != 0);
+    memcpy(look->star, live ? G.live_chest[who] : mk, 12);
+}
+
 static void draw_crowd3d(double beat)
 {
     const float pulse_now = expf(-(float)(beat - floor(beat)) * 4) * G.band_loud;
@@ -7305,6 +6929,7 @@ static void draw_crowd3d(double beat)
             // (and they jump on the beat as the song gets loud and the crowd's won over: they only played their clips)
             float bounce = (0.35f + 0.65f * G.band_loud) * (mood == 3 ? 1.0f : mood == 2 ? 0.75f : mood == 1 ? 0.4f : 0.1f);
             look.go = bounce, look.slow = stage_beat > 0.63f && G.t > 2;
+            crowd_minds(&look, beat);
             {
                 int ww, wh;
                 gfx_window_size(&ww, &wh);
@@ -8725,9 +8350,11 @@ static void freeze_write(const char * who, double from, double secs, const char 
 
 static void freeze_watch(int r, const Band3D * m)
 {
-    static struct { const Band3D * m; float p[5][3]; double at, since; unsigned poses, poses0; bool still; } w[4];
+    // (the stage's view and the big screen's each by itself: one kept putting the other's count back to nothing)
+    static struct { const Band3D * m; float p[5][3]; double at, since; unsigned poses, poses0; bool still; } views[2][4], * w = views[0];
     float x, y, ppm;
-    if (G.paused || G.view_mode || jumbo_on || !fx_cam_ok || !band3d_screen(&fx_cam, G.live_chest[r], &x, &y, &ppm) || ppm < 22 || x < 20 || x > SCREEN_W - 20 || y < 0 || y > SCREEN_H) {
+    w = views[jumbo_on];
+    if (G.paused || G.view_mode || !fx_cam_ok || !band3d_screen(&fx_cam, G.live_chest[r], &x, &y, &ppm) || ppm < 22 || x < 20 || x > SCREEN_W - 20 || y < 0 || y > SCREEN_H) {
         w[r].m = NULL;
         return;
     }
@@ -8749,7 +8376,7 @@ static void freeze_watch(int r, const Band3D * m)
     if (!still && w[r].still && w[r].at - w[r].since > (w[r].poses - w[r].poses0 < 3 ? 0.25 : 0.75)) {
         static const char * const role[4] = {"the drummer", "the singer", "the guitarist", "the bassist"};
         char how[160];
-        snprintf(how, sizeof(how), "%u poses drawn meanwhile (job %d), part %s, waiting %.2f, performance %s", w[r].poses - w[r].poses0, job, G.band_part[r].on ? "playing" : "silent", G.band_part[r].rest,
+        snprintf(how, sizeof(how), "%s%u poses drawn meanwhile (job %d), part %s, waiting %.2f, performance %s", jumbo_on ? "on the big screen, " : "", w[r].poses - w[r].poses0, job, G.band_part[r].on ? "playing" : "silent", G.band_part[r].rest,
                  G.show[r][0] ? "whole" : G.perf[r] ? "moments" : "none");
         freeze_write(role[r], w[r].since, w[r].at - w[r].since, how);
     }
@@ -8824,6 +8451,78 @@ static void card_member(int r, Band3D * m3, const Band3DDraw * d3, const float m
     cards_put(r, h, m[0], m[1], m[2], light, glow, cfg.light_fx ? 0 : (near ? 0.42f : 0.20f) * (0.5f + 0.8f * on_beat * G.band_loud));
 }
 
+// What each of them is looking at, and their faces (alive.c), as things are this frame
+static AliveNow alive_now[4];
+static bool alive_on;
+static void band_alive(double beat, double beat_len, int me)
+{
+    alive_on = false;
+#ifndef __vita__
+    static int off = -1;
+    if (off < 0)
+        off = getenv("GHV_NOALIVE") != NULL;        // tests: each alone, as their captures are
+    if (off)
+        return;
+#endif
+    if (!G.venue3d || G.cine_shot < 0)
+        return;
+    static double miss_t = -100;
+    static int streak_was;
+    if (jumbo_on) {
+        alive_on = true;                // (the big screen's picture of the same moment)
+        return;
+    }
+    if (streak_was >= 8 && G.streak == 0 && G.t > 0)
+        miss_t = G.t;
+    streak_was = G.streak;
+    if (miss_t > G.t)
+        miss_t = -100;
+    AliveScene s = {.t = G.t, .shot = G.cine_shot != CS_LINE ? G.cine_who : -1, .beats = beat, .beat = (float)beat_len, .big = G.big_section, .rock = G.rock, .star = G.sp_active, .me = me, .miss_t = miss_t,
+                    .up_t = G.ev.up, .last = G.last_note_end, .to_section = 1e9, .sung = -1};
+    s.song = 2166136261u;
+    for (const char * c = G.song ? G.song->name : ""; *c; c++)
+        s.song = (s.song ^ (uint8_t)*c) * 16777619u;
+    if (G.chart && G.section + 1 < G.chart->section_count)
+        s.to_section = G.chart->sections[G.section + 1].time / 1e6 - G.t;
+    if (G.band_part[1].mic > 0.4f) {
+        s.sung = vox_mouth(G.t);
+        s.sung = s.sung < 0 ? 0.3f : s.sung;
+    }
+    float x0 = 1e9f, x1 = -1e9f, z1 = -1e9f;
+    for (int r = 0; r < 4; r++) {
+        AliveWho * w = &s.who[r];
+        const float * mk = venue3d_mark(G.venue3d, r);
+        const bool fresh = G.live_t[r] > G.t - 0.6 && G.live_t[r] <= G.t + 0.1 && G.live_ends[r][0][1] != 0;
+        w->here = G.band[r] && G.band3d[r];
+        for (int c = 0; c < 3; c++) {
+            w->head[c] = fresh ? G.live_ends[r][0][c] : mk[c] + (c == 1 ? r ? 1.62f : 1.25f : 0);
+            const float * h = r == 0 || G.live_palm[r][1] != 0 ? G.live_palm[r] : NULL;
+            w->work[c] = r == 1 ? mk[c] + (c == 1 ? 0.9f : c == 2 ? 3 : 0) : fresh && h && h[1] != 0 ? h[c] : mk[c] + (c == 1 ? 0.95f : c == 2 ? 0.35f : 0);
+        }
+        w->playing = G.band_part[r].on, w->solo = band_soloing(r);
+        const Part * p = r == 1 ? NULL : G.band_part[r].part;
+        int n = 0;
+        for (int i = G.band_part[r].next; p && i < p->note_count && n < 40 && p->notes[i].time / 1e6 < G.t + 1.5; i++)
+            n += p->notes[i].time / 1e6 >= G.t;
+        w->busy = n / 1.5f;
+        x0 = fminf(x0, mk[0]), x1 = fmaxf(x1, mk[0]), z1 = fmaxf(z1, mk[2]), s.mid[0] += mk[0] / 4, s.mid[1] += mk[1] / 4;
+        s.struck[r] = tesla_struck[r];
+    }
+    s.half = fmaxf(1, (x1 - x0) / 2), s.mid[2] = z1;
+    float ax[3][3];
+    band3d_cam_axes(&fx_cam, ax[0], ax[1], ax[2]);
+    for (int c = 0; c < 3; c++)
+        s.eye[c] = -fx_cam.pos[c] + ax[2][c] * fx_cam.cam_dist;
+    alive_tick(&s, alive_now);
+    alive_on = true;
+#ifndef __vita__
+    if (getenv("GHV_ALIVELOG"))
+        for (int r = 0; r < 4; r++)
+            fprintf(stderr, "alive %.3f r%d at %.2f %.2f %.2f k %.2f smile %.2f strain %.2f brow %.2f mouth %.2f nod %.2f busy %.1f\n", G.t, r, alive_now[r].at[0], alive_now[r].at[1], alive_now[r].at[2], alive_now[r].k,
+                    alive_now[r].smile, alive_now[r].strain, alive_now[r].brow, alive_now[r].mouth, alive_now[r].nod, s.who[r].busy);
+#endif
+}
+
 static void draw_band(double beat)
 {
     if (!G.marks)
@@ -8863,6 +8562,7 @@ static void draw_band(double beat)
     float hop = G.sp_active || G.cheer > 0.25f || (G.t > G.last_note_end && G.band_loud > 0.03f) ? on_beat * 0.3f : 0;
     band_wander(beat);
     int me = member_me();
+    band_alive(beat, beat_len, me);
     float lit[3];
     for (int i = 0; i < 3; i++)
         lit[i] = G.band3d[0] || G.band3d[2] ? 0.2f + G.stage_col[i] * 1.05f : 0.58f + G.stage_col[i] * 0.72f;       // (the drawn ones are inked dark: in the room's light alone they were shapes)
@@ -10021,8 +9721,8 @@ static void draw_band(double beat)
                     // light from below 0.6 -> 0.68: "on stage lighting too weak")
                     // (a touch warm, as a stage's tungsten key is: under the show's colour faces read grey, not skin)
                     static const float warm[3] = {0.04f, 0.01f, -0.04f};
-                    d3.top[c] = (night ? 1.04f : 1.14f) + warm[c] * flat_off + edge[c] * (stage_lit ? 0.12f : 0.26f) * show + G.tesla_flash * (c == 2 ? 0.5f : 0.3f) + burn * (c == 0 ? 0.30f : c == 1 ? 0.13f : 0.03f);
-                    d3.bot[c] = (night ? 0.68f : 0.94f) + G.tesla_flash * (c == 2 ? 0.3f : 0.15f) + burn * (c == 0 ? 0.62f : c == 1 ? 0.27f : 0.07f);
+                    d3.top[c] = (night ? 1.04f : 1.14f) + warm[c] * flat_off + edge[c] * (stage_lit ? 0.12f : 0.26f) * show + burn * (c == 0 ? 0.30f : c == 1 ? 0.13f : 0.03f);
+                    d3.bot[c] = (night ? 0.68f : 0.94f) + burn * (c == 0 ? 0.62f : c == 1 ? 0.27f : 0.07f);
                     d3.rim[c] = G.sp_active ? 0.35f + 0.65f * edge[c] * 0.3f : edge[c];
                 }
                 // World Tour's stage: the side away from the key well down (a face half in shadow) and a shine on
@@ -10088,6 +9788,11 @@ static void draw_band(double beat)
                 }
                 for (int c = 0; c < 3; c++)
                     d3.top[c] *= plain_k()[2], d3.bot[c] *= plain_k()[3];
+                flash_on(r, &d3);
+#ifndef __vita__
+                if (getenv("GHV_LIGHTLOG"))
+                    fprintf(stderr, "on %.4f r%d %.3f %.3f rim %.3f zap %.3f\n", G.t, r, d3.top[0] + d3.top[1] + d3.top[2], d3.bot[0] + d3.bot[1] + d3.bot[2], d3.rim_k, d3.zapc[0] + d3.zapc[1] + d3.zapc[2]);
+#endif
             } else {
                 // on their mark in the venue's picture, seen as the picture was taken: from far off, 15 degrees down
                 d3.cx = m[0];
@@ -10227,6 +9932,18 @@ static void draw_band(double beat)
 #endif
             if (cine && G.cine_shot != CS_LINE && r == G.cine_who)
                 lens_clear(m3, &d3);
+            if (alive_on && cine && jump_f < 0) {
+                // (a place on the stage, in their own axes: live_note's sums the other way)
+                const AliveNow * n = &alive_now[r];
+                float at[3], cyw = cosf(d3.yaw), syw = sinf(d3.yaw);
+                cine_target(at);
+                const float dx = n->at[0] - d3.pos[0] - at[0], dz = n->at[2] - d3.pos[2] - at[2];
+                d3.look[0] = cyw * dx + syw * dz, d3.look[1] = n->at[1] - d3.pos[1] - at[1], d3.look[2] = -syw * dx + cyw * dz;
+                d3.look_k = n->k, d3.smile = n->smile, d3.strain = n->strain, d3.brow = n->brow;
+                d3.nod += n->nod;
+                if (r != 1)
+                    d3.mouth = fmaxf(d3.mouth, n->mouth);
+            }
             live_note(r, m3, &d3, cine);
             if (cine)
                 freeze_watch(r, m3);
@@ -19091,6 +18808,7 @@ static void draw_jumbotron(void)
     G.cine_real = -1;
     G.cine_fade = 1;
     G.fr.off = true;                    // (the screen's picture is World Tour's own: no highway in it)
+    jumbo_on = true;                    // (all of it: the bolts' places and what's watched for freezing are the stage's own view's to say)
     wt_frame();
     double beat = G.t > 0 ? chart_quarters(G.chart, G.t) : G.t * 2;
     float pulse = expf(-(float)(beat - floor(beat)) * 5);
@@ -19099,7 +18817,6 @@ static void draw_jumbotron(void)
     band3d_reuse(true);
     draw_band(beat);
     band3d_reuse(false);
-    jumbo_on = true;
     draw_crowd3d(beat);
     jumbo_on = false;
     gfx_flush();
@@ -19403,6 +19120,7 @@ static void draw_frame(void)
         plat_render_auto(!lite_fill || vita_lite < 3 ? 100 : vita_lite == 3 ? 75 : 50);
 #endif
         band3d_quality(vita_lite >= 4 ? 2 : 1, vita_lite >= 5);
+        cards_lite(vita_lite);
         band3d_soft(vita_lite < 1);
     }
 #endif
@@ -19504,15 +19222,17 @@ static void draw_frame(void)
     {
         // the chorus comes in: three white strobes over the stage (behind the highway, so the notes stay clear)
         double since = G.t - G.strobe_t;
-        if (since >= 0 && since < 0.36 && fmod(since, 0.12) < 0.05 && cfg.flashes == 0)
-            stage_flash(1, 0.98f, 0.94f, 0.55f);
+        // (one swell of light, up in a thirtieth and gone in a third of a second: three white pictures in a third of a second were a blink, not a stage's light)
+        if (since >= 0 && since < 0.6 && cfg.flashes < 2)
+            stage_flash(1, 0.96f, 0.88f, (cfg.flashes ? 0.12f : 0.26f) * fminf(1, (float)since / 0.035f) * expf(-(float)since / 0.13f));
         // the chart's strobes: on the quarters, or the sixteenths; gentler with Flashes reduced, none with them off
         int m = G.show_mode;
         if ((m == CUE_STROBE_SLOW || m == CUE_STROBE_FAST || m == CUE_BRE) && cfg.flashes < 2 &&
             G.t > 0 && !G.sp_active) {
-            double q = chart_quarters(G.chart, G.t) * (m == CUE_STROBE_SLOW || cfg.flashes ? 1 : 4);
-            if (q - floor(q) < 0.22)
-                stage_flash(1, 0.99f, 0.96f, cfg.flashes ? 0.2f : 0.6f);
+            // (on the quarters whichever it is, and dying away: on the sixteenths the whole picture went white eight times a second)
+            const double q = chart_quarters(G.chart, G.t);
+            const float in = (float)((q - floor(q)) * stage_beat);
+            stage_flash(1, 0.99f, 0.96f, (cfg.flashes ? 0.12f : 0.28f) * fminf(1, in / 0.03f) * expf(-in / 0.10f));
         }
         double fl = G.t - G.flare_t;
         if (fl >= 0 && fl < G.flare_len * 3 && cfg.flashes < 2) {

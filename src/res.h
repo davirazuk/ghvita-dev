@@ -85,6 +85,7 @@ int res_venue_shot_count(const char * zone);
 const float (*res_venue_shot_marks(const char * zone, int shot))[3];
 // "House of Blues" for "hob" (the zone itself when unknown)
 const char * res_venue_title(const char * zone);
+bool res_venue_there(const char * zone);       // is there a stage of that name (not another that stands in for it)?
 // where the band stands in this venue (NULL when unknown)
 const float (*res_venue_marks(const char * zone))[3];
 // a band member's sheet by name ("guitarist_3"), one kept per role (0 drummer, 1 vocalist, 2 guitarist, 3 bassist)

@@ -3500,24 +3500,52 @@ songs in one session, menus between them, on the build with worker threads (buil
 - [x] A. "You didn't make yhe crowd visual changes i asked for" ("crowd andn screen take a look at real world tour gameplay", "and the crowd too"): three lines of lighting had been called done. The
       people are pictures 48 x 96 pixels, stretched over hundreds. Real ones on a PC: src/crowd3d.c (the shipped rockers' far bodies, my own moves, posed and lit by the graphics card).
 - [x] B. "why did you make the shitty og hud again": "the og hud is horrible too" had been answered by putting World Tour's own back. The Guitar Hero style is to be GOOD, not faithful. Don't restore it again.
+- [ ] N. "ok im on that build and the lightning doest properly react with the characters and vice versa and other shit but remember no messing up performance and theres some weird lighting blinking"
+      (2026-12-24, ~21:00, playing v1243). BEFORE M: the blinking first (a bug), then the light on the people and the people in the light. Without costing frames.
+      And at ~21:05: "oh and lightning is still not perfect either": they use both words, so both are meant: Star Power's LIGHTNING (how it looks; that it lights who it strikes, and that they
+      are hit by it) and the stage's LIGHTING on the people (and the people in the light: beams stopped by them, shadows).
+      FOUND (the kit's blink.py on 60 frames in a row): in Star Power the room went dark-bright-dark every few frames. v1243's crackle over the instrument lit the WHOLE room at random 30 times a second
+      (G.tesla_flash), each strike three times over, and the guitarist in the middle of it hardly at all.
+      FOUND TOO (GHV_LIGHTLOG=1 + the kit's lightlog.py, whole songs): in Assassin and other World Tour songs the song's own show steps between two looks on every sixteenth with no fade (8 a second), and
+      chart strobes and chorus starts put white pictures over the stage. Now: lamps have a filament's inertia and housings turn (lightshow.c lamps()), a look stays a beat (ls_pace), swells instead of
+      strobes. The lightning is src/tesla.inc: strikes first, then everything (bolts, light on who's near: flash_on, pools, room) from that list. Beams light who they cross.
+- [ ] O. "oh and crowd is still kinda ddead and weird" (~21:15, playing v1243, with the real people of crowd3d.c). The FOURTH time about the crowd: watch them in motion at their own screen's size (one
+      sheet of a second and a half of the same few people), not stills. After N, before M.
+- [ ] P. "and the band members seem kinda dead and lifeless they just move around and do their animations" (~21:25, playing v1243). They want people who REACT: to each other (a look, a nod, walking over,
+      back to back), to the crowd (pointing, clapping it on), to what's played (a solo: the others turn to it; a miss; a long streak; Star Power; the chorus), with faces that do something. Not more
+      clips one after another. With O.
+- [ ] Q. "did you get rid of the flying boats venue?" (~21:35): Hong Kong (harbor). Told them: no, it's still in; part of its crowd seems to stand on air beside the boats (seen at 1100 and 2300 of Band
+      on the Run there). Fix that.
+- [ ] R. "also yea some venues arent their proper venues" (~21:50): the tour's gigs were half of them named after other games' stages (Cairo, London, Paris, Carhenge, Stone...), which aren't on World
+      Tour's disc, and one of its own stood in for each under the other's name: Cairo was Hong Kong's harbour (Q's "flying boats"). Now every gig is where it says, and Options offers only what's there.
+- [ ] S. "and yea do all shi fix all shi make it all very good i want great alive and cool backgrounds with good performancee" (~21:52): C, with the venues' own life (the tree's living venues), the light, the crowd.
+- [ ] T. "after all and the fixes for everybroken stuff i said put it all on the sd" (~21:55): when N, O, P, Q, R, S and M are released: the Vita's card, if it's in the PC (the kit's card.sh BUILD).
+- [ ] U. "oh and phone mode too needs work" (~22:05): the game on a phone: upright (its pad under the picture) and on its side (buttons over it), menus, the HUD there, speed. Look at pictures of each with
+      the kit's eslook.sh first (GHV_TOUCH, GHV_VPADS, GHV_PHONECAM).
+- [ ] M. "improve fretting and strumming and the hud is better but still kinda weird and yea" (2026-12-24, ~20:55, playing v1234 or v1243): FIRST NOW. The hands, both of them; and look at the HUD as they
+      have it (2560x1600, Stage Tour's style, their own songs), not at my own small pictures of it.
 - [ ] C. "And do more venue,animation,model work"
-- [ ] D. "Effects too and fretting everythin"
-- [ ] E. "And lightning could be better remember to not mess up the performance and optimizing"
-- [ ] F. "Yea also improve the customization after" (after the others: the rockers' own making, YOUR BAND)
+- [x] D. "Effects too and fretting everythin"
+- [x] E. "And lightning could be better remember to not mess up the performance and optimizing"
+- [x] F. "Yea also improve the customization after" (after the others: the rockers' own making, YOUR BAND)
 - [x] G. "bro this blur on the menus is weird and you didnt fix the hud thing i said still ( the rail) THE TWO SHITS ON THE RIGHTT ARE HANGING NOT PROPERLY". The two on the right: in Stage Tour's HUD the time and
       the stars, in the Guitar Hero one the multiplier and its lamps. Everything hangs on a rail now. READ WHICH PROFILE IS PLAYING (players.txt's first line: 0 is ~/GHVita itself, 1 players/1) before looking at a HUD.
 - [x] H. "i think guitar isnt animated when im on bass", "animations on guitar only charts and arcade one instrument charts": backing.c
-- [ ] I. "and other shi camera whooohoool" (the camera, after the above)
-- [ ] J. "animations freeze sometimes still" (v1234, 14:33): a repeat, so before everything else. Not in ordinary playing (two songs, 170 s each, worker threads on: nobody still)
-- [ ] K. "oh and make sure optimizing to like shitty 32 bit devices andn other bullshit phones" + "i want every device being able to get 60 fps, like if the vita can anything can including browser and
-      shi" + "reminder that some devices have shitty storage like the vita running the game on an sd card but dont forget nothin". The plan:
-      1. a weak device starts on the Vita's own budget and gets more only with time to spare (phones and browsers start with everything and cut back after they've stuttered);
-      2. the browser: the vector posing is off there (POSE_SIMD, band3d.c) and it has one thread; 3. phones: 32-bit pictures for every texture, the picture at the screen's full size;
-      4. storage: count every read a song and a venue make, on the Vita most of all (new files of mine: crowd3d's 13 MB is a PC's only; freezes.txt too).
-      The phone's own drawing runs on this PC: cmake -DGHV_GLES=ON with Khronos' GLES headers and a shim over SDL_GL_GetProcAddress (Arch has no libGLESv1_CM); the kit's es.sh holds it to a slow core.
-- [ ] L. "oh and after can you remaster cardboard mode to have better animation and all the rockers" (said 2026-12-24, ~15:00): AFTER K (60 fps everywhere). All the rockers in it, not only a few, and
-      animated properly.
-- State of the rest (2026-12-24, 15:00): I (camera: src/ownshots.c), D (src/stagefx.c, lightning on the instruments, every neck measured) and E (the lens in gfx.c) are DONE IN THE TREE, not released; F: the
-      rockers' round stage and the lens on what's changed are in, their FACES (made once from the models, kept in a file) are not; C: nothing yet. Then: all checks, release, What's New, CHANGES, the
-      Vita's card, the phone when it's unlocked, cleaning up.
+- [x] I. "and other shi camera whooohoool" (the camera, after the above)
+- [~] J. "animations freeze sometimes still" (v1234, 14:33): never caught here (two songs in real time, ten whole songs watched pose by pose, menus, pauses, restarts, 602 tempo maps). v1243 WRITES IT DOWN
+      when it happens to them: `~/GHVita/tmp/freezes.txt` (src/game.c freeze_watch: who, which song, from when to when, how many poses were drawn meanwhile). READ IT FIRST. Proven on a member stopped on
+      purpose (GHV_STOPPOSE=2 with "GHV_CINE=5 1"), silent otherwise.
+      FOUND (2026-12-24 ~22:20, "dont forget freezing"): six freezes in their freezes.txt, 21:04-21:23, metalfest and studio2, 0 poses in 2 to 3.5 s: all of them ON THE VENUE'S BIG SCREEN. It drew the
+      band with "no new pose asked" (band3d_reuse) but counted a turn all the same: whoever was off the stage's picture has every other turn, and with two counted a frame theirs always fell to the
+      screen's. Fixed in band3d_draw (m->turn; asked_t for those hidden altogether). Check with the shipped build, not det-wt (it poses in place): GHV_FREEZELOG=1 in metalfest. The recorder
+      was blind in venues with a screen (the two views shared one count): each has its own now. If they still see freezes, READ THE FILE AGAIN: entries without "on the big screen" are the stage's.
+- [x] K. 60 everywhere (v1243). Measured: the browser 28-31 -> 60 on the laptop's Intel graphics, its thread 25% busy; the phone's version (GLES, tools: kit's es.sh, eslook.sh, samp.so + samp.py) 2.3 ms of a
+      2.5 GHz slow core a frame; six saving steps on every device, tried on made-up ones (kit's lite2.c: 59 fps from 26 and from 70 ms a frame). 650 MB less on a phone. The browser harness is
+      ~/.cache/ssd-tmp/webtest (web.sh TAG BUILD SECS "QUERY", prof.py for Firefox's own profile; SITE= a copy of the page run through tools/web/site_sync.py).
+      NOT PROVEN: a real weak phone; a real Vita's graphics with the cards.
+- [x] I, D, E: released in v1243.
+- [x] L. Cardboard made over (src/cards.c), in the tree: whoever's in the band on a card, close shots of each (`pics_close`), to the edges of a wide screen (`pic_ox`). Tests: GHV_CARDSHOT=0..3, 10..13,
+      GHV_CARDSEE=spin|leap|fall. The emulated Vita is slow with it in accurate mode only because it copies every picture drawn into back to memory (disable-surface-sync: 16.7 ms).
+- [x] F. The Rockers' round stage (v1243) and their faces (src/faces.c, in the tree: taken from the models on the player's machine, tmp/faces_1.bin; not on a Vita or in a browser).
+  (C: the kit's venues.sh TAG "VENUES" "FRAMES" shows each venue without the highway. IN PROGRESS.)
 - Always: PC 240, Vita 60, measured before and after.

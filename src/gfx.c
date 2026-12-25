@@ -2090,18 +2090,19 @@ static GLuint target_fb(Tex * t)
 }
 #endif
 
-// A picture drawn into has a framebuffer of its own on the Vita, kept for the next time: three at most, the last ones drawn into (each has a
+// A picture drawn into has a framebuffer of its own on the Vita, kept for the next time: six at most, the last ones drawn into (each has a
 // depth buffer and the GPU's own memory with it). One that won't be drawn into again lets go of its own
 #ifdef __vita__
-static Tex * held[3];                   // the last drawn into first
+enum { HELD = 6 };                      // (three were enough till four cards took turns: one was thrown away and made again every frame, 8 ms each)
+static Tex * held[HELD];                // the last drawn into first
 #endif
 void gfx_target_done(Tex * t)
 {
 #ifdef __vita__
-    for (int i = 0; i < 3 && t; i++)
+    for (int i = 0; i < HELD && t; i++)
         if (held[i] == t) {
-            memmove(&held[i], &held[i + 1], (size_t)(2 - i) * sizeof(held[0]));
-            held[2] = NULL;
+            memmove(&held[i], &held[i + 1], (size_t)(HELD - 1 - i) * sizeof(held[0]));
+            held[HELD - 1] = NULL;
             glDeleteFramebuffers(1, &t->fbo);
             t->fbo = 0;
             return;
@@ -2379,11 +2380,11 @@ bool gfx_target_begin(Tex * t)
     // GPU's side of it, and a depth buffer, afresh each time: seven milliseconds, five times a second, in every venue with a screen)
     const bool made = !t->fbo;
     if (made) {
-        gfx_target_done(held[2]);
+        gfx_target_done(held[HELD - 1]);
         glGenFramebuffers(1, &t->fbo);
     }
     int at = 0;
-    while (at < 2 && held[at] != t)
+    while (at < HELD - 1 && held[at] != t)
         at++;
     memmove(&held[1], &held[0], (size_t)at * sizeof(held[0]));
     held[0] = t;

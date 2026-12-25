@@ -396,7 +396,16 @@ static bool seam_put(Heap * H, const Knot * K, int a, int b)
     return heap_put(H, &e);
 }
 
-static bool people_coarse(People * P, int v0, int nv, int i0, int n_ix, int want)
+// whether a corner's on the head (its face, its hair) or a hand: what makes a shape somebody
+static bool telling(const CVert * v)
+{
+    const int b = v->b[0], s = b >= P_SIDE ? (b - P_SIDE) % S_N : -1;
+    return b == P_HEAD || b == P_HAIR || (s >= S_HAND && s <= S_LITTLE2);
+}
+
+// whole: with their heads and hands as they are, pictures and all. (Thinned like the rest they'd no face: at the user's size the nearest hundred were pink dummies with claws, "crowd is
+// still kinda ddead and weird")
+static bool people_coarse(People * P, int v0, int nv, int i0, int n_ix, int want, bool whole)
 {
     enum { H = 32768 };
     const int nt = n_ix / 3;
@@ -427,7 +436,13 @@ static bool people_coarse(People * P, int v0, int nv, int i0, int n_ix, int want
         for (int c = 0; c < 3; c++)
             tri[t * 3 + c] = at[P->ix[i0 + t * 3 + c] - (uint32_t)v0];
         const int * v = tri + t * 3;
-        if (v[0] == v[1] || v[1] == v[2] || v[0] == v[2] || P->v[P->ix[i0 + t * 3]].n[3] == -64) {      // (no eyes, no teeth: from here a face is a face)
+        const uint32_t w[3] = {P->ix[i0 + t * 3], P->ix[i0 + t * 3 + 1], P->ix[i0 + t * 3 + 2]};
+        if (whole && telling(&P->v[w[0]]) && telling(&P->v[w[1]]) && telling(&P->v[w[2]])) {
+            dead[t] = true;
+            ok = people_tri(P, (int)w[0], (int)w[1], (int)w[2]);
+            continue;
+        }
+        if (v[0] == v[1] || v[1] == v[2] || v[0] == v[2] || P->v[w[0]].n[3] == -64) {       // (no eyes, no teeth: from here a face is a face)
             dead[t] = true;
             continue;
         }
@@ -749,12 +764,14 @@ static bool people_body(People * P, int which, const char * dir)
     }
     P->lod[which][0].first = (uint32_t)i0, P->lod[which][0].n = (uint32_t)(P->ni - i0);
     const int whole_v = P->nv - v0, whole_i = P->ni - i0;
-    static const int want[LODS] = {0, 1500, 560, 210};
+    static const int want[LODS] = {0, 900, 620, 210};
     for (int l = 1; l < LODS && ok; l++) {
         P->lod[which][l].first = (uint32_t)P->ni;
-        ok = people_coarse(P, v0, whole_v, i0, whole_i, want[l]);
+        ok = people_coarse(P, v0, whole_v, i0, whole_i, want[l], l == 1);
         P->lod[which][l].n = (uint32_t)P->ni - P->lod[which][l].first;
     }
+    if (getenv("GHV_CROWDLOG"))
+        plat_log("crowd3d: %s: %u, %u, %u, %u triangles", body_of[which].name, P->lod[which][0].n / 3, P->lod[which][1].n / 3, P->lod[which][2].n / 3, P->lod[which][3].n / 3);
     for (int i = 0; i < n; i++)
         free(parts ? parts[i].v : NULL), free(parts ? parts[i].ix : NULL);
     free(parts), free(g.head), free(g.next), free(g.tri), free(put), free(d);
@@ -1341,7 +1358,7 @@ enum { G_ARRAY = 0x8892, G_ELEMENTS = 0x8893, G_STATIC = 0x88E4, G_STREAM = 0x88
     X(void, GetShaderiv, (unsigned, unsigned, int *)) X(void, GetShaderInfoLog, (unsigned, int, int *, char *)) X(void, DeleteShader, (unsigned)) \
     X(unsigned, CreateProgram, (void)) X(void, AttachShader, (unsigned, unsigned)) X(void, LinkProgram, (unsigned)) X(void, GetProgramiv, (unsigned, unsigned, int *)) \
     X(void, GetProgramInfoLog, (unsigned, int, int *, char *)) X(void, UseProgram, (unsigned)) X(void, DeleteProgram, (unsigned)) X(int, GetUniformLocation, (unsigned, const char *)) \
-    X(void, Uniform1i, (int, int)) X(void, Uniform1f, (int, float)) X(void, Uniform3fv, (int, int, const float *)) X(void, GenVertexArrays, (int, unsigned *)) \
+    X(void, Uniform1i, (int, int)) X(void, Uniform1f, (int, float)) X(void, Uniform3fv, (int, int, const float *)) X(void, Uniform2f, (int, float, float)) X(void, GenVertexArrays, (int, unsigned *)) \
     X(void, BindVertexArray, (unsigned)) X(void, DeleteVertexArrays, (int, const unsigned *)) X(void, GenBuffers, (int, unsigned *)) X(void, BindBuffer, (unsigned, unsigned)) \
     X(void, BufferData, (unsigned, ptrdiff_t, const void *, unsigned)) X(void, BufferSubData, (unsigned, ptrdiff_t, ptrdiff_t, const void *)) \
     X(void, DeleteBuffers, (int, const unsigned *)) X(void, VertexAttribPointer, (unsigned, int, unsigned, unsigned char, int, const void *)) \
@@ -1372,8 +1389,8 @@ static const char * const vertex_src =
     "#version 330 compatibility\n"
     "layout(location=0) in vec3 p; layout(location=1) in vec4 n; layout(location=2) in vec2 uv; layout(location=3) in uvec4 b; layout(location=4) in uvec4 c;\n"
     "layout(location=5) in vec4 i0; layout(location=6) in vec4 i1; layout(location=7) in vec4 t0; layout(location=8) in vec4 t1; layout(location=9) in vec4 t2; layout(location=10) in vec4 t3;\n"
-    "uniform sampler2D bones;\n"
-    "out vec3 vP; out vec3 vN; out vec3 vUV; out vec4 vC; flat out vec4 vT; out float vH; flat out float vK;\n"
+    "uniform sampler2D bones; uniform vec3 stage; uniform vec2 wave;\n"
+    "out vec3 vP; out vec3 vN; out vec3 vUV; out vec4 vC; flat out vec4 vT; out float vH; flat out float vK; flat out float vS;\n"
     "void main() {\n"
     "  int row = int(i1.y); ivec2 a = ivec2(int(b.x) * 3, row), d = ivec2(int(b.y) * 3, row); float w = float(b.z) / 255.0;\n"
     "  vec4 r0 = mix(texelFetch(bones, d, 0), texelFetch(bones, a, 0), w), r1 = mix(texelFetch(bones, d + ivec2(1, 0), 0), texelFetch(bones, a + ivec2(1, 0), 0), w),\n"
@@ -1381,8 +1398,10 @@ static const char * const vertex_src =
     "  vec3 q = vec3(dot(r0, h), dot(r1, h), dot(r2, h)), m = vec3(dot(r0.xyz, n.xyz), dot(r1.xyz, n.xyz), dot(r2.xyz, n.xyz));\n"
     "  q.xz *= i1.z; q *= i1.x;\n"
     "  float s = sin(i0.w), k = cos(i0.w);\n"
-    "  vP = i0.xyz + vec3(k * q.x + s * q.z, q.y, k * q.z - s * q.x); vN = vec3(k * m.x + s * m.z, m.y, k * m.z - s * m.x);\n"
-    "  vH = q.y / i1.x; vUV = vec3(uv / 4096.0, float(b.w));\n"
+    "  vP = i0.xyz + vec3(k * q.x + s * q.z, q.y, k * q.z - s * q.x);\n"
+    // (won over, the floor of them heaves: a swell a hand high goes back through it from the stage on every beat)
+    "  float sw = max(0.0, sin(6.2831853 * (wave.y - length(i0.xz - stage.xz) * 0.045))); vP.y += wave.x * sw * sw * (0.6 + 0.8 * i1.w); vN = vec3(k * m.x + s * m.z, m.y, k * m.z - s * m.x);\n"
+    "  vS = 0.72 + 0.56 * i1.w; vH = q.y / i1.x; vUV = vec3(uv / 4096.0, float(b.w));\n"
     "  int what = int(c.w) >> 6; vK = float(what);\n"
     "  vC = vec4(vec3(c.xyz) / 128.0, float(int(c.w) & 63) / 63.0);\n"
     "  vT = what == 1 ? (n.w > 0.5 ? t0 : n.w > -0.5 ? t1 : vec4(1.0, 1.0, 1.0, 0.0)) : what == 3 ? t2 : what == 2 ? t3 : vec4(1.0, 1.0, 1.0, 0.0);\n"
@@ -1393,7 +1412,7 @@ static const char * const vertex_src =
 // lens and the stage. Their legs are in each other's shade. (Worked out in light, not in screen numbers: squares and a root)
 static const char * const fragment_src =
     "#version 330 compatibility\n"
-    "in vec3 vP; in vec3 vN; in vec3 vUV; in vec4 vC; flat in vec4 vT; in float vH; flat in float vK;\n"
+    "in vec3 vP; in vec3 vN; in vec3 vUV; in vec4 vC; flat in vec4 vT; in float vH; flat in float vK; flat in float vS;\n"
     "uniform sampler2DArray pics; uniform vec3 eye, all, key, stage, flash, air; uniform float half_;\n"
     "out vec4 o;\n"
     "void main() {\n"
@@ -1406,16 +1425,20 @@ static const char * const fragment_src =
     "  float lit = max(0.0, dot(N, s0) * 0.80 + 0.20) * f0 + max(0.0, dot(N, s1) * 0.80 + 0.20) * f1;\n"
     "  float shade = mix(0.10, 1.0, smoothstep(0.35, 1.50, vH)), edge = 1.0 - max(0.0, dot(N, V)); edge *= edge * edge;\n"
     "  float back = max(0.0, dot(s0 * f0 + s1 * f1, -V)) * (0.35 + 0.65 * max(0.0, N.y));\n"
-    "  vec3 light = key + flash;\n"
+    // (skin and hair take under half of the light's colour, cloth two thirds: whole, five hundred people were one flat magenta. And no two stand in quite the same light)
+    "  float keep = vK > 1.5 && vK < 2.5 ? 0.42 : vK > 2.5 ? 0.55 : 0.68, own = vS;\n"
+    "  vec3 light = key; light = mix(vec3(dot(light, vec3(0.30, 0.59, 0.11)) * 1.25 + 0.10 * max(light.r, max(light.g, light.b))), light, keep) * own + flash;\n"
+    "  vec3 round = mix(vec3(dot(all, vec3(0.30, 0.59, 0.11))), all, keep + 0.1) * own;\n"
     // (seen from behind they're shapes between the lens and the light: the room's light on their backs is little, and less the nearer they are)
     "  float behind = smoothstep(-0.15, 0.75, dot(normalize(vec3(s0.x + s1.x, 0.0, s0.z + s1.z)), -V)), dim = mix(1.0, mix(0.16, 0.42, smoothstep(2.0, 14.0, far_)), behind);\n"
-    "  vec3 c = a * (all * (0.62 + 0.38 * N.y) * dim + light * lit * mix(1.0, 0.55, behind)) * shade + light * back * edge * shade * (0.05 + 0.62 * sqrt(a)) * (vK > 2.5 ? 1.5 : 1.0);\n"
+    "  vec3 c = a * (round * (0.62 + 0.38 * N.y) * dim + light * lit * mix(1.0, 0.55, behind)) * shade + light * back * edge * shade * (0.05 + 0.62 * sqrt(a)) * (vK > 2.5 ? 1.5 : 1.0);\n"
     "  c = mix(c, air, 1.0 - exp(-max(0.0, far_ - 5.0) * 0.016));\n"
     "  o = vec4(sqrt(c), 1.0);\n"
     "}\n";
 
 enum { SLOTS_M = 40, SLOTS_W = 28, SLOTS = SLOTS_M + SLOTS_W, MOST = 1100 };
-#define C3_FILE "crowd3d_2.bin"
+#define C3_FILE "crowd3d_3.bin"
+#define C3_OLD "crowd3d_2.bin"
 
 typedef struct {
     float at[4], as[4];         // feet, which way; size, which pose, how wide, -
@@ -1427,7 +1450,7 @@ static struct {
     bool ok, tried;
     unsigned prog, vao, vb, ib, inst[RING], pics, bones[RING];
     int at;                             // (which of the ring's in use: the graphics card may be reading the ones before)
-    int u_eye, u_all, u_key, u_stage, u_flash, u_air, u_half;
+    int u_eye, u_all, u_key, u_stage, u_flash, u_air, u_half, u_wave;
     struct { uint32_t first, n; } lod[BODIES][LODS];
     // the poses, two sets: what's shown, and what's being made
     float pal[2][SLOTS][PBONES * 12], hand[2][SLOTS][2][3];
@@ -1549,6 +1572,8 @@ void crowd3d_prepare(void)
     asked = true;
     char tmp[560];
     snprintf(tmp, sizeof(tmp), "%stmp", plat_data_dir());
+    snprintf(make_path, sizeof(make_path), "%s/" C3_OLD, tmp);
+    remove(make_path);                  // (thirteen megabytes nobody reads any more)
     snprintf(make_path, sizeof(make_path), "%s/" C3_FILE, tmp);
     FILE * f = fopen(make_path, "rb");
     if (f) {
@@ -1610,7 +1635,7 @@ static bool people_send(const People * P)
     glUniform1i_(glGetUniformLocation_(C.prog, "bones"), 1);
     C.u_eye = glGetUniformLocation_(C.prog, "eye"), C.u_all = glGetUniformLocation_(C.prog, "all"), C.u_key = glGetUniformLocation_(C.prog, "key");
     C.u_stage = glGetUniformLocation_(C.prog, "stage"), C.u_flash = glGetUniformLocation_(C.prog, "flash"), C.u_air = glGetUniformLocation_(C.prog, "air");
-    C.u_half = glGetUniformLocation_(C.prog, "half_");
+    C.u_half = glGetUniformLocation_(C.prog, "half_"), C.u_wave = glGetUniformLocation_(C.prog, "wave");
     glUseProgram_(0);
     glGenVertexArrays_(1, &C.vao);
     glBindVertexArray_(C.vao);
@@ -1738,6 +1763,7 @@ static float rnd(uint32_t h, int k)
 static struct {
     int8_t mv, was;                     // what they're at, what they were at
     double since, next;                 // on which beat they changed, and will look again
+    double cheers;                      // the cheer they've answered
     uint32_t turn;
 } dancer[SLOTS];
 static double danced;
@@ -1748,13 +1774,33 @@ static void poses_make(const CrowdLook * look, int into)
 {
     const double beat = look->beat;
     const bool jumped = !dancing || beat < danced - 0.5 || beat > danced + 8;
+    // In a chorus most of them are at one thing, together and on the beat, another one every eight (the claps over their heads, the jumping): a floor of people each at something of their
+    // own was a room of clockwork. And something to shout about goes through them in a beat, the front ones first
+    static const int8_t all_at[2][6] = {{MV_CLAP_UP, MV_JUMP, MV_FIST, MV_WAVE, MV_JUMP, MV_CLAP_UP}, {MV_WAVE, MV_PHONE, MV_CLAP_UP, MV_WAVE, MV_VEE, MV_PHONE}};
+    const bool one = look->big && look->mood >= 2;
+    const int eight = (int)floor(beat / 8), together = all_at[look->slow][((unsigned)eight * 5u + (unsigned)(eight / 6)) % 6];
     for (int i = 0; i < SLOTS; i++) {
         const uint32_t h = mix((uint32_t)i * 7919u + 17u);
         const float r[4] = {rnd(h, 1), rnd(h, 2), rnd(h, 3), rnd(h, 4)};
-        const double b = beat + (rnd(h, 5) - 0.5) * (look->mood >= 2 ? 0.16 : 0.34);
         __typeof__(dancer[0]) * w = &dancer[i];
+        const bool with = one && rnd(h, 6) < 0.70f;
+        const double b = beat + (rnd(h, 5) - 0.5) * (with ? 0.07 : look->mood >= 2 ? 0.16 : 0.34);
+        const double cheered = beat - look->cheer - 0.1 - 0.9 * rnd(h, 7);
+        if (jumped)
+            w->cheers = look->cheer;
+        else if (look->mood > 0 && w->cheers != look->cheer && cheered >= 0) {
+            w->cheers = look->cheer;
+            static const int8_t shouts[6] = {MV_VEE, MV_JUMP, MV_FIST, MV_VEE, MV_CLAP_UP, MV_SHOUT};
+            const int mv = shouts[(int)(rnd(h, (int)(w->turn + 60)) * 5.99f)];
+            if (cheered < 4) {
+                if (mv != w->mv)
+                    w->was = w->mv, w->mv = (int8_t)mv, w->since = beat;
+                w->turn++, w->next = beat + 3 + 3 * r[3];
+            }
+        } else if (with && w->mv != together && beat >= w->since + 1.5 + 2 * r[1] && beat - look->cheer > 5)
+            w->was = w->mv, w->mv = (int8_t)together, w->since = beat, w->next = beat + 6;       // (they pick it up from each other: over a couple of beats)
         // when they look up again: at a bar or so, or as the crowd's mood turns - it goes round them in two beats
-        if (jumped || beat >= w->next || look->mood != dance_mood) {
+        if (jumped || (beat >= w->next && !(with && w->mv == together)) || look->mood != dance_mood) {
             if (!jumped && look->mood != dance_mood && beat < w->next)
                 w->next = beat + 0.15 + 1.9 * r[2];
             else {
@@ -1764,7 +1810,7 @@ static void poses_make(const CrowdLook * look, int into)
                     w->was = w->mv = (int8_t)mv, w->since = beat - 4;
                 else if (mv != w->mv)
                     w->was = w->mv, w->mv = (int8_t)mv, w->since = beat;
-                w->next = floor(beat) + 8 + 4 * (int)(rnd(h, (int)w->turn + 40) * 5);
+                w->next = floor(beat) + 5 + 2 * (int)(rnd(h, (int)w->turn + 40) * 6);
             }
         }
         const float in = (float)((beat - w->since) / 0.9);
@@ -1885,7 +1931,7 @@ void crowd3d_meet(CrowdOne * w)
     Guest o;
     o.at[0] = w->p[0], o.at[1] = w->p[1], o.at[2] = w->p[2], o.at[3] = w->yaw;
     w->body = (uint8_t)body_for(w), w->pose = (uint8_t)slot_for(w);
-    o.as[0] = w->size * (0.93f + 0.13f * rnd(w->id, 11)), o.as[1] = w->pose, o.as[2] = 0.96f + 0.13f * rnd(w->id, 12), o.as[3] = 0;
+    o.as[0] = w->size * (0.93f + 0.13f * rnd(w->id, 11)), o.as[1] = w->pose, o.as[2] = 0.96f + 0.13f * rnd(w->id, 12), o.as[3] = rnd(w->id, 13);
     colours_for(w, o.tint);
     memcpy(w->guest, &o, sizeof(o));
 }
@@ -1907,15 +1953,26 @@ void crowd3d_draw(const float mv[16], const float eye[3], const CrowdOne * const
     for (int i = 0; i < n; i++) {
         // (a couple of dozen whole, a hundred or so nearly: the rest are as big as a thumbnail)
         const float tall = px[i] * look->fine;
-        const int lod = tall > 260 && near < 26 ? 0 : tall > 95 && some < 130 ? 1 : tall > 38 && few < 420 ? 2 : 3;
+        const int lod = tall > 230 && near < 30 ? 0 : tall > 80 && some < 140 ? 1 : tall > 38 && few < 420 ? 2 : 3;
         near += lod == 0, some += lod == 1, few += lod == 2;
         key[i] = (uint8_t)(who[i]->body * LODS + lod);
         count[key[i]]++;
     }
     for (int k = 0, at = 0; k < BODIES * LODS; k++)
         first[k] = at, at += count[k], count[k] = 0;
-    for (int i = 0; i < n; i++)
-        memcpy(&g[first[key[i]] + count[key[i]]++], who[i]->guest, sizeof(Guest));
+    // (they turn to whoever's singing or soloing, and as it goes from one to another the whole floor does)
+    static float star[2];
+    static double turned;
+    const float k_ = look->beat < turned || look->beat > turned + 4 ? 1 : fminf(1, (float)(look->beat - turned) * 0.55f);
+    turned = look->beat;
+    star[0] += (look->star[0] - star[0]) * k_, star[1] += (look->star[2] - star[1]) * k_;
+    for (int i = 0; i < n; i++) {
+        Guest * o = &g[first[key[i]] + count[key[i]]++];
+        memcpy(o, who[i]->guest, sizeof(Guest));
+        float a = atan2f(o->at[0] - star[0], o->at[2] - star[1]) - o->at[3];
+        a -= 6.2831853f * floorf(a / 6.2831853f + 0.5f);
+        o->at[3] += (a > 1 ? 1 : a < -1 ? -1 : a) * (0.35f + 0.45f * o->as[3]);
+    }
     // (light, not screen numbers: squared, as the shader wants it)
     float all[3], keyl[3], flash[3], air[3];
     for (int c = 0; c < 3; c++) {
@@ -1927,6 +1984,11 @@ void crowd3d_draw(const float mv[16], const float eye[3], const CrowdOne * const
     glUseProgram_(C.prog);
     glUniform3fv_(C.u_eye, 1, eye), glUniform3fv_(C.u_all, 1, all), glUniform3fv_(C.u_key, 1, keyl), glUniform3fv_(C.u_stage, 1, look->stage), glUniform3fv_(C.u_flash, 1, flash);
     glUniform3fv_(C.u_air, 1, air), glUniform1f_(C.u_half, look->half);
+    {
+        static float amp;
+        amp += ((look->mood >= 3 ? 0.085f : look->mood == 2 ? look->big ? 0.075f : 0.035f : 0) * look->go - amp) * k_ * 0.8f;
+        glUniform2f_(C.u_wave, amp, (float)(look->beat - floor(look->beat / 64) * 64));
+    }
     C.at = (C.at + 1) % RING;
     glActiveTexture_(G_TEX0 + 1);
     glBindTexture(GL_TEXTURE_2D, C.bones[C.at]);

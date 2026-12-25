@@ -22,6 +22,7 @@ bool ls_ready(void);
 void ls_update(double t, int mood, int step, int quality);
 void ls_snapshot(double t, int index);    // the file's snapshot index, played (a set with no moods)
 void ls_strobe(bool on);                    // a strobe's flash (the snapshot's own), off between
+void ls_pace(double beat_len);          // (seconds a beat: how soon one look may follow another)
 int ls_beams(const LsBeam ** out);
 // where the venue's lamp housings hang (its lighting rig), up to max; 0: none loaded
 int ls_housings(float (*out)[3], int max);

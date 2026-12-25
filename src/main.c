@@ -9104,7 +9104,7 @@ static void option_text(int i, char * name, char * value, size_t n)
     }
     case O_VENUE:
         strcpy(name, "Venue");
-        snprintf(value, n, "%s", strcmp(cfg.venue, "song") == 0 ? "A different one each song"
+        snprintf(value, n, "%s", strcmp(cfg.venue, "song") == 0 || (strcmp(cfg.venue, "random") && strcmp(cfg.venue, "classic") && !res_venue_there(cfg.venue)) ? "A different one each song"
                                  : strcmp(cfg.venue, "random") == 0 ? "Random"
                                  : strcmp(cfg.venue, "classic") == 0 ? "None (plain stage)"
                                  : res_venue_title(cfg.venue));
@@ -9410,7 +9410,11 @@ static void change_option(int i, int d)
         for (int k = 0; k < res.venue_count; k++)
             if (strcmp(res.venue_zones[k], cfg.venue) == 0)
                 cur = k + 3;
-        cur = (cur + d + n) % n;
+        for (int k = 0; k < n; k++) {
+            cur = (cur + (d < 0 ? n - 1 : 1)) % n;
+            if (cur < 3 || res_venue_there(res.venue_zones[cur - 3]))
+                break;
+        }
         snprintf(cfg.venue, sizeof(cfg.venue), "%s", cur == 0 ? "song" : cur == 1 ? "random" : cur == 2 ? "classic"
                                                      : res.venue_zones[cur - 3]);
         break;

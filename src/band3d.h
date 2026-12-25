@@ -81,6 +81,7 @@ typedef struct {
                                 // and leather, without which they read as flat paint ("edited in")
     uint32_t tint;
     float rim[3], rim_k;        // the backlight's colour and how strong
+    float zap[3], zapc[3];      // a flash close by them, lightning: where it comes from as the camera sees it, and its colour times how strong it is (0: none)
     bool far;                   // small on the screen: the far body will do
     float mouth;                // the mouth this open, 0..1 (the singer singing)
     bool mic_own;               // the singer's whole performance: the hands, the mic and its stand as the capture has them, none of it moved
@@ -94,6 +95,8 @@ typedef struct {
     float body_yaw, body_roll;
     float body_bob;             // and lifted this far on the beat (metres: the knees give, the feet stay down)
     float blink;                // the eyes this far shut, 0..1
+    float look[3], look_k;      // what they look at (in their own axes, as band3d_anchor has them), and how much of the way the head goes to it (0: where the clip has it)
+    float smile, strain, brow;  // and what their face does about it, 0..1 each: a smile; gritted teeth, the brows down over it; the brows up (surprise)
     Band3DHands hands;          // the guitar's fret hand, driven by the chart (ga < 0: as the frames have it)
     float stroke;               // where the pick is in its stroke: -1 above the strings .. 1 under them
     float swing;                // and how far that is from their middle (metres): a chord's strummed from the elbow, a note's picked

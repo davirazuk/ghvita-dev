@@ -74,6 +74,11 @@ static struct {
     HSet hfrom[NH], hto[NH], hnow[NH];
     bool lon[NL], hon[NH];
     double blend_t, blend_len;
+    // and as the lamps show it: a filament comes up in a twentieth of a second and goes down in a fifth, and a housing takes its time to turn
+    LSet lshow[NL];
+    HSet hshow[NH];
+    float lheat[NL][3], hheat[NH][3];
+    double shown_t, least;      // (least: no look sooner than this after the last)
     int mood_now, step_now, quality_now, at[LS_MOODS];
     bool strobe_dark;
     int snap_now;               // the snapshot last played
@@ -232,6 +237,7 @@ bool ls_load(const char * zone)
     ls.ok = ls.ns > 0 && (ls.nh > 0 || ls.nl > 0);
     ls.mood_now = -1;
     ls.blend_len = 0.15;            // lightshow_defaultblendtime
+    ls.shown_t = ls.blend_t = -1e9;
     plat_log("lightshow: %s: %d lights, %d housings, %d snapshots", zone, ls.nl, ls.nh, ls.ns);
     return ls.ok;
 }
@@ -266,10 +272,24 @@ static void play(int snap, double t)
 
 static void blend(double t);
 
+// how long a look stays at the least: a song's own show steps them on its sixteenths, with no time between them, and back and forth between two of them the whole room was light and
+// dark eight times a second ("some weird lighting blinking" - the user, in Assassin). One a beat, or a half of a slow one
+void ls_pace(double beat_len)
+{
+    double d = beat_len < 0.2 ? 0.2 : beat_len > 2 ? 2 : beat_len;
+    while (d * 0.5 >= 0.28)
+        d *= 0.5;
+    ls.least = (d < 0.28 ? 0.28 : d) * 0.92;
+}
+
 void ls_update(double t, int mood, int step, int quality)
 {
     if (!ls.ok)
         return;
+    if (t >= ls.blend_t && t - ls.blend_t < ls.least && ls.mood_now >= 0) {
+        blend(t);                   // (what it's asked for now it's asked for still when this one's had its time)
+        return;
+    }
     mood = mood < 0 || mood >= LS_MOODS ? LS_WASH : mood;
     // the quality's snapshots, or the nearest the venue has
     int q = quality < 0 ? 0 : quality > 2 ? 2 : quality;
@@ -315,6 +335,66 @@ void ls_snapshot(double t, int index)
     blend(t);
 }
 
+// a lamp's light on its way to what it's set to, each of its colours by itself
+static float heat(float now[3], const float col[3], float k, float up, float down, float out[3])
+{
+    float m = 0;
+    for (int c = 0; c < 3; c++) {
+        const float to = col[c] * k;
+        now[c] += (to - now[c]) * (to > now[c] ? up : down);
+        m = fmaxf(m, now[c]);
+    }
+    for (int c = 0; c < 3; c++)
+        out[c] = m > 1e-5f ? now[c] / m : 0;
+    return m;
+}
+
+static void lamps(double t)
+{
+    const float dt = (float)(t - ls.shown_t);
+    const bool cut = dt < 0 || dt > 0.3f;
+    ls.shown_t = t;
+    const float up = cut ? 1 : 1 - expf(-dt / 0.05f), down = cut ? 1 : 1 - expf(-dt / 0.20f), turn = cut ? 1 : 1 - expf(-dt / 0.11f);
+    for (int i = 0; i < ls.nl; i++) {
+        LSet * o = &ls.lshow[i];
+        const LSet * w = &ls.lnow[i];
+        if (!ls.lon[i])
+            continue;
+        const bool dark = o->inten < 0.01f;
+        o->inten = heat(ls.lheat[i], w->col, w->inten, up, down, o->col);
+        const float k = dark ? 1 : turn;
+        o->a0 += (w->a0 - o->a0) * k, o->a1 += (w->a1 - o->a1) * k, o->hot += (w->hot - o->hot) * k, o->field += (w->field - o->field) * k;
+    }
+    ls.nbeams = 0;
+    for (int i = 0; i < ls.nh; i++) {
+        HSet * o = &ls.hshow[i];
+        const HSet * w = &ls.hnow[i];
+        if (!ls.hon[i])
+            continue;
+        // (dark, it's turned already when it comes on)
+        const float k = o->dens < 0.02f ? 1 : turn, sg = o->q[0] * w->q[0] + o->q[1] * w->q[1] + o->q[2] * w->q[2] + o->q[3] * w->q[3] < 0 ? -1 : 1;
+        float l = 0;
+        for (int c = 0; c < 4; c++)
+            o->q[c] = k >= 1 ? w->q[c] : o->q[c] + (sg * w->q[c] - o->q[c]) * k, l += o->q[c] * o->q[c];
+        l = l > 1e-9f ? 1 / sqrtf(l) : 1;
+        for (int c = 0; c < 4; c++)
+            o->q[c] *= l;
+        for (int c = 0; c < 3; c++)
+            o->pos[c] += (w->pos[c] - o->pos[c]) * k;
+        o->r0 += (w->r0 - o->r0) * k, o->r1 += (w->r1 - o->r1) * k, o->range += (w->range - o->range) * k;
+        o->dens = heat(ls.hheat[i], w->col, w->dens, up, down, o->col);
+        if (o->dens < 0.01f || o->range < 0.1f || !ls.house[i].kind)
+            continue;
+        LsBeam * B = &ls.beams[ls.nbeams++];
+        static const float fwd[3] = {0, 0, -1};
+        memcpy(B->pos, o->pos, 12);
+        qrot3(o->q, fwd, B->dir);
+        B->r0 = o->r0, B->r1 = o->r1, B->range = o->range, B->kind = ls.house[i].kind;
+        for (int c = 0; c < 3; c++)
+            B->col[c] = o->col[c] * o->dens;
+    }
+}
+
 static void blend(double t)
 {
     // where everything is between what it was and the snapshot's
@@ -330,7 +410,6 @@ static void blend(double t)
         o->a1 = a->a1 + (b->a1 - a->a1) * k;
         o->hot = a->hot + (b->hot - a->hot) * k, o->field = a->field + (b->field - a->field) * k;
     }
-    ls.nbeams = 0;
     for (int i = 0; i < ls.nh; i++) {
         HSet * a = &ls.hfrom[i], * b = &ls.hto[i], * o = &ls.hnow[i];
         if (!ls.hon[i])
@@ -349,16 +428,8 @@ static void blend(double t)
         o->r1 = a->r1 + (b->r1 - a->r1) * k;
         o->range = a->range + (b->range - a->range) * k;
         o->dens = (a->dens + (b->dens - a->dens) * k) * dark;
-        if (o->dens < 0.01f || o->range < 0.1f || !ls.house[i].kind)
-            continue;
-        LsBeam * B = &ls.beams[ls.nbeams++];
-        static const float fwd[3] = {0, 0, -1};
-        memcpy(B->pos, o->pos, 12);
-        qrot3(o->q, fwd, B->dir);
-        B->r0 = o->r0, B->r1 = o->r1, B->range = o->range, B->kind = ls.house[i].kind;
-        for (int c = 0; c < 3; c++)
-            B->col[c] = o->col[c] * o->dens;
     }
+    lamps(t);
 }
 
 void ls_strobe(bool on)
@@ -379,7 +450,7 @@ void ls_aimed_at(int what, float out[3])
     for (int i = 0; ls.ok && i < ls.nl; i++)
         if (ls.light[i].of == what && ls.light[i].type == 3 && ls.lon[i])
             for (int c = 0; c < 3; c++)
-                out[c] += ls.lnow[i].col[c] * ls.lnow[i].inten;
+                out[c] += ls.lshow[i].col[c] * ls.lshow[i].inten;
 }
 
 int ls_ambient_light(int what)
@@ -397,7 +468,7 @@ void ls_ambient_of(int what, float out[3])
 {
     const int i = ls_ambient_light(what);
     for (int c = 0; c < 3; c++)
-        out[c] = i >= 0 && ls.lon[i] ? ls.lnow[i].col[c] * ls.lnow[i].inten : 0;
+        out[c] = i >= 0 && ls.lon[i] ? ls.lshow[i].col[c] * ls.lshow[i].inten : 0;
 }
 
 void ls_ambient(float out[3])
@@ -423,7 +494,7 @@ float ls_cone(float cs, float hot, float field)
 static float light_at(int i, const float p[3], float v[3])
 {
     const Light * L = &ls.light[i];
-    const LSet * s = &ls.lnow[i];
+    const LSet * s = &ls.lshow[i];
     if (!ls.lon[i] || L->type == 2 || s->inten <= 0)
         return 0;
     if (L->type == 3) {
@@ -459,7 +530,7 @@ void ls_on(int who, const float p[3], LsOn * o)
         float f = (v[2] + 0.25f) * 2;
         f = f < 0 ? 0 : f > 1 ? 1 : f;
         const float part[3] = {f, (1 - f) * (v[0] < 0), (1 - f) * (v[0] >= 0)};
-        const float * c = ls.lnow[i].col, in = ls.lnow[i].inten * w, l = (0.3f * c[0] + 0.59f * c[1] + 0.11f * c[2]) * in;
+        const float * c = ls.lshow[i].col, in = ls.lshow[i].inten * w, l = (0.3f * c[0] + 0.59f * c[1] + 0.11f * c[2]) * in;
         for (int k = 0; k < 3; k++) {
             lum[k] += l * part[k];
             for (int q = 0; q < 3; q++)
@@ -562,8 +633,8 @@ bool ls_light(int i, float pos[3], float col[3], float * a0, float * a1, int * t
         return false;
     memcpy(pos, ls.light[i].pos, 12);
     for (int c = 0; c < 3; c++)
-        col[c] = ls.lnow[i].col[c] * ls.lnow[i].inten;
-    *a0 = ls.lnow[i].a0, *a1 = ls.lnow[i].a1, *type = ls.light[i].type;
+        col[c] = ls.lshow[i].col[c] * ls.lshow[i].inten;
+    *a0 = ls.lshow[i].a0, *a1 = ls.lshow[i].a1, *type = ls.light[i].type;
     return true;
 }
 
