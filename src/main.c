@@ -11672,6 +11672,13 @@ static void news_screen(void)
         go(S_TITLE);
 #endif
     static const char * const lines[] = {
+        "The lights don't blink any more. Lamps fade like lamps, one lightning strike is one flash, and it lights the band from where it hits.",
+        "The band looks at each other, at the crowd and at their hands, and their faces move: solos, slips, Star Power, the last chord.",
+        "Nobody freezes on the venue's big screen any more.",
+        "The crowd has faces. They turn to whoever's singing, cheer the solos and jump together in the chorus.",
+        "Hands play: strumming from the wrist, chords that move along the neck, bassists with two fingers.",
+        "Stage Tour's HUD is drawn again, smooth and solid, the multiplier held on its arm.",
+        "TOUR's gigs are played where they say: Cairo was really Hong Kong. Every stage in the tour and in Options is a real one now.",
         "It keeps up everywhere now: the browser plays at 60 with everything on (it was half that), old phones and slow PCs let go of the extras first, and phones get 650 MB back.",
         "The stage is seen through a lens: lamps glow and glare, lightning runs along the guitar strings, paper falls and rockets go up. New camera flights in every song.",
         "The HUD is made over in steel: a solid rail down both sides, sharp digits, a cleaner multiplier. With Resolution at Half, the notes and the HUD keep your screen's full size.",

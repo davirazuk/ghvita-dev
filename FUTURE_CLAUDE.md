@@ -3519,6 +3519,11 @@ songs in one session, menus between them, on the build with worker threads (buil
 - [ ] R. "also yea some venues arent their proper venues" (~21:50): the tour's gigs were half of them named after other games' stages (Cairo, London, Paris, Carhenge, Stone...), which aren't on World
       Tour's disc, and one of its own stood in for each under the other's name: Cairo was Hong Kong's harbour (Q's "flying boats"). Now every gig is where it says, and Options offers only what's there.
 - [ ] S. "and yea do all shi fix all shi make it all very good i want great alive and cool backgrounds with good performancee" (~21:52): C, with the venues' own life (the tree's living venues), the light, the crowd.
+- THE ORDER (2026-12-24, ~22:55, their words): "I don't want nothing left on the list. I want you working till everything is done. And once everything is done ... like only after everything, literally
+      everything is done, start very much like optimizing work, like optimize everything ... make it faster for slow storage drives like the SD card, like faster menus, faster gameplay loading ... without
+      doing any visible changes. ... only after everything is done, and then put it all on the SD." So: every open item here first; then V; then T.
+- [ ] V. The optimizing (after every other item is done AND released): nothing visible may change. Slow storage first (a Vita's SD card, SD2Vita): the start, the menus, the song list's covers, a song's
+      loading; then the frame itself on every device. Measure before and after, on the emulated Vita with a slowed disk and on the PC with one made slow.
 - [ ] T. "after all and the fixes for everybroken stuff i said put it all on the sd" (~21:55): when N, O, P, Q, R, S and M are released: the Vita's card, if it's in the PC (the kit's card.sh BUILD).
 - [ ] U. "oh and phone mode too needs work" (~22:05): the game on a phone: upright (its pad under the picture) and on its side (buttons over it), menus, the HUD there, speed. Look at pictures of each with
       the kit's eslook.sh first (GHV_TOUCH, GHV_VPADS, GHV_PHONECAM).

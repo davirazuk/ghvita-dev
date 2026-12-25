@@ -2,6 +2,26 @@
 
 Every change to the standalone game and to the port workspace is listed here, newest first.
 
+## 2026-12-24 — Light that comes from somewhere; a band that looks at things; a crowd with faces; hands; nobody frozen on the big screen
+- **No more blinking.** In Star Power every spark over the strings lit the whole room at random thirty times a second, and each strike three times over. World Tour songs with a show of their own (Assassin) flipped
+  the rig between two looks on every sixteenth with no fade. Chart strobes and choruses laid white pictures over the stage. Now the lamps come up in a twentieth of a second and go down in a fifth, housings turn
+  instead of jumping, a look stays a beat (`ls_pace`, `lamps()` in lightshow.c), and strobes are swells on the quarters. Measured over whole songs (GHV_LIGHTLOG=1): 239 blinking frames of the lamps to 0.
+- **Lightning** (src/tesla.inc, new): what's struck is worked out first and everything comes off that: down on the player, on through the band one after another, a storm behind them as Star Power starts; arcs wound
+  round the neck and the strings, a burst at the hand with each note, electricity over whoever's hit. Its light falls on people from its own side (`flash_on`, `Band3DDraw.zap`), and so do the show's beams as they
+  cross them.
+- **The band pays attention** (src/alive.c, new): each looks at their hands, the crowd, another of them, whoever's soloing, now and then the lens, and has reasons to: a section about to begin (they look at the
+  drummer), a solo and its end, a streak lost, Star Power, the last chord. Heads and eyes turn to it, brows, cheeks, lids and mouths move, and in choruses they sing along. World Tour's rig had the bones; nothing
+  moved them.
+- **Freezing**: on a venue's big screen whoever the main camera left out stood still till the next cut. Two views a frame counted turns, and only one could ask for a pose. The user's own game wrote it down.
+- **The crowd** has faces and hands to the hundred and seventieth person (it was thirty), skin and clothes in colours of their own under the show's light, and a mind: they turn to whoever's singing or soloing, cheer
+  what happens, clap, jump and wave together in a chorus, and heave with the beat. On Hong Kong's boats they go up and down with them.
+- **Hands**: the picking hand lies aslant over the strings by the bridge and strums from the wrist; bassists play with two fingers by turns; on the neck chords take the hand with them, fingers go to the string
+  their note's on, and long notes are shaken.
+- **Stage Tour's HUD**: the meters' housing, the rail and the dial drawn again from the recording, every edge smooth on a big screen, the dial on an arm.
+- **Venues**: the tour's gigs are where they say they are (half were named after other games' stages, and another place stood in for each), and Options lists only those there are. More of them moves: teacups, fish,
+  lanterns, cloth and pennants.
+- **Cardboard** made over: every rocker on a card, playing, with close shots of each. Faces of all of them in the Rockers' row.
+
 ## 2026-12-24 — Sixty frames everywhere; a stage you look at through a lens; shots of our own; who stood still is written down
 - **The browser** played at 28 to 31 frames a second on a fast laptop. Now 60, with everything on, its thread idle three quarters of the time:
   - its own layer from the game's OpenGL 1.1 calls to WebGL (tools/web/gl_web.c), for Emscripten's stand-in (LEGACY_GL_EMULATION): venues, models and instruments stay on the graphics card (they were sent again
