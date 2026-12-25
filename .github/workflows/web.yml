@@ -42,8 +42,8 @@ jobs:
         with:
           name: browser-edition
           path: |
-            build-web/ghvita.js
-            build-web/ghvita.wasm
+            build-web/ghvita*.js
+            build-web/ghvita*.wasm
 
       - name: Onto the web page
         env:
