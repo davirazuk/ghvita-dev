@@ -1,0 +1,87 @@
+# The browser's page keeps itself up to date: a few times an hour it asks whether davirazuk/ghvita has a newer browser build (its "web" release: page.json and page.tar, made by ghvita-dev's Web
+# workflow, tools/web/page_bundle.py) and puts it up. With this repository's own access to itself: no key is made, kept or can run out.
+# (This file is kept in ghvita-dev as tools/web/page_update.yml and goes in davirazuk.github.io as .github/workflows/update.yml)
+name: The newest browser build
+
+on:
+  schedule:
+    - cron: "7,22,37,52 * * * *"
+  workflow_dispatch:
+  push:
+    paths: [".github/workflows/update.yml"]
+
+permissions:
+  contents: write
+  pages: write
+  actions: write
+
+concurrency:
+  group: page
+  cancel-in-progress: false
+
+jobs:
+  page:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      GH_TOKEN: ${{ github.token }}
+      FROM: https://github.com/davirazuk/ghvita/releases/download/web
+    steps:
+      - name: Is there a newer one?
+        id: new
+        run: |
+          curl -fsSL --retry 3 -o page.json "$FROM/page.json" || { echo "no browser build published yet"; exit 0; }
+          theirs=$(jq -r .build page.json)
+          ours=$(gh api "repos/$GITHUB_REPOSITORY/contents/page-build.txt" -q .content 2>/dev/null | base64 -d 2>/dev/null | tr -dc 0-9)
+          echo "the page is build ${ours:-unknown}, the newest is $theirs"
+          [ "$theirs" -gt "${ours:-0}" ] && echo "build=$theirs" >> "$GITHUB_OUTPUT" || true
+          # (GitHub stops a repository's timetable after 60 days without a change in it; asked to go on once a day, it does)
+          [ "$(date -u +%H)" != 04 ] || gh api -X PUT "repos/$GITHUB_REPOSITORY/actions/workflows/update.yml/enable" || true
+
+      - uses: actions/checkout@v4
+        if: steps.new.outputs.build
+        with:
+          clean: false
+
+      - name: Put it up
+        if: steps.new.outputs.build
+        run: |
+          set -eu
+          curl -fsSL --retry 3 -o /tmp/page.json "$FROM/page.json"
+          curl -fsSL --retry 3 -o /tmp/page.tar "$FROM/page.tar"
+          echo "$(jq -r .tar /tmp/page.json)  /tmp/page.tar" | sha256sum -c -
+          build=$(jq -r .build /tmp/page.json) base=$(jq -r .base /tmp/page.json) here=$(git rev-parse HEAD)
+          # the files as they were where it was made from, then what's new over them (whatever has been put up since)
+          git fetch -q --depth 1 origin "$base"
+          git read-tree --reset -u "$base"
+          jq -r '.removed[]' /tmp/page.json | while IFS= read -r f; do rm -f -- "$f"; done
+          python3 -c "import tarfile; tarfile.open('/tmp/page.tar').extractall('.', filter='data')"
+          # (this workflow is this repository's own)
+          rm -rf .github; git checkout -q "$here" -- .github
+          rm -f page.json
+          git add -A
+          # every file as it was meant to be, or nothing's put up
+          git ls-files -s | awk -F'\t' '$2 !~ /^[.]github[/]/ {split($1, a, " "); print a[2], $2}' | LC_ALL=C sort > /tmp/have
+          jq -r '.tree | to_entries[] | .value + " " + .key' /tmp/page.json | LC_ALL=C sort > /tmp/want
+          cmp /tmp/have /tmp/want || { diff /tmp/have /tmp/want | head; echo "::error::the page didn't come together as it was made"; exit 1; }
+          # (whatever else has been put on the page since stays)
+          git diff -z --name-only --diff-filter=A "$base" "$here" | while IFS= read -r -d '' f; do
+            [ -e "$f" ] || git checkout -q "$here" -- "$f"
+          done
+          for f in $(jq -r '.removed[] | @base64' /tmp/page.json); do rm -f -- "$(echo "$f" | base64 -d)"; done
+          git add -A
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -q -m "Browser: build $build" || { echo "nothing changed"; exit 0; }
+          git push -q origin HEAD:main
+          sha=$(git rev-parse HEAD)
+          # (a push by a workflow doesn't have the site built again by itself: asked for, and waited for. The page is up when it says so, not when the push went well)
+          gh api -X POST "repos/$GITHUB_REPOSITORY/pages/builds" -q .status || echo "::warning::couldn't ask for the site to be built"
+          for i in $(seq 60); do
+            sleep 10
+            got=$(gh api "repos/$GITHUB_REPOSITORY/pages/builds/latest" -q '.commit + " " + .status' 2>/dev/null || true)
+            [ "$got" = "$sha built" ] && { echo "up: build $build"; exit 0; }
+            [ "$got" = "$sha errored" ] && break
+          done
+          echo "::error::build $build is in the repository, but the site isn't up with it (last: $got)"
+          exit 1
