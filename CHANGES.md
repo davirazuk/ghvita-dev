@@ -2,7 +2,18 @@
 
 Every change to the standalone game and to the port workspace is listed here, newest first.
 
-## 2026-12-25 — Changes at the cut; a crowd that moves as people did; each venue's own Star Power; cameras; the disc's songs once
+## 2026-12-25 — Their own bodies and faces; hands; changes at the cut; a crowd that moves as people did; each venue's own Star Power; cameras; the disc's songs once
+- **Everybody's own body, and their own face.** World Tour makes its people out of one skeleton: `CAS_Physique` widens, thins and shifts its bones and the face's sliders move the face's. That was in the frames made
+  with each model and nowhere else, so from a song's first note to its last - every pose made as it plays - they were all the plain skeleton, and a drummer grew by a fourteenth as he came in. The build is read
+  back from the model's own frames as it's loaded (`disc_build_note`: each bone's size, each joint's place, as the disc has them) and put on every live skeleton (`live_build`), a drummer's kit and stool staying
+  the size they are; the face comes from the same frames (`own_face_find`); arms keep their thickness (`limb_set`, two ways across). Nothing to import again.
+- **Hands.** Two things. There were hardly any close-ups of them (two in five songs): `hands_plan` reads everybody's notes as the song's loaded and gives them to runs, tapping, hard strumming, long notes held, the
+  opening riff, solos, somebody alone and drum fills; one every twelve seconds or so. And in them the lens rode on the instrument, so the whole room swung round a guitar nailed to the screen, sixty to a hundred
+  pixels twice a second: whoever's hands it is now stays where they were at the cut, swaying a third as much (`still_step`, `still_put`), and the picture stands still.
+- What a lens is aimed by is the pose that's on the screen (`kept_bone`, `band3d_take`), not whichever a worker thread had got to. A pose no worker has begun in 60 ms is made on the spot: with a busy computer one of
+  the band stood still for as long as that lasted.
+- A shot looked over in the middle and kept isn't framed all over again (a hop of the picture). Legs stay on their hips as a leap begins (one speed limit for a whole body); a foot let go of rises over a tenth of a
+  second instead of jerking the knee; no head turns further from the chest than a neck goes; World Tour songs' own moments begin and end at their cuts.
 - **Nobody melts into their next move.** Everything a singer, a guitarist or a bassist changed to - the harder performance of a chorus and back, another place in it for the words, waiting and coming in
   again, a moment of theirs - was one body mixed into another over a second in the middle of the picture, eleven times in two and a half minutes of a singer ("the singer just teleports to the next
   animation"). Now it's done as the picture cuts, or while they're out of it: `cuts_for_them` asks World Tour's director (`wtcam_want`) for a cut wherever the song has a change in it (known as it loads:

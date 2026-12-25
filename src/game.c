@@ -4475,6 +4475,193 @@ static int want_order(const void * a, const void * b)
     return x < y ? -1 : x > y;
 }
 
+// ---- When it's their hands the picture should be on. There were close-ups of them only where World Tour's camera track happened to have a tight shot of a guitar: two in five songs, three seconds in
+// all, and none of them where anything was going on ("there wasn't enough hand close-ups on certain moments" - the user). So the song's looked through as it's loaded, everybody's own notes: a run,
+// a tapped stretch, hard strumming, a long note held and shaken, the riff it opens with, a solo, somebody playing alone, a fill on the drums. The best of them, some seconds apart, get their hands
+typedef struct { float t0, t1, w; int8_t who, shot; float used; } HandAt;       // (shot: CS_FRET, CS_PICK, or CS_DRUMS for the sticks; used: when, -1 not yet)
+enum { HAND_MOST = 72 };
+static HandAt hand_at[HAND_MOST];
+static int nhand_at;
+
+static int hand_better(const void * a, const void * b)
+{
+    const float x = ((const HandAt *)a)->w, y = ((const HandAt *)b)->w;
+    return x < y ? 1 : x > y ? -1 : 0;
+}
+
+static int notes_in(const Part * p, double t0, double t1)
+{
+    int lo = 0, hi = p ? p->note_count : 0, n = 0;
+    while (lo < hi) {
+        const int m = (lo + hi) / 2;
+        if (p->notes[m].time / 1e6 < t0)
+            lo = m + 1;
+        else
+            hi = m;
+    }
+    for (; p && lo < p->note_count && p->notes[lo].time / 1e6 < t1; lo++)
+        n++;
+    return n;
+}
+
+static void hands_plan(bool own)
+{
+    enum { MOST = 900 };
+    nhand_at = 0;
+#ifndef __vita__
+    if (getenv("GHV_NOHANDPLAN"))
+        return;                         // tests: only where World Tour's track has a tight guitar shot, as before
+#endif
+    HandAt * c = malloc(sizeof(HandAt) * MOST);
+    if (!c)
+        return;
+    int n = 0;
+    const int me = member_me();
+    const double from = G.intro_end + 1.2, end = G.last_note_end - 1.5;
+#define HAND(a_, b_, w_, r_, s_) do { if (n < MOST && (a_) > from && (b_) < end + 1 && (b_) - (a_) > 0.5) c[n++] = (HandAt){(float)(a_), (float)(b_), (w_), (int8_t)(r_), (int8_t)(s_), -1}; } while (0)
+    for (int r = 0; r < 4; r++) {
+        const Part * p = r == 1 ? NULL : G.band_part[r].part;
+        if (!p || !G.band[r] || !G.band3d[r] || (r >= 2 && !band3d_has_hands(G.band3d[r])))
+            continue;
+        const float mine = r == me ? 0.35f : 0;
+        int j = 0;
+        double busy_till = -1;
+        for (int i = 0; i < p->note_count; i++) {
+            const Note * a = &p->notes[i];
+            const double t = a->time / 1e6;
+            // a long note, with nothing after it for as long as it lasts: held, and shaken
+            if (r >= 2 && a->len > 1100000 && (i + 1 >= p->note_count || p->notes[i + 1].time >= a->time + (int64_t)a->len * 9 / 10))
+                HAND(t + 0.12, t + a->len / 1e6, 0.75f + mine + (a->len > 2200000 ? 0.2f : 0), r, CS_FRET);
+            if (t < busy_till)
+                continue;
+            // what's played in the second from here
+            j = j < i ? i : j;
+            while (j < p->note_count && p->notes[j].time - a->time <= 1000000)
+                j++;
+            int one = 0, many = 0, moves = 0, taps = 0;
+            uint32_t pads = 0;
+            for (int k = i; k < j; k++) {
+                const uint32_t f = p->notes[k].frets;
+                const int c_ = frets_count(f & 0x1f);
+                one += c_ == 1, many += c_ > 1, taps += (p->notes[k].flags & NOTE_TAP) != 0;
+                moves += k > i && f != p->notes[k - 1].frets;
+                pads |= f;
+            }
+            const int all = j - i, need = r == 0 ? 8 : r == 3 ? 5 : 6;
+            if (all < need)
+                continue;
+            // and how long it goes on so
+            double till = p->notes[j - 1].time / 1e6;
+            for (int k = j; k < p->note_count && p->notes[k].time / 1e6 - till < 1.35 / need && till - t < 6; k++)
+                till = p->notes[k].time / 1e6;
+            const float rate = (float)all, much = (float)fmin(1, (till - t) / 3);
+            if (r == 0) {
+                // (a fill: round the kit, not the groove's three)
+                if (frets_count(pads & 0x1f) >= 3 && moves * 10 >= all * 7)
+                    HAND(t - 0.1, fmax(till, t + 1.3), 0.75f + rate / 24 + mine, 0, CS_DRUMS);
+                busy_till = t + 0.6;
+                continue;
+            }
+            if (taps * 2 > all)
+                HAND(t - 0.1, till + 0.3, 1.7f + mine + 0.4f * much, r, CS_FRET);
+            else if (one >= need && many * 5 <= one && moves * 2 >= one)
+                HAND(t - 0.1, till + 0.3, 1.0f + (rate - need) / 10 + mine + 0.5f * much, r, CS_FRET);
+            else if (all >= need && many * 3 >= all * 2)
+                HAND(t - 0.1, till + 0.3, 0.75f + (rate - need) / 14 + mine + 0.35f * much, r, CS_PICK);
+            else if (all >= need)       // (the same string over and over: it's the picking)
+                HAND(t - 0.1, till + 0.3, 0.7f + (rate - need) / 14 + mine + 0.35f * much, r, CS_PICK);
+            busy_till = t + fmax(0.7, fmin(till - t, 2.5));
+        }
+        // the riff it opens with, before anybody sings
+        if (r >= 2 && p->note_count) {
+            const double t = fmax(p->notes[0].time / 1e6 + 0.8, from + 0.3);
+            if (!vox_busy(t - 0.5, t + 3) && notes_in(p, t, t + 3) >= 4) {
+                HAND(t, t + 3.2, 1.8f + mine + (r == 2 ? 0.2f : 0), r, CS_FRET);
+                if (!vox_busy(t + 5, t + 9) && notes_in(p, t + 6, t + 9) >= 4)
+                    HAND(t + 6, t + 9, 1.5f + mine, r, CS_PICK);
+            }
+        }
+        // a solo of theirs, all through it (whoever's playing: their own is the solo cameras')
+        for (int k = 0; r >= 2 && k < p->solo_count; k++)
+            for (double t = p->solos[k].start / 1e6 + 0.4, z = p->solos[k].end / 1e6; r != me && t + 1.6 < z; t += 5.2)
+                HAND(t, fmin(z, t + 3), 2.6f, r, (int)(t / 5.2) & 1 ? CS_PICK : CS_FRET);
+    }
+    // somebody all alone
+    for (double t = from; t < end - 2; t += 0.5) {
+        int on = -1, k = 0;
+        for (int r = 0; r < 4; r++)
+            if (r == 1 ? vox_busy(t, t + 2) : notes_in(G.band_part[r].part, t, t + 2) > 2)
+                on = r, k++;
+        if (k == 1 && on != 1 && G.band[on] && G.band3d[on] && (on == 0 || band3d_has_hands(G.band3d[on])))
+            HAND(t, t + 2.6, 1.6f, on, on == 0 ? CS_DRUMS : (int)t & 1 ? CS_PICK : CS_FRET);
+    }
+#undef HAND
+    // (somebody's singing: it's their moment, unless what's played is the bigger one)
+    for (int i = 0; i < n; i++) {
+        const float a = c[i].t0, b = fminf(c[i].t1, a + 3);
+        if (vox_busy(a, a + (b - a) / 2) && vox_busy(a + (b - a) / 2, b))
+            c[i].w *= 0.72f;
+    }
+    qsort(c, (size_t)n, sizeof(HandAt), hand_better);
+    const int most = (int)fmin(HAND_MOST, fmax(3, (end - from) / (own ? 11 : 8.5)));
+    for (int i = 0; i < n && nhand_at < most; i++) {
+        bool room = true;
+        for (int k = 0; k < nhand_at && room; k++)
+            room = fabsf(hand_at[k].t0 - c[i].t0) > (c[i].w > 1.5f ? 5.0f : 6.8f);
+        if (room)
+            hand_at[nhand_at++] = c[i];
+    }
+    free(c);
+    // each with a cut to it, and one off it again two or three seconds on. (A song with cuts of its own: where those are)
+    for (int i = 0; i < nhand_at && !own; i++) {
+        HandAt * h = &hand_at[i];
+        const double cut = wtcam_want(h->t0 - 0.45, h->t0 + 0.35, h->who);
+        if (cut >= 0)
+            h->t0 = (float)fmin(h->t0, cut), wtcam_want(cut + 1.5, cut + fmax(1.9, fmin(h->t1 - cut, 3.0)), -1);
+    }
+#ifndef __vita__
+    if (getenv("GHV_SINGLOG"))
+        for (int i = 0; i < nhand_at; i++)
+            fprintf(stderr, "hands %.2f to %.2f of %d, %s, %.2f\n", hand_at[i].t0, hand_at[i].t1, hand_at[i].who, hand_at[i].shot == CS_FRET ? "fretting" : hand_at[i].shot == CS_PICK ? "picking" : "sticks", hand_at[i].w);
+#endif
+}
+
+// whose hands the picture that's cut to now should be of (till: when it cuts away again); NULL nobody's in particular
+static HandAt * hands_now(double till)
+{
+    HandAt * o = NULL;
+    for (int i = 0; i < nhand_at; i++) {
+        HandAt * h = &hand_at[i];
+        if (G.t < h->used)
+            h->used = -1;               // (the song from an earlier place again)
+        const double left = fmin(till, h->t1) - G.t;
+        if (h->used >= 0 || G.t < h->t0 - 0.5 || left < 0.75 || (o && o->w >= h->w) || !G.band[h->who] || !G.band3d[h->who])
+            continue;
+        // (with their back to us it's the back of a neck and a thumb)
+        if (h->who && (G.live_t[h->who] < G.t - 1 || G.live_t[h->who] > G.t + 0.5 || fabsf(remainderf(G.live_yaw[h->who], 6.2831853f)) > 1.0f))
+            continue;
+        o = h;
+    }
+    if (o)
+        o->used = (float)G.t;
+    return o;
+}
+
+// the sticks close: the three of the kit's shots that are, by turns (kit_pick); -1 none of them's in the clear
+static int hands_kit(void)
+{
+    static const int8_t by[3] = {1, 3, 5};
+    static int turn;
+    for (int k = 0; k < 3; k++) {
+        const int i = by[(turn + k) % 3];
+        if (kit_clear[i]) {
+            turn += k + 1;
+            return i;
+        }
+    }
+    return -1;
+}
+
 static void cuts_for_them(bool own)
 {
 #ifndef __vita__
@@ -4662,6 +4849,7 @@ static void cine_direct(double beat, bool solo)
             if (nc && !G.arcade)        // (Arcade's own cuts follow its chart round the band, not the song's)
                 wtcam_song_own(ct, cn, nc, show_over(), G.last_note_end);
             cuts_for_them(nc && !G.arcade);
+            hands_plan(nc && !G.arcade);
         }
         int was = G.wtv_ok ? G.wtv.cut : -1;
         G.wtv_ok = wtcam_view(G.t, &G.wtv);
@@ -4687,13 +4875,16 @@ static void cine_direct(double beat, bool solo)
             bool solo_on = solo && solo_cams && sp >= 0 && G.band[sp] && G.band3d[sp] &&
                            (sp < 2 || band3d_has_hands(G.band3d[sp]));
             if (solo_on) {
-                int slot = (int)floor(beat / 8);
+                // (two bars each, or one where two would be longer than three and a half seconds)
+                const int per = bps > 0.1 && 8 / bps > 3.6 ? 4 : 8;
+                int slot = (int)floor(beat / per);
                 if (solo_slot < 0)
                     G.cine_solo0 = slot;
                 // all of it on the soloist (the track's shots in between went to the drummer and the crowd in the
                 // middle of the solo): the fret hand close, then the neck and the player, by turns
                 bool ours = true;
-                int sshot = sp == 0 ? CS_DRUMS : sp == 1 ? CS_FACE : cine_hands(slot - G.cine_solo0);
+                static const int8_t solo_by[6] = {CS_FRET, CS_PICK, CS_PLAY, CS_FRET, CS_NECK, CS_PICK};
+                int sshot = sp == 0 ? CS_DRUMS : sp == 1 ? CS_FACE : solo_by[(slot - G.cine_solo0) % 6];
                 if (cine_def(sshot, sp)->anchor > 2 && sp >= 2 && !band3d_has_hands(G.band3d[sp]))
                     sshot = CS_NECK;
                 static int fallback_slot = -1;
@@ -4723,7 +4914,7 @@ static void cine_direct(double beat, bool solo)
                 }
                 if (ours) {
                     // (all our own shot: the track's lens would take it back to its own framing)
-                    pic.next = G.t + ((slot + 1) * 8 - beat) / fmax(bps, 0.1);
+                    pic.next = G.t + ((slot + 1) * per - beat) / fmax(bps, 0.1);
                     solo_ours = 1;
                     G.cine_shot = sshot;
                     G.cine_len = 8;
@@ -4802,8 +4993,19 @@ static void cine_direct(double beat, bool solo)
             // seeing them from behind went to and fro between the two shots
             static int tight;
             static double back_t;           // (since when they've had their back to it: a turn of the head of the beat isn't)
-            if (now != was)
+            if (now != was) {
                 held = -1, G.cine_ours = false, kit_pick = -1, held_side = 0;
+                // (their hands' moment: ours of them, whatever the track has here)
+                HandAt * h = hands_now(pic.next);
+                const int kit = h && h->shot == CS_DRUMS ? hands_kit() : -1;
+                if (h && (h->shot != CS_DRUMS || kit >= 0)) {
+                    held = h->shot, held_who = h->who, kit_pick = kit, G.cine_ours = true, behind = inside = false;
+#ifndef __vita__
+                    if (getenv("GHV_SINGLOG"))
+                        fprintf(stderr, "hands at %.2f: %d of %d till %.2f\n", G.t, held, held_who, pic.next);
+#endif
+                }
+            }
             if (!behind)
                 back_t = 1e9;
             else if (now == was) {
@@ -4930,6 +5132,7 @@ static void cine_direct(double beat, bool solo)
     static bool was_sp, was_solo;
     static int was_star = -1;
     int star = -1;
+    HandAt * hand = NULL;
     // on a disc venue's own wide shot: that already is the whole stage (the band in a line or the stage's picture
     // asked for again would cut to another one every frame)
     bool on_wide = G.cine_real >= 0 && G.cine_real < G.nreal && G.real[G.cine_real].hfov > 45;
@@ -4950,6 +5153,10 @@ static void cine_direct(double beat, bool solo)
     } else if (solo && !was_solo) {
         shot = me == 0 ? CS_DRUMS : me == 1 ? CS_FACE : cine_hands(slot);
         who = me;
+        cut = true;
+    } else if (!solo && beat - G.cine_t0 >= 2 && (hand = hands_now(pic.next)) != NULL) {
+        // their hands' moment
+        who = hand->who, shot = hand->shot;
         cut = true;
     } else if (!solo && (star = cine_star()) >= 0 && star != was_star && beat - G.cine_t0 >= 2) {
         // someone else's moment: straight to them, the shot that shows what they're doing
@@ -6695,6 +6902,8 @@ static void own_aim(void)
 {
     const int r = G.cine_who, was_still = still.who;
     G.aim_set = false;
+    if (jumbo_on)
+        return;                         // (the big screen's picture is World Tour's own shot; and whoever the stage's view holds still stays held)
     still.who = -1;
     if (!G.venue3d || wt_track_cam() || G.cine_real >= 0 || r < 0 || r > 3 || G.cine_shot < 0 || G.cine_shot == CS_LINE ||
         old_cut_aim() || G.live_t[r] < G.t - 0.5 || G.live_t[r] > G.t + 0.5)
@@ -6940,7 +7149,9 @@ static bool shot_doctor(double beat)
     if (say && worth >= 0.56f)
         fprintf(stderr, "worth %.4f %.2f shot %d who %d%s\n", G.t, worth, was_shot, r, track ? " its own" : "");
 #endif
-    if (worth >= 0.56f)
+    // (a close-up of their hands isn't given up for a better portrait: only when the hand's hardly to be seen, and then for the other hand, or the same one from the other side, before anything else)
+    const bool hands = !track && r >= 2 && cine_def(was_shot, r)->anchor > 2;
+    if (worth >= (hands ? 0.30f : 0.56f))
         return false;
     // every other way: ours of them from either side
     static const int8_t axe[5] = {CS_PLAY, CS_NECK, CS_MEDIUM, CS_WAIST, CS_HERO}, sing[4] = {CS_FACE, CS_MEDIUM, CS_WAIST, CS_HERO};
@@ -6950,15 +7161,15 @@ static bool shot_doctor(double beat)
     G.cine_who = r, G.cine_ours = true;
     const double len = G.cine_len;
     G.cine_len = 8;
-    for (int i = 0, n = r ? r == 1 ? 8 : 10 : KIT_SHOTS + 2; i < n; i++) {
+    for (int i = hands ? -4 : 0, n = r ? r == 1 ? 8 : 10 : KIT_SHOTS + 2; i < n; i++) {
         const float side = r ? i & 1 ? 1 : -1 : i < KIT_SHOTS ? -1 : 1;
-        const int shot = r ? r == 1 ? sing[i / 2] : axe[i / 2] : CS_DRUMS;
+        const int shot = i < 0 ? i < -2 ? was_shot : was_shot == CS_FRET ? CS_PICK : CS_FRET : r ? r == 1 ? sing[i / 2] : axe[i / 2] : CS_DRUMS;
         kit_pick = r ? -1 : i < KIT_SHOTS ? i : i == KIT_SHOTS ? 0 : 2;
         G.cine_shot = shot, G.cine_side = side;
         if (r ? !cine_clear(shot, r, side) : side < 0 ? !kit_clear[kit_pick] : !cine_clear(CS_DRUMS, 0, 1))
             continue;
         // (a little for the ones that show most of them, and for another than the last time)
-        const float o = shot_try(beat) + (r && i < 4 ? 0.03f : 0) + ((i + turn) % n == 0 ? 0.03f : 0);
+        const float o = shot_try(beat) + (i < 0 ? 0.30f : r && i < 4 ? 0.03f : 0) + (i >= 0 && (i + turn) % n == 0 ? 0.03f : 0);
         if (o > best)
             best = o, best_shot = shot, best_side = side, best_kit = kit_pick;
     }
@@ -20064,6 +20275,7 @@ static void draw_jumbotron(void)
     G.cine_shot = CS_MEDIUM;
     G.cine_who = who;
     G.cine_real = -1;
+    G.cine_ours = false;
     G.cine_fade = 1;
     G.fr.off = true;                    // (the screen's picture is World Tour's own: no highway in it)
     jumbo_on = true;                    // (all of it: the bolts' places and what's watched for freezing are the stage's own view's to say)

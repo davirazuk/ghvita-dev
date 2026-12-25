@@ -3569,6 +3569,10 @@ songs in one session, menus between them, on the build with worker threads (buil
       still_step/still_put), and the lens is on that point: 1 px. Their feet aren't in these pictures. And the lens is aimed by the pose that's shown (band3d.c kept_bone, band3d_take), not by whichever a
       worker had got to. To measure it: GHV_LENSLOG=1 + the kit's room.py and hops.py (every kind of shot), GHV_FOLLOWLOG=1 + GHV_FIXED_FPS=240 + swim2.py (one shot held).
       Found with it: a shot looked over in the middle and kept was framed all over again, a hop of the picture (shot_watch).
+- [x] AD. "Wait, did you remove hand close-ups? I liked it. It's just that it was messed up and needed fix and tweaking." / "One of my complaints was that there wasn't enough hand close-ups on certain moments."
+      (2026-12-25, ~03:35.) They were never removed, but there were 2 in five songs (188 shots): only where World Tour's own track had a tight guitar shot, and the shot doctor swapped those for portraits. Now
+      hands_plan (src/game.c) reads everybody's notes as a song's loaded - runs, taps, hard strumming, long notes held, the opening riff, others' solos, somebody alone, drum fills - and the best of them,
+      5 to 7 seconds apart, are cut to their hands (one every 12 s, 15% of the time). The doctor keeps a hand unless it's hardly seen. KEEP THEM. Old: GHV_NOHANDPLAN. To count: the kit's hands.py.
 - [ ] AB. "also better highway and note effects btw" (2026-12-25, ~02:50): the highway itself (its surface, rails, strings, strikeline, Star Power on it) and what a note does (hit flames, sparks, the sustain's
       burn, misses, Star Power notes, combos). After the batch with W and Y is out, BEFORE V. Look at World Tour's own first, at their size (2560x1600, Stage Tour's HUD). Not: the rail up the board past
       the meters, stretched highways, orange Star Power, boxes floating off the rails. No frames lost by it, on the Vita either.
