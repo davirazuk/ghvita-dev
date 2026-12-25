@@ -1,15 +1,38 @@
 #!/bin/sh
 # Does it still build where it isn't Linux? Windows, Android and the web leave out what's inside "#if ... __linux__":
 # a function put there by mistake links here and nowhere else (v1156: gfx_tidy, and three of the four builds fell).
-# Compiled and linked as they see it, before a push. usage: tools/check_ports.sh [build folder]
+# Compiled and linked as they see it, before a push (tools/local_smoke.sh begins with this). usage: tools/check_ports.sh [build folder]
 set -e
 here=$(cd "$(dirname "$0")/.." && pwd)
 out=${1:-$here/build/ports}
 mkdir -p "$out"
 cd "$out"
 [ -f build.ninja ] || cmake -G Ninja -DCMAKE_BUILD_TYPE=Debug -DCMAKE_C_FLAGS="-O0 -g0 -w -U__linux__ -U__linux -Ulinux -D__gnu_linux__" "$here" > /dev/null
-ninja 2>&1 | grep -E "error|undefined|FAILED" && exit 1
-[ -x ghvita ] && echo "the other platforms' code builds and links"
+if ! ninja > ninja.log 2>&1; then
+    grep -E "error|undefined|FAILED" ninja.log || tail -20 ninja.log
+    echo "the other platforms' code wouldn't build"
+    exit 1
+fi
+echo "the other platforms' code builds and links"
+
+# And the Vita's own, everything of it a release makes, with a release's settings: the game AND the little updater beside it (v1284: the game had been built
+# a dozen times here, by its own name, the updater not once, and it was the updater that didn't build: no release came out, and nobody noticed for an evening)
+sdk=${VITASDK:-}
+for d in "$HOME/opt/vitasdk" "$HOME/.cache/ghvita-vita/sdk" "$HOME/.cache/ssd-tmp/vita/sdk"; do
+    [ -n "$sdk" ] || { [ -x "$d/bin/arm-vita-eabi-gcc" ] && sdk=$d; } || true
+done
+if [ -n "$sdk" ] && [ -x "$sdk/bin/arm-vita-eabi-gcc" ]; then
+    if ! (export VITASDK="$sdk" PATH="$sdk/bin:$PATH"
+          cmake -S "$here" -B "$out/vita" -G Ninja -DCMAKE_TOOLCHAIN_FILE="$sdk/share/vita.toolchain.cmake" > "$out/vita.log" 2>&1 &&
+          ninja -C "$out/vita" eboot.bin-self updater.bin-self >> "$out/vita.log" 2>&1); then
+        grep -E "error|undefined|FAILED|overlaps" "$out/vita.log" || tail -20 "$out/vita.log"
+        echo "the Vita wouldn't build"
+        exit 1
+    fi
+    echo "the Vita's game and its updater build"
+else
+    echo "(no VitaSDK here: the Vita not checked)"
+fi
 
 # And every source as Windows itself reads it, by MinGW's own headers (v1234: a variable called "near", which windows.h
 # has as a word of its own, built everywhere but there). They're taken once from Arch's mirror into a folder in the

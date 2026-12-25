@@ -2,6 +2,11 @@
 
 Every change to the standalone game and to the port workspace is listed here, newest first.
 
+## 2026-12-25 (night, 2) — The release that build 1284 never was
+- **v1284 didn't come out**: `src/vita_math.h` was put before every file of the Vita's build, the little updater's too, whose own `logf` (a line in the log) isn't the C library's (a logarithm). It's put before the game's only, and the
+  updater's is called `note` now. What's below is in this build.
+- `tools/check_ports.sh` builds everything a release does for the Vita, the game and the updater, wherever there's a VitaSDK, and `tools/local_smoke.sh` begins with it: it had never been tried here but by the game's own name.
+
 ## 2026-12-25 (night) — The Vita's GPU poses the band; a Resolution for every device; Cardboard in one piece
 - **The band is posed and lit by the Vita's GPU** (`gfx_skin_*` in src/gfx.c, `GPU_SKIN` in src/band3d.c). Its processor did it corner by corner, 12,600 a member: 27 ms of two cores for every frame of 16.7 on a real Vita, both
   full, the sound waiting for them, and 10 ms a member on the main thread at every camera cut. A pose is its bones now, 6 KB. The emulated Vita: 4.6 -> 0.6 ms a pose, the picture 0.8 of 255 apart from the processor's.

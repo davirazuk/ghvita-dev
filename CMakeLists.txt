@@ -34,9 +34,10 @@ if (VITA)
     set(VITA_TITLEID "GHVX00001")   # GHSD's Vita ID stays GHVX00001 so installed copies auto-update; another build uses GHVT00001 and would overwrite them
     set(VITA_VERSION "01.00")
     add_definitions(-D__vita__)
-    # its small maths where they're used, not calls (src/vita_math.h); a square root is one instruction when nobody asks for errno
-    add_compile_options(-fno-math-errno -include ${CMAKE_SOURCE_DIR}/src/vita_math.h)
     add_executable(ghvita ${SRCS} src/plat_vita.c)
+    # its small maths where they're used, not calls (src/vita_math.h); a square root is one instruction when nobody asks for errno. The game's only: put before
+    # the updater's files too it met a logf there that wasn't the library's, and v1284 never came out
+    target_compile_options(ghvita PRIVATE -fno-math-errno -include ${CMAKE_SOURCE_DIR}/src/vita_math.h)
     # vita-elf-create needs ~5.5 KB between the end of the first LOAD segment (0x8137fc00) and the next one. The
     # linker puts .init_array/.fini_array at 0x81380000 by default, right in that gap, so move them (and .data,
     # which follows) past it. 0x81480000: the code reached 0x813bf140 on 2026-12-04 and 0x813c0000 left 3.7 KB, under the

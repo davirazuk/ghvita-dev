@@ -8,6 +8,8 @@ set -eu
 cd "$(dirname "$0")/.."
 # (first: a picture only this PC has would be in nobody's release)
 python3 tools/check_assets.py
+# (and what doesn't build on another device, or in the release itself, comes out nowhere)
+tools/check_ports.sh "${GHV_PORTS:-$PWD/build/ports}"
 cmake --build build-pc -j"$(nproc)"
 # Arcade's charts playable by two hands (the test songs, and this PC's own library when there is one)
 gcc -O2 -Isrc test/arcade_test.c src/arcade.c src/chart.c -lm -o build-pc/arcade_test

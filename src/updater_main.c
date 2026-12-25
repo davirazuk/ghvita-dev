@@ -13,7 +13,7 @@
 #define DIR_UP "ux0:data/ghvita/update"
 #define GAME "GHVX00001"
 
-static void logf(const char * fmt, ...)
+static void note(const char * fmt, ...)
 {
     FILE * f = fopen("ux0:data/ghvita/log.txt", "a");
     if (!f)
@@ -30,7 +30,7 @@ static void start_game(void)
 {
     int r = sceAppMgrLaunchAppByUri(0xFFFFF, "psgm:play?titleid=" GAME);
     if (r < 0)
-        logf("updater: the game wouldn't start: %08x", r);
+        note("updater: the game wouldn't start: %08x", r);
     sceKernelExitProcess(0);
 }
 
@@ -42,7 +42,7 @@ int main(void)
         start_game();
     fclose(f);
 
-    logf("updater: starting");
+    note("updater: starting");
     // The game has already exited by the time the Vita starts us, but make sure: its app directory stays locked while
     // any part of the title runs. The wait gives the system time to let go before the files are moved.
     sceAppMgrDestroyOtherApp();
@@ -59,7 +59,7 @@ int main(void)
             fprintf(f, "failed %s\n", err);
         fclose(f);
     }
-    logf("updater: %s", n >= 0 ? "done" : err);
+    note("updater: %s", n >= 0 ? "done" : err);
     start_game();
     return 0;
 }
