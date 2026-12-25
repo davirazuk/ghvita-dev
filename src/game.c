@@ -7979,8 +7979,8 @@ static void draw_stage(void)
     // the director's cuts between the venue's shots (wide, stage left, stage right, low front): the count-in and the
     // last chord wide; Star Power from low down; a solo from the soloist's side; each new section its own angle, the big
     // ones low. A shot holds two bars at least, and between cuts the camera creeps in on it
-    const bool carded = cfg.band_pictures && pic_closes && G.shots > 1 && cards_can();
-    if (G.shots > 1) {
+    const bool carded = cfg.band_pictures && pic_closes && G.shots > 0 && cards_can();      // (one picture of all of it will do: the House of Blues has room for no more)
+    if (G.shots > 1 || carded) {
         int want = G.shot;
         bool force = false;
         int me = member_me();
