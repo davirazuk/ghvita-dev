@@ -33,7 +33,7 @@ int disc_cameras(const char * zone, DiscCam * out, int max);    // 0: none (the 
 
 // World Tour's own songs (charts, and audio from the image's XMA) into songs/, a song at a time on a background
 // thread; each finished one comes out of disc_songs_take for the song list
-void disc_songs_have(const char * name);         // one that's in the library already ("aggro", its source without ghwt:): told of each before disc_songs_start, they aren't made again
+void disc_songs_have(const char * name, const char * folder);         // one that's in the library already ("aggro", its source without ghwt:): told of each before disc_songs_start, they aren't made again
 void disc_songs_start(const char * iso);
 void disc_songs_stop(void);             // (back when the worker has stopped)
 bool disc_songs_take(char * folder, int size);
@@ -134,5 +134,6 @@ float disc_show_pose(DiscShow * const show[3], const DiscShowAt * at, DiscDrum *
 // disc_leap_go starts it at a time (disc_perf_pose then poses it)
 DiscDrum * disc_leap_open(const char * rocker, int role, int which);
 void disc_leap_go(DiscDrum * dd, double t);
+bool disc_leap_up(const DiscDrum * dd, double t);               // a leap that has its highest still to come at t, or only just behind it (its landing isn't)
 bool disc_song_frames(const char * rocker, const char * song, int role, bool female, int nbones, int nframes,
                       const int32_t * lbone, int nl, float * mats, float * lay);

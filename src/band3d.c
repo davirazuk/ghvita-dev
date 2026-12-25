@@ -1219,9 +1219,61 @@ static bool getenv_hairswing(void)
 #endif
 }
 
-// Travis's tattoos are drawn for his own trunk, by a second set of places World Tour has for that picture and the importer never took: by the first, any man's body's, his chest was on his
-// back, and each side of him the mirror of the other. His trunk's places are put by where they are: the picture laid on his front as it is ("Can I Say" across his collar, the crest, the
-// boombox), its plain strip on his back. A corner that's on both sides becomes two; how many more there are goes over the wraps' eight bits
+// Travis's tattoos are drawn for his own body, by a second set of places World Tour has for that picture and the importer never took: by the first, any man's body's, his chest was on his
+// back, each side of him the mirror of the other, and his arms and neck wore his belly's. Each corner's place is put by where on him it is: the picture's trunk on his front as it is ("Can I
+// Say" across his collar, the crest, the boombox), its plain strip on his back, a sleeve on each arm (they stand at its right: the outside of the arm down their middle), and round his neck
+// the strip beside them. A corner that's on two of them becomes two; how many more there are goes over the wraps' eight bits
+enum { TRV_AS_IT_IS, TRV_FRONT, TRV_BACK, TRV_LEFT, TRV_RIGHT, TRV_NECK_L, TRV_NECK_R, TRV_N };
+
+static int travis_place(const B3Vert * const v[3])
+{
+    float x = 0, y = 0, nz = 0, u = 0, t = 0, side = 0;
+    for (int k = 0; k < 3; k++) {
+        const float a = v[k]->uv[0] - floorf(v[k]->uv[0]), b = v[k]->uv[1] - floorf(v[k]->uv[1]);
+        x += v[k]->p[0] / 3, y += v[k]->p[1] / 3, nz += v[k]->n[2], u += a / 3, t += b / 3, side += a - 0.705f;
+    }
+    if (u > 0.42f && t < 0.28f && y > 1.5f)
+        return side > 0 ? TRV_NECK_L : TRV_NECK_R;      // (any man's neck goes round from its front to its front, the nape at 0.705)
+    if (t > 0.63f && u < 0.68f && (y > 1.40f ? fabsf(x) > 0.05f : fabsf(x) > 0.15f))
+        return x > 0 ? TRV_LEFT : TRV_RIGHT;
+    if (u < 0.47f && t < 0.63f && y > 0.86f && y < 1.64f)
+        return nz < 0.06f ? TRV_FRONT : TRV_BACK;
+    return TRV_AS_IT_IS;
+}
+
+static void travis_uv(B3Vert * v, int place)
+{
+    const float a = v->uv[0] - floorf(v->uv[0]), b = v->uv[1] - floorf(v->uv[1]), x = v->p[0], y = v->p[1];
+    switch (place) {
+    case TRV_FRONT:
+        v->uv[0] = 0.30f - 0.80f * x, v->uv[1] = fmaxf(0.03f + (1.53f - y) * 1.5f, 0.006f);
+        break;
+    case TRV_BACK:
+        v->uv[0] = 0.012f + 0.95f * fabsf(x), v->uv[1] = 0.165f + (1.48f - y) * 1.04f;
+        break;
+    case TRV_LEFT:
+    case TRV_RIGHT: {
+        // (any man's arm lies along the picture's foot, shoulder to wrist, its outside up the middle of that, narrower to the wrist)
+        const float mid = a < 0.2f ? 0.828f : 0.828f + (a - 0.2f) * 0.11f, half = a < 0.36f ? 0.138f : 0.138f - (a - 0.36f) * 0.205f;
+        const float t = fmaxf(-1, fminf(1, (b - mid) / half)), along = fmaxf(0, fminf(1, (a - 0.012f) / 0.656f));
+        if (place == TRV_LEFT)
+            v->uv[0] = 0.912f + t * 0.078f, v->uv[1] = 0.034f + along * 0.930f;
+        else
+            v->uv[0] = 0.739f - t * 0.077f, v->uv[1] = 0.008f + along * 0.875f;
+        break;
+    }
+    case TRV_NECK_L:
+    case TRV_NECK_R: {
+        const float round_ = (a - 0.705f) / 0.272f, r = place == TRV_NECK_L ? fmaxf(round_, 0) : fminf(round_, 0);       // (0 the nape, 1 and -1 the throat)
+        v->uv[1] = 0.300f + (r > 0 ? r - 1 : r + 1) * 0.286f;
+        v->uv[0] = 0.500f + fmaxf(-0.2f, fminf(1, (y - 1.55f) / 0.135f)) * 0.145f;
+        break;
+    }
+    default:
+        break;
+    }
+}
+
 static uint8_t * travis_mend(uint8_t * d, long * size)
 {
     const bool whole = *size >= 32 && !memcmp(d, "B3D2", 4);
@@ -1234,53 +1286,51 @@ static uint8_t * travis_mend(uint8_t * d, long * size)
         int32_t c[3];
         memcpy(c, d + at + 32, 12);
         const long vb = (long)c[0] * (long)sizeof(B3Vert), ib = (long)c[1] * 6;
-        if (c[0] <= 0 || c[0] > 20000 || c[1] <= 0 || at + 44 + vb + ib > *size)
+        if (c[0] <= 0 || c[0] > 9000 || c[1] <= 0 || at + 44 + vb + ib > *size)
             return d;
         if (strncmp((const char *)d + at, "wt_dtravis_01", 14)) {
             at += 44 + vb + ib;
             continue;
         }
         const int vc = c[0], tc = c[1];
-        B3Vert * v = malloc((size_t)vc * 3 * sizeof(B3Vert));
+        B3Vert * v = malloc((size_t)vc * TRV_N * sizeof(B3Vert));
         uint16_t * ix = malloc((size_t)ib);
-        int8_t * side = calloc((size_t)tc, 1);          // (each triangle: 1 on his front, 2 on his back, 0 neither)
-        int * to = malloc((size_t)vc * 3 * sizeof(int)), n = vc;       // (each corner's own on his front, on his back; and whether it's taken as it is)
+        int8_t * side = calloc((size_t)tc, 1);          // (what of him each triangle's on)
+        int * to = malloc((size_t)vc * (TRV_N + 1) * sizeof(int)), n = vc;       // (each corner's own on each of them; and whether it's taken as it is)
         uint8_t * out = NULL;
         if (v && ix && side && to) {
             memcpy(v, d + at + 44, (size_t)vb), memcpy(ix, d + at + 44 + vb, (size_t)ib);
-            for (int k = 0; k < vc; k++)
-                to[k] = to[vc + k] = -1, to[2 * vc + k] = 0;
+            for (int k = 0; k < vc * (TRV_N + 1); k++)
+                to[k] = k < vc * TRV_N ? -1 : 0;
+            int * taken = to + vc * TRV_N;
             for (int t = 0; t < tc; t++) {
                 uint16_t * q = ix + t * 3;
-                float y = 0, nz = 0;
-                bool trunk = true;
-                for (int k = 0; k < 3; k++) {
+                for (int k = 0; k < 3; k++)
                     q[k] = q[k] < vc ? q[k] : 0;
-                    const B3Vert * w = &v[q[k]];
-                    trunk &= fabsf(w->p[0]) < 0.142f && w->uv[0] - floorf(w->uv[0]) < 0.47f;        // (his arms are in the other half of it)
-                    y += w->p[1] / 3, nz += w->n[2];
-                }
-                side[t] = trunk && y > 0.86f && y < 1.535f ? nz < 0.06f ? 1 : 2 : 0;
+                const B3Vert * const w[3] = {&v[q[0]], &v[q[1]], &v[q[2]]};
+                side[t] = (int8_t)travis_place(w);
                 for (int k = 0; k < 3 && !side[t]; k++)
-                    to[2 * vc + q[k]] = 1;
+                    taken[q[k]] = 1;
             }
+            // (from the places as they were: a corner's own copy is made of its first)
+            memcpy(v + vc * (TRV_N - 1), v, (size_t)vb);
+            const B3Vert * first = v + vc * (TRV_N - 1);
             for (int t = 0; t < tc; t++)
                 for (int k = 0; k < 3 && side[t]; k++) {
-                    const int was = ix[t * 3 + k], front = side[t] == 1;
-                    int * own = &to[(front ? 0 : vc) + was];
+                    const int was = ix[t * 3 + k];
+                    int * own = &to[side[t] * vc + was];
                     if (*own < 0) {
-                        if (to[2 * vc + was])
-                            *own = n, v[n++] = v[was];
+                        if (taken[was])
+                            *own = n++;
                         else
-                            *own = was, to[2 * vc + was] = 1;
-                        B3Vert * w = &v[*own];
-                        w->uv[0] = front ? 0.30f - 0.80f * w->p[0] : 0.012f + 0.95f * fabsf(w->p[0]);
-                        w->uv[1] = front ? 0.03f + (1.53f - w->p[1]) * 1.5f : 0.165f + (1.48f - w->p[1]) * 1.04f;
+                            *own = was, taken[was] = 1;
+                        v[*own] = first[was];
+                        travis_uv(&v[*own], side[t]);
                     }
                     ix[t * 3 + k] = (uint16_t)*own;
                 }
             const long more = (long)(n - vc) * (long)sizeof(B3Vert), head = at + 44;
-            out = malloc((size_t)(*size + more));
+            out = n < vc * (TRV_N - 1) ? malloc((size_t)(*size + more)) : NULL;
             if (out) {
                 c[0] = n, c[2] |= (n - vc) << 8;
                 memcpy(out, d, (size_t)at + 32), memcpy(out + at + 32, c, 12);
@@ -1389,6 +1439,14 @@ static long read_parts(B3Mesh * mesh, int nparts, int nbones, const uint8_t * d,
             gfx_load_cover(cover, COVER_N, COVER_N);
             if (mend & 255)
                 mat_mend(mend);
+            if (!strcmp(tex, "wt_dtravis_01")) {
+                // (Travis's collar, the sides of his back, his nape and his shoulders' tops lie past the ends of his picture's pieces)
+                static const uint8_t brown[3] = {179, 121, 90}, where[3][4] = {{0, 0, 134, 102}, {120, 0, 167, 156}, {168, 0, 254, 40}};
+#ifndef __vita__
+                if (!getenv("GHV_NOFILL"))
+#endif
+                    gfx_load_fill(brown, where, 3);
+            }
 #ifndef __vita__
             if (getenv("GHV_COVERLOG") && load_name[0]) {
                 int nc = 0;
@@ -1417,6 +1475,7 @@ static long read_parts(B3Mesh * mesh, int nparts, int nbones, const uint8_t * d,
             p->tex = st ? st->t : NULL;
             gfx_load_lift(false);
             gfx_load_cover(NULL, 0, 0);
+            gfx_load_fill(NULL, NULL, 0);
             mat_mend(0);
             free(cover);
             if (st)
@@ -3468,12 +3527,16 @@ static void look_to(Band3D * m, const Band3DDraw * d, float (*M)[12])
     if (on) {
         const float x = t[0] * rt[0] + t[1] * rt[1] + t[2] * rt[2], y = t[0] * up[0] + t[1] * up[1] + t[2] * up[2], z = t[0] * fw[0] + t[1] * fw[1] + t[2] * fw[2];
         e[0] = atan2f(x, fmaxf(z, 0.05f)), e[1] = atan2f(y, sqrtf(x * x + z * z) + 1e-6f);
+        // (what the head can't get round to isn't looked at out of the corner of an eye for a verse on end: past 40 degrees they go back to looking ahead)
+        const float off = acosf(fmaxf(-1, fminf(1, z))), keep = fmaxf(0, fminf(1, (1.25f - off) / 0.55f));
+        e[0] *= keep, e[1] *= keep;
     }
     const uint32_t h = (uint32_t)(int64_t)floor(now * 2.6 + m->job * 0.37 + 0.4 * sin(now * 1.3 + m->job)) * 2654435761u + (uint32_t)m->job * 977u;
     e[0] += (((h >> 9) & 255) / 255.0f - 0.5f) * 0.07f, e[1] += (((h >> 17) & 255) / 255.0f - 0.5f) * 0.045f;
+    // (no further than the iris stays between the lids, across and up at once too: at 24 degrees aside and 17 up there was nothing but white)
+    const float far_ = sqrtf(e[0] * e[0] / (0.32f * 0.32f) + e[1] * e[1] / (e[1] > 0 ? 0.16f * 0.16f : 0.21f * 0.21f));
     for (int i = 0; i < 2; i++) {
-        const float most = i ? 0.30f : 0.42f;
-        e[i] = e[i] > most ? most : e[i] < -most ? -most : e[i];
+        e[i] /= fmaxf(1, far_);
         m->ez[i] += (e[i] - m->ez[i]) * (cut ? 1 : 1 - expf(-dt / 0.022f));
     }
     for (int k2 = 0; k2 < 2; k2++) {

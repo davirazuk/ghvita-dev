@@ -18,6 +18,8 @@ typedef struct {
 // true: out has the song's folder; false: err says why not
 bool songconv_install(const char * src, const char * dest_root, const ConvOptions * opt, char * out, size_t out_size,
                       char * err, size_t err_size);
+// the words again, into a song that's been converted: src: a folder with its notes.mid. true: they were others
+bool songconv_words(const char * src, const char * folder);
 // a Clone Hero song folder (a chart and no ghvita.ini or pack.py song.ini yet)
 bool songconv_is_raw(const char * folder);
 // a picture (PNG or JPEG) as a 256x256 album.jpg

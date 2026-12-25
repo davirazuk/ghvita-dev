@@ -513,18 +513,33 @@ static bool vocal_track(MTrack * t, const DEntry * e, int ne, const char * low, 
         lt[got] = (int32_t)tm.v;
         ls[got++] = str;
     }
+    // whose word is whose: the one on its millisecond; and what's left over to the nearest note near it that has none (the disc has them up to a tenth of a second apart here and there:
+    // 281 of its 25,000 words were left out, "Hello, I've -ed here for you" and two in three of Do It Again's)
+    int * word = malloc(sizeof(int) * (size_t)nn), * of = malloc(sizeof(int) * (size_t)(got + 1));
+    for (int k = 0; of && k < got; k++)
+        of[k] = -1;
+    for (int i = 0; word && of && i < nn; i++) {
+        word[i] = -1;
+        for (int k = 0; k < got && word[i] < 0 && v[3 * i + 2] != 2; k++)
+            if (lt[k] == v[3 * i])
+                word[i] = k, of[k] = i;
+    }
+    for (int k = 0; word && of && k < got; k++) {
+        int best = -1;
+        for (int i = 0; i < nn && of[k] < 0; i++)
+            if (word[i] < 0 && v[3 * i + 2] != 2 && abs(v[3 * i] - lt[k]) <= 130 && (best < 0 || abs(v[3 * i] - lt[k]) < abs(v[3 * best] - lt[k])))
+                best = i;
+        if (best >= 0)
+            word[best] = k, of[k] = best;
+    }
     // each note's text: its lyric ("=x" joins the one before: that one gets "-"), "+" a note held on, "#" spoken
     char (*text)[72] = calloc((size_t)nn, sizeof(*text));
     int last_sung = -1;
     for (int i = 0; text && i < nn; i++) {
-        int32_t ms = v[3 * i];
         int pitch = v[3 * i + 2];
         if (pitch == 2)
             continue;                   // (the join of a slide: the next note is where it goes)
-        const char * l = NULL;
-        for (int k = 0; k < got && !l; k++)
-            if (lt[k] == ms)
-                l = ls[k];
+        const char * l = word && of && word[i] >= 0 ? ls[word[i]] : NULL;
         if (l) {
             if (l[0] == '=') {
                 if (last_sung >= 0 && strlen(text[last_sung]) < 70)
@@ -564,6 +579,8 @@ static bool vocal_track(MTrack * t, const DEntry * e, int ne, const char * low, 
     }
     free(ph);
     free(text);
+    free(word);
+    free(of);
     free(lt);
     free(ls);
     free(v);
@@ -934,6 +951,39 @@ static void anim_dump(QV v, int depth, const QStrs * qs1, const QStrs * qs2)
 }
 #endif
 
+// a song's words again: from its chart on the disc, into the folder it's in. (Not its audio: that's minutes for them all, this a few seconds)
+static bool song_words(Disc * d, const char * low, const QStrs * all, const char * folder)
+{
+    char path[700], stage[600];
+    struct stat st;
+    snprintf(path, sizeof(path), "%s/vocals.vhv", folder);
+    if (stat(path, &st) != 0)
+        return false;                   // (nobody sings in it)
+    snprintf(path, sizeof(path), "DATA/COMPRESSED/SONGS/%s_song.pak.xen", low);
+    uint32_t size = 0;
+    uint8_t * pak = disc_unpacked(d, path, &size);
+    if (!pak)
+        return false;
+    snprintf(stage, sizeof(stage), "%sdisc/songsrc/%s", plat_data_dir(), low);
+    dl_remove_tree(stage);
+    dl_mkdirs(stage);
+    enum { MAXE = 512 };
+    DEntry * e = malloc(MAXE * sizeof(DEntry));
+    int ne = e ? pak_entries(pak, size, e, MAXE) : 0, parts = 0;
+    int32_t preview = -1, last_ms = 0;
+    QStrs songqs = {0};
+    for (int i = 0; i < ne; i++)
+        if (e[i].type == qb(".qs"))
+            qs_read(&songqs, e[i].data, e[i].size);
+    snprintf(path, sizeof(path), "%s/notes.mid", stage);
+    const bool ok = write_song_mid(path, e, ne, low, all, &songqs, &parts, &preview, &last_ms) && songconv_words(stage, folder);
+    free(songqs.s);
+    free(e);
+    free(pak);
+    dl_remove_tree(stage);
+    return ok;
+}
+
 static bool make_song(Disc * d, const char * low, const char * name, const char * title, const char * artist,
                       const char * year, const char * genre, float vol, const QStrs * all, char * out, size_t out_size)
 {
@@ -1064,19 +1114,26 @@ static void done_path(char * p, size_t n)
 
 // those in the library when it began (the list of what's made can be lost; the songs are there)
 enum { HAVE_MOST = 1024 };
-static char have_[HAVE_MOST][48];
+static struct { char name[48]; char * folder; } have_[HAVE_MOST];
 static int have_n_;
 
-void disc_songs_have(const char * name)
+void disc_songs_have(const char * name, const char * folder)
 {
-    if (!songs_running && have_n_ < HAVE_MOST && name && *name)
-        snprintf(have_[have_n_++], sizeof(have_[0]), "%s", name);
+    if (songs_running || !name || !*name)
+        return;
+    for (int i = 0; i < have_n_; i++)
+        if (!strcmp(have_[i].name, name) && have_[i].folder && !strcmp(have_[i].folder, folder))
+            return;                     // (told of twice: an import begun again)
+    if (have_n_ < HAVE_MOST) {
+        snprintf(have_[have_n_].name, sizeof(have_[0].name), "%s", name);
+        have_[have_n_++].folder = strdup(folder);
+    }
 }
 
 static bool song_there(const char * low)
 {
     for (int i = 0; i < have_n_; i++)
-        if (!strcmp(have_[i], low))
+        if (!strcmp(have_[i].name, low))
             return true;
     return false;
 }
@@ -1124,6 +1181,24 @@ static bool whole_is(const char * iso, bool set)
         ok = fscanf(f, "%lld %lld %d", &size, &when, &ver) == 3 && size == (long long)st.st_size && when == (long long)st.st_mtime && ver == DISC_SONGS_VER;
     fclose(f);
     return ok;
+}
+
+// The words of the songs made by an older build have been gone over (2: each with its own note, a few milliseconds off or not)
+enum { DISC_WORDS_VER = 2 };
+static bool words_are(bool set)
+{
+    char p[600];
+    int ver = 0;
+    snprintf(p, sizeof(p), "%sdisc/words.txt", plat_data_dir());
+    FILE * f = fopen(p, set ? "w" : "r");
+    if (!f)
+        return false;
+    if (set)
+        fprintf(f, "%d\n", DISC_WORDS_VER);
+    else if (fscanf(f, "%d", &ver) != 1)
+        ver = 0;
+    fclose(f);
+    return set || ver == DISC_WORDS_VER;
 }
 
 static void song_mark(const char * low)
@@ -1213,6 +1288,19 @@ static int songs_worker(void * arg)
                 if (mk_ == (k)) { (s) = v_; break; } \
         } \
     } while (0)
+    // (an image all of whose songs were made once: only here for the words. One deleted since stays deleted)
+    const bool whole = whole_is(songs_iso, false);
+    if (!words_are(false)) {
+        int others = 0;
+        const int64_t from = plat_now_us();
+        for (int i = 0; i < have_n_ && !songs_stop; i++) {
+            shrink_wait();
+            others += have_[i].folder && song_words(&d, have_[i].name, &all, have_[i].folder);
+        }
+        plat_log("disc songs: the words of %d of %d put right, %d ms", others, have_n_, (int)((plat_now_us() - from) / 1000));
+        if (!songs_stop)
+            words_are(true);
+    }
     int left = 0;
     for (int i = 0; i < ns; i++) {
         char low[64];
@@ -1232,10 +1320,10 @@ static int songs_worker(void * arg)
         else
             left += strncmp(low, "tut_", 4) && !strstr(low, "debug") && !strstr(low, "test");
     }
-    songs_all_n = left;
+    songs_all_n = whole ? 0 : left;
     songs_done_n = 0;
     int made = 0;
-    for (int i = 0; i < ns && !songs_stop; i++) {
+    for (int i = 0; i < ns && !songs_stop && !whole; i++) {
         uint32_t k = keys[i];
         QV s;
         SONG_PROPS(k, s);
@@ -1287,7 +1375,7 @@ static int songs_worker(void * arg)
         songs_done_n++;
     }
     // the downloaded paks an unpacked PC mod brought (not in any songlist)
-    if (d.dir[0] && !songs_stop) {
+    if (d.dir[0] && !songs_stop && !whole) {
         static const char * const sub[2] = {"DATA", "DATA/COMPRESSED/SONGS"};
         static const struct { const char * low, * title, * artist; } known[] = {
             {"dlc1123", "Gives You Hell", "The All-American Rejects"},
@@ -1368,7 +1456,7 @@ static int songs_worker(void * arg)
 
 void disc_songs_start(const char * iso)
 {
-    if (songs_running || whole_is(iso, false))
+    if (songs_running || (whole_is(iso, false) && words_are(false)))
         return;
     snprintf(songs_iso, sizeof(songs_iso), "%s", iso);
     songs_stop = false;

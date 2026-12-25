@@ -5632,7 +5632,8 @@ static void cine_frame(CineCam * c, double key)
             for (int k = 0; k < 3; k++)
                 h[k] = t[k] = G.live_ends[r][0][k] - at[k], b[k] = G.live_ends[r][1][k] - at[k];
             // (in the air, or about to be: room for the head at the top of it. A jump's best moment was a pair of legs)
-            const bool leap = G.leaping[r] && disc_perf_busy(G.leaping[r], G.t - 0.1, G.t + 0.75);
+            // (not as they land: a cut then left the room over somebody crouching, and they stood in the picture's bottom corner till it had crept back)
+            const bool leap = G.leaping[r] && disc_leap_up(G.leaping[r], G.t + BAND_LEAD);
             t[1] += 0.17f + (leap ? 0.42f : 0);
             float tx;
             if (!band3d_screen(&cam, h, &p[r].x, &p[r].y, &p[r].ppm) || !band3d_screen(&cam, t, &tx, &p[r].ty, &q) ||
@@ -7246,11 +7247,20 @@ static float shot_worth(int r, const Band3DDraw * cam, const float at[3], bool h
     return o * (0.35f + 0.65f * size) * (face < 0.05f ? 0.35f : 1);
 }
 
+// The framing, and how far the lens is drawn back out of whoever it's on, worked out again at the next ask for the camera, as at a cut. They're kept by the shot (cine_key), and
+// a cut's band is posed once before its shot is aimed: what that pass had asked for was framed about the last shot's aim, and stood. One cut in six began with them hundreds of
+// pixels off their place, sliding back to it for a second or two; and a shot tried from their other side had the first side's framing
+static void cine_unframed(void)
+{
+    G.fr.key = G.cam_key = -1e17;
+}
+
 // the shot that's set, framed as it'll be, and what it's worth
 static float shot_try(double beat)
 {
     G.cine_fade = 1;
     own_aim();
+    cine_unframed();
     const bool hands = !wt_track_cam() && G.cine_real < 0 && cine_def(G.cine_shot, G.cine_who)->anchor > 2;
     if (hands && G.cine_who >= 2 && G.fret_bad_t == G.t)
         return 0;
@@ -7333,6 +7343,7 @@ static bool shot_doctor(double beat)
         G.cine_ours = false, kit_pick = -1, G.cine_shot = was_shot, G.cine_who = was_who, G.cine_side = was_side, G.cine_len = len;
         G.cine_fade = 1;
         own_aim();
+        cine_unframed();
         cine_cam(beat);
         return false;
     }
@@ -7340,6 +7351,7 @@ static bool shot_doctor(double beat)
     held = best_shot, held_who = r, held_side = best_side;      // (till World Tour's next)
     G.cine_fade = 1;
     own_aim();
+    cine_unframed();
     cine_cam(beat);
     return true;
 }
@@ -7409,6 +7421,7 @@ static void band_first(double beat, bool solo)
             cut_watch();
         }
     }
+    cine_unframed();
     if (shot_doctor(beat))
         cut_watch();
 }
@@ -20082,8 +20095,14 @@ static void draw_hud(void)
         float alpha = a < 1.5f ? 1 : (2.0f - a) / 0.5f;
         // (small and orange over the board's far end, World Tour's: it was a headline across the band)
         float sz = (24 + (a < 0.15f ? (0.15f - a) * 50 : 0)) * (upright_view ? 1.1f : 1);
-        font_draw_shadow(res.title, G.popup, mid_x, upright_view ? 200 : 186, sz, with_alpha(RGBA(255, 178, 74, 255), alpha),
-                         ALIGN_CENTER);
+        float y = upright_view ? 200 : 186;
+        if (duo.on) {
+            // (over their name, which stands at the board's far end: it was written across it)
+            float ds, dx, dy;
+            duo_hud_xf(G.player_index, &ds, &dx, &dy);
+            y = (duo_name_y(G.player_index) - 5 - dy) / ds - sz;
+        }
+        font_draw_shadow(res.title, G.popup, mid_x, y, sz, with_alpha(RGBA(255, 178, 74, 255), alpha), ALIGN_CENTER);
     }
     // a solo in progress
     const Part * p = G.part;
@@ -20105,15 +20124,21 @@ static void draw_hud(void)
             // (beside the highway, on the side the close-up's player isn't: on the right it sat across the
             // guitarist's body in every solo close-up)
             int sx_ = G.cine_shot >= 0 && G.cine_shot != CS_LINE && G.cine_side > 0 ? SCREEN_W / 2 - 230 : SCREEN_W / 2 + 230;
-            if (cfg.hud_style == 1 && !upright_view && !duo.on) {
+            float under = 210;
+            if (duo.on) {
+                // (right under their name: it was written into its foot)
+                float ds, dx, dy;
+                duo_hud_xf(G.player_index, &ds, &dx, &dy);
+                under = (duo_name_y(G.player_index) + 21 - dy) / ds;
+            }
+            if (cfg.hud_style == 1 && !upright_view) {
                 // (with Stage Tour's HUD: its clean face on a dark pill, as the hit rating)
-                float fs = 20, w = font_width(res.ui, t, fs) + 30;
-                gfx_round_rect(sx_ - w / 2, 206, w, fs + 12, (fs + 12) / 2, RGBA(8, 9, 12, 170), RGBA(8, 9, 12, 170));
-                font_draw(res.ui, t, sx_, 211, fs, RGBA(255, 150, 70, 255), ALIGN_CENTER);
+                const float fs = duo.on ? 28 : 20, w = font_width(res.ui, t, fs) + 30, x = duo.on ? mid_x : sx_, y = duo.on ? under : 206;
+                gfx_round_rect(x - w / 2, y, w, fs + 12, (fs + 12) / 2, RGBA(8, 9, 12, 170), RGBA(8, 9, 12, 170));
+                font_draw(res.ui, t, x, y + 5, fs, RGBA(255, 150, 70, 255), ALIGN_CENTER);
             } else
-                font_draw_shadow(res.title, t, upright_view ? SCREEN_W / 2 : duo.on ? mid_x : sx_,
-                                 upright_view ? 250 : duo.on && duo.players > 2 ? 200 : 210,
-                                 upright_view ? 30 : 40, RGBA(255, 120, 60, 255), ALIGN_CENTER);
+                font_draw_shadow(res.title, t, upright_view ? SCREEN_W / 2 : duo.on ? mid_x : sx_, upright_view ? 250 : under,
+                                 upright_view ? 30 : duo.on ? 34 : 40, RGBA(255, 120, 60, 255), ALIGN_CENTER);
         }
     }
     // the top right corner, a line under another: each had a height of its own, and with the lyrics or Stage Tour's clock up
@@ -20203,9 +20228,13 @@ static void duo_slot(int who, float * s, float * ox)
     if (n <= 2) {
         *s = DUO_SCALE;
         *ox = who ? 0.49f : -0.455f;                // (each one's meters stand at its left: a little to the right of the middle of its half)
+    } else if (n == 3) {
+        *s = 0.58f;
+        *ox = -1 + (2 * who + 1) / 3.0f + 0.032f;       // (a little to the right, as two are: their plates are at its left)
     } else {
-        *s = n == 3 ? 0.58f : 0.47f;
-        *ox = -1 + (2 * who + 1) / (float)n + (n == 3 ? 0.045f : 0.040f);      // (a little to the right, as two are: their plates are at its left)
+        // (as much left at one side of the screen as at the other, the first one's plates to the last one's rail: that one's foot was off the screen)
+        *s = 0.452f;
+        *ox = -0.719f + 0.496f * who;
     }
 }
 
@@ -20343,7 +20372,9 @@ static void draw_band_top(void)
         // screen's edges)
         float ss, sx;
         duo_slot(w, &ss, &sx);
-        font_draw_fit(res.ui, t, SCREEN_W * (sx + 1) / 2, duo_name_y(w), 18, SCREEN_W / (float)duo.players - 16, tag_col[w], ALIGN_CENTER);
+        const float room = SCREEN_W / (float)duo.players - 34, tw = fminf(font_width(res.ui, t, 18), room), tx = SCREEN_W * (sx + 1) / 2, ty = duo_name_y(w);
+        gfx_round_rect(tx - tw / 2 - 9, ty - 1, tw + 18, 21, 10.5f, RGBA(8, 9, 12, 135), RGBA(8, 9, 12, 135));      // (over a bright guitar or a lit wall they went under)
+        font_draw_fit(res.ui, t, tx, ty, 18, room, tag_col[w], ALIGN_CENTER);
     }
 }
 

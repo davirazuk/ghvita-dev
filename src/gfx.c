@@ -869,6 +869,113 @@ void gfx_mend(uint8_t * px, int w, int h)
     }
 }
 
+// The next picture is a skin whose pieces end sooner than the body they're for: past them is the one flat colour the picture's empty places have, with the dotted line
+// the pieces were cut out along. The skin beside it is grown over it instead. of: that colour; boxes: where in the picture (x0 y0 x1 y1, over 255). NULL: nothing to fill
+static const uint8_t * fill_of, (* fill_boxes)[4];
+static int fill_n;
+
+void gfx_load_fill(const uint8_t of[3], const uint8_t (*boxes)[4], int n)
+{
+    fill_of = of, fill_boxes = boxes, fill_n = n;
+    if (of)
+        cover_key = 252;            // (a copy of its own in the cache)
+}
+
+static void fill_place(uint8_t * px, int w, int h, const uint8_t * fill_box)
+{
+    const int x0 = fill_box[0] * w / 255, y0 = fill_box[1] * h / 255, bw = fill_box[2] * w / 255 - x0, bh = fill_box[3] * h / 255 - y0;
+    if (bw < 8 || bh < 8)
+        return;
+    enum { SKIN, SEEN, FLAT, EDGE };
+    uint8_t * m = calloc((size_t)bw, (size_t)bh);
+    int * at = malloc((size_t)bw * bh * sizeof(int));
+    if (!m || !at) {
+        free(m), free(at);
+        return;
+    }
+#define FILL_PX(i) (px + (((size_t)y0 + (i) / bw) * w + x0 + (i) % bw) * 4)
+    // its flat places, each in one piece: the big ones
+    for (int s = 0; s < bw * bh; s++) {
+        if (m[s])
+            continue;
+        int n = 0, done = 0;
+        at[n++] = s, m[s] = SEEN;
+        while (done < n) {
+            const int i = at[done++], x = i % bw, y = i / bw;
+            const uint8_t * p = FILL_PX(i);
+            if (abs(p[0] - fill_of[0]) > 3 || abs(p[1] - fill_of[1]) > 3 || abs(p[2] - fill_of[2]) > 3) {
+                m[i] = SKIN, at[done - 1] = -1;
+                continue;
+            }
+            const int to[4] = {x ? i - 1 : -1, x < bw - 1 ? i + 1 : -1, y ? i - bw : -1, y < bh - 1 ? i + bw : -1};
+            for (int k = 0; k < 4; k++)
+                if (to[k] >= 0 && !m[to[k]])
+                    at[n++] = to[k], m[to[k]] = SEEN;
+        }
+        int flat = 0;
+        for (int k = 0; k < n; k++)
+            flat += at[k] >= 0;
+        for (int k = 0; k < n; k++)
+            if (at[k] >= 0 && flat * 100 > bw * bh)
+                m[at[k]] = FLAT;
+    }
+    // and two pixels more round each: the line it was cut out along
+    for (int round = 0; round < 2; round++) {
+        for (int i = 0; i < bw * bh; i++) {
+            if (m[i] == FLAT)
+                continue;
+            const int x = i % bw, y = i / bw;
+            for (int b = y > 0 ? -1 : 0; b <= (y < bh - 1); b++)
+                for (int a = x > 0 ? -1 : 0; a <= (x < bw - 1); a++)
+                    if (m[i + b * bw + a] == FLAT)
+                        m[i] = EDGE;
+        }
+        for (int i = 0; i < bw * bh; i++)
+            m[i] = m[i] == EDGE ? FLAT : m[i];
+    }
+    // each of their pixels the nearest skin's colour first, from both sides, then evened out
+    float * c = malloc((size_t)bw * bh * 4 * sizeof(float));
+    for (int i = 0; c && i < bw * bh; i++) {
+        const uint8_t * p = FILL_PX(i);
+        for (int k = 0; k < 3; k++)
+            c[i * 4 + k] = p[k];
+        c[i * 4 + 3] = m[i] == FLAT ? 1e6f : 0;         // (how far the colour's come)
+    }
+    for (int pass = 0; c && pass < 2; pass++)
+        for (int q = 0; q < bw * bh; q++) {
+            const int i = pass ? bw * bh - 1 - q : q, x = i % bw, y = i / bw;
+            const int by[2] = {pass ? (x < bw - 1 ? i + 1 : -1) : x ? i - 1 : -1, pass ? (y < bh - 1 ? i + bw : -1) : y ? i - bw : -1};
+            for (int k = 0; k < 2 && c[i * 4 + 3] > 0; k++)
+                if (by[k] >= 0 && c[by[k] * 4 + 3] + 1 < c[i * 4 + 3]) {
+                    memcpy(c + i * 4, c + by[k] * 4, 3 * sizeof(float));
+                    c[i * 4 + 3] = c[by[k] * 4 + 3] + 1;
+                }
+        }
+    for (int round = 0; c && round < 60; round++)
+        for (int q = 0; q < bw * bh; q++) {
+            const int i = round & 1 ? bw * bh - 1 - q : q, x = i % bw, y = i / bw;
+            if (!(c[i * 4 + 3] > 0))
+                continue;
+            const int to[4] = {x ? i - 1 : i, x < bw - 1 ? i + 1 : i, y ? i - bw : i, y < bh - 1 ? i + bw : i};
+            for (int k = 0; k < 3; k++)
+                c[i * 4 + k] = (c[to[0] * 4 + k] + c[to[1] * 4 + k] + c[to[2] * 4 + k] + c[to[3] * 4 + k]) / 4;
+        }
+    for (int i = 0; c && i < bw * bh; i++)
+        if (c[i * 4 + 3] > 0) {
+            uint8_t * p = FILL_PX(i);
+            for (int k = 0; k < 3; k++)
+                p[k] = (uint8_t)(c[i * 4 + k] + 0.5f);
+        }
+#undef FILL_PX
+    free(c), free(m), free(at);
+}
+
+static void fill_skin(uint8_t * px, int w, int h)
+{
+    for (int i = 0; fill_of && i < fill_n; i++)
+        fill_place(px, w, h, fill_boxes[i]);
+}
+
 // the covered places' skin as cloth: a dark grey top, the skin's own light and shade kept
 static void cover_skin(uint8_t * px, int w, int h)
 {
@@ -1742,8 +1849,9 @@ static Tex * texcache_load(const uint8_t * data, size_t len, int flags, bool col
         gfx_load_alpha_mask(&mask, &mdims[0], &mdims[1], &mdims[2], &mdims[3]);
         alpha_mask_take(px, w, h);
     }
-    if (colour && (load_hue || hair_dye || inst_hue || cover_mask || mend_mean)) {
+    if (colour && (load_hue || hair_dye || inst_hue || cover_mask || mend_mean || fill_of)) {
         gfx_mend(px, w, h);
+        fill_skin(px, w, h);
         uint8_t * pm = part_mask(w, h);
         if (load_hue)
             turn_hue(px, w, h, pm, PART_REST, load_hue);
@@ -1850,7 +1958,7 @@ static Tex * tex_load_inner(const char * path, int flags)
 #ifdef __EMSCRIPTEN__
     plat_wait_asset(path);              // the browser: the band's textures come down with their models, on demand
 #endif
-    bool change = load_hue || hair_dye || inst_hue || cover_mask || mend_mean;
+    bool change = load_hue || hair_dye || inst_hue || cover_mask || mend_mean || fill_of;
     tex_from = path;
     Ahead a;
     if (!change && !load_lift && ahead_take(path, &a)) {
@@ -1878,6 +1986,7 @@ static Tex * tex_load_inner(const char * path, int flags)
     alpha_mask_take(px, w, h);
     if (change) {
         gfx_mend(px, w, h);
+        fill_skin(px, w, h);
         uint8_t * mask = part_mask(w, h);
         if (load_hue)
             turn_hue(px, w, h, mask, PART_REST, load_hue);

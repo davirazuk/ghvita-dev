@@ -2,6 +2,19 @@
 
 Every change to the standalone game and to the port workspace is listed here, newest first.
 
+## 2026-12-25 — Everything looked at once more: the camera at a cut, Travis, eyes, the words, several players
+- **The camera at a cut.** A cut's band is posed once before its shot is aimed, and that pass had already asked for the framing: it was worked out about the last shot's aim, and kept. 46 of 274 cuts (three songs) began
+  with whoever they were of up to 300 pixels off their place and slid back for a second or two; every one that put a shot of ours in a World Tour shot's place did. It's framed after it's aimed now (`cine_unframed`):
+  0 of 274; framing that moves over 60 pixels in the second after a cut, 15 -> 4 (people walking). A shot tried from their other side had the first side's framing: its own too.
+- A leap's room over the head is left till its top, not while they land (`disc_leap_up`).
+- **Travis**: his arms and his neck wore stretches of his belly's tattoos. Each corner of him is put in his own picture by where on him it is, as his chest was: a sleeve on each arm, the strip round his neck, collar and
+  shoulders with the chest (`travis_place`); and his skin is grown over the flat colour past its pieces' ends (`gfx_load_fill`), which showed as brown strips and a dotted line. Nothing in his files changes.
+- **Eyes** go no further than the iris stays between the lids, across and up at once too, and not to what's more than 40 degrees off where the head could get to: they were at their furthest most of the time, all white.
+- **The words of World Tour's songs**: 329 of the disc's 25,080 had no note of their very millisecond and were left out ("Hello, I've -ed here for you"; 169 of Do It Again's 265). They go to the nearest note without one
+  within 130 ms (`vocal_track`). Songs that are here already are put right once, from the disc's image if it's here (`song_words`: 1.7 s for 45 of them, in the background; no audio read, nothing made again).
+- **Several players on one screen**: a streak was written over the player's name and a solo's count into its foot; names have a dark ground; the solo's count is in Stage Tour's own letters there; four players' last rail
+  was off the screen's edge (all four a little smaller, as much room at one side as at the other).
+
 ## 2026-12-25 — In six languages; a first start that asks; the settings gone over
 - **Portuguese (Brazil), Spanish, French, German and Italian** (src/lang.c, src/lang_*.inc, tools/lang.py). Every line stays written in English where it's drawn; `font.c` asks for each as it draws it and gets the
   player's language, so there's no list of texts to keep in step by hand and nothing changes for English (one comparison a line). Lines with something put in them ("%d of %d") are recognized by their shape, what's in

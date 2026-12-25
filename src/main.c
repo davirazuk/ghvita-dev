@@ -5903,7 +5903,7 @@ static void disc_songs_go(const char * iso)
 {
     for (int i = 0; i < songs_count(); i++)
         if (!strncmp(songs_get(i)->source, "ghwt:", 5))
-            disc_songs_have(songs_get(i)->source + 5);
+            disc_songs_have(songs_get(i)->source + 5, songs_get(i)->folder);
     disc_songs_start(iso);
 }
 
@@ -12479,6 +12479,10 @@ static void news_screen(void)
         go(S_TITLE);
 #endif
     static const char * const lines[] = {
+        "The camera starts every shot where it should. One cut in six began off its place, and slid there for a second or two.",
+        "Travis has his own sleeves, neck and collar, and nobody's eyes roll up till only the white is left.",
+        "World Tour's songs have their missing words back: 280 of them, most in Do It Again. With the disc's image here, the songs you have are put right by themselves.",
+        "Several players on one screen: names and messages no longer written over each other, and the fourth player's rail isn't off the edge.",
         "The game speaks Portuguese, Spanish, French, German and Italian now, as well as English. It follows your device's language; Options > General has them all.",
         "A first start asks a few questions and sets the game up for you: your language, what you play on, how it looks, how hard, and sound and picture in time. Options > General asks them again.",
         "The options are tidied up: a General page, the modifiers together, and new ones: full screen, smoother edges, which microphone, updates, and reading your songs folder again.",

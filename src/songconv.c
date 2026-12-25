@@ -1448,10 +1448,8 @@ static int range_cmp(const void * a, const void * b)
 }
 
 // vocals.vhv, what vocals.c reads: "N <ms> <len ms> <pitch> <lyric>" and "P <ms> <end ms>"
-static bool write_vocals(const char * folder, Parsed * P, const Tempo * T)
+static bool write_vocals(const char * path, Parsed * P, const Tempo * T)
 {
-    char path[800];
-    snprintf(path, sizeof(path), "%s/vocals.vhv", folder);
     FILE * f = fopen(path, "w");
     if (!f)
         return false;
@@ -1714,6 +1712,65 @@ static void empty_folder(const char * folder)
     closedir(d);
 }
 
+static int sung_lines(const char * path)
+{
+    char line[400];
+    int n = 0;
+    FILE * f = fopen(path, "r");
+    while (f && fgets(line, sizeof(line), f))
+        n += line[0] == 'N';
+    if (f)
+        fclose(f);
+    return f ? n : -1;
+}
+
+static bool same_file(const char * a, const char * b)
+{
+    FILE * x = fopen(a, "rb"), * y = fopen(b, "rb");
+    bool same = x && y;
+    for (int p = 0, q = 0; same && p != EOF;)
+        p = fgetc(x), q = fgetc(y), same = p == q;
+    if (x)
+        fclose(x);
+    if (y)
+        fclose(y);
+    return same;
+}
+
+bool songconv_words(const char * src, const char * folder)
+{
+    char was[800], now[800], err[160];
+    snprintf(was, sizeof(was), "%s/vocals.vhv", folder);
+    snprintf(now, sizeof(now), "%s/vocals.new", folder);
+    const int sung = sung_lines(was);
+    if (sung <= 0)
+        return false;
+    Source S;
+    memset(&S, 0, sizeof(S));
+    snprintf(S.path, sizeof(S.path), "%s", src);
+    Parsed P;
+    memset(&P, 0, sizeof(P));
+    size_t n;
+    uint8_t * raw = open_folder(&S) ? src_read(&S, "notes.mid", &n) : NULL;
+    bool ok = raw && parse_mid(raw, n, &S, &P, err, sizeof(err)) && P.vox.n;
+    free(raw);
+    if (ok) {
+        Tempo T = {0};
+        tempo_build(&T, &P, 0);
+        // (the same notes and other words: only then are they the ones this song has)
+        ok = write_vocals(now, &P, &T) && sung_lines(now) == sung && !same_file(was, now);
+        if (ok) {
+            remove(was);
+            ok = rename(now, was) == 0;
+        } else
+            remove(now);
+        free(T.p);
+    }
+    parsed_free(&P);
+    src_free(&S);
+    return ok;
+}
+
 bool songconv_install(const char * src_path, const char * dest_root, const ConvOptions * opt, char * out,
                       size_t out_size, char * err, size_t err_size)
 {
@@ -1923,8 +1980,9 @@ bool songconv_install(const char * src_path, const char * dest_root, const ConvO
         char path[800];
         snprintf(path, sizeof(path), "%s/notes.vhc", folder);
         ok = write_vhc(path, &P, &T, notes, counts, audio_len);
+        snprintf(path, sizeof(path), "%s/vocals.vhv", folder);
         if (ok && P.vox.n)
-            ok = write_vocals(folder, &P, &T);
+            ok = write_vocals(path, &P, &T);
         if (!ok)
             snprintf(err, err_size, "couldn't write the chart (card full?)");
     }

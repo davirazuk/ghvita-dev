@@ -4583,6 +4583,7 @@ static int feet_up(DiscDrum * dd, int i, float * up, int max)
     return n;
 }
 
+#define LEAP_TOP 0.6f                   // seconds into a leap (disc_leap_open) its highest is
 // Star Power's leap, and a chorus's: World Tour's own jumps, cut from the songs' moments to the jump itself - the crouch, up, and
 // landed. The first (which 0) is the three of them jumping together, all from one capture, so they go up as one; the others
 // each one's own. (It was a bar of the groove squeezed into 0.86 s and lifted: their heads whipped from side to side, 70
@@ -4596,7 +4597,7 @@ DiscDrum * disc_leap_open(const char * rocker, int role, int which)
     DiscMoment * all = malloc(sizeof(DiscMoment) * MOVES);
     int n = all ? disc_moments(role, all, MOVES) : 0;
     DiscDrum * dd = NULL;
-    const float before = 0.6f, after = 1.25f;       // (seconds of it either side of its highest)
+    const float before = LEAP_TOP, after = 1.25f;   // (seconds of it either side of its highest)
     for (int i = 0; i < n && !dd; i++) {
         if (strcmp(all[i].name, nm[role][which]) || all[i].len_ms < 2500)
             continue;
@@ -4625,9 +4626,10 @@ DiscDrum * disc_leap_open(const char * rocker, int role, int which)
             was.from = ns && top >= (int)(before * 30) ? up[top - (int)(before * 30)] : 0;
             made_put(mk, &was, sizeof(was));
         }
-        const float at = top / 30.0f, len = clip_frames(&dd->c[0]) / 60.0f;
+        const float at = top / 30.0f;
 #ifndef __vita__
         if (getenv("GHV_LEAPLOG")) {
+            const float len = clip_frames(&dd->c[0]) / 60.0f;
             const int ns = feet_up(dd, 0, up, SAMPLES), s0 = top - (int)(before * 30), s1 = top + (int)(after * 30);
             fprintf(stderr, "leap %s %s %08x: %.2f m at %.2f of %.2f s, from %.2f to %.2f:", rocker, nm[role][which], (unsigned)all[i].key, up[top], at, len, s0 >= 0 ? up[s0] : -1,
                     s1 < ns ? up[s1] : -1);
@@ -4664,6 +4666,11 @@ void disc_leap_go(DiscDrum * dd, double t)
 {
     if (dd)
         dd->at[0] = t, dd->in[0] = dd->out[0] = 0, dd->keep[0] = false;
+}
+
+bool disc_leap_up(const DiscDrum * dd, double t)
+{
+    return dd && dd->n && dd->len[0] >= 0 && t > dd->at[0] - 0.75 && t < dd->at[0] + LEAP_TOP + 0.2;
 }
 
 // when a member's moment is on (a World Tour song's own script has its places in it). False: there's no such one
