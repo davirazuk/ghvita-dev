@@ -34,6 +34,7 @@ void cards_lite(int step);      // the device is behind its time (game.c's steps
 const CardHold * cards_move(int r, const CardSong * s);     // r: 0 the drummer .. 3 the bassist
 
 // r's model as d has it (its pose, its light; not its camera) drawn into the card's picture, if that's due
+// (d->fresh: they're doing something else as of this cut: at once)
 void cards_draw(int r, Band3D * m, const Band3DDraw * d, double t);
 // and the card stood on the stage: its foot at x, y, a metre of it ppm; light: what falls on it; near: the one the camera's on
 void cards_put(int r, const CardHold * h, float x, float y, float ppm, const float light[3], const float glow[3], float glow_k);

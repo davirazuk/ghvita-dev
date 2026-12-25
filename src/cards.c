@@ -47,7 +47,7 @@ bool cards_can(void)
 #else
             int x, y, w, h, fw, fh;
             plat_view(&x, &y, &w, &h, &fw, &fh);
-            const int k = fh > 800 ? 1024 : 512;
+            const int k = fh > 1200 ? 1536 : fh > 800 ? 1024 : 512;       // (the camera goes in on them)
 #endif
             if (!(card[r].pic = gfx_target_new_clear(r ? k : 2 * k, k))) {
                 plat_log("cards: no pictures that stay clear on this device: the drawn band as before");
@@ -83,7 +83,7 @@ void cards_draw(int r, Band3D * m, const Band3DDraw * d, double t)
         return;
     // (a thirtieth of a second each, a member on from the next so two of them never come in one frame at 60)
     const double since = t - card[r].t;
-    if (card[r].there && since >= 0 && since < 1.0 / (lite >= 3 ? 12 : lite >= 1 ? 20 : 30) - 0.004)
+    if (card[r].there && !d->fresh && since >= 0 && since < 1.0 / (lite >= 3 ? 12 : lite >= 1 ? 20 : 30) - 0.004)
         return;
     if (!gfx_target_begin(card[r].pic))
         return;

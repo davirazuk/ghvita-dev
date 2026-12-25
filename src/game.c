@@ -406,6 +406,7 @@ static struct {
     int big_n;                          // how many of the song's big moments there have been (they take turns)
     float cam_x, cam_y, cam_z;          // the camera's drift
     float cam_tx, cam_ty, cam_tz;       // where it's gliding, before the drift
+    float par_x, par_z;                 // Cardboard: the lens gone to one side by that much, and in: whoever's near goes past what's behind them, and grows faster (card_camera)
     int focus;                          // the member it's closing in on (-1: the whole stage)
     float key_col[3];                   // the lights' colour at full strength
     Tex * art;                          // the song's cover, for the stage's screens
@@ -1182,13 +1183,14 @@ static void pics_close(Venue3D * v, const float * const mkp[4], const float fron
 {
     static const float across[4] = {756, 214, 752, 208}, metre[4] = {120, 164, 160, 160}, foot[4] = {430, 474, 474, 474};
     static const float turns[7] = {0.22f, -0.22f, 0.5f, -0.5f, 0, 0.8f, -0.8f};
-    const float fov = 52, F = SCREEN_W * 0.5f / tanf(fov * 0.5f * 3.14159265f / 180);
     pic_closes = 0;
     for (int r = 0; r < 4; r++) {
-        const float d = F / metre[r], up = 1.45f;
-        for (int k = 0; k < 7; k++) {
+        // (through a normal lens six metres off; where something's in the way there - a rail, a curtain, the first row's roof - from nearer through a wide one, or from far through a long one)
+        for (int k = 0; k < 21; k++) {
+            static const float lens[3] = {52, 74, 38};
+            const float fov = lens[k / 7], F = SCREEN_W * 0.5f / tanf(fov * 0.5f * 3.14159265f / 180), d = F / metre[r], up = 1.45f;
             // (from the side they're not on in the picture first: their guitar's toward the lens then)
-            const float a = across[r] > 480 ? -turns[k] : turns[k], cs = cosf(a), sn = sinf(a);
+            const float a = across[r] > 480 ? -turns[k % 7] : turns[k % 7], cs = cosf(a), sn = sinf(a);
             const float dir[3] = {front[0] * cs - front[2] * sn, 0, front[0] * sn + front[2] * cs};
             DiscCam c = {.hfov = fov};
             for (int i = 0; i < 3; i++)
@@ -1729,6 +1731,18 @@ static bool shot_fits(const float (*mk)[3])
     return true;
 }
 
+// where a card is with the lens gone from where the picture was taken (G.par_x, par_z): the nearer it stands the further it goes past the stage behind it, as in a theatre of paper
+static float card_ref;                  // (how big a metre is on whoever's nearest)
+static void card_near(int r, float m[3])
+{
+    (void)r;
+    if (!cfg.band_pictures || card_ref < 1)
+        return;
+    const float near = fminf(1.2f, m[2] / card_ref), k = 1 + G.par_z * near;
+    m[0] = SCREEN_W / 2 + (m[0] - SCREEN_W / 2) * k + G.par_x * near;
+    m[1] = 250 + (m[1] - 250) * k, m[2] *= k;
+}
+
 static void member_spot(int r, float m[3])
 {
     if (!G.marks) {
@@ -1741,8 +1755,10 @@ static void member_spot(int r, float m[3])
     m[0] = G.marks[r][0];
     m[1] = G.marks[r][1];
     m[2] = G.marks[r][2];
-    if (G.shot >= CLOSE)
+    if (G.shot >= CLOSE) {
+        card_near(r, m);
         return;                         // (a close one: just where the lens has them)
+    }
     if (r == 1) {
         // the singer stands forward of the kit, clear of the far end of the board
         m[0] = fminf(G.marks[0][0] - G.marks[0][2] * 1.35f, 322);
@@ -1782,6 +1798,7 @@ static void member_spot(int r, float m[3])
         member_spot(1, v);
         m[0] = fminf(m[0], v[0] - (v[2] + m[2]) * 0.42f);
     }
+    card_near(r, m);
 #ifndef __vita__
     static int spotlog = -1;
     if (spotlog < 0)
@@ -2345,6 +2362,7 @@ static void cut_watch(void)
 }
 
 static bool jumbo_on;                   // the big screen's own picture's being drawn (draw_jumbotron)
+static int cine_busiest(void);
 static void band_first(double beat, bool solo);
 static void shot_watch(double beat);
 
@@ -5397,9 +5415,100 @@ static const float * test_eye(void)
 // the shot's camera, its lens pulled back along its own line of sight out of whoever it's on (G.cam_push, worked out
 // where they're drawn - lens_clear): the same framing at them (pixels a metre there kept), the lens just further off.
 // A new shot starts from none
+// ---- Cardboard's cameras. It had eight photographs of the stage and crept in on each by a twentieth, whoever it was of standing there from head to foot ("also carboard cameras" - the user).
+// Now each cut is a move over one of them: in on a face, up from the hands on a guitar to who's playing it, across the front of the stage or along the whole of it, back from the drummer to all
+// of them; and the cards, nearer the lens than what's painted behind them, go past it as it moves. From the song's beat alone, so it's the same every time
+static struct { int turn, on; } card_cam = {0, -1};      // (on: whom it's in on, in a picture of the whole stage)
+static int card_on = -1;
+static int card_per = 8;                // how many beats a shot of its is
+
+static int card_beats(double beat)
+{
+    const double bps = G.t > 0 ? (chart_quarters(G.chart, G.t + 0.5) - chart_quarters(G.chart, G.t)) * 2 : 2;
+    static int per = 8;
+    int best = per;
+    (void)beat;
+    for (int k = 4; k <= 16; k *= 2)
+        if (bps > 0.1 && fabs(log(k / bps / 3.0)) < fabs(log(best / bps / 3.0)) - 0.15)
+            best = k;                   // (not back and forth between two of them)
+    return per = best;
+}
+
+static void card_camera(double beat, bool solo, float * zoom, float * ax, float * ay)
+{
+    const float u = clamp01((float)((beat - G.shot_t) / card_per)), e = u * u * (3 - 2 * u), slow = 1 - (1 - u) * (1 - u);
+    card_ref = 1;
+    G.par_x = G.par_z = 0;
+    for (int r = 0; r < 4; r++)
+        if (G.band[r])
+            card_ref = fmaxf(card_ref, G.marks[r][2]);
+    // a place in the picture (fx, fy) at a place on the screen (sx, sy), this close
+    float fx = SCREEN_W / 2, fy = SCREEN_H / 2, sx = fx, sy = fy, z = 1.05f;
+    if (G.shot >= CLOSE && G.focus >= 0) {
+        const int r = G.focus;
+        float m[3];
+        member_spot(r, m);
+        const bool left = m[0] < SCREEN_W / 2;
+        const float at = left ? 205 : 758, way = left ? 1 : -1;
+        // (whole; the face; the hands, then the face; low, and round them)
+        int move = card_cam.turn % 4;
+        if (solo)
+            move = card_cam.turn & 1 ? 2 : 1;
+        if (move == 2 && r == 1)
+            move = 1;                   // (a singer's hands have a microphone in them)
+        fx = m[0], sx = m[0];
+        if (r == 0) {
+            // (his kit's round him: never so near that it's off the picture)
+            z = move == 1 ? 1.24f + 0.10f * slow : 1.05f + 0.10f * e, fy = m[1] - 1.05f * m[2], sy = fy - (z - 1) * 70;
+            G.par_x = way * (move == 3 ? 46 : 26) * (0.5f - u);
+        } else if (move == 0) {
+            z = 1.03f + 0.07f * e, fy = m[1] - 1.0f * m[2], sy = fy;
+            G.par_x = way * 58 * (0.5f - u);
+        } else if (move == 1) {
+            z = 1.50f + 0.14f * slow, fy = m[1] - 1.60f * m[2], sx = at, sy = 150;
+            G.par_x = way * 24 * (0.5f - u);
+        } else if (move == 2) {
+            const float up = clamp01((u - 0.30f) / 0.55f), k = up * up * (3 - 2 * up);
+            z = 1.72f - 0.20f * k, fy = m[1] - (1.08f + 0.50f * k) * m[2], sx = at + way * 26 * (1 - k), sy = 205 - 50 * k;
+        } else {
+            z = 1.22f + 0.05f * e, fy = m[1] - 1.25f * m[2], sx = at, sy = 190;
+            G.par_x = -way * 70 * (0.5f - u), G.par_z = 0.05f * slow;
+        }
+    } else if (card_cam.on >= 0 && G.marks) {
+        const int r = card_cam.on;
+        float m[3];
+        member_spot(r, m);
+        const bool left = m[0] < SCREEN_W / 2;
+        const float at = r == 0 ? 480 : left ? 215 : 745, way = left ? 1 : -1, big = fmaxf(1.25f, (r ? 205 : 150) / fmaxf(m[2], 20)), up = card_cam.turn & 1 ? e : 0.5f;
+        z = fminf(2.5f, big) * (0.96f + 0.09f * slow), fx = m[0], fy = m[1] - (1.15f + 0.45f * up) * m[2], sx = at, sy = r ? 165 : 140;
+        G.par_x = way * 22 * (0.5f - u);
+    } else {
+        // the stage: in on it; along it from one side to the other; back from its middle to all of it; across, near
+        const int move = card_cam.turn % 4;
+        const float way = card_cam.turn / 4 & 1 ? -1 : 1;
+        if (move == 0)
+            z = 1.04f + 0.13f * e, fy = 250, sy = 244, G.par_z = 0.07f * e;
+        else if (move == 1)
+            z = 1.34f, fx = 480 + way * 118 * (1 - 2 * e), fy = 236, sy = 226, G.par_x = -way * 34 * (0.5f - u);
+        else if (move == 2)
+            z = 1.42f - 0.36f * slow, fy = 232 + 24 * slow, sy = 214 + 40 * slow, G.par_z = 0.09f * (1 - slow);
+        else
+            z = 1.12f, G.par_x = way * 84 * (0.5f - e);
+    }
+    // (the picture's edges never in it)
+    z *= 1 + 0.008f * G.band_loud;
+    const float rx = SCREEN_W / 2 * (z - 1) + pic_ox * z - pic_ox - 14, ry = SCREEN_H / 2 * (z - 1) - 7;
+    float x = sx - SCREEN_W / 2 - (fx - SCREEN_W / 2) * z, y = sy - SCREEN_H / 2 - (fy - SCREEN_H / 2) * z;
+    x += 0.30f * G.par_x;               // (what's painted behind them goes a little too)
+    *ax = rx < 0 ? 0 : x > rx ? rx : x < -rx ? -rx : x, *ay = ry < 0 ? 0 : y > ry ? ry : y < -ry ? -ry : y;
+    *zoom = z;
+}
+
 // (which shot it is, and which time it's on)
 static double cine_key(void)
 {
+    if (cfg.band_pictures && !G.venue3d)
+        return G.shot * 1e7 + card_cam.turn * 10.0;         // (Cardboard: whichever of its pictures, and which time over it)
     return G.cine_shot * 1e7 + G.cine_who * 1e6 + (G.cine_real + 1) * 1e4 + G.cine_t0 + (G.wtv_ok ? G.wtv.note * 1e-3 : 0);
 }
 
@@ -7902,14 +8011,25 @@ static void draw_stage(void)
         if (carded && G.t >= G.intro_end && G.t <= G.last_note_end && !(G.sp_active && beat - G.shot_t < 8 && G.shot == 3)) {
             // the band on cards: from the whole stage to one of them close and back, every two bars; whoever has a solo while they have it, the singer only while
             // there's something to sing
+            // (a bar, two or four: whichever's nearest to three seconds of it)
             static const signed char plan[16] = {0, CLOSE + 2, 1, CLOSE + 1, CLOSE + 3, 2, CLOSE, CLOSE + 2, 3, CLOSE + 1, 0, CLOSE + 3, CLOSE + 2, 2, CLOSE, 1};
-            const int turn = ((int)floor(beat / 8) % 16 + 16) % 16;
+            card_per = card_beats(beat);
+            const int turn = ((int)floor(beat / card_per) % 16 + 16) % 16;
             if (!force || solo)
                 want = solo && turn % 4 != 3 ? CLOSE + me : plan[turn];
+            // (every other one of the close ones is of whoever has most to do just now)
+            if (!solo && want >= CLOSE && (turn & 1)) {
+                const int busy = cine_busiest();
+                want = busy >= 0 ? CLOSE + busy : want;
+            }
             if (want == CLOSE + 1 && !vox_busy(G.t, G.t + 4))
                 want = CLOSE + (turn & 1 ? 2 : 3);
-            if (want >= CLOSE && (!(pic_closes >> (want - CLOSE) & 1) || !G.band[want - CLOSE]))
+            card_on = -1;
+            if (want >= CLOSE && (!(pic_closes >> (want - CLOSE) & 1) || !G.band[want - CLOSE])) {
+                // (no room for a lens in front of them here: in on them in one of the whole stage)
+                card_on = G.band[want - CLOSE] ? want - CLOSE : -1;
                 want = turn / 2 % G.shots;
+            }
         }
         G.shot_sp = G.sp_active;
         if (want >= G.shots && want < CLOSE)
@@ -7918,7 +8038,9 @@ static void draw_stage(void)
         if (getenv("GHV_CARDSHOT"))     // tests: this one, held (10 on: close on 0 the drummer .. 3)
             want = atoi(getenv("GHV_CARDSHOT")), force = true;
 #endif
-        if (want != G.shot && (force || beat - G.shot_t >= 8)) {
+        const bool again = carded && !force && want == G.shot && beat - G.shot_t >= card_per * 2;     // (the same picture, another way over it)
+        if ((want != G.shot && (force || beat - G.shot_t >= (carded ? card_per - 0.5 : 8))) || again || (carded && card_on != card_cam.on && beat - G.shot_t >= card_per - 0.5)) {
+            card_cam.turn++, card_cam.on = card_on;
             G.shot = want;
             G.shot_t = beat;
             G.venue = want >= CLOSE ? pic_close[want - CLOSE] : G.shot_tex[want];
@@ -7940,10 +8062,12 @@ static void draw_stage(void)
     else if (!G.sp_active && G.t > 0 && (slot & 1))
         G.focus = turns[(slot / 2) & 3];
     if (carded)
-        G.focus = G.shot >= CLOSE ? G.shot - CLOSE : -1;
+        G.focus = G.shot >= CLOSE ? G.shot - CLOSE : card_cam.on;
     if (G.focus >= 0 && !G.band[G.focus])
         G.focus = -1;
     cine_direct(beat, solo);
+    if (carded && G.t >= G.intro_end)
+        pic.next = G.t + fmax(0, card_per - fmod(beat, card_per)) / fmax(0.1, (chart_quarters(G.chart, G.t + 0.5) - chart_quarters(G.chart, G.t)) * 2);
     cut_watch();
     if (pic.t == G.t)
         band_first(beat, solo);
@@ -8054,13 +8178,18 @@ static void draw_stage(void)
         }
 #endif
     }
-    if (G.shots > 1 && G.t >= G.intro_end) {
+    if (carded && !intro)
+        card_camera(beat, solo, &zoom, &aim_x, &aim_y);
+    else if (G.shots > 1 && G.t >= G.intro_end) {
+        G.par_x = G.par_z = 0;
         // the slow push in on whatever shot it is (8 bars to its closest)
         float in = (float)((beat - G.shot_t) / 32);
         zoom *= 1 + 0.045f * (in < 0 ? 0 : in > 1 ? 1 : in);
     }
     // pulling back from the count-in is slower: the stage is revealed rather than cut to
     float glide = 1 - expf((float)-dt * (G.t < G.intro_end + 2.5 ? 0.9f : 1.4f));
+    if (carded && !intro)
+        glide = 1;                      // (its moves are worked out whole)
     if (G.cam_snap) {
         glide = 1;
         G.cam_snap = false;
@@ -10623,6 +10752,10 @@ static void draw_band(double beat)
                 continue;
             }
             if (!cine && cfg.band_pictures && cards_can()) {
+                if (bp->anew_due) {
+                    d3.fresh = pic.t == G.t ? 1 : 2, d3.ease = false, bp->ease_until = bp->wrap_until = 0;
+                    bp->anew_due = false, bp->anew_t = bp->fresh_t = G.t;
+                }
                 live_note(r, m3, &d3, cine);
                 card_member(r, m3, &d3, m, beat * speed, playing, on_beat);
                 continue;
