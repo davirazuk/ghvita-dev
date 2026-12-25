@@ -2,6 +2,29 @@
 
 Every change to the standalone game and to the port workspace is listed here, newest first.
 
+## 2026-12-25 — Changes at the cut; a crowd that moves as people did; each venue's own Star Power; cameras; the disc's songs once
+- **Nobody melts into their next move.** Everything a singer, a guitarist or a bassist changed to - the harder performance of a chorus and back, another place in it for the words, waiting and coming in
+  again, a moment of theirs - was one body mixed into another over a second in the middle of the picture, eleven times in two and a half minutes of a singer ("the singer just teleports to the next
+  animation"). Now it's done as the picture cuts, or while they're out of it: `cuts_for_them` asks World Tour's director (`wtcam_want`) for a cut wherever the song has a change in it (known as it loads:
+  `hard_make`, the plans, the silences), `show_tick`, `rest_tick` and `perf_cuts` wait for it, and `band_first` poses whoever's changed before the camera's aimed. Over five songs: none in plain view.
+  Where nothing ever cuts (one camera on the whole stage) they're mixed as before, where the two are most alike.
+- **The crowd's moves are captures** (crowd_takes.inc): stretches of what World Tour's singers and guitarists did that go round by themselves on the beat (off the player's own copy, read as a song loads:
+  `disc_move_at`), as stances anybody can do: a fist up every other beat, three claps, four headbangs, two hops, seven grooves, four ways of standing about; one's legs under another's arms, a little more or
+  less of it each. They were sines: everybody's hands on top of their heads.
+- **Each venue has a Star Power of its own** (starshow.inc): the ballpark rings of colour, the bayou every firefly there is, the castle arrows on fire and its pyre roaring, the Bone Church what comes out of its
+  ring, the fair its wheel's spokes in lights and popcorn, the frat house sticks that glow, the goth club petals, Hong Kong a dragon of lanterns and firecrackers, the lab its coil, Amoeba records, the airbase
+  searchlights, tracers and three planes, Times Square ticker tape, Ozzfest its front on fire, the House of Blues in blue, the tiki bar a volcano's, the studios the music in bars of light, Tool's a figure
+  turning within itself. Star Power begins on a wide shot.
+- **Cameras.** Each close shot is looked at as it's cut to, with everybody where they are (`shot_worth`: the head and the hands in the clear of the edges, the highway and the score; whether they look our way), and
+  where it's poor every other way of filming them is tried (`shot_doctor`); one that goes bad while it's on is changed too. Over five songs one close shot in six was poor (0.26 of 1 on average) and isn't now
+  (0.96). No close-up for a thirtieth of a second. Room for a head at the top of a jump. Three more of the drummer, with him in the middle.
+- **Cardboard's cameras** (`card_camera`): it crept in on eight photographs. Every cut's a move now - in on a face, up from the hands to who's playing, along the stage, back from the drummer to all of them - and
+  the cards go past what's painted behind them. Close shots in venues that had none (the House of Blues), from nearer or through a longer lens. Its band changes what it does at its cuts too.
+- **The disc's songs are imported once.** The bake had a list of one imported song and half of another in it since b0d762e: every update wrote it over the device's own, and all 87 were made again from the first,
+  behind the menus, for hours. Those two are never unpacked now and are out of the bake; the songs in the library count as made, a whole image is remembered (disc/songs_whole.txt); a song that comes in no longer
+  sends the list to its top; one of them in two folders shows once.
+- Tests: GHV_NOCUTS, GHV_NODOCTOR, GHV_SINGLOG (changes, cuts, what each shot's worth), GHV_MOVEDUMP, GHV_STANCEDUMP.
+
 ## 2026-12-24 — What lives in a venue's air; a crowd with faces and clothes to its last row
 - **src/ambient.c (new)**: each venue has something of its own going on all song long, worked out from the clock (nothing kept, a pause stops it), in the stage's own depth. Hong Kong: paper lanterns along the
   boats, rocking with them, their light on the people and long in the water, more let go over the city, beams off its roofs. The fairground, whose rides stood in the dark: bulbs over the crowd from the barn to the

@@ -3532,6 +3532,7 @@ songs in one session, menus between them, on the build with worker threads (buil
       the browser's setting): looked at, 240 fps on the PC in four venues, 60 in the browser, NOT YET through smoke, ports, ASan and the emulated Vita, and NOT RELEASED. Do those, release it, tick C and S;
       then V, then T. For V nothing's been measured yet: a slow disk can be had with strace -f -e inject=openat,read:delay_enter=N; the Vita's own log.txt is on its card (data/ghvita).
 - [ ] W. THEIR NEXT FIVE (2026-12-25, just after midnight, to be done BEFORE V and T: "add something to the list before the shit"):
+      (W1-W5 DONE 2026-12-25, see CHANGES.md of that day; released: see below.)
       W1. "the animation transitions are fucked. Like the singer just teleports to the next animation and shit" (they've been playing v1243 to v1251). FIRST.
       W2. "fix the crowd cause ther animations are weird as hell too".
       W3. "ALSO per song star power shi like look at tesla coil / not per song per vvenue sorry i misspoke": each VENUE its own Star Power show, as World Tour's lab has its Tesla coil. Look at what the
@@ -3543,7 +3544,7 @@ songs in one session, menus between them, on the build with worker threads (buil
       everything is done, start very much like optimizing work, like optimize everything ... make it faster for slow storage drives like the SD card, like faster menus, faster gameplay loading ... without
       doing any visible changes. ... only after everything is done, and then put it all on the SD." So: every open item here first; then V; then T.
 - [ ] X. "Oh, and after you finish the list, before going on to optimizing, there's a last thing. Please double check every animation, every rocker, everything, and then move on with the
-      optimizing and then the SD." (2026-12-25, morning.) So the order is: W, Y, the rest of the list, all released; then X; then V; then Z; then T. X means every rocker (all of them, both sexes, custom ones
+      optimizing and then the SD." (2026-12-25, morning.) So the order is: W, Y, the rest of the list, all released; then X; then V; then Z; then AA; then T. X means every rocker (all of them, both sexes, custom ones
       too) through every animation there is: each performance (first, harder, calm), every moment, the leaps, the endings, the drummer's grooves, strokes and waiting, both hands on each instrument,
       the crowd's moves; watched from many frames, and measured (hands off the neck, limbs through bodies, feet through floors, bones that snap); what's wrong is fixed and released before V.
 - [ ] Y. "And in the way, don't forget to fix every known issue and every issue you find along the way. And please fix the permanent song importing thing." (2026-12-25, ~01:20)
@@ -3556,6 +3557,8 @@ songs in one session, menus between them, on the build with worker threads (buil
       add a first boot configuration shit. But like, do this like for last, like one of the last things you do." So after X and V, before T (the card gets it all).
 - [ ] V. The optimizing (after every other item is done AND released, and X): nothing visible may change. Slow storage first (a Vita's SD card, SD2Vita): the start, the menus, the song list's covers, a song's
       loading; then the frame itself on every device. Measure before and after, on the emulated Vita with a slowed disk and on the PC with one made slow.
+- [ ] AA. "And the last thing after optimization, before putting on the Vita's SD, just think for a second, did I forget anything? And if the answer is no, you're free to ship." (2026-12-25, ~01:50) After V
+      and Z: go back through every one of their messages (this file, and the session's summary) and check each is really done and released. What isn't: do it. Then ship, then T.
 - [ ] T. "after all and the fixes for everybroken stuff i said put it all on the sd" (~21:55): when N, O, P, Q, R, S and M are released: the Vita's card, if it's in the PC (the kit's card.sh BUILD).
 - [x] U. "oh and phone mode too needs work" (~22:05): the game on a phone: upright (its pad under the picture) and on its side (buttons over it), menus, the HUD there, speed. Look at pictures of each with
       the kit's eslook.sh first (GHV_TOUCH, GHV_VPADS, GHV_PHONECAM).

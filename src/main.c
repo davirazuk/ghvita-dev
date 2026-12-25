@@ -12174,6 +12174,12 @@ static void news_screen(void)
         go(S_TITLE);
 #endif
     static const char * const lines[] = {
+        "Every venue has its own Star Power: arrows on fire over the castle, ghosts out of the Bone Church, a dragon of lanterns in Hong Kong, records flying at Amoeba, the coil going off in the lab, and more.",
+        "Nobody melts from one move into the next any more. The singer, the guitarist and the bassist change what they do as the picture cuts.",
+        "The crowd moves like people: punches, claps over the head, headbangs and hops taken from real performances (on a PC).",
+        "The cameras are better: no more heads out of the picture or somebody hidden behind the highway, and the drummer's shots show his drums.",
+        "Cardboard has real camera work: in on faces and hands, along the stage, and the figures go past the background like a paper theatre.",
+        "World Tour songs off your disc are imported once and stay imported. Every update used to start all of them again.",
         "The whole crowd has faces and real clothes now, right to the back rows. They were blank from the third row on.",
         "The venues live: lanterns on Hong Kong's boats and more let go over the city, a fairground with its lights on, balls and balloons over the ballpark, gulls, bats, steam, embers and dust in the light.",
         "A phone held upright has screens of its own: the pause, results, songs, Get Ready, practice, the Tour and singing are laid out for it, big and in reach of a thumb. Buttons you play on are glass.",
