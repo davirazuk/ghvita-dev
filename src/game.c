@@ -8573,6 +8573,7 @@ static void freeze_write(const char * who, double from, double secs, const char 
     FILE * f = fopen(p, "a");
     if (!f)
         return;
+    fseek(f, 0, SEEK_END);
     if (ftell(f) > 200000) {            // (an old one: begun again)
         fclose(f);
         if (!(f = fopen(p, "w")))

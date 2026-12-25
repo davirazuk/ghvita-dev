@@ -105,6 +105,7 @@ void gfx_menu_over(float a);            // and laid over this one, a of it
 bool gfx_keep(void);                    // the screen as drawn so far, kept (a PC), and put back in a later frame
 bool gfx_show_kept(void);
 bool gfx_small(int lines);              // a phone's or a browser's stage from here on this many lines high, in a picture of its own
+void gfx_apart(bool on);                // a browser's menus: each frame drawn apart, shown when it's whole
 void gfx_small_done(void);              // laid over the screen; what follows at the screen's own size
 
 // Graphics' 75% or 50%: what's drawn so far stretched over the window, and the rest of the frame at the window's own size (from_kept: gfx_keep's picture

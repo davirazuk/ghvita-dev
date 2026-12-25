@@ -13994,6 +13994,9 @@ int main(void)
                 gfx_clock(1);
             }
 #endif
+#ifdef __EMSCRIPTEN__
+            gfx_apart(screen != S_PLAY && screen != S_PAUSE && screen != S_RESUME);
+#endif
 #ifndef __vita__
             if (!models_test())             // (tests: GHV_MODELS)
 #endif

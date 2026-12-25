@@ -9,7 +9,10 @@
 // Two packs (tools/disc_bake.py): disc_bake.bin, the same every build, and disc_bake2.bin, what was added or changed
 // since (so an update doesn't ship the whole bake again). A name in both is the second's.
 //
-// The Vita links with --wrap=fopen, so every fopen in the game (stb_image's, opusfile's) comes here first. Tests on a
+// A phone does as the Vita does (2026-12-24): it had the package, the art unpacked out of it and the bake unpacked out of that, the last one 750 MB
+// written on its first start and gone through again after every update.
+//
+// The Vita and Android link with --wrap=fopen, so every fopen in the game (stb_image's, opusfile's) comes here first. Tests on a
 // PC: GHV_BAKEFS=1 in a build linked the same way (see CMakeLists.txt, GHV_BAKEFS_TEST).
 #define _GNU_SOURCE             // (fopencookie, for the PC test build)
 #include "bakefs.h"
@@ -22,6 +25,9 @@
 #include <pthread.h>
 #include <dirent.h>
 #include <errno.h>
+#ifdef __EMSCRIPTEN__
+#include <emscripten.h>
+#endif
 #ifdef __vita__
 #include <psp2/io/fcntl.h>
 #else
@@ -30,7 +36,7 @@
 #include <unistd.h>
 #endif
 #endif
-#if defined(__vita__) || defined(GHV_BAKEFS_TEST)
+#if defined(__vita__) || defined(__ANDROID__) || defined(GHV_BAKEFS_TEST)
 #define BAKEFS_ON 1
 #endif
 
@@ -395,8 +401,70 @@ static int pack_read(int pack, void * to, int n, long at)
 typedef struct {
     int pack;                   // the bake it's in (a stored file)
     uint8_t * mem;              // the inflated bytes (a zlib one)
+    int kept;                   // (whose they are: the kept ones' this one, from 1; 0 its own)
     long base, size, pos;
 } Stream;
+
+// The small ones kept a while once inflated, for whoever opens them next. A song's loading opened the list of the songs' moments twelve times, the list of
+// their clips eleven, a rocker's rig nine: each a read of the card and the whole of it inflated again
+enum { KEEP_ONE = 160 << 10, KEEP_ALL = 640 << 10, KEEP_N = 24 };
+static struct { const BakeEntry * e; uint8_t * mem; int users; unsigned last; } kept[KEEP_N];
+static unsigned kept_n;
+static long kept_bytes;
+static pthread_mutex_t kept_lock = PTHREAD_MUTEX_INITIALIZER;
+
+static uint8_t * keep_find(const BakeEntry * e, int * at)
+{
+    uint8_t * mem = NULL;
+    pthread_mutex_lock(&kept_lock);
+    for (int i = 0; i < KEEP_N && !mem; i++)
+        if (kept[i].mem && kept[i].e == e)
+            mem = kept[i].mem, kept[i].users++, kept[i].last = ++kept_n, *at = i + 1;
+    pthread_mutex_unlock(&kept_lock);
+    return mem;
+}
+
+// (which one it is there, 0: no room, or somebody was quicker: the stream's own then)
+static int keep_put(const BakeEntry * e, uint8_t * mem)
+{
+    int at = 0;
+    if (e->size > KEEP_ONE)
+        return 0;
+    pthread_mutex_lock(&kept_lock);
+    for (;;) {
+        int free_at = 0, old = 0;
+        bool there = false;
+        for (int i = 0; i < KEEP_N; i++) {
+            there |= kept[i].mem && kept[i].e == e;
+            if (!kept[i].mem)
+                free_at = i + 1;
+            else if (!kept[i].users && (!old || kept[i].last < kept[old - 1].last))
+                old = i + 1;
+        }
+        if (there)
+            break;
+        if (free_at && kept_bytes + (long)e->size <= KEEP_ALL) {
+            at = free_at;
+            kept[at - 1].e = e, kept[at - 1].mem = mem, kept[at - 1].users = 1, kept[at - 1].last = ++kept_n;
+            kept_bytes += e->size;
+            break;
+        }
+        if (!old)
+            break;
+        kept_bytes -= kept[old - 1].e->size;
+        free(kept[old - 1].mem);
+        kept[old - 1].mem = NULL, kept[old - 1].e = NULL;
+    }
+    pthread_mutex_unlock(&kept_lock);
+    return at;
+}
+
+static void keep_drop(int at)
+{
+    pthread_mutex_lock(&kept_lock);
+    kept[at - 1].users--;
+    pthread_mutex_unlock(&kept_lock);
+}
 
 static int s_read(void * c, char * buf, int n)
 {
@@ -429,7 +497,10 @@ static long s_seek_to(Stream * s, long off, int whence)
 static int s_close(void * c)
 {
     Stream * s = c;
-    free(s->mem);
+    if (s->kept)
+        keep_drop(s->kept);
+    else
+        free(s->mem);
     free(s);
     return 0;
 }
@@ -437,6 +508,8 @@ static int s_close(void * c)
 #ifdef __vita__
 static fpos_t s_seek(void * c, fpos_t off, int whence) { return (fpos_t)s_seek_to(c, (long)off, whence); }
 static int s_read_n(void * c, char * buf, _READ_WRITE_BUFSIZE_TYPE n) { return s_read(c, buf, (int)n); }
+#elif defined(__ANDROID__)
+static fpos_t s_seek(void * c, fpos_t off, int whence) { return (fpos_t)s_seek_to(c, (long)off, whence); }
 #else
 static ssize_t c_read(void * c, char * buf, size_t n) { return s_read(c, buf, n > 1 << 30 ? 1 << 30 : (int)n); }
 static int c_seek(void * c, off64_t * off, int whence)
@@ -460,7 +533,7 @@ FILE * bakefs_open(const char * rel)
     s->size = e->size;
     s->base = e->off;
     s->pack = e->pack;
-    if (e->clen != e->size) {
+    if (e->clen != e->size && !(s->mem = keep_find(e, &s->kept))) {
         uint8_t * comp = malloc(e->clen ? e->clen : 1);
         s->mem = malloc(e->size ? e->size : 1);
         unsigned long out = e->size;
@@ -473,9 +546,16 @@ FILE * bakefs_open(const char * rel)
             free(s);
             return NULL;
         }
+        s->kept = keep_put(e, s->mem);
+#ifdef GHV_BAKEFS_TEST
+        if (getenv("GHV_BAKELOG"))
+            fprintf(stderr, "bakefs: inflated %s (%d)\n", rel, s->kept);
+#endif
     }
 #ifdef __vita__
     FILE * f = funopen(s, s_read_n, NULL, s_seek, s_close);
+#elif defined(__ANDROID__)
+    FILE * f = funopen(s, s_read, NULL, s_seek, s_close);
 #else
     cookie_io_functions_t io = {c_read, NULL, c_seek, s_close};
     FILE * f = fopencookie(s, "rb", io);
@@ -631,8 +711,8 @@ FILE * __wrap_fopen(const char * path, const char * mode)
 }
 #endif
 
-#ifdef GHV_BAKEFS_TEST
-// (glibc: a file built with _FILE_OFFSET_BITS 64, disc.c, calls fopen64 - the Vita's newlib has only fopen)
+#if defined(GHV_BAKEFS_TEST) || defined(__ANDROID__)
+// (a file built with _FILE_OFFSET_BITS 64, disc.c, calls fopen64 with glibc and on a 32 bit phone - the Vita's newlib has only fopen)
 FILE * __real_fopen64(const char * path, const char * mode);
 FILE * __wrap_fopen64(const char * path, const char * mode)
 {
@@ -677,6 +757,24 @@ bool bakefs_id(const char * path, uint32_t * size, uint32_t * crc)
 
 bool bakefs_there(const char * path)
 {
+#ifdef __EMSCRIPTEN__
+    // (in one of the page's packs: there, and it comes down when it's opened. Only what had come down already was "there": a different venue each song was
+    // one of the two or three seen before)
+    if (EM_ASM_INT({
+            var w = window;
+            if (!w.__ghListed) {
+                var all = w.__ghListed = new Set();
+                Object.keys(w.__ghLazy || {}).forEach(function (g) {
+                    (w.__ghLazy[g] || []).forEach(function (p) {
+                        p.f.forEach(function (f) { all.add(f[0]); });
+                    });
+                });
+            }
+            var n = UTF8ToString($0).replace("./", "");
+            return w.__ghListed.has(n[0] === "/" ? n : "/" + n) ? 1 : 0;
+        }, path))
+        return true;
+#endif
 #ifdef BAKEFS_ON
     char rel[600];
     if (in_bake(path, rel, sizeof(rel)))

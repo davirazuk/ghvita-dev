@@ -3515,6 +3515,8 @@ songs in one session, menus between them, on the build with worker threads (buil
       2. the browser: the vector posing is off there (POSE_SIMD, band3d.c) and it has one thread; 3. phones: 32-bit pictures for every texture, the picture at the screen's full size;
       4. storage: count every read a song and a venue make, on the Vita most of all (new files of mine: crowd3d's 13 MB is a PC's only; freezes.txt too).
       The phone's own drawing runs on this PC: cmake -DGHV_GLES=ON with Khronos' GLES headers and a shim over SDL_GL_GetProcAddress (Arch has no libGLESv1_CM); the kit's es.sh holds it to a slow core.
+- [ ] L. "oh and after can you remaster cardboard mode to have better animation and all the rockers" (said 2026-12-24, ~15:00): AFTER K (60 fps everywhere). All the rockers in it, not only a few, and
+      animated properly.
 - State of the rest (2026-12-24, 15:00): I (camera: src/ownshots.c), D (src/stagefx.c, lightning on the instruments, every neck measured) and E (the lens in gfx.c) are DONE IN THE TREE, not released; F: the
       rockers' round stage and the lens on what's changed are in, their FACES (made once from the models, kept in a file) are not; C: nothing yet. Then: all checks, release, What's New, CHANGES, the
       Vita's card, the phone when it's unlocked, cleaning up.

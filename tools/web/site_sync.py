@@ -13,6 +13,10 @@ release's own asset tree (an extracted AppImage's usr/share/ghvita/assets: the s
   band3d and songsrc (a disc song's audio: not on a public page) -> pk_wtdisc_NNN.data, plus EXTRA
 - the page's router: every /assets/disc/ path and EXTRA to the venue3d group (before, only venue3d and disc/ui:
   the song shows, highways and song list were never fetched)
+- what the page fetched before the game could start and only some songs or settings want (the venues' pictures, the
+  drawn band, the highways: 32 of its 43 MB): into the venue3d group too, fetched when they're opened
+- the packs still fetched first (fonts, HUD, sounds, menus): each file as this release has it. They were packed by hand once and
+  kept: the headings' font and the Stage Tour's HUD weren't there, the title, the logo and 218 venue pictures were old ones
 - old pk_wtband_* / pk_venues_* / pk_wtdisc_* files no page entry names are deleted; the cache version moves on
 """
 import argparse
@@ -22,6 +26,7 @@ import os
 import re
 import shutil
 import sys
+import zipfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from update_page import matching, replace_group  # noqa: E402
@@ -32,6 +37,12 @@ SKIP_DISC = {"band3d", "songsrc"}
 GAME = ["ghvita_simd.js", "ghvita_simd.wasm", "ghvita_plain.js", "ghvita_plain.wasm"]
 OLD_ROUTE = '(n.indexOf("/venue3d/")>=0||n.indexOf("/disc/ui/")>=0)'
 NEW_ROUTE = '(n.indexOf("/assets/disc/")>=0||n.indexOf("/assets/calib.ogg")>=0)'
+LAZY_ROUTE = ('(n.indexOf("/assets/disc/")>=0||n.indexOf("/assets/calib.ogg")>=0||n.indexOf("/assets/venues/")>=0||n.indexOf("/assets/band/")>=0'
+              '||n.indexOf("/assets/hw_")>=0)')
+ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")
+# in the core pack whatever else is in it: what the page never had, and what's read (not drawn) of the ones that come later
+CORE = ["font_display.fnt", "font_display.png", "hud_st.png", "venues/venues.txt", "venues/recordstore.jpg", "band/band.txt", "band/rise.txt"]
+LATER = re.compile(r"(venues/.*\.(jpg|png)|band/.*\.(png|jpg)|hw_[a-z0-9_]+\.png)$")
 
 
 def files_under(src, prefix, skip_top=()):
@@ -108,29 +119,109 @@ def replace_pack_block(html, pack, entries, size):
     return html[:start] + body + ",remote_package_size:" + str(size) + html[num_end:]
 
 
-def sync_band_packs(html, site, assets, tmp):
-    """The page's own band sprites (the 2D sheets and their wild loops) are preloaded, not in the disc packs: a
-    release that re-baked them left the browser showing the old ones, and the numbered loops added after the page
-    was first packed (bassist_2..5, drummer_2..4, guitarist_2..5) were not there at all - on a chorus or a solo the
-    browser's band vanished (2026-12: "browser models are still bad and fucked"). Rebuild those three packs from
-    this release's assets/band, the sheets and their thumbnails, and point the preload lists at them."""
-    band = os.path.join(assets, "band")
-    if not os.path.isdir(band):
-        print("warning: no assets/band in this release: the page's band sprites left as they are", file=sys.stderr)
-        return html
-    groups = [
-        ("pk_band.data", files_under(band, "/assets/band/", ("alt", "thumb"))),
-        ("pk_bandalt.data", files_under(os.path.join(band, "alt"), "/assets/band/alt/") if os.path.isdir(os.path.join(band, "alt")) else []),
-        ("pk_bandthumb.data", files_under(os.path.join(band, "thumb"), "/assets/band/thumb/") if os.path.isdir(os.path.join(band, "thumb")) else []),
-    ]
-    for pack, files in groups:
-        if not files:
-            print("warning: no files for " + pack, file=sys.stderr)
-            continue
-        entries, size = write_pack(files, pack, site)
-        html = replace_pack_block(html, pack, entries, size)
-        print("page: %s has %d files (%.1f MB)" % (pack, len(files), size / 1e6))
-    return html
+class Release:
+    """A file of this release by its name under assets/: the repository's own (this very build's), the Vita's package the workflow has just fetched
+    (every device's art is in it), the asset tree given; None: none of them has it."""
+
+    def __init__(self, assets):
+        self.assets = assets
+        vpk = os.path.join(os.path.dirname(assets), "vpk", "GHVita.vpk")
+        self.zip = zipfile.ZipFile(vpk) if os.path.isfile(vpk) else None
+        self.names = set(self.zip.namelist()) if self.zip else set()
+
+    def get(self, rel):
+        if "token" in rel:
+            return None                 # (the updater's: never on a public page)
+        for base in (os.path.join(ROOT, "assets"), self.assets):
+            p = os.path.join(base, rel)
+            if os.path.isfile(p) and not os.path.islink(p):
+                with open(p, "rb") as f:
+                    return f.read()
+        return self.zip.read("assets/" + rel) if "assets/" + rel in self.names else None
+
+    def later(self):
+        """the names of what's fetched when it's opened"""
+        have = {n[len("assets/"):] for n in self.names if n.startswith("assets/")}
+        for sub in ("venues", "band"):
+            for name, _ in files_under(os.path.join(self.assets, sub), sub + "/"):
+                have.add(name)
+        for p in glob.glob(os.path.join(self.assets, "hw_*.png")):
+            have.add(os.path.basename(p))
+        return sorted(n for n in have if LATER.match(n))
+
+
+def preloaded(html):
+    """the packs the page fetches before the game starts: name -> its files as [name, start, end]"""
+    out = {}
+    for m in re.finditer(r't="(pk_[a-z0-9_]+\.data)"', html):
+        at = html.find("files:[", m.end())
+        end = html.find("],remote_package_size:", at)
+        body = html[at:end]
+        out[m.group(1)] = [[n, int(a), int(b)] for n, a, b in
+                           re.findall(r'"?filename"?:"([^"]+)","?start"?:(\d+),"?end"?:(\d+)', body)]
+    return out
+
+
+def page_files(html, site, names):
+    """these files as the page has them now, wherever they are (a release without the package: what was there stays)"""
+    where = {}
+    for m in re.finditer(r'"u":"(pk_[a-z0-9_]+\.data)"|\["(/assets/[^"]+)",(\d+),(\d+)\]', html):
+        if m.group(1):
+            pack = m.group(1)
+        else:
+            where[m.group(2)] = (pack, int(m.group(3)), int(m.group(4)))
+    for pack, files in preloaded(html).items():
+        for n, a, b in files:
+            where[n] = (pack, a, b)
+    out = {}
+    for name in names:
+        if "/assets/" + name in where:
+            pack, a, b = where["/assets/" + name]
+            with open(os.path.join(site, pack), "rb") as f:
+                f.seek(a)
+                out[name] = f.read(b - a)
+    return out
+
+
+def sync_preloaded(html, site, rel):
+    """The packs fetched first: what's wanted later out of them, the rest as this release has it. Returns the page and the names taken out"""
+    out = []
+    core = page_files(html, site, CORE)
+    core.update({r: d for r, d in ((r, rel.get(r)) for r in CORE) if d is not None})
+    for pack, files in preloaded(html).items():
+        with open(os.path.join(site, pack), "rb") as f:
+            old = f.read()
+        blob, entries, names = bytearray(), [], []
+        for name, a, b in files:
+            r = name[len("/assets/"):] if name.startswith("/assets/") else None
+            if r and LATER.match(r) and r not in CORE:
+                out.append(r)
+                continue
+            data = rel.get(r) if r else None
+            names.append((name, old[a:b] if data is None else data))
+        if pack == "pk_core.data":
+            hw = sorted(set(os.path.basename(n) for n in rel.later() if n.startswith("hw_")) | {n for n in out if n.startswith("hw_")} | later_named(html, "hw_"))
+            have = {n for n, _ in names}
+            names += [("/assets/" + r, core[r]) for r in CORE if r in core and "/assets/" + r not in have]
+            names = [x for x in names if x[0] != "/assets/hw_list.txt"] + [("/assets/hw_list.txt", ("\n".join(hw) + "\n").encode())]
+        else:
+            # (what the core pack has now)
+            names = [x for x in names if x[0][len("/assets/"):] not in CORE]
+        for name, data in names:
+            entries.append([name, len(blob), len(blob) + len(data)])
+            blob.extend(data)
+        if not blob:
+            blob = bytearray(b"\0")      # (an empty block still asks for its file)
+        if bytes(blob) != old or entries != files:
+            with open(os.path.join(site, pack), "wb") as f:
+                f.write(blob)
+            html = replace_pack_block(html, pack, entries, len(blob))
+            print("page: %s has %d files (%.1f MB)" % (pack, len(entries), len(blob) / 1e6))
+    return html, out
+
+
+def later_named(html, prefix):
+    return {n for n in re.findall(r'\["/assets/([^"]+)",\d+,\d+\]', html) if n.startswith(prefix)}
 
 
 def main(argv=None):
@@ -158,7 +249,28 @@ def main(argv=None):
             rest.append(("/assets/" + e, p))
         else:
             print("warning: no %s in the assets" % e, file=sys.stderr)
-    venue = make_packs(rest, "wtdisc", tmp)
+    # and what isn't fetched first any more, as this release has it (or as the page did)
+    rel = Release(assets)
+    first = sum(os.path.getsize(os.path.join(site, p)) for p in preloaded(html))
+    kept = page_files(html, site, later_named(html, "venues/") | later_named(html, "band/") | later_named(html, "hw_") |
+                      {f[0][len("/assets/"):] for fs in preloaded(html).values() for f in fs if LATER.match(f[0][len("/assets/"):])})
+    html, _ = sync_preloaded(html, site, rel)
+    more, pics = os.path.join(tmp, "more"), []
+    for n in sorted(set(kept) | set(rel.later())):
+        if n in CORE:
+            continue
+        data = rel.get(n)
+        if data is None and not rel.zip:
+            data = kept.get(n)          # (without the package: what was there; with it, what it no longer has is gone)
+        if data is None:
+            continue
+        p = os.path.join(more, n)
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        with open(p, "wb") as f:
+            f.write(data)
+        pics.append(("/assets/" + n, p))
+    # (small packs for these: a menu asks for one picture at a time)
+    venue = make_packs(rest, "wtdisc", tmp) + make_packs(pics, "pics", tmp, 400_000)
 
     marker = "window.__ghLazy={band3d:"
     at = html.find(marker)
@@ -171,9 +283,11 @@ def main(argv=None):
     html = replace_group(mid, start, end2, "band3d", json.dumps(band, separators=(",", ":")))
     if OLD_ROUTE in html:
         html = html.replace(OLD_ROUTE, NEW_ROUTE)
-    elif NEW_ROUTE not in html:
-        raise SystemExit("the page's router isn't where it was expected")
-    html = sync_band_packs(html, site, assets, tmp)
+    if LAZY_ROUTE not in html:
+        if NEW_ROUTE not in html:
+            raise SystemExit("the page's router isn't where it was expected")
+        html = html.replace(NEW_ROUTE, LAZY_ROUTE)
+    print("page: %.1f MB before the game starts (it was %.1f)" % (sum(os.path.getsize(os.path.join(site, p)) for p in preloaded(html)) / 1e6, first / 1e6))
     vs = [int(x) for x in re.findall(r"\?v=([0-9]+)", html)]
     if vs:
         v = max(vs)
@@ -182,7 +296,7 @@ def main(argv=None):
     # the old packs out, the new in
     named = set(re.findall(r'"(pk_[a-z0-9_]+\.data)"', html))
     for old in glob.glob(os.path.join(site, "pk_wtband_*.data")) + glob.glob(os.path.join(site, "pk_venues_*.data")) + \
-            glob.glob(os.path.join(site, "pk_wtdisc_*.data")):
+            glob.glob(os.path.join(site, "pk_wtdisc_*.data")) + glob.glob(os.path.join(site, "pk_pics_*.data")):
         if os.path.basename(old) not in named:
             os.remove(old)              # (a name the new page uses is overwritten by the move below)
     for p in band + venue:

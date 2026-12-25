@@ -107,6 +107,8 @@ bool plat_seat_there(int seat);             // something to play with is there
 const char * plat_seat_name(int seat);      // what it is ("the keyboard", a controller's name)
 bool plat_pad_last(void);                   // a controller (not the keyboard) was the last thing pressed
 bool plat_poll_player(int p, Pad * pad);    // player p's pad this frame (p >= 1; false: none)
+int plat_memory_mb(void);             // how much memory the device has (0: it doesn't say)
+bool plat_page(void);                   // it's a browser's page
 void plat_swap(void);
 bool plat_web_rested(void);          // the browser: it's had its thread back since this was last asked
 // where the 960x544 picture sits in the window (pixels, from the bottom left), and the window's size (not the Vita's)
@@ -156,6 +158,7 @@ void plat_perf_trouble(void);
 void plat_present(void);
 int64_t plat_now_us(void);
 const char * plat_data_dir(void);       // saves, settings, songs/ (ends in '/')
+bool plat_asset_here(const char * path);     // the browser: come down already, or nobody's to fetch (asked for if not); true elsewhere
 void plat_wait_asset(const char * path);   // browser: fetch a file that downloads in the background, if the page has it (no-op elsewhere)
 const char * plat_asset_dir(void);      // the app's own files (ends in '/')
 // the player picks their World Tour disc image in the system's file picker (a phone: Android lets an app read a

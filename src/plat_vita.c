@@ -149,6 +149,7 @@ void plat_log(const char * fmt, ...)
 // ---- the log's end
 
 void plat_wait_asset(const char * path) { (void)path; }
+bool plat_asset_here(const char * path) { (void)path; return true; }
 bool plat_disc_pick(char * path, int size) { (void)path; (void)size; return false; }   // (the card's root is looked at)
 bool plat_disc_remove(const char * path) { return sceIoRemove(path) >= 0; }
 

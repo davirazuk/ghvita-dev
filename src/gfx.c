@@ -308,6 +308,50 @@ static void keep_coverage(uint8_t * px, int w, int h, float want)
     }
 }
 
+#if defined(GHV_ES) || defined(__EMSCRIPTEN__)
+// A phone or a browser short of memory (2 GB, or a 32 bit phone) has its solid pictures at 16 bits a pixel, their steps dithered away: half the memory (a song's
+// were 160 MB there), and half of what its graphics fetch for every pixel. What's drawn into, and what has holes in it, stays as it was
+static bool tex_keep;                   // (this one stays whatever the device)
+static bool tex_thin(void)
+{
+    static int thin = -1;
+    if (thin < 0)
+        thin = getenv("GHV_TEX16") ? atoi(getenv("GHV_TEX16")) : sizeof(void *) == 4 && !plat_page() ? 1 : plat_memory_mb() > 0 && plat_memory_mb() <= 2600;
+    return thin && !tex_keep;
+}
+
+static bool tex_solid(const uint8_t * px, int n)
+{
+    for (int i = 0; i < n; i++)
+        if (px[i * 4 + 3] < 255)
+            return false;
+    return true;
+}
+
+static bool tex_now16;                  // (the picture being sent: at 16 bits)
+static void put_level(int level, int w, int h, const uint8_t * px)
+{
+    uint16_t * q = tex_now16 ? malloc((size_t)w * h * 2 + 2) : NULL;
+    if (tex_now16 && !q)
+        return;
+    if (!q) {
+        glTexImage2D(GL_TEXTURE_2D, level, GL_RGBA, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, px);
+        return;
+    }
+    static const uint8_t step[4][4] = {{0, 4, 1, 5}, {6, 2, 7, 3}, {1, 5, 0, 4}, {7, 3, 6, 2}};
+    for (int y = 0; y < h; y++)
+        for (int x = 0; x < w; x++) {
+            const uint8_t * c = px + ((size_t)y * w + x) * 4;
+            const int d = step[y & 3][x & 3], r = (c[0] + d) >> 3, g = (c[1] + d / 2) >> 2, b = (c[2] + d) >> 3;
+            q[(size_t)y * w + x] = (uint16_t)((r > 31 ? 31 : r) << 11 | (g > 63 ? 63 : g) << 5 | (b > 31 ? 31 : b));
+        }
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 2);
+    glTexImage2D(GL_TEXTURE_2D, level, GL_RGB, w, h, 0, GL_RGB, GL_UNSIGNED_SHORT_5_6_5, q);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+    free(q);
+}
+#endif
+
 // every level down to where a side is 1 pixel, as vitaGL lays its chains out
 static void upload_mipmaps(const uint8_t * px, int w, int h)
 {
@@ -346,7 +390,7 @@ static void upload_mipmaps(const uint8_t * px, int w, int h)
         h = h > 1 ? h / 2 : 1;
         level++;
         keep_coverage(next, w, h, cover);
-        glTexImage2D(GL_TEXTURE_2D, level, GL_RGBA, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, next);
+        put_level(level, w, h, next);
         free(owned);
         owned = next;
         cur = next;
@@ -503,10 +547,19 @@ Tex * tex_rgba(const uint8_t * px, int w, int h, int flags)
     }
 rgba:
 #endif
+#if defined(GHV_ES) || defined(__EMSCRIPTEN__)
+    tex_now16 = tex_thin() && tex_solid(px, w * h);
+    put_level(0, w, h, px);
+#else
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, px);
+#endif
     if (mip)
         upload_mipmaps(px, w, h);
     t->bytes = (long long)w * h * 4 * (mip ? 4 : 3) / 3;
+#if defined(GHV_ES) || defined(__EMSCRIPTEN__)
+    if (tex_now16)
+        t->bytes /= 2;
+#endif
     tex_bytes += t->bytes;
 #ifndef __vita__
     if (getenv("GHV_TEXLOG"))
@@ -2178,7 +2231,13 @@ Tex * gfx_target_new(int w, int h)
         return NULL;
     for (int i = 0; i < w * h; i++)
         px[i * 4 + 3] = 255;
+#if defined(GHV_ES) || defined(__EMSCRIPTEN__)
+    tex_keep = true;
+#endif
     Tex * t = tex_rgba(px, w, h, 0);
+#if defined(GHV_ES) || defined(__EMSCRIPTEN__)
+    tex_keep = false;
+#endif
     free(px);
 #ifdef __EMSCRIPTEN__
     // the browser's screen has no alpha (SDL_GL_ALPHA_SIZE 0) and WebGL won't copy it into an RGBA texture
@@ -2738,6 +2797,37 @@ bool gfx_sharp_fits(GfxSharp * s, float have, float stage)
 
 // A phone's or a browser's stage, on a device behind its time: drawn `lines` high in a picture of its own instead of the screen's height, laid over the screen when
 // it's done, and the highway and the HUD sharp over it (gfx_small_done). After gfx_begin and gfx_over. False: as ever, at the screen's own size
+#ifdef SMALL_FB
+static bool small_start(int sw, int sh, float k)
+{
+    if (small.t && (small.t->w != sw || small.t->h != sh))
+        tex_free(small.t), small.t = NULL;
+    if (!small.t && (small.t = gfx_target_new(sw, sh)) && !(small.t->fbo = fb_make(small.t->id, sw, sh))) {
+        tex_free(small.t), small.t = NULL;
+        no_fb = true;
+    }
+    if (!small.t)
+        return false;
+    gfx_flush();
+    fb_on(small.t->fbo);
+    small.k = k, small.on = true;
+    current_tex = NULL;
+    glDisable(GL_SCISSOR_TEST);
+    glViewport(0, 0, sw, sh);
+    glClearColor(0, 0, 0, 1);
+    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+    return true;
+}
+#endif
+
+// A browser shows what's been drawn whenever the game stops to wait, and a menu stops in the middle of its frame for a rocker or a picture that hasn't come down
+// yet: half a menu stood there till it had. On: each frame drawn apart, and laid on the screen when it's whole (gfx_end)
+static bool apart;
+void gfx_apart(bool on)
+{
+    apart = on;
+}
+
 bool gfx_small(int lines)
 {
 #ifdef SMALL_FB
@@ -2749,22 +2839,8 @@ bool gfx_small(int lines)
         return false;
     // (whole pixels both ways, and a multiple of four: the picture's own edges fall on them)
     const int sh = lines & ~3, sw = (int)((float)fw * sh / fh + 3) & ~3;
-    if (small.t && (small.t->w != sw || small.t->h != sh))
-        tex_free(small.t), small.t = NULL;
-    if (!small.t && (small.t = gfx_target_new(sw, sh)) && !(small.t->fbo = fb_make(small.t->id, sw, sh))) {
-        tex_free(small.t), small.t = NULL;
-        no_fb = true;
-    }
-    if (!small.t)
+    if (!small_start(sw, sh, (float)sh / fh))
         return false;
-    gfx_flush();
-    fb_on(small.t->fbo);
-    small.k = (float)sh / fh, small.on = true;
-    current_tex = NULL;
-    glDisable(GL_SCISSOR_TEST);
-    glViewport(0, 0, sw, sh);
-    glClearColor(0, 0, 0, 1);
-    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
     gfx_2d();
     return true;
 #else
@@ -2860,6 +2936,12 @@ void gfx_begin(float r, float g, float b)
     over_y = over_x = 0;
 #ifdef __EMSCRIPTEN__
     wg_frame();
+    if (apart && !small.on && !tgt_on && !no_fb) {
+        int x, y, w, h, fw, fh;
+        pic_view(&x, &y, &w, &h, &fw, &fh);
+        if (fw > 0 && fh > 0)
+            small_start(fw, fh, 1);
+    }
 #endif
     vbo_reap();
 #ifdef __vita__
@@ -2925,6 +3007,10 @@ void gfx_end(void)
         gfx_rect(0, 0, SCREEN_W, SCREEN_H, (uint32_t)end_veil << 24);
     }
     gfx_flush();
+#ifdef __EMSCRIPTEN__
+    if (apart)
+        gfx_small_done();
+#endif
 #ifndef __vita__
     if (fl_on < 0)
         fl_on = getenv("GHV_FLUSHLOG") ? atoi(getenv("GHV_FLUSHLOG")) : 0;

@@ -452,6 +452,20 @@ void res_load(void)
             highway_offer(e->d_name, NULL);
         closedir(d);
     }
+#ifdef __EMSCRIPTEN__
+    {
+        // (the page's come down when they're chosen, so the folder hasn't got them: their names, tools/web/site_sync.py)
+        char lp[512], ln[80];
+        snprintf(lp, sizeof(lp), "%shw_list.txt", dir);
+        FILE * lf = fopen(lp, "r");
+        while (lf && fgets(ln, sizeof(ln), lf)) {
+            ln[strcspn(ln, "\r\n")] = 0;
+            highway_offer(ln, NULL);
+        }
+        if (lf)
+            fclose(lf);
+    }
+#endif
     qsort(res.highway_names + 1, res.highway_count - 1, sizeof(res.highway_names[0]), by_string);
     // the venues on offer: "<zone>|<title>|<where the band stands>" lines
     char path[512];
@@ -669,6 +683,17 @@ Tex * res_highway_preview(const char * name)
     static char loaded[32];
     if (tex && strcmp(loaded, name) == 0)
         return tex;
+#ifdef __EMSCRIPTEN__
+    if (strcmp(name, "own")) {
+        char w[600];
+        snprintf(w, sizeof(w), "%sdisc/hw/hw_%s.png", plat_asset_dir(), name);
+        if (!plat_asset_here(w))
+            return NULL;
+        snprintf(w, sizeof(w), "%shw_%s.png", plat_asset_dir(), name);
+        if (!plat_asset_here(w))
+            return NULL;
+    }
+#endif
     tex_free(tex);
     snprintf(loaded, sizeof(loaded), "%s", name);
     if (!strcmp(name, "own")) {
@@ -717,9 +742,17 @@ Tex * res_venue_preview(const char * zone)
     for (int i = 1; i < SLOTS; i++)
         if (used[i] < used[v])
             v = i;
-    tex_free(tex[v]);
     char path[96];
     snprintf(path, sizeof(path), "venues/%s.jpg", zone);
+#ifdef __EMSCRIPTEN__
+    {
+        char w[600];
+        snprintf(w, sizeof(w), "%s%s", plat_asset_dir(), path);
+        if (!plat_asset_here(w))
+            return NULL;
+    }
+#endif
+    tex_free(tex[v]);
     tex[v] = load_tex(path, 0);
     snprintf(name[v], sizeof(name[v]), "%s", zone);
     used[v] = clock_;
@@ -896,6 +929,14 @@ Tex * res_band_thumb(const char * name)
             return NULL;
     char path[64];
     snprintf(path, sizeof(path), "band/thumb/%s.png", name);
+#ifdef __EMSCRIPTEN__
+    {
+        char w[600];
+        snprintf(w, sizeof(w), "%s%s", plat_asset_dir(), path);
+        if (!plat_asset_here(w))
+            return NULL;
+    }
+#endif
     Tex * t = load_tex(path, 0);
     if (!t) {
         if (nmissing < 256)

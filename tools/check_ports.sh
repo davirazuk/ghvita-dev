@@ -46,3 +46,36 @@ if [ -n "$bad" ]; then
     exit 1
 fi
 echo "and every source builds as Windows reads it"
+
+# And as a phone reads it, a 64 bit one and a 32 bit one, by Android's own C headers (bionic's, open source: from its repository, once) and Khronos'
+# OpenGL ES 1.1 ones: what's only in glibc, a type of another size, a function the phone calls by another name
+bio=${GHV_BIONIC:-${XDG_CACHE_HOME:-$HOME/.cache}/ghv-bionic}
+aosp=https://android.googlesource.com/platform
+if [ ! -f "$bio/ready" ]; then
+    mkdir -p "$bio/gl/GLES" "$bio/gl/KHR" "$bio/log/android"
+    b=refs/heads/android14-release ok=1
+    for x in "bionic/+archive/$b/libc/include include" "bionic/+archive/$b/libc/kernel/uapi uapi" "bionic/+archive/$b/libc/kernel/android/uapi android-uapi" \
+             "libnativehelper/+archive/$b/include_jni jni"; do
+        mkdir -p "$bio/${x##* }" && curl -sfL "$aosp/${x% *}.tar.gz" | tar xz -C "$bio/${x##* }" 2> /dev/null || ok=0
+    done
+    for h in gl glext glplatform; do curl -sfL -o "$bio/gl/GLES/$h.h" "https://registry.khronos.org/OpenGL/api/GLES/$h.h" || ok=0; done
+    curl -sfL -o "$bio/gl/KHR/khrplatform.h" https://registry.khronos.org/EGL/api/KHR/khrplatform.h || ok=0
+    curl -sfL "$aosp/system/logging/+/$b/liblog/include/android/log.h?format=TEXT" | base64 -d > "$bio/log/android/log.h" || ok=0
+    [ $ok = 1 ] && touch "$bio/ready"
+fi
+if [ ! -f "$bio/ready" ]; then
+    echo "(no Android headers to be had here: phones not checked)"
+    exit 0
+fi
+for t in aarch64-linux-android26 armv7a-linux-androideabi26; do
+    arch=asm-arm64; [ "${t#armv7a}" = "$t" ] || arch=asm-arm
+    bad=$(ls src/*.c | grep -vE "plat_vita|updater_main" | xargs -P "$(nproc)" -I{} sh -c "clang --target=$t -std=gnu99 -fsyntax-only -w -nostdlibinc \
+        -isystem '$bio/include' -isystem '$bio/uapi' -isystem '$bio/uapi/$arch' -isystem '$bio/android-uapi' -isystem '$bio/jni' -isystem '$bio/gl' -isystem '$bio/log' \
+        -I'$hdr/libs' -I'$hdr/libs/SDL2' -I'$hdr/libs/opus' -Isrc -Isrc/ext/include -DGHV_BUILD=1 {} 2>&1 | grep -E 'error' | head -4")
+    if [ -n "$bad" ]; then
+        echo "$bad"
+        echo "Android ($t) wouldn't build"
+        exit 1
+    fi
+done
+echo "and as a phone does, 64 bit and 32 bit"

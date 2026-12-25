@@ -1316,6 +1316,23 @@ static void load_script(const char * path)
     fclose(f);
 }
 
+// whether a file can be opened now; the page asked for it if it's one of its own still to come (the browser: a menu's picture is drawn once it's here, and the menu
+// goes on meanwhile)
+bool plat_asset_here(const char * path)
+{
+#ifdef __EMSCRIPTEN__
+    FILE * f = fopen(path, "rb");
+    if (f) {
+        fclose(f);
+        return true;
+    }
+    return !EM_ASM_INT({ return window.__ghNeedAsset && window.__ghNeedAsset(UTF8ToString($0)) !== false ? 1 : 0; }, path);
+#else
+    (void)path;
+    return true;
+#endif
+}
+
 void plat_wait_asset(const char * path)
 {
 #ifdef __EMSCRIPTEN__
@@ -2507,6 +2524,25 @@ static void upscale_frame(void)
     glPopMatrix();
     glPopAttrib();
     glBindTexture(GL_TEXTURE_2D, 0);
+#endif
+}
+
+int plat_memory_mb(void)
+{
+#ifdef __EMSCRIPTEN__
+    // (Chrome and its kin say how many gigabytes, 8 at most; the others nothing: an iPhone's page has little either way)
+    return EM_ASM_INT({ return navigator.deviceMemory ? navigator.deviceMemory * 1024 : /iPhone|iPad|iPod/.test(navigator.userAgent) ? 2048 : 0; });
+#else
+    return SDL_GetSystemRAM();
+#endif
+}
+
+bool plat_page(void)
+{
+#ifdef __EMSCRIPTEN__
+    return true;
+#else
+    return false;
 #endif
 }
 
