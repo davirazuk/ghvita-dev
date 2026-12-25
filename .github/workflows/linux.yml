@@ -59,9 +59,7 @@ jobs:
           mkdir -p /tmp/last/x && (cd /tmp/last/x && unzip -q ../GHVita.vpk)
           cp -r /tmp/last/x/assets/. $D/usr/share/ghvita/assets/
           # keep the Vita VPK art authoritative; the repo copy has empty raw files
-          # the owner's read-only token (as the phone's and the PC's builds have it): the game updates itself
-          cp android/update_token $D/usr/share/ghvita/assets/update_token
-          # the whole World Tour asset folder ships beside the bake, so a PC update that missed it gets it (as the local release script does); only the token stays out
+          # the whole World Tour asset folder ships beside the bake, so a PC update that missed it gets it (as the local release script does)
           A=$D/usr/share/ghvita/assets
           rm -rf $A/disc
           cp -a assets/disc $A/disc

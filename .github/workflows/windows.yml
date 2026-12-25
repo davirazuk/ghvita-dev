@@ -108,9 +108,7 @@ jobs:
           cp -a assets/disc out/GHVita/assets/disc
           # the venues' soft shadows (not in the Vita's package this art comes from)
           [ ! -d assets/venue_shade ] || { rm -rf out/GHVita/assets/venue_shade; cp -a assets/venue_shade out/GHVita/assets/venue_shade; }
-          # the owner's read-only token (as the phone's build has it): the game updates itself from the windows release
-          cp android/update_token out/GHVita/assets/update_token
-          # the whole World Tour asset folder ships beside the bake, so a PC update that missed it gets it; only the token stays out
+          # the whole World Tour asset folder ships beside the bake, so a PC update that missed it gets it
           A=out/GHVita/assets
           python3 tools/disc_bake.py
           cp assets/disc_bake.bin $A/disc_bake.bin

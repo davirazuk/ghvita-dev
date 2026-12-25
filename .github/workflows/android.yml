@@ -94,24 +94,9 @@ jobs:
         with:
           gradle-version: 8.7
 
-      - name: The update token, from the repository's secret (the app reads it to update itself)
-        env:
-          TOKEN: ${{ secrets.ANDROID_UPDATE_TOKEN }}
+      - name: Only the loose disc folder stays out of the APK (the band and the venues ship, packed)
         run: |
-          if [ -n "$TOKEN" ]; then
-            printf '%s' "$TOKEN" > android/app/src/main/assets/ghv/update_token
-            echo "token baked in"
-          elif [ -s android/update_token ]; then
-            # the owner's read-only token, kept in the (private) repository: this session can't set secrets
-            cp android/update_token android/app/src/main/assets/ghv/update_token
-            echo "token baked in from android/update_token"
-          else
-            echo "no ANDROID_UPDATE_TOKEN secret: the app updates only with update.txt"
-          fi
-
-      - name: Only the loose disc folder and the token stay out of the APK (the band and the venues ship, packed)
-        run: |
-          # as tools/release_android.sh does; the token is only for a private repository. The bake (the band, the
+          # as tools/release_android.sh does. The bake (the band, the
           # venues, the highways) is unpacked by the game on the first run: nothing to import from a disc
           G=android/app/src/main/assets/ghv
           python3 tools/disc_bake.py

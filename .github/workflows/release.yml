@@ -214,9 +214,8 @@ jobs:
             fi
           fi
 
-      - name: The update token for a fresh install (the owner's read-only one, so a Vita without update.txt still updates)
-        run: |
-          [ -s android/update_token ] && cp android/update_token assets/update_token && echo "token in" || true
+      - name: No key in the package (updates are asked for as anyone; the last release's art still had one, long dead)
+        run: rm -f assets/update_token
 
       - name: Build, smoke test and publish
         env:
