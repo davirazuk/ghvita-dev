@@ -1233,16 +1233,6 @@ void * plat_gl_proc(const char * name)
     return NULL;
 }
 
-void plat_portrait_full(bool on)
-{
-    (void)on;
-}
-
-bool plat_portrait_full_on(void)
-{
-    return false;
-}
-
 void plat_portrait_song(bool on)
 {
     (void)on;
@@ -1259,10 +1249,13 @@ float plat_menu_pad(void)
     return 0;
 }
 
-void plat_menu_focus2(float x0, float w, float pad_extra)
+void plat_menu_focus2(float x0, float w, float y0, float y1, float first_to, float pad_extra)
 {
     (void)x0;
     (void)w;
+    (void)y0;
+    (void)y1;
+    (void)first_to;
     (void)pad_extra;
 }
 

@@ -2,6 +2,16 @@
 
 Every change to the standalone game and to the port workspace is listed here, newest first.
 
+## 2026-12-24 — A phone held in the hand
+- **Playing**: the frets are buttons of coloured glass in steel that go in and light up (they were flat strips); Star Power's shows what's banked; the meters are in the highway's rails, the score, the multiplier,
+  the streak and the stars on one steel bar across the top; the words have a place of their own.
+- **Held upright, every menu that was the wide page made small has a layout of its own** (`gfx_2d_tall`): results, the song's card, Get Ready, who's playing, Download, the pause (its left half was off the
+  screen). The others show their list across the screen and only the panel that goes with it under it (`menu_first`, `menu_sec`): Rockers, Online, the lobby, Edit player, practice (its rows can be tapped now),
+  every page of the Tour.
+- **Singing upright**: the stage as big as everyone else's, and under it the notes in a pane of glass, thick, with the words large (`vox_lane`, `vox_big_lyrics`). It was the wide picture in miniature over an
+  empty screen. On its side, pause and Star Power are at the foot (pause was under the clock). Each line of the song keeps to the lane: the next one's high notes ran out of its top.
+- **The camera** keeps whoever the shot's of in the part of the picture an upright phone shows (`cine_frame`).
+
 ## 2026-12-24 — Light that comes from somewhere; a band that looks at things; a crowd with faces; hands; nobody frozen on the big screen
 - **No more blinking.** In Star Power every spark over the strings lit the whole room at random thirty times a second, and each strike three times over. World Tour songs with a show of their own (Assassin) flipped
   the rig between two looks on every sixteenth with no fade. Chart strobes and choruses laid white pictures over the stage. Now the lamps come up in a twentieth of a second and go down in a fifth, housings turn

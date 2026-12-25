@@ -877,8 +877,9 @@ static void st_head(float x, float y, float w, const char * text)
     (void)x, (void)y, (void)w;
     if (cfg.ui_style == 2) {
         gfx_rect(12, 80, SCREEN_W - 24, 1, RGBA(46, 53, 69, 255));
-        gfx_rect(26, 32, 3, 28, STC_TICK);
-        font_draw(res.display, tup(text), 38, 25, 40, RGBA(245, 247, 255, 255), ALIGN_LEFT);
+        const float x0 = portrait_menu ? menu_seen_x : 0;       // (held upright, at the left of what's on the screen)
+        gfx_rect(x0 + 26, 32, 3, 28, STC_TICK);
+        font_draw(res.display, tup(text), x0 + 38, 25, 40, RGBA(245, 247, 255, 255), ALIGN_LEFT);
     } else {
         // (the menus' ribbon, a little smaller and without its rule: these screens' first row starts right under it)
         gfx_sprite(atlas_get(res.hud, "generic_title_bg"), -34, 2, 470, 74, WHITE);
@@ -1150,8 +1151,11 @@ static void rogue_screen(void)
             }
         }
         st_head(PX, PY, PW, step == 3 ? "Choose your Signature" : "New Tour");
-        if (portrait_menu)
+        if (portrait_menu) {
             menu_want0 = PX + 8, menu_want1 = PX + 492;     // (held upright: the choices big, what they mean under them)
+            menu_sec[0] = PX + 502, menu_sec[1] = PX + PW, menu_sec[2] = PY + 70, menu_sec[3] = PY + 440;
+            menu_first = step == 1 ? PY + 460 : PY + 370;
+        }
         static const char * const step_name[4] = {"Challenge", "Instrument", "Difficulty", "Signature"};
         // the steps across the top of the left column
         for (int k = 0; k < 4; k++) {
@@ -1298,6 +1302,8 @@ static void rogue_screen(void)
         static const char * const lab[4] = {"CHALLENGE", "SHOWS PLAYED", "STARS EARNED", "BEST SCORE"};
         for (int k = 0; k < 4; k++) {
             float x = PX + 60 + k * (PW - 120) / 4, w = (PW - 120) / 4 - 16, y = PY + 184;
+            if (portrait_menu)
+                w = 212, x = SCREEN_W / 2 - 220 + k % 2 * 228, y = PY + 184 + k / 2 * 96;
             gfx_rect(x, y, w, 84, ST_TILE);
             gfx_rect(x, y, w, 2, run.won ? STC_TICK : ST_LINE);
             font_draw(res.ui, lab[k], x + w / 2, y + 12, 14, ST_DIM, ALIGN_CENTER);
@@ -1315,15 +1321,18 @@ static void rogue_screen(void)
             font_draw_fit(ST_FONT, t, x + w / 2, y + 40, 26, w - 16, WHITE, ALIGN_CENTER);
         }
         // the board it was played on
-        font_draw(res.ui, "YOUR PEDALBOARD", SCREEN_W / 2, PY + 284, 12, ST_DIM, ALIGN_CENTER);
+        const float dy = portrait_menu ? 96 : 0;
+        if (portrait_menu)
+            menu_want0 = SCREEN_W / 2 - 236, menu_want1 = SCREEN_W / 2 + 236, menu_alone = true;     // (held upright: its middle across the screen)
+        font_draw(res.ui, "YOUR PEDALBOARD", SCREEN_W / 2, PY + 284 + dy, 12, ST_DIM, ALIGN_CENTER);
         for (int k = 0; k < RUN_SLOTS; k++) {
             float bx = SCREEN_W / 2 + (k - (RUN_SLOTS - 1) * 0.5f) * 58;
             if (run.pedal[k] >= 0)
-                run_badge(bx, PY + 326, 20, run.pedal[k]);
+                run_badge(bx, PY + 326 + dy, 20, run.pedal[k]);
             else
-                gfx_round_rect(bx - 23, PY + 303, 46, 46, 8, ST_TILE, ST_TILE);
+                gfx_round_rect(bx - 23, PY + 303 + dy, 46, 46, 8, ST_TILE, ST_TILE);
         }
-        float by = PY + 362;
+        float by = PY + 362 + dy;
         tap_btn(PX + PW / 2 - 220, by, 440, 46, BTN_CROSS);
         st_btn(PX + PW / 2 - 220, by, 440, 46, true);
         font_draw(ST_FONT, run.won ? "KEEP TOURING (ENDLESS)" : "A NEW TOUR", SCREEN_W / 2, by + 10, 26, WHITE, ALIGN_CENTER);
@@ -1350,6 +1359,11 @@ static void rogue_screen(void)
                 return;
             }
             run_save();
+        }
+        if (portrait_menu) {
+            menu_want0 = PX + 314, menu_want1 = PX + PW - 14;
+            menu_sec[0] = PX + 4, menu_sec[1] = PX + 296, menu_sec[2] = PY + 58, menu_sec[3] = PY + 442;
+            menu_first = PY + 466;
         }
         st_head(PX, PY, PW, "Tour Mode: Results");
         st_vline(PX + 300, PY + 49, PH - 49);
@@ -1464,6 +1478,8 @@ static void rogue_screen(void)
         snprintf(t, sizeof(t), "Set %d cleared: your reward", run.set);
         st_head(PX, PY, PW, t);
         st_vline(PX + 560, PY + 49, PH - 49);
+        menu_first = PY + 344;
+        menu_sec[0] = PX + 562, menu_sec[1] = PX + PW, menu_sec[2] = PY + 90, menu_sec[3] = PY + 460;
         font_draw(ST_FONT, "THE BOSS IS BEATEN. PICK ONE:", PX + 280, PY + 70, 20, ST_DIM, ALIGN_CENTER);
         for (int i = 0; i < 3; i++) {
             float y = PY + 110 + i * 76;
@@ -1603,8 +1619,11 @@ static void rogue_screen(void)
         }
         st_head(PX, PY, PW, "Tour Store");
         const float c1 = PX + 320, c2 = PX + 620;
-        if (portrait_menu)
+        if (portrait_menu) {
             menu_want0 = PX + 8, menu_want1 = c2 - 8;       // (held upright: what's for sale and what it does, the board under them)
+            menu_sec[0] = c2 + 2, menu_sec[1] = PX + PW, menu_sec[2] = PY + 54, menu_sec[3] = PY + 380;
+            menu_first = PY + 460;
+        }
         st_vline(c1, PY + 49, PH - 49);
         st_vline(c2, PY + 49, PH - 49);
         font_draw(ST_FONT, "FOR SALE", PX + 160, PY + 62, 24, WHITE, ALIGN_CENTER);
@@ -1739,6 +1758,8 @@ static void rogue_screen(void)
     st_head(PX, PY, PW, "Tour Progress");
     const float split = PX + 500;
     st_vline(split, PY + 49, PH - 49);
+    menu_first = PY + 474;              // (held upright: the tracks across the screen, the next show's card alone under them)
+    menu_sec[0] = split + 1, menu_sec[1] = PX + PW, menu_sec[2] = PY + 50, menu_sec[3] = PY + 466;
     st_runline(PX, PY + 60, 500);
     st_shows(PX + 28, PY + 112);
     font_draw(ST_FONT, boss ? "BOSS SHOW! CHOOSE YOUR TRACK..." : "CHOOSE THE NEXT TRACK...", PX + 250, PY + 182, 24,

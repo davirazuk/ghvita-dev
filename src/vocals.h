@@ -25,7 +25,8 @@ bool vox_update(double t, float * grade, float * points);
 bool vox_sung_now(void);                   // a note is being sung right (singing starts Star Power with it)
 void vox_draw(double t);
 void vox_lyrics_down(float px);  // the words over the song that much lower (a duel's bar is over them)
-void vox_big_lyrics(double t, float y, float size);  // the line now and the next, big, from y down
+void vox_big_lyrics(double t, float cx, float maxw, float y, float foot);  // the line now and the next, big, from y down to foot
+void vox_lane(double t, float x0, float x1, float y, float h);      // the lane of notes alone, there and that tall (a phone held upright)
 // the worst the mic has been: false when it couldn't be opened
 bool vox_mic_ok(void);
 // the pitch detector alone (for the tests): MIDI note of 1024 samples at 16 kHz, -1 none

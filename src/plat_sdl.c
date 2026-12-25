@@ -81,7 +81,6 @@ static int web_res_top = SCREEN_W;      // (the browser: the biggest picture pla
 #endif
 static void haptic_open(void);
 static bool portrait_song;      // plat_portrait_song
-static bool portrait_full;      // plat_portrait_full: no side cut, the picture at the top (a vocal song)
 static bool song_keys;          // plat_song_keys
 static int key_layout;          // plat_key_frets
 static int last_key_sc;         // a key pressed since the last plat_key_last() (the remap screen reads it)
@@ -127,6 +126,7 @@ void plat_song_keys(bool on)
 }
 static float menu_x0, menu_w = SCREEN_W;    // plat_menu_focus: the part with the list, across the top
 static float sec_x0, sec_w;                 // and the rest of the screen (its panel), under it: 0 wide, none
+static float sec_y0 = 64, sec_y1 = 504, first_y1 = 510;     // from where to where down it; and how far down the list's own part goes
 static int menu_pass;                       // which of the two is being drawn
 #define MENU_PAD 0.40f          // a menu held upright: the pad at the bottom, this much of the width tall (its buttons more)
 static float menu_pad_extra;    // the menu's own buttons over the pad, in the width's parts
@@ -156,19 +156,18 @@ static bool menu_views(int pass, int * x, int * y, int * w, int * h, int sc[4])
         sc[3] = *h + 1;
         return true;
     }
-    // (the picture's own foot is empty in a menu held upright, its help bar on the pad: the panel starts there)
-    vhA -= vhA * 34 / SCREEN_H;
+    // (the picture's own foot is empty in a menu held upright, its help bar on the pad: the panel starts there, or where the list ends)
+    vhA *= first_y1 / SCREEN_H;
     float avail = win_h - top - vhA - gap * 2 - pad_h;
     if (sec_w < 60 || avail < win_w * 0.15f)
         return false;
-    // the panel's height without the title strip over it and the help bar's place under it (the pad has those)
-    const float y0 = 64, y1 = 504;
+    const float y0 = sec_y0, y1 = sec_y1;
     float k = fminf(win_w * 0.98f / sec_w, avail / (y1 - y0));       // pixels a unit
     float shownB = sec_w * k, bandB = (y1 - y0) * k;
     *w = (int)(SCREEN_W * k);
     *h = (int)(SCREEN_H * k);
     *x = (int)((win_w - shownB) / 2 - sec_x0 * k);
-    float band_y = win_h - top - vhA - gap - bandB;                 // GL's way up: the band's bottom
+    float band_y = win_h - top - vhA - gap - bandB - (avail - bandB) * 0.5f;     // GL's way up: the band's bottom (in the middle of its room)
     *y = (int)(band_y - (SCREEN_H - y1) * k);
     sc[0] = (int)((win_w - shownB) / 2);
     sc[1] = (int)band_y;
@@ -177,10 +176,13 @@ static bool menu_views(int pass, int * x, int * y, int * w, int * h, int sc[4])
     return true;
 }
 
-void plat_menu_focus2(float x0, float w, float pad_extra)
+void plat_menu_focus2(float x0, float w, float y0, float y1, float first_to, float pad_extra)
 {
     sec_x0 = x0;
     sec_w = w;
+    sec_y0 = y0;
+    sec_y1 = y1 > y0 + 40 ? y1 : y0 + 40;
+    first_y1 = first_to < 200 ? 200 : first_to > SCREEN_H ? SCREEN_H : first_to;
     menu_pad_extra = pad_extra;
 }
 
@@ -213,16 +215,6 @@ void plat_view(int * x, int * y, int * w, int * h, int * full_w, int * full_h)
         int sc[4];
         if (!menu_views(menu_pass, x, y, w, h, sc))
             menu_views(0, x, y, w, h, sc);
-        *full_w = win_w;
-        *full_h = win_h;
-        return;
-    }
-    if (win_h > win_w && portrait_song && portrait_full) {
-        // a vocal song held upright: all of the picture's width (the notes come from its right edge), at the top
-        *x = 0;
-        *y = win_h - vh;
-        *w = vw;
-        *h = vh;
         *full_w = win_w;
         *full_h = win_h;
         return;
@@ -262,16 +254,6 @@ void * plat_gl_proc(const char * name)
 void plat_portrait_song(bool on)
 {
     portrait_song = on;
-}
-
-void plat_portrait_full(bool on)
-{
-    portrait_full = on;
-}
-
-bool plat_portrait_full_on(void)
-{
-    return portrait_full;
 }
 
 void plat_menu_focus(float x0, float w)

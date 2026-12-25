@@ -708,18 +708,18 @@ bool vox_update(double t, float * grade, float * points)
 
 // ---------------------------------------------------------------------------------------------------------- the lane
 
-// a strip over the highway's far end: the notes, then the lyric lines
-#define LANE_Y 4
-#define LANE_H 64
-#define NOW_X 96.0f
-#define PX_PER_S 150.0f
+// a strip over the highway's far end: the notes, then the lyric lines. From x0 to x1; now: where the note being sung is; pps: pixels a second; k: how much thicker than that strip's what's in it
+// is (a phone held upright has it elsewhere, and bigger)
+typedef struct { float x0, x1, y, h, now, pps, k; } Lane;
+static const Lane lane_top = {0, SCREEN_W, 4, 64, 96, 150, 1};
+static Lane lane = {0, SCREEN_W, 4, 64, 96, 150, 1};
 
 static float pitch_y(float pitch, const VPhrase * ph)
 {
     float mid = (ph->low + ph->high) / 2.0f, span = ph->high - ph->low + 4.0f;
     if (span < 12)
         span = 12;
-    return LANE_Y + LANE_H / 2.0f - (pitch - mid) / span * (LANE_H - 18);
+    return lane.y + lane.h / 2.0f - (pitch - mid) / span * (lane.h - 18 * lane.k);
 }
 
 static void draw_lyrics_in(const VPhrase * ph, int ms, float y, float size, bool live, float cx, float maxw)
@@ -750,22 +750,43 @@ static void draw_lyrics(const VPhrase * ph, int ms, float y, float size, bool li
 
 static void draw_note(const VNote * n, int i, int ms, const VPhrase * scale)
 {
-    float x = NOW_X + (n->t - ms) / 1000.0f * PX_PER_S, w = n->len / 1000.0f * PX_PER_S;
-    if (x > SCREEN_W + gfx_over_x() || x + w < -gfx_over_x())       // (a wide screen's own edges)
+    float x = lane.now + (n->t - ms) / 1000.0f * lane.pps, w = n->len / 1000.0f * lane.pps;
+    const float over = lane.x0 > 0 ? 0 : gfx_over_x();              // (a wide screen's own edges)
+    if (x > lane.x1 + over || x + w < lane.x0 - over)
         return;
     w = w < 4 ? 4 : w;
     if (n->perc) {
         // a clap: a burst at the lane's centre that swells as it comes, green once any of it landed
-        float cx = x + w / 2, cy = LANE_Y + LANE_H / 2.0f;
-        float s = 7 + 3 * (0.5f + 0.5f * sinf(ms * 0.02f));
+        float cx = x + w / 2, cy = lane.y + lane.h / 2.0f;
+        float s = (7 + 3 * (0.5f + 0.5f * sinf(ms * 0.02f))) * lane.k;
         uint32_t c = V.marks[i] > 0.02f ? RGBA(120, 240, 170, 255) : RGBA(235, 245, 255, 255);
         gfx_rect(cx - s, cy - 2, s * 2, 4, c);
         gfx_rect(cx - 2, cy - s, 4, s * 2, c);
         return;
     }
-    float y = n->pitch ? pitch_y((float)n->pitch, scale) : LANE_Y + LANE_H / 2.0f;
+    float y = n->pitch ? pitch_y((float)n->pitch, scale) : lane.y + lane.h / 2.0f;
     uint32_t top = n->pitch ? RGBA(150, 240, 245, 245) : RGBA(205, 205, 215, 190);
     uint32_t low = n->pitch ? RGBA(20, 130, 150, 245) : RGBA(110, 110, 125, 190);
+    if (lane.k > 1.2f) {
+        // (big: a capsule of glass, a dark rim round it, the light along its upper side)
+        const float hh = 5 * lane.k, lw = fmaxf(w, hh * 1.3f), r = fminf(hh, lw / 2);
+        const bool on = ms >= n->t && ms < n->t + n->len;
+        if (on) {
+            gfx_blend(BLEND_ADD);
+            gfx_round_rect(x - 6, y - hh - 6, lw + 12, hh * 2 + 12, r + 6, RGBA(40, 150, 165, 80), RGBA(40, 150, 165, 80));
+            gfx_blend(BLEND_ALPHA);
+        }
+        gfx_round_rect(x - 1.5f, y - hh - 1.5f, lw + 3, hh * 2 + 3, r + 1.5f, RGBA(2, 14, 20, 230), RGBA(2, 14, 20, 230));
+        gfx_round_rect(x, y - hh, lw, hh * 2, r, top, low);
+        if (ms > n->t && V.marks[i] > 0.02f) {
+            const float f = fminf(1, (ms - n->t) / (float)n->len), fw = fmaxf(lw * f, fminf(lw, r));
+            const bool good = V.marks[i] / (f > 0.05f ? f : 1) > 0.55f;
+            gfx_round_rect(x, y - hh, fw, hh * 2, fminf(r, fw / 2), good ? RGBA(180, 255, 190, 255) : RGBA(255, 225, 130, 255), good ? RGBA(40, 175, 90, 255) : RGBA(205, 130, 30, 255));
+        }
+        if (lw > hh * 1.4f)
+            gfx_round_rect(x + r * 0.55f, y - hh * 0.72f, lw - r * 1.1f, hh * 0.46f, hh * 0.22f, RGBA(255, 255, 255, 120), RGBA(255, 255, 255, 30));
+        return;
+    }
     // a tube, its ends rounded; the one you're on burns brighter
     const int h = 5;
     static const float inset[5] = {3, 1.5f, 0.6f, 0, 0};
@@ -802,7 +823,7 @@ bool vox_has_lyrics(void)
 static void words_shade(float y, float h, int a)
 {
     static const float at[4] = {120, 270, SCREEN_W - 270, SCREEN_W - 120}, k[4] = {0, 1, 1, 0};
-    const float uv[4][2] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}}, in = y > 0 && y < LANE_Y + LANE_H ? 12 : 0;
+    const float uv[4][2] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}}, in = y > 0 && y < lane.y + lane.h ? 12 : 0;
     if (y <= 0)
         h += gfx_over_y() - y, y = -gfx_over_y();           // (from the screen's own top: on one taller than 16:9 it began part of the way down, in a line across the picture)
     gfx_tex(NULL);
@@ -839,14 +860,14 @@ void vox_lyrics(double t)
     if (cur < 0 || ms < V.phrases[cur].start - 1500)
         return;
     gfx_blend(BLEND_ALPHA);
-    if (plat_below() > 0 && !plat_portrait_full_on()) {
+    if (plat_below() > 0) {
         // held upright: the HUD group takes the picture's top left, the words sit in the open right of it (the strip
         // under the top is over the stage, clear of the dome and its plates)
         float cx = (PORTRAIT_LYRIC_LEFT + PORTRAIT_LYRIC_RIGHT) / 2, maxw = PORTRAIT_LYRIC_RIGHT - PORTRAIT_LYRIC_LEFT;
-        gfx_rect_grad(PORTRAIT_LYRIC_LEFT - 8, 0, maxw + 16, 60, RGBA(0, 0, 0, 160), RGBA(0, 0, 0, 0));
-        draw_lyrics_in(&V.phrases[cur], ms, 6, LYRIC, true, cx, maxw);
+        gfx_rect_grad(PORTRAIT_LYRIC_LEFT - 8, PORTRAIT_BAR, maxw + 16, 60, RGBA(0, 0, 0, 150), RGBA(0, 0, 0, 0));
+        draw_lyrics_in(&V.phrases[cur], ms, PORTRAIT_BAR + 5, LYRIC, true, cx, maxw);
         if (cur + 1 < V.phrase_count && V.phrases[cur + 1].start - V.phrases[cur].end < 1500)
-            draw_lyrics_in(&V.phrases[cur + 1], -1, 32, 15, false, cx, maxw);
+            draw_lyrics_in(&V.phrases[cur + 1], -1, PORTRAIT_BAR + 31, 15, false, cx, maxw);
         return;
     }
     const float dy = lyrics_down;
@@ -856,8 +877,35 @@ void vox_lyrics(double t)
         draw_lyrics(&V.phrases[cur + 1], -1, 32 + dy, 15, false);
 }
 
-// the words big, for the strip under the picture on a phone held upright: the line now and the next one
-void vox_big_lyrics(double t, float y, float size)
+// a line of the words, big: on two lines when it's long, both of one size. Back: how tall it came out
+static float draw_lyrics_big(const VPhrase * ph, int ms, float y, float size, bool live, float cx, float maxw)
+{
+    const float k = size / LYRIC;
+    float at = 0, best = 1e9f;
+    VPhrase a = *ph, b = *ph;
+    if (ph->w * k > maxw * 1.2f)
+        for (int i = ph->first; i < ph->first + ph->count - 1; i++) {
+            const size_t l = strlen(V.notes[i].text);
+            at += V.notes[i].w;
+            if (l && V.notes[i].text[l - 1] == ' ' && fabsf(at - ph->w / 2) < best) {
+                // (between two words, where the halves come out most alike)
+                best = fabsf(at - ph->w / 2);
+                a.count = i + 1 - ph->first, a.w = at;
+                b.first = i + 1, b.count = ph->count - a.count, b.w = ph->w - at;
+            }
+        }
+    if (best > 1e8f) {
+        draw_lyrics_in(ph, ms, y, size, live, cx, maxw);
+        return size * 1.25f;
+    }
+    const float ks = fminf(k, maxw / fmaxf(a.w, b.w)), fs = LYRIC * ks;
+    draw_lyrics_in(&a, ms, y, fs, live, cx, maxw + 1);
+    draw_lyrics_in(&b, ms, y + fs * 1.16f, fs, live, cx, maxw + 1);
+    return fs * 2.4f;
+}
+
+// the words big, in the middle of cx, maxw wide, from y down to foot: the line now and the next one (a phone held upright)
+void vox_big_lyrics(double t, float cx, float maxw, float y, float foot)
 {
     if (!V.phrase_count || !V.notes)
         return;
@@ -870,39 +918,67 @@ void vox_big_lyrics(double t, float y, float size)
     if (cur < 0)
         return;
     gfx_blend(BLEND_ALPHA);
-    draw_lyrics(&V.phrases[cur], ms, y, size, ms >= V.phrases[cur].start - 1500);
-    if (cur + 1 < V.phrase_count)
-        draw_lyrics(&V.phrases[cur + 1], -1, y + size * 1.5f, size * 0.66f, false);
+    const float room = foot - y;
+    const bool live = ms >= V.phrases[cur].start - 1500, two = room > 96;
+    if (two)
+        y += draw_lyrics_big(&V.phrases[cur], ms, y, 33, live, cx, maxw) + 4;
+    else {
+        draw_lyrics_in(&V.phrases[cur], ms, y, fminf(28, room * 0.58f), live, cx, maxw);
+        y += fminf(28, room * 0.58f) * 1.25f;
+    }
+    if (cur + 1 < V.phrase_count && foot - y > 14)
+        draw_lyrics_in(&V.phrases[cur + 1], -1, y, fminf(21, foot - y - 2), false, cx, maxw);
 }
+
+static void lane_draw(double t);
 
 void vox_draw(double t)
 {
+    lane = lane_top;
+    lane_draw(t);
+}
+
+// the lane alone, from x0 to x1, h tall: what's in it as much bigger as it is taller
+void vox_lane(double t, float x0, float x1, float y, float h)
+{
+    const float k = fmaxf(1, fminf(2, h / 64));
+    lane = (Lane){x0, x1, y, h, x0 + (x1 - x0) * 0.24f, fminf(150, (x1 - x0) * 0.32f), k};
+    lane_draw(t);
+    lane = lane_top;
+}
+
+static void lane_draw(double t)
+{
     if (!V.phrase_count)
         return;
+    const bool top = lane.x0 <= 0;          // (the wide picture's own strip, with its words under it)
     int ms = (int)(t * 1000);
     // the strip stays through the quiet: an instrumental break doesn't take the highway away, the next phrase
     // is always on its way along it
     gfx_blend(BLEND_ALPHA);
     // World Tour's strip: dark glass with a teal hairline, the words on a darker band under it
-    gfx_rect_grad(0, LANE_Y, SCREEN_W, LANE_H, RGBA(6, 16, 24, 190), RGBA(4, 10, 16, 170));
-    words_shade(LANE_Y + LANE_H, 56, 200);
-    gfx_rect(-gfx_over_x(), LANE_Y + LANE_H - 2, SCREEN_W + 2 * gfx_over_x(), 2, RGBA(70, 200, 210, 170));
+    if (top) {
+        gfx_rect_grad(0, lane.y, SCREEN_W, lane.h, RGBA(6, 16, 24, 190), RGBA(4, 10, 16, 170));
+        words_shade(lane.y + lane.h, 56, 200);
+        gfx_rect(-gfx_over_x(), lane.y + lane.h - 2, SCREEN_W + 2 * gfx_over_x(), 2, RGBA(70, 200, 210, 170));
+    }
 
     int cur = V.cur < V.phrase_count ? V.cur : V.phrase_count - 1;
-    const VPhrase * scale = &V.phrases[cur];        // the scale holds still inside a phrase
+    // (each phrase on a scale of its own, held still from when it comes in: on the one being sung's the next line's high notes ran out of the lane's top, and all of them jumped as it became the one)
+    const VPhrase * scale = &V.phrases[cur];
     for (int p = cur > 0 ? cur - 1 : 0; p < V.phrase_count && p < cur + 3; p++) {
         const VPhrase * ph = &V.phrases[p];
         for (int i = ph->first; i < ph->first + ph->count; i++)
-            draw_note(&V.notes[i], i, ms, scale);
+            draw_note(&V.notes[i], i, ms, ph);
     }
     // where each line begins
     for (int p = cur > 0 ? cur - 1 : 0; p < V.phrase_count && p < cur + 3; p++) {
-        float x = NOW_X + (V.phrases[p].start - ms) / 1000.0f * PX_PER_S;
-        if (x > -gfx_over_x() && x < SCREEN_W + gfx_over_x())
-            gfx_rect(x, LANE_Y + 1, 1, LANE_H - 3, RGBA(120, 210, 220, 55));
+        float x = lane.now + (V.phrases[p].start - ms) / 1000.0f * lane.pps;
+        if (top ? x > -gfx_over_x() && x < SCREEN_W + gfx_over_x() : x > lane.x0 && x < lane.x1)
+            gfx_rect(x, lane.y + 1, 1, lane.h - 3, RGBA(120, 210, 220, 55));
     }
-    gfx_rect(NOW_X - 3, LANE_Y + 1, 7, LANE_H - 2, RGBA(255, 255, 255, 36));
-    gfx_rect(NOW_X - 1, LANE_Y + 1, 2, LANE_H - 2, RGBA(255, 255, 255, 230));
+    gfx_rect(lane.now - 3, lane.y + 1, 7, lane.h - 2, RGBA(255, 255, 255, 36));
+    gfx_rect(lane.now - 1, lane.y + 1, 2, lane.h - 2, RGBA(255, 255, 255, 230));
 
     // the voice, a point on the now line: folded to the octave of the note being asked for
     float voice = V.use_fed ? V.fed_pitch : V.mic_pitch;
@@ -918,7 +994,7 @@ void vox_draw(double t)
         hit = V.target && fabsf(off_pitch(voice, V.target)) <= V.tolerance;
     } else
         V.shown = 0;
-    float voice_x = NOW_X - 70.0f * PX_PER_S / 1000.0f;
+    float voice_x = lane.now - 70.0f * lane.pps / 1000.0f;
     // the voice leaves a wake running back from the now line, green where it was on the note
     memmove(wake_y + 1, wake_y, sizeof(wake_y) - sizeof(wake_y[0]));
     memmove(wake_hit + 1, wake_hit, sizeof(wake_hit) - sizeof(wake_hit[0]));
@@ -931,32 +1007,33 @@ void vox_draw(double t)
         if (wake_y[i] < 0 || a <= 0 || age < 0)
             continue;
         // from this point to the next newer one, so the wake is a line however far apart the frames are
-        float x1 = voice_x - age * PX_PER_S, x0 = voice_x - (ms - wake_ms[i - 1]) / 1000.0f * PX_PER_S;
+        float x1 = voice_x - age * lane.pps, x0 = voice_x - (ms - wake_ms[i - 1]) / 1000.0f * lane.pps;
         float w = x0 - x1 > 1 ? x0 - x1 + 1 : 2;
         uint32_t c = wake_hit[i] ? RGBA(140, 255, 160, 255) : RGBA(255, 130, 90, 255);
-        gfx_rect(x1, wake_y[i] - 2 * a - 1, w, 4 * a + 2, (c & 0xFFFFFF) | ((uint32_t)(a * 170) << 24));
+        if (x1 + w > lane.x0 - (top ? gfx_over_x() : 0))
+            gfx_rect(x1, wake_y[i] - (2 * a + 1) * lane.k, w, (4 * a + 2) * lane.k, (c & 0xFFFFFF) | ((uint32_t)(a * 170) << 24));
     }
     if (voice_y >= 0) {
         uint32_t c = hit ? RGBA(140, 255, 160, 255) : RGBA(255, 130, 90, 255);
         // a glow round the point: it swells while you're on the note
         const Sprite * dot = atlas_get(res.stage, "dot");
         if (dot) {
-            float g = hit ? 34 : 22;
+            float g = (hit ? 34 : 22) * lane.k;
             gfx_blend(BLEND_ADD);
             gfx_sprite(dot, voice_x - g / 2 - 4, voice_y - g / 2, g, g, (c & 0xFFFFFF) | (hit ? 150u : 90u) << 24);
             gfx_blend(BLEND_ALPHA);
         }
         for (int i = 0; i < 6; i++)
-            gfx_rect(voice_x - 18 + i * 3, voice_y - (6 - i), 3, (6 - i) * 2, c);
+            gfx_rect(voice_x + (i * 3 - 18) * lane.k, voice_y - (6 - i) * lane.k, 3 * lane.k + 0.2f, (6 - i) * 2 * lane.k, c);
     }
 
-    if (V.cur < V.phrase_count) {
-        draw_lyrics(&V.phrases[cur], ms, LANE_Y + LANE_H + 1, LYRIC, true);
+    if (top && V.cur < V.phrase_count) {
+        draw_lyrics(&V.phrases[cur], ms, lane.y + lane.h + 1, LYRIC, true);
         if (cur + 1 < V.phrase_count)
-            draw_lyrics(&V.phrases[cur + 1], -1, LANE_Y + LANE_H + 27, 15, false);
+            draw_lyrics(&V.phrases[cur + 1], -1, lane.y + lane.h + 27, 15, false);
     }
     if (!V.mic_ok)
-        font_draw_shadow(res.ui, "No microphone", SCREEN_W - 12.0f, LANE_Y + 6, 16, RGBA(255, 130, 100, 255), ALIGN_RIGHT);
+        font_draw_shadow(res.ui, "No microphone", lane.x1 - 12, lane.y + 6, 16, RGBA(255, 130, 100, 255), ALIGN_RIGHT);
 }
 
 // the sung notes, for Arcade to weave the melody into its chart: note i's start and length (ms), its pitch (MIDI, 0

@@ -4718,7 +4718,7 @@ static void cine_direct(double beat, bool solo)
             shot = CS_MEDIUM;
         }
     }
-    if (shot < 0 && plat_below() > 0 && !G.vocal) {
+    if (shot < 0 && plat_below() > 0) {
         // held upright the stage's picture shows only its middle: the guitars stood off its sides. The band's own
         // shots instead, the whole band when it would have been the stage
         shot = CS_LINE;
@@ -4841,7 +4841,7 @@ static CineCam cine_cam_raw(double beat)
     if (G.cine_shot == CS_FACE)
         sx = side > 0 ? 0.74f : 0.26f;  // beside the board: over its top they were a head behind it, the body hidden
 
-    if (plat_below() > 0 && !G.vocal) {
+    if (plat_below() > 0) {
         // held upright only the picture's middle is on the screen: everyone framed in it, the whole band pulled back
         // till it fits across
         // (a guitarist a little to the right: the rock meter's over the left corner, on their face)
@@ -4865,7 +4865,8 @@ static CineCam cine_cam_raw(double beat)
 // (The shot of the hands at work is of the hands: cine_axe has them in the clear)
 static void cine_frame(CineCam * c, double key)
 {
-    if (G.fr.off || !G.venue3d || plat_below() > 0 || duo.on || (G.cine_shot >= 0 && cine_def(G.cine_shot, G.cine_who)->anchor > 2))
+    const bool upright = plat_below() > 0;
+    if (G.fr.off || !G.venue3d || duo.on || (!upright && G.cine_shot >= 0 && cine_def(G.cine_shot, G.cine_who)->anchor > 2))
         return;
 #ifndef __vita__
     static int off = -1;
@@ -4877,7 +4878,7 @@ static void cine_frame(CineCam * c, double key)
     if (G.fr.key != key || G.fr.t != G.t) {
         const bool cut = G.fr.key != key || G.t < G.fr.t || G.t - G.fr.t > 0.5;
         const float board = G.vocal ? SCREEN_H : 232;           // (where the highway's far end begins; a singer's has none)
-        const float top = strip_on() ? 96 : 40, right = cfg.hud_style == 1 ? 700 : SCREEN_W - 120;
+        const float top = upright ? PORTRAIT_BAR + (G.vocal ? 26 : 8) : strip_on() ? 96 : 40, right = cfg.hud_style == 1 ? 700 : SCREEN_W - 120;
         float at[3];
         cine_target(at);
         const Band3DDraw cam = {.cx = c->cx, .cy = c->cy, .ppm = c->ppm, .cam_yaw = c->yaw, .cam_pitch = c->pitch, .cam_dist = c->dist, .cam_roll = c->roll};
@@ -4926,12 +4927,23 @@ static void cine_frame(CineCam * c, double key)
                 s = s > 1 ? 1 : s < 0.5f ? 0.5f : s;
             }
             float ty = c->cy + (p[big].ty - c->cy) * s, fx = c->cx + (p[big].x - c->cx) * s, fy = c->cy + (p[big].y - c->cy) * s;
-            if (ty < top)
+            if (upright) {
+                // held upright only the picture's middle is in sight: whoever it's of goes there, more by the head the closer they are. (World Tour's shots leave them at a side of a wide
+                // picture: a singer was half a face at the edge of a wall)
+                const float mx = p[big].x * 0.6f + p[big].hx * 0.4f, near = clamp01((span - 200) / 300), hx = mx + (p[big].x - mx) * near;
+                dx = SCREEN_W / 2 - (c->cx + (hx - c->cx) * s);
+                if (ty < top)
+                    dy = top - ty;
+                else if (G.vocal && ty > 250)
+                    dy = 250 - ty;
+            } else if (ty < top)
                 dy = top - ty;
             else if (fy + face * s > board + 20 && fx > 330 && fx < 630)
                 dy = -fminf(fy + face * s - board - 20, ty - top);      // (a face behind the notes: up, as far as there's room)
             const float side = fminf(face * s, 90) + 12, hi = fy + dy - face * s < 124 ? right : SCREEN_W - 60;
-            if (fy + dy > board + 20 && fx > 330 && fx < 630)
+            if (upright)
+                ;                       // (done above)
+            else if (fy + dy > board + 20 && fx > 330 && fx < 630)
                 dx = fx < 480 ? 330 - side * 0.5f - fx : 630 + side * 0.5f - fx;        // (no room left over it: beside the board)
             else if (fx > hi - side)
                 dx = hi - side - fx;
@@ -4949,7 +4961,17 @@ static void cine_frame(CineCam * c, double key)
                 if (p[r].hx > 350 && p[r].hx < 610)
                     low = fmaxf(low, p[r].hy);
             }
-            if (n >= 2) {
+            if (upright && n) {
+                // (all of them across what's in sight, or as many as go at half the size)
+                const float mx = (x0 + x1) * 0.5f;
+                s = fmaxf(0.55f, fminf(1.5f, 330 / fmaxf(x1 - x0, 1)));
+                dx = SCREEN_W / 2 - (c->cx + (mx - c->cx) * s);
+                const float ty = c->cy + (y0 - c->cy) * s;
+                if (ty < top)
+                    dy = top - ty;
+                else if (low > 0 && c->cy + (low - c->cy) * s > board - 14)
+                    dy = -fminf(c->cy + (low - c->cy) * s - (board - 14), ty - top);
+            } else if (n >= 2) {
                 float mx = (x0 + x1) * 0.5f, wide = x1 - x0;
                 if (wide < 300 && wide > 1) {
                     s = fminf(300 / wide, 1.8f);
@@ -4960,7 +4982,8 @@ static void cine_frame(CineCam * c, double key)
                     dy -= fminf(low - (board - 14), fmaxf(y0 - top, 0));
             }
         }
-        dx = dx < -330 ? -330 : dx > 330 ? 330 : dx;
+        const float far_ = upright ? 520 : 330;
+        dx = dx < -far_ ? -far_ : dx > far_ ? far_ : dx;
         dy = dy < -170 ? -170 : dy > 260 ? 260 : dy;
         if (cut)
             G.fr.dx = dx, G.fr.dy = dy, G.fr.s = s, G.fr.go = false;
@@ -13939,7 +13962,7 @@ static bool open_bar(void)
 enum { TB_PAUSE, TB_STAR };
 static bool touch_button(int which, float * x0, float * y0, float * x1, float * y1)
 {
-    if (!game_touch_pads || G.vocal || G.lanes <= 0)
+    if (!game_touch_pads || (!G.vocal && G.lanes <= 0))
         return false;
     float below = plat_below();
     if (below > 0) {
@@ -13954,6 +13977,13 @@ static bool touch_button(int which, float * x0, float * y0, float * x1, float * 
         }
         *y0 = y;
         *y1 = y + h;
+        return true;
+    }
+    if (G.vocal) {
+        // on its side, singing: the notes have the top and the score the left, so both are at the foot, on the right
+        *x1 = which == TB_PAUSE ? SCREEN_W - 6 : SCREEN_W - 104;
+        *x0 = which == TB_PAUSE ? SCREEN_W - 96 : SCREEN_W - 324;
+        *y0 = SCREEN_H - 68, *y1 = SCREEN_H - 6;
         return true;
     }
     // on its side: the pause in the top right corner; Star Power in the top left when strumming (a tap above the
@@ -16329,7 +16359,7 @@ static void draw_duel(float split, const char * me, long mine, const char * name
     if (plat_below() > 0) {
         // (a phone held upright: the picture's sides are off the screen, and its top left is the rock meter's with this one's
         // score. The rival's plate and the bar go right of it, under the words)
-        const float l = PORTRAIT_LYRIC_LEFT, w = PORTRAIT_LYRIC_RIGHT - l, y = 62;
+        const float l = PORTRAIT_LYRIC_LEFT, w = PORTRAIT_LYRIC_RIGHT - l, y = PORTRAIT_BAR + 60;
         duel_plate(l, y, w, 26, name, score, true);
         duel_bar(l + 4, y + 35, w - 8, 9, split, hot);
         if (note[0])
@@ -16374,9 +16404,9 @@ static void draw_versus(void)
         if (plat_below() > 0) {
             // (a phone held upright: right of the rock meter, under the words, a line each)
             const float l = PORTRAIT_LYRIC_LEFT, w = PORTRAIT_LYRIC_RIGHT - l;
-            duel_plate(l, 60, w, 24, "BAND", game_band_score(), false);
+            duel_plate(l, PORTRAIT_BAR + 58, w, 24, "BAND", game_band_score(), false);
             for (int k = 0; k < n; k++) {
-                const float y = 90 + 17 * k;
+                const float y = PORTRAIT_BAR + 88 + 17 * k;
                 font_draw_fit(res.ui, nm[k], l + 2, y - 4, 14, w * 0.42f, nc[k], ALIGN_LEFT);
                 lamp_meter(l + w * 0.46f, y + 1, w * 0.54f, 8, rk[k], 0, 20);
             }
@@ -16524,59 +16554,141 @@ static void draw_timing_bar(void)
     }
 }
 
-// held upright: the frets under the picture, tall columns in the lanes' colours, a cup at the top of each, lit while
-// a finger's on it; the open note or the kick a bar across the top
+enum { ST_PATH = 48 };
+static int st_path(const float (*v)[2], const float * r, int n, float (*o)[2]);
+static void st_fill(const float (*p)[2], int n, uint32_t top, uint32_t foot);
+static void st_edge(const float (*p)[2], int n, float dx, float dy, float d0, float d1, uint32_t up, uint32_t side, uint32_t down, bool fade);
+static void st_steel_edge(const float (*p)[2], int n);
+static uint32_t st_mix(uint32_t a, uint32_t b, float t);
+static void st_star2d(float cx, float cy, float R, uint32_t c_in, uint32_t c_out);
+
+static int box_path(float x0, float y0, float x1, float y1, float r, float (*p)[2])
+{
+    const float v[4][2] = {{x0, y0}, {x1, y0}, {x1, y1}, {x0, y1}}, rr[4] = {r, r, r, r};
+    return st_path(v, rr, 4, p);
+}
+
+// A button to put a finger on: a steel frame, and in it a cap of coloured glass that goes in and lights up as it's pressed. (They were flat strips of colour on black, and see-through
+// columns over the stage on its side: "phone mode too needs work" - the user)
+static void glass_button(float x0, float y0, float x1, float y1, uint32_t c, float down)
+{
+    float p[ST_PATH][2];
+    const float h = y1 - y0, r = fminf(15, h * 0.24f), in = fminf(6, h * 0.11f), sink = 2.5f * down;
+    const uint32_t black = RGBA(0, 0, 0, 255), none = c & 0xffffffu;
+    int n = box_path(x0, y0, x1, y1, r, p);
+    st_edge((const float (*)[2])p, n, 0, 2, -3, 9, RGBA(0, 0, 0, 150), RGBA(0, 0, 0, 150), RGBA(0, 0, 0, 170), true);
+    if (down > 0.01f) {
+        gfx_blend(BLEND_ADD);
+        const uint32_t g = none | (uint32_t)(150 * down) << 24;
+        st_edge((const float (*)[2])p, n, 0, 0, -1, 20, g, g, g, true);
+        gfx_blend(BLEND_ALPHA);
+    }
+    st_fill((const float (*)[2])p, n, RGBA(66, 68, 76, 255), RGBA(30, 31, 37, 255));
+    st_steel_edge((const float (*)[2])p, n);
+    n = box_path(x0 + in, y0 + in + sink, x1 - in, y1 - in + sink * 0.4f, r - in * 0.6f, p);
+    st_edge((const float (*)[2])p, n, 0, 0, -0.5f, 2.6f, RGBA(6, 6, 8, 255), RGBA(6, 6, 8, 255), RGBA(6, 6, 8, 255), false);
+    st_fill((const float (*)[2])p, n, st_mix(c, black, 0.42f - 0.42f * down), st_mix(c, black, 0.76f - 0.50f * down));
+    // (the light in its upper edge, and the shine across the glass)
+    st_edge((const float (*)[2])p, n, 0, 0, -2.6f, 0, st_mix(c, WHITE, 0.45f + 0.35f * down), st_mix(c, black, 0.25f - 0.25f * down), st_mix(c, black, 0.55f - 0.30f * down), false);
+    const float gh = fminf((h - 2 * in) * 0.42f, 40);
+    n = box_path(x0 + in + 4, y0 + in + 4 + sink, x1 - in - 4, y0 + in + 4 + gh + sink, fmaxf(2, r - in - 3), p);
+    st_fill((const float (*)[2])p, n, RGBA(255, 255, 255, (int)(62 - 18 * down)), RGBA(255, 255, 255, 6));
+}
+
+// pause: two bars on a steel button. Star Power: a star, its name, and what's banked in ten lamps along its foot; all of it lit and beating when it's there to be used
+static void pause_button(float x0, float y0, float x1, float y1)
+{
+    glass_button(x0, y0, x1, y1, RGBA(70, 76, 92, 255), 0);
+    const float cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, h = (y1 - y0) * 0.40f, w = h * 0.32f;
+    gfx_rect(cx - w * 1.6f, cy - h / 2, w, h, RGBA(236, 240, 246, 255));
+    gfx_rect(cx + w * 0.6f, cy - h / 2, w, h, RGBA(236, 240, 246, 255));
+}
+
+static void star_button(float x0, float y0, float x1, float y1)
+{
+    const bool ready = G.sp >= 0.5f && !G.sp_active;
+    const float beat = ready ? 0.45f + 0.35f * hud_beat(3) : G.sp_active ? 0.8f : 0, m = clamp01((float)G.sp), h = y1 - y0, cy = y0 + h * 0.42f, R = h * 0.25f;
+    const uint32_t blue = RGBA(44, 150, 255, 255), ink = ready || G.sp_active ? RGBA(240, 250, 255, 255) : RGBA(150, 172, 200, 255);
+    glass_button(x0, y0, x1, y1, st_mix(RGBA(38, 66, 104, 255), blue, beat), beat);
+    st_star2d(x0 + h * 0.52f, cy, R, ink, ready || G.sp_active ? RGBA(120, 215, 255, 255) : RGBA(96, 118, 150, 255));
+    font_draw_fit(res.display ? res.display : res.ui, "STAR POWER", x0 + h * 0.52f + R + 8, cy - h * 0.20f, h * 0.38f, x1 - x0 - h * 0.52f - R - 20, ink, ALIGN_LEFT);
+    const float l = x0 + h * 0.24f, w = (x1 - x0 - h * 0.48f) / 10;
+    for (int k = 0; k < 10; k++)
+        gfx_rect(l + k * w + 1, y1 - h * 0.24f, w - 2, h * 0.09f, m * 10 > k + 0.5f ? G.sp_active ? WHITE : RGBA(110, 220, 255, 255) : RGBA(10, 18, 30, 200));
+}
+
+// how far each of a phone's buttons is down now (they go in at once and come out in a tenth of a second)
+static float pad_down(int l)
+{
+    static float d[32];
+    static double at[32];
+    const bool on = G.held & (1u << l);
+    const float dt = (float)(G.t - at[l & 31]);
+    at[l & 31] = G.t;
+    return d[l & 31] = on ? 1 : fmaxf(0, d[l & 31] - (dt < 0 || dt > 0.3f ? 1 : dt * 10));
+}
+
+// held upright, the top of the strip under the picture: pause and Star Power, the song's name
+static void portrait_chips(void)
+{
+    // drawn where touch_button says the fingers find them (the picture's corners are small up there). Star Power's always there, lit when it's ready
+    float bx0, by0, bx1, by1;
+    if (touch_button(TB_PAUSE, &bx0, &by0, &bx1, &by1))
+        pause_button(bx0 + 40, by0 - SCREEN_H, bx1, by1 - SCREEN_H);
+    if (touch_button(TB_STAR, &bx0, &by0, &bx1, &by1))
+        star_button(bx0, by0 - SCREEN_H, bx1, by1 - SCREEN_H);
+    if (G.song && PORTRAIT_NAME > 0) {
+        // the song's name under the chips, when the strip has room for it
+        const float ny = PORTRAIT_CHIPS - 2, w = SCREEN_W - 2 * PORTRAIT_CROP - 28;
+        font_draw_fit(res.display ? res.display : res.ui, G.song->name, PORTRAIT_CROP + 14, ny, 27, w * 0.64f, RGBA(240, 243, 248, 255), ALIGN_LEFT);
+        font_draw_fit(res.ui, G.song->artist, SCREEN_W - PORTRAIT_CROP - 14, ny + 6, 18, w * 0.34f, RGBA(255, 200, 96, 255), ALIGN_RIGHT);
+    }
+}
+
+// a singer's, held upright: the same buttons and name, and where the others have their pads the notes to sing, big, in a pane of dark glass, and the words under them. (It was the whole wide
+// picture in miniature at the top, its strip a finger's width tall, a grey PAUSE in the old lettering and most of the screen black)
+static void draw_portrait_vox(float below)
+{
+    gfx_below_begin(below);
+    portrait_chips();
+    const float top = below - PORTRAIT_BAND, band = PORTRAIT_BAND - 14, h = fmaxf(58, fminf(136, band * 0.52f)), x0 = PORTRAIT_CROP + 6, x1 = SCREEN_W - PORTRAIT_CROP - 6;
+    float p[ST_PATH][2];
+    int n = box_path(x0, top, x1, top + h, 10, p);
+    st_edge((const float (*)[2])p, n, 0, 2, -3, 8, RGBA(0, 0, 0, 150), RGBA(0, 0, 0, 150), RGBA(0, 0, 0, 170), true);
+    st_fill((const float (*)[2])p, n, RGBA(66, 68, 76, 255), RGBA(30, 31, 37, 255));
+    st_steel_edge((const float (*)[2])p, n);
+    n = box_path(x0 + 5, top + 5, x1 - 5, top + h - 5, 6, p);
+    st_fill((const float (*)[2])p, n, RGBA(5, 17, 24, 255), RGBA(3, 9, 14, 255));
+    st_edge((const float (*)[2])p, n, 0, 0, -1.4f, 0, RGBA(2, 4, 6, 255), RGBA(20, 52, 62, 255), RGBA(44, 118, 130, 255), false);
+    gfx_clip(x0 + 6, SCREEN_H + top + 5, x1 - x0 - 12, h - 10);
+    vox_lane(G.t + cfg.video_ms / 1000.0, PORTRAIT_CROP, SCREEN_W - PORTRAIT_CROP, top + 6, h - 12);
+    gfx_clip_off();
+    vox_big_lyrics(G.t, SCREEN_W / 2, x1 - x0 - 12, top + h + 12, below - 12);
+    gfx_below_end();
+    gfx_2d();
+}
+
+// held upright: the frets under the picture, tall buttons in the lanes' colours; the open note or the kick a bar across the top of them
 static void draw_portrait_pads(float below)
 {
     // under the picture: the pads as on its side (one hand or two), a band at the bottom where the thumbs and fingers
-    // are; the screen between is the song's name and the score
+    // are; over them the song's name, and pause and Star Power in reach
     gfx_below_begin(below);             // (its background went down before the HUD: draw_hud)
-    float band = PORTRAIT_BAND, top = below - band;
-    // pause and Star Power: chips at the top of the strip, in reach (the picture's corners are small up there), drawn
-    // where touch_button says the fingers find them. Star Power's always there, lit when it's ready
-    float bx0, by0, bx1, by1;
-    if (touch_button(TB_PAUSE, &bx0, &by0, &bx1, &by1)) {
-        by0 -= SCREEN_H;
-        by1 -= SCREEN_H;
-        gfx_rect(bx0, by0, bx1 - bx0, by1 - by0, RGBA(255, 255, 255, 34));
-        font_draw(res.ui, "PAUSE", (bx0 + bx1) / 2, by0 + (by1 - by0) / 2 - 13, 26, RGBA(240, 240, 240, 230), ALIGN_CENTER);
-    }
-    if (touch_button(TB_STAR, &bx0, &by0, &bx1, &by1)) {
-        by0 -= SCREEN_H;
-        by1 -= SCREEN_H;
-        bool ready = G.sp >= 0.5f && !G.sp_active;
-        float b = ready ? 0.7f + 0.3f * sinf((float)G.t * 8) : 0;
-        uint32_t fill = G.sp_active ? RGBA(60, 170, 255, 150) : ready ? RGBA(40, 150, 255, (int)(210 * b)) : RGBA(40, 90, 150, 70);
-        gfx_rect(bx0, by0, bx1 - bx0, by1 - by0, fill);
-        // the meter along its foot: how much is banked
-        float m = G.sp < 0 ? 0 : G.sp > 1 ? 1 : G.sp;
-        gfx_rect(bx0, by1 - 6, (bx1 - bx0) * m, 6, RGBA(150, 220, 255, 230));
-        font_draw(res.ui, "STAR POWER", (bx0 + bx1) / 2, by0 + (by1 - by0) / 2 - 15, 26,
-                  ready || G.sp_active ? WHITE : RGBA(170, 190, 215, 200), ALIGN_CENTER);
-    }
-    if (G.song && PORTRAIT_NAME > 0) {
-        // the song's name under the chips, when the strip has room for it
-        float ny = PORTRAIT_CHIPS - 4, w = SCREEN_W - 2 * PORTRAIT_CROP - 24;
-        font_draw_shrink(res.title, G.song->name, PORTRAIT_CROP + 12, ny, 30, 0.6f, w * 0.62f, RGBA(255, 210, 90, 255), ALIGN_LEFT);
-        font_draw_fit(res.ui, G.song->artist, SCREEN_W - PORTRAIT_CROP - 12, ny + 8, 20, w * 0.36f, RGBA(220, 220, 220, 255), ALIGN_RIGHT);
-    }
+    const float band = PORTRAIT_BAND, top = below - band;
+    portrait_chips();
+    const float pt = top + (open_bar() ? 60 : 0);
     for (int k = 0; k < G.lanes; k++) {
-        int l = pad_lane(k);
+        const int l = pad_lane(k);
         float x0, x1, t0, r0;
         pad_rect(k, &x0, &x1, &t0, &r0);
-        uint32_t c = lane_colour[lane_art(l)];
-        bool down = G.held & (1u << l);
-        float pt = top + (open_bar() ? 60 : 0);
-        gfx_rect_grad(x0 + 5, pt, x1 - x0 - 10, below - pt - 20, ALPHA(c, down ? 220 : 70), ALPHA(c, down ? 150 : 30));
-        gfx_rect(x0 + 5, pt, x1 - x0 - 10, 5, ALPHA(c, 255));
+        glass_button(x0 + 4, pt, x1 - 4, below - 16, lane_colour[lane_art(l)], pad_down(l));
     }
     if (open_bar()) {
-        bool down = G.held & (1u << LANE_OPEN);
-        float ax0, ax1, at0, ar0, bx0, bx1;
+        float ax0, ax1, at0, ar0, b0, b1;
         pad_rect(0, &ax0, &ax1, &at0, &ar0);
-        pad_rect(G.lanes - 1, &bx0, &bx1, &at0, &ar0);
-        gfx_rect_grad(ax0 + 5, top, bx1 - ax0 - 10, 50, ALPHA(lane_colour[6], down ? 220 : 80), ALPHA(lane_colour[6], down ? 160 : 40));
-        font_draw(res.ui, G.drums ? "KICK" : "OPEN", SCREEN_W / 2, top + 11, 24, WHITE, ALIGN_CENTER);
+        pad_rect(G.lanes - 1, &b0, &b1, &at0, &ar0);
+        glass_button(ax0 + 4, top, b1 - 4, top + 52, lane_colour[6], pad_down(LANE_OPEN));
+        font_draw(res.display ? res.display : res.ui, G.drums ? "KICK" : "OPEN", SCREEN_W / 2, top + 13, 24, WHITE, ALIGN_CENTER);
     }
     gfx_below_end();
     gfx_2d();
@@ -16588,6 +16700,18 @@ static void draw_touch_pads(void)
     float below = plat_below();
     if (below > 0 && game_touch_pads && !G.vocal && !G.view_mode && G.lanes > 0) {
         draw_portrait_pads(below);
+        return;
+    }
+    if (G.vocal && !G.view_mode && !G.paused) {
+        if (below > 0)
+            draw_portrait_vox(below);
+        else if (game_touch_pads) {
+            float x0, y0, x1, y1;
+            if (touch_button(TB_PAUSE, &x0, &y0, &x1, &y1))
+                pause_button(x0, y0, x1, y1);
+            if (touch_button(TB_STAR, &x0, &y0, &x1, &y1))
+                star_button(x0, y0, x1, y1);
+        }
         return;
     }
     if (game_touch_pads && !G.vocal && !G.view_mode && G.lanes > 0) {
@@ -16616,22 +16740,23 @@ static void draw_touch_pads(void)
                 gfx_sprite(atlas_get(res.game, nm), cxp - d / 2, cyp - d * 0.45f, d, d * 0.9f, down ? WHITE : RGBA(255, 255, 255, 200));
                 continue;
             }
-            // where a finger goes is always to be seen, but see-through: each column outlined in its colour and tinted
-            // faintly, deeper toward the bottom where fingers rest; a held one lights up
-            gfx_rect_grad(x0 + 4, reach, x1 - x0 - 8, SCREEN_H - reach, ALPHA(c, down ? 30 : 0), ALPHA(c, down ? 100 : 20));
-            gfx_rect_grad(x0 + 3, SCREEN_H * 0.62f, 2, SCREEN_H * 0.38f, ALPHA(c, 0), ALPHA(c, 110));
-            gfx_rect_grad(x1 - 5, SCREEN_H * 0.62f, 2, SCREEN_H * 0.38f, ALPHA(c, 0), ALPHA(c, 110));
-            gfx_rect(x0 + 4, SCREEN_H - 10, x1 - x0 - 8, 10, ALPHA(c, down ? 255 : 190));
+            // a button along the bottom edge under each finger, and over it, where a finger counts too, a breath of its colour rising off it; held, a column of light. (The stage is seen
+            // through it: five tinted panes with their edges drawn stood over it)
+            const float d = pad_down(l), y0 = SCREEN_H - PAD_H;
+            gfx_rect_grad(x0 + 6, y0 - 150 - 60 * d, x1 - x0 - 12, 150 + 60 * d, ALPHA(c, 0), ALPHA(c, (int)(26 + 90 * d)));
+            glass_button(x0 + 5, y0, x1 - 5, SCREEN_H - 5, c, d);
         }
         if (open_bar() && cfg.touch_frets != 2) {
             // the open note / the kick: the screen either side of the pads, marked by a strip of its own colour
-            bool down = G.held & (1u << LANE_OPEN);
             float ox0, ox1, ot, orr, lx0, lx1;
             pad_rect(0, &ox0, &ox1, &ot, &orr);
             pad_rect(G.lanes - 1, &lx0, &lx1, &ot, &orr);
-            uint32_t c = lane_colour[6];
-            gfx_rect(0, SCREEN_H - 10, ox0 - 6, 10, ALPHA(c, down ? 255 : 170));
-            gfx_rect(lx1 + 6, SCREEN_H - 10, SCREEN_W - lx1 - 6, 10, ALPHA(c, down ? 255 : 170));
+            const uint32_t c = lane_colour[6];
+            const float d = pad_down(LANE_OPEN), l_ = -gfx_over_x() + 6, r_ = SCREEN_W + gfx_over_x() - 6;
+            if (ox0 - 6 - l_ > 24)
+                glass_button(l_, SCREEN_H - PAD_H * 0.7f, ox0 - 6, SCREEN_H - 5, c, d);
+            if (r_ - lx1 - 6 > 24)
+                glass_button(lx1 + 6, SCREEN_H - PAD_H * 0.7f, r_, SCREEN_H - 5, c, d);
         } else if (open_bar()) {
             bool down = G.held & (1u << LANE_OPEN);
             // thumbs: the strip over the right thumb's columns
@@ -16643,16 +16768,11 @@ static void draw_touch_pads(void)
             // fingers find them: touch_button)
             float bx0, by0, bx1, by1;
             if (touch_button(TB_PAUSE, &bx0, &by0, &bx1, &by1)) {
-                gfx_rect(bx1 - 96, 8, 88, 44, RGBA(0, 0, 0, 120));
-                font_draw(res.ui, "PAUSE", bx1 - 52, 18, 20, RGBA(240, 240, 240, 230), ALIGN_CENTER);
+                pause_button(bx1 - 74, 8, bx1 - 8, 52);
             }
             bool ready = G.sp >= 0.5f && !G.sp_active;
             if (touch_button(TB_STAR, &bx0, &by0, &bx1, &by1)) {
-                float b = ready ? 0.6f + 0.4f * sinf(t * 7) : 0;
-                gfx_rect(bx0 + 8, by0 + 8, bx1 - bx0 - 16, by1 - by0 - 16,
-                         ready ? RGBA(40, 150, 255, (int)(200 * b)) : RGBA(40, 90, 150, 90));
-                font_draw(res.ui, "STAR", (bx0 + bx1) / 2, by0 + 16, 22, WHITE, ALIGN_CENTER);
-                font_draw(res.ui, "POWER", (bx0 + bx1) / 2, by0 + 44, 22, WHITE, ALIGN_CENTER);
+                star_button(bx0 + 8, by0 + 8, bx1 - 4, by0 + 60);
             } else if (ready) {
                 // ready: the upper screen says where to tap
                 float b = 0.6f + 0.4f * sinf(t * 7);
@@ -16704,7 +16824,7 @@ static void draw_fps(float right)
     else
         snprintf(t, sizeof(t), "- fps");
     if (plat_below() <= 0)      // (small, out of the way: it's not part of the show)
-        font_draw(res.ui, t, right - 10, SCREEN_H - 22, 13, RGBA(255, 255, 255, 150), ALIGN_RIGHT);
+        font_draw(res.ui, t, right - 10, SCREEN_H - 22 - (game_touch_pads ? G.vocal ? 66 : PAD_H : 0), 13, RGBA(255, 255, 255, 150), ALIGN_RIGHT);
     else
         font_draw_shadow(res.ui, t, right - 10, SCREEN_H - 30, 20, WHITE, ALIGN_RIGHT);
 }
@@ -16792,7 +16912,7 @@ static void draw_song_top(void)
     if (len > 0) {
         float f = (float)(G.t / len);
         f = f < 0 ? 0 : f > 1 ? 1 : f;
-        if (!cfg.no_progress && !strip_on() && !(cfg.hud_style == 1 && plat_below() <= 0)) {   // (the corner box has the time)
+        if (!cfg.no_progress && (upright_view ? G.vocal || !strip_on() : !strip_on() && cfg.hud_style != 1)) {   // (the corner box has the time)
             // across the top: how far in, the chart's sections as ticks, a bright head; the section you're in named
             // under its start for a moment as it begins
             const float y0 = -gfx_over_y();         // (the screen's own top)
@@ -16835,7 +16955,7 @@ static void draw_song_top(void)
     draw_run_items();
     // held upright only the picture's middle shows: what goes by its sides goes by the screen's
     // the song's card at the start
-    if (G.t < 4.5 && !strip_on() && upright_view) {
+    if (G.t < 4.5 && (G.vocal || !strip_on()) && upright_view) {
         // held upright the song's name is under the picture already: the card is the part and the venue, small
         float a = G.t < 3.5 ? 1 : (float)(4.5 - G.t);
         a = a > 1 ? 1 : a;
@@ -17594,7 +17714,6 @@ static int st_shadow_on(void)
 }
 
 // a plate's shadow: its shape, down and right a little, soft at its edges (a few widening layers, faint each)
-enum { ST_PATH = 48 };
 // a closed outline (clockwise on the page) with its corners rounded, corner k by r[k]: its points
 static int st_path(const float (*v)[2], const float * r, int n, float (*o)[2])
 {
@@ -18138,6 +18257,40 @@ static void draw_hud_st(void)
     #undef BAR_X
 }
 
+// On a phone held upright: the meters in their rails down both sides of the board, and a steel bar across the top of the picture with the dial in the middle of it, the score on its left and
+// the streak and the stars on its right. (It was a dome and three plates in the corner over the stage, a tenth of the screen, and two thin white lines for rails)
+static void draw_hud_up(void)
+{
+    if (!G.vocal) {
+        float lx, ly, lx2, ly2, rx, ry;
+        st_pt(-HALF_W, 0, &lx, &ly), st_pt(-HALF_W, Z_FAR, &lx2, &ly2), st_pt(HALF_W, 0, &rx, &ry);
+        const float left = lx > rx ? 1 : -1;        // (this camera has the board the other way round: whichever side's on the screen's left)
+        const float zm = st_z_at(-HALF_W - ST_RAIL_W, ly - (ly - fmaxf(ly2, 0)) * 0.70f, Z_FAR);
+        st_spine_z = st_plates_z = -1;
+        st_rail(left, Z_FAR, zm, G.rock, true, false);
+        st_rail(-left, Z_FAR, zm, G.sp < 0 ? 0 : G.sp > 1 ? 1 : G.sp, false, G.sp_active);
+    } else {
+        // (a singer has no rails: the crowd's meter under the bar, Star Power's is on its button)
+        const float mx = PORTRAIT_CROP + 12, my = PORTRAIT_BAR + 3;
+        st_flat_plate(mx - 5, my - 5, SCREEN_W - 2 * mx + 10, 20);
+        lamp_meter(mx, my + 1, SCREEN_W - 2 * mx, 8, G.rock, 0, 34);
+    }
+    const double gap = G.score - G.shown_score;
+    G.shown_score = gap < 1 ? G.score : G.shown_score + gap * 0.25 + 1;
+    const float x0 = PORTRAIT_CROP + 5, x1 = SCREEN_W - PORTRAIT_CROP - 5, mid = SCREEN_W / 2, y = 9, ph = PORTRAIT_BAR - 17, cy = y + ph / 2, dh = ph * 0.50f, dw = ph * 0.265f;
+    st_flat_plate(x0, y, x1 - x0, ph);
+    st_icon(x0 + ph * 0.55f, cy, ph * 0.0275f, 0);
+    st_number(mid - ph * 1.05f, cy - dh / 2, dw, dh, (long)G.shown_score, 8, RGBA(246, 247, 248, 255));
+    st_icon(mid + ph * 1.30f, cy, ph * 0.0275f, 1);
+    st_number(mid + ph * 3.10f, cy - dh / 2, dw, dh, (long)G.streak, 4, RGBA(246, 247, 248, 255));
+    const float s0 = mid + ph * 3.10f + ph * 0.42f, R = fminf(ph * 0.21f, (x1 - ph * 0.35f - s0) / 10);
+    st_stars_row(s0 + R, (x1 - ph * 0.30f - s0 - 2 * R) / 4, cy, R);
+    hud_events();
+    const float r = ph * 0.66f, bez = r * DIAL_BEZ;
+    st_dial_bezel(mid, cy + 3, bez);
+    st_dial(mid, cy + 3, r, multiplier());
+}
+
 // two posts of steel from the screen's foot up to there, for what a singer's strip has on it
 static void hud_posts(float x0, float x1, float from)
 {
@@ -18402,40 +18555,11 @@ static void gh_plates(const GhHud * g)
 
 static void draw_hud(void)
 {
-    if (plat_below() > 0 && game_touch_pads && !G.vocal && !G.view_mode && G.lanes > 0) {
+    if (plat_below() > 0 && !G.view_mode && (G.vocal || (game_touch_pads && G.lanes > 0))) {
         // held upright: the strip under the picture, dark, first; the score and the pads go on it
         gfx_below_begin(plat_below());
         gfx_rect_grad(0, 0, SCREEN_W, plat_below(), RGBA(14, 12, 22, 255), RGBA(4, 4, 8, 255));
         gfx_below_end();
-    }
-    if (plat_below() > 0 && G.vocal && !G.view_mode) {
-        // a vocal song held upright: the whole picture across the top; under it the song, the score and a pause
-        // button big enough for a thumb (the picture's own corner chip is tiny up there)
-        float below = plat_below();
-        gfx_below_begin(below);
-        gfx_rect_grad(0, 0, SCREEN_W, below, RGBA(14, 12, 22, 255), RGBA(4, 4, 8, 255));
-        if (G.paused) {                 // (paused, the picture's middle is zoomed for the menu: the strip stays dark)
-            gfx_below_end();
-            goto vocal_strip_done;
-        }
-        gfx_rect(SCREEN_W - 250, 40, 220, 110, RGBA(255, 255, 255, 34));
-        font_draw(res.title, "PAUSE", SCREEN_W - 140, 70, 44, RGBA(240, 240, 240, 235), ALIGN_CENTER);
-        if (G.song) {
-            font_draw_shrink(res.title, G.song->name, 30, 40, 60, 0.55f, SCREEN_W - 320, RGBA(255, 210, 90, 255), ALIGN_LEFT);
-            font_draw_fit(res.ui, G.song->artist, 32, 110, 34, SCREEN_W - 320, RGBA(220, 220, 220, 255), ALIGN_LEFT);
-        }
-        char sc[32];
-        snprintf(sc, sizeof(sc), "%ld", (long)G.shown_score);
-        font_draw_shadow(res.title, sc, SCREEN_W / 2, 190, 70, RGBA(255, 236, 190, 255), ALIGN_CENTER);
-        vox_big_lyrics(G.t, 360, 64);           // the words big where a thumb would have been
-        font_draw(res.ui, "Sing into the mic", SCREEN_W / 2, below - 90, 30, RGBA(170, 170, 190, 200), ALIGN_CENTER);
-        gfx_below_end();
-    }
-vocal_strip_done:
-    if (G.vocal && game_touch_pads && plat_below() <= 0 && !G.view_mode && !G.paused) {
-        // a vocal song on a phone on its side: the pause chip, under the notes' strip (its corner is the strip's)
-        gfx_rect(SCREEN_W - 104, 76, 96, 42, RGBA(0, 0, 0, 140));
-        font_draw(res.ui, "PAUSE", SCREEN_W - 56, 86, 20, RGBA(240, 240, 240, 230), ALIGN_CENTER);
     }
     gfx_2d();
     gfx_blend(BLEND_ALPHA);
@@ -18466,7 +18590,7 @@ vocal_strip_done:
             float w = -gap;
             for (const char * c = word; *c; c++)
                 one[0] = *c, w += font_width(face, one, fs) + gap;
-            float x = sx - w / 2, y = (sy < 500 ? sy : 500) + (G.t < 4.5 && !game_touch_pads ? -58 : cfg.timing_bar ? -14 : 2);
+            float x = sx - w / 2, y = (sy < 500 ? sy : 500) + ((G.t < 4.5 && !game_touch_pads) || (game_touch_pads && plat_below() <= 0) ? -58 : cfg.timing_bar ? -14 : 2);
             for (const char * c = word; *c; c++) {
                 one[0] = *c;
                 font_draw(face, one, x + fs * 0.05f, y + fs * 0.09f, fs, with_alpha(RGBA(0, 0, 0, 230), al), ALIGN_LEFT);
@@ -18475,22 +18599,16 @@ vocal_strip_done:
             }
         }
     }
-    if (cfg.hud_style == 1 && plat_below() <= 0 && !G.vocal)
+    if (plat_below() > 0)
+        draw_hud_up();                  // (a phone held upright: one HUD, whichever's picked)
+    else if (cfg.hud_style == 1 && plat_below() <= 0 && !G.vocal)
         draw_hud_st();                  // (Arcade, or Options > Highway > HUD: Stage Tour's)
     else if (cfg.hud_style == 1 && plat_below() <= 0)
         draw_hud_st_vox();
     else {
         // hung on the highway's rails; a singer's comes out of the screen's edge (several on this device: up from its foot); a phone's thumbs have the bottom corners, theirs is at the top;
-        // held upright it's in the picture's top left corner, inside what's seen of it, and the words sit in the open right of it (PORTRAIT_LYRIC_LEFT)
-        const float below = plat_below();
-        const bool upright = below > 0 && !G.vocal;
-        if (upright)
-            gfx_2d_tall(below);
         GhHud g;
-        if (upright) {
-            gfx_2d_scale(PORTRAIT_CROP + 2, 0, PORTRAIT_HUD_S);
-            gh_block(&g, PORTRAIT_HUD_X - 15, 218, PORTRAIT_HUD_Y + gh_block_high(1), 1);
-        } else if (gh_hung() && gh_places(&g))
+        if (gh_hung() && gh_places(&g))
             gh_rails(&g);
         else if (G.vocal && duo.on) {
             const float w = GH_VOX_W * st_size(), l = hud_mid_x() - w / 2;
@@ -18594,8 +18712,6 @@ vocal_strip_done:
         sprite_rot(needle, dx + 128 * k, dy + 172 * k, 13 * k, 84 * k, needle->w / 2.0f, (float)needle->h, swing, WHITE);
         // the plates over the dome's foot and the needle's pivot
         gh_plates(&g);
-        if (upright)
-            gfx_2d();
     }
     if (G.drums && G.t < 4.5) {
         // which thumb goes where
@@ -18711,11 +18827,13 @@ vocal_strip_done:
     }
     // the top right corner, a line under another: each had a height of its own, and with the lyrics or Stage Tour's clock up
     // there they ran over them and each other
-    float cy = G.vocal && game_touch_pads && !upright_view ? 126 : corner_low() ? 62 : 12;    // (singing: that button's lower)
+    float cy = corner_low() ? 62 : 12;
     if (duel_low() > cy)
         cy = duel_low();
     if (G.sing && cy < 78)
         cy = 78;                        // (under the pitch strip, which lay over them)
+    if (upright_view)
+        cy = fmaxf(cy, PORTRAIT_BAR + (G.vocal ? 24 : G.sing ? 112 : 66));      // (under the bar and the words: BOT was written across them)
     if (st_corner() && !st_on_rail())
         cy = st_corner_top() + SCREEN_H * 0.084f + 7 + 10;
     // (while the gig's poster is there, the first seconds: none of them, they were written across it)
@@ -19512,7 +19630,14 @@ static void draw_frame(void)
         font_draw_shadow(res.title, "SONG FAILED", SCREEN_W / 2, 210, 72, with_alpha(RGBA(255, 90, 70, 255), f > 0.3f ? 1 : f / 0.3f),
                          ALIGN_CENTER);
     }
-    if (strip_on() && !G.view_mode)
+    if (strip_on() && !G.view_mode && plat_below() > 0) {
+        if (!G.vocal) {
+            gfx_rect_grad(PORTRAIT_CROP, PORTRAIT_BAR, SCREEN_W - 2 * PORTRAIT_CROP, 58, RGBA(6, 16, 24, 200), RGBA(4, 10, 16, 180));
+            gfx_rect(PORTRAIT_CROP, PORTRAIT_BAR + 57, SCREEN_W - 2 * PORTRAIT_CROP, 1.5f, RGBA(70, 200, 210, 170));
+            vox_lane(G.t + cfg.video_ms / 1000.0, PORTRAIT_CROP, SCREEN_W - PORTRAIT_CROP, PORTRAIT_BAR + 1, 56);
+            vox_big_lyrics(G.t, SCREEN_W / 2, SCREEN_W - 2 * PORTRAIT_CROP - 20, PORTRAIT_BAR + 62, PORTRAIT_BAR + 108);
+        }
+    } else if (strip_on() && !G.view_mode)
         vox_draw(G.t + cfg.video_ms / 1000.0);
     else if ((!cfg.no_lyrics || G.sing) && G.view_mode < 2) {
         vox_lyrics_down(duel_top());
