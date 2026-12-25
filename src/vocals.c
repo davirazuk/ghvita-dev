@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "lang.h"
 #include "audio.h"
 #include "font.h"
 #include "gfx.h"
@@ -341,7 +342,7 @@ bool vox_load(const char * folder)
             n->perc = !n->text[0] && !n->pitch;
             if (n->text[0] && !n->hyphen)
                 strncat(n->text, " ", sizeof(n->text) - strlen(n->text) - 1);
-            n->w = font_width(res.ui, n->text, LYRIC);
+            lang_hold(true), n->w = font_width(res.ui, n->text, LYRIC), lang_hold(false);
         } else if (line[0] == 'P' && sscanf(line + 1, "%d %d", &a, &b) == 2) {
             V.phrases[V.phrase_count].start = a;
             V.phrases[V.phrase_count++].end = b;
@@ -738,7 +739,7 @@ static void draw_lyrics_in(const VPhrase * ph, int ms, float y, float size, bool
                 c = V.marks[i] > 0.5f ? RGBA(120, 240, 170, 255) : RGBA(255, 200, 80, 255);
         }
         if (n->text[0])
-            font_draw_shadow(res.ui, n->text, x, y, size, c, ALIGN_LEFT);
+            lang_hold(true), font_draw_shadow(res.ui, n->text, x, y, size, c, ALIGN_LEFT), lang_hold(false);
         x += n->w * k;
     }
 }

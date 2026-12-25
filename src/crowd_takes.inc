@@ -351,7 +351,8 @@ static void stances_dump(const char * path, float beat_len)
                 static const int b4[4] = {P_PELVIS, P_SPINE, P_CHEST, P_HEAD};
                 int n = 0;
                 #define PUT(bone, q, x) do { const float * m_ = pal + (bone) * 12, v_[3] = {(q)[0] * (x), (q)[1], (q)[2]}; for (int c_ = 0; c_ < 3; c_++) \
-                    o[n][c_] = m_[c_ * 4] * v_[0] + m_[c_ * 4 + 1] * v_[1] + m_[c_ * 4 + 2] * v_[2] + m_[c_ * 4 + 3]; n++; } while (0)
+                    { o[n][c_] = m_[c_ * 4] * v_[0] + m_[c_ * 4 + 1] * v_[1] + m_[c_ * 4 + 2] * v_[2] + m_[c_ * 4 + 3]; } \
+                    n++; } while (0)
                 for (int k = 0; k < 4; k++)
                     PUT(b4[k], j[k], 1);
                 static const int lb[7] = {S_UPPER, S_FORE, S_HAND, S_THIGH, S_SHIN, S_FOOT, S_TOE};

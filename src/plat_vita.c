@@ -33,6 +33,19 @@
 #include <vitasdk/utils.h>
 #include "plat.h"
 
+int plat_full_screen(int to) { (void)to; return -1; }
+int plat_smooth(int to) { (void)to; return -1; }
+int plat_mics(int i, char * name, size_t size) { (void)i, (void)name, (void)size; return 0; }
+void plat_mic_pick(const char * name) { (void)name; }
+
+const char * plat_language(void)
+{
+    int is = 1;
+    sceAppUtilSystemParamGetInt(SCE_SYSTEM_PARAM_ID_LANG, &is);
+    static const char * const code[] = {"ja", "en", "fr", "es", "de", "it", "nl", "pt", "ru", "ko", "zh", "zh", "fi", "sv", "da", "no", "pl", "pt", "en", "tr"};
+    return is >= 0 && is < (int)(sizeof(code) / sizeof(code[0])) ? code[is] : "";
+}
+
 // The Vita's C library is built for programs of one thread: every lock in its stdio is an empty word (newlib's
 // sys/lock.h without _RETARGETABLE_LOCKING). Two threads opening a file in the same instant - a decoder and the loader,
 // the sounds and the menus - were given the same FILE: one read the other's file, both freed its buffer, and the heap

@@ -1,4 +1,5 @@
 #include "mp.c"
+void lang_names(int which, const void * p, size_t size) { (void)which, (void)p, (void)size; }
 static const uint8_t * D; static size_t L; static int host_; static int64_t now_us_ = 1000000;
 static int next_(int * type, void * buf, int max)
 {

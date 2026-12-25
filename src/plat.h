@@ -109,6 +109,7 @@ bool plat_pad_last(void);                   // a controller (not the keyboard) w
 bool plat_poll_player(int p, Pad * pad);    // player p's pad this frame (p >= 1; false: none)
 int plat_memory_mb(void);             // how much memory the device has (0: it doesn't say)
 bool plat_page(void);                   // it's a browser's page
+const char * plat_language(void);       // the language the device is set to: "pt", "en" ("" unknown)
 void plat_swap(void);
 void plat_test_song(void);          // tests: the clock and the dice as every other run of this song has them (not the Vita's)
 bool plat_web_rested(void);          // the browser: it's had its thread back since this was last asked
@@ -145,6 +146,10 @@ void plat_skip_frame(void);
 void plat_half_rate(bool on);
 // wait for the display's refresh after each frame (off: the frame cap alone paces it)
 void plat_vsync(bool on);
+int plat_full_screen(int to);           // a PC's window: 1 full screen, 0 not (to -1: as it is). -1: this device has no such choice
+int plat_smooth(int to);                // edges smoothed by how many samples a pixel: 0 none, 2, 4, 8, 1 by the screen (to -1: what's chosen); from the next start on. -1: no choice here
+int plat_mics(int i, char * name, size_t size);     // the microphones there are to choose from, and the name of one of them (0: only the one)
+void plat_mic_pick(const char * name);  // the one plat_mic_open opens ("": the device's own choice)
 // in songs the Vita's clocks follow the load (plat_swap watches the frame times): trouble elsewhere (the audio
 // decoder falling behind) asks for full speed
 void plat_perf_trouble(void);

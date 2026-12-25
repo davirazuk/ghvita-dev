@@ -56,6 +56,7 @@
 #include "dl.h"
 #include "plat.h"
 #include "songs.h"
+#include "lang.h"
 #include "game.h"          // game_arcade_lanes: Arcade 4-Lane's own pad layout          // cfg: the keyboard's remappable keys
 #ifdef __ANDROID__
 #include <jni.h>
@@ -69,6 +70,9 @@ static int64_t frame_number;
 static int64_t skip_us;                 // script "suspend"
 static int64_t start_us;
 static char data_dir[512] = "data/";
+#if !defined(__ANDROID__) && !defined(__EMSCRIPTEN__)
+static int smooth_kept(void);
+#endif
 static char asset_dir[512] = "assets/";
 static char shot_dir[512] = ".";
 
@@ -1560,12 +1564,17 @@ void plat_init(void)
     // and without it each lock's edge was a staircase, the guitars' necks and the highway's far lines crawled. A phone
     // or a PC that can't do it gets the window without it
     bool msaa = !getenv("GHV_NOMSAA");
-    int msaa_n = 4;
+    int msaa_n = 4, chosen = 1;
+#ifndef __ANDROID__
+    chosen = smooth_kept();                         // (Options > Smooth edges)
+    if (chosen != 1)
+        msaa_n = chosen, msaa = msaa && chosen > 0;
+#endif
     if ((e = getenv("GHV_MSAA"))) {                 // tests: another sample count (0 turns it off)
         msaa_n = atoi(e) < 0 ? 0 : atoi(e);
         msaa = msaa_n > 0;
     }
-    if (msaa && (wflags & SDL_WINDOW_FULLSCREEN_DESKTOP)) {
+    if (msaa && chosen == 1 && (wflags & SDL_WINDOW_FULLSCREEN_DESKTOP)) {
         // a game rendered at the desktop's own size: on a 1600p or 4K screen 4x anti-aliasing over a 960x544 picture
         // is four samples of ten million pixels, for no visible gain over two (the machine's GPU and fans paid for it)
         SDL_DisplayMode dm;
@@ -1826,20 +1835,7 @@ bool plat_poll(Pad * pad)
         if (ev.type == SDL_KEYDOWN && !ev.key.repeat && (ev.key.keysym.sym == SDLK_F11 ||
             ((ev.key.keysym.sym == SDLK_RETURN || ev.key.keysym.sym == SDLK_KP_ENTER) && (ev.key.keysym.mod & KMOD_ALT)))) {
             // full screen and back, remembered for next time
-            bool full = (SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN_DESKTOP) == SDL_WINDOW_FULLSCREEN_DESKTOP;
-            SDL_SetWindowFullscreen(window, full ? 0 : SDL_WINDOW_FULLSCREEN_DESKTOP);
-            if (full)
-                SDL_SetWindowSize(window, SCREEN_W * 3 / 2, SCREEN_H * 3 / 2);
-            char wp[600];
-            snprintf(wp, sizeof(wp), "%swindowed.txt", data_dir);
-            if (full) {
-                FILE * wf = fopen(wp, "w");
-                if (wf) {
-                    fputs("1\n", wf);
-                    fclose(wf);
-                }
-            } else
-                remove(wp);
+            plat_full_screen(!plat_full_screen(-1));
             SDL_GL_GetDrawableSize(window, &win_w, &win_h);
             alt_enter = true;
         }
@@ -2389,6 +2385,68 @@ void plat_half_rate(bool on)
     half_rate = on;
 }
 
+#if !defined(__ANDROID__) && !defined(__EMSCRIPTEN__)
+static void data_note(const char * name, const char * say)          // a file of a line in the data folder, or none
+{
+    char p[600];
+    snprintf(p, sizeof(p), "%s%s", data_dir, name);
+    if (!say) {
+        remove(p);
+        return;
+    }
+    FILE * f = fopen(p, "w");
+    if (f) {
+        fputs(say, f);
+        fclose(f);
+    }
+}
+
+int plat_full_screen(int to)
+{
+    bool full = (SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN_DESKTOP) == SDL_WINDOW_FULLSCREEN_DESKTOP;
+    if (to >= 0 && full != (to != 0)) {
+        SDL_SetWindowFullscreen(window, full ? 0 : SDL_WINDOW_FULLSCREEN_DESKTOP);
+        if (full)
+            SDL_SetWindowSize(window, SCREEN_W * 3 / 2, SCREEN_H * 3 / 2);
+        data_note("windowed.txt", full ? "1\n" : NULL);      // (the choice is kept)
+        SDL_GL_GetDrawableSize(window, &win_w, &win_h);
+        full = !full;
+    }
+    return full;
+}
+
+static int smooth_kept(void)
+{
+    char p[600];
+    int n = 1;
+    snprintf(p, sizeof(p), "%ssmooth.txt", data_dir);
+    FILE * f = fopen(p, "r");
+    if (f) {
+        if (fscanf(f, "%d", &n) != 1 || n < 0 || n > 8)
+            n = 1;
+        fclose(f);
+    }
+    return n;
+}
+
+int plat_smooth(int to)
+{
+    static int is = -1;
+    if (is < 0)
+        is = smooth_kept();
+    if (to >= 0 && to != is) {
+        char line[16];
+        snprintf(line, sizeof(line), "%d\n", to);
+        data_note("smooth.txt", to == 1 ? NULL : line);
+        is = to;
+    }
+    return is;
+}
+#else
+int plat_full_screen(int to) { (void)to; return -1; }
+int plat_smooth(int to) { (void)to; return -1; }
+#endif
+
 void plat_vsync(bool on)
 {
     // (0 means "swap now", 1 "swap at the refresh"; -1 would ask for adaptive vsync, which some drivers make a
@@ -2526,6 +2584,27 @@ int plat_memory_mb(void)
 #else
     return SDL_GetSystemRAM();
 #endif
+}
+
+const char * plat_language(void)
+{
+    static char code[12];
+    const char * e = getenv("GHV_LANG");
+    if (e || getenv("GHV_SCRIPT") || getenv("GHV_FIXED"))       // tests: the same on every computer
+        return e ? e : "en";
+#if SDL_VERSION_ATLEAST(2, 0, 14)
+    // (the first of the ones they've chosen that the game has)
+    SDL_Locale * l = SDL_GetPreferredLocales();
+    for (int i = 0; l && l[i].language && !code[0]; i++)
+        if (lang_of(l[i].language) >= 0)
+            snprintf(code, sizeof(code), "%s", l[i].language);
+    SDL_free(l);
+#endif
+    static const char * const env[3] = {"LC_ALL", "LC_MESSAGES", "LANG"};
+    for (int i = 0; i < 3 && !code[0]; i++)
+        if ((e = getenv(env[i])) != NULL && e[0])
+            snprintf(code, sizeof(code), "%s", e);
+    return code;
 }
 
 bool plat_page(void)
@@ -2944,6 +3023,34 @@ static void cap_feed(void * ud, Uint8 * stream, int len)
     }
 }
 
+static char mic_name[128];
+void plat_mic_pick(const char * name) { snprintf(mic_name, sizeof(mic_name), "%s", name ? name : ""); }
+
+int plat_mics(int i, char * name, size_t size)
+{
+#if defined(__ANDROID__) || defined(__EMSCRIPTEN__)
+    (void)i, (void)name, (void)size;
+    return 0;
+#else
+    // (asking takes the system a moment: every few seconds, while there's somebody to read it)
+    static char had[12][128];
+    static int n;
+    static Uint32 at;
+    if (!at || SDL_GetTicks() - at > 4000) {
+        n = SDL_GetNumAudioDevices(1);
+        n = n < 0 ? 0 : n > 12 ? 12 : n;
+        for (int k = 0; k < n; k++) {
+            const char * d = SDL_GetAudioDeviceName(k, 1);
+            snprintf(had[k], sizeof(had[0]), "%s", d ? d : "");
+        }
+        at = SDL_GetTicks() | 1;
+    }
+    if (name && size)
+        snprintf(name, size, "%s", i >= 0 && i < n ? had[i] : "");
+    return n;
+#endif
+}
+
 int plat_mic_open(int grain, int rate)
 {
 #ifdef __ANDROID__
@@ -2960,7 +3067,9 @@ int plat_mic_open(int grain, int rate)
         want.samples = (Uint16)(grain < 256 ? 256 : grain);
         want.callback = cap_feed;
         cap_w = cap_r = 0;
-        cap_dev = SDL_OpenAudioDevice(NULL, 1, &want, &have, 0);
+        cap_dev = mic_name[0] ? SDL_OpenAudioDevice(mic_name, 1, &want, &have, 0) : 0;
+        if (!cap_dev)                   // (none chosen, or it isn't plugged in)
+            cap_dev = SDL_OpenAudioDevice(NULL, 1, &want, &have, 0);
         if (!cap_dev) {
             plat_log("mic: %s", SDL_GetError());
             return -1;

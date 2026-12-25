@@ -25,11 +25,13 @@
 <canvas id="canvas" tabindex="-1" oncontextmenu="event.preventDefault()"></canvas>
 <div id="load">
   <h1>GUITAR HERO: STAGE DIVE</h1>
-  <p>Loading the band, the stage and your music...</p>
+  <p id="wait">Loading the band, the stage and your music...</p>
   <div id="bar"><div id="fill"></div></div>
   <div id="msg"></div>
 </div>
 <script>
+(function(){ var t = { pt: 'Carregando a banda, o palco e as suas m\u00fasicas...', es: 'Cargando la banda, el escenario y tu m\u00fasica...', fr: 'Chargement du groupe, de la sc\u00e8ne et de ta musique...',
+  de: 'Band, B\u00fchne und deine Musik werden geladen...', it: 'Carico la band, il palco e la tua musica...' }[(navigator.language || '').slice(0, 2)]; if (t) document.getElementById('wait').textContent = t; })();
 window.__ghStep = 'boot';
 window.__ghReady = false;
 setTimeout(function(){ if (!window.__ghReady) ghFatal('still loading after 45 seconds'); }, 45000);

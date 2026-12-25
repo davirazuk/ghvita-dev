@@ -50,4 +50,11 @@ res=$(grep "^result:" "$log" | head -1)
 if [[ "$res" =~ ^result:\ done ]]; then echo "ok   Test Song Vocals vocals: ${res#*, score }" | cut -c1-80
 else echo "FAIL Test Song Vocals vocals: ${res:-no result}"; tail -5 "$log" | sed 's/^/     /'; fail=1; fi
 rm -f "$log"
+# every venue's shading is for the venue as it is now (tools/venue_shade.sh makes it again)
+log=$(mktemp); echo "1 quit" > $D/quit.txt
+SDL_AUDIODRIVER=dummy GHV_DATA=$D/ GHV_ASSETS=$root/assets/ GHV_FIXED=1 GHV_NODISCFIND=1 GHV_SHADECHECK=1 GHV_SCRIPT=$D/quit.txt timeout 240 $root/build-pc/ghvita >"$log" 2>&1
+res=$(grep "^venues: shading fits" "$log" | head -1)
+if [[ "$res" =~ fits\ ([0-9]+)\ of\ ([0-9]+) ]] && [ "${BASH_REMATCH[1]}" = "${BASH_REMATCH[2]}" ]; then echo "ok   ${res#venues: }"
+else echo "FAIL ${res:-nobody went through the venues}"; grep "^venues: " "$log" | head -5 | sed 's/^/     /'; fail=1; fi
+rm -f "$log"
 exit $fail

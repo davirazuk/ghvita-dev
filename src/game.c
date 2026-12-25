@@ -606,7 +606,6 @@ static void duo_swap(int who)
 #define GF_YN 200
 static struct {
     bool on;                            // its rules (Engine: Guitar Flash, a fretted part, no battle)
-    bool step;                          // drawn in its 24 steps a second
     int diff;
     float Y, Z, y[GF_YN], y_hit;        // seconds on screen, speed added a tick, y after n ticks, y at the note's time
     double arm[6];                      // when each fret was pressed, while it's armed
@@ -13946,7 +13945,6 @@ static void gf_flags(void)
     // (Guitar Flash's own rules, its 24 fps zone and all, retired from the options: the Press engine plays like it
     // without copying it. GHV_GFENGINE keeps the old one for tests)
     GF.on = cfg.engine == 1 && frets && !battle.on && getenv_gfengine();
-    GF.step = cfg.note_steps && !G.vocal;
 }
 
 // ticks since a note at time nt came on screen, at time t: on its clock (24ths, rounded) or smooth
@@ -13981,7 +13979,7 @@ static double draw_now(void)
 {
     // (the video offset: a screen that shows each frame late has the highway drawn that much ahead of the judging)
     double t = G.t + G.ahead + cfg.video_ms / 1000.0;
-    return GF.step ? floor(t * 24 + 0.5) / 24 : t;
+    return t;
 }
 
 static float time_z(double when)

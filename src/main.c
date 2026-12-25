@@ -19,6 +19,7 @@
 #include "plat.h"
 #include "gfx.h"
 #include "font.h"
+#include "lang.h"
 #include "faces.h"
 #include "res.h"
 #include "band3d.h"
@@ -72,7 +73,7 @@ static int mp_go;                   // the main menu's ONLINE submenu: 1 host a 
 static void mp_round_over(void);
 enum { S_TITLE, S_MAIN, S_TOUR, S_SONGS, S_SELECT, S_PRACTICE, S_PLAY, S_PAUSE, S_RESUME, S_RESULTS, S_OPTIONS, S_CALIBRATE, S_EMPTY,
        S_DOWNLOAD, S_UPDATE, S_CAREER, S_NEWS, S_PLAYERS, S_PLAYER_EDIT, S_FACEOFF, S_GIGDONE, S_REPLAYS, S_ROCKERS, S_MULTI,
-       S_MLOBBY, S_MSHARE, S_CONTROLLERS, S_KEYMAP, S_ROGUE };
+       S_MLOBBY, S_MSHARE, S_CONTROLLERS, S_KEYMAP, S_ROGUE, S_SETUP };
 
 static int screen = S_TITLE;
 static double now_s, screen_t;
@@ -186,6 +187,9 @@ static int calib_count;
 static bool calib_playing;
 static bool calib_fresh, calib_start_video;   // the menu asked for the audio or the video test
 static int calib_from = S_MAIN;               // and which screen to hand back to when it's done
+static int controllers_from = 10;   // (S_OPTIONS)
+static void setup_begin(bool one);
+static void songs_again(void);
 // a controller or guitar is plugged in (the Vita's own buttons don't count): the menus name its buttons, not a keyboard
 // the prompts show the keyboard's keys: a PC played on its keyboard last (a controller plugged in but not in use showed
 // its buttons over the keys being pressed; the user: "the keybinds shown arent always what should be")
@@ -201,6 +205,13 @@ static bool plat_pad_last_(void)
 }
 
 // a guitar is plugged in (or a controller set up as one): a pad's A/B/X/Y glyphs mean nothing on it, so the menus
+// what the settings say of the language and the microphone, put into force
+static void settings_in(void)
+{
+    lang_set(cfg.lang);
+    plat_mic_pick(cfg.mic);
+}
+
 // name its own frets and strum
 static bool guitar_plugged(void)
 {
@@ -232,6 +243,7 @@ static const char * guitar_hint(const char * sprite, uint32_t * col)
 // written into the sentences as the Vita's: "Press X" on a PC, where X is Back
 static const char * bt(const char * in)
 {
+    in = tr(in);
     static const struct { const char * tok; int key; const char * sprite, * pad; } b[] = {
         {"{X}", KM_CROSS, "btn_cross", "X"}, {"{O}", KM_CIRCLE, "btn_circle", "Circle"}, {"{S}", KM_SQUARE, "btn_square", "Square"},
         {"{T}", KM_TRIANGLE, "btn_triangle", "Triangle"}, {"{L}", KM_L, "btn_l", "L"}, {"{R}", KM_R, "btn_r", "R"},
@@ -1362,6 +1374,10 @@ static void panel(float x, float y, float w, float h)
 // capitals, accented and Greek and Cyrillic letters too (the list's titles)
 static void upper(char * out, size_t size, const char * in)
 {
+    if (lang_is_name(in) && *in != *AS_IS && size > 1)
+        *out++ = *AS_IS, size--;        // (a song's name in capitals is one still)
+    else if (*in != *AS_IS)
+        in = tr(in);                    // (put into the player's language as it stands: there's no line for "SET 2 CLEARED")
     size_t k = 0;
     const unsigned char * p = (const unsigned char *)in;
     while (*p && k + 4 < size) {
@@ -1412,10 +1428,60 @@ static void say(const char * text)
 }
 
 // text in lines of max_w at most (up to max_lines), from y down; the height used
+// what's good about it, but what's bad: each in the player's language, and a capital first where it's a sentence
+static void two_said(char * o, size_t size, const char * good, const char * joint, const char * bad, bool sentence)
+{
+    snprintf(o, size, "%s%s%s", tr(good), bad[0] ? tr(joint) : "", bad[0] ? tr(bad) : "");
+    if (!sentence)
+        return;
+    if ((unsigned char)o[0] == 0xC3 && (unsigned char)o[1] >= 0xA0)
+        o[1] = (char)((unsigned char)o[1] - 32);
+    else
+        o[0] = (char)toupper((unsigned char)o[0]);
+}
+
+// how many lines draw_wrapped makes of it
+static int wrapped_lines(const char * p, float size, float max_w)
+{
+    char line[256];
+    int lines = 0;
+    lang_hold(true);
+    while (*p) {
+        size_t best = 0, n = 0;
+        for (;;) {
+            size_t k = n;
+            while (p[k] == ' ')
+                k++;
+            while (p[k] && p[k] != ' ')
+                k++;
+            if (k >= sizeof(line))
+                break;
+            memcpy(line, p, k);
+            line[k] = 0;
+            if (best && font_width(res.ui, line, size) > max_w)
+                break;
+            best = n = k;
+            if (!p[k])
+                break;
+        }
+        for (p += best; *p == ' '; p++)
+            ;
+        lines++;
+    }
+    lang_hold(false);
+    return lines;
+}
+
 static float draw_wrapped(const char * text, float x, float y, float size, float max_w, int max_lines, uint32_t color)
 {
     char line[256];
     int lines = 0;
+    const char * in = text;
+    text = tr(text);
+    if (text != in)                     // (longer in another language: smaller, till it's all there)
+        for (int i = 0; i < 6 && wrapped_lines(text, size, max_w) > max_lines; i++)
+            size *= 0.955f;
+    lang_hold(true);                    // (its lines are pieces of it)
     const char * p = text;
     while (*p && lines < max_lines) {
         // as many words as fit
@@ -1448,6 +1514,7 @@ static float draw_wrapped(const char * text, float x, float y, float size, float
                       color, ALIGN_LEFT);
         lines++;
     }
+    lang_hold(false);
     return lines * size * 1.15f;
 }
 
@@ -1548,9 +1615,10 @@ static void title_screen(void)
         tap_item(20, 20, 490, 500, 0);
         menu_alone = true;
     }
-    font_draw_shadow(TITLE_FONT, touch_only ? "TAP TO ROCK" : kb_prompts() ? "PRESS ENTER TO ROCK" : "PRESS X TO ROCK",
-                     upright ? 255 : SCREEN_W * 0.74f, upright ? 498 : 452, upright ? 40 : 46, fade_alpha(RGBA(255, 220, 120, 255), a),
-                     ALIGN_CENTER);
+    const char * go_on = touch_only ? "TAP TO ROCK" : kb_prompts() ? "PRESS ENTER TO ROCK" : "PRESS X TO ROCK";
+    const float size = upright ? 40 : 46, wide = font_width(TITLE_FONT, go_on, size), room = 452;       // (longer in some languages: off the picture's side)
+    font_draw_shadow(TITLE_FONT, go_on, upright ? 255 : SCREEN_W * 0.74f, upright ? 498 : 452, wide > room ? size * room / wide : size,
+                     fade_alpha(RGBA(255, 220, 120, 255), a), ALIGN_CENTER);
     gfx_end();
 }
 
@@ -2680,7 +2748,7 @@ static void side_band(float x, float y, float w, float h, double since)
         if (since > 0.3 + 0.12 * k)
             menu_rocker(r, who, band_look(r), cx, feet - 1.02f * ppm, ppm, 0.3f, r == 2 ? 0.25f : r == 3 ? -0.25f : 0);
 #else
-        (void)since, (void)feet, (void)who;
+        (void)since, (void)feet, (void)who, (void)ppm;
         font_draw(res.display, what[r], cx, y + h / 2 - 14, 26, RGBA(120, 130, 152, 255), ALIGN_CENTER);
 #endif
         font_draw_fit(res.ui, name, cx, y + h - 34, 13, cw - 8, WHITE, ALIGN_CENTER);
@@ -2866,18 +2934,31 @@ static void main_upright(const char * head, const char * const * vl, const char 
     gfx_2d();
 }
 
+// (not in a test, which drives the menus as they are: GHV_SETUP=1 there)
+static bool setup_wanted(void)
+{
+    if (getenv("GHV_SETUP"))
+        return true;
+    return !getenv("GHV_SCRIPT") && !getenv("GHV_SONG") && !getenv("GHV_SCREEN") && !getenv("GHV_FIXED");
+}
+
 static void main_menu(void)
 {
     duo_armed = quad_armed = false;     // (local players last till the main menu)
     for (int k = 0; k < 4; k++)
         lobby_join[k].in = false;
     static int offered;                 // the build last put up: a newer one found later is offered too
+    if (!cfg.setup && setup_wanted()) {
+        setup_begin(false);             // (nobody's been asked yet)
+        return;
+    }
     menu_music();
-    update_check(gap_s > 60);           // back from sleep: the Wi-Fi's up again, and builds may have come out
+    if (!cfg.no_updates)
+        update_check(gap_s > 60);       // back from sleep: the Wi-Fi's up again, and builds may have come out
     const char * news = update_news();
     if (news)
         say(news);
-    if (update_state() == UP_AVAILABLE && offered != update_version()) {
+    if (!cfg.no_updates && update_state() == UP_AVAILABLE && offered != update_version()) {
         offered = update_version();
         go(S_UPDATE);
         return;
@@ -3092,7 +3173,7 @@ static void main_menu(void)
             draw_toast();
             char whob[64];
             snprintf(whob, sizeof(whob), "Player: %s", player_name(player_current()));
-            const char * help[] = {"btn_cross", "Select", "btn_circle", "Back", "btn_select", whob};
+            const char * help[] = {"btn_cross", "Choose", "btn_circle", "Back", "btn_select", whob};
             help_bar(help, 6);
             gfx_end();
             return;
@@ -3215,7 +3296,7 @@ static void main_menu(void)
         draw_toast();
         char whob[64];
         snprintf(whob, sizeof(whob), "Player: %s", player_name(player_current()));
-        const char * help[] = {"btn_cross", "Select", "btn_circle", "Back", "btn_select", whob};
+        const char * help[] = {"btn_cross", "Choose", "btn_circle", "Back", "btn_select", whob};
         help_bar(help, 6);
         gfx_end();
         return;
@@ -3466,7 +3547,7 @@ static void main_menu(void)
     draw_toast();
     char who[64];
     snprintf(who, sizeof(who), "Player: %s", player_name(player_current()));
-    const char * help[] = {"btn_cross", "Select", "btn_circle", "Back", "btn_select", who};
+    const char * help[] = {"btn_cross", "Choose", "btn_circle", "Back", "btn_select", who};
     help_bar(help, 6);
     gfx_end();
 }
@@ -4564,7 +4645,7 @@ static void download_screen(void)
     if (pressed & BTN_TRIANGLE) {
         plat_log("search: keyboard open");
         char title[64];
-        snprintf(title, sizeof(title), "Search %s", dl_site == DL_CHORUS ? "Chorus Encore" : "RhythmVerse");
+        snprintf(title, sizeof(title), "%s", dl_site == DL_CHORUS ? "Search Chorus Encore" : "Search RhythmVerse");
         snprintf(dl_typed, sizeof(dl_typed), "%s", dl_query[dl_site]);
         dl_typing = true;
         kb_library = false;
@@ -4808,7 +4889,7 @@ static void download_screen(void)
     if (dl_typing) {
         // the desktop build's keyboard (the Vita's draws itself over this)
         panel(150, 190, 660, 150);
-        snprintf(t, sizeof(t), "Search %s", dl_site == DL_CHORUS ? "Chorus Encore" : "RhythmVerse");
+        snprintf(t, sizeof(t), "%s", dl_site == DL_CHORUS ? "Search Chorus Encore" : "Search RhythmVerse");
         font_draw_shadow(res.ui, t, SCREEN_W / 2, 214, 26, RGBA(255, 230, 150, 255), ALIGN_CENTER);
         gfx_rect(190, 256, 580, 44, RGBA(10, 10, 12, 230));
         snprintf(t, sizeof(t), "%s%s", dl_typed, fmod(now_s, 1.0) < 0.5 ? "_" : " ");
@@ -5916,15 +5997,7 @@ static void list_menu_update(void)
             list_menu = false;
         } else if (list_row == 4) {
             // songs changed by hand on a PC can keep their folder's time: this reads them all
-            stop_preview();
-            art_for = preview_for = -1;
-            sel = pos = top = 0;
-            songs_forget();
-            STEP("songs_scan");
-    songs_scan(scan_progress);
-    STEP("after songs_scan");
-            view_stale = true;
-            setlist_n = 0;
+            songs_again();
             list_menu = false;
         } else if (list_row == 5 && s) {
             int at = setlist_find(sel);
@@ -7321,7 +7394,7 @@ static void practice_screen(void)
         static const char * help[] = {"btn_cross", "End here", "btn_up", "Move", "btn_circle", "Change start"};
         help_bar(help, 6);
     } else {
-        static const char * help[] = {"btn_cross", "Choose", "btn_left", "Change", "btn_start", "Start", "btn_circle", "Change end"};
+        static const char * help[] = {"btn_cross", "Choose", "btn_left", "Change", "btn_start", "Begin", "btn_circle", "Change end"};
         help_bar(help, 8);
     }
     gfx_end();
@@ -8667,7 +8740,7 @@ static void draw_places(const Song * s)
 {
     static const uint32_t medal[4] = {RGBA(255, 208, 70, 255), RGBA(206, 214, 228, 255), RGBA(214, 142, 84, 255), RGBA(120, 126, 142, 255)};
     char t[160];
-    snprintf(t, sizeof(t), "%s   -   %s", party_name(result.party < 0 ? 0 : result.party), s ? s->name : "");
+    snprintf(t, sizeof(t), AS_IS "%s   -   %s", tr(party_name(result.party < 0 ? 0 : result.party)), s ? s->name : "");
     font_draw_fit(res.ui, t, SCREEN_W / 2, 100, 20, 820, ui_new() ? STC_INFO : RGBA(230, 225, 215, 255), ALIGN_CENTER);
     const int n = result.places_n;
     const float h = n > 3 ? 74 : 84, top = 142 + (4 - n) * 24;
@@ -9079,7 +9152,7 @@ static void results_screen(void)
     if (s) {
         // failed, the big line doesn't name the song
         char who[200];
-        snprintf(who, sizeof(who), "%s  -  %s", s->name, s->artist);
+        snprintf(who, sizeof(who), AS_IS "%s  -  %s", s->name, s->artist);
         if (result.battle || result.versus) {
             // head to head: a bar each, as long as its score, the winner's lit
             int top = result.score > result.rival_score ? result.score : result.rival_score;
@@ -9475,26 +9548,27 @@ enum { O_SPEED, O_HIGHWAY, O_VENUE, O_BAND, O_SING, O_SINGDIFF, O_OFFSET, O_LAYO
        O_CAMERA, O_HWALPHA, O_VLIGHT, O_FLASH, O_POPUPS, O_TIMING, O_LIVE, O_VANISH, O_MISSSND, O_REAR, O_BEND, O_COUNTDOWN,
        O_RESET, O_FIVEPADS, O_DOUBLEKICK, O_EASYSUS, O_COUNTIN, O_SCREENS, O_PROGRESS, O_CUPS, O_AUTOREPRESS, O_FLATNOTES, O_NOTESIZE, O_WOBBLE, O_FIRE, O_CROWDHANDS, O_VIGNETTE, O_LYRICS, O_MENUMUSIC, O_SINGSP, O_SHRINKCHECK, O_GHOST, O_RIVAL, O_WINDOW, O_LIGHTFX, O_SONGSPEED,
        O_FRAMERATE, O_STILLCAM, O_PRESET,
-       O_BACKDROP, O_RATINGS, O_HWLEN, O_SUDDEN, O_HARDROCK, O_TAPS, O_ARCADE, O_UISTYLE, O_HUDSTYLE, O_ENGINE, O_STEPS, O_PICK0, O_PICK1, O_PICK2, O_PICK3, O_BAND3D, O_BANDCAM, O_KEEPSING, O_VOICESTYLE, O_TOUCHFRETS, O_STRUM, O_VOFFSET, O_CALA, O_CALV, O_HITWIN, O_HAPTICS, O_CONTROLLERS, O_SHRINKNEW, O_HWLAT, O_KEYMAP, O_DISC, O_FPS_CAP, O_VSYNC, O_RSCALE, O_COUNT };
+       O_BACKDROP, O_RATINGS, O_HWLEN, O_SUDDEN, O_HARDROCK, O_TAPS, O_ARCADE, O_UISTYLE, O_HUDSTYLE, O_ENGINE, O_PICK0, O_PICK1, O_PICK2, O_PICK3, O_KEEPSING, O_VOICESTYLE, O_TOUCHFRETS, O_STRUM, O_VOFFSET, O_CALA, O_CALV, O_HITWIN, O_HAPTICS, O_CONTROLLERS, O_SHRINKNEW, O_HWLAT, O_KEYMAP, O_DISC, O_FPS_CAP, O_VSYNC, O_RSCALE, O_LANG, O_SETUP, O_UPDATES, O_FULL, O_SMOOTH, O_MIC, O_RESCAN, O_COUNT };
 
 // the options by subject, L and R between them
-enum { OPT_TABS = 11, OPT_TAB_MAX = 24 };
-static const char * opt_tab_names[OPT_TABS] = {"GAMEPLAY", "MODIFIERS", "CALIBRATION", "CONTROLS", "HUD & MENUS", "HIGHWAY", "STAGE", "GRAPHICS", "SOUND", "SINGING", "LIBRARY"};
+enum { OPT_TABS = 12, OPT_TAB_MAX = 24 };
+static const char * opt_tab_names[OPT_TABS] = {"GENERAL", "GAMEPLAY", "MODIFIERS", "CALIBRATION", "CONTROLS", "HUD & MENUS", "HIGHWAY", "STAGE", "GRAPHICS", "SOUND", "SINGING", "LIBRARY"};
 static const int opt_tabs[OPT_TABS][OPT_TAB_MAX + 1] = {
-    {O_SPEED, O_SONGSPEED, O_WINDOW, O_ENGINE, O_ARCADE, O_TAPS, O_EASYSUS, O_AUTOREPRESS, O_COUNTDOWN, O_GHOST, O_RIVAL, O_RESET, -1},
-    {O_NOFAIL, O_SUDDEN, O_HARDROCK, O_VANISH, -1},
+    {O_LANG, O_SETUP, O_UPDATES, O_RESET, -1},
+    {O_SPEED, O_WINDOW, O_ENGINE, O_ARCADE, O_EASYSUS, O_AUTOREPRESS, O_COUNTIN, O_COUNTDOWN, O_GHOST, O_RIVAL, -1},
+    {O_SONGSPEED, O_NOFAIL, O_TAPS, O_HARDROCK, O_SUDDEN, O_VANISH, -1},          // (GET READY's, in its order)
     {O_CALA, O_CALV, O_OFFSET, O_VOFFSET, O_HWLAT, -1},
     {O_CONTROLLERS, O_KEYMAP, O_STRUM, O_TOUCHFRETS, O_LAYOUT, O_HAPTICS, O_LEFTY, O_TILT, O_REAR, O_DRUMKEYS, O_FIVEPADS, O_DOUBLEKICK, -1},
     {O_HUDSTYLE, O_UISTYLE, O_LYRICS, O_POPUPS, O_RATINGS, O_TIMING, O_HITWIN, O_LIVE, O_PROGRESS, O_FPS, -1},
-    {O_HIGHWAY, O_HWALPHA, O_HWLEN, O_CAMERA, O_FLATNOTES, O_NOTESIZE, O_STEPS, O_CUPS, O_WOBBLE, O_FIRE, -1},
+    {O_HIGHWAY, O_HWALPHA, O_HWLEN, O_CAMERA, O_FLATNOTES, O_NOTESIZE, O_CUPS, O_WOBBLE, O_FIRE, -1},
     // (one row each for the camera and the band: there were two, that asked for the same thing or only meant something together)
     {O_VENUE, O_BACKDROP, O_VLIGHT, O_STILLCAM, O_BAND, O_PICK0, O_PICK1, O_PICK2, O_PICK3, O_CROWDHANDS, O_SCREENS, O_FLASH, O_VIGNETTE, -1},
     // (and for the frame rate: where the device has one of its own to follow it's O_FPS_CAP, else O_FRAMERATE. Both were shown, "Frame rate 60 fps" over
     // "Frame cap 240 fps")
-    {O_PRESET, O_FRAMERATE, O_FPS_CAP, O_VSYNC, O_RSCALE, O_LIGHTFX, -1},
-    {O_MUSIC, O_SFX, O_CROWD, O_MENUMUSIC, O_COUNTIN, O_DRUMHITS, O_MISSSND, O_BEND, -1},
-    {O_SING, O_SINGDIFF, O_SINGSP, O_VOICESTYLE, O_KEEPSING, -1},
-    {O_DISC, O_SHRINKNEW, O_SHRINKCHECK, -1}
+    {O_PRESET, O_FULL, O_FRAMERATE, O_FPS_CAP, O_VSYNC, O_RSCALE, O_SMOOTH, O_LIGHTFX, -1},
+    {O_MUSIC, O_SFX, O_CROWD, O_MENUMUSIC, O_DRUMHITS, O_MISSSND, O_BEND, -1},
+    {O_SING, O_SINGDIFF, O_SINGSP, O_MIC, O_VOICESTYLE, O_KEEPSING, -1},
+    {O_RESCAN, O_DISC, O_SHRINKNEW, O_SHRINKCHECK, -1}
 };
 static int opt_tab, opt_top;
 // the tabs as shown: on a phone without the Vita's buttons, tilt, the rear pad and the button layouts aren't there
@@ -9516,6 +9590,12 @@ static void opt_list_make(bool phone)
                 continue;               // a PC has no tilt, no rear pad, no Vita buttons to lay out
             if (o == O_KEYMAP && !game_pc_keys)
                 continue;               // only a PC plays on its keyboard
+            if ((o == O_FULL && plat_full_screen(-1) < 0) || (o == O_SMOOTH && plat_smooth(-1) < 0) || (o == O_MIC && plat_mics(0, NULL, 0) < 2))
+                continue;               // (a PC's window; and one microphone's no choice)
+#if defined(__ANDROID__) || defined(__EMSCRIPTEN__)
+            if (o == O_UPDATES)
+                continue;               // (a phone's app sees to its own, a page is always the newest)
+#endif
 #if defined(__vita__) || defined(__ANDROID__) || defined(__EMSCRIPTEN__) || defined(GHV_GLES)
             if (o == O_RSCALE || o == O_VSYNC)
                 continue;               // (a PC's: its window drawn smaller and stretched; a screen quicker than theirs; nothing waits for the screen but there)
@@ -9681,8 +9761,6 @@ static void option_text(int i, char * name, char * value, size_t n)
                                  : res_venue_title(cfg.venue));
         break;
     case O_BAND: strcpy(name, "Band on stage"); snprintf(value, n, "%s", cfg.no_band ? "Off" : cfg.band_pictures ? "Cardboard" : "On"); break;
-    case O_BAND3D: strcpy(name, "Band models"); snprintf(value, n, "%s", cfg.band_pictures ? "Pictures" : "3D models"); break;
-    case O_BANDCAM: strcpy(name, "Band camera"); snprintf(value, n, "%s", cfg.band_pictures ? "-" : cfg.stage_only ? "Whole stage" : "Close-ups"); break;
     case O_PICK0: case O_PICK1: case O_PICK2: case O_PICK3: {
         static const char * roles[4] = {"Drummer", "Singer", "Guitarist", "Bassist"};
         int r = i - O_PICK0;
@@ -9818,7 +9896,6 @@ static void option_text(int i, char * name, char * value, size_t n)
     case O_HUDSTYLE: strcpy(name, "HUD style"); snprintf(value, n, "%s", cfg.hud_style ? "Stage Tour" : "Guitar Hero"); break;
     case O_ARCADE: strcpy(name, "Arcade lanes"); snprintf(value, n, "%s", cfg.arcade == 2 ? "5-Lane" : "4-Lane"); break;
     case O_ENGINE: strcpy(name, "Fret presses"); snprintf(value, n, "%s", cfg.engine ? "One a note (Flash)" : "Guitar Hero"); break;
-    case O_STEPS: strcpy(name, "Note motion"); snprintf(value, n, "%s", cfg.note_steps ? "24 fps (Flash)" : "Smooth"); break;
     case O_PRESET: {
         static const char * const pn[] = {"Full", "Balanced", "Battery", "Custom"};
         strcpy(name, "Graphics preset");
@@ -9912,6 +9989,27 @@ static void option_text(int i, char * name, char * value, size_t n)
             snprintf(value, n, "%s", bt_press(" to import"));
         break;
     }
+    case O_LANG:
+        strcpy(name, "Language");
+        if (cfg.lang[0])
+            snprintf(value, n, "%s", lang_name(lang_now()));
+        else
+            snprintf(value, n, "This device's (%s)", lang_name(lang_now()));
+        break;
+    case O_SETUP: strcpy(name, "First-time setup"); snprintf(value, n, "%s", bt_press(" to go through it")); break;
+    case O_UPDATES: strcpy(name, "Look for updates"); snprintf(value, n, "%s", cfg.no_updates ? "Off" : "On"); break;
+    case O_FULL: strcpy(name, "Full screen"); snprintf(value, n, "%s", plat_full_screen(-1) > 0 ? "On" : "Off"); break;
+    case O_SMOOTH: {
+        const int k = plat_smooth(-1);
+        strcpy(name, "Smooth edges");
+        if (k > 1)
+            snprintf(value, n, "%dx", k);
+        else
+            snprintf(value, n, "%s", k ? "By your screen" : "Off");
+        break;
+    }
+    case O_MIC: strcpy(name, "Microphone"); snprintf(value, n, "%.60s", cfg.mic[0] ? cfg.mic : "The computer's own choice"); break;
+    case O_RESCAN: strcpy(name, "Look for songs again"); snprintf(value, n, "%s", bt_press("")); break;
     case O_RESET: strcpy(name, "Reset settings"); snprintf(value, n, "%s", opt_reset_armed ? bt_press(" again") : bt_press("")); break;
     }
 }
@@ -9971,6 +10069,38 @@ static void change_option(int i, int d)
                      res.highway_names[(cur + d + res.highway_count) % res.highway_count]);
         break;
     }
+    case O_LANG: {
+        int k = cfg.lang[0] ? lang_now() + 1 : 0;       // (the device's own first)
+        k = (k + d + LANG_COUNT + 1) % (LANG_COUNT + 1);
+        snprintf(cfg.lang, sizeof(cfg.lang), "%s", k ? lang_code(k - 1) : "");
+        lang_set(cfg.lang);
+        break;
+    }
+    case O_UPDATES: cfg.no_updates = !cfg.no_updates; break;
+    case O_FULL: plat_full_screen(!plat_full_screen(-1)); break;
+    case O_SMOOTH: {
+        static const int by[] = {1, 0, 2, 4, 8};
+        int k = 0;
+        for (int i = 0; i < 5; i++)
+            k = by[i] == plat_smooth(-1) ? i : k;
+        plat_smooth(by[(k + d + 5) % 5]);
+        break;
+    }
+    case O_MIC: {
+        char nm[128];
+        const int many = plat_mics(0, NULL, 0);
+        int k = 0;
+        for (int i = 0; i < many; i++) {
+            plat_mics(i, nm, sizeof(nm));
+            k = !strcmp(nm, cfg.mic) ? i + 1 : k;
+        }
+        k = (k + d + many + 1) % (many + 1);
+        cfg.mic[0] = 0;
+        if (k)
+            plat_mics(k - 1, cfg.mic, sizeof(cfg.mic));
+        plat_mic_pick(cfg.mic);
+        break;
+    }
     case O_VENUE: {
         // each song's own, random, none, then every venue by name
         int n = res.venue_count + 3, cur = 0;
@@ -9995,8 +10125,6 @@ static void change_option(int i, int d)
         cfg.no_band = to == 2, cfg.band_pictures = to == 1;
         break;
     }
-    case O_BAND3D: cfg.band_pictures = !cfg.band_pictures; break;
-    case O_BANDCAM: cfg.stage_only = !cfg.stage_only; break;
     case O_PICK0: case O_PICK1: case O_PICK2: case O_PICK3: {
         // each song's own, then every one of that role
         static const char * roles[4] = {"drummer", "vocalist", "guitarist", "bassist"};
@@ -10083,7 +10211,6 @@ static void change_option(int i, int d)
     case O_UISTYLE: cfg.ui_style = cfg.ui_style == 2 ? 0 : 2; break;
     case O_HUDSTYLE: cfg.hud_style = !cfg.hud_style; break;
     case O_ENGINE: cfg.engine = !cfg.engine; break;
-    case O_STEPS: cfg.note_steps = !cfg.note_steps; break;
     case O_PRESET: {
         int p = graphics_preset();
         set_graphics_preset(((p > 2 ? (d > 0 ? -1 : 3) : p) + d + 3) % 3);
@@ -10177,6 +10304,18 @@ static void lobby_change(int row, int d)
         change_option(m[row - LR_MODS], d);
 }
 
+// the songs folder read from the top
+static void songs_again(void)
+{
+    stop_preview();
+    art_for = preview_for = -1;
+    sel = pos = top = 0;
+    songs_forget();
+    songs_scan(scan_progress);
+    view_stale = true;
+    setlist_n = 0;
+}
+
 static void options_screen(void)
 {
     if (pressed & (BTN_L | BTN_R)) {
@@ -10236,15 +10375,33 @@ static void options_screen(void)
                 cfg.last_part = keep.last_part;
                 cfg.last_diff = keep.last_diff;
                 cfg.sort = keep.sort;
+                cfg.setup = 1;
+                memcpy(cfg.lang, keep.lang, sizeof(cfg.lang)), memcpy(cfg.mic, keep.mic, sizeof(cfg.mic));
                 memcpy(cfg.last_song, keep.last_song, sizeof(cfg.last_song));
                 audio_set_volumes(cfg.music_vol / 10.0f, cfg.sfx_vol / 10.0f);
             }
             opt_reset_armed = !opt_reset_armed;
             ui_sound(SND_UI_SELECT);
         }
+    } else if (opt == O_SETUP) {
+        if (pressed & BTN_CROSS) {
+            ui_sound(SND_UI_SELECT);
+            setup_begin(false);
+            return;
+        }
+    } else if (opt == O_RESCAN) {
+        if (pressed & BTN_CROSS) {
+            ui_sound(SND_UI_SELECT);
+            const int had = songs_count();
+            songs_again();
+            const int now_ = songs_count();
+            snprintf(toast, sizeof(toast), now_ > had ? "%d new songs" : "%d songs, nothing new", now_ > had ? now_ - had : now_);
+            toast_t = now_s;
+        }
     } else if (opt == O_CONTROLLERS) {
         if (pressed & BTN_CROSS) {
             ui_sound(SND_UI_SELECT);
+            controllers_from = S_OPTIONS;
             go(S_CONTROLLERS);
             return;
         }
@@ -10312,12 +10469,12 @@ static void options_screen(void)
         tap_btn(rx + rw * 0.65f, 98, rw * 0.35f, 38, BTN_R);
     } else {
         // the categories: the current one lit, L / R (or a tap) between them
-        select_bar(24, 106 + glide(GL_OPTTAB, opt_tab * 33.0f) - 3, 190, 31, WHITE);     // (gliding to the tab)
+        select_bar(24, 106 + glide(GL_OPTTAB, opt_tab * 30.0f) - 3, 190, 28, WHITE);     // (gliding to the tab)
         for (int i = 0; i < OPT_TABS; i++) {
             bool cur = i == opt_tab;
-            float y = 106 + i * 33;
-            tap_btn(24, y - 3, 190, 31, i < opt_tab ? BTN_L : i > opt_tab ? BTN_R : 0);
-            font_draw(res.ui, opt_tab_names[i], 40, y + 2, 19, cur ? RGBA(255, 240, 200, 255) : RGBA(200, 178, 150, 255), ALIGN_LEFT);
+            float y = 106 + i * 30;
+            tap_btn(24, y - 3, 190, 28, i < opt_tab ? BTN_L : i > opt_tab ? BTN_R : 0);
+            font_draw(res.ui, opt_tab_names[i], 40, y + 1, 19, cur ? RGBA(255, 240, 200, 255) : RGBA(200, 178, 150, 255), ALIGN_LEFT);
         }
         // this category's name over its list
         font_draw(TITLE_FONT, opt_tab_names[opt_tab], rx, 100, 28, ui_new() ? WHITE : RGBA(255, 220, 140, 255), ALIGN_LEFT);
@@ -10501,7 +10658,13 @@ static void options_screen(void)
         [O_HUDSTYLE] = "Guitar Hero: World Tour's rock dome, score plates and multiplier. Stage Tour: LCD digits, a multiplier dial, the time and the next star.",
         [O_ARCADE] = "Arcade plays the whole band on one chart, no strum. 4-Lane has four buttons, 5-Lane adds Yellow. It keeps its own scores.",
         [O_ENGINE] = "With Strum off. Guitar Hero: a fret held down plays a hammer-on it fits. One a note: every note is its own press, as in Guitar Flash.",
-        "24 fps moves the notes in Guitar Flash's 24 steps a second, at any frame rate. Smooth moves them every frame.",
+        [O_LANG] = "The language of everything the game says. Song names, lyrics and what other players write stay as they are.",
+        [O_SETUP] = "The questions of the first start again: your language, what you play on, how it looks, and in time with the sound.",
+        [O_UPDATES] = "Looks for a newer version when you're in the menus, and asks before it does anything.",
+        [O_FULL] = "The whole screen or a window. F11 does it too, at any time.",
+        [O_SMOOTH] = "Smooths the staircase along slanted edges. More is cleaner and harder on the graphics card. Takes effect the next time you start the game.",
+        [O_MIC] = "Which microphone you sing into, when there's more than one.",
+        [O_RESCAN] = "Reads the songs folder from the top: for songs you've added, changed or taken away by hand.",
         [O_FPS_CAP] = "How many times a second the game draws. More is smoother; fewer keeps the device cool and quiet, and saves battery.",
         [O_PICK0] = "Who's on the drums: one of the band, your own rocker, or a different one every song.",
         [O_PICK1] = "Who sings: one of the band, your own rocker, or a different one every song.",
@@ -10597,6 +10760,7 @@ static void options_screen(void)
 static void player_reload(void)
 {
     config_load();
+    settings_in();
     career_load();
     achieve_load();
     STEP("tour_load");
@@ -11606,7 +11770,7 @@ static void career_screen(void)
     rows[1].label = "Full combos";
     snprintf(rows[1].value, 48, "%d", career.full_combos);
     rows[2].label = "Notes hit";
-    snprintf(rows[2].value, 48, "%s of %s", commas(career.notes_hit), commas(career.notes_total));
+    snprintf(rows[2].value, 48, "%s %s %s", commas(career.notes_hit), tr("of"), commas(career.notes_total));
     rows[3].label = "Accuracy";
     snprintf(rows[3].value, 48, "%.1f%%", career.notes_total ? career.notes_hit * 100.0 / career.notes_total : 0.0);
     rows[4].label = "Best streak";
@@ -12296,6 +12460,17 @@ static void rockers_screen(void)
     gfx_end();
 }
 
+static void news_read(void)
+{
+    char path[400];
+    snprintf(path, sizeof(path), "%sseen.txt", plat_data_dir());
+    FILE * f = fopen(path, "w");
+    if (f) {
+        fprintf(f, "%d\n", GHV_BUILD);
+        fclose(f);
+    }
+}
+
 static void news_screen(void)
 {
 #ifdef __EMSCRIPTEN__
@@ -12304,6 +12479,10 @@ static void news_screen(void)
         go(S_TITLE);
 #endif
     static const char * const lines[] = {
+        "The game speaks Portuguese, Spanish, French, German and Italian now, as well as English. It follows your device's language; Options > General has them all.",
+        "A first start asks a few questions and sets the game up for you: your language, what you play on, how it looks, how hard, and sound and picture in time. Options > General asks them again.",
+        "The options are tidied up: a General page, the modifiers together, and new ones: full screen, smoother edges, which microphone, updates, and reading your songs folder again.",
+        "The venues have their shading back on a PC, a phone and in a browser: dark corners, and shadow under the amps and the stage's edge.",
         "Everything loads faster, most of all off a Vita's memory card: the title's up in a third of the time and a song in half. Covers don't hold up the song list any more.",
         "Every rocker was gone over move by move, picture by picture: hips, knees and heads stay where they belong, no neck turns too far, and no arm flips over for an instant.",
         "Nobody stands frozen on the venue's big screen while the camera's on somebody else, or jumps into another move when it's back on them.",
@@ -12528,9 +12707,11 @@ static void news_screen(void)
     float most = bottom - (foot - 26) > 0 ? bottom - (foot - 26) : 0;
     scroll = scroll < 0 ? 0 : scroll > most ? most : scroll;
     float y = 114 - scroll;
-    gfx_clip(px, 100, pw, foot - 108);         // (the last item ran down into "continue")
+    gfx_clip(px, 100, pw, foot - (upright ? 108 : 112));        // (the last item ran down into "continue"; and a hair of the next line showed under the fade)
     for (int i = 0; i < n; i++) {
         float h;
+        if (lang_now() != LANG_EN && tr(lines[i]) == lines[i])
+            continue;                   // (only the newest are in other languages)
         if (y > -200 && y < foot)
             h = draw_wrapped(lines[i], tx, y, 18, tw, 6, RGBA(230, 230, 235, 255));
         else
@@ -12565,13 +12746,7 @@ static void news_screen(void)
         say("The stage and the band are on (Options > Stage)");
     }
     if (pressed & (BTN_CROSS | BTN_CIRCLE)) {
-        char path[400];
-        snprintf(path, sizeof(path), "%sseen.txt", plat_data_dir());
-        FILE * f = fopen(path, "w");
-        if (f) {
-            fprintf(f, "%d\n", GHV_BUILD);
-            fclose(f);
-        }
+        news_read();
         go(S_TITLE);
     }
 }
@@ -12699,15 +12874,17 @@ static void calibrate_screen(void)
     menu_back(RGBA(140, 140, 140, 255));
     banner(video ? "CALIBRATE VIDEO" : "CALIBRATE AUDIO");
     if (portrait_menu)
-        menu_want0 = 216, menu_want1 = 744;     // (held upright: its words and its lines across the screen, the panel past both edges)
+        menu_alone = true, menu_want0 = 216, menu_want1 = 744;     // (held upright: its words and its lines across the screen, the panel past both edges)
     panel(110, 100, 740, 380);
     char how[160];
     if (kb_prompts())
         snprintf(how, sizeof(how), "Press %s %s", keymap_key_name(KM_CROSS),
                  video ? "as each gem crosses the line." : "on every click you hear.");
-    else
-        snprintf(how, sizeof(how), "%s %s", touch_only ? "Tap the screen" : bt("Press {X}"),
-                 video ? "as each gem crosses the line." : "on every click you hear.");
+    else {
+        char line[120];
+        snprintf(line, sizeof(line), touch_only ? "Tap the screen %s" : "Press {X} %s", video ? "as each gem crosses the line." : "on every click you hear.");
+        snprintf(how, sizeof(how), "%s", bt(line));
+    }
     font_draw(res.ui, how, SCREEN_W / 2, 122, 28, RGBA(240, 235, 225, 255), ALIGN_CENTER);
     const float cx = SCREEN_W / 2, cy = 204;
     if (video) {
@@ -13747,7 +13924,9 @@ static void lobby_screen(void)
             snprintf(say_, sizeof(say_), "A pedal for this show, better as the tour goes on: level %d now.", mt_level(mt_show));
         else {
             const char * down = pedal_down(mt_pedal, mt_level(mt_show));
-            snprintf(say_, sizeof(say_), "Level %d: %s%s%s", mt_level(mt_show), pedal_up(mt_pedal, mt_level(mt_show)), down[0] ? "; but " : "", down);
+            char what[220];
+            two_said(what, sizeof(what), pedal_up(mt_pedal, mt_level(mt_show)), "; but ", down, false);
+            snprintf(say_, sizeof(say_), "Level %d: %s", mt_level(mt_show), what);
         }
         draw_wrapped(say_, 44, 408, 15, 420, 2, STC_INFO);
     } else
@@ -13861,6 +14040,7 @@ static void lobby_screen(void)
     panel(rx, 368, rw, 116);
     if (!mp_chat_count())
         font_draw_fit(res.ui, "Nothing said yet: Say something, at the left", rx + rw / 2, 416, 16, rw - 24, dim, ALIGN_CENTER);
+    lang_hold(true);
     for (int k = 0; k < 5 && mp_chat_line(k)[0]; k++) {
         const char * l = mp_chat_line(k), * co = strstr(l, ": ");
         float y = 460 - k * 21, x = rx + 14;
@@ -13876,6 +14056,7 @@ static void lobby_screen(void)
         }
         font_draw_fit(res.ui, l, x, y, 16, rx + rw - 12 - x, RGBA(232, 234, 240, 255), ALIGN_LEFT);
     }
+    lang_hold(false);
     if (start > 0) {
         double left = start - plat_now_us() / 1e6;
         dim_all(RGBA(0, 0, 0, 170));
@@ -13982,9 +14163,9 @@ static void share_screen(void)
         tap_item(56, y, 848, 34, i - mp_list_sel);
         uint32_t c = list[i].have ? RGBA(140, 140, 150, 255) : on ? WHITE : RGBA(225, 225, 230, 255);
         if (list[i].charter[0])
-            snprintf(t, sizeof(t), "%s - %s  (%s)", list[i].name, list[i].artist, list[i].charter);
+            snprintf(t, sizeof(t), AS_IS "%s - %s  (%s)", list[i].name, list[i].artist, list[i].charter);
         else
-            snprintf(t, sizeof(t), "%s - %s", list[i].name, list[i].artist);
+            snprintf(t, sizeof(t), AS_IS "%s - %s", list[i].name, list[i].artist);
         font_draw_fit(res.ui, t, 70, y + 6, 20, 640, c, ALIGN_LEFT);
         const char * tag = list[i].have ? "HERE" : ASKED(list[i].key) ? "QUEUED" : "";
         font_draw(res.ui, tag, 888, y + 8, 17, list[i].have ? RGBA(140, 140, 150, 255) : RGBA(150, 210, 255, 255), ALIGN_RIGHT);
@@ -14252,7 +14433,7 @@ static void controllers_screen(void)
             ui_sound(SND_UI_BACK);
         } else if ((pressed & BTN_CIRCLE) || ((pressed & BTN_CROSS) && ct_row == n)) {
             ui_sound(SND_UI_BACK);
-            go(S_OPTIONS);
+            go(controllers_from);
             return;
         }
     }
@@ -14421,6 +14602,8 @@ static void keymap_screen(void)
     gfx_end();
 }
 
+#include "setup.inc"
+
 static void run_screen(void)
 {
     game_set_arcade(arcade_mode ? (cfg.arcade == 2 ? 2 : 1) : 0);   // (read as a song starts)
@@ -14449,6 +14632,7 @@ static void run_screen(void)
     case S_MSHARE: share_screen(); break;
     case S_CONTROLLERS: controllers_screen(); break;
     case S_KEYMAP: keymap_screen(); break;
+    case S_SETUP: setup_screen(); break;
     case S_PLAY: play_screen(); break;
     case S_PAUSE: pause_screen(); break;
     case S_RESUME: resume_screen(); break;
@@ -14503,6 +14687,7 @@ int main(void)
     res_ahead();
     player_init();
     config_load();
+    settings_in();
     career_load();
     achieve_load();
     STEP("audio_init");
@@ -14556,6 +14741,8 @@ int main(void)
 #ifndef __vita__
     if (getenv("GHV_OUTDATED"))
         repair_check();                 // tests: Find outdated songs at start-up (then "waitdl" in GHV_SCRIPT)
+    if (getenv("GHV_SHADECHECK"))
+        venue_shade_check();            // tests: every venue loaded once
 #endif
     if (getenv("GHV_SCREEN"))
         go(atoi(getenv("GHV_SCREEN")));     // tests: a menu screen (its number in the S_ list) from the start
@@ -14637,8 +14824,13 @@ int main(void)
                 seen = atoi(line);
             fclose(sf);
         }
-        if (seen != GHV_BUILD && !getenv("GHV_RUNVIEW") && !getenv("GHV_SCREEN"))     // (tests: a Tour screen, from the start)
+        if (seen != GHV_BUILD && !getenv("GHV_RUNVIEW") && !getenv("GHV_SCREEN") && !cfg.setup && setup_wanted())
+            news_read();                // (somebody who's never had it: nothing's new to them. The questions come after the title)
+        else if (seen != GHV_BUILD && !getenv("GHV_RUNVIEW") && !getenv("GHV_SCREEN")) {     // (tests: a Tour screen, from the start)
             go(S_NEWS);
+            if (cfg.setup == 2 && lang_device() != LANG_EN && setup_wanted())
+                setup_begin(true), su_after = S_NEWS;       // (a game from before it spoke anything else, on a device that does)
+        }
 #endif
     }
     uint32_t last_buttons = 0;

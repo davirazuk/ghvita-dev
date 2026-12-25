@@ -3587,8 +3587,20 @@ songs in one session, menus between them, on the build with worker threads (buil
       trembling, through a held note. The same cups, moving so.
       DONE 2026-12-25 (src/hitfx.inc, tools/hwfx.py, src/crisp.c; see CHANGES.md). Shown on the way: heads thrown high on a steel neck and fire as wide as the cup: "That fire and cup is looking weird. Fix." So the
       head only JUMPS (0.13), no neck, and the fire's a thin lick out of the hole. To look at it at their size: the kit's hwlook.sh OUT BIN "FRAMES" GHV_CRISPWAIT=1.
-- [ ] Z. ONE OF THE LAST THINGS (2026-12-25, ~01:45): "check every setting, see if they're supposed to be there, see if anything's missing. Add a translations, like add the Portuguese and shit, and also
+- [x] Z. ONE OF THE LAST THINGS (2026-12-25, ~01:45): "check every setting, see if they're supposed to be there, see if anything's missing. Add a translations, like add the Portuguese and shit, and also
       add a first boot configuration shit. But like, do this like for last, like one of the last things you do." So after X and V, before T (the card gets it all).
+      DONE 2026-12-25 (CHANGES.md "In six languages"). FOR WHOEVER ADDS OR CHANGES A TEXT: write it in English where it's drawn, as before; then `python3 tools/lang.py --missing` lists what has no line, put one in
+      tools/lang/lines.txt (six columns), `python3 tools/lang.py` makes src/lang_*.inc. A text put together from pieces: tr() each piece (two_said in main.c), or a line with %s in it. A name drawn from a copy, not from
+      the songs' or the players' own memory: AS_IS before it. To look at screens in a language: the kit's lang/scr.sh LANG "SCREENS" OUT and lang/tour.sh; it also lists what was drawn with no line for it.
+      The first start's questions are src/setup.inc; tests don't meet them (GHV_SETUP=1 does).
+      FOUND ON THE WAY (the browser version tried before a release for once):
+      - THE WEB PAGE HAD STOOD AT BUILD 1176 SINCE 2026-12-23: GitHub turns the PAGES_TOKEN secret's key away ("Invalid username or token"), and web.yml said "nothing changed", green. I had told them "Web: success"
+        for ten releases. The job fails and says why now. ONLY THEY CAN PUT A NEW KEY THERE. Till then the page is brought up by hand, as on 2026-11 ("The page was updated by hand instead", above): the run's
+        `browser-edition` artifact into a clone of davirazuk/davirazuk.github.io, tools/web/site_sync.py --assets (assets/disc + the VPK's band and calib.ogg) --site CLONE, ?v one on, commit "Browser: build N", push.
+      - site_sync.py puts whatever the game reads and the page hasn't at the top of assets/ into its core pack by itself, and prints ::warning:: with what's still missing. LOOK AT THAT LINE after adding an asset.
+      - assets/venue_shade goes by a venue's corners IN ORDER: whatever changes the venues' parts (venue_enliven, part_split, the bake) needs tools/venue_shade.sh again. The smoke test says so now ("shading fits
+        17 of 17"). My own test assets (an old AppImage's) had no venue_shade, so I never saw it was off: copy assets/venue_shade into a kit's assets before judging a venue.
+      - A headless display for what needs a window manager: gamescope --backend headless (full screen, F11).
 - [x] V. The optimizing (after every other item is done AND released, and X): nothing visible may change. Slow storage first (a Vita's SD card, SD2Vita): the start, the menus, the song list's covers, a song's
       loading; then the frame itself on every device. Measure before and after, on the emulated Vita with a slowed disk and on the PC with one made slow.
       DONE 2026-12-25 (CHANGES.md): title 11.1 -> 3.2 s, a song 6.6 -> 3.1 s, no frame of the song list waits for the card. To measure again: a Vita test build with test/vita_card.inc, GHV_SLOWCARD="4000 2500 60 18 120",

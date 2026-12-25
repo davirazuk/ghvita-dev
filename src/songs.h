@@ -170,7 +170,6 @@ typedef struct {
     int hud_style;          // in songs: 0 Guitar Hero's (World Tour's), 1 Stage Tour's
     int arcade;             // modifier: 0 off, 1 Arcade 4-Lane, 2 Arcade 5-Lane (the whole band in one chart, no strum)
     int engine;             // 0 World Tour's rules, 1 Guitar Flash's (its timing window, misses, meter, Star Power)
-    int note_steps;         // 1: the notes move in 24ths of a second (Guitar Flash's clock), 0 smooth
     int last_part, last_diff;
     int sort;
     char last_song[256];
@@ -178,6 +177,10 @@ typedef struct {
     int voice_style;        // how it's mixed into the song: voicefx's Natural, Studio, Big hall, Hard tune
     int voice_level;        // how loud it is in replays: VOICE_LEVELS (0 off .. 5 twice)
     int key_sc[KM_COUNT];   // the PC keyboard's keys, as scancodes; 0: unbound
+    char lang[8];           // the language it's all in ("pt"; "": the device's own)
+    char mic[128];          // which microphone (its name; "": the device's own choice)
+    bool no_updates;        // a newer build isn't looked for
+    int setup;              // the questions of the first start: 0 not asked, 1 they've been, 2 a game from before them (only the language)
 } Config;
 
 // Options > Controls > Keyboard keys: what each binding plays, and what key it is now

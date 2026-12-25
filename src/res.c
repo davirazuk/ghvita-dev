@@ -66,7 +66,7 @@ Atlas * atlas_load(const char * png, const char * txt, int flags)
     return a;
 }
 
-// NULL when the atlas hasn't it (atlas_get gives a white square and a line in the log, each frame it's asked)
+// NULL when the atlas hasn't it (atlas_get gives a clear one, and says so in the log once)
 const Sprite * atlas_find(Atlas * a, const char * name)
 {
     if (!a)
@@ -84,13 +84,26 @@ const Sprite * atlas_find(Atlas * a, const char * name)
     return NULL;
 }
 
+// (what isn't there isn't seen: it was a white square, on every note hit where the hits' fire hadn't come along, and a line in the log each frame, a write to a Vita's card)
 const Sprite * atlas_get(Atlas * a, const char * name)
 {
     static Sprite missing = {NULL, 0, 0, 1, 1, 4, 4};
+    static const char * said[32];
+    static int said_n;
     const Sprite * s = atlas_find(a, name);
     if (s)
         return s;
-    plat_log("atlas: no sprite %s", name);
+    if (!missing.tex) {
+        static const uint8_t clear[4 * 4 * 4];
+        missing.tex = tex_rgba(clear, 4, 4, 0);
+    }
+    int i = 0;
+    while (i < said_n && said[i] != name)
+        i++;
+    if (i == said_n && said_n < 32) {
+        said[said_n++] = name;
+        plat_log("atlas: no sprite %s", name);
+    }
     return &missing;
 }
 

@@ -182,6 +182,7 @@ void band3d_quit(void);             // stops the posing workers (before the plat
 typedef struct Venue3D Venue3D;
 Venue3D * venue3d_load(const char * zone);      // NULL: none
 void venue3d_free(Venue3D * v);
+void venue_shade_check(void);                   // tests: whether every venue's shading still fits it
 const char * venue3d_lends(const char * zone, float off[3]);     // whose cameras and lights it has: its own, or another's moved so far
 bool band3d_screen(const Band3DDraw * cam, const float p[3], float * x, float * y, float * ppm);   // a stage point on screen
 // whoever stands on something of the venue's that's afloat: which of them (from 1; 0 dry land), and where that has the place now (after venue3d_time)

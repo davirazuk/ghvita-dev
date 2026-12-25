@@ -113,7 +113,8 @@ public class GHVitaActivity extends SDLActivity {
                     checkUpdate();
                 } catch (Exception e) {
                     android.util.Log.w("GHVita", "update check", e);
-                    note("Couldn't check for updates: " + e.getMessage(), true);
+                    note("Couldn't check for updates: " + e.getMessage(), said("Couldn't check for updates: ", "Não deu pra procurar atualizações: ", "No se pudo buscar actualizaciones: ",
+                        "Impossible de chercher les mises à jour : ", "Update-Suche fehlgeschlagen: ", "Non riesco a cercare aggiornamenti: ") + e.getMessage());
                 } finally {
                     checking = false;
                 }
@@ -121,7 +122,18 @@ public class GHVitaActivity extends SDLActivity {
         }).start();
     }
 
+    // (what's said on the screen, in the phone's language, as the game is: English where it's one the game hasn't)
+    private static String said(String en, String pt, String es, String fr, String de, String it) {
+        String l = java.util.Locale.getDefault().getLanguage();
+        return l.equals("pt") ? pt : l.equals("es") ? es : l.equals("fr") ? fr : l.equals("de") ? de : l.equals("it") ? it : en;
+    }
+
     private void note(final String what, final boolean show) {
+        note(what, show ? what : null);
+    }
+
+    // what: for the log and the game's main menu; shown: on the screen now (null: not)
+    private void note(final String what, final String shown) {
         try {
             java.io.File ext = getExternalFilesDir(null);
             if (ext != null) {
@@ -136,10 +148,10 @@ public class GHVitaActivity extends SDLActivity {
         } catch (Exception e) {
             // nothing to do
         }
-        if (show)
+        if (shown != null)
             runOnUiThread(new Runnable() {
                 public void run() {
-                    android.widget.Toast.makeText(GHVitaActivity.this, what, android.widget.Toast.LENGTH_LONG).show();
+                    android.widget.Toast.makeText(GHVitaActivity.this, shown, android.widget.Toast.LENGTH_LONG).show();
                 }
             });
     }
@@ -151,7 +163,12 @@ public class GHVitaActivity extends SDLActivity {
                 if (android.os.Build.VERSION.SDK_INT >= 26 && !getPackageManager().canRequestPackageInstalls()) {
                     pending = apk;
                     android.widget.Toast.makeText(GHVitaActivity.this,
-                        "Stage Dive update ready: allow \"Install unknown apps\" for Stage Dive, then come back", android.widget.Toast.LENGTH_LONG).show();
+                        said("Stage Dive update ready: allow \"Install unknown apps\" for Stage Dive, then come back",
+                            "Atualização do Stage Dive pronta: permita \"Instalar apps desconhecidos\" pro Stage Dive e volte",
+                            "Actualización de Stage Dive lista: permite \"Instalar apps desconocidas\" para Stage Dive y vuelve",
+                            "Mise à jour de Stage Dive prête : autorise \"Installer des applis inconnues\" pour Stage Dive, puis reviens",
+                            "Stage-Dive-Update bereit: erlaube \"Unbekannte Apps installieren\" für Stage Dive und komm zurück",
+                            "Aggiornamento di Stage Dive pronto: consenti \"Installa app sconosciute\" per Stage Dive, poi torna"), android.widget.Toast.LENGTH_LONG).show();
                     try {
                         startActivity(new android.content.Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
                             android.net.Uri.parse("package:" + getPackageName())));
@@ -165,7 +182,9 @@ public class GHVitaActivity extends SDLActivity {
                 android.content.Intent i = new android.content.Intent(android.content.Intent.ACTION_VIEW);
                 i.setDataAndType(uri, "application/vnd.android.package-archive");
                 i.addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION | android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
-                android.widget.Toast.makeText(GHVitaActivity.this, "Guitar Hero: Stage Dive is ready: install it", android.widget.Toast.LENGTH_LONG).show();
+                android.widget.Toast.makeText(GHVitaActivity.this, said("Guitar Hero: Stage Dive is ready: install it", "Guitar Hero: Stage Dive está pronto: instale",
+                    "Guitar Hero: Stage Dive está listo: instálalo", "Guitar Hero: Stage Dive est prêt : installe-le", "Guitar Hero: Stage Dive ist bereit: installier es",
+                    "Guitar Hero: Stage Dive è pronto: installalo"), android.widget.Toast.LENGTH_LONG).show();
                 startActivity(i);
             }
         });
@@ -409,7 +428,8 @@ public class GHVitaActivity extends SDLActivity {
             return;
         }
         if (latest <= mine) {
-            note("Stage Dive is up to date (build " + mine + ")", true);
+            note("Stage Dive is up to date (build " + mine + ")", said("Stage Dive is up to date (build ", "Stage Dive está em dia (versão ", "Stage Dive está al día (versión ",
+                "Stage Dive est à jour (version ", "Stage Dive ist aktuell (Version ", "Stage Dive è aggiornato (versione ") + mine + ")");
             return;
         }
         note("downloading Stage Dive build " + latest + " (this is " + mine + ")", true);
@@ -452,7 +472,9 @@ public class GHVitaActivity extends SDLActivity {
             out.delete();
             return;
         }
-        note("Stage Dive build " + latest + " downloaded, installing", true);
+        note("Stage Dive build " + latest + " downloaded, installing", said("Stage Dive build " + latest + " downloaded, installing", "Stage Dive versão " + latest + " baixado, instalando",
+            "Stage Dive versión " + latest + " descargada, instalando", "Stage Dive version " + latest + " téléchargée, installation", "Stage Dive Version " + latest + " geladen, wird installiert",
+            "Stage Dive versione " + latest + " scaricata, installo"));
         install(out);
     }
 

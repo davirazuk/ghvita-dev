@@ -27,6 +27,7 @@
 #include "rar.h"
 #include "songconv.h"
 #include "songs.h"
+#include "lang.h"
 #include "plat.h"
 #include "audio.h"
 #include "rbcon.h"
@@ -1422,6 +1423,7 @@ int dl_count(void)
 
 DlHit * dl_hit(int i)
 {
+    lang_names(NAMES_FOUND, hits, (size_t)hit_count * sizeof(DlHit));
     return i >= 0 && i < hit_count ? &hits[i] : NULL;
 }
 

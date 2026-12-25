@@ -34,6 +34,8 @@ Everything is built from `src/` with the platform layer chosen at build time: `p
 - Play Together: two devices anywhere (room code, direct or relayed) or two players on one device, in versus,
   battle or co-op, sharing songs and a single band meter
 - PC keyboard keys can be remapped in Options → Controls → Keyboard keys
+- In English, Portuguese (Brazil), Spanish, French, German and Italian: the device's own language, or another in
+  Options → General. A line that could be better, or a language that's missing? It's all in `tools/lang/lines.txt`
 
 ## Updates
 

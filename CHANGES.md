@@ -2,6 +2,28 @@
 
 Every change to the standalone game and to the port workspace is listed here, newest first.
 
+## 2026-12-25 — In six languages; a first start that asks; the settings gone over
+- **Portuguese (Brazil), Spanish, French, German and Italian** (src/lang.c, src/lang_*.inc, tools/lang.py). Every line stays written in English where it's drawn; `font.c` asks for each as it draws it and gets the
+  player's language, so there's no list of texts to keep in step by hand and nothing changes for English (one comparison a line). Lines with something put in them ("%d of %d") are recognized by their shape, what's in
+  them is put into the language too, several things on a line each by itself; what's been looked up is kept. Names stay: songs', players', what people write, lyrics (`lang_names`, `lang_hold`, `AS_IS`).
+  1,800 lines a language in tools/lang/lines.txt; `python3 tools/lang.py` makes the files and checks every line (what's put in, buttons, letters the fonts haven't), `--missing` says what has none yet. GHV_LANG=pt and
+  GHV_LANGLOG=1 for tests. Longer texts are made narrower or smaller before anything is cut. World Tour's fonts have no ã and no õ: they're made of its own a, o and the tilde of its ñ (`font_marks`).
+- It's the device's language till another's picked (Options > General > Language); a game from before this one, on a device that isn't in English, asks once. The phone app's notices and the web page's first line too.
+- **The first start** (src/setup.inc): language, what's played on, how it looks, how hard, how much of the show, sound and picture in time; one press each, the likely answer chosen already, a small picture of it beside.
+  Again from Options > General. A guitar's buttons and the calibration are done on the way. (Tests drive the menus without it; GHV_SETUP=1 there.)
+- **The settings**: a General page (language, setup, updates, reset: that one stood at the end of Gameplay); song speed and tap notes with the other modifiers; the count-in with the gameplay. New: Full screen (it was only
+  F11), Smooth edges (4x unless told, 2x on big screens, as before; smooth.txt), Microphone where there's more than one, Look for updates, Look for songs again. Gone: Note motion (24 steps a second), one more
+  "fps" among them that only made the notes jerk.
+- Fixed on the way: an empty box under the calibration on a phone held upright.
+- **Eight venues had lost their baked shading** (AT&T Park, the Swamp Shack, the castle, the Bone Church, Strutter's Farm, the House of Blues, Ozzfest, Rock Brigade), and New York's was a quarter wrong: the files
+  in assets/venue_shade go by a venue's corners in order, and what makes things in the venues move (24 December) changed those. Worked out again for all seventeen; the smoke test loads every venue now
+  (GHV_SHADECHECK=1) and fails if one no longer fits.
+- **The web page**: it hadn't been updated since build 1176. The key the web job pushes with was no longer any good, and the job said "nothing changed" and went green; it fails and says why now. The page also
+  only got a fixed list of files: the new fire of a hit wasn't on it, and every note hit would have been a white square. `site_sync.py` puts on it whatever the game reads and it hasn't, tells of what's still
+  missing, and brings the venues' shading, which the browser never had.
+- A picture that isn't there is drawn as nothing, not as a white square, and is in the log once, not every frame.
+- AT&T Park's beach ball fades before it's across the whole lens.
+
 ## 2026-12-25 — Everybody looked over, move by move; a start, menus and songs that don't wait for the card
 Eight whole songs, eight bands, every pose of every rocker written down and measured (before -> now): knees apart 28 times -> 0, hips off by 9 cm at worst -> 4, heads off their neck 12 times -> 0, heads turned
 further than a neck goes 8 -> 0, hands inside a body 13 -> 4, jumps from one picture to the next 69 -> 32.

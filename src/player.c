@@ -4,6 +4,7 @@
 #include <strings.h>
 #include <sys/stat.h>
 #include "player.h"
+#include "lang.h"
 #include "plat.h"
 #include "dl.h"
 
@@ -107,6 +108,7 @@ int player_current(void)
 
 const char * player_name(int i)
 {
+    lang_names(NAMES_PLAYERS, players, sizeof(players));
     return i >= 0 && i < count ? players[i].name : "";
 }
 

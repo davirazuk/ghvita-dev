@@ -10,6 +10,7 @@
 #include "game.h"
 #include "mp.h"
 #include "p2p.h"
+#include "lang.h"
 #include "plat.h"
 
 void p2p_set_songs(int n);
@@ -1395,6 +1396,7 @@ void mp_choose(Song * s)
 
 const char * mp_song_name(void)
 {
+    lang_names(NAMES_ONLINE, &M, sizeof(M));
     return M.name;
 }
 

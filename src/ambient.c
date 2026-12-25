@@ -456,7 +456,7 @@ static void balls(int n, float size)
         const float high = 1.5f + 1.3f * rnd(mix((uint32_t)k * 37u + (uint32_t)b), 3);
         const float p[3] = {at[0][0] + (at[1][0] - at[0][0]) * u, at[0][1] + 4 * high * u * (1 - u), at[0][2] + (at[1][2] - at[0][2]) * u};
         const float lit = 0.42f + 0.58f * unit((F->air[0] + F->air[1] + F->air[2]) / 3);
-        face(p, size, size, T * (1.3f + 0.5f * b) * (b & 1 ? -1 : 1), &cell[BALL], ink3(lit * (0.6f + 0.4f * F->air[0]), lit * (0.6f + 0.4f * F->air[1]), lit * (0.6f + 0.4f * F->air[2]), unit((away(p) - 0.8f) / 0.6f)));
+        face(p, size, size, T * (1.3f + 0.5f * b) * (b & 1 ? -1 : 1), &cell[BALL], ink3(lit * (0.6f + 0.4f * F->air[0]), lit * (0.6f + 0.4f * F->air[1]), lit * (0.6f + 0.4f * F->air[2]), unit((away(p) - 1.9f) / 1.3f)));     // (gone before it's a third of the picture)
     }
     send(&cell[BALL], false);
 }

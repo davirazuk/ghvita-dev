@@ -891,7 +891,11 @@ static void st_head(float x, float y, float w, const char * text)
 static void st_wrap(const char * text, float cx, float y, float size, float max_w, uint32_t col)
 {
     char line[200] = "", word[80];
-    const char * p = text;
+    const char * p = tr(text);
+    if (p != text)                      // (longer in another language: a line more at most, smaller past that)
+        for (int i = 0, most = wrapped_lines(text, size, max_w) + 1; i < 6 && wrapped_lines(p, size, max_w) > most; i++)
+            size *= 0.955f;
+    lang_hold(true);
     while (*p) {
         int n = 0;
         while (*p == ' ')
@@ -912,6 +916,7 @@ static void st_wrap(const char * text, float cx, float y, float size, float max_
     }
     if (line[0])
         font_draw(res.ui, line, cx, y, size, col, ALIGN_CENTER);
+    lang_hold(false);
 }
 
 static void st_btn(float x, float y, float w, float h, bool on)
@@ -1227,8 +1232,7 @@ static void rogue_screen(void)
                 int pd = run.sig[run.row % 3];
                 run_badge(cx, y + 90, 56, pd);
                 font_draw(ST_FONT, tup(rpedal[pd].name), cx, y + 168, 26, WHITE, ALIGN_CENTER);
-                snprintf(t, sizeof(t), "%s%s%s", pedal_up(pd, 1), pedal_down(pd, 1)[0] ? ", but " : "", pedal_down(pd, 1));
-                t[0] = (char)toupper((unsigned char)t[0]);
+                two_said(t, sizeof(t), pedal_up(pd, 1), ", but ", pedal_down(pd, 1), true);
                 st_wrap(t, cx, y + 206, 17, PW - 560, WHITE);
                 font_draw(res.ui, "Kept the whole tour, never sold", cx, y + 270, 15, RGBA(255, 210, 120, 255), ALIGN_CENTER);
             } else {
@@ -1504,8 +1508,7 @@ static void rogue_screen(void)
             const char * what = run.row == 0 ? NULL : run.row == 1 ? "Stars to spend in the store" : rcons[0].what;
             if (run.row == 0) {
                 run_badge(cx, PY + 170, 56, run.reward_pedal);
-                snprintf(t, sizeof(t), "%s%s%s", pedal_up(run.reward_pedal, 1), pedal_down(run.reward_pedal, 1)[0] ? ", but " : "", pedal_down(run.reward_pedal, 1));
-                t[0] = (char)toupper((unsigned char)t[0]);
+                two_said(t, sizeof(t), pedal_up(run.reward_pedal, 1), ", but ", pedal_down(run.reward_pedal, 1), true);
                 st_wrap(t, cx, PY + 260, 17, PW - 620, WHITE);
             } else {
                 if (run.row == 1)

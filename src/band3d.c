@@ -12756,8 +12756,11 @@ static void venue_shade_bake(Venue3D * v, const char * zone, const char * dir, c
     free(out);
 }
 
+static int shade_fits = -1;     // the last venue's: 1 on, 0 its file isn't for these pieces of it, -1 it has none
+
 static void venue_shade(Venue3D * v, const char * zone)
 {
+    shade_fits = -1;
     float mid[3] = {0, 0, 0};
     for (int r = 0; r < 4; r++)
         for (int c = 0; c < 3; c++)
@@ -12769,9 +12772,10 @@ static void venue_shade(Venue3D * v, const char * zone)
     snprintf(path, sizeof(path), "%svenue_shade/%s.vsh", plat_asset_dir(), zone);
     if (getenv("GHV_SHADEDIR"))
         snprintf(path, sizeof(path), "%s/%s.vsh", getenv("GHV_SHADEDIR"), zone);
+    plat_wait_asset(path);              // (the browser: it comes with the venue; a page from before doesn't know it, and doesn't wait)
     uint8_t * d = read_all(path, &size);
     if (!d && !getenv("GHV_SHADEBAKE"))
-        return;                         // (the browser's edition, a venue of another game: as it is, not cut up for nothing)
+        return;                         // (a venue of another game: as it is, not cut up for nothing)
     long was = 0, now = 0, verts = 0;
     for (int i = 0; i < v->nparts; i++) {
         V3Part * p = &v->parts[i];
@@ -12787,6 +12791,7 @@ static void venue_shade(Venue3D * v, const char * zone)
         memcpy(&n, d + 4, 4);
     const bool ok = d && size >= 8 + (n + 1) / 2 && memcmp(d, "VSH1", 4) == 0 && n == verts;
     plat_log("venue3d: %ld triangles cut into %ld, shading %s", was, now, ok ? "on" : "none");
+    shade_fits = ok;
     long at = 0;
     for (int i = 0; ok && i < v->nparts; i++) {
         V3Part * p = &v->parts[i];
@@ -12803,6 +12808,33 @@ static void venue_shade(Venue3D * v, const char * zone)
         }
     }
     free(d);
+}
+
+// tests (GHV_SHADECHECK, test/smoke.sh): every venue there's a shading for, loaded one after another: does it still fit? It has to be worked out again whenever a venue's
+// pieces change (tools/venue_shade.sh); on 24 December they did, and eight of the seventeen went without it till the next day, the log the only one to know
+void venue_shade_check(void)
+{
+    char dir[600];
+    snprintf(dir, sizeof(dir), "%svenue_shade", plat_asset_dir());
+    DIR * d = opendir(dir);
+    int n = 0, fit = 0;
+    for (struct dirent * e; d && (e = readdir(d));) {
+        const size_t len = strlen(e->d_name);
+        if (len < 5 || len > 40 || strcmp(e->d_name + len - 4, ".vsh"))
+            continue;
+        char zone[48];
+        snprintf(zone, sizeof(zone), "%.*s", (int)(len - 4), e->d_name);
+        Venue3D * v = venue3d_load(zone);
+        if (!v)
+            continue;                   // (a copy without the venues)
+        venue3d_free(v);
+        n++, fit += shade_fits == 1;
+        if (shade_fits != 1)
+            printf("venues: %s's shading isn't for the venue as it is now: tools/venue_shade.sh\n", zone);
+    }
+    if (d)
+        closedir(d);
+    printf("venues: shading fits %d of %d\n", fit, n);
 }
 #endif
 

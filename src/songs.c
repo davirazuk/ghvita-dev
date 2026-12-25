@@ -13,6 +13,7 @@
 #include "dl.h"
 #include "songconv.h"
 #include "folder.h"
+#include "lang.h"
 #include "plat.h"
 
 Config cfg;
@@ -926,6 +927,7 @@ long long songs_total_bytes(void)
 
 Song * songs_get(int index)
 {
+    lang_names(NAMES_SONGS, songs, (size_t)count * sizeof(Song));      // (a song called Easy is called that in any language)
     return index >= 0 && index < count ? &songs[index] : NULL;
 }
 
@@ -1185,6 +1187,7 @@ void config_load(void)
     FILE * f = fopen(path, "r");
     if (!f)
         return;
+    cfg.setup = 2;              // (a file from before the first start asked anything)
     char line[400];
     while (fgets(line, sizeof(line), f)) {
         char * eq = strchr(line, '=');
@@ -1271,8 +1274,14 @@ void config_load(void)
             cfg.engine = n == 1;
             old_flash = -1;
         }
-        else if (strcmp(k, "note_steps") == 0)
-            cfg.note_steps = n != 0;
+        else if (strcmp(k, "lang") == 0)
+            snprintf(cfg.lang, sizeof(cfg.lang), "%s", strcmp(v, "auto") ? v : "");
+        else if (strcmp(k, "mic") == 0)
+            snprintf(cfg.mic, sizeof(cfg.mic), "%s", v);
+        else if (strcmp(k, "no_updates") == 0)
+            cfg.no_updates = n != 0;
+        else if (strcmp(k, "setup") == 0)
+            cfg.setup = n;
         else if (strcmp(k, "keep_singing") == 0)
             cfg.keep_singing = n != 0;
         else if (strcmp(k, "voice_mix") == 0)        // "voice_style" was this before As recorded: not read, so
@@ -1549,7 +1558,8 @@ static void config_save_now(void)
     fprintf(f, "ui_style = %d\nhud_style = %d\n", cfg.ui_style, cfg.hud_style);
     fprintf(f, "backdrop = %d\nhit_ratings = %d\nhw_length = %d\nsudden_death = %d\nhard_rock = %d\n",
             cfg.backdrop, cfg.hit_ratings, cfg.hw_length, cfg.sudden_death, cfg.hard_rock);
-    fprintf(f, "engine = %d\nnote_steps = %d\nkeep_singing = %d\nvoice_mix = %d\nvoice_level = %d\n", cfg.engine, cfg.note_steps, cfg.keep_singing, cfg.voice_style, cfg.voice_level);
+    fprintf(f, "engine = %d\nkeep_singing = %d\nvoice_mix = %d\nvoice_level = %d\n", cfg.engine, cfg.keep_singing, cfg.voice_style, cfg.voice_level);
+    fprintf(f, "lang = %s\nmic = %s\nno_updates = %d\nsetup = %d\n", cfg.lang[0] ? cfg.lang : "auto", cfg.mic, cfg.no_updates, cfg.setup);
     fprintf(f, "video_ms = %d\nhaptics = %d\nshrink_new = %d\nhw_latency = %d\n", cfg.video_ms, cfg.haptics, cfg.shrink_new,
             cfg.hw_latency);
     for (int a = 0; a < KM_COUNT; a++)
