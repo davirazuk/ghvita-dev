@@ -136,6 +136,7 @@ bool band3d_placed(const Band3D * m, const Band3DDraw * d, int which, float out[
 // own turns with the drawing's. False: not posed yet
 bool band3d_facing(const Band3D * m, const Band3DDraw * d, float * yaw);
 bool band3d_looking(const Band3D * m, const Band3DDraw * d, float way[3]);      // which way their head looks
+void band3d_take(Band3D * m);      // the pose they'll be shown in next, before the lens is aimed by it
 float band3d_lens_gap(const Band3D * m, const Band3DDraw * d);   // metres from the lens to the body as last posed (<0 inside)
 void band3d_begin(bool clear);
 // a flat thing on the stage through a camera (the stage's axes, metres from the camera's target): the floor, a shadow

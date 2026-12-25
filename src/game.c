@@ -5414,6 +5414,22 @@ static const float * test_eye(void)
     static int on = -1;
     if (on < 0)
         on = getenv("GHV_EYE") && sscanf(getenv("GHV_EYE"), "%f %f %f %f %f %f %f", &e[0], &e[1], &e[2], &e[3], &e[4], &e[5], &e[6]) == 7;
+    // (GHV_PORTRAIT="who, how far off, how much round them (degrees), how high over their head, which part (0 the head, 1 the hips), how many degrees across": the lens in front of somebody,
+    // wherever they go)
+    static float q[6];
+    static int por = -1;
+    if (por < 0)
+        por = getenv("GHV_PORTRAIT") && sscanf(getenv("GHV_PORTRAIT"), "%f %f %f %f %f %f", &q[0], &q[1], &q[2], &q[3], &q[4], &q[5]) == 6;
+    const int r = por > 0 ? (int)q[0] & 3 : 0;
+    if (por > 0 && G.live_ends[r][0][1] > 0.3f) {
+        const float * h = G.live_ends[r][q[4] > 0.5f], * f = G.live_face[r];
+        const float to = (q[4] < 0.5f && (f[0] != 0 || f[2] != 0) ? atan2f(f[0], f[2]) : G.live_yaw[r]) + q[2] * 0.0174533f;
+        e[0] = h[0] + sinf(to) * q[1], e[1] = h[1] + q[3], e[2] = h[2] + cosf(to) * q[1];
+        memcpy(e + 3, h, 12), e[6] = q[5];
+        if (getenv("GHV_PORTRAITLOG"))
+            fprintf(stderr, "portrait t%.3f of %d: head %.2f %.2f %.2f looks %.2f %.2f %.2f faces %.2f lens %.2f %.2f %.2f\n", G.t, r, h[0], h[1], h[2], f[0], f[1], f[2], G.live_yaw[r], e[0], e[1], e[2]);
+        return e;
+    }
     return on ? e : NULL;
 }
 #endif
@@ -5544,6 +5560,17 @@ static CineCam cine_cam(double beat)
 #endif
     c.dist += G.cam_push;
     cine_frame(&c, k);
+#ifndef __vita__
+    static int lens = -1;
+    if (lens < 0)
+        lens = getenv("GHV_LENSLOG") != NULL;       // tests: the lens, picture by picture: what it's on, its own place and where it looks (the kit's room.py)
+    if (lens && !jumbo_on) {
+        float at[3];
+        cine_target(at);
+        fprintf(stderr, "lens %.4f key %.3f shot %d who %d %s %d | %.5f %.5f %.5f %.4f | %.3f %.3f %.4f | %.4f %.4f %.4f\n", G.t, k, G.cine_shot, G.cine_who,
+                wt_track_cam() ? "wt" : G.cine_real >= 0 ? "real" : "own", wt_track_cam() ? G.wtv.note : G.cine_real, c.yaw, c.pitch, c.roll, c.dist, c.cx, c.cy, c.ppm, at[0], at[1], at[2]);
+    }
+#endif
     return c;
 }
 
@@ -6583,13 +6610,92 @@ static void shot_aim(int shot, int r, const float p[5][3], float at[3])
     }
 }
 
+// ---- Held still for a close-up of their hands. Whoever plays a guitar goes half a metre a second while they do; with half a metre of the stage to the picture's height either the instrument shot
+// through it, or, with the lens riding on the instrument, the whole room swung round a guitar nailed to the screen twice a second. Nothing's to be seen of that in a still ("theres this issue with
+// the instrument cclose ups i ccant describe and i think screenshots wont show it cause its on motion" - the user). Their feet aren't in these pictures: so while one lasts it's them who stay where
+// they were as it began, swaying a third as much about there, whatever the rest of them does, and the lens is on that point
+static struct {
+    int who;                            // (-1: nobody's)
+    float c[3], f;                      // that point, from their mark, and the way they face about there
+    float at[3], by[3], turn;           // as they're drawn: about this place, moved by so much and turned
+    float n[3], far_;                   // which way the instrument faces so, and how far the hand is from where it's looked for
+} still = {-1};
+static float base_yaw[4], base_up[4];   // (how each was last put on the stage, without it)
+
+// the point's next place. at: where the lens looks; false: nobody's to be held
+static bool still_step(int r, const CineShot * cs, bool cut, float vis, float at[3])
+{
+    Band3D * m = G.band3d[r];
+#ifndef __vita__
+    static int off = -1;
+    if (off < 0)
+        off = getenv("GHV_NOSTILL") != NULL;        // tests: the lens riding on the instrument, as before
+    if (off)
+        return false;
+#endif
+    if (!m || r < 2)
+        return false;
+    const Band3DDraw d = {.stamp = band3d_clock(m), .yaw = base_yaw[r], .footlock = true};
+    float g[3][3], h[3], face;
+    band3d_take(m);
+    if (!band3d_guitar(m, &d, g[0], g[1], g[2]) || !band3d_facing(m, &d, &face))
+        return false;
+    band3d_anchor(m, &d, cs->anchor == 4 ? 4 : 3, h);
+    if (h[0] == 0 && h[1] == 0 && h[2] == 0)
+        return false;
+    // where the hand is along the instrument: the lens glides up and down the neck after it
+    float ll = 1e-6f, s = 0, q[3], e[3], far_ = 0, l = 0;
+    for (int c = 0; c < 3; c++)
+        ll += (g[1][c] - g[0][c]) * (g[1][c] - g[0][c]), s += (h[c] - g[0][c]) * (g[1][c] - g[0][c]);
+    s = fmaxf(-0.15f, fminf(1.05f, s / ll));
+    G.cine_s = cut ? s : G.cine_s + (s - G.cine_s) * ease(cs->anchor == 4 ? 0.04f : 0.09f);
+    for (int c = 0; c < 3; c++)
+        q[c] = g[0][c] + (g[1][c] - g[0][c]) * G.cine_s, far_ += (h[c] - q[c]) * (h[c] - q[c]);
+    const float cy = cosf(base_yaw[r]), sy = sinf(base_yaw[r]), x = cy * q[0] - sy * q[2];
+    q[2] = sy * q[0] + cy * q[2], q[0] = x, q[1] += base_up[r];
+    if (cut || still.who != r)
+        memcpy(still.c, q, sizeof(q)), still.f = face;
+    still.who = r;
+    for (int c = 0; c < 3; c++)
+        e[c] = q[c] - still.c[c], l += e[c] * e[c];
+    l = sqrtf(l);
+    // (the point creeps after them, to be in the middle of how they sway and not where they happened to be: four centimetres a second at most)
+    const float creep = l > 1e-4f ? fminf(ease(0.02f), 0.04f / 60 * G.fstep / l) : 0;
+    float df = remainderf(face - still.f, 6.2831853f);
+    still.f += fmaxf(-0.0020f * G.fstep, fminf(0.0020f * G.fstep, df * ease(0.02f)));
+    for (int c = 0; c < 3; c++)
+        still.c[c] += e[c] * creep, e[c] -= e[c] * creep;
+    l *= 1 - creep, df = remainderf(face - still.f, 6.2831853f);
+    const float most = 0.10f * vis, k = l > 1e-4f ? most * tanhf(l * 0.34f / most) / l : 0.34f;
+    for (int c = 0; c < 3; c++)
+        still.at[c] = q[c], still.by[c] = e[c] * (k - 1), at[c] = still.c[c];
+    at[1] += cs->up;
+    still.turn = df - 0.16f * tanhf(df * 0.38f / 0.16f);
+    const float fa = base_yaw[r] + still.turn;
+    still.n[0] = cosf(fa) * g[2][0] - sinf(fa) * g[2][2], still.n[1] = g[2][1], still.n[2] = sinf(fa) * g[2][0] + cosf(fa) * g[2][2], still.far_ = sqrtf(far_);
+    return true;
+}
+
+// whoever's held still, drawn so (d: from where the lens looks; aim: that, from their mark)
+static void still_put(int r, Band3DDraw * d, const float aim[3])
+{
+    if (still.who != r)
+        return;
+    const float px = still.at[0] - aim[0], pz = still.at[2] - aim[2], x = d->pos[0] - px, z = d->pos[2] - pz, c = cosf(still.turn), s = sinf(still.turn);
+    d->pos[0] = px + c * x - s * z + still.by[0], d->pos[2] = pz + s * x + c * z + still.by[2];
+    d->pos[1] += still.by[1];
+    d->yaw += still.turn;
+}
+
 // One of our own shots aimed, from where they were last drawn, before anything of the frame is. It was found as they were
 // drawn, after the camera was set and the venue drawn: a cut's first frame stood by the last shot's aim (the picture framed
 // about somebody who wasn't there), and the room swam a frame behind whoever it was on
+static double aim_for = -1;             // (the cut the aim's settled for)
 static void own_aim(void)
 {
-    const int r = G.cine_who;
+    const int r = G.cine_who, was_still = still.who;
     G.aim_set = false;
+    still.who = -1;
     if (!G.venue3d || wt_track_cam() || G.cine_real >= 0 || r < 0 || r > 3 || G.cine_shot < 0 || G.cine_shot == CS_LINE ||
         old_cut_aim() || G.live_t[r] < G.t - 0.5 || G.live_t[r] > G.t + 0.5)
         return;
@@ -6605,13 +6711,25 @@ static void own_aim(void)
         for (int c = 0; c < 3 && (q[0] != 0 || q[1] != 0 || q[2] != 0); c++)
             p[3 + h][c] = q[c] - mk[c];
     }
-    float at[3];
+    float at[3], held_at[3];
+    const CineShot * now = cine_def(G.cine_shot, r);
+    const bool cut = G.cine_fade >= 1 || aim_for != G.cine_t0 + r * 1e6 + G.cine_shot * 1e4, on_hand = now->anchor > 2 && r >= 2;
+    aim_for = G.cine_t0 + r * 1e6 + G.cine_shot * 1e4;
+    const float vis = 0.5f * (now->vis0 + now->vis1);
+    still.who = was_still;
+    const bool held = on_hand && still_step(r, now, cut, vis, held_at);
+#ifndef __vita__
+    if (on_hand && getenv("GHV_FOLLOWLOG"))
+        fprintf(stderr, "still t%.4f r%d held %d was %d cut %d | c %.3f %.3f %.3f by %.3f %.3f %.3f turn %.3f f %.3f\n", G.t, r, held, was_still, cut, still.c[0], still.c[1], still.c[2], still.by[0], still.by[1], still.by[2], still.turn, still.f);
+#endif
+    if (!held)
+        still.who = -1;
     if (r) {
         // The camera's round where they face (a moment turns the guitarist to the drummer: his back, and the guitar behind
         // it), if the room lets it stand there. Settled at the cut; whoever turns away for a while is walked round to
         const CineShot * cs = cine_def(G.cine_shot, r);
         const float mid = -G.cine_side * (cs->yaw0 + cs->yaw1) * 0.5f * 3.14159265f / 180;
-        float f = remainderf(G.live_yaw[r], 6.2831853f);
+        float f = remainderf(held ? still.f : G.live_yaw[r], 6.2831853f);
         f = fabsf(f) < 0.12f ? 0 : f < -1.4f ? -1.4f : f > 1.4f ? 1.4f : f;
         while (f != 0 && !cine_open_at(r, mid + f))
             f = fabsf(f) < 0.3f ? 0 : f * 0.6f;
@@ -6632,11 +6750,20 @@ static void own_aim(void)
         G.cine_face = 0;
     shot_aim(G.cine_shot, r, (const float (*)[3])p, at);
     // (close on a hand; and lost even so - the guitar thrown up, or round the back of them - it's time for another shot: hand_lost)
-    const CineShot * now = cine_def(G.cine_shot, r);
-    static double aim_for = -1;         // (the cut this aim's settled for)
-    const bool cut = G.cine_fade >= 1 || aim_for != G.cine_t0 + r * 1e6 + G.cine_shot * 1e4, on_hand = now->anchor > 2 && r >= 2;
-    aim_for = G.cine_t0 + r * 1e6 + G.cine_shot * 1e4;
-    const float vis = 0.5f * (now->vis0 + now->vis1);
+    if (held) {
+        const float yw = -G.cine_side * (now->yaw0 + now->yaw1) * 0.5f * 3.14159265f / 180 + G.cine_face, pt = (now->pitch0 + now->pitch1) * 0.5f * 3.14159265f / 180,
+                    seen = still.n[0] * sinf(yw) * cosf(pt) + still.n[1] * sinf(pt) + still.n[2] * cosf(yw) * cosf(pt), reach = (now->anchor == 4 ? 0.62f : 0.46f) * (cut ? 0.7f : 1);
+        if (still.far_ > reach * vis || seen < -0.05f)
+            G.fret_bad_t = G.t;
+#ifndef __vita__
+        if (getenv("GHV_FOLLOWLOG") && G.fret_bad_t == G.t)
+            fprintf(stderr, "handlost t%.3f shot %d who %d: %.2f of the picture off, seen %.2f\n", G.t, G.cine_shot, r, still.far_ / vis, seen);
+#endif
+        memcpy(G.cine_aim, held_at, sizeof(held_at));
+        memset(G.cine_vel, 0, sizeof(G.cine_vel));
+        G.aim_set = true;
+        return;
+    }
 #ifndef __vita__
     if (old_ride()) {
         const float follow = ease(now->anchor > 2 ? 0.26f : 0.06f);
@@ -6877,12 +7004,20 @@ static void shot_watch(double beat)
         poor = G.t;
     else if (G.t - poor > 0.8) {
         poor = 0;
-        const double was = G.cine_t0;
+        // (and if there's none better, everything as it was: the shot framed and aimed all over again in the middle of it was a hop of the picture)
+        static __typeof__(G) keep;
+        memcpy(&keep, &G, sizeof(G));
+        const CineCam keep_cam = wt_cam;
+        const __typeof__(still) keep_still = still;
+        const int keep_kit = kit_pick;
+        const double keep_for = aim_for;
         G.cine_t0 = beat;
         if (shot_doctor(beat))
             cut_watch();
-        else
-            G.cine_t0 = was;
+        else {
+            memcpy(&G, &keep, sizeof(G));
+            wt_cam = keep_cam, still = keep_still, kit_pick = keep_kit, aim_for = keep_for;
+        }
     }
 }
 
@@ -9143,6 +9278,9 @@ static void live_note(int r, const Band3D * m3, const Band3DDraw * d3, bool cine
 #if !defined(__vita__) && !defined(GHV_ES) && !defined(__EMSCRIPTEN__)
 #include <time.h>
 #include "update.h"
+#ifndef GHV_BUILD
+#define GHV_BUILD 0
+#endif
 static void freeze_write(const char * who, double from, double secs, const char * how)
 {
     static int notes;
@@ -9161,7 +9299,7 @@ static void freeze_write(const char * who, double from, double secs, const char 
     }
     const time_t now = time(NULL);
     strftime(when, sizeof(when), "%d/%m %H:%M:%S", localtime(&now));
-    fprintf(f, "%s build %d | %s, %s, %.2f to %.2f s of it (%.2f s) | %s\n", when, update_this(), G.song ? G.song->name : "?", G.venue_zone, from, from + secs, secs, who);
+    fprintf(f, "%s build %d | %s, %s, %.2f to %.2f s of it (%.2f s) | %s\n", when, update_this() ? update_this() : GHV_BUILD, G.song ? G.song->name : "?", G.venue_zone, from, from + secs, secs, who);
     fprintf(f, "      %s; shot %d of %d, note %d; %d fps, extras %d, stage at %d%%\n", how, G.cine_shot, G.cine_who, G.wtv_ok ? G.wtv.note : -1, G.fps, vita_lite, cfg.render_scale);
     fclose(f);
 }
@@ -9169,7 +9307,7 @@ static void freeze_write(const char * who, double from, double secs, const char 
 static void freeze_watch(int r, const Band3D * m)
 {
     // (the stage's view and the big screen's each by itself: one kept putting the other's count back to nothing)
-    static struct { const Band3D * m; float p[5][3]; double at, since; unsigned poses, poses0; bool still; } views[2][4], * w = views[0];
+    static struct { const Band3D * m; float p[5][3]; double at, since; unsigned poses, poses0; bool still; uint8_t jobs; } views[2][4], * w = views[0];
     float x, y, ppm;
     w = views[jumbo_on];
     if (G.paused || G.view_mode || !fx_cam_ok || !band3d_screen(&fx_cam, G.live_chest[r], &x, &y, &ppm) || ppm < 22 || x < 20 || x > SCREEN_W - 20 || y < 0 || y > SCREEN_H) {
@@ -9190,11 +9328,16 @@ static void freeze_watch(int r, const Band3D * m)
     // (no pose of theirs drawn since the last look, or the ones drawn all alike)
     const bool still = w[r].m == m && (most < 0.004f || (job >= 0 && poses == w[r].poses));
     if (still && !w[r].still)
-        w[r].since = w[r].at, w[r].poses0 = w[r].poses;
+        w[r].since = w[r].at, w[r].poses0 = w[r].poses, w[r].jobs = 0;
+    w[r].jobs |= still ? 1 << (job + 1) : 0;    // (what the workers had of theirs all that while: 1 asked for and not begun, 3 begun)
     if (!still && w[r].still && w[r].at - w[r].since > (w[r].poses - w[r].poses0 < 3 ? 0.25 : 0.75)) {
         static const char * const role[4] = {"the drummer", "the singer", "the guitarist", "the bassist"};
         char how[160];
-        snprintf(how, sizeof(how), "%s%u poses drawn meanwhile (job %d), part %s, waiting %.2f, performance %s", jumbo_on ? "on the big screen, " : "", w[r].poses - w[r].poses0, job, G.band_part[r].on ? "playing" : "silent", G.band_part[r].rest,
+        char jb[8] = "";
+        for (int i = 0, k = 0; i < 5; i++)
+            if (w[r].jobs & 1 << i)
+                jb[k++] = i ? (char)('0' + i - 1) : '-', jb[k] = 0;
+        snprintf(how, sizeof(how), "%s%u poses drawn meanwhile (job %s, then %d), part %s, waiting %.2f, performance %s", jumbo_on ? "on the big screen, " : "", w[r].poses - w[r].poses0, jb, job, G.band_part[r].on ? "playing" : "silent", G.band_part[r].rest,
                  G.show[r][0] ? "whole" : G.perf[r] ? "moments" : "none");
         freeze_write(role[r], w[r].since, w[r].at - w[r].since, how);
     }
@@ -10374,7 +10517,7 @@ static void draw_band(double beat)
             // off the floor: the hop on the beat, a jump (pixels of the stage's picture, here in metres)
             // (World Tour's models: the jump's own heights, from the floor. Worked from the stage picture's pixels as the flat
             // band's are, the jump started 26 cm up in its first frame - the singer popping up at Star Power)
-            float up = wt_band ? (jump_f < 0 ? 0 : jump_up) : ((m[1] - y0 * m[2]) - bottom) / (m[2] > 1 ? m[2] : 1);
+            float up = wt_band ? (jump_f < 0 ? 0 : jump_up) : ((m[1] - y0 * m[2]) - bottom) / (m[2] > 1 ? m[2] : 1), put_up = up;
 #ifndef __vita__
             if (getenv("GHV_OLDJUMPUP") && wt_band && jump_f >= 0)
                 up = ((m[1] - y0 * m[2]) - bottom) / (m[2] > 1 ? m[2] : 1);     // tests: as before
@@ -10512,8 +10655,13 @@ static void draw_band(double beat)
                     d3.pos[0] = -G.cine_aim[0];
                     d3.pos[1] = up * 0.3f - G.cine_aim[1];       // the camera goes up with a leap: they stay in the picture
                     d3.pos[2] = -G.cine_aim[2];
+                    put_up = up * 0.3f;
                     G.cine_fade = 0;
                 }
+                // (and whoever's held still for a close-up of their hands, so)
+                base_yaw[r] = d3.yaw, base_up[r] = put_up;
+                if (r == G.cine_who && !behind && !jumbo_on && !wt_track_cam() && G.cine_real < 0)
+                    still_put(r, &d3, G.cine_aim);
                 if (!cine && G.venue3d) {
                     // Wide stage view: they stand on their marks, still. The old sideways/depth "patch of floor" drift
                     // (the singer a metre each way, the guitars a body width either side) moved the whole figure without

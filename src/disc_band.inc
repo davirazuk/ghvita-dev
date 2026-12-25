@@ -1254,8 +1254,19 @@ static bool clip_pos(const BClip * c, int b, float f, float v[3])
 }
 
 // ------------------------------------------------------------------------------------------------- posing
+// A rocker's own build on the poses made as they play. World Tour's people are one skeleton made over: Lars a head broader with half as much again round the chest, Axel's arms, Riki's legs like sticks,
+// Midori and Aaron a hand shorter than the rest. Their models' own frames have that in them; every live pose - nearly the whole of a song - was the plain skeleton's, and they all played with one body
+// (a drummer grew by a fourteenth at his first note). What it is can be read back from any frame of the model (disc_build_note)
+typedef struct {
+    float u;                            // how big they are, all of them
+    float dt[BBONES][3], tr[BBONES];    // each joint's place moved by so much, and then this much further from the one it's on
+    float all[BBONES][3];               // and how big what's on it is, along its own three axes
+    uint8_t has[BBONES];                // 1: its place, 2: its size, 4: not just carried along by the bone it's on
+} LiveBuild;
+
 typedef struct {
     const BSke * s;
+    const LiveBuild * lb;               // (NULL: made as the maker has it, bshape)
     float lq[BBONES][4], lt[BBONES][3];
     float wq[BBONES][4], wt[BBONES][3];
     // what wq and wt were last worked out from (pose_world does only what changed): none yet after pose_bind
@@ -1282,9 +1293,80 @@ static inline void qnorm_near(float q[4])
         q[i] *= l;
 }
 
+// whose each live skeleton is
+static struct {
+    const BSke * s;
+    LiveBuild * b;
+} live_of[96];
+static int nlive_of;
+
+static const LiveBuild * live_build_of(const BSke * s)
+{
+    for (int i = 0; i < nlive_of; i++)
+        if (live_of[i].s == s)
+            return live_of[i].b;
+    return NULL;
+}
+
+static void live_forget(const BSke * s)
+{
+    for (int i = 0; i < nlive_of; i++)
+        if (live_of[i].s == s) {
+            free(live_of[i].b);
+            live_of[i] = live_of[--nlive_of];
+            return;
+        }
+}
+
+// the builds of the last few models read in, by their names
+static struct {
+    char who[40];
+    bool on;
+    float u, dt[BBONES][3], all[BBONES][3];
+} build_seen[10];
+static int build_next;
+
+// a live skeleton's: this rocker's, or plain. seat: a drummer's (the kit, the stool and what they hold are the size they are, whoever sits there)
+static void live_build(const BSke * s, const char * rocker, bool seat)
+{
+    live_forget(s);
+    if (nlive_of >= (int)(sizeof(live_of) / sizeof(live_of[0])))
+        return;
+    LiveBuild * b = malloc(sizeof(LiveBuild));
+    if (!b)
+        return;
+    int at = -1;
+    for (size_t i = 0; rocker && i < sizeof(build_seen) / sizeof(build_seen[0]); i++)
+        if (build_seen[i].on && !strcmp(build_seen[i].who, rocker))
+            at = (int)i;
+#ifndef __vita__
+    if (getenv("GHV_NOBUILD"))
+        at = -1;                        // tests: everybody the plain skeleton, as before
+#endif
+    b->u = at < 0 ? 1 : build_seen[at].u;
+    for (int i = 0; i < BBONES; i++) {
+        const int pa = i < s->n ? s->parent[i] : -1;
+        const bool top = pa < 0 || pa >= i, off_kit = seat && pa == 0;
+        b->tr[i] = top || off_kit ? 1 : b->u;
+        for (int k = 0; k < 3; k++) {
+            b->dt[i][k] = at < 0 || i < 1 || i > 111 ? 0 : build_seen[at].dt[i][k];
+            b->all[i][k] = at < 0 ? 1 : off_kit && i > 1 ? 1 : i > 111 ? b->u : build_seen[at].all[i][k];
+        }
+        const float * a = b->all[i], * d = b->dt[i];
+        const bool moved = b->tr[i] != 1 || d[0] != 0 || d[1] != 0 || d[2] != 0, sized = a[0] != 1 || a[1] != 1 || a[2] != 1;
+        // (one that stands as it's bound to the bone it's on has the same matrix, if they're one size)
+        bool rides = !top && d[0] == 0 && d[1] == 0 && d[2] == 0;
+        for (int k = 0; k < 3 && rides; k++)
+            rides = fabsf(a[k] - b->tr[i]) < 1e-5f && fabsf(b->all[pa][k] - b->tr[i]) < 1e-5f;
+        b->has[i] = (uint8_t)((moved ? 1 : 0) | (sized ? 2 : 0) | (rides ? 0 : 4));
+    }
+    live_of[nlive_of].s = s, live_of[nlive_of++].b = b;
+}
+
 static void pose_bind(BPose * p, const BSke * s)
 {
     p->s = s;
+    p->lb = live_build_of(s);
     p->have = 0;
     memcpy(p->lq, s->q, sizeof(p->lq));
     memcpy(p->lt, s->t, sizeof(p->lt));
@@ -1367,7 +1449,11 @@ static inline void bone_world(BPose * p, int i)
     float lq[4], lt[3];
     memcpy(lq, p->lq[i], 16);
     memcpy(lt, p->lt[i], 12);
-    if (bshape.on) {
+    if (p->lb) {
+        if (p->lb->has[i] & 1)
+            for (int k = 0; k < 3; k++)
+                lt[k] = (lt[k] + p->lb->dt[i][k]) * p->lb->tr[i];
+    } else if (bshape.on) {
         qmul(p->lq[i], bshape.dq[i], lq);
         qnorm(lq);
         for (int k = 0; k < 3; k++) {
@@ -1463,7 +1549,7 @@ static void set_world_pos(BPose * p, int i, const float at[3])
     qconj(p->wq[pa], c);
     qrot(c, d, l);
     for (int k = 0; k < 3; k++)
-        p->lt[i][k] = bshape.on ? l[k] / (bshape.ws[pa][k] != 0 ? bshape.ws[pa][k] : 1) - bshape.dt[i][k] : l[k];
+        p->lt[i][k] = p->lb ? l[k] / p->lb->tr[i] - p->lb->dt[i][k] : bshape.on ? l[k] / (bshape.ws[pa][k] != 0 ? bshape.ws[pa][k] : 1) - bshape.dt[i][k] : l[k];
 }
 
 static void set_world_rot(BPose * p, int i, const float q[4])
@@ -1736,7 +1822,7 @@ static void pose_skin(BPose * p, float (*out)[12])
     pose_world(p);
     for (int i = 0; i < p->s->n; i++) {
         const int pa = p->s->parent[i];
-        if (!bshape.on && pa >= 0 && pa < i && bone_same(p->lq[i], p->s->q[i], p->lt[i], p->s->t[i])) {
+        if ((p->lb ? !(p->lb->has[i] & 4) : !bshape.on) && pa >= 0 && pa < i && bone_same(p->lq[i], p->s->q[i], p->lt[i], p->s->t[i])) {
             memcpy(out[i], out[pa], sizeof(out[i]));        // (as it hangs on what it's on: the same matrix. A third of them, the face)
             continue;
         }
@@ -1746,7 +1832,12 @@ static void pose_skin(BPose * p, float (*out)[12])
                       2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w),
                       2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)};
         const float * IB = p->s->ib[i];
-        if (bshape.on)          // the bone's own scale (handed down and kept), in its own axes: R S
+        if (p->lb) {
+            if (p->lb->has[i] & 2)
+                for (int r = 0; r < 3; r++)
+                    for (int k = 0; k < 3; k++)
+                        R[r * 3 + k] *= p->lb->all[i][k];
+        } else if (bshape.on)   // the bone's own scale (handed down and kept), in its own axes: R S
             for (int r = 0; r < 3; r++)
                 for (int k = 0; k < 3; k++)
                     R[r * 3 + k] *= bshape.ws[i][k] * (bshape.keep[i] ? bshape.sc[i][k] : 1);
@@ -2889,7 +2980,7 @@ static void reach(BPose * p, const BSke * s, const char * hand_target)
                     if (t)
                         R += sqrtf(t[0] * t[0] + t[1] * t[1] + t[2] * t[2]);
                 }
-                R *= 0.995f;
+                R *= 0.995f * (p->lb ? p->lb->u : 1);
                 float dx[3] = {at[0] - p->wt[sh][0], at[1] - p->wt[sh][1], at[2] - p->wt[sh][2]};
                 float dd = sqrtf(dx[0] * dx[0] + dx[1] * dx[1] + dx[2] * dx[2]);
                 if (dd > R && dd > 0.01f)
@@ -3992,6 +4083,7 @@ bool disc_song_frames(const char * rocker, const char * song, int role, bool fem
     free(rig);
     if (!ok)
         return false;
+    live_build(&s, rocker, false);
     snprintf(path, sizeof(path), "%ssong/songs.txt", dir);
 #ifdef __EMSCRIPTEN__
     plat_wait_asset(path);
@@ -4267,6 +4359,8 @@ static DiscDrum * perf_finish(DiscDrum * dd, const char * rocker, const char * s
             memset(dd->soff, 0, sizeof(dd->soff));
         fclose(rf);
     }
+    if (ok)
+        live_build(&dd->s, rocker, role == 0);
     for (int i = 0; i < dd->n && ok; i++)
         ok = clip_file(dir, keys[i], &dd->c[i], role != 0);
     // A moment of two or three together (GSB_...) is in the stage's space, each where World Tour's stage had them (the
@@ -4722,6 +4816,102 @@ static void pose_mark(BPose * p, int pel, const float base[2], float ox, float o
     p->lt[0][2] -= oz;
 }
 
+// what a rocker's build is, from the frames of their model as it's read in: their rig says how each bone was bound, so each frame's matrix gives its place, its turn and its size. A joint that stands
+// still to the bone it's on in all three frames looked at stands where the build has it
+void disc_build_note(const char * who, const float * mats, int nb, int nf)
+{
+    const char * dir = disc_band_dir();
+    if (!dir || !who || !mats || nb < BBONES || nf < 1)
+        return;
+    for (size_t i = 0; i < sizeof(build_seen) / sizeof(build_seen[0]); i++)
+        if (build_seen[i].on && !strcmp(build_seen[i].who, who))
+            return;
+    char path[800];
+    snprintf(path, sizeof(path), "%ssong/%s.rig", dir, who);
+#ifdef __EMSCRIPTEN__
+    plat_wait_asset(path);
+#endif
+    FILE * f = fopen(path, "rb");
+    if (!f)
+        return;
+    static BSke s;
+    char mg[4];
+    int32_t h[3];
+    const bool ok = fread(mg, 4, 1, f) == 1 && !memcmp(mg, "RIG1", 4) && fread(h, 12, 1, f) == 1 && h[0] == (int32_t)sizeof(BSke) && fread(&s, sizeof(BSke), 1, f) == 1 && s.n > 1 && s.n <= BBONES;
+    fclose(f);
+    if (!ok)
+        return;
+    static const float sg[3] = {-1, 1, -1};
+    float (*const at)[BBONES][12] = malloc(3 * sizeof(*at));     // (each frame's bones: the turn's three columns, then where)
+    if (!at)
+        return;
+    int slot = build_next;
+    build_next = (build_next + 1) % (int)(sizeof(build_seen) / sizeof(build_seen[0]));
+    build_seen[slot].on = false;
+    float (*all)[3] = build_seen[slot].all, (*dt)[3] = build_seen[slot].dt;
+    bool good = true, any = false;
+    for (int k = 0; k < 3; k++)
+        for (int b = 0; b < s.n; b++) {
+            const float * M = mats + (size_t)(k * (nf - 1) / 2) * nb * 12 + b * 12, * IB = s.ib[b];
+            float * o = at[k][b];
+            for (int c = 0; c < 3; c++) {
+                float l = 0;
+                for (int r = 0; r < 3; r++) {
+                    o[r * 4 + c] = sg[r] * (M[r * 4] * sg[0] * IB[c * 4] + M[r * 4 + 1] * sg[1] * IB[c * 4 + 1] + M[r * 4 + 2] * sg[2] * IB[c * 4 + 2]);
+                    l += o[r * 4 + c] * o[r * 4 + c];
+                }
+                l = sqrtf(l);
+                good = good && l > 0.05f && l < 5;
+                if (!k)
+                    all[b][c] = l;
+            }
+            for (int r = 0; r < 3; r++) {
+                o[r * 4 + 3] = sg[r] * M[r * 4 + 3];
+                for (int c = 0; c < 3; c++)
+                    o[r * 4 + 3] -= o[r * 4 + c] * IB[c * 4 + 3];
+            }
+            for (int c = 0; c < 3 && good; c++)
+                for (int r = 0; r < 3; r++)
+                    o[r * 4 + c] /= sqrtf(o[c] * o[c] + o[4 + c] * o[4 + c] + o[8 + c] * o[8 + c]) + 1e-12f * (r + 1);
+        }
+    float u = (all[0][0] + all[0][1] + all[0][2]) / 3;
+    u = fabsf(u - 1) < 0.003f ? 1 : u;
+    good = good && u > 0.6f && u < 1.5f;
+    for (int b = 0; b < BBONES && good; b++) {
+        dt[b][0] = dt[b][1] = dt[b][2] = 0;
+        for (int c = 0; c < 3; c++) {
+            all[b][c] = b >= s.n || fabsf(all[b][c] - u) < 0.003f ? u : fabsf(all[b][c] - 1) < 0.003f ? 1 : fmaxf(0.3f, fminf(2.6f, all[b][c]));
+            any = any || all[b][c] != 1;
+        }
+        const int pa = b < s.n ? s.parent[b] : -1;
+        if (pa < 0 || pa >= b)
+            continue;
+        float v[3][3], off = 0, far_ = 0;
+        for (int k = 0; k < 3; k++)
+            for (int c = 0; c < 3; c++) {
+                v[k][c] = 0;
+                for (int r = 0; r < 3; r++)
+                    v[k][c] += at[k][pa][r * 4 + c] * (at[k][b][r * 4 + 3] - at[k][pa][r * 4 + 3]);
+                off = fmaxf(off, fabsf(v[k][c] - v[0][c]));
+            }
+        for (int c = 0; c < 3; c++)
+            dt[b][c] = v[0][c] / u - s.t[b][c], far_ = fmaxf(far_, fabsf(dt[b][c]));
+        if (off > 0.001f || far_ < 0.0012f || far_ > 0.15f)
+            dt[b][0] = dt[b][1] = dt[b][2] = 0;
+        any = any || dt[b][0] != 0 || dt[b][1] != 0 || dt[b][2] != 0;
+    }
+    free(at);
+    build_seen[slot].u = u;
+    snprintf(build_seen[slot].who, sizeof(build_seen[slot].who), "%s", who);
+    build_seen[slot].on = good && any;
+#ifndef __vita__
+    if (getenv("GHV_BUILDLOG"))
+        for (int b = 0; b < s.n && b < 63; b++)
+            if (all[b][0] != 1 || all[b][1] != 1 || all[b][2] != 1 || dt[b][0] != 0 || dt[b][1] != 0 || dt[b][2] != 0)
+                fprintf(stderr, "build %s %d size %.3f %.3f %.3f moved %.4f %.4f %.4f\n", who, b, all[b][0], all[b][1], all[b][2], dt[b][0], dt[b][1], dt[b][2]);
+#endif
+}
+
 static void perf_local(DiscDrum * dd, int i, float f, BPose * p)
 {
     int nf = clip_frames(&dd->c[i]);
@@ -4954,6 +5144,8 @@ DiscMove * disc_move_open(const char * rocker, const char * name, uint32_t key)
     bool ok = rf && fread(mg, 4, 1, rf) == 1 && !memcmp(mg, "RIG1", 4) && fread(h, 12, 1, rf) == 1 && h[0] == (int32_t)sizeof(BSke) && fread(&m->s, sizeof(BSke), 1, rf) == 1;
     if (rf)
         fclose(rf);
+    if (ok)
+        live_build(&m->s, NULL, false);
     ok = ok && clip_file(dir, key, &m->c, name != NULL);      // (a performance is a whole file)
     for (size_t i = 0; i < sizeof(show_info) / sizeof(show_info[0]) && !name; i++)
         if (show_info[i].key == key)
@@ -4980,7 +5172,7 @@ DiscMove * disc_move_open(const char * rocker, const char * name, uint32_t key)
 void disc_move_close(DiscMove * m)
 {
     if (m)
-        clip_free(&m->c);
+        clip_free(&m->c), live_forget(&m->s);
     free(m);
 }
 
@@ -5142,6 +5334,7 @@ void disc_show_close(DiscShow * w)
     if (!w)
         return;
     clip_free(&w->c);
+    live_forget(&w->s);
     free(w);
 }
 
@@ -5309,6 +5502,8 @@ static DiscShow * show_open(const char * rocker, int role, const char * song, ui
         free(b);
     } else
         ok = false;
+    if (ok)
+        live_build(&w->s, rocker, role == 0);
     w->pel = ok ? BONE(&w->s, "bone_pelvis") : -1;
     w->stand = ok && role == 1 ? BONE(&w->s, "bone_mic_stand") : -1;
     const float bar = ok ? 4 * 3600.0f / w->is->bpm : 1;
@@ -5773,6 +5968,7 @@ void disc_drum_close(DiscDrum * dd)
         return;
     for (int i = 0; i < PERF_CUES; i++)
         clip_free(&dd->c[i]);
+    live_forget(&dd->s);
     free(dd);
 }
 

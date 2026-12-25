@@ -3555,10 +3555,20 @@ songs in one session, menus between them, on the build with worker threads (buil
       - every other known issue, and what's found on the way: here, ticked as they go.
       - [x] a leg came off its hip by 17 cm for three frames when a leap began (one speed limit for a whole body now, inertia()); knees popped as a held foot let go (Midori's 22 times in 40 s; FootHold.air);
         World Tour songs' own moments began in plain view (they keep to the cuts now: 77 of 80).
-      - [ ] ONLY THE STORED POSES HAVE A ROCKER'S OWN BUILD (found 2026-12-25 by xcheck.py: a drummer waited 7% smaller than he played). CAS_Physique and the face sliders (shape_build) are applied when the
-        models are made; every LIVE pose (disc_perf, disc_show: nearly the whole song) is on World Tour's plain skeleton: Lars without his belly (pelvis 1.5, chest 1.35), Axel and Marcus without their chests
-        (1.4, 1.26), Aaron, Midori and Rina 7% too tall, Hayley 10%. And the face bones are laid on the head as they are (band3d.c, "The face as the model's own"), so no slider shows at all. To do: the
-        build on each live skeleton (per skeleton, not one global), the faces from it, looked at rocker by rocker; and what it costs the Vita.
+      - [x] ONLY THE STORED POSES HAD A ROCKER'S OWN BUILD (found 2026-12-25 by xcheck.py: a drummer waited 7% smaller than he played). CAS_Physique and the face sliders were in the models' own frames only;
+        every LIVE pose (nearly the whole song) was World Tour's plain skeleton: Lars without his belly, Axel without his chest and arms, Riki without his thin legs, Aaron, Midori and Rina 7% too tall; and the
+        face bones were laid on the head as they are, so nobody had their own face. FIXED: the build is read back from the model's own frames as it's loaded (disc_band.inc disc_build_note: each bone's size,
+        and each joint's place, checked against the disc's own numbers for 14 rockers) and put on every live skeleton (live_build); the face from the same frames (band3d.c own_face_find). Nothing to import again.
+        Old: GHV_NOBUILD, GHV_FACEPLAIN. To look: the kit's portrait.sh.
+      - [x] a freeze on the big screen in v1251 (their freezes.txt, 25/12 02:49, the drummer, 2.08 s): a worker that had begun his pose and didn't get the processor. It was MY tests: a dozen on two cores while they
+        played. The kit's go lets two run now, the rest stand still. In the game: a pose asked for and not begun in 60 ms is made on the spot (pose_take), and freezes.txt says what the workers had.
+- [x] AC. "also theres this issue with the instrument cclose ups i ccant describe and i think screenshots wont show it cause its on motion" (2026-12-25, ~02:50, playing v1251 at 240 fps, 2560x1600). BEFORE AB.
+      Not in stills: measure how the instrument moves in the picture from frame to frame at 240 a second (the lens and the pose on different clocks? the follow swimming? the hand and strings shaking?).
+      FOUND AND FIXED (2026-12-25, not released yet): the lens rode on the instrument, so in the two tight hand shots (half a metre high) the whole ROOM swung round a guitar nailed to the screen: 60 to 110
+      pixels of a 1600-high picture twice a second, 700 to 1200 px/s, against 10 to 30 in every other shot. Now whoever's hands it is stays where they were at the cut, swaying a third as much (src/game.c
+      still_step/still_put), and the lens is on that point: 1 px. Their feet aren't in these pictures. And the lens is aimed by the pose that's shown (band3d.c kept_bone, band3d_take), not by whichever a
+      worker had got to. To measure it: GHV_LENSLOG=1 + the kit's room.py and hops.py (every kind of shot), GHV_FOLLOWLOG=1 + GHV_FIXED_FPS=240 + swim2.py (one shot held).
+      Found with it: a shot looked over in the middle and kept was framed all over again, a hop of the picture (shot_watch).
 - [ ] AB. "also better highway and note effects btw" (2026-12-25, ~02:50): the highway itself (its surface, rails, strings, strikeline, Star Power on it) and what a note does (hit flames, sparks, the sustain's
       burn, misses, Star Power notes, combos). After the batch with W and Y is out, BEFORE V. Look at World Tour's own first, at their size (2560x1600, Stage Tour's HUD). Not: the rail up the board past
       the meters, stretched highways, orange Star Power, boxes floating off the rails. No frames lost by it, on the Vita either.

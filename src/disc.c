@@ -2046,6 +2046,10 @@ bool disc_unpack_bake(int build)
 
 bool disc_import_current(void)
 {
+#ifndef __vita__
+    if (getenv("GHV_IMPORTNOW"))
+        return false;           // tests: the importer, whatever's here
+#endif
     // The shipped bake counts as current: no ISO is needed on a device that got the baked release.
     const char * dirs[2] = { plat_data_dir(), plat_asset_dir() };
     for (int i = 0; i < 2; i++) {

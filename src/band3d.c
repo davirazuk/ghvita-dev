@@ -159,6 +159,11 @@ struct Band3D {
     float box[2][6];            // each posing's bounds (lowest and highest x y z, a hand's width over)
     float joint[2][20][3];      // and its joints (pose_joints: J_*), those of them it has
     uint8_t joint_ok[2];
+    // what a lens is aimed by, as each of the two poses has it: the bones of KEPT, how far the feet had them moved, and when it was of. (Read from where the poser had last got to, a
+    // close-up was aimed by one pose and showed another, now one behind and now two: at 240 pictures a second the instrument trembled in it)
+    float kept[2][7][12], kept_ls[2][3];
+    double kept_t[2];
+    bool kept_ok[2], taken;     // (taken: this picture's was, by band3d_take)
     float foot[2][3];           // each posing's feet: the middle of its lowest vertices, and how low (the shadow's place)
     float shadow[3];            // smoothed shadow centre (the raw foot point can pop between buffers/frames)
     double shadow_t;
@@ -292,6 +297,7 @@ struct Band3D {
     int32_t lid_bone[2];
     float lid_shut[2], lid_at[2][6];
     bool face_ok, eyes_ok;      // World Tour's face bones, with skin on them (a robot has none)
+    float (*face_own)[12];      // their own face: each of the bones 63 to 92 from the head's own place (own_face_find); none: a face as it's modelled
     float gz[2], ez[2];         // where the head and the eyes have got to on their way to what they look at (radians round, and up)
     double gz_t;
     double asked_t;             // when the stage's own view last asked for them (the big screen's goes by it)
@@ -1772,7 +1778,7 @@ static void mark_loop(Band3D * m, float * mats, int nframes, float * lay, float 
         lay2[i * 12 + 3] -= ox, lay2[i * 12 + 11] -= oz;
 }
 
-static void face_find(Band3D * m);
+static void face_find(Band3D * m), own_face_find(Band3D * m);
 
 Band3D * band3d_load(const char * name, int hue)
 {
@@ -1919,6 +1925,8 @@ Band3D * band3d_load(const char * name, int hue)
         return NULL;
     }
     face_find(m);
+    own_face_find(m);
+    disc_build_note(m->name, m->mats, m->nbones, m->nframes);
 #ifndef __vita__
     if (getenv("GHV_FACEBONES") && m->nbones == 128) {      // tests: where the skin on each bone of the face is, from the head's joint
         for (int b = 63; b < 104; b++) {
@@ -2705,6 +2713,7 @@ void band3d_free(Band3D * m)
     free(m->layer[1]);
     free(m->fing);
     free(m->fing_pose);
+    free(m->face_own);
     for (int i = 0; i < 2; i++) {
         free(m->pose[i]);
         free(m->col[i]);
@@ -2750,6 +2759,7 @@ static bool band_flip(void);
 // What the floor's lock has shifted the whole body by, as it's drawn (the stage's axes, unturned). The cameras aimed at,
 // and the lens kept clear of, where the frames had them, and a planted foot has them up to half a metre from there: a
 // close shot of a hand without the hand, a singer's face on the picture's edge
+static const float * kept_bone(const Band3D * m, const Band3DDraw * d, int b);
 static void lock_shift(const Band3D * m, const Band3DDraw * d, float o[3])
 {
 #ifndef __vita__
@@ -2760,6 +2770,11 @@ static void lock_shift(const Band3D * m, const Band3DDraw * d, float o[3])
     const int off = 0;
 #endif
     const bool on = d->footlock && !off;
+    if (on && kept_bone(m, d, 1)) {
+        const float * k = m->kept_ls[m->front];
+        o[0] = band_flip() ? -k[0] : k[0], o[1] = k[1], o[2] = -k[2];
+        return;
+    }
     o[0] = !on ? 0 : band_flip() ? -m->fl_off[0] : m->fl_off[0];
     o[1] = on ? m->fl_dy : 0;
     o[2] = on ? -m->fl_off[2] : 0;
@@ -2768,12 +2783,35 @@ static void lock_shift(const Band3D * m, const Band3DDraw * d, float o[3])
 static void gtr_geom(Band3D * m);
 static void bcen_init(Band3D * m);
 
+static const int8_t KEPT[4] = {112, 10, 14, 1};         // (the guitar's body, both palms, the hips; then the lens's three anchors)
+static const float * kept_bone(const Band3D * m, const Band3DDraw * d, int b)
+{
+#ifndef __vita__
+    static int off = -1;
+    if (off < 0)
+        off = getenv("GHV_NOKEPT") != NULL;     // tests: from wherever the poser's got to, as before
+    if (off)
+        return NULL;
+#endif
+    if (!m->kept_ok[m->front] || fabs(d->stamp - m->kept_t[m->front]) > 0.1)
+        return NULL;
+    for (int i = 0; i < 7; i++)
+        if (b == (i < 4 ? KEPT[i] : m->anchor_bone[i - 4]))
+            return m->kept[m->front][i];
+    return NULL;
+}
+
 // a bone where it is now: as they were drawn a frame ago, or for whoever's been out of the picture a while, as what they're doing has it. (Their hands and their
 // guitar were left where they were last seen, seconds ago: a cut to them looked there for a frame, a metre off)
 static bool bone_now(const Band3D * m, const Band3DDraw * d, int b, float o[12])
 {
     if (b < 0 || b >= m->nbones)
         return false;
+    const float * k_ = kept_bone(m, d, b);
+    if (k_) {
+        memcpy(o, k_, 12 * sizeof(float));
+        return true;
+    }
     if (m->have_prev && fabs(d->stamp - m->prev_t) < 0.1) {
         memcpy(o, m->prev[b], 12 * sizeof(float));
         return true;
@@ -2833,7 +2871,7 @@ void band3d_anchor(const Band3D * m, const Band3DDraw * d, int which, float out[
         const float * h = which == 3 ? m->palm_now : m->strum_now;
         const bool has = h[0] != 0 || h[1] != 0 || h[2] != 0;
         float P[12];
-        if (has && d && m->bcen_ok && !(m->have_prev && fabs(d->stamp - m->prev_t) < 0.1) && bone_now(m, d, which == 3 ? 10 : 14, P)) {
+        if (has && d && m->bcen_ok && (kept_bone(m, d, which == 3 ? 10 : 14) || !(m->have_prev && fabs(d->stamp - m->prev_t) < 0.1)) && bone_now(m, d, which == 3 ? 10 : 14, P)) {
             const float * q = m->bcen[which == 3 ? 10 : 14];
             for (int r = 0; r < 3; r++)
                 out[r] = P[r * 4] * q[0] + P[r * 4 + 1] * q[1] + P[r * 4 + 2] * q[2] + P[r * 4 + 3];
@@ -2852,9 +2890,10 @@ void band3d_anchor(const Band3D * m, const Band3DDraw * d, int which, float out[
     }
     int b = m->anchor_bone[which];
     b = b < 0 || b >= m->nbones ? 0 : b;
-    if (m->have_prev && fabs(d->stamp - m->prev_t) < 0.1 && !(m->nbones > 256)) {
+    if ((kept_bone(m, d, b) || (m->have_prev && fabs(d->stamp - m->prev_t) < 0.1)) && !(m->nbones > 256)) {
         // as they were drawn a frame ago: on the way from one loop to the next the frames are already somewhere else
-        const float * P = m->prev[b], * a = m->anchor_at[which];
+        const float * P = kept_bone(m, d, b), * a = m->anchor_at[which];
+        P = P ? P : m->prev[b];
         for (int r = 0; r < 3; r++)
             out[r] = P[r * 4] * a[0] + P[r * 4 + 1] * a[1] + P[r * 4 + 2] * a[2] + P[r * 4 + 3];
         out[0] = (band_flip() ? -out[0] : out[0]) + ls[0];
@@ -3024,7 +3063,8 @@ bool band3d_facing(const Band3D * m, const Band3DDraw * d, float * yaw)
 {
     if (!m || !d || !m->have_prev || m->nbones < 2)
         return false;
-    const float * H = m->prev[1];               // (the hips: forward is their -z)
+    const float * H = kept_bone(m, d, 1);       // (the hips: forward is their -z)
+    H = H ? H : m->prev[1];
     float x = band_flip() ? H[2] : -H[2], z = H[10];
     if (x * x + z * z < 1e-4f)
         return false;                           // (flat on their back)
@@ -3038,7 +3078,8 @@ bool band3d_looking(const Band3D * m, const Band3DDraw * d, float way[3])
 {
     if (!m || !d || !m->have_prev || m->anchor_bone[0] < 0 || m->anchor_bone[0] >= m->nbones)
         return false;
-    const float * H = m->prev[m->anchor_bone[0]];
+    const float * H = kept_bone(m, d, m->anchor_bone[0]);
+    H = H ? H : m->prev[m->anchor_bone[0]];
     const float x = band_flip() ? H[2] : -H[2], y = -H[6], z = H[10], l = sqrtf(x * x + y * y + z * z), cy = cosf(d->yaw), sy = sinf(d->yaw);
     if (l < 1e-3f)
         return false;
@@ -3129,6 +3170,52 @@ static void turn_bones(float (*M)[12], int on, const float at[6], const int32_t 
 // and lifeless they just move around and do their animations" - the user). The bones by number, as every one of them has them (GHV_FACEBONES prints them)
 enum { FB_EYE = 64, FB_LID = 66, FB_CORNER = 68, FB_LOW_MID = 70, FB_UP_MID = 71, FB_BROW = 72, FB_BROW_MID = 74, FB_BROW_IN = 75, FB_CHEEK = 77, FB_CHEEK_UP = 79, FB_LID_LOW = 81,
        FB_LOW_CORNER = 83, FB_LOW = 85, FB_UP_CORNER = 87, FB_UP = 89, FB_NOSE = 91 };
+
+// Their own face. World Tour makes each of its people of the same few heads: the bones of the face moved, turned and stretched by the sliders of its Create-a-Rocker, a different
+// way for each. The models' own frames have that in them, the same in every one (the loops leave the face alone): what each bone is to the head's is the face
+#define FACE_LO 63
+#define FACE_N 30
+static bool mat_inv(const float m[12], float o[12])
+{
+    const float c0 = m[5] * m[10] - m[6] * m[9], c1 = m[6] * m[8] - m[4] * m[10], c2 = m[4] * m[9] - m[5] * m[8], det = m[0] * c0 + m[1] * c1 + m[2] * c2;
+    if (!(fabsf(det) > 1e-6f))
+        return false;
+    const float k = 1 / det;
+    o[0] = c0 * k, o[1] = (m[2] * m[9] - m[1] * m[10]) * k, o[2] = (m[1] * m[6] - m[2] * m[5]) * k;
+    o[4] = c1 * k, o[5] = (m[0] * m[10] - m[2] * m[8]) * k, o[6] = (m[2] * m[4] - m[0] * m[6]) * k;
+    o[8] = c2 * k, o[9] = (m[1] * m[8] - m[0] * m[9]) * k, o[10] = (m[0] * m[5] - m[1] * m[4]) * k;
+    for (int r = 0; r < 3; r++)
+        o[r * 4 + 3] = -(o[r * 4] * m[3] + o[r * 4 + 1] * m[7] + o[r * 4 + 2] * m[11]);
+    return true;
+}
+
+static void mat_mul34(const float D[12], const float t[12], float o[12])
+{
+    for (int r = 0; r < 3; r++) {
+        for (int c = 0; c < 4; c++)
+            o[r * 4 + c] = D[r * 4] * t[c] + D[r * 4 + 1] * t[4 + c] + D[r * 4 + 2] * t[8 + c];
+        o[r * 4 + 3] += D[r * 4 + 3];
+    }
+}
+
+static void own_face_find(Band3D * m)
+{
+    float inv[12];
+    if (m->nbones != 128 || !m->nhead || !m->mats || m->nframes < 1 || !mat_inv(m->mats + m->head * 12, inv))
+        return;
+    float most = 0, F[FACE_N][12];
+    for (int i = 0; i < FACE_N; i++) {
+        mat_mul34(inv, m->mats + (FACE_LO + i) * 12, F[i]);
+        for (int k = 0; k < 12; k++) {
+            const float off = fabsf(F[i][k] - (k % 5 == 0));
+            most = !(off <= most) ? off : most;
+        }
+    }
+    if (!(most > 0.002f && most < 4))           // (a face as it's modelled: the head's own place does)
+        return;
+    if ((m->face_own = malloc(sizeof(F))) != NULL)
+        memcpy(m->face_own, F, sizeof(F));
+}
 
 static void face_find(Band3D * m)
 {
@@ -3874,15 +3961,6 @@ static float carry_keep(const float D[12])
     c = c < -1 ? -1 : c > 1 ? 1 : c;
     float deg = acosf(c) * 57.29578f, k = (60 - deg) / 30;
     return k < 0 ? 0 : k > 1 ? 1 : k * k * (3 - 2 * k);
-}
-
-static void mat_mul34(const float D[12], const float t[12], float o[12])
-{
-    for (int r = 0; r < 3; r++) {
-        for (int c = 0; c < 4; c++)
-            o[r * 4 + c] = D[r * 4] * t[c] + D[r * 4 + 1] * t[4 + c] + D[r * 4 + 2] * t[8 + c];
-        o[r * 4 + 3] += D[r * 4 + 3];
-    }
 }
 
 enum { RARM_BICEP = 12, RARM_PALM = 14 };       // (GUITAR_BODY: above strings_join)
@@ -5042,6 +5120,13 @@ static bool far_only;                   // every member drawn as their far body 
 enum { J_LEG = 0, J_TRUNK = 8, J_ARM = 11, J_GUITAR = 17, JO_LEGS = 1, JO_TRUNK = 2, JO_ARMS = 4, JO_GUITAR = 8 };
 static void pose_joints(Band3D * m, const float (*M)[12], int buf, bool legs)
 {
+    m->kept_ok[buf] = m->nbones >= 128;
+    for (int i = 0; i < 7 && m->kept_ok[buf]; i++) {
+        const int b = i < 4 ? KEPT[i] : m->anchor_bone[i - 4];
+        memcpy(m->kept[buf][i], M[b < 0 || b >= m->nbones ? 0 : b], sizeof(m->kept[buf][i]));
+    }
+    m->kept_ls[buf][0] = m->fl_off[0], m->kept_ls[buf][1] = m->fl_dy, m->kept_ls[buf][2] = m->fl_off[2];
+    m->kept_t[buf] = m->pose_t;
     float (*J)[3] = m->joint[buf];
     uint8_t ok = 0;
     if (m->nbones >= 128 && m->legs_ok > 0) {
@@ -5777,13 +5862,13 @@ static void frame3(const float a[3], const float b[3], float R[9])
 }
 
 // a limb bone set: the bind's way d and crease h onto d1 and h1, k as long along it, kc across; the bind's point j at the point to
-static void limb_set(float * o, const float d[3], const float h[3], const float d1[3], const float h1[3], float k, float kc, const float j[3], const float to[3])
+static void limb_set(float * o, const float d[3], const float h[3], const float d1[3], const float h1[3], float k, const float kc[2], const float j[3], const float to[3])
 {
     float A[9], B[9];
     frame3(d, h, A), frame3(d1, h1, B);
     for (int r = 0; r < 3; r++) {
         for (int c = 0; c < 3; c++)
-            o[r * 4 + c] = B[r * 3] * A[c * 3] * k + (B[r * 3 + 1] * A[c * 3 + 1] + B[r * 3 + 2] * A[c * 3 + 2]) * kc;
+            o[r * 4 + c] = B[r * 3] * A[c * 3] * k + B[r * 3 + 1] * A[c * 3 + 1] * kc[0] + B[r * 3 + 2] * A[c * 3 + 2] * kc[1];
         o[r * 4 + 3] = to[r] - o[r * 4] * j[0] - o[r * 4 + 1] * j[1] - o[r * 4 + 2] * j[2];
     }
 }
@@ -5996,15 +6081,22 @@ static void arms_set(Band3D * m, float (*M)[12], double stamp, bool charted, boo
         for (int k = 0; k < 3; k++)
             hf[k] = h[k] - f[k] * hq;
         unit3(hf);
-        // the sizes the pose has them at (a rocker's own build), held to what a build can be
-        float ka[2], kc[2];
+        // the sizes their model's own frames have them at: how long each is, and how thick the two ways across (a rocker's own build: Lars's are twice Riki's. Taken from
+        // the pose, held to a sixth more or less for the mixes that press an arm flat, every arm past that was the plain one)
+        float ka[2], kc[2][2];
         for (int g = 0; g < 2; g++) {
-            const float * B = M[bi + g], * w = g ? f : d, v[3] = {B[0] * w[0] + B[1] * w[1] + B[2] * w[2], B[4] * w[0] + B[5] * w[1] + B[6] * w[2], B[8] * w[0] + B[9] * w[1] + B[10] * w[2]};
-            const float l = sqrtf(dot3(v, v));
-            const float det = B[0] * (B[5] * B[10] - B[6] * B[9]) - B[1] * (B[4] * B[10] - B[6] * B[8]) + B[2] * (B[4] * B[9] - B[5] * B[8]);
-            ka[g] = l < 0.85f || l > 1.15f ? 1 : l;
-            const float c2 = det / (l > 1e-6f ? l : 1);
-            kc[g] = c2 > 0.72f && c2 < 1.32f ? sqrtf(c2) : 1;
+            const float * B = m->mats ? m->mats + (bi + g) * 12 : M[bi + g];
+            float A[9], k_[3];
+            frame3(g ? f : d, g ? hf : h, A);
+            for (int w = 0; w < 3; w++) {
+                float l = 0;
+                for (int r = 0; r < 3; r++) {
+                    const float v = B[r * 4] * A[w] + B[r * 4 + 1] * A[3 + w] + B[r * 4 + 2] * A[6 + w];
+                    l += v * v;
+                }
+                l = sqrtf(l), k_[w] = l > (w ? 0.35f : 0.8f) && l < (w ? 2.4f : 1.25f) ? l : 1;
+            }
+            ka[g] = k_[0], kc[g][0] = k_[1], kc[g][1] = k_[2];
         }
         a *= ka[0], b *= ka[1];
         // the shoulder: the body's, a little off it as some of their clips slide it (past 6 cm it was torn off)
@@ -8442,7 +8534,17 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
 #else
         faceown = 0;
 #endif
-        if (!faceown)
+        static int plain = -1;
+#ifndef __vita__
+        if (plain < 0)
+            plain = getenv("GHV_FACEPLAIN") != NULL;     // tests: every face as its head was modelled, as before
+#else
+        plain = 0;
+#endif
+        if (!faceown && m->face_own && !plain)
+            for (int b = 0; b < FACE_N; b++)
+                mat_mul34(M[m->head], m->face_own[b], M[FACE_LO + b]);
+        else if (!faceown)
             for (int b = 63; b <= 92; b++)
                 memcpy(M[b], M[m->head], sizeof(M[b]));
     }
@@ -9467,8 +9569,10 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
         // this pose's shift on, what of it didn't go in with the bones (a pose late the feet slid)
         const float ox = m->fl_off[0] - put[0], oz = m->fl_off[2] - put[2], oy = m->fl_dy - put[1];
         const bool in = put[0] != 0 || put[1] != 0 || put[2] != 0;
+        memcpy(m->kept_ls[buf], put, sizeof(put));
         if (!sc->to && (in ? fabsf(ox) > 3e-4f || fabsf(oz) > 3e-4f || fabsf(oy) > 3e-4f : ox != 0 || oz != 0 || oy != 0)) {     // (or it goes in
                                                                                                             // with the next pose's bones)
+            m->kept_ls[buf][0] += ox, m->kept_ls[buf][1] += oy, m->kept_ls[buf][2] += oz;
             float * pv = m->pose[buf];
             for (int pi = 0; pi < mesh->nparts; pi++) {
                 const B3Part * p = &mesh->parts[pi];
@@ -9826,6 +9930,7 @@ typedef struct {
     Band3D * m;
     Band3DDraw d;
     int state;                  // 0 free, 1 asked, 2 done; __atomic
+    int64_t asked;              // when (plat_now_us)
     int to;                     // which of its stream's buffers it goes straight into, from 1 (0: its back one in main memory, sent after)
 } Job;
 
@@ -10234,6 +10339,52 @@ static bool no_solid(void)
 bool band3d_cull;       // (a song's stage: a member wholly out of the picture isn't sent to be drawn)
 static bool off_screen(const float mv[16], const float lo[3], const float hi[3]);
 
+// what a worker has ready of theirs, to the front: before anything of a picture's aimed by where they are. The one it's of only just done is waited for (a millisecond at most): one pose is always
+// as old as the next then
+static bool pose_take(Band3D * m)
+{
+    // (asked for and not begun in sixty thousandths of a second: the workers aren't getting the processor. Posed here then, or whoever it is stands still for as long as that lasts)
+    int asked = 1;
+    if (m->job >= 0 && m->posed && __atomic_load_n(&jobs[m->job].state, __ATOMIC_ACQUIRE) == 1 && plat_now_us() - jobs[m->job].asked > 60000 &&
+        __atomic_compare_exchange_n(&jobs[m->job].state, &asked, 3, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
+        jobs[m->job].to = 0;
+        pose_model(m, &jobs[m->job].d, m->front ^ 1, &scratch_main);
+        __atomic_store_n(&jobs[m->job].state, 2, __ATOMIC_RELEASE);
+    }
+    if (m->job < 0 || __atomic_load_n(&jobs[m->job].state, __ATOMIC_ACQUIRE) != 2)
+        return false;
+    m->front ^= 1, m->fz_n++;
+    m->posed = true;
+    m->st_dirty = !jobs[m->job].to;
+    if (jobs[m->job].to)
+        m->st_at = jobs[m->job].to - 1;     // (it's there already)
+    __atomic_store_n(&jobs[m->job].state, 0, __ATOMIC_RELEASE);
+    return true;
+}
+
+void band3d_take(Band3D * m)
+{
+#if !defined(__EMSCRIPTEN__) && !defined(GHV_POSE_MAIN)
+    if (!m || m->job < 0 || !m->posed)
+        return;
+#ifndef __vita__
+    static int off = -1;
+    if (off < 0)
+        off = getenv("GHV_NOKEPT") != NULL;
+    if (off)
+        return;
+#endif
+#ifndef __vita__                        // (there the picture's never ahead of the poser by enough to wait for)
+    for (int i = 0, st; i < 20 && ((st = __atomic_load_n(&jobs[m->job].state, __ATOMIC_ACQUIRE)) == 1 || st == 3); i++)
+        plat_sleep_us(30);
+#endif
+    pose_take(m);
+    m->taken = true;
+#else
+    (void)m;
+#endif
+}
+
 void band3d_draw(Band3D * m, const Band3DDraw * d)
 {
     if (!m || (dry_run && !d->fresh))
@@ -10262,14 +10413,10 @@ void band3d_draw(Band3D * m, const Band3DDraw * d)
     if (reuse_pose && now_t - m->asked_t > 0.05)
         reuse_pose = false;
     // the worker's last posing to the front, and this frame's asked for (drawn next frame: a frame late, unseen)
-    if (!reuse_pose && m->job >= 0 && __atomic_load_n(&jobs[m->job].state, __ATOMIC_ACQUIRE) == 2) {
-        m->front ^= 1, m->fz_n++;
-        m->posed = true;
-        m->st_dirty = !jobs[m->job].to;
-        if (jobs[m->job].to)
-            m->st_at = jobs[m->job].to - 1;     // (it's there already)
-        __atomic_store_n(&jobs[m->job].state, 0, __ATOMIC_RELEASE);
-    }
+    if (!reuse_pose && !m->taken)
+        pose_take(m);
+    if (!reuse_pose)
+        m->taken = false;
     const bool anew = d->fresh && m->posed && !reuse_pose;
     m->skip += anew, m->anew |= anew;
 #ifndef __vita__
@@ -10359,6 +10506,7 @@ void band3d_draw(Band3D * m, const Band3DDraw * d)
         // (the next of its five buffers, not drawn from for four frames)
         const int next = (m->st_at + 1) % 5;
         jobs[m->job].to = m->st_cap > 0 && !m->st_dirty && m->st_px[next] && m->lod[0].total_v <= m->st_cap && m->lod[1].total_v <= m->st_cap ? next + 1 : 0;
+        jobs[m->job].asked = plat_now_us();
         __atomic_store_n(&jobs[m->job].state, 1, __ATOMIC_RELEASE);
     }
 #endif
