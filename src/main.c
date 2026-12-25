@@ -14290,12 +14290,6 @@ int main(void)
     STEP("after gfx_init");
     player_init();
     config_load();
-#ifdef __EMSCRIPTEN__
-    // The browser now ships World Tour's own band and venues (assets/disc), so start on the real 3D stage.
-    // OPTIONS > BAND LOOK still switches back to the sprite-picture view on a weak WebGL driver.
-    cfg.band_pictures = 0;
-    cfg.stage_only = 0;
-#endif
     career_load();
     achieve_load();
     STEP("audio_init");

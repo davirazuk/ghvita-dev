@@ -11,6 +11,8 @@ Every change to the standalone game and to the port workspace is listed here, ne
 - **The crowd** (crowd3d.c): only the nearest 170 had a face, and all but the nearest 30 one colour a corner for clothes: from the third row back, blank eggs in shirts of grey triangles. The next 400 keep their
   faces (1500 triangles each for 620), and everyone's clothes are their own pictures: each corner of a simplified body takes its place in the picture from the nearest one of the whole body's, on its side of the seam.
 - **The castle's floor**: its picture is a white tile, so it was one flat block of whatever colour the lamps were. It has some wear on it now (tex_worn: grime, stains, scuffs, each slab its own tone).
+- **Travis's tattoos** were back to front (his chest's on his back, each side the other's mirror): his trunk's places in his picture are put right as he's read (`travis_mend`), his files left alone.
+- The browser forgot Cardboard and the band's camera at every visit (a reset left from when it began on pictures): once only now (`pics4`).
 - Freezes are noted with the build they happened in, and players online tell each other theirs (both said 0 on a PC).
 - Tests: GHV_EYE="x y z x y z degrees" puts the lens anywhere; GHV_NOAMBIENT=1.
 

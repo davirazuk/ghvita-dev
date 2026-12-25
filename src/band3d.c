@@ -1163,6 +1163,92 @@ static bool getenv_hairswing(void)
 #endif
 }
 
+// Travis's tattoos are drawn for his own trunk, by a second set of places World Tour has for that picture and the importer never took: by the first, any man's body's, his chest was on his
+// back, and each side of him the mirror of the other. His trunk's places are put by where they are: the picture laid on his front as it is ("Can I Say" across his collar, the crest, the
+// boombox), its plain strip on his back. A corner that's on both sides becomes two; how many more there are goes over the wraps' eight bits
+static uint8_t * travis_mend(uint8_t * d, long * size)
+{
+    const bool whole = *size >= 32 && !memcmp(d, "B3D2", 4);
+    if (!whole && !(*size >= 8 && !memcmp(d, "B3F1", 4)))
+        return d;
+    int32_t np;
+    memcpy(&np, d + 4, 4);
+    long at = whole ? 32 : 8;
+    for (int i = 0; i < np && at + 44 <= *size; i++) {
+        int32_t c[3];
+        memcpy(c, d + at + 32, 12);
+        const long vb = (long)c[0] * (long)sizeof(B3Vert), ib = (long)c[1] * 6;
+        if (c[0] <= 0 || c[0] > 20000 || c[1] <= 0 || at + 44 + vb + ib > *size)
+            return d;
+        if (strncmp((const char *)d + at, "wt_dtravis_01", 14)) {
+            at += 44 + vb + ib;
+            continue;
+        }
+        const int vc = c[0], tc = c[1];
+        B3Vert * v = malloc((size_t)vc * 3 * sizeof(B3Vert));
+        uint16_t * ix = malloc((size_t)ib);
+        int8_t * side = calloc((size_t)tc, 1);          // (each triangle: 1 on his front, 2 on his back, 0 neither)
+        int * to = malloc((size_t)vc * 3 * sizeof(int)), n = vc;       // (each corner's own on his front, on his back; and whether it's taken as it is)
+        uint8_t * out = NULL;
+        if (v && ix && side && to) {
+            memcpy(v, d + at + 44, (size_t)vb), memcpy(ix, d + at + 44 + vb, (size_t)ib);
+            for (int k = 0; k < vc; k++)
+                to[k] = to[vc + k] = -1, to[2 * vc + k] = 0;
+            for (int t = 0; t < tc; t++) {
+                uint16_t * q = ix + t * 3;
+                float y = 0, nz = 0;
+                bool trunk = true;
+                for (int k = 0; k < 3; k++) {
+                    q[k] = q[k] < vc ? q[k] : 0;
+                    const B3Vert * w = &v[q[k]];
+                    trunk &= fabsf(w->p[0]) < 0.142f && w->uv[0] - floorf(w->uv[0]) < 0.47f;        // (his arms are in the other half of it)
+                    y += w->p[1] / 3, nz += w->n[2];
+                }
+                side[t] = trunk && y > 0.86f && y < 1.535f ? nz < 0.06f ? 1 : 2 : 0;
+                for (int k = 0; k < 3 && !side[t]; k++)
+                    to[2 * vc + q[k]] = 1;
+            }
+            for (int t = 0; t < tc; t++)
+                for (int k = 0; k < 3 && side[t]; k++) {
+                    const int was = ix[t * 3 + k], front = side[t] == 1;
+                    int * own = &to[(front ? 0 : vc) + was];
+                    if (*own < 0) {
+                        if (to[2 * vc + was])
+                            *own = n, v[n++] = v[was];
+                        else
+                            *own = was, to[2 * vc + was] = 1;
+                        B3Vert * w = &v[*own];
+                        w->uv[0] = front ? 0.30f - 0.80f * w->p[0] : 0.012f + 0.95f * fabsf(w->p[0]);
+                        w->uv[1] = front ? 0.03f + (1.53f - w->p[1]) * 1.5f : 0.165f + (1.48f - w->p[1]) * 1.04f;
+                    }
+                    ix[t * 3 + k] = (uint16_t)*own;
+                }
+            const long more = (long)(n - vc) * (long)sizeof(B3Vert), head = at + 44;
+            out = malloc((size_t)(*size + more));
+            if (out) {
+                c[0] = n, c[2] |= (n - vc) << 8;
+                memcpy(out, d, (size_t)at + 32), memcpy(out + at + 32, c, 12);
+                memcpy(out + head, v, (size_t)(vb + more)), memcpy(out + head + vb + more, ix, (size_t)ib);
+                memcpy(out + head + vb + more + ib, d + head + vb + ib, (size_t)(*size - head - vb - ib));
+                *size += more;
+            }
+        }
+        free(v), free(ix), free(side), free(to);
+        if (!out)
+            return d;
+        free(d);
+        return out;
+    }
+    return d;
+}
+
+// a rocker's file, whole
+static uint8_t * read_body(const char * path, const char * name, long * size)
+{
+    uint8_t * d = read_all(path, size);
+    return d && !strcmp(name, "drummer_travis") ? travis_mend(d, size) : d;
+}
+
 static long read_parts(B3Mesh * mesh, int nparts, int nbones, const uint8_t * d, long size, long at, bool mipmaps)
 {
     char path[512];
@@ -1180,6 +1266,8 @@ static long read_parts(B3Mesh * mesh, int nparts, int nbones, const uint8_t * d,
         memcpy(tex, d + at, 32);
         int32_t c[3];
         memcpy(c, d + at + 32, 12);
+        const int more = c[2] >> 8;     // (corners put in since: travis_mend)
+        c[2] &= 255;
         at += 44;
         p->vc = c[0];
         p->tc = c[1];
@@ -1196,7 +1284,7 @@ static long read_parts(B3Mesh * mesh, int nparts, int nbones, const uint8_t * d,
         p->skin_edge = p->skin && strstr(tex, "axel_01");
         int mend = 0;
         if (!strncmp(tex, "wt_", 3)) {
-            mend = mat_find(load_name, i, strchr(load_name, '~') ? 0 : p->vc, &p->mat);
+            mend = mat_find(load_name, i, strchr(load_name, '~') ? 0 : p->vc - more, &p->mat);
             mat_colour(&p->mat, load_hue, load_dye > 0);
         }
         size_t vb = (size_t)p->vc * sizeof(B3Vert), ib = (size_t)p->tc * 6;
@@ -1698,7 +1786,7 @@ Band3D * band3d_load(const char * name, int hue)
     long size = 0;
     model_dirs(name);
     snprintf(path, sizeof(path), "%s%s.b3d", model_dir, name);
-    uint8_t * d = read_all(path, &size);
+    uint8_t * d = read_body(path, name, &size);
     if (!d) {
         gfx_load_hue(0);
         return NULL;
@@ -1890,7 +1978,7 @@ Band3D * band3d_load(const char * name, int hue)
     }
     // the far body, when there is one
     snprintf(path, sizeof(path), "%sfar/%s.b3d", model_dir, name);     // (beside the model: the art's, or the disc's)
-    d = read_all(path, &size);
+    d = read_body(path, name, &size);
     if (d && size >= 8 && memcmp(d, "B3F1", 4) == 0) {
         int32_t np = 0;
         memcpy(&np, d + 4, 4);
@@ -2211,7 +2299,7 @@ static int read_raw(const char * name, int lod, RawPart * out, int max)
     long size = 0;
     model_dirs(name);                   // (World Tour's rockers: the disc's folder)
     snprintf(path, sizeof(path), lod ? "%sfar/%s.b3d" : "%s%s.b3d", model_dir, name);
-    uint8_t * d = read_all(path, &size);
+    uint8_t * d = read_body(path, name, &size);
     if (!d)
         return 0;
     int32_t np = 0;
@@ -2236,13 +2324,13 @@ static int read_raw(const char * name, int lod, RawPart * out, int max)
         memcpy(c, d + at + 32, 12);
         at += 44;
         if (!strncmp(p->tex, "wt_", 3))
-            p->mend = mat_find(name, i, lod ? 0 : c[0], &p->mat);
+            p->mend = mat_find(name, i, lod ? 0 : c[0] - (c[2] >> 8), &p->mat);
         size_t vb = (size_t)c[0] * sizeof(B3Vert), ib = (size_t)c[1] * 6;
         if (c[0] <= 0 || c[0] > 65535 || c[1] <= 0 || at + (long)(vb + ib) > size)
             break;
         p->vc = c[0];
         p->tc = c[1];
-        p->wraps = c[2] != 0;
+        p->wraps = (c[2] & 255) != 0;
         p->v = malloc(vb);
         p->idx = malloc(ib);
         if (!p->v || !p->idx) {

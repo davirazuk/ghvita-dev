@@ -3528,6 +3528,9 @@ songs in one session, menus between them, on the build with worker threads (buil
       Tour's disc, and one of its own stood in for each under the other's name: Cairo was Hong Kong's harbour (Q's "flying boats"). Now every gig is where it says, and Options offers only what's there.
       RELEASED in v1249.
 - [ ] S. "and yea do all shi fix all shi make it all very good i want great alive and cool backgrounds with good performancee" (~21:52): C, with the venues' own life (the tree's living venues), the light, the crowd.
+- WHERE IT STOPPED (2026-12-24, ~23:10, usage limit): fd993f0 (phones) is released. The batch after it is on the local branch wip-venues (ambient.c, the crowd's faces and clothes, castle's floor, Travis,
+      the browser's setting): looked at, 240 fps on the PC in four venues, 60 in the browser, NOT YET through smoke, ports, ASan and the emulated Vita, and NOT RELEASED. Do those, release it, tick C and S;
+      then V, then T. For V nothing's been measured yet: a slow disk can be had with strace -f -e inject=openat,read:delay_enter=N; the Vita's own log.txt is on its card (data/ghvita).
 - THE ORDER (2026-12-24, ~22:55, their words): "I don't want nothing left on the list. I want you working till everything is done. And once everything is done ... like only after everything, literally
       everything is done, start very much like optimizing work, like optimize everything ... make it faster for slow storage drives like the SD card, like faster menus, faster gameplay loading ... without
       doing any visible changes. ... only after everything is done, and then put it all on the SD." So: every open item here first; then V; then T.

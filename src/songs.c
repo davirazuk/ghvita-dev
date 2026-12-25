@@ -1092,7 +1092,7 @@ void config_load(void)
     config_defaults();
     int look = 0, notes_look = 0, old_flash = 0, defaults2 = 0, ratings3 = 0, menus2 = 0;
     bool flat = false;   // notes_look: settings saved since notes face you by default
-    bool hw_latency_said = false, window_gh3 = false, pics2 = false, pics3 = false, hw_axel = false, hw_own = false;
+    bool hw_latency_said = false, window_gh3 = false, pics2 = false, pics3 = false, pics4 = false, hw_axel = false, hw_own = false;
     char path[400];
     snprintf(path, sizeof(path), "%ssettings.txt", player_dir());
     FILE * f = fopen(path, "r");
@@ -1262,6 +1262,8 @@ void config_load(void)
             pics2 = true;
         else if (strcmp(k, "pics3") == 0)
             pics3 = true;
+        else if (strcmp(k, "pics4") == 0)
+            pics4 = true;
         else if (strcmp(k, "hw_axel") == 0)
             hw_axel = true;
         else if (strcmp(k, "window_gh3") == 0)
@@ -1341,6 +1343,12 @@ void config_load(void)
     (void)pics2;
     if (!pics3)
         cfg.band_pictures = false;
+    // (and in a browser once more, from when it began on the pictures of the band there: it did this every time the page was opened, so Cardboard and the band's camera were forgotten)
+    (void)pics4;
+#ifdef __EMSCRIPTEN__
+    if (!pics4)
+        cfg.band_pictures = cfg.stage_only = false;
+#endif
     if (old_flash == 3)
         cfg.engine = 1;
     // settings from before "Apply hardware latency": on only where no offset was calibrated (a calibrated one already
@@ -1421,7 +1429,7 @@ static void config_save_now(void)
             cfg.crowd_vol, cfg.lefty, cfg.show_fps, cfg.last_part, cfg.last_diff, cfg.sort, cfg.last_song, cfg.venue, cfg.no_band, cfg.sing_along, cfg.drum_layout, cfg.drum_hits);
     fprintf(f, "board_look = 1\nno_lyrics = %d\nauto_repress = %d\nflat_notes = %d\nno_wobble = %d\nfire = %d\nnote_size = %d\nno_crowd = %d\nno_vignette = %d\nno_menu_music = %d\nsing_diff = %d\n",
             cfg.no_lyrics, cfg.auto_repress, cfg.flat_notes, cfg.no_wobble, cfg.fire, cfg.note_size, cfg.no_crowd, cfg.no_vignette, cfg.no_menu_music, cfg.sing_diff);
-    fprintf(f, "band_pictures = %d\npics2 = 1\npics3 = 1\nhw_axel = 1\nhw_own = 1\n", cfg.band_pictures);
+    fprintf(f, "band_pictures = %d\npics2 = 1\npics3 = 1\npics4 = 1\nhw_axel = 1\nhw_own = 1\n", cfg.band_pictures);
     fprintf(f, "stage_only = %d\n", cfg.stage_only);
     for (int r = 0; r < 4; r++) {
         fprintf(f, "band_pick%d = %s\n", r, cfg.band_pick[r][0] ? cfg.band_pick[r] : "song");
