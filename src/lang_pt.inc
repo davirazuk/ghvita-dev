@@ -53,6 +53,7 @@ static const LangLine lang_pt[] = {
     {"Battery", "Bateria"},
     {"Choose", "Escolher"},
     {"Back", "Voltar"},
+    {"The fire of a note hit is really here: it had been left out of every release since it was made, and a hit was a white square.", "O fogo de cada nota acertada agora está aqui de verdade: ele tinha ficado de fora de todas as versões desde que foi feito, e um acerto era um quadrado branco."},
     {"The camera starts every shot where it should. One cut in six began off its place, and slid there for a second or two.", "A câmera começa cada tomada no lugar certo. Um corte em cada seis começava fora do lugar e escorregava por um ou dois segundos."},
     {"Travis has his own sleeves, neck and collar, and nobody's eyes roll up till only the white is left.", "O Travis tem as próprias tatuagens nos braços, no pescoço e no peito, e os olhos de ninguém viram mais até ficar só o branco."},
     {"World Tour's songs have their missing words back: 280 of them, most in Do It Again. With the disc's image here, the songs you have are put right by themselves.", "As músicas do World Tour têm de volta as palavras que faltavam: 280 delas, a maioria em Do It Again. Com a imagem do disco aqui, as que você já tem se arrumam sozinhas."},

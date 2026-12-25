@@ -12479,6 +12479,7 @@ static void news_screen(void)
         go(S_TITLE);
 #endif
     static const char * const lines[] = {
+        "The fire of a note hit is really here: it had been left out of every release since it was made, and a hit was a white square.",
         "The camera starts every shot where it should. One cut in six began off its place, and slid there for a second or two.",
         "Travis has his own sleeves, neck and collar, and nobody's eyes roll up till only the white is left.",
         "World Tour's songs have their missing words back: 280 of them, most in Do It Again. With the disc's image here, the songs you have are put right by themselves.",

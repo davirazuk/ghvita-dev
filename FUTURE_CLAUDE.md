@@ -3604,11 +3604,15 @@ songs in one session, menus between them, on the build with worker threads (buil
       loading; then the frame itself on every device. Measure before and after, on the emulated Vita with a slowed disk and on the PC with one made slow.
       DONE 2026-12-25 (CHANGES.md): title 11.1 -> 3.2 s, a song 6.6 -> 3.1 s, no frame of the song list waits for the card. To measure again: a Vita test build with test/vita_card.inc, GHV_SLOWCARD="4000 2500 60 18 120",
       GHV_IOLOG=1, tools/vita_io.py. The frame: skinning (band3d.c pose_part4, already four corners at a time) is the only big thing left in it; there's nothing cheap to take out.
-- [ ] AA. "And the last thing after optimization, before putting on the Vita's SD, just think for a second, did I forget anything? And if the answer is no, you're free to ship." (2026-12-25, ~01:50) After V
+- [x] AA. "And the last thing after optimization, before putting on the Vita's SD, just think for a second, did I forget anything? And if the answer is no, you're free to ship." (2026-12-25, ~01:50) After V
       and Z: go back through every one of their messages (this file, and the session's summary) and check each is really done and released. What isn't: do it. Then ship, then T.
       2026-12-25: gone through, message by message, and the game looked at again with nothing chosen: 192 random moments of twelve songs (the kit's rnd.sh, rndm.sh), every HUD in sixteen modes, every rocker front and
       back. Found and fixed: CHANGES.md "Everything looked at once more". WORTH KEEPING: the kit's cutchk.sh and slide.sh (does a cut's first frame look where its second does; how far the picture slides after it).
       THE LESSON: the summary's "done" entries were done, and the bugs were beside them. Look at random moments, not at the ones you made.
+      AND THEN THE WORST OF ALL, found by reading back what was on the Vita's card ("written 1"): the hits' fire (assets/hwfx*) was in no release since v1270. ART MADE HERE HAS TO BE `git add -f`ed: assets/ is
+      ignored. tools/check_assets.py (the smoke test's first line) says so now. AND: LOOK AT A RELEASE'S OWN PACKAGE, run with ITS assets, not the kit's (the kit's app folder had hwfx put in by hand, and so every
+      test of the Vita showed the fire): the kit's rel.sh BUILD does it for the PC's and the Vita's.
+      SHIPPED: v1274 (Z) and v1275 (AA), 2026-12-25. The web page by hand to 1275 (the kit's page.sh does it step by step as web.yml would).
 - [ ] T. "after all and the fixes for everybroken stuff i said put it all on the sd" (~21:55): when N, O, P, Q, R, S and M are released: the Vita's card, if it's in the PC (the kit's card.sh BUILD).
 - [x] U. "oh and phone mode too needs work" (~22:05): the game on a phone: upright (its pad under the picture) and on its side (buttons over it), menus, the HUD there, speed. Look at pictures of each with
       the kit's eslook.sh first (GHV_TOUCH, GHV_VPADS, GHV_PHONECAM).

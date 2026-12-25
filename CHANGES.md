@@ -2,6 +2,11 @@
 
 Every change to the standalone game and to the port workspace is listed here, newest first.
 
+## 2026-12-25 — The fire of a hit, for everybody
+- The hits' fire (assets/hwfx*, v1270) had never been in a release: assets/ isn't in git but for what's added by hand, a release takes the last one's art, and nobody had it but the PC it was made on. A hit was a white
+  square from v1270 to v1274, and nothing in v1275. In git now, with every picture git has put over the last release's when one is built; `tools/check_assets.py` asks before each release whether anything here is in
+  neither, and the smoke test begins with it.
+
 ## 2026-12-25 — Everything looked at once more: the camera at a cut, Travis, eyes, the words, several players
 - **The camera at a cut.** A cut's band is posed once before its shot is aimed, and that pass had already asked for the framing: it was worked out about the last shot's aim, and kept. 46 of 274 cuts (three songs) began
   with whoever they were of up to 300 pixels off their place and slid back for a second or two; every one that put a shot of ours in a World Tour shot's place did. It's framed after it's aimed now (`cine_unframed`):
