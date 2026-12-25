@@ -1,5 +1,6 @@
 #include <ctype.h>
 #include <dirent.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -11,6 +12,7 @@
 #include "player.h"
 #include "dl.h"
 #include "songconv.h"
+#include "folder.h"
 #include "plat.h"
 
 Config cfg;
@@ -234,6 +236,27 @@ static Song * lib;
 static int lib_n, lib_mask;
 static int * lib_slots;
 static bool lib_changed;
+// the folders that turned out to be no song (nothing to play in them, a download cut short), kept in the library file too: they were gone through again, and the
+// whole file written again for it, at every start. Looked at again once they change, or by another build
+static Song * lib_not;
+static int lib_not_n;
+#ifndef GHV_BUILD
+#define GHV_BUILD 0
+#endif
+
+static void lib_not_song(const char * folder, long stamp)
+{
+    Song * more = realloc(lib_not, (size_t)(lib_not_n + 1) * sizeof(Song));
+    if (!more)
+        return;
+    lib_not = more;
+    Song * s = &lib_not[lib_not_n++];
+    memset(s, 0, sizeof(*s));
+    snprintf(s->folder, sizeof(s->folder), "%s", folder);
+    s->stamp = stamp;
+    s->added = GHV_BUILD;
+    memset(s->part_stem, -1, sizeof(s->part_stem));
+}
 
 static uint32_t folder_hash(const char * s)
 {
@@ -334,7 +357,8 @@ static void lib_save(void)
     if (!f)
         return;
     LibHead h = {LIB_MAGIC, sizeof(Song)};
-    bool ok = fwrite(&h, sizeof(h), 1, f) == 1 && (!count || fwrite(songs, sizeof(Song), count, f) == (size_t)count);
+    bool ok = fwrite(&h, sizeof(h), 1, f) == 1 && (!count || fwrite(songs, sizeof(Song), count, f) == (size_t)count) &&
+              (!lib_not_n || fwrite(lib_not, sizeof(Song), (size_t)lib_not_n, f) == (size_t)lib_not_n);
     ok &= fclose(f) == 0;
     remove(path);
     if (!ok || rename(fresh, path) != 0)
@@ -425,7 +449,7 @@ void songs_forget(void)
     remove(path);
 }
 
-static void scan_dir(const char * dir, int depth);
+static bool scan_dir(const char * dir, int depth);
 
 // a folder listed by scan_dir: what the library file has for it, or read it
 static void scan_entry(const char * dir, const char * name, bool is_dir, long stamp, int depth)
@@ -433,6 +457,13 @@ static void scan_entry(const char * dir, const char * name, bool is_dir, long st
     char path[400];
     snprintf(path, sizeof(path), "%s/%s", dir, name);
     const Song * known = is_dir ? lib_find(path, stamp) : NULL;
+    if (known && !known->parts) {
+        if (known->added == GHV_BUILD) {
+            lib_not_song(path, stamp);
+            return;
+        }
+        known = NULL;
+    }
     if (known) {
         if (count == cap) {
             if (!songs_grow())
@@ -480,15 +511,16 @@ static void scan_entry(const char * dir, const char * name, bool is_dir, long st
             return;
         }
         plat_log("songs: can't add %s: %s", path, err);
-    } else if (depth < 2)
-        scan_dir(path, depth + 1);
+    } else if (depth >= 2 || !scan_dir(path, depth + 1))
+        lib_not_song(path, stamp);      // (one with folders in it is gone through each time: a song put into one of those doesn't show on it)
 }
 
-static void scan_dir(const char * dir, int depth)
+// (whether there are folders in it)
+static bool scan_dir(const char * dir, int depth)
 {
     DIR * d = opendir(dir);
     if (!d)
-        return;
+        return true;
     // names first (a .sng unpacked into this folder mustn't upset readdir)
     typedef struct {
         char name[256];
@@ -525,9 +557,13 @@ static void scan_dir(const char * dir, int depth)
 #endif
     }
     closedir(d);
-    for (int i = 0; i < n; i++)
+    bool folders = false;
+    for (int i = 0; i < n; i++) {
+        folders |= names[i].is_dir;
         scan_entry(dir, names[i].name, names[i].is_dir, names[i].stamp, depth);
+    }
     free(names);
+    return folders;
 }
 
 static const char * base_name(const char * folder)
@@ -543,6 +579,10 @@ static void load_scores(void)
     FILE * f = fopen(path, "r");
     if (!f)
         return;
+    // (every line against every song's name: by a number each first. A big library and a year of scores were a second of a Vita's start)
+    uint32_t * is = malloc((size_t)(count + 1) * sizeof(*is));
+    for (int i = 0; is && i < count; i++)
+        is[i] = folder_hash(base_name(songs[i].folder));
     char line[600];
     while (fgets(line, sizeof(line), f)) {
         char * tab = strchr(line, '\t');
@@ -555,8 +595,9 @@ static void load_scores(void)
             continue;
         if (part < 0 || part >= PART_COUNT || diff < 0 || diff >= DIFF_COUNT)
             continue;
+        const uint32_t want = folder_hash(line);
         for (int i = 0; i < count; i++) {
-            if (strcmp(base_name(songs[i].folder), line) == 0) {
+            if ((!is || is[i] == want) && strcmp(base_name(songs[i].folder), line) == 0) {
                 Score * b = &songs[i].best[part][diff];
                 songs[i].plays++;
                 if (when > songs[i].last_played)
@@ -573,6 +614,7 @@ static void load_scores(void)
             }
         }
     }
+    free(is);
     fclose(f);
 }
 
@@ -688,6 +730,7 @@ int songs_scan(void (*progress)(int found, const char * converting))
     lib_load();
     lib_changed = false;
     int known = lib_n;
+    lib_not_n = 0;
     scan_dir(dir, 0);
     lib_free();
     for (int i = 0; i < count; i++) {
@@ -696,7 +739,7 @@ int songs_scan(void (*progress)(int found, const char * converting))
         songs[i].last_played = 0;
         songs[i].fav = false;
     }
-    if (lib_changed || known != count)
+    if (lib_changed || known != count + lib_not_n)
         lib_save();
     load_scores();
     load_favs();
@@ -837,31 +880,48 @@ static long long walk_bytes(const char * dir)
         return 0;
     struct dirent * e;
     while ((e = readdir(d))) {
-        if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, ".."))
+        FolderEntry fe;
+        if (!folder_entry(dir, e, &fe))
             continue;
-        char path[600];
-        snprintf(path, sizeof(path), "%s/%s", dir, e->d_name);
-        struct stat st;
-        if (stat(path, &st))            // stat, not lstat: MinGW has no lstat and song folders have no symlinks
-            continue;
-        if (S_ISDIR(st.st_mode))
+        if (fe.dir) {
+            char path[600];
+            snprintf(path, sizeof(path), "%s/%s", dir, e->d_name);
             total += walk_bytes(path);
-        else if (S_ISREG(st.st_mode))
-            total += st.st_size;
+        } else
+            total += fe.size;
     }
     closedir(d);
     return total;
 }
 
+static volatile bool walking;
+
+static int walk_worker(void * arg)
+{
+    const int at = (int)(intptr_t)arg;
+    char dir[400];
+    snprintf(dir, sizeof(dir), "%ssongs", plat_data_dir());
+    const long long all = walk_bytes(dir);
+    songs_bytes = all, songs_bytes_at = at;
+    walking = false;
+    return 0;
+}
+
+// (-1: being gone through. Six hundred folders of a card's in the frame the downloads' screen opened: it stood still for ten seconds)
 long long songs_total_bytes(void)
 {
+    static long long said = -1;         // (what it was till it's known afresh)
+    if (walking)
+        return said;
     if (songs_bytes < 0 || songs_bytes_at != count) {
-        char dir[400];
-        snprintf(dir, sizeof(dir), "%ssongs", plat_data_dir());
-        songs_bytes = walk_bytes(dir);
-        songs_bytes_at = count;
+        walking = true;
+#ifndef __EMSCRIPTEN__
+        if (plat_thread("sizes", walk_worker, (void *)(intptr_t)count, PLAT_BACKGROUND))
+            return said;
+#endif
+        walk_worker((void *)(intptr_t)count);
     }
-    return songs_bytes;
+    return said = songs_bytes;
 }
 
 Song * songs_get(int index)

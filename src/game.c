@@ -7,6 +7,7 @@
 #include <sys/stat.h>
 #include <time.h>
 #include "bakefs.h"
+#include "made.h"
 #include "arcade.h"
 #include "backing.h"
 #include "game.h"
@@ -188,6 +189,7 @@ typedef struct {
     double rest_not;                    // back from their waiting for good till then: they come in soon
     double anew_t, fresh_t;             // when they last changed what they do at a cut, or out of the picture; and when they were last posed for it at once
     bool anew_due;                      // (they have, and weren't drawn: that's still to come)
+    double drawn_t;                     // when they were last in the picture, or posed for it
     double show_look_at, show_when;
     int groove_was;                     // a guitarist's groove step last frame
     double wrap_until;                  // their loop just came round: eased till then
@@ -959,10 +961,13 @@ static void leaps_close(int r)
     }
 }
 
-// unseen: nobody's drawn (a dark stage, the cover art): only who the guitarist would be, for their highway, no models
-static void pick_band(const Song * song, uint32_t h, bool unseen)
+static const char * const band_roles[4] = {"drummer", "vocalist", "guitarist", "bassist"};
+
+// Who's in the band for the song whose hash is h: for each role which of res.band_names (-1 nobody can), and whether they're the player's own rocker (whose moves
+// that one's are). Chosen before anything's loaded: what'll be read is known then (bakefs_ahead)
+static void band_choose(uint32_t h, int pick_[4], bool own_[4])
 {
-    static const char * roles[4] = {"drummer", "vocalist", "guitarist", "bassist"};
+    const char * const * roles = band_roles;
     const char * taken[4] = {NULL, NULL, NULL, NULL};   // World Tour's rockers already in the band (one each)
 #ifndef __vita__
     if (getenv("GHV_BAND")) {
@@ -988,11 +993,8 @@ static void pick_band(const Song * song, uint32_t h, bool unseen)
                 if (strncmp(res.band_names[i], roles[r], len) == 0 &&
                     (pass || !cfg.band_pictures || res.band_disc[i] || band_sheet_there(i)))
                     found[n++] = i;
-        G.band[r] = NULL;
-        G.band_alt[r] = NULL;
-        G.band3d[r] = NULL;
-        G.band_rise[r] = NULL;
-        if (!n || (unseen && r != 2))
+        pick_[r] = -1, own_[r] = false;
+        if (!n)
             continue;
         uint32_t k = h;
         for (const char * c = roles[r]; *c; c++)
@@ -1015,6 +1017,43 @@ static void pick_band(const Song * song, uint32_t h, bool unseen)
             if ((cfg.band_pick[r][0] && strcmp(res.band_names[found[j]], cfg.band_pick[r]) == 0) ||
                 (own && strcmp(res.band_names[found[j]], cfg.rocker_moves[r]) == 0))
                 pick = found[j];            // chosen in the options (their own rocker: whose moves they have)
+        pick_[r] = pick, own_[r] = own;
+    }
+}
+
+static uint32_t role_hash(uint32_t h, int r)
+{
+    for (const char * c = band_roles[r]; *c; c++)
+        h = (h ^ (uint8_t)*c) * 16777619u;
+    return h;
+}
+
+// what's read for a rocker, by who they are (bakefs_ahead)
+static void rocker_key(char * out, size_t size, int pick, bool own)
+{
+    snprintf(out, size, "r_%.50s", own ? "custom" : pick >= 0 ? res.band_names[pick] : "-");
+}
+
+// unseen: nobody's drawn (a dark stage, the cover art): only who the guitarist would be, for their highway, no models
+static void pick_band(const Song * song, uint32_t h, bool unseen)
+{
+    const char * const * roles = band_roles;
+    int chosen[4];
+    bool theirs[4];
+    band_choose(h, chosen, theirs);
+    for (int r = 0; r < 4; r++) {
+        const size_t len = strlen(roles[r]);
+        const int pick = chosen[r];
+        const bool own = theirs[r];
+        const uint32_t k = role_hash(h, r);
+        G.band[r] = NULL;
+        G.band_alt[r] = NULL;
+        G.band3d[r] = NULL;
+        G.band_rise[r] = NULL;
+        if (pick < 0 || (unseen && r != 2))
+            continue;
+        char key[64];
+        rocker_key(key, sizeof(key), pick, own);
         if (unseen) {
             if (!strcmp(cfg.highway, "own")) {
                 const char * us = strchr(res.band_names[pick], '_');
@@ -1051,7 +1090,9 @@ static void pick_band(const Song * song, uint32_t h, bool unseen)
         // (World Tour's own rockers from the disc: in 3D, in the colours the player chose for them on ROCKERS - their
         // own when nothing's chosen; they were always World Tour's own, so ROCKERS' colours never reached a song)
         bool wt = res.band_disc[pick] && !own;
+        bakefs_ahead_note(key, false);
         G.band3d[r] = cfg.band_pictures && !wt && !cards_can() ? NULL : res_band3d(r, own ? "custom" : res.band_names[pick], band_look(r));
+        bakefs_ahead_note(NULL, false);
         {
             leaps_close(r);
             disc_drum_close(G.perf[r]);
@@ -1073,7 +1114,10 @@ static void pick_band(const Song * song, uint32_t h, bool unseen)
             static char anyk[200];
             if (song && !song_is_wt(song))
                 snprintf(anyk, sizeof(anyk), "~%s", song->name);
+            snprintf(key, sizeof(key), "p_%.50s", res.band_names[pick]);
+            bakefs_ahead_note(key, true);
             band3d_song(G.band3d[r], res.band_names[pick], !song ? "" : song_is_wt(song) ? song->source + 5 : anyk);
+            bakefs_ahead_note(NULL, false);
         }
         if (r == 2 && !strcmp(cfg.highway, "own")) {
             // World Tour: the guitarist's own highway (guitarist_casey: casey's), else the classic one
@@ -1337,31 +1381,37 @@ static int venue_pictures(const char * zone)
 static void room_expose(void);
 static void stage_k_test(void);
 static void shade_setup(void);
-static void pick_venue(const Song * song)
+// a song's own number: its venue and its band come of it
+static uint32_t stage_hash(const Song * song)
 {
-    G.venue = G.venue_lights = G.venue_blur = NULL;
-    G.venue3d = NULL;
-    memset(shade.who, 0, sizeof(shade.who)), shade.of = NULL;
-    G.cine_shot = -1;
-    G.cine_real = -1;
-    G.cine_slot = -1000;
-    G.venue_title = NULL;
-    G.marks = NULL;
-#ifndef __vita__
-    if (!forced_venue && getenv("GHV_VENUE"))      // tests: this venue
-        forced_venue = getenv("GHV_VENUE");
-    if (!forced_venue && getenv("GHV_GIG"))        // tests: this venue as a career gig asks for it
-        forced_venue = getenv("GHV_GIG");
-#endif
-    if (!res.venue_count || (!forced_venue && strcmp(cfg.venue, "classic") == 0))
-        return;
-    const char * zone = NULL;
     uint32_t h = 2166136261u;
     for (const char * c = song->artist; *c; c++)
         h = (h ^ (uint8_t)*c) * 16777619u;
     h = (h ^ '|') * 16777619u;
     for (const char * c = song->name; *c; c++)
         h = (h ^ (uint8_t)*c) * 16777619u;
+    return h;
+}
+
+// Where a song's played. Once for each time it is (a random one stays what it was while the player's getting ready): stage_over when it's begun
+static struct {
+    char folder[256], venue[48];
+    const char * forced, * zone, * gig;
+} stage_choice;
+
+static void stage_over(void)
+{
+    stage_choice.folder[0] = 0;
+}
+
+static const char * venue_choose(const Song * song, const char ** gig)
+{
+    if (stage_choice.folder[0] && !strcmp(stage_choice.folder, song->folder) && !strcmp(stage_choice.venue, cfg.venue) && stage_choice.forced == forced_venue) {
+        *gig = stage_choice.gig;
+        return stage_choice.zone;
+    }
+    const uint32_t h = stage_hash(song);
+    const char * zone = NULL, * gig_title = NULL;
     // With World Tour's own venues imported, a song's venue is one of them (in 3D): the other games' stages are only
     // pictures, and World Tour never played on them
     const char * wtz[64], * any3d[64];
@@ -1401,7 +1451,6 @@ static void pick_venue(const Song * song)
     }
     // a stage chosen for it (a career gig: half of them the other games' stages, only pictures - the user: "some venues
     // are 2d") played in one of World Tour's rooms like it, under the gig's own name
-    const char * gig_title = NULL;
     bool by_test = false;
 #ifndef __vita__
     by_test = getenv("GHV_VENUE") != NULL;      // (tests: the venue asked for, as it is)
@@ -1429,6 +1478,75 @@ static void pick_venue(const Song * song)
             zone = there ? to : wtz[h % nwt];
         }
     }
+    snprintf(stage_choice.folder, sizeof(stage_choice.folder), "%s", song->folder);
+    snprintf(stage_choice.venue, sizeof(stage_choice.venue), "%s", cfg.venue);
+    stage_choice.forced = forced_venue, stage_choice.zone = zone, stage_choice.gig = gig_title;
+    *gig = gig_title;
+    return zone;
+}
+
+// What a song's stage will read, begun on another core ahead of its loading (bakefs_ahead): the venue's list, and those of the rockers who aren't there from the last song
+static void stage_ahead(const Song * song, bool begins)
+{
+    if (!res.venue_count || !disc_venue_dir() || (!forced_venue && strcmp(cfg.venue, "classic") == 0) || cfg.backdrop || cfg.band_pictures)
+        return;
+    const char * gig, * zone = venue_choose(song, &gig);
+    char key[8][64];
+    const char * keys[8];
+    int n = 0;
+    if (!kept_venue || strcmp(kept_venue_zone, zone))
+        snprintf(key[n++], sizeof(key[0]), "v_%.50s", zone);
+    int pick[4];
+    bool own[4];
+    if (!cfg.no_band)
+        band_choose(stage_hash(song), pick, own);
+    for (int r = 0; r < 4 && !cfg.no_band; r++) {
+        if (pick[r] < 0)
+            continue;
+        const char * name = own[r] ? "custom" : res.band_names[pick[r]];
+        if (!res_band3d_there(r, name, band_look(r)) && !res_band3d_waits(r, name, band_look(r), begins))
+            rocker_key(key[n++], sizeof(key[0]), pick[r], own[r]);
+        if (r >= 2 && !own[r] && res.band_disc[pick[r]])
+            snprintf(key[n++], sizeof(key[0]), "p_%.50s", name);        // (its song's loop, posed)
+    }
+    const char * nm = !cfg.no_band && pick[2] >= 0 ? res.band_names[pick[2]] : NULL, * us = nm ? strchr(nm, '_') : NULL;
+    res_song_ahead(!kept_venue || strcmp(kept_venue_zone, zone) ? zone : NULL, strcmp(cfg.highway, "own") ? cfg.highway : us ? us + 1 : nm ? nm : "judy");
+    char loop[200];
+    snprintf(loop, sizeof(loop), "%s%s", song_is_wt(song) ? "" : "~", song_is_wt(song) ? song->source + 5 : song->name);
+    for (int i = 0; i < n; i++)
+        keys[i] = key[i];
+    if (n)
+        bakefs_ahead(keys, n, band3d_song_hash(loop));
+}
+
+static void note_venue(const char * zone)
+{
+    char key[64];
+    snprintf(key, sizeof(key), "v_%.50s", zone);
+    bakefs_ahead_note(key, false);
+}
+
+static void pick_venue(const Song * song)
+{
+    G.venue = G.venue_lights = G.venue_blur = NULL;
+    G.venue3d = NULL;
+    memset(shade.who, 0, sizeof(shade.who)), shade.of = NULL;
+    G.cine_shot = -1;
+    G.cine_real = -1;
+    G.cine_slot = -1000;
+    G.venue_title = NULL;
+    G.marks = NULL;
+#ifndef __vita__
+    if (!forced_venue && getenv("GHV_VENUE"))      // tests: this venue
+        forced_venue = getenv("GHV_VENUE");
+    if (!forced_venue && getenv("GHV_GIG"))        // tests: this venue as a career gig asks for it
+        forced_venue = getenv("GHV_GIG");
+#endif
+    if (!res.venue_count || (!forced_venue && strcmp(cfg.venue, "classic") == 0))
+        return;
+    const uint32_t h = stage_hash(song);
+    const char * gig_title, * zone = venue_choose(song, &gig_title);
+    stage_over();
     G.shots = 0;
     G.shot = 0;
     G.unstaged = cfg.backdrop != 0;
@@ -1455,7 +1573,7 @@ static void pick_venue(const Song * song)
         if (!cfg.no_band)
             pick_band(song, h, true);
         plat_log("stage: none (%s): not loaded", cfg.backdrop == 2 ? "dark" : "the cover");
-    } else if (res_venue(zone, &G.venue, &G.venue_lights)) {
+    } else if (note_venue(zone), res_venue(zone, &G.venue, &G.venue_lights)) {
         G.venue_title = gig_title ? gig_title : res_venue_title(zone);
         snprintf(G.venue_zone, sizeof(G.venue_zone), "%s", zone);
         G.venue_blur = NULL;            // never the picture out of focus: the venue's model, or its picture as it is
@@ -1557,11 +1675,13 @@ static void pick_venue(const Song * song)
             G.venue_lights = G.shot_glow[0];
             G.marks = G.shot_marks[0];
         }
+        bakefs_ahead_note(NULL, false);
         if (cfg.no_band)
             memset(G.band, 0, sizeof(G.band));
         else
             pick_band(song, h, false);
     }
+    bakefs_ahead_note(NULL, false);
     for (int i = 0; i < 3; i++)
         G.stage_col[i] = G.light_col[i] = G.key_col[i] = 0.8f;
     G.show_t = -1e9;
@@ -1863,6 +1983,14 @@ typedef struct {
     char group[40];             // a moment of two or three together: its name without the member's letter; "" alone
     char who[4];                // (together: whose it is - "gsb")
 } PlanMoment;
+
+// a song's folder by its own name: what's decided by it (whose moves, which ending) is the same wherever the game keeps its songs
+static const char * folder_name(const Song * song)
+{
+    const char * f = song ? song->folder : "", * a = strrchr(f, '/'), * b = strrchr(f, '\\');
+    a = b && (!a || b > a) ? b : a;
+    return a && a[1] ? a + 1 : f;
+}
 
 static uint32_t plan_rand_state;
 static uint32_t plan_rand(void)
@@ -2710,7 +2838,7 @@ static void plan_moments(const Song * song)
     if (!any)
         return;
     uint32_t h = 2166136261u;
-    for (const char * c = song ? song->folder : ""; *c; c++)
+    for (const char * c = folder_name(song); *c; c++)
         h = (h ^ (uint8_t)*c) * 16777619u;
     plan_rand_state = h;
 #ifndef __vita__
@@ -2802,12 +2930,12 @@ static void plan_moments(const Song * song)
         if (G.perf[r] && disc_perf_count(G.perf[r]) == plan_cnt[r]) {
             int keep = 0;
             for (int i = 0; i < plan_cnt[r]; i++) {
-                float low, high = disc_perf_held_high(G.perf[r], i, &low);
-                bool aloft = high > 1.35f;      // (standing: 0.9-1.1 m; up on the barrier, jam2crowd: 1.9-2.2)
+                float low, feet, high = disc_perf_held_high(G.perf[r], i, &low, &feet);
+                bool aloft = high > PERF_HELD || feet > PERF_FEET;
 #ifndef __vita__
                 if (getenv("GHV_PLANLOG"))
-                    plat_log("plan: member %d moment at %.2f: pelvis low %.2f held high %.2f%s", r, plan_out[r][i].at, low,
-                             high, aloft ? " - up on something: left out" : "");
+                    plat_log("plan: member %d moment at %.2f: pelvis low %.2f held high %.2f, feet %.2f%s", r, plan_out[r][i].at, low,
+                             high, feet, aloft ? " - up on something: left out" : "");
                 if (getenv("GHV_ALOFT"))
                     aloft = false;      // tests: as planned
 #endif
@@ -2885,7 +3013,7 @@ static void plan_ending(const Song * song)
         return;
     G.end_at = T;
     uint32_t h = 2166136261u;
-    for (const char * c = song->folder; *c; c++)
+    for (const char * c = folder_name(song); *c; c++)
         h = (h ^ (uint8_t)*c) * 16777619u;
     int way = (int)(h >> 7) % 3;
 #ifndef __vita__
@@ -4302,6 +4430,31 @@ static void wt_aim_cut(void)
     G.wt_aimed = G.wt_guess = true;
 }
 
+static Band3DDraw fx_cam;                // (this frame's lens: draw_cine_back)
+static bool fx_cam_ok;
+
+// How far member r stands from the line between this frame's lens and what it's aimed at (metres, level: a body's as tall as anything it's in front of), where along it
+// (t of len). Less than 0: it can't be told. (It went by where they have their marks and where the shot was to be from: a singer who'd walked off his mark was all there
+// was to be seen of the guitarist's hand)
+static float line_past(int r, float * t, float * len)
+{
+    if (!fx_cam_ok)
+        return -1;
+    float ax[3][3], eye[3], d[3], q[3], at[3], l = 0;
+    band3d_cam_axes(&fx_cam, ax[0], ax[1], ax[2]);
+    member_now(r, at);
+    for (int c = 0; c < 3; c += 2) {
+        eye[c] = -fx_cam.pos[c] + ax[2][c] * fx_cam.cam_dist;
+        d[c] = -fx_cam.pos[c] - eye[c], q[c] = at[c] - eye[c], l += d[c] * d[c];
+    }
+    l = sqrtf(l);
+    if (l < 0.1f)
+        return -1;
+    *len = l, *t = (q[0] * d[0] + q[2] * d[2]) / l;
+    const float x = q[0] - d[0] / l * *t, z = q[2] - d[2] / l * *t;
+    return sqrtf(x * x + z * z);
+}
+
 // a member standing in the close shot's line of sight, nearer the camera than the one it's on: left out of the shot
 static bool cine_in_the_way(int r)
 {
@@ -4320,8 +4473,7 @@ static bool cine_in_the_way(int r)
         // and whoever stands across its line of sight on the way to the one it's on (a tight singer shot through the
         // bassist: a striped sleeve filled the picture). Their middle within 0.45 m of the line, nearer than the subject
         float at[3], q[3], d[3], len = 0, t = 0, off = 0;
-        cine_mark(G.cine_who, at);
-        at[1] += G.cine_who ? 1.4f : 1.1f;
+        member_now(G.cine_who, at);     // (where they are, not their mark)
         mk[1] += 1.2f;
         for (int c = 0; c < 3; c++) {
             d[c] = at[c] - G.wt_eye[c];
@@ -4349,33 +4501,28 @@ static bool cine_in_the_way(int r)
         float dx = mk[0] - e[0], dz = mk[2] - e[2];
         return dx * dx + dz * dz < 1.5f * 1.5f;
     }
-    const CineShot * cs = cine_def(G.cine_shot, G.cine_who);
-    float at[3], mk[3], rad = 3.14159265f / 180;
-    cine_mark(G.cine_who, at);
-    at[1] += G.cine_who ? 1.3f : 1.0f;
-    float yaw = -G.cine_side * (cs->yaw0 + cs->yaw1) * 0.5f * rad, pitch = (cs->pitch0 + cs->pitch1) * 0.5f * rad;
-    float eye[3] = {at[0] + cs->dist * sinf(yaw) * cosf(pitch), at[1] + cs->dist * sinf(pitch), at[2] + cs->dist * cosf(yaw) * cosf(pitch)};
-    cine_mark(r, mk);
-    mk[1] += 1.2f;
-    float d[3], q[3], len = 0, t = 0;
-    for (int c = 0; c < 3; c++) {
-        d[c] = at[c] - eye[c];
-        q[c] = mk[c] - eye[c];
-        len += d[c] * d[c];
+    float t, len, off = line_past(r, &t, &len);
+    // (behind the camera, or level with them or beyond: in the background. Near the lens a body fills a wide part of the picture, and they walk about: a wide berth)
+    return off >= 0 && t > -0.35f && t < len - 0.4f && off < (t < 0.2f ? 0.6f : 1.5f);
+}
+
+static struct {
+    double t0[4];                       // the shot it was decided for
+    bool out[4];
+} in_way = {.t0 = {-1e9, -1e9, -1e9, -1e9}};
+
+// somebody who wasn't has walked in between since (or right up to the lens): the picture's their back
+static bool line_blocked(void)
+{
+    for (int r = 0; r < 4; r++) {
+        float t, len;
+        if (r == G.cine_who || !G.band[r] || !G.band3d[r] || (in_way.out[r] && in_way.t0[r] == G.cine_t0))
+            continue;
+        const float off = line_past(r, &t, &len);
+        if (off >= 0 && ((t > 0.15f && t < len - 0.45f && off < 0.36f) || (t > -0.2f && t <= 0.6f && off < 0.5f)))
+            return true;
     }
-    len = sqrtf(len);
-    if (len < 0.1f)
-        return false;
-    for (int c = 0; c < 3; c++)
-        t += q[c] * d[c] / len;
-    if (t < 0.2f || t > len - 0.4f)
-        return false;           // behind the camera, or level with them or beyond: in the background
-    float off = 0;
-    for (int c = 0; c < 3; c++) {
-        float e = q[c] - d[c] / len * t;
-        off += e * e;
-    }
-    return sqrtf(off) < 1.5f;      // near the lens a body fills a wide part of the picture
+    return false;
 }
 
 // who the camera wants now: someone's solo (theirs, from their own chart), the drums with nobody else playing (a fill,
@@ -7205,21 +7352,25 @@ static void shot_watch(double beat)
     static unsigned n;
     if (pic.t == G.t || G.t < poor)
         poor = 0;
-    if (++n % 6 || !G.venue3d || !G.marks || G.cine_shot < 0 || !fx_cam_ok || G.paused || G.t - pic.t < 1.1 || pic.next - G.t < 1.3)
+    if (++n % 6 || !G.venue3d || !G.marks || G.cine_shot < 0 || !fx_cam_ok || G.paused || G.t - pic.t < 0.5 || pic.next - G.t < 0.7)
         return;
     const bool track = wt_track_cam();
+    // (somebody's back in front of it: sooner than for a poor picture)
+    const bool back = !track && G.cine_shot != CS_LINE && G.cine_real < 0 && line_blocked();
+    if (!back && (G.t - pic.t < 1.1 || pic.next - G.t < 1.3))
+        return;
     if (track && !(G.wtv.note >= 8 && G.wtv.note <= 26) && !(G.wtv.note >= 33 && G.wtv.note <= 38))
         return;
     const int r = track ? G.wtv.a.look : G.cine_who;
     if (r < 0 || r > 3 || G.cine_shot == CS_LINE || G.cine_real >= 0)
         return;
     static const float here[3] = {0, 0, 0};
-    const float worth = shot_worth(r, &fx_cam, here, !track && cine_def(G.cine_shot, G.cine_who)->anchor > 2);
+    const float worth = back ? 0 : shot_worth(r, &fx_cam, here, !track && cine_def(G.cine_shot, G.cine_who)->anchor > 2);
     if (worth > 0.26f)
         poor = 0;
     else if (poor == 0)
         poor = G.t;
-    else if (G.t - poor > 0.8) {
+    else if (G.t - poor > (back ? 0.15 : 0.8)) {
         poor = 0;
         // (and if there's none better, everything as it was: the shot framed and aimed all over again in the middle of it was a hop of the picture)
         static __typeof__(G) keep;
@@ -7234,6 +7385,8 @@ static void shot_watch(double beat)
         else {
             memcpy(&G, &keep, sizeof(G));
             wt_cam = keep_cam, still = keep_still, kit_pick = keep_kit, aim_for = keep_for;
+            for (int i = 0; back && i < 4; i++)
+                in_way.t0[i] = in_way.out[i] ? in_way.t0[i] : -1e9;     // (nothing better: them left out of it, then. Whoever is already stays so till it cuts)
         }
     }
 }
@@ -9975,17 +10128,17 @@ static void draw_band(double beat)
         bool behind = cine && G.cine_shot != CS_LINE && r != G.cine_who;
         if (cine && !m3)
             continue;
-        if (behind) {
-            // standing between the camera and the one it's on (the singer before the kit): decided at the shot's start
-            static double way_shot[4] = {-1e9, -1e9, -1e9, -1e9};
-            static bool way[4];
-            if (way_shot[r] != G.cine_t0) {
-                way_shot[r] = G.cine_t0;
-                way[r] = cine_in_the_way(r);
-            }
-            if (way[r])
-                continue;
+        // standing between the camera and the one it's on (the singer before the kit): not drawn, decided at the shot's start (not by the pass that only poses them: the lens isn't there
+        // yet). They go on with what they do all the same: passed over here, they stood still on the big screen for the length of the shot, and where they'd been left for the first two
+        // pictures of the next one, and jumped ("animations freeze sometimes still", "just teleports to the next animation")
+        if (behind && !band_dry && !jumbo_on && in_way.t0[r] != G.cine_t0) {
+            in_way.t0[r] = G.cine_t0;
+            in_way.out[r] = cine_in_the_way(r);
         }
+        const bool left_out = behind && !band_dry && !jumbo_on && in_way.out[r];
+        // (and in the picture again: as they are by now, from the first of it)
+        const bool away = !jumbo_on && bp->drawn_t != 0 && fabs(G.t - bp->drawn_t) > 0.25;
+        anew = anew || (away && band_dry);
         if (m3) {
             // World Tour's model, posed by the same frames the sheet has, two of them blended so it moves smoothly
             Band3DDraw d3 = {0};
@@ -11121,16 +11274,20 @@ static void draw_band(double beat)
             }
             // another of the band with the lens inside them (a moment walked them into the shot's camera): left out
             // of this frame, not drawn from within
-            if (behind && band3d_lens_gap(m3, &d3) < 0.12f) {
+            if (left_out || (behind && band3d_lens_gap(m3, &d3) < 0.12f)) {
+                if (bp->anew_due && !jumbo_on)
+                    band3d_anew(m3), bp->anew_due = false, bp->anew_t = G.t;        // (for the big screen's picture, once)
                 live_note(r, m3, &d3, cine);
                 continue;
             }
+            bp->anew_due = bp->anew_due || away;
             if (!cine && cfg.band_pictures && cards_can()) {
                 if (bp->anew_due) {
                     d3.fresh = pic.t == G.t ? 1 : 2, d3.ease = false, bp->ease_until = bp->wrap_until = 0;
                     bp->anew_due = false, bp->anew_t = bp->fresh_t = G.t;
                 }
                 live_note(r, m3, &d3, cine);
+                bp->drawn_t = G.t;
                 card_member(r, m3, &d3, m, beat * speed, playing, on_beat);
                 continue;
             }
@@ -11178,13 +11335,14 @@ static void draw_band(double beat)
             if (bp->anew_due)
                 bp->anew_t = G.t;
             if (bp->anew_due || (unseen(r) == 1 && bp->anew_t > 0 && G.t - bp->anew_t < 0.15 && bp->fresh_t != G.t)) {
-                d3.fresh = unseen(r) == 1 ? 1 : 2;
+                d3.fresh = unseen(r) == 1 || away ? 1 : 2;
                 d3.ease = false, bp->ease_until = bp->wrap_until = 0;
                 bp->anew_due = false, bp->fresh_t = G.t;
             }
             if (band_dry) {
                 if (d3.fresh) {
                     band3d_draw(m3, &d3);
+                    bp->drawn_t = G.t;
                     d3.stamp = band3d_clock(m3);
                     live_note(r, m3, &d3, cine);
                 }
@@ -11192,6 +11350,7 @@ static void draw_band(double beat)
                 continue;
             }
             { int dc0_ = gfx_draw_calls(); band3d_cull = true; band3d_draw(m3, &d3); band3d_cull = false; dc_tally(2, gfx_draw_calls() - dc0_); }
+            bp->drawn_t = jumbo_on ? bp->drawn_t : G.t;
 #ifndef __vita__
             if (getenv("GHV_PLACELOG")) {       // tests: each member's hips and head where drawn (stage axes from the target)
                 float hp[3], hd[3];
@@ -12432,13 +12591,70 @@ void game_duo_stop(void)
 
 void (*game_before_load)(void);         // main.c: the menus' own 3D let go before a song's venue and band load
 
+static bool game_load(Song * song, int part, int diff);
+static char ready_for[256];             // (the song that's being got ready for: game_ready)
+
+void game_band_fresh(void)
+{
+    for (int r = 0; r < 4; r++)
+        band3d_fresh(G.band3d[r]);
+}
+
+void game_rocker_ahead(int r, const char * who)
+{
+    static bool on;
+    char key[64];
+    const char * keys[1] = {key};
+    if (!who && on && !ready_for[0])
+        bakefs_ahead_end();
+    on = on && who;
+    if (!who || !who[0] || !strcmp(who, "custom") || ready_for[0] || res_band3d_waits(r, who, band_look(r), false))
+        return;
+    snprintf(key, sizeof(key), "r_%.50s", who);
+    bakefs_ahead(keys, 1, 0);           // (the same again: nothing)
+    on = true;
+}
+
+// The player's getting ready for this song: its venue and its band read ahead already, while they choose (NULL: they aren't any more). Eight megabytes at the most, and
+// nothing's put up till the song's started
+void game_ready(const Song * song)
+{
+    if (song && !strcmp(ready_for, song->folder))
+        return;
+    if (ready_for[0])
+        bakefs_ahead_end(), res_song_ahead_over();
+    ready_for[0] = 0;
+    if (song) {
+        snprintf(ready_for, sizeof(ready_for), "%s", song->folder);
+        stage_ahead(song, false);
+    }
+}
+
 bool game_start(Song * song, int part, int diff)
+{
+    ready_for[0] = 0;                   // (what's been read for it is taken over by its loading; for another, let go of there)
+    bakefs_loading(true);
+    const bool ok = game_load(song, part, diff);
+    bakefs_loading(false);
+    bakefs_ahead_end();                 // (also where it couldn't)
+    res_song_ahead_over();
+    made_save();
+    return ok;
+}
+
+static bool game_load(Song * song, int part, int diff)
 {
     const double load0 = gfx_real_us();     // (how long each part of a song's loading takes: the log's)
     if (game_before_load)
         game_before_load();
     gfx_tidy();                         // (the menus' stage gone for good before the song's comes)
+    stage_ahead(song, true);
+    res_later(true);
     res_crisp(getenv("GHV_CRISPWAIT") != NULL);
+#ifndef __vita__
+    if (getenv("GHV_FIXED"))
+        srand(1);                       // (tests: the same dice each run)
+#endif
     game_duo_stop();
 #ifndef __vita__
     if (getenv("GHV_SLOWLOAD"))         // tests: a device that takes this long to load a song (ms), as a Vita does
@@ -12542,8 +12758,11 @@ bool game_start(Song * song, int part, int diff)
     ear.peak = 0;                       // the singer listens afresh
     ear.heard = -100;
     G.speed = (4.0 + cfg.speed * 0.8) * (gmods.speed_k > 0.2f ? gmods.speed_k : 1);   // (the Tour's Hyperspeed)
-    G.highway = res_highway(strcmp(cfg.highway, "own") ? cfg.highway : "judy");   // ("own": the guitarist's, once picked)
+    G.highway = strcmp(cfg.highway, "own") ? res_highway(cfg.highway) : NULL;     // ("own": the guitarist's, once picked)
     pick_venue(song);
+    if (!G.highway)
+        G.highway = res_highway("judy");
+    bakefs_ahead_end();
     const double load2 = gfx_real_us();
     tex_free(G.art);
     G.art = NULL;
@@ -12560,6 +12779,13 @@ bool game_start(Song * song, int part, int diff)
     setup_camera();
     cine_warm();                // the close shots' views of the venue, now and not at each cut
     plat_set_perf(1);
+#ifndef __vita__
+    if (getenv("GHV_FIXED") && !net.on) {
+        for (int r = 0; r < 4; r++)
+            band3d_restart(G.band3d[r]);
+        plat_test_song();               // (and the same clock)
+    }
+#endif
     reset_play();
     plat_log("game: %s - %s, %s %s, %d notes, %d phrases, lead-in %.2f s; loaded in %.1f s (chart and sound %.1f, stage and band %.1f)", song->artist, song->name,
              part_name(part), diff_name(diff), p->note_count, p->sp_count, G.lead_in, (gfx_real_us() - load0) / 1e6, (load1 - load0) / 1e6, (load2 - load1) / 1e6);

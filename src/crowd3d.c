@@ -41,7 +41,7 @@ bool crowd3d_hand(const CrowdOne * who, float p[3]) { (void)who, (void)p; return
 
 // ------------------------------------------------------------------------------------------------------ who they are
 // The rockers who look like somebody at a concert, and how often each is one of them (out of the others of their sort). The drummers' bodies: no guitar on them
-enum { BODIES = 14, LODS = 4, PIC = 256, PICS = 128, MIPS = 7 };
+enum { BODIES = 14, LODS = 5, PIC = 256, PICS = 128, MIPS = 7 };
 static const struct { const char * name; bool woman; uint8_t often; } body_of[BODIES] = {
     {"drummer_aaron", false, 5}, {"drummer_axel", false, 2}, {"drummer_clive", false, 2}, {"drummer_eddie", false, 3}, {"drummer_marcus", false, 3},
     {"drummer_matty", false, 5}, {"drummer_nick", false, 4}, {"drummer_riki", false, 2}, {"drummer_winner", false, 3}, {"drummer_jonny", false, 1},
@@ -679,13 +679,15 @@ static bool people_coarse(People * P, int v0, int nv, int i0, int n_ix, int want
     return ok;
 }
 
-static bool people_body(People * P, int which, const char * dir)
+// One body as the bake has it, the bare skin its clothes cover left out: whole, or the far one, in a quarter of the triangles (those have mouths that don't shut and
+// throats with holes in them: nothing for whoever stands beside the lens)
+static bool people_layer(People * P, int which, const char * dir, bool whole)
 {
     char path[800];
     long size = 0;
-    snprintf(path, sizeof(path), "%sfar/%s.b3d", dir, body_of[which].name);
+    snprintf(path, sizeof(path), whole ? "%s%s.b3d" : "%sfar/%s.b3d", dir, body_of[which].name);
     uint8_t * d = file_all(path, &size);
-    if (!d || size < 8 || memcmp(d, "B3F1", 4)) {
+    if (!d || size < (whole ? 32 : 8) || memcmp(d, whole ? "B3D2" : "B3F1", 4)) {
         free(d);
         return false;
     }
@@ -695,7 +697,7 @@ static bool people_body(People * P, int which, const char * dir)
     FarPart * parts = calloc((size_t)np + 1, sizeof(FarPart));
     Cloth g = {malloc(CELLS * sizeof(int)), NULL, NULL, 0, 0};
     bool ok = parts && g.head;
-    long at = 8;
+    long at = whole ? 32 : 8;
     int n = 0;
     for (int i = 0; i < np && ok; i++) {
         char tex[33] = {0};
@@ -782,7 +784,6 @@ static bool people_body(People * P, int which, const char * dir)
                     }
         }
     }
-    const int v0 = P->nv, i0 = P->ni;
     int * put = ok ? malloc(65536 * sizeof(int)) : NULL;
     ok = ok && put;
     for (int i = 0; i < n && ok; i++) {
@@ -849,19 +850,34 @@ static bool people_body(People * P, int which, const char * dir)
             o->c[3] = (uint8_t)(p->kind << 6 | (p->kind == 3 ? v->w[3] : 255) >> 2);
         }
     }
-    P->lod[which][0].first = (uint32_t)i0, P->lod[which][0].n = (uint32_t)(P->ni - i0);
-    const int whole_v = P->nv - v0, whole_i = P->ni - i0;
-    static const int want[LODS] = {0, 900, 560, 210};
-    for (int l = 1; l < LODS && ok; l++) {
-        P->lod[which][l].first = (uint32_t)P->ni;
-        ok = people_coarse(P, v0, whole_v, i0, whole_i, want[l], l < 3 ? 3 - l : 0);
-        P->lod[which][l].n = (uint32_t)P->ni - P->lod[which][l].first;
-    }
-    if (getenv("GHV_CROWDLOG"))
-        plat_log("crowd3d: %s: %u, %u, %u, %u triangles", body_of[which].name, P->lod[which][0].n / 3, P->lod[which][1].n / 3, P->lod[which][2].n / 3, P->lod[which][3].n / 3);
     for (int i = 0; i < n; i++)
         free(parts ? parts[i].v : NULL), free(parts ? parts[i].ix : NULL);
     free(parts), free(g.head), free(g.next), free(g.tri), free(put), free(d);
+    return ok;
+}
+
+static bool people_body(People * P, int which, const char * dir)
+{
+    int v0 = P->nv, i0 = P->ni;
+    const bool whole = people_layer(P, which, dir, true);
+    if (!whole)                         // (none in this bake: the far one there too)
+        P->nv = v0, P->ni = i0;
+    P->lod[which][0].first = (uint32_t)i0, P->lod[which][0].n = (uint32_t)(P->ni - i0);
+    v0 = P->nv, i0 = P->ni;
+    bool ok = people_layer(P, which, dir, false);
+    P->lod[which][1].first = (uint32_t)i0, P->lod[which][1].n = (uint32_t)(P->ni - i0);
+    if (!whole)
+        P->lod[which][0] = P->lod[which][1];
+    const int far_v = P->nv - v0, far_i = P->ni - i0;
+    static const int want[LODS] = {0, 0, 900, 560, 210};
+    for (int l = 2; l < LODS && ok; l++) {
+        P->lod[which][l].first = (uint32_t)P->ni;
+        ok = people_coarse(P, v0, far_v, i0, far_i, want[l], l < 4 ? 4 - l : 0);
+        P->lod[which][l].n = (uint32_t)P->ni - P->lod[which][l].first;
+    }
+    if (getenv("GHV_CROWDLOG"))
+        plat_log("crowd3d: %s: %u, %u, %u, %u, %u triangles", body_of[which].name, P->lod[which][0].n / 3, P->lod[which][1].n / 3, P->lod[which][2].n / 3, P->lod[which][3].n / 3,
+                 P->lod[which][4].n / 3);
     return ok;
 }
 
@@ -1525,7 +1541,7 @@ static const char * const fragment_src =
     "  vec4 t = texture(pics, vUV); if (t.a * vC.a < 0.43) discard;\n"
     "  vec3 a = t.rgb * vC.rgb; float l = dot(a, vec3(0.30, 0.59, 0.11));\n"
     "  a = vK > 1.5 && vK < 2.5 ? a * vT.rgb : mix(a, (0.10 + 0.90 * l) * vT.rgb * 1.7, vT.a); a *= a;\n"
-    "  vec3 e = eye - vP; float far_ = length(e); vec3 V = e / far_, N = normalize(vN); if (dot(N, V) < 0.0) N = -N;\n"
+    "  vec3 e = eye - vP; float far_ = length(e); vec3 V = e / far_, N = normalize(vN); N -= V * min(0.0, 2.0 * dot(N, V));\n"
     "  vec3 s0 = stage + vec3(-half_, 2.6, 0.0) - vP, s1 = stage + vec3(half_, 2.6, 0.0) - vP; float d0 = length(s0), d1 = length(s1); s0 /= d0; s1 /= d1;\n"
     "  float f0 = 1.0 / (1.0 + d0 * d0 / 190.0), f1 = 1.0 / (1.0 + d1 * d1 / 190.0);\n"
     "  float lit = max(0.0, dot(N, s0) * 0.80 + 0.20) * f0 + max(0.0, dot(N, s1) * 0.80 + 0.20) * f1;\n"
@@ -1543,7 +1559,7 @@ static const char * const fragment_src =
     "}\n";
 
 enum { SLOTS_M = 40, SLOTS_W = 28, SLOTS = SLOTS_M + SLOTS_W, MOST = 1100 };
-#define C3_FILE "crowd3d_4.bin"
+#define C3_FILE "crowd3d_5.bin"
 
 typedef struct {
     float at[4], as[4];         // feet, which way; size, which pose, how wide, -
@@ -1602,7 +1618,7 @@ static bool people_write(const People * P, const char * path, uint32_t stamp)
     FILE * f = fopen(fresh, "wb");
     if (!f)
         return false;
-    C3Head h = {{'C', '3', 'D', '2'}, stamp, P->nv, P->ni, P->npic, BODIES, {{{0}}}};
+    C3Head h = {{'C', '3', 'D', '3'}, stamp, P->nv, P->ni, P->npic, BODIES, {{{0}}}};
     for (int b = 0; b < BODIES; b++)
         for (int l = 0; l < LODS; l++)
             h.lod[b][l][0] = P->lod[b][l].first, h.lod[b][l][1] = P->lod[b][l].n;
@@ -1627,7 +1643,7 @@ static bool people_read(People * P, const char * path, uint32_t stamp)
     if (!f)
         return false;
     C3Head h;
-    bool ok = fread(&h, sizeof(h), 1, f) == 1 && !memcmp(h.magic, "C3D2", 4) && h.stamp == stamp && h.bodies == BODIES && h.nv > 0 && h.nv < 4000000 && h.ni > 0 && h.ni < 20000000 &&
+    bool ok = fread(&h, sizeof(h), 1, f) == 1 && !memcmp(h.magic, "C3D3", 4) && h.stamp == stamp && h.bodies == BODIES && h.nv > 0 && h.nv < 4000000 && h.ni > 0 && h.ni < 20000000 &&
               h.npic > 0 && h.npic <= PICS;
     size_t all = 0;
     for (int l = 0; l < MIPS && ok; l++)
@@ -1677,7 +1693,7 @@ void crowd3d_prepare(void)
     asked = true;
     char tmp[560];
     snprintf(tmp, sizeof(tmp), "%stmp", plat_data_dir());
-    for (int old = 1; old < 4; old++) {         // (the ones older builds made)
+    for (int old = 1; old < 5; old++) {         // (the ones older builds made)
         snprintf(make_path, sizeof(make_path), "%s/crowd3d_%d.bin", tmp, old);
         remove(make_path);
     }
@@ -1685,7 +1701,7 @@ void crowd3d_prepare(void)
     FILE * f = fopen(make_path, "rb");
     if (f) {
         C3Head h;
-        const bool good = fread(&h, sizeof(h), 1, f) == 1 && !memcmp(h.magic, "C3D2", 4) && h.stamp == people_stamp();
+        const bool good = fread(&h, sizeof(h), 1, f) == 1 && !memcmp(h.magic, "C3D3", 4) && h.stamp == people_stamp();
         fclose(f);
         if (good)
             return;
@@ -2056,7 +2072,7 @@ void crowd3d_draw(const float mv[16], const float eye[3], const CrowdOne * const
     (void)sizeof(fits);
     static Guest g[MOST];
     static uint8_t key[MOST];           // (body * LODS + how much of it)
-    int count[BODIES * LODS] = {0}, first[BODIES * LODS], near = 0, some = 0, few = 0;
+    int count[BODIES * LODS] = {0}, first[BODIES * LODS], whole = 0, near = 0, some = 0, few = 0;
     if (!C.ok || n <= 0)
         return;
     const int64_t t0 = plat_now_us();
@@ -2065,10 +2081,10 @@ void crowd3d_draw(const float mv[16], const float eye[3], const CrowdOne * const
     poses(look);
     drawn_++;
     for (int i = 0; i < n; i++) {
-        // (a couple of dozen whole, a hundred or so nearly: the rest are as big as a thumbnail)
+        // (whoever's right there as the band is, a couple of dozen more nearly, a hundred or so less: the rest are as big as a thumbnail)
         const float tall = px[i] * look->fine;
-        const int lod = tall > 230 && near < 30 ? 0 : tall > 80 && some < 140 ? 1 : tall > 38 && few < 420 ? 2 : 3;
-        near += lod == 0, some += lod == 1, few += lod == 2;
+        const int lod = tall > 330 && whole < 10 ? 0 : tall > 230 && near < 20 ? 1 : tall > 80 && some < 140 ? 2 : tall > 38 && few < 420 ? 3 : 4;
+        whole += lod == 0, near += lod == 1, some += lod == 2, few += lod == 3;
         key[i] = (uint8_t)(who[i]->body * LODS + lod);
         count[key[i]]++;
     }
@@ -2140,9 +2156,9 @@ void crowd3d_draw(const float mv[16], const float eye[3], const CrowdOne * const
         static int was[LODS + 1], frames;
         static int64_t sum;
         sum += plat_now_us() - t0, frames++;
-        const int now[LODS + 1] = {near / 8, some / 24, few / 64, (n - near - some - few) / 64, 0};
+        const int now[LODS + 1] = {whole / 4, near / 8, some / 24, few / 64, (n - whole - near - some - few) / 64, 0};
         if (memcmp(now, was, sizeof(now)) || frames > 200)
-            plat_log("crowd3d: beat %.1f: %d + %d + %d + %d of them, %.0f us", look->beat, near, some, few, n - near - some - few, (double)sum / frames), memcpy(was, now, sizeof(was)), sum = 0, frames = 0;
+            plat_log("crowd3d: beat %.1f: %d + %d + %d + %d + %d of them, %.0f us", look->beat, whole, near, some, few, n - whole - near - some - few, (double)sum / frames), memcpy(was, now, sizeof(was)), sum = 0, frames = 0;
     }
     glEnable(GL_BLEND);
     glLoadIdentity();

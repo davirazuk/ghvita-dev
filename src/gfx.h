@@ -37,10 +37,18 @@ typedef struct {
 
 void gfx_init(void);
 Tex * tex_load(const char * path, int flags);
+// the start's pictures read and unpacked on another core before tex_load asks for them, in this order; go: they're all named. there: it wouldn't be waited for
+bool gfx_ahead(const char * path, int flags);
+void gfx_ahead_go(void);
+void gfx_ahead_drop(const char * path); // nobody's going to ask for it after all
+enum { AHEAD_NONE, AHEAD_WAIT, AHEAD_THERE, AHEAD_MISSING };    // nobody's asked for it; it isn't there yet; it is; there's no such picture
+int gfx_ahead_look(const char * path);
+void gfx_cache_trim(void);              // the made textures' folder kept within its size: a thousand files looked over, when nothing's waiting for the card
 Tex * tex_load_mem(const uint8_t * data, int size, int flags);
 Tex * tex_cached(uint32_t crc, int size, int flags);        // out of the cache by its bytes' crc32, NULL not there
 Tex * tex_worn(const uint8_t * data, int size, int flags);  // a bare stone floor, with some wear on it (in the cache under its crc ^ TEX_WORN)
 #define TEX_WORN 0x3057eedu
+Tex * tex_changed(const char * path, int flags, uint32_t key, void (*change)(uint8_t * px, int w, int h));     // a picture gone over by change() before it goes up
 bool tex_cache_path(char * out, size_t size, const char * name);
 Tex * tex_flame(const uint8_t * data, int size, int flags, int * pages);     // World Tour's fire sheet with its shader's noise in it: pages of it, one under the other
 bool img_grey(const uint8_t * data, int size);     // a PNG or JPEG all grey (World Tour's flicker cards)     // a PNG or JPEG's bytes

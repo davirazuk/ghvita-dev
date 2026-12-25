@@ -3544,10 +3544,14 @@ songs in one session, menus between them, on the build with worker threads (buil
 - THE ORDER (2026-12-24, ~22:55, their words): "I don't want nothing left on the list. I want you working till everything is done. And once everything is done ... like only after everything, literally
       everything is done, start very much like optimizing work, like optimize everything ... make it faster for slow storage drives like the SD card, like faster menus, faster gameplay loading ... without
       doing any visible changes. ... only after everything is done, and then put it all on the SD." So: every open item here first; then V; then T.
-- [ ] X. "Oh, and after you finish the list, before going on to optimizing, there's a last thing. Please double check every animation, every rocker, everything, and then move on with the
+- [x] X. "Oh, and after you finish the list, before going on to optimizing, there's a last thing. Please double check every animation, every rocker, everything, and then move on with the
       optimizing and then the SD." (2026-12-25, morning.) So the order is: W, Y, the rest of the list, all released; then X; then V; then Z; then AA; then T. X means every rocker (all of them, both sexes, custom ones
       too) through every animation there is: each performance (first, harder, calm), every moment, the leaps, the endings, the drummer's grooves, strokes and waiting, both hands on each instrument,
       the crowd's moves; watched from many frames, and measured (hands off the neck, limbs through bodies, feet through floors, bones that snap); what's wrong is fixed and released before V.
+      DONE 2026-12-25, with V: eight whole songs with eight bands, every pose looked at by the kit's xwhole.sh + xcmp.py (numbers in CHANGES.md). The two worst were real bugs behind old complaints: an arm that had
+      to come right round was flipped upside down for a picture (qfrom_dirs), and whoever was left out of a close shot stood still on the big screen and jumped at the next cut (draw_band's `left_out`, `away`).
+      Left as they are: a foot sliding on 7% of its steps (Marcus's left, Riki's right), toes and shoulders off by up to 5 cm in the quickest kicks, a knee or an elbow 9 to 13 cm quicker than its neighbours once in
+      four minutes. To look at one moment: the kit's xat.sh N FROM TO, xsee.py. MIND THE CLOCK: a pose's stamp is the song's time plus 1.2 s plus a second for every "all at once" change before it.
 - [ ] Y. "And in the way, don't forget to fix every known issue and every issue you find along the way. And please fix the permanent song importing thing." (2026-12-25, ~01:20)
       - The importing: FOUND, FIXED, RELEASED 2026-12-25. assets/disc had a songs.txt of one line and a half-made song (songsrc/aggro) in it since b0d762e; every update's bake was written over the
         device's own list of the disc's songs that are made, so all 87 were imported again from the first after every update, a song every 14 s while in the menus only, the song list going to its top
@@ -3585,8 +3589,10 @@ songs in one session, menus between them, on the build with worker threads (buil
       head only JUMPS (0.13), no neck, and the fire's a thin lick out of the hole. To look at it at their size: the kit's hwlook.sh OUT BIN "FRAMES" GHV_CRISPWAIT=1.
 - [ ] Z. ONE OF THE LAST THINGS (2026-12-25, ~01:45): "check every setting, see if they're supposed to be there, see if anything's missing. Add a translations, like add the Portuguese and shit, and also
       add a first boot configuration shit. But like, do this like for last, like one of the last things you do." So after X and V, before T (the card gets it all).
-- [ ] V. The optimizing (after every other item is done AND released, and X): nothing visible may change. Slow storage first (a Vita's SD card, SD2Vita): the start, the menus, the song list's covers, a song's
+- [x] V. The optimizing (after every other item is done AND released, and X): nothing visible may change. Slow storage first (a Vita's SD card, SD2Vita): the start, the menus, the song list's covers, a song's
       loading; then the frame itself on every device. Measure before and after, on the emulated Vita with a slowed disk and on the PC with one made slow.
+      DONE 2026-12-25 (CHANGES.md): title 11.1 -> 3.2 s, a song 6.6 -> 3.1 s, no frame of the song list waits for the card. To measure again: a Vita test build with test/vita_card.inc, GHV_SLOWCARD="4000 2500 60 18 120",
+      GHV_IOLOG=1, tools/vita_io.py. The frame: skinning (band3d.c pose_part4, already four corners at a time) is the only big thing left in it; there's nothing cheap to take out.
 - [ ] AA. "And the last thing after optimization, before putting on the Vita's SD, just think for a second, did I forget anything? And if the answer is no, you're free to ship." (2026-12-25, ~01:50) After V
       and Z: go back through every one of their messages (this file, and the session's summary) and check each is really done and released. What isn't: do it. Then ship, then T.
 - [ ] T. "after all and the fixes for everybroken stuff i said put it all on the sd" (~21:55): when N, O, P, Q, R, S and M are released: the Vita's card, if it's in the PC (the kit's card.sh BUILD).

@@ -119,6 +119,10 @@ static void log_start(void)
         sceKernelStartThread(th, 0, NULL);
 }
 
+#ifdef GHV_VITATEST
+static void card_say(const char * line, int n);
+#endif
+
 void plat_log(const char * fmt, ...)
 {
     char line[1024];
@@ -143,7 +147,9 @@ void plat_log(const char * fmt, ...)
         log_lost++;
     pthread_mutex_unlock(&log_lock);
 #ifdef GHV_VITATEST
-    log_write_out();            // (tests: every line on the card before the next thing happens)
+    card_say(line, n);
+    if (!getenv("GHV_IOLOG"))
+        log_write_out();        // (tests: every line on the card before the next thing happens)
 #endif
 }
 // ---- the log's end
@@ -155,6 +161,7 @@ bool plat_disc_remove(const char * path) { return sceIoRemove(path) >= 0; }
 
 #ifdef GHV_VITATEST
 #include "../test/vita_test.inc"
+#include "../test/vita_card.inc"
 #endif
 
 void plat_init(void)
@@ -169,6 +176,7 @@ void plat_init(void)
     log_start();
 #ifdef GHV_VITATEST
     vtest_load();
+    card_start();
 #endif
 
     SceAppUtilInitParam init_param;

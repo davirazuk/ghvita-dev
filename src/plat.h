@@ -110,6 +110,7 @@ bool plat_poll_player(int p, Pad * pad);    // player p's pad this frame (p >= 1
 int plat_memory_mb(void);             // how much memory the device has (0: it doesn't say)
 bool plat_page(void);                   // it's a browser's page
 void plat_swap(void);
+void plat_test_song(void);          // tests: the clock and the dice as every other run of this song has them (not the Vita's)
 bool plat_web_rested(void);          // the browser: it's had its thread back since this was last asked
 // where the 960x544 picture sits in the window (pixels, from the bottom left), and the window's size (not the Vita's)
 void plat_view(int * x, int * y, int * w, int * h, int * full_w, int * full_h);

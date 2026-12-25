@@ -1577,7 +1577,12 @@ static void qfrom_dirs(const float a0[3], const float b0[3], float q[4])
     float c[3] = {a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]};
     float dd = a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
     if (dd < -0.9999f) {
-        q[0] = 0, q[1] = 1, q[2] = 0, q[3] = 0;
+        // (the other way altogether: half a turn, about anything square to it. It was always about the upright: the hand of an arm that had to come right round was
+        // put down upside down of where it goes for a picture, a metre off)
+        const int k = fabsf(a[0]) < 0.6f ? 0 : fabsf(a[2]) < 0.6f ? 2 : 1;
+        float e[3] = {k == 0, k == 1, k == 2};
+        q[0] = a[1] * e[2] - a[2] * e[1], q[1] = a[2] * e[0] - a[0] * e[2], q[2] = a[0] * e[1] - a[1] * e[0], q[3] = 0;
+        qnorm(q);
         return;
     }
     q[0] = c[0], q[1] = c[1], q[2] = c[2], q[3] = 1 + dd;
@@ -4048,27 +4053,13 @@ bool disc_song_frames(const char * rocker, const char * song, int role, bool fem
 #ifdef __EMSCRIPTEN__
     plat_wait_asset(path);      // the per-song rig comes down on demand
 #endif
-    long n = 0;
-    uint8_t * rig = NULL;
-    {
-        FILE * rf = fopen(path, "rb");
-        if (rf) {
-            fseek(rf, 0, SEEK_END);
-            n = ftell(rf);
-            fseek(rf, 0, SEEK_SET);
-            rig = malloc((size_t)n);
-            if (rig && fread(rig, 1, (size_t)n, rf) != (size_t)n) {
-                free(rig);
-                rig = NULL;
-            }
-            fclose(rf);
-        }
-    }
+    size_t n = 0;
+    const uint8_t * rig = disc_small(path, &n);
     int32_t h[3];
     static BSke s;
     float fz[4][3], soff[3] = {0, 0, 0};
     uint32_t keys[2];
-    bool ok = rig && n == 16 + (long)sizeof(BSke) + 48 + 8 + 12 && !memcmp(rig, "RIG1", 4);
+    bool ok = rig && n == 16 + sizeof(BSke) + 48 + 8 + 12 && !memcmp(rig, "RIG1", 4);
     if (ok) {
         memcpy(h, rig + 4, 12);
         ok = h[0] == (int32_t)sizeof(BSke);
@@ -4080,7 +4071,6 @@ bool disc_song_frames(const char * rocker, const char * song, int role, bool fem
         memcpy(soff, rig + 16 + sizeof(BSke) + 48 + 8, 12);
         ok = s.n == nbones;
     }
-    free(rig);
     if (!ok)
         return false;
     live_build(&s, rocker, false);
@@ -4088,12 +4078,12 @@ bool disc_song_frames(const char * rocker, const char * song, int role, bool fem
 #ifdef __EMSCRIPTEN__
     plat_wait_asset(path);
 #endif
-    FILE * f = fopen(path, "r");
+    Small * f = small_open(path);
     if (!f)
         return false;
     uint32_t clip = 0;
     size_t sl = strlen(song);
-    while (fgets(line, sizeof(line), f)) {
+    while (small_gets(line, sizeof(line), f)) {
         int r = 0, g = 0;
         unsigned k = 0;
         if (!strncmp(line, song, sl) && line[sl] == ' ' && sscanf(line + sl + 1, "%d %d %x", &r, &g, &k) == 3 && r == role &&
@@ -4109,10 +4099,10 @@ bool disc_song_frames(const char * rocker, const char * song, int role, bool fem
         for (const char * k = song + 1; *k; k++)
             hsh = (hsh ^ (uint8_t)*k) * 16777619u;
         for (int pass = 0; pass < 2; pass++) {
-            rewind(f);
+            f->at = 0;
             uint32_t i = 0;
             pickn = n ? hsh % n : 0;
-            while (fgets(line, sizeof(line), f)) {
+            while (small_gets(line, sizeof(line), f)) {
                 char nm[100];
                 int r = 0, g = 0;
                 unsigned k = 0;
@@ -4129,7 +4119,7 @@ bool disc_song_frames(const char * rocker, const char * song, int role, bool fem
                 break;
         }
     }
-    fclose(f);
+    small_close(f);
     if (clip && left_handed_clip(clip))
         clip = 0;           // (an import or bake made before they were left out: the rocker's own loop instead)
     if (!clip)
@@ -4175,6 +4165,8 @@ enum { PERF_CUES = 96 };
 struct DiscDrum {
     BSke s;
     int role, n;
+    char who[48];                               // whose
+    uint32_t key[PERF_CUES];                    // and which of World Tour's captures each is (0: a song's own)
     bool arm_cap;                               // (a woman at the kit: the song's own capture posed within her reach too)
     double at[PERF_CUES], len[PERF_CUES];       // each one's start and length, seconds (the drummer's: till the next)
     BClip c[PERF_CUES];
@@ -4288,13 +4280,13 @@ DiscDrum * disc_perf_open(const char * rocker, const char * song, int role)
 #ifdef __EMSCRIPTEN__
     plat_wait_asset(path);
 #endif
-    FILE * f = fopen(path, "r");
+    Small * f = small_open(path);
     if (!f)
         return NULL;
     DiscDrum * dd = calloc(1, sizeof(DiscDrum));
     uint32_t keys[PERF_CUES];
     size_t sl = strlen(song);
-    while (dd && fgets(line, sizeof(line), f) && dd->n < PERF_CUES) {
+    while (dd && small_gets(line, sizeof(line), f) && dd->n < PERF_CUES) {
         int ms = 0, r = 0, lms = 0;
         unsigned k = 0;
         if (strncmp(line, song, sl) || line[sl] != ' ')
@@ -4321,12 +4313,22 @@ DiscDrum * disc_perf_open(const char * rocker, const char * song, int role)
         dd->at[dd->n] = ms / 1000.0;
         keys[dd->n++] = k;
     }
-    fclose(f);
+    small_close(f);
     if (!dd || !dd->n) {
         free(dd);
         return NULL;
     }
     return perf_finish(dd, rocker, song, keys, role);
+}
+
+static void perf_drop(DiscDrum * dd, int i)
+{
+    clip_free(&dd->c[i]);
+    const int n = --dd->n - i;
+    #define OUT(a) memmove(&dd->a[i], &dd->a[i + 1], sizeof(dd->a[0]) * (size_t)n)
+    OUT(key), OUT(at), OUT(len), OUT(c), OUT(off), OUT(off_end), OUT(rate), OUT(tail), OUT(from), OUT(quick), OUT(at_stand), OUT(together), OUT(in), OUT(out), OUT(keep), OUT(in_at);
+    #undef OUT
+    memset(&dd->c[dd->n], 0, sizeof(dd->c[0]));
 }
 
 // the rest of a member's performance, its cues listed (keys): their rig, the clips, where each starts and ends them
@@ -4335,29 +4337,32 @@ static DiscDrum * perf_finish(DiscDrum * dd, const char * rocker, const char * s
     const char * dir = disc_band_dir();
     char path[800];
     dd->role = role;
-    for (int i = 0; i < dd->n; i++)
+    snprintf(dd->who, sizeof(dd->who), "%s", rocker);
+    for (int i = 0; i < dd->n; i++) {
+        dd->key[i] = keys[i];
         if (dd->rate[i] <= 0)
             dd->rate[i] = 1;
+    }
     // their skeleton, as their rig has it (and a guitarist's strum offset)
     snprintf(path, sizeof(path), "%ssong/%s.rig", dir, rocker);
 #ifdef __EMSCRIPTEN__
     plat_wait_asset(path);
 #endif
     bool ok = false;
-    FILE * rf = fopen(path, "rb");
+    Small * rf = small_open(path);
     if (rf) {
         char mg[4];
         int32_t h[3];
         float fz[4][3];
         uint32_t ks[2];
-        ok = fread(mg, 4, 1, rf) == 1 && !memcmp(mg, "RIG1", 4) && fread(h, 12, 1, rf) == 1 && h[0] == (int32_t)sizeof(BSke) &&
-             fread(&dd->s, sizeof(BSke), 1, rf) == 1;
+        ok = small_read(mg, 4, 1, rf) == 1 && !memcmp(mg, "RIG1", 4) && small_read(h, 12, 1, rf) == 1 && h[0] == (int32_t)sizeof(BSke) &&
+             small_read(&dd->s, sizeof(BSke), 1, rf) == 1;
         dd->arm_cap = role == 0 && ok && h[2] != 0 && !getenv("GHV_NOREACHK");
         // (the rig's skeleton is the drummer's own: the cap poses the song's capture within her arms' reach, as the
         // import does her own loops - the sticks left her hands on the far drums otherwise)
-        if (ok && fread(fz, 48, 1, rf) == 1 && fread(ks, 8, 1, rf) == 1 && fread(dd->soff, 12, 1, rf) != 1)
+        if (ok && small_read(fz, 48, 1, rf) == 1 && small_read(ks, 8, 1, rf) == 1 && small_read(dd->soff, 12, 1, rf) != 1)
             memset(dd->soff, 0, sizeof(dd->soff));
-        fclose(rf);
+        small_close(rf);
     }
     if (ok)
         live_build(&dd->s, rocker, role == 0);
@@ -4403,6 +4408,13 @@ static DiscDrum * perf_finish(DiscDrum * dd, const char * rocker, const char * s
                 dd->tail[i] = 0.5f;
                 dd->len[i] += dd->tail[i];
             }
+    }
+    // (and none of a World Tour song's own that stands them on what isn't there: game.c leaves them out of the ones it chooses)
+    for (int i = dd->n - 1; i >= 0 && song && role; i--) {
+        float feet;
+        const float high = disc_perf_held_high(dd, i, NULL, &feet);
+        if (dd->n > 1 && (high > PERF_HELD || feet > PERF_FEET))
+            perf_drop(dd, i);
     }
 #ifndef __vita__
     if (getenv("GHV_CUTLOG"))           // tests: each cue's length against its clip's (a cue shorter cuts it short)
@@ -4462,6 +4474,7 @@ bool disc_perf_more(DiscDrum * dd, const DiscPlan * p, float in)
     if (!clip_file(dir, p->key, &dd->c[i], true))
         return false;
     dd->at[i] = p->at, dd->rate[i] = p->rate, dd->len[i] = p->len_ms / 1000.0 / p->rate;
+    dd->key[i] = p->key;
     dd->together[i] = p->together, dd->at_stand[i] = false, dd->from[i] = dd->tail[i] = 0, dd->quick[i] = in;
     if (dd->pel >= 0) {
         static BPose q;
@@ -4477,19 +4490,52 @@ bool disc_perf_more(DiscDrum * dd, const DiscPlan * p, float in)
     return true;
 }
 
+// (the list gone through once for each role, not a dozen times a song: a line of eight numbers and names at a time)
+static struct { DiscMoment * m; int n; } moment_list[4];
+
+static void moments_drop(void)
+{
+    for (int r = 0; r < 4; r++)
+        free(moment_list[r].m), moment_list[r].m = NULL, moment_list[r].n = 0;
+}
+
+static int moments_read(int role, DiscMoment * out, int max);
+
 int disc_moments(int role, DiscMoment * out, int max)
 {
+    enum { MOST = 2000 };
+    if (!disc_band_dir() || !out || max <= 0 || role < 0 || role > 3)
+        return 0;
+    if (!moment_list[role].m) {
+        DiscMoment * m = malloc(MOST * sizeof(*m));
+        if (!m)
+            return moments_read(role, out, max);
+        const int n = moments_read(role, m, MOST);
+        if (!n) {
+            free(m);
+            return 0;
+        }
+        DiscMoment * fit = realloc(m, (size_t)n * sizeof(*m));
+        moment_list[role].m = fit ? fit : m, moment_list[role].n = n;
+    }
+    const int n = moment_list[role].n < max ? moment_list[role].n : max;
+    memcpy(out, moment_list[role].m, (size_t)n * sizeof(*out));
+    return n;
+}
+
+static int moments_read(int role, DiscMoment * out, int max)
+{
     const char * dir = disc_band_dir();
-    if (!dir || !out || max <= 0)
+    if (!dir)
         return 0;
     char path[800], line[300];
     snprintf(path, sizeof(path), "%ssong/band.txt", dir);
 #ifdef __EMSCRIPTEN__
     plat_wait_asset(path);
 #endif
-    FILE * f = fopen(path, "r");
+    Small * f = small_open(path);
     int n = 0;
-    while (f && n < max && fgets(line, sizeof(line), f)) {
+    while (f && n < max && small_gets(line, sizeof(line), f)) {
         char song[80], name[40];
         int r, ms, lms, beat, phase;
         unsigned k;
@@ -4506,7 +4552,7 @@ int disc_moments(int role, DiscMoment * out, int max)
         n++;
     }
     if (f)
-        fclose(f);
+        small_close(f);
     return n;
 }
 
@@ -4555,20 +4601,42 @@ DiscDrum * disc_leap_open(const char * rocker, int role, int which)
         if (strcmp(all[i].name, nm[role][which]) || all[i].len_ms < 2500)
             continue;
         const DiscPlan p = {.at = 1e9, .key = all[i].key, .rate = 1, .len_ms = all[i].len_ms};
+        static float up[SAMPLES];
+        int top = 0;
+        // (where its highest is, how high and how long it is, remembered: the ones that won't do aren't even read)
+        struct { int32_t top; float up, len, from; } was;
+        const uint64_t mk = made_key(made_word(made_word(0, "leap from"), rocker), &all[i].key, 4);
+        const bool known = made_get(mk, &was, sizeof(was)) && was.top >= 0 && was.top < SAMPLES;
+        // (from: how high they stand as it begins. The guitarist's clapping one is off a riser World Tour had there, 38 cm of it: here it was off nothing)
+        #define LEAP_WONT (was.up < 0.35f || was.top / 30.0f < before + 0.05f || was.top / 30.0f + after > was.len || was.from > 0.3f)
+        if (known && LEAP_WONT)
+            continue;
         dd = disc_perf_plan(rocker, role, &p, 1);
         if (!dd)
             continue;
-        static float up[SAMPLES];
-        int ns = feet_up(dd, 0, up, SAMPLES), top = 0;
-        for (int k = 1; k < ns; k++)
-            if (up[k] > up[top])
-                top = k;
+        if (known)
+            top = was.top, up[top] = was.up;
+        else {
+            const int ns = feet_up(dd, 0, up, SAMPLES);
+            for (int k = 1; k < ns; k++)
+                if (up[k] > up[top])
+                    top = k;
+            was.top = top, was.up = ns ? up[top] : 0, up[top] = was.up, was.len = clip_frames(&dd->c[0]) / 60.0f;
+            was.from = ns && top >= (int)(before * 30) ? up[top - (int)(before * 30)] : 0;
+            made_put(mk, &was, sizeof(was));
+        }
         const float at = top / 30.0f, len = clip_frames(&dd->c[0]) / 60.0f;
 #ifndef __vita__
-        if (getenv("GHV_LEAPLOG"))
-            fprintf(stderr, "leap %s: %.2f m at %.2f of %.2f s\n", nm[role][which], up[top], at, len);
+        if (getenv("GHV_LEAPLOG")) {
+            const int ns = feet_up(dd, 0, up, SAMPLES), s0 = top - (int)(before * 30), s1 = top + (int)(after * 30);
+            fprintf(stderr, "leap %s %s %08x: %.2f m at %.2f of %.2f s, from %.2f to %.2f:", rocker, nm[role][which], (unsigned)all[i].key, up[top], at, len, s0 >= 0 ? up[s0] : -1,
+                    s1 < ns ? up[s1] : -1);
+            for (int k = s0 < 0 ? 0 : s0; k < ns && k <= s1; k += 3)
+                fprintf(stderr, " %.2f", up[k]);
+            fprintf(stderr, "\n");
+        }
 #endif
-        if (up[top] < 0.35f || at < before + 0.05f || at + after > len) {
+        if (LEAP_WONT) {
             disc_drum_close(dd);        // (another song's cut of it has more round the jump)
             dd = NULL;
             continue;
@@ -4632,15 +4700,15 @@ DiscDrum * disc_drum_ending(const char * rocker, int which, double last)
 #ifdef __EMSCRIPTEN__
     plat_wait_asset(path);
 #endif
-    FILE * f = fopen(path, "r");
+    Small * f = small_open(path);
     int ms = -1, t;
     uint32_t keys[PERF_CUES] = {0};
     unsigned k;
-    while (f && fgets(line, sizeof(line), f))
+    while (f && small_gets(line, sizeof(line), f))
         if (sscanf(line, "%79s %d %x", nm, &t, &k) == 3 && !strcmp(nm, of[which].song) && t > ms)
             ms = t, keys[0] = k;                // (its last piece)
     if (f)
-        fclose(f);
+        small_close(f);
     if (ms < 0 || of[which].hit < ms / 1000.0f)
         return NULL;
     DiscDrum * dd = calloc(1, sizeof(DiscDrum));
@@ -4831,14 +4899,14 @@ void disc_build_note(const char * who, const float * mats, int nb, int nf)
 #ifdef __EMSCRIPTEN__
     plat_wait_asset(path);
 #endif
-    FILE * f = fopen(path, "rb");
+    Small * f = small_open(path);
     if (!f)
         return;
     static BSke s;
     char mg[4];
     int32_t h[3];
-    const bool ok = fread(mg, 4, 1, f) == 1 && !memcmp(mg, "RIG1", 4) && fread(h, 12, 1, f) == 1 && h[0] == (int32_t)sizeof(BSke) && fread(&s, sizeof(BSke), 1, f) == 1 && s.n > 1 && s.n <= BBONES;
-    fclose(f);
+    const bool ok = small_read(mg, 4, 1, f) == 1 && !memcmp(mg, "RIG1", 4) && small_read(h, 12, 1, f) == 1 && h[0] == (int32_t)sizeof(BSke) && small_read(&s, sizeof(BSke), 1, f) == 1 && s.n > 1 && s.n <= BBONES;
+    small_close(f);
     if (!ok)
         return;
     static const float sg[3] = {-1, 1, -1};
@@ -5037,18 +5105,40 @@ static bool perf_on(const DiscDrum * dd, int i, double t)
 // how high a moment's capture holds its pelvis: the highest it stays for 0.7 s on end (metres, the capture's own
 // floor) - one made up on a riser, a wedge, World Tour's drum riser that this stage hasn't got, stood the member in
 // the air (the user: "the guy started floating"); and the lowest it's ever at, standing
-float disc_perf_held_high(DiscDrum * dd, int i, float * low)
+// feet: how high both feet are kept as long: a monitor stepped up on, World Tour's drum riser jumped down from, 30 cm of air here (their hips told only for the taller ones)
+float disc_perf_held_high(DiscDrum * dd, int i, float * low, float * feet)
 {
     if (low)
         *low = 0;
+    if (feet)
+        *feet = 0;
     if (!dd || i < 0 || i >= dd->n || dd->len[i] < 0 || dd->pel < 0)
         return 0;
     int nf = clip_frames(&dd->c[i]);
     if (nf <= 0)
         return 0;
+    // (remembered: thirty moments a member, hundreds of poses each, at every song's start)
+    float was[3];
+    const uint64_t mk = dd->key[i] ? made_key(made_word(made_word(0, "held, and both feet"), dd->who), &dd->key[i], 4) : 0;
+    if (mk && made_get(mk, was, sizeof(was))) {
+        if (low)
+            *low = was[1];
+        if (feet)
+            *feet = was[2];
+        return was[0];
+    }
     static BPose p;
     enum { STEP = 3, HOLD = 42 / STEP };            // (capture frames at 60 a second: 0.7 s)
-    float ys[2048];
+    static const char * const nm[4] = {"bone_ankle_l", "bone_ankle_r", "bone_toe_l", "bone_toe_r"};
+    int foot[4];
+    float ys[2048], up[2048], rest[4] = {0, 0, 0, 0};
+    pose_bind(&p, &dd->s);
+    pose_world(&p);
+    for (int k = 0; k < 4; k++) {
+        foot[k] = ske_bone(&dd->s, nm[k]);
+        rest[k] = foot[k] >= 0 ? p.wt[foot[k]][1] : 0;
+    }
+    const float stood = p.wt[dd->pel][1];
     int n = 0;
     for (int f = 0; f < nf && n < 2048; f += STEP) {
         pose_bind(&p, &dd->s);
@@ -5056,21 +5146,32 @@ float disc_perf_held_high(DiscDrum * dd, int i, float * low)
         pose_world(&p);
         if (dd->pel >= p.s->n)
             return 0;
+        up[n] = 1e9f;
+        for (int k = 0; k < 4; k++)
+            up[n] = foot[k] >= 0 ? fminf(up[n], p.wt[foot[k]][1] - rest[k]) : up[n];
+        if (up[n] < 1e8f && p.wt[dd->pel][1] - up[n] < 0.78f * stood)
+            up[n] = 0;                              // (on their knees, on their back: their feet up behind them)
         ys[n++] = p.wt[dd->pel][1];
     }
-    float best = -1e9f, lo = 1e9f;
+    float best = -1e9f, lo = 1e9f, high = 0;
     for (int k = 0; k < n; k++) {
         lo = fminf(lo, ys[k]);
         if (k + HOLD > n)
             continue;
-        float m = 1e9f;                 // (the lowest over the next 0.7 s: held that high all through it)
+        float m = 1e9f, h = 1e9f;       // (the lowest over the next 0.7 s: held that high all through it)
         for (int j = k; j < k + HOLD; j++)
-            m = fminf(m, ys[j]);
+            m = fminf(m, ys[j]), h = fminf(h, up[j]);
         best = fmaxf(best, m);
+        high = h < 1e8f ? fmaxf(high, h) : high;
     }
     if (low)
         *low = lo;
-    return best > -1e8f ? best : lo;
+    if (feet)
+        *feet = high;
+    was[0] = best > -1e8f ? best : lo, was[1] = lo, was[2] = high;
+    if (mk)
+        made_put(mk, was, sizeof(was));
+    return was[0];
 }
 
 int disc_perf_count(const DiscDrum * dd)
@@ -5138,12 +5239,12 @@ DiscMove * disc_move_open(const char * rocker, const char * name, uint32_t key)
     DiscMove * m = calloc(1, sizeof(*m));
     char path[800];
     snprintf(path, sizeof(path), "%ssong/%s.rig", dir, rocker);
-    FILE * rf = m ? fopen(path, "rb") : NULL;
+    Small * rf = m ? small_open(path) : NULL;
     char mg[4];
     int32_t h[3];
-    bool ok = rf && fread(mg, 4, 1, rf) == 1 && !memcmp(mg, "RIG1", 4) && fread(h, 12, 1, rf) == 1 && h[0] == (int32_t)sizeof(BSke) && fread(&m->s, sizeof(BSke), 1, rf) == 1;
+    bool ok = rf && small_read(mg, 4, 1, rf) == 1 && !memcmp(mg, "RIG1", 4) && small_read(h, 12, 1, rf) == 1 && h[0] == (int32_t)sizeof(BSke) && small_read(&m->s, sizeof(BSke), 1, rf) == 1;
     if (rf)
-        fclose(rf);
+        small_close(rf);
     if (ok)
         live_build(&m->s, NULL, false);
     ok = ok && clip_file(dir, key, &m->c, name != NULL);      // (a performance is a whole file)
@@ -5299,27 +5400,26 @@ struct DiscShow {
 static void track_thin(BKey ** kp, int * np, bool rot)
 {
     BKey * k = *kp;
-    const int n = *np, nc = rot ? 4 : 3;
+    const int n = *np;
     int nk = 1, p = 0;                  // (kept so far, at the front; the last of them, where it was)
     if (n < 3)
         return;
     for (int q = 1; q < n; q++) {
         bool skip = q + 1 < n && q - p < 40;
-        for (int m = p + 1; skip && m <= q; m++) {
-            const BKey * a = &k[p], * b = &k[q + 1], * x = &k[m];
-            const float t = (x->f - a->f) / fmaxf(1e-6f, b->f - a->f);
-            float ab = 0, vx = 0, d = 0, v[4];
-            for (int c = 0; c < nc; c++)
-                ab += a->v[c] * b->v[c];
-            for (int c = 0; c < nc; c++) {
-                v[c] = a->v[c] * (1 - t) + (rot && ab < 0 ? -t : t) * b->v[c];
-                vx += v[c] * x->v[c];
+        if (skip) {
+            const BKey * a = &k[p], * b = &k[q + 1];
+            const float wide = fmaxf(1e-6f, b->f - a->f), least = rot ? 0.0045f * 0.0045f : 0.002f * 0.002f;
+            const float ab = rot ? a->v[0] * b->v[0] + a->v[1] * b->v[1] + a->v[2] * b->v[2] + a->v[3] * b->v[3] : 0;
+            const float A[4] = {a->v[0], a->v[1], a->v[2], rot ? a->v[3] : 0}, B[4] = {b->v[0], b->v[1], b->v[2], rot ? b->v[3] : 0};
+            // (the last one passed first: it's the one this step is likeliest to fail)
+            for (int m = q; skip && m > p; m--) {
+                const BKey * x = &k[m];
+                const float t = (x->f - a->f) / wide, tb = rot && ab < 0 ? -t : t, ta = 1 - t;
+                const float v0 = A[0] * ta + tb * B[0], v1 = A[1] * ta + tb * B[1], v2 = A[2] * ta + tb * B[2], v3 = A[3] * ta + tb * B[3];
+                const float x3 = rot ? x->v[3] : 0, side = rot && v0 * x->v[0] + v1 * x->v[1] + v2 * x->v[2] + v3 * x3 < 0 ? -1 : 1;
+                const float e0 = v0 - side * x->v[0], e1 = v1 - side * x->v[1], e2 = v2 - side * x->v[2], e3 = v3 - side * x3;
+                skip = e0 * e0 + e1 * e1 + e2 * e2 + e3 * e3 < least;
             }
-            for (int c = 0; c < nc; c++) {
-                const float e = v[c] - (rot && vx < 0 ? -x->v[c] : x->v[c]);
-                d += e * e;
-            }
-            skip = d < (rot ? 0.0045f * 0.0045f : 0.002f * 0.002f);
         }
         if (!skip)
             k[nk++] = k[q], p = q;      // (never written past where it's read: nk <= q)
@@ -5348,12 +5448,12 @@ static uint32_t show_choose(const char * dir, int role, int female, const char *
 #ifdef __EMSCRIPTEN__
     plat_wait_asset(path);
 #endif
-    FILE * f = fopen(path, "r");
+    Small * f = small_open(path);
     if (!f)
         return 0;
     uint32_t best = 0;
     float least = 1e9f;
-    while (fgets(line, sizeof(line), f)) {
+    while (small_gets(line, sizeof(line), f)) {
         char nm[100];
         int r = 0, g = 0;
         unsigned k = 0;
@@ -5376,7 +5476,7 @@ static uint32_t show_choose(const char * dir, int role, int female, const char *
         if (cost < least)
             least = cost, best = k;
     }
-    fclose(f);
+    small_close(f);
     return best;
 }
 
@@ -5428,9 +5528,9 @@ static uint32_t show_choose_calm(const char * dir, int role, int female, uint32_
 #ifdef __EMSCRIPTEN__
     plat_wait_asset(path);
 #endif
-    FILE * f = fopen(path, "r");
+    Small * f = small_open(path);
     int best = n;
-    while (f && fgets(line, sizeof(line), f)) {
+    while (f && small_gets(line, sizeof(line), f)) {
         int r = 0, g = 0;
         unsigned k = 0;
         if (sscanf(line, "%*s %d %d %x", &r, &g, &k) != 3 || r != role || g != female || k == not_this)
@@ -5440,7 +5540,7 @@ static uint32_t show_choose_calm(const char * dir, int role, int female, uint32_
                 best = i;
     }
     if (f)
-        fclose(f);
+        small_close(f);
 #ifndef __vita__
     if (getenv("GHV_CALM") && role == atoi(getenv("GHV_CALM")))
         return (uint32_t)strtoul(strchr(getenv("GHV_CALM"), ' ') + 1, NULL, 16);        // tests: this one ("role key")
@@ -5463,16 +5563,16 @@ static DiscShow * show_open(const char * rocker, int role, const char * song, ui
     plat_wait_asset(path);
 #endif
     bool ok = false;
-    FILE * rf = fopen(path, "rb");
+    Small * rf = small_open(path);
     if (rf) {
         char mg[4];
         int32_t h[3];
-        ok = fread(mg, 4, 1, rf) == 1 && !memcmp(mg, "RIG1", 4) && fread(h, 12, 1, rf) == 1 && h[0] == (int32_t)sizeof(BSke) &&
-             fread(&w->s, sizeof(BSke), 1, rf) == 1 && fseek(rf, 48 + 8, SEEK_CUR) == 0;
+        ok = small_read(mg, 4, 1, rf) == 1 && !memcmp(mg, "RIG1", 4) && small_read(h, 12, 1, rf) == 1 && h[0] == (int32_t)sizeof(BSke) &&
+             small_read(&w->s, sizeof(BSke), 1, rf) == 1 && (rf->at += 48 + 8, true);
         female = ok && h[2] != 0;
-        if (ok && fread(w->soff, 12, 1, rf) != 1)
+        if (ok && small_read(w->soff, 12, 1, rf) != 1)
             memset(w->soff, 0, sizeof(w->soff));
-        fclose(rf);
+        small_close(rf);
     }
     w->role = role;
     const uint32_t key = !ok ? 0 : calm ? show_choose_calm(dir, role, female, not_this) : show_choose(dir, role, female, song, pick, bpm, heat, not_this);

@@ -4826,37 +4826,104 @@ static void download_screen(void)
 
 // songs the downloader has finished join the library while no song list or song is on screen (their indexes
 // mustn't move meanwhile)
-// the song list's little covers: a few kept by folder, the least lately drawn going first; one loaded a frame at most,
-// so scrolling never waits on a pile of JPEGs
-#define THUMBS 16
+// the song list's little covers: a few kept by folder, the least lately drawn going first. Read and unpacked on another core, one put up a frame at most, so
+// scrolling never waits on a pile of JPEGs; asked for a few rows ahead (thumb_soon), and let go of when they've gone by first
+#define THUMBS 20
 static struct {
     char folder[256];
     Tex * tex;              // NULL: the song has no cover (still remembered, so it isn't looked for again)
     double used;
 } thumbs[THUMBS];
 
-static Tex * thumb_get(const Song * s)
+static struct { char path[300]; double at; } thumb_asked[24];
+
+static void thumb_drop(int k)
 {
-    int free_at = 0;
-    for (int k = 0; k < THUMBS; k++) {
-        if (thumbs[k].folder[0] && !strcmp(thumbs[k].folder, s->folder)) {
-            thumbs[k].used = now_s;
-            return thumbs[k].tex;
-        }
-        if (thumbs[k].used < thumbs[free_at].used)
-            free_at = k;
+    if (thumbs[k].tex && art == thumbs[k].tex)      // (the big cover's the same picture)
+        art = NULL, art_for = -1;
+    tex_free(thumbs[k].tex);
+    memset(&thumbs[k], 0, sizeof(thumbs[k]));
+}
+
+// a cover's wanted, now or in a moment. False: it can't be had on another core
+static bool thumb_ask(const char * path)
+{
+    int at = -1, old = 0;
+    for (int i = 0; i < 24 && at < 0; i++) {
+        if (!strcmp(thumb_asked[i].path, path))
+            at = i;
+        else if (thumb_asked[i].at < thumb_asked[old].at)
+            old = i;
     }
-    if (thumb_loads >= 1)
-        return NULL;
-    thumb_loads++;
-    tex_free(thumbs[free_at].tex);
+    if (at < 0) {
+        // (the ones that went by: not read any more)
+        for (int i = 0; i < 24; i++)
+            if (thumb_asked[i].path[0] && now_s - thumb_asked[i].at > 0.3)
+                gfx_ahead_drop(thumb_asked[i].path), thumb_asked[i].path[0] = 0, thumb_asked[i].at = 0, old = i;
+        if (strlen(path) >= sizeof(thumb_asked[0].path) || !gfx_ahead(path, TEX_MIPMAP))
+            return false;
+        gfx_ahead_go();
+        if (thumb_asked[old].path[0])
+            gfx_ahead_drop(thumb_asked[old].path);
+        snprintf(thumb_asked[old].path, sizeof(thumb_asked[0].path), "%s", path);
+        at = old;
+    }
+    thumb_asked[at].at = now_s;
+    return true;
+}
+
+static int thumb_find(const Song * s)
+{
+    for (int k = 0; k < THUMBS; k++)
+        if (thumbs[k].folder[0] && !strcmp(thumbs[k].folder, s->folder))
+            return k;
+    return -1;
+}
+
+// now: whatever it takes (a screen that's about that song)
+static Tex * thumb_have(const Song * s, bool now)
+{
+    int k = thumb_find(s);
+    if (k >= 0) {
+        thumbs[k].used = now_s;
+        return thumbs[k].tex;
+    }
     char path[400];
     snprintf(path, sizeof(path), "%s/album.jpg", s->folder);
+    const bool other = thumb_ask(path);
+    int is = other ? gfx_ahead_look(path) : AHEAD_NONE;
+    if (!now && (thumb_loads >= 1 || is == AHEAD_WAIT))
+        return NULL;
     struct stat st;
-    thumbs[free_at].tex = stat(path, &st) == 0 ? tex_load(path, TEX_MIPMAP) : NULL;
-    snprintf(thumbs[free_at].folder, sizeof(thumbs[0].folder), "%s", s->folder);
-    thumbs[free_at].used = now_s;
-    return thumbs[free_at].tex;
+    for (int i = 0; i < THUMBS; i++)
+        k = k < 0 || thumbs[i].used < thumbs[k].used ? i : k;
+    thumb_drop(k);
+    if (is != AHEAD_MISSING && (is != AHEAD_NONE || stat(path, &st) == 0)) {
+        thumb_loads++;
+        thumbs[k].tex = tex_load(path, TEX_MIPMAP);
+    }
+    gfx_ahead_drop(path);
+    for (int i = 0; i < 24; i++)
+        if (!strcmp(thumb_asked[i].path, path))
+            thumb_asked[i].path[0] = 0, thumb_asked[i].at = 0;
+    snprintf(thumbs[k].folder, sizeof(thumbs[0].folder), "%s", s->folder);
+    thumbs[k].used = now_s;
+    return thumbs[k].tex;
+}
+
+static Tex * thumb_get(const Song * s)
+{
+    return thumb_have(s, false);
+}
+
+// one that'll be on the screen if the list goes on that way: begun, not waited for
+static void thumb_soon(const Song * s)
+{
+    char path[400];
+    if (!s || thumb_find(s) >= 0)
+        return;
+    snprintf(path, sizeof(path), "%s/album.jpg", s->folder);
+    thumb_ask(path);
 }
 
 // Songs with no cover get one from the chart site (dl_auto_cover), a song at a time on a background thread; each one
@@ -4872,7 +4939,39 @@ static int cover_worker(void * arg)
     (void)arg;
     char tried[600];
     snprintf(tried, sizeof(tried), "%scovers_tried.txt", plat_data_dir());
-    int found = 0;
+    // which of them have none, and haven't been asked for: a look at the card for each song of the library (six hundred, in the frame the title came up: a second
+    // and a half of it)
+    char * done = NULL;
+    FILE * tf = fopen(tried, "rb");
+    if (tf) {
+        fseek(tf, 0, SEEK_END);
+        const long sz = ftell(tf);
+        fseek(tf, 0, SEEK_SET);
+        done = sz >= 0 ? malloc((size_t)sz + 2) : NULL;
+        if (done) {
+            const size_t tn = fread(done + 1, 1, (size_t)sz, tf);
+            done[0] = '\n';
+            done[tn + 1] = 0;
+        }
+        fclose(tf);
+    }
+    int found = 0, want = 0;
+    for (int i = 0; i < cover_n; i++) {
+        shrink_wait();
+        char p[400], key[300];
+        struct stat st;
+        snprintf(p, sizeof(p), "%s/album.jpg", cover_list[i][0]);
+        snprintf(key, sizeof(key), "\n%s\n", cover_list[i][0]);
+        if ((done && strstr(done, key)) || stat(p, &st) == 0)
+            continue;
+        if (want != i)
+            memcpy(cover_list[want], cover_list[i], sizeof(*cover_list));
+        want++;
+        if (i % 16 == 15)
+            plat_sleep_us(4000);        // (the card's for whoever's waiting for it)
+    }
+    free(done);
+    cover_n = want;
     for (int i = 0; i < cover_n; i++) {
         shrink_wait();                  // (a song being played comes first)
         bool ok = dl_auto_cover(cover_list[i][0], cover_list[i][1], cover_list[i][2]);
@@ -4891,7 +4990,8 @@ static int cover_worker(void * arg)
         }
         plat_sleep_us(300000);          // (kind to the site)
     }
-    plat_log("covers: %d of %d coverless songs found one", found, cover_n);
+    if (cover_n)
+        plat_log("covers: %d of %d coverless songs found one", found, cover_n);
     free(cover_list);
     cover_list = NULL;
     cover_running = false;
@@ -4902,61 +5002,57 @@ static void covers_poll(void)
 {
     while (cover_lh != cover_lt) {
         for (int t = 0; t < THUMBS; t++)
-            if (!strcmp(thumbs[t].folder, cover_landed[cover_lh])) {
-                tex_free(thumbs[t].tex);
-                memset(&thumbs[t], 0, sizeof(thumbs[t]));
-            }
+            if (!strcmp(thumbs[t].folder, cover_landed[cover_lh]))
+                thumb_drop(t);
         art_for = -1;
         cover_lh = (cover_lh + 1) % 8;
     }
+#ifdef __EMSCRIPTEN__
+    return;                             // (no worker to look with there)
+#endif
     static double next;
+    static int looked;                  // (how many songs there were then)
+    if (next == 0)
+        next = now_s + 12;              // (the start has better things to ask the card for)
     if (cover_running || now_s < next || !songs_count() || dl_jobs_active())
         return;
     next = now_s + 300;                 // (songs added meanwhile: looked at again in five minutes)
-    char tried_path[600];
-    snprintf(tried_path, sizeof(tried_path), "%scovers_tried.txt", plat_data_dir());
-    // what's been tried
-    size_t tn = 0;
-    char * tried = NULL;
-    FILE * f = fopen(tried_path, "rb");
-    if (f) {
-        fseek(f, 0, SEEK_END);
-        long sz = ftell(f);
-        fseek(f, 0, SEEK_SET);
-        tried = sz >= 0 ? malloc((size_t)sz + 2) : NULL;
-        if (tried) {
-            tn = fread(tried + 1, 1, (size_t)sz, f);
-            tried[0] = '\n';
-            tried[tn + 1] = 0;
-        }
-        fclose(f);
-    }
     int n = songs_count();
+    if (n == looked)
+        return;
+    looked = n;
     cover_list = malloc((size_t)n * sizeof(*cover_list));
     cover_n = 0;
     for (int i = 0; cover_list && i < n; i++) {
         const Song * so = songs_get(i);
-        char p[400], key[300];
-        snprintf(p, sizeof(p), "%s/album.jpg", so->folder);
-        struct stat st;
-        if (stat(p, &st) == 0 || !so->artist[0] || !so->name[0])
-            continue;
-        snprintf(key, sizeof(key), "\n%s\n", so->folder);
-        if (tried && strstr(tried, key))
+        if (!so->artist[0] || !so->name[0])
             continue;
         snprintf(cover_list[cover_n][0], 256, "%s", so->folder);
         snprintf(cover_list[cover_n][1], 256, "%s", so->artist);
         snprintf(cover_list[cover_n][2], 256, "%s", so->name);
         cover_n++;
     }
-    free(tried);
     if (!cover_n) {
         free(cover_list);
         cover_list = NULL;
         return;
     }
     cover_running = true;
-    plat_thread("covers", cover_worker, NULL, PLAT_BACKGROUND);
+    if (!plat_thread("covers", cover_worker, NULL, PLAT_BACKGROUND)) {
+        free(cover_list);
+        cover_list = NULL;
+        cover_running = false;
+    }
+}
+
+// what a start leaves for later: the card's own housekeeping, once the title's been up a while and no song's playing
+static int chores(void * arg)
+{
+    (void)arg;
+    plat_sleep_us(15000000);
+    shrink_wait();
+    gfx_cache_trim();
+    return 0;
 }
 
 // chart updates under way: the new chart's id and the folder it takes the place of
@@ -5529,18 +5625,20 @@ static void open_select(const Song * s)
     go(S_SELECT);
 }
 
+// the chosen song's cover, big: the list's own of it (it was read and unpacked a second time)
 static void load_art(const Song * s)
 {
-    tex_free(art);
-    art = NULL;
-    char path[400];
-    snprintf(path, sizeof(path), "%s/album.jpg", s->folder);
-    FILE * f = fopen(path, "rb");
-    if (f) {
-        fclose(f);
-        art = tex_load(path, TEX_MIPMAP);
-    }
+    art = thumb_have(s, true);
     art_for = sel;
+}
+
+// (each frame it's on the screen: the list doesn't let it go)
+static void art_keep(void)
+{
+    const Song * s = art && art_for >= 0 ? songs_get(art_for) : NULL;
+    const int k = s ? thumb_find(s) : -1;
+    if (k >= 0)
+        thumbs[k].used = now_s;
 }
 
 static bool del_ask, list_menu;
@@ -6033,6 +6131,29 @@ static void song_card_wide(Song * s, float cx, float cy, float cw, float ch)
     }
 }
 
+// who stands on GET READY for role r: the player's own choice, else the first there is
+static const char * lobby_who(int r)
+{
+    static const char * const roles[4] = {"drummer", "vocalist", "guitarist", "bassist"};
+    if (cfg.band_pick[r][0])
+        return cfg.band_pick[r];
+    for (int i = 0; i < res.band_count; i++)
+        if (strncmp(res.band_names[i], roles[r], strlen(roles[r])) == 0)
+            return res.band_names[i];
+    return NULL;
+}
+
+// the rows just off the list's either end: their covers begun, for when it goes that way
+static void thumbs_near(int base, int rows, int n)
+{
+    for (int r = 1; r <= 4; r++) {
+        if (base + rows + r < n)
+            thumb_soon(songs_get(view[base + rows + r]));
+        if (base - r >= 0 && base - r < n)
+            thumb_soon(songs_get(view[base - r]));
+    }
+}
+
 static void song_list(void)
 {
     if (view_stale)
@@ -6160,9 +6281,14 @@ static void song_list(void)
         return;
     }
     // the cover once the choice settles, then the preview
-    if (s && art_for != sel && now_s - sel_t > 0.12) {
-        load_art(s);
+    // (resting on a song: whoever stands on GET READY read ahead, for when it's opened)
+    if (s && now_s - sel_t > 0.9 && screen_frames > 60) {
+        const int r = member_for(first_part(s));
+        game_rocker_ahead(r, lobby_who(r));
     }
+    // (its big cover as soon as the list has it: not waited for)
+    if (s && art_for != sel && now_s - sel_t > 0.12 && (thumb_get(s) || thumb_find(s) >= 0))
+        load_art(s);
     if (s && preview_for != sel && now_s - sel_t > 0.5) {
         stop_preview();
         const char * stems[MAX_STEMS];
@@ -6255,6 +6381,7 @@ static void song_list(void)
             if (x->fav)
                 gfx_sprite(atlas_get(res.hud, "hud_star_gold"), tx + ts - 12, ty + ts - 12, 14, 14, WHITE);
         }
+        thumbs_near(base, rows, n);
         gfx_clip_off();
         if (!n) {
             font_draw(res.ui, find_text[0] ? "NO SONG MATCHES THAT" : "NO SONGS HERE", (fx + colx) / 2, 240, 28, WHITE, ALIGN_CENTER);
@@ -6383,6 +6510,7 @@ static void song_list(void)
         if (x->fav)
             gfx_sprite(atlas_get(res.hud, "hud_star_gold"), 56, y + 34, 18, 18, WHITE);
     }
+    thumbs_near(base, rows, n);
     gfx_clip_off();
     if (!n) {
         font_draw_shadow(res.ui, find_text[0] ? "No song matches that" : "No songs here", 304, 240, 30,
@@ -6631,11 +6759,7 @@ static void draw_select(const Song * s, bool loading)
                 show_part = hp[lobby_idx];
         }
         int r = member_for(show_part);
-        const char * who = cfg.band_pick[r][0] ? cfg.band_pick[r] : NULL;
-        static const char * const roles[4] = {"drummer", "vocalist", "guitarist", "bassist"};
-        for (int i = 0; i < res.band_count && !who; i++)
-            if (strncmp(res.band_names[i], roles[r], strlen(roles[r])) == 0)
-                who = res.band_names[i];
+        const char * who = lobby_who(r);
         float ppm = (r == 0 ? 74 : 86) * (up ? fmaxf(0.7f, fminf(1.5f, (ppy - 150) / 180)) : 1);
         menu_rocker(r, who, band_look(r), ppx + pw / 2, ppy - 1.02f * ppm + 2, ppm, 0.35f, 0);
         if (up)
@@ -7336,6 +7460,8 @@ static bool lobby_band_arm(void)
     return true;
 }
 
+static double ready_since = -1;         // GET READY's been up since then (-1: it isn't)
+
 static void select_screen(void)
 {
     Song * s = songs_get(sel);
@@ -7345,6 +7471,8 @@ static void select_screen(void)
     }
     if (art_for != sel)
         load_art(s);            // straight here from the Daily Song or a setlist: the cover isn't loaded yet
+    if (ready_since >= 0 && now_s - ready_since > 0.5)
+        game_ready(s);          // (what this screen itself has from the card first)
     if (select_starting) {
         // the chart, the highway picture and the stems take the Vita a second or so: the screen says so meanwhile
         select_starting = false;
@@ -8060,9 +8188,11 @@ static void play_screen(void)
     if (mp_round && !mp_hold)
         mp_sync_trim();
     // in the song: the menus' rockers let go (they'd sit in memory beside the song's band; the next menu loads them again)
-    if (screen_frames == 1)
+    if (screen_frames == 1) {
         for (int r = 0; r < 4; r++)
             res_menu_band3d(r, NULL, 0);
+        game_band_fresh();              // (one of them may have stood in the menus till now)
+    }
     // the audio falling behind: full clocks
     static int underruns;
     int u = audio_underruns();
@@ -12174,6 +12304,11 @@ static void news_screen(void)
         go(S_TITLE);
 #endif
     static const char * const lines[] = {
+        "Everything loads faster, most of all off a Vita's memory card: the title's up in a third of the time and a song in half. Covers don't hold up the song list any more.",
+        "Every rocker was gone over move by move, picture by picture: hips, knees and heads stay where they belong, no neck turns too far, and no arm flips over for an instant.",
+        "Nobody stands frozen on the venue's big screen while the camera's on somebody else, or jumps into another move when it's back on them.",
+        "Nobody walks in front of a close-up any more, and singers who bow their head keep the mic at their mouth.",
+        "The people in the crowd right by the camera have whole faces, hands and clothes (on a PC). They used to be the rough figures of the back rows.",
         "The highway burns: new fire, sparks that bounce off the board, a current running down held notes, strings that ring, cups that jump as you hit. On a big screen the notes and cups are sharp.",
         "Everybody on stage has their own body and face at last: Lars as wide, Axel as strong and Riki as thin as World Tour made them. While they played they were all the same build.",
         "Many more close-ups of hands, when it matters: solos, runs, riffs, long notes, drum fills. And the room no longer swings round the guitar in them.",
@@ -12675,6 +12810,57 @@ static void scan_progress(int found, const char * converting)
     else
         snprintf(t, sizeof(t), "FINDING SONGS  %d", found);
     res_loading(1, t);
+}
+
+// The songs gone through while the pictures are unpacked and put up: on a thread of its own from the settings being read on, waited for where they're needed
+static struct {
+    volatile int state;                 // 0 not begun, 1 going, 2 done
+    volatile int found;
+    char name[120];                     // (what's being added, "" just looking)
+    pthread_mutex_t lock;
+} scan = {.lock = PTHREAD_MUTEX_INITIALIZER};
+
+static void scan_note(int found, const char * converting)
+{
+    pthread_mutex_lock(&scan.lock);
+    scan.found = found;
+    snprintf(scan.name, sizeof(scan.name), "%s", converting ? converting : "");
+    pthread_mutex_unlock(&scan.lock);
+}
+
+static int scan_thread(void * arg)
+{
+    (void)arg;
+    songs_scan(scan_note);
+    __atomic_store_n(&scan.state, 2, __ATOMIC_RELEASE);
+    return 0;
+}
+
+static void scan_begin(void)
+{
+#ifndef __EMSCRIPTEN__
+    scan.state = 1;
+    if (!plat_thread("songs", scan_thread, NULL, 2))
+        scan.state = 0;
+#endif
+}
+
+static void scan_wait(void)
+{
+    if (!scan.state)
+        songs_scan(scan_progress);
+    for (int k = 0; scan.state && __atomic_load_n(&scan.state, __ATOMIC_ACQUIRE) != 2; k++) {
+        plat_sleep_us(4000);
+        if (k % 25 != 24)               // (said ten times a second at most, and only when it takes that long)
+            continue;
+        char name[120];
+        pthread_mutex_lock(&scan.lock);
+        const int found = scan.found;
+        memcpy(name, scan.name, sizeof(name));
+        pthread_mutex_unlock(&scan.lock);
+        scan_progress(found, name[0] ? name : NULL);
+    }
+    scan.state = 0;
 }
 
 // ----------------------------------------------------------------------------------------------- playing together
@@ -14314,6 +14500,7 @@ int main(void)
     STEP("gfx_init");
     gfx_init();
     STEP("after gfx_init");
+    res_ahead();
     player_init();
     config_load();
     career_load();
@@ -14323,6 +14510,7 @@ int main(void)
     STEP("after audio_init");
     audio_set_volumes(cfg.music_vol / 10.0f, cfg.sfx_vol / 10.0f);
     disc_drop_unpacked();       // (the Vita: before the band list and the venues look in data/disc)
+    scan_begin();
     STEP("res_load");
     res_load();
     res_wt_fonts();
@@ -14337,8 +14525,9 @@ int main(void)
         window.__ghNeedAsset('data/songs/ignition/song.ogg');
     } });
 #endif
-    songs_scan(scan_progress);
+    scan_wait();
 #ifndef __EMSCRIPTEN__
+    plat_thread("chores", chores, NULL, PLAT_BACKGROUND);
     {
         // the player's own World Tour disc image left where a download goes: its venues and band converted for this
         // game, once a version of the importer (an update with a better one converts them again)
@@ -14473,8 +14662,18 @@ int main(void)
         last_buttons = pad.buttons;
         update_repeat();
         menu_touch();
-        if (screen != S_PLAY)
-            res_crisp(false);           // (the notes and cups made sharp for a big screen, put in as they're ready: not in the middle of a song)
+        res_band_lend(screen == S_SONGS || screen == S_SELECT);        // (nowhere a paused song can be behind)
+        if (screen != S_PLAY) {
+            // (put up as they're ready, and not in the middle of a song: the notes and cups made sharp for a big screen, a song's own pictures)
+            res_crisp(false);
+            res_later(false);
+            ready_since = screen != S_SELECT ? -1 : ready_since < 0 ? now_s : ready_since;
+            if (screen != S_SELECT)
+                game_ready(NULL);
+            if (screen != S_SELECT && screen != S_SONGS)
+                game_rocker_ahead(0, NULL);
+            art_keep();
+        }
         // (several on a phone held upright, on controllers: the whole picture - each side of it cut off, so was each side's player)
         plat_portrait_song((screen == S_PLAY || screen == S_PAUSE || screen == S_RESUME) && !(game_duo_on() && !game_touch_pads));
         plat_song_keys(screen == S_PLAY);

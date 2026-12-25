@@ -20,14 +20,14 @@ set_source_files_properties(src/ppmd7.c PROPERTIES COMPILE_FLAGS -fno-strict-ali
 set_source_files_properties(src/band3d.c src/crowd3d.c PROPERTIES COMPILE_OPTIONS "-O3;-ffast-math")   # the band's CPU skinning
 set(SRCS src/main.c src/player.c src/achieve.c src/game.c src/gfx.c src/font.c src/audio.c src/decoder.c src/resamp.c src/cues.c src/chart.c src/backing.c src/arcade.c src/songs.c src/career.c src/songconv.c
          src/res.c src/json.c src/net.c src/dl.c src/mega.c src/aes128.c src/moggdec.c src/rar.c src/ppmd7.c src/tour.c src/vocals.c src/rbcon.c src/shrink.c src/band3d.c src/replay.c src/voicefx.c src/aec.c
-         src/update.c src/update_apply.c src/p2p.c src/mp.c src/relay.c src/disc.c src/xma.c src/ownshots.c src/alive.c src/stagefx.c src/ambient.c src/crisp.c src/cards.c src/faces.c src/wtcam.c src/lightshow.c src/wtcrowd.c src/crowd3d.c src/bakefs.c)
+         src/update.c src/update_apply.c src/p2p.c src/mp.c src/relay.c src/disc.c src/xma.c src/ownshots.c src/alive.c src/stagefx.c src/ambient.c src/crisp.c src/made.c src/cards.c src/faces.c src/wtcam.c src/lightshow.c src/wtcrowd.c src/crowd3d.c src/bakefs.c)
 
 # the build's number is how many commits it has: a release is tagged with the same one (tools/release.py)
 execute_process(COMMAND git rev-list --count HEAD WORKING_DIRECTORY ${CMAKE_SOURCE_DIR} OUTPUT_VARIABLE GHV_COMMITS OUTPUT_STRIP_TRAILING_WHITESPACE)
 if (NOT GHV_BUILD)
     set(GHV_BUILD ${GHV_COMMITS})
 endif()
-set_source_files_properties(src/update.c src/main.c src/replay.c src/band3d.c src/game.c src/bakefs.c src/p2p.c PROPERTIES COMPILE_DEFINITIONS GHV_BUILD=${GHV_BUILD})
+set_source_files_properties(src/update.c src/main.c src/replay.c src/band3d.c src/game.c src/bakefs.c src/p2p.c src/songs.c src/made.c PROPERTIES COMPILE_DEFINITIONS GHV_BUILD=${GHV_BUILD})
 
 if (VITA)
     set(VITA_APP_NAME "Guitar Hero: Stage Dive")
@@ -45,7 +45,7 @@ if (VITA)
     target_include_directories(ghvita PRIVATE $ENV{VITASDK}/arm-vita-eabi/include/opus)
     if (GHV_VITATEST)       # the emulated Vita's own tests (test/vita_test.inc): a script of buttons, pictures of the screen
         set_property(SOURCE src/plat_vita.c src/band3d.c APPEND PROPERTY COMPILE_DEFINITIONS GHV_VITATEST)
-        set_target_properties(ghvita PROPERTIES LINK_FLAGS "-Wl,--section-start=.init_array=0x81800000 -Wl,--wrap=fopen -Wl,--wrap=__sfp -Wl,--wrap=sceClibMspaceCreate -Wl,--wrap=sceClibMspaceMalloc -Wl,--wrap=sceClibMspaceCalloc -Wl,--wrap=sceClibMspaceMemalign -Wl,--wrap=sceClibMspaceRealloc -Wl,--wrap=sceClibMspaceFree -Wl,--wrap=sceClibMspaceMallocStats -Wl,--wrap=sceClibMemcpy -Wl,--wrap=sceDmacMemcpy -Wl,--wrap=sceClibMemset -Wl,--wrap=glCompressedTexImage2D -Wl,--wrap=sceGxmTransferCopy")
+        set_target_properties(ghvita PROPERTIES LINK_FLAGS "-Wl,--section-start=.init_array=0x81800000 -Wl,--wrap=fopen -Wl,--wrap=__sfp -Wl,--wrap=sceClibMspaceCreate -Wl,--wrap=sceClibMspaceMalloc -Wl,--wrap=sceClibMspaceCalloc -Wl,--wrap=sceClibMspaceMemalign -Wl,--wrap=sceClibMspaceRealloc -Wl,--wrap=sceClibMspaceFree -Wl,--wrap=sceClibMspaceMallocStats -Wl,--wrap=sceClibMemcpy -Wl,--wrap=sceDmacMemcpy -Wl,--wrap=sceClibMemset -Wl,--wrap=glCompressedTexImage2D -Wl,--wrap=sceGxmTransferCopy -Wl,--wrap=sceIoOpen -Wl,--wrap=sceIoClose -Wl,--wrap=sceIoRead -Wl,--wrap=sceIoPread -Wl,--wrap=sceIoWrite -Wl,--wrap=sceIoGetstat -Wl,--wrap=sceIoDopen -Wl,--wrap=sceIoDread -Wl,--wrap=sceIoDclose -Wl,--wrap=sceIoRemove -Wl,--wrap=sceIoRename -Wl,--wrap=sceIoMkdir")
     endif()
     # curl on mbedTLS (vdpm's curl-mbedtls): the plain curl package is built on OpenSSL, and the builds made with it
     # (62 to 72) look not to reach GitHub from a Vita, where the mbedTLS ones always have

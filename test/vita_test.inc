@@ -5,6 +5,7 @@
 #include <stdlib.h>
 #include <psp2/kernel/clib.h>
 typedef struct { int frame; char what[12], arg[40]; } TestLine;
+static void card_end(void);          // (vita_card.inc)
 static TestLine tl[512];
 static int tl_n, tl_at, test_frame, test_audio_fail;
 static uint32_t test_held;
@@ -53,6 +54,7 @@ static void vtest_poll(Pad * pad)
             test_audio_fail = 1;
         else if (!strcmp(t->what, "quit")) {
             plat_log("test: the end at frame %d", test_frame);
+            card_end();
             log_write_out();
             sceKernelExitProcess(0);
         }

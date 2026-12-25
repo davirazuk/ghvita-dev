@@ -2,6 +2,34 @@
 
 Every change to the standalone game and to the port workspace is listed here, newest first.
 
+## 2026-12-25 — Everybody looked over, move by move; a start, menus and songs that don't wait for the card
+Eight whole songs, eight bands, every pose of every rocker written down and measured (before -> now): knees apart 28 times -> 0, hips off by 9 cm at worst -> 4, heads off their neck 12 times -> 0, heads turned
+further than a neck goes 8 -> 0, hands inside a body 13 -> 4, jumps from one picture to the next 69 -> 32.
+- **Half a turn.** `qfrom_dirs` turned an arm that had to come right round about the upright, whatever way it pointed: for one picture the hand was put upside down of where it goes, a metre off. About something
+  square to it now. It's what sets every arm and leg of the captures down.
+- **Whoever's left out of a shot goes on with what they do.** Somebody standing in a close shot's way isn't drawn in it; they weren't moved either, so they stood still on the venue's big screen for the length of
+  it, and at the next cut stood as they'd been left for two pictures and jumped ("animations freeze sometimes still", "just teleports to the next animation"). They're only not drawn now, and back in the picture
+  they're posed as they'd be by then before it's shown (`away`, `band3d_anew`).
+- **Nobody in front of a close-up**: who's in the way was told by where they have their marks and only as the shot began: a singer who'd walked off his mark was all there was to be seen of a guitarist's hand. By
+  where they and the lens are (`line_past`), and all through it (`line_blocked`: another way of filming it, or them left out).
+- Bones between two poses are made straight by as much as they need (`bone_turned`), legs put together again after it, their knees bent the way the pose has them; a neck has an end (`neck_most`); no leap off a
+  drum riser that isn't there; the mic's before the mouth of a face that's bowed; the inside of a mouth is dark; an upper lip goes up a little as they sing.
+- **Nobody stands on air**: seven of World Tour's moves step up on a floor monitor or jump down off a drum riser, 30 cm of it, for up to eight seconds. No stage here has one where they land: those are left out, of the
+  moves chosen for a song and of World Tour's own songs' (`disc_perf_held_high`: both feet up for 0.7 s, and standing).
+- **The crowd by the lens** (crowd3d.c, a PC's): the ten nearest are the rockers' whole bodies. They were the far ones, in a quarter of the triangles: mouths that didn't shut, throats with holes, skin through
+  their shirts. No frames lost by it (240 capped, about 350 not, as before).
+- **A slow card** (test/vita_card.inc: the emulated Vita with a card that costs what an SD2Vita's does; tools/vita_io.py reads what it was doing). With 601 songs: the title after 3.2 s instead of 11.1; a song
+  loaded in 3.1 instead of 6.6, 1.9 from GET READY; GET READY open in 0.40 instead of 0.65; the song list never waits for a cover (131 pictures of a scroll did); no hitch at a song's first picture (0.55 s). On a PC a
+  song in 0.5 s instead of 0.7. How:
+  - what a venue, a rocker or a song's moves read off the card is written down the first time and read ahead by a thread the next (`bakefs_ahead`), from GET READY on; plain files are opened without the C library's
+    second look for the folder, 32 KB at a time; small files are kept; folders' lists give sizes and dates without a look at each (folder.h);
+  - what's always the same is worked out once (src/made.c, tmp/made.bin: the skin clothes cover, how high a drummer holds his hands, leaps); smaller sizes of pictures are made on another core;
+  - songs are looked for while the title's up; covers and the housekeeping (old pictures, missing covers, sizes) wait their turn on other cores; folders that aren't songs are remembered;
+  - a song's stems are opened by their two ends and read as they're needed; the menus' rocker and the stage's are one.
+  Nothing looks any different: the skin of 98 rockers, the lamps of 21 venues and their shots compared, bit for bit.
+- Tests: GHV_POSEDUMP_AT="from to", GHV_NOAHEAD, GHV_NOREADAHEAD, GHV_AHEADLOG, GHV_NOMADE, GHV_STEPS, GHV_LEAPLOG; in the Vita's test build GHV_SLOWCARD, GHV_IOLOG. Two runs of a test are the same now (the clock, and
+  moves chosen by a song's folder's name, not where it is).
+
 ## 2026-12-25 — The highway's effects
 - **What a note does** is made over (src/hitfx.inc), on a sheet of its own drawn by `tools/hwfx.py` (nobody else's art; half the size for a hand-held, a phone, a browser). A hit: a lick of fire out of the cup, two
   films of sixteen pictures by turns and mirrored, each two pictures mixed so it's as smooth as the screen; a glint; a thin edge of light going out over the board; light thrown on the board; sparks in streaks that

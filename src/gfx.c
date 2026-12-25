@@ -260,16 +260,31 @@ static uint8_t * half_size(const uint8_t * src, int w, int h)
     uint8_t * dst = malloc((size_t)w2 * h2 * 4);
     if (!dst)
         return NULL;                    // (whoever asked stops at the level before)
+    // (its divisions as multiplications: the Vita's processor has no divide, and three a pixel were most of this. 2^32 / a and one more: exact for all that's divided here, under
+    // 2^18 by at most 1020)
+    static uint32_t inv[1021];
+    static int inv_ok;
+    if (!__atomic_load_n(&inv_ok, __ATOMIC_ACQUIRE)) {
+        for (uint32_t a = 2; a <= 1020; a++)
+            inv[a] = (uint32_t)(0x100000000ull / a) + 1;
+        __atomic_store_n(&inv_ok, 1, __ATOMIC_RELEASE);
+    }
     for (int y = 0; y < h2; y++) {
-        const uint8_t * r0 = src + (size_t)y * 2 * w * 4, * r1 = r0 + (size_t)w * 4;
+        const uint8_t * p = src + (size_t)y * 2 * w * 4, * q = p + (size_t)w * 4;
         uint8_t * d = dst + (size_t)y * w2 * 4;
-        for (int x = 0; x < w2; x++, d += 4) {
-            const uint8_t * p[4] = {r0 + x * 8, r0 + x * 8 + 4, r1 + x * 8, r1 + x * 8 + 4};
-            unsigned a = p[0][3] + p[1][3] + p[2][3] + p[3][3];
-            for (int c = 0; c < 3; c++)
-                d[c] = a ? (p[0][c] * p[0][3] + p[1][c] * p[1][3] + p[2][c] * p[2][3] + p[3][c] * p[3][3] + a / 2) / a
-                         : (unsigned)(p[0][c] + p[1][c] + p[2][c] + p[3][c] + 2) / 4;
-            d[3] = (a + 2) / 4;
+        for (int x = 0; x < w2; x++, d += 4, p += 8, q += 8) {
+            const unsigned a0 = p[3], a1 = p[7], a2 = q[3], a3 = q[7], a = a0 + a1 + a2 + a3;
+            if (a == 1020 || a == 0)            // (solid, or clear all four: as they are)
+                for (int c = 0; c < 3; c++)
+                    d[c] = (uint8_t)((p[c] + p[4 + c] + q[c] + q[4 + c] + 2u) / 4);
+            else {
+                const uint32_t k = inv[a];
+                for (int c = 0; c < 3; c++) {
+                    const uint32_t s = p[c] * a0 + p[4 + c] * a1 + q[c] * a2 + q[4 + c] * a3 + a / 2;
+                    d[c] = (uint8_t)(a > 1 ? (uint32_t)((uint64_t)s * k >> 32) : s);
+                }
+            }
+            d[3] = (uint8_t)((a + 2) / 4);
         }
     }
     return dst;
@@ -290,22 +305,31 @@ static void keep_coverage(uint8_t * px, int w, int h, float want)
 {
     const int ref = 115;                // the band's alpha test (0.45)
     int n = w * h;
-    if (want <= 0 || want >= 1)
+    if (want <= 0 || want >= 1 || n < 1)
         return;
+    // (how many of each alpha there are: gone through once, not once a try)
+    int many[256] = {0};
+    for (int i = 0; i < n; i++)
+        many[px[i * 4 + 3]]++;
     float lo = 1, hi = 4;
-    if (coverage(px, n, 1, ref) >= want)
-        return;
-    for (int it = 0; it < 10; it++) {
-        float mid = (lo + hi) / 2;
-        if (coverage(px, n, mid, ref) < want)
-            lo = mid;
-        else
-            hi = mid;
+    for (int it = -1; it < 10; it++) {
+        const float mid = it < 0 ? 1 : (lo + hi) / 2;
+        int kept = 0;
+        for (int v = 0; v < 256; v++)
+            kept += v * mid > ref ? many[v] : 0;
+        const bool enough = (float)kept / n >= want;
+        if (it < 0 && enough)
+            return;
+        if (it >= 0)
+            *(enough ? &hi : &lo) = mid;
     }
-    for (int i = 0; i < n; i++) {
-        int a = (int)(px[i * 4 + 3] * hi + 0.5f);
-        px[i * 4 + 3] = (uint8_t)(a > 255 ? 255 : a);
+    uint8_t to[256];
+    for (int v = 0; v < 256; v++) {
+        const int a = (int)(v * hi + 0.5f);
+        to[v] = (uint8_t)(a > 255 ? 255 : a);
     }
+    for (int i = 0; i < n; i++)
+        px[i * 4 + 3] = to[px[i * 4 + 3]];
 }
 
 #if defined(GHV_ES) || defined(__EMSCRIPTEN__)
@@ -351,6 +375,68 @@ static void put_level(int level, int w, int h, const uint8_t * px)
     free(q);
 }
 #endif
+
+// A picture's smaller sizes made ahead of its upload (on another core: no graphics call here): how many
+static int mip_make(const uint8_t * px, int w, int h, uint8_t * lv[14])
+{
+    float cover = 0;
+    {
+        int n = w * h, part = 0;
+        for (int i = 0; i < n; i++)
+            part += px[i * 4 + 3] > 8 && px[i * 4 + 3] < 247;
+        if (part > n / 200)
+            cover = coverage(px, n, 1, 115);
+    }
+    int n = 0;
+    for (const uint8_t * cur = px; n < 14; cur = lv[n++]) {
+#if defined(GHV_ES) || defined(__EMSCRIPTEN__)
+        if (w <= 1 && h <= 1)
+            break;
+        if (w > 1 && h > 1)
+            lv[n] = half_size(cur, w, h);
+        else {
+            const int nw = w > 1 ? w / 2 : 1, nh = h > 1 ? h / 2 : 1;
+            lv[n] = malloc((size_t)nw * nh * 4);
+            for (int i = 0; lv[n] && i < nw * nh; i++)
+                memcpy(lv[n] + i * 4, cur + (size_t)i * 2 * 4, 4);
+        }
+#else
+        if (w <= 1 || h <= 1)
+            break;
+        lv[n] = half_size(cur, w, h);
+#endif
+        if (!lv[n])
+            break;
+        w = w > 1 ? w / 2 : 1, h = h > 1 ? h / 2 : 1;
+        keep_coverage(lv[n], w, h, cover);
+    }
+    return n;
+}
+
+static void mip_put(uint8_t * const * lv, int n, int w, int h)
+{
+#ifdef __vita__
+    glGenerateMipmap(GL_TEXTURE_2D);
+    sceGxmTransferFinish();
+#endif
+    for (int i = 0; i < n; i++) {
+        w = w > 1 ? w / 2 : 1, h = h > 1 ? h / 2 : 1;
+#if defined(GHV_ES) || defined(__EMSCRIPTEN__)
+        put_level(i + 1, w, h, lv[i]);
+#elif defined(__vita__)
+        glTexSubImage2D(GL_TEXTURE_2D, i + 1, 0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, lv[i]);
+#else
+        glTexImage2D(GL_TEXTURE_2D, i + 1, GL_RGBA, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, lv[i]);
+#endif
+    }
+#if !defined(__vita__) && !defined(GHV_ES) && !defined(__EMSCRIPTEN__)
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, n);
+#endif
+}
+
+// (the picture tex_rgba's given has its smaller sizes made already)
+static uint8_t * const * mip_ready;
+static int mip_ready_n;
 
 // every level down to where a side is 1 pixel, as vitaGL lays its chains out
 static void upload_mipmaps(const uint8_t * px, int w, int h)
@@ -553,7 +639,9 @@ rgba:
 #else
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, px);
 #endif
-    if (mip)
+    if (mip && mip_ready_n)
+        mip_put(mip_ready, mip_ready_n, w, h);
+    else if (mip)
         upload_mipmaps(px, w, h);
     t->bytes = (long long)w * h * 4 * (mip ? 4 : 3) / 3;
 #if defined(GHV_ES) || defined(__EMSCRIPTEN__)
@@ -933,6 +1021,172 @@ uint8_t * gfx_load_pixels(const char * path, int * w, int * h)
     return px;
 }
 
+// ---- pictures read ahead ----
+// The start's pictures, and a song's: read, unpacked and their smaller sizes made on another core, in the order they'll be asked for, while this one hands the one
+// before to the graphics chip. One after another on one core, a Vita sat still for the card, then the card for the Vita
+typedef struct {
+    char path[300];
+    int flags, w, h, n;
+    uint8_t * px, * lv[14];
+    unsigned turn;              // (which was asked for first)
+    int state;                  // 0 free, 1 to be done, 2 being done, 3 there to take, 4 being done and nobody wants it any more
+} Ahead;
+static Ahead ahead[32];
+static pthread_mutex_t ahead_lock = PTHREAD_MUTEX_INITIALIZER;
+static unsigned ahead_turn;
+static int ahead_kb;                    // (how much of it's waiting)
+static bool ahead_on;
+enum { AHEAD_N = sizeof(ahead) / sizeof(ahead[0]), AHEAD_MOST_KB = 44 << 10 };
+
+static void ahead_free(Ahead * a)
+{
+    if (a->px)
+        ahead_kb -= a->w * a->h / 192;
+    free(a->px);
+    for (int i = 0; i < a->n; i++)
+        free(a->lv[i]);
+    a->px = NULL, a->n = 0, a->state = 0;
+}
+
+static int ahead_worker(void * arg)
+{
+    (void)arg;
+    pthread_mutex_lock(&ahead_lock);
+    for (;;) {
+        Ahead * a = NULL;
+        for (int i = 0; i < AHEAD_N; i++)
+            if (ahead[i].state == 1 && (!a || (int)(ahead[i].turn - a->turn) < 0))
+                a = &ahead[i];
+        if (!a)
+            break;
+        if (ahead_kb > AHEAD_MOST_KB) {
+            pthread_mutex_unlock(&ahead_lock);
+            plat_sleep_us(3000);
+            pthread_mutex_lock(&ahead_lock);
+            continue;
+        }
+        a->state = 2;
+        pthread_mutex_unlock(&ahead_lock);
+        int w = 0, h = 0, n = 0;
+        uint8_t * px = gfx_load_pixels(a->path, &w, &h);
+        if (px && (a->flags & TEX_MIPMAP) && !(w & (w - 1)) && !(h & (h - 1)))
+            n = mip_make(px, w, h, a->lv);
+        pthread_mutex_lock(&ahead_lock);
+        a->px = px, a->w = w, a->h = h, a->n = n;
+        ahead_kb += px ? w * h / 192 : 0;
+        if (a->state == 4)
+            ahead_free(a);
+        else
+            a->state = 3;
+    }
+    ahead_on = false;
+    pthread_mutex_unlock(&ahead_lock);
+    return 0;
+}
+
+// asked for by path and by how they'll be loaded, in the order they'll be. False: there's no other core to do it, or no room now (it's to be loaded when it's wanted, then)
+bool gfx_ahead(const char * path, int flags)
+{
+#ifdef __EMSCRIPTEN__
+    (void)path, (void)flags;
+    return false;
+#else
+    pthread_mutex_lock(&ahead_lock);
+    Ahead * a = NULL;
+    bool ok = false;
+    for (int i = 0; i < AHEAD_N && !ok; i++) {
+        ok = ahead[i].state && !strcmp(ahead[i].path, path) && ahead[i].state != 4;
+        if (!ahead[i].state && !a)
+            a = &ahead[i];
+    }
+    if (!ok && a && strlen(path) < sizeof(a->path) && !getenv("GHV_NOAHEAD"))
+        strcpy(a->path, path), a->flags = flags, a->turn = ++ahead_turn, a->state = 1, ok = true;
+    pthread_mutex_unlock(&ahead_lock);
+    return ok;
+#endif
+}
+
+void gfx_ahead_go(void)
+{
+    pthread_mutex_lock(&ahead_lock);
+    bool go = false;
+    for (int i = 0; i < AHEAD_N && !ahead_on; i++)
+        go |= ahead[i].state == 1;
+    ahead_on |= go;
+    pthread_mutex_unlock(&ahead_lock);
+    if (go && !plat_thread("pictures", ahead_worker, NULL, 1)) {
+        pthread_mutex_lock(&ahead_lock);
+        for (int i = 0; i < AHEAD_N; i++)
+            if (ahead[i].state == 1)
+                ahead[i].state = 0;     // (each when it's asked for, then)
+        ahead_on = false;
+        pthread_mutex_unlock(&ahead_lock);
+    }
+}
+
+// (a song's loaded: whatever of these it didn't ask for goes)
+void gfx_ahead_drop(const char * path)
+{
+    pthread_mutex_lock(&ahead_lock);
+    for (int i = 0; i < AHEAD_N; i++)
+        if (ahead[i].state && !strcmp(ahead[i].path, path)) {
+            if (ahead[i].state == 2)
+                ahead[i].state = 4;
+            else if (ahead[i].state != 4)
+                ahead_free(&ahead[i]);
+        }
+    pthread_mutex_unlock(&ahead_lock);
+}
+
+int gfx_ahead_look(const char * path)
+{
+    int is = AHEAD_NONE;
+    pthread_mutex_lock(&ahead_lock);
+    for (int i = 0; i < AHEAD_N; i++)
+        if (ahead[i].state && ahead[i].state != 4 && !strcmp(ahead[i].path, path))
+            is = ahead[i].state < 3 ? AHEAD_WAIT : ahead[i].px ? AHEAD_THERE : AHEAD_MISSING;
+    pthread_mutex_unlock(&ahead_lock);
+    return is;
+}
+
+// what's been read of it (out's, to be freed with ahead_done), false: it's done here
+static bool ahead_take(const char * path, Ahead * out)
+{
+    bool got = false;
+    pthread_mutex_lock(&ahead_lock);
+    for (int i = 0; i < AHEAD_N; i++) {
+        Ahead * a = &ahead[i];
+        if (!a->state || a->state == 4 || strcmp(a->path, path))
+            continue;
+        if (a->state == 1) {            // (not begun)
+            a->state = 0;
+            break;
+        }
+        while (a->state == 2) {
+            pthread_mutex_unlock(&ahead_lock);
+            plat_sleep_us(300);
+            pthread_mutex_lock(&ahead_lock);
+        }
+        got = a->state == 3 && a->px;
+        if (got) {
+            *out = *a;
+            ahead_kb -= a->w * a->h / 192;
+            a->px = NULL, a->n = 0;
+        }
+        a->state = 0;
+        break;
+    }
+    pthread_mutex_unlock(&ahead_lock);
+    return got;
+}
+
+static void ahead_done(Ahead * a)
+{
+    free(a->px);
+    for (int i = 0; i < a->n; i++)
+        free(a->lv[i]);
+}
+
 // what's skin (and wood): a hue from rose round to orange-yellow and not a vivid colour (as turn_hue leaves alone)
 static bool skin_like(const uint8_t * p)
 {
@@ -1069,9 +1323,9 @@ void gfx_tidy(void)
 #define STB_DXT_STATIC
 #include "ext/stb_dxt.h"
 #include <zlib.h>
-#include <dirent.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#include "folder.h"
 #ifndef GL_COMPRESSED_RGB_S3TC_DXT1_EXT
 #define GL_COMPRESSED_RGB_S3TC_DXT1_EXT 0x83F0
 #define GL_COMPRESSED_RGBA_S3TC_DXT5_EXT 0x83F3
@@ -1100,50 +1354,39 @@ static void texcache_dir(char * out, size_t size)
     snprintf(out, size, "%stmp/texcache2/", plat_data_dir());
 }
 
-// once a run: the folder made, and trimmed to 120 MB when it's past 160 (oldest first)
-static void texcache_prune(void)
+// The folder's housekeeping, once a run and when nothing's waiting for the card (main.c's chores): trimmed to 120 MB when it's past 160, oldest first. It was
+// done at the first picture asked for: a look at each of a thousand files, three and a half seconds of a Vita's start before the title came up
+void gfx_cache_trim(void)
 {
-    static bool done;
-    if (done)
-        return;
-    done = true;
     char dir[480], p[600];
-    snprintf(dir, sizeof(dir), "%stmp/", plat_data_dir());
-    mkdir(dir, 0777);
-    {
-        // the cache before 2026-12-04's fixes (written while the Vita's graphics memory leaked, and before the colours
-        // a rocker's parts take went into it): emptied once, everything made again
-        snprintf(p, sizeof(p), "%stmp/texcache/", plat_data_dir());
-        DIR * od = opendir(p);
-        struct dirent * oe;
-        while (od && (oe = readdir(od))) {
-            char f[700];
-            if (oe->d_name[0] == '.')
-                continue;
-            snprintf(f, sizeof(f), "%s%s", p, oe->d_name);
-            remove(f);
-        }
-        if (od) {
-            closedir(od);
-            rmdir(p);
-        }
+    // the cache before 2026-12-04's fixes (written while the Vita's graphics memory leaked, and before the colours
+    // a rocker's parts take went into it): emptied once, everything made again
+    snprintf(p, sizeof(p), "%stmp/texcache/", plat_data_dir());
+    DIR * od = opendir(p);
+    struct dirent * oe;
+    while (od && (oe = readdir(od))) {
+        char f[900];
+        if (oe->d_name[0] == '.')
+            continue;
+        snprintf(f, sizeof(f), "%s%s", p, oe->d_name);
+        remove(f);
+    }
+    if (od) {
+        closedir(od);
+        rmdir(p);
     }
     texcache_dir(dir, sizeof(dir));
-    mkdir(dir, 0777);
     DIR * d = opendir(dir);
     if (!d)
         return;
-    typedef struct { char name[64]; long size; long long t; } Ent;
+    typedef struct { char name[64]; long long size, t; } Ent;
     Ent * e = NULL;
     int n = 0, cap = 0;
     long long total = 0;
     struct dirent * de;
     while ((de = readdir(d))) {
-        if (!strstr(de->d_name, ".gtc") || strlen(de->d_name) >= 64)
-            continue;
-        snprintf(p, sizeof(p), "%s%s", dir, de->d_name);
-        struct stat st;
-        if (stat(p, &st) != 0)
+        FolderEntry fe;
+        if (!strstr(de->d_name, ".gtc") || strlen(de->d_name) >= 64 || !folder_entry(dir, de, &fe))
             continue;
         if (n == cap) {
             cap = cap ? cap * 2 : 256;
@@ -1153,9 +1396,8 @@ static void texcache_prune(void)
             e = ne;
         }
         snprintf(e[n].name, sizeof(e[n].name), "%s", de->d_name);
-        e[n].size = (long)st.st_size;
-        e[n].t = (long long)st.st_mtime;
-        total += st.st_size;
+        e[n].size = fe.size, e[n].t = fe.when;
+        total += fe.size;
         n++;
     }
     closedir(d);
@@ -1174,6 +1416,16 @@ static void texcache_prune(void)
         }
     }
     free(e);
+}
+
+// (made when there's something to put in it)
+static void texcache_folder(void)
+{
+    char dir[480];
+    snprintf(dir, sizeof(dir), "%stmp/", plat_data_dir());
+    mkdir(dir, 0777);
+    texcache_dir(dir, sizeof(dir));
+    mkdir(dir, 0777);
 }
 
 // a level's blocks, row by row (edges repeated where a side isn't a multiple of 4)
@@ -1441,6 +1693,8 @@ static Tex * texcache_make(const char * name, const uint8_t * px, int w, int h, 
         char tmp[640];
         snprintf(tmp, sizeof(tmp), "%s.part", name);
         FILE * f = fopen(tmp, "wb");
+        if (!f)
+            texcache_folder(), f = fopen(tmp, "wb");
         if (f) {
             uint8_t hd[16] = {'G', 'T', 'C', '1', (uint8_t)w, (uint8_t)(w >> 8), (uint8_t)h, (uint8_t)(h >> 8),
                               (uint8_t)alpha, (uint8_t)levels, (uint8_t)(mask ? mw : 0), (uint8_t)((mask ? mw : 0) >> 8),
@@ -1467,7 +1721,6 @@ static Tex * texcache_load(const uint8_t * data, size_t len, int flags, bool col
 {
     if (!texcache_on() || !(flags & TEX_COMPRESS))
         return NULL;
-    texcache_prune();
     char name[600];
     texcache_name(name, sizeof(name), (uint32_t)crc32(0L, data, (uInt)len), len, flags);
     Tex * t = texcache_read(name, flags);
@@ -1538,6 +1791,10 @@ static uint8_t * read_file_all(const char * path, size_t * len)
 }
 #endif
 
+#ifndef TEXCACHE
+void gfx_cache_trim(void) { }          // (none kept)
+#endif
+
 static Tex * tex_load_inner(const char * path, int flags);
 #ifndef __vita__
 #include <time.h>
@@ -1577,7 +1834,6 @@ static Tex * tex_load_inner(const char * path, int flags)
         uint32_t size, crc;
         if (bakefs_id(path, &size, &crc)) {
             char name[600];
-            texcache_prune();
             texcache_name(name, sizeof(name), crc, size, flags);
             Tex * t = texcache_read(name, flags);
             if (t)
@@ -1596,6 +1852,15 @@ static Tex * tex_load_inner(const char * path, int flags)
 #endif
     bool change = load_hue || hair_dye || inst_hue || cover_mask || mend_mean;
     tex_from = path;
+    Ahead a;
+    if (!change && !load_lift && ahead_take(path, &a)) {
+        alpha_mask_take(a.px, a.w, a.h);
+        mip_ready = a.lv, mip_ready_n = a.n;
+        Tex * t = tex_rgba(a.px, a.w, a.h, flags);
+        mip_ready = NULL, mip_ready_n = 0;
+        ahead_done(&a);
+        return t;
+    }
     uint8_t * px = change ? NULL : load_raw(path, &w, &h);
     if (px) {
         alpha_mask_take(px, w, h);
@@ -1656,7 +1921,6 @@ Tex * tex_cached(uint32_t crc, int size, int flags)
 #ifdef TEXCACHE
     if (texcache_on() && (flags & TEX_COMPRESS)) {
         char name[600];
-        texcache_prune();
         texcache_name(name, sizeof(name), crc, (size_t)size, flags);
         return texcache_read(name, flags);
     }
@@ -1701,32 +1965,59 @@ Tex * tex_load_mem(const uint8_t * data, int size, int flags)
 // World Tour's fire is one still sheet - its colour by height, the tongues' shape in its alpha - and its shader's noise climbing through it.
 // Without the noise the lower half of every flame is a flat glow, and the castle's bonfire, sheets of it one behind another, a yellow wall. The
 // sheet with such a noise in it here, `pages` of them one under the other: each a step further up, the last leading back to the first
-static float flame_noise(float x, float y, int px, int py, uint32_t seed)      // (repeats every px across, py down)
+// (its values at the crossings made once: four numbers scrambled, with six divisions, for every dot of it were half a second of a Vita's loading of the castle)
+typedef struct {
+    int px, py;                         // it repeats every px across, py down
+    float * at;
+} Noise;
+
+static bool noise_make(Noise * n, int px, int py, uint32_t seed)
 {
-    const int xi = (int)floorf(x), yi = (int)floorf(y);
-    float fx = x - (float)xi, fy = y - (float)yi, c[4];
+    n->px = px, n->py = py;
+    n->at = malloc((size_t)px * (size_t)py * sizeof(float));
+    for (int b = 0; n->at && b < py; b++)
+        for (int a = 0; a < px; a++) {
+            uint32_t h = ((uint32_t)a * 374761393u + (uint32_t)b * 668265263u) ^ seed * 2246822519u;
+            h = (h ^ h >> 13) * 1274126177u;
+            n->at[b * px + a] = (float)((h ^ h >> 16) & 0xffff) / 65535.0f;
+        }
+    return n->at != NULL;
+}
+
+static float flame_noise(const Noise * n, float x, float y)
+{
+    int xi = (int)floorf(x), yi = (int)floorf(y);
+    float fx = x - (float)xi, fy = y - (float)yi;
     fx = fx * fx * (3 - 2 * fx), fy = fy * fy * (3 - 2 * fy);
-    for (int k = 0; k < 4; k++) {
-        const uint32_t a = (uint32_t)(((xi + (k & 1)) % px + px) % px), b = (uint32_t)(((yi + (k >> 1)) % py + py) % py);
-        uint32_t h = (a * 374761393u + b * 668265263u) ^ seed * 2246822519u;
-        h = (h ^ h >> 13) * 1274126177u;
-        c[k] = (float)((h ^ h >> 16) & 0xffff) / 65535.0f;
-    }
-    return (c[0] * (1 - fx) + c[1] * fx) * (1 - fy) + (c[2] * (1 - fx) + c[3] * fx) * fy;
+    while (xi < 0)
+        xi += n->px;
+    while (xi >= n->px)
+        xi -= n->px;
+    while (yi < 0)
+        yi += n->py;
+    while (yi >= n->py)
+        yi -= n->py;
+    const int x1 = xi + 1 < n->px ? xi + 1 : 0;
+    const float * r0 = n->at + yi * n->px, * r1 = n->at + (yi + 1 < n->py ? yi + 1 : 0) * n->px;
+    return (r0[xi] * (1 - fx) + r0[x1] * fx) * (1 - fy) + (r1[xi] * (1 - fx) + r1[x1] * fx) * fy;
 }
 
 static uint8_t * flame_pages(const uint8_t * px, int w, int h, int n, int pages)
 {
-    uint8_t * out = malloc((size_t)n * (size_t)n * (size_t)pages * 4);
+    Noise lx = {0}, ly = {0}, no[3] = {{0}};
+    bool ok = noise_make(&lx, 5, 3, 1) && noise_make(&ly, 5, 3, 2);
+    for (int o = 0; o < 3; o++)
+        ok = ok && noise_make(&no[o], 6 << o, 2 << o, 5 + (uint32_t)o);
+    uint8_t * out = ok ? malloc((size_t)n * (size_t)n * (size_t)pages * 4) : NULL;
     for (int f = 0; out && f < pages; f++)
         for (int y = 0; y < n; y++)
             for (int x = 0; x < n; x++) {
                 const float u = ((float)x + 0.5f) / (float)n, v = ((float)y + 0.5f) / (float)n, up = (float)f / (float)pages;
-                const float wx = flame_noise(u * 5, v * 3 + up * 3, 5, 3, 1) - 0.5f, wy = flame_noise(u * 5, v * 3 + up * 3, 5, 3, 2) - 0.5f;
+                const float wx = flame_noise(&lx, u * 5, v * 3 + up * 3) - 0.5f, wy = flame_noise(&ly, u * 5, v * 3 + up * 3) - 0.5f;
                 float heat = 0, amp = 0.55f;
                 for (int o = 0; o < 3; o++, amp *= 0.5f) {
                     const int fr = 1 << o;
-                    heat += amp * (1 - fabsf(2 * flame_noise((u * 6 + wx * 1.1f) * (float)fr, (v * 2 + up * 2 + wy * 0.5f) * (float)fr, 6 * fr, 2 * fr, 5 + (uint32_t)o) - 1));
+                    heat += amp * (1 - fabsf(2 * flame_noise(&no[o], (u * 6 + wx * 1.1f) * (float)fr, (v * 2 + up * 2 + wy * 0.5f) * (float)fr) - 1));
                 }
                 // its shape, licked about; its colour a hotter or a cooler height's
                 const float su = u + wx * 0.12f, sv = v + wy * 0.10f - 0.02f;
@@ -1741,6 +2032,7 @@ static uint8_t * flame_pages(const uint8_t * px, int w, int h, int n, int pages)
                     q[i] = (uint8_t)(m ? c[i] * 255 / m : 0);
                 q[3] = (uint8_t)(al * (float)m / 255 * 0.92f);
             }
+    free(lx.at), free(ly.at), free(no[0].at), free(no[1].at), free(no[2].at);
     return out;
 }
 
@@ -1772,22 +2064,27 @@ static void wear(uint8_t * px, int w, int h)
 #endif
     // (where this picture's joints are, across and down; and each slab's own tone)
     static const float jx[2] = {0.258f, 0.752f}, jy[2] = {0.277f, 0.795f}, slab[2][2] = {{0.86f, 1.0f}, {0.96f, 0.80f}};
-    for (int y0 = 0; y0 < h; y0 += STEP)
+    Noise oct[OCT], pool, s90, s7;
+    memset(oct, 0, sizeof(oct)), memset(&pool, 0, sizeof(pool)), memset(&s90, 0, sizeof(s90)), memset(&s7, 0, sizeof(s7));
+    bool ok = noise_make(&pool, 3, 3, 71) && noise_make(&s90, 90, 6, 81) && noise_make(&s7, 7, 80, 83);
+    for (int o = 0; o < OCT; o++)
+        ok = ok && noise_make(&oct[o], 4 << o, 4 << o, 61 + (uint32_t)o);
+    for (int y0 = 0; ok && y0 < h; y0 += STEP)
         for (int x0 = 0; x0 < w; x0 += STEP) {
             const float u = ((float)x0 + 0.5f * STEP) / (float)w, v = ((float)y0 + 0.5f * STEP) / (float)h;
             float g = 0, amp = 0.5f;
             for (int o = 0; o < OCT; o++, amp *= 0.55f)
-                g += amp * flame_noise(u * (float)(4 << o), v * (float)(4 << o), 4 << o, 4 << o, 61 + (uint32_t)o);
+                g += amp * flame_noise(&oct[o], u * (float)(4 << o), v * (float)(4 << o));
             g /= 0.5f * (1 - powf(0.55f, OCT)) / 0.45f;
             float d = 1;
             for (int k = 0; k < 2; k++)
                 d = fminf(d, fminf(fabsf(u - jx[k]), fabsf(v - jy[k])));
-            const float joint = expf(-d * 34), spill = flame_noise(u * 3, v * 3, 3, 3, 71), stain = spill > 0.66f ? (spill - 0.66f) * 1.5f : 0;
+            const float joint = expf(-d * 34), spill = flame_noise(&pool, u * 3, v * 3), stain = spill > 0.66f ? (spill - 0.66f) * 1.5f : 0;
             float k = 0.50f + 0.62f * g - 0.17f * joint - stain * (0.5f + g);
             k *= slab[v > jy[0] && v < jy[1]][u > jx[0] && u < jx[1]];
 #ifndef __vita__
             // (scuffs: long thin ones, most of them one way)
-            const float s1 = flame_noise(u * 90 + v * 30, v * 6, 90, 6, 81), s2 = flame_noise(u * 7, v * 80 + u * 20, 7, 80, 83);
+            const float s1 = flame_noise(&s90, u * 90 + v * 30, v * 6), s2 = flame_noise(&s7, u * 7, v * 80 + u * 20);
             k += (s1 > 0.90f ? 0.09f : 0) + (s2 > 0.92f ? 0.08f : 0) - (s1 < 0.05f ? 0.07f : 0);
 #endif
             k = k < 0.22f ? 0.22f : k > 1 ? 1 : k;
@@ -1799,6 +2096,41 @@ static void wear(uint8_t * px, int w, int h)
                         px[(y * w + x) * 4 + c] = (uint8_t)(q > 255 ? 255 : q);
                     }
         }
+    for (int o = 0; o < OCT; o++)
+        free(oct[o].at);
+    free(pool.at), free(s90.at), free(s7.at);
+}
+
+// a picture gone over by change() (key: which change, for the cache: made once, read back made after that)
+Tex * tex_changed(const char * path, int flags, uint32_t key, void (*change)(uint8_t * px, int w, int h))
+{
+    int w, h;
+#ifdef TEXCACHE
+    char name[600] = "";
+    if (texcache_on() && (flags & TEX_COMPRESS)) {
+        size_t len;
+        uint8_t * data = read_file_all(path, &len);
+        if (data)
+            texcache_name(name, sizeof(name), (uint32_t)crc32(0L, data, (uInt)len) ^ key, len, flags);
+        free(data);
+        Tex * t = name[0] ? texcache_read(name, flags) : NULL;
+        if (t)
+            return t;
+    }
+#endif
+    uint8_t * px = gfx_load_pixels(path, &w, &h);
+    if (!px)
+        return NULL;
+    change(px, w, h);
+    Tex * t = NULL;
+#ifdef TEXCACHE
+    if (name[0] && power_of_two(w) && power_of_two(h) && w >= 4 && h >= 4)
+        t = texcache_make(name, px, w, h, flags, NULL, 0, 0);
+#endif
+    if (!t)
+        t = tex_rgba(px, w, h, flags);
+    free(px);
+    return t;
 }
 
 Tex * tex_worn(const uint8_t * data, int size, int flags)
@@ -1807,7 +2139,6 @@ Tex * tex_worn(const uint8_t * data, int size, int flags)
     char name[600];
     const bool keep = texcache_on() && (flags & TEX_COMPRESS);
     if (keep) {
-        texcache_prune();
         texcache_name(name, sizeof(name), (uint32_t)crc32(0L, data, (uInt)size) ^ TEX_WORN, (size_t)size, flags);
         Tex * t = texcache_read(name, flags);
         if (t)

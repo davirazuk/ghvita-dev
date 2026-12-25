@@ -11,4 +11,12 @@ FILE * bakefs_open(const char * rel);   // a file of the bake by its name under 
 int bakefs_list(const char * dir, void (*fn)(const char * name, void * user), void * user);
 bool bakefs_there(const char * path);   // a file's there (anywhere): not opened if the bake has it
 long bakefs_size(const char * path);    // and how big it is, -1 none
+// A thing's loading read ahead of it. What a venue's, a rocker's loading has from the card is noted (bakefs_ahead_note, from one key to the next, NULL: nobody's), and kept
+// (<data>/tmp/ahead/); bakefs_ahead then has another core read those lists' things, in that order, into memory ahead of the loading. song: its hash as the posed loops'
+// names have it (band3d_song_hash). end: the loading's done, or it isn't going to be. Nothing where the packs aren't read in place
+void bakefs_ahead(const char * const * keys, int n, uint32_t song);
+void bakefs_ahead_note(const char * key, bool poses);       // poses: only the song's posed loop, of what's read from here on
+void bakefs_ahead_end(void);
+void bakefs_loading(bool on);            // a song's being loaded
+bool bakefs_ahead_busy(void);           // so it is: whoever can wait for the card, does
 bool bakefs_id(const char * path, uint32_t * size, uint32_t * crc);  // its size and crc32, if it's in the bake: known without reading it

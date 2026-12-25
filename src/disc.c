@@ -5,6 +5,7 @@
 #define _FILE_OFFSET_BITS 64
 #include "disc.h"
 #include "bakefs.h"
+#include "made.h"
 #include <ctype.h>
 #include <dirent.h>
 #include <math.h>
@@ -1872,6 +1873,7 @@ static int bake_version(FILE * f)
 // the Vita reads the bake in place (bakefs.c): an earlier build's unpacked copy in data/disc is the same art a second
 // time (and, being looked in first, would hide a newer bake) - gone once the bake is as new. What a player's own
 // import made later than the bake stays. The disc songs' list (songs.txt, songsrc/) is kept either way
+static void small_drop(void);
 static bool band_dir_stale;         // disc_band_dir's: the copy on the card changed (dropped, imported) - look again
 
 static void drop_unpacked_copy(void)
@@ -2177,6 +2179,7 @@ bool disc_import(const char * iso, void (*progress)(float done, const char * wha
     // and the band (World Tour's rockers, their instruments, their loops)
     bool band = getenv("GHV_DISC_NOBAND") ? false : disc_band_import(&d, progress);
     band_dir_stale = true;
+    small_drop();
     disc_close(&d);
     if (made) {
         char done[600];
@@ -2694,6 +2697,115 @@ int disc_cameras(const char * zone, DiscCam * out, int max)
     }
     fclose(f);
     return n;
+}
+
+// ---- the small files a song's start asks for over and over (a rocker's rig, the lists of songs and moments): each read once, whole, and kept. An open is hundredths of a second on a slow
+// card, and one start opened the same eleven of them ninety times and read them in twenty-four thousand pieces
+typedef struct {
+    char path[400];
+    uint8_t * d;                // (a 0 after its last byte)
+    size_t n;
+    unsigned used;
+    int held;
+} SmallFile;
+typedef struct { SmallFile * f; size_t at; } Small;
+static SmallFile small_files[20];
+static Small small_hands[8];
+static unsigned small_clock;
+
+static SmallFile * small_find(const char * path)
+{
+    SmallFile * o = NULL;
+    for (size_t i = 0; i < sizeof(small_files) / sizeof(small_files[0]); i++) {
+        SmallFile * f = &small_files[i];
+        if (f->d && !strcmp(f->path, path)) {
+            f->used = ++small_clock;
+            return f;
+        }
+        if (!f->held && (!o || !f->d || (o->d && f->used < o->used)))
+            o = f;
+    }
+    if (!o || strlen(path) >= sizeof(o->path))
+        return NULL;
+    FILE * f = fopen(path, "rb");
+    if (!f)
+        return NULL;
+    fseek(f, 0, SEEK_END);
+    const long n = ftell(f);
+    fseek(f, 0, SEEK_SET);
+    uint8_t * d = n > 0 && n < 400000 ? malloc((size_t)n + 1) : NULL;
+    const bool ok = d && fread(d, 1, (size_t)n, f) == (size_t)n;
+    fclose(f);
+    if (!ok) {
+        free(d);
+        return NULL;
+    }
+    d[n] = 0;
+    free(o->d);
+    snprintf(o->path, sizeof(o->path), "%s", path);
+    o->d = d, o->n = (size_t)n, o->used = ++small_clock;
+    return o;
+}
+
+const uint8_t * disc_small(const char * path, size_t * n)
+{
+    const SmallFile * f = small_find(path);
+    *n = f ? f->n : 0;
+    return f ? f->d : NULL;
+}
+
+// (they're written again: an import)
+static void moments_drop(void);
+
+static void small_drop(void)
+{
+    moments_drop();
+    made_forget();
+    for (size_t i = 0; i < sizeof(small_files) / sizeof(small_files[0]); i++)
+        if (!small_files[i].held)
+            free(small_files[i].d), small_files[i].d = NULL, small_files[i].path[0] = 0;
+}
+
+static Small * small_open(const char * path)
+{
+    for (size_t i = 0; i < sizeof(small_hands) / sizeof(small_hands[0]); i++)
+        if (!small_hands[i].f) {
+            SmallFile * f = small_find(path);
+            if (!f)
+                return NULL;
+            f->held++;
+            small_hands[i] = (Small){f, 0};
+            return &small_hands[i];
+        }
+    return NULL;
+}
+
+static void small_close(Small * s)
+{
+    s->f->held--;
+    s->f = NULL;
+}
+
+// (as fgets and fread have them)
+static char * small_gets(char * out, int size, Small * s)
+{
+    int k = 0;
+    while (k + 1 < size && s->at < s->f->n) {
+        const char c = (char)s->f->d[s->at++];
+        out[k++] = c;
+        if (c == '\n')
+            break;
+    }
+    out[k] = 0;
+    return k ? out : NULL;
+}
+
+static size_t small_read(void * out, size_t size, size_t n, Small * s)
+{
+    const size_t left = s->f->n - s->at, take = size ? (left / size < n ? left / size : n) : 0;
+    memcpy(out, s->f->d + s->at, take * size);
+    s->at += take * size;
+    return take;
 }
 
 #include "disc_band.inc"

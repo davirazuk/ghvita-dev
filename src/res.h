@@ -38,7 +38,7 @@ typedef struct {
     Font * display;                     // Stage Tour's style's condensed capitals (font_display: Bebas Neue, OFL)
     Font * title;
     Font * fire;                        // World Tour's chosen-item face (its fire), NULL without the player's disc
-    Tex * bg_title, * bg_menu, * bg_results, * bg_stage, * logo, * vignette, * hands;
+    Tex * bg_title, * bg_menu, * bg_results, * bg_stage, * logo, * hands;
     Tex * crowd[6];                     // GHWT's crowd from behind, a row per mood (tools/crowd.py)
     Sound * snd[SND_COUNT];
     int highway_count;
@@ -64,6 +64,8 @@ typedef struct {
 extern Res res;
 
 void res_load(void);
+void res_ahead(void);                   // its pictures begun on another core, before it's called
+void res_later(bool all);               // the ones only a song needs: one if it's ready (a menu's frame), or all that are left (a song's start)
 void res_band_list(void);
 const char * res_band_title(const char * name);   // World Tour's name for a disc rocker (NULL: none)            // the band on offer again (after a disc import)
 // the loading screen (the title picture, text and a bar 0..1); res_load draws it as it goes
@@ -79,6 +81,8 @@ Tex * res_highway(const char * name);
 Tex * res_highway_preview(const char * name);
 Tex * res_venue_preview(const char * zone);
 // a venue's two pictures, the stage and its lights alone (loaded on demand, one venue at a time); false: no such venue
+void res_song_ahead(const char * zone, const char * highway);     // a song's loading's pictures begun on another core (zone NULL: the venue's are up already)
+void res_song_ahead_over(void);
 bool res_venue(const char * zone, Tex ** stage, Tex ** lights);
 Tex * res_venue_blur(const char * zone);
 // shot 1.. of a venue (0 is res_venue's); kept loaded with the venue
@@ -96,6 +100,9 @@ Tex * res_band_thumb(const char * name);        // their picture for the options
 Tex * res_band_alt(int role);
 Band3D * res_menu_band3d(int role, const char * name, int hue);   // the menus' own set (never the song's band)
 Band3D * res_band3d(int role, const char * name, int hue);    // that member's 3D model (NULL: none; name NULL frees it)                   // that member's wilder loop (NULL: none), loaded with the sheet
+bool res_band3d_there(int role, const char * name, int hue);   // loaded already, just so
+bool res_band3d_waits(int role, const char * name, int hue, bool take);     // they're in the menus, just so (take: and go on stage)
+void res_band_lend(bool on);            // no song's being played: the menus may show the stage's own rockers
 void res_band_free(void);
 void ui_sound(int which);
 // a background picture that fills the screen (they sit in the top-left 960x544 of a 1024x1024 texture)

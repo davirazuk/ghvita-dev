@@ -95,23 +95,24 @@ const Sprite * atlas_get(Atlas * a, const char * name)
 }
 
 // a sheet with its fire turned blue: the edges deep, the heart still white
+static void to_blue(uint8_t * px, int w, int h)
+{
+    for (size_t i = 0; i < (size_t)w * h; i++) {
+        uint8_t * p = px + i * 4;
+        const int r = p[0], g = p[1], b = p[2], o = (r * 10 + g * 26 + b * 205) >> 8, q = (r * 72 + g * 179) >> 8;
+        p[0] = (uint8_t)(o > 255 ? 255 : o), p[1] = (uint8_t)(q > 255 ? 255 : q), p[2] = (uint8_t)r;
+    }
+}
+
 static Atlas * atlas_blue(const Atlas * from, const char * png)
 {
-    int w = 0, h = 0;
-    uint8_t * px = from ? gfx_load_pixels(png, &w, &h) : NULL;
-    Atlas * a = px ? calloc(1, sizeof(Atlas)) : NULL;
+    Atlas * a = from ? calloc(1, sizeof(Atlas)) : NULL;
     if (a && (a->entries = malloc((size_t)from->count * sizeof(Entry))) != NULL) {
-        for (size_t i = 0; i < (size_t)w * h; i++) {
-            uint8_t * p = px + i * 4;
-            const int r = p[0], g = p[1], b = p[2], o = (r * 10 + g * 26 + b * 205) >> 8, q = (r * 72 + g * 179) >> 8;
-            p[0] = (uint8_t)(o > 255 ? 255 : o), p[1] = (uint8_t)(q > 255 ? 255 : q), p[2] = (uint8_t)r;
-        }
-        a->tex = tex_rgba(px, w, h, TEX_MIPMAP | TEX_COMPRESS);
+        a->tex = tex_changed(png, TEX_MIPMAP | TEX_COMPRESS, 0xb1e51bu, to_blue);
         a->count = from->count;
         for (int i = 0; i < a->count; i++)
             a->entries[i] = from->entries[i], a->entries[i].sprite.tex = a->tex;
     }
-    free(px);
     if (a && !a->tex) {
         free(a->entries), free(a);
         return NULL;
@@ -348,7 +349,10 @@ void res_title_new(float pulse, const char * prompt)
 
 void res_loading(float done, const char * text)
 {
+    const bool say = getenv("GHV_STEPS") != NULL;
+    if (say) plat_log("step: loading %.2f", done);
     gfx_begin(0, 0, 0);
+    if (say) plat_log("step: begun");
     gfx_2d();
     if (new_look()) {
         res_title_new(1, NULL);
@@ -368,8 +372,11 @@ void res_loading(float done, const char * text)
         }
         if (res.ui)
             font_draw(res.ui, res_tip(false), SCREEN_W / 2, 484, 16, RGBA(206, 168, 112, 235), ALIGN_CENTER);
+        if (say) plat_log("step: drawn");
         gfx_end();
+        if (say) plat_log("step: ended");
         plat_present();
+        if (say) plat_log("step: shown");
         return;
     }
     gfx_over(true, true);
@@ -486,6 +493,71 @@ void res_wt_fonts(void)
     }
 }
 
+// World Tour's fonts are in the data folder where the disc was imported there, and in the package else
+static bool wt_fonts_own(void)
+{
+    static int own = -1;
+    if (own < 0) {
+        char a[600];
+        snprintf(a, sizeof(a), "%sdisc/ui/wt_text.fnt", plat_data_dir());
+        FILE * f = fopen(a, "rb");
+        if (f)
+            fclose(f);
+        own = f != NULL;
+    }
+    return own;
+}
+
+// what a song and its results need and no menu does: put up once the title's there, one a frame as they come (res_later), or at the latest as a song starts
+static struct { const char * name; Tex ** to; } const later[] = {{"crowd_hands.png", &res.hands}, {"bg_stage.jpg", &res.bg_stage}, {"bg_results.jpg", &res.bg_results}};
+static int later_n;                     // (how many are up)
+static bool later_on;                   // (res_load's been)
+
+// The pictures res_load and res_wt_fonts will ask for, in that order, begun on another core as early as there's an asset folder to have them from
+void res_ahead(void)
+{
+    static const struct { const char * name; int flags; } all[] = {
+        {"bg_title.jpg", 0}, {"font_title.png", TEX_MIPMAP}, {"font_ui.png", TEX_MIPMAP}, {"font_display.png", TEX_MIPMAP}, {"game.png", TEX_MIPMAP},
+        {"hud.png", TEX_MIPMAP}, {"stage.png", TEX_MIPMAP}, {"bg_menu.jpg", 0}, {"logo.png", TEX_MIPMAP},
+    };
+    char a[600];
+    for (size_t i = 0; i < sizeof(all) / sizeof(all[0]); i++) {
+        snprintf(a, sizeof(a), "%s%s", plat_asset_dir(), all[i].name);
+        gfx_ahead(a, all[i].flags);
+    }
+    for (int k = 0; k < 3; k++) {
+        static const char * const names[3] = {"wt_text", "wt_body", "wt_fire"};
+        snprintf(a, sizeof(a), "%sdisc/ui/%s.png", wt_fonts_own() ? plat_data_dir() : plat_asset_dir(), names[k]);
+        gfx_ahead(a, TEX_MIPMAP);
+    }
+    for (size_t i = 0; i < sizeof(later) / sizeof(later[0]); i++) {
+        snprintf(a, sizeof(a), "%s%s", plat_asset_dir(), later[i].name);
+        gfx_ahead(a, 0);
+    }
+    gfx_ahead_go();
+}
+
+void res_later(bool all)
+{
+    static const char * const peds[6] = {"crowd_ped_01", "crowd_ped_02", "crowd_ped_03", "crowd_ped_04", "crowd_pedf_1", "crowd_pedf_2"};
+    enum { PICS = sizeof(later) / sizeof(later[0]) };
+    while (later_on && later_n < PICS + 6) {
+        char path[600];
+        if (later_n < PICS) {
+            snprintf(path, sizeof(path), "%s%s", plat_asset_dir(), later[later_n].name);
+            if (!all && gfx_ahead_look(path) == AHEAD_WAIT)
+                return;
+            *later[later_n].to = load_tex(later[later_n].name, 0);
+        } else {
+            snprintf(path, sizeof(path), "crowd/%s.png", peds[later_n - PICS]);
+            res.crowd[later_n - PICS] = load_tex_p8(path);
+        }
+        later_n++;
+        if (!all)
+            return;
+    }
+}
+
 void res_load(void)
 {
     char a[512], b[512];
@@ -532,20 +604,8 @@ void res_load(void)
         res.fx_sp = res.fx;
     res_loading(0.82f, "LOADING");
     res.bg_menu = load_tex("bg_menu.jpg", 0);
-    res.bg_results = load_tex("bg_results.jpg", 0);
-    res.bg_stage = load_tex("bg_stage.jpg", 0);
     res.logo = load_tex("logo.png", TEX_MIPMAP);
-    res.vignette = load_tex("vignette.png", 0);
-    res.hands = load_tex("crowd_hands.png", 0);
-    {
-        static const char * peds[6] = {"crowd_ped_01", "crowd_ped_02", "crowd_ped_03", "crowd_ped_04", "crowd_pedf_1",
-                                       "crowd_pedf_2"};
-        char path[64];
-        for (int i = 0; i < 6; i++) {
-            snprintf(path, sizeof(path), "crowd/%s.png", peds[i]);
-            res.crowd[i] = load_tex_p8(path);
-        }
-    }
+    later_on = true;
     res_loading(1, "LOADING");
     plat_log("loaded: pictures %d ms", (int)((plat_now_us() - t0) / 1000));
     // the menus' own sounds now, the rest on a thread
@@ -774,10 +834,12 @@ static Tex * hw_load(const char * path, int flags)
     return t;
 }
 
+static char highway_up[32], venue_up[48];       // (which of them are up)
+
 Tex * res_highway(const char * name)
 {
     static Tex * tex;
-    static char loaded[32];
+    char * const loaded = highway_up;
     if (tex && strcmp(loaded, name) == 0)
         return tex;
     tex_free(tex);
@@ -802,7 +864,7 @@ Tex * res_highway(const char * name)
         if (!tex)
             tex = load_tex("hw_classic.png", TEX_MIPMAP | TEX_REPEAT);
     }
-    snprintf(loaded, sizeof(loaded), "%s", name);
+    snprintf(loaded, sizeof(highway_up), "%s", name);
     return tex;
 }
 
@@ -913,7 +975,7 @@ Tex * res_venue_blur(const char * zone)
 bool res_venue(const char * zone, Tex ** stage, Tex ** lights)
 {
     static Tex * base, * glow;
-    static char loaded[48];
+    char * const loaded = venue_up;
     if (!zone || !base || strcmp(loaded, zone) != 0) {
         tex_free(base);
         tex_free(glow);
@@ -938,11 +1000,56 @@ bool res_venue(const char * zone, Tex ** stage, Tex ** lights)
         snprintf(path, sizeof(path), "venues/%s_glow.jpg", zone);
         glow = base ? load_tex(path, 0) : NULL;
         if (base)
-            snprintf(loaded, sizeof(loaded), "%s", zone);
+            snprintf(loaded, sizeof(venue_up), "%s", zone);
     }
     *stage = base;
     *lights = glow;
     return base != NULL;
+}
+
+// The pictures a song's loading will ask for on its own core, begun on another: the venue's (NULL: they're up), its crowd's, the highway's. over: it's loaded, and any of
+// them nobody asked for goes
+static char song_pics[4][600];
+
+void res_song_ahead(const char * zone, const char * highway)
+{
+    int n = 0;
+    memset(song_pics, 0, sizeof(song_pics));
+    if (zone && strcmp(venue_up, zone)) {
+        snprintf(song_pics[n], sizeof(song_pics[0]), "%svenues/%s.jpg", plat_asset_dir(), zone);
+        gfx_ahead(song_pics[n++], 0);
+        snprintf(song_pics[n], sizeof(song_pics[0]), "%svenues/%s_glow.jpg", plat_asset_dir(), zone);
+        gfx_ahead(song_pics[n++], 0);
+    }
+    if (highway && strcmp(highway_up, highway)) {
+        // (whichever res_highway will find first)
+        const char * const dirs[3][2] = {{plat_data_dir(), "disc/hw/hw_"}, {plat_asset_dir(), "disc/hw/hw_"}, {plat_asset_dir(), "hw_"}};
+        for (int k = 0; k < 6; k++) {
+            snprintf(song_pics[n], sizeof(song_pics[0]), "%s%s%s.png", dirs[k % 3][0], dirs[k % 3][1], k < 3 ? highway : "classic");
+            if (bakefs_there(song_pics[n])) {
+                gfx_ahead(song_pics[n++], TEX_MIPMAP | TEX_REPEAT);
+                break;
+            }
+            song_pics[n][0] = 0;
+        }
+    }
+    if (zone && disc_venue_dir()) {
+        snprintf(song_pics[n], sizeof(song_pics[0]), "%s%s_crowd.png", disc_venue_dir(), zone);
+#if defined(__vita__) || defined(__EMSCRIPTEN__)
+        gfx_ahead(song_pics[n++], 0);
+#else
+        gfx_ahead(song_pics[n++], TEX_MIPMAP);
+#endif
+    }
+    gfx_ahead_go();
+}
+
+void res_song_ahead_over(void)
+{
+    for (int i = 0; i < 4; i++)
+        if (song_pics[i][0])
+            gfx_ahead_drop(song_pics[i]);
+    memset(song_pics, 0, sizeof(song_pics));
 }
 
 // the other shots load with the song (a venue's whole set, about 7.5 MB more): never mid-song
@@ -1111,20 +1218,63 @@ static Band3D * band3d_cached(Band3D * model[4], char names[4][BAND_NAME], int h
     return model[role];
 }
 
+static struct {
+    Band3D * model[4];
+    char names[4][BAND_NAME];
+    int hues[4];
+} on_stage, in_menu;
+
 Band3D * res_band3d(int role, const char * name, int hue)
 {
-    static Band3D * model[4];
-    static char names[4][BAND_NAME];
-    static int hues[4];
-    return band3d_cached(model, names, hues, role, name, hue);
+    return band3d_cached(on_stage.model, on_stage.names, on_stage.hues, role, name, hue);
+}
+
+// (still there from the last song: nothing to load)
+bool res_band3d_there(int role, const char * name, int hue)
+{
+    return on_stage.model[role] && !strcmp(on_stage.names[role], name) && on_stage.hues[role] == hue;
+}
+
+static bool lends;
+
+void res_band_lend(bool on)
+{
+    lends = on;
 }
 
 Band3D * res_menu_band3d(int role, const char * name, int hue)
 {
-    static Band3D * model[4];
-    static char names[4][BAND_NAME];
-    static int hues[4];
-    return band3d_cached(model, names, hues, role, name, hue);
+    const bool loads = role >= 0 && role < 4 && name && (strcmp(in_menu.names[role], name) || in_menu.hues[role] != hue);
+    if (loads) {
+        char key[64];
+        snprintf(key, sizeof(key), "r_%.50s", name);
+        bakefs_ahead_note(key, false);
+    }
+    if (loads && lends && strcmp(name, "custom") && on_stage.model[role] && res_band3d_there(role, name, hue)) {
+        // (they're on the stage, and no song's being played: the same one, not another copy of them)
+        band3d_cached(in_menu.model, in_menu.names, in_menu.hues, role, NULL, 0);
+        return on_stage.model[role];
+    }
+    Band3D * m = band3d_cached(in_menu.model, in_menu.names, in_menu.hues, role, name, hue);
+    if (loads)
+        bakefs_ahead_note(NULL, false);
+    return m;
+}
+
+// The rocker standing in the menus, just as the song wants them (take: they go on stage, and the menus' place is empty). They were loaded twice, one after the other
+bool res_band3d_waits(int role, const char * name, int hue, bool take)
+{
+    Band3D * m = in_menu.model[role];
+    if (!m || strcmp(in_menu.names[role], name) || in_menu.hues[role] != hue || !strcmp(name, "custom"))
+        return false;
+    if (take) {
+        band3d_fresh(m);
+        band3d_free(on_stage.model[role]);
+        on_stage.model[role] = m, on_stage.hues[role] = hue;
+        snprintf(on_stage.names[role], sizeof(on_stage.names[role]), "%s", name);
+        in_menu.model[role] = NULL, in_menu.names[role][0] = 0;
+    }
+    return true;
 }
 
 Tex * res_band_alt(int role)

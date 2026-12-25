@@ -1688,6 +1688,15 @@ void plat_quit(void)
     SDL_Quit();
 }
 
+// tests: a song's clock from the same instant each run (the menus before it take as many pictures as loading does, never twice the same, and everything that goes by the clock came out differently)
+void plat_test_song(void)
+{
+    if (!fixed_clock)
+        return;
+    skip_us += 5000000000LL - plat_now_us();
+    srand(1);
+}
+
 int64_t plat_now_us(void)
 {
     static int64_t skew;                // tests: this copy's clock set ahead (seconds, two copies playing together)

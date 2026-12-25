@@ -25,6 +25,9 @@ typedef struct Band3DHands {
 Band3D * band3d_load(const char * name, int hue);
 void band3d_song(Band3D * m, const char * rocker, const char * song);     // that song's own loop (World Tour's), "" the model's      // assets/band3d/<name>.b3d (+ far/, alt/); hue: their clothes' colour turned (degrees); NULL: none
 void band3d_free(Band3D * m);
+void band3d_release(Band3D * m);        // the posing thread done with it
+void band3d_fresh(Band3D * m);          // begun again somewhere else: nothing carried over from its last pose
+void band3d_anew(Band3D * m);           // they've changed what they do all at once and aren't being drawn: their next pose, whenever it's wanted, owes nothing to the last
 void band3d_quality(int stride, bool far_body);  // posed every stride frames, every member's far body (frames running long)
 bool band3d_eases(void);            // a change of what they're playing is eased by the model itself: just change it
 void band3d_soft(bool on);          // the band's hair edges blended (off: a device behind its frame rate)
@@ -165,7 +168,9 @@ bool band3d_shade_limbs(const Band3D * m, const Band3DDraw * d, const float way[
 void band3d_shadow(const Band3D * m, const Band3DDraw * d, uint32_t col, float rad, float deep);
 // a second look at the band in the same frame (the jumbotron's): the pose and its light as the main view asked for them,
 // no new one asked (one asked for the screen's camera lit the stage's view from the wrong side)
-double band3d_clock(const Band3D * m);  // the time as a member's poses have it (Band3DDraw's stamp, for what's asked of them before they're drawn)
+double band3d_clock(const Band3D * m);
+uint32_t band3d_song_hash(const char * song);          // a song's loop's name as its posed copy on the card has it
+void band3d_restart(Band3D * m);        // tests: their own clock from nothing (a song's start)  // the time as a member's poses have it (Band3DDraw's stamp, for what's asked of them before they're drawn)
 void band3d_dry(bool on);               // on: band3d_draw poses whoever's to start over (fresh) and draws nothing
 void band3d_reuse(bool on);
 // how many poses of theirs have been drawn, and where the next one is: 0 not asked for, 1 asked, 2 made, 3 being made (-1: no worker's)

@@ -25,6 +25,7 @@
 #include <pthread.h>
 #include <dirent.h>
 #include <errno.h>
+#include <sys/stat.h>
 #ifdef __EMSCRIPTEN__
 #include <emscripten.h>
 #endif
@@ -244,6 +245,8 @@ static void idx_save(const char * path, const uint8_t key[28])
     free(d);
 }
 
+static uint8_t pack_key[28];            // (the packs' sizes and counts and the build: what a list of places in them is good for)
+
 static void load_index_now(void)
 {
     nents = 0;
@@ -253,6 +256,7 @@ static void load_index_now(void)
     uint8_t key[28];
     snprintf(ipath, sizeof(ipath), "%sbake.idx", plat_data_dir());
     idx_key(key);
+    memcpy(pack_key, key, sizeof(pack_key));
     if (idx_load(ipath, key)) {
         plat_log("bakefs: %d World Tour files read from %s in place (its index kept from before)", nents, bake_path[0]);
         return;
@@ -364,7 +368,15 @@ static int raw_pread(int fd, void * to, int n, long at)
 
 // n bytes of a pack from at: how many came, -1 none could be read. A handle that stopped working (the Vita slept: files
 // left open don't come back) is opened again
+static bool ahead_pack(int pack, void * to, int n, long at);
+static int pack_read_now(int pack, void * to, int n, long at);
+
 static int pack_read(int pack, void * to, int n, long at)
+{
+    return ahead_pack(pack, to, n, at) ? n : pack_read_now(pack, to, n, at);
+}
+
+static int pack_read_now(int pack, void * to, int n, long at)
 {
     int got = 0;
     for (int tries = 0; got < n;) {
@@ -522,6 +534,21 @@ static int c_seek(void * c, off64_t * off, int whence)
 }
 #endif
 
+static FILE * stream_open(Stream * s)
+{
+#ifdef __vita__
+    FILE * f = funopen(s, s_read_n, NULL, s_seek, s_close);
+#elif defined(__ANDROID__)
+    FILE * f = funopen(s, s_read, NULL, s_seek, s_close);
+#else
+    cookie_io_functions_t io = {c_read, NULL, c_seek, s_close};
+    FILE * f = fopencookie(s, "rb", io);
+#endif
+    if (!f)
+        s_close(s);
+    return f;
+}
+
 FILE * bakefs_open(const char * rel)
 {
     const BakeEntry * e = find(rel);
@@ -552,17 +579,8 @@ FILE * bakefs_open(const char * rel)
             fprintf(stderr, "bakefs: inflated %s (%d)\n", rel, s->kept);
 #endif
     }
-#ifdef __vita__
-    FILE * f = funopen(s, s_read_n, NULL, s_seek, s_close);
-#elif defined(__ANDROID__)
-    FILE * f = funopen(s, s_read, NULL, s_seek, s_close);
-#else
-    cookie_io_functions_t io = {c_read, NULL, c_seek, s_close};
-    FILE * f = fopencookie(s, "rb", io);
-#endif
-    if (!f)
-        s_close(s);
-    else if (!s->mem)           // (big reads of the card, not a kilobyte at a time)
+    FILE * f = stream_open(s);
+    if (f && !s->mem)           // (big reads of the card, not a kilobyte at a time)
         setvbuf(f, NULL, _IOFBF, e->size < 4096 ? 4096 : e->size > 65536 ? 65536 : (size_t)e->size);
     return f;
 }
@@ -573,6 +591,9 @@ FILE * bakefs_open(const char * rel)
     (void)rel;
     return NULL;
 }
+void bakefs_ahead(const char * const * keys, int n, uint32_t song) { (void)keys, (void)n, (void)song; }
+void bakefs_ahead_note(const char * key, bool poses) { (void)key, (void)poses; }
+void bakefs_ahead_end(void) { }
 #endif
 
 #ifdef BAKEFS_ON
@@ -684,6 +705,483 @@ static const BakeEntry * in_bake(const char * path, char * what, size_t size)
     return find(what);
 }
 
+// A file of its own, read and written in pieces worth a trip to the card. The Vita's C library has 1 KB of any file at a time, however much is asked for in one go (its __swhatbuf_r says 1024 and
+// nothing else, and fread fills that over and over): a song's fourteen megabytes of textures were fourteen thousand reads, on a card where each costs about as much as sixty-four KB does. A phone's 4 KB
+static FILE * roomy(FILE * f)
+{
+    if (f)
+        setvbuf(f, NULL, _IOFBF, 32 * 1024);
+    return f;
+}
+
+// ------------------------------------------------------------------------------------------------- read ahead
+// A song's loading was one core and the card by turns: a piece read, made something of, the next one read - on a slow card two thirds of it waiting. What a venue's or a
+// rocker's loading reads is the same every time, so it's noted once, and after that a thread has it all from the card in that order, a few megabytes ahead of the loading.
+// An entry: a stretch of one of the packs, or a file whole (a made texture, a posed loop). Whatever isn't as noted is read when it's asked for, as ever
+enum { AHEAD_BYTES = 8 << 20, AHEAD_ONE = 256 << 10, AHEAD_FILE = 3 << 20, AHEAD_KEYS = 8 };
+typedef struct {
+    char * path;                // a file (NULL: of the packs)
+    long at;
+    uint32_t n, used;
+    uint8_t * mem;
+    uint8_t pack;
+    uint8_t state;              // 0 to be read, 1 being read, 2 there, 3 done with
+} Want;
+typedef struct {
+    char key[72];
+    Want * e;
+    int n, cap;
+    bool noted;                 // (gone through this time: what it is now, against what it was)
+} WantList;
+static struct {
+    pthread_mutex_t lock;
+    bool live, on, ready;       // on: the reader's there; live: and what it has may be taken; ready: it has the lists
+    WantList list[AHEAD_KEYS];  // as they were kept, in the order they're loaded
+    int nlist;
+    long bytes;
+    uint32_t song;
+    WantList note[AHEAD_KEYS];  // as they're loaded now
+    int nnote, now;             // (now: whose, -1 nobody's)
+    bool poses;
+    pthread_t who;              // the thread that loads
+    int hits, misses;
+} ahead = {.lock = PTHREAD_MUTEX_INITIALIZER, .now = -1};
+
+static void wants_free(WantList * l)
+{
+    for (int i = 0; i < l->n; i++)
+        free(l->e[i].path), free(l->e[i].mem);
+    free(l->e);
+    memset(l, 0, sizeof(*l));
+}
+
+static Want * wants_add(WantList * l)
+{
+    if (l->n == l->cap) {
+        Want * m = l->n < 4000 ? realloc(l->e, (size_t)(l->cap ? l->cap * 2 : 128) * sizeof(*m)) : NULL;
+        if (!m)
+            return NULL;
+        l->e = m, l->cap = l->cap ? l->cap * 2 : 128;
+    }
+    memset(&l->e[l->n], 0, sizeof(Want));
+    return &l->e[l->n++];
+}
+
+static void ahead_path(char * out, size_t size, const char * key)
+{
+    snprintf(out, size, "%stmp/ahead/%s", plat_data_dir(), key);
+}
+
+// a posed loop's name has the song in it: "#" in its place in a list
+static char * pose_name(const char * path, uint32_t song, bool out)
+{
+    char hex[12];
+    snprintf(hex, sizeof(hex), "_%08x_", (unsigned)song);
+    const char * from = out ? hex : "_#_", * to = out ? "_#_" : hex, * at = strstr(path, "/songpose/") ? strstr(path, from) : NULL;
+    char * r = malloc(strlen(path) + 16);
+    if (r && at)
+        sprintf(r, "%.*s%s%s", (int)(at - path), path, to, at + strlen(from));
+    else if (r)
+        strcpy(r, path);
+    return r;
+}
+
+static void wants_load(WantList * l, const char * key, uint32_t song)
+{
+    char path[700];
+    snprintf(l->key, sizeof(l->key), "%s", key);
+    ahead_path(path, sizeof(path), key);
+    FILE * f = __real_fopen(path, "rb");
+    if (!f)
+        return;
+    // (good for the packs it was noted with, whatever the build: a list that's gone stale only has things read that nobody asks for)
+    uint8_t h[28];
+    if (fread(h, 1, sizeof(h), f) == sizeof(h) && !memcmp(h, "GHVAHD02", 8) && !memcmp(h + 8, pack_key + 12, 16))
+        for (uint32_t i = 0, n = le32(h + 24); i < n && i < 4000; i++) {
+            uint8_t r[11];
+            char name[600];
+            if (fread(r, 1, sizeof(r), f) != sizeof(r))
+                break;
+            const int nl = r[9] | r[10] << 8;
+            if (nl >= (int)sizeof(name) || fread(name, 1, (size_t)nl, f) != (size_t)nl)
+                break;
+            name[nl] = 0;
+            Want * w = wants_add(l);
+            if (!w)
+                break;
+            w->pack = r[0] & 1, w->at = (long)le32(r + 1), w->n = le32(r + 5);
+            if (nl && !(w->path = pose_name(name, song, false)))
+                w->state = 3;
+            else if (!nl && w->n > AHEAD_ONE)
+                w->state = 3;
+        }
+    fclose(f);
+}
+
+static void wants_save(const WantList * l, uint32_t song)
+{
+    char path[700], tmp[710], dir[700];
+    ahead_path(path, sizeof(path), l->key);
+    snprintf(tmp, sizeof(tmp), "%s.new", path);
+    FILE * f = __real_fopen(tmp, "wb");
+    if (!f) {
+        snprintf(dir, sizeof(dir), "%stmp", plat_data_dir());
+        mkdir(dir, 0777);
+        snprintf(dir, sizeof(dir), "%stmp/ahead", plat_data_dir());
+        mkdir(dir, 0777);
+        f = __real_fopen(tmp, "wb");
+    }
+    if (!f)
+        return;
+    setvbuf(f, NULL, _IOFBF, 32 * 1024);
+    uint8_t h[28];
+    memcpy(h, "GHVAHD02", 8), memcpy(h + 8, pack_key + 12, 16), wr32(h + 24, (uint32_t)l->n);
+    bool ok = fwrite(h, 1, sizeof(h), f) == sizeof(h);
+    for (int i = 0; ok && i < l->n; i++) {
+        const Want * w = &l->e[i];
+        char * name = w->path ? pose_name(w->path, song, true) : NULL;
+        const size_t nl = name ? strlen(name) : 0;
+        uint8_t r[11] = {w->pack};
+        wr32(r + 1, (uint32_t)w->at), wr32(r + 5, w->path ? 0 : w->n), r[9] = (uint8_t)nl, r[10] = (uint8_t)(nl >> 8);
+        ok = fwrite(r, 1, sizeof(r), f) == sizeof(r) && (!nl || fwrite(name, 1, nl, f) == nl);
+        free(name);
+    }
+    ok = fclose(f) == 0 && ok;
+    remove(path);
+    if (!ok || rename(tmp, path) != 0)
+        remove(tmp);
+}
+
+// all of a is in b already (some of a thing's files may still be in memory from the last time, and not read)
+static bool wants_within(const WantList * a, const WantList * b)
+{
+    int at = 0;
+    for (int i = 0; i < a->n; i++) {
+        const Want * x = &a->e[i];
+        bool in = false;
+        for (int k = 0; k < b->n && !in; k++, at = at + 1 < b->n ? at + 1 : 0) {        // (in the same order, as a rule)
+            const Want * y = &b->e[at];
+            in = !x->path == !y->path && (x->path ? !strcmp(x->path, y->path) : x->pack == y->pack && x->at >= y->at && x->at + (long)x->n <= y->at + (long)y->n);
+            if (in)
+                break;
+        }
+        if (!in)
+            return false;
+    }
+    return true;
+}
+
+static uint8_t * file_whole(const char * path, uint32_t * n)
+{
+    const int fd = raw_open(path);
+    if (fd < 0)
+        return NULL;
+#ifdef __vita__
+    const long size = (long)sceIoLseek(fd, 0, SCE_SEEK_END);
+#else
+    const long size = (long)lseek(fd, 0, SEEK_END);
+#endif
+    uint8_t * m = size > 0 && size <= AHEAD_FILE ? malloc((size_t)size) : NULL;
+    long got = 0;
+    while (m && got < size) {
+        const int r = raw_pread(fd, m + got, (int)(size - got), got);
+        if (r <= 0)
+            break;
+        got += r;
+    }
+#ifdef __vita__
+    sceIoClose(fd);
+#else
+    close(fd);
+#endif
+    if (m && got != size)
+        free(m), m = NULL;
+    *n = m ? (uint32_t)size : 0;
+    return m;
+}
+
+static int ahead_reader(void * arg)
+{
+    (void)arg;
+    int li = 0, i = 0;
+    for (int k = 0; k < ahead.nlist; k++) {
+        char key[sizeof(ahead.list[0].key)];
+        snprintf(key, sizeof(key), "%s", ahead.list[k].key);
+        wants_load(&ahead.list[k], key, ahead.song);
+    }
+    pthread_mutex_lock(&ahead.lock);
+    ahead.ready = true;
+    while (ahead.live && li < ahead.nlist) {
+        WantList * l = &ahead.list[li];
+        if (i >= l->n) {
+            li++, i = 0;
+            continue;
+        }
+        Want * w = &l->e[i];
+        if (w->state != 0) {
+            i++;
+            continue;
+        }
+        const long most = w->path ? 400 << 10 : (long)w->n;
+        if (ahead.bytes > 0 && ahead.bytes + most > AHEAD_BYTES) {
+            pthread_mutex_unlock(&ahead.lock);
+            plat_sleep_us(1000);
+            pthread_mutex_lock(&ahead.lock);
+            continue;
+        }
+        w->state = 1;
+        pthread_mutex_unlock(&ahead.lock);
+        uint32_t n = w->n;
+        uint8_t * m = w->path ? file_whole(w->path, &n) : malloc(n ? n : 1);
+        if (m && !w->path && pack_read_now(w->pack, m, (int)n, w->at) != (int)n)
+            free(m), m = NULL;
+        pthread_mutex_lock(&ahead.lock);
+        w->mem = m, w->n = m ? n : w->n;
+        ahead.bytes += m ? (long)n : 0;
+        w->state = m ? 2 : 3;
+        i++;
+    }
+    // (as long as it may be asked for)
+    while (ahead.live) {
+        pthread_mutex_unlock(&ahead.lock);
+        plat_sleep_us(5000);
+        pthread_mutex_lock(&ahead.lock);
+    }
+    const int hits = ahead.hits, misses = ahead.misses;
+    pthread_mutex_unlock(&ahead.lock);
+    int fresh = 0;
+    for (int k = 0; k < ahead.nnote; k++) {
+        const WantList * nw = &ahead.note[k], * old = NULL;
+        for (int q = 0; q < ahead.nlist && !old; q++)
+            old = !strcmp(ahead.list[q].key, nw->key) ? &ahead.list[q] : NULL;
+        if (nw->n && (!old || !wants_within(nw, old)))
+            wants_save(nw, ahead.song), fresh++;
+    }
+    if (hits + misses)
+        plat_log("bakefs: %d of the %d things the loading read were there already (%d lists noted afresh)", hits, hits + misses, fresh);
+    for (int k = 0; k < AHEAD_KEYS; k++)
+        wants_free(&ahead.list[k]), wants_free(&ahead.note[k]);
+    ahead.nlist = ahead.nnote = 0;
+    ahead.bytes = 0;
+    __atomic_store_n(&ahead.on, false, __ATOMIC_RELEASE);
+    return 0;
+}
+
+void bakefs_ahead(const char * const * keys, int n, uint32_t song)
+{
+    if (!bakefs_active() || getenv("GHV_NOREADAHEAD"))
+        return;
+    if (ahead.live) {                   // (begun while the player was getting ready)
+        bool same = ahead.song == song;
+        for (int i = 0; i < n && same; i++) {
+            bool has = false;
+            for (int k = 0; k < ahead.nlist && !has; k++)
+                has = !strcmp(ahead.list[k].key, keys[i]);
+            same = has;
+        }
+        if (same) {
+            ahead.who = pthread_self();
+            return;
+        }
+        bakefs_ahead_end();
+    }
+    while (__atomic_load_n(&ahead.on, __ATOMIC_ACQUIRE))
+        plat_sleep_us(1000);
+    ahead.song = song, ahead.nlist = 0, ahead.nnote = 0, ahead.now = -1, ahead.bytes = 0, ahead.hits = ahead.misses = 0, ahead.who = pthread_self();
+    for (int i = 0; i < n && i < AHEAD_KEYS; i++)
+        snprintf(ahead.list[ahead.nlist++].key, sizeof(ahead.list[0].key), "%s", keys[i]);
+    ahead.ready = false;
+    ahead.on = ahead.live = true;
+    if (!plat_thread("ahead", ahead_reader, NULL, 1)) {
+        ahead.on = ahead.live = false;
+        for (int k = 0; k < AHEAD_KEYS; k++)
+            wants_free(&ahead.list[k]);
+        ahead.nlist = 0;
+    }
+}
+
+void bakefs_ahead_note(const char * key, bool poses)
+{
+    if (!ahead.live)
+        return;
+    ahead.now = -1, ahead.poses = poses;
+    for (int i = 0; i < ahead.nnote && key; i++)
+        if (!strcmp(ahead.note[i].key, key))
+            ahead.now = i;
+    if (key && ahead.now < 0 && ahead.nnote < AHEAD_KEYS) {
+        ahead.now = ahead.nnote++;
+        snprintf(ahead.note[ahead.now].key, sizeof(ahead.note[0].key), "%s", key);
+    }
+}
+
+void bakefs_ahead_end(void)
+{
+    pthread_mutex_lock(&ahead.lock);
+    ahead.live = false;
+    ahead.now = -1;
+    pthread_mutex_unlock(&ahead.lock);
+}
+
+// (one of the packs' stretches had by the loading thread: noted, one with the last where it goes on from it)
+static void note_pack(int pack, int n, long at)
+{
+    if (ahead.now < 0 || ahead.poses || n <= 0)
+        return;
+    WantList * l = &ahead.note[ahead.now];
+    Want * was = l->n ? &l->e[l->n - 1] : NULL;
+    if (was && !was->path && was->pack == pack && was->at + (long)was->n == at && was->n + (uint32_t)n <= AHEAD_ONE) {
+        was->n += (uint32_t)n;
+        return;
+    }
+    for (int done = 0; done < n;) {
+        const int k = n - done < AHEAD_ONE ? n - done : AHEAD_ONE;
+        Want * w = wants_add(l);
+        if (!w)
+            return;
+        w->pack = (uint8_t)pack, w->at = at + done, w->n = (uint32_t)k;
+        done += k;
+    }
+}
+
+static void ahead_lock_ready(void)
+{
+    pthread_mutex_lock(&ahead.lock);
+    while (!ahead.ready) {
+        pthread_mutex_unlock(&ahead.lock);
+        plat_sleep_us(300);
+        pthread_mutex_lock(&ahead.lock);
+    }
+}
+
+// n bytes of a pack from at, out of what's been read ahead: false, they aren't (or not all of them)
+static bool ahead_pack(int pack, void * to, int n, long at)
+{
+    if (!ahead.live || !pthread_equal(ahead.who, pthread_self()))
+        return false;
+    note_pack(pack, n, at);
+    int done = 0;
+    ahead_lock_ready();
+    for (int li = 0; li < ahead.nlist && done < n && ahead.live; li++)
+        for (int i = 0; i < ahead.list[li].n && done < n; i++) {
+            Want * w = &ahead.list[li].e[i];
+            if (w->path || w->state == 3 || w->pack != pack || at + done < w->at || at + done >= w->at + (long)w->n)
+                continue;
+            if (w->state == 0) {        // (not come to yet: read now, and not again)
+                w->state = 3;
+                break;
+            }
+            while (w->state == 1) {
+                pthread_mutex_unlock(&ahead.lock);
+                plat_sleep_us(200);
+                pthread_mutex_lock(&ahead.lock);
+            }
+            if (w->state != 2)
+                break;
+            const long off = at + done - w->at;
+            const int k = n - done < (int)(w->n - off) ? n - done : (int)(w->n - off);
+            memcpy((char *)to + done, w->mem + off, (size_t)k);
+            done += k, w->used += (uint32_t)k;
+            if (w->used >= w->n) {
+                ahead.bytes -= (long)w->n;
+                free(w->mem);
+                w->mem = NULL, w->state = 3;
+            }
+        }
+    ahead.hits += done == n, ahead.misses += done != n;
+    if (done != n && getenv("GHV_AHEADLOG"))
+        plat_log("ahead: not there: pack %d %ld +%d (%s, %ld KB waiting)", pack, at, n, ahead.now >= 0 ? ahead.note[ahead.now].key : "-", ahead.bytes >> 10);
+    pthread_mutex_unlock(&ahead.lock);
+    return done == n;
+}
+
+// (a file opened by the loading thread, there to be read)
+static void note_file(const char * path, bool had)
+{
+    if (!ahead.live || ahead.now < 0 || (ahead.poses && !strstr(path, "/songpose/")) || !pthread_equal(ahead.who, pthread_self()))
+        return;
+    ahead.misses += !had;
+    if (!had && getenv("GHV_AHEADLOG"))
+        plat_log("ahead: not there: %s (%s, %ld KB waiting)", path, ahead.note[ahead.now].key, ahead.bytes >> 10);
+    Want * w = wants_add(&ahead.note[ahead.now]);
+    if (w && !(w->path = strdup(path)))
+        ahead.note[ahead.now].n--;
+}
+
+// a file read ahead whole: its bytes (the caller's now), NULL it isn't
+static uint8_t * ahead_file(const char * path, uint32_t * n)
+{
+    if (!ahead.live || !pthread_equal(ahead.who, pthread_self()))
+        return NULL;
+    uint8_t * m = NULL;
+    ahead_lock_ready();
+    for (int li = 0; li < ahead.nlist && !m && ahead.live; li++)
+        for (int i = 0; i < ahead.list[li].n && !m; i++) {
+            Want * w = &ahead.list[li].e[i];
+            if (!w->path || w->state == 3 || strcmp(w->path, path))
+                continue;
+            if (w->state == 0) {
+                w->state = 3;
+                li = AHEAD_KEYS;
+                break;
+            }
+            while (w->state == 1) {
+                pthread_mutex_unlock(&ahead.lock);
+                plat_sleep_us(200);
+                pthread_mutex_lock(&ahead.lock);
+            }
+            if (w->state != 2)
+                continue;
+            m = w->mem, *n = w->n;
+            ahead.bytes -= (long)w->n;
+            w->mem = NULL, w->state = 3;
+        }
+    ahead.hits += m != NULL;
+    pthread_mutex_unlock(&ahead.lock);
+    return m;
+}
+
+#ifdef __vita__
+// Read only, a file of the card's own: through the system itself. The C library asks whether the name's a folder before it opens it, a second search through the
+// card's folders for every file there is
+static int p_read(void * c, char * buf, _READ_WRITE_BUFSIZE_TYPE n)
+{
+    const int r = sceIoRead((SceUID)(intptr_t)c, buf, (SceSize)n);
+    if (r < 0)
+        errno = r & 0xff;
+    return r < 0 ? -1 : r;
+}
+
+static fpos_t p_seek(void * c, fpos_t off, int whence)
+{
+    const SceOff r = sceIoLseek((SceUID)(intptr_t)c, off, whence == SEEK_SET ? SCE_SEEK_SET : whence == SEEK_CUR ? SCE_SEEK_CUR : SCE_SEEK_END);
+    if (r < 0)
+        errno = (int)(r & 0xff);
+    return r < 0 ? -1 : (fpos_t)r;
+}
+
+static int p_close(void * c)
+{
+    return sceIoClose((SceUID)(intptr_t)c) < 0 ? -1 : 0;
+}
+
+static FILE * plain_open(const char * path, const char * mode)
+{
+    if (mode[0] != 'r' || strchr(mode, '+') || !strchr(path, ':'))
+        return __real_fopen(path, mode);
+    const SceUID fd = sceIoOpen(path, SCE_O_RDONLY, 0);
+    if (fd < 0) {
+        errno = fd & 0xff;
+        return NULL;
+    }
+    FILE * f = funopen((void *)(intptr_t)fd, p_read, NULL, p_seek, p_close);
+    if (!f)
+        sceIoClose(fd);
+    return f;
+}
+#else
+#define plain_open __real_fopen
+#endif
+
 // every fopen: a read of <assets>/disc/<file> comes out of the bake when the bake has it
 FILE * __wrap_fopen(const char * path, const char * mode)
 {
@@ -698,15 +1196,36 @@ FILE * __wrap_fopen(const char * path, const char * mode)
         if (f)
             return f;
     }
+    if (mode[0] == 'r' && !strchr(mode, '+') && ahead.live) {
+        uint32_t n = 0;
+        uint8_t * m = ahead_file(path, &n);
+        Stream * s = m ? calloc(1, sizeof(*s)) : NULL;
+        if (s)
+            s->mem = m, s->size = (long)n;
+        else
+            free(m);
+        FILE * f = s ? stream_open(s) : NULL;
+        if (f) {
+            note_file(path, true);
+            return f;
+        }
+    }
     if (mode[0] != 'r' || strchr(mode, '+') || strncmp(path, pre, pl - 5))      // (<assets>/, without its disc/)
-        return __real_fopen(path, mode);
+    {
+        FILE * f = roomy(plain_open(path, mode));
+        if (f && mode[0] == 'r')
+            note_file(path, false);
+        return f;
+    }
     if (!may_be_there(path)) {
         errno = ENOENT;
         return NULL;
     }
-    FILE * f = __real_fopen(path, mode);
+    FILE * f = roomy(plain_open(path, mode));
     if (!f)
         list_folder(path);
+    else
+        note_file(path, false);
     return f;
 }
 #endif
@@ -784,4 +1303,16 @@ bool bakefs_there(const char * path)
     if (f)
         fclose(f);
     return f != NULL;
+}
+
+static volatile bool loading;
+
+void bakefs_loading(bool on)
+{
+    loading = on;
+}
+
+bool bakefs_ahead_busy(void)
+{
+    return loading;
 }

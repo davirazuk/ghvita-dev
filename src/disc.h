@@ -1,4 +1,5 @@
 #include <stdint.h>
+#include <stddef.h>
 #include <stdbool.h>
 // The player's own Guitar Hero World Tour (Xbox 360) disc image, read on the device itself: its venues are
 // converted into the game's own venue files (data/disc/venue3d), then the image is deleted. Nothing from it is
@@ -56,7 +57,9 @@ void disc_drum_close(DiscDrum * dd);
 DiscDrum * disc_perf_open(const char * rocker, const char * song, int role);
 float disc_perf_pose(DiscDrum * dd, double t, float * mats);
 bool disc_perf_busy(const DiscDrum * dd, double t0, double t1);     // a moment (not a drummer's performance) going in t0..t1
-float disc_perf_held_high(DiscDrum * dd, int i, float * low);       // its pelvis' height held 0.7 s (and lowest)
+#define PERF_HELD 1.35f          // (standing: 0.9-1.1 m; up on the barrier, jam2crowd: 1.9-2.2)
+#define PERF_FEET 0.15f          // both feet this far off the floor for that long: they're up on something
+float disc_perf_held_high(DiscDrum * dd, int i, float * low, float * feet);     // its pelvis' height held 0.7 s (and lowest), and how far off the floor both feet are for as long
 int disc_perf_count(const DiscDrum * dd);
 // every World Tour moment of a member (role 1 singer, 2 guitarist, 3 bassist) in song/band.txt, any song: the pool a
 // song not World Tour's draws its moments from. name: the member's clip (g_metalsolo04, gsb_s_jam02, ...); beat_ms and
@@ -114,6 +117,7 @@ typedef struct {
     double next;                // and in how many seconds it cuts next
 } DiscShowAt;
 void disc_build_note(const char * who, const float * mats, int nb, int nf);     // a World Tour rocker's model read in: its build, for the poses made as they play
+const uint8_t * disc_small(const char * path, size_t * n);      // a small file of the band's, read once and kept (NULL: not there)
 bool disc_perf_turn(const DiscDrum * dd, double t);     // one of theirs begins or is over, if the picture cuts now
 bool disc_perf_when(const DiscDrum * dd, int i, double * at, double * len);     // a moment of theirs: when, and how long (seconds)
 DiscShow * disc_show_calm(const char * rocker, int role, float bpm, uint32_t not_this);

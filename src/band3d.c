@@ -20,6 +20,7 @@
 #include <string.h>
 #include "band3d.h"
 #include "bakefs.h"
+#include "made.h"
 #include "disc.h"
 #include "gfx.h"
 #include "plat.h"
@@ -708,8 +709,17 @@ static bool seg_tri(const float o[3], const float d[3], float t0, float t1, cons
     return t >= t0 && t <= t1;
 }
 
+// The clothes' opaque triangles in a hashed grid of 8 cm cells (a triangle in each cell its box touches): which it is, the way it faces and which cell, for each time it's in
+// one. (Its facing was worked out anew for every one of the skin's corners that asked: most of a rocker's loading)
+typedef struct {
+    uint32_t ref;
+    int next;
+    int16_t cell[3];
+    float n[3], mid[3], r;              // (r: a ball round its middle with all of it in)
+} SkinRef;
+
 // whether clothes lie over a place on the skin (nn: the way it faces)
-static bool skin_under(const B3Mesh * mesh, const int * head, const uint32_t * ref, const int * next, const float o[3], const float nn[3])
+static bool skin_under(const B3Mesh * mesh, const int * head, const SkinRef * refs, const float o[3], const float nn[3])
 {
     int a[3], b[3];
     for (int c = 0; c < 3; c++) {
@@ -717,17 +727,22 @@ static bool skin_under(const B3Mesh * mesh, const int * head, const uint32_t * r
         a[c] = (int)floorf(fminf(e0, e1) / SKIN_CELL);
         b[c] = (int)floorf(fmaxf(e0, e1) / SKIN_CELL);
     }
+    const float long2 = nn[0] * nn[0] + nn[1] * nn[1] + nn[2] * nn[2], inv = long2 > 1e-6f ? 1 / long2 : 0;
     for (int x = a[0]; x <= b[0]; x++)
         for (int y = a[1]; y <= b[1]; y++)
             for (int z = a[2]; z <= b[2]; z++)
-                for (int e = head[skin_cell(x, y, z)]; e >= 0; e = next[e]) {
-                    const B3Part * q = &mesh->parts[ref[e] >> 16];
-                    int qt = (int)(ref[e] & 0xffff);
-                    float qn[3];
-                    tri_normal(q, qt, qn);
-                    if (qn[0] * nn[0] + qn[1] * nn[1] + qn[2] * nn[2] < 0.3f)
+                for (int e = head[skin_cell(x, y, z)]; e >= 0; e = refs[e].next) {
+                    const SkinRef * r = &refs[e];
+                    if (r->cell[0] != x || r->cell[1] != y || r->cell[2] != z)
+                        continue;       // (another cell's, in the same drawer)
+                    if (r->n[0] * nn[0] + r->n[1] * nn[1] + r->n[2] * nn[2] < 0.3f)
                         continue;       // (the far side of a sleeve, the inside of a collar: not over it)
-                    const uint16_t * qi = q->idx + qt * 3;
+                    // (the line from there doesn't come near it: most of what's in a cell)
+                    const float v[3] = {r->mid[0] - o[0], r->mid[1] - o[1], r->mid[2] - o[2]}, on = v[0] * nn[0] + v[1] * nn[1] + v[2] * nn[2];
+                    if (inv > 0 && v[0] * v[0] + v[1] * v[1] + v[2] * v[2] - on * on * inv > r->r * r->r)
+                        continue;
+                    const B3Part * q = &mesh->parts[r->ref >> 16];
+                    const uint16_t * qi = q->idx + (r->ref & 0xffff) * 3;
                     if (seg_tri(o, nn, -SKIN_IN, SKIN_OUT, q->v[qi[0]].p, q->v[qi[1]].p, q->v[qi[2]].p))
                         return true;
                 }
@@ -759,20 +774,35 @@ static void cover_skin(B3Mesh * mesh)
     }
     if (!nskin || !nocc)
         return;
-    // the clothes' opaque triangles in a hashed grid of 8 cm cells (a triangle in each cell its box touches)
+    // (remembered by everything it comes of: a bit for each of the skin's triangles, then one for each of its corners)
+    int corners = 0;
+    uint64_t key = made_word(0, "skin");
+    for (int i = 0; i < mesh->nparts; i++) {
+        const B3Part * p = &mesh->parts[i];
+        const int32_t what[6] = {p->skin, p->skin_edge, p->soft, p->tc, p->stc, p->vc};
+        key = made_key(key, what, sizeof(what));
+        key = made_key(key, p->idx, (size_t)p->tc * 6);
+        if (p->soft == SOFT_SOME)
+            key = made_key(key, p->sidx, (size_t)p->stc * 6);
+        key = made_key(key, p->v, (size_t)p->vc * sizeof(p->v[0]));
+        corners += p->skin ? p->vc : 0;
+    }
+    const size_t nbits = (size_t)((nskin + corners + 7) / 8);
+    uint8_t * bits = calloc(1, nbits + 1);
+    const bool known = bits && made_get(key, bits, nbits);
+    int bit = 0;
     int * head = malloc(SKIN_CELLS * sizeof(int));
     int cap = nocc * 4, n = 0;
-    uint32_t * ref = malloc((size_t)cap * 4);
-    int * next = malloc((size_t)cap * sizeof(int));
-    if (!head || !ref || !next) {
+    SkinRef * refs = malloc((size_t)cap * sizeof(*refs));
+    if (!head || !refs || !bits) {
         free(head);
-        free(ref);
-        free(next);
+        free(refs);
+        free(bits);
         return;
     }
     for (int i = 0; i < SKIN_CELLS; i++)
         head[i] = -1;
-    for (int i = 0; i < mesh->nparts; i++) {
+    for (int i = 0; i < mesh->nparts && !known; i++) {
         B3Part * p = &mesh->parts[i];
         if (p->skin || p->soft == SOFT_ALL)
             continue;
@@ -796,23 +826,26 @@ static void cover_skin(B3Mesh * mesh)
             }
             if ((b[0] - a[0] + 1) * (b[1] - a[1] + 1) * (b[2] - a[2] + 1) > 27)
                 continue;   // (a big sheet: a cape, a stage prop - not cloth worn tight)
+            float faces[3], mid[3], far = 0;
+            tri_normal(p, t, faces);
+            for (int c = 0; c < 3; c++)
+                mid[c] = (lo[c] + hi[c]) / 2;
+            for (int k = 0; k < 3; k++) {
+                const float * q = p->v[tri[k]].p, d2 = (q[0] - mid[0]) * (q[0] - mid[0]) + (q[1] - mid[1]) * (q[1] - mid[1]) + (q[2] - mid[2]) * (q[2] - mid[2]);
+                far = d2 > far ? d2 : far;
+            }
+            far = sqrtf(far) * 1.01f + 0.0005f;
             for (int x = a[0]; x <= b[0]; x++)
                 for (int y = a[1]; y <= b[1]; y++)
                     for (int z = a[2]; z <= b[2]; z++) {
                         if (n == cap) {
-                            int nc = cap * 2;
-                            uint32_t * r2 = realloc(ref, (size_t)nc * 4);
-                            if (r2)
-                                ref = r2;
-                            int * n2 = r2 ? realloc(next, (size_t)nc * sizeof(int)) : NULL;
-                            if (!n2)
+                            SkinRef * r2 = realloc(refs, (size_t)cap * 2 * sizeof(*refs));
+                            if (!r2)
                                 goto built;
-                            next = n2;
-                            cap = nc;
+                            refs = r2, cap *= 2;
                         }
                         unsigned h = skin_cell(x, y, z);
-                        ref[n] = (uint32_t)i << 16 | (uint32_t)t;
-                        next[n] = head[h];
+                        refs[n] = (SkinRef){(uint32_t)i << 16 | (uint32_t)t, head[h], {(int16_t)x, (int16_t)y, (int16_t)z}, {faces[0], faces[1], faces[2]}, {mid[0], mid[1], mid[2]}, far};
                         head[h] = n++;
                     }
         }
@@ -829,11 +862,12 @@ built:;
             const uint16_t * tri = p->idx + t * 3;
             bool in_soft = p->soft == SOFT_SOME && si < p->stc && !memcmp(p->sidx + si * 3, tri, 6);
             si += in_soft;
-            float o[3] = {0, 0, 0}, nn[3];
-            for (int k = 0; k < 3; k++)
+            float o[3] = {0, 0, 0}, nn[3] = {0, 0, 0};
+            for (int k = 0; k < 3 && !known; k++)
                 for (int c = 0; c < 3; c++)
                     o[c] += p->v[tri[k]].p[c] / 3;
-            tri_normal(p, t, nn);
+            if (!known)
+                tri_normal(p, t, nn);
             // (its middle; and for the trunk and arms each corner, a little in: an open shirt's edge crosses triangles
             // half under it, and those gone left notches in the chest)
             bool covered = nn[0] || nn[1] || nn[2];
@@ -841,8 +875,13 @@ built:;
                 float q[3];
                 for (int c = 0; c < 3; c++)
                     q[c] = at ? p->v[tri[at - 1]].p[c] * 0.95f + o[c] * 0.05f : o[c];
-                covered = skin_under(mesh, head, ref, next, q, nn);
+                covered = skin_under(mesh, head, refs, q, nn);
             }
+            if (known)
+                covered = bits[bit >> 3] >> (bit & 7) & 1;
+            else if (covered)
+                bits[bit >> 3] |= (uint8_t)(1 << (bit & 7));
+            bit++;
             if (covered)
                 dropped++;
             else {
@@ -865,18 +904,20 @@ built:;
     for (int i = 0; i < mesh->nparts && !skin_no_tuck(); i++) {
         B3Part * p = &mesh->parts[i];
         uint8_t * used = p->skin && p->tc ? calloc(1, (size_t)p->vc) : NULL;
-        if (!used)
+        if (!used) {
+            bit += p->skin ? p->vc : 0;
             continue;
+        }
         // (1: a corner of what stays; 2: of a triangle in plain sight, its middle bare - that one keeps its place, or the
         // chest drew back from an open shirt's edge)
-        for (int t = 0; t < p->tc; t++) {
+        for (int t = 0; t < p->tc && !known; t++) {
             const uint16_t * tri = p->idx + t * 3;
             float o[3] = {0, 0, 0}, nn[3];
             for (int k = 0; k < 3; k++)
                 for (int c = 0; c < 3; c++)
                     o[c] += p->v[tri[k]].p[c] / 3;
             tri_normal(p, t, nn);
-            int u = skin_under(mesh, head, ref, next, o, nn) ? 1 : 2;
+            int u = skin_under(mesh, head, refs, o, nn) ? 1 : 2;
             for (int k = 0; k < 3; k++)
                 if (used[tri[k]] < u)
                     used[tri[k]] = (uint8_t)u;
@@ -887,8 +928,11 @@ built:;
             bool own = false;
             for (int j = 0; j < 2; j++)
                 own |= v->w[j] >= 24 && (v->j[j] == 10 || v->j[j] == 14 || v->j[j] == 6);
-            if (used[k] != 1 || own || !skin_under(mesh, head, ref, next, v->p, v->n))
+            const int b = bit++;
+            const bool tuck = known ? bits[b >> 3] >> (b & 7) & 1 : used[k] == 1 && !own && skin_under(mesh, head, refs, v->p, v->n);
+            if (!tuck)
                 continue;
+            bits[b >> 3] |= (uint8_t)(1 << (b & 7));
             for (int c = 0; c < 3; c++)
                 v->p[c] -= v->n[c] * SKIN_TUCK;
             tucked++;
@@ -930,9 +974,11 @@ built:;
         plat_log("skin %s: %d of %d bare-body triangles under clothes left out, %d corners of %d, %d tucked in", load_name, dropped,
                  total, gone, mesh->total_v + gone, tucked);
 #endif
+    if (!known)
+        made_put(key, bits, nbits);
+    free(bits);
     free(head);
-    free(ref);
-    free(next);
+    free(refs);
 }
 
 static int wt_bone_kind(int b);
@@ -1778,7 +1824,8 @@ static void mark_loop(Band3D * m, float * mats, int nframes, float * lay, float 
         lay2[i * 12 + 3] -= ox, lay2[i * 12 + 11] -= oz;
 }
 
-static void face_find(Band3D * m), own_face_find(Band3D * m);
+static void face_find(Band3D * m), own_face_find(Band3D * m), mouth_dark(Band3D * m), bcen_init(Band3D * m);
+static float unit3(float v[3]), smooth01(float x, float a, float b);
 
 Band3D * band3d_load(const char * name, int hue)
 {
@@ -1926,6 +1973,9 @@ Band3D * band3d_load(const char * name, int hue)
     }
     face_find(m);
     own_face_find(m);
+    if (!m->bcen_ok)
+        bcen_init(m);
+    mouth_dark(m);
     disc_build_note(m->name, m->mats, m->nbones, m->nframes);
 #ifndef __vita__
     if (getenv("GHV_FACEBONES") && m->nbones == 128) {      // tests: where the skin on each bone of the face is, from the head's joint
@@ -2132,11 +2182,11 @@ static bool wt_rig_binds(const char * name, float (*ib)[12], int n)
             snprintf(path, sizeof(path), "%ssong/%s.rig", dd, name);
         else
             snprintf(path, sizeof(path), "%ssong/%s%s.rig", dd, roles[r], us);
-        long size = 0;
-        uint8_t * d = read_all(path, &size);
+        size_t size = 0;
+        const uint8_t * d = disc_small(path, &size);
         // RIG1, three ints, then the skeleton: n, 128 names, 128 parents, 128 x 3 bind places, 128 x 4 turns, 128 x 12
         // inverse binds (3 x 4, columns)
-        long at = 16 + 4 + 128 * 4 * 2 + 128 * 12 + 128 * 16;
+        const size_t at = 16 + 4 + 128 * 4 * 2 + 128 * 12 + 128 * 16;
         bool ok = d && size >= at + 128 * 48 && !memcmp(d, "RIG1", 4);
         if (ok) {
             static const float sg[3] = {-1, 1, -1};
@@ -2153,7 +2203,6 @@ static bool wt_rig_binds(const char * name, float (*ib)[12], int n)
                         ib[b][k] = k == 0 || k == 5 || k == 10 ? 1.0f : 0.0f;
             }
         }
-        free(d);
         if (ok)
             return true;
     }
@@ -3228,6 +3277,58 @@ static void face_find(Band3D * m)
     m->face_ok = lips > 20, m->eyes_ok = n[0] > 10 && n[1] > 10 && m->nlid == 2;
 }
 
+// The inside of a mouth has little light in it, the less the further back. The back teeth took the key light like a nose does, and one side of them shone beside the dark of the
+// throat: a fang in every singer's open mouth. What's behind the lips has its corners look down and back into the head instead, more so the deeper in it is: none of the lights
+// is there, and no edge of it has a rim
+static void mouth_dark(Band3D * m)
+{
+    if (!m->face_ok || !m->bcen_ok || !m->njaw)
+        return;
+    const float * cl = m->bcen[FB_CORNER], * cr = m->bcen[FB_CORNER + 1], * up = m->bcen[FB_UP_MID], * lo = m->bcen[FB_LOW_MID];
+    const float cx = (cl[0] + cr[0]) / 2, half = fabsf(cl[0] - cr[0]) / 2, y0 = lo[1] - 0.025f, y1 = up[1] + 0.025f;
+    if (half < 0.012f || half > 0.05f || y1 - y0 < 0.03f || y1 - y0 > 0.12f)
+        return;
+    enum { G = 20 };
+    const float wide = half * 1.5f, sx = G / (2 * wide), sy = G / (y1 - y0);
+    for (int l = 0; l < (int)(sizeof(m->lod) / sizeof(m->lod[0])); l++) {
+        float front[G][G], lips = 1e9f;
+        for (int i = 0; i < G * G; i++)
+            front[i / G][i % G] = 1e9f;
+        // (the first of the face there is at each place in front of it, and the lips' own front)
+        for (int pass = 0; pass < 2; pass++)
+            for (int pi = 0; pi < m->lod[l].nparts; pi++)
+                for (int i = 0; i < m->lod[l].parts[pi].vc; i++) {
+                    B3Vert * v = &m->lod[l].parts[pi].v[i];
+                    const int b = v->j[0];
+                    if (!(b == m->head || b == m->jaw || (b >= FACE_LO && b < FACE_LO + FACE_N)))
+                        continue;
+                    const float gx = (v->p[0] - cx + wide) * sx, gy = (v->p[1] - y0) * sy;
+                    if (gx < 0 || gx >= G || gy < 0 || gy >= G)
+                        continue;
+                    const int x = (int)gx, y = (int)gy;
+                    if (!pass) {
+                        for (int r = y ? y - 1 : 0; r <= y + 1 && r < G; r++)
+                            for (int c = x ? x - 1 : 0; c <= x + 1 && c < G; c++)
+                                front[r][c] = fminf(front[r][c], v->p[2]);
+                        if (fabsf(v->p[0] - cx) < half * 0.4f && b >= FACE_LO)
+                            lips = fminf(lips, v->p[2]);
+                        continue;
+                    }
+                    // (between the corners of the mouth only: past them the cheek itself goes back like that)
+                    const float t = smooth01(v->p[2] - lips, 0.012f, 0.032f) * smooth01(v->p[2] - front[y][x], 0.005f, 0.010f) *
+                                    (1 - smooth01(fabsf(v->p[0] - cx), half * 0.92f, half * 1.04f));
+                    if (t <= 0 || lips > 1e8f)
+                        continue;
+                    static const float in[3] = {0, -0.6f, 0.8f};
+                    float n[3];
+                    for (int c = 0; c < 3; c++)
+                        n[c] = v->n[c] * (1 - t) + in[c] * t;
+                    if (unit3(n) > 1e-3f)
+                        memcpy(v->n, n, sizeof(n));
+                }
+    }
+}
+
 static float ang_wrap(float a)
 {
     while (a > 3.14159265f)
@@ -3247,9 +3348,19 @@ static void face_by(const Band3D * m, float (*M)[12], int b, float side, float o
 
 static void face_set(const Band3D * m, const Band3DDraw * d, float (*M)[12])
 {
-    const float a = fmaxf(0, fminf(1, d->smile)), g = fmaxf(0, fminf(1, d->strain)), w = fmaxf(-0.6f, fminf(1, d->brow));
-    if (!m->face_ok || a + g + fabsf(w) < 0.02f)
+    const float a = fmaxf(0, fminf(1, d->smile)), g = fmaxf(0, fminf(1, d->strain)), w = fmaxf(-0.6f, fminf(1, d->brow)), o = m->njaw ? fmaxf(0, fminf(1, (d->mouth - 0.25f) / 0.6f)) : 0;
+    if (!m->face_ok || a + g + fabsf(w) + o < 0.02f)
         return;
+    if (o > 0.02f) {
+        // (a mouth sung wide open: the lip up off the teeth, its corners drawn in. The jaw alone dropped and the teeth stayed behind the lip)
+        face_by(m, M, FB_UP_MID, 0, 0, 0.0042f * o, -0.0006f * o);
+        for (int k = 0; k < 2; k++) {
+            const float s = k ? 1 : -1;
+            face_by(m, M, FB_UP + k, s, -0.0004f * o, 0.0040f * o, -0.0004f * o);
+            face_by(m, M, FB_UP_CORNER + k, s, -0.0012f * o, 0.0022f * o, 0);
+            face_by(m, M, FB_CORNER + k, s, -0.0020f * o, 0.0004f * o, -0.0004f * o);
+        }
+    }
     for (int k = 0; k < 2; k++) {
         const float s = k ? 1 : -1;
         face_by(m, M, FB_CORNER + k, s, 0.0040f * a + 0.0028f * g, 0.0050f * a - 0.0006f * g, 0.0032f * a + 0.0015f * g);
@@ -4874,14 +4985,23 @@ static bool leg_ik(const float j[3][3], const float * B, const float * F, const 
     float Lc = L > knee ? knee + soft * (1 - expf(-(L - knee) / soft)) : L;
     const float lo = fabsf(a - b) + 0.05f;
     Lc = Lc < lo ? lo : Lc;
-    float pd = 0, pl = 0, fd = 0, fl = 0;
+    float pl = 0, fd = 0, fl = 0;
     for (int c = 0; c < 3; c++)
         u[c] = d[c] / L;
+    // which way it's bent: off the line from hip to ankle the pose itself has, and that turned with the line (it was measured off the new line: a foot held a hand's breadth from
+    // where the pose has it, and the knee was over on the other side of it from one frame to the next - 13 to 26 cm, on a leg nearly straight)
+    float own[3], ol = 0, pd = 0, po[3], T[9];
     for (int c = 0; c < 3; c++)
-        pd += (k_->f0[c] - k_->b0[c]) * u[c], fd += fwd[c] * u[c];
+        own[c] = ank[c] - k_->b0[c], ol += own[c] * own[c], fd += fwd[c] * u[c];
+    ol = sqrtf(ol);
+    for (int c = 0; c < 3; c++)
+        own[c] = ol > 0.05f ? own[c] / ol : u[c], pd += ua[c] * own[c];
+    for (int c = 0; c < 3; c++)
+        po[c] = ua[c] - own[c] * pd;
+    turn_between(own, u, T);
     float f[3];
     for (int c = 0; c < 3; c++) {
-        pe[c] = k_->f0[c] - k_->b0[c] - u[c] * pd, f[c] = fwd[c] - u[c] * fd;
+        pe[c] = T[c * 3] * po[0] + T[c * 3 + 1] * po[1] + T[c * 3 + 2] * po[2], f[c] = fwd[c] - u[c] * fd;
         pl += pe[c] * pe[c], fl += f[c] * f[c];
     }
     pl = sqrtf(pl), fl = sqrtf(fl);
@@ -5395,9 +5515,8 @@ static void mic_to_mouth(Band3D * m, const Band3DDraw * d, float (*M)[12])
         return;
     }
     int jb = m->njaw && m->jaw >= 0 && m->jaw < 128 && acc_ok(m, m->jaw) ? m->jaw : 6;
-    float mouth[3], head[3], mic[3], hand[2][3];
+    float mouth[3], mic[3], hand[2][3];
     xf(M[jb], m->bcen[jb], mouth);
-    xf(M[6], m->bcen[6], head);
     xf(M[125], m->bcen[125], mic);
     xf(M[10], m->bcen[10], hand[0]);
     xf(M[14], m->bcen[14], hand[1]);
@@ -5414,14 +5533,20 @@ static void mic_to_mouth(Band3D * m, const Band3DDraw * d, float (*M)[12])
     }
     if (!in_hand)
         MICWHY("not in hand");
-    // the face's way: from the head's middle (the hair behind it) to the mouth, level
-    float f[3] = {mouth[0] - head[0], 0, mouth[2] - head[2]}, fl = sqrtf(f[0] * f[0] + f[2] * f[2]);
-    if (fl < 1e-3f)
+    // the face's way, and its up: the head's own (from its middle to the mouth, level, it was: with the head bowed the mouth's under it or behind, that way was backwards,
+    // and the mic and the hand with it went into the chest)
+    float f[3] = {-M[6][2], -M[6][6], -M[6][10]}, up_[3] = {M[6][1], M[6][5], M[6][9]};
+    if (unit3(f) < 1e-3f || unit3(up_) < 1e-3f)
         return;
-    f[0] /= fl, f[2] /= fl;
     // the mic just in front of the mouth and a little under it, pointing up at it as a singer holds one (moved there
     // straight, it kept the clip's angle: out sideways from the hand, its head in the air beside the face)
-    float tgt[3] = {mouth[0] + f[0] * 0.07f, mouth[1] - 0.06f, mouth[2] + f[2] * 0.07f};
+    // (level in front of them while they look ahead; by the face itself as they bow past thirty degrees)
+    float tgt[3], lv[3] = {f[0], 0, f[2]};
+    const float bowed = unit3(lv) > 0.05f ? smooth01(-f[1], 0.45f, 0.80f) : 1;
+    for (int c = 0; c < 3; c++) {
+        const float a = lv[c] * 0.07f - (c == 1 ? 0.06f : 0), b = f[c] * 0.07f - up_[c] * 0.06f;
+        tgt[c] = mouth[c] + a + (b - a) * bowed;
+    }
     if (d->mic_own) {
         // a whole performance, made to another song's words: its mic is where it was for those. As it is while it's near the mouth, and only what's
         // over that brought back (Hayley sang The Kill with it 30 cm from her face)
@@ -6341,6 +6466,14 @@ static void pose_dump(const Band3D * m, const Band3DDraw * d, float (*M)[12])
     static float every = -1;            // (GHV_POSEEVERY: one each so many seconds, not all of them)
     if (every < 0)
         every = getenv("GHV_POSEEVERY") ? (float)atof(getenv("GHV_POSEEVERY")) : 0;
+    static float only[2] = {-1, -1};    // (GHV_POSEDUMP_AT="from to": those seconds of the song's own clock only, plat_test_song's)
+    if (only[0] < 0) {
+        only[0] = 0;
+        if (getenv("GHV_POSEDUMP_AT"))
+            sscanf(getenv("GHV_POSEDUMP_AT"), "%f %f", &only[0], &only[1]);
+    }
+    if (only[1] > 0 && (d->stamp - 5000 < only[0] || d->stamp - 5000 > only[1]))
+        return;
     static struct { const Band3D * m; double t; } was[8];
     int w = 0;
     while (w < 7 && was[w].m && was[w].m != m)
@@ -6657,14 +6790,15 @@ static float vol3(const float * q)
 }
 
 // How far bone b, as mixed, is from a turn of the same bone in a pose as it was captured (S), and that bone turned the way the
-// mix has it (N, its 3 x 3): false, near enough a turn already
-static bool bone_turned(const float * mixed, const float * S, float N[12])
+// mix has it (N, its 3 x 3), as much of it as it's needed: 0, near enough a turn already; 1, all of it. (It was all or nothing, from a twentieth off: a chest and a head
+// jumped ten centimetres the frame a change of move had settled that far)
+static float bone_turned(const float * mixed, const float * S, float N[12])
 {
     const float R[12] = {S[0], S[1], S[2], 0, S[4], S[5], S[6], 0, S[8], S[9], S[10], 0};
     static const float I[12] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0};
     float inv[12], X[9], Q[9];
     if (!rel34(R, I, inv))
-        return false;
+        return 0;
     for (int r = 0; r < 3; r++)
         for (int c = 0; c < 3; c++)
             X[r * 3 + c] = mixed[r * 4] * inv[c] + mixed[r * 4 + 1] * inv[4 + c] + mixed[r * 4 + 2] * inv[8 + c];
@@ -6674,17 +6808,27 @@ static bool bone_turned(const float * mixed, const float * S, float N[12])
             const float d = X[i] * X[j] + X[3 + i] * X[3 + j] + X[6 + i] * X[6 + j] - (i == j);
             off = fmaxf(off, fabsf(d));
         }
-    if (off < 0.05f)
-        return false;
+    const float w = off < 0.015f ? 0 : smooth01(off, 0.015f, 0.07f);
+    if (w <= 0)
+        return 0;
     if (!nearest_turn(X, Q))
         for (int k = 0; k < 9; k++)
             Q[k] = k % 4 == 0;
     for (int r = 0; r < 3; r++) {
-        for (int c = 0; c < 3; c++)
-            N[r * 4 + c] = Q[r * 3] * S[c] + Q[r * 3 + 1] * S[4 + c] + Q[r * 3 + 2] * S[8 + c];
+        for (int c = 0; c < 3; c++) {
+            const float t = Q[r * 3] * S[c] + Q[r * 3 + 1] * S[4 + c] + Q[r * 3 + 2] * S[8 + c];
+            N[r * 4 + c] = mixed[r * 4 + c] + (t - mixed[r * 4 + c]) * w;
+        }
         N[r * 4 + 3] = 0;
     }
-    return true;
+    return w;
+}
+
+// o's point j set down at the point at
+static void put_at(float * o, const float j[3], const float at[3])
+{
+    for (int r = 0; r < 3; r++)
+        o[r * 4 + 3] = at[r] - (o[r * 4] * j[0] + o[r * 4 + 1] * j[1] + o[r * 4 + 2] * j[2]);
 }
 
 // Bones between two poses turned far apart. Mixed a number at a time a bone isn't turned halfway: it's pressed flat between them
@@ -6719,26 +6863,49 @@ static void unsquash(Band3D * m, float (*M)[12], const float * clean)
     }
     float N[12], was[12];
     memcpy(was, M[HEAD], sizeof(was));
-    bool below = false;                 // (one under it moved: it goes with it)
+    // (the legs as mixed: their joints meet, whatever shape the bones are in)
+    const bool legs = m->legs_ok > 0;
+    float hips[12], leg[2][3][12], under[12], bent[2] = {0, 0}, moved = 0;     // (bent: how much of them is made again; under: the bone below as mixed)
+    memcpy(hips, M[PELVIS], sizeof(hips));
+    memcpy(under, hips, sizeof(under));
+    for (int k = 0; k < 6 && legs; k++)
+        memcpy(leg[k / 3][k % 3], M[LEG[k / 3] + k % 3], sizeof(N));
+    bool below = false;                 // (one under it moved: it goes with it, by as much)
     for (int b = 0; b < 128; b++) {
         if ((b >= 63 && b <= 92) || (b >= 95 && b <= 103))
             continue;                   // (the face, the hair)
         const float * S = clean + b * 12, * j = NULL;
         const bool spine = b > PELVIS && b <= HEAD;
-        const bool turned = bone_turned(M[b], S, N);
+        const float turned = bone_turned(M[b], S, N);
+        if (legs && b >= LEG[0] && b <= FOOT[1]) {      // (turned here, and put together below)
+            if (turned > 0)
+                N[3] = M[b][3], N[7] = M[b][7], N[11] = M[b][11], memcpy(M[b], N, sizeof(N)), bent[b >= LEG[1]] = fmaxf(bent[b >= LEG[1]], turned);
+            continue;
+        }
         if (spine) {
             j = m->head_j[b - PELVIS - 1];
             if ((j[0] == 0 && j[1] == 0 && j[2] == 0) || (b > CHEST && m->head_ok < 0))
                 j = NULL;
         }
-        if (!turned && !(j && below))
+        float mix[12];
+        memcpy(mix, M[b], sizeof(mix));
+        if (b == PELVIS)
+            moved = turned;
+        if (!(turned > 0) && !(j && below)) {
+            if (spine)
+                memcpy(under, mix, sizeof(under));
             continue;
-        if (!turned)
+        }
+        if (!(turned > 0))
             memcpy(N, M[b], sizeof(N));
         float at[3];
-        if (j)
-            xf(M[b - 1], j, at);        // (where what it stands on has its joint)
-        else {
+        if (j) {
+            // (where the mix has its joint, and that gone as far as the bone it's on has it gone)
+            float a[3], c[3];
+            xf(mix, j, at), xf(M[b - 1], j, a), xf(under, j, c);
+            for (int k = 0; k < 3; k++)
+                at[k] += a[k] - c[k];
+        } else {
             j = m->bcen[b];
             if (j[0] == 0 && j[1] == 0 && j[2] == 0)
                 continue;               // (no flesh of its own: nothing to see, a mark others are placed by)
@@ -6747,7 +6914,47 @@ static void unsquash(Band3D * m, float (*M)[12], const float * clean)
         for (int r = 0; r < 3; r++)
             N[r * 4 + 3] = at[r] - (N[r * 4] * j[0] + N[r * 4 + 1] * j[1] + N[r * 4 + 2] * j[2]);
         memcpy(M[b], N, sizeof(N));
+        if (spine)
+            memcpy(under, mix, sizeof(under));
         below = spine || b == PELVIS;
+    }
+    // the legs from the hips down to where the mix has their feet. Each bone turned about its own middle came off the next: a thigh 9 cm from its hip, a shin 11 cm from its knee, for a tenth
+    // of a second in a change of move
+    for (int k = 0; k < 2 && legs; k++) {
+        const float much = fmaxf(bent[k], moved);
+        if (!(much > 0))
+            continue;
+        float toe[2][12];
+        memcpy(toe[0], M[TOE[k]], sizeof(toe[0])), memcpy(toe[1], M[FOOT_AT[k]], sizeof(toe[1]));
+        const float (*j)[3] = (const float (*)[3])m->leg_j[k];
+        float * thigh = M[LEG[k]], * shin = thigh + 12, a[3], c[3], hip[3], want[3], fwd[3] = {-M[PELVIS][2], -M[PELVIS][6], -M[PELVIS][10]};
+        xf(leg[k][0], j[0], hip), xf(M[PELVIS], j[0], a), xf(hips, j[0], c), xf(leg[k][2], j[2], want);
+        for (int i = 0; i < 3; i++)
+            hip[i] += a[i] - c[i];
+        put_at(thigh, j[0], hip);
+        xf(thigh, j[1], a), put_at(shin, j[1], a);
+        ArmIK ik;
+        if (leg_ik(j, thigh, shin, want, fwd, &ik)) {
+            arm_ik_move(thigh, &ik, 0), arm_ik_move(shin, &ik, 1);
+            for (int i = 0; i < 3; i++)
+                M[TOE[k]][i * 4 + 3] += ik.h1[i] - want[i], M[FOOT_AT[k]][i * 4 + 3] += ik.h1[i] - want[i];
+            memcpy(want, ik.h1, sizeof(want));      // (as near as the leg goes)
+        }
+        put_at(M[FOOT[k]], j[2], want);
+        // (as much of all that as there's need of it)
+        for (int g = 0; g < 5 && much < 1; g++) {
+            float * o = g < 3 ? M[LEG[k] + g] : M[g == 3 ? TOE[k] : FOOT_AT[k]];
+            const float * was_ = g < 3 ? leg[k][g] : toe[g - 3];
+            for (int q = 0; q < 12; q++)
+                o[q] = was_[q] + (o[q] - was_[q]) * much;
+        }
+        // (the skirt's and the coat's tails on that thigh)
+        for (int b = 108; b <= 111; b++)
+            if ((b & 1 ? 15 : 18) == LEG[k] && acc_ok(m, b)) {
+                xf(thigh, m->bcen[b], a), xf(leg[k][0], m->bcen[b], c);
+                for (int i = 0; i < 3; i++)
+                    M[b][i * 4 + 3] += a[i] - c[i];
+            }
     }
     const bool same = !memcmp(was, M[HEAD], sizeof(was));
     // the face with the head: as the mix has it on the mixed one, or (that one far from a head) as the clean pose does
@@ -6767,6 +6974,46 @@ static void unsquash(Band3D * m, float (*M)[12], const float * clean)
     if (!same && !getenv_hairswing())
         for (int b = 95; b <= 103; b++)
             memcpy(M[b], M[HEAD], sizeof(M[b]));        // (the hair, as pose_model_inner has it on the head)
+}
+
+// No head further round from its chest than a neck takes it. Some captures whip one round a quarter turn more for two tenths of a second, a mix of two moves ends past either, and a look
+// still on its way down from a head thrown back came to 108 degrees: a Judy's stood 131 from her chest, over her own back. From 62 on each degree counts for less, 82 being all there is;
+// the neck has a third of what's taken off
+static void neck_most(Band3D * m, float (*M)[12])
+{
+    const float from = 1.08f, room = 0.35f, * C = M[4], * H = M[m->head];
+    if (!m->nhead || m->nbones < 128)
+        return;
+    float R[3][3], c[3] = {0, 0, 0}, h[3] = {0, 0, 0}, u[3], w[3] = {0, 0, 0};
+    for (int k = 0; k < 3; k++) {
+        for (int r = 0; r < 3; r++)
+            c[k] += C[r * 4 + k] * C[r * 4 + k], h[k] += H[r * 4 + k] * H[r * 4 + k];
+        c[k] = 1 / (sqrtf(c[k]) + 1e-9f), h[k] = 1 / (sqrtf(h[k]) + 1e-9f);
+    }
+    for (int i = 0; i < 3; i++)
+        for (int j = 0; j < 3; j++)
+            R[i][j] = (C[i] * H[j] + C[4 + i] * H[4 + j] + C[8 + i] * H[8 + j]) * c[i] * h[j];
+    const float turned = acosf(fmaxf(-1, fminf(1, (R[0][0] + R[1][1] + R[2][2] - 1) / 2)));
+    if (!(turned > from) || turned > 3.05f)
+        return;
+    u[0] = R[2][1] - R[1][2], u[1] = R[0][2] - R[2][0], u[2] = R[1][0] - R[0][1];
+    for (int r = 0; r < 3; r++)
+        for (int k = 0; k < 3; k++)
+            w[r] += C[r * 4 + k] * c[k] * u[k];
+    const float off = turned - from - room * (1 - expf(-(turned - from) / room));
+    if (!m->bcen_ok)
+        bcen_init(m);
+    int32_t up_[161];
+    int n = 0;
+    up_[n++] = 5;
+    for (int i = 0; i < m->nhead && n < 161; i++)
+        up_[n++] = m->head_bones[i];
+    for (int part = 0; part < 2; part++) {
+        const int b = part ? m->head : 5;
+        const float * Q = M[b], * at = part ? m->head_at : m->bcen[5];
+        const float ax[6] = {at[0], at[1], at[2], Q[0] * w[0] + Q[4] * w[1] + Q[8] * w[2], Q[1] * w[0] + Q[5] * w[1] + Q[9] * w[2], Q[2] * w[0] + Q[6] * w[1] + Q[10] * w[2]};
+        turn_bones(M, b, ax, part ? m->head_bones : up_, part ? m->nhead : n, -off * (part ? 0.66f : 0.34f));
+    }
 }
 
 // The drummer's kit, World Tour's, the same for all 22 of them: where a stick lands on each piece, his left one's and his right one's (metres, as
@@ -7705,7 +7952,8 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
 {
     m->pose_t = d->stamp;
     if (d->fresh)                       // (at a cut: where their feet had them is of what they did before)
-        m->fl_off[0] = m->fl_off[1] = m->fl_off[2] = m->fl_dy = 0, m->fl_have[0] = m->fl_have[1] = false, m->fl_lo = 1e9f, m->fl_up = 0;
+        m->fl_off[0] = m->fl_off[1] = m->fl_off[2] = m->fl_dy = 0, m->fl_have[0] = m->fl_have[1] = false, m->fl_lo = 1e9f, m->fl_up = 0,
+        m->elbow[0].set = m->elbow[1].set = false;      // (a hand was brought out of the body over the first tenths of a second of a new shot)
     float (*M)[12] = sc->M, (*LS)[12] = sc->LS;
     uint8_t * layered = sc->layered;
     const float * A = frame_mats(m, d, d->alt_a, d->fa), * B = frame_mats(m, d, d->alt_b, d->fb);
@@ -8585,6 +8833,7 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
     if (band3d_eases() && (m->ine || (m->ine = calloc(1, sizeof(*m->ine))) != NULL)) {
         inertia(m, d, M, noturn != 0);
         unsquash(m, M, most);      // (what it eases with is a mix too)
+        neck_most(m, M);
     } else {
         // eased: every bone half way to its new place each frame (about 30 ms behind: a strike still lands), and where
         // they stand on the floor much more slowly, so a loop that starts somewhere else is walked to, not jumped to
@@ -10231,6 +10480,36 @@ static bool dry_run;
 void band3d_dry(bool on)
 {
     dry_run = on;
+}
+
+// somewhere else now, in another light, doing something else: nothing of where they were, how they stood or were moving is carried over into the next pose
+void band3d_fresh(Band3D * m)
+{
+    if (!m)
+        return;
+    band3d_release(m);
+    m->have_prev = false, m->prev_t = -1e9;
+    if (m->ine)
+        m->ine->have_src = m->ine->have_raw2 = m->ine->have2 = m->ine->on = m->ine->pend = m->ine->fading = false;
+    m->kept_ok[0] = m->kept_ok[1] = false;
+    m->fl_off[0] = m->fl_off[1] = m->fl_off[2] = m->fl_dy = 0;
+    m->fl_have[0] = m->fl_have[1] = false;
+}
+
+void band3d_anew(Band3D * m)
+{
+    if (!m || !m->posed)
+        return;
+    m->skip++, m->anew = true;
+#ifndef __vita__
+    m->fz_t++, m->fz_said++;
+#endif
+}
+
+void band3d_restart(Band3D * m)
+{
+    if (m)
+        m->skip = 0, m->anew = false, m->turn = 0;
 }
 
 double band3d_clock(const Band3D * m)
@@ -12960,12 +13239,34 @@ void venue3d_lamps(Venue3D * v, const LsLamp * lamps, int n, float deep)
                     nm[q[k] * 3 + d] += x[d];
         }
         float much[LAMPS] = {0};
-        for (int k = 0; k < p->vc; k++) {
+        // (the lamps none of it is in reach of, by its box, left out for all of it; and a corner's by its distance squared before the root's taken)
+        int near[LAMPS], nn = 0;
+        float lo[3] = {1e9f, 1e9f, 1e9f}, hi[3] = {-1e9f, -1e9f, -1e9f};
+        for (int k = 0; k < p->vc; k++)
+            for (int c = 0; c < 3; c++)
+                lo[c] = fminf(lo[c], p->xyz[k * 3 + c]), hi[c] = fmaxf(hi[c], p->xyz[k * 3 + c]);
+        for (int q = 0; q < n; q++) {
+            const LsLamp * L = &lamps[q];
+            float d2 = 0;
+            for (int c = 0; c < 3 && L->type != 3; c++) {
+                const float o = L->pos[c] < lo[c] ? lo[c] - L->pos[c] : L->pos[c] > hi[c] ? L->pos[c] - hi[c] : 0;
+                d2 += o * o;
+            }
+            if (L->type == 3 || d2 < L->a1 * L->a1 * 1.0001f || L->a0 >= L->a1)
+                near[nn++] = q;
+        }
+        for (int k = 0; k < p->vc && nn; k++) {
             const float * P = p->xyz + k * 3;
             float N[3] = {nm[k * 3], nm[k * 3 + 1], nm[k * 3 + 2]};
             unit3(N);
-            for (int q = 0; q < n; q++) {
+            for (int qi = 0; qi < nn; qi++) {
+                const int q = near[qi];
                 const LsLamp * L = &lamps[q];
+                if (L->type != 3 && L->a0 < L->a1) {
+                    const float x = L->pos[0] - P[0], y = L->pos[1] - P[1], z = L->pos[2] - P[2];
+                    if (x * x + y * y + z * z > L->a1 * L->a1 * 1.0001f)
+                        continue;
+                }
                 float u[3], g = 1;
                 if (L->type == 3)
                     for (int c = 0; c < 3; c++)
@@ -13917,82 +14218,128 @@ void venue3d_draw_beams(const Band3DDraw * cam, const float (*pos)[3], const flo
     }
 }
 
-// whether the line from + d t meets a box between t0 and t1
-static bool line_box(const float from[3], const float d[3], const float lo[3], const float hi[3], float t0, float t1)
+// Whether the line from + d t meets a box between t0 and t1, 1 / d (inv, 0: it doesn't go that way) worked out once for all the boxes it's tried on: a hair generous, the
+// triangles in it have the last word
+static inline bool ray_box(const float from[3], const float inv[3], const float lo[3], const float hi[3], float t0, float t1)
 {
     for (int a = 0; a < 3; a++) {
-        if (fabsf(d[a]) < 1e-9f) {
+        if (inv[a] == 0) {
             if (from[a] < lo[a] || from[a] > hi[a])
                 return false;
             continue;
         }
-        float ta = (lo[a] - from[a]) / d[a], tb = (hi[a] - from[a]) / d[a];
-        if (ta > tb) {
-            float x = ta;
-            ta = tb;
-            tb = x;
-        }
-        t0 = ta > t0 ? ta : t0;
-        t1 = tb < t1 ? tb : t1;
-        if (t0 > t1)
-            return false;
+        const float ta = (lo[a] - from[a]) * inv[a], tb = (hi[a] - from[a]) * inv[a], n = ta < tb ? ta : tb, x = ta < tb ? tb : ta;
+        t0 = n > t0 ? n : t0;
+        t1 = x < t1 ? x : t1;
     }
-    return true;
+    return t0 <= t1 + 1e-5f;
 }
 
 // How far along the way between two places on the stage (its axes) the venue first stands, near..0.9; 1: nowhere. any:
 // the first found will do. A song asks this two thousand times as it loads, of parts of thousands of triangles: a box
-// for each few of them first
+// for each few of them first, and one for each few of those boxes
 #define RUN_TRIS 16
+#define RUN_RUNS 16
+
+// a stretch of a part's triangles, from t0 up to t1: whichever the line meets first (any: whichever's come to first), when it's before best
+static float tris_hit(const V3Part * p, int t0, int t1, const float from[3], const float d[3], float near, float best, bool any)
+{
+    for (int t = t0; t < t1; t++) {
+        const float * a = p->xyz + p->idx[t * 3] * 3, * b = p->xyz + p->idx[t * 3 + 1] * 3, * c = p->xyz + p->idx[t * 3 + 2] * 3;
+        float e1[3] = {b[0] - a[0], b[1] - a[1], b[2] - a[2]}, e2[3] = {c[0] - a[0], c[1] - a[1], c[2] - a[2]};
+        float h[3] = {d[1] * e2[2] - d[2] * e2[1], d[2] * e2[0] - d[0] * e2[2], d[0] * e2[1] - d[1] * e2[0]};
+        float det = e1[0] * h[0] + e1[1] * h[1] + e1[2] * h[2];
+        if (det > -1e-7f && det < 1e-7f)
+            continue;
+        float f = 1 / det, s[3] = {from[0] - a[0], from[1] - a[1], from[2] - a[2]};
+        float u = f * (s[0] * h[0] + s[1] * h[1] + s[2] * h[2]);
+        if (u < 0 || u > 1)
+            continue;
+        float q[3] = {s[1] * e1[2] - s[2] * e1[1], s[2] * e1[0] - s[0] * e1[2], s[0] * e1[1] - s[1] * e1[0]};
+        float w = f * (d[0] * q[0] + d[1] * q[1] + d[2] * q[2]);
+        if (w < 0 || u + w > 1)
+            continue;
+        float k = f * (e2[0] * q[0] + e2[1] * q[1] + e2[2] * q[2]);
+        if (k > near && k < 0.9f && k < best) {
+            best = k;               // short of them: the last tenth is their own stand, their monitor
+            if (any)
+                return best;
+        }
+    }
+    return best;
+}
+
+// each few triangles' box, then each few boxes' (after them)
+static void part_runs(V3Part * p)
+{
+    const int nr = (p->tc + RUN_TRIS - 1) / RUN_TRIS, nb = (nr + RUN_RUNS - 1) / RUN_RUNS;
+    p->runs = malloc((size_t)(nr + nb) * 24);
+    if (!p->runs)
+        return;
+    for (int t = 0; t < p->tc; t++) {
+        float * r = p->runs + t / RUN_TRIS * 6;
+        for (int k = 0; k < 3; k++)
+            for (int c = 0; c < 3; c++) {
+                // (a hair over: a flat floor's box has no height, and rounding would miss it)
+                float x = p->xyz[p->idx[t * 3 + k] * 3 + c], e = 0.001f + fabsf(x) * 1e-5f;
+                bool first = t % RUN_TRIS == 0 && k == 0;
+                r[c] = first || x - e < r[c] ? x - e : r[c];
+                r[c + 3] = first || x + e > r[c + 3] ? x + e : r[c + 3];
+            }
+    }
+    for (int i = 0; i < nr; i++) {
+        const float * r = p->runs + i * 6;
+        float * b = p->runs + (nr + i / RUN_RUNS) * 6;
+        for (int c = 0; c < 3; c++) {
+            b[c] = i % RUN_RUNS == 0 || r[c] < b[c] ? r[c] : b[c];
+            b[c + 3] = i % RUN_RUNS == 0 || r[c + 3] > b[c + 3] ? r[c + 3] : b[c + 3];
+        }
+    }
+}
+
 static float venue3d_hit(const Venue3D * v, const float from[3], const float to[3], float near, bool any)
 {
     float best = 1;
     if (!v)
         return best;
-    float d[3] = {to[0] - from[0], to[1] - from[1], to[2] - from[2]};
+    float d[3] = {to[0] - from[0], to[1] - from[1], to[2] - from[2]}, inv[3];
+    for (int a = 0; a < 3; a++)
+        inv[a] = fabsf(d[a]) < 1e-9f ? 0 : 1 / d[a];
+    // (what stood in the last one's way first, when any will do: most of these are asked side by side)
+    static const V3Part * last;
+    static const Venue3D * last_of;
+    static int last_run;
+    if (any && last && last_of == v && !last->live && !(last->mat && (last->glow || last->alpha))) {
+        const int t0 = last_run * RUN_TRIS, t1 = t0 + RUN_TRIS < last->tc ? t0 + RUN_TRIS : last->tc;
+        const float k = tris_hit(last, t0, t1, from, d, near, best, true);
+        if (k < 1)
+            return k;
+    }
     for (int i = 0; i < v->nparts; i++) {
         V3Part * p = &v->parts[i];
         if (p->live || (p->mat && (p->glow || (any && p->alpha))))
             continue;                   // (a beam of light stops nothing, nor what's never in the one place, nor does a window what looks through it)
         // the box first (the part of the line the triangles are judged on)
-        if (!line_box(from, d, p->lo, p->hi, near, 0.9f))
+        if (!ray_box(from, inv, p->lo, p->hi, near, 0.9f))
             continue;
-        if (!p->runs && p->tc > RUN_TRIS && (p->runs = malloc((size_t)((p->tc + RUN_TRIS - 1) / RUN_TRIS) * 24)))
-            for (int t = 0; t < p->tc; t++) {
-                float * r = p->runs + t / RUN_TRIS * 6;
-                for (int k = 0; k < 3; k++)
-                    for (int c = 0; c < 3; c++) {
-                        // (a hair over: a flat floor's box has no height, and rounding would miss it)
-                        float x = p->xyz[p->idx[t * 3 + k] * 3 + c], e = 0.001f + fabsf(x) * 1e-5f;
-                        bool first = t % RUN_TRIS == 0 && k == 0;
-                        r[c] = first || x - e < r[c] ? x - e : r[c];
-                        r[c + 3] = first || x + e > r[c + 3] ? x + e : r[c + 3];
-                    }
+        if (!p->runs && p->tc > RUN_TRIS)
+            part_runs(p);
+        const int nr = (p->tc + RUN_TRIS - 1) / RUN_TRIS;
+        for (int r = 0; r < nr; r++) {
+            if (p->runs) {
+                if (r % RUN_RUNS == 0 && nr > RUN_RUNS && !ray_box(from, inv, p->runs + (nr + r / RUN_RUNS) * 6, p->runs + (nr + r / RUN_RUNS) * 6 + 3, near, 0.9f)) {
+                    r += RUN_RUNS - 1;
+                    continue;
+                }
+                if (!ray_box(from, inv, p->runs + r * 6, p->runs + r * 6 + 3, near, 0.9f))
+                    continue;
             }
-        for (int t = 0; t < p->tc; t++) {
-            if (p->runs && t % RUN_TRIS == 0 && !line_box(from, d, p->runs + t / RUN_TRIS * 6, p->runs + t / RUN_TRIS * 6 + 3, near, 0.9f)) {
-                t += RUN_TRIS - 1;
-                continue;
-            }
-            const float * a = p->xyz + p->idx[t * 3] * 3, * b = p->xyz + p->idx[t * 3 + 1] * 3, * c = p->xyz + p->idx[t * 3 + 2] * 3;
-            float e1[3] = {b[0] - a[0], b[1] - a[1], b[2] - a[2]}, e2[3] = {c[0] - a[0], c[1] - a[1], c[2] - a[2]};
-            float h[3] = {d[1] * e2[2] - d[2] * e2[1], d[2] * e2[0] - d[0] * e2[2], d[0] * e2[1] - d[1] * e2[0]};
-            float det = e1[0] * h[0] + e1[1] * h[1] + e1[2] * h[2];
-            if (det > -1e-7f && det < 1e-7f)
-                continue;
-            float f = 1 / det, s[3] = {from[0] - a[0], from[1] - a[1], from[2] - a[2]};
-            float u = f * (s[0] * h[0] + s[1] * h[1] + s[2] * h[2]);
-            if (u < 0 || u > 1)
-                continue;
-            float q[3] = {s[1] * e1[2] - s[2] * e1[1], s[2] * e1[0] - s[0] * e1[2], s[0] * e1[1] - s[1] * e1[0]};
-            float w = f * (d[0] * q[0] + d[1] * q[1] + d[2] * q[2]);
-            if (w < 0 || u + w > 1)
-                continue;
-            float k = f * (e2[0] * q[0] + e2[1] * q[1] + e2[2] * q[2]);
-            if (k > near && k < 0.9f && k < best) {
-                best = k;               // short of them: the last tenth is their own stand, their monitor
-                if (any)
-                    return best;
+            const int t0 = r * RUN_TRIS, t1 = t0 + RUN_TRIS < p->tc ? t0 + RUN_TRIS : p->tc;
+            const float was = best;
+            best = tris_hit(p, t0, t1, from, d, near, best, any);
+            if (any && best < was) {
+                last = p, last_of = v, last_run = r;
+                return best;
             }
         }
     }
@@ -14024,12 +14371,17 @@ float venue3d_floor(const Venue3D * v, float x, float z, float top, float bottom
 #ifndef GHV_BUILD
 #define GHV_BUILD 0
 #endif
-static void songpose_path(char * out, size_t n, const char * rocker, const char * song, int nf, int nbones, size_t lb)
+uint32_t band3d_song_hash(const char * song)
 {
     uint32_t h = 2166136261u;
     for (const char * k = song; *k; k++)
         h = (h ^ (uint8_t)*k) * 16777619u;
-    snprintf(out, n, "%stmp/songpose/%s_%08x_%d_%d_%u.pose", plat_data_dir(), rocker, (unsigned)h, nf, nbones, (unsigned)lb);
+    return h;
+}
+
+static void songpose_path(char * out, size_t n, const char * rocker, const char * song, int nf, int nbones, size_t lb)
+{
+    snprintf(out, n, "%stmp/songpose/%s_%08x_%d_%d_%u.pose", plat_data_dir(), rocker, (unsigned)band3d_song_hash(song), nf, nbones, (unsigned)lb);
 }
 
 static bool songpose_read(const char * path, float * mats, size_t ab, float * lay, size_t lb)
@@ -14120,13 +14472,11 @@ void band3d_song(Band3D * m, const char * rocker, const char * song)
     if (role >= 2 && song[0] && disc_band_dir()) {
         char rp[800];
         snprintf(rp, sizeof(rp), "%ssong/%s.rig", disc_band_dir(), rocker);
-        FILE * rf = fopen(rp, "rb");
-        int32_t h[4] = {0, 0, 0, 0};
-        if (rf) {
-            if (fread(h, 4, 4, rf) == 4 && !memcmp(h, "RIG1", 4))
-                m->female = h[3] != 0;
-            fclose(rf);
-        }
+        size_t rn = 0;
+        const uint8_t * rig = disc_small(rp, &rn);
+        int32_t h[4];
+        if (rig && rn >= sizeof(h) && !memcmp(rig, "RIG1", 4))
+            memcpy(h, rig, sizeof(h)), m->female = h[3] != 0;
     }
     // (and Ozzy keeps his own: World Tour gives him his own moves, a handheld mic and no stand - the songs' singing
     // loops are stand singers', and put a stand through him with the mic away from his mouth)
