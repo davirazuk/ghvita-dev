@@ -3417,7 +3417,7 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
       "O hud claude o hud de baixo ... o rail claude" (2026-12-24, after "if I said the hood isn't done, the hood isn't done (the bottom one)", which I took for the meters' feet and the rating): THE BOTTOM HUD
       IS THE RAIL. st_bar: a metal bar from the meters' feet down off the screen. What they threw out before (2026-12, "you brought back the shit rails") was a rail UP the board, past the meters: still out.
       DONE: the rail, the meters, the dial, the foot, the idles and the endings are all in v1249.
-- [ ] 17. THEN RELEASE, "oh and when you finish get everythin in the sd2vita" (2026-12-23: the card they plug in here, /run/media/<user>/VITASD - they asked, so writing the game to it is fine now), then
+- [x] 17. THEN RELEASE, "oh and when you finish get everythin in the sd2vita" (2026-12-23: the card they plug in here, /run/media/<user>/VITASD - they asked, so writing the game to it is fine now), then
       "singer animation after before the new picture mode" (2026-12-23).
 - [x] 18a. (2026-12-24) Singer: World Tour's whole performances skipped `mic_to_mouth` (d3.mic_own), so they sang other songs' words with the mic away: now brought back past 5 cm, never out of its stand.
 - [x] 18. (2026-12-24: res.drawn_names, pick_band) THEN "after you do and release all, bring back the og picture mode but better and yea arcade mode whoooohooo" (2026-12-23): the first look of the game - the venue a picture, the
@@ -3609,11 +3609,16 @@ songs in one session, menus between them, on the build with worker threads (buil
       2026-12-25: gone through, message by message, and the game looked at again with nothing chosen: 192 random moments of twelve songs (the kit's rnd.sh, rndm.sh), every HUD in sixteen modes, every rocker front and
       back. Found and fixed: CHANGES.md "Everything looked at once more". WORTH KEEPING: the kit's cutchk.sh and slide.sh (does a cut's first frame look where its second does; how far the picture slides after it).
       THE LESSON: the summary's "done" entries were done, and the bugs were beside them. Look at random moments, not at the ones you made.
+      In the repository now, for whoever comes next (each says how at its top): tools/dev/random.sh (sixteen moments of a song nobody chose), slides.sh (does a cut begin where it stays), published.sh (the Linux
+      package as it's published, with its own art), run.sh (the game hidden, muted and scripted, under all of them).
       AND THEN THE WORST OF ALL, found by reading back what was on the Vita's card ("written 1"): the hits' fire (assets/hwfx*) was in no release since v1270. ART MADE HERE HAS TO BE `git add -f`ed: assets/ is
       ignored. tools/check_assets.py (the smoke test's first line) says so now. AND: LOOK AT A RELEASE'S OWN PACKAGE, run with ITS assets, not the kit's (the kit's app folder had hwfx put in by hand, and so every
       test of the Vita showed the fire): the kit's rel.sh BUILD does it for the PC's and the Vita's.
-      SHIPPED: v1274 (Z) and v1275 (AA), 2026-12-25. The web page by hand to 1275 (the kit's page.sh does it step by step as web.yml would).
-- [ ] T. "after all and the fixes for everybroken stuff i said put it all on the sd" (~21:55): when N, O, P, Q, R, S and M are released: the Vita's card, if it's in the PC (the kit's card.sh BUILD).
+      SHIPPED: v1274 (Z), v1275 (AA), v1277 (the fire), 2026-12-25. The web page by hand to 1277 (the kit's page.sh does it step by step as web.yml would). NOT IN A RELEASE YET: the loading screen's tip in the
+      game's own letters (res.c, res_wt_fonts asked for before the first of it).
+- [x] T. "after all and the fixes for everybroken stuff i said put it all on the sd" (~21:55): when N, O, P, Q, R, S and M are released: the Vita's card, if it's in the PC (the kit's card.sh BUILD).
+      DONE 2026-12-25: build 1277 on the card (read back, 1604 files), and the words of 22 World Tour songs on it (the kit's cardwords.sh: worked out here from their disc's image, put over the card's own only where that
+      was still as copied off it). The next version reaches it by the game's own updater, or the kit's card.sh BUILD.
 - [x] U. "oh and phone mode too needs work" (~22:05): the game on a phone: upright (its pad under the picture) and on its side (buttons over it), menus, the HUD there, speed. Look at pictures of each with
       the kit's eslook.sh first (GHV_TOUCH, GHV_VPADS, GHV_PHONECAM).
       DONE 2026-12-24 (fd993f0, the build after v1249): see CHANGES.md "A phone held in the hand". To look: the kit's esscr.sh TAG "SCREEN NUMBERS", esrun.sh TAG "TOUR VIEWS", estouch.sh TAG VENUE SONG FRAMES (TAPS=, WIN=720x1600).

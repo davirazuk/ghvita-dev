@@ -535,13 +535,13 @@ void res_ahead(void)
     };
     char a[600];
     for (size_t i = 0; i < sizeof(all) / sizeof(all[0]); i++) {
+        for (int k = 0; k < 3 && i == 4; k++) {         // (its letters after the first ones: res_load)
+            static const char * const names[3] = {"wt_text", "wt_body", "wt_fire"};
+            snprintf(a, sizeof(a), "%sdisc/ui/%s.png", wt_fonts_own() ? plat_data_dir() : plat_asset_dir(), names[k]);
+            gfx_ahead(a, TEX_MIPMAP);
+        }
         snprintf(a, sizeof(a), "%s%s", plat_asset_dir(), all[i].name);
         gfx_ahead(a, all[i].flags);
-    }
-    for (int k = 0; k < 3; k++) {
-        static const char * const names[3] = {"wt_text", "wt_body", "wt_fire"};
-        snprintf(a, sizeof(a), "%sdisc/ui/%s.png", wt_fonts_own() ? plat_data_dir() : plat_asset_dir(), names[k]);
-        gfx_ahead(a, TEX_MIPMAP);
     }
     for (size_t i = 0; i < sizeof(later) / sizeof(later[0]); i++) {
         snprintf(a, sizeof(a), "%s%s", plat_asset_dir(), later[i].name);
@@ -592,6 +592,8 @@ void res_load(void)
     res.display = font_load(a, b);
     if (!res.display)
         res.display = res.ui;
+    // (World Tour's letters now, not after the rest: the loading screen's tip was in the stand-in's till then, another typeface for a second at every start)
+    res_wt_fonts();
     res_loading(0.15f, "LOADING");
     snprintf(a, sizeof(a), "%sgame.png", dir);
     snprintf(b, sizeof(b), "%sgame.txt", dir);

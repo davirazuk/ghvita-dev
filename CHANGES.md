@@ -2,6 +2,10 @@
 
 Every change to the standalone game and to the port workspace is listed here, newest first.
 
+## Next
+- The loading screen's tip is in the game's own letters from the first (it was in the stand-in's till World Tour's had been loaded, last of all).
+- The web page: its few words in the visitor's language, and its download button gone 25 seconds in (it lay over the menus' titles and the songs; GET THE GAME is in the main menu).
+
 ## 2026-12-25 — The fire of a hit, for everybody
 - The hits' fire (assets/hwfx*, v1270) had never been in a release: assets/ isn't in git but for what's added by hand, a release takes the last one's art, and nobody had it but the PC it was made on. A hit was a white
   square from v1270 to v1274, and nothing in v1275. In git now, with every picture git has put over the last release's when one is built; `tools/check_assets.py` asks before each release whether anything here is in

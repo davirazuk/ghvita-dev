@@ -257,6 +257,27 @@ def on_page(html, site):
     return have | set(re.findall(r'\["/assets/([^"]+)",\d+,\d+\]', html)) | own_files(site)
 
 
+WORDS = """<script id=ghwords>(function(){var T={
+pt:["Carregando a banda, o palco e as suas m\\u00fasicas...","Baixar pro ","Downloads","Instalado, ele se atualiza sozinho. Outros sistemas: ","Ainda n\\u00e3o tem vers\\u00e3o pra este sistema: jogue aqui, ou baixe a de outro: ","Vire o celular de lado pra jogar"],
+es:["Cargando la banda, el escenario y tu m\\u00fasica...","Descargar para ","Descargas","Instalado, se actualiza solo. Otros sistemas: ","Todav\\u00eda no hay versi\\u00f3n para este sistema: juega aqu\\u00ed, o baja la de otro: ","Gira el m\\u00f3vil para jugar"],
+fr:["Chargement du groupe, de la sc\\u00e8ne et de ta musique...","T\\u00e9l\\u00e9charger pour ","T\\u00e9l\\u00e9chargements","Install\\u00e9, il se met \\u00e0 jour tout seul. Autres syst\\u00e8mes : ","Pas encore de version pour ce syst\\u00e8me : joue ici, ou prends celle d'un autre : ","Tourne ton t\\u00e9l\\u00e9phone pour jouer"],
+de:["Band, B\\u00fchne und deine Musik werden geladen...","Herunterladen f\\u00fcr ","Downloads","Installiert aktualisiert es sich selbst. Andere Systeme: ","F\\u00fcr dieses System gibt es noch keine Version: Spiel hier oder lade eine andere: ","Dreh dein Handy quer zum Spielen"],
+it:["Carico la band, il palco e la tua musica...","Scarica per ","Download","Installato, si aggiorna da solo. Altri sistemi: ","Non c'\\u00e8 ancora una versione per questo sistema: gioca qui, o prendi quella di un altro: ","Gira il telefono per giocare"]
+}[(navigator.language||"").slice(0,2)];if(!T)return;var q=function(i){return document.getElementById(i)},p=document.querySelector("#load p"),m=q("ghdlmsg");if(p)p.textContent=T[0];
+["ghdl","ghdl2"].forEach(function(i){var a=q(i);if(a)a.textContent=/^Download for /.test(a.textContent)?T[1]+a.textContent.slice(13):T[2]});
+if(m&&m.firstChild&&m.firstChild.nodeType==3)m.firstChild.data=/^Inst/.test(m.firstChild.data)?T[3]:T[4];var t=q("turn");if(t)t.textContent=T[5]})();</script>"""
+
+
+def page_words(html):
+    """the page's own words in the visitor's language, and its download button gone once the game's up (it lay over the menus' titles and the songs; GET THE GAME is in the main menu)"""
+    html = re.sub(r"<script id=ghwords>.*?</script>", "", html, flags=re.S)
+    end = html.rindex("</body>")
+    html = html[:end] + WORDS + html[end:]
+    if "@keyframes ghdl" not in html and "#ghdl{position:fixed;" in html:
+        html = html.replace("#ghdl{position:fixed;", "@keyframes ghdl{to{opacity:0;visibility:hidden}}#ghdl{animation:ghdl 1s 25s forwards;position:fixed;", 1)
+    return html
+
+
 def later_named(html, prefix):
     return {n for n in re.findall(r'\["/assets/([^"]+)",\d+,\d+\]', html) if n.startswith(prefix)}
 
@@ -333,6 +354,7 @@ def main(argv=None):
             raise SystemExit("the page's router isn't where it was expected")
         html = html.replace(was, LAZY_ROUTE)
     print("page: %.1f MB before the game starts (it was %.1f)" % (sum(os.path.getsize(os.path.join(site, p)) for p in preloaded(html)) / 1e6, first / 1e6))
+    html = page_words(html)
     vs = [int(x) for x in re.findall(r"\?v=([0-9]+)", html)]
     if vs:
         v = max(vs)
