@@ -6,11 +6,16 @@ project(ghvita C)
 set(ROOT ${CMAKE_CURRENT_SOURCE_DIR}/../../..)
 add_subdirectory(${SDL_SRC} sdl2)
 set(S ${ROOT}/src)
-add_library(main SHARED
-    ${S}/main.c ${S}/player.c ${S}/achieve.c ${S}/game.c ${S}/gfx.c ${S}/font.c ${S}/audio.c ${S}/decoder.c ${S}/resamp.c
-    ${S}/cues.c ${S}/chart.c ${S}/backing.c ${S}/arcade.c ${S}/songs.c ${S}/career.c ${S}/songconv.c ${S}/res.c ${S}/json.c ${S}/net.c ${S}/dl.c
-    ${S}/mega.c ${S}/aes128.c ${S}/moggdec.c ${S}/rar.c ${S}/ppmd7.c ${S}/tour.c ${S}/vocals.c ${S}/rbcon.c ${S}/shrink.c
-    ${S}/band3d.c ${S}/replay.c ${S}/voicefx.c ${S}/aec.c ${S}/update.c ${S}/update_apply.c ${S}/p2p.c ${S}/mp.c ${S}/relay.c ${S}/disc.c ${S}/xma.c ${S}/ownshots.c ${S}/alive.c ${S}/stagefx.c ${S}/ambient.c ${S}/cards.c ${S}/faces.c ${S}/wtcam.c ${S}/lightshow.c ${S}/wtcrowd.c ${S}/crowd3d.c ${S}/bakefs.c ${S}/plat_sdl.c)
+# (the game's own list, out of the CMakeLists.txt of the other devices: one kept here went without a new file, and the phone's build of that release fell over)
+file(READ ${ROOT}/CMakeLists.txt GAME)
+string(REGEX MATCH "set\\(SRCS ([^)]*)\\)" SRCS "${GAME}")
+string(REGEX REPLACE "[ \t\r\n]+" ";" SRCS "${CMAKE_MATCH_1}")
+list(TRANSFORM SRCS PREPEND ${ROOT}/)
+list(LENGTH SRCS HOW_MANY)
+if (HOW_MANY LESS 40)
+    message(FATAL_ERROR "the game's list of sources isn't where it was in CMakeLists.txt")
+endif()
+add_library(main SHARED ${SRCS} ${S}/plat_sdl.c)
 target_compile_options(main PRIVATE -O2 -Wall -Wno-unused-parameter -Wno-missing-field-initializers)
 target_compile_definitions(main PRIVATE GHV_BUILD=${GHV_BUILD})
 set_source_files_properties(${S}/ppmd7.c PROPERTIES COMPILE_FLAGS -fno-strict-aliasing)
