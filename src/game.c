@@ -347,6 +347,8 @@ static struct {
     bool live_gtr_ok[4];
     double live_t[4];           // (when: G.t, -1e9 none yet)
     float live_yaw[4];          // and which way they face (band3d_facing)
+    float live_face[4][3];      // and look (band3d_looking; 0, 0, 0: not known)
+    bool cine_ours;             // a shot of ours in place of World Tour's, whichever of ours it is (shot_doctor)
     // the venue's own camera shots (a venue imported from the player's disc), and the one a close shot is on (-1 none)
     DiscCam real[64];
     int nreal, cine_real;
@@ -1641,7 +1643,7 @@ static CineShot cine_axe[CS_COUNT] = {
 
 // The drummer, six ways by turns, always from the side he's turned to (his hi-hat's: from the other he was a profile against the wall behind the kit, and
 // one time in five the picture was that): in front, from above onto his hands and the heads, over the hi-hat; and every other one close on the sticks. Angles swept, 2026-12-23
-enum { KIT_SHOTS = 6 };
+enum { KIT_SHOTS = 9 };
 static CineShot cine_kit[KIT_SHOTS] = {
     {0, 0.06f, 1.75f, 1.58f, 46, 34, 23, 19, 3.2f, 0.27f, 0.34f},
     {4, 0.00f, 1.02f, 0.90f, 54, 42, 35, 31, 2.4f, 0.26f, 0.33f},       // (both sticks over the toms)
@@ -1649,6 +1651,11 @@ static CineShot cine_kit[KIT_SHOTS] = {
     {3, 0.00f, 0.98f, 0.86f, 124, 110, 38, 34, 2.4f, 0.26f, 0.33f},     // (over his shoulder, onto the snare)
     {0, 0.05f, 1.66f, 1.50f, 68, 56, 17, 13, 3.0f, 0.27f, 0.34f},
     {4, 0.00f, 1.00f, 0.88f, 102, 90, 25, 21, 2.4f, 0.26f, 0.33f},      // (along the toms from his side)
+    // and the whole of him at it in the middle of the picture, over the highway's far end: from the front and above, from the front low past the toms, round his side. (To the
+    // left of the board half the picture was the wall behind him)
+    {0, -0.02f, 2.55f, 2.30f, 22, 6, 27, 23, 3.8f, 0.50f, 0.17f},
+    {0, 0.02f, 2.15f, 1.95f, -14, 10, 13, 11, 3.4f, 0.50f, 0.18f},
+    {0, 0.00f, 2.40f, 2.15f, 74, 52, 24, 20, 3.6f, 0.52f, 0.17f},
 };
 
 // (the bassist's: across the stage and turned the other way, to the middle of it - from the guitarist's side it was their back)
@@ -1668,10 +1675,15 @@ static CineShot cine_axe2[2] = {{3, 0.0f, 0.51f, 0.45f, -30, -16, 28, 23, 1.50f,
 // Which of the drummer's six it is now: the next in turn with nothing between it and him, from the side he's turned to. (One answer was kept for all of
 // them, the first one's: where a chain hung in its way the drummer was always shot from the other side, a mirror of angles made for this one, and half
 // of those saw the back of a head, right behind the highway)
-static bool kit_clear[KIT_SHOTS] = {true, true, true, true, true, true};
+static bool kit_clear[KIT_SHOTS] = {true, true, true, true, true, true, true, true, true};
+static int kit_pick = -1;               // (one of them chosen: shot_doctor)
 static int kit_shot_now(void)
 {
-    const int i = ((int)floor(G.cine_t0 / 4) % KIT_SHOTS + KIT_SHOTS) % KIT_SHOTS;
+    if (kit_pick >= 0)
+        return kit_pick;
+    // (the ones in the middle twice as often as the six at the side; close on the sticks now and then)
+    static const uint8_t by[12] = {6, 0, 7, 1, 8, 2, 6, 3, 7, 4, 8, 5};
+    const int i = by[((int)floor(G.cine_t0 / 4) % 12 + 12) % 12];
     if (G.cine_side > 0)
         return i % 4 ? 0 : 2;           // (none is: the ones in front, from the other side)
     for (int k = 0; k < KIT_SHOTS; k++)
@@ -2334,6 +2346,7 @@ static void cut_watch(void)
 
 static bool jumbo_on;                   // the big screen's own picture's being drawn (draw_jumbotron)
 static void band_first(double beat, bool solo);
+static void shot_watch(double beat);
 
 // 1: the picture's just cut; 2: they're out of it; 0: anybody'd see
 static bool band_dry;                   // draw_band poses whoever's changed, and draws nothing (band_first)
@@ -4112,7 +4125,8 @@ static void cine_warm(void)
     for (int i = 0; i < KIT_SHOTS; i++)
         kit_clear[i] = !G.venue3d || !G.marks || cine_view_clear(&cine_kit[i], CS_DRUMS, 0, -1);
 #ifndef __vita__
-    plat_log("cine: the drummer's six from his side: %d %d %d %d %d %d", kit_clear[0], kit_clear[1], kit_clear[2], kit_clear[3], kit_clear[4], kit_clear[5]);
+    plat_log("cine: the drummer's nine from his side: %d %d %d %d %d %d %d %d %d", kit_clear[0], kit_clear[1], kit_clear[2], kit_clear[3], kit_clear[4], kit_clear[5], kit_clear[6],
+             kit_clear[7], kit_clear[8]);
 #endif
     if (!G.venue3d || !G.marks)
         return;
@@ -4199,7 +4213,7 @@ static bool cine_view_clear(const CineShot * cs, int shot, int who, float side)
 // round the track's pivot while the lens is ours.
 static bool wt_track_cam(void)
 {
-    return G.wt && G.wtv_ok && G.cine_shot != CS_DRUMS && G.cine_shot != CS_FRET && G.cine_shot != CS_NECK &&
+    return G.wt && G.wtv_ok && !G.cine_ours && G.cine_shot != CS_DRUMS && G.cine_shot != CS_FRET && G.cine_shot != CS_NECK &&
            G.cine_shot != CS_PICK && G.cine_shot != CS_PLAY && G.cine_shot != CS_FACE;     // (the singer's close-up in place of one of its shots: ours, not its lens)
 }
 
@@ -4238,6 +4252,10 @@ static bool old_cut_aim(void)
 #else
 #define old_cut_aim() false
 #endif
+
+// one of ours in place of World Tour's shot, till its next cut: which, whose, from which side (0: whichever's clear)
+static int held = -1, held_who;
+static float held_side;
 
 // A cut to one of World Tour's shots: aimed at once at the bone it's locked to. It's found as they're drawn, which is after
 // the camera's set, so every such shot's first frame looked down the line stored with it instead: a wall, a corner of the
@@ -4758,10 +4776,10 @@ static void cine_direct(double beat, bool solo)
             }
             // whichever of ours takes its place stays till the next cut: worked out again every frame, one on the edge of
             // seeing them from behind went to and fro between the two shots
-            static int held = -1, held_who, tight;
+            static int tight;
             static double back_t;           // (since when they've had their back to it: a turn of the head of the beat isn't)
             if (now != was)
-                held = -1;
+                held = -1, G.cine_ours = false, kit_pick = -1, held_side = 0;
             if (!behind)
                 back_t = 1e9;
             else if (now == was) {
@@ -4773,7 +4791,7 @@ static void cine_direct(double beat, bool solo)
                 behind = inside = false;
             if (held >= 0) {
                 if (hand_lost(held, held_who)) {
-                    held = CS_PLAY;             // (both hands and the face: a cut to it)
+                    held = CS_PLAY, held_side = 0;      // (both hands and the face: a cut to it)
                     G.cine_fade = 1;
                     G.cine_t0 = beat;
                 }
@@ -4845,6 +4863,8 @@ static void cine_direct(double beat, bool solo)
             G.cine_side = who != 1 ? -1 : 1;
             if (who != 1 && shot != CS_MEDIUM && !cine_clear(shot, who, -1) && cine_clear(shot, who, 1))
                 G.cine_side = 1;        // (an amp in the way: from their other side)
+            if (held_side != 0)
+                G.cine_side = held_side;
             wt_frame();
             (void)solo;
             return;
@@ -5066,6 +5086,7 @@ static void cine_direct(double beat, bool solo)
         G.cine_t0 = beat;
         G.cine_len = per;
         G.cine_side = side;
+        kit_pick = -1, G.cine_ours = false;
         G.cine_fade = 1;
 #ifndef __vita__
         plat_log("cine: shot %d on %d at %.2f (%.1f ms choosing)%s", shot, who, G.t, (plat_now_us() - chose0) / 1000.0,
@@ -5227,7 +5248,9 @@ static void cine_frame(CineCam * c, double key)
             float h[3], t[3], b[3], q;
             for (int k = 0; k < 3; k++)
                 h[k] = t[k] = G.live_ends[r][0][k] - at[k], b[k] = G.live_ends[r][1][k] - at[k];
-            t[1] += 0.17f;
+            // (in the air, or about to be: room for the head at the top of it. A jump's best moment was a pair of legs)
+            const bool leap = G.leaping[r] && disc_perf_busy(G.leaping[r], G.t - 0.1, G.t + 0.75);
+            t[1] += 0.17f + (leap ? 0.42f : 0);
             float tx;
             if (!band3d_screen(&cam, h, &p[r].x, &p[r].y, &p[r].ppm) || !band3d_screen(&cam, t, &tx, &p[r].ty, &q) ||
                 !band3d_screen(&cam, b, &p[r].hx, &p[r].hy, &q) || p[r].ppm > 6000)
@@ -5325,7 +5348,8 @@ static void cine_frame(CineCam * c, double key)
             float off_by = fmaxf(fmaxf(fabsf(dx - G.fr.dx), fabsf(dy - G.fr.dy)) / 40, fabsf(s / G.fr.s - 1) / 0.12f);
             G.fr.go = off_by > (G.fr.go ? 0.25f : 1);
             if (G.fr.go) {
-                float k = 1 - powf(0.975f, G.fstep);
+                // (a head that's gone out of the picture is gone after quicker)
+                float k = 1 - powf(big >= 0 && p[big].ty < -10 ? 0.88f : 0.975f, G.fstep);
                 G.fr.dx += (dx - G.fr.dx) * k, G.fr.dy += (dy - G.fr.dy) * k, G.fr.s += (s - G.fr.s) * k;
             }
         }
@@ -6558,6 +6582,195 @@ static void own_aim(void)
 
 // At a cut, whoever's to do something else from it on is posed for it before the camera's aimed: at where they were it found nobody - a close-up of a hand that had gone, a shot for one frame - and
 // so is the shot that takes that one's place
+// ---- Whether a shot's any good. World Tour's were made for its own band on its own stage, ours for people standing on their marks: one of them bent over behind the highway's far end, the drummer
+// in a corner under the score and a wall in the middle, four seconds of the back of a singer's head ("rework camera and closeups overall" - the user). So each is looked at as it's cut to, with
+// everybody where they are: their head and their hands, if they're in the clear, and whether they look our way; and where it's poor every other way of filming them is tried
+
+// how much of a place in the picture is in the clear: off its edges, or behind the highway and what's written beside it, none
+static float pic_clear(float x, float y)
+{
+    float k = clamp01(fminf(fminf(x - 8, SCREEN_W - 8 - x) / 40, fminf(y - 22, SCREEN_H - 12 - y) / 30));
+    if (k > 0 && y > 228 && !G.vocal && !G.view_mode && !duo.on) {
+        float half = 34 + (y - 228) * 0.74f;
+        if (y > 268 && y < 388)
+            half = fmaxf(half, 236);            // (the score and the clock, either side of it)
+        k *= clamp01((fabsf(x - SCREEN_W / 2) - half) / 26);
+    }
+    return k;
+}
+
+// what's to be seen of r in a picture, 0 to 1. The lens (cam) is at a place on the stage (at) as cine_target has it; hands: it's a shot of a hand
+static float shot_worth(int r, const Band3DDraw * cam, const float at[3], bool hands)
+{
+    if (r < 0 || r > 3 || !G.band[r] || !G.band3d[r] || G.live_t[r] < G.t - 1 || G.live_t[r] > G.t + 0.5)
+        return 0;
+    float p[3], x, y, ppm, eye[3], ax[3][3];
+    #define SEEN(q, up) (p[0] = (q)[0] - at[0], p[1] = (q)[1] + (up) - at[1], p[2] = (q)[2] - at[2], band3d_screen(cam, p, &x, &y, &ppm))
+    const float * head = G.live_ends[r][0], * hand[2] = {G.live_palm[r], G.live_pick[r]};
+    if (hands) {
+        float best = 0;
+        for (int h = 0; h < 2; h++)
+            if (SEEN(hand[h], 0) && ppm > 0)
+                best = fmaxf(best, pic_clear(x, y) * clamp01(1.35f - fabsf(x - SCREEN_W / 2) / 420));
+        return best;
+    }
+    if (!SEEN(head, 0.05f))
+        return 0;
+    const float tall = 0.27f * ppm, face = pic_clear(x, y), top = SEEN(head, 0.17f) ? pic_clear(x, y) : 0;
+    // (a head lower than a sixteenth of the picture's nobody's portrait, one over half of it is a chin)
+    const float size = clamp01((tall - 12) / 18) * clamp01((330 - tall) / 90);
+    band3d_cam_axes(cam, ax[0], ax[1], ax[2]);
+    float way = 0, l = 0;
+    for (int c = 0; c < 3; c++)
+        eye[c] = at[c] - cam->pos[c] + ax[2][c] * cam->cam_dist - head[c], l += eye[c] * eye[c];
+    l = sqrtf(l) + 1e-4f;
+    const float * look = G.live_face[r];
+    const bool known = look[0] != 0 || look[1] != 0 || look[2] != 0;
+    for (int c = 0; c < 3; c++)
+        way += look[c] * eye[c] / l;
+    const float toward = known ? clamp01((way + 0.15f) / 0.75f) : 0.6f;
+    float work = 0;
+    int n = 0;
+    for (int h = 0; h < 2; h++) {
+        if (hand[h][0] == 0 && hand[h][1] == 0 && hand[h][2] == 0)
+            continue;
+        work += SEEN(hand[h], 0) ? pic_clear(x, y) : 0, n++;
+    }
+    work = n ? work / n : 0.7f;
+    const float o = r == 1 ? 0.62f * face * (0.5f + 0.5f * top) + 0.38f * toward : r ? 0.46f * face * (0.5f + 0.5f * top) + 0.32f * work + 0.22f * toward
+                                                                                  : 0.62f * face * (0.5f + 0.5f * top) + 0.28f * work + 0.10f * toward;     // (he looks at his drums)
+    #undef SEEN
+    return o * (0.35f + 0.65f * size) * (face < 0.05f ? 0.35f : 1);
+}
+
+// the shot that's set, framed as it'll be, and what it's worth
+static float shot_try(double beat)
+{
+    G.cine_fade = 1;
+    own_aim();
+    const bool hands = !wt_track_cam() && G.cine_real < 0 && cine_def(G.cine_shot, G.cine_who)->anchor > 2;
+    if (hands && G.cine_who >= 2 && G.fret_bad_t == G.t)
+        return 0;
+    float at[3];
+    const CineCam c = cine_cam(beat);
+    cine_target(at);
+    const Band3DDraw cam = {.cx = c.cx, .cy = c.cy, .ppm = c.ppm, .cam_yaw = c.yaw, .cam_pitch = c.pitch, .cam_dist = c.dist, .cam_roll = c.roll};
+    return shot_worth(G.cine_who, &cam, at, hands);
+}
+
+static bool shot_doctor(double beat)
+{
+#ifndef __vita__
+    static int off = -1;
+    if (off < 0)
+        off = getenv("GHV_NODOCTOR") != NULL || getenv("GHV_CINE") != NULL || getenv("GHV_SHOTFILE") != NULL;       // tests: the shots as they come
+    if (off)
+        return false;
+#endif
+    const int r = G.wt && G.wtv_ok && wt_track_cam() ? G.wtv.a.look : G.cine_who;
+    if (r < 0 || r > 3 || G.cine_shot < 0 || G.cine_shot == CS_LINE || G.cine_real >= 0 || plat_below() > 0 || cfg.still_camera || cfg.stage_only || cfg.band_pictures)
+        return false;                           // (of nobody in particular: the stage)
+    const bool track = wt_track_cam();
+    const int was_who = G.cine_who, was_shot = G.cine_shot;
+    const float was_side = G.cine_side;
+    G.cine_who = r;
+    const float worth = shot_try(beat);
+    G.cine_who = was_who;
+    // (World Tour's of the stage are that, whoever they turn with: from behind the band onto the crowd, along the front, from the back of the floor)
+    if (track && !(G.wtv.note >= 8 && G.wtv.note <= 26) && !(G.wtv.note >= 33 && G.wtv.note <= 38)) {
+        cine_cam(beat);
+        return false;
+    }
+    if (track) {
+        float x, y, ppm, at[3];
+        const CineCam c = cine_cam(beat);
+        cine_target(at);
+        const Band3DDraw cam = {.cx = c.cx, .cy = c.cy, .ppm = c.ppm, .cam_yaw = c.yaw, .cam_pitch = c.pitch, .cam_dist = c.dist, .cam_roll = c.roll};
+        const float p[3] = {G.live_ends[r][0][0] - at[0], G.live_ends[r][0][1] - at[1], G.live_ends[r][0][2] - at[2]};
+        if (!band3d_screen(&cam, p, &x, &y, &ppm) || ppm * 0.27f < 21)
+            return false;
+    }
+    static int turn;
+#ifndef __vita__
+    static int say = -1;
+    if (say < 0)
+        say = getenv("GHV_SINGLOG") != NULL;
+    if (say && worth >= 0.56f)
+        fprintf(stderr, "worth %.4f %.2f shot %d who %d%s\n", G.t, worth, was_shot, r, track ? " its own" : "");
+#endif
+    if (worth >= 0.56f)
+        return false;
+    // every other way: ours of them from either side
+    static const int8_t axe[5] = {CS_PLAY, CS_NECK, CS_MEDIUM, CS_WAIST, CS_HERO}, sing[4] = {CS_FACE, CS_MEDIUM, CS_WAIST, CS_HERO};
+    float best = worth + 0.10f, best_side = 0;
+    int best_shot = -1, best_kit = -1;
+    turn++;
+    G.cine_who = r, G.cine_ours = true;
+    const double len = G.cine_len;
+    G.cine_len = 8;
+    for (int i = 0, n = r ? r == 1 ? 8 : 10 : KIT_SHOTS + 2; i < n; i++) {
+        const float side = r ? i & 1 ? 1 : -1 : i < KIT_SHOTS ? -1 : 1;
+        const int shot = r ? r == 1 ? sing[i / 2] : axe[i / 2] : CS_DRUMS;
+        kit_pick = r ? -1 : i < KIT_SHOTS ? i : i == KIT_SHOTS ? 0 : 2;
+        G.cine_shot = shot, G.cine_side = side;
+        if (r ? !cine_clear(shot, r, side) : side < 0 ? !kit_clear[kit_pick] : !cine_clear(CS_DRUMS, 0, 1))
+            continue;
+        // (a little for the ones that show most of them, and for another than the last time)
+        const float o = shot_try(beat) + (r && i < 4 ? 0.03f : 0) + ((i + turn) % n == 0 ? 0.03f : 0);
+        if (o > best)
+            best = o, best_shot = shot, best_side = side, best_kit = kit_pick;
+    }
+#ifndef __vita__
+    if (say)
+        fprintf(stderr, "worth %.4f %.2f shot %d who %d%s: %s %d side %.0f kit %d, %.2f\n", G.t, worth, was_shot, r, track ? " its own" : "", best_shot < 0 ? "nothing better" : "ours", best_shot, best_side, best_kit, best);
+#endif
+    if (best_shot < 0) {
+        G.cine_ours = false, kit_pick = -1, G.cine_shot = was_shot, G.cine_who = was_who, G.cine_side = was_side, G.cine_len = len;
+        G.cine_fade = 1;
+        own_aim();
+        cine_cam(beat);
+        return false;
+    }
+    G.cine_shot = best_shot, G.cine_side = best_side, kit_pick = best_kit;
+    held = best_shot, held_who = r, held_side = best_side;      // (till World Tour's next)
+    G.cine_fade = 1;
+    own_aim();
+    cine_cam(beat);
+    return true;
+}
+
+// and one that's gone bad while it's on - they've turned away, or walked behind the highway - with a while of it still to come: another way of filming them, as a cut
+static void shot_watch(double beat)
+{
+    static double poor;                 // (since when)
+    static unsigned n;
+    if (pic.t == G.t || G.t < poor)
+        poor = 0;
+    if (++n % 6 || !G.venue3d || !G.marks || G.cine_shot < 0 || !fx_cam_ok || G.paused || G.t - pic.t < 1.1 || pic.next - G.t < 1.3)
+        return;
+    const bool track = wt_track_cam();
+    if (track && !(G.wtv.note >= 8 && G.wtv.note <= 26) && !(G.wtv.note >= 33 && G.wtv.note <= 38))
+        return;
+    const int r = track ? G.wtv.a.look : G.cine_who;
+    if (r < 0 || r > 3 || G.cine_shot == CS_LINE || G.cine_real >= 0)
+        return;
+    static const float here[3] = {0, 0, 0};
+    const float worth = shot_worth(r, &fx_cam, here, !track && cine_def(G.cine_shot, G.cine_who)->anchor > 2);
+    if (worth > 0.26f)
+        poor = 0;
+    else if (poor == 0)
+        poor = G.t;
+    else if (G.t - poor > 0.8) {
+        poor = 0;
+        const double was = G.cine_t0;
+        G.cine_t0 = beat;
+        if (shot_doctor(beat))
+            cut_watch();
+        else
+            G.cine_t0 = was;
+    }
+}
+
 static void band_first(double beat, bool solo)
 {
     if (!G.venue3d || !G.marks || G.cine_shot < 0 || G.fr.off)
@@ -6570,13 +6783,15 @@ static void band_first(double beat, bool solo)
     if (wt_track_cam()) {
         wt_aim_cut();
         wt_frame();
-        return;
+    } else {
+        own_aim();
+        if (G.fret_bad_t == G.t) {
+            cine_direct(beat, solo);
+            cut_watch();
+        }
     }
-    own_aim();
-    if (G.fret_bad_t == G.t) {
-        cine_direct(beat, solo);
+    if (shot_doctor(beat))
         cut_watch();
-    }
 }
 
 // tests: the band lit and smoked as it was, whatever the place round them
@@ -7732,6 +7947,7 @@ static void draw_stage(void)
     cut_watch();
     if (pic.t == G.t)
         band_first(beat, solo);
+    shot_watch(beat);
 #ifndef __vita__
     static bool shotdef_done;
     if (!shotdef_done) {                // tests: "shot up yaw0 yaw1 pitch0 pitch1 dist" retunes one close shot
@@ -8768,6 +8984,8 @@ static void live_note(int r, const Band3D * m3, const Band3DDraw * d3, bool cine
         }
 #endif
     }
+    if (!band3d_looking(m3, d3, G.live_face[r]))
+        memset(G.live_face[r], 0, sizeof(G.live_face[r]));
     if (!band3d_facing(m3, d3, &G.live_yaw[r]))
         G.live_yaw[r] = -d3->yaw;
 #ifndef __vita__

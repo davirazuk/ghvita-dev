@@ -3032,6 +3032,19 @@ bool band3d_facing(const Band3D * m, const Band3DDraw * d, float * yaw)
     return true;
 }
 
+// and which way they look: ahead of the head, on the stage
+bool band3d_looking(const Band3D * m, const Band3DDraw * d, float way[3])
+{
+    if (!m || !d || !m->have_prev || m->anchor_bone[0] < 0 || m->anchor_bone[0] >= m->nbones)
+        return false;
+    const float * H = m->prev[m->anchor_bone[0]];
+    const float x = band_flip() ? H[2] : -H[2], y = -H[6], z = H[10], l = sqrtf(x * x + y * y + z * z), cy = cosf(d->yaw), sy = sinf(d->yaw);
+    if (l < 1e-3f)
+        return false;
+    way[0] = (cy * x - sy * z) / l, way[1] = y / l, way[2] = (sy * x + cy * z) / l;
+    return true;
+}
+
 // how far the lens is from the body as last posed (metres; 1e9: not posed yet): the head, neck and trunk taken as a
 // capsule (head 0.16 m round, the trunk 0.22 m) along head -> chest -> pelvis. Below zero the lens is inside them (a
 // close shot from where a moment, a lean or another band's camera put it: the picture was their insides - the head
