@@ -3574,13 +3574,15 @@ songs in one session, menus between them, on the build with worker threads (buil
       (2026-12-25, ~03:35.) They were never removed, but there were 2 in five songs (188 shots): only where World Tour's own track had a tight guitar shot, and the shot doctor swapped those for portraits. Now
       hands_plan (src/game.c) reads everybody's notes as a song's loaded - runs, taps, hard strumming, long notes held, the opening riff, others' solos, somebody alone, drum fills - and the best of them,
       5 to 7 seconds apart, are cut to their hands (one every 12 s, 15% of the time). The doctor keeps a hand unless it's hardly seen. KEEP THEM. Old: GHV_NOHANDPLAN. To count: the kit's hands.py.
-- [ ] AB. "also better highway and note effects btw" (2026-12-25, ~02:50): the highway itself (its surface, rails, strings, strikeline, Star Power on it) and what a note does (hit flames, sparks, the sustain's
+- [x] AB. "also better highway and note effects btw" (2026-12-25, ~02:50): the highway itself (its surface, rails, strings, strikeline, Star Power on it) and what a note does (hit flames, sparks, the sustain's
       burn, misses, Star Power notes, combos). After the batch with W and Y is out, BEFORE V. Look at World Tour's own first, at their size (2560x1600, Stage Tour's HUD). Not: the rail up the board past
       the meters, stretched highways, orange Star Power, boxes floating off the rails. No frames lost by it, on the Vita either.
       NOT THE NOTES THEMSELVES: shown a sheet of new ones (round 3D gems, chrome, new cups) they said "I hate those gems" (2026-12-25, ~03:50). The notes and the cups keep the look they have; it's the effects.
       Then: "Just the cups could be IMPROVED not redesigned and gems too iguess": the same shapes, colours and look, only sharp (the art's 128 x 64, drawn 210 wide at 2560 x 1600) and cleaner. Nothing new.
       And: "Aren't the cups and shit animated on actual Guitar Hero?" They are: a hit throws the button's head up out of its cup on its neck and it sinks back, it's lit while the fret's held, and stays up,
       trembling, through a held note. The same cups, moving so.
+      DONE 2026-12-25 (src/hitfx.inc, tools/hwfx.py, src/crisp.c; see CHANGES.md). Shown on the way: heads thrown high on a steel neck and fire as wide as the cup: "That fire and cup is looking weird. Fix." So the
+      head only JUMPS (0.13), no neck, and the fire's a thin lick out of the hole. To look at it at their size: the kit's hwlook.sh OUT BIN "FRAMES" GHV_CRISPWAIT=1.
 - [ ] Z. ONE OF THE LAST THINGS (2026-12-25, ~01:45): "check every setting, see if they're supposed to be there, see if anything's missing. Add a translations, like add the Portuguese and shit, and also
       add a first boot configuration shit. But like, do this like for last, like one of the last things you do." So after X and V, before T (the card gets it all).
 - [ ] V. The optimizing (after every other item is done AND released, and X): nothing visible may change. Slow storage first (a Vita's SD card, SD2Vita): the start, the menus, the song list's covers, a song's

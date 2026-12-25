@@ -12174,6 +12174,7 @@ static void news_screen(void)
         go(S_TITLE);
 #endif
     static const char * const lines[] = {
+        "The highway burns: new fire, sparks that bounce off the board, a current running down held notes, strings that ring, cups that jump as you hit. On a big screen the notes and cups are sharp.",
         "Everybody on stage has their own body and face at last: Lars as wide, Axel as strong and Riki as thin as World Tour made them. While they played they were all the same build.",
         "Many more close-ups of hands, when it matters: solos, runs, riffs, long notes, drum fills. And the room no longer swings round the guitar in them.",
         "Every venue has its own Star Power: arrows on fire over the castle, ghosts out of the Bone Church, a dragon of lanterns in Hong Kong, records flying at Amoeba, the coil going off in the lab, and more.",

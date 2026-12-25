@@ -2,6 +2,16 @@
 
 Every change to the standalone game and to the port workspace is listed here, newest first.
 
+## 2026-12-25 — The highway's effects
+- **What a note does** is made over (src/hitfx.inc), on a sheet of its own drawn by `tools/hwfx.py` (nobody else's art; half the size for a hand-held, a phone, a browser). A hit: a lick of fire out of the cup, two
+  films of sixteen pictures by turns and mirrored, each two pictures mixed so it's as smooth as the screen; a glint; a thin edge of light going out over the board; light thrown on the board; sparks in streaks that
+  fall back and bounce off it; a flash between the notes of a chord. In Star Power the same fire burns blue. A held note: fire that goes on, a current running down the beam into the cup, sparks all the while, more
+  of it with the whammy. The strings shake on their line when they're struck and die away. Two of the stage's lamps shine on the board, wandering. The fire's under the notes: over them it washed out the next one.
+- **The cups move** as Guitar Hero's do: the head jumps as a note's hit and sinks back, stands ready with the fret down, and trembles through a held note. Same cups.
+- **Sharp notes and cups** on a big screen (src/crisp.c): they're 128 x 64 pictures drawn half as large again; each is made twice as big on a thread of its own while the menus are up, its edges drawn together, and
+  put in between songs. The same pictures. A PC's window of 900 lines and more; tests: GHV_NOCRISP, GHV_CRISPWAIT.
+- No slower: 240 fps on the PC as before (the ring alone was 40 pieces a hit, it's one now), the Vita 5.8 ms a frame against 5.9.
+
 ## 2026-12-25 — Their own bodies and faces; hands; changes at the cut; a crowd that moves as people did; each venue's own Star Power; cameras; the disc's songs once
 - **Everybody's own body, and their own face.** World Tour makes its people out of one skeleton: `CAS_Physique` widens, thins and shifts its bones and the face's sliders move the face's. That was in the frames made
   with each model and nowhere else, so from a song's first note to its last - every pose made as it plays - they were all the plain skeleton, and a drummer grew by a fourteenth as he came in. The build is read
