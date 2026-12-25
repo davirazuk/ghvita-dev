@@ -67,6 +67,19 @@ typedef struct {
     int32_t len_ms, beat_ms, phase;
 } DiscMoment;
 int disc_moments(int role, DiscMoment * out, int max);
+// one of those captures by itself, as joints (the crowd's moves are made of them): see disc_band.inc
+enum { MJ_PELVIS, MJ_BACK, MJ_CHEST, MJ_HEAD, MJ_SHOULDER, MJ_ELBOW = MJ_SHOULDER + 2, MJ_WRIST = MJ_ELBOW + 2, MJ_HIP = MJ_WRIST + 2, MJ_KNEE = MJ_HIP + 2, MJ_ANKLE = MJ_KNEE + 2,
+       MJ_TOE = MJ_ANKLE + 2, MJ_COUNT = MJ_TOE + 2 };       // (two of the last seven: the left, the right)
+typedef struct {
+    float at[MJ_COUNT][3], turn[MJ_COUNT][9];
+} DiscJoints;
+typedef struct DiscMove DiscMove;
+DiscMove * disc_move_open(const char * rocker, const char * name, uint32_t key);    // by its name in the songs, or (NULL) a performance's key. NULL: this import hasn't got it
+void disc_move_close(DiscMove * m);
+float disc_move_long(const DiscMove * m, float * beat, float * first);      // seconds; the beat it was made to, and how long into it the first one falls
+void disc_move_at(DiscMove * m, float secs, DiscJoints * o);
+void disc_move_rest(DiscMove * m, DiscJoints * o);      // with their arms out, as they're modelled
+void disc_moves_dump(const char * path);
 // a member's moments placed by the game: each at a time, played at a rate (its own song's tempo over this one's)
 typedef struct {
     double at;

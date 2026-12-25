@@ -4888,6 +4888,185 @@ static const ShowInfo show_info[] = {
 #include "disc_shows.inc"
 };
 
+// One of World Tour's captures by itself, as joints, for whoever has other bones than the band's (the crowd): where each is (metres, the capture's own stage) and how it's turned from how it
+// stands with the arms out. By the name its songs have it by, or a performance's key
+struct DiscMove {
+    BSke s;
+    BClip c;
+    int bone[MJ_COUNT];
+    float rest[MJ_COUNT][4];
+    float beat, first;                  // the beat it was made to, seconds (0: nobody says), and how long into it one falls
+};
+
+DiscMove * disc_move_open(const char * rocker, const char * name, uint32_t key)
+{
+    static const char * const bn[MJ_COUNT] = {"bone_pelvis", "bone_stomach_upper", "bone_chest", "bone_head", "bone_bicep_l", "bone_bicep_r", "bone_forearm_l", "bone_forearm_r", "bone_palm_l",
+                                              "bone_palm_r", "bone_thigh_l", "bone_thigh_r", "bone_knee_l", "bone_knee_r", "bone_ankle_l", "bone_ankle_r", "bone_toe_l", "bone_toe_r"};
+    const char * dir = disc_band_dir();
+    if (!dir || !rocker)
+        return NULL;
+    float beat = 0, first = 0;
+    if (name) {
+        enum { MOVES = 500 };
+        DiscMoment * all = malloc(sizeof(DiscMoment) * MOVES);
+        int best = -1;
+        key = 0;
+        for (int r = 1; r < 4 && all && best < 0; r++) {
+            const int n = disc_moments(r, all, MOVES);
+            for (int i = 0; i < n; i++)
+                if (!strcmp(all[i].name, name) && (best < 0 || all[i].len_ms > all[best].len_ms))
+                    best = i;           // (the longest cut of it there is)
+            if (best >= 0)
+                key = all[best].key, beat = all[best].beat_ms / 1000.0f, first = beat * (1 - all[best].phase / 1000.0f);
+        }
+        free(all);
+        if (!key)
+            return NULL;
+    }
+    DiscMove * m = calloc(1, sizeof(*m));
+    char path[800];
+    snprintf(path, sizeof(path), "%ssong/%s.rig", dir, rocker);
+    FILE * rf = m ? fopen(path, "rb") : NULL;
+    char mg[4];
+    int32_t h[3];
+    bool ok = rf && fread(mg, 4, 1, rf) == 1 && !memcmp(mg, "RIG1", 4) && fread(h, 12, 1, rf) == 1 && h[0] == (int32_t)sizeof(BSke) && fread(&m->s, sizeof(BSke), 1, rf) == 1;
+    if (rf)
+        fclose(rf);
+    ok = ok && clip_file(dir, key, &m->c, name != NULL);      // (a performance is a whole file)
+    for (size_t i = 0; i < sizeof(show_info) / sizeof(show_info[0]) && !name; i++)
+        if (show_info[i].key == key)
+            beat = 60.0f / show_info[i].bpm;
+    if (ok) {
+        static BPose p;
+        pose_bind(&p, &m->s);
+        pose_world(&p);
+        for (int k = 0; k < MJ_COUNT; k++) {
+            m->bone[k] = ske_bone(&m->s, bn[k]);
+            ok = ok && m->bone[k] >= 0;
+            if (m->bone[k] >= 0)
+                qconj(p.wq[m->bone[k]], m->rest[k]);
+        }
+        m->beat = beat, m->first = first;
+    }
+    if (!ok) {
+        disc_move_close(m);
+        return NULL;
+    }
+    return m;
+}
+
+void disc_move_close(DiscMove * m)
+{
+    if (m)
+        clip_free(&m->c);
+    free(m);
+}
+
+float disc_move_long(const DiscMove * m, float * beat, float * first)
+{
+    if (beat)
+        *beat = m ? m->beat : 0;
+    if (first)
+        *first = m ? m->first : 0;
+    return m ? clip_frames(&m->c) / 60.0f : 0;
+}
+
+void disc_move_at(DiscMove * m, float secs, DiscJoints * o)
+{
+    static BPose p;
+    const float nf = (float)clip_frames(&m->c), f = secs * 60;
+    pose_bind(&p, &m->s);
+    pose_clip(&p, &m->c, f < 0 ? 0 : f > nf ? nf : f, false);
+    pose_world(&p);
+    reach(&p, &m->s, "bone_ik_hand_slave_");            // (the arms: the capture has where the hands are)
+    pose_world(&p);
+    for (int k = 0; k < MJ_COUNT; k++) {
+        const int b = m->bone[k];
+        bone_up(&p, b);
+        memcpy(o->at[k], p.wt[b], sizeof(o->at[k]));
+        float q[4];
+        qmul(p.wq[b], m->rest[k], q);
+        for (int c = 0; c < 3; c++) {
+            const float e[3] = {c == 0, c == 1, c == 2};
+            float v[3];
+            qrot(q, e, v);
+            for (int r = 0; r < 3; r++)
+                o->turn[k][r * 3 + c] = v[r];
+        }
+    }
+}
+
+// how they stand with their arms out, as their model's made
+void disc_move_rest(DiscMove * m, DiscJoints * o)
+{
+    static BPose p;
+    pose_bind(&p, &m->s);
+    pose_world(&p);
+    memset(o, 0, sizeof(*o));
+    for (int k = 0; k < MJ_COUNT; k++) {
+        memcpy(o->at[k], p.wt[m->bone[k]], sizeof(o->at[k]));
+        o->turn[k][0] = o->turn[k][4] = o->turn[k][8] = 1;
+    }
+}
+
+#ifndef __vita__
+// tests (GHV_MOVEDUMP=file): every one of the singers' and the guitarists' captures as joints, thirty a second
+void disc_moves_dump(const char * path)
+{
+    FILE * f = fopen(path, "wb");
+    enum { MOVES = 500 };
+    DiscMoment * all = malloc(sizeof(DiscMoment) * MOVES);
+    char done[MOVES][40];
+    int nd = 0;
+    for (int r = 1; r < 3 && f && all; r++) {
+        const int n = disc_moments(r, all, MOVES);
+        for (int i = 0; i < n && nd < MOVES; i++) {
+            bool was = false;
+            for (int k = 0; k < nd && !was; k++)
+                was = !strcmp(done[k], all[i].name);
+            if (was)
+                continue;
+            snprintf(done[nd++], sizeof(done[0]), "%s", all[i].name);
+            DiscMove * m = disc_move_open(r == 1 ? "vocalist_ozzy" : "guitarist_marcus", all[i].name, 0);
+            float beat, first;
+            const float len = disc_move_long(m, &beat, &first);
+            const int32_t k = m ? (int32_t)(len * 30) : 0;
+            if (!m || k < 10 || k > 2000) {
+                disc_move_close(m);
+                continue;
+            }
+            char nm[40] = "";
+            snprintf(nm, sizeof(nm), "%s", all[i].name);
+            fwrite(nm, 36, 1, f), fwrite(&first, 4, 1, f), fwrite(&k, 4, 1, f), fwrite(&beat, 4, 1, f);
+            for (int q = 0; q < k; q++) {
+                DiscJoints o;
+                disc_move_at(m, q / 30.0f, &o);
+                fwrite(&o, sizeof(o), 1, f);
+            }
+            disc_move_close(m);
+        }
+    }
+    free(all);
+    for (size_t i = 0; i < sizeof(show_info) / sizeof(show_info[0]) && f; i++) {
+        DiscMove * m = disc_move_open("vocalist_ozzy", NULL, show_info[i].key);
+        float beat, first;
+        const int32_t k = m ? (int32_t)(disc_move_long(m, &beat, &first) * 30) : 0;
+        char nm[36] = "";
+        snprintf(nm, sizeof(nm), "show_%08x_%d_h%d_w%d", show_info[i].key, show_info[i].bpm, show_info[i].heat, show_info[i].who);
+        if (k > 10)
+            fwrite(nm, 36, 1, f), fwrite(&first, 4, 1, f), fwrite(&k, 4, 1, f), fwrite(&beat, 4, 1, f);
+        for (int q = 0; q < k && k > 10; q++) {
+            DiscJoints o;
+            disc_move_at(m, q / 30.0f, &o);
+            fwrite(&o, sizeof(o), 1, f);
+        }
+        disc_move_close(m);
+    }
+    if (f)
+        fclose(f);
+}
+#endif
+
 #define STAND_AHEAD 0.38f                // a singer's stand is this far before their mark
 
 struct DiscShow {

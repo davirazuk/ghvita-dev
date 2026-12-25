@@ -1052,9 +1052,12 @@ typedef struct {
     float nod, look, cock;      // the head: down, round, over
     float hand[2][3];           // the wrists from between the shoulders, in arm's lengths: across (+ outwards for each), up, forward
     float out[2];               // the elbows: 0 hanging, 1 out to the side
+    float pole[2][3];           // or the way each points, across the line from the shoulder to the hand (outwards, up, back): stance_of works it out of that
     float palm[2][3];           // the way the palms face (+ outwards, up, forward)
+    float up[2];                // 1: that arm by the upright and the way they face, whatever their back's doing (a fist in the air); 0: by their chest
     float curl[2][4];           // thumb, first finger, the middle two, the little one: 0 straight, 1 closed
     float step[2][2];           // the feet off their places: outwards, forward
+    float lift[2], heel[2];     // each off the floor, and its heel up by so much of a turn
     float toes;                 // pointing down (off the floor)
     float shrug[2];
 } Stance;
@@ -1092,9 +1095,17 @@ static void stance_pose(const Joints * J, const Stance * s, float * pal, float h
     m3_mix(H, C, 0.5f, Q);
     bone_put(pal, P_HAIR, Q, at, J->head);
     const float mid[3] = {0, J->shoulder[1], J->shoulder[2]};
-    float middle[3];
+    float middle[3], Up_[9];
     bone_at(C, chest, J->chest, mid, middle);
+    m3_rot(0, s->turn * 0.6f + s->twist * 0.5f, 0, Up_);
     for (int side = 0; side < 2; side++) {
+        float A_[9];                                    // (what this arm goes by)
+        if (s->up[side] > 0.999f)
+            memcpy(A_, Up_, sizeof(A_));
+        else if (s->up[side] > 0.001f)
+            m3_mix(C, Up_, s->up[side], A_);
+        else
+            memcpy(A_, C, sizeof(A_));
         const float x = side ? -1 : 1;                  // (the joints are the left's)
         float * b = pal + (P_SIDE + side * S_N) * 12;
         #define MINE(name, q) const float name[3] = {(q)[0] * x, (q)[1], (q)[2]}
@@ -1113,16 +1124,15 @@ static void stance_pose(const Joints * J, const Stance * s, float * pal, float h
         float S[3], T[3], u[3];
         bone_at(R, p, cl, sh, S);
         const float want[3] = {s->hand[side][0] * sgn * len, s->hand[side][1] * len, -s->hand[side][2] * len};
-        m3_v(C, want, T);
+        m3_v(A_, want, T);
         for (int c = 0; c < 3; c++)
             T[c] += middle[c], u[c] = T[c] - S[c];
         float L = v3_unit(u);
         L = fmaxf(fabsf(a - f) + 0.09f, fminf(len * 0.992f, L));
         // where the elbow goes: hanging down and back, or out
-        const float e = s->out[side];
-        const float pole[3] = {sgn * (0.35f + 0.65f * e), -0.80f * (1 - e) + 0.02f, 0.45f - 0.25f * e};
+        const float pole[3] = {sgn * s->pole[side][0], s->pole[side][1], s->pole[side][2]};
         float w[3], E[3], dU[3], dF[3], h[3];
-        m3_v(C, pole, w);
+        m3_v(A_, pole, w);
         const float wu = v3_dot(w, u);
         for (int c = 0; c < 3; c++)
             w[c] -= u[c] * wu;
@@ -1180,7 +1190,7 @@ static void stance_pose(const Joints * J, const Stance * s, float * pal, float h
         float pn[3], pw[3], cr[3], M[9], Ha[9];
         const float want_p[3] = {s->palm[side][0] * sgn, s->palm[side][1], -s->palm[side][2]};
         m3_v(Fo, pn0, pn);
-        m3_v(C, want_p, pw);
+        m3_v(A_, want_p, pw);
         const float pq = v3_dot(pw, dF);
         for (int c = 0; c < 3; c++)
             pw[c] -= dF[c] * pq;
@@ -1226,7 +1236,7 @@ static void stance_pose(const Joints * J, const Stance * s, float * pal, float h
         float t0[3] = {kn[0] - hi[0], kn[1] - hi[1], kn[2] - hi[2]}, s0[3] = {an[0] - kn[0], an[1] - kn[1], an[2] - kn[2]}, hip[3], foot[3], k_[3], v[3], tw[3], sd[3], hn[3];
         const float ta = v3_unit(t0), sa = v3_unit(s0);
         bone_at(Rp, pelvis, J->pelvis, hi, hip);
-        foot[0] = an[0] + sgn * s->step[side][0], foot[1] = an[1] + s->hop + s->toes * 0.05f, foot[2] = an[2] - s->step[side][1];
+        foot[0] = an[0] + sgn * s->step[side][0], foot[1] = an[1] + s->hop + s->lift[side] + s->toes * 0.05f, foot[2] = an[2] - s->step[side][1];
         for (int c = 0; c < 3; c++)
             v[c] = foot[c] - hip[c];
         float LL = v3_unit(v);
@@ -1264,7 +1274,7 @@ static void stance_pose(const Joints * J, const Stance * s, float * pal, float h
         m3_mix(Rp, Th, 0.5f, Q);
         bone_put(b, S_SEAT, Q, hip, hi);
         bone_put(b, S_SHIN, Sh, k_, kn);
-        m3_rot(s->toes * 0.7f, sgn * -0.10f, 0, Fo_);
+        m3_rot(s->toes * 0.7f + s->heel[side], sgn * -0.10f, 0, Fo_);
         bone_put(b, S_FOOT, Fo_, foot, an);
         float tp[3];
         bone_at(Fo_, foot, an, tq, tp);
@@ -1285,7 +1295,7 @@ static inline float swing(float b)      // side to side, two beats there and bac
     return sinf(b * 3.1415927f);
 }
 
-static void stance_of(int move, float b, const float r[4], int side, float go, Stance * s)
+static void stance_own(int move, float b, const float r[4], int side, float go, Stance * s)
 {
     memset(s, 0, sizeof(*s));
     const int o = 1 - side;             // (the other hand)
@@ -1295,8 +1305,8 @@ static void stance_of(int move, float b, const float r[4], int side, float go, S
     s->side = -0.05f * sw * am, s->bend = 0.05f, s->nod = 0.03f + (0.05f + 0.14f * go) * hit * am;
     s->look = 0.10f * (r[2] - 0.5f), s->cock = 0.04f * sw;
     for (int h = 0; h < 2; h++) {
-        s->hand[h][0] = 0.40f + 0.02f * sw * (h ? 1 : -1), s->hand[h][1] = -0.90f, s->hand[h][2] = 0.12f + 0.03f * hit;
-        s->palm[h][0] = -1, s->out[h] = 0.25f;
+        s->hand[h][0] = 0.37f + 0.02f * sw * (h ? 1 : -1), s->hand[h][1] = -0.955f, s->hand[h][2] = 0.10f + 0.03f * hit;
+        s->palm[h][0] = -1, s->out[h] = 0.12f;
         for (int k = 0; k < 4; k++)
             s->curl[h][k] = k ? 0.30f : 0.15f;
         s->step[h][0] = -0.03f + 0.03f * r[3], s->step[h][1] = (h == side ? 0.05f : -0.03f) * r[2];
@@ -1307,7 +1317,7 @@ static void stance_of(int move, float b, const float r[4], int side, float go, S
     switch (move) {
     case MV_NOD:                        // (one hand up at a belt now and then)
         if (r[3] > 0.6f)
-            HAND(side, 0.36f, -0.52f, 0.20f), s->out[side] = 0.55f, CURL(side, 0.3f, 0.7f, 0.7f, 0.7f);
+            HAND(side, 0.35f, -0.72f, 0.17f), s->out[side] = 0.6f, CURL(side, 0.3f, 0.7f, 0.7f, 0.7f);
         break;
     case MV_POCKETS:
         for (int h = 0; h < 2; h++)
@@ -1347,7 +1357,7 @@ static void stance_of(int move, float b, const float r[4], int side, float go, S
     }
     case MV_WAVE:                       // both arms up, over from one side to the other
         for (int h = 0; h < 2; h++)
-            HAND(h, 0.36f + (h ? 1 : -1) * 0.30f * sw, 0.90f - 0.05f * fabsf(sw), 0.16f), PALM(h, 0, 0, 1), CURL(h, 0.1f, 0.10f, 0.10f, 0.12f), s->out[h] = 0.8f;
+            HAND(h, 0.40f + (h ? 1 : -1) * 0.24f * sw, 0.98f - 0.05f * fabsf(sw), 0.14f), PALM(h, 0, 0, 1), CURL(h, 0.1f, 0.10f, 0.10f, 0.12f), s->out[h] = 0.8f, s->up[h] = 1;
         s->side = -0.13f * sw, s->root[0] *= 2.2f, s->tip = 0.07f * sw, s->nod -= 0.12f;
         break;
     case MV_JUMP: {
@@ -1355,12 +1365,12 @@ static void stance_of(int move, float b, const float r[4], int side, float go, S
         const float f = b - floorf(b), t = (f - 0.20f) / 0.74f, fly = t > 0 && t < 1 ? 4 * t * (1 - t) : 0, land = t <= 0 ? 1 - f / 0.20f : t >= 1 ? 1 : 0;
         s->hop = (0.09f + 0.15f * r[0]) * fly * (0.35f + 0.65f * go), s->root[1] = -0.02f - 0.095f * land * land - 0.05f * (f < 0.20f ? sinf(f / 0.20f * 3.1415927f) : 0);
         s->toes = fly * 0.8f, s->bend = 0.06f + 0.10f * land, s->nod = 0.02f + 0.16f * land - 0.10f * fly;
-        const float up = 0.62f + 0.24f * fly;
+        const float up = 0.74f + 0.24f * fly;
         for (int h = 0; h < 2; h++) {
             if (r[2] > 0.35f || h == side)
-                HAND(h, 0.42f, up, 0.30f - 0.12f * fly), PALM(h, -0.3f, 0, 1), s->out[h] = 0.75f, CURL(h, r[3] > 0.5f ? 0.9f : 0.1f, r[3] > 0.5f ? 1 : 0.1f, r[3] > 0.5f ? 1 : 0.1f, r[3] > 0.5f ? 1 : 0.12f);
+                HAND(h, 0.44f, up, 0.32f - 0.14f * fly), s->up[h] = 1, PALM(h, -0.3f, 0, 1), s->out[h] = 0.75f, CURL(h, r[3] > 0.5f ? 0.9f : 0.1f, r[3] > 0.5f ? 1 : 0.1f, r[3] > 0.5f ? 1 : 0.1f, r[3] > 0.5f ? 1 : 0.12f);
             else
-                HAND(h, 0.44f, -0.50f + 0.18f * fly, 0.30f), s->out[h] = 0.5f, CURL(h, 0.5f, 0.8f, 0.8f, 0.8f);
+                HAND(h, 0.46f + 0.10f * fly, -0.72f + 0.16f * fly, 0.26f), s->out[h] = 0.4f, CURL(h, 0.5f, 0.8f, 0.8f, 0.8f);
         }
         break;
     }
@@ -1370,22 +1380,25 @@ static void stance_of(int move, float b, const float r[4], int side, float go, S
         s->step[side][1] = 0.16f, s->step[o][1] = -0.10f, s->cock = 0.10f * sw;
         HAND(side, 0.40f, -0.18f + 0.12f * d, 0.52f), PALM(side, -0.4f, 0, 1), CURL(side, 0.9f, 0, 1, 0), s->out[side] = 0.5f;
         HAND(o, 0.34f, -0.72f, 0.42f), PALM(o, -0.6f, -0.4f, -0.4f), s->out[o] = 0.45f;
+        if (r[3] > 0.45f)               // (or both of them left to hang, swinging with it)
+            for (int h = 0; h < 2; h++)
+                HAND(h, 0.40f, -0.86f, 0.16f + 0.24f * d), PALM(h, -1, 0, 0), s->out[h] = 0.15f, CURL(h, 0.4f, 0.6f, 0.6f, 0.6f);
         break;
     }
     case MV_VEE:                        // both arms up and out, held, shaken on the beat
         for (int h = 0; h < 2; h++)
-            HAND(h, 0.66f + 0.05f * hit, 0.80f + 0.06f * hit, 0.10f), PALM(h, -0.2f, 0, 1), s->out[h] = 0.8f,
+            HAND(h, 0.66f + 0.16f * r[0] + 0.05f * hit, 0.90f - 0.10f * r[0] + 0.07f * hit, 0.12f), s->up[h] = 1, PALM(h, -0.2f, 0, 1), s->out[h] = 0.8f,
                 CURL(h, r[3] > 0.5f ? 1 : 0.1f, r[3] > 0.5f ? 1 : 0.05f, r[3] > 0.5f ? 1 : 0.05f, r[3] > 0.5f ? 1 : 0.1f);
         s->nod = -0.16f, s->bend = -0.05f;
         break;
     case MV_REACH: {                    // a hand out to the stage
         const float e = on_beat(b, 1.2f);
-        HAND(side, 0.16f, 0.30f + 0.10f * e, 0.72f + 0.18f * e), PALM(side, 0, -0.8f, 0.4f), CURL(side, 0.1f, 0.10f, 0.15f, 0.2f), s->out[side] = 0.55f;
+        HAND(side, 0.22f, 0.42f + 0.12f * e, 0.72f + 0.16f * e), s->up[side] = 1, PALM(side, 0, -0.8f, 0.4f), CURL(side, 0.1f, 0.10f, 0.15f, 0.2f), s->out[side] = 0.55f;
         s->lean = 0.06f, s->bend = 0.10f, s->nod = -0.06f, s->twist = (side ? 0.20f : -0.20f), s->root[2] = 0.04f;
         break;
     }
     case MV_PHONE:                      // a light, or a telephone, held up and going over with the song
-        HAND(side, 0.30f + (side ? 1 : -1) * 0.10f * sw, 0.72f, 0.44f), PALM(side, -0.15f, 0, 1), CURL(side, 0.7f, 0.6f, 0.6f, 0.7f), s->out[side] = 0.5f;
+        HAND(side, 0.32f + (side ? 1 : -1) * 0.12f * sw, 0.80f, 0.40f), s->up[side] = 1, PALM(side, -0.15f, 0, 1), CURL(side, 0.7f, 0.6f, 0.6f, 0.7f), s->out[side] = 0.5f;
         s->nod = -0.10f, s->root[0] *= 1.6f;
         break;
     case MV_SHOUT: {                    // hands round their mouth, every other bar's half
@@ -1412,7 +1425,13 @@ static void stance_of(int move, float b, const float r[4], int side, float go, S
     #undef HAND
     #undef PALM
     #undef CURL
+    for (int h = 0; h < 2; h++) {
+        const float e = s->out[h];
+        s->pole[h][0] = 0.35f + 0.65f * e, s->pole[h][1] = -0.80f * (1 - e) + 0.02f, s->pole[h][2] = 0.45f - 0.25f * e;
+    }
 }
+
+#include "crowd_takes.inc"
 
 // what they do by how the band's playing, of a hundred
 static int move_for(int mood, bool slow, uint32_t h)
@@ -1829,6 +1848,12 @@ bool crowd3d_load(void)
         C.tried = had || st == MAKE_NEVER;      // (it can't be done here: not asked at every song)
     }
     plat_log("crowd3d: %s (%.0f ms)", C.ok ? "ready" : "not here", (plat_now_us() - t0) / 1e3);
+    if (C.ok)
+        takes_make();
+#ifndef __vita__
+    if (C.ok && getenv("GHV_STANCEDUMP"))
+        stances_dump(getenv("GHV_STANCEDUMP"), getenv("GHV_STANCEBEAT") ? (float)atof(getenv("GHV_STANCEBEAT")) : 0.5f);
+#endif
     return C.ok;
 }
 
@@ -1862,6 +1887,7 @@ static void poses_make(const CrowdLook * look, int into)
 {
     const double beat = look->beat;
     const bool jumped = !dancing || beat < danced - 0.5 || beat > danced + 8;
+    takes_pace(look->beat_len, jumped);
     // In a chorus most of them are at one thing, together and on the beat, another one every eight (the claps over their heads, the jumping): a floor of people each at something of their
     // own was a room of clockwork. And something to shout about goes through them in a beat, the front ones first
     static const int8_t all_at[2][6] = {{MV_CLAP_UP, MV_JUMP, MV_FIST, MV_WAVE, MV_JUMP, MV_CLAP_UP}, {MV_WAVE, MV_PHONE, MV_CLAP_UP, MV_WAVE, MV_VEE, MV_PHONE}};
@@ -1878,7 +1904,7 @@ static void poses_make(const CrowdLook * look, int into)
             w->cheers = look->cheer;
         else if (look->mood > 0 && w->cheers != look->cheer && cheered >= 0) {
             w->cheers = look->cheer;
-            static const int8_t shouts[6] = {MV_VEE, MV_JUMP, MV_FIST, MV_VEE, MV_CLAP_UP, MV_SHOUT};
+            static const int8_t shouts[6] = {MV_VEE, MV_JUMP, MV_FIST, MV_VEE, MV_CLAP_UP, MV_FIST};
             const int mv = shouts[(int)(rnd(h, (int)(w->turn + 60)) * 5.99f)];
             if (cheered < 4) {
                 if (mv != w->mv)
@@ -1905,11 +1931,11 @@ static void poses_make(const CrowdLook * look, int into)
         const int side = r[0] > 0.32f;                      // (two in three use their right)
         const float go = 0.35f + 0.65f * look->go, wide = (float)(b - floor(b / 64) * 64);
         Stance s;
-        stance_of(w->mv, wide, r, side, go, &s);
+        stance_of(w->mv, b, wide, r, h, side, go, &s);
         if (in < 1) {
             Stance q;
             const float k = in * in * (3 - 2 * in);
-            stance_of(w->was, wide, r, side, go, &q);
+            stance_of(w->was, b, wide, r, h, side, go, &q);
             float * a = (float *)&s;
             const float * z = (const float *)&q;
             for (size_t j = 0; j < sizeof(Stance) / sizeof(float); j++)

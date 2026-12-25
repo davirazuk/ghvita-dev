@@ -2247,6 +2247,10 @@ static void shows_open(const Song * song)
         return;                         // tests: the short loops, as before
 #endif
     hard_make();
+#ifndef __vita__
+    if (getenv("GHV_MOVEDUMP"))
+        disc_moves_dump(getenv("GHV_MOVEDUMP"));
+#endif
     if (!song || !most || most->note_count < 8)
         return;
     const double t0 = most->notes[0].time / 1e6, t1 = most->notes[most->note_count - 1].time / 1e6;
