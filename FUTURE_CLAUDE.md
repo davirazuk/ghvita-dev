@@ -3531,6 +3531,14 @@ songs in one session, menus between them, on the build with worker threads (buil
 - WHERE IT STOPPED (2026-12-24, ~23:10, usage limit): fd993f0 (phones) is released. The batch after it is on the local branch wip-venues (ambient.c, the crowd's faces and clothes, castle's floor, Travis,
       the browser's setting): looked at, 240 fps on the PC in four venues, 60 in the browser, NOT YET through smoke, ports, ASan and the emulated Vita, and NOT RELEASED. Do those, release it, tick C and S;
       then V, then T. For V nothing's been measured yet: a slow disk can be had with strace -f -e inject=openat,read:delay_enter=N; the Vita's own log.txt is on its card (data/ghvita).
+- [ ] W. THEIR NEXT FIVE (2026-12-25, just after midnight, to be done BEFORE V and T: "add something to the list before the shit"):
+      W1. "the animation transitions are fucked. Like the singer just teleports to the next animation and shit" (they've been playing v1243 to v1251). FIRST.
+      W2. "fix the crowd cause ther animations are weird as hell too".
+      W3. "ALSO per song star power shi like look at tesla coil / not per song per vvenue sorry i misspoke": each VENUE its own Star Power show, as World Tour's lab has its Tesla coil. Look at what the
+          disc's venues have for it (their scripts and parts) before making anything up.
+      W4. "also carboard cameras".
+      W5. "and rework camera and closeups overall".
+      "yea go on nd remember everythin", "dont forget anythin".
 - THE ORDER (2026-12-24, ~22:55, their words): "I don't want nothing left on the list. I want you working till everything is done. And once everything is done ... like only after everything, literally
       everything is done, start very much like optimizing work, like optimize everything ... make it faster for slow storage drives like the SD card, like faster menus, faster gameplay loading ... without
       doing any visible changes. ... only after everything is done, and then put it all on the SD." So: every open item here first; then V; then T.
