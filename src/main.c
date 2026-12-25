@@ -9613,8 +9613,8 @@ static void opt_list_make(bool phone)
                 continue;               // (a phone's app sees to its own, a page is always the newest)
 #endif
 #if defined(__vita__) || defined(__ANDROID__) || defined(__EMSCRIPTEN__) || defined(GHV_GLES)
-            if (o == O_RSCALE || o == O_VSYNC)
-                continue;               // (a PC's: its window drawn smaller and stretched; a screen quicker than theirs; nothing waits for the screen but there)
+            if (o == O_VSYNC)
+                continue;               // (a PC's: a screen quicker than theirs; nothing waits for the screen but there)
 #endif
 #if defined(__vita__) || defined(__EMSCRIPTEN__)
             if (o == O_FPS_CAP)
@@ -10692,7 +10692,11 @@ static void options_screen(void)
         [O_CALA] = "Tap along to a click: it measures how late the sound reaches you and sets the audio offset.",
         [O_CALV] = "Tap as gems cross a line: it measures how late the picture reaches you (a TV) and sets the video offset.",
         [O_HITWIN] = "Draws the stretch of the highway where a note can be hit, to see how early or late counts.",
+#if defined(__vita__) || defined(__ANDROID__) || defined(__EMSCRIPTEN__) || defined(GHV_GLES)
+        [O_RSCALE] = "The stage and the band drawn smaller and stretched: lighter and cooler, a little softer. The notes and the scores stay sharp.",
+#else
         [O_RSCALE] = "The picture drawn smaller and stretched to the window: much faster on old or built-in graphics, a little softer.",
+#endif
         [O_VSYNC] = "Waits for the screen before each frame: no tearing, and never more frames than the screen can show.",
     };
     char line[160];
@@ -12495,6 +12499,10 @@ static void news_screen(void)
         go(S_TITLE);
 #endif
     static const char * const lines[] = {
+        "On a Vita the graphics chip poses the band now, not the processor: steadier frames, and no more hiccups when the camera cuts.",
+        "Options > Graphics > Resolution is on the Vita, phones and in browsers too: a lighter stage, with the notes and scores as sharp as ever.",
+        "Cardboard works on slow devices: nobody's arms and legs fly out into spikes any more, and the stage never goes dark.",
+        "Star Power's show is there on every device, and the crowd on a Vita doesn't blink any more.",
         "Every note has its own strum. With notes a third of a second apart, the guitarist's hand stood still on four in every ten. It holds a pick now, too.",
         "Guitars and basses rest against whoever plays them, both hands on them. The women's hung in the air in front, and so did half the bassists'.",
         "The drummers have their own faces at last. None of them did, and their teeth stuck out of their mouths as they played.",
@@ -14871,6 +14879,7 @@ int main(void)
 #endif
         if (!plat_poll(&pad))
             break;
+        band3d_between();
         double t = plat_now_us() / 1e6;
         gap_s = t - now_s;
         now_s = t;

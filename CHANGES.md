@@ -2,6 +2,19 @@
 
 Every change to the standalone game and to the port workspace is listed here, newest first.
 
+## 2026-12-25 (night) — The Vita's GPU poses the band; a Resolution for every device; Cardboard in one piece
+- **The band is posed and lit by the Vita's GPU** (`gfx_skin_*` in src/gfx.c, `GPU_SKIN` in src/band3d.c). Its processor did it corner by corner, 12,600 a member: 27 ms of two cores for every frame of 16.7 on a real Vita, both
+  full, the sound waiting for them, and 10 ms a member on the main thread at every camera cut. A pose is its bones now, 6 KB. The emulated Vita: 4.6 -> 0.6 ms a pose, the picture 0.8 of 255 apart from the processor's.
+  Each Vita looks at that itself, once a start (`gpu_look`: one figure both ways, held against each other): if they differ, the processor goes on as before. The programs are made once a build and kept (tmp/skin.gxp).
+- **Its small maths** where they're used instead of calls (src/vita_math.h): 6,600 times a frame the lesser or greater of two numbers, 1,600 `hypotf`, 2,000 sines. As exact as the library's (tools/dev/vita_math_test.c).
+- **Resolution** (Options > Graphics) on the Vita, phones, upright ones too, and in browsers: the stage drawn at three quarters or half and laid over the screen, the highway and the HUD at the screen's own. Where frames run long
+  the Vita knows now whether its processor or its GPU is short, and draws a smaller stage before letting go of anything else.
+- **Cardboard**: nobody's limbs shoot out into spikes on a slow device. Poses a tenth of a second apart or more looked like a seam in the animation every time, and each was the last one thrown on by its own speed, a third of a metre
+  further each time (`inertia`). That could happen to the band on a real stage as well, on anything slow enough. On the Vita a card is one layer instead of ten; everywhere only the part of it with somebody on it is laid down.
+- The stage only goes dark, the very last step, under about 30 frames a second, or after sixteen frames of over an eighth of a second in a row (it was four).
+- A phone or a browser with time to spare has the whole of Star Power's show, not the third of it made for slow ones.
+- The log says how much of a frame the main thread worked, and where a song's loading went, part by part.
+
 ## 2026-12-25 (evening, 2) — A Vita that didn't start in Portuguese
 - **The first start after an update never got past "What's new" in any language but English.** Each of that page's two hundred older lines that has no translation was held against every pattern there is (`made_of`, src/lang.c), cut up at
   every space of it for each thing put in: 42 seconds a page on a fast PC, a quarter of an hour or more on a Vita ("the Vita seems stuck at loading, like forever"). What a pattern asks of a line (how it begins, how it ends, its words in

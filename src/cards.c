@@ -9,6 +9,7 @@
 #include "plat.h"
 #include <math.h>
 #include <string.h>
+#include <stdlib.h>
 
 #define PI 3.14159265f
 
@@ -26,6 +27,7 @@ static struct {
     double at;                  // when it was last moved
     double begun;
     bool fell;
+    float in[4];                // the part of the picture they're in (metres: left, low, right, high): the rest of it's clear, and isn't laid down
 } card[4];
 
 static bool none;
@@ -83,7 +85,12 @@ void cards_draw(int r, Band3D * m, const Band3DDraw * d, double t)
         return;
     // (a thirtieth of a second each, a member on from the next so two of them never come in one frame at 60)
     const double since = t - card[r].t;
-    if (card[r].there && !d->fresh && since >= 0 && since < 1.0 / (lite >= 3 ? 12 : lite >= 1 ? 20 : 30) - 0.004)
+    double rate = lite >= 3 ? 12 : lite >= 1 ? 20 : 30;
+#ifndef __vita__
+    if (getenv("GHV_CARDRATE"))
+        rate = atof(getenv("GHV_CARDRATE"));        // tests: this many times a second, whatever the device's pace
+#endif
+    if (card[r].there && !d->fresh && since >= 0 && since < 1.0 / rate - 0.004)
         return;
     if (!gfx_target_begin(card[r].pic))
         return;
@@ -111,6 +118,17 @@ void cards_draw(int r, Band3D * m, const Band3DDraw * d, double t)
     band3d_end();
     gfx_target_end(card[r].pic);
     gfx_2d();
+    {
+        // (half of a card is nobody: arms and a neck go to its edges a moment in ten. Each of its layers was laid down whole)
+        const float all[4] = {-HALF[r], -UNDER, HALF[r], TALL - UNDER};
+        float e[4];
+        memcpy(card[r].in, all, sizeof(all));
+        if (band3d_extent(m, &q, e)) {
+            const float is[4] = {(e[0] - middle) / ppm - 0.03f, (q.cy - e[3]) / ppm - 0.03f, (e[2] - middle) / ppm + 0.03f, (q.cy - e[1]) / ppm + 0.03f};
+            for (int i = 0; i < 2; i++)
+                card[r].in[i] = fminf(fmaxf(is[i], all[i]), all[2 + i] - 0.1f), card[r].in[2 + i] = fmaxf(fminf(is[2 + i], all[2 + i]), card[r].in[i] + 0.1f);
+        }
+    }
     card[r].there = true;
     card[r].t = card[r].t < -1e8 || since > 0.2 ? t - r * (1.0 / 120) : t;
 }
@@ -220,14 +238,15 @@ static void sheet(int r, const Stand * s, float dx, float dy, uint32_t top, uint
 {
     enum { STRIPS = 6 };
     gfx_tex(card[r].pic);
+    const float * in = card[r].in, u0 = (in[0] + HALF[r]) / (2 * HALF[r]), u1 = (in[2] + HALF[r]) / (2 * HALF[r]);
     for (int i = 0; i < STRIPS; i++) {
-        const float a = (float)i / STRIPS, b = (float)(i + 1) / STRIPS, ya = TALL * (1 - a) - UNDER, yb = TALL * (1 - b) - UNDER;
+        const float ya = in[3] + (in[1] - in[3]) * i / STRIPS, yb = in[3] + (in[1] - in[3]) * (i + 1) / STRIPS, a = 1 - (ya + UNDER) / TALL, b = 1 - (yb + UNDER) / TALL;
         float p[4][3];
-        at(s, -HALF[r], ya, p[0]), at(s, HALF[r], ya, p[1]), at(s, HALF[r], yb, p[2]), at(s, -HALF[r], yb, p[3]);
+        at(s, in[0], ya, p[0]), at(s, in[2], ya, p[1]), at(s, in[2], yb, p[2]), at(s, in[0], yb, p[3]);
         for (int k = 0; k < 4; k++)
             p[k][0] += dx, p[k][1] += dy;
         // (a picture drawn into has its first row at the bottom)
-        const float uv[4][2] = {{0, 1 - a}, {1, 1 - a}, {1, 1 - b}, {0, 1 - b}};
+        const float uv[4][2] = {{u0, 1 - a}, {u1, 1 - a}, {u1, 1 - b}, {u0, 1 - b}};
         uint32_t c[4];
         for (int k = 0; k < 4; k++) {
             const float m = k < 2 ? a : b;
@@ -247,6 +266,40 @@ static uint32_t col(const float c[3], float k, float a)
         v |= (uint32_t)(clamp1(c[i] * k) * 255) << (i * 8);
     return v;
 }
+
+#ifdef __vita__
+// All of a card at once, by a program of its own (gfx_figure): the glow, the board, the ink and the picture were ten layers, each mixed over the last by a GPU that had time for three: 30 frames a second, and
+// everything let go of till nothing was left
+static bool whole_card(int r, const Stand * s, float turn, const float lit[3], const float bc[3], const float ink[3], const float glow[3], float glow_k)
+{
+    enum { ROWS = 7 };
+    const float ppm = s->ppm, up = s->up < 1 ? s->up : 1 + (s->up - 1) * 0.35f, wide = fabsf(s->wide) < 0.04f ? s->wide < 0 ? -0.04f : 0.04f : s->wide;
+    const float w = 2 * HALF[r] * ppm * wide, h = TALL * ppm * (up > 0.08f ? up : 0.08f);
+    const float thick = fmaxf(0.032f * ppm, 2.0f), pen = fmaxf(0.011f * ppm, 1.0f) * 0.75f, d = glow_k > 0.01f && lite < 2 ? 0.030f * ppm : 0;
+    const bool back = cosf(turn) < 0;
+    GfxCard c = {.pen = {pen / fabsf(w), pen / h}, .board = {-thick / w, 0.45f * thick / h}, .glow = {d / w, -0.6f * d / h}, .back = back};
+    for (int i = 0; i < 3; i++)
+        c.ink[i] = ink[i], c.far_[i] = clamp1(bc[i] * 0.62f), c.near_[i] = clamp1(bc[i] * 0.92f), c.lamp[i] = d > 0 ? glow[i] * glow_k : 0;
+    // (what's behind it shows past its edges by as much as the board's thick)
+    const float mx = (thick * 1.1f + 1.5f) / (ppm * fabsf(wide)), my = (thick * 0.6f + 1.5f) / (ppm * (up > 0.08f ? up : 0.08f)), * in = card[r].in;
+    const float x0 = in[0] - mx, x1 = in[2] + mx, y0 = in[1] - my, y1 = in[3] + my;
+    float p[ROWS * 2][2], uv[ROWS * 2][2];
+    uint32_t col_[ROWS * 2];
+    for (int i = 0; i < ROWS; i++) {
+        const float y = y1 + (y0 - y1) * i / (ROWS - 1), v = (y + UNDER) / TALL, m = clamp1(1 - v);
+        const uint32_t k = back ? col(bc, 1.05f - 0.20f * m, 1) : col(lit, 1 - 0.14f * m, 1);
+        for (int e = 0; e < 2; e++) {
+            const float x = e ? x1 : x0;
+            float q[3];
+            at(s, x, y, q);
+            p[i * 2 + e][0] = q[0], p[i * 2 + e][1] = q[1];
+            uv[i * 2 + e][0] = (x + HALF[r]) / (2 * HALF[r]), uv[i * 2 + e][1] = v;
+            col_[i * 2 + e] = k;
+        }
+    }
+    return gfx_figure(card[r].pic, &c, (const float (*)[2])p, (const float (*)[2])uv, col_, ROWS * 2);
+}
+#endif
 
 void cards_shadow(int r, const CardHold * h, float x, float y, float ppm)
 {
@@ -272,6 +325,10 @@ void cards_put(int r, const CardHold * h, float x, float y, float ppm, const flo
     float lit[3], bc[3];
     for (int c = 0; c < 3; c++)
         lit[c] = light[c], bc[c] = board[c] * (0.25f + 0.75f * light[c]);
+#ifdef __vita__
+    if (whole_card(r, &s, h->turn, lit, bc, ink, glow, glow_k))
+        return;
+#endif
     // the lamps behind it, round its edge
     if (glow_k > 0.01f && lite < 2) {
         gfx_blend(BLEND_ADD);

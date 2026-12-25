@@ -808,6 +808,13 @@ void plat_perf_trouble(void)
     trouble = true;
 }
 
+// the main thread's own part of the last frame (ms), the wait for the GPU and the screen left out: which of the two is short (game.c)
+static float frame_work;
+float plat_frame_busy(void)
+{
+    return frame_work;
+}
+
 static bool ime_active;
 
 static bool half_rate;
@@ -831,6 +838,7 @@ void plat_swap(void)
     vtest_swap();
 #endif
     int64_t before = sceKernelGetProcessTimeWide();
+    frame_work = last_swap ? (before - last_swap) / 1000.0f : 0;
     if (half_rate) {
         // two refreshes on from the last drawn frame (no more than two waits: a slow frame doesn't fall further behind)
         for (int k = 0; k < 2 && (int)(sceDisplayGetVcount() - half_vc) < 2; k++)

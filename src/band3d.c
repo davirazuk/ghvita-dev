@@ -31,6 +31,10 @@
 #undef FAR                      // (zlib's, for the 16-bit compilers)
 
 #define CELL_H 2.13f            // the light's fall from head to toe is over this many metres
+#ifdef __vita__
+#define GPU_SKIN 1              // (posed and lit by the GPU where it can be: gfx_skin_on)
+#include <arm_neon.h>
+#endif
 
 typedef struct {
     float p[3], n[3], uv[2];
@@ -95,7 +99,23 @@ typedef struct {
     unsigned vb_all;            // every triangle of theirs in one list (band3d_shade), all of them
     uint16_t * all;
     int nall;
+#ifdef GPU_SKIN
+    unsigned sk_vb, sk_paint;   // its corners as bound and what its parts are painted with, in the GPU's memory
+    int sk_stale;               // (one of its corners moved since: the pick, put between the fingers it's found in) __atomic
+    B3Vert * few;               // the corners that stand out the furthest on each bone, and how many each stands for: enough to know how big a pose is and where its feet are
+    float * few_n;
+    int nfew;
+#endif
 } B3Mesh;
+
+#ifdef GPU_SKIN
+// a pose as the GPU is told it
+typedef struct {
+    float bone[SKIN_BONES][12];
+    float light[SKIN_LIGHT * 4];
+    int nbones;
+} GpuPose;
+#endif
 
 // how much of an arm's correction is on (a share of the whole way) and when it was last worked out: what a pose asks of
 // an arm changes from one frame to the next (the mic just near enough to a hand, an elbow just past its bend), the arm
@@ -152,6 +172,13 @@ struct Band3D {
     bool st_dirty;
     float * st_px[5];           // the same buffers' own memory, where the worker poses straight into it (gfx_vbo_at: the Vita)
     uint32_t * st_pc[5];
+#ifdef GPU_SKIN
+    int sk_at;                  // the one of sk_ub shown
+    int gs;                     // posed by the GPU: 1, -1 not (too many bones, no memory, no programs), 0 not looked yet
+    GpuPose * pal[2];           // its two posings then (as pose and col are)
+    unsigned sk_ub[5];          // and the bones where the GPU reads them, five by turns
+    void * sk_px[5];
+#endif
     // foot lock: each foot's place last pose (planted or not), and the whole body's shift that keeps a planted one still
     float fl_prev[2][3], fl_off[3], fl_lo;     // (fl_lo: the last pose's lowest point, 1e9 none yet)
     float fl_dy;                // down onto the floor: a capture standing up on something (fl_up: since when, 0 down)
@@ -1735,6 +1762,32 @@ static void free_groups(B3Mesh * mesh)
     mesh->ngrp = 0, mesh->vb_uv_all = 0;
 }
 
+#ifdef GPU_SKIN
+static int gpu_ok;                      // whether the GPU's posing comes out as the processor's does, looked at with a figure on this very device: 0 not yet, 1, -1 (band3d_between)
+static Band3D * gpu_first;              // the figure, whoever's drawn first, and how it was
+static Band3DDraw gpu_first_d;
+static bool gpu_both;                   // both of them worked out for the same pose
+#ifdef GHV_VITATEST
+static int gpu_alt = -1;                // test builds: GHV_CPUSKIN=1 the processor's own, as before; GHV_SKINALT=n both, and drawn from by turns, n frames each: two pictures of one pose, to compare
+#endif
+
+static void gpu_mesh_free(B3Mesh * mesh)
+{
+    gfx_vbo_free(mesh->sk_vb), gfx_vbo_free(mesh->sk_paint);
+    free(mesh->few), free(mesh->few_n);
+    mesh->sk_vb = mesh->sk_paint = 0, mesh->few = NULL, mesh->few_n = NULL, mesh->nfew = 0;
+}
+
+static void gpu_free(Band3D * m)
+{
+    for (int i = 0; i < 5; i++)
+        gfx_vbo_free(m->sk_ub[i]), m->sk_ub[i] = 0, m->sk_px[i] = NULL;
+    for (int i = 0; i < 2; i++)
+        free(m->pal[i]), m->pal[i] = NULL;
+    gpu_mesh_free(&m->lod[0]), gpu_mesh_free(&m->lod[1]);
+}
+#endif
+
 static void pose_stream_free(Band3D * m)
 {
     for (int i = 0; i < 5; i++) {
@@ -1748,6 +1801,9 @@ static void pose_stream_free(Band3D * m)
 static void free_mesh(B3Mesh * mesh)
 {
     free_groups(mesh);
+#ifdef GPU_SKIN
+    gpu_mesh_free(mesh);
+#endif
     for (int i = 0; mesh->parts && i < mesh->nparts; i++) {
         shared_tex_drop(mesh->parts[i].tex);
         gfx_vbo_free(mesh->parts[i].vb_uv);
@@ -2810,6 +2866,10 @@ void band3d_free(Band3D * m)
     if (!m)
         return;
     band3d_release(m);
+#ifdef GPU_SKIN
+    if (gpu_first == m)
+        gpu_first = NULL;
+#endif
     free(m->live_buf[0]);
     free(m->live_buf[1]);
     free(m->ine);
@@ -2838,6 +2898,9 @@ void band3d_free(Band3D * m)
         free(m->col[i]);
     }
     pose_stream_free(m);
+#ifdef GPU_SKIN
+    gpu_free(m);
+#endif
     free(m);
 }
 
@@ -5567,6 +5630,15 @@ static void feet_plant(Band3D * m, float (*M)[12], double stamp, bool stand)
             if ((b & 1 ? 15 : 18) == LEG[k] && acc_ok(m, b))
                 arm_ik_move(M[b], &ik, 0);
     }
+#ifndef __vita__
+    static int hl = -1;                 // tests: what each foot's held by (GHV_HOLDLOG)
+    if (hl < 0)
+        hl = getenv("GHV_HOLDLOG") != NULL;
+    if (hl)
+        fprintf(stderr, "hold %s t%.3f st %.1f fresh %d | %d off %.3f %.3f %.3f vel %.3f %.3f %.3f | %d off %.3f %.3f %.3f vel %.3f %.3f %.3f | body %.3f %.3f dy %.3f\n", m->name, stamp, st, fresh, m->hold[0].on,
+                m->hold[0].off[0], m->hold[0].off[1], m->hold[0].off[2], m->hold[0].vel[0], m->hold[0].vel[1], m->hold[0].vel[2], m->hold[1].on, m->hold[1].off[0], m->hold[1].off[1], m->hold[1].off[2],
+                m->hold[1].vel[0], m->hold[1].vel[1], m->hold[1].vel[2], m->fl_off[0], m->fl_off[2], m->fl_dy);
+#endif
     if (!stand)
         return;
     // what both feet are left behind by is the body's own drift: it goes with them (legs for the sway, this for the
@@ -5644,11 +5716,77 @@ static void pose_joints(Band3D * m, const float (*M)[12], int buf, bool legs)
     m->joint_ok[buf] = ok;
 }
 
+#ifdef GPU_SKIN
+// the light, as the GPU's program has it (gfx.c, SKIN_V). 0 to 1 there, 0 to 255 here
+static void gpu_light(float * o, const float * L, const float * L2, const float * E, const float * Bk, const float * H, float ns, float fill, float lift, float hemi, float side_k, float spec, float rim_any,
+                      uint32_t ta, const float * const own[5], const float * const skin_[5])
+{
+    const float * const dir[5] = {L, L2, E, Bk, H}, last[5] = {fill, side_k, lift, 1 - rim_any, rim_any};
+    for (int i = 0; i < 5; i++) {
+        for (int k = 0; k < 3; k++)
+            o[i * 4 + k] = dir[i][k] * ns;
+        o[i * 4 + 3] = last[i];
+    }
+    o[20] = hemi * ns, o[21] = 1 - hemi, o[22] = spec, o[23] = ta / 255.0f;
+    for (int s = 0; s < 2; s++)
+        for (int i = 0; i < 5; i++) {
+            const float * c = (s ? skin_ : own)[i];
+            float * q = o + (6 + s * 5 + i) * 4;
+            for (int k = 0; k < 3; k++)
+                q[k] = i < 4 ? c[k] / 255.0f : c[k];
+            q[3] = 0;
+        }
+}
+
+static inline float32x4_t gpu_point(const float R[12], float32x4_t p)
+{
+    const float32x4_t a = vmulq_f32(vld1q_f32(R), p), b = vmulq_f32(vld1q_f32(R + 4), p), c = vmulq_f32(vld1q_f32(R + 8), p);
+    const float32x2_t ab = vpadd_f32(vpadd_f32(vget_low_f32(a), vget_high_f32(a)), vpadd_f32(vget_low_f32(b), vget_high_f32(b))), cc = vpadd_f32(vget_low_f32(c), vget_high_f32(c));
+    return vcombine_f32(ab, vpadd_f32(cc, cc));
+}
+
+// how big it is as posed, its lowest point, and the middle of what's near the floor: from the corners that stand out on each bone
+static void gpu_few(const B3Mesh * me, const float (*M)[12], float cut, Scratch * sc, float * low, float * fby)
+{
+    float32x4_t lo = vdupq_n_f32(1e9f), hi = vdupq_n_f32(-1e9f);
+    float sx = 0, sy = 0, sz = 0, sn = 0;
+    for (int i = 0; i < me->nfew; i++) {
+        const B3Vert * v = &me->few[i];
+        const float32x4_t p = vsetq_lane_f32(1, vld1q_f32(v->p), 3);
+        float32x4_t q = gpu_point(M[v->j[0]], p);
+        if (v->w[1]) {
+            const float32x4_t q0 = q;
+            q = vmlaq_n_f32(q, vsubq_f32(gpu_point(M[v->j[1]], p), q0), v->w[1] * (1 / 255.0f));
+            if (v->w[2])
+                q = vmlaq_n_f32(q, vsubq_f32(gpu_point(M[v->j[2]], p), q0), v->w[2] * (1 / 255.0f));
+        }
+        lo = vminq_f32(lo, q), hi = vmaxq_f32(hi, q);
+        const float y = vgetq_lane_f32(q, 1);
+        if (y < cut) {
+            const float n = me->few_n[i];
+            sx += vgetq_lane_f32(q, 0) * n, sy += y * n, sz += vgetq_lane_f32(q, 2) * n, sn += n;
+        }
+        const int jb = v->j[0], sd = jb == 17 || jb == 25 ? 0 : jb == 20 || jb == 26 ? 1 : -1;
+        if (sd >= 0 && y < fby[sd])
+            fby[sd] = y;
+    }
+    vst1_f32(sc->box, vget_low_f32(lo)), vst1q_lane_f32(sc->box + 2, lo, 2);
+    vst1_f32(sc->box + 3, vget_low_f32(hi)), vst1q_lane_f32(sc->box + 5, hi, 2);
+    sc->feet[0] = sx, sc->feet[1] = sy, sc->feet[2] = sz, sc->feet[3] = sn;
+    *low = fminf(*low, sc->box[1]);
+}
+#endif
+
 static void pose_model(Band3D * m, const Band3DDraw * d, int buf, Scratch * sc)
 {
     double t0 = real_us();
     pose_model_inner(m, d, buf, sc);
-    if (sc->to) {
+#ifdef GPU_SKIN
+    const bool told = sc->to || m->gs > 0;
+#else
+    const bool told = sc->to;
+#endif
+    if (told) {
         for (int a = 0; a < 3; a++)
             m->box[buf][a] = sc->box[a] - 0.25f, m->box[buf][3 + a] = sc->box[3 + a] + 0.25f;
         memcpy(m->foot[buf], m->foot[buf ^ 1], sizeof(m->foot[buf]));
@@ -6960,6 +7098,11 @@ static void inertia(Band3D * m, const Band3DDraw * d, float (*M)[12], bool notur
     float st = (float)(gap * 60);
     if (st < 1e-3f)                         // (the same instant again: another look at it)
         st = 0;
+    // Posed seldom (a device far behind: cards at six a second, everybody at fifteen): nothing's carried on from the last pose then. How far a body gets from the straight line it was going in grows faster than
+    // the time between two looks at it: past a tenth of a second every pose looked like a seam, each was the last one thrown on by its own speed, and legs and arms went out into spikes a third of a metre
+    // longer every time (Cardboard on a Vita: "it's all broken ... it's weird")
+    const bool seldom = st > 3.2f;
+    const float often = st > 1 ? st * sqrtf(st) : 1;
     // two moving poses mixed (a moment coming in or going out) turn corners where they part: followed a little behind
     const bool fading = d->ease && d->ease_keep > 0.7f && d->ease_keep < 0.75f;
     // a seam: the frames themselves broke off - a bone not where its last two places were taking it. The hips, the chest or
@@ -6973,7 +7116,7 @@ static void inertia(Band3D * m, const Band3DDraw * d, float (*M)[12], bool notur
                 float e = raw[b][c] - I->raw[0][b][c] - (I->raw[0][b][c] - I->raw[1][b][c]) / I->steps * st;
                 q += e * e;
             }
-            jumped += q > 0.05f * 0.05f;
+            jumped += q > 0.05f * 0.05f * often * often;
             if (b == 1 || b == 4 || b == 6)
                 worst = q > worst ? q : worst;
             if (b == 9 || b == 10 || b == 13 || b == 14)
@@ -6987,8 +7130,8 @@ static void inertia(Band3D * m, const Band3DDraw * d, float (*M)[12], bool notur
                 M[b][q] = I->src[b][q] + (M[b][q] - I->src[b][q]) * k;
     }
     // (and an arm that breaks off by itself: a singer's strikes nothing, a guitarist's strum is quick)
-    const float arm = drums ? 9 : m->stand_ok > 0 ? 0.055f : 0.085f;
-    const bool seam = worst > 0.045f * 0.045f || jumped * 2 > (nb < 128 ? nb : 128) || hands > arm * arm;
+    const float arm = (drums ? 9 : m->stand_ok > 0 ? 0.055f : 0.085f) * often;
+    const bool seam = !seldom && (worst > 0.045f * 0.045f * often * often || jumped * 2 > (nb < 128 ? nb : 128) || hands > arm * arm);
     // (a leap, a moment, another loop: known before it shows)
     const bool change = seam || (d->ease && !I->was_ease) || (I->fading && !fading);
     I->was_ease = d->ease, I->fading = fading;
@@ -6996,7 +7139,10 @@ static void inertia(Band3D * m, const Band3DDraw * d, float (*M)[12], bool notur
     xf(M[pb], m->bcen[pb], hip);
     xf(m->prev[pb], m->bcen[pb], was);
     const float hx = hip[0] - was[0], hz = hip[2] - was[2];
-    if (change && st > 0 && hx * hx + hz * hz < 1.5f * 1.5f) {          // (further: a cut)
+    if (seldom) {
+        I->on = I->pend = false;
+        I->turn = I->turn_v = 0;
+    } else if (change && st > 0 && hx * hx + hz * hz < 1.5f * 1.5f) {          // (further: a cut)
         float anew = 0, turn = noturn ? 0 : facing_turn(m, m->prev[0], M[0], &anew);
         if (fabsf(turn) > 0.35f) {          // (faced another way: turned round, whole)
             I->turn = turn, I->turn_v = 0;
@@ -7096,7 +7242,7 @@ static void inertia(Band3D * m, const Band3DDraw * d, float (*M)[12], bool notur
     if (st > 0) {
         memcpy(I->raw[1], I->raw[0], sizeof(I->raw[0]));
         memcpy(I->raw[0], raw, sizeof(float) * 3 * (size_t)nb);
-        I->have_raw2 = true;
+        I->have_raw2 = !(change && st > 1.5f);      // (the way from the old move to the new one is no way it was going: the next pose, further off then, was a seam for certain)
     }
     if (I->on)
         for (int b = 0; b < nb; b++)
@@ -8018,6 +8164,9 @@ static void pick_hold(Band3D * m, const Band3DDraw * d, float (*M)[12])
                     q[c].p[k] = 0.7f * a[k] + 0.3f * b[k] + m->dig_r[0] * side[k] + shape[c][0] * out[k] * 1.5f + shape[c][1] * w[k];
                     q[c].n[k] = side[k];
                 }
+#ifdef GPU_SKIN
+            __atomic_store_n(&me->sk_stale, 1, __ATOMIC_RELEASE);
+#endif
         }
         for (int k = 0; k < 3; k++)         // (the pick's point)
             m->hold_tip[k] = bass ? (H[0][3][k] + H[1][3][k]) / 2 : 0.7f * H[0][2][k] + 0.3f * H[0][3][k] + m->dig_r[0] * side[k] + 0.0195f * (0.62f * e[k] + 0.78f * n[k]);
@@ -9943,6 +10092,41 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
     float put[3] = {0, 0, 0};           // of the shift, what went in with the bones
     const float pole = legs && m->stand_ok > 0 ? -m->stands : 0;        // (a singer in heels: the stand set that much higher)
     pose_joints(m, (const float (*)[12])M, buf, legs);
+#ifdef GPU_SKIN
+    if (m->gs > 0) {
+        // the GPU's: its bones as they are, with where the feet have them in; the light; and the few corners that say how big it is and where its feet are
+        GpuPose * g = m->pal[buf];
+        const int nb = m->nbones + (m->cymbals ? 7 : 0) < SKIN_BONES ? m->nbones + (m->cymbals ? 7 : 0) : SKIN_BONES;
+        if (legs)
+            put[0] = m->fl_off[0], put[1] = m->fl_dy, put[2] = m->fl_off[2];
+        memcpy(g->bone, M, (size_t)nb * sizeof(g->bone[0]));
+        for (int b = 0; legs && b < m->nbones && b < SKIN_BONES; b++) {
+            if (!foot_prop(m, b))
+                g->bone[b][3] += put[0], g->bone[b][7] += put[1], g->bone[b][11] += put[2];
+            else if (b >= 123 && b <= 125)
+                g->bone[b][7] += pole;
+        }
+        g->nbones = nb;
+        if (zapped) {
+            // (no light more than it has: the flash takes the second one's place while it's the stronger. As the Vita's own loop has it)
+            const float zk = (zapc[0] + zapc[1] + zapc[2]) / 3, sk_ = (sidec[0] + sidec[1] + sidec[2]) / 3 * side_k, w = zk / (zk + sk_ + 1e-3f);
+            float l = 0;
+            for (int k = 0; k < 3; k++)
+                L2[k] += (Z[k] - L2[k]) * w, l += L2[k] * L2[k];
+            l = l > 1e-6f ? 1 / sqrtf(l) : 0;
+            for (int k = 0; k < 3; k++)
+                L2[k] *= l, sidec[k] += zapc[k] / side_k * 0.8f, sidec2[k] += zapc2[k] / side_k * 0.8f;
+        }
+        gpu_light(g->light, L, L2, E, Bk, H, nscale, fill, lift, hemi_k, side_k, spec, rim_any, ta, (const float * const [5]){bot, span, rimc, sidec, d->fillc},
+                  (const float * const [5]){bot2, span2, rimc2, sidec2, fillc2});
+        gpu_few(mesh, (const float (*)[12])g->bone, m->foot[buf ^ 1][1] + 0.12f, sc, &fl_lo, fby);
+        fl_lo -= put[1], fby[0] -= put[1], fby[1] -= put[1];
+        from = mesh->nparts;
+        if (gpu_both)
+            from = 0, fl_lo = fby[0] = fby[1] = 1e9f;
+    }
+    if (m->gs <= 0 || gpu_both) {
+#endif
 #ifdef POSE_SIMD
     static int chk = -1;
 #ifndef __vita__
@@ -10143,6 +10327,9 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
             *col = ri | gi << 8 | bi << 16 | (v->w[3] == 255 ? ta : ta * v->w[3] / 255) << 24;
         }
     }
+#ifdef GPU_SKIN
+    }
+#endif
 #if defined(POSE_SIMD) && !defined(__vita__)
     if (chk_p) {
         float dp = 0;
@@ -10255,6 +10442,20 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
         const float ox = m->fl_off[0] - put[0], oz = m->fl_off[2] - put[2], oy = m->fl_dy - put[1];
         const bool in = put[0] != 0 || put[1] != 0 || put[2] != 0;
         memcpy(m->kept_ls[buf], put, sizeof(put));
+#ifdef GPU_SKIN
+        if (m->gs > 0) {
+            // (all of it, whatever's changed: it's only the bones)
+            float (*g)[12] = m->pal[buf]->bone;
+            for (int b = 0; b < m->nbones && b < SKIN_BONES; b++) {
+                if (!foot_prop(m, b))
+                    g[b][3] += ox, g[b][7] += oy, g[b][11] += oz;       // (a stand's own height went in above)
+            }
+            m->kept_ls[buf][0] += ox, m->kept_ls[buf][1] += oy, m->kept_ls[buf][2] += oz;
+            for (int k = 0; k < 2; k++)
+                sc->box[k * 3] += ox, sc->box[k * 3 + 1] += oy, sc->box[k * 3 + 2] += oz;
+            sc->feet[0] += ox * sc->feet[3], sc->feet[2] += oz * sc->feet[3];
+        } else
+#endif
         if (!sc->to && (in ? fabsf(ox) > 3e-4f || fabsf(oz) > 3e-4f || fabsf(oy) > 3e-4f : ox != 0 || oz != 0 || oy != 0)) {     // (or it goes in
                                                                                                             // with the next pose's bones)
             m->kept_ls[buf][0] += ox, m->kept_ls[buf][1] += oy, m->kept_ls[buf][2] += oz;
@@ -10562,7 +10763,11 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
                     const B3Part * p = &mesh->parts[pi];
                     for (int i = 0; i < p->vc; i++, po += 3)
                         if (p->v[i].j[0] == pb) {
+#ifdef GPU_SKIN
+                            if (!sc->to && m->gs <= 0)
+#else
                             if (!sc->to)
+#endif
                                 sum[0] += po[0], sum[1] += po[1], sum[2] += po[2];
                             n++;
                         }
@@ -11042,6 +11247,352 @@ static void pose_stream(Band3D * m, int nv)
     gfx_vbo_update(m->st_col[m->st_at], m->col[m->front], (size_t)nv * 4);
 }
 
+#ifdef GPU_SKIN
+// what the parts are painted with, each kind of it once (a rocker's thirty-odd parts are of a dozen): of[] which one each part's is. How many there are; 0: more than the GPU's told of
+static int gpu_paints(const B3Mesh * me, const PartMat * all[SKIN_PARTS], uint8_t of[256])
+{
+    int n = 0;
+    for (int i = 0; i < me->nparts; i++) {
+        int k = 0;
+        while (k < n && memcmp(all[k], &me->parts[i].mat, sizeof(PartMat)))
+            k++;
+        if (k == SKIN_PARTS)
+            return 0;
+        if (k == n)
+            all[n++] = &me->parts[i].mat;
+        of[i] = (uint8_t)k;
+    }
+    return n;
+}
+
+static bool gpu_corners(B3Mesh * me)
+{
+    const PartMat * all[SKIN_PARTS];
+    uint8_t of[256];
+    SkinCorner * c = me->nparts <= 256 && gpu_paints(me, all, of) ? malloc((size_t)me->total_v * sizeof(SkinCorner)) : NULL;
+    if (!c)
+        return false;
+    int k = 0;
+    for (int pi = 0; pi < me->nparts; pi++)
+        for (int i = 0; i < me->parts[pi].vc; i++, k++) {
+            const B3Vert * v = &me->parts[pi].v[i];
+            const bool two = v->w[1] != 0, three = two && v->w[2] != 0;
+            for (int a = 0; a < 3; a++) {
+                const float n = v->n[a] < -1 ? -1 : v->n[a] > 1 ? 1 : v->n[a];
+                c[k].p[a] = v->p[a], c[k].n[a] = (int16_t)(n * 32767);
+            }
+            c[k].n[3] = 0;
+            c[k].j[0] = v->j[0], c[k].j[1] = two ? v->j[1] : v->j[0], c[k].j[2] = three ? v->j[2] : v->j[0], c[k].j[3] = of[pi];
+            c[k].w[0] = 0, c[k].w[1] = two ? v->w[1] : 0, c[k].w[2] = three ? v->w[2] : 0, c[k].w[3] = v->w[3];
+        }
+    if (me->sk_vb)
+        gfx_vbo_update(me->sk_vb, c, (size_t)me->total_v * sizeof(SkinCorner));
+    else
+        me->sk_vb = gfx_vbo(c, (size_t)me->total_v * sizeof(SkinCorner), false);
+    free(c);
+    return me->sk_vb != 0;
+}
+
+// the furthest out on each bone, fourteen ways: how a pose's size and its feet are known without going through every corner
+static bool gpu_few_find(B3Mesh * me)
+{
+    enum { WAYS = 14 };
+    static const float way[WAYS][3] = {{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}, {0.577f, 0.577f, 0.577f}, {-0.577f, 0.577f, 0.577f}, {0.577f, -0.577f, 0.577f},
+                                       {-0.577f, -0.577f, 0.577f}, {0.577f, 0.577f, -0.577f}, {-0.577f, 0.577f, -0.577f}, {0.577f, -0.577f, -0.577f}, {-0.577f, -0.577f, -0.577f}};
+    typedef struct { const B3Vert * v[WAYS]; float far_[WAYS]; int n; } Out;
+    Out * out = calloc(256, sizeof(Out));
+    me->few = malloc(256 * WAYS * sizeof(B3Vert)), me->few_n = malloc(256 * WAYS * sizeof(float));
+    if (!out || !me->few || !me->few_n) {
+        free(out);
+        return false;
+    }
+    for (int pi = 0; pi < me->nparts; pi++)
+        for (int i = 0; i < me->parts[pi].vc; i++) {
+            const B3Vert * v = &me->parts[pi].v[i];
+            Out * o = &out[v->j[0]];
+            for (int w = 0; w < WAYS; w++) {
+                const float f = v->p[0] * way[w][0] + v->p[1] * way[w][1] + v->p[2] * way[w][2];
+                if (!o->v[w] || f > o->far_[w])
+                    o->v[w] = v, o->far_[w] = f;
+            }
+            o->n++;
+        }
+    me->nfew = 0;
+    for (int b = 0; b < 256; b++) {
+        const int from = me->nfew;
+        for (int w = 0; w < WAYS && out[b].n; w++) {
+            bool had = false;
+            for (int q = 0; q < w && !had; q++)
+                had = out[b].v[q] == out[b].v[w];
+            if (!had)
+                me->few[me->nfew++] = *out[b].v[w];
+        }
+        for (int k = from; k < me->nfew; k++)
+            me->few_n[k] = (float)out[b].n / (me->nfew - from);
+    }
+    free(out);
+    B3Vert * less = realloc(me->few, (size_t)(me->nfew + 1) * sizeof(B3Vert));
+    me->few = less ? less : me->few;
+    return me->nfew > 0;
+}
+
+static bool gpu_mesh(B3Mesh * me)
+{
+    const PartMat * all[SKIN_PARTS];
+    uint8_t of[256];
+    const int np = me->nparts > 0 && me->nparts <= 256 && me->total_v > 0 && me->total_v <= 65535 ? gpu_paints(me, all, of) : 0;
+    if (!np)
+        return false;
+    if (!me->grp_tried)
+        band_groups(me);
+    if (me->ngrp <= 0 || !me->vb_uv_all)
+        return false;
+    float paint[SKIN_PARTS][6][4];
+    memset(paint, 0, sizeof(paint));
+    for (int i = 0; i < np; i++) {
+        const PartMat * t = all[i];
+        float (*o)[4] = paint[i];
+        o[0][3] = 1;
+        for (int k = 0; k < 3; k++) {
+            o[1][k] = o[2][k] = 1;
+            if (t->kind)
+                o[0][k] = t->f[k] - t->eg[k], o[1][k] = t->eg[k], o[2][k] = t->tr[k], o[3][k] = 1 - t->tr[k], o[4][k] = t->dk[k] - t->tr[k];
+        }
+        if (t->kind)
+            o[0][3] = t->sp, o[1][3] = t->kind == 2, o[2][3] = 2 * t->iw, o[3][3] = -(1 + t->pos) * t->iw, o[4][3] = t->n1, o[5][0] = t->ea, o[5][1] = t->eb;
+    }
+    me->sk_paint = gfx_vbo(paint, sizeof(paint), false);
+    return me->sk_paint && gpu_corners(me) && gpu_few_find(me);
+}
+
+// whether the GPU poses this one, and what it needs for it (the drawing thread's, before the first pose's asked for)
+static void gpu_member(Band3D * m)
+{
+    m->gs = -1;
+    const int nb = m->nbones + (m->cymbals ? 7 : 0);
+    if (nb > SKIN_BONES || !gfx_skin_ready())
+        return;
+    bool ok = m->lod[0].nparts > 0;
+    for (int l = 0; l < 2 && ok; l++)
+        ok = !m->lod[l].nparts || gpu_mesh(&m->lod[l]);
+    for (int i = 0; i < 5 && ok; i++) {
+        m->sk_ub[i] = gfx_vbo_stream(SKIN_BONES * 48);      // (the whole of the block, though its program reads the bones there are)
+        ok = m->sk_ub[i] && (m->sk_px[i] = gfx_vbo_at(m->sk_ub[i]));
+        if (ok)
+            memset(m->sk_px[i], 0, SKIN_BONES * 48);
+    }
+    for (int i = 0; i < 2 && ok; i++)
+        ok = (m->pal[i] = calloc(1, sizeof(GpuPose))) != NULL;
+    if (!ok) {
+        plat_log("skin: %s posed by the processor: %d bones, %d parts, %d MB free", m->name, nb, m->lod[0].nparts, gfx_gpu_free_mb());
+        gpu_free(m);
+        return;
+    }
+    m->st_dirty = true;
+    m->gs = 1;
+}
+
+static bool gpu_draw(Band3D * m, const Band3DDraw * d, B3Mesh * me, const float mv[16])
+{
+#ifdef GHV_VITATEST
+    if (gpu_alt > 0) {
+        static int by = -1;
+        const int now = (int)(plat_now_us() / (gpu_alt * 16667LL) % 2);
+        if (now != by)
+            plat_log("test: from here the band's drawn as the %s has it", now ? "processor" : "GPU");
+        by = now;
+        if (now)
+            return false;
+    }
+#endif
+    // (a picture changed under a part - a rocker re-dressed - its groups made again)
+    bool stale = !me->grp_tried;
+    for (int pi = 0; !stale && me->ngrp && pi < me->nparts; pi++)
+        stale = me->grp[me->pgrp[pi]].tex != me->parts[pi].tex;
+    if (stale)
+        band_groups(me);
+    if (me->ngrp <= 0 || !me->vb_uv_all)
+        return true;                    // (no memory for them just now: not this frame)
+    const GpuPose * g = m->pal[m->front];
+    if (m->st_dirty || gpu_both) {
+        // (the next of the five: the GPU may be reading the others still)
+        if (!gpu_both)
+            m->st_dirty = false;
+        m->sk_at = (m->sk_at + 1) % 5;
+        memcpy(m->sk_px[m->sk_at], g->bone, (size_t)g->nbones * sizeof(g->bone[0]));
+    }
+    if (__atomic_exchange_n(&me->sk_stale, 0, __ATOMIC_ACQ_REL))
+        gpu_corners(me);
+    gfx_skin_on(mv, g->light, me->sk_vb, me->vb_uv_all, m->sk_ub[m->sk_at], me->sk_paint);
+    // (what's solid first and as solid, then what's cut out by its picture, then the soft edges of that: as band3d_draw has it for the others)
+    const bool whole = (d->tint >> 24) != 255;
+    if (!whole)
+        gfx_mesh_opaque(true);
+    for (int i = 0; i < me->ngrp; i++)
+        if (me->grp[i].n)
+            gfx_skin_draw(me->grp[i].tex, 0, me->grp[i].vb_idx, me->grp[i].idx, me->grp[i].n, whole ? 0.45f : -1);
+    if (!whole)
+        gfx_mesh_opaque(false);
+    for (int i = 0; i < me->ngrp; i++)
+        if (me->grp[i].nc)
+            gfx_skin_draw(me->grp[i].tex, 0, me->grp[i].vb_cut, me->grp[i].cut, me->grp[i].nc, 0.45f);
+    if (!d->far && (!no_soft || whole)) {
+        gfx_mesh_state(false, 0.06f);
+        size_t at = 0;
+        for (int pi = 0; pi < me->nparts; pi++) {
+            B3Part * p = &me->parts[pi];
+            if (whole || p->soft == SOFT_ALL)
+                gfx_skin_draw(p->tex, at, p->vb_idx, p->idx, p->tc * 3, 0.06f);
+            else if (p->soft == SOFT_SOME) {
+                if (!p->svb_tried) {
+                    p->svb_tried = true;
+                    p->vb_sidx = gfx_vbo(p->sidx, (size_t)p->stc * 6, true);
+                }
+                gfx_skin_draw(p->tex, at, p->vb_sidx, p->sidx, p->stc * 3, 0.06f);
+            }
+            at += (size_t)p->vc;
+        }
+        gfx_mesh_state(true, 0.45f);
+    }
+    gfx_skin_off();
+    return true;
+}
+#endif
+
+#ifdef GPU_SKIN
+// The first figure there is, posed once both ways in a light with everything in it, drawn small from each and the two pictures held against each other. If they aren't the same (another device's compiler, a
+// driver of its own mind) the processor goes on posing them all, as it always has. A tenth of a second, once a start, with the first menu
+static void gpu_look(void)
+{
+    Band3D * m = gpu_first;
+    gpu_first = NULL, gpu_ok = -1;
+#ifdef GHV_VITATEST
+    gpu_alt = getenv("GHV_SKINALT") ? atoi(getenv("GHV_SKINALT")) : 0;
+    if (getenv("GHV_CPUSKIN"))
+        return;
+#endif
+    if (!m || !m->pose[0] || !gfx_skin_ready())
+        return;
+    const int64_t t0 = plat_now_us();
+    band3d_release(m);
+    gpu_member(m);
+    if (m->gs <= 0) {
+        m->gs = 0, gpu_ok = 0;          // (this one has too much of something, or there's no memory: with another)
+        static int tries;
+        if (++tries >= 4)
+            gpu_ok = -1;
+        return;
+    }
+    Band3DDraw q = gpu_first_d;
+    const float ppm = SCREEN_H / 2.46f;
+    q.pos[0] = q.pos[1] = q.pos[2] = 0, q.yaw = 0.5f, q.cx = SCREEN_W / 2.0f, q.cy = SCREEN_H - 0.16f * ppm, q.ppm = ppm;
+    q.cam_yaw = q.cam_roll = 0, q.cam_pitch = 0.06f, q.cam_dist = 14, q.far = false, q.tint = 0xffffffffu, q.fresh = 1;
+    const float set[9][3] = {{-0.45f, 0.5f, 0.75f}, {0.8f, 0.2f, -0.4f}, {0.1f, 0.6f, -0.8f}, {0.05f, 0.10f, 0.20f}, {1.1f, 1.0f, 0.9f}, {0.6f, 0.7f, 0.8f}, {0.9f, 0.5f, 0.3f}, {0, 0, 0}, {0, 0, 0}};
+    memcpy(q.key, set[0], 12), memcpy(q.side, set[1], 12), memcpy(q.behind, set[2], 12), memcpy(q.fillc, set[3], 12), memcpy(q.top, set[4], 12), memcpy(q.bot, set[5], 12), memcpy(q.rim, set[6], 12);
+    memcpy(q.zap, set[7], 12), memcpy(q.zapc, set[8], 12);
+    q.fill = 0.4f, q.spec = 0.5f, q.rim_k = 0.7f;
+    enum { SIDE = 256 };
+    Tex * t = gfx_target_new(SIDE, SIDE);
+    uint8_t * px[2] = {malloc(SIDE * SIDE * 4), malloc(SIDE * SIDE * 4)};
+    bool ok = t && px[0] && px[1];
+    const int was = m->front;
+    if (ok) {
+        gpu_both = true;
+        m->front ^= 1;
+        pose_model(m, &q, m->front, &scratch_main);
+        B3Mesh * me = &m->lod[m->posed_lod[m->front]];
+        float mv[16], CW[3][3];
+        camera(&q, true, mv, CW);
+        for (int k = 0; k < 2 && ok; k++) {
+            if (!(ok = gfx_target_begin(t)))
+                break;
+            gfx_2d();
+            gfx_mesh_begin(true);
+            if (k == 0) {
+                const bool soft_was = no_soft;
+                no_soft = true;         // (the same passes in both)
+                gpu_draw(m, &q, me, mv);
+                no_soft = soft_was;
+            } else {
+                gfx_mesh_opaque(true);
+                for (int g = 0; g < me->ngrp; g++)
+                    if (me->grp[g].n)
+                        gfx_mesh_vbo_at(mv, me->grp[g].tex, 0, m->pose[m->front], me->vb_uv_all, me->uv_all, 8, 0, m->col[m->front], 0, me->grp[g].vb_idx, me->grp[g].idx, me->grp[g].n);
+                gfx_mesh_opaque(false);
+                for (int g = 0; g < me->ngrp; g++)
+                    if (me->grp[g].nc)
+                        gfx_mesh_vbo_at(mv, me->grp[g].tex, 0, m->pose[m->front], me->vb_uv_all, me->uv_all, 8, 0, m->col[m->front], 0, me->grp[g].vb_cut, me->grp[g].cut, me->grp[g].nc);
+            }
+            gfx_mesh_end();
+            gfx_target_end(t);
+            gfx_2d();
+            ok = gfx_target_look(t, px[k]);
+        }
+        gpu_both = false;
+    }
+    long long sum = 0;
+    int n = 0, off = 0;
+    for (int i = 0; ok && i < SIDE * SIDE; i++) {
+        const uint8_t * a = px[0] + i * 4, * b = px[1] + i * 4;
+        if (!(a[0] | a[1] | a[2] | b[0] | b[1] | b[2]))
+            continue;
+        const int e = abs(a[0] - b[0]) + abs(a[1] - b[1]) + abs(a[2] - b[2]);
+        sum += e, n++, off += e > 60;
+    }
+    ok = ok && n > SIDE * SIDE / 40 && sum < n * 12LL && off * 20 < n;
+#ifdef GHV_VITATEST
+    ok = ok || getenv("GHV_SKINTRUST");     // (the emulator's quick way of drawing leaves nothing to read back)
+#endif
+    plat_log("skin: %s as the GPU poses them and as the processor does: %.2f of 255 apart, %d of %d points far off%s (%d ms)", m->name, n ? sum / 3.0 / n : 0, off, n,
+             ok ? "" : ": the processor goes on posing the band", (int)((plat_now_us() - t0) / 1000));
+    free(px[0]), free(px[1]);
+    tex_free(t);
+    m->front = was;
+    gpu_ok = ok ? 1 : -1;
+    if (ok) {
+        pose_stream_free(m);
+        for (int i = 0; i < 2; i++)
+            free(m->pose[i]), free(m->col[i]), m->pose[i] = NULL, m->col[i] = NULL;
+        m->st_cap = 0;
+    } else
+        gpu_free(m), m->gs = -1;
+    m->posed = false, m->st_dirty = true;
+#ifdef GHV_VITATEST
+    if (gpu_alt > 0)
+        gpu_both = true, m->gs = 0;     // (they have both from here on)
+#endif
+}
+#endif
+
+bool band3d_extent(const Band3D * m, const Band3DDraw * d, float out[4])
+{
+    if (!m || !m->posed)
+        return false;
+    float mv[16], CW[3][3];
+    camera(d, true, mv, CW);
+    const float * b = m->box[m->front];
+    out[0] = out[1] = 1e9f, out[2] = out[3] = -1e9f;
+    for (int i = 0; i < 8; i++) {
+        float p[3];
+        for (int c = 0; c < 3; c++)
+            p[c] = i >> c & 1 ? b[3 + c] - 0.17f : b[c] + 0.17f;        // (the box is a quarter of a metre over)
+        const float w = mv[3] * p[0] + mv[7] * p[1] + mv[11] * p[2] + mv[15];
+        if (w < 0.01f)
+            return false;
+        const float x = (mv[0] * p[0] + mv[4] * p[1] + mv[8] * p[2] + mv[12]) / w, y = (mv[1] * p[0] + mv[5] * p[1] + mv[9] * p[2] + mv[13]) / w;
+        out[0] = fminf(out[0], x), out[1] = fminf(out[1], y), out[2] = fmaxf(out[2], x), out[3] = fmaxf(out[3], y);
+    }
+    return true;
+}
+
+void band3d_between(void)
+{
+#ifdef GPU_SKIN
+    if (!gpu_ok && gpu_first)
+        gpu_look();
+#endif
+}
+
 static bool no_solid(void)
 {
 #ifndef __vita__
@@ -11104,14 +11655,34 @@ void band3d_draw(Band3D * m, const Band3DDraw * d)
 {
     if (!m || (dry_run && !d->fresh))
         return;
-    if (!m->pose[0]) {
+#ifdef GPU_SKIN
+    if (!m->gs && gpu_ok) {
+        // (posed by the processor till it was known: what that took is let go of, and they're posed anew, now)
+        band3d_release(m);
+        if (gpu_ok > 0)
+            gpu_member(m);
+        else
+            m->gs = -1;
+        if (m->gs > 0 && !gpu_both) {
+            pose_stream_free(m);
+            for (int i = 0; i < 2; i++)
+                free(m->pose[i]), free(m->col[i]), m->pose[i] = NULL, m->col[i] = NULL;
+            m->st_cap = 0, m->posed = false;
+        }
+    } else if (!m->gs && !gpu_first && m->nbones >= 128 && m->lod[0].nparts > 4 && !dry_run)
+        gpu_first = m, gpu_first_d = *d;
+    const bool gpu = m->gs > 0 && !gpu_both;
+#else
+    const bool gpu = false;
+#endif
+    if (!gpu && !m->pose[0]) {
         int cap = m->lod[0].total_v > m->lod[1].total_v ? m->lod[0].total_v : m->lod[1].total_v;
         for (int i = 0; i < 2; i++) {
             m->pose[i] = malloc((size_t)cap * 12 + 16);    // (the last vertex is written four floats wide)
             m->col[i] = malloc((size_t)cap * 4);
         }
     }
-    for (int i = 0; i < 2; i++)
+    for (int i = 0; i < 2 && !gpu; i++)
         if (!m->pose[i] || !m->col[i])
             return;
     if (!worker_on) {
@@ -11278,6 +11849,10 @@ void band3d_draw(Band3D * m, const Band3DDraw * d)
 #endif
     B3Mesh * mesh = &m->lod[m->posed_lod[m->front]];
     size_t at = 0;
+#ifdef GPU_SKIN
+    if (m->gs > 0 && gpu_draw(m, d, mesh, mv))
+        return;
+#endif
     pose_stream(m, mesh->total_v);
 #ifndef __vita__
     static int hidden = -1;

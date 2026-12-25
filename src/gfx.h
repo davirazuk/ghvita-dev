@@ -120,6 +120,33 @@ void gfx_menu_cut(void);                // the next one's coming: the last kept 
 void gfx_menu_over(float a);            // and laid over this one, a of it
 bool gfx_keep(void);                    // the screen as drawn so far, kept (a PC), and put back in a later frame
 bool gfx_show_kept(void);
+#ifdef __vita__
+// A figure posed by the Vita's GPU (band3d.c): its corners as bound stay in its memory, and a pose is its bones' matrices. SKIN_BONES of them, three rows each; SKIN_PARTS parts, six numbers by four each of what
+// it's painted with; the light in SKIN_LIGHT by four (what's in them: SKIN_V in gfx.c)
+enum { SKIN_BONES = 136, SKIN_PARTS = 24, SKIN_LIGHT = 16 };
+typedef struct {
+    float p[3];
+    int16_t n[4];
+    uint8_t j[4], w[4];                 // three bones and the part it's of; -, the second's and the third's share, its own alpha
+} SkinCorner;
+bool gfx_skin_ready(void);              // (its programs made, the first time: a moment)
+// corners: SkinCorner, uv: two floats each, pose and paint: buffers of those (gfx_vbo_stream). Then each picture's triangles (cut: what's no more opaque than this is left out; under 0: nothing is), first: the
+// corner their numbers count from; and the fixed drawing back
+void gfx_skin_on(const float mv[16], const float light[SKIN_LIGHT * 4], unsigned corners, unsigned uv, unsigned pose, unsigned paint);
+void gfx_skin_draw(Tex * t, size_t first, unsigned idx_b, const uint16_t * idx, int n, float cut);
+void gfx_skin_off(void);
+// a figure cut out of card (cards.c) laid down in one go: the picture, the ink round it, the board's thickness behind it and the lamps' glow round that, each from where in the picture it falls. By the picture's
+// own measure (u to the right, v up): how thick the pen is, where the board's far edge is, how far out the glow. back: its other side, plain. False: the programs aren't there
+typedef struct {
+    float pen[2], board[2], glow[2], back;
+    float ink[3], far_[3], near_[3], lamp[3];
+} GfxCard;
+bool gfx_figure(Tex * pic, const GfxCard * c, const float (*p)[2], const float (*uv)[2], const uint32_t * col, int n);        // n corners of a strip, two by two down it
+bool gfx_target_look(Tex * t, uint8_t * rgba);          // what's been drawn into one, read back (waits for the GPU: not in a song)
+#endif
+typedef struct { int made, read; double made_us, read_us; } GfxTexTally;
+GfxTexTally gfx_tex_tally(void);        // the pictures made ready for the GPU since it was last asked, those read ready off the card, and how long each took (a loading's log)
+int gfx_lines(void);                    // how many of the screen's own lines the picture has
 bool gfx_small(int lines);              // a phone's or a browser's stage from here on this many lines high, in a picture of its own
 void gfx_apart(bool on);                // a browser's menus: each frame drawn apart, shown when it's whole
 void gfx_small_done(void);              // laid over the screen; what follows at the screen's own size

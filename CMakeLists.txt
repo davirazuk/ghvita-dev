@@ -27,13 +27,15 @@ execute_process(COMMAND git rev-list --count HEAD WORKING_DIRECTORY ${CMAKE_SOUR
 if (NOT GHV_BUILD)
     set(GHV_BUILD ${GHV_COMMITS})
 endif()
-set_source_files_properties(src/update.c src/main.c src/replay.c src/band3d.c src/game.c src/bakefs.c src/p2p.c src/songs.c src/made.c PROPERTIES COMPILE_DEFINITIONS GHV_BUILD=${GHV_BUILD})
+set_source_files_properties(src/update.c src/main.c src/replay.c src/band3d.c src/game.c src/bakefs.c src/p2p.c src/songs.c src/made.c src/gfx.c PROPERTIES COMPILE_DEFINITIONS GHV_BUILD=${GHV_BUILD})
 
 if (VITA)
     set(VITA_APP_NAME "Guitar Hero: Stage Dive")
     set(VITA_TITLEID "GHVX00001")   # GHSD's Vita ID stays GHVX00001 so installed copies auto-update; another build uses GHVT00001 and would overwrite them
     set(VITA_VERSION "01.00")
     add_definitions(-D__vita__)
+    # its small maths where they're used, not calls (src/vita_math.h); a square root is one instruction when nobody asks for errno
+    add_compile_options(-fno-math-errno -include ${CMAKE_SOURCE_DIR}/src/vita_math.h)
     add_executable(ghvita ${SRCS} src/plat_vita.c)
     # vita-elf-create needs ~5.5 KB between the end of the first LOAD segment (0x8137fc00) and the next one. The
     # linker puts .init_array/.fini_array at 0x81380000 by default, right in that gap, so move them (and .data,
@@ -44,7 +46,7 @@ if (VITA)
     set_target_properties(ghvita PROPERTIES LINK_FLAGS "-Wl,--section-start=.init_array=0x81800000 -Wl,--wrap=fopen -Wl,--wrap=__sfp")
     target_include_directories(ghvita PRIVATE $ENV{VITASDK}/arm-vita-eabi/include/opus)
     if (GHV_VITATEST)       # the emulated Vita's own tests (test/vita_test.inc): a script of buttons, pictures of the screen
-        set_property(SOURCE src/plat_vita.c src/band3d.c APPEND PROPERTY COMPILE_DEFINITIONS GHV_VITATEST)
+        set_property(SOURCE src/plat_vita.c src/band3d.c src/game.c APPEND PROPERTY COMPILE_DEFINITIONS GHV_VITATEST)
         set_target_properties(ghvita PROPERTIES LINK_FLAGS "-Wl,--section-start=.init_array=0x81800000 -Wl,--wrap=fopen -Wl,--wrap=__sfp -Wl,--wrap=sceClibMspaceCreate -Wl,--wrap=sceClibMspaceMalloc -Wl,--wrap=sceClibMspaceCalloc -Wl,--wrap=sceClibMspaceMemalign -Wl,--wrap=sceClibMspaceRealloc -Wl,--wrap=sceClibMspaceFree -Wl,--wrap=sceClibMspaceMallocStats -Wl,--wrap=sceClibMemcpy -Wl,--wrap=sceDmacMemcpy -Wl,--wrap=sceClibMemset -Wl,--wrap=glCompressedTexImage2D -Wl,--wrap=sceGxmTransferCopy -Wl,--wrap=sceIoOpen -Wl,--wrap=sceIoClose -Wl,--wrap=sceIoRead -Wl,--wrap=sceIoPread -Wl,--wrap=sceIoWrite -Wl,--wrap=sceIoGetstat -Wl,--wrap=sceIoDopen -Wl,--wrap=sceIoDread -Wl,--wrap=sceIoDclose -Wl,--wrap=sceIoRemove -Wl,--wrap=sceIoRename -Wl,--wrap=sceIoMkdir")
     endif()
     # curl on mbedTLS (vdpm's curl-mbedtls): the plain curl package is built on OpenSSL, and the builds made with it

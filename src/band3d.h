@@ -142,6 +142,8 @@ bool band3d_facing(const Band3D * m, const Band3DDraw * d, float * yaw);
 bool band3d_looking(const Band3D * m, const Band3DDraw * d, float way[3]);      // which way their head looks
 void band3d_take(Band3D * m);      // the pose they'll be shown in next, before the lens is aimed by it
 float band3d_lens_gap(const Band3D * m, const Band3DDraw * d);   // metres from the lens to the body as last posed (<0 inside)
+bool band3d_extent(const Band3D * m, const Band3DDraw * d, float out[4]);       // where they are in the picture as last drawn (x and y, the least and the most of each), a little over
+void band3d_between(void);              // before a frame's begun, every frame (the Vita: whether its GPU poses a figure as the processor does is looked at there, once)
 void band3d_begin(bool clear);
 // a flat thing on the stage through a camera (the stage's axes, metres from the camera's target): the floor, a shadow
 void band3d_quad(const Band3DDraw * cam, const float p[4][3], Tex * tex, const float uv[4][2], const uint32_t col[4]);

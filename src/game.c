@@ -61,9 +61,7 @@ static bool guitar_plugged(void)
 // often. Never the crowd itself nor Star Power's show. On the Vita back to 0 each song
 #define LITE_MAX 6
 static int vita_lite;
-#ifndef __vita__
 static void lite_keep(void);
-#endif
 
 static bool strum_judged;           // this frame's strum (or hammer-on) played its note already: the judge mustn't again
 // The show's lamps on the room's own walls and floor (venue3d_lamps)
@@ -465,13 +463,14 @@ static void frames_line(char * out, size_t size)
     extern volatile int band3d_pose_n;
     static double last, span;       // (gaps over a second, a pause or a menu between songs, left out)
     static int frames, draws, posed;
-    static double pose_was, corner_was;
+    static double pose_was, corner_was, busy;       // (busy: the main thread's own part of them; the rest it waited for the GPU or the screen)
     double now = gfx_real_us();
     if (!out) {
         if (now - last < 1000000)
             span += now - last;
         last = now;
         frames++;
+        busy += plat_frame_busy();
         draws += gfx_draw_calls();
         return;
     }
@@ -480,12 +479,14 @@ static void frames_line(char * out, size_t size)
         return;
     }
     double k = 1.0 / frames / 1000;
+    const double own = busy / frames;
+    busy = 0;
     int pn = band3d_pose_n - posed;             // (counted on from where the last line left them: the profile's reset them)
     double pu = band3d_pose_us - pose_was;
     if (pn < 0 || pu < 0)
         pn = band3d_pose_n, pu = band3d_pose_us;
-    snprintf(out, size, "frames: %.1f ms each, %.1f drawing (venue %.1f, band %.1f, crowd %.1f, its screen %.1f, highway and the rest "
-             "%.1f), %d draws; %.1f poses a frame, %.2f ms each (%.2f its corners)", span * k, ft_sum[FT_ALL] * k,
+    snprintf(out, size, "frames: %.1f ms each, %.1f of it work, %.1f drawing (venue %.1f, band %.1f, crowd %.1f, its screen %.1f, highway and the rest "
+             "%.1f), %d draws; %.1f poses a frame, %.2f ms each (%.2f its corners)", span * k, own, ft_sum[FT_ALL] * k,
              ft_sum[FT_VENUE] * k, ft_sum[FT_BAND] * k, ft_sum[FT_CROWD] * k, ft_sum[FT_SCREEN] * k,
              (ft_sum[FT_ALL] - ft_sum[FT_VENUE] - ft_sum[FT_BAND] - ft_sum[FT_CROWD] - ft_sum[FT_SCREEN]) * k, draws / frames,
              (double)pn / frames, pn ? pu / pn / 1000 : 0, pn ? (band3d_corner_us - corner_was) / pn / 1000 : 0);
@@ -1036,6 +1037,26 @@ static void rocker_key(char * out, size_t size, int pick, bool own)
 }
 
 // unseen: nobody's drawn (a dark stage, the cover art): only who the guitarist would be, for their highway, no models
+// Where a song's loading goes, part by part: the log's ("the loading with the band turned on is really slow", from a Vita whose log had one number for 39 seconds of it)
+static char laps[700];
+static double lap_at;
+static void lap(const char * what)       // (just done; NULL: from here)
+{
+    const double now = gfx_real_us();
+    const GfxTexTally t = gfx_tex_tally();
+    size_t n = strlen(laps);
+    if (!what)
+        laps[0] = 0;
+    else if (now - lap_at > 40000 && n < sizeof(laps) - 100) {
+        n += (size_t)snprintf(laps + n, sizeof(laps) - n, "%s%s %.1f", n ? ", " : "", what, (now - lap_at) / 1e6);
+        if (t.made)
+            n += (size_t)snprintf(laps + n, sizeof(laps) - n, " (%d pictures made ready, %.1f)", t.made, t.made_us / 1e6);
+        if (t.read_us > 40000)
+            snprintf(laps + n, sizeof(laps) - n, " (%d read, %.1f)", t.read, t.read_us / 1e6);
+    }
+    lap_at = now;
+}
+
 static void pick_band(const Song * song, uint32_t h, bool unseen)
 {
     const char * const * roles = band_roles;
@@ -1120,6 +1141,7 @@ static void pick_band(const Song * song, uint32_t h, bool unseen)
             band3d_song(G.band3d[r], res.band_names[pick], !song ? "" : song_is_wt(song) ? song->source + 5 : anyk);
             bakefs_ahead_note(NULL, false);
         }
+        lap(roles[r]);
         if (r == 2 && !strcmp(cfg.highway, "own")) {
             // World Tour: the guitarist's own highway (guitarist_casey: casey's), else the classic one
             const char * nm = res.band_names[pick], * us = strchr(nm, '_');
@@ -1604,6 +1626,7 @@ static void pick_venue(const Song * song)
             }
             kept_venue = kept;
             G.venue3d = kept;
+            lap("the venue");
             G.nreal = G.venue3d ? disc_cameras(zone, G.real, 64) : 0;
 #ifndef __vita__
             if (getenv("GHV_NOREAL"))
@@ -1632,10 +1655,12 @@ static void pick_venue(const Song * song)
                 if (venue3d_disc(G.venue3d))
                     shade_setup();
             }
+            lap("its lights");
             if (G.venue3d && wtcrowd_load(zone))
                 wtcrowd_ground(G.venue3d);
             else
                 wtcrowd_free();         // (none: the game's own crowd)
+            lap("the crowd");
 #ifndef __vita__
             if (getenv("GHV_OLDCAM"))
                 G.wt = false;           // tests: the game's own director on a disc venue
@@ -7518,7 +7543,8 @@ static bool stage_fx(const Band3DDraw * cam, StageFx * f)
             puff[i] = (Sprite){fire_tex, (i & 1) * 0.5f, (i >> 1) * 0.5f, (i & 1) * 0.5f + 0.5f, (i >> 1) * 0.5f + 0.5f, 64, 64};
         f->fire = puff;
     }
-#if defined(__vita__) || defined(GHV_ES) || defined(__EMSCRIPTEN__)
+    // (the whole of it wherever there's the time: a phone had a third of every show, whatever phone it was)
+#ifdef __vita__
     f->small = true;
 #else
     f->small = vita_lite > 0;
@@ -12810,6 +12836,7 @@ static bool game_load(Song * song, int part, int diff)
         return false;
     }
     const double load1 = gfx_real_us();
+    lap(NULL);
     // a lone stem is the whole song, whatever it's called: a miss or the whammy would take all of it
     G.my_stem = song->stem_count > 1 ? song->part_stem[part] : -1;
     // drums often come as a few stems: a miss quiets all of them
@@ -12831,6 +12858,7 @@ static bool game_load(Song * song, int part, int diff)
     if (!G.highway)
         G.highway = res_highway("judy");
     bakefs_ahead_end();
+    lap("the rest of it");
     const double load2 = gfx_real_us();
     tex_free(G.art);
     G.art = NULL;
@@ -12857,6 +12885,9 @@ static bool game_load(Song * song, int part, int diff)
     reset_play();
     plat_log("game: %s - %s, %s %s, %d notes, %d phrases, lead-in %.2f s; loaded in %.1f s (chart and sound %.1f, stage and band %.1f)", song->artist, song->name,
              part_name(part), diff_name(diff), p->note_count, p->sp_count, G.lead_in, (gfx_real_us() - load0) / 1e6, (load1 - load0) / 1e6, (load2 - load1) / 1e6);
+    lap("the close shots, and set up");
+    if (laps[0])
+        plat_log("loading: %s (seconds)", laps);
     return true;
 }
 
@@ -12919,9 +12950,7 @@ void game_restart(void)
 
 void game_stop(void)
 {
-#ifndef __vita__
     lite_keep();
-#endif
     game_duo_stop();
     if (battle.on && battle.base_speed > 0)
         G.speed = battle.base_speed;
@@ -20583,7 +20612,6 @@ static void draw_jumbotron(void)
 // short, the stage is drawn smaller from the second step on, the highway and the HUD as sharp as ever over it
 static bool lite_fill;          // (it's the graphics, not the processor, that can't keep up)
 
-#ifndef __vita__
 // Where a device settled in the last song is where the next one begins: each began with everything on, and stuttered its way down again
 static int lite_frames[LITE_MAX + 1];
 static int lite_kept(int set)
@@ -20626,7 +20654,6 @@ static void lite_keep(void)
         lite_kept(most);
     memset(lite_frames, 0, sizeof(lite_frames));
 }
-#endif
 
 static void draw_frame(void);
 
@@ -20761,9 +20788,7 @@ static void draw_frame(void)
         static int n, late;
         static Extras ex;
         static bool fresh;              // the song's start: already begun anew
-#ifndef __vita__
         static double work;             // the processor's part of these frames
-#endif
         int64_t now = plat_now_us();
         static int crawl;               // frames over 120 ms in a row
         static int64_t mem_us;          // (what a crash's log is read for: the memory as the song goes, and the time)
@@ -20776,7 +20801,7 @@ static void draw_frame(void)
 #endif
         if (tell && now - mem_us > 20000000) {
             mem_us = now;
-            char ft[260];
+            char ft[300];
             frames_line(ft, sizeof(ft));
 #ifdef __vita__
             plat_log("memory: %.0f s, heap %d of 112 MB used, GPU %d MB free, extras level %d; %s", G.t, gfx_heap_used_mb(),
@@ -20793,11 +20818,7 @@ static void draw_frame(void)
                 ex.left[k] = ex.left[k] >= 3 && !strcmp(was, G.venue_zone) ? 2 : 0;
             snprintf(was, sizeof(was), "%s", G.venue_zone);
             fresh = true;
-#ifdef __vita__
-            vita_lite = 0;
-#else
             vita_lite = lite_kept(-1), work = 0;
-#endif
             sum_us = 0, n = 0, late = 0, crawl = 0, ex.level = vita_lite, ex.good = ex.wait = ex.was = ex.slow = 0, ex.eased = false;
         }
         else if (last_us && now - last_us < 1000000 && !G.paused) {
@@ -20806,10 +20827,12 @@ static void draw_frame(void)
             // user: "the vita crashes mid song and only comes back when the song fails")
             int64_t dt = now - last_us;
             crawl = dt > 120000 ? crawl + 1 : 0;
-            if (crawl == 4 && vita_lite < (G.venue3d ? LITE_MAX : LITE_MAX - 1)) {
+            // (the stage gone dark only if it goes on: four frames held up by a slow card did it, and it took a minute to come back a step at a time)
+            const int down = crawl == 4 ? LITE_MAX - 1 : crawl == 16 && G.venue3d ? LITE_MAX : 0;
+            if (down > vita_lite) {
                 while (plat_web_res(-1))
                     ;
-                vita_lite = G.venue3d ? LITE_MAX : LITE_MAX - 1;
+                vita_lite = down;
                 sum_us = 0;
                 n = late = 0;
                 ex.good = 0;
@@ -20821,20 +20844,16 @@ static void draw_frame(void)
             fresh = false;
             // (the last step is the dark stage: only where there's a whole place in 3D to leave out. The figures cut out of card stand before a picture, and that and they went: "completely broken")
             int most = G.venue3d ? LITE_MAX : LITE_MAX - 1;
-#ifndef __vita__
             work += plat_frame_busy() * 1000;
             lite_frames[vita_lite]++;
-#endif
             if (++n >= 30 || extras_quick(&ex, sum_us, n, late, tgt)) {
                 long long avg = sum_us / n;
-#ifndef __vita__
                 // (which of the two is short: a browser's and a phone's graphics work on their own, and the processor waits for them only at the frame's end)
                 if (avg > tgt * 105 / 100)
                     lite_fill = work / n < avg * 0.7;
                 work = 0;
-                if (avg < tgt * 118 / 100)
-                    most = LITE_MAX - 1;                    // (50 a second with the band there, rather than 60 without)
-#endif
+                if (avg < tgt * 190 / 100)
+                    most = LITE_MAX - 1;                    // (a stage at 40 a second rather than none at 60: the dark one's for a device that can't do 32)
                 static int spare;           // seconds in a row with time to spare (the browser's picture back up)
                 spare = avg < tgt * 80 / 100 && vita_lite == 0 ? spare + 1 : 0;
                 // (the jumbotron out first, then the crowd)
@@ -20869,6 +20888,12 @@ static void draw_frame(void)
         cards_lite(vita_lite);
         band3d_soft(vita_lite < 1);
     }
+#endif
+#ifdef GHV_VITATEST
+    if (getenv("GHV_SPFX") && G.t > atof(getenv("GHV_SPFX")))
+        G.sp_active = true;
+    if (getenv("GHV_LITE"))
+        vita_lite = atoi(getenv("GHV_LITE"));
 #endif
 #ifndef __vita__
     if (getenv("GHV_SPFX"))
@@ -20932,10 +20957,19 @@ static void draw_frame(void)
     if (stage_now) {
         if (stage_timed)
             gfx_clock(0);
-#if defined(GHV_ES) || defined(__EMSCRIPTEN__)
-        // (as many lines as the Vita has, or fewer, whatever the screen: a phone's 1080 are four times the filling)
+#if defined(GHV_ES) || defined(__EMSCRIPTEN__) || defined(__vita__)
+        // (as many lines as the Vita has, or fewer, whatever the screen: a phone's 1080 are four times the filling. The Vita's own 544: fewer of them before anything else goes. And no more than the
+        // Resolution setting says: that was a PC's only - "why is there no like resolution rendering option like on the others?")
+#ifdef __vita__
+        static const short lines[LITE_MAX + 1] = {0, 476, 408, 360, 326, 300, 300};
+#else
         static const short lines[LITE_MAX + 1] = {0, 0, 640, 480, 432, 400, 0};
-        const bool small = lite_fill && lines[vita_lite] && gfx_small(lines[vita_lite]);
+#endif
+        int want = lite_fill ? lines[vita_lite] : 0;
+        const int own = cfg.render_scale < 100 ? gfx_lines() * cfg.render_scale / 100 : 0;
+        if (own && (!want || own < want))
+            want = own;
+        const bool small = want && gfx_small(want);
         draw_stage();
         if (small)
             gfx_small_done();

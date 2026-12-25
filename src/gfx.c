@@ -1418,6 +1418,14 @@ void gfx_tidy(void)
 }
 
 // ------------------------------------------------------------------------------------------- the texture cache
+static GfxTexTally tex_tally;           // (nothing's ever in it where there's no such cache)
+GfxTexTally gfx_tex_tally(void)
+{
+    const GfxTexTally t = tex_tally;
+    memset(&tex_tally, 0, sizeof(tex_tally));
+    return t;
+}
+
 // The band's and the venues' pictures (TEX_COMPRESS) kept on the card ready for the GPU: DXT1 (opaque) / DXT5 (alpha),
 // every mip level, and the alpha mask the band asks for. The first load decodes the PNG and compresses it; every load
 // after reads the GPU's own bytes and uploads them - no PNG decode, no compression. On the Vita those were most of a
@@ -1704,10 +1712,13 @@ static Tex * dxt_upload(int w, int h, bool alpha, int levels, uint8_t ** lv, con
     return t;
 }
 
+static double tex_began;
+
 // the cache's name for a picture's bytes, as they'll be coloured and used
 static void texcache_name(char * out, size_t size, uint32_t crc, size_t len, int flags)
 {
     char dir[480];
+    tex_began = gfx_real_us();
     texcache_dir(dir, sizeof(dir));
     snprintf(out, size, "%s%08x_%x_%x_%x.gtc", dir, (unsigned)crc, (unsigned)len, (unsigned)(flags & (TEX_MIPMAP | TEX_REPEAT | TEX_NEAREST)),
              (unsigned)gfx_load_state());
@@ -1759,6 +1770,8 @@ static Tex * texcache_read(const char * name, int flags)
         }
     }
     free(b);
+    if (t)
+        tex_tally.read++, tex_tally.read_us += gfx_real_us() - tex_began;
     return t;
 }
 
@@ -1820,6 +1833,7 @@ static Tex * texcache_make(const char * name, const uint8_t * px, int w, int h, 
     }
     for (int l = 0; l < levels; l++)
         free(lv[l]);
+    tex_tally.made++, tex_tally.made_us += gfx_real_us() - tex_began;
     return t;
 }
 
@@ -2602,7 +2616,7 @@ static GLuint target_fb(Tex * t)
 // A picture drawn into has a framebuffer of its own on the Vita, kept for the next time: six at most, the last ones drawn into (each has a
 // depth buffer and the GPU's own memory with it). One that won't be drawn into again lets go of its own
 #ifdef __vita__
-enum { HELD = 6 };                      // (three were enough till four cards took turns: one was thrown away and made again every frame, 8 ms each)
+enum { HELD = 8 };                      // (three were enough till four cards took turns: one was thrown away and made again every frame, 8 ms each)
 static Tex * held[HELD];                // the last drawn into first
 #endif
 void gfx_target_done(Tex * t)
@@ -2616,6 +2630,8 @@ void gfx_target_done(Tex * t)
             t->fbo = 0;
             return;
         }
+    if (t && t->fbo)                    // (one of its own: the smaller stage's)
+        glDeleteFramebuffers(1, &t->fbo), t->fbo = 0;
 #elif defined(TARGET_FB)
     if (t && t->fbo)
         fbs.del(1, &t->fbo), t->fbo = 0;
@@ -2656,7 +2672,8 @@ static int quad_a = 256;            // and their alpha, of 256 (gfx_quad's colou
 static bool tgt_on;
 static int tgt_w, tgt_h;
 static float tgt_x0 = 0, tgt_x1 = SCREEN_W;
-#ifdef SMALL_FB
+#if defined(SMALL_FB) || defined(__vita__)
+#define STAGE_FB 1
 static bool no_fb;                      // (this device won't have a picture drawn into: the corner, and copied)
 static struct { Tex * t; float k; bool on; } small;     // the stage in a picture of its own, smaller than the screen (gfx_small)
 #endif
@@ -2686,7 +2703,17 @@ static void pic_view(int * vx, int * vy, int * vw, int * vh, int * fw, int * fh)
     }
 #else
     *vx = *vy = 0, *vw = *fw = SCREEN_W, *vh = *fh = SCREEN_H;
+    if (small.on)
+        *vw = *fw = small.t->w, *vh = *fh = small.t->h;
 #endif
+}
+
+// how many lines of the screen's own the picture has
+int gfx_lines(void)
+{
+    int x, y, w, h, fw, fh;
+    pic_view(&x, &y, &w, &h, &fw, &fh);
+    return h;
 }
 
 // A song's picture carried on over and under itself, on a screen taller than its 16:9 (2560 x 1600, 4:3): the same
@@ -2948,8 +2975,8 @@ void gfx_target_end(Tex * t)
     }
 #endif
 #ifdef __vita__
-    glBindFramebuffer(GL_FRAMEBUFFER, 0);
-    glViewport(0, 0, SCREEN_W, SCREEN_H);
+    glBindFramebuffer(GL_FRAMEBUFFER, small.on ? small.t->fbo : 0);
+    glViewport(0, 0, small.on ? small.t->w : SCREEN_W, small.on ? small.t->h : SCREEN_H);
 #else
     glBindTexture(GL_TEXTURE_2D, t->id);
     glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, 0, t->w, t->h);
@@ -3413,9 +3440,26 @@ bool gfx_sharp_fits(GfxSharp * s, float have, float stage)
 #endif
 }
 
-// A phone's or a browser's stage, on a device behind its time: drawn `lines` high in a picture of its own instead of the screen's height, laid over the screen when
+// A phone's, a browser's or the Vita's stage, on a device behind its time or by its Resolution setting: drawn `lines` high in a picture of its own instead of the screen's height, laid over the screen when
 // it's done, and the highway and the HUD sharp over it (gfx_small_done). After gfx_begin and gfx_over. False: as ever, at the screen's own size
-#ifdef SMALL_FB
+#ifdef STAGE_FB
+#ifdef __vita__
+static unsigned fb_make(unsigned tex, int w, int h)
+{
+    (void)w, (void)h;
+    GLuint fb = 0;
+    glGenFramebuffers(1, &fb);
+    if (fb) {
+        glBindFramebuffer(GL_FRAMEBUFFER, fb);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, tex, 0);
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    }
+    return fb;
+}
+
+static void fb_on(unsigned fb) { glBindFramebuffer(GL_FRAMEBUFFER, fb); }
+#endif
+
 static bool small_start(int sw, int sh, float k)
 {
     if (small.t && (small.t->w != sw || small.t->h != sh))
@@ -3448,15 +3492,20 @@ void gfx_apart(bool on)
 
 bool gfx_small(int lines)
 {
-#ifdef SMALL_FB
-    int x, y, w, h, fw, fh, ps[4];
-    if (small.on || tgt_on || no_fb || plat_pass_scissor(ps))
+#ifdef STAGE_FB
+    int x, y, w, h, fw, fh;
+    if (small.on || tgt_on || no_fb)
         return false;
+#ifndef __vita__
+    int ps[4];
+    if (plat_pass_scissor(ps))
+        return false;
+#endif
     pic_view(&x, &y, &w, &h, &fw, &fh);
-    if (lines < 64 || fh < 64 || fh > fw || lines * 20 > fh * 19)
+    if (lines < 64 || h < 64 || lines * 20 > h * 19)
         return false;
-    // (whole pixels both ways, and a multiple of four: the picture's own edges fall on them)
-    const int sh = lines & ~3, sw = (int)((float)fw * sh / fh + 3) & ~3;
+    // (whole pixels both ways, and a multiple of four: the picture's own edges fall on them. The lines are the picture's: a phone held upright has its buttons under it, in the same window)
+    const int sh = (fh == h ? lines : (int)((float)fh * lines / h + 0.5f)) & ~3, sw = (int)((float)fw * sh / fh + 3) & ~3;
     if (!small_start(sw, sh, (float)sh / fh))
         return false;
     gfx_2d();
@@ -3469,7 +3518,7 @@ bool gfx_small(int lines)
 
 void gfx_small_done(void)
 {
-#ifdef SMALL_FB
+#ifdef STAGE_FB
     if (!small.on)
         return;
     gfx_flush();
@@ -3787,6 +3836,10 @@ void gfx_enter(float dx, float s, float alpha, bool apply)
 }
 
 
+#ifdef __vita__
+static float prj_x[2] = {1, 0}, prj_y[2] = {1, 0};      // gfx_2d's own projection: across and down, by and plus (gfx_skin_on)
+#endif
+
 void gfx_2d(void)
 {
     gfx_flush();
@@ -3813,9 +3866,334 @@ void gfx_2d(void)
     float s = xf_s * en_s, ox = SCREEN_W * 0.5f + en_s * (xf_ox - SCREEN_W * 0.5f) + en_dx,
           oy = SCREEN_H * 0.5f + en_s * (xf_oy - SCREEN_H * 0.5f);
     glOrtho((-ox - oh) / s, (SCREEN_W - ox + oh) / s, (SCREEN_H - oy + ov) / s, (-oy - ov) / s, -1, 1);
+#ifdef __vita__
+    {
+        const float l = (-ox - oh) / s, r = (SCREEN_W - ox + oh) / s, b = (SCREEN_H - oy + ov) / s, t = (-oy - ov) / s;
+        prj_x[0] = 2 / (r - l), prj_x[1] = -(r + l) / (r - l), prj_y[0] = 2 / (t - b), prj_y[1] = -(t + b) / (t - b);
+    }
+#endif
     glMatrixMode(GL_MODELVIEW);
     glLoadIdentity();
 }
+
+#ifdef __vita__
+// ---------------------------------------------------------------------------------------- the band posed by the GPU
+// The Vita's processor posed and lit every corner of the band: 12,600 a member, a hundred and fifty of its cycles each by the book and twice that in their hands (the memory's slow), 27 ms of two cores
+// for a frame of 16.7 - both of them full, the sound waiting its turn, and every camera cut posing whoever's in it on the main one. This is the same sum (pose_neon.inc: CHANGE ALL THREE TOGETHER), done
+// where the triangles go anyway: what's sent for a pose is its bones, 6 KB, and its light.
+//   uL: 0 the key light's way, how much there is everywhere; 1 the show's from the side, how much; 2 the eye's, what the key adds; 3 from behind, 1 - the share of the rim that's there anyway; 4 half way between
+//   the light and the eye, that share; 5 how much darker from below (by the normal; and 1 less it), the shine, the alpha; then for their clothes and again for their skin: the light at the floor, what it
+//   gains a metre up, the rim's colour, the side's, and what the fill has of the show's
+static const char * const SKIN_V =
+    "uniform Pose { float4 b[408]; } P : BUFFER[0];\n"
+    "uniform Paint { float4 m[144]; } Q : BUFFER[1];\n"
+    "void main(float3 aPos, float4 aNor, float4 aBone, float4 aPart, float2 aUv, uniform float4 uM[4], uniform float4 uL[16],\n"
+    "          float4 out oPos : POSITION, float4 out oCol : COLOR0, float2 out oUv : TEXCOORD0)\n"
+    "{\n"
+    "    int a = int(aBone.x) * 3, c = int(aBone.y) * 3, e = int(aBone.z) * 3, k = int(aBone.w) * 6;\n"
+    "    float w1 = aPart.y, w2 = aPart.z, w0 = 1.0f - w1 - w2;\n"
+    "    float4 r0 = P.b[a], r1 = P.b[a + 1], r2 = P.b[a + 2];\n"
+    "    float3 n = float3(dot(r0.xyz, aNor.xyz), dot(r1.xyz, aNor.xyz), dot(r2.xyz, aNor.xyz));\n"
+    "    r0 = r0 * w0 + P.b[c] * w1 + P.b[e] * w2;\n"
+    "    r1 = r1 * w0 + P.b[c + 1] * w1 + P.b[e + 1] * w2;\n"
+    "    r2 = r2 * w0 + P.b[c + 2] * w1 + P.b[e + 2] * w2;\n"
+    "    float4 p = float4(aPos, 1.0f);\n"
+    "    float4 q = float4(dot(r0, p), dot(r1, p), dot(r2, p), 1.0f);\n"
+    "    oPos = float4(dot(uM[0], q), dot(uM[1], q), dot(uM[2], q), dot(uM[3], q));\n"
+    "    float nl = 0.5f + dot(n, uL[0].xyz), up = uL[5].y + uL[5].x * n.y, amb = uL[0].w * up, lit = amb + nl * nl * up * uL[2].w;\n"
+    "    float side = max(dot(n, uL[1].xyz), 0.0f); side = side * side * uL[1].w;\n"
+    "    float sq = abs(dot(n, uL[2].xyz)), ed = 1.0f - sq, e2 = ed * ed;\n"
+    "    float rim = e2 * e2 * ed * (uL[4].w + saturate(dot(n, uL[3].xyz)) * uL[3].w);\n"
+    "    float h = max(dot(n, uL[4].xyz), 0.0f); h *= h; h *= h; h *= h; h *= h;\n"
+    "    float4 m0 = Q.m[k], m1 = Q.m[k + 1], m2 = Q.m[k + 2], m3 = Q.m[k + 3], m4 = Q.m[k + 4], m5 = Q.m[k + 5];\n"
+    "    h *= uL[5].z * m0.w;\n"
+    "    float t = nl * m2.w + m3.w;\n"
+    "    float3 way = t > 0.0f ? m3.xyz : m4.xyz;\n"
+    "    t = min(abs(t), 1.0f); t = t * t * (3.0f - 2.0f * t);\n"
+    "    float u = min(sq * m4.w, 1.0f), f = 0.149f + u * (m5.x + u * m5.y); f = f * f * (3.0f - 2.0f * f);\n"
+    "    float3 ramp = m2.xyz + t * way, alb = m1.xyz + f * m0.xyz;\n"
+    "    float3 bot = lerp(uL[6].xyz, uL[11].xyz, m1.w), span = lerp(uL[7].xyz, uL[12].xyz, m1.w), rimc = lerp(uL[8].xyz, uL[13].xyz, m1.w);\n"
+    "    float3 sidec = lerp(uL[9].xyz, uL[14].xyz, m1.w), fillc = lerp(uL[10].xyz, uL[15].xyz, m1.w);\n"
+    "    float g = clamp(q.y, 0.0f, 2.13f);\n"
+    "    float3 col = ((lit + amb * fillc) * ramp * alb + h) * (bot + g * span) + (rim * rimc + side * sidec) * alb;\n"
+    "    oCol = float4(saturate(col), uL[5].w * aPart.w);\n"
+    "    oUv = aUv;\n"
+    "}\n";
+static const char * const SKIN_F =
+    "float4 main(float2 vUv : TEXCOORD0, float4 vCol : COLOR0, uniform sampler2D tex) { return tex2D(tex, vUv) * vCol; }\n";
+static const char * const SKIN_FCUT =
+    "float4 main(float2 vUv : TEXCOORD0, float4 vCol : COLOR0, uniform sampler2D tex, uniform float uCut)\n"
+    "{ float4 c = tex2D(tex, vUv) * vCol; if (c.a <= uCut) discard; return c; }\n";
+
+// (cards.c: from the bottom up the board's far edge, its near one, the ink, the picture; the lamps' light where none of them is)
+static const char * const CARD_V =
+    "void main(float2 aPos, float4 aCol, float2 aUv, uniform float4 uP, float4 out oPos : POSITION, float4 out oCol : COLOR0, float2 out oUv : TEXCOORD0)\n"
+    "{ oPos = float4(aPos.x * uP.x + uP.y, aPos.y * uP.z + uP.w, 0.0f, 1.0f); oCol = aCol; oUv = aUv; }\n";
+static const char * const CARD_F =
+    "float4 main(float2 uv : TEXCOORD0, float4 lit : COLOR0, uniform sampler2D tex, uniform float4 uA, uniform float4 uB, uniform float4 uInk, uniform float4 uFar, uniform float4 uNear, uniform float4 uLamp)\n"
+    "{\n"
+    "    float4 c = tex2D(tex, uv);\n"
+    "    float ink = max(max(tex2D(tex, uv + uA.xy).a, tex2D(tex, uv - uA.xy).a), max(tex2D(tex, uv + float2(uA.x, -uA.y)).a, tex2D(tex, uv - float2(uA.x, -uA.y)).a));\n"
+    "    float nr = tex2D(tex, uv + uA.zw * 0.5f).a, fr = tex2D(tex, uv + uA.zw).a;\n"
+    "    float gl = tex2D(tex, uv + uB.xy).a + tex2D(tex, uv + float2(-uB.x, uB.y)).a;\n"
+    "    float3 face = lerp(c.rgb * lit.rgb, lit.rgb, uB.z);\n"
+    "    float3 col = lerp(lerp(lerp(uFar.rgb, uNear.rgb, nr), uInk.rgb, ink), face, c.a);\n"
+    "    float a = max(max(fr, nr), max(ink, c.a));\n"
+    "    return float4(col * a + uLamp.rgb * (gl * (1.0f - a)), a);\n"
+    "}\n";
+
+enum { SKIN_PROGS = 3 };                // the band's two and the card's
+static struct {
+    int state;                          // 0 not looked yet, 1 there, -1 not
+    GLuint prog[SKIN_PROGS];            // all of it, and what's cut out by its picture; the card
+    GLint card[7];                      // (its numbers: uP, uA, uB, uInk, uFar, uNear, uLamp)
+    GLint m[2], l[2], cut;
+    bool set[2];                        // (each has its own copy of the numbers: given when it's first used for this member)
+    float rows[16], light[SKIN_LIGHT * 4], ref;
+    unsigned corners, uv;
+    size_t first;
+    int now;                            // the one in use, -1 none
+} skin;
+
+static GLuint skin_shader(GLenum kind, const char * src)
+{
+    GLuint s = glCreateShader(kind);
+    glShaderSource(s, 1, &src, NULL);
+    glCompileShader(s);
+    GLint ok = 0;
+    glGetShaderiv(s, GL_COMPILE_STATUS, &ok);
+    if (!ok) {
+        char why[300] = "";
+        glGetShaderInfoLog(s, sizeof(why), NULL, why);
+        plat_log("skin: a program wouldn't be made: %.260s", why);
+        glDeleteShader(s);
+        return 0;
+    }
+    return s;
+}
+
+// The programs as they came out, kept on the card for this build (made with this build's own vitaGL: another's couldn't read them): making them is a second or two of the Vita's time
+#ifndef GHV_BUILD
+#define GHV_BUILD 0
+#endif
+enum { SKIN_KEPT = 96 * 1024 };
+static void skin_kept_path(char * p, size_t n)
+{
+    snprintf(p, n, "%stmp/skin.gxp", plat_data_dir());
+}
+
+static uint32_t skin_mark(void)
+{
+    uint32_t h = 2166136261u ^ (uint32_t)GHV_BUILD;
+    const char * const all[5] = {SKIN_V, SKIN_F, SKIN_FCUT, CARD_V, CARD_F};
+    for (int i = 0; i < 5; i++)
+        for (const char * c = all[i]; *c; c++)
+            h = (h ^ (uint8_t)*c) * 16777619u;
+    return h;
+}
+
+static bool skin_kept_read(void)
+{
+    char p[600];
+    skin_kept_path(p, sizeof(p));
+    FILE * f = GHV_BUILD > 0 ? fopen(p, "rb") : NULL;
+    uint8_t * b = f ? malloc(SKIN_KEPT) : NULL;
+    const size_t n = b ? fread(b, 1, SKIN_KEPT, f) : 0;
+    if (f)
+        fclose(f);
+    // (its mark, a sum of it all, how long each is, and they)
+    uint32_t h[2 + SKIN_PROGS] = {0};
+    if (n > sizeof(h))
+        memcpy(h, b, sizeof(h));
+    size_t at = sizeof(h);
+    for (int k = 0; k < SKIN_PROGS; k++)
+        at += h[2 + k] > 64 && h[2 + k] < SKIN_KEPT ? h[2 + k] : SKIN_KEPT;
+    const bool ok = n > sizeof(h) && h[0] == skin_mark() && at == n && (uint32_t)crc32(0, b + sizeof(h), (uInt)(n - sizeof(h))) == h[1];
+    at = sizeof(h);
+    for (int k = 0; k < SKIN_PROGS && ok; k++) {
+        skin.prog[k] = glCreateProgram();
+        glProgramBinary(skin.prog[k], 0, b + at, (GLsizei)h[2 + k]);
+        at += h[2 + k];
+    }
+    free(b);
+    return ok;
+}
+
+static void skin_kept_write(void)
+{
+    if (GHV_BUILD <= 0)
+        return;
+    uint8_t * b = calloc(1, SKIN_KEPT * 2);
+    uint32_t h[2 + SKIN_PROGS] = {skin_mark()};
+    size_t n = sizeof(h);
+    for (int k = 0; k < SKIN_PROGS && b; k++) {
+        GLsizei l = 0;
+        glGetProgramBinary(skin.prog[k], (GLsizei)(SKIN_KEPT - n), &l, NULL, b + n);
+        if (l <= 0 || n + (size_t)l > SKIN_KEPT) {
+            free(b);
+            return;
+        }
+        h[2 + k] = (uint32_t)l, n += (size_t)l;
+    }
+    char p[600];
+    snprintf(p, sizeof(p), "%stmp", plat_data_dir());
+    mkdir(p, 0777);
+    skin_kept_path(p, sizeof(p));
+    FILE * f = b ? fopen(p, "wb") : NULL;
+    if (f) {
+        h[1] = (uint32_t)crc32(0, b + sizeof(h), (uInt)(n - sizeof(h)));
+        memcpy(b, h, sizeof(h));
+        fwrite(b, 1, n, f);
+        fclose(f);
+    }
+    free(b);
+}
+
+bool gfx_skin_ready(void)
+{
+    if (skin.state)
+        return skin.state > 0;
+    skin.state = -1;
+    const int64_t t0 = plat_now_us();
+    const bool kept = skin_kept_read();
+    if (!kept) {
+        const GLuint v[2] = {skin_shader(GL_CG_VERTEX_SHADER_EXT, SKIN_V), skin_shader(GL_CG_VERTEX_SHADER_EXT, CARD_V)};
+        const GLuint f[SKIN_PROGS] = {skin_shader(GL_CG_FRAGMENT_SHADER_EXT, SKIN_F), skin_shader(GL_CG_FRAGMENT_SHADER_EXT, SKIN_FCUT), skin_shader(GL_CG_FRAGMENT_SHADER_EXT, CARD_F)};
+        if (!v[0] || !v[1] || !f[0] || !f[1] || !f[2])
+            return false;
+        for (int k = 0; k < SKIN_PROGS; k++) {
+            const GLuint p = skin.prog[k] = glCreateProgram();
+            glAttachShader(p, v[k == 2]), glAttachShader(p, f[k]);
+            static const char * const at[2][5] = {{"aPos", "aNor", "aBone", "aPart", "aUv"}, {"aPos", "aCol", "aUv"}};
+            for (int i = 0; i < 5 && at[k == 2][i]; i++)
+                glBindAttribLocation(p, (GLuint)i, at[k == 2][i]);
+            glLinkProgram(p);
+        }
+        skin_kept_write();
+    }
+    for (int k = 0; k < 2; k++) {
+        const GLuint p = skin.prog[k];
+        skin.m[k] = glGetUniformLocation(p, "uM"), skin.l[k] = glGetUniformLocation(p, "uL");
+        const GLuint b0 = glGetUniformBlockIndex(p, "P"), b1 = glGetUniformBlockIndex(p, "Q");
+        if (skin.m[k] == -1 || skin.l[k] == -1 || b0 == GL_INVALID_INDEX || b1 == GL_INVALID_INDEX) {
+            plat_log("skin: program %d: numbers %d %d, blocks %08x %08x", k, (int)skin.m[k], (int)skin.l[k], (unsigned)b0, (unsigned)b1);
+            return false;
+        }
+        glUniformBlockBinding(p, b0, 0), glUniformBlockBinding(p, b1, 1);
+    }
+    static const char * const cu[7] = {"uP", "uA", "uB", "uInk", "uFar", "uNear", "uLamp"};
+    for (int i = 0; i < 7; i++)
+        skin.card[i] = glGetUniformLocation(skin.prog[2], cu[i]);
+    skin.cut = glGetUniformLocation(skin.prog[1], "uCut");
+    skin.now = -1;
+    skin.state = 1;
+    plat_log("skin: the GPU's programs for the band %s in %d ms", kept ? "read" : "made", (int)((plat_now_us() - t0) / 1000));
+    return true;
+}
+
+bool gfx_figure(Tex * pic, const GfxCard * c, const float (*p)[2], const float (*uv)[2], const uint32_t * col, int n)
+{
+    if (!pic || !gfx_skin_ready())
+        return false;
+    gfx_flush();
+    glUseProgram(skin.prog[2]);
+    glUniform4f(skin.card[0], prj_x[0], prj_x[1], prj_y[0], prj_y[1]);
+    glUniform4f(skin.card[1], c->pen[0], c->pen[1], c->board[0], c->board[1]);
+    glUniform4f(skin.card[2], c->glow[0], c->glow[1], c->back, 0);
+    const float * const k[4] = {c->ink, c->far_, c->near_, c->lamp};
+    for (int i = 0; i < 4; i++)
+        glUniform4f(skin.card[3 + i], k[i][0], k[i][1], k[i][2], 1);
+    glBindBuffer(GL_ARRAY_BUFFER, 0);
+    for (GLuint i = 0; i < 5; i++)
+        if (i < 3)
+            glEnableVertexAttribArray(i);
+        else
+            glDisableVertexAttribArray(i);
+    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 8, p);
+    glVertexAttribPointer(1, 4, GL_UNSIGNED_BYTE, GL_TRUE, 4, col);
+    glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, 8, uv);
+    glBindTexture(GL_TEXTURE_2D, pic->id);
+    glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+    glDrawArrays(GL_TRIANGLE_STRIP, 0, n);
+    draw_calls++;
+    glUseProgram(0);
+    skin.now = -1, current_tex = NULL;
+    gfx_blend(BLEND_ADD), gfx_blend(BLEND_ALPHA);       // (the picture's own mixing back)
+    return true;
+}
+
+bool gfx_target_look(Tex * t, uint8_t * rgba)
+{
+    if (!t || !t->fbo || tgt_on)
+        return false;
+    gfx_flush();
+    glFinish();
+    glBindFramebuffer(GL_FRAMEBUFFER, t->fbo);
+    glReadPixels(0, 0, t->w, t->h, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    return true;
+}
+
+static void skin_at(size_t first)
+{
+    skin.first = first;
+    glBindBuffer(GL_ARRAY_BUFFER, skin.corners);
+    const char * o = (const char *)(first * sizeof(SkinCorner));
+    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(SkinCorner), o);
+    glVertexAttribPointer(1, 4, GL_SHORT, GL_TRUE, sizeof(SkinCorner), o + offsetof(SkinCorner, n));
+    glVertexAttribPointer(2, 4, GL_UNSIGNED_BYTE, GL_FALSE, sizeof(SkinCorner), o + offsetof(SkinCorner, j));
+    glVertexAttribPointer(3, 4, GL_UNSIGNED_BYTE, GL_TRUE, sizeof(SkinCorner), o + offsetof(SkinCorner, w));
+    glBindBuffer(GL_ARRAY_BUFFER, skin.uv);
+    glVertexAttribPointer(4, 2, GL_FLOAT, GL_FALSE, 8, (const void *)(first * 8));
+    glBindBuffer(GL_ARRAY_BUFFER, 0);
+}
+
+void gfx_skin_on(const float mv[16], const float light[SKIN_LIGHT * 4], unsigned corners, unsigned uv, unsigned pose, unsigned paint)
+{
+    gfx_flush();
+    for (int c = 0; c < 4; c++) {       // (the model's matrix, then gfx_2d's: rows)
+        const float x = mv[c * 4], y = mv[c * 4 + 1], z = mv[c * 4 + 2], w = mv[c * 4 + 3];
+        skin.rows[c] = prj_x[0] * x + prj_x[1] * w, skin.rows[4 + c] = prj_y[0] * y + prj_y[1] * w, skin.rows[8 + c] = -z, skin.rows[12 + c] = w;
+    }
+    memcpy(skin.light, light, sizeof(skin.light));
+    skin.set[0] = skin.set[1] = false, skin.ref = -2;
+    skin.corners = corners, skin.uv = uv;
+    for (GLuint i = 0; i < 5; i++)
+        glEnableVertexAttribArray(i);
+    skin_at(0);
+    glBindBufferBase(GL_UNIFORM_BUFFER, 0, pose);
+    glBindBufferBase(GL_UNIFORM_BUFFER, 1, paint);
+    skin.now = -1;
+}
+
+void gfx_skin_draw(Tex * t, size_t first, unsigned idx_b, const uint16_t * idx, int n, float cut)
+{
+    const int k = cut >= 0;
+    if (skin.now != k)
+        glUseProgram(skin.prog[k]), skin.now = k;
+    if (!skin.set[k]) {
+        glUniform4fv(skin.m[k], 4, skin.rows);
+        glUniform4fv(skin.l[k], SKIN_LIGHT, skin.light);
+        skin.set[k] = true;
+    }
+    if (k && skin.ref != cut)
+        glUniform1f(skin.cut, skin.ref = cut);
+    if (first != skin.first)
+        skin_at(first);
+    glBindTexture(GL_TEXTURE_2D, (t ? t : white)->id);
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, idx_b);
+    glDrawElements(GL_TRIANGLES, n, GL_UNSIGNED_SHORT, idx_b ? NULL : idx);
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
+    draw_calls++;
+}
+
+void gfx_skin_off(void)
+{
+    glUseProgram(0);
+    skin.now = -1;
+    current_tex = NULL;
+}
+#endif
 
 void gfx_2d_xform(float s, float ox, float oy)
 {
