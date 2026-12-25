@@ -40,11 +40,12 @@ static struct {
 typedef struct {
     int32_t start_ms, len_ms;
     int16_t shot;
-    uint8_t note;
+    uint8_t note, held;             // (held: somebody's change of what they're doing is under it: it stays where it is)
 } Cut;
 
 static Cut * cuts;
-static int ncuts;
+static int ncuts, cuts_cap;
+static int32_t seen_ms;                 // how far the song's been shown: what's begun by then isn't moved
 
 // ours, after the venue's: a cut's shot from OWN_BASE on is one of them
 enum { OWN_BASE = 1000, OWN_MOST = 24 };
@@ -427,7 +428,7 @@ void wtcam_song(const Chart * c, uint32_t seed, const Range * solos, int nsolos,
     me = player & 3;
     free(cuts);
     cuts = NULL;
-    ncuts = 0;
+    ncuts = 0, seen_ms = -1000000;
     if (!W.nshot || !c)
         return;
     rng = seed ? seed : 1;
@@ -435,6 +436,7 @@ void wtcam_song(const Chart * c, uint32_t seed, const Range * solos, int nsolos,
     int32_t end = c->length_ms > 0 ? c->length_ms : (int32_t)(last_note * 1000) + 10000;
     int cap = end / 700 + 20;
     cuts = calloc((size_t)cap, sizeof(Cut));
+    cuts_cap = cuts ? cap : 0;
     if (!cuts)
         return;
     int32_t t = -10000;
@@ -546,8 +548,85 @@ void wtcam_song_own(const uint32_t * at, const uint8_t * notes, int n, double la
     }
     free(cuts);
     cuts = cut;
-    ncuts = k;
+    ncuts = k, cuts_cap = n + 8;
     plat_log("wtcam: the song's own %d cuts", ncuts);
+}
+
+// Somebody (who: a member; -1 nobody in particular) is about to do something else, some time from t0 to t1: the picture cuts then. In one shot they're seen to melt from the one thing into
+// the other ("the singer just teleports to the next animation" - the user); across a cut nobody sees it. A cut that's there already does, else the nearest is brought to it, or the shot that's
+// on is cut in two, its second half somebody's who shows it. (Not in the song's opening shot, nor its last.) When it cuts, seconds; -1: it doesn't
+double wtcam_want(double t0, double t1, int who)
+{
+    enum { NEAR = 1300, SHORT = 1000 };
+    const int32_t a = (int32_t)(t0 * 1000), b = (int32_t)(t1 * 1000);
+    if (ncuts < 3 || b < 500 || b < a)
+        return -1;
+    int i = 0;                              // (the shot that's on at a)
+    while (i + 1 < ncuts && cuts[i + 1].start_ms < a)
+        i++;
+    if (i + 2 >= ncuts)
+        return -1;
+    int n = i + 1;
+    if (cuts[n].start_ms <= b) {
+        cuts[n].held = 1;
+        return cuts[n].start_ms / 1000.0;
+    }
+    const int32_t before = a - cuts[i].start_ms, after = cuts[n].start_ms - b;
+    int k = -1;
+    int32_t at = 0;
+    if (i > 0 && !cuts[i].held && cuts[i].start_ms > seen_ms && before <= NEAR && before <= after && a - cuts[i - 1].start_ms >= SHORT && cuts[n].start_ms - a >= SHORT)
+        k = i, at = a;
+    else if (!cuts[n].held && after <= NEAR && cuts[n + 1].start_ms - b >= SHORT && b - cuts[i].start_ms >= SHORT)
+        k = n, at = b;
+    if (k > 0) {
+        const int32_t end = cuts[k].start_ms + cuts[k].len_ms;
+        cuts[k].start_ms = at, cuts[k].len_ms = end - at, cuts[k].held = 1;
+        cuts[k - 1].len_ms = at - cuts[k - 1].start_ms;
+        return at / 1000.0;
+    }
+    // (in two: as near its middle as the stretch lets it be)
+    at = cuts[i].start_ms / 2 + cuts[n].start_ms / 2;
+    at = at < a ? a : at > b ? b : at;
+    if (i < 1 || at - cuts[i].start_ms < SHORT || cuts[n].start_ms - at < SHORT)
+        return -1;
+    if (ncuts + 1 > cuts_cap) {
+        Cut * c = realloc(cuts, (size_t)(cuts_cap + 64) * sizeof(Cut));
+        if (!c)
+            return -1;
+        cuts = c, cuts_cap += 64;
+    }
+    // (their whole self more often than their face: they're about to do something)
+    static const uint8_t of[4][4] = {{24, 23, 24, 29}, {14, 13, 14, 29}, {9, 8, 9, 29}, {19, 18, 19, 29}}, all[4] = {29, 28, 31, 30};
+    int note = who >= 0 ? of[who & 3][rnd() & 3] : all[rnd() & 3], s = pick_shot(note, type_of(cuts[i].shot), name_of(cuts[i].shot));
+    if (s < 0 || s == cuts[i].shot)
+        note = 28, s = pick_shot(note, type_of(cuts[i].shot), name_of(cuts[i].shot));
+    if (s < 0 || s == cuts[i].shot)
+        return -1;
+    memmove(cuts + n + 1, cuts + n, (size_t)(ncuts - n) * sizeof(Cut));
+    ncuts++;
+    cuts[n] = (Cut){at, cuts[i].start_ms + cuts[i].len_ms - at, (int16_t)s, (uint8_t)note, 1};
+    cuts[i].len_ms = at - cuts[i].start_ms;
+    return at / 1000.0;
+}
+
+int wtcam_cuts(void)
+{
+    return ncuts;
+}
+
+// when the picture cuts next after t (seconds; 1e9: not again)
+double wtcam_next(double t)
+{
+    const int32_t ms = (int32_t)(t * 1000);
+    int lo = 0, hi = ncuts;
+    while (lo < hi) {
+        const int m = (lo + hi) / 2;
+        if (cuts[m].start_ms > ms)
+            hi = m;
+        else
+            lo = m + 1;
+    }
+    return lo < ncuts ? cuts[lo].start_ms / 1000.0 : 1e9;
 }
 
 static float smooth(float u)
@@ -601,6 +680,7 @@ bool wtcam_view(double t, WtView * out)
     if (!ncuts)
         return false;
     int32_t ms = (int32_t)(t * 1000);
+    seen_ms = ms;
     int lo = 0, hi = ncuts - 1;
     while (lo < hi) {
         int m = (lo + hi + 1) / 2;

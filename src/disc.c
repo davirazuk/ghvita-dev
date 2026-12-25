@@ -1932,6 +1932,12 @@ static bool unpack_pack(FILE * f, bool only_missing, int * done_out)
         if (fread(rel, 1, nl, f) != nl) { ok = false; break; }
         rel[nl] = 0;
         if (rel[0] == '/' || strstr(rel, "..") || strchr(rel, ':')) { ok = false; break; }
+        // (which of the disc's songs are made is this device's own to say. A list of one of them was in the bake by mistake: every update wrote it over the device's, and all 87 were made again
+        // from the first, for hours, behind the menus - "the permanent song importing thing" (the user). The packs that have it are out there)
+        if (!strcmp(rel, "songs.txt") || !strncmp(rel, "songsrc/", 8)) {
+            if (fseek(f, (long)clen, SEEK_CUR) != 0) { ok = false; break; }
+            continue;
+        }
         if (only_missing) {
             char dest[700];
             snprintf(dest, sizeof(dest), "%sdisc/%s", plat_data_dir(), rel);

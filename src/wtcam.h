@@ -50,5 +50,8 @@ void wtcam_follow(bool on);     // Arcade: wtcam_busy says whose part the chart 
 void wtcam_busy(const int8_t * who, int n);
 // a World Tour song's own camera notes over the cuts wtcam_song made (its intro kept)
 void wtcam_song_own(const uint32_t * at, const uint8_t * notes, int n, double last_note, double rings_till);
+double wtcam_want(double t0, double t1, int who);   // a cut some time from t0 to t1, on them (-1 nobody in particular): somebody's about to do something else. When; -1: there's no room
+int wtcam_cuts(void);                   // how many the song has
+double wtcam_next(double t);            // when the picture cuts next after t, seconds (1e9: not again)
 bool wtcam_view(double t, WtView * out);
 bool wtcam_feed(double t, WtView * out);     // the jumbotron's shot at t (false: the zone has none)

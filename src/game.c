@@ -178,6 +178,11 @@ typedef struct {
     double rest_t, rest_pos, quiet;     // (when that was last looked at; how far into the drummer's waiting; how long nothing's been heard of one without a chart)
     float show_goal, show_best;         // which of the two they're on or on the way to; how alike the two are at the best beat for it so far,
     int show_look;                      // which that is, and how many have been looked at
+    int show_bar[3];                    // (a singer: the bar of the song a step was taken for, before it began)
+    double show_due[3], show_late;      // since when a step, or the other performance, has been waiting for the picture to cut (0: neither is)
+    double rest_not;                    // back from their waiting for good till then: they come in soon
+    double anew_t, fresh_t;             // when they last changed what they do at a cut, or out of the picture; and when they were last posed for it at once
+    bool anew_due;                      // (they have, and weren't drawn: that's still to come)
     double show_look_at, show_when;
     int groove_was;                     // a guitarist's groove step last frame
     double wrap_until;                  // their loop just came round: eased till then
@@ -2229,6 +2234,7 @@ static void sing_plan_make(float bpm)
 
 // The singer's, the guitarist's and the bassist's performances for this song: World Tour's own for its songs, else ones made to its tempo and as hard as it's
 // played (how many notes a second). A second, harder one for the big sections
+static void hard_make(void);
 static void shows_open(const Song * song)
 {
     const Part * most = NULL;
@@ -2240,6 +2246,7 @@ static void shows_open(const Song * song)
     if (getenv("GHV_NOSHOW"))
         return;                         // tests: the short loops, as before
 #endif
+    hard_make();
     if (!song || !most || most->note_count < 8)
         return;
     const double t0 = most->notes[0].time / 1e6, t1 = most->notes[most->note_count - 1].time / 1e6;
@@ -2282,14 +2289,166 @@ static void shows_open(const Song * song)
 #endif
 }
 
-// Where they are in them now: a beat of it for each of the song's (for every two, a fast song; two, a slow one), a bar's first on a bar's
-// first. Taken there smoothly as the tempo changes; heavy: on the way to the harder one
-static void show_tick(int r, double beat, double bpm, bool heavy)
+// What somebody's to do otherwise - another place in their performance, the harder one, waiting, a moment of theirs - begins as the picture cuts, or while they're out of it, and nobody sees
+// how. In plain view, one body melting into another in the middle of the stage, it was "the singer just teleports to the next animation" (the user). A cut that's about to come is waited for, and
+// the camera's asked for cuts where the song has changes in it (cuts_for_them). Where it never cuts - the whole stage from one place - they're mixed as they were, where the two are most alike
+static struct {
+    double key, t, next;                // the shot that's on, when it came on, and when the next one does (the song's seconds; 1e9: none in sight)
+} pic = {0, -1e9, 1e9};
+#define CUT_WAIT 2.4                    // (no longer than this)
+#define BAND_LEAD 0.035                 // the 3D band's moves are shown this much ahead of the song, to land on it
+
+static double cine_key(void);
+static bool hard_at(int r, double t);
+static bool wt_track_cam(void);
+
+static void cut_watch(void)
 {
+    const double k = cine_key();
+    if (k != pic.key) {
+        pic.key = k, pic.t = G.t;
+#ifndef __vita__
+        if (getenv("GHV_SINGLOG"))
+            fprintf(stderr, "cut %.4f shot %d who %d note %d%s next %.2f\n", G.t, G.cine_shot, G.cine_who, G.wtv_ok ? G.wtv.note : -1, wt_track_cam() ? " its own" : "", pic.next);
+#endif
+    }
+    // (Star Power, everybody at their hardest: known only as it comes. A cut to it, and one as it's over)
+    static bool star;
+    if (G.sp_active != star) {
+        star = G.sp_active;
+        if (G.wt && G.wtv_ok && G.t > 0 && !hard_at(1, G.t + 0.5) && wtcam_want(G.t + 0.15, G.t + 1.4, -1) >= 0)
+            pic.next = fmin(pic.next, wtcam_next(G.t));
+    }
+#ifndef __vita__
+    static int off = -1;
+    if (off < 0)
+        off = getenv("GHV_NOCUTS") != NULL;         // tests: every change in plain view, as before
+    if (off)
+        pic.t = -1e9, pic.next = 1e9;
+#endif
+}
+
+static bool jumbo_on;                   // the big screen's own picture's being drawn (draw_jumbotron)
+static void band_first(double beat, bool solo);
+
+// 1: the picture's just cut; 2: they're out of it; 0: anybody'd see
+static bool band_dry;                   // draw_band poses whoever's changed, and draws nothing (band_first)
+static int unseen(int r)
+{
+#ifndef __vita__
+    static int off = -1;
+    if (off < 0)
+        off = getenv("GHV_NOCUTS") != NULL;
+    if (off)
+        return 0;
+#endif
+    return pic.t == G.t ? 1 : member_hidden[r] > 2 ? 2 : 0;
+}
+
+// a chorus, a solo, the outro: by what a section's called
+static bool big_name(const char * name)
+{
+    char low[60];
+    size_t k = 0;
+    for (const char * n = name; *n && k + 1 < sizeof(low); n++)
+        if (isalpha((unsigned char)*n))
+            low[k++] = (char)tolower((unsigned char)*n);
+    low[k] = 0;
+    return strstr(low, "chorus") || strstr(low, "solo") || strstr(low, "outro");
+}
+
+// which look of a chart's own light show a cue of it is (-1: it's something else)
+static int cue_look(const char * name)
+{
+    static const struct { const char * name; int mode; } looks[] = {
+        {"verse", CUE_VERSE}, {"chorus", CUE_CHORUS}, {"manual cool", CUE_COOL}, {"loop cool", CUE_COOL},
+        {"manual warm", CUE_WARM}, {"loop warm", CUE_WARM}, {"dischord", CUE_DISCHORD}, {"stomp", CUE_STOMP},
+        {"harmony", CUE_HARMONY}, {"frenzy", CUE_FRENZY}, {"silhouettes", CUE_SILHOUETTE},
+        {"silhouettes spot", CUE_SILHOUETTE_SPOT}, {"searchlights", CUE_SEARCH}, {"sweep", CUE_SEARCH},
+        {"strobe slow", CUE_STROBE_SLOW}, {"strobe fast", CUE_STROBE_FAST}, {"blackout slow", CUE_BLACK_SLOW},
+        {"blackout fast", CUE_BLACK_FAST}, {"blackout spot", CUE_BLACK_SPOT}, {"bre", CUE_BRE}, {"intro", CUE_INTRO},
+        {"default", CUE_NONE}};
+    for (size_t k = 0; k < sizeof(looks) / sizeof(looks[0]); k++)
+        if (!strcmp(name, looks[k].name))
+            return looks[k].mode;
+    return -1;
+}
+
+// Where the song wants the band at their hardest: its big sections, and where its own light show is a chorus's or a frenzy. Worked out as it loads, so that what they change to can wait for the
+// picture to cut. (One for less than three seconds, or a break in one, is none)
+enum { HARD_MOST = 256 };
+static struct {
+    int n;
+    float t[HARD_MOST];
+    bool on[HARD_MOST];
+} hard_;
+
+static void hard_make(void)
+{
+    const Chart * c = G.chart;
+    hard_.n = 0;
+    bool big = false, cue = false, was = false;
+    for (int s = 0, q = 0; c && (s < c->section_count || q < c->cue_count) && hard_.n < HARD_MOST;) {
+        const double ts = s < c->section_count ? c->sections[s].time / 1e6 : 1e12, tq = q < c->cue_count ? c->cues[q].time / 1e6 : 1e12, t = fmin(ts, tq);
+        for (; s < c->section_count && c->sections[s].time / 1e6 <= t; s++)
+            if (strncasecmp(c->sections[s].name, "ugc", 3)) {
+                static const char * const more[4] = {"refrain", "hook", "ending", "coda"};
+                big = big_name(c->sections[s].name);
+                for (int k = 0; k < 4 && !c->cue_count; k++)
+                    for (const char * n = c->sections[s].name; *n && !big; n++)
+                        big = !strncasecmp(n, more[k], strlen(more[k]));
+            }
+        for (; q < c->cue_count && c->cues[q].time / 1e6 <= t; q++) {
+            const int look = cue_look(c->cues[q].name);
+            if (look >= 0)
+                cue = look == CUE_CHORUS || look == CUE_FRENZY;
+        }
+        const bool on = big || cue;
+        if (on == was)
+            continue;
+        was = on;
+        if (hard_.n && t - hard_.t[hard_.n - 1] < 3)
+            hard_.n--;                      // (the short one before it's gone, and this with it)
+        else
+            hard_.t[hard_.n] = (float)t, hard_.on[hard_.n++] = on;
+    }
+}
+
+// whether a member's to be at their hardest at a time in the song
+static bool hard_at(int r, double t)
+{
+    int lo = 0, hi = hard_.n;
+    while (lo < hi) {
+        const int m = (lo + hi) / 2;
+        if (hard_.t[m] <= t)
+            lo = m + 1;
+        else
+            hi = m;
+    }
+    if (lo > 0 && hard_.on[lo - 1])
+        return true;
+    const Part * p = r >= 2 ? G.band_part[r].part : NULL;
+    for (int k = 0; p && k < p->solo_count; k++)
+        if (p->solos[k].start / 1e6 <= t && t < p->solos[k].end / 1e6)
+            return true;
+    return false;
+}
+
+// Where they are in them now: a beat of it for each of the song's (for every two, a fast song; two, a slow one), a bar's first on a bar's
+// first. Taken there smoothly as the tempo changes; heavy: on the way to the harder one (soon: whether they'll be in a second's time). True: they've changed what they do, all at once
+static bool show_tick(int r, double beat, double bpm, bool heavy, bool soon)
+{
+    if (jumbo_on)
+        return false;
     BandPart * bp = &G.band_part[r];
     const double dt = G.t - bp->show_t;
     bp->show_t = G.t;
     const bool cut = dt < 0 || dt > 0.3;
+    const int now = cut ? 0 : unseen(r);
+    const bool wait = !now && pic.next - G.t < CUT_WAIT;
+    bool anew = false;
+    if (cut)
+        bp->show_due[0] = bp->show_due[1] = bp->show_late = 0, bp->show_bar[0] = bp->show_bar[1] = -1;
     for (int k = 0; k < 3; k++) {
         if (!G.show[r][k])
             continue;
@@ -2303,32 +2462,59 @@ static void show_tick(int r, double beat, double bpm, bool heavy)
         const double go = cut ? 0 : dt * bpm / 60 * s, most = fresh ? 4 : dt * 0.6;
         double off = remainder(beat * s - (bp->show_k[k] + go), 4);
         if (r == 1 && k < 2 && sing_plan.n[k] && s == sing_plan.s[k]) {
-            // (the singer: where the words want them, half a beat before the bar, a phrase begins early)
-            const int j = (int)floor((beat * s + 0.5) / 4), at = j < 0 ? 0 : j >= sing_plan.n[k] ? sing_plan.n[k] - 1 : j;
+            // (the singer: where the words want them, half a beat before the bar, a phrase begins early. At a cut the next bar's already, if that's less than a second away)
+            const double bars = (beat * s + 0.5) / 4;
+            int j = (int)floor(bars);
+            if (bp->show_bar[k] == j + 1 || (now == 1 && (j + 1 - bars) * 4 * 60 / (bpm * s) < 0.9))
+                j++;
+            const int at = j < 0 ? 0 : j >= sing_plan.n[k] ? sing_plan.n[k] - 1 : j;
             const double round_ = 4.0 * sing_plan.bars[k], want = 4.0 * (sing_plan.at[k][at] + j - at) + beat * s - 4.0 * j;
             off = remainder(want - (bp->show_k[k] + go), round_);
-            if (fabs(off) > 1.5) {
+            const bool seen = bp->rest < 1 && (k ? bp->show_to > 0 : bp->show_to < 1);
+            if (fabs(off) <= 1.5)
+                bp->show_due[k] = 0;
+            else if (!fresh && !now && seen && wait && (bp->show_due[k] == 0 || G.t - bp->show_due[k] < CUT_WAIT)) {
+                bp->show_due[k] = bp->show_due[k] == 0 ? G.t : bp->show_due[k];
+                off = 0;                        // (on as they are till it cuts)
+            } else {
 #ifndef __vita__
                 if (getenv("GHV_SINGLOG"))
-                    fprintf(stderr, "singstep t%.4f clock %.4f performance %d from %.2f to %.2f shown %.2f\n", G.t, plat_now_us() / 1e6, k, bp->show_k[k], bp->show_k[k] + off, bp->show_to);
+                    fprintf(stderr, "singstep t%.4f clock %.4f performance %d from %.2f to %.2f shown %.2f %s\n", G.t, plat_now_us() / 1e6, k, bp->show_k[k], bp->show_k[k] + off, bp->show_to,
+                            fresh ? "afresh" : now == 1 ? "at a cut" : now ? "out of the picture" : seen ? "seen" : "unseen");
 #endif
+                const bool once = fresh || now || !seen;
                 bp->show_was[k] = bp->show_k[k];
-                bp->show_in[k] = fresh ? 1 : 0;
+                bp->show_in[k] = once ? 1 : 0;
                 bp->show_k[k] += off;
+                bp->show_bar[k] = j, bp->show_due[k] = 0;
+                anew = anew || (now && seen);
                 off = 0;
             }
         }
         bp->show_k[k] += go + (off > most ? most : off < -most ? -most : off);
         bp->show_was[k] += go;
         bp->show_in[k] = cut ? 1 : fminf(1, bp->show_in[k] + (float)dt / fmaxf(0.55f, fminf(1.1f, 75 / (float)bpm)));     // (nothing to come from at a song's start)
+        if (now && bp->show_in[k] < 1)
+            bp->show_in[k] = 1, anew = true;
     }
-    // to the harder one and back: over on whichever of the next few beats has the two most alike (one looked at a frame)
+    // to the harder one and back: at a cut; or over on whichever of the next few beats has the two most alike (one looked at a frame)
     enum { AHEAD = 5 };
+    const bool both = G.show[r][0] && G.show[r][1];
     const float goal = heavy && G.show[r][1] ? 1 : 0;
-    if (cut || any_step() || !G.show[r][0] || !G.show[r][1])
-        bp->show_goal = goal, bp->show_look = 0;
-    else if (goal == bp->show_goal)
-        bp->show_look = 0;
+    if (cut || any_step() || !both)
+        bp->show_goal = goal, bp->show_look = 0, bp->show_late = 0;
+    else if (now) {
+        const float to = now == 1 ? soon : heavy == soon ? heavy : bp->show_goal;
+        anew = anew || (bp->show_to != to && bp->rest < 1);
+#ifndef __vita__
+        if (bp->show_to != to && getenv("GHV_SINGLOG"))
+            fprintf(stderr, "change r%d t%.3f to the %s performance %s\n", r, G.t, to ? "harder" : "first", now == 1 ? "at a cut" : "out of the picture");
+#endif
+        bp->show_goal = bp->show_to = to, bp->show_look = 0, bp->show_late = 0;
+    } else if (goal == bp->show_goal || heavy != soon)
+        bp->show_look = 0, bp->show_late = goal == bp->show_goal ? 0 : bp->show_late;
+    else if (wait && (bp->show_late == 0 || G.t - bp->show_late < CUT_WAIT))
+        bp->show_late = bp->show_late == 0 ? G.t : bp->show_late;
     else if (bp->show_look < AHEAD) {
         float a[SHOW_SHAPE], b[SHOW_SHAPE];
         const int i = bp->show_look++;
@@ -2339,8 +2525,13 @@ static void show_tick(int r, double beat, double bpm, bool heavy)
         const float d = disc_show_apart(a, b) + 0.02f * i;
         if (d < bp->show_best)
             bp->show_best = d, bp->show_when = bp->show_look_at + i;
-    } else if (beat >= bp->show_when - 0.4 * bpm / 60)
+    } else if (beat >= bp->show_when - 0.4 * bpm / 60) {
         bp->show_goal = goal;                   // (half way over on that beat)
+#ifndef __vita__
+        if (getenv("GHV_SINGLOG"))
+            fprintf(stderr, "change r%d t%.3f to the %s performance seen\n", r, G.t, goal ? "harder" : "first");
+#endif
+    }
     const float step = cut ? 1 : (float)dt / 0.8f, d = bp->show_goal - bp->show_to;
     bp->show_to += d > step ? step : d < -step ? -step : d;
 #ifndef __vita__
@@ -2349,16 +2540,21 @@ static void show_tick(int r, double beat, double bpm, bool heavy)
     if (getenv("GHV_SHOWLOG"))          // tests: the song's beat, and theirs
         fprintf(stderr, "show r%d t%.4f beat %.4f at %.3f x%.1f, %.3f x%.1f, to %.2f\n", r, G.t, beat, bp->show_k[0], bp->show_s[0], bp->show_k[1], bp->show_s[1], bp->show_to);
 #endif
+    return anew;
 }
 
 // How far on the way into waiting a member is. Their part's silent, and not about to come in: a silence of three and a half seconds or more (two and a
 // half for a drummer), known ahead from the chart. They rocked on right through it - jumped, kicked, banged their heads and played nothing; the drummer
 // nodded the same two beats over and over ("aniimations when idle ... pretty fuckd" - the user)
-static void rest_tick(int r, bool playing)
+// (true: they did, all at once: the picture's just cut)
+static bool rest_tick(int r, bool playing)
 {
+    if (jumbo_on)
+        return false;                   // (the stage's own view says what they do; the big screen shows it)
     BandPart * bp = &G.band_part[r];
     const double dt = G.t - bp->rest_t;
     const bool cut = dt < 0 || dt > 0.5;
+    const int now = cut ? 0 : unseen(r);
     bp->rest_t = G.t;
     double since = 0, till = 0;
     bool known = true;
@@ -2378,13 +2574,40 @@ static void rest_tick(int r, bool playing)
         bp->quiet = playing || cut ? 0 : bp->quiet + dt;
         since = bp->quiet, till = bp->quiet > 2.5 ? 10 : 0;
     }
-    bool rest = since > (r ? 0.9 : 0.55) && till > (r ? 0.75 : 0.95) && since + till > (r ? 3.5 : 2.5);
+    bool rest = (since > (r ? 0.9 : 0.55) || (bp->rest >= 1 && since > 0.1)) && till > (r ? 0.75 : 0.95) && since + till > (r ? 3.5 : 2.5);
     if (r == 0 && G.t < 0 && till + G.t < 5)
         rest = false;                   // (he counts it in)
-    const float step = cut ? 1 : (float)dt / (rest ? r ? 1.1f : 0.8f : 0.7f), d = (rest ? 1 : 0) - bp->rest;
-    bp->rest += d > step ? step : d < -step ? -step : d;
+    if (now == 1 && !(r == 0 && G.t < 0)) {
+        // (at a cut: waiting already, where that's about to be; at it again already, where they're about to come in)
+        rest = rest || (since > 0.25 && till > 3 && since + till > 3.5);
+        if (rest && till < 2.3)
+            rest = false, bp->rest_not = G.t + till;
+    }
+    if (cut || G.t > bp->rest_not)
+        bp->rest_not = 0;
+    rest = rest && bp->rest_not == 0;
+    const float goal = rest ? 1 : 0, d = goal - bp->rest;
+    const double next = pic.next - G.t;
+    bool anew = false;
+    if (now && d != 0)
+        bp->rest = goal, anew = true;
+    else if (!cut && (bp->rest == 0 || bp->rest == 1) && d != 0 && (rest ? next < 1.8 : next < till - 0.12))
+        ;                               // (it's about to cut: then)
+    else {
+        const float step = cut ? 1 : (float)dt / (rest ? r ? 1.1f : 0.8f : 0.7f);
+#ifndef __vita__
+        if (d != 0 && (bp->rest == 0 || bp->rest == 1) && !cut && getenv("GHV_SINGLOG"))
+            fprintf(stderr, "change r%d t%.3f %s seen\n", r, G.t, rest ? "to waiting" : "back from waiting");
+#endif
+        bp->rest += d > step ? step : d < -step ? -step : d;
+    }
+#ifndef __vita__
+    if (anew && getenv("GHV_SINGLOG"))
+        fprintf(stderr, "change r%d t%.3f %s %s\n", r, G.t, rest ? "to waiting" : "back from waiting", now == 1 ? "at a cut" : "out of the picture");
+#endif
     if (bp->rest > 0 && !cut)
         bp->rest_pos += dt;
+    return anew;
 }
 
 // the longest a part's silent between two moments of the song
@@ -2986,7 +3209,6 @@ static void bloom_spread(Tex * t)
         }
 }
 
-static bool jumbo_on;                   // the big screen's own picture's being drawn (draw_jumbotron)
 // The air the beams go through. World Tour's stages are full of it: at the same sixteen seconds of the same song in the same castle, a fifth of its picture is
 // bright colour with nothing in it but light, and up to half of it on a hit; ours had a cone from each lamp and black between. Banks of haze hang along the
 // strongest beams, the near ones together, in the lamps' own colours, turning slowly over themselves; the rest of the room stays as dark as it was
@@ -3099,7 +3321,7 @@ static bool update_section(void)
                 h = (h ^ (uint8_t)low[k++]) * 16777619u;
             }
         low[k] = 0;
-        bool big = strstr(low, "chorus") || strstr(low, "solo") || strstr(low, "outro");
+        const bool big = big_name(c->sections[G.section].name);
         G.big_section = big;
         // a chart without a light show of its own gets one from its sections' names, as GH's venues run theirs
         int mode = CUE_NONE;
@@ -3736,14 +3958,6 @@ static void run_cues(void)
         G.cue_i = G.cue_step = 0;
         G.cue_mode = CUE_NONE;
     }
-    static const struct { const char * name; int mode; } looks[] = {
-        {"verse", CUE_VERSE}, {"chorus", CUE_CHORUS}, {"manual cool", CUE_COOL}, {"loop cool", CUE_COOL},
-        {"manual warm", CUE_WARM}, {"loop warm", CUE_WARM}, {"dischord", CUE_DISCHORD}, {"stomp", CUE_STOMP},
-        {"harmony", CUE_HARMONY}, {"frenzy", CUE_FRENZY}, {"silhouettes", CUE_SILHOUETTE},
-        {"silhouettes spot", CUE_SILHOUETTE_SPOT}, {"searchlights", CUE_SEARCH}, {"sweep", CUE_SEARCH},
-        {"strobe slow", CUE_STROBE_SLOW}, {"strobe fast", CUE_STROBE_FAST}, {"blackout slow", CUE_BLACK_SLOW},
-        {"blackout fast", CUE_BLACK_FAST}, {"blackout spot", CUE_BLACK_SPOT}, {"bre", CUE_BRE}, {"intro", CUE_INTRO},
-        {"default", CUE_NONE}};
     while (G.cue_i < c->cue_count && c->cues[G.cue_i].time / 1e6 <= G.t) {
         const char * n = c->cues[G.cue_i++].name;
         bool late = G.t - c->cues[G.cue_i - 1].time / 1e6 > 0.3;    // caught up after a seek: no flashes
@@ -3763,15 +3977,15 @@ static void run_cues(void)
                 G.flare_t = G.t;
                 G.flare_len = strstr(n, "slow") ? 0.9 : 0.3;
             }
-        } else
-            for (size_t k = 0; k < sizeof(looks) / sizeof(looks[0]); k++)
-                if (!strcmp(n, looks[k].name)) {
-                    if (looks[k].mode != G.cue_mode)
-                        G.cue_t = G.t;
-                    G.cue_mode = looks[k].mode;
-                    G.cue_step = 0;
-                    break;
-                }
+        } else {
+            const int look = cue_look(n);
+            if (look >= 0) {
+                if (look != G.cue_mode)
+                    G.cue_t = G.t;
+                G.cue_mode = look;
+                G.cue_step = 0;
+            }
+        }
     }
 }
 
@@ -3911,7 +4125,8 @@ static void cine_warm(void)
 // a close shot of a guitarist's hand that's gone from it (own_aim)
 static bool hand_lost(int shot, int who)
 {
-    return who >= 2 && shot >= 0 && cine_def(shot, who)->anchor > 2 && G.fret_bad_t > 0 && G.t >= G.fret_bad_t && G.t - G.fret_bad_t < 0.1;
+    // (as it's cut to, before it's seen; or once it's been on for a while. In between, it was a close-up for a tenth of a second)
+    return who >= 2 && shot >= 0 && cine_def(shot, who)->anchor > 2 && G.fret_bad_t > 0 && G.t >= G.fret_bad_t && G.t - G.fret_bad_t < 0.1 && (G.t == pic.t || G.t - pic.t > 0.7);
 }
 
 // a close shot about to be cut to, of somebody who's their back to us (a moment turned them to the drummer): the picture was their hair. Whoever of the others
@@ -4211,8 +4426,112 @@ static bool wt_placed_sees_band(void)
     return false;
 }
 
+// The camera's asked for a cut wherever in the song somebody's going to do something else: in and out of their moments, at a chorus and after it, where a singer's performance goes on from another
+// place in it, where a part falls silent and as it comes in again. (Most have one near enough already: it's brought there.) own: a World Tour song by its own cuts, which its moments were made with
+typedef struct { float t0, t1; int who; } CutWant;
+static int want_order(const void * a, const void * b)
+{
+    const float x = ((const CutWant *)a)->t1, y = ((const CutWant *)b)->t1;
+    return x < y ? -1 : x > y;
+}
+
+static void cuts_for_them(bool own)
+{
+#ifndef __vita__
+    if (getenv("GHV_NOCUTS"))
+        return;
+#endif
+    enum { MOST = 700 };
+    CutWant * w = malloc(sizeof(CutWant) * MOST);
+    int n = 0;
+    if (!w || !G.chart)
+        goto done;
+#define WANT(a_, b_, who_) do { if (n < MOST && (b_) > (a_) && (a_) > G.intro_end) w[n++] = (CutWant){(float)(a_), (float)(b_), who_}; } while (0)
+    for (int r = 1; r < 4 && !own; r++)
+        for (int i = 0; G.show[r][0] && i < disc_perf_count(G.perf[r]); i++) {
+            double at, len;
+            if (!disc_perf_when(G.perf[r], i, &at, &len))
+                continue;
+            at -= BAND_LEAD;
+            WANT(at + 0.02, at + fmin(0.6, len / 4 - 0.05), r);
+            WANT(at + len - fmin(1.1, len / 3 - 0.02), at + len - 0.08, -1);
+        }
+    // where they go harder and ease off again
+    const double end = G.last_note_end;
+    for (int i = 0; i < hard_.n; i++)
+        if (G.show[1][1] || G.show[2][1] || G.show[3][1])
+            WANT(hard_.t[i] - 0.8, hard_.t[i] + 0.9, -1);
+    for (int r = 2; r < 4; r++) {
+        const Part * p = G.band_part[r].part;
+        for (int k = 0; p && G.show[r][1] && k < p->solo_count; k++)
+            for (int e = 0; e < 2; e++) {
+                const double t = (e ? p->solos[k].end : p->solos[k].start) / 1e6;
+                if (!hard_at(1, t))
+                    WANT(t - 0.8, t + 0.9, e ? -1 : r);
+            }
+    }
+    // along the song a tenth of a second at a time: the singer's bars
+    int bar[2] = {-2, -2};
+    double sung = -1;
+    for (double t = 0.05; t < end; t += 0.1) {
+        const double beat = chart_quarters(G.chart, t);
+        for (int k = 0; k < 2; k++) {
+            if (!sing_plan.n[k] || !G.show[1][k])
+                continue;
+            const int j = (int)floor((beat * sing_plan.s[k] + 0.5) / 4);
+            if (j != bar[k] && j > 0 && j < sing_plan.n[k] && (hard_at(1, t) && G.show[1][1] ? 1 : 0) == k && sing_plan.at[k][j] != (sing_plan.at[k][j - 1] + 1) % sing_plan.bars[k])
+                WANT(t - 0.75, t + 0.8, 1);
+            bar[k] = j;
+        }
+        // and the singer's silences
+        double since = 0, till = 0;
+        if (vox_end() > 0 && G.show[1][2]) {
+            vox_gap(t, &since, &till);
+            if (since > 0 && since + till > 3.5 && till < 1e5 && t - since > sung + 0.5) {
+                sung = t - since;
+                WANT(sung + 0.3, sung + 2.3, -1);
+                WANT(sung + since + till - 2.2, sung + since + till - 0.25, 1);
+            }
+        }
+    }
+    // the others' silences
+    for (int r = 0; r < 4; r++) {
+        const Part * p = r == 1 ? NULL : G.band_part[r].part;
+        if (r ? !G.show[r][2] : !G.drum_wait)
+            continue;
+        double over = 0;
+        for (int i = 0; p && i < p->note_count; i++) {
+            const double a = p->notes[i].time / 1e6;
+            if (over == 0)                  // (they come in for the first time)
+                WANT(fmax(G.intro_end + 0.4, a - 2.2), a - 0.25, r);
+            else if (a - over > (r ? 3.5 : 2.6)) {
+                WANT(over + 0.3, fmin(over + 2.3, a - 1), r == 0 ? -1 : r);
+                WANT(fmax(over + 1, a - 2.2), a - 0.25, r);
+            }
+            over = fmax(over, a + p->notes[i].len / 1e6);
+        }
+    }
+#undef WANT
+    qsort(w, (size_t)n, sizeof(w[0]), want_order);
+    const int was = wtcam_cuts();
+    int got = 0;
+    for (int i = 0; i < n; i++) {
+        const double at = wtcam_want(w[i].t0, w[i].t1, w[i].who);
+        got += at >= 0;
+#ifndef __vita__
+        if (getenv("GHV_SINGLOG"))
+            fprintf(stderr, "want %.2f..%.2f %d: %.2f\n", w[i].t0, w[i].t1, w[i].who, at);
+#endif
+    }
+    plat_log("cine: %d changes in the song, %d of them at a cut: %d cuts, %d before", n, got, wtcam_cuts(), was);
+done:
+    free(w);
+}
+
 static void cine_direct(double beat, bool solo)
 {
+    const double bps = G.t > 0 ? (chart_quarters(G.chart, G.t + 0.5) - chart_quarters(G.chart, G.t)) * 2 : 2;     // (the song's beats a second now)
+    pic.next = 1e9;
     if (G.wt) {
         // World Tour's own director over the venue's own shots (wtcam.c)
         if (!G.wt_built) {
@@ -4296,10 +4615,12 @@ static void cine_direct(double beat, bool solo)
             int nc = ls_song_cams(&ct, &cn);
             if (nc && !G.arcade)        // (Arcade's own cuts follow its chart round the band, not the song's)
                 wtcam_song_own(ct, cn, nc, show_over(), G.last_note_end);
+            cuts_for_them(nc && !G.arcade);
         }
         int was = G.wtv_ok ? G.wtv.cut : -1;
         G.wtv_ok = wtcam_view(G.t, &G.wtv);
         if (G.wtv_ok) {
+            pic.next = wtcam_next(G.t);
             int look = G.wtv.a.look, lock = G.wtv.a.who;
             int who = look >= 0 ? look : lock >= 0 ? lock : 1;
             if (!G.band[who] || !G.band3d[who])
@@ -4331,7 +4652,7 @@ static void cine_direct(double beat, bool solo)
                     sshot = CS_NECK;
                 static int fallback_slot = -1;
                 const bool on_hand = sshot == CS_FRET || sshot == CS_PICK;
-                if (on_hand && G.cine_shot == sshot && G.fret_bad_t > 0 && G.t >= G.fret_bad_t && G.t - G.fret_bad_t < 0.1)
+                if (on_hand && G.cine_shot == sshot && hand_lost(sshot, sp))
                     fallback_slot = slot;
                 if (on_hand && fallback_slot == slot) {
                     const int was_on = sshot;
@@ -4356,6 +4677,7 @@ static void cine_direct(double beat, bool solo)
                 }
                 if (ours) {
                     // (all our own shot: the track's lens would take it back to its own framing)
+                    pic.next = G.t + ((slot + 1) * 8 - beat) / fmax(bps, 0.1);
                     solo_ours = 1;
                     G.cine_shot = sshot;
                     G.cine_len = 8;
@@ -4442,6 +4764,9 @@ static void cine_direct(double beat, bool solo)
                 back_t = back_t > G.t ? G.t : back_t;
                 behind = G.t - back_t > 0.8;
             }
+            // (not with its own cut about to come: one of ours before it was there for a thirtieth of a second)
+            if (now == was && pic.next - G.t < 0.9)
+                behind = inside = false;
             if (held >= 0) {
                 if (hand_lost(held, held_who)) {
                     held = CS_PLAY;             // (both hands and the face: a cut to it)
@@ -4545,10 +4870,13 @@ static void cine_direct(double beat, bool solo)
         return;
     }
     // a shot holds two bars, or one where two would be longer than about four and a half seconds
-    double bps = G.t > 0 ? chart_quarters(G.chart, G.t + 0.5) - chart_quarters(G.chart, G.t) : 1;
-    int per = bps * 2 > 0.1 && 8 / (bps * 2) > 4.5 ? 4 : 8;
+    int per = bps > 0.1 && 8 / bps > 4.5 ? 4 : 8;
     int me = member_me(), slot = (int)floor(beat / per);
     bool over = G.t > show_over() + (G.end_at > 0 ? 0.4 : 0) && G.last_note_end > 0;
+    if (G.t < G.intro_end || G.t <= 0)
+        pic.next = fmax(G.intro_end, 0);
+    else if (!over)
+        pic.next = G.t + ((slot + 1) * per - beat + ((slot + 1) * per - G.cine_t0 >= per * 0.5 ? 0 : per)) / fmax(bps, 0.1);
     int shot = G.cine_shot, who = G.cine_who;
     bool cut = false;
     static bool was_sp, was_solo;
@@ -5041,6 +5369,12 @@ static const float * test_eye(void)
 // the shot's camera, its lens pulled back along its own line of sight out of whoever it's on (G.cam_push, worked out
 // where they're drawn - lens_clear): the same framing at them (pixels a metre there kept), the lens just further off.
 // A new shot starts from none
+// (which shot it is, and which time it's on)
+static double cine_key(void)
+{
+    return G.cine_shot * 1e7 + G.cine_who * 1e6 + (G.cine_real + 1) * 1e4 + G.cine_t0 + (G.wtv_ok ? G.wtv.note * 1e-3 : 0);
+}
+
 static CineCam cine_cam(double beat)
 {
     CineCam c = cine_cam_raw(beat);
@@ -5053,7 +5387,7 @@ static CineCam cine_cam(double beat)
         return c;
     }
 #endif
-    double k = G.cine_shot * 1e7 + G.cine_who * 1e6 + (G.cine_real + 1) * 1e4 + G.cine_t0 + (G.wtv_ok ? G.wtv.note * 1e-3 : 0);
+    const double k = cine_key();
     if (k != G.cam_key) {
         G.cam_key = k;
         G.cam_push = 0;
@@ -6179,7 +6513,7 @@ static void own_aim(void)
         }
         const float yw = -G.cine_side * (now->yaw0 + now->yaw1) * 0.5f * 3.14159265f / 180 + G.cine_face, pt = (now->pitch0 + now->pitch1) * 0.5f * 3.14159265f / 180;
         seen = g[2][0] * sinf(yw) * cosf(pt) + g[2][1] * sinf(pt) + g[2][2] * cosf(yw) * cosf(pt);
-        const float reach = now->anchor == 4 ? 0.62f : 0.46f;          // (a strumming arm swings wide of the strings)
+        const float reach = (now->anchor == 4 ? 0.62f : 0.46f) * (cut ? 0.7f : 1);         // (a strumming arm swings wide of the strings. As it's cut to: with room to spare)
         if (far_ > reach * reach * vis * vis || seen < -0.05f)
             G.fret_bad_t = G.t;
 #ifndef __vita__
@@ -6207,6 +6541,29 @@ static void own_aim(void)
     if (on_hand && !cut && off > 0.30f * 0.30f * vis * vis)
         G.fret_bad_t = G.t;
     G.aim_set = true;
+}
+
+// At a cut, whoever's to do something else from it on is posed for it before the camera's aimed: at where they were it found nobody - a close-up of a hand that had gone, a shot for one frame - and
+// so is the shot that takes that one's place
+static void band_first(double beat, bool solo)
+{
+    if (!G.venue3d || !G.marks || G.cine_shot < 0 || G.fr.off)
+        return;
+    band_dry = true;
+    band3d_dry(true);
+    draw_band(beat);
+    band3d_dry(false);
+    band_dry = false;
+    if (wt_track_cam()) {
+        wt_aim_cut();
+        wt_frame();
+        return;
+    }
+    own_aim();
+    if (G.fret_bad_t == G.t) {
+        cine_direct(beat, solo);
+        cut_watch();
+    }
 }
 
 // tests: the band lit and smoked as it was, whatever the place round them
@@ -6925,7 +7282,6 @@ static void draw_spill(const Band3DDraw * cam, const float lo[3], const float hi
     gfx_blend(BLEND_ALPHA);
 }
 
-static bool jumbo_on;                   // (the big screen's own picture is being drawn)
 // What they've seen and whom they're looking at: something worth a shout (the first chord, a chorus, a solo beginning and its end, Star Power, whatever brings the paper down, the last
 // chord), and whoever's singing or soloing
 static void crowd_minds(CrowdLook * look, double beat)
@@ -7354,6 +7710,9 @@ static void draw_stage(void)
     if (G.focus >= 0 && !G.band[G.focus])
         G.focus = -1;
     cine_direct(beat, solo);
+    cut_watch();
+    if (pic.t == G.t)
+        band_first(beat, solo);
 #ifndef __vita__
     static bool shotdef_done;
     if (!shotdef_done) {                // tests: "shot up yaw0 yaw1 pitch0 pitch1 dist" retunes one close shot
@@ -7585,7 +7944,6 @@ static void draw_stage(void)
 // The band follows the song a loop at a time: half time while the part rests or the song is going badly, full out when
 // the notes come. Only at a loop's end, so a change never jumps and the loop stays on the bars.
 // a note the member's arm plays: the drummer's pads (a kick is the foot), a guitarist's strums (hammer-ons need none)
-#define BAND_LEAD 0.035        // the 3D band's moves are shown this much ahead of the song, to land on it
 
 static bool band_strikes(int r, const Note * n, double last_hit)
 {
@@ -8657,7 +9015,7 @@ static void draw_band(double beat)
     uint32_t col = col3(lit, 1);
     // their shadows on the floor, and a pool of light under whoever the camera's on
     const Sprite * dot = atlas_get(res.stage, "dot");
-    for (int r = 0; r < 4 && !cine; r++) {
+    for (int r = 0; r < 4 && !cine && !band_dry; r++) {
         if (!G.band[r])
             continue;
         float m[3];
@@ -8671,7 +9029,7 @@ static void draw_band(double beat)
         }
         gfx_sprite(dot, m[0] - w / 2, m[1] - h / 2, w, h, RGBA(6, 3, 12, 190));
     }
-    if (cine) {
+    if (cine && !band_dry) {
         // the stage under them: the venue's own floor out of focus, running off into the dark, and each one's shadow
         Band3DDraw cam = {.cx = cc.cx, .cy = cc.cy, .ppm = cc.ppm, .cam_yaw = cc.yaw, .cam_pitch = cc.pitch, .cam_dist = cc.dist, .cam_roll = cc.roll};
         bool line = G.cine_shot == CS_LINE;
@@ -8734,7 +9092,7 @@ static void draw_band(double beat)
         // (a member with a chart plays it whatever the music's level: with the music turned down, or a quiet part, the
         // drummer sat idle through the notes)
         bool playing = band_playing(r, beat_len) && (G.band_loud > 0.03f || (r != 1 && G.band_part[r].part));
-        rest_tick(r, playing);
+        bool anew = rest_tick(r, playing);
         bp->on = playing;
 #ifndef __vita__
         if (playing != bp->was)
@@ -8831,8 +9189,7 @@ static void draw_band(double beat)
         }
         // the big sections (choruses, solos, the outro, the chart's chorus and frenzy looks, Star Power) in each one's
         // wilder GHWT loop: the same cells on its other sheet
-        bool wild_now = G.big_section || G.show_mode == CUE_CHORUS || G.show_mode == CUE_FRENZY || G.sp_active ||
-                        (r >= 2 && band_soloing(r));
+        const bool wild_now = G.sp_active || hard_at(r, G.t);
         bool wild = G.band_alt[r] && wild_now;
         Tex * ts = wild ? G.band_alt[r] : t;                // the singer's singing frames
         if (wild && r >= 2 && jump_f < 0 && f < 48)
@@ -8902,7 +9259,7 @@ static void draw_band(double beat)
             Band3DDraw d3 = {0};
             // (when it's asked for: band3d_draw stamps it too, but where they were last drawn is asked before that (band3d_anchor), and without it the
             // answer was where their loop has them - somewhere else all through a blend from one move to the next, and the lens went there)
-            d3.stamp = old_ride() ? 0 : plat_now_us() / 1e6;
+            d3.stamp = old_ride() ? 0 : band3d_clock(m3);
             int spline_fa = -1, spline_fb = -1;     // (the curve only for the pair it was set for)
             d3.footlock = r >= 1;                   // (the drummer sits: his feet are on the pedals)
 #ifndef __vita__
@@ -9340,14 +9697,16 @@ static void draw_band(double beat)
 #endif
             DiscDrum * pf = G.leaping[r] && disc_perf_busy(G.leaping[r], G.t + BAND_LEAD, G.t + BAND_LEAD) ? G.leaping[r] : G.perf[r];
             const bool shown = r >= 1 && G.show[r][0];
-            if (shown)
-                show_tick(r, beat + BAND_LEAD * bpm / 60, bpm > 1 ? bpm : 120, wild_now);
+            if (shown) {
+                // (and in a second)
+                anew = show_tick(r, beat + BAND_LEAD * bpm / 60, bpm > 1 ? bpm : 120, wild_now, G.sp_active || hard_at(r, G.t + 0.9)) || anew;
+            }
             if (r >= 1 && (pf || shown) && jump_f < 0 && (G.t > 0 || shown) && (!pf || disc_drum_bones(pf) <= band3d_bones(m3))) {
                 float * live = band3d_live(m3), to = bp->show_to;
                 const float rs = bp->rest * bp->rest * (3 - 2 * bp->rest);
                 const DiscShowAt sat = {{bp->show_k[0], bp->show_k[1], bp->show_k[2]}, {bp->show_was[0], bp->show_was[1], bp->show_was[2]},
-                                        {bp->show_in[0], bp->show_in[1], bp->show_in[2]}, to * to * (3 - 2 * to), rs, member_hidden[r] > 2};
-                float w = !live ? 0 : shown ? disc_show_pose(G.show[r], &sat, G.t > 0 ? pf : NULL, G.t + BAND_LEAD, live)
+                                        {bp->show_in[0], bp->show_in[1], bp->show_in[2]}, to * to * (3 - 2 * to), rs, member_hidden[r] > 2, unseen(r), pic.next - G.t};
+                float w = !live ? 0 : shown ? disc_show_pose(G.show[r], &sat, G.t > 0 ? pf : NULL, G.t + BAND_LEAD, live, &anew)
                                             : disc_perf_pose(pf, G.t + BAND_LEAD, live);
                 if (w > 0) {
 #ifndef __vita__
@@ -9377,6 +9736,7 @@ static void draw_band(double beat)
                     moment_fading = w < 0.999f;
                 }
             }
+            bp->anew_due = bp->anew_due || anew;
             if (r >= 2 && jump_f < 0 && f < 48 && band3d_has_hands(m3)) {
                 // the fret hand goes where the notes are: green by the nut, orange up by the body, a finger for a
                 // single note and a barre for a chord, the hand open while the part rests. It starts for the next
@@ -10067,7 +10427,25 @@ static void draw_band(double beat)
                 for (int c = 0; mk && c < 3; c++)
                     at[c] = mk[c] + (c == 1 ? 1.1f : 0);
                 const bool in = !mk || (fx_at(at, &x, &y, &ppm) && x > -160 - 1.3f * ppm && x < SCREEN_W + 160 + 1.3f * ppm);
-                member_hidden[r] = in ? 0 : member_hidden[r] + 1;
+                if (!band_dry)
+                    member_hidden[r] = in ? 0 : member_hidden[r] + 1;
+            }
+            // (something else than they were doing, as of this cut: posed for it now. Changed out of the picture just before one, and that's not drawn yet: so too)
+            if (bp->anew_due)
+                bp->anew_t = G.t;
+            if (bp->anew_due || (unseen(r) == 1 && bp->anew_t > 0 && G.t - bp->anew_t < 0.15 && bp->fresh_t != G.t)) {
+                d3.fresh = unseen(r) == 1 ? 1 : 2;
+                d3.ease = false, bp->ease_until = bp->wrap_until = 0;
+                bp->anew_due = false, bp->fresh_t = G.t;
+            }
+            if (band_dry) {
+                if (d3.fresh) {
+                    band3d_draw(m3, &d3);
+                    d3.stamp = band3d_clock(m3);
+                    live_note(r, m3, &d3, cine);
+                }
+                band3d_end();
+                continue;
             }
             { int dc0_ = gfx_draw_calls(); band3d_cull = true; band3d_draw(m3, &d3); band3d_cull = false; dc_tally(2, gfx_draw_calls() - dc0_); }
 #ifndef __vita__

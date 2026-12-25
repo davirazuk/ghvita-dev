@@ -3542,7 +3542,19 @@ songs in one session, menus between them, on the build with worker threads (buil
 - THE ORDER (2026-12-24, ~22:55, their words): "I don't want nothing left on the list. I want you working till everything is done. And once everything is done ... like only after everything, literally
       everything is done, start very much like optimizing work, like optimize everything ... make it faster for slow storage drives like the SD card, like faster menus, faster gameplay loading ... without
       doing any visible changes. ... only after everything is done, and then put it all on the SD." So: every open item here first; then V; then T.
-- [ ] V. The optimizing (after every other item is done AND released): nothing visible may change. Slow storage first (a Vita's SD card, SD2Vita): the start, the menus, the song list's covers, a song's
+- [ ] X. "Oh, and after you finish the list, before going on to optimizing, there's a last thing. Please double check every animation, every rocker, everything, and then move on with the
+      optimizing and then the SD." (2026-12-25, morning.) So the order is: W, Y, the rest of the list, all released; then X; then V; then Z; then T. X means every rocker (all of them, both sexes, custom ones
+      too) through every animation there is: each performance (first, harder, calm), every moment, the leaps, the endings, the drummer's grooves, strokes and waiting, both hands on each instrument,
+      the crowd's moves; watched from many frames, and measured (hands off the neck, limbs through bodies, feet through floors, bones that snap); what's wrong is fixed and released before V.
+- [ ] Y. "And in the way, don't forget to fix every known issue and every issue you find along the way. And please fix the permanent song importing thing." (2026-12-25, ~01:20)
+      - The importing: FOUND AND FIXED (not released yet). assets/disc had a songs.txt of one line and a half-made song (songsrc/aggro) in it since b0d762e; every update's bake was written over the
+        device's own list of the disc's songs that are made, so all 87 were imported again from the first after every update, a song every 14 s while in the menus only, the song list going to its top
+        and starting its music again at each. Now: those two are never unpacked, the songs in the library count as made (disc_songs_have), a whole image is remembered (disc/songs_whole.txt), a finished song
+        leaves the list where it was; and one of the disc's songs in two folders shows once (twins_out).
+      - every other known issue, and what's found on the way: here, ticked as they go.
+- [ ] Z. ONE OF THE LAST THINGS (2026-12-25, ~01:45): "check every setting, see if they're supposed to be there, see if anything's missing. Add a translations, like add the Portuguese and shit, and also
+      add a first boot configuration shit. But like, do this like for last, like one of the last things you do." So after X and V, before T (the card gets it all).
+- [ ] V. The optimizing (after every other item is done AND released, and X): nothing visible may change. Slow storage first (a Vita's SD card, SD2Vita): the start, the menus, the song list's covers, a song's
       loading; then the frame itself on every device. Measure before and after, on the emulated Vita with a slowed disk and on the PC with one made slow.
 - [ ] T. "after all and the fixes for everybroken stuff i said put it all on the sd" (~21:55): when N, O, P, Q, R, S and M are released: the Vita's card, if it's in the PC (the kit's card.sh BUILD).
 - [x] U. "oh and phone mode too needs work" (~22:05): the game on a phone: upright (its pad under the picture) and on its side (buttons over it), menus, the HUD there, speed. Look at pictures of each with

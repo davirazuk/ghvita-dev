@@ -1062,6 +1062,25 @@ static void done_path(char * p, size_t n)
     snprintf(p, n, "%sdisc/songs.txt", plat_data_dir());
 }
 
+// those in the library when it began (the list of what's made can be lost; the songs are there)
+enum { HAVE_MOST = 1024 };
+static char have_[HAVE_MOST][48];
+static int have_n_;
+
+void disc_songs_have(const char * name)
+{
+    if (!songs_running && have_n_ < HAVE_MOST && name && *name)
+        snprintf(have_[have_n_++], sizeof(have_[0]), "%s", name);
+}
+
+static bool song_there(const char * low)
+{
+    for (int i = 0; i < have_n_; i++)
+        if (!strcmp(have_[i], low))
+            return true;
+    return false;
+}
+
 static bool song_done(const char * low)
 {
     char p[600], line[200];
@@ -1078,6 +1097,33 @@ static bool song_done(const char * low)
     if (f)
         fclose(f);
     return done;
+}
+
+// every one of an image's songs made: which image (its size and its date), so nothing of it has to be read again at the next start
+static void whole_path(char * p, size_t n)
+{
+    snprintf(p, n, "%sdisc/songs_whole.txt", plat_data_dir());
+}
+
+static bool whole_is(const char * iso, bool set)
+{
+    char p[600];
+    struct stat st;
+    long long size = 0, when = 0;
+    int ver = 0;
+    whole_path(p, sizeof(p));
+    if (stat(iso, &st) != 0)
+        return false;
+    FILE * f = fopen(p, set ? "w" : "r");
+    if (!f)
+        return false;
+    bool ok = true;
+    if (set)
+        fprintf(f, "%lld %lld %d\n", (long long)st.st_size, (long long)st.st_mtime, DISC_SONGS_VER);
+    else
+        ok = fscanf(f, "%lld %lld %d", &size, &when, &ver) == 3 && size == (long long)st.st_size && when == (long long)st.st_mtime && ver == DISC_SONGS_VER;
+    fclose(f);
+    return ok;
 }
 
 static void song_mark(const char * low)
@@ -1179,7 +1225,12 @@ static int songs_worker(void * arg)
         for (; nm[j] && j < 63; j++)
             low[j] = (char)tolower((unsigned char)nm[j]);
         low[j] = 0;
-        left += !song_done(low);
+        if (song_done(low))
+            continue;
+        if (song_there(low))
+            song_mark(low);                         // (it's in the library: made, whatever the list says)
+        else
+            left += strncmp(low, "tut_", 4) && !strstr(low, "debug") && !strstr(low, "test");
     }
     songs_all_n = left;
     songs_done_n = 0;
@@ -1272,6 +1323,8 @@ static int songs_worker(void * arg)
                 for (; name[j] && j < sizeof(low) - 1; j++)
                     low[j] = (char)tolower((unsigned char)name[j]);
                 low[j] = 0;
+                if (song_there(low) && !song_done(low))
+                    song_mark(low);
                 if (!strncmp(low, "tut_", 4) || strstr(low, "debug") || strstr(low, "test") || song_done(low))
                     continue;
                 if (!disc_dlc_audio(&d, name))
@@ -1302,7 +1355,9 @@ static int songs_worker(void * arg)
             closedir(dp);
         }
     }
-    plat_log("disc songs: %d made", made);
+    plat_log("disc songs: %d made, %d were here", made, have_n_);
+    if (!songs_stop)
+        whole_is(songs_iso, true);
     free(all.s);
     qbank_free();
     disc_close(&d);
@@ -1313,7 +1368,7 @@ static int songs_worker(void * arg)
 
 void disc_songs_start(const char * iso)
 {
-    if (songs_running)
+    if (songs_running || whole_is(iso, false))
         return;
     snprintf(songs_iso, sizeof(songs_iso), "%s", iso);
     songs_stop = false;

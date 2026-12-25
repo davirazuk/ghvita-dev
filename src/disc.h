@@ -32,6 +32,7 @@ int disc_cameras(const char * zone, DiscCam * out, int max);    // 0: none (the 
 
 // World Tour's own songs (charts, and audio from the image's XMA) into songs/, a song at a time on a background
 // thread; each finished one comes out of disc_songs_take for the song list
+void disc_songs_have(const char * name);         // one that's in the library already ("aggro", its source without ghwt:): told of each before disc_songs_start, they aren't made again
 void disc_songs_start(const char * iso);
 void disc_songs_stop(void);             // (back when the worker has stopped)
 bool disc_songs_take(char * folder, int size);
@@ -96,7 +97,10 @@ typedef struct {
     double beat[3], was[3];
     float in[3], to, rest;
     bool hidden;                // out of the picture
+    int now;                    // the picture's just cut (1), or they're out of it (2): what's to change changes at once
+    double next;                // and in how many seconds it cuts next
 } DiscShowAt;
+bool disc_perf_when(const DiscDrum * dd, int i, double * at, double * len);     // a moment of theirs: when, and how long (seconds)
 DiscShow * disc_show_calm(const char * rocker, int role, float bpm, uint32_t not_this);
 // a pose of a performance, at a beat of it, for how alike two are: where the head, the elbows, the hands, the feet and the instrument or the stand are
 // from under the hips (metres). disc_show_apart: how far each is, on average, from the other's
@@ -105,7 +109,8 @@ void disc_show_shape(DiscShow * w, double beat, float * shape);
 float disc_show_apart(const float * a, const float * b);
 // what they're doing at t, whole: their performances (none: NULL), a moment of theirs (dd) over it. How much of the pose is theirs (as disc_perf_pose: 1
 // with a performance)
-float disc_show_pose(DiscShow * const show[3], const DiscShowAt * at, DiscDrum * dd, double t, float * mats);
+// (anew: in, their performances were changed at a cut; out, that or a moment was: nothing of the last pose is to be seen in this one)
+float disc_show_pose(DiscShow * const show[3], const DiscShowAt * at, DiscDrum * dd, double t, float * mats, bool * anew);
 // World Tour's jumps for Star Power and the choruses: which 0 the three's together, 1 and 2 each one's own (NULL: none).
 // disc_leap_go starts it at a time (disc_perf_pose then poses it)
 DiscDrum * disc_leap_open(const char * rocker, int role, int which);

@@ -87,6 +87,8 @@ typedef struct {
     float zap[3], zapc[3];      // a flash close by them, lightning: where it comes from as the camera sees it, and its colour times how strong it is (0: none)
     bool far;                   // small on the screen: the far body will do
     float mouth;                // the mouth this open, 0..1 (the singer singing)
+    uint8_t fresh;              // the picture has just cut, and they're doing something else: posed at once, nothing of it eased out of what they did before (2: they're not in
+                                // the picture, so it needn't be this very frame)
     bool mic_own;               // the singer's whole performance: the hands, the mic and its stand as the capture has them, none of it moved
     float mic_up;               // the singer's mic brought to the mouth this much, 0..1 (singing)
     float nod;                  // the head nodded this far down (radians: the music's beat)
@@ -161,6 +163,8 @@ bool band3d_shade_limbs(const Band3D * m, const Band3DDraw * d, const float way[
 void band3d_shadow(const Band3D * m, const Band3DDraw * d, uint32_t col, float rad, float deep);
 // a second look at the band in the same frame (the jumbotron's): the pose and its light as the main view asked for them,
 // no new one asked (one asked for the screen's camera lit the stage's view from the wrong side)
+double band3d_clock(const Band3D * m);  // the time as a member's poses have it (Band3DDraw's stamp, for what's asked of them before they're drawn)
+void band3d_dry(bool on);               // on: band3d_draw poses whoever's to start over (fresh) and draws nothing
 void band3d_reuse(bool on);
 // how many poses of theirs have been drawn, and where the next one is: 0 not asked for, 1 asked, 2 made, 3 being made (-1: no worker's)
 int band3d_pose_state(const Band3D * m, unsigned * poses);

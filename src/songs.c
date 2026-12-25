@@ -653,6 +653,32 @@ void songs_drop_starters(void)
         plat_log("starter: %d made-up songs taken out (World Tour's are in)", gone);
 }
 
+// One of the disc's songs in two folders (a card's recovered FILE0000.CHK, "MC5'S" from before the names were right, and the one made since): once in the list. The one that's been played or is a
+// favourite stays, else the newer. Nothing's deleted
+static void twins_out(void)
+{
+    for (int i = 0; i < count; i++) {
+        if (strncmp(songs[i].source, "ghwt:", 5))
+            continue;
+        for (int j = i + 1; j < count; j++) {
+            if (strcmp(songs[i].source, songs[j].source))
+                continue;
+            const bool a = songs[i].plays || songs[i].fav, b = songs[j].plays || songs[j].fav;
+            if (a && b)
+                continue;
+            const int out = a ? j : b ? i : songs[i].added >= songs[j].added ? j : i;
+            plat_log("songs: %s is %s again: left out", base_name(songs[out].folder), songs[out == i ? j : i].name);
+            memmove(&songs[out], &songs[out + 1], (size_t)(count - out - 1) * sizeof(Song));
+            count--;
+            if (out == i) {
+                i--;
+                break;
+            }
+            j--;
+        }
+    }
+}
+
 int songs_scan(void (*progress)(int found, const char * converting))
 {
     scan_progress = progress;
@@ -674,6 +700,7 @@ int songs_scan(void (*progress)(int found, const char * converting))
         lib_save();
     load_scores();
     load_favs();
+    twins_out();
     songs_sort(cfg.sort);
     plat_log("songs: %d", count);
     return count;

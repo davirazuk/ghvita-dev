@@ -294,6 +294,9 @@ struct Band3D {
     float gz[2], ez[2];         // where the head and the eyes have got to on their way to what they look at (radians round, and up)
     double gz_t;
     double asked_t;             // when the stage's own view last asked for them (the big screen's goes by it)
+    double skip;                // their own time's ahead of the clock by this: a second more at each cut they change what they're doing in, so everything eased since the last pose
+                                // starts over by itself, as after any gap
+    bool anew;                  // that's asked for, and no pose since
     int palm, nfing;
     int32_t * fing;
     float * fing_pose;          // 16 x nfing x 12
@@ -6198,6 +6201,7 @@ static void shoulder_twist(Band3D * m, float (*M)[12], double stamp)
     }
 }
 
+static bool foot_prop(const Band3D * m, int b);
 #ifndef __vita__
 // tests (GHV_POSEDUMP=file): every pose as it's drawn, for the kit's own eyes (arms.py: which arm's inside which body). A record:
 // the model's name (32 bytes), its time (double), bones, what it is (1 a move of its own, 2 the kit's hands), the matrices
@@ -6227,6 +6231,9 @@ static void pose_dump(const Band3D * m, const Band3DDraw * d, float (*M)[12])
     snprintf(r.name, sizeof(r.name), "%s", m->name);
     r.t = d->stamp, r.n = m->nbones, r.what = (d->live != NULL && d->fb == BAND3D_LIVE) | (d->sticks > 0) << 1;
     memcpy(r.M, M, sizeof(float) * 12 * (size_t)m->nbones);
+    for (int b = 0; b < m->nbones && d->footlock; b++)          // (where they're put for their feet's sake is on top of the pose: what's seen is both)
+        if (!foot_prop(m, b))
+            r.M[b][3] += m->fl_off[0], r.M[b][7] += m->fl_dy, r.M[b][11] += m->fl_off[2];
     fwrite(&r, 48 + sizeof(float) * 12 * (size_t)m->nbones, 1, f);      // (one write a record: three threads pose)
 }
 #endif
@@ -7562,6 +7569,8 @@ static void drum_kick(Band3D * m, const Band3DDraw * d, float (*M)[12])
 static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch * sc)
 {
     m->pose_t = d->stamp;
+    if (d->fresh)                       // (at a cut: where their feet had them is of what they did before)
+        m->fl_off[0] = m->fl_off[1] = m->fl_off[2] = m->fl_dy = 0, m->fl_have[0] = m->fl_have[1] = false, m->fl_lo = 1e9f, m->fl_up = 0;
     float (*M)[12] = sc->M, (*LS)[12] = sc->LS;
     uint8_t * layered = sc->layered;
     const float * A = frame_mats(m, d, d->alt_a, d->fa), * B = frame_mats(m, d, d->alt_b, d->fb);
@@ -10070,6 +10079,17 @@ void band3d_reuse(bool on)
     reuse_pose = on;
 }
 
+static bool dry_run;
+void band3d_dry(bool on)
+{
+    dry_run = on;
+}
+
+double band3d_clock(const Band3D * m)
+{
+    return plat_now_us() / 1e6 + (m ? m->skip : 0);
+}
+
 // a device behind its frame rate: hair's edges cut, not blended (10-odd draws of 200; a member fading in or out keeps them,
 // being drawn by them alone)
 static bool no_soft;
@@ -10173,7 +10193,7 @@ static bool off_screen(const float mv[16], const float lo[3], const float hi[3])
 
 void band3d_draw(Band3D * m, const Band3DDraw * d)
 {
-    if (!m)
+    if (!m || (dry_run && !d->fresh))
         return;
     if (!m->pose[0]) {
         int cap = m->lod[0].total_v > m->lod[1].total_v ? m->lod[0].total_v : m->lod[1].total_v;
@@ -10207,7 +10227,12 @@ void band3d_draw(Band3D * m, const Band3DDraw * d)
             m->st_at = jobs[m->job].to - 1;     // (it's there already)
         __atomic_store_n(&jobs[m->job].state, 0, __ATOMIC_RELEASE);
     }
-    ((Band3DDraw *)d)->stamp = plat_now_us() / 1e6;
+    const bool anew = d->fresh && m->posed && !reuse_pose;
+    m->skip += anew, m->anew |= anew;
+#ifndef __vita__
+    m->fz_t += anew, m->fz_said += anew;
+#endif
+    ((Band3DDraw *)d)->stamp = plat_now_us() / 1e6 + m->skip, ((Band3DDraw *)d)->fresh = m->anew ? d->fresh ? d->fresh : 2 : 0;
 #ifdef __EMSCRIPTEN__
     // the browser has no worker threads: posed here. In turns where frames run long (pose_stride), one out of the picture every fourth frame, and in the big
     // screen's own view of them as they are already (all four, every frame, twice with a big screen, was most of what a frame cost there)
@@ -10216,8 +10241,9 @@ void band3d_draw(Band3D * m, const Band3DDraw * d)
         if (!m->posed)
             m->turn = nth++;
         const unsigned every = (unsigned)pose_stride * (m->outside && band3d_cull ? 4 : 1);
-        if (!m->posed || (!reuse_pose && ++m->turn % every == 0)) {
+        if (!m->posed || (anew && d->fresh == 1) || (!reuse_pose && ++m->turn % every == 0)) {
             pose_model(m, d, m->front, &scratch_main);
+            m->anew = false;
             m->posed = true;
             m->st_dirty = true;
         }
@@ -10225,6 +10251,7 @@ void band3d_draw(Band3D * m, const Band3DDraw * d)
 #elif defined(GHV_POSE_MAIN)
     // (a PC test build: here, each frame)
     pose_model(m, d, m->front, &scratch_main);
+    m->anew = false;
     m->posed = true;
     m->st_dirty = true;
 #endif
@@ -10234,6 +10261,18 @@ void band3d_draw(Band3D * m, const Band3DDraw * d)
         m->st_dirty = true;
     }
 #if !defined(__EMSCRIPTEN__) && !defined(GHV_POSE_MAIN)
+    if (anew && d->fresh == 1) {
+        // (what the worker's on is of before the cut: left. This one here, now: a frame late, the new shot's first picture had them in the old one's pose)
+        if (m->job >= 0) {
+            while (__atomic_load_n(&jobs[m->job].state, __ATOMIC_ACQUIRE) == 1)
+                plat_sleep_us(40);
+            __atomic_store_n(&jobs[m->job].state, 0, __ATOMIC_RELEASE);
+        }
+        pose_model(m, d, m->front ^ 1, &scratch_main);
+        m->front ^= 1, m->fz_n++;
+        m->st_dirty = true, m->anew = false;
+        ((Band3DDraw *)d)->fresh = 0;
+    }
     if (m->job < 0)
         for (int i = 0; i < JOBS; i++)
             if (!jobs[i].m) {
@@ -10248,6 +10287,7 @@ void band3d_draw(Band3D * m, const Band3DDraw * d)
     m->turn += !reuse_pose;
     if (m->job < 0 && !reuse_pose && m->turn % (unsigned)pose_stride == 0) {
         pose_model(m, d, m->front ^ 1, &scratch_main);      // (no slot at all: here, now, rather than never)
+        m->anew = false;
         m->front ^= 1, m->fz_n++;
         m->st_dirty = true;
     }
@@ -10272,6 +10312,7 @@ void band3d_draw(Band3D * m, const Band3DDraw * d)
 #endif
     if (!reuse_pose && my_turn && m->job >= 0 && __atomic_load_n(&jobs[m->job].state, __ATOMIC_ACQUIRE) == 0) {
         jobs[m->job].d = *d;
+        m->anew = false;
         // (the next of its five buffers, not drawn from for four frames)
         const int next = (m->st_at + 1) % 5;
         jobs[m->job].to = m->st_cap > 0 && !m->st_dirty && m->st_px[next] && m->lod[0].total_v <= m->st_cap && m->lod[1].total_v <= m->st_cap ? next + 1 : 0;
@@ -10279,6 +10320,8 @@ void band3d_draw(Band3D * m, const Band3DDraw * d)
     }
 #endif
     reuse_pose = reuse_was;
+    if (dry_run)
+        return;
     // the pose as the worker last left it, through this frame's camera
     float mv[16], CW[3][3];
     camera(d, true, mv, CW);

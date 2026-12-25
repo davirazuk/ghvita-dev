@@ -5116,37 +5116,46 @@ static void repair_check(void)
 }
 
 static int setlist_n;           // (the setlist, below: songs by number)
+static void view_build(void);
 
 // World Tour's songs as the background import finishes them (the made-up starter songs go once they come)
 static void take_disc_songs(void)
 {
     if (screen == S_PLAY || screen == S_PAUSE || screen == S_RESUME || screen == S_RESULTS)
         return;
-    char folder[400], name[120] = "";
+    char folder[400], name[120] = "", keep[400] = "";
     int added = 0;
+    const int sel_was = sel, pos_was = pos;
     while (disc_songs_take(folder, sizeof(folder))) {
+        if (!added)
+            snprintf(keep, sizeof(keep), "%s", songs_get(sel) ? songs_get(sel)->folder : "");
         int i = songs_add(folder);
         if (i >= 0) {
             added++;
             snprintf(name, sizeof(name), "%s", songs_get(i)->name);
         }
+        for (int t = 0; t < THUMBS && i >= 0; t++)
+            if (!strcmp(thumbs[t].folder, folder)) {
+                tex_free(thumbs[t].tex);
+                memset(&thumbs[t], 0, sizeof(thumbs[t]));
+            }
     }
     if (!added)
         return;
-    Song * cur = songs_get(sel);
-    char keep[400];
-    snprintf(keep, sizeof(keep), "%s", cur ? cur->folder : "");
     songs_drop_starters();
+    // (the list goes on as it was: the song that was chosen, its cover and its music, the rows where they were. It went to its top and began again at every one of 87)
     int k = songs_find(keep);
     sel = k >= 0 ? k : 0;
-    pos = top = 0;
-    art_for = preview_for = -1;
-    view_stale = true;
-    setlist_n = 0;
-    for (int t = 0; t < THUMBS; t++) {
-        tex_free(thumbs[t].tex);
-        memset(&thumbs[t], 0, sizeof(thumbs[t]));
+    if (k >= 0) {
+        art_for = art_for == sel_was ? sel : -1;
+        preview_for = preview_for == sel_was ? sel : preview_for >= 0 ? sel : -1;
+    } else {
+        stop_preview();
+        art_for = -1;
     }
+    view_build();
+    top = pos - (pos_was - top) > 0 ? pos - (pos_was - top) : 0;
+    setlist_n = 0;
     char t[160];
     if (added == 1)
         snprintf(t, sizeof(t), "Added %s from World Tour", name);
@@ -5711,6 +5720,14 @@ static void disc_progress(float done, const char * what)
 
 // the image's venues and band in (true: all of them). The image stays: an update with a better importer makes them
 // again from it
+static void disc_songs_go(const char * iso)
+{
+    for (int i = 0; i < songs_count(); i++)
+        if (!strncmp(songs_get(i)->source, "ghwt:", 5))
+            disc_songs_have(songs_get(i)->source + 5);
+    disc_songs_start(iso);
+}
+
 static bool disc_run(const char * iso)
 {
     // one import at a time in a data folder: two game windows importing at once each deleted the other's venues
@@ -5732,7 +5749,7 @@ static bool disc_run(const char * iso)
     plat_busy(false);
     remove(lock);
     res_band_list();            // World Tour's rockers, if they came in
-    disc_songs_start(iso);      // and its songs, in the background
+    disc_songs_go(iso);         // and its songs, in the background
     return all;
 }
 
@@ -14324,7 +14341,7 @@ int main(void)
             if (!disc_import_current())
                 disc_run(iso);
             else
-                disc_songs_start(iso);  // the disc's songs not made yet (or made by an older build)
+                disc_songs_go(iso);     // the disc's songs not made yet (or made by an older build)
         }
     }
     if (disc_songs_any())

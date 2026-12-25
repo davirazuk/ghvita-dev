@@ -4098,6 +4098,9 @@ struct DiscDrum {
     float quick[PERF_CUES];                     // one that's to be there at once: how long in (0: the others' time)
     bool at_stand[PERF_CUES];                   // a singer's: brought to the stand of their performance (disc_perf_stand)
     bool together[PERF_CUES];                   // DiscPlan's
+    uint8_t in[PERF_CUES], out[PERF_CUES];      // how each has begun (0 as it comes, 1 it's waiting for the picture to cut, 2 at a cut: there at once, 3 mixed in from in_at); 1: over, at a cut
+    bool keep[PERF_CUES];                       // and it stays whole till the cut that ends it
+    double in_at[PERF_CUES];
     bool stands;                                // and that's been done: one that isn't leaves the stand where it is
 };
 
@@ -4497,7 +4500,16 @@ DiscDrum * disc_leap_open(const char * rocker, int role, int which)
 void disc_leap_go(DiscDrum * dd, double t)
 {
     if (dd)
-        dd->at[0] = t;
+        dd->at[0] = t, dd->in[0] = dd->out[0] = 0, dd->keep[0] = false;
+}
+
+// when a member's moment is on (a World Tour song's own script has its places in it). False: there's no such one
+bool disc_perf_when(const DiscDrum * dd, int i, double * at, double * len)
+{
+    if (!dd || i < 0 || i >= dd->n || dd->len[i] < 0)
+        return false;
+    *at = dd->at[i], *len = dd->len[i];
+    return true;
 }
 
 DiscDrum * disc_drum_open(const char * rocker, const char * song)
@@ -4577,6 +4589,42 @@ int disc_drum_bones(const DiscDrum * dd)
 }
 
 // how much of a cue shows at t (0: it isn't going), and where in its clip it is (frames)
+// The picture's just cut (now: 1), or they're out of it (2): a moment that's due is there at once and one that's nearly over is over, nobody saw how. One that's due with a cut about to come (next:
+// in so many seconds) waits for it, and one that's nearly over holds till it does. True: something began or ended so
+static bool perf_cuts(DiscDrum * dd, double t, int now, double next)
+{
+    bool any = false;
+    for (int i = 0; i < dd->n; i++) {
+        if (dd->len[i] < 0)
+            continue;
+        if (t < dd->at[i]) {
+            dd->in[i] = dd->out[i] = 0, dd->keep[i] = false;
+            continue;
+        }
+        const double into = t - dd->at[i], left = dd->len[i] - into;
+        if (left <= 0 || dd->out[i])
+            continue;
+        if (dd->quick[i] > 0) {
+            dd->in[i] = dd->in[i] ? dd->in[i] : 3;          // (one that answers something: a leap, a last chord. Not waited with)
+            dd->in_at[i] = dd->at[i];
+        } else if (dd->in[i] < 2) {
+            if (now && into < fmin(1.4, dd->len[i] / 3))
+                dd->in[i] = 2, any = true;
+            else if (into + next < fmin(0.8, dd->len[i] / 4))
+                dd->in[i] = 1;
+            else
+                dd->in[i] = 3, dd->in_at[i] = into < 0.1 ? dd->at[i] : t;
+        }
+        if (dd->in[i] >= 2) {
+            const double soon = fmin(1.25, dd->len[i] / 3);
+            if (now && left < (now == 1 ? soon : 0.12))
+                dd->out[i] = 1, any = true;
+            dd->keep[i] = !now && left < 2 && next < left - 0.04;
+        }
+    }
+    return any;
+}
+
 static float perf_weight(const DiscDrum * dd, int i, double t, float * frame)
 {
     double into = t - dd->at[i];
@@ -4602,7 +4650,7 @@ static float perf_weight(const DiscDrum * dd, int i, double t, float * frame)
         // transition between animations, they just are doing their loop then suddenly do a cool animation and go
         // back"). Never more than a third of the moment each side, so a short one still plays.
         double left = dd->len[i] - into;
-        if (left <= 0)
+        if (left <= 0 || dd->out[i] || dd->in[i] == 1)
             return 0;
         float fade = (float)fmin(0.75, dd->len[i] / 3.0);     // (0.5 s still showed as a lurch: measured)
         fade = fade < 0.12f ? 0.12f : fade;
@@ -4612,7 +4660,8 @@ static float perf_weight(const DiscDrum * dd, int i, double t, float * frame)
             fade = dd->fade_in, fade_out = dd->fade_out;
         if (dd->quick[i] > 0)
             fade = dd->quick[i];
-        w = (float)fmin(1.0, fmin(into / fade, left / fade_out));
+        w = (float)fmin(1.0, fmin(dd->in[i] == 2 ? 1 : (dd->in[i] == 3 ? t - dd->in_at[i] : into) / fade, dd->keep[i] ? 1 : left / fade_out));
+        w = w < 0 ? 0 : w;
         w = w * w * (3 - 2 * w);              // eased, not a straight ramp
         if (w <= 0.001f)
             return 0;
@@ -5376,7 +5425,7 @@ static void show_from(DiscShow * w, const DiscShowAt * at, int k, BPose * p, con
     }
 }
 
-float disc_show_pose(DiscShow * const show[3], const DiscShowAt * at, DiscDrum * dd, double t, float * mats)
+float disc_show_pose(DiscShow * const show[3], const DiscShowAt * at, DiscDrum * dd, double t, float * mats, bool * anew)
 {
     static BPose p, q;
     const BSke * s = NULL;
@@ -5393,7 +5442,14 @@ float disc_show_pose(DiscShow * const show[3], const DiscShowAt * at, DiscDrum *
 #else
     off = 0;
 #endif
-    const bool cut = off || !shown || c->t == 0 || dt < 0 || dt > 0.25;
+    bool over = anew && *anew;
+    if (dd && shown && at)
+        over = perf_cuts(dd, t, at->now, at->next) || over;
+    // (and at a cut a member kept far from their own place by all that goes back to it)
+    over = over || (shown && at && at->now == 1 && hypotf(c->off[0], c->off[1]) > 0.15f);
+    if (anew)
+        *anew = over;
+    const bool cut = off || !shown || c->t == 0 || dt < 0 || dt > 0.25 || over;
     if (dd && dd->n && t >= dd->at[0]) {
         // (the latest started that's still going, and the one under it)
         int i = dd->n - 1;
@@ -5502,7 +5558,7 @@ float disc_show_pose(DiscShow * const show[3], const DiscShowAt * at, DiscDrum *
 
 float disc_perf_pose(DiscDrum * dd, double t, float * mats)
 {
-    return disc_show_pose(NULL, NULL, dd, t, mats);
+    return disc_show_pose(NULL, NULL, dd, t, mats, NULL);
 }
 
 bool disc_drum_pose(DiscDrum * dd, double t, float * mats)
