@@ -95,7 +95,12 @@ Sprite sprite_whole(Tex * t);
 
 // a second camera's view drawn into a texture (before the frame: gfx_begin's frame is drawn over the PC's corner)
 Tex * gfx_target_new(int w, int h);     // w, h powers of two
-bool gfx_target_any_size(void);         // one can be larger than the window (not when it's drawn in the screen's corner)
+bool gfx_target_any_size(void);
+Tex * gfx_target_new_clear(int w, int h);      // one that keeps what's clear clear (NULL: not on this device)
+bool gfx_target_read(Tex * t, uint8_t * rgba);
+void gfx_target_wide(float ox);         // in it: this much more at each side than the 960 (0 before it ends)
+void gfx_target_across(float x0, float x1);    // in it: cleared to nothing, and this stretch of the 960 across it
+void gfx_shape(bool on, uint32_t c);    // what's drawn next in this one colour (its corners' too), cut out as its picture is         // one can be larger than the window (not when it's drawn in the screen's corner)
 bool gfx_target_begin(Tex * t);         // then gfx_2d, the 3D, ... as for the screen
 void gfx_target_end(Tex * t);
 void gfx_target_done(Tex * t);           // it won't be drawn into again (a picture made once)

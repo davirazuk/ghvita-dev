@@ -18,6 +18,7 @@
 #include "disc.h"
 #include "ownshots.h"
 #include "stagefx.h"
+#include "cards.h"
 #include "wtcam.h"
 #include "lightshow.h"
 #include "wtcrowd.h"
@@ -1004,7 +1005,8 @@ static void pick_band(const Song * song, uint32_t h, bool unseen)
         }
         // the game's first look: the drawn band, cut out of card, on a picture of the stage. (With World Tour's rockers there its option stood them up instead, in
         // 3D. "bring back the og picture mode" - the user)
-        if (cfg.band_pictures) {
+        // (made over 2026-12-24: whoever's in the band, on a card of their own - src/cards.c. The drawn ones where a device can't)
+        if (cfg.band_pictures && !cards_can()) {
             int can[24], nc = 0;
             for (int i = 0; i < res.drawn_count; i++) {
                 char path[400];
@@ -1030,7 +1032,7 @@ static void pick_band(const Song * song, uint32_t h, bool unseen)
         // (World Tour's own rockers from the disc: in 3D, in the colours the player chose for them on ROCKERS - their
         // own when nothing's chosen; they were always World Tour's own, so ROCKERS' colours never reached a song)
         bool wt = res.band_disc[pick] && !own;
-        G.band3d[r] = cfg.band_pictures && !wt ? NULL : res_band3d(r, own ? "custom" : res.band_names[pick], band_look(r));
+        G.band3d[r] = cfg.band_pictures && !wt && !cards_can() ? NULL : res_band3d(r, own ? "custom" : res.band_names[pick], band_look(r));
         {
             leaps_close(r);
             disc_drum_close(G.perf[r]);
@@ -1103,6 +1105,21 @@ static Tex * pic_tex[VENUE_SHOTS], * pic_glow[VENUE_SHOTS];
 static float pic_marks[VENUE_SHOTS][4][3];
 static char pic_zone[48];
 static int pic_n;
+// and, for the band on cards, one of each of them close: the lens in front of them, them tall beside the highway, the rest of the stage and the band behind
+enum { CLOSE = 10 };                    // (G.shot from here on: whose)
+static Tex * pic_close[4], * pic_close_glow[4];
+static float pic_close_marks[4][4][3];
+static unsigned pic_closes;             // (whose there is, a bit each)
+static float pic_ox;                    // (how much further than the picture they go at each side: a phone's wide screen, all of it)
+
+static void pics_free(void)
+{
+    for (int i = 0; i < VENUE_SHOTS; i++)
+        tex_free(pic_tex[i]), tex_free(pic_glow[i]), pic_tex[i] = pic_glow[i] = NULL;
+    for (int r = 0; r < 4; r++)
+        tex_free(pic_close[r]), tex_free(pic_close_glow[r]), pic_close[r] = pic_close_glow[r] = NULL;
+    pic_n = 0, pic_closes = 0, pic_zone[0] = 0;
+}
 
 static Band3DDraw disc_cam_draw(const DiscCam * c)
 {
@@ -1118,11 +1135,102 @@ static Band3DDraw disc_cam_draw(const DiscCam * c)
     return cam;
 }
 
+// a camera's picture of the venue, and one of what lights itself in it
+static bool pic_take(Venue3D * v, const Band3DDraw * cam, Tex ** pic, Tex ** glow)
+{
+    for (int k = 0; k < 2; k++) {
+        Tex ** t = k ? glow : pic;
+        if (!*t && (*t = gfx_target_new(PIC_W >> k, PIC_W >> (k + 1))))
+            (*t)->flip_v = true;
+        if (!*t || !gfx_target_begin(*t))
+            return false;
+        gfx_2d();
+        if (pic_ox > 0)
+            gfx_target_wide(pic_ox);
+        gfx_rect(-pic_ox, 0, SCREEN_W + 2 * pic_ox, SCREEN_H, RGBA(0, 0, 0, 255));
+        if (!k)
+            gfx_rect_grad(-pic_ox, 0, SCREEN_W + 2 * pic_ox, SCREEN_H, RGBA(14, 12, 26, 255), RGBA(4, 3, 8, 255));
+        static const float amb[3] = {0.30f, 0.27f, 0.34f}, lit[3] = {1.28f, 1.22f, 1.32f};      // (as bright as it goes: the show's lights only ever take from it)
+        venue3d_ambient(amb);
+        band3d_begin(true);
+        venue3d_time(0);
+        venue3d_bloom(k == 1);
+        venue3d_draw(v, cam, lit);
+        venue3d_bloom(false);
+        band3d_end();
+        gfx_2d();
+        gfx_target_wide(0);
+        gfx_target_end(*t);
+        gfx_target_done(*t);
+    }
+    return true;
+}
+
+static void pics_close(Venue3D * v, const float * const mkp[4], const float front[3])
+{
+    static const float across[4] = {756, 214, 752, 208}, metre[4] = {120, 164, 160, 160}, foot[4] = {430, 474, 474, 474};
+    static const float turns[7] = {0.22f, -0.22f, 0.5f, -0.5f, 0, 0.8f, -0.8f};
+    const float fov = 52, F = SCREEN_W * 0.5f / tanf(fov * 0.5f * 3.14159265f / 180);
+    pic_closes = 0;
+    for (int r = 0; r < 4; r++) {
+        const float d = F / metre[r], up = 1.45f;
+        for (int k = 0; k < 7; k++) {
+            // (from the side they're not on in the picture first: their guitar's toward the lens then)
+            const float a = across[r] > 480 ? -turns[k] : turns[k], cs = cosf(a), sn = sinf(a);
+            const float dir[3] = {front[0] * cs - front[2] * sn, 0, front[0] * sn + front[2] * cs};
+            DiscCam c = {.hfov = fov};
+            for (int i = 0; i < 3; i++)
+                c.eye[i] = mkp[r][i] + dir[i] * d + (i == 1 ? up : 0);
+            bool clear = venue3d_floor(v, c.eye[0], c.eye[2], c.eye[1] + 0.6f, c.eye[1] - 6) < c.eye[1] - 0.35f;
+            static const float parts[3] = {0.35f, 1.2f, 1.8f};
+            for (int i = 0; i < 3 && clear; i++) {
+                const float to[3] = {mkp[r][0], mkp[r][1] + parts[i], mkp[r][2]};
+                clear = !venue3d_blocked(v, c.eye, to);
+            }
+            if (!clear)
+                continue;
+            // turned so they stand where they should across the picture, and tipped so their feet are
+            const float yaw = atanf((across[r] - SCREEN_W * 0.5f) / F), pitch = atanf(up / d) - atanf((foot[r] - SCREEN_H * 0.5f) / F);
+            const float m[2] = {-dir[0], -dir[2]}, rt[2] = {-m[1], m[0]};
+            const float f[2] = {m[0] * cosf(yaw) - rt[0] * sinf(yaw), m[1] * cosf(yaw) - rt[1] * sinf(yaw)};
+            c.fwd[0] = f[0] * cosf(pitch), c.fwd[1] = -sinf(pitch), c.fwd[2] = f[1] * cosf(pitch);
+            const Band3DDraw cam = disc_cam_draw(&c);
+            if (!pic_take(v, &cam, &pic_close[r], &pic_close_glow[r]))
+                return;
+            for (int q = 0; q < 4; q++) {
+                float * o = pic_close_marks[r][q];
+                if (!band3d_screen(&cam, mkp[q], &o[0], &o[1], &o[2]))
+                    o[2] = 0;           // (behind the lens)
+                // (or right in front of whoever it's of)
+                else if (q != r && o[2] > pic_close_marks[r][r][2] * 1.2f && fabsf(o[0] - across[r]) < 420)
+                    o[2] = 0;
+            }
+            for (int q = 0; q < r; q++)         // (theirs was only worked out after the ones before)
+                if (pic_close_marks[r][q][2] > pic_close_marks[r][r][2] * 1.2f && fabsf(pic_close_marks[r][q][0] - across[r]) < 420)
+                    pic_close_marks[r][q][2] = 0;
+            pic_closes |= 1u << r;
+            break;
+        }
+    }
+    plat_log("pictures: close ones of %d of them (%x)", __builtin_popcount(pic_closes), pic_closes);
+}
+
 static int venue_pictures(const char * zone)
 {
-    if (pic_n && !strcmp(pic_zone, zone))
+    float ox = 0;
+#ifndef __vita__
+    {
+        int x, y, w, h, fw, fh;
+        plat_view(&x, &y, &w, &h, &fw, &fh);
+        if (w > 0 && x >= 2 && fh < h + 4)
+            ox = (float)x * SCREEN_W / w;
+        ox = ox > 260 ? 0 : ox;
+    }
+#endif
+    if (pic_n && !strcmp(pic_zone, zone) && (pic_closes || !cards_can()) && fabsf(ox - pic_ox) < 1)
         return pic_n;
-    pic_n = 0;
+    pic_ox = ox;
+    pic_n = 0, pic_closes = 0;
     pic_zone[0] = 0;
     if (!disc_venue_dir())
         return 0;
@@ -1189,33 +1297,15 @@ static int venue_pictures(const char * zone)
 #endif
             if (!ok)
                 continue;
-            int n = pic_n;
-            for (int k = 0; k < 2; k++) {
-                Tex ** t = k ? &pic_glow[n] : &pic_tex[n];
-                if (!*t && (*t = gfx_target_new(PIC_W >> k, PIC_W >> (k + 1))))
-                    (*t)->flip_v = true;
-                if (!*t || !gfx_target_begin(*t)) {
-                    venue3d_free(v);
-                    return pic_n;
-                }
-                gfx_2d();
-                if (!k)
-                    gfx_rect_grad(0, 0, SCREEN_W, SCREEN_H, RGBA(14, 12, 26, 255), RGBA(4, 3, 8, 255));
-                static const float amb[3] = {0.30f, 0.27f, 0.34f}, lit[3] = {1.28f, 1.22f, 1.32f};      // (as bright as it goes: the show's lights only ever take from it)
-                venue3d_ambient(amb);
-                band3d_begin(true);
-                venue3d_time(0);
-                venue3d_bloom(k == 1);
-                venue3d_draw(v, &cam, lit);
-                venue3d_bloom(false);
-                band3d_end();
-                gfx_2d();
-                gfx_target_end(*t);
-                gfx_target_done(*t);
+            if (!pic_take(v, &cam, &pic_tex[pic_n], &pic_glow[pic_n])) {
+                venue3d_free(v);
+                return pic_n;
             }
-            memcpy(pic_marks[n], mk, sizeof(mk));
+            memcpy(pic_marks[pic_n], mk, sizeof(mk));
             pic_n++;
         }
+    if (marks && pic_n && cards_can())
+        pics_close(v, mkp, front);
     venue3d_free(v);
     if (pic_n)
         snprintf(pic_zone, sizeof(pic_zone), "%s", zone);
@@ -1434,6 +1524,8 @@ static void pick_venue(const Song * song)
             plat_log("loaded: %d venue shots %d ms", G.shots - 1, (int)((plat_now_us() - t0) / 1000));
         // the picture band on World Tour's venue: its own pictures of it, made now from the disc's model
         int np = cfg.band_pictures && !cfg.backdrop ? venue_pictures(zone) : 0;
+        if (!cfg.band_pictures && pic_zone[0])
+            pics_free();                // (the 3D stage again: eighty megabytes of them on a PC)
         if (np) {
             for (int k = 0; k < np; k++) {
                 G.shot_tex[k] = pic_tex[k];
@@ -1627,6 +1719,8 @@ static void member_spot(int r, float m[3])
     m[0] = G.marks[r][0];
     m[1] = G.marks[r][1];
     m[2] = G.marks[r][2];
+    if (G.shot >= CLOSE)
+        return;                         // (a close one: just where the lens has them)
     if (r == 1) {
         // the singer stands forward of the kit, clear of the far end of the board
         m[0] = fminf(G.marks[0][0] - G.marks[0][2] * 1.35f, 322);
@@ -3464,10 +3558,31 @@ static bool update_section(void)
 }
 
 // a layer of the stage as the camera sees it
+// (the stage is one of the pictures taken of the venue's model, and they go to the screen's own edges)
+static bool pic_wide(void)
+{
+    if (!cfg.band_pictures || G.venue3d || pic_ox <= 0 || !G.venue)
+        return false;
+    for (int i = 0; i < VENUE_SHOTS; i++)
+        if (G.venue == pic_tex[i])
+            return true;
+    for (int r = 0; r < 4; r++)
+        if (G.venue == pic_close[r])
+            return true;
+    return false;
+}
+
 static void stage_layer(Tex * t, uint32_t col)
 {
     const Sprite s = sprite_whole(t);
     float w = SCREEN_W * G.cam_z, h = SCREEN_H * G.cam_z;
+    if (pic_ox > 0 && pic_wide()) {
+        w = (SCREEN_W + 2 * pic_ox) * G.cam_z;
+        gfx_over_hold(true);            // (as wide as it was taken: not stretched to the screen)
+        gfx_sprite(&s, (SCREEN_W - w) / 2 + G.cam_x, (SCREEN_H - h) / 2 + G.cam_y, w, h, col);
+        gfx_over_hold(false);
+        return;
+    }
     gfx_sprite(&s, (SCREEN_W - w) / 2 + G.cam_x, (SCREEN_H - h) / 2 + G.cam_y, w, h, col);
 }
 
@@ -3620,7 +3735,8 @@ static void draw_rig(double beat, float pulse)
     const Sprite * truss = atlas_get(res.stage, "truss"), * lamp = atlas_get(res.stage, "lamp");
     const Sprite * beam = atlas_get(res.stage, "beam");
     float lamp_x[LAMPS], lamp_y[LAMPS];
-    for (int i = -1; i < 5; i++) {
+    const int aside = gfx_over_x() > 0 ? 1 + (int)(gfx_over_x() / 256) : 0;
+    for (int i = -1 - aside; i < 5 + aside; i++) {
         float x = i * 256.0f, y = 6;
         stage_point(&x, &y);
         gfx_sprite(truss, x, y, 256 * G.cam_z, 30 * G.cam_z, col3(G.stage_col, 1));
@@ -3885,7 +4001,9 @@ static void draw_crowd(double beat)
             lit[i] = (0.08f + G.stage_col[i] * 0.3f + G.key_col[i] * 0.2f) * dark;
             rim[i] = G.key_col[i] * (0.5f + 0.5f * G.band_loud) * (1 - row * 0.25f);
         }
-        for (int j = 0; j < count[row]; j++) {
+        // (as many more at each side as a wide screen has room for)
+        const int more = (int)ceilf(gfx_over_x() * count[row] / SCREEN_W);
+        for (int j = -more; j < count[row] + more; j++) {
             uint32_t hsh = (uint32_t)(row * 97 + j + 1) * 2654435761u;
             float x = (j + 0.5f + ((hsh >> 8 & 255) / 255.0f - 0.5f) * 0.6f) * SCREEN_W / count[row] - w / 2;
             int ped = (int)(hsh >> 20) % 6;
@@ -4807,7 +4925,7 @@ static void cine_direct(double beat, bool solo)
     bool any = false;
     for (int r = 0; r < 4; r++)
         any = any || (G.band[r] && G.band3d[r]);
-    if (!any || cfg.stage_only || cfg.still_camera || !G.marks || cfg.backdrop) {
+    if (!any || cfg.stage_only || cfg.still_camera || !G.marks || cfg.backdrop || cfg.band_pictures) {       // (on cards: the picture's own shots, stage_direct)
         // the whole stage (Venue camera "Wide shot only" too: no cuts at all). A venue in 3D: one of its own wide
         // shots, held all song (World Tour never shows a picture of a venue); else the stage's picture
         int keep = G.cine_real >= 0 && G.cine_real < G.nreal && G.real[G.cine_real].hfov > 45 ? G.cine_real : -1;
@@ -7447,6 +7565,7 @@ static void draw_stage(void)
     // the director's cuts between the venue's shots (wide, stage left, stage right, low front): the count-in and the
     // last chord wide; Star Power from low down; a solo from the soloist's side; each new section its own angle, the big
     // ones low. A shot holds two bars at least, and between cuts the camera creeps in on it
+    const bool carded = cfg.band_pictures && pic_closes && G.shots > 1 && cards_can();
     if (G.shots > 1) {
         int want = G.shot;
         bool force = false;
@@ -7475,15 +7594,31 @@ static void draw_stage(void)
             static const int cycle[] = {0, 1, 0, 2, 0, 3};
             want = cycle[((int)floor(beat / 16) % 6 + 6) % 6];
         }
+        if (carded && G.t >= G.intro_end && G.t <= G.last_note_end && !(G.sp_active && beat - G.shot_t < 8 && G.shot == 3)) {
+            // the band on cards: from the whole stage to one of them close and back, every two bars; whoever has a solo while they have it, the singer only while
+            // there's something to sing
+            static const signed char plan[16] = {0, CLOSE + 2, 1, CLOSE + 1, CLOSE + 3, 2, CLOSE, CLOSE + 2, 3, CLOSE + 1, 0, CLOSE + 3, CLOSE + 2, 2, CLOSE, 1};
+            const int turn = ((int)floor(beat / 8) % 16 + 16) % 16;
+            if (!force || solo)
+                want = solo && turn % 4 != 3 ? CLOSE + me : plan[turn];
+            if (want == CLOSE + 1 && !vox_busy(G.t, G.t + 4))
+                want = CLOSE + (turn & 1 ? 2 : 3);
+            if (want >= CLOSE && (!(pic_closes >> (want - CLOSE) & 1) || !G.band[want - CLOSE]))
+                want = turn / 2 % G.shots;
+        }
         G.shot_sp = G.sp_active;
-        if (want >= G.shots)
+        if (want >= G.shots && want < CLOSE)
             want = 0;
+#ifndef __vita__
+        if (getenv("GHV_CARDSHOT"))     // tests: this one, held (10 on: close on 0 the drummer .. 3)
+            want = atoi(getenv("GHV_CARDSHOT")), force = true;
+#endif
         if (want != G.shot && (force || beat - G.shot_t >= 8)) {
             G.shot = want;
             G.shot_t = beat;
-            G.venue = G.shot_tex[want];
-            G.venue_lights = G.shot_glow[want];
-            G.marks = G.shot_marks[want];
+            G.venue = want >= CLOSE ? pic_close[want - CLOSE] : G.shot_tex[want];
+            G.venue_lights = want >= CLOSE ? pic_close_glow[want - CLOSE] : G.shot_glow[want];
+            G.marks = want >= CLOSE ? (const float (*)[3])pic_close_marks[want - CLOSE] : G.shot_marks[want];
             G.cam_snap = true;
         }
     }
@@ -7499,6 +7634,8 @@ static void draw_stage(void)
         G.focus = member_me();
     else if (!G.sp_active && G.t > 0 && (slot & 1))
         G.focus = turns[(slot / 2) & 3];
+    if (carded)
+        G.focus = G.shot >= CLOSE ? G.shot - CLOSE : -1;
     if (G.focus >= 0 && !G.band[G.focus])
         G.focus = -1;
     cine_direct(beat, solo);
@@ -7588,7 +7725,7 @@ static void draw_stage(void)
         // held about the middle of the band, at chest height, so nobody slides off the edges as it widens
         zoom = 1.22f;
         aim_y = (272 - 205) * (zoom - 1);
-    } else if (G.focus >= 0) {
+    } else if (G.focus >= 0 && !carded) {
         float m[3];
         member_spot(G.focus, m);
         // a close-up as World Tour cuts to: from the head down, tighter for whoever has the solo. They stay where they
@@ -8654,6 +8791,39 @@ static void freeze_watch_crowd(void) { }
 static void freeze_watch_frame(void) { }
 #endif
 
+// one of the band on a card, on the picture's stage (Options > Band on stage > Cardboard)
+static void card_member(int r, Band3D * m3, const Band3DDraw * d3, const float m[3], double beat, bool playing, float on_beat)
+{
+    const bool mine = r == member_me();
+    CardSong s = {.t = G.t, .beat = beat, .energy = fminf(1, G.band_loud * 1.25f), .playing = playing, .star = G.sp_active, .star_t = G.sp_on_t, .leap_t = G.leap_t,
+                        .end_t = G.last_note_end, .failed = G.failed, .hit = mine ? G.hit_pulse : 0, .miss = mine ? G.miss_pulse : 0};
+#ifndef __vita__
+    static const char * see;
+    static bool looked;
+    if (!looked)
+        looked = true, see = getenv("GHV_CARDSEE");     // tests: "spin", "leap" or "fall", every three seconds
+    if (see && !strcmp(see, "spin"))
+        s.star_t = floor(G.t / 3) * 3;
+    else if (see && !strcmp(see, "leap"))
+        s.leap_t = floor(G.t / 3) * 3;
+    else if (see)
+        s.failed = fmod(G.t, 3) > 1;
+#endif
+    const CardHold * h = cards_move(r, &s);
+    cards_draw(r, m3, d3, G.t);
+    // as bright as a print on that stage: the room's light, the show's colour in it, more on whoever the camera's on
+    float light[3], glow[3];
+    const bool near = G.focus == r || G.sp_active;
+    for (int c = 0; c < 3; c++) {
+        light[c] = fminf(1, 0.62f + 0.34f * G.stage_col[c] + 0.10f * G.key_col[c] + (near ? 0.08f : 0));
+        glow[c] = G.sp_active ? (c == 2 ? 1 : c ? 0.65f : 0.35f) : G.key_col[c];
+        if (mine && G.miss_pulse > 0.15f)
+            light[c] *= c ? 0.55f : 1;
+    }
+    cards_shadow(r, h, m[0], m[1], m[2]);
+    cards_put(r, h, m[0], m[1], m[2], light, glow, cfg.light_fx ? 0 : (near ? 0.42f : 0.20f) * (0.5f + 0.8f * on_beat * G.band_loud));
+}
+
 static void draw_band(double beat)
 {
     if (!G.marks)
@@ -8750,10 +8920,20 @@ static void draw_band(double beat)
         strip_top[i] = 1.12f + G.key_col[i] * 0.4f * (0.6f + 0.4f * G.band_loud);
         strip_bot[i] = 0.6f + G.stage_col[i] * 0.15f;
     }
+    int nearer[4];
+    if (!cine && G.shot >= CLOSE) {
+        for (int i = 0; i < 4; i++) {
+            int at = i;
+            for (; at > 0 && G.marks[nearer[at - 1]][2] > G.marks[i][2]; at--)
+                nearer[at] = nearer[at - 1];
+            nearer[at] = i;
+        }
+        order = nearer;
+    }
     for (int i = 0; i < 4; i++) {
         int r = order[i & 3];
         Tex * t = G.band[r];
-        if (!t)
+        if (!t || (!cine && G.shot >= CLOSE && G.marks[r][2] < 12))
             continue;
         float m[3];
         member_spot(r, m);
@@ -10027,6 +10207,11 @@ static void draw_band(double beat)
                 live_note(r, m3, &d3, cine);
                 continue;
             }
+            if (!cine && cfg.band_pictures && cards_can()) {
+                live_note(r, m3, &d3, cine);
+                card_member(r, m3, &d3, m, beat * speed, playing, on_beat);
+                continue;
+            }
             band3d_begin(!(cine && G.venue3d));        // in the venue's model they share its depth
 #ifndef __vita__
             if (getenv("GHV_POSLOG"))
@@ -10645,6 +10830,7 @@ static void reset_play(void)
     G.wt_built = false;
     G.sp_on_t = -100;
     G.leap_t = -100;
+    cards_song();
     for (int r = 0; r < 4; r++)
         G.leaping[r] = NULL, G.leap_seen[r] = -100, G.leap_n[r] = 0;
     G.cam_snap = true;
@@ -11506,6 +11692,7 @@ void game_stop(void)
     audio_song_speed(1);
     memset(G.band, 0, sizeof(G.band));
     res_band_free();
+    cards_free();
     battle_undouble();
     // the venue's other shots go with the song (the wide one stays cached for the next)
     if (G.shots > 1) {
@@ -19268,7 +19455,7 @@ static void draw_frame(void)
     // (on a 16:10 or 4:3 screen the stage goes on where the black strips were; at the sides of a wider one too, where it's a
     // venue seen through a camera: a flat backdrop's picture would be pulled a quarter wider)
     // (the dark stage and the cover have no camera to fit: they fill any of them)
-    gfx_over(true, G.unstaged ? cfg.backdrop != 0 : G.venue3d && G.cine_shot >= 0);
+    gfx_over(true, G.unstaged ? cfg.backdrop != 0 : (G.venue3d && G.cine_shot >= 0) || pic_wide());
     gfx_2d();
 #if !defined(__vita__) && !defined(__EMSCRIPTEN__)
     // (a venue in 3D through a lens: gfx.c. Not a backdrop's picture, and not where a slow PC would have to lay one more picture for it)

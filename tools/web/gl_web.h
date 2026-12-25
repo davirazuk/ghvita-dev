@@ -27,6 +27,7 @@ bool wg_has(const char * extension);
 
 // four-cornered pieces out of one array (24 bytes a corner: x y z, u v, colour), n of them
 void wg_quads(const void * corners, int n);
+void wg_shape(bool on);                 // the corners' colour whatever the picture's, its clear parts clear
 // pictures drawn into, where they can be (0: not here)
 unsigned wg_target(unsigned tex, int w, int h);
 void wg_target_free(unsigned fbo);

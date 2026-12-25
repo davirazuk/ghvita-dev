@@ -18,11 +18,12 @@ typedef struct { GLuint b; const uint8_t * p; int stride; bool on; } Attr;
 static struct {
     int version;
     bool vaos;
-    GLuint prog[2];
-    GLint u_m[2], u_t[2], u_r;
+    GLuint prog[3];
+    GLint u_m[3], u_t[3], u_r;
     int now;                            // the program in use (-1: none yet)
-    float set_m[2][16], set_t[2][4], set_r;     // what each has in it
-    bool has_m[2], has_t[2];
+    float set_m[3][16], set_t[3][4], set_r;     // what each has in it
+    bool has_m[3], has_t[3];
+    bool shape;                         // (the third: one colour)
 
     bool test;                          // the alpha test
     float ref;
@@ -216,7 +217,7 @@ static void mul(float * o, const float * a, const float * b)
 
 static void ready(void)
 {
-    const int p = W.test;
+    const int p = W.shape ? 2 : W.test;
     if (W.now != p)
         glUseProgram(W.prog[p]), W.now = p;
     if (W.mvp_old)
@@ -229,7 +230,7 @@ static void ready(void)
         glUniform4f(W.u_t[p], W.tex[0], W.tex[1], W.tex[2], W.tex[3]);
         memcpy(W.set_t[p], W.tex, sizeof(W.tex)), W.has_t[p] = true;
     }
-    if (p && W.set_r != W.ref)
+    if (p == 1 && W.set_r != W.ref)
         glUniform1f(W.u_r, W.ref), W.set_r = W.ref;
 }
 
@@ -238,6 +239,11 @@ static void set_colour(void)
     static float was[4] = {-1, -1, -1, -1};
     if (memcmp(was, W.colour, sizeof(was)))
         glVertexAttrib4fv(COL, W.colour), memcpy(was, W.colour, sizeof(was));
+}
+
+void wg_shape(bool on)
+{
+    W.shape = on;
 }
 
 void wg_quads(const void * corners, int n)
@@ -644,14 +650,15 @@ bool wg_init(void)
         "#ifdef GL_FRAGMENT_PRECISION_HIGH\nprecision highp float;\n#else\nprecision mediump float;\n#endif\n"
         "uniform sampler2D s; varying vec2 u; varying lowp vec4 v;\n"
         "#ifdef TEST\nuniform mediump float r;\n#endif\n"
-        "void main() { lowp vec4 a = texture2D(s, u) * v;\n#ifdef TEST\nif (a.a <= r) discard;\n#endif\ngl_FragColor = a; }\n";
+        "void main() {\n#ifdef SHAPE\ngl_FragColor = vec4(v.rgb, v.a * texture2D(s, u).a);\n#else\nlowp vec4 a = texture2D(s, u) * v;\n"
+        "#ifdef TEST\nif (a.a <= r) discard;\n#endif\ngl_FragColor = a;\n#endif\n}\n";
     memset(&W, 0, sizeof(W));
     const char * said = (const char *)glGetString(GL_VERSION);
     W.version = said && strstr(said, "OpenGL ES 3") ? 2 : 1;
     W.vaos = W.version == 2 || wg_has("OES_vertex_array_object");
     const GLuint v = shader(GL_VERTEX_SHADER, "", vs);
-    for (int i = 0; i < 2; i++) {
-        const GLuint f = shader(GL_FRAGMENT_SHADER, i ? "#define TEST\n" : "", fs);
+    for (int i = 0; i < 3; i++) {
+        const GLuint f = shader(GL_FRAGMENT_SHADER, i == 1 ? "#define TEST\n" : i ? "#define SHAPE\n" : "", fs);
         const GLuint p = W.prog[i] = glCreateProgram();
         glAttachShader(p, v);
         glAttachShader(p, f);
@@ -667,12 +674,12 @@ bool wg_init(void)
         }
         W.u_m[i] = glGetUniformLocation(p, "m");
         W.u_t[i] = glGetUniformLocation(p, "k");
-        if (i)
+        if (i == 1)
             W.u_r = glGetUniformLocation(p, "r");
         glUseProgram(p);
         glUniform1i(glGetUniformLocation(p, "s"), 0);
     }
-    W.now = 1;
+    W.now = 2;
     W.set_r = -1;
     memcpy(W.proj, ident, sizeof(ident)), memcpy(W.model, ident, sizeof(ident));
     W.mvp_old = true;

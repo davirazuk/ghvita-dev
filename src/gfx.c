@@ -2006,7 +2006,7 @@ static void fb_free(unsigned fb) { GLuint f = fb; oes.del(1, &f); }
 // copied out, as before (still so where OpenGL has none), each had the card put the whole anti-aliased screen together first: at 2560 x 1600 a twentieth
 // of a frame a picture, and a song draws two to four of them
 #define TARGET_FB 1
-enum { FB = 0x8D40, FB_READ = 0x8CA8, FB_DRAW = 0x8CA9, FB_RB = 0x8D41, FB_COLOUR = 0x8CE0, FB_DEPTH = 0x8D00, FB_WHOLE = 0x8CD5, FB_SIZES = 6 };
+enum { FB = 0x8D40, FB_READ = 0x8CA8, FB_DRAW = 0x8CA9, FB_RB = 0x8D41, FB_COLOUR = 0x8CE0, FB_DEPTH = 0x8D00, FB_WHOLE = 0x8CD5, FB_SIZES = 10 };
 static struct {
     int have;                   // 1 there, -1 not, 0 not looked yet
     GLint samples;
@@ -2145,6 +2145,7 @@ static int quad_a = 256;            // and their alpha, of 256 (gfx_quad's colou
 // PC without them, draw it in the screen's corner first and copy it in (OpenGL 1.1 and ES 1.1 both have the copy), the frame drawn over
 static bool tgt_on;
 static int tgt_w, tgt_h;
+static float tgt_x0 = 0, tgt_x1 = SCREEN_W;
 #ifdef SMALL_FB
 static bool no_fb;                      // (this device won't have a picture drawn into: the corner, and copied)
 static struct { Tex * t; float k; bool on; } small;     // the stage in a picture of its own, smaller than the screen (gfx_small)
@@ -2153,7 +2154,10 @@ static struct { Tex * t; float k; bool on; } small;     // the stage in a pictur
 static void pic_view(int * vx, int * vy, int * vw, int * vh, int * fw, int * fh)
 {
     if (tgt_on) {
-        *vx = *vy = 0, *vw = *fw = tgt_w, *vh = *fh = tgt_h;
+        // (all 960 across, or only a stretch of them as wide as the target: gfx_target_across)
+        const float k = tgt_w / (tgt_x1 - tgt_x0);
+        *vx = (int)floorf(-tgt_x0 * k + 0.5f), *vw = (int)(SCREEN_W * k + 0.5f);
+        *vy = 0, *fw = tgt_w, *vh = *fh = tgt_h;
         return;
     }
 #ifndef __vita__
@@ -2251,6 +2255,109 @@ Tex * gfx_target_new(int w, int h)
     return t;
 }
 
+// a picture to draw into that keeps what's clear clear (a figure cut out: src/cards.c). NULL where a device hasn't got them: what's copied out of the screen's
+// corner has no such thing
+Tex * gfx_target_new_clear(int w, int h)
+{
+#if defined(TARGET_FB) || defined(SMALL_FB) || defined(__vita__)
+#ifdef TARGET_FB
+    if (!target_fbs())
+        return NULL;
+#endif
+    uint8_t * px = calloc((size_t)w * h, 4);
+    if (!px)
+        return NULL;
+#if defined(GHV_ES) || defined(__EMSCRIPTEN__)
+    tex_keep = true;
+#endif
+    Tex * t = tex_rgba(px, w, h, 0);
+#if defined(GHV_ES) || defined(__EMSCRIPTEN__)
+    tex_keep = false;
+#endif
+    free(px);
+#ifdef SMALL_FB
+    if (t && !(t->fbo = fb_make(t->id, w, h))) {
+        tex_free(t);
+        return NULL;
+    }
+#endif
+    return t;
+#else
+    (void)w, (void)h;
+    return NULL;
+#endif
+}
+
+// after gfx_target_begin: nothing in it, and from x0 to x1 of the picture's 960 across it (all of them otherwise)
+void gfx_target_across(float x0, float x1)
+{
+    if (!tgt_on || x1 <= x0)
+        return;
+    gfx_flush();
+    tgt_x0 = x0, tgt_x1 = x1;
+    glClearColor(0, 0, 0, 0);
+    glClear(GL_COLOR_BUFFER_BIT);
+#ifdef __vita__
+    {
+        int vx, vy, vw, vh, fw, fh;         // (gfx_2d leaves the Vita's alone)
+        pic_view(&vx, &vy, &vw, &vh, &fw, &fh);
+        glViewport(vx, vy, vw, vh);
+    }
+#endif
+    gfx_2d();
+}
+
+// in a target: ox more of the picture's units at each side of it than its 960 (0 again before gfx_target_end)
+void gfx_target_wide(float ox)
+{
+    if (!tgt_on)
+        return;
+    gfx_flush();
+    over_x = ox, over_y = 0;
+    gfx_2d();
+}
+
+// what's been drawn into one, read back (four bytes a pixel, its first row the bottom); after gfx_target_end. False: this device doesn't
+bool gfx_target_read(Tex * t, uint8_t * rgba)
+{
+#if defined(TARGET_FB) || defined(SMALL_FB)
+    if (!t || !t->fbo || tgt_on)
+        return false;
+    gfx_flush();
+    glPixelStorei(GL_PACK_ALIGNMENT, 1);
+#ifdef TARGET_FB
+    fbs.bind(FB, t->fbo);
+    glReadPixels(0, 0, t->w, t->h, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
+    fbs.bind(FB, 0);
+#else
+    fb_on(t->fbo);
+    glReadPixels(0, 0, t->w, t->h, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
+    fb_on(small.on ? small.t->fbo : 0);
+#endif
+    return true;
+#else
+    (void)t, (void)rgba;
+    return false;
+#endif
+}
+
+// the shape of what's drawn next in one colour: its pictures' clear parts still clear, the colours the corners'
+void gfx_shape(bool on, uint32_t c)
+{
+    gfx_flush();
+#ifdef __EMSCRIPTEN__
+    wg_shape(on);
+#else
+    glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, on ? GL_BLEND : GL_MODULATE);
+    if (on) {
+        // (the corners' colour where the picture's black, this one where it's white: the same both)
+        const float k[4] = {(c & 255) / 255.0f, (c >> 8 & 255) / 255.0f, (c >> 16 & 255) / 255.0f, 1};
+        glTexEnvfv(GL_TEXTURE_ENV, GL_TEXTURE_ENV_COLOR, k);
+    }
+#endif
+    (void)c;
+}
+
 bool gfx_target_any_size(void)
 {
 #ifdef TARGET_FB
@@ -2297,6 +2404,7 @@ bool gfx_target_begin(Tex * t)
 #endif
     tgt_on = true;
     tgt_w = t->w, tgt_h = t->h;
+    tgt_x0 = 0, tgt_x1 = SCREEN_W;
     glDisable(GL_SCISSOR_TEST);
     glViewport(0, 0, tgt_w, tgt_h);
     glClearColor(0, 0, 0, 1);

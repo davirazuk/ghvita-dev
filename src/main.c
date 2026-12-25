@@ -19,6 +19,7 @@
 #include "plat.h"
 #include "gfx.h"
 #include "font.h"
+#include "faces.h"
 #include "res.h"
 #include "band3d.h"
 #include "lightshow.h"
@@ -9108,7 +9109,7 @@ static void option_text(int i, char * name, char * value, size_t n)
                                  : strcmp(cfg.venue, "classic") == 0 ? "None (plain stage)"
                                  : res_venue_title(cfg.venue));
         break;
-    case O_BAND: strcpy(name, "Band on stage"); snprintf(value, n, "%s", cfg.no_band ? "Off" : cfg.band_pictures ? "Cardboard, as at first" : "On"); break;
+    case O_BAND: strcpy(name, "Band on stage"); snprintf(value, n, "%s", cfg.no_band ? "Off" : cfg.band_pictures ? "Cardboard" : "On"); break;
     case O_BAND3D: strcpy(name, "Band models"); snprintf(value, n, "%s", cfg.band_pictures ? "Pictures" : "3D models"); break;
     case O_BANDCAM: strcpy(name, "Band camera"); snprintf(value, n, "%s", cfg.band_pictures ? "-" : cfg.stage_only ? "Whole stage" : "Close-ups"); break;
     case O_PICK0: case O_PICK1: case O_PICK2: case O_PICK3: {
@@ -11033,6 +11034,13 @@ static void model_label(const char * name, char * out, size_t size)
     snprintf(out, size, "%s", name);
 }
 
+// whose face it is, by the person: World Tour's cast look the same whatever they play
+static const char * face_who(int i)
+{
+    const char * u = strchr(res.band_names[i], '_');
+    return res.band_disc[i] && u ? u + 1 : res.band_names[i];
+}
+
 static void rockers_screen(void)
 {
     static const char * roles[4] = {"drummer", "vocalist", "guitarist", "bassist"};
@@ -11129,6 +11137,19 @@ static void rockers_screen(void)
             if (strcmp(res.band_names[i], cfg.band_pick[r]) == 0)
                 cur = cnt;
         }
+    // their faces, the first time: one a frame, from the chosen one out, while nothing's being pressed
+    static double hands_off;
+    if (pressed || repeat || pad.ntouch > 0 || tab != was_tab)
+        hands_off = now_s;
+    int faces_left = 0, face_next = -1;
+    for (int i = 0; i < cnt && faces_can(); i++)
+        if (!face_known(face_who(found[i]))) {
+            faces_left++;
+            if (face_next < 0 || abs(i + 1 - cur) < abs(face_next + 1 - cur))
+                face_next = i;
+        }
+    if (faces_left && now_s - hands_off > 0.4 && !tap_frozen)
+        face_take(face_who(found[face_next]), res.band_names[found[face_next]]);
     // (every one of them: World Tour's whole cast plays each role it may, a row that scrolls)
     bool own = !strcmp(cfg.band_pick[r], "custom");
     if (own)
@@ -11393,6 +11414,11 @@ static void rockers_screen(void)
     if (on_faces || (!own && row == RK_WHO))
         select_bar(48, wy, 464, 92, WHITE);
     font_draw(res.ui, "Who", 60, wy + 4, 22, (own ? orow < 0 : row == RK_WHO) ? live : label, ALIGN_LEFT);
+    if (faces_left && faces_left < cnt) {
+        char fl[40];
+        snprintf(fl, sizeof(fl), "taking their pictures: %d to go", faces_left);
+        font_draw(res.ui, fl, 112, wy + 9, 13, RGBA(170, 166, 180, 255), ALIGN_LEFT);
+    }
     const char * who_title = !own && cur >= 1 && cur <= cnt ? res_band_title(res.band_names[found[cur - 1]]) : NULL;
     font_draw(res.ui, own ? cfg.rocker_name[r] : cur ? (who_title ? who_title : "") : "a different one every song", 506, wy + 6, 18,
               RGBA(200, 200, 205, 255), ALIGN_RIGHT);
@@ -11416,8 +11442,11 @@ static void rockers_screen(void)
             font_draw_shadow(res.ui, "MY", x + w / 2, y + 8, 18, on ? WHITE : RGBA(230, 210, 180, 255), ALIGN_CENTER);
             font_draw_shadow(res.ui, "ROCKER", x + w / 2, y + 28, 14, on ? WHITE : RGBA(230, 210, 180, 255), ALIGN_CENTER);
         } else {
-            Tex * th = res_band_thumb(res.band_names[found[i - 1]]);
-            if (th) {
+            Tex * fc = face_of(face_who(found[i - 1])), * th = fc ? NULL : res_band_thumb(res.band_names[found[i - 1]]);
+            if (fc) {
+                gfx_rect_grad(x, y, w, h, on ? RGBA(196, 84, 40, 255) : RGBA(74, 68, 96, 255), on ? RGBA(64, 18, 20, 255) : RGBA(22, 19, 32, 255));
+                gfx_sprite(&(Sprite){fc, 0, 0, 1, 1, fc->w, fc->h}, x, y - (w - h), w, w, on ? WHITE : RGBA(214, 212, 222, 255));
+            } else if (th) {
                 // their head and shoulders (the drummer's picture is wider, the kit in it: his are further right)
                 float u0 = r == 0 ? 0.40f : 0.12f, u1 = r == 0 ? 0.80f : 0.88f, v1 = r == 0 ? 0.30f : 0.46f;
                 gfx_sprite(&(Sprite){th, u0, 0, u1, v1, th->w, th->h}, x, y, w, h, WHITE);
@@ -11653,7 +11682,7 @@ static void news_screen(void)
         "ONLINE has Arcade: everybody plays the whole band's notes with no strum, on four lanes or five. Everyone needs this version.",
         "And a Tour together: five shows on five stages, each harder than the last, a pedal each, the scores adding up to one winner.",
         "The guitarists hold a pick and it crosses the strings on every strum; each finger of the other hand goes down with its note.",
-        "The first look of the game is back: a drawn band cut out of card on a picture of the stage. Options > Band on stage > Cardboard, as at first.",
+        "Cardboard is made over: every rocker as a figure cut out of card, really playing the song, rocking and hopping on the beat. Options > Band on stage > Cardboard.",
         "Nobody plays to silence: while their part rests the band stands and looks around, and the drummer sits it out.",
         "TOUR: all eighteen pedals made over. Each does something of its own, lights up as it does it, and grows stronger with its level.",
         "The seven party modes are gone. Versus, Battle and Co-op stay, online and on one device.",
