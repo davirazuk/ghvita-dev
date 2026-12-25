@@ -3627,6 +3627,9 @@ songs in one session, menus between them, on the build with worker threads (buil
       the pick is (the kit's st.sh + strum.py: notes without a stroke, and how far off each is). The jaw: `nbones == 128` shut every drummer (129: his kit) out of the face code; look for others like it. The crowd: two rules
       meant to keep it out of the way cut an alley through it; `GHV_CROWDWHY=1` (kit's why2.py: from above, who's left out and why). The instruments: `GHV_HUGLOG=1` (kit's hugall.sh: everybody's gap, menus and song).
       `GHV_MOUTH="open smile strain brow"`, `GHV_MODELS` + `GHV_MODELVIEWS` + `GHV_MODELFACE=1` (the kit's mv.sh, faces.sh): all 97 rockers' faces or hands on a sheet in seconds. DO THAT BEFORE SAYING A ROCKER IS FINE.
+      SHIPPED: build 1281, 2026-12-25 16:07. On the Vita's card (602 songs) and, over Wi-Fi, every song on the phone. ADB OVER WI-FI WORKS and the cable doesn't for anything big: they turned "Wireless debugging" on, `adb mdns
+      services` says where it is, `adb connect IP:PORT`, no pairing (this PC is trusted already). The kit's phonesongs.py sends the songs in batches and looks at each file's size. Two of the PC's song folders differ only in
+      the case of a letter from another (an old import's "MotÖrhead", "MC5'S"): Android's and exFAT's folders are the same whatever the case.
       THE WEB PAGE updates itself now, with no key (tools/web/page_update.yml says how; page-build.txt on it says which build is live). A deploy key for it was refused by the permission check: it isn't needed.
 - [x] U. "oh and phone mode too needs work" (~22:05): the game on a phone: upright (its pad under the picture) and on its side (buttons over it), menus, the HUD there, speed. Look at pictures of each with
       the kit's eslook.sh first (GHV_TOUCH, GHV_VPADS, GHV_PHONECAM).

@@ -47,19 +47,34 @@ static const char * su_title(int page)
     return t[page];
 }
 
-// a song to start with: a known length, a guitar, the easiest there is of them (never the same way twice by its name: nobody's first is always the first of the list)
+// a song to start with: of a length people know, with a guitar, the easiest there is of them, and at the difficulty they've just said (half of what players make is Expert alone: somebody who'd chosen Easy
+// was offered one). Each looked into is a file read: a dozen of them at most
 static int su_first_song(void)
 {
-    int best = -1, bw = 1 << 30;
-    for (int i = 0; i < songs_count(); i++) {
-        const Song * g = songs_get(i);
-        if (!g || !(g->parts & 1 << PART_GUITAR) || g->length_ms < 90000 || g->length_ms > 330000)
-            continue;
-        const int hard = g->diff[PART_GUITAR] < 0 ? 3 : g->diff[PART_GUITAR], w = hard * 4000 + (g->length_ms > 240000 ? 2500 : 0) - (g->plays > 0 ? 3000 : 0) + (int)(g->name[0] * 131u % 997);
-        if (w < bw)
-            bw = w, best = i;
+    enum { TRIES = 12 };
+    int tried[TRIES], n = 0, first = -1;
+    while (n < TRIES) {
+        int best = -1, bw = 1 << 30;
+        for (int i = 0; i < songs_count(); i++) {
+            const Song * g = songs_get(i);
+            if (!g || !(g->parts & 1 << PART_GUITAR) || g->length_ms < 90000 || g->length_ms > 330000)
+                continue;
+            bool was = false;
+            for (int k = 0; k < n; k++)
+                was |= tried[k] == i;
+            const int hard = g->diff[PART_GUITAR] < 0 ? 3 : g->diff[PART_GUITAR], w = hard * 4000 + (g->length_ms > 240000 ? 2500 : 0) - (g->plays > 0 ? 3000 : 0) + (int)((uint8_t)g->name[0] * 131u % 997);
+            if (!was && w < bw)
+                bw = w, best = i;
+        }
+        if (best < 0)
+            break;
+        first = first < 0 ? best : first;
+        read_diffs(songs_get(best));
+        if (sel_diffs[PART_GUITAR] >> (cfg.last_diff < 0 || cfg.last_diff > 3 ? 1 : cfg.last_diff) & 1)
+            return best;
+        tried[n++] = best;
     }
-    return best;
+    return first;
 }
 
 static int su_add(SetupRow * r, int n, int val, const char * name, const char * say)

@@ -3658,7 +3658,14 @@ static void upper_life(float (*M)[12], int nbones, const bool * still, const flo
     for (int b = 0; b < nbones; b++) {
         if (b >= 128 || (still && still[b]))
             continue;               // (the stage props do not lean with them)
-        if (nbones == 128) {
+#ifndef __vita__
+        static int loose = -1;
+        if (loose < 0)
+            loose = getenv("GHV_LOOSELEGS") != NULL;    // tests: the drummer's legs with the rest of him, as before
+#else
+        const int loose = 0;
+#endif
+        if (nbones == 128 || (nbones > 128 && !loose)) {        // (a drummer has a bone more, his kit, and his feet slid on the pedals as he swayed)
             int k = wt_bone_kind(b);
             if (k == ROCK_LEGS || k == ROCK_FEET)
                 continue;           // the legs hold the floor: only what is above the hips sways
@@ -5624,6 +5631,13 @@ static void pose_joints(Band3D * m, const float (*M)[12], int buf, bool legs)
             xf(M[GUITAR_BODY], q, J[J_GUITAR + k]);
         }
     }
+#ifndef __vita__
+    static int leglog = -1;             // tests: each leg's hip, knee and ankle, how high
+    if (leglog < 0)
+        leglog = getenv("GHV_LEGLOG") != NULL;
+    if (leglog && ok & JO_LEGS)
+        fprintf(stderr, "legs %s t%.4f hip %.3f %.3f knee %.3f %.3f ankle %.3f %.3f\n", m->name, m->pose_t, J[J_LEG][1], J[J_LEG + 4][1], J[J_LEG + 1][1], J[J_LEG + 5][1], J[J_LEG + 2][1], J[J_LEG + 6][1]);
+#endif
     // (where the feet have them: feet_plant)
     for (int i = 0; i < 20 && legs; i++)
         J[i][0] += m->fl_off[0], J[i][1] += m->fl_dy, J[i][2] += m->fl_off[2];
@@ -9533,7 +9547,7 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
         static int sl = -1;
         if (sl < 0)
             sl = getenv("GHV_SOLELOG") != NULL;
-        if (sl && m->nbones == 128) {
+        if (sl && faced(m)) {
             static struct { const Band3D * m; double t; float p[2][5][3]; } was[8];
             int w = 0;
             while (w < 7 && was[w].m && was[w].m != m)
@@ -13482,6 +13496,38 @@ bool venue3d_has_feed(const Venue3D * v)
     for (int i = 0; v && i < v->nparts; i++)
         if (v->parts[i].fx == 3)
             return true;
+    return false;
+}
+
+bool venue3d_feed_seen(const Venue3D * v, const Band3DDraw * cam)
+{
+    float right[3], up[3], back[3], eye[3];
+    band3d_cam_axes(cam, right, up, back);
+    const float D = cam->cam_dist > 0.5f ? cam->cam_dist : 0.5f, k = cam->ppm * D;
+    for (int c = 0; c < 3; c++)
+        eye[c] = -cam->pos[c] + back[c] * D;
+    // (a tenth of the picture to spare all round: it leans, and it drifts between this and the drawing)
+    const float mx = SCREEN_W * 1.1f + gfx_over_x(), my = SCREEN_H * 1.1f + gfx_over_y(), lx = -SCREEN_W * 0.1f - gfx_over_x(), ly = -SCREEN_H * 0.1f - gfx_over_y();
+    for (int i = 0; v && i < v->nparts; i++) {
+        const V3Part * p = &v->parts[i];
+        if (p->fx != 3)
+            continue;
+        int out[4] = {0, 0, 0, 0}, behind = 0;
+        for (int c = 0; c < 8; c++) {
+            const float d[3] = {(c & 1 ? p->hi[0] : p->lo[0]) - eye[0], (c & 2 ? p->hi[1] : p->lo[1]) - eye[1], (c & 4 ? p->hi[2] : p->lo[2]) - eye[2]};
+            const float far_ = -(d[0] * back[0] + d[1] * back[1] + d[2] * back[2]);
+            if (far_ < 0.05f) {
+                behind++;
+                continue;
+            }
+            const float px = k / far_, X = cam->cx + (d[0] * right[0] + d[1] * right[1] + d[2] * right[2]) * px, Y = cam->cy - (d[0] * up[0] + d[1] * up[1] + d[2] * up[2]) * px;
+            out[0] += X < lx, out[1] += X > mx, out[2] += Y < ly, out[3] += Y > my;
+        }
+        if (behind == 8)
+            continue;
+        if (behind || (out[0] < 8 && out[1] < 8 && out[2] < 8 && out[3] < 8))
+            return true;
+    }
     return false;
 }
 

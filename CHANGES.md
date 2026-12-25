@@ -2,6 +2,13 @@
 
 Every change to the standalone game and to the port workspace is listed here, newest first.
 
+## 2026-12-25 (evening) — A lighter frame on phones
+- **The venue's big screen** (the stage, the band and the crowd drawn once more) is drawn when it's in the picture (`venue3d_feed_seen`): it was every frame of every close-up, with the screen nowhere in it. Out of the picture
+  it's kept going a few times a second, and drawn at once as it comes back. On phones and in browsers thirty times a second at most, as a venue's cameras film. A phone's version at AT&T Park: 8.1 -> 6.7 ms of drawing a
+  frame, a sixth of it.
+- The setup's first song is one that has the difficulty they've just chosen (half of what players make is Expert alone).
+- The drummer's legs stay where his feet are as he sways (everybody else's did: `upper_life` asked for 128 bones too).
+
 ## 2026-12-25 — Hands that play, faces for the drummers, a full floor; the page updates itself
 - **The strokes** (game.c, the strum hand): every note its own, planned by when the next one is. A stroke was "down" unless the last was under 0.28 s before, and the hand went back up 0.24 s after one: with notes
   0.3 s apart (Breaking the Habit, 200 beats a minute) it was still down as the next came, and stood still: 91 of its first 215 notes. Quick ones go down and up, slower ones all down with the hand back over the strings

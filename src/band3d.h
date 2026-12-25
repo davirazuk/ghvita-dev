@@ -215,3 +215,4 @@ void venue3d_kick(float k);                  // the bass drum: 1 as it's struck,
 void band3d_near(float metres);                // the lens' near clip (0.6 m)
 void venue3d_feed(Tex * t);                     // the jumbotron's live picture (NULL: the screen's own)
 bool venue3d_has_feed(const Venue3D * v);       // a World Tour jumbotron in it
+bool venue3d_feed_seen(const Venue3D * v, const Band3DDraw * cam);      // and it's in this picture (its box is: a wall before it doesn't count)

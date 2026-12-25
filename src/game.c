@@ -20497,15 +20497,37 @@ static void draw_jumbotron(void)
         venue3d_feed(NULL);
         return;
     }
+    // Whether anybody can see it: the stage, the band and the crowd drawn once more, two milliseconds of a phone's frame in eight, every frame of every close-up with the screen nowhere in it. Out of the
+    // picture it's kept going a few times a second, so what's on it as it comes back isn't old
+    static unsigned every;
+    static bool was_seen;
+    bool seen = true;
+    {
+        const double b_ = G.t > 0 ? chart_quarters(G.chart, G.t) : G.t * 2;
+        const CineCam c = cine_cam(b_);
+        float at[3];
+        cine_target(at);
+        const Band3DDraw cam = {.cx = c.cx, .cy = c.cy, .ppm = c.ppm, .cam_yaw = c.yaw, .cam_pitch = c.pitch, .cam_dist = c.dist, .cam_roll = c.roll, .pos = {-at[0], -at[1], -at[2]}};
+        seen = venue3d_feed_seen(G.venue3d, &cam);
+    }
+    const bool back = seen && !was_seen;
+    was_seen = seen;
+    every++;
 #ifdef __vita__
     // the screen holds each live picture for a few frames: the venue's screen is far away and the band's pose is
     // the same on all of them (the CPU posing it is what the second pass costs)
-    static unsigned every;
-    if (jumbo_tex && ++every % 12) {        // (5 a second: it's far away and small; every 6th was a spike a tenth of a second)
+    const unsigned hold = seen ? 12 : 48;       // (5 a second: it's far away and small; every 6th was a spike a tenth of a second)
+#elif defined(GHV_ES) || defined(__EMSCRIPTEN__)
+    const unsigned hold = seen ? G.fstep < 1.5f ? 2 : 1 : 14;           // (thirty a second, as a venue's cameras film)
+#else
+    const unsigned hold = seen ? 1 : 24;
+    if (getenv("GHV_JUMBOALL"))
+        every = 0;                      // tests: every frame, seen or not, as before
+#endif
+    if (jumbo_tex && !back && every % hold) {
         venue3d_feed(jumbo_tex);
         return;
     }
-#endif
     if (!jumbo_tex)
         jumbo_tex = gfx_target_new(512, 256);
     venue3d_feed(NULL);                 // (the screen in its own picture: its own texture, not itself)
