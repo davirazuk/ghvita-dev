@@ -17,6 +17,9 @@ typedef struct Band3DHands {
     bool fingers;               // ga < 0 (the arm the pose's own: a World Tour moment), the fingers still the chart's
     bool own_w;                 // gb's share is wg, not the frame's wb (a moment: the frames aren't the groove's)
     float wg;
+    bool strings;               // sa and sb are said (else each finger's wherever it falls)
+    float sa[4], sb[4];         // which string each finger's for in the one shape and in the other: -1 the neck's low edge .. 1 its high one
+    float vib;                  // a held note shaken: how far, 0..1
 } Band3DHands;
 
 Band3D * band3d_load(const char * name, int hue);

@@ -224,6 +224,7 @@ struct Band3D {
     unsigned fz_front, fz_n;    // tests: GHV_FREEZELOG (how many poses of them have come to the front, and that at the last look)
     double fz_t, fz_said;
     int hold_ok;                // the pick held (pick_hold): 1 worked out, -1 can't be
+    float hold_n[3], hold_e[3];
     float hold_j[5][4][3], hold_to[5][4][3], hold_tip[3];       // the pick hand's joints as bound, and holding it; the pick's point
     float pick_on;              // how much it's on the strings (eased), and when that was worked out
     double pick_on_t;
@@ -4297,7 +4298,8 @@ static void pick_spot(Band3D * m, const Band3DDraw * d, float (*M)[12])
 #else
     off = 0;
 #endif
-    if (off || m->nbones != 128 || !strstr(m->name, "guitarist"))
+    const bool bass = strstr(m->name, "bassist") != NULL;
+    if (off || m->nbones != 128 || !(bass || strstr(m->name, "guitarist")))
         return;
     if (!m->gtr_ok)
         gtr_geom(m);
@@ -4342,15 +4344,22 @@ static void pick_spot(Band3D * m, const Band3DDraw * d, float (*M)[12])
                 const B3Mesh * me = &m->lod[0];
                 const float run = me->str_br[0] - me->str_nut[0], al = run > 0.2f ? (g[3] - me->str_nut[0]) / run : 1;
                 const float sy = me->str_nut[1] + (me->str_br[1] - me->str_nut[1]) * al, sz = me->str_nut[2] + (me->str_br[2] - me->str_nut[2]) * al;
-                const float half = me->str_half > 0 ? me->str_half : 0.028f, across = -0.004f - fmaxf(d->swing, 0.034f) * st;
+                const float half = me->str_half > 0 ? me->str_half : 0.028f, across = bass ? half * 0.45f - 0.006f * st : -0.004f - fmaxf(d->swing, 0.034f) * st;
                 // (past the outer strings it comes up off them, in an arc)
                 const float past = fmaxf(0, fabsf(across) - half - 0.004f), up = fminf(0.04f, past * 0.42f);
                 to[1] = sy + across - g[7], to[2] = sz - 0.002f - up - g[11];
                 on = to[1] * to[1] + to[2] * to[2] < 0.28f * 0.28f;
+                // (and along them: a hand's breadth from the bridge for single notes, between the pickups for a strum. The captures' is up at the neck's end)
+                if (run > 0.2f) {
+                    const float off_ = bass ? 0.20f : 0.105f + 0.75f * fmaxf(0, d->swing - 0.036f), x = me->str_br[0] - off_ - g[3];
+                    to[0] = x < -0.16f ? -0.16f : x > 0.16f ? 0.16f : x;
+                }
             }
         }
     }
     m->pick_sh += (want - m->pick_sh) * (1 - powf(1 - 0.15f, pose_step(m, &m->pick_t)));
+    if (on > 0)
+        to[0] -= m->gtr_u[0] * m->pick_sh;
     to[1] -= m->gtr_u[1] * m->pick_sh, to[2] -= m->gtr_u[2] * m->pick_sh;       // (that way's 16 degrees off the strings: it took the hand up from them)
     m->pick_on += (on - m->pick_on) * (1 - powf(1 - 0.12f, pose_step(m, &m->pick_on_t)));
     if (m->pick_sh < 0.002f && (on == 0 || m->pick_on < 0.004f))
@@ -4359,7 +4368,7 @@ static void pick_spot(Band3D * m, const Band3DDraw * d, float (*M)[12])
     float v[3];
     for (int r = 0; r < 3; r++)
         v[r] = (M[GUITAR_BODY][r * 4] * m->gtr_u[0] + M[GUITAR_BODY][r * 4 + 1] * m->gtr_u[1] + M[GUITAR_BODY][r * 4 + 2] * m->gtr_u[2]) * m->pick_sh +
-               (M[GUITAR_BODY][r * 4 + 1] * to[1] + M[GUITAR_BODY][r * 4 + 2] * to[2]) * m->pick_on;
+               (M[GUITAR_BODY][r * 4] * to[0] + M[GUITAR_BODY][r * 4 + 1] * to[1] + M[GUITAR_BODY][r * 4 + 2] * to[2]) * m->pick_on;
     float H1[12], own_elbow[3];
     memcpy(H1, M[RARM_PALM], sizeof(H1));
     H1[3] += v[0], H1[7] += v[1], H1[11] += v[2];
@@ -6959,6 +6968,8 @@ static void fret_fit(Band3D * m, const Band3DDraw * d, float (*M)[12])
     float low = 1e9f;
     for (int f = 0; f < 4; f++)
         low = fminf(low, -J[f][3][2] - neck_at(m, NECK_FACE, J[f][3][0]));
+    // (a held note shaken from the wrist, five and a half times a second: three millimetres of string)
+    const float shake = d->hands.vib * 0.0032f * sinf((float)fmod(d->stamp * 5.6, 1) * 6.2831853f);
     for (int f = 0; f < 4; f++) {
         const float * tip = J[f][3];
         // (the notes' own fingers down, the others up off the strings: all four lay at one height, a fist round the neck whatever was played)
@@ -6968,7 +6979,10 @@ static void fret_fit(Band3D * m, const Band3DDraw * d, float (*M)[12])
                               sqrtf((J[f][2][0] - J[f][1][0]) * (J[f][2][0] - J[f][1][0]) + (J[f][2][1] - J[f][1][1]) * (J[f][2][1] - J[f][1][1]) + (J[f][2][2] - J[f][1][2]) * (J[f][2][2] - J[f][1][2])) +
                               sqrtf((tip[0] - J[f][2][0]) * (tip[0] - J[f][2][0]) + (tip[1] - J[f][2][1]) * (tip[1] - J[f][2][1]) + (tip[2] - J[f][2][2]) * (tip[2] - J[f][2][2])));
         const float edge = neck_at(m, NECK_HALF, tip[0]) - 0.004f, mid = neck_at(m, NECK_MID, tip[0]);
-        float to[3] = {tip[0], fminf(fmaxf(tip[1], mid - edge), mid + edge), 0};
+        // (on the string the note's on, as near as this finger goes to it from here; one that's up waits over it. Each always came down in the one place, whatever was played)
+        const float own = fminf(fmaxf(tip[1], mid - edge), mid + edge), a_ = d->hands.strings ? mid + d->hands.sa[f] * edge * 0.92f : own, b_ = d->hands.strings ? mid + d->hands.sb[f] * edge * 0.92f : own;
+        const float str = own + ((a_ * (1 - wc) + b_ * wc) - own) * (0.35f + 0.5f * down);
+        float to[3] = {tip[0], fminf(fmaxf(str + shake * down, mid - edge), mid + edge), 0};
         for (int it = 0; it < 8; it++) {                // (further across than it reaches with a bend in it - straight, its middle joint's in the wood: nearer)
             to[2] = -(neck_at(m, NECK_FACE, to[0]) + m->dig_r[f] - 0.002f + fminf(0.016f, 0.3f * over) + up);
             const float e[3] = {to[0] - J[f][0][0], to[1] - J[f][0][1], to[2] - J[f][0][2]};
@@ -7027,7 +7041,9 @@ static void fret_fit(Band3D * m, const Band3DDraw * d, float (*M)[12])
 // over the strings like a comb - the user, "os dedo e a paletada".) The hold is one shape on the palm, worked out once
 static void pick_hold(Band3D * m, const Band3DDraw * d, float (*M)[12])
 {
-    if (m->nbones != 128 || !strstr(m->name, "guitarist") || m->grip_ok <= 0 || m->rarm_ok <= 0)
+    // (a bassist's: no pick. The hand hangs over the strings half open, the thumb along the body, and the first two fingers take the notes by turns. It was the clips' closed fist)
+    const bool bass = strstr(m->name, "bassist") != NULL;
+    if (m->nbones != 128 || !(bass || strstr(m->name, "guitarist")) || m->grip_ok <= 0 || m->rarm_ok <= 0)
         return;
     if (!m->dig_ok)
         fret_joints(m);
@@ -7062,7 +7078,9 @@ static void pick_hold(Band3D * m, const Band3DDraw * d, float (*M)[12])
                 if ((q[0] - J[0][3][0]) * n[0] + (q[1] - J[0][3][1]) * n[1] + (q[2] - J[0][3][2]) * n[2] < 0)
                     n[0] = -n[0], n[1] = -n[1], n[2] = -n[2];
             }
-        static const float bend[4][3] = {{42, 102, 138}, {58, 138, 188}, {64, 148, 202}, {66, 150, 206}};
+        // (the first finger curled under the thumb, the other three easy, each a little more closed than the one before: clenched, they were four stubs)
+        static const float bends[2][4][3] = {{{36, 96, 132}, {48, 118, 164}, {54, 128, 178}, {52, 120, 168}}, {{26, 62, 86}, {28, 66, 92}, {38, 88, 124}, {44, 98, 138}}};
+        const float (*bend)[3] = bends[bass];
         for (int f = 0; f < 4; f++) {
             memcpy(H[f][0], J[f][0], sizeof(H[f][0]));
             for (int i = 0; i < 3; i++) {
@@ -7076,7 +7094,7 @@ static void pick_hold(Band3D * m, const Band3DDraw * d, float (*M)[12])
         float at[3], u[3], v[3], R[9];
         const float gap = m->dig_r[0] + m->dig_r[4];
         for (int k = 0; k < 3; k++) {
-            at[k] = 0.45f * H[0][2][k] + 0.55f * H[0][3][k] + gap * side[k];
+            at[k] = bass ? H[0][1][k] + 1.6f * gap * side[k] + 0.020f * e[k] : 0.45f * H[0][2][k] + 0.55f * H[0][3][k] + gap * side[k];
             u[k] = J[4][3][k] - J[4][0][k], v[k] = at[k] - J[4][0][k];
         }
         turn_between(u, v, R);
@@ -7084,7 +7102,7 @@ static void pick_hold(Band3D * m, const Band3DDraw * d, float (*M)[12])
             for (int r = 0; r < 3; r++)
                 H[4][i][r] = J[4][0][r] + R[r * 3] * (J[4][i][0] - J[4][0][0]) + R[r * 3 + 1] * (J[4][i][1] - J[4][0][1]) + R[r * 3 + 2] * (J[4][i][2] - J[4][0][2]);
         B3Mesh * me = &m->lod[0];
-        if (me->pick_part) {
+        if (me->pick_part && !bass) {
             // the pick: flat between them, its point out past the finger's bend at the strings
             float out[3], w[3];
             for (int k = 0; k < 3; k++)
@@ -7101,7 +7119,9 @@ static void pick_hold(Band3D * m, const Band3DDraw * d, float (*M)[12])
                 }
         }
         for (int k = 0; k < 3; k++)         // (the pick's point)
-            m->hold_tip[k] = 0.7f * H[0][2][k] + 0.3f * H[0][3][k] + m->dig_r[0] * side[k] + 0.0195f * (0.62f * e[k] + 0.78f * n[k]);
+            m->hold_tip[k] = bass ? (H[0][3][k] + H[1][3][k]) / 2 : 0.7f * H[0][2][k] + 0.3f * H[0][3][k] + m->dig_r[0] * side[k] + 0.0195f * (0.62f * e[k] + 0.78f * n[k]);
+        for (int k = 0; k < 3; k++)         // (the way the fingers close)
+            m->hold_n[k] = n[k], m->hold_e[k] = e[k];
         m->hold_ok = 1;
     }
     for (int f = 0; f < 5; f++) {
@@ -7109,7 +7129,15 @@ static void pick_hold(Band3D * m, const Band3DDraw * d, float (*M)[12])
         float W[4][3], T[4][3];
         for (int i = 0; i < 4; i++) {
             xf(M[b + (i > 2 ? 2 : i)], m->hold_j[f][i], W[i]);
-            xf(M[RARM_PALM], m->hold_to[f][i], T[i]);
+            float h_[3];
+            memcpy(h_, m->hold_to[f][i], sizeof(h_));
+            if (bass && f < 2 && i) {
+                // (a pluck: the finger whose note it is closed through the string to the next one, the other reaching out for its own)
+                const float go_ = (f ? -d->stroke : d->stroke) * 0.5f + 0.5f, by = (go_ < 0 ? 0 : go_ > 1 ? 1 : go_) * 0.0085f * i - 0.006f * i;
+                for (int k = 0; k < 3; k++)
+                    h_[k] += by * (m->hold_n[k] * 0.55f - m->hold_e[k] * 0.85f);
+            }
+            xf(M[RARM_PALM], h_, T[i]);
         }
         for (int i = 0; i < 3; i++)
             bone_to(M[b + i], W[i], W[i + 1], T[i], T[i + 1]);
@@ -7126,7 +7154,8 @@ static void pick_hold(Band3D * m, const Band3DDraw * d, float (*M)[12])
     if (unit3(ax) < 0.05f)
         return;
     cross3(ax, tip, go);
-    const float st = d->stroke > 1 ? 1 : d->stroke < -1 ? -1 : d->stroke, an = (0.20f + 3.4f * fmaxf(0, d->swing - 0.036f)) * st * (go[1] < 0 ? 1 : -1), c = cosf(an), s = sinf(an), t = 1 - c;
+    // (most of a stroke's in the wrist: with a tenth of a turn in it the hand went down and up as one flat block, a paw at the strings)
+    const float st = d->stroke > 1 ? 1 : d->stroke < -1 ? -1 : d->stroke, an = (bass ? 0.05f : 0.36f + 2.4f * fmaxf(0, d->swing - 0.036f)) * st * (go[1] < 0 ? 1 : -1), c = cosf(an), s = sinf(an), t = 1 - c;
     const float Q[9] = {t * ax[0] * ax[0] + c, t * ax[0] * ax[1] - s * ax[2], t * ax[0] * ax[2] + s * ax[1],
                         t * ax[0] * ax[1] + s * ax[2], t * ax[1] * ax[1] + c, t * ax[1] * ax[2] - s * ax[0],
                         t * ax[0] * ax[2] - s * ax[1], t * ax[1] * ax[2] + s * ax[0], t * ax[2] * ax[2] + c};
@@ -7134,6 +7163,41 @@ static void pick_hold(Band3D * m, const Band3DDraw * d, float (*M)[12])
     arm_move(M[RARM_PALM], R, wr, wr);
     for (int i = 0; i < m->nrfing; i++)
         arm_move(M[m->rfing[i]], R, wr, wr);
+    // And how it lies over the strings: the wrist on the bridge's side, the knuckles toward the neck, aslant to them. The captures' comes straight down on them from above. As far as a wrist
+    // bends that way, and a little of the stroke in it too: the hand swings from it
+    if (m->gtr_ok <= 0 || m->pick_on < 0.01f)
+        return;
+    const float * B = M[GUITAR_BODY];
+    float n[3], u[3], h[3], kn[3] = {0, 0, 0};
+    for (int r = 0; r < 3; r++) {
+        n[r] = B[r * 4] * m->gtr_n[0] + B[r * 4 + 1] * m->gtr_n[1] + B[r * 4 + 2] * m->gtr_n[2];
+        u[r] = B[r * 4] * m->gtr_u[0] + B[r * 4 + 1] * m->gtr_u[1] + B[r * 4 + 2] * m->gtr_u[2];
+    }
+    for (int f = 0; f < 4; f++) {
+        float q[3];
+        xf(M[RARM_PALM], m->hold_to[f][0], q);
+        for (int k = 0; k < 3; k++)
+            kn[k] += q[k] / 4;
+    }
+    if (unit3(n) < 0.05f || unit3(u) < 0.05f)
+        return;
+    float hn = 0;
+    for (int k = 0; k < 3; k++)
+        h[k] = kn[k] - wr[k], hn += h[k] * n[k];
+    for (int k = 0; k < 3; k++)
+        h[k] -= hn * n[k];
+    if (unit3(h) < 0.02f)
+        return;
+    const float cs = fmaxf(-1, fminf(1, dot3(h, u))), now = acosf(cs), over = now - (bass ? 1.15f : 0.86f);      // (forty-nine degrees; a bassist's straighter)
+    const float by = ((over < 0 ? 0 : over > 0.56f ? 0.56f : over) + (bass ? 0 : 0.11f) * st) * m->pick_on;
+    cross3(h, u, go);
+    const float way = dot3(go, n) < 0 ? -1 : 1, a2 = by * way, c2 = cosf(a2), s2 = sinf(a2), t2 = 1 - c2;
+    const float R2[9] = {t2 * n[0] * n[0] + c2, t2 * n[0] * n[1] - s2 * n[2], t2 * n[0] * n[2] + s2 * n[1],
+                         t2 * n[0] * n[1] + s2 * n[2], t2 * n[1] * n[1] + c2, t2 * n[1] * n[2] - s2 * n[0],
+                         t2 * n[0] * n[2] - s2 * n[1], t2 * n[1] * n[2] + s2 * n[0], t2 * n[2] * n[2] + c2};
+    arm_move(M[RARM_PALM], R2, wr, wr);
+    for (int i = 0; i < m->nrfing; i++)
+        arm_move(M[m->rfing[i]], R2, wr, wr);
 }
 
 // tests: the fret hand's joints and tips against the neck, pose by pose (cm: across it, 0 to its width, and out from its face, below 0 inside it)

@@ -143,6 +143,9 @@ typedef struct {
     int fret_now;
     float hand_fret, chord_w, hand_lane, solo_lane, hand_goal;
     int chord_a, chord_b;
+    float str_a[4], str_b[4];           // the string each finger's for in those two (Band3DHands)
+    float vib;                          // a held note's being shaken, this much
+    int chord_at;                       // the lowest colour of the last chord, from 1 (0: it was a note)
     float hand_place;           // the place along the neck the hand's settled at (it shifts between them, not glides)
     double up_until;            // orange: the hand a fret up till then
     float lift;                 // and how far up it is for orange, eased (a run of orange notes pumped it up and down)
@@ -9344,6 +9347,14 @@ static void draw_band(double beat)
                     float lift = bp->lift + ((G.t < bp->up_until ? 1 : 0) - bp->lift) * ease(0.05f);
                     bp->lift = lift;
                     float aim = bp->hand_place + 0.25f * lift;
+                    // (a chord takes the whole hand with it, two frets a colour, and it stays there till the next is somewhere else: a power chord's one shape moved along the neck. Single notes
+                    // are the fingers' to play)
+                    if (count >= 2)
+                        bp->chord_at = low + 1;
+                    else if (bp->hit_t - bp->last_hit < 0.6)
+                        bp->chord_at = 0;
+                    if (bp->chord_at)
+                        aim = fmaxf(0, fminf(1.7f, aim + 0.26f * (bp->chord_at - 2)));
                     if (band_soloing(r)) {
                         // a solo: the hand up and down the neck with the phrase, green low, orange high (it sat
                         // jammed at the body end the whole solo: the user, "it's still on solos at the bottom"). By
@@ -9388,9 +9399,9 @@ static void draw_band(double beat)
                         bp->hand_goal = aim;
                     else
 #endif
-                    if (fabsf(aim - bp->hand_goal) > 0.33f)
+                    if (fabsf(aim - bp->hand_goal) > (bp->chord_at ? 0.20f : 0.33f))
                         bp->hand_goal = aim;
-                    float rate = (sliding ? 2.2f : 8.2f) * G.fstep / 60, gap = bp->hand_goal - bp->hand_fret;
+                    float rate = (sliding ? 2.2f : bp->chord_at ? 5.0f : 8.2f) * G.fstep / 60, gap = bp->hand_goal - bp->hand_fret;
                     if (fabsf(gap) < 0.035f)
                         bp->hand_fret += gap * ease(0.46f);
                     else
@@ -9400,9 +9411,24 @@ static void draw_band(double beat)
                     // from the shape the hand mostly has now: a note before the last had settled went most of the way
                     // to its shape in one frame (the fingers flicked)
                     if (bp->chord_w > 0.5f)
-                        bp->chord_a = bp->chord_b;
+                        bp->chord_a = bp->chord_b, memcpy(bp->str_a, bp->str_b, sizeof(bp->str_a));
                     bp->chord_b = shape;
                     bp->chord_w = 0;
+                    // the strings: a chord's fingers one string after another, from the low ones up, always the same for the same chord in the same section; a run of notes goes over
+                    // to the higher strings with its colours, and starts on others in the next section
+                    const int k = (int)(((unsigned)G.section + 3u) * 2654435761u >> 28), at = count >= 2 ? (low + k) % 3 : (low + k) % 4 + (low > 2);
+                    for (int f = 0, n = 0; f < 4 && shape; f++) {
+                        const bool in = shape >> f & 1;
+                        const int str = count >= 2 ? at + n : at;
+                        bp->str_b[f] = -1 + 2 * fminf(5, (float)str) / 5;
+                        n += in;
+                    }
+                }
+                // (held, a note's shaken after a moment, harder with the whammy bar)
+                {
+                    const bool rings = bp->part && G.t < bp->held - 0.1 && bp->held - bp->last_hit > 0.45 && G.t - bp->last_hit > 0.22 && count < 3;
+                    const float want = rings ? r == me && G.whammy > 0.1f ? 1.7f : 0.9f : 0;
+                    bp->vib += (want - bp->vib) * ease(rings ? 0.09f : 0.3f);
                 }
                 // Fingers settle in roughly one frame, but overlap between adjacent shapes keeps the curl continuous.
                 bp->chord_w = fminf(1, bp->chord_w + 0.42f * G.fstep);
@@ -9435,6 +9461,8 @@ static void draw_band(double beat)
                 d3.hands.ca = bp->chord_a;
                 d3.hands.cb = bp->chord_b;
                 d3.hands.wc = bp->chord_w;
+                memcpy(d3.hands.sa, bp->str_a, sizeof(d3.hands.sa)), memcpy(d3.hands.sb, bp->str_b, sizeof(d3.hands.sb));
+                d3.hands.vib = bp->vib, d3.hands.strings = true;
                 static int moment_arm = -1;
                 if (moment_arm < 0) {
 #ifndef __vita__
@@ -16731,7 +16759,9 @@ static void st_stars_row(float x0, float stepx, float cy, float R0)
             st_star2d(cx, cy, R, gold ? RGBA(255, 255, 235, 255) : RGBA(255, 236, 160, 255), gold ? RGBA(255, 210, 90, 255) : RGBA(240, 168, 40, 255));
             continue;
         }
-        st_star2d(cx, cy, R, RGBA(27, 27, 27, 255), RGBA(18, 18, 19, 255));      // (pressed into the plate, as the digits' unlit strokes)
+        // (pressed into the plate, as the digits' unlit strokes, and its edge catching the light: dark on dark they weren't there)
+        st_star2d(cx, cy + 0.7f, R * 1.10f, RGBA(92, 94, 99, 255), RGBA(84, 86, 91, 255));
+        st_star2d(cx, cy, R * 1.02f, RGBA(24, 24, 26, 255), RGBA(17, 17, 19, 255));
         if (k == st && part > 0.02f)        // (the one being earned: its light coming up with the score)
             st_star2d(cx, cy, R, RGBA(255, 236, 160, (int)(255 * part)), RGBA(240, 168, 40, (int)(255 * part)));
     }
@@ -17017,6 +17047,23 @@ static void st_pt3(float x, float y, float z, float p[3])
     p[2] = 0;
 }
 
+// a pixel of the screen, on the HUD's page
+static float st_px(void)
+{
+#ifdef __vita__
+    return 1 / hud_s;
+#else
+    static int w, h;
+    static double at = -1;
+    if (at != G.t || !h)
+        gfx_window_size(&w, &h), at = G.t;
+    const float a = w > 0 ? (float)SCREEN_W / w : 1, b = h > 0 ? (float)SCREEN_H / h : 1;
+    return fmaxf(a, b) / hud_s;
+#endif
+}
+
+// A flat piece of the rail, each of its sides ending in a pixel that thins out: cut hard they were stairs all the way up the board on a big screen (twice sampled, no more than that),
+// a dotted line where Stage Tour's is drawn with a ruler
 static void st_face(const float q[4][3], uint32_t c0, uint32_t c1, uint32_t c2, uint32_t c3)
 {
     float p[4][3];
@@ -17025,7 +17072,63 @@ static void st_face(const float q[4][3], uint32_t c0, uint32_t c1, uint32_t c2, 
     for (int i = 0; i < 4; i++)
         st_pt3(q[i][0], q[i][1], q[i][2], p[i]);
     gfx_tex(NULL);
+#ifndef __vita__
+    const float w = st_px() * 1.1f, turn = (p[1][0] - p[0][0]) * (p[2][1] - p[0][1]) - (p[1][1] - p[0][1]) * (p[2][0] - p[0][0]) + (p[2][0] - p[0][0]) * (p[3][1] - p[0][1]) - (p[2][1] - p[0][1]) * (p[3][0] - p[0][0]) > 0 ? 1 : -1;
+    for (int i = 0; i < 4; i++) {
+        const int j = (i + 1) % 4;
+        const float dx = p[j][0] - p[i][0], dy = p[j][1] - p[i][1], l = sqrtf(dx * dx + dy * dy);
+        if (l < 2 * w)
+            continue;
+        const float nx = turn * dy / l * w, ny = -turn * dx / l * w;
+        const float f[4][3] = {{p[i][0], p[i][1], 0}, {p[j][0], p[j][1], 0}, {p[j][0] + nx, p[j][1] + ny, 0}, {p[i][0] + nx, p[i][1] + ny, 0}};
+        const uint32_t cf[4] = {c[i], c[j], c[j] & 0xffffffu, c[i] & 0xffffffu};
+        gfx_quad(f, uv, cf);
+    }
+#endif
     gfx_quad((const float (*)[3])p, uv, c);
+}
+
+// how many of the board's metres up it look as long as one across it, there
+static float st_up(float x, float z)
+{
+    float a[2], b[2], c[2], d[2];
+    st_pt(x - 0.05f, z, &a[0], &a[1]), st_pt(x + 0.05f, z, &b[0], &b[1]), st_pt(x, z - 0.05f, &c[0], &c[1]), st_pt(x, z + 0.05f, &d[0], &d[1]);
+    return fabsf(b[0] - a[0]) / fmaxf(fabsf(c[1] - d[1]), 1e-3f);
+}
+
+// A line round the well, its corners round: from m0 to m1 out from its sides (metres across the board; as thick to look at along its two ends). Its colour goes by which way each stretch
+// of it faces: up the board, across it, down it
+static void st_ring(float w0, float w1, float z0, float z1, float m0, float m1, float round_, uint32_t up, uint32_t side, uint32_t down)
+{
+#ifdef __vita__
+    enum { STEPS = 2 };
+#else
+    enum { STEPS = 5 };
+#endif
+    const float lo = fminf(w0, w1), hi = fmaxf(w0, w1), k0 = st_up((w0 + w1) / 2, z0), k1 = st_up((w0 + w1) / 2, z1);
+    float in[4 * (STEPS + 1)][2], out[4 * (STEPS + 1)][2];
+    uint32_t c[4 * (STEPS + 1)];
+    int n = 0;
+    // from the near left corner round: near left, far left, far right, near right
+    for (int k = 0; k < 4; k++) {
+        const bool right = k == 2 || k == 3, far_ = k == 1 || k == 2;
+        const float x = right ? hi : lo, z = far_ ? z1 : z0, kz = far_ ? k1 : k0, sx = right ? 1 : -1, sz = far_ ? 1 : -1;
+        for (int i = 0; i <= STEPS; i++, n++) {
+            // (each corner's arc from the side it comes by to the one it leaves by)
+            const float t = (float)i / STEPS * 1.5707963f, a = k == 0 || k == 2 ? t : t, ca = k == 0 || k == 2 ? sinf(a) : cosf(a), sa = k == 0 || k == 2 ? cosf(a) : sinf(a);
+            for (int e = 0; e < 2; e++) {
+                const float m = e ? m1 : m0, r = round_ + m;
+                float * o = e ? out[n] : in[n];
+                o[0] = x + sx * (m - r + r * ca), o[1] = z + sz * (m - r + r * sa) * kz;
+            }
+            c[n] = st_mix(side, far_ ? up : down, sa * sa);
+        }
+    }
+    for (int i = 0; i < n; i++) {
+        const int j = (i + 1) % n;
+        const float q[4][3] = {{in[i][0], 0, in[i][1]}, {in[j][0], 0, in[j][1]}, {out[j][0], 0, out[j][1]}, {out[i][0], 0, out[i][1]}};
+        st_face(q, c[i], c[j], c[j], c[i]);
+    }
 }
 
 // The meters' housing, as Stage Tour's is made (its own recording, at three times its size): a solid piece on the board's edge - a light outer edge, a groove,
@@ -17036,15 +17139,16 @@ static void st_face(const float q[4][3], uint32_t c0, uint32_t c1, uint32_t c2, 
 // seam and a slate bevel onto the board, the last two on up beside the meter (Stage Tour's, four times its size). It stopped dead at the meters' feet, a thin white line
 // from there on ("o hud de baixo ... o rail claude" - the user). Not up the board past the meters: that they had, and threw out
 #define ST_BAR 0.118f                    // how far out from the board's edge
-#define ST_HANG 0.250f                   // ... and above the meter, where the plates clip on to it (a quarter of a lane: measured on Stage Tour's own)
+#define ST_HANG 0.225f                   // ... and above the meter, where the plates clip on to it (measured on Stage Tour's own)
+#define ST_LIP 0.007f                    // the light line along a piece's outer edge
 static void st_hang(float e, float side, float from, float to)
 {
-    // one flat bar of steel: a light outer edge, the face, a dark line outside it; past the upper plate it runs out into the board's edge
-    static const struct { float a, b; uint8_t c0[3], c1[3]; } o_[3] = {{0.012f, ST_HANG - 0.022f, {55, 56, 60}, {67, 68, 72}}, {ST_HANG - 0.022f, ST_HANG, {104, 105, 110}, {84, 85, 90}},
-                                                                       {ST_HANG, ST_HANG + 0.016f, {11, 12, 12}, {11, 12, 12}}};
-    for (int k = 0; k < 3; k++) {
+    // one flat bar of steel: a light outer edge, a groove, the face; past the upper plate it runs out into the board's edge
+    static const struct { float a, b; uint8_t c0[3], c1[3]; } o_[4] = {{ST_HANG, ST_HANG + 0.012f, {14, 15, 17}, {14, 15, 17}}, {0.012f, ST_HANG - 0.022f, {50, 51, 57}, {61, 62, 68}},
+                                                                       {ST_HANG - 0.022f, ST_HANG - ST_LIP, {36, 37, 41}, {42, 43, 48}}, {ST_HANG - ST_LIP, ST_HANG, {112, 114, 120}, {100, 102, 108}}};
+    for (int k = 0; k < 4; k++) {
         const float xa = e + side * o_[k].a, xb = e + side * o_[k].b;
-        const uint32_t ca = RGBA(o_[k].c0[0], o_[k].c0[1], o_[k].c0[2], 255), cb = RGBA(o_[k].c1[0], o_[k].c1[1], o_[k].c1[2], k == 2 ? 170 : 255);
+        const uint32_t ca = RGBA(o_[k].c0[0], o_[k].c0[1], o_[k].c0[2], k ? 255 : 170), cb = RGBA(o_[k].c1[0], o_[k].c1[1], o_[k].c1[2], k ? 255 : 0);
         const float q[4][3] = {{xa, 0, from}, {xb, 0, from}, {xb, 0, to}, {xa, 0, to}}, f[4][3] = {{xa, 0, to}, {xb, 0, to}, {xb, 0, to + 0.7f}, {xa, 0, to + 0.7f}};
         st_face(q, ca, cb, cb, ca);
         st_face(f, ca, cb, cb & 0xffffffu, ca & 0xffffffu);
@@ -17053,12 +17157,12 @@ static void st_hang(float e, float side, float from, float to)
 
 static void st_bar(float e, float side, float foot, float top)
 {
-    static const struct { float a, b; uint8_t c0[3], c1[3]; } o_[3] = {{0.012f, 0.102f, {57, 58, 60}, {80, 81, 84}}, {0.102f, ST_BAR, {122, 123, 127}, {94, 95, 98}},
-                                                                       {ST_BAR, ST_BAR + 0.012f, {11, 12, 12}, {11, 12, 12}}};
+    static const struct { float a, b; uint8_t c0[3], c1[3]; } o_[3] = {{ST_BAR, ST_BAR + 0.012f, {14, 15, 17}, {14, 15, 17}}, {0.012f, ST_BAR - 0.006f, {62, 63, 67}, {84, 86, 90}},
+                                                                       {ST_BAR - 0.006f, ST_BAR, {112, 114, 119}, {104, 106, 111}}};
     const float z0 = Z_NEAR;
     for (int k = 0; k < 3; k++) {
         const float xa = e + side * o_[k].a, xb = e + side * o_[k].b;
-        const uint32_t ca = RGBA(o_[k].c0[0], o_[k].c0[1], o_[k].c0[2], 255), cb = RGBA(o_[k].c1[0], o_[k].c1[1], o_[k].c1[2], k == 2 ? 150 : 255);
+        const uint32_t ca = RGBA(o_[k].c0[0], o_[k].c0[1], o_[k].c0[2], k ? 255 : 170), cb = RGBA(o_[k].c1[0], o_[k].c1[1], o_[k].c1[2], k ? 255 : 0);
         const float q[4][3] = {{xa, 0, z0}, {xb, 0, z0}, {xb, 0, foot}, {xa, 0, foot}};
         st_face(q, ca, cb, cb, ca);
     }
@@ -17080,66 +17184,35 @@ static void st_bar(float e, float side, float foot, float top)
     }
 }
 
-// bar: the rail's outer edge, that the foot's cut in to
-static void st_housing(float out, float in, float bar, float w0, float w1, float z0, float z1, float far_)
+// The meter's housing on that rail: the rail widened to hold it, with one short shoulder at its head and, past the well, cut back into the rail on the slant with the thick front of the
+// block under the cut. out: its outer side; bar, hang: the rail's below it and above. (Its head was a long slant of three colours that met the rail in a crease, its foot a light grey wedge:
+// "the hud is better but still kinda weird")
+static void st_housing(float out, float in, float bar, float hang, float z0, float z1)
 {
-    const float d = in > out ? 1 : -1, step = z0 - 0.055f, near_z = z0 - 0.175f, deep = -0.21f;     // (d: toward the board)
-    const uint32_t f0 = RGBA(86, 86, 89, 255), f1 = RGBA(66, 67, 69, 255);
-    // Its foot, by the buttons: a short lip past the well, cut in to the board's edge, and the thick front of the block under it. (It ran on half as long again
-    // as the button row, a pale spike hanging off the board with nothing under it: "if I said the hud isn't done, the hud isn't done (the bottom one)")
-    // (the front's foot runs in to the board's own edge, further down it: nothing hangs under the board)
-    const float under[2][4][3] = {{{out, 0, z0 + 0.5f}, {out, 0, step}, {out, deep, step}, {out, deep, z0 + 0.5f}},
-                                  {{out, 0, step}, {bar, 0, near_z}, {bar, 0, near_z - 0.155f}, {out, deep, step}}};
-    st_face(under[0], RGBA(45, 45, 47, 255), RGBA(45, 45, 47, 255), RGBA(22, 23, 23, 255), RGBA(22, 23, 23, 255));
-    st_face(under[1], RGBA(64, 65, 67, 255), RGBA(49, 49, 51, 255), RGBA(25, 25, 26, 255), RGBA(32, 32, 33, 255));
-    const float foot[2][4][3] = {{{out, 0, z0}, {in, 0, z0}, {in, 0, step}, {out, 0, step}}, {{out, 0, step}, {in, 0, step}, {in, 0, near_z}, {bar, 0, near_z}}};
-    st_face(foot[0], f0, f1, f1, f0);
-    st_face(foot[1], f0, f1, f1, f1);
-    const float top[4][3] = {{out, 0, z1}, {in, 0, z1}, {in, 0, z1 + far_}, {in, 0, z1 + far_}};
-    st_face(top, f0, f1, f1, f1);
-    // the slants' edges, lit
-    const float e = 0.016f * d, lit[2][4][3] = {{{out, 0, step}, {out + e, 0, step + 0.022f}, {bar + e, 0, near_z + 0.024f}, {bar, 0, near_z}},
-                                                {{out, 0, z1}, {out + e, 0, z1 - 0.01f}, {in, 0, z1 + far_ - 0.05f}, {in, 0, z1 + far_}}};
-    st_face(lit[0], RGBA(109, 110, 114, 255), RGBA(89, 90, 93, 255), RGBA(84, 85, 88, 255), RGBA(99, 100, 103, 255));
-    st_face(lit[1], RGBA(120, 121, 126, 255), RGBA(109, 110, 114, 255), RGBA(95, 96, 100, 255), RGBA(101, 102, 105, 255));
-    const float side_[4][3] = {{out, 0, step}, {out, 0, z0}, {out + e, 0, z0}, {out + e, 0, step}};
-    st_face(side_, RGBA(126, 128, 132, 255), RGBA(126, 128, 132, 255), RGBA(115, 117, 121, 255), RGBA(115, 117, 121, 255));
-    // across its middle, from the outside in: how far from the outer side (of what's outside the well), and what it is
-    static const struct { float a, b; uint8_t c0[3], c1[3]; } o_[5] = {{0, 0.20f, {129, 130, 135}, {118, 119, 123}}, {0.20f, 0.30f, {37, 37, 39}, {43, 44, 45}},
-                                                                       {0.30f, 0.72f, {89, 90, 93}, {75, 76, 79}}, {0.72f, 0.94f, {115, 116, 120}, {95, 96, 99}},
-                                                                       {0.94f, 1, {11, 12, 12}, {11, 12, 12}}};
-    static const struct { float a, b; uint8_t c0[3], c1[3]; } i_[4] = {{0, 0.08f, {11, 12, 12}, {11, 12, 12}}, {0.08f, 0.34f, {89, 90, 93}, {89, 90, 93}},
-                                                                       {0.34f, 0.86f, {72, 72, 75}, {58, 58, 60}}, {0.86f, 1, {27, 28, 28}, {27, 28, 28}}};
-    for (int k = 0; k < 9; k++) {
-        const bool outer = k < 5;
-        const float A = outer ? out : w1, B = outer ? w0 : in, a = outer ? o_[k].a : i_[k - 5].a, b = outer ? o_[k].b : i_[k - 5].b;
-        const uint8_t * u = outer ? o_[k].c0 : i_[k - 5].c0, * v = outer ? o_[k].c1 : i_[k - 5].c1;
-        const uint32_t cu = RGBA(u[0], u[1], u[2], 255), cv = RGBA(v[0], v[1], v[2], 255);
-        const float q[4][3] = {{A + (B - A) * a, 0, z0}, {A + (B - A) * b, 0, z0}, {A + (B - A) * b, 0, z1}, {A + (B - A) * a, 0, z1}};
-        st_face(q, cu, cv, cv, cu);
-    }
-    // the ridge goes on across the well's near end (its two sides stopped short there, in stubs), a seam under it
-    const float ra = out + (w0 - out) * 0.72f, rb = w1 + (in - w1) * 0.34f;
-    const float across[2][4][3] = {{{ra, 0, z0 - 0.012f}, {rb, 0, z0 - 0.012f}, {rb, 0, z0}, {ra, 0, z0}}, {{ra, 0, z0}, {rb, 0, z0}, {rb, 0, z0 + 0.027f}, {ra, 0, z0 + 0.027f}}};
-    st_face(across[0], RGBA(42, 42, 44, 255), RGBA(42, 42, 44, 255), RGBA(42, 42, 44, 255), RGBA(42, 42, 44, 255));
-    st_face(across[1], RGBA(95, 96, 99, 255), RGBA(102, 103, 107, 255), RGBA(106, 107, 111, 255), RGBA(115, 116, 120, 255));
+    const float d = in > out ? 1 : -1, kf = st_up(out, z0), kh = st_up(out, z1), step = z0 - 0.050f * kf, cut = step - fabsf(out - bar) * 0.72f * kf, deep = -0.21f, sh = z1 + 0.030f * kh, lip = ST_LIP * d;
+    const uint32_t f0 = RGBA(74, 75, 80, 255), f1 = RGBA(62, 63, 68, 255), h0 = RGBA(61, 62, 68, 255), h1 = RGBA(50, 51, 57, 255), li = RGBA(118, 120, 126, 255), lh = RGBA(104, 106, 112, 255);
+    // the front of the block, slate, in its own shade
+    const float under[2][4][3] = {{{out, 0, z0 + 0.45f}, {out, 0, step}, {out, deep, step}, {out, deep, z0 + 0.45f}}, {{out, 0, step}, {bar, 0, cut}, {bar, deep * 0.80f, cut}, {out, deep, step}}};
+    st_face(under[0], RGBA(33, 34, 46, 255), RGBA(38, 39, 52, 255), RGBA(23, 24, 33, 255), RGBA(20, 21, 29, 255));
+    st_face(under[1], RGBA(24, 25, 34, 255), RGBA(20, 21, 29, 255), RGBA(29, 30, 41, 255), RGBA(37, 38, 51, 255));
+    // its face, from the shoulder down to the cut
+    const float face[4][4][3] = {{{out, 0, z0}, {in, 0, z0}, {in, 0, z1}, {out, 0, z1}}, {{out, 0, z1}, {in, 0, z1}, {in, 0, sh}, {hang, 0, sh}},
+                                 {{out, 0, step}, {in, 0, step}, {in, 0, z0}, {out, 0, z0}}, {{bar, 0, cut}, {in, 0, cut}, {in, 0, step}, {out, 0, step}}};
+    st_face(face[0], f0, f1, h1, h0), st_face(face[1], h0, h1, h1, h0), st_face(face[2], f0, f1, f1, f0), st_face(face[3], RGBA(84, 86, 90, 255), RGBA(66, 67, 71, 255), f1, f0);
+    // a light line all along its outer edge: down the rail's into the shoulder, down the side, along the cut
+    const float line[3][4][3] = {{{hang, 0, sh}, {hang + lip, 0, sh}, {out + lip, 0, z1 - 0.004f * kh}, {out, 0, z1}}, {{out, 0, step}, {out + lip, 0, step + 0.004f * kf}, {out + lip, 0, z1 - 0.004f * kh}, {out, 0, z1}},
+                                 {{out, 0, step}, {out + lip, 0, step + 0.010f * kf}, {bar + lip, 0, cut + 0.010f * kf}, {bar, 0, cut}}};
+    st_face(line[0], lh, lh, lh, lh), st_face(line[1], li, li, lh, lh), st_face(line[2], RGBA(134, 136, 142, 255), RGBA(112, 114, 119, 255), RGBA(104, 106, 111, 255), RGBA(124, 126, 131, 255));
 }
 
-// the well's corners rounded: the ridge's colour over what's past an arc in each of its four
-static void st_well_corners(float w0, float w1, float z0, float z1)
+// What the meter's set in: a dark gap round its lamps, a bevel, a groove and a light line, all of them round at the corners. After the lamps: their ends are under it
+static void st_well(float w0, float w1, float z0, float z1)
 {
-    const float rx = fabsf(w1 - w0) * 0.2f;
-    for (int k = 0; k < 4; k++) {
-        const float x = k & 1 ? w1 : w0, z = k & 2 ? z1 : z0, dx = (k & 1 ? -1 : 1) * (w1 > w0 ? rx : -rx), dz = (k & 2 ? -1 : 1) * 0.085f;
-        const uint32_t c = k & 2 ? RGBA(90, 91, 94, 255) : RGBA(109, 110, 114, 255);
-        for (int i = 0; i < 3; i++) {
-            const float a = i * 1.5708f / 3, b = (i + 1) * 1.5708f / 3;
-            const float q[4][3] = {{x, 0, z}, {x + dx * (1 - sinf(a)), 0, z + dz * (1 - cosf(a))}, {x + dx * (1 - sinf(b)), 0, z + dz * (1 - cosf(b))}, {x, 0, z}};
-            st_face(q, c, c, c, c);
-        }
-    }
+    st_ring(w0, w1, z0, z1, -0.012f, 0.004f, 0.016f, RGBA(9, 10, 12, 255), RGBA(9, 10, 12, 255), RGBA(9, 10, 12, 255));
+    st_ring(w0, w1, z0, z1, 0.004f, 0.024f, 0.012f, RGBA(70, 71, 75, 255), RGBA(84, 85, 89, 255), RGBA(112, 113, 117, 255));
+    st_ring(w0, w1, z0, z1, 0.024f, 0.031f, 0.012f, RGBA(24, 25, 28, 255), RGBA(27, 28, 31, 255), RGBA(27, 28, 31, 255));
+    st_ring(w0, w1, z0, z1, 0.031f, 0.040f, 0.012f, RGBA(142, 144, 150, 255), RGBA(120, 122, 128, 255), RGBA(146, 148, 153, 255));
 }
-
 
 // an oval on the board (x across, z up it), in its perspective: rx, rz its radii; q0..q1 the part of it from below its
 // middle (-1) to above (1) - 0..1 its far half (a pair of shoulders); cin at the middle, cout at the edge
@@ -17206,6 +17279,8 @@ static void st_rail(float side, float ztop, float zmeter, float level, bool rock
     // (the mark's cell short, as Stage Tour's: half a metre of black under the lamps, a quarter now, and the lamps come down to it)
     const float mz0 = 0.275f, mz1 = zmeter, sz0 = 0.0f, sz1 = 0.245f, zmeter_max = ztop;
     bool solid = false;                 // (in its housing)
+    if (railmode == 1)
+        w0 = e + side * (side < 0 ? 0.286f : 0.067f), w1 = e + side * (side < 0 ? 0.067f : 0.286f);     // (as much metal between it and the board as outside it: it sat on the board's very edge)
     if (railmode == 1) {
         // Stage Tour's way (its footage, close up): no rail up the board, but a slim dark frame round each meter and the
         // recess at its foot, flush with the board; on the left the frame's outer side carries on up as a spine to the
@@ -17238,11 +17313,12 @@ static void st_rail(float side, float ztop, float zmeter, float level, bool rock
 #endif
         }
         if (!flat_) {
-            const float far_ = fminf(0.62f, fmaxf(0, zmeter_max - fz1));
-            if (st_plates_z > mz1)
+            const bool hung = st_plates_z > mz1;
+            const float a = side < 0 ? w0 : w1, foot_ = sz0 - 0.045f * st_up(a, sz0), head = mz1 + 0.045f * st_up(a, mz1);
+            if (hung)
                 st_hang(e, side, mz1 - 0.1f, st_plates_z);
-            st_housing(side < 0 ? fx0 - 0.012f : fx1 + 0.012f, side < 0 ? fx1 : fx0, e + side * ST_BAR, side < 0 ? w0 : w1, side < 0 ? w1 : w0, sz0 - 0.045f, mz1 + 0.045f, far_);
-            st_bar(e, side, sz0 - 0.045f - 0.17f, fmaxf(mz1 + 0.045f, st_plates_z));
+            st_bar(e, side, foot_, fmaxf(head, st_plates_z));              // (the housing over its top: its light line stops where the cut comes into it)
+            st_housing(e + side * 0.353f, e + side * 0.012f, e + side * ST_BAR, e + side * (hung ? ST_HANG : 0.02f), foot_, head);
             st_wquad(w0, w1, sz0 - 0.02f, mz1 + 0.02f, RGBA(11, 12, 15, 255), RGBA(11, 12, 15, 255));
             {
                 // (the cell's own light: the crowd's teal, red when they're against you; Star Power's once there's enough of it)
@@ -17375,7 +17451,7 @@ static void st_rail(float side, float ztop, float zmeter, float level, bool rock
         const uint32_t k0 = RGBA(0, 0, 0, 120), k1 = RGBA(0, 0, 0, 0);
         const float l_[4][3] = {{w0, 0, mz0}, {w0 + r_, 0, mz0}, {w0 + r_, 0, mz1}, {w0, 0, mz1}}, r2[4][3] = {{w1, 0, mz0}, {w1 - r_, 0, mz0}, {w1 - r_, 0, mz1}, {w1, 0, mz1}};
         st_face(l_, k0, k1, k1, k0), st_face(r2, k0, k1, k1, k0);
-        st_well_corners(w0, w1, sz0 - 0.02f, mz1 + 0.02f);
+        st_well(w0, w1, sz0 - 0.012f, mz1 + 0.012f);
     }
     // the slot: a shadow under its far lip, a light line along its near one (sunk into the frame, not painted on it)
     st_wquad(w0, w1, sz1 - (sz1 - sz0) * 0.14f, sz1, RGBA(0, 0, 0, 0), RGBA(0, 0, 0, 120));
@@ -17706,8 +17782,8 @@ static void st_hung(const StHung * h)
     int n = h->s < 0 ? st_path(a, ar, 4, p) : st_path(b, br, 4, p);
     const uint32_t d = RGBA(12, 12, 15, 230);
     st_edge(p, n, 0, 0, -0.2f, 1.2f, d, d, d, true);
-    st_fill(p, n, RGBA(78, 81, 91, 255), RGBA(56, 58, 67, 255));
-    st_edge(p, n, 0, 0, -1.1f, 0.1f, RGBA(168, 170, 175, 255), RGBA(128, 130, 136, 255), RGBA(112, 114, 120, 255), false);
+    st_fill(p, n, RGBA(57, 58, 68, 255), RGBA(46, 47, 56, 255));
+    st_edge(p, n, 0, 0, -1.1f, 0.1f, RGBA(158, 160, 164, 255), RGBA(112, 114, 119, 255), RGBA(92, 94, 99, 255), false);
     n = st_hung_face(h, p);
     st_edge(p, n, 0, 0, -0.2f, 1.1f, d, d, d, true);
     st_fill(p, n, ST_FACE_TOP, ST_FACE_FOOT);
@@ -17715,16 +17791,115 @@ static void st_hung(const StHung * h)
     // (over the cut's own edge where the hook leaves it: its steel, between the light lines above and below)
     const float c0 = h->ct + h->s * 4.2f, k0 = h->top + 1.15f, k1 = h->top + th - 1.0f, x0 = h->ct - h->s * 2.4f;
     const float q[4][2] = {{c0, k0}, {x0, k0}, {x0 + lean * (k1 - k0), k1}, {c0 + lean * (k1 - k0), k1}};
-    st_quad(q, RGBA(66, 68, 76, 255), RGBA(54, 56, 64, 255));
+    st_quad(q, RGBA(54, 55, 63, 255), RGBA(45, 46, 54, 255));
 }
 
-// the dial's body: a short black cylinder, its side seen on the left, a silver line round its face
+// The dial, drawn once and kept as a picture: its body (a short black cylinder, its slate side seen on the left), its face (a silver line, the bed of the ring, a bevel, the glass) and the
+// ring's ten segments in white, to be coloured. Sixteen looks at each pixel of it: every circle of it was a polygon of sixty-four sides cut hard, a dotted line on a big screen
+enum { DIAL_BODY, DIAL_FACE, DIAL_RING };
+#ifdef __vita__
+enum { DIAL_N = 128, DIAL_SUB = 3 };
+#else
+enum { DIAL_N = 256, DIAL_SUB = 4 };
+#endif
+#define DIAL_R 1.28f                    // (half of each picture's side, in the face's radii)
+#define DIAL_BEZ 1.185f
+static Tex * dial_tex;
+
+static bool dial_at(int what, float x, float y, float c[3])
+{
+    const float r = sqrtf(x * x + y * y), t = clamp01((y / fmaxf(r, 1e-4f) + 1) / 2);       // (0 at the top of a circle, 1 at its foot)
+    #define LIT(R0, G0, B0, R1, G1, B1) (c[0] = (R0) + ((R1) - (R0)) * t, c[1] = (G0) + ((G1) - (G0)) * t, c[2] = (B0) + ((B1) - (B0)) * t, true)
+    if (what == DIAL_BODY) {
+        if (r < DIAL_BEZ) {
+            // (nearly black, a breath of light on its upper edge)
+            const float k = clamp01((r - 1.10f) / 0.085f) * (1 - t);
+            c[0] = 29 - 14 * t + 34 * k, c[1] = 29 - 14 * t + 35 * k, c[2] = 32 - 15 * t + 38 * k;
+            return true;
+        }
+        const float sx = x + 0.060f, sy = y - 0.042f;
+        return sx * sx + sy * sy < DIAL_BEZ * DIAL_BEZ && LIT(52, 55, 68, 26, 28, 37);
+    }
+    if (what == DIAL_RING) {
+        if (r < 0.735f || r > 0.980f)
+            return false;
+        const float a = atan2f(x, -y) / 6.2831853f * 10, u = a - floorf(a), gap = 0.017f / r * 10 / 6.2831853f;     // (a line as thick at its inside as at its outside)
+        const float v = 1 - 0.13f * t;
+        c[0] = c[1] = c[2] = 255 * v;
+        return u > gap && u < 1 - gap;
+    }
+    if (r > 1.045f)
+        return false;
+    if (r > 0.995f)
+        return LIT(196, 199, 204, 96, 99, 106);
+    if (r > 0.672f)
+        return LIT(18, 18, 20, 15, 15, 17);
+    if (r > 0.590f) {
+        const float k = 1 - fabsf(r - 0.631f) / 0.041f;
+        return LIT(120 + 66 * k, 122 + 67 * k, 127 + 67 * k, 46 + 26 * k, 48 + 26 * k, 53 + 26 * k);
+    }
+    c[0] = c[1] = c[2] = 28 + 20 * clamp01((y / 0.59f + 1) / 2);
+    return true;
+    #undef LIT
+}
+
+static void dial_make(void)
+{
+    uint8_t * px = malloc((size_t)DIAL_N * 4 * DIAL_N * 4);
+    if (!px)
+        return;
+    for (int what = 0; what < 4; what++)
+        for (int y = 0; y < DIAL_N; y++)
+            for (int x = 0; x < DIAL_N; x++) {
+                float sum[3] = {0, 0, 0};
+                int in = 0;
+                for (int k = 0; k < DIAL_SUB * DIAL_SUB && what < 3; k++) {
+                    float c[3];
+                    const float u = (x + (k % DIAL_SUB + 0.5f) / DIAL_SUB) / DIAL_N * 2 - 1, v = (y + (k / DIAL_SUB + 0.5f) / DIAL_SUB) / DIAL_N * 2 - 1;
+                    if (dial_at(what, u * DIAL_R, v * DIAL_R, c))
+                        in++, sum[0] += c[0], sum[1] += c[1], sum[2] += c[2];
+                }
+                uint8_t * o = px + ((size_t)y * DIAL_N * 4 + what * DIAL_N + x) * 4;
+                for (int c = 0; c < 3; c++)
+                    o[c] = in ? (uint8_t)(sum[c] / in + 0.5f) : what == DIAL_RING ? 255 : 60;
+                o[3] = (uint8_t)(255 * in / (DIAL_SUB * DIAL_SUB));
+            }
+    dial_tex = tex_rgba(px, DIAL_N * 4, DIAL_N, TEX_MIPMAP);
+    free(px);
+}
+
+static void dial_put(int what, float cx, float cy, float r)
+{
+    if (!dial_tex)
+        dial_make();
+    if (!dial_tex)
+        return;
+    const Sprite s = {dial_tex, what * 0.25f, 0, (what + 1) * 0.25f, 1, DIAL_N, DIAL_N};
+    gfx_sprite(&s, cx - r * DIAL_R, cy - r * DIAL_R, 2 * r * DIAL_R, 2 * r * DIAL_R, WHITE);
+}
+
+// one of the ring's ten, in a colour: the slice of the picture it's in
+static void dial_segment(float cx, float cy, float r, int k, uint32_t c)
+{
+    if (!dial_tex)
+        return;
+    const float a0 = k * 0.62831853f, a1 = (k + 1) * 0.62831853f, in = 0.70f, out = 1.045f;
+    const float d[4][2] = {{sinf(a0) * in, -cosf(a0) * in}, {sinf(a0) * out, -cosf(a0) * out}, {sinf(a1) * out, -cosf(a1) * out}, {sinf(a1) * in, -cosf(a1) * in}};
+    float p[4][3], uv[4][2];
+    for (int i = 0; i < 4; i++) {
+        p[i][0] = cx + d[i][0] * r, p[i][1] = cy + d[i][1] * r, p[i][2] = 0;
+        uv[i][0] = (DIAL_RING + 0.5f + d[i][0] / DIAL_R * 0.5f) * 0.25f, uv[i][1] = 0.5f + d[i][1] / DIAL_R * 0.5f;
+    }
+    const uint32_t cc[4] = {c, c, c, c};
+    gfx_tex(dial_tex);
+    gfx_quad((const float (*)[3])p, (const float (*)[2])uv, cc);
+}
+
 static void st_dial_bezel(float cx, float cy, float bez)
 {
     if (st_shadow_on())
         st_arc_fade(cx + bez * 0.03f, cy + bez * 0.08f, bez * 0.88f, bez * 1.16f, RGBA(0, 0, 0, 150));
-    st_arc_lit(cx - bez * 0.035f, cy + bez * 0.025f, 0, bez, 0, 6.2832f, RGBA(66, 69, 80, 255), RGBA(30, 32, 40, 255));
-    st_arc_lit(cx, cy, 0, bez, 0, 6.2832f, RGBA(32, 32, 35, 255), RGBA(11, 11, 13, 255));
+    dial_put(DIAL_BODY, cx, cy, bez / DIAL_BEZ);
 }
 
 // the dial, and what it answers to: it kicks as the multiplier goes up, and shakes when it's lost
@@ -17746,20 +17921,14 @@ static void st_dial_face(float cx, float cy, float r, int m)
     const float up = ev_at(G.ev.up, 0.45f), lost = ev_at(G.ev.lost, 0.5f);
     const uint32_t ring_c = G.sp_active ? mc[4] : mc[base < 4 ? base : 3], digit_c = G.streak == 0 && !G.sp_active ? RGBA(196, 200, 208, 255) : st_mix(G.sp_active ? mc[4] : mc[base - 1], WHITE, 0.14f);
     // (its ring, four times its size: one flat colour, fine dark lines between ten segments - a note each - in a silver line that's brightest on top)
-    const float R0 = r * 0.73f, R1 = r * 0.985f;
-    st_arc_lit(cx, cy, r * 0.985f, r * 1.045f, 0, 6.2832f, RGBA(186, 189, 194, 255), RGBA(92, 95, 102, 255));
-    st_arc(cx, cy, 0, r * 0.99f, 0, 6.2832f, RGBA(17, 17, 19, 255));
+    const float R0 = r * 0.735f, R1 = r * 0.980f;
+    dial_put(DIAL_FACE, cx, cy, r);
     enum { SEGS = 10 };
     const int into = base >= 4 ? SEGS : G.streak % SEGS;
-    const uint32_t ring_low = st_mix(ring_c, RGBA(0, 0, 0, 255), 0.13f);
     for (int k = 0; k < SEGS; k++) {
-        const float a0 = -1.5708f + (k + 0.028f) * 6.2832f / SEGS, sw = 6.2832f / SEGS * 0.944f;
         // (the one this note lit: brighter for a moment)
         const float hot = k == into - 1 && base < 4 ? 1 - clamp01((float)(G.t - G.rate_t) / 0.22f) : 0;
-        if (k < into)
-            st_arc_lit(cx, cy, R0, R1, a0, sw, st_mix(ring_c, WHITE, 0.10f + 0.5f * hot), st_mix(ring_low, WHITE, 0.5f * hot));
-        else
-            st_arc_lit(cx, cy, R0, R1, a0, sw, RGBA(44, 45, 47, 255), RGBA(33, 34, 36, 255));
+        dial_segment(cx, cy, r, k, k < into ? st_mix(ring_c, WHITE, 0.06f + 0.5f * hot) : RGBA(44, 45, 48, 255));
     }
     if (up < 1 || lost < 1) {
         // (up: its new colour thrown out as a ring of light; lost: the ring red, dying down)
@@ -17773,9 +17942,6 @@ static void st_dial_face(float cx, float cy, float r, int m)
         st_arc(cx, cy, R0, R1, 0, 6.2832f, c | (uint32_t)((up < 1 ? 150 : 215) * a) << 24);
         gfx_blend(BLEND_ALPHA);
     }
-    // the glass over the number: a silver bevel, bright on top, and its face
-    st_arc_lit(cx, cy, r * 0.585f, r * 0.675f, 0, 6.2832f, RGBA(176, 179, 184, 255), RGBA(58, 60, 65, 255));
-    st_arc_lit(cx, cy, 0, r * 0.60f, 0, 6.2832f, RGBA(30, 30, 31, 255), RGBA(47, 47, 48, 255));
     char t[8];
     snprintf(t, sizeof(t), "%d", m);
     const float k_ = m >= 10 ? 0.74f : 1, dh = r * 0.80f * k_, dw = r * 0.40f * k_, xw = r * 0.12f * k_, gap = r * 0.085f * k_, tot = (float)strlen(t) * (dw + gap) + 2 * xw;
@@ -17929,7 +18095,7 @@ static void draw_hud_st(void)
     if (cy > oy0 - r)
         cy = oy0 - r * 1.2f;
     // (tucked in against the meter, its left inside the plates' - measured on Stage Tour's: it stood off on its own, out past them)
-    float cx = EDGE_X(cy) - bez - 4.5f * pk;
+    float cx = EDGE_X(cy) - bez - 12.0f * pk;
     if (duo.on && cx - bez < edge) {
         const float room = cx + bez - edge;     // (the first of four, at the screen's edge: as big as fits)
         bez = room / 2;
@@ -17937,10 +18103,17 @@ static void draw_hud_st(void)
         cx = edge + bez;
     }
     {
-        const float y0 = cy + bez * 0.60f, y1 = cy + bez * 0.90f;
-        const float br[4][2] = {{cx + bez * 0.6f, y0 - bez * 0.05f}, {EDGE_X(y0) + 1.2f, y0}, {EDGE_X(y1) + 1.2f, y1}, {cx + bez * 0.3f, y1}};
-        st_quad(br, RGBA(46, 48, 56, 255), RGBA(24, 25, 30, 255));
-        st_line(br[0][0], br[0][1], br[1][0], y0, 0.9f, RGBA(84, 87, 95, 255));
+        // (an arm of the same black steel, down out of its right side on to the meter's housing: what holds it)
+        const float a = 0.62f, ca = cosf(a), sa = sinf(a), t = bez * 0.15f, x0 = cx + ca * bez * 0.80f, y0 = cy + sa * bez * 0.80f;
+        float len = bez * 0.2f;
+        for (int k = 0; k < 24 && x0 + ca * len < EDGE_X(y0 + sa * len) + 2.0f * pk; k++)
+            len += bez * 0.03f;
+        const float br[4][2] = {{x0 + sa * t, y0 - ca * t}, {x0 + ca * len + sa * t, y0 + sa * len - ca * t}, {x0 + ca * len - sa * t, y0 + sa * len + ca * t}, {x0 - sa * t, y0 + ca * t}}, rr[4] = {0, 0, 0, 0};
+        float p[ST_PATH][2];
+        const int n = st_path(br, rr, 4, p);
+        st_edge(p, n, 0, 0, -0.2f, 1.1f, RGBA(9, 9, 12, 220), RGBA(9, 9, 12, 220), RGBA(9, 9, 12, 220), true);
+        st_quad(br, RGBA(44, 46, 56, 255), RGBA(24, 25, 32, 255));
+        st_line(br[0][0], br[0][1] + 0.6f, br[1][0], br[1][1] + 0.6f, 0.9f, RGBA(96, 98, 108, 255));
         st_dial_bezel(cx, cy, bez);
     }
     st_dial(cx, cy, r, m);
