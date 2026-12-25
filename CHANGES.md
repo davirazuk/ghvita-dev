@@ -2,6 +2,29 @@
 
 Every change to the standalone game and to the port workspace is listed here, newest first.
 
+## 2026-12-24 — Sixty frames everywhere; a stage you look at through a lens; shots of our own; who stood still is written down
+- **The browser** played at 28 to 31 frames a second on a fast laptop. Now 60, with everything on, its thread idle three quarters of the time:
+  - its own layer from the game's OpenGL 1.1 calls to WebGL (tools/web/gl_web.c), for Emscripten's stand-in (LEGACY_GL_EMULATION): venues, models and instruments stay on the graphics card (they were sent again
+    for every frame), 590 calls a frame for 3100, 3 ms of drawing for 25. WebGL 2, or 1 where that's all there is;
+  - one wait a frame, on the screen's refresh (`web_pace`). There were three on timers, and a browser makes each 4 ms at least;
+  - the band posed four numbers at a time (WebAssembly's vectors), in turns, not when out of the picture. Two builds of it: `ghvita.js` is a few lines (tools/web/pick.js) that take the one this browser can run;
+  - the page fetches 9 MB before the game starts, not 43 (tools/web/site_sync.py): the venues' pictures, the drawn band and the highways come when they're opened. The headings' font, Stage Tour's HUD and new
+    venue pictures had never reached it. A menu goes on while a picture comes, and never shows half of itself (`gfx_apart`).
+- **Phones** had a PC's budget: `GHV_ES` was only defined in gfx.c and plat_sdl.c, so the game itself never knew (a crowd of 1024, every effect, the PC's shadows). It's in plat.h now. Pictures drawn into have
+  framebuffers of their own (OES_framebuffer_object). Solid textures at 16 bits, dithered, on a 32 bit phone or one with 2 GB. The World Tour art is read out of its pack in place, as on the Vita: 650 MB
+  less on the phone, and nothing to unpack after an update.
+- **Every device behind its time** has the Vita's six steps to shed (it was two), and where it's the graphics that are short the stage is drawn at fewer lines, the highway and the HUD sharp over it (`gfx_small`;
+  a PC's `plat_render_auto`). The step a song settled on is where the next begins (`tmp/pace.txt`).
+- **Slow cards**: small packed files stay in memory once inflated (bakefs.c, 640 KB at most): a song's loading opened its lists up to twelve times.
+- **A lens** on the stage (a PC's): one pass in the enlarging that was there already. Lamps glow into the dark round them, the middle keeps its light, the grain hides the steps in a gradient, and Half and 3/4
+  are enlarged by a curve that keeps edges. 0.02 ms. Elsewhere the lamps themselves are made stronger.
+- **Shots of our own** (src/ownshots.c): eighteen flown past the band for each venue and song, each tried against the walls and the people first, cut in on the beat with World Tour's.
+- **Lightning** goes along the guitars' strings and over the floor in front of the band. **Lamps** glare, paper falls, gas shoots up and rockets burst where there's sky (src/stagefx.c).
+- **Every neck** measured for its frets: 17 of the 51 instruments had none, and the hands guessed.
+- **The Rockers screen**: a round stage under spotlights, the camera on what's being changed.
+- **Whoever stands still** for a quarter of a second where nobody should is written down with the song, the time and the shot (`tmp/freezes.txt`, a PC's; `freeze_watch`).
+- tools/check_ports.sh reads every source as a phone does too, 64 bit and 32 bit, by Android's own headers.
+
 ## 2026-12-24 — A crowd of people; every piece of the HUD on its rail; no blur in the menus; parts for whoever has none
 - **The crowd is people, on a PC** (src/crowd3d.c, OpenGL 3.3). They were pictures 48 by 96 pixels. Now: fourteen of the shipped rockers' far bodies (nothing new ships), made at the first start on the
   player's machine and kept in `tmp/crowd3d_2.bin`; top, trousers, hair and skin each in their own colours; sixteen moves of ours on the beat (nodding, fists, horns, clapping overhead, waving, jumping,

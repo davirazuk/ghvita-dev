@@ -9,7 +9,7 @@
 // Two packs (tools/disc_bake.py): disc_bake.bin, the same every build, and disc_bake2.bin, what was added or changed
 // since (so an update doesn't ship the whole bake again). A name in both is the second's.
 //
-// A phone does as the Vita does (2026-12-24): it had the package, the art unpacked out of it and the bake unpacked out of that, the last one 750 MB
+// A phone does as the Vita does (2026-12-24): it had the package, the art unpacked out of it and the bake unpacked out of that, the last one 650 MB
 // written on its first start and gone through again after every update.
 //
 // The Vita and Android link with --wrap=fopen, so every fopen in the game (stb_image's, opusfile's) comes here first. Tests on a

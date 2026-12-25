@@ -11639,6 +11639,8 @@ static void news_screen(void)
         go(S_TITLE);
 #endif
     static const char * const lines[] = {
+        "It keeps up everywhere now: the browser plays at 60 with everything on (it was half that), old phones and slow PCs let go of the extras first, and phones get 650 MB back.",
+        "The stage is seen through a lens: lamps glow and glare, lightning runs along the guitar strings, paper falls and rockets go up. New camera flights in every song.",
         "The HUD is made over in steel: a solid rail down both sides, sharp digits, a cleaner multiplier. With Resolution at Half, the notes and the HUD keep your screen's full size.",
         "ONLINE: the other player's highway moves with yours and never freezes, the two songs stay together, and nobody's highway is stretched any more.",
         "Songs end like a show: the band finishes on the last chord, the jets go off with it, and the singer waves goodbye.",
