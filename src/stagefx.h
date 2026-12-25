@@ -21,7 +21,7 @@ typedef struct {
     const Band3DDraw * cam;
     const StagePlace * at;
     double t;                           // the song's time
-    const Sprite * dot, * paper, * smoke;
+    const Sprite * dot, * paper, * smoke, * fire;   // (fire: four puffs of it, or NULL)
     float air[3];                       // the show's colour now
     bool small, calm;                   // a small device: fewer; flashes turned down
 } StageFx;

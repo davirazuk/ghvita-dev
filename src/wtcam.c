@@ -552,7 +552,20 @@ void wtcam_song_own(const uint32_t * at, const uint8_t * notes, int n, double la
     plat_log("wtcam: the song's own %d cuts", ncuts);
 }
 
-// Somebody (who: a member; -1 nobody in particular) is about to do something else, some time from t0 to t1: the picture cuts then. In one shot they're seen to melt from the one thing into
+// a wide shot for a cut (Star Power's: the whole place is doing something), another than the one before it
+static void go_wide(int k)
+{
+    for (int tries = 0; tries < 6; tries++) {
+        static const uint8_t wide[3] = {28, 28, 29};
+        const int note = wide[rnd() % 3], s = pick_shot(note, k ? type_of(cuts[k - 1].shot) : 0, k ? name_of(cuts[k - 1].shot) : 0);
+        if (s < 0 || (k && s == cuts[k - 1].shot))
+            continue;
+        cuts[k].shot = (int16_t)s, cuts[k].note = (uint8_t)note;
+        return;
+    }
+}
+
+// Somebody (who: a member; -1 nobody in particular; -2: everybody, to be seen from far off) is about to do something else, some time from t0 to t1: the picture cuts then. In one shot they're seen to melt from the one thing into
 // the other ("the singer just teleports to the next animation" - the user); across a cut nobody sees it. A cut that's there already does, else the nearest is brought to it, or the shot that's
 // on is cut in two, its second half somebody's who shows it. (Not in the song's opening shot, nor its last.) When it cuts, seconds; -1: it doesn't
 double wtcam_want(double t0, double t1, int who)
@@ -569,6 +582,8 @@ double wtcam_want(double t0, double t1, int who)
     int n = i + 1;
     if (cuts[n].start_ms <= b) {
         cuts[n].held = 1;
+        if (who == -2)
+            go_wide(n);
         return cuts[n].start_ms / 1000.0;
     }
     const int32_t before = a - cuts[i].start_ms, after = cuts[n].start_ms - b;
@@ -582,6 +597,8 @@ double wtcam_want(double t0, double t1, int who)
         const int32_t end = cuts[k].start_ms + cuts[k].len_ms;
         cuts[k].start_ms = at, cuts[k].len_ms = end - at, cuts[k].held = 1;
         cuts[k - 1].len_ms = at - cuts[k - 1].start_ms;
+        if (who == -2)
+            go_wide(k);
         return at / 1000.0;
     }
     // (in two: as near its middle as the stretch lets it be)
@@ -606,6 +623,8 @@ double wtcam_want(double t0, double t1, int who)
     ncuts++;
     cuts[n] = (Cut){at, cuts[i].start_ms + cuts[i].len_ms - at, (int16_t)s, (uint8_t)note, 1};
     cuts[i].len_ms = at - cuts[i].start_ms;
+    if (who == -2)
+        go_wide(n);
     return at / 1000.0;
 }
 

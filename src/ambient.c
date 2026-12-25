@@ -109,7 +109,7 @@ static int some(int n)
 
 // ------------------------------------------------------------------------------------------------ the small pictures
 
-enum { BAT, GULL, LANTERN, BALL, BALLOON, CELLS };
+enum { BAT, GULL, LANTERN, BALL, BALLOON, VINYL, CELLS };
 enum { CELL = 64, ACROSS = 256, DOWN = 128 };
 static Tex * art;
 static Sprite cell[CELLS];
@@ -153,6 +153,14 @@ static void art_at(int k, float u, float v, float o[4])
         for (int i = 0; i < 3; i++)
             o[i] = unit(c[i] * lit + shine);
         o[3] = 1;
+    } else if (k == VINYL) {
+        const float x = (u - 0.5f) / 0.47f, y = (v - 0.5f) / 0.47f, r = sqrtf(x * x + y * y);
+        if (r >= 1 || r < 0.035f)
+            return;
+        // (its label takes the colour it's drawn in; the rest is black, with the light in its grooves, two shines across it)
+        const float an = atan2f(y, x), shine = powf(fabsf(cosf(an - 0.6f)), 14) * 0.42f, groove = 0.05f + 0.035f * cosf(r * 95);
+        const bool label = r < 0.36f, ring = r > 0.30f && r < 0.33f, mark = label && y > 0.10f && y < 0.17f && fabsf(x) < 0.17f;
+        o[0] = o[1] = o[2] = label ? ring || mark ? 0.25f : 0.95f : unit(groove + shine), o[3] = 1;
     } else {
         const float x = (u - 0.5f) / 0.36f, y = (v - 0.44f) / 0.42f, r = x * x + y * y * (y > 0 ? 1.15f : 1);
         if (r < 1) {
@@ -478,17 +486,24 @@ static void balloons(int n, float every)
 
 // ------------------------------------------------------------------------------------------------- venue by venue
 
-void ambient_draw(const StageFx * f, const Venue3D * v, const char * zone, double beat, float loud)
+static void air_begin(const StageFx * f, double beat)
 {
-    if (!f || !f->dot || !f->at || !zone || !art_make())
-        return;
     F = f, N = 0, beats = beat;
-    const float pulse = expf(-5 * (float)(beat - floor(beat)));
     T = (float)fmod(f->t + 400, 3600);          // (a song's seconds, kept where a float still tells a hundredth of one; from before its count-in)
     band3d_cam_axes(f->cam, L.r, L.u, L.b);
     const float d = f->cam->cam_dist > 0.5f ? f->cam->cam_dist : 0.5f;
     for (int i = 0; i < 3; i++)
         L.eye[i] = -f->cam->pos[i] + L.b[i] * d;
+}
+
+#include "starshow.inc"
+
+void ambient_draw(const StageFx * f, const Venue3D * v, const char * zone, double beat, float loud)
+{
+    if (!f || !f->dot || !f->at || !zone || !art_make())
+        return;
+    air_begin(f, beat);
+    const float pulse = expf(-5 * (float)(beat - floor(beat)));
     const StagePlace * g = f->at;
     const float air[3] = {0.45f + 0.55f * f->air[0], 0.42f + 0.55f * f->air[1], 0.38f + 0.55f * f->air[2]};
     // round the stage, from a little over its floor to where the lamps are

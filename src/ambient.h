@@ -5,4 +5,6 @@
 
 // zone: the venue's own name; beat: the song's quarter notes so far; loud: how much of the band is playing, 0 to 1
 void ambient_draw(const StageFx * f, const Venue3D * v, const char * zone, double beat, float loud);
+// and what it does for Star Power (starshow.inc), over that: since when (seconds), and how much of it (0 to 1: up as it's let go, away after it's over)
+void ambient_star(const StageFx * f, const Venue3D * v, const char * zone, double beat, float loud, float since, float k);
 void ambient_free(void);

@@ -2320,7 +2320,7 @@ static void cut_watch(void)
     static bool star;
     if (G.sp_active != star) {
         star = G.sp_active;
-        if (G.wt && G.wtv_ok && G.t > 0 && !hard_at(1, G.t + 0.5) && wtcam_want(G.t + 0.15, G.t + 1.4, -1) >= 0)
+        if (G.wt && G.wtv_ok && G.t > 0 && (star || !hard_at(1, G.t + 0.5)) && wtcam_want(G.t + 0.15, G.t + 1.4, star ? -2 : -1) >= 0)
             pic.next = fmin(pic.next, wtcam_next(G.t));
     }
 #ifndef __vita__
@@ -5833,7 +5833,16 @@ static void draw_fx3d(void)
         if (ambient_on() && stage_fx(&fx_cam, &fx)) {
             gfx_flush();
             band3d_begin(false);
-            ambient_draw(&fx, G.venue3d, kept_venue_zone, G.t > 0 ? chart_quarters(G.chart, G.t) : G.t * 2 + 400, G.band_loud);
+            const double quarters = G.t > 0 ? chart_quarters(G.chart, G.t) : G.t * 2 + 400;
+            ambient_draw(&fx, G.venue3d, kept_venue_zone, quarters, G.band_loud);
+            // (Star Power: the venue's own show, a third of a second in and a second and a bit out)
+            static double on_t = -1e9, off_t = -1e9;
+            if (G.sp_active) {
+                on_t = G.t - on_t > 0 && G.t - off_t < 0.1 ? on_t : G.t, off_t = G.t;
+            }
+            const float star = G.t < off_t - 0.5 ? 0 : clamp01((float)(G.t - on_t) / 0.35f) * clamp01(1 - (float)(G.t - off_t) / 1.3f);
+            if (star > 0)
+                ambient_star(&fx, G.venue3d, kept_venue_zone, quarters, G.band_loud, (float)(G.t - on_t), star);
             band3d_end();
             gfx_2d();
         }
@@ -6642,6 +6651,12 @@ static bool stage_fx(const Band3DDraw * cam, StageFx * f)
     f->cam = cam, f->at = &stage_place, f->t = G.t, f->calm = cfg.flashes != 0;
     f->dot = atlas_get(res.stage, "dot"), f->paper = atlas_get(res.stage, "confetti"), f->smoke = f->dot;
     memcpy(f->air, G.stage_col, sizeof(f->air));
+    static Sprite puff[4];
+    if (fire_tex) {
+        for (int i = 0; i < 4; i++)
+            puff[i] = (Sprite){fire_tex, (i & 1) * 0.5f, (i >> 1) * 0.5f, (i & 1) * 0.5f + 0.5f, (i >> 1) * 0.5f + 0.5f, 64, 64};
+        f->fire = puff;
+    }
 #if defined(__vita__) || defined(GHV_ES) || defined(__EMSCRIPTEN__)
     f->small = true;
 #else
