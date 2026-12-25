@@ -129,6 +129,7 @@ typedef struct {
     float at[3];                // where that is held (the member's own place, the body's shift counted in)
     float off[3], vel[3];       // how far the foot is from where the pose has it, and how that's changing
     float was[3];               // where the pose had the point last
+    float air;                  // how long it's been let go (60ths of a second)
 } FootHold;
 
 struct Band3D {
@@ -3246,6 +3247,18 @@ static void look_to(Band3D * m, const Band3DDraw * d, float (*M)[12])
                 ax[3 + c] = Q[c] * rt[0] + Q[4 + c] * rt[1] + Q[8 + c] * rt[2];
             turn_bones(M, b, ax, part ? m->head_bones : up_, part ? m->nhead : n, m->gz[1] * share);
         }
+        // (and all told no further round than a neck goes: a capture that already looks over a shoulder, and the look still on its way somewhere else as the body turned, came to 107 degrees)
+        for (int r = 0; r < 3; r++)
+            f[r] = -M[m->head][r * 4 + 2];
+        const float hl = sqrtf(f[0] * f[0] + f[1] * f[1] + f[2] * f[2]) + 1e-9f, level = fminf(1, fmaxf(0, (1 - fabsf(f[1]) / hl - 0.10f) / 0.2f)) * fminf(1, fmaxf(0, (1 - fabsf(g[1]) - 0.10f) / 0.2f));
+        const float rel = ang_wrap(atan2f(f[0], f[2]) - atan2f(g[0], g[2])), over = fabsf(rel) - 1.15f;
+        if (over > 0 && level > 0)
+            for (int part = 0; part < 2; part++) {
+                const int b = part ? m->head : 5;
+                const float * Q = M[b], * at = part ? m->head_at : m->bcen[5];
+                const float ax[6] = {at[0], at[1], at[2], Q[4], Q[5], Q[6]};
+                turn_bones(M, b, ax, part ? m->head_bones : up_, part ? m->nhead : n, (rel > 0 ? -over : over) * level * (part ? 0.66f : 0.34f));
+            }
     }
     if (!m->eyes_ok)
         return;
@@ -4963,6 +4976,7 @@ static void feet_plant(Band3D * m, float (*M)[12], double stamp, bool stand)
             ex = h->off[0], ez = h->off[2];
         }
         if (h->on) {
+            h->air = 0;
             const float to[3] = {ex, low < 0.05f ? -low : 0, ez};
             for (int c = 0; c < 3; c++) {
                 float v = (c == 1 ? (to[1] - h->off[1]) * (1 - powf(0.75f, st)) : to[c] - h->off[c]);
@@ -4980,7 +4994,10 @@ static void feet_plant(Band3D * m, float (*M)[12], double stamp, bool stand)
         }
         float o[3] = {h->off[0], h->off[1], h->off[2]};
         if (!h->on && stand) {
-            float l = sqrtf(o[0] * o[0] + o[2] * o[2]), up = fminf(0.05f, l * 0.45f) - (low > 0 ? low : 0);
+            // (up over a tenth of a second: it was 5 cm off the floor from one frame to the next, and the knee jerked)
+            h->air += st;
+            const float rise = h->air >= 6 ? 1 : h->air / 6;
+            float l = sqrtf(o[0] * o[0] + o[2] * o[2]), up = (fminf(0.05f, l * 0.45f) - (low > 0 ? low : 0)) * rise * rise * (3 - 2 * rise);
             o[1] = up > o[1] ? up : o[1];
         }
         // the leg to it
@@ -6418,6 +6435,19 @@ static void inertia(Band3D * m, const Band3DDraw * d, float (*M)[12], bool notur
         }
         const bool sung = m->stand_ok > 0;
         float far = 0, fast = 0;
+        // (3 m a second: a flung hand isn't thrown further. One limit for the whole body, by whatever goes quickest: with one each, a leg leaping off was held back from the hip it hangs on, and
+        // they came 17 cm apart)
+        float quick = 0;
+        for (int b = 0; b < nb && b < 128 && I->have2 && I->steps > 0.3f; b++) {
+            if (m->still[b] || (sung && b >= 122))
+                continue;
+            float p1[3], p2[3], s2 = 0;
+            xf(m->prev[b], m->bcen[b], p1), xf(I->prev2[b], m->bcen[b], p2);
+            for (int c = 0; c < 3; c++)
+                s2 += (p1[c] - p2[c]) * (p1[c] - p2[c]) / (I->steps * I->steps);
+            quick = s2 > quick ? s2 : quick;
+        }
+        const float all = quick > 0.05f * 0.05f ? 0.05f / sqrtf(quick) : 1;
         for (int b = 0; b < nb; b++) {
             float v[12], s2 = 0, p1[3], p2[3];
             for (int q = 0; q < 12; q++)
@@ -6426,7 +6456,7 @@ static void inertia(Band3D * m, const Band3DDraw * d, float (*M)[12], bool notur
             xf(I->prev2[b], m->bcen[b], p2);
             for (int c = 0; c < 3 && I->have2 && I->steps > 0.3f; c++)
                 s2 += (p1[c] - p2[c]) * (p1[c] - p2[c]) / (I->steps * I->steps);
-            float cap = s2 > 0.05f * 0.05f ? 0.05f / sqrtf(s2) : 1;     // (3 m a second: a flung hand isn't thrown further)
+            const float cap = m->still[b] || b >= 128 || (sung && b >= 122) ? s2 > 0.05f * 0.05f ? 0.05f / sqrtf(s2) : 1 : all;
             const bool prop = m->still[b] || b >= 128 || (sung && b >= 122 && b <= 124);
             for (int q = 0; q < 12; q++) {
                 v[q] *= cap;

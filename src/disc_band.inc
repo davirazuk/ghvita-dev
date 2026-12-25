@@ -4079,6 +4079,7 @@ bool disc_song_frames(const char * rocker, const char * song, int role, bool fem
 // script's band_playclip: a few seconds of a clip at a time). The game poses them from those at the song's time,
 // frame by frame (baked as frames, a drummer's song alone was 40 MB)
 enum { PERF_CUES = 96 };
+#define KEEP_OVER 0.18                  // how long past its end a moment may stay for a cut (seconds)
 struct DiscDrum {
     BSke s;
     int role, n;
@@ -4591,6 +4592,11 @@ int disc_drum_bones(const DiscDrum * dd)
 // how much of a cue shows at t (0: it isn't going), and where in its clip it is (frames)
 // The picture's just cut (now: 1), or they're out of it (2): a moment that's due is there at once and one that's nearly over is over, nobody saw how. One that's due with a cut about to come (next:
 // in so many seconds) waits for it, and one that's nearly over holds till it does. True: something began or ended so
+#ifndef __vita__
+#define MOMENT_SAID(what_) do { const char * w_ = what_; if (w_ && getenv("GHV_SINGLOG")) fprintf(stderr, "moment r%d t%.3f %d of %.1f s %s (began %.3f, now %d, next %.2f)\n", dd->role, t, i, dd->len[i], w_, dd->at[i], now, next); } while (0)
+#else
+#define MOMENT_SAID(what_) do { } while (0)
+#endif
 static bool perf_cuts(DiscDrum * dd, double t, int now, double next)
 {
     bool any = false;
@@ -4601,7 +4607,7 @@ static bool perf_cuts(DiscDrum * dd, double t, int now, double next)
             dd->in[i] = dd->out[i] = 0, dd->keep[i] = false;
             continue;
         }
-        const double into = t - dd->at[i], left = dd->len[i] - into;
+        const double into = t - dd->at[i], left = dd->len[i] - into + (dd->keep[i] ? KEEP_OVER : 0);
         if (left <= 0 || dd->out[i])
             continue;
         if (dd->quick[i] > 0) {
@@ -4614,12 +4620,17 @@ static bool perf_cuts(DiscDrum * dd, double t, int now, double next)
                 dd->in[i] = 1;
             else
                 dd->in[i] = 3, dd->in_at[i] = into < 0.1 ? dd->at[i] : t;
+            MOMENT_SAID(dd->in[i] == 2 ? "in at once" : dd->in[i] == 3 ? "in, seen" : NULL);
         }
         if (dd->in[i] >= 2) {
             const double soon = fmin(1.25, dd->len[i] / 3);
-            if (now && left < (now == 1 ? soon : 0.12))
+            if (now && left < (now == 1 ? soon : 0.12)) {
                 dd->out[i] = 1, any = true;
-            dd->keep[i] = !now && left < 2 && next < left - 0.04;
+                MOMENT_SAID("out at once");
+            } else if (!now && !dd->keep[i] && left < 0.02)
+                MOMENT_SAID("out, seen");
+            // (one whose end's a hair before the cut stays for it, on its last frame)
+            dd->keep[i] = !now && dd->len[i] - into < 2 && next < dd->len[i] - into + KEEP_OVER - 0.02;
         }
     }
     return any;
@@ -4650,7 +4661,7 @@ static float perf_weight(const DiscDrum * dd, int i, double t, float * frame)
         // transition between animations, they just are doing their loop then suddenly do a cool animation and go
         // back"). Never more than a third of the moment each side, so a short one still plays.
         double left = dd->len[i] - into;
-        if (left <= 0 || dd->out[i] || dd->in[i] == 1)
+        if (left <= (dd->keep[i] ? -KEEP_OVER : 0) || dd->out[i] || dd->in[i] == 1)
             return 0;
         float fade = (float)fmin(0.75, dd->len[i] / 3.0);     // (0.5 s still showed as a lurch: measured)
         fade = fade < 0.12f ? 0.12f : fade;
@@ -4819,7 +4830,7 @@ static void pose_done(BPose * p, const BSke * s, int role, const float soff[3], 
 // a cue going at t (started, not yet over)
 static bool perf_on(const DiscDrum * dd, int i, double t)
 {
-    return t >= dd->at[i] && (dd->len[i] < 0 || t < dd->at[i] + dd->len[i]);
+    return t >= dd->at[i] && (dd->len[i] < 0 || t < dd->at[i] + dd->len[i] + (dd->keep[i] ? KEEP_OVER : 0));
 }
 
 // how high a moment's capture holds its pelvis: the highest it stays for 0.7 s on end (metres, the capture's own

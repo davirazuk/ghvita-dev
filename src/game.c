@@ -4487,12 +4487,18 @@ static void cuts_for_them(bool own)
     if (!w || !G.chart)
         goto done;
 #define WANT(a_, b_, who_) do { if (n < MOST && (b_) > (a_) && (a_) > G.intro_end) w[n++] = (CutWant){(float)(a_), (float)(b_), who_}; } while (0)
-    for (int r = 1; r < 4 && !own; r++)
+    for (int r = 1; r < 4; r++)
         for (int i = 0; G.show[r][0] && i < disc_perf_count(G.perf[r]); i++) {
             double at, len;
             if (!disc_perf_when(G.perf[r], i, &at, &len))
                 continue;
             at -= BAND_LEAD;
+            if (own) {
+                // (made with the song's own cuts: where those are, or right by)
+                WANT(at - 0.02, at + fmin(0.3, len / 4), r);
+                WANT(at + len - fmin(0.6, len / 4), at + len + 0.12, -1);
+                continue;
+            }
             WANT(at + 0.02, at + fmin(0.6, len / 4 - 0.05), r);
             WANT(at + len - fmin(1.1, len / 3 - 0.02), at + len - 0.08, -1);
         }
