@@ -57,8 +57,9 @@ static bool guitar_plugged(void)
     return false;
 }
 
-// Vita: the extras let go one by one when frames run long (2 s over 17.5 ms on average): 1 the jumbotron's live
-// picture, 2 World Tour's crowd every other frame, 3 no crowd. Back to 0 each song
+// The extras let go one by one when frames run long (extras_judge): 1 the jumbotron's live picture, the glow, the soft edges; 2 the air; then fewer in the crowd, a smaller stage, poses half as
+// often. Never the crowd itself nor Star Power's show. On the Vita back to 0 each song
+#define LITE_MAX 6
 static int vita_lite;
 #ifndef __vita__
 static void lite_keep(void);
@@ -6366,18 +6367,20 @@ static void draw_fx3d(void)
             band3d_end();
             gfx_2d();
         }
-        // and what's in the place's air all along
-        if (ambient_on() && stage_fx(&fx_cam, &fx)) {
+        // and what's in the place's air all along. Star Power: the venue's own show, a third of a second in and a second and a bit out (on every device: the air's let go of where frames
+        // run long, that isn't. They went together, and a Vita had no show at all)
+        static double on_t = -1e9, off_t = -1e9;
+        if (G.sp_active) {
+            on_t = G.t - on_t > 0 && G.t - off_t < 0.1 ? on_t : G.t, off_t = G.t;
+        }
+        const float star = duo.on || G.t < off_t - 0.5 ? 0 : clamp01((float)(G.t - on_t) / 0.35f) * clamp01(1 - (float)(G.t - off_t) / 1.3f);
+        const bool air = ambient_on();
+        if ((air || star > 0) && stage_fx(&fx_cam, &fx)) {
             gfx_flush();
             band3d_begin(false);
             const double quarters = G.t > 0 ? chart_quarters(G.chart, G.t) : G.t * 2 + 400;
-            ambient_draw(&fx, G.venue3d, kept_venue_zone, quarters, G.band_loud);
-            // (Star Power: the venue's own show, a third of a second in and a second and a bit out)
-            static double on_t = -1e9, off_t = -1e9;
-            if (G.sp_active) {
-                on_t = G.t - on_t > 0 && G.t - off_t < 0.1 ? on_t : G.t, off_t = G.t;
-            }
-            const float star = G.t < off_t - 0.5 ? 0 : clamp01((float)(G.t - on_t) / 0.35f) * clamp01(1 - (float)(G.t - off_t) / 1.3f);
+            if (air)
+                ambient_draw(&fx, G.venue3d, kept_venue_zone, quarters, G.band_loud);
             if (star > 0)
                 ambient_star(&fx, G.venue3d, kept_venue_zone, quarters, G.band_loud, (float)(G.t - on_t), star);
             band3d_end();
@@ -7503,8 +7506,8 @@ static bool stage_fx(const Band3DDraw * cam, StageFx * f)
     if (off)
         return false;
 #endif
-    if (!G.venue3d || cfg.light_fx || stage_place.of != G.venue3d || vita_lite > 2)
-        return false;
+    if (!G.venue3d || cfg.light_fx || stage_place.of != G.venue3d || vita_lite >= LITE_MAX)
+        return false;               // (a device behind its time has smaller ones, below; without them it had no Star Power: "where are the star power effects and shit?", from a Vita)
     memset(f, 0, sizeof(*f));
     f->cam = cam, f->at = &stage_place, f->t = G.t, f->calm = cfg.flashes != 0;
     f->dot = atlas_get(res.stage, "dot"), f->paper = atlas_get(res.stage, "confetti"), f->smoke = f->dot;
@@ -8230,19 +8233,13 @@ static void draw_crowd3d(double beat)
             all[i] = crowd_k[2] + plain_k()[4] * crowd_k[0] * fminf(0.6f, all[i]) + bolt[i] * G.tesla_flash * 0.5f;
             front[i] = plain_k()[4] * crowd_k[1] * fminf(1.4f, front[i]) * (0.7f + 0.3f * pulse_now) + bolt[i] * G.tesla_flash * 0.8f + fire[i] * burn;
         }
-        static unsigned crowd_n;
-#ifdef __vita__
-        const bool crowd_now = vita_lite < 3 && (vita_lite < 2 || (++crowd_n & 1));
-#else
-        // (elsewhere the crowd stays, every frame: drawn every other one it flickered, and gone it left an empty room)
-        const bool crowd_now = true;
-        (void)crowd_n;
-#endif
-        if (crowd_now) {
+        // (there on every device, every frame, however far behind it is: fewer of them then. The Vita drew them every other frame at one step and not at all from the next: "the crowd keeps
+        // blinking on the Vita". They're a twentieth of a frame there)
+        {
             band3d_begin(false);
             // how many: all there are, or what the device draws in its time (each costs a small GPU its box twice over); the big screen's picture fewer
 #ifdef __vita__
-            const int most = jumbo_on ? 60 : vita_lite >= 1 ? 160 : 280;
+            const int most = jumbo_on ? 60 : vita_lite >= 4 ? 110 : vita_lite >= 2 ? 180 : 280;
 #elif defined(GHV_ES) || defined(__EMSCRIPTEN__)
             const int most = jumbo_on ? 100 : vita_lite >= 3 ? 120 : vita_lite >= 1 ? 250 : 800;
 #else
@@ -8357,7 +8354,7 @@ static void draw_crowd3d(double beat)
 static void draw_stage(void)
 {
     // (the Vita's last step down: the dark stage whatever the setting - the show's lights, no venue, band or crowd)
-    bool dark = cfg.backdrop == 2 || vita_lite >= 6;
+    bool dark = cfg.backdrop == 2 || (vita_lite >= LITE_MAX && G.venue3d);
     if (!G.venue && !G.unstaged && cfg.backdrop == 1 && G.art) {
         const Sprite cs = sprite_whole(G.art);
         gfx_sprite(&cs, 0, (SCREEN_H - SCREEN_W) / 2.0f - 60, SCREEN_W, SCREEN_W, RGBA(150, 150, 150, 255));
@@ -20584,7 +20581,6 @@ static void draw_jumbotron(void)
 // thins out), the paper and the fire; 4: the band posed every other frame; 5: their far bodies; 6: the dark stage, the highway alone ("i want you to be SURE it will run
 // 60"). It stopped at 2 everywhere but on the Vita, so an old phone or a slow laptop's browser played on at 25 with all of it. And where it's the graphics that are
 // short, the stage is drawn smaller from the second step on, the highway and the HUD as sharp as ever over it
-#define LITE_MAX 6
 static bool lite_fill;          // (it's the graphics, not the processor, that can't keep up)
 
 #ifndef __vita__
@@ -20810,10 +20806,10 @@ static void draw_frame(void)
             // user: "the vita crashes mid song and only comes back when the song fails")
             int64_t dt = now - last_us;
             crawl = dt > 120000 ? crawl + 1 : 0;
-            if (crawl == 4 && vita_lite < LITE_MAX) {
+            if (crawl == 4 && vita_lite < (G.venue3d ? LITE_MAX : LITE_MAX - 1)) {
                 while (plat_web_res(-1))
                     ;
-                vita_lite = LITE_MAX;
+                vita_lite = G.venue3d ? LITE_MAX : LITE_MAX - 1;
                 sum_us = 0;
                 n = late = 0;
                 ex.good = 0;
@@ -20823,7 +20819,8 @@ static void draw_frame(void)
             sum_us += dt;
             late += dt > tgt * 5 / 4;
             fresh = false;
-            int most = LITE_MAX;
+            // (the last step is the dark stage: only where there's a whole place in 3D to leave out. The figures cut out of card stand before a picture, and that and they went: "completely broken")
+            int most = G.venue3d ? LITE_MAX : LITE_MAX - 1;
 #ifndef __vita__
             work += plat_frame_busy() * 1000;
             lite_frames[vita_lite]++;

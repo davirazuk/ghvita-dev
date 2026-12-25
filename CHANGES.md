@@ -2,6 +2,14 @@
 
 Every change to the standalone game and to the port workspace is listed here, newest first.
 
+## 2026-12-25 (evening, 2) — A Vita that didn't start in Portuguese
+- **The first start after an update never got past "What's new" in any language but English.** Each of that page's two hundred older lines that has no translation was held against every pattern there is (`made_of`, src/lang.c), cut up at
+  every space of it for each thing put in: 42 seconds a page on a fast PC, a quarter of an hour or more on a Vita ("the Vita seems stuck at loading, like forever"). What a pattern asks of a line (how it begins, how it ends, its words in
+  their order) is looked at first now: 3 ms for all of them. The same answers for 20,385 lines in five languages. The page stops at the first line there's no translation for.
+- **The Vita's crowd** is drawn every frame, at every step: it was every other one when frames ran long, and blinked.
+- **Star Power's own show** is there on every device, however far behind: a Vita had let go of it by the second step, and sat at the second to the fourth.
+- **Cardboard** no longer goes dark where frames run long: the last step took away the picture and the figures with it.
+
 ## 2026-12-25 (evening) — A lighter frame on phones
 - **The venue's big screen** (the stage, the band and the crowd drawn once more) is drawn when it's in the picture (`venue3d_feed_seen`): it was every frame of every close-up, with the screen nowhere in it. Out of the picture
   it's kept going a few times a second, and drawn at once as it comes back. On phones and in browsers thirty times a second at most, as a venue's cameras film. A phone's version at AT&T Park: 8.1 -> 6.7 ms of drawing a

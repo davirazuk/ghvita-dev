@@ -12738,7 +12738,7 @@ static void news_screen(void)
     for (int i = 0; i < n; i++) {
         float h;
         if (lang_now() != LANG_EN && tr(lines[i]) == lines[i])
-            continue;                   // (only the newest are in other languages)
+            break;                      // (only the newest are in other languages, the first of them)
         if (y > -200 && y < foot)
             h = draw_wrapped(lines[i], tx, y, 18, tw, 6, RGBA(230, 230, 235, 255));
         else

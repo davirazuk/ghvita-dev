@@ -3604,6 +3604,21 @@ songs in one session, menus between them, on the build with worker threads (buil
       loading; then the frame itself on every device. Measure before and after, on the emulated Vita with a slowed disk and on the PC with one made slow.
       DONE 2026-12-25 (CHANGES.md): title 11.1 -> 3.2 s, a song 6.6 -> 3.1 s, no frame of the song list waits for the card. To measure again: a Vita test build with test/vita_card.inc, GHV_SLOWCARD="4000 2500 60 18 120",
       GHV_IOLOG=1, tools/vita_io.py. The frame: skinning (band3d.c pose_part4, already four corners at a time) is the only big thing left in it; there's nothing cheap to take out.
+- [ ] AE. THEIR VITA, 2026-12-25 ~16:20, on build 1281 (their first go with the stage and the band on; "it's way better than before"). All of it for phones too ("the shit I said goes to phones too"):
+      1. "the crowd keeps blinking on the Vita": drawn every other frame at extras level 2 (an old step). Every frame now.
+      2. "Where are the star power effects and shit?": the venues' own shows went with the air at level 2, the rest at 3, and a Vita sat at 2 to 4. Never let go of now. Bigger ones where there's time.
+      3. "Why is there no like resolution rendering option like on the others?" (it was a PC's only; hidden on the Vita and phones).
+      4. "It gets 60, but it sometimes drops to 50": make it hold 60.
+      5. "the loading with the band turned on is really slow": 42.5 s the first time (39 of them stage and band), 3.6 s after.
+      6. "you can improve the Vita graphics to be more like the PC, while also getting better performance".
+      7. "I tested Cardboard on the Vita. It's all broken. It's completely broken." REPRODUCED on the emulated Vita: right for two seconds, then the extras' steps go down to 6 ("dark"), which leaves out the whole
+         picture and the figures: a bare gradient, one frame of it all black. Each card is ten blended layers (shadow, glow, the board's thickness, the ink round it): the GPU's time, not the processor's (18 ms a frame, 8.5 busy).
+      THE REAL VITA'S NUMBERS (its own log.txt): a pose 8 to 14 ms of a worker's time
+      (6.6 to 11.8 its corners), 27 ms of them a frame: both workers full, all the time. The main thread 14.1 ms of drawing with every extra on (venue 3.8, band 4.5, crowd 0.8, highway and the rest 4.7). So it's
+      the PROCESSOR that's short, not the graphics: posing on the GPU is the thing to do. A cut poses whoever's in it on the main thread, 10 ms each: that's the 40 to 50 ms frames.
+      8. "the Vita seems stuck at loading, like forever" (build 1282, the first start after an update, in Portuguese): lang.c's patterns, see CHANGES.md. THE LESSON: the emulated Vita's tests skipped "What's new" (9999 in
+         seen.txt) and ran in English. Start it as a player has it before a release: their language, the page due (the kit's vnews.sh).
+- [ ] AF. LAST OF ALL, "only after everything": "I'm gonna jailbreak my PS5 today. It is on 14.40. Bet you can't make a working PS5 version." A homebrew build for their own console.
 - [x] AA. "And the last thing after optimization, before putting on the Vita's SD, just think for a second, did I forget anything? And if the answer is no, you're free to ship." (2026-12-25, ~01:50) After V
       and Z: go back through every one of their messages (this file, and the session's summary) and check each is really done and released. What isn't: do it. Then ship, then T.
       2026-12-25: gone through, message by message, and the game looked at again with nothing chosen: 192 random moments of twelve songs (the kit's rnd.sh, rndm.sh), every HUD in sixteen modes, every rocker front and

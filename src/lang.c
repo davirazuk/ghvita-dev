@@ -27,7 +27,9 @@ static const struct { const char * code, * name; const LangLine * l; int n; } la
 static int now;                         // LANG_*
 enum { SLOTS = 8192, PATS = 1500, KEPT = 2048, GONE = 128 };
 static uint16_t slot[SLOTS], slot_up[SLOTS];     // the whole lines by what they say (index + 1), and by that in capitals
-static uint16_t pat[PATS];              // the ones with something put in them ("%d of %d"), those that say the most first
+// the ones with something put in them ("%d of %d"), those that say the most first; and what each asks of a line before anything's tried: how it begins and ends (pre and post letters of it), how long it is
+typedef struct { uint16_t i, least; uint8_t pre, post; } Pat;
+static Pat pat[PATS];
 static int npat;
 static struct { uint64_t h; const char * to; bool own; } kept[KEPT];   // what's been asked for lately (to NULL: nothing for it)
 static char * gone[GONE];               // (let go of, for a while yet: somebody may be drawing it)
@@ -102,8 +104,60 @@ static bool has_put(const char * s)
 static int by_says(const void * a, const void * b)
 {
     const LangLine * l = langs[now].l;
-    const int x = says(l[*(const uint16_t *)a].en), y = says(l[*(const uint16_t *)b].en);
-    return y != x ? y - x : *(const uint16_t *)a - *(const uint16_t *)b;
+    const int i = ((const Pat *)a)->i, k = ((const Pat *)b)->i, x = says(l[i].en), y = says(l[k].en);
+    return y != x ? y - x : i - k;
+}
+
+static Pat pat_of(int i)
+{
+    const char * en = langs[now].l[i].en, * s = en, * tail = en;
+    Pat p = {.i = (uint16_t)i};
+    bool first = true;
+    unsigned own = 0;
+    while (*s) {
+        const char * e = put_end(s);
+        if (e || (s[0] == '%' && s[1] == '%')) {
+            if (first)
+                p.pre = (uint8_t)(s - en > 255 ? 255 : s - en);
+            first = false, own += !e, s = tail = e ? e : s + 2;
+        } else
+            own++, s++;
+    }
+    p.post = (uint8_t)(s - tail > 255 ? 255 : s - tail), p.least = (uint16_t)own;
+    return p;
+}
+
+// whether a line could be this pattern's at all: begun and ended as it is, and with its words in it, in their order. What it's made of is only worked out for those that could: tried on every one of them, a
+// sentence there's no line for was cut up at every space of it for each of three things put in, and a page of those took a Vita minutes ("the Vita seems stuck at loading, like forever")
+static bool could_be(const Pat * p, const char * en, const char * s, size_t n)
+{
+    if (n < p->least || memcmp(s, en, p->pre))
+        return false;
+    const size_t l = strlen(en);
+    if (memcmp(s + n - p->post, en + l - p->post, p->post))
+        return false;
+    const char * f = en + p->pre, * end = en + l - p->post, * at = s + p->pre;
+    while (f < end) {
+        const char * e = put_end(f);
+        if (e) {
+            f = e;
+            continue;
+        }
+        if (f[0] == '%' && f[1] == '%') {
+            f += 2;
+            continue;
+        }
+        char word[128];
+        size_t k = 0;
+        while (f < end && *f != '%' && k < sizeof(word) - 1)
+            word[k++] = *f++;
+        word[k] = 0;
+        at = strstr(at, word);
+        if (!at)
+            return false;
+        at += k;
+    }
+    return true;
 }
 
 void lang_set(const char * code)
@@ -127,7 +181,7 @@ void lang_set(const char * code)
             continue;
         if (has_put(l[i].en)) {
             if (npat < PATS && says(l[i].en) > 1)
-                pat[npat++] = (uint16_t)i;
+                pat[npat++] = pat_of(i);
             continue;
         }
         const size_t n = strlen(l[i].en);
@@ -356,9 +410,8 @@ static const char * find(const char * s, size_t n, bool * own)
         const LangLine * l = langs[now].l;
         Put put[PUT];
         for (int i = 0; i < npat && !to; i++) {
-            const char * en = l[pat[i]].en;
-            if ((en[0] == '%' && en[1] != '%') || en[0] == in[0])
-                if (made_of(en, in, put, 0) && put_in(l[pat[i]].to, put, nput, buf, sizeof(buf)))
+            const char * en = l[pat[i].i].en;
+            if (could_be(&pat[i], en, in, n) && made_of(en, in, put, 0) && put_in(l[pat[i].i].to, put, nput, buf, sizeof(buf)))
                     to = buf, made = true;
         }
     }
