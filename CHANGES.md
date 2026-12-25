@@ -2,6 +2,18 @@
 
 Every change to the standalone game and to the port workspace is listed here, newest first.
 
+## 2026-12-24 — What lives in a venue's air; a crowd with faces and clothes to its last row
+- **src/ambient.c (new)**: each venue has something of its own going on all song long, worked out from the clock (nothing kept, a pause stops it), in the stage's own depth. Hong Kong: paper lanterns along the
+  boats, rocking with them, their light on the people and long in the water, more let go over the city, beams off its roofs. The fairground, whose rides stood in the dark: bulbs over the crowd from the barn to the
+  gate, round the wheel, the teacups and the ring, running on the half beat; the cups lit by them. The ballpark: beach balls kept up over the crowd, balloons, gulls. The carrier: gulls, steam. New York: steam from
+  the grates, beams, balloons. The castle, Ozzfest, the goth club and the cathedral: bats. The bayou's bar: smoke in layers, moths round the lamps. Tool's hall: embers. The lab: sparks. Everywhere inside: dust.
+  Its pictures (a wing, a lantern, a ball, a balloon) are drawn by it.
+- **The crowd** (crowd3d.c): only the nearest 170 had a face, and all but the nearest 30 one colour a corner for clothes: from the third row back, blank eggs in shirts of grey triangles. The next 400 keep their
+  faces (1500 triangles each for 620), and everyone's clothes are their own pictures: each corner of a simplified body takes its place in the picture from the nearest one of the whole body's, on its side of the seam.
+- **The castle's floor**: its picture is a white tile, so it was one flat block of whatever colour the lamps were. It has some wear on it now (tex_worn: grime, stains, scuffs, each slab its own tone).
+- Freezes are noted with the build they happened in, and players online tell each other theirs (both said 0 on a PC).
+- Tests: GHV_EYE="x y z x y z degrees" puts the lens anywhere; GHV_NOAMBIENT=1.
+
 ## 2026-12-24 — A phone held in the hand
 - **Playing**: the frets are buttons of coloured glass in steel that go in and light up (they were flat strips); Star Power's shows what's banked; the meters are in the highway's rails, the score, the multiplier,
   the streak and the stars on one steel bar across the top; the words have a place of their own.

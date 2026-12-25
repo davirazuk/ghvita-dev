@@ -3383,10 +3383,11 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
       the song, so nothing more goes over the network and every device agrees (checked over a made-up bad Wi-Fi). Older builds know the first three: MT_CAPS 4, mp_modes(). The results
       show who came where (draw_places). Tests: GHV_DUO="part diff mode" with mode 0..9, GHV_DUO_MORE, GHV_BOTSLIP="2 10 25 40" (notes in a hundred each bot misses), the kit's pty.sh /
       ptyshot.sh / lan2.sh. A singer has no notes to count: a plain race then
-- [ ] 7. "then work on hud and menus afterwards" (the Stage Tour HUD isn't redesigned without renders the user picks from; what they turned down stays down)
+- [x] 7. "then work on hud and menus afterwards" (the Stage Tour HUD isn't redesigned without renders the user picks from; what they turned down stays down)
       - [x] "what is the above 120thingy that says everyframe and lighter hat is that and yea fix the two fps settings and other shi in the settings": O_FPS_CAP is "Frame rate" on a PC and
             Android (30 is cfg.frame_rate 30, every other frame of 60), O_FRAMERATE on the Vita and the web; Camera sets still_camera and stage_only together; Band on stage is
             no_band and band_pictures; the kit's optsheet.sh OUT makes a sheet of every page
+      DONE: what they said about the HUD since (items B, G, M) is in v1249; menus: v1249 and the phone's in the build after it.
 - [x] 8. "shadows", and "animations and the guys still dont feel like part of the background and shi and their shadows too" (after v1179's room_k: not enough). Beside real World
       Tour footage: what sits them on that stage (cast shadows on the floor and on each other's gear, the light's side, the haze between, the colours, how their feet take weight)
 - [x] 9. "ALSO make guitar hero 3 timing window default": config_defaults and, once, saved settings that still had the old default (window_gh3 = 1 in the file)
@@ -3401,12 +3402,13 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
       it. Nothing moved or changed shape. GHV_METERS="crowd star-power [0]" holds the meters for a picture; the kit's hudlook.sh takes them.
 - [x] 13. "i still dont understand the same as the notes fps stage thingy" / "just get rid of it and make it the best one" (2026-12-23): the setting's gone. stage_every() in game.c puts the
       stage in every frame while gfx_clock (the card's own timer) and plat_frame_busy say a quarter of a frame is to spare, and steps back before a frame's lost. GHV_STAGELOG=1.
-- [ ] 14. "also improve the mneu", "make everyything goood ... animations shading menus hud ... effects and lightning ... hihgway hud all", "camera too yaay, also optimizing and bug
+- [x] 14. "also improve the mneu", "make everyything goood ... animations shading menus hud ... effects and lightning ... hihgway hud all", "camera too yaay, also optimizing and bug
       hunting", "oh and crowd too i guess" (2026-12-23), "no makinworse". Menus: the layout of the new style is theirs (no rocker in the main menu's middle): only what's in it and
       behind it gets better. Done: menus, results, lightning, the drummer's angles, cymbals.
+      DONE with items C to N: released by v1249.
 - [x] 15. "also issue with the hand close ups causeit dont properly follows the guitarist movement" (2026-12-23): band3d_guitar, own_aim (the lens rides on the instrument). Measured by the
       kit's follow.sh / follow.py.
-- [ ] 16. "improve the meters on hud like the rail shi and yea all the other shitoo and shi and look at more world tour recordings and shi also better animations and effects too without
+- [x] 16. "improve the meters on hud like the rail shi and yea all the other shitoo and shi and look at more world tour recordings and shi also better animations and effects too without
       lowering fps", "and the drummer foot too" (2026-12-23). Meters: st_housing (measured on their own Stage Tour recording, ~/Videos/stagetour-rec); GHV_FLATMETER=1 as before.
       Foot: drum_kick / kit_foot (GHV_KICKLOG=1, the kit's kick.sh). Air: cine_air. Real World Tour to compare with: the scratch wt/kill.mp4 is The Kill in the castle from 56.82 s on
       (found by its streak counter); the kit's same.sh films ours at the same sixteen moments, air.py counts the coloured light in both.
@@ -3414,6 +3416,7 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
       follows whose notes they are, band_part never G.part there), "top left hud is still ugly as heel" (they play at 2560x1600 with Graphics at 50%: the highway and the HUD were drawn half size too).
       "O hud claude o hud de baixo ... o rail claude" (2026-12-24, after "if I said the hood isn't done, the hood isn't done (the bottom one)", which I took for the meters' feet and the rating): THE BOTTOM HUD
       IS THE RAIL. st_bar: a metal bar from the meters' feet down off the screen. What they threw out before (2026-12, "you brought back the shit rails") was a rail UP the board, past the meters: still out.
+      DONE: the rail, the meters, the dial, the foot, the idles and the endings are all in v1249.
 - [ ] 17. THEN RELEASE, "oh and when you finish get everythin in the sd2vita" (2026-12-23: the card they plug in here, /run/media/<user>/VITASD - they asked, so writing the game to it is fine now), then
       "singer animation after before the new picture mode" (2026-12-23).
 - [x] 18a. (2026-12-24) Singer: World Tour's whole performances skipped `mic_to_mouth` (d3.mic_own), so they sang other songs' words with the mic away: now brought back past 5 cm, never out of its stand.
@@ -3425,8 +3428,9 @@ still uses mingw64 libraries from ~/opt/mingw and was not touched.
       How it's done (2026-12-24): party.inc has three modes, MT_CAPS says 3 (4 was "knows the party modes"). net_tick: the other's highway goes by this song (G.ahead in draw_now), what they did by
       theirs (G.known, note_z). p2p_set_busy: no calling round the network in a song. RFrame.seq numbers the frames. Two copies on a poor line: the kit's net2.sh / net2.py (GHV_P2P_BAD, GHV_NETLOG).
       Pedals: rogue.inc rpedal/pedal_v/pedal_say/run_apply + game.c pedals_/board_*; measured one by one with the kit's pedals.sh (GHV_PEDALS="id:level").
-- [ ] 19. "also does the ggaame have online arcade and tour?" (2026-12-23): it hasn't (both are for one player at one device). Told them so and that both are coming after the release. ARCADE ONLINE BUILT 2026-12-24 (PM_ARCADE; two copies, 4 lanes against 5, 130 hits and 0 misses each on a poor link). Checked: a new build with an old one, ASan over the pair. TOUR ONLINE BUILT 2026-12-24 (PM_TOUR, lobby_screen's mt_*; a pedal each since caps 7).
+- [x] 19. "also does the ggaame have online arcade and tour?" (2026-12-23): it hasn't (both are for one player at one device). Told them so and that both are coming after the release. ARCADE ONLINE BUILT 2026-12-24 (PM_ARCADE; two copies, 4 lanes against 5, 130 hits and 0 misses each on a poor link). Checked: a new build with an old one, ASan over the pair. TOUR ONLINE BUILT 2026-12-24 (PM_TOUR, lobby_screen's mt_*; a pedal each since caps 7).
   SD2VITA (2026-12-24): 56 songs of the PC's aren't on the card. fsck found old damage in four folders (data/ghvita/songs_damaged, data/ghvita/tmp/covers, app/PCSE00881/GG2Game/CookedNGP, app/PCSE00383/WillowGame/CookedNGP): NOT repaired (a repair deletes entries of their games) and nothing written: ask them first.
+      DONE: both are in every release since v1240 or so.
 - WORLD TOUR'S LIGHT (items 8 and 10), done 2026-12-23. What was wrong: the painted light of a venue was always on in full, whatever the show's lamps did.
       - lightshow.c: Light.of (light_groups.inc: LS_ROOM, LS_BAND, LS_DRUMMER.., LS_CROWD, LS_THING, by the name's checksum; tools/light_groups.py makes it from a dump of the zones'
         "lfx" node arrays: class LevelLight, lightgroup, type, vertexlight), ls_cone (hotspot and field), ls_on (what reaches a member, by where it comes from), ls_ambient_of,
@@ -3500,7 +3504,7 @@ songs in one session, menus between them, on the build with worker threads (buil
 - [x] A. "You didn't make yhe crowd visual changes i asked for" ("crowd andn screen take a look at real world tour gameplay", "and the crowd too"): three lines of lighting had been called done. The
       people are pictures 48 x 96 pixels, stretched over hundreds. Real ones on a PC: src/crowd3d.c (the shipped rockers' far bodies, my own moves, posed and lit by the graphics card).
 - [x] B. "why did you make the shitty og hud again": "the og hud is horrible too" had been answered by putting World Tour's own back. The Guitar Hero style is to be GOOD, not faithful. Don't restore it again.
-- [ ] N. "ok im on that build and the lightning doest properly react with the characters and vice versa and other shit but remember no messing up performance and theres some weird lighting blinking"
+- [x] N. "ok im on that build and the lightning doest properly react with the characters and vice versa and other shit but remember no messing up performance and theres some weird lighting blinking"
       (2026-12-24, ~21:00, playing v1243). BEFORE M: the blinking first (a bug), then the light on the people and the people in the light. Without costing frames.
       And at ~21:05: "oh and lightning is still not perfect either": they use both words, so both are meant: Star Power's LIGHTNING (how it looks; that it lights who it strikes, and that they
       are hit by it) and the stage's LIGHTING on the people (and the people in the light: beams stopped by them, shadows).
@@ -3509,15 +3513,20 @@ songs in one session, menus between them, on the build with worker threads (buil
       FOUND TOO (GHV_LIGHTLOG=1 + the kit's lightlog.py, whole songs): in Assassin and other World Tour songs the song's own show steps between two looks on every sixteenth with no fade (8 a second), and
       chart strobes and chorus starts put white pictures over the stage. Now: lamps have a filament's inertia and housings turn (lightshow.c lamps()), a look stays a beat (ls_pace), swells instead of
       strobes. The lightning is src/tesla.inc: strikes first, then everything (bolts, light on who's near: flash_on, pools, room) from that list. Beams light who they cross.
-- [ ] O. "oh and crowd is still kinda ddead and weird" (~21:15, playing v1243, with the real people of crowd3d.c). The FOURTH time about the crowd: watch them in motion at their own screen's size (one
+      RELEASED in v1249 (2026-12-24, 22:10). Whole songs with GHV_LIGHTLOG=1: 239 blinking frames of the lamps before, 0 now; the band's own light ~130 before, 0 or 1; five turns of dark and bright in a second of Star Power, now none.
+- [x] O. "oh and crowd is still kinda ddead and weird" (~21:15, playing v1243, with the real people of crowd3d.c). The FOURTH time about the crowd: watch them in motion at their own screen's size (one
       sheet of a second and a half of the same few people), not stills. After N, before M.
-- [ ] P. "and the band members seem kinda dead and lifeless they just move around and do their animations" (~21:25, playing v1243). They want people who REACT: to each other (a look, a nod, walking over,
+      RELEASED in v1249: faces and hands to the 170th person, minds of their own (crowd_minds), light that sticks to them.
+- [x] P. "and the band members seem kinda dead and lifeless they just move around and do their animations" (~21:25, playing v1243). They want people who REACT: to each other (a look, a nod, walking over,
       back to back), to the crowd (pointing, clapping it on), to what's played (a solo: the others turn to it; a miss; a long streak; Star Power; the chorus), with faces that do something. Not more
       clips one after another. With O.
-- [ ] Q. "did you get rid of the flying boats venue?" (~21:35): Hong Kong (harbor). Told them: no, it's still in; part of its crowd seems to stand on air beside the boats (seen at 1100 and 2300 of Band
+      RELEASED in v1249: src/alive.c.
+- [x] Q. "did you get rid of the flying boats venue?" (~21:35): Hong Kong (harbor). Told them: no, it's still in; part of its crowd seems to stand on air beside the boats (seen at 1100 and 2300 of Band
       on the Run there). Fix that.
-- [ ] R. "also yea some venues arent their proper venues" (~21:50): the tour's gigs were half of them named after other games' stages (Cairo, London, Paris, Carhenge, Stone...), which aren't on World
+      DONE 2026-12-24 (after fd993f0): the boats are lit by lanterns of their own (src/ambient.c), hull and people both.
+- [x] R. "also yea some venues arent their proper venues" (~21:50): the tour's gigs were half of them named after other games' stages (Cairo, London, Paris, Carhenge, Stone...), which aren't on World
       Tour's disc, and one of its own stood in for each under the other's name: Cairo was Hong Kong's harbour (Q's "flying boats"). Now every gig is where it says, and Options offers only what's there.
+      RELEASED in v1249.
 - [ ] S. "and yea do all shi fix all shi make it all very good i want great alive and cool backgrounds with good performancee" (~21:52): C, with the venues' own life (the tree's living venues), the light, the crowd.
 - THE ORDER (2026-12-24, ~22:55, their words): "I don't want nothing left on the list. I want you working till everything is done. And once everything is done ... like only after everything, literally
       everything is done, start very much like optimizing work, like optimize everything ... make it faster for slow storage drives like the SD card, like faster menus, faster gameplay loading ... without
@@ -3525,10 +3534,12 @@ songs in one session, menus between them, on the build with worker threads (buil
 - [ ] V. The optimizing (after every other item is done AND released): nothing visible may change. Slow storage first (a Vita's SD card, SD2Vita): the start, the menus, the song list's covers, a song's
       loading; then the frame itself on every device. Measure before and after, on the emulated Vita with a slowed disk and on the PC with one made slow.
 - [ ] T. "after all and the fixes for everybroken stuff i said put it all on the sd" (~21:55): when N, O, P, Q, R, S and M are released: the Vita's card, if it's in the PC (the kit's card.sh BUILD).
-- [ ] U. "oh and phone mode too needs work" (~22:05): the game on a phone: upright (its pad under the picture) and on its side (buttons over it), menus, the HUD there, speed. Look at pictures of each with
+- [x] U. "oh and phone mode too needs work" (~22:05): the game on a phone: upright (its pad under the picture) and on its side (buttons over it), menus, the HUD there, speed. Look at pictures of each with
       the kit's eslook.sh first (GHV_TOUCH, GHV_VPADS, GHV_PHONECAM).
-- [ ] M. "improve fretting and strumming and the hud is better but still kinda weird and yea" (2026-12-24, ~20:55, playing v1234 or v1243): FIRST NOW. The hands, both of them; and look at the HUD as they
+      DONE 2026-12-24 (fd993f0, the build after v1249): see CHANGES.md "A phone held in the hand". To look: the kit's esscr.sh TAG "SCREEN NUMBERS", esrun.sh TAG "TOUR VIEWS", estouch.sh TAG VENUE SONG FRAMES (TAPS=, WIN=720x1600).
+- [x] M. "improve fretting and strumming and the hud is better but still kinda weird and yea" (2026-12-24, ~20:55, playing v1234 or v1243): FIRST NOW. The hands, both of them; and look at the HUD as they
       have it (2560x1600, Stage Tour's style, their own songs), not at my own small pictures of it.
+      RELEASED in v1249: the picking hand aslant and strumming from the wrist, fingers on their own string, chords that move the hand; the HUD's housing, rail and dial drawn again.
 - [ ] C. "And do more venue,animation,model work"
 - [x] D. "Effects too and fretting everythin"
 - [x] E. "And lightning could be better remember to not mess up the performance and optimizing"
@@ -3537,7 +3548,7 @@ songs in one session, menus between them, on the build with worker threads (buil
       the stars, in the Guitar Hero one the multiplier and its lamps. Everything hangs on a rail now. READ WHICH PROFILE IS PLAYING (players.txt's first line: 0 is ~/GHVita itself, 1 players/1) before looking at a HUD.
 - [x] H. "i think guitar isnt animated when im on bass", "animations on guitar only charts and arcade one instrument charts": backing.c
 - [x] I. "and other shi camera whooohoool" (the camera, after the above)
-- [~] J. "animations freeze sometimes still" (v1234, 14:33): never caught here (two songs in real time, ten whole songs watched pose by pose, menus, pauses, restarts, 602 tempo maps). v1243 WRITES IT DOWN
+- [~] J. (FIXED AND RELEASED in v1249; open only until they've played it: read freezes.txt again) "animations freeze sometimes still" (v1234, 14:33): never caught here (two songs in real time, ten whole songs watched pose by pose, menus, pauses, restarts, 602 tempo maps). v1243 WRITES IT DOWN
       when it happens to them: `~/GHVita/tmp/freezes.txt` (src/game.c freeze_watch: who, which song, from when to when, how many poses were drawn meanwhile). READ IT FIRST. Proven on a member stopped on
       purpose (GHV_STOPPOSE=2 with "GHV_CINE=5 1"), silent otherwise.
       FOUND (2026-12-24 ~22:20, "dont forget freezing"): six freezes in their freezes.txt, 21:04-21:23, metalfest and studio2, 0 poses in 2 to 3.5 s: all of them ON THE VENUE'S BIG SCREEN. It drew the

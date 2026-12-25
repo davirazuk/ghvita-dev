@@ -18,6 +18,7 @@
 #include "disc.h"
 #include "ownshots.h"
 #include "alive.h"
+#include "ambient.h"
 #include "stagefx.h"
 #include "cards.h"
 #include "wtcam.h"
@@ -5025,12 +5026,33 @@ static void cine_frame(CineCam * c, double key)
     c->ppm *= G.fr.s;
 }
 
+#ifndef __vita__
+// tests: the lens anywhere (GHV_EYE="x y z, looking at x y z, how many degrees across"), to look at one thing in a venue
+static const float * test_eye(void)
+{
+    static float e[7];
+    static int on = -1;
+    if (on < 0)
+        on = getenv("GHV_EYE") && sscanf(getenv("GHV_EYE"), "%f %f %f %f %f %f %f", &e[0], &e[1], &e[2], &e[3], &e[4], &e[5], &e[6]) == 7;
+    return on ? e : NULL;
+}
+#endif
+
 // the shot's camera, its lens pulled back along its own line of sight out of whoever it's on (G.cam_push, worked out
 // where they're drawn - lens_clear): the same framing at them (pixels a metre there kept), the lens just further off.
 // A new shot starts from none
 static CineCam cine_cam(double beat)
 {
     CineCam c = cine_cam_raw(beat);
+#ifndef __vita__
+    const float * e = test_eye();
+    if (e) {
+        const float d[3] = {e[0] - e[3], e[1] - e[4], e[2] - e[5]}, flat = sqrtf(d[0] * d[0] + d[2] * d[2]);
+        c.dist = sqrtf(flat * flat + d[1] * d[1]), c.yaw = atan2f(d[0], d[2]), c.pitch = atan2f(d[1], flat), c.roll = 0;
+        c.cx = SCREEN_W / 2, c.cy = SCREEN_H / 2, c.ppm = SCREEN_W / 2 / (c.dist * tanf(e[6] * 0.00872665f));
+        return c;
+    }
+#endif
     double k = G.cine_shot * 1e7 + G.cine_who * 1e6 + (G.cine_real + 1) * 1e4 + G.cine_t0 + (G.wtv_ok ? G.wtv.note * 1e-3 : 0);
     if (k != G.cam_key) {
         G.cam_key = k;
@@ -5065,6 +5087,12 @@ static void cine_mark(int r, float m[3])
 // middle of the band for the shot of them all
 static void cine_target(float at[3])
 {
+#ifndef __vita__
+    if (test_eye()) {
+        memcpy(at, test_eye() + 3, 12);
+        return;
+    }
+#endif
     if (wt_track_cam()) {
         memcpy(at, G.wt_pivot, sizeof(G.wt_pivot));
         return;
@@ -5407,6 +5435,18 @@ static bool sp_old_veil(void)
 }
 
 static bool stage_fx(const Band3DDraw * cam, StageFx * f);
+static bool ambient_on(void)
+{
+#ifndef __vita__
+    static int off = -1;
+    if (off < 0)
+        off = getenv("GHV_NOAMBIENT") != NULL;      // tests: an empty air
+    if (off)
+        return false;
+#endif
+    return vita_lite < 2 && !duo.on;                // (a step down for a slow device: this goes among the first; and with several playing there's no room to see it)
+}
+
 static void draw_fx3d(void)
 {
     if (!G.venue3d || !fx_cam_ok || cfg.light_fx)
@@ -5448,6 +5488,14 @@ static void draw_fx3d(void)
             stagefx_rockets(&fx, rocket, (uint32_t)(G.rocket_t * 8));
             stagefx_gas(&fx, gas);
             stagefx_paper(&fx, paper);
+            band3d_end();
+            gfx_2d();
+        }
+        // and what's in the place's air all along
+        if (ambient_on() && stage_fx(&fx_cam, &fx)) {
+            gfx_flush();
+            band3d_begin(false);
+            ambient_draw(&fx, G.venue3d, kept_venue_zone, G.t > 0 ? chart_quarters(G.chart, G.t) : G.t * 2 + 400, G.band_loud);
             band3d_end();
             gfx_2d();
         }
@@ -8364,9 +8412,7 @@ static void live_note(int r, const Band3D * m3, const Band3DDraw * d3, bool cine
 // whole songs of tests). A few numbers looked at ten times a second; nothing of it is sent anywhere
 #if !defined(__vita__) && !defined(GHV_ES) && !defined(__EMSCRIPTEN__)
 #include <time.h>
-#ifndef GHV_BUILD
-#define GHV_BUILD 0
-#endif
+#include "update.h"
 static void freeze_write(const char * who, double from, double secs, const char * how)
 {
     static int notes;
@@ -8385,7 +8431,7 @@ static void freeze_write(const char * who, double from, double secs, const char 
     }
     const time_t now = time(NULL);
     strftime(when, sizeof(when), "%d/%m %H:%M:%S", localtime(&now));
-    fprintf(f, "%s build %d | %s, %s, %.2f to %.2f s of it (%.2f s) | %s\n", when, GHV_BUILD, G.song ? G.song->name : "?", G.venue_zone, from, from + secs, secs, who);
+    fprintf(f, "%s build %d | %s, %s, %.2f to %.2f s of it (%.2f s) | %s\n", when, update_this(), G.song ? G.song->name : "?", G.venue_zone, from, from + secs, secs, who);
     fprintf(f, "      %s; shot %d of %d, note %d; %d fps, extras %d, stage at %d%%\n", how, G.cine_shot, G.cine_who, G.wtv_ok ? G.wtv.note : -1, G.fps, vita_lite, cfg.render_scale);
     fclose(f);
 }

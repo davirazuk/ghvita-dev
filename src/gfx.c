@@ -1761,6 +1761,75 @@ Tex * tex_flame(const uint8_t * data, int size, int flags, int * pages)
     return t;
 }
 
+// A stone floor with nothing on it - castle's: a white tile and hairlines, so whatever colour the lamps were it was one flat block of, a third of some shots - with some years on it: grime,
+// darker by the joints and where something's been spilt, paler where it's walked on, scuffed, and no two slabs of quite one tone. The pattern repeats where the picture does
+static void wear(uint8_t * px, int w, int h)
+{
+#ifdef __vita__
+    enum { STEP = 4, OCT = 3 };
+#else
+    enum { STEP = 1, OCT = 5 };
+#endif
+    // (where this picture's joints are, across and down; and each slab's own tone)
+    static const float jx[2] = {0.258f, 0.752f}, jy[2] = {0.277f, 0.795f}, slab[2][2] = {{0.86f, 1.0f}, {0.96f, 0.80f}};
+    for (int y0 = 0; y0 < h; y0 += STEP)
+        for (int x0 = 0; x0 < w; x0 += STEP) {
+            const float u = ((float)x0 + 0.5f * STEP) / (float)w, v = ((float)y0 + 0.5f * STEP) / (float)h;
+            float g = 0, amp = 0.5f;
+            for (int o = 0; o < OCT; o++, amp *= 0.55f)
+                g += amp * flame_noise(u * (float)(4 << o), v * (float)(4 << o), 4 << o, 4 << o, 61 + (uint32_t)o);
+            g /= 0.5f * (1 - powf(0.55f, OCT)) / 0.45f;
+            float d = 1;
+            for (int k = 0; k < 2; k++)
+                d = fminf(d, fminf(fabsf(u - jx[k]), fabsf(v - jy[k])));
+            const float joint = expf(-d * 34), spill = flame_noise(u * 3, v * 3, 3, 3, 71), stain = spill > 0.66f ? (spill - 0.66f) * 1.5f : 0;
+            float k = 0.50f + 0.62f * g - 0.17f * joint - stain * (0.5f + g);
+            k *= slab[v > jy[0] && v < jy[1]][u > jx[0] && u < jx[1]];
+#ifndef __vita__
+            // (scuffs: long thin ones, most of them one way)
+            const float s1 = flame_noise(u * 90 + v * 30, v * 6, 90, 6, 81), s2 = flame_noise(u * 7, v * 80 + u * 20, 7, 80, 83);
+            k += (s1 > 0.90f ? 0.09f : 0) + (s2 > 0.92f ? 0.08f : 0) - (s1 < 0.05f ? 0.07f : 0);
+#endif
+            k = k < 0.22f ? 0.22f : k > 1 ? 1 : k;
+            const float warm = 1 + 0.05f * (g - 0.5f) * 2, by[3] = {k * warm, k, k * (2 - warm) * 0.97f};
+            for (int y = y0; y < y0 + STEP && y < h; y++)
+                for (int x = x0; x < x0 + STEP && x < w; x++)
+                    for (int c = 0; c < 3; c++) {
+                        const float q = (float)px[(y * w + x) * 4 + c] * by[c];
+                        px[(y * w + x) * 4 + c] = (uint8_t)(q > 255 ? 255 : q);
+                    }
+        }
+}
+
+Tex * tex_worn(const uint8_t * data, int size, int flags)
+{
+#ifdef TEXCACHE
+    char name[600];
+    const bool keep = texcache_on() && (flags & TEX_COMPRESS);
+    if (keep) {
+        texcache_prune();
+        texcache_name(name, sizeof(name), (uint32_t)crc32(0L, data, (uInt)size) ^ TEX_WORN, (size_t)size, flags);
+        Tex * t = texcache_read(name, flags);
+        if (t)
+            return t;
+    }
+#endif
+    int w, h, n;
+    uint8_t * px = stbi_load_from_memory(data, size, &w, &h, &n, 4);
+    if (!px)
+        return NULL;
+    wear(px, w, h);
+    Tex * t = NULL;
+#ifdef TEXCACHE
+    if (keep && power_of_two(w) && power_of_two(h) && w >= 4 && h >= 4)
+        t = texcache_make(name, px, w, h, flags, NULL, 0, 0);
+#endif
+    if (!t)
+        t = tex_rgba(px, w, h, flags);
+    stbi_image_free(px);
+    return t;
+}
+
 // A 256-colour PNG (8-bit indices, PLTE + tRNS, not interlaced) as its palette (RGBA) and indices; NULL when it's
 // anything else. The band's sheets are made that way (tools/band.py), and the Vita keeps them as they are: a byte a
 // pixel instead of four

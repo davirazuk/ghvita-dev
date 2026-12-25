@@ -11,6 +11,7 @@ void update_boot(void);
 void update_check(bool now);            // on a thread, at most every 10 min (now: straight away, on waking); needs update.txt
 UpState update_state(void);
 int update_version(void);               // the build on offer
+int update_this(void);                  // the one that's running
 int64_t update_size(void);
 void update_progress(int64_t * done, int64_t * total);
 const char * update_error(void);

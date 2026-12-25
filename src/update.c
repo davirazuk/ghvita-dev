@@ -978,6 +978,7 @@ const char * update_news(void)
 
 UpState update_state(void) { return state; }
 int update_version(void) { return offered; }
+int update_this(void) { return GHV_BUILD; }
 int64_t update_size(void) { return offered_size; }
 const char * update_error(void) { return error; }
 void update_progress(int64_t * done, int64_t * all)

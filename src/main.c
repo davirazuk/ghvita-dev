@@ -12157,6 +12157,8 @@ static void news_screen(void)
         go(S_TITLE);
 #endif
     static const char * const lines[] = {
+        "The whole crowd has faces and real clothes now, right to the back rows. They were blank from the third row on.",
+        "The venues live: lanterns on Hong Kong's boats and more let go over the city, a fairground with its lights on, balls and balloons over the ballpark, gulls, bats, steam, embers and dust in the light.",
         "A phone held upright has screens of its own: the pause, results, songs, Get Ready, practice, the Tour and singing are laid out for it, big and in reach of a thumb. Buttons you play on are glass.",
         "The lights don't blink any more. Lamps fade like lamps, one lightning strike is one flash, and it lights the band from where it hits.",
         "The band looks at each other, at the crowd and at their hands, and their faces move: solos, slips, Star Power, the last chord.",

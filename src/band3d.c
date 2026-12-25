@@ -11568,6 +11568,13 @@ static Tex * vpics_tex(VPics * v, int k, int flags)
     return t ? t : b ? tex_load_mem(b, vpics_len(v, k), flags) : NULL;
 }
 
+static Tex * vpics_worn(VPics * v, int k, int flags)
+{
+    Tex * t = v->id[k].known & 1 ? tex_cached(v->id[k].crc ^ TEX_WORN, vpics_len(v, k), flags) : NULL;
+    const uint8_t * b = t ? NULL : vpics_bytes(v, k);
+    return t ? t : b ? tex_worn(b, vpics_len(v, k), flags) : NULL;
+}
+
 static void vpics_close(VPics * v)
 {
     const uint32_t n = v->key[2];
@@ -11809,6 +11816,13 @@ Venue3D * venue3d_load(const char * zone)
         }
         if (wax && p->amb)
             memset(p->amb, 40, (size_t)p->vc);
+        // the fairground's cups, their floor and the pot in the middle: a black shape in the dark. Lit by the bulbs round its edge (ambient.c), warm, less the higher up
+        if (vz && !strcmp(zone, "fairgrounds") && ((i >= 103 && i <= 110) || (i >= 229 && i <= 237)))
+            for (int k = 0; k < p->vc; k++) {
+                const float up = (p->xyz[k * 3 + 1] + 1.3f) / 5.5f, l = 118 - 62 * (up < 0 ? 0 : up > 1 ? 1 : up), warm[3] = {1.12f, 0.88f, 0.62f};
+                for (int c = 0; c < 3; c++)
+                    p->light[k * 3 + c] = (uint8_t)fmaxf(p->light[k * 3 + c], l * warm[c]);
+            }
         // (and their glass: a black picture added on, World Tour's shine on it its shader's. A glow of the wax's colour, and a streak of light down it)
         const bool glass = strncmp(tex, "dec273cb", 8) == 0 && p->glow;
         if (glass) {
@@ -11861,7 +11875,7 @@ Venue3D * venue3d_load(const char * zone)
                     if (p->tex)     // (a fire's pages)
                         p->arows = (uint8_t)fire_pages;
                     else
-                        p->tex = vpics_tex(&pics, k, flags);
+                        p->tex = !strncmp(tex, "91badf69", 8) ? vpics_worn(&pics, k, flags) : vpics_tex(&pics, k, flags);        // (castle's floor)
                     if (kept)
                         *kept = p->tex;
                 }

@@ -1,0 +1,8 @@
+// What lives in a venue's air all song long, whatever the show does: dust in the light, fireflies over a swamp, bats round a tower, lanterns on the boats, steam off a street
+// (see ambient.c). Worked out from the clock alone, nothing kept from frame to frame
+#pragma once
+#include "stagefx.h"
+
+// zone: the venue's own name; beat: the song's quarter notes so far; loud: how much of the band is playing, 0 to 1
+void ambient_draw(const StageFx * f, const Venue3D * v, const char * zone, double beat, float loud);
+void ambient_free(void);

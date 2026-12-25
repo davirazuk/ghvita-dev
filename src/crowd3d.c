@@ -403,9 +403,15 @@ static bool telling(const CVert * v)
     return b == P_HEAD || b == P_HAIR || (s >= S_HAND && s <= S_LITTLE2);
 }
 
-// whole: with their heads and hands as they are, pictures and all. (Thinned like the rest they'd no face: at the user's size the nearest hundred were pink dummies with claws, "crowd is
+// or on the face itself, and the eyes in it: all that's kept of the next few hundred. (They'd none: from the third row back a floor of blank eggs)
+static bool facing(const CVert * v)
+{
+    return v->b[0] == P_HEAD && (v->c[3] >> 6 == 2 || v->n[3] == -64);
+}
+
+// keep 2: with their heads and hands as they are, pictures and all; 1: their faces. (Thinned like the rest they'd no face: at the user's size the nearest hundred were pink dummies with claws, "crowd is
 // still kinda ddead and weird")
-static bool people_coarse(People * P, int v0, int nv, int i0, int n_ix, int want, bool whole)
+static bool people_coarse(People * P, int v0, int nv, int i0, int n_ix, int want, int keep)
 {
     enum { H = 32768 };
     const int nt = n_ix / 3;
@@ -437,7 +443,7 @@ static bool people_coarse(People * P, int v0, int nv, int i0, int n_ix, int want
             tri[t * 3 + c] = at[P->ix[i0 + t * 3 + c] - (uint32_t)v0];
         const int * v = tri + t * 3;
         const uint32_t w[3] = {P->ix[i0 + t * 3], P->ix[i0 + t * 3 + 1], P->ix[i0 + t * 3 + 2]};
-        if (whole && telling(&P->v[w[0]]) && telling(&P->v[w[1]]) && telling(&P->v[w[2]])) {
+        if (keep == 2 ? telling(&P->v[w[0]]) && telling(&P->v[w[1]]) && telling(&P->v[w[2]]) : keep && facing(&P->v[w[0]]) && facing(&P->v[w[1]]) && facing(&P->v[w[2]])) {
             dead[t] = true;
             ok = people_tri(P, (int)w[0], (int)w[1], (int)w[2]);
             continue;
@@ -537,13 +543,94 @@ static bool people_coarse(People * P, int v0, int nv, int i0, int n_ix, int want
                 ok = seam_put(&heap, K, e.a < b ? e.a : b, e.a < b ? b : e.a);
             }
     }
-    // each corner left: what was round it as it was made
+    // each corner left: what was round it as it was made. (Its place in its picture is its nearest neighbour's of before, of the same picture and the same side of a seam as the triangle was: the
+    // clothes keep what's on them. They'd one colour a corner, and a white shirt was a heap of grey triangles)
+    enum { ROUND = 20, SAME = 12 };
+    typedef struct { int n, of[ROUND]; float d[ROUND]; int made[SAME], from[SAME], nmade; } Near;
+    Near * round_ = calloc((size_t)nk + 1, sizeof(Near));
+    ok = ok && round_;
     for (int k = 0; k < nk; k++)
         put[k] = -1;
     for (int t = 0; t < nt && ok; t++) {
         if (dead[t])
             continue;
         int o[3];
+        const CVert * was[3];
+        for (int c = 0; c < 3; c++)
+            was[c] = &P->v[P->ix[i0 + t * 3 + c]];
+        const bool dressed = was[0]->c[3] >> 6 != 3;        // (hair's as it was: solid, its colour a corner - its strands went thin)
+        const int pic = was[0]->b[3];
+        const float mid[2] = {(was[0]->uv[0] + was[1]->uv[0] + was[2]->uv[0]) / 3.0f, (was[0]->uv[1] + was[1]->uv[1] + was[2]->uv[1]) / 3.0f};
+        for (int c = 0; c < 3 && ok && dressed; c++) {
+            const int k = tri[t * 3 + c];
+            Near * r = &round_[k];
+            if (!r->n)
+                for (int i = 0; i < nv; i++) {          // (the twenty nearest, once a corner)
+                    const CVert * v = &P->v[v0 + i];
+                    const float dx = v->p[0] - K[k].p[0], dy = v->p[1] - K[k].p[1], dz = v->p[2] - K[k].p[2], d = dx * dx + dy * dy + dz * dz;
+                    if (v->n[3] == -64 || v->c[3] >> 6 == 3 || (r->n == ROUND && d >= r->d[ROUND - 1]))
+                        continue;
+                    int at_ = r->n < ROUND ? r->n++ : ROUND - 1;
+                    for (; at_ > 0 && r->d[at_ - 1] > d; at_--)
+                        r->d[at_] = r->d[at_ - 1], r->of[at_] = r->of[at_ - 1];
+                    r->d[at_] = d, r->of[at_] = i;
+                }
+            int best = -1;
+            float least = 1e18f, near = 1e9f;
+            for (int j = 0; j < r->n; j++)
+                if (P->v[v0 + r->of[j]].b[3] == pic)
+                    near = fminf(near, sqrtf(r->d[j]));
+            for (int j = 0; j < r->n; j++) {
+                const CVert * v = &P->v[v0 + r->of[j]];
+                if (v->b[3] != pic || sqrtf(r->d[j]) > near + 0.004f)
+                    continue;
+                const float du = v->uv[0] - mid[0], dv = v->uv[1] - mid[1], e = du * du + dv * dv;
+                if (e < least)
+                    least = e, best = r->of[j];
+            }
+            if (best < 0) {                             // (none of that picture close by: the triangle's own corner)
+                least = 1e18f;
+                for (int q = 0; q < 3; q++) {
+                    const float dx = was[q]->p[0] - K[k].p[0], dy = was[q]->p[1] - K[k].p[1], dz = was[q]->p[2] - K[k].p[2], d = dx * dx + dy * dy + dz * dz;
+                    if (d < least)
+                        least = d, best = (int)(was[q] - (P->v + v0));
+                }
+            }
+            o[c] = -1;
+            for (int j = 0; j < r->nmade; j++)
+                if (r->from[j] == best)
+                    o[c] = r->made[j];
+            if (o[c] < 0) {
+                float nr[3] = {0, 0, 0};
+                const CVert m = P->v[v0 + best];
+                for (int j = 0; j < r->n; j++) {
+                    const CVert * v = &P->v[v0 + r->of[j]];
+                    if (v->n[0] * m.n[0] + v->n[1] * m.n[1] + v->n[2] * m.n[2] > 0)
+                        for (int q = 0; q < 3; q++)
+                            nr[q] += v->n[q] / (0.01f + sqrtf(r->d[j]));
+                }
+                const float nl = sqrtf(nr[0] * nr[0] + nr[1] * nr[1] + nr[2] * nr[2]);
+                const int to = people_vert(P);          // (this moves them all)
+                if (!(ok = to >= 0))
+                    break;
+                CVert v = m;
+                for (int q = 0; q < 3; q++) {
+                    v.p[q] = K[k].p[q];
+                    if (nl > 1e-4f)
+                        v.n[q] = (int8_t)(nr[q] / nl * 127);
+                }
+                P->v[to] = v;
+                o[c] = to;
+                if (r->nmade < SAME)
+                    r->made[r->nmade] = to, r->from[r->nmade++] = best;
+                for (int q = 0; q < 3; q++)
+                    was[q] = &P->v[P->ix[i0 + t * 3 + q]];
+            }
+        }
+        if (dressed) {
+            ok = ok && people_tri(P, o[0], o[1], o[2]);
+            continue;
+        }
         for (int c = 0; c < 3 && ok; c++) {
             const int k = tri[t * 3 + c];
             if (put[k] < 0) {
@@ -588,7 +675,7 @@ static bool people_coarse(People * P, int v0, int nv, int i0, int n_ix, int want
         }
         ok = ok && people_tri(P, o[0], o[1], o[2]);
     }
-    free(at), free(grid), free(chain), free(tri), free(next), free(put), free(dead), free(K), free(heap.h);
+    free(at), free(grid), free(chain), free(tri), free(next), free(put), free(dead), free(K), free(heap.h), free(round_);
     return ok;
 }
 
@@ -764,10 +851,10 @@ static bool people_body(People * P, int which, const char * dir)
     }
     P->lod[which][0].first = (uint32_t)i0, P->lod[which][0].n = (uint32_t)(P->ni - i0);
     const int whole_v = P->nv - v0, whole_i = P->ni - i0;
-    static const int want[LODS] = {0, 900, 620, 210};
+    static const int want[LODS] = {0, 900, 560, 210};
     for (int l = 1; l < LODS && ok; l++) {
         P->lod[which][l].first = (uint32_t)P->ni;
-        ok = people_coarse(P, v0, whole_v, i0, whole_i, want[l], l == 1);
+        ok = people_coarse(P, v0, whole_v, i0, whole_i, want[l], l < 3 ? 3 - l : 0);
         P->lod[which][l].n = (uint32_t)P->ni - P->lod[which][l].first;
     }
     if (getenv("GHV_CROWDLOG"))
@@ -1437,8 +1524,7 @@ static const char * const fragment_src =
     "}\n";
 
 enum { SLOTS_M = 40, SLOTS_W = 28, SLOTS = SLOTS_M + SLOTS_W, MOST = 1100 };
-#define C3_FILE "crowd3d_3.bin"
-#define C3_OLD "crowd3d_2.bin"
+#define C3_FILE "crowd3d_4.bin"
 
 typedef struct {
     float at[4], as[4];         // feet, which way; size, which pose, how wide, -
@@ -1572,8 +1658,10 @@ void crowd3d_prepare(void)
     asked = true;
     char tmp[560];
     snprintf(tmp, sizeof(tmp), "%stmp", plat_data_dir());
-    snprintf(make_path, sizeof(make_path), "%s/" C3_OLD, tmp);
-    remove(make_path);                  // (thirteen megabytes nobody reads any more)
+    for (int old = 1; old < 4; old++) {         // (the ones older builds made)
+        snprintf(make_path, sizeof(make_path), "%s/crowd3d_%d.bin", tmp, old);
+        remove(make_path);
+    }
     snprintf(make_path, sizeof(make_path), "%s/" C3_FILE, tmp);
     FILE * f = fopen(make_path, "rb");
     if (f) {
