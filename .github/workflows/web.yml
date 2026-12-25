@@ -79,4 +79,14 @@ jobs:
           git config user.name "github-actions"
           git config user.email "github-actions@users.noreply.github.com"
           git add -A
-          git commit -q -m "Browser: build $build" && git push -q || echo "nothing changed"
+          if git diff --cached --quiet; then
+            echo "nothing changed"
+            exit 0
+          fi
+          git commit -q -m "Browser: build $build"
+          # (a push that's turned away fails this run and says so: from build 1197 to 1272 the key was no longer any good, this said "nothing changed", the run was
+          # green, and the page stayed at build 1176. The build itself is kept as this run's artifact either way)
+          if ! git push -q; then
+            echo "::error::The web page was NOT updated: GitHub turned the push away. The PAGES_TOKEN secret needs a new key that can write to davirazuk/davirazuk.github.io"
+            exit 1
+          fi
