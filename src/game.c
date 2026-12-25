@@ -108,7 +108,12 @@ static float z_far = 11.0f;
 #define SUS_DROP_GRACE 0.12
 #define SUS_SLACK 0.09
 #define HIT_LOG 16
-#define SPARKS 96
+#define SPARKS 160
+#ifdef __vita__
+#define SPARKS_HIT 5            // (off each cup a note's hit in)
+#else
+#define SPARKS_HIT 11
+#endif
 #define FAIL_FRAMES 75
 
 enum { PENDING, HIT, MISSED };
@@ -867,6 +872,7 @@ static uint32_t mix_white(uint32_t c, float k)
 
 // the song's band: one of each role's members, the same ones every time you play the song (YargLook's Member)
 static bool old_fx(void);
+static uint32_t fx_holding(void);
 #define HOLD_AGE 0.15                   // how old a held note's flame is kept (past the flash and the ring)
 
 // a per-frame easing step k (at 60 fps) for this drawn frame, which may stand for more than one
@@ -12432,6 +12438,7 @@ bool game_start(Song * song, int part, int diff)
     if (game_before_load)
         game_before_load();
     gfx_tidy();                         // (the menus' stage gone for good before the song's comes)
+    res_crisp(getenv("GHV_CRISPWAIT") != NULL);
     game_duo_stop();
 #ifndef __vita__
     if (getenv("GHV_SLOWLOAD"))         // tests: a device that takes this long to load a song (ms), as a Vita does
@@ -13977,6 +13984,22 @@ static void miss_note(int i)
     }
 }
 
+// a spark off a cup: a fan of them, some quick and some slow (all alike they went up as one clump). hard: how hard it's thrown
+static void spark_off(int l, float hard)
+{
+    typeof(&G.spark[0]) sp = &G.spark[G.spark_next++ % SPARKS];
+    const float a = (rand() % 314) / 100.0f, q = (0.35f + (rand() % 100) * (rand() % 100) * 0.00012f) * hard, r = (rand() % 628) / 100.0f;
+    // (from round the cup's rim: out of its middle they were a clump of white over the head as it came up)
+    sp->x = lane_x(l) + cosf(a) * 0.40f;
+    sp->y = 0.05f + (rand() % 100) * 0.0012f;
+    sp->z = sinf(r) * 0.26f;
+    sp->vx = cosf(a) * 0.070f * q;
+    sp->vz = ((rand() % 100) / 100.0f - 0.35f) * 0.055f * q;
+    sp->vy = (0.050f + sinf(a) * 0.070f) * q;
+    sp->life = 0.55f + (rand() % 100) * 0.0050f;
+    sp->col = G.sp_active ? lane_colour[5] : lane_colour[lane_art(l)];
+}
+
 static void hit_note(int i)
 {
     arcade_stem(i);
@@ -14015,19 +14038,8 @@ static void hit_note(int i)
     for (int l = 0; l < G.lanes && struck; l++) {
         if (!(n->frets & (1 << l)))
             continue;
-        for (int k = 0; k < 7; k++) {
-            typeof(&G.spark[0]) sp = &G.spark[G.spark_next++ % SPARKS];
-            // (a fan of them, some quick and some slow, out of the cup: all alike they went up as one clump)
-            float a = (rand() % 314) / 100.0f, q = 0.35f + (rand() % 100) * (rand() % 100) * 0.00011f;
-            sp->x = lane_x(l) + cosf(a) * 0.12f * q;
-            sp->y = 0.06f + (rand() % 100) * 0.001f;
-            sp->z = ((rand() % 100) / 100.0f - 0.5f) * 0.2f;
-            sp->vx = cosf(a) * 0.065f * q;
-            sp->vz = ((rand() % 100) / 100.0f - 0.4f) * 0.03f;
-            sp->vy = (0.05f + sinf(a) * 0.06f) * q;
-            sp->life = 0.55f + (rand() % 100) * 0.0045f;
-            sp->col = G.sp_active ? lane_colour[5] : lane_colour[lane_art(l)];
-        }
+        for (int k = 0; k < SPARKS_HIT; k++)
+            spark_off(l, 1);
     }
     {
         double add = 50 * frets_count(n->frets) * multiplier() * board_k();
@@ -15007,9 +15019,7 @@ static void update_sustains(void)
                 if ((s->frets & (1 << l)) && (G.held & (1 << l))) {
                     // keep the flame going, on the frets really down: the hit plays out first (flash, ring), then it burns
                     // (draw_flames). Put back to the hit's own moment every step, all of it hung there as if frozen
-                    if (old_fx())
-                        G.flame_t[l] = G.t - 0.06;
-                    else if (G.t - G.flame_t[l] > HOLD_AGE)
+                    if (G.t - G.flame_t[l] > HOLD_AGE)
                         G.flame_t[l] = G.t - HOLD_AGE;
                 }
         }
@@ -15964,12 +15974,24 @@ static int game_tick(const Pad * pad, uint32_t pressed, const RFrame * rf)
     GF.last_t = G.t;
     const float us = G.ustep = real_step(&G.ustep_t);
     G.miss_flash *= powf(0.9f, us);
+    {
+        // (and a held note throws them all the while, harder with the whammy)
+        static float due;
+        const uint32_t on = cfg.fire == 2 ? 0 : fx_holding();
+        due = on ? fminf(due + us * (SPARKS_HIT > 5 ? 0.55f : 0.22f), 6) : 0;
+        for (; due >= 1; due--)
+            for (int l = 0; l < G.lanes; l++)
+                if ((on >> l & 1) && (rand() & 1))
+                    spark_off(l, 0.62f + 0.5f * G.whammy);
+    }
     for (int i = 0; i < SPARKS; i++)
         if (G.spark[i].life > 0) {
             G.spark[i].x += G.spark[i].vx * us;
             G.spark[i].y += (G.spark[i].vy - 0.0045f * us) * us;    // (thrown up, and falling back)
             G.spark[i].z += G.spark[i].vz * us;
             G.spark[i].vy -= 0.009f * us;
+            if (G.spark[i].y < 0.02f && G.spark[i].vy < 0 && fabsf(G.spark[i].x) < HALF_W)      // (off the board again, slower)
+                G.spark[i].y = 0.02f, G.spark[i].vy *= -0.38f, G.spark[i].vx *= 0.7f, G.spark[i].vz *= 0.7f;
             G.spark[i].life -= 0.055f * us;
         }
     if (multiplier() > G.mult_seen) {
@@ -16211,6 +16233,9 @@ static void draw_rail_lightning(void)
     gfx_blend(BLEND_ALPHA);
 }
 
+static void lay(float x, float y, float z, float w, float d, const Sprite * s, uint32_t c);
+#include "hitfx.inc"
+
 static void draw_highway(void)
 {
     const Sprite hw = sprite_whole(G.highway);
@@ -16260,18 +16285,25 @@ static void draw_highway(void)
         flat(-HALF_W + 0.05f, HALF_W - 0.05f, z - d / 2, z + d / 2, 0.005f, measure ? bar_l : bar_m, 0, 1, col, col);
     }
     draw_hit_window();
+    fx_board_light();
     // the strings: coiled wire hooked on the back of each cup, fading off up the neck; a struck one rings in its colour
     const Sprite * wire = atlas_get(res.game, "string");
+    const uint32_t holding = fx_holding();
     for (int l = 0; l < G.lanes; l++) {
         float x = lane_x(l);
-        double since = G.t - G.flame_t[l];
-        float ring = since >= 0 && since < 0.25 ? 1 - (float)since / 0.25f : 0;
-        uint32_t c0 = ring > 0 ? lane_colour[lane_art(l)] : RGBA(235, 232, 240, 255);
-        // thin wound steel as in the footage, the coil tight, gone by the far end of the neck
-        const float seg = 0.24f, start = 0.3f, end = 8.4f, half = 0.034f + ring * 0.016f;
+        // thin wound steel as in the footage, the coil tight, gone by the far end of the neck. Struck, it shakes on its line and dies away, bright in its own colour
+        const float seg = 0.24f, start = 0.18f, end = 8.4f;
+        float lit, was = string_off(l, start, end, holding, &lit);
+        const uint32_t c0 = tint_mix(RGBA(235, 232, 240, 255), tint_mix(lane_colour[G.sp_active ? 5 : lane_art(l)], WHITE, 0.35f), lit);
+        const float h = 0.034f + 0.014f * lit;
+        gfx_tex(wire->tex);
         for (float z = start; z < end; z += seg) {
-            float a0 = 1 - (z - start) / (end - start), a1 = 1 - (z + seg - start) / (end - start);
-            flat(x - half, x + half, z, z + seg, 0.008f, wire, 0, 1, with_alpha(c0, a0), with_alpha(c0, a1));
+            const float zb = z + seg, now = string_off(l, zb, end, holding, &lit), a0 = 1 - (z - start) / (end - start), a1 = 1 - (zb - start) / (end - start);
+            const float p[4][3] = {{x + was - h, 0.008f, z}, {x + was + h, 0.008f, z}, {x + now + h, 0.008f, zb}, {x + now - h, 0.008f, zb}};
+            const float uv[4][2] = {{wire->u0, wire->v0}, {wire->u1, wire->v0}, {wire->u1, wire->v1}, {wire->u0, wire->v1}};
+            const uint32_t cc[4] = {with_alpha(c0, a0), with_alpha(c0, a0), with_alpha(c0, a1), with_alpha(c0, a1)};
+            gfx_quad(p, uv, cc);
+            was = now;
         }
     }
     // (the rails are drawn after the board, over the lamps: see draw_rails)
@@ -16301,6 +16333,7 @@ static void draw_sustains(void)
 {
     const Part * p = G.part;
     float t = (float)G.t;
+    const Sprite * current = atlas_find(res.fx, "current");
     for (int i = G.first > 8 ? G.first - 8 : 0; i < p->note_count; i++) {
         const Note * n = &p->notes[i];
         float z_start = note_z(n->time / 1e6);
@@ -16322,7 +16355,7 @@ static void draw_sustains(void)
             z_end = Z_FAR;
         bool dead = G.state[i] == MISSED;
         // the last of it fades out (it was cut off square)
-        const float z_true = note_z((n->time + (double)n->len) / 1e6), tip = old_fx() ? 0.0001f : fminf(0.3f, (z_true - z_start) * 0.4f);
+        const float z_true = note_z((n->time + (double)n->len) / 1e6), tip = fminf(0.3f, (z_true - z_start) * 0.4f);
         for (int l = 0; l < 6; l++) {
             if (!(n->frets & (1 << l)))
                 continue;
@@ -16334,7 +16367,7 @@ static void draw_sustains(void)
             if (dead)
                 col = RGBA(100, 100, 110, 200);
             uint32_t glow_c = col;
-            bool core = !dead && active && !old_fx();
+            bool core = !dead && active;
             if (core) {
                 // held: its own colour, a little lifted, with a thin white-hot line down it (half white all over, an
                 // orange one was beige)
@@ -16353,7 +16386,7 @@ static void draw_sustains(void)
                 gfx_blend(BLEND_ALPHA);
                 w *= 1.3f;
             }
-            int pieces = active ? 48 : !old_fx() && z_end > z_true - tip ? 2 : 1;     // (a smooth wave: each piece's two ends on it, many pieces)
+            int pieces = active ? 48 : z_end > z_true - tip ? 2 : 1;     // (a smooth wave: each piece's two ends on it, many pieces)
             float amp = active && !cfg.no_wobble ? 0.03f + G.whammy * 0.12f : 0;
             const Sprite * beam = atlas_get(res.game, "sustain");
             for (int s = 0; s < pieces; s++) {
@@ -16381,6 +16414,27 @@ static void draw_sustains(void)
                     }
                 }
             }
+            if (core && current) {
+                // (and a current runs down it into the cup)
+                const float wide = w * 1.9f, cv = current->v1 - current->v0, a = 0.62f + 0.38f * G.whammy;
+                const uint32_t cur = tint_mix(col, WHITE, 0.55f);
+                gfx_blend(BLEND_ADD);
+                gfx_tex(current->tex);
+                // (it goes round every four and a half metres of the neck: cut where it does, so there's no seam)
+                for (float za = z0, v = z0 * 0.22f + t * 1.5f, next; za < z_end - 1e-3f; za = next) {
+                    const float f0 = v - floorf(v), left = (1 - f0) / 0.22f;
+                    next = fminf(z_end, za + 0.42f);
+                    if (left < next - za)
+                        next = za + fmaxf(left, 1e-3f);
+                    const float f1 = fminf(1, f0 + (next - za) * 0.22f), wa = amp * sinf(za * 2.6f + t * 25), wb = amp * sinf(next * 2.6f + t * 25);
+                    const float pc[4][3] = {{x - wide + wa, 0.013f, za}, {x + wide + wa, 0.013f, za}, {x + wide + wb, 0.013f, next}, {x - wide + wb, 0.013f, next}};
+                    const float uc[4][2] = {{current->u0, current->v0 + cv * f0}, {current->u1, current->v0 + cv * f0}, {current->u1, current->v0 + cv * f1}, {current->u0, current->v0 + cv * f1}};
+                    const uint32_t ka = with_alpha(cur, a * fade(za) * fminf(1, fmaxf(0, (z_true - za) / tip))), kb = with_alpha(cur, a * fade(next) * fminf(1, fmaxf(0, (z_true - next) / tip))), cc[4] = {ka, ka, kb, kb};
+                    gfx_quad(pc, uc, cc);
+                    v += (next - za) * 0.22f + (f1 >= 1 ? 1e-5f : 0);
+                }
+                gfx_blend(BLEND_ALPHA);
+            }
         }
     }
 }
@@ -16407,6 +16461,7 @@ static void lay_cup(float x, float y, float z, float w, float d, const Sprite * 
 
 static void draw_cups(bool caps)
 {
+    const uint32_t holding = caps ? fx_holding() : 0;
     const float cw = 1.02f, cup_d = 0.84f;        // 128x64 art lying on the neck: 2.9 to 1 on the screen, as World Tour's
     for (int l = 0; l < G.lanes; l++) {
         char name[16];
@@ -16414,10 +16469,12 @@ static void draw_cups(bool caps)
         if (!caps) {
             snprintf(name, sizeof(name), "%s_%d", cfg.cup_skin ? "cupdeep" : "cup", lane_art(l));
             lay_cup(x, 0.015f, 0, cw, cup_d, atlas_get(res.game, name), WHITE);
-        } else if (G.held & (1 << l)) {
-            // held, the cap stands in the cup, centred on it, raised a little
+        } else if (cup_out(l, holding) > 0.01f) {
+            // its head: up on its neck as a note's hit, and sinking back; just out of the cup, ready, with the fret down
+            // (a jump of a few pixels, as it's been where it always was: high on a pole it was a spool of thread)
+            const float out = cup_out(l, holding), y = 0.06f + 0.13f * out;
             snprintf(name, sizeof(name), "cap_%d", lane_art(l));
-            lay(x, 0.09f, 0, cw * 0.9f, cup_d * 0.9f, atlas_get(res.game, name), WHITE);
+            lay(x, y, 0, cw * 0.9f, cup_d * 0.9f, atlas_get(res.game, name), with_alpha(WHITE, fminf(1, out * 9)));
         }
     }
     // the open note's bar lights across the cups
@@ -16594,137 +16651,11 @@ static void sp_flash_draw(float f, float k)
     gfx_quad(r, uv, rc);
 }
 
-// a flat ring on the neck, lit at its middle and fading to both edges
-static void hit_ring(float x, float y, float r0, float r1, uint32_t c)
-{
-#ifdef __vita__
-    enum { N = 12 };
-#else
-    enum { N = 20 };
-#endif
-    static float cs[N + 1], sn[N + 1];
-    if (!cs[0])
-        for (int i = 0; i <= N; i++)
-            cs[i] = cosf(i * 6.2831853f / N), sn[i] = sinf(i * 6.2831853f / N);
-    gfx_tex(NULL);
-    const float uv[4][2] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
-    const uint32_t n = with_alpha(c, 0);
-    float rm = (r0 + r1) / 2;
-    for (int half = 0; half < 2; half++) {
-        float a = half ? rm : r0, b = half ? r1 : rm;
-        const uint32_t cc[4] = {half ? c : n, half ? n : c, half ? n : c, half ? c : n};
-        for (int i = 0; i < N; i++) {
-            const float p[4][3] = {{x + cs[i] * a, y, sn[i] * a * 0.75f}, {x + cs[i] * b, y, sn[i] * b * 0.75f},
-                                   {x + cs[i + 1] * b, y, sn[i + 1] * b * 0.75f}, {x + cs[i + 1] * a, y, sn[i + 1] * a * 0.75f}};
-            gfx_quad(p, uv, cc);
-        }
-    }
-}
-
-// (tests, GHV_OLDFX: the flash, ring and gem of a hit as they were)
-static void hit_old(int l, float x, float k, uint32_t lc, const Sprite * flare, const Sprite * dot)
-{
-    // the hit: a white-hot flash over the cup for a tenth of a second
-    if (k < 0.12f) {
-        float a = 1 - k / 0.12f, sz = 1.3f + k * 4;
-        lay(x, 0.08f, 0, sz, sz * 0.8f, flare, with_alpha(WHITE, 0.85f * a));
-        lay(x, 0.07f, 0, sz * 1.5f, sz * 1.2f, dot, with_alpha(lc, 0.9f * a));
-    }
-    // the gem itself, caught at the strikeline: it swells and fades for a moment as it's taken
-    if (k < 0.1f) {
-        char gname[24];
-        snprintf(gname, sizeof(gname), "gem_normal_%d", G.sp_active ? 5 : lane_art(l));
-        float g = 1 + k * 5, ga = 1 - k / 0.1f;
-        lay(x, 0.09f, 0, 1.04f * g, 0.48f * 2.1f * g, atlas_get(res.game, gname), with_alpha(WHITE, 0.8f * ga));
-    }
-    // and a ring of light running out across the neck
-    float r = 0.35f + k * 3.2f, ra = 1 - k / 0.3f;
-    for (int j = 0; j < (cfg.light_fx ? 0 : 10); j++) {
-        float ang = j * 6.2831853f / 10;
-        float px = x + cosf(ang) * r * 0.9f, pz = sinf(ang) * r * 0.55f;
-        board(px, 0.04f, pz, 0.2f, 0.2f, dot, 0, 0, 1, 1, with_alpha(lc, 0.7f * ra * ra));
-    }
-}
-
 static void draw_flames(void)
 {
     gfx_blend(BLEND_ADD);
-    const Sprite * flame = atlas_get(res.game, "flame");
-    const Sprite * glow = atlas_get(res.game, "cup_glow");
-    uint32_t fc = G.sp_active ? RGBA(120, 210, 255, 255) : RGBA(255, 190, 90, 255);
-    uint32_t holding = 0;
-    for (int k = 0; k < MAX_SUS; k++)
-        if (G.sus[k].note >= 0 && G.sus[k].lost_t < 0)
-            holding |= G.sus[k].frets;
-    for (int l = 0; l < 6; l++) {
-        double since = G.t - G.flame_t[l];
-        if (since < 0 || since > 0.32 || cfg.fire == 2)
-            continue;
-        // (the art takes six of its sixteen pictures to light: played from the first, the fire stood up a tenth of a second
-        // after the note and was tallest when it had long gone by. From where it's burning, up at once)
-        int frame = old_fx() ? (int)(since / 0.32 * 16) : 6 + (int)(since / 0.32 * 7);
-        if (frame > 15)
-            frame = 15;
-        bool burning = !old_fx() && (holding & (1u << l)) && since > HOLD_AGE - 0.01 && since < HOLD_AGE + 0.05;
-        if (burning) {
-            // held: the sheet's full flames over and over, each lane at its own point
-            static const uint8_t loop[6] = {8, 9, 10, 9, 8, 7};
-            frame = loop[(int)((G.t + l * 0.11) * 16 + 6000) % 6];
-        }
-        float u0 = (frame % 4) * 0.25f, v0 = (frame / 4) * 0.25f;
-        if (l == LANE_OPEN) {
-            // the kick lights its line across: fire on every cup read as notes hit that weren't
-            board(0, 0, -0.1f, 5.0f, 0.5f, glow, 0, 0, 1, 1, with_alpha(lane_colour[6], 0.8f * (1 - (float)since / 0.32f)));
-            continue;
-        }
-        float x = lane_x(l);
-        float big = cfg.fire ? 0.6f : 1;
-        uint32_t ffc = fc;
-        if (!old_fx()) {
-            // fire, not one tan all through (by the end a brown ghost over the neck): a hot tongue inside a deep orange
-            // one, both orange to the last - reddened it was pink over a purple neck - and gone quickly rather than dimly
-            float q = (float)since / 0.32f, a = q < 0.35f ? 1 : fmaxf(0, 1 - (q - 0.35f) / 0.45f);
-            if (burning)
-                a = 0.8f;
-            // it leaps: past its height in three frames, back to it, then thinning upwards as it goes
-            float up = q < 0.15f ? 0.55f + 0.65f * q / 0.15f : 1.2f - 0.2f * fminf(1, (q - 0.15f) / 0.3f), thin = 1.1f - 0.4f * q;
-            if (burning)
-                up *= 0.85f + 0.07f * sinf((float)G.t * 23 + l * 2.1f);
-            // (its foot is under the neck, nearer the lens than the cup: off the middle lane it stood outside its cup)
-            x *= 0.96f;
-            ffc = with_alpha(G.sp_active ? RGBA(60, 170, 255, 255) : RGBA(255, 128, 12, 255), a);
-            board(x, 0.03f, -0.42f * big * up, 1.1f * big * thin, 2.1f * big * up, flame, u0, v0, u0 + 0.25f, v0 + 0.25f, ffc);
-            board(x, 0.032f, -0.33f * big * up, 0.8f * big * thin, 1.6f * big * up, flame, u0, v0, u0 + 0.25f, v0 + 0.25f,
-                  with_alpha(G.sp_active ? RGBA(150, 225, 255, 255) : RGBA(255, (int)(225 - 80 * q), (int)(130 - 115 * q), 255), a * a));
-        } else
-            board(x, 0.03f, -0.42f * big, 1.1f * big, 2.1f * big, flame, u0, v0, u0 + 0.25f, v0 + 0.25f, ffc);
-        x = lane_x(l);
-        lay(x, 0.05f, 0, 1.2f, 1.0f, glow, with_alpha(lane_colour[lane_art(l)], 1 - (float)since / 0.32f));
-    }
     const Sprite * dot = atlas_get(res.game, "glow");
-    const Sprite * flare = atlas_get(res.game, "flare");
-    for (int l = 0; l < G.lanes && cfg.fire != 2; l++) {
-        double since = G.t - G.flame_t[l];
-        if (since < 0 || since > 0.3)
-            continue;
-        float x = lane_x(l), k = (float)since;
-        uint32_t lc = G.sp_active ? RGBA(150, 220, 255, 255) : lane_colour[lane_art(l)];
-        if (old_fx()) {
-            hit_old(l, x, k, lc, flare, dot);
-            continue;
-        }
-        // the hit: a white-hot flash in the cup, brightest on the frame it's played and gone in five
-        if (k < 0.085f) {
-            float a = 1 - k / 0.085f;
-            lay(x, 0.08f, 0, 1.15f + k * 5, 0.9f + k * 4, flare, with_alpha(WHITE, 0.8f * a * a));
-            lay(x, 0.07f, 0, 1.7f, 1.35f, dot, with_alpha(lc, a));
-        }
-        // and a ring of light running out of it across the neck (one band round, not ten loose dots)
-        if (!cfg.light_fx && k < 0.15f) {
-            float q = k / 0.15f, r1 = 0.52f + 0.3f * (1 - (1 - q) * (1 - q)), r0 = r1 - 0.3f;
-            hit_ring(x, 0.04f, r0, r1, with_alpha(lc, 0.6f * (1 - q)));
-        }
-    }
+    fx_hits(false);
     // a miss: the cup flashes red
     for (int l = 0; l < G.lanes; l++) {
         double since = G.t - G.miss_t[l];
@@ -16737,38 +16668,12 @@ static void draw_flames(void)
         if (since >= 0 && since < 0.7) {
             float z = (float)since / 0.7f * Z_FAR, a = 1 - (float)since / 0.7f;
             uint32_t c = G.sp_active ? RGBA(120, 200, 255, 255) : RGBA(255, 210, 120, 255);
-            if (old_fx())
-                flat(-HALF_W, HALF_W, z - 1.4f, z + 0.3f, 0.025f, NULL, 0, 1, with_alpha(c, 0), with_alpha(c, 0.55f * a));
-            else {
-                // (a crest, soft before and behind: its front was a hard edge right across the neck, a slab over the notes)
-                a *= fminf(1, (float)since / 0.08f) * 0.38f;
-                flat(-HALF_W, HALF_W, z - 1.3f, z, 0.025f, NULL, 0, 1, with_alpha(c, 0), with_alpha(c, a));
-                flat(-HALF_W, HALF_W, z, z + 0.6f, 0.025f, NULL, 0, 1, with_alpha(c, a), with_alpha(c, 0));
-            }
+            // (a crest, soft before and behind: its front was a hard edge right across the neck, a slab over the notes)
+            a *= fminf(1, (float)since / 0.08f) * 0.38f;
+            flat(-HALF_W, HALF_W, z - 1.3f, z, 0.025f, NULL, 0, 1, with_alpha(c, 0), with_alpha(c, a));
+            flat(-HALF_W, HALF_W, z, z + 0.6f, 0.025f, NULL, 0, 1, with_alpha(c, a), with_alpha(c, 0));
         }
     }
-    // a held sustain: its cup burns steady, a flicker on top
-    for (int k = 0; k < MAX_SUS; k++) {
-        if (G.sus[k].note < 0 || G.sus[k].lost_t >= 0)
-            continue;
-        for (int l = 0; l < G.lanes; l++)
-            if (G.sus[k].frets & (1 << l)) {
-                float fl = 0.75f + 0.25f * sinf((float)G.t * 40 + l * 1.7f);
-                uint32_t lc = G.sp_active ? RGBA(150, 220, 255, 255) : lane_colour[lane_art(l)];
-                lay(lane_x(l), 0.06f, 0, 1.9f, 1.5f, dot, with_alpha(lc, 0.55f * fl));
-            }
-    }
-    for (int i = 0; i < SPARKS && 1; i++)
-        if (G.spark[i].life > 0)
-            {
-                // (small and hot, drawn out the way they fly, cooling to the lane's colour)
-                float lf = fminf(1, G.spark[i].life), sz = 0.05f + 0.07f * lf, tall = 1 + fminf(0.7f, fabsf(G.spark[i].vy) * 8);
-                board(G.spark[i].x, G.spark[i].y - sz * tall / 2, G.spark[i].z, sz * 1.6f, sz * 1.6f * tall, dot, 0, 0, 1, 1,
-                      with_alpha(G.spark[i].col, fminf(1, lf * 1.8f)));
-                if (lf > 0.45f)
-                    board(G.spark[i].x, G.spark[i].y - sz * tall / 4, G.spark[i].z, sz * 0.8f, sz * 0.8f * tall, dot, 0, 0, 1, 1,
-                          with_alpha(WHITE, (lf - 0.45f) * 1.8f));
-            }
     // Star Power: the neck glows blue, energy runs up the rails and embers lift off them
     if (G.sp_active) {
         // the whole neck washes blue, swelling on each beat
@@ -20754,9 +20659,12 @@ static void draw_frame(void)
             draw_held_lanes();
             draw_sustains();
             draw_cups(false);
+            draw_flames();              // (under the notes: over them, the next one in a fast run was washed out by the fire of the last)
             draw_gems();
             draw_cups(true);
-            draw_flames();
+            gfx_blend(BLEND_ADD);
+            fx_hits(true);
+            gfx_blend(BLEND_ALPHA);
             if (G.out && !G.failed) {
                 // out of a co-op: the board dark red over everything on it, till they're saved
                 uint32_t c0 = RGBA(40, 0, 0, 170), c1 = RGBA(40, 0, 0, 110);

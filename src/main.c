@@ -14472,6 +14472,8 @@ int main(void)
         last_buttons = pad.buttons;
         update_repeat();
         menu_touch();
+        if (screen != S_PLAY)
+            res_crisp(false);           // (the notes and cups made sharp for a big screen, put in as they're ready: not in the middle of a song)
         // (several on a phone held upright, on controllers: the whole picture - each side of it cut off, so was each side's player)
         plat_portrait_song((screen == S_PLAY || screen == S_PAUSE || screen == S_RESUME) && !(game_duo_on() && !game_touch_pads));
         plat_song_keys(screen == S_PLAY);

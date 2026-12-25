@@ -4,6 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "res.h"
+#include "crisp.h"
 #include "bakefs.h"
 #include "plat.h"
 #include "songs.h"
@@ -92,6 +93,123 @@ const Sprite * atlas_get(Atlas * a, const char * name)
     plat_log("atlas: no sprite %s", name);
     return &missing;
 }
+
+// a sheet with its fire turned blue: the edges deep, the heart still white
+static Atlas * atlas_blue(const Atlas * from, const char * png)
+{
+    int w = 0, h = 0;
+    uint8_t * px = from ? gfx_load_pixels(png, &w, &h) : NULL;
+    Atlas * a = px ? calloc(1, sizeof(Atlas)) : NULL;
+    if (a && (a->entries = malloc((size_t)from->count * sizeof(Entry))) != NULL) {
+        for (size_t i = 0; i < (size_t)w * h; i++) {
+            uint8_t * p = px + i * 4;
+            const int r = p[0], g = p[1], b = p[2], o = (r * 10 + g * 26 + b * 205) >> 8, q = (r * 72 + g * 179) >> 8;
+            p[0] = (uint8_t)(o > 255 ? 255 : o), p[1] = (uint8_t)(q > 255 ? 255 : q), p[2] = (uint8_t)r;
+        }
+        a->tex = tex_rgba(px, w, h, TEX_MIPMAP | TEX_COMPRESS);
+        a->count = from->count;
+        for (int i = 0; i < a->count; i++)
+            a->entries[i] = from->entries[i], a->entries[i].sprite.tex = a->tex;
+    }
+    free(px);
+    if (a && !a->tex) {
+        free(a->entries), free(a);
+        return NULL;
+    }
+    return a;
+}
+
+// ---- the notes and the cups on a big screen: each made twice as big with its edges kept (crisp.c), on a thread of its own while the menus are up, and put where the small one was
+#if !defined(__vita__) && !defined(GHV_ES) && !defined(__EMSCRIPTEN__)
+#define CRISP 1
+static struct {
+    char png[520];
+    uint8_t * px;
+    int w, h, state;            // state: 0 nothing, 1 being made, 2 made, 3 in (or not to be); __atomic
+} crisp;
+
+static bool crisp_of(const char * n)
+{
+    return !strncmp(n, "gem_", 4) || !strncmp(n, "star_normal", 11) || !strncmp(n, "star_hopo", 9) || !strncmp(n, "star_tap", 8) || !strncmp(n, "cap_", 4) || !strncmp(n, "open", 4) ||
+           (!strncmp(n, "cup", 3) && strcmp(n, "cup_glow"));
+}
+
+// where the nth of them goes in the big sheet (the same way round each time)
+static void crisp_at(int * x, int * y, int * row, int w, int h)
+{
+    if (*x + w > crisp.w)
+        *x = 0, *y += *row, *row = 0;
+    *row = h + 8 > *row ? h + 8 : *row;
+}
+
+static int crisp_thread(void * arg)
+{
+    (void)arg;
+    int w = 0, h = 0, x = 0, y = 0, row = 0;
+    uint8_t * px = gfx_load_pixels(crisp.png, &w, &h), * out = calloc((size_t)crisp.w * crisp.h, 4);
+    for (int i = 0; px && out && i < res.game->count; i++) {
+        const Sprite * s = &res.game->entries[i].sprite;
+        if (!crisp_of(res.game->entries[i].name))
+            continue;
+        crisp_at(&x, &y, &row, s->w * 2, s->h * 2);
+        if (y + s->h * 2 <= crisp.h)
+            crisp_one(px + ((size_t)(s->v0 * h + 0.5f) * w + (size_t)(s->u0 * w + 0.5f)) * 4, w * 4, s->w, s->h, out + ((size_t)y * crisp.w + x) * 4, crisp.w * 4);
+        x += s->w * 2 + 8;
+    }
+    free(px);
+    crisp.px = out;
+    __atomic_store_n(&crisp.state, 2, __ATOMIC_RELEASE);
+    return 0;
+}
+
+void res_crisp(bool now)
+{
+    int st = __atomic_load_n(&crisp.state, __ATOMIC_ACQUIRE);
+    if (st == 0) {
+        int ww, wh;
+        int x_, y_, vw, vh;
+        plat_view(&x_, &y_, &vw, &vh, &ww, &wh);
+        wh = vh < wh ? vh : wh;
+        if (!res.game || !res.game->tex || wh < 900 || getenv("GHV_NOCRISP")) {
+            crisp.state = wh < 900 ? 0 : 3;         // (a small window may be made a big one)
+            return;
+        }
+        crisp.w = 4096, crisp.h = 2048;
+        crisp.state = 1;
+        if (!plat_thread("crisp", crisp_thread, NULL, PLAT_BACKGROUND))
+            crisp.state = 3;
+        return;
+    }
+    for (int i = 0; now && st == 1 && i < 5000; i++) {
+        plat_sleep_us(1000);
+        st = __atomic_load_n(&crisp.state, __ATOMIC_ACQUIRE);
+    }
+    if (st != 2)
+        return;
+    crisp.state = 3;
+    Tex * t = crisp.px ? tex_rgba(crisp.px, crisp.w, crisp.h, TEX_MIPMAP) : NULL;
+    int x = 0, y = 0, row = 0;
+    for (int i = 0; t && i < res.game->count; i++) {
+        Sprite * s = &res.game->entries[i].sprite;
+        if (!crisp_of(res.game->entries[i].name))
+            continue;
+        crisp_at(&x, &y, &row, s->w * 2, s->h * 2);
+        const int w = s->w * 2, h = s->h * 2, at = x;
+        x += w + 8;
+        if (y + h > crisp.h)
+            continue;
+        s->tex = t;
+        s->u0 = (float)at / crisp.w, s->u1 = (float)(at + w) / crisp.w, s->v0 = (float)y / crisp.h, s->v1 = (float)(y + h) / crisp.h;
+    }
+    free(crisp.px);
+    crisp.px = NULL;
+}
+#else
+void res_crisp(bool now)
+{
+    (void)now;
+}
+#endif
 
 static Tex * load_tex(const char * name, int flags)
 {
@@ -400,6 +518,18 @@ void res_load(void)
     snprintf(a, sizeof(a), "%sstage.png", dir);
     snprintf(b, sizeof(b), "%sstage.txt", dir);
     res.stage = atlas_load(a, b, TEX_MIPMAP);
+    // (a hand-held's or a browser's: a quarter of it, which is all its screen shows)
+#if defined(__vita__) || defined(GHV_ES) || defined(__EMSCRIPTEN__)
+    static const char fxn[] = "hwfx_s";
+#else
+    static const char fxn[] = "hwfx";
+#endif
+    snprintf(a, sizeof(a), "%s%s.png", dir, fxn);
+    snprintf(b, sizeof(b), "%s%s.txt", dir, fxn);
+    res.fx = atlas_load(a, b, TEX_MIPMAP | TEX_COMPRESS);
+    res.fx_sp = atlas_blue(res.fx, a);
+    if (!res.fx_sp)
+        res.fx_sp = res.fx;
     res_loading(0.82f, "LOADING");
     res.bg_menu = load_tex("bg_menu.jpg", 0);
     res.bg_results = load_tex("bg_results.jpg", 0);

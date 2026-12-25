@@ -12,6 +12,7 @@ typedef struct Atlas Atlas;
 Atlas * atlas_load(const char * png, const char * txt, int flags);
 // a missing sprite comes back as a plain white one (and is logged)
 const Sprite * atlas_get(Atlas * a, const char * name);
+void res_crisp(bool now);      // the notes and cups made sharp for a big screen: put in once they're ready (a frame in the menus, or a song's start; now: waited for)
 const Sprite * atlas_find(Atlas * a, const char * name);      // (NULL: not in it)
 
 enum {
@@ -32,6 +33,7 @@ typedef struct {
     Atlas * game;
     Atlas * hud;
     Atlas * stage;                      // what the venue adds to its picture (tools/mkstage.py)
+    Atlas * fx, * fx_sp;                // a hit's fire and light on the highway (tools/hwfx.py), and the fire of Star Power: the same burning blue
     Font * ui;
     Font * display;                     // Stage Tour's style's condensed capitals (font_display: Bebas Neue, OFL)
     Font * title;
