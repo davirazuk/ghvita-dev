@@ -1,8 +1,9 @@
 #!/bin/bash
 # The PS5's own update, start to end, on this computer: a PC build that updates as a PS5 does, against a release on this machine.
+#   (what it would do if it could put its own files in: a console's can't yet, src/update.c)
 #   GAME=a build with -DCMAKE_C_FLAGS='-DGHV_PS5_TEST -DWEB=\"http://127.0.0.1:18765\"' -DGHV_CORE=ON -DGHV_BUILD=1000   DATA= ASSETS=   tools/ps5/update_test.sh OUT
 # good: every file goes in, the program marked as one, and the next start says so. damaged: a file that isn't what the list says: nothing's touched. stuck: one that can't be moved in: what had gone in comes back out
-set -u
+set -u; export GHV_PS5_INPLACE=1
 R=$(cd "$(dirname "$0")/../.." && pwd); O=$1; rm -rf "$O"; mkdir -p "$O/web/releases/download/ps5"; O=$(realpath "$O"); G=$(realpath "$GAME"); ok=1
 python3 -m http.server 18765 --bind 127.0.0.1 --directory "$O/web" > "$O/web.log" 2>&1 & W=$!; trap 'kill $W' EXIT
 make_zip() {        # what's in the update; "damaged": one of them not what the list says

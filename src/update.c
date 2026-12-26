@@ -168,8 +168,10 @@ static int release_check(void)
     }
 #ifdef PC_TAG
 #ifdef GHV_PS5
-    if (getenv("GHV_PS5_SEALED")) {
-        state = UP_NONE;            // (its own folder can't be written here: nothing it could put in)
+    // (none offered: a title's files aren't to be changed while it's open - the console may go down with it - so it can't do it itself, and the helper that waits till it's closed isn't written.
+    // tools/ps5/send.py puts a new one in. GHV_PS5_INPLACE: tools/ps5/update_test.sh, on a computer)
+    if (getenv("GHV_PS5_SEALED") || !getenv("GHV_PS5_INPLACE")) {
+        state = UP_NONE;
         return 0;
     }
 #endif

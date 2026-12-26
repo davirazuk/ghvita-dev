@@ -2,6 +2,7 @@
 """A title (tools/ps5/build.py title) onto a PS5 of one's own, over FTP: into /data/homebrew/, where ShadowMountPlus finds it. The game closed first.
 
   send.py HOST look                         what's there: nothing's changed
+  send.py HOST check build/ps5/PPSA99477    is every file of it there as it is here (after a console went off by itself)
   send.py HOST app build/ps5/PPSA99477      the files that aren't there yet or are another size, and always the program and its name, those last, each under another name till it's whole; then read back
   send.py HOST songs DIR [HOW MANY]         song folders into its data/songs: what isn't there yet, and the rest of any that was cut off
   send.py HOST mine DIR                     a player's own from another computer's data folder (~/GHVita): scores, players, career, ghosts, replays, settings; only what isn't there yet. Not what's that
@@ -113,6 +114,17 @@ def put_all(host, jobs, base, hands=3):
     return not bad
 
 
+def closed(f):
+    """the title isn't open: its sandbox is gone. A program changed under a console that has it open can take the whole console down (2026-12-25: it did, or something in the same minute). What can't be told counts as open"""
+    rows = []
+    try:
+        f.cwd('/mnt/sandbox')
+        f.retrlines('LIST', rows.append)
+    except ftplib.all_errors:
+        return False
+    return not any(r.split(None, 8)[-1].startswith(os.path.basename(ROOT) + '_') for r in rows if len(r.split(None, 8)) == 9)
+
+
 def tell(host):
     """data/.tree: what's in data's folders, for a game its console won't let look for itself (title.c's by_list)"""
     f = connect(host)
@@ -187,7 +199,29 @@ def main():
         print('in /data/homebrew:', ', '.join(sorted(listing(f, '/data/homebrew'))) or 'nothing')
         t = tree(f, ROOT)
         print('%s: %d files, %.0f MB; %d songs' % (ROOT, len(t), sum(t.values()) / 1048576, len(listing(f, ROOT + '/data/songs'))))
+    elif what == 'check':
+        # (after a console went off by itself: every file of the title read back and held against the one here)
+        bad, n = [], 0
+        for d, _, fs in os.walk(a[0]):
+            for x in fs:
+                p, h, m = os.path.join(d, x), hashlib.sha256(), hashlib.sha256()
+                r = os.path.relpath(p, a[0]).replace(os.sep, '/')
+                try:
+                    f.retrbinary('RETR %s/%s' % (ROOT, r), h.update, 1 << 18)
+                except ftplib.error_perm:
+                    bad.append(r + ' (missing)')
+                    continue
+                with open(p, 'rb') as b:
+                    for c in iter(lambda: b.read(1 << 20), b''):
+                        m.update(c)
+                n += 1
+                if h.digest() != m.digest():
+                    bad.append(r)
+        print('%d files read back, %d not as they are here%s' % (n, len(bad), ': ' + ', '.join(bad[:12]) if bad else ''))
+        sys.exit(1 if bad else 0)
     elif what == 'app':
+        if not closed(f):
+            sys.exit('the game is open there (or it can\'t be told): close it first. Nothing was sent')
         there, jobs, last = tree(f, ROOT), [], []
         for d, _, fs in os.walk(a[0]):
             for n in fs:
