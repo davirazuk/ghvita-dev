@@ -82,6 +82,8 @@ def make():
                 continue                # (one that's the same in both stays: "Chorus Encore" isn't a "Chorus %s")
             check(n, c[0], to, code)
             q = [x.replace('\\', '\\\\').replace('"', '\\"') for x in (c[0].strip(' '), to.strip(' ') if not puts(c[0]) else to)]
+            if not puts(c[0]):          # (nothing's put in, but its source is a pattern all the same: "20%%" there is "20%" on the screen, and that's what's looked up. The pedals' prices were in English in every language)
+                q = [x.replace('%%', '%') for x in q]
             if puts(c[0]):
                 q[0] = c[0].replace('\\', '\\\\').replace('"', '\\"')
             out.append('    {"%s", "%s"},' % tuple(q))
@@ -163,7 +165,8 @@ def missing():
                 continue
             if re.search(r'https?://|\.\w{2,4}$|GHV_|DATA/|^[A-Z_0-9]+$', t) and ' ' not in t.strip():
                 continue
-            if t.strip(' ') not in have and t.strip(' ').upper() not in upper:
+            # (one there in capitals alone doesn't do for small letters: Classic's menus had Band Member and Modifiers in English)
+            if t.strip(' ') not in have and (t.strip(' ').upper() not in upper or (t != t.upper() and ' ' in t.strip() and t.strip(' ').upper() in have)):
                 print('%s:%d: %s' % (f, line, t))
 
 

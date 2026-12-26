@@ -1560,21 +1560,32 @@ static void draw_toast(void)
     double age = now_s - toast_t;
     if (age > 4 || !toast[0])
         return;
-    float a = age < 3.5 ? 1 : (float)((4 - age) / 0.5);
+    const float a = age < 3.5 ? 1 : (float)((4 - age) / 0.5), size = ui_new() ? 16 : 24, pad = ui_new() ? 36 : 40;
+    // (on a phone held upright only a stretch of the picture is on the screen: in that, on two lines if it has to be. Half of a long one was past the edge)
+    const float right = portrait_menu ? menu_seen_x + menu_seen_w - 8 : SCREEN_W - (ui_new() ? 84 : 16), room = (portrait_menu ? menu_seen_w - 16 : right - 16) - pad, full = font_width(res.ui, toast, size);
+    const bool two = full > room;
+    const float in = two ? room : full, w = in + pad, more = two ? size * 1.15f : 0;
     if (ui_new()) {
         // the new style's notice: a slate card with a hairline and the gold tick, sliding in at the top right under the
         // clock (not the old style's black bar over the header)
-        float k = age < 0.25 ? (float)(age / 0.25) : 1, w = font_width(res.ui, toast, 16) + 36, x = SCREEN_W - w - 84 + (1 - k) * 40;
-        gfx_rect(x - 1, 4, w + 2, 26, fade_alpha(RGBA(70, 78, 96, 255), a * k));
-        gfx_rect(x, 5, w, 24, fade_alpha(RGBA(20, 23, 31, 250), a * k));
-        gfx_rect(x + 9, 10, 3, 14, fade_alpha(STC_TICK, a * k));
-        font_draw(res.ui, toast, x + 20, 8, 16, fade_alpha(RGBA(240, 236, 226, 255), a * k), ALIGN_LEFT);
+        float k = age < 0.25 ? (float)(age / 0.25) : 1, x = right - w + (1 - k) * 40;
+        gfx_rect(x - 1, 4, w + 2, 26 + more, fade_alpha(RGBA(70, 78, 96, 255), a * k));
+        gfx_rect(x, 5, w, 24 + more, fade_alpha(RGBA(20, 23, 31, 250), a * k));
+        gfx_rect(x + 9, 10, 3, 14 + more, fade_alpha(STC_TICK, a * k));
+        const uint32_t c = fade_alpha(RGBA(240, 236, 226, 255), a * k);
+        if (two)
+            draw_wrapped(toast, x + 20, 8, size, in + 4, 2, c);
+        else
+            font_draw(res.ui, toast, x + 20, 8, size, c, ALIGN_LEFT);
         return;
     }
-    float w = font_width(res.ui, toast, 24) + 40;
-    gfx_rect(SCREEN_W - w - 16, 58, w, 38, fade_alpha(RGBA(0, 0, 0, 210), a));
-    gfx_rect(SCREEN_W - w - 16, 58, 4, 38, fade_alpha(RGBA(215, 40, 25, 235), a));
-    font_draw(res.ui, toast, SCREEN_W - 36, 64, 24, fade_alpha(RGBA(255, 218, 135, 255), a), ALIGN_RIGHT);
+    gfx_rect(right - w, 58, w, 38 + more, fade_alpha(RGBA(0, 0, 0, 210), a));
+    gfx_rect(right - w, 58, 4, 38 + more, fade_alpha(RGBA(215, 40, 25, 235), a));
+    const uint32_t c = fade_alpha(RGBA(255, 218, 135, 255), a);
+    if (two)
+        draw_wrapped(toast, right - w + 20, 64, size, in + 4, 2, c);
+    else
+        font_draw(res.ui, toast, right - 20, 64, size, c, ALIGN_RIGHT);
 }
 
 // ------------------------------------------------------------------------------------------------------ the title
@@ -7236,6 +7247,8 @@ static void draw_select(const Song * s, bool loading)
         help[nh++] = "btn_l", help[nh++] = "Speed";
         help_bar(help, nh);
     }
+    if (!loading)
+        draw_toast();       // (what was said on this screen - no network for a phone, no chart for Arcade, a song that won't start - was shown to nobody)
     if (up)
         gfx_2d();
     gfx_end();
@@ -7788,6 +7801,8 @@ static void select_screen(void)
             return;
         }
         plat_log("can't start %s", s->folder);
+        ui_sound(SND_UI_BACK);
+        say("This song won't start: its files are damaged. Get it again");      // (nothing at all happened: Rock! was pressed again and again)
     }
     lobby_joins(s);
     if (phone_card) {

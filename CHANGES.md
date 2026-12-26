@@ -10,6 +10,10 @@ Every change to the standalone game and to the port workspace is listed here, ne
 - **"Asleep for thirty millionths of a second" was a thousandth or two** on every device but the Vita (`plat_sleep_us` went by SDL's whole milliseconds), and the workers looked a thousand times a second whether there was a pose to make. They're woken for it now.
 - **A picture that's opaque from edge to edge has no soft edges** (`soft_settle`): shirts, belts and boots were drawn two or three times over for nothing to be seen. A rocker in a close shot: 56 draws before, about 40 now.
 - **The venue's big screen** is filmed sixty times a second at most on a computer (it was drawn anew in every frame, 240 times a second), and thirty on a PS5, as on phones: 15% of the processor's time in a venue that has one.
+- **What was said in a song's lobby was shown to nobody**: no network for a phone to join by, no instrument for Arcade to be made of, and a song whose files are damaged simply didn't start. The messages are on that screen now, and a song that
+  won't start says so. On a phone held upright a long one was past the screen's edge: it takes two lines.
+- **English left in the other five languages**: every drawback of the Tour's pedals ("it runs out 20% sooner": written with two % in the sources, looked up with one), and Band Member and Modifiers in Classic's menus, which had a line in capitals only.
+  `tools/lang.py --missing` finds the second kind now.
 - `freezes.txt` no longer calls somebody on a big screen nobody's looking at frozen (Bodysnatchers, 26 Dec, three times 0.27 s).
 - **A look of its own**: STAGE DIVE in neon (tools/mklogo.py, tools/mkart.py), and a title that's the game itself: a stage, the player's own guitarist, the crowd's hands, the sign.
 - **The release's smoke test was too slow for GitHub's machine**, which has no graphics chip: the last two builds came out nowhere. One song has the whole show now, the others only the highway, two at a time. On a PC it has a release's art under the
