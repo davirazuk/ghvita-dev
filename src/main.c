@@ -1696,11 +1696,16 @@ static void title_screen(void)
     }
     gfx_over(true, true);
     gfx_2d();
-    res_title_art();
-    gfx_rect_grad(0, 420, SCREEN_W, 90, RGBA(0, 0, 0, 0), RGBA(0, 0, 0, 210));
     // a phone held upright: the logo's half of the picture, as big as the width lets it be, the words under the logo
     float bx, bw;
     bool upright = touch_only && plat_menu_band(&bx, &bw) > 0;
+    res_title_art();
+    if (!upright && who) {              // (Classic's own title: the same guitarist, as tall as the picture lets them be)
+        menu_rocker_shown(2, who, band_look(2), 716, 250, 262, 0.26f, TITLE_YAW, &by_sign);
+        gfx_2d();
+    }
+    title_hands(-gfx_over_x(), SCREEN_W + gfx_over_x(), SCREEN_H + gfx_over_y() - 20);
+    gfx_rect_grad(-gfx_over_x(), 420, SCREEN_W + 2 * gfx_over_x(), SCREEN_H + gfx_over_y() - 420, RGBA(0, 0, 0, 0), RGBA(0, 0, 0, 210));
     if (upright) {
         tap_item(20, 20, 490, 500, 0);
         menu_alone = true;
@@ -3490,9 +3495,11 @@ static void main_menu(void)
     if (!stage)
         menu_back(RGBA(255, 255, 255, 255));    // (each style's own ground: Stage Tour's navy, Guitar Hero's framed wall)
     if (!stage) {
-        // two stage lights drifting over the wall, in Stage Dive's gold and red
+        // two stage lights drifting over the wall, in Stage Dive's gold and red (over all of the wall: on a screen wider than the picture they were cut off at its edge, a straight line down the bricks)
         const Sprite * glow = atlas_get(res.game, "glow");
         float t = (float)now_s;
+        gfx_over(true, true);
+        gfx_2d();
         gfx_blend(BLEND_ADD);
         for (int k = 0; k < 2; k++) {
             float x = SCREEN_W / 2 + sinf(t * (0.23f + k * 0.11f) + k * 2.4f) * 380;
@@ -3500,6 +3507,8 @@ static void main_menu(void)
             gfx_sprite(glow, x - r, y - r, r * 2, r * 2, k ? RGBA(220, 45, 30, 150) : RGBA(255, 175, 55, 150));
         }
         gfx_blend(BLEND_ALPHA);
+        gfx_over(false, false);
+        gfx_2d();
     }
     // the guitarist the player picked (or Stage Dive's first), playing in the middle of the screen
     {
@@ -3598,6 +3607,14 @@ static void main_menu(void)
         const uint32_t cq[4] = {RGBA(0, 0, 0, 110), RGBA(0, 0, 0, 0), RGBA(0, 0, 0, 0), RGBA(0, 0, 0, 110)};
         gfx_tex(NULL);
         gfx_quad(pq, uvq, cq);
+        // (and as dark from there to the edge of a screen wider than the picture: it stopped on a straight line down the wall)
+        gfx_over(true, true);
+        if (gfx_over_x() > 0) {
+            gfx_2d();
+            gfx_rect(-gfx_over_x(), 172, gfx_over_x(), 328, RGBA(0, 0, 0, 110));
+        }
+        gfx_over(false, false);
+        gfx_2d();
     }
     {
         // the list in its groups: each word in the title face, the chosen one bigger on its wedge of stage light with a
@@ -13196,10 +13213,10 @@ static void calibrate_screen(void)
     char how[160];
     if (kb_prompts())
         snprintf(how, sizeof(how), "Press %s %s", keymap_key_name(KM_CROSS),
-                 video ? "as each gem crosses the line." : "on every click you hear.");
+                 tr(video ? "as each gem crosses the line." : "on every click you hear."));     // (a piece put into a line: in the player's language by itself first)
     else {
         char line[120];
-        snprintf(line, sizeof(line), touch_only ? "Tap the screen %s" : "Press {X} %s", video ? "as each gem crosses the line." : "on every click you hear.");
+        snprintf(line, sizeof(line), touch_only ? "Tap the screen %s" : "Press {X} %s", tr(video ? "as each gem crosses the line." : "on every click you hear."));
         snprintf(how, sizeof(how), "%s", bt(line));
     }
     font_draw(res.ui, how, SCREEN_W / 2, 122, 28, RGBA(240, 235, 225, 255), ALIGN_CENTER);

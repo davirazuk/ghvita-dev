@@ -14,6 +14,8 @@ Every change to the standalone game and to the port workspace is listed here, ne
   won't start says so. On a phone held upright a long one was past the screen's edge: it takes two lines.
 - **English left in the other five languages**: every drawback of the Tour's pedals ("it runs out 20% sooner": written with two % in the sources, looked up with one), and Band Member and Modifiers in Classic's menus, which had a line in capitals only.
   `tools/lang.py --missing` finds the second kind now.
+- "Aperte Z on every click you hear": the calibration's two lines were put together from a piece nobody translated. With `GHV_LANGLOG=1` the log has a line's untranslated pieces too ("nolang in a line").
+- Classic's title has the player's guitarist and the crowd's hands as well, and on a screen wider than 16:9 its menu's lights and shade go to the edge instead of stopping on a straight line.
 - `freezes.txt` no longer calls somebody on a big screen nobody's looking at frozen (Bodysnatchers, 26 Dec, three times 0.27 s).
 - **A look of its own**: STAGE DIVE in neon (tools/mklogo.py, tools/mkart.py), and a title that's the game itself: a stage, the player's own guitarist, the crowd's hands, the sign.
 - **The release's smoke test was too slow for GitHub's machine**, which has no graphics chip: the last two builds came out nowhere. One song has the whole show now, the others only the highway, two at a time. On a PC it has a release's art under the

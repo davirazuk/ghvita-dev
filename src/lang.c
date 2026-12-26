@@ -312,6 +312,13 @@ static bool put_in(const char * to, const Put * put, int n, char * o, size_t mos
         const char * in = name ? NULL : find(put[which].p, (size_t)put[which].n, &own);
         if (must && !in && put[which].n)
             return false;               // (what's left of the line isn't one of ours: nor is the line)
+#ifndef __vita__
+        static int say = -1;
+        if (say < 0)
+            say = getenv("GHV_LANGLOG") != NULL;
+        if (say && !in && !name && memchr(put[which].p, ' ', (size_t)put[which].n))
+            fprintf(stderr, "nolang in a line: %.*s\n", put[which].n, put[which].p);     // tests: "Aperte Z on every click you hear"
+#endif
         if (in)
             for (const char * q = in; *q; q++)
                 OUT(*q);
