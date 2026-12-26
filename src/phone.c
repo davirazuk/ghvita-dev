@@ -12,7 +12,8 @@ const char * phone_url(void) { return ""; }
 bool phone_here(int i) { (void)i; return false; }
 uint32_t phone_bits(int i) { (void)i; return 0; }
 int phone_count(void) { return 0; }
-void phone_mode(bool song, int lanes) { (void)song, (void)lanes; }
+void phone_mode(bool song) { (void)song; }
+void phone_lanes(int i, int lanes) { (void)i, (void)lanes; }
 int phone_qr(uint8_t out[29 * 29]) { (void)out; return 0; }
 #else
 #include <errno.h>
@@ -49,13 +50,26 @@ static Link links[LINKS];
 static sock_t ear = BAD;
 static char url[64], code[5];
 static uint32_t held[PHONES], since[PHONES];        // (__atomic: the game's thread reads them)
-static int here[PHONES], face;
+static int here[PHONES], face, lanes_of[PHONES] = {5, 5, 5};
 
 bool phone_can(void) { return true; }
 const char * phone_url(void) { return url; }
 bool phone_here(int i) { return i >= 0 && i < PHONES && __atomic_load_n(&here[i], __ATOMIC_ACQUIRE); }
-uint32_t phone_bits(int i) { return phone_here(i) ? __atomic_load_n(&held[i], __ATOMIC_ACQUIRE) | __atomic_exchange_n(&since[i], 0, __ATOMIC_ACQ_REL) : 0; }
-void phone_mode(bool song, int lanes) { __atomic_store_n(&face, song ? lanes : 0, __ATOMIC_RELEASE); }
+uint32_t phone_bits(int i)
+{
+    // (let go and pressed again since the last time, both in one breath of the network: let go now, pressed the next time. Said as held all along, the second of two quick notes was never played)
+    static uint32_t said[PHONES], owed[PHONES];
+    if (!phone_here(i)) {
+        if (i >= 0 && i < PHONES)
+            said[i] = owed[i] = 0;
+        return 0;
+    }
+    const uint32_t fresh = __atomic_exchange_n(&since[i], 0, __ATOMIC_ACQ_REL) | owed[i], now = __atomic_load_n(&held[i], __ATOMIC_ACQUIRE);
+    owed[i] = fresh & said[i];
+    return said[i] = (now | fresh) & ~owed[i];
+}
+void phone_mode(bool song) { __atomic_store_n(&face, song, __ATOMIC_RELEASE); }
+void phone_lanes(int i, int lanes) { __atomic_store_n(&lanes_of[i], lanes, __ATOMIC_RELEASE); }
 int phone_count(void)
 {
     int n = 0;
@@ -244,8 +258,13 @@ static int serve(void * arg)
                 links[i].s = s, links[i].ws = false, links[i].seat = -1, links[i].n = 0, links[i].seen = plat_now_us() / 1e6;
             }
         }
-        const int f = __atomic_load_n(&face, __ATOMIC_ACQUIRE);
+        const bool song = __atomic_load_n(&face, __ATOMIC_ACQUIRE);
         const double now = plat_now_us() / 1e6;
+        static double before;
+        if (now - before > 2 || now < before)           // (the device slept, or its clock was set: nobody's gone for that)
+            for (int i = 0; i < LINKS; i++)
+                links[i].seen = now;
+        before = now;
         for (int i = 0; i < LINKS; i++) {
             Link * l = &links[i];
             if (l->s == BAD)
@@ -264,6 +283,7 @@ static int serve(void * arg)
                 } else if (k == 0 || !later())
                     ok = false;
             }
+            const int f = song && l->ws ? __atomic_load_n(&lanes_of[l->seat], __ATOMIC_ACQUIRE) : 0;
             if (ok && l->ws && l->told != f) {
                 char m[24];
                 snprintf(m, sizeof(m), "%d %d", l->seat + 1, f);

@@ -163,6 +163,8 @@ def main():
     if len(sys.argv) < 3:
         sys.exit(__doc__)
     host, what, a = sys.argv[1], sys.argv[2], sys.argv[3:]
+    if what in ('check', 'app', 'songs', 'mine', 'see') and not a:
+        sys.exit('%s what? (see: send.py)' % what)
     f = connect(host)
     if what == 'mine':
         with tempfile.TemporaryDirectory() as tmp:

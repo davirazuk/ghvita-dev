@@ -12593,6 +12593,13 @@ void game_set_arcade(int lanes)
     arc_want = lanes < 0 ? 0 : lanes > 2 ? 2 : lanes;
 }
 
+// what a player on this device has to press: 4 or 5 lanes (4: Arcade's green, red, blue and orange), and 10 more on drums (4 or 5 pads and a kick)
+int game_player_lanes(int who)
+{
+    const __typeof__(G) * p = duo_state(who);
+    return p->drums ? 10 + p->lanes : p->arcade && p->lanes == 4 ? 4 : 5;
+}
+
 int game_arcade_lanes(void)
 {
     return G.arcade ? G.lanes : 0;
@@ -17197,7 +17204,8 @@ static void draw_keys(void)
         hud_local(&x, &y);
         uint32_t b = play_buttons(src);
 #ifndef __vita__
-        if (game_pc_keys && !G.drums) {
+        if (game_pc_keys) {
+            // (drums as well: a Vita's D-pad stood under them, which plays nothing on a pad)
             // a PC pad's default lanes: L2 L1 R1 R2 (Green Red Blue Orange on Arcade 4-Lane; all five include
             // Triangle for Yellow on 5-Lane, its shoulder-only four dropping Yellow)
             static const char * const tags[4] = {"L2", "L1", "R1", "R2"};
@@ -20165,7 +20173,8 @@ static void draw_hud(void)
             snprintf(hint, sizeof(hint), "Kick: the bar above the pads");
         else
             snprintf(hint, sizeof(hint), "Kick: %s   Star Power: both cymbals together, or Select",
-                     cfg.drum_layout == 1 ? "R"
+                     game_pc_keys ? "X"             // (a pad's: its shoulders are the pads. "R or X" was a Vita's)
+                     : cfg.drum_layout == 1 ? "R"
                                           : cfg.drum_layout == 2 ? (G.lanes == 4 ? "R, X or Down" : "X or Down") : "R or X");
         if (game_touch_pads || !game_pc_keys || plat_pad_last()) {
             float w = font_width(res.ui, hint, 18), y = SCREEN_H * (duo.on && duo.players > 2 ? 0.56f : 0.4f);

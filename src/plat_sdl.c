@@ -59,6 +59,7 @@
 #include "plat.h"
 #include "songs.h"
 #include "lang.h"
+#include "phone.h"
 #include "game.h"          // game_arcade_lanes: Arcade 4-Lane's own pad layout          // cfg: the keyboard's remappable keys
 #ifdef __ANDROID__
 #include <jni.h>
@@ -577,9 +578,14 @@ static int own_seat;                    // the keyboard's
 static int8_t seat_who[4] = {0, 1, 2, 3};       // which player each seat is in a song
 static struct { char guid[40]; int seat; } seat_lost[4];    // devices that went with a seat of theirs
 static int seat_lost_n;
+static int phone_seat[PHONES] = {-1, -1, -1};   // a phone's (phone.h): kept while it's gone, a locked screen is back in a moment
+#define PHONE_ID(i) (-100 - (i))                // in pad_last_id
 
 static bool seat_taken(int s)
 {
+    for (int i = 0; i < PHONES; i++)
+        if (phone_seat[i] == s && phone_here(i))
+            return true;
     for (int i = 0; i < ndev; i++)
         if (devs[i].seat == s)
             return true;
@@ -604,9 +610,25 @@ static void seat_give(Dev * d)
             d->seat = k;
 }
 
+// and a phone's, as it comes: its own while nobody else sat there meanwhile, or the first free
+static void phone_seat_give(int i)
+{
+    const int had = phone_seat[i];
+    phone_seat[i] = -1;
+    if (had >= 0 && (had == 0 || !seat_taken(had)))
+        phone_seat[i] = had;
+    for (int k = 1; k < 4 && phone_seat[i] < 0; k++)
+        if (!seat_taken(k))
+            phone_seat[i] = k;
+}
+
 void plat_seats_open(bool own_joins)
 {
+#ifdef GHV_PS5
+    own_joins = false;                  // (no keyboard of its own: it had player 2's place, and with a pad and three phones somebody had none)
+#endif
     Dev * first = NULL;
+    int first_phone = -1;
     seat_lost_n = 0;
     own_seat = 0;
     for (int i = 0; i < ndev; i++) {
@@ -614,13 +636,23 @@ void plat_seats_open(bool own_joins)
         if (pad_last && devs[i].id == pad_last_id && !dev_sensor(devs[i].js))
             first = &devs[i];
     }
-    if (first) {
-        first->seat = 0;
-        own_seat = own_joins ? -1 : 0;
+    for (int i = 0; i < PHONES; i++) {
+        phone_seat[i] = -1;
+        if (pad_last && pad_last_id == PHONE_ID(i) && phone_here(i))
+            first_phone = i;
     }
+    if (first)
+        first->seat = 0;
+    if (first_phone >= 0)
+        phone_seat[first_phone] = 0;
+    if (first || first_phone >= 0)
+        own_seat = own_joins ? -1 : 0;
     for (int i = 0; i < ndev; i++)
         if (&devs[i] != first)
             seat_give(&devs[i]);
+    for (int i = 0; i < PHONES; i++)
+        if (i != first_phone && phone_here(i))
+            phone_seat_give(i);
     for (int k = 1; k < 4 && own_seat < 0; k++)
         if (!seat_taken(k))
             own_seat = k;
@@ -653,6 +685,10 @@ const char * plat_seat_name(int s)
     for (int i = 0; i < ndev; i++)
         if (devs[i].seat == s)
             return devs[i].name;
+    static const char * const phones[PHONES] = {"Phone 1", "Phone 2", "Phone 3"};
+    for (int i = 0; i < PHONES; i++)
+        if (phone_seat[i] == s && phone_here(i))
+            return phones[i];
     return own_seat == s ? "the keyboard" : "";
 }
 
@@ -1986,6 +2022,7 @@ bool plat_poll(Pad * pad)
         Dev * dv = &devs[i];
         const int who = seat_player(dv->seat);
         Pad * tgt = who ? &extra_pad[who - 1] : pad;
+        const bool kick = song_keys && game_player_lanes(who) > 9;
         {
             int na = SDL_JoystickNumAxes(dv->js);
             for (int a = 0; a < na && a < 16; a++) {
@@ -2118,7 +2155,10 @@ bool plat_poll(Pad * pad)
                 bool cross = false;             // (Cross is Star Power too, whatever Select is, unless it's a lane)
                 for (int t = 0; t < 19; t++)
                     cross |= PAD_IN_SONG(t) && bind_is_native(dv, &dv->pad_map[t], 5);
-                if (dv->kind == 0 && !cross && GB(A)) tgt->buttons |= BTN_SELECT;
+                if (dv->kind == 0 && !cross && (GB(A) || (kick && GP(A)))) {
+                    if (kick) tgt->key_frets |= 1u << 5;
+                    else tgt->buttons |= BTN_SELECT;
+                }
                 if (dv->pad_map[17].kind == 0 && (GB(DPAD_UP) || ly < -20000 || (dv->press_gc >> SDL_CONTROLLER_BUTTON_DPAD_UP & 1)))
                     tgt->key_strum |= 8;
                 if (dv->pad_map[18].kind == 0 && (GB(DPAD_DOWN) || ly > 20000 || (dv->press_gc >> SDL_CONTROLLER_BUTTON_DPAD_DOWN & 1)))
@@ -2158,7 +2198,9 @@ bool plat_poll(Pad * pad)
                 if (GP(Y))
                     tgt->key_frets |= 1u << 4;  // (Triangle: orange)
             }
-            if (GP(A))
+            if (GP(A) && kick)
+                tgt->key_frets |= 1u << 5;      // (Cross on drums: the kick. It was Star Power there too, and no button of a pad's kicked)
+            else if (GP(A))
                 tgt->buttons |= BTN_SELECT;
             // (legacy extras stay quiet unless the Strum option asks for them; the right stick still bends a held
             // note as on any pad)
@@ -2228,6 +2270,35 @@ bool plat_poll(Pad * pad)
         dv->press_gc = 0;
 #undef GB
 #undef GP
+    }
+    // the phones played on (phone.h): the frets straight on their lanes in a song, as a pad's; a pad's buttons in a menu
+    for (int i = 0; i < PHONES; i++) {
+        static bool was[PHONES];
+        const bool here = phone_here(i);
+        if (here && !was[i] && seat_mode)
+            phone_seat_give(i);
+        was[i] = here;
+        const uint32_t b = phone_bits(i);
+        const int who = seat_player(phone_seat[i]);
+        if (song_keys)
+            phone_lanes(i, game_player_lanes(who));
+        if (!b || ctrl_quiet)
+            continue;
+        input_last = 2, pad_last = true, pad_last_id = PHONE_ID(i);
+        Pad * tgt = who ? &extra_pad[who - 1] : pad;
+        static const struct { uint32_t bit, button; } m[] = {
+            {PH_UP, BTN_UP}, {PH_DOWN, BTN_DOWN}, {PH_LEFT, BTN_LEFT}, {PH_RIGHT, BTN_RIGHT}, {PH_CROSS, BTN_CROSS}, {PH_CIRCLE, BTN_CIRCLE},
+            {PH_SQUARE, BTN_SQUARE}, {PH_TRIANGLE, BTN_TRIANGLE}};
+        if (b & PH_START)
+            tgt->buttons |= BTN_START;
+        if (song_keys) {
+            tgt->key_frets |= (uint8_t)((b & PH_FRETS) | (b & PH_KICK ? 1u << 5 : 0));
+            if (b & PH_STAR)
+                tgt->buttons |= BTN_SELECT;
+        } else
+            for (size_t k = 0; k < sizeof(m) / sizeof(m[0]); k++)
+                if (b & m[k].bit)
+                    tgt->buttons |= m[k].button;
     }
     if (getenv("GHV_PADLOG")) {
         // tests: what the controllers hold down, each change of it

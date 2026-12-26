@@ -5,12 +5,13 @@ html,body{margin:0;height:100%;background:#0b0d14;color:#e8eaf0;font:600 16px sy
 .b{background:#1b1f2c;border:1px solid #39405a;border-radius:12px;display:flex;align-items:center;justify-content:center}.on{filter:brightness(1.9)}
 #top .b{height:36px;padding:0 16px}#frets,#menu{position:fixed;inset:46px 0 0;display:none}#frets{gap:6px;padding:6px}
 .f{flex:1;border-radius:16px;background:linear-gradient(#141722 0,#141722 30%,var(--c));border:2px solid var(--c);opacity:.72}.f.on{opacity:1;background:var(--c)}
+#kick{position:fixed;inset:auto 6px 6px;height:24vh;border-radius:16px;background:#5a2a86;border-color:#b06cf0;font-size:22px;display:none}.drums #frets{bottom:calc(24vh + 6px)}.drums #kick{display:flex}
 #menu{align-items:center;justify-content:space-evenly}.pad{display:grid;grid-template:repeat(3,1fr)/repeat(3,1fr);width:min(44vw,70vh);aspect-ratio:1;gap:6px}.pad .b{font-size:26px}
 #gone{position:fixed;inset:0;background:#0b0d14ee;display:flex;align-items:center;justify-content:center;text-align:center;padding:24px}
 @media(orientation:portrait){#menu{flex-direction:column}.pad{width:min(74vw,38vh)}}
 </style></head><body><div id=top><span id=who>Stage Dive</span><div class=b data-k=12 id=star>STAR POWER</div><div class=b data-k=11>II</div></div>
 <div id=frets><div class=f data-k=0 style=--c:#17b83a></div><div class=f data-k=1 style=--c:#e02d2d></div><div class=f data-k=2 style=--c:#e8c81c></div><div class=f data-k=3 style=--c:#2c6cf0></div><div class=f data-k=4 style=--c:#f08a1c></div></div>
-<div id=menu><div class=pad><i></i><div class=b data-k=5>&#9650;</div><i></i><div class=b data-k=7>&#9664;</div><i></i><div class=b data-k=8>&#9654;</div><i></i><div class=b data-k=6>&#9660;</div><i></i></div>
+<div class=b data-k=15 id=kick>KICK</div><div id=menu><div class=pad><i></i><div class=b data-k=5>&#9650;</div><i></i><div class=b data-k=7>&#9664;</div><i></i><div class=b data-k=8>&#9654;</div><i></i><div class=b data-k=6>&#9660;</div><i></i></div>
 <div class=pad><i></i><div class=b data-k=14>&#9651;</div><i></i><div class=b data-k=13>&#9633;</div><i></i><div class=b data-k=10>&#9675;</div><i></i><div class=b data-k=9>&#10005;</div><i></i></div></div>
 <div id=gone>Connecting...</div><script>
 let ws,bits=0,sent=-1;const $=i=>document.getElementById(i),K=[...document.querySelectorAll('[data-k]')];
@@ -20,7 +21,8 @@ if(b&~bits&&navigator.vibrate)navigator.vibrate(8);bits=b;K.forEach(k=>k.classLi
 for(const t of['touchstart','touchmove','touchend','touchcancel'])document.addEventListener(t,look,{passive:false});
 document.addEventListener('mousedown',e=>{const k=e.target.closest('[data-k]');if(k){bits=1<<k.dataset.k;put()}});document.addEventListener('mouseup',()=>{bits=0;put()});
 async function awake(){try{await navigator.wakeLock.request('screen')}catch(e){}}document.addEventListener('touchend',()=>{awake();if(!document.fullscreenElement&&document.documentElement.requestFullscreen)document.documentElement.requestFullscreen().catch(()=>{})},{once:true});
-function face(n){$('frets').style.display=n?'flex':'none';$('menu').style.display=n?'none':'flex';$('star').style.display=n?'':'none';[...$('frets').children].forEach((f,i)=>f.style.display=i<n?'':'none')}
+const FR=['#17b83a','#e02d2d','#e8c81c','#2c6cf0','#f08a1c'],D4=[FR[1],FR[2],FR[3],FR[0]],D5=[FR[1],FR[2],FR[3],FR[4],FR[0]];
+function face(n){const d=n>9;document.body.className=d?'drums':'';$('frets').style.display=n?'flex':'none';$('menu').style.display=n?'none':'flex';$('star').style.display=n?'':'none';[...$('frets').children].forEach((f,i)=>{f.style.display=n==4&&i==2||n==14&&i==4?'none':'';f.style.setProperty('--c',(n==14?D4:n==15?D5:FR)[i]||FR[4])})}
 function go(){ws=new WebSocket('ws://'+location.host+location.pathname);ws.onopen=()=>{$('gone').style.display='none';bits=0;put()};
 ws.onmessage=e=>{const[p,n]=e.data.split(' ').map(Number);$('who').textContent='Phone '+p;face(n)};
 ws.onclose=()=>{$('gone').style.display='flex';$('gone').textContent='The game is not there. Open it, or scan its code again.';setTimeout(go,1200)}}

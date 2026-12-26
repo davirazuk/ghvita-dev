@@ -46,6 +46,7 @@
 #include "update.h"
 #include "mp.h"
 #include "p2p.h"
+#include "phone.h"
 
 static bool mp_picking;             // the song list picks the lobby's song (PLAY TOGETHER)
 static bool mp_round;               // a song played together is on (its results go back to the lobby)
@@ -5674,8 +5675,9 @@ static bool tour_on;                // (defined with the tour, further down)
 static bool rogue_on;
 // the lobby's steps and READY's rows
 enum { LS_PART, LS_DIFF, LS_READY, LS_MEMBER, LS_MODS };
-enum { LI_ROCK, LI_MEMBER, LI_MODS, LI_PRACTICE, LI_BATTLE, LI_FACEOFF, LI_ARCADE, LI_HOW };
+enum { LI_ROCK, LI_MEMBER, LI_MODS, LI_PRACTICE, LI_BATTLE, LI_FACEOFF, LI_ARCADE, LI_HOW, LI_PHONE };
 static int lobby_step, lobby_idx;
+static bool phone_card;                 // the card with the phones' address and its QR code is up
 
 // the song's parts that have a chart, in the band's order (out may be NULL: just the count)
 static int lobby_parts(const Song * s, int * out)
@@ -5724,7 +5726,7 @@ static const char * join_words(int seat)
     if (!strcmp(n, "the keyboard"))
         snprintf(t, sizeof(t), "Keyboard: %s to join", plat_key_name(cfg.key_sc[KM_CROSS]));
     else
-        snprintf(t, sizeof(t), "%s", strstr(n, "PS") || strstr(n, "DualS") || strstr(n, "Sony") || strstr(n, "Wireless Controller") ? "Press X to join" : "Press A to join");
+        snprintf(t, sizeof(t), "%s", strstr(n, "PS") || strstr(n, "DualS") || strstr(n, "Sony") || strstr(n, "Wireless Controller") || !strncmp(n, "Phone ", 6) ? "Press X to join" : "Press A to join");
     return t;
 }
 
@@ -5763,6 +5765,8 @@ static int lobby_ready_item(const Song * s, int k)
             items[n++] = LI_ARCADE;     // (this song in Arcade: the daily one too - the user, "why cant i play the daily
                                         // song in arcade mode")
     }
+    if (phone_can() && !touch_only && !tour_on && !rogue_on)
+        items[n++] = LI_PHONE;          // (a phone for a controller: a code to scan)
     return k >= 0 && k < n ? items[k] : (k < 0 ? n : -1);
 }
 
@@ -6842,6 +6846,7 @@ static bool lobby_live_set(void)
 #endif
 }
 
+static void draw_phone_card(void);
 static void draw_select(const Song * s, bool loading)
 {
     gfx_begin(0, 0, 0);
@@ -7030,7 +7035,7 @@ static void draw_select(const Song * s, bool loading)
             snprintf(label, sizeof(label), "%s", diff_name(k));
             dim = !(sel_diffs[sel_part] & (1 << k));
         } else if (lobby_step == LS_READY) {
-            static const char * const items[8] = {"Rock!", "Band Member", "Modifiers", "Practice", "Battle", "Take turns", "Play in Arcade", "Mode"};
+            static const char * const items[9] = {"Rock!", "Band Member", "Modifiers", "Practice", "Battle", "Take turns", "Play in Arcade", "Mode", "Use a phone"};
             const int it = lobby_ready_item(s, k);
             snprintf(label, sizeof(label), "%s", items[it]);
             if (it == LI_HOW)
@@ -7174,6 +7179,10 @@ static void draw_select(const Song * s, bool loading)
         gfx_rect(0, 480, SCREEN_W, 64, RGBA(0, 0, 0, 200));
         font_draw_shadow(TITLE_FONT, "LOADING", SCREEN_W / 2, 482, 30, RGBA(255, 220, 120, 255), ALIGN_CENTER);
         font_draw(res.ui, res_tip(false), SCREEN_W / 2, 516, 17, RGBA(220, 215, 205, 255), ALIGN_CENTER);
+    } else if (phone_card) {
+        static const char * const help[] = {"btn_circle", "Back"};
+        draw_phone_card();
+        help_bar(help, 2);
     } else {
         const char * help[12] = {"btn_cross", "Confirm", "btn_circle", "Back", "btn_up", "Choose"};
         int nh = 6;
@@ -7672,6 +7681,37 @@ static bool lobby_band_arm(void)
     return true;
 }
 
+// GET READY's card for a phone: the page's address as a QR code, how it goes, and the phones that are there
+static void draw_phone_card(void)
+{
+    const float x = 150, y = 84, w = 660, h = 316, q = 6;
+    uint8_t m[29 * 29];
+    char t[80];
+    gfx_rect(0, 0, SCREEN_W, SCREEN_H, RGBA(0, 0, 0, 170));
+    panel(x, y, w, h);
+    font_draw_fit(TITLE_FONT, "PLAY ON A PHONE", x + 270, y + 20, 30, w - 290, RGBA(255, 214, 110, 255), ALIGN_LEFT);
+    const int n = phone_qr(m);
+    gfx_rect(x + 24, y + 47, (n + 8) * q, (n + 8) * q, WHITE);          // (its edge of four squares is part of it: no reader finds it without)
+    for (int r = 0; r < n; r++)
+        for (int c = 0, e; c < n; c = e + 1) {
+            for (e = c; e < n && m[r * n + e]; e++)
+                ;
+            if (e > c)
+                gfx_rect(x + 24 + (c + 4) * q, y + 47 + (r + 4) * q, (e - c) * q, q, RGBA(0, 0, 0, 255));
+        }
+    float ty = y + 64;
+    ty += draw_wrapped("Scan the code with the phone's camera. It has to be on the same Wi-Fi as this.", x + 270, ty, 18, w - 290, 3, WHITE);
+    ty += 8 + draw_wrapped("Press X on the phone to join. To play alone on it, choose the song with it.", x + 270, ty + 8, 18, w - 290, 3, RGBA(200, 204, 214, 255));
+    font_draw_fit(res.ui, phone_url(), x + 270, ty + 10, 17, w - 290, RGBA(255, 205, 110, 255), ALIGN_LEFT);
+    for (int i = 0; i < PHONES; i++) {
+        const bool here = phone_here(i);
+        const float bx = x + 270 + i * 124, by = y + h - 56;
+        gfx_round_rect(bx, by, 116, 34, 6, here ? RGBA(40, 150, 70, 255) : RGBA(255, 255, 255, 14), here ? RGBA(26, 110, 50, 255) : RGBA(255, 255, 255, 8));
+        snprintf(t, sizeof(t), "Phone %d", i + 1);
+        font_draw_fit(res.ui, t, bx + 58, by + 7, 17, 104, here ? WHITE : RGBA(120, 126, 140, 255), ALIGN_CENTER);
+    }
+}
+
 static double ready_since = -1;         // GET READY's been up since then (-1: it isn't)
 
 static void select_screen(void)
@@ -7705,6 +7745,15 @@ static void select_screen(void)
         plat_log("can't start %s", s->folder);
     }
     lobby_joins(s);
+    if (phone_card) {
+        // (the phones join meanwhile; anything player 1 presses to go on or back puts it away)
+        if (pressed & (BTN_CROSS | BTN_CIRCLE | BTN_START)) {
+            phone_card = false;
+            ui_sound(SND_UI_BACK);
+        }
+        draw_select(s, false);
+        return;
+    }
     bool arc = arcade_mode && arcade_can(sel_part);
     // The band lobby, as Stage Tour's and Guitar Hero's: a step at a time in the panel under your rocker - the
     // instrument, the difficulty, then READY (rock, your band member, the modifiers, practice, battle)
@@ -7791,6 +7840,15 @@ static void select_screen(void)
         if (what == LI_MODS) {
             ui_sound(SND_UI_SELECT);
             lobby_go(s, LS_MODS);
+            return;
+        }
+        if (what == LI_PHONE) {
+            phone_card = phone_open();
+            ui_sound(phone_card ? SND_UI_SELECT : SND_UI_BACK);
+            if (!phone_card)
+                say("No network here: a phone can't find this device");
+            pressed &= ~BTN_CROSS;
+            draw_select(s, false);
             return;
         }
         if (what == LI_ARCADE) {
@@ -12655,6 +12713,8 @@ static void news_screen(void)
         go(S_TITLE);
 #endif
     static const char * const lines[] = {
+        "On a computer, a phone can be a controller: Use a phone, on Get Ready, shows a code to scan. Nothing to install, and up to three phones play.",
+        "On a controller, X (A) is the drums' kick: no button of its played it.",
         "On a computer with a big screen the notes and the cups are there again: in the last builds they could vanish after a while in the menus.",
         "A controller types in the search, and wherever else words are asked for: its buttons did nothing there.",
         "A new icon, and pictures to match as the game starts: a guitarist in mid-leap over the crowd. (A Vita takes them when the VPK is installed again.)",
@@ -15091,6 +15151,9 @@ int main(void)
             if (screen == S_SELECT && was_screen != S_SELECT && !lobby_join[1].in && !lobby_join[2].in && !lobby_join[3].in)
                 plat_seats_open(!touch_only);
             was_screen = screen;
+            if (screen != S_SELECT)
+                phone_card = false;
+            phone_mode(screen == S_PLAY || screen == S_RESUME);
             plat_seats(screen == S_PLAY && game_duo_on() ? 2 : screen == S_SELECT && local ? 1 : 0);
         }
         {

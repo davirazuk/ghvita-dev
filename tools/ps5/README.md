@@ -20,6 +20,7 @@ tools/ps5/send.py PS5_ADDRESS app build/ps5/PPSA99477 # over FTP (2121); `songs 
 - **`title.c`**: what a title hasn't got. `build.py` refuses a program that asks for something no library of a title's has: it would link, start, and jump to address 0.
 - **Where things are**: the game's folder is `/app0` to itself, `/data/homebrew/PPSA99477` over FTP. `data/` in it has the songs, the settings and `log.txt`; `data/test.txt`, lines of `GHV_NAME=value`, has the tests' switches.
   If the folder can't be written, all that is in the title's own storage (`/download0`) and it can't update itself; the songs are still played from `data/songs`, and what `send.py mine` put in `data/` is brought over (not the replays).
+- **Phones as controllers** (GET READY > Use a phone): `src/phone.c`, read in `src/plat_sdl.c` beside the pads, not through SDL. The page is on port 8270 of the console, only once somebody's asked for it.
 - **An external drive**: `send.py HOST drive` makes `StageDive/songs` on it, once. ShadowMountPlus shows a title the drives that are plugged in; the game finds the folder as it starts (`GHV_DRIVE`), puts the songs it downloads there
   unless Options > Library say otherwise, and plays what's in either place. Its settings, scores and what was there before stay in `data/`.
 - **A start that doesn't get three seconds in** leaves `data/starting.txt`: the next is at 1080p with nothing smoothed, whatever Options said.

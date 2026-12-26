@@ -2,6 +2,14 @@
 
 Every change to the standalone game and to the port workspace is listed here, newest first.
 
+## 2026-12-26 (night, 2) — A phone as a controller; the kick on a controller
+- **Use a phone**, GET READY's last row (a PC and the PS5; not the Vita, a phone or a browser): the game serves a page on the home network (src/phone.c, `tools/phone_page.html`), the card shows its address as a QR code, and up to three phones
+  that open it are players. In plat_sdl.c they're read beside the controllers, a seat each (`phone_seat`), not as SDL's virtual joysticks: nothing to rebuild for the PS5, no triggers to have a rest. A phone that opens the song itself is player 1.
+- Its page has a face for each: a menu's buttons, five frets, Arcade 4-Lane's four, a kit's pads in their own colours with a bar for the kick (`game_player_lanes`, `phone_lanes`).
+- A finger lifted and put down again in one packet of the network is let go for a frame, then pressed (`phone_bits`): said as held all along, the second of two quick notes was never played.
+- **No button of a controller's played the drums' kick** (Cross was Star Power there, the hint said "R or X", and a Vita's D-pad stood under the pads): Cross kicks, Select or both cymbals are Star Power, and the shoulders' names are under the pads.
+- On a PS5 the keyboard it hasn't got no longer takes player 2's seat.
+
 ## 2026-12-26 (night) — The PS5 version downloads songs onto an external drive
 - **New songs go on the drive** when there's one with the game's folder on it (`tools/ps5/send.py HOST drive` makes it), and both places are played from: `songs_dir`, `songs_dir_other` (src/songs.c), `find_drive` (tools/ps5/title.c),
   Options > Library > New songs go on. The free space shown is that drive's. No other device has a second place, and nothing's changed there.
