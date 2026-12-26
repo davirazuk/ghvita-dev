@@ -290,6 +290,10 @@ __attribute__((constructor)) static void ps5_start(void)
             line[strcspn(line, "\r\n")] = 0, setenv("GHV_PS5_MODE", line, 1);
         fclose(f);
     }
+    // the graphics programs its driver compiles as they're first needed, seventy of them, kept from one start to the next: a stutter each otherwise, in the first song of every evening
+    snprintf(p, sizeof(p), "%s/tmp", d), mkdir(p, 0777);
+    snprintf(p, sizeof(p), "%s/tmp/shaders", d), mkdir(p, 0777);
+    setenv("PS5_SHADER_CACHE_DIR", p, 1);
     // tests: NAME=value lines
     snprintf(p, sizeof(p), "%s/test.txt", d);
     f = fopen(p, "r");

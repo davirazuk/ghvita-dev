@@ -11,6 +11,7 @@ Every change to the standalone game and to the port workspace is listed here, ne
 - **The PS5 version's speed** (17 to 22 ms a frame, the effects going off and on; the card itself never the one waited for). `gc_meter` (src/gl_core.c) has the log say where the driver's time goes, and `data/test.txt` takes the driver's own
   switches (`PS5_DRAW_PROFILE_LOG=1`). Two things were the processor's that needn't be:
   - its driver wipes a depth buffer by hand, once the card's done with everything that uses it: 1.45 ms at 1080p, three times a frame. `gcClear`: one triangle, as far away as there is, instead.
+  - the graphics programs it compiles as they're first needed, seventy of them, are kept from one start to the next (`PS5_SHADER_CACHE_DIR`, in `data/tmp/shaders`): a stutter each, in every evening's first song.
   - told to wait for the refresh, it has the processor stand still at each frame's end till the card's done; it shows a picture at the refresh whatever it's told, so it isn't told (`plat_vsync`).
 - **The PS5's pad**: tilted or shaken it's Star Power (`ps5_pad_motion`, tools/ps5/title.c: SDL's driver for it has no motion). Its buttons go by their names (L1, R1, OPTIONS, TOUCH PAD: there's no Select a game hears of). Options > Graphics
   > Picture says it waits for the game to be opened again.
