@@ -733,6 +733,11 @@ int songs_scan(void (*progress)(int found, const char * converting))
     int known = lib_n;
     lib_not_n = 0;
     scan_dir(dir, 0);
+#ifdef GHV_PS5
+    // (the game's own folder can't be written there, its data is somewhere else: the songs sent into the folder are played from where they are - tools/ps5/title.c)
+    if (getenv("GHV_MORE_SONGS"))
+        scan_dir(getenv("GHV_MORE_SONGS"), 0);
+#endif
     lib_free();
     for (int i = 0; i < count; i++) {
         memset(songs[i].best, 0, sizeof(songs[i].best));

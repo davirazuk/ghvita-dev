@@ -2,6 +2,11 @@
 
 Every change to the standalone game and to the port workspace is listed here, newest first.
 
+## 2026-12-25 (night, 5) — The PS5 version: songs and scores wherever its folder is
+- Where a console lets a title read its own folder and not write it, the game's data is in the title's own storage (`/download0`). It plays the songs sent to `data/songs` from there all the same (`GHV_MORE_SONGS`, src/songs.c), and
+  brings the player's scores, settings, career and ghosts over on its first start (`bring_mine`, tools/ps5/title.c). Neither was looked for before.
+- `tools/ps5/send.py`: `mine`, a player's own from another computer; a song that was cut off is finished the next time. A connection that dropped used to end its worker without a word, and "sent" was said of what wasn't.
+
 ## 2026-12-25 (night, 4) — The women's fret hands hold the neck
 - **The palm has a step of its own** (`fret_palm` in src/band3d.c), after everything that moves the arm or the instrument and before the fingers are put on the strings. Its knuckles go along the neck's edge, as far out and as high as suits
   fingers as long as theirs; where the arm doesn't reach the chart's place, the hand is further down the neck and not short of it. Everyone's wrist went to one place, and an arm too short for that left the hand hanging on the way to the

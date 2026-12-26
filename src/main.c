@@ -3666,8 +3666,8 @@ static void empty_screen(void)
 #ifndef GHV_TITLE
 #define GHV_TITLE "PPSA99477"
 #endif
-    if (!strncmp(plat_data_dir(), "/app0/", 6))
-        snprintf(folder, sizeof(folder), "/data/homebrew/" GHV_TITLE "/%ssongs/", plat_data_dir() + 6);
+    if (!strncmp(plat_data_dir(), "/app0/", 6) || getenv("GHV_MORE_SONGS"))
+        snprintf(folder, sizeof(folder), "/data/homebrew/" GHV_TITLE "/data/songs/");
 #endif
     const char * const lines[] = {
 #ifdef __ANDROID__

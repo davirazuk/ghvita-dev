@@ -6,12 +6,14 @@
 // Learned from two others' ports, and written afresh: ps5-native-app-boilerplate's console_curl.c (github.com/BlackBearRevived) and PS5_Sunshine's shims.c (github.com/griches, MIT)
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include <arpa/inet.h>
+#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <netdb.h>
 #include <netinet/in.h>
 #include <pthread.h>
 #include <stdarg.h>
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -58,6 +60,51 @@ static int can_write(const char * dir)
     return ok;
 }
 
+// a file or a folder with all that's in it, where there isn't one yet
+static void bring(const char * from, const char * to)
+{
+    struct stat st;
+    if (stat(from, &st) != 0)
+        return;
+    if (S_ISDIR(st.st_mode)) {
+        DIR * d = opendir(from);
+        mkdir(to, 0777);
+        for (struct dirent * e; d && (e = readdir(d));) {
+            char a[600], b[600];
+            if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, ".."))
+                continue;
+            if (snprintf(a, sizeof(a), "%s/%s", from, e->d_name) < (int)sizeof(a) && snprintf(b, sizeof(b), "%s/%s", to, e->d_name) < (int)sizeof(b))
+                bring(a, b);
+        }
+        if (d)
+            closedir(d);
+        return;
+    }
+    if (stat(to, &st) == 0)
+        return;
+    FILE * i = fopen(from, "rb"), * o = i ? fopen(to, "wb") : NULL;
+    static char buf[1 << 16];
+    size_t n;
+    bool ok = o != NULL;
+    while (ok && (n = fread(buf, 1, sizeof(buf), i)) > 0)
+        ok = fwrite(buf, 1, n, o) == n;
+    if (o && (fclose(o) != 0 || !ok))
+        unlink(to);                     // (half a file's worse than none: the storage is full)
+    if (i)
+        fclose(i);
+}
+
+// what a player had elsewhere (send.py's `mine`), from the folder that can't be written to the one that can. Their replays are too much for a title's own storage
+static void bring_mine(const char * from, const char * to)
+{
+    static const char * const what[] = {"players.txt", "scores.txt", "settings.txt", "career.txt", "tour.txt", "achievements.txt", "arcade.txt", "daily.txt", "run.txt", "runs.txt", "avatar.jpg", "avatars", "ghosts", "players"};
+    for (unsigned i = 0; i < sizeof(what) / sizeof(what[0]); i++) {
+        char a[300], b[300];
+        snprintf(a, sizeof(a), "%s/%s", from, what[i]), snprintf(b, sizeof(b), "%s/%s", to, what[i]);
+        bring(a, b);
+    }
+}
+
 __attribute__((constructor)) static void ps5_start(void)
 {
     const char * d = "/app0/data";
@@ -66,6 +113,8 @@ __attribute__((constructor)) static void ps5_start(void)
         d = "/download0/ghvita";
         can_write(d);
         setenv("GHV_PS5_SEALED", "1", 1);
+        setenv("GHV_MORE_SONGS", "/app0/data/songs", 1);
+        bring_mine("/app0/data", d);
     }
     setenv("GHV_DATA", d, 1);
     setenv("GHV_ASSETS", "/app0/assets", 1);

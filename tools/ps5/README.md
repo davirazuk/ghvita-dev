@@ -18,7 +18,7 @@ tools/ps5/send.py PS5_ADDRESS app build/ps5/PPSA99477 # over FTP (2121); `songs 
 - **Sound, pads, window**: SDL2 (ps5-payload-dev's port), its window by `sdl/SDL_ps5gl.c`.
 - **`title.c`**: what a title hasn't got. `build.py` refuses a program that asks for something no library of a title's has: it would link, start, and jump to address 0.
 - **Where things are**: the game's folder is `/app0` to itself, `/data/homebrew/PPSA99477` over FTP. `data/` in it has the songs, the settings and `log.txt`; `data/test.txt`, lines of `GHV_NAME=value`, has the tests' switches.
-  If the folder can't be written, all that is in the title's own storage (`/download0`) and it can't update itself.
+  If the folder can't be written, all that is in the title's own storage (`/download0`) and it can't update itself; the songs are still played from `data/songs`, and what `send.py mine` put in `data/` is brought over (not the replays).
 - **A start that doesn't get three seconds in** leaves `data/starting.txt`: the next is at 1080p with nothing smoothed, whatever Options said.
 - **Updates**: `src/update.c`, `GHV_PS5`: davirazuk/ghvita's release "ps5" (`version.txt`, `update-from-N.zip`, `GHVita-ps5.zip`), every file checked, moved in, all put back if one won't go. `update_test.sh` runs the whole of it here.
 - `-DGHV_PS5_TEST` in a PC build's C flags: its menus as they are there.
