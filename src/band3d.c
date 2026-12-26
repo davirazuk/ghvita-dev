@@ -13901,6 +13901,16 @@ Venue3D * venue3d_load(const char * zone)
 // each vertex: how much of what's over it is near something else. The dark under the amps and in the corners, where a stage
 // stands on its floor. Kept a nibble a vertex in assets/venue_shade/<zone>.vsh
 
+// The cut's decisions have to come out the same everywhere: the kept .vsh records how many vertices the cut made, and
+// venue_shade only takes the file if the count is the same one. This file is built -O3 -ffast-math (the band's CPU skinning
+// wants it), and fast-math's reassociation turns an edge at the split limit one way on one compiler and the other on another:
+// the release's smoke test failed 17 venues out of 17 on CI that passed here. So the deciding functions say so themselves.
+#if defined(__GNUC__)
+#pragma GCC push_options
+#pragma GCC optimize ("O2", "-fno-fast-math", "-ffp-contract=off")
+#define GHV_SHADE_STABLE 1
+#endif
+
 // A floor or a wall made of two triangles can't be darker anywhere than at its corners: near the stage no edge is left longer
 // than this, and about the band's own feet than half of it (an amp's shadow is that wide). An edge is cut in two by its ends
 // alone, so whatever shares it is cut the same and nothing opens between them
@@ -14180,6 +14190,9 @@ void venue_shade_check(void)
         closedir(d);
     printf("venues: shading fits %d of %d\n", fit, n);
 }
+#if defined(__GNUC__)
+#pragma GCC pop_options
+#endif
 #endif
 
 // The solid parts that share a picture and its sides, near one another, joined into one: World Tour's venues come in a
