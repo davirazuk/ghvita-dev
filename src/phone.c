@@ -64,7 +64,9 @@ uint32_t phone_bits(int i)
             said[i] = owed[i] = 0;
         return 0;
     }
-    const uint32_t fresh = __atomic_exchange_n(&since[i], 0, __ATOMIC_ACQ_REL) | owed[i], now = __atomic_load_n(&held[i], __ATOMIC_ACQUIRE);
+    // (what's held is read first: the other way round, a press that came between the two was counted now and again the next time)
+    const uint32_t now = __atomic_load_n(&held[i], __ATOMIC_ACQUIRE);
+    const uint32_t fresh = __atomic_exchange_n(&since[i], 0, __ATOMIC_ACQ_REL) | owed[i];
     owed[i] = fresh & said[i];
     return said[i] = (now | fresh) & ~owed[i];
 }

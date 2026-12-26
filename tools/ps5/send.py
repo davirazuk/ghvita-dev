@@ -10,8 +10,9 @@
   send.py HOST see OUT.ppm                  a picture of what's on its screen, while the game's running
   send.py HOST drive [/mnt/ext0]            makes the game's own folder on an external drive: with it there, the songs downloaded in the game go on that drive (Options > Library)
   send.py HOST list                         tells it again what's in its data folders (songs and mine do that themselves)
+app, songs, mine and check do nothing while any game is open there (--anyway: they do; the title itself has to be closed all the same).
 Port 2121 (GHV_FTP_PORT). What the game keeps there itself (data/) is never touched by `app`, and nothing's ever deleted."""
-import ftplib, hashlib, io, os, queue, sys, tempfile, threading, time
+import ftplib, hashlib, io, os, queue, re, sys, tempfile, threading, time
 
 ROOT = os.environ.get('GHV_PS5_ROOT', '/data/homebrew/PPSA99477')         # (GHV_PS5_ROOT: the folder somewhere the console doesn't take titles from, to be put right there and moved in after)
 LAST = ('sce_module/libc.prx', 'eboot.bin', 'sce_sys/param.json')
@@ -126,6 +127,14 @@ def closed(f):
     return not any(r.split(None, 8)[-1].startswith(os.path.basename(ROOT) + '_') for r in rows if len(r.split(None, 8)) == 9)
 
 
+def others(f):
+    """the games and homebrew that are open, whichever they are: nothing big is sent over somebody's game (2026-12-26: the console went off in the middle of a send)"""
+    rows = []
+    f.cwd('/mnt/sandbox')
+    f.retrlines('LIST', rows.append)
+    return sorted({r.split(None, 8)[-1] for r in rows if len(r.split(None, 8)) == 9 and re.match(r'(PPSA|CUSA|FAKE|BREW)\d+_', r.split(None, 8)[-1])})
+
+
 def tell(host):
     """data/.tree: what's in data's folders, for a game its console won't let look for itself (title.c's by_list)"""
     f = connect(host)
@@ -166,6 +175,11 @@ def main():
     if what in ('check', 'app', 'songs', 'mine', 'see') and not a:
         sys.exit('%s what? (see: send.py)' % what)
     f = connect(host)
+    if what in ('app', 'songs', 'mine', 'check') and '--anyway' not in sys.argv:
+        up = others(f)
+        if up:
+            sys.exit('%s is open there: close it first (or --anyway). Nothing was sent' % ', '.join(up))
+    a = [x for x in a if x != '--anyway']
     if what == 'mine':
         with tempfile.TemporaryDirectory() as tmp:
             all_, folders = mine(a[0], tmp), {}
@@ -292,4 +306,5 @@ def main():
         sys.exit(__doc__)
 
 
-main()
+if __name__ == '__main__':
+    main()
