@@ -24,8 +24,52 @@ public class GHVitaActivity extends SDLActivity {
             android.util.Log.e("GHVita", "unpacking the art", e);
         }
         super.onCreate(savedInstanceState);
+        showCover();
         dropOldUpdates(null);
         startUpdateCheck(true);
+    }
+
+    // the game's picture (tools/mkart.py) over its own surface, which is black till it has drawn something: gameShown, from the game (src/plat_sdl.c), or ten seconds in whatever happens
+    private static android.widget.ImageView cover;
+
+    private void showCover() {
+        try {
+            cover = new android.widget.ImageView(this);
+            cover.setImageResource(R.drawable.start);
+            cover.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
+            mLayout.addView(cover, new android.view.ViewGroup.LayoutParams(-1, -1));
+            cover.postDelayed(new Runnable() {
+                @Override
+                public void run() {
+                    gameShown();
+                }
+            }, 10000);
+        } catch (Exception e) {
+            android.util.Log.w("GHVita", "the start's picture", e);
+            cover = null;
+        }
+    }
+
+    public static void gameShown() {
+        final android.widget.ImageView c = cover;
+        if (c == null)
+            return;
+        c.post(new Runnable() {
+            @Override
+            public void run() {
+                if (cover != c)
+                    return;
+                cover = null;
+                c.animate().alpha(0f).setDuration(250).withEndAction(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (c.getParent() instanceof android.view.ViewGroup)
+                            ((android.view.ViewGroup) c.getParent()).removeView(c);
+                        c.setImageDrawable(null);
+                    }
+                });
+            }
+        });
     }
 
     // the downloaded updates, once they're in (or another's coming): each is the whole game, 140 MB, and none was ever

@@ -3630,6 +3630,10 @@ songs in one session, menus between them, on the build with worker threads (buil
       THE LESSON, again: I looked at those pictures for the notes and the lights and not at the people in them. tools/dev/hands.sh shows any rocker's fret hand close and says how often it's off the neck; do both roles and a
       woman and a man side by side. The cause wasn't the fingers (where the last three goes at it were) but the arm: too short, it left the hand on the way to the shoulder. The chain, in order: the layers, arm_attach,
       hold_close, fret_palm (new: where the hand IS), fret_fit (the fingers), arms_set (the arm to wherever the hand is).
+- [x] AI. "make sure it has a decent icon and background (on vita and phone too)" (2026-12-25, ~21:50, of the PS5 version): tools/mkart.py draws one scene for all of them (icon, Vita bubble, start screen and loading picture, the
+      phone's layers and start, the PS5's two backgrounds): `mkart.py icons assets/logo.png` writes them where they belong. Look at them as each device cuts them (round, Samsung's, the start card over the Vita's screen) before
+      calling them right. ON THEIR VITA the bubble's pictures are in ux0:appmeta, encrypted: only putting a VPK on again changes them, and theirs is GHVT00001: the release's VPK with that name in its param.sfo is on their card
+      (ux0:/StageDive.vpk), to be opened in VitaShell once.
 - [x] AH. "and make sure updater works" (2026-12-25): THEIR VITA HAS THE GAME IN ux0:app/GHVT00001 (put on before the name became GHVX00001, 2026-11-25), and an Updater from 2026-10-31 that knows that name. Tried on the emulated
       Vita with their card's own Updater and that folder: 1283 -> v1285 from GitHub, the program the release's to the byte. The Updater of every release since only knew GHVX00001: put on again on a card like theirs it would have made
       a second folder and the game would never have changed. It looks for the one that's there now, and the game says which it is (pending's second line).

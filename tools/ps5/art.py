@@ -4,7 +4,7 @@
   art.py IN.png OUT.dds [LOGO.png]      cut to 16:9 and brought to size; the logo laid over it, if there's one
   art.py check OUT.dds SEEN.png         read back, a quarter of the size: is it the picture?
 
-They're made from the game's own pictures, World Tour's art in them: into the kit's folder (kit/art), never into the repository.
+The pictures are tools/mkart.py's (`home` and `picture`), into the kit's folder (kit/art): 8 MB each, made again in half a minute.
 Every 4 x 4 of it is one of BC7's plainest blocks (mode 6): a line between two colours and sixteen steps along it."""
 import struct, sys
 import numpy as np

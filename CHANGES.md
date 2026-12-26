@@ -2,6 +2,14 @@
 
 Every change to the standalone game and to the port workspace is listed here, newest first.
 
+## 2026-12-25 (night, 6) — An icon worth tapping, and what's behind it
+- **One picture for every device** (`tools/mkart.py`): a guitarist in mid-leap over a crowd with its hands up, the stage's lights behind. Drawn by the script from capsules and light; the only thing taken from anywhere is the game's own
+  lettering (assets/logo.png), so it can be in this repository and in every release. The icon was three dim lamps on dark red with a STAGE DIVE that hadn't been the game's since its fire letters.
+- **The Vita**: the bubble, drawn in from the round cut. The screen behind it: the start card used to lie over half of the name; it's on the right now (`psmobile`), the leap and the name on the left. And one for the time it takes to load
+  (`pic0.png`; it was black). Pictures of 256 colours, dithered: they were contour lines.
+- **Phones**: a layered icon (Android had put the old one on a plate of its own), one for themed icons, the same dark behind it as the app opens, and the picture over the black till the game has drawn something (`gameShown`).
+- **The PS5**: its icon, and both of its backgrounds from here too (`mkart.py home`, `picture`): the first ones were photographs of the game, World Tour's stage in them, and could be in no release.
+
 ## 2026-12-25 (night, 5) — The PS5 version: songs and scores wherever its folder is
 - Where a console lets a title read its own folder and not write it, the game's data is in the title's own storage (`/download0`). It plays the songs sent to `data/songs` from there all the same (`GHV_MORE_SONGS`, src/songs.c), and
   brings the player's scores, settings, career and ghosts over on its first start (`bring_mine`, tools/ps5/title.c). Neither was looked for before.

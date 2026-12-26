@@ -5,7 +5,8 @@ The PC's game, whole, as a title of its own on a PS5 that already runs homebrew 
 ```sh
 tools/ps5/setup.sh                                    # once: what it's built with, pinned (900 MB down)
 tools/ps5/setup.sh packer                             # once: the tools that make a program a title
-tools/ps5/art.py A_PICTURE.png ~/.cache/ghvita-ps5/art/pic0.dds      # its home screen's pictures (pic1.dds: as it starts), out of the game's own
+tools/mkart.py home 3840 2160 home.png && tools/ps5/art.py home.png ~/.cache/ghvita-ps5/art/pic0.dds                            # behind it on the home screen
+tools/mkart.py picture assets/logo.png 3840 2160 start.png && tools/ps5/art.py start.png ~/.cache/ghvita-ps5/art/pic1.dds      # and as it starts
 tools/ps5/build.py title ASSETS                       # build/ps5/PPSA99477
 tools/ps5/send.py PS5_ADDRESS app build/ps5/PPSA99477 # over FTP (2121); `songs ~/GHVita/songs`, `mine ~/GHVita` (scores, players, ghosts). Cut off: the same again, it sends the rest
 ```

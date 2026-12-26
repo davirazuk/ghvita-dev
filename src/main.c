@@ -12602,6 +12602,7 @@ static void news_screen(void)
         go(S_TITLE);
 #endif
     static const char * const lines[] = {
+        "A new icon, and pictures to match as the game starts: a guitarist in mid-leap over the crowd. (A Vita takes them when the VPK is installed again.)",
         "The women's fretting hands hold the neck, whatever they play. Their arms were too short for where the hand was sent, and on a bass it hung in the air beside the strings a third of the time.",
         "A Vita's first song with a rocker or a venue it hasn't had before loads faster: their pictures are made ready by all of its processor at once.",
         "On a Vita the graphics chip poses the band now, not the processor: steadier frames, and no more hiccups when the camera cuts.",

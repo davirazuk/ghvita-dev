@@ -2772,8 +2772,20 @@ void plat_swap(void)
     frame_from = now_ms();
 }
 
+#ifdef __ANDROID__
+static jobject jcall(const char * name, const char * sig, bool * ok, int kind);
+#endif
+
 static void swap_and_wait(void)
 {
+#ifdef __ANDROID__
+    // (the game has something to show: the start's picture over it can go - GHVitaActivity's cover)
+    static int shown;
+    if (shown < 3 && ++shown == 3) {
+        bool ok;
+        jcall("gameShown", "()V", &ok, 0);
+    }
+#endif
 #ifdef __EMSCRIPTEN__
     EM_ASM({ window.__ghFrames = (window.__ghFrames||0) + 1; });
 #endif

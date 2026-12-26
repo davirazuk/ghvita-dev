@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="stage">#0E0620</color>
+    <!-- what's there from the tap on the icon to the game's first picture (GHVitaActivity's cover comes over it): the name on the dark. Android 12 on has the icon there itself (values-v31) -->
+    <style name="Game" parent="@android:style/Theme.NoTitleBar.Fullscreen">
+        <item name="android:windowBackground">@drawable/starting</item>
+    </style>
+</resources>
