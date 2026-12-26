@@ -544,8 +544,9 @@ def icons(logo):
         back.resize((n, n), Image.LANCZOS).save(os.path.join(to, 'icon_back.webp'), quality=92, method=6)
         front.resize((n, n), Image.LANCZOS).save(os.path.join(to, 'icon_front.webp'), quality=92, method=6)
         one.resize((n, n), Image.LANCZOS).save(os.path.join(to, 'icon_one.webp'), lossless=True)
-    for way, im in (('land', land.result()), ('port', port.result())):
-        to = os.path.join(A, 'drawable-%s-nodpi' % way)
+    # (the one lying down is everybody's, the other a phone's held upright: with both only for their own way, Android's check of the package stopped it. 1289 and 1291 reached no phone)
+    for way, im in (('nodpi', land.result()), ('port-nodpi', port.result())):
+        to = os.path.join(A, 'drawable-' + way)
         os.makedirs(to, exist_ok=True)
         im.save(os.path.join(to, 'start.webp'), quality=88, method=6)
 

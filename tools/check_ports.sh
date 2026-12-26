@@ -15,6 +15,24 @@ if ! ninja > ninja.log 2>&1; then
 fi
 echo "the other platforms' code builds and links"
 
+# What Android's own check stops a package for, and no compiler sees: a picture that's only there for one way of holding the phone, or one language, with none
+# for the rest (1289 and 1291: the picture the game starts with, one lying down and one upright. Every other device had its update, no phone did)
+python3 - "$here/android/app/src/main/res" <<'P'
+import os, re, sys
+kinds = {}
+for d in os.listdir(sys.argv[1]):
+    kind, *how = d.split('-')
+    if kind in ('drawable', 'mipmap', 'layout', 'raw', 'xml', 'anim', 'font'):
+        for f in os.listdir(os.path.join(sys.argv[1], d)):
+            kinds.setdefault((kind, f.split('.')[0]), []).append(all(re.fullmatch(r'([lmhtv]|x+h|no|any)dpi|v\d+', h) for h in how))
+bad = ['/'.join(k) for k, v in sorted(kinds.items()) if not any(v)]
+if bad:
+    print('for one way of holding a phone only, and none for the rest: ' + ', '.join(bad))
+    print("Android's package wouldn't be made")
+    sys.exit(1)
+print("Android's pictures are there for everybody")
+P
+
 # And the Vita's own, everything of it a release makes, with a release's settings: the game AND the little updater beside it (v1284: the game had been built
 # a dozen times here, by its own name, the updater not once, and it was the updater that didn't build: no release came out, and nobody noticed for an evening)
 sdk=${VITASDK:-}

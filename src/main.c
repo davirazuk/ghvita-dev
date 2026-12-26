@@ -4400,9 +4400,8 @@ static void kb_draw(void)
         }
         if (!touch_only) {
             char h[120];
-            snprintf(h, sizeof(h), kb_prompts() ? "Type on your keyboard   Enter %s   Esc cancels"
-                                                : bt("{X} type   {S} delete   {T} space   {ST} %s   {O} cancel"),
-                     kb_apply ? "OK" : "searches");
+            snprintf(h, sizeof(h), "%s", kb_prompts() ? kb_apply ? "Type on your keyboard   Enter: OK   Esc cancels" : "Type on your keyboard   Enter searches   Esc cancels"
+                                                      : bt(kb_apply ? "{X} type   {S} delete   {T} space   {ST} OK   {O} cancel" : "{X} type   {S} delete   {T} space   {ST} search   {O} cancel"));
             font_draw(res.ui, h, SCREEN_W / 2, 470, 16, STC_INFO_DIM, ALIGN_CENTER);
         }
         return;
@@ -12602,6 +12601,8 @@ static void news_screen(void)
         go(S_TITLE);
 #endif
     static const char * const lines[] = {
+        "On a computer with a big screen the notes and the cups are there again: in the last builds they could vanish after a while in the menus.",
+        "A controller types in the search, and wherever else words are asked for: its buttons did nothing there.",
         "A new icon, and pictures to match as the game starts: a guitarist in mid-leap over the crowd. (A Vita takes them when the VPK is installed again.)",
         "The women's fretting hands hold the neck, whatever they play. Their arms were too short for where the hand was sent, and on a bass it hung in the air beside the strings a third of the time.",
         "A Vita's first song with a rocker or a venue it hasn't had before loads faster: their pictures are made ready by all of its processor at once.",

@@ -12,7 +12,7 @@
 Port 2121 (GHV_FTP_PORT). What the game keeps there itself (data/) is never touched by `app`, and nothing's ever deleted."""
 import ftplib, hashlib, io, os, queue, sys, tempfile, threading, time
 
-ROOT = '/data/homebrew/PPSA99477'
+ROOT = os.environ.get('GHV_PS5_ROOT', '/data/homebrew/PPSA99477')         # (GHV_PS5_ROOT: the folder somewhere the console doesn't take titles from, to be put right there and moved in after)
 LAST = ('sce_module/libc.prx', 'eboot.bin', 'sce_sys/param.json')
 
 

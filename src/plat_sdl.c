@@ -1977,8 +1977,9 @@ bool plat_poll(Pad * pad)
     // game controllers: a device set up here plays as it was set up; else an ordinary pad plays L2 L1 R1 R2 Triangle on
     // its lanes (direct press, no strum), and a guitar SDL knows keeps its frets A B Y X and the left shoulder, the
     // strum on the D-pad, Back Star Power, the whammy on the right stick, a guitar's tilt Star Power too. In a menu,
-    // the pad as a pad
-    for (int i = 0; i < ndev && !typing && !ctrl_quiet; i++) {
+    // the pad as a pad. (With words being typed too: only the keyboard's keys are letters then. None was read, and a PS5, or anybody on a sofa, stood before a keyboard drawn on the screen that no button moved
+    // on, not even its Cancel)
+    for (int i = 0; i < ndev && !ctrl_quiet; i++) {
         Dev * dv = &devs[i];
         const int who = seat_player(dv->seat);
         Pad * tgt = who ? &extra_pad[who - 1] : pad;

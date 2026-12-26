@@ -95,7 +95,8 @@ static int by_kernel(Folder * f, const char * path)        // how many; below 0:
     const int fd = sceKernelOpen(path, 0x20000 /* O_DIRECTORY */, 0);
     if (fd < 0)
         return fd;
-    enum { SIZE = 32768 };
+    // (no smaller than the disk's own block, or it says EINVAL: 64 KB on a PS5's, and with 32 it did, 80020016)
+    enum { SIZE = 1 << 17 };
     char * buf = malloc(SIZE);
     int got = 0;
     while (buf && (got = sceKernelGetdents(fd, buf, SIZE)) > 0)

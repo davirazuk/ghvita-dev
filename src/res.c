@@ -181,6 +181,8 @@ static int crisp_thread(void * arg)
             crisp_one(px + ((size_t)(s->v0 * h + 0.5f) * w + (size_t)(s->u0 * w + 0.5f)) * 4, w * 4, s->w, s->h, out + ((size_t)y * crisp.w + x) * 4, crisp.w * 4);
         x += s->w * 2 + 8;
     }
+    if (!px || !w || !h)
+        free(out), out = NULL;              // (nothing to make it from: the small ones stay. An empty sheet put in their place was a highway with no notes on it)
     free(px);
     crisp.px = out;
     __atomic_store_n(&crisp.state, 2, __ATOMIC_RELEASE);
@@ -200,6 +202,7 @@ void res_crisp(bool now)
             return;
         }
         crisp.w = 4096, crisp.h = 2048;
+        snprintf(crisp.png, sizeof(crisp.png), "%sgame.png", plat_asset_dir());
         crisp.state = 1;
         if (!plat_thread("crisp", crisp_thread, NULL, PLAT_BACKGROUND))
             crisp.state = 3;
@@ -213,6 +216,7 @@ void res_crisp(bool now)
         return;
     crisp.state = 3;
     Tex * t = crisp.px ? tex_rgba(crisp.px, crisp.w, crisp.h, TEX_MIPMAP) : NULL;
+    plat_log("notes and cups: %s", t ? "the sharp ones are in" : "as they are (no sharp ones to be had)");
     int x = 0, y = 0, row = 0;
     for (int i = 0; t && i < res.game->count; i++) {
         Sprite * s = &res.game->entries[i].sprite;
