@@ -9,6 +9,7 @@
 #include <stddef.h>
 
 typedef struct {
+    const char * other_root;        // another folder of songs: this very one's there already, and it's put there again (NULL: there's no other)
     const char * source_id;         // remembered in ghvita.ini ("chorus:<md5>"), so the downloader knows it's there
     bool in_place;                  // write next to the song's own files (a raw Clone Hero folder in songs/)
     bool move;                      // a folder's audio files are moved into the new folder rather than copied

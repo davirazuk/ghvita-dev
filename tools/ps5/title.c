@@ -248,6 +248,33 @@ static void bring_mine(const char * from, const char * to)
     }
 }
 
+// The player's external drive, for the songs they download. ShadowMountPlus shows a title the drives that are plugged in, by the names they have outside. The top of one is the system's, so the folder on it that's
+// the game's is made from outside (`send.py HOST drive`); where the game may, it makes it itself. No drive, or none it can write on: the songs go where they always did
+static void find_drive(void)
+{
+    static const char * const at[] = {"/mnt/ext0", "/mnt/ext1", "/mnt/usb0", "/mnt/usb1", "/mnt/usb2", "/mnt/usb3", "/mnt/usb4", "/mnt/usb5", "/mnt/usb6", "/mnt/usb7"};
+    for (unsigned i = 0; i < sizeof(at) / sizeof(at[0]); i++) {
+        struct stat st;
+        char ours[80], songs[96];
+        if (stat(at[i], &st) != 0)
+            continue;
+        snprintf(ours, sizeof(ours), "%s/StageDive", at[i]), snprintf(songs, sizeof(songs), "%s/songs", ours);
+        if (stat(ours, &st) != 0 && mkdir(ours, 0777) != 0) {
+            printf("drive %s: there, without a folder of ours, and none can be made (%s)\n", at[i], strerror(errno));
+            continue;
+        }
+        errno = 0;
+        if (!can_write(songs)) {
+            printf("drive %s: can't be written on (%s)\n", at[i], strerror(errno));
+            continue;
+        }
+        setenv("GHV_DRIVE", ours, 1);
+        printf("drive %s: new songs go in %s\n", at[i], songs);
+        return;
+    }
+    printf("drive: none\n");
+}
+
 __attribute__((constructor)) static void ps5_start(void)
 {
     const char * d = "/app0/data";
@@ -270,6 +297,7 @@ __attribute__((constructor)) static void ps5_start(void)
     if (freopen(p, "a", stderr))
         setvbuf(stderr, NULL, _IOLBF, 4096);
     printf("data in %s\n", d);
+    find_drive();
     // the picture's size and rate, as chosen in Options (plat_sdl.c, plat_screen_mode): there before the screen's opened. A start that never got as far as its first few seconds left starting.txt behind
     // (plat_sdl.c takes it away): this one has the plainest picture there is, or a choice this television hasn't got would be for good
     setenv("GHV_PS5_MODE", "2560x1440@60", 1);

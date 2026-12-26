@@ -3699,7 +3699,9 @@ static void empty_screen(void)
 #ifndef GHV_TITLE
 #define GHV_TITLE "PPSA99477"
 #endif
-    if (!strncmp(plat_data_dir(), "/app0/", 6) || getenv("GHV_MORE_SONGS"))
+    if (songs_drive() && !cfg.songs_here)
+        snprintf(folder, sizeof(folder), "%s/", songs_dir());       // (a drive has the same name inside and out)
+    else if (!strncmp(plat_data_dir(), "/app0/", 6) || getenv("GHV_MORE_SONGS"))
         snprintf(folder, sizeof(folder), "/data/homebrew/" GHV_TITLE "/data/songs/");
 #endif
     const char * const lines[] = {
@@ -9683,7 +9685,7 @@ static void set_graphics_preset(int p)
 
 enum { O_SPEED, O_HIGHWAY, O_VENUE, O_BAND, O_SING, O_SINGDIFF, O_OFFSET, O_LAYOUT, O_DRUMKEYS, O_DRUMHITS, O_TILT, O_NOFAIL, O_LEFTY, O_MUSIC, O_SFX, O_CROWD, O_FPS,
        O_CAMERA, O_HWALPHA, O_VLIGHT, O_FLASH, O_POPUPS, O_TIMING, O_LIVE, O_VANISH, O_MISSSND, O_REAR, O_BEND, O_COUNTDOWN,
-       O_RESET, O_FIVEPADS, O_DOUBLEKICK, O_EASYSUS, O_COUNTIN, O_SCREENS, O_PROGRESS, O_CUPS, O_AUTOREPRESS, O_FLATNOTES, O_NOTESIZE, O_WOBBLE, O_FIRE, O_CROWDHANDS, O_VIGNETTE, O_LYRICS, O_MENUMUSIC, O_SINGSP, O_SHRINKCHECK, O_GHOST, O_RIVAL, O_WINDOW, O_LIGHTFX, O_SONGSPEED,
+       O_RESET, O_FIVEPADS, O_DOUBLEKICK, O_EASYSUS, O_COUNTIN, O_SCREENS, O_PROGRESS, O_CUPS, O_DRIVE, O_AUTOREPRESS, O_FLATNOTES, O_NOTESIZE, O_WOBBLE, O_FIRE, O_CROWDHANDS, O_VIGNETTE, O_LYRICS, O_MENUMUSIC, O_SINGSP, O_SHRINKCHECK, O_GHOST, O_RIVAL, O_WINDOW, O_LIGHTFX, O_SONGSPEED,
        O_FRAMERATE, O_STILLCAM, O_PRESET,
        O_BACKDROP, O_RATINGS, O_HWLEN, O_SUDDEN, O_HARDROCK, O_TAPS, O_ARCADE, O_UISTYLE, O_HUDSTYLE, O_ENGINE, O_PICK0, O_PICK1, O_PICK2, O_PICK3, O_KEEPSING, O_VOICESTYLE, O_TOUCHFRETS, O_STRUM, O_VOFFSET, O_CALA, O_CALV, O_HITWIN, O_HAPTICS, O_CONTROLLERS, O_SHRINKNEW, O_HWLAT, O_KEYMAP, O_DISC, O_FPS_CAP, O_VSYNC, O_RSCALE, O_LANG, O_SETUP, O_UPDATES, O_FULL, O_SMOOTH, O_MIC, O_RESCAN, O_PICTURE, O_COUNT };
 
@@ -9705,7 +9707,7 @@ static const int opt_tabs[OPT_TABS][OPT_TAB_MAX + 1] = {
     {O_PRESET, O_PICTURE, O_FULL, O_FRAMERATE, O_FPS_CAP, O_VSYNC, O_RSCALE, O_SMOOTH, O_LIGHTFX, -1},
     {O_MUSIC, O_SFX, O_CROWD, O_MENUMUSIC, O_DRUMHITS, O_MISSSND, O_BEND, -1},
     {O_SING, O_SINGDIFF, O_SINGSP, O_MIC, O_VOICESTYLE, O_KEEPSING, -1},
-    {O_RESCAN, O_DISC, O_SHRINKNEW, O_SHRINKCHECK, -1}
+    {O_DRIVE, O_RESCAN, O_DISC, O_SHRINKNEW, O_SHRINKCHECK, -1}
 };
 static int opt_tab, opt_top;
 // the tabs as shown: on a phone without the Vita's buttons, tilt, the rear pad and the button layouts aren't there
@@ -9733,7 +9735,7 @@ static void opt_list_make(bool phone)
                 continue;               // a PC has no tilt, no rear pad, no Vita buttons to lay out
             if (o == O_KEYMAP && !game_pc_keys)
                 continue;               // only a PC plays on its keyboard
-            if ((o == O_FULL && plat_full_screen(-1) < 0) || (o == O_SMOOTH && plat_smooth(-1) < 0) || (o == O_MIC && plat_mics(0, NULL, 0) < 2) || (o == O_PICTURE && plat_screen_mode(-1, NULL, 0) < 0))
+            if ((o == O_FULL && plat_full_screen(-1) < 0) || (o == O_SMOOTH && plat_smooth(-1) < 0) || (o == O_MIC && plat_mics(0, NULL, 0) < 2) || (o == O_PICTURE && plat_screen_mode(-1, NULL, 0) < 0) || (o == O_DRIVE && !songs_drive()))
                 continue;               // (a PC's window; one microphone's no choice; and a PS5's picture)
 #ifdef GHV_PS5
             if (o == O_KEYMAP || o == O_TOUCHFRETS || o == O_FULL || o == O_VSYNC || o == O_FPS_CAP || o == O_FRAMERATE)
@@ -9956,6 +9958,16 @@ static void option_text(int i, char * name, char * value, size_t n)
             snprintf(value, n, "%s (unknown)", cfg.hw_latency ? "On" : "Off");
         else
             snprintf(value, n, "%s (%s%d ms)", cfg.hw_latency ? "On" : "Off", est ? "~" : "", hw);
+        break;
+    }
+    case O_DRIVE: {
+        static long long room = -1;
+        static double asked = -1e9;
+        static bool of;
+        if (now_s - asked > 3 || of != cfg.songs_here)
+            asked = now_s, of = cfg.songs_here, room = plat_free_bytes();
+        strcpy(name, "New songs go on");
+        snprintf(value, n, cfg.songs_here ? "The console (%d GB free)" : "The external drive (%d GB free)", room < 0 ? 0 : (int)(room >> 30));
         break;
     }
     case O_SHRINKNEW:
@@ -10303,6 +10315,7 @@ static void change_option(int i, int d)
     case O_OFFSET: cfg.offset_ms = clampi(cfg.offset_ms + d * 5, -300, 300); break;
     case O_VOFFSET: cfg.video_ms = clampi(cfg.video_ms + d * 5, -300, 300); break;
     case O_SHRINKNEW: cfg.shrink_new = !cfg.shrink_new; break;
+    case O_DRIVE: cfg.songs_here = !cfg.songs_here; break;
     case O_HWLAT: cfg.hw_latency = !cfg.hw_latency; break;
     case O_HAPTICS:
         cfg.haptics = (cfg.haptics + d + 3) % 3;
@@ -10822,6 +10835,7 @@ static void options_screen(void)
         [O_PICTURE] = "How fine the picture is and how many a second your TV is sent. Takes effect the next time you start the game.",
         [O_SMOOTH] = "Smooths the staircase along slanted edges. More is cleaner and harder on the graphics card. Takes effect the next time you start the game.",
         [O_MIC] = "Which microphone you sing into, when there's more than one.",
+        [O_DRIVE] = "Where the songs you download are put. The ones on the other are played all the same; those on the drive need it plugged in as the game starts.",
         [O_RESCAN] = "Reads the songs folder from the top: for songs you've added, changed or taken away by hand.",
         [O_FPS_CAP] = "How many times a second the game draws. More is smoother; fewer keeps the device cool and quiet, and saves battery.",
         [O_PICK0] = "Who's on the drums: one of the band, your own rocker, or a different one every song.",

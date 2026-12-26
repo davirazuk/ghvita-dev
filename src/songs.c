@@ -722,17 +722,56 @@ static void twins_out(void)
     }
 }
 
+// Where songs are, without a / at the end. On a PS5 there may be two such places: the game's own folder, and the player's external drive when it's plugged in (tools/ps5/title.c finds it and says so in
+// GHV_DRIVE). New ones go on the drive unless Options say otherwise ("just make a way for it to download songs on the ssd"), and both are played from. drive: that one, NULL: there's none
+static const char * songs_at(bool drive)
+{
+    static char own[400], out[400];     // (worked out once: the downloads' threads ask too)
+    static volatile bool known;
+    if (!known) {
+        char a[400] = "", b[400];
+        snprintf(b, sizeof(b), "%ssongs", plat_data_dir());
+#ifdef GHV_PS5
+        if (getenv("GHV_DRIVE"))
+            snprintf(a, sizeof(a), "%s/songs", getenv("GHV_DRIVE"));
+#endif
+        memcpy(own, b, sizeof(own)), memcpy(out, a, sizeof(out));
+        known = true;
+    }
+    return !drive ? own : out[0] ? out : NULL;
+}
+
+bool songs_drive(void)
+{
+    return songs_at(true) != NULL;
+}
+
+const char * songs_dir(void)
+{
+    const char * d = cfg.songs_here ? NULL : songs_at(true);
+    return d ? d : songs_at(false);
+}
+
+const char * songs_dir_other(void)
+{
+    return songs_dir() == songs_at(false) ? songs_at(true) : songs_at(false);
+}
+
 int songs_scan(void (*progress)(int found, const char * converting))
 {
     scan_progress = progress;
     count = 0;
-    char dir[400];
-    snprintf(dir, sizeof(dir), "%ssongs", plat_data_dir());
+    songs_at(false);
     lib_load();
     lib_changed = false;
     int known = lib_n;
     lib_not_n = 0;
-    scan_dir(dir, 0);
+    scan_dir(songs_at(false), 0);
+    if (songs_at(true)) {
+        const int before = count;
+        scan_dir(songs_at(true), 0);
+        plat_log("songs: %d of them on the external drive, %s", count - before, songs_at(true));
+    }
 #ifdef GHV_PS5
     // (the game's own folder can't be written there, its data is somewhere else: the songs sent into the folder are played from where they are - tools/ps5/title.c)
     if (getenv("GHV_MORE_SONGS"))
@@ -905,9 +944,7 @@ static volatile bool walking;
 static int walk_worker(void * arg)
 {
     const int at = (int)(intptr_t)arg;
-    char dir[400];
-    snprintf(dir, sizeof(dir), "%ssongs", plat_data_dir());
-    const long long all = walk_bytes(dir);
+    const long long all = walk_bytes(songs_at(false)) + (songs_at(true) ? walk_bytes(songs_at(true)) : 0);
     songs_bytes = all, songs_bytes_at = at;
     walking = false;
     return 0;
@@ -1407,6 +1444,8 @@ void config_load(void)
             cfg.haptics = n < 0 ? 0 : n > 2 ? 2 : n;
         else if (strcmp(k, "shrink_new") == 0)
             cfg.shrink_new = n != 0;
+        else if (strcmp(k, "songs_here") == 0)
+            cfg.songs_here = n != 0;
         else if (strcmp(k, "hw_latency") == 0) {
             cfg.hw_latency = n != 0;
             hw_latency_said = true;
@@ -1565,7 +1604,7 @@ static void config_save_now(void)
             cfg.backdrop, cfg.hit_ratings, cfg.hw_length, cfg.sudden_death, cfg.hard_rock);
     fprintf(f, "engine = %d\nkeep_singing = %d\nvoice_mix = %d\nvoice_level = %d\n", cfg.engine, cfg.keep_singing, cfg.voice_style, cfg.voice_level);
     fprintf(f, "lang = %s\nmic = %s\nno_updates = %d\nsetup = %d\n", cfg.lang[0] ? cfg.lang : "auto", cfg.mic, cfg.no_updates, cfg.setup);
-    fprintf(f, "video_ms = %d\nhaptics = %d\nshrink_new = %d\nhw_latency = %d\n", cfg.video_ms, cfg.haptics, cfg.shrink_new,
+    fprintf(f, "songs_here = %d\nvideo_ms = %d\nhaptics = %d\nshrink_new = %d\nhw_latency = %d\n", cfg.songs_here, cfg.video_ms, cfg.haptics, cfg.shrink_new,
             cfg.hw_latency);
     for (int a = 0; a < KM_COUNT; a++)
         fprintf(f, "key_%d = %d\n", a, cfg.key_sc[a]);

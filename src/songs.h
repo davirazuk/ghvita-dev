@@ -43,6 +43,9 @@ enum { SORT_TITLE, SORT_ARTIST, SORT_ALBUM, SORT_YEAR, SORT_GENRE, SORT_CHARTER,
 
 // progress (or NULL) every 25 songs found, and before each new Clone Hero song (a folder or a .sng dropped in songs/)
 // is converted, with its name
+const char * songs_dir(void);           // where new songs go (no / at the end)
+const char * songs_dir_other(void);     // the other place there may be songs in; NULL: there's only the one
+bool songs_drive(void);                 // an external drive's there to put them on
 int songs_scan(void (*progress)(int found, const char * converting));
 // forget what the library file remembers: the next scan opens every folder
 void songs_forget(void);
@@ -91,6 +94,7 @@ typedef struct {
     int offset_ms;          // audio offset: notes are judged and drawn this much later
     int video_ms;           // video offset: the highway drawn this much ahead of the judging (a screen's own lag)
     int haptics;            // a phone's vibration on each fret pressed on the screen: 0 off, 1 light, 2 strong
+    bool songs_here;        // new songs into the game's own folder, though there's an external drive (a PS5's)
     bool shrink_new;        // every download's audio shrunk to Opus as it's added (slow on a Vita; WAV always is)
     bool hw_latency;        // the device's own reported audio latency added to the audio offset (Clone Hero's)
     int layout;             // 0 default, 1 alternate

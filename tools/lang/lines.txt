@@ -724,6 +724,10 @@ Smooth edges|Suavizar bordas|Suavizar bordes|Lisser les bords|Kanten glätten|Bo
 By your screen|Conforme a tela|Según la pantalla|Selon l'écran|Je nach Bildschirm|In base allo schermo
 Microphone|Microfone|Micrófono|Micro|Mikrofon|Microfono
 The computer's own choice|O que o computador escolher|El que elija el ordenador|Au choix de l'ordinateur|Vom Computer gewählt|Quello scelto dal computer
+New songs go on|Músicas novas vão para|Las canciones nuevas van a|Les nouveaux morceaux vont sur|Neue Songs kommen auf|I nuovi brani vanno su
+The external drive (%d GB free)|O HD externo (%d GB livres)|El disco externo (%d GB libres)|Le disque externe (%d Go libres)|Das externe Laufwerk (%d GB frei)|Il disco esterno (%d GB liberi)
+The console (%d GB free)|O console (%d GB livres)|La consola (%d GB libres)|La console (%d Go libres)|Die Konsole (%d GB frei)|La console (%d GB liberi)
+Where the songs you download are put. The ones on the other are played all the same; those on the drive need it plugged in as the game starts.|Onde ficam as músicas que você baixa. As que estão no outro tocam do mesmo jeito; as do HD externo precisam dele conectado quando o jogo abre.|Dónde se guardan las canciones que descargas. Las que están en el otro suenan igual; las del disco externo lo necesitan conectado al abrir el juego.|Où sont rangés les morceaux que tu télécharges. Ceux de l'autre se jouent aussi ; ceux du disque externe ont besoin qu'il soit branché au lancement du jeu.|Wohin deine heruntergeladenen Songs kommen. Die auf dem anderen spielen genauso; die auf dem Laufwerk brauchen es angeschlossen, wenn das Spiel startet.|Dove finiscono i brani che scarichi. Quelli sull'altro si suonano lo stesso; quelli sul disco esterno lo vogliono collegato quando il gioco si apre.
 Look for songs again|Procurar músicas de novo|Buscar canciones de nuevo|Relire les chansons|Songs neu suchen|Cerca di nuovo le canzoni
 Reset settings|Restaurar ajustes|Restablecer ajustes|Réinitialiser les réglages|Einstellungen zurücksetzen|Ripristina impostazioni
 again|de novo|otra vez|encore|nochmal|ancora

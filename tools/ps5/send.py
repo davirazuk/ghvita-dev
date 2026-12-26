@@ -8,6 +8,7 @@
   send.py HOST mine DIR                     a player's own from another computer's data folder (~/GHVita): scores, players, career, ghosts, replays, settings; only what isn't there yet. Not what's that
                                             computer's own: its sound's and picture's delay, its frame rate, its keyboard and controllers
   send.py HOST see OUT.ppm                  a picture of what's on its screen, while the game's running
+  send.py HOST drive [/mnt/ext0]            makes the game's own folder on an external drive: with it there, the songs downloaded in the game go on that drive (Options > Library)
   send.py HOST list                         tells it again what's in its data folders (songs and mine do that themselves)
 Port 2121 (GHV_FTP_PORT). What the game keeps there itself (data/) is never touched by `app`, and nothing's ever deleted."""
 import ftplib, hashlib, io, os, queue, sys, tempfile, threading, time
@@ -175,6 +176,20 @@ def main():
             ok = put_all(host, jobs, ROOT)
         tell(host)
         sys.exit(0 if ok else 1)
+    elif what == 'drive':
+        # (the top of a drive is the system's: a title can't make a folder there itself)
+        at = (a[0] if a else '/mnt/ext0').rstrip('/')
+        try:
+            f.cwd(at)
+        except ftplib.all_errors:
+            sys.exit('no drive at %s' % at)
+        for d in (at + '/StageDive', at + '/StageDive/songs'):
+            try:
+                f.mkd(d)
+            except ftplib.error_perm:
+                pass                    # (it's there)
+            f.sendcmd('SITE CHMOD 0777 ' + d)
+        print('%s/StageDive/songs: new songs go there from the game\'s next start on' % at)
     elif what == 'list':
         tell(host)
     elif what == 'see':
@@ -234,7 +249,11 @@ def main():
         if not any(r == 'eboot.bin' for _, r in last):
             sys.exit('%s isn\'t a title: there\'s no program in it' % a[0])
         print('%d of its files are there already; %d to send' % (len(there), len(jobs) + len(last)))
-        ok = put_all(host, jobs, ROOT) and all(put_all(host, [j], ROOT) for j in sorted(last, key=lambda j: LAST.index(j[1])))
+        ok = put_all(host, jobs, ROOT)
+        # (looked at again: the program itself goes in only if nobody opened the game while the rest went over)
+        if not closed(connect(host)):
+            sys.exit('the game was opened meanwhile: its program was left as it was. Close it and do this again')
+        ok = ok and all(put_all(host, [j], ROOT) for j in sorted(last, key=lambda j: LAST.index(j[1])))
         for p, r in last:               # (read back: the same to the byte)
             b = io.BytesIO()
             f = connect(host)

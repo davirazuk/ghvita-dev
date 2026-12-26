@@ -2,6 +2,11 @@
 
 Every change to the standalone game and to the port workspace is listed here, newest first.
 
+## 2026-12-26 (night) — The PS5 version downloads songs onto an external drive
+- **New songs go on the drive** when there's one with the game's folder on it (`tools/ps5/send.py HOST drive` makes it), and both places are played from: `songs_dir`, `songs_dir_other` (src/songs.c), `find_drive` (tools/ps5/title.c),
+  Options > Library > New songs go on. The free space shown is that drive's. No other device has a second place, and nothing's changed there.
+- A chart that's there already is brought up to date where it is, on whichever drive (`other_root`, src/songconv.c), and another chart of the same song gets a name neither place has: scores go by the folder's name.
+
 ## 2026-12-25 (night, 8) — Notes gone on a big screen; a pad in the search; what kept the PS5 version slow
 - **No notes, no cups, on any computer with a window of 900 lines or more, and the PS5** (v1286 to v1291, and since the morning): the sharp sheet of them (src/res.c, `res_crisp`) was made from a picture nobody had named, so an empty one was
   put in their place as soon as it was ready: after some seconds in the menus. Every test went straight into a song, before that. Named now, and the small ones stay where it can't be read. The log says which: "notes and cups: ...".

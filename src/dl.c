@@ -1941,10 +1941,10 @@ static void fetch_cover(const char * url, const char * folder)
 
 static void install_one(Install * in, const char * src, bool move)
 {
-    char songs[300], out[400], err[200];
-    snprintf(songs, sizeof(songs), "%ssongs", plat_data_dir());
+    char out[400], err[200];
+    const char * songs = songs_dir();
     mkdir(songs, 0777);
-    ConvOptions opt = {.source_id = in->job->hit.id, .move = move};
+    ConvOptions opt = {.source_id = in->job->hit.id, .move = move, .other_root = songs_dir_other()};
     if (songconv_install(src, songs, &opt, out, sizeof(out), err, sizeof(err))) {
         pthread_mutex_lock(&lock);
         if (installed_count < 32)

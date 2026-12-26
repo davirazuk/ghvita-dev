@@ -1869,10 +1869,26 @@ bool songconv_install(const char * src_path, const char * dest_root, const ConvO
         char both[300];
         snprintf(both, sizeof(both), "%s - %s", artist, name);
         songconv_safe_name(folder_name, sizeof(folder_name), both);
-        snprintf(folder, sizeof(folder), "%s/%s", dest_root, folder_name);
-        // another chart of the same song: a folder of its own
-        for (int k = 2; is_dir(folder) && !same_source(folder, opt->source_id) && k < 100; k++)
-            snprintf(folder, sizeof(folder), "%s/%s (%d)", dest_root, folder_name, k);
+        // this very chart again, in whichever place it's in: there it's brought up to date, or there would be two of it. Otherwise a folder of its own, by a name neither place has: another chart of the
+        // same song isn't this one, and a song's scores go by its folder's name
+        const char * const roots[2] = {dest_root, opt->other_root};
+        folder[0] = 0;
+        for (int r = 0; r < 2 && opt->source_id; r++)
+            for (int k = 1; roots[r] && !folder[0] && k <= 20; k++) {
+                snprintf(folder, sizeof(folder), k == 1 ? "%s/%s" : "%s/%s (%d)", roots[r], folder_name, k);
+                if (!is_dir(folder) || !same_source(folder, opt->source_id))
+                    folder[0] = 0;
+            }
+        for (int k = 1; !folder[0] && k < 100; k++) {
+            bool taken = false;
+            for (int r = 1; r >= 0; r--)
+                if (roots[r]) {
+                    snprintf(folder, sizeof(folder), k == 1 ? "%s/%s" : "%s/%s (%d)", roots[r], folder_name, k);
+                    taken |= is_dir(folder);
+                }
+            if (taken)
+                folder[0] = 0;
+        }
         if (!is_dir(folder))
             mkdir(folder, 0777);
         else if (same_source(folder, opt->source_id))
