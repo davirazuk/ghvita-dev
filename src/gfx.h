@@ -198,7 +198,7 @@ unsigned gfx_vbo_stream(size_t bytes);
 void * gfx_vbo_at(unsigned id);                          // its memory, where the GPU reads the CPU's own (the Vita); NULL elsewhere
 void gfx_vbo_update(unsigned id, const void * data, size_t bytes);
 void gfx_vbo_free(unsigned id);         // any thread: deleted at the next frame
-void gfx_mesh_vbo_at(const float mv[16], Tex * t, unsigned xyz_b, const float * xyz, unsigned uv_b, const float * uv,
+void gfx_mesh_vbo_at(const float mv[16], Tex * t, unsigned xyz_b, const float * xyz, unsigned uv_b, const float * uv, size_t uv_first,
                      int uv_stride, unsigned col_b, const uint32_t * col, size_t first, unsigned idx_b,
                      const uint16_t * idx, int n);
 void gfx_mesh_vbo(const float mv[16], Tex * t, unsigned xyz_b, const float * xyz, unsigned uv_b, const float * uv,

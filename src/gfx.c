@@ -4612,11 +4612,11 @@ void gfx_mesh_cull(int which)
 void gfx_mesh_vbo(const float mv[16], Tex * t, unsigned xyz_b, const float * xyz, unsigned uv_b, const float * uv,
                   int uv_stride, unsigned col_b, const uint32_t * col, unsigned idx_b, const uint16_t * idx, int n)
 {
-    gfx_mesh_vbo_at(mv, t, xyz_b, xyz, uv_b, uv, uv_stride, col_b, col, 0, idx_b, idx, n);
+    gfx_mesh_vbo_at(mv, t, xyz_b, xyz, uv_b, uv, 0, uv_stride, col_b, col, 0, idx_b, idx, n);
 }
 
-// the same, the places and colours starting at the first-th vertex of their buffers (the pointers are there already)
-void gfx_mesh_vbo_at(const float mv[16], Tex * t, unsigned xyz_b, const float * xyz, unsigned uv_b, const float * uv,
+// the same, the places and colours starting at the first-th vertex of their buffers, the texture's places at the uv_first-th of theirs (the pointers are there already)
+void gfx_mesh_vbo_at(const float mv[16], Tex * t, unsigned xyz_b, const float * xyz, unsigned uv_b, const float * uv, size_t uv_first,
                      int uv_stride, unsigned col_b, const uint32_t * col, size_t first, unsigned idx_b,
                      const uint16_t * idx, int n)
 {
@@ -4639,7 +4639,7 @@ void gfx_mesh_vbo_at(const float mv[16], Tex * t, unsigned xyz_b, const float * 
     vbo_bind(GL_ARRAY_BUFFER, xyz_b);
     glVertexPointer(3, GL_FLOAT, 12, xyz_b ? (const void *)(first * 12) : (const void *)xyz);
     vbo_bind(GL_ARRAY_BUFFER, uv_b);
-    glTexCoordPointer(2, GL_FLOAT, uv_stride, uv_b ? NULL : uv);
+    glTexCoordPointer(2, GL_FLOAT, uv_stride, uv_b ? (const void *)(uv_first * (size_t)uv_stride) : (const void *)uv);
     vbo_bind(GL_ARRAY_BUFFER, col_b);
     glColorPointer(4, GL_UNSIGNED_BYTE, 4, col_b ? (const void *)(first * 4) : (const void *)col);
     vbo_bind(GL_ARRAY_BUFFER, 0);

@@ -14,6 +14,7 @@
 // camera is all in the matrix the GPU is given at the draw, so a cut or a camera move is never a frame behind the
 // picture it's drawn over.
 #include <math.h>
+#include <pthread.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -68,6 +69,7 @@ typedef struct {
     uint8_t soft;               // SOFT_ALL (as before, and parts made elsewhere), SOFT_SOME (sidx), SOFT_NONE
     bool svb_tried;
     unsigned vb_sidx;
+    bool plain_pic;             // (its picture's opaque from edge to edge)
     bool skin_edge;             // (its triangles go only where covered to their corners)
     bool skin;                  // a World Tour body's bare skin (its picture "wt_?<rocker>_00"), under the clothes
     PartMat mat;                // what World Tour paints it with, put on as it's lit
@@ -191,7 +193,8 @@ struct Band3D {
     // close-up was aimed by one pose and showed another, now one behind and now two: at 240 pictures a second the instrument trembled in it)
     float kept[2][7][12], kept_ls[2][3];
     double kept_t[2];
-    bool kept_ok[2], taken;     // (taken: this picture's was, by band3d_take)
+    bool kept_ok[2];
+    unsigned taken;             // (the picture whose pose of theirs band3d_take has seen to: `picture`)
     float foot[2][3];           // each posing's feet: the middle of its lowest vertices, and how low (the shadow's place)
     float shadow[3];            // smoothed shadow centre (the raw foot point can pop between buffers/frames)
     double shadow_t;
@@ -639,6 +642,7 @@ static void soft_triangles(B3Part * p, const uint8_t * mask, int mw, int mh, int
     for (int y = 0; y < mh; y++)
         for (int x = 0; x < mw; x++)
             sat[(y + 1) * sw + x + 1] = mask[y * mw + x] + sat[y * sw + x + 1] + sat[(y + 1) * sw + x] - sat[y * sw + x];
+    p->plain_pic = !sat[(size_t)sw * (mh + 1) - 1];
     int n = 0;
     for (int t = 0; t < p->tc; t++) {
         const uint16_t * tri = p->idx + t * 3;
@@ -683,6 +687,29 @@ static void soft_triangles(B3Part * p, const uint8_t * mask, int mw, int mh, int
     p->sidx = out;
     p->stc = n;
     p->soft = SOFT_SOME;
+}
+
+// What's called soft in a picture that's opaque from edge to edge isn't: a triangle whose picture repeats over it was taken for soft "to be safe", and a shirt, a belt and the boots were each drawn two or
+// three times over, as what's solid of them, what's cut out and what's soft at its edges, for nothing to be seen: 25 of the 56 draws of a rocker in a close shot. (After cover_skin, which goes by what was
+// said before: its answers are kept on every device, and take a Vita a while)
+static void soft_settle(B3Mesh * mesh)
+{
+#ifndef __vita__
+    if (getenv("GHV_SOFTALL"))
+        return;                         // tests: as before
+#endif
+    for (int i = 0; i < mesh->nparts; i++) {
+        B3Part * p = &mesh->parts[i];
+        if (!p->plain_pic || p->soft == SOFT_NONE || !p->tex)
+            continue;
+        bool own = false;
+        for (int k = 0; k < p->vc && !own; k++)
+            own = p->v[k].w[3] != 255;
+        if (own)
+            continue;
+        free(p->sidx);
+        p->sidx = NULL, p->stc = 0, p->soft = SOFT_NONE;
+    }
 }
 
 // World Tour dresses a rocker over a whole bare body (Casey's for the women, Axel's for the men: the "_00" pictures)
@@ -1564,6 +1591,7 @@ static long read_parts(B3Mesh * mesh, int nparts, int nbones, const uint8_t * d,
             p->tc = p->stc = 0;
     }
     cover_skin(mesh);
+    soft_settle(mesh);
     return at;
 }
 
@@ -2834,7 +2862,7 @@ Band3D * band3d_load_look(const char * moves, const char part[ROCK_KINDS][16], c
             free_mesh(&m->lod[lod]);
             m->lod[lod] = out;
             // (the skin under somebody else's trousers came through them)
-            cover_skin(&m->lod[lod]);
+            cover_skin(&m->lod[lod]), soft_settle(&m->lod[lod]);
             if (lod == 0)
                 strings_join(&m->lod[0]);
         } else {
@@ -10959,6 +10987,55 @@ enum { JOBS = 10 };
 static Job jobs[JOBS];
 static bool worker_on;
 static int worker_stop, workers_live;   // __atomic: the game quitting (the workers ran on into SDL shut down and crashed)
+static pthread_mutex_t work_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t work_there = PTHREAD_COND_INITIALIZER;
+
+// the workers told there's one for them (they looked a thousand times a second each, whether there was or not, and a pose waited up to a thousandth for one that slept)
+static void work_call(void)
+{
+    pthread_mutex_lock(&work_lock);
+    pthread_cond_broadcast(&work_there);
+    pthread_mutex_unlock(&work_lock);
+}
+
+static bool work_waits(void)
+{
+    for (int i = 0; i < JOBS; i++)
+        if (__atomic_load_n(&jobs[i].state, __ATOMIC_ACQUIRE) == 1)
+            return true;
+    return false;
+}
+
+// a moment of waiting for a pose that's under way: a third of a millisecond's work on a PC. First on the spot, then asleep for as little as there is
+static void pose_breath(int i)
+{
+#if defined(__x86_64__) || defined(__i386__)
+    if (i < 2000) {
+        __builtin_ia32_pause();
+        return;
+    }
+#elif defined(__aarch64__)
+    if (i < 2000) {
+        __asm__ volatile("yield");
+        return;
+    }
+#endif
+    (void)i;
+    plat_sleep_us(100);
+}
+
+// nobody else at m's pose from here on: one that isn't begun is taken back, one that is is seen through. (Only the first was waited for at a cut, and what was under way called nobody's: a worker and the
+// main thread put two poses into one body at once, and whichever was done last was shown)
+static void pose_mine(Band3D * m)
+{
+    if (m->job < 0)
+        return;
+    int asked = 1;
+    __atomic_compare_exchange_n(&jobs[m->job].state, &asked, 0, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE);
+    for (int i = 0; __atomic_load_n(&jobs[m->job].state, __ATOMIC_ACQUIRE) == 3; i++)
+        pose_breath(i);
+    __atomic_store_n(&jobs[m->job].state, 0, __ATOMIC_RELEASE);
+}
 
 // two workers share the band (a member each at a time, claimed: 1 asked -> 3 being posed -> 2 done): one posing all
 // four fell behind on the Vita, and the band moved in jerks
@@ -10990,8 +11067,12 @@ static int worker(void * arg)
                 did = true;
             }
         }
-        if (!did)
-            plat_sleep_us(1000);
+        if (!did) {
+            pthread_mutex_lock(&work_lock);
+            while (!work_waits() && !__atomic_load_n(&worker_stop, __ATOMIC_ACQUIRE))
+                pthread_cond_wait(&work_there, &work_lock);
+            pthread_mutex_unlock(&work_lock);
+        }
     }
     __atomic_sub_fetch(&workers_live, 1, __ATOMIC_ACQ_REL);
     return 0;
@@ -11002,6 +11083,7 @@ void band3d_quit(void)
     if (!worker_on)
         return;
     __atomic_store_n(&worker_stop, 1, __ATOMIC_RELEASE);
+    work_call();
     for (int i = 0; i < 500 && __atomic_load_n(&workers_live, __ATOMIC_ACQUIRE) > 0; i++)
         plat_sleep_us(2000);            // (a pose takes a few ms; at most a second)
 }
@@ -11013,11 +11095,7 @@ void band3d_release(Band3D * m)
         return;
     // (asked for and not begun: taken back. Waited for, a worker that never came - no memory for its thread - was
     // waited for for ever)
-    int asked = 1;
-    __atomic_compare_exchange_n(&jobs[m->job].state, &asked, 0, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE);
-    while (__atomic_load_n(&jobs[m->job].state, __ATOMIC_ACQUIRE) == 3)
-        plat_sleep_us(200);
-    __atomic_store_n(&jobs[m->job].state, 0, __ATOMIC_RELEASE);
+    pose_mine(m);
     jobs[m->job].m = NULL;
     m->job = -1;
 }
@@ -11359,8 +11437,8 @@ static void pose_stream(Band3D * m, int nv)
         return;
     if (nv > m->st_cap) {       // (a model given more vertices since: from main memory, as before)
         if (m->job >= 0)
-            while (__atomic_load_n(&jobs[m->job].state, __ATOMIC_ACQUIRE) == 3)
-                plat_sleep_us(200);
+            for (int i = 0; __atomic_load_n(&jobs[m->job].state, __ATOMIC_ACQUIRE) == 3; i++)
+                pose_breath(i);
         pose_stream_free(m);
         m->st_cap = -1;
         return;
@@ -11648,11 +11726,11 @@ static void gpu_look(void)
                 gfx_mesh_opaque(true);
                 for (int g = 0; g < me->ngrp; g++)
                     if (me->grp[g].n)
-                        gfx_mesh_vbo_at(mv, me->grp[g].tex, 0, m->pose[m->front], me->vb_uv_all, me->uv_all, 8, 0, m->col[m->front], 0, me->grp[g].vb_idx, me->grp[g].idx, me->grp[g].n);
+                        gfx_mesh_vbo_at(mv, me->grp[g].tex, 0, m->pose[m->front], me->vb_uv_all, me->uv_all, 0, 8, 0, m->col[m->front], 0, me->grp[g].vb_idx, me->grp[g].idx, me->grp[g].n);
                 gfx_mesh_opaque(false);
                 for (int g = 0; g < me->ngrp; g++)
                     if (me->grp[g].nc)
-                        gfx_mesh_vbo_at(mv, me->grp[g].tex, 0, m->pose[m->front], me->vb_uv_all, me->uv_all, 8, 0, m->col[m->front], 0, me->grp[g].vb_cut, me->grp[g].cut, me->grp[g].nc);
+                        gfx_mesh_vbo_at(mv, me->grp[g].tex, 0, m->pose[m->front], me->vb_uv_all, me->uv_all, 0, 8, 0, m->col[m->front], 0, me->grp[g].vb_cut, me->grp[g].cut, me->grp[g].nc);
             }
             gfx_mesh_end();
             gfx_target_end(t);
@@ -11716,8 +11794,11 @@ bool band3d_extent(const Band3D * m, const Band3DDraw * d, float out[4])
     return true;
 }
 
+static unsigned picture = 1;    // which one is being drawn
+
 void band3d_between(void)
 {
+    picture++;
 #ifdef GPU_SKIN
     if (!gpu_ok && gpu_first)
         gpu_look();
@@ -11738,16 +11819,22 @@ static bool off_screen(const float mv[16], const float lo[3], const float hi[3])
 
 // what a worker has ready of theirs, to the front: before anything of a picture's aimed by where they are. The one it's of only just done is waited for (a millisecond at most): one pose is always
 // as old as the next then
+// theirs, asked for and not begun, made here and now
+static void pose_here(Band3D * m)
+{
+    int asked = 1;
+    if (!__atomic_compare_exchange_n(&jobs[m->job].state, &asked, 3, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE))
+        return;
+    jobs[m->job].to = 0;
+    pose_model(m, &jobs[m->job].d, m->front ^ 1, &scratch_main);
+    __atomic_store_n(&jobs[m->job].state, 2, __ATOMIC_RELEASE);
+}
+
 static bool pose_take(Band3D * m)
 {
     // (asked for and not begun in sixty thousandths of a second: the workers aren't getting the processor. Posed here then, or whoever it is stands still for as long as that lasts)
-    int asked = 1;
-    if (m->job >= 0 && m->posed && __atomic_load_n(&jobs[m->job].state, __ATOMIC_ACQUIRE) == 1 && plat_now_us() - jobs[m->job].asked > 60000 &&
-        __atomic_compare_exchange_n(&jobs[m->job].state, &asked, 3, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
-        jobs[m->job].to = 0;
-        pose_model(m, &jobs[m->job].d, m->front ^ 1, &scratch_main);
-        __atomic_store_n(&jobs[m->job].state, 2, __ATOMIC_RELEASE);
-    }
+    if (m->job >= 0 && m->posed && __atomic_load_n(&jobs[m->job].state, __ATOMIC_ACQUIRE) == 1 && plat_now_us() - jobs[m->job].asked > 60000)
+        pose_here(m);
     if (m->job < 0 || __atomic_load_n(&jobs[m->job].state, __ATOMIC_ACQUIRE) != 2)
         return false;
     m->front ^= 1, m->fz_n++;
@@ -11772,11 +11859,14 @@ void band3d_take(Band3D * m)
         return;
 #endif
 #ifndef __vita__                        // (there the picture's never ahead of the poser by enough to wait for)
-    for (int i = 0, st; i < 20 && ((st = __atomic_load_n(&jobs[m->job].state, __ATOMIC_ACQUIRE)) == 1 || st == 3); i++)
-        plat_sleep_us(30);
+    // (both workers at somebody else's: this one's made here, sooner than either would come to it. One that's under way is waited for)
+    pose_here(m);
+    const int64_t t0 = plat_now_us();
+    for (int i = 0; __atomic_load_n(&jobs[m->job].state, __ATOMIC_ACQUIRE) == 3 && (i & 63 || plat_now_us() - t0 < 2000); i++)
+        pose_breath(i);
 #endif
     pose_take(m);
-    m->taken = true;
+    m->taken = picture;
 #else
     (void)m;
 #endif
@@ -11830,10 +11920,11 @@ void band3d_draw(Band3D * m, const Band3DDraw * d)
     if (reuse_pose && now_t - m->asked_t > 0.05)
         reuse_pose = false;
     // the worker's last posing to the front, and this frame's asked for (drawn next frame: a frame late, unseen)
-    if (!reuse_pose && !m->taken)
+    // (this very picture's, that is: said of whoever was then left out of it, it stood till the venue's big screen next drew them, and that let a pose go by that was ready)
+    if (!reuse_pose && m->taken != picture)
         pose_take(m);
     if (!reuse_pose)
-        m->taken = false;
+        m->taken = 0;
     const bool anew = d->fresh && m->posed && !reuse_pose;
     m->skip += anew, m->anew |= anew;
 #ifndef __vita__
@@ -11870,11 +11961,7 @@ void band3d_draw(Band3D * m, const Band3DDraw * d)
 #if !defined(__EMSCRIPTEN__) && !defined(GHV_POSE_MAIN)
     if (anew && d->fresh == 1) {
         // (what the worker's on is of before the cut: left. This one here, now: a frame late, the new shot's first picture had them in the old one's pose)
-        if (m->job >= 0) {
-            while (__atomic_load_n(&jobs[m->job].state, __ATOMIC_ACQUIRE) == 1)
-                plat_sleep_us(40);
-            __atomic_store_n(&jobs[m->job].state, 0, __ATOMIC_RELEASE);
-        }
+        pose_mine(m);
         pose_model(m, d, m->front ^ 1, &scratch_main);
         m->front ^= 1, m->fz_n++;
         m->st_dirty = true, m->anew = false;
@@ -11925,6 +12012,7 @@ void band3d_draw(Band3D * m, const Band3DDraw * d)
         jobs[m->job].to = m->st_cap > 0 && !m->st_dirty && m->st_px[next] && m->lod[0].total_v <= m->st_cap && m->lod[1].total_v <= m->st_cap ? next + 1 : 0;
         jobs[m->job].asked = plat_now_us();
         __atomic_store_n(&jobs[m->job].state, 1, __ATOMIC_RELEASE);
+        work_call();
     }
 #endif
     reuse_pose = reuse_was;
@@ -12020,14 +12108,14 @@ void band3d_draw(Band3D * m, const Band3DDraw * d)
         for (int g = 0; g < mesh->ngrp; g++) {
             const B3Group * G = &mesh->grp[g];
             if (G->n)
-                gfx_mesh_vbo_at(mv, G->tex, sx, m->pose[m->front], mesh->vb_uv_all, mesh->uv_all, 8, sc, m->col[m->front], 0, G->vb_idx, G->idx, G->n);
+                gfx_mesh_vbo_at(mv, G->tex, sx, m->pose[m->front], mesh->vb_uv_all, mesh->uv_all, 0, 8, sc, m->col[m->front], 0, G->vb_idx, G->idx, G->n);
         }
         if (solid)
             gfx_mesh_opaque(false);
         for (int g = 0; g < mesh->ngrp; g++) {
             const B3Group * G = &mesh->grp[g];
             if (G->nc)
-                gfx_mesh_vbo_at(mv, G->tex, sx, m->pose[m->front], mesh->vb_uv_all, mesh->uv_all, 8, sc, m->col[m->front], 0, G->vb_cut, G->cut, G->nc);
+                gfx_mesh_vbo_at(mv, G->tex, sx, m->pose[m->front], mesh->vb_uv_all, mesh->uv_all, 0, 8, sc, m->col[m->front], 0, G->vb_cut, G->cut, G->nc);
         }
     }
     for (int pi = 0; !grouped && pi < mesh->nparts; pi++) {
@@ -12053,7 +12141,7 @@ void band3d_draw(Band3D * m, const Band3DDraw * d)
                     m->posed_lod[m->front], pi, p->vc, p->tc, lo[0], lo[1], lo[2], hi[0], hi[1], hi[2]);
         }
 #endif
-        gfx_mesh_vbo_at(mv, p->tex, sx, m->pose[m->front] + at * 3, p->vb_uv, p->uv, 8, sc, m->col[m->front] + at, at, p->vb_idx, p->idx, p->tc * 3);
+        gfx_mesh_vbo_at(mv, p->tex, sx, m->pose[m->front] + at * 3, p->vb_uv, p->uv, 0, 8, sc, m->col[m->front] + at, at, p->vb_idx, p->idx, p->tc * 3);
         at += (size_t)p->vc;
     }
     if (!d->far && (!no_soft || (d->tint >> 24) != 255)) {
@@ -12062,6 +12150,7 @@ void band3d_draw(Band3D * m, const Band3DDraw * d)
         // is hidden by it)
         // (a model fading as a whole is cut out everywhere: then all of it, as the first pass)
         bool whole = (d->tint >> 24) != 255;
+        const bool uv_all = mesh->vb_uv_all && nogroup <= 0;
         gfx_mesh_state(false, 0.06f);
         at = 0;
         for (int pi = 0; pi < mesh->nparts; pi++) {
@@ -12071,14 +12160,21 @@ void band3d_draw(Band3D * m, const Band3DDraw * d)
                 fprintf(stderr, "b3 %d: %s soft pass, lod %d part %d verts %d\n", gfx_draw_calls(), m->name,
                         m->posed_lod[m->front], pi, p->vc);
 #endif
+            // (all of it in buffers: with the texture's places or the corners' numbers out of main memory, a PC's driver took the pose's own buffers out of the graphics card's memory to read them itself - 7 ms
+            // each, five for everybody, in the middle of the song, at the cut that first showed them close - and a PS5's, a phone's and a Vita's copied them again at every draw)
+            if (!p->vb_tried && (whole || p->soft == SOFT_ALL)) {
+                p->vb_tried = true;
+                p->vb_uv = uv_all ? 0 : gfx_vbo(p->uv, (size_t)p->vc * 8, false);
+                p->vb_idx = gfx_vbo(p->idx, (size_t)p->tc * 6, true);
+            }
             if (whole || p->soft == SOFT_ALL)
-                gfx_mesh_vbo_at(mv, p->tex, sx, m->pose[m->front] + at * 3, p->vb_uv, p->uv, 8, sc, m->col[m->front] + at, at, p->vb_idx, p->idx, p->tc * 3);
+                gfx_mesh_vbo_at(mv, p->tex, sx, m->pose[m->front] + at * 3, uv_all ? mesh->vb_uv_all : p->vb_uv, p->uv, uv_all ? at : 0, 8, sc, m->col[m->front] + at, at, p->vb_idx, p->idx, p->tc * 3);
             else if (p->soft == SOFT_SOME) {
                 if (!p->svb_tried) {
                     p->svb_tried = true;
                     p->vb_sidx = gfx_vbo(p->sidx, (size_t)p->stc * 6, true);
                 }
-                gfx_mesh_vbo_at(mv, p->tex, sx, m->pose[m->front] + at * 3, p->vb_uv, p->uv, 8, sc, m->col[m->front] + at, at, p->vb_sidx, p->sidx, p->stc * 3);
+                gfx_mesh_vbo_at(mv, p->tex, sx, m->pose[m->front] + at * 3, uv_all ? mesh->vb_uv_all : p->vb_uv, p->uv, uv_all ? at : 0, 8, sc, m->col[m->front] + at, at, p->vb_sidx, p->sidx, p->stc * 3);
             }
             at += (size_t)p->vc;
         }

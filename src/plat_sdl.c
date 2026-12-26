@@ -3439,9 +3439,30 @@ void plat_mic_close(int port)
     }
 }
 
+// (as long as it says: everything under a millisecond was one, or two, and what was written as "thirty millionths, twenty times at most" was twenty milliseconds of a camera's cut)
 void plat_sleep_us(int us)
 {
+#if defined(__EMSCRIPTEN__)
     SDL_Delay(us / 1000 > 0 ? us / 1000 : 1);
+#elif defined(_WIN32)
+    // (its Sleep has whole milliseconds; a timer of the finer kind, Windows 10's since 2018, half a one)
+    static __thread HANDLE fine;
+    static __thread bool asked;
+    if (!asked) {
+        asked = true;
+        HANDLE (WINAPI * make)(void *, const WCHAR *, DWORD, DWORD) = (HANDLE (WINAPI *)(void *, const WCHAR *, DWORD, DWORD))(void *)GetProcAddress(GetModuleHandleA("kernel32.dll"), "CreateWaitableTimerExW");
+        fine = make ? make(NULL, NULL, 2, 0x1F0003) : NULL;     // CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS
+    }
+    LARGE_INTEGER in = {.QuadPart = -10ll * us};
+    if (us < 20000 && fine && SetWaitableTimer(fine, &in, 0, NULL, NULL, FALSE))
+        WaitForSingleObject(fine, 1000);
+    else
+        SDL_Delay(us / 1000 > 0 ? us / 1000 : 1);
+#else
+    struct timespec t = {us / 1000000, us % 1000000 * 1000L};
+    while (nanosleep(&t, &t) && errno == EINTR)
+        ;                                                       // (woken by a signal: the rest of it)
+#endif
 }
 
 void plat_perf_trouble(void)

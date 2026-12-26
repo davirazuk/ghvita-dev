@@ -2,6 +2,20 @@
 
 Every change to the standalone game and to the port workspace is listed here, newest first.
 
+## 2026-12-26 (morning) — The camera's cuts without a stutter; a look of the game's own; a smoke test that fits the machine it runs on
+- **Small stutters when the camera cut to somebody close, on a computer** (7 ms a frame and more, up to five frames in a row, once for each of the band): their soft edges (hair, lashes) were drawn with the places out of the graphics card's
+  buffers and the texture's out of main memory, so the driver took all five pose buffers of theirs back out of the card to read them itself, in the middle of the song. Everything's in buffers now (`gfx_mesh_vbo_at`'s `uv_first`). In 18 seconds of
+  Bodysnatchers at 240 a second: twelve frames over 3.5 ms before, none now. A PS5's, a phone's and a Vita's driver copied those same things again at every draw.
+- **Two poses in one body at a cut**: only a pose that was asked for was waited for, and one that a worker had under way was called nobody's; worker and main thread wrote the same buffer at once, and whichever was done last was shown (src/band3d.c, `pose_mine`).
+- **"Asleep for thirty millionths of a second" was a thousandth or two** on every device but the Vita (`plat_sleep_us` went by SDL's whole milliseconds), and the workers looked a thousand times a second whether there was a pose to make. They're woken for it now.
+- **A picture that's opaque from edge to edge has no soft edges** (`soft_settle`): shirts, belts and boots were drawn two or three times over for nothing to be seen. A rocker in a close shot: 56 draws before, about 40 now.
+- **The venue's big screen** is filmed sixty times a second at most on a computer (it was drawn anew in every frame, 240 times a second), and thirty on a PS5, as on phones: 15% of the processor's time in a venue that has one.
+- `freezes.txt` no longer calls somebody on a big screen nobody's looking at frozen (Bodysnatchers, 26 Dec, three times 0.27 s).
+- **A look of its own**: STAGE DIVE in neon (tools/mklogo.py, tools/mkart.py), and a title that's the game itself: a stage, the player's own guitarist, the crowd's hands, the sign.
+- **The release's smoke test was too slow for GitHub's machine**, which has no graphics chip: the last two builds came out nowhere. One song has the whole show now, the others only the highway, two at a time. On a PC it has a release's art under the
+  tree's own (`tools/dev/full_assets.sh`): the big screen's check failed here for want of it.
+- `tools/dev/slow.sh`: what the slow frames of a song were busy with, who called whom.
+
 ## 2026-12-26 (night, 3) — The PS5 version keeps to its own folder as it starts
 - 1299 took the console down as it was opened, twice (14.40); why isn't known yet. New since the version that ran: it wrote on the external drive at every start, once the folder was there. Only with `data/use_drive.txt` now, and never again after a
   start that didn't get anywhere. `starting.txt` is on the disk before anything's tried, and the driver's kept programs are each build's own (none after such a start).

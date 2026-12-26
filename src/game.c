@@ -2524,6 +2524,7 @@ static void cut_watch(void)
 #endif
 }
 
+static bool jumbo_seen;                 // (the venue's big screen is in the main picture)
 static bool jumbo_on;                   // the big screen's own picture's being drawn (draw_jumbotron)
 static int cine_busiest(void);
 static void band_first(double beat, bool solo);
@@ -9734,7 +9735,8 @@ static void freeze_watch(int r, const Band3D * m)
     static struct { const Band3D * m; float p[5][3]; double at, since; unsigned poses, poses0; bool still; uint8_t jobs; } views[2][4], * w = views[0];
     float x, y, ppm;
     w = views[jumbo_on];
-    if (G.paused || G.view_mode || !fx_cam_ok || !band3d_screen(&fx_cam, G.live_chest[r], &x, &y, &ppm) || ppm < 22 || x < 20 || x > SCREEN_W - 20 || y < 0 || y > SCREEN_H) {
+    // (nor the big screen's while it's in nobody's sight: it's drawn four times a second then, and the recorder wrote that down as somebody standing still. Bodysnatchers, 2026-12-26)
+    if ((jumbo_on && !jumbo_seen) || G.paused || G.view_mode || !fx_cam_ok || !band3d_screen(&fx_cam, G.live_chest[r], &x, &y, &ppm) || ppm < 22 || x < 20 || x > SCREEN_W - 20 || y < 0 || y > SCREEN_H) {
         w[r].m = NULL;
         return;
     }
@@ -20562,7 +20564,7 @@ static void draw_jumbotron(void)
         seen = venue3d_feed_seen(G.venue3d, &cam);
     }
     const bool back = seen && !was_seen;
-    was_seen = seen;
+    was_seen = jumbo_seen = seen;
     every++;
 #ifdef __vita__
     // the screen holds each live picture for a few frames: the venue's screen is far away and the band's pose is
@@ -20571,7 +20573,13 @@ static void draw_jumbotron(void)
 #elif defined(GHV_ES) || defined(__EMSCRIPTEN__)
     const unsigned hold = seen ? G.fstep < 1.5f ? 2 : 1 : 14;           // (thirty a second, as a venue's cameras film)
 #else
-    const unsigned hold = seen ? 1 : 24;
+    // (it's what a camera in the room films: sixty a second where the game runs faster than that - it was drawn 240 times a second, a quarter of every frame - and thirty on a PS5, as on a phone: its driver
+    // wants 33 millionths of a second for a draw, and this is 3.7 ms of a frame's 16.7)
+#ifdef GHV_PS5
+    const unsigned hold = seen ? G.fstep < 1.5f ? 2 : 1 : 24;
+#else
+    const unsigned hold = seen ? G.fstep < 0.55f && G.fstep > 0 ? (unsigned)(1 / G.fstep + 0.25f) : 1 : 24;
+#endif
     if (getenv("GHV_JUMBOALL"))
         every = 0;                      // tests: every frame, seen or not, as before
 #endif

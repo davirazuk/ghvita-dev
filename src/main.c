@@ -12758,11 +12758,12 @@ static void news_screen(void)
         go(S_TITLE);
 #endif
     static const char * const lines[] = {
+        "The game has a look of its own: Stage Dive in neon, from its icon to its title, where your own guitarist plays on one of the stages. (A Vita has the stage alone, and its icon when the VPK is installed again.)",
+        "The small stutters are gone when the camera cuts to somebody close: a computer's graphics card kept handing the band back in the middle of a song. The band takes less work on every device.",
         "On a computer, a phone can be a controller: Use a phone, on Get Ready, shows a code to scan. Nothing to install, and up to three phones play.",
         "On a controller, X (A) is the drums' kick: no button of its played it.",
         "On a computer with a big screen the notes and the cups are there again: in the last builds they could vanish after a while in the menus.",
         "A controller types in the search, and wherever else words are asked for: its buttons did nothing there.",
-        "A new icon, and pictures to match as the game starts: a guitarist in mid-leap over the crowd. (A Vita takes them when the VPK is installed again.)",
         "The women's fretting hands hold the neck, whatever they play. Their arms were too short for where the hand was sent, and on a bass it hung in the air beside the strings a third of the time.",
         "A Vita's first song with a rocker or a venue it hasn't had before loads faster: their pictures are made ready by all of its processor at once.",
         "On a Vita the graphics chip poses the band now, not the processor: steadier frames, and no more hiccups when the camera cuts.",
@@ -15308,8 +15309,11 @@ int main(void)
             calls_worst = dc > calls_worst ? dc : calls_worst;
             clock_gettime(CLOCK_MONOTONIC, &prof_ts);
             double us = prof_ts.tv_sec * 1e6 + prof_ts.tv_nsec / 1e3 - prof_t0;
-            if (us > 12000)
-                plat_log("profile: slow frame %.1f ms at %.2f s", us / 1000, game_time());
+            static double slow;
+            if (slow <= 0)
+                slow = atof(getenv("GHV_PROFILE")) > 1 ? atof(getenv("GHV_PROFILE")) * 1000 : 12000;     // (GHV_PROFILE=4: every frame that took 4 ms or more)
+            if (us > slow)
+                plat_log("profile: slow frame %.1f ms at %.2f s (%.4f)", us / 1000, game_time(), prof_ts.tv_sec + prof_ts.tv_nsec / 1e9);     // (tools/dev/slow.sh reads this)
             sum += us;
             worst = us > worst ? us : worst;
             if (++n == 600) {
