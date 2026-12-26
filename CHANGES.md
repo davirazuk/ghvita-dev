@@ -13,6 +13,8 @@ Every change to the standalone game and to the port workspace is listed here, ne
 ## 2026-12-25 (night, 5) — The PS5 version: songs and scores wherever its folder is
 - Where a console lets a title read its own folder and not write it, the game's data is in the title's own storage (`/download0`). It plays the songs sent to `data/songs` from there all the same (`GHV_MORE_SONGS`, src/songs.c), and
   brings the player's scores, settings, career and ghosts over on its first start (`bring_mine`, tools/ps5/title.c). Neither was looked for before.
+- The title's package, made for the first time: its version is written as the console's own are (`01.001.289`; it was `1.001.289`), and `setup.sh packer` goes on when the start-up code has the patch it needs in it already. Its program's
+  header and runtime are the same as those of titles that run there.
 - `tools/ps5/send.py`: `mine`, a player's own from another computer; a song that was cut off is finished the next time. A connection that dropped used to end its worker without a word, and "sent" was said of what wasn't.
 
 ## 2026-12-25 (night, 4) — The women's fret hands hold the neck

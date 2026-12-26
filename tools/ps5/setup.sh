@@ -13,7 +13,8 @@ get() { # NAME URL SHA256
 }
 if [ "${1:-}" = packer ]; then
     mkdir -p host packer; rm -rf packer/*; cp -r template/tooling template/runtime packer/
-    (cd packer && patch -p1 -s < "$K/gl-src/native-app/boilerplate-relro.patch")
+    # (the start-up code has this patch in it already since 1b8dc01)
+    grep -q relro_origin packer/tooling/native/sce_module_writer.cpp || (cd packer && patch -p1 -s < "$K/gl-src/native-app/boilerplate-relro.patch")
     # (a title's own small heap: ours is app_heap.c's)
     sed -i 's/write_u64(result.data, result.heap_size, std::numeric_limits<std::uint64_t>::max());/write_u64(result.data, result.heap_size, 0x10000000ULL);/' packer/tooling/native/sce_module_writer.cpp
     grep -q 'heap_size, 0x10000000ULL' packer/tooling/native/sce_module_writer.cpp

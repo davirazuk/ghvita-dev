@@ -132,7 +132,7 @@ def title(elf, assets, to, build):
     subprocess.run([tool, 'self', '--sign', '--in', raw, '--out', os.path.join(app, 'eboot.bin'), '--magic', '0x1D3D154F'], check=True)
     shutil.copy(shim, os.path.join(app, 'sce_module/libc.prx'))
     param = json.load(open(os.path.join(HERE, 'sce_sys/param.json')))
-    param['contentVersion'] = '%d.%03d.%03d' % (1 + build // 1000000, build // 1000 % 1000, build % 1000)
+    param['contentVersion'] = '%02d.%03d.%03d' % (1 + build // 1000000, build // 1000 % 1000, build % 1000)
     with open(os.path.join(app, 'sce_sys/param.json'), 'w') as f:
         json.dump(param, f, indent=2)
     shutil.copy(os.path.join(ROOT, 'vita/icons/icon_512.png'), os.path.join(app, 'sce_sys/icon0.png'))
