@@ -201,6 +201,10 @@ void gfx_vbo_free(unsigned id);         // any thread: deleted at the next frame
 void gfx_mesh_vbo_at(const float mv[16], Tex * t, unsigned xyz_b, const float * xyz, unsigned uv_b, const float * uv, size_t uv_first,
                      int uv_stride, unsigned col_b, const uint32_t * col, size_t first, unsigned idx_b,
                      const uint16_t * idx, int n);
+#ifdef GHV_CORE
+int gfx_many(void);             // how many pictures one draw may have on this card (0: one)
+bool gfx_mesh_many(const float mv[16], Tex * const * tex, int from, int ntex, unsigned xyz_b, unsigned uv_b, unsigned col_b, unsigned which_b, unsigned idx_b, size_t at, int n);
+#endif
 void gfx_mesh_vbo(const float mv[16], Tex * t, unsigned xyz_b, const float * xyz, unsigned uv_b, const float * uv,
                   int uv_stride, unsigned col_b, const uint32_t * col, unsigned idx_b, const uint16_t * idx, int n);
 

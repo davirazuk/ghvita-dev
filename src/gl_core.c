@@ -12,7 +12,7 @@
 #include <time.h>
 #include "plat.h"
 
-enum { POS, UV, COL, ATTRS };
+enum { POS, UV, COL, ATTRS, WHICH = ATTRS };
 enum { QUADS = 16384 };                 // (as many as 16 bit corner numbers reach)
 enum { RINGS = 3 };                     // a frame's own corners: this frame's, and the two before it that the card may be drawing from
 enum { COPIES = 4 };                    // a buffer written again as the game goes (a pose): as many places, one after the other
@@ -56,6 +56,18 @@ static struct {
     GLsync end[RINGS];
 } W;
 
+// many pictures in one draw (gc_many)
+enum { MANY = 32 };
+static struct {
+    int n;                              // how many the card takes at once (0: it doesn't)
+    GLuint prog[2];                     // (1: the alpha test)
+    GLint u_m[2], u_k[2], u_from[2], u_r;
+    float set_m[2][16], set_k[2][4], set_r;
+    int set_from[2];
+    bool has[2];
+    GLuint at[MANY];                    // the picture each unit has (the first two are W.bound's)
+} M;
+
 static const GLenum switches[6] = {GL_BLEND, GL_DEPTH_TEST, GL_CULL_FACE, GL_SCISSOR_TEST, GL_POLYGON_OFFSET_FILL, GL_SAMPLE_ALPHA_TO_COVERAGE};
 
 // the screen: what's drawn into (anti-aliased, or the picture itself), and the picture it comes to
@@ -67,7 +79,7 @@ static GLuint fb_draw, fb_read;         // the ones in use (the driver's names)
 static uint32_t kept_size[NAMES];       // a buffer written again: how big one of its copies is (0: it isn't one)
 static uint8_t kept_at[NAMES];          // and which of them's in use
 
-typedef struct { uint32_t key[8]; GLuint vao; } Vao;
+typedef struct { uint32_t key[9]; GLuint vao; } Vao;    // (the ninth: which picture each corner has, for many at once)
 enum { VAOS = 16384 };
 static Vao vao[VAOS];
 static int vao_n;
@@ -114,16 +126,16 @@ static void loose_point(int i, GLuint b, uint32_t at, int stride)
     loose[i].b = b, loose[i].at = at, loose[i].stride = stride;
 }
 
-static uint32_t mix(const uint32_t k[8])
+static uint32_t mix(const uint32_t k[9])
 {
     uint32_t h = 2166136261u;
-    for (int i = 0; i < 8; i++)
+    for (int i = 0; i < 9; i++)
         h = (h ^ k[i]) * 16777619u, h ^= h >> 15;
     return h;
 }
 
 // the object for these places, made the first time; 0: no room for more (set by hand then)
-static GLuint vao_for(const uint32_t k[8])
+static GLuint vao_for(const uint32_t k[9])
 {
     uint32_t h = mix(k) & (VAOS - 1);
     for (int tries = 0; tries < 64; tries++, h = (h + 1) & (VAOS - 1)) {
@@ -149,6 +161,11 @@ static GLuint vao_for(const uint32_t k[8])
                 bind_array(b[i]);
                 point(i, at[i], stride[i]);
             }
+        if (k[8]) {
+            glEnableVertexAttribArray(WHICH);
+            bind_array(k[8]);
+            glVertexAttribIPointer(WHICH, 1, GL_UNSIGNED_BYTE, 1, NULL);
+        }
         glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, k[7]);
         return v;
     }
@@ -169,7 +186,7 @@ static void vao_forget(const GLuint * b, int n)
         if (!vao[i].vao)
             continue;
         const uint32_t * k = vao[i].key;
-        if (GONE(k[0]) || GONE(k[2]) || GONE(k[5]) || GONE(k[7])) {
+        if (GONE(k[0]) || GONE(k[2]) || GONE(k[5]) || GONE(k[7]) || GONE(k[8])) {
             if (vao_now == vao[i].vao)
                 use_vao(vao_loose);
             glDeleteVertexArrays(1, &vao[i].vao);
@@ -341,7 +358,7 @@ void gcDrawElements(GLenum mode, GLsizei n, GLenum type, const void * idx)
         return;
     ready();
     if (W.a[POS].b && W.a[UV].b && (W.a[COL].b || !W.a[COL].on) && W.index && W.a[POS].stride == 12 && (!W.a[COL].on || W.a[COL].stride == 4)) {
-        const uint32_t k[8] = {W.a[POS].b, place(&W.a[POS]), W.a[UV].b, place(&W.a[UV]), (uint32_t)W.a[UV].stride, W.a[COL].on ? W.a[COL].b : 0, W.a[COL].on ? place(&W.a[COL]) : 0, W.index};
+        const uint32_t k[9] = {W.a[POS].b, place(&W.a[POS]), W.a[UV].b, place(&W.a[UV]), (uint32_t)W.a[UV].stride, W.a[COL].on ? W.a[COL].b : 0, W.a[COL].on ? place(&W.a[COL]) : 0, W.index};
         const GLuint v = vao_for(k);
         if (v) {
             use_vao(v);
@@ -411,6 +428,54 @@ void gcDrawElements(GLenum mode, GLsizei n, GLenum type, const void * idx)
 }
 
 // ------------------------------------------------------------------------------------ the state
+
+// Many pictures in one draw: a PS5's driver wants 33 millionths of a second for each, whatever's in it, and a rocker's clothes are twenty pictures. `tex` are bound all at once, and each corner says which is
+// its own (`which`, a byte a corner in a buffer; `from`: the first of these in its count). Everything else is as for a plain draw, its corners and their numbers all in buffers. False: not here, do it one by one
+static GLuint blank;
+
+static void unit_bind(int u, GLuint t)
+{
+    GLuint * has = u < 2 ? &W.bound[u] : &M.at[u];
+    if (*has == t)
+        return;
+    glActiveTexture(GL_TEXTURE0 + (GLenum)u);
+    glBindTexture(GL_TEXTURE_2D, t);
+    *has = t;
+}
+
+int gc_many_most(void)
+{
+    return M.n;
+}
+
+bool gc_many(GLuint which, const GLuint * tex, int from, int ntex, GLsizei n, uintptr_t idx)
+{
+    if (!M.n || W.user || W.shape || ntex > M.n || !which || !W.index || !W.a[POS].b || !W.a[UV].b || !W.a[COL].on || !W.a[COL].b || W.a[POS].stride != 12 || W.a[COL].stride != 4)
+        return false;
+    const uint32_t k[9] = {W.a[POS].b, place(&W.a[POS]), W.a[UV].b, place(&W.a[UV]), (uint32_t)W.a[UV].stride, W.a[COL].b, place(&W.a[COL]), W.index, which};
+    const GLuint v = vao_for(k);
+    if (!v)
+        return false;
+    const int p = W.test;
+    if (W.now != 16 + p)
+        glUseProgram(M.prog[p]), W.now = 16 + p;
+    const float * m = gc_mvp();
+    if (!M.has[p] || memcmp(M.set_m[p], m, sizeof(W.mvp)))
+        glUniformMatrix4fv(M.u_m[p], 1, GL_FALSE, m), memcpy(M.set_m[p], m, sizeof(W.mvp));
+    if (!M.has[p] || memcmp(M.set_k[p], W.tex, sizeof(W.tex)))
+        glUniform4f(M.u_k[p], W.tex[0], W.tex[1], W.tex[2], W.tex[3]), memcpy(M.set_k[p], W.tex, sizeof(W.tex));
+    if (!M.has[p] || M.set_from[p] != from)
+        glUniform1i(M.u_from[p], from), M.set_from[p] = from;
+    if (p && (!M.has[p] || M.set_r != W.ref))
+        glUniform1f(M.u_r, W.ref), M.set_r = W.ref;
+    M.has[p] = true;
+    for (int i = 0; i < ntex; i++)
+        unit_bind(i, tex[i] ? tex[i] : blank);
+    glActiveTexture(GL_TEXTURE0 + (GLenum)W.unit);
+    use_vao(v);
+    METER(M_DRAW, glDrawElements(GL_TRIANGLES, n, GL_UNSIGNED_SHORT, (const void *)idx));
+    return true;
+}
 
 static void able(GLenum what, bool on)
 {
@@ -597,6 +662,9 @@ void gcDeleteTextures(GLsizei n, const GLuint * t)
         for (int u = 0; u < 2; u++)
             if (t[i] == W.bound[u])
                 W.bound[u] = 0;
+        for (int u = 2; u < MANY; u++)
+            if (t[i] && t[i] == M.at[u])
+                M.at[u] = 0;
         for (int k = 0; k < COPIED; k++)
             if (t[i] && into[k].tex == t[i])
                 glDeleteFramebuffers(1, &into[k].fb), into[k].fb = into[k].tex = 0;
@@ -977,6 +1045,131 @@ static GLuint program(GLuint v, GLuint f)
     return p;
 }
 
+// What the driver says it does isn't what it does till it's been seen to: as many little squares as there are pictures, each its own colour, in one draw, and read back. The PS5's driver is young
+static bool many_seen(void)
+{
+    enum { S = 4 };
+    GLuint tex[MANY], fb, to, vb[3], ib;
+    static uint8_t which[MANY * 4];
+    static float xyz[MANY * 12], uv[MANY * 8];
+    static uint32_t col[MANY * 4];
+    static uint16_t idx[MANY * 6];
+    uint8_t got[MANY * S * S * 4];
+    const int n = M.n;
+    glGenTextures(n, tex);
+    glActiveTexture(GL_TEXTURE0);
+    W.unit = 0;
+    for (int i = 0; i < n; i++) {
+        const uint8_t px[4] = {(uint8_t)(20 + i * 7), (uint8_t)(250 - i * 6), (uint8_t)(i % 5 * 50), 255};
+        gcBindTexture(GL_TEXTURE_2D, tex[i]);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, px);
+        const float x0 = -1 + 2.0f * i / n, x1 = -1 + 2.0f * (i + 1) / n;
+        const float p[12] = {x0, -1, 0, x1, -1, 0, x1, 1, 0, x0, 1, 0};
+        memcpy(xyz + i * 12, p, sizeof(p));
+        for (int k = 0; k < 4; k++)
+            which[i * 4 + k] = (uint8_t)(i + 3), col[i * 4 + k] = 0xffffffffu, uv[(i * 4 + k) * 2] = uv[(i * 4 + k) * 2 + 1] = 0.5f;
+        const uint16_t six[6] = {0, 1, 2, 2, 3, 0};
+        for (int k = 0; k < 6; k++)
+            idx[i * 6 + k] = (uint16_t)(i * 4 + six[k]);
+    }
+    glGenTextures(1, &to);
+    gcBindTexture(GL_TEXTURE_2D, to);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, n * S, S, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+    glGenFramebuffers(1, &fb);
+    glBindFramebuffer(GL_FRAMEBUFFER, fb);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, to, 0);
+    glViewport(0, 0, n * S, S);
+    glClearColor(0, 0, 0, 0);
+    glClear(GL_COLOR_BUFFER_BIT);
+    GLuint wb;
+    glGenBuffers(3, vb), glGenBuffers(1, &ib), glGenBuffers(1, &wb);
+    bind_array(vb[0]), glBufferData(GL_ARRAY_BUFFER, n * 48, xyz, GL_STATIC_DRAW);
+    bind_array(vb[1]), glBufferData(GL_ARRAY_BUFFER, n * 32, uv, GL_STATIC_DRAW);
+    bind_array(vb[2]), glBufferData(GL_ARRAY_BUFFER, n * 16, col, GL_STATIC_DRAW);
+    bind_array(wb), glBufferData(GL_ARRAY_BUFFER, n * 4, which, GL_STATIC_DRAW);
+    use_vao(vao_loose), bind_index(ib), glBufferData(GL_ELEMENT_ARRAY_BUFFER, n * 12, idx, GL_STATIC_DRAW);
+    const Attr kept[ATTRS] = {W.a[0], W.a[1], W.a[2]};
+    const GLuint index = W.index;
+    W.a[POS] = (Attr){vb[0], NULL, 12, true}, W.a[UV] = (Attr){vb[1], NULL, 8, true}, W.a[COL] = (Attr){vb[2], NULL, 4, true}, W.index = ib;
+    bool right = gc_many(wb, tex, 3, n, n * 6, 0);
+    memcpy(W.a, kept, sizeof(kept)), W.index = index;
+    memset(got, 0, sizeof(got));
+    glPixelStorei(GL_PACK_ALIGNMENT, 1);
+    glReadPixels(0, 0, n * S, S, GL_RGBA, GL_UNSIGNED_BYTE, got);
+    int wrong = -1;
+    for (int y = 0; y < S && right; y++)
+        for (int x = 0; x < n * S && right; x++) {
+            const int i = x / S;
+            const uint8_t * g = got + (y * n * S + x) * 4;
+            right = abs(g[0] - (20 + i * 7)) < 3 && abs(g[1] - (250 - i * 6)) < 3 && abs(g[2] - i % 5 * 50) < 3;
+            wrong = right ? -1 : i;
+        }
+    if (wrong >= 0)
+        plat_log("gl core: many pictures at once: the %dth isn't itself (%d %d %d)", wrong + 1, got[wrong * S * 4], got[wrong * S * 4 + 1], got[wrong * S * 4 + 2]);
+    const GLuint bufs[5] = {vb[0], vb[1], vb[2], ib, wb};
+    gcDeleteBuffers(5, bufs);
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    glDeleteFramebuffers(1, &fb);
+    gcDeleteTextures(1, &to);
+    gcDeleteTextures(n, tex);
+    return right && glGetError() == GL_NO_ERROR;
+}
+
+static void many_init(void)
+{
+    GLint most = 0;
+    glGetIntegerv(GL_MAX_TEXTURE_IMAGE_UNITS, &most);
+    const int n = most < MANY ? most : MANY;
+    if (getenv("GHV_NOMANY") || n < 8) {        // (GHV_NOMANY=1: one picture a draw, to compare)
+        plat_log("gl core: a picture a draw (the card has %d at once)", (int)most);
+        return;
+    }
+    static const char * const vs =
+        "layout(location=0) in vec3 p; layout(location=1) in vec2 t; layout(location=2) in vec4 c; layout(location=3) in uint w; uniform mat4 m; uniform vec4 k; uniform int from; out vec2 u; out vec4 v; flat out int i;\n"
+        "void main() { gl_Position = m * vec4(p, 1.0); u = t * k.xy + k.zw; v = c; i = int(w) - from; }\n";
+    // (how fast the picture goes by is worked out before it's asked which: in there it's nobody's to say)
+    static char fs[4000];
+    int at = snprintf(fs, sizeof(fs), "uniform sampler2D s[%d]; uniform float r; in vec2 u; in vec4 v; flat in int i; out vec4 o;\nvoid main() {\n  vec2 x = dFdx(u), y = dFdy(u); vec4 a = vec4(1.0);\n  switch (i) {\n", n);
+    for (int i = 0; i < n; i++)
+        at += snprintf(fs + at, sizeof(fs) - (size_t)at, "  case %d: a = textureGrad(s[%d], u, x, y); break;\n", i, i);
+    snprintf(fs + at, sizeof(fs) - (size_t)at, "  }\n  a *= v;\n#ifdef TEST\n  if (a.a <= r) discard;\n#endif\n  o = a;\n}\n");
+    const GLuint v = shader(GL_VERTEX_SHADER, "", vs);
+    bool ok = true;
+    for (int i = 0; i < 2 && ok; i++) {
+        const GLuint f = shader(GL_FRAGMENT_SHADER, i ? "#define TEST\n" : "", fs), p = M.prog[i] = program(v, f);
+        glDeleteShader(f);
+        ok = p != 0;
+        if (!ok)
+            break;
+        GLint units[MANY];
+        for (int u = 0; u < n; u++)
+            units[u] = u;
+        glUniform1iv(glGetUniformLocation(p, "s"), n, units);
+        M.u_m[i] = glGetUniformLocation(p, "m"), M.u_k[i] = glGetUniformLocation(p, "k"), M.u_from[i] = glGetUniformLocation(p, "from");
+        if (i)
+            M.u_r = glGetUniformLocation(p, "r");
+    }
+    glDeleteShader(v);
+    W.now = -1;
+    if (ok) {
+        static const uint8_t white[4] = {255, 255, 255, 255};
+        glGenTextures(1, &blank);
+        glActiveTexture(GL_TEXTURE0), W.unit = 0;
+        gcBindTexture(GL_TEXTURE_2D, blank);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, white);
+        M.n = n;
+        ok = many_seen();
+        W.now = -1;
+    }
+    if (!ok)
+        M.n = 0;
+    plat_log("gl core: %s", ok ? "many pictures in one draw" : "a picture a draw");
+}
+
 bool gc_init(int w, int h, int samples)
 {
     static const char * const vs =
@@ -990,7 +1183,7 @@ bool gc_init(int w, int h, int samples)
         "layout(location=0) in vec3 p; layout(location=1) in vec2 t; uniform float part; out vec2 u;\nvoid main() { gl_Position = vec4(p, 1.0); u = t * part; }\n";
     static const char * const show_f = "uniform sampler2D s; in vec2 u; out vec4 o;\nvoid main() { o = vec4(texture(s, u).rgb, 1.0); }\n";
     static const char * const heads[4] = {"", "#define TEST\n", "#define SHAPE\n", "#define TEST\n#define SHAPE\n"};
-    memset(&W, 0, sizeof(W));
+    memset(&W, 0, sizeof(W)), memset(&M, 0, sizeof(M));
     const GLuint v = shader(GL_VERTEX_SHADER, "", vs);
     for (int i = 0; i < 4; i++) {
         const GLuint f = shader(GL_FRAGMENT_SHADER, heads[i], fs), p = W.prog[i] = program(v, f);
@@ -1045,6 +1238,7 @@ bool gc_init(int w, int h, int samples)
     bind_index(W.quad_idx);
     glBufferData(GL_ELEMENT_ARRAY_BUFFER, QUADS * 12, q, GL_STATIC_DRAW);
     free(q);
+    many_init();
     GLint most = 0;
     glGetIntegerv(GL_MAX_SAMPLES, &most);
     samples = samples > most ? most : samples < 2 ? 0 : samples;

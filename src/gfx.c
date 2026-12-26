@@ -4657,6 +4657,39 @@ void gfx_mesh_vbo_at(const float mv[16], Tex * t, unsigned xyz_b, const float * 
     glLoadIdentity();
 }
 
+#ifdef GHV_CORE
+int gfx_many(void)
+{
+    return gc_many_most();
+}
+
+// a stretch of a mesh with up to gfx_many() pictures in it, in one draw (gc_many): all of it in buffers, the at-th number of its list on. False: not here
+bool gfx_mesh_many(const float mv[16], Tex * const * tex, int from, int ntex, unsigned xyz_b, unsigned uv_b, unsigned col_b, unsigned which_b, unsigned idx_b, size_t at, int n)
+{
+    GLuint ids[32];
+    if (ntex > 32 || !xyz_b || !uv_b || !col_b || !idx_b || !vbo_ready())
+        return false;
+    for (int i = 0; i < ntex; i++)
+        ids[i] = (tex[i] ? tex[i] : white)->id;
+    glMatrixMode(GL_MODELVIEW);
+    glLoadMatrixf(mv);
+    vbo_bind(GL_ARRAY_BUFFER, xyz_b);
+    glVertexPointer(3, GL_FLOAT, 12, NULL);
+    vbo_bind(GL_ARRAY_BUFFER, uv_b);
+    glTexCoordPointer(2, GL_FLOAT, 8, NULL);
+    vbo_bind(GL_ARRAY_BUFFER, col_b);
+    glColorPointer(4, GL_UNSIGNED_BYTE, 4, NULL);
+    vbo_bind(GL_ARRAY_BUFFER, 0);
+    vbo_bind(GL_ELEMENT_ARRAY_BUFFER, idx_b);
+    const bool ok = gc_many(which_b, ids, from, ntex, n, at * 2);
+    vbo_bind(GL_ELEMENT_ARRAY_BUFFER, 0);
+    if (ok)
+        draw_calls++, fl_mesh++, current_tex = NULL;
+    glLoadIdentity();
+    return ok;
+}
+#endif
+
 void gfx_mesh_xf(const float mv[16], Tex * t, const float * xyz, const float * uv, int uv_stride, const uint32_t * col,
                  const uint16_t * idx, int n)
 {

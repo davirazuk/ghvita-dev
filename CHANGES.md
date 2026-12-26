@@ -20,6 +20,9 @@ Every change to the standalone game and to the port workspace is listed here, ne
 - **A look of its own**: STAGE DIVE in neon (tools/mklogo.py, tools/mkart.py), and a title that's the game itself: a stage, the player's own guitarist, the crowd's hands, the sign.
 - **The release's smoke test was too slow for GitHub's machine**, which has no graphics chip: the last two builds came out nowhere. One song has the whole show now, the others only the highway, two at a time. On a PC it has a release's art under the
   tree's own (`tools/dev/full_assets.sh`): the big screen's check failed here for want of it.
+- **PS5: a rocker in one or two draws instead of twenty** (gl_core.c's `gc_many`). The console's driver takes 33 millionths of a second a draw, whatever's in it: up to 32 pictures are bound at once now, and each corner says which is its own. The band
+  was 30 to 44 draws of a frame and is 3 to 5; the frame's 197 are 135, about 2 ms. The same picture, to the pixel (tools/ps5/many.sh, against `GHV_NOMANY=1`). What the driver says it can do is tried first, on 32 little squares read back: where it doesn't, a
+  picture a draw as before (the log says which).
 - `tools/dev/slow.sh`: what the slow frames of a song were busy with, who called whom.
 - **The PS5's sender compares what's in the files, not how big they are** (`.sums`, on the console): a picture drawn anew as large as the old one was taken for it, and 1303 arrived with 1301's logo. The home screen's own copies of the title's pictures
   are renewed as well. `tools/ps5/send_test.sh`.

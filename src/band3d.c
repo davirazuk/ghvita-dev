@@ -98,6 +98,10 @@ typedef struct {
     int ngrp;
     uint8_t * pgrp;
     bool grp_tried;
+#ifdef GHV_CORE
+    // the same groups up to gfx_many() at a time: which one each corner's of, their lists end to end, and the stretches of it to be drawn (0 what's solid, 1 what's cut out, 2 the soft edges)
+    struct { unsigned vb_which, vb_idx; int n; struct { uint8_t pass, from, ntex; int at, n; } run[24]; } many;
+#endif
     unsigned vb_all;            // every triangle of theirs in one list (band3d_shade), all of them
     uint16_t * all;
     int nall;
@@ -1774,6 +1778,9 @@ static void strings_join(B3Mesh * mesh)
 static void shared_tex_drop(Tex * t);
 
 static bool band_groups(B3Mesh * mesh);
+#ifdef GHV_CORE
+static bool many_draw(const B3Mesh * mesh, const float mv[16], unsigned xyz, unsigned col, int pass);
+#endif
 
 static void free_groups(B3Mesh * mesh)
 {
@@ -1788,6 +1795,10 @@ static void free_groups(B3Mesh * mesh)
     free(mesh->uv_all);
     gfx_vbo_free(mesh->vb_uv_all);
     gfx_vbo_free(mesh->vb_all);
+#ifdef GHV_CORE
+    gfx_vbo_free(mesh->many.vb_which), gfx_vbo_free(mesh->many.vb_idx);
+    memset(&mesh->many, 0, sizeof(mesh->many));
+#endif
     free(mesh->all);
     mesh->vb_all = 0, mesh->all = NULL, mesh->nall = 0;
     mesh->grp = NULL, mesh->pgrp = NULL, mesh->uv_all = NULL;
@@ -12088,7 +12099,7 @@ void band3d_draw(Band3D * m, const Band3DDraw * d)
 #else
     nogroup = 0;
 #endif
-    bool grouped = false;
+    bool grouped = false, many = false;
     if (!nogroup) {
         // (a picture changed under a part - a rocker re-dressed - its groups made again)
         bool stale = !mesh->grp_tried;
@@ -12105,14 +12116,20 @@ void band3d_draw(Band3D * m, const Band3DDraw * d)
         const bool solid = (d->tint >> 24) == 255 && !no_solid();
         if (solid)
             gfx_mesh_opaque(true);
-        for (int g = 0; g < mesh->ngrp; g++) {
+#ifdef GHV_CORE
+        many = many_draw(mesh, mv, sx, sc, 0);
+#endif
+        for (int g = 0; g < mesh->ngrp && !many; g++) {
             const B3Group * G = &mesh->grp[g];
             if (G->n)
                 gfx_mesh_vbo_at(mv, G->tex, sx, m->pose[m->front], mesh->vb_uv_all, mesh->uv_all, 0, 8, sc, m->col[m->front], 0, G->vb_idx, G->idx, G->n);
         }
         if (solid)
             gfx_mesh_opaque(false);
-        for (int g = 0; g < mesh->ngrp; g++) {
+#ifdef GHV_CORE
+        many = many && many_draw(mesh, mv, sx, sc, 1);
+#endif
+        for (int g = 0; g < mesh->ngrp && !many; g++) {
             const B3Group * G = &mesh->grp[g];
             if (G->nc)
                 gfx_mesh_vbo_at(mv, G->tex, sx, m->pose[m->front], mesh->vb_uv_all, mesh->uv_all, 0, 8, sc, m->col[m->front], 0, G->vb_cut, G->cut, G->nc);
@@ -12153,7 +12170,12 @@ void band3d_draw(Band3D * m, const Band3DDraw * d)
         const bool uv_all = mesh->vb_uv_all && nogroup <= 0;
         gfx_mesh_state(false, 0.06f);
         at = 0;
-        for (int pi = 0; pi < mesh->nparts; pi++) {
+#ifdef GHV_CORE
+        many = many && !whole && many_draw(mesh, mv, sx, sc, 2);
+#else
+        many = false;
+#endif
+        for (int pi = 0; pi < mesh->nparts && !many; pi++) {
             B3Part * p = &mesh->parts[pi];
 #ifndef __vita__
             if (getenv("GHV_MESHLOG") && gfx_draw_calls() == atoi(getenv("GHV_MESHLOG")) && (whole || p->soft))
@@ -12187,6 +12209,79 @@ void band3d_draw(Band3D * m, const Band3DDraw * d)
 // where it starts) with every part's texture places in one array alongside. Opaque and depth-tested, the order of the
 // parts never showed. A model over 65535 corners, or no memory: drawn part by part as before (the user: "optimizing
 // ... runs well on a vita and lower end devices")
+#ifdef GHV_CORE
+// A rocker's groups in a few draws instead of one a picture, twenty to forty of them (gc_many: a PS5's driver takes as long for one as for all). In the groups' own order, and the soft edges in their parts'
+static void many_make(B3Mesh * mesh, int total)
+{
+    const int most = gfx_many();
+    enum { RUNS = sizeof(mesh->many.run) / sizeof(mesh->many.run[0]) };
+    if (most <= 0 || total <= 0 || total > 65535 || mesh->ngrp <= 0)
+        return;
+    int all = 0, k = 0, runs = 0, at = 0;
+    for (int g = 0; g < mesh->ngrp; g++)
+        all += mesh->grp[g].n + mesh->grp[g].nc;
+    for (int i = 0; i < mesh->nparts; i++)
+        all += mesh->parts[i].soft == SOFT_ALL ? mesh->parts[i].tc * 3 : mesh->parts[i].soft == SOFT_SOME ? mesh->parts[i].stc * 3 : 0;
+    uint8_t * which = malloc((size_t)total);
+    uint16_t * idx = malloc((size_t)(all ? all : 1) * 2);
+    bool ok = which && idx;
+    for (int i = 0; i < mesh->nparts && ok; at += mesh->parts[i++].vc)
+        memset(which + at, mesh->pgrp[i], (size_t)mesh->parts[i].vc);
+    for (int pass = 0; pass < 2 && ok; pass++)
+        for (int from = 0; from < mesh->ngrp && ok; from += most) {
+            const int to = from + most < mesh->ngrp ? from + most : mesh->ngrp, was = k;
+            for (int g = from; g < to; g++) {
+                const B3Group * G = &mesh->grp[g];
+                const int n = pass ? G->nc : G->n;
+                memcpy(idx + k, pass ? G->cut : G->idx, (size_t)n * 2), k += n;
+            }
+            if (k > was && (ok = runs < RUNS))
+                mesh->many.run[runs].pass = (uint8_t)pass, mesh->many.run[runs].from = (uint8_t)from, mesh->many.run[runs].ntex = (uint8_t)(to - from), mesh->many.run[runs].at = was, mesh->many.run[runs++].n = k - was;
+        }
+    at = 0;
+    for (int i = 0; i < mesh->nparts && ok; at += mesh->parts[i++].vc) {
+        const B3Part * p = &mesh->parts[i];
+        const int n = p->soft == SOFT_ALL ? p->tc * 3 : p->soft == SOFT_SOME ? p->stc * 3 : 0, from = mesh->pgrp[i] / most * most;
+        const uint16_t * list = p->soft == SOFT_ALL ? p->idx : p->sidx;
+        if (!n)
+            continue;
+        if (!runs || mesh->many.run[runs - 1].pass != 2 || mesh->many.run[runs - 1].from != from) {
+            if (!(ok = runs < RUNS))
+                break;
+            mesh->many.run[runs].pass = 2, mesh->many.run[runs].from = (uint8_t)from, mesh->many.run[runs].ntex = (uint8_t)(mesh->ngrp - from < most ? mesh->ngrp - from : most), mesh->many.run[runs].at = k,
+            mesh->many.run[runs++].n = 0;
+        }
+        for (int c = 0; c < n; c++)
+            idx[k++] = (uint16_t)(list[c] + at);
+        mesh->many.run[runs - 1].n += n;
+    }
+    if (ok && k) {
+        mesh->many.vb_which = gfx_vbo(which, (size_t)total, false), mesh->many.vb_idx = gfx_vbo(idx, (size_t)k * 2, true);
+        mesh->many.n = mesh->many.vb_which && mesh->many.vb_idx ? runs : 0;
+    }
+    free(which), free(idx);
+}
+
+// the stretches of one kind; false: none of it was drawn, it's to be done a picture at a time
+static bool many_draw(const B3Mesh * mesh, const float mv[16], unsigned xyz, unsigned col, int pass)
+{
+    Tex * tex[256];
+    if (!mesh->many.n || !xyz || !col || !mesh->vb_uv_all)
+        return false;
+    for (int g = 0; g < mesh->ngrp; g++)
+        tex[g] = mesh->grp[g].tex;
+    bool any = false;
+    for (int i = 0; i < mesh->many.n; i++)
+        if (mesh->many.run[i].pass == pass) {
+            if (!gfx_mesh_many(mv, tex + mesh->many.run[i].from, mesh->many.run[i].from, mesh->many.run[i].ntex, xyz, mesh->vb_uv_all, col, mesh->many.vb_which, mesh->many.vb_idx, (size_t)mesh->many.run[i].at,
+                               mesh->many.run[i].n) && !any)
+                return false;
+            any = true;
+        }
+    return true;
+}
+#endif
+
 static bool band_groups(B3Mesh * mesh)
 {
     mesh->grp_tried = true;
@@ -12252,6 +12347,9 @@ static bool band_groups(B3Mesh * mesh)
         G->vb_idx = G->n ? gfx_vbo(G->idx, (size_t)G->n * 2, true) : 0;
         G->vb_cut = G->nc ? gfx_vbo(G->cut, (size_t)G->nc * 2, true) : 0;
     }
+#ifdef GHV_CORE
+    many_make(mesh, total);
+#endif
     return true;
 }
 

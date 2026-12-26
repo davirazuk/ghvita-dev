@@ -45,6 +45,8 @@ void gcVertexPointer(GLint size, GLenum type, GLsizei stride, const void * p);
 void gcTexCoordPointer(GLint size, GLenum type, GLsizei stride, const void * p);
 void gcColorPointer(GLint size, GLenum type, GLsizei stride, const void * p);
 void gcDrawElements(GLenum mode, GLsizei n, GLenum type, const void * idx);
+int gc_many_most(void);         // how many pictures one draw may have (0: one)
+bool gc_many(GLuint which, const GLuint * tex, int from, int ntex, GLsizei n, uintptr_t idx);
 void gcBindTexture(GLenum target, GLuint t);
 void gcActiveTexture(GLenum unit);
 void gcDeleteTextures(GLsizei n, const GLuint * t);
