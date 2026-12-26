@@ -2,6 +2,10 @@
 
 Every change to the standalone game and to the port workspace is listed here, newest first.
 
+## 2026-12-26 (night, 3) — The PS5 version keeps to its own folder as it starts
+- 1299 took the console down as it was opened, twice (14.40); why isn't known yet. New since the version that ran: it wrote on the external drive at every start, once the folder was there. Only with `data/use_drive.txt` now, and never again after a
+  start that didn't get anywhere. `starting.txt` is on the disk before anything's tried, and the driver's kept programs are each build's own (none after such a start).
+
 ## 2026-12-26 (night, 2) — A phone as a controller; the kick on a controller
 - **Use a phone**, GET READY's last row (a PC and the PS5; not the Vita, a phone or a browser): the game serves a page on the home network (src/phone.c, `tools/phone_page.html`), the card shows its address as a QR code, and up to three phones
   that open it are players. In plat_sdl.c they're read beside the controllers, a seat each (`phone_seat`), not as SDL's virtual joysticks: nothing to rebuild for the PS5, no triggers to have a rest. A phone that opens the song itself is player 1.

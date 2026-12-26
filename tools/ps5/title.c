@@ -297,7 +297,6 @@ __attribute__((constructor)) static void ps5_start(void)
     if (freopen(p, "a", stderr))
         setvbuf(stderr, NULL, _IOLBF, 4096);
     printf("data in %s\n", d);
-    find_drive();
     // the picture's size and rate, as chosen in Options (plat_sdl.c, plat_screen_mode): there before the screen's opened. A start that never got as far as its first few seconds left starting.txt behind
     // (plat_sdl.c takes it away): this one has the plainest picture there is, or a choice this television hasn't got would be for good
     setenv("GHV_PS5_MODE", "2560x1440@60", 1);
@@ -307,7 +306,16 @@ __attribute__((constructor)) static void ps5_start(void)
     if (f)
         fclose(f);
     if ((f = fopen(p, "w")))
-        fputs("1\n", f), fclose(f);
+        fputs("1\n", f), fflush(f), fsync(fileno(f)), fclose(f);       // (on the disk before anything's tried: a console that goes off here has to be known of the next time)
+    // the external drive only where it's been asked for (data/use_drive.txt), and never again by itself after a start that didn't get anywhere: it's the one thing outside its own folder this touches as it starts
+    snprintf(q, sizeof(q), "%s/use_drive.txt", d);
+    if (again && access(q, F_OK) == 0)
+        unlink(q), printf("drive: left alone from now on, the last start with it didn't get anywhere\n");
+    else if (access(q, F_OK) == 0)
+        find_drive();
+    else
+        printf("drive: not asked for\n");
+    fsync(fileno(stdout));
     snprintf(p, sizeof(p), "%s/screen.txt", d);
     if (again) {
         printf("the last start didn't get anywhere: 1080p, nothing smoothed\n");
@@ -320,8 +328,10 @@ __attribute__((constructor)) static void ps5_start(void)
     }
     // the graphics programs its driver compiles as they're first needed, seventy of them, kept from one start to the next: a stutter each otherwise, in the first song of every evening
     snprintf(p, sizeof(p), "%s/tmp", d), mkdir(p, 0777);
-    snprintf(p, sizeof(p), "%s/tmp/shaders", d), mkdir(p, 0777);
-    setenv("PS5_SHADER_CACHE_DIR", p, 1);
+    // (each build its own, and none after a start that didn't get anywhere: a console that went off may have left one half written)
+    snprintf(p, sizeof(p), "%s/tmp/shaders-%d", d, GHV_BUILD), mkdir(p, 0777);
+    if (!again)
+        setenv("PS5_SHADER_CACHE_DIR", p, 1);
     // tests: NAME=value lines
     snprintf(p, sizeof(p), "%s/test.txt", d);
     f = fopen(p, "r");
