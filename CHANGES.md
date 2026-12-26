@@ -15,6 +15,8 @@ Every change to the standalone game and to the port workspace is listed here, ne
 - **The release's smoke test was too slow for GitHub's machine**, which has no graphics chip: the last two builds came out nowhere. One song has the whole show now, the others only the highway, two at a time. On a PC it has a release's art under the
   tree's own (`tools/dev/full_assets.sh`): the big screen's check failed here for want of it.
 - `tools/dev/slow.sh`: what the slow frames of a song were busy with, who called whom.
+- **The PS5's sender compares what's in the files, not how big they are** (`.sums`, on the console): a picture drawn anew as large as the old one was taken for it, and 1303 arrived with 1301's logo. The home screen's own copies of the title's pictures
+  are renewed as well. `tools/ps5/send_test.sh`.
 
 ## 2026-12-26 (night, 3) — The PS5 version keeps to its own folder as it starts
 - 1299 took the console down as it was opened, twice (14.40); why isn't known yet. New since the version that ran: it wrote on the external drive at every start, once the folder was there. Only with `data/use_drive.txt` now, and never again after a

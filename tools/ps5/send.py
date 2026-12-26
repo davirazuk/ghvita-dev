@@ -135,6 +135,44 @@ def others(f):
     return sorted({r.split(None, 8)[-1] for r in rows if len(r.split(None, 8)) == 9 and re.match(r'(PPSA|CUSA|FAKE|BREW)\d+_', r.split(None, 8)[-1])})
 
 
+def fetch(f, path, most=None):
+    """what's in a file there; None: it isn't there"""
+    b = io.BytesIO()
+    try:
+        f.retrbinary('RETR ' + path, b.write, 1 << 18)
+    except ftplib.error_perm:
+        return None
+    return b.getvalue()
+
+
+def sums(folder):
+    """each file's own mark, by its name in the folder"""
+    out = {}
+    for d, _, fs in os.walk(folder):
+        for n in fs:
+            p, h = os.path.join(d, n), hashlib.sha256()
+            with open(p, 'rb') as b:
+                for c in iter(lambda: b.read(1 << 20), b''):
+                    h.update(c)
+            out[os.path.relpath(p, folder).replace(os.sep, '/')] = h.hexdigest()
+    return out
+
+
+def front(host, app):
+    """the home screen's own copies of the title's pictures (made as it's added, and never looked at again): the new ones over them"""
+    f, at = connect(host), '/user/appmeta/' + os.path.basename(ROOT)
+    have, jobs = listing(f, at), []
+    for n in ('icon0.png', 'pic0.dds', 'pic1.dds'):
+        p = os.path.join(app, 'sce_sys', n)
+        if n in have and os.path.exists(p) and fetch(f, at + '/' + n) != open(p, 'rb').read():
+            jobs.append((p, n))
+    f.close()
+    ok = put_all(host, jobs, at, hands=1) if jobs else True
+    if have:
+        print('the home screen\'s pictures: ' + (('new: ' + ', '.join(n for _, n in jobs) if ok else 'NOT ALL PUT THERE') if jobs else 'the newest already'))
+    return ok
+
+
 def tell(host):
     """data/.tree: what's in data's folders, for a game its console won't let look for itself (title.c's by_list)"""
     f = connect(host)
@@ -253,18 +291,30 @@ def main():
     elif what == 'app':
         if not closed(f):
             sys.exit('the game is open there (or it can\'t be told): close it first. Nothing was sent')
-        there, jobs, last = tree(f, ROOT), [], []
-        for d, _, fs in os.walk(a[0]):
-            for n in fs:
-                p = os.path.join(d, n)
-                r = os.path.relpath(p, a[0])
-                if r in LAST:
-                    last.append((p, r))
-                elif there.get(r) != os.path.getsize(p):
-                    jobs.append((p, r))
+        # (what's in them, not how big they are: a picture drawn anew as large as the old one was taken for it, and 1303's title had 1301's logo. .sums, there, has the marks of what was sent; what it doesn't
+        # speak of is read back)
+        there, jobs, last, mine_, doubt = tree(f, ROOT), [], [], sums(a[0]), []
+        told = dict(reversed(l.split(' ', 1)) for l in (fetch(f, ROOT + '/.sums') or b'').decode('utf-8', 'surrogateescape').splitlines() if ' ' in l)
+        for r, mark in mine_.items():
+            p = os.path.join(a[0], r)
+            if r in LAST:
+                last.append((p, r))
+            elif there.get(r) != os.path.getsize(p) or told.get(r, mark) != mark:
+                jobs.append((p, r))
+            elif r not in told:
+                doubt.append((p, r))
+        if doubt:
+            print('reading back %d files, %.0f MB, that nothing says are the same' % (len(doubt), sum(os.path.getsize(p) for p, _ in doubt) / 1048576), flush=True)
+            jobs += [(p, r) for p, r in doubt if hashlib.sha256(fetch(f, ROOT + '/' + r) or b'').hexdigest() != mine_[r]]
+            f.close()
+            f = connect(host)
+            if not closed(f):
+                sys.exit('the game was opened meanwhile: nothing was sent. Close it and do this again')
         if not any(r == 'eboot.bin' for _, r in last):
             sys.exit('%s isn\'t a title: there\'s no program in it' % a[0])
         print('%d of its files are there already; %d to send' % (len(there), len(jobs) + len(last)))
+        if '.sums' in listing(f, ROOT):
+            f.delete(ROOT + '/.sums')   # (till it's all there: cut off, the next time reads it back)
         ok = put_all(host, jobs, ROOT)
         # (looked at again: the program itself goes in only if nobody opened the game while the rest went over)
         if not closed(connect(host)):
@@ -280,6 +330,9 @@ def main():
         now = tree(connect(host), ROOT)
         short = [r for d, _, fs in os.walk(a[0]) for r in (os.path.relpath(os.path.join(d, n), a[0]) for n in fs) if now.get(r) != os.path.getsize(os.path.join(a[0], r))]
         print('all of it is there' if ok and not short else 'NOT ALL THERE: ' + ', '.join(short[:6]))
+        if ok and not short:
+            connect(host).storbinary('STOR ' + ROOT + '/.sums', io.BytesIO(''.join('%s %s\n' % (m, r) for r, m in sorted(mine_.items())).encode('utf-8', 'surrogateescape')))
+            ok = front(host, a[0])
         sys.exit(0 if ok and not short else 1)
     elif what == 'songs':
         # (a song that's there with a file missing is one that was cut off: the rest of it is sent)
