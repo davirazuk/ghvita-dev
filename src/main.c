@@ -23,7 +23,9 @@
 #include "faces.h"
 #include "res.h"
 #include "band3d.h"
+#include "bakefs.h"
 #include "lightshow.h"
+#include "wtcam.h"
 #include "disc.h"
 #include "audio.h"
 #include "shrink.h"
@@ -1634,6 +1636,17 @@ static void update_screen(void)
     char t[200];
     if (st == UP_READY)
         update_install();
+#ifdef GHV_PS5
+    if (st == UP_DONE && (pressed & (BTN_CROSS | BTN_CIRCLE))) {
+        // (the new one starts when the title's opened again: it's closed as Quit does)
+        band3d_quit();
+        audio_quit();
+        disc_songs_stop();
+        plat_quit();
+        fflush(NULL);
+        _Exit(0);
+    }
+#endif
     if (pressed & BTN_CIRCLE) {
         ui_sound(SND_UI_BACK);
         if (st == UP_DOWNLOADING) {
@@ -1670,6 +1683,8 @@ static void update_screen(void)
         snprintf(t, sizeof(t), "Unpacking and checking every file");
     else if (st == UP_READY)
         snprintf(t, sizeof(t), "Ready: it restarts to finish");
+    else if (st == UP_DONE)
+        snprintf(t, sizeof(t), "It's in. Close the game and open it again");
     else if (st == UP_FAILED)
         snprintf(t, sizeof(t), "%s", update_error());
     font_draw_fit(res.ui, t, SCREEN_W / 2, 270, 24, 560, st == UP_FAILED ? RGBA(255, 130, 110, 255) : RGBA(255, 218, 135, 255),
@@ -1680,9 +1695,11 @@ static void update_screen(void)
         gfx_rect(222, 318, 516.0f * (float)done / (float)total, 14, RGBA(255, 200, 60, 255));
     }
     static const char * help[] = {"btn_cross", "Download now", "btn_circle", "Not now"};
-    static const char * help_wait[] = {"btn_circle", "Stop update"};
+    static const char * help_wait[] = {"btn_circle", "Stop update"}, * help_done[] = {"btn_cross", "Close the game"};
     if (st == UP_DOWNLOADING)
         help_bar(help_wait, 2);
+    else if (st == UP_DONE)
+        help_bar(help_done, 2);
     else if (st != UP_UNPACKING)
         help_bar(help, 4);
     gfx_end();
@@ -2071,6 +2088,69 @@ static void menu_rocker_shown(int r, const char * name, int look, float cx, floa
 }
 
 #ifndef __vita__
+#if !defined(__vita__) && !defined(__EMSCRIPTEN__) && !defined(__ANDROID__)
+// The release's own step (tools/ready_tex.py). GHV_READYTEX=1: every rocker and every venue loaded once, as a song does, so that each of their pictures is made ready for a Vita's GPU, and left in
+// tmp/texcache2. GHV_READYTEX=2, with those packed (GHV_READYPACK) and the bake read in place: once more, and what each of them reads is noted, in tmp/ahead
+static void ready_note(const char * kind, const char * name, bool begins)
+{
+    static char key[64];
+    const char * keys[1] = {key};
+    if (begins) {
+        snprintf(key, sizeof(key), "%s_%.50s", kind, name);
+        bakefs_ahead(keys, 1, 0);
+        bakefs_ahead_note(key, false);
+        return;
+    }
+    bakefs_ahead_note(NULL, false);
+    bakefs_ahead_end();
+    while (bakefs_ahead_on())           // (it writes the list as it goes)
+        plat_sleep_us(500);
+}
+
+static void make_ready(bool lists)
+{
+    int n = 0;
+    for (int i = 0; i < res.band_count; i++) {
+        if (!res.band_disc[i])
+            continue;
+        if (lists)
+            ready_note("r", res.band_names[i], true);
+        Band3D * m = band3d_load(res.band_names[i], 0);
+        if (lists)
+            ready_note("r", res.band_names[i], false);
+        n += m != NULL;
+        band3d_free(m);
+        gfx_tidy();
+    }
+    plat_log("ready: %d rockers", n);
+    n = 0;
+    for (int i = 0; i < res.venue_count; i++) {
+        char have[600];
+        const char * zone = res.venue_zones[i];
+        snprintf(have, sizeof(have), "%s%s.v3d", disc_venue_dir() ? disc_venue_dir() : "", zone);
+        if (!disc_venue_dir() || !bakefs_there(have))
+            continue;                   // (only World Tour's own are ever stood on: game.c, pick_venue)
+        if (lists)
+            ready_note("v", zone, true);
+        Venue3D * v = venue3d_load(zone);
+        if (lists) {
+            // (and the rest of what pick_venue has for one)
+            static DiscCam cams[64];
+            disc_cameras(zone, cams, 64);
+            wtcam_load(zone);
+            ls_load(zone);
+            ls_load(NULL);              // (not the crowd: its picture is had by another core, and a PC's own are other things)
+            ready_note("v", zone, false);
+        }
+        n += v != NULL;
+        venue3d_free(v);
+        gfx_tidy();
+    }
+    plat_log("ready: %d venues, the fire%s", n, res_fx_ready() ? "" : " NOT");
+    gfx_cache_wait();
+}
+#endif
+
 // tests: GHV_MODELS="vocalist_ozzy,guitarist_axel": one after another, GHV_MODELVIEWS of them each ("yaw up ppm;..": turned
 // by that many degrees, that height in the middle of the picture, a metre so many pixels), twelve frames a view
 static bool models_test(void)
@@ -3581,6 +3661,14 @@ static void empty_screen(void)
     panel(60, 120, 840, 330);
     char folder[500];
     snprintf(folder, sizeof(folder), "%ssongs/", plat_data_dir());
+#ifdef GHV_PS5
+    // (where it is to somebody with an FTP program: the game sees its own folder by another name)
+#ifndef GHV_TITLE
+#define GHV_TITLE "PPSA99477"
+#endif
+    if (!strncmp(plat_data_dir(), "/app0/", 6))
+        snprintf(folder, sizeof(folder), "/data/homebrew/" GHV_TITLE "/%ssongs/", plat_data_dir() + 6);
+#endif
     const char * const lines[] = {
 #ifdef __ANDROID__
         "There are no songs on this phone yet.",
@@ -9564,7 +9652,7 @@ enum { O_SPEED, O_HIGHWAY, O_VENUE, O_BAND, O_SING, O_SINGDIFF, O_OFFSET, O_LAYO
        O_CAMERA, O_HWALPHA, O_VLIGHT, O_FLASH, O_POPUPS, O_TIMING, O_LIVE, O_VANISH, O_MISSSND, O_REAR, O_BEND, O_COUNTDOWN,
        O_RESET, O_FIVEPADS, O_DOUBLEKICK, O_EASYSUS, O_COUNTIN, O_SCREENS, O_PROGRESS, O_CUPS, O_AUTOREPRESS, O_FLATNOTES, O_NOTESIZE, O_WOBBLE, O_FIRE, O_CROWDHANDS, O_VIGNETTE, O_LYRICS, O_MENUMUSIC, O_SINGSP, O_SHRINKCHECK, O_GHOST, O_RIVAL, O_WINDOW, O_LIGHTFX, O_SONGSPEED,
        O_FRAMERATE, O_STILLCAM, O_PRESET,
-       O_BACKDROP, O_RATINGS, O_HWLEN, O_SUDDEN, O_HARDROCK, O_TAPS, O_ARCADE, O_UISTYLE, O_HUDSTYLE, O_ENGINE, O_PICK0, O_PICK1, O_PICK2, O_PICK3, O_KEEPSING, O_VOICESTYLE, O_TOUCHFRETS, O_STRUM, O_VOFFSET, O_CALA, O_CALV, O_HITWIN, O_HAPTICS, O_CONTROLLERS, O_SHRINKNEW, O_HWLAT, O_KEYMAP, O_DISC, O_FPS_CAP, O_VSYNC, O_RSCALE, O_LANG, O_SETUP, O_UPDATES, O_FULL, O_SMOOTH, O_MIC, O_RESCAN, O_COUNT };
+       O_BACKDROP, O_RATINGS, O_HWLEN, O_SUDDEN, O_HARDROCK, O_TAPS, O_ARCADE, O_UISTYLE, O_HUDSTYLE, O_ENGINE, O_PICK0, O_PICK1, O_PICK2, O_PICK3, O_KEEPSING, O_VOICESTYLE, O_TOUCHFRETS, O_STRUM, O_VOFFSET, O_CALA, O_CALV, O_HITWIN, O_HAPTICS, O_CONTROLLERS, O_SHRINKNEW, O_HWLAT, O_KEYMAP, O_DISC, O_FPS_CAP, O_VSYNC, O_RSCALE, O_LANG, O_SETUP, O_UPDATES, O_FULL, O_SMOOTH, O_MIC, O_RESCAN, O_PICTURE, O_COUNT };
 
 // the options by subject, L and R between them
 enum { OPT_TABS = 12, OPT_TAB_MAX = 24 };
@@ -9581,7 +9669,7 @@ static const int opt_tabs[OPT_TABS][OPT_TAB_MAX + 1] = {
     {O_VENUE, O_BACKDROP, O_VLIGHT, O_STILLCAM, O_BAND, O_PICK0, O_PICK1, O_PICK2, O_PICK3, O_CROWDHANDS, O_SCREENS, O_FLASH, O_VIGNETTE, -1},
     // (and for the frame rate: where the device has one of its own to follow it's O_FPS_CAP, else O_FRAMERATE. Both were shown, "Frame rate 60 fps" over
     // "Frame cap 240 fps")
-    {O_PRESET, O_FULL, O_FRAMERATE, O_FPS_CAP, O_VSYNC, O_RSCALE, O_SMOOTH, O_LIGHTFX, -1},
+    {O_PRESET, O_PICTURE, O_FULL, O_FRAMERATE, O_FPS_CAP, O_VSYNC, O_RSCALE, O_SMOOTH, O_LIGHTFX, -1},
     {O_MUSIC, O_SFX, O_CROWD, O_MENUMUSIC, O_DRUMHITS, O_MISSSND, O_BEND, -1},
     {O_SING, O_SINGDIFF, O_SINGSP, O_MIC, O_VOICESTYLE, O_KEEPSING, -1},
     {O_RESCAN, O_DISC, O_SHRINKNEW, O_SHRINKCHECK, -1}
@@ -9606,8 +9694,12 @@ static void opt_list_make(bool phone)
                 continue;               // a PC has no tilt, no rear pad, no Vita buttons to lay out
             if (o == O_KEYMAP && !game_pc_keys)
                 continue;               // only a PC plays on its keyboard
-            if ((o == O_FULL && plat_full_screen(-1) < 0) || (o == O_SMOOTH && plat_smooth(-1) < 0) || (o == O_MIC && plat_mics(0, NULL, 0) < 2))
-                continue;               // (a PC's window; and one microphone's no choice)
+            if ((o == O_FULL && plat_full_screen(-1) < 0) || (o == O_SMOOTH && plat_smooth(-1) < 0) || (o == O_MIC && plat_mics(0, NULL, 0) < 2) || (o == O_PICTURE && plat_screen_mode(-1, NULL, 0) < 0))
+                continue;               // (a PC's window; one microphone's no choice; and a PS5's picture)
+#ifdef GHV_PS5
+            if (o == O_KEYMAP || o == O_TOUCHFRETS || o == O_FULL || o == O_VSYNC || o == O_FPS_CAP || o == O_FRAMERATE)
+                continue;               // (no keyboard, no window, and the screen paces it: Picture says how many a second)
+#endif
 #if defined(__ANDROID__) || defined(__EMSCRIPTEN__)
             if (o == O_UPDATES)
                 continue;               // (a phone's app sees to its own, a page is always the newest)
@@ -10015,9 +10107,14 @@ static void option_text(int i, char * name, char * value, size_t n)
     case O_SETUP: strcpy(name, "First-time setup"); snprintf(value, n, "%s", bt_press(" to go through it")); break;
     case O_UPDATES: strcpy(name, "Look for updates"); snprintf(value, n, "%s", cfg.no_updates ? "Off" : "On"); break;
     case O_FULL: strcpy(name, "Full screen"); snprintf(value, n, "%s", plat_full_screen(-1) > 0 ? "On" : "Off"); break;
+    case O_PICTURE: strcpy(name, "Picture"); plat_screen_mode(-1, value, (size_t)n); break;
     case O_SMOOTH: {
         const int k = plat_smooth(-1);
         strcpy(name, "Smooth edges");
+#ifdef GHV_PS5
+        snprintf(value, n, "%s", k ? "On" : "Off");
+        break;
+#endif
         if (k > 1)
             snprintf(value, n, "%dx", k);
         else
@@ -10094,9 +10191,14 @@ static void change_option(int i, int d)
     }
     case O_UPDATES: cfg.no_updates = !cfg.no_updates; break;
     case O_FULL: plat_full_screen(!plat_full_screen(-1)); break;
+    case O_PICTURE: plat_screen_mode((plat_screen_mode(-1, NULL, 0) + d + 6) % 6, NULL, 0); break;
     case O_SMOOTH: {
         static const int by[] = {1, 0, 2, 4, 8};
         int k = 0;
+#ifdef GHV_PS5
+        plat_smooth(!plat_smooth(-1));
+        break;
+#endif
         for (int i = 0; i < 5; i++)
             k = by[i] == plat_smooth(-1) ? i : k;
         plat_smooth(by[(k + d + 5) % 5]);
@@ -10678,6 +10780,7 @@ static void options_screen(void)
         [O_SETUP] = "The questions of the first start again: your language, what you play on, how it looks, and in time with the sound.",
         [O_UPDATES] = "Looks for a newer version when you're in the menus, and asks before it does anything.",
         [O_FULL] = "The whole screen or a window. F11 does it too, at any time.",
+        [O_PICTURE] = "How fine the picture is and how many a second your TV is sent. Takes effect the next time you start the game.",
         [O_SMOOTH] = "Smooths the staircase along slanted edges. More is cleaner and harder on the graphics card. Takes effect the next time you start the game.",
         [O_MIC] = "Which microphone you sing into, when there's more than one.",
         [O_RESCAN] = "Reads the songs folder from the top: for songs you've added, changed or taken away by hand.",
@@ -12499,6 +12602,8 @@ static void news_screen(void)
         go(S_TITLE);
 #endif
     static const char * const lines[] = {
+        "The women's fretting hands hold the neck, whatever they play. Their arms were too short for where the hand was sent, and on a bass it hung in the air beside the strings a third of the time.",
+        "A Vita's first song with a rocker or a venue it hasn't had before loads faster: their pictures are made ready by all of its processor at once.",
         "On a Vita the graphics chip poses the band now, not the processor: steadier frames, and no more hiccups when the camera cuts.",
         "Options > Graphics > Resolution is on the Vita, phones and in browsers too: a lighter stage, with the notes and scores as sharp as ever.",
         "Cardboard works on slow devices: nobody's arms and legs fly out into spikes any more, and the stage never goes dark.",
@@ -14880,6 +14985,12 @@ int main(void)
         if (!plat_poll(&pad))
             break;
         band3d_between();
+#if !defined(__vita__) && !defined(__EMSCRIPTEN__) && !defined(__ANDROID__)
+        if (getenv("GHV_READYTEX")) {
+            make_ready(atoi(getenv("GHV_READYTEX")) == 2);
+            break;
+        }
+#endif
         double t = plat_now_us() / 1e6;
         gap_s = t - now_s;
         now_s = t;

@@ -34,6 +34,8 @@
 #include <GLES/gl.h>
 #elif defined(__EMSCRIPTEN__)
 #include "gl_web.h"
+#elif defined(GHV_CORE)
+#include "gl_core.h"
 #else
 #include <GL/gl.h>
 #endif
@@ -62,6 +64,12 @@
 #include <jni.h>
 #endif
 #include "update_apply.h"
+#ifdef __PROSPERO__
+// a PS5 (tools/ps5): SDL's own pads and sound there, the window its whole screen. Its folders are chosen before main (tools/ps5/title.c)
+int sceSystemServiceHideSplashScreen(void);
+int sceSystemServiceParamGetInt(int what, int * to);
+int sceSystemServiceGetStatus(void * to);
+#endif
 
 static SDL_Window * window;
 static SDL_GLContext context;
@@ -252,6 +260,11 @@ void plat_view(int * x, int * y, int * w, int * h, int * full_w, int * full_h)
 // whole picture in the middle of the screen
 void * plat_gl_proc(const char * name)
 {
+#ifdef GHV_CORE
+    void * ours = gc_proc(name);        // (what the core profile hasn't got, or a console does badly)
+    if (ours)
+        return ours;
+#endif
     return SDL_GL_GetProcAddress(name);
 }
 
@@ -548,6 +561,9 @@ static SDL_JoystickID pad_last_id = -1;
 
 bool plat_pad_last(void)
 {
+#ifdef GHV_PS5
+    return true;                        // (its buttons are the ones to name, whatever else is plugged in)
+#endif
     return pad_last;
 }
 
@@ -662,6 +678,11 @@ static void dev_add(int index)
     ctrl_load();
     if (ndev >= MAX_DEV)
         return;
+#ifdef __PROSPERO__
+    const char * called = SDL_JoystickNameForIndex(index);
+    if (called && strstr(called, "Remote"))
+        return;                         // (the television's remote comes as a controller: it was player 1 before the pad was)
+#endif
     SDL_Joystick * js = SDL_JoystickOpen(index);
     if (!js)
         return;
@@ -1507,16 +1528,24 @@ void plat_init(void)
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
+#elif defined(GHV_CORE)
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 3);
 #else
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 2);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 1);
 #endif
     SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
-#ifndef __EMSCRIPTEN__
+#ifdef GHV_CORE
+    SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 0);      // (the window's only where gl_core.c's own screen is put)
+#elif !defined(__EMSCRIPTEN__)
     SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 24);     // the 3D band
 #endif
     Uint32 wflags = SDL_WINDOW_OPENGL;
-#ifdef __ANDROID__
+#ifdef __PROSPERO__
+    SDL_SetHint(SDL_HINT_THREAD_STACK_SIZE, "4194304");     // (its own threads' is a fraction of a PC's)
+#elif defined(__ANDROID__)
     wflags |= SDL_WINDOW_FULLSCREEN | SDL_WINDOW_RESIZABLE;
 #else
     // a PC: a window that can be resized, opened full screen as a game is (F11 or Alt+Enter switches; the choice is
@@ -1581,6 +1610,17 @@ void plat_init(void)
         if (SDL_GetDesktopDisplayMode(0, &dm) == 0 && dm.w * dm.h > 1920 * 1080 + 1920 * 1080 / 2)
             msaa_n = 2;
     }
+#ifdef GHV_CORE
+    int smooth = msaa ? msaa_n : 0;                 // (its own screen's: the window has none)
+    msaa = false;
+#ifdef __PROSPERO__
+    // (four samples a pixel or none is what its driver has; at 4K the picture's as fine as four at 1080p, and four of those would be more than its room for pictures drawn into)
+    int mw = 0, mh = 0;
+    if (getenv("GHV_PS5_MODE"))
+        sscanf(getenv("GHV_PS5_MODE"), "%dx%d", &mw, &mh);
+    smooth = !smooth || (mh > 1440 && chosen == 1) ? 0 : 4;
+#endif
+#endif
     if (msaa) {
         SDL_GL_SetAttribute(SDL_GL_MULTISAMPLEBUFFERS, 1);
         SDL_GL_SetAttribute(SDL_GL_MULTISAMPLESAMPLES, msaa_n);
@@ -1682,12 +1722,27 @@ void plat_init(void)
 #endif
     }
     SDL_GL_GetDrawableSize(window, &win_w, &win_h);
-    SDL_GL_SetSwapInterval(fixed_clock || !cfg.vsync ? 0 : 1);
+#ifdef GHV_CORE
+    if (!gc_init(win_w, win_h, smooth)) {
+        plat_log("gl core: this graphics card can't");
+        exit(1);
+    }
+#ifdef __PROSPERO__
+    sceSystemServiceHideSplashScreen();
+#endif
+#endif
+    plat_vsync(cfg.vsync);
     start_us = (int64_t)(SDL_GetPerformanceCounter() * 1000000.0 / SDL_GetPerformanceFrequency());
 }
 
+#ifdef __PROSPERO__
+void catchReturnFromMain(int status);
+#endif
 void plat_quit(void)
 {
+#ifdef __PROSPERO__
+    catchReturnFromMain(0);             // (the system closes the title: tools/ps5/title.c)
+#endif
     if (getenv("GHV_FPSLOG")) {         // tests: the rate actually drawn (to check the cap and what a panel does)
         int64_t us = (int64_t)(SDL_GetPerformanceCounter() * 1000000.0 / SDL_GetPerformanceFrequency()) - start_us;
         fprintf(stderr, "fps %.1f (%u frames in %.2f s)\n", us > 0 ? frame_number * 1e6 / us : 0, (unsigned)frame_number, us / 1e6);
@@ -1980,6 +2035,11 @@ bool plat_poll(Pad * pad)
         }
 #define GB(b) SDL_GameControllerGetButton(gc, SDL_CONTROLLER_BUTTON_##b)
 #define GP(b) (GB(b) || ((dv->press_gc >> SDL_CONTROLLER_BUTTON_##b) & 1))
+#ifdef __PROSPERO__
+#define GB_BACK (GB(BACK) || GB(TOUCHPAD))      // (the pad's Create button is the system's own)
+#else
+#define GB_BACK GB(BACK)
+#endif
         int16_t lx = SDL_GameControllerGetAxis(gc, SDL_CONTROLLER_AXIS_LEFTX), ly = SDL_GameControllerGetAxis(gc, SDL_CONTROLLER_AXIS_LEFTY);
         int16_t rx = SDL_GameControllerGetAxis(gc, SDL_CONTROLLER_AXIS_RIGHTX), ry = SDL_GameControllerGetAxis(gc, SDL_CONTROLLER_AXIS_RIGHTY);
         if (pad_remap) {
@@ -2038,7 +2098,7 @@ bool plat_poll(Pad * pad)
                 if (!dv->pad_map[13].kind && GB(LEFTSHOULDER)) tgt->buttons |= BTN_L;
                 if (!dv->pad_map[14].kind && GB(RIGHTSHOULDER)) tgt->buttons |= BTN_R;
                 if (!dv->pad_map[15].kind && GB(START)) tgt->buttons |= BTN_START;
-                if (!dv->pad_map[16].kind && GB(BACK)) tgt->buttons |= BTN_SELECT;
+                if (!dv->pad_map[16].kind && GB_BACK) tgt->buttons |= BTN_SELECT;
                 dv->press_gc = 0;
                 continue;
             }
@@ -2046,7 +2106,7 @@ bool plat_poll(Pad * pad)
                 // Song defaults that are not part of the 19 remap targets: Start, Select/Star Power, strum extras and
                 // the right stick's whammy. (Mapped controls above win; unmapped ones keep working.)
                 if (!dv->pad_map[15].kind && GB(START)) tgt->buttons |= BTN_START;
-                if (!dv->pad_map[16].kind && GB(BACK)) tgt->buttons |= BTN_SELECT;
+                if (!dv->pad_map[16].kind && GB_BACK) tgt->buttons |= BTN_SELECT;
                 bool cross = false;             // (Cross is Star Power too, whatever Select is, unless it's a lane)
                 for (int t = 0; t < 19; t++)
                     cross |= PAD_IN_SONG(t) && bind_is_native(dv, &dv->pad_map[t], 5);
@@ -2065,7 +2125,7 @@ bool plat_poll(Pad * pad)
         }
         if (GB(START))
             tgt->buttons |= BTN_START;
-        if (GB(BACK))
+        if (GB_BACK)
             tgt->buttons |= BTN_SELECT;
         if (song_keys && dv->kind == 0) {
             // Ordinary pad, default lanes: L2 L1 R1 R2 Triangle for green, red, yellow, blue, orange, direct press (no
@@ -2283,6 +2343,17 @@ bool plat_poll(Pad * pad)
             return false;
     }
     pad->overlay = script_overlay;
+#ifdef __PROSPERO__
+    {
+        // (the system's own menu over the game, or the home screen: a song pauses, as it does for a Vita's. How many events there are, then a byte each: covered, in the background)
+        static uint8_t st[256];
+        static bool over;
+        static int every;
+        if (every++ % 6 == 0)
+            over = sceSystemServiceGetStatus(st) == 0 && (st[4] || st[5]);
+        pad->overlay = over;
+    }
+#endif
     pad->buttons |= script_buttons;
     if (script_bar > 0)
         pad->rx = 0.12f + 0.7f * script_bar;
@@ -2403,6 +2474,10 @@ static void data_note(const char * name, const char * say)          // a file of
 
 int plat_full_screen(int to)
 {
+#ifdef __PROSPERO__
+    (void)to;
+    return -1;
+#endif
     bool full = (SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN_DESKTOP) == SDL_WINDOW_FULLSCREEN_DESKTOP;
     if (to >= 0 && full != (to != 0)) {
         SDL_SetWindowFullscreen(window, full ? 0 : SDL_WINDOW_FULLSCREEN_DESKTOP);
@@ -2429,6 +2504,36 @@ static int smooth_kept(void)
     return n;
 }
 
+// A PS5's picture: how fine and how many a second, from the next start on (tools/ps5/title.c reads what's kept here). -1: no choice of it on this device
+static const char * const screen_modes[6] = {"1920x1080@60", "2560x1440@60", "3840x2160@60", "1920x1080@120", "2560x1440@120", "3840x2160@120"};
+int plat_screen_mode(int to, char * name, size_t size)
+{
+#ifdef GHV_PS5
+    static int is = -1;
+    if (is < 0) {
+        const char * e = getenv("GHV_PS5_MODE");
+        is = 0;
+        for (int i = 0; i < 6; i++)
+            if (e && !strcmp(e, screen_modes[i]))
+                is = i;
+    }
+    if (to >= 0) {
+        char line[32];
+        is = to % 6;
+        snprintf(line, sizeof(line), "%s\n", screen_modes[is]);
+        data_note("screen.txt", line);
+    }
+    int w = 0, h = 0, hz = 0;
+    sscanf(screen_modes[is], "%dx%d@%d", &w, &h, &hz);
+    if (name)
+        snprintf(name, size, h == 2160 ? "4K, %d Hz" : h == 1440 ? "1440p, %d Hz" : "1080p, %d Hz", hz);
+    return is;
+#else
+    (void)to, (void)name, (void)size, (void)screen_modes;
+    return -1;
+#endif
+}
+
 int plat_smooth(int to)
 {
     static int is = -1;
@@ -2445,12 +2550,16 @@ int plat_smooth(int to)
 #else
 int plat_full_screen(int to) { (void)to; return -1; }
 int plat_smooth(int to) { (void)to; return -1; }
+int plat_screen_mode(int to, char * name, size_t size) { (void)to, (void)name, (void)size; return -1; }
 #endif
 
 void plat_vsync(bool on)
 {
     // (0 means "swap now", 1 "swap at the refresh"; -1 would ask for adaptive vsync, which some drivers make a
     // 120 fps game out of)
+#ifdef __PROSPERO__
+    on = true;                          // (its screen's never torn, and it's what paces the frames)
+#endif
     SDL_GL_SetSwapInterval(fixed_clock || !on ? 0 : 1);
 }
 
@@ -2505,9 +2614,28 @@ void plat_render_whole(bool on)
 #define GL_CLAMP_TO_EDGE 0x812F       // (Windows' GL 1.1 header hasn't it: the Windows build stopped on it)
 #endif
 
+// (and the frame's over: the next is drawn from here on)
+static void swapped(void)
+{
+#ifdef GHV_CORE
+    gc_shown();
+    gc_size(win_w, win_h);
+#endif
+#ifdef __PROSPERO__
+    static int shown;
+    if (++shown == 180) {               // (three seconds of picture: this start's a good one, whatever it's set to. tools/ps5/title.c)
+        char p[600];
+        snprintf(p, sizeof(p), "%sstarting.txt", data_dir);
+        remove(p);
+    }
+#endif
+}
+
 static void upscale_frame(void)
 {
-#if !defined(GHV_ES) && !defined(__EMSCRIPTEN__)
+#ifdef GHV_CORE
+    gc_show(win_w, win_h, plat_render_scale());
+#elif !defined(GHV_ES) && !defined(__EMSCRIPTEN__)
     float rs = plat_render_scale();
     if (rs >= 0.99f)
         return;
@@ -2592,6 +2720,15 @@ const char * plat_language(void)
     const char * e = getenv("GHV_LANG");
     if (e || getenv("GHV_SCRIPT") || getenv("GHV_FIXED"))       // tests: the same on every computer
         return e ? e : "en";
+#ifdef __PROSPERO__
+    {
+        static const char * const of[24] = {[1] = "en", [2] = "fr", [3] = "es", [4] = "de", [5] = "it", [7] = "pt", [17] = "pt", [18] = "en", [20] = "es", [22] = "fr"};
+        int l = -1;
+        if (!code[0] && sceSystemServiceParamGetInt(1, &l) == 0 && l >= 0 && l < 24 && of[l])
+            snprintf(code, sizeof(code), "%s", of[l]);
+        return code;
+    }
+#endif
 #if SDL_VERSION_ATLEAST(2, 0, 14)
     // (the first of the ones they've chosen that the game has)
     SDL_Locale * l = SDL_GetPreferredLocales();
@@ -2666,6 +2803,7 @@ static void swap_and_wait(void)
 #ifndef __EMSCRIPTEN__
     SDL_GL_SwapWindow(window);
 #endif
+    swapped();
     frame_passed();
     // A frame cap of our own, whatever the panel does. Vsync alone follows the display: on a 165 or 240 Hz laptop
     // panel the Vita's 60 fps game was drawn as fast as the screen refreshed, and the CPU and GPU of a menu or a
@@ -2676,6 +2814,9 @@ static void swap_and_wait(void)
     if (env_cap == -1)
         env_cap = getenv("GHV_FPS") ? atoi(getenv("GHV_FPS")) + 1 : 0;      // +1: 0 would mean "no override"
     int cap = env_cap ? env_cap - 1 : cfg.frame_rate == 30 ? 60 : cfg.fps_cap;       // (30: every other one of 60 left undrawn)
+#ifdef __PROSPERO__
+    cap = 0;
+#endif
 #ifdef __EMSCRIPTEN__
     // (the browser puts the picture up itself, at the refresh)
     if (!web_rested || !half_rate)
@@ -2726,6 +2867,9 @@ int plat_frame_goal(void)
         const int d = window ? SDL_GetWindowDisplayIndex(window) : -1;
         hz = d >= 0 && SDL_GetCurrentDisplayMode(d, &m) == 0 ? m.refresh_rate : 0;
     }
+#ifdef __PROSPERO__
+    return hz > 0 ? hz : 60;
+#endif
     const char * e = getenv("GHV_FPS");
     const int cap = e ? atoi(e) : cfg.frame_rate == 30 ? 60 : cfg.fps_cap;
     return cfg.vsync && hz > 0 ? (cap > 0 && cap < hz ? cap : hz) : cap;
@@ -2768,6 +2912,7 @@ void plat_present(void)
     }
     upscale_frame();
     SDL_GL_SwapWindow(window);
+    swapped();
 }
 
 const char * plat_data_dir(void)
@@ -2782,6 +2927,9 @@ const char * plat_asset_dir(void)
 
 const char * plat_app_dir(void)
 {
+#ifdef __PROSPERO__
+    return "/app0";
+#endif
     return getenv("GHV_APP") ? getenv("GHV_APP") : "./app";
 }
 

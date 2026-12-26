@@ -35,6 +35,7 @@
 
 int plat_full_screen(int to) { (void)to; return -1; }
 int plat_smooth(int to) { (void)to; return -1; }
+int plat_screen_mode(int to, char * name, size_t size) { (void)to, (void)name, (void)size; return -1; }
 int plat_mics(int i, char * name, size_t size) { (void)i, (void)name, (void)size; return 0; }
 void plat_mic_pick(const char * name) { (void)name; }
 
@@ -886,9 +887,17 @@ const char * plat_asset_dir(void)
     return "app0:assets/";
 }
 
+// (by the name the system runs it under: GHVT00001 where it was put on before 25 November 2026. Its param.sfo says GHVX00001 there too, an update brought that)
 const char * plat_app_dir(void)
 {
-    return "ux0:app/" "GHVX00001";
+    static char dir[80];
+    if (!dir[0]) {
+        char id[64] = "";
+        if (sceAppMgrGetNameById(sceKernelGetProcessId(), id) < 0 || strlen(id) != 9)
+            snprintf(id, sizeof(id), "GHVX00001");
+        snprintf(dir, sizeof(dir), "ux0:app/%s", id);
+    }
+    return dir;
 }
 
 void plat_run_updater(const char * staged, const char * app, const char * old)
@@ -1003,11 +1012,29 @@ typedef struct {
     void * arg;
 } ThreadStart;
 
+// What pthread gives each thread it makes, and ours, made without it, never had: three words, the last an event flag its waits look at for word of being cancelled. Waiting on a condition in a thread of ours
+// read that at address 8, and the game was gone (decoder.c does, for a song's sound that isn't off the card yet; found when gfx.c's rows did). pte_osInit is pthread's own way to give it to a thread it didn't make
+extern int pte_osInit(void);
+
+static void thread_waits(bool may)
+{
+    int32_t ** own = vitasdk_get_pthread_data(0);
+    if (may && !*own)
+        pte_osInit();
+    else if (!may && *own) {
+        sceKernelDeleteEventFlag((*own)[2]);
+        free(*own);
+        *own = NULL;
+    }
+}
+
 static int thread_entry(SceSize args, void * argp)
 {
     ThreadStart * ts = (ThreadStart *)argp;
     (void)args;
+    thread_waits(true);
     int r = ts->fn(ts->arg);
+    thread_waits(false);
     vitasdk_delete_thread_reent(0);     // (its place in the C library's table of threads: 256 of them, never given back)
     sceKernelExitDeleteThread(r);       // a one-off (the sound loader) leaves nothing behind
     return r;

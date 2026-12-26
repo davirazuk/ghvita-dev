@@ -1,0 +1,205 @@
+#!/usr/bin/env python3
+"""A title (tools/ps5/build.py title) onto a PS5 of one's own, over FTP: into /data/homebrew/, where ShadowMountPlus finds it. The game closed first.
+
+  send.py HOST look                         what's there: nothing's changed
+  send.py HOST app build/ps5/PPSA99477      the files that aren't there yet or are another size, and always the program and its name, those last, each under another name till it's whole; then read back
+  send.py HOST songs DIR [HOW MANY]         song folders into its data/songs: what isn't there yet, and the rest of any that was cut off
+  send.py HOST mine DIR                     a player's own from another computer's data folder (~/GHVita): scores, players, career, ghosts, replays, settings; only what isn't there yet. Not what's that
+                                            computer's own: its sound's and picture's delay, its frame rate, its keyboard and controllers
+Port 2121 (GHV_FTP_PORT). What the game keeps there itself (data/) is never touched by `app`, and nothing's ever deleted."""
+import ftplib, hashlib, io, os, queue, sys, tempfile, threading, time
+
+ROOT = '/data/homebrew/PPSA99477'
+LAST = ('sce_module/libc.prx', 'eboot.bin', 'sce_sys/param.json')
+
+
+def connect(host):
+    f = ftplib.FTP()
+    f.connect(host, int(os.environ.get('GHV_FTP_PORT', 2121)), timeout=30)
+    f.login()
+    f.voidcmd('TYPE I')
+    return f
+
+
+def listing(f, d):
+    """name -> (is it a folder, its size); nothing: it isn't there"""
+    rows = []
+    try:
+        f.cwd(d)
+        f.retrlines('LIST', rows.append)
+    except ftplib.all_errors:
+        return {}
+    out = {}
+    for r in rows:
+        p = r.split(None, 8)
+        if len(p) == 9 and p[8] not in ('.', '..'):
+            out[p[8]] = (p[0][0] == 'd', int(p[4]) if p[4].isdigit() else 0)
+    return out
+
+
+def tree(f, d, rel=''):
+    out = {}
+    for n, (folder, size) in listing(f, d + ('/' + rel if rel else '')).items():
+        r = rel + '/' + n if rel else n
+        if folder:
+            if r != 'data':
+                out.update(tree(f, d, r))
+        else:
+            out[r] = size
+    return out
+
+
+def put_all(host, jobs, base, hands=3):
+    """(where it is here, its name there) each, a few at a time. A file counts as sent when the console has said so, nothing else does"""
+    q, why, done, sent, t = queue.Queue(), {}, set(), [0], time.time()
+    made, lock = set(), threading.Lock()
+    for j in jobs:
+        q.put(j)
+
+    def folder(f, d):
+        with lock:
+            if d in made or d in ('', '/', '/data', '/data/homebrew'):
+                return
+        folder(f, os.path.dirname(d))
+        try:
+            f.mkd(d)
+        except ftplib.error_perm:
+            pass                        # (it's there)
+        with lock:
+            made.add(d)
+
+    def hand():
+        f = None
+        while True:
+            try:
+                here, there = q.get_nowait()
+            except queue.Empty:
+                break
+            to = base + '/' + there
+            for go in range(5):         # (a console that dozes off or loses its Wi-Fi for a moment)
+                try:
+                    f = f or connect(host)
+                    folder(f, os.path.dirname(to))
+                    part = os.path.dirname(to) + '/.' + os.path.basename(to) + '.up'
+                    with open(here, 'rb') as b:
+                        f.storbinary('STOR ' + part, b, 1 << 18)
+                    try:
+                        f.rename(part, to)
+                    except ftplib.error_perm:
+                        f.delete(to)
+                        f.rename(part, to)
+                    with lock:
+                        done.add(there)
+                        sent[0] += os.path.getsize(here)
+                    break
+                except ftplib.all_errors as e:
+                    why[there] = str(e) or type(e).__name__
+                    try:
+                        f and f.close()
+                    except OSError:
+                        pass
+                    f = None
+                    time.sleep((0.5, 2, 5, 10, 0)[go])
+        if f:
+            f.close()
+
+    hs = [threading.Thread(target=hand) for _ in range(min(hands, max(1, len(jobs))))]
+    [h.start() for h in hs], [h.join() for h in hs]
+    s, bad = time.time() - t, [r for _, r in jobs if r not in done]
+    print('%d files, %.0f MB in %.0f s (%.1f MB/s)%s' % (len(done), sent[0] / 1048576, s, sent[0] / 1048576 / max(s, 0.1),
+                                                          '; %d NOT SENT: ' % len(bad) + '; '.join('%s (%s)' % (r, why.get(r, 'never tried')) for r in bad[:5]) if bad else ''))
+    return not bad
+
+
+MINE = ('achievements.txt', 'arcade.txt', 'avatar.jpg', 'career.txt', 'daily.txt', 'players.txt', 'run.txt', 'runs.txt', 'scores.txt', 'settings.txt', 'tour.txt', 'avatars', 'ghosts', 'players', 'replays')
+NOT_MINE = ('offset_ms', 'video_ms', 'hw_latency', 'frame_rate', 'fps_cap', 'vsync', 'render_scale', 'last_song', 'key_')
+
+
+def mine(src, tmp):
+    """(where it is here, its name there) of everything that's the player's; settings without the lines that are this computer's, in tmp"""
+    jobs = []
+    for top in MINE:
+        at = os.path.join(src, top)
+        for d, _, fs in os.walk(at) if os.path.isdir(at) else [(src, (), [top] if os.path.isfile(at) else [])]:
+            for n in fs:
+                p = os.path.join(d, n)
+                r = os.path.relpath(p, src).replace(os.sep, '/')
+                if os.path.islink(p) or not os.path.isfile(p):
+                    continue
+                if n == 'settings.txt':
+                    q = os.path.join(tmp, r.replace('/', '_'))
+                    with open(p, encoding='utf-8', errors='surrogateescape') as i, open(q, 'w', encoding='utf-8', errors='surrogateescape') as o:
+                        o.writelines(l for l in i if not l.split('=')[0].strip().startswith(NOT_MINE))
+                    p = q
+                jobs.append((p, 'data/' + r))
+    return jobs
+
+
+def main():
+    if len(sys.argv) < 3:
+        sys.exit(__doc__)
+    host, what, a = sys.argv[1], sys.argv[2], sys.argv[3:]
+    f = connect(host)
+    if what == 'mine':
+        with tempfile.TemporaryDirectory() as tmp:
+            all_, folders = mine(a[0], tmp), {}
+            for _, r in all_:
+                d = os.path.dirname(r)
+                if d not in folders:
+                    folders[d] = listing(f, ROOT + '/' + d)
+            jobs = [(p, r) for p, r in all_ if os.path.basename(r) not in folders[os.path.dirname(r)]]
+            print('%d files, %d of them there already (left as they are)' % (len(all_), len(all_) - len(jobs)))
+            sys.exit(0 if put_all(host, jobs, ROOT) else 1)
+    elif what == 'look':
+        print('in /data/homebrew:', ', '.join(sorted(listing(f, '/data/homebrew'))) or 'nothing')
+        t = tree(f, ROOT)
+        print('%s: %d files, %.0f MB; %d songs' % (ROOT, len(t), sum(t.values()) / 1048576, len(listing(f, ROOT + '/data/songs'))))
+    elif what == 'app':
+        there, jobs, last = tree(f, ROOT), [], []
+        for d, _, fs in os.walk(a[0]):
+            for n in fs:
+                p = os.path.join(d, n)
+                r = os.path.relpath(p, a[0])
+                if r in LAST:
+                    last.append((p, r))
+                elif there.get(r) != os.path.getsize(p):
+                    jobs.append((p, r))
+        if not any(r == 'eboot.bin' for _, r in last):
+            sys.exit('%s isn\'t a title: there\'s no program in it' % a[0])
+        print('%d of its files are there already; %d to send' % (len(there), len(jobs) + len(last)))
+        ok = put_all(host, jobs, ROOT) and all(put_all(host, [j], ROOT) for j in sorted(last, key=lambda j: LAST.index(j[1])))
+        for p, r in last:               # (read back: the same to the byte)
+            b = io.BytesIO()
+            f = connect(host)
+            f.retrbinary('RETR %s/%s' % (ROOT, r), b.write, 1 << 18)
+            same = hashlib.sha256(b.getvalue()).digest() == hashlib.sha256(open(p, 'rb').read()).digest()
+            print('%s: %s' % (r, 'as it is here' if same else 'NOT THE SAME'))
+            ok = ok and same
+        now = tree(connect(host), ROOT)
+        short = [r for d, _, fs in os.walk(a[0]) for r in (os.path.relpath(os.path.join(d, n), a[0]) for n in fs) if now.get(r) != os.path.getsize(os.path.join(a[0], r))]
+        print('all of it is there' if ok and not short else 'NOT ALL THERE: ' + ', '.join(short[:6]))
+        sys.exit(0 if ok and not short else 1)
+    elif what == 'songs':
+        # (a song that's there with a file missing is one that was cut off: the rest of it is sent)
+        have, jobs, n, part = listing(f, ROOT + '/data/songs'), [], 0, 0
+        for s in sorted(os.listdir(a[0])):
+            d = os.path.join(a[0], s)
+            if not os.path.isdir(d) or (len(a) > 1 and s not in have and n >= int(a[1])):
+                continue
+            want = {os.path.relpath(os.path.join(q, x), a[0]).replace(os.sep, '/'): os.path.join(q, x) for q, _, fs in os.walk(d) for x in fs}
+            if s in have:
+                there = {}
+                for q in {os.path.dirname(r) for r in want}:
+                    there.update((q + '/' + x, 1) for x in listing(f, ROOT + '/data/songs/' + q))
+                want = {r: w for r, w in want.items() if r not in there}
+                part += bool(want)
+            else:
+                n += 1
+            jobs += [(w, 'data/songs/' + r) for r, w in want.items()]
+        print('%d songs are there%s; %d to send' % (len(have), ', %d of them not whole' % part if part else '', n))
+        sys.exit(0 if not jobs or put_all(host, jobs, ROOT) else 1)
+    else:
+        sys.exit(__doc__)
+
+
+main()

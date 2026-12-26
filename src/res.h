@@ -99,6 +99,7 @@ Tex * res_band_sheet(int role, const char * name);
 Tex * res_band_thumb(const char * name);        // their picture for the options (NULL: none)
 Tex * res_band_alt(int role);
 Band3D * res_menu_band3d(int role, const char * name, int hue);   // the menus' own set (never the song's band)
+bool res_fx_ready(void);        // the fire of a hit made ready for a Vita (the release's own step)
 Band3D * res_band3d(int role, const char * name, int hue);    // that member's 3D model (NULL: none; name NULL frees it)                   // that member's wilder loop (NULL: none), loaded with the sheet
 bool res_band3d_there(int role, const char * name, int hue);   // loaded already, just so
 bool res_band3d_waits(int role, const char * name, int hue, bool take);     // they're in the menus, just so (take: and go on stage)

@@ -1,0 +1,443 @@
+// What a PS5 title hasn't got and this game's libraries ask for (tools/ps5/build.py links it in, and refuses a program that still wants something nobody gives).
+// A title is given the console's own C library, kernel and network ones and no more. Three kinds of thing go wrong, all of them quiet:
+//   - a function the SDK's lists have and no library a title loads does: it links, it's nothing at run time, and the first call of it jumps to address 0 (names looked up on the network, isatty, dl*);
+//   - one that's there and refuses: fcntl of a socket (curl then gives up on every connection);
+//   - printing: it goes nowhere (ps5_start has it go to the log).
+// Learned from two others' ports, and written afresh: ps5-native-app-boilerplate's console_curl.c (github.com/BlackBearRevived) and PS5_Sunshine's shims.c (github.com/griches, MIT)
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include <arpa/inet.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <netdb.h>
+#include <netinet/in.h>
+#include <pthread.h>
+#include <stdarg.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/socket.h>
+#include <sys/stat.h>
+#include <time.h>
+#include <unistd.h>
+
+// (the game's own memory: the GL SDK's app_heap.c keeps it, out of the console's 16 GB and not the few hundred MB a title's malloc has. The pictures of a band and a venue are unpacked in it)
+const size_t ps5_opengl_heap_size = (size_t)3 << 30;
+
+// ------------------------------------------------------------------------------------ the end
+
+int sceSystemServiceLoadExec(const char * path, const char * const * argv);
+int sceKernelUsleep(uint32_t us);
+
+// main's come back (Quit, or an update to start): the system's asked to close the title. One that ends by itself is shown as a crash
+void catchReturnFromMain(int status)
+{
+    (void)status;
+    fflush(NULL);
+    sceSystemServiceLoadExec("exit", NULL);
+    for (;;)
+        sceKernelUsleep(100000);
+}
+
+// ------------------------------------------------------------------------------------ the start
+
+// Before main, and before anything asks for a GHV_ name (plat.h keeps each answer). The game's folder is /data/homebrew/<its title>, which it sees as /app0, its songs and settings in data/ there: in reach of
+// FTP, and an update can put the program itself in place. Where that can't be written (a package, another way of mounting it) they're in the title's own storage, and it can't update itself: GHV_PS5_SEALED
+static int can_write(const char * dir)
+{
+    char p[200];
+    mkdir(dir, 0777);
+    snprintf(p, sizeof(p), "%s/.w", dir);
+    const int fd = open(p, O_WRONLY | O_CREAT | O_TRUNC, 0666);
+    if (fd < 0)
+        return 0;
+    const int ok = write(fd, "w", 1) == 1;
+    close(fd);
+    unlink(p);
+    return ok;
+}
+
+__attribute__((constructor)) static void ps5_start(void)
+{
+    const char * d = "/app0/data";
+    char p[200], q[200], line[600];
+    if (!can_write(d)) {
+        d = "/download0/ghvita";
+        can_write(d);
+        setenv("GHV_PS5_SEALED", "1", 1);
+    }
+    setenv("GHV_DATA", d, 1);
+    setenv("GHV_ASSETS", "/app0/assets", 1);
+    // what's printed goes to the log, the last run's kept beside it
+    snprintf(p, sizeof(p), "%s/log.txt", d), snprintf(q, sizeof(q), "%s/log_prev.txt", d);
+    unlink(q);
+    rename(p, q);
+    if (freopen(p, "w", stdout))
+        setvbuf(stdout, NULL, _IOLBF, 4096);
+    if (freopen(p, "a", stderr))
+        setvbuf(stderr, NULL, _IOLBF, 4096);
+    printf("data in %s\n", d);
+    // the picture's size and rate, as chosen in Options (plat_sdl.c, plat_screen_mode): there before the screen's opened. A start that never got as far as its first few seconds left starting.txt behind
+    // (plat_sdl.c takes it away): this one has the plainest picture there is, or a choice this television hasn't got would be for good
+    setenv("GHV_PS5_MODE", "2560x1440@60", 1);
+    snprintf(p, sizeof(p), "%s/starting.txt", d);
+    FILE * f = fopen(p, "r");
+    const int again = f != NULL;
+    if (f)
+        fclose(f);
+    if ((f = fopen(p, "w")))
+        fputs("1\n", f), fclose(f);
+    snprintf(p, sizeof(p), "%s/screen.txt", d);
+    if (again) {
+        printf("the last start didn't get anywhere: 1080p, nothing smoothed\n");
+        setenv("GHV_PS5_MODE", "1920x1080@60", 1);
+        setenv("GHV_NOMSAA", "1", 1);
+    } else if ((f = fopen(p, "r"))) {
+        if (fgets(line, sizeof(line), f))
+            line[strcspn(line, "\r\n")] = 0, setenv("GHV_PS5_MODE", line, 1);
+        fclose(f);
+    }
+    // tests: NAME=value lines
+    snprintf(p, sizeof(p), "%s/test.txt", d);
+    f = fopen(p, "r");
+    while (f && fgets(line, sizeof(line), f)) {
+        char * eq = strchr(line, '=');
+        line[strcspn(line, "\r\n")] = 0;
+        if (line[0] == 'G' && eq)
+            *eq = 0, setenv(line, eq + 1, 1), printf("test: %s = %s\n", line, eq + 1);
+    }
+    if (f)
+        fclose(f);
+}
+
+// the game's main (build.py calls it so) on a thread with a PC's stack: the first one's is a fraction of that, and the driver's compiler of shaders goes deep
+int ghv_main(int argc, char ** argv);
+static struct { int argc; char ** argv; } given;
+static void * run_game(void * arg)
+{
+    (void)arg;
+    return (void *)(intptr_t)ghv_main(given.argc, given.argv);
+}
+
+int __real_pthread_create(pthread_t * t, const pthread_attr_t * a, void * (*fn)(void *), void * arg);
+int main(int argc, char ** argv)
+{
+    pthread_t t;
+    pthread_attr_t a;
+    void * r = NULL;
+    given.argc = argc, given.argv = argv;
+    pthread_attr_init(&a);
+    pthread_attr_setstacksize(&a, 16u << 20);
+    if (__real_pthread_create(&t, &a, run_game, NULL))
+        return ghv_main(argc, argv);
+    pthread_join(t, &r);
+    return (int)(intptr_t)r;
+}
+
+// (a thread nobody's said a stack for has too little here for what this game's do)
+int __wrap_pthread_create(pthread_t * t, const pthread_attr_t * a, void * (*fn)(void *), void * arg)
+{
+    pthread_attr_t own;
+    if (a)
+        return __real_pthread_create(t, a, fn, arg);
+    pthread_attr_init(&own);
+    pthread_attr_setstacksize(&own, 4u << 20);
+    const int r = __real_pthread_create(t, &own, fn, arg);
+    pthread_attr_destroy(&own);
+    return r;
+}
+
+// ------------------------------------------------------------------------------------ names on the network
+
+int sceNetInit(void);
+int sceNetPoolCreate(const char * name, int size, int flags);
+int sceNetPoolDestroy(int pool);
+int sceNetResolverCreate(const char * name, int pool, int flags);
+int sceNetResolverStartNtoa(int resolver, const char * host, struct in_addr * to, int timeout_us, int tries, int flags);
+int sceNetResolverDestroy(int resolver);
+
+static void net_begin(void) { sceNetInit(); }
+
+static int look_up(const char * name, struct in_addr * to)
+{
+    static pthread_once_t once = PTHREAD_ONCE_INIT;
+    if (inet_pton(AF_INET, name, to) == 1)
+        return 0;
+    pthread_once(&once, net_begin);
+    const int pool = sceNetPoolCreate("names", 16 * 1024, 0);
+    if (pool < 0)
+        return EAI_MEMORY;
+    int r = EAI_FAIL;
+    const int id = sceNetResolverCreate("names", pool, 0);
+    if (id >= 0) {
+        r = sceNetResolverStartNtoa(id, name, to, 5000000, 2, 0) < 0 ? EAI_NONAME : 0;
+        sceNetResolverDestroy(id);
+    }
+    sceNetPoolDestroy(pool);
+    return r;
+}
+
+// (one address, the old kind: what the console looks up)
+int getaddrinfo(const char * node, const char * service, const struct addrinfo * hints, struct addrinfo ** out)
+{
+    *out = NULL;
+    const int family = hints ? hints->ai_family : AF_UNSPEC, flags = hints ? hints->ai_flags : 0;
+    if (family != AF_UNSPEC && family != AF_INET)
+        return EAI_FAMILY;
+    struct in_addr to;
+    to.s_addr = htonl(flags & AI_PASSIVE ? INADDR_ANY : INADDR_LOOPBACK);
+    if (node) {
+        const int r = flags & AI_NUMERICHOST ? inet_pton(AF_INET, node, &to) == 1 ? 0 : EAI_NONAME : look_up(node, &to);
+        if (r)
+            return r;
+    }
+    struct { struct addrinfo a; struct sockaddr_in in; } * e = calloc(1, sizeof(*e));
+    if (!e)
+        return EAI_MEMORY;
+    e->in.sin_len = sizeof(e->in), e->in.sin_family = AF_INET, e->in.sin_port = htons((uint16_t)(service ? atoi(service) : 0)), e->in.sin_addr = to;
+    e->a.ai_family = AF_INET, e->a.ai_socktype = hints && hints->ai_socktype ? hints->ai_socktype : SOCK_STREAM, e->a.ai_protocol = hints ? hints->ai_protocol : 0;
+    e->a.ai_addrlen = sizeof(e->in), e->a.ai_addr = (struct sockaddr *)&e->in;
+    *out = &e->a;
+    return 0;
+}
+
+void freeaddrinfo(struct addrinfo * a)
+{
+    while (a) {
+        struct addrinfo * next = a->ai_next;
+        free(a);
+        a = next;
+    }
+}
+
+const char * gai_strerror(int code)
+{
+    return !code ? "no error" : code == EAI_NONAME ? "no such name" : code == EAI_MEMORY ? "out of memory" : "the name couldn't be looked up";
+}
+
+int getnameinfo(const struct sockaddr * a, socklen_t len, char * host, size_t host_size, char * service, size_t service_size, int flags)
+{
+    (void)flags;
+    if (!a || a->sa_family != AF_INET || len < sizeof(struct sockaddr_in))
+        return EAI_FAMILY;
+    const struct sockaddr_in * in = (const struct sockaddr_in *)a;
+    if (host && host_size && !inet_ntop(AF_INET, &in->sin_addr, host, (socklen_t)host_size))
+        return EAI_FAIL;
+    if (service && service_size)
+        snprintf(service, service_size, "%u", (unsigned)ntohs(in->sin_port));
+    return 0;
+}
+
+struct hostent * gethostbyname(const char * name)
+{
+    (void)name;
+    return NULL;                        // (curl asks getaddrinfo)
+}
+
+unsigned if_nametoindex(const char * name)
+{
+    (void)name;
+    return 0;
+}
+
+// ------------------------------------------------------------------------------------ sockets that don't wait
+
+// The console's own switch for it: fcntl's either refused on a socket (EINVAL) or taken and not done, and a socket that waits holds a finished download till the other side hangs up
+enum { NBIO = 0x1200 };
+int __real_fcntl(int fd, int what, ...);
+
+static int is_socket(int fd)
+{
+    int kind = 0;
+    socklen_t n = sizeof(kind);
+    return getsockopt(fd, SOL_SOCKET, SO_TYPE, &kind, &n) == 0;
+}
+
+int __wrap_fcntl(int fd, int what, ...)
+{
+    va_list ap;
+    va_start(ap, what);
+    const intptr_t arg = va_arg(ap, intptr_t);
+    va_end(ap);
+    const int before = errno;
+    if ((what == F_SETFL || what == F_GETFL || what == F_GETFD || what == F_SETFD) && is_socket(fd)) {
+        int on = 0;
+        socklen_t n = sizeof(on);
+        if (what == F_GETFD || what == F_SETFD)
+            return 0;                   // (it never starts another program)
+        if (what == F_GETFL)
+            return getsockopt(fd, SOL_SOCKET, NBIO, &on, &n) < 0 ? -1 : O_RDWR | (on ? O_NONBLOCK : 0);
+        on = (arg & O_NONBLOCK) != 0;
+        return setsockopt(fd, SOL_SOCKET, NBIO, &on, sizeof(on));
+    }
+    errno = before;
+    return __real_fcntl(fd, what, arg);
+}
+
+int pipe2(int fd[2], int flags)
+{
+    if (pipe(fd))
+        return -1;
+    for (int i = 0; i < 2; i++)
+        if (flags & O_NONBLOCK)
+            __real_fcntl(fd[i], F_SETFL, O_NONBLOCK);
+    return 0;
+}
+
+// ------------------------------------------------------------------------------------ paths
+
+// (refused to a title, all three: there's no folder it's in, and lstat says every place is taken. Its folders have no links in them: the path is what it says)
+int lstat(const char * path, struct stat * st)
+{
+    return stat(path, st);
+}
+
+char * getcwd(char * to, size_t size)
+{
+    static const char home[] = "/app0";
+    if (!to && !(to = malloc(size = size ? size : sizeof(home))))
+        return NULL;
+    if (size < sizeof(home)) {
+        errno = ERANGE;
+        return NULL;
+    }
+    return memcpy(to, home, sizeof(home));
+}
+
+char * realpath(const char * path, char * to)
+{
+    struct stat st;
+    if (!path || stat(path, &st))
+        return NULL;
+    if (!to && !(to = malloc(1024)))
+        return NULL;
+    snprintf(to, 1024, "%s%s", path[0] == '/' ? "" : "/app0/", path);
+    return to;
+}
+
+// ------------------------------------------------------------------------------------ what there's none of
+
+int isatty(int fd)
+{
+    (void)fd;
+    errno = ENOTTY;
+    return 0;
+}
+
+FILE * popen(const char * command, const char * mode)
+{
+    (void)command, (void)mode;
+    errno = ENOSYS;
+    return NULL;
+}
+
+int pclose(FILE * f)
+{
+    (void)f;
+    errno = ENOSYS;
+    return -1;
+}
+
+struct passwd;
+int getpwuid_r(unsigned who, struct passwd * e, char * room, size_t size, struct passwd ** out)
+{
+    (void)who, (void)e, (void)room, (void)size;
+    *out = NULL;
+    return ENOENT;
+}
+
+void openlog(const char * name, int option, int facility) { (void)name, (void)option, (void)facility; }
+void syslog(int level, const char * fmt, ...) { (void)level, (void)fmt; }
+void closelog(void) { }
+
+int dladdr(const void * at, void * info)
+{
+    (void)at, (void)info;
+    return 0;
+}
+void * dlopen(const char * path, int how)
+{
+    (void)path, (void)how;
+    return NULL;
+}
+void * dlsym(void * from, const char * name)
+{
+    (void)from, (void)name;
+    return NULL;
+}
+int dlclose(void * h)
+{
+    (void)h;
+    return -1;
+}
+char * dlerror(void)
+{
+    static char no[] = "there's nothing to load here";
+    return no;
+}
+
+struct termios;
+int tcgetattr(int fd, struct termios * t)
+{
+    (void)fd, (void)t;
+    errno = ENOTTY;
+    return -1;
+}
+int tcsetattr(int fd, int when, const struct termios * t)
+{
+    (void)fd, (void)when, (void)t;
+    errno = ENOTTY;
+    return -1;
+}
+
+// (a kernel call by its number: a title that makes one itself is stopped on the spot. Whoever asks has another way)
+int syscall(int number, ...)
+{
+    (void)number;
+    errno = ENOSYS;
+    return -1;
+}
+
+// (zstd tells whoever's watching it: nobody)
+unsigned long long ZSTD_trace_decompress_begin(const void * d)
+{
+    (void)d;
+    return 0;
+}
+void ZSTD_trace_decompress_end(unsigned long long id, const void * t) { (void)id, (void)t; }
+
+// (the libraries' own names for these two; a jump, not a call: setjmp keeps the frame of whoever called it)
+__asm__(".text\n.globl _setjmp\n_setjmp:\n    jmp *setjmp@GOTPCREL(%rip)\n.globl _longjmp\n_longjmp:\n    jmp *longjmp@GOTPCREL(%rip)\n");
+
+// ------------------------------------------------------------------------------------ the time
+
+// (what a certificate's dates are checked by: worked out here, right for every date there is. Days since 1970 into a year, a month and a day, counting years from March so that a leap day is a year's last)
+struct tm * gmtime_r(const time_t * when, struct tm * t)
+{
+    long long days = *when / 86400, left = *when % 86400;
+    if (left < 0)
+        left += 86400, days--;
+    memset(t, 0, sizeof(*t));
+    t->tm_hour = (int)(left / 3600), t->tm_min = (int)(left / 60 % 60), t->tm_sec = (int)(left % 60);
+    t->tm_wday = (int)(((days + 4) % 7 + 7) % 7);
+    const long long z = days + 719468, era = (z >= 0 ? z : z - 146096) / 146097;
+    const unsigned doe = (unsigned)(z - era * 146097), yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365, doy = doe - (365 * yoe + yoe / 4 - yoe / 100), mp = (5 * doy + 2) / 153;
+    const unsigned d = doy - (153 * mp + 2) / 5 + 1, m = mp < 10 ? mp + 3 : mp - 9;
+    const long long y = (long long)yoe + era * 400 + (m <= 2);
+    static const int before[12] = {0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334};
+    t->tm_mday = (int)d, t->tm_mon = (int)m - 1, t->tm_year = (int)(y - 1900);
+    t->tm_yday = before[t->tm_mon] + t->tm_mday - 1 + (m > 2 && ((y % 4 == 0 && y % 100 != 0) || y % 400 == 0));
+    return t;
+}
+
+struct tm * localtime_r(const time_t * when, struct tm * t)
+{
+    static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+    pthread_mutex_lock(&lock);
+    const struct tm * l = localtime(when);
+    if (l)
+        *t = *l;
+    pthread_mutex_unlock(&lock);
+    return l ? t : gmtime_r(when, t);
+}

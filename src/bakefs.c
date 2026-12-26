@@ -50,7 +50,8 @@ typedef struct {
 
 static BakeEntry * ents;
 static int nents = -1;          // -1: not looked yet
-static char bake_path[2][600];
+static char bake_path[3][600];           // (the third: the pictures made ready for a Vita, `ready` below)
+static uint8_t pack_key[28];            // (the packs' sizes and counts and the build: what a list of places in them is good for)
 
 static uint32_t le32(const uint8_t * p) { return p[0] | p[1] << 8 | p[2] << 16 | (uint32_t)p[3] << 24; }
 
@@ -59,6 +60,48 @@ FILE * __real_fopen(const char * path, const char * mode);
 #else
 #define __real_fopen fopen
 #endif
+
+// LZ4's blocks unpacked (tools/rawpack.c packs them): the bytes made, -1 for ones that make no sense
+long unlz4(const uint8_t * s, size_t n, uint8_t * d, size_t cap)
+{
+    const uint8_t * const e = s + n;
+    uint8_t * o = d, * const oe = d + cap;
+    while (s < e) {
+        const unsigned t = *s++;
+        size_t l = t >> 4;
+        for (unsigned b = l == 15 ? 255 : 0; b == 255; l += b) {
+            if (s >= e)
+                return -1;
+            b = *s++;
+        }
+        if (l > (size_t)(e - s) || l > (size_t)(oe - o))
+            return -1;
+        memcpy(o, s, l);
+        o += l, s += l;
+        if (s >= e)
+            break;                      // (the last has nothing to repeat)
+        if (e - s < 2)
+            return -1;
+        const size_t off = s[0] | s[1] << 8;
+        s += 2;
+        l = t & 15;
+        for (unsigned b = l == 15 ? 255 : 0; b == 255; l += b) {
+            if (s >= e)
+                return -1;
+            b = *s++;
+        }
+        l += 4;
+        if (!off || off > (size_t)(o - d) || l > (size_t)(oe - o))
+            return -1;
+        // (a run repeats itself: what's there so far twice over, and so on)
+        for (size_t have = off; l;) {
+            const size_t c = have < l ? have : l;
+            memcpy(o, o - have, c);
+            o += c, l -= c, have += c;
+        }
+    }
+    return o - d;
+}
 
 static int by_name(const void * a, const void * b)
 {
@@ -245,8 +288,6 @@ static void idx_save(const char * path, const uint8_t key[28])
     free(d);
 }
 
-static uint8_t pack_key[28];            // (the packs' sizes and counts and the build: what a list of places in them is good for)
-
 static void load_index_now(void)
 {
     nents = 0;
@@ -345,7 +386,7 @@ int bakefs_list(const char * dir, void (*fn)(const char * name, void * user), vo
 // Each pack opened once and read from where asked, straight into the reader's own memory. Every file opened the 380 MB
 // pack again and came through two streams of newlib's 1 KB: twenty thousand small reads a song's loading, on an SD card
 // (the user: "the vita runs the game on" a slow one)
-static int pack_fd[2] = {-1, -1};
+static int pack_fd[3] = {-1, -1, -1};
 static pthread_mutex_t pack_lock = PTHREAD_MUTEX_INITIALIZER;
 
 static int raw_open(const char * p)
@@ -408,6 +449,117 @@ static int pack_read_now(int pack, void * to, int n, long at)
         plat_sleep_us(20000);
     }
     return got;
+}
+
+// ---- what's made ready for a Vita ----
+// A third pack beside the bake's two (tools/ready_tex.py, ready_tex.bin): the band's and the venues' pictures as its GPU takes them, each found by what it was made of (gfx.c), and what each venue's and
+// each rocker's loading reads (a list as wants_save writes them, found by its key), so that the first time has it read ahead too. A Vita made every picture itself the first time it came up: 39 seconds of
+// the 42 its first song took. ready_tex.txt says which one goes with this build's bake; it's the package's own, or one brought into the data folder since (update.c).
+// "GHVRDY02", how many there are, the file's size, 16 bytes of what they were made from; the index's place and its crc; the sizes and counts of the bake's two packs; 8 bytes of nothing. In the index: the
+// four numbers it's found by, its place, how many bytes there and how many unpacked (LZ4's blocks; the same number: as they are)
+enum { RDY_HEAD = 64, RDY_ENT = 28 };
+typedef struct { uint32_t of[4], at, n, raw; } Ready;
+static struct {
+    pthread_mutex_t lock;
+    bool looked, lists;         // (lists: they're of the bake that's here)
+    uint32_t id;                // (its index's crc: what a list of places in it is good for)
+    Ready * e;
+    int n;
+} ready = {.lock = PTHREAD_MUTEX_INITIALIZER};
+
+static int by_of(const void * a, const void * b)
+{
+    const uint32_t * x = ((const Ready *)a)->of, * y = ((const Ready *)b)->of;
+    for (int i = 0; i < 4; i++)
+        if (x[i] != y[i])
+            return x[i] < y[i] ? -1 : 1;
+    return 0;
+}
+
+// want: the one made from that (32 letters), NULL: whichever it is
+static bool ready_try(const char * path, const char * want)
+{
+    FILE * f = __real_fopen(path, "rb");
+    if (!f)
+        return false;
+    uint8_t h[RDY_HEAD], * b = NULL;
+    Ready * e = NULL;
+    bool ok = fread(h, 1, RDY_HEAD, f) == RDY_HEAD && !memcmp(h, "GHVRDY02", 8);
+    for (int i = 0; i < 16 && ok && want; i++) {
+        char two[3];
+        snprintf(two, sizeof(two), "%02x", h[16 + i]);
+        ok = !strncmp(two, want + i * 2, 2);
+    }
+    const uint32_t n = ok ? le32(h + 8) : 0;
+    ok = ok && n && n < 20000 && fseek(f, 0, SEEK_END) == 0 && (uint32_t)ftell(f) == le32(h + 12) &&          // (cut short by a full card: left alone)
+         (b = malloc((size_t)n * RDY_ENT)) && (e = malloc((size_t)n * sizeof(*e))) && fseek(f, (long)le32(h + 32), SEEK_SET) == 0 && fread(b, RDY_ENT, n, f) == n &&
+         crc32(0, b, n * RDY_ENT) == le32(h + 36);
+    for (uint32_t i = 0; i < n && ok; i++) {
+        const uint8_t * r = b + i * RDY_ENT;
+        for (int k = 0; k < 4; k++)
+            e[i].of[k] = le32(r + k * 4);
+        e[i].at = le32(r + 16), e[i].n = le32(r + 20), e[i].raw = le32(r + 24);
+    }
+    fclose(f);
+    free(b);
+    if (!ok) {
+        free(e);
+        return false;
+    }
+    snprintf(bake_path[2], sizeof(bake_path[2]), "%s", path);
+    ready.lists = !memcmp(h + 40, pack_key + 12, 16);
+    ready.id = le32(h + 36), ready.e = e, ready.n = (int)n;
+    return true;
+}
+
+static void ready_open(void)
+{
+    pthread_mutex_lock(&ready.lock);
+    if (!ready.looked) {
+        ready.looked = true;
+        char at[2][600], want[40] = "";
+        snprintf(at[0], sizeof(at[0]), "%sready_tex.bin", plat_data_dir());
+        snprintf(at[1], sizeof(at[1]), "%sready_tex.txt", plat_asset_dir());
+        FILE * f = __real_fopen(at[1], "r");
+        if (f) {
+            if (fscanf(f, "%39s", want) != 1 || strlen(want) != 32)
+                want[0] = 0;
+            fclose(f);
+        }
+        snprintf(at[1], sizeof(at[1]), "%sready_tex.bin", plat_asset_dir());
+#ifdef GHV_BAKEFS_TEST
+        if (getenv("GHV_READYPACK"))
+            snprintf(at[1], sizeof(at[1]), "%s", getenv("GHV_READYPACK"));
+#endif
+        // (another bake's is still good for every picture that hasn't changed)
+        for (int any = !want[0]; any < 2 && !ready.n; any++)
+            for (int i = 0; i < 2 && !ready.n; i++)
+                ready_try(at[i], any ? NULL : want);
+        if (ready.n)
+            plat_log("bakefs: %d pictures and lists ready made, from %s%s", ready.n, bake_path[2], ready.lists ? "" : " (another bake's)");
+    }
+    pthread_mutex_unlock(&ready.lock);
+}
+
+uint8_t * bakefs_ready(const uint32_t of[4], long * n)
+{
+    if (!bakefs_active())
+        return NULL;
+    ready_open();
+    Ready want;
+    memcpy(want.of, of, sizeof(want.of));
+    const Ready * r = ready.n ? bsearch(&want, ready.e, (size_t)ready.n, sizeof(*ready.e), by_of) : NULL;
+    uint8_t * in = r ? malloc(r->n ? r->n : 1) : NULL, * out = NULL;
+    if (in && pack_read(2, in, (int)r->n, (long)r->at) == (int)r->n) {
+        if (r->n == r->raw)
+            out = in, in = NULL;
+        else if ((out = malloc(r->raw)) != NULL && unlz4(in, r->n, out, r->raw) != (long)r->raw)
+            free(out), out = NULL;
+    }
+    free(in);
+    if (out)
+        *n = (long)r->raw;
+    return out;
 }
 
 typedef struct {
@@ -594,7 +746,15 @@ FILE * bakefs_open(const char * rel)
 void bakefs_ahead(const char * const * keys, int n, uint32_t song) { (void)keys, (void)n, (void)song; }
 void bakefs_ahead_note(const char * key, bool poses) { (void)key, (void)poses; }
 void bakefs_ahead_end(void) { }
+bool bakefs_ahead_on(void) { return false; }
+uint8_t * bakefs_ready(const uint32_t of[4], long * n) { (void)of, (void)n; return NULL; }
 #endif
+
+uint8_t * bakefs_ready_named(const char * name, uint32_t what, long * n)
+{
+    const uint32_t of[4] = {(uint32_t)crc32(0, (const uint8_t *)name, (uInt)strlen(name)), (uint32_t)strlen(name), what, 0};
+    return bakefs_ready(of, n);
+}
 
 #ifdef BAKEFS_ON
 // A folder of the package's, once something looked for in it wasn't there: its names, read once. The package doesn't change while the game runs,
@@ -731,7 +891,7 @@ typedef struct {
     char key[72];
     Want * e;
     int n, cap;
-    bool noted;                 // (gone through this time: what it is now, against what it was)
+    bool over;                  // (its loading's done: whatever of it nobody took isn't wanted)
 } WantList;
 static struct {
     pthread_mutex_t lock;
@@ -767,6 +927,14 @@ static Want * wants_add(WantList * l)
     return &l->e[l->n++];
 }
 
+// (what a list's good for: the packs it was noted with)
+static void ahead_key(uint8_t k[16])
+{
+    ready_open();
+    memcpy(k, pack_key + 12, 16);
+    wr32(k + 12, le32(k + 12) ^ ready.id * 2654435761u);
+}
+
 static void ahead_path(char * out, size_t size, const char * key)
 {
     snprintf(out, size, "%stmp/ahead/%s", plat_data_dir(), key);
@@ -786,36 +954,79 @@ static char * pose_name(const char * path, uint32_t song, bool out)
     return r;
 }
 
+static uint8_t * file_whole(const char * path, uint32_t * n)
+{
+    const int fd = raw_open(path);
+    if (fd < 0)
+        return NULL;
+#ifdef __vita__
+    const long size = (long)sceIoLseek(fd, 0, SCE_SEEK_END);
+#else
+    const long size = (long)lseek(fd, 0, SEEK_END);
+#endif
+    uint8_t * m = size > 0 && size <= AHEAD_FILE ? malloc((size_t)size) : NULL;
+    long got = 0;
+    while (m && got < size) {
+        const int r = raw_pread(fd, m + got, (int)(size - got), got);
+        if (r <= 0)
+            break;
+        got += r;
+    }
+#ifdef __vita__
+    sceIoClose(fd);
+#else
+    close(fd);
+#endif
+    if (m && got != size)
+        free(m), m = NULL;
+    *n = m ? (uint32_t)size : 0;
+    return m;
+}
+
+// a list's entries: how many, then each one's pack, place, bytes and name
+static void wants_take(WantList * l, const uint8_t * b, long size, uint32_t song)
+{
+    long at = 4;
+    for (uint32_t i = 0, n = size >= 4 ? le32(b) : 0; i < n && i < 4000 && at + 11 <= size; i++) {
+        const uint8_t * r = b + at;
+        const int nl = r[9] | r[10] << 8;
+        char name[600];
+        at += 11;
+        if (nl >= (int)sizeof(name) || at + nl > size)
+            break;
+        memcpy(name, b + at, (size_t)nl), name[nl] = 0;
+        at += nl;
+        Want * w = wants_add(l);
+        if (!w)
+            break;
+        w->pack = r[0] < 3 ? r[0] : 0, w->at = (long)le32(r + 1), w->n = le32(r + 5);
+        if (nl && !(w->path = pose_name(name, song, false)))
+            w->state = 3;
+        else if (!nl && w->n > AHEAD_ONE)
+            w->state = 3;
+    }
+}
+
 static void wants_load(WantList * l, const char * key, uint32_t song)
 {
     char path[700];
     snprintf(l->key, sizeof(l->key), "%s", key);
     ahead_path(path, sizeof(path), key);
-    FILE * f = __real_fopen(path, "rb");
-    if (!f)
-        return;
     // (good for the packs it was noted with, whatever the build: a list that's gone stale only has things read that nobody asks for)
-    uint8_t h[28];
-    if (fread(h, 1, sizeof(h), f) == sizeof(h) && !memcmp(h, "GHVAHD02", 8) && !memcmp(h + 8, pack_key + 12, 16))
-        for (uint32_t i = 0, n = le32(h + 24); i < n && i < 4000; i++) {
-            uint8_t r[11];
-            char name[600];
-            if (fread(r, 1, sizeof(r), f) != sizeof(r))
-                break;
-            const int nl = r[9] | r[10] << 8;
-            if (nl >= (int)sizeof(name) || fread(name, 1, (size_t)nl, f) != (size_t)nl)
-                break;
-            name[nl] = 0;
-            Want * w = wants_add(l);
-            if (!w)
-                break;
-            w->pack = r[0] & 1, w->at = (long)le32(r + 1), w->n = le32(r + 5);
-            if (nl && !(w->path = pose_name(name, song, false)))
-                w->state = 3;
-            else if (!nl && w->n > AHEAD_ONE)
-                w->state = 3;
-        }
-    fclose(f);
+    uint32_t n = 0;
+    uint8_t * b = file_whole(path, &n), key_[16];
+    ahead_key(key_);
+    if (b && n >= 28 && !memcmp(b, "GHVAHD03", 8) && !memcmp(b + 8, key_, 16))
+        wants_take(l, b + 24, (long)n - 24, song);
+    free(b);
+    if (l->n || !ready.lists)
+        return;
+    // (never loaded here yet: the one that came with the game)
+    long size = 0;
+    b = bakefs_ready_named(key, READY_LIST, &size);
+    if (b)
+        wants_take(l, b, size, song);
+    free(b);
 }
 
 static void wants_save(const WantList * l, uint32_t song)
@@ -835,7 +1046,7 @@ static void wants_save(const WantList * l, uint32_t song)
         return;
     setvbuf(f, NULL, _IOFBF, 32 * 1024);
     uint8_t h[28];
-    memcpy(h, "GHVAHD02", 8), memcpy(h + 8, pack_key + 12, 16), wr32(h + 24, (uint32_t)l->n);
+    memcpy(h, "GHVAHD03", 8), ahead_key(h + 8), wr32(h + 24, (uint32_t)l->n);
     bool ok = fwrite(h, 1, sizeof(h), f) == sizeof(h);
     for (int i = 0; ok && i < l->n; i++) {
         const Want * w = &l->e[i];
@@ -871,33 +1082,26 @@ static bool wants_within(const WantList * a, const WantList * b)
     return true;
 }
 
-static uint8_t * file_whole(const char * path, uint32_t * n)
+static void ahead_lock_ready(void)
 {
-    const int fd = raw_open(path);
-    if (fd < 0)
-        return NULL;
-#ifdef __vita__
-    const long size = (long)sceIoLseek(fd, 0, SCE_SEEK_END);
-#else
-    const long size = (long)lseek(fd, 0, SEEK_END);
-#endif
-    uint8_t * m = size > 0 && size <= AHEAD_FILE ? malloc((size_t)size) : NULL;
-    long got = 0;
-    while (m && got < size) {
-        const int r = raw_pread(fd, m + got, (int)(size - got), got);
-        if (r <= 0)
-            break;
-        got += r;
+    pthread_mutex_lock(&ahead.lock);
+    while (!ahead.ready) {
+        pthread_mutex_unlock(&ahead.lock);
+        plat_sleep_us(300);
+        pthread_mutex_lock(&ahead.lock);
     }
-#ifdef __vita__
-    sceIoClose(fd);
-#else
-    close(fd);
-#endif
-    if (m && got != size)
-        free(m), m = NULL;
-    *n = m ? (uint32_t)size : 0;
-    return m;
+}
+
+// (with the lock) nobody wants the rest of it: a rocker in other colours reads other pictures than their list has, and what's left of one thing's took the room the next one's needed
+static void wants_drop(WantList * l)
+{
+    l->over = true;
+    for (int i = 0; i < l->n; i++) {
+        Want * w = &l->e[i];
+        if (w->state == 2 && w->mem)
+            ahead.bytes -= (long)w->n, free(w->mem), w->mem = NULL;
+        w->state = w->state == 1 ? 1 : 3;           // (the one being read now goes when it's there)
+    }
 }
 
 static int ahead_reader(void * arg)
@@ -939,6 +1143,8 @@ static int ahead_reader(void * arg)
         w->mem = m, w->n = m ? n : w->n;
         ahead.bytes += m ? (long)n : 0;
         w->state = m ? 2 : 3;
+        if (l->over)
+            wants_drop(l);
         i++;
     }
     // (as long as it may be asked for)
@@ -1000,10 +1206,22 @@ void bakefs_ahead(const char * const * keys, int n, uint32_t song)
     }
 }
 
+bool bakefs_ahead_on(void)
+{
+    return __atomic_load_n(&ahead.on, __ATOMIC_ACQUIRE);
+}
+
 void bakefs_ahead_note(const char * key, bool poses)
 {
     if (!ahead.live)
         return;
+    if (!key && ahead.now >= 0) {
+        ahead_lock_ready();
+        for (int i = 0; i < ahead.nlist; i++)
+            if (!strcmp(ahead.list[i].key, ahead.note[ahead.now].key))
+                wants_drop(&ahead.list[i]);
+        pthread_mutex_unlock(&ahead.lock);
+    }
     ahead.now = -1, ahead.poses = poses;
     for (int i = 0; i < ahead.nnote && key; i++)
         if (!strcmp(ahead.note[i].key, key))
@@ -1040,16 +1258,6 @@ static void note_pack(int pack, int n, long at)
             return;
         w->pack = (uint8_t)pack, w->at = at + done, w->n = (uint32_t)k;
         done += k;
-    }
-}
-
-static void ahead_lock_ready(void)
-{
-    pthread_mutex_lock(&ahead.lock);
-    while (!ahead.ready) {
-        pthread_mutex_unlock(&ahead.lock);
-        plat_sleep_us(300);
-        pthread_mutex_lock(&ahead.lock);
     }
 }
 

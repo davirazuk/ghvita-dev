@@ -42,6 +42,10 @@ bool update_path_ok(const char * path)
 {
     if (!path[0] || path[0] == '/' || strstr(path, "..") || strchr(path, ':') || strchr(path, '\\'))
         return false;
+#if defined(__PROSPERO__) || defined(GHV_PS5_TEST)
+    if (!strncmp(path, "sce_sys/", 8) || !strncmp(path, "sce_module/", 11))
+        return true;                    // (a PS5 title's name and pictures, and the library it's started with)
+#endif
     return !strcmp(path, "eboot.bin") || !strcmp(path, "updater.bin") || !strncmp(path, "assets/", 7);
 }
 

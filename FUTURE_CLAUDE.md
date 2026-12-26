@@ -3618,7 +3618,21 @@ songs in one session, menus between them, on the build with worker threads (buil
       the PROCESSOR that's short, not the graphics: posing on the GPU is the thing to do. A cut poses whoever's in it on the main thread, 10 ms each: that's the 40 to 50 ms frames.
       8. "the Vita seems stuck at loading, like forever" (build 1282, the first start after an update, in Portuguese): lang.c's patterns, see CHANGES.md. THE LESSON: the emulated Vita's tests skipped "What's new" (9999 in
          seen.txt) and ran in English. Start it as a player has it before a release: their language, the page due (the kit's vnews.sh).
+      RELEASED: 8 in v1283; 1, 2, 3, 4, 6 and 7 in v1285 (CHANGES.md "The Vita's GPU poses the band"; 1284 never came out); 5 in v1286: all cores make the pictures, 18.0 -> 15.2 s from nothing on the emulated Vita with a
+      slow card, and 7.5 with ready_tex.bin in ux0:data/ghvita (tools/ready_tex.py; THEIR CARD gets it by hand, it's in no release: 71 MB more would send every Vita the whole game again). THE REAL VITA HASN'T SAID YET:
+      read its log.txt after they've played (frame times, "loaded in").
 - [ ] AF. LAST OF ALL, "only after everything": "I'm gonna jailbreak my PS5 today. It is on 14.40. Bet you can't make a working PS5 version." A homebrew build for their own console.
+      2026-12-25 (night): everything's in tools/ps5 (README.md). The PC's game whole: src/gl_core.c is its drawing on OpenGL's core profile (tools/ps5/same.sh, many.sh hold it against the PC's own); SDL2 for the pad, the
+      sound and the threads; the title is PPSA99477 in /data/homebrew, songs and settings in its data/. Its program links with nothing missing (build.py checks each function against the console's own libraries). It updates
+      itself from a release called "ps5" (publish.py makes it; update_test.sh: a good update, a damaged one, a stuck one). IT HAS NEVER RUN ON A CONSOLE as of this line: the first thing to read is data/log.txt there (send.py).
+      Publish nothing for it until it has.
+- [x] AG. "Looking at your screenshots, can't you see the thread hand on those female characters is all fucked?" (2026-12-25, ~20:50, of a sheet I had just called right). They were: CHANGES.md "The women's fret hands hold the neck".
+      THE LESSON, again: I looked at those pictures for the notes and the lights and not at the people in them. tools/dev/hands.sh shows any rocker's fret hand close and says how often it's off the neck; do both roles and a
+      woman and a man side by side. The cause wasn't the fingers (where the last three goes at it were) but the arm: too short, it left the hand on the way to the shoulder. The chain, in order: the layers, arm_attach,
+      hold_close, fret_palm (new: where the hand IS), fret_fit (the fingers), arms_set (the arm to wherever the hand is).
+- [x] AH. "and make sure updater works" (2026-12-25): THEIR VITA HAS THE GAME IN ux0:app/GHVT00001 (put on before the name became GHVX00001, 2026-11-25), and an Updater from 2026-10-31 that knows that name. Tried on the emulated
+      Vita with their card's own Updater and that folder: 1283 -> v1285 from GitHub, the program the release's to the byte. The Updater of every release since only knew GHVX00001: put on again on a card like theirs it would have made
+      a second folder and the game would never have changed. It looks for the one that's there now, and the game says which it is (pending's second line).
 - [x] AA. "And the last thing after optimization, before putting on the Vita's SD, just think for a second, did I forget anything? And if the answer is no, you're free to ship." (2026-12-25, ~01:50) After V
       and Z: go back through every one of their messages (this file, and the session's summary) and check each is really done and released. What isn't: do it. Then ship, then T.
       2026-12-25: gone through, message by message, and the game looked at again with nothing chosen: 192 random moments of twelve songs (the kit's rnd.sh, rndm.sh), every HUD in sixteen modes, every rocker front and

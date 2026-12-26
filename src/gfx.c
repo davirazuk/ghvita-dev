@@ -12,6 +12,8 @@
 #define glOrtho glOrthof
 #elif defined(__EMSCRIPTEN__)
 #include "gl_web.h"         // (tools/web: those same calls, straight onto WebGL)
+#elif defined(GHV_CORE)
+#include "gl_core.h"        // (and on OpenGL's core profile: a console's driver has no other)
 #else
 #include <GL/gl.h>
 #endif
@@ -659,48 +661,6 @@ rgba:
 
 // The game's own pictures as tools/rawtex.py lays them out in assets/raw/: reading those is several times quicker than
 // decoding them on the Vita. Without them (or for any other picture) it decodes as usual
-// (packed, tools/rawpack.c: LZ4's blocks. The bytes made, -1 for ones that make no sense)
-static long unlz4(const uint8_t * s, size_t n, uint8_t * d, size_t cap)
-{
-    const uint8_t * const e = s + n;
-    uint8_t * o = d, * const oe = d + cap;
-    while (s < e) {
-        const unsigned t = *s++;
-        size_t l = t >> 4;
-        for (unsigned b = l == 15 ? 255 : 0; b == 255; l += b) {
-            if (s >= e)
-                return -1;
-            b = *s++;
-        }
-        if (l > (size_t)(e - s) || l > (size_t)(oe - o))
-            return -1;
-        memcpy(o, s, l);
-        o += l, s += l;
-        if (s >= e)
-            break;                      // (the last has nothing to repeat)
-        if (e - s < 2)
-            return -1;
-        const size_t off = s[0] | s[1] << 8;
-        s += 2;
-        l = t & 15;
-        for (unsigned b = l == 15 ? 255 : 0; b == 255; l += b) {
-            if (s >= e)
-                return -1;
-            b = *s++;
-        }
-        l += 4;
-        if (!off || off > (size_t)(o - d) || l > (size_t)(oe - o))
-            return -1;
-        // (a run repeats itself: what's there so far twice over, and so on)
-        for (size_t have = off; l;) {
-            const size_t c = have < l ? have : l;
-            memcpy(o, o - have, c);
-            o += c, l -= c, have += c;
-        }
-    }
-    return o - d;
-}
-
 static uint8_t * load_raw(const char * path, int * w, int * h)
 {
     char raw[400];
@@ -977,11 +937,11 @@ static void fill_skin(uint8_t * px, int w, int h)
 }
 
 // the covered places' skin as cloth: a dark grey top, the skin's own light and shade kept
-static void cover_skin(uint8_t * px, int w, int h)
+static void cover_rows(uint8_t * px, int w, int h, int from, int to)
 {
     if (!cover_mask)
         return;
-    for (int y = 0; y < h; y++)
+    for (int y = from; y < to; y++)
         for (int x = 0; x < w; x++) {
             if (!cover_mask[(y * cover_h / h) * cover_w + x * cover_w / w])
                 continue;
@@ -994,6 +954,8 @@ static void cover_skin(uint8_t * px, int w, int h)
             c[2] = (uint8_t)(58 * l);
         }
 }
+
+static void cover_skin(uint8_t * px, int w, int h) { cover_rows(px, w, h, 0, h); }
 
 // the hair's places in the next picture (its pixels; all of it for a hair texture of its own), and its dye (0: none)
 typedef struct { int x, y, w, h; } PlaceRect;
@@ -1439,6 +1401,7 @@ GfxTexTally gfx_tex_tally(void)
 #include "ext/stb_dxt.h"
 #include <zlib.h>
 #include <sys/stat.h>
+#include <fcntl.h>
 #include <unistd.h>
 #include "folder.h"
 #ifndef GL_COMPRESSED_RGB_S3TC_DXT1_EXT
@@ -1543,25 +1506,194 @@ static void texcache_folder(void)
     mkdir(dir, 0777);
 }
 
-// a level's blocks, row by row (edges repeated where a side isn't a multiple of 4)
-static uint8_t * dxt_level(const uint8_t * px, int w, int h, bool alpha, uint32_t * out_size)
+// ---- a picture's rows shared out ----
+// Making a picture ready is the same thing done to each of its rows, and a loading has the other cores to itself: two helpers and whoever asks take a few rows at a time till there are none left. The helpers
+// are begun by the first picture that has to be made, and sleep till the next
+static struct {
+    pthread_mutex_t lock;
+    pthread_cond_t go, end;
+    void (*fn)(void * u, int from, int to);
+    void * u;
+    int rows, piece, next, left;        // (left: how many aren't done, somebody's or nobody's yet)
+    int helpers;
+} crew = {.lock = PTHREAD_MUTEX_INITIALIZER, .go = PTHREAD_COND_INITIALIZER, .end = PTHREAD_COND_INITIALIZER};
+
+// (with the lock, and still with it after)
+static void crew_work(void)
 {
-    int bw = (w + 3) / 4, bh = (h + 3) / 4, bs = alpha ? 16 : 8;
-    uint8_t * out = malloc((size_t)bw * bh * bs);
-    if (!out)
-        return NULL;
+    while (crew.next < crew.rows) {
+        const int from = crew.next, to = from + crew.piece < crew.rows ? from + crew.piece : crew.rows;
+        void (*fn)(void *, int, int) = crew.fn;
+        void * u = crew.u;
+        crew.next = to;
+        pthread_mutex_unlock(&crew.lock);
+        fn(u, from, to);
+        pthread_mutex_lock(&crew.lock);
+        if (!(crew.left -= to - from))
+            pthread_cond_signal(&crew.end);
+    }
+}
+
+static int crew_helper(void * arg)
+{
+    (void)arg;
+    pthread_mutex_lock(&crew.lock);
+    for (;;) {
+        crew_work();
+        pthread_cond_wait(&crew.go, &crew.lock);
+    }
+    return 0;
+}
+
+// fn over all the rows, back when they're done (many: enough of them, or enough to each, to be worth the asking)
+static void crew_rows(int rows, bool many, void (*fn)(void * u, int from, int to), void * u)
+{
+    pthread_mutex_lock(&crew.lock);
+    if (!many || crew.left) {           // (somebody else's are being done)
+        pthread_mutex_unlock(&crew.lock);
+        fn(u, 0, rows);
+        return;
+    }
+    crew.fn = fn, crew.u = u, crew.next = 0, crew.rows = crew.left = rows, crew.piece = rows / 16 > 0 ? rows / 16 : 1;
+    while (crew.helpers < 2 && plat_thread(crew.helpers ? "rows 2" : "rows", crew_helper, NULL, crew.helpers ? PLAT_SIDE : 1))
+        crew.helpers++;
+    pthread_cond_broadcast(&crew.go);
+    crew_work();
+    while (crew.left)
+        pthread_cond_wait(&crew.end, &crew.lock);
+    pthread_mutex_unlock(&crew.lock);
+}
+
+// a level's blocks, row by row (edges repeated where a side isn't a multiple of 4)
+typedef struct { const uint8_t * px; uint8_t * out; int w, h, bw, bs; bool alpha; } Packing;
+
+static void dxt_rows(void * u, int from, int to)
+{
+    const Packing * p = u;
+    const int w = p->w, h = p->h;
     uint8_t blk[64];
-    for (int by = 0; by < bh; by++)
-        for (int bx = 0; bx < bw; bx++) {
+    for (int by = from; by < to; by++)
+        for (int bx = 0; bx < p->bw; bx++) {
             for (int y = 0; y < 4; y++)
                 for (int x = 0; x < 4; x++) {
                     int sx = bx * 4 + x < w ? bx * 4 + x : w - 1, sy = by * 4 + y < h ? by * 4 + y : h - 1;
-                    memcpy(blk + (y * 4 + x) * 4, px + ((size_t)sy * w + sx) * 4, 4);
+                    memcpy(blk + (y * 4 + x) * 4, p->px + ((size_t)sy * w + sx) * 4, 4);
                 }
-            stb_compress_dxt_block(out + ((size_t)by * bw + bx) * bs, blk, alpha, STB_DXT_NORMAL);
+            stb_compress_dxt_block(p->out + ((size_t)by * p->bw + bx) * p->bs, blk, p->alpha, STB_DXT_NORMAL);
         }
+}
+
+static uint8_t * dxt_level(const uint8_t * px, int w, int h, bool alpha, uint32_t * out_size)
+{
+    const int bw = (w + 3) / 4, bh = (h + 3) / 4, bs = alpha ? 16 : 8;
+    Packing p = {px, malloc((size_t)bw * bh * bs), w, h, bw, bs, alpha};
+    if (!p.out)
+        return NULL;
+    static bool set;
+    if (!set) {                         // (its tables are made by the first block there is: before there's more than one of us)
+        uint8_t blk[64] = {0}, out[16];
+        stb_compress_dxt_block(out, blk, 0, STB_DXT_NORMAL);
+        set = true;
+    }
+    crew_rows(bh, bw * bh >= 256, dxt_rows, &p);
     *out_size = (uint32_t)((size_t)bw * bh * bs);
-    return out;
+    return p.out;
+}
+
+// ---- what's made, to the card ----
+// Written by another core and in one piece, while the loading goes on with the next: it was waited for, and a kilobyte at a time (the C library's way with a file on a Vita). On a slow card that was
+// two fifths of a picture's making
+typedef struct Keep {
+    struct Keep * next;
+    const char * name;                  // (after the bytes)
+    size_t n;
+    uint8_t d[];
+} Keep;
+static struct {
+    pthread_mutex_t lock;
+    Keep * first, * last;               // (the first: being written)
+    size_t bytes;
+    bool on;
+} keeping = {.lock = PTHREAD_MUTEX_INITIALIZER};
+enum { KEEPING_MOST = 6 << 20 };
+
+static void keep_write(const Keep * k)
+{
+    char tmp[640];
+    snprintf(tmp, sizeof(tmp), "%s.part", k->name);
+    int fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC, 0666);
+    if (fd < 0)
+        texcache_folder(), fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC, 0666);
+    if (fd < 0)
+        return;
+    size_t at = 0;
+    for (long w = 1; at < k->n && w > 0; at += w > 0 ? (size_t)w : 0)
+        w = (long)write(fd, k->d + at, k->n - at);
+    if (close(fd) == 0 && at == k->n)
+        rename(tmp, k->name);
+    else
+        remove(tmp);
+}
+
+static int keep_worker(void * arg)
+{
+    (void)arg;
+    pthread_mutex_lock(&keeping.lock);
+    while (keeping.first) {
+        Keep * k = keeping.first;
+        pthread_mutex_unlock(&keeping.lock);
+        keep_write(k);
+        pthread_mutex_lock(&keeping.lock);
+        keeping.first = k->next, keeping.bytes -= k->n;
+        free(k);
+    }
+    keeping.on = false;
+    pthread_mutex_unlock(&keeping.lock);
+    return 0;
+}
+
+static void keep_put(Keep * k)
+{
+    k->next = NULL;
+    pthread_mutex_lock(&keeping.lock);
+    while (keeping.on && keeping.bytes > KEEPING_MOST) {        // (a card slower than all of us: not more of the memory than this)
+        pthread_mutex_unlock(&keeping.lock);
+        plat_sleep_us(1000);
+        pthread_mutex_lock(&keeping.lock);
+    }
+    if (keeping.first)
+        keeping.last->next = k;
+    else
+        keeping.first = k;
+    keeping.last = k, keeping.bytes += k->n;
+    const bool begin = !keeping.on;
+    keeping.on = true;
+    pthread_mutex_unlock(&keeping.lock);
+    if (begin && !plat_thread("keep", keep_worker, NULL, PLAT_BACKGROUND))
+        keep_worker(NULL);
+}
+
+// one that hasn't been written yet (to be freed), NULL: it's not among them
+static uint8_t * keep_copy(const char * name, long * n)
+{
+    uint8_t * b = NULL;
+    pthread_mutex_lock(&keeping.lock);
+    for (const Keep * k = keeping.first; k && !b; k = k->next)
+        if (!strcmp(k->name, name) && (b = malloc(k->n)) != NULL)
+            memcpy(b, k->d, k->n), *n = (long)k->n;
+    pthread_mutex_unlock(&keeping.lock);
+    return b;
+}
+
+void gfx_cache_wait(void)
+{
+    for (bool on = true; on;) {
+        pthread_mutex_lock(&keeping.lock);
+        on = keeping.on;
+        pthread_mutex_unlock(&keeping.lock);
+        if (on)
+            plat_sleep_us(2000);
+    }
 }
 
 #ifdef __vita__
@@ -1712,13 +1844,26 @@ static Tex * dxt_upload(int w, int h, bool alpha, int levels, uint8_t ** lv, con
     return t;
 }
 
+// (what the last one named is: its checksum and size, how it's used, how it's coloured)
+static uint32_t tex_key[4];
 static double tex_began;
+
+// (the loading's stopwatch: what's been done since the last of these was step's)
+static double tex_step_at;
+static void tex_step(int step)
+{
+    const double now = gfx_real_us();
+    if (step >= 0)
+        tex_tally.step_us[step] += now - tex_step_at;
+    tex_step_at = now;
+}
 
 // the cache's name for a picture's bytes, as they'll be coloured and used
 static void texcache_name(char * out, size_t size, uint32_t crc, size_t len, int flags)
 {
     char dir[480];
     tex_began = gfx_real_us();
+    tex_key[0] = crc, tex_key[1] = (uint32_t)len, tex_key[2] = (uint32_t)(flags & (TEX_MIPMAP | TEX_REPEAT | TEX_NEAREST)), tex_key[3] = (uint32_t)gfx_load_state();
     texcache_dir(dir, sizeof(dir));
     snprintf(out, size, "%s%08x_%x_%x_%x.gtc", dir, (unsigned)crc, (unsigned)len, (unsigned)(flags & (TEX_MIPMAP | TEX_REPEAT | TEX_NEAREST)),
              (unsigned)gfx_load_state());
@@ -1729,15 +1874,23 @@ static uint32_t rd32(const uint8_t * p) { return p[0] | p[1] << 8 | p[2] << 16 |
 // a hit: the texture straight from the card, and the alpha mask when it's asked for
 static Tex * texcache_read(const char * name, int flags)
 {
-    FILE * f = fopen(name, "rb");
-    if (!f)
-        return NULL;
-    fseek(f, 0, SEEK_END);
-    long len = ftell(f);
-    fseek(f, 0, SEEK_SET);
-    uint8_t * b = len > 16 ? malloc((size_t)len) : NULL;
-    bool ok = b && fread(b, 1, (size_t)len, f) == (size_t)len;
-    fclose(f);
+    // (one of World Tour's as it is came with the game, ready made; what's still to be written; the card's own)
+    long len = 0;
+    uint8_t * b = bakefs_ready(tex_key, &len);
+    if (!b)
+        b = keep_copy(name, &len);
+    bool ok = b != NULL;
+    if (!ok) {
+        FILE * f = fopen(name, "rb");
+        if (!f)
+            return NULL;
+        fseek(f, 0, SEEK_END);
+        len = ftell(f);
+        fseek(f, 0, SEEK_SET);
+        b = len > 16 ? malloc((size_t)len) : NULL;
+        ok = b && fread(b, 1, (size_t)len, f) == (size_t)len;
+        fclose(f);
+    }
     Tex * t = NULL;
     if (ok && !memcmp(b, "GTC1", 4)) {
         int w = b[4] | b[5] << 8, h = b[6] | b[7] << 8, alpha = b[8], levels = b[9], mw = b[10] | b[11] << 8,
@@ -1779,6 +1932,7 @@ static Tex * texcache_read(const char * name, int flags)
 static Tex * texcache_make(const char * name, const uint8_t * px, int w, int h, int flags, const uint8_t * mask, int mw,
                           int mh)
 {
+    tex_step(-1);
     bool alpha = false;
     for (int i = 0, n = w * h; i < n && !alpha; i++)
         alpha = px[i * 4 + 3] < 250;
@@ -1805,36 +1959,55 @@ static Tex * texcache_make(const char * name, const uint8_t * px, int w, int h, 
         if (alpha)
             keep_coverage(next, lw, lh, cover);
         free(owned);
-        owned = cur = next;
+        owned = next, cur = next;
     }
     free(owned);
     Tex * t = levels ? dxt_upload(w, h, alpha, levels, lv, ls, flags) : NULL;
+    tex_step(2);
     if (t) {
-        char tmp[640];
-        snprintf(tmp, sizeof(tmp), "%s.part", name);
-        FILE * f = fopen(tmp, "wb");
-        if (!f)
-            texcache_folder(), f = fopen(tmp, "wb");
-        if (f) {
-            uint8_t hd[16] = {'G', 'T', 'C', '1', (uint8_t)w, (uint8_t)(w >> 8), (uint8_t)h, (uint8_t)(h >> 8),
-                              (uint8_t)alpha, (uint8_t)levels, (uint8_t)(mask ? mw : 0), (uint8_t)((mask ? mw : 0) >> 8),
-                              (uint8_t)(mask ? mh : 0), (uint8_t)((mask ? mh : 0) >> 8), 0, 0};
-            bool ok = fwrite(hd, 1, 16, f) == 16 && (!mask || fwrite(mask, 1, (size_t)mw * mh, f) == (size_t)mw * mh);
-            for (int l = 0; ok && l < levels; l++) {
-                uint8_t le[4] = {(uint8_t)ls[l], (uint8_t)(ls[l] >> 8), (uint8_t)(ls[l] >> 16), (uint8_t)(ls[l] >> 24)};
-                ok = fwrite(le, 1, 4, f) == 4 && fwrite(lv[l], 1, ls[l], f) == ls[l];
+        const size_t masked = mask ? (size_t)mw * mh : 0;
+        size_t n = 16 + masked;
+        for (int l = 0; l < levels; l++)
+            n += 4 + ls[l];
+        Keep * k = malloc(sizeof(Keep) + n + strlen(name) + 1);
+        if (k) {
+            const uint8_t hd[16] = {'G', 'T', 'C', '1', (uint8_t)w, (uint8_t)(w >> 8), (uint8_t)h, (uint8_t)(h >> 8),
+                                    (uint8_t)alpha, (uint8_t)levels, (uint8_t)(mask ? mw : 0), (uint8_t)((mask ? mw : 0) >> 8),
+                                    (uint8_t)(mask ? mh : 0), (uint8_t)((mask ? mh : 0) >> 8), 0, 0};
+            uint8_t * at = k->d;
+            memcpy(at, hd, 16), at += 16;
+            if (masked)
+                memcpy(at, mask, masked), at += masked;
+            for (int l = 0; l < levels; l++) {
+                const uint8_t le[4] = {(uint8_t)ls[l], (uint8_t)(ls[l] >> 8), (uint8_t)(ls[l] >> 16), (uint8_t)(ls[l] >> 24)};
+                memcpy(at, le, 4), memcpy(at + 4, lv[l], ls[l]), at += 4 + ls[l];
             }
-            ok = fclose(f) == 0 && ok;
-            if (ok)
-                rename(tmp, name);
-            else
-                remove(tmp);
+            k->n = n, k->name = strcpy((char *)at, name);
+            keep_put(k);
         }
     }
     for (int l = 0; l < levels; l++)
         free(lv[l]);
+    tex_step(3);
     tex_tally.made++, tex_tally.made_us += gfx_real_us() - tex_began;
     return t;
+}
+
+// (all that's done to a picture's colours a dot at a time, for some of its rows)
+typedef struct { uint8_t * px, * pm; int w, h; } Colouring;
+
+static void colour_rows(void * u, int from, int to)
+{
+    const Colouring * c = u;
+    const size_t at = (size_t)from * c->w;
+    uint8_t * px = c->px + at * 4, * pm = c->pm ? c->pm + at : NULL;
+    if (load_hue)
+        turn_hue(px, c->w, to - from, pm, PART_REST, load_hue);
+    if (inst_hue && pm)
+        turn_hue(px, c->w, to - from, pm, PART_INST, inst_hue);
+    dye_hair(px, pm, c->w, to - from);
+    cover_rows(c->px, c->w, c->h, from, to);
+    lift_black(px, c->w, to - from);
 }
 
 // the cached way for TEX_COMPRESS pictures: NULL when it can't (the usual way then)
@@ -1848,7 +2021,9 @@ static Tex * texcache_load(const uint8_t * data, size_t len, int flags, bool col
     if (t)
         return t;
     int w, h, n;
+    tex_step(-1);
     uint8_t * px = stbi_load_from_memory(data, (int)len, &w, &h, &n, 4);
+    tex_step(0);
     if (!px)
         return NULL;
     if (!power_of_two(w) || !power_of_two(h) || w < 4 || h < 4 || w > 4096 || h > 4096) {
@@ -1863,20 +2038,18 @@ static Tex * texcache_load(const uint8_t * data, size_t len, int flags, bool col
         gfx_load_alpha_mask(&mask, &mdims[0], &mdims[1], &mdims[2], &mdims[3]);
         alpha_mask_take(px, w, h);
     }
-    if (colour && (load_hue || hair_dye || inst_hue || cover_mask || mend_mean || fill_of)) {
-        gfx_mend(px, w, h);
-        fill_skin(px, w, h);
-        uint8_t * pm = part_mask(w, h);
-        if (load_hue)
-            turn_hue(px, w, h, pm, PART_REST, load_hue);
-        if (inst_hue && pm)
-            turn_hue(px, w, h, pm, PART_INST, inst_hue);
-        dye_hair(px, pm, w, h);
-        cover_skin(px, w, h);
-        free(pm);
+    const bool change = load_hue || hair_dye || inst_hue || cover_mask || mend_mean || fill_of;
+    if (colour && (change || load_lift)) {
+        Colouring c = {px, NULL, w, h};
+        if (change) {
+            gfx_mend(px, w, h);
+            fill_skin(px, w, h);
+            c.pm = part_mask(w, h);
+        }
+        crew_rows(h, w * h >= 128 * 128, colour_rows, &c);
+        free(c.pm);
     }
-    if (colour)
-        lift_black(px, w, h);
+    tex_step(1);
     t = texcache_make(name, px, w, h, flags, mask, mdims[0], mdims[1]);
     stbi_image_free(px);
     if (want) {
@@ -1915,6 +2088,7 @@ static uint8_t * read_file_all(const char * path, size_t * len)
 
 #ifndef TEXCACHE
 void gfx_cache_trim(void) { }          // (none kept)
+void gfx_cache_wait(void) { }
 #endif
 
 static Tex * tex_load_inner(const char * path, int flags);
@@ -3256,11 +3430,16 @@ static struct {
 static float lens_k[4] = {1.45f, 0.035f, 1.05f, 0.50f};         // the gain, how far up the darks are held, the colour, where the bright ones start to ease
 static bool lens_off;
 
+#ifdef GHV_CORE
+#define LENS_HEAD "#version 330 core\n#define TEX texture\nin vec2 uv; out vec4 OUT;\n"
+static const char * const lens_vertex = "#version 330 core\nlayout(location=0) in vec3 p; layout(location=1) in vec2 q; out vec2 uv;\nvoid main() { uv = q; gl_Position = vec4(p, 1.0); }\n";
+#else
+#define LENS_HEAD "#version 120\n#define TEX texture2D\n#define OUT gl_FragColor\nvarying vec2 uv;\n"
 static const char * const lens_vertex = "#version 120\nvarying vec2 uv;\nvoid main() { uv = gl_MultiTexCoord0.xy; gl_Position = gl_Vertex; }\n";
-static const char * const lens_fragment =
-    "#version 120\n"
-    "uniform sampler2D t; uniform vec4 size; uniform vec4 k; varying vec2 uv;\n"
-    "vec3 at(float x, float y) { return texture2D(t, vec2(x, y)).rgb; }\n"
+#endif
+static const char * const lens_fragment = LENS_HEAD
+    "uniform sampler2D t; uniform vec4 size; uniform vec4 k;\n"
+    "vec3 at(float x, float y) { return TEX(t, vec2(x, y)).rgb; }\n"
     "void main() {\n"
     "  vec3 c;\n"
     "  if (size.z > 0.5) {\n"
@@ -3269,14 +3448,14 @@ static const char * const lens_fragment =
     "    vec2 m = b + d, x0 = (q - 1.0) / size.xy, x1 = (q + d / m) / size.xy, x2 = (q + 2.0) / size.xy;\n"
     "    c = at(x1.x, x0.y) * m.x * a.y + at(x0.x, x1.y) * a.x * m.y + at(x1.x, x1.y) * m.x * m.y + at(x2.x, x1.y) * e.x * m.y + at(x1.x, x2.y) * m.x * e.y;\n"
     "    c = max(c / (m.x * a.y + a.x * m.y + m.x * m.y + e.x * m.y + m.x * e.y), 0.0);\n"
-    "  } else c = texture2D(t, uv).rgb;\n"
+    "  } else c = TEX(t, uv).rgb;\n"
     "  float l = dot(c, vec3(0.299, 0.587, 0.114));\n"
     "  c = max(l + (c - l) * k.z, 0.0) * k.x;\n"
     "  c = c * c / (c + k.y);\n"
     "  float top = max(c.r, max(c.g, c.b));\n"
     "  if (top > k.w) c *= (k.w + (1.0 - k.w) * (1.0 - exp(-(top - k.w) / (1.0 - k.w)))) / top;\n"
     // (the darks brought down are few steps apart: broken up, or they'd show as rings)
-    "  gl_FragColor = vec4(c + (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) / 255.0, 1.0);\n"
+    "  OUT = vec4(c + (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) / 255.0, 1.0);\n"
     "}\n";
 
 static bool lens_ready(void)
@@ -3703,6 +3882,8 @@ void gfx_flush(void)
     glDrawArrays(GL_QUADS, 0, quad_count * 4);
 #elif defined(__EMSCRIPTEN__)
     wg_quads(verts, quad_count);
+#elif defined(GHV_CORE)
+    gc_quads(verts, quad_count);
 #else
     glVertexPointer(3, GL_FLOAT, sizeof(Vtx), &verts[0].x);
     glTexCoordPointer(2, GL_FLOAT, sizeof(Vtx), &verts[0].u);

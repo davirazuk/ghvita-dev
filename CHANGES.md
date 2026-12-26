@@ -2,6 +2,32 @@
 
 Every change to the standalone game and to the port workspace is listed here, newest first.
 
+## 2026-12-25 (night, 4) — The women's fret hands hold the neck
+- **The palm has a step of its own** (`fret_palm` in src/band3d.c), after everything that moves the arm or the instrument and before the fingers are put on the strings. Its knuckles go along the neck's edge, as far out and as high as suits
+  fingers as long as theirs; where the arm doesn't reach the chart's place, the hand is further down the neck and not short of it. Everyone's wrist went to one place, and an arm too short for that left the hand hanging on the way to the
+  shoulder, 3 cm to the side: the women on a bass had their knuckles over the strings 30 to 35% of the time and their fingers in the air (`fret_fit` lets go of a hand that isn't by the neck), on a guitar 4 to 7%; the men 0 to 4%.
+  All 26, on both: 0. Shirley's palm is a centimetre longer than the other women's, and her hand stood off the board by as much, always.
+- The hand keeps to its line on the neck within 3 mm (it was up to 4 cm), and slides along it half as fast as they sway.
+- **The thumb** ends at the neck's far edge, the rest of it along the neck to the headstock: it stood straight up past it. **A finger that isn't playing** is lifted by its own length (2.1 cm was a third of a woman's), and half that when
+  nothing's played: the hand rests on the neck.
+- `tools/dev/hands.sh`: any rockers' fret hands, close, on a guitar and a bass, six moments of a song each, and how often they're off the neck. No other test here sees a hand.
+- **The Vita's Updater finds the game** under either of its names (src/updater_main.c): GHVX00001, or GHVT00001 on a Vita that has had it since before 25 November. It knew the first only: put on again on one of those, it would have made a
+  second folder that nothing starts, and the game would have stayed as it was. The game says which it is as well. Tried on the emulated Vita, from GitHub, 1283 to 1285, the program the release's to the byte each time: the old name with the
+  Updater of that time and with this one, the new name with the published Updater and with this one.
+
+## 2026-12-25 (night, 3) — A Vita's first songs load faster; the PS5 version
+- **A picture made ready for the Vita** (its colours, its smaller sizes, packed for the GPU) is shared out between its cores, a few rows at a time (`crew_rows` in src/gfx.c), and written to the card by another core in one piece while the
+  loading goes on (`keep_put`): it was one core's, and waited for the card a kilobyte at a time. The emulated Vita with a card as slow as an SD2Vita, a first song from nothing: 18.0 -> 15.2 s, twice each. The same pictures to the byte.
+- **All of them made beforehand** (`tools/ready_tex.py`, `bakefs_ready` in src/bakefs.c): 1,340 pictures and what each rocker's and venue's loading reads, 71 MB, looked for in the data folder and in the package. The same first song: 7.5 s,
+  and 5.0 instead of 6.7 the next time. It is in no release: 71 MB more would send every Vita the whole game again (an update over 60 MB isn't made), and it's World Tour's art once more. A card that has `ready_tex.bin` in ux0:data/ghvita uses it.
+- A thread of the game's own on the Vita could crash waiting for another (pthread keeps something for each thread it makes, and ours weren't: `thread_waits` in src/plat_vita.c). Found by the new helpers; the song's sound had the same wait.
+- **The PS5 version** (tools/ps5, its README says how it's put together): the PC's game, whole, for a console that runs homebrew.
+  - `src/gl_core.c`: the PC's drawing on OpenGL's core profile. Held against the PC's own way, picture by picture (tools/ps5/same.sh, many.sh): the menus are the same to 2 of 255; songs in five venues, Star Power, Cardboard, the picture at
+    half and three quarters differ less than two runs of the PC's own do.
+  - Options > Graphics > Picture there: 1080p, 1440p or 4K, 60 or 120 a second. A start that doesn't get anywhere has the next one in 1080p.
+  - It updates itself, as the others do: every file checked, moved in, all of them put back if one won't go (tools/ps5/update_test.sh: a good update, a damaged one, one that can't be put in).
+- Checked on the way: 1283 to 1285 on the emulated Vita, from GitHub, by the Updater as it's published: the program on the card is 1285's to the byte.
+
 ## 2026-12-25 (night, 2) — The release that build 1284 never was
 - **v1284 didn't come out**: `src/vita_math.h` was put before every file of the Vita's build, the little updater's too, whose own `logf` (a line in the log) isn't the C library's (a logarithm). It's put before the game's only, and the
   updater's is called `note` now. What's below is in this build.

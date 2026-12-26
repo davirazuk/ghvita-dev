@@ -1038,7 +1038,7 @@ static void rocker_key(char * out, size_t size, int pick, bool own)
 
 // unseen: nobody's drawn (a dark stage, the cover art): only who the guitarist would be, for their highway, no models
 // Where a song's loading goes, part by part: the log's ("the loading with the band turned on is really slow", from a Vita whose log had one number for 39 seconds of it)
-static char laps[700];
+static char laps[1200];
 static double lap_at;
 static void lap(const char * what)       // (just done; NULL: from here)
 {
@@ -1047,10 +1047,11 @@ static void lap(const char * what)       // (just done; NULL: from here)
     size_t n = strlen(laps);
     if (!what)
         laps[0] = 0;
-    else if (now - lap_at > 40000 && n < sizeof(laps) - 100) {
+    else if (now - lap_at > 40000 && n < sizeof(laps) - 200) {
         n += (size_t)snprintf(laps + n, sizeof(laps) - n, "%s%s %.1f", n ? ", " : "", what, (now - lap_at) / 1e6);
         if (t.made)
-            n += (size_t)snprintf(laps + n, sizeof(laps) - n, " (%d pictures made ready, %.1f)", t.made, t.made_us / 1e6);
+            n += (size_t)snprintf(laps + n, sizeof(laps) - n, " (%d pictures made ready, %.1f: unpacked %.1f, coloured %.1f, packed %.1f, kept %.1f)", t.made, t.made_us / 1e6,
+                                  t.step_us[0] / 1e6, t.step_us[1] / 1e6, t.step_us[2] / 1e6, t.step_us[3] / 1e6);
         if (t.read_us > 40000)
             snprintf(laps + n, sizeof(laps) - n, " (%d read, %.1f)", t.read, t.read_us / 1e6);
     }

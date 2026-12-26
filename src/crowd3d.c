@@ -18,7 +18,11 @@ bool crowd3d_hand(const CrowdOne * who, float p[3]) { (void)who, (void)p; return
 #ifdef _WIN32
 #include <windows.h>
 #endif
+#ifdef GHV_CORE
+#include "gl_core.h"
+#else
 #include <GL/gl.h>
+#endif
 #include "band3d.h"
 #include "disc.h"
 #include "dl.h"
@@ -1491,13 +1495,18 @@ enum { G_ARRAY = 0x8892, G_ELEMENTS = 0x8893, G_STATIC = 0x88E4, G_STREAM = 0x88
 GL_WANTED(X)
 #undef X
 
+static bool dxt_there;                  // (it reads DXT itself; a console's driver doesn't, and has the memory for them unpacked)
 static bool gl_have(void)
 {
     static int have = -1;
     if (have >= 0)
         return have;
     const char * v = (const char *)glGetString(GL_VERSION), * ext = (const char *)glGetString(GL_EXTENSIONS);
-    have = v && atof(v) >= 3.3 && ext && strstr(ext, "GL_EXT_texture_compression_s3tc");
+    have = v && atof(v) >= 3.3 && ext;
+    dxt_there = have && strstr(ext, "GL_EXT_texture_compression_s3tc") && !getenv("GHV_NOS3TC");       // (tests: as a card without it)
+#ifndef GHV_CORE
+    have = dxt_there;
+#endif
     #define X(ret, name, args) *(void **)&gl##name##_ = have ? plat_gl_proc("gl" #name) : NULL; have = have && gl##name##_ != NULL;
     GL_WANTED(X)
     #undef X
@@ -1507,8 +1516,12 @@ static bool gl_have(void)
     return have;
 }
 
-static const char * const vertex_src =
-    "#version 330 compatibility\n"
+#ifdef GHV_CORE
+#define CROWD_HEAD "#version 330 core\nuniform mat4 seen;\n#define UV_BY (32767.0 / 4096.0)\n"         // (its two numbers read as a share of the most they can be: as they are, a console's processor would turn them over every frame)
+#else
+#define CROWD_HEAD "#version 330 compatibility\n#define seen gl_ModelViewProjectionMatrix\n#define UV_BY (1.0 / 4096.0)\n"
+#endif
+static const char * const vertex_src = CROWD_HEAD
     "layout(location=0) in vec3 p; layout(location=1) in vec4 n; layout(location=2) in vec2 uv; layout(location=3) in uvec4 b; layout(location=4) in uvec4 c;\n"
     "layout(location=5) in vec4 i0; layout(location=6) in vec4 i1; layout(location=7) in vec4 t0; layout(location=8) in vec4 t1; layout(location=9) in vec4 t2; layout(location=10) in vec4 t3;\n"
     "uniform sampler2D bones; uniform vec3 stage; uniform vec2 wave;\n"
@@ -1523,17 +1536,21 @@ static const char * const vertex_src =
     "  vP = i0.xyz + vec3(k * q.x + s * q.z, q.y, k * q.z - s * q.x);\n"
     // (won over, the floor of them heaves: a swell a hand high goes back through it from the stage on every beat)
     "  float sw = max(0.0, sin(6.2831853 * (wave.y - length(i0.xz - stage.xz) * 0.045))); vP.y += wave.x * sw * sw * (0.6 + 0.8 * i1.w); vN = vec3(k * m.x + s * m.z, m.y, k * m.z - s * m.x);\n"
-    "  vS = 0.72 + 0.56 * i1.w; vH = q.y / i1.x; vUV = vec3(uv / 4096.0, float(b.w));\n"
+    "  vS = 0.72 + 0.56 * i1.w; vH = q.y / i1.x; vUV = vec3(uv * UV_BY, float(b.w));\n"
     "  int what = int(c.w) >> 6; vK = float(what);\n"
     "  vC = vec4(vec3(c.xyz) / 128.0, float(int(c.w) & 63) / 63.0);\n"
     "  vT = what == 1 ? (n.w > 0.5 ? t0 : n.w > -0.5 ? t1 : vec4(1.0, 1.0, 1.0, 0.0)) : what == 3 ? t2 : what == 2 ? t3 : vec4(1.0, 1.0, 1.0, 0.0);\n"
-    "  gl_Position = gl_ModelViewProjectionMatrix * vec4(vP, 1.0);\n"
+    "  gl_Position = seen * vec4(vP, 1.0);\n"
     "}\n";
 
 // The light is the show's: the stage's, from its two ends, on what faces it; all of the room's, more from above; and round the edges of whoever stands between the
 // lens and the stage. Their legs are in each other's shade. (Worked out in light, not in screen numbers: squares and a root)
 static const char * const fragment_src =
+#ifdef GHV_CORE
+    "#version 330 core\n"
+#else
     "#version 330 compatibility\n"
+#endif
     "in vec3 vP; in vec3 vN; in vec3 vUV; in vec4 vC; flat in vec4 vT; in float vH; flat in float vK; flat in float vS;\n"
     "uniform sampler2DArray pics; uniform vec3 eye, all, key, stage, flash, air; uniform float half_;\n"
     "out vec4 o;\n"
@@ -1571,7 +1588,7 @@ static struct {
     bool ok, tried;
     unsigned prog, vao, vb, ib, inst[RING], pics, bones[RING];
     int at;                             // (which of the ring's in use: the graphics card may be reading the ones before)
-    int u_eye, u_all, u_key, u_stage, u_flash, u_air, u_half, u_wave;
+    int u_eye, u_all, u_key, u_stage, u_flash, u_air, u_half, u_wave, u_seen;
     struct { uint32_t first, n; } lod[BODIES][LODS];
     // the poses, two sets: what's shown, and what's being made
     float pal[2][SLOTS][PBONES * 12], hand[2][SLOTS][2][3];
@@ -1729,6 +1746,37 @@ static unsigned shader(unsigned kind, const char * src)
     return s;
 }
 
+#ifdef GHV_CORE
+// a square picture s wide out of its DXT5 blocks (16 bytes for each 4 x 4: its alpha's two ends and three bits a pixel, its colour's two and two bits a pixel)
+static void dxt5_out(const uint8_t * b, int s, uint8_t * px)
+{
+    for (int y = 0; y < s; y += 4)
+        for (int x = 0; x < s; x += 4, b += 16) {
+            int a[8] = {b[0], b[1]}, c[4][3];
+            for (int i = 2; i < 8; i++)
+                a[i] = a[0] > a[1] ? ((8 - i) * a[0] + (i - 1) * a[1]) / 7 : i < 6 ? ((6 - i) * a[0] + (i - 1) * a[1]) / 5 : i == 6 ? 0 : 255;
+            for (int e = 0; e < 2; e++) {
+                const int v = b[8 + e * 2] | b[9 + e * 2] << 8, r = v >> 11, g = v >> 5 & 63, l = v & 31;
+                c[e][0] = r << 3 | r >> 2, c[e][1] = g << 2 | g >> 4, c[e][2] = l << 3 | l >> 2;
+            }
+            for (int k = 0; k < 3; k++)
+                c[2][k] = (2 * c[0][k] + c[1][k]) / 3, c[3][k] = (c[0][k] + 2 * c[1][k]) / 3;
+            uint64_t al = 0;
+            for (int i = 0; i < 6; i++)
+                al |= (uint64_t)b[2 + i] << (8 * i);
+            const uint32_t co = b[12] | b[13] << 8 | b[14] << 16 | (uint32_t)b[15] << 24;
+            for (int i = 0; i < 16; i++) {
+                const int qx = x + (i & 3), qy = y + (i >> 2);
+                if (qx >= s || qy >= s)
+                    continue;           // (the smallest sizes are less than a block)
+                uint8_t * o = px + ((size_t)qy * (size_t)s + (size_t)qx) * 4;
+                const int * k = c[co >> (2 * i) & 3];
+                o[0] = (uint8_t)k[0], o[1] = (uint8_t)k[1], o[2] = (uint8_t)k[2], o[3] = (uint8_t)a[al >> (3 * i) & 7];
+            }
+        }
+}
+#endif
+
 static bool people_send(const People * P)
 {
     const unsigned vs = shader(G_VERTEX, vertex_src), fs = vs ? shader(G_FRAGMENT, fragment_src) : 0;
@@ -1770,7 +1818,12 @@ static bool people_send(const People * P)
     glBufferData_(G_ARRAY, (ptrdiff_t)P->nv * (ptrdiff_t)sizeof(CVert), P->v, G_STATIC);
     glVertexAttribPointer_(0, 3, GL_FLOAT, 0, sizeof(CVert), (void *)offsetof(CVert, p));
     glVertexAttribPointer_(1, 4, GL_BYTE, 1, sizeof(CVert), (void *)offsetof(CVert, n));
+#ifdef GHV_CORE
+    C.u_seen = glGetUniformLocation_(C.prog, "seen");
+    glVertexAttribPointer_(2, 2, GL_SHORT, 1, sizeof(CVert), (void *)offsetof(CVert, uv));
+#else
     glVertexAttribPointer_(2, 2, GL_SHORT, 0, sizeof(CVert), (void *)offsetof(CVert, uv));
+#endif
     glVertexAttribIPointer_(3, 4, GL_UNSIGNED_BYTE, sizeof(CVert), (void *)offsetof(CVert, b));
     glVertexAttribIPointer_(4, 4, GL_UNSIGNED_BYTE, sizeof(CVert), (void *)offsetof(CVert, c));
     for (unsigned i = 0; i < 11; i++) {
@@ -1799,6 +1852,15 @@ static bool people_send(const People * P)
         ;                               // (no such filter here: without it)
     size_t at = 0;
     for (int l = 0; l < MIPS; l++) {
+#ifdef GHV_CORE
+        if (!dxt_there) {
+            uint8_t * px = malloc((size_t)(PIC >> l) * (size_t)(PIC >> l) * 4 * (size_t)P->npic);
+            for (int i = 0; px && i < P->npic; i++)
+                dxt5_out(P->dxt + at + dxt_bytes(1, l) * (size_t)i, PIC >> l, px + (size_t)(PIC >> l) * (size_t)(PIC >> l) * 4 * (size_t)i);
+            glTexImage3D(G_LAYERS, l, GL_RGBA8, PIC >> l, PIC >> l, P->npic, 0, GL_RGBA, GL_UNSIGNED_BYTE, px);
+            free(px);
+        } else
+#endif
         glCompressedTexImage3D_(G_LAYERS, l, G_DXT5, PIC >> l, PIC >> l, P->npic, 0, (int)dxt_bytes(P->npic, l), P->dxt + at);
         at += dxt_bytes(P->npic, l);
     }
@@ -2112,6 +2174,9 @@ void crowd3d_draw(const float mv[16], const float eye[3], const CrowdOne * const
     glMatrixMode(GL_MODELVIEW);
     glLoadMatrixf(mv);
     glUseProgram_(C.prog);
+#ifdef GHV_CORE
+    glUniformMatrix4fv(C.u_seen, 1, GL_FALSE, gc_mvp());
+#endif
     glUniform3fv_(C.u_eye, 1, eye), glUniform3fv_(C.u_all, 1, all), glUniform3fv_(C.u_key, 1, keyl), glUniform3fv_(C.u_stage, 1, look->stage), glUniform3fv_(C.u_flash, 1, flash);
     glUniform3fv_(C.u_air, 1, air), glUniform1f_(C.u_half, look->half);
     {

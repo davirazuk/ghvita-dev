@@ -1,7 +1,7 @@
 // The start-up pictures (assets/raw/*.rgba, tools/rawtex.py) packed in place: 62 MB the Vita read off its card before the title came up, 7 packed.
 // LZ4's block format: the Vita unpacks it as fast as it copies memory. A packed one: "RGZ1", width, height, how many bytes, the bytes; one that's
 // packed already is left alone. The same picture always comes out the same (an update sends what changed).
-//   gcc -O2 -o rawpack tools/rawpack.c && ./rawpack assets/raw/*.rgba
+//   gcc -O2 -o rawpack tools/rawpack.c && ./rawpack assets/raw/*.rgba       ("-": anything, from stdin to stdout)
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -97,9 +97,32 @@ static int same(const uint8_t * s, size_t n, const uint8_t * want, size_t size) 
     return ok;
 }
 
+// "rawpack -": whatever comes in, piece by piece (each its size, 4 bytes, and itself), packed the same way and sent on (its size then and itself; as it is where that's no smaller): tools/ready_tex.py
+static int pieces(void)
+{
+    uint8_t h[4];
+    while (fread(h, 1, 4, stdin) == 4) {
+        const uint32_t n = rd(h);
+        uint8_t * in = malloc((size_t)n + 1), * out = malloc((size_t)n + n / 255 + 64);
+        if (!in || !out || fread(in, 1, n, stdin) != n)
+            return fprintf(stderr, "a piece cut short\n"), 1;
+        uint32_t c = (uint32_t)pack(in, n, out);
+        if (!same(out, c, in, n))
+            return fprintf(stderr, "a piece didn't come back the same\n"), 1;
+        const int less = c < n;
+        c = less ? c : n;
+        if (fwrite(&c, 1, 4, stdout) != 4 || fwrite(less ? out : in, 1, c, stdout) != c)
+            return 1;
+        free(in), free(out);
+    }
+    return fflush(stdout) != 0;
+}
+
 int main(int argc, char ** argv)
 {
     long long was = 0, is = 0;
+    if (argc == 2 && !strcmp(argv[1], "-"))
+        return pieces();
     for (int a = 1; a < argc; a++) {
         FILE * f = fopen(argv[a], "rb");
         uint8_t h[8];

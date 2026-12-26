@@ -9,6 +9,10 @@
 #if defined(__ANDROID__) || defined(GHV_GLES)
 #define GHV_ES 1
 #endif
+// A PS5 (tools/ps5), or a PC build that shows its menus and updates as one does (-DGHV_PS5_TEST): played on a pad, no window, no keyboard
+#if defined(__PROSPERO__) || defined(GHV_PS5_TEST)
+#define GHV_PS5 1
+#endif
 
 // The tests' switches (GHV_...) are asked for all over, every frame: each place looks its own up once and keeps the answer (it was 270 searches
 // through the whole environment a frame, a sixth of the main thread's own work). Nothing sets one while the game runs
@@ -148,6 +152,7 @@ void plat_half_rate(bool on);
 void plat_vsync(bool on);
 int plat_full_screen(int to);           // a PC's window: 1 full screen, 0 not (to -1: as it is). -1: this device has no such choice
 int plat_smooth(int to);                // edges smoothed by how many samples a pixel: 0 none, 2, 4, 8, 1 by the screen (to -1: what's chosen); from the next start on. -1: no choice here
+int plat_screen_mode(int to, char * name, size_t size);     // a PS5's picture (1080p to 4K, 60 or 120 a second) and what it's called; to -1: what's chosen. From the next start on. -1: no choice here
 int plat_mics(int i, char * name, size_t size);     // the microphones there are to choose from, and the name of one of them (0: only the one)
 void plat_mic_pick(const char * name);  // the one plat_mic_open opens ("": the device's own choice)
 // in songs the Vita's clocks follow the load (plat_swap watches the frame times): trouble elsewhere (the audio

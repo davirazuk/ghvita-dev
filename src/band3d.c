@@ -221,6 +221,10 @@ struct Band3D {
     float gtr_nut, pick_sh;     // where the headstock starts along it (0: not found); the pick hand's shift up toward the neck, eased  // bound axes: the fretboard's face and width
     float fret_at[2][16][3];    // where the fret hand's wrist sits on the guitar for each place along the neck (guitar's
     int fret_at_lg[2], fret_at_lp[2];   //  bound axes; the mean over the layers' steps), for the alt loop's too
+    // the fret hand put on the neck (fret_palm): where the chart has its wrist in this pose, along the neck, and how much that counts (0: a hand of the captures' own); how far up the
+    // neck their arm goes, eased; how much it's held to the neck; when
+    float fret_want, fret_keep, palm_lim, palm_on;
+    double palm_t;
     int32_t * lbone;
     float * layer[2];
     float turn_was[2];          // the last way round between two poses being mixed (facing_turn): a moment's, the ease's
@@ -3937,6 +3941,11 @@ static bool getenv_keepfret(void)
     return true;
 #endif
 }
+
+static void neck_measure(Band3D * m);
+static void fret_joints(Band3D * m);
+static float neck_at(const Band3D * m, int what, float x);
+enum { NECK_MID = 0, NECK_HALF, NECK_FACE, NECK_BACK };
 
 static void arm_joints(Band3D * m)
 {
@@ -7720,8 +7729,6 @@ static void stick_solve(const Band3D * m, int h, const StickArm * A, float E[3],
 // the same on all of them. Cut across every two centimetres from the nut to the body, and lines drawn through the cuts. (gtr_geom's axes come from
 // the whole instrument's spread, 16 degrees round from the neck's on most, its width and depth those of whatever lies along it, a horn of the body
 // too: 12 cm by 8, where a neck is 5 by 2. A hand fitted to that had its fingers 4 cm over the strings and its thumb through the fretboard)
-enum { NECK_MID = 0, NECK_HALF, NECK_FACE, NECK_BACK };
-
 static float neck_at(const Band3D * m, int what, float x) { return m->neck[what][0] + m->neck[what][1] * x; }
 
 static void neck_measure(Band3D * m)
@@ -7978,6 +7985,101 @@ static bool fret_fits(Band3D * m)
     return m->neck_ok > 0 && m->dig_ok > 0;
 }
 
+// The fret hand's palm on the neck, the pose made: its knuckles along the edge the fingers come round, as far out from it and as high as goes with fingers as long as theirs, and along the neck where the
+// chart has it - or, when their arm doesn't go that far, as far as it does. (One wrist's place did for everyone, and an arm too short for it left the hand short of the neck, on the way to the shoulder:
+// the women's knuckles were over the strings and their fingers in the air a third of the time on a bass, two men's in a hundred; Shirley's, whose palm is a centimetre longer, stood
+// off the board always. The user: "the fret hand on those female characters is all fucked")
+static void fret_palm(Band3D * m, const Band3DDraw * d, float (*M)[12])
+{
+    static const float I3[12] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0};
+#ifndef __vita__
+    static int off = -1;
+    if (off < 0)
+        off = getenv("GHV_OLDPALM") != NULL;            // tests: the palm where the arm left it, as before
+    if (off)
+        return;
+#endif
+    const float * G = M[GUITAR_BODY];
+    float inv[12], t[3], w[3], s[3], el[3], end[3], r[3] = {0, 0, 0}, len = 0;
+    if (m->arm_ok <= 0 || !rel34(G, I3, inv))
+        return;
+    xf(M[ARM_PALM], m->arm_j[2], t);
+    xf(inv, t, w);                                      // the wrist and the shoulder, in the guitar's space
+    xf(M[ARM_BICEP], m->arm_j[0], t);
+    xf(inv, t, s);
+    xf(M[ARM_FOREARM], m->arm_j[1], el);
+    xf(M[ARM_FOREARM], m->arm_j[2], end);
+    const float arm = sqrtf((el[0] - t[0]) * (el[0] - t[0]) + (el[1] - t[1]) * (el[1] - t[1]) + (el[2] - t[2]) * (el[2] - t[2])) +
+                      sqrtf((el[0] - end[0]) * (el[0] - end[0]) + (el[1] - end[1]) * (el[1] - end[1]) + (el[2] - end[2]) * (el[2] - end[2]));
+    for (int f = 0; f < 4; f++) {
+        const float (*j)[3] = (const float (*)[3])m->dig_j[f];
+        float q[3];
+        xf(M[ARM_PALM], j[0], t);
+        xf(inv, t, q);
+        for (int k = 0; k < 3; k++)
+            r[k] += q[k] / 4;
+        for (int i = 0; i < 3; i++)
+            len += sqrtf((j[i + 1][0] - j[i][0]) * (j[i + 1][0] - j[i][0]) + (j[i + 1][1] - j[i][1]) * (j[i + 1][1] - j[i][1]) + (j[i + 1][2] - j[i][2]) * (j[i + 1][2] - j[i][2])) / 4;
+    }
+    // how far it is, across and out, from where hands their size go (the longer the fingers the further round the neck: 6 cm of them and 9)
+    float to[2];
+    #define PALM_TO(x) (to[0] = neck_at(m, NECK_MID, x) - neck_at(m, NECK_HALF, x) - (0.0004f + 0.28f * len) - r[1], to[1] = -(neck_at(m, NECK_FACE, x) + 0.0272f - 0.53f * len) - r[2])
+    PALM_TO(r[0]);
+    const double dt = d->stamp - m->palm_t;
+    const bool fresh = m->palm_t == 0 || dt < 0 || dt > 0.3;
+    m->palm_t = d->stamp;
+    // held to the neck: the chart's hand always, one of the captures' own when it's by it (thrown in the air, slapping the body: left as it is)
+    const float by = sqrtf(to[0] * to[0] + to[1] * to[1]), near_ = (1 - smooth01(by, 0.05f, 0.11f)) * (1 - smooth01(r[0], -0.56f, -0.48f)) * smooth01(r[0], -1.30f, -1.20f);
+    const float on = m->fret_keep + (1 - m->fret_keep) * near_;
+    m->palm_on += (on - m->palm_on) * (fresh ? 1 : 1 - expf(-(float)dt * 14));
+    if (m->palm_on < 0.01f)
+        return;
+    // as far up the neck as the arm goes, a bend left in it: soon when it has to, and staying about there (back up at under a centimetre a second: it isn't to run up and down the neck as they sway)
+    float x = w[0] + (m->fret_want - w[0]) * m->fret_keep;
+    {
+        const float dy = s[1] - (w[1] + to[0]), dz = s[2] - (w[2] + to[1]), off2 = dy * dy + dz * dz;
+        #define UP_TO(k) (s[0] - sqrtf(fmaxf(0.0025f, arm * arm * (k) * (k) - off2)))
+        const float easy = UP_TO(0.94f), most = UP_TO(0.985f);
+        if (fresh)
+            m->palm_lim = easy;
+        else
+            m->palm_lim += (easy - m->palm_lim) * (1 - expf(-(float)dt * (easy > m->palm_lim ? 7 : 0.05f)));
+        m->palm_lim = fmaxf(m->palm_lim, most);
+        #undef UP_TO
+#ifndef __vita__
+        static int say = -1;
+        if (say < 0)
+            say = getenv("GHV_PALMLOG") != NULL;
+        if (say)
+            fprintf(stderr, "palm %s t%.3f keep %.2f on %.2f by %.3f | wrist %.3f wants %.3f easy %.3f most %.3f lim %.3f | shoulder %.3f %.3f %.3f arm %.3f off the line %.3f | moved %.3f %.3f fingers %.3f\n", m->name,
+                    d->stamp, m->fret_keep, m->palm_on, by, w[0], x, easy, most, m->palm_lim, s[0], s[1], s[2], arm, sqrtf(off2), to[0], to[1], len);
+#endif
+        const float soft = 0.03f, over = m->palm_lim - x;       // (into it over a few centimetres, not against a wall)
+        x += over > soft ? over : over < -soft ? 0 : (over + soft) * (over + soft) / (4 * soft);
+        x = fminf(x, fmaxf(w[0], -0.56f));                      // (and not down onto the body)
+    }
+    PALM_TO(r[0] + x - w[0]);
+    #undef PALM_TO
+    const float g[3] = {w[0] + (x - w[0]) * m->palm_on, w[1] + to[0] * m->palm_on, w[2] + to[1] * m->palm_on};
+    const float (*const aj)[3] = (const float (*)[3])m->arm_j;
+    float H[12], v[3], B[2][12], at[3];
+    ArmIK ik;
+    xf(G, g, at);
+    xf(M[ARM_PALM], m->arm_j[2], t);
+    memcpy(H, M[ARM_PALM], sizeof(H));
+    for (int k = 0; k < 3; k++)
+        v[k] = at[k] - t[k], H[k * 4 + 3] += v[k];
+    memcpy(B[0], M[ARM_BICEP], sizeof(B[0])), memcpy(B[1], M[ARM_FOREARM], sizeof(B[1]));
+    if (!arm_ik(aj, B[0], B[1], H, B[0], &ik, el))
+        return;
+    arm_ik_move(M[ARM_BICEP], &ik, 0);
+    arm_ik_move(M[ARM_FOREARM], &ik, 1);
+    memcpy(M[ARM_PALM], H, sizeof(H));                  // (on the neck to the millimetre: what a straight arm lacks to it, arms_set finds in the shoulder)
+    for (int i = 0; i < m->nfing; i++)
+        for (int k = 0; k < 3; k++)
+            M[m->fing[i]][k * 4 + 3] += v[k];
+}
+
 // The fret hand on the neck itself, finger by finger, the pose made: the finger the notes ask for down on the strings, the others just over them, none
 // past the board's edge or in the wood, the thumb along the back. (The palm's where the arm brings it: a finger's shape made for a palm two
 // centimetres from there hung in the air, or the thumb came out through the fretboard: the user, "broken hands")
@@ -8012,10 +8114,13 @@ static void fret_fit(Band3D * m, const Band3DDraw * d, float (*M)[12])
         const float * tip = J[f][3];
         // (the notes' own fingers down, the others up off the strings: all four lay at one height, a fist round the neck whatever was played)
         const float wc = d->hands.wc < 0 ? 0 : d->hands.wc > 1 ? 1 : d->hands.wc;
-        const float down = (d->hands.ca >> f & 1) * (1 - wc) + (d->hands.cb >> f & 1) * wc, up = 0.021f * (1 - down);
+        const float down = (d->hands.ca >> f & 1) * (1 - wc) + (d->hands.cb >> f & 1) * wc;
         const float over = -tip[2] - neck_at(m, NECK_FACE, tip[0]) - low, l = 0.88f * (sqrtf((J[f][1][0] - J[f][0][0]) * (J[f][1][0] - J[f][0][0]) + (J[f][1][1] - J[f][0][1]) * (J[f][1][1] - J[f][0][1]) + (J[f][1][2] - J[f][0][2]) * (J[f][1][2] - J[f][0][2])) +
                               sqrtf((J[f][2][0] - J[f][1][0]) * (J[f][2][0] - J[f][1][0]) + (J[f][2][1] - J[f][1][1]) * (J[f][2][1] - J[f][1][1]) + (J[f][2][2] - J[f][1][2]) * (J[f][2][2] - J[f][1][2])) +
                               sqrtf((tip[0] - J[f][2][0]) * (tip[0] - J[f][2][0]) + (tip[1] - J[f][2][1]) * (tip[1] - J[f][2][1]) + (tip[2] - J[f][2][2]) * (tip[2] - J[f][2][2])));
+        // (how far off the strings one that's up is: two centimetres on a man's, by how long it is on others - a third of a woman's finger, her hand stood open - and half that with nothing to play,
+        // the hand at rest on the neck)
+        const float rest = (d->hands.ca & 15 ? 0 : 1 - wc) + (d->hands.cb & 15 ? 0 : wc), up = 0.021f * fmaxf(0.6f, fminf(1, l / 0.082f)) * (1 - 0.5f * rest) * (1 - down);
         const float edge = neck_at(m, NECK_HALF, tip[0]) - 0.004f, mid = neck_at(m, NECK_MID, tip[0]);
         // (on the string the note's on, as near as this finger goes to it from here; one that's up waits over it. Each always came down in the one place, whatever was played)
         const float own = fminf(fmaxf(tip[1], mid - edge), mid + edge), a_ = d->hands.strings ? mid + d->hands.sa[f] * edge * 0.92f : own, b_ = d->hands.strings ? mid + d->hands.sb[f] * edge * 0.92f : own;
@@ -8050,7 +8155,11 @@ static void fret_fit(Band3D * m, const Band3DDraw * d, float (*M)[12])
         for (int it = 0; it < 2 && flat > 1e-4f; it++) {
             float dn = neck_at(m, NECK_BACK, tip[0]) - pad + r[2] - more;            // (out of the front from its root)
             dn = dn > 0.8f * D ? 0.8f * D : dn < -0.8f * D ? -0.8f * D : dn;
-            const float k = sqrtf(D * D - dn * dn) / flat, to[3] = {r[0] + d[0] * k, r[1] + d[1] * k, r[2] - dn};
+            const float k = sqrtf(D * D - dn * dn) / flat, whole = flat * k, top = neck_at(m, NECK_MID, r[0]) + 0.95f * neck_at(m, NECK_HALF, r[0]) - r[1];
+            float to[3] = {r[0] + d[0] * k, r[1] + d[1] * k, r[2] - dn};
+            // (its end no further over than the neck's far edge, the rest of its length along the neck to the headstock: straight across, it stood up past the neck like somebody asking for a lift)
+            if (d[1] * k > top && top > -0.9f * whole)
+                to[1] = r[1] + top, to[0] = r[0] - sqrtf(whole * whole - top * top);
             float mid[3], R[9], wt[3];
             const float want[3] = {tip[0] + (to[0] - tip[0]) * on, tip[1] + (to[1] - tip[1]) * on, tip[2] + (to[2] - tip[2]) * on};
             xf(G, want, wt);
@@ -8585,6 +8694,7 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
     nolayer = 0;
 #endif
     float layer_keep = 1;
+    m->fret_keep = 0;
     if (m->lbones > 0 && hd->ga >= 0 && !nolayer) {
         // the fret hand where the chart has it: two places along the neck and two chord shapes, at the frame's two
         // groove steps
@@ -8715,6 +8825,24 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
                 }
                 m->fret_at_lg[al] = m->lg;
                 m->fret_at_lp[al] = m->lp;
+#ifndef __vita__
+                if (getenv("GHV_FRETHAND"))         // tests: where the layers have the hand on the neck, and how it lies there, place by place
+                    for (int p = 0; p < m->lp; p++) {
+                        float q[12], r_[4][3];
+                        if (!m->dig_ok)
+                            fret_joints(m);
+                        if (!m->neck_ok)
+                            neck_measure(m);
+                        if (!rel34(frame_mats(m, d, al, 1) + gbn * 12, L + ((size_t)p * m->lc) * stride + (size_t)lpalm * 12, q))
+                            continue;
+                        for (int f = 0; f < 4; f++)
+                            xf(q, m->dig_j[f][0], r_[f]);
+                        fprintf(stderr, "fretat %s alt%d place %d: wrist %.1f %.1f %.1f cm;", m->name, al, p, m->fret_at[al][p][0] * 100, m->fret_at[al][p][1] * 100, -m->fret_at[al][p][2] * 100);
+                        for (int f = 0; f < 4; f++)
+                            fprintf(stderr, " %.1f/%.1f/%.1f", r_[f][0] * 100, (r_[f][1] - neck_at(m, NECK_MID, r_[f][0])) * 100, (-r_[f][2] - neck_at(m, NECK_FACE, r_[f][0])) * 100);
+                        fprintf(stderr, "\n");
+                    }
+#endif
             }
             if (lpalm >= 0 && m->fret_at_lg[al] == m->lg) {
                 float fp2 = hd->fret < 0 ? 0 : hd->fret > m->lp - 1 ? (float)(m->lp - 1) : hd->fret;
@@ -8722,6 +8850,7 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
                 float wq = fp2 - (float)q0, tgt[3], Cg[12], now[3], P[12] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0}, q[12];
                 for (int c = 0; c < 3; c++)
                     tgt[c] = m->fret_at[al][q0][c] * (1 - wq) + m->fret_at[al][q1][c] * wq;
+                m->fret_want = tgt[0], m->fret_keep = layer_keep;
                 for (int k = 0; k < 12; k++)
                     Cg[k] = w2 > 0 ? BODY(gbn, k) * (1 - w2) + BODY2(gbn, k) * w2 : BODY(gbn, k);
                 xf(LS[ARM_PALM], m->arm_j[2], now);
@@ -9933,8 +10062,10 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
     if (m->cymbals)
         cymbals_swing(d, M);
     hold_close(m, d, M);
-    if (m->nfing == 15 && m->lbones > 0 && (hd->ga >= 0 || hd->fingers) && !nolayer && fret_fits(m))
+    if (m->nfing == 15 && m->lbones > 0 && (hd->ga >= 0 || hd->fingers) && !nolayer && fret_fits(m)) {
+        fret_palm(m, d, M);
         fret_fit(m, d, M);
+    }
 #ifndef __vita__
     {
         static int sl = -1;             // tests (GHV_SINGLOG): the singer's joints, pose by pose
@@ -13113,20 +13244,28 @@ static void vpics_open(VPics * v, const char * path, const char * zone)
     snprintf(name, sizeof(name), "%s.ids", zone);
     if (!tex_cache_path(v->ids, sizeof(v->ids), name))
         v->ids[0] = 0;
-    FILE * f = v->ids[0] ? fopen(v->ids, "rb") : NULL;
-    if (f) {
-        uint32_t k[4];
-        uint8_t * r = malloc((size_t)n * 5 + 4);
-        // ("PIDS", the file's three numbers, each picture's crc and what's known, and a crc of all that)
-        uint32_t sum;
-        if (r && fread(k, 4, 4, f) == 4 && k[0] == 0x53444950u && !memcmp(k + 1, v->key, 12) && fread(r, 1, (size_t)n * 5 + 4, f) == (size_t)n * 5 + 4 &&
-            (memcpy(&sum, r + n * 5, 4), sum == (uint32_t)crc32(0, r, (uInt)(n * 5))))
-            for (int i = 0; i < n; i++) {
-                memcpy(&v->id[i].crc, r + i * 5, 4);
-                v->id[i].known = r[i * 5 + 4] & 3, v->id[i].grey = r[i * 5 + 4] >> 2 & 1;
-            }
+    // ("PIDS", the file's three numbers, each picture's crc and what's known, and a crc of all that. Kept here from the last time, or come with the game: bakefs.c)
+    const size_t whole_ = 16 + (size_t)n * 5 + 4;
+    for (int from = 0; from < 2; from++) {
+        long len = 0;
+        uint8_t * r = NULL;
+        FILE * f = !from && v->ids[0] ? fopen(v->ids, "rb") : NULL;
+        if (f) {
+            r = malloc(whole_);
+            len = r ? (long)fread(r, 1, whole_, f) : 0;
+            fclose(f);
+        } else if (from)
+            r = bakefs_ready_named(name, READY_IDS, &len);
+        uint32_t k[4], sum;
+        const bool ok = r && len == (long)whole_ && (memcpy(k, r, 16), k[0] == 0x53444950u) && !memcmp(k + 1, v->key, 12) && (memcpy(&sum, r + 16 + n * 5, 4), sum == (uint32_t)crc32(0, r + 16, (uInt)(n * 5)));
+        for (int i = 0; ok && i < n; i++) {
+            const uint8_t * p = r + 16 + i * 5;
+            memcpy(&v->id[i].crc, p, 4);
+            v->id[i].known = p[4] & 3, v->id[i].grey = p[4] >> 2 & 1;
+        }
         free(r);
-        fclose(f);
+        if (ok)
+            break;
     }
 }
 

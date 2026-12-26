@@ -44,6 +44,7 @@ void gfx_ahead_drop(const char * path); // nobody's going to ask for it after al
 enum { AHEAD_NONE, AHEAD_WAIT, AHEAD_THERE, AHEAD_MISSING };    // nobody's asked for it; it isn't there yet; it is; there's no such picture
 int gfx_ahead_look(const char * path);
 void gfx_cache_trim(void);              // the made textures' folder kept within its size: a thousand files looked over, when nothing's waiting for the card
+void gfx_cache_wait(void);              // till what's been made is on the card (tests, and the release's own step)
 Tex * tex_load_mem(const uint8_t * data, int size, int flags);
 Tex * tex_cached(uint32_t crc, int size, int flags);        // out of the cache by its bytes' crc32, NULL not there
 Tex * tex_worn(const uint8_t * data, int size, int flags);  // a bare stone floor, with some wear on it (in the cache under its crc ^ TEX_WORN)
@@ -144,7 +145,7 @@ typedef struct {
 bool gfx_figure(Tex * pic, const GfxCard * c, const float (*p)[2], const float (*uv)[2], const uint32_t * col, int n);        // n corners of a strip, two by two down it
 bool gfx_target_look(Tex * t, uint8_t * rgba);          // what's been drawn into one, read back (waits for the GPU: not in a song)
 #endif
-typedef struct { int made, read; double made_us, read_us; } GfxTexTally;
+typedef struct { int made, read; double made_us, read_us, step_us[4]; } GfxTexTally;      // step_us: of made_us, their unpacking, their colours, packed for the GPU, written to the card
 GfxTexTally gfx_tex_tally(void);        // the pictures made ready for the GPU since it was last asked, those read ready off the card, and how long each took (a loading's log)
 int gfx_lines(void);                    // how many of the screen's own lines the picture has
 bool gfx_small(int lines);              // a phone's or a browser's stage from here on this many lines high, in a picture of its own

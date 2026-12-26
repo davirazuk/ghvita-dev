@@ -38,7 +38,9 @@ static const char * const file_headers[] = {auth, "Accept: application/octet-str
 // the builds, public (no token: a dead built-in token stopped every device updating). The code lives elsewhere
 // (ghvita-dev); this name was given to the public updates so devices out there find them where they always looked.
 // Only the game and its own art: nothing of Guitar Hero's (a device imports World Tour from the player's own disc)
+#ifndef WEB                          // (tests: tools/ps5/update_test.sh has it look on this computer)
 #define WEB "https://github.com/davirazuk/ghvita"
+#endif
 #define RAW "https://raw.githubusercontent.com/davirazuk/ghvita/builds"
 static const char * const web_headers[] = {"Accept: application/octet-stream", NULL};
 static bool web_mode;           // the offer came the web's way: fetched without the token too
@@ -52,7 +54,13 @@ static bool pc_delta;           // a PC's update-from-<build>.zip: only the chan
 #elif defined(_WIN32)
 #define PC_TAG "windows"
 #define PC_ASSET "GHVita-windows.zip"
+#elif defined(GHV_PS5)
+// a PS5 (tools/ps5): the files that changed, moved into the title's own folder by the game itself, which then asks to be started again
+#define PC_TAG "ps5"
+#define PC_ASSET "GHVita-ps5.zip"
+#include <sys/stat.h>
 #elif defined(__linux__) && !defined(__ANDROID__)
+#define PC_LINUX 1
 #define PC_TAG "linux"
 #define PC_ASSET "GHVita-x86_64.AppImage"
 #include <sys/stat.h>
@@ -159,7 +167,13 @@ static int release_check(void)
         return 0;
     }
 #ifdef PC_TAG
-#ifndef _WIN32
+#ifdef GHV_PS5
+    if (getenv("GHV_PS5_SEALED")) {
+        state = UP_NONE;            // (its own folder can't be written here: nothing it could put in)
+        return 0;
+    }
+#endif
+#ifdef PC_LINUX
     if (!getenv("APPIMAGE")) {
         state = UP_NONE;            // a build run from its folder (development): nothing to update
         return 0;
@@ -173,6 +187,13 @@ static int release_check(void)
         int vs = http_fetch(&vr, &vb, &vl, err, sizeof(err));
         int version = vs == 200 && vb ? atoi(vb) : 0;
         free(vb);
+#ifdef GHV_PS5
+        if (version > 0 && version <= GHV_BUILD) {
+            plat_log("update: this is build %d, the newest there is", GHV_BUILD);
+            state = UP_NONE;
+            return 0;
+        }
+#endif
         const char * asset = PC_ASSET;
         int64_t sz = -1;
         // Only what changed since this build: the whole package is hundreds of MB of art that hasn't moved. Windows
@@ -378,7 +399,7 @@ static int release_check(void)
 #define BRANCH_PLAT "windows"       // (64-bit: the builds branch has no 32-bit Windows)
 #elif defined(__vita__)
 #define BRANCH_PLAT "vita"
-#elif defined(__linux__) && !defined(__ANDROID__)
+#elif defined(PC_LINUX)
 #define BRANCH_PLAT "linux"
 #endif
 #define MAX_PARTS 16
@@ -450,7 +471,7 @@ static int check_thread(void * arg)
     offered = 0;
     release_check();
 #ifdef BRANCH_PLAT
-#if defined(PC_TAG) && !defined(_WIN32)
+#ifdef PC_LINUX
     if (!getenv("APPIMAGE"))
         return 0;                       // run from its folder (development): nothing to update
 #endif
@@ -612,7 +633,7 @@ static int get_thread(void * arg)
     }
     state = UP_UNPACKING;
     char why[160] = "";
-#if defined(PC_TAG) && !defined(_WIN32)
+#ifdef PC_LINUX
     if (pc_delta) {
         // only the changed files: kept in the data folder (the AppImage can't be written to). AppRun runs this
         // binary with those files over the AppImage's art, so the next start is the new build.
@@ -780,7 +801,7 @@ static void win_clear_old(const char * dir)
 
 void update_install(void)
 {
-#if defined(PC_TAG) && !defined(_WIN32)
+#ifdef PC_LINUX
     {
         const char * me = getenv("APPIMAGE");
         char res[320];
@@ -879,9 +900,34 @@ void update_install(void)
     path_of(old, sizeof(old), "old");
     path_of(flag, sizeof(flag), "pending");
     app_dir(app, sizeof(app));
+#ifdef GHV_PS5
+    // (all of it or none: update_apply puts back what it had moved when one won't go. The program's own file can be moved while it runs: it's in memory whole)
+    char why[200] = "", res[320];
+    const int n = update_apply(dir, app, old, why, sizeof(why));
+    path_of(res, sizeof(res), "result.txt");
+    FILE * rf = fopen(res, "w");
+    if (rf) {
+        if (n > 0)
+            fprintf(rf, "ok %d\n", n);
+        else
+            fprintf(rf, "failed %s\n", why[0] ? why : "nothing to put in");
+        fclose(rf);
+    }
+    if (n <= 0) {
+        wipe(dir);
+        fail(why[0] ? why : "the update had nothing in it");
+        return;
+    }
+    // (a program that isn't marked as one won't be started)
+    snprintf(res, sizeof(res), "%s/eboot.bin", app);
+    chmod(res, 0777);
+    plat_log("update: build %d is in place, %d files", offered, n);
+    state = UP_DONE;
+    return;
+#endif
     FILE * f = fopen(flag, "w");
     if (f) {
-        fprintf(f, "%d\n", offered);
+        fprintf(f, "%d\n%s\n", offered, strrchr(app, '/') ? strrchr(app, '/') + 1 : app);     // (and whose it is: src/updater_main.c)
         fclose(f);
     }
     plat_log("update: handing over for build %d", offered);
@@ -903,6 +949,10 @@ void update_boot(void)
         char res[320], line[200] = "", nd[320];
         path_of(nd, sizeof(nd), "new");
         wipe(nd);
+#ifdef GHV_PS5
+        path_of(nd, sizeof(nd), "old");
+        wipe(nd);                       // (what the last one replaced: it started, so it's not wanted back)
+#endif
         path_of(res, sizeof(res), "result.txt");
         FILE * rf = fopen(res, "r");
         if (rf) {
@@ -930,12 +980,12 @@ void update_boot(void)
             snprintf(news, sizeof(news), "Stage Dive update didn't finish");
             plat_log("update: %s", news);
         } else if ((f = fopen(flag, "w"))) {
-            fputs("r\n", f);
-            fclose(f);
             char dir[300], old[300], app[300];
             path_of(dir, sizeof(dir), "new");
             path_of(old, sizeof(old), "old");
             app_dir(app, sizeof(app));
+            fprintf(f, "r\n%s\n", strrchr(app, '/') ? strrchr(app, '/') + 1 : app);
+            fclose(f);
             plat_run_updater(dir, app, old);
             remove(flag);
         }

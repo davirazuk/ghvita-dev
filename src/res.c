@@ -133,6 +133,17 @@ static Atlas * atlas_blue(const Atlas * from, const char * png)
     return a;
 }
 
+// (the release's own step, main.c's make_ready: the fire of a hit as a hand-held has it, in both its colours. The two dearest of all a Vita makes, and its start waits for them)
+bool res_fx_ready(void)
+{
+    char a[400];
+    snprintf(a, sizeof(a), "%shwfx_s.png", plat_asset_dir());
+    Tex * t = tex_load(a, TEX_MIPMAP | TEX_COMPRESS), * sp = tex_changed(a, TEX_MIPMAP | TEX_COMPRESS, 0xb1e51bu, to_blue);
+    const bool ok = t && sp;
+    tex_free(t), tex_free(sp);
+    return ok;
+}
+
 // ---- the notes and the cups on a big screen: each made twice as big with its edges kept (crisp.c), on a thread of its own while the menus are up, and put where the small one was
 #if !defined(__vita__) && !defined(GHV_ES) && !defined(__EMSCRIPTEN__)
 #define CRISP 1

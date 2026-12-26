@@ -3,7 +3,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-typedef enum { UP_OFF, UP_CHECKING, UP_NONE, UP_AVAILABLE, UP_DOWNLOADING, UP_UNPACKING, UP_READY, UP_FAILED } UpState;
+typedef enum { UP_OFF, UP_CHECKING, UP_NONE, UP_AVAILABLE, UP_DOWNLOADING, UP_UNPACKING, UP_READY, UP_FAILED, UP_DONE } UpState;       // (UP_DONE, a PS5's: it's in, and the game's to be closed and opened again)
 
 // what became of the last update (update_news says). Call before anything's loaded: an update cut short carries on from
 // here, once. If that was cut short too the game starts as it is, so it can never get stuck starting
