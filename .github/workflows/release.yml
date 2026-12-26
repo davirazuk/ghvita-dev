@@ -83,11 +83,13 @@ jobs:
           (cd "$GITHUB_WORKSPACE" && git checkout -- assets)
           mkdir -p "$GITHUB_WORKSPACE/vita/sce_sys"
           cd /tmp/last/x/sce_sys && find . -name '*.png' -exec cp --parents {} "$GITHUB_WORKSPACE/vita/sce_sys/" \;
-          # Stage Dive's own icon and LiveArea (tools/mkicons.py) over the carried ones
+          # Stage Dive's own icon and LiveArea (tools/mkart.py) over the carried ones
           cd "$GITHUB_WORKSPACE"
           if [ -f vita/icons/icon0.png ]; then
             mkdir -p vita/sce_sys/livearea/contents
             cp vita/icons/icon0.png vita/sce_sys/icon0.png
+            # (what's shown while it loads: 960 x 544, 256 colours)
+            [ ! -f vita/icons/pic0.png ] || cp vita/icons/pic0.png vita/sce_sys/pic0.png
             cp vita/icons/livearea/bg.png vita/icons/livearea/startup.png vita/sce_sys/livearea/contents/
             echo "Stage Dive icon and LiveArea in"
           fi
