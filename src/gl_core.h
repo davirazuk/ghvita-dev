@@ -17,6 +17,7 @@ void gc_size(int w, int h);             // the window's another size (between fr
 // swapped, a new frame begins
 void gc_show(int w, int h, float part);
 void gc_shown(void);
+void gc_meter(char * out, size_t size);    // where the driver's time went since it was last asked
 void * gc_proc(const char * name);      // one of ours by its OpenGL name, NULL: the driver's own
 const float * gc_mvp(void);             // the two matrices as they are now, one after the other
 void gc_quads(const void * corners, int n);     // four-cornered pieces out of one array (24 bytes a corner: x y z, u v, colour), n of them
@@ -27,6 +28,10 @@ void gcEnableClientState(GLenum what);
 void gcDisableClientState(GLenum what);
 void gcAlphaFunc(GLenum how, float ref);
 void gcColorMask(GLboolean r, GLboolean g, GLboolean b, GLboolean a);
+void gcDepthMask(GLboolean on);
+void gcDepthFunc(GLenum how);
+void gcClearColor(float r, float g, float b, float a);
+void gcClear(GLbitfield what);
 void gcColor4f(float r, float g, float b, float a);
 void gcMatrixMode(GLenum which);
 void gcLoadIdentity(void);
@@ -64,6 +69,10 @@ void gcDeleteFramebuffers(GLsizei n, const GLuint * fb);
 #define glDisableClientState gcDisableClientState
 #define glAlphaFunc gcAlphaFunc
 #define glColorMask gcColorMask
+#define glDepthMask gcDepthMask
+#define glDepthFunc gcDepthFunc
+#define glClearColor gcClearColor
+#define glClear gcClear
 #define glColor4f gcColor4f
 #define glMatrixMode gcMatrixMode
 #define glLoadIdentity gcLoadIdentity

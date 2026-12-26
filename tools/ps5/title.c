@@ -296,7 +296,7 @@ __attribute__((constructor)) static void ps5_start(void)
     while (f && fgets(line, sizeof(line), f)) {
         char * eq = strchr(line, '=');
         line[strcspn(line, "\r\n")] = 0;
-        if (line[0] == 'G' && eq)
+        if ((line[0] == 'G' || !strncmp(line, "PS5_", 4)) && eq)        // (the driver's own: PS5_DRAW_PROFILE_LOG=1 has it say where its time goes)
             *eq = 0, setenv(line, eq + 1, 1), printf("test: %s = %s\n", line, eq + 1);
     }
     if (f)
@@ -338,6 +338,47 @@ int __wrap_pthread_create(pthread_t * t, const pthread_attr_t * a, void * (*fn)(
     const int r = __real_pthread_create(t, &own, fn, arg);
     pthread_attr_destroy(&own);
     return r;
+}
+
+// ------------------------------------------------------------------------------------ which way a pad's held
+
+int scePadGetHandle(int user, int type, int index);
+int scePadReadState(int handle, void * data);
+int scePadSetMotionSensorState(int handle, bool on);
+int sceUserServiceGetLoginUserIdList(int users[4]);
+int sceUserServiceGetUserName(int user, char * name, size_t size);
+
+// The pads come through SDL, whose driver for here has their buttons and sticks and nothing of how they're held: that's in the same reading, asked for again. Whose: the name SDL has for
+// the pad is its user's. g: the accelerometer, in g (tilted or shaken it's Star Power, as on the Vita)
+bool ps5_pad_motion(const char * user, float g[3])
+{
+    static struct { int user, pad; char name[64]; } known[4];
+    static unsigned turn;
+    int ids[4] = {-1, -1, -1, -1};
+    if (turn++ % 240 == 0 && sceUserServiceGetLoginUserIdList(ids) == 0)        // (who's there, every few seconds: somebody may have come)
+        for (int i = 0; i < 4; i++) {
+            if (ids[i] == known[i].user && known[i].pad > 0)
+                continue;
+            known[i].user = ids[i], known[i].pad = 0, known[i].name[0] = 0;
+            if (ids[i] == -1)
+                continue;
+            if (sceUserServiceGetUserName(ids[i], known[i].name, sizeof(known[i].name)))
+                snprintf(known[i].name, sizeof(known[i].name), "%08x", ids[i]);
+            const int pad = scePadGetHandle(ids[i], 0, 0);
+            const int on = pad > 0 ? scePadSetMotionSensorState(pad, true) : 0;
+            known[i].pad = pad > 0 ? pad : 0;
+            printf("motion: pad %d of 4: handle %x, on: %x\n", i + 1, (unsigned)pad, (unsigned)on);
+        }
+    for (int i = 0; i < 4; i++)
+        if (known[i].pad > 0 && user && !strcmp(known[i].name, user)) {
+            union { char b[512]; float f[128]; } d;
+            memset(&d, 0, sizeof(d));
+            if (scePadReadState(known[i].pad, &d))
+                return false;
+            memcpy(g, d.b + 40, 3 * sizeof(float));       // (buttons 4, sticks 4, triggers 2, 2 to fill; how it's turned 16, how fast it's turning 12, and this)
+            return g[0] != 0 || g[1] != 0 || g[2] != 0;
+        }
+    return false;
 }
 
 // ------------------------------------------------------------------------------------ names on the network

@@ -9,6 +9,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include "plat.h"
 
 enum { POS, UV, COL, ATTRS };
@@ -43,6 +44,12 @@ static struct {
     GLuint array, index;                // the buffers asked for
     Attr a[ATTRS];
     float colour[4], said[4];
+
+    GLuint wipe, wipe_vao;              // the triangle that wipes (gcClear), its colour, and what it has to put back
+    GLint u_wipe;
+    float wiped[4], paper[4];
+    bool shallow;                       // (depth's not written: glDepthMask)
+    GLenum nearer;                      // (glDepthFunc)
 
     GLuint quad_idx;
     int ring;
@@ -188,8 +195,34 @@ static void vao_forget(const GLuint * b, int n)
 
 // ------------------------------------------------------------------------------------ a frame's own corners
 
+// ------------------------------------------------------------------------------------ where the driver's time goes
+// (summed from one line in the log to the next: how long its calls keep the game's thread, by kind)
+enum { M_DRAW, M_PUT, M_TEX, M_FB, M_WAIT, M_KINDS };
+static struct { double us[M_KINDS]; int n[M_KINDS], frames; } meter;
+static double meter_now(void)
+{
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return t.tv_sec * 1e6 + t.tv_nsec * 1e-3;
+}
+#define METER(kind, what)                                                                                                \
+    do {                                                                                                                 \
+        const double m0_ = meter_now();                                                                                  \
+        what;                                                                                                            \
+        meter.us[kind] += meter_now() - m0_, meter.n[kind]++;                                                            \
+    } while (0)
+
+void gc_meter(char * out, size_t size)
+{
+    const double k = 1e-3 / (meter.frames ? meter.frames : 1), f = meter.frames ? meter.frames : 1;
+    snprintf(out, size, "driver, a frame: %.0f draws %.1f ms, %.0f buffers written %.1f, %.0f textures %.1f, %.0f targets %.1f, waiting for the card %.1f",
+             meter.n[M_DRAW] / f, meter.us[M_DRAW] * k, meter.n[M_PUT] / f, meter.us[M_PUT] * k, meter.n[M_TEX] / f, meter.us[M_TEX] * k,
+             meter.n[M_FB] / f, meter.us[M_FB] * k, meter.us[M_WAIT] * k);
+    memset(&meter, 0, sizeof(meter));
+}
+
 // into a buffer where nobody's reading: said so, or the driver waits till the card's done with all of it
-static void put(GLenum target, uint32_t at, uint32_t bytes, const void * from)
+static void put_now(GLenum target, uint32_t at, uint32_t bytes, const void * from)
 {
     void * to = glMapBufferRange(target, (GLintptr)at, (GLsizeiptr)bytes, GL_MAP_WRITE_BIT | GL_MAP_INVALIDATE_RANGE_BIT | GL_MAP_UNSYNCHRONIZED_BIT);
     if (to) {
@@ -198,6 +231,11 @@ static void put(GLenum target, uint32_t at, uint32_t bytes, const void * from)
             return;
     }
     glBufferSubData(target, (GLintptr)at, (GLsizeiptr)bytes, from);
+}
+
+static void put(GLenum target, uint32_t at, uint32_t bytes, const void * from)
+{
+    METER(M_PUT, put_now(target, at, bytes, from));
 }
 
 typedef struct { GLuint b[16]; int n; uint32_t at; } Ring;
@@ -285,7 +323,7 @@ void gc_quads(const void * corners, int n)
         loose_point(UV, b, 12, 24);
         loose_point(COL, b, 20, 24);
         bind_index(W.quad_idx);
-        glDrawElementsBaseVertex(GL_TRIANGLES, k * 6, GL_UNSIGNED_SHORT, NULL, (GLint)(at / 24));
+        METER(M_DRAW, glDrawElementsBaseVertex(GL_TRIANGLES, k * 6, GL_UNSIGNED_SHORT, NULL, (GLint)(at / 24)));
         from += k * 96, n -= k;
     }
 }
@@ -309,7 +347,7 @@ void gcDrawElements(GLenum mode, GLsizei n, GLenum type, const void * idx)
             use_vao(v);
             if (!W.a[COL].on)
                 set_colour();
-            glDrawElements(mode, n, type, idx);
+            METER(M_DRAW, glDrawElements(mode, n, type, idx));
             return;
         }
     }
@@ -360,7 +398,7 @@ void gcDrawElements(GLenum mode, GLsizei n, GLenum type, const void * idx)
     }
     if (W.index) {
         bind_index(W.index);
-        glDrawElements(mode, n, type, idx);
+        METER(M_DRAW, glDrawElements(mode, n, type, idx));
         return;
     }
     uint32_t at = 0;
@@ -368,7 +406,7 @@ void gcDrawElements(GLenum mode, GLsizei n, GLenum type, const void * idx)
         const int k = n - from < (RING_I / 2) / 3 * 3 ? n - from : (RING_I / 2) / 3 * 3;
         ring_room(&ring_i[W.ring], GL_ELEMENT_ARRAY_BUFFER, (uint32_t)k * 2, 4, &at);
         put(GL_ELEMENT_ARRAY_BUFFER, at, (uint32_t)k * 2, (const uint16_t *)idx + from);
-        glDrawElements(mode, k, type, (const void *)(uintptr_t)at);
+        METER(M_DRAW, glDrawElements(mode, k, type, (const void *)(uintptr_t)at));
     }
 }
 
@@ -589,6 +627,66 @@ void gcBindBuffer(GLenum target, GLuint b)
 }
 
 // (the numbers of the corners belong to the object in use: never one of the kept ones')
+void gcDepthMask(GLboolean on)
+{
+    W.shallow = !on;
+    glDepthMask(on);
+}
+
+void gcDepthFunc(GLenum how)
+{
+    W.nearer = how;
+    glDepthFunc(how);
+}
+
+void gcClearColor(float r, float g, float b, float a)
+{
+    W.paper[0] = r, W.paper[1] = g, W.paper[2] = b, W.paper[3] = a;
+    glClearColor(r, g, b, a);
+}
+
+// Wiped with one triangle over all of what's being drawn into, as far away as there is. (It's always wiped with the view as big as that.) A PS5's driver wipes a depth buffer itself, with the
+// processor: it waits till the card has done with whatever uses it and then writes every word, 1.45 ms at 1080p, three times a frame, and the quick way it has takes none with samples
+void gcClear(GLbitfield what)
+{
+    if (!W.ready || !W.wipe || (what & ~(GLbitfield)(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT))) {
+        glClear(what);
+        return;
+    }
+    const bool deep = what & GL_DEPTH_BUFFER_BIT && !W.shallow, seen = what & GL_COLOR_BUFFER_BIT && !W.dark;
+    const GLuint vao_was = vao_now;
+    if (!deep && !seen)
+        return;
+    for (int i = 0; i < 6; i++)         // (but what's cut off stays so: a wipe's cut off too)
+        if (W.on[i] && switches[i] != GL_SCISSOR_TEST && !(switches[i] == GL_DEPTH_TEST && deep))
+            glDisable(switches[i]);
+    if (deep) {
+        if (!W.on[1])
+            glEnable(GL_DEPTH_TEST);
+        glDepthFunc(GL_ALWAYS);
+    }
+    if (!seen && !W.dark)
+        glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
+    glUseProgram(W.wipe), W.now = -1;
+    if (memcmp(W.wiped, W.paper, sizeof(W.wiped)))
+        glUniform4fv(W.u_wipe, 1, W.paper), memcpy(W.wiped, W.paper, sizeof(W.wiped));
+    use_vao(W.wipe_vao);
+    METER(M_DRAW, glDrawArrays(GL_TRIANGLES, 0, 3));
+    use_vao(vao_was);
+    if (W.user)
+        glUseProgram(W.user);
+    if (!seen && !W.dark)
+        glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    if (deep) {
+        glDepthFunc(W.nearer);
+        if (!W.on[1])
+            glDisable(GL_DEPTH_TEST);
+    }
+    for (int i = 0; i < 6; i++)
+        if (W.on[i] && switches[i] != GL_SCISSOR_TEST && !(switches[i] == GL_DEPTH_TEST && deep))
+            glEnable(switches[i]);
+}
+
 static void really(GLenum target)
 {
     if (target == GL_ELEMENT_ARRAY_BUFFER && !foreign)
@@ -607,7 +705,7 @@ void gcBufferData(GLenum target, GLsizeiptr size, const void * data, GLenum use)
         kept_size[W.array] = each, kept_at[W.array] = 0;
         return;
     }
-    glBufferData(target, size, data, use);
+    METER(M_PUT, glBufferData(target, size, data, use));
 }
 
 void gcBufferSubData(GLenum target, GLintptr at, GLsizeiptr size, const void * data)
@@ -624,7 +722,7 @@ void gcBufferSubData(GLenum target, GLintptr at, GLsizeiptr size, const void * d
             put(target, each * kept_at[W.array] + (uint32_t)at, (uint32_t)size, data);
         return;
     }
-    glBufferSubData(target, at, size, data);
+    METER(M_PUT, glBufferSubData(target, at, size, data));
 }
 
 void gcDeleteBuffers(GLsizei n, const GLuint * b)
@@ -668,7 +766,7 @@ static void fb_bind(GLenum target, GLuint fb)
     const bool d = target != GL_READ_FRAMEBUFFER, r = target != GL_DRAW_FRAMEBUFFER;
     if ((!d || fb_draw == fb) && (!r || fb_read == fb))
         return;
-    glBindFramebuffer(target, fb);
+    METER(M_FB, glBindFramebuffer(target, fb));
     if (d)
         fb_draw = fb;
     if (r)
@@ -696,7 +794,7 @@ static void blit(GLuint from, GLuint to, int x, int y, int w, int h, int xo, int
         glDisable(GL_SCISSOR_TEST);
     fb_bind(GL_READ_FRAMEBUFFER, from);
     fb_bind(GL_DRAW_FRAMEBUFFER, to);
-    glBlitFramebuffer(x, y, x + w, y + h, xo, yo, xo + w, yo + h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+    METER(M_FB, glBlitFramebuffer(x, y, x + w, y + h, xo, yo, xo + w, yo + h, GL_COLOR_BUFFER_BIT, GL_NEAREST));
     if (cut)
         glEnable(GL_SCISSOR_TEST);
 }
@@ -828,6 +926,7 @@ void gc_shown(void)
     if (!W.ready)
         return;
     S.window = false;
+    meter.frames++;
     fb_bind(GL_FRAMEBUFFER, screen_fb());
     // this frame's end, and the next one's place: the card's done with the frame before this one first, so no more than two are ever under way (and the game's never more than that ahead of its picture)
     if (W.end[W.ring])
@@ -835,7 +934,7 @@ void gc_shown(void)
     W.end[W.ring] = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
     const int before = (W.ring + RINGS - 1) % RINGS;
     if (W.end[before]) {
-        glClientWaitSync(W.end[before], GL_SYNC_FLUSH_COMMANDS_BIT, 200000000);
+        METER(M_WAIT, glClientWaitSync(W.end[before], GL_SYNC_FLUSH_COMMANDS_BIT, 200000000));
         glDeleteSync(W.end[before]), W.end[before] = NULL;
     }
     W.ring = (W.ring + 1) % RINGS;
@@ -907,6 +1006,15 @@ bool gc_init(int w, int h, int samples)
     if (!W.show)
         return false;
     W.u_part = glGetUniformLocation(W.show, "part");
+    static const char * const wipe_v = "layout(location=0) in vec3 p;\nvoid main() { gl_Position = vec4(p, 1.0); }\n";
+    static const char * const wipe_f = "uniform vec4 c; out vec4 o;\nvoid main() { o = c; }\n";
+    const GLuint wv = shader(GL_VERTEX_SHADER, "", wipe_v), wf = shader(GL_FRAGMENT_SHADER, "", wipe_f);
+    W.wipe = getenv("GHV_OLDWIPE") ? 0 : program(wv, wf);     // (GHV_OLDWIPE=1: the driver's own wipes, to compare)
+    glDeleteShader(wv), glDeleteShader(wf);
+    if (W.wipe)
+        W.u_wipe = glGetUniformLocation(W.wipe, "c");
+    W.wiped[0] = -1;
+    W.nearer = GL_LESS;
     W.now = -1;
     memcpy(W.proj, ident, sizeof(ident)), memcpy(W.model, ident, sizeof(ident));
     W.mvp_old = true;
@@ -914,6 +1022,15 @@ bool gc_init(int w, int h, int samples)
     W.mode = GL_MODELVIEW;
     W.said[0] = -1;
     W.colour[0] = W.colour[1] = W.colour[2] = W.colour[3] = 1;
+    static const float far_off[9] = {-1, -1, 1, 3, -1, 1, -1, 3, 1};
+    GLuint corners;
+    glGenVertexArrays(1, &W.wipe_vao);
+    use_vao(W.wipe_vao);
+    glGenBuffers(1, &corners);
+    bind_array(corners);
+    glBufferData(GL_ARRAY_BUFFER, sizeof(far_off), far_off, GL_STATIC_DRAW);
+    glEnableVertexAttribArray(0);
+    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 12, NULL);
     glGenVertexArrays(1, &vao_loose);
     use_vao(vao_loose);
     uint16_t * q = malloc(QUADS * 12);

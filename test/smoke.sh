@@ -57,4 +57,6 @@ res=$(grep "^venues: shading fits" "$log" | head -1)
 if [[ "$res" =~ fits\ ([0-9]+)\ of\ ([0-9]+) ]] && [ "${BASH_REMATCH[1]}" = "${BASH_REMATCH[2]}" ]; then echo "ok   ${res#venues: }"
 else echo "FAIL ${res:-nobody went through the venues}"; grep "^venues: " "$log" | head -5 | sed 's/^/     /'; fail=1; fi
 rm -f "$log"
+# a big window, a controller, a song that isn't the first thing after the start
+GHV_WINDOW= bash ./bigscreen.sh || fail=1
 exit $fail

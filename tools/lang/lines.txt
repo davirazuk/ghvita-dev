@@ -124,6 +124,9 @@ Picture|Imagem|Imagen|Image|Bild|Immagine
 4K, %d Hz|||||
 1440p, %d Hz|||||
 1080p, %d Hz|||||
+4K, %d Hz (reopen the game)|4K, %d Hz (reabra o jogo)|4K, %d Hz (reabre el juego)|4K, %d Hz (rouvre le jeu)|4K, %d Hz (Spiel neu öffnen)|4K, %d Hz (riapri il gioco)
+1440p, %d Hz (reopen the game)|1440p, %d Hz (reabra o jogo)|1440p, %d Hz (reabre el juego)|1440p, %d Hz (rouvre le jeu)|1440p, %d Hz (Spiel neu öffnen)|1440p, %d Hz (riapri il gioco)
+1080p, %d Hz (reopen the game)|1080p, %d Hz (reabra o jogo)|1080p, %d Hz (reabre el juego)|1080p, %d Hz (rouvre le jeu)|1080p, %d Hz (Spiel neu öffnen)|1080p, %d Hz (riapri il gioco)
 How fine the picture is and how many a second your TV is sent. Takes effect the next time you start the game.|A nitidez da imagem e quantas por segundo a TV recebe. Vale a partir da próxima vez que abrir o jogo.|La nitidez de la imagen y cuántas por segundo recibe la TV. Se aplica la próxima vez que abras el juego.|La finesse de l'image et combien la télé en reçoit par seconde. Prend effet au prochain démarrage du jeu.|Wie fein das Bild ist und wie viele der Fernseher pro Sekunde bekommt. Gilt ab dem nächsten Start des Spiels.|Quanto è nitida l'immagine e quante ne riceve la TV al secondo. Vale dal prossimo avvio del gioco.
 BRONZE|BRONZE|BRONCE|BRONZE|BRONZE|BRONZO
 SILVER|PRATA|PLATA|ARGENT|SILBER|ARGENTO

@@ -241,6 +241,35 @@ static const char * guitar_hint(const char * sprite, uint32_t * col)
     *col = WHITE;
     return NULL;                        // left/right: no guitar button for them, the words alone
 }
+// what a PS5's pad has written where a Vita has L, R, Start and Select: its Create button is the console's own (a game never hears of it), so what Select does
+// here is a press of the touch pad, and "SELECT" was a button nobody could find. NULL: it's called the same there
+static const char * ps5_name(const char * sprite, bool word)
+{
+#ifdef GHV_PS5
+    static const struct { const char * of, * pill, * said; } n[] = {
+        {"btn_l", "L1", "L1"}, {"btn_r", "R1", "R1"}, {"btn_start", "OPTIONS", "Options"}, {"btn_select", "TOUCH PAD", "Touch pad"}};
+    for (size_t i = 0; i < sizeof(n) / sizeof(n[0]); i++)
+        if (!strcmp(sprite, n[i].of))
+            return word ? n[i].said : n[i].pill;
+#else
+    (void)sprite, (void)word;
+#endif
+    return NULL;
+}
+
+// and its picture, as those there are pictures of look: h high, how wide it is (draw: false, only that)
+static float ps5_pill(const char * label, float x, float y, float h, bool draw)
+{
+    const float w = fmaxf(h, font_width(res.ui, label, h * 0.62f) + h * 0.56f);
+    if (draw) {
+        const float b = h * 0.075f;
+        gfx_round_rect(x, y, w, h, h * 0.3f, RGBA(206, 204, 200, 255), RGBA(206, 204, 200, 255));
+        gfx_round_rect(x + b, y + b, w - 2 * b, h - 2 * b, h * 0.24f, RGBA(28, 28, 32, 255), RGBA(28, 28, 32, 255));
+        font_draw(res.ui, label, x + w / 2, y + h * 0.16f, h * 0.62f, RGBA(238, 237, 234, 255), ALIGN_CENTER);
+    }
+    return w;
+}
+
 // a sentence with buttons in it, each called what it is on what's being played with: {X} {O} {S} {T} {L} {R} {ST} {SE}
 // (Cross, Circle, Square, Triangle...) become a keyboard's keys, a guitar's frets, or the pad's own names. They were
 // written into the sentences as the Vita's: "Press X" on a PC, where X is Back
@@ -261,7 +290,7 @@ static const char * bt(const char * in)
         for (size_t i = 0; *in == '{' && i < sizeof(b) / sizeof(b[0]) && !w; i++)
             if (!strncmp(in, b[i].tok, strlen(b[i].tok))) {
                 uint32_t c;
-                w = guitar ? guitar_hint(b[i].sprite, &c) : keys ? keymap_key_name(b[i].key) : b[i].pad;
+                w = guitar ? guitar_hint(b[i].sprite, &c) : keys ? keymap_key_name(b[i].key) : ps5_name(b[i].sprite, true);
                 w = w ? w : b[i].pad;
                 in += strlen(b[i].tok);
             }
@@ -551,7 +580,8 @@ static void help_bar(const char * const * items, int n)
     float total = 0;
     for (int i = 0; i + 1 < n; i += 2) {
         const Sprite * b = atlas_get(res.hud, items[i]);
-        total += b->w * 28.0f / b->h + 6 + font_width(res.ui, items[i + 1], 26) + 22;
+        const char * own = ps5_name(items[i], false);
+        total += (own ? ps5_pill(own, 0, 0, 28, false) : b->w * 28.0f / b->h) + 6 + font_width(res.ui, items[i + 1], 26) + 22;
     }
     float k = total - 22 > SCREEN_W - 36 ? (SCREEN_W - 36) / (total - 22) : 1;
     if (ui_new())
@@ -589,7 +619,9 @@ static void help_bar(const char * const * items, int n)
                 x += font_draw(res.ui, kb, x, SCREEN_H - 33, 26 * k, WHITE, ALIGN_LEFT) + 6 * k;
             } else
                 x += ui_keycap(key, x, SCREEN_H - 36 * k, 30 * k, 1) + 7 * k;
-        } else {
+        } else if (ps5_name(items[i], false))
+            x += ps5_pill(ps5_name(items[i], false), x, SCREEN_H - 21 - 14 * k, 28 * k, true) + 6 * k;
+        else {
             gfx_sprite(b, x, SCREEN_H - 21 - 14 * k, w, 28 * k, WHITE);
             x += w + 6 * k;
         }
@@ -1112,7 +1144,8 @@ static float btn_glyph(const char * name, float x, float y, float h)
         for (size_t m = 0; m < sizeof(kk) / sizeof(kk[0]); m++)
             if (!strcmp(name, kk[m].name))
                 return ui_keycap(keymap_key_name(kk[m].action), x, y, h, 1);
-    }
+    } else if (ps5_name(name, false))
+        return ps5_pill(ps5_name(name, false), x, y, h, true);
     const Sprite * b = atlas_get(res.hud, name);
     float w = b->w * h / b->h;
     gfx_sprite(b, x, y, w, h, WHITE);
@@ -4349,6 +4382,7 @@ static void kb_update(void)
         }
         if (kb_library) {
             snprintf(find_text, sizeof(find_text), "%s", t);
+            plat_log("search: typed \"%s\", in the library", t);
             view_stale = true;
             kb_sync();
             return;
@@ -9689,6 +9723,12 @@ static void opt_list_make(bool phone)
                 continue;               // the touch layout is a phone's (a PC's keyboard has one of its own)
             if (!phone && o == O_HAPTICS)
                 continue;               // a phone's vibration: a Vita and a PC have none to give
+#ifdef GHV_PS5
+            if (o == O_TILT) {
+                opt_list[t][k++] = o;   // (its pad can be tilted, and shaken)
+                continue;
+            }
+#endif
             if (game_pc_keys && (o == O_TILT || o == O_REAR || o == O_LAYOUT || o == O_DRUMKEYS))
                 continue;               // a PC has no tilt, no rear pad, no Vita buttons to lay out
             if (o == O_KEYMAP && !game_pc_keys)

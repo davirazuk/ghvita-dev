@@ -1209,6 +1209,9 @@ static float script_tx, script_ty;
 static bool script_overlay;
 static char script_text[256];
 static bool script_text_ready;
+#ifdef __PROSPERO__
+bool ps5_pad_motion(const char * user, float g[3]);     // (tools/ps5/title.c)
+#endif
 static bool typing;                     // plat_text_begin: the keyboard types, not presses
 static char typed[256];
 static int text_result;                 // 1 entered, -1 cancelled
@@ -1993,6 +1996,10 @@ bool plat_poll(Pad * pad)
                     dv->at_lo[a]++;
             }
         }
+#ifdef __PROSPERO__
+        if (ps5_pad_motion(SDL_JoystickName(dv->js), tgt->accel))
+            tgt->has_motion = true;
+#endif
         if (input_last != 2 && !dev_sensor(dv->js)) {
             // a button held on it (read, not only its events: they're dropped while the window isn't focused)
             int nb = SDL_JoystickNumButtons(dv->js);
@@ -2510,13 +2517,14 @@ static const char * const screen_modes[6] = {"1920x1080@60", "2560x1440@60", "38
 int plat_screen_mode(int to, char * name, size_t size)
 {
 #ifdef GHV_PS5
-    static int is = -1;
+    static int is = -1, on = 0;         // (on: what this start has. Another chosen shows once the game's opened again, and nothing said so: "the hertz and FPS shit isn't working")
     if (is < 0) {
         const char * e = getenv("GHV_PS5_MODE");
         is = 0;
         for (int i = 0; i < 6; i++)
             if (e && !strcmp(e, screen_modes[i]))
                 is = i;
+        on = is;
     }
     if (to >= 0) {
         char line[32];
@@ -2527,7 +2535,8 @@ int plat_screen_mode(int to, char * name, size_t size)
     int w = 0, h = 0, hz = 0;
     sscanf(screen_modes[is], "%dx%d@%d", &w, &h, &hz);
     if (name)
-        snprintf(name, size, h == 2160 ? "4K, %d Hz" : h == 1440 ? "1440p, %d Hz" : "1080p, %d Hz", hz);
+        snprintf(name, size, is != on ? h == 2160 ? "4K, %d Hz (reopen the game)" : h == 1440 ? "1440p, %d Hz (reopen the game)" : "1080p, %d Hz (reopen the game)"
+                                      : h == 2160 ? "4K, %d Hz" : h == 1440 ? "1440p, %d Hz" : "1080p, %d Hz", hz);
     return is;
 #else
     (void)to, (void)name, (void)size, (void)screen_modes;
@@ -2560,6 +2569,11 @@ void plat_vsync(bool on)
     // 120 fps game out of)
 #ifdef __PROSPERO__
     on = true;                          // (its screen's never torn, and it's what paces the frames)
+#endif
+#ifdef __PROSPERO__
+    // (its driver puts a finished picture up at the refresh whatever's said here, never two in one. Told to wait for it, it has the processor stand still at every frame's end till the card's done with
+    // all of it, and the two take turns; told not to, the next frame's begun meanwhile. GHV_TURNS=1: as it was, to compare)
+    on = getenv("GHV_TURNS") != NULL;
 #endif
     SDL_GL_SetSwapInterval(fixed_clock || !on ? 0 : 1);
 }

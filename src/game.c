@@ -15610,6 +15610,21 @@ static bool tilt(const float accel[3])
     bool fire = false;
     float a[3] = {accel[0], accel[1], accel[2]};
     float n = sqrtf(a[0] * a[0] + a[1] * a[1] + a[2] * a[2]);
+#ifdef GHV_PS5
+    // (a pad's shaken, too: two hard jerks inside half a second. Playing never makes one, nor its own rumble)
+    static double jerk;
+    static bool up;
+    if (n > 2.1f && !up) {
+        up = true;
+        const double since = G.t - jerk;
+        jerk = G.t;
+        if (since > 0.03 && since < 0.5) {
+            jerk = -9;
+            return true;
+        }
+    } else if (n < 1.5f)
+        up = false;
+#endif
     if (n < 0.6f || n > 1.4f)
         return false;           // shaking: no steady reading of which way is down
     for (int k = 0; k < 3; k++)
@@ -20798,7 +20813,11 @@ static void draw_frame(void)
 #else
         static int tell = -1;
         if (tell < 0)
+#ifdef GHV_PS5
+            tell = 1;                   // (one line every 20 s: its driver is young, and nobody can stand beside it with a debugger)
+#else
             tell = getenv("GHV_FRAMESLOG") != NULL;
+#endif
 #endif
         if (tell && now - mem_us > 20000000) {
             mem_us = now;
@@ -20809,6 +20828,12 @@ static void draw_frame(void)
                      gfx_gpu_free_mb(), vita_lite, ft);
 #else
             plat_log("memory: %.0f s, extras level %d; %s", G.t, vita_lite, ft);
+#ifdef GHV_CORE
+            extern void gc_meter(char * out, size_t size);
+            char gl[240];
+            gc_meter(gl, sizeof(gl));
+            plat_log("%s", gl);
+#endif
 #endif
         }
         if (G.t < 0.5)

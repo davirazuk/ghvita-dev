@@ -2,10 +2,23 @@
 
 Every change to the standalone game and to the port workspace is listed here, newest first.
 
+## 2026-12-25 (night, 8) — Notes gone on a big screen; a pad in the search; what kept the PS5 version slow
+- **No notes, no cups, on any computer with a window of 900 lines or more, and the PS5** (v1286 to v1291, and since the morning): the sharp sheet of them (src/res.c, `res_crisp`) was made from a picture nobody had named, so an empty one was
+  put in their place as soon as it was ready: after some seconds in the menus. Every test went straight into a song, before that. Named now, and the small ones stay where it can't be read. The log says which: "notes and cups: ...".
+- **The search, and anything else with a keyboard on the screen, took nothing from a controller**, not even Cancel: with words being typed the pads weren't read (src/plat_sdl.c). The tests' `press` lines go past that code; `vpad` ones
+  (`GHV_VPADS=1`) are a controller's.
+- **Phones had neither 1289 nor 1291**: the picture the game starts with was there for one way of holding a phone and the other, and none for the rest, which Android's own check of a package stops. `tools/check_ports.sh` looks for that.
+- **The PS5 version's speed** (17 to 22 ms a frame, the effects going off and on; the card itself never the one waited for). `gc_meter` (src/gl_core.c) has the log say where the driver's time goes, and `data/test.txt` takes the driver's own
+  switches (`PS5_DRAW_PROFILE_LOG=1`). Two things were the processor's that needn't be:
+  - its driver wipes a depth buffer by hand, once the card's done with everything that uses it: 1.45 ms at 1080p, three times a frame. `gcClear`: one triangle, as far away as there is, instead.
+  - told to wait for the refresh, it has the processor stand still at each frame's end till the card's done; it shows a picture at the refresh whatever it's told, so it isn't told (`plat_vsync`).
+- **The PS5's pad**: tilted or shaken it's Star Power (`ps5_pad_motion`, tools/ps5/title.c: SDL's driver for it has no motion). Its buttons go by their names (L1, R1, OPTIONS, TOUCH PAD: there's no Select a game hears of). Options > Graphics
+  > Picture says it waits for the game to be opened again.
+
 ## 2026-12-25 (night, 7) — The PS5 version on a PS5
 - **It ran the first time it was started on one** (a 14.40 console): 1440p, their own language, settings, scores and controller, its data folder its own to write in. It said "songs: 0", with 606 in the folder: the C library's `opendir` is
   refused inside a title. Folders are listed with the kernel's own call now, and from a list sent along (`.tree`) where that's refused too (`__wrap_opendir`, tools/ps5/title.c). Which one it was is in its log.
-- **The console went off by itself** a minute after a new program was sent to it, the game perhaps still open. Why isn't known yet (its own logs will say more), but a title's files aren't to be changed while it's open: `send.py app` doesn't
+- **The console went off by itself** a minute after a new program was sent to it, the game perhaps still open. By elimination it was two helpers in the console's own auto-start that had nothing to do with the game (it's been steady since they were taken out of it), but a title's files aren't to be changed while it's open: `send.py app` doesn't
   send anything unless the title's sandbox is gone, and the PS5 version doesn't put updates in by itself any more (src/update.c) until something outside it does, once it's closed. No update was ever published for it.
   `send.py HOST check build/ps5/PPSA99477` reads every file back.
 - `tools/ps5/send.py HOST see OUT.ppm`: a picture of the game's screen, over the network, while it runs. `list`: what's in its data folders, told again.
