@@ -1314,7 +1314,7 @@ static void draw_cover(Tex * t, float x, float y, float size)
     }
     gfx_rect(x, y, size, size, RGBA(20, 20, 24, 255));
     if (res.logo)
-        gfx_sprite(&(Sprite){res.logo, 0, 0, 1, 1, 512, 330}, x + size * 0.1f, y + size * 0.21f, size * 0.8f, size * 0.516f,
+        gfx_sprite(&(Sprite){res.logo, 0, 0, 1, 1, res.logo->w, res.logo->h}, x + size * 0.1f, y + size * 0.21f, size * 0.8f, size * 0.516f,
                    RGBA(255, 255, 255, 70));
 }
 
@@ -1590,6 +1590,34 @@ static Result faceoff_r[2];
 static int pause_options_at = 2;   // OPTIONS' row in the pause menu (it moves when PRACTICE THIS PART shows)
 static bool players_from_title;    // the picker came up at start: back goes to the title
 
+// how they're shown where they're being dressed: up on a round stage of their own under three spots, and the part that's being changed close (up: how high on them the lens looks)
+// follow: what of theirs is kept in the middle (0 the head, 1 the chest, 2 the hips, 5 their guitar; -1 where they stand), and quickly the lens goes there (0..1)
+// bare: no stage of their own under them, the title's behind them, `ink` the light on their edges
+typedef struct { float up, ink[3]; int follow; float quick; bool bare; } RockerShow;
+static void menu_rocker_shown(int r, const char * name, int look, float cx, float cy, float ppm, float turn, float yaw0, const RockerShow * show);
+static const char * lobby_who(int r);
+
+#define TITLE_YAW -1.75f              // (three quarters round to us, the whole of the guitar seen)
+// the crowd's hands along the title's foot, two rows of them dark against the stage, up and down as they'd be to a song: down to `foot`
+static void title_hands(float x0, float x1, float foot)
+{
+    if (!res.hands || cfg.no_crowd)
+        return;
+    const double beat = now_s * 100 / 60;
+    gfx_tex(res.hands);
+    for (int row = 0; row < 3; row++) {
+        // (the farther ones smaller, paler with the light on the stage, the nearest nearly black)
+        const float up = fabsf(sinf(3.14159265f * ((float)beat + row * 0.35f))) * 6, w = 560 + row * 110, h = 62 + row * 14, top = foot - h * 0.95f - up - 20 + row * 14;
+        const float v0 = (((int)floor(beat * 0.5) + row) & 3) * 0.25f + 0.01f, v1 = v0 + 0.23f, k = 1 - row * 0.36f;
+        for (float x = x0 - 60 - row * 170 + sinf((float)now_s * (0.4f + row * 0.1f)) * 8; x < x1; x += w) {
+            const float uv[4][2] = {{0, v0}, {1, v0}, {1, v1}, {0, v1}}, p[4][3] = {{x, top, 0}, {x + w, top, 0}, {x + w, top + h + 24, 0}, {x, top + h + 24, 0}};
+            const float a = fminf(1, fmaxf(0, x / SCREEN_W)), b = fminf(1, fmaxf(0, (x + w) / SCREEN_W));       // (pinker by the sign, bluer away from it)
+            const uint32_t left = RGBA((int)((78 - 44 * a) * k) + 6, (int)((20 + 14 * a) * k) + 3, (int)((104 + 6 * a) * k) + 12, 255), right = RGBA((int)((78 - 44 * b) * k) + 6, (int)((20 + 14 * b) * k) + 3, (int)((104 + 6 * b) * k) + 12, 255), c[4] = {left, right, right, left};
+            gfx_quad(p, uv, c);
+        }
+    }
+}
+
 static void title_screen(void)
 {
     if (pressed & (BTN_CROSS | BTN_START)) {
@@ -1613,9 +1641,23 @@ static void title_screen(void)
     game_draw_title_band();         // the Stage Dive band standing on the title screen
 #endif
     float a = 0.8f + 0.2f * sinf((float)now_s * 4);   // breathes, never fades out
+    // the stage, whoever's the guitarist playing on it by the sign's light, the crowd's hands along its foot
+    const char * go_on = touch_only ? "TAP TO ROCK" : kb_prompts() ? "PRESS ENTER TO ROCK" : "PRESS X TO ROCK";
+#if defined(__vita__)
+    const char * who = NULL;            // (the Vita's memory is tight at the start: the sign over the stage, no 3D rocker on the title)
+#else
+    const char * who = now_s - screen_t > 0.35 && !cfg.no_band ? lobby_who(2) : NULL;       // (the picture first: a slow card takes a moment over them)
+#endif
+    const RockerShow by_sign = {.ink = {0.30f, 0.62f, 1.0f}, .follow = -1, .bare = true};
     if (ui_new() && !(touch_only && plat_menu_band(&(float){0}, &(float){0}) > 0)) {
-        res_title_new(0.6f + 0.4f * (0.5f + 0.5f * sinf((float)now_s * 3)),
-                      touch_only ? "TAP TO ROCK" : kb_prompts() ? "PRESS ENTER TO ROCK" : "PRESS X TO ROCK");
+        res_title_ground();
+        if (who) {
+            menu_rocker_shown(2, who, band_look(2), 716, 226, 226, 0.26f, TITLE_YAW, &by_sign);
+            gfx_2d();
+        }
+        title_hands(-gfx_over_x(), SCREEN_W + gfx_over_x(), 404);
+        res_title_sign(56, 44, 470, true);
+        res_title_foot(0.6f + 0.4f * (0.5f + 0.5f * sinf((float)now_s * 3)), go_on);
         gfx_end();
         return;
     }
@@ -1623,20 +1665,20 @@ static void title_screen(void)
     if (touch_only)
         menu_upright_foot(&tall);
     if (tall > 0 && res.logo && gfx_window_begin()) {
-        // held upright: the ground over the whole screen, the mark as wide as it, the words under it
-        menu_ground_tall(RGBA(255, 255, 255, 255), NULL);
+        // held upright: the ground over the whole screen, the sign as wide as it, them under it, the words along the foot
+        menu_ground_tall(RGBA(150, 130, 200, 255), NULL);
         gfx_window_end();
         menu_alone = true;
         menu_want0 = 257, menu_want1 = 703;
         tap_item(257, 20, 446, 500, 0);
-        float w = 440, h = w * 330 / 512, y = (tall - h - 80) * 0.45f;
+        const float w = 410, h = w * 330 / 512, y = 26, feet = tall - 66, ppm = fminf(250, (feet - y - h * 0.94f) / 1.90f);
         gfx_2d_tall(menu_below());
-        gfx_blend(BLEND_ADD);
-        gfx_sprite(atlas_get(res.game, "glow"), 480 - 420, y + h / 2 - 330, 840, 660, RGBA(200, 60, 30, 70));
-        gfx_sprite(&(Sprite){res.logo, 0, 0, 1, 1, 512, 330}, 480 - w / 2, y, w, h, WHITE);
-        gfx_blend(BLEND_ALPHA);
-        font_draw_shadow(ui_new() ? res.display : res.title, "TAP TO ROCK", 480, y + h + 44, ui_new() ? 44 : 38,
-                         fade_alpha(ui_new() ? WHITE : RGBA(255, 220, 120, 255), a), ALIGN_CENTER);
+        if (who && ppm > 90) {
+            menu_rocker_shown(2, who, band_look(2), 480, feet - 1.02f * ppm, ppm, 0.26f, TITLE_YAW, &by_sign);
+            gfx_2d_tall(menu_below());
+        }
+        res_title_sign(480 - w / 2, y, w, true);
+        font_draw_shadow(ui_new() ? res.display : res.title, "TAP TO ROCK", 480, tall - 56, ui_new() ? 44 : 38, fade_alpha(ui_new() ? WHITE : RGBA(255, 220, 120, 255), a), ALIGN_CENTER);
         gfx_2d();
         gfx_end();
         return;
@@ -1652,7 +1694,6 @@ static void title_screen(void)
         tap_item(20, 20, 490, 500, 0);
         menu_alone = true;
     }
-    const char * go_on = touch_only ? "TAP TO ROCK" : kb_prompts() ? "PRESS ENTER TO ROCK" : "PRESS X TO ROCK";
     const float size = upright ? 40 : 46, wide = font_width(TITLE_FONT, go_on, size), room = 452;       // (longer in some languages: off the picture's side)
     font_draw_shadow(TITLE_FONT, go_on, upright ? 255 : SCREEN_W * 0.74f, upright ? 498 : 452, wide > room ? size * room / wide : size,
                      fade_alpha(RGBA(255, 220, 120, 255), a), ALIGN_CENTER);
@@ -1953,9 +1994,6 @@ static bool daily_finished(const Song * s)
 #ifndef __vita__
 static int menu_rocker_on = -1;     // tests (models_test): the picture centred on this anchor of theirs
 #endif
-// how they're shown where they're being dressed: up on a round stage of their own under three spots, and the part that's being changed close (up: how high on them the lens looks)
-// follow: what of theirs is kept in the middle (0 the head, 1 the chest, 2 the hips, 5 their guitar; -1 where they stand), and quickly the lens goes there (0..1)
-typedef struct { float up, ink[3]; int follow; float quick; } RockerShow;
 
 static void rocker_stage(float cx, float feet, float ppm, const float ink[3])
 {
@@ -2048,7 +2086,14 @@ static void menu_rocker_shown(int r, const char * name, int look, float cx, floa
         d.rim[1] = 0.62f;
         d.rim[2] = 0.25f;
         d.rim_k = 0.5f;
-        if (show) {
+        if (show && show->bare) {
+            // by the sign's light: its pink from the left and over them, its blue from below and round their edges
+            static const float over[3] = {1.62f, 0.74f, 1.20f}, under[3] = {0.34f, 0.62f, 1.40f};
+            for (int c = 0; c < 3; c++)
+                d.top[c] = over[c], d.bot[c] = under[c], d.rim[c] = show->ink[c];
+            d.key[0] = -0.66f, d.key[1] = 0.46f, d.key[2] = 0.60f;
+            d.fill = 0.34f, d.spec = 0.85f, d.rim_k = 2.6f;
+        } else if (show) {
             // under their own spots: the key warm and strong from the front, both edges lit from behind in the colour of the light on the wall
             static const float key[3] = {1.62f, 1.55f, 1.42f};
             for (int c = 0; c < 3; c++)
@@ -2082,7 +2127,7 @@ static void menu_rocker_shown(int r, const char * name, int look, float cx, floa
         Band3DDraw floor_cam = d;       // the floor's corners are given from the camera's target already
         memset(floor_cam.pos, 0, sizeof(floor_cam.pos));
         band3d_begin(true);
-        if (show) {
+        if (show && !show->bare) {
             // the round stage: its top, a bright ring at its edge, its side
             enum { N = 48 };
             const float R = r ? 0.92f : 1.75f, h = 0.10f, y = fy - 0.004f;
@@ -3015,7 +3060,7 @@ static void main_upright(const char * head, const char * const * vl, const char 
     stm_frame(x - 6, 4, w + 12, foot - 4, head);
     if (res.logo) {
         gfx_blend(BLEND_ADD);
-        gfx_sprite(&(Sprite){res.logo, 0, 0, 1, 1, 512, 330}, x + w - 68, 9, 68, 44, WHITE);
+        gfx_sprite(&(Sprite){res.logo, 0, 0, 1, 1, res.logo->w, res.logo->h}, x + w - 68, 9, 68, 44, WHITE);
         gfx_blend(BLEND_ALPHA);
     }
     const float gap = 9, y0 = 70;
@@ -3311,7 +3356,7 @@ static void main_menu(void)
         stm_frame(fx, fy, fw, fh, head);
         if (res.logo) {
             gfx_blend(BLEND_ADD);
-            gfx_sprite(&(Sprite){res.logo, 0, 0, 1, 1, 512, 330}, fx + fw - 16 - 68, fy + 5, 68, 44, WHITE);
+            gfx_sprite(&(Sprite){res.logo, 0, 0, 1, 1, res.logo->w, res.logo->h}, fx + fw - 16 - 68, fy + 5, 68, 44, WHITE);
             gfx_blend(BLEND_ALPHA);
         }
         const float c0 = fy + 52 + pad, c1 = fy + fh - pad;           // the content's top and foot
@@ -3456,7 +3501,7 @@ static void main_menu(void)
     }
     if (res.logo && !stage) {           // Stage Dive's own mark, one game's identity on every device
         gfx_blend(BLEND_ADD);           // (its black ground gone into the wall, not a black card over it)
-        gfx_sprite(&(Sprite){res.logo, 0, 0, 1, 1, 512, 330}, 28, 10, 216, 139, WHITE);
+        gfx_sprite(&(Sprite){res.logo, 0, 0, 1, 1, res.logo->w, res.logo->h}, 28, 10, 216, 139, WHITE);
         gfx_blend(BLEND_ALPHA);
         gfx_rect(28, 153, 216, 3, RGBA(215, 40, 25, 255));
     }
@@ -6582,7 +6627,7 @@ static void song_list(void)
             else {
                 gfx_rect(tx, ty, ts, ts, RGBA(24, 27, 36, 255));
                 if (res.logo)
-                    gfx_sprite(&(Sprite){res.logo, 0, 0, 1, 1, 512, 330}, tx + 3, ty + ts * 0.25f, ts - 6, (ts - 6) * 0.645f, RGBA(150, 150, 150, 200));
+                    gfx_sprite(&(Sprite){res.logo, 0, 0, 1, 1, res.logo->w, res.logo->h}, tx + 3, ty + ts * 0.25f, ts - 6, (ts - 6) * 0.645f, RGBA(150, 150, 150, 200));
             }
             char up[128];
             upper(up, sizeof(up), x->name);
@@ -6703,7 +6748,7 @@ static void song_list(void)
         if (th)
             gfx_sprite(&(Sprite){th, 0, 0, 1, 1, 44, 44}, 26, y + 5, 44, 44, WHITE);
         else if (res.logo)
-            gfx_sprite(&(Sprite){res.logo, 0, 0, 1, 1, 512, 330}, 29, y + 15, 38, 24, RGBA(150, 150, 150, 200));
+            gfx_sprite(&(Sprite){res.logo, 0, 0, 1, 1, res.logo->w, res.logo->h}, 29, y + 15, 38, 24, RGBA(150, 150, 150, 200));
         char up[128];
         upper(up, sizeof(up), x->name);
         if (wt_list) {

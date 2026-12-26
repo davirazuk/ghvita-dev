@@ -1,109 +1,50 @@
 #!/usr/bin/env python3
-"""Stage Dive's logo and title picture, remade from what a build already has.
-
-  python3 tools/mklogo.py <assets dir> <out dir>
-
-logo.png (512x330): World Tour's Guitar Hero lettering (the top of the carried logo.png, rows 0..271) over
-"STAGE DIVE" set in World Tour's own fire face (assets/disc/ui/wt_fire.png + .fnt, VFN1), outlined and shadowed so it
-reads on any menu. bg_title.jpg (1024x1024, the picture in its top-left 960x544): the title screen's brick wall,
-filling the whole screen (the old one had a black strip down the left, a strip of fire along the bottom and a stray
-arrow), lit from behind the logo, the logo on it.
-"""
-import os
-import struct
-import sys
-
-from PIL import Image, ImageChops, ImageEnhance, ImageFilter
-
-src, out = sys.argv[1], sys.argv[2]
+"""The game's own mark: STAGE over DIVE as a neon sign, pink over blue, nothing but tubes of light. The letters are Monoton's (tools/fonts, SIL Open Font License).
+  mklogo.py OUT.png [WIDTH]      (1024 x 660 unless said; clear behind)"""
+import os, sys
+import numpy as np
+from PIL import Image, ImageDraw, ImageFilter, ImageFont
+FONT = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'fonts/Monoton-Regular.ttf')
 
 
-def font(png, fnt):
-    b = open(fnt, 'rb').read()
-    assert b[:4] == b'VFN1'
-    size, line, ascent, squeeze = struct.unpack_from('<4H', b, 4)
-    (count,) = struct.unpack_from('<I', b, 12)
-    g = {}
-    for i in range(count):
-        cp, x, y, w, h, ox, oy, adv4, _ = struct.unpack_from('<I4H2hHH', b, 16 + i * 20)
-        g[cp] = (x, y, w, h, ox, oy, adv4 / 4)
-    return Image.open(png).convert('RGBA'), g, ascent, (squeeze or 1000) / 1000
+PINK, BLUE = (255, 24, 140), (0, 178, 255)
+WORDS = (('STAGE', .125, .86, PINK), ('DIVE', .530, .74, BLUE))         # (each one's top, a share of the height; how wide, a share of the width)
+SQUARE = (('STAGE', .190, .90, PINK), ('DIVE', .505, .90, BLUE))        # (the same for an icon: both as wide as it goes)
 
 
-def words(text, f, height):
-    sheet, g, ascent, squeeze = f
-    pen, parts, top, bot = 0.0, [], 1e9, -1e9
-    for ch in text:
-        if ord(ch) not in g:
-            pen += g[ord('E')][6] * 0.6
-            continue
-        x, y, w, h, ox, oy, adv = g[ord(ch)]
-        parts.append((sheet.crop((x, y, x + w, y + h)), pen + ox, oy))
-        top, bot = min(top, oy), max(bot, oy + h)
-        pen += adv
-    im = Image.new('RGBA', (int(pen) + 8, int(bot - top) + 8))
-    for p, px, py in parts:
-        im.alpha_composite(p, (int(px) + 4, int(py - top) + 4))
-    im = im.crop(im.getchannel('A').getbbox())
-    k = height / im.height
-    return im.resize((max(1, int(im.width * k * squeeze)), height), Image.LANCZOS)
+def sign(width, height, words=WORDS, bold=1.3):
+    """the sign, clear behind it. bold: how much the glass is thickened"""
+    k = 2; W, H = width * k, height * k; u = W / 1024
+    im = np.zeros((H, W, 4), np.float32)
+    def lay(a, col):
+        a = np.clip(a, 0, 1)[..., None]; col = np.asarray(col, np.float32); o = im[..., 3:]; n = a + o * (1 - a)
+        im[..., :3] = np.where(n > 0, (col * a + im[..., :3] * o * (1 - a)) / np.maximum(n, 1e-6), 0); im[..., 3:] = n
+    def soft(m, r):                     # (in full numbers: a glow in 256 steps ends in a line of its own)
+        a, n = np.asarray(m, np.float32) / 255, max(1, int(round(r * u * 0.98)))
+        for _ in range(3):
+            for ax in (0, 1):
+                q = [(0, 0), (0, 0)]; q[ax] = (n + 1, n); c = np.cumsum(np.pad(a, q), ax, np.float64); L = a.shape[ax]
+                a = ((np.take(c, np.arange(L) + 2 * n + 1, ax) - np.take(c, np.arange(L), ax)) / (2 * n + 1)).astype(np.float32)
+        return a
+    hung = []
+    for t, y, wide, col in words:
+        f = ImageFont.truetype(FONT, 600); b = f.getbbox(t); f = ImageFont.truetype(FONT, int(600 * wide * W / (b[2] - b[0]))); b = f.getbbox(t)
+        m = Image.new('L', (W, H)); ImageDraw.Draw(m).text(((W - b[0] - b[2]) / 2, H * y - b[1]), t, font=f, fill=255, stroke_width=round(bold * u), stroke_fill=255); hung.append((m, col))
+    for m, col in hung: lay(1 - np.exp(-soft(m, 20) * 2.4), (8, 3, 20))                                    # (the dark it hangs in: read on anything bright)
+    for m, col in hung: lay(soft(m, 30) * .75, col)
+    for m, col in hung: lay(soft(m, 11) * .95, col)
+    for m, col in hung:
+        c = np.asarray(col, np.float32); a = np.asarray(m, np.float32) / 255
+        lay(soft(m, 3.2) * 1.25, c); lay(a, c * .45 + 255 * .55)
+        lay(np.clip(soft(m, 1.5) * 2.6 - 1.45, 0, 1) * a, (255, 253, 255))                     # (white hot down the middle of the glass)
+    # made smaller by its light, not by what's under clear dots, and in full numbers (rounded first, the faintest of the glow came out in rings)
+    small = lambda a: a.reshape(H // k, k, W // k, k, -1).mean((1, 3))
+    al = small(im[..., 3:]); col = small(im[..., :3] * im[..., 3:]) / np.maximum(al, 1e-6)
+    al = np.floor(al * 255 + np.random.default_rng(3).uniform(0, 1, al.shape)); al[al < 2] = 0
+    return Image.fromarray(np.concatenate([np.clip(col, 0, 255) * (al > 0), al], 2).astype(np.uint8), 'RGBA')
 
 
-def outlined(im, r, col=(10, 6, 4)):
-    a = im.getchannel('A')
-    grow = a.filter(ImageFilter.MaxFilter(r * 2 + 1)).filter(ImageFilter.GaussianBlur(0.8))
-    o = Image.new('RGBA', (im.width + 2 * r + 8, im.height + 2 * r + 8))
-    shadow = Image.new('RGBA', o.size, col + (0,))
-    sh = Image.new('L', o.size)
-    sh.paste(grow, (r + 4 + 3, r + 4 + 4))
-    shadow.putalpha(sh.filter(ImageFilter.GaussianBlur(3)).point(lambda v: v * 0.7))
-    o.alpha_composite(shadow)
-    edge = Image.new('RGBA', grow.size, col + (255,))
-    edge.putalpha(grow)
-    o.alpha_composite(edge, (4, 4))
-    o.alpha_composite(im, (r + 4, r + 4))
-    return o
-
-
-fire = font(os.path.join(src, 'disc/ui/wt_fire.png'), os.path.join(src, 'disc/ui/wt_fire.fnt'))
-old = Image.open(os.path.join(src, 'logo.png')).convert('RGBA')
-gh = old.crop((0, 0, 512, 272))
-gh = gh.crop(gh.getchannel('A').getbbox())
-
-logo = Image.new('RGBA', (512, 330))
-k = min(440 / gh.width, 262 / gh.height)
-gh = gh.resize((int(gh.width * k), int(gh.height * k)), Image.LANCZOS)
-gh = ImageEnhance.Sharpness(gh).enhance(1.6)
-logo.alpha_composite(outlined(gh, 3, (0, 0, 0)), ((512 - gh.width) // 2 - 7, 0))
-sd = outlined(words('STAGE DIVE', fire, 58), 4)
-if sd.width > 500:
-    sd = sd.resize((500, int(sd.height * 500 / sd.width)), Image.LANCZOS)
-logo.alpha_composite(sd, ((512 - sd.width) // 2, 330 - sd.height))
-logo.save(os.path.join(out, 'logo.png'))
-
-# the title: the old picture's clean wall (right of its black strip, above its fire strip, clear of the arrow), mirrored
-# into a seamless strip and stretched over the whole screen, warm light behind the logo, the logo on it
-t = Image.open(os.path.join(src, 'bg_title.jpg')).convert('RGB').crop((560, 0, 960, 470))
-wall = Image.new('RGB', (800, 470))
-wall.paste(t, (0, 0))
-wall.paste(t.transpose(Image.FLIP_LEFT_RIGHT), (400, 0))
-wall = wall.resize((960, 564), Image.LANCZOS).crop((0, 10, 960, 554))
-wall = ImageEnhance.Brightness(wall).enhance(0.8)
-glow = Image.new('L', (960, 544))
-g2 = Image.new('L', (520, 340), 0)
-from PIL import ImageDraw
-ImageDraw.Draw(g2).ellipse((0, 0, 519, 339), fill=150)
-glow.paste(g2, (40, 40))
-glow = glow.filter(ImageFilter.GaussianBlur(70))
-warm = Image.new('RGB', (960, 544), (255, 150, 60))
-wall = Image.composite(ImageChops.screen(wall, warm), wall, glow)
-shade = Image.new('L', (960, 544))
-ImageDraw.Draw(shade).rectangle((0, 400, 960, 544), fill=180)
-wall = Image.composite(Image.new('RGB', (960, 544)), wall, shade.filter(ImageFilter.GaussianBlur(50)))
-pic = wall.convert('RGBA')
-big = logo.resize((560, int(330 * 560 / 512)), Image.LANCZOS)
-pic.alpha_composite(big, (30, 22))
-canvas = Image.new('RGB', (1024, 1024))
-canvas.paste(pic.convert('RGB'), (0, 0))
-canvas.save(os.path.join(out, 'bg_title.jpg'), quality=92)
-print('logo.png and bg_title.jpg written to', out)
+if __name__ == '__main__':
+    if len(sys.argv) < 2: sys.exit(__doc__)
+    width = int(sys.argv[2]) if len(sys.argv) > 2 else 1024
+    sign(width, round(width * 330 / 512)).save(sys.argv[1], optimize=True)

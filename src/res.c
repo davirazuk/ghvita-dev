@@ -266,29 +266,61 @@ static int by_string(const void * a, const void * b)
     return strcmp((const char *)a, (const char *)b);
 }
 
-// the title: Stage Dive's own logo on its menu wall (not the picture with a made-up edition's name on it)
-// (after gfx_over and gfx_2d it goes on over the strips round the picture: its own bricks mirrored at each edge, so the
-// logo in it is neither stretched nor moved)
+// the sign: STAGE over DIVE, each a half of its picture, with its light on what's behind it, and now and then one of them stutters as a tube does (`live`: not on a loading screen, which stands still as often as not; never with
+// the flashes turned down)
+void res_title_sign(float x, float y, float w, bool live)
+{
+    if (!res.logo)
+        return;
+    static const float dips[4][2] = {{0.06f, 0.35f}, {0.13f, 1}, {0.20f, 0.25f}, {0.27f, 0.94f}};       // (till then, this bright)
+    const float h = w * 330 / 512, cut = 0.492f;
+    float on[2] = {1, 1};
+    for (int k = 0; k < 2 && live && !cfg.flashes; k++) {
+        const double at = fmod(plat_now_us() / 1e6 + (k ? 5.2 : 10.0), k ? 9.7 : 14.3);
+        for (int i = 3; i >= 0; i--)
+            on[k] = at < dips[i][0] ? dips[i][1] : on[k];
+    }
+    if (res.game) {
+        gfx_sprite(atlas_get(res.game, "glow"), x - w * 0.16f, y - h * 0.16f, w * 1.32f, h * 1.32f, RGBA(4, 0, 12, 190));       // (the dark it hangs in)
+        gfx_blend(BLEND_ADD);
+        gfx_sprite(atlas_get(res.game, "glow"), x - w * 0.36f, y - h * 0.62f, w * 1.72f, h * 1.70f, RGBA(255, 20, 120, (int)(105 * on[0])));
+        gfx_sprite(atlas_get(res.game, "glow"), x - w * 0.36f, y - h * 0.08f, w * 1.72f, h * 1.70f, RGBA(0, 120, 255, (int)(105 * on[1])));
+        gfx_blend(BLEND_ALPHA);
+    }
+    for (int k = 0; k < 2; k++) {
+        const float v0 = k ? cut : 0, part = k ? 1 - cut : cut;
+        gfx_sprite(&(Sprite){res.logo, 0, v0, 1, v0 + part, res.logo->w, res.logo->h * part}, x, y + v0 * h, w, part * h, RGBA(255, 255, 255, (int)(255 * on[k])));
+    }
+}
+
+static Tex * res_venue_preview_(const char * zone);
+// the title's ground: one of the game's own stages with its light down, over the strips round the picture too (a phone on its side, a 16:10 monitor, a tablet), grown to cover them. The sign's hung on it afterwards, and whoever plays
+// stands on it
+void res_title_ground(void)
+{
+    gfx_over(true, true);
+    gfx_2d();
+    const float ox = gfx_over_x(), oy = gfx_over_y(), fw = SCREEN_W + 2 * ox, fh = SCREEN_H + 2 * oy;
+    Tex * v = strcmp(cfg.venue, "song") && strcmp(cfg.venue, "random") && strcmp(cfg.venue, "classic") ? res_venue_preview_(cfg.venue) : NULL;
+    v = v ? v : res_venue_preview_("recordstore");
+    if (v) {
+        const float g = fmaxf(fw / SCREEN_W, fh / SCREEN_H), w = SCREEN_W * g, h = SCREEN_H * g;
+        gfx_sprite(&(Sprite){v, 0, 0, 1, 1, 960, 544}, (SCREEN_W - w) / 2, (SCREEN_H - h) / 2, w, h, RGBA(74, 62, 104, 255));
+    } else if (res.bg_title) {
+        const float g = fmaxf(fw / SCREEN_W, fh / SCREEN_H), w = SCREEN_W * g, h = SCREEN_H * g;
+        const Sprite s = sprite_whole(res.bg_title);
+        gfx_sprite_uv(&s, (SCREEN_W - w) / 2, (SCREEN_H - h) / 2, w, h, 0, 0, 960.0f / res.bg_title->w, 544.0f / res.bg_title->h, WHITE);
+    } else
+        gfx_rect(-ox, -oy, fw, fh, RGBA(12, 8, 26, 255));
+    gfx_rect_grad(-ox, -oy, fw, 200 + oy, RGBA(4, 0, 14, 150), RGBA(4, 0, 14, 0));
+    gfx_rect_grad(-ox, 250, fw, SCREEN_H + oy - 250, RGBA(4, 0, 14, 0), RGBA(4, 0, 14, 230));
+}
+
+// (what a screen of the old look has behind it: the same, the sign on it)
 void res_title_art(void)
 {
-    const float ox = gfx_over_x(), oy = gfx_over_y();
-    gfx_over_hold(true);                // (the picture itself in its own place)
-    draw_background(res.bg_title, WHITE);
-    Tex * t = res.bg_title;
-    if (t && (ox > 0 || oy > 0)) {
-        // the wall free of the logo: 92 dots at its left, 26 over it; a wider strip has them drawn out
-        const Sprite s = sprite_whole(t);
-        const float W = 1.0f / t->w, H = 1.0f / t->h, l = fminf(ox, 92), u = fminf(oy, 26);
-        if (ox > 0) {
-            gfx_sprite_uv(&s, -ox, 0, ox, SCREEN_H, l * W, 0, 0.5f * W, SCREEN_H * H, WHITE);
-            gfx_sprite_uv(&s, SCREEN_W, 0, ox, SCREEN_H, (SCREEN_W - 1) * W, 0, (SCREEN_W - ox) * W, SCREEN_H * H, WHITE);
-        }
-        if (oy > 0) {
-            gfx_sprite_uv(&s, 0, -oy, SCREEN_W, oy, 0, u * H, SCREEN_W * W, 0.5f * H, WHITE);
-            gfx_sprite_uv(&s, 0, SCREEN_H, SCREEN_W, oy, 0, (SCREEN_H - 1) * H, SCREEN_W * W, (SCREEN_H - oy) * H, WHITE);
-        }
-    }
-    gfx_over_hold(false);
+    res_title_ground();
+    res_title_sign(SCREEN_W * 0.285f - 235, SCREEN_H * 0.362f - 151.5f, 470, true);
 }
 
 // a hint for while something loads: a different one each time it's asked for a new one
@@ -338,32 +370,14 @@ static bool new_look(void)
     return cfg.ui_style == 2;
 }
 
-void res_title_new(float pulse, const char * prompt)
+static float words_y, words_z;          // where a loading screen's words go, and how big
+
+// the menus' frame along the title's foot, and what to press
+void res_title_foot(float pulse, const char * prompt)
 {
-    // on over the strips round the picture (a phone on its side, a 16:10 monitor, a tablet: they were black bars), the
-    // ground grown to cover them, the logo and the words where they are
-    gfx_over(true, true);
-    gfx_2d();
-    const float ox = gfx_over_x(), oy = gfx_over_y(), fw = SCREEN_W + 2 * ox, fh = SCREEN_H + 2 * oy;
-    Tex * v = res_venue_preview_("recordstore");
-    if (v) {
-        float g = fmaxf(fw / SCREEN_W, fh / SCREEN_H), w = SCREEN_W * g, h = SCREEN_H * g;
-        gfx_sprite(&(Sprite){v, 0, 0, 1, 1, 960, 544}, (SCREEN_W - w) / 2, (SCREEN_H - h) / 2, w, h, RGBA(116, 113, 122, 255));
-    }
-    else
-        res_title_art();
-    gfx_rect_grad(-ox, -oy, fw, 200 + oy, RGBA(0, 0, 0, 120), RGBA(0, 0, 0, 0));
-    gfx_rect_grad(-ox, 300, fw, SCREEN_H + oy - 300, RGBA(0, 0, 0, 0), RGBA(0, 0, 0, 200));
-    if (res.logo) {
-        // the logo big in the middle, a soft dark halo behind it so it stands off the stage
-        if (res.game) {
-            gfx_sprite(atlas_get(res.game, "glow"), SCREEN_W / 2 - 330, 30, 660, 380, RGBA(0, 0, 0, 120));
-        }
-        gfx_sprite(&(Sprite){res.logo, 0, 0, 1, 1, 512, 330}, SCREEN_W / 2 - 230, 52, 460, 296, WHITE);
-    }
-    // the foot: the menus' frame
+    const float ox = gfx_over_x(), oy = gfx_over_y(), fw = SCREEN_W + 2 * ox;
     gfx_rect(-ox, 404, fw, 1, RGBA(52, 60, 78, 255));
-    gfx_rect(-ox, 405, fw, SCREEN_H + oy - 405, RGBA(13, 16, 23, 214));
+    gfx_rect(-ox, 405, fw, SCREEN_H + oy - 405, RGBA(13, 16, 23, 246));
     if (prompt) {
         const Font * f = res.display ? res.display : res.ui;
         float w = f ? font_width(f, prompt, 34) : 0;
@@ -375,6 +389,22 @@ void res_title_new(float pulse, const char * prompt)
     }
 }
 
+// a loading screen's ground: the title's, nobody on it yet
+void res_title_new(void)
+{
+    res_title_ground();
+    const float oy = gfx_over_y(), fh = SCREEN_H + 2 * oy;
+    words_y = 424, words_z = 1;
+    if (fh > (SCREEN_W + 2 * gfx_over_x()) * 1.2f) {
+        // (held upright: the sign as wide as the screen, the words well under it)
+        res_title_sign(SCREEN_W / 2 - 400, -oy + fh * 0.30f, 800, false);
+        words_y = -oy + fh * 0.72f, words_z = 1.8f;
+        return;
+    }
+    res_title_sign(SCREEN_W / 2 - 245, 42, 490, false);
+    res_title_foot(1, NULL);
+}
+
 void res_loading(float done, const char * text)
 {
     const bool say = getenv("GHV_STEPS") != NULL;
@@ -383,23 +413,23 @@ void res_loading(float done, const char * text)
     if (say) plat_log("step: begun");
     gfx_2d();
     if (new_look()) {
-        res_title_new(1, NULL);
+        res_title_new();
         const Font * f = res.display ? res.display : res.ui;
         if (f)
-            font_draw(f, text, SCREEN_W / 2, 424, 26, RGBA(245, 247, 255, 255), ALIGN_CENTER);
+            font_draw(f, text, SCREEN_W / 2, words_y, 26 * words_z, RGBA(245, 247, 255, 255), ALIGN_CENTER);
         // a thin track in the frame's hairline colour, the fill the menus' gold, its head glowing
-        float w = 360, x = (SCREEN_W - w) / 2, y = 462, k = done < 0 ? 0 : done > 1 ? 1 : done;
-        gfx_rect(x, y, w, 4, RGBA(40, 46, 60, 255));
+        const float z = words_z, w = 360 * z, x = (SCREEN_W - w) / 2, y = words_y + 38 * z, k = done < 0 ? 0 : done > 1 ? 1 : done;
+        gfx_rect(x, y, w, 4 * z, RGBA(40, 46, 60, 255));
         if (k > 0.01f) {
-            gfx_rect_grad(x, y, w * k, 4, RGBA(255, 206, 110, 255), RGBA(230, 150, 40, 255));
+            gfx_rect_grad(x, y, w * k, 4 * z, RGBA(255, 206, 110, 255), RGBA(230, 150, 40, 255));
             if (res.game) {
                 gfx_blend(BLEND_ADD);
-                gfx_sprite(atlas_get(res.game, "glow"), x + w * k - 12, y - 10, 24, 24, RGBA(255, 200, 100, 130));
+                gfx_sprite(atlas_get(res.game, "glow"), x + w * k - 12 * z, y - 10 * z, 24 * z, 24 * z, RGBA(255, 200, 100, 130));
                 gfx_blend(BLEND_ALPHA);
             }
         }
         if (res.ui)
-            font_draw(res.ui, res_tip(false), SCREEN_W / 2, 484, 16, RGBA(206, 168, 112, 235), ALIGN_CENTER);
+            font_draw_fit(res.ui, res_tip(false), SCREEN_W / 2, words_y + 60 * z, 16 * z, SCREEN_W - 40, RGBA(206, 168, 112, 235), ALIGN_CENTER);
         if (say) plat_log("step: drawn");
         gfx_end();
         if (say) plat_log("step: ended");
@@ -545,12 +575,13 @@ static bool later_on;                   // (res_load's been)
 void res_ahead(void)
 {
     static const struct { const char * name; int flags; } all[] = {
-        {"bg_title.jpg", 0}, {"font_title.png", TEX_MIPMAP}, {"font_ui.png", TEX_MIPMAP}, {"font_display.png", TEX_MIPMAP}, {"game.png", TEX_MIPMAP},
-        {"hud.png", TEX_MIPMAP}, {"stage.png", TEX_MIPMAP}, {"bg_menu.jpg", 0}, {"logo.png", TEX_MIPMAP},
+        {"bg_title.jpg", 0},
+        {"logo.png", TEX_MIPMAP}, {"font_title.png", TEX_MIPMAP}, {"font_ui.png", TEX_MIPMAP}, {"font_display.png", TEX_MIPMAP}, {"game.png", TEX_MIPMAP},
+        {"hud.png", TEX_MIPMAP}, {"stage.png", TEX_MIPMAP}, {"bg_menu.jpg", 0},
     };
     char a[600];
     for (size_t i = 0; i < sizeof(all) / sizeof(all[0]); i++) {
-        for (int k = 0; k < 3 && i == 4; k++) {         // (its letters after the first ones: res_load)
+        for (int k = 0; k < 3 && i == 5; k++) {         // (its letters after the first ones: res_load)
             static const char * const names[3] = {"wt_text", "wt_body", "wt_fire"};
             snprintf(a, sizeof(a), "%sdisc/ui/%s.png", wt_fonts_own() ? plat_data_dir() : plat_asset_dir(), names[k]);
             gfx_ahead(a, TEX_MIPMAP);
@@ -593,6 +624,7 @@ void res_load(void)
     int64_t t0 = plat_now_us();
     // first what the loading screen shows: the title picture and the title font
     res.bg_title = load_tex("bg_title.jpg", 0);
+    res.logo = load_tex("logo.png", TEX_MIPMAP);
     snprintf(a, sizeof(a), "%sfont_title.png", dir);
     snprintf(b, sizeof(b), "%sfont_title.fnt", dir);
     res.title = font_load(a, b);
@@ -634,7 +666,6 @@ void res_load(void)
         res.fx_sp = res.fx;
     res_loading(0.82f, "LOADING");
     res.bg_menu = load_tex("bg_menu.jpg", 0);
-    res.logo = load_tex("logo.png", TEX_MIPMAP);
     later_on = true;
     res_loading(1, "LOADING");
     plat_log("loaded: pictures %d ms", (int)((plat_now_us() - t0) / 1000));

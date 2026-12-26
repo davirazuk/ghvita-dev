@@ -70,7 +70,10 @@ void res_band_list(void);
 const char * res_band_title(const char * name);   // World Tour's name for a disc rocker (NULL: none)            // the band on offer again (after a disc import)
 // the loading screen (the title picture, text and a bar 0..1); res_load draws it as it goes
 void res_title_art(void);
-void res_title_new(float pulse, const char * prompt);   // the new menus' title / loading ground (prompt NULL: none)
+void res_title_new(void);                               // a loading screen's ground: the title's
+void res_title_ground(void);                            // the title in its parts: the stage behind, the neon sign (live: it stutters now and then), the frame along the foot and what to press (NULL: nothing)
+void res_title_sign(float x, float y, float w, bool live);
+void res_title_foot(float pulse, const char * prompt);
 // a hint to show while something loads; next: move on to another
 const char * res_tip(bool next);
 void res_loading(float done, const char * text);

@@ -428,7 +428,7 @@ static void su_picture(int page, int val, float x, float y, float w, float h)
             }
         }
         if (res.logo)
-            gfx_sprite(&(Sprite){res.logo, 0, 0, 1, 1, 512, 330}, cx - w * 0.46f, cy - w * 0.46f * 330 / 512, w * 0.92f, w * 0.92f * 330 / 512, WHITE);
+            gfx_sprite(&(Sprite){res.logo, 0, 0, 1, 1, res.logo->w, res.logo->h}, cx - w * 0.46f, cy - w * 0.46f * 330 / 512, w * 0.92f, w * 0.92f * 330 / 512, WHITE);
         break;
     }
     lang_hold(false);
