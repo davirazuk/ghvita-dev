@@ -9,7 +9,7 @@ for i in 0 1; do
     mkdir -p data_ot$i/songs && for t in 1 2; do cp -r "songs/Test Song $t" data_ot$i/songs/ 2>/dev/null || cp -r songs/*"Test Song $t"* data_ot$i/songs/; done
     logs+=("$(mktemp)")
     role=host; [ $i = 1 ] && role=join
-    SDL_AUDIODRIVER=dummy GHV_DATA=data_ot$i/ GHV_ASSETS=${GHV_ASSETS:-$root/assets/} GHV_SHOTS=shots/ GHV_AUTOPLAY=1 GHV_P2P_LOOPBACK=1 GHV_P2P_PORT=${PORT:-} \
+    SDL_AUDIODRIVER=dummy GHV_DATA=data_ot$i/ GHV_ASSETS=${GHV_ASSETS:-${SMOKE_ASSETS:-$root/assets/}} GHV_SHOTS=shots/ GHV_AUTOPLAY=1 GHV_P2P_LOOPBACK=1 GHV_P2P_PORT=${PORT:-} \
         GHV_WINDOW=960x544 GHV_MPAUTO=$role GHV_MPSONG="Test Song 1" GHV_MPMODE=4 GHV_MPLOOP=1 GHV_TOURSHORT=1 GHV_TOURPEDAL=$((i * 11)) \
         GHV_PART=0 GHV_DIFF=$((3 - i)) timeout 400 $bin >"${logs[$i]}" 2>&1 &
     pids+=($!)

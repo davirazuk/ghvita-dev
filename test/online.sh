@@ -11,7 +11,7 @@ for i in 0 1; do
     mkdir -p data_on$i && ln -sfn ../songs data_on$i/songs
     logs+=("$(mktemp)")
     role=host; [ $i = 1 ] && role=join
-    SDL_AUDIODRIVER=dummy GHV_DATA=data_on$i/ GHV_ASSETS=$root/assets/ GHV_SHOTS=shots/ GHV_AUTOPLAY=1 GHV_P2P_LOOPBACK=1 \
+    SDL_AUDIODRIVER=dummy GHV_DATA=data_on$i/ GHV_ASSETS=${SMOKE_ASSETS:-$root/assets/} GHV_SHOTS=shots/ GHV_AUTOPLAY=1 GHV_P2P_LOOPBACK=1 \
         GHV_WINDOW=960x544 GHV_MPAUTO=$role GHV_MPSONG="Test Song 1" GHV_MPMODE=${1:-0} GHV_MPSAY="hello from $i" \
         GHV_PART=$i GHV_DIFF=3 timeout 150 $root/build-pc/ghvita >"${logs[$i]}" 2>&1 &
     pids+=($!)

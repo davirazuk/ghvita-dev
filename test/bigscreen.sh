@@ -7,7 +7,7 @@ cd "$(dirname "$0")"
 root=.. fail=0 G=${GAME:-../build-pc/ghvita} D=data_big; rm -rf $D; mkdir -p $D/shots; ln -sfn ../songs $D/songs
 play() {    # NAME SECONDS ENV..: the script on stdin
     local n=$1 s=$2; shift 2; cat > $D/$n.txt
-    env SDL_AUDIODRIVER=dummy GHV_DATA=$D/ GHV_ASSETS=$root/assets/ GHV_SHOTS=$D/shots/ GHV_FIXED=1 GHV_SHOTWIN=1 GHV_NODISCFIND=1 GHV_SCRIPT=$D/$n.txt "$@" timeout "$s" "$G" > $D/$n.log 2>&1
+    env SDL_AUDIODRIVER=dummy GHV_DATA=$D/ GHV_ASSETS=${SMOKE_ASSETS:-$root/assets/} GHV_SHOTS=$D/shots/ GHV_FIXED=1 GHV_SHOTWIN=1 GHV_NODISCFIND=1 GHV_SCRIPT=$D/$n.txt "$@" timeout "$s" "$G" > $D/$n.log 2>&1
 }
 # a song, paused and begun again: by then what's made in the menus' time is in its place
 play song 500 GHV_WINDOW=1600x900 GHV_SONG="Test Song 1" GHV_AUTOPLAY=1 GHV_PART=0 GHV_DIFF=3 << 'S'

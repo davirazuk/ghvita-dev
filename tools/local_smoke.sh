@@ -15,6 +15,9 @@ cmake --build build-pc -j"$(nproc)"
 gcc -O2 -Isrc test/arcade_test.c src/arcade.c src/chart.c -lm -o build-pc/arcade_test
 [ -d test/songs ] && ls test/songs | grep -q "Test Song Vocals" || (cd test && python3 ../tools/mktestsong.py songs --count 2 >/dev/null)
 nice build-pc/arcade_test test/songs/* "$HOME"/GHVita/songs/*
+# (with a release's art under this tree's: the notes and the cups are only in it, and the big screen's check found neither here, whatever the game was like)
+SMOKE_ASSETS=$(tools/dev/full_assets.sh)/ || { echo "smoke: no release's art, so no big screen's check worth the name"; exit 1; }
+export SMOKE_ASSETS
 # the parts side by side, each with a data folder of its own
 run() {
     GHV_HIDDEN=1 SDL_VIDEODRIVER=x11 SDL_AUDIODRIVER=dummy __NV_PRIME_RENDER_OFFLOAD=1 __GLX_VENDOR_LIBRARY_NAME=nvidia \
