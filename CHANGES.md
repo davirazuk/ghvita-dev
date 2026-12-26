@@ -2,6 +2,12 @@
 
 Every change to the standalone game and to the port workspace is listed here, newest first.
 
+## 2026-12-25 (night, 7) — The PS5 version on a PS5
+- **It ran the first time it was started on one** (a 14.40 console): 1440p, their own language, settings, scores and controller, its data folder its own to write in. It said "songs: 0", with 606 in the folder: the C library's `opendir` is
+  refused inside a title. Folders are listed with the kernel's own call now, and from a list sent along (`.tree`) where that's refused too (`__wrap_opendir`, tools/ps5/title.c). Which one it was is in its log.
+- `tools/ps5/send.py HOST see OUT.ppm`: a picture of the game's screen, over the network, while it runs. `list`: what's in its data folders, told again.
+- The pictures behind the icon drawn over (`tools/mkart.py`): the crowd is people, each with an outline of their own; the light falls off in rings with rays in it, not in petals; the guitarist's head sits on their shoulders.
+
 ## 2026-12-25 (night, 6) — An icon worth tapping, and what's behind it
 - **One picture for every device** (`tools/mkart.py`): a guitarist in mid-leap over a crowd with its hands up, the stage's lights behind. Drawn by the script from capsules and light; the only thing taken from anywhere is the game's own
   lettering (assets/logo.png), so it can be in this repository and in every release. The icon was three dim lamps on dark red with a STAGE DIVE that hadn't been the game's since its fire letters.

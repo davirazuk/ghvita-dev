@@ -144,17 +144,17 @@ def diver(w, h, at, scale, turn=0.0):
     b.poly([(-0.745, 0.735), (-0.765, 0.612), (-0.862, 0.632), (-0.905, 0.602), (-0.93, 0.616), (-0.915, 0.665), (-0.935, 0.68), (-1.005, 0.84), (-0.995, 0.862), (-0.955, 0.858), (-0.865, 0.735)], 0.008, 0.01)
     # body, neck, head: the face to the right, its chin up
     b.path([(-0.015, 0.83, 0.128), (-0.01, 0.99, 0.108), (0.0, 1.21, 0.140)], k)
-    b.limb((-0.15, 1.31), 0.074, (0.15, 1.30), 0.074, k)
-    b.limb((0.005, 1.33), 0.056, (0.03, 1.47), 0.050, 0.03)
-    b.limb((0.035, 1.555), 0.090, (0.055, 1.60), 0.092, 0.02)
-    b.limb((0.06, 1.52), 0.058, (0.115, 1.485), 0.028, 0.02)
-    b.limb((0.125, 1.565), 0.022, (0.158, 1.560), 0.012, 0.015)
+    b.limb((-0.165, 1.305), 0.078, (0.165, 1.295), 0.078, k)
+    b.limb((0.0, 1.33), 0.070, (0.03, 1.42), 0.060, 0.05)
+    b.limb((0.035, 1.490), 0.088, (0.055, 1.535), 0.092, 0.02)
+    b.limb((0.065, 1.455), 0.056, (0.115, 1.425), 0.030, 0.02)
+    b.limb((0.125, 1.500), 0.022, (0.156, 1.494), 0.012, 0.015)
     # hair, thrown back and up by the jump
     rnd = random.Random(11)
     for i in range(17):
         u = i / 16
         a0 = 3.35 - 2.35 * u
-        x0, y0 = 0.045 + 0.078 * math.cos(a0), 1.59 + 0.084 * math.sin(a0)
+        x0, y0 = 0.045 + 0.078 * math.cos(a0), 1.525 + 0.084 * math.sin(a0)
         ln, to = (0.37 - 0.17 * u) * rnd.uniform(0.80, 1.18), 2.95 - 0.95 * u + rnd.uniform(-0.10, 0.10)
         ex, ey = x0 + ln * math.cos(to), y0 + ln * math.sin(to) * 0.9
         b.path(curve((x0, y0), (x0 + ln * 0.35 * math.cos(a0 * 0.55 + 1.3), y0 + ln * 0.45 * math.sin(a0 * 0.55 + 0.6)), (ex + 0.10 * ln, ey + 0.16 * ln), (ex, ey), 9, 0.034, 0.003), 0.006)
@@ -292,12 +292,16 @@ def scene(w, h, sun, unit, man=None, crowd=None, seed=3, beams=None, dim=1.0):
     ray = rng.random(n).astype(np.float32)
     f = np.fft.rfft(ray - ray.mean())
     q = np.arange(len(f))
-    ray = np.fft.irfft(f * np.exp(-(q / 26.0) ** 2) * (q > 3), n)
-    ray = ray / (np.abs(ray).max() + 1e-6)
-    rays = np.interp((th + np.pi) / (2 * np.pi) * n, np.arange(n + 1), np.append(ray, ray[0])).astype(np.float32)
-    glow = 0.92 * np.exp(-(r / 0.62) ** 1.25) + 0.40 * np.exp(-(r / 1.65) ** 1.6)
-    glow = glow * (1 + 0.42 * rays * np.clip(r / 0.5, 0, 1)) * (0.72 + 0.56 * smoke)
-    img = ramp(glow, HOT)
+    turns = np.append(np.arange(n), n)
+    def fan(fine):                      # (light and dark round the light, so fine: 0..1)
+        v = np.fft.irfft(f * np.exp(-((q - fine) / (fine * 0.55)) ** 2), n)
+        v = 0.5 + 0.5 * v / (np.abs(v).max() + 1e-6)
+        return np.interp((th + np.pi) / (2 * np.pi) * n, turns, np.append(v, v[0])).astype(np.float32)
+    rays = 0.62 * fan(15) + 0.38 * fan(44)
+    far = np.clip((r - 0.10) / 0.55, 0, 1)
+    glow = 0.90 * np.exp(-(r / 0.56) ** 1.35) + 0.36 * np.exp(-(r / 1.55) ** 1.7)
+    # (its colours in rings, the rays only lighter and darker: let into the colours they came out as a flower)
+    img = ramp(glow * (0.94 + 0.12 * smoke), HOT) * (1 + far * np.clip(1.35 - r * 0.35, 0, 1) * (1.10 * rays - 0.52))[..., None]
     # spots from the truss over the picture's top
     for (bx, ang, wide, col, power) in beams or ():
         ox, oy = bx * w, -0.05 * h
@@ -327,12 +331,17 @@ def scene(w, h, sun, unit, man=None, crowd=None, seed=3, beams=None, dim=1.0):
             spark[y0:y1, x0:x1] += np.exp(-(np.hypot(xx[y0:y1, x0:x1] - x, yy[y0:y1, x0:x1] - y) / q) ** 2) * rs.uniform(0.3, 1.0)
         img += spark[..., None] * np.array((2.2, 1.05, 0.30), np.float32)
 
-    sparks(130, 1.0, seed)
+    sparks(90, 0.62, seed)
 
     def lay(m, dark, edge, wrap):
         """a layer of figures: dark, with the light behind them coming round their edges"""
         nonlocal img
-        e = np.clip(m * blur(1 - m, unit * 0.0045) * 2.2, 0, 1) ** 1.6 * edge + np.clip(m * blur(1 - m, unit * 0.020) * 1.8, 0, 1) ** 1.8 * wrap
+        def over(k):                    # (how open the sky is a little above each point of it)
+            d = max(1, int(round(k)))
+            up = np.ones_like(m)
+            up[d:] = 1 - m[:-d]
+            return blur(up, k * 0.8)
+        e = np.clip(m * over(unit * 0.0050) * 1.15, 0, 1) ** 1.8 * edge + np.clip(m * over(unit * 0.020) * 1.05, 0, 1) ** 2.4 * wrap
         body = np.array(dark, np.float32) + lit * e[..., None]
         img = img * (1 - m[..., None]) + body * m[..., None]
 
@@ -341,19 +350,22 @@ def scene(w, h, sun, unit, man=None, crowd=None, seed=3, beams=None, dim=1.0):
         if man is not None and i == len(rows) - 1:
             for s_, d_, e_, w_ in zip(diver(w, h, man[:2], man[2], man[3]), ((0.006, 0.003, 0.016), (0.034, 0.005, 0.012), (0.150, 0.040, 0.030), (0.012, 0.004, 0.020)), (0.62, 1.10, 0.25, 0.80), (0.10, 0.16, 0.0, 0.10)):
                 lay(s_.mask(1.4), d_, e_, w_)
-        s = Shape(w, h, (0, h), 1.0)
-        for j in range(count):
-            x = w * (j + 0.5 + rnd.uniform(-0.32, 0.32)) / count
-            near = abs(x / w - 0.5) * 2
-            reveller(s, x, h - y + size * (rnd.uniform(-0.16, 0.10) + gap * near ** 1.6), size * rnd.uniform(0.92, 1.08), rnd)
-        if i:                       # (the nearer ones shoulder to shoulder, and more behind them: the light through the gaps between them was a row of glowing holes)
-            up = h - y + 0.20 * size
-            s.poly([(-w, -h), (2 * w, -h), (2 * w, up), (-w, up)], 0, 0.10 * size)
-            for j in range(count * 2 + 1):
-                s.limb((w * j / (count * 2) + size * rnd.uniform(-0.1, 0.1), up - 0.10 * size), 0.16 * size, (w * j / (count * 2), up + size * rnd.uniform(0.02, 0.13)), 0.135 * size, 0.10 * size)
-        lay(s.mask(1.4), dark, 0.85, 0.22)
+        # (each a figure of their own, not melted into the next: two halves of the row, the second over the first)
+        order = list(range(count))
+        m = np.zeros((h, w), np.float32)
+        for half in (0, 1):
+            s = Shape(w, h, (0, h), 1.0)
+            for j in order[half::2]:
+                x = w * (j + 0.5 + rnd.uniform(-0.22, 0.22)) / count
+                near = abs(x / w - 0.5) * 2
+                reveller(s, x, h - y + size * (rnd.uniform(-0.12, 0.10) + gap * near ** 1.6), size * rnd.uniform(0.93, 1.07), rnd)
+            half_m = s.mask(1.4)
+            lay(half_m, dark, 0.75 if half else 0.5, 0.16)
+        # (down among them it's dark: no floor to be seen, and no hard edge where it ends)
+        deep = np.clip((yy - (y + size * 0.02)) / (size * 0.85), 0, 1)
+        deep = deep * deep * (3 - 2 * deep)
+        img = img * (1 - deep[..., None]) + np.array(dark, np.float32) * 0.55 * deep[..., None]
         img += lit * (0.055 * (len(rows) - 1 - i) * np.clip((yy - y + size * 1.6) / (size * 2.5), 0, 1) * (0.5 + smoke))[..., None]     # (haze between one row and the next)
-    sparks(22, 1.5, seed + 1)
     return img
 
 

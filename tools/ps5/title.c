@@ -60,6 +60,148 @@ static int can_write(const char * dir)
     return ok;
 }
 
+// ------------------------------------------------------------------------------------ what's in a folder
+
+// The C library's opendir is refused inside a title (the first console this ran on: 606 songs in the folder, "songs: 0"). The kernel's own call instead; and where a title may not list its own folder
+// that way either, the list that came with it: .tree in the title (build.py: its assets) and in data/ (send.py: what's been sent), a line a file, sorted. Which it was is in the log
+int sceKernelOpen(const char * path, int flags, int mode);
+int sceKernelClose(int fd);
+int sceKernelGetdents(int fd, char * buf, int size);
+
+typedef struct {
+    struct dirent * e;
+    int n, at, cap;
+} Folder;
+
+static void folder_add(Folder * f, const char * name, size_t len, int type)
+{
+    if (!len || len > 255 || (name[0] == '.' && (len == 1 || (len == 2 && name[1] == '.'))))
+        return;
+    if (f->n == f->cap) {
+        const int cap = f->cap ? f->cap * 2 : 64;
+        struct dirent * e = realloc(f->e, (size_t)cap * sizeof(*e));
+        if (!e)
+            return;
+        f->e = e, f->cap = cap;
+    }
+    struct dirent * e = &f->e[f->n++];
+    memset(e, 0, sizeof(*e));
+    memcpy(e->d_name, name, len);
+    e->d_type = (uint8_t)type, e->d_namlen = (uint8_t)len, e->d_reclen = sizeof(*e), e->d_fileno = (uint32_t)f->n;
+}
+
+static int by_kernel(Folder * f, const char * path)        // how many; below 0: refused, and how
+{
+    const int fd = sceKernelOpen(path, 0x20000 /* O_DIRECTORY */, 0);
+    if (fd < 0)
+        return fd;
+    enum { SIZE = 32768 };
+    char * buf = malloc(SIZE);
+    int got = 0;
+    while (buf && (got = sceKernelGetdents(fd, buf, SIZE)) > 0)
+        for (int at = 0; at + 8 <= got;) {
+            uint16_t rec;
+            memcpy(&rec, buf + at + 4, 2);
+            if (rec < 8 || at + rec > got)
+                break;
+            folder_add(f, buf + at + 8, (uint8_t)buf[at + 7], (uint8_t)buf[at + 6]);
+            at += rec;
+        }
+    free(buf);
+    sceKernelClose(fd);
+    return got < 0 && !f->n ? got : f->n;
+}
+
+static int by_list(Folder * f, const char * path)
+{
+    static struct { const char * at; char * text; bool looked; } list[2] = {{"/app0/data/"}, {"/app0/"}};
+    static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+    char dir[600];
+    size_t n = 0;
+    for (const char * c = path; *c && n + 2 < sizeof(dir); c++)     // (one / where there are two, and one at the end)
+        if (*c != '/' || !n || dir[n - 1] != '/')
+            dir[n++] = *c;
+    if (!n || dir[n - 1] != '/')
+        dir[n++] = '/';
+    dir[n] = 0;
+    for (int i = 0; i < 2; i++) {
+        const size_t base = strlen(list[i].at);
+        if (strncmp(dir, list[i].at, base))
+            continue;
+        pthread_mutex_lock(&lock);
+        if (!list[i].looked) {
+            char p[64];
+            list[i].looked = true;
+            snprintf(p, sizeof(p), "%s.tree", list[i].at);
+            FILE * t = fopen(p, "rb");
+            if (t && fseek(t, 0, SEEK_END) == 0) {
+                const long size = ftell(t);
+                char * all = size > 0 ? malloc((size_t)size + 1) : NULL;
+                rewind(t);
+                if (all && fread(all, 1, (size_t)size, t) == (size_t)size)
+                    all[size] = 0, list[i].text = all;
+                else
+                    free(all);
+            }
+            if (t)
+                fclose(t);
+        }
+        pthread_mutex_unlock(&lock);
+        const char * in = dir + base;
+        const size_t il = n - base;
+        const char * last = NULL;
+        size_t last_n = 0;
+        for (const char * l = list[i].text; l && *l;) {
+            const char * end = strchr(l, '\n');
+            if (!end)
+                end = l + strlen(l);
+            if ((size_t)(end - l) > il && !strncmp(l, in, il)) {
+                const char * name = l + il, * cut = memchr(name, '/', (size_t)(end - name));
+                const size_t len = (size_t)((cut ? cut : end) - name);
+                if (!last || last_n != len || memcmp(last, name, len))
+                    folder_add(f, name, len, cut ? DT_DIR : DT_REG);
+                last = name, last_n = len;
+            }
+            l = *end ? end + 1 : end;
+        }
+        return f->n;
+    }
+    return 0;
+}
+
+DIR * __wrap_opendir(const char * path)
+{
+    static int said;
+    struct stat st;
+    if (stat(path, &st) != 0)
+        return NULL;                    // (errno as it left it)
+    if (!S_ISDIR(st.st_mode)) {
+        errno = ENOTDIR;
+        return NULL;
+    }
+    Folder * f = calloc(1, sizeof(*f));
+    if (!f)
+        return NULL;
+    const int k = by_kernel(f, path), l = k < 0 ? by_list(f, path) : 0;
+    if (said < 6 && ++said)
+        printf(k < 0 ? "folder %s: refused (%08x), %d from the list\n" : "folder %s: %d\n", path, k, l);
+    return (DIR *)f;
+}
+
+struct dirent * __wrap_readdir(DIR * d)
+{
+    Folder * f = (Folder *)d;
+    return f->at < f->n ? &f->e[f->at++] : NULL;
+}
+
+int __wrap_closedir(DIR * d)
+{
+    Folder * f = (Folder *)d;
+    free(f->e);
+    free(f);
+    return 0;
+}
+
 // a file or a folder with all that's in it, where there isn't one yet
 static void bring(const char * from, const char * to)
 {

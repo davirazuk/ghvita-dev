@@ -2776,8 +2776,23 @@ void plat_swap(void)
 static jobject jcall(const char * name, const char * sig, bool * ok, int kind);
 #endif
 
+static void window_shot(const char * path);
+
 static void swap_and_wait(void)
 {
+#ifdef GHV_PS5
+    // (nobody can look over its shoulder: a file called `look` in its data folder asks for a picture of the screen, look.ppm is it - tools/ps5/send.py HOST see)
+    static unsigned turn;
+    if (++turn % 45 == 0) {
+        char ask[560], half[560], whole[560];
+        snprintf(ask, sizeof(ask), "%slook", data_dir);
+        if (unlink(ask) == 0) {
+            snprintf(half, sizeof(half), "%slook.part", data_dir), snprintf(whole, sizeof(whole), "%slook.ppm", data_dir);
+            window_shot(half);
+            rename(half, whole);
+        }
+    }
+#endif
 #ifdef __ANDROID__
     // (the game has something to show: the start's picture over it can go - GHVitaActivity's cover)
     static int shown;
@@ -3501,26 +3516,35 @@ int plat_text_poll(char * text, int size)
     return text_result;
 }
 
+static void window_shot(const char * path)
+{
+    const int ww = win_w, wh = win_h;
+    unsigned char * all = malloc((size_t)ww * (size_t)wh * 4);
+    FILE * o = all ? fopen(path, "wb") : NULL;
+    if (o) {
+        glPixelStorei(GL_PACK_ALIGNMENT, 1);
+        glReadPixels(0, 0, ww, wh, GL_RGBA, GL_UNSIGNED_BYTE, all);
+        fprintf(o, "P6\n%d %d\n255\n", ww, wh);
+        for (int y = wh - 1; y >= 0; y--) {
+            unsigned char * row = all + (size_t)y * (size_t)ww * 4;
+            for (int x = 0; x < ww; x++)
+                row[x * 3] = row[x * 4], row[x * 3 + 1] = row[x * 4 + 1], row[x * 3 + 2] = row[x * 4 + 2];
+            fwrite(row, 3, (size_t)ww, o);
+        }
+        fclose(o);
+    }
+    free(all);
+}
+
 void plat_screenshot(const char * name)
 {
     static unsigned char px[SCREEN_W * SCREEN_H * 3];
     glPixelStorei(GL_PACK_ALIGNMENT, 1);
     if (getenv("GHV_SHOTWIN")) {
         // tests: the whole window, whatever its shape
-        int ww = win_w, wh = win_h;
-        unsigned char * all = malloc((size_t)ww * wh * 4);
-        glReadPixels(0, 0, ww, wh, GL_RGBA, GL_UNSIGNED_BYTE, all);
         char p2[700];
         snprintf(p2, sizeof(p2), "%s/%s.ppm", shot_dir, name);
-        FILE * o = fopen(p2, "wb");
-        if (o) {
-            fprintf(o, "P6\n%d %d\n255\n", ww, wh);
-            for (int y = wh - 1; y >= 0; y--)
-                for (int x = 0; x < ww; x++)
-                    fwrite(all + ((size_t)y * ww + x) * 4, 1, 3, o);
-            fclose(o);
-        }
-        free(all);
+        window_shot(p2);
         return;
     }
     if (win_w != SCREEN_W || win_h != SCREEN_H)

@@ -6,6 +6,8 @@
   send.py HOST songs DIR [HOW MANY]         song folders into its data/songs: what isn't there yet, and the rest of any that was cut off
   send.py HOST mine DIR                     a player's own from another computer's data folder (~/GHVita): scores, players, career, ghosts, replays, settings; only what isn't there yet. Not what's that
                                             computer's own: its sound's and picture's delay, its frame rate, its keyboard and controllers
+  send.py HOST see OUT.ppm                  a picture of what's on its screen, while the game's running
+  send.py HOST list                         tells it again what's in its data folders (songs and mine do that themselves)
 Port 2121 (GHV_FTP_PORT). What the game keeps there itself (data/) is never touched by `app`, and nothing's ever deleted."""
 import ftplib, hashlib, io, os, queue, sys, tempfile, threading, time
 
@@ -111,6 +113,15 @@ def put_all(host, jobs, base, hands=3):
     return not bad
 
 
+def tell(host):
+    """data/.tree: what's in data's folders, for a game its console won't let look for itself (title.c's by_list)"""
+    f = connect(host)
+    t = sorted((r for r in tree(f, ROOT + '/data') if not r.startswith(('tmp/', '.', 'update/')) and not r.endswith('.up')), key=lambda r: r.encode('utf-8', 'surrogateescape'))
+    f = connect(host)
+    f.storbinary('STOR %s/data/.tree' % ROOT, io.BytesIO(''.join(r + '\n' for r in t).encode('utf-8', 'surrogateescape')))
+    print('its list has %d files' % len(t))
+
+
 MINE = ('achievements.txt', 'arcade.txt', 'avatar.jpg', 'career.txt', 'daily.txt', 'players.txt', 'run.txt', 'runs.txt', 'scores.txt', 'settings.txt', 'tour.txt', 'avatars', 'ghosts', 'players', 'replays')
 NOT_MINE = ('offset_ms', 'video_ms', 'hw_latency', 'frame_rate', 'fps_cap', 'vsync', 'render_scale', 'last_song', 'key_')
 
@@ -149,7 +160,29 @@ def main():
                     folders[d] = listing(f, ROOT + '/' + d)
             jobs = [(p, r) for p, r in all_ if os.path.basename(r) not in folders[os.path.dirname(r)]]
             print('%d files, %d of them there already (left as they are)' % (len(all_), len(all_) - len(jobs)))
-            sys.exit(0 if put_all(host, jobs, ROOT) else 1)
+            ok = put_all(host, jobs, ROOT)
+        tell(host)
+        sys.exit(0 if ok else 1)
+    elif what == 'list':
+        tell(host)
+    elif what == 'see':
+        # (the game answers within a second, if it's running)
+        try:
+            f.delete(ROOT + '/data/look.ppm')
+        except ftplib.all_errors:
+            pass
+        f.storbinary('STOR %s/data/look' % ROOT, io.BytesIO(b'?'))
+        for _ in range(20):
+            time.sleep(0.5)
+            if 'look.ppm' in listing(f, ROOT + '/data'):
+                with open(a[0], 'wb') as o:
+                    f.retrbinary('RETR %s/data/look.ppm' % ROOT, o.write, 1 << 18)
+                f.delete(ROOT + '/data/look.ppm')
+                print('%s: %.1f MB' % (a[0], os.path.getsize(a[0]) / 1048576))
+                return
+        if 'look' in listing(f, ROOT + '/data'):
+            f.delete(ROOT + '/data/look')
+        sys.exit('it isn\'t running')
     elif what == 'look':
         print('in /data/homebrew:', ', '.join(sorted(listing(f, '/data/homebrew'))) or 'nothing')
         t = tree(f, ROOT)
@@ -197,7 +230,9 @@ def main():
                 n += 1
             jobs += [(w, 'data/songs/' + r) for r, w in want.items()]
         print('%d songs are there%s; %d to send' % (len(have), ', %d of them not whole' % part if part else '', n))
-        sys.exit(0 if not jobs or put_all(host, jobs, ROOT) else 1)
+        ok = not jobs or put_all(host, jobs, ROOT)
+        tell(host)
+        sys.exit(0 if ok else 1)
     else:
         sys.exit(__doc__)
 

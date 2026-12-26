@@ -22,7 +22,7 @@ NOT_OURS = {'plat_vita.c', 'updater_main.c'}
 PORT_LIBS = 'curl psl ssl crypto archive lzma zstd bz2 z xml2 iconv opus mpg123 vorbisfile vorbis ogg'.split()
 # what the SDK's own C library has that a title can use as it is (the rest of it makes the kernel's calls itself, which only a payload may: title.c has those)
 LIBC = 'arc4random assert fnmatch mktemp nl_langinfo no-locale strcasecmp'.split()
-WRAP = 'malloc calloc realloc free posix_memalign malloc_usable_size fcntl pthread_create'.split()
+WRAP = 'malloc calloc realloc free posix_memalign malloc_usable_size fcntl pthread_create opendir readdir closedir'.split()
 
 
 def run(*c, **k):
@@ -144,6 +144,10 @@ def title(elf, assets, to, build):
         for n in ('disc_bake.bin', 'disc_bake2.bin', 'update_token', 'ready_tex.bin', 'ready_tex.txt'):
             if os.path.exists(os.path.join(app, 'assets', n)):
                 os.remove(os.path.join(app, 'assets', n))
+    # (what's in its folders, for a console that won't let it look: title.c's by_list)
+    seen = sorted((os.path.relpath(os.path.join(d, f), app).replace(os.sep, '/') for d, _, fs in os.walk(os.path.join(app, 'assets')) for f in fs), key=lambda r: r.encode('utf-8', 'surrogateescape'))
+    with open(os.path.join(app, '.tree'), 'w', encoding='utf-8', errors='surrogateescape') as f:
+        f.write(''.join(r + '\n' for r in seen))
     for d, _, fs in os.walk(app):
         os.chmod(d, 0o777)
         for f in fs:

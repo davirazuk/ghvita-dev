@@ -3624,8 +3624,10 @@ songs in one session, menus between them, on the build with worker threads (buil
 - [ ] AF. LAST OF ALL, "only after everything": "I'm gonna jailbreak my PS5 today. It is on 14.40. Bet you can't make a working PS5 version." A homebrew build for their own console.
       2026-12-25 (night): everything's in tools/ps5 (README.md). The PC's game whole: src/gl_core.c is its drawing on OpenGL's core profile (tools/ps5/same.sh, many.sh hold it against the PC's own); SDL2 for the pad, the
       sound and the threads; the title is PPSA99477 in /data/homebrew, songs and settings in its data/. Its program links with nothing missing (build.py checks each function against the console's own libraries). It updates
-      itself from a release called "ps5" (publish.py makes it; update_test.sh: a good update, a damaged one, a stuck one). IT HAS NEVER RUN ON A CONSOLE as of this line: the first thing to read is data/log.txt there (send.py).
-      Publish nothing for it until it has.
+      itself from a release called "ps5" (publish.py makes it; update_test.sh: a good update, a damaged one, a stuck one).
+      IT RAN, 2026-12-25 22:18, the first time it was started: 1440p, Portuguese, their settings and controller, data/ its own to write in. "songs: 0" with 606 there: opendir is refused inside a title; the kernel's call or the
+      list sent along instead (title.c), on their console since 22:29, NOT SEEN WORKING YET as of this line: the log's "folder ..." lines say which it was. `send.py HOST see OUT.ppm` shows its screen while it runs: look, don't
+      ask them. The home screen's pictures are copied to /user/appmeta/PPSA99477 as the title's added: put new ones there too. Publish nothing for it until a song has been played on it.
 - [x] AG. "Looking at your screenshots, can't you see the thread hand on those female characters is all fucked?" (2026-12-25, ~20:50, of a sheet I had just called right). They were: CHANGES.md "The women's fret hands hold the neck".
       THE LESSON, again: I looked at those pictures for the notes and the lights and not at the people in them. tools/dev/hands.sh shows any rocker's fret hand close and says how often it's off the neck; do both roles and a
       woman and a man side by side. The cause wasn't the fingers (where the last three goes at it were) but the arm: too short, it left the hand on the way to the shoulder. The chain, in order: the layers, arm_attach,
