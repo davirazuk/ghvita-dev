@@ -3703,3 +3703,17 @@ songs in one session, menus between them, on the build with worker threads (buil
 - [x] F. The Rockers' round stage (v1243) and their faces (src/faces.c, in the tree: taken from the models on the player's machine, tmp/faces_1.bin; not on a Vita or in a browser).
   (C: the kit's venues.sh TAG "VENUES" "FRAMES" shows each venue without the highway. IN PROGRESS.)
 - Always: PC 240, Vita 60, measured before and after.
+
+## 2026-12-26 (morning, local; the user asleep: "work overnight and do the stuff you agree on"): stutters, a look of its own, what the lobby says
+Everything is in CHANGES.md ("2026-12-26 (morning)"). What's worth knowing before the next time:
+- **A STUTTER IS LOOKED FOR WITH THE FRAMES PACED** (`GHV_FPS=240` with `GHV_FIXED_FPS=240`): run flat out, the driver holds a call back wherever the card's behind, and the slow frames are everywhere and mean nothing. `tools/dev/slow.sh` says
+  which functions the slow frames were in; `tools/dev/gldbg.c` has the driver say what it's mending. The second found in a minute what I'd guessed wrong twice (the pose workers' sleeps; the shadows).
+- **A draw has all its arrays in the card's buffers or none**: one from main memory, and NVIDIA's driver takes the others back out of the card (7 ms a buffer, in the middle of a song), a PS5's and a phone's copies them at every draw.
+  Look for it with gldbg after touching band3d.c or gfx.c.
+- Tried and left: the venue's pieces joined over a wider box (`GHV_MERGEBOX`): 4 to 7 draws fewer of 200, more triangles, 0.5 ms more of the processor's time (each joined piece is lit again whole).
+- The PS5's driver takes 33 us a draw, whatever's in it (its log, "driver, a frame"): fewer draws is the only thing that helps there. 291 a frame in 1301; about 236 now by the PC's build of its layer. READ ITS LOG when it's been played.
+- `tools/dev/monkey.sh`: random buttons. Seventeen of them, two under ASan, a song under TSan: nothing but the sound's level meter, read as it's written (harmless).
+- **LOOK AT WHAT THE LOBBY SAYS**: `say()` puts a message up, and the screen has to draw it (`draw_toast`). The lobby never did.
+- A text put together from pieces: `tr()` each piece. `GHV_LANGLOG=1` lists the ones that weren't ("nolang in a line").
+- The smoke test on this PC needs a release's art under the tree's (`tools/dev/full_assets.sh`, done by local_smoke.sh by itself): 5 minutes, all of it.
+- `tools/ps5/send.py app` compares contents now. The PS5's address changes with how it's connected (two cards, one reservation in the router): `ps5-where` on this PC finds it.
