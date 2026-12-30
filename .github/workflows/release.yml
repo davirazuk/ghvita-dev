@@ -270,6 +270,9 @@ jobs:
           set -e
           sudo apt-get install -y -qq bubblewrap >/dev/null
           export GHV_PS5_KIT=$RUNNER_TEMP/ps5-kit
+          # a runner can't bring loopback up in a new network namespace (RTM_NEWADDR denied):
+          # the packer's box keeps the host's network here (the sources in it are pinned either way)
+          export GHV_BWRAP_NET=1
           tools/ps5/setup.sh
           tools/ps5/setup.sh packer
           python3 tools/ps5/build.py title assets
