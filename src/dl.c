@@ -38,7 +38,7 @@
 
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_mutex_t install_lock = PTHREAD_MUTEX_INITIALIZER;    // the unpacking and converting, one at a time
-static bool started;
+static bool started, search_ready;
 
 // ---------------------------------------------------------------------------------------------------- the search
 
@@ -316,11 +316,11 @@ void dl_unlock(void)
     pthread_mutex_unlock(&lock);
 }
 
+// Set before starting the workers. They must never format into the same buffer.
+static char tmp_path[300];
 static const char * tmp_dir(void)
 {
-    static char p[300];
-    snprintf(p, sizeof(p), "%stmp", plat_data_dir());
-    return p;
+    return tmp_path;
 }
 
 void dl_remove_tree(const char * path)
@@ -1259,9 +1259,12 @@ static int search_thread(void * arg)
 {
     (void)arg;
     for (;;) {
-        if (want.pending)
+        pthread_mutex_lock(&lock);
+        bool search = want.pending, cover = cover_pending;
+        pthread_mutex_unlock(&lock);
+        if (search)
             do_search();
-        else if (cover_pending)
+        else if (cover)
             do_cover();
         else
             plat_sleep_us(30000);
@@ -1357,29 +1360,59 @@ static int tidy_thread(void * arg)
     return 0;
 }
 
+#ifdef GHV_PS5
+// Reserve a stack for the installer only when there is work. One worker
+// also avoids running multiple large transfers during the first search.
+static bool installer_started;
+static bool ensure_installer(void)
+{
+    if (!installer_started)
+        installer_started = plat_thread("dl_job 1", job_thread, NULL, PLAT_BACKGROUND);
+    return installer_started;
+}
+#endif
+
 static void start(void)
 {
     if (started)
         return;
     started = true;
+    snprintf(tmp_path, sizeof(tmp_path), "%stmp", plat_data_dir());
     dl_mkdirs(tmp_dir());
     char p[400];
     snprintf(p, sizeof(p), "%s/covers", tmp_dir());
     mkdir(p, 0777);
     dl_load();
     plat_thread("dl_tidy", tidy_thread, NULL, PLAT_BACKGROUND);
-    plat_thread("dl_search", search_thread, NULL, PLAT_BACKGROUND);
+    search_ready = plat_thread("dl_search", search_thread, NULL, PLAT_BACKGROUND);
+#ifdef __EMSCRIPTEN__
+    search_ready = true;         // the browser calls dl_pump on its own thread
+#endif
+#ifdef GHV_PS5
+    for (int i = 0; i < job_count; i++)
+        if (jobs[i].state == JOB_QUEUED) {
+            ensure_installer();
+            break;
+        }
+#else
     // three of them: the downloads share the line, the converting takes its turn (the slow host of one song no
     // longer holds the others back)
     plat_thread("dl_job 1", job_thread, NULL, PLAT_BACKGROUND);
     plat_thread("dl_job 2", job_thread, NULL, PLAT_BACKGROUND);
     plat_thread("dl_job 3", job_thread, NULL, PLAT_BACKGROUND);
+#endif
 }
 
 void dl_search(int site, const char * query)
 {
     start();
     pthread_mutex_lock(&lock);
+    if (!search_ready) {
+        snprintf(status_text, sizeof(status_text), "Could not start the search worker");
+        searching = false;
+        pthread_mutex_unlock(&lock);
+        return;
+    }
     want.site = site;
     want.page = 1;
     snprintf(want.query, sizeof(want.query), "%s", query);
@@ -1408,12 +1441,18 @@ void dl_more(void)
 
 bool dl_searching(void)
 {
-    return searching;
+    pthread_mutex_lock(&lock);
+    bool busy = searching;
+    pthread_mutex_unlock(&lock);
+    return busy;
 }
 
 bool dl_can_more(void)
 {
-    return !searching && hit_count && hit_count < cur_total;
+    pthread_mutex_lock(&lock);
+    bool more = !searching && hit_count && hit_count < cur_total;
+    pthread_mutex_unlock(&lock);
+    return more;
 }
 
 int dl_count(void)
@@ -1529,6 +1568,10 @@ static void dl_load(void)
 bool dl_queue(const DlHit * h)
 {
     start();
+#ifdef GHV_PS5
+    if (!ensure_installer())
+        return false;
+#endif
     pthread_mutex_lock(&lock);
     Job * j = NULL;
     for (int i = 0; i < job_count; i++)
@@ -1570,6 +1613,15 @@ void dl_forget(const char * id)
     pthread_mutex_unlock(&lock);
 }
 
+static int job_progress(const Job *j, int64_t *done, int64_t *total)
+{
+    http_progress_read(&j->done, &j->total, done, total);
+    if (*total <= 0) return -1;
+    if (*done <= 0) return 0;
+    if (*done >= *total) return 100;
+    return (int)(100.0 * *done / *total);
+}
+
 int dl_jobs_list(DlJob * out, int max)
 {
     int n = 0;
@@ -1578,9 +1630,7 @@ int dl_jobs_list(DlJob * out, int max)
         if (jobs[i].state != JOB_NONE) {
             out[n].hit = jobs[i].hit;
             out[n].state = jobs[i].state;
-            out[n].percent = jobs[i].total > 0 ? (int)(jobs[i].done * 100 / jobs[i].total) : -1;
-            out[n].done = jobs[i].done;
-            out[n].total = jobs[i].total;
+            out[n].percent = job_progress(&jobs[i], &out[n].done, &out[n].total);
             snprintf(out[n].msg, sizeof(out[n].msg), "%s", jobs[i].msg);
             n++;
         }
@@ -1636,8 +1686,10 @@ JobState dl_job_state(const char * id, int * percent, char * msg, size_t msg_siz
     for (int i = 0; i < job_count; i++)
         if (!strcmp(jobs[i].hit.id, id)) {
             st = jobs[i].state;
-            if (percent)
-                *percent = jobs[i].total > 0 ? (int)(jobs[i].done * 100 / jobs[i].total) : -1;
+            if (percent) {
+                int64_t done, total;
+                *percent = job_progress(&jobs[i], &done, &total);
+            }
             if (msg)
                 snprintf(msg, msg_size, "%s", jobs[i].msg);
         }
@@ -1676,10 +1728,14 @@ void dl_now(char * buf, size_t size)
         char how[40] = "";
         if (cur->state == JOB_INSTALLING)
             snprintf(how, sizeof(how), "adding, making it smaller");
-        else if (cur->total > 0)
-            snprintf(how, sizeof(how), "%d%%", (int)(cur->done * 100 / cur->total));
-        else if (cur->done > 0)
-            snprintf(how, sizeof(how), "%.1f MB", cur->done / 1048576.0);
+        else {
+            int64_t done, total;
+            int percent = job_progress(cur, &done, &total);
+            if (percent >= 0)
+                snprintf(how, sizeof(how), "%d%%", percent);
+            else if (done > 0)
+                snprintf(how, sizeof(how), "%.1f MB", done / 1048576.0);
+        }
         snprintf(buf, size, "%s  %s", cur->hit.name, how);
         if (queued) {
             size_t l = strlen(buf);

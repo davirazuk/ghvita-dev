@@ -135,6 +135,25 @@ def others(f):
     return sorted({r.split(None, 8)[-1] for r in rows if len(r.split(None, 8)) == 9 and re.match(r'(PPSA|CUSA|FAKE|BREW)\d+_', r.split(None, 8)[-1])})
 
 
+def stage_blockers(entries):
+    # This Padrino listing persisted after closing the store. Only the
+    # Stage Dive installer may discount this exact set of three directories.
+    padrino = {'PPSA99059_000', 'PPSA99059_001', 'PPSA99059_002'}
+    if ROOT == '/data/homebrew/PPSA99477' and padrino.issubset(entries):
+        return [entry for entry in entries if entry not in padrino]
+    return entries
+
+
+def stop_if_busy(entries):
+    if not entries:
+        return
+    names = {'PPSA99059': 'Padrino Store', 'PPSA99477': 'Stage Dive'}
+    titles = sorted({entry.split('_', 1)[0] for entry in entries})
+    print('O PS5 ainda lista: ' + ', '.join(names.get(t, t) for t in titles), flush=True)
+    print('Selecione cada aplicativo no PS5 e use Options → Fechar aplicativo ou Fechar jogo. Nada enviado.', flush=True)
+    sys.exit(75)
+
+
 def fetch(f, path, most=None):
     """what's in a file there; None: it isn't there"""
     b = io.BytesIO()
@@ -215,6 +234,8 @@ def main():
     f = connect(host)
     if what in ('app', 'songs', 'mine', 'check') and '--anyway' not in sys.argv:
         up = others(f)
+        if what in ('app', 'check') and os.path.basename(os.path.normpath(a[0])) == 'PPSA99477':
+            up = stage_blockers(up)
         if up:
             sys.exit('%s is open there: close it first (or --anyway). Nothing was sent' % ', '.join(up))
     a = [x for x in a if x != '--anyway']

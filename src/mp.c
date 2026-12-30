@@ -613,14 +613,16 @@ static void pedal_in(const uint8_t * b, int n)
         pedal_of[b[0]] = (int8_t)b[1];
 }
 
+MpTourPlan mp_plan;
 static int tour_show;
 static int32_t tour_tot[MP_PLAYERS];
 
 static void tour_again(void)
 {
-    uint8_t b[1 + sizeof(tour_tot)];
+    uint8_t b[1 + sizeof(tour_tot) + sizeof(mp_plan)];
     b[0] = (uint8_t)tour_show;
     memcpy(b + 1, tour_tot, sizeof(tour_tot));
+    memcpy(b + 1 + sizeof(tour_tot), &mp_plan, sizeof(mp_plan));
     if (p2p_hosting() && mp_active())
         bsend(MT_TOUR, b, sizeof(b));
 }
@@ -802,7 +804,12 @@ static void got(int type, const uint8_t * b, int n)
         break;
     case MT_TOUR:
         if (n >= (int)(1 + sizeof(tour_tot)) && !p2p_hosting()) {
+            memset(&mp_plan, 0, sizeof(mp_plan));
+            if (n >= (int)(1 + sizeof(tour_tot) + sizeof(mp_plan)))
+                memcpy(&mp_plan, b + 1 + sizeof(tour_tot), sizeof(mp_plan));
             tour_show = b[0];
+            if (!tour_show)
+                M.me_ready = false;
             memcpy(tour_tot, b + 1, sizeof(tour_tot));
         }
         break;
@@ -1123,7 +1130,7 @@ static void got_more(int li, int type, const uint8_t * b, int n)
 // a guest just in on link li (a second or third): told what the first was told on connecting
 static void greet(int li)
 {
-    uint8_t caps = 7, m = (uint8_t)mp_mode(), b[500];
+    uint8_t caps = 8, m = (uint8_t)mp_mode(), b[500];
     p2p_link_send(li, MT_CAPS, &caps, 1);
     p2p_link_send(li, MT_MODE, &m, 1);
     if (M.key[0])
@@ -1236,7 +1243,7 @@ void mp_poll(void)
         if (st == P2P_CONNECTED) {
             M.my_part = M.my_part < 0 ? 0 : M.my_part;
             M.their_caps = 0;
-            uint8_t caps = 7;           // 1: frames the quick way; 2: more than two players (the roster); 3: the load handshake (4 was seven more modes: gone); 5: Arcade; 6: Tour; 7: its pedals
+            uint8_t caps = 8;           // 1: frames the quick way; 2: more than two players (the roster); 3: the load handshake (4 was seven more modes: gone); 5: Arcade; 6: Tour; 7: its pedals; 8: campaign
 #if !defined(__vita__) && !defined(__EMSCRIPTEN__)
             if (!getenv("GHV_NOCAPS"))      // tests: acting as a build from before MT_CAPS
 #endif
@@ -1280,7 +1287,8 @@ void mp_poll(void)
     for (int li = 1; li < P2P_LINKS; li++)
         if (p2p_link_on(li) && !(PL[li + 1].ready && PL[li + 1].have))
             all = false;
-    if (p2p_hosting() && M.me_ready && M.they_ready && M.they_have && all && M.my_folder[0] && M.start_at == 0) {
+    if (p2p_hosting() && M.me_ready && M.they_ready && M.they_have && all && M.my_folder[0] && M.start_at == 0 &&
+        (mp_mode() != PM_TOUR || tour_show > 0)) {
         // on this clock (the other one turns it into its own): each loads the song as it hears, and the song's
         // time 0 is MP_LEAD after this. Long enough for the slower of the two to have loaded it, and a second over
         // (a big song on a Vita took longer than that, and that one came in with the first notes gone)
@@ -1430,7 +1438,7 @@ void mp_their_pick(int * part, int * diff)
 
 void mp_ready(bool on)
 {
-    if (on && !M.my_folder[0])
+    if (on && (!M.my_folder[0] || (mp_mode() == PM_TOUR && !tour_show)))
         on = false;
     M.me_ready = on;
     send_ready();
@@ -1619,7 +1627,7 @@ void mp_set_mode(int mode)
 
 bool mp_mode_can(int mode)
 {
-    const int need = mode == PM_ARCADE ? 5 : mode == PM_TOUR ? 7 : 0;      // (6 had it with no pedals: an odd match of the two)
+    const int need = mode == PM_ARCADE ? 5 : mode == PM_TOUR ? 8 : 0;      // (6 had it with no pedals: an odd match of the two)
     if (!need || !mp_active() || !p2p_hosting())
         return true;                    // (a guest plays what the host says)
     for (int li = 0; li < MP_PLAYERS - 1; li++)

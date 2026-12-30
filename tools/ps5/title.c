@@ -432,14 +432,26 @@ int sceNetResolverCreate(const char * name, int pool, int flags);
 int sceNetResolverStartNtoa(int resolver, const char * host, struct in_addr * to, int timeout_us, int tries, int flags);
 int sceNetResolverDestroy(int resolver);
 
-static void net_begin(void) { sceNetInit(); }
+int sceNetCtlInit(void);
+
+static void net_begin(void)
+{
+    int net = sceNetInit();
+    int ctl = sceNetCtlInit();
+    printf("network init %d, netctl %d\n", net, ctl);
+}
+
+void ps5_net_begin(void)
+{
+    static pthread_once_t once = PTHREAD_ONCE_INIT;
+    pthread_once(&once, net_begin);
+}
 
 static int look_up(const char * name, struct in_addr * to)
 {
-    static pthread_once_t once = PTHREAD_ONCE_INIT;
+    ps5_net_begin();
     if (inet_pton(AF_INET, name, to) == 1)
         return 0;
-    pthread_once(&once, net_begin);
     const int pool = sceNetPoolCreate("names", 16 * 1024, 0);
     if (pool < 0)
         return EAI_MEMORY;

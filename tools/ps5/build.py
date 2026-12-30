@@ -29,6 +29,16 @@ def run(*c, **k):
     return subprocess.run(c, check=True, text=True, stdout=subprocess.PIPE, **k).stdout
 
 
+def audioin_stub():
+    """an SDK-shaped import stub for libSceAudioIn, whose module the SDK has no stub for (audioin.s)"""
+    os.makedirs(OUT, exist_ok=True)
+    obj = os.path.join(OUT, 'libSceAudioIn.o')
+    out = os.path.join(OUT, 'libSceAudioIn.so')
+    run('clang', '--target=x86_64-unknown-linux-gnu', '-c', os.path.join(HERE, 'audioin.s'), '-o', obj)
+    run(os.path.join(SDK, 'bin/ld.lld'), '-shared', '-soname', 'libSceAudioIn.sprx', '-o', out, obj)
+    return out
+
+
 def build_number():
     return int(os.environ.get('GHV_BUILD') or run('git', '-C', ROOT, 'rev-list', '--count', 'HEAD'))
 
@@ -81,7 +91,7 @@ def link(objs):
     lib = os.path.join(SDK, 'target/lib')
     agc = [os.path.join(GL, 'lib', n) for n in ('libSceAgc.so', 'libSceAgcDriver.so')]
     # (the two whose functions are nothing at run time come last, and look_over says if anything was taken from them)
-    stubs = sorted(os.path.join(lib, n) for n in os.listdir(lib) if n.endswith('.so') and 'stub_weak' not in n and n not in NOWHERE) + [os.path.join(lib, n) for n in NOWHERE]
+    stubs = sorted(os.path.join(lib, n) for n in os.listdir(lib) if n.endswith('.so') and 'stub_weak' not in n and n not in NOWHERE) + [os.path.join(lib, n) for n in NOWHERE] + [audioin_stub()]
     c = [os.path.join(SDK, 'bin/prospero-lld'), '-T', script, '--eh-frame-hdr', '--gc-sections', '--version-script', os.path.join(TMPL, 'tooling/native/app-symbols.map'), '-e', '_start', '-u', 'ps5_agc_gate2_run',
          '-Map=' + os.path.join(OUT, 'app.map'), '-o', elf] + ['--wrap=' + w for w in WRAP] + objs + ['--start-group', os.path.join(KIT, 'sdl/libSDL2.a'), os.path.join(KIT, 'opusfile/libopusfile.a')]
     c += [os.path.join(PORTS, 'lib', 'lib%s.a' % n) for n in PORT_LIBS] + ['-L' + os.path.join(GL, 'lib'), '-L' + lib, '-lPS5OpenGL'] + [os.path.join(lib, n) for n in ('libunwind.a', 'libc++abi.a', 'libc++.a')]
@@ -108,6 +118,7 @@ def look_over(elf):
     for d, ns in ((lib, [n for n in os.listdir(lib) if n.endswith('.so') and 'stub_weak' not in n and n not in NOWHERE]), (os.path.join(GL, 'lib'), ['libSceAgc.so', 'libSceAgcDriver.so'])):
         for n in ns:
             there |= names('-D', '--defined-only', os.path.join(d, n))
+    there |= names('-D', '--defined-only', audioin_stub())
     nothing = sorted(wants - there)
     if nothing:
         sys.exit('these would be nothing on the console (give them a stand-in in tools/ps5/title.c): ' + ' '.join(nothing))
@@ -122,12 +133,16 @@ def title(elf, assets, to, build):
     if not os.path.exists(tool) or not os.path.exists(shim):
         sys.exit('the packer isn\'t built (tools/ps5/setup.sh packer): the program is linked and looked over, but it isn\'t a title yet')
     app = os.path.join(to, TITLE)
+    import releases
+    numbered = assets and os.path.realpath(app) == str(releases.folder(build))
+    if numbered:
+        releases.manifest(build).unlink(missing_ok=True)
     if os.path.isdir(app):
         shutil.rmtree(app)
     os.makedirs(os.path.join(app, 'sce_sys')), os.makedirs(os.path.join(app, 'sce_module'))
     raw = os.path.join(OUT, 'eboot.elf')
     lib = os.path.join(SDK, 'target/lib')
-    subprocess.run([tool, 'link', '--in', elf, '--out', raw, '--stub-dir', lib, '--stub', os.path.join(GL, 'lib/libSceAgc.so'), '--stub', os.path.join(GL, 'lib/libSceAgcDriver.so'),
+    subprocess.run([tool, 'link', '--in', elf, '--out', raw, '--stub-dir', lib, '--stub', audioin_stub(), '--stub', os.path.join(GL, 'lib/libSceAgc.so'), '--stub', os.path.join(GL, 'lib/libSceAgcDriver.so'),
                     '--module-sdk', '0x02000009', '--companion-sdk', '0x08050001', '--file-name', 'eboot.elf'], check=True)
     subprocess.run([tool, 'self', '--sign', '--in', raw, '--out', os.path.join(app, 'eboot.bin'), '--magic', '0x1D3D154F'], check=True)
     shutil.copy(shim, os.path.join(app, 'sce_module/libc.prx'))
@@ -153,6 +168,8 @@ def title(elf, assets, to, build):
         for f in fs:
             os.chmod(os.path.join(d, f), 0o777)     # (what isn't marked as a program isn't started, and FTP keeps none of this: ShadowMountPlus marks it again)
     print('%s: build %d, %d files, %.0f MB' % (app, build, sum(len(f) for _, _, f in os.walk(app)), sum(os.path.getsize(os.path.join(d, f)) for d, _, fs in os.walk(app) for f in fs) / 1048576))
+    if numbered:
+        releases.record(build)
 
 
 def main():

@@ -75,7 +75,7 @@ static volatile bool previewing;        // what's loaded is a preview
 static int64_t song_frame;              // the next frame the mixer makes, counted from the audio's start
 static int64_t ring_start;              // the frame the rings start with (earlier ones are the lead-in's silence)
 static float fade_vol = 1, fade_target = 1, fade_step;
-static float music_vol = 1, effects_vol = 1;
+static float music_vol = 1, effects_vol = 1, duck_vol = 1;
 static volatile int underruns;
 static int underruns_logged;           // the count at the last song's log line
 static float song_speed = 1;            // not 1: the song plays slower and lower, or faster and higher, like a tape (practice)
@@ -432,7 +432,7 @@ static void mix(int16_t * out, int frames)
                 __sync_fetch_and_add(&st->skip, n - take);
                 underruns++;
             }
-            float v0 = st->vol * f0 * music_vol, v1 = st->vol_target * fade_vol * music_vol;
+            float v0 = st->vol * f0 * music_vol * duck_vol, v1 = st->vol_target * fade_vol * music_vol * duck_vol;
             float dv = take > 0 ? (v1 - v0) / take : 0;
             float v = v0;
             uint32_t r = st->rpos;
@@ -470,7 +470,7 @@ static void mix(int16_t * out, int frames)
         if (voice_pcm && voice_vol > 0 && n > 0) {
             double step = (double)voice_rate / AUDIO_RATE;
             double pos = ((double)(song_frame + offset) / AUDIO_RATE - voice_t0) * voice_rate;
-            float v = voice_vol * music_vol * fade_vol;
+            float v = voice_vol * music_vol * fade_vol * duck_vol;
             for (int i = 0; i < n; i++, pos += step) {
                 int k = (int)pos;
                 if (pos < 0 || k + 1 >= voice_n)
@@ -1102,6 +1102,15 @@ void audio_set_volumes(float music, float effects)
     effects_vol = effects;
 }
 
+void audio_song_duck(float volume)
+{
+    if (volume < 0) volume = 0;
+    if (volume > 1) volume = 1;
+    pthread_mutex_lock(&mix_lock);
+    duck_vol = volume;
+    pthread_mutex_unlock(&mix_lock);
+}
+
 int audio_underruns(void)
 {
     return underruns;
@@ -1164,6 +1173,19 @@ int sound_play(Sound * s, float volume, bool loop)
     }
     pthread_mutex_unlock(&mix_lock);
     return best;
+}
+
+// One-shot slots may be reassigned before a timed animation ends.
+void sound_adjust_owned(int voice, Sound *expected, float volume)
+{
+    if (voice < 0 || voice >= MAX_VOICES) return;
+    pthread_mutex_lock(&mix_lock);
+    Voice *v = &voices[voice];
+    if (v->active && v->sound == expected) {
+        if (volume < 0) v->active = false;
+        else v->vol_target = volume;
+    }
+    pthread_mutex_unlock(&mix_lock);
 }
 
 void sound_stop(int voice)

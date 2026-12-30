@@ -437,6 +437,34 @@ void ls_strobe(bool on)
     ls.strobe_dark = !on;
 }
 
+// Animate the rendered cones only. Each blend rebuilds these from the rig,
+// so a second view of the same frame never feeds motion back into the lamps.
+void ls_sweep(double beat, float energy, bool star)
+{
+    if (ls.mood_now == LS_BLACKOUT || ls.mood_now == LS_STROBE || ls.mood_now == LS_SILHOUETTE)
+        return;
+    const float phase = (float)fmod(beat, 16.0) * 0.39269908f;
+    const float drive = fminf(1, fmaxf(0, energy));
+    for (int i = 0; i < ls.nbeams; i++) {
+        LsBeam *b = &ls.beams[i];
+        // Opposite banks cross slowly, followed by a travelling accent.
+        const float side = b->pos[0] < 0 ? -1 : 1;
+        const float offset = b->pos[2] * 0.32f + fabsf(b->pos[0]) * 0.22f;
+        const float angle = side * (0.055f + 0.13f * drive) * sinf(phase * 2 + offset);
+        const float x = b->dir[0], y = b->dir[1], c = cosf(angle), s = sinf(angle);
+        b->dir[0] = c * x - s * y;
+        b->dir[1] = s * x + c * y;
+        const float wave = 0.5f + 0.5f * cosf(phase * 4 - b->pos[0] * 0.55f);
+        const float accent = wave * wave * drive;
+        b->r1 *= 0.94f + 0.18f * wave;
+        for (int k = 0; k < 3; k++) {
+            float gain = 0.96f + 0.34f * accent;
+            if (star) gain *= k == 0 ? 0.72f : k == 1 ? 1.08f : 1.24f;
+            b->col[k] = fminf(1, b->col[k] * gain);
+        }
+    }
+}
+
 int ls_beams(const LsBeam ** out)
 {
     *out = ls.beams;

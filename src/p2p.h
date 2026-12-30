@@ -25,6 +25,7 @@ enum { P2P_OFF, P2P_IDLE, P2P_CONNECTING, P2P_CONNECTED, P2P_LOST };
 bool p2p_open(const char * name);          // the socket up, saying hello on the network; false: no network
 void p2p_close(void);                      // the connection closed, the socket shut
 bool p2p_is_open(void);
+bool p2p_rooms_only(void);
 void p2p_poll(void);                       // every frame: what's come in, what's to send again
 int p2p_peers(P2PPeer * out, int max);     // who's been heard on the network lately, newest first
 bool p2p_connect(uint32_t ip, uint16_t port);

@@ -150,6 +150,8 @@ static struct {
     uint32_t seed;
     char last[160];             // what the last song did, said on the hub
 } run;
+static bool mt_live;
+static int mt_met;
 static bool rogue_on;           // a run's song is being played (back to the run after it)
 // every run's mark, by Tour Size: the furthest got (songs played), the tours finished, the runs started
 static struct {
@@ -194,7 +196,7 @@ static uint32_t run_rand(void)
 static void run_save(void)
 {
     char p[600];
-    snprintf(p, sizeof(p), "%srun.txt", player_dir());
+    snprintf(p, sizeof(p), run_online ? "%srun_online.txt" : "%srun.txt", player_dir());
     FILE * f = fopen(p, "w");
     if (!f)
         return;
@@ -214,7 +216,7 @@ static void run_save(void)
 static void run_load(void)
 {
     char p[600];
-    snprintf(p, sizeof(p), "%srun.txt", player_dir());
+    snprintf(p, sizeof(p), run_online ? "%srun_online.txt" : "%srun.txt", player_dir());
     FILE * f = fopen(p, "r");
     memset(&run, 0, sizeof(run));
     for (int k = 0; k < RUN_SLOTS; k++)
@@ -398,7 +400,7 @@ static void run_restock(void)
 // saving the settings mid-song (Options from the pause): the player's own, not the debuffs the song has on
 static void run_before_save(Config * c)
 {
-    if (!rogue_on)
+    if (!rogue_on && !mt_live)
         return;
     c->speed = run_cfg.speed, c->hard_rock = run_cfg.hard_rock, c->lefty = run_cfg.lefty, c->vanish = run_cfg.vanish;
     c->song_speed = run_cfg.song_speed, c->sudden_death = run_cfg.sudden_death, c->nofail = run_cfg.nofail;
@@ -433,7 +435,7 @@ static void pedal_mods(GameMods * m_, int pd, int lv)
 }
 
 // the pedals on the song about to be played, the Tour Size's crowd and the debuffs' settings
-static void run_apply(void)
+static GameMods run_mods(void)
 {
     GameMods m = {1, 1, 1, 1, 1, 0, false, 0, 1, 1, 1};
     static const float drain[4] = {1.0f, 1.15f, 1.3f, 1.5f};
@@ -449,9 +451,17 @@ static void run_apply(void)
     for (int k = 0; k < run.ndebuff; k++)
         if (run.debuff[k] == 0)
             m.speed_k = 1.35f;          // Hyperspeed: the highway a third faster than the player's own speed
+    return m;
+}
+
+static void run_apply(void)
+{
+    GameMods m = run_mods();
     game_set_mods(&m);
     run_cfg = cfg;
     config_before_save = run_before_save;
+    if (mt_live)
+        cfg.song_speed = 100;
     cfg.nofail = false;                 // (a run is played for real)
     for (int k = 0; k < run.ndebuff; k++)
         switch (run.debuff[k]) {
@@ -484,12 +494,35 @@ static void run_unapply(void)
 {
     game_set_goals(0, NULL, NULL, NULL, NULL);
     game_set_run_items(NULL, 0, NULL, NULL, 0);
-    if (!rogue_on)
+    if (!rogue_on && !mt_live)
         return;
     int speed = run_cfg.song_speed;
     cfg.speed = run_cfg.speed, cfg.hard_rock = run_cfg.hard_rock, cfg.lefty = run_cfg.lefty, cfg.vanish = run_cfg.vanish;
     cfg.song_speed = speed, cfg.sudden_death = run_cfg.sudden_death, cfg.nofail = run_cfg.nofail;
     game_set_mods(NULL);
+}
+
+static void run_hud(void)
+{
+    {
+        // the run on the song's screen: where it is, the goal live, a boss's debuffs on a card as it starts
+        char card[120] = "", where[48];
+        for (int k = 0; k < run.ndebuff; k++) {
+            size_t l = strlen(card);
+            snprintf(card + l, sizeof(card) - l, "%s%s", k ? ", " : run.song == 2 ? "BOSS:  " : "DEBUFF:  ", rdebuff[run.debuff[k]]);
+        }
+        if (run.endless)
+            snprintf(where, sizeof(where), "ENDLESS SHOW %d  -  CROWD GOALS", run.set * 3 + run.song + 1);
+        else
+            snprintf(where, sizeof(where), "SHOW %d/15  -  CROWD GOALS", run.set * 3 + run.song + 1);
+        game_set_goals(3, run.goal, run.share, card, where);
+    }
+    {
+        // the pedals across the HUD's top, the consumables down its left (Hype's used as the song starts)
+        static const int cons[2] = {0, 3};
+        int cn[2] = {run.cons[0], run.cons[3]};
+        game_set_run_items(run.pedal, RUN_SLOTS, cons, cn, 2);
+    }
 }
 
 static void run_start_song(int k)
@@ -503,6 +536,7 @@ static void run_start_song(int k)
     }
     sel = idx;
     read_diffs(s);
+    game_arcade_together(run.arcade && lobby_joined());
     run_apply();
     rogue_on = true;
     arcade_mode = run.arcade != 0;
@@ -528,37 +562,21 @@ static void run_start_song(int k)
         run_deal();
         return;
     }
-    {
-        // the run on the song's screen: where it is, the goal live, a boss's debuffs on a card as it starts
-        char card[120] = "", where[48];
-        for (int k = 0; k < run.ndebuff; k++) {
-            size_t l = strlen(card);
-            snprintf(card + l, sizeof(card) - l, "%s%s", k ? ", " : run.song == 2 ? "BOSS:  " : "DEBUFF:  ", rdebuff[run.debuff[k]]);
-        }
-        if (run.endless)
-            snprintf(where, sizeof(where), "ENDLESS SHOW %d  -  CROWD GOALS", run.set * 3 + run.song + 1);
-        else
-            snprintf(where, sizeof(where), "SHOW %d/15  -  CROWD GOALS", run.set * 3 + run.song + 1);
-        game_set_goals(3, run.goal, run.share, card, where);
-    }
-    {
-        // the pedals across the HUD's top, the consumables down its left (Hype's used as the song starts)
-        static const int cons[2] = {0, 3};
-        int cn[2] = {run.cons[0], run.cons[3]};
-        game_set_run_items(run.pedal, RUN_SLOTS, cons, cn, 2);
-    }
+    run_hud();
     run.hype = 0;
     run.playing = true;
     run_save();
     practicing = false;
     game_set_autoplay(autoplay);
+    if (lobby_band_arm())
+        duo_begin();
     go(S_PLAY);
 }
 
 // a song's over (or failed): stars, the goal, on to the store - or the run's end
 static void run_after(const Result * r)
 {
-    int met_mask = rogue_on ? game_goals_met() : 0;     // (before the goals are taken off)
+    int met_mask = rogue_on ? game_goals_met() : run_online ? mt_met : 0;     // (before the goals are taken off)
     for (int k = 0; k < 3; k++)
         if (rogue_on)
             game_goal_text(k, run.res_goal[k], sizeof(run.res_goal[k]));
@@ -743,6 +761,7 @@ static void rogue_enter(void)
         run_deal();
         run_restock();
         for (int song = 0; song < 30 && run.on; song++) {
+            mt_check_plan();
             Result r;
             memset(&r, 0, sizeof(r));
             r.stars = 5, r.score = 100000 + song, r.notes_hit = r.notes_total = 500, r.best_streak = 500;
@@ -768,6 +787,8 @@ static void rogue_enter(void)
         run.cons[0] = 1, run.cons[3] = 2;
         run_deal();
         run_restock();
+        if (getenv("GHV_ARCADE"))
+            run.arcade = atoi(getenv("GHV_ARCADE")) == 5 ? 2 : 1;
         run.view = atoi(getenv("GHV_RUNVIEW"));
         run.shop = run.view == 1;
         run.row = getenv("GHV_RUNROW") ? atoi(getenv("GHV_RUNROW")) : 0;
@@ -1080,6 +1101,11 @@ static void st_inventory(float x, float y, float w)
 
 static void rogue_screen(void)
 {
+    if (run_online && (!mp_active() || !p2p_hosting() || mp_mode() != PM_TOUR)) {
+        run_online = false;
+        go(S_MLOBBY);
+        return;
+    }
     gfx_begin(0, 0, 0);
     gfx_2d();
     tour_flat = cfg.ui_style == 2;
@@ -1109,7 +1135,7 @@ static void rogue_screen(void)
         if (pressed & BTN_CIRCLE) {
             ui_sound(SND_UI_BACK);
             if (step == 0) {
-                go(S_MAIN), menu_index = 3;     // (back on TOUR)
+                go(run_online ? S_MLOBBY : S_MAIN), menu_index = 3;     // (back on TOUR)
                 tour_flat = false, gfx_end();
                 return;
             }
@@ -1358,7 +1384,7 @@ static void rogue_screen(void)
             run.view = run.res_next_view, run.row = 0;
             if (pressed & BTN_CIRCLE) {             // (save and leave)
                 run_save();
-                go(S_MAIN), menu_index = 3;     // (back on TOUR)
+                go(run_online ? S_MLOBBY : S_MAIN), menu_index = 3;     // (back on TOUR)
                 tour_flat = false, gfx_end();
                 return;
             }
@@ -1749,7 +1775,7 @@ static void rogue_screen(void)
     if (pressed & BTN_CIRCLE) {
         ui_sound(SND_UI_BACK);
         run_save();
-        go(S_MAIN), menu_index = 3;     // (back on TOUR)
+        go(run_online ? S_MLOBBY : S_MAIN), menu_index = 3;     // (back on TOUR)
         tour_flat = false, gfx_end();
         return;
     }
@@ -1862,6 +1888,34 @@ static void rogue_screen(void)
     tour_flat = false, gfx_end();
     if ((pressed & BTN_CROSS) && run.choice[run.row][0]) {
         ui_sound(SND_UI_SELECT);
-        run_start_song(run.row);
+        run_pick = run.row;
+        sel = songs_find(run.choice[run_pick]);
+        if (sel < 0) {
+            run_deal();
+            return;
+        }
+        Song * song = songs_get(sel);
+        if (run_online) {
+            mt_choose(song);
+            go(S_MLOBBY);
+            return;
+        }
+        arcade_mode = run.arcade != 0;
+        if (run.arcade)
+            cfg.arcade = run.arcade;
+        open_select(song);
+        if (!run.arcade)
+            sel_part = run.part;
+        else
+            for (int i = 0; i < PART_COUNT; i++)
+                if (i != PART_VOCALS && (sel_diffs[i] & (1 << run.diff))) {
+                    sel_part = i;
+                    break;
+                }
+        sel_diff = run.diff;
+        run_ready = true;
+        duo_mode = PM_COOP;
+        lobby_go(song, LS_READY);
+        say("Co-op: press X on each extra controller to join");
     }
 }

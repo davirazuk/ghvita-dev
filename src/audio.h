@@ -41,6 +41,8 @@ void audio_log_cost(void);
 float audio_stems_share(const int * stems, int count);
 // the whole song's volume, eased over seconds (previews fade in and out)
 void audio_song_fade(float volume, float seconds);
+// a jumpscare's duck over the song's own music, 0..1 (immediate; 1 restores it)
+void audio_song_duck(float volume);
 void audio_set_volumes(float music, float effects);
 // underruns so far (the decoder fell behind)
 int audio_underruns(void);
@@ -50,6 +52,7 @@ Sound * sound_load(const char * path);
 // returns a voice id (or -1)
 int sound_play(Sound * s, float volume, bool loop);
 void sound_stop(int voice);
+void sound_adjust_owned(int voice, Sound *expected, float volume);
 void sound_volume(int voice, float volume);
 // a voice mixed over the song (a replay's singing): mono 16-bit at rate, pcm[0] at song time t0; NULL: none. The
 // samples stay the caller's till it's set to NULL

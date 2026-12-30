@@ -60,7 +60,7 @@
 #include "songs.h"
 #include "lang.h"
 #include "phone.h"
-#include "game.h"          // game_arcade_lanes: Arcade 4-Lane's own pad layout          // cfg: the keyboard's remappable keys
+#include "game.h"          // game_player_lanes: each player's lanes and Arcade 4-Lane's pad layout          // cfg: the keyboard's remappable keys
 #ifdef __ANDROID__
 #include <jni.h>
 #endif
@@ -70,6 +70,7 @@
 int sceSystemServiceHideSplashScreen(void);
 int sceSystemServiceParamGetInt(int what, int * to);
 int sceSystemServiceGetStatus(void * to);
+#include "../tools/ps5/mic.h"
 #endif
 
 static SDL_Window * window;
@@ -889,12 +890,24 @@ static float pad_native(const Dev * dv, int n)
     return SDL_GameControllerGetButton(dv->gc, b[n]) || ((dv->press_gc >> b[n]) & 1) ? 1 : 0;
 }
 
+// an ordinary pad's own lanes in Arcade 4-Lane: L2 L1 R1 R2 on raw lane slots 0 1 3 4 (yellow 2 is not used)
+static float pad_native4(const Dev * dv, int lane)
+{
+    if (lane == 0 || lane == 1)
+        return pad_native(dv, lane);
+    if (lane == 3)
+        return pad_native(dv, 2);       // R1: blue
+    if (lane == 4)
+        return pad_native(dv, 3);       // R2: orange
+    return 0;
+}
+
 // is this bind that same input
 static bool bind_is_native(const Dev * dv, const Bind * k, int n)
 {
-    static const SDL_GameControllerButton b[6] = {SDL_CONTROLLER_BUTTON_INVALID, SDL_CONTROLLER_BUTTON_LEFTSHOULDER,
+    static const SDL_GameControllerButton b[7] = {SDL_CONTROLLER_BUTTON_INVALID, SDL_CONTROLLER_BUTTON_LEFTSHOULDER,
                                                   SDL_CONTROLLER_BUTTON_RIGHTSHOULDER, SDL_CONTROLLER_BUTTON_INVALID,
-                                                  SDL_CONTROLLER_BUTTON_Y, SDL_CONTROLLER_BUTTON_A};
+                                                  SDL_CONTROLLER_BUTTON_Y, SDL_CONTROLLER_BUTTON_A, SDL_CONTROLLER_BUTTON_DPAD_DOWN};
     if (!k->kind)
         return false;
     if (k->kind == 4)
@@ -903,6 +916,7 @@ static bool bind_is_native(const Dev * dv, const Bind * k, int n)
         ? SDL_GameControllerGetBindForAxis(dv->gc, n ? SDL_CONTROLLER_AXIS_TRIGGERRIGHT : SDL_CONTROLLER_AXIS_TRIGGERLEFT)
         : SDL_GameControllerGetBindForButton(dv->gc, b[n]);
     return (k->kind == 1 && g.bindType == SDL_CONTROLLER_BINDTYPE_BUTTON && g.value.button == k->idx) ||
+           (k->kind == 2 && g.bindType == SDL_CONTROLLER_BINDTYPE_HAT && g.value.hat.hat == k->idx && (g.value.hat.hat_mask & k->dir)) ||
            (k->kind == 3 && g.bindType == SDL_CONTROLLER_BINDTYPE_AXIS && g.value.axis == k->idx);
 }
 
@@ -1529,6 +1543,9 @@ void plat_init(void)
     if (getenv("GHV_VJOY") || getenv("GHV_VPADS"))
         SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");   // (tests: the window is hidden, so unfocused)
     SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_TIMER | SDL_INIT_GAMECONTROLLER);
+#ifdef __PROSPERO__
+    ps5_mic_open(512, 16000);           // early: a late AudioIn service or port may be refused
+#endif
     haptic_open();
 #if !defined(__ANDROID__)
     for (int i = 0; getenv("GHV_VPADS") && i < atoi(getenv("GHV_VPADS")) && i < 4; i++)
@@ -1780,6 +1797,8 @@ void catchReturnFromMain(int status);
 void plat_quit(void)
 {
 #ifdef __PROSPERO__
+    if (mic_port >= 0)
+        ps5_mic_close(mic_port);
     catchReturnFromMain(0);             // (the system closes the title: tools/ps5/title.c)
 #endif
     if (getenv("GHV_FPSLOG")) {         // tests: the rate actually drawn (to check the cap and what a panel does)
@@ -1865,6 +1884,15 @@ bool plat_web_res(int dir)
     return false;
 }
 #endif
+
+// An unassigned Cross has exactly one job. Down is an alternative for open guitar notes.
+static void pad_song_extras(Pad *tgt, bool kick, bool strumless, bool cross, bool down)
+{
+    if (cross && !kick && !strumless)
+        tgt->buttons |= BTN_SELECT;
+    if ((kick && cross) || (!kick && strumless && (cross || down)))
+        tgt->key_frets |= 1u << 5;
+}
 
 bool plat_poll(Pad * pad)
 {
@@ -2018,6 +2046,14 @@ bool plat_poll(Pad * pad)
     // strum on the D-pad, Back Star Power, the whammy on the right stick, a guitar's tilt Star Power too. In a menu,
     // the pad as a pad. (With words being typed too: only the keyboard's keys are letters then. None was read, and a PS5, or anybody on a sofa, stood before a keyboard drawn on the screen that no button moved
     // on, not even its Cancel)
+    // strumless (the Strum option off, no guitar among the devices, as game.c's guitar_plugged sees them): the D-pad
+    // and Cross play nothing as strum or Star Power alone, and the open note needs a button of its own
+    bool strumless = false;
+    if (song_keys && !cfg.strum) {
+        strumless = true;
+        for (int i = 0; i < ndev && strumless; i++)
+            strumless = devs[i].kind != 1 && !devs[i].bound;
+    }
     for (int i = 0; i < ndev && !ctrl_quiet; i++) {
         Dev * dv = &devs[i];
         const int who = seat_player(dv->seat);
@@ -2104,7 +2140,7 @@ bool plat_poll(Pad * pad)
                         bool taken = false;
                         for (int t = 0; t < 19; t++)
                             taken |= PAD_IN_SONG(t) && bind_is_native(dv, &dv->pad_map[t], lane);
-                        on = taken ? 0 : pad_native(dv, lane);
+                        on = taken ? 0 : game_player_lanes(who) == 4 ? pad_native4(dv, lane) : pad_native(dv, lane);
                     }
                     if (on > 0.5f)
                         tgt->key_frets |= (uint8_t)(1u << lane);
@@ -2152,12 +2188,14 @@ bool plat_poll(Pad * pad)
                 // the right stick's whammy. (Mapped controls above win; unmapped ones keep working.)
                 if (!dv->pad_map[15].kind && GB(START)) tgt->buttons |= BTN_START;
                 if (!dv->pad_map[16].kind && GB_BACK) tgt->buttons |= BTN_SELECT;
-                bool cross = false;             // (Cross is Star Power too, whatever Select is, unless it's a lane)
-                for (int t = 0; t < 19; t++)
-                    cross |= PAD_IN_SONG(t) && bind_is_native(dv, &dv->pad_map[t], 5);
-                if (dv->kind == 0 && !cross && (GB(A) || (kick && GP(A)))) {
-                    if (kick) tgt->key_frets |= 1u << 5;
-                    else tgt->buttons |= BTN_SELECT;
+                if (dv->kind == 0) {
+                    bool cross = GP(A), down = GP(DPAD_DOWN);
+                    for (int t = 0; t < 19 && (cross || down); t++) {
+                        if (!PAD_IN_SONG(t)) continue;
+                        if (cross && bind_is_native(dv, &dv->pad_map[t], 5)) cross = false;
+                        if (down && bind_is_native(dv, &dv->pad_map[t], 6)) down = false;
+                    }
+                    pad_song_extras(tgt, kick, strumless, cross, down);
                 }
                 if (dv->pad_map[17].kind == 0 && (GB(DPAD_UP) || ly < -20000 || (dv->press_gc >> SDL_CONTROLLER_BUTTON_DPAD_UP & 1)))
                     tgt->key_strum |= 8;
@@ -2178,8 +2216,9 @@ bool plat_poll(Pad * pad)
         if (song_keys && dv->kind == 0) {
             // Ordinary pad, default lanes: L2 L1 R1 R2 Triangle for green, red, yellow, blue, orange, direct press (no
             // strum, no guitar mode). Arcade 4-Lane uses only the shoulders: L2 L1 R1 R2 for green, red, blue, orange.
-            // Star Power is Cross (A) or Back, keeping every face/shoulder button free for the lanes.
-            bool four = game_arcade_lanes() == 4;
+            // Back activates Star Power. Cross also activates it when strumming on guitar.
+            const int lanes = game_player_lanes(who);
+            bool four = lanes == 4;
             // a trigger's full travel is deep for fast lanes: ~25% pull taps faster while resting at 0
             if (trig_amount(dv, SDL_CONTROLLER_AXIS_TRIGGERLEFT) > 0.25f)
                 tgt->key_frets |= 1u << 0;      // (L2: green)
@@ -2198,10 +2237,7 @@ bool plat_poll(Pad * pad)
                 if (GP(Y))
                     tgt->key_frets |= 1u << 4;  // (Triangle: orange)
             }
-            if (GP(A) && kick)
-                tgt->key_frets |= 1u << 5;      // (Cross on drums: the kick. It was Star Power there too, and no button of a pad's kicked)
-            else if (GP(A))
-                tgt->buttons |= BTN_SELECT;
+            pad_song_extras(tgt, kick, strumless, GP(A), GP(DPAD_DOWN));
             // (legacy extras stay quiet unless the Strum option asks for them; the right stick still bends a held
             // note as on any pad)
             if (GB(DPAD_UP) || ly < -20000 || (dv->press_gc >> SDL_CONTROLLER_BUTTON_DPAD_UP & 1))
@@ -2211,7 +2247,7 @@ bool plat_poll(Pad * pad)
             float w = fabsf(rx / 32767.0f) > fabsf(ry / 32767.0f) ? rx / 32767.0f : ry / 32767.0f;
             if (fabsf(w) > fabsf(tgt->rx))
                 tgt->rx = w;
-        } else if (song_keys && game_arcade_lanes() == 4 && dv->kind == 2) {
+        } else if (song_keys && game_player_lanes(who) == 4 && dv->kind == 2) {
             // Arcade 4-Lane on a drum controller: keep its old buttons, D-pad Left and Up for green and red, Circle
             // (B) and R1 for blue and orange; Star Power on Cross (A) or Back.
             if (GP(DPAD_LEFT) || GP(LEFTSHOULDER))
@@ -2231,7 +2267,7 @@ bool plat_poll(Pad * pad)
             for (size_t f = 0; f < sizeof(gf) / sizeof(gf[0]); f++)
                 if (SDL_GameControllerGetButton(gc, gf[f].b) || (dv->press_gc >> gf[f].b & 1))
                     tgt->key_frets |= (uint8_t)(1u << gf[f].lane);
-            if (game_arcade_lanes() == 5 && dv->kind != 1 &&
+            if (game_player_lanes(who) == 5 && dv->kind != 1 &&
                 (GB(DPAD_UP) || (dv->press_gc >> SDL_CONTROLLER_BUTTON_DPAD_UP & 1)))
                 tgt->key_frets |= 1u << 2;      // (Arcade 5-Lane: Yellow on D-pad Up too, as the Vita has it - a column of
                                                 // Yellows at nine a second, Stockholm Syndrome's riff, played thumb to thumb)
@@ -3314,6 +3350,11 @@ int plat_mics(int i, char * name, size_t size)
 
 int plat_mic_open(int grain, int rate)
 {
+#ifdef __PROSPERO__
+    mic_grain = grain;
+    mic_rate = rate;
+    return ps5_mic_open(grain, rate);
+#endif
 #ifdef __ANDROID__
     bool real = true;
 #else
@@ -3373,6 +3414,10 @@ void plat_mic_read(int port, short * out)
 {
     if (!mic_grain)
         return;
+#ifdef __PROSPERO__
+    ps5_mic_read(port, out, mic_grain, mic_rate);
+    return;
+#endif
     if (port == 1 && cap_dev) {
         // a grain from the ring, waiting for it as a real mic's read does
         int cap = (int)(sizeof(cap_ring) / sizeof(cap_ring[0]));
@@ -3433,6 +3478,11 @@ void plat_mic_read(int port, short * out)
 
 void plat_mic_close(int port)
 {
+#ifdef __PROSPERO__
+    (void)port;                         // (kept open for the whole run; ps5_mic_open returns it again)
+    mic_grain = 0;
+    return;
+#endif
     if (port == 1 && cap_dev) {
         SDL_CloseAudioDevice(cap_dev);
         cap_dev = 0;
@@ -3574,6 +3624,10 @@ void plat_haptic(float strength, int ms)
 
 bool plat_net_up(char * err, int err_size)
 {
+#ifdef __PROSPERO__
+    extern void ps5_net_begin(void);
+    ps5_net_begin();
+#endif
     (void)err;
     (void)err_size;
     return true;
@@ -3678,7 +3732,10 @@ void plat_screenshot(const char * name)
 
 long long plat_free_bytes(void)
 {
-#ifdef _WIN32
+#ifdef GHV_PS5
+    // The free-space display is optional. Never call statvfs from a PS5 menu.
+    return -1;
+#elif defined(_WIN32)
     ULARGE_INTEGER avail;
     return GetDiskFreeSpaceExA(".", &avail, NULL, NULL) ? (long long)avail.QuadPart : -1;
 #else

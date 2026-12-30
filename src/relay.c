@@ -136,7 +136,7 @@ static struct {
     int seen_at;
 } R;
 
-static volatile int dns_state;  // 0 not looked up, 1 looking, 2 done
+static _Atomic int dns_state;  // 0 not looked up, 1 looking, 2 done
 static uint32_t broker_ip[BROKERS];
 static uint16_t broker_port[BROKERS];
 
@@ -335,7 +335,7 @@ static void read_broker(int bi)
         b->rn = 0;                          // (a packet bigger than the buffer: no message of ours)
 }
 
-static void nonblocking(sock_t s)
+static bool nonblocking(sock_t s)
 {
 #if defined(_WIN32)
     u_long on = 1;
@@ -344,8 +344,10 @@ static void nonblocking(sock_t s)
     int on = 1;
     setsockopt(s, SOL_SOCKET, SO_NONBLOCK, &on, sizeof(on));
 #else
-    fcntl(s, F_SETFL, fcntl(s, F_GETFL, 0) | O_NONBLOCK);
+    if (fcntl(s, F_SETFL, fcntl(s, F_GETFL, 0) | O_NONBLOCK) < 0)
+        return false;
 #endif
+    return true;
 }
 
 // ------------------------------------------------------------------------------------------------ the rooms
@@ -417,9 +419,19 @@ bool relay_start(const char * room, bool host)
         snprintf(hex + i * 2, 3, "%02x", h[i]);
     snprintf(R.mine, sizeof(R.mine), "ghvita/2/%s/%c", hex, host ? 'h' : 'g');
     snprintf(R.theirs, sizeof(R.theirs), "ghvita/2/%s/%c", hex, host ? 'g' : 'h');
+    if (dns_state == 2) {
+        int i = 0;
+        while (i < BROKERS && !broker_ip[i])
+            i++;
+        if (i == BROKERS)
+            dns_state = 0;
+    }
     if (dns_state == 0) {
         dns_state = 1;
-        plat_thread("relay dns", lookup, NULL, PLAT_BACKGROUND);
+        if (!plat_thread("relay dns", lookup, NULL, PLAT_BACKGROUND)) {
+            plat_log("relay: cannot start DNS worker");
+            dns_state = 2;
+        }
     }
     return true;
 }
@@ -466,7 +478,13 @@ void relay_poll(void)
                 b->state = -1;
                 continue;
             }
-            nonblocking(b->s);
+            if (!nonblocking(b->s)) {
+                plat_log("relay: cannot make socket nonblocking (%d)", errno);
+                close_sock(b->s);
+                b->s = BAD_SOCK;
+                b->state = -1;
+                continue;
+            }
 #ifdef __EMSCRIPTEN__
             // a page's sockets are WebSockets: this broker's own, secure (the page is https), MQTT's subprotocol
             {
@@ -486,6 +504,9 @@ void relay_poll(void)
 #endif
             struct sockaddr_in a;
             memset(&a, 0, sizeof(a));
+#ifdef __PROSPERO__
+            a.sin_len = sizeof(a);
+#endif
             a.sin_family = AF_INET;
             a.sin_addr.s_addr = broker_ip[i];
             a.sin_port = htons(broker_port[i]);

@@ -159,6 +159,10 @@ static bool web_release_check(void)
 }
 #endif
 
+#ifdef __PROSPERO__
+#include "ps5_update.inc"
+#endif
+
 static int release_check(void)
 {
     char err[160] = "", url[300];
@@ -168,12 +172,18 @@ static int release_check(void)
     }
 #ifdef PC_TAG
 #ifdef GHV_PS5
-    // (none offered: a title's files aren't to be changed while it's open - the console may go down with it - so it can't do it itself, and the helper that waits till it's closed isn't written.
-    // tools/ps5/send.py puts a new one in. GHV_PS5_INPLACE: tools/ps5/update_test.sh, on a computer)
+#ifdef __PROSPERO__
+    if (!getenv("GHV_PS5_SEALED"))
+        return pc_update(false);
+    state = UP_NONE;
+    return 0;
+#else
+    // The in-place installer is only used by the desktop test harness.
     if (getenv("GHV_PS5_SEALED") || !getenv("GHV_PS5_INPLACE")) {
         state = UP_NONE;
         return 0;
     }
+#endif
 #endif
 #ifdef PC_LINUX
     if (!getenv("APPIMAGE")) {
@@ -571,6 +581,9 @@ static void wipe(const char * dir)
 static int get_thread(void * arg)
 {
     (void)arg;
+#ifdef __PROSPERO__
+    return pc_update(true);
+#endif
     char zip[300], dir[300], old[300], err[160] = "";
     path_of(dir, sizeof(dir), "");
     update_mkdirs(dir);
@@ -710,7 +723,11 @@ void update_get(void)
     cancelling = false;
     got = total = 0;
     error[0] = 0;
+#ifdef __PROSPERO__
+    state = UP_UNPACKING;  // request in flight, no cancellation after sending
+#else
     state = UP_DOWNLOADING;
+#endif
     plat_thread("update", get_thread, NULL, PLAT_BACKGROUND);
 }
 

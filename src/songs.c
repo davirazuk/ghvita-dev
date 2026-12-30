@@ -917,8 +917,11 @@ int songs_count(void)
 static long long songs_bytes = -1;
 static int songs_bytes_at = -1;
 
-static long long walk_bytes(const char * dir)
+static long long walk_bytes(const char * dir, int depth)
 {
+    // A link loop or a truncated child path must never walk the same folder forever.
+    if (depth > 48)
+        return 0;
     long long total = 0;
     DIR * d = opendir(dir);
     if (!d)
@@ -930,8 +933,9 @@ static long long walk_bytes(const char * dir)
             continue;
         if (fe.dir) {
             char path[600];
-            snprintf(path, sizeof(path), "%s/%s", dir, e->d_name);
-            total += walk_bytes(path);
+            int len = snprintf(path, sizeof(path), "%s/%s", dir, e->d_name);
+            if (len > 0 && (size_t)len < sizeof(path))
+                total += walk_bytes(path, depth + 1);
         } else
             total += fe.size;
     }
@@ -944,7 +948,7 @@ static volatile bool walking;
 static int walk_worker(void * arg)
 {
     const int at = (int)(intptr_t)arg;
-    const long long all = walk_bytes(songs_at(false)) + (songs_at(true) ? walk_bytes(songs_at(true)) : 0);
+    const long long all = walk_bytes(songs_at(false), 0) + (songs_at(true) ? walk_bytes(songs_at(true), 0) : 0);
     songs_bytes = all, songs_bytes_at = at;
     walking = false;
     return 0;

@@ -47,6 +47,12 @@ void mp_set_mode(int mode);
 int mp_mode(void);
 bool mp_mode_can(int mode);             // every device here has it (Arcade: build caps 5, Tour 6)
 // a Tour together: the show it's at (1.., one past the last: over; 0 none) and everyone's points so far. The host's to say
+// Byte fields only. The host publishes the current show before the lobby pick.
+typedef struct {
+    uint8_t cycle, size, arcade, ndebuff, debuff[3], goal[3], share_lo[3], share_hi[3];
+    uint8_t pedal[4], level[4], hype;
+} MpTourPlan;
+extern MpTourPlan mp_plan;
 void mp_tour_set(int show, const int32_t tot[MP_PLAYERS]);
 int mp_tour(int32_t tot[MP_PLAYERS]);
 // each one's pedal for the show (-1 none), told to everybody; can: whether everybody here can play with them (caps 7)

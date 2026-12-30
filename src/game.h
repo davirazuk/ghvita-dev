@@ -49,7 +49,7 @@ typedef struct {
 } Result;
 
 // the ways of playing with others, online and on one device
-enum { PM_VERSUS, PM_BATTLE, PM_COOP, PM_ARCADE, PM_TOUR, PM_COUNT, PM_LOCAL = PM_ARCADE };     // (PM_LOCAL: how many there are on one device: Arcade together is ONLINE's)
+enum { PM_VERSUS, PM_BATTLE, PM_COOP, PM_ARCADE, PM_TOUR, PM_COUNT, PM_LOCAL = PM_ARCADE };     // (PM_LOCAL: how many there are on one device: Arcade also works with local players)
 const char * party_name(int mode);
 const char * party_how(int mode);       // its rules, a line or two
 void game_places(Result * r);           // who came where, into the result (it can be asked again as the last scores come in)
@@ -174,6 +174,7 @@ bool game_practice_info(int * speed_pct, int * runs, int * best_pct);
 // one frame; pressed = buttons that went down this frame
 int game_update(const Pad * pad, uint32_t pressed);
 void game_draw(void);
+void game_draw_live(void);
 void game_draw_title_band(void);
 void game_pause(bool pause);
 void game_log_whammy(void);

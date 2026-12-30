@@ -121,6 +121,12 @@ Unpacking and checking every file|Descompactando e conferindo cada arquivo|Desco
 Ready: it restarts to finish|Pronto: o jogo reinicia pra terminar|Listo: el juego se reinicia para terminar|Prêt : le jeu redémarre pour finir|Fertig: das Spiel startet zum Abschluss neu|Pronto: il gioco si riavvia per finire
 Download now|Baixar agora|Descargar ahora|Télécharger|Jetzt herunterladen|Scarica ora
 Not now|Agora não|Ahora no|Pas maintenant|Nicht jetzt|Non ora
+Install from your PC after closing the game|O PC vai instalar depois que você fechar o jogo||||
+Contacting your PC...|Conectando ao PC...||||
+Close now. Wait for the PC notification to reopen.|Feche agora. Espere o aviso no PC pra abrir de novo.||||
+Update now|Atualizar agora||||
+PC unavailable. Return to the menu and try later|PC indisponível. Volte ao menu e tente depois.||||
+Could not save the update request|Não deu pra salvar o pedido de atualização||||
 Stop update|Parar atualização|Parar la actualización|Arrêter la mise à jour|Update stoppen|Ferma l'aggiornamento
 It's in. Close the game and open it again|Instalada. Feche o jogo e abra de novo|Ya está. Cierra el juego y ábrelo otra vez|C'est fait. Ferme le jeu et rouvre-le|Fertig. Schließe das Spiel und öffne es wieder|Fatto. Chiudi il gioco e riaprilo
 Close the game|Fechar o jogo|Cerrar el juego|Fermer le jeu|Spiel schließen|Chiudi il gioco
@@ -1901,3 +1907,14 @@ Stage Dive is up to date (build %d)|Stage Dive está em dia (versão %d)|Stage D
 Stage Dive build %d downloaded, installing|Stage Dive versão %d baixado, instalando|Stage Dive versión %d descargada, instalando|Stage Dive version %d téléchargée, installation|Stage Dive Version %d geladen, wird installiert|Stage Dive versione %d scaricata, installo
 Couldn't check for updates: %s|Não deu pra procurar atualizações: %s|No se pudo buscar actualizaciones: %s|Impossible de chercher les mises à jour : %s|Update-Suche fehlgeschlagen: %s|Non riesco a cercare aggiornamenti: %s
 couldn't check for updates (GitHub didn't answer): trying again later|não deu pra procurar atualizações (o GitHub não respondeu): tenta de novo depois|no se pudo buscar actualizaciones (GitHub no respondió): se probará luego|impossible de chercher les mises à jour (GitHub n'a pas répondu) : nouvel essai plus tard|Update-Suche ging nicht (GitHub antwortete nicht): später nochmal|non riesco a cercare aggiornamenti (GitHub non ha risposto): riprovo più tardi
+Co-op: press X on each extra controller to join|Aperte X em cada controle extra para entrar na banda||||
+Up/Down lanes|Cima/baixo muda as pistas||||
+Up/Down lanes   Left/Right difficulty|Cima/baixo pistas   Esquerda/direita dificuldade||||
+Co-op   Square: rocker|Coop   Quadrado troca o músico||||
+Open Tour|Abrir Turnê||||
+Waiting for host|Aguardando o anfitrião||||
+Waiting for the host to choose a show|Aguardando o anfitrião escolher o show||||
+Select Song to open the Tour|Escolha Música para abrir a Turnê||||
+The host is managing the Tour|O anfitrião está preparando a Turnê||||
+15 shows with goals, bosses and a store. The host picks songs and manages the band.|15 shows com metas, chefões e loja. O anfitrião escolhe as músicas e gerencia a banda.||||
+Tour now supports local bands and online rooms. Play 15 shows with crowd goals, pedals, bosses and a store.|A Turnê agora aceita bandas locais e salas online. São 15 shows com metas da plateia, pedais, chefões e loja.||||

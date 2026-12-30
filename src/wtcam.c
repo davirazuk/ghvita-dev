@@ -694,6 +694,16 @@ static void own_view(const OwnShot * s, double t, float secs, float len, WtView 
     out->drift[1] = 0.02f * wave(t, 0.0023f, m116, 2, 4.1f);
 }
 
+// Keep the original timing on long cuts. On a short cut, leave a lead-in
+// and finish the move before the next cut. Never whip across a very short shot.
+static float cut_clock(float secs, float len, float hold, float move)
+{
+    if (len <= 0 || len >= hold + move) return secs;
+    float duration = fminf(move, fmaxf(0.55f, len * 0.65f));
+    float start = fmaxf(0, len - duration);
+    return hold + (secs - start) * move / duration;
+}
+
 bool wtcam_view(double t, WtView * out)
 {
     if (!ncuts)
@@ -731,16 +741,16 @@ bool wtcam_view(double t, WtView * out)
         hand = (s->flags & (2 | 8)) != 0;
         break;
     case CT_PAN:
-        out->u = smooth(secs - 2);                   // two seconds on the first, a second's smooth pan to the second
+        out->u = smooth(cut_clock(secs, len, 2, 1) - 2);
         hand = true;
         break;
     case CT_QUICK:
-        out->u = smooth((secs - 2) / 0.75f);
+        out->u = smooth((cut_clock(secs, len, 2, 0.75f) - 2) / 0.75f);
         hand = true;
         break;
     case CT_ZOOM2: {
         // two seconds, then the lens to 50 degrees, back to 53, settling on 51
-        float f0 = s->cam[0].hfov, f = f0, z = secs - 2;
+        float f0 = s->cam[0].hfov, f = f0, z = cut_clock(secs, len, 2, 1.28f) - 2;
         if (z > 0)
             f = z < 0.6f ? f0 + (50 - f0) * smooth(z / 0.6f)
                 : z < 0.7f ? 50
@@ -763,11 +773,11 @@ bool wtcam_view(double t, WtView * out)
     case CT_THREEPOS:
     case CT_FOURPOS:
         // (the extra positions aren't in the shot: the stored pair is eased as a step move)
-        out->u = smooth(secs - 1.0f);
+        out->u = smooth(cut_clock(secs, len, 1, 1) - 1);
         hand = true;
         break;
     case CT_STEP:
-        out->u = smooth(secs - 1.0f);
+        out->u = smooth(cut_clock(secs, len, 1, 1) - 1);
         hand = true;
         break;
     case CT_SPLINE:

@@ -2553,7 +2553,8 @@ static bool big_name(const char * name)
         if (isalpha((unsigned char)*n))
             low[k++] = (char)tolower((unsigned char)*n);
     low[k] = 0;
-    return strstr(low, "chorus") || strstr(low, "solo") || strstr(low, "outro");
+    return (strstr(low, "chorus") && !strstr(low, "prechorus")) || strstr(low, "refrain") ||
+           strstr(low, "hook") || strstr(low, "solo") || strstr(low, "outro");
 }
 
 // which look of a chart's own light show a cue of it is (-1: it's something else)
@@ -3546,7 +3547,7 @@ static bool update_section(void)
         G.auto_t = G.t;
         static const int cool[] = {1, 3, 4}, warm[] = {0, 2, 5};
         G.section_pal = (big ? warm : cool)[h % 3];
-        if (strstr(low, "chorus") && G.rock >= 0.5f) {
+        if (mode == CUE_CHORUS && G.rock >= 0.5f) {
             stage_big(false);
             G.strobe_t = G.t;
             G.cheer = 1;            // the band leaps as the chorus hits
@@ -5074,7 +5075,7 @@ static void cine_direct(double beat, bool solo)
                 // all of it on the soloist (the track's shots in between went to the drummer and the crowd in the
                 // middle of the solo): the fret hand close, then the neck and the player, by turns
                 bool ours = true;
-                static const int8_t solo_by[6] = {CS_FRET, CS_PICK, CS_PLAY, CS_FRET, CS_NECK, CS_PICK};
+                static const int8_t solo_by[6] = {CS_FRET, CS_PICK, CS_PLAY, CS_HERO, CS_NECK, CS_PICK};
                 int sshot = sp == 0 ? CS_DRUMS : sp == 1 ? CS_FACE : solo_by[(slot - G.cine_solo0) % 6];
                 if (cine_def(sshot, sp)->anchor > 2 && sp >= 2 && !band3d_has_hands(G.band3d[sp]))
                     sshot = CS_NECK;
@@ -7602,6 +7603,8 @@ static void draw_cine_back(double beat, float pulse)
                 double div = sm == CUE_STROBE_SLOW ? 2 : 4;
                 ls_strobe(m != LS_STROBE || fmod(beat * div, 1) < 0.5);
             }
+            if (!cfg.light_fx && !cfg.flashes && G.t >= 0 && G.t < G.last_note_end)
+                ls_sweep(beat, 0.35f + 0.45f * G.band_loud + (G.big_section || G.sp_active ? 0.25f : 0), G.sp_active);
             // its ambient light added to the venue's own, which stays as the disc lit it (World Tour's night)
             float amb[3] = {0, 0, 0};
             if (night)
@@ -10269,6 +10272,14 @@ static void draw_band(double beat)
                     byw *= 0.5f;        // (into the mic she holds still)
                     brl *= 0.6f;
                 }
+                // Shift weight across the bar with a different lead for each player.
+                // Rotate the upper body and instrument together, keeping feet planted.
+                if (r >= 2) {
+                    float pulse = sinf((float)bt * (pi * 0.5f) + ph);
+                    float drive = (playing ? 1.0f : 0.55f) * (G.big_section || G.sp_active ? 1.25f : 0.8f);
+                    brl += pulse * drive;
+                    byw += 0.65f * drive * sinf((float)bt * (pi * 0.5f) + ph - 0.65f);
+                }
                 d3.body_yaw = byw * 3.0f * live * pi / 180;
                 d3.body_roll = brl * 2.0f * live * pi / 180;
                 d3.body_bob = -k * (r >= 2 ? 0.024f : r == 0 ? 0.014f : 0.010f) * e;
@@ -12007,8 +12018,12 @@ static double sync_zero;                // song time 0 on this device's clock (0
 static int lead_hold;                   // frames still to draw before a song's count-in begins (game_draw)
 static double lead_from;                // where in the song it leads to
 
+#include "song_clip.inc"
+
 static void reset_play(void)
 {
+    double first_note = G.part && G.part->note_count ? G.part->notes[0].time / 1e6 : 0;
+    clip_prepare(fmax(0, first_note), G.last_note_end);
     reset_judging();
     const Part * p = G.part;
     // back to the wide shot
@@ -12672,6 +12687,9 @@ void game_duo_stop(void)
         return;
     for (int w = 1; w < duo.players; w++) {
         duo_swap(w);
+        if (G.crowd_voice >= 0)
+            sound_stop(G.crowd_voice);
+        G.crowd_voice = -1;
         free(G.roll);
         free(G.roll_mate);
         free(G.drum_notes);
@@ -12960,6 +12978,7 @@ void game_restart(void)
 
 void game_stop(void)
 {
+    clip_clear();
     lite_keep();
     game_duo_stop();
     if (battle.on && battle.base_speed > 0)
@@ -13044,6 +13063,7 @@ void game_log_whammy(void)
 
 void game_pause(bool pause)
 {
+    if (pause) clip_silence();
     G.paused = pause;
     audio_song_pause(pause);
     plat_set_perf(!pause);              // paused: the menu clocks, and the screen may dim
@@ -13408,7 +13428,7 @@ static bool duo_add_player(int who, int part, int diff)
     if (part != PART_VOCALS && (!p || !p->note_count))
         return false;
     memcpy(&G_extra[who - 1], &G, sizeof(G));
-    mods_x[who - 1] = (GameMods){1, 1, 1, 1, 1, 0, false, 0, 1, 1, 1};
+    mods_x[who - 1] = gmods;  // shared Tour board, with online overrides applied after joining
     memset(&pedals_x[who - 1], 0, sizeof(pedals_x[0]));
     duo_swap(who);
     G.second = true;
@@ -13995,6 +14015,8 @@ Result game_result(void)
 
 static void set_crowd(void)
 {
+    if (G.second)
+        return;                         // only player 1 owns the room's looping crowd track
     int mood = G.rock > 0.66f ? SND_CROWD_GOOD : G.rock < 0.33f ? SND_CROWD_BAD : SND_CROWD_NEUTRAL;
     if (mood == G.crowd_mood)
         return;
@@ -20688,11 +20710,22 @@ static void lite_keep(void)
     memset(lite_frames, 0, sizeof(lite_frames));
 }
 
-static void draw_frame(void);
+static void draw_frame(bool live);
+static void draw_game(bool live);
 
 void game_draw(void)
 {
-    FT_TIMED(FT_ALL, draw_frame());
+    draw_game(false);
+}
+
+void game_draw_live(void)
+{
+    draw_game(true);
+}
+
+static void draw_game(bool live)
+{
+    FT_TIMED(FT_ALL, draw_frame(live));
     frames_line(NULL, 0);
     // A song's first frame makes the venue's and the band's buffers and everybody's first pose: a quarter of a second on the emulated Vita, more
     // on one with a card to read, and the count-in ran meanwhile - the picture came with the first notes nearly there. It begins once the
@@ -20809,7 +20842,7 @@ Tex * game_last_stage(void)
     return last_stage;
 }
 
-static void draw_frame(void)
+static void draw_frame(bool live)
 {
     freeze_watch_frame();
 #ifndef GHV_NO_ADAPT
@@ -21169,6 +21202,9 @@ static void draw_frame(void)
         gfx_sprite_uv(&js, 0, 0, 480, 272, 0, 1, 1, 0, WHITE);
     }
 #endif
+    if (clip.at >= 0)
+        clip_draw(live && !G.autoplay && !G.replaying && !practice.on && !G.paused && !G.view_mode &&
+                  !G.done && !G.failed && lead_hold <= 0 && !audio_song_finished(), G.t, G.last_note_end);
     gfx_end();
     if (stage_timed)
         gfx_clock(-1);

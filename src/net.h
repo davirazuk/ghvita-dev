@@ -25,3 +25,6 @@ bool http_location(const char * url, char * out, size_t size, volatile bool * ca
 int64_t http_head_size(const char * url, volatile bool * cancel);
 // "a b&c" -> "a%20b%26c"
 void url_escape(char * out, size_t size, const char * in);
+
+// Read both counters from one transfer callback, even across retries and file changes.
+void http_progress_read(const volatile int64_t *bytes, const volatile int64_t *size, int64_t *done, int64_t *total);

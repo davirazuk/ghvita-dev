@@ -321,6 +321,9 @@ bool phone_open(void)
     setsockopt(s, SOL_SOCKET, SO_REUSEADDR, (const char *)&one, sizeof(one));
     struct sockaddr_in a;
     memset(&a, 0, sizeof(a));
+#ifdef __PROSPERO__
+    a.sin_len = sizeof(a);
+#endif
     a.sin_family = AF_INET, a.sin_addr.s_addr = htonl(INADDR_ANY);
     bool ok = false;
     for (; port < PORT + 8 && !ok; port++)

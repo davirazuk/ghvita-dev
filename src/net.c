@@ -1,4 +1,5 @@
 #include <stdio.h>
+#include <pthread.h>
 #include <stdlib.h>
 #include <string.h>
 #include <curl/curl.h>
@@ -62,15 +63,31 @@ static int on_socket(void * user, curl_socket_t fd, curlsocktype purpose)
     return CURL_SOCKOPT_OK;
 }
 
+static pthread_mutex_t progress_lock = PTHREAD_MUTEX_INITIALIZER;
+
+void http_progress_read(const volatile int64_t *bytes, const volatile int64_t *size, int64_t *done, int64_t *total)
+{
+    pthread_mutex_lock(&progress_lock);
+    *done = *bytes;
+    *total = *size;
+    pthread_mutex_unlock(&progress_lock);
+}
+
+static void progress_write(const HttpReq *r, int64_t done, int64_t total)
+{
+    if (!r->done && !r->total) return;
+    pthread_mutex_lock(&progress_lock);
+    if (r->done) *r->done = done;
+    if (r->total) *r->total = total;
+    pthread_mutex_unlock(&progress_lock);
+}
+
 static int on_progress(void * user, curl_off_t total, curl_off_t done, curl_off_t ut, curl_off_t ud)
 {
     (void)ut;
     (void)ud;
     const HttpReq * r = ((Sink *)user)->r;
-    if (r->done)
-        *r->done = done;
-    if (r->total)
-        *r->total = total;
+    progress_write(r, done, total);
     return r->cancel && *r->cancel;         // non-zero stops the transfer
 }
 
@@ -84,20 +101,31 @@ static void web_only(CURL * c)
 #endif
 }
 
+// The first search, cover fetch and a restored job can arrive together.
+static pthread_once_t curl_once = PTHREAD_ONCE_INIT;
+static CURLcode curl_status;
+
+static void init_curl(void)
+{
+    curl_status = curl_global_init(CURL_GLOBAL_DEFAULT);
+}
+
+static CURL *open_http(void)
+{
+    if (pthread_once(&curl_once, init_curl) || curl_status != CURLE_OK)
+        return NULL;
+    return curl_easy_init();
+}
+
 static int fetch_once(const HttpReq * r, char ** body, size_t * len, char * err, size_t err_size, bool * again)
 {
-    static bool global;
-    if (!global) {
-        curl_global_init(CURL_GLOBAL_DEFAULT);
-        global = true;
-    }
     if (body)
         *body = NULL;
     if (len)
         *len = 0;
     if (!plat_net_up(err, err_size))
         return 0;
-    CURL * c = curl_easy_init();
+    CURL * c = open_http();
     if (!c) {
         snprintf(err, err_size, "no network library");
         return 0;
@@ -187,8 +215,7 @@ int http_fetch(const HttpReq * r, char ** body, size_t * len, char * err, size_t
         if (!again || attempt == 3 || (r->cancel && *r->cancel))
             return status;
         plat_log("http: trying again (%d)", attempt);
-        if (r->done)
-            *r->done = 0;
+        progress_write(r, 0, 0);
         plat_sleep_us(attempt * 1000000);
     }
 }
@@ -198,7 +225,7 @@ bool http_location(const char * url, char * out, size_t size, volatile bool * ca
     char err[160], ca[300];
     if (!plat_net_up(err, sizeof(err)) || (cancel && *cancel))
         return false;
-    CURL * c = curl_easy_init();
+    CURL * c = open_http();
     if (!c)
         return false;
     snprintf(ca, sizeof(ca), "%scacert.pem", plat_asset_dir());
@@ -228,7 +255,7 @@ int64_t http_head_size(const char * url, volatile bool * cancel)
     char err[160], ca[300];
     if (!plat_net_up(err, sizeof(err)) || (cancel && *cancel))
         return -1;
-    CURL * c = curl_easy_init();
+    CURL * c = open_http();
     if (!c)
         return -1;
     snprintf(ca, sizeof(ca), "%scacert.pem", plat_asset_dir());

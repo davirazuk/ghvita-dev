@@ -263,3 +263,10 @@ void url_escape(char * out, size_t size, const char * in)
     }
     out[k] = 0;
 }
+
+// Browser downloads and drawing run on the same thread.
+void http_progress_read(const volatile int64_t *bytes, const volatile int64_t *size, int64_t *done, int64_t *total)
+{
+    *done = *bytes;
+    *total = *size;
+}

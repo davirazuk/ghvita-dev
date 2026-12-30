@@ -22,6 +22,14 @@ assets/*
 # the songs the game comes with: original, made by tools/mkstarter.py
 !assets/starter/
 !assets/venue_shade/
+# the Foxy jumpscare clip: the user's own Random Foxy Jumpscare mod art (fine to ship per its terms)
+!assets/song-clip.txt
+!assets/song-clip-0.png
+!assets/song-clip-1.png
+!assets/sfx/
+assets/sfx/*
+!assets/sfx/song-clip-0.ogg
+!assets/sfx/song-clip-1.ogg
 vita/sce_sys/**/*.png
 
 # screenshots

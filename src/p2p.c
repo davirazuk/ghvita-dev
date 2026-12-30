@@ -2,6 +2,7 @@
 // a sequence number, and what's been received of the other way (the next one expected, and a bit for each of the 32
 // after it). A message that matters is kept until the other side has it and sent again after a while without word;
 // they're handed on in order.
+#include <errno.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -45,6 +46,8 @@ typedef int sock_t;
 #define DEVICE "PS Vita"
 #elif defined(__ANDROID__)
 #define DEVICE "Android"
+#elif defined(GHV_PS5)
+#define DEVICE "PS5"
 #elif defined(_WIN32)
 #define DEVICE "Windows"
 #else
@@ -137,8 +140,16 @@ static Link * C = &P.L[0];      // the link being talked to or heard from
 
 // A browser can't send UDP: it reaches others through the relay only (rooms; no network search, no codes). Tests:
 // GHV_P2P_RELAYONLY acts as a browser does
+#ifdef GHV_PS5
+static bool relay_fallback;
+#endif
+
 static bool relay_only(void)
 {
+#ifdef GHV_PS5
+    if (relay_fallback)
+        return true;
+#endif
 #if defined(__EMSCRIPTEN__)
     return true;
 #elif defined(__vita__)
@@ -174,7 +185,7 @@ static uint32_t get32(const uint8_t * p)
     return p[0] | p[1] << 8 | p[2] << 16 | (uint32_t)p[3] << 24;
 }
 
-static void nonblocking(sock_t s)
+static bool nonblocking(sock_t s)
 {
 #if defined(_WIN32)
     u_long on = 1;
@@ -183,8 +194,10 @@ static void nonblocking(sock_t s)
     int on = 1;
     setsockopt(s, SOL_SOCKET, SO_NONBLOCK, &on, sizeof(on));
 #else
-    fcntl(s, F_SETFL, fcntl(s, F_GETFL, 0) | O_NONBLOCK);
+    if (fcntl(s, F_SETFL, fcntl(s, F_GETFL, 0) | O_NONBLOCK) < 0)
+        return false;
 #endif
+    return true;
 }
 
 #ifndef __vita__
@@ -291,6 +304,9 @@ static void send_to(uint32_t ip, uint16_t port, const uint8_t * pkt, int len)
 #endif
     struct sockaddr_in a;
     memset(&a, 0, sizeof(a));
+#ifdef __PROSPERO__
+    a.sin_len = sizeof(a);
+#endif
     a.sin_family = AF_INET;
     a.sin_addr.s_addr = ip;
     a.sin_port = htons(port);
@@ -364,10 +380,58 @@ void p2p_set_songs(int n)
 
 // this device's networks: each one's address and broadcast address (network order), the Wi-Fi's first. The Vita has
 // one (its Wi-Fi); a phone or PC may have several (Wi-Fi, a hotspot it's giving, cable, a VPN)
+#if defined(__PROSPERO__) || defined(GHV_PS5_NET_TEST)
+extern int sceNetCtlGetInfo(int field, void * info);
+extern void ps5_net_begin(void);
+
+static uint32_t netctl_ip(int field)
+{
+    union { uint64_t align; char text[512]; } info = {0};
+    struct in_addr addr;
+    if (sceNetCtlGetInfo(field, &info) < 0)
+        return 0;
+    info.text[sizeof(info.text) - 1] = 0;
+    return inet_pton(AF_INET, info.text, &addr) == 1 ? addr.s_addr : 0;
+}
+
+static uint32_t console_ip(uint32_t * mask)
+{
+    static int64_t next;
+    static uint32_t ip, netmask;
+    int64_t now = plat_now_us();
+    if (now >= next) {
+        next = now + 2000000;
+        ps5_net_begin();
+        uint32_t candidate = netctl_ip(14);
+        unsigned first = ntohl(candidate) >> 24;
+        if (!first || first == 127 || first >= 224)
+            candidate = 0;
+        if (candidate != ip || next == 2000000)
+            plat_log("netctl: IPv4 %s", candidate ? "available" : "unavailable");
+        ip = candidate;
+        netmask = ip ? netctl_ip(15) : 0;
+        uint32_t hosts = ~ntohl(netmask);
+        if ((hosts & (hosts + 1)) || hosts < 3)
+            netmask = 0;
+    }
+    if (mask)
+        *mask = netmask;
+    return ip;
+}
+#endif
+
 static int my_networks(uint32_t * ip, uint32_t * bcast, int max, bool * hot)
 {
     int n = 0;
-#if defined(__vita__)
+#if defined(__PROSPERO__) || defined(GHV_PS5_NET_TEST)
+    uint32_t mask, addr = console_ip(&mask);
+    if (max > 0 && addr && mask) {
+        ip[0] = addr;
+        bcast[0] = addr | ~mask;
+        hot[0] = false;
+        n = 1;
+    }
+#elif defined(__vita__)
     SceNetCtlInfo a, m;
     if (max > 0 && sceNetCtlInetGetInfo(SCE_NETCTL_INFO_GET_IP_ADDRESS, &a) >= 0 &&
         sceNetCtlInetGetInfo(SCE_NETCTL_INFO_GET_NETMASK, &m) >= 0) {
@@ -562,25 +626,14 @@ bool p2p_open(const char * name)
         wsa = WSAStartup(MAKEWORD(2, 2), &w) == 0;
     }
 #endif
-    if (relay_only()) {
-        // no socket of its own: everything through the relay
-        P.s = BAD_SOCK;
-        P.port = 0;
-        C = &P.L[0];
-        if (!link_alloc(C))
-            return false;
-        P.open = true;
-        C->state = P2P_IDLE;
-        P.me_id = (uint32_t)(plat_now_us() * 977) ^ (uint32_t)rand() << 8;
-        P.hello_t = -10;
-        memset(P.peers, 0, sizeof(P.peers));
-        memset(P.peer_id, 0, sizeof(P.peer_id));
-        plat_log("p2p: open (through the relay only)");
-        return true;
-    }
+#ifdef GHV_PS5
+    relay_fallback = false;
+#endif
+    if (relay_only())
+        goto rooms;
     P.s = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
     if (P.s == BAD_SOCK)
-        return false;
+        goto unavailable;
     int on = 1;
     setsockopt(P.s, SOL_SOCKET, SO_BROADCAST, (const char *)&on, sizeof(on));
 #ifndef __vita__
@@ -594,6 +647,9 @@ bool p2p_open(const char * name)
     for (int k = 0; k < 4 && !bound; k++) {
         struct sockaddr_in a;
         memset(&a, 0, sizeof(a));
+#ifdef __PROSPERO__
+        a.sin_len = sizeof(a);
+#endif
         a.sin_family = AF_INET;
         a.sin_addr.s_addr = INADDR_ANY;
         a.sin_port = htons((uint16_t)(P2P_PORT + k));
@@ -602,11 +658,8 @@ bool p2p_open(const char * name)
             P.port = (uint16_t)(P2P_PORT + k);
         }
     }
-    if (!bound) {
-        close_sock(P.s);
-        return false;
-    }
-    nonblocking(P.s);
+    if (!bound || !nonblocking(P.s))
+        goto unavailable;
     C = &P.L[0];
     if (!link_alloc(C)) {
         close_sock(P.s);
@@ -621,6 +674,36 @@ bool p2p_open(const char * name)
     memset(P.peer_id, 0, sizeof(P.peer_id));
     plat_log("p2p: open on port %d", P.port);
     return true;
+
+unavailable:
+    plat_log("p2p: UDP unavailable (%d)", errno);
+    if (P.s != BAD_SOCK)
+        close_sock(P.s);
+    P.s = BAD_SOCK;
+#ifdef GHV_PS5
+    relay_fallback = true;
+#else
+    return false;
+#endif
+rooms:
+    P.s = BAD_SOCK;
+    P.port = 0;
+    C = &P.L[0];
+    if (!link_alloc(C))
+        return false;
+    P.open = true;
+    C->state = P2P_IDLE;
+    P.me_id = (uint32_t)(plat_now_us() * 977) ^ (uint32_t)rand() << 8;
+    P.hello_t = -10;
+    memset(P.peers, 0, sizeof(P.peers));
+    memset(P.peer_id, 0, sizeof(P.peer_id));
+    plat_log("p2p: open (through the relay only)");
+    return true;
+}
+
+bool p2p_rooms_only(void)
+{
+    return P.open && relay_only();
 }
 
 bool p2p_is_open(void)
@@ -1030,7 +1113,8 @@ void p2p_code_begin(void)
     if (!looked || stun_found == 0) {   // (none found last time: no internet then, maybe there is now)
         looked = true;
         stun_found = -1;
-        plat_thread("stun", stun_lookup, NULL, PLAT_BACKGROUND);
+        if (!plat_thread("stun", stun_lookup, NULL, PLAT_BACKGROUND))
+            stun_found = 0;
     }
     for (int i = 0; i < 12; i++)
         P.stun_tx[i] = (uint8_t)(rand() ^ (int)(plat_now_us() >> (i % 4 * 3)));
@@ -1598,12 +1682,18 @@ void p2p_poll(void)
     stun_ask(t);
 }
 
-const char * p2p_my_address(char * buf, int size)
+static const char * read_address(char * buf, int size)
 {
     // the address the way out goes from: a UDP socket "connected" to a public address sends nothing, and says which
     // of this machine's addresses it would use
     snprintf(buf, (size_t)size, "?");
-#ifdef __vita__
+#if defined(__PROSPERO__) || defined(GHV_PS5_NET_TEST)
+    uint32_t local = ntohl(console_ip(NULL));
+    if (local) {
+        snprintf(buf, (size_t)size, "%u.%u.%u.%u", local >> 24, local >> 16 & 255, local >> 8 & 255, local & 255);
+        return buf;
+    }
+#elif defined(__vita__)
     SceNetCtlInfo info;
     if (sceNetCtlInetGetInfo(SCE_NETCTL_INFO_GET_IP_ADDRESS, &info) >= 0 && info.ip_address[0]) {
         snprintf(buf, (size_t)size, "%s", info.ip_address);
@@ -1615,6 +1705,9 @@ const char * p2p_my_address(char * buf, int size)
         return buf;
     struct sockaddr_in a;
     memset(&a, 0, sizeof(a));
+#ifdef __PROSPERO__
+    a.sin_len = sizeof(a);
+#endif
     a.sin_family = AF_INET;
     a.sin_addr.s_addr = inet_addr("8.8.8.8");
     a.sin_port = htons(53);
@@ -1636,6 +1729,23 @@ const char * p2p_my_address(char * buf, int size)
         }
     }
     return buf;
+}
+
+const char * p2p_my_address(char * buf, int size)
+{
+#ifdef GHV_PS5
+    static char cached[16];
+    static int64_t next;
+    int64_t now = plat_now_us();
+    if (!cached[0] || now >= next) {
+        next = now + 2000000;
+        read_address(cached, sizeof(cached));
+    }
+    snprintf(buf, (size_t)size, "%s", cached);
+    return buf;
+#else
+    return read_address(buf, size);
+#endif
 }
 
 bool p2p_parse_address(const char * text, uint32_t * ip, uint16_t * port)
