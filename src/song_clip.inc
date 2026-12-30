@@ -10,7 +10,7 @@ typedef struct {
 #define CLIP_SCREAM_VOL 1.3f
 #define CLIP_STATIC_VOL 2.0f
 #define CLIP_GAP 0.10
-#define CLIP_STATIC_DUR (100.0 / 60)
+#define CLIP_STATIC_DUR 2.5                // the stare's own length: the static holds as long as it does
 
 static struct {
     SongClipPart part[2];
@@ -42,14 +42,14 @@ static void clip_clear(void)
     }
 }
 
-static double clip_roll(uint32_t seed, double from, double end)
+static double clip_roll(uint32_t seed, double from, double end, unsigned chance)
 {
     seed |= 1;
     for (double t = floor(from) + 1; t < end && t < 86400; t++) {
         seed ^= seed << 13;
         seed ^= seed >> 17;
         seed ^= seed << 5;
-        if (seed % 10000 == 0) return t;
+        if (seed % chance == 0) return t;
     }
     return -1;
 }
@@ -57,21 +57,27 @@ static double clip_roll(uint32_t seed, double from, double end)
 static void clip_prepare(double from, double end)
 {
     clip_clear();
-    double at = clip_roll((uint32_t)gfx_real_us(), from, end);
-    if (at < 0) return;
     char path[512];
     snprintf(path, sizeof(path), "%ssong-clip.txt", plat_asset_dir());
     FILE *f = fopen(path, "r");
     if (!f) return;
+    unsigned chance = 10000;            // (a hit about once in this many seconds of play; the first line's fifth number)
     bool valid = true;
-    for (int i = 0; i < 2; i++) {
+    char line[128];
+    for (int i = 0; i < 2 && valid; i++) {
         SongClipPart *p = &clip.part[i];
-        if (fscanf(f, "%3d%3d%4d%f", &p->cols, &p->rows, &p->frames, &p->fps) != 4 ||
-            p->cols < 1 || p->rows < 1 || p->frames < 1 || p->frames > p->cols*p->rows ||
+        if (!fgets(line, sizeof(line), f)) { valid = false; break; }
+        int got = sscanf(line, "%d %d %d %f %u", &p->cols, &p->rows, &p->frames, &p->fps, &chance);
+        // (the chance came later: the old file's four numbers a line still work, at the old rarity)
+        if (got != 4 && !(i == 0 && got == 5)) valid = false;
+        if (p->cols < 1 || p->rows < 1 || p->frames < 1 || p->frames > p->cols*p->rows ||
             !(p->fps >= 1 && p->fps <= 120) || p->frames > p->fps * 3) valid = false;
     }
     fclose(f);
+    if (chance < 1 || chance > 1000000) valid = false;
     if (!valid) return;
+    double at = clip_roll((uint32_t)gfx_real_us(), from, end, chance);
+    if (at < 0) return;
     for (int i = 0; i < 2; i++) {
         SongClipPart *p = &clip.part[i];
         snprintf(path, sizeof(path), "%ssong-clip-%d.png", plat_asset_dir(), i);
@@ -128,6 +134,25 @@ static void clip_draw(bool live, double song, double end)
     float x = k % p->cols, y = k / p->cols;
     Sprite s = {p->sheet, x/p->cols, y/p->rows, (x+1)/p->cols, (y+1)/p->rows,
                 p->sheet->w/p->cols, p->sheet->h/p->rows};
-    gfx_2d();
-    gfx_sprite(&s, 0, 0, SCREEN_W, SCREEN_H, fade_alpha(WHITE, alpha));
+    // the whole screen, the pads' strip under the picture too (a phone held upright): nothing of the
+    // game shows through. The frame's own shape kept (a 4:3 sheet, like the jumpscare it's from): it
+    // covers, the sides or the top going over the edge, so it's never stretched thin or fat
+    float below = plat_below();
+    float sw = SCREEN_W, sh = SCREEN_H + below;
+    float fw = (float)p->sheet->w / p->cols, fh = (float)p->sheet->h / p->rows;
+    float dw = sw, dh = sw * fh / fw, ox = 0.0f, oy = (sh - dh) * 0.5f;
+    if (dh < sh) {
+        dh = sh;
+        dw = sh * fw / fh;
+        ox = (sw - dw) * 0.5f;
+        oy = 0.0f;
+    }
+    if (below > 0) {
+        gfx_2d_tall(below);
+        gfx_sprite(&s, ox, oy, dw, dh, fade_alpha(WHITE, alpha));
+        gfx_below_end();
+    } else {
+        gfx_2d();
+        gfx_sprite(&s, ox, oy, dw, dh, fade_alpha(WHITE, alpha));
+    }
 }

@@ -173,10 +173,15 @@ static int release_check(void)
 #ifdef PC_TAG
 #ifdef GHV_PS5
 #ifdef __PROSPERO__
-    if (!getenv("GHV_PS5_SEALED"))
-        return pc_update(false);
-    state = UP_NONE;
-    return 0;
+    if (getenv("GHV_PS5_SEALED")) {
+        state = UP_NONE;
+        return 0;
+    }
+    // the PC's own build when one's put here (a companion running on the computer); GitHub's ps5
+    // release is the proper way and comes next, whenever the PC has nothing newer
+    pc_update(false);
+    if (state != UP_NONE)
+        return 0;
 #else
     // The in-place installer is only used by the desktop test harness.
     if (getenv("GHV_PS5_SEALED") || !getenv("GHV_PS5_INPLACE")) {
@@ -581,9 +586,6 @@ static void wipe(const char * dir)
 static int get_thread(void * arg)
 {
     (void)arg;
-#ifdef __PROSPERO__
-    return pc_update(true);
-#endif
     char zip[300], dir[300], old[300], err[160] = "";
     path_of(dir, sizeof(dir), "");
     update_mkdirs(dir);
@@ -724,7 +726,7 @@ void update_get(void)
     got = total = 0;
     error[0] = 0;
 #ifdef __PROSPERO__
-    state = UP_UNPACKING;  // request in flight, no cancellation after sending
+    state = UP_DOWNLOADING;         // (it downloads and puts itself in: no PC needed any more)
 #else
     state = UP_DOWNLOADING;
 #endif
@@ -971,6 +973,8 @@ void update_boot(void)
 #ifdef GHV_PS5
         path_of(nd, sizeof(nd), "old");
         wipe(nd);                       // (what the last one replaced: it started, so it's not wanted back)
+        path_of(nd, sizeof(nd), "new");
+        wipe(nd);                       // (its manifest is all that's left of the moved-in update)
 #endif
         path_of(res, sizeof(res), "result.txt");
         FILE * rf = fopen(res, "r");
