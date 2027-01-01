@@ -3866,10 +3866,12 @@ static void look_to(Band3D * m, const Band3DDraw * d, float (*M)[12])
             const float * Q = M[b], share = part ? 0.66f : 0.34f, * at = part ? m->head_at : m->bcen[5];
             float ax[6] = {at[0], at[1], at[2], Q[4], Q[5], Q[6]};
             turn_bones(M, b, ax, part ? m->head_bones : up_, part ? m->nhead : n, m->gz[0] * share);
-            const float a = atan2f(-M[m->head][2], -M[m->head][10]), rt[3] = {-cosf(a), 0, sinf(a)};       // (f x up)
+            // (up and down about the head's own line from ear to ear. It was the level line across the way they face, and a face that looks straight at the floor in a headbang faces no way
+            // round: the line was turned about from one frame to the next, and the head jerked eight centimetres)
+            const float * O = M[m->head];
             Q = M[b];
             for (int c = 0; c < 3; c++)
-                ax[3 + c] = Q[c] * rt[0] + Q[4 + c] * rt[1] + Q[8 + c] * rt[2];
+                ax[3 + c] = Q[c] * O[0] + Q[4 + c] * O[4] + Q[8 + c] * O[8];
             turn_bones(M, b, ax, part ? m->head_bones : up_, part ? m->nhead : n, m->gz[1] * share);
         }
         // (and all told no further round than a neck goes: a capture that already looks over a shoulder, and the look still on its way somewhere else as the body turned, came to 107 degrees)
@@ -5172,6 +5174,7 @@ struct Hug {
     float t0, step, lo[HUG_K], hi[HUG_K], back[HUG_K];          // the instrument's outline and its back, slice by slice from its tail end
     float in;
     double t;
+    float did;                  // how far it was moved last
 };
 
 static void hug_init(Band3D * m, struct Hug * h)
@@ -5226,6 +5229,27 @@ static void hug_init(Band3D * m, struct Hug * h)
             h->n++;
         }
     h->ok = h->n >= 12 ? 1 : -1;
+}
+
+// both arms after the instrument, moved by v: where that has them (N: each one's upper arm, forearm and palm). False: an arm that can't reach, or an elbow folded further than `fold` degrees
+static bool hug_arms(const Band3D * m, float (*M)[12], const float v[3], float fold, float N[2][3][12], ArmIK ik[2])
+{
+    for (int s = 0; s < 2; s++) {
+        const int B = s ? RARM_BICEP : ARM_BICEP;
+        const float (*j)[3] = s ? (const float (*)[3])m->rarm_j : (const float (*)[3])m->arm_j;
+        float elbow[3];
+        for (int k = 0; k < 3; k++)
+            memcpy(N[s][k], M[B + k], sizeof(N[s][k]));
+        N[s][2][3] += v[0], N[s][2][7] += v[1], N[s][2][11] += v[2];
+        xf(M[B + 1], j[1], elbow);
+        if (!arm_ik(j, M[B], M[B + 1], N[s][2], M[B], &ik[s], elbow))
+            return false;
+        for (int k = 0; k < 3; k++)
+            arm_ik_move(N[s][k], &ik[s], k);
+        if (rot_between(N[s][0], N[s][1]) > fold)
+            return false;
+    }
+    return true;
 }
 
 static void hold_close(Band3D * m, const Band3DDraw * d, float (*M)[12])
@@ -5299,47 +5323,46 @@ static void hold_close(Band3D * m, const Band3DDraw * d, float (*M)[12])
     if (say)
         fprintf(stderr, "hug %s t%.3f gap %.3f want %.3f in %.3f\n", m->name, d->stamp, gap > 1e8f ? -9.0f : gap, want, h->in);
 #endif
-    if (fabsf(h->in) < 0.002f)
+    if (fabsf(h->in) < 0.002f && fabsf(h->did) < 0.002f) {
+        h->did = 0;
         return;
+    }
     const float * G = M[GUITAR_BODY];
     float n[3] = {-G[2], -G[6], -G[10]};
     if (unit3(n) < 0.05f)
         return;
-    // as far as both arms can follow
-    for (int go = 0; go < 3; go++) {
-        const float by = -h->in * (1 - go * 0.35f), v[3] = {n[0] * by, n[1] * by, n[2] * by};
-        ArmIK ik[2];
-        float N[2][3][12];
-        bool ok = true;
-        for (int s = 0; s < 2 && ok; s++) {
-            const int B = s ? RARM_BICEP : ARM_BICEP;
-            const float (*j)[3] = s ? (const float (*)[3])m->rarm_j : (const float (*)[3])m->arm_j;
-            float elbow[3];
-            for (int k = 0; k < 3; k++)
-                memcpy(N[s][k], M[B + k], sizeof(N[s][k]));
-            N[s][2][3] += v[0], N[s][2][7] += v[1], N[s][2][11] += v[2];
-            xf(M[B + 1], j[1], elbow);
-            ok = arm_ik(j, M[B], M[B + 1], N[s][2], M[B], &ik[s], elbow);
-            if (ok) {
-                for (int k = 0; k < 3; k++)
-                    arm_ik_move(N[s][k], &ik[s], k);
-                ok = rot_between(N[s][0], N[s][1]) <= 150;
-            }
-        }
-        if (!ok)
-            continue;
-        for (int b = GUITAR_BODY; b < GUITAR_BODY + 10; b++)
-            M[b][3] += v[0], M[b][7] += v[1], M[b][11] += v[2];
-        for (int s = 0; s < 2; s++) {
-            for (int k = 0; k < 3; k++)
-                memcpy(M[(s ? RARM_BICEP : ARM_BICEP) + k], N[s][k], sizeof(N[s][k]));
-            for (int i = 0; i < (s ? m->nrfing : m->nfing); i++) {
-                float * o = M[s ? m->rfing[i] : m->fing[i]];
-                o[3] += v[0], o[7] += v[1], o[11] += v[2];
-                arm_ik_move(o, &ik[s], 2);
-            }
-        }
+    // as far as both arms can follow, and there from where it was. (An arm a hair too folded for it gave it all up, and had it all back the moment it wasn't: the instrument and both arms went nine
+    // centimetres from one frame to the next)
+    ArmIK ik[2];
+    float N[2][3][12], can = 0, v[3];
+    for (int go = 0; go < 3 && can == 0; go++) {
+        const float by = h->in * (1 - go * 0.35f);
+        for (int c = 0; c < 3; c++)
+            v[c] = -n[c] * by;
+        if (hug_arms(m, M, v, 150, N, ik))
+            can = by;
+    }
+    const bool fresh = dt < 0 || dt > 0.4;
+    const float most = fresh ? 9 : (float)(dt * 60) * (can < 0 && can < h->did ? 0.035f : fabsf(can) < fabsf(h->did) ? 0.016f : 0.009f), go = can - h->did;
+    h->did += go > most ? most : go < -most ? -most : go;
+    if (fabsf(h->did) < 0.002f)
         return;
+    for (int c = 0; c < 3; c++)
+        v[c] = -n[c] * h->did;
+    if (!hug_arms(m, M, v, 176, N, ik)) {
+        h->did = 0;
+        return;
+    }
+    for (int b = GUITAR_BODY; b < GUITAR_BODY + 10; b++)
+        M[b][3] += v[0], M[b][7] += v[1], M[b][11] += v[2];
+    for (int s = 0; s < 2; s++) {
+        for (int k = 0; k < 3; k++)
+            memcpy(M[(s ? RARM_BICEP : ARM_BICEP) + k], N[s][k], sizeof(N[s][k]));
+        for (int i = 0; i < (s ? m->nrfing : m->nfing); i++) {
+            float * o = M[s ? m->rfing[i] : m->fing[i]];
+            o[3] += v[0], o[7] += v[1], o[11] += v[2];
+            arm_ik_move(o, &ik[s], 2);
+        }
     }
 }
 
@@ -6031,8 +6054,11 @@ static void feet_plant(Band3D * m, float (*M)[12], double stamp, bool stand)
             if (by != h->by && p[1] - m->stands > low + 0.012f) {
                 float q[3];
                 xf(M[m->sole_b[k][by]], m->sole[k][by], q);
+                // (where that one is with the foot still held by the one before. By how far off it had been a frame ago, the foot went as far as the pose had gone since: three to five centimetres in a
+                // sixtieth of a second as the heel came up, a twitch before every step)
+                const float keep[3] = {h->at[0] - p[0] - m->fl_off[0], h->off[1], h->at[2] - p[2] - m->fl_off[2]};
                 for (int c = 0; c < 3; c++)
-                    h->at[c] = q[c] + m->fl_off[c] + h->off[c], h->was[c] = q[c] + m->fl_off[c];
+                    h->at[c] = q[c] + m->fl_off[c] + keep[c], h->was[c] = q[c] + m->fl_off[c];
                 h->by = by;
             }
         } else
@@ -11128,6 +11154,25 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
         }
     }
 #ifndef __vita__
+    {
+        // tests (GHV_JOINTLOG=1): where each joint is in every pose made, as it's drawn (the body's own axes: the walk over the stage isn't in it), to be looked through for what jumps
+        static int joints = -1;
+        if (joints < 0)
+            joints = getenv("GHV_JOINTLOG") != NULL;
+        if (joints && m->nbones >= 128) {
+            static const uint8_t b[14] = {1, 3, 6, 8, 9, 10, 12, 13, 14, 15, 16, 17, 19, 20};
+            char o[400];
+            int n = snprintf(o, sizeof(o), "joint %s %.4f", m->name, d->stamp);
+            if (!m->bcen_ok)
+                bcen_init(m);
+            for (int k = 0; k < 14; k++) {
+                float q[3];
+                xf(M[b[k]], m->bcen[b[k]], q);
+                n += snprintf(o + n, sizeof(o) - (size_t)n, " %.4f,%.4f,%.4f", q[0], q[1], q[2]);
+            }
+            fprintf(stderr, "%s\n", o);
+        }
+    }
     if (getenv("GHV_FEETLOG")) {
         float lo = 1e9f;
         const float * po = m->pose[buf];

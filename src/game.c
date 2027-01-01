@@ -96,6 +96,7 @@ static struct {
 #define CHORD_SPREAD 0.08               // a chord's keys pressed this close together count as one hit
 #define RATE_PERFECT 0.025              // a hit this close to its note is Perfect, then Great, then Good
 #define RATE_GREAT 0.050
+static int own_n;                       // how many of this run's presses have been noted for that (hit_timed)
 #include "run_icons.h"
 
 static float z_far = 11.0f;
@@ -9049,6 +9050,11 @@ static void draw_stage(void)
     shot_watch(beat);
 #ifndef __vita__
     see_log();
+    static int joints = -1;             // tests (GHV_JOINTLOG): who's out of the picture, and when it cuts, beside where their joints are
+    if (joints < 0)
+        joints = getenv("GHV_JOINTLOG") != NULL;
+    if (joints)
+        fprintf(stderr, "seen %.4f cut %.4f hidden %d %d %d %d\n", G.t, pic.t, member_hidden[0], member_hidden[1], member_hidden[2], member_hidden[3]);
 #endif
 #ifndef __vita__
     static bool shotdef_done;
@@ -12479,7 +12485,7 @@ static void reset_judging(void)
     G.streak = G.best_streak = G.hits = G.misses = G.overhits = G.sp_hit = G.sp_lost = G.sp_notes_hit = 0;
     G.score_nosp = 0;
     G.off_sum = G.off_sq = 0;
-    G.off_n = 0;
+    G.off_n = own_n = 0;
     G.early = G.on_time = G.late = 0;
     G.hit_log_n = 0;
     for (int i = 0; i < 6; i++)
@@ -14696,16 +14702,23 @@ static float gf_y(double n)
 
 // where on the highway something due at time `when` is drawn now. With 24 fps notes the highway moves on Guitar
 // Flash's clock, in 24ths of a second, whatever the frame rate
+// Where this player presses, off the notes' own moments (cfg.own_ms, learned below). The song's clock goes by it, and what's drawn is drawn as much the other way: nothing that's seen or heard moves,
+// only what a press is measured from. A singer has no presses
+static int own_ms(void)
+{
+    return cfg.no_own || G.vocal ? 0 : cfg.own_ms;
+}
+
 // the audio offset as the song's clock uses it: the player's, and the device's own latency when that's applied
 int game_audio_offset_ms(void)
 {
     int hw = cfg.hw_latency ? plat_audio_latency_ms(NULL) : 0;
-    return cfg.offset_ms + (hw > 0 ? hw : 0);
+    return cfg.offset_ms + (hw > 0 ? hw : 0) + own_ms();
 }
 
 int game_picture_lead_ms(void)
 {
-    return cfg.video_ms ? cfg.video_ms : plat_picture_lag_ms();         // (one that's calibrated has the whole of it in it)
+    return (cfg.video_ms ? cfg.video_ms : plat_picture_lag_ms()) + own_ms();        // (one that's calibrated has the whole of it in it)
 }
 
 static double draw_now(void)
@@ -15325,6 +15338,41 @@ static uint32_t frets_down(void)
     return f;
 }
 
+// a hit, and how far from its note it came (seconds, early below 0)
+static int16_t own_at[6000];
+static void hit_timed(double off)
+{
+    G.hit_log[G.hit_log_n++ % HIT_LOG] = (float)off;
+    G.off_sum += off;
+    G.off_sq += off * off;
+    if (off < -0.03) G.early++; else if (off > 0.03) G.late++; else G.on_time++;
+    G.off_n++;
+    if (own_n < (int)(sizeof(own_at) / sizeof(own_at[0])))
+        own_at[own_n++] = (int16_t)lrint(off * 1000);
+}
+
+static int own_order(const void * a, const void * b)
+{
+    return *(const int16_t *)a - *(const int16_t *)b;
+}
+
+// Nobody presses on the beat itself: most are a little ahead of it, all of them always the same, and to them that's on it. Two songs of a good player's had their middle 16 and 24 ms early on every fret, chord
+// and speed alike, and a third of what they'd felt as right was a GOOD. So the judging goes to where they press, most of the way after a song and the rest over the next
+int game_learn_timing(void)
+{
+    if (cfg.no_own || G.vocal || own_n < 80)
+        return 0;
+    qsort(own_at, (size_t)own_n, sizeof(own_at[0]), own_order);
+    const int mid = own_at[own_n / 2], was = cfg.own_ms;
+    const float trust = 0.75f * (own_n < 400 ? own_n / 400.0f : 1);
+    int to = abs(mid) < 4 ? was : was + (int)lrintf(mid * trust);
+    to = to < -60 ? -60 : to > 60 ? 60 : to;
+    plat_log("timing: the middle of %d presses %+d ms off where they're judged; judged from %+d ms now (%+d before)", own_n, mid, to, was);
+    cfg.own_ms = to;
+    own_n = 0;
+    return to - was;
+}
+
 static bool press_note(int lane)
 {
     const Part * p = G.part;
@@ -15372,11 +15420,7 @@ static bool press_note(int lane)
         if (chord_done(G.got[i], n->frets)) {
             hit_note(i);
             double off = G.t - nt;
-            G.hit_log[G.hit_log_n++ % HIT_LOG] = (float)off;
-            G.off_sum += off;
-            G.off_sq += off * off;
-            if (off < -0.03) G.early++; else if (off > 0.03) G.late++; else G.on_time++;
-            G.off_n++;
+            hit_timed(off);
         }
         return true;
     }
@@ -15501,11 +15545,7 @@ static void strum_hit(int i)
     hit_note(i);
     strum_judged = true;
     double off = G.t - nt;
-    G.hit_log[G.hit_log_n++ % HIT_LOG] = (float)off;
-    G.off_sum += off;
-    G.off_sq += off * off;
-    if (off < -0.03) G.early++; else if (off > 0.03) G.late++; else G.on_time++;
-    G.off_n++;
+    hit_timed(off);
 }
 
 // a replay's or another device's strum: the note it struck, by its frets. Judged over again from the lanes alone it was now and then
@@ -15798,11 +15838,7 @@ static void pull_off(void)
         fret_played(i);
         hit_note(i);
         double off = G.t - nt;
-        G.hit_log[G.hit_log_n++ % HIT_LOG] = (float)off;
-        G.off_sum += off;
-        G.off_sq += off * off;
-        if (off < -0.03) G.early++; else if (off > 0.03) G.late++; else G.on_time++;
-        G.off_n++;
+        hit_timed(off);
         return;
     }
 }
@@ -15839,11 +15875,7 @@ static void lift_stroke(uint32_t let_go)
     G.got[i] = p->notes[i].frets;
     hit_note(i);
     const double off = G.t - nt;
-    G.hit_log[G.hit_log_n++ % HIT_LOG] = (float)off;
-    G.off_sum += off;
-    G.off_sq += off * off;
-    if (off < -0.03) G.early++; else if (off > 0.03) G.late++; else G.on_time++;
-    G.off_n++;
+    hit_timed(off);
 }
 
 // is a roll or a tremolo still being kept going, for this gem? Every fret of it down or just hit, and one just hit
@@ -16028,11 +16060,7 @@ static void gf_judge(uint32_t pressed_lanes)
         if (G.got[i] == n->frets) {
             hit_note(i);
             double off = G.t - nt;
-            G.hit_log[G.hit_log_n++ % HIT_LOG] = (float)off;
-            G.off_sum += off;
-            G.off_sq += off * off;
-            if (off < -0.03) G.early++; else if (off > 0.03) G.late++; else G.on_time++;
-            G.off_n++;
+            hit_timed(off);
         }
     }
     // a press whose two frames ran out with nothing taken
@@ -16647,10 +16675,11 @@ static void metronome(void)
         return;
     const Chart * c = G.chart;
     bool ticked = false;
-    while (G.metro_next < c->beat_count && c->beats[G.metro_next].time / 1e6 <= G.t) {
+    const double heard = G.t + own_ms() / 1000.0;       // (on the music, wherever this player's judged from)
+    while (G.metro_next < c->beat_count && c->beats[G.metro_next].time / 1e6 <= heard) {
         const BeatLine * b = &c->beats[G.metro_next++];
         // a frame late is fine; a hitch that skipped several isn't worth a burst of them
-        if (!ticked && G.t - b->time / 1e6 < 0.1) {
+        if (!ticked && heard - b->time / 1e6 < 0.1) {
             sound_play(res.snd[SND_DRUM_HAT], b->kind == 0 ? 0.7f : 0.38f, false);
             ticked = true;
         }
@@ -16728,7 +16757,7 @@ static Pad human_pad(const Pad * pad)
     }
     h.key_frets = 0;
     h.key_strum = 0;
-    double now = audio_song_time() - game_audio_offset_ms() / 1000.0;     // (this frame's time, as the judge will have it)
+    double now = audio_song_time() - (game_audio_offset_ms() - own_ms()) / 1000.0;     // (the song's time as they hear it, not as they're judged: cfg.own_ms)
     // the note the hand's on: the last one whose frets have gone down (40 ms ahead, or half way from the one before)
     int cur = -1;
     for (int i = 0; i < p->note_count; i++) {

@@ -8540,6 +8540,16 @@ static void finish_song(int how)
     result_slowed = !practicing && game_song_speed() < 0.995f ? (int)(game_song_speed() * 100 + 0.5f) : 0;
     result_faster = !practicing && game_song_speed() > 1.005f ? (int)(game_song_speed() * 100 + 0.5f) : 0;
     bool counts = !autoplay && !practicing && !result_slowed && !game_arcade() && !rogue_on && !(mp_round && mt_pedal_on);   // (a run's pedals: its own)
+    if (counts && !result_faster && !result_duo) {
+        // (where they press, for the next song. Said when it's moved far enough for them to notice)
+        const int by = game_learn_timing();
+        if (abs(by) >= 8) {
+            snprintf(toast, sizeof(toast), "%s", by < 0 ? "You press a little early: you're judged from there now" : "You press a little late: you're judged from there now");
+            toast_t = now_s;
+        }
+        if (by)
+            config_save();
+    }
     if (setlist_at >= 0 && !tour_on) {
         gig.songs++;
         gig.score += result.failed ? 0 : result.score;
@@ -9752,8 +9762,10 @@ static void results_screen(void)
     for (int i = 0; i < result_ach_n && i < 2; i++) {
         // what this song unlocked, under the stars
         char d[96];
-        snprintf(d, sizeof(d), "UNLOCKED: %s%s", achieve_get(result_ach[i])->name,
-                 i == 1 && result_ach_n > 2 ? " and more" : "");
+        if (i == 1 && result_ach_n > 2)
+            snprintf(d, sizeof(d), "UNLOCKED: %s and %d more", achieve_get(result_ach[i])->name, result_ach_n - 2);
+        else
+            snprintf(d, sizeof(d), "UNLOCKED: %s", achieve_get(result_ach[i])->name);
         font_draw_shadow(res.ui, d, SCREEN_W - 90, 76 + i * 22, 20, RGBA(255, 210, 90, 255), ALIGN_RIGHT);
     }
     // under the cover, two lines: out of the way of the stars and the rows
@@ -9790,6 +9802,7 @@ static void results_screen(void)
         help_bar(q, 4);
     } else
         help_bar(help, nh);
+    draw_toast();
     gfx_end();
 }
 
@@ -10003,7 +10016,7 @@ enum { O_SPEED, O_HIGHWAY, O_VENUE, O_BAND, O_SING, O_SINGDIFF, O_OFFSET, O_LAYO
        O_CAMERA, O_HWALPHA, O_VLIGHT, O_FLASH, O_POPUPS, O_TIMING, O_LIVE, O_VANISH, O_MISSSND, O_REAR, O_BEND, O_COUNTDOWN,
        O_RESET, O_FIVEPADS, O_DOUBLEKICK, O_EASYSUS, O_COUNTIN, O_SCREENS, O_PROGRESS, O_CUPS, O_DRIVE, O_AUTOREPRESS, O_FLATNOTES, O_NOTESIZE, O_WOBBLE, O_FIRE, O_CROWDHANDS, O_VIGNETTE, O_LYRICS, O_MENUMUSIC, O_SINGSP, O_SHRINKCHECK, O_GHOST, O_RIVAL, O_WINDOW, O_LIGHTFX, O_SONGSPEED,
        O_FRAMERATE, O_STILLCAM, O_PRESET,
-       O_BACKDROP, O_RATINGS, O_HWLEN, O_SUDDEN, O_HARDROCK, O_TAPS, O_ARCADE, O_UISTYLE, O_HUDSTYLE, O_ENGINE, O_PICK0, O_PICK1, O_PICK2, O_PICK3, O_KEEPSING, O_VOICESTYLE, O_TOUCHFRETS, O_STRUM, O_VOFFSET, O_CALA, O_CALV, O_HITWIN, O_HAPTICS, O_CONTROLLERS, O_SHRINKNEW, O_HWLAT, O_KEYMAP, O_DISC, O_FPS_CAP, O_VSYNC, O_RSCALE, O_LANG, O_SETUP, O_UPDATES, O_FULL, O_SMOOTH, O_MIC, O_RESCAN, O_PICTURE, O_SPAM, O_COUNT };
+       O_BACKDROP, O_RATINGS, O_HWLEN, O_SUDDEN, O_HARDROCK, O_TAPS, O_ARCADE, O_UISTYLE, O_HUDSTYLE, O_ENGINE, O_PICK0, O_PICK1, O_PICK2, O_PICK3, O_KEEPSING, O_VOICESTYLE, O_TOUCHFRETS, O_STRUM, O_VOFFSET, O_CALA, O_CALV, O_HITWIN, O_HAPTICS, O_CONTROLLERS, O_SHRINKNEW, O_HWLAT, O_KEYMAP, O_DISC, O_FPS_CAP, O_VSYNC, O_RSCALE, O_LANG, O_SETUP, O_UPDATES, O_FULL, O_SMOOTH, O_MIC, O_RESCAN, O_PICTURE, O_SPAM, O_OWN, O_COUNT };
 
 // the options by subject, L and R between them
 enum { OPT_TABS = 12, OPT_TAB_MAX = 24 };
@@ -10012,7 +10025,7 @@ static const int opt_tabs[OPT_TABS][OPT_TAB_MAX + 1] = {
     {O_LANG, O_SETUP, O_UPDATES, O_RESET, -1},
     {O_SPEED, O_WINDOW, O_SPAM, O_ENGINE, O_ARCADE, O_EASYSUS, O_AUTOREPRESS, O_COUNTIN, O_COUNTDOWN, O_GHOST, O_RIVAL, -1},
     {O_SONGSPEED, O_NOFAIL, O_TAPS, O_HARDROCK, O_SUDDEN, O_VANISH, -1},          // (GET READY's, in its order)
-    {O_CALA, O_CALV, O_OFFSET, O_VOFFSET, O_HWLAT, -1},
+    {O_CALA, O_CALV, O_OWN, O_OFFSET, O_VOFFSET, O_HWLAT, -1},
     {O_CONTROLLERS, O_KEYMAP, O_STRUM, O_TOUCHFRETS, O_LAYOUT, O_HAPTICS, O_LEFTY, O_TILT, O_REAR, O_DRUMKEYS, O_FIVEPADS, O_DOUBLEKICK, -1},
     {O_HUDSTYLE, O_UISTYLE, O_LYRICS, O_POPUPS, O_RATINGS, O_TIMING, O_HITWIN, O_LIVE, O_PROGRESS, O_FPS, -1},
     {O_HIGHWAY, O_HWALPHA, O_HWLEN, O_CAMERA, O_FLATNOTES, O_NOTESIZE, O_CUPS, O_WOBBLE, O_FIRE, -1},
@@ -10250,8 +10263,8 @@ static void option_text(int i, char * name, char * value, size_t n)
     case O_OFFSET: strcpy(name, "Audio offset"); snprintf(value, n, "%+d ms", cfg.offset_ms); break;
     case O_VOFFSET:
         strcpy(name, "Video offset");
-        if (!cfg.video_ms && game_picture_lead_ms())
-            snprintf(value, n, "Auto (%d ms)", game_picture_lead_ms());
+        if (!cfg.video_ms && plat_picture_lag_ms())
+            snprintf(value, n, "Auto (%d ms)", plat_picture_lag_ms());
         else
             snprintf(value, n, "%+d ms", cfg.video_ms);
         break;
@@ -10272,6 +10285,15 @@ static void option_text(int i, char * name, char * value, size_t n)
         snprintf(value, n, "%s to change", k);
         break;
     }
+    case O_OWN:
+        strcpy(name, "Learns your timing");
+        if (cfg.no_own)
+            strcpy(value, "Off");
+        else if (!cfg.own_ms)
+            strcpy(value, "On");
+        else
+            snprintf(value, n, cfg.own_ms < 0 ? "On (%d ms early)" : "On (%d ms late)", abs(cfg.own_ms));
+        break;
     case O_HWLAT: {
         bool est = false;
         int hw = plat_audio_latency_ms(&est);
@@ -10657,6 +10679,7 @@ static void change_option(int i, int d)
     case O_SHRINKNEW: cfg.shrink_new = !cfg.shrink_new; break;
     case O_DRIVE: cfg.songs_here = !cfg.songs_here; break;
     case O_HWLAT: cfg.hw_latency = !cfg.hw_latency; break;
+    case O_OWN: cfg.no_own = !cfg.no_own; break;
     case O_HAPTICS:
         cfg.haptics = (cfg.haptics + d + 3) % 3;
         if (cfg.haptics)
@@ -10883,6 +10906,7 @@ static void options_screen(void)
                 config_defaults();
                 cfg.offset_ms = keep.offset_ms;
                 cfg.video_ms = keep.video_ms;
+                cfg.own_ms = keep.own_ms, cfg.no_own = keep.no_own;
                 cfg.last_part = keep.last_part;
                 cfg.last_diff = keep.last_diff;
                 cfg.sort = keep.sort;
@@ -11217,6 +11241,8 @@ static void options_screen(void)
         text = "The keys you play on: pick an action, press {X}, then press the key you want. {S} puts one back, {ST} puts every key back as it was.";
     if (opt == O_HAPTICS)
         text = "A tick under your finger for every fret pressed on the screen.";
+    if (opt == O_OWN)
+        text = "Everybody presses a little ahead of the beat or behind it. After each song the judging moves to where you do, so Perfect is where you feel it. What you see and hear stays the same.";
     if (opt == O_HWLAT)
         text = "Adds the delay your device reports for its sound (its speaker, Bluetooth headphones) to the audio offset, and follows it when you change outputs.";
     if (opt == O_DISC)
@@ -13005,6 +13031,14 @@ static void news_screen(void)
         go(S_TITLE);
 #endif
     static const char * const lines[] = {
+        "Guitar Hero 3's rules are the default: its timing, its note speed for each difficulty, its meter and its overstrums. Everything else is still in Options, Gameplay.",
+        "The game learns how you press. Everybody's a little ahead of the beat or behind it: after each song the judging moves to where you are (Options, Calibration).",
+        "The notes reach the line together with the sound: the game makes up for the time a screen takes to show them.",
+        "Wrong notes are heard, and a hit lights up the board around it.",
+        "The band: guitars with a real shine and a strap, strings that ring, chrome drum kits, hair and clothes that swing, and the stage's own light on all of them.",
+        "The crowd is in the show's light: circle pits and crowd surfers when you've won them over, and the beams light whoever they land on.",
+        "The stages: floors that mirror the band, lasers in the choruses, drones, sparks and fireworks, and the band's own moment after the last note.",
+        "The cameras look for faces and hands: along the neck from the headstock, from under the strings, and no more shots of an empty floor.",
         "The game has a look of its own: Stage Dive in neon, from its icon to its title, where your own guitarist plays on one of the stages. (A Vita has the stage alone, and its icon when the VPK is installed again.)",
         "The small stutters are gone when the camera cuts to somebody close: a computer's graphics card kept handing the band back in the middle of a song. The band takes less work on every device.",
         "On a computer, a phone can be a controller: Use a phone, on Get Ready, shows a code to scan. Nothing to install, and up to three phones play.",
@@ -13404,6 +13438,7 @@ static void calibrate_screen(void)
                 // with the hardware's latency applied, the offset is what's left of the measured delay after it
                 int hw = cfg.hw_latency ? plat_audio_latency_ms(NULL) : 0;
                 cfg.offset_ms = clampi(measured - (hw > 0 ? hw : 0), -300, 300);
+                cfg.own_ms = 0;         // (their own way of pressing's in what's just been measured)
             }
             config_save();
             ui_sound(SND_UI_SELECT);

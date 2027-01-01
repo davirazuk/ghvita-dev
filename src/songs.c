@@ -1418,6 +1418,10 @@ void config_load(void)
             hw_axel = true;
         else if (strcmp(k, "window_kept") == 0)
             cfg.window_kept = n;
+        else if (strcmp(k, "own_ms") == 0)
+            cfg.own_ms = n < -60 ? -60 : n > 60 ? 60 : n;
+        else if (strcmp(k, "no_own") == 0)
+            cfg.no_own = n != 0;
         else if (strcmp(k, "window_gh3") == 0)
             window_gh3 = true;
         else if (strcmp(k, "hw_own") == 0)
@@ -1627,8 +1631,8 @@ static void config_save_now(void)
             cfg.backdrop, cfg.hit_ratings, cfg.hw_length, cfg.sudden_death, cfg.hard_rock);
     fprintf(f, "engine = %d\nkeep_singing = %d\nvoice_mix = %d\nvoice_level = %d\n", cfg.engine, cfg.keep_singing, cfg.voice_style, cfg.voice_level);
     fprintf(f, "lang = %s\nmic = %s\nno_updates = %d\nsetup = %d\n", cfg.lang[0] ? cfg.lang : "auto", cfg.mic, cfg.no_updates, cfg.setup);
-    fprintf(f, "songs_here = %d\nvideo_ms = %d\nhaptics = %d\nshrink_new = %d\nhw_latency = %d\nwindow_kept = %d\n", cfg.songs_here, cfg.video_ms, cfg.haptics, cfg.shrink_new,
-            cfg.hw_latency, cfg.window_kept);
+    fprintf(f, "songs_here = %d\nvideo_ms = %d\nhaptics = %d\nshrink_new = %d\nhw_latency = %d\nwindow_kept = %d\nown_ms = %d\nno_own = %d\n", cfg.songs_here, cfg.video_ms, cfg.haptics, cfg.shrink_new,
+            cfg.hw_latency, cfg.window_kept, cfg.own_ms, cfg.no_own);
     for (int a = 0; a < KM_COUNT; a++)
         fprintf(f, "key_%d = %d\n", a, cfg.key_sc[a]);
     fclose(f);

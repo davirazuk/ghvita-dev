@@ -2,6 +2,18 @@
 
 Every change to the standalone game and to the port workspace is listed here, newest first.
 
+## 2027-01-01 (14) — Judged where you press, and a band that doesn't twitch
+- **The judging goes to where the player presses** (`game_learn_timing`, `cfg.own_ms`). Nobody presses on the beat itself: two songs of a good player's had their middle 16 and 24 ms early on every fret, chord and speed alike, and a third of what they'd felt as right was a GOOD. After every run that counts
+  the middle of its presses is taken, and the next song's judged from there (three quarters of the way after 400 notes, 60 ms at most). What's seen and heard stays where it was: the clock goes one way and the picture as much the other. Options, Calibration, "Learns your timing" says how much and turns
+  it off; calibrating the sound begins it anew. A replay has its own in it. `GHV_HUMAN` presses by what it hears now, so this can be watched: `-22,40` settles in four short songs.
+- **No more twitches** (`GHV_JOINTLOG=1` says where every joint is in every pose). Three faults, found by looking for joints that go further in one frame than in the one before and the one after:
+  - a head that looks straight at the floor in a headbang was nodded about a line that turned round from one frame to the next: 8 cm at once (`look_to`, the head's own ear-to-ear line now);
+  - a foot on the floor slid by a frame of its step as the weight went from heel to toe: 3 to 5 cm before nearly every step (`feet_plant`);
+  - an instrument held off somebody's belly was given up whole when an arm couldn't quite follow, and had back whole: 9 cm, both arms with it (`hold_close`, eased).
+  Steps over 1.5 cm in sight: about 4 a minute for the whole band, none over 3 cm.
+- **What's new** says what is: the last twenty builds, in every language.
+- The results screen shows notices, and "UNLOCKED ... and 3 more" is in every language.
+
 ## 2027-01-01 (13) — The PS5 draws the same picture in a quarter of the draws
 - A PS5's driver wants 33 millionths of a second for every draw, whatever's in it. An evening's log had 200 to 270 of them a frame: 7 to 8.8 ms of the 16.7, and in one song frames were late, effects were switched down for it and the sound dropped out five times.
 - **A venue's still parts go in a few lists** (`venue_join`), each with up to 32 pictures in one draw as the band's clothes have them (`gfx_mesh_many`): every wall, rail and amp was a draw of its own, and each that the lamps had moved on was written over in a buffer the card might still be reading, which

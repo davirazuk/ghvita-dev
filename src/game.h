@@ -107,6 +107,7 @@ void game_set_arcade(int lanes);                // songs started from now on: 0 
 int game_player_lanes(int who);                 // what a player here has to press: 4 or 5 lanes, 10 more on drums
 int game_arcade_lanes(void);                    // the song playing: 0 not Arcade, else its lanes (4 or 5)
 bool game_touch_button_at(float x, float y);    // a song's own touch button (pause, Star Power) is there
+int game_learn_timing(void);                     // after a run that counts: how many milliseconds the judging has moved toward where this player presses (0: it stays)
 int game_audio_offset_ms(void);                 // the audio offset as the clock uses it (with the hardware's latency)
 int game_picture_lead_ms(void);                  // how far ahead of the song the highway's drawn: the player's video offset, or with none set what's known of the screen's own
 double game_time(void);                         // where the song is, seconds
