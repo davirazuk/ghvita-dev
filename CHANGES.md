@@ -2,6 +2,10 @@
 
 Every change to the standalone game and to the port workspace is listed here, newest first.
 
+## 2027-01-01 (2) — Sticks twirled
+- **Drummers twirl a stick** (`Band3DStick.spin`): where a hand has most of a second and nothing to hit in it, now and then it's lifted clear of the kit and the stick goes round in it, once or as many times as there's room for, and it's still again a fifth of a second before
+  the stroke. One in five seconds at the most. `GHV_TWIRL=100` all it can, `0` none.
+
 ## 2027-01-01 — Hair that swings, and somebody over their heads
 - **The band's hair has a weight to it** (`hair_swing`): left behind as the head goes, past it as it stops, hanging straight down from a head that's bowed. It rode on the head, stiff as a helmet, since World Tour's own hair moves (another performer's) broke the strands; each of
   its corners is on both the head and a hair bone, so a turn of those bends it with no seam. `GHV_STIFFHAIR=1`: as before.

@@ -8598,7 +8598,8 @@ static void drum_sticks(Band3D * m, const Band3DDraw * d, float (*M)[12])
         A[h].t[1] += 4 * k * (1 - k) * 0.22f * sqrtf(far_);         // (over whatever's between)
         A[h].t[1] -= 0.17f * ((c0 >= 0 ? sinf(d->cymbal[c0]) * (1 - k) : 0) + (c1 >= 0 ? sinf(d->cymbal[c1]) * k : 0));     // (a cymbal still swinging)
         A[h].dev = p->dev + (q->dev - p->dev) * k, A[h].ext = p->ext + (q->ext - p->ext) * k, A[h].roll = p->roll + (q->roll - p->roll) * k;
-        A[h].out = p->out + (q->out - p->out) * k, A[h].down = p->down + (q->down - p->down) * k, A[h].lift = s->lift;
+        A[h].out = p->out + (q->out - p->out) * k, A[h].down = p->down + (q->down - p->down) * k, A[h].lift = s->lift + (0.55f - s->lift) * s->high;
+        A[h].t[1] += 0.36f * s->high, A[h].t[0] += (h ? 0.07f : -0.07f) * s->high, A[h].t[2] += 0.08f * s->high;         // (up clear of the drums and the cymbals to twirl it)
         xf(M[bi], j[0], A[h].S);
         xf(M[bi], j[1], e);
         xf(M[bi + 1], j[1], e2);
@@ -8660,6 +8661,24 @@ static void drum_sticks(Band3D * m, const Band3DDraw * d, float (*M)[12])
             memcpy(was, M[b], sizeof(was));
             mat_mul34(D, was, M[b]);
             arm_ik_move(M[b], &ik, 2);
+        }
+        const float round = d->stick[h].spin;
+        if (round != 0 && d->stick[h].high > 0.01f) {
+            // the stick round its place in the fist, past the thumb and under the wrist
+            const float * w = j[2], (*ax)[3] = m->kit_ax[h], * P = M[pa];
+            float at[3], hold[3], r[3], R[9];
+            const float tl = sqrtf(dot3(m->kit_tip[h], m->kit_tip[h])), s_ = 0.085f / fmaxf(tl, 0.1f);
+            for (int c = 0; c < 3; c++)
+                at[c] = w[c] + (ax[0][c] * m->kit_tip[h][0] + ax[1][c] * m->kit_tip[h][1] + ax[2][c] * m->kit_tip[h][2]) * s_;
+            xf(P, at, hold);
+            for (int c = 0; c < 3; c++)
+                r[c] = P[c * 4] * ax[2][0] + P[c * 4 + 1] * ax[2][1] + P[c * 4 + 2] * ax[2][2];
+            unit3(r);
+            const float cs = cosf(round), sn = sinf(round) * (h ? -1 : 1), o = 1 - cs;
+            const float T[9] = {cs + r[0] * r[0] * o, r[0] * r[1] * o - r[2] * sn, r[0] * r[2] * o + r[1] * sn, r[1] * r[0] * o + r[2] * sn, cs + r[1] * r[1] * o, r[1] * r[2] * o - r[0] * sn,
+                                r[2] * r[0] * o - r[1] * sn, r[2] * r[1] * o + r[0] * sn, cs + r[2] * r[2] * o};
+            memcpy(R, T, sizeof(R));
+            arm_move(M[112 + h], R, hold, hold);
         }
 #ifndef __vita__
         static int log = -1;

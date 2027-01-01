@@ -9306,6 +9306,29 @@ static void kit_stroke(Band3DStick * s, double now, double t0, int p0, float h0,
         const float x = (float)fmin(1, since / fmin(0.12, 0.4 * gap)), up = kit_ease(1 - (left - down) / fmin(0.24, 0.5 * gap));
         s->lift = since < 0.008 ? 0 : rest * (1 - (1 - x) * (1 - x)) + (top - rest) * up;
     }
+    // With a second and nothing to hit in it, now and then the stick goes round in the hand: once, or as many times as there's time for, and it's still again a fifth of a second before
+    // the stroke (nobody's ever late for it)
+    s->spin = s->high = 0;
+    static int often = -1;
+    if (often < 0) {
+        often = 34;
+#ifndef __vita__
+        if (getenv("GHV_TWIRL"))
+            often = atoi(getenv("GHV_TWIRL"));         // tests: of a hundred such gaps, how many
+#endif
+    }
+    const double from = t0 + 0.22, room = fmin(gap - 0.46, 1.5);
+    // (one in five seconds at the most: a part that leaves every other beat had one in each)
+    const int five = (int)floor(t0 / 5);
+    uint32_t h = (uint32_t)(five + 9) * 2654435761u;
+    h ^= h >> 15;
+    if (room > 0.42 && ((int)(h % 100) < often && t0 - five * 5.0 < 1.25 * gap) && now > from && now < from + room) {
+        const float u = (float)((now - from) / room), turns = floorf((float)(room / 0.36) + 0.2f);
+        const float in = fminf(1, fminf(u, 1 - u) * (float)room / 0.16f);
+        s->high = in * in * (3 - 2 * in);
+        const float go = u < 0.08f ? 0 : u > 0.94f ? 1 : (u - 0.08f) / 0.86f;
+        s->spin = 6.2831853f * fmaxf(1, turns) * (go * go * (3 - 2 * go) * 0.5f + go * 0.5f);
+    }
 }
 
 // his cymbals swinging from the strokes of the last few seconds (band3d.h's cymbal: the hi-hat, the ride, the right crash, the left): a crash goes
