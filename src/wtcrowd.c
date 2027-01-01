@@ -40,7 +40,7 @@ static struct {
     const int8_t (*way)[8][2];  // and how it moves from one of its pictures to the next (crowd_moves.inc)
     int mood, mood_was;         // what they're feeling, what they were, and since which beat
     double mood_at;
-    bool had_mood, ones;
+    bool had_mood, ones, surf;  // (surf: the ways over their heads have been looked for)
     float ones_at[3];           // (the stage they were turned to)
     bool riders;                // (some of them are on boats)
     struct { float eye[3], back[3]; int keep; } shot[2];        // the shot each view had last, and how many of them it draws, of 256
@@ -228,7 +228,7 @@ static void ones_make(const float stage[3], const struct Venue3D * venue)
         C.riders |= o->ride != 0;
         crowd3d_meet(o);
     }
-    memcpy(C.ones_at, stage, sizeof(C.ones_at)), C.ones = true;
+    memcpy(C.ones_at, stage, sizeof(C.ones_at)), C.ones = true, C.surf = false;
 }
 
 // Who'd stand before whoever the shot is on: their head or their hands across the line from the lens to that one's chest, no wider than the two of them are. It went to where the lens
@@ -245,6 +245,107 @@ static inline bool in_the_way(const Sight * s, float x, float feet, float z, flo
 {
     const float dx = x - s->x, dz = z - s->z, along = dx * s->ux + dz * s->uz, off = fabsf(dx * s->uz - dz * s->ux);
     return along > 0 && along < s->l - 0.4f && off < 0.34f * size + 0.30f * along / s->l && s->y + s->up * along < feet + 1.95f * size;
+}
+
+// ---- somebody carried over their heads. Where there's a way for it: a line through the thick of them towards the stage, a dozen hands under it all along
+static CrowdOne surfer;
+static struct { int n; float a[6][3], b[6][3]; } ways;
+
+static void ways_find(const float stage[3], float half)
+{
+    ways.n = 0;
+    for (int t = 0; t < 90 && ways.n < 6 && C.n > 60; t++) {
+        const uint32_t h = (uint32_t)(t + 11) * 2654435761u;
+        const CrowdOne * s = &one_[(h >> 7) % (uint32_t)C.n];
+        // (the front row's where it is before them: some floors go round the stage)
+        float front = 1e9f;
+        for (int i = 0; i < C.n; i++)
+            if (fabsf(one_[i].p[0] - (stage[0] + (s->p[0] - stage[0]) * 0.7f)) < 1.3f && one_[i].p[2] > stage[2] + 1 && fabsf(one_[i].p[1] - s->p[1]) < 0.5f)
+                front = fminf(front, one_[i].p[2] - stage[2]);
+        const float back = s->p[2] - stage[2] - front;
+        if (s->ride || back < 4.5f || back > 8.5f || fabsf(s->p[0] - stage[0]) > half + 4)
+            continue;
+        const float end[2] = {stage[0] + (s->p[0] - stage[0]) * 0.55f, stage[2] + front + 0.9f};
+        float y0 = 0, y1 = 0;
+        bool good = true;
+        for (int k = 0; k <= 8 && good; k++) {
+            const float u = k / 8.0f, x = s->p[0] + (end[0] - s->p[0]) * u, z = s->p[2] + (end[1] - s->p[2]) * u;
+            float y = 0;
+            int n = 0;
+            for (int i = 0; i < C.n; i++) {
+                const float dx = one_[i].p[0] - x, dz = one_[i].p[2] - z;
+                if (!one_[i].ride && dx * dx + dz * dz < 1.3f)
+                    y += one_[i].p[1], n++;
+            }
+            good = n >= 2;
+            if (k == 0 && n)
+                y0 = y / n;
+            if (good)
+                y1 = y / n, good = fabsf(y1 - y0) < 0.5f;
+        }
+        for (int k = 0; k < ways.n && good; k++)
+            good = fabsf(ways.a[k][0] - s->p[0]) > 1.2f;
+        if (!good)
+            continue;
+        ways.a[ways.n][0] = s->p[0], ways.a[ways.n][1] = y0, ways.a[ways.n][2] = s->p[2];
+        ways.b[ways.n][0] = end[0], ways.b[ways.n][1] = y1, ways.b[ways.n][2] = end[1];
+        ways.n++;
+    }
+    plat_log("wtcrowd: %d ways over their heads", ways.n);
+}
+
+// whether somebody's up there at this beat, and where. Every 56 beats, if the night's going well when it comes round; 30 of them from one end to the other
+static bool surf_now(CrowdLook * look)
+{
+    enum { EVERY = 56, LONG = 30 };
+    static int asked = -1, going = -1;
+    static const float * ways_of;
+    if (ways_of != &one_[0].p[0] || !C.surf) {
+        ways_find(look->stage, look->half);
+        ways_of = &one_[0].p[0], C.surf = true, asked = going = -1;
+    }
+    look->surfer = NULL, look->surf = 0;
+    const double at = look->beat - 20;
+    if (!ways.n || at < 0)
+        return false;
+    const int turn = (int)(at / EVERY);
+    const float u = (float)(at - (double)turn * EVERY) / LONG;
+    static int always = -1;
+#ifndef __vita__
+    if (always < 0)
+        always = getenv("GHV_SURF") ? atoi(getenv("GHV_SURF")) : 2;             // tests: one every time (1), nobody (0)
+#else
+    always = 0;
+#endif
+    if (turn != asked && u < 1) {
+        asked = turn;
+        if (u < 0.1f && (always == 1 || (always == 2 && look->mood >= 2 && !look->slow))) {
+            going = turn;
+            memset(&surfer, 0, sizeof(surfer));
+            surfer.id = (uint32_t)(turn + 3) * 40503u + (uint32_t)(ways.a[0][0] * 100), surfer.woman = surfer.id >> 9 & 1, surfer.size = 0.98f;
+            crowd3d_surf(&surfer);
+        }
+    }
+    if (turn != going || u >= 1)
+        return false;
+    const int w = turn % ways.n;
+    const float * a = ways.a[w], * b = ways.b[w], up = fminf(1, fminf(u / 0.12f, (1 - u) / 0.10f)), lie = up * up * (3 - 2 * up), t = u < 0.10f ? 0 : fminf(1, (u - 0.10f) / 0.82f);
+    const float bob = 0.05f * sinf((float)fmod(look->beat, 64) * 3.14159f);
+    // (passed on by arm's lengths: on, and a wait, and on)
+    const float go = t + 0.018f * sinf(t * 44), sway = 0.22f * sinf(t * 9 + (float)w);
+    surfer.p[0] = a[0] + (b[0] - a[0]) * go + sway, surfer.p[2] = a[2] + (b[2] - a[2]) * go;
+    surfer.p[1] = a[1] + (b[1] - a[1]) * go + lie * (2.02f + bob);
+    surfer.yaw = atan2f(-(look->stage[0] - surfer.p[0]), -(look->stage[2] - surfer.p[2])) + 0.35f * sinf(t * 7 + 1) * lie;
+    float now[4] = {surfer.p[0], surfer.p[1], surfer.p[2], surfer.yaw};
+    memcpy(surfer.guest, now, sizeof(now));
+    look->surfer = &surfer, look->surf = lie;
+    return true;
+}
+
+bool wtcrowd_surfer(float p[3])
+{
+    memcpy(p, surfer.p, sizeof(surfer.p));
+    return surfer.size > 0;
 }
 
 static void ones_draw(const Band3DDraw * cam, const CrowdLook * look, const float right[3], const float up[3], const float back[3], const float eye[3], float k, int most)
@@ -296,8 +397,15 @@ static void ones_draw(const Band3DDraw * cam, const CrowdLook * look, const floa
         WHY(0);
         see[n] = o, tall[n++] = 1.8f * o->size * px;
     }
+    CrowdLook with = *look;
+    if (surf_now(&with) && n < MAXQ) {
+        const float dx = surfer.p[0] - eye[0], dz = surfer.p[2] - eye[2], dy = surfer.p[1] - eye[1], far = -(dx * back[0] + dy * back[1] + dz * back[2]);
+        // (nobody lies across the lens, or across whoever the shot's on)
+        if (far > 2.6f && !in_the_way(&way, surfer.p[0], surfer.p[1] - 1.55f * with.surf, surfer.p[2], 1.3f))
+            see[n] = &surfer, tall[n++] = 1.8f * k / far;
+    }
     band3d_cam_matrix(cam, mv);
-    crowd3d_draw(mv, eye, see, tall, n, look);
+    crowd3d_draw(mv, eye, see, tall, n, &with);
 }
 
 bool wtcrowd_ready(void)

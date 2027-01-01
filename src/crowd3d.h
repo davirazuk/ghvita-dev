@@ -5,7 +5,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-typedef struct {
+typedef struct CrowdOne_ {
     float p[3], size;           // where their feet are, and how big (1: as the band)
     float yaw;                  // which way they face (radians round; 0: down -z, the stage's way from the floor)
     uint32_t id;                // who: their body, their colours and their moves (any number, but always theirs)
@@ -30,6 +30,8 @@ typedef struct {
     float fine;                 // the picture's real lines for each of the 544 it's laid out in
     const struct Venue3D * venue;       // what they're standing in
     float guard[3];             // the chest of whoever the shot is on: nobody's head or hands stand before it
+    const struct CrowdOne_ * surfer;    // who's being carried over their heads (wtcrowd.c; NULL: nobody), and how far on their back they are (0..1)
+    float surf;
 } CrowdLook;
 
 void crowd3d_prepare(void);     // in the menus: the people begun in the background, if they haven't been made yet (once: kept in a file after)
@@ -37,6 +39,7 @@ bool crowd3d_load(void);        // them read and sent to the graphics card; fals
 bool crowd3d_ready(void);
 unsigned crowd3d_moves(unsigned * drawn);       // how many times their poses have been made anew, and how many times any of them has been drawn (the freeze notes)
 void crowd3d_free(void);
+void crowd3d_surf(CrowdOne * who);      // the same for whoever goes over their heads (p: their hips, lying down)
 void crowd3d_meet(CrowdOne * who);      // once, when where they stand is set: who that is
 // those n, the nearest first, px how tall each is in the picture (lines of 544); mv: the stage's metres to the screen (band3d_cam_matrix); between band3d_begin and band3d_end
 void crowd3d_draw(const float mv[16], const float eye[3], const CrowdOne * const * who, const float * px, int n, const CrowdLook * look);

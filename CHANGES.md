@@ -2,6 +2,12 @@
 
 Every change to the standalone game and to the port workspace is listed here, newest first.
 
+## 2027-01-01 — Hair that swings, and somebody over their heads
+- **The band's hair has a weight to it** (`hair_swing`): left behind as the head goes, past it as it stops, hanging straight down from a head that's bowed. It rode on the head, stiff as a helmet, since World Tour's own hair moves (another performer's) broke the strands; each of
+  its corners is on both the head and a hair bone, so a turn of those bends it with no seam. `GHV_STIFFHAIR=1`: as before.
+- **Crowd surfers** (on computers, where the crowd's people and not pictures): with the night going well somebody's lifted up every 56 beats, carried to the front on their back over some thirty beats and set down, and whoever they pass over reaches up for them. Where there's a
+  way through the thick of the floor for it (`ways_find`). `GHV_SURF=1` one every time, `0` nobody; `GHV_SURFCAM="yaw pitch dist"` watches them.
+
 ## 2026-12-31 (night, 10) — Happy New Year
 - **Fireworks on New Year's Eve and New Year's Day** (by the device's own clock), all song long, over every stage that's under the sky. `GHV_NEWYEAR=1` or `0`: it is, it isn't.
 - **The castle's bonfire throws sparks** over the walls, and **pale lights wander over the crowd** in the goth club and, green, in the Bone Church (`wisps`).

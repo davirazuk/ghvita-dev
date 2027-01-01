@@ -6756,6 +6756,24 @@ static void way_mix(const float a[3], const float b[3], float w, float out[3])
 // well, and twice: under a green show a grey striped jumper was one flat green, and skin was mud. How much of it is taken off the key
 static float key_white = 0.92f;
 
+// tests: the venue and the crowd seen from beside whoever's carried over their heads (GHV_SURFCAM="yaw pitch dist")
+static void surf_cam(Band3DDraw * cam)
+{
+#ifndef __vita__
+    extern bool wtcrowd_surfer(float p[3]);
+    float at[3], y = 0, p = 10, d = 4;
+    if (!getenv("GHV_SURFCAM") || !wtcrowd_surfer(at))
+        return;
+    sscanf(getenv("GHV_SURFCAM"), "%f %f %f", &y, &p, &d);
+    for (int c = 0; c < 3; c++)
+        cam->pos[c] = -at[c];
+    cam->cam_yaw = y / 57.3f, cam->cam_pitch = p / 57.3f, cam->cam_dist = d, cam->cam_roll = 0;
+    cam->cx = SCREEN_W / 2.0f, cam->cy = SCREEN_H * 0.45f, cam->ppm = SCREEN_H / (d * 0.9f);
+#else
+    (void)cam;
+#endif
+}
+
 static bool no_lensfade(void)
 {
 #ifndef __vita__
@@ -7641,6 +7659,7 @@ static void draw_cine_back(double beat, float pulse)
 #endif
         Band3DDraw cam = {.cx = c.cx, .cy = c.cy, .ppm = c.ppm, .cam_yaw = c.yaw, .cam_pitch = c.pitch, .cam_dist = c.dist, .cam_roll = c.roll,
                           .pos = {-at[0], -at[1], -at[2]}};
+        surf_cam(&cam);
         fx_cam = cam;
         fx_cam_ok = true;
         bool night = venue3d_disc(G.venue3d);      // the disc's own venue: World Tour's dark, the show's colour on it
@@ -8309,6 +8328,7 @@ static void draw_crowd3d(double beat)
         cine_target(at);
         Band3DDraw cam = {.cx = c.cx, .cy = c.cy, .ppm = c.ppm, .cam_yaw = c.yaw, .cam_pitch = c.pitch, .cam_dist = c.dist, .cam_roll = c.roll,
                           .pos = {-at[0], -at[1], -at[2]}};
+            surf_cam(&cam);
         int mood = G.sp_active ? 3 : G.rock < 0.33f ? 0 : G.rock > 0.66f ? 2 : 1;
         float all[3] = {0.12f, 0.12f, 0.2f}, front[3], mid[3] = {(lo[0] + hi[0]) / 2, lo[1], (lo[2] + hi[2]) / 2};
         memcpy(front, G.stage_col, sizeof(front));

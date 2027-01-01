@@ -290,6 +290,7 @@ struct Band3D {
     float hold_j[5][4][3], hold_to[5][4][3], hold_tip[3];       // the pick hand's joints as bound, and holding it; the pick's point
     float pick_on;              // how much it's on the strings (eased), and when that was worked out
     double pick_on_t;
+    struct { float x[3], v[3], was[3]; double t; bool on; } hair;       // their hair's weight: where it is, how fast, where it was wanted (hair_swing)
     float grip[32][12];         // its pose on the palm (the fret hand's, mirrored)
     int anchor_bone[3];         // the head, the chest, the pelvis: the bone and its joint's place in the mesh
     float anchor_at[3][3];
@@ -5416,6 +5417,96 @@ static void pose_part4(const B3Vert * v, int vc, const V4 (*T)[4], float nscale,
 #endif
 
 static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch * sc);
+static bool acc_ok(const Band3D * m, int b);
+
+// Hair with a weight to it. World Tour's hair bones (95-103) are another performer's in most of the captures and broke the strands, so they've ridden on the head, and a headbanger's mane was
+// a helmet. Each corner of it's on both the head and one of them, so a turn of those about the top of the skull bends it with no seam: how far is a pendulum's, hung there, a hand long:
+// left behind as the head goes, past it as it stops, and straight down from a head that's bowed. The lower a strand hangs, the more of it it has
+static void hair_swing(Band3D * m, const Band3DDraw * d, float (*M)[12])
+{
+    enum { HEAD = 6, LEN = 24 };
+    static int off = -1;
+    if (off < 0)
+#ifndef __vita__
+        off = getenv("GHV_STIFFHAIR") != NULL;          // tests: as before
+#else
+        off = 0;
+#endif
+    if (off || m->nbones < 128 || !m->bcen_ok)
+        return;
+    bool any = false;
+    for (int b = 95; b <= 103; b++)
+        any |= acc_ok(m, b);
+    if (!any)
+        return;
+    const float * H = M[HEAD], len = LEN / 100.0f, c[3] = {m->bcen[HEAD][0], m->bcen[HEAD][1] + 0.05f, m->bcen[HEAD][2]}, r[3] = {0, -0.985f, 0.17f};
+    float C[3], dir[3], want[3];
+    for (int i = 0; i < 3; i++) {
+        C[i] = H[i * 4] * c[0] + H[i * 4 + 1] * c[1] + H[i * 4 + 2] * c[2] + H[i * 4 + 3];
+        dir[i] = H[i * 4] * r[0] + H[i * 4 + 1] * r[1] + H[i * 4 + 2] * r[2];
+    }
+    dir[1] -= 0.55f;            // (its own weight against how it's combed)
+    const float dl = sqrtf(dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2]) + 1e-6f;
+    for (int i = 0; i < 3; i++)
+        want[i] = C[i] + dir[i] / dl * len;
+    float * x = m->hair.x, * v = m->hair.v, * was = m->hair.was;
+    const double gap = d->stamp - m->hair.t;
+    const float jump = fabsf(want[0] - was[0]) + fabsf(want[1] - was[1]) + fabsf(want[2] - was[2]);
+    if (!m->hair.on || d->fresh || gap < 0 || gap > 0.25 || jump > 0.7f) {
+        memcpy(x, want, sizeof(want)), memcpy(was, want, sizeof(want));
+        v[0] = v[1] = v[2] = 0;
+        m->hair.on = true;
+    } else if (gap > 1e-5) {
+        const int n = 1 + (int)(gap * 150);
+        const float h = (float)gap / n, w = 12.5f, loss = 2 * 0.24f * w;
+        for (int k = 1; k <= n; k++) {
+            const float u = (float)k / n;
+            for (int i = 0; i < 3; i++) {
+                v[i] += (w * w * (was[i] + (want[i] - was[i]) * u - x[i]) - loss * v[i]) * h;
+                x[i] += v[i] * h;
+            }
+        }
+        memcpy(was, want, sizeof(want));
+    }
+    m->hair.t = d->stamp;
+    // which way it hangs, in the head's own axes, against how it was combed
+    float q[3], l[3];
+    for (int i = 0; i < 3; i++)
+        q[i] = x[i] - C[i];
+    for (int i = 0; i < 3; i++)
+        l[i] = H[i] * q[0] + H[4 + i] * q[1] + H[8 + i] * q[2];
+    float ax[3] = {r[1] * l[2] - r[2] * l[1], r[2] * l[0] - r[0] * l[2], r[0] * l[1] - r[1] * l[0]};
+    const float sn = sqrtf(ax[0] * ax[0] + ax[1] * ax[1] + ax[2] * ax[2]), cs = r[0] * l[0] + r[1] * l[1] + r[2] * l[2];
+    if (sn < 1e-6f)
+        return;
+    for (int i = 0; i < 3; i++)
+        ax[i] /= sn;
+    const float most = 0.52f, a = most * tanhf(atan2f(sn, cs) / most);
+#ifndef __vita__
+    static int say = -1;
+    if (say < 0)
+        say = getenv("GHV_HAIRLOG") != NULL;
+    if (say)
+        fprintf(stderr, "hair %s t%.3f %.1f deg\n", m->name, d->stamp, a * 57.3f);
+#endif
+    for (int b = 95; b <= 103; b++) {
+        if (!acc_ok(m, b))
+            continue;
+        float k = (c[1] + 0.03f - m->bcen[b][1]) / 0.15f;
+        k = k < 0.15f ? 0.15f : k > 1.2f ? 1.2f : k;
+        if (m->bcen[b][2] < -0.07f)
+            k *= 0.6f;          // (a fringe: not into their eyes)
+        const float co = cosf(a * k), si = sinf(a * k), t = 1 - co;
+        float S[12] = {t * ax[0] * ax[0] + co, t * ax[0] * ax[1] - si * ax[2], t * ax[0] * ax[2] + si * ax[1], 0,
+                       t * ax[0] * ax[1] + si * ax[2], t * ax[1] * ax[1] + co, t * ax[1] * ax[2] - si * ax[0], 0,
+                       t * ax[0] * ax[2] - si * ax[1], t * ax[1] * ax[2] + si * ax[0], t * ax[2] * ax[2] + co, 0};
+        for (int i = 0; i < 3; i++)
+            S[i * 4 + 3] = c[i] - S[i * 4] * c[0] - S[i * 4 + 1] * c[1] - S[i * 4 + 2] * c[2];
+        float o[12];
+        mat_mul34(H, S, o);
+        memcpy(M[b], o, sizeof(o));
+    }
+}
 
 #include <time.h>
 static double real_us(void)
@@ -10177,6 +10268,7 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
     PICKTIP("end");
     shoulder_twist(m, M, d->stamp);
     forearm_twist(m, M, d->stamp);
+    hair_swing(m, d, M);
 #ifndef __vita__
     pose_dump(m, d, M);
     static int squash = -1;

@@ -7,6 +7,7 @@ bool crowd3d_ready(void) { return false; }
 unsigned crowd3d_moves(unsigned * drawn) { *drawn = 0; return 0; }
 void crowd3d_free(void) { }
 void crowd3d_meet(CrowdOne * who) { (void)who; }
+void crowd3d_surf(CrowdOne * who) { (void)who; }
 void crowd3d_draw(const float mv[16], const float eye[3], const CrowdOne * const * who, const float * px, int n, const CrowdLook * look) { (void)mv, (void)eye, (void)who, (void)px, (void)n, (void)look; }
 bool crowd3d_hand(const CrowdOne * who, float p[3]) { (void)who, (void)p; return false; }
 #else
@@ -1537,6 +1538,8 @@ static const char * const vertex_src = CROWD_HEAD
     // (won over, the floor of them heaves: a swell a hand high goes back through it from the stage on every beat)
     "  float sw = max(0.0, sin(6.2831853 * (wave.y - length(i0.xz - stage.xz) * 0.045))); vP.y += wave.x * sw * sw * (0.6 + 0.8 * i1.w); vN = vec3(k * m.x + s * m.z, m.y, k * m.z - s * m.x);\n"
     "  vS = 0.72 + 0.56 * i1.w; vH = q.y / i1.x; vUV = vec3(uv * UV_BY, float(b.w));\n"
+    // (whoever's over their heads, S_SURF: in nobody's shade, and a lamp on them)
+    "  if (row == 68 || row == 69) vH = 2.0, vS = 3.3;\n"
     "  int what = int(c.w) >> 6; vK = float(what);\n"
     "  vC = vec4(vec3(c.xyz) / 128.0, float(int(c.w) & 63) / 63.0);\n"
     "  vT = what == 1 ? (n.w > 0.5 ? t0 : n.w > -0.5 ? t1 : vec4(1.0, 1.0, 1.0, 0.0)) : what == 3 ? t2 : what == 2 ? t3 : vec4(1.0, 1.0, 1.0, 0.0);\n"
@@ -1575,7 +1578,9 @@ static const char * const fragment_src =
     "  o = vec4(sqrt(c), 1.0);\n"
     "}\n";
 
-enum { SLOTS_M = 40, SLOTS_W = 28, SLOTS = SLOTS_M + SLOTS_W, MOST = 1400 };
+// (and after everybody's: a man and a woman on their backs over the crowd, one of each holding somebody up; then, made as they're drawn, whoever's hands are on their way there)
+enum { SLOTS_M = 40, SLOTS_W = 28, S_SURF = SLOTS_M + SLOTS_W, S_CARRY = S_SURF + 2, SLOTS = S_CARRY + 2, LIFTERS = 24, ROWS = SLOTS + LIFTERS, MOST = 1400 };
+typedef char surf_row_is_the_shaders[S_SURF == 68 ? 1 : -1];
 #define C3_FILE "crowd3d_5.bin"
 
 typedef struct {
@@ -1871,7 +1876,7 @@ static bool people_send(const People * P)
         glBindTexture(GL_TEXTURE_2D, C.bones[k]);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-        glTexImage2D(GL_TEXTURE_2D, 0, G_RGBA32F, PBONES * 3, SLOTS, 0, GL_RGBA, GL_FLOAT, NULL);
+        glTexImage2D(GL_TEXTURE_2D, 0, G_RGBA32F, PBONES * 3, ROWS, 0, GL_RGBA, GL_FLOAT, NULL);
     }
     glBindTexture(GL_TEXTURE_2D, 0);
     glActiveTexture_(G_TEX0);
@@ -1961,6 +1966,53 @@ static double danced;
 static int dance_mood;
 static bool dancing;
 
+#define HAND_TO(h, x, y, z) ((h)[0] = (x), (h)[1] = (y), (h)[2] = (z))
+// Somebody lying on the crowd's hands: on their feet as ever, one arm at the sky and the other out, their legs going; then all of them tipped back about the hips, and rolled a little
+// from hand to hand
+static void surf_poses(const CrowdLook * look, int into)
+{
+    const float b = (float)(look->beat - floor(look->beat / 64) * 64), r[4] = {0.7f, 0.6f, 0.4f, 0.5f}, hit = on_beat(b, 1.3f), sw = swing(b);
+    for (int w = 0; w < 2; w++) {
+        Stance s;
+        stance_of(MV_NOD, b, b, r, 77u + (uint32_t)w, 1, 1, &s);
+        const float lie = look->surf * look->surf * (3 - 2 * look->surf);
+        s.root[0] = s.root[1] = s.root[2] = s.hop = s.tip = s.side = 0;
+        s.bend = -0.16f * lie, s.nod = 0.25f * lie, s.look = 0.5f * sw * lie;
+        // (up is the way their front faces, lying down)
+        HAND_TO(s.hand[1], 0.24f + 0.10f * sw, 0.20f + 0.10f * hit, 0.93f), HAND_TO(s.hand[0], 0.86f, 0.30f + 0.10f * sw, 0.30f + 0.15f * hit);
+        s.up[0] = s.up[1] = 0;
+        for (int h = 0; h < 2; h++) {
+            s.step[h][0] = 0.10f * lie, s.step[h][1] = 0, s.lift[h] = lie * (0.10f + 0.12f * (h ? sw : -sw));
+            s.curl[h][0] = 0.3f, s.curl[h][1] = 0, s.curl[h][2] = h ? 1 : 0.2f, s.curl[h][3] = 0;       // (horns)
+        }
+        float * pal = C.pal[into][S_SURF + w];
+        stance_pose(&joints_of[w], &s, pal, C.hand[into][S_SURF + w]);
+        const float * hips = joints_of[w].pelvis, an = 1.5f * lie, roll = lie * (0.16f * swing(b * 0.5f) + 0.05f * sw), c = cosf(an), n = sinf(an), cr = cosf(roll), sr = sinf(roll);
+        // (tipped back: what was up goes behind them, what was before them up; rolled about the way they lie)
+        const float A[9] = {cr, -sr * c, sr * n, sr, cr * c, -cr * n, 0, n, c};
+        for (int k = 0; k < PBONES; k++) {
+            float * o = pal + k * 12, m[12];
+            for (int i = 0; i < 3; i++) {
+                for (int j = 0; j < 4; j++)
+                    m[i * 4 + j] = A[i * 3] * o[j] + A[i * 3 + 1] * o[4 + j] + A[i * 3 + 2] * o[8 + j];
+                m[i * 4 + 3] += (i == 1 ? hips[1] * (1 - lie) : hips[i]) - (A[i * 3] * hips[0] + A[i * 3 + 1] * hips[1] + A[i * 3 + 2] * hips[2]);
+            }
+            memcpy(o, m, sizeof(m));
+        }
+        C.held[into][S_SURF + w] = -1;
+        // and whoever has them on their hands
+        stance_of(MV_NOD, b, b, r, 177u + (uint32_t)w, 1, 1, &s);
+        s.nod = -0.30f, s.look = 0;
+        for (int h = 0; h < 2; h++) {
+            HAND_TO(s.hand[h], 0.26f, 0.93f + 0.04f * (h ? sw : -sw), 0.12f);
+            s.palm[h][0] = 0, s.palm[h][1] = 1, s.palm[h][2] = 0, s.up[h] = 1, s.out[h] = 0.5f;
+            s.curl[h][0] = s.curl[h][1] = s.curl[h][2] = s.curl[h][3] = 0.12f;
+        }
+        stance_pose(&joints_of[w], &s, C.pal[into][S_CARRY + w], C.hand[into][S_CARRY + w]);
+        C.held[into][S_CARRY + w] = -1;
+    }
+}
+
 static void poses_make(const CrowdLook * look, int into)
 {
     const double beat = look->beat;
@@ -1971,7 +2023,7 @@ static void poses_make(const CrowdLook * look, int into)
     static const int8_t all_at[2][6] = {{MV_CLAP_UP, MV_JUMP, MV_FIST, MV_WAVE, MV_JUMP, MV_CLAP_UP}, {MV_WAVE, MV_PHONE, MV_CLAP_UP, MV_WAVE, MV_VEE, MV_PHONE}};
     const bool one = look->big && look->mood >= 2;
     const int eight = (int)floor(beat / 8), together = all_at[look->slow][((unsigned)eight * 5u + (unsigned)(eight / 6)) % 6];
-    for (int i = 0; i < SLOTS; i++) {
+    for (int i = 0; i < S_SURF; i++) {
         const uint32_t h = mix((uint32_t)i * 7919u + 17u);
         const float r[4] = {rnd(h, 1), rnd(h, 2), rnd(h, 3), rnd(h, 4)};
         __typeof__(dancer[0]) * w = &dancer[i];
@@ -2022,6 +2074,8 @@ static void poses_make(const CrowdLook * look, int into)
         C.held[into][i] = s.hand[side][1] > 0.55f ? (int8_t)side : -1;
         stance_pose(&joints_of[i >= SLOTS_M], &s, C.pal[into][i], C.hand[into][i]);
     }
+    if (look->surfer)
+        surf_poses(look, into);
     danced = beat, dance_mood = look->mood, dancing = true;
 }
 
@@ -2128,6 +2182,18 @@ void crowd3d_meet(CrowdOne * w)
     memcpy(w->guest, &o, sizeof(o));
 }
 
+void crowd3d_surf(CrowdOne * w)
+{
+    crowd3d_meet(w);
+    Guest o;
+    memcpy(&o, w->guest, sizeof(o));
+    w->pose = (uint8_t)(S_SURF + w->woman), o.as[1] = w->pose;
+    // (in something that's seen from the stage)
+    static const uint8_t bright[4][3] = {{208, 204, 196}, {196, 44, 44}, {214, 172, 48}, {70, 150, 200}};
+    memcpy(o.tint[0], bright[mix(w->id + 7u) % 4], 3), o.tint[0][3] = 235;
+    memcpy(w->guest, &o, sizeof(o));
+}
+
 void crowd3d_draw(const float mv[16], const float eye[3], const CrowdOne * const * who, const float * px, int n, const CrowdLook * look)
 {
     typedef char fits[sizeof(Guest) == sizeof(who[0]->guest) ? 1 : -1];
@@ -2158,9 +2224,26 @@ void crowd3d_draw(const float mv[16], const float eye[3], const CrowdOne * const
     const float k_ = look->beat < turned || look->beat > turned + 4 ? 1 : fminf(1, (float)(look->beat - turned) * 0.55f);
     turned = look->beat;
     star[0] += (look->star[0] - star[0]) * k_, star[1] += (look->star[2] - star[1]) * k_;
+    // (whoever somebody's being handed over: their own pose on its way to the one that holds them up, by how near that one is)
+    static float lifting[LIFTERS][PBONES * 12];
+    int lifters = 0;
+    const CrowdOne * up = look->surfer;
     for (int i = 0; i < n; i++) {
         Guest * o = &g[first[key[i]] + count[key[i]]++];
         memcpy(o, who[i]->guest, sizeof(Guest));
+        if (who[i] == up)
+            continue;
+        if (up && lifters < LIFTERS) {
+            const float dx = o->at[0] - up->p[0], dz = o->at[2] - up->p[2], d = sqrtf(dx * dx * 1.4f + dz * dz * 0.6f);
+            float k = (1.55f - d) / 0.75f * fminf(1, look->surf * 1.5f);
+            if (k > 0.01f && fabsf(up->p[1] - o->at[1]) < 3) {
+                k = k > 1 ? 1 : k * k * (3 - 2 * k);
+                const float * a = C.pal[C.shown][who[i]->pose], * b = C.pal[C.shown][S_CARRY + who[i]->woman];
+                for (int j = 0; j < PBONES * 12; j++)
+                    lifting[lifters][j] = a[j] + (b[j] - a[j]) * k;
+                o->as[1] = (float)(SLOTS + lifters++);
+            }
+        }
         float a = atan2f(o->at[0] - star[0], o->at[2] - star[1]) - o->at[3];
         a -= 6.2831853f * floorf(a / 6.2831853f + 0.5f);
         o->at[3] += (a > 1 ? 1 : a < -1 ? -1 : a) * (0.35f + 0.45f * o->as[3]);
@@ -2188,6 +2271,8 @@ void crowd3d_draw(const float mv[16], const float eye[3], const CrowdOne * const
     glActiveTexture_(G_TEX0 + 1);
     glBindTexture(GL_TEXTURE_2D, C.bones[C.at]);
     glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, PBONES * 3, SLOTS, GL_RGBA, GL_FLOAT, C.pal[C.shown]);
+    if (lifters)
+        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, SLOTS, PBONES * 3, lifters, GL_RGBA, GL_FLOAT, lifting);
     glActiveTexture_(G_TEX0);
     glBindTexture(G_LAYERS, C.pics);
     glDisable(GL_BLEND);
