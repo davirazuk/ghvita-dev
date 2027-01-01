@@ -199,6 +199,8 @@ typedef struct {
     int groove_was;                     // a guitarist's groove step last frame
     double wrap_until;                  // their loop just came round: eased till then
     float ease_keep;                    // the ease running (band3d's ease_keep)
+    double in_t;
+    float in_it;                        // playing (1) or between two parts (0), gone from one to the other in a third of a second
 } BandPart;
 
 typedef struct {
@@ -9804,6 +9806,12 @@ static bool kit_sticks(double beat, double beat_len, Band3DStick st[2])
         const double t0 = was ? was->t : now - never, t1 = next ? next->t : now + never;
         kit_stroke(&st[h], now, t0, was ? was->piece : KIT_READY, was ? was->hard / 100.0f : 0.3f, t1, next ? next->piece : KIT_READY, next ? next->hard / 100.0f : 0.3f);
         busy |= now - t0 < 1.5 * beat_len || t1 - now < 1.2 * beat_len;
+        st[h].ahead = KIT_READY, st[h].soon = 0;
+        for (int i = a; i < kit.n && kit.hit[i].t < now + 0.5; i++)
+            if (kit.hit[i].hand == h && (!was || kit.hit[i].piece != was->piece)) {
+                st[h].ahead = kit.hit[i].piece, st[h].soon = kit_ease(1 - (kit.hit[i].t - now) / 0.5);
+                break;
+            }
     }
     return busy;
 }
@@ -10591,6 +10599,10 @@ static void draw_band(double beat)
             plat_log("band: member %d %s at %.2f", r, playing ? "plays" : "stops", G.t);
         bp->was = playing;
 #endif
+        // (how much they move goes with it, not at once: every sway, nod and lean was that much bigger from one picture to the next, and a head three to six centimetres off, each time a part began or stopped)
+        bp->in_it += ((playing ? 1 : 0) - bp->in_it) * (fabs(G.t - bp->in_t) > 0.5 ? 1 : ease(0.10f));
+        bp->in_t = G.t;
+        const float in_it = bp->in_it * bp->in_it * (3 - 2 * bp->in_it);
         if (r >= 2)
             bp->cell = band_groove_cell(bp, phase, playing, r == me);
         else if (playing && r != 1) {
@@ -10692,10 +10704,10 @@ static void draw_band(double beat)
             w *= cosf(k * 2 * pi);
             bottom -= sinf(k * pi) * 0.22f * m[2];
         }
-        float dip = (r ? bob * (playing ? 1 : 0.5f) + bp->pulse * 0.05f : bob * 0.3f + bp->pulse * 0.035f) * m[2] +
+        float dip = (r ? bob * (0.5f + 0.5f * in_it) + bp->pulse * 0.05f : bob * 0.3f + bp->pulse * 0.035f) * m[2] +
                     slump * m[2];
         // the guitars' bodies move in their pictures now: the card's own sway only adds a little
-        float lean = (r ? (i & 1 ? sway : -sway) * (playing ? 1 : 0.4f) * (r >= 2 ? 0.45f : 1) : 0) * m[2];
+        float lean = (r ? (i & 1 ? sway : -sway) * (0.4f + 0.6f * in_it) * (r >= 2 ? 0.45f : 1) : 0) * m[2];
         if (r >= 2) {
             // They stand on their marks (band_wander keeps them there), so no foot-to-foot walking bob: it read as
             // shuffling in place. Their side-to-side life comes from the clips themselves.
@@ -10794,14 +10806,14 @@ static void draw_band(double beat)
                 // (each beat's dip a little different: the same curve every beat is a metronome, not a player)
                 float wob = 0.035f * sinf((float)(bt * 0.7 + r * 1.9f));
                 float k = powf(0.5f + 0.5f * cosf((float)(bt - floor(bt) + wob) * 2 * pi), 1.5f);
-                float deg = r >= 2 ? 13 : r == 0 ? (playing ? 16 : 9) : bp->mic > 0.5f ? 2.5f : 5;
-                float e = (0.45f + 0.55f * G.band_loud) * fminf(mood, 1.3f) * (playing ? 1 : 0.5f);
+                float deg = r >= 2 ? 13 : r == 0 ? (9 + 7.0f * in_it) : bp->mic > 0.5f ? 2.5f : 5;
+                float e = (0.45f + 0.55f * G.band_loud) * fminf(mood, 1.3f) * (0.5f + 0.5f * in_it);
                 deg *= e * (0.82f + 0.18f * sinf((float)(bt * pi * 0.5f) + r * 2.1f));
                 d3.nod = k * deg * pi / 180;
                 // and the head living through it: a slow turn and tilt, two periods that never line up (not a new loop),
                 // wider while their part rests (looking about), held front while she sings into the mic
                 float ph = r * 1.7f, tt = (float)G.t;
-                float live = (playing ? 1 : 1.6f) * (0.35f + 0.65f * fminf(mood, 1.2f)) * (0.55f + 0.45f * G.band_loud);
+                float live = (1.6f + -0.6f * in_it) * (0.35f + 0.65f * fminf(mood, 1.2f)) * (0.55f + 0.45f * G.band_loud);
                 float yaw = sinf(tt * 0.23f + ph) + 0.55f * sinf(tt * 0.117f + ph * 2.3f);
                 float rol = sinf(tt * 0.19f + ph + 2.1f) + 0.45f * sinf(tt * 0.31f + ph * 1.4f);
                 if (r == 1 && bp->mic > 0.5f) {
@@ -10824,14 +10836,14 @@ static void draw_band(double beat)
                 // Rotate the upper body and instrument together, keeping feet planted.
                 if (r >= 2) {
                     float pulse = sinf((float)bt * (pi * 0.5f) + ph);
-                    float drive = (playing ? 1.0f : 0.55f) * (G.big_section || G.sp_active ? 1.25f : 0.8f);
+                    float drive = (0.55f + 0.45f * in_it) * (G.big_section || G.sp_active ? 1.25f : 0.8f);
                     brl += pulse * drive;
                     byw += 0.65f * drive * sinf((float)bt * (pi * 0.5f) + ph - 0.65f);
                 }
                 // The drummer's: off the stool with it, side to side from beat to beat, the shoulders round over two, harder in a chorus.
                 // (Only his arms and a small nod went with the music, in a band where everybody else did)
                 if (r == 0) {
-                    const float drive = (playing ? 1.0f : 0.3f) * (G.big_section || G.sp_active ? 1.45f : 1.0f);
+                    const float drive = (0.3f + 0.7f * in_it) * (G.big_section || G.sp_active ? 1.45f : 1.0f);
                     brl += 3.6f * drive * sinf((float)bt * pi + 0.3f);
                     byw += 3.0f * drive * sinf((float)bt * (pi * 0.5f) + 0.9f);
                 }

@@ -61,6 +61,8 @@ typedef struct Band3DStick {
     float go;                   // how far along (0..1)
     float lift;                 // off the head: 0 on it, 1 a whole wind-up
     float spin, high;           // twirled in the hand this far round (radians), the hand up for it this much (0..1)
+    int ahead;                  // the next piece it's to go to, and how soon that is (soon: 0 half a second off and more, 1 now): the body leans before the stick's there
+    float soon;
 } Band3DStick;
 
 typedef struct {

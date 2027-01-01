@@ -2,6 +2,16 @@
 
 Every change to the standalone game and to the port workspace is listed here, newest first.
 
+## 2027-01-01 (18) — A band that doesn't flick
+Every joint of all four, pose by pose, over nineteen minutes of six songs: what moves further in a sixtieth of a second than a body does. The worst was nine centimetres; it's under five now, and a tenth fewer of them.
+- **The drummer starts again without a snap.** His rest and his groove are two loops, with another seat under him in each, and the one cut to the other: the foot on his hi-hat nine centimetres off in one picture, his head three. What eases everybody from one loop to the next was there for him too, and looked at hips,
+  chest and head alone; it looks at his thighs now (`inertia`).
+- **He sees a far drum coming.** He leaned when the stick was already out of reach: seven centimetres of the whole of him in three pictures, out to a crash and back. He knows what each hand goes to for half a second ahead now, leans in time and comes back as easily (`kit_sticks`' `ahead`, `drum_sticks`). Every
+  stroke still lands.
+- **Beginning and stopping glide.** How much each of them sways, nods and leans depends on whether they're playing, and that went from one to the other in a picture: a third of a second, for all four.
+- **A foot that can't be reached takes a step** (`feet_plant`): leaning further than a leg goes dragged the foot along, up to six centimetres, till it had been left sixteen behind.
+- Tests: `GHV_OLDLEGS=1`, `GHV_NOSTEP=1`: as they were; `GHV_HOLDLOG` says where each sole really is.
+
 ## 2027-01-01 (17) — A crowd that minds, a drummer with a head, and floors as they were painted
 - **The crowd answers what you do** (`crowd_minds`, `MV_GROAN`): a streak of forty and more let go and hands go to heads all over the floor, every fifty notes in a row a shout, and when the band goes down for a break a floor that's won over claps it through. And nobody's beside their own double
   (`crowd3d_deal`): sixty-eight ways of moving were dealt to everybody by chance, and on a floor of a thousand near three hundred pairs side by side did the very same thing at the very same moment; none do now.

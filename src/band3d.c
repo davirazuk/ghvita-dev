@@ -215,6 +215,8 @@ struct Band3D {
     void * sk_px[5];
 #endif
     // foot lock: each foot's place last pose (planted or not), and the whole body's shift that keeps a planted one still
+    float lean_was[3];          // how far a drummer was leaning to what he was hitting, and when (drum_sticks)
+    double lean_t;
     float fl_prev[2][3], fl_off[3], fl_lo;     // (fl_lo: the last pose's lowest point, 1e9 none yet)
     float fl_dy;                // down onto the floor: a capture standing up on something (fl_up: since when, 0 down)
     double fl_up;
@@ -6057,6 +6059,18 @@ static bool foot_prop(const Band3D * m, int b)
     return b >= 128 || m->still[b] || (m->stand_ok > 0 && b >= 122 && b <= (m->mic_in_stand ? 125 : 124));
 }
 
+static bool no_step(void)
+{
+#ifdef __vita__
+    return false;
+#else
+    static int off = -1;
+    if (off < 0)
+        off = getenv("GHV_NOSTEP") != NULL;     // tests: dragged along, as they were
+    return off;
+#endif
+}
+
 // stand: they're on their feet (a drummer sits, his on the pedals: only put where they're to be)
 static void feet_plant(Band3D * m, float (*M)[12], double stamp, bool stand)
 {
@@ -6142,6 +6156,14 @@ static void feet_plant(Band3D * m, float (*M)[12], double stamp, bool stand)
         ArmIK ik;
         if (!leg_ik((const float (*)[3])m->leg_j[k], M[LEG[k]], M[LEG[k] + 1], ank, fwd, &ik))
             continue;
+        // (as far as the leg goes: past that the foot came along over the floor, up to six centimetres in a fifth of a second, till it had been left sixteen behind. Somebody leaning that far takes a step. From where
+        // it's got to, not from where it was to be)
+        const float sx = ank[0] - ik.h1[0], sz = ank[2] - ik.h1[2];
+        if (h->on && stand && !no_step() && sx * sx + sz * sz > 0.010f * 0.010f) {
+            h->on = false, h->air = 0;
+            h->off[0] -= sx, h->off[2] -= sz;
+            h->vel[0] = h->vel[1] = h->vel[2] = 0;
+        }
         arm_ik_move(M[LEG[k]], &ik, 0);
         arm_ik_move(M[LEG[k] + 1], &ik, 1);
         for (int c = 0; c < 3; c++) {
@@ -7641,8 +7663,9 @@ static void inertia(Band3D * m, const Band3DDraw * d, float (*M)[12], bool notur
     // two moving poses mixed (a moment coming in or going out) turn corners where they part: followed a little behind
     const bool fading = d->ease && d->ease_keep > 0.7f && d->ease_keep < 0.75f;
     // a seam: the frames themselves broke off - a bone not where its last two places were taking it. The hips, the chest or
-    // the head by 4.5 cm in a frame, or most of the body (the hands strike, and strum, that hard on their own)
-    float worst = 0, hands = 0;
+    // the head by 4.5 cm in a frame, or most of the body (the hands strike, and strum, that hard on their own). Or a thigh by 3.5: a drummer who starts again after a bar's rest had another seat under him, his
+    // head three centimetres off and the foot on his hi-hat nine, and nobody was looking at his legs
+    float worst = 0, hands = 0, legs = 0;
     int jumped = 0;
     if (st > 0.4f && I->have_raw2 && I->steps > 0.4f)
         for (int b = 0; b < nb && b < 128; b++) {
@@ -7656,7 +7679,16 @@ static void inertia(Band3D * m, const Band3DDraw * d, float (*M)[12], bool notur
                 worst = q > worst ? q : worst;
             if (b == 9 || b == 10 || b == 13 || b == 14)
                 hands = q > hands ? q : hands;
+            if (drums && (b == 15 || b == 18))      // (whoever's standing kicks and leaps)
+                legs = q > legs ? q : legs;
         }
+#ifndef __vita__
+    static int old_legs = -1;
+    if (old_legs < 0)
+        old_legs = getenv("GHV_OLDLEGS") != NULL;   // tests: nobody looking at them
+    if (old_legs)
+        legs = 0;
+#endif
     if (fading) {
         // (its own easing: a third of the way a frame, from where the last frame had it)
         float k = 1 - powf(d->ease_keep, st);
@@ -7666,7 +7698,7 @@ static void inertia(Band3D * m, const Band3DDraw * d, float (*M)[12], bool notur
     }
     // (and an arm that breaks off by itself: a singer's strikes nothing, a guitarist's strum is quick)
     const float arm = (drums ? 9 : m->stand_ok > 0 ? 0.055f : 0.085f) * often;
-    const bool seam = !seldom && (worst > 0.045f * 0.045f * often * often || jumped * 2 > (nb < 128 ? nb : 128) || hands > arm * arm);
+    const bool seam = !seldom && (worst > 0.045f * 0.045f * often * often || legs > 0.035f * 0.035f * often * often || jumped * 2 > (nb < 128 ? nb : 128) || hands > arm * arm);
     // (a leap, a moment, another loop: known before it shows)
     const bool change = seam || (d->ease && !I->was_ease) || (I->fading && !fading);
     I->was_ease = d->ease, I->fading = fading;
@@ -8956,7 +8988,7 @@ static void drum_sticks(Band3D * m, const Band3DDraw * d, float (*M)[12])
     if (m->kit_ok < 0)
         return;
     StickArm A[2];
-    float lean[3] = {0};
+    float lean[3] = {0}, soon[3] = {0};
     for (int h = 0; h < 2; h++) {
         const Band3DStick * s = &d->stick[h];
         const KitPiece * p = &kit_piece[s->from], * q = &kit_piece[s->to];
@@ -8989,6 +9021,32 @@ static void drum_sticks(Band3D * m, const Band3DDraw * d, float (*M)[12])
         const float D = unit3(u), over = D - 0.93f * stick_reach(m, h, &A[h]);
         for (int c = 0; c < 3 && over > 0; c++)
             lean[c] += u[c] * over;
+        // (and the piece it goes to next, if that's out of reach: he sees it coming)
+        if (s->soon > 0) {
+            const KitPiece * n = &kit_piece[s->ahead];
+            StickArm N = A[h];
+            N.dev = n->dev, N.ext = n->ext, N.roll = n->roll, N.out = n->out, N.down = n->down, N.lift = 0.3f;
+            float v[3] = {n->at[h][0] - A[h].S[0], n->at[h][1] - A[h].S[1], n->at[h][2] - A[h].S[2]};
+            const float far2 = unit3(v) - 0.93f * stick_reach(m, h, &N);
+            for (int c = 0; c < 3 && far2 > 0; c++)
+                soon[c] += v[c] * far2 * s->soon;
+        }
+    }
+    // He leans as far as the stick asks for, never less; but into it half a second ahead, and out of it a tenth of what's left a frame. It was there only while the stick was: seven centimetres of the whole of him in
+    // three pictures, out to a crash and back
+    {
+        const double gap = d->stamp - m->lean_t;
+        const bool fresh = d->fresh || gap < 0 || gap > 0.2;
+        const float keep = fresh ? 0 : powf(0.90f, (float)(gap * 60));
+        float was[3] = {m->lean_was[0] * keep, m->lean_was[1] * keep, m->lean_was[2] * keep};
+        for (int k = 0; k < 2; k++) {
+            float * w = k ? was : soon, way[3] = {w[0], w[1], w[2]};
+            const float much = unit3(way), more = much - dot3(lean, way);
+            for (int c = 0; c < 3 && much > 1e-5f && more > 0; c++)
+                lean[c] += way[c] * more;
+        }
+        memcpy(m->lean_was, lean, sizeof(lean));
+        m->lean_t = d->stamp;
     }
     const float ll = sqrtf(dot3(lean, lean));
     if (ll > 1e-4f) {
