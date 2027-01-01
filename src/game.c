@@ -222,6 +222,7 @@ static struct {
     float rate_off;
     int16_t * phrase;           // the Star Power phrase a note belongs to (-1)
     bool * phrase_ok;
+    double up_t[6];                     // when each lane was let go of
     double judged_t[6];                 // when a note on each lane was last hit or missed
     uint8_t * roll;                     // gems the hits before them carry: drum rolls, and tremolos
     Zone rolls[MAX_ROLLS], gaps[MAX_ZONES];     // where the highway marks them
@@ -11701,9 +11702,11 @@ static void popup(const char * text)
 
 static float fade(float z)
 {
-    if (z < Z_FAR * 0.6f)
+    // (Guitar Hero 3's are whole till the last of it: with its speed, ours are too)
+    const float from = cfg.speed > 10 ? 0.8f : 0.6f;
+    if (z < Z_FAR * from)
         return 1;
-    float a = 1 - (z - Z_FAR * 0.6f) / (Z_FAR * 0.4f);
+    float a = 1 - (z - Z_FAR * from) / (Z_FAR * (1 - from));
     return a < 0 ? 0 : a * a * (3 - 2 * a);
 }
 
@@ -12204,7 +12207,7 @@ static void reset_play(void)
     G.shot_sp = false;
     G.focus_solo = 0;
     for (int l = 0; l < 6; l++)
-        G.pad_t[l] = G.judged_t[l] = -100;
+        G.pad_t[l] = G.judged_t[l] = G.up_t[l] = -100;
     G.slip_t = -100;
     G.run_told = false;
     G.free_hits = 0;
@@ -13047,10 +13050,12 @@ static bool game_load(Song * song, int part, int diff)
             G.vox_stem = i;             // a singer recorded apart, with no part charted for it
     ear.peak = 0;                       // the singer listens afresh
     ear.heard = -100;
-    // (11: Guitar Hero 3's own, which shows a note this long before its time on each difficulty, however long the highway is)
-    static const double gh3_look[4] = {2.33, 1.5, 1.29, 1.11};
+    // (11: Guitar Hero 3's own: a note's this long on its way, by difficulty. From its scripts, as they are on its disc: scroll_time, 3.5, 3, 2.75 and 2.5, less destroy_time, 1, which is
+    // what its highway runs at too (setup_highway). It was 2.33, 1.5, 1.29 and 1.11, scroll_time over game_speed, and a third too fast. On our highway, which has the far end theirs has,
+    // that puts a note where theirs is all through its last second, a few lines out at the most; a longer or a shorter one runs at the same pace)
+    static const double gh3_look[4] = {2.5, 2.0, 1.75, 1.5};
     const double far_end = cfg.hw_length == 0 ? 8.5 : cfg.hw_length == 2 ? 14.5 : 11.0;
-    G.speed = (cfg.speed > 10 ? far_end / gh3_look[G.diff & 3] : 4.0 + cfg.speed * 0.8) * (gmods.speed_k > 0.2f ? gmods.speed_k : 1);   // (the Tour's Hyperspeed)
+    G.speed = (cfg.speed > 10 ? 11.0 / gh3_look[G.diff & 3] : 4.0 + cfg.speed * 0.8) * (gmods.speed_k > 0.2f ? gmods.speed_k : 1);   // (the Tour's Hyperspeed)
     G.highway = strcmp(cfg.highway, "own") ? res_highway(cfg.highway) : NULL;     // ("own": the guitarist's, once picked)
     pick_venue(song);
     if (!G.highway)
@@ -14975,6 +14980,20 @@ static bool chord_done(uint8_t got, uint8_t frets)
     return l_ok && r_ok && !(got & ~frets);
 }
 
+// the frets that are down, for a chord that's being finished on buttons: one let go of a moment ago is too. Played without a strum, red and yellow, then yellow and blue a tenth of a second
+// after, is R+Y and then B, the finger on its way off the yellow as the blue goes down: ten of the twenty-four like it in a run of Breed were missed for it, with every key pressed in time
+#define LIFT_GRACE 0.08
+static uint32_t frets_down(void)
+{
+    uint32_t f = G.held;
+    if (G.drums || press_engine() || (G.replaying && replay_info() && replay_info()->build < 1331))
+        return f;
+    for (int l = 0; l < 5; l++)
+        if (G.t - G.up_t[l] <= LIFT_GRACE)
+            f |= 1u << l;
+    return f;
+}
+
 static bool press_note(int lane)
 {
     const Part * p = G.part;
@@ -15012,11 +15031,11 @@ static bool press_note(int lane)
         // a chord's keys come down together: a key pressed long after the others starts it again from the frets
         // still held (a slow roll across the keys isn't a chord)
         if (G.got[i] && G.got_t && G.t - G.got_t[i] > CHORD_SPREAD && !press_engine())
-            G.got[i] = G.drums ? 0 : (uint8_t)(G.held & n->frets & ~bit);
+            G.got[i] = G.drums ? 0 : (uint8_t)(frets_down() & n->frets & ~bit);
         if (!G.got[i] && G.got_t)
             G.got_t[i] = (float)G.t;
         // the fingers already down count: a repeated chord needs just one key pressed again
-        G.got[i] |= bit | (G.drums || press_engine() ? 0 : G.held & n->frets);
+        G.got[i] |= bit | (G.drums || press_engine() ? 0 : frets_down() & n->frets);
         if (G.drums && cfg.drum_hits)
             pad_sound(lane, n, 0.5f);
         if (chord_done(G.got[i], n->frets)) {
@@ -15057,6 +15076,19 @@ static bool after_tremolo(int lane)
     return false;
 }
 
+// a key of a note that's been played already, while that note could still be: the rest of a chord that counted as its first fingers came down, and no stray one
+static bool own_late(int lane)
+{
+    if (G.drums || press_engine() || (G.replaying && replay_info() && replay_info()->build < 1331))
+        return false;
+    const Part * p = G.part;
+    const uint8_t bit = lane == LANE_OPEN ? FRET_OPEN : 1 << lane;
+    for (int i = G.first - 1; i >= 0 && i >= G.first - 6; i--)
+        if (G.state[i] == HIT && (p->notes[i].frets & bit) && G.t <= p->notes[i].time / 1e6 + win_late(i))
+            return true;
+    return G.first < p->note_count && G.state[G.first] == HIT && (p->notes[G.first].frets & bit);
+}
+
 static void press_lane(int lane)
 {
     if (press_note(lane))
@@ -15066,7 +15098,7 @@ static void press_lane(int lane)
         pad_sound(lane, NULL, gap ? 0.9f : 0.5f);
     // a finger coming down just after its chord counted, or a press just late for a note that's already cost the miss,
     // isn't a stray one
-    if (G.t - G.judged_t[lane] < PRESS_GRACE)
+    if (G.t - G.judged_t[lane] < PRESS_GRACE || own_late(lane))
         return;
     // a stray drum hit is just a fill, and heard in a gap of the chart
     if (!G.drums) {
@@ -16698,6 +16730,9 @@ static int game_tick(const Pad * pad, uint32_t pressed, const RFrame * rf)
             struck_again(rf->pressed);
     }
     uint32_t let_go = G.held & ~held;
+    for (int lane = 0; lane < 6; lane++)
+        if (let_go & (1u << lane))
+            G.up_t[lane] = G.t;
     G.held = held;
     for (int lane = 0; lane < 6; lane++)
         if (lanes_pressed & (1 << lane))

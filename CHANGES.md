@@ -2,6 +2,13 @@
 
 Every change to the standalone game and to the port workspace is listed here, newest first.
 
+## 2027-01-01 (3) — Guitar Hero 3's speed, as its own scripts have it; chords on buttons
+- **Note speed "Guitar Hero 3" is Guitar Hero 3's**: a note's 1.5 s on its way on Expert, 1.75 on Hard, 2 on Medium and 2.5 on Easy. It was 1.11, 1.29, 1.5 and 2.33, a third too fast: `scroll_time` over `game_speed`, where its highway runs at `scroll_time` less `destroy_time`
+  (setup_highway, read from the game's own disc). Against the perspective its scripts make (generate_pos_table) ours has a note within a few lines of theirs all through its last second. And notes at that speed are whole nearly to the far end, as there.
+- **Chords played without a strum** (`frets_down`): a fret let go of 80 ms ago at the most is still down for the chord being finished. Red and yellow and then yellow and blue a tenth of a second after is R+Y and B, the finger on its way off the yellow: ten of twenty-four such
+  were missed in a run of Breed with every key pressed in time. **A note's own keys inside its window are never a stray press** (`own_late`): a chord could count as its first fingers came down and the rest of them break the streak. That run, its presses as they were, judged
+  again by the Guitar Hero 3 window: 760 of 941 notes as it was played (on GH3 Precision), 885 now. Replays from before this are judged as they were.
+
 ## 2027-01-01 (2) — Sticks twirled
 - **Drummers twirl a stick** (`Band3DStick.spin`): where a hand has most of a second and nothing to hit in it, now and then it's lifted clear of the kit and the stick goes round in it, once or as many times as there's room for, and it's still again a fifth of a second before
   the stroke. One in five seconds at the most. `GHV_TWIRL=100` all it can, `0` none.
