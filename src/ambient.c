@@ -109,7 +109,7 @@ static int some(int n)
 
 // ------------------------------------------------------------------------------------------------ the small pictures
 
-enum { BAT, GULL, LANTERN, BALL, BALLOON, VINYL, CELLS };
+enum { BAT, GULL, LANTERN, BALL, BALLOON, VINYL, MIRROR, DRONE, CELLS };
 enum { CELL = 64, ACROSS = 256, DOWN = 128 };
 static Tex * art;
 static Sprite cell[CELLS];
@@ -161,6 +161,23 @@ static void art_at(int k, float u, float v, float o[4])
         const float an = atan2f(y, x), shine = powf(fabsf(cosf(an - 0.6f)), 14) * 0.42f, groove = 0.05f + 0.035f * cosf(r * 95);
         const bool label = r < 0.36f, ring = r > 0.30f && r < 0.33f, mark = label && y > 0.10f && y < 0.17f && fabsf(x) < 0.17f;
         o[0] = o[1] = o[2] = label ? ring || mark ? 0.25f : 0.95f : unit(groove + shine), o[3] = 1;
+    } else if (k == MIRROR) {
+        // (little mirrors in rows, each showing another bit of the room)
+        const float x = (u - 0.5f) / 0.47f, y = (0.5f - v) / 0.47f, r = x * x + y * y;
+        if (r >= 1)
+            return;
+        const float z = sqrtf(1 - r), lat = asinf(y) / 1.5708f * 7, lon = atan2f(x, z) / 1.5708f * 7, a = lat - floorf(lat), b = lon - floorf(lon);
+        const float bit = rnd(mix((uint32_t)((int)floorf(lat) * 57 + (int)floorf(lon) * 131 + 9000)), 1), gap = a < 0.10f || b < 0.10f ? 0.35f : 1;
+        o[0] = o[1] = o[2] = unit((0.16f + 0.80f * bit * bit) * (0.45f + 0.55f * z) * gap), o[3] = 1;
+    } else if (k == DRONE) {
+        // (from the side: its body, an arm to either side and a rotor turning over the end of each)
+        const float x = fabsf(u - 0.5f), y = v - 0.52f, bx = x / 0.15f, by = y / 0.10f;
+        const bool body = bx * bx + by * by < 1, arm = x < 0.40f && fabsf(y + 0.03f) < 0.020f, mast = fabsf(x - 0.37f) < 0.016f && y > -0.13f && y < 0;
+        const float rx = (x - 0.37f) / 0.125f, ry = (y + 0.14f) / 0.020f;
+        if (body || arm || mast)
+            o[0] = o[1] = 0.20f - 0.5f * y, o[2] = o[0] + 0.03f, o[3] = 1;
+        else if (rx * rx + ry * ry < 1)
+            o[0] = o[1] = o[2] = 0.5f, o[3] = 0.55f;
     } else {
         const float x = (u - 0.5f) / 0.36f, y = (v - 0.44f) / 0.42f, r = x * x + y * y * (y > 0 ? 1.15f : 1);
         if (r < 1) {
@@ -493,6 +510,141 @@ static void balloons(int n, float every)
     }
 }
 
+// A shaft of light from a place, along dir (a unit): bright where it starts, gone at its end
+static void ray(const float from[3], const float dir[3], float length, float w0, float w1, const Sprite * s, const float c[3], float a)
+{
+    float side[3] = {L.b[1] * dir[2] - L.b[2] * dir[1], L.b[2] * dir[0] - L.b[0] * dir[2], L.b[0] * dir[1] - L.b[1] * dir[0]}, q[4][3];
+    const float sl = sqrtf(side[0] * side[0] + side[1] * side[1] + side[2] * side[2]);
+    if (sl < 0.05f || a < 0.01f)
+        return;                         // (looked at along its length)
+    for (int k = 0; k < 3; k++) {
+        const float n = side[k] / sl, end = from[k] + dir[k] * length;
+        q[0][k] = from[k] + n * w0, q[1][k] = end + n * w1, q[2][k] = end - n * w1, q[3][k] = from[k] - n * w0;
+    }
+    const uint32_t foot = ink(c, a), out = ink(c, 0), cc[4] = {foot, out, out, foot};
+    quad((const float (*)[3])q, s, cc);
+}
+
+static Sprite dot_middle(void)
+{
+    const float u = (F->dot->u0 + F->dot->u1) / 2;
+    return (Sprite){F->dot->tex, u, F->dot->v0, u, F->dot->v1, 1, 1};
+}
+
+// Drones on patrol over the crowd, in a ring: their rotors a blur, a searchlight going over the heads below, a red light that blinks
+static void drones(int n, float pulse)
+{
+    const StagePlace * g = F->at;
+    const Sprite mid = dot_middle();
+    float at[6][3];
+    n = F->small ? 2 : n > 6 ? 6 : n;
+    for (int i = 0; i < n; i++) {
+        const float an = T * 0.16f + i * TAU / n + 0.25f * sinf(T * 0.23f + i * 1.7f), ph = i * 2.1f;
+        at[i][0] = g->mid[0] + (g->half + 3.0f) * cosf(an), at[i][1] = g->mark[1][1] + 4.1f + 0.5f * (i & 1) + 0.16f * sinf(T * 1.1f + ph) + 0.05f * sinf(T * 3.7f + ph), at[i][2] = g->edge + 6.0f + 4.0f * sinf(an);
+        face(at[i], 0.52f, 0.52f, 0.10f * sinf(T * 0.8f + ph), &cell[DRONE], ink3(0.55f + 0.45f * F->air[0], 0.55f + 0.45f * F->air[1], 0.60f + 0.40f * F->air[2], unit((away(at[i]) - 1.6f) / 1.5f)));
+    }
+    send(&cell[DRONE], false);
+    static const float white[3] = {0.62f, 0.88f, 1};
+    for (int i = 0; i < n; i++) {
+        const float sx = 0.42f * sinf(T * 0.55f + i * 2.4f), sz = 0.34f * cosf(T * 0.43f + i * 1.3f), l = 1 / sqrtf(1 + sx * sx + sz * sz), dir[3] = {sx * l, -l, sz * l};
+        const float eye[3] = {at[i][0], at[i][1] - 0.07f, at[i][2]};
+        ray(eye, dir, 5.6f, 0.05f, 1.15f, &mid, white, (0.34f + (F->calm ? 0.03f : 0.10f) * pulse) * nearby(eye));
+    }
+    send(&mid, true);
+    for (int i = 0; i < n; i++) {
+        const float eye[3] = {at[i][0], at[i][1] - 0.07f, at[i][2]}, back[3] = {at[i][0] - 0.16f * L.r[0], at[i][1] + 0.03f, at[i][2] - 0.16f * L.r[2]}, u = T * 0.9f + i * 0.37f, on = unit(1 - fabsf(u - floorf(u) - 0.12f) * 9);
+        face(eye, 0.20f, 0.20f, 0, F->dot, ink(white, 0.85f * nearby(eye)));
+        if (on > 0)
+            face(back, 0.22f, 0.22f, 0, F->dot, ink3(1, 0.10f, 0.06f, on * nearby(back)));
+    }
+    send(F->dot, true);
+}
+
+// A mirror ball on its wire, turning: a spray of thin beams through the smoke, and a glint here and there on it
+static void mirror_ball(const float p[3], float r, float loud)
+{
+    const Sprite mid = dot_middle();
+    const float wire[3] = {p[0], p[1] + r + 1.5f, p[2]}, half[3] = {L.r[0] * 0.008f, 0, L.r[2] * 0.008f}, up[3] = {0, 1.5f, 0};
+    put(wire, half, up, F->dot, ink3(0.02f, 0.02f, 0.02f, 0.9f));
+    send(F->dot, false);
+    const float lit = 0.45f + 0.55f * unit((F->air[0] + F->air[1] + F->air[2]) / 3);
+    face(p, r, r, 0, &cell[MIRROR], ink3(lit * (0.5f + 0.5f * F->air[0]), lit * (0.5f + 0.5f * F->air[1]), lit * (0.5f + 0.5f * F->air[2]), nearby(p)));
+    send(&cell[MIRROR], false);
+    const int n = some(34);
+    for (int pass = 0; pass < 2; pass++) {
+        for (int i = 0; i < n; i++) {
+            // (spread evenly over the lower part of it, turning with it)
+            const float y = 0.25f - 1.10f * (i + 0.5f) / n, out = sqrtf(1 - y * y), an = i * 2.39996f + T * 0.32f, dir[3] = {out * cosf(an), y, out * sinf(an)};
+            const float c[3] = {0.45f + 0.55f * F->air[0], 0.45f + 0.55f * F->air[1], 0.45f + 0.55f * F->air[2]}, k = 0.5f + 0.5f * sinf(T * 0.9f + i * 4.1f);
+            if (!pass) {
+                const float from[3] = {p[0] + dir[0] * r, p[1] + dir[1] * r, p[2] + dir[2] * r};
+                ray(from, dir, 7.5f, 0.012f, 0.10f, &mid, c, (0.13f + 0.12f * k) * (0.6f + 0.4f * loud));
+            } else if (dir[0] * L.b[0] + dir[1] * L.b[1] + dir[2] * L.b[2] > 0.72f) {
+                const float on[3] = {p[0] + dir[0] * r * 1.04f, p[1] + dir[1] * r * 1.04f, p[2] + dir[2] * r * 1.04f};
+                const float wink = k * k * k * k * k * k;           // (one or two at a time: all of them, and it was a white blob)
+                face(on, r * (0.16f + 0.34f * wink), r * (0.16f + 0.34f * wink), 0, F->dot, ink3(1, 1, 1, wink * nearby(p)));
+            }
+        }
+        send(pass ? F->dot : &mid, true);
+    }
+}
+
+// Flyers somebody's thrown about: down over the crowd, turning over as they come
+static void flyers(int n)
+{
+    static const float tone[4][3] = {{0.95f, 0.94f, 0.88f}, {0.98f, 0.84f, 0.25f}, {0.95f, 0.45f, 0.55f}, {0.45f, 0.85f, 0.90f}};
+    const StagePlace * g = F->at;
+    n = some(n);
+    const float lit = 0.35f + 0.65f * unit((F->air[0] + F->air[1] + F->air[2]) / 3), high = g->mark[1][1] + 3.9f - g->low;
+    for (int i = 0; i < n && F->paper; i++) {
+        const uint32_t h = mix((uint32_t)i * 4409u + 23u);
+        const float life = 7 + 5 * rnd(h, 1), run = T / life + rnd(h, 2), u = run - floorf(run), ph = rnd(h, 3) * TAU;
+        const uint32_t turn = mix(h + (uint32_t)(int)floorf(run) * 67u);
+        const float p[3] = {g->mid[0] + (rnd(turn, 1) * 2 - 1) * (g->half + 4) + 0.55f * sinf(T * 1.3f + ph), g->low + high * (1 - u) + 0.10f * sinf(T * 2.6f + ph * 2), g->edge + 1.5f + 7 * rnd(turn, 2) + 0.35f * cosf(T * 1.1f + ph)};
+        const float th = T * (0.8f + 1.2f * rnd(h, 4)) + ph, tip = 1.25f * sinf(T * (2.0f + rnd(h, 5)) + ph), w = 0.085f, l = 0.115f, * c = tone[turn % 4];
+        const float a[3] = {cosf(th) * w, 0, sinf(th) * w}, b[3] = {-sinf(th) * sinf(tip) * l, cosf(tip) * l, cosf(th) * sinf(tip) * l}, k = lit * (0.72f + 0.28f * fabsf(cosf(tip)));
+        put(p, a, b, F->paper, ink3(c[0] * k, c[1] * k, c[2] * k, unit(u * 10) * unit((1 - u) * 8) * unit((away(p) - 1.3f) / 1.5f)));
+    }
+    if (F->paper)
+        send(F->paper, false);
+}
+
+// and a record sent over the heads like a frisbee, every so often, one way and then the other
+static void records(float every)
+{
+    static const float label[4][3] = {{1, 0.25f, 0.20f}, {1, 0.80f, 0.20f}, {0.35f, 0.75f, 1}, {0.55f, 1, 0.45f}};
+    const StagePlace * g = F->at;
+    const float run = T / every, age = (run - floorf(run)) * every, u = age / 2.3f;
+    if (u >= 1 || sour > 0.97f)
+        return;
+    const int k = (int)floorf(run);
+    const uint32_t h = mix((uint32_t)k * 733u + 11u);
+    const float way = k & 1 ? -1 : 1, wide = g->half + 4.5f, lean = 0.35f * way, spin = T * 11, sz = 0.23f;
+    const float p[3] = {g->mid[0] + way * wide * (2 * u - 1), g->low + 2.1f + 5.2f * u * (1 - u) + 0.3f * rnd(h, 1), g->edge + 3.5f + 3 * rnd(h, 2) + 1.2f * sinf(u * 3)};
+    // (flat in the air, its far side up; turning about its middle)
+    const float e[3] = {cosf(lean), sinf(lean), 0}, f[3] = {0, 0.34f, 0.94f}, cs = cosf(spin) * sz, sn = sinf(spin) * sz;
+    float a[3], b[3];
+    for (int i = 0; i < 3; i++)
+        a[i] = e[i] * cs + f[i] * sn, b[i] = f[i] * cs - e[i] * sn;
+    const float * c = label[h % 4], there = unit(u * 12) * unit((1 - u) * 12) * unit((away(p) - 1.3f) / 1.5f);
+    // (black on a dark shop's nobody's to see: the light it catches, and a little of it left behind along its way)
+    for (int i = 0; i < 7; i++) {
+        const float w = fmaxf(0, u - 0.016f * i), q[3] = {g->mid[0] + way * wide * (2 * w - 1), p[1] + 5.2f * (w * (1 - w) - u * (1 - u)), g->edge + 3.5f + 3 * rnd(h, 2) + 1.2f * sinf(w * 3)};
+        face(q, sz * (1.9f - 0.16f * i), sz * (1.1f - 0.10f * i), 0, F->dot, ink(c, there * (i ? 0.20f - 0.025f * i : 0.42f)));
+    }
+    send(F->dot, true);
+    put(p, a, b, &cell[VINYL], ink3(0.35f + 0.65f * c[0], 0.35f + 0.65f * c[1], 0.35f + 0.65f * c[2], there));
+    send(&cell[VINYL], false);
+}
+
+// Smoke lying in layers under a low roof, over the front of the stage and the first rows
+static void haze(const float tint[3], float k, float up)
+{
+    const StagePlace * g = F->at;
+    const float y = g->mark[1][1] + up, lie[4][3] = {{g->mid[0] - 6, y, g->edge + 3}, {g->mid[0] + 1, y + 0.4f, g->edge + 6}, {g->mid[0] + 3, y - 0.2f, g->edge + 1}, {g->mid[0] - 3, y + 0.2f, g->mark[1][2] - 1}};
+    clouds(lie, 4, 6, 24, 0.25f, 2.8f, 0.8f, 2.4f, tint, k);
+}
+
 // ------------------------------------------------------------------------------------------------- venue by venue
 
 static void air_begin(const StageFx * f, double beat)
@@ -584,9 +736,35 @@ void ambient_draw(const StageFx * f, const Venue3D * v, const char * zone, doubl
     } else if (!strcmp(zone, "scifi")) {
         const float tint[3] = {0.45f, 0.95f, 1}, up[3] = {hi[0] + 2, hi[1] + 2, hi[2] + 2};
         motes(190, lo, up, 0.036f, 0.95f, 0.22f, tint);
+        drones(5, pulse);
     } else if (!strcmp(zone, "tool")) {
         const float tint[3] = {1, 0.62f, 0.28f}, up[3] = {hi[0] + 3, hi[1] + 4, hi[2] + 3};
         motes(260, lo, up, 0.036f, 1, 0.30f, tint);
+    } else if (!strcmp(zone, "hob")) {
+        const float blue[3] = {0.56f * air[0], 0.58f * air[1], 0.66f * air[2]}, ball[3] = {g->mid[0], g->mark[1][1] + 3.9f, g->edge + 3.2f};
+        haze(blue, 0.075f, 2.9f);
+        mirror_ball(ball, 0.34f, loud);
+        motes(70, lo, hi, 0.024f, 0.70f, 0.03f, air);
+    } else if (!strcmp(zone, "frathouse")) {
+        const float warm[3] = {0.66f * air[0], 0.56f * air[1], 0.60f * air[2]};
+        haze(warm, 0.06f, 2.6f);
+        balls(2, 0.27f);
+        motes(70, lo, hi, 0.024f, 0.75f, 0.03f, air);
+    } else if (!strcmp(zone, "hotel")) {
+        // (a tiki bar: what its torches give off)
+        const float amber[3] = {1, 0.62f, 0.26f}, warm[3] = {0.66f * air[0], 0.54f * air[1], 0.42f * air[2]};
+        haze(warm, 0.06f, 2.8f);
+        motes(75, lo, hi, 0.034f, 0.90f, 0.16f, amber);
+        motes(45, lo, hi, 0.024f, 0.70f, 0.03f, air);
+    } else if (!strcmp(zone, "recordstore")) {
+        flyers(30);
+        records(7.5f);
+        motes(70, lo, hi, 0.024f, 0.70f, 0.03f, air);
+    } else if (!strcmp(zone, "studio") || !strcmp(zone, "studio2")) {
+        const float grey[3] = {0.60f * air[0], 0.58f * air[1], 0.55f * air[2]};
+        haze(grey, 0.05f, 2.3f);
+        moths(2, 4, 2.7f);
+        motes(90, lo, hi, 0.024f, 0.75f, 0.03f, air);
     } else
         motes(90, lo, hi, 0.024f, 0.75f, 0.03f, air);
 }

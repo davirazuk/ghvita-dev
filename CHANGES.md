@@ -2,6 +2,11 @@
 
 Every change to the standalone game and to the port workspace is listed here, newest first.
 
+## 2026-12-31 (night, 9) — Six quiet stages come alive, and drones
+- **Six of World Tour's stages had nothing going on but dust** (src/ambient.c). The House of Blues: a mirror ball turning in the smoke, its beams through the room. The record store: flyers coming down over the crowd, and a record sent over their heads like a frisbee every
+  seven seconds. The frat house: balls over the crowd, a party's haze. The hotel's tiki bar: sparks and smoke off its torches. The studios: smoke under the lamps and moths round them.
+- **The sci-fi stage has drones on patrol** over the crowd: rotors, a searchlight over the heads, a red light that blinks.
+
 ## 2026-12-31 (night, 8) — Nobody in the lens; white teeth
 - **Somebody who walks up to the lens in the middle of a shot of somebody else fades out** (from 1.15 m, gone at 0.80): who's in the way was settled when a shot began, and a singer who danced into it was a hem and a few links of chain in mid air, looked out through. Four
   times in half a minute of Misery Business. `GHV_NOLENSFADE=1`: as before; `GHV_CAMLOG=1` says who and when.
