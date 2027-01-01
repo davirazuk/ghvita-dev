@@ -103,8 +103,16 @@ typedef struct {
     struct { unsigned vb_which, vb_idx; int n; struct { uint8_t pass, from, ntex; int at, n; } run[24]; } many;
 #endif
 #ifndef __vita__
-    // the guitar by itself, for what it mirrors (guitar_gloss): where its corners are in the whole mesh, which way each faces, its triangles
-    struct { bool tried; int nv, nt; uint16_t * at, * idx; float * nor, * xyz, * uv; uint32_t * col; } gloss;
+    // the guitar by itself (a drummer's kit, a singer's mic), for what it mirrors (band_gloss): where its corners are in the whole mesh, which way each faces, its triangles
+    struct {
+        bool tried;
+        int nv, nt, nb;
+        uint16_t * at, * idx;
+        float * nor, * xyz, * uv, * k;          // (k: how much of it mirrors)
+        uint32_t * col;
+        uint8_t * of;                           // whose each corner is of these: a bone, three of its corners (in the whole mesh), and what turns their way in the model into axes
+        struct { uint8_t bone; uint16_t v[3]; float inv[9]; } b[8];
+    } gloss;
 #endif
     unsigned vb_all;            // every triangle of theirs in one list (band3d_shade), all of them
     uint16_t * all;
@@ -1805,7 +1813,7 @@ static void free_groups(B3Mesh * mesh)
 #endif
     free(mesh->all);
 #ifndef __vita__
-    free(mesh->gloss.at), free(mesh->gloss.idx), free(mesh->gloss.nor), free(mesh->gloss.xyz), free(mesh->gloss.uv), free(mesh->gloss.col);
+    free(mesh->gloss.at), free(mesh->gloss.idx), free(mesh->gloss.nor), free(mesh->gloss.xyz), free(mesh->gloss.uv), free(mesh->gloss.col), free(mesh->gloss.k), free(mesh->gloss.of);
     memset(&mesh->gloss, 0, sizeof(mesh->gloss));
 #endif
     mesh->vb_all = 0, mesh->all = NULL, mesh->nall = 0;
@@ -11944,55 +11952,138 @@ static Tex * gloss_hall(void)
     return t;
 }
 
+// whether a bone's something that shines: the guitar; the kit, its cymbals and the bass drum's pedal; the singer's mic and its stand
+static bool gloss_bone(const Band3D * m, int b)
+{
+    if (m->nbones > 128)
+        return b >= 128 && b <= 135;
+    return m->nbones == 128 && (b == GUITAR_BODY || (b >= 122 && b <= 125 && strstr(m->name, "vocal")));
+}
+
+static float gloss_far(const float * a, const float * b)
+{
+    return (a[0] - b[0]) * (a[0] - b[0]) + (a[1] - b[1]) * (a[1] - b[1]) + (a[2] - b[2]) * (a[2] - b[2]);
+}
+
+static void gloss_cross(const float * a, const float * b, float * o)
+{
+    o[0] = a[1] * b[2] - a[2] * b[1], o[1] = a[2] * b[0] - a[0] * b[2], o[2] = a[0] * b[1] - a[1] * b[0];
+}
+
 static void gloss_make(Band3D * m, B3Mesh * mesh)
 {
     mesh->gloss.tried = true;
-    // (a top's made flat here, all of it facing one way, and mirrors one spot of the hall: a shade and no shine. A guitar's is carved,
-    // or its lacquer is, a little: each corner faces as much further out as it's away from the body's middle)
-    if (!m->gtr_ok)
-        gtr_geom(m);
-    float mid[3] = {0, 0, 0};
-    const bool carved = m->gtr_ok > 0;
-    for (int c = 0; c < 3 && carved; c++)
-        mid[c] = m->gtr_c[c] + m->gtr_u[c] * (m->gtr_t0 + 0.24f * (m->gtr_t1 - m->gtr_t0));
     int nv = 0, nt = 0, total = 0;
     for (int i = 0; i < mesh->nparts; i++)
         total += mesh->parts[i].vc;
     int32_t * to = total > 0 && total <= 65535 ? malloc((size_t)total * sizeof(int32_t)) : NULL;
-    if (!to)
+    const B3Vert ** all = to ? malloc((size_t)total * sizeof(*all)) : NULL;
+    if (!all) {
+        free(to);
         return;
+    }
     memset(to, -1, (size_t)total * sizeof(int32_t));
+    for (int i = 0, at = 0; i < mesh->nparts; at += mesh->parts[i++].vc)
+        for (int k = 0; k < mesh->parts[i].vc; k++)
+            all[at + k] = &mesh->parts[i].v[k];
+    // the bones of it that are here, each by three of its corners far from each other: where those are in a pose says how it's turned, whoever posed it
+    mesh->gloss.nb = 0;
+    float mid[8][3];
+    for (int b = 0; b < 256 && mesh->gloss.nb < 8; b++) {
+        if (!gloss_bone(m, b))
+            continue;
+        float c[3] = {0, 0, 0};
+        int n = 0;
+        for (int i = 0; i < total; i++)
+            if (all[i]->j[0] == b && all[i]->w[0] > 250)
+                n++, c[0] += all[i]->p[0], c[1] += all[i]->p[1], c[2] += all[i]->p[2];
+        if (n < 3)
+            continue;
+        int v[3] = {-1, -1, -1};
+        float best = -1;
+        for (int k = 0; k < 3; k++)
+            c[k] /= (float)n;
+        for (int pass = 0; pass < 3; pass++) {
+            best = -1;
+            for (int i = 0; i < total; i++) {
+                if (all[i]->j[0] != b || all[i]->w[0] <= 250)
+                    continue;
+                float far_;
+                if (pass < 2)
+                    far_ = gloss_far(all[i]->p, pass ? all[v[0]]->p : c);
+                else {
+                    float e[3], f[3], x[3];
+                    for (int k = 0; k < 3; k++)
+                        e[k] = all[v[1]]->p[k] - all[v[0]]->p[k], f[k] = all[i]->p[k] - all[v[0]]->p[k];
+                    gloss_cross(e, f, x);
+                    far_ = x[0] * x[0] + x[1] * x[1] + x[2] * x[2];
+                }
+                if (far_ > best)
+                    best = far_, v[pass] = i;
+            }
+        }
+        if (best < 1e-9f)
+            continue;                   // (all of it on a line)
+        float e[3], f[3], g[3];
+        for (int k = 0; k < 3; k++)
+            e[k] = all[v[1]]->p[k] - all[v[0]]->p[k], f[k] = all[v[2]]->p[k] - all[v[0]]->p[k];
+        gloss_cross(e, f, g);
+        // (the inverse of the three as columns: their crosses over the volume)
+        const float vol = g[0] * g[0] + g[1] * g[1] + g[2] * g[2];
+        float * o = mesh->gloss.b[mesh->gloss.nb].inv;
+        gloss_cross(f, g, o), gloss_cross(g, e, o + 3), gloss_cross(e, f, o + 6);
+        for (int k = 0; k < 9; k++)
+            o[k] /= vol;
+        mesh->gloss.b[mesh->gloss.nb].bone = (uint8_t)b;
+        for (int k = 0; k < 3; k++)
+            mesh->gloss.b[mesh->gloss.nb].v[k] = (uint16_t)v[k], mid[mesh->gloss.nb][k] = c[k];
+        mesh->gloss.nb++;
+    }
+    // (a guitar's top's made flat, all of it facing one way, and mirrors one spot of the hall: a shade and no shine. A guitar's is carved,
+    // or its lacquer is, a little: each corner faces as much further out as it's away from the body's middle. A cymbal's its bow)
+    if (m->nbones == 128 && !m->gtr_ok)
+        gtr_geom(m);
+    for (int b = 0; b < mesh->gloss.nb; b++)
+        for (int c = 0; c < 3 && mesh->gloss.b[b].bone == GUITAR_BODY && m->gtr_ok > 0; c++)
+            mid[b][c] = m->gtr_c[c] + m->gtr_u[c] * (m->gtr_t0 + 0.24f * (m->gtr_t1 - m->gtr_t0));
     for (int pass = 0; pass < 2; pass++) {
         int at = 0;
         nt = 0;
         for (int i = 0; i < mesh->nparts; i++) {
             const B3Part * p = &mesh->parts[i];
             for (int k = 0; k < p->tc; k++) {
-                bool all = true;
+                int of[3] = {-1, -1, -1};
                 for (int c = 0; c < 3; c++) {
                     const B3Vert * v = &p->v[p->idx[k * 3 + c]];
-                    all &= v->j[0] == GUITAR_BODY && v->w[0] > 250 && p->idx[k * 3 + c] < p->vc - p->added;
+                    for (int b = 0; b < mesh->gloss.nb && v->w[0] > 250 && p->idx[k * 3 + c] < p->vc - p->added; b++)
+                        if (v->j[0] == mesh->gloss.b[b].bone)
+                            of[c] = b;
                 }
-                if (!all)
+                if (of[0] < 0 || of[1] < 0 || of[2] < 0)
                     continue;
                 for (int c = 0; c < 3; c++) {
                     const int w = at + p->idx[k * 3 + c];
                     if (to[w] < 0)
                         to[w] = nv++;
-                    if (pass) {
-                        const B3Vert * v = &p->v[p->idx[k * 3 + c]];
-                        mesh->gloss.at[to[w]] = (uint16_t)w;
-                        float off[3], along = 0, far_ = 0;
-                        for (int q = 0; q < 3; q++)
-                            off[q] = carved ? v->p[q] - mid[q] : 0, along += off[q] * v->n[q];
-                        for (int q = 0; q < 3; q++)
-                            off[q] -= along * v->n[q], far_ += off[q] * off[q];
-                        far_ = sqrtf(far_);
-                        const float bend = 1.2f * (far_ > 0.30f ? 0.30f / far_ : 1);
-                        for (int q = 0; q < 3; q++)
-                            mesh->gloss.nor[to[w] * 3 + q] = v->n[q] + bend * off[q];
-                        mesh->gloss.idx[nt * 3 + c] = (uint16_t)to[w];
-                    }
+                    if (!pass)
+                        continue;
+                    const B3Vert * v = all[w];
+                    const int bone = mesh->gloss.b[of[c]].bone;
+                    const bool cym = bone >= 129 && bone <= 132;
+                    float off[3], along = 0, far_ = 0;
+                    for (int q = 0; q < 3; q++)
+                        off[q] = v->p[q] - mid[of[c]][q], along += off[q] * v->n[q];
+                    for (int q = 0; q < 3; q++)
+                        off[q] -= along * v->n[q], far_ += off[q] * off[q];
+                    far_ = sqrtf(far_);
+                    const float bend = (bone == GUITAR_BODY ? 1.2f : cym ? 2.2f : 0) * (far_ > 0.30f ? 0.30f / far_ : 1);
+                    for (int q = 0; q < 3; q++)
+                        mesh->gloss.nor[to[w] * 3 + q] = v->n[q] + bend * off[q];
+                    mesh->gloss.at[to[w]] = (uint16_t)w;
+                    mesh->gloss.of[to[w]] = (uint8_t)of[c];
+                    // (a drum's skin is no mirror: what's flat and looks up, or out of the front of the bass drum)
+                    mesh->gloss.k[to[w]] = bone == GUITAR_BODY ? 1 : cym ? 0.62f : bone == 133 ? 0.06f : bone == 128 && v->n[1] > 0.93f ? 0.06f : bone >= 128 ? 0.30f : 0.45f;
+                    mesh->gloss.idx[nt * 3 + c] = (uint16_t)to[w];
                 }
                 nt++;
             }
@@ -12003,22 +12094,23 @@ static void gloss_make(Band3D * m, B3Mesh * mesh)
                 break;
             mesh->gloss.at = malloc((size_t)nv * 2), mesh->gloss.idx = malloc((size_t)nt * 6), mesh->gloss.nor = malloc((size_t)nv * 12);
             mesh->gloss.xyz = malloc((size_t)nv * 12), mesh->gloss.uv = malloc((size_t)nv * 8), mesh->gloss.col = malloc((size_t)nv * 4);
-            if (!mesh->gloss.at || !mesh->gloss.idx || !mesh->gloss.nor || !mesh->gloss.xyz || !mesh->gloss.uv || !mesh->gloss.col) {
+            mesh->gloss.k = malloc((size_t)nv * 4), mesh->gloss.of = malloc((size_t)nv);
+            if (!mesh->gloss.at || !mesh->gloss.idx || !mesh->gloss.nor || !mesh->gloss.xyz || !mesh->gloss.uv || !mesh->gloss.col || !mesh->gloss.k || !mesh->gloss.of) {
                 nt = 0;
                 break;
             }
         }
     }
     mesh->gloss.nv = nv, mesh->gloss.nt = nt;
-    free(to);
+    free(to), free(all);
 }
 
-static void guitar_gloss(Band3D * m, const Band3DDraw * d, B3Mesh * mesh, const float mv[16])
+static void band_gloss(Band3D * m, const Band3DDraw * d, B3Mesh * mesh, const float mv[16])
 {
     static float much = -1;
     if (much < 0)
         much = getenv("GHV_GLOSS") ? (float)atof(getenv("GHV_GLOSS")) : 1;      // tests: this much of it (0: as before)
-    if (much <= 0 || (d->tint >> 24) != 255 || m->nbones != 128 || !m->kept_ok[m->front])
+    if (much <= 0 || (d->tint >> 24) != 255 || m->nbones < 128)
         return;
     if (!mesh->gloss.tried)
         gloss_make(m, mesh);
@@ -12049,14 +12141,26 @@ static void guitar_gloss(Band3D * m, const Band3DDraw * d, B3Mesh * mesh, const 
     rl = 1 / sqrtf(rl), ul = 1 / sqrtf(ul);
     for (int c = 0; c < 3; c++)
         r[c] *= rl, u[c] *= ul;
-    const float * P = m->kept[m->front][0], fx = band_flip() ? -1 : 1, * pose = m->pose[m->front];
+    const float * pose = m->pose[m->front];
+    // how each bone's turned in this pose (and mirrored: the stage's x may be, its z is)
+    const float hand = band_flip() ? 1 : -1;
+    float T[8][9];
+    for (int b = 0; b < mesh->gloss.nb; b++) {
+        const float * a = pose + mesh->gloss.b[b].v[0] * 3, * p1 = pose + mesh->gloss.b[b].v[1] * 3, * p2 = pose + mesh->gloss.b[b].v[2] * 3, * v = mesh->gloss.b[b].inv;
+        float e[3], g[3], h[3];
+        for (int c = 0; c < 3; c++)
+            e[c] = p1[c] - a[c], g[c] = p2[c] - a[c];
+        gloss_cross(e, g, h);
+        for (int i = 0; i < 3; i++)
+            for (int c = 0; c < 3; c++)
+                T[b][i * 3 + c] = e[i] * v[c] + g[i] * v[3 + c] + hand * h[i] * v[6 + c];
+    }
     const uint32_t * lit = m->col[m->front];
     for (int i = 0; i < mesh->gloss.nv; i++) {
-        const float * p = pose + mesh->gloss.at[i] * 3, * bn = &mesh->gloss.nor[i * 3];
+        const float * p = pose + mesh->gloss.at[i] * 3, * bn = &mesh->gloss.nor[i * 3], * P = T[mesh->gloss.of[i]];
         float n[3], v[3];
         for (int c = 0; c < 3; c++)
-            n[c] = P[c * 4] * bn[0] + P[c * 4 + 1] * bn[1] + P[c * 4 + 2] * bn[2], v[c] = p[c] - eye[c];
-        n[0] *= fx, n[2] = -n[2];
+            n[c] = P[c * 3] * bn[0] + P[c * 3 + 1] * bn[1] + P[c * 3 + 2] * bn[2], v[c] = p[c] - eye[c];
         const float nl = 1 / sqrtf(n[0] * n[0] + n[1] * n[1] + n[2] * n[2] + 1e-12f), vl = 1 / sqrtf(v[0] * v[0] + v[1] * v[1] + v[2] * v[2] + 1e-12f);
         float vn = 0;
         for (int c = 0; c < 3; c++)
@@ -12072,9 +12176,12 @@ static void guitar_gloss(Band3D * m, const Band3DDraw * d, B3Mesh * mesh, const 
         // as bright as the light on it there, in its colour half and half with white; more along the edges
         const uint32_t c = lit[mesh->gloss.at[i]];
         const float cr = (c & 255) / 255.0f, cg = (c >> 8 & 255) / 255.0f, cb = (c >> 16 & 255) / 255.0f, top = fmaxf(cr, fmaxf(cg, cb)), e = 1 - (vn < 0 ? -vn : vn);
-        const float s = much * (0.50f + 0.50f * e * e * e) * (0.35f + 0.65f * top) * 1.05f;
-        #define GL8(C) ((uint32_t)(255 * fminf(1, s * (top + (C)))))
-        mesh->gloss.col[i] = GL8(cr) | GL8(cg) << 8 | GL8(cb) << 16 | 255u << 24;
+        const float s = much * mesh->gloss.k[i] * (0.50f + 0.50f * e * e * e) * (0.35f + 0.65f * top) * 0.92f;
+        // (a cymbal's bronze, and so is what it mirrors)
+        const int bone = mesh->gloss.b[mesh->gloss.of[i]].bone;
+        const bool cym = m->nbones > 128 && bone >= 129 && bone <= 132;
+        #define GL8(C, K) ((uint32_t)(255 * fminf(1, s * (K) * (top + (C)))))
+        mesh->gloss.col[i] = GL8(cr, 1) | GL8(cg, cym ? 0.82f : 1) << 8 | GL8(cb, cym ? 0.42f : 1) << 16 | 255u << 24;
         #undef GL8
     }
     gfx_mesh_state(false, 0);
@@ -12366,7 +12473,7 @@ void band3d_draw(Band3D * m, const Band3DDraw * d)
         at += (size_t)p->vc;
     }
 #ifndef __vita__
-    guitar_gloss(m, d, mesh, mv);
+    band_gloss(m, d, mesh, mv);
 #endif
     if (!d->far && (!no_soft || (d->tint >> 24) != 255)) {
         // close up, the cut-out's edges again, soft: what the alpha test threw away of hair and lashes is blended in

@@ -2,6 +2,10 @@
 
 Every change to the standalone game and to the port workspace is listed here, newest first.
 
+## 2026-12-31 (night, 3) — The kit and the mic shine too
+- **The drums, the cymbals and the singer's mic and stand mirror the hall as the guitars do** (`band_gloss`): bronze on the cymbals, which swing with it, a lacquer's share on the shells, next to none on the skins. How a piece is turned is read off three of its own
+  corners in the pose, so it goes for anything on a bone of its own.
+
 ## 2026-12-31 (night, 2) — Guitars that shine; a replay that's the run
 - **The guitars and basses mirror the hall** (`guitar_gloss`; not on the Vita): lacquer and chrome with the lights sliding over them as they move, which is what made Guitar Hero 3's look so good. The light here is worked out a corner at a time and multiplied
   by the picture, one way for a shirt and a guitar. Now everything that's on the guitar's bone is drawn a second time, added on, out of a picture of a dark hall with its lamps (a sphere map), more of it the flatter it's looked along. Their tops are flat in
