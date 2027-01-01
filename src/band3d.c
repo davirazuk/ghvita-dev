@@ -52,6 +52,7 @@ typedef struct {
     float pos, iw;              // where the light turns (N.L) and one over how softly
     float n1, ea, eb;           // the outline: how square on it's still the picture's own colour, and the curve to it
     float sp;                   // its shine
+    bool face;                  // teeth and eyes: lit as the skin round them is, not as clothes
     float wet;                  // and how much of a mirror it is (0..1): patent leather, vinyl, polished boots (cloth_gloss)
     uint8_t kind;               // 0 none (as its picture is), 1 cloth, 2 skin, 3 hair, 4 an instrument
 } PartMat;
@@ -1183,6 +1184,8 @@ static void mat_set(PartMat * m, const uint8_t * r)
             m->f[k] *= gain, m->eg[k] *= gain;
     }
     // (World Tour's own numbers: boots and buckles shine at a power of 20, a leather jacket and trousers at about 10, denim at 5; 15 and 100 are teeth and eyes)
+    // (in the clothes' share of the show's colour a singer's teeth were green under a green one)
+    m->face = kind == 1 && r[15] == 200 && ((r[16] == 100 && r[13] == 54) || (r[16] == 15 && r[3] >= 230 && r[6] >= r[7] + 40));
     if (kind == 1 && r[15] >= 150)
         m->wet = r[16] >= 18 && r[16] <= 40 ? 1 : r[16] >= 8 && r[16] <= 12 ? 0.38f : 0;
     m->pos = r[12] / 100.0f;
@@ -10396,7 +10399,7 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
                     for (int i = 0; i < p->vc && p->own_a < 0; i++)
                         p->own_a = p->v[i].w[3] != 255 ? 1 : -1;
                 }
-                NeonLight * nq = &nl_[p->mat.kind == 2];
+                NeonLight * nq = &nl_[p->mat.kind == 2 || p->mat.face];
                 neon_mat(nq, &p->mat);
                 pose_part_neon(p->v, p->vc, (const float32x4_t (*)[4])T, nq, p->own_a > 0, o, col, &fl_lo, &nb);
                 o += (size_t)p->vc * 3, col += p->vc;
@@ -10406,7 +10409,7 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
 #endif
         for (; from < mesh->nparts; from++) {
             const B3Part * p = &mesh->parts[from];
-            pose_part4(p->v, p->vc, (const V4 (*)[4])T, nscale, p->mat.kind == 2 ? &qs : &q, &p->mat, o, col, &fl_lo, fl_bones ? fby : NULL);
+            pose_part4(p->v, p->vc, (const V4 (*)[4])T, nscale, p->mat.kind == 2 || p->mat.face ? &qs : &q, &p->mat, o, col, &fl_lo, fl_bones ? fby : NULL);
             o += (size_t)p->vc * 3, col += p->vc;
         }
         fl_lo -= put[1], fby[0] -= put[1], fby[1] -= put[1];
@@ -10426,7 +10429,7 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
     for (int pi = from; pi < mesh->nparts; pi++) {
         const B3Part * p = &mesh->parts[pi];
         const B3Vert * v = p->v;
-        const bool sk = p->mat.kind == 2;
+        const bool sk = p->mat.kind == 2 || p->mat.face;
         const float * bt = sk ? bot2 : bot, * sp_ = sk ? span2 : span, * rc = sk ? rimc2 : rimc, * sc_ = sk ? sidec2 : sidec, * fc = sk ? fillc2 : d->fillc, * zc_ = sk ? zapc2 : zapc;
         for (int i = 0; i < p->vc; i++, v++, o += 3, col++) {
             const float * R = M[v->j[0]];
@@ -11606,7 +11609,7 @@ static bool gpu_mesh(B3Mesh * me)
                 o[0][k] = t->f[k] - t->eg[k], o[1][k] = t->eg[k], o[2][k] = t->tr[k], o[3][k] = 1 - t->tr[k], o[4][k] = t->dk[k] - t->tr[k];
         }
         if (t->kind)
-            o[0][3] = t->sp, o[1][3] = t->kind == 2, o[2][3] = 2 * t->iw, o[3][3] = -(1 + t->pos) * t->iw, o[4][3] = t->n1, o[5][0] = t->ea, o[5][1] = t->eb;
+            o[0][3] = t->sp, o[1][3] = t->kind == 2 || t->face, o[2][3] = 2 * t->iw, o[3][3] = -(1 + t->pos) * t->iw, o[4][3] = t->n1, o[5][0] = t->ea, o[5][1] = t->eb;
     }
     me->sk_paint = gfx_vbo(paint, sizeof(paint), false);
     return me->sk_paint && gpu_corners(me) && gpu_few_find(me);

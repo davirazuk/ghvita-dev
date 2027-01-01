@@ -268,7 +268,7 @@ jobs:
                                       #  can still be updated from the PC until the next release)
         run: |
           set -e
-          sudo apt-get install -y -qq bubblewrap >/dev/null
+          sudo apt-get install -y -qq bubblewrap llvm python3-numpy python3-pil >/dev/null      # (llvm: llvm-objdump, which looks the program over)
           export GHV_PS5_KIT=$RUNNER_TEMP/ps5-kit
           # a runner can't bring loopback up in a new network namespace (RTM_NEWADDR denied):
           # the packer's box keeps the host's network here (the sources in it are pinned either way)
@@ -280,7 +280,11 @@ jobs:
           python3 tools/ps5/build.py title assets
           d=build/ps5/PPSA99477/
           [ -f "$d/eboot.bin" ]
-          python3 tools/ps5/pack.py "$d" GHVita-ps5.zip
+          export GH_TOKEN=${{ secrets.PUB_TOKEN }}
+          last=; gh release download ps5 -R davirazuk/ghvita -p GHVita-ps5.zip -D "$RUNNER_TEMP/ps5-last" && last=$RUNNER_TEMP/ps5-last/GHVita-ps5.zip
+          python3 tools/ps5/pack.py "$d" GHVita-ps5.zip assets
+          # (nothing the last one had is missing, or it isn't put out: the console takes what's here by itself)
+          [ -z "$last" ] || python3 tools/ps5/whole.py "$last" GHVita-ps5.zip
           n=$(git rev-list --count HEAD)
           echo "$n" > version.txt
           echo "ps5 build $n: $(du -h GHVita-ps5.zip | cut -f1)"

@@ -6742,6 +6742,18 @@ static void way_mix(const float a[3], const float b[3], float w, float out[3])
 // well, and twice: under a green show a grey striped jumper was one flat green, and skin was mud. How much of it is taken off the key
 static float key_white = 0.92f;
 
+static bool no_lensfade(void)
+{
+#ifndef __vita__
+    static int v = -1;
+    if (v < 0)
+        v = getenv("GHV_NOLENSFADE") != NULL;      // tests: whoever's at the lens drawn all the same
+    return v;
+#else
+    return false;
+#endif
+}
+
 // how wide they strum (tests: GHV_STRUMK, a share of it)
 static float big_strum(void)
 {
@@ -11365,6 +11377,32 @@ static void draw_band(double beat)
                 }
             }
             d3.tint = tint;
+            // Somebody who's walked up to the lens in the middle of a shot: gone by the time it's inside them (a singer in a kilt was a few links of chain and a hem in mid air,
+            // looked out through). By how far off they are now, so nobody blinks; whose shot it is stays
+            if (cine && r != G.cine_who && !no_lensfade()) {
+                float rt[3], upv[3], bk[3], at[3], least = 9;
+                band3d_cam_axes(&d3, rt, upv, bk);
+                for (int k = 1; k <= 2; k++)
+                    if (band3d_placed(m3, &d3, k, at)) {
+                        float q = 0;
+                        for (int c = 0; c < 3; c++)
+                            q += (at[c] - bk[c] * d3.cam_dist) * (at[c] - bk[c] * d3.cam_dist);
+                        least = fminf(least, sqrtf(q));
+                    }
+                float a = (least - 0.80f) / 0.35f;
+                if (a < 1) {
+                    a = a < 0 ? 0 : a * a * (3 - 2 * a);
+#ifndef __vita__
+                    if (getenv("GHV_CAMLOG"))
+                        fprintf(stderr, "lensfade r%d t%.2f %.2f m %.2f\n", r, G.t, least, a);
+#endif
+                    if (a < 0.03f) {
+                        live_note(r, m3, &d3, cine);
+                        continue;
+                    }
+                    d3.tint = (tint & 0xffffffu) | (uint32_t)(255 * a) << 24;
+                }
+            }
             (void)lean;
             (void)dip;
             if (d3.spline && (d3.fa != spline_fa || d3.fb != spline_fb))

@@ -2,6 +2,12 @@
 
 Every change to the standalone game and to the port workspace is listed here, newest first.
 
+## 2026-12-31 (night, 8) — Nobody in the lens; white teeth
+- **Somebody who walks up to the lens in the middle of a shot of somebody else fades out** (from 1.15 m, gone at 0.80): who's in the way was settled when a shot began, and a singer who danced into it was a hem and a few links of chain in mid air, looked out through. Four
+  times in half a minute of Misery Business. `GHV_NOLENSFADE=1`: as before; `GHV_CAMLOG=1` says who and when.
+- **Teeth and eyes are lit as the skin round them** (`PartMat.face`): with the clothes' share of the show's colour, a singer's teeth were green under a green one.
+- The PS5's own release: GitHub's machine has llvm-objdump now, the download has the bakes in it, and it isn't put out with anything missing that the last one had (`tools/ps5/whole.py`): the console updates itself from it.
+
 ## 2026-12-31 (night, 7) — A white spot, coloured shadows; wider strums; bare fingerboards
 - **The front light is a follow spot**, near white (`key_white`): the show's colour was in it, twice, and a grey striped jumper under a green show was one flat green, skin mud. It's in their shadows and on their edges, where it was already. `GHV_KEYWHITE=0`: as before.
 - **The fingerboard's bare wood** (`gloss_neck`): all of the guitar mirrored the hall, and the neck was a gold bar with no frets on it. The neck's back is satin. And **a white guitar keeps its paint**: the shine goes on as much as there's room for (`BLEND_SCREEN`), where it was
