@@ -442,6 +442,7 @@ static struct {
     double ham_until;                   // Guitar Hero 3's: strumming a hammer-on's own fret is let off till then
     uint8_t ham_shape;                  // (that hammer-on's frets)
     bool spam_on;                       // Guitar Hero 3's tremolos: no lanes that play along, every note its own stroke (spam_at)
+    double clank_t;                     // the last wrong note heard
     bool strayed;                       // an overstrum this frame (its replay and the other device are told)
     uint8_t shape_was, shape_old;       // the frets last frame, and the shape held before those
     double shape_t;                     // when that one ended
@@ -12029,7 +12030,7 @@ static void reset_judging(void)
     G.solo_index = -1;
     G.section = -1;
     G.fret_play_t = -100;
-    G.strum_pend_t = G.ham_until = G.shape_t = -100;
+    G.strum_pend_t = G.ham_until = G.shape_t = G.clank_t = -100;
     G.ham_shape = G.shape_was = G.shape_old = 0;
 }
 
@@ -14323,6 +14324,21 @@ static void mark_judged(uint8_t frets)
 
 // Guitar Hero 3's meter, a note hit and a note missed on each difficulty (its health goes 0 to 2, ours 0 to 1). Star Power
 // pays five notes' worth on Expert, and costs the same on a miss; turning it on lifts nothing by itself
+// a wrong note's clank. By Guitar Hero 3's rules it's as loud as the guitar it stands in for (the files peak at a quarter of full
+// scale, and at half their volume nobody heard them), and one at a time: a run missed isn't a drum roll
+static bool clank(float vol)
+{
+    if (cfg.no_miss_sound || !slot_mine() || (G.t >= G.clank_t && G.t - G.clank_t < 0.2))
+        return false;
+    G.clank_t = G.t;
+#ifndef __vita__
+    if (getenv("GHV_JUDGELOG"))
+        plat_log("clank at %.3f, %.2f", G.t, gh3_rules() ? vol * 3.2f : vol);
+#endif
+    sound_play(res.snd[SND_OVERSTRUM1 + rand() % 4], gh3_rules() ? vol * 3.2f : vol, false);
+    return true;
+}
+
 static const float gh3_gain[4] = {0.0145f, 0.00725f, 0.00675f, 0.006f}, gh3_loss[4] = {0.0265f, 0.01335f, 0.0187f, 0.024f};
 #define GH3_GAIN_SP 0.029f
 
@@ -14356,6 +14372,10 @@ static void miss_note(int i)
             G.miss_t[l] = G.t;
     G.misses++;
     break_streak();
+    // (with a strum a note missed is only the guitar gone quiet, the clank is the wrong strum's. On buttons there's no strum to
+    // get wrong, and a miss went by without a sound)
+    if (!strum_now && !G.autoplay && gh3_rules())
+        clank(0.4f);
     G.miss_flash = 1;
     G.miss_pulse = 1;
     static const float loss[4] = {0.025f, 0.03f, 0.04f, 0.05f};
@@ -14573,8 +14593,7 @@ static void overhit(void)
     // a little and the streak goes on; a second soon after is mashing, and that's an overhit
     bool again = G.t - G.slip_t < SLIP_RUN;
     G.slip_t = G.t;
-    if (!cfg.no_miss_sound)
-        sound_play(res.snd[SND_OVERSTRUM1 + rand() % 4], again ? 0.5f : 0.25f, false);
+    clank(again ? 0.5f : gh3_rules() ? 0.4f : 0.25f);
     if (!again) {
         rock_change(-0.01f);
         G.miss_flash = 0.3f;
@@ -15084,8 +15103,7 @@ static void overstrum(void)
     if (getenv("GHV_JUDGELOG"))
         plat_log("OVERSTRUM at %.3f (first %d at %.3f)", G.t, G.first, G.first < G.part->note_count ? G.part->notes[G.first].time / 1e6 : 0);
 #endif
-    if (!cfg.no_miss_sound && slot_mine())
-        sound_play(res.snd[SND_OVERSTRUM1 + rand() % 4], 0.5f, false);
+    clank(0.5f);
     G.overhits++;
     G.streak = 0;
     if (gh3_rules()) {

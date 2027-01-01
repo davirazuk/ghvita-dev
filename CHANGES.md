@@ -2,6 +2,12 @@
 
 Every change to the standalone game and to the port workspace is listed here, newest first.
 
+## 2026-12-31 (later) — The wrong note is heard
+- **Wrong notes clank** by Guitar Hero 3's rules (`clank`): the files peak at a quarter of full scale and were played at a quarter to half their volume. And **a note missed on buttons** has the sound too: the clank was a wrong strum's only, so without a strum a
+  miss was silent. One at a time, 0.2 s apart. Wrong note sounds off turns it off as before.
+
+- **The purple bar had no button** for a controller with Cross on a fret and Down on the strum, played without strumming (a PS5's, set up in Controllers): the strum's buttons are the open note's there now.
+
 ## 2026-12-31 — The guitar and the bass by Guitar Hero 3's own rules
 - **An overstrum never counted**, with any timing window: when the strum was made was cleared just before it was compared (`strum_presses`). Seventeen and twenty-one stray strums in two songs cost nothing and left a full combo; each costs now.
 - **With the Guitar Hero 3 timing window (the default)** the rest is its own as well, for guitar and bass (`gh3_rules`; drums, the mic, Arcade, the Press engine and the other windows are as they were):

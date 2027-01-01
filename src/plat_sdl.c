@@ -2191,10 +2191,14 @@ bool plat_poll(Pad * pad)
                 if (dv->kind == 0) {
                     bool cross = GP(A), down = GP(DPAD_DOWN);
                     for (int t = 0; t < 19 && (cross || down); t++) {
-                        if (!PAD_IN_SONG(t)) continue;
+                        // (without a strum its buttons have nothing else to do: they're the open note's. Cross on orange and
+                        // Down on the strum left the purple bar with no button at all)
+                        if (!PAD_IN_SONG(t) || (strumless && !kick && t >= 17)) continue;
                         if (cross && bind_is_native(dv, &dv->pad_map[t], 5)) cross = false;
                         if (down && bind_is_native(dv, &dv->pad_map[t], 6)) down = false;
                     }
+                    for (int t = 17; t < 19 && strumless && !kick; t++)
+                        down |= dv->pad_map[t].kind && bind_amount(dv, &dv->pad_map[t]) > 0.5f;
                     pad_song_extras(tgt, kick, strumless, cross, down);
                 }
                 if (dv->pad_map[17].kind == 0 && (GB(DPAD_UP) || ly < -20000 || (dv->press_gc >> SDL_CONTROLLER_BUTTON_DPAD_UP & 1)))
