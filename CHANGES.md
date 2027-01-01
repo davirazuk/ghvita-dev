@@ -2,6 +2,9 @@
 
 Every change to the standalone game and to the port workspace is listed here, newest first.
 
+## 2026-12-31 (night, 5) — Nobody plays ball with a band that's dying
+- **A crowd that's turned on the band has put its beach balls away** (`ambient_mood`): they went on from hand to hand over people who were booing. And a third of them shout at the stage then, where one in seven did.
+
 ## 2026-12-31 (night, 4) — The drummer's in it
 - **The drummer grooves with the band**: off the stool from side to side with the beat, the shoulders round over two of them, a harder nod, all of it more in a chorus and in Star Power. The guitars had had a lean of their own for a while and the drummer only arms
   and a small nod: filmed side by side, the one member who sat still. The sticks are aimed after the lean and land where they did (`GHV_STICKLOG`).

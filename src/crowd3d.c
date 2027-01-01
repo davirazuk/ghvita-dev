@@ -1458,7 +1458,7 @@ static int move_for(int mood, bool slow, uint32_t h)
 {
     static const uint8_t how[5][MOVES] = {
         //  nod pockets sway clap fist horns clap^ wave jump bang vee reach phone shout crossed wait
-        {12, 14, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 14, 34, 26},          // badly
+        {6, 10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 36, 30, 18},           // badly (more of them letting the band know than waiting for it to be over)
         {24, 6, 14, 12, 14, 7, 5, 5, 0, 3, 2, 5, 3, 0, 0, 0},           // well enough
         {3, 0, 4, 4, 19, 11, 17, 11, 12, 6, 5, 6, 2, 0, 0, 0},          // well
         {0, 0, 0, 0, 13, 8, 19, 8, 36, 5, 9, 2, 0, 0, 0, 0},            // Star Power

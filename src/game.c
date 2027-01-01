@@ -6428,6 +6428,7 @@ static void draw_fx3d(void)
             band3d_begin(false);
             const double quarters = G.t > 0 ? chart_quarters(G.chart, G.t) : G.t * 2 + 400;
             if (air)
+                ambient_mood(G.crowd_mood == SND_CROWD_BAD && !G.sp_active, G.ustep);
                 ambient_draw(&fx, G.venue3d, kept_venue_zone, quarters, G.band_loud);
             if (star > 0)
                 ambient_star(&fx, G.venue3d, kept_venue_zone, quarters, G.band_loud, (float)(G.t - on_t), star);

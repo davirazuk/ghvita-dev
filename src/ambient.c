@@ -440,10 +440,19 @@ static void clouds(const float (*from)[3], int vents, int each, float life, floa
     send(F->smoke, false);
 }
 
+// how much of the fun has gone out of the crowd (0..1): a ball going round over people who were booing said they weren't
+static float sour;
+void ambient_mood(bool turned, float steps)
+{
+    sour += ((turned ? 1 : 0) - sour) * (1 - powf(turned ? 0.97f : 0.985f, steps));
+}
+
 // Balls kept up over the crowd: from hands to hands, turning
 static void balls(int n, float size)
 {
     const StagePlace * g = F->at;
+    if (sour > 0.97f)
+        return;
     for (int b = 0; b < n; b++) {
         const float hop = 1.55f + 0.2f * b, run = T / hop + b * 0.37f, u = run - floorf(run);
         const int k = (int)floorf(run);
@@ -456,7 +465,7 @@ static void balls(int n, float size)
         const float high = 1.5f + 1.3f * rnd(mix((uint32_t)k * 37u + (uint32_t)b), 3);
         const float p[3] = {at[0][0] + (at[1][0] - at[0][0]) * u, at[0][1] + 4 * high * u * (1 - u), at[0][2] + (at[1][2] - at[0][2]) * u};
         const float lit = 0.42f + 0.58f * unit((F->air[0] + F->air[1] + F->air[2]) / 3);
-        face(p, size, size, T * (1.3f + 0.5f * b) * (b & 1 ? -1 : 1), &cell[BALL], ink3(lit * (0.6f + 0.4f * F->air[0]), lit * (0.6f + 0.4f * F->air[1]), lit * (0.6f + 0.4f * F->air[2]), unit((away(p) - 1.9f) / 1.3f)));     // (gone before it's a third of the picture)
+        face(p, size, size, T * (1.3f + 0.5f * b) * (b & 1 ? -1 : 1), &cell[BALL], ink3(lit * (0.6f + 0.4f * F->air[0]), lit * (0.6f + 0.4f * F->air[1]), lit * (0.6f + 0.4f * F->air[2]), unit((away(p) - 1.9f) / 1.3f) * (1 - sour)));     // (gone before it's a third of the picture)
     }
     send(&cell[BALL], false);
 }

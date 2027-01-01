@@ -7,4 +7,6 @@
 void ambient_draw(const StageFx * f, const Venue3D * v, const char * zone, double beat, float loud);
 // and what it does for Star Power (starshow.inc), over that: since when (seconds), and how much of it (0 to 1: up as it's let go, away after it's over)
 void ambient_star(const StageFx * f, const Venue3D * v, const char * zone, double beat, float loud, float since, float k);
+// whether the crowd's turned on the band, once a frame (steps: 60ths of a second): nobody plays ball then
+void ambient_mood(bool turned, float steps);
 void ambient_free(void);
