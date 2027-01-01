@@ -227,8 +227,8 @@ static void ones_make(const float stage[3], const struct Venue3D * venue)
         o->id = h, o->woman = q->model % 6 >= 4 || (h >> 16) % 5 == 0;
         o->ride = venue ? (uint8_t)venue3d_afloat(venue, o->p) : 0;
         C.riders |= o->ride != 0;
-        crowd3d_meet(o);
     }
+    crowd3d_deal(one_, C.n);
     memcpy(C.ones_at, stage, sizeof(C.ones_at)), C.ones = true, C.surf = false;
 }
 

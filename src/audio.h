@@ -51,6 +51,7 @@ int audio_underruns(void);
 
 typedef struct Sound Sound;
 Sound * sound_load(const char * path);
+Sound * sound_made(int16_t * pcm, int frames);      // one worked out by the game itself: stereo, at AUDIO_RATE, its own from here on
 // returns a voice id (or -1)
 int sound_play(Sound * s, float volume, bool loop);
 void sound_stop(int voice);

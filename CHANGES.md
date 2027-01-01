@@ -2,6 +2,17 @@
 
 Every change to the standalone game and to the port workspace is listed here, newest first.
 
+## 2027-01-01 (17) — A crowd that minds, a drummer with a head, and floors as they were painted
+- **The crowd answers what you do** (`crowd_minds`, `MV_GROAN`): a streak of forty and more let go and hands go to heads all over the floor, every fifty notes in a row a shout, and when the band goes down for a break a floor that's won over claps it through. And nobody's beside their own double
+  (`crowd3d_deal`): sixty-eight ways of moving were dealt to everybody by chance, and on a floor of a thousand near three hundred pairs side by side did the very same thing at the very same moment; none do now.
+- **The drummer's shots have the drummer in them.** Three of the nine were a metre of picture, and a quarter of the time he was a body without a head: they've room for it, the hands and the sticks at once, and are framed as everyone else's are.
+- **Nothing hangs before the lens**: a chain, a pole or a cable right by it isn't in that shot either, however tall it is (`THING_THIN`). Confetti is smaller, and gone before it gets there: a piece of it was a green card over a tenth of the picture.
+- **The lens opens in the dark** (`eye_vertex`). It looks at the stage's whole picture first and lets in up to 1.8 times the light for a dark one; what's bright stays. Of every ten seconds at Fairgrounds, Goth or Metalfest one was too dark to see the band in: none now, for one more texture's worth of looking and no
+  more draws. The dimmest looks of a show are lifted further too.
+- **Stages as World Tour paints them**: Frat House has its floorboards (they came at 17 of 255, a black hole with reflections in it: `venue_floor`); Scifi's floor has its lightning bolt (a layer World Tour itself never shows lay over it, black and white noise); and its glass globes are glass, not grey discs in the air.
+- **The highway's coming up is heard** (`road_sound`): air as loud as it's fast, a tick as each button pops, a tone over the last, and a knock as it's home. Worked out by the game itself, and only in the silence before a song.
+- Same cost a frame as before. Tests: `GHV_GROAN=t`, `GHV_BREAK=t`, `GHV_LOOKLIFT`, `GHV_V3DROP=n`, `GHV_EYEMARK=1`, `GHV_NOEYE=1`; `GHV_LOUD=0.6` holds the song's loudness, which two runs never had alike: `tools/ps5/same.sh` sets it.
+
 ## 2027-01-01 (16) — A highway with a feel, songs that end, and a lens that doesn't cut people
 - **The highway moves as Guitar Hero 3's does** (`road_off`), which is in its own scripts and was never in here. It comes up from under the screen's foot as a song starts, soft at the end, and its buttons pop up after it one by one. And a multiplier lost is felt: all of it's knocked down the
   screen, further the more there was to lose (15, 10 and 4 of 720 lines off 4x, 3x and 2x), a little to one side and the other, and swings till it's still in two thirds of a second. The score, the meter and whatever else hangs on its rails go along; the song's card doesn't. Each of several

@@ -410,6 +410,7 @@ static struct {
     int sus_dropped, camera, mult_seen;
     double enter_t, knock_t;            // when the highway starts up from under the screen, and when it was last knocked (road_off)
     float knock, knock_x[5];            // how far that was, and how far aside each swing of it goes
+    bool entered;                       // (and been heard to)
     int steps_seen, knock_lost;         // the streak's own multiplier a frame ago, and what it was when it went
     bool camera_many;                                // three or four highways across: seen from higher up
     bool camera_phone, camera_tall;                  // the highway's camera is the phone's (played on the glass, on its side)
@@ -1844,11 +1845,11 @@ static CineShot cine_axe[CS_COUNT] = {
 enum { KIT_SHOTS = 9 };
 static CineShot cine_kit[KIT_SHOTS] = {
     {0, 0.06f, 1.75f, 1.58f, 46, 34, 23, 19, 3.2f, 0.27f, 0.34f},
-    {4, 0.00f, 1.02f, 0.90f, 54, 42, 35, 31, 2.4f, 0.26f, 0.33f},       // (both sticks over the toms)
+    {4, 0.16f, 1.46f, 1.32f, 54, 42, 33, 29, 2.6f, 0.26f, 0.44f},       // (both sticks over the toms, and who's holding them: a metre of picture had no room for a head, and a quarter of the kit's shots had a drummer without one)
     {0, 0.00f, 1.85f, 1.65f, 16, 28, 27, 22, 3.3f, 0.29f, 0.36f},
-    {3, 0.00f, 0.98f, 0.86f, 124, 110, 38, 34, 2.4f, 0.26f, 0.33f},     // (over his shoulder, onto the snare)
+    {3, 0.16f, 1.40f, 1.28f, 124, 110, 36, 32, 2.6f, 0.26f, 0.44f},     // (over his shoulder, onto the snare)
     {0, 0.05f, 1.66f, 1.50f, 68, 56, 17, 13, 3.0f, 0.27f, 0.34f},
-    {4, 0.00f, 1.00f, 0.88f, 102, 90, 25, 21, 2.4f, 0.26f, 0.33f},      // (along the toms from his side)
+    {4, 0.16f, 1.44f, 1.30f, 102, 90, 25, 21, 2.6f, 0.26f, 0.44f},      // (along the toms from his side)
     // and the whole of him at it in the middle of the picture, over the highway's far end: from the front and above, from the front low past the toms, round his side. (To the
     // left of the board half the picture was the wall behind him)
     {0, -0.02f, 2.55f, 2.30f, 22, 6, 27, 23, 3.8f, 0.50f, 0.17f},
@@ -5685,7 +5686,7 @@ static CineCam cine_cam_raw(double beat)
 static void cine_frame(CineCam * c, double key)
 {
     const bool upright = plat_below() > 0;
-    if (G.fr.off || !G.venue3d || duo.on || (!upright && G.cine_shot >= 0 && cine_def(G.cine_shot, G.cine_who)->anchor > 2))
+    if (G.fr.off || !G.venue3d || duo.on || (!upright && G.cine_shot >= 0 && G.cine_shot != CS_DRUMS && cine_def(G.cine_shot, G.cine_who)->anchor > 2))
         return;
 #ifndef __vita__
     static int off = -1;
@@ -5856,6 +5857,13 @@ static const float * test_eye(void)
     static int on = -1;
     if (on < 0)
         on = getenv("GHV_EYE") && sscanf(getenv("GHV_EYE"), "%f %f %f %f %f %f %f", &e[0], &e[1], &e[2], &e[3], &e[4], &e[5], &e[6]) == 7;
+    static bool from_mark;
+    if (on > 0 && !from_mark && getenv("GHV_EYEMARK") && G.venue3d) {
+        const float * m = venue3d_mark(G.venue3d, 1);           // (GHV_EYEMARK=1: from where the singer stands)
+        for (int c = 0; c < 3; c++)
+            e[c] += m[c], e[c + 3] += m[c];
+        from_mark = true;
+    }
     // (GHV_PORTRAIT="who, how far off, how much round them (degrees), how high over their head, which part (0 the head, 1 the hips, 2 the picking hand, 3 the fretting one), how many degrees across": the lens in front of somebody,
     // wherever they go)
     static float q[6];
@@ -6746,9 +6754,15 @@ static void room_expose(void)
         return;
     const float g = powf(room_want / m[n / 2], 0.75f);
     room_gain = g < 0.75f ? 0.75f : g > 2.2f ? 2.2f : g;
-    // (a dim look lifted a little and a glaring one held: still the show's own dark and light, and nobody lost in it)
+    // (a dim look lifted and a glaring one held: still the show's own dark and light, and nobody lost in it. The dimmest of a show is an eighth of its middle one: lifted by 1.6 at the most it was a black
+    // picture, one second in seven at Goth)
+    static float lift = 0.62f, up_to = 3.2f;
+#ifndef __vita__
+    if (getenv("GHV_LOOKLIFT"))         // tests: others ("0.4 1.6": as it was)
+        sscanf(getenv("GHV_LOOKLIFT"), "%f %f", &lift, &up_to);
+#endif
     for (int i = 0; i < n; i++)
-        room_look[of[i]] = fmaxf(0.85f, fminf(1.6f, powf(m[n / 2] / fmaxf(m[i], 0.004f), 0.4f)));
+        room_look[of[i]] = fmaxf(0.85f, fminf(up_to, powf(m[n / 2] / fmaxf(m[i], 0.004f), lift)));
     plat_log("lightshow: %.3f of light off the stage in the middle one of its %d looks (%.3f to %.3f): exposed by %.2f", m[n / 2], n, m[0], m[n - 1], room_gain);
 }
 
@@ -8614,13 +8628,14 @@ static void draw_spill(const Band3DDraw * cam, const float lo[3], const float hi
     gfx_blend(BLEND_ALPHA);
 }
 
-// What they've seen and whom they're looking at: something worth a shout (the first chord, a chorus, a solo beginning and its end, Star Power, whatever brings the paper down, the last
-// chord), and whoever's singing or soloing
+// What they've seen and whom they're looking at: something worth a shout (the first chord, a chorus, a solo beginning and its end, Star Power, fifty more notes in a row, whatever brings the paper down, the last
+// chord), a long streak let go (hands to their heads), the band gone down for a break, and whoever's singing or soloing
 static void crowd_minds(CrowdLook * look, double beat)
 {
     static double cheer = -1e9, at_t = -1e9, party;
     static bool big, star, solo, over;
-    if (G.t < at_t || G.t > at_t + 3)
+    const bool jumped = G.t < at_t || G.t > at_t + 3;
+    if (jumped)
         cheer = -1e9, big = G.big_section, star = G.sp_active, solo = false, over = false, party = G.party_t;
     at_t = G.t;
     bool solo_now = false;
@@ -8634,6 +8649,28 @@ static void crowd_minds(CrowdLook * look, double beat)
     if (over_now && !over)
         cheer = beat;
     big = G.big_section, star = G.sp_active, solo = solo_now, over = over_now, party = G.party_t;
+    // the player's streak: every fifty of it a shout, and forty and more let go an "ohh" (the house goes quiet at it too: house_gasp)
+    static int streak;
+    static double groan = -1e9, low_t;
+    static float usual;
+    if (jumped)
+        streak = G.streak, groan = -1e9, usual = 0, low_t = G.t;
+    if (G.streak >= 50 && G.streak / 50 > streak / 50 && beat - cheer > 4)
+        cheer = beat;
+    if (G.streak < streak && G.streak < 3 && streak >= 40 && !over_now && !G.vocal)
+        groan = beat;
+    streak = G.streak;
+    // a break: well under what the song's been, for a second and a half and more
+    usual += (G.band_loud - usual) * (usual < 0.01f ? 1 : 0.0016f * G.fstep);
+    if (G.band_loud > 0.42f * usual || usual < 0.12f || G.t < G.intro_end + 4 || over_now)
+        low_t = G.t;
+    look->groan = groan, look->quiet = G.t - low_t > 1.5 && G.rock > 0.55f;
+#ifndef __vita__
+    if (getenv("GHV_GROAN") && G.t > atof(getenv("GHV_GROAN")) && G.t < atof(getenv("GHV_GROAN")) + 0.5)
+        look->groan = groan = floor(beat);                  // (tests: a streak lost, without playing up to it; and a break)
+    if (getenv("GHV_BREAK") && G.t > atof(getenv("GHV_BREAK")))
+        look->quiet = true;
+#endif
     look->big = G.big_section && G.rock > 0.5f, look->cheer = cheer;
     const float * mk = venue3d_mark(G.venue3d, who);
     const bool live = G.live_t[who] > G.t - 1 && G.live_t[who] <= G.t + 0.5 && (G.live_chest[who][0] != 0 || G.live_chest[who][2] != 0);
@@ -12592,6 +12629,7 @@ static double lead_from;                // where in the song it leads to
 
 #include "song_clip.inc"
 
+static Sound * road_sound(void);
 static void reset_play(void)
 {
     double first_note = G.part && G.part->note_count ? G.part->notes[0].time / 1e6 : 0;
@@ -12654,7 +12692,9 @@ static void reset_play(void)
     if (G.lead_in < 1.2)
         G.lead_in = 1.2;
     G.t = -G.lead_in;
-    G.enter_t = practice.on ? -100 : G.t + 0.1;
+    G.enter_t = practice.on ? -100 : G.t + 0.1, G.entered = false;
+    if (!practice.on)
+        road_sound();
     G.knock_t = -100;
     // the count-in is on the drummer, and as the song comes in the camera pulls back to the whole stage
     G.intro_end = first - 1.2 < G.t + 2.6 ? first - 1.2 : G.t + 2.6;
@@ -16989,6 +17029,45 @@ static void road_kick(int lost)
     }
 }
 
+// What its coming up sounds like: air, as loud as the highway's fast (road_off's own curve) and brighter as it goes, a tick as each button pops, each a tone over the last, and a knock as it's home. Worked out here,
+// once: none of it's anybody's recording
+static Sound * road_sound(void)
+{
+    static Sound * made;
+    static bool tried;
+    if (tried)
+        return made;
+    tried = true;
+    const int n = (int)(AUDIO_RATE * 1.75);
+    int16_t * pcm = malloc((size_t)n * 4);
+    if (!pcm)
+        return NULL;
+    uint32_t h = 2463534242u;
+    float low[2] = {0, 0}, band[2] = {0, 0};
+    for (int i = 0; i < n; i++) {
+        const float t = (float)i / AUDIO_RATE, u = 0.383f + 1.1125f * t, fast = expf(-u * u) * (1 - expf(-t * 22));
+        // (noise through a filter whose middle climbs from 190 Hz to 1170)
+        const float f = 2 * sinf(3.14159265f * (190 + 980 * (1 - expf(-2.0f * t))) / AUDIO_RATE);
+        float o = 0;
+        for (int k = 0; k < 5; k++) {
+            const float s = t - (0.95f + 0.1f * k), hz = 1046.5f * powf(2, k * 2 / 12.0f);
+            if (s >= 0 && s < 0.25f)
+                o += (0.30f * sinf(6.2831853f * hz * s) * expf(-s * 48) + 0.16f * sinf(6.2831853f * hz * 2.76f * s) * expf(-s * 95)) * fminf(1, s * 1500);
+        }
+        const float k = t - 1.36f;
+        if (k >= 0)
+            o += 0.36f * sinf(6.2831853f * (96 - 60 * k) * k) * expf(-k * 17) * fminf(1, k * 500);
+        for (int c = 0; c < 2; c++) {
+            h ^= h << 13, h ^= h >> 17, h ^= h << 5;
+            const float x = (float)(int32_t)h / 2147483648.0f, high = x - low[c] - 0.42f * band[c];
+            band[c] += f * high, low[c] += f * band[c];
+            const float v = ((band[c] * 0.62f + low[c] * 0.55f) * fast + o) * fminf(1, (n - i) / 2400.0f);
+            pcm[i * 2 + c] = (int16_t)(fmaxf(-1, fminf(1, v)) * 32000);
+        }
+    }
+    return made = sound_made(pcm, n);
+}
+
 // where it is this moment, off its place, in the page's units
 static void road_off(float * x, float * y)
 {
@@ -17188,6 +17267,12 @@ static int game_tick(const Pad * pad, uint32_t pressed, const RFrame * rf)
     }
     if (pressed & BTN_START)
         return GAME_PAUSE;
+    if (!G.entered && G.t >= G.enter_t) {
+        // (in the silence before the song: one that's begun already has it all to itself)
+        G.entered = true;
+        if (G.enter_t > -99 && G.t < -0.3 && !G.vocal && !G.second && !G.replaying)
+            sound_play(road_sound(), 0.62f, false);
+    }
     count_in();
     metronome();
     strum_now = cfg.strum || pad->guitar || guitar_plugged();
@@ -18186,7 +18271,7 @@ static void sp_flash_draw(float f, float k_)
         fill_all(RGBA(80, 160, 255, (int)(f * 70 * k_)));
         return;
     }
-    int mid = (int)(f * f * f * f * 60 * k_);
+    int mid = (int)(f * f * f * f * 30 * k_);
     if (mid > 0)
         fill_all(RGBA(80, 160, 255, mid));
     gfx_tex(NULL);

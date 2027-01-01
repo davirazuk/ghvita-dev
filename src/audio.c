@@ -1210,6 +1210,17 @@ Sound * sound_load(const char * path)
     return s;
 }
 
+Sound * sound_made(int16_t * pcm, int frames)
+{
+    Sound * s = pcm && frames > 0 ? calloc(1, sizeof(Sound)) : NULL;
+    if (!s) {
+        free(pcm);
+        return NULL;
+    }
+    s->pcm = pcm, s->frames = frames;
+    return s;
+}
+
 int sound_play(Sound * s, float volume, bool loop)
 {
     if (!s || s->frames == 0)

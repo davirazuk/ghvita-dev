@@ -6176,6 +6176,16 @@ static void feet_plant(Band3D * m, float (*M)[12], double stamp, bool stand)
         float q = 0.55f / sqrtf(r2);
         m->fl_off[0] *= q, m->fl_off[2] *= q;
     }
+#ifndef __vita__
+    for (int k = 0; hl && k < 2; k++) {
+        // (and where the lowest of each sole really is once all that's done: does it stay where it stands?)
+        int by;
+        const float low = sole_low(m, (const float (*)[12])M, k, &by, false) - m->stands;
+        float q[3];
+        xf(M[m->sole_b[k][m->hold[k].by]], m->sole[k][m->hold[k].by], q);
+        fprintf(stderr, "sole %s %d t%.4f on %d by %d low %.4f at %.4f %.4f %.4f\n", m->name, k, stamp, m->hold[k].on, m->hold[k].by, low, q[0] + m->fl_off[0], q[1] - m->stands, q[2] + m->fl_off[2]);
+    }
+#endif
 }
 
 static bool far_only;                   // every member drawn as their far body (the Vita running long: band3d_quality)
@@ -13907,11 +13917,13 @@ enum { NEAR_N = 96 };
 typedef struct {
     int at, n;
     int thing;
+    bool glass;
     float lo[3], hi[3];
 } V3Bit;
 typedef struct {
     float lo[3], hi[3];
     bool out;                   // not in this shot
+    bool glass;                 // seen through, all of it: a globe, a pane
 } V3Thing;
 
 struct Venue3D {
@@ -14789,6 +14801,43 @@ static void vpics_close(VPics * v)
     free(v->bytes);
 }
 
+// The floor the band's on. The frat house's comes painted at 12 of 255, where every other stage's is at 30 to 155: whatever lamp was on they stood on a black hole, their own reflections in it. One that dark is brought
+// up to what a dark floor has, all of it alike: its boards stay what they are
+static void venue_floor(Venue3D * v, const char * zone)
+{
+    float mid[2] = {0, 0};
+    for (int r = 0; r < 4; r++)
+        mid[0] += v->marks[r][0] / 4, mid[1] += v->marks[r][2] / 4;
+    const float y = v->marks[1][1];
+    for (int i = 0; i < v->nparts; i++) {
+        V3Part * p = &v->parts[i];
+        if (p->glow || p->live || p->piece || p->fx || p->alpha || p->flicker || p->lo[1] > y + 0.15f || p->hi[1] < y - 0.15f)
+            continue;
+        double area = 0, sum = 0;
+        for (int t = 0; t < p->tc; t++) {
+            const int c[3] = {p->idx[t * 3], p->idx[t * 3 + 1], p->idx[t * 3 + 2]};
+            const float * a = p->xyz + c[0] * 3, * b = p->xyz + c[1] * 3, * d = p->xyz + c[2] * 3;
+            if (fabsf(a[1] - y) > 0.15f || fabsf(b[1] - y) > 0.15f || fabsf(d[1] - y) > 0.15f)
+                continue;
+            // (as much of it as is near them: a big one's corners are all far off)
+            const float x0 = fminf(a[0], fminf(b[0], d[0])), x1 = fmaxf(a[0], fmaxf(b[0], d[0])), z0 = fminf(a[2], fminf(b[2], d[2])), z1 = fmaxf(a[2], fmaxf(b[2], d[2]));
+            if (x0 > mid[0] + 4 || x1 < mid[0] - 4 || z0 > mid[1] + 4 || z1 < mid[1] - 4)
+                continue;
+            const double ar = fabs((double)(b[0] - a[0]) * (d[2] - a[2]) - (double)(b[2] - a[2]) * (d[0] - a[0])) * 0.5;
+            double l = 0;
+            for (int k = 0; k < 3; k++)
+                l += (p->light[c[k] * 3] * 0.30 + p->light[c[k] * 3 + 1] * 0.59 + p->light[c[k] * 3 + 2] * 0.11) / 3;
+            area += ar, sum += ar * l;
+        }
+        if (area < 8 || sum / area >= 26)
+            continue;
+        const float was = (float)(sum / area), up = fminf(7, 62 / fmaxf(was, 1));
+        for (int k = 0; k < p->vc * 3; k++)
+            p->light[k] = (uint8_t)fminf(255, p->light[k] * up + 0.5f);
+        plat_log("venue3d: %s: the floor they're on was painted at %.0f of 255: %.0f now", zone, was, was * up);
+    }
+}
+
 static void venue_bits(Venue3D * v);
 
 Venue3D * venue3d_load(const char * zone)
@@ -14887,6 +14936,9 @@ Venue3D * venue3d_load(const char * zone)
             const int mode = p->mat->mode & 3;
             p->glow = mode == 1 || p->fx == 2;
             p->alpha = p->glow || mode != 2 ? 0 : p->mat->a ? p->mat->a : 1;
+            // (glass, black and lit by the room: World Tour's has its surroundings mirrored in it, and without them a globe of it was a grey disc in the air. A breath of it, then)
+            if (p->alpha > 40 && p->alpha < 240 && p->mat->white < 8 && (p->mat->mode & 4) && abs(p->mat->r - p->mat->b) < 20 && abs(p->mat->r - p->mat->g) < 20)
+                p->alpha = (uint8_t)(p->alpha * 0.3f);
             for (size_t m = 0; m < sizeof(vmat_moves) / sizeof(vmat_moves[0]); m++)
                 if (&vmat_zones[vmat_moves[m].zone] == vz && vmat_moves[m].part == i)
                     p->move = &vmat_moves[m];
@@ -15135,6 +15187,7 @@ Venue3D * venue3d_load(const char * zone)
             }
         }
     }
+    venue_floor(v, zone);
     // World Tour's flipbook pieces (fx 1: screens, neon signs, the menu set's Guitar Hero World Tour logo) light
     // themselves: lit by the room's baked light they came out dark and tinted (the logo over the main menu a faded
     // blue-grey: the user)
@@ -15147,6 +15200,18 @@ Venue3D * venue3d_load(const char * zone)
     venue_enliven(v, zone, np);
 #ifndef __vita__
     venue_shade(v, zone);
+#endif
+    for (int i = 0; i < v->nparts; i++) {
+        V3Part * p = &v->parts[i];
+        // (cut at an alpha it's told to have none of: World Tour never draws it, and here it was solid. Once it's been matched with its shading, which is for all of it)
+        if (p->mat && !p->mat->a && p->mat->ref && !(p->mat->mode & 3))
+            p->tc = 0;
+#ifndef __vita__
+        if (getenv("GHV_V3DROP") && atoi(getenv("GHV_V3DROP")) == i)
+            p->tc = 0;                  // tests: without this one (by its place in the file, as GHV_V3LOG has them)
+#endif
+    }
+#ifndef __vita__
     if (!getenv("GHV_NOMERGE"))
 #endif
         venue_merge(v);
@@ -16359,6 +16424,13 @@ static int part_shown(const Venue3D * v, const V3Part * p, int run[PART_RUNS][2]
 
 #define THING_WIDE 1.9f
 #define THING_HIGH 1.7f
+#define THING_THIN 0.75f        // (no thicker than this, a thing's one however tall it is: a chain, a pole, a cable)
+static bool thing_size(const float lo[3], const float hi[3], float more)
+{
+    const float x = hi[0] - lo[0], y = hi[1] - lo[1], z = hi[2] - lo[2];
+    return (x < THING_WIDE * more && z < THING_WIDE * more && y < THING_HIGH * more) || (x < THING_THIN * more && z < THING_THIN * more);
+}
+
 static int bit_of(int * up, int i)
 {
     while (up[i] != i)
@@ -16438,8 +16510,10 @@ static void venue_bits(Venue3D * v)
                     }
         }
         int small = 0, at = 0;
+        const bool glass = p->alpha > 0 && p->alpha < 200;
+        const float most = glass ? 1.45f : 1;
         for (int a = 0; ok && a < n; a++)
-            small += in[a] == a && box[a][3] - box[a][0] < THING_WIDE && box[a][4] - box[a][1] < THING_HIGH && box[a][5] - box[a][2] < THING_WIDE;
+            small += in[a] == a && thing_size(box[a], box[a] + 3, most);
         if (ok && small) {
             if (v->nbits + small > room) {
                 V3Bit * b = realloc(v->bit, (size_t)(room = v->nbits + small + 256) * sizeof(V3Bit));
@@ -16447,19 +16521,19 @@ static void venue_bits(Venue3D * v)
             }
             p->bit = v->nbits;
             for (int a = -1; ok && a < n; a++) {        // (first all that isn't small, then thing by thing)
-                const bool is = a >= 0 && in[a] == a && box[a][3] - box[a][0] < THING_WIDE && box[a][4] - box[a][1] < THING_HIGH && box[a][5] - box[a][2] < THING_WIDE;
+                const bool is = a >= 0 && in[a] == a && thing_size(box[a], box[a] + 3, most);
                 if (a >= 0 && !is)
                     continue;
                 const int from = at;
                 for (int t = 0; t < p->tc; t++) {
                     const int g = bit_of(in, name[bit_of(up, p->idx[t * 3])]);
-                    const bool sm = box[g][3] - box[g][0] < THING_WIDE && box[g][4] - box[g][1] < THING_HIGH && box[g][5] - box[g][2] < THING_WIDE;
+                    const bool sm = thing_size(box[g], box[g] + 3, most);
                     if (a < 0 ? !sm : g == a)
                         memcpy(idx + at, p->idx + t * 3, 6), at += 3;
                 }
                 if (a >= 0) {
                     V3Bit * b = &v->bit[v->nbits++];
-                    b->at = from, b->n = at - from, b->thing = -1, memcpy(b->lo, box[a], 12), memcpy(b->hi, box[a] + 3, 12), p->nbit++;
+                    b->at = from, b->n = at - from, b->thing = -1, b->glass = glass, memcpy(b->lo, box[a], 12), memcpy(b->hi, box[a] + 3, 12), p->nbit++;
                 }
             }
             if (ok && at == p->tc * 3) {
@@ -16476,17 +16550,19 @@ static void venue_bits(Venue3D * v)
         if (v->bit[i].thing >= 0)
             continue;
         V3Thing * t = &v->thing[v->nthings];
-        memcpy(t->lo, v->bit[i].lo, 12), memcpy(t->hi, v->bit[i].hi, 12), v->bit[i].thing = v->nthings;
+        memcpy(t->lo, v->bit[i].lo, 12), memcpy(t->hi, v->bit[i].hi, 12), v->bit[i].thing = v->nthings, t->glass = v->bit[i].glass;
         for (bool more = true; more;) {
             more = false;
             for (int k = i + 1; k < v->nbits; k++) {
                 V3Bit * b = &v->bit[k];
-                bool on = b->thing < 0 && boxes_touch(t->lo, t->hi, b->lo, b->hi, 0.03f);
-                for (int c = 0; c < 3 && on; c++)
-                    on = fmaxf(t->hi[c], b->hi[c]) - fminf(t->lo[c], b->lo[c]) < THING_WIDE * 1.2f;
-                if (!on)
+                if (b->thing >= 0 || !boxes_touch(t->lo, t->hi, b->lo, b->hi, 0.03f))
                     continue;
-                b->thing = v->nthings, more = true;
+                float lo[3], hi[3];
+                for (int c = 0; c < 3; c++)
+                    lo[c] = fminf(t->lo[c], b->lo[c]), hi[c] = fmaxf(t->hi[c], b->hi[c]);
+                if (!thing_size(lo, hi, 1.2f))
+                    continue;
+                b->thing = v->nthings, more = true, t->glass = t->glass && b->glass;
                 for (int c = 0; c < 3; c++)
                     t->lo[c] = fminf(t->lo[c], b->lo[c]), t->hi[c] = fmaxf(t->hi[c], b->hi[c]);
             }
@@ -16503,6 +16579,25 @@ static void venue_bits(Venue3D * v)
 void venue3d_aside(Venue3D * v, const float eye[3], bool cut)
 {
     bool any = false;
+#ifndef __vita__
+    if (v && cut && getenv("GHV_ASIDELOG") && atoi(getenv("GHV_ASIDELOG")) > 1)
+        for (int i = 0; i < v->nparts; i++) {       // (tests: every part of the venue within a metre and a half as a shot begins)
+            const V3Part * p = &v->parts[i];
+            float m = 1e9f;
+            for (int k = 0; k < p->vc; k++) {
+                float q[3] = {p->xyz[k * 3], p->xyz[k * 3 + 1], p->xyz[k * 3 + 2]};
+                if (p->live && !p->piece) {
+                    const float * M = v->live[p->live - 1].M, a[3] = {q[0], q[1], q[2]};
+                    for (int r = 0; r < 3; r++)
+                        q[r] = M[r * 4] * a[0] + M[r * 4 + 1] * a[1] + M[r * 4 + 2] * a[2] + M[r * 4 + 3];
+                }
+                m = fminf(m, sqrtf((q[0] - eye[0]) * (q[0] - eye[0]) + (q[1] - eye[1]) * (q[1] - eye[1]) + (q[2] - eye[2]) * (q[2] - eye[2])));
+            }
+            if (m < 1.5f && !p->glow)
+                plat_log("by part %d: %.2f m, box %.2f %.2f %.2f, live %d piece %d fx %d alpha %d move %d vc %d small things %d", i, m, p->hi[0] - p->lo[0], p->hi[1] - p->lo[1], p->hi[2] - p->lo[2], p->live, p->piece != NULL,
+                         p->fx, p->alpha, p->move ? p->move->kind : 0, p->vc, p->nbit);
+        }
+#endif
     for (int i = 0; v && i < v->nthings; i++) {
         V3Thing * t = &v->thing[i];
         const bool was = t->out;
@@ -16513,8 +16608,12 @@ void venue3d_aside(Venue3D * v, const float eye[3], bool cut)
             const float o = eye[c] < t->lo[c] ? t->lo[c] - eye[c] : eye[c] > t->hi[c] ? eye[c] - t->hi[c] : 0, l = t->hi[c] - t->lo[c];
             d2 += o * o, s2 += l * l;
         }
-        const float d = sqrtf(d2), size = sqrtf(s2);
-        t->out = d < (size < 2.2f ? 0.45f : 0.3f) || (cut && size < 2.2f && d < 1.15f && size > 0.7f * d && size > 0.35f);
+        // (a thin one counts by how thick it is: a chain by the lens was links as wide as the picture)
+        const float d = sqrtf(d2), thick = fmaxf(t->hi[0] - t->lo[0], t->hi[2] - t->lo[2]);
+        const bool thin = thick < THING_THIN * 1.2f && t->hi[1] - t->lo[1] > THING_HIGH;
+        const float size = thin ? thick : sqrtf(s2);
+        // (a globe of dark glass by the lens is a black disc over half the picture: from further off already)
+        t->out = (t->glass && cut && d < 2.6f && s2 > 0.5f) || d < (size < 2.2f ? 0.45f : 0.3f) || (cut && size < 2.2f && d < (thin ? 1.4f : 1.15f) && size > (thin ? 0.1f : 0.7f) * d && size > (thin ? 0.03f : 0.35f));
 #ifndef __vita__
         if (t->out && getenv("GHV_ASIDELOG"))
             plat_log("aside: thing %d, %.2f m from the lens, %.1f m big%s", i, d, size, cut ? "" : ", in the middle of a shot");

@@ -210,6 +210,7 @@ void stagefx_paper(const StageFx * f, double since)
     static const float ink[6][3] = {{1, 0.80f, 0.22f}, {1, 0.26f, 0.42f}, {0.30f, 0.78f, 1}, {0.62f, 0.40f, 1}, {0.95f, 0.95f, 0.98f}, {0.40f, 0.95f, 0.45f}};
     const StagePlace * g = f->at;
     const int most = f->small ? 80 : 760;
+    const Lens l = lens_of(f->cam);
     const float gone = since > 10.5 ? (float)(12 - since) / 1.5f : 1, wide = g->half + 4.5f, deep = g->edge + 7 - (g->mark[0][2] - 1);
     N = 0;
     for (int i = 0; i < most; i++) {
@@ -225,12 +226,16 @@ void stagefx_paper(const StageFx * f, double since)
         const float at = lies ? (from - floor_) / v : t, sw = 0.32f + 0.3f * rnd(h, 6), w1 = 1.1f + 1.4f * rnd(h, 7), ph = rnd(h, 8) * 6.28f;
         y = lies ? floor_ : y;
         const float p[3] = {x0 + sinf(at * w1 + ph) * sw, y, z0 + cosf(at * w1 * 0.8f + ph) * sw * 0.7f};
+        // (one right by the lens was a green card over a tenth of the picture: they're gone by then)
+        const float ex = p[0] - l.eye[0], ey = p[1] - l.eye[1], ez = p[2] - l.eye[2], off = (sqrtf(ex * ex + ey * ey + ez * ez) - 1.0f) / 1.5f;
+        if (off <= 0)
+            continue;
         const float turn = ph + at * (3 + 5 * rnd(h, 9)), head = ph * 2 + at * (rnd(h, 10) - 0.5f) * 3, ct = lies ? 0.04f : cosf(turn), st = lies ? 1 : sinf(turn);
-        const float sx = 0.036f + 0.016f * rnd(h, 11), sy = 0.050f + 0.024f * rnd(h, 12);
+        const float sx = 0.028f + 0.013f * rnd(h, 11), sy = 0.042f + 0.022f * rnd(h, 12);
         const float a[3] = {cosf(head) * sx, 0, sinf(head) * sx}, b[3] = {-sinf(head) * st * sy, ct * sy, cosf(head) * st * sy};
         const float lit = lies ? 0.42f : 0.38f + 0.62f * fabsf(ct), * k = ink[mix(h + 99u) % 6];
         const float c[3] = {k[0] * lit * (0.6f + 0.4f * f->air[0]), k[1] * lit * (0.6f + 0.4f * f->air[1]), k[2] * lit * (0.6f + 0.4f * f->air[2])};
-        put(p, a, b, f->paper, shade(c, gone));
+        put(p, a, b, f->paper, shade(c, gone * fminf(1, off)));
     }
     if (N)
         send(f, f->paper, false);

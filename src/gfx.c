@@ -3502,26 +3502,50 @@ static const char * const lens_vertex = "#version 330 core\nlayout(location=0) i
 #define LENS_HEAD "#version 120\n#define TEX texture2D\n#define OUT gl_FragColor\nvarying vec2 uv;\n"
 static const char * const lens_vertex = "#version 120\nvarying vec2 uv;\nvoid main() { uv = gl_MultiTexCoord0.xy; gl_Position = gl_Vertex; }\n";
 #endif
-static const char * const lens_fragment = LENS_HEAD
-    "uniform sampler2D t; uniform vec4 size; uniform vec4 k;\n"
-    "vec3 at(float x, float y) { return TEX(t, vec2(x, y)).rgb; }\n"
+// The eye behind it: a wide shot at night, with the stage a lit patch in the middle, was a black picture (one second in ten at the State Fair). It looks at all of the stage's picture first, at 144 places, and opens for a
+// dark one as a camera does: up to 1.8 times for the darkest there are, nothing for one that's as light as most. What's bright stays as it was
+#ifdef GHV_CORE
+#define EYE_IN "#version 330 core\n#define LOOK(q) textureLod(t, q, 0.0)\nlayout(location=0) in vec3 p; layout(location=1) in vec2 q; out vec2 uv; flat out float open;\n"
+#define EYE_OUT "  uv = q; gl_Position = vec4(p, 1.0);\n"
+#define LENS_OPEN "flat in float open;\n"
+#else
+#define EYE_IN "#version 120\n#define LOOK(q) texture2DLod(t, q, 0.0)\nvarying vec2 uv; varying float open;\n"
+#define EYE_OUT "  uv = gl_MultiTexCoord0.xy; gl_Position = gl_Vertex;\n"
+#define LENS_OPEN "varying float open;\n"
+#endif
+static const char * const eye_vertex = EYE_IN
+    "uniform sampler2D t; uniform vec4 size;\n"
     "void main() {\n"
-    "  vec3 c;\n"
-    "  if (size.z > 0.5) {\n"
-    "    vec2 p = uv * size.xy, q = floor(p - 0.5) + 0.5, f = p - q;\n"
-    "    vec2 a = f * (-0.5 + f * (1.0 - 0.5 * f)), b = 1.0 + f * f * (-2.5 + 1.5 * f), d = f * (0.5 + f * (2.0 - 1.5 * f)), e = f * f * (-0.5 + 0.5 * f);\n"
-    "    vec2 m = b + d, x0 = (q - 1.0) / size.xy, x1 = (q + d / m) / size.xy, x2 = (q + 2.0) / size.xy;\n"
-    "    c = at(x1.x, x0.y) * m.x * a.y + at(x0.x, x1.y) * a.x * m.y + at(x1.x, x1.y) * m.x * m.y + at(x2.x, x1.y) * e.x * m.y + at(x1.x, x2.y) * m.x * e.y;\n"
-    "    c = max(c / (m.x * a.y + a.x * m.y + m.x * m.y + e.x * m.y + m.x * e.y), 0.0);\n"
-    "  } else c = TEX(t, uv).rgb;\n"
-    "  float l = dot(c, vec3(0.299, 0.587, 0.114));\n"
-    "  c = max(l + (c - l) * k.z, 0.0) * k.x;\n"
-    "  c = c * c / (c + k.y);\n"
-    "  float top = max(c.r, max(c.g, c.b));\n"
-    "  if (top > k.w) c *= (k.w + (1.0 - k.w) * (1.0 - exp(-(top - k.w) / (1.0 - k.w)))) / top;\n"
-    // (the darks brought down are few steps apart: broken up, or they'd show as rings)
-    "  OUT = vec4(c + (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) / 255.0, 1.0);\n"
+    EYE_OUT
+    "  float sum = 0.0;\n"
+    "  for (int y = 0; y < 9; y++)\n"
+    "    for (int x = 0; x < 16; x++)\n"
+    "      sum += min(dot(LOOK(vec2((float(x) + 0.5) / 16.0, (float(y) + 0.5) / 9.0)).rgb, vec3(0.299, 0.587, 0.114)), 0.55);\n"
+    "  open = size.w > 0.5 ? clamp(pow(0.17 / max(sum / 144.0, 0.02), 0.8), 1.0, 1.8) : 1.0;\n"
     "}\n";
+
+#define LENS_BODY \
+    "uniform sampler2D t; uniform vec4 size; uniform vec4 k;\n" \
+    "vec3 at(float x, float y) { return TEX(t, vec2(x, y)).rgb; }\n" \
+    "void main() {\n" \
+    "  vec3 c;\n" \
+    "  if (size.z > 0.5) {\n" \
+    "    vec2 p = uv * size.xy, q = floor(p - 0.5) + 0.5, f = p - q;\n" \
+    "    vec2 a = f * (-0.5 + f * (1.0 - 0.5 * f)), b = 1.0 + f * f * (-2.5 + 1.5 * f), d = f * (0.5 + f * (2.0 - 1.5 * f)), e = f * f * (-0.5 + 0.5 * f);\n" \
+    "    vec2 m = b + d, x0 = (q - 1.0) / size.xy, x1 = (q + d / m) / size.xy, x2 = (q + 2.0) / size.xy;\n" \
+    "    c = at(x1.x, x0.y) * m.x * a.y + at(x0.x, x1.y) * a.x * m.y + at(x1.x, x1.y) * m.x * m.y + at(x2.x, x1.y) * e.x * m.y + at(x1.x, x2.y) * m.x * e.y;\n" \
+    "    c = max(c / (m.x * a.y + a.x * m.y + m.x * m.y + e.x * m.y + m.x * e.y), 0.0);\n" \
+    "  } else c = TEX(t, uv).rgb;\n" \
+    "  float l = dot(c, vec3(0.299, 0.587, 0.114));\n" \
+    "  c = max(l + (c - l) * k.z, 0.0) * k.x;\n" \
+    "  c = c * open / (1.0 + c * (open - 1.0));\n" \
+    "  c = c * c / (c + k.y / open);\n" \
+    "  float top = max(c.r, max(c.g, c.b));\n" \
+    "  if (top > k.w) c *= (k.w + (1.0 - k.w) * (1.0 - exp(-(top - k.w) / (1.0 - k.w)))) / top;\n" \
+    /* (the darks brought down are few steps apart: broken up, or they'd show as rings) */ \
+    "  OUT = vec4(c + (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) / 255.0, 1.0);\n" \
+    "}\n"
+static const char * const lens_fragment = LENS_HEAD LENS_OPEN LENS_BODY, * const lens_plain = LENS_HEAD "const float open = 1.0;\n" LENS_BODY;      // (a card that can't look at a picture from there: as it was)
 
 // And its edges, on a screen with nothing smoothed (a PS5's, as its player had set it: the stage at half, each step of an edge two pixels tall on the television). Each pixel an edge goes by looks along it both
 // ways for where it steps up or down, and takes as much of its neighbour across the edge as a slope between the two would have there: what a card that smooths draws, near enough, for one more pass over the
@@ -3559,9 +3583,9 @@ static const char * const soft_fragment = LENS_HEAD
 static GLuint soft_prog;
 static GLint soft_size;
 
-static GLuint lens_made(const char * fragment)
+static GLuint lens_made(const char * vertex, const char * fragment)
 {
-    const char * const src[2] = {lens_vertex, fragment};
+    const char * const src[2] = {vertex, fragment};
     const GLuint p = lens.program();
     GLint ok = 0;
     for (int i = 0; i < 2; i++) {
@@ -3600,9 +3624,9 @@ static bool lens_ready(void)
         all = (*want[i].to = plat_gl_proc(want[i].name)) != NULL;
     if (!all)
         return false;
-    if (!(lens.prog = lens_made(lens_fragment)))
+    if (!(lens.prog = lens_made(eye_vertex, lens_fragment)) && !(lens.prog = lens_made(lens_vertex, lens_plain)))
         return false;
-    if ((soft_prog = getenv("GHV_NOSOFTEDGE") ? 0 : lens_made(soft_fragment)))         // (GHV_NOSOFTEDGE=1: the steps as they are)
+    if ((soft_prog = getenv("GHV_NOSOFTEDGE") ? 0 : lens_made(lens_vertex, soft_fragment)))         // (GHV_NOSOFTEDGE=1: the steps as they are)
         soft_size = lens.where(soft_prog, "size");
     lens.u_size = lens.where(lens.prog, "size"), lens.u_k = lens.where(lens.prog, "k");
     lens.have = 1;
@@ -3620,7 +3644,10 @@ static void whole_window(GLuint id, int w, int h, int tw, int th, int fw, int fh
         glDisable(GL_BLEND);
     } else if (through) {
         lens.use(lens.prog);
-        lens.set4(lens.u_size, (float)tw, (float)th, w < fw * 0.99f ? 1.0f : 0.0f, 0);
+        static int eye = -1;
+        if (eye < 0)
+            eye = getenv("GHV_NOEYE") == NULL;          // (tests: GHV_NOEYE=1: as dark as it comes)
+        lens.set4(lens.u_size, (float)tw, (float)th, w < fw * 0.99f ? 1.0f : 0.0f, (float)eye);
         lens.set4(lens.u_k, lens_k[0], lens_k[1], lens_k[2], lens_k[3]);
         glDisable(GL_BLEND);
     }

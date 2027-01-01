@@ -7,6 +7,7 @@ bool crowd3d_ready(void) { return false; }
 unsigned crowd3d_moves(unsigned * drawn) { *drawn = 0; return 0; }
 void crowd3d_free(void) { }
 void crowd3d_meet(CrowdOne * who) { (void)who; }
+void crowd3d_deal(CrowdOne * who, int n) { (void)who, (void)n; }
 void crowd3d_surf(CrowdOne * who) { (void)who; }
 void crowd3d_draw(const float mv[16], const float eye[3], const CrowdOne * const * who, const float * px, int n, const CrowdLook * look) { (void)mv, (void)eye, (void)who, (void)px, (void)n, (void)look; }
 bool crowd3d_hand(const CrowdOne * who, float p[3]) { (void)who, (void)p; return false; }
@@ -1305,7 +1306,7 @@ static void stance_pose(const Joints * J, const Stance * s, float * pal, float h
 }
 
 // ---- the moves. b: the beat they're on (their own: a little before or after the band's); r: four numbers of theirs, 0..1; go: how far into it they are
-enum { MV_NOD, MV_POCKETS, MV_SWAY, MV_CLAP, MV_FIST, MV_HORNS, MV_CLAP_UP, MV_WAVE, MV_JUMP, MV_BANG, MV_VEE, MV_REACH, MV_PHONE, MV_SHOUT, MV_ARMS_CROSSED, MV_WAIT, MOVES };
+enum { MV_NOD, MV_POCKETS, MV_SWAY, MV_CLAP, MV_FIST, MV_HORNS, MV_CLAP_UP, MV_WAVE, MV_JUMP, MV_BANG, MV_VEE, MV_REACH, MV_PHONE, MV_SHOUT, MV_ARMS_CROSSED, MV_WAIT, MV_GROAN, MOVES };
 
 static inline float on_beat(float b, float k)       // 1 on the beat, 0 half way to the next: the bigger k the shorter
 {
@@ -1442,6 +1443,19 @@ static void stance_own(int move, float b, const float r[4], int side, float go, 
             for (int h = 0; h < 2; h++)
                 HAND(h, 0.37f, -0.70f, 0.16f), s->out[h] = 0.6f, CURL(h, 0.5f, 0.6f, 0.6f, 0.6f);
         break;
+    case MV_GROAN: {                    // "ohh!": the player's let it go. Both hands on their head, bent back from it and then down; or one over their face; or only the shoulders
+        const float e = 0.5f + 0.5f * sinf(b * 1.9f + r[0] * 6);
+        s->root[0] *= 0.4f, s->root[1] = -0.03f, s->nod = -0.22f + 0.42f * e, s->bend = -0.10f + 0.16f * e, s->look = 0.16f * sinf(b * 2.6f + r[1] * 6), s->cock = 0.05f * (r[2] - 0.5f);
+        if (r[3] > 0.42f)
+            for (int h = 0; h < 2; h++)
+                HAND(h, 0.13f, 0.40f - 0.04f * e, 0.02f + 0.06f * r[2]), PALM(h, -0.8f, -0.6f, 0), CURL(h, 0.2f, 0.25f, 0.25f, 0.3f), s->out[h] = 1, s->shrug[h] = 0.10f;
+        else if (r[3] > 0.2f)
+            HAND(side, 0.02f, 0.20f, 0.26f), PALM(side, 0, 0, -1), CURL(side, 0.2f, 0.15f, 0.15f, 0.2f), s->out[side] = 0.45f;
+        else
+            for (int h = 0; h < 2; h++)
+                HAND(h, 0.52f, -0.46f, 0.40f), PALM(h, 0.2f, 1, 0.3f), CURL(h, 0.2f, 0.2f, 0.25f, 0.3f), s->out[h] = 0.3f, s->shrug[h] = 0.16f;
+        break;
+    }
     }
     #undef HAND
     #undef PALM
@@ -1458,7 +1472,7 @@ static void stance_own(int move, float b, const float r[4], int side, float go, 
 static int move_for(int mood, bool slow, uint32_t h)
 {
     static const uint8_t how[5][MOVES] = {
-        //  nod pockets sway clap fist horns clap^ wave jump bang vee reach phone shout crossed wait
+        //  nod pockets sway clap fist horns clap^ wave jump bang vee reach phone shout crossed wait (and a groan: only ever at something)
         {6, 10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 36, 30, 18},           // badly (more of them letting the band know than waiting for it to be over)
         {24, 6, 14, 12, 14, 7, 5, 5, 0, 3, 2, 5, 3, 0, 0, 0},           // well enough
         {3, 0, 4, 4, 19, 11, 17, 11, 12, 6, 5, 6, 2, 0, 0, 0},          // well
@@ -1983,7 +1997,7 @@ static float rnd(uint32_t h, int k)
 static struct {
     int8_t mv, was;                     // what they're at, what they were at
     double since, next;                 // on which beat they changed, and will look again
-    double cheers;                      // the cheer they've answered
+    double cheers, groans;              // the cheer they've answered, and the streak lost they have
     uint32_t turn;
 } dancer[SLOTS];
 static double danced;
@@ -2045,18 +2059,26 @@ static void poses_make(const CrowdLook * look, int into)
     // In a chorus most of them are at one thing, together and on the beat, another one every eight (the claps over their heads, the jumping): a floor of people each at something of their
     // own was a room of clockwork. And something to shout about goes through them in a beat, the front ones first
     static const int8_t all_at[2][6] = {{MV_CLAP_UP, MV_JUMP, MV_FIST, MV_WAVE, MV_JUMP, MV_CLAP_UP}, {MV_WAVE, MV_PHONE, MV_CLAP_UP, MV_WAVE, MV_VEE, MV_PHONE}};
-    const bool one = look->big && look->mood >= 2;
-    const int eight = (int)floor(beat / 8), together = all_at[look->slow][((unsigned)eight * 5u + (unsigned)(eight / 6)) % 6];
+    // (and a break: the band's down to next to nothing, and a floor that's won over claps it through, hands over their heads, till it comes back in)
+    const bool clap = look->quiet && !look->big && look->mood >= 2 && !look->slow, one = clap || (look->big && look->mood >= 2);
+    const int eight = (int)floor(beat / 8), together = clap ? MV_CLAP_UP : all_at[look->slow][((unsigned)eight * 5u + (unsigned)(eight / 6)) % 6];
     for (int i = 0; i < S_SURF; i++) {
         const uint32_t h = mix((uint32_t)i * 7919u + 17u);
         const float r[4] = {rnd(h, 1), rnd(h, 2), rnd(h, 3), rnd(h, 4)};
         __typeof__(dancer[0]) * w = &dancer[i];
         const bool with = one && rnd(h, 6) < 0.70f;
         const double b = beat + (rnd(h, 5) - 0.5) * (with ? 0.07 : look->mood >= 2 ? 0.16 : 0.34);
-        const double cheered = beat - look->cheer - 0.1 - 0.9 * rnd(h, 7);
+        const double cheered = beat - look->cheer - 0.1 - 0.9 * rnd(h, 7), groaned = beat - look->groan - 0.10 - 0.55 * rnd(h, 8);
         if (jumped)
-            w->cheers = look->cheer;
-        else if (look->mood > 0 && w->cheers != look->cheer && cheered >= 0) {
+            w->cheers = look->cheer, w->groans = look->groan;
+        else if (look->mood > 0 && w->groans != look->groan && groaned >= 0) {
+            w->groans = look->groan;
+            if (groaned < 2 && rnd(h, (int)(w->turn + 80)) < 0.62f) {
+                if (w->mv != MV_GROAN)
+                    w->was = w->mv, w->mv = MV_GROAN, w->since = beat;
+                w->turn++, w->next = beat + 2.2 + 2.2 * r[1];
+            }
+        } else if (look->mood > 0 && w->cheers != look->cheer && cheered >= 0) {
             w->cheers = look->cheer;
             static const int8_t shouts[6] = {MV_VEE, MV_JUMP, MV_FIST, MV_VEE, MV_CLAP_UP, MV_FIST};
             const int mv = shouts[(int)(rnd(h, (int)(w->turn + 60)) * 5.99f)];
@@ -2065,7 +2087,7 @@ static void poses_make(const CrowdLook * look, int into)
                     w->was = w->mv, w->mv = (int8_t)mv, w->since = beat;
                 w->turn++, w->next = beat + 3 + 3 * r[3];
             }
-        } else if (with && w->mv != together && beat >= w->since + 1.5 + 2 * r[1] && beat - look->cheer > 5)
+        } else if (with && w->mv != together && w->mv != MV_GROAN && beat >= w->since + 1.5 + 2 * r[1] && beat - look->cheer > 5)
             w->was = w->mv, w->mv = (int8_t)together, w->since = beat, w->next = beat + 6;       // (they pick it up from each other: over a couple of beats)
         // when they look up again: at a bar or so, or as the crowd's mood turns - it goes round them in two beats
         if (jumped || (beat >= w->next && !(with && w->mv == together)) || look->mood != dance_mood) {
@@ -2164,6 +2186,8 @@ static void poses(const CrowdLook * look)
 
 static int slot_for(const CrowdOne * w)
 {
+    if (w->way)
+        return w->way - 1;
     const uint32_t h = mix(w->id * 2654435761u + 5u);
     return w->woman ? SLOTS_M + (int)(h % SLOTS_W) : (int)(h % SLOTS_M);
 }
@@ -2204,6 +2228,50 @@ void crowd3d_meet(CrowdOne * w)
     o.as[0] = w->size * (0.93f + 0.13f * rnd(w->id, 11)), o.as[1] = w->pose, o.as[2] = 0.96f + 0.13f * rnd(w->id, 12), o.as[3] = rnd(w->id, 13);
     colours_for(w, o.tint);
     memcpy(w->guest, &o, sizeof(o));
+}
+
+// There are sixty-eight ways of moving at a time for a floor of five hundred: dealt by chance, a dozen pairs of any thirty by the lens did the very same thing at the very same moment. So each has the way that whoever
+// else has it is farthest off from them; and a body that isn't that of whoever's beside them
+void crowd3d_deal(CrowdOne * who, int n)
+{
+    for (int i = 0; i < n; i++) {
+        CrowdOne * w = &who[i];
+        const int from = w->woman ? SLOTS_M : 0, many = w->woman ? SLOTS_W : SLOTS_M, first = (int)(mix(w->id * 2654435761u + 5u) % (uint32_t)many);
+        float far_[SLOTS_M];
+        uint32_t beside = 0;
+        for (int k = 0; k < many; k++)
+            far_[k] = 1e9f;
+        for (int j = 0; j < i; j++) {
+            const float dx = who[j].p[0] - w->p[0], dz = who[j].p[2] - w->p[2], d = dx * dx + dz * dz;
+            if (who[j].woman != w->woman)
+                continue;
+            float * f = &far_[who[j].way - 1 - from];
+            *f = fminf(*f, d);
+            if (d < 2.2f * 2.2f)
+                beside |= 1u << who[j].body;
+        }
+        int best = first;
+        for (int k = 1; k < many; k++)
+            if (far_[(first + k) % many] > far_[best] + 0.01f)
+                best = (first + k) % many;
+        w->way = (uint8_t)(from + best + 1);
+        for (int k = 0; k < 8 && (w->body = (uint8_t)body_for(w), beside >> w->body & 1); k++)
+            w->id = mix(w->id + 7919u);
+    }
+    // (for the log: pairs of them who'd do the same within three metres, as it was by chance and as it's dealt)
+    int chance = 0, dealt = 0, twins = 0;
+    for (int i = 0; i < n; i++)
+        for (int j = 0; j < i; j++) {
+            const float dx = who[j].p[0] - who[i].p[0], dz = who[j].p[2] - who[i].p[2];
+            if (dx * dx + dz * dz > 9 || who[i].woman != who[j].woman)
+                continue;
+            const int many = who[i].woman ? SLOTS_W : SLOTS_M;
+            chance += mix(who[i].id * 2654435761u + 5u) % (uint32_t)many == mix(who[j].id * 2654435761u + 5u) % (uint32_t)many;
+            dealt += who[i].way == who[j].way, twins += who[i].body == who[j].body && dx * dx + dz * dz < 2.2f * 2.2f;
+        }
+    plat_log("crowd3d: %d people: %d pairs doing the same within 3 m (by chance it'd be %d), %d with the same body beside them", n, dealt, chance, twins);
+    for (int i = 0; i < n; i++)
+        crowd3d_meet(&who[i]);
 }
 
 void crowd3d_surf(CrowdOne * w)

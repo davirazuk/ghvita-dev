@@ -12,6 +12,7 @@ typedef struct CrowdOne_ {
     bool woman;
     uint8_t ride;               // the boat they're on (venue3d_afloat; 0 none)
     uint8_t body, pose;         // (crowd3d_meet's)
+    uint8_t way;                // which of the ways of moving is theirs, and one (crowd3d_deal; 0: by chance)
     uint32_t guest[12];
 } CrowdOne;
 
@@ -24,6 +25,8 @@ typedef struct {
     float go;                   // how loud the band is and how far they're won over (0..1): how much they move
     bool slow;                  // a slow song: arms in the air, lights in their hands
     bool big;                   // a chorus: most of them at the same thing, together
+    double groan;               // the beat the player lost a long streak at (-1e9: not yet): hands to their heads
+    bool quiet;                 // the band's gone down for a break, and they're won over: clapping it through
     double cheer;               // the beat something happened at that they shout about (a solo's end, Star Power, the last chord ...; -1e9: nothing yet)
     float star[3];              // whom they're looking at (whoever's singing, or soloing)
     float all[3], key[3];       // the light all round them, and the stage's
@@ -39,6 +42,7 @@ typedef struct {
     float surf;
 } CrowdLook;
 
+void crowd3d_deal(CrowdOne * who, int n);       // all of a floor: how each moves and who each is, so that nobody's beside their own double
 void crowd3d_prepare(void);     // in the menus: the people begun in the background, if they haven't been made yet (once: kept in a file after)
 bool crowd3d_load(void);        // them read and sent to the graphics card; false: not here
 bool crowd3d_ready(void);
