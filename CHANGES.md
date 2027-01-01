@@ -2,6 +2,10 @@
 
 Every change to the standalone game and to the port workspace is listed here, newest first.
 
+## 2027-01-01 (6) — A pit, and clothes that swing
+- **A circle pit** (`pit_now`; on computers and the PS5, where the crowd's people and not pictures): in a loud chorus of a fast song, with the floor won over, a ring opens in the thick of it and they run round it, and close it again after. `GHV_PIT=1` all the time, `0` none.
+- **What they wear that hangs has a weight to it** (`cloth_swing`): Izzy's wrap, straps and tails lag behind the body and swing past it, as the hair does, and hardly in towards the legs. Zakk's kilt is his legs' skin and can't. `GHV_STIFFCLOTH=1`: as before.
+
 ## 2027-01-01 (5) — Lasers
 - **Lasers over the crowd in the venues in three dimensions** (`ambient_lasers`), in a chorus that's going well and in Star Power: two heads on the truss, nine beams each, in the show's purest colour, another figure every bar (a fan that sweeps, one that opens and shuts, a
   sheet that rises and falls, all of it crossed), brighter on the beat. Only the flat stages of old had any. Softer with flashes turned down, none with them off or with the light effects off. `GHV_LASERS=2` all the time, `0` none.

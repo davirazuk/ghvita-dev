@@ -290,6 +290,7 @@ struct Band3D {
     float hold_j[5][4][3], hold_to[5][4][3], hold_tip[3];       // the pick hand's joints as bound, and holding it; the pick's point
     float pick_on;              // how much it's on the strings (eased), and when that was worked out
     double pick_on_t;
+    struct { int8_t ok; float top[3], tip[3]; float x[3], v[3], was[3]; double t; bool on; } hang[8];      // 104-111, what hangs off them (cloth_swing): where from and its far end, as bound
     struct { float x[3], v[3], was[3]; double t; bool on; } hair;       // their hair's weight: where it is, how fast, where it was wanted (hair_swing)
     float grip[32][12];         // its pose on the palm (the fret hand's, mirrored)
     int anchor_bone[3];         // the head, the chest, the pelvis: the bone and its joint's place in the mesh
@@ -5508,6 +5509,113 @@ static void hair_swing(Band3D * m, const Band3DDraw * d, float (*M)[12])
     }
 }
 
+static void cross3(const float a[3], const float b[3], float o[3]);
+static bool mesh_joint(const Band3D * m, int a, int b, float out[3]);
+static void arm_move(float * o, const float R[9], const float from[3], const float to[3]);
+
+// What they wear that hangs: a wrap, a kilt and its chain, the tails of a coat. Its bones went with the body and the thighs to the degree; each has a weight now as the hair has, hung from
+// where it's sewn on: left behind, past, and still. Not into the legs: what would take it in towards them is a quarter of what takes it out
+static void cloth_swing(Band3D * m, const Band3DDraw * d, float (*M)[12])
+{
+    static int off = -1;
+    if (off < 0)
+#ifndef __vita__
+        off = getenv("GHV_STIFFCLOTH") != NULL;         // tests: as before
+#else
+        off = 0;
+#endif
+    if (off || m->nbones < 128 || !m->bcen_ok)
+        return;
+    float hips[3];
+    xf(M[1], m->bcen[1], hips);
+    for (int i = 0; i < 8; i++) {
+        const int b = 104 + i;
+        __typeof__(m->hang[0]) * h = &m->hang[i];
+        if (!h->ok) {
+            h->ok = -1;
+            if (!acc_ok(m, b) || m->arm_rides[i])
+                continue;
+            // what it's sewn to: the one of the body's bones it shares the most skin with
+            static const int8_t body[] = {1, 2, 3, 4, 15, 18};
+            float most[20] = {0}, arms = 0, low = 9;
+            const B3Mesh * me = &m->lod[0];
+            for (int p = 0; p < me->nparts; p++)
+                for (int k = 0; k < me->parts[p].vc; k++) {
+                    const B3Vert * v = &me->parts[p].v[k];
+                    int w = 0;
+                    for (int q = 0; q < 3; q++)
+                        w += v->j[q] == b ? v->w[q] : 0;
+                    if (w < 20)
+                        continue;
+                    if (v->p[1] < low)
+                        low = v->p[1];
+                    for (int q = 0; q < 3; q++)
+                        if (v->j[q] != b && v->w[q]) {
+                            if (v->j[q] < 20)
+                                most[v->j[q]] += v->w[q];
+                            if ((v->j[q] >= 7 && v->j[q] <= 14) || (v->j[q] >= 21 && v->j[q] <= 28))
+                                arms += v->w[q];
+                        }
+                }
+            int of = -1;
+            for (size_t k = 0; k < sizeof(body); k++)
+                if (most[body[k]] > (of < 0 ? 0 : most[of]))
+                    of = body[k];
+            if (of < 0 || arms > most[of] || !mesh_joint(m, of, b, h->top) || h->top[1] - low < 0.07f)
+                continue;               // (on an arm; or nothing that hangs)
+            for (int c = 0; c < 3; c++)
+                h->tip[c] = m->bcen[b][c];
+            h->tip[1] = low;
+            h->ok = 1;
+#ifndef __vita__
+            if (getenv("GHV_HAIRLOG"))
+                fprintf(stderr, "hangs %s %d from %d, %.0f cm\n", m->name, b, of, (h->top[1] - low) * 100);
+#endif
+        }
+        if (h->ok < 0)
+            continue;
+        float top[3], want[3];
+        xf(M[b], h->top, top);
+        xf(M[b], h->tip, want);
+        const double gap = d->stamp - h->t;
+        const float jump = fabsf(want[0] - h->was[0]) + fabsf(want[1] - h->was[1]) + fabsf(want[2] - h->was[2]);
+        if (!h->on || d->fresh || gap < 0 || gap > 0.25 || jump > 0.8f) {
+            memcpy(h->x, want, sizeof(want)), memcpy(h->was, want, sizeof(want));
+            h->v[0] = h->v[1] = h->v[2] = 0, h->on = true;
+        } else if (gap > 1e-5) {
+            const int n = 1 + (int)(gap * 150);
+            const float dt = (float)gap / n, w = 10.0f, loss = 2 * 0.22f * w;
+            for (int k = 1; k <= n; k++)
+                for (int c = 0; c < 3; c++) {
+                    h->v[c] += (w * w * (h->was[c] + (want[c] - h->was[c]) * k / n - h->x[c]) - loss * h->v[c]) * dt;
+                    h->x[c] += h->v[c] * dt;
+                }
+            memcpy(h->was, want, sizeof(want));
+        }
+        h->t = d->stamp;
+        float off_[3], out[3] = {want[0] - hips[0], 0, want[2] - hips[2]}, a[3], e[3];
+        const float ol = sqrtf(out[0] * out[0] + out[2] * out[2]);
+        for (int c = 0; c < 3; c++)
+            off_[c] = h->x[c] - want[c];
+        if (ol > 0.03f) {
+            const float in = (off_[0] * out[0] + off_[2] * out[2]) / ol;
+            if (in < 0)
+                off_[0] -= 0.75f * in * out[0] / ol, off_[2] -= 0.75f * in * out[2] / ol;
+        }
+        for (int c = 0; c < 3; c++)
+            a[c] = want[c] - top[c], e[c] = a[c] + off_[c];
+        float ax[3];
+        cross3(a, e, ax);
+        const float sn = unit3(ax), cs = dot3(a, e);
+        if (sn < 1e-7f)
+            continue;
+        const float most = 0.34f, an = most * tanhf(atan2f(sn, cs) / most), co = cosf(an), si = sinf(an), t = 1 - co;
+        const float R[9] = {t * ax[0] * ax[0] + co, t * ax[0] * ax[1] - si * ax[2], t * ax[0] * ax[2] + si * ax[1], t * ax[0] * ax[1] + si * ax[2], t * ax[1] * ax[1] + co,
+                            t * ax[1] * ax[2] - si * ax[0], t * ax[0] * ax[2] - si * ax[1], t * ax[1] * ax[2] + si * ax[0], t * ax[2] * ax[2] + co};
+        arm_move(M[b], R, top, top);
+    }
+}
+
 #include <time.h>
 static double real_us(void)
 {
@@ -10288,6 +10396,7 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
     shoulder_twist(m, M, d->stamp);
     forearm_twist(m, M, d->stamp);
     hair_swing(m, d, M);
+    cloth_swing(m, d, M);
 #ifndef __vita__
     pose_dump(m, d, M);
     static int squash = -1;
