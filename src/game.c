@@ -1821,7 +1821,8 @@ static CineShot cine_axe[CS_COUNT] = {
     [CS_WAIST] = {1, -0.10f, 1.70f, 1.52f, 2, -14, -14, -10, 1.90f, 0.31f, 0.46f},
     // the hands at work, close ("eu quero closes nos instrumentos e nas maos"): the fret hand along the neck, the picking hand over the strings; then
     // both of them and the face, from a little below
-    [CS_FRET] = {3, 0.0f, 0.49f, 0.43f, -26, -12, 1, 7, 1.50f, 0.25f, 0.33f},
+    // (from a little under the neck, and more of the arm: looked down on, all there was behind the hand was floor. Now it's the kit, the amps and the lights)
+    [CS_FRET] = {3, 0.0f, 0.58f, 0.52f, -28, -14, -7, -3, 1.50f, 0.25f, 0.33f},
     [CS_PICK] = {4, 0.0f, 0.60f, 0.53f, -12, 6, 5, 0, 1.50f, 0.25f, 0.33f},
     [CS_PLAY] = {1, -0.04f, 1.28f, 1.14f, -38, -27, -8, -3, 1.80f, 0.30f, 0.42f},
 };
@@ -1853,9 +1854,9 @@ static int cine_hands(int turn)
     return by[turn & 3];
 }
 
-// (the hands another way, every other time: the fret hand from above, the picking hand along the strings from the tail. From the body's side the
-// forearm was in the way)
-static CineShot cine_axe2[2] = {{3, 0.0f, 0.51f, 0.45f, -30, -16, 28, 23, 1.50f, 0.25f, 0.33f}, {4, 0.0f, 0.62f, 0.54f, -60, -44, 11, 5, 1.50f, 0.25f, 0.33f}};
+// (the hands another way, every other time: back along the neck from the headstock, the hand on it and the face over it, whoever's behind them on the stage; the picking hand along the strings
+// from the tail. The fret hand was looked down on from above: a hand, and eight tenths of the picture the floor)
+static CineShot cine_axe2[2] = {{3, 0.0f, 0.94f, 0.86f, 50, 66, 7, 3, 1.35f, 0.33f, 0.46f}, {4, 0.0f, 0.62f, 0.54f, -60, -44, 11, 5, 1.50f, 0.25f, 0.33f}};
 
 // Which of the drummer's six it is now: the next in turn with nothing between it and him, from the side he's turned to. (One answer was kept for all of
 // them, the first one's: where a chain hung in its way the drummer was always shot from the other side, a mirror of angles made for this one, and half
@@ -5798,11 +5799,11 @@ static void cine_frame(CineCam * c, double key)
             G.fr.dx = dx, G.fr.dy = dy, G.fr.s = s, G.fr.go = false;
         else {
             // (held: a head thrown about to the beat isn't followed)
-            float off_by = fmaxf(fmaxf(fabsf(dx - G.fr.dx), fabsf(dy - G.fr.dy)) / 40, fabsf(s / G.fr.s - 1) / 0.12f);
+            float off_by = fmaxf(fmaxf(fabsf(dx - G.fr.dx) / 40, fabsf(dy - G.fr.dy) / 26), fabsf(s / G.fr.s - 1) / 0.09f);
             G.fr.go = off_by > (G.fr.go ? 0.25f : 1);
             if (G.fr.go) {
                 // (a head that's gone out of the picture is gone after quicker)
-                float k = 1 - powf(big >= 0 && p[big].ty < -10 ? 0.88f : 0.975f, G.fstep);
+                float k = 1 - powf(big >= 0 && p[big].ty < -10 ? 0.84f : 0.960f, G.fstep);
                 G.fr.dx += (dx - G.fr.dx) * k, G.fr.dy += (dy - G.fr.dy) * k, G.fr.s += (s - G.fr.s) * k;
             }
         }
@@ -7538,6 +7539,25 @@ static float pic_clear(float x, float y)
     return k;
 }
 
+// how much of a picture is bare boards, of the part of it over the highway (0 to 1). eye: where the lens is on the stage, ax: its axes
+static float boards_seen(const Band3DDraw * cam, const float eye[3], const float ax[3][3])
+{
+    const ShadeBox * b = &shade.box;
+    int n = 0;
+    if (b->w <= 0 || b->d <= 0)
+        return 0;
+    for (int y = 0; y < 8; y++)
+        for (int x = 0; x < 16; x++) {
+            const float dx = ((x + 0.5f) / 16 * SCREEN_W - cam->cx) / cam->ppm, dy = (cam->cy - (y + 0.5f) / 8 * 0.62f * SCREEN_H) / cam->ppm;
+            const float down = ax[2][1] * cam->cam_dist - ax[0][1] * dx - ax[1][1] * dy;
+            if (down <= 1e-3f)
+                continue;
+            const float t = (eye[1] - b->y) / down, px = eye[0] + t * (ax[0][0] * dx + ax[1][0] * dy - ax[2][0] * cam->cam_dist), pz = eye[2] + t * (ax[0][2] * dx + ax[1][2] * dy - ax[2][2] * cam->cam_dist);
+            n += t > 0 && px > b->x0 && px < b->x0 + b->w && pz > b->z0 && pz < b->z0 + b->d;
+        }
+    return n / 128.0f;
+}
+
 // what's to be seen of r in a picture, 0 to 1. The lens (cam) is at a place on the stage (at) as cine_target has it; hands: it's a shot of a hand
 static float shot_worth(int r, const Band3DDraw * cam, const float at[3], bool hands)
 {
@@ -7546,19 +7566,46 @@ static float shot_worth(int r, const Band3DDraw * cam, const float at[3], bool h
     float p[3], x, y, ppm, eye[3], ax[3][3];
     #define SEEN(q, up) (p[0] = (q)[0] - at[0], p[1] = (q)[1] + (up) - at[1], p[2] = (q)[2] - at[2], band3d_screen(cam, p, &x, &y, &ppm))
     const float * head = G.live_ends[r][0], * hand[2] = {G.live_palm[r], G.live_pick[r]};
+    band3d_cam_axes(cam, ax[0], ax[1], ax[2]);
+    // (looked down on, a player's the top of a head in a picture of boards: some of World Tour's came out as nine tenths floor here)
+    const float lens[3] = {at[0] - cam->pos[0] + ax[2][0] * cam->cam_dist, at[1] - cam->pos[1] + ax[2][1] * cam->cam_dist, at[2] - cam->pos[2] + ax[2][2] * cam->cam_dist};
+    const float bare = 1 - 0.55f * clamp01((boards_seen(cam, lens, ax) - 0.50f) / 0.35f);
     if (hands) {
         float best = 0;
         for (int h = 0; h < 2; h++)
             if (SEEN(hand[h], 0) && ppm > 0)
                 best = fmaxf(best, pic_clear(x, y) * clamp01(1.35f - fabsf(x - SCREEN_W / 2) / 420));
-        return best;
+        return best * bare;
     }
     if (!SEEN(head, 0.05f))
         return 0;
-    const float tall = 0.27f * ppm, face = pic_clear(x, y), top = SEEN(head, 0.17f) ? pic_clear(x, y) : 0;
+    const float tall = 0.27f * ppm, hx = x, hy = y;
+    float face = pic_clear(x, y);
+    const float top = SEEN(head, 0.17f) ? pic_clear(x, y) : 0;
     // (a head lower than a sixteenth of the picture's nobody's portrait, one over half of it is a chin)
     const float size = clamp01((tall - 12) / 18) * clamp01((330 - tall) / 90);
-    band3d_cam_axes(cam, ax[0], ax[1], ax[2]);
+    // (held up, a guitar's neck goes right across the face of whoever plays it, from one side or the other: from the hand on the strings through the one on the neck, and a forearm on to its head)
+    if (r >= 2 && hand[0][1] != 0 && hand[1][1] != 0 && SEEN(hand[1], 0)) {
+        const float ax_ = x, ay = y;
+        float tip[3], l2 = 0;
+        for (int c = 0; c < 3; c++)
+            tip[c] = hand[0][c] - hand[1][c], l2 += tip[c] * tip[c];
+        l2 = 0.34f / (sqrtf(l2) + 1e-3f);
+        for (int c = 0; c < 3; c++)
+            tip[c] = hand[0][c] + tip[c] * l2;
+        if (SEEN(tip, 0)) {
+            const float vx = x - ax_, vy = y - ay, u = clamp01(((hx - ax_) * vx + (hy - ay) * vy) / (vx * vx + vy * vy + 1e-3f));
+            const float off = sqrtf((ax_ + vx * u - hx) * (ax_ + vx * u - hx) + (ay + vy * u - hy) * (ay + vy * u - hy)) / (tall + 1e-3f);
+            // (and nearer than the face is)
+            float dh = 0, dn = 0;
+            for (int c = 0; c < 3; c++) {
+                const float n_ = hand[1][c] + (tip[c] - hand[1][c]) * u;
+                dh += (head[c] - lens[c]) * (head[c] - lens[c]), dn += (n_ - lens[c]) * (n_ - lens[c]);
+            }
+            if (dn < dh)
+                face *= 1 - 0.75f * clamp01((0.52f - off) / 0.25f);
+        }
+    }
     float way = 0, l = 0;
     for (int c = 0; c < 3; c++)
         eye[c] = at[c] - cam->pos[c] + ax[2][c] * cam->cam_dist - head[c], l += eye[c] * eye[c];
@@ -7579,7 +7626,7 @@ static float shot_worth(int r, const Band3DDraw * cam, const float at[3], bool h
     const float o = r == 1 ? 0.62f * face * (0.5f + 0.5f * top) + 0.38f * toward : r ? 0.46f * face * (0.5f + 0.5f * top) + 0.32f * work + 0.22f * toward
                                                                                   : 0.62f * face * (0.5f + 0.5f * top) + 0.28f * work + 0.10f * toward;     // (he looks at his drums)
     #undef SEEN
-    return o * (0.35f + 0.65f * size) * (face < 0.05f ? 0.35f : 1);
+    return o * (0.35f + 0.65f * size) * (face < 0.05f ? 0.35f : 1) * bare;
 }
 
 // The framing, and how far the lens is drawn back out of whoever it's on, worked out again at the next ask for the camera, as at a cut. They're kept by the shot (cine_key), and
@@ -7690,6 +7737,47 @@ static bool shot_doctor(double beat)
     cine_cam(beat);
     return true;
 }
+
+#ifndef __vita__
+// tests (GHV_SEELOG): what each shot has in it, ten times a second: whose it is, how much of the part of the picture over the highway is bare boards, and every face that can be seen (how tall, in pixels)
+static void see_log(void)
+{
+    static int on = -1;
+    static double was;
+    if (on < 0)
+        on = getenv("GHV_SEELOG") != NULL;
+    if (!on || G.t < 0 || (G.t >= was && G.t - was < 0.1) || !fx_cam_ok || !G.venue3d)
+        return;
+    was = G.t;
+    float ax[3][3], eye[3];
+    band3d_cam_axes(&fx_cam, ax[0], ax[1], ax[2]);
+    if (!venue3d_eye(&fx_cam, eye))
+        return;
+    const float floor_ = boards_seen(&fx_cam, eye, ax);
+    char o[200];
+    int n = 0;
+    for (int r = 0; r < 4 && n < 150; r++) {
+        const float * h = G.live_ends[r][0], p[3] = {h[0], h[1], h[2]};
+        float x, y, ppm, way = 0, l = 0, e[3];
+        if (h[0] == 0 && h[1] == 0 && h[2] == 0)
+            continue;
+        const bool seen = band3d_screen(&fx_cam, p, &x, &y, &ppm);
+        if (r != G.cine_who && (!seen || x < 0 || x > SCREEN_W || y < 0 || y > SCREEN_H || ppm * 0.27f < 8))
+            continue;
+        if (!seen)
+            x = y = ppm = -999;
+        for (int c = 0; c < 3; c++)
+            e[c] = eye[c] - h[c], l += e[c] * e[c];
+        for (int c = 0; c < 3; c++)
+            way += G.live_face[r][c] * e[c] / (sqrtf(l) + 1e-4f);
+        n += snprintf(o + n, sizeof(o) - (size_t)n, " %d:%.0f:%.0f:%.0f:%.2f:%.2f", r, x, y, ppm * 0.27f, way, pic_clear(x, y));
+    }
+    fprintf(stderr, "see %.2f %s%d who %d floor %.2f dist %.1f faces%s\n", G.t, G.cine_real >= 0 ? "real" : wt_track_cam() ? "wt" : "ours", wt_track_cam() ? G.wtv.note : G.cine_shot, wt_track_cam() ? G.wtv.a.look : G.cine_who,
+            floor_, fx_cam.cam_dist, n ? o : " none");
+    if (G.cine_who >= 0 && G.cine_who < 4)
+        fprintf(stderr, "own %.2f shot %d who %d live %.2f frame on %d s %.2f dx %.0f dy %.0f jump %d\n", G.t, G.cine_shot, G.cine_who, G.t - G.live_t[G.cine_who], G.fr.on, G.fr.s, G.fr.dx, G.fr.dy, G.leaping[G.cine_who] != 0);
+}
+#endif
 
 // and one that's gone bad while it's on - they've turned away, or walked behind the highway - with a while of it still to come: another way of filming them, as a cut
 static void shot_watch(double beat)
@@ -8557,6 +8645,21 @@ static void draw_crowd3d(double beat)
         for (int i = 0; i < 3; i++) {
             look.all[i] = crowd_l[2] + crowd_l[0] * fminf(0.7f, all[i]), look.key[i] = crowd_l[1] * fminf(1.6f, front[i]) * (0.75f + 0.25f * pulse_now);
             look.flash[i] = bolt[i] * G.tesla_flash * 1.3f + fire[i] * burn * 1.4f;
+        }
+        // (the light a show throws on its crowd goes from a tenth to all of it, and it's squared on the way to the picture: in a quiet look a full hall was a black one. What's missing up to what
+        // a room has from its stage at the least is made up, most of it in the show's own colour)
+        {
+            static float least = 0.34f;
+#ifndef __vita__
+            if (getenv("GHV_CROWDLEAST"))
+                least = (float)atof(getenv("GHV_CROWDLEAST"));
+#endif
+            const float lum = 0.3f * look.key[0] + 0.59f * look.key[1] + 0.11f * look.key[2], sl = 0.3f * G.stage_col[0] + 0.59f * G.stage_col[1] + 0.11f * G.stage_col[2];
+            const float more = sqrtf(lum * lum + least * least) - lum;
+            for (int i = 0; i < 3; i++)
+                look.key[i] += more * (0.3f + 0.7f * fminf(2.2f, G.stage_col[i] / fmaxf(sl, 0.05f)));
+        }
+        for (int i = 0; i < 3; i++) {
             all[i] = crowd_k[2] + plain_k()[4] * crowd_k[0] * fminf(0.6f, all[i]) + bolt[i] * G.tesla_flash * 0.5f;
             front[i] = plain_k()[4] * crowd_k[1] * fminf(1.4f, front[i]) * (0.7f + 0.3f * pulse_now) + bolt[i] * G.tesla_flash * 0.8f + fire[i] * burn;
         }
@@ -8937,6 +9040,9 @@ static void draw_stage(void)
     if (pic.t == G.t)
         band_first(beat, solo);
     shot_watch(beat);
+#ifndef __vita__
+    see_log();
+#endif
 #ifndef __vita__
     static bool shotdef_done;
     if (!shotdef_done) {                // tests: "shot up yaw0 yaw1 pitch0 pitch1 dist" retunes one close shot
@@ -14189,7 +14295,7 @@ static void net_tick(int w)
         duo_swap(w);
         const double mine = G.t;
         duo_swap(w);
-        fprintf(stderr, "netlog %.4f %.4f %.4f %.4f %d %d\n", plat_now_us() / 1e6, mine, draw_now() - cfg.video_ms / 1000.0, ni->done_t, G.hits, G.misses);
+        fprintf(stderr, "netlog %.4f %.4f %.4f %.4f %d %d\n", plat_now_us() / 1e6, mine, draw_now() - game_picture_lead_ms() / 1000.0, ni->done_t, G.hits, G.misses);
     }
 #endif
     static double told_t[DUO_MAX];
@@ -14590,10 +14696,15 @@ int game_audio_offset_ms(void)
     return cfg.offset_ms + (hw > 0 ? hw : 0);
 }
 
+int game_picture_lead_ms(void)
+{
+    return cfg.video_ms ? cfg.video_ms : plat_picture_lag_ms();         // (one that's calibrated has the whole of it in it)
+}
+
 static double draw_now(void)
 {
-    // (the video offset: a screen that shows each frame late has the highway drawn that much ahead of the judging)
-    double t = G.t + G.ahead + cfg.video_ms / 1000.0;
+    // (a screen that shows each frame late has the highway drawn that much ahead of the judging)
+    double t = G.t + G.ahead + game_picture_lead_ms() / 1000.0;
     return t;
 }
 
@@ -18971,7 +19082,7 @@ static void draw_portrait_vox(float below)
     st_fill((const float (*)[2])p, n, RGBA(5, 17, 24, 255), RGBA(3, 9, 14, 255));
     st_edge((const float (*)[2])p, n, 0, 0, -1.4f, 0, RGBA(2, 4, 6, 255), RGBA(20, 52, 62, 255), RGBA(44, 118, 130, 255), false);
     gfx_clip(x0 + 6, SCREEN_H + top + 5, x1 - x0 - 12, h - 10);
-    vox_lane(G.t + cfg.video_ms / 1000.0, PORTRAIT_CROP, SCREEN_W - PORTRAIT_CROP, top + 6, h - 12);
+    vox_lane(G.t + game_picture_lead_ms() / 1000.0, PORTRAIT_CROP, SCREEN_W - PORTRAIT_CROP, top + 6, h - 12);
     gfx_clip_off();
     vox_big_lyrics(G.t, SCREEN_W / 2, x1 - x0 - 12, top + h + 12, below - 12);
     gfx_below_end();
@@ -21455,6 +21566,10 @@ static void draw_jumbotron(void)
     // (the main shot's camera lives outside G: kept too, or the main picture was drawn through the screen's camera,
     // turned and rolled for another member - in the browser, members upside down or lying on their side)
     CineCam keep_cam = wt_cam;
+    // (and the lens as everything else knows it. Left the screen's, whatever asked next asked about that one: whether the shot on now was still worth showing was judged by what the screen's own camera
+    // saw, and in every venue with a screen good shots were cut away from for nothing)
+    const Band3DDraw keep_fx = fx_cam;
+    const bool keep_fx_ok = fx_cam_ok;
     int look = v.a.look, lock = v.a.who, who = look >= 0 ? look : lock >= 0 ? lock : 1;
     if (who < 0 || who > 3 || !G.band[who] || !G.band3d[who])
         who = member_me();
@@ -21491,6 +21606,7 @@ static void draw_jumbotron(void)
     }
     memcpy(&G, &keep, sizeof(G));
     wt_cam = keep_cam;
+    fx_cam = keep_fx, fx_cam_ok = keep_fx_ok;
     gfx_over_hold(false);
     gfx_target_end(jumbo_tex);
     venue3d_feed(jumbo_tex);
@@ -22035,11 +22151,11 @@ static void draw_frame(bool live)
         if (!G.vocal) {
             gfx_rect_grad(PORTRAIT_CROP, PORTRAIT_BAR, SCREEN_W - 2 * PORTRAIT_CROP, 58, RGBA(6, 16, 24, 200), RGBA(4, 10, 16, 180));
             gfx_rect(PORTRAIT_CROP, PORTRAIT_BAR + 57, SCREEN_W - 2 * PORTRAIT_CROP, 1.5f, RGBA(70, 200, 210, 170));
-            vox_lane(G.t + cfg.video_ms / 1000.0, PORTRAIT_CROP, SCREEN_W - PORTRAIT_CROP, PORTRAIT_BAR + 1, 56);
+            vox_lane(G.t + game_picture_lead_ms() / 1000.0, PORTRAIT_CROP, SCREEN_W - PORTRAIT_CROP, PORTRAIT_BAR + 1, 56);
             vox_big_lyrics(G.t, SCREEN_W / 2, SCREEN_W - 2 * PORTRAIT_CROP - 20, PORTRAIT_BAR + 62, PORTRAIT_BAR + 108);
         }
     } else if (strip_on() && !G.view_mode)
-        vox_draw(G.t + cfg.video_ms / 1000.0);
+        vox_draw(G.t + game_picture_lead_ms() / 1000.0);
     else if ((!cfg.no_lyrics || G.sing) && G.view_mode < 2) {
         vox_lyrics_down(duel_top());
         vox_lyrics(G.t);

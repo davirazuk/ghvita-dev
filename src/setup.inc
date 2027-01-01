@@ -176,9 +176,8 @@ static void su_answer(int page, int val)
         break;
     case SU_LOOK: cfg.hud_style = val; break;
     case SU_HARD: {
-        static const int speed[4] = {4, 5, 6, 7};
-        if (cfg.last_diff != val || !cfg.setup)
-            cfg.speed = speed[val];
+        if (!cfg.setup)
+            cfg.speed = 11;             // (Guitar Hero 3's own, which goes by the difficulty)
         cfg.last_diff = val;
         break;
     }

@@ -108,6 +108,7 @@ int game_player_lanes(int who);                 // what a player here has to pre
 int game_arcade_lanes(void);                    // the song playing: 0 not Arcade, else its lanes (4 or 5)
 bool game_touch_button_at(float x, float y);    // a song's own touch button (pause, Star Power) is there
 int game_audio_offset_ms(void);                 // the audio offset as the clock uses it (with the hardware's latency)
+int game_picture_lead_ms(void);                  // how far ahead of the song the highway's drawn: the player's video offset, or with none set what's known of the screen's own
 double game_time(void);                         // where the song is, seconds
 // against another device (main.c, mp.h): the next game_start shows them across the top (NULL: nobody); their latest
 void game_versus(const char * name);

@@ -1190,7 +1190,7 @@ int songs_history(const Song * s, int part, int diff, Played * out, int max)
 void config_defaults(void)
 {
     memset(&cfg, 0, sizeof(cfg));
-    cfg.speed = 5;
+    cfg.speed = 11;             // (Guitar Hero 3's own, by difficulty: the user, 2027-01-01: "make all the new stuff the default". It was 5)
     cfg.hw_latency = true;      // (a settings file from before it was: on only where no offset was calibrated)
     cfg.haptics = 1;            // (a phone's light tick on each fret: there's nothing under the finger to feel otherwise)
     cfg.song_speed = 100;
@@ -1229,7 +1229,7 @@ void config_load(void)
     config_defaults();
     int look = 0, notes_look = 0, old_flash = 0, defaults2 = 0, ratings3 = 0, menus2 = 0;
     bool flat = false;   // notes_look: settings saved since notes face you by default
-    bool speed_set = false, hw_latency_said = false, window_gh3 = false, pics2 = false, pics3 = false, pics4 = false, hw_axel = false, hw_own = false;
+    bool speed_gh3 = false, speed_set = false, hw_latency_said = false, window_gh3 = false, pics2 = false, pics3 = false, pics4 = false, hw_axel = false, hw_own = false;
     char path[400];
     snprintf(path, sizeof(path), "%ssettings.txt", player_dir());
     FILE * f = fopen(path, "r");
@@ -1253,6 +1253,8 @@ void config_load(void)
                 cfg.key_sc[a] = n >= 0 && n < 1024 ? n : 0;
         } else if (strcmp(k, "speed") == 0)
             cfg.speed = n < 1 ? 1 : n > 11 ? 11 : n;
+        else if (strcmp(k, "speed_gh3") == 0)
+            speed_gh3 = true;
         else if (strcmp(k, "board_look") == 0)
             look = n;
         else if (strcmp(k, "notes_look") == 0)
@@ -1521,6 +1523,10 @@ void config_load(void)
     // and it wasn't). One left from then is taken off, once; what's set in the Options since stays
     if (!speed_set && cfg.song_speed != 100)
         song_speed_was = cfg.song_speed, cfg.song_speed = 100;
+    // the note speed's default was 5: Guitar Hero 3's now, once (any other was picked by somebody, and stays)
+    static const int given[4] = {4, 5, 6, 7};           // (what the first start gave out, by how good they said they were)
+    if (!speed_gh3 && (cfg.speed == 5 || (cfg.setup == 1 && cfg.speed == given[cfg.last_diff & 3])))
+        cfg.speed = 11;
     // the timing window's default was Normal: Guitar Hero 3's now, once (one picked after that stays, Normal too)
     if (!window_gh3 && cfg.hit_window == 0)
         cfg.hit_window = 4;
@@ -1611,7 +1617,7 @@ static void config_save_now(void)
     fprintf(f, "touch_hands = %d\ndefaults2 = 1\nratings3 = 1\nmenus2 = 1\nstrum = %d\n", cfg.touch_frets, cfg.strum);
     fprintf(f, "double_kick = %d\nfive_pads = %d\neasy_sustains = %d\nno_count_in = %d\nstage_screens = %d\nno_progress = %d\ncup_skin = %d\n", cfg.double_kick, cfg.five_pads, cfg.easy_sustains,
             cfg.no_count_in, cfg.stage_screens, cfg.no_progress, cfg.cup_skin);
-    fprintf(f, "no_ghost = %d\nnotes_look = 1\nrival = %d\nhit_window = %d\nwindow_gh3 = 1\nlight_fx = %d\nmetronome = %d\nsong_speed = %d\nspeed_set = 1\n", cfg.no_ghost, cfg.rival, cfg.hit_window,
+    fprintf(f, "no_ghost = %d\nnotes_look = 1\nrival = %d\nhit_window = %d\nwindow_gh3 = 1\nlight_fx = %d\nmetronome = %d\nsong_speed = %d\nspeed_set = 1\nspeed_gh3 = 1\n", cfg.no_ghost, cfg.rival, cfg.hit_window,
             cfg.light_fx, cfg.metronome, song_speed_mine ? song_speed_mine : cfg.song_speed);
     fprintf(f, "still_camera = %d\nframe_rate = %d\nfps_cap = %d\nvsync = %d\nrender_scale = %d\n", cfg.still_camera, cfg.frame_rate, cfg.fps_cap, cfg.vsync ? 1 : 0, cfg.render_scale);
     fprintf(f, "taps = %d\n", cfg.taps);

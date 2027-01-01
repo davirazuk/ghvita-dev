@@ -10248,7 +10248,13 @@ static void option_text(int i, char * name, char * value, size_t n)
         break;
     case O_SINGSP: strcpy(name, "Singing starts Star Power"); snprintf(value, n, "%s", cfg.sing_sp ? "On" : "Off"); break;
     case O_OFFSET: strcpy(name, "Audio offset"); snprintf(value, n, "%+d ms", cfg.offset_ms); break;
-    case O_VOFFSET: strcpy(name, "Video offset"); snprintf(value, n, "%+d ms", cfg.video_ms); break;
+    case O_VOFFSET:
+        strcpy(name, "Video offset");
+        if (!cfg.video_ms && game_picture_lead_ms())
+            snprintf(value, n, "Auto (%d ms)", game_picture_lead_ms());
+        else
+            snprintf(value, n, "%+d ms", cfg.video_ms);
+        break;
     case O_CALA: strcpy(name, "Calibrate audio"); snprintf(value, n, "%s", bt_press("")); break;
     case O_CALV: strcpy(name, "Calibrate video"); snprintf(value, n, "%s", bt_press("")); break;
     case O_CONTROLLERS: {

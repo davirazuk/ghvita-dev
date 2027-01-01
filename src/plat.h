@@ -201,6 +201,7 @@ void plat_log(const char * fmt, ...) __attribute__((format(printf, 1, 2)));
 // the browser: the picture's pixels a step down (dir < 0) or up; false when it can't (other platforms: always)
 bool plat_web_res(int dir);
 float plat_frame_busy(void);            // the last frame's own work, in milliseconds: from one's end to the next one's, without the wait between them (a PC's, a phone's)
+int plat_picture_lag_ms(void);          // how long after a frame's begun the strike line of it is on the screen (0: not known here)
 int plat_frame_goal(void);              // how many frames a second are being drawn for (the cap or the screen's own rate; 0: as many as come)
 void plat_haptic(float strength, int ms);  // a phone's vibration: strength 0..1 for ms milliseconds (elsewhere nothing)
 // the network, started on first use: false (and why) when there's no connection

@@ -2,6 +2,18 @@
 
 Every change to the standalone game and to the port workspace is listed here, newest first.
 
+## 2027-01-01 (12) — The picture on the sound, and the show looked at again
+- **The highway is drawn for when it's seen** (`plat_picture_lag_ms`, `game_picture_lead_ms`): a frame is on the screen's strike line about two frames after it was begun - 31 ms at 60 Hz - and the notes were drawn for when it was begun, so the picture came after the sound it goes with ("something about
+  note speed or highway camera feels off"). Video offset is "Auto" where it was 0, and says how much; one that was calibrated stays. The road's own shape, its length, its speed and where a note stands at its moment were measured against Guitar Hero 3's: they're the same. Not on the Vita, a phone or the web, which
+  keep what they had. `GHV_PICLAG=ms` sets it in a test.
+- **Guitar Hero 3's note speed is the default** (it goes by the difficulty): for a new player, and once for whoever had the old default or what the first start gave them (`speed_gh3`). Any other was somebody's choice and stays.
+- **Gloss that's a lamp, not a fog**: lacquer mirrors six thin lights instead of two broad bands (a whole guitar top went grey as one crossed it), its picture's drawn at the size it's seen, less of it head on, and leather has a third of what it had. Chrome's base is lighter, for a hall that isn't black.
+- **Contact shadows on everybody** (`ao.inc`): under a chin, in an armpit, behind a guitar, between the thighs. Worked out once as they load, 10 to 18 ms each, and nothing in a frame. `GHV_NOAO=1`: none. Not on the Vita.
+- **The crowd in the light**: the show's own shafts light whoever they come down on (`shafts_find`); a quiet look no longer leaves a full hall black; and from the back of a hall they're people with shoulders and hair, where they were a floor of thin orange outlines. Not where the crowd's pictures (the Vita, phones, the web).
+- **Cameras**: a shot is scored by how much of it is bare boards, and by a guitar's neck across its player's face, so the ones that are nothing else are left for a better one. The fret hand's two shots are from under the neck, and back along it from the headstock with the face over it (one looked straight
+  down: a hand, and a picture of the floor). A head that leaves the picture is gone after sooner. And the big screen's picture no longer leaves its own lens behind for whoever asks about the main one: in every venue with a screen, shots were judged by what that one saw.
+  Over six songs: somebody's face to be seen 75% of the time for 64%, more than half the picture floor 2.9% for 4.5%. `GHV_SEELOG=1` measures it.
+
 ## 2027-01-01 (11) — A song's speed is that song's
 - **L and R on a song's screen change the speed of that song, and no other** (`song_speed_mine`). They changed every song from then on, they're the buttons that jump through the list one screen before, and on a controller they're frets: a whole evening at 105%, a small line at the foot of a panel all there was
   to say so. The Options' Song speed is for all of them, as ever. One left on from before is taken off, once, and said (`speed_set`).

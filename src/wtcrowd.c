@@ -8,6 +8,7 @@
 #include <string.h>
 #include <time.h>
 #include "disc.h"
+#include "lightshow.h"
 #include "plat.h"
 #include "wtcrowd.h"
 #include "wtcam.h"
@@ -430,6 +431,67 @@ bool wtcrowd_surfer(float p[3])
     return up || pit.n;
 }
 
+// The show's shafts that come down among them, the brightest first: those light whoever's in them (they went over a floor of people and through it, and nobody in them was any brighter)
+static void shafts_find(CrowdLook * look)
+{
+    static float lo[3], hi[3];
+    static const void * of;
+    static int n_of;
+    if (of != look->venue || n_of != C.n) {
+        of = look->venue, n_of = C.n;
+        for (int c = 0; c < 3; c++)
+            lo[c] = 1e9f, hi[c] = -1e9f;
+        for (int i = 0; i < C.n; i++)
+            for (int c = 0; c < 3; c++)
+                lo[c] = fminf(lo[c], one_[i].p[c]), hi[c] = fmaxf(hi[c], one_[i].p[c] + (c == 1 ? 1.8f : 0));
+    }
+    const LsBeam * b;
+    const int nb = ls_ready() && C.n ? ls_beams(&b) : 0;
+    float best[CROWD_BEAMS];
+    look->beams = 0;
+    for (int i = 0; i < nb; i++) {
+        const float lum = 0.35f * b[i].col[0] + 0.5f * b[i].col[1] + 0.15f * b[i].col[2];
+        if (lum < 0.02f || b[i].range < 1)
+            continue;
+        // (how much of its way is among them: it comes in over their heads and goes on to the floor)
+        int in = 0;
+        for (int k = 1; k <= 16; k++) {
+            bool on = true;
+            const float d = b[i].range * 1.5f * k / 16, r = b[i].r0 + (b[i].r1 - b[i].r0) * d / b[i].range;
+            for (int c = 0; c < 3; c++) {
+                const float at = b[i].pos[c] + b[i].dir[c] * d;
+                on = on && at > lo[c] - r * 0.5f && at < hi[c] + (c == 1 ? 0 : r * 0.5f);
+            }
+            in += on;
+        }
+        if (!in)
+            continue;
+        const float worth = lum * fminf(1, in / 3.0f);
+        int at = CROWD_BEAMS - 1;
+        if (look->beams < CROWD_BEAMS)
+            at = look->beams++;
+        else if (worth <= best[at])
+            continue;
+        for (; at > 0 && best[at - 1] < worth; at--)
+            best[at] = best[at - 1], look->beam[at] = look->beam[at - 1];
+        best[at] = worth;
+        for (int c = 0; c < 3; c++)
+            look->beam[at].at[c] = b[i].pos[c], look->beam[at].way[c] = b[i].dir[c], look->beam[at].col[c] = b[i].col[c] * b[i].col[c] * 2.2f;
+        look->beam[at].wide[0] = fmaxf(b[i].r0, 0.15f), look->beam[at].wide[1] = fmaxf((b[i].r1 - b[i].r0) / b[i].range, 0.02f), look->beam[at].wide[2] = 0;
+    }
+#ifndef __vita__
+    static int say = -1, n_say;
+    if (say < 0)
+        say = getenv("GHV_SHAFTLOG") != NULL;
+    if (say && ++n_say % 30 == 0) {
+        fprintf(stderr, "shafts %d of %d; key %.2f %.2f %.2f all %.2f %.2f %.2f", look->beams, nb, look->key[0], look->key[1], look->key[2], look->all[0], look->all[1], look->all[2]);
+        for (int i = 0; i < look->beams; i++)
+            fprintf(stderr, " | %.2f %.2f %.2f", look->beam[i].col[0], look->beam[i].col[1], look->beam[i].col[2]);
+        fprintf(stderr, "\n");
+    }
+#endif
+}
+
 static void ones_draw(const Band3DDraw * cam, const CrowdLook * look, const float right[3], const float up[3], const float back[3], const float eye[3], float k, int most)
 {
     static const CrowdOne * see[MAXQ];
@@ -481,6 +543,7 @@ static void ones_draw(const Band3DDraw * cam, const CrowdLook * look, const floa
     }
     CrowdLook with = *look;
     const bool aloft = surf_now(&with);
+    shafts_find(&with);
     pit_now(look);
     if (aloft && n < MAXQ) {
         const float dx = surfer.p[0] - eye[0], dz = surfer.p[2] - eye[2], dy = surfer.p[1] - eye[1], far = -(dx * back[0] + dy * back[1] + dz * back[2]);

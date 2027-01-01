@@ -587,6 +587,7 @@ static const LangLine lang_it[] = {
     {"Singing starts Star Power", "Cantare attiva lo Star Power"},
     {"Audio offset", "Ritardo audio"},
     {"Video offset", "Ritardo video"},
+    {"Auto (%d ms)", "Auto (%d ms)"},
     {"Calibrate audio", "Calibra il suono"},
     {"Calibrate video", "Calibra l'immagine"},
     {"Controllers and guitars", "Controller e chitarre"},

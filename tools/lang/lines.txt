@@ -597,6 +597,7 @@ Sing along difficulty|Dificuldade do canto|Dificultad del canto|Difficulté du c
 Singing starts Star Power|Cantar ativa o Star Power|Cantar activa el Star Power|Chanter lance le Star Power|Singen startet Star Power|Cantare attiva lo Star Power
 Audio offset|Ajuste do som|Ajuste del sonido|Décalage du son|Ton-Versatz|Ritardo audio
 Video offset|Ajuste da imagem|Ajuste de la imagen|Décalage de l'image|Bild-Versatz|Ritardo video
+Auto (%d ms)|Automático (%d ms)|Automático (%d ms)|Auto (%d ms)|Auto (%d ms)|Auto (%d ms)
 Calibrate audio|Calibrar o som|Calibrar el sonido|Calibrer le son|Ton kalibrieren|Calibra il suono
 Calibrate video|Calibrar a imagem|Calibrar la imagen|Calibrer l'image|Bild kalibrieren|Calibra l'immagine
 Controllers and guitars|Controles e guitarras|Mandos y guitarras|Manettes et guitares|Controller und Gitarren|Controller e chitarre

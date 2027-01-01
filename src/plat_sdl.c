@@ -2936,6 +2936,10 @@ static void swap_and_wait(void)
         if (getenv("GHV_HANDLOG"))
             fprintf(stderr, "shot %s\n", pending_shot);
         plat_screenshot(pending_shot);
+        if (getenv("GHV_TLOG")) {
+            extern double game_time(void);
+            fprintf(stderr, "tlog %s %.4f\n", pending_shot, game_time());       // tests: the song's time a picture's of
+        }
         pending_shot[0] = 0;
     }
     if (half_rate && !fixed_clock) {
@@ -3004,6 +3008,35 @@ static void swap_and_wait(void)
 }
 
 // how many frames a second are being drawn for: the cap, or the screen's own rate (0: as many as come)
+// How long a frame takes to get there. It's begun when the last one goes up, drawn, and shown when the screen next takes one: a whole refresh later. And a screen's lit from its top down, so the strike
+// line, near the foot of it, is most of another after that. 31 ms at 60: every note was that much above its button at the moment it was heard, for whoever plays by ear (the user, on the PS5: their hits
+// six thousandths of a second off over a whole song, and "something about note speed or highway camera feels off"). What a television adds to it only calibrating tells
+int plat_picture_lag_ms(void)
+{
+#if defined(__vita__) || defined(__ANDROID__) || defined(__EMSCRIPTEN__)
+    return 0;
+#else
+    static int64_t asked_us = -10000000;
+    static int ms;
+    if (fixed_clock && !getenv("GHV_PICLAG"))
+        return 0;               // (tests: pictures of the very moment)
+    const int64_t now = plat_now_us();
+    if (now - asked_us > 2000000 || fixed_clock) {
+        asked_us = now;
+        SDL_DisplayMode m;
+        const int d = window ? SDL_GetWindowDisplayIndex(window) : -1;
+        int hz = d >= 0 && SDL_GetCurrentDisplayMode(d, &m) == 0 ? m.refresh_rate : 0;
+        if (hz < 50 || hz > 500)
+            hz = 60;
+        // (waiting for the screen: a refresh, then down to the line. Not waiting, it goes up as soon as it's drawn, half way through one on average)
+        ms = (int)(1000.0f / hz * (SDL_GL_GetSwapInterval() ? 1.88f : 0.95f) + 0.5f);
+        if (getenv("GHV_PICLAG"))
+            ms = atoi(getenv("GHV_PICLAG"));
+    }
+    return ms;
+#endif
+}
+
 int plat_frame_goal(void)
 {
 #ifdef __EMSCRIPTEN__

@@ -2144,7 +2144,7 @@ static inline bool faced(const Band3D * m)
 }
 static float unit3(float v[3]), smooth01(float x, float a, float b);
 #ifndef __vita__
-static void strap_make(Band3D * m, const char * look);
+static void strap_make(Band3D * m, const char * look), ao_make(Band3D * m);
 #endif
 static float dot3(const float a[3], const float b[3]);
 
@@ -2413,6 +2413,7 @@ Band3D * band3d_load(const char * name, int hue)
         mark_loop(m, m->mats, m->nframes, m->layer[0], m->layer[1], m->alt, m->alt_frames);
 #ifndef __vita__
     strap_make(m, name);
+    ao_make(m);
 #endif
     return m;
 }
@@ -3064,6 +3065,7 @@ Band3D * band3d_load_look(const char * moves, const char part[ROCK_KINDS][16], c
     char own[40];
     snprintf(own, sizeof(own), "%s %s", part[ROCK_INST], part[ROCK_TOP]);
     strap_make(m, own);
+    ao_make(m);
 #endif
     return m;
 }
@@ -5533,6 +5535,13 @@ static void pose_part4(const B3Vert * v, int vc, const V4 (*T)[4], float nscale,
         }
         V4 g = v4min(v4max(y, zero), cell);
         I4 c[3];
+#ifndef __vita__
+        // (and what of it gets in there: ao_make)
+        const int o3 = n > 3 ? 3 : n - 1;
+        const V4 open = one - (V4){v[0].j[3], v[n > 1 ? 1 : 0].j[3], v[n > 2 ? 2 : n - 1].j[3], v[o3].j[3]} * v4s(1 / 255.0f);
+#else
+        const V4 open = one;
+#endif
         if (paint) {
             // World Tour's SkinShader (mat_set): the light's ramp from where the key turns, the outline's colour
             V4 t = nl + nl - mpos;
@@ -5546,12 +5555,12 @@ static void pose_part4(const B3Vert * v, int vc, const V4 (*T)[4], float nscale,
                 const V4 ramp = mtr[k] + t * v4sel(day, mup[k], mdn[k]), alb = meg[k] + f * mfe[k];
                 V4 e = ((lit + amb * q->fillc[k]) * ramp * alb + shine) * (q->bot[k] + q->span[k] * g) +
                        (rim * (q->rimc[k] + far_ * q->rimd[k]) + side * q->sidec[k] + zp * q->zc[k]) * alb;
-                c[k] = __builtin_convertvector(v4min(v4max(e, zero), top), I4);
+                c[k] = __builtin_convertvector(v4min(v4max(e * open, zero), top), I4);
             }
         } else
             for (int k = 0; k < 3; k++) {
                 V4 e = (lit + sh + amb * q->fillc[k]) * (q->bot[k] + q->span[k] * g) + rim * (q->rimc[k] + far_ * q->rimd[k]) + side * q->sidec[k] + zp * q->zc[k];
-                c[k] = __builtin_convertvector(v4min(v4max(e, zero), top), I4);
+                c[k] = __builtin_convertvector(v4min(v4max(e * open, zero), top), I4);
             }
         I4 rgb = c[0] | c[1] << 8 | c[2] << 16;
         for (int k = 0; k < n; k++) {
@@ -5575,6 +5584,7 @@ static bool acc_ok(const Band3D * m, int b);
 
 #ifndef __vita__
 #include "strap.inc"
+#include "ao.inc"
 
 // A struck string rings: bowed from nut to bridge, one way and the other quicker than the picture can show, and wider for it, dying away. They were drawn lines: in a close shot of the picking hand
 // nothing it crossed moved. Which ones: the frets' (a lane a string; a chord's all from its lowest up)
@@ -10959,6 +10969,10 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
             } else
                 for (int k = 0; k < 3; k++)
                     e0[k] = (lit + amb * fc[k] + sh) * (bt[k] + sp_[k] * g) + rim * (rc[k] + far_ * rd_[k]) + side * sc_[k] + zp * zc_[k];
+#ifndef __vita__
+            for (int k = 0; k < 3; k++)
+                e0[k] *= 1 - v->j[3] / 255.0f;
+#endif
             uint32_t ri = e0[0] > 255 ? 255u : (uint32_t)e0[0], gi = e0[1] > 255 ? 255u : (uint32_t)e0[1], bi = e0[2] > 255 ? 255u : (uint32_t)e0[2];
             *col = ri | gi << 8 | bi << 16 | (v->w[3] == 255 ? ta : ta * v->w[3] / 255) << 24;
         }
@@ -12354,7 +12368,7 @@ void band3d_take(Band3D * m)
 // light was worked out a corner at a time and multiplied by the picture, one way for a shirt and a guitar, and nothing can look
 // like glass that way. So its triangles go a second time, added on: a picture of a dark hall with its lamps, each corner
 // taking the place in it that the eye would see off it (a sphere map), more of it the flatter it's looked along (Fresnel)
-#define GLOSS_N 128
+#define GLOSS_N 256
 static Tex * gloss_hall(bool chrome)
 {
     static Tex * pic[2];
@@ -12380,13 +12394,21 @@ static Tex * gloss_hall(bool chrome)
                 nx *= l, ny *= l, r2 = 0.998f;
             }
             const float nz = sqrtf(1 - r2), rx = 2 * nz * nx, ry = 2 * nz * ny, rz = 2 * nz * nz - 1;
-            // two long lights over the front of the stage, leaning, with edges to them: what slides across a lacquered top. The rest is
-            // dark, or it's a veil over the paint and not a shine
+            // strip lights over the stage, leaning, one above another, and the dark between them. They're narrow: a guitar's top is flat, and looks at one spot of the hall all over. Two broad ones came
+            // over the whole of it at once as it turned, and a brown bass was grey fog for a quarter of a second (the user: "sometimes the gloss on instruments looks a bit weird")
             const float lean = ry + 0.28f * rx;
-            #define BAND(AT, HALF, SOFT) (1 - fminf(1, fmaxf(0, (fabsf(lean - (AT)) - (HALF)) / (SOFT))))
-            const float one = BAND(0.34f, 0.15f, 0.07f), two = BAND(0.68f, 0.05f, 0.05f), foot = BAND(-0.30f, 0.10f, 0.09f), low = BAND(-0.60f, 0.03f, 0.05f);
-            #undef BAND
-            float v = 0.02f + 0.80f * one * one + 0.55f * two * two + 0.50f * foot * foot + 0.30f * low * low;     // (the last two the footlights')
+            static const float strip[][2] = {{-0.66f, 0.45f}, {-0.36f, 0.75f}, {-0.07f, 0.50f}, {0.21f, 1.0f}, {0.49f, 0.60f}, {0.78f, 0.85f}};
+            float v = 0.012f;
+            for (size_t i = 0; i < sizeof(strip) / sizeof(strip[0]); i++) {
+                const float off = fabsf(lean - strip[i][0]), at_ = 1 - fminf(1, fmaxf(0, (off - 0.010f) / 0.050f));
+                v += strip[i][1] * at_ * at_ * (3 - 2 * at_) * (1 - 0.75f * fminf(1, fmaxf(0, (fabsf(rx) - 0.55f) / 0.45f)));         // (and not without end: fading off to either side)
+            }
+            if (chrome) {               // (metal takes in the whole of it, broad lights and all)
+                #define BAND(AT, HALF, SOFT) (1 - fminf(1, fmaxf(0, (fabsf(lean - (AT)) - (HALF)) / (SOFT))))
+                const float one = BAND(0.34f, 0.15f, 0.07f), two = BAND(0.68f, 0.05f, 0.05f), foot = BAND(-0.30f, 0.10f, 0.09f), low = BAND(-0.60f, 0.03f, 0.05f);
+                #undef BAND
+                v = 0.02f + 0.80f * one * one + 0.55f * two * two + 0.50f * foot * foot + 0.30f * low * low;         // (the last two the footlights')
+            }
             float warm = 0;
             for (size_t i = 0; i < sizeof(lamp) / sizeof(lamp[0]); i++) {
                 const float l = sqrtf(lamp[i].x * lamp[i].x + lamp[i].y * lamp[i].y + lamp[i].z * lamp[i].z);
@@ -12397,15 +12419,16 @@ static Tex * gloss_hall(bool chrome)
             if (chrome) {
                 // (and all that a drum stand is, its own paint under none of it: the hall's far wall bright at the eye's height, a black line where the floor starts, the floor going dark.
                 // That line's what says metal: painted white with the shine added on, the stands were white plastic)
-                const float wall = ry > 0.02f ? 0.20f + 0.48f * expf(-(ry - 0.02f) * 3.4f) : 0, floor_ = ry < -0.10f ? 0.11f + 0.34f * expf((ry + 0.10f) * 3.0f) : 0,
-                            line = ry <= 0.02f && ry >= -0.10f ? 0.08f : 0;
+                const float wall = ry > 0.02f ? 0.27f + 0.45f * expf(-(ry - 0.02f) * 3.4f) : 0, floor_ = ry < -0.10f ? 0.17f + 0.32f * expf((ry + 0.10f) * 3.0f) : 0,
+                            line = ry <= 0.02f && ry >= -0.10f ? 0.11f : 0;
                 v = wall + floor_ + line + 0.85f * v;
             }
             v = v > 1 ? 1 : v;
             uint8_t * o = px + (y * GLOSS_N + x) * 4;
             o[0] = (uint8_t)(255 * v), o[1] = (uint8_t)(255 * v * (0.97f - 0.03f * (warm > 1 ? 1 : warm))), o[2] = (uint8_t)(255 * v * 0.94f), o[3] = 255;
         }
-    t = tex_rgba(px, GLOSS_N, GLOSS_N, 0);
+    // (its smaller sizes too: a drum stand's a few pixels wide and has the whole hall in them, and by its full size alone it was white specks that came and went)
+    t = tex_rgba(px, GLOSS_N, GLOSS_N, TEX_MIPMAP);
     free(px);
     return pic[chrome] = t;
 }
@@ -12579,7 +12602,7 @@ static void gloss_make(Band3D * m, B3Mesh * mesh)
                     for (int q = 0; q < 3; q++)
                         off[q] -= along * v->n[q], far_ += off[q] * off[q];
                     far_ = sqrtf(far_);
-                    const float bend = (bare ? 0 : bone == GUITAR_BODY ? 1.2f : cym ? 2.2f : 0) * (far_ > 0.30f ? 0.30f / far_ : 1);
+                    const float bend = (bare ? 0 : bone == GUITAR_BODY ? 2.2f : cym ? 2.2f : 0) * (far_ > 0.30f ? 0.30f / far_ : 1);
                     for (int q = 0; q < 3; q++)
                         mesh->gloss.nor[to[w] * 3 + q] = v->n[q] + bend * off[q];
                     mesh->gloss.at[to[w]] = (uint16_t)w;
@@ -12656,11 +12679,11 @@ static inline uint32_t gloss_corner(const GlossCam * g, const float * p, float n
     const float w = 0.5f / sqrtf(x * x + y * y + (z + 1) * (z + 1) + 1e-6f);
     uv[0] = 0.5f + x * w, uv[1] = 0.5f - y * w;
     const float cr = (lit & 255) / 255.0f, cg = (lit >> 8 & 255) / 255.0f, cb = (lit >> 16 & 255) / 255.0f, top = fmaxf(cr, fmaxf(cg, cb)), e = 1 - (vn < 0 ? -vn : vn);
-    const float s = k * (0.50f + 0.50f * e * e * e) * (0.35f + 0.65f * top) * 0.92f;
+    const float face = ink[3] != 255 || k > 1.2f ? 0.50f : 0.30f, s = k * (face + (1 - face) * e * e * e) * (0.35f + 0.65f * top) * 0.92f;       // (straight on, lacquer mirrors little: metal as ever)
     // (what comes from either side's in that side's lamp's colour)
-    const float t = g->two ? x * g->across[0] + y * g->across[1] + z * g->across[2] : 0, side = fminf(0.85f, fmaxf(0, fabsf(t) * 1.3f - 0.18f));
+    const float t = g->two ? x * g->across[0] + y * g->across[1] + z * g->across[2] : 0, side = fminf(0.60f, fmaxf(0, fabsf(t) * 1.3f - 0.18f));
     const float * of = g->lamp[t > 0];
-    #define GL8(C, K) ((uint32_t)(255 * fminf(1, s * (ink[K] / 255.0f) * (1 + side * (1.35f * of[K] - 1)) * (top + (C)))))
+    #define GL8(C, K) ((uint32_t)(255 * fminf(1, s * (ink[K] / 255.0f) * (1 + side * (1.25f * (0.2f + 0.8f * of[K]) - 1)) * (top + (C)))))
     return GL8(cr, 0) | GL8(cg, 1) << 8 | GL8(cb, 2) << 16 | (uint32_t)ink[3] << 24;
     #undef GL8
 }
@@ -12695,21 +12718,25 @@ static void gloss_corners(const GlossCam * g, int n, const float * xyz, float * 
         const I4 L = {(int32_t)lit[at[i]], (int32_t)lit[at[i + 1]], (int32_t)lit[at[i + 2]], (int32_t)lit[at[i + 3]]}, byte = {255, 255, 255, 255};
         const V4 cr = __builtin_convertvector(L & byte, V4) / full, cg = __builtin_convertvector(L >> 8 & byte, V4) / full, cb = __builtin_convertvector(L >> 16 & byte, V4) / full;
         const V4 top = v4max(cr, v4max(cg, cb)), e = v4max(one - v4max(vn, -vn), zero);
-        const V4 s = *(const V4u *)(k + i) * v4s(much * 0.92f) * (half + half * e * e * e) * (v4s(0.35f) + v4s(0.65f) * top);
+        V4 face = *(const V4u *)(k + i) * v4s(much);
+        face = v4sel((I4)(face > v4s(1.2f)), half, v4s(0.30f));
         V4 i0 = one, i1 = one, i2 = one;
         uint32_t over[4] = {255, 255, 255, 255};
         if (ink && memcmp(ink + i * 4, white, 16))
             for (int c = 0; c < 4; c++) {
                 const uint8_t * I = ink + (i + c) * 4;
                 i0[c] = I[0] / 255.0f, i1[c] = I[1] / 255.0f, i2[c] = I[2] / 255.0f, over[c] = I[3];
+                if (I[3] != 255)
+                    face[c] = 0.5f;
             }
+        const V4 s = *(const V4u *)(k + i) * v4s(much * 0.92f) * (face + (one - face) * e * e * e) * (v4s(0.35f) + v4s(0.65f) * top);
         if (g->two) {
             // (what comes from either side's in that side's lamp's colour)
-            const V4 t = x * v4s(g->across[0]) + y * v4s(g->across[1]) + (z - one) * v4s(g->across[2]), side = v4min(v4s(0.85f), v4max(zero, v4max(t, -t) * v4s(1.3f) - v4s(0.18f)));
+            const V4 t = x * v4s(g->across[0]) + y * v4s(g->across[1]) + (z - one) * v4s(g->across[2]), side = v4min(v4s(0.60f), v4max(zero, v4max(t, -t) * v4s(1.3f) - v4s(0.18f)));
             const I4 far_ = (I4)(t > zero);
-            i0 *= one + side * (v4sel(far_, v4s(1.35f * g->lamp[1][0]), v4s(1.35f * g->lamp[0][0])) - one);
-            i1 *= one + side * (v4sel(far_, v4s(1.35f * g->lamp[1][1]), v4s(1.35f * g->lamp[0][1])) - one);
-            i2 *= one + side * (v4sel(far_, v4s(1.35f * g->lamp[1][2]), v4s(1.35f * g->lamp[0][2])) - one);
+            i0 *= one + side * (v4sel(far_, v4s(0.25f + g->lamp[1][0]), v4s(0.25f + g->lamp[0][0])) - one);
+            i1 *= one + side * (v4sel(far_, v4s(0.25f + g->lamp[1][1]), v4s(0.25f + g->lamp[0][1])) - one);
+            i2 *= one + side * (v4sel(far_, v4s(0.25f + g->lamp[1][2]), v4s(0.25f + g->lamp[0][2])) - one);
         }
         const I4 o = __builtin_convertvector(full * v4min(one, s * i0 * (top + cr)), I4) | __builtin_convertvector(full * v4min(one, s * i1 * (top + cg)), I4) << 8 |
                      __builtin_convertvector(full * v4min(one, s * i2 * (top + cb)), I4) << 16;
@@ -12811,7 +12838,7 @@ static void cloth_gloss(Band3D * m, B3Mesh * mesh, const float mv[16], const Glo
     }
     for (int i = 0; i < mesh->wet.nv; i++)
         memcpy(&mesh->wet.nor[i * 3], &N[mesh->wet.pt[i] * 3], 12);
-    gloss_corners(g, mesh->wet.nv, mesh->wet.xyz, mesh->wet.nor, mesh->wet.at, lit, mesh->wet.k, much * 0.50f, NULL, mesh->wet.uv, mesh->wet.col);
+    gloss_corners(g, mesh->wet.nv, mesh->wet.xyz, mesh->wet.nor, mesh->wet.at, lit, mesh->wet.k, much * 0.34f, NULL, mesh->wet.uv, mesh->wet.col);
     gloss_send(mv, hall, false, mesh->wet.xyz, mesh->wet.uv, mesh->wet.col, mesh->wet.idx, mesh->wet.nt * 3);
 }
 

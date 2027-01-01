@@ -33,6 +33,12 @@
 #include <vitasdk/utils.h>
 #include "plat.h"
 
+// (the Vita's own screen is a frame behind at most, and what its players have got used to stays as it is)
+int plat_picture_lag_ms(void)
+{
+    return 0;
+}
+
 int plat_full_screen(int to) { (void)to; return -1; }
 int plat_smooth(int to) { (void)to; return -1; }
 int plat_screen_mode(int to, char * name, size_t size) { (void)to, (void)name, (void)size; return -1; }

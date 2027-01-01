@@ -1525,8 +1525,8 @@ static bool gl_have(void)
 static const char * const vertex_src = CROWD_HEAD
     "layout(location=0) in vec3 p; layout(location=1) in vec4 n; layout(location=2) in vec2 uv; layout(location=3) in uvec4 b; layout(location=4) in uvec4 c;\n"
     "layout(location=5) in vec4 i0; layout(location=6) in vec4 i1; layout(location=7) in vec4 t0; layout(location=8) in vec4 t1; layout(location=9) in vec4 t2; layout(location=10) in vec4 t3;\n"
-    "uniform sampler2D bones; uniform vec3 stage; uniform vec2 wave;\n"
-    "out vec3 vP; out vec3 vN; out vec3 vUV; out vec4 vC; flat out vec4 vT; out float vH; flat out float vK; flat out float vS;\n"
+    "uniform sampler2D bones; uniform vec3 stage; uniform vec2 wave; uniform vec3 beam[24]; uniform float beams;\n"
+    "out vec3 vP; out vec3 vN; out vec3 vUV; out vec3 vB; out vec4 vC; flat out vec4 vT; out float vH; flat out float vK; flat out float vS;\n"
     "void main() {\n"
     "  int row = int(i1.y); ivec2 a = ivec2(int(b.x) * 3, row), d = ivec2(int(b.y) * 3, row); float w = float(b.z) / 255.0;\n"
     "  vec4 r0 = mix(texelFetch(bones, d, 0), texelFetch(bones, a, 0), w), r1 = mix(texelFetch(bones, d + ivec2(1, 0), 0), texelFetch(bones, a + ivec2(1, 0), 0), w),\n"
@@ -1543,6 +1543,12 @@ static const char * const vertex_src = CROWD_HEAD
     "  int what = int(c.w) >> 6; vK = float(what);\n"
     "  vC = vec4(vec3(c.xyz) / 128.0, float(int(c.w) & 63) / 63.0);\n"
     "  vT = what == 1 ? (n.w > 0.5 ? t0 : n.w > -0.5 ? t1 : vec4(1.0, 1.0, 1.0, 0.0)) : what == 3 ? t2 : what == 2 ? t3 : vec4(1.0, 1.0, 1.0, 0.0);\n"
+    // (the show's shafts, on whoever they come down on: four of them each: the lamp, its width and how it widens, its way, its colour)
+    "  vB = vec3(0.0); vec3 up = normalize(vN);\n"
+    "  for (int i = 0; i < int(beams); i++) {\n"
+    "    vec3 v = vP - beam[i * 4], way = beam[i * 4 + 2]; float on = dot(v, way);\n"
+    "    if (on > 0.0) vB += beam[i * 4 + 3] * (1.0 - smoothstep(0.30, 1.05, length(v - way * on) / (beam[i * 4 + 1].x + beam[i * 4 + 1].y * on))) * max(0.0, 0.30 - 0.70 * dot(up, normalize(v)));\n"
+    "  }\n"
     "  gl_Position = seen * vec4(vP, 1.0);\n"
     "}\n";
 
@@ -1554,7 +1560,7 @@ static const char * const fragment_src =
 #else
     "#version 330 compatibility\n"
 #endif
-    "in vec3 vP; in vec3 vN; in vec3 vUV; in vec4 vC; flat in vec4 vT; in float vH; flat in float vK; flat in float vS;\n"
+    "in vec3 vP; in vec3 vN; in vec3 vUV; in vec3 vB; in vec4 vC; flat in vec4 vT; in float vH; flat in float vK; flat in float vS;\n"
     "uniform sampler2DArray pics; uniform vec3 eye, all, key, stage, flash, air; uniform float half_;\n"
     "out vec4 o;\n"
     "void main() {\n"
@@ -1572,8 +1578,13 @@ static const char * const fragment_src =
     "  vec3 light = key; light = mix(vec3(dot(light, vec3(0.30, 0.59, 0.11)) * 1.25 + 0.10 * max(light.r, max(light.g, light.b))), light, keep) * own + flash;\n"
     "  vec3 round = mix(vec3(dot(all, vec3(0.30, 0.59, 0.11))), all, keep + 0.1) * own;\n"
     // (seen from behind they're shapes between the lens and the light: the room's light on their backs is little, and less the nearer they are)
-    "  float behind = smoothstep(-0.15, 0.75, dot(normalize(vec3(s0.x + s1.x, 0.0, s0.z + s1.z)), -V)), dim = mix(1.0, mix(0.16, 0.42, smoothstep(2.0, 14.0, far_)), behind);\n"
-    "  vec3 c = a * (round * (0.62 + 0.38 * N.y) * dim + light * lit * mix(1.0, 0.55, behind)) * shade + light * back * edge * shade * (0.05 + 0.62 * sqrt(a)) * (vK > 2.5 ? 1.5 : 1.0);\n"
+    "  float behind = smoothstep(-0.15, 0.75, dot(normalize(vec3(s0.x + s1.x, 0.0, s0.z + s1.z)), -V)), dim = mix(1.0, mix(0.16, 0.62, smoothstep(2.0, 18.0, far_)), behind);\n"
+    // (the line of light round each of them is thinner than a line of the picture from the back of a hall: there it was all that showed, a floor of orange scribbles. Out there it's
+    // spread over their heads and shoulders instead, which is where the rig's light falls)
+    "  float thin = smoothstep(5.0, 20.0, far_), top = max(0.0, N.y) * (f0 + f1) * behind * thin;\n"
+    "  vec3 shaft = mix(vec3(dot(vB, vec3(0.30, 0.59, 0.11)) * 1.2), vB, keep + 0.15) * own;\n"
+    "  vec3 c = a * (round * (0.62 + 0.38 * N.y) * dim + light * (lit * mix(1.0, 0.55, behind) + 0.42 * top) + shaft) * shade\n"
+    "         + light * back * edge * shade * (0.05 + 0.62 * sqrt(a)) * (vK > 2.5 ? 1.5 : 1.0) * mix(1.0, 0.30, thin);\n"
     "  c = mix(c, air, 1.0 - exp(-max(0.0, far_ - 5.0) * 0.016));\n"
     "  o = vec4(sqrt(c), 1.0);\n"
     "}\n";
@@ -1593,7 +1604,7 @@ static struct {
     bool ok, tried;
     unsigned prog, vao, vb, ib, inst[RING], pics, bones[RING];
     int at;                             // (which of the ring's in use: the graphics card may be reading the ones before)
-    int u_eye, u_all, u_key, u_stage, u_flash, u_air, u_half, u_wave, u_seen;
+    int u_eye, u_all, u_key, u_stage, u_flash, u_air, u_half, u_wave, u_seen, u_beam, u_beams;
     struct { uint32_t first, n; } lod[BODIES][LODS];
     // the poses, two sets: what's shown, and what's being made
     float pal[2][SLOTS][PBONES * 12], hand[2][SLOTS][2][3];
@@ -1811,7 +1822,7 @@ static bool people_send(const People * P)
     glUniform1i_(glGetUniformLocation_(C.prog, "bones"), 1);
     C.u_eye = glGetUniformLocation_(C.prog, "eye"), C.u_all = glGetUniformLocation_(C.prog, "all"), C.u_key = glGetUniformLocation_(C.prog, "key");
     C.u_stage = glGetUniformLocation_(C.prog, "stage"), C.u_flash = glGetUniformLocation_(C.prog, "flash"), C.u_air = glGetUniformLocation_(C.prog, "air");
-    C.u_half = glGetUniformLocation_(C.prog, "half_"), C.u_wave = glGetUniformLocation_(C.prog, "wave");
+    C.u_half = glGetUniformLocation_(C.prog, "half_"), C.u_wave = glGetUniformLocation_(C.prog, "wave"), C.u_beam = glGetUniformLocation_(C.prog, "beam"), C.u_beams = glGetUniformLocation_(C.prog, "beams");
     glUseProgram_(0);
     glGenVertexArrays_(1, &C.vao);
     glBindVertexArray_(C.vao);
@@ -2262,6 +2273,9 @@ void crowd3d_draw(const float mv[16], const float eye[3], const CrowdOne * const
 #endif
     glUniform3fv_(C.u_eye, 1, eye), glUniform3fv_(C.u_all, 1, all), glUniform3fv_(C.u_key, 1, keyl), glUniform3fv_(C.u_stage, 1, look->stage), glUniform3fv_(C.u_flash, 1, flash);
     glUniform3fv_(C.u_air, 1, air), glUniform1f_(C.u_half, look->half);
+    glUniform1f_(C.u_beams, (float)look->beams);
+    if (look->beams)
+        glUniform3fv_(C.u_beam, look->beams * 4, look->beam[0].at);
     {
         static float amp;
         amp += ((look->mood >= 3 ? 0.085f : look->mood == 2 ? look->big ? 0.075f : 0.035f : 0) * look->go - amp) * k_ * 0.8f;
