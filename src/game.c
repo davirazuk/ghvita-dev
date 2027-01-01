@@ -6738,6 +6738,24 @@ static void way_mix(const float a[3], const float b[3], float w, float out[3])
 // their edges and light the side the key isn't on, in their own colours, and all of it stays where it hangs whatever the camera does. The key was the
 // camera's (up and to one side of the lens): every cut lit them anew, from the front, wherever the lamps were (the user: "the guys still dont feel like
 // part of the background")
+// the front lamp is a follow spot, near white and a touch warm; the show's colour is in their shadows and on their edges (fillc, rim). It was in the key as
+// well, and twice: under a green show a grey striped jumper was one flat green, and skin was mud. How much of it is taken off the key
+static float key_white = 0.92f;
+
+// how wide they strum (tests: GHV_STRUMK, a share of it)
+static float big_strum(void)
+{
+    static float k = -1;
+    if (k < 0) {
+        k = 1;
+#ifndef __vita__
+        if (getenv("GHV_STRUMK"))
+            k = (float)atof(getenv("GHV_STRUMK"));
+#endif
+    }
+    return k;
+}
+
 static void rig_on(int r, Band3DDraw * d, bool stage_lit, float close_up)
 {
     // where each kind comes from with no lamp to say (and a share of it with one): the key from over the middle of the crowd, so a guitarist at either end
@@ -6801,7 +6819,13 @@ static void rig_on(int r, Band3DDraw * d, bool stage_lit, float close_up)
             sscanf(getenv("GHV_HUE"), "%f %f", &hue_k[0], &hue_k[1]);           // tests: the lamps' share, and how much less of it on a close-up
         asked = true;
 #endif
-        const float sat = hue_k[0] * (1 - hue_k[1] * close_up);
+#ifndef __vita__
+        static bool asked2;
+        if (!asked2 && getenv("GHV_KEYWHITE"))
+            key_white = (float)atof(getenv("GHV_KEYWHITE"));       // tests (0: as before)
+        asked2 = true;
+#endif
+        const float sat = hue_k[0] * (1 - hue_k[1] * close_up) * (1 - key_white);
         (void)stage_lit;
         for (int q = 0; q < 3; q++)
             d->top[q] *= rel * ((1 - sat) + sat * hue[q] / mx), d->bot[q] *= (0.5f + 0.5f * rel) * (1 + 0.35f * o->low) * ((1 - sat) + sat * hue[q] / mx);
@@ -10514,9 +10538,13 @@ static void draw_band(double beat)
                     const double due = bp->hit_t - 0.03 - BAND_LEAD, gap = bp->hit_t - bp->strum_last, since = G.t - bp->strum_last;
                     if (next && G.t > due && !missed) {
                         goal = bp->strum_pos > 1.65f ? STRUM_UP : STRUM_DOWN;       // (across them to the other side, wherever it is)
-                        bp->swing_to = frets_count(bp->hit_frets) > 1 ? 0.092f : 0.036f;       // (chords swung through, notes picked: all of them were the one small twitch)
+                        // (chords swung through, notes picked: all of them were the one small twitch. Wider than that again: from where the cameras are, 9 cm was a hand that hardly moved)
+                        const int nf_ = frets_count(bp->hit_frets);
+                        bp->swing_to = nf_ > 2 ? 0.140f * big_strum() : nf_ > 1 ? 0.122f * big_strum() : 0.046f * big_strum();
                         if (gap < 0.13)
-                            bp->swing_to = fminf(bp->swing_to, 0.045f);     // (nobody swings that wide that fast)
+                            bp->swing_to = fminf(bp->swing_to, 0.048f);     // (nobody swings that wide that fast)
+                        else if (gap < 0.20)
+                            bp->swing_to = fminf(bp->swing_to, 0.095f);
                         bp->strum_for = bp->strum_last = bp->hit_t;
                         off = 0;
                     } else if (r == 3 || (next && gap < 0.21)) {
@@ -10556,7 +10584,7 @@ static void draw_band(double beat)
                     // it. At a fixed speed it set off and stopped dead, reversed in a frame: the arm ticked at every
                     // note (the user's "the strum arm is wiggling"). Stiff enough to cross in ~60 ms for a strum, softer
                     // back to rest
-                    const float wide = (bp->swing - 0.036f) / 0.056f;
+                    const float wide = fminf(1.25f, (bp->swing - 0.036f) / 0.056f);
                     float om = stiff > 0 ? stiff : rate == slow ? 14.0f - 4 * wide : 38.0f - 8 * wide, h = G.fstep / 60 / 4;
                     for (int it = 0; it < 4; it++) {
                         float acc = om * om * (goal - bp->strum_pos) - 2 * om * bp->strum_vel;
@@ -11207,6 +11235,8 @@ static void draw_band(double beat)
                 // was a green face. Their size on the screen says how near (a wide shot: the room's light, as it was)
                 float close_up = old_fx() ? 0 : fmaxf(0, fminf(1, (m[2] * 1.8f - 380) / 600));
                 tw *= 1 - 0.45f * close_up;
+                if (stage_lit)
+                    tw *= 1 - key_white;         // (the same colour a second time, over all of them)
                 float spot[3];
                 for (int c = 0; c < 3; c++)
                     spot[c] = lum * ((1 - tw) + tw * room[c] / fmaxf(wash, 0.05f));

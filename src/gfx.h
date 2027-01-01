@@ -16,7 +16,7 @@ static inline uint32_t fade_alpha(uint32_t c, float a)
 }
 
 enum { TEX_MIPMAP = 1, TEX_REPEAT = 2, TEX_NEAREST = 4, TEX_COMPRESS = 8 };   // COMPRESS: the Vita GPU's DXT (else as RGBA)
-enum { BLEND_ALPHA, BLEND_ADD, BLEND_DOUBLE, BLEND_SHADE };   // (DOUBLE: what's there times (1 + what's drawn): white doubles it. SHADE: times (1 - what's
+enum { BLEND_ALPHA, BLEND_ADD, BLEND_DOUBLE, BLEND_SHADE, BLEND_SCREEN };   // (DOUBLE: what's there times (1 + what's drawn): white doubles it. SHADE: times (1 - what's
                                                                // drawn): white leaves nothing)
 
 typedef struct {

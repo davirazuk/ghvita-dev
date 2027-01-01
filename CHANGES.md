@@ -2,6 +2,14 @@
 
 Every change to the standalone game and to the port workspace is listed here, newest first.
 
+## 2026-12-31 (night, 7) — A white spot, coloured shadows; wider strums; bare fingerboards
+- **The front light is a follow spot**, near white (`key_white`): the show's colour was in it, twice, and a grey striped jumper under a green show was one flat green, skin mud. It's in their shadows and on their edges, where it was already. `GHV_KEYWHITE=0`: as before.
+- **The fingerboard's bare wood** (`gloss_neck`): all of the guitar mirrored the hall, and the neck was a gold bar with no frets on it. The neck's back is satin. And **a white guitar keeps its paint**: the shine goes on as much as there's room for (`BLEND_SCREEN`), where it was
+  added on, and burnt out.
+- **Chords are swung wider** (`swing_to`): 12 cm of it and 14 for three notes, where all were 9; a single note 4.6 for 3.6. Every note's still struck when it was.
+- **The shine takes half the time**: its sums four at a time (`gloss_corners`), and clothes' only on somebody a quarter of the picture tall or more. It was 0.15 to 0.30 ms a member, 0.09 to 0.18 now (this PC, 1080p).
+- **The jumpscare's five times rarer**: about one song in two hundred, where it was one in forty.
+
 ## 2026-12-31 (night, 6) — Leather
 - **Leather, vinyl and polished boots mirror the hall too** (`cloth_gloss`; not on the Vita), softer than the guitars: World Tour's own materials say which they are (a shine's power of 20 on boots and buckles, about 10 on a leather jacket, 5 on denim, which stays as it
   was). Clothes bend, so which way they face is made from the pose itself. `GHV_WET=0`: as before.

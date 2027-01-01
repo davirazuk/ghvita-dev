@@ -4482,6 +4482,8 @@ void gfx_blend(int mode)
         glBlendFunc(GL_DST_COLOR, GL_ONE);
     else if (mode == BLEND_SHADE)
         glBlendFunc(GL_ZERO, GL_ONE_MINUS_SRC_COLOR);
+    else if (mode == BLEND_SCREEN)
+        glBlendFunc(GL_ONE_MINUS_DST_COLOR, GL_ONE);        // (added, as much as there's room for: never past white)
     else
         glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 }

@@ -61,14 +61,14 @@ static void clip_prepare(double from, double end)
     snprintf(path, sizeof(path), "%ssong-clip.txt", plat_asset_dir());
     FILE *f = fopen(path, "r");
     if (!f) return;
-    unsigned chance = 10000;            // (a hit about once in this many seconds of play; the first line's fifth number)
+    unsigned chance = 50000;            // (a hit about once in this many seconds of play, some 200 songs; the first line's fifth number. 10000, the mod's own, was one in 40: too often)
     bool valid = true;
     char line[128];
     for (int i = 0; i < 2 && valid; i++) {
         SongClipPart *p = &clip.part[i];
         if (!fgets(line, sizeof(line), f)) { valid = false; break; }
         int got = sscanf(line, "%d %d %d %f %u", &p->cols, &p->rows, &p->frames, &p->fps, &chance);
-        // (the chance came later: the old file's four numbers a line still work, at the old rarity)
+        // (the chance came later: the old file's four numbers a line still work, as rare)
         if (got != 4 && !(i == 0 && got == 5)) valid = false;
         if (p->cols < 1 || p->rows < 1 || p->frames < 1 || p->frames > p->cols*p->rows ||
             !(p->fps >= 1 && p->fps <= 120) || p->frames > p->fps * 3) valid = false;
