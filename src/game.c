@@ -140,6 +140,9 @@ typedef struct {
     int next;
     double held;
     double hit_t, last_hit;             // the next stroke, the last
+    double ring_for;                    // the strings: the stroke they last rang for, how much they still do, and its frets
+    float ring;
+    uint32_t ring_frets, next_frets;
     int hit_frets, last_frets, cell;
     float cell_frac;                    // how far on from cell to the next frame (the drummer, blended)
     float mic;                  // the singer's: 0 down, 1 at the mouth
@@ -392,6 +395,7 @@ static struct {
     BandPart band_part[4];              // each member's own part of the chart
     float stage_col[3], light_col[3];   // what the stage and its lights are tinted now (they glide to the show's)
     double show_t;
+    double replay_at;                   // a replay: how far into the song its frames have been played up to
     double bow_t;                       // the song's time as the last frame had it, for when its sound has run out (bow_on); and whether they've had enough of it
     bool bow_skip;
     double end_at, ending_at[4];        // the song's last chord, and when each of them starts how they end it (plan_ending; 0 not)
@@ -439,6 +443,7 @@ static struct {
     uint8_t keys_was;                   // a keyboard's frets last frame
     uint8_t strum_was;                  // the strum last frame (a strum's its going down)
     double fret_play_t;                  // the last note played on its fret alone (strum mode's leniency)
+    uint8_t just[4096];                  // a bit a note: its own fret came just outside this timing window, and inside Guitar Hero 3's (just_outside)
     double last_hit_t;                   // the last note hit, any way (a strum waiting then isn't a stray one)
     int strum_pend_note;                 // the note that strum was for (the first in the window then): only it
     double strum_pend_t;                 // a strum that played nothing yet, waiting for its frets (Clone Hero's leniency)
@@ -6940,8 +6945,37 @@ static void rig_on(int r, Band3DDraw * d, bool stage_lit, float close_up)
             d->rim[q] = 0.25f * d->rim[q] + 0.75f * back[q] / bx;
     d->rim_k *= 0.6f + 0.8f * all / (all + lf + 0.1f);
     shade.back[r] = all / (all + lf + 0.1f);
+    // And each side of them in its own lamp's: the one behind them there, or where there's none lit, what the front ones and the room have. Magenta down one arm and green down the other is
+    // what a stage does to a body; the two were added up, and everybody had one pale outline
+    float side_c[2][3], most[2] = {0, 0};
+    for (int i = 0; i < 2; i++)
+        for (int q = 0; q < 3; q++)
+            side_c[i][q] = o->from[1 + i].col[q] + 0.22f * o->from[0].col[q] + 0.5f * o->amb[q], most[i] = fmaxf(most[i], side_c[i][q]);
+    const float top_ = fmaxf(most[0], most[1]);
+#ifndef __vita__
+    static int one_rim = -1;
+    if (one_rim < 0)
+        one_rim = getenv("GHV_ONERIM") != NULL;         // tests: one colour all round, as before
+    if (!one_rim)
+#endif
+    if (top_ > 0.05f && !G.sp_active) {
+        for (int i = 0; i < 2; i++)
+            for (int q = 0; q < 3; q++)
+                d->lamp[i][q] = most[i] < 0.01f ? 0 : fmaxf(0, 1 - 1.3f * (1 - side_c[i][q] / most[i])) * (0.5f + 0.5f * sqrtf(most[i] / top_));
+        for (int q = 0; q < 3; q++)
+            d->across[q] = ax[q][0];
+#ifndef __vita__
+        if (getenv("GHV_LAMPLOG"))
+            fprintf(stderr, "side r%d t%.2f across %.2f %.2f %.2f side %.2f %.2f %.2f behind %.2f %.2f %.2f key %.2f %.2f %.2f yaw %.2f\n", r, G.t, d->across[0], d->across[1], d->across[2], d->side[0], d->side[1], d->side[2],
+                    d->behind[0], d->behind[1], d->behind[2], d->key[0], d->key[1], d->key[2], d->cam_yaw);
+        if (getenv("GHV_LAMPS"))
+            sscanf(getenv("GHV_LAMPS"), "%f %f %f %f %f %f", &d->lamp[0][0], &d->lamp[0][1], &d->lamp[0][2], &d->lamp[1][0], &d->lamp[1][1], &d->lamp[1][2]);       // tests: the two sides' colours
+#endif
+    }
 #ifndef __vita__
     if (getenv("GHV_RIGLOG"))
+        fprintf(stderr, "lamps r%d t%.2f left %.2f %.2f %.2f right %.2f %.2f %.2f amb %.2f %.2f %.2f front %.2f %.2f %.2f\n", r, G.t, o->from[1].col[0], o->from[1].col[1], o->from[1].col[2], o->from[2].col[0], o->from[2].col[1],
+                o->from[2].col[2], o->amb[0], o->amb[1], o->amb[2], o->from[0].col[0], o->from[0].col[1], o->from[0].col[2]),
         fprintf(stderr, "rig r%d t%.2f front %.2f %.2f %.2f back %.2f %.2f %.2f lvl %.2f key %.2f %.2f %.2f seen %.2f %.2f %.2f low %.2f rim %.2f\n", r, G.t, hue[0],
                 hue[1], hue[2], back[0], back[1], back[2], was[r].lvl, key[0], key[1], key[2], d->key[0], d->key[1], d->key[2], o->low, d->rim_k);
 #endif
@@ -10674,6 +10708,7 @@ static void draw_band(double beat)
                         else if (gap < 0.20)
                             bp->swing_to = fminf(bp->swing_to, 0.095f);
                         bp->strum_for = bp->strum_last = bp->hit_t;
+                        bp->next_frets = bp->hit_frets;
                         off = 0;
                     } else if (r == 3 || (next && gap < 0.21)) {
                         off = 0;                // (a bassist's two fingers take turns, and a quick run's down and up: nowhere to go back to)
@@ -10751,6 +10786,11 @@ static void draw_band(double beat)
                 d3.fb2 = d3.fb + 1;
                 d3.w2 = bp->strum_pos - (float)s0;
                 d3.stroke = (bp->strum_pos - 1.65f) / 0.35f, d3.lift = bp->pick_off;
+                // (and the strings it crossed: ringing as long as the note's held, damped soon after one that isn't)
+                bp->ring *= expf(-G.fstep / 60 / (G.t < bp->held ? 1.1f : 0.20f));
+                if (bp->part && playing && bp->ring_for != bp->strum_last && G.t >= bp->strum_last - BAND_LEAD)
+                    bp->ring_for = bp->strum_last, bp->ring = G.t < bp->strum_last + 0.25 ? 1 : bp->ring, bp->ring_frets = bp->next_frets;
+                d3.ring = bp->ring, d3.ring_frets = (uint8_t)(bp->ring_frets & 31);
 #ifndef __vita__
                 if (notelog)
                     fprintf(stderr, "strumpos r%d %.4f pos %.3f goal %.2f\n", r, G.t, bp->strum_pos, goal);
@@ -12271,7 +12311,8 @@ static void reset_play(void)
     G.free_hits = 0;
     G.free_t = -100;
     G.pyro_t = G.paper_t = G.rocket_t = G.gas_t = -100;
-    G.bow_t = -100, G.bow_skip = false;
+    G.bow_t = -100, G.bow_skip = false, G.replay_at = 0;
+    memset(G.just, 0, sizeof(G.just));
     G.big_n = 0;
     G.party_t = -100;
     G.end_party = G.end_clap = false;
@@ -14164,6 +14205,8 @@ Result game_result(void)
     r.best_streak = G.best_streak;
     r.overhits = G.overhits;
     r.misses = G.misses;
+    for (int i = 0; G.part && !G.vocal && i < G.part->note_count && i < (int)sizeof(G.just) * 8; i++)
+        r.just_out += (G.just[i >> 3] >> (i & 7) & 1) && G.state[i] == MISSED;
     r.worth = G.base_score > 0 ? (float)(G.score / G.base_score) : 0;
     r.perfects = G.perfects;
     r.greats = G.greats;
@@ -15147,10 +15190,32 @@ static bool own_late(int lane)
     return G.first < p->note_count && G.state[G.first] == HIT && (p->notes[G.first].frets & bit);
 }
 
+// The right fret, too early or too late for this window and not for Guitar Hero 3's own. Half of that window (GH3 Precision) took a fifth of the notes off somebody who played them all, a few hundredths
+// of a second out as anybody is, and nothing said why: the results do (main.c's window_ask)
+static void just_outside(uint32_t frets)
+{
+    if (G.drums || G.vocal || cfg.hit_window == 0 || cfg.hit_window == 2 || cfg.hit_window == 4)
+        return;
+    const Part * p = G.part;
+    int best = -1;
+    double far_ = 1;
+    for (int i = G.first > 8 ? G.first - 8 : 0; i < p->note_count && i < (int)sizeof(G.just) * 8; i++) {
+        const double off = G.t - p->notes[i].time / 1e6;
+        if (off < -0.116 * WINDOW_K)
+            break;
+        if (off > 0.100 * WINDOW_K || G.state[i] == HIT || !(p->notes[i].frets & frets) || (off >= -WIN_EARLY && off <= win_late(i)) || fabs(off) >= far_)
+            continue;
+        best = i, far_ = fabs(off);
+    }
+    if (best >= 0)
+        G.just[best >> 3] |= (uint8_t)(1 << (best & 7));
+}
+
 static void press_lane(int lane)
 {
     if (press_note(lane))
         return;
+    just_outside(lane == LANE_OPEN ? FRET_OPEN : 1u << lane);
     bool gap = G.drums && gap_left() > 0;
     if (G.drums && (gap || cfg.drum_hits))
         pad_sound(lane, NULL, gap ? 0.9f : 0.5f);
@@ -16578,6 +16643,10 @@ int game_update(const Pad * pad_in, uint32_t pressed)
     if (G.failed)
         return game_tick(pad, 0, NULL);         // the run failed there: the song winds down as it did
     double now = audio_song_time() - game_audio_offset_ms() / 1000.0;
+    // (the sound may run out before the run does, the band's moment at the end is played past it: on by a clock of its own from there)
+    if (audio_song_finished() && G.replay_at > 0)
+        now = fmax(now, G.replay_at + fminf(G.fstep, 6) / 60);
+    G.replay_at = now;
     const RFrame * f;
     int steps = 0, r = G.replay_last;
     static const Pad none;
@@ -16588,6 +16657,11 @@ int game_update(const Pad * pad_in, uint32_t pressed)
             r = GAME_PLAYING;
         if (r != GAME_PLAYING)
             break;
+    }
+    if (r == GAME_PLAYING && replay_out(now - 0.1)) {
+        G.done = true;              // (no more of it to come: over, whatever the sound's doing. A run whose last frame was a hair before its song's end stood still there for good, and only the
+                                    // pause menu led out)
+        r = GAME_DONE;
     }
     G.replay_last = r;
     return r;

@@ -186,6 +186,7 @@ typedef struct {
     bool no_updates;        // a newer build isn't looked for
     int setup;              // the questions of the first start: 0 not asked, 1 they've been, 2 a game from before them (only the language)
     bool spam_help;         // with Guitar Hero 3's rules: fast repeated notes play along while they're kept going (the other windows always do)
+    int window_kept;        // told that a small timing window had cost them notes, this one they kept (0: not asked, or not about that one)
 } Config;
 
 // Options > Controls > Keyboard keys: what each binding plays, and what key it is now

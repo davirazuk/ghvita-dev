@@ -2,6 +2,18 @@
 
 Every change to the standalone game and to the port workspace is listed here, newest first.
 
+## 2027-01-01 (9) — Instruments: straps, real metal, strings that ring
+- **Every guitar and bass has a strap** (`strap.inc`). The games never gave them one. It's fitted to whoever wears it as they load: their body's cut along the line from the shoulder to where the strap's buttoned on, and the tightest way round that cut is where it lies (`strap_make`);
+  from then on it's bound to the cloth under it, and its ends go to the guitar and sag as that's drawn in (`strap_hang`). Ten designs, by who it is. All 51 guitarists and bassists looked at, front and back. `GHV_NOSTRAP=1`: none.
+- **The hardware's metal** (`metal_find`): tuners, bridges, saddles, switches and plates are told from the paint by World Tour's own pictures for them, and show the hall in their own metal: chrome, gold, copper, black nickel, a purple that matches. Pickups and numbered knobs stay plastic.
+  `GHV_OLDKIT=1`: as before.
+- **Two colours on everybody** (`Band3DDraw.lamp`): each side's edges, and what leather, lacquer and metal mirror from there, are in that side's own lamp's colour, and wider. The two lamps behind them were added up into one pale outline. `GHV_ONERIM=1`: as before.
+  `GHV_LAMPS="r g b r g b"` gives the two sides any colours, to look at it.
+- **A struck string rings** (`strings_ring`): which ones, by the frets; as long as the note's held.
+- **No knee through a bass** (`hug_init`): the instrument was kept off their belly and hips, not their thighs, and it moves out of the way at once.
+- **A small timing window says what it cost** (`window_ask`): when a song on Strict, Pro or GH3 Precision had a good many missed notes whose own fret came just outside it and inside Guitar Hero 3's own, the results say how many and offer that one. Asked once: "Keep mine" is kept.
+- **A replay always ends** (`replay_out`): one whose last frame was a hair before its song's end stood still on it for good. `test/replay_end.sh`, in every release's test from now on, watches two to their end.
+
 ## 2027-01-01 (8) — The band in the room's light, a chrome kit, a clean board
 - **The band takes the stage's light**: the front light is part its colour (`key_white` 0.45 for 0.92), they get darker and brighter with the lamps (0.52 to 1.5 of their usual for 0.75 to 1.25), and the second light from the side is stronger (`side_k`). Under 0.92 of white
   they stood in daylight whatever the stage did. `GHV_KEYWHITE=0.92 GHV_REL="0.75 1.25 0.5"`: as before, but for the side.

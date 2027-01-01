@@ -1873,4 +1873,12 @@ static const LangLine lang_es[] = {
     {"Stage Dive build %d downloaded, installing", "Stage Dive versión %d descargada, instalando"},
     {"Couldn't check for updates: %s", "No se pudo buscar actualizaciones: %s"},
     {"couldn't check for updates (GitHub didn't answer): trying again later", "no se pudo buscar actualizaciones (GitHub no respondió): se probará luego"},
+    {"SO CLOSE", "POR POCO"},
+    {"%d of the notes you missed were the right frets, just outside your timing window.", "%d de las notas que fallaste eran los trastes correctos, justo fuera de tu ventana de acierto."},
+    {"It's set smaller than Guitar Hero 3's own, which would have counted them.", "Es más pequeña que la del propio Guitar Hero 3, que las habría contado."},
+    {"Play with Guitar Hero 3's from now on?", "¿Jugar con la de Guitar Hero 3 a partir de ahora?"},
+    {"Use Guitar Hero 3's", "Usar la de Guitar Hero 3"},
+    {"Keep mine", "Dejar la mía"},
+    {"Timing window: Guitar Hero 3", "Ventana de acierto: Guitar Hero 3"},
+    {"GH3 Precision (half)", "Precisión de GH3 (la mitad)"},
 };

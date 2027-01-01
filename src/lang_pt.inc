@@ -1890,4 +1890,12 @@ static const LangLine lang_pt[] = {
     {"The host is managing the Tour", "O anfitrião está preparando a Turnê"},
     {"15 shows with goals, bosses and a store. The host picks songs and manages the band.", "15 shows com metas, chefões e loja. O anfitrião escolhe as músicas e gerencia a banda."},
     {"Tour now supports local bands and online rooms. Play 15 shows with crowd goals, pedals, bosses and a store.", "A Turnê agora aceita bandas locais e salas online. São 15 shows com metas da plateia, pedais, chefões e loja."},
+    {"SO CLOSE", "POR POUCO"},
+    {"%d of the notes you missed were the right frets, just outside your timing window.", "%d das notas que você errou eram os trastes certos, só um pouco fora da sua janela de acerto."},
+    {"It's set smaller than Guitar Hero 3's own, which would have counted them.", "Ela está menor que a do próprio Guitar Hero 3, que teria contado elas."},
+    {"Play with Guitar Hero 3's from now on?", "Jogar com a do Guitar Hero 3 daqui pra frente?"},
+    {"Use Guitar Hero 3's", "Usar a do Guitar Hero 3"},
+    {"Keep mine", "Manter a minha"},
+    {"Timing window: Guitar Hero 3", "Janela de acerto: Guitar Hero 3"},
+    {"GH3 Precision (half)", "Precisão do GH3 (metade)"},
 };

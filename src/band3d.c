@@ -76,6 +76,9 @@ typedef struct {
     bool skin;                  // a World Tour body's bare skin (its picture "wt_?<rocker>_00"), under the clothes
     PartMat mat;                // what World Tour paints it with, put on as it's lit
     signed char own_a;          // 1: some corner has an alpha of its own, -1 none; 0 not looked yet
+#ifndef __vita__
+    uint8_t * metal;            // an instrument's hardware: each corner's metal, its colour and how much of the paint under it that hides (0: none there; NULL: none of it is. metal_find)
+#endif
 } B3Part;
 
 
@@ -93,6 +96,9 @@ typedef struct {
     int nparts, total_v;
     float str_nut[3], str_br[3], str_half;      // the strings' middle at the nut and at the bridge, and how far from it the outer ones are
     int pick_part, pick_v;      // the pick: its part and one (0: none), its first corner (strings_join)
+#ifndef __vita__
+    struct { int part, v0, n; float * y; bool moved; } str;      // the strings over the board: whose part, their first corner, how many; each corner's place across, at rest (strings_ring)
+#endif
     // the parts drawn a picture at a time (band_groups): every part's texture places in one array, a group a picture
     float * uv_all;
     unsigned vb_uv_all;
@@ -111,6 +117,7 @@ typedef struct {
         int nv, nt, nb, chrome;                 // (chrome: the last so many of its triangles are the kit's hardware)
         uint16_t * at, * idx;
         float * nor, * xyz, * uv, * k;          // (k: how much of it mirrors)
+        uint8_t * ink;                          // (and in what colour; the fourth: how much of what's under it that hides, where it's metal)
         uint32_t * col;
         uint8_t * of;                           // whose each corner is of these: a bone, three of its corners (in the whole mesh), and what turns their way in the model into axes
         struct { uint8_t bone; uint16_t v[3]; float inv[9]; } b[8];
@@ -286,6 +293,7 @@ struct Band3D {
     double fz_t, fz_said;
     int hold_ok;                // the pick held (pick_hold): 1 worked out, -1 can't be
     struct Hug * hug;           // the instrument against them (hold_close)
+    struct Strap * strap;       // and what it hangs by (strap.inc)
     float hold_n[3], hold_e[3];
     float hold_j[5][4][3], hold_to[5][4][3], hold_tip[3];       // the pick hand's joints as bound, and holding it; the pick's point
     float pick_on;              // how much it's on the strings (eased), and when that was worked out
@@ -1441,6 +1449,90 @@ static uint8_t * read_body(const char * path, const char * name, long * size)
     return d && !strcmp(name, "drummer_travis") ? travis_mend(d, size) : d;
 }
 
+#ifndef __vita__
+// What of a guitar is metal. Each of World Tour's is made of a dozen small pieces with a picture each - tuners, bridge, saddles, switch, plates - and those are tinted as what they're of: chrome, gold,
+// copper, black nickel, a purple to go with the paint. Here every corner of one's told its metal (B3Part.metal), for band_gloss to show the hall in that colour. Not the strings; not what's plastic: a
+// pickup, a knob with its numbers round it, the guard
+static void metal_find(B3Part * p, const char * tex, const char * path)
+{
+    enum { BONE = 112, TABLE = 2048 };          // (GUITAR_BODY: below)
+    static const char * const plastic[] = {"gjimi_22", "gaaron_27", "gnick_23", "gjudy_41", "bmidori_30", "gpandora_33", "gshirley_27", "gaxel_30", "gcasey_30", "gted_20", "baxel_31", "geddie_34",
+                                           "bpandora_31", "brina_31", "bclive_32", "gaxel_32", "gzakk_27", "bsting_16", "beddie_32"};
+    if (p->metal || p->vc <= 24 || p->vc > 4000 || strncmp(tex, "wt_", 3))
+        return;
+    int on = 0, w = 0, h = 0;
+    for (int i = 0; i < p->vc; i++)
+        on += p->v[i].j[0] == BONE;
+    if (on * 10 < p->vc * 9 || !png_size(path, &w, &h) || w * h > 65536 || w < 4 || h < 4)
+        return;
+    for (size_t i = 0; i < sizeof(plastic) / sizeof(plastic[0]); i++)
+        if (!strcmp(tex + 3, plastic[i]))
+            return;
+    uint8_t * px = gfx_load_pixels(path, &w, &h), * out = calloc((size_t)p->vc, 4);
+    int * up = malloc((size_t)p->vc * 2 * sizeof(int)), * next = up ? up + p->vc : NULL, * head = malloc(TABLE * sizeof(int)), any = 0;
+    if (px && out && up && head) {
+        // (one piece: what's joined by its triangles, corners in one place being one corner)
+        memset(head, -1, TABLE * sizeof(int));
+        for (int i = 0; i < p->vc; i++) {
+            const float * a = p->v[i].p;
+            const unsigned k = ((unsigned)(int)lrintf(a[0] * 5000) * 73856093u ^ (unsigned)(int)lrintf(a[1] * 5000) * 19349663u ^ (unsigned)(int)lrintf(a[2] * 5000) * 83492791u) % TABLE;
+            int q = head[k];
+            while (q >= 0 && (fabsf(p->v[q].p[0] - a[0]) > 2e-4f || fabsf(p->v[q].p[1] - a[1]) > 2e-4f || fabsf(p->v[q].p[2] - a[2]) > 2e-4f))
+                q = next[q];
+            up[i] = q >= 0 ? q : i, next[i] = head[k], head[k] = i;
+        }
+        #define ROOT(x) ({ int r_ = (x); while (up[r_] != r_) up[r_] = up[up[r_]], r_ = up[r_]; r_; })
+        for (int t = 0; t < p->tc; t++) {
+            const int a = ROOT(p->idx[t * 3]), b = ROOT(p->idx[t * 3 + 1]), c = ROOT(p->idx[t * 3 + 2]);
+            up[b] = a, up[ROOT(c)] = a;
+        }
+        for (int i = 0; i < p->vc; i++) {
+            if (ROOT(i) != i)
+                continue;
+            float lo[3] = {1e9f, 1e9f, 1e9f}, hi[3] = {-1e9f, -1e9f, -1e9f}, sum[3] = {0, 0, 0}, l1 = 0, l2 = 0;
+            int n = 0, tris = 0;
+            for (int t = 0; t < p->tc; t++) {
+                if (ROOT(p->idx[t * 3]) != i)
+                    continue;
+                tris++;
+                const B3Vert * v[3] = {&p->v[p->idx[t * 3]], &p->v[p->idx[t * 3 + 1]], &p->v[p->idx[t * 3 + 2]]};
+                for (int c = 0; c < 3; c++)
+                    for (int q = 0; q < 3; q++)
+                        lo[q] = fminf(lo[q], v[c]->p[q]), hi[q] = fmaxf(hi[q], v[c]->p[q]);
+                // (its middle, and half way from there to each corner)
+                for (int c = 0; c < 4; c++) {
+                    float u = (v[0]->uv[0] + v[1]->uv[0] + v[2]->uv[0]) / 3, y = (v[0]->uv[1] + v[1]->uv[1] + v[2]->uv[1]) / 3;
+                    if (c)
+                        u = (u + v[c - 1]->uv[0]) / 2, y = (y + v[c - 1]->uv[1]) / 2;
+                    const int X = (int)((u - floorf(u)) * w), Y = (int)((y - floorf(y)) * h);
+                    const uint8_t * o = px + ((Y < h ? Y : h - 1) * w + (X < w ? X : w - 1)) * 4;
+                    const float l = 0.30f * o[0] + 0.59f * o[1] + 0.11f * o[2];
+                    sum[0] += o[0], sum[1] += o[1], sum[2] += o[2], l1 += l, l2 += l * l, n++;
+                }
+            }
+            if (tris < 4)
+                continue;
+            const float size = fmaxf(hi[0] - lo[0], fmaxf(hi[1] - lo[1], hi[2] - lo[2])), lum = l1 / n, spread = sqrtf(fmaxf(0, l2 / n - lum * lum));
+            const float r = sum[0] / n, g = sum[1] / n, b = sum[2] / n, mx = fmaxf(1, fmaxf(r, fmaxf(g, b))), sat = (mx - fminf(r, fminf(g, b))) / mx;
+            if (size > 0.15f || spread > 90 || lum < 4 || (lum < 75 && size > 0.08f) || (sat > 0.18f && size > 0.07f && tris < 150))
+                continue;
+            const float k = 0.30f + 0.70f * fminf(1, lum / 150);
+            const uint8_t m[4] = {(uint8_t)(255 * k * r / mx), (uint8_t)(255 * k * g / mx), (uint8_t)(255 * k * b / mx), spread < 6 ? 225 : 150};
+            for (int q = 0; q < p->vc; q++)
+                if (ROOT(q) == i)
+                    memcpy(out + q * 4, m, 4);
+            any++;
+        }
+        #undef ROOT
+    }
+    if (getenv("GHV_METALLOG"))
+        plat_log("metal %s %s: %d pieces", load_name, tex, any);
+    if (any && !getenv("GHV_OLDKIT"))
+        p->metal = out, out = NULL;
+    free(px), free(out), free(up), free(head);
+}
+#endif
+
 static long read_parts(B3Mesh * mesh, int nparts, int nbones, const uint8_t * d, long size, long at, bool mipmaps)
 {
     char path[512];
@@ -1559,6 +1651,10 @@ static long read_parts(B3Mesh * mesh, int nparts, int nbones, const uint8_t * d,
                     plat_log("band3d: %s's picture %s didn't load", load_name, tex);
             }
             p->tex = st ? st->t : NULL;
+#ifndef __vita__
+            if (mipmaps)                // (the near body's only: nobody sees a tuner on the far one)
+                metal_find(p, tex, path);
+#endif
             gfx_load_lift(false);
             gfx_load_cover(NULL, 0, 0);
             gfx_load_fill(NULL, NULL, 0);
@@ -1713,6 +1809,11 @@ static int string_ends(const B3Mesh * mesh, bool nut, StringEnd * out)
     return n;
 }
 
+#ifdef __vita__
+enum { STRING_SEG = 1 };
+#else
+enum { STRING_SEG = 10 };       // (so many lengths of each: a struck one bows, strings_ring)
+#endif
 static void strings_join(B3Mesh * mesh)
 {
 #ifndef __vita__
@@ -1747,51 +1848,64 @@ static void strings_join(B3Mesh * mesh)
 #endif
     B3Part * p = &mesh->parts[nut[0].part];
     const int pk = n == 6 ? 4 : 0;      // (and a guitarist's pick, put in the hand by pick_hold)
-    int add = n * 4 + pk, vc = p->vc, tc = p->tc;
+    int add = n * (STRING_SEG + 1) * 2 + pk, vc = p->vc, tc = p->tc;
     B3Vert * v = realloc(p->v, (size_t)(vc + add) * sizeof(B3Vert));
     if (v)
         p->v = v;
     float * uv = realloc(p->uv, (size_t)(vc + add) * 8);
     if (uv)
         p->uv = uv;
-    uint16_t * idx = realloc(p->idx, (size_t)(tc + n * 2 + pk) * 6);
+    uint16_t * idx = realloc(p->idx, (size_t)(tc + n * 2 * STRING_SEG + pk) * 6);
     if (idx)
         p->idx = idx;
     if (!v || !uv || !idx)
         return;                 // (as they were, in bigger room)
     for (int s = 0; s < n; s++) {
-        int o = vc + s * 4;
+        int o = vc + s * (STRING_SEG + 1) * 2;
         B3Vert * w = v + o;
-        for (int k = 0; k < 2; k++) {
-            w[k] = v[nut[s].v[k]];
-            w[k].n[0] = w[k].n[1] = 0, w[k].n[2] = -1;
-            w[2 + k] = w[k];
-            w[2 + k].p[0] = br[s].x;
-            w[2 + k].p[1] = br[s].y + (w[k].p[1] - nut[s].y);
-            w[2 + k].p[2] = br[s].z;
-            w[2 + k].uv[0] += 72;       // (its winding, as close as the stubs')
-        }
+        for (int q = 0; q <= STRING_SEG; q++)
+            for (int k = 0; k < 2; k++) {
+                const float t = (float)q / STRING_SEG;
+                B3Vert * c = &w[q * 2 + k];
+                *c = v[nut[s].v[k]];
+                c->n[0] = c->n[1] = 0, c->n[2] = -1;
+                if (!q)
+                    continue;
+                c->p[0] += (br[s].x - c->p[0]) * t;
+                c->p[1] += (br[s].y - nut[s].y) * t;
+                c->p[2] += (br[s].z - c->p[2]) * t;
+                c->uv[0] += 72 * t;         // (its winding, as close as the stubs')
+            }
         // facing the front (-z)
         bool turn = (w[1].p[0] - w[0].p[0]) * (w[2].p[1] - w[0].p[1]) - (w[1].p[1] - w[0].p[1]) * (w[2].p[0] - w[0].p[0]) > 0;
         const uint16_t t[2][6] = {{0, 1, 2, 2, 1, 3}, {0, 2, 1, 1, 2, 3}};
-        for (int k = 0; k < 6; k++)
-            idx[(tc + s * 2) * 3 + k] = (uint16_t)(o + t[turn][k]);
+        for (int q = 0; q < STRING_SEG; q++)
+            for (int k = 0; k < 6; k++)
+                idx[(tc + (s * STRING_SEG + q) * 2) * 3 + k] = (uint16_t)(o + q * 2 + t[turn][k]);
     }
     if (pk) {
-        const int o = vc + n * 4;
+        const int o = vc + n * (STRING_SEG + 1) * 2;
         for (int k = 0; k < 4; k++) {
             v[o + k] = v[nut[0].v[0]];
             v[o + k].j[0] = v[o + k].j[1] = 14;            // (his right palm: RARM_PALM)
         }
         static const uint16_t two[12] = {0, 1, 2, 0, 2, 1, 1, 3, 2, 1, 2, 3};       // (seen from both sides)
         for (int k = 0; k < 12; k++)
-            idx[(tc + n * 2) * 3 + k] = (uint16_t)(o + two[k]);
+            idx[(tc + n * 2 * STRING_SEG) * 3 + k] = (uint16_t)(o + two[k]);
         mesh->pick_part = nut[0].part + 1, mesh->pick_v = o;
     }
     for (int i = vc; i < vc + add; i++)
         uv[i * 2] = v[i].uv[0], uv[i * 2 + 1] = v[i].uv[1];
-    p->vc += add, p->tc += n * 2 + pk, p->added = add;
+    p->vc += add, p->tc += n * 2 * STRING_SEG + pk, p->added = add;
     mesh->total_v += add;
+#ifndef __vita__
+    const int many = n * (STRING_SEG + 1) * 2;
+    if ((mesh->str.y = malloc((size_t)many * 4)) != NULL) {
+        mesh->str.part = nut[0].part, mesh->str.v0 = vc, mesh->str.n = n;
+        for (int i = 0; i < many; i++)
+            mesh->str.y[i] = v[vc + i].p[1];
+    }
+#endif
 #ifndef __vita__
     if (getenv("GHV_GTRLOG"))
         fprintf(stderr, "strings %s: %d, bridge %s\n", load_name, n, nb == n ? "its own" : "the others'");
@@ -1824,7 +1938,7 @@ static void free_groups(B3Mesh * mesh)
 #endif
     free(mesh->all);
 #ifndef __vita__
-    free(mesh->gloss.at), free(mesh->gloss.idx), free(mesh->gloss.nor), free(mesh->gloss.xyz), free(mesh->gloss.uv), free(mesh->gloss.col), free(mesh->gloss.k), free(mesh->gloss.of);
+    free(mesh->gloss.at), free(mesh->gloss.idx), free(mesh->gloss.nor), free(mesh->gloss.xyz), free(mesh->gloss.uv), free(mesh->gloss.col), free(mesh->gloss.k), free(mesh->gloss.of), free(mesh->gloss.ink);
     free(mesh->wet.at), free(mesh->wet.idx), free(mesh->wet.pt), free(mesh->wet.way), free(mesh->wet.k), free(mesh->wet.n), free(mesh->wet.nor), free(mesh->wet.xyz), free(mesh->wet.uv), free(mesh->wet.col);
     memset(&mesh->wet, 0, sizeof(mesh->wet));
     memset(&mesh->gloss, 0, sizeof(mesh->gloss));
@@ -1885,7 +1999,13 @@ static void free_mesh(B3Mesh * mesh)
         free(mesh->parts[i].v);
         free(mesh->parts[i].uv);
         free(mesh->parts[i].idx);
+#ifndef __vita__
+        free(mesh->parts[i].metal);
+#endif
     }
+#ifndef __vita__
+    free(mesh->str.y);
+#endif
     free(mesh->parts);
     memset(mesh, 0, sizeof(*mesh));
 }
@@ -2021,6 +2141,9 @@ static inline bool faced(const Band3D * m)
     return m->nbones == 128 || m->nbones == 129;
 }
 static float unit3(float v[3]), smooth01(float x, float a, float b);
+#ifndef __vita__
+static void strap_make(Band3D * m, const char * look);
+#endif
 static float dot3(const float a[3], const float b[3]);
 
 Band3D * band3d_load(const char * name, int hue)
@@ -2286,6 +2409,9 @@ Band3D * band3d_load(const char * name, int hue)
     free(d);
     if (m->lbones && m->nframes > 1)
         mark_loop(m, m->mats, m->nframes, m->layer[0], m->layer[1], m->alt, m->alt_frames);
+#ifndef __vita__
+    strap_make(m, name);
+#endif
     return m;
 }
 
@@ -2867,6 +2993,13 @@ Band3D * band3d_load_look(const char * moves, const char part[ROCK_KINDS][16], c
                     free(remap);
                     q->vc = vc;
                     q->tc = tc;
+#ifndef __vita__
+                    if (lod == 0 && kind == ROCK_INST && p->tex[0]) {       // (by its picture as it comes: the places in it move)
+                        char pic[700];
+                        snprintf(pic, sizeof(pic), "%s%s.png", p->dir[0] ? p->dir : model_tex, p->tex);
+                        metal_find(q, p->tex, pic);
+                    }
+#endif
                     q->tex = p->tex[0] ? look_texture(p, q, kind, col, lod == 0, &px, &pw, &ph) : NULL;
                     q->mat = p->mat;
                     mat_look(&q->mat, kind, col);
@@ -2925,6 +3058,11 @@ Band3D * band3d_load_look(const char * moves, const char part[ROCK_KINDS][16], c
     }
     free_kinds(&base);
     snprintf(m->name, sizeof(m->name), "rocker");
+#ifndef __vita__
+    char own[40];
+    snprintf(own, sizeof(own), "%s %s", part[ROCK_INST], part[ROCK_TOP]);
+    strap_make(m, own);
+#endif
     return m;
 }
 
@@ -2946,6 +3084,7 @@ void band3d_free(Band3D * m)
     free(m->live_buf[1]);
     free(m->ine);
     free(m->hug);
+    free(m->strap);
     free_mesh(&m->lod[0]);
     free_mesh(&m->lod[1]);
     if (m->mats_own) {
@@ -5022,7 +5161,7 @@ static void pick_spot(Band3D * m, const Band3DDraw * d, float (*M)[12])
 // Their instrument against them. World Tour's captures hang it where it was on whoever they're of, and its people come in all sizes: it was a hand's breadth out in front of the women's bellies and of
 // half the bassists', both hands with it ("some characters, especially female, don't hold the stuff right" - the user). As they're posed: how far its back is from what's behind it, and it and the two
 // hands on it brought in by that (or out, where it's in somebody's belly), the arms after them. Not one held up in the air, or swung round: that's no further than it's meant to be
-enum { HUG_K = 24, HUG_AT = 112 };
+enum { HUG_K = 24, HUG_AT = 176 };
 struct Hug {
     int ok, n;
     struct { float p[3], w[3]; uint8_t j[3]; } at[HUG_AT];      // the front of them, a place every few centimetres
@@ -5033,7 +5172,7 @@ struct Hug {
 
 static void hug_init(Band3D * m, struct Hug * h)
 {
-    enum { NX = 12, NY = 13 };
+    enum { NX = 12, NY = 18 };          // (from half way down their thighs: a bass hangs over those, and a knee brought up came through it)
     const B3Vert * best[NX * NY] = {0};
     h->ok = -1;
     // (every one of them lies the same way as it's made: along x, its tail end the far one, its strings to -z)
@@ -5057,8 +5196,8 @@ static void hug_init(Band3D * m, struct Hug * h)
                 if (k >= 0 && k < HUG_K)
                     h->lo[k] = fminf(h->lo[k], v->p[1]), h->hi[k] = fmaxf(h->hi[k], v->p[1]), h->back[k] = fminf(h->back[k], -v->p[2]);
             } else if (((b >= 1 && b <= 4) || b == 15 || b == 18 || (b >= 29 && b <= 32)) && v->n[2] < -0.25f) {
-                const int x = (int)((v->p[0] + 0.24f) / 0.04f), y = (int)((v->p[1] - 0.70f) / 0.05f);
-                if (v->p[0] > -0.24f && x < NX && v->p[1] > 0.70f && y < NY && (!best[y * NX + x] || v->p[2] < best[y * NX + x]->p[2]))
+                const int x = (int)((v->p[0] + 0.24f) / 0.04f), y = (int)((v->p[1] - 0.45f) / 0.05f);
+                if (v->p[0] > -0.24f && x < NX && v->p[1] > 0.45f && y < NY && (!best[y * NX + x] || v->p[2] < best[y * NX + x]->p[2]))
                     best[y * NX + x] = v;
             }
         }
@@ -5145,10 +5284,10 @@ static void hold_close(Band3D * m, const Band3DDraw * d, float (*M)[12])
             gap = fminf(gap, h->back[k] + g[2]);
         }
     }
-    const float want = gap > 1e8f ? 0 : gap > 0.006f ? fminf(0.15f, (gap - 0.006f) * (1 - smooth01(gap, 0.17f, 0.26f))) : gap < 0 ? fmaxf(-0.04f, gap) : 0;
+    const float want = gap > 1e8f ? 0 : gap > 0.006f ? fminf(0.15f, (gap - 0.006f) * (1 - smooth01(gap, 0.17f, 0.26f))) : gap < 0 ? fmaxf(-0.11f, gap) : 0;
     const double dt = d->stamp - h->t;
     h->t = d->stamp;
-    h->in += (want - h->in) * (dt < 0 || dt > 0.4 ? 1 : 1 - expf(-(float)dt * 6));
+    h->in += (want - h->in) * (dt < 0 || dt > 0.4 ? 1 : 1 - expf(-(float)dt * (want < h->in - 0.004f && gap < 0.004f ? 22 : 6)));      // (out of a knee's way at once)
 #ifndef __vita__
     static int say = -1;
     if (say < 0)
@@ -5291,11 +5430,17 @@ static void strum_grip(Band3D * m, const Band3DDraw * d, float (*M)[12])
     }
 }
 
+// two lamps' edges: how much an edge on a lamp's own side takes of it (over what the light from behind gives it), how much wider than one colour's the line is, and how much stronger that and the light
+// from their outside are
+#define EDGE_SIDE 0.8f
+#define EDGE_WIDE 0.6f
+#define EDGE_K 1.6f
+#define SIDE_K 1.25f
 #ifdef POSE_SIMD
 typedef struct {
     V4 L[3], L2[3], E[3], Bk[3], H[3], bot[3], span[3], rimc[3], sidec[3];
-    V4 fill, lift, hemi, hemi1, side_k, spec, rim_any, rim_any1, fillc[3], Z[3], zc[3];
-    bool back, shine, zap;
+    V4 fill, lift, hemi, hemi1, side_k, spec, rim_any, rim_any1, fillc[3], Z[3], zc[3], A[3], rimd[3];
+    bool back, shine, zap, two;
     uint32_t ta;
 } PoseLight;
 
@@ -5363,8 +5508,14 @@ static void pose_part4(const B3Vert * v, int vc, const V4 (*T)[4], float nscale,
         V4 side = n2 * n2 * q->side_k;
         V4 ed = nx * q->E[0] + ny * q->E[1] + nz * q->E[2];
         ed = one - v4max(ed, -ed);
-        V4 e2 = ed * ed, rim = e2 * e2 * ed;
-        if (q->back)
+        V4 e2 = ed * ed, rim = e2 * e2 * ed, far_ = zero;
+        if (q->two) {
+            // (each side's edges in its own lamp's colour, and lit from that side as well as from behind)
+            const V4 rs = nx * q->A[0] + ny * q->A[1] + nz * q->A[2];
+            far_ = v4min(v4max(half + v4s(0.9f) * rs, zero), one);
+            rim += (e2 * e2 - rim) * v4s(EDGE_WIDE);
+            rim *= q->rim_any + q->rim_any1 * v4min(v4max(nx * q->Bk[0] + ny * q->Bk[1] + nz * q->Bk[2], zero) + v4s(EDGE_SIDE) * v4max(rs, -rs), one);
+        } else if (q->back)
             rim *= q->rim_any + q->rim_any1 * v4min(v4max(nx * q->Bk[0] + ny * q->Bk[1] + nz * q->Bk[2], zero), one);
         V4 sh = zero;
         if (q->shine) {
@@ -5392,12 +5543,12 @@ static void pose_part4(const B3Vert * v, int vc, const V4 (*T)[4], float nscale,
             for (int k = 0; k < 3; k++) {
                 const V4 ramp = mtr[k] + t * v4sel(day, mup[k], mdn[k]), alb = meg[k] + f * mfe[k];
                 V4 e = ((lit + amb * q->fillc[k]) * ramp * alb + shine) * (q->bot[k] + q->span[k] * g) +
-                       (rim * q->rimc[k] + side * q->sidec[k] + zp * q->zc[k]) * alb;
+                       (rim * (q->rimc[k] + far_ * q->rimd[k]) + side * q->sidec[k] + zp * q->zc[k]) * alb;
                 c[k] = __builtin_convertvector(v4min(v4max(e, zero), top), I4);
             }
         } else
             for (int k = 0; k < 3; k++) {
-                V4 e = (lit + sh + amb * q->fillc[k]) * (q->bot[k] + q->span[k] * g) + rim * q->rimc[k] + side * q->sidec[k] + zp * q->zc[k];
+                V4 e = (lit + sh + amb * q->fillc[k]) * (q->bot[k] + q->span[k] * g) + rim * (q->rimc[k] + far_ * q->rimd[k]) + side * q->sidec[k] + zp * q->zc[k];
                 c[k] = __builtin_convertvector(v4min(v4max(e, zero), top), I4);
             }
         I4 rgb = c[0] | c[1] << 8 | c[2] << 16;
@@ -5419,6 +5570,37 @@ static void pose_part4(const B3Vert * v, int vc, const V4 (*T)[4], float nscale,
 
 static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch * sc);
 static bool acc_ok(const Band3D * m, int b);
+
+#ifndef __vita__
+#include "strap.inc"
+
+// A struck string rings: bowed from nut to bridge, one way and the other quicker than the picture can show, and wider for it, dying away. They were drawn lines: in a close shot of the picking hand
+// nothing it crossed moved. Which ones: the frets' (a lane a string; a chord's all from its lowest up)
+static void strings_ring(Band3D * m, const Band3DDraw * d)
+{
+    B3Mesh * me = &m->lod[0];
+    if (!me->str.y || me->str.part >= me->nparts || (d->ring < 0.02f && !me->str.moved))
+        return;
+    static const uint8_t six[5] = {0, 1, 2, 4, 5}, four[5] = {0, 1, 1, 2, 3};
+    int low = 0, many = 0;
+    for (int l = 4; l >= 0; l--)
+        if (d->ring_frets & (1 << l))
+            low = l, many++;
+    const int n = me->str.n, from = n == 4 ? four[low] : six[low], to = many < 2 ? from : n == 4 ? from + 1 : from + (many == 2 ? 2 : 4);
+    B3Vert * v = me->parts[me->str.part].v + me->str.v0;
+    const float * y = me->str.y;
+    for (int s = 0; s < n; s++) {
+        const float a = s >= from && s <= to && d->ring >= 0.02f ? d->ring : 0, thick = 1 - 0.45f * s / (n - 1);          // (the low ones swing wider)
+        const float by = a * (n == 4 ? 0.0036f : 0.0025f) * thick * sinf((float)fmod(d->stamp * (37.0 + 5.3 * s), 1.0) * 6.2832f);
+        for (int q = 1; q < STRING_SEG; q++) {
+            const int i = (s * (STRING_SEG + 1) + q) * 2;
+            const float bow = sinf(3.14159265f * q / STRING_SEG), mid = (y[i] + y[i + 1]) / 2, half = (y[i + 1] - y[i]) / 2 * (1 + 1.1f * a * bow);
+            v[i].p[1] = mid - half + by * bow, v[i + 1].p[1] = mid + half + by * bow;
+        }
+    }
+    me->str.moved = d->ring >= 0.02f;
+}
+#endif
 
 // Hair with a weight to it. World Tour's hair bones (95-103) are another performer's in most of the captures and broke the strands, so they've ridden on the head, and a headbanger's mane was
 // a helmet. Each corner of it's on both the head and one of them, so a turn of those about the top of the skull bends it with no seam: how far is a pendulum's, hung there, a hand long:
@@ -10180,6 +10362,15 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
         for (int j = 0; j < 3; j++)
             Bk[j] = bv[0] * CW[0][j] + bv[1] * CW[1][j] + bv[2] * CW[2][j];
     }
+    // (and the way across them, from the one side's lamp to the other's: each edge its own colour)
+    const bool two = d->across[0] * d->across[0] + d->across[1] * d->across[1] + d->across[2] * d->across[2] > 0.1f;
+    float Ax[3] = {0, 0, 0};
+    if (two) {
+        // (by which side of the picture an edge is on, mostly: what turns away from a lens that's round to one side faces the other lamp, and had a line of its colour down it)
+        const float a[3] = {d->across[0], d->across[1], 0.35f * d->across[2]}, l = 1 / sqrtf(a[0] * a[0] + a[1] * a[1] + a[2] * a[2]);
+        for (int j = 0; j < 3; j++)
+            Ax[j] = l * (a[0] * CW[0][j] + a[1] * CW[1][j] + a[2] * CW[2][j]);
+    }
     float rim_any = 0.25f;
 #ifndef __vita__
     if (getenv("GHV_RIMALL"))
@@ -10200,7 +10391,8 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
     }
     float spec = d->spec < 0 ? 0 : d->spec;
     float tint[3] = {(d->tint & 255) / 255.0f, ((d->tint >> 8) & 255) / 255.0f, ((d->tint >> 16) & 255) / 255.0f};
-    float bot[3], span[3], rimc[3], sidec[3];
+    float bot[3], span[3], rimc[3], sidec[3], rimd[3] = {0, 0, 0}, rimd2[3] = {0, 0, 0};       // (rimd: how the far side's edge differs from the near one's, rimc)
+    const float sw = d->side[0] * d->across[0] + d->side[1] * d->across[1] + d->side[2] * d->across[2], side_w = sw < -0.55f ? 0 : sw > 0.55f ? 1 : 0.5f + 0.9f * sw;
     for (int ch = 0; ch < 3; ch++) {
         // (half of it white: the show's full colour on the shadow side turned skin lavender under a purple show)
         float rl = (d->rim[0] + d->rim[1] + d->rim[2]) / 3;
@@ -10208,9 +10400,18 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
         bot[ch] = d->bot[ch] * tint[ch] * 255;
         span[ch] = (d->top[ch] - d->bot[ch]) * tint[ch] * 255 / CELL_H;
         rimc[ch] = (d->rim[ch] * (1 - rim_sat) + rl * rim_sat) * d->rim_k * 255;
+        if (two) {
+            const float l0 = (d->lamp[0][0] + d->lamp[0][1] + d->lamp[0][2]) / 3, l1 = (d->lamp[1][0] + d->lamp[1][1] + d->lamp[1][2]) / 3, k = d->rim_k < 1 ? d->rim_k : 1;
+            const float c0 = d->lamp[0][ch] * (1 - side_sat * 0.6f) + l0 * side_sat * 0.6f, c1 = d->lamp[1][ch] * (1 - side_sat * 0.6f) + l1 * side_sat * 0.6f;
+            sidec[ch] = (c0 + (c1 - c0) * side_w) * k * tint[ch] * 255 * SIDE_K;
+#ifndef GPU_SKIN
+            const float e0 = d->lamp[0][ch] * 0.85f + l0 * 0.15f, e1 = d->lamp[1][ch] * 0.85f + l1 * 0.15f;
+            rimc[ch] = e0 * d->rim_k * 255 * EDGE_K, rimd[ch] = (e1 - e0) * d->rim_k * 255 * EDGE_K;
+#endif
+        }
 #ifndef __vita__
     if (getenv("GHV_NORIM"))
-        rimc[0] = rimc[1] = rimc[2] = 0;
+        rimc[0] = rimc[1] = rimc[2] = rimd[0] = rimd[1] = rimd[2] = 0;
 #endif
     }
     // their skin's own share of the show's colour, under half of what their clothes and hair take: under a magenta rig a singer's face was magenta,
@@ -10230,6 +10431,9 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
             rimc2[ch] = ri + (rimc[ch] - ri) * (0.3f + 0.7f * skin_k), sidec2[ch] = si + (sidec[ch] - si) * skin_k;
             fillc2[ch] = d->fillc[ch] * skin_k;
         }
+        const float rd = (rimd[0] + rimd[1] + rimd[2]) / 3;
+        for (int ch = 0; ch < 3; ch++)
+            rimd2[ch] = rd + (rimd[ch] - rd) * (0.3f + 0.7f * skin_k);
     }
     // a flash's way, in the model's space (none: its colour is nothing)
     // (their skin's half as deep in its colour, as the rest of the light on it is)
@@ -10397,6 +10601,10 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
     forearm_twist(m, M, d->stamp);
     hair_swing(m, d, M);
     cloth_swing(m, d, M);
+#ifndef __vita__
+    strap_hang(m, (const float (*)[12])M, d->stamp);
+    strings_ring(m, d);
+#endif
 #ifndef __vita__
     pose_dump(m, d, M);
     static int squash = -1;
@@ -10585,15 +10793,15 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
         for (int k = 0; k < 3; k++) {
             q.L[k] = v4s(L[k]), q.L2[k] = v4s(L2[k]), q.E[k] = v4s(E[k]), q.Bk[k] = v4s(Bk[k]), q.H[k] = v4s(H[k]);
             q.bot[k] = v4s(bot[k]), q.span[k] = v4s(span[k]), q.rimc[k] = v4s(rimc[k]), q.sidec[k] = v4s(sidec[k]);
-            q.fillc[k] = v4s(d->fillc[k]), q.Z[k] = v4s(Z[k]), q.zc[k] = v4s(zapc[k]);
+            q.fillc[k] = v4s(d->fillc[k]), q.Z[k] = v4s(Z[k]), q.zc[k] = v4s(zapc[k]), q.A[k] = v4s(Ax[k]), q.rimd[k] = v4s(rimd[k]);
         }
-        q.zap = zapped;
+        q.zap = zapped, q.two = two;
         q.fill = v4s(fill), q.lift = v4s(lift), q.hemi = v4s(hemi_k), q.hemi1 = v4s(1 - hemi_k), q.side_k = v4s(side_k);
         q.spec = v4s(spec), q.rim_any = v4s(rim_any), q.rim_any1 = v4s(1 - rim_any);
         q.back = rim_any < 1, q.shine = spec > 0, q.ta = ta;
         PoseLight qs = q;               // (their skin's)
         for (int k = 0; k < 3; k++)
-            qs.bot[k] = v4s(bot2[k]), qs.span[k] = v4s(span2[k]), qs.rimc[k] = v4s(rimc2[k]), qs.sidec[k] = v4s(sidec2[k]), qs.fillc[k] = v4s(fillc2[k]), qs.zc[k] = v4s(zapc2[k]);
+            qs.bot[k] = v4s(bot2[k]), qs.span[k] = v4s(span2[k]), qs.rimc[k] = v4s(rimc2[k]), qs.sidec[k] = v4s(sidec2[k]), qs.fillc[k] = v4s(fillc2[k]), qs.zc[k] = v4s(zapc2[k]), qs.rimd[k] = v4s(rimd2[k]);
 #ifdef POSE_NEON
         if (!fl || legs) {              // (without legs the feet's own lowest points are wanted: below)
             NeonLight nl_[2];           // (the second their skin's)
@@ -10650,7 +10858,7 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
         const B3Part * p = &mesh->parts[pi];
         const B3Vert * v = p->v;
         const bool sk = p->mat.kind == 2 || p->mat.face;
-        const float * bt = sk ? bot2 : bot, * sp_ = sk ? span2 : span, * rc = sk ? rimc2 : rimc, * sc_ = sk ? sidec2 : sidec, * fc = sk ? fillc2 : d->fillc, * zc_ = sk ? zapc2 : zapc;
+        const float * bt = sk ? bot2 : bot, * sp_ = sk ? span2 : span, * rc = sk ? rimc2 : rimc, * rd_ = sk ? rimd2 : rimd, * sc_ = sk ? sidec2 : sidec, * fc = sk ? fillc2 : d->fillc, * zc_ = sk ? zapc2 : zapc;
         for (int i = 0; i < p->vc; i++, v++, o += 3, col++) {
             const float * R = M[v->j[0]];
             float px = v->p[0], py = v->p[1], pz = v->p[2];
@@ -10700,9 +10908,15 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
             float n2 = nx * L2[0] + ny * L2[1] + nz * L2[2];
             float side = n2 > 0 ? n2 * n2 * side_k : 0;
             float g = y < 0 ? 0 : y > CELL_H ? CELL_H : y;
-            float edge = 1 - fabsf(nx * E[0] + ny * E[1] + nz * E[2]), e2 = edge * edge, rim = e2 * e2 * edge;
-            if (rim_any < 1) {
+            float edge = 1 - fabsf(nx * E[0] + ny * E[1] + nz * E[2]), e2 = edge * edge, rim = e2 * e2 * edge, far_ = 0;
+            if (rim_any < 1 || two) {
                 float nb = nx * Bk[0] + ny * Bk[1] + nz * Bk[2];
+                if (two) {
+                    const float rs = nx * Ax[0] + ny * Ax[1] + nz * Ax[2];
+                    far_ = 0.5f + 0.9f * rs, far_ = far_ < 0 ? 0 : far_ > 1 ? 1 : far_;
+                    nb = (nb > 0 ? nb : 0) + EDGE_SIDE * fabsf(rs);
+                    rim += (e2 * e2 - rim) * EDGE_WIDE;
+                }
                 rim *= rim_any + (1 - rim_any) * (nb > 0 ? (nb > 1 ? 1 : nb) : 0);
             }
             // (a backlight only rims the outline, as World Tour's does: broader, it lit wrinkled cloth facing the
@@ -10738,11 +10952,11 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
                 for (int k = 0; k < 3; k++) {
                     float ramp = mt->tr[k] + t * (day ? 1 - mt->tr[k] : mt->dk[k] - mt->tr[k]), alb = mt->eg[k] + f * (mt->f[k] - mt->eg[k]);
                     e0[k] = ((lit + amb * fc[k]) * ramp * alb + sh * mt->sp) * (bt[k] + sp_[k] * g) +
-                            (rim * rc[k] + side * sc_[k] + zp * zc_[k]) * alb;
+                            (rim * (rc[k] + far_ * rd_[k]) + side * sc_[k] + zp * zc_[k]) * alb;
                 }
             } else
                 for (int k = 0; k < 3; k++)
-                    e0[k] = (lit + amb * fc[k] + sh) * (bt[k] + sp_[k] * g) + rim * rc[k] + side * sc_[k] + zp * zc_[k];
+                    e0[k] = (lit + amb * fc[k] + sh) * (bt[k] + sp_[k] * g) + rim * (rc[k] + far_ * rd_[k]) + side * sc_[k] + zp * zc_[k];
             uint32_t ri = e0[0] > 255 ? 255u : (uint32_t)e0[0], gi = e0[1] > 255 ? 255u : (uint32_t)e0[1], bi = e0[2] > 255 ? 255u : (uint32_t)e0[2];
             *col = ri | gi << 8 | bi << 16 | (v->w[3] == 255 ? ta : ta * v->w[3] / 255) << 24;
         }
@@ -12332,7 +12546,8 @@ static void gloss_make(Band3D * m, B3Mesh * mesh)
         for (int i = 0; i < mesh->nparts; i++) {
             const B3Part * p = &mesh->parts[i];
             for (int k = 0; k < p->tc; k++) {
-                const bool bare = i == metal && kit_metal(p->v[p->idx[k * 3]].uv) && kit_metal(p->v[p->idx[k * 3 + 1]].uv) && kit_metal(p->v[p->idx[k * 3 + 2]].uv);
+                const bool own = p->metal && p->metal[p->idx[k * 3] * 4 + 3];           // (a guitar's hardware: metal_find's)
+                const bool bare = own || (i == metal && kit_metal(p->v[p->idx[k * 3]].uv) && kit_metal(p->v[p->idx[k * 3 + 1]].uv) && kit_metal(p->v[p->idx[k * 3 + 2]].uv));
                 if (pass && bare != (pass == 2))
                     continue;
                 int of[3] = {-1, -1, -1};
@@ -12362,13 +12577,15 @@ static void gloss_make(Band3D * m, B3Mesh * mesh)
                     for (int q = 0; q < 3; q++)
                         off[q] -= along * v->n[q], far_ += off[q] * off[q];
                     far_ = sqrtf(far_);
-                    const float bend = (bone == GUITAR_BODY ? 1.2f : cym ? 2.2f : 0) * (far_ > 0.30f ? 0.30f / far_ : 1);
+                    const float bend = (bare ? 0 : bone == GUITAR_BODY ? 1.2f : cym ? 2.2f : 0) * (far_ > 0.30f ? 0.30f / far_ : 1);
                     for (int q = 0; q < 3; q++)
                         mesh->gloss.nor[to[w] * 3 + q] = v->n[q] + bend * off[q];
                     mesh->gloss.at[to[w]] = (uint16_t)w;
                     mesh->gloss.of[to[w]] = (uint8_t)of[c];
                     // (a drum's skin is no mirror: what's flat and looks up, or out of the front of the bass drum)
                     mesh->gloss.k[to[w]] = bare ? 1.45f : bone == GUITAR_BODY ? gloss_neck(m, mesh, v) : cym ? 0.80f : bone == 133 ? 0.06f : bone == 128 && v->n[1] > 0.93f ? 0.06f : bone >= 128 ? 0.40f : 0.45f;
+                    static const uint8_t white[4] = {255, 255, 255, 255}, gold[4] = {255, 209, 107, 255};       // (a cymbal's bronze, and so is what it mirrors)
+                    memcpy(mesh->gloss.ink + to[w] * 4, own ? p->metal + p->idx[k * 3 + c] * 4 : cym ? gold : white, 4);
                     mesh->gloss.idx[nt * 3 + c] = (uint16_t)to[w];
                 }
                 nt++;
@@ -12380,8 +12597,8 @@ static void gloss_make(Band3D * m, B3Mesh * mesh)
                 break;
             mesh->gloss.at = malloc((size_t)nv * 2), mesh->gloss.idx = malloc((size_t)nt * 6), mesh->gloss.nor = malloc((size_t)nv * 12);
             mesh->gloss.xyz = malloc((size_t)nv * 12), mesh->gloss.uv = malloc((size_t)nv * 8), mesh->gloss.col = malloc((size_t)nv * 4);
-            mesh->gloss.k = malloc((size_t)nv * 4), mesh->gloss.of = malloc((size_t)nv);
-            if (!mesh->gloss.at || !mesh->gloss.idx || !mesh->gloss.nor || !mesh->gloss.xyz || !mesh->gloss.uv || !mesh->gloss.col || !mesh->gloss.k || !mesh->gloss.of) {
+            mesh->gloss.k = malloc((size_t)nv * 4), mesh->gloss.of = malloc((size_t)nv), mesh->gloss.ink = malloc((size_t)nv * 4);
+            if (!mesh->gloss.ink || !mesh->gloss.at || !mesh->gloss.idx || !mesh->gloss.nor || !mesh->gloss.xyz || !mesh->gloss.uv || !mesh->gloss.col || !mesh->gloss.k || !mesh->gloss.of) {
                 nt = 0;
                 break;
             }
@@ -12392,7 +12609,11 @@ static void gloss_make(Band3D * m, B3Mesh * mesh)
 }
 
 // the camera out of the matrix that puts a pose on the screen: its right, its up, the way it looks, and where it is (x = y = w = 0 there)
-typedef struct { float r[3], u[3], f[3], eye[3]; } GlossCam;
+typedef struct {
+    float r[3], u[3], f[3], eye[3];
+    bool two;                   // and each side's lamp, as what's mirrored from there is lit: the way across (right, up, to the camera), the colour at either end
+    float across[3], lamp[2][3];
+} GlossCam;
 static bool gloss_cam(const float mv[16], GlossCam * g)
 {
     const float R[3][4] = {{mv[0], mv[4], mv[8], mv[12]}, {mv[1], mv[5], mv[9], mv[13]}, {mv[3], mv[7], mv[11], mv[15]}};
@@ -12419,7 +12640,7 @@ static bool gloss_cam(const float mv[16], GlossCam * g)
 }
 
 // what a corner at p facing n shows of the hall (uv), and how much of it: k, as bright as the light on it there (lit), in its colour half and half with white, more along the edges
-static inline uint32_t gloss_corner(const GlossCam * g, const float * p, float n[3], uint32_t lit, float k, const float ink[3], float uv[2])
+static inline uint32_t gloss_corner(const GlossCam * g, const float * p, float n[3], uint32_t lit, float k, const uint8_t ink[4], float uv[2])
 {
     float v[3] = {p[0] - g->eye[0], p[1] - g->eye[1], p[2] - g->eye[2]}, vn = 0;
     const float nl = 1 / sqrtf(n[0] * n[0] + n[1] * n[1] + n[2] * n[2] + 1e-12f), vl = 1 / sqrtf(v[0] * v[0] + v[1] * v[1] + v[2] * v[2] + 1e-12f);
@@ -12434,16 +12655,19 @@ static inline uint32_t gloss_corner(const GlossCam * g, const float * p, float n
     uv[0] = 0.5f + x * w, uv[1] = 0.5f - y * w;
     const float cr = (lit & 255) / 255.0f, cg = (lit >> 8 & 255) / 255.0f, cb = (lit >> 16 & 255) / 255.0f, top = fmaxf(cr, fmaxf(cg, cb)), e = 1 - (vn < 0 ? -vn : vn);
     const float s = k * (0.50f + 0.50f * e * e * e) * (0.35f + 0.65f * top) * 0.92f;
-    #define GL8(C, K) ((uint32_t)(255 * fminf(1, s * (K) * (top + (C)))))
-    return GL8(cr, ink[0]) | GL8(cg, ink[1]) << 8 | GL8(cb, ink[2]) << 16 | 255u << 24;
+    // (what comes from either side's in that side's lamp's colour)
+    const float t = g->two ? x * g->across[0] + y * g->across[1] + z * g->across[2] : 0, side = fminf(0.85f, fmaxf(0, fabsf(t) * 1.3f - 0.18f));
+    const float * of = g->lamp[t > 0];
+    #define GL8(C, K) ((uint32_t)(255 * fminf(1, s * (ink[K] / 255.0f) * (1 + side * (1.35f * of[K] - 1)) * (top + (C)))))
+    return GL8(cr, 0) | GL8(cg, 1) << 8 | GL8(cb, 2) << 16 | (uint32_t)ink[3] << 24;
     #undef GL8
 }
 
 // n of them: each corner's place and way in, its light's colour there (lit, by at), how much it shows (k times much), and its ink (NULL: white)
-static void gloss_corners(const GlossCam * g, int n, const float * xyz, float * nor, const uint16_t * at, const uint32_t * lit, const float * k, float much, const uint8_t * bronze,
+static void gloss_corners(const GlossCam * g, int n, const float * xyz, float * nor, const uint16_t * at, const uint32_t * lit, const float * k, float much, const uint8_t * ink,
                           float * uv, uint32_t * col)
 {
-    static const float white[3] = {1, 1, 1}, gold[3] = {1, 0.82f, 0.42f};       // (a cymbal's bronze, and so is what it mirrors)
+    static const uint8_t white[16] = {255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255};
     int i = 0;
 #ifdef POSE_SIMD
     // four at a time: one by one it was a third of a frame's work
@@ -12470,21 +12694,31 @@ static void gloss_corners(const GlossCam * g, int n, const float * xyz, float * 
         const V4 cr = __builtin_convertvector(L & byte, V4) / full, cg = __builtin_convertvector(L >> 8 & byte, V4) / full, cb = __builtin_convertvector(L >> 16 & byte, V4) / full;
         const V4 top = v4max(cr, v4max(cg, cb)), e = v4max(one - v4max(vn, -vn), zero);
         const V4 s = *(const V4u *)(k + i) * v4s(much * 0.92f) * (half + half * e * e * e) * (v4s(0.35f) + v4s(0.65f) * top);
-        V4 i1 = one, i2 = one;
-        if (bronze)
-            for (int c = 0; c < 4; c++)
-                if (bronze[i + c])
-                    i1[c] = gold[1], i2[c] = gold[2];
-        const I4 o = __builtin_convertvector(full * v4min(one, s * (top + cr)), I4) | __builtin_convertvector(full * v4min(one, s * i1 * (top + cg)), I4) << 8 |
+        V4 i0 = one, i1 = one, i2 = one;
+        uint32_t over[4] = {255, 255, 255, 255};
+        if (ink && memcmp(ink + i * 4, white, 16))
+            for (int c = 0; c < 4; c++) {
+                const uint8_t * I = ink + (i + c) * 4;
+                i0[c] = I[0] / 255.0f, i1[c] = I[1] / 255.0f, i2[c] = I[2] / 255.0f, over[c] = I[3];
+            }
+        if (g->two) {
+            // (what comes from either side's in that side's lamp's colour)
+            const V4 t = x * v4s(g->across[0]) + y * v4s(g->across[1]) + (z - one) * v4s(g->across[2]), side = v4min(v4s(0.85f), v4max(zero, v4max(t, -t) * v4s(1.3f) - v4s(0.18f)));
+            const I4 far_ = (I4)(t > zero);
+            i0 *= one + side * (v4sel(far_, v4s(1.35f * g->lamp[1][0]), v4s(1.35f * g->lamp[0][0])) - one);
+            i1 *= one + side * (v4sel(far_, v4s(1.35f * g->lamp[1][1]), v4s(1.35f * g->lamp[0][1])) - one);
+            i2 *= one + side * (v4sel(far_, v4s(1.35f * g->lamp[1][2]), v4s(1.35f * g->lamp[0][2])) - one);
+        }
+        const I4 o = __builtin_convertvector(full * v4min(one, s * i0 * (top + cr)), I4) | __builtin_convertvector(full * v4min(one, s * i1 * (top + cg)), I4) << 8 |
                      __builtin_convertvector(full * v4min(one, s * i2 * (top + cb)), I4) << 16;
         for (int c = 0; c < 4; c++)
-            uv[(i + c) * 2] = tu[c], uv[(i + c) * 2 + 1] = tv[c], col[i + c] = (uint32_t)o[c] | 255u << 24;
+            uv[(i + c) * 2] = tu[c], uv[(i + c) * 2 + 1] = tv[c], col[i + c] = (uint32_t)o[c] | over[c] << 24;
     }
     #undef RSQ
     #undef IN3
 #endif
     for (; i < n; i++)
-        col[i] = gloss_corner(g, xyz + i * 3, nor + i * 3, lit[at[i]], much * k[i], bronze && bronze[i] ? gold : white, uv + i * 2);
+        col[i] = gloss_corner(g, xyz + i * 3, nor + i * 3, lit[at[i]], much * k[i], ink ? ink + i * 4 : white, uv + i * 2);
 }
 
 static void gloss_send(const float mv[16], Tex * hall, bool over, const float * xyz, const float * uv, const uint32_t * col, const uint16_t * idx, int n)
@@ -12590,6 +12824,8 @@ static void band_gloss(Band3D * m, const Band3DDraw * d, B3Mesh * mesh, const fl
     Tex * hall = much > 0 && (d->tint >> 24) == 255 && m->nbones >= 128 && gloss_cam(mv, &g) ? gloss_hall(false) : NULL;
     if (!hall)
         return;
+    g.two = d->across[0] * d->across[0] + d->across[1] * d->across[1] + d->across[2] * d->across[2] > 0.1f;
+    memcpy(g.across, d->across, sizeof(g.across)), memcpy(g.lamp, d->lamp, sizeof(g.lamp));
     // (their clothes' only where it can be seen: from somebody a quarter of the picture tall, all of it at two fifths)
     float sx, sy, tall = 1;
     if (!d->far && clothes > 0 && band3d_screen(d, d->pos, &sx, &sy, &tall))       // (not in front of the lens, where they stand: a close shot)
@@ -12615,13 +12851,9 @@ static void band_gloss(Band3D * m, const Band3DDraw * d, B3Mesh * mesh, const fl
             for (int c = 0; c < 3; c++)
                 T[b][i * 3 + c] = e[i] * v[c] + f[i] * v[3 + c] + hand * h[i] * v[6 + c];
     }
-    bool gold[8];
-    for (int b = 0; b < 8; b++)
-        gold[b] = b < mesh->gloss.nb && m->nbones > 128 && mesh->gloss.b[b].bone >= 129 && mesh->gloss.b[b].bone <= 132;
     // (a few at a time: which way each faces now, then what it shows)
     for (int from = 0; from < mesh->gloss.nv; from += 256) {
         float n[256 * 3];
-        uint8_t ink[256];
         const int many = mesh->gloss.nv - from < 256 ? mesh->gloss.nv - from : 256;
         for (int i = 0; i < many; i++) {
             const int w = from + i;
@@ -12629,9 +12861,8 @@ static void band_gloss(Band3D * m, const Band3DDraw * d, B3Mesh * mesh, const fl
             for (int c = 0; c < 3; c++)
                 n[i * 3 + c] = P[c * 3] * bn[0] + P[c * 3 + 1] * bn[1] + P[c * 3 + 2] * bn[2];
             memcpy(&mesh->gloss.xyz[w * 3], pose + mesh->gloss.at[w] * 3, 12);
-            ink[i] = gold[mesh->gloss.of[w]];
         }
-        gloss_corners(&g, many, &mesh->gloss.xyz[from * 3], n, &mesh->gloss.at[from], lit, &mesh->gloss.k[from], much, m->nbones > 128 ? ink : NULL, &mesh->gloss.uv[from * 2], &mesh->gloss.col[from]);
+        gloss_corners(&g, many, &mesh->gloss.xyz[from * 3], n, &mesh->gloss.at[from], lit, &mesh->gloss.k[from], much, &mesh->gloss.ink[from * 4], &mesh->gloss.uv[from * 2], &mesh->gloss.col[from]);
     }
     const int plain = mesh->gloss.nt - mesh->gloss.chrome;
     Tex * bare = mesh->gloss.chrome ? gloss_hall(true) : NULL;

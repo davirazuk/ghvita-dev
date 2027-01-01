@@ -88,6 +88,8 @@ typedef struct {
                                 // and leather, without which they read as flat paint ("edited in")
     uint32_t tint;
     float rim[3], rim_k;        // the backlight's colour and how strong
+    float lamp[2][3], across[3];    // and each side's own, for the edges there and what mirrors: the lamps behind them at the crowd's left and at its right, and the way from the first to the
+                                    // second as the camera sees it (all 0: none, the one colour all round)
     float zap[3], zapc[3];      // a flash close by them, lightning: where it comes from as the camera sees it, and its colour times how strong it is (0: none)
     bool far;                   // small on the screen: the far body will do
     float mouth;                // the mouth this open, 0..1 (the singer singing)
@@ -110,6 +112,8 @@ typedef struct {
     float stroke;               // where the pick is in its stroke: -1 above the strings .. 1 under them
     float swing;                // and how far that is from their middle (metres): a chord's strummed from the elbow, a note's picked
     float lift;                 // and how far off the strings the hand is: 0 at them, 1 going back over them for the next
+    float ring;                 // the strings just struck, still ringing (0..1), and the frets it was for (bits 0-4): which strings those are
+    uint8_t ring_frets;
     Band3DStrum strum;          // a moment's strum arm, driven by the chart (w 0: the moment's own)
     Band3DStick stick[2];       // the drummer's: his left, his right
     float sticks;               // how much of his arms is those (0: the pose's own)

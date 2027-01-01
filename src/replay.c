@@ -502,6 +502,11 @@ const RFrame * replay_next(double t)
     return &play.f[play.at++];
 }
 
+bool replay_out(double t)
+{
+    return play.on && play.at >= play.info.frames && play.info.frames > 0 && play.f[play.info.frames - 1].t < t;
+}
+
 void replay_rewind(void)
 {
     play.at = 0;

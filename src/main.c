@@ -8102,6 +8102,7 @@ static void select_screen(void)
 
 // --------------------------------------------------------------------------------------------- the song and pause
 
+static bool window_ask;
 static void results_screen(void);
 static void tour_played(void);
 static void tour_next(void);
@@ -8128,7 +8129,7 @@ static void end_replay(void)
         Result r = game_result();
         const ReplayInfo * in = replay_info();
         if (in)
-            plat_log("replay: ended at %d (the run made %d)", r.score, in->score);
+            plat_log("replay: ended at %d (the run made %d), %d of its %d misses inside Guitar Hero 3's window and outside its own", r.score, in->score, r.just_out, r.misses);
     }
     game_stop();
     replay_unload();
@@ -8606,6 +8607,11 @@ static void finish_song(int how)
         sound_play(res.snd[SND_APPLAUSE], cfg.crowd_vol * 0.08f, false);
         sound_play(res.snd[result.stars >= 6 ? SND_STAR_GOLD : SND_STAR], 0.7f, false);
     }
+    if (getenv("GHV_ASKWINDOW"))
+        result.just_out = atoi(getenv("GHV_ASKWINDOW"));        // tests: as if so many had been
+    window_ask = (counts || getenv("GHV_ASKWINDOW")) && !mp_round && !faceoff && !result_duo && !result.versus && !result.battle && result.places_n < 2 && !game_arcade() && !tour_on && !rogue_back &&
+                 (cfg.hit_window == 1 || cfg.hit_window == 3 || cfg.hit_window == 5) && cfg.window_kept != cfg.hit_window && result.just_out >= 12 && result.just_out * 25 >= result.notes_total;
+    plat_log("window: %d, %d of the notes missed were inside Guitar Hero 3's%s", cfg.hit_window, result.just_out, window_ask ? ": asked" : "");
     go(S_RESULTS);
 }
 
@@ -9405,9 +9411,45 @@ static void results_upright(const Song * s, float below)
     gfx_2d();
 }
 
+// Asked once, over the results: a timing window smaller than Guitar Hero 3's own (Strict, Pro, GH3 Precision) has just cost them notes that one would have counted. Theirs is kept if they say so, and
+// nothing's said about it again
+static bool window_ask;
+
+static void window_question(void)
+{
+    char d[160];
+    dim_all(RGBA(0, 0, 0, 170));
+    gfx_rect(100, 150, 760, 214, RGBA(9, 11, 20, 250));
+    if (ui_new()) {
+        sheet_k = 1;
+        stm_sheet(100, 150, 760, 214, 0);
+    } else
+        panel(100, 150, 760, 214);
+    font_draw_fit(TITLE_FONT, "SO CLOSE", SCREEN_W / 2, 166, 40, 724, RGBA(255, 210, 90, 255), ALIGN_CENTER);
+    snprintf(d, sizeof(d), "%d of the notes you missed were the right frets, just outside your timing window.", result.just_out);
+    font_draw_fit(res.ui, d, SCREEN_W / 2, 228, 24, 724, WHITE, ALIGN_CENTER);
+    font_draw_fit(res.ui, "It's set smaller than Guitar Hero 3's own, which would have counted them.", SCREEN_W / 2, 260, 24, 724, WHITE, ALIGN_CENTER);
+    font_draw_fit(res.ui, "Play with Guitar Hero 3's from now on?", SCREEN_W / 2, 306, 26, 724, RGBA(255, 225, 150, 255), ALIGN_CENTER);
+}
+
 static void results_screen(void)
 {
     Song * s = songs_get(sel);
+    if (window_ask) {
+        if (now_s - screen_t > 0.8 && (pressed & BTN_CROSS)) {
+            cfg.hit_window = 4;
+            config_save();
+            ui_sound(SND_UI_SELECT);
+            say("Timing window: Guitar Hero 3");
+            window_ask = false;
+        } else if (now_s - screen_t > 0.8 && (pressed & BTN_CIRCLE)) {
+            cfg.window_kept = cfg.hit_window;
+            config_save();
+            ui_sound(SND_UI_BACK);
+            window_ask = false;
+        }
+        pressed = 0;
+    }
     if ((pressed & (BTN_CROSS | BTN_CIRCLE)) && (faceoff == 1 || faceoff == 3)) {
         // a face-off's turn is over: on to the hand-over, or the verdict
         ui_sound(SND_UI_SELECT);
@@ -9726,7 +9768,12 @@ static void results_screen(void)
         help[nh++] = "btn_start", help[nh++] = "Replay";
     if (hist_n >= (hist_has_this ? 2 : 1))
         help[nh++] = "btn_r", help[nh++] = results_history ? "This play" : "History";
-    help_bar(help, nh);
+    if (window_ask) {
+        window_question();
+        static const char * const q[] = {"btn_cross", "Use Guitar Hero 3's", "btn_circle", "Keep mine"};
+        help_bar(q, 4);
+    } else
+        help_bar(help, nh);
     gfx_end();
 }
 

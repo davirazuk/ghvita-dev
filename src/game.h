@@ -46,6 +46,7 @@ typedef struct {
         int part, diff, pct, streak;
         int lanes;                  // (Arcade: 4 or 5; 0 not)
     } places[4];
+    int just_out;                   // of the notes missed, those whose own fret came within Guitar Hero 3's window and outside this (smaller) one
 } Result;
 
 // the ways of playing with others, online and on one device

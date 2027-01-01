@@ -56,6 +56,7 @@ const ReplayInfo * replay_info(void);
 const Config * replay_config(void);
 // the next frame due by song time t (the frames in order, each once); NULL: none yet
 const RFrame * replay_next(double t);
+bool replay_out(double t);          // none of its frames is left, and the last one was before t
 void replay_rewind(void);
 // the singing, decoded: 16 kHz from t0, n frames of 1 or 2 channels (NULL: none)
 const int16_t * replay_voice(int * n, float * t0, int * channels);
