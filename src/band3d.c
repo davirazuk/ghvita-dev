@@ -106,6 +106,8 @@ typedef struct {
     int ngrp;
     uint8_t * pgrp;
     bool grp_tried;
+    uint8_t big[5];             // the largest of them (by how much of the body each is), for what's seen soft and small: band3d_mirror. 0xff: no more
+    bool big_ok;
 #ifdef GHV_CORE
     // the same groups up to gfx_many() at a time: which one each corner's of, their lists end to end, and the stretches of it to be drawn (0 what's solid, 1 what's cut out, 2 the soft edges)
     struct { unsigned vb_which, vb_idx; int n; struct { uint8_t pass, from, ntex; int at, n; } run[24]; } many;
@@ -1945,7 +1947,7 @@ static void free_groups(B3Mesh * mesh)
 #endif
     mesh->vb_all = 0, mesh->all = NULL, mesh->nall = 0;
     mesh->grp = NULL, mesh->pgrp = NULL, mesh->uv_all = NULL;
-    mesh->ngrp = 0, mesh->vb_uv_all = 0;
+    mesh->ngrp = 0, mesh->vb_uv_all = 0, mesh->big_ok = false;
 }
 
 #ifdef GPU_SKIN
@@ -13391,6 +13393,67 @@ void band3d_shade(Band3D * m, const float at[3], float yaw, const ShadeBox * b)
     gfx_mesh_shape(mv, ramp, 0, 2.0f, vb ? m->st_xyz[m->st_at] : 0, m->pose[m->front], 0, mesh->vb_all, mesh->all, mesh->nall);
 }
 
+// Somebody seen in the floor. Under it there's another of them, upside down, and the lens sees that one through the boards: each of its corners goes to where the line from the lens to it comes through
+// them, so the picture's one of the floor (the shadows' own, and laid as that is), and no corner of the floor has to be told where on the screen it is
+void band3d_mirror(Band3D * m, const float at[3], float yaw, const ShadeBox * b, const float eye[3])
+{
+    if (!m || !m->posed)
+        return;
+    B3Mesh * mesh = &m->lod[m->posed_lod[m->front]];
+    const float up = eye[1] - b->y;
+    if (!mesh->ngrp || up < 0.05f)
+        return;                         // (not drawn yet; or seen from under the floor)
+    pose_stream(m, mesh->total_v);
+    float cy, sy;
+    turn_sc(yaw, &sy, &cy);
+    const float fx = band_flip() ? -1 : 1;
+    const float W[3][3] = {{cy * fx, 0, sy}, {0, 1, 0}, {sy * fx, 0, -cy}};     // (camera()'s own)
+    const float sx = SCREEN_W / b->w, sz = SCREEN_H / b->d;
+    float mv[16];
+    for (int c = 0; c < 4; c++) {
+        // (w: how far under the lens the other one's corner is; the nearer of two on one line is the one nearer the boards)
+        const float w = c < 3 ? W[1][c] : up + at[1] - b->y, x = c < 3 ? W[0][c] : at[0] - eye[0], z = c < 3 ? W[2][c] : at[2] - eye[2];
+        mv[c * 4] = ((eye[0] - b->x0) * w + up * x) * sx, mv[c * 4 + 1] = ((eye[2] - b->z0) * w + up * z) * sz;
+        mv[c * 4 + 2] = -0.05f * w - (c < 3 ? 0 : 0.45f * up), mv[c * 4 + 3] = w;
+    }
+    const unsigned vx = m->st_cap > 0 ? m->st_xyz[m->st_at] : 0, vc = m->st_cap > 0 ? m->st_col[m->st_at] : 0;
+    gfx_mesh_cull(0);
+    gfx_mesh_state(true, 0.45f);
+    if (!mesh->big_ok) {
+        // (a dozen pictures on a body, and every one's a draw: five of them are nine tenths of it, and in a lacquered floor nobody misses a buckle)
+        float area[256] = {0}, most = 0;
+        const float * P = m->pose[m->front];
+        for (int g = 0; g < mesh->ngrp && g < 256; g++) {
+            const B3Group * G = &mesh->grp[g];
+            for (int pass = 0; pass < 2; pass++)
+                for (int t = 0; t + 2 < (pass ? G->nc : G->n); t += 3) {
+                    const uint16_t * q = (pass ? G->cut : G->idx) + t;
+                    const float * a = P + q[0] * 3, * b_ = P + q[1] * 3, * c_ = P + q[2] * 3, e[3] = {b_[0] - a[0], b_[1] - a[1], b_[2] - a[2]}, f[3] = {c_[0] - a[0], c_[1] - a[1], c_[2] - a[2]};
+                    const float n[3] = {e[1] * f[2] - e[2] * f[1], e[2] * f[0] - e[0] * f[2], e[0] * f[1] - e[1] * f[0]};
+                    area[g] += sqrtf(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
+                }
+        }
+        for (int k = 0; k < 5; k++) {
+            int best = -1;
+            for (int g = 0; g < mesh->ngrp && g < 256; g++)
+                if (area[g] > 0 && (best < 0 || area[g] > area[best]))
+                    best = g;
+            most = k ? most : best >= 0 ? area[best] : 0;
+            mesh->big[k] = best >= 0 && area[best] > 0.06f * most ? (uint8_t)best : 0xff;
+            if (best >= 0)
+                area[best] = 0;
+        }
+        mesh->big_ok = true;
+    }
+    for (int k = 0; k < 5 && mesh->big[k] != 0xff; k++) {
+        const B3Group * G = &mesh->grp[mesh->big[k]];
+        if (G->n)
+            gfx_mesh_vbo_at(mv, G->tex, vx, m->pose[m->front], mesh->vb_uv_all, mesh->uv_all, 0, 8, vc, m->col[m->front], 0, G->vb_idx, G->idx, G->n);
+        if (G->nc)
+            gfx_mesh_vbo_at(mv, G->tex, vx, m->pose[m->front], mesh->vb_uv_all, mesh->uv_all, 0, 8, vc, m->col[m->front], 0, G->vb_cut, G->cut, G->nc);
+    }
+}
+
 // one limb of it: n joints (already on the floor: x, z, and how high they were), soft along both sides and at its ends
 static void shade_strip(const float (*p)[3], const float * r, int n, float y, float deep, const float dir[2], const float from[2], float edge, float ** xyz, uint32_t ** col,
                         int * nv, uint16_t ** idx, int * ni)
@@ -13694,6 +13757,11 @@ typedef struct {
     unsigned vb_xyz, vb_uv, vb_idx;
     Tex * tex;
     float k[3];
+    Tex * mir;                  // and what they mirror (venue3d_mirror): the flat ones at the band's own height, in a list of their own
+    float mk[3];
+    uint16_t * mir_idx;
+    int nm;
+    unsigned vb_mir;
 } ShadeSet;
 
 enum { NEAR_N = 96 };
@@ -13753,6 +13821,8 @@ void venue3d_free(Venue3D * v)
         gfx_vbo_free(v->shade->vb_xyz);
         gfx_vbo_free(v->shade->vb_uv);
         gfx_vbo_free(v->shade->vb_idx);
+        gfx_vbo_free(v->shade->vb_mir);
+        free(v->shade->mir_idx);
         free(v->shade->xyz);
         free(v->shade->uv);
         free(v->shade->idx);
@@ -16011,8 +16081,51 @@ bool venue3d_shade_make(Venue3D * v, const ShadeBox * b)
         }
     }
     s->vb_xyz = gfx_vbo(s->xyz, (size_t)s->n * 12, false), s->vb_uv = gfx_vbo(s->uv, (size_t)s->n * 8, false), s->vb_idx = gfx_vbo(s->idx, (size_t)s->n * 2, true);
-    plat_log("venue3d: the band's shadows fall on %d of its triangles", s->n / 3);
+    // the boards they stand on, flat and at their height: those mirror (not a step, nor what's down in front of the stage)
+    if ((s->mir_idx = malloc((size_t)s->n * 2)) != NULL) {
+        for (int t = 0; t < s->n; t += 3) {
+            const float * q = s->xyz + t * 3;
+            if (fabsf(q[1] - b->y) < 0.06f && fabsf(q[4] - b->y) < 0.06f && fabsf(q[7] - b->y) < 0.06f)
+                for (int k = 0; k < 3; k++)
+                    s->mir_idx[s->nm++] = (uint16_t)(t + k);
+        }
+        s->vb_mir = s->nm ? gfx_vbo(s->mir_idx, (size_t)s->nm * 2, true) : 0;
+    }
+    plat_log("venue3d: the band's shadows fall on %d of its triangles, and %d mirror them", s->n / 3, s->nm / 3);
     return true;
+}
+
+bool venue3d_eye(const Band3DDraw * cam, float eye[3])
+{
+#ifndef __vita__
+    float mv[16], CW[3][3];
+    GlossCam g;
+    camera(cam, false, mv, CW);
+    if (!gloss_cam(mv, &g))
+        return false;
+    memcpy(eye, g.eye, 12);
+    return true;
+#else
+    (void)cam, (void)eye;
+    return false;
+#endif
+}
+
+bool venue3d_seen(const Band3DDraw * cam, const float p[3], float by)
+{
+    float mv[16], CW[3][3];
+    camera(cam, false, mv, CW);
+    const float w = mv[3] * p[0] + mv[7] * p[1] + mv[11] * p[2] + mv[15], x = mv[0] * p[0] + mv[4] * p[1] + mv[8] * p[2] + mv[12], y = mv[1] * p[0] + mv[5] * p[1] + mv[9] * p[2] + mv[13];
+    return w > 0.02f && x > -by * w && x < (SCREEN_W + by) * w && y > -by * w && y < (SCREEN_H + by) * w;
+}
+
+void venue3d_mirror(Venue3D * v, Tex * t, const float k[3])
+{
+    if (!v || !v->shade)
+        return;
+    v->shade->mir = v->shade->nm ? t : NULL;
+    for (int c = 0; c < 3 && t; c++)
+        v->shade->mk[c] = fminf(1, k[c]);
 }
 
 void venue3d_shade(Venue3D * v, Tex * t, const float k[3])
@@ -16277,6 +16390,21 @@ void venue3d_draw(Venue3D * v, const Band3DDraw * cam, const float tint[3])
         gfx_mesh_state(false, 0);
         gfx_mesh_bias(true);
         gfx_mesh_flat(mv, s->tex, RGBA((int)(s->k[0] * 255), (int)(s->k[1] * 255), (int)(s->k[2] * 255), 255), s->vb_xyz, s->xyz, s->vb_uv, s->uv, s->vb_idx, s->idx, s->n);
+        gfx_mesh_bias(false);
+        gfx_blend(BLEND_ALPHA);
+        in_pass = -1;
+    }
+    if (pass == P_SEEN && v->shade && v->shade->mir && !venue_bloom) {
+        // and the band and the lamps in the boards' lacquer
+        const ShadeSet * s = v->shade;
+        if (opaque)
+            gfx_mesh_opaque((opaque = false));
+        if (culling)
+            gfx_mesh_cull((culling = false));
+        gfx_blend(BLEND_ADD);
+        gfx_mesh_state(false, 0);
+        gfx_mesh_bias(true);
+        gfx_mesh_flat(mv, s->mir, RGBA((int)(s->mk[0] * 255), (int)(s->mk[1] * 255), (int)(s->mk[2] * 255), 255), s->vb_xyz, s->xyz, s->vb_uv, s->uv, s->vb_mir, s->mir_idx, s->nm);
         gfx_mesh_bias(false);
         gfx_blend(BLEND_ALPHA);
         in_pass = -1;

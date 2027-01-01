@@ -7123,6 +7123,117 @@ static void shade_picture(void)
 #endif
 }
 
+// What the boards mirror: whoever stands on them, and the lamps, each a streak of its colour drawn out toward the lens. World Tour's floors are all as matt as chalk, and a stage is lacquered, wet or steel.
+// How much is the place's: none of a carpet
+static float floor_shine(void)
+{
+    static const struct { const char * zone; float k; } how[] = {{"hob", 0.42f}, {"goth", 0.40f}, {"scifi", 0.44f}, {"metalfest", 0.36f}, {"newyork", 0.44f}, {"military", 0.40f}, {"tool", 0.46f}, {"harbor", 0.34f},
+        {"ballpark", 0.40f}, {"fairgrounds", 0.20f}, {"frathouse", 0.16f}, {"recordstore", 0.34f}, {"castle", 0.24f}, {"cathedral", 0.22f}, {"bayou", 0.24f}, {"hotel", 0.10f}};
+#ifndef __vita__
+    static float all = -1;
+    if (all < 0)
+        all = getenv("GHV_MIRROR") ? (float)atof(getenv("GHV_MIRROR")) : 1;         // tests: this much of it (0: as before)
+#else
+    const float all = 0;
+#endif
+    for (size_t i = 0; i < sizeof(how) / sizeof(how[0]); i++)
+        if (!strcmp(G.venue_zone, how[i].zone))
+            return 1.7f * how[i].k * all;
+    return 0;
+}
+
+static void mirror_picture(const Band3DDraw * cam)
+{
+    venue3d_mirror(G.venue3d, NULL, NULL);
+#if !defined(__vita__) && !defined(GHV_ES) && !defined(__EMSCRIPTEN__)
+    static Tex * raw, * soft;
+    static bool failed;
+    const float shine = floor_shine();
+    const ShadeBox * b = &shade.box;
+    float eye[3];
+    if (failed || shine <= 0 || cfg.light_fx || !shade.made || shade.failed || !shade.on || vita_lite > 0 || !venue3d_eye(cam, eye) || eye[1] - b->y < 0.2f)
+        return;
+    // whose patch of the floor is in the picture: from their feet toward the lens, as far as their head's is. None, as in most close shots, and there's nothing to draw
+    const float up = eye[1] - b->y, sx = SCREEN_W / b->w, sz = SCREEN_H / b->d;
+    bool in[4] = {false, false, false, false}, any = false;
+    for (int r = 0; r < 4; r++) {
+        const float * at = shade.who[r].at;
+        if (!shade.who[r].m || shade.who[r].m != G.band3d[r] || fabs(G.t - shade.who[r].t) > 0.5 || fabsf(at[1] - b->y) > 0.10f)
+            continue;
+        for (int i = 0; i < 4 && !in[r]; i++) {
+            const float t = up / (up + 0.6f * i), p[3] = {eye[0] + (at[0] - eye[0]) * t, b->y, eye[2] + (at[2] - eye[2]) * t};
+            in[r] = venue3d_seen(cam, p, 60);
+        }
+        any |= in[r];
+    }
+    if (!any)
+        return;
+    if (!raw) {
+        raw = gfx_target_new(shade.shape->w, shade.shape->h), soft = raw ? gfx_target_new(shade.shape->w, shade.shape->h) : NULL;
+        if (!soft) {
+            tex_free(raw);
+            raw = NULL, failed = true;
+            return;
+        }
+    }
+    if (!gfx_target_begin(raw))
+        return;                 // (the big screen's own picture's being made, by a lens of its own: that one goes without)
+    {
+        gfx_2d();
+        // the lamps, where the line from the lens to each one under the floor comes through it. Boards aren't glass: a point of light's a long streak on them, and the lower it's looked at the longer
+        const Sprite * pool = atlas_get(res.fx, "pool");
+        if (pool->tex) {
+            const LsBeam * bm;
+            const int nb = ls_ready() ? ls_beams(&bm) : 0;
+            gfx_blend(BLEND_ADD);
+            gfx_tex(pool->tex);
+            for (int i = 0; i < nb; i++) {
+                const float * l = bm[i].pos, mx = fmaxf(bm[i].col[0], fmaxf(bm[i].col[1], bm[i].col[2]));
+                if (mx < 0.03f || l[1] < b->y + 0.5f)
+                    continue;
+                const float t = up / (up + l[1] - b->y), px = eye[0] + (l[0] - eye[0]) * t, pz = eye[2] + (l[2] - eye[2]) * t;
+                float ax = px - eye[0], az = pz - eye[2];
+                const float al = sqrtf(ax * ax + az * az) + 1e-4f, low = al / sqrtf(al * al + up * up), lg = 0.22f + 0.95f * low * low * low, wd = 0.13f;
+                ax /= al, az /= al;
+                const float q[4][3] = {{(px - ax * lg - az * wd - b->x0) * sx, (pz - az * lg + ax * wd - b->z0) * sz, 0}, {(px - ax * lg + az * wd - b->x0) * sx, (pz - az * lg - ax * wd - b->z0) * sz, 0},
+                                       {(px + ax * lg + az * wd - b->x0) * sx, (pz + az * lg - ax * wd - b->z0) * sz, 0}, {(px + ax * lg - az * wd - b->x0) * sx, (pz + az * lg + ax * wd - b->z0) * sz, 0}},
+                            uv[4][2] = {{pool->u0, pool->v0}, {pool->u1, pool->v0}, {pool->u1, pool->v1}, {pool->u0, pool->v1}};
+                const float k = 0.95f * fminf(1, 2.2f * mx) / mx;
+                const uint32_t c = RGBA((int)(255 * fminf(1, bm[i].col[0] * k)), (int)(255 * fminf(1, bm[i].col[1] * k)), (int)(255 * fminf(1, bm[i].col[2] * k)), 255), cc[4] = {c, c, c, c};
+                gfx_quad(q, uv, cc);
+            }
+            gfx_blend(BLEND_ALPHA);
+        }
+        band3d_begin(true);
+        for (int r = 0; r < 4; r++)
+            if (in[r])
+                band3d_mirror(shade.who[r].m, shade.who[r].at, shade.who[r].yaw, b, eye);
+        band3d_end();
+        gfx_target_end(raw);
+        if (gfx_target_begin(soft)) {
+            // (a lacquer's, not a mirror's: soft, three times across and as many along, a hand's width in all)
+            static const float off[6][2] = {{0, 0}, {-1, 0.2f}, {1, -0.2f}, {0.2f, 1}, {-0.2f, -1}, {0.7f, 0.7f}};
+            const Sprite s = {raw, 0, 1, 1, 0, raw->w, raw->h};        // (a target's first row is its bottom)
+            gfx_2d();
+            gfx_blend(BLEND_ADD);
+            for (int i = 0; i < 6; i++)
+                gfx_sprite(&s, off[i][0] * 0.018f * sx, off[i][1] * 0.018f * sz, SCREEN_W, SCREEN_H, RGBA(43, 43, 43, 255));
+            gfx_blend(BLEND_ALPHA);
+            const uint32_t k = RGBA(0, 0, 0, 255);
+            gfx_rect(0, 0, SCREEN_W, 6, k), gfx_rect(0, SCREEN_H - 6, SCREEN_W, 6, k), gfx_rect(0, 0, 6, SCREEN_H, k), gfx_rect(SCREEN_W - 6, 0, 6, SCREEN_H, k);
+            gfx_target_end(soft);
+        }
+        gfx_2d();
+    }
+    // (more of it the lower it's looked along: from up in the truss there's next to none)
+    const float mid[2] = {b->x0 + b->w / 2 - eye[0], b->z0 + b->d / 2 - eye[2]}, far_ = fmaxf(0.5f, sqrtf(mid[0] * mid[0] + mid[1] * mid[1])), down = up / sqrtf(far_ * far_ + up * up);
+    const float k = shine * (0.35f + 0.65f * (1 - down) * (1 - down)), kk[3] = {k, k, k};
+    venue3d_mirror(G.venue3d, soft, kk);
+#else
+    (void)cam, (void)floor_shine;
+#endif
+}
+
 // A wide shot: the light's on the stage. The room goes down the further it is from the band on the screen, so they're where
 // the eye goes (everything was lit alike, and four small figures were lost in it); the crowd and the band are drawn after
 static void stage_focus(const Band3DDraw * cam)
@@ -7854,6 +7965,7 @@ static void draw_cine_back(double beat, float pulse)
             venue3d_ambient(none);
         }
         shade_picture();
+        mirror_picture(&cam);
         // a close shot: the room behind them out of focus and its lights glowing, as World Tour's lens has it. The
         // venue is drawn at half the screen's size into a picture (fewer pixels than drawing it sharp: cheaper, the
         // Vita too), laid over the screen softened, its bright parts spread a little further

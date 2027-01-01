@@ -2,6 +2,11 @@
 
 Every change to the standalone game and to the port workspace is listed here, newest first.
 
+## 2027-01-01 (10) — Floors that mirror
+- **The stage's floor mirrors the band and the lamps** (`mirror_picture`, `band3d_mirror`): World Tour's floors are as matt as chalk, and a stage is lacquered, wet or steel. Each of them's drawn a second time, soft, as the lens sees them under the boards, into a picture of the
+  floor like the shadows'; the lamps are streaks of their colour drawn out toward the lens. How much of it is the place's own (`floor_shine`: most in New York and for Tool, next to none on the hotel's carpet, none in the studios), and more the lower it's looked along.
+  Only the largest pieces of a body, and only whoever's patch of floor is in the picture: 6 draws a frame more on average (48 as first made). First to go when frames run long. Not on the Vita, a phone or the web. `GHV_MIRROR=0`: as before.
+
 ## 2027-01-01 (9) — Instruments: straps, real metal, strings that ring
 - **Every guitar and bass has a strap** (`strap.inc`). The games never gave them one. It's fitted to whoever wears it as they load: their body's cut along the line from the shoulder to where the strap's buttoned on, and the tightest way round that cut is where it lies (`strap_make`);
   from then on it's bound to the cloth under it, and its ends go to the guitar and sag as that's drawn in (`strap_hang`). Ten designs, by who it is. All 51 guitarists and bassists looked at, front and back. `GHV_NOSTRAP=1`: none.

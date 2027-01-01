@@ -201,6 +201,12 @@ void venue3d_draw(Venue3D * v, const Band3DDraw * cam, const float tint[3]);    
 bool venue3d_disc(const Venue3D * v);           // from the player's own World Tour disc (graded as World Tour's night)
 bool venue3d_shade_make(Venue3D * v, const ShadeBox * b);        // its floors and steps there, to lay that picture on (once a venue; false: none)
 void venue3d_shade(Venue3D * v, Tex * t, const float k[3]);      // the next venue3d_draw lays t on them, taking this much of the light (NULL: nothing laid)
+// What the stage's floor mirrors. Where the lens is over this venue (false: nowhere); one of the band seen in a floor at b's height from there, drawn into that same picture of it; and the picture added to
+// the floors that are at that height, this much of it, by the next venue3d_draw (NULL: nothing)
+bool venue3d_eye(const Band3DDraw * cam, float eye[3]);
+void band3d_mirror(Band3D * m, const float at[3], float yaw, const ShadeBox * b, const float eye[3]);
+void venue3d_mirror(Venue3D * v, Tex * t, const float k[3]);
+bool venue3d_seen(const Band3DDraw * cam, const float p[3], float by);          // whether a place in the venue's in the picture, or no more than this far outside it
 bool venue3d_around(const Venue3D * v, int role, float light[3], float back[3]);     // the light on what's round a member's mark, and off it
 bool venue3d_blocked(const Venue3D * v, const float from[3], const float to[3]);   // the venue's in the way between two places
 // the show's lamps on the venue's own walls and floor: where they hang, once it's loaded (n 0: none, its own light as it is); then each frame their
