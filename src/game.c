@@ -38,7 +38,7 @@
 // the Tour's pedals and bosses, on the song being played (game_set_mods): neutral everywhere else
 GameMods gmods = {1, 1, 1, 1, 1, 0, false, 0, 1, 1, 1};
 #define WINDOW_K (gmods.window_k * (game_touch_pads ? 1.35 : 1.0))
-#define WINDOW (WINDOW_K * (cfg.hit_window == 1 ? 0.070 : cfg.hit_window == 2 ? 0.110 : cfg.hit_window == 3 ? 0.055 : cfg.hit_window == 4 ? 0.100 : 0.085))
+#define WINDOW (WINDOW_K * (cfg.hit_window == 1 ? 0.070 : cfg.hit_window == 2 ? 0.110 : cfg.hit_window == 3 ? 0.055 : cfg.hit_window == 4 ? 0.100 : cfg.hit_window == 5 ? 0.050 : 0.085))
 extern bool game_touch_pads;
 // strummed this frame: the Strum option, or a guitar controller in the player's hands (its frets want the strum)
 static bool strum_now;
@@ -90,8 +90,9 @@ static struct {
 // Guitar Hero 3's own (read from GH3.exe): 116 ms early, 100 late, hammer-ons and pull-offs 83 either way. Every window
 // ends late at half the way to the next note, as in GH: a late press on a fast run is that run's next note, not this one
 // (a pedal's or a finger's share on all three: the early side and the hammer-ons were left as they are, whatever the pedal said)
-#define WIN_EARLY (cfg.hit_window == 4 ? 0.116 * WINDOW_K : WINDOW)
-#define HOPO_WIN (cfg.hit_window == 4 ? 0.083 * WINDOW_K : WINDOW)
+// (5 is its Precision Mode cheat: all three halved)
+#define WIN_EARLY (cfg.hit_window == 4 ? 0.116 * WINDOW_K : cfg.hit_window == 5 ? 0.058 * WINDOW_K : WINDOW)
+#define HOPO_WIN (cfg.hit_window == 4 ? 0.083 * WINDOW_K : cfg.hit_window == 5 ? 0.0415 * WINDOW_K : WINDOW)
 #define CHORD_SPREAD 0.08               // a chord's keys pressed this close together count as one hit
 #define RATE_PERFECT 0.025              // a hit this close to its note is Perfect, then Great, then Good
 #define RATE_GREAT 0.050
@@ -438,6 +439,12 @@ static struct {
     double last_hit_t;                   // the last note hit, any way (a strum waiting then isn't a stray one)
     int strum_pend_note;                 // the note that strum was for (the first in the window then): only it
     double strum_pend_t;                 // a strum that played nothing yet, waiting for its frets (Clone Hero's leniency)
+    double ham_until;                   // Guitar Hero 3's: strumming a hammer-on's own fret is let off till then
+    uint8_t ham_shape;                  // (that hammer-on's frets)
+    bool spam_on;                       // Guitar Hero 3's tremolos: no lanes that play along, every note its own stroke (spam_at)
+    bool strayed;                       // an overstrum this frame (its replay and the other device are told)
+    uint8_t shape_was, shape_old;       // the frets last frame, and the shape held before those
+    double shape_t;                     // when that one ended
     // co-op: out of the song (their meter emptied), their highway dark and nothing they play counting, till another
     // player's Star Power brings them back (coop_save)
     bool out;
@@ -11881,9 +11888,19 @@ static void split_drums(void)
 // What no thumb can play: the same frets over and over, faster than a button goes. As Rock Band's tremolo lanes, the first
 // gem is played and the rest pass while the frets keep being hit at a pace a thumb can keep. It goes by what the chart
 // asks of the fingers, so nothing else in a song changes, and every gem here can still be played one by one
+static bool gh3_rules(void);
+
 static void find_tremolos(void)
 {
     const Part * p = G.part;
+    // Guitar Hero 3 has none of this: every note of a tremolo is struck, and costs what any note does (lift_stroke has the
+    // other half of a thumb's stroke). A finger on glass keeps the help, whatever the window,
+    // and so does whoever wants it (Options > Fast repeated notes)
+    G.spam_on = gh3_rules() && !game_touch_pads && !cfg.spam_help;
+    if (G.spam_on) {
+        plat_log("tremolos: every note its own stroke");
+        return;
+    }
     G.roll = calloc(p->note_count + 1, 1);
     for (int i = 0, last; G.roll && i < p->note_count; i = last + 1) {
         const Note * n = p->notes;
@@ -11906,6 +11923,7 @@ static void battle_undouble(void);
 static void free_song(void)
 {
     battle_undouble();          // the doubled notes back as charted, while the chart they're in is still there
+    G.spam_on = false;
     free(G.roll);
     G.roll = NULL;
     free(G.roll_mate);
@@ -12011,7 +12029,8 @@ static void reset_judging(void)
     G.solo_index = -1;
     G.section = -1;
     G.fret_play_t = -100;
-    G.strum_pend_t = -100;
+    G.strum_pend_t = G.ham_until = G.shape_t = -100;
+    G.ham_shape = G.shape_was = G.shape_old = 0;
 }
 
 static double sync_zero;                // song time 0 on this device's clock (0: not playing to a schedule)
@@ -13442,6 +13461,7 @@ static bool duo_add_player(int who, int part, int diff)
     G.drum_notes = NULL;
     G.roll = NULL;
     G.roll_mate = NULL;
+    G.spam_on = false;
     G.roll_count = G.gap_count = 0;
     G.arcade = G.arc_solo = false;
     G.arc_notes = NULL;
@@ -14069,6 +14089,16 @@ static bool press_engine(void)
     return G.arcade || (cfg.engine == 1 && !G.drums && !G.vocal && !cfg.strum);
 }
 
+// Guitar Hero 3's own rules, with its timing window (the default): how a strum is judged and what the meter's worth, both
+// read from the game (GH3.exe's note checks and its scripts' numbers). A guitar's or a bass's only: the kit, the mic, Arcade
+// and the Press engine keep theirs, and a replay from before this keeps the meter it was played on
+static bool gh3_rules(void)
+{
+    if (cfg.hit_window < 4 || G.drums || G.vocal || GF.on || press_engine())
+        return false;
+    return !G.replaying || !replay_info() || replay_info()->build > 1317;
+}
+
 static void gf_flags(void)
 {
     bool frets = !G.drums && !G.vocal;
@@ -14291,6 +14321,11 @@ static void mark_judged(uint8_t frets)
             G.judged_t[l] = G.t;
 }
 
+// Guitar Hero 3's meter, a note hit and a note missed on each difficulty (its health goes 0 to 2, ours 0 to 1). Star Power
+// pays five notes' worth on Expert, and costs the same on a miss; turning it on lifts nothing by itself
+static const float gh3_gain[4] = {0.0145f, 0.00725f, 0.00675f, 0.006f}, gh3_loss[4] = {0.0265f, 0.01335f, 0.0187f, 0.024f};
+#define GH3_GAIN_SP 0.029f
+
 static void miss_note(int i)
 {
     arcade_stem(i);
@@ -14329,7 +14364,7 @@ static void miss_note(int i)
         rock_change(-2 / 60.0f);
     else
         // in Star Power the crowd's with you: a miss costs half, as in GH
-        rock_change(-loss[G.diff] * (G.roll && G.roll[i] ? 0.25f : G.drums ? 0.5f : 1) * (G.sp_active ? 0.5f : 1));
+        rock_change(-(gh3_rules() ? gh3_loss[G.diff] : loss[G.diff] * (G.sp_active ? 0.5f : 1)) * (G.roll && G.roll[i] ? 0.25f : G.drums ? 0.5f : 1));
     if (G.phrase[i] >= 0 && G.phrase_ok[G.phrase[i]]) {
         if (gmods.phrase_pay > 0 && G.phrase_ok[G.phrase[i]])
             rock_change(-0.05f);        // (the Talk Box's other side)
@@ -14436,11 +14471,15 @@ static void hit_note(int i)
         G.cheer = 1;
         sound_play(res.snd[SND_CHEER1 + rand() % 3], cfg.crowd_vol * 0.08f, false);
     }
-    rock_change(GF.on ? 1 / 60.0f : G.sp_active ? 0.036f : 0.018f);     // Star Power fills it twice as fast
+    if (gh3_rules())
+        rock_change(G.sp_active ? GH3_GAIN_SP : gh3_gain[G.diff]);
+    else
+        rock_change(GF.on ? 1 / 60.0f : G.sp_active ? 0.036f : 0.018f);     // Star Power fills it twice as fast
     for (int l = 0; l < 6 && struck; l++)
         if (n->frets & (1 << l))
             G.flame_t[l] = G.t;
-    if (G.streak > 0 && G.streak % 50 == 0) {
+    // (Guitar Hero 3 calls the first fifty, and then every hundred)
+    if (G.streak > 0 && G.streak % 50 == 0 && (!gh3_rules() || G.streak == 50 || G.streak % 100 == 0)) {
         char t[32];
         snprintf(t, sizeof(t), "%d NOTE STREAK!", G.streak);
         popup(t);
@@ -14473,7 +14512,10 @@ static void hit_note(int i)
         sound_play(res.snd[SND_SP_READY], 0.7f, false);
     } else if (ph >= 0 && (n->flags & NOTE_SP_END) && G.phrase_ok[ph]) {
         bool was_ready = G.sp >= 0.5f;
-        G.sp += 0.25f * gmods.sp_gain_k;
+        // (Guitar Hero 3: Star Power only fills while it isn't being spent)
+        const bool spending = gh3_rules() && G.sp_active;
+        if (!spending)
+            G.sp += 0.25f * gmods.sp_gain_k;
         if (G.sp > 1)
             G.sp = 1;
         if (gmods.sp_gain_k > 1.01f)
@@ -14825,6 +14867,18 @@ static void strum_hit(int i)
     G.off_n++;
 }
 
+// note i was played on its fret alone. Guitar Hero 3 lets a strum on that same shape off till the note's window closes or
+// the next note comes into reach
+static void fret_played(int i)
+{
+    const Part * p = G.part;
+    G.fret_play_t = G.t;
+    G.ham_shape = p->notes[i].frets & 0x1f;
+    G.ham_until = p->notes[i].time / 1e6 + win_late(i);
+    if (i + 1 < p->note_count)
+        G.ham_until = fmin(G.ham_until, p->notes[i + 1].time / 1e6 - WIN_EARLY);
+}
+
 // the frets that play a note, as Guitar Hero has it: all of its own held and none above its highest (a finger below
 // them may rest where it is, anchoring green under a red-yellow chord). The keyboard path's no-mashing rule, in one
 static bool frets_play(uint32_t frets, uint32_t nf)
@@ -14842,16 +14896,112 @@ static uint32_t play_buttons(int lane)
     return lane_buttons(G.arcade && G.lanes == 4 && lane < 4 ? arc4[lane] : lane);
 }
 
+// Guitar Hero 3's strum, as its note checks have it. A strum plays the first note in reach that the frets held fit, or the
+// shape held a moment before (25 ms); single notes go by the highest fret, chords by all of theirs and no other. One that
+// fits nothing waits 34 ms for the fingers and then lapses, free: only strumming again while it waits, or the note running
+// out on it, costs. With no note in reach it's an overstrum there and then
+#define GH3_STRUM_EARLY 0.034
+#define GH3_FORM_BEFORE 0.025
+#define GH3_LOOK (1 / 120.0)            // (the pad's read once a frame: half of a 60th)
+
+static bool gh3_fits(const Note * n, uint32_t frets)
+{
+    if (n->frets & FRET_OPEN)
+        return !(frets & 0x1f);
+    uint32_t nf = n->frets & 0x1f, ringing = 0;
+    for (int k = 0; k < MAX_SUS; k++)       // (a long note still ringing under this one is no finger on it)
+        if (G.sus[k].note >= 0)
+            ringing |= G.sus[k].frets & 0x1f;
+    frets &= ~(ringing & ~nf);
+    return frets_count(nf) > 1 ? frets == nf : frets_play(frets, nf);
+}
+
+static uint32_t gh3_strum(bool fresh, uint32_t frets, uint32_t * held)
+{
+    const Part * p = G.part;
+    bool moved = frets != G.shape_was;
+    if (moved) {
+        G.shape_old = G.shape_was;
+        G.shape_was = (uint8_t)frets;
+        G.shape_t = G.t;
+    }
+    bool waiting = G.strum_pend_t > -50;
+    if (waiting && G.state[G.strum_pend_note] == MISSED) {
+        G.strum_pend_t = -100, waiting = false;
+        if (!in_tremolo())
+            overstrum();
+    } else if (waiting && (G.state[G.strum_pend_note] == HIT || G.t - G.strum_pend_t > GH3_STRUM_EARLY + GH3_LOOK))
+        G.strum_pend_t = -100, waiting = false;
+    if (!fresh && !(waiting && moved))
+        return 0;
+    bool ham_open = G.t < G.ham_until, old = fresh && G.shape_t > -50 && G.t - G.shape_t <= GH3_FORM_BEFORE + GH3_LOOK;
+    int first = -1, hit = -1;
+    bool by_old = false;
+    for (int i = G.first; i < p->note_count && hit < 0; i++) {
+        double nt = p->notes[i].time / 1e6;
+        if (nt > G.t + WIN_EARLY)
+            break;
+        if (G.state[i] != PENDING || nt < G.t - win_late(i))
+            continue;
+        if (first < 0)
+            first = i;
+        if (gh3_fits(&p->notes[i], frets) && !(fresh && ham_open && frets == G.ham_shape))
+            hit = i;
+        else if (old && G.shape_old && gh3_fits(&p->notes[i], G.shape_old) && !(ham_open && G.shape_old == G.ham_shape))
+            hit = i, by_old = true;
+    }
+    if (fresh && waiting) {
+        G.strum_pend_t = -100;              // strummed again with the last one still waiting
+        if (!in_tremolo())
+            overstrum();
+    }
+    if (hit >= 0) {
+        // the ones it went past are missed
+        for (int k = G.first; k < hit; k++)
+            if (G.state[k] == PENDING && p->notes[k].time < p->notes[hit].time)
+                miss_note(k);
+        G.strum_pend_t = G.shape_t = -100;  // (and the shape that played it doesn't play the next from memory)
+        strum_hit(hit);
+        if (p->notes[hit].frets & FRET_OPEN) {
+            *held |= 1u << LANE_OPEN;
+            return 1u << LANE_OPEN;
+        }
+        if (by_old)
+            *held = p->notes[hit].frets & 0x1f;
+        return p->notes[hit].frets & 0x1f;
+    }
+    if (!fresh)
+        return 0;
+    if (first < 0) {
+        if (!in_tremolo() && !(ham_open && (frets & G.ham_shape)))
+            overstrum();
+    } else if (!ham_open) {
+        G.strum_pend_t = G.t;
+        G.strum_pend_note = first;
+    }
+    return 0;
+}
+
 static uint32_t strum_presses(const Pad * pad, uint32_t pressed, uint32_t lanes, uint32_t * held, bool tap)
 {
     bool fresh = (pad->key_strum & ~G.strum_was) != 0 || tap || (pressed & (BTN_DOWN | BTN_CROSS));
     G.strum_was = pad->key_strum;
+    const bool gh3 = gh3_rules();
+    if (gh3) {
+        uint32_t f = *held & 0x1f, open = *held & ~(1u << LANE_OPEN);
+        *held = open;                       // the open lane's buttons are the strum here
+        uint32_t played = gh3_strum(fresh, f, held);
+        if (played || fresh)
+            return played;
+    }
     // a strum ahead of its frets: it waits STRUM_EARLY for them before it counts as an overstrum (a hand strums a
     // hair before the fingers land; Clone Hero plays the note). A fresh strum settles the old one first
-    bool pending = G.t - G.strum_pend_t < STRUM_EARLY;
-    if (G.strum_pend_t > -50 && (fresh || !pending)) {
+    bool pending = !gh3 && G.t - G.strum_pend_t < STRUM_EARLY;
+    if (!gh3 && G.strum_pend_t > -50 && (fresh || !pending)) {
+        // (when it was strummed, kept before it's cleared: compared after, no overstrum ever counted)
+        const double at = G.strum_pend_t;
         G.strum_pend_t = -100;
-        if (G.t - G.fret_play_t >= STRUM_LENIENCY && !in_tremolo() && G.last_hit_t < G.strum_pend_t - STRUM_LENIENCY)
+        if (at - G.fret_play_t >= STRUM_LENIENCY && !in_tremolo() && G.last_hit_t < at - STRUM_LENIENCY)
             overstrum();
         pending = false;
     }
@@ -14906,8 +15056,9 @@ static uint32_t strum_presses(const Pad * pad, uint32_t pressed, uint32_t lanes,
             break;                  // the strum doesn't play the next note: a stray one (or ahead of its frets)
         }
         // a hammer-on or a tap: the note's frets held (lower ones may be), one of them just pressed
-        if (fret_only && !open && (lanes & 0x1f) && frets_play(frets, nf)) {
+        if (fret_only && !open && (lanes & 0x1f) && frets_play(frets, nf) && !(gh3 && nt > G.t + HOPO_WIN)) {
             strum_hit(i);
+            fret_played(i);
             want_pressed = nf;
         }
         break;
@@ -14928,15 +15079,26 @@ static uint32_t strum_presses(const Pad * pad, uint32_t pressed, uint32_t lanes,
 // note played on its fret (a hammer-on, a pull-off, a tap: the hand strums along anyway), which CH forgives too
 static void overstrum(void)
 {
+    G.strayed = true;
 #ifndef __vita__
     if (getenv("GHV_JUDGELOG"))
         plat_log("OVERSTRUM at %.3f (first %d at %.3f)", G.t, G.first, G.first < G.part->note_count ? G.part->notes[G.first].time / 1e6 : 0);
 #endif
-    if (!cfg.no_miss_sound)
+    if (!cfg.no_miss_sound && slot_mine())
         sound_play(res.snd[SND_OVERSTRUM1 + rand() % 4], 0.5f, false);
     G.overhits++;
     G.streak = 0;
-    rock_change(-0.02f);
+    if (gh3_rules()) {
+        // Guitar Hero 3: it costs what a miss does, a long note still ringing stops, and your part goes quiet till the next hit
+        rock_change(-gh3_loss[G.diff]);
+        for (int k = 0; k < MAX_SUS; k++)
+            if (G.sus[k].note >= 0) {
+                G.sus[k].note = -1;
+                G.sus_dropped++;
+            }
+        set_my_stem(0);
+    } else
+        rock_change(-0.02f);
     G.miss_flash = 0.7f;
     G.rate_kind = 3;                    // shown as a miss
     G.rate_t = G.t;
@@ -14972,8 +15134,8 @@ static void pull_off(void)
         uint32_t free = down & ~(ringing & ~(uint32_t)n->frets);
         if ((free & n->frets) != n->frets || __builtin_clz(free) != __builtin_clz((uint32_t)n->frets))
             return;
-        G.fret_play_t = G.t;
-    hit_note(i);
+        fret_played(i);
+        hit_note(i);
         double off = G.t - nt;
         G.hit_log[G.hit_log_n++ % HIT_LOG] = (float)off;
         G.off_sum += off;
@@ -14982,6 +15144,45 @@ static void pull_off(void)
         G.off_n++;
         return;
     }
+}
+
+// is note i inside a tremolo (the same frets again and again, closer than SPAM_GAP), past its first?
+static bool spam_at(int i)
+{
+    const Part * p = G.part;
+    #define AGAIN(K) ((K) > 0 && (K) < p->note_count && p->notes[K].frets == p->notes[(K) - 1].frets && (p->notes[K].time - p->notes[(K) - 1].time) / 1e6 <= SPAM_GAP)
+    if (!AGAIN(i))
+        return false;
+    int run = 2;
+    for (int k = i - 1; run < SPAM_RUN && AGAIN(k); k--)
+        run++;
+    for (int k = i + 1; run < SPAM_RUN && AGAIN(k); k++)
+        run++;
+    return run >= SPAM_RUN;
+    #undef AGAIN
+}
+
+// A tremolo on buttons, by Guitar Hero 3's rules: a strum goes down and comes up, a note each, and so does a thumb. Letting
+// go of the fret plays the next note of the run when it's due (a tap per note comes up well before it, and plays nothing)
+static void lift_stroke(uint32_t let_go)
+{
+    const Part * p = G.part;
+    int i = G.first;
+    while (i < p->note_count && G.state[i] != PENDING)
+        i++;
+    if (!G.spam_on || strum_now || i < 1 || i >= p->note_count || !(let_go & p->notes[i].frets) || G.state[i - 1] != HIT || !spam_at(i))
+        return;
+    const double nt = p->notes[i].time / 1e6, gap = nt - p->notes[i - 1].time / 1e6;
+    if (G.t < nt - 0.28 * gap || G.t > nt + win_late(i) || G.t - G.last_hit_t < 0.02)
+        return;                             // (0.02: a chord's fingers coming up one after the other are one stroke)
+    G.got[i] = p->notes[i].frets;
+    hit_note(i);
+    const double off = G.t - nt;
+    G.hit_log[G.hit_log_n++ % HIT_LOG] = (float)off;
+    G.off_sum += off;
+    G.off_sq += off * off;
+    if (off < -0.03) G.early++; else if (off > 0.03) G.late++; else G.on_time++;
+    G.off_n++;
 }
 
 // is a roll or a tremolo still being kept going, for this gem? Every fret of it down or just hit, and one just hit
@@ -15035,7 +15236,7 @@ static void activate_sp(void)
         float s = G.sp, secs = s <= 0.75f ? 7.375f + (s - 0.5f) / 0.25f * 4.0833f : 11.4583f + (s - 0.75f) / 0.25f * 4.125f;
         GF.sp_rate = s / secs;
     }
-    if (!GF.on)
+    if (!GF.on && !gh3_rules())
         rock_change(0.1f);              // GH: Star Power lifts the meter, the way to save a song from the red
     G.kick = 1;
     G.sp_on_t = G.leap_t = G.t;
@@ -15091,7 +15292,7 @@ static void anchored_note(void)
     for (int l = 0; l < 5; l++)
         if ((n->frets & (1 << l)) && prev->frets == n->frets && G.press_t[l] <= prev->time / 1e6 + WINDOW * 0.5)
             return;
-    G.fret_play_t = G.t;
+    fret_played(i);
     hit_note(i);
 }
 
@@ -15217,8 +15418,10 @@ static void judge(uint32_t pressed_lanes, uint32_t let_go)
             G.press_t[lane] = G.t;
             press_lane(lane);
         }
-    if (let_go && !G.drums && !G.autoplay && !press_engine())
+    if (let_go && !G.drums && !G.autoplay && !press_engine()) {
+        lift_stroke(let_go);
         pull_off();
+    }
     if (!G.drums && !G.autoplay && !G.vocal && !press_engine())
         anchored_note();
     // rolls and tremolos go by as they're kept going, each gem on the line
@@ -15358,7 +15561,7 @@ static void update_sustains(void)
                 pay *= wah_ ? gmods.wah : 0.5f;
             }
             G.score += pay;
-            if (s->sp && G.whammy > 0.2f) {
+            if (s->sp && G.whammy > 0.2f && !(G.sp_active && gh3_rules())) {
                 bool was_ready = G.sp >= 0.5f;
                 G.sp += (float)dq * SP_PER_QUARTER * gmods.sp_gain_k;
                 G.sp_from_bar += (float)dq * SP_PER_QUARTER * gmods.sp_gain_k;
@@ -15846,6 +16049,9 @@ static Pad human_pad(const Pad * pad)
             sscanf(e, "%d,%d,%u", &off_ms, &jit_ms, &seed);
         srand(seed);
     }
+    static int stray_every = -1;
+    if (stray_every < 0)
+        stray_every = getenv("GHV_STRAY") ? atoi(getenv("GHV_STRAY")) : 0;
     if (!on || G.drums || G.vocal || !G.part)
         return h;
     const Part * p = G.part;
@@ -15875,10 +16081,21 @@ static Pad human_pad(const Pad * pad)
             break;
         cur = i;
         static int strummed = -1;
+        // (GHV_STRAY=n: a strum at nothing, 0.2 s after every nth note struck with half a second free after it)
+        static double stray_at = -1;
+        static int strays;
+        if (stray_every > 0 && stray_at > 0 && now >= stray_at && i == strummed) {
+            stray_at = -1;
+            if ((i + 1 >= p->note_count || p->notes[i + 1].time / 1e6 - nt > 0.5) && ++strays % stray_every == 0) {
+                h.key_strum = 4;
+                plat_log("stray strum at %.3f", now);
+            }
+        }
         if (!fret_only && now >= nt && i > strummed) {
             strummed = i;
             static int alt;
             h.key_strum = (alt++ & 1) ? 1 : 2;
+            stray_at = nt + 0.2;
             if (getenv("GHV_JUDGELOG"))
                 plat_log("human strum at %.3f for note %d at %.3f", now, i, nt);
         }
@@ -15891,7 +16108,17 @@ static Pad human_pad(const Pad * pad)
             nx++;
         double gap = nx < p->note_count ? p->notes[nx].time / 1e6 + jit[nx] - nt : 1;
         double sus = p->notes[cur].len / 1e6;
-        if (now < nt || now > nt + fmax(fmin(0.06, gap * 0.5), fmin(sus, gap - 0.02)))
+        // (GHV_TWOSTROKE=2: a tremolo's notes played by pressing and letting go in turn; 4: half the strokes it needs)
+        static int two = -1;
+        if (two < 0)
+            two = getenv("GHV_TWOSTROKE") ? atoi(getenv("GHV_TWOSTROKE")) : 0;
+        int in = 0;
+        for (int k = cur; two && spam_at(k); k--)
+            in++;
+        if (two > 1 && (in || spam_at(cur + 1))) {
+            if (in % two >= two / 2)
+                cur = -1;
+        } else if (now < nt || now > nt + fmax(fmin(0.06, gap * 0.5), fmin(sus, gap - 0.02)))
             cur = -1;
     }
     if (cur >= 0) {
@@ -16055,6 +16282,7 @@ static int game_tick(const Pad * pad, uint32_t pressed, const RFrame * rf)
     count_in();
     metronome();
     strum_now = cfg.strum || pad->guitar || guitar_plugged();
+    G.strayed = false;
 
     // lanes held and newly pressed: buttons, then the touch screen
     uint32_t held = 0, lanes_pressed = 0;
@@ -16186,6 +16414,8 @@ static int game_tick(const Pad * pad, uint32_t pressed, const RFrame * rf)
     if (rf) {
         held = rf->held;
         lanes_pressed = rf->pressed;
+        if (rf->flags & RF_STRAY)
+            overstrum();
     }
     uint32_t let_go = G.held & ~held;
     G.held = held;
@@ -16258,8 +16488,17 @@ static int game_tick(const Pad * pad, uint32_t pressed, const RFrame * rf)
         G.whammy = 1;
     // the part's own stem bends while a sustain rings
     G.bend += ((ringing ? (bar > 1 ? 1 : bar) : 0) - G.bend) * (1 - powf(0.5f, G.ustep));
-    if (!G.drums)
+    if (!G.drums) {
+#ifndef __vita__
+        // Star Power's echo on your part, an eighth note behind it (the Vita's audio core has the whammy to do)
+        {
+            const double q = chart_quarters(G.chart, G.t), beat = chart_quarters(G.chart, G.t + 1) - q;     // (beats a second)
+            audio_stem_echo(G.my_stem, G.sp_active && gh3_rules() && !stem_is_the_song() ? 1 : 0, beat > 0.2 ? (float)(0.5 / beat) : 0.25f);
+        }
+#endif
         audio_stem_bend(G.my_stem, G.bend > 0.003f && !cfg.no_bend && !stem_is_the_song() ? G.bend : 0);
+    }
+
 
     // Star Power: Select, a quick tilt, or on drums both cymbals at once, as in World Tour
     bool sp_req = (pressed & BTN_SELECT) || sp_button || (G.drums && both_cymbals(lanes_pressed)) ||
@@ -16284,14 +16523,14 @@ static int game_tick(const Pad * pad, uint32_t pressed, const RFrame * rf)
         // the replay's frame: everything the judging below goes on
         if (practice.on || battle.on || G.autoplay || (duo.on && !net.on))
             replay_rec_void();          // (two on one device: no replay of one of them)
-        RFrame fr = {G.t, (uint8_t)held, (uint8_t)lanes_pressed, (uint8_t)((sp_req ? RF_SP : 0) | (G.sing ? RF_SING : 0)), 0,
+        RFrame fr = {G.t, (uint8_t)held, (uint8_t)lanes_pressed, (uint8_t)((sp_req ? RF_SP : 0) | (G.sing ? RF_SING : 0) | (G.strayed ? RF_STRAY : 0)), 0,
                      bar, dw, heard, loud};
         replay_rec_frame(&fr);
         if (versus.on && versus.mode != 1 && !G.second && net.out_n < 256) {
             // played together: this frame to the other device, for this one's highway there. Every one something changes in, and 60 a second of the rest (at
             // 240 frames a second all of them went, four times the messages, and the "last 0.2 s" each carries for a lost one was the last 0.05)
             RFrame o = fr;
-            o.flags = (uint8_t)((sp_req ? RF_SP : 0) | (G.sp_active ? RF_SPON : 0));
+            o.flags = (uint8_t)((sp_req ? RF_SP : 0) | (G.sp_active ? RF_SPON : 0) | (G.strayed ? RF_STRAY : 0));
             o.pitch = -1;
             o.level = G.sp;
             const RFrame * was = &net.sent;

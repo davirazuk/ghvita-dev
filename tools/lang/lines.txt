@@ -704,6 +704,10 @@ Drum pads|Pads da bateria|Pads de batería|Pads de batterie|Drum-Pads|Pad della 
 Five, as Stage Dive|Cinco, como no Stage Dive|Cinco, como en Stage Dive|Cinq, comme Stage Dive|Fünf, wie Stage Dive|Cinque, come Stage Dive
 As charted|Como no chart|Como en el chart|Comme la chart|Wie im Chart|Come nel chart
 Cover art screens|Telões com a capa|Pantallas con la portada|Écrans avec la pochette|Leinwände mit dem Cover|Schermi con la copertina
+Fast repeated notes|Notas repetidas rápidas|Notas repetidas rápidas|Notes répétées rapides|Schnelle Wiederholungen|Note ripetute veloci
+Every note counts|Cada nota conta|Cada nota cuenta|Chaque note compte|Jede Note zählt|Ogni nota conta
+Keep hitting|É só ir batendo|Basta con ir dando|Il suffit de marteler|Weiterhämmern genügt|Basta continuare a battere
+Guitar Hero 3 wants every note of a fast run hit. Or keep hitting, and the run plays along.|O Guitar Hero 3 quer cada nota de uma sequência rápida. Ou vá batendo e ela toca junto.|Guitar Hero 3 exige cada nota de una ráfaga. O ve dando y la ráfaga suena contigo.|Guitar Hero 3 veut chaque note d'une rafale. Ou martelez, et la rafale suit.|Guitar Hero 3 will jede Note einer schnellen Folge. Oder du hämmerst weiter und sie spielt mit.|Guitar Hero 3 vuole ogni nota di una raffica. Oppure continua a battere e la raffica suona con te.
 Held frets play again|Traste segurado toca de novo|El traste mantenido repite|Une frette tenue rejoue|Gehaltener Bund spielt erneut|Il tasto tenuto risuona
 Note angle|Ângulo das notas|Ángulo de las notas|Angle des notes|Winkel der Noten|Angolo delle note
 On the neck|Deitadas na pista|Sobre la pista|À plat sur la piste|Auf der Bahn liegend|Distese sulla pista

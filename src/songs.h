@@ -134,7 +134,7 @@ typedef struct {
     bool metronome;         // practice ticks along with the beat
     int song_speed;         // the song's speed in %, outside practice (below 100 the run isn't saved)
     bool light_fx;          // the lighter look: no ring, glitter, smoke, backlight or crowd flashes (for a steady frame rate)
-    int hit_window;         // 4 GH3 (116 early, 100 late; the default), 0 normal (85 ms), 1 strict (70), 2 lenient (110), 3 pro (55)
+    int hit_window;         // 5 GH3 Precision (half of it), 4 GH3 (116 early, 100 late; the default), 0 normal (85 ms), 1 strict (70), 2 lenient (110), 3 pro (55)
     int rival;              // battle: the rival's skill, 0 easy 1 normal 2 hard 3 brutal
     bool vanish;            // notes vanish before they reach the strikeline
     bool no_miss_sound;
@@ -185,6 +185,7 @@ typedef struct {
     char mic[128];          // which microphone (its name; "": the device's own choice)
     bool no_updates;        // a newer build isn't looked for
     int setup;              // the questions of the first start: 0 not asked, 1 they've been, 2 a game from before them (only the language)
+    bool spam_help;         // with Guitar Hero 3's rules: fast repeated notes play along while they're kept going (the other windows always do)
 } Config;
 
 // Options > Controls > Keyboard keys: what each binding plays, and what key it is now

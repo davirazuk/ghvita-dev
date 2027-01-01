@@ -1339,7 +1339,7 @@ void config_load(void)
         else if (strcmp(k, "song_speed") == 0)
             cfg.song_speed = n < 50 ? 50 : n > 150 ? 150 : n / 5 * 5;
         else if (strcmp(k, "hit_window") == 0)
-            cfg.hit_window = n < 0 ? 0 : n > 4 ? 4 : n;
+            cfg.hit_window = n < 0 ? 0 : n > 5 ? 5 : n;
         else if (strcmp(k, "rival") == 0)
             cfg.rival = n < 0 ? 0 : n > 3 ? 3 : n;
         else if (strcmp(k, "vanish") == 0)
@@ -1358,6 +1358,8 @@ void config_load(void)
             cfg.cup_skin = n ? 1 : 0;
         else if (strcmp(k, "no_lyrics") == 0)
             cfg.no_lyrics = n != 0;
+        else if (strcmp(k, "spam_help") == 0)
+            cfg.spam_help = n != 0;
         else if (strcmp(k, "auto_repress") == 0)
             cfg.auto_repress = n != 0;
         else if (strcmp(k, "flat_notes") == 0)
@@ -1571,6 +1573,7 @@ static void config_save_now(void)
                "last_song = %s\nvenue = %s\nno_band = %d\nsing_along = %d\ndrum_layout = %d\ndrum_hits = %d\n",
             cfg.speed, cfg.highway, cfg.offset_ms, cfg.layout, cfg.tilt, cfg.nofail, cfg.music_vol, cfg.sfx_vol,
             cfg.crowd_vol, cfg.lefty, cfg.show_fps, cfg.last_part, cfg.last_diff, cfg.sort, cfg.last_song, cfg.venue, cfg.no_band, cfg.sing_along, cfg.drum_layout, cfg.drum_hits);
+    fprintf(f, "spam_help = %d\n", cfg.spam_help);
     fprintf(f, "board_look = 1\nno_lyrics = %d\nauto_repress = %d\nflat_notes = %d\nno_wobble = %d\nfire = %d\nnote_size = %d\nno_crowd = %d\nno_vignette = %d\nno_menu_music = %d\nsing_diff = %d\n",
             cfg.no_lyrics, cfg.auto_repress, cfg.flat_notes, cfg.no_wobble, cfg.fire, cfg.note_size, cfg.no_crowd, cfg.no_vignette, cfg.no_menu_music, cfg.sing_diff);
     fprintf(f, "band_pictures = %d\npics2 = 1\npics3 = 1\npics4 = 1\nhw_axel = 1\nhw_own = 1\n", cfg.band_pictures);

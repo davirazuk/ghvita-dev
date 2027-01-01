@@ -364,6 +364,37 @@ static void mix_bent(Stream * st, uint32_t r, float * dst, int take, float v, fl
     st->bend = bend;
 }
 
+// Star Power's echo, as Guitar Hero has it: what the player's own stem plays comes back a moment later, and again, quieter
+// each time. One stem's at a time, on the song before the sound effects
+#define ECHO_MAX 48000
+static struct {
+    float * line;                       // stereo, ECHO_MAX frames (made the first time it's wanted)
+    int at, delay, stem;
+    float want, wet, loud;              // how much is asked for, how much there is, and how loud it still rings
+} echo;
+
+static void mix_echo(const Stream * st, uint32_t r, float * dst, int take, int n, float v)
+{
+    const int d = echo.delay;
+    echo.loud *= 0.9f;
+    for (int i = 0; i < n; i++) {
+        echo.wet += (echo.want - echo.wet) * 0.0008f;       // (in and out over a few hundredths of a second)
+        const int16_t * smp = i < take ? &st->ring[((r + i) % RING_FRAMES) * 2] : NULL;
+        float * ln = &echo.line[echo.at * 2];
+        for (int c = 0; c < 2; c++) {
+            const float back = ln[c];
+            dst[i * 2 + c] += back * 0.42f;
+            // (fed what the stem plays as loud as it's heard: a missed note's silence has no echo)
+            ln[c] = (smp ? smp[c] * v * echo.wet : 0) + back * 0.38f;
+            if (fabsf(ln[c]) < 1e-3f)
+                ln[c] = 0;
+            if (fabsf(ln[c]) > echo.loud)
+                echo.loud = fabsf(ln[c]);
+        }
+        echo.at = echo.at + 1 >= d ? 0 : echo.at + 1;
+    }
+}
+
 // a voice over the song (a replay's singing): mono, its first sample at song time voice_t0
 static const int16_t * voice_pcm;
 static int voice_n, voice_rate, voice_ch;
@@ -463,6 +494,8 @@ static void mix(int16_t * out, int frames)
                     dst[(offset + i) * 2 + 1] += smp[1] * v;
                     v += dv;
                 }
+            if (echo.line && echo.stem == s && (echo.want > 0 || echo.wet > 0.001f || echo.loud > 8))
+                mix_echo(st, r, dst + offset * 2, take, n, v1);
             __sync_synchronize();
             st->rpos = r + take;
             st->vol = st->vol_target;
@@ -809,6 +842,9 @@ static void song_play(double from, double lead_in)
     }
     pthread_mutex_lock(&mix_lock);
     anchor_jumps++;
+    echo.want = echo.wet = echo.loud = 0;   // (nothing of Star Power's echo carries over)
+    if (echo.line)
+        memset(echo.line, 0, ECHO_MAX * 2 * sizeof(float));
     bender.st = NULL;                   // a seek's a new start, even if it lands where the last frame would have gone on
     // frames count from the audio's start; the rings begin at `start`, and before it is the lead-in's silence
     ring_start = start;
@@ -1057,6 +1093,34 @@ void audio_stem_bend(int stem, float amount)
 {
     if (stem >= 0 && stem < MAX_STEMS)
         streams[stem].bend_target = amount;
+}
+
+void audio_stem_echo(int stem, float amount, float seconds)
+{
+    if (stem < 0 || stem >= MAX_STEMS || (amount <= 0 && echo.want <= 0))
+        return;
+    if (amount > 0 && !echo.line) {
+        float * l = calloc(ECHO_MAX * 2, sizeof(float));
+        if (!l)
+            return;
+        pthread_mutex_lock(&mix_lock);
+        echo.line = l;
+        pthread_mutex_unlock(&mix_lock);
+    }
+    pthread_mutex_lock(&mix_lock);
+    if (amount > 0 && echo.want <= 0) {
+        // on: its length is set now and kept till the next time (moved while it rings, it'd click)
+        int d = (int)(seconds * AUDIO_RATE);
+        d = d < 2400 ? 2400 : d > ECHO_MAX ? ECHO_MAX : d;
+        if (d != echo.delay || stem != echo.stem) {
+            memset(echo.line, 0, ECHO_MAX * 2 * sizeof(float));
+            echo.at = 0, echo.loud = 0;
+        }
+        echo.delay = d;
+        echo.stem = stem;
+    }
+    echo.want = amount;
+    pthread_mutex_unlock(&mix_lock);
 }
 
 float audio_stems_share(const int * stems, int count)

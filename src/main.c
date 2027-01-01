@@ -9940,14 +9940,14 @@ enum { O_SPEED, O_HIGHWAY, O_VENUE, O_BAND, O_SING, O_SINGDIFF, O_OFFSET, O_LAYO
        O_CAMERA, O_HWALPHA, O_VLIGHT, O_FLASH, O_POPUPS, O_TIMING, O_LIVE, O_VANISH, O_MISSSND, O_REAR, O_BEND, O_COUNTDOWN,
        O_RESET, O_FIVEPADS, O_DOUBLEKICK, O_EASYSUS, O_COUNTIN, O_SCREENS, O_PROGRESS, O_CUPS, O_DRIVE, O_AUTOREPRESS, O_FLATNOTES, O_NOTESIZE, O_WOBBLE, O_FIRE, O_CROWDHANDS, O_VIGNETTE, O_LYRICS, O_MENUMUSIC, O_SINGSP, O_SHRINKCHECK, O_GHOST, O_RIVAL, O_WINDOW, O_LIGHTFX, O_SONGSPEED,
        O_FRAMERATE, O_STILLCAM, O_PRESET,
-       O_BACKDROP, O_RATINGS, O_HWLEN, O_SUDDEN, O_HARDROCK, O_TAPS, O_ARCADE, O_UISTYLE, O_HUDSTYLE, O_ENGINE, O_PICK0, O_PICK1, O_PICK2, O_PICK3, O_KEEPSING, O_VOICESTYLE, O_TOUCHFRETS, O_STRUM, O_VOFFSET, O_CALA, O_CALV, O_HITWIN, O_HAPTICS, O_CONTROLLERS, O_SHRINKNEW, O_HWLAT, O_KEYMAP, O_DISC, O_FPS_CAP, O_VSYNC, O_RSCALE, O_LANG, O_SETUP, O_UPDATES, O_FULL, O_SMOOTH, O_MIC, O_RESCAN, O_PICTURE, O_COUNT };
+       O_BACKDROP, O_RATINGS, O_HWLEN, O_SUDDEN, O_HARDROCK, O_TAPS, O_ARCADE, O_UISTYLE, O_HUDSTYLE, O_ENGINE, O_PICK0, O_PICK1, O_PICK2, O_PICK3, O_KEEPSING, O_VOICESTYLE, O_TOUCHFRETS, O_STRUM, O_VOFFSET, O_CALA, O_CALV, O_HITWIN, O_HAPTICS, O_CONTROLLERS, O_SHRINKNEW, O_HWLAT, O_KEYMAP, O_DISC, O_FPS_CAP, O_VSYNC, O_RSCALE, O_LANG, O_SETUP, O_UPDATES, O_FULL, O_SMOOTH, O_MIC, O_RESCAN, O_PICTURE, O_SPAM, O_COUNT };
 
 // the options by subject, L and R between them
 enum { OPT_TABS = 12, OPT_TAB_MAX = 24 };
 static const char * opt_tab_names[OPT_TABS] = {"GENERAL", "GAMEPLAY", "MODIFIERS", "CALIBRATION", "CONTROLS", "HUD & MENUS", "HIGHWAY", "STAGE", "GRAPHICS", "SOUND", "SINGING", "LIBRARY"};
 static const int opt_tabs[OPT_TABS][OPT_TAB_MAX + 1] = {
     {O_LANG, O_SETUP, O_UPDATES, O_RESET, -1},
-    {O_SPEED, O_WINDOW, O_ENGINE, O_ARCADE, O_EASYSUS, O_AUTOREPRESS, O_COUNTIN, O_COUNTDOWN, O_GHOST, O_RIVAL, -1},
+    {O_SPEED, O_WINDOW, O_SPAM, O_ENGINE, O_ARCADE, O_EASYSUS, O_AUTOREPRESS, O_COUNTIN, O_COUNTDOWN, O_GHOST, O_RIVAL, -1},
     {O_SONGSPEED, O_NOFAIL, O_TAPS, O_HARDROCK, O_SUDDEN, O_VANISH, -1},          // (GET READY's, in its order)
     {O_CALA, O_CALV, O_OFFSET, O_VOFFSET, O_HWLAT, -1},
     {O_CONTROLLERS, O_KEYMAP, O_STRUM, O_TOUCHFRETS, O_LAYOUT, O_HAPTICS, O_LEFTY, O_TILT, O_REAR, O_DRUMKEYS, O_FIVEPADS, O_DOUBLEKICK, -1},
@@ -10319,9 +10319,9 @@ static void option_text(int i, char * name, char * value, size_t n)
         snprintf(value, n, cfg.song_speed < 100 ? "%d%%  (not saved)" : "%d%%", cfg.song_speed);
         break;
     case O_WINDOW: {
-        static const char * const wn[5] = {"Normal", "Strict", "Lenient", "Pro", "Guitar Hero 3"};
+        static const char * const wn[6] = {"Normal", "Strict", "Lenient", "Pro", "Guitar Hero 3", "GH3 Precision"};
         strcpy(name, "Timing window");
-        snprintf(value, n, "%s", wn[cfg.hit_window % 5]);
+        snprintf(value, n, "%s", wn[cfg.hit_window % 6]);
         break;
     }
     case O_RIVAL: {
@@ -10361,6 +10361,10 @@ static void option_text(int i, char * name, char * value, size_t n)
         break;
     case O_FIVEPADS: strcpy(name, "Drum pads"); snprintf(value, n, "%s", cfg.five_pads ? "Five, as Stage Dive" : "As charted"); break;
     case O_SCREENS: strcpy(name, "Cover art screens"); snprintf(value, n, "%s", cfg.stage_screens ? "On" : "Off"); break;
+    case O_SPAM:            // (only Guitar Hero 3's windows have the rule; a finger on glass never does)
+        strcpy(name, "Fast repeated notes");
+        snprintf(value, n, "%s", cfg.hit_window < 4 || cfg.spam_help ? "Keep hitting" : "Every note counts");
+        break;
     case O_AUTOREPRESS: strcpy(name, "Held frets play again"); snprintf(value, n, "%s", cfg.auto_repress ? "On" : "Off"); break;
     case O_FLATNOTES: strcpy(name, "Note angle"); snprintf(value, n, "%s", cfg.flat_notes ? "On the neck" : "Facing you"); break;
     case O_NOTESIZE: strcpy(name, "Note size"); snprintf(value, n, "%s", cfg.note_size == 0 ? "Small" : cfg.note_size == 1 ? "Normal" : "Big"); break;
@@ -10634,7 +10638,7 @@ static void change_option(int i, int d)
     case O_LIVE: cfg.live_stats = !cfg.live_stats; break;
     case O_GHOST: cfg.no_ghost = !cfg.no_ghost; break;
     case O_RIVAL: cfg.rival = (cfg.rival + d + 4) % 4; break;
-    case O_WINDOW: cfg.hit_window = (cfg.hit_window + d + 5) % 5; break;
+    case O_WINDOW: cfg.hit_window = (cfg.hit_window + d + 6) % 6; break;
     case O_LIGHTFX: cfg.light_fx = !cfg.light_fx; break;
     case O_FRAMERATE: cfg.frame_rate = cfg.frame_rate == 30 ? 60 : 30; break;
     case O_STILLCAM: cfg.still_camera = cfg.stage_only = !(cfg.still_camera || cfg.stage_only); break;
@@ -10673,6 +10677,7 @@ static void change_option(int i, int d)
     case O_SCREENS: cfg.stage_screens = !cfg.stage_screens; break;
     case O_PROGRESS: cfg.no_progress = !cfg.no_progress; break;
     case O_CUPS: cfg.cup_skin = !cfg.cup_skin; break;
+    case O_SPAM: cfg.spam_help = !cfg.spam_help; break;
     case O_AUTOREPRESS: cfg.auto_repress = !cfg.auto_repress; break;
     case O_FLATNOTES: cfg.flat_notes = !cfg.flat_notes; break;
     case O_NOTESIZE: cfg.note_size = (cfg.note_size + d + 3) % 3; break;
@@ -11066,6 +11071,7 @@ static void options_screen(void)
         "The song's cover on two screens hanging over the stage.",
         "A thin line along the top edge showing how far through the song you are.",
         "The look of the cups at the end of the highway.",
+        [O_SPAM] = "Guitar Hero 3 wants every note of a fast run hit. Or keep hitting, and the run plays along.",
         [O_AUTOREPRESS] = "Green, red over it, green again: the green plays by itself even with red still down.",
         "Lying on the neck, turned with the lanes, or standing up facing you.",
         "How big the notes are.",
@@ -15358,7 +15364,13 @@ int main(void)
         static const int ped[4] = {0, 3, 9, 11}, cons[2] = {0, 3}, cn[2] = {1, 2};
         game_set_run_items(ped, 4, cons, cn, 2);
     }
-    if (getenv("GHV_SONG")) {
+    if (getenv("GHV_REPLAY")) {
+        // tests: straight into a replay's file; it scores what its run did
+        if (!start_replay(getenv("GHV_REPLAY"), 0)) {
+            plat_log("result: can't play that replay");
+            return 1;
+        }
+    } else if (getenv("GHV_SONG")) {
         // tests: straight into a song (GHV_SONG=index, GHV_PART, GHV_DIFF)
         const char * want = getenv("GHV_SONG");
         sel = atoi(want);

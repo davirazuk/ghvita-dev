@@ -2,6 +2,22 @@
 
 Every change to the standalone game and to the port workspace is listed here, newest first.
 
+## 2026-12-31 — The guitar and the bass by Guitar Hero 3's own rules
+- **An overstrum never counted**, with any timing window: when the strum was made was cleared just before it was compared (`strum_presses`). Seventeen and twenty-one stray strums in two songs cost nothing and left a full combo; each costs now.
+- **With the Guitar Hero 3 timing window (the default)** the rest is its own as well, for guitar and bass (`gh3_rules`; drums, the mic, Arcade, the Press engine and the other windows are as they were):
+  - **Strums** (`gh3_strum`): one that fits nothing waits 34 ms for the fingers and lapses free; the frets held 25 ms ago still count; a chord wants its own frets; strumming again while one waits, or with no note in reach, is an overstrum. It costs what
+    a miss does, ends a long note and mutes the part till the next hit. A strum on a hammer-on just played is let off.
+  - **The rock meter** by difficulty, a note hit and a note missed: on Expert it fills a third as fast as it did, and a miss takes half as much.
+  - **Star Power** doesn't fill while it's being spent, pays five notes' worth a note on Expert, and lifts nothing just by starting.
+  - **Streaks** are called at 50 and then every 100.
+  - **Spamming**: a tremolo (the same frets again and again, closer than 0.12 s) no longer plays along: every note is its own stroke and costs what any note does, and strumming along past it is an overstrum. On buttons a press and its letting go are
+    two strokes, as a strum goes down and up (`lift_stroke`), so one thumb can still keep up. A touch screen keeps the tremolo lanes, and so do the other timing windows. **Options > Fast repeated notes** turns it off (Keep hitting).
+- **Star Power's echo** on the player's own part, half a beat behind it (`audio_stem_echo`; not on the Vita). `test/star_echo.c`.
+- **Timing window: GH3 Precision**, half of Guitar Hero 3's.
+- Overstrums are in replays and in what another device is sent (`RF_STRAY`). A replay from before this keeps the meter it was played on.
+- Scores and stars are worked out as before, so the old ones still compare.
+- Tests: `GHV_STRAY=n` (with `GHV_HUMAN`: a strum at nothing after every nth note with room for it), `GHV_REPLAY=file`, `GHV_TWOSTROKE=2` (4: half the strokes needed).
+
 ## 2026-12-26 (morning) — The camera's cuts without a stutter; a look of the game's own; a smoke test that fits the machine it runs on
 - **Small stutters when the camera cut to somebody close, on a computer** (7 ms a frame and more, up to five frames in a row, once for each of the band): their soft edges (hair, lashes) were drawn with the places out of the graphics card's
   buffers and the texture's out of main memory, so the driver took all five pose buffers of theirs back out of the card to read them itself, in the middle of the song. Everything's in buffers now (`gfx_mesh_vbo_at`'s `uv_first`). In 18 seconds of

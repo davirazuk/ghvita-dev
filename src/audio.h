@@ -36,6 +36,8 @@ void audio_stem_volume(int stem, float volume);
 float audio_stem_level(int stem, bool ahead);
 // the whammy: how far the bar is down on a stem, 0..1; the stem stays that much lower, up to a semitone, until it comes up
 void audio_stem_bend(int stem, float amount);
+// Star Power's echo on a stem, 0..1: repeats of it a beat's fraction apart (seconds), dying away. Off, the last ones ring out
+void audio_stem_echo(int stem, float amount, float seconds);
 void audio_log_cost(void);
 // how much of what's been heard so far came out of these stems, 0..1
 float audio_stems_share(const int * stems, int count);
