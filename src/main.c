@@ -10319,7 +10319,7 @@ static void option_text(int i, char * name, char * value, size_t n)
         snprintf(value, n, cfg.song_speed < 100 ? "%d%%  (not saved)" : "%d%%", cfg.song_speed);
         break;
     case O_WINDOW: {
-        static const char * const wn[6] = {"Normal", "Strict", "Lenient", "Pro", "Guitar Hero 3", "GH3 Precision"};
+        static const char * const wn[6] = {"Normal", "Strict", "Lenient", "Pro", "Guitar Hero 3", "GH3 Precision (half)"};
         strcpy(name, "Timing window");
         snprintf(value, n, "%s", wn[cfg.hit_window % 6]);
         break;

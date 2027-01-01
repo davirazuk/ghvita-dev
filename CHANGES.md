@@ -2,6 +2,13 @@
 
 Every change to the standalone game and to the port workspace is listed here, newest first.
 
+## 2027-01-01 (8) — The band in the room's light, a chrome kit, a clean board
+- **The band takes the stage's light**: the front light is part its colour (`key_white` 0.45 for 0.92), they get darker and brighter with the lamps (0.52 to 1.5 of their usual for 0.75 to 1.25), and the second light from the side is stronger (`side_k`). Under 0.92 of white
+  they stood in daylight whatever the stage did. `GHV_KEYWHITE=0.92 GHV_REL="0.75 1.25 0.5"`: as before, but for the side.
+- **The drum kit's hardware is chrome** (`kit_metal`): stands, hoops and lugs show the hall and none of their own paint, which was white with a shine added on. The cymbals and the shells shine more. `GHV_OLDKIT=1`: as before.
+- **The board's own light is turned down** (1332's): the flash that ran up the lane from a hit is gone, and the glow under the fire and the notes is less. Over a fast run it turned the flames white and hid the next notes. The beat's line no longer lights at the strikeline.
+- **The timing window "GH3 Precision" says it's half**: 50 ms where Guitar Hero 3's own is 100.
+
 ## 2027-01-01 (7) — Their moment at the end
 - **The last chord rung out, the board and the meters go down out of the picture** (`bow_on`) and the stage is the band's: their last pose, the fire, the paper, and then from behind them, out over the floor (`bow_eye`). Five seconds, less of it after a song that went badly, and any
   button ends it. All of that went on behind the highway, and the results were there a second and a half after the last note. Alone on a device and not against anybody; not in practice, Arcade or a replay. `GHV_NOBOW=1`: as before.

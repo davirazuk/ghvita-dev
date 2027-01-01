@@ -6805,7 +6805,7 @@ static void way_mix(const float a[3], const float b[3], float w, float out[3])
 // part of the background")
 // the front lamp is a follow spot, near white and a touch warm; the show's colour is in their shadows and on their edges (fillc, rim). It was in the key as
 // well, and twice: under a green show a grey striped jumper was one flat green, and skin was mud. How much of it is taken off the key
-static float key_white = 0.92f;
+static float key_white = 0.45f;
 
 // tests: the venue and the crowd seen from beside whoever's carried over their heads (GHV_SURFCAM="yaw pitch dist")
 static void surf_cam(Band3DDraw * cam)
@@ -6903,8 +6903,16 @@ static void rig_on(int r, Band3DDraw * d, bool stage_lit, float close_up)
         hue[q] = o->amb[q] + o->from[0].col[q] + 0.3f * back[q], mx = fmaxf(mx, hue[q]), bx = fmaxf(bx, back[q]);
     was[r].lvl = fresh ? mx : was[r].lvl + (mx - was[r].lvl) * ease(0.01f);
     if (mx > 0.02f) {
-        float rel = sqrtf(mx / fmaxf(was[r].lvl, 0.05f));
-        rel = rel < 0.75f ? 0.75f : rel > 1.25f ? 1.25f : rel;
+        float rel;
+        static float span[3] = {0.52f, 1.5f, 0.85f};
+#ifndef __vita__
+        static bool asked0;
+        if (!asked0 && getenv("GHV_REL"))
+            sscanf(getenv("GHV_REL"), "%f %f %f", &span[0], &span[1], &span[2]);        // tests: how far down and up they follow the lamps, and the curve of it
+        asked0 = true;
+#endif
+        rel = powf(mx / fmaxf(was[r].lvl, 0.05f), span[2]);
+        rel = rel < span[0] ? span[0] : rel > span[1] ? span[1] : rel;
         // (0.24 of it, and a face half that: at the same second of the same song World Tour's drummer is teal from head to foot under a teal show, and ours sat
         // there in daylight, a sticker on the picture. Not all of it as there: a whole face in one colour was turned down)
         static float hue_k[2] = {0.58f, 0.36f};
@@ -17292,11 +17300,6 @@ static void draw_highway(void)
         float d = classic ? (measure ? 0.26f : 0.13f) : measure ? 0.07f : 0.045f;
         uint32_t col = with_alpha(classic ? (measure ? RGBA(235, 235, 245, 255) : RGBA(190, 185, 200, 170))
                                           : measure ? RGBA(215, 210, 225, 230) : RGBA(170, 165, 185, 140), fade(z));
-        if (!classic && z > -0.5f && z < 0.9f) {
-            // (it lights as it comes to the strikeline: the beat, seen where the notes are struck)
-            const float at = 1 - fabsf(z - 0.2f) / 0.7f;
-            d *= 1 + 0.8f * at, col = with_alpha(RGBA(255, 250, 235, 255), fminf(1, (measure ? 0.9f : 0.55f) + 0.35f * at));
-        }
         flat(-HALF_W + 0.05f, HALF_W - 0.05f, z - d / 2, z + d / 2, 0.005f, measure ? bar_l : bar_m, 0, 1, col, col);
     }
     draw_hit_window();

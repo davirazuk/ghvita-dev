@@ -108,7 +108,7 @@ typedef struct {
     // the guitar by itself (a drummer's kit, a singer's mic), for what it mirrors (band_gloss): where its corners are in the whole mesh, which way each faces, its triangles
     struct {
         bool tried;
-        int nv, nt, nb;
+        int nv, nt, nb, chrome;                 // (chrome: the last so many of its triangles are the kit's hardware)
         uint16_t * at, * idx;
         float * nor, * xyz, * uv, * k;          // (k: how much of it mirrors)
         uint32_t * col;
@@ -10185,7 +10185,7 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
     if (getenv("GHV_RIMALL"))
         rim_any = 1;        // tests: the rim on every edge, as before
 #endif
-    float side_k = 0.36f, hemi_k = 0.16f, side_sat = 0.5f, rim_sat = 0.35f;
+    float side_k = 0.60f, hemi_k = 0.16f, side_sat = 0.5f, rim_sat = 0.35f;
 #ifndef __vita__
     if (getenv("GHV_FLATLIT"))
         side_k = hemi_k = side_sat = rim_sat = 0;    // tests: lit as before
@@ -12139,13 +12139,14 @@ void band3d_take(Band3D * m)
 // like glass that way. So its triangles go a second time, added on: a picture of a dark hall with its lamps, each corner
 // taking the place in it that the eye would see off it (a sphere map), more of it the flatter it's looked along (Fresnel)
 #define GLOSS_N 128
-static Tex * gloss_hall(void)
+static Tex * gloss_hall(bool chrome)
 {
-    static Tex * t;
-    static bool tried;
-    if (tried)
-        return t;
-    tried = true;
+    static Tex * pic[2];
+    static bool had[2];
+    if (had[chrome])
+        return pic[chrome];
+    had[chrome] = true;
+    Tex * t;
     uint8_t * px = malloc(GLOSS_N * GLOSS_N * 4);
     if (!px)
         return NULL;
@@ -12177,13 +12178,31 @@ static Tex * gloss_hall(void)
                 const float g = lamp[i].k * (expf(-off / lamp[i].w) + 0.25f * expf(-off / (lamp[i].w * 6)));
                 v += g, warm += g;
             }
+            if (chrome) {
+                // (and all that a drum stand is, its own paint under none of it: the hall's far wall bright at the eye's height, a black line where the floor starts, the floor going dark.
+                // That line's what says metal: painted white with the shine added on, the stands were white plastic)
+                const float wall = ry > 0.02f ? 0.20f + 0.48f * expf(-(ry - 0.02f) * 3.4f) : 0, floor_ = ry < -0.10f ? 0.11f + 0.34f * expf((ry + 0.10f) * 3.0f) : 0,
+                            line = ry <= 0.02f && ry >= -0.10f ? 0.08f : 0;
+                v = wall + floor_ + line + 0.85f * v;
+            }
             v = v > 1 ? 1 : v;
             uint8_t * o = px + (y * GLOSS_N + x) * 4;
             o[0] = (uint8_t)(255 * v), o[1] = (uint8_t)(255 * v * (0.97f - 0.03f * (warm > 1 ? 1 : warm))), o[2] = (uint8_t)(255 * v * 0.94f), o[3] = 255;
         }
     t = tex_rgba(px, GLOSS_N, GLOSS_N, 0);
     free(px);
-    return t;
+    return pic[chrome] = t;
+}
+
+// The kit's stands, hoops and lugs: one picture's on every kit there is, all of it bare metal but for the cymbals, the skins, and the felt and rubber
+static bool kit_metal(const float * uv)
+{
+    static const float round_[6][3] = {{0.254f, 0.251f, 0.256f}, {0.878f, 0.142f, 0.166f}, {0.507f, 0.442f, 0.064f}, {0.194f, 0.797f, 0.198f}, {0.578f, 0.829f, 0.167f}, {0.042f, 0.042f, 0.046f}};
+    const float u = uv[0] - floorf(uv[0]), v = uv[1] - floorf(uv[1]);
+    for (int i = 0; i < 6; i++)
+        if ((u - round_[i][0]) * (u - round_[i][0]) + (v - round_[i][1]) * (v - round_[i][1]) < round_[i][2] * round_[i][2])
+            return false;
+    return !(u > 0.455f && u < 0.542f && v < 0.088f) && !(u > 0.745f && v > 0.645f);
 }
 
 // whether a bone's something that shines: the guitar; the kit, its cymbals and the bass drum's pedal; the singer's mic and its stand
@@ -12297,12 +12316,25 @@ static void gloss_make(Band3D * m, B3Mesh * mesh)
     for (int b = 0; b < mesh->gloss.nb; b++)
         for (int c = 0; c < 3 && mesh->gloss.b[b].bone == GUITAR_BODY && m->gtr_ok > 0; c++)
             mid[b][c] = m->gtr_c[c] + m->gtr_u[c] * (m->gtr_t0 + 0.24f * (m->gtr_t1 - m->gtr_t0));
-    for (int pass = 0; pass < 2; pass++) {
+    // the kit's hardware's the biggest part on its bones
+    int metal = -1;
+    for (int i = 0; i < mesh->nparts && m->nbones > 128 && !getenv("GHV_OLDKIT"); i++)
+        if (mesh->parts[i].vc > 0 && mesh->parts[i].v[0].j[0] >= 128 && (metal < 0 || mesh->parts[i].tc > mesh->parts[metal].tc))
+            metal = i;
+    int plain = 0;
+    // (counted, then what's painted put down, then what's metal)
+    for (int pass = 0; pass < 3; pass++) {
         int at = 0;
-        nt = 0;
+        if (pass < 2)
+            nt = 0;
+        else
+            plain = nt;
         for (int i = 0; i < mesh->nparts; i++) {
             const B3Part * p = &mesh->parts[i];
             for (int k = 0; k < p->tc; k++) {
+                const bool bare = i == metal && kit_metal(p->v[p->idx[k * 3]].uv) && kit_metal(p->v[p->idx[k * 3 + 1]].uv) && kit_metal(p->v[p->idx[k * 3 + 2]].uv);
+                if (pass && bare != (pass == 2))
+                    continue;
                 int of[3] = {-1, -1, -1};
                 for (int c = 0; c < 3; c++) {
                     const B3Vert * v = &p->v[p->idx[k * 3 + c]];
@@ -12336,7 +12368,7 @@ static void gloss_make(Band3D * m, B3Mesh * mesh)
                     mesh->gloss.at[to[w]] = (uint16_t)w;
                     mesh->gloss.of[to[w]] = (uint8_t)of[c];
                     // (a drum's skin is no mirror: what's flat and looks up, or out of the front of the bass drum)
-                    mesh->gloss.k[to[w]] = bone == GUITAR_BODY ? gloss_neck(m, mesh, v) : cym ? 0.62f : bone == 133 ? 0.06f : bone == 128 && v->n[1] > 0.93f ? 0.06f : bone >= 128 ? 0.30f : 0.45f;
+                    mesh->gloss.k[to[w]] = bare ? 1.45f : bone == GUITAR_BODY ? gloss_neck(m, mesh, v) : cym ? 0.80f : bone == 133 ? 0.06f : bone == 128 && v->n[1] > 0.93f ? 0.06f : bone >= 128 ? 0.40f : 0.45f;
                     mesh->gloss.idx[nt * 3 + c] = (uint16_t)to[w];
                 }
                 nt++;
@@ -12355,7 +12387,7 @@ static void gloss_make(Band3D * m, B3Mesh * mesh)
             }
         }
     }
-    mesh->gloss.nv = nv, mesh->gloss.nt = nt;
+    mesh->gloss.nv = nv, mesh->gloss.nt = nt, mesh->gloss.chrome = nt ? nt - plain : 0;
     free(to), free(all);
 }
 
@@ -12455,11 +12487,11 @@ static void gloss_corners(const GlossCam * g, int n, const float * xyz, float * 
         col[i] = gloss_corner(g, xyz + i * 3, nor + i * 3, lit[at[i]], much * k[i], bronze && bronze[i] ? gold : white, uv + i * 2);
 }
 
-static void gloss_send(const float mv[16], Tex * hall, const float * xyz, const float * uv, const uint32_t * col, const uint16_t * idx, int n)
+static void gloss_send(const float mv[16], Tex * hall, bool over, const float * xyz, const float * uv, const uint32_t * col, const uint16_t * idx, int n)
 {
     gfx_mesh_state(false, 0);
     gfx_mesh_bias(true);
-    gfx_blend(BLEND_SCREEN);        // (added on, a white guitar was one white shape: its paint's rings gone)
+    gfx_blend(over ? BLEND_ALPHA : BLEND_SCREEN);        // (added on, a white guitar was one white shape: its paint's rings gone)
     gfx_mesh_xf(mv, hall, xyz, uv, 8, col, idx, n);
     gfx_blend(BLEND_ALPHA);
     gfx_mesh_bias(false);
@@ -12544,7 +12576,7 @@ static void cloth_gloss(Band3D * m, B3Mesh * mesh, const float mv[16], const Glo
     for (int i = 0; i < mesh->wet.nv; i++)
         memcpy(&mesh->wet.nor[i * 3], &N[mesh->wet.pt[i] * 3], 12);
     gloss_corners(g, mesh->wet.nv, mesh->wet.xyz, mesh->wet.nor, mesh->wet.at, lit, mesh->wet.k, much * 0.50f, NULL, mesh->wet.uv, mesh->wet.col);
-    gloss_send(mv, hall, mesh->wet.xyz, mesh->wet.uv, mesh->wet.col, mesh->wet.idx, mesh->wet.nt * 3);
+    gloss_send(mv, hall, false, mesh->wet.xyz, mesh->wet.uv, mesh->wet.col, mesh->wet.idx, mesh->wet.nt * 3);
 }
 
 static void band_gloss(Band3D * m, const Band3DDraw * d, B3Mesh * mesh, const float mv[16])
@@ -12555,7 +12587,7 @@ static void band_gloss(Band3D * m, const Band3DDraw * d, B3Mesh * mesh, const fl
         much = getenv("GHV_GLOSS") ? (float)atof(getenv("GHV_GLOSS")) : 1;
     }
     GlossCam g;
-    Tex * hall = much > 0 && (d->tint >> 24) == 255 && m->nbones >= 128 && gloss_cam(mv, &g) ? gloss_hall() : NULL;
+    Tex * hall = much > 0 && (d->tint >> 24) == 255 && m->nbones >= 128 && gloss_cam(mv, &g) ? gloss_hall(false) : NULL;
     if (!hall)
         return;
     // (their clothes' only where it can be seen: from somebody a quarter of the picture tall, all of it at two fifths)
@@ -12601,7 +12633,11 @@ static void band_gloss(Band3D * m, const Band3DDraw * d, B3Mesh * mesh, const fl
         }
         gloss_corners(&g, many, &mesh->gloss.xyz[from * 3], n, &mesh->gloss.at[from], lit, &mesh->gloss.k[from], much, m->nbones > 128 ? ink : NULL, &mesh->gloss.uv[from * 2], &mesh->gloss.col[from]);
     }
-    gloss_send(mv, hall, mesh->gloss.xyz, mesh->gloss.uv, mesh->gloss.col, mesh->gloss.idx, mesh->gloss.nt * 3);
+    const int plain = mesh->gloss.nt - mesh->gloss.chrome;
+    Tex * bare = mesh->gloss.chrome ? gloss_hall(true) : NULL;
+    gloss_send(mv, hall, false, mesh->gloss.xyz, mesh->gloss.uv, mesh->gloss.col, mesh->gloss.idx, plain * 3);
+    if (bare)
+        gloss_send(mv, bare, true, mesh->gloss.xyz, mesh->gloss.uv, mesh->gloss.col, mesh->gloss.idx + plain * 3, mesh->gloss.chrome * 3);
 }
 #endif
 
