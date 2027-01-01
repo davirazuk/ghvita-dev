@@ -10266,7 +10266,7 @@ static void draw_band(double beat)
                 // (each beat's dip a little different: the same curve every beat is a metronome, not a player)
                 float wob = 0.035f * sinf((float)(bt * 0.7 + r * 1.9f));
                 float k = powf(0.5f + 0.5f * cosf((float)(bt - floor(bt) + wob) * 2 * pi), 1.5f);
-                float deg = r >= 2 ? 13 : r == 0 ? 9 : bp->mic > 0.5f ? 2.5f : 5;
+                float deg = r >= 2 ? 13 : r == 0 ? (playing ? 16 : 9) : bp->mic > 0.5f ? 2.5f : 5;
                 float e = (0.45f + 0.55f * G.band_loud) * fminf(mood, 1.3f) * (playing ? 1 : 0.5f);
                 deg *= e * (0.82f + 0.18f * sinf((float)(bt * pi * 0.5f) + r * 2.1f));
                 d3.nod = k * deg * pi / 180;
@@ -10300,9 +10300,16 @@ static void draw_band(double beat)
                     brl += pulse * drive;
                     byw += 0.65f * drive * sinf((float)bt * (pi * 0.5f) + ph - 0.65f);
                 }
+                // The drummer's: off the stool with it, side to side from beat to beat, the shoulders round over two, harder in a chorus.
+                // (Only his arms and a small nod went with the music, in a band where everybody else did)
+                if (r == 0) {
+                    const float drive = (playing ? 1.0f : 0.3f) * (G.big_section || G.sp_active ? 1.45f : 1.0f);
+                    brl += 3.6f * drive * sinf((float)bt * pi + 0.3f);
+                    byw += 3.0f * drive * sinf((float)bt * (pi * 0.5f) + 0.9f);
+                }
                 d3.body_yaw = byw * 3.0f * live * pi / 180;
                 d3.body_roll = brl * 2.0f * live * pi / 180;
-                d3.body_bob = -k * (r >= 2 ? 0.024f : r == 0 ? 0.014f : 0.010f) * e;
+                d3.body_bob = -k * (r >= 2 ? 0.024f : r == 0 ? 0.021f : 0.010f) * e;
 #ifndef __vita__
                 if (getenv("GHV_NOBODY"))       // tests: without the layer, to see what it adds
                     d3.body_yaw = d3.body_roll = d3.body_bob = 0;

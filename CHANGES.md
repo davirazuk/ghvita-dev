@@ -2,6 +2,10 @@
 
 Every change to the standalone game and to the port workspace is listed here, newest first.
 
+## 2026-12-31 (night, 4) — The drummer's in it
+- **The drummer grooves with the band**: off the stool from side to side with the beat, the shoulders round over two of them, a harder nod, all of it more in a chorus and in Star Power. The guitars had had a lean of their own for a while and the drummer only arms
+  and a small nod: filmed side by side, the one member who sat still. The sticks are aimed after the lean and land where they did (`GHV_STICKLOG`).
+
 ## 2026-12-31 (night, 3) — The kit and the mic shine too
 - **The drums, the cymbals and the singer's mic and stand mirror the hall as the guitars do** (`band_gloss`): bronze on the cymbals, which swing with it, a lacquer's share on the shells, next to none on the skins. How a piece is turned is read off three of its own
   corners in the pose, so it goes for anything on a bone of its own.
