@@ -6403,6 +6403,19 @@ static void draw_fx3d(void)
     if (show_all & 4 && G.t - G.gas_t > 3)
         G.gas_t = G.t;
 #endif
+    // (New Year's Eve, and the day after: fireworks over whatever's under the sky, all night)
+    static int new_year = -1;
+    if (new_year < 0) {
+        struct tm day = {0};
+        plat_local_time(&day);
+        new_year = (day.tm_mon == 11 && day.tm_mday == 31) || (day.tm_mon == 0 && day.tm_mday == 1);
+#ifndef __vita__
+        if (getenv("GHV_NEWYEAR"))
+            new_year = atoi(getenv("GHV_NEWYEAR")) != 0;       // tests: it is (1), it isn't (0)
+#endif
+    }
+    if (new_year && G.t > 3 && (G.t - G.rocket_t > 10.5 || G.t < G.rocket_t - 1))
+        G.rocket_t = G.t;
     {
         const double paper = G.t - G.paper_t, rocket = G.t - G.rocket_t, gas = G.t - G.gas_t;
         StageFx fx;
@@ -6427,9 +6440,10 @@ static void draw_fx3d(void)
             gfx_flush();
             band3d_begin(false);
             const double quarters = G.t > 0 ? chart_quarters(G.chart, G.t) : G.t * 2 + 400;
-            if (air)
+            if (air) {
                 ambient_mood(G.crowd_mood == SND_CROWD_BAD && !G.sp_active, G.ustep);
                 ambient_draw(&fx, G.venue3d, kept_venue_zone, quarters, G.band_loud);
+            }
             if (star > 0)
                 ambient_star(&fx, G.venue3d, kept_venue_zone, quarters, G.band_loud, (float)(G.t - on_t), star);
             band3d_end();

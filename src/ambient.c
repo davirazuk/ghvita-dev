@@ -251,7 +251,7 @@ static void motes(int n, const float lo[3], const float hi[3], float size, float
 }
 
 // Sparks off a fire, from each of these places: up in a wandering line, white hot to a dull red
-static void embers(const float (*from)[3], int fires, int each, float high, float spread)
+static void embers(const float (*from)[3], int fires, int each, float high, float spread, float size)
 {
     each = some(each);
     for (int k = 0; k < fires; k++)
@@ -262,7 +262,7 @@ static void embers(const float (*from)[3], int fires, int each, float high, floa
             const float gone = 1 - u, a = unit(u * 12) * gone * (0.65f + 0.35f * sinf(T * (9 + 9 * rnd(h, 4)) + ph));
             const float p[3] = {from[k][0] + (rnd(turn, 1) - 0.5f) * 0.3f + spread * u * (sinf(u * 7 + ph) * 0.4f + (rnd(turn, 2) - 0.5f) * 2), from[k][1] + high * (1 - (1 - u) * (1 - u)) * (0.6f + 0.5f * rnd(turn, 3)),
                                 from[k][2] + (rnd(turn, 4) - 0.5f) * 0.3f + spread * u * (cosf(u * 6 + ph) * 0.4f + (rnd(turn, 5) - 0.5f) * 2)};
-            const float r = 0.030f + 0.022f * rnd(h, 5);
+            const float r = size * (0.030f + 0.022f * rnd(h, 5));
             face(p, r, r * 1.5f, 0, F->dot, ink3(1, 0.42f + 0.45f * gone, 0.10f + 0.45f * gone * gone, a * nearby(p)));
         }
     send(F->dot, true);
@@ -637,6 +637,29 @@ static void records(float every)
     send(&cell[VINYL], false);
 }
 
+// What walks a place like this at night: pale lights that wander over the crowd, each with a tail of itself behind it, there for a while and gone
+static void wisps(int n, const float tint[3])
+{
+    const StagePlace * g = F->at;
+    const int tail = F->small ? 7 : 16;
+    n = some(n);
+    for (int i = 0; i < n; i++) {
+        const float ph = i * 2.7f + 1, show = unit(1.6f * sinf(T * 0.13f + ph * 1.9f) + 0.75f);
+        if (show < 0.02f)
+            continue;
+        for (int k = tail - 1; k >= 0; k--) {
+            const float t = T - k * 0.11f, u = (float)k / tail;
+            const float p[3] = {g->mid[0] + (g->half + 3.5f) * sinf(t * 0.11f + ph) + 0.55f * sinf(t * 0.7f + ph * 3), g->mark[1][1] + 2.6f + 0.9f * sinf(t * 0.27f + ph * 2) + 0.28f * sinf(t * 1.2f + ph),
+                                g->edge + 4.0f + 4.2f * sinf(t * 0.09f + ph * 1.4f) + 0.35f * cosf(t * 0.8f + ph)};
+            const float a = show * (1 - u) * (1 - u) * (0.85f + 0.15f * sinf(T * 7 + i * 2)) * nearby(p), r = 0.30f - 0.20f * u;
+            face(p, r, r * (1 + 0.25f * u), 0, F->dot, ink(tint, 0.34f * a));
+            if (!k)
+                face(p, 0.11f, 0.13f, 0, F->dot, ink3(0.5f + 0.5f * tint[0], 0.5f + 0.5f * tint[1], 0.5f + 0.5f * tint[2], a));
+        }
+    }
+    send(F->dot, true);
+}
+
 // Smoke lying in layers under a low roof, over the front of the stage and the first rows
 static void haze(const float tint[3], float k, float up)
 {
@@ -693,11 +716,14 @@ void ambient_draw(const StageFx * f, const Venue3D * v, const char * zone, doubl
         const float tower[3] = {g->mid[0] - 6, g->mark[1][1] + 9.5f, g->mark[0][2] - 6}, out[3] = {g->mid[0] + 9, g->mark[1][1] + 12, g->edge + 16};
         flock(13, BAT, tower, 9, 4, 7, 0.85f, (const float[3]){0.02f, 0.015f, 0.03f}, 0.96f);
         flock(9, BAT, out, 12, 5, 8, 0.9f, (const float[3]){0.02f, 0.015f, 0.03f}, 0.96f);
+        static const float pyre[1][3] = {{2.65f, 1.2f, 20.0f}};         // (the bonfire in the middle of the crowd: a fire that size throws sparks over the walls)
+        embers(pyre, 1, 90, 14, 5.0f, 4.0f);
         motes(56, lo, hi, 0.026f, 0.70f, 0.05f, air);
     } else if (!strcmp(zone, "goth") || !strcmp(zone, "cathedral")) {
         const float roof[3] = {g->mid[0], g->mark[1][1] + 6.4f, g->mark[1][2] + 3}, up[3] = {hi[0] + 1, g->mark[1][1] + 7, hi[2] + 3};
         motes(130, lo, up, 0.027f, 0.85f, 0.03f, air);
         flock(4, BAT, roof, 5, 1.4f, 5, 0.5f, (const float[3]){0.02f, 0.015f, 0.03f}, 0.95f);
+        wisps(5, zone[0] == 'g' ? (const float[3]){0.50f, 0.68f, 1} : (const float[3]){0.42f, 1, 0.62f});
     } else if (!strcmp(zone, "fairgrounds")) {
         // (a fair with its lights on: over the crowd from the barn to the gate and to the ring, round the wheel, the cups and the ring's roof. Its rides stood in the dark)
         static const float wheel[3] = {-15.05f, 7.60f, -2.50f}, cups[3] = {-20.6f, -1.10f, 15.9f}, ring[3] = {15.1f, 4.98f, 20.6f};

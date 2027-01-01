@@ -2,6 +2,11 @@
 
 Every change to the standalone game and to the port workspace is listed here, newest first.
 
+## 2026-12-31 (night, 10) — Happy New Year
+- **Fireworks on New Year's Eve and New Year's Day** (by the device's own clock), all song long, over every stage that's under the sky. `GHV_NEWYEAR=1` or `0`: it is, it isn't.
+- **The castle's bonfire throws sparks** over the walls, and **pale lights wander over the crowd** in the goth club and, green, in the Bone Church (`wisps`).
+- **The air's effects were drawn through Star Power where they'd been let go of** to keep a slow device's frames (since 1323: a pair of braces left out).
+
 ## 2026-12-31 (night, 9) — Six quiet stages come alive, and drones
 - **Six of World Tour's stages had nothing going on but dust** (src/ambient.c). The House of Blues: a mirror ball turning in the smoke, its beams through the room. The record store: flyers coming down over the crowd, and a record sent over their heads like a frisbee every
   seven seconds. The frat house: balls over the crowd, a party's haze. The hotel's tiki bar: sparks and smoke off its torches. The studios: smoke under the lamps and moths round them.
