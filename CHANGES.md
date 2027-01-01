@@ -2,6 +2,11 @@
 
 Every change to the standalone game and to the port workspace is listed here, newest first.
 
+## 2027-01-01 (11) — A song's speed is that song's
+- **L and R on a song's screen change the speed of that song, and no other** (`song_speed_mine`). They changed every song from then on, they're the buttons that jump through the list one screen before, and on a controller they're frets: a whole evening at 105%, a small line at the foot of a panel all there was
+  to say so. The Options' Song speed is for all of them, as ever. One left on from before is taken off, once, and said (`speed_set`).
+- A speed that isn't the song's own is written large enough to be seen.
+
 ## 2027-01-01 (10) — Floors that mirror
 - **The stage's floor mirrors the band and the lamps** (`mirror_picture`, `band3d_mirror`): World Tour's floors are as matt as chalk, and a stage is lacquered, wet or steel. Each of them's drawn a second time, soft, as the lens sees them under the boards, into a picture of the
   floor like the shadows'; the lamps are streaks of their colour drawn out toward the lens. How much of it is the place's own (`floor_shine`: most in New York and for Tool, next to none on the hotel's carpet, none in the studios), and more the lower it's looked along.

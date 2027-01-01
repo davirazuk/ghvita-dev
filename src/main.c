@@ -350,8 +350,17 @@ static bool mix_ok;                     // the menu before was kept to do that w
 static int screen_depth(int s);
 static int screen_before = -1;      // the screen before this one (the main menu opens a submenu coming back, not from the title)
 
+// The speed picked on a song's own screen is that song's: theirs (the Options') again for the next
+static void speed_back(void)
+{
+    if (song_speed_mine)
+        cfg.song_speed = song_speed_mine, song_speed_mine = 0;
+}
+
 static void go(int s)
 {
+    if (s != S_SELECT && s != S_PRACTICE && s != S_PLAY && s != S_PAUSE && s != S_RESUME && s != S_RESULTS && s != S_OPTIONS && s != S_CALIBRATE && s != S_KEYMAP && s != S_CONTROLLERS)
+        speed_back();
     screen_before = screen;
     enter_dir = screen_depth(s) >= screen_depth(screen) ? 1 : -1;
     if (s != S_TITLE && s != S_MAIN)
@@ -5963,6 +5972,7 @@ static bool arcade_can(int part)
 
 static void open_select(const Song * s)
 {
+    speed_back();
     if (mp_picking) {
         // the lobby's song, picked: back there with it
         mp_picking = false;
@@ -7240,9 +7250,11 @@ static void draw_select(const Song * s, bool loading)
         t[0] = 0;
     if (cfg.song_speed != 100) {
         size_t l = strlen(t);
-        snprintf(t + l, sizeof(t) - l, "%sSpeed %d%%", l ? "   " : "", cfg.song_speed);
+        snprintf(t + l, sizeof(t) - l, song_speed_mine ? "%sSpeed %d%%, this song" : "%sSpeed %d%%", l ? "   " : "", cfg.song_speed);
     }
-    font_draw_fit(res.ui, t, ppx + pw / 2, ppy + ph - (up ? 27 : 20), 14 * z, pw - 24,
+    // (a speed that isn't the song's own is said so it's seen: in the small print a stray press of R1 went by everybody)
+    const float say_z = cfg.song_speed != 100 ? 20 * z : 14 * z;
+    font_draw_fit(res.ui, t, ppx + pw / 2, ppy + ph - (up ? 27 : 20) - (say_z - 14 * z), say_z, pw - 24,
                   cfg.song_speed < 100 ? RGBA(255, 160, 90, 255) : RGBA(255, 215, 140, 255), ALIGN_CENTER);
     if (lobby_joined() && !up) {
         // between the two: how they're about to play, and who's in
@@ -7954,11 +7966,15 @@ static void select_screen(void)
         ui_sound(SND_UI_MOVE);
     }
     if (repeat & (BTN_L | BTN_R)) {
-        // the song's speed, 5% a press (saved with the rest when the song starts)
+        // the song's speed, 5% a press: this song's (song_speed_mine)
         int was = cfg.song_speed;
+        if (!song_speed_mine)
+            song_speed_mine = was;
         cfg.song_speed = clampi(cfg.song_speed + (repeat & BTN_L ? -5 : 5), 50, 150);
         if (cfg.song_speed != was)
             ui_sound(SND_UI_MOVE);
+        if (cfg.song_speed == song_speed_mine)
+            song_speed_mine = 0;
     }
     if (lobby_step == LS_READY && lobby_ready_item(s, lobby_idx) == LI_HOW && ((repeat & (BTN_LEFT | BTN_RIGHT)) || (pressed & BTN_CROSS))) {
         duo_mode = (duo_mode + (repeat & BTN_LEFT ? PM_LOCAL - 1 : 1)) % PM_LOCAL;
@@ -10704,7 +10720,7 @@ static void change_option(int i, int d)
         set_graphics_preset(((p > 2 ? (d > 0 ? -1 : 3) : p) + d + 3) % 3);
         break;
     }
-    case O_SONGSPEED: cfg.song_speed = clampi(cfg.song_speed + 5 * d, 50, 150); break;
+    case O_SONGSPEED: cfg.song_speed = clampi(cfg.song_speed + 5 * d, 50, 150), song_speed_mine = 0; break;
     case O_VANISH: cfg.vanish = !cfg.vanish; break;
     case O_MISSSND: cfg.no_miss_sound = !cfg.no_miss_sound; break;
     case O_REAR: cfg.no_rear_whammy = !cfg.no_rear_whammy; break;
@@ -15265,7 +15281,15 @@ static void run_screen(void)
             arcade_mode = arcade_once = false;
         song_list();
         break;
-    case S_SELECT: select_screen(); break;
+    case S_SELECT:
+        if (song_speed_was && screen_frames > 20) {
+            char d[96];
+            snprintf(d, sizeof(d), "Songs play at 100%% again (they'd been left at %d%%)", song_speed_was);
+            say(d);
+            song_speed_was = 0;
+        }
+        select_screen();
+        break;
     case S_PRACTICE: practice_screen(); break;
     case S_CAREER: career_screen(); break;
     case S_PLAYERS: players_screen(); break;

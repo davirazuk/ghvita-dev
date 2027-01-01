@@ -1881,4 +1881,6 @@ static const LangLine lang_it[] = {
     {"Keep mine", "Tieni la mia"},
     {"Timing window: Guitar Hero 3", "Finestra di tocco: Guitar Hero 3"},
     {"GH3 Precision (half)", "Precisione di GH3 (metà)"},
+    {"%sSpeed %d%%, this song", "%sVelocità %d%%, solo questa canzone"},
+    {"Songs play at 100%% again (they'd been left at %d%%)", "Le canzoni tornano al 100%% (erano rimaste al %d%%)"},
 };

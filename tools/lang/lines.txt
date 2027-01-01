@@ -1930,3 +1930,5 @@ Use Guitar Hero 3's|Usar a do Guitar Hero 3|Usar la de Guitar Hero 3|Utiliser ce
 Keep mine|Manter a minha|Dejar la mía|Garder la mienne|Meins behalten|Tieni la mia
 Timing window: Guitar Hero 3|Janela de acerto: Guitar Hero 3|Ventana de acierto: Guitar Hero 3|Fenêtre de frappe : Guitar Hero 3|Trefferfenster: Guitar Hero 3|Finestra di tocco: Guitar Hero 3
 GH3 Precision (half)|Precisão do GH3 (metade)|Precisión de GH3 (la mitad)|Précision de GH3 (moitié)|GH3-Präzision (halb)|Precisione di GH3 (metà)
+%sSpeed %d%%, this song|%sVelocidade %d%%, só nesta música|%sVelocidad %d%%, solo en esta canción|%sVitesse %d%%, cette chanson|%sTempo %d%%, nur dieser Song|%sVelocità %d%%, solo questa canzone
+Songs play at 100%% again (they'd been left at %d%%)|As músicas voltaram a 100%% (tinham ficado em %d%%)|Las canciones vuelven al 100%% (se habían quedado en %d%%)|Les chansons sont de retour à 100%% (elles étaient restées à %d%%)|Songs laufen wieder mit 100%% (sie standen noch auf %d%%)|Le canzoni tornano al 100%% (erano rimaste al %d%%)

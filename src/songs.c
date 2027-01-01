@@ -16,6 +16,8 @@
 #include "lang.h"
 #include "plat.h"
 
+int song_speed_mine, song_speed_was;
+
 Config cfg;
 static Song * songs;
 static int count, cap;
@@ -1227,7 +1229,7 @@ void config_load(void)
     config_defaults();
     int look = 0, notes_look = 0, old_flash = 0, defaults2 = 0, ratings3 = 0, menus2 = 0;
     bool flat = false;   // notes_look: settings saved since notes face you by default
-    bool hw_latency_said = false, window_gh3 = false, pics2 = false, pics3 = false, pics4 = false, hw_axel = false, hw_own = false;
+    bool speed_set = false, hw_latency_said = false, window_gh3 = false, pics2 = false, pics3 = false, pics4 = false, hw_axel = false, hw_own = false;
     char path[400];
     snprintf(path, sizeof(path), "%ssettings.txt", player_dir());
     FILE * f = fopen(path, "r");
@@ -1338,6 +1340,8 @@ void config_load(void)
             cfg.metronome = n != 0;
         else if (strcmp(k, "song_speed") == 0)
             cfg.song_speed = n < 50 ? 50 : n > 150 ? 150 : n / 5 * 5;
+        else if (strcmp(k, "speed_set") == 0)
+            speed_set = true;
         else if (strcmp(k, "hit_window") == 0)
             cfg.hit_window = n < 0 ? 0 : n > 5 ? 5 : n;
         else if (strcmp(k, "rival") == 0)
@@ -1513,6 +1517,10 @@ void config_load(void)
             if (cfg.key_sc[a] <= 0)
                 cfg.key_sc[a] = def[a];
     }
+    // L or R on a song's screen changed the speed of every song from then on, and they're frets on a controller: a run of songs at 105% with nobody having asked for it ("timing not right yet" - the user,
+    // and it wasn't). One left from then is taken off, once; what's set in the Options since stays
+    if (!speed_set && cfg.song_speed != 100)
+        song_speed_was = cfg.song_speed, cfg.song_speed = 100;
     // the timing window's default was Normal: Guitar Hero 3's now, once (one picked after that stays, Normal too)
     if (!window_gh3 && cfg.hit_window == 0)
         cfg.hit_window = 4;
@@ -1603,8 +1611,8 @@ static void config_save_now(void)
     fprintf(f, "touch_hands = %d\ndefaults2 = 1\nratings3 = 1\nmenus2 = 1\nstrum = %d\n", cfg.touch_frets, cfg.strum);
     fprintf(f, "double_kick = %d\nfive_pads = %d\neasy_sustains = %d\nno_count_in = %d\nstage_screens = %d\nno_progress = %d\ncup_skin = %d\n", cfg.double_kick, cfg.five_pads, cfg.easy_sustains,
             cfg.no_count_in, cfg.stage_screens, cfg.no_progress, cfg.cup_skin);
-    fprintf(f, "no_ghost = %d\nnotes_look = 1\nrival = %d\nhit_window = %d\nwindow_gh3 = 1\nlight_fx = %d\nmetronome = %d\nsong_speed = %d\n", cfg.no_ghost, cfg.rival, cfg.hit_window,
-            cfg.light_fx, cfg.metronome, cfg.song_speed);
+    fprintf(f, "no_ghost = %d\nnotes_look = 1\nrival = %d\nhit_window = %d\nwindow_gh3 = 1\nlight_fx = %d\nmetronome = %d\nsong_speed = %d\nspeed_set = 1\n", cfg.no_ghost, cfg.rival, cfg.hit_window,
+            cfg.light_fx, cfg.metronome, song_speed_mine ? song_speed_mine : cfg.song_speed);
     fprintf(f, "still_camera = %d\nframe_rate = %d\nfps_cap = %d\nvsync = %d\nrender_scale = %d\n", cfg.still_camera, cfg.frame_rate, cfg.fps_cap, cfg.vsync ? 1 : 0, cfg.render_scale);
     fprintf(f, "taps = %d\n", cfg.taps);
     fprintf(f, "arcade = %d\n", cfg.arcade);

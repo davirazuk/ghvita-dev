@@ -206,6 +206,8 @@ static inline int band_look(int r)
 }
 void config_load(void);
 void config_save(void);
+extern int song_speed_mine;             // the speed that's theirs, while one picked on a song's own screen stands in cfg: what's saved (0: cfg's is theirs)
+extern int song_speed_was;              // a speed left on by a press on a song's screen, before that was only that song's (config_load put it back to 100: main.c says so; 0: none)
 extern void (*config_before_save)(Config * c);   // fixes cfg's copy before it's written (a Tour song's debuffs aren't yours)
 extern bool cfg_borrowed;   // a replay's settings are in cfg for now: config_save leaves the file alone
 void config_defaults(void);
