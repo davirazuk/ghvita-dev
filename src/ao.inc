@@ -52,7 +52,7 @@ static void ao_make(Band3D * m)
     if (!x)
         return;
     for (int pi = 0, at = 0; pi < me->nparts; at += me->parts[pi++].vc)
-        for (int i = 0; i < me->parts[pi].vc - me->parts[pi].added; i++) {
+        for (int i = 0; i < me->parts[pi].vc; i++) {
             float n[3];
             ao_pose(m, F, &me->parts[pi].v[i], x[at + i], n);
             if (ao_class(&me->parts[pi], me->parts[pi].v[i].j[0]))
@@ -74,7 +74,7 @@ static void ao_make(Band3D * m)
         const B3Part * p = &me->parts[pi];
         for (int t = 0; t < p->tc; t++) {
             const uint16_t * q = &p->idx[t * 3];
-            if (q[0] >= p->vc - p->added || q[1] >= p->vc - p->added || q[2] >= p->vc - p->added)
+            if (ADDED_IN(p, q[0]) || ADDED_IN(p, q[1]) || ADDED_IN(p, q[2]))
                 continue;
             const int cl = ao_class(p, p->v[q[0]].j[0]);
             const float * a = x[at + q[0]], * b = x[at + q[1]], * c = x[at + q[2]];
@@ -122,7 +122,7 @@ static void ao_make(Band3D * m)
             const B3Part * p = &to->parts[pi];
             for (int i = 0; i < p->vc; i++) {
                 const B3Vert * v = &p->v[i];
-                const int w = at + i, cl = i < p->vc - p->added ? ao_class(p, v->j[0]) : 0;
+                const int w = at + i, cl = !ADDED_IN(p, i) ? ao_class(p, v->j[0]) : 0;
                 ao[w] = 0, one[w] = w, next[w] = -1;
                 if (!cl)
                     continue;
@@ -187,7 +187,7 @@ static void ao_make(Band3D * m)
                     ao[w] = acc[one[w]] / cnt[one[w]];
         }
         for (int pi = 0, at = 0; pi < to->nparts; at += to->parts[pi++].vc)
-            for (int i = 0; i < to->parts[pi].vc - to->parts[pi].added; i++)
+            for (int i = 0; i < to->parts[pi].vc; i++)
                 if (ao_class(&to->parts[pi], to->parts[pi].v[i].j[0]))
                     to->parts[pi].v[i].j[3] = (uint8_t)(255 * fminf(0.85f, ao[at + i])), sum += ao[at + i], all++;
         free(ao), free(one);

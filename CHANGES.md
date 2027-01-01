@@ -2,6 +2,13 @@
 
 Every change to the standalone game and to the port workspace is listed here, newest first.
 
+## 2027-01-01 (15) — Rounder people
+- **Everybody's arms, shoulders, chins and boots are round, and so are the drums** (`round.inc`). World Tour's bodies have a dozen corners round an arm, and close by on a big screen that's a shoulder made of straight lines. As they load, each line that should be an arc gets a corner in the middle of
+  it, out on the arc (a PN triangle's edge), worked out from where its ends are and nothing else, so what met still meets; a hoop's or a rim's goes round as its neighbours along it do. A third more corners, 10 to 20 ms a head as a song loads, and a tenth of a millisecond a frame for the band.
+  Left as it was: hollows, a sheet's edge, spikes, whatever has something over it within two centimetres (skin under leggings came through them), and guitars. What's measured of a body - its joints, its grips, where a hand comes down - goes by its own corners alone (`ROUND_IN`).
+  All 98 of them, front and back, held against how they were. Not on the Vita, a phone or the web. `GHV_NOROUND=1`: as they were.
+- A replay from before the judging learned anything is judged from the notes, whatever its player has learned since.
+
 ## 2027-01-01 (14) — Judged where you press, and a band that doesn't twitch
 - **The judging goes to where the player presses** (`game_learn_timing`, `cfg.own_ms`). Nobody presses on the beat itself: two songs of a good player's had their middle 16 and 24 ms early on every fret, chord and speed alike, and a third of what they'd felt as right was a GOOD. After every run that counts
   the middle of its presses is taken, and the next song's judged from there (three quarters of the way after 400 notes, 60 ms at most). What's seen and heard stays where it was: the clock goes one way and the picture as much the other. Options, Calibration, "Learns your timing" says how much and turns

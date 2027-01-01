@@ -61,6 +61,7 @@ typedef struct {
     Tex * tex;
     int vc, tc;
     int added;                  // of those corners, the last ones ours (strings_join): not the guitar's own shape
+    int round;                  // and the last of a body's, put in to round it off (round_parts): what's measured of it - where a bone is, a joint, a grip - goes by its own alone, or the hands come down elsewhere
     B3Vert * v;
     float * uv;                 // the texture places packed tight (vitaGL copies what it's given every draw)
     uint16_t * idx;
@@ -80,6 +81,9 @@ typedef struct {
     uint8_t * metal;            // an instrument's hardware: each corner's metal, its colour and how much of the paint under it that hides (0: none there; NULL: none of it is. metal_find)
 #endif
 } B3Part;
+#define OWN_VC(P) ((P)->vc - (P)->added - (P)->round)
+#define ROUND_IN(P, I) ((I) >= (P)->vc - (P)->round)             // (one of those: the very last)
+#define ADDED_IN(P, I) ((I) >= OWN_VC(P) && !ROUND_IN(P, I))     // (one of ours)
 
 
 // a model's parts that share a picture, drawn as one (their triangles' corners into the whole posed mesh)
@@ -1535,6 +1539,11 @@ static void metal_find(B3Part * p, const char * tex, const char * path)
 }
 #endif
 
+#if !defined(__vita__) && !defined(GHV_ES) && !defined(__EMSCRIPTEN__)
+static double real_us(void);
+#include "round.inc"
+#endif
+
 static long read_parts(B3Mesh * mesh, int nparts, int nbones, const uint8_t * d, long size, long at, bool mipmaps)
 {
     char path[512];
@@ -2413,6 +2422,9 @@ Band3D * band3d_load(const char * name, int hue)
         mark_loop(m, m->mats, m->nframes, m->layer[0], m->layer[1], m->alt, m->alt_frames);
 #ifndef __vita__
     strap_make(m, name);
+#if !defined(GHV_ES) && !defined(__EMSCRIPTEN__)
+    round_parts(&m->lod[0], m->name);       // (after the strap: what's under that stays as it is)
+#endif
     ao_make(m);
 #endif
     return m;
@@ -3065,6 +3077,9 @@ Band3D * band3d_load_look(const char * moves, const char part[ROCK_KINDS][16], c
     char own[40];
     snprintf(own, sizeof(own), "%s %s", part[ROCK_INST], part[ROCK_TOP]);
     strap_make(m, own);
+#if !defined(GHV_ES) && !defined(__EMSCRIPTEN__)
+    round_parts(&m->lod[0], m->name);       // (after the strap: what's under that stays as it is)
+#endif
     ao_make(m);
 #endif
     return m;
@@ -3619,6 +3634,8 @@ static void face_find(Band3D * m)
     int n[2] = {0, 0}, lips = 0;
     for (int i = 0; faced(m) && m->nhead && i < m->lod[0].nparts; i++)
         for (int v = 0; v < m->lod[0].parts[i].vc; v++) {
+            if (ROUND_IN(&m->lod[0].parts[i], v))
+                continue;
             const int b = m->lod[0].parts[i].v[v].j[0];
             n[0] += b == FB_EYE, n[1] += b == FB_EYE + 1, lips += b >= FB_LOW_CORNER && b < FB_NOSE;
         }
@@ -4063,6 +4080,8 @@ static bool mesh_wrist(const Band3D * m, int fore, int hand, float out[3])
     const B3Mesh * me = &m->lod[0];
     for (int pi = 0; pi < me->nparts; pi++)
         for (int i = 0; i < me->parts[pi].vc; i++) {
+            if (ROUND_IN(&me->parts[pi], i))
+                continue;
             const B3Vert * v = &me->parts[pi].v[i];
             int o = v->j[0] == hand ? v->j[1] : v->j[1] == hand ? v->j[0] : -1;
             int w = v->w[0] < v->w[1] ? v->w[0] : v->w[1];
@@ -4742,7 +4761,7 @@ static void gtr_geom(Band3D * m)
     double c[3] = {0, 0, 0}, C[3][3] = {{0}};
     int n = 0;
     for (int pi = 0; pi < me->nparts; pi++)
-        for (int i = 0; i < me->parts[pi].vc - me->parts[pi].added; i++) {
+        for (int i = 0; i < OWN_VC(&me->parts[pi]); i++) {
             const B3Vert * v = &me->parts[pi].v[i];
             if (v->j[0] != GUITAR_BODY)
                 continue;
@@ -4760,7 +4779,7 @@ static void gtr_geom(Band3D * m)
     for (int a = 0; a < 3; a++)
         c[a] /= n;
     for (int pi = 0; pi < me->nparts; pi++)
-        for (int i = 0; i < me->parts[pi].vc - me->parts[pi].added; i++) {
+        for (int i = 0; i < OWN_VC(&me->parts[pi]); i++) {
             const B3Vert * v = &me->parts[pi].v[i];
             if (v->j[0] != GUITAR_BODY)
                 continue;
@@ -4802,7 +4821,7 @@ static void gtr_geom(Band3D * m)
     // the headstock's end: the further from the middle
     double tmin = 1e9, tmax = -1e9;
     for (int pi = 0; pi < me->nparts; pi++)
-        for (int i = 0; i < me->parts[pi].vc - me->parts[pi].added; i++) {
+        for (int i = 0; i < OWN_VC(&me->parts[pi]); i++) {
             const B3Vert * v = &me->parts[pi].v[i];
             if (v->j[0] != GUITAR_BODY)
                 continue;
@@ -4837,7 +4856,7 @@ static void gtr_geom(Band3D * m)
         break;
     bn = -1e9, wlo = 1e9, whi = -1e9, cnt = 0;
     for (int pi = 0; pi < me->nparts; pi++)
-        for (int i = 0; i < me->parts[pi].vc - me->parts[pi].added; i++) {
+        for (int i = 0; i < OWN_VC(&me->parts[pi]); i++) {
             const B3Vert * v = &me->parts[pi].v[i];
             if (v->j[0] != GUITAR_BODY)
                 continue;
@@ -4884,7 +4903,7 @@ static void gtr_geom(Band3D * m)
         // its ends - 2 cm slices with none, 16 cm or more of them, from a third of the way out)
         unsigned char cnt2[96] = {0};
         for (int pi = 0; pi < me->nparts; pi++)
-            for (int i = 0; i < me->parts[pi].vc - me->parts[pi].added; i++) {
+            for (int i = 0; i < OWN_VC(&me->parts[pi]); i++) {
                 const B3Vert * v = &me->parts[pi].v[i];
                 if (v->j[0] != GUITAR_BODY)
                     continue;
@@ -4914,7 +4933,7 @@ static void gtr_geom(Band3D * m)
         for (int k = 0; k < 80; k++)
             wl[k] = nl[k] = 1e9f, wh[k] = nh[k] = -1e9f;
         for (int pi = 0; pi < me->nparts; pi++)
-            for (int i = 0; i < me->parts[pi].vc - me->parts[pi].added; i++) {
+            for (int i = 0; i < OWN_VC(&me->parts[pi]); i++) {
                 const B3Vert * v = &me->parts[pi].v[i];
                 if (v->j[0] != GUITAR_BODY)
                     continue;
@@ -5186,7 +5205,7 @@ static void hug_init(Band3D * m, struct Hug * h)
     const B3Mesh * me = &m->lod[0];
     float x0 = 1e9f, x1 = -1e9f;
     for (int pi = 0; pi < me->nparts; pi++)
-        for (int i = 0; i < me->parts[pi].vc - me->parts[pi].added; i++)
+        for (int i = 0; i < OWN_VC(&me->parts[pi]); i++)
             if (me->parts[pi].v[i].j[0] == GUITAR_BODY)
                 x0 = fminf(x0, me->parts[pi].v[i].p[0]), x1 = fmaxf(x1, me->parts[pi].v[i].p[0]);
     if (x1 - x0 < 0.5f)
@@ -5195,7 +5214,7 @@ static void hug_init(Band3D * m, struct Hug * h)
     for (int k = 0; k < HUG_K; k++)
         h->lo[k] = h->back[k] = 1e9f, h->hi[k] = -1e9f;
     for (int pi = 0; pi < me->nparts; pi++)
-        for (int i = 0; i < me->parts[pi].vc - me->parts[pi].added; i++) {
+        for (int i = 0; i < OWN_VC(&me->parts[pi]); i++) {
             const B3Vert * v = &me->parts[pi].v[i];
             const int b = v->j[0];
             if (b == GUITAR_BODY) {
@@ -5979,6 +5998,8 @@ static void feet_init(Band3D * m)
             for (int pi = 0; pi < m->lod[0].nparts; pi++) {
                 const B3Part * p = &m->lod[0].parts[pi];
                 for (int i = 0; i < p->vc; i++) {
+                    if (ROUND_IN(p, i))
+                        continue;
                     const B3Vert * v = &p->v[i];
                     if ((v->j[0] != foot[k] && v->j[0] != toe[k]) || v->p[1] > 0.2f)
                         continue;
@@ -6836,6 +6857,8 @@ static void bind_trunk(Band3D * m)
     const B3Mesh * me = &m->lod[0];
     for (int pi = 0; pi < me->nparts; pi++)
         for (int i = 0; i < me->parts[pi].vc; i++) {
+            if (ROUND_IN(&me->parts[pi], i))
+                continue;
             const B3Vert * v = &me->parts[pi].v[i];
             const int b = v->j[0];
             if (!((b >= 1 && b <= 4) || (b >= 29 && b <= 32)))
@@ -8102,6 +8125,8 @@ static void kit_hands(Band3D * m)
         const B3Mesh * me = &m->lod[0];
         for (int pi = 0; pi < me->nparts; pi++)
             for (int i = 0; i < me->parts[pi].vc; i++) {
+                if (ROUND_IN(&me->parts[pi], i))
+                    continue;
                 const B3Vert * v = &me->parts[pi].v[i];
                 if (v->j[0] != STICK + h)
                     continue;
@@ -8284,6 +8309,8 @@ static bool mesh_joint(const Band3D * m, int a, int b, float out[3])
     const B3Mesh * me = &m->lod[0];
     for (int pi = 0; pi < me->nparts; pi++)
         for (int i = 0; i < me->parts[pi].vc; i++) {
+            if (ROUND_IN(&me->parts[pi], i))
+                continue;
             const B3Vert * v = &me->parts[pi].v[i];
             const int w = v->w[0] < v->w[1] ? v->w[0] : v->w[1];
             if (w < 16 || !((v->j[0] == a && v->j[1] == b) || (v->j[0] == b && v->j[1] == a)))
@@ -8314,13 +8341,18 @@ static bool rigid_joint(const Band3D * m, int a, int b, float out[3])
         // (the palm's end there is the one by this finger, not all along the knuckles)
         #define TOWARD(v) (side ? -hypotf(hypotf((v)->p[0] - end[0][0], (v)->p[1] - end[0][1]), (v)->p[2] - end[0][2]) : dot3((v)->p, d))
         for (int pi = 0; pi < me->nparts; pi++)
-            for (int i = 0; i < me->parts[pi].vc; i++)
+            for (int i = 0; i < me->parts[pi].vc; i++) {
+                if (ROUND_IN(&me->parts[pi], i))
+                    continue;
                 if (me->parts[pi].v[i].j[0] == of)
                     top = fmaxf(top, TOWARD(&me->parts[pi].v[i]));
+            }
         double c[3] = {0};
         int n = 0;
         for (int pi = 0; pi < me->nparts; pi++)
             for (int i = 0; i < me->parts[pi].vc; i++) {
+                if (ROUND_IN(&me->parts[pi], i))
+                    continue;
                 const B3Vert * v = &me->parts[pi].v[i];
                 if (v->j[0] == of && TOWARD(v) > top - 0.004f) {
                     for (int k = 0; k < 3; k++)
@@ -8366,6 +8398,8 @@ static void fret_joints(Band3D * m)
             d[k] /= l;
         for (int pi = 0; pi < me->nparts; pi++)
             for (int i = 0; i < me->parts[pi].vc; i++) {
+                if (ROUND_IN(&me->parts[pi], i))
+                    continue;
                 const B3Vert * v = &me->parts[pi].v[i];
                 if (v->j[0] != b + 2)
                     continue;
@@ -11670,8 +11704,10 @@ static void bcen_init(Band3D * m)
         const B3Mesh * me = &m->lod[0];
         for (int pi = 0; pi < me->nparts; pi++)
             for (int i = 0; i < me->parts[pi].vc; i++) {
+                if (ROUND_IN(&me->parts[pi], i))
+                    continue;
                 const B3Vert * v = &me->parts[pi].v[i];
-                if (v->j[0] == RARM_PALM && i >= me->parts[pi].vc - me->parts[pi].added)
+                if (v->j[0] == RARM_PALM && ADDED_IN(&me->parts[pi], i))
                     continue;           // (the pick isn't the palm: four points of it moved the palm's middle, and no hand could be made of that)
                 if (v->j[0] < 128)
                     for (int c = 0; c < 3; c++)
@@ -11702,6 +11738,8 @@ static void bcen_init(Band3D * m)
             double C[3][3] = {{0}};
             for (int pi = 0; pi < me->nparts; pi++)
                 for (int i = 0; i < me->parts[pi].vc; i++) {
+                    if (ROUND_IN(&me->parts[pi], i))
+                        continue;
                     const B3Vert * v = &me->parts[pi].v[i];
                     if (v->j[0] != 125)
                         continue;
@@ -11726,6 +11764,8 @@ static void bcen_init(Band3D * m)
             for (int pass = 0; pass < 2; pass++)
                 for (int pi = 0; pi < me->nparts; pi++)
                     for (int i = 0; i < me->parts[pi].vc; i++) {
+                        if (ROUND_IN(&me->parts[pi], i))
+                            continue;
                         const B3Vert * v = &me->parts[pi].v[i];
                         if (v->j[0] != 125)
                             continue;
@@ -12623,7 +12663,7 @@ static void gloss_make(Band3D * m, B3Mesh * mesh)
                 int of[3] = {-1, -1, -1};
                 for (int c = 0; c < 3; c++) {
                     const B3Vert * v = &p->v[p->idx[k * 3 + c]];
-                    for (int b = 0; b < mesh->gloss.nb && v->w[0] > 250 && p->idx[k * 3 + c] < p->vc - p->added; b++)
+                    for (int b = 0; b < mesh->gloss.nb && v->w[0] > 250 && !ADDED_IN(p, p->idx[k * 3 + c]); b++)
                         if (v->j[0] == mesh->gloss.b[b].bone)
                             of[c] = b;
                 }

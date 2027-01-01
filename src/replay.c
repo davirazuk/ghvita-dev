@@ -435,6 +435,7 @@ bool replay_load(const char * path)
     if (ok) {
         // settings added since are yours; ones it has that this version doesn't are skipped
         play.cfg = cfg;
+        play.cfg.own_ms = 0;            // (but for where its player was judged from: one from before that was learned was judged from the notes)
         size_t take = h.cfg_size < sizeof(Config) ? h.cfg_size : sizeof(Config);
         ok = fread(&play.cfg, take, 1, f) == 1 && fseek(f, (long)(h.cfg_size - take), SEEK_CUR) == 0;
     }
