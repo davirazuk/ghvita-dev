@@ -13054,7 +13054,6 @@ static bool game_load(Song * song, int part, int diff)
     // what its highway runs at too (setup_highway). It was 2.33, 1.5, 1.29 and 1.11, scroll_time over game_speed, and a third too fast. On our highway, which has the far end theirs has,
     // that puts a note where theirs is all through its last second, a few lines out at the most; a longer or a shorter one runs at the same pace)
     static const double gh3_look[4] = {2.5, 2.0, 1.75, 1.5};
-    const double far_end = cfg.hw_length == 0 ? 8.5 : cfg.hw_length == 2 ? 14.5 : 11.0;
     G.speed = (cfg.speed > 10 ? 11.0 / gh3_look[G.diff & 3] : 4.0 + cfg.speed * 0.8) * (gmods.speed_k > 0.2f ? gmods.speed_k : 1);   // (the Tour's Hyperspeed)
     G.highway = strcmp(cfg.highway, "own") ? res_highway(cfg.highway) : NULL;     // ("own": the guitarist's, once picked)
     pick_venue(song);
@@ -17206,6 +17205,11 @@ static void draw_highway(void)
         float d = classic ? (measure ? 0.26f : 0.13f) : measure ? 0.07f : 0.045f;
         uint32_t col = with_alpha(classic ? (measure ? RGBA(235, 235, 245, 255) : RGBA(190, 185, 200, 170))
                                           : measure ? RGBA(215, 210, 225, 230) : RGBA(170, 165, 185, 140), fade(z));
+        if (!classic && z > -0.5f && z < 0.9f) {
+            // (it lights as it comes to the strikeline: the beat, seen where the notes are struck)
+            const float at = 1 - fabsf(z - 0.2f) / 0.7f;
+            d *= 1 + 0.8f * at, col = with_alpha(RGBA(255, 250, 235, 255), fminf(1, (measure ? 0.9f : 0.55f) + 0.35f * at));
+        }
         flat(-HALF_W + 0.05f, HALF_W - 0.05f, z - d / 2, z + d / 2, 0.005f, measure ? bar_l : bar_m, 0, 1, col, col);
     }
     draw_hit_window();

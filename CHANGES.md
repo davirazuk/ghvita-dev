@@ -2,6 +2,10 @@
 
 Every change to the standalone game and to the port workspace is listed here, newest first.
 
+## 2027-01-01 (4) — Light on the board
+- **The notes' colours are on the lacquer under them**, more as they come near, and **a hit lights the board** as brightly as the fire over it, with a soft flash that runs up its lane (`fx_board_light`): it was half of that and gone in a tenth of a second, and the board under a
+  burst of flame as dark as ever. Beat lines light as they come to the strikeline. Off with the light effects, as the lamps on it are. `GHV_OLDBOARD=1`: as before.
+
 ## 2027-01-01 (3) — Guitar Hero 3's speed, as its own scripts have it; chords on buttons
 - **Note speed "Guitar Hero 3" is Guitar Hero 3's**: a note's 1.5 s on its way on Expert, 1.75 on Hard, 2 on Medium and 2.5 on Easy. It was 1.11, 1.29, 1.5 and 2.33, a third too fast: `scroll_time` over `game_speed`, where its highway runs at `scroll_time` less `destroy_time`
   (setup_highway, read from the game's own disc). Against the perspective its scripts make (generate_pos_table) ours has a note within a few lines of theirs all through its last second. And notes at that speed are whole nearly to the far end, as there.

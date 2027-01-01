@@ -84,6 +84,18 @@ static void spark_streak(const Sprite * s, const float eye[3], const float p[3],
     gfx_quad((const float (*)[3])q, uv, cc);
 }
 
+static bool board_old(void)
+{
+#ifndef __vita__
+    static int v = -1;
+    if (v < 0)
+        v = getenv("GHV_OLDBOARD") != NULL;         // tests: the board's light as it was
+    return v;
+#else
+    return false;
+#endif
+}
+
 // the light the hits throw on the board, and what the stage's lamps do on its lacquer: under the strings and the notes
 static void fx_board_light(void)
 {
@@ -112,15 +124,47 @@ static void fx_board_light(void)
     for (int l = 0; l < G.lanes; l++) {
         const float k = (float)(G.t - G.flame_t[l]);
         const bool on = (holding & (1u << l)) != 0;
-        if ((k < 0 || k > 0.34f) && !on)
+        if ((k < 0 || k > 0.5f) && !on)
             continue;
-        const float a = on ? 0.26f + 0.05f * sinf((float)G.t * 33 + l * 2.1f) : 0.50f * expf(-k / 0.085f), x = lane_x(l);
+        // (as bright as the fire over it is: at half of this, and gone in a tenth of a second, the board under a burst of flame was as dark as ever)
+        const float a = on ? 0.34f + 0.07f * sinf((float)G.t * 33 + l * 2.1f) : board_old() ? 0.50f * expf(-k / 0.085f) : 0.95f * expf(-k / 0.13f), x = lane_x(l);
         const uint32_t c = G.sp_active ? RGBA(110, 195, 255, 255) : lane_colour[lane_art(l)];
         const float x0 = fmaxf(-HALF_W, x - 1.7f), x1 = fminf(HALF_W, x + 1.7f), u0 = pool->u0 + (pool->u1 - pool->u0) * (x0 - x + 1.7f) / 3.4f, u1 = pool->u0 + (pool->u1 - pool->u0) * (x1 - x + 1.7f) / 3.4f;
         const float p[4][3] = {{x0, 0.005f, -1.5f}, {x1, 0.005f, -1.5f}, {x1, 0.005f, 2.7f}, {x0, 0.005f, 2.7f}}, uv[4][2] = {{u0, pool->v0}, {u1, pool->v0}, {u1, pool->v1}, {u0, pool->v1}};
         const uint32_t w = with_alpha(c, a), cc[4] = {w, w, w, w};
         gfx_tex(pool->tex);
         gfx_quad(p, uv, cc);
+        if (!on && !board_old() && k < 0.26f) {
+            // and a flash that runs up the lane from it
+            const float run = k / 0.26f, z = 0.9f + 4.6f * run * (2 - run), b = 0.85f * (1 - run) * (1 - run), w0 = fmaxf(-HALF_W, x - 0.85f), w1 = fminf(HALF_W, x + 0.85f),
+                        s0 = pool->u0 + (pool->u1 - pool->u0) * (w0 - x + 0.85f) / 1.7f, s1 = pool->u0 + (pool->u1 - pool->u0) * (w1 - x + 0.85f) / 1.7f;
+            const float q[4][3] = {{w0, 0.005f, z - 2.6f}, {w1, 0.005f, z - 2.6f}, {w1, 0.005f, z + 2.6f}, {w0, 0.005f, z + 2.6f}},
+                        qv[4][2] = {{s0, pool->v0}, {s1, pool->v0}, {s1, pool->v1}, {s0, pool->v1}};
+            const uint32_t e = with_alpha(c, b), ec[4] = {e, e, e, e};
+            gfx_quad(q, qv, ec);
+        }
+    }
+    // the notes' own colours on the lacquer under them, more as they come near
+    const Part * part = G.part;
+    for (int i = G.first; !board_old() && !cfg.light_fx && !G.vocal && i < part->note_count; i++) {
+        const Note * n = &part->notes[i];
+        const float z = time_z(n->time / 1e6);
+        if (z > 7.5f)
+            break;
+        if (G.state[i] == HIT || z < -1.2f || (n->frets & FRET_OPEN))
+            continue;
+        const float near_ = 1 - fmaxf(0, z) / 7.5f, a = (G.state[i] == MISSED ? 0.08f : 0.72f) * near_ * (2 - near_) * (z < 0 ? 1 + z / 1.2f : 1);
+        for (int l = 0; l < G.lanes; l++) {
+            if (!(n->frets & (1u << l)))
+                continue;
+            const float x = lane_x(l), x0 = fmaxf(-HALF_W, x - 1.05f), x1 = fminf(HALF_W, x + 1.05f), u0 = pool->u0 + (pool->u1 - pool->u0) * (x0 - x + 1.05f) / 2.1f,
+                        u1 = pool->u0 + (pool->u1 - pool->u0) * (x1 - x + 1.05f) / 2.1f;
+            const float p[4][3] = {{x0, 0.006f, z - 1.05f}, {x1, 0.006f, z - 1.05f}, {x1, 0.006f, z + 1.0f}, {x0, 0.006f, z + 1.0f}},
+                        uv[4][2] = {{u0, pool->v0}, {u1, pool->v0}, {u1, pool->v1}, {u0, pool->v1}};
+            const uint32_t w = with_alpha(G.sp_active || (n->flags & NOTE_SP) ? RGBA(110, 195, 255, 255) : lane_colour[lane_art(l)], a), cc[4] = {w, w, w, w};
+            gfx_tex(pool->tex);
+            gfx_quad(p, uv, cc);
+        }
     }
     gfx_blend(BLEND_ALPHA);
 }
