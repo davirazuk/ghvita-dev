@@ -52,6 +52,7 @@ typedef struct {
     float pos, iw;              // where the light turns (N.L) and one over how softly
     float n1, ea, eb;           // the outline: how square on it's still the picture's own colour, and the curve to it
     float sp;                   // its shine
+    float wet;                  // and how much of a mirror it is (0..1): patent leather, vinyl, polished boots (cloth_gloss)
     uint8_t kind;               // 0 none (as its picture is), 1 cloth, 2 skin, 3 hair, 4 an instrument
 } PartMat;
 
@@ -113,6 +114,8 @@ typedef struct {
         uint8_t * of;                           // whose each corner is of these: a bone, three of its corners (in the whole mesh), and what turns their way in the model into axes
         struct { uint8_t bone; uint16_t v[3]; float inv[9]; } b[8];
     } gloss;
+    // and what of their clothes does: its corners in the whole mesh, which of them are one point (split where a picture's seam runs), its triangles and which way each is wound
+    struct { bool tried; int nv, nt, np; uint16_t * at, * idx, * pt; int8_t * way; float * k, * n, * xyz, * uv; uint32_t * col; } wet;
 #endif
     unsigned vb_all;            // every triangle of theirs in one list (band3d_shade), all of them
     uint16_t * all;
@@ -1179,6 +1182,9 @@ static void mat_set(PartMat * m, const uint8_t * r)
         for (int k = 0; k < 3; k++)
             m->f[k] *= gain, m->eg[k] *= gain;
     }
+    // (World Tour's own numbers: boots and buckles shine at a power of 20, a leather jacket and trousers at about 10, denim at 5; 15 and 100 are teeth and eyes)
+    if (kind == 1 && r[15] >= 150)
+        m->wet = r[16] >= 18 && r[16] <= 40 ? 1 : r[16] >= 8 && r[16] <= 12 ? 0.38f : 0;
     m->pos = r[12] / 100.0f;
     m->iw = 100.0f / (r[13] ? r[13] : 1);
     // the outline, as the shader has it: smoothstep(1.797 (0.592 (n.v)^p + 0.083)), its power by a curve through three
@@ -1814,6 +1820,8 @@ static void free_groups(B3Mesh * mesh)
     free(mesh->all);
 #ifndef __vita__
     free(mesh->gloss.at), free(mesh->gloss.idx), free(mesh->gloss.nor), free(mesh->gloss.xyz), free(mesh->gloss.uv), free(mesh->gloss.col), free(mesh->gloss.k), free(mesh->gloss.of);
+    free(mesh->wet.at), free(mesh->wet.idx), free(mesh->wet.pt), free(mesh->wet.way), free(mesh->wet.k), free(mesh->wet.n), free(mesh->wet.xyz), free(mesh->wet.uv), free(mesh->wet.col);
+    memset(&mesh->wet, 0, sizeof(mesh->wet));
     memset(&mesh->gloss, 0, sizeof(mesh->gloss));
 #endif
     mesh->vb_all = 0, mesh->all = NULL, mesh->nall = 0;
@@ -12105,92 +12113,193 @@ static void gloss_make(Band3D * m, B3Mesh * mesh)
     free(to), free(all);
 }
 
-static void band_gloss(Band3D * m, const Band3DDraw * d, B3Mesh * mesh, const float mv[16])
+// the camera out of the matrix that puts a pose on the screen: its right, its up, the way it looks, and where it is (x = y = w = 0 there)
+typedef struct { float r[3], u[3], f[3], eye[3]; } GlossCam;
+static bool gloss_cam(const float mv[16], GlossCam * g)
 {
-    static float much = -1;
-    if (much < 0)
-        much = getenv("GHV_GLOSS") ? (float)atof(getenv("GHV_GLOSS")) : 1;      // tests: this much of it (0: as before)
-    if (much <= 0 || (d->tint >> 24) != 255 || m->nbones < 128)
-        return;
-    if (!mesh->gloss.tried)
-        gloss_make(m, mesh);
-    Tex * hall = mesh->gloss.nt ? gloss_hall() : NULL;
-    if (!hall)
-        return;
-    // the camera out of the matrix: which way it looks, its right and its up, and where it is (x = y = w = 0 there)
-    float f[3] = {mv[3], mv[7], mv[11]}, r[3], u[3], eye[3];
-    const float fl = sqrtf(f[0] * f[0] + f[1] * f[1] + f[2] * f[2]);
-    if (fl < 1e-6f)
-        return;
     const float R[3][4] = {{mv[0], mv[4], mv[8], mv[12]}, {mv[1], mv[5], mv[9], mv[13]}, {mv[3], mv[7], mv[11], mv[15]}};
+    const float fl = sqrtf(R[2][0] * R[2][0] + R[2][1] * R[2][1] + R[2][2] * R[2][2]);
     const float det = R[0][0] * (R[1][1] * R[2][2] - R[1][2] * R[2][1]) - R[0][1] * (R[1][0] * R[2][2] - R[1][2] * R[2][0]) + R[0][2] * (R[1][0] * R[2][1] - R[1][1] * R[2][0]);
-    if (fabsf(det) < 1e-9f)
-        return;
+    if (fl < 1e-6f || fabsf(det) < 1e-9f)
+        return false;
     for (int c = 0; c < 3; c++) {
         float A[3][3];
         for (int i = 0; i < 3; i++)
             for (int k = 0; k < 3; k++)
                 A[i][k] = k == c ? -R[i][3] : R[i][k];
-        eye[c] = (A[0][0] * (A[1][1] * A[2][2] - A[1][2] * A[2][1]) - A[0][1] * (A[1][0] * A[2][2] - A[1][2] * A[2][0]) + A[0][2] * (A[1][0] * A[2][1] - A[1][1] * A[2][0])) / det;
+        g->eye[c] = (A[0][0] * (A[1][1] * A[2][2] - A[1][2] * A[2][1]) - A[0][1] * (A[1][0] * A[2][2] - A[1][2] * A[2][0]) + A[0][2] * (A[1][0] * A[2][1] - A[1][1] * A[2][0])) / det;
     }
     float rl = 0, ul = 0, a = 0, b = 0;
     for (int c = 0; c < 3; c++)
-        f[c] /= fl, a += R[0][c] * f[c], b += R[1][c] * f[c];
+        g->f[c] = R[2][c] / fl, a += R[0][c] * g->f[c], b += R[1][c] * g->f[c];
     for (int c = 0; c < 3; c++)
-        r[c] = R[0][c] - a * f[c], u[c] = -(R[1][c] - b * f[c]), rl += r[c] * r[c], ul += u[c] * u[c];     // (the screen's y goes down)
+        g->r[c] = R[0][c] - a * g->f[c], g->u[c] = -(R[1][c] - b * g->f[c]), rl += g->r[c] * g->r[c], ul += g->u[c] * g->u[c];     // (the screen's y goes down)
     rl = 1 / sqrtf(rl), ul = 1 / sqrtf(ul);
     for (int c = 0; c < 3; c++)
-        r[c] *= rl, u[c] *= ul;
+        g->r[c] *= rl, g->u[c] *= ul;
+    return true;
+}
+
+// what a corner at p facing n shows of the hall (uv), and how much of it: k, as bright as the light on it there (lit), in its colour half and half with white, more along the edges
+static inline uint32_t gloss_corner(const GlossCam * g, const float * p, float n[3], uint32_t lit, float k, const float ink[3], float uv[2])
+{
+    float v[3] = {p[0] - g->eye[0], p[1] - g->eye[1], p[2] - g->eye[2]}, vn = 0;
+    const float nl = 1 / sqrtf(n[0] * n[0] + n[1] * n[1] + n[2] * n[2] + 1e-12f), vl = 1 / sqrtf(v[0] * v[0] + v[1] * v[1] + v[2] * v[2] + 1e-12f);
+    for (int c = 0; c < 3; c++)
+        n[c] *= nl, v[c] *= vl, vn += v[c] * n[c];
+    float x = 0, y = 0, z = 0;
+    for (int c = 0; c < 3; c++) {
+        const float q = v[c] - 2 * vn * n[c];
+        x += q * g->r[c], y += q * g->u[c], z -= q * g->f[c];
+    }
+    const float w = 0.5f / sqrtf(x * x + y * y + (z + 1) * (z + 1) + 1e-6f);
+    uv[0] = 0.5f + x * w, uv[1] = 0.5f - y * w;
+    const float cr = (lit & 255) / 255.0f, cg = (lit >> 8 & 255) / 255.0f, cb = (lit >> 16 & 255) / 255.0f, top = fmaxf(cr, fmaxf(cg, cb)), e = 1 - (vn < 0 ? -vn : vn);
+    const float s = k * (0.50f + 0.50f * e * e * e) * (0.35f + 0.65f * top) * 0.92f;
+    #define GL8(C, K) ((uint32_t)(255 * fminf(1, s * (K) * (top + (C)))))
+    return GL8(cr, ink[0]) | GL8(cg, ink[1]) << 8 | GL8(cb, ink[2]) << 16 | 255u << 24;
+    #undef GL8
+}
+
+static void gloss_send(const float mv[16], Tex * hall, const float * xyz, const float * uv, const uint32_t * col, const uint16_t * idx, int n)
+{
+    gfx_mesh_state(false, 0);
+    gfx_mesh_bias(true);
+    gfx_blend(BLEND_ADD);
+    gfx_mesh_xf(mv, hall, xyz, uv, 8, col, idx, n);
+    gfx_blend(BLEND_ALPHA);
+    gfx_mesh_bias(false);
+    gfx_mesh_state(true, 0.45f);
+}
+
+static void wet_make(B3Mesh * mesh)
+{
+    mesh->wet.tried = true;
+    int nt = 0, nv = 0, at = 0;
+    for (int i = 0; i < mesh->nparts; at += mesh->parts[i++].vc)
+        if (mesh->parts[i].mat.wet > 0)
+            nt += mesh->parts[i].tc, nv += mesh->parts[i].vc;
+    if (!nt || at > 65535)
+        return;
+    mesh->wet.at = malloc((size_t)nv * 2), mesh->wet.pt = malloc((size_t)nv * 2), mesh->wet.idx = malloc((size_t)nt * 6), mesh->wet.way = malloc((size_t)nt);
+    mesh->wet.k = malloc((size_t)nv * 4), mesh->wet.n = malloc((size_t)nv * 12), mesh->wet.xyz = malloc((size_t)nv * 12), mesh->wet.uv = malloc((size_t)nv * 8), mesh->wet.col = malloc((size_t)nv * 4);
+    const B3Vert ** who = malloc((size_t)nv * sizeof(*who));
+    int * head = malloc(4096 * sizeof(int)), * next = malloc((size_t)nv * sizeof(int));
+    if (mesh->wet.at && mesh->wet.pt && mesh->wet.idx && mesh->wet.way && mesh->wet.k && mesh->wet.n && mesh->wet.xyz && mesh->wet.uv && mesh->wet.col && who && head && next) {
+        for (int i = 0; i < 4096; i++)
+            head[i] = -1;
+        int v = 0, t = 0, np = 0;
+        at = 0;
+        for (int i = 0; i < mesh->nparts; at += mesh->parts[i++].vc) {
+            const B3Part * p = &mesh->parts[i];
+            if (p->mat.wet <= 0)
+                continue;
+            for (int k = 0; k < p->tc; k++, t++) {
+                float e[3], f[3], n[3], d = 0;
+                const B3Vert * a = &p->v[p->idx[k * 3]], * b = &p->v[p->idx[k * 3 + 1]], * c = &p->v[p->idx[k * 3 + 2]];
+                for (int q = 0; q < 3; q++)
+                    e[q] = b->p[q] - a->p[q], f[q] = c->p[q] - a->p[q], mesh->wet.idx[t * 3 + q] = (uint16_t)(v + p->idx[k * 3 + q]);
+                gloss_cross(e, f, n);
+                for (int q = 0; q < 3; q++)
+                    d += n[q] * (a->n[q] + b->n[q] + c->n[q]);
+                mesh->wet.way[t] = d < 0 ? -1 : 1;
+            }
+            for (int k = 0; k < p->vc; k++, v++) {
+                const B3Vert * a = who[v] = &p->v[k];
+                const unsigned h = ((unsigned)(int)(a->p[0] * 2000) * 73856093u ^ (unsigned)(int)(a->p[1] * 2000) * 19349663u ^ (unsigned)(int)(a->p[2] * 2000) * 83492791u) & 4095;
+                int q = head[h];
+                // (one point if they're in one place and face about one way: a coat's two sides are two)
+                while (q >= 0 && (gloss_far(who[q]->p, a->p) > 1e-9f || who[q]->n[0] * a->n[0] + who[q]->n[1] * a->n[1] + who[q]->n[2] * a->n[2] < 0.3f))
+                    q = next[q];
+                mesh->wet.pt[v] = q >= 0 ? mesh->wet.pt[q] : (uint16_t)np++;
+                next[v] = head[h], head[h] = v;
+                mesh->wet.at[v] = (uint16_t)(at + k);
+                mesh->wet.k[v] = p->mat.wet;
+            }
+        }
+        mesh->wet.nv = v, mesh->wet.nt = t, mesh->wet.np = np;
+    }
+    free(who), free(head), free(next);
+}
+
+// Leather, vinyl, polished boots. They bend, so which way each corner faces is made from the pose itself, its triangles' ways summed
+static void cloth_gloss(Band3D * m, B3Mesh * mesh, const float mv[16], const GlossCam * g, Tex * hall, float much)
+{
+    if (!mesh->wet.tried)
+        wet_make(mesh);
+    if (!mesh->wet.nt)
+        return;
+    static const float white[3] = {1, 1, 1};
+    const float * pose = m->pose[m->front], hand = band_flip() ? 1 : -1;
+    const uint32_t * lit = m->col[m->front];
+    float * N = mesh->wet.n;
+    memset(N, 0, (size_t)mesh->wet.np * 12);
+    for (int i = 0; i < mesh->wet.nv; i++)
+        memcpy(&mesh->wet.xyz[i * 3], pose + mesh->wet.at[i] * 3, 12);
+    for (int t = 0; t < mesh->wet.nt; t++) {
+        const uint16_t * q = &mesh->wet.idx[t * 3];
+        const float * a = &mesh->wet.xyz[q[0] * 3], * b = &mesh->wet.xyz[q[1] * 3], * c = &mesh->wet.xyz[q[2] * 3], w = hand * mesh->wet.way[t];
+        float e[3], f[3], n[3];
+        for (int k = 0; k < 3; k++)
+            e[k] = b[k] - a[k], f[k] = c[k] - a[k];
+        gloss_cross(e, f, n);
+        for (int k = 0; k < 3; k++) {
+            float * o = &N[mesh->wet.pt[q[k]] * 3];
+            o[0] += w * n[0], o[1] += w * n[1], o[2] += w * n[2];
+        }
+    }
+    for (int i = 0; i < mesh->wet.nv; i++) {
+        float n[3];
+        memcpy(n, &N[mesh->wet.pt[i] * 3], 12);
+        mesh->wet.col[i] = gloss_corner(g, &mesh->wet.xyz[i * 3], n, lit[mesh->wet.at[i]], much * 0.50f * mesh->wet.k[i], white, &mesh->wet.uv[i * 2]);
+    }
+    gloss_send(mv, hall, mesh->wet.xyz, mesh->wet.uv, mesh->wet.col, mesh->wet.idx, mesh->wet.nt * 3);
+}
+
+static void band_gloss(Band3D * m, const Band3DDraw * d, B3Mesh * mesh, const float mv[16])
+{
+    static float much = -1, clothes = 1;
+    if (much < 0) {
+        clothes = getenv("GHV_WET") ? (float)atof(getenv("GHV_WET")) : 1;      // tests: this much of it (0: as before), and of the clothes'
+        much = getenv("GHV_GLOSS") ? (float)atof(getenv("GHV_GLOSS")) : 1;
+    }
+    GlossCam g;
+    Tex * hall = much > 0 && (d->tint >> 24) == 255 && m->nbones >= 128 && gloss_cam(mv, &g) ? gloss_hall() : NULL;
+    if (!hall)
+        return;
+    if (!d->far && clothes > 0)
+        cloth_gloss(m, mesh, mv, &g, hall, much * clothes);
+    if (!mesh->gloss.tried)
+        gloss_make(m, mesh);
+    if (!mesh->gloss.nt)
+        return;
     const float * pose = m->pose[m->front];
+    const uint32_t * lit = m->col[m->front];
     // how each bone's turned in this pose (and mirrored: the stage's x may be, its z is)
     const float hand = band_flip() ? 1 : -1;
     float T[8][9];
     for (int b = 0; b < mesh->gloss.nb; b++) {
         const float * a = pose + mesh->gloss.b[b].v[0] * 3, * p1 = pose + mesh->gloss.b[b].v[1] * 3, * p2 = pose + mesh->gloss.b[b].v[2] * 3, * v = mesh->gloss.b[b].inv;
-        float e[3], g[3], h[3];
+        float e[3], f[3], h[3];
         for (int c = 0; c < 3; c++)
-            e[c] = p1[c] - a[c], g[c] = p2[c] - a[c];
-        gloss_cross(e, g, h);
+            e[c] = p1[c] - a[c], f[c] = p2[c] - a[c];
+        gloss_cross(e, f, h);
         for (int i = 0; i < 3; i++)
             for (int c = 0; c < 3; c++)
-                T[b][i * 3 + c] = e[i] * v[c] + g[i] * v[3 + c] + hand * h[i] * v[6 + c];
+                T[b][i * 3 + c] = e[i] * v[c] + f[i] * v[3 + c] + hand * h[i] * v[6 + c];
     }
-    const uint32_t * lit = m->col[m->front];
+    // (a cymbal's bronze, and so is what it mirrors)
+    static const float white[3] = {1, 1, 1}, bronze[3] = {1, 0.82f, 0.42f};
     for (int i = 0; i < mesh->gloss.nv; i++) {
         const float * p = pose + mesh->gloss.at[i] * 3, * bn = &mesh->gloss.nor[i * 3], * P = T[mesh->gloss.of[i]];
-        float n[3], v[3];
+        float n[3];
         for (int c = 0; c < 3; c++)
-            n[c] = P[c * 3] * bn[0] + P[c * 3 + 1] * bn[1] + P[c * 3 + 2] * bn[2], v[c] = p[c] - eye[c];
-        const float nl = 1 / sqrtf(n[0] * n[0] + n[1] * n[1] + n[2] * n[2] + 1e-12f), vl = 1 / sqrtf(v[0] * v[0] + v[1] * v[1] + v[2] * v[2] + 1e-12f);
-        float vn = 0;
-        for (int c = 0; c < 3; c++)
-            n[c] *= nl, v[c] *= vl, vn += v[c] * n[c];
-        float x = 0, y = 0, z = 0;
-        for (int c = 0; c < 3; c++) {
-            const float q = v[c] - 2 * vn * n[c];
-            x += q * r[c], y += q * u[c], z -= q * f[c];
-        }
-        const float k = 0.5f / sqrtf(x * x + y * y + (z + 1) * (z + 1) + 1e-6f);
-        mesh->gloss.uv[i * 2] = 0.5f + x * k, mesh->gloss.uv[i * 2 + 1] = 0.5f - y * k;
+            n[c] = P[c * 3] * bn[0] + P[c * 3 + 1] * bn[1] + P[c * 3 + 2] * bn[2];
         memcpy(&mesh->gloss.xyz[i * 3], p, 12);
-        // as bright as the light on it there, in its colour half and half with white; more along the edges
-        const uint32_t c = lit[mesh->gloss.at[i]];
-        const float cr = (c & 255) / 255.0f, cg = (c >> 8 & 255) / 255.0f, cb = (c >> 16 & 255) / 255.0f, top = fmaxf(cr, fmaxf(cg, cb)), e = 1 - (vn < 0 ? -vn : vn);
-        const float s = much * mesh->gloss.k[i] * (0.50f + 0.50f * e * e * e) * (0.35f + 0.65f * top) * 0.92f;
-        // (a cymbal's bronze, and so is what it mirrors)
         const int bone = mesh->gloss.b[mesh->gloss.of[i]].bone;
-        const bool cym = m->nbones > 128 && bone >= 129 && bone <= 132;
-        #define GL8(C, K) ((uint32_t)(255 * fminf(1, s * (K) * (top + (C)))))
-        mesh->gloss.col[i] = GL8(cr, 1) | GL8(cg, cym ? 0.82f : 1) << 8 | GL8(cb, cym ? 0.42f : 1) << 16 | 255u << 24;
-        #undef GL8
+        mesh->gloss.col[i] = gloss_corner(&g, p, n, lit[mesh->gloss.at[i]], much * mesh->gloss.k[i], m->nbones > 128 && bone >= 129 && bone <= 132 ? bronze : white, &mesh->gloss.uv[i * 2]);
     }
-    gfx_mesh_state(false, 0);
-    gfx_mesh_bias(true);
-    gfx_blend(BLEND_ADD);
-    gfx_mesh_xf(mv, hall, mesh->gloss.xyz, mesh->gloss.uv, 8, mesh->gloss.col, mesh->gloss.idx, mesh->gloss.nt * 3);
-    gfx_blend(BLEND_ALPHA);
-    gfx_mesh_bias(false);
-    gfx_mesh_state(true, 0.45f);
+    gloss_send(mv, hall, mesh->gloss.xyz, mesh->gloss.uv, mesh->gloss.col, mesh->gloss.idx, mesh->gloss.nt * 3);
 }
 #endif
 

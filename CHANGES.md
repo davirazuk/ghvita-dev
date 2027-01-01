@@ -2,6 +2,11 @@
 
 Every change to the standalone game and to the port workspace is listed here, newest first.
 
+## 2026-12-31 (night, 6) — Leather
+- **Leather, vinyl and polished boots mirror the hall too** (`cloth_gloss`; not on the Vita), softer than the guitars: World Tour's own materials say which they are (a shine's power of 20 on boots and buckles, about 10 on a leather jacket, 5 on denim, which stays as it
+  was). Clothes bend, so which way they face is made from the pose itself. `GHV_WET=0`: as before.
+- The PS5's own release: the packer's box sees Ubuntu's `/etc/alternatives`, where its clang++ is.
+
 ## 2026-12-31 (night, 5) — Nobody plays ball with a band that's dying
 - **A crowd that's turned on the band has put its beach balls away** (`ambient_mood`): they went on from hand to hand over people who were booing. And a third of them shout at the stage then, where one in seven did.
 
