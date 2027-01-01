@@ -392,6 +392,8 @@ static struct {
     BandPart band_part[4];              // each member's own part of the chart
     float stage_col[3], light_col[3];   // what the stage and its lights are tinted now (they glide to the show's)
     double show_t;
+    double bow_t;                       // the song's time as the last frame had it, for when its sound has run out (bow_on); and whether they've had enough of it
+    bool bow_skip;
     double end_at, ending_at[4];        // the song's last chord, and when each of them starts how they end it (plan_ending; 0 not)
     DiscDrum * drum_end;                // (the drummer's: World Tour's own after the last hit of one of its songs)
     DiscDrum * drum_wait;               // and how he sits a silence out
@@ -4974,6 +4976,7 @@ done:
     free(w);
 }
 
+static bool bow_on(void);
 static void cine_direct(double beat, bool solo)
 {
     const double bps = G.t > 0 ? (chart_quarters(G.chart, G.t + 0.5) - chart_quarters(G.chart, G.t)) * 2 : 2;     // (the song's beats a second now)
@@ -5948,25 +5951,48 @@ static void card_camera(double beat, bool solo, float * zoom, float * ax, float 
 }
 
 // (which shot it is, and which time it's on)
+static const float * bow_eye(void);
 static double cine_key(void)
 {
     if (cfg.band_pictures && !G.venue3d)
         return G.shot * 1e7 + card_cam.turn * 10.0;         // (Cardboard: whichever of its pictures, and which time over it)
-    return G.cine_shot * 1e7 + G.cine_who * 1e6 + (G.cine_real + 1) * 1e4 + G.cine_t0 + (G.wtv_ok ? G.wtv.note * 1e-3 : 0);
+    return (bow_eye() ? 5e8 : 0) + G.cine_shot * 1e7 + G.cine_who * 1e6 + (G.cine_real + 1) * 1e4 + G.cine_t0 + (G.wtv_ok ? G.wtv.note * 1e-3 : 0);
+}
+
+// The band's moment at the end (bow_on): two and a half seconds of the whole stage, and then from behind them, out over a floor that's theirs. Where the lens is, what it's on, and how wide it is;
+// NULL: not now, or nobody out there to see
+static const float * bow_eye(void)
+{
+    static float e[7];
+    if (!G.venue3d || !venue3d_disc(G.venue3d) || !bow_on() || G.rock < 0.4f || G.t < G.last_note_end + 2.5 || !strncmp(G.venue_zone, "studio", 6) || !strcmp(G.venue_zone, "tool"))
+        return NULL;
+    const float * m = venue3d_mark(G.venue3d, 1), t = (float)(G.t - G.last_note_end - 2.5);
+    e[0] = m[0] - 1.5f + 0.30f * t, e[1] = m[1] + 1.75f + 0.10f * t, e[2] = m[2] - 2.9f + 0.12f * t;
+    e[3] = m[0] + 0.5f, e[4] = m[1] + 1.05f, e[5] = m[2] + 7, e[6] = 66;
+    return e;
+}
+
+static const float * given_eye(void)
+{
+#ifndef __vita__
+    if (test_eye())
+        return test_eye();
+#endif
+    return bow_eye();
 }
 
 static CineCam cine_cam(double beat)
 {
     CineCam c = cine_cam_raw(beat);
-#ifndef __vita__
-    const float * e = test_eye();
+    {
+    const float * e = given_eye();
     if (e) {
         const float d[3] = {e[0] - e[3], e[1] - e[4], e[2] - e[5]}, flat = sqrtf(d[0] * d[0] + d[2] * d[2]);
         c.dist = sqrtf(flat * flat + d[1] * d[1]), c.yaw = atan2f(d[0], d[2]), c.pitch = atan2f(d[1], flat), c.roll = 0;
         c.cx = SCREEN_W / 2, c.cy = SCREEN_H / 2, c.ppm = SCREEN_W / 2 / (c.dist * tanf(e[6] * 0.00872665f));
         return c;
     }
-#endif
+    }
     const double k = cine_key();
     if (k != G.cam_key) {
         G.cam_key = k;
@@ -6012,12 +6038,10 @@ static void cine_mark(int r, float m[3])
 // middle of the band for the shot of them all
 static void cine_target(float at[3])
 {
-#ifndef __vita__
-    if (test_eye()) {
-        memcpy(at, test_eye() + 3, 12);
+    if (given_eye()) {
+        memcpy(at, given_eye() + 3, 12);
         return;
     }
-#endif
     if (wt_track_cam()) {
         memcpy(at, G.wt_pivot, sizeof(G.wt_pivot));
         return;
@@ -12239,6 +12263,7 @@ static void reset_play(void)
     G.free_hits = 0;
     G.free_t = -100;
     G.pyro_t = G.paper_t = G.rocket_t = G.gas_t = -100;
+    G.bow_t = -100, G.bow_skip = false;
     G.big_n = 0;
     G.party_t = -100;
     G.end_party = G.end_clap = false;
@@ -16473,6 +16498,29 @@ static Pad human_pad(const Pad * pad)
 }
 #endif
 
+// The last chord's rung out: the board and the meters go down out of the picture, and the stage is the band's for a few seconds, their last pose, the fire and the paper and the crowd. All of it
+// went on behind the highway, and the results were there a second and a half after the last note. Alone on the device and not against anybody: those who play together end together
+static bool bow_on(void)
+{
+#ifndef __vita__
+    static int off = -1;
+    if (off < 0)
+        off = getenv("GHV_NOBOW") != NULL;          // tests: as before
+    if (off)
+        return false;
+#endif
+    return !duo.on && !versus.on && !battle.on && !practice.on && !G.replaying && !G.arcade && !G.failed && !G.unstaged && !G.view_mode && G.last_note_end > 0;
+}
+
+// how far down they are, 0 to 1
+static float bow_down(void)
+{
+    if (!bow_on() || G.t < G.last_note_end)
+        return 0;
+    const float k = (float)((G.t - G.last_note_end - 0.45) / 0.8);
+    return k < 0 ? 0 : k > 1 ? 1 : k * k * (3 - 2 * k);
+}
+
 int game_update(const Pad * pad_in, uint32_t pressed)
 {
 #ifndef __vita__
@@ -16558,6 +16606,9 @@ static bool bot_slips(int i)
 static int game_tick(const Pad * pad, uint32_t pressed, const RFrame * rf)
 {
     G.t = rf ? rf->t : audio_song_time() - game_audio_offset_ms() / 1000.0;
+    if (!rf && G.bow_t > G.last_note_end && audio_song_finished() && bow_on())
+        G.t = G.bow_t + fminf(G.fstep, 6) / 60;         // (a song's sound that ends with its last note: the clock goes on without it)
+    G.bow_t = G.t;
 #ifndef __vita__
     if (getenv("GHV_CLOCKLOG")) {
         static double lt, lw;
@@ -16976,6 +17027,16 @@ static int game_tick(const Pad * pad, uint32_t pressed, const RFrame * rf)
             reset_play();
             // the result of a run is the point of practice: it shows even with popups off
             popup_always(t);
+        }
+        return GAME_PLAYING;
+    }
+    if (bow_on()) {
+        if (pressed && G.t > G.last_note_end + 1.4)
+            G.bow_skip = true;
+        // (a song that's gone badly gets less of it)
+        if (G.bow_skip || (G.t > G.last_note_end + (G.rock >= 0.5f ? 5.0 : 3.6) && (audio_song_finished() || G.t > G.song->length_ms / 1000.0 + 0.5))) {
+            G.done = true;
+            return GAME_DONE;
         }
         return GAME_PLAYING;
     }
@@ -21702,8 +21763,16 @@ static void draw_frame(bool live)
     }
     if (G.sp_flash > 0.02f && cfg.flashes < 2)
         sp_flash_draw(G.sp_flash, cfg.flashes ? 0.36f : 1);
+    // (all of it goes down together at the end: the projection's, and what's laid out on the screen)
+    const float bow = bow_down(), bow_px = 600 * bow, bow_keep = G.proj[9];
+    G.proj[9] += 2 * bow_px / SCREEN_H;
+    if (bow > 0) {
+        hud_oy = bow_px;
+        gfx_2d_xform(1, 0, bow_px);
+        gfx_2d();
+    }
     // every local player gets their own smaller highway and score
-    for (int who = 0; who < (duo.on ? duo.players : 1); who++) {
+    for (int who = 0; who < (duo.on ? duo.players : 1) && bow < 1; who++) {
         if (who)
             duo_swap(who);
         if (G.camera != cfg.camera || G.camera_tall != (plat_below() > 0) || G.camera_many != (duo.on && duo.players > 2))
@@ -21757,6 +21826,12 @@ static void draw_frame(bool live)
         }
         if (who)
             duo_swap(who);
+    }
+    G.proj[9] = bow_keep;
+    if (bow > 0) {
+        hud_oy = 0;
+        gfx_2d_xform(1, 0, 0);
+        gfx_2d();
     }
     if (duo.on && !G.view_mode)
         draw_band_top();

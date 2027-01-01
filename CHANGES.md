@@ -2,6 +2,10 @@
 
 Every change to the standalone game and to the port workspace is listed here, newest first.
 
+## 2027-01-01 (7) — Their moment at the end
+- **The last chord rung out, the board and the meters go down out of the picture** (`bow_on`) and the stage is the band's: their last pose, the fire, the paper, and then from behind them, out over the floor (`bow_eye`). Five seconds, less of it after a song that went badly, and any
+  button ends it. All of that went on behind the highway, and the results were there a second and a half after the last note. Alone on a device and not against anybody; not in practice, Arcade or a replay. `GHV_NOBOW=1`: as before.
+
 ## 2027-01-01 (6) — A pit, and clothes that swing
 - **A circle pit** (`pit_now`; on computers and the PS5, where the crowd's people and not pictures): in a loud chorus of a fast song, with the floor won over, a ring opens in the thick of it and they run round it, and close it again after. `GHV_PIT=1` all the time, `0` none.
 - **What they wear that hangs has a weight to it** (`cloth_swing`): Izzy's wrap, straps and tails lag behind the body and swing past it, as the hair does, and hardly in towards the legs. Zakk's kilt is his legs' skin and can't. `GHV_STIFFCLOTH=1`: as before.
