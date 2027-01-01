@@ -13763,7 +13763,26 @@ typedef struct {
     float * runs;               // a box (lo, hi) for each RUN_TRIS triangles, for venue3d_hit: made when first asked
     float * uv0;                // (a flipbook's or fire's own UVs, which its frame or flicker moves)
     int frame;
+#ifdef GHV_CORE
+    int16_t join;               // which of the venue's lists it's in, and one (0: it's drawn by itself), where its corners begin there, and its numbers
+    int jv, jat;
+#endif
 } V3Part;
+
+#ifdef GHV_CORE
+// The venue's still parts, up to 32 pictures in a draw (gfx_mesh_many). A PS5's driver wants 33 millionths of a second for each draw, whatever's in it, and a venue was ninety of them a
+// frame, every wall, rail and amp its own; and each that the lamps had moved on was written over in a buffer the card might be reading, which waits for the card
+typedef struct {
+    int vc, tc, ntex, n;
+    int * of;                   // its parts, in the order of their numbers
+    int tex[32];                // (a part that has each of its pictures)
+    uint32_t * col;
+    bool old;                   // colours that haven't been sent
+    uint8_t pass, ref;
+    bool one_sided;
+    unsigned vb_xyz, vb_uv, vb_col, vb_which, vb_idx;
+} V3Join;
+#endif
 
 // the glow pass's occluders as a few big meshes (see venue_occluders)
 typedef struct {
@@ -13799,6 +13818,11 @@ struct Venue3D {
     V3Occ * occ;
     int nocc;
     bool occ_built;
+#ifdef GHV_CORE
+    V3Join * join;
+    int njoin;
+    bool join_tried;
+#endif
     struct LampSet * rig;       // the show's lamps on its walls and floor (venue3d_lamps; NULL: none)
     unsigned lit_now;           // one more each time the lamps have moved
     struct { unsigned as; float light[3], back[3]; } round[4];  // venue3d_around's, and the lights they're of
@@ -13816,6 +13840,21 @@ struct Venue3D {
     VMove own[16];              // (and the cloths World Tour left still: LIVE_CLOTH)
     int nown;
 };
+
+#ifdef GHV_CORE
+static void venue_unjoin(Venue3D * v)
+{
+    for (int i = 0; i < v->njoin; i++) {
+        V3Join * j = &v->join[i];
+        gfx_vbo_free(j->vb_xyz), gfx_vbo_free(j->vb_uv), gfx_vbo_free(j->vb_col), gfx_vbo_free(j->vb_which), gfx_vbo_free(j->vb_idx);
+        free(j->of), free(j->col);
+    }
+    free(v->join);
+    v->join = NULL, v->njoin = 0;
+    for (int i = 0; v->parts && i < v->nparts; i++)
+        v->parts[i].join = 0;
+}
+#endif
 
 void venue3d_free(Venue3D * v)
 {
@@ -13866,6 +13905,9 @@ void venue3d_free(Venue3D * v)
         free(v->occ[i].idx);
     }
     free(v->occ);
+#ifdef GHV_CORE
+    venue_unjoin(v);
+#endif
     free(v->parts);
     free(v);
 }
@@ -16164,6 +16206,181 @@ void venue3d_shade(Venue3D * v, Tex * t, const float k[3])
         v->shade->k[c] = fminf(0.95f, k[c]);
 }
 
+enum { P_SOLID, P_CUT, P_SEEN, P_GLOW, P_N };
+
+#ifdef GHV_CORE
+// which pass a part that can share a draw is of; -1: it moves, flickers, is seen through or is a picture of its own
+static int join_pass(const V3Part * p)
+{
+    if (p->live || p->piece || p->move || p->fx || p->flicker || p->alpha || p->vc <= 0 || p->tc <= 0)
+        return -1;
+    return p->glow ? P_GLOW : p->mat && p->mat->ref == 0 ? P_SOLID : P_CUT;
+}
+
+static int join_ref(const V3Part * p)
+{
+    return p->mat ? p->mat->ref : 115;
+}
+
+static void venue_join(Venue3D * v)
+{
+    const int most = gfx_many() < 32 ? gfx_many() : 32, before = v->nparts;
+    v->join_tried = true;
+    if (most < 8 || getenv("GHV_NOVJOIN"))      // (GHV_NOVJOIN=1: each part its own draw, to compare)
+        return;
+    bool * done = calloc((size_t)v->nparts, 1);
+    int * in = malloc((size_t)v->nparts * sizeof(int)), * pic = malloc((size_t)v->nparts * sizeof(int)), gone = 0;
+    v->join = calloc(64, sizeof(V3Join));
+    bool ok = done && in && pic && v->join;
+    for (int i = 0; i < v->nparts && ok && v->njoin < 64; i++) {
+        const V3Part * a = &v->parts[i];
+        const int pass = join_pass(a);
+        if (done[i] || pass < 0)
+            continue;
+        V3Join j = {.pass = (uint8_t)pass, .ref = (uint8_t)join_ref(a), .one_sided = a->one_sided};
+        // (this one, and every one after it that's drawn the same way, while there's room for its corners and its picture. Each begins at a multiple of eight: the lamps' light is made eight corners
+        // at a time)
+        for (int k = i; k < v->nparts; k++) {
+            const V3Part * p = &v->parts[k];
+            if (done[k] || join_pass(p) != pass || p->one_sided != a->one_sided || (pass == P_CUT && join_ref(p) != j.ref) || j.vc + p->vc + 8 > 65535)
+                continue;
+            int t = 0;
+            while (t < j.ntex && v->parts[j.tex[t]].tex != p->tex)
+                t++;
+            if (t == j.ntex && t == most)
+                continue;
+            if (t == j.ntex)
+                j.tex[j.ntex++] = k;
+            done[k] = true, in[j.n] = k, pic[j.n++] = t;
+            j.vc += (p->vc + 7) & ~7, j.tc += p->tc;
+        }
+        if (j.n < 2)
+            continue;
+        float * xyz = calloc((size_t)j.vc, 12), * uv = calloc((size_t)j.vc, 8);
+        uint8_t * which = calloc((size_t)j.vc, 1);
+        uint16_t * idx = malloc((size_t)j.tc * 6);
+        j.of = malloc((size_t)j.n * sizeof(int)), j.col = calloc((size_t)j.vc, 4);
+        if ((ok = xyz && uv && which && idx && j.of && j.col)) {
+            int at = 0, n = 0;
+            for (int k = 0; k < j.n; k++) {
+                V3Part * p = &v->parts[j.of[k] = in[k]];
+                memcpy(xyz + at * 3, p->xyz, (size_t)p->vc * 12), memcpy(uv + at * 2, p->uv, (size_t)p->vc * 8), memset(which + at, pic[k], (size_t)p->vc), memcpy(j.col + at, p->col, (size_t)p->vc * 4);
+                for (int c = 0; c < p->tc * 3; c++)
+                    idx[n + c] = (uint16_t)(p->idx[c] + at);
+                p->join = (int16_t)(v->njoin + 1), p->jv = at, p->jat = n;
+                at += (p->vc + 7) & ~7, n += p->tc * 3;
+            }
+            j.old = true;
+            j.vb_xyz = gfx_vbo(xyz, (size_t)j.vc * 12, false), j.vb_uv = gfx_vbo(uv, (size_t)j.vc * 8, false), j.vb_which = gfx_vbo(which, (size_t)j.vc, false), j.vb_idx = gfx_vbo(idx, (size_t)j.tc * 6, true);
+            j.vb_col = gfx_vbo_stream((size_t)j.vc * 4);
+            ok = j.vb_xyz && j.vb_uv && j.vb_which && j.vb_idx && j.vb_col;
+            v->join[v->njoin++] = j, gone += j.n;
+        } else
+            free(j.of), free(j.col);
+        free(xyz), free(uv), free(which), free(idx);
+    }
+    free(done), free(in), free(pic);
+    if (!ok)
+        venue_unjoin(v);
+    int why[8] = {0};
+    for (int i = 0; i < v->nparts; i++) {
+        const V3Part * p = &v->parts[i];
+        why[p->join ? 0 : p->live || p->piece ? 1 : p->move ? 2 : p->fx ? 3 : p->flicker ? 4 : p->alpha ? 5 : 6]++;
+    }
+    plat_log("venue3d: %d of its %d parts in %d lists; by themselves: %d move, %d sway or run, %d pictures that change, %d flicker, %d seen through, %d others", ok ? gone : 0, before, v->njoin, why[1], why[2], why[3],
+             why[4], why[5], why[6]);
+}
+
+// what of a list is in the picture, as stretches of its numbers, its colours as the light is now and sent. The card throws away what's off the screen as fast as it reads it: a gap is only worth a draw
+// of its own when it's a long one
+static int join_look(Venue3D * v, V3Join * j, const float mv[16], bool lamps, int run[][2], int most)
+{
+    enum { GAP = 36000 };
+    int n = 0;
+    for (int k = 0; k < j->n; k++) {
+        V3Part * p = &v->parts[j->of[k]];
+        if (off_screen(mv, p->lo, p->hi))
+            continue;
+        if (lamps && p->lamp && p->lit_as != v->lit_now)
+            lamp_part(v, p);
+        if (p->vb_col_old)
+            memcpy(j->col + p->jv, p->col, (size_t)p->vc * 4), p->vb_col_old = false, j->old = true;
+        const int to = p->jat + p->tc * 3;
+        if (n && (p->jat - run[n - 1][1] <= GAP || n == most))
+            run[n - 1][1] = to;
+        else
+            run[n][0] = p->jat, run[n++][1] = to;
+    }
+    if (n && j->old)
+        gfx_vbo_update(j->vb_col, j->col, (size_t)j->vc * 4), j->old = false;
+    return n;
+}
+#endif
+
+#ifdef GHV_CORE
+// And the rest of it - what moves, sways, flickers, burns or is seen through - by its corners as they are this frame, in the order it's drawn in, until something's drawn another way. A cathedral's
+// candles were eighty draws, of four corners each
+enum { SOUP_V = 12288, SOUP_I = 36864, SOUP_PART = 3000 };      // (a part of more than that's worth a draw)
+static struct {
+    GfxSoup v[SOUP_V];
+    uint16_t idx[SOUP_I];
+    Tex * tex[32];
+    int nv, n, nt;
+    uint32_t how;
+    bool dark;
+} * soup;
+
+static void soup_out(const float mv[16])
+{
+    if (!soup || !soup->n)
+        return;
+    if (soup->dark)
+        gfx_color_write(false);
+    gfx_mesh_soup(mv, soup->v, soup->nv, soup->idx, soup->n, soup->tex, soup->nt);
+    if (soup->dark)
+        gfx_color_write(true);
+    soup->nv = soup->n = soup->nt = 0;
+}
+
+static bool soup_takes(const V3Part * p)
+{
+    static int most = -1;
+    if (most < 0)
+        most = getenv("GHV_NOVSOUP") || !gfx_soup_ok() ? 0 : gfx_many();          // (GHV_NOVSOUP=1: each its own draw, to compare)
+    if (most >= 8 && !soup)
+        soup = calloc(1, sizeof(*soup));
+    return most >= 8 && soup && p->vc <= SOUP_PART && p->tc * 3 <= SOUP_I && p->fx != 3;
+}
+
+// M: where it has moved to (NULL: it's where it was made)
+static void soup_in(const V3Part * p, const uint32_t * col, Tex * t, const float * M, const float mv[16])
+{
+    const int most = gfx_many() < 32 ? gfx_many() : 32;
+    int k = 0;
+    while (k < soup->nt && soup->tex[k] != t)
+        k++;
+    if (k == most || soup->nv + p->vc > SOUP_V || soup->n + p->tc * 3 > SOUP_I)
+        soup_out(mv), k = 0;
+    if (k == soup->nt)
+        soup->tex[soup->nt++] = t;
+    GfxSoup * o = soup->v + soup->nv;
+    for (int i = 0; i < p->vc; i++, o++) {
+        const float * a = p->xyz + i * 3;
+        if (M)
+            for (int r = 0; r < 3; r++)
+                o->p[r] = M[r * 4] * a[0] + M[r * 4 + 1] * a[1] + M[r * 4 + 2] * a[2] + M[r * 4 + 3];
+        else
+            memcpy(o->p, a, 12);
+        memcpy(o->uv, p->uv + i * 2, 8);
+        o->col = col[i], o->which = (uint32_t)k;
+    }
+    uint16_t * q = soup->idx + soup->n;
+    for (int i = 0; i < p->tc * 3; i++)
+        q[i] = (uint16_t)(p->idx[i] + soup->nv);
+    soup->nv += p->vc, soup->n += p->tc * 3;
+}
+#endif
+
 void venue3d_draw(Venue3D * v, const Band3DDraw * cam, const float tint[3])
 {
     if (!v)
@@ -16356,6 +16573,10 @@ void venue3d_draw(Venue3D * v, const Band3DDraw * cam, const float tint[3])
     }
     float mv[16], CW[3][3];
     camera(cam, false, mv, CW);
+#ifdef GHV_CORE
+    if (!v->join_tried)
+        venue_join(v);
+#endif
     int lo = 0, hi = 1 << 30;
 #ifndef __vita__
     if (getenv("GHV_V3ONLY"))           // tests: only these parts ("a b"), to find one
@@ -16404,7 +16625,6 @@ void venue3d_draw(Venue3D * v, const Band3DDraw * cam, const float tint[3])
             seen[at] = seen[at - 1];
         seen[at].i = i, seen[at].key = key;
     }
-    enum { P_SOLID, P_CUT, P_SEEN, P_GLOW, P_N };
     for (int pass = 0; pass < P_N; pass++) {
     if (pass == P_SEEN && v->shade && v->shade->tex && !venue_bloom) {
         // the band's shadows, over what's solid and under what's seen through
@@ -16436,13 +16656,54 @@ void venue3d_draw(Venue3D * v, const Band3DDraw * cam, const float tint[3])
         gfx_blend(BLEND_ALPHA);
         in_pass = -1;
     }
+#ifdef GHV_CORE
+    const bool joined = v->njoin && pass != P_SEEN && lo == 0 && hi == 1 << 30 && (!venue_bloom || pass == P_GLOW);
+    for (int k = 0; k < v->njoin && joined; k++) {
+        V3Join * j = &v->join[k];
+        int run[16][2];
+        const int runs = j->pass == pass ? join_look(v, j, mv, rig && !venue_bloom, run, 16) : 0;
+        if (!runs)
+            continue;
+        if (pass != in_pass) {
+            in_pass = pass;
+            if (opaque)
+                gfx_mesh_opaque((opaque = false));
+            if (pass == P_GLOW)
+                gfx_blend(BLEND_ADD), gfx_mesh_state(false, 0.004f);
+        }
+        if (pass == P_SOLID && !opaque)
+            gfx_mesh_opaque((opaque = true));
+        if (pass == P_CUT && j->ref != ref_now)
+            gfx_mesh_state(true, (ref_now = j->ref) / 255.0f);
+        if (j->one_sided != culling)
+            gfx_mesh_cull((culling = j->one_sided) ? 1 : 0);
+        Tex * tex[32];
+        for (int t = 0; t < j->ntex; t++)
+            tex[t] = v->parts[j->tex[t]].tex;
+        for (int r = 0; r < runs; r++)
+            gfx_mesh_many(mv, tex, 0, j->ntex, j->vb_xyz, j->vb_uv, j->vb_col, j->vb_which, j->vb_idx, (size_t)run[r][0], run[r][1] - run[r][0]);
+    }
+#endif
     for (int at = 0; at < (pass == P_SEEN ? nseen : v->nparts); at++) {
         const int i = pass == P_SEEN ? seen[at].i : at;
         const V3Part * p = &v->parts[i];
+#ifdef GHV_CORE
+        if (joined && p->join)
+            continue;
+#endif
         const bool own_cut = p->mat && !p->fx;     // (flipbooks, the jumbotron, a venue without the table: cut as ever)
         const int its = p->glow ? P_GLOW : p->alpha ? P_SEEN : own_cut && p->mat->ref == 0 ? P_SOLID : P_CUT;
         if (i < lo || i > hi || its != pass || (occ_joined && venue_occluder(p)))
             continue;
+#ifdef GHV_CORE
+        V3Part * const s_ = &v->parts[i];
+        if (off_screen(mv, s_->lo, s_->hi) || (venue_bloom && ((s_->live && !s_->glow && !s_->fx) || s_->fx == 4)))
+            continue;
+        const bool souped = soup_takes(p), s_dark = venue_bloom && ((!p->glow && !p->fx) || p->flicker || (p->fx == 1 && !p->glow));
+        const uint32_t how = (uint32_t)pass << 24 | (uint32_t)p->one_sided << 16 | (uint32_t)(p->fx == 2 && p->arows > 1) << 17 | (uint32_t)s_dark << 18 | (uint32_t)(pass == P_CUT && own_cut ? p->mat->ref : 255);
+        if (soup && soup->n && (!souped || soup->how != how))
+            soup_out(mv);
+#endif
         if (pass != in_pass) {
             in_pass = pass;
             if (opaque)
@@ -16474,6 +16735,11 @@ void venue3d_draw(Venue3D * v, const Band3DDraw * cam, const float tint[3])
 #endif
         if (rig && w->lamp && w->lit_as != v->lit_now && !venue_bloom)
             lamp_part(v, w);
+#ifdef GHV_CORE
+        if (souped)
+            ;                           // (never in a buffer of its own)
+        else
+#endif
         if (!w->vb_tried) {
             w->vb_tried = true;
             w->vb_xyz = gfx_vbo(w->xyz, (size_t)w->vc * 12, false);
@@ -16515,7 +16781,11 @@ void venue3d_draw(Venue3D * v, const Band3DDraw * cam, const float tint[3])
             continue;                   // (paper: it doesn't light itself)
         // (nor the big screen: a picture too - four times over, scifi's was a white hole behind the drummer)
         bool dark = venue_bloom && ((!p->glow && !p->fx) || p->flicker || ((p->fx == 1 || p->fx == 3) && !p->glow && !fxbloom));
+#ifdef GHV_CORE
+        if (dark && !souped)
+#else
         if (dark)
+#endif
             gfx_color_write(false);
         if (feed)
             gfx_tex_flip(true);
@@ -16530,6 +16800,13 @@ void venue3d_draw(Venue3D * v, const Band3DDraw * cam, const float tint[3])
                 dim[k] = (p->col[k] >> 3 & 0x1f1f1f) | (p->col[k] & 0xff000000u);
             cols = dim;
         }
+#ifdef GHV_CORE
+        if (souped) {
+            soup_in(p, cols, own, w->live && !w->piece ? v->live[w->live - 1].M : NULL, mv);
+            soup->how = how, soup->dark = dark;
+            continue;
+        }
+#endif
         // (what moves whole: where it is now)
         float own_mv[16];
         const float * at_mv = mv;
@@ -16549,6 +16826,9 @@ void venue3d_draw(Venue3D * v, const Band3DDraw * cam, const float tint[3])
         if (dark)
             gfx_color_write(true);
     }
+#ifdef GHV_CORE
+    soup_out(mv);
+#endif
     }
     if (opaque)
         gfx_mesh_opaque(false);

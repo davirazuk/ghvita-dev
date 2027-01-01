@@ -20,7 +20,11 @@ void gc_shown(void);
 void gc_meter(char * out, size_t size);    // where the driver's time went since it was last asked
 void * gc_proc(const char * name);      // one of ours by its OpenGL name, NULL: the driver's own
 const float * gc_mvp(void);             // the two matrices as they are now, one after the other
-void gc_quads(const void * corners, int n);     // four-cornered pieces out of one array (24 bytes a corner: x y z, u v, colour), n of them
+typedef struct { float p[3], uv[2]; uint32_t col, which; } SoupCorner;         // (which: of `tex`; for gc_quads, + 128: added on)
+// four-cornered pieces out of one array, n of them, with up to gc_quads_most() pictures between them. mixed: some are laid over what's there and some added on, and the card's blending is set for both at once
+// (GL_ONE, GL_ONE_MINUS_SRC_ALPHA)
+void gc_quads(const SoupCorner * corners, int n, const GLuint * tex, int ntex, bool mixed);
+int gc_quads_most(void);
 
 void gcEnable(GLenum what);
 void gcDisable(GLenum what);
@@ -47,6 +51,8 @@ void gcColorPointer(GLint size, GLenum type, GLsizei stride, const void * p);
 void gcDrawElements(GLenum mode, GLsizei n, GLenum type, const void * idx);
 int gc_many_most(void);         // how many pictures one draw may have (0: one)
 bool gc_many(GLuint which, const GLuint * tex, int from, int ntex, GLsizei n, uintptr_t idx);
+bool gc_soup_ok(void);          // (this card does what follows as it should)
+bool gc_soup(const SoupCorner * c, int nv, const uint16_t * idx, int n, const GLuint * tex, int ntex);
 void gcBindTexture(GLenum target, GLuint t);
 void gcActiveTexture(GLenum unit);
 void gcDeleteTextures(GLsizei n, const GLuint * t);

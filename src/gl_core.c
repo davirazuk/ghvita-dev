@@ -5,6 +5,8 @@
 #ifdef GHV_CORE
 #define GL_CORE_ITSELF
 #include "gl_core.h"
+#include <math.h>
+#include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -60,11 +62,11 @@ static struct {
 enum { MANY = 32 };
 static struct {
     int n;                              // how many the card takes at once (0: it doesn't)
-    GLuint prog[2];                     // (1: the alpha test)
-    GLint u_m[2], u_k[2], u_from[2], u_r;
-    float set_m[2][16], set_k[2][4], set_r;
-    int set_from[2];
-    bool has[2];
+    GLuint prog[4];                     // (1: the alpha test, 2: for gc_quads, what's laid over and what's added on at once)
+    GLint u_m[4], u_k[4], u_from[4], u_r[4];
+    float set_m[4][16], set_k[4][4], set_r[4];
+    int set_from[4];
+    bool has[4];
     GLuint at[MANY];                    // the picture each unit has (the first two are W.bound's)
 } M;
 
@@ -325,23 +327,52 @@ static void set_colour(void)
         glVertexAttrib4fv(COL, W.colour), memcpy(W.said, W.colour, sizeof(W.said));
 }
 
-void gc_quads(const void * corners, int n)
+static void many_ready(const GLuint * tex, int from, int ntex, bool mixed);
+static bool soup_off, mixed_off;        // (tried as the game starts, and not right on this card: many_seen)
+
+static void soup_points(GLuint b)
 {
-    const uint8_t * from = corners;
-    ready();
-    use_vao(vao_loose);
+    enum { STEP = sizeof(SoupCorner) };
+    bind_array(b);
+    for (GLuint i = 0; i < 4; i++)
+        glEnableVertexAttribArray(i);
+    glVertexAttribPointer(POS, 3, GL_FLOAT, GL_FALSE, STEP, (const void *)offsetof(SoupCorner, p));
+    glVertexAttribPointer(UV, 2, GL_FLOAT, GL_FALSE, STEP, (const void *)offsetof(SoupCorner, uv));
+    glVertexAttribPointer(COL, 4, GL_UNSIGNED_BYTE, GL_TRUE, STEP, (const void *)offsetof(SoupCorner, col));
+    glVertexAttribIPointer(WHICH, 1, GL_UNSIGNED_INT, STEP, (const void *)offsetof(SoupCorner, which));
+}
+
+int gc_quads_most(void)
+{
+    return W.user || W.shape || mixed_off || !M.prog[2] || !M.prog[3] ? 1 : M.n;
+}
+
+void gc_quads(const SoupCorner * corners, int n, const GLuint * tex, int ntex, bool mixed)
+{
+    enum { STEP = sizeof(SoupCorner) };
+    static GLuint vao_quads, from_v;
+    if (ntex > 1 || mixed)
+        many_ready(tex, 0, ntex, true);
+    else {
+        gcBindTexture(GL_TEXTURE_2D, tex[0]);
+        ready();
+    }
+    if (!vao_quads) {
+        glGenVertexArrays(1, &vao_quads);
+        use_vao(vao_quads);
+        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, W.quad_idx);
+    }
     while (n > 0) {
         const int k = n > QUADS ? QUADS : n;
         uint32_t at;
-        const GLuint b = ring_room(&ring_v[W.ring], GL_ARRAY_BUFFER, (uint32_t)k * 96, 96, &at);
-        put(GL_ARRAY_BUFFER, at, (uint32_t)k * 96, from);
-        // (the places stay where they are for the whole buffer: which quad it starts at is said with the draw)
-        loose_point(POS, b, 0, 24);
-        loose_point(UV, b, 12, 24);
-        loose_point(COL, b, 20, 24);
-        bind_index(W.quad_idx);
-        METER(M_DRAW, glDrawElementsBaseVertex(GL_TRIANGLES, k * 6, GL_UNSIGNED_SHORT, NULL, (GLint)(at / 24)));
-        from += k * 96, n -= k;
+        const GLuint b = ring_room(&ring_v[W.ring], GL_ARRAY_BUFFER, (uint32_t)k * 4 * STEP, STEP, &at);
+        put(GL_ARRAY_BUFFER, at, (uint32_t)k * 4 * STEP, corners);
+        // (the places stay where they are for the whole buffer: which corner it starts at is said with the draw)
+        use_vao(vao_quads);
+        if (from_v != b)
+            soup_points(from_v = b);
+        METER(M_DRAW, glDrawElementsBaseVertex(GL_TRIANGLES, k * 6, GL_UNSIGNED_SHORT, NULL, (GLint)(at / STEP)));
+        corners += k * 4, n -= k;
     }
 }
 
@@ -443,6 +474,11 @@ static void unit_bind(int u, GLuint t)
     *has = t;
 }
 
+bool gc_soup_ok(void)
+{
+    return M.n && !soup_off;
+}
+
 int gc_many_most(void)
 {
     return M.n;
@@ -456,7 +492,41 @@ bool gc_many(GLuint which, const GLuint * tex, int from, int ntex, GLsizei n, ui
     const GLuint v = vao_for(k);
     if (!v)
         return false;
-    const int p = W.test;
+    many_ready(tex, from, ntex, false);
+    use_vao(v);
+    METER(M_DRAW, glDrawElements(GL_TRIANGLES, n, GL_UNSIGNED_SHORT, (const void *)idx));
+    return true;
+}
+
+// The same for corners out of the game's own memory, each with its picture's number in it: a venue's flames, flags and lamps, a hundred small things that move, in one draw. SoupCorner: gl_core.h
+bool gc_soup(const SoupCorner * c, int nv, const uint16_t * idx, int n, const GLuint * tex, int ntex)
+{
+    enum { STEP = sizeof(SoupCorner) };
+    static GLuint vao_soup, from_v, from_i;
+    if (!M.n || soup_off || W.user || W.shape || ntex > M.n || nv <= 0 || n <= 0 || nv > 65535 || (uint32_t)nv * STEP > RING_V || (uint32_t)n * 2 > RING_I)
+        return false;
+    if (!vao_soup)
+        glGenVertexArrays(1, &vao_soup);
+    many_ready(tex, 0, ntex, false);
+    uint32_t at, iat;
+    use_vao(vao_loose);                 // (whose list of numbers the ring's own are bound to as they're written)
+    const GLuint b = ring_room(&ring_v[W.ring], GL_ARRAY_BUFFER, (uint32_t)nv * STEP, STEP, &at);
+    put(GL_ARRAY_BUFFER, at, (uint32_t)nv * STEP, c);
+    const GLuint ib = ring_room(&ring_i[W.ring], GL_ELEMENT_ARRAY_BUFFER, (uint32_t)n * 2, 4, &iat);
+    put(GL_ELEMENT_ARRAY_BUFFER, iat, (uint32_t)n * 2, idx);
+    use_vao(vao_soup);
+    if (from_i != ib)
+        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, from_i = ib);
+    if (from_v != b)
+        soup_points(from_v = b);
+    METER(M_DRAW, glDrawElementsBaseVertex(GL_TRIANGLES, n, GL_UNSIGNED_SHORT, (const void *)(uintptr_t)iat, (GLint)(at / STEP)));
+    return true;
+}
+
+// the program for many, its numbers and its pictures
+static void many_ready(const GLuint * tex, int from, int ntex, bool mixed)
+{
+    const int p = W.test + mixed * 2;
     if (W.now != 16 + p)
         glUseProgram(M.prog[p]), W.now = 16 + p;
     const float * m = gc_mvp();
@@ -466,15 +536,12 @@ bool gc_many(GLuint which, const GLuint * tex, int from, int ntex, GLsizei n, ui
         glUniform4f(M.u_k[p], W.tex[0], W.tex[1], W.tex[2], W.tex[3]), memcpy(M.set_k[p], W.tex, sizeof(W.tex));
     if (!M.has[p] || M.set_from[p] != from)
         glUniform1i(M.u_from[p], from), M.set_from[p] = from;
-    if (p && (!M.has[p] || M.set_r != W.ref))
-        glUniform1f(M.u_r, W.ref), M.set_r = W.ref;
+    if (W.test && (!M.has[p] || M.set_r[p] != W.ref))
+        glUniform1f(M.u_r[p], W.ref), M.set_r[p] = W.ref;
     M.has[p] = true;
     for (int i = 0; i < ntex; i++)
         unit_bind(i, tex[i] ? tex[i] : blank);
     glActiveTexture(GL_TEXTURE0 + (GLenum)W.unit);
-    use_vao(v);
-    METER(M_DRAW, glDrawElements(GL_TRIANGLES, n, GL_UNSIGNED_SHORT, (const void *)idx));
-    return true;
 }
 
 static void able(GLenum what, bool on)
@@ -1109,6 +1176,39 @@ static bool many_seen(void)
         }
     if (wrong >= 0)
         plat_log("gl core: many pictures at once: the %dth isn't itself (%d %d %d)", wrong + 1, got[wrong * S * 4], got[wrong * S * 4 + 1], got[wrong * S * 4 + 2]);
+    // the same out of the game's own memory (gc_soup), and four-cornered pieces half laid over what's there and half added to it in one go (gc_quads): each that isn't what it should be is done the old way
+    for (int way = 0; way < 2 && right; way++) {
+        static SoupCorner c[MANY * 4];
+        for (int i = 0; i < n * 4; i++) {
+            memcpy(c[i].p, xyz + i * 3, 12), memcpy(c[i].uv, uv + i * 2, 8);
+            c[i].col = way ? 0x80ffffffu : 0xffffffffu, c[i].which = (uint32_t)(i / 4) | (way && (i / 4 & 1) ? 128u : 0);
+        }
+        const int back[3] = {40, 60, 30};
+        glClearColor(40 / 255.0f, 60 / 255.0f, 30 / 255.0f, 1);
+        glClear(GL_COLOR_BUFFER_BIT);
+        if (way) {
+            glEnable(GL_BLEND), glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+            gc_quads(c, n, tex, n, true);
+            glDisable(GL_BLEND), glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+        } else
+            soup_off = !gc_soup(c, n * 4, idx, n * 6, tex, n);
+        memset(got, 0, sizeof(got));
+        glReadPixels(0, 0, n * S, S, GL_RGBA, GL_UNSIGNED_BYTE, got);
+        bool good = way || !soup_off;
+        for (int x = 0; x < n * S && good; x++) {
+            const int i = x / S, is[3] = {20 + i * 7, 250 - i * 6, i % 5 * 50};
+            for (int k = 0; k < 3 && good; k++) {
+                const float a = way ? 128 / 255.0f : 1, want = is[k] * a + back[k] * (way && (i & 1) ? 1 : 1 - a);
+                good = fabsf(got[((S / 2) * n * S + x) * 4 + k] - (want > 255 ? 255 : want)) < 3;
+            }
+        }
+        if (!good)
+            plat_log("gl core: %s: not as it should be, the old way then", way ? "pieces mixed two ways at once" : "corners from memory");
+        if (way)
+            mixed_off = !good;
+        else
+            soup_off = !good;
+    }
     const GLuint bufs[5] = {vb[0], vb[1], vb[2], ib, wb};
     gcDeleteBuffers(5, bufs);
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
@@ -1128,18 +1228,19 @@ static void many_init(void)
         return;
     }
     static const char * const vs =
-        "layout(location=0) in vec3 p; layout(location=1) in vec2 t; layout(location=2) in vec4 c; layout(location=3) in uint w; uniform mat4 m; uniform vec4 k; uniform int from; out vec2 u; out vec4 v; flat out int i;\n"
-        "void main() { gl_Position = m * vec4(p, 1.0); u = t * k.xy + k.zw; v = c; i = int(w) - from; }\n";
+        "layout(location=0) in vec3 p; layout(location=1) in vec2 t; layout(location=2) in vec4 c; layout(location=3) in uint w; uniform mat4 m; uniform vec4 k; uniform int from; out vec2 u; out vec4 v; flat out int i;\n#ifdef MIXED\nflat out float x;\n#endif\n"
+        "void main() { gl_Position = m * vec4(p, 1.0); u = t * k.xy + k.zw; v = c;\n#ifdef MIXED\n  i = int(w & 127u) - from; x = w > 127u ? 0.0 : 1.0;\n#else\n  i = int(w) - from;\n#endif\n}\n";
     // (how fast the picture goes by is worked out before it's asked which: in there it's nobody's to say)
     static char fs[4000];
-    int at = snprintf(fs, sizeof(fs), "uniform sampler2D s[%d]; uniform float r; in vec2 u; in vec4 v; flat in int i; out vec4 o;\nvoid main() {\n  vec2 x = dFdx(u), y = dFdy(u); vec4 a = vec4(1.0);\n  switch (i) {\n", n);
+    int at = snprintf(fs, sizeof(fs), "uniform sampler2D s[%d]; uniform float r; in vec2 u; in vec4 v; flat in int i; out vec4 o;\n#ifdef MIXED\nflat in float x;\n#endif\nvoid main() {\n  vec2 dx = dFdx(u), dy = dFdy(u); vec4 a = vec4(1.0);\n  switch (i) {\n", n);
     for (int i = 0; i < n; i++)
-        at += snprintf(fs + at, sizeof(fs) - (size_t)at, "  case %d: a = textureGrad(s[%d], u, x, y); break;\n", i, i);
-    snprintf(fs + at, sizeof(fs) - (size_t)at, "  }\n  a *= v;\n#ifdef TEST\n  if (a.a <= r) discard;\n#endif\n  o = a;\n}\n");
-    const GLuint v = shader(GL_VERTEX_SHADER, "", vs);
+        at += snprintf(fs + at, sizeof(fs) - (size_t)at, "  case %d: a = textureGrad(s[%d], u, dx, dy); break;\n", i, i);
+    snprintf(fs + at, sizeof(fs) - (size_t)at, "  }\n  a *= v;\n#ifdef TEST\n  if (a.a <= r) discard;\n#endif\n#ifdef MIXED\n  o = vec4(a.rgb * a.a, a.a * x);\n#else\n  o = a;\n#endif\n}\n");
+    static const char * const heads[4] = {"", "#define TEST\n", "#define MIXED\n", "#define TEST\n#define MIXED\n"};
+    GLuint v[2] = {shader(GL_VERTEX_SHADER, "", vs), shader(GL_VERTEX_SHADER, heads[2], vs)};
     bool ok = true;
-    for (int i = 0; i < 2 && ok; i++) {
-        const GLuint f = shader(GL_FRAGMENT_SHADER, i ? "#define TEST\n" : "", fs), p = M.prog[i] = program(v, f);
+    for (int i = 0; i < 4 && ok; i++) {
+        const GLuint f = shader(GL_FRAGMENT_SHADER, heads[i], fs), p = M.prog[i] = program(v[i / 2], f);
         glDeleteShader(f);
         ok = p != 0;
         if (!ok)
@@ -1149,10 +1250,10 @@ static void many_init(void)
             units[u] = u;
         glUniform1iv(glGetUniformLocation(p, "s"), n, units);
         M.u_m[i] = glGetUniformLocation(p, "m"), M.u_k[i] = glGetUniformLocation(p, "k"), M.u_from[i] = glGetUniformLocation(p, "from");
-        if (i)
-            M.u_r = glGetUniformLocation(p, "r");
+        if (i & 1)
+            M.u_r[i] = glGetUniformLocation(p, "r");
     }
-    glDeleteShader(v);
+    glDeleteShader(v[0]), glDeleteShader(v[1]);
     W.now = -1;
     if (ok) {
         static const uint8_t white[4] = {255, 255, 255, 255};

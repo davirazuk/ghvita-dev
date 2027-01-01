@@ -204,6 +204,10 @@ void gfx_mesh_vbo_at(const float mv[16], Tex * t, unsigned xyz_b, const float * 
 #ifdef GHV_CORE
 int gfx_many(void);             // how many pictures one draw may have on this card (0: one)
 bool gfx_mesh_many(const float mv[16], Tex * const * tex, int from, int ntex, unsigned xyz_b, unsigned uv_b, unsigned col_b, unsigned which_b, unsigned idx_b, size_t at, int n);
+// corners made for this frame, each with its own of up to gfx_many() pictures, in one draw. False: not here
+typedef struct { float p[3], uv[2]; uint32_t col, which; } GfxSoup;
+bool gfx_soup_ok(void);
+bool gfx_mesh_soup(const float mv[16], const GfxSoup * c, int nv, const uint16_t * idx, int n, Tex * const * tex, int ntex);
 #endif
 void gfx_mesh_vbo(const float mv[16], Tex * t, unsigned xyz_b, const float * xyz, unsigned uv_b, const float * uv,
                   int uv_stride, unsigned col_b, const uint32_t * col, unsigned idx_b, const uint16_t * idx, int n);

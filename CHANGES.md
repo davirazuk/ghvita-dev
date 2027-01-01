@@ -2,6 +2,16 @@
 
 Every change to the standalone game and to the port workspace is listed here, newest first.
 
+## 2027-01-01 (13) — The PS5 draws the same picture in a quarter of the draws
+- A PS5's driver wants 33 millionths of a second for every draw, whatever's in it. An evening's log had 200 to 270 of them a frame: 7 to 8.8 ms of the 16.7, and in one song frames were late, effects were switched down for it and the sound dropped out five times.
+- **A venue's still parts go in a few lists** (`venue_join`), each with up to 32 pictures in one draw as the band's clothes have them (`gfx_mesh_many`): every wall, rail and amp was a draw of its own, and each that the lamps had moved on was written over in a buffer the card might still be reading, which
+  waits for the card.
+- **What moves, burns, sways or is seen through goes in one list a frame**, in the order it's drawn in (`soup_in`, `gc_soup`): the cathedral's candles were eighty draws of four corners each.
+- **The notes, the flames, the gauge and the words share draws** whatever order they come in (`gc_quads`): a batch has up to 32 pictures, and pieces laid over what's there and pieces added to it together. The multiplier's ten lamps alone were twenty draws.
+- The venue from a fixed place: the cathedral 216 draws to 15, the ballpark 206 to 30, Tesla's Coil 178 to 35, the harbor 109 to 18. Whole frames: about 320 to 74 in the cathedral. The pictures are the same: 18 stages, 39 pictures of the menus and nine songs held against the PC's own way (`tools/ps5/same.sh`).
+- The console tries all of it as the game starts (`many_seen`), and whatever doesn't come out as it should there is done the old way. To compare: `GHV_NOVJOIN=1`, `GHV_NOVSOUP=1`, `GHV_ONEQUADS=1`, `GHV_NOMANY=1`; `GHV_FLUSHLOG=N` says how many draws the venue, the crowd and the band take.
+- Everywhere else nothing's different.
+
 ## 2027-01-01 (12) — The picture on the sound, and the show looked at again
 - **The highway is drawn for when it's seen** (`plat_picture_lag_ms`, `game_picture_lead_ms`): a frame is on the screen's strike line about two frames after it was begun - 31 ms at 60 Hz - and the notes were drawn for when it was begun, so the picture came after the sound it goes with ("something about
   note speed or highway camera feels off"). Video offset is "Auto" where it was 0, and says how much; one that was calibrated stays. The road's own shape, its length, its speed and where a note stands at its moment were measured against Guitar Hero 3's: they're the same. Not on the Vita, a phone or the web, which

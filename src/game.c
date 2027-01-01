@@ -536,8 +536,15 @@ static void dc_tally(int k, int n)
         return;
     static double last;
     if (G.t != last) {
+        static long all[3];
+        for (int i = 0; i < 3; i++)
+            all[i] += dc_sum[i];
         if (++frame == on)
             fprintf(stderr, "dc: venue %d crowd %d band %d\n", dc_sum[0], dc_sum[1], dc_sum[2]);
+        if (frame % 200 == 0) {             // (and on average)
+            fprintf(stderr, "draws a frame: venue %ld crowd %ld band %ld\n", all[0] / 200, all[1] / 200, all[2] / 200);
+            all[0] = all[1] = all[2] = 0;
+        }
         dc_sum[0] = dc_sum[1] = dc_sum[2] = 0;
         last = G.t;
     }

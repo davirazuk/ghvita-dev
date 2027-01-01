@@ -39,6 +39,9 @@ typedef struct {
     float x, y, z;
     float u, v;
     uint32_t c;
+#ifdef GHV_CORE
+    uint32_t how;               // which of the batch's pictures it's cut from; + 128: it's added on
+#endif
 } Vtx;
 
 #ifdef __vita__
@@ -56,6 +59,18 @@ static Tex * white;
 static int current_blend = -1;
 static long long copy_bytes;    // (see gfx_copy_bytes)
 static int draw_calls;
+
+#ifdef GHV_CORE
+// A batch here is as many pictures as the card takes at once, and what's added on together with what's laid over (gc_quads): the gauge's lamps, the notes and the flames go from one to the other all the time,
+// each time was a draw, and a PS5's driver wants 33 millionths of a second for one
+static Tex * q_tex[32];
+static int q_ntex, q_modes;             // (q_modes: 1 some are laid over, 2 some are added on, 4 mixed some other way)
+static void blend_tell(int mode);
+static uint32_t quad_how(void);
+#define BEFORE_STATE() gfx_flush()      // (what's drawn another way from here on: what's waiting goes first. It went by itself, at the last change of a picture)
+#else
+#define BEFORE_STATE() ((void)0)
+#endif
 
 // ---------------------------------------------------------------------------------------- buffers the GPU keeps
 // What never changes (a venue's shape, a model's texture places and triangles) handed over once instead of every
@@ -3499,6 +3514,7 @@ static bool lens_ready(void)
 // a picture w x h of tw x th over the whole window
 static void whole_window(GLuint id, int w, int h, int tw, int th, int fw, int fh)
 {
+    BEFORE_STATE();
     const bool through = !lens_off && lens_ready();
     if (through) {
         lens.use(lens.prog);
@@ -3747,6 +3763,7 @@ bool gfx_show_kept(void)
 // a target's picture as the screen's picture is read (its first row the bottom): turned the right way up
 void gfx_tex_flip(bool on)
 {
+    BEFORE_STATE();
     gfx_flush();
     glMatrixMode(GL_TEXTURE);
     glLoadIdentity();
@@ -3778,6 +3795,7 @@ bool gfx_lens_on(void)
 
 void gfx_begin(float r, float g, float b)
 {
+    BEFORE_STATE();
     draw_calls = 0;
     over_y = over_x = 0;
 #ifdef __EMSCRIPTEN__
@@ -3874,6 +3892,22 @@ void gfx_flush(void)
 {
     if (quad_count == 0)
         return;
+#ifdef GHV_CORE
+    {
+        GLuint ids[32];
+        for (int i = 0; i < q_ntex; i++)
+            ids[i] = q_tex[i]->id;
+        const bool mixed = q_ntex > 1 || q_modes == 3;
+        blend_tell(mixed ? -2 : q_modes == 2 ? BLEND_ADD : q_modes == 1 ? BLEND_ALPHA : current_blend);
+        typedef char same[sizeof(Vtx) == sizeof(SoupCorner) ? 1 : -1];
+        (void)sizeof(same);
+        gc_quads((const SoupCorner *)verts, quad_count, ids, q_ntex, mixed);
+        quad_count = q_ntex = q_modes = 0;
+        draw_calls++;
+        blend_tell(current_blend);
+        return;
+    }
+#endif
     glBindTexture(GL_TEXTURE_2D, (current_tex ? current_tex : white)->id);
 #ifdef __vita__
     glVertexPointer(3, GL_FLOAT, 12, q_xyz);
@@ -3882,9 +3916,7 @@ void gfx_flush(void)
     glDrawArrays(GL_QUADS, 0, quad_count * 4);
 #elif defined(__EMSCRIPTEN__)
     wg_quads(verts, quad_count);
-#elif defined(GHV_CORE)
-    gc_quads(verts, quad_count);
-#else
+#elif !defined(GHV_CORE)
     glVertexPointer(3, GL_FLOAT, sizeof(Vtx), &verts[0].x);
     glTexCoordPointer(2, GL_FLOAT, sizeof(Vtx), &verts[0].u);
     glColorPointer(4, GL_UNSIGNED_BYTE, sizeof(Vtx), &verts[0].c);
@@ -4432,6 +4464,7 @@ void gfx_2d_matrix(const float m[16])
 
 void gfx_color_write(bool on)
 {
+    BEFORE_STATE();
     gfx_flush();
     glColorMask(on, on, on, on);
 }
@@ -4466,6 +4499,52 @@ void gfx_3d(const float * proj, const float * view)
     glLoadMatrixf(view);
 }
 
+#ifdef GHV_CORE
+// what the card's told (-2: laid over and added on at once, gc_quads)
+static void blend_tell(int mode)
+{
+    static int told = -1;
+    if (mode == told || mode == -1)
+        return;
+    told = mode;
+    if (mode == -2)
+        glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+    else if (mode == BLEND_ADD)
+        glBlendFunc(GL_SRC_ALPHA, GL_ONE);
+    else if (mode == BLEND_DOUBLE)
+        glBlendFunc(GL_DST_COLOR, GL_ONE);
+    else if (mode == BLEND_SHADE)
+        glBlendFunc(GL_ZERO, GL_ONE_MINUS_SRC_COLOR);
+    else if (mode == BLEND_SCREEN)
+        glBlendFunc(GL_ONE_MINUS_DST_COLOR, GL_ONE);
+    else
+        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+}
+
+static int batch_most(void)
+{
+    static int one = -1;
+    if (one < 0)
+        one = getenv("GHV_ONEQUADS") != NULL;           // tests: a picture and a way of mixing a draw, as before
+    return one || current_blend > BLEND_ADD ? 1 : gc_quads_most();
+}
+
+// how the next piece is drawn, the batch sent off if it can't be in it
+static uint32_t quad_how(void)
+{
+    Tex * const t = current_tex ? current_tex : white;
+    int k = 0;
+    while (k < q_ntex && q_tex[k] != t)
+        k++;
+    if (k == q_ntex && k && k >= batch_most())
+        gfx_flush(), k = 0;
+    if (k == q_ntex)
+        q_tex[q_ntex++] = t;
+    q_modes |= current_blend == BLEND_ADD ? 2 : current_blend == BLEND_ALPHA ? 1 : 4;
+    return (uint32_t)k | (current_blend == BLEND_ADD ? 128 : 0);
+}
+#endif
+
 void gfx_blend(int mode)
 {
     if (mode == current_blend)
@@ -4473,6 +4552,16 @@ void gfx_blend(int mode)
 #ifndef __vita__
     if (fl_on > 0 && quad_count)
         fl_blend++;
+#endif
+#ifdef GHV_CORE
+    // (from one of the two to the other, with pieces waiting: they say it themselves)
+    if (quad_count && mode <= BLEND_ADD && current_blend <= BLEND_ADD && current_blend >= 0 && batch_most() > 1) {
+        current_blend = mode;
+        return;
+    }
+    gfx_flush();
+    blend_tell(current_blend = mode);
+    return;
 #endif
     gfx_flush();
     current_blend = mode;
@@ -4498,7 +4587,9 @@ void gfx_tex(Tex * t)
     if (fl_on > 0 && quad_count)
         fl_tex(current_tex ? current_tex->id : 0, t->id);
 #endif
+#ifndef GHV_CORE                        // (there, quad_how sees to it)
     gfx_flush();
+#endif
     current_tex = t;
 }
 
@@ -4544,6 +4635,7 @@ static bool mesh_skipped(int n)
 void gfx_mesh(Tex * t, const float * xyz, const float * uv, int uv_stride, const uint32_t * col, const uint16_t * idx,
               int n)
 {
+    BEFORE_STATE();
 #ifndef __vita__
     static int skip = -1;
     if (skip < 0)
@@ -4571,6 +4663,7 @@ void gfx_mesh(Tex * t, const float * xyz, const float * uv, int uv_stride, const
 // what a mesh drawn next does to the depth buffer, and how much of its alpha it needs to show
 void gfx_mesh_state(bool depth_write, float alpha_ref)
 {
+    BEFORE_STATE();
     glDepthMask(depth_write ? GL_TRUE : GL_FALSE);
     glAlphaFunc(GL_GREATER, alpha_ref);
 }
@@ -4579,6 +4672,7 @@ void gfx_mesh_state(bool depth_write, float alpha_ref)
 // only what's in front; a cut keeps it from knowing). Off again before anything else is drawn
 void gfx_mesh_opaque(bool on)
 {
+    BEFORE_STATE();
     if (on) {
         glDisable(GL_ALPHA_TEST);
         glDisable(GL_BLEND);
@@ -4591,6 +4685,7 @@ void gfx_mesh_opaque(bool on)
 // whether the meshes drawn next are tested against the depth buffer
 void gfx_mesh_depth(bool test)
 {
+    BEFORE_STATE();
     if (test)
         glEnable(GL_DEPTH_TEST);
     else
@@ -4600,6 +4695,7 @@ void gfx_mesh_depth(bool test)
 // which faces the meshes drawn next leave out: 0 none (both sides drawn), 1 the clockwise ones, 2 the anticlockwise
 void gfx_mesh_cull(int which)
 {
+    BEFORE_STATE();
     if (!which) {
         glDisable(GL_CULL_FACE);
         return;
@@ -4622,6 +4718,7 @@ void gfx_mesh_vbo_at(const float mv[16], Tex * t, unsigned xyz_b, const float * 
                      int uv_stride, unsigned col_b, const uint32_t * col, size_t first, unsigned idx_b,
                      const uint16_t * idx, int n)
 {
+    BEFORE_STATE();
     if (!(xyz_b | uv_b | col_b | idx_b) || !vbo_ready()) {
         gfx_mesh_xf(mv, t, xyz, uv, uv_stride, col, idx, n);
         return;
@@ -4668,6 +4765,7 @@ int gfx_many(void)
 // a stretch of a mesh with up to gfx_many() pictures in it, in one draw (gc_many): all of it in buffers, the at-th number of its list on. False: not here
 bool gfx_mesh_many(const float mv[16], Tex * const * tex, int from, int ntex, unsigned xyz_b, unsigned uv_b, unsigned col_b, unsigned which_b, unsigned idx_b, size_t at, int n)
 {
+    BEFORE_STATE();
     GLuint ids[32];
     if (ntex > 32 || !xyz_b || !uv_b || !col_b || !idx_b || !vbo_ready())
         return false;
@@ -4690,6 +4788,30 @@ bool gfx_mesh_many(const float mv[16], Tex * const * tex, int from, int ntex, un
     glLoadIdentity();
     return ok;
 }
+
+bool gfx_soup_ok(void)
+{
+    return gc_soup_ok();
+}
+
+bool gfx_mesh_soup(const float mv[16], const GfxSoup * c, int nv, const uint16_t * idx, int n, Tex * const * tex, int ntex)
+{
+    BEFORE_STATE();
+    typedef char same[sizeof(GfxSoup) == sizeof(SoupCorner) ? 1 : -1];
+    (void)sizeof(same);
+    GLuint ids[32];
+    if (ntex > 32 || ntex > gc_many_most())
+        return false;
+    for (int i = 0; i < ntex; i++)
+        ids[i] = (tex[i] ? tex[i] : white)->id;
+    glMatrixMode(GL_MODELVIEW);
+    glLoadMatrixf(mv);
+    const bool ok = gc_soup((const SoupCorner *)c, nv, idx, n, ids, ntex);
+    if (ok)
+        draw_calls++, fl_mesh++, current_tex = NULL;
+    glLoadIdentity();
+    return ok;
+}
 #endif
 
 void gfx_mesh_xf(const float mv[16], Tex * t, const float * xyz, const float * uv, int uv_stride, const uint32_t * col,
@@ -4706,6 +4828,7 @@ void gfx_mesh_xf(const float mv[16], Tex * t, const float * xyz, const float * u
 // (small ones only: a big one's edge is a wide soft band there, and the graphics card fills it with a stipple)
 void gfx_mesh_cutout(bool on, bool small)
 {
+    BEFORE_STATE();
 #if !defined(__vita__) && !defined(GHV_ES) && !defined(__EMSCRIPTEN__)
     static GLint samples = -1;
     if (samples < 0)
@@ -4726,6 +4849,7 @@ void gfx_mesh_cutout(bool on, bool small)
 
 bool gfx_mesh_outline(bool on)
 {
+    BEFORE_STATE();
 #if !defined(__vita__) && !defined(__EMSCRIPTEN__)
     glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, on ? 0x8570 : GL_MODULATE);     // (GL_COMBINE)
     if (on) {
@@ -4742,6 +4866,7 @@ bool gfx_mesh_outline(bool on)
 
 void gfx_mesh_bias(bool on)
 {
+    BEFORE_STATE();
     if (on) {
         glPolygonOffset(-1, -2);
         glEnable(GL_POLYGON_OFFSET_FILL);
@@ -4783,6 +4908,7 @@ static void mesh_plain(const float mv[16], Tex * t, uint32_t c, unsigned xyz_b, 
 
 void gfx_mesh_shape(const float mv[16], Tex * ramp, float lo, float hi, unsigned xyz_b, const float * xyz, size_t first, unsigned idx_b, const uint16_t * idx, int n)
 {
+    BEFORE_STATE();
     // (the places are the texture's too, from their second number on: across the ramp by the height, up and down its middle)
     const float k = 1 / fmaxf(hi - lo, 0.01f), m[16] = {k, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, -lo * k, 0.5f, 0, 1};
     glMatrixMode(GL_TEXTURE);
@@ -4796,11 +4922,13 @@ void gfx_mesh_shape(const float mv[16], Tex * ramp, float lo, float hi, unsigned
 
 void gfx_mesh_flat(const float mv[16], Tex * t, uint32_t col, unsigned xyz_b, const float * xyz, unsigned uv_b, const float * uv, unsigned idx_b, const uint16_t * idx, int n)
 {
+    BEFORE_STATE();
     mesh_plain(mv, t, col, xyz_b, xyz_b ? NULL : (const void *)xyz, uv_b, uv_b ? NULL : (const void *)uv, 8, idx_b, idx, n);
 }
 
 void gfx_mesh_end(void)
 {
+    BEFORE_STATE();
     glDisable(GL_ALPHA_TEST);
     glDisable(GL_DEPTH_TEST);
     glDepthMask(GL_FALSE);
@@ -4821,8 +4949,14 @@ void gfx_quad(const float p[4][3], const float uv[4][2], const uint32_t c[4])
         q_col[k] = quad_a == 256 ? c[i] : (c[i] & 0x00ffffffu) | ((((c[i] >> 24) * (unsigned)quad_a) >> 8) << 24);
     }
 #else
+#ifdef GHV_CORE
+    const uint32_t how = quad_how();
+#endif
     Vtx * v = &verts[quad_count * 4];
     for (int i = 0; i < 4; i++) {
+#ifdef GHV_CORE
+        v[i].how = how;
+#endif
         v[i].x = p[i][0];
         v[i].y = p[i][1];
         v[i].z = p[i][2];
