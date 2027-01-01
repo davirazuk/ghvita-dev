@@ -682,6 +682,47 @@ static void air_begin(const StageFx * f, double beat)
 
 #include "starshow.inc"
 
+void ambient_lasers(const StageFx * f, double beat, float k, const float colour[3])
+{
+    if (!f || !f->dot || !f->at || k < 0.02f)
+        return;
+    air_begin(f, beat);
+    const StagePlace * g = F->at;
+    const Sprite mid = dot_middle();
+    const int beams = F->small ? 4 : 9;
+    const float hit = expf(-4 * (float)(beat - floor(beat))), b = (float)fmod(beat, 64), strong = k * (F->calm ? 0.55f : 0.55f + 0.45f * hit);
+    const int way = (int)floor(beat / 4) & 3;             // (another figure every bar: a fan that sweeps, one that opens and shuts, a sheet that rises and falls, all of it crossed)
+    const float turn = (float)(beat / 4 - floor(beat / 4)), in = fminf(1, fminf(turn, 1 - turn) * 9);      // (dark for a moment between two)
+    const float high = g->mark[1][1] + 4.9f, back = g->mark[0][2] + 0.4f;
+    float heads[2][3];
+    for (int side = 0; side < 2; side++) {
+        const float sg = side ? 1 : -1, from[3] = {g->mid[0] + sg * (g->half * 0.62f + 0.6f), high, back};
+        memcpy(heads[side], from, sizeof(from));
+        for (int i = 0; i < beams; i++) {
+            const float u = (i - (beams - 1) / 2.0f) / (beams - 1);           // (-0.5 .. 0.5 across the fan)
+            float pan, tilt;
+            if (way == 0)
+                pan = u * 1.1f - sg * (0.10f + 0.38f * sinf(b * 0.785398f)), tilt = -0.16f;
+            else if (way == 1)
+                pan = u * (0.25f + 1.35f * fabsf(sinf(b * 0.785398f))) - sg * 0.18f, tilt = -0.10f - 0.12f * fabsf(u);
+            else if (way == 2)
+                pan = u * 1.5f - sg * 0.10f, tilt = -0.17f + 0.13f * sinf(b * 1.570796f + sg);
+            else
+                pan = u * 0.9f - sg * 0.42f, tilt = -0.06f - 0.26f * (i & 1) + 0.05f * sinf(b * 1.570796f);
+            // (out over the crowd, towards +z)
+            const float c = cosf(tilt), dir[3] = {sinf(pan) * c, sinf(tilt), cosf(pan) * c};
+            ray(from, dir, 34, 0.020f, 0.055f, &mid, colour, 0.80f * strong * in);
+            ray(from, dir, 34, 0.085f, 0.300f, &mid, colour, 0.16f * strong * in);
+        }
+    }
+    send(&mid, true);
+    for (int side = 0; side < 2; side++) {
+        face(heads[side], 0.55f, 0.55f, 0, F->dot, ink(colour, 0.65f * strong * in));
+        face(heads[side], 0.16f, 0.16f, 0, F->dot, ink3(1, 1, 1, strong * in));
+    }
+    send(F->dot, true);
+}
+
 void ambient_draw(const StageFx * f, const Venue3D * v, const char * zone, double beat, float loud)
 {
     if (!f || !f->dot || !f->at || !zone || !art_make())

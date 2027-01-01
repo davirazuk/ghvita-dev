@@ -6437,6 +6437,32 @@ static void draw_fx3d(void)
         }
         const float star = duo.on || G.t < off_t - 0.5 ? 0 : clamp01((float)(G.t - on_t) / 0.35f) * clamp01(1 - (float)(G.t - off_t) / 1.3f);
         const bool air = ambient_on();
+        // (lasers, in the rooms in three dimensions too: the flat pictures alone had them. On as draw_lasers has it)
+        static int lasers = -1;
+        if (lasers < 0) {
+            lasers = 1;
+#ifndef __vita__
+            if (getenv("GHV_LASERS"))
+                lasers = atoi(getenv("GHV_LASERS"));       // tests: none (0), all the time (2)
+#endif
+        }
+        const bool beams_on = lasers == 2 || (lasers && air && cfg.flashes < 2 && G.t > 0 && (G.sp_active || (G.big_section && G.rock >= 0.5f)));
+        static float beams;
+        beams += ((beams_on ? 1 : 0) - beams) * ease(0.05f);
+        if (beams > 0.02f && !cfg.light_fx && stage_fx(&fx_cam, &fx)) {
+            float col[3], lo = 1, hi = 0;
+            for (int i = 0; i < 3; i++)
+                lo = fminf(lo, G.key_col[i]), hi = fmaxf(hi, G.key_col[i]);
+            for (int i = 0; i < 3; i++)             // (a laser's colour is a pure one)
+                col[i] = hi > lo + 0.05f ? 0.06f + 0.94f * (G.key_col[i] - lo) / (hi - lo) : i == 1 ? 1 : 0.15f;
+            if (G.sp_active)
+                col[0] = 0.35f, col[1] = 0.70f, col[2] = 1;
+            gfx_flush();
+            band3d_begin(false);
+            ambient_lasers(&fx, G.t > 0 ? chart_quarters(G.chart, G.t) : 0, beams, col);
+            band3d_end();
+            gfx_2d();
+        }
         if ((air || star > 0) && stage_fx(&fx_cam, &fx)) {
             gfx_flush();
             band3d_begin(false);

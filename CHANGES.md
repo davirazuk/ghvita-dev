@@ -2,6 +2,10 @@
 
 Every change to the standalone game and to the port workspace is listed here, newest first.
 
+## 2027-01-01 (5) — Lasers
+- **Lasers over the crowd in the venues in three dimensions** (`ambient_lasers`), in a chorus that's going well and in Star Power: two heads on the truss, nine beams each, in the show's purest colour, another figure every bar (a fan that sweeps, one that opens and shuts, a
+  sheet that rises and falls, all of it crossed), brighter on the beat. Only the flat stages of old had any. Softer with flashes turned down, none with them off or with the light effects off. `GHV_LASERS=2` all the time, `0` none.
+
 ## 2027-01-01 (4) — Light on the board
 - **The notes' colours are on the lacquer under them**, more as they come near, and **a hit lights the board** as brightly as the fire over it, with a soft flash that runs up its lane (`fx_board_light`): it was half of that and gone in a tenth of a second, and the board under a
   burst of flame as dark as ever. Beat lines light as they come to the strikeline. Off with the light effects, as the lamps on it are. `GHV_OLDBOARD=1`: as before.
