@@ -3,6 +3,7 @@
 #   DATA=a/copy/of/a/data/folder ASSETS=assets A=build-pc/ghvita B=build-core/ghvita tools/ps5/same.sh OUT SCRIPT [NAME=VALUE ..]
 # B runs as a card without DXT too, as the console's is (GHV_NOS3TC). OUT/sheet.png: the PC's, the layer's, and where they differ (six times over)
 set -u
+export GHV_LOUD=${GHV_LOUD-0.6}      # (the band moves by how loud the song is, measured by the real clock: held, or no two runs have them in quite the same place)
 R=$(cd "$(dirname "$0")/../.." && pwd); O=$1 S=$2; shift 2; mkdir -p "$O"
 GAME=$(realpath "$A") "$R/tools/dev/run.sh" "$O/a" "$S" "$@" & p=$!
 GAME=$(realpath "$B") "$R/tools/dev/run.sh" "$O/b" "$S" GHV_NOS3TC=1 "$@"; b=$?

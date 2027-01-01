@@ -55,7 +55,9 @@ static uint32_t fx_holding(void)
 
 static float cup_out(int l, uint32_t holding)
 {
-    const float k = (float)(G.t - G.flame_t[l]), rest = G.held & (1u << l) ? 0.17f : 0;
+    // (a song's start: they pop up one after another as the highway's all but there, a tenth of a second apart: Guitar Hero 3's ripple)
+    const float ripple = (float)(G.t - G.enter_t) - 0.95f - 0.1f * l;
+    const float k = ripple >= 0 && ripple < 0.2f ? ripple : (float)(G.t - G.flame_t[l]), rest = G.held & (1u << l) ? 0.17f : 0;
     if (holding & (1u << l))
         return 0.62f + 0.05f * sinf((float)G.t * 61 + l * 1.7f) + 0.14f * G.whammy * sinf((float)G.t * 25 + l);
     if (k < 0 || k > 0.26f)

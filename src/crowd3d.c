@@ -1526,7 +1526,7 @@ static const char * const vertex_src = CROWD_HEAD
     "layout(location=0) in vec3 p; layout(location=1) in vec4 n; layout(location=2) in vec2 uv; layout(location=3) in uvec4 b; layout(location=4) in uvec4 c;\n"
     "layout(location=5) in vec4 i0; layout(location=6) in vec4 i1; layout(location=7) in vec4 t0; layout(location=8) in vec4 t1; layout(location=9) in vec4 t2; layout(location=10) in vec4 t3;\n"
     "uniform sampler2D bones; uniform vec3 stage; uniform vec2 wave; uniform vec3 beam[24]; uniform float beams;\n"
-    "out vec3 vP; out vec3 vN; out vec3 vUV; out vec3 vB; out vec4 vC; flat out vec4 vT; out float vH; flat out float vK; flat out float vS;\n"
+    "out vec3 vP; out vec3 vN; out vec3 vUV; out vec3 vB; out vec4 vC; flat out vec4 vT; out float vH; flat out float vK; flat out float vS; out vec3 vR;\n"
     "void main() {\n"
     "  int row = int(i1.y); ivec2 a = ivec2(int(b.x) * 3, row), d = ivec2(int(b.y) * 3, row); float w = float(b.z) / 255.0;\n"
     "  vec4 r0 = mix(texelFetch(bones, d, 0), texelFetch(bones, a, 0), w), r1 = mix(texelFetch(bones, d + ivec2(1, 0), 0), texelFetch(bones, a + ivec2(1, 0), 0), w),\n"
@@ -1537,7 +1537,7 @@ static const char * const vertex_src = CROWD_HEAD
     "  vP = i0.xyz + vec3(k * q.x + s * q.z, q.y, k * q.z - s * q.x);\n"
     // (won over, the floor of them heaves: a swell a hand high goes back through it from the stage on every beat)
     "  float sw = max(0.0, sin(6.2831853 * (wave.y - length(i0.xz - stage.xz) * 0.045))); vP.y += wave.x * sw * sw * (0.6 + 0.8 * i1.w); vN = vec3(k * m.x + s * m.z, m.y, k * m.z - s * m.x);\n"
-    "  vS = 0.72 + 0.56 * i1.w; vH = q.y / i1.x; vUV = vec3(uv * UV_BY, float(b.w));\n"
+    "  vR = p; vS = 0.72 + 0.56 * i1.w; vH = q.y / i1.x; vUV = vec3(uv * UV_BY, float(b.w));\n"
     // (whoever's over their heads, S_SURF: in nobody's shade, and a lamp on them)
     "  if (row == 68 || row == 69) vH = 2.0, vS = 3.3;\n"
     "  int what = int(c.w) >> 6; vK = float(what);\n"
@@ -1560,18 +1560,28 @@ static const char * const fragment_src =
 #else
     "#version 330 compatibility\n"
 #endif
-    "in vec3 vP; in vec3 vN; in vec3 vUV; in vec3 vB; in vec4 vC; flat in vec4 vT; in float vH; flat in float vK; flat in float vS;\n"
+    "in vec3 vP; in vec3 vN; in vec3 vUV; in vec3 vB; in vec4 vC; flat in vec4 vT; in float vH; flat in float vK; flat in float vS; in vec3 vR;\n"
     "uniform sampler2DArray pics; uniform vec3 eye, all, key, stage, flash, air; uniform float half_;\n"
     "out vec4 o;\n"
+    "float hs(vec3 p) { p = fract(p * vec3(0.1031, 0.1030, 0.0973)); p += dot(p, p.yxz + 33.33); return fract((p.x + p.y) * p.z); }\n"
+    "float ns(vec3 x) { vec3 i = floor(x), f = fract(x); f *= f * (3.0 - 2.0 * f); vec2 u = vec2(0.0, 1.0);\n"
+    "  return mix(mix(mix(hs(i), hs(i + u.yxx), f.x), mix(hs(i + u.xyx), hs(i + u.yyx), f.x), f.y), mix(mix(hs(i + u.xxy), hs(i + u.yxy), f.x), mix(hs(i + u.xyy), hs(i + u.yyy), f.x), f.y), f.z); }\n"
     "void main() {\n"
     "  vec4 t = texture(pics, vUV); if (t.a * vC.a < 0.43) discard;\n"
     "  vec3 a = t.rgb * vC.rgb; float l = dot(a, vec3(0.30, 0.59, 0.11));\n"
     "  a = vK > 1.5 && vK < 2.5 ? a * vT.rgb : mix(a, (0.10 + 0.90 * l) * vT.rgb * 1.7, vT.a); a *= a;\n"
     "  vec3 e = eye - vP; float far_ = length(e); vec3 V = e / far_, N = normalize(vN); N -= V * min(0.0, 2.0 * dot(N, V));\n"
+    // (hair has no picture, only its colour: near the lens a head of it was a bunch of bananas. Strands down it, of two widths, in the shape as it is at rest; its outline goes to strands too)
+    "  float strand = 0.5, hn = vK > 2.5 ? 1.0 - smoothstep(3.5, 11.0, far_) : 0.0;\n"
+    "  if (hn > 0.01) {\n"
+    "    strand = 0.55 * ns(vR * vec3(230.0, 4.0, 230.0)) + 0.45 * ns(vR * vec3(560.0, 7.0, 560.0) + 7.0); float lock = ns(vR * vec3(52.0, 2.2, 52.0) + 3.0);\n"
+    "    if (dot(N, V) < 0.34 * hn * (1.0 - strand * 1.55)) discard;\n"
+    "    a *= mix(1.0, (0.42 + 1.12 * strand) * (0.76 + 0.48 * lock), hn); N = normalize(N + (normalize(cross(N, vec3(0.0, 1.0, 0.02))) * (strand - 0.5) * 1.1 + 0.0) * hn);\n"
+    "  }\n"
     "  vec3 s0 = stage + vec3(-half_, 2.6, 0.0) - vP, s1 = stage + vec3(half_, 2.6, 0.0) - vP; float d0 = length(s0), d1 = length(s1); s0 /= d0; s1 /= d1;\n"
     "  float f0 = 1.0 / (1.0 + d0 * d0 / 190.0), f1 = 1.0 / (1.0 + d1 * d1 / 190.0);\n"
     "  float lit = max(0.0, dot(N, s0) * 0.80 + 0.20) * f0 + max(0.0, dot(N, s1) * 0.80 + 0.20) * f1;\n"
-    "  float shade = mix(0.10, 1.0, smoothstep(0.35, 1.50, vH)), edge = 1.0 - max(0.0, dot(N, V)); edge *= edge * edge;\n"
+    "  float shade = mix(0.10, 1.0, smoothstep(0.35, 1.50, vH)) * mix(0.25, 1.0, smoothstep(0.05, 0.60, vH)), edge = 1.0 - max(0.0, dot(N, V)); edge *= edge * edge;\n"
     "  float back = max(0.0, dot(s0 * f0 + s1 * f1, -V)) * (0.35 + 0.65 * max(0.0, N.y));\n"
     // (skin and hair take under half of the light's colour, cloth two thirds: whole, five hundred people were one flat magenta. And no two stand in quite the same light)
     "  float keep = vK > 1.5 && vK < 2.5 ? 0.42 : vK > 2.5 ? 0.55 : 0.68, own = vS;\n"
@@ -1585,6 +1595,9 @@ static const char * const fragment_src =
     "  vec3 shaft = mix(vec3(dot(vB, vec3(0.30, 0.59, 0.11)) * 1.2), vB, keep + 0.15) * own;\n"
     "  vec3 c = a * (round * (0.62 + 0.38 * N.y) * dim + light * (lit * mix(1.0, 0.55, behind) + 0.42 * top) + shaft) * shade\n"
     "         + light * back * edge * shade * (0.05 + 0.62 * sqrt(a)) * (vK > 2.5 ? 1.5 : 1.0) * mix(1.0, 0.30, thin);\n"
+    // (and the band of light round a head of hair, across the strands)
+    "  if (hn > 0.01) { vec3 T = normalize(vec3(0.0, 1.0, 0.0) - N * N.y + N * (strand - 0.5) * 0.35); float h0 = dot(T, normalize(s0 + V)), h1 = dot(T, normalize(s1 + V));\n"
+    "    c += light * (pow(max(0.0, 1.0 - h0 * h0), 26.0) * f0 * max(0.0, dot(N, s0) + 0.35) + pow(max(0.0, 1.0 - h1 * h1), 26.0) * f1 * max(0.0, dot(N, s1) + 0.35)) * (0.05 + 0.35 * a) * strand * hn * shade; }\n"
     "  c = mix(c, air, 1.0 - exp(-max(0.0, far_ - 5.0) * 0.016));\n"
     "  o = vec4(sqrt(c), 1.0);\n"
     "}\n";

@@ -8723,7 +8723,7 @@ static void play_screen(void)
         outro_t = now_s;
         sound_play(res.snd[SND_CHEER1 + rand() % 3], cfg.crowd_vol * 0.1f, false);
     }
-    if (r == GAME_FAILED || (r == GAME_DONE && now_s - outro_t > 1.1)) {
+    if (r == GAME_FAILED || (r == GAME_DONE && now_s - outro_t > 1.0)) {
         outro_t = -1;
         if (replay_playing()) {
             end_replay();
@@ -8756,7 +8756,7 @@ static void play_screen(void)
         gfx_end();
     }
     if (outro_t >= 0) {
-        float k = (float)((now_s - outro_t) / 1.1);
+        float k = (float)((now_s - outro_t) / 1.0);
         k = k > 1 ? 1 : k;
         gfx_2d();
         gfx_rect(0, 0, SCREEN_W, SCREEN_H, RGBA(0, 0, 0, (int)(200 * k * k)));
@@ -10287,7 +10287,7 @@ static void option_text(int i, char * name, char * value, size_t n)
     }
     case O_OWN:
         strcpy(name, "Learns your timing");
-        if (cfg.no_own)
+        if (!cfg.own_on)
             strcpy(value, "Off");
         else if (!cfg.own_ms)
             strcpy(value, "On");
@@ -10679,7 +10679,7 @@ static void change_option(int i, int d)
     case O_SHRINKNEW: cfg.shrink_new = !cfg.shrink_new; break;
     case O_DRIVE: cfg.songs_here = !cfg.songs_here; break;
     case O_HWLAT: cfg.hw_latency = !cfg.hw_latency; break;
-    case O_OWN: cfg.no_own = !cfg.no_own; break;
+    case O_OWN: cfg.own_on = !cfg.own_on, cfg.own_ms = 0; break;
     case O_HAPTICS:
         cfg.haptics = (cfg.haptics + d + 3) % 3;
         if (cfg.haptics)
@@ -10906,7 +10906,7 @@ static void options_screen(void)
                 config_defaults();
                 cfg.offset_ms = keep.offset_ms;
                 cfg.video_ms = keep.video_ms;
-                cfg.own_ms = keep.own_ms, cfg.no_own = keep.no_own;
+                cfg.own_ms = keep.own_ms, cfg.own_on = keep.own_on;
                 cfg.last_part = keep.last_part;
                 cfg.last_diff = keep.last_diff;
                 cfg.sort = keep.sort;
@@ -13032,7 +13032,7 @@ static void news_screen(void)
 #endif
     static const char * const lines[] = {
         "Guitar Hero 3's rules are the default: its timing, its note speed for each difficulty, its meter and its overstrums. Everything else is still in Options, Gameplay.",
-        "The game learns how you press. Everybody's a little ahead of the beat or behind it: after each song the judging moves to where you are (Options, Calibration).",
+        "The highway comes up as a song starts and takes a knock when you lose your multiplier, and a song is over four seconds after your last note.",
         "The notes reach the line together with the sound: the game makes up for the time a screen takes to show them.",
         "Wrong notes are heard, and a hit lights up the board around it.",
         "The band: guitars with a real shine and a strap, strings that ring, chrome drum kits, hair and clothes that swing, and the stage's own light on all of them.",

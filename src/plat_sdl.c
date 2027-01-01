@@ -2886,16 +2886,60 @@ float plat_frame_busy(void)
 }
 
 static void swap_and_wait(void);
+#if defined(__PROSPERO__) || defined(GHV_PS5_TEST)
+// How often the television takes a picture, by how often it does. Asked for 120 a second, the console says yes and goes on at 60 on a set that can't (its log: output-mode target=120 result=ffffffff),
+// and everything worked out from 120 was half of what it should be: how late a picture is, how long a frame may take. A menu's frame has next to nothing to do: those come as often as the screen takes them
+static int real_hz;                     // (0: not known yet, what was asked for then)
+static void refresh_watch(double work, double period)
+{
+    static int slow, quick;
+    if (work > 5 || SDL_GL_GetSwapInterval() == 0)
+        return;
+    if (period > 14.5 && period < 19)
+        slow++;
+    else if (period > 6 && period < 10.5)
+        quick++;
+    if (slow + quick < 90)
+        return;
+    const int is = slow > quick * 4 ? 60 : quick > slow * 4 ? 120 : real_hz;
+    if (is != real_hz)
+        plat_log("screen: it takes %d pictures a second", real_hz = is);
+    slow = quick = 0;
+}
+#endif
+
+// the screen's pictures a second: what its mode says, or what it was found to do. 0: nobody knows
+static int screen_hz(void)
+{
+    SDL_DisplayMode m;
+    const int d = window ? SDL_GetWindowDisplayIndex(window) : -1, hz = d >= 0 && SDL_GetCurrentDisplayMode(d, &m) == 0 ? m.refresh_rate : 0;
+#ifdef GHV_PS5_TEST
+    if (getenv("GHV_TESTHZ"))           // (as a console says it, whatever this screen is)
+        return real_hz && real_hz < atoi(getenv("GHV_TESTHZ")) ? real_hz : atoi(getenv("GHV_TESTHZ"));
+#endif
+#if defined(__PROSPERO__) || defined(GHV_PS5_TEST)
+    if (real_hz && real_hz < hz)
+        return real_hz;
+#endif
+    return hz;
+}
+
 void plat_swap(void)
 {
 #ifdef __EMSCRIPTEN__
     audio_pump();
     dl_pump();                  // the song search and its downloads, where there are no worker threads
 #endif
-    const double now = now_ms();
+    const double now = now_ms(), was = frame_from;
     frame_work = frame_from > 0 ? now - frame_from : 0;
     swap_and_wait();
     frame_from = now_ms();
+#if defined(__PROSPERO__) || defined(GHV_PS5_TEST)
+    if (was > 0)
+        refresh_watch(frame_work, frame_from - was);
+#else
+    (void)was;
+#endif
 }
 
 #ifdef __ANDROID__
@@ -3007,7 +3051,6 @@ static void swap_and_wait(void)
     }
 }
 
-// how many frames a second are being drawn for: the cap, or the screen's own rate (0: as many as come)
 // How long a frame takes to get there. It's begun when the last one goes up, drawn, and shown when the screen next takes one: a whole refresh later. And a screen's lit from its top down, so the strike
 // line, near the foot of it, is most of another after that. 31 ms at 60: every note was that much above its button at the moment it was heard, for whoever plays by ear (the user, on the PS5: their hits
 // six thousandths of a second off over a whole song, and "something about note speed or highway camera feels off"). What a television adds to it only calibrating tells
@@ -3023,9 +3066,7 @@ int plat_picture_lag_ms(void)
     const int64_t now = plat_now_us();
     if (now - asked_us > 2000000 || fixed_clock) {
         asked_us = now;
-        SDL_DisplayMode m;
-        const int d = window ? SDL_GetWindowDisplayIndex(window) : -1;
-        int hz = d >= 0 && SDL_GetCurrentDisplayMode(d, &m) == 0 ? m.refresh_rate : 0;
+        int hz = screen_hz();
         if (hz < 50 || hz > 500)
             hz = 60;
         // (waiting for the screen: a refresh, then down to the line. Not waiting, it goes up as soon as it's drawn, half way through one on average)
@@ -3037,6 +3078,7 @@ int plat_picture_lag_ms(void)
 #endif
 }
 
+// how many frames a second are being drawn for: the cap, or the screen's own rate (0: as many as come)
 int plat_frame_goal(void)
 {
 #ifdef __EMSCRIPTEN__
@@ -3048,10 +3090,8 @@ int plat_frame_goal(void)
     if (fixed_clock)
         return 60;                      // (tests: a frame a sixtieth, however quick they come)
     if (hz < 0 || now - asked > 2000) {     // (the window may have gone to another screen)
-        SDL_DisplayMode m;
         asked = now;
-        const int d = window ? SDL_GetWindowDisplayIndex(window) : -1;
-        hz = d >= 0 && SDL_GetCurrentDisplayMode(d, &m) == 0 ? m.refresh_rate : 0;
+        hz = screen_hz();
     }
 #ifdef __PROSPERO__
     return hz > 0 ? hz : 60;

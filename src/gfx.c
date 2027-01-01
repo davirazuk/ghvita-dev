@@ -3422,6 +3422,56 @@ float gfx_clock_ms(int what)
 }
 
 #if !defined(__vita__) && !defined(GHV_ES) && !defined(__EMSCRIPTEN__)
+#if !defined(__vita__) && !defined(GHV_ES) && !defined(__EMSCRIPTEN__)
+// tests: what's been drawn since the last time it was asked that's near the lens, as parts of the picture: nearer than each of `at` (metres). zn, zf: where the lens' own depth begins and ends
+void gfx_near(int layer, float zn, float zf, const float at[3], float out[3], float * nearest, float where[2])
+{
+    static float * was, * now;
+    static int size;
+    int x, y, w, h, fw, fh;
+    pic_view(&x, &y, &w, &h, &fw, &fh);
+    gfx_flush();
+    if (w * h > size)
+        size = w * h, was = realloc(was, (size_t)size * 4), now = realloc(now, (size_t)size * 4);
+    if (layer == 0)
+        for (int i = 0; i < w * h; i++)
+            was[i] = 1;
+    glPixelStorei(0x0D05, 1);           // (GL_PACK_ALIGNMENT)
+    glReadPixels(x, y, w, h, 0x1902, GL_FLOAT, now);
+    const double za = (zf + zn) / (zf - zn), zb = 2.0 * zf * zn / (zf - zn);
+    long n[3] = {0, 0, 0};
+    double sx = 0, sy = 0;
+    *nearest = 999;
+    for (int i = 0; i < w * h; i++) {
+        if (now[i] >= was[i] - 1e-7f)
+            continue;
+        const float d = (float)(zb / (za - (2.0 * now[i] - 1)));
+        was[i] = now[i];
+        if (d < *nearest)
+            *nearest = d;
+        for (int k = 0; k < 3; k++)
+            n[k] += d < at[k];
+        if (d < at[1])
+            sx += i % w, sy += i / w;
+    }
+    for (int k = 0; k < 3; k++)
+        out[k] = (float)n[k] / (float)(w * h);
+    where[0] = n[1] ? (float)(sx / (double)n[1] / w) : 0, where[1] = n[1] ? (float)(1 - sy / (double)n[1] / h) : 0;
+}
+#endif
+
+// how many samples a pixel the screen has (1: nothing's smoothed)
+int gfx_smoothed(void)
+{
+    static GLint n = -1;
+    if (n < 0) {
+        glGetIntegerv(0x80A9, &n);      // (GL_SAMPLES)
+        glGetError();
+        n = n < 1 ? 1 : n;
+    }
+    return n;
+}
+
 // The stage as a lens has it, done where its picture's laid over the window anyway: its lights brighter and its darks held down (measured beside World Tour's own footage of the same
 // room: ours was a fifth darker in its lights, no darker in its darks - a grey picture), the brightest eased in with their colour kept; and at 75% or 50% enlarged by a cubic
 // curve instead of a straight line, which is as sharp again. OpenGL 2: without it the picture's laid as it is
@@ -3473,6 +3523,64 @@ static const char * const lens_fragment = LENS_HEAD
     "  OUT = vec4(c + (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) / 255.0, 1.0);\n"
     "}\n";
 
+// And its edges, on a screen with nothing smoothed (a PS5's, as its player had set it: the stage at half, each step of an edge two pixels tall on the television). Each pixel an edge goes by looks along it both
+// ways for where it steps up or down, and takes as much of its neighbour across the edge as a slope between the two would have there: what a card that smooths draws, near enough, for one more pass over the
+// small picture
+static const char * const soft_fragment = LENS_HEAD
+    "uniform sampler2D t; uniform vec4 size;\n"
+    "float Y(vec2 p) { return dot(TEX(t, p).rgb, vec3(0.299, 0.587, 0.114)); }\n"
+    "void main() {\n"
+    "  vec2 x = vec2(1.0 / size.x, 0.0), y = vec2(0.0, 1.0 / size.y);\n"
+    "  float m = Y(uv), n = Y(uv - y), s = Y(uv + y), w = Y(uv - x), e = Y(uv + x);\n"
+    "  float hi = max(m, max(max(n, s), max(w, e))), range = hi - min(m, min(min(n, s), min(w, e)));\n"
+    "  vec2 at = uv;\n"
+    "  if (range > max(0.028, hi * 0.11)) {\n"
+    "    float nw = Y(uv - x - y), ne = Y(uv + x - y), sw = Y(uv - x + y), se = Y(uv + x + y);\n"
+    "    bool flat_ = abs(nw + sw - 2.0 * w) + 2.0 * abs(n + s - 2.0 * m) + abs(ne + se - 2.0 * e) >= abs(nw + ne - 2.0 * n) + 2.0 * abs(w + e - 2.0 * m) + abs(sw + se - 2.0 * s);\n"
+    "    float a = flat_ ? n : w, b = flat_ ? s : e;\n"
+    "    bool up = abs(a - m) >= abs(b - m);\n"
+    "    vec2 over = (flat_ ? y : x) * (up ? -1.0 : 1.0), on = flat_ ? x : y;\n"
+    "    float mean = (m + (up ? a : b)) * 0.5, much = max(abs(a - m), abs(b - m)) * 0.25, la = 1.0, lb = 1.0, ya = 0.0, yb = 0.0;\n"
+    "    bool da = false, db = false;\n"
+    "    for (int i = 0; i < 10; i++) {\n"
+    "      float go = i < 4 ? 1.0 : i < 8 ? 2.0 : 5.0;\n"
+    "      if (!da) { ya = Y(uv + over * 0.5 - on * la) - mean; da = abs(ya) >= much; if (!da) la += go; }\n"
+    "      if (!db) { yb = Y(uv + over * 0.5 + on * lb) - mean; db = abs(yb) >= much; if (!db) lb += go; }\n"
+    "      if (da && db) break;\n"
+    "    }\n"
+    "    float off = (((la < lb ? ya : yb) < 0.0) != (m < mean)) ? 0.5 - min(la, lb) / (la + lb) : 0.0;\n"
+    // (and a lone pixel, a wire or a string a part of one wide: toward what's round it)
+    "    float lone = clamp(abs((2.0 * (n + s + w + e) + nw + ne + sw + se) / 12.0 - m) / range, 0.0, 1.0);\n"
+    "    lone = (3.0 - 2.0 * lone) * lone * lone;\n"
+    "    at += over * max(off, lone * lone * 0.55);\n"
+    "  }\n"
+    "  OUT = vec4(TEX(t, at).rgb, 1.0);\n"
+    "}\n";
+static GLuint soft_prog;
+static GLint soft_size;
+
+static GLuint lens_made(const char * fragment)
+{
+    const char * const src[2] = {lens_vertex, fragment};
+    const GLuint p = lens.program();
+    GLint ok = 0;
+    for (int i = 0; i < 2; i++) {
+        const GLuint s = lens.shader(i ? S_FRAGMENT : S_VERTEX);
+        lens.source(s, 1, &src[i], NULL), lens.compile(s), lens.shader_is(s, S_COMPILED, &ok);
+        if (!ok) {
+#ifdef GHV_CORE
+            char why[300] = "";
+            glGetShaderInfoLog(s, sizeof(why), NULL, why);
+            plat_log("gfx: a picture's shader: %s", why);
+#endif
+            return 0;
+        }
+        lens.attach(p, s);
+    }
+    lens.link(p), lens.program_is(p, S_LINKED, &ok);
+    return ok ? p : 0;
+}
+
 static bool lens_ready(void)
 {
     if (lens.have)
@@ -3492,31 +3600,25 @@ static bool lens_ready(void)
         all = (*want[i].to = plat_gl_proc(want[i].name)) != NULL;
     if (!all)
         return false;
-    const char * const src[2] = {lens_vertex, lens_fragment};
-    lens.prog = lens.program();
-    for (int i = 0; i < 2; i++) {
-        const GLuint s = lens.shader(i ? S_FRAGMENT : S_VERTEX);
-        GLint ok = 0;
-        lens.source(s, 1, &src[i], NULL), lens.compile(s), lens.shader_is(s, S_COMPILED, &ok);
-        if (!ok)
-            return false;
-        lens.attach(lens.prog, s);
-    }
-    GLint ok = 0;
-    lens.link(lens.prog), lens.program_is(lens.prog, S_LINKED, &ok);
-    if (!ok)
+    if (!(lens.prog = lens_made(lens_fragment)))
         return false;
+    if ((soft_prog = getenv("GHV_NOSOFTEDGE") ? 0 : lens_made(soft_fragment)))         // (GHV_NOSOFTEDGE=1: the steps as they are)
+        soft_size = lens.where(soft_prog, "size");
     lens.u_size = lens.where(lens.prog, "size"), lens.u_k = lens.where(lens.prog, "k");
     lens.have = 1;
     return true;
 }
 
 // a picture w x h of tw x th over the whole window
-static void whole_window(GLuint id, int w, int h, int tw, int th, int fw, int fh)
+static void whole_window(GLuint id, int w, int h, int tw, int th, int fw, int fh, bool edges)
 {
     BEFORE_STATE();
-    const bool through = !lens_off && lens_ready();
-    if (through) {
+    const bool through = edges || (!lens_off && lens_ready());
+    if (edges) {
+        lens.use(soft_prog);
+        lens.set4(soft_size, (float)tw, (float)th, 0, 0);
+        glDisable(GL_BLEND);
+    } else if (through) {
         lens.use(lens.prog);
         lens.set4(lens.u_size, (float)tw, (float)th, w < fw * 0.99f ? 1.0f : 0.0f, 0);
         lens.set4(lens.u_k, lens_k[0], lens_k[1], lens_k[2], lens_k[3]);
@@ -3581,12 +3683,29 @@ static bool stage_over(bool from_kept, bool whole)
             current_tex = NULL;
             return false;
         }
+        if (gfx_smoothed() < 2 && plat_render_scale() < 0.99f && lens_ready() && soft_prog) {
+            // (its edges, at its own size where it is, and it's copied over again. Nothing for a card; what a driver makes of the copy is timed, and where it's dear the steps stay)
+            static double took;
+            static int times;
+            const int64_t t0 = plat_now_us();
+            current_tex = NULL;
+            whole_window(tex, sw, sh, sw, sh, sw, sh, true);
+            glBindTexture(GL_TEXTURE_2D, tex);
+            glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, 0, sw, sh);
+            if (++times > 60 && times <= 360)
+                took += (double)(plat_now_us() - t0) / 300000;
+            if (times == 360) {
+                plat_log("gfx: the small stage's edges smoothed, %.2f ms of a frame%s", took, took > 0.8 ? ": too dear here, left as they are" : "");
+                if (took > 0.8)
+                    soft_prog = 0;
+            }
+        }
     }
     current_tex = NULL;
     if (whole)
         plat_render_whole(true);
     pic_view(&x, &y, &w, &h, &fw, &fh);
-    whole_window(from_kept ? kept_tex : tex, sw, sh, sw, sh, fw, fh);
+    whole_window(from_kept ? kept_tex : tex, sw, sh, sw, sh, fw, fh, false);
     gfx_2d();
     return true;
 #else
@@ -3752,7 +3871,7 @@ bool gfx_show_kept(void)
     if (kept_no || !kept_w || kept_w != fw || kept_h != fh || tgt_on || plat_pass_scissor(ps))
         return false;
     gfx_flush();
-    whole_window(kept_tex, fw, fh, fw, fh, fw, fh);
+    whole_window(kept_tex, fw, fh, fw, fh, fw, fh, false);
     gfx_2d();
     return true;
 #else
@@ -4714,13 +4833,16 @@ void gfx_mesh_vbo(const float mv[16], Tex * t, unsigned xyz_b, const float * xyz
 }
 
 // the same, the places and colours starting at the first-th vertex of their buffers, the texture's places at the uv_first-th of theirs (the pointers are there already)
+// the next one's numbers from this one of them on (gfx_mesh_vbo_run)
+static size_t mesh_from;
+
 void gfx_mesh_vbo_at(const float mv[16], Tex * t, unsigned xyz_b, const float * xyz, unsigned uv_b, const float * uv, size_t uv_first,
                      int uv_stride, unsigned col_b, const uint32_t * col, size_t first, unsigned idx_b,
                      const uint16_t * idx, int n)
 {
     BEFORE_STATE();
     if (!(xyz_b | uv_b | col_b | idx_b) || !vbo_ready()) {
-        gfx_mesh_xf(mv, t, xyz, uv, uv_stride, col, idx, n);
+        gfx_mesh_xf(mv, t, xyz, uv, uv_stride, col, idx + mesh_from, n);
         return;
     }
 #ifndef __vita__
@@ -4743,7 +4865,7 @@ void gfx_mesh_vbo_at(const float mv[16], Tex * t, unsigned xyz_b, const float * 
     glColorPointer(4, GL_UNSIGNED_BYTE, 4, col_b ? (const void *)(first * 4) : (const void *)col);
     vbo_bind(GL_ARRAY_BUFFER, 0);
     vbo_bind(GL_ELEMENT_ARRAY_BUFFER, idx_b);
-    glDrawElements(GL_TRIANGLES, n, GL_UNSIGNED_SHORT, idx_b ? NULL : idx);
+    glDrawElements(GL_TRIANGLES, n, GL_UNSIGNED_SHORT, idx_b ? (const void *)(mesh_from * 2) : (const void *)(idx + mesh_from));
     vbo_bind(GL_ELEMENT_ARRAY_BUFFER, 0);
 #ifndef __vita__
     copy_count(idx, n, (xyz_b ? 0 : 12) + (uv_b ? 0 : uv_stride) + (col_b ? 0 : 4), !idx_b);
@@ -4754,6 +4876,15 @@ void gfx_mesh_vbo_at(const float mv[16], Tex * t, unsigned xyz_b, const float * 
 #endif
     current_tex = NULL;
     glLoadIdentity();
+}
+
+// some of a mesh: n of its numbers from the `at`th
+void gfx_mesh_vbo_run(const float mv[16], Tex * t, unsigned xyz_b, const float * xyz, unsigned uv_b, const float * uv, int uv_stride, unsigned col_b, const uint32_t * col, unsigned idx_b, const uint16_t * idx,
+                      size_t at, int n)
+{
+    mesh_from = at;
+    gfx_mesh_vbo_at(mv, t, xyz_b, xyz, uv_b, uv, 0, uv_stride, col_b, col, 0, idx_b, idx, n);
+    mesh_from = 0;
 }
 
 #ifdef GHV_CORE

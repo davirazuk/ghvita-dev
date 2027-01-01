@@ -2,6 +2,23 @@
 
 Every change to the standalone game and to the port workspace is listed here, newest first.
 
+## 2027-01-01 (16) — A highway with a feel, songs that end, and a lens that doesn't cut people
+- **The highway moves as Guitar Hero 3's does** (`road_off`), which is in its own scripts and was never in here. It comes up from under the screen's foot as a song starts, soft at the end, and its buttons pop up after it one by one. And a multiplier lost is felt: all of it's knocked down the
+  screen, further the more there was to lose (15, 10 and 4 of 720 lines off 4x, 3x and 2x), a little to one side and the other, and swings till it's still in two thirds of a second. The score, the meter and whatever else hangs on its rails go along; the song's card doesn't. Each of several
+  players has their own. Not for who has the flashes off. What its camera sees was measured again: the same road, the same speed.
+- **Even steps** (`keep_beat`). Replays from a PS5 had every long step of the notes followed by as short a one: a frame asks for the song's time a third of a thousandth of a second early or late, by when the last one's buffer came back. The highway's drawn by the screen's own beat now: 0.45 ms uneven
+  was, 0.06 is. What's judged has the exact time. A line in the log says what it was and is, once a minute of playing. And a television that takes 60 pictures a second where it's told 120 is found out (`refresh_watch`): the picture was only half made up for.
+- **A song is over four seconds after the last note** (`song_last`), the music going down with the picture. It waited for the recording to end: of 592 songs four in ten ran five seconds and more past their last note, a quarter eight and more, some for minutes ("songs take to looong to end"). Several
+  players finish together; who only watches sees all of it; a press ends it sooner.
+- **Judging doesn't learn by itself any more** ("turn that calibration thing off"): Learns your timing is off until it's switched on in Options, Calibration, and what it had learned is forgotten.
+- **The lens doesn't cut what's near it** (`lens_by`). It saw from 0.6 m on, everywhere, for the sake of one place, inside the drum kit: a singer's hand held out to it was a stump, a guitar had no neck, a floor monitor lay open. From 0.2 m now, but in there. And what's small and right by it as a shot
+  begins - a floor monitor was a quarter of the picture with its maker's name on it - isn't in that shot (`venue3d_aside`): a stage's parts are taken to pieces as it loads (`venue_bits`), five monitors were one part.
+- **Every stroke of the drummer's lands** where it can be seen. His stick was on the drum for eight thousandths of a second, half as long as a picture's shown, so a third of them never touched it on the screen; the same with his foot. It's there for one picture now.
+- **The crowd up close**: their hair has strands, a shine across them and a ragged outline (it was smooth, a bunch of bananas); their shoes are in the shade of the floor; the signs they hold up are lit by the stage, plain cardboard from behind, and tip with the beat. Star Power's blue light is at the
+  very edge of the picture: it lay over a seventh of it on either side, and whoever stood there was behind blue glass.
+- **Soft edges on a screen that smooths nothing** (a PS5's with Smooth edges off): every plate, ring, line and lit digit of the HUD is drawn with its own, and a stage drawn at half its size has its edges gone over before it's stretched (timed: where that's dear, it isn't done).
+- Tests: `GHV_KICK=t`, `GHV_ROADLOG`, `GHV_PACELOG`, `GHV_NEARLOG`, `GHV_ASIDELOG`, `GHV_NEAR`; `GHV_NOBEAT=1`, `GHV_HARDHUD=1`, `GHV_NOSOFTEDGE=1`: as they were.
+
 ## 2027-01-01 (15) — Rounder people
 - **Everybody's arms, shoulders, chins and boots are round, and so are the drums** (`round.inc`). World Tour's bodies have a dozen corners round an arm, and close by on a big screen that's a shoulder made of straight lines. As they load, each line that should be an arc gets a corner in the middle of
   it, out on the arc (a PN triangle's edge), worked out from where its ends are and nothing else, so what met still meets; a hoop's or a rim's goes round as its neighbours along it do. A third more corners, 10 to 20 ms a head as a song loads, and a tenth of a millisecond a frame for the band.

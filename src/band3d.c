@@ -3344,6 +3344,11 @@ void band3d_near(float m)
     near_clip = m > 0.05f ? m : 0.05f;
 }
 
+float band3d_near_now(void)
+{
+    return near_clip;
+}
+
 static bool band_flip(void)
 {
 #ifdef __vita__
@@ -13848,6 +13853,8 @@ typedef struct {
     float * runs;               // a box (lo, hi) for each RUN_TRIS triangles, for venue3d_hit: made when first asked
     float * uv0;                // (a flipbook's or fire's own UVs, which its frame or flicker moves)
     int frame;
+    int bit, nbit;              // the small things in it, each a stretch of its triangles (venue_bits): the first, and how many
+    bool some_out;              // some of them are out of this shot (venue3d_aside)
 #ifdef GHV_CORE
     int16_t join;               // which of the venue's lists it's in, and one (0: it's drawn by itself), where its corners begin there, and its numbers
     int jv, jat;
@@ -13896,7 +13903,21 @@ typedef struct {
 } ShadeSet;
 
 enum { NEAR_N = 96 };
+// A piece of a part: a stretch of its numbers, in order. And what it's a piece of: a floor monitor's box, its grille and the name on it are three parts', and five of them one part
+typedef struct {
+    int at, n;
+    int thing;
+    float lo[3], hi[3];
+} V3Bit;
+typedef struct {
+    float lo[3], hi[3];
+    bool out;                   // not in this shot
+} V3Thing;
+
 struct Venue3D {
+    V3Bit * bit;
+    V3Thing * thing;
+    int nbits, nthings;
     ShadeSet * shade;
     int nparts;
     V3Part * parts;
@@ -13968,6 +13989,7 @@ void venue3d_free(Venue3D * v)
         free(v->parts[i].idx);
     }
     free(v->rig);
+    free(v->bit), free(v->thing);
     if (v->shade) {
         gfx_vbo_free(v->shade->vb_xyz);
         gfx_vbo_free(v->shade->vb_uv);
@@ -14004,6 +14026,7 @@ void venue3d_free(Venue3D * v)
 enum { LIVE_AS_ABOVE, LIVE_SPIN, LIVE_HANG, LIVE_FLOAT, LIVE_CAR, LIVE_CONE, LIVE_EACH,       // (each: every separate shape in its parts spins about its own middle)
        LIVE_CUP,                // carried round a ride's middle (at), spinning about its own as it goes: far times for each time round
        LIVE_SWIM,               // each part a fish: up and down a tank along the axis, far to each side of its middle, turning at the ends
+       LIVE_SIGN,               // each part a sign somebody in the crowd holds up: pumped to the kick, tipped one way and the other (hz, far metres up)
        LIVE_CLOTH };            // each part a cloth held at its top, its foot swaying (hz, far metres); axis x 1: a line held at its ends, all of it
 typedef struct {
     const char * zone;
@@ -14048,6 +14071,7 @@ static const VLive venue_life[] = {
     {"castle", 214, 208, 208, LIVE_CLOTH, {0, 0, 0}, 0.21f, 0.060f, false, {0}},
     {"goth", 178, 86, 88, LIVE_CLOTH, {0, 0, 0}, 0.16f, 0.055f, false, {0}},
     {"cathedral", 243, 232, 232, LIVE_CLOTH, {0, 0, 0}, 0.20f, 0.090f, false, {0}},
+    {"metalfest", 201, 132, 138, LIVE_SIGN, {0, 0, 1}, 0.9f, 0.13f, false, {0}},
     {"metalfest", 201, 179, 179, LIVE_CLOTH, {0, 0, 0}, 0.23f, 0.220f, false, {0}},
     {"metalfest", 201, 182, 182, LIVE_CLOTH, {0, 0, 0}, 0.23f, 0.220f, false, {0}},
     {"metalfest", 201, 79, 79, LIVE_CLOTH, {0, 0, 0}, 0.27f, 0.080f, false, {0}},
@@ -14267,7 +14291,7 @@ static void venue_enliven(Venue3D * v, const char * zone, int parts)
             live_each(v, l);
             continue;
         }
-        const int each = l->kind == LIVE_CAR ? 2 : l->kind == LIVE_SWIM ? 1 : l->to - l->from + 1;
+        const int each = l->kind == LIVE_CAR ? 2 : l->kind == LIVE_SWIM || l->kind == LIVE_SIGN ? 1 : l->to - l->from + 1;
         for (int at = l->from; at + each - 1 <= l->to; at += each) {
             if (l->kind != LIVE_AS_ABOVE) {
                 if (v->nlive >= (int)(sizeof(v->live) / sizeof(v->live[0])))
@@ -14372,6 +14396,10 @@ static void venue_live(Venue3D * v, double now)
             // (they're modelled facing along z: turned to the tank's own line, and right round in a fifth of the way when they turn back)
             const float line = atan2f(ax[0], ax[2]), k2 = go * 5 < -1 ? -1 : go * 5 > 1 ? 1 : go * 5;
             live_turn(M, c, up, line + (1 - k2) * 1.5707963f, by);
+        } else if (v->live[k].kind == LIVE_SIGN) {
+            // (about the hands that have it, under it)
+            const float hands[3] = {at[0], at[1] - 0.75f, at[2]}, by[3] = {0, far * (0.45f * fabsf(sinf(turn * 0.5f + ph)) + 0.55f * venue_kick), 0};
+            live_turn(M, hands, ax, 0.085f * sinf(turn * 0.5f + ph * 2.3f) + 0.03f * sinf((float)fmod(now * hz * 0.37, 1) * two + ph), by);
         } else if (v->live[k].kind == LIVE_CONE) {
             const float by[3] = {ax[0] * far * venue_kick, ax[1] * far * venue_kick, ax[2] * far * venue_kick};
             live_turn(M, at, ax, 0, by);
@@ -14761,6 +14789,8 @@ static void vpics_close(VPics * v)
     free(v->bytes);
 }
 
+static void venue_bits(Venue3D * v);
+
 Venue3D * venue3d_load(const char * zone)
 {
     char path[512], vdir[512];
@@ -15046,6 +15076,19 @@ Venue3D * venue3d_load(const char * zone)
                 p->tex = tex_load(path, flags);
             }
         }
+        if (!strncmp(tex, "1649639f", 8))
+            // (the signs in the crowd, YOU ROCK on the side the band sees: half the light their bearers have on that one, and next to none on the other, black boards over a crowd that's lit. And the
+            // other one's bare cardboard, a corner of it, not the writing again from behind)
+            for (int k = 0; k < p->vc; k++) {
+                uint8_t * l = p->light + k * 3;
+                const bool back = l[0] + l[1] + l[2] < 60;
+                for (int c = 0; c < 3; c++) {
+                    const int x = back ? 96 : l[c] * 17 / 10;
+                    l[c] = (uint8_t)(x > 170 ? 170 : x);
+                }
+                if (back)
+                    p->uv[k * 2] = (p->uv[k * 2] > 0.5f ? 0.5f : 0) + 0.012f, p->uv[k * 2 + 1] = (p->uv[k * 2 + 1] > 0.5f ? 0.5f : 0) + 0.012f;
+            }
         if (!p->tex)
             plat_log("venue3d: %s part %d has no texture (%.32s)", zone, (int)(p - v->parts), tex);
 #ifndef __vita__
@@ -15056,8 +15099,8 @@ Venue3D * venue3d_load(const char * zone)
                 for (int c = 0; c < 3; c++)
                     ls[c] += p->light[k * 3 + c];
             int nv = p->vc ? p->vc : 1;
-            plat_log("venue3d: %s part %d %.32s, %d tris, glow %d alpha %d fx %d, light %ld %ld %ld", zone, (int)(p - v->parts), tex,
-                     p->tc, p->glow, p->alpha, p->fx, ls[0] / nv, ls[1] / nv, ls[2] / nv);
+            plat_log("venue3d: %s part %d %.32s, %d tris, glow %d alpha %d fx %d move %d, light %ld %ld %ld, %.1f %.1f %.1f to %.1f %.1f %.1f", zone, (int)(p - v->parts), tex,
+                     p->tc, p->glow, p->alpha, p->fx, p->move ? p->move->kind : 0, ls[0] / nv, ls[1] / nv, ls[2] / nv, p->lo[0], p->lo[1], p->lo[2], p->hi[0], p->hi[1], p->hi[2]);
         }
 #endif
     }
@@ -15107,6 +15150,11 @@ Venue3D * venue3d_load(const char * zone)
     if (!getenv("GHV_NOMERGE"))
 #endif
         venue_merge(v);
+    {
+        const double t0 = gfx_real_us();
+        venue_bits(v);
+        plat_log("venue3d: %d small things standing by themselves, of %d pieces (%.1f ms)", v->nthings, v->nbits, (gfx_real_us() - t0) / 1000);
+    }
     venue_near(v);                  // (the parts as they'll be drawn)
     return v;
 }
@@ -16291,6 +16339,196 @@ void venue3d_shade(Venue3D * v, Tex * t, const float k[3])
         v->shade->k[c] = fminf(0.95f, k[c]);
 }
 
+enum { PART_RUNS = 12 };
+// what of a part is to be drawn, as stretches of its numbers: all of it, but for what's out of the shot
+static int part_shown(const Venue3D * v, const V3Part * p, int run[PART_RUNS][2])
+{
+    int n = 0, at = 0;
+    for (int k = 0; p->some_out && k < p->nbit && n < PART_RUNS - 1; k++) {
+        const V3Bit * b = &v->bit[p->bit + k];
+        if (!v->thing[b->thing].out)
+            continue;
+        if (b->at > at)
+            run[n][0] = at, run[n++][1] = b->at;
+        at = b->at + b->n;
+    }
+    if (at < p->tc * 3)
+        run[n][0] = at, run[n++][1] = p->tc * 3;
+    return n;
+}
+
+#define THING_WIDE 1.9f
+#define THING_HIGH 1.7f
+static int bit_of(int * up, int i)
+{
+    while (up[i] != i)
+        i = up[i] = up[up[i]];
+    return i;
+}
+
+static bool boxes_touch(const float al[3], const float ah[3], const float bl[3], const float bh[3], float by)
+{
+    for (int c = 0; c < 3; c++)
+        if (al[c] > bh[c] + by || bl[c] > ah[c] + by)
+            return false;
+    return true;
+}
+
+// The small things on a stage that stand by themselves: a floor monitor, a case, a stool. A part's whatever has the same picture, all five monitors of a stage's edge in one: so each part's taken to pieces (what
+// shares a corner, and what touches), its numbers put in the order of them, and the pieces of different parts that touch are one thing. At the end of loading, before anything has its numbers
+static void venue_bits(Venue3D * v)
+{
+    int room = 0;
+    for (int i = 0; i < v->nparts; i++) {
+        V3Part * p = &v->parts[i];
+        if (p->glow || p->live || p->piece || p->fx || p->move || p->flicker || p->tc < 1 || p->vc < 3 || p->vc > 60000)
+            continue;
+        int * up = malloc((size_t)p->vc * sizeof(int)), * next = NULL, * head = NULL, * name = NULL;
+        enum { MOST = 400, BUCKETS = 4096 };
+        float (*box)[6] = malloc(sizeof(float[6]) * MOST);
+        int * in = malloc(sizeof(int) * MOST), n = 0;
+        uint16_t * idx = malloc((size_t)p->tc * 6);
+        next = malloc((size_t)p->vc * sizeof(int)), head = malloc(BUCKETS * sizeof(int)), name = malloc((size_t)p->vc * sizeof(int));
+        bool ok = up && next && head && name && box && in && idx;
+        for (int k = 0; ok && k < p->vc; k++)
+            up[k] = k, name[k] = -1;
+        for (int k = 0; ok && k < BUCKETS; k++)
+            head[k] = -1;
+        // (corners in the same place are one corner)
+        for (int k = 0; ok && k < p->vc; k++) {
+            const float * a = p->xyz + k * 3;
+            const unsigned h = ((unsigned)(int)lrintf(a[0] * 500) * 73856093u ^ (unsigned)(int)lrintf(a[1] * 500) * 19349663u ^ (unsigned)(int)lrintf(a[2] * 500) * 83492791u) % BUCKETS;
+            int o = head[h];
+            for (; o >= 0; o = next[o]) {
+                const float * b = p->xyz + o * 3;
+                if (fabsf(a[0] - b[0]) < 0.002f && fabsf(a[1] - b[1]) < 0.002f && fabsf(a[2] - b[2]) < 0.002f)
+                    break;
+            }
+            if (o >= 0)
+                up[bit_of(up, k)] = bit_of(up, o);
+            next[k] = head[h], head[h] = k;
+        }
+        for (int t = 0; ok && t < p->tc; t++)
+            for (int c = 1; c < 3; c++)
+                up[bit_of(up, p->idx[t * 3 + c])] = bit_of(up, p->idx[t * 3]);
+        for (int t = 0; ok && t < p->tc; t++)
+            for (int c = 0; c < 3 && ok; c++) {
+                const int k = p->idx[t * 3 + c], r = bit_of(up, k);
+                const float * a = p->xyz + k * 3;
+                if (name[r] < 0) {
+                    if (n == MOST) {
+                        ok = false;     // (leaves, rubble: not a thing among them to be told from the next)
+                        break;
+                    }
+                    memcpy(box[n], a, 12), memcpy(box[n] + 3, a, 12), name[r] = n, in[n] = n, n++;
+                }
+                float * b = box[name[r]];
+                for (int x = 0; x < 3; x++)
+                    b[x] = fminf(b[x], a[x]), b[x + 3] = fmaxf(b[x + 3], a[x]);
+            }
+        // (what touches is one piece, however big it gets that way)
+        for (bool more = ok; more;) {
+            more = false;
+            for (int a = 0; a < n; a++)
+                for (int b = a + 1; b < n && in[a] == a; b++)
+                    if (in[b] == b && boxes_touch(box[a], box[a] + 3, box[b], box[b] + 3, 0.02f)) {
+                        in[b] = a, more = true;
+                        for (int x = 0; x < 3; x++)
+                            box[a][x] = fminf(box[a][x], box[b][x]), box[a][x + 3] = fmaxf(box[a][x + 3], box[b][x + 3]);
+                    }
+        }
+        int small = 0, at = 0;
+        for (int a = 0; ok && a < n; a++)
+            small += in[a] == a && box[a][3] - box[a][0] < THING_WIDE && box[a][4] - box[a][1] < THING_HIGH && box[a][5] - box[a][2] < THING_WIDE;
+        if (ok && small) {
+            if (v->nbits + small > room) {
+                V3Bit * b = realloc(v->bit, (size_t)(room = v->nbits + small + 256) * sizeof(V3Bit));
+                ok = b != NULL, v->bit = b ? b : v->bit;
+            }
+            p->bit = v->nbits;
+            for (int a = -1; ok && a < n; a++) {        // (first all that isn't small, then thing by thing)
+                const bool is = a >= 0 && in[a] == a && box[a][3] - box[a][0] < THING_WIDE && box[a][4] - box[a][1] < THING_HIGH && box[a][5] - box[a][2] < THING_WIDE;
+                if (a >= 0 && !is)
+                    continue;
+                const int from = at;
+                for (int t = 0; t < p->tc; t++) {
+                    const int g = bit_of(in, name[bit_of(up, p->idx[t * 3])]);
+                    const bool sm = box[g][3] - box[g][0] < THING_WIDE && box[g][4] - box[g][1] < THING_HIGH && box[g][5] - box[g][2] < THING_WIDE;
+                    if (a < 0 ? !sm : g == a)
+                        memcpy(idx + at, p->idx + t * 3, 6), at += 3;
+                }
+                if (a >= 0) {
+                    V3Bit * b = &v->bit[v->nbits++];
+                    b->at = from, b->n = at - from, b->thing = -1, memcpy(b->lo, box[a], 12), memcpy(b->hi, box[a] + 3, 12), p->nbit++;
+                }
+            }
+            if (ok && at == p->tc * 3) {
+                memcpy(p->idx, idx, (size_t)p->tc * 6);
+                free(p->runs), p->runs = NULL;
+            } else
+                v->nbits = p->bit, p->nbit = 0;
+        }
+        free(up), free(next), free(head), free(name), free(box), free(in), free(idx);
+    }
+    // the pieces that touch, of whichever parts, are one thing (not past the size of one: the next case of a row of them is another)
+    v->thing = calloc((size_t)v->nbits + 1, sizeof(V3Thing));
+    for (int i = 0; v->thing && i < v->nbits; i++) {
+        if (v->bit[i].thing >= 0)
+            continue;
+        V3Thing * t = &v->thing[v->nthings];
+        memcpy(t->lo, v->bit[i].lo, 12), memcpy(t->hi, v->bit[i].hi, 12), v->bit[i].thing = v->nthings;
+        for (bool more = true; more;) {
+            more = false;
+            for (int k = i + 1; k < v->nbits; k++) {
+                V3Bit * b = &v->bit[k];
+                bool on = b->thing < 0 && boxes_touch(t->lo, t->hi, b->lo, b->hi, 0.03f);
+                for (int c = 0; c < 3 && on; c++)
+                    on = fmaxf(t->hi[c], b->hi[c]) - fminf(t->lo[c], b->lo[c]) < THING_WIDE * 1.2f;
+                if (!on)
+                    continue;
+                b->thing = v->nthings, more = true;
+                for (int c = 0; c < 3; c++)
+                    t->lo[c] = fminf(t->lo[c], b->lo[c]), t->hi[c] = fmaxf(t->hi[c], b->hi[c]);
+            }
+        }
+        v->nthings++;
+    }
+    if (!v->thing)
+        for (int i = 0; i < v->nparts; i++)
+            v->parts[i].nbit = 0;
+}
+
+// A shot from the stage's edge had a floor monitor right before it: cut open by the lens, or a quarter of the picture with MACKIE on it ("camera isssues when close to stuff"). Something small that's right by
+// the lens as a shot begins isn't in that shot, nor one the lens comes up against in the middle of it. cut: a new one's begun
+void venue3d_aside(Venue3D * v, const float eye[3], bool cut)
+{
+    bool any = false;
+    for (int i = 0; v && i < v->nthings; i++) {
+        V3Thing * t = &v->thing[i];
+        const bool was = t->out;
+        if (was && !cut)
+            continue;
+        float d2 = 0, s2 = 0;
+        for (int c = 0; c < 3; c++) {
+            const float o = eye[c] < t->lo[c] ? t->lo[c] - eye[c] : eye[c] > t->hi[c] ? eye[c] - t->hi[c] : 0, l = t->hi[c] - t->lo[c];
+            d2 += o * o, s2 += l * l;
+        }
+        const float d = sqrtf(d2), size = sqrtf(s2);
+        t->out = d < (size < 2.2f ? 0.45f : 0.3f) || (cut && size < 2.2f && d < 1.15f && size > 0.7f * d && size > 0.35f);
+#ifndef __vita__
+        if (t->out && getenv("GHV_ASIDELOG"))
+            plat_log("aside: thing %d, %.2f m from the lens, %.1f m big%s", i, d, size, cut ? "" : ", in the middle of a shot");
+#endif
+        any |= t->out != was;
+    }
+    for (int i = 0; any && i < v->nparts; i++) {
+        V3Part * p = &v->parts[i];
+        p->some_out = false;
+        for (int k = 0; k < p->nbit; k++)
+            p->some_out |= v->thing[v->bit[p->bit + k].thing].out;
+    }
+}
+
 enum { P_SOLID, P_CUT, P_SEEN, P_GLOW, P_N };
 
 #ifdef GHV_CORE
@@ -16382,6 +16620,7 @@ static int join_look(Venue3D * v, V3Join * j, const float mv[16], bool lamps, in
 {
     enum { GAP = 36000 };
     int n = 0;
+    bool broke = false;         // (one between that isn't to be seen: its numbers aren't to go along)
     for (int k = 0; k < j->n; k++) {
         V3Part * p = &v->parts[j->of[k]];
         if (off_screen(mv, p->lo, p->hi))
@@ -16391,10 +16630,23 @@ static int join_look(Venue3D * v, V3Join * j, const float mv[16], bool lamps, in
         if (p->vb_col_old)
             memcpy(j->col + p->jv, p->col, (size_t)p->vc * 4), p->vb_col_old = false, j->old = true;
         const int to = p->jat + p->tc * 3;
-        if (n && (p->jat - run[n - 1][1] <= GAP || n == most))
+        if (p->some_out) {
+            int r[PART_RUNS][2];
+            const int m = part_shown(v, p, r);
+            for (int i = 0; i < m; i++) {
+                if (n == most)
+                    run[n - 1][1] = p->jat + r[i][1];
+                else
+                    run[n][0] = p->jat + r[i][0], run[n++][1] = p->jat + r[i][1];
+            }
+            broke = true;       // (what comes next isn't to take what's out along with it)
+            continue;
+        }
+        if (n && ((!broke && p->jat - run[n - 1][1] <= GAP) || n == most))
             run[n - 1][1] = to;
         else
             run[n][0] = p->jat, run[n++][1] = to;
+        broke = false;
     }
     if (n && j->old)
         gfx_vbo_update(j->vb_col, j->col, (size_t)j->vc * 4), j->old = false;
@@ -16438,7 +16690,7 @@ static bool soup_takes(const V3Part * p)
 }
 
 // M: where it has moved to (NULL: it's where it was made)
-static void soup_in(const V3Part * p, const uint32_t * col, Tex * t, const float * M, const float mv[16])
+static void soup_in(const Venue3D * v, const V3Part * p, const uint32_t * col, Tex * t, const float * M, const float mv[16])
 {
     const int most = gfx_many() < 32 ? gfx_many() : 32;
     int k = 0;
@@ -16459,10 +16711,15 @@ static void soup_in(const V3Part * p, const uint32_t * col, Tex * t, const float
         memcpy(o->uv, p->uv + i * 2, 8);
         o->col = col[i], o->which = (uint32_t)k;
     }
-    uint16_t * q = soup->idx + soup->n;
-    for (int i = 0; i < p->tc * 3; i++)
-        q[i] = (uint16_t)(p->idx[i] + soup->nv);
-    soup->nv += p->vc, soup->n += p->tc * 3;
+    int part[PART_RUNS][2];
+    const int nrun = part_shown(v, p, part);
+    for (int r = 0; r < nrun; r++) {
+        uint16_t * q = soup->idx + soup->n;
+        for (int i = part[r][0]; i < part[r][1]; i++)
+            *q++ = (uint16_t)(p->idx[i] + soup->nv);
+        soup->n += part[r][1] - part[r][0];
+    }
+    soup->nv += p->vc;
 }
 #endif
 
@@ -16887,7 +17144,7 @@ void venue3d_draw(Venue3D * v, const Band3DDraw * cam, const float tint[3])
         }
 #ifdef GHV_CORE
         if (souped) {
-            soup_in(p, cols, own, w->live && !w->piece ? v->live[w->live - 1].M : NULL, mv);
+            soup_in(v, p, cols, own, w->live && !w->piece ? v->live[w->live - 1].M : NULL, mv);
             soup->how = how, soup->dark = dark;
             continue;
         }
@@ -16904,8 +17161,11 @@ void venue3d_draw(Venue3D * v, const Band3DDraw * cam, const float tint[3])
             }
             at_mv = own_mv;
         }
-        gfx_mesh_vbo(at_mv, feed ? venue_feed : own, w->vb_xyz, p->xyz, w->vb_uv, p->uv, 8, cols == p->col ? w->vb_col : 0, cols, w->vb_idx, p->idx,
-                     p->tc * 3);
+        int part[PART_RUNS][2];
+        const int nrun = part_shown(v, p, part);
+        for (int k = 0; k < nrun; k++)
+            gfx_mesh_vbo_run(at_mv, feed ? venue_feed : own, w->vb_xyz, p->xyz, w->vb_uv, p->uv, 8, cols == p->col ? w->vb_col : 0, cols, w->vb_idx, p->idx, (size_t)part[k][0],
+                             part[k][1] - part[k][0]);
         if (feed)
             gfx_tex_flip(false);
         if (dark)

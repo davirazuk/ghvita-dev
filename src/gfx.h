@@ -157,6 +157,8 @@ void gfx_small_done(void);              // laid over the screen; what follows at
 // gfx_clock's 1 is the part it's about
 bool gfx_sharp(bool from_kept);
 bool gfx_through_lens(bool from_kept);  // the same at the size it was drawn, for its contrast alone (gfx_lens)
+void gfx_near(int layer, float zn, float zf, const float at[3], float out[3], float * nearest, float where[2]);     // tests: how much of the picture is something right by the lens
+int gfx_smoothed(void);                // how many samples a pixel the screen has (1: its edges are as sharp as its pixels)
 void gfx_lens(bool on);                 // whether the stage goes through the lens when it's laid over the window (gfx_sharp, gfx_show_kept)
 bool gfx_lens_on(void);                 // and it can here
 typedef struct {
@@ -209,6 +211,8 @@ typedef struct { float p[3], uv[2]; uint32_t col, which; } GfxSoup;
 bool gfx_soup_ok(void);
 bool gfx_mesh_soup(const float mv[16], const GfxSoup * c, int nv, const uint16_t * idx, int n, Tex * const * tex, int ntex);
 #endif
+void gfx_mesh_vbo_run(const float mv[16], Tex * t, unsigned xyz_b, const float * xyz, unsigned uv_b, const float * uv, int uv_stride, unsigned col_b, const uint32_t * col, unsigned idx_b, const uint16_t * idx,
+                      size_t at, int n);            // (n of its numbers, from the `at`th)
 void gfx_mesh_vbo(const float mv[16], Tex * t, unsigned xyz_b, const float * xyz, unsigned uv_b, const float * uv,
                   int uv_stride, unsigned col_b, const uint32_t * col, unsigned idx_b, const uint16_t * idx, int n);
 

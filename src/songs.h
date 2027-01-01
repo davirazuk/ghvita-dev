@@ -187,8 +187,8 @@ typedef struct {
     int setup;              // the questions of the first start: 0 not asked, 1 they've been, 2 a game from before them (only the language)
     bool spam_help;         // with Guitar Hero 3's rules: fast repeated notes play along while they're kept going (the other windows always do)
     int window_kept;        // told that a small timing window had cost them notes, this one they kept (0: not asked, or not about that one)
-    int own_ms;             // how far from the notes' own moments they press, learned song by song (negative: ahead of them): that's where it's judged from
-    bool no_own;            // judged from the notes' moments as they're written, and nothing learned
+    int own_ms;             // how far from the notes' own moments they press, learned song by song (negative: ahead of them): that's where it's judged from, with
+    bool own_on;            // this on. Off (as it comes: "turn that calibration thing off"), it's judged from the notes' own moments and nothing's learned
 } Config;
 
 // Options > Controls > Keyboard keys: what each binding plays, and what key it is now
